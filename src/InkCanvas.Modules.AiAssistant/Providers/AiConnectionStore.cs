@@ -32,6 +32,7 @@ public sealed class AiConnectionStore
     private readonly IAiCredentialStore _credentials;
     private readonly object _gate = new();
     private AiConnectionState _state;
+    public event Action Changed;
     public AiConnectionStore(string directory, IAiCredentialStore credentials = null)
     {
         _path = Path.Combine(directory, "connections.json");
@@ -51,6 +52,8 @@ public sealed class AiConnectionStore
     {
         if (!Guid.TryParseExact(connection.Id, "N", out _) || string.IsNullOrWhiteSpace(connection.Name)) throw new ArgumentException("连接名称无效。");
         if (activate && string.IsNullOrWhiteSpace(connection.Model)) throw new ArgumentException("请先获取或填写模型 ID，再保存并使用。");
+        if (connection.Model?.Length > 512 || connection.SavedModels?.Any(model => model is null
+            || string.IsNullOrWhiteSpace(model.Id) || model.Id.Length > 512) == true) throw new ArgumentException("模型 ID 无效。");
         AiEndpoint.Validate(connection.BaseUrl);
         if (!string.IsNullOrWhiteSpace(connection.ModelsUrl)) AiEndpoint.Validate(connection.ModelsUrl);
         if (!Enum.IsDefined(connection.Format) || connection.MaxOutputTokens is < 256 or > 131072) throw new ArgumentException("连接参数无效。");
@@ -60,28 +63,49 @@ public sealed class AiConnectionStore
             try
             {
                 _credentials.Write(connection.Id, key);
-                var list = _state.Connections.Where(item => item.Id != connection.Id).Append(connection).ToArray();
+                var list = _state.Connections.ToList();
+                int index = list.FindIndex(item => item.Id == connection.Id);
+                if (index < 0) list.Add(connection);
+                else list[index] = connection;
                 Write(_state with { ActiveId = activate ? connection.Id : _state.ActiveId, Connections = list });
             }
             catch { _credentials.Write(connection.Id, original); throw; }
         }
+        Changed?.Invoke();
     }
-    public void Activate(string id)
+    public void Activate(string id, string model = null)
     {
         lock (_gate)
         {
-            if (id.Length > 0 && !_state.Connections.Any(item => item.Id == id)) throw new ArgumentException("连接不存在。");
-            Write(_state with { ActiveId = id });
+            var connections = _state.Connections;
+            if (id.Length > 0)
+            {
+                var connection = connections.FirstOrDefault(item => item.Id == id) ?? throw new ArgumentException("连接不存在。");
+                if (model is not null && !connection.ModelChoices().Any(item => item.Id == model)) throw new ArgumentException("此模型已移除。");
+                if (model is not null && connection.Model != model)
+                    connections = connections.Select(item => item.Id == id
+                        ? item with { Model = model, SavedModels = item.ModelChoices().ToArray() } : item).ToArray();
+            }
+            if (_state.ActiveId == id && ReferenceEquals(_state.Connections, connections)) return;
+            Write(_state with { ActiveId = id, Connections = connections });
         }
+        Changed?.Invoke();
     }
     public void Delete(string id)
     {
         lock (_gate)
         {
-            Write(_state with { ActiveId = _state.ActiveId == id ? "" : _state.ActiveId,
-                Connections = _state.Connections.Where(item => item.Id != id).ToArray() });
-            _credentials.Write(id, "");
+            var remaining = _state.Connections.Where(item => item.Id != id).ToArray();
+            if (remaining.Length == _state.Connections.Count) return;
+            string original = _credentials.Read(id);
+            try
+            {
+                _credentials.Write(id, "");
+                Write(_state with { ActiveId = _state.ActiveId == id ? "" : _state.ActiveId, Connections = remaining });
+            }
+            catch { _credentials.Write(id, original); throw; }
         }
+        Changed?.Invoke();
     }
     private void Write(AiConnectionState state)
     {

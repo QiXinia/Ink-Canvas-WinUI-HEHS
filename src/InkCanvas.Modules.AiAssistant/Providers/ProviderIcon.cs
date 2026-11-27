@@ -11,10 +11,14 @@ internal static class ProviderIcon
     public static FrameworkElement Label(string icon, string name)
     {
         var image = new Image { Width = 26, Height = 26, Stretch = Stretch.Uniform };
-        var panel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
+        var panel = new Grid { ColumnSpacing = 8 };
+        panel.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        panel.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
         panel.Children.Add(new Border { Width = 34, Height = 34, CornerRadius = new CornerRadius(7), Padding = new Thickness(4),
             Background = new SolidColorBrush(Microsoft.UI.Colors.White), Child = image });
-        panel.Children.Add(new TextBlock { Text = name, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis });
+        var text = new TextBlock { Text = name, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+        Grid.SetColumn(text, 1); panel.Children.Add(text);
+        ToolTipService.SetToolTip(panel, name);
         image.Loaded += async (_, _) =>
         {
             using var input = typeof(ProviderIcon).Assembly.GetManifestResourceStream("InkCanvas.AiIcons." + icon + ".svg");

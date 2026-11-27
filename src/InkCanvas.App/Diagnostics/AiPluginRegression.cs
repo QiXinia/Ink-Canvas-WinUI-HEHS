@@ -6,7 +6,9 @@ using System.Text.Json;
 using InkCanvas.App.Services;
 using InkCanvas.Controls.Controls;
 using InkCanvas.Host.Contracts;
+using InkCanvas.Platform.System;
 using Microsoft.UI.Composition.SystemBackdrops;
+using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
@@ -54,8 +56,18 @@ internal static class AiPluginRegression
             Check("virtual list is the scroll owner", Descendants(frame).OfType<ListView>().Count() == 1);
             Check("removed solve controls and notices", !Descendants(frame).OfType<Button>().Any(button => new[] { "贴回白板", "讲解方式", "Agent 能力" }.Contains(AutomationProperties.GetName(button)))
                 && !Descendants(frame).OfType<InfoBar>().Any());
-            shell.ToggleBoard();
             var input = Descendants(frame).OfType<TextBox>().Single(text => AutomationProperties.GetName(text) == "消息内容");
+            await CheckWindowModes(window, frame, input);
+            shell.ToggleBoard();
+            await SelectWindowAction(frame, "停靠左侧");
+            var boardWindow = shell.MainBoardWindow;
+            var canvasBounds = WindowChrome.GetClientBounds(WindowChrome.GetHwnd(boardWindow));
+            var dock = WindowBounds(window);
+            if (boardWindow.AppWindow.Presenter.Kind == AppWindowPresenterKind.FullScreen)
+                Check("full-screen board docking uses the whole canvas height", dock.X >= canvasBounds.X
+                    && dock.X - canvasBounds.X <= 24 * WindowChrome.GetDpiScale(window)
+                    && dock.Y - canvasBounds.Y <= 24 * WindowChrome.GetDpiScale(window)
+                    && canvasBounds.Y + canvasBounds.Height - dock.Y - dock.Height <= 24 * WindowChrome.GetDpiScale(window));
             input.Text = "请增加一页并整理备课建议";
             Invoke(FindButton(frame, "发送 (Enter)"));
             await Wait(() => LastTurn(window)?.GetType().GetProperty("State")?.GetValue(LastTurn(window)) as string == "done");
@@ -84,7 +96,8 @@ internal static class AiPluginRegression
             chats.SelectedIndex = 1; await Task.Delay(60);
             Check("switching restores earlier chat", Descendants(frame).OfType<ListView>().Single().Items.Count == 2);
             var composer = (Border)((FrameworkElement)input.Parent).Parent;
-            var model = Descendants(frame).OfType<TextBlock>().Single(text => text.Text == "本机验收 · fixture");
+            var modelPicker = Descendants(frame).OfType<DropDownButton>().Single(button => AutomationProperties.GetName(button) == "选择 AI 模型");
+            var model = (TextBlock)modelPicker.Content;
             Windows.UI.Color? lightComposer = null;
             foreach (int theme in new[] { 1, 2 })
             {
@@ -206,6 +219,65 @@ internal static class AiPluginRegression
             shell.Dispose(); Application.Current.Exit();
         }
         void Check(string name, bool passed) => checks.Add(new { check = name, passed });
+
+        async Task CheckWindowModes(Window window, WindowFrame frame, TextBox input)
+        {
+            var initial = WindowBounds(window);
+            var monitor = ScreenService.FromWindow(WindowChrome.GetHwnd(window));
+            var presenter = (OverlappedPresenter)window.AppWindow.Presenter;
+            input.Text = "全屏切换测试草稿";
+            presenter.Maximize();
+            await Task.Delay(150);
+            var maximized = WindowChrome.GetClientBounds(WindowChrome.GetHwnd(window));
+            Check("assistant maximizes to the native work area", presenter.State == OverlappedPresenterState.Maximized
+                && Math.Abs(maximized.Width - monitor.WorkArea.Width) <= 2 && Math.Abs(maximized.Height - monitor.WorkArea.Height) <= 2);
+            await SelectWindowAction(frame, "全屏 (F11)");
+            var exit = FindButton(frame, "退出全屏 (Esc)");
+            var body = frame.Children.OfType<Grid>().Single();
+            var bodyBounds = body.TransformToVisual(frame).TransformBounds(new(0, 0, body.ActualWidth, body.ActualHeight));
+            var composerBounds = input.TransformToVisual(frame).TransformBounds(new(0, 0, input.ActualWidth, input.ActualHeight));
+            Check("assistant fills the display in full screen", window.AppWindow.Presenter.Kind == AppWindowPresenterKind.FullScreen
+                && WindowBounds(window) == monitor.Bounds && frame.Header.Visibility == Visibility.Collapsed && exit.Visibility == Visibility.Visible);
+            Check("wide assistant keeps chat centered and composer visible", body.ActualWidth <= 1081
+                && Math.Abs(bodyBounds.Left - (frame.ActualWidth - bodyBounds.Right)) <= 2
+                && composerBounds.Bottom <= frame.ActualHeight && input.Text == "全屏切换测试草稿");
+            await SelectWindowAction(frame, "收起侧栏");
+            var handle = (Window)window.GetType().GetField("_edgeHandle", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(window);
+            var edge = WindowBounds(handle);
+            bool hidden = !window.AppWindow.IsVisible;
+            bool fullScreen = window.AppWindow.Presenter.Kind == AppWindowPresenterKind.FullScreen;
+            checks.Add(new { check = "collapsing full screen positions only the edge handle",
+                passed = hidden && fullScreen && edge.X + edge.Width == monitor.WorkArea.X + monitor.WorkArea.Width
+                    && edge.Width <= Math.Ceiling(52 * monitor.DpiScale),
+                hidden, fullScreen, edge, monitor.WorkArea, monitor.DpiScale });
+            Invoke(FindButton(handle.Content, "展开 AI 助手"));
+            await Task.Delay(100);
+            Check("expanding the assistant resumes full screen", window.AppWindow.IsVisible
+                && window.AppWindow.Presenter.Kind == AppWindowPresenterKind.FullScreen && WindowBounds(window) == monitor.Bounds);
+            Invoke(exit);
+            await Task.Delay(150);
+            Check("exiting full screen restores the maximized Mica frame", window.AppWindow.Presenter == presenter
+                && presenter.State == OverlappedPresenterState.Maximized && frame.Header.Visibility == Visibility.Visible
+                && exit.Visibility == Visibility.Collapsed && window.SystemBackdrop is MicaBackdrop);
+            presenter.Restore();
+            await Task.Delay(100);
+            Check("restoring from maximize preserves sidebar bounds and draft", WindowBounds(window) == initial
+                && input.Text == "全屏切换测试草稿");
+        }
+
+        static async Task SelectWindowAction(WindowFrame frame, string text)
+        {
+            var button = FindButton(frame, "对话管理");
+            var menu = (MenuFlyout)button.Flyout;
+            menu.ShowAt(button);
+            await Task.Delay(50);
+            var item = menu.Items.OfType<MenuFlyoutItem>().Single(item => item.Text == text);
+            ((IInvokeProvider)new MenuFlyoutItemAutomationPeer(item).GetPattern(PatternInterface.Invoke)).Invoke();
+            await Task.Delay(150);
+        }
+
+        static ScreenRect WindowBounds(Window window)
+            => new(window.AppWindow.Position.X, window.AppWindow.Position.Y, window.AppWindow.Size.Width, window.AppWindow.Size.Height);
     }
 
     private static object LastTurn(Window window)

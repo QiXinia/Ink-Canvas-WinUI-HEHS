@@ -2,7 +2,9 @@ using InkCanvas.Controls.Controls;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Markup;
+using Microsoft.UI.Xaml.Media;
 using Windows.System;
 
 namespace InkCanvas.Modules.AiAssistant;
@@ -49,11 +51,22 @@ public sealed partial class AssistantWindow
             BindChat(_workspace.Chats.LastOrDefault() ?? _workspace.CreateChat()); Changed?.Invoke();
         };
         menu.Items.Add(rename); menu.Items.Add(delete); menu.Items.Add(new MenuFlyoutSeparator());
-        void Menu(string text, Action action) { var item = new MenuFlyoutItem { Text = text }; item.Click += (_, _) => action(); menu.Items.Add(item); }
+        MenuFlyoutItem Menu(string text, Action action)
+        {
+            var item = new MenuFlyoutItem { Text = text };
+            item.Click += (_, _) => action();
+            menu.Items.Add(item);
+            return item;
+        }
         Menu("停靠左侧", () => DockPanel(false)); Menu("停靠右侧", () => DockPanel(true)); Menu("收起侧栏", CollapseToEdge);
+        var fullScreenItem = Menu("全屏 (F11)", ToggleFullScreen);
+        menu.Opening += (_, _) => fullScreenItem.Text = IsFullScreen ? "退出全屏 (F11)" : "全屏 (F11)";
         more.Flyout = menu;
         _pinButton = IconButton("取消窗口置顶", Symbol.Pin); _pinButton.Click += (_, _) => TogglePin();
-        actions.Children.Add(create); actions.Children.Add(_pinButton); actions.Children.Add(more);
+        _exitFullScreen = IconButton("退出全屏 (Esc)", Symbol.BackToWindow);
+        _exitFullScreen.Visibility = Visibility.Collapsed;
+        _exitFullScreen.Click += (_, _) => ExitFullScreen();
+        actions.Children.Add(create); actions.Children.Add(_pinButton); actions.Children.Add(more); actions.Children.Add(_exitFullScreen);
         Grid.SetColumn(actions, 1); header.Children.Add(actions); _root.Children.Add(header);
         var body = new Grid(); body.Children.Add(_conversation); body.Children.Add(_empty);
         AutomationProperties.SetName(_conversation, "助手对话"); Grid.SetRow(body, 1); _root.Children.Add(body);
@@ -91,7 +104,7 @@ public sealed partial class AssistantWindow
                     Style="{StaticResource IcModuleCardStyle}" Padding="8" CornerRadius="12" />
             """);
         border.Child = input;
-        composer.Children.Add(border); composer.Children.Add(_model); Grid.SetRow(composer, 2); _root.Children.Add(composer);
+        composer.Children.Add(border); composer.Children.Add(_modelPicker); Grid.SetRow(composer, 2); _root.Children.Add(composer);
         AutomationProperties.SetName(_input, "消息内容");
         _input.TextChanged += (_, _) => { if (_binding || _chat is null) return; _chat.Draft = _input.Text; Changed?.Invoke(); };
         _input.TextCompositionStarted += (_, _) => _composing = true;
@@ -102,6 +115,17 @@ public sealed partial class AssistantWindow
             if (args.Key != VirtualKey.Enter || shift || _composing) return;
             Send(); args.Handled = true;
         };
+        var fullScreen = new KeyboardAccelerator { Key = VirtualKey.F11 };
+        fullScreen.Invoked += (_, args) => { ToggleFullScreen(); args.Handled = true; };
+        var escape = new KeyboardAccelerator { Key = VirtualKey.Escape };
+        escape.Invoked += (_, args) =>
+        {
+            if (!IsFullScreen || _composing || VisualTreeHelper.GetOpenPopupsForXamlRoot(_root.XamlRoot).Count > 0) return;
+            ExitFullScreen();
+            args.Handled = true;
+        };
+        _root.KeyboardAccelerators.Add(fullScreen);
+        _root.KeyboardAccelerators.Add(escape);
     }
 
     internal static TouchIconButton IconButton(string name, Symbol symbol)

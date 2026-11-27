@@ -30,6 +30,7 @@ internal static class AiConnectionsRegression
         using var shell = new ShellController(services); shell.Start(); shell.StartInClickThrough();
         using var server = new FixtureServer();
         SettingsWindow settings = null;
+        Window manager = null;
         string configuration = Path.Combine(services.Store.Directory, "PluginData", "inkcanvas.ai-assistant", "Documents", "Connections", "connections.json");
         try
         {
@@ -38,12 +39,23 @@ internal static class AiConnectionsRegression
             Check("screen tracking plugin registers its settings page", services.ModuleSettings.Pages.Any(page => page.Id == "inkcanvas.screen-tracking.settings"));
             settings = new SettingsWindow(services, shell: shell); settings.Activate(); settings.SelectCategory("AI 助手");
             await Task.Delay(200);
-            var root = (FrameworkElement)settings.Content;
-            Check("settings contains all supplier presets", Find<ComboBox>(root, "供应商预设").Items.Count == 17);
-            Check("plugin navigation has a dedicated group", Descendants(root).OfType<NavigationView>().Single().MenuItems
+            var settingsRoot = (FrameworkElement)settings.Content;
+            Check("plugin navigation has a dedicated group", Descendants(settingsRoot).OfType<NavigationView>().Single().MenuItems
                 .OfType<NavigationViewItemHeader>().Any(item => item.Content?.ToString() == "插件设置"));
             Check("AI archive settings live in the assistant page", settings.SearchSettings("AI 存档命名与描述").Single().Category == "AI 助手");
-            var preset = Find<ComboBox>(root, "供应商预设");
+            manager = await OpenManager(settingsRoot);
+            var root = (FrameworkElement)manager.Content;
+            Check("provider manager opens in a separate window with categorized navigation", Descendants(root).OfType<NavigationView>().Single().MenuItems
+                .OfType<NavigationViewItem>().Select(item => item.Content?.ToString()).SequenceEqual(new[] { "供应商", "API 与认证", "模型", "能力设置" }));
+            await SaveWindowVisual(manager, "provider-presets.png");
+            var supplierSearch = Find<TextBox>(root, "搜索供应商");
+            supplierSearch.Text = "OpenAI";
+            await Task.Delay(100);
+            Check("supplier search filters the preset cards", Descendants(root).OfType<Button>()
+                .Count(item => AutomationProperties.GetName(item).StartsWith("使用预设 ", StringComparison.Ordinal)) == 2);
+            Invoke(Find<Button>(root, "使用预设 OpenAI · Chat"));
+            await Wait(() => Descendants(root).OfType<TextBox>().Any(item => AutomationProperties.GetName(item) == "API 地址"));
+            Check("choosing a provider fills its API address", Find<TextBox>(root, "API 地址").Text == "https://api.openai.com/v1");
             var plugin = services.Modules.GetExport<IAiConnectionSettings>().GetType().Assembly;
             foreach (string resource in plugin.GetManifestResourceNames().Where(name => name.StartsWith("InkCanvas.AiIcons.", StringComparison.Ordinal)))
             {
@@ -54,18 +66,41 @@ internal static class AiConnectionsRegression
                 var image = new SvgImageSource();
                 Check("supplier icon decodes " + resource, await image.SetSourceAsync(stream) == SvgImageSourceLoadStatus.Success);
             }
-            preset.SelectedIndex = 0;
             foreach (int format in new[] { 0, 1, 2, 3 })
             {
+                await SelectManagerPage(root, "供应商");
+                Invoke(Find<Button>(root, "使用自定义 API 地址"));
+                await SelectManagerPage(root, "API 与认证");
                 Find<TextBox>(root, "连接名称").Text = "测试连接 " + format;
                 Find<TextBox>(root, "API 地址").Text = server.Address + "/gateway/v1";
                 Find<ComboBox>(root, "API 格式").SelectedIndex = format;
                 Find<PasswordBox>(root, "API Key").Password = FixtureServer.Key;
+                await SelectManagerPage(root, "模型");
+                int requests = server.ModelRequests;
                 Invoke(Find<Button>(root, "获取模型列表"));
-                await Wait(() => Find<Button>(root, "获取模型列表").IsEnabled);
-                var model = Find<ComboBox>(root, "模型");
-                Check("model list fetched through settings " + format, model.Items.Count == 2);
-                model.SelectedItem = model.Items.OfType<ComboBoxItem>().Single(item => (string)item.Tag == "fixture-model");
+                var model = Find<AutoSuggestBox>(root, "模型");
+                await Wait(() => server.ModelRequests > requests && Find<Button>(root, "获取模型列表").IsEnabled);
+                Check("model list fetched through manager " + format, model.ItemsSource is System.Collections.ICollection { Count: 2 },
+                    new { count = (model.ItemsSource as System.Collections.ICollection)?.Count });
+                if (format == 0)
+                {
+                    var suggestions = VisualTreeHelper.GetOpenPopupsForXamlRoot(model.XamlRoot)
+                        .SelectMany(popup => Descendants(popup.Child)).OfType<ListView>().FirstOrDefault(list => list.Items.Count == 2);
+                    var choice = suggestions?.ContainerFromIndex(0) as ListViewItem;
+                    var invoke = choice is not null ? new ListViewItemAutomationPeer(choice).GetPattern(PatternInterface.Invoke) as IInvokeProvider : null;
+                    invoke?.Invoke();
+                    await Task.Delay(80);
+                    Check("selecting a discovered model fills the full model ID", invoke is not null && model.Text == "another-model", model.Text);
+                }
+                model.IsSuggestionListOpen = false;
+                model.Text = "another-model";
+                Invoke(Find<Button>(root, "将当前模型加入列表"));
+                model.Text = "fixture-model";
+                await SelectManagerPage(root, "能力设置");
+                await SelectManagerPage(root, "API 与认证");
+                Check("moving between categories preserves the API draft " + format, Find<PasswordBox>(root, "API Key").Password == FixtureServer.Key);
+                await SelectManagerPage(root, "模型");
+                Check("moving between categories preserves selected model " + format, model.Text == "fixture-model");
                 Invoke(Find<Button>(root, "保存并使用"));
                 Check("connection saved without key in JSON " + format, File.Exists(configuration)
                     && !File.ReadAllText(configuration).Contains(FixtureServer.Key, StringComparison.Ordinal));
@@ -86,25 +121,25 @@ internal static class AiConnectionsRegression
                 window.Close();
             }
             Check("protocols send correct authentication headers", server.AuthenticatedFormats.Count == 4);
-            settings.Close();
-            settings = new SettingsWindow(services, shell: shell); settings.Activate(); settings.SelectCategory("AI 助手");
-            await Task.Delay(80); root = (FrameworkElement)settings.Content;
-            Check("saved endpoint and model survive reopening settings", Find<TextBox>(root, "API 地址").Text == server.Address + "/gateway/v1"
-                && Find<ComboBox>(root, "模型").Text == "fixture-model");
+            manager.Close();
+            manager = await OpenManager(settingsRoot);
+            root = (FrameworkElement)manager.Content;
+            await SelectManagerPage(root, "API 与认证");
+            bool endpointRestored = Find<TextBox>(root, "API 地址").Text == server.Address + "/gateway/v1";
+            await SelectManagerPage(root, "模型");
+            Check("saved endpoint and model survive reopening manager", endpointRestored && Find<AutoSuggestBox>(root, "模型").Text == "fixture-model");
+            await CheckAssistantModelSwitch();
+            await SelectManagerPage(root, "模型");
             foreach (int theme in new[] { 1, 2 })
             {
-                WindowChrome.ApplyTheme(settings, theme);
+                WindowChrome.ApplyTheme(manager, theme);
                 foreach (int width in new[] { 640, 1150 })
                 {
-                    settings.AppWindow.Resize(new((int)(width * WindowChrome.GetDpiScale(settings)), 900));
-                    await Task.Delay(80);
-                    Check("settings controls stay in content bounds " + theme + " " + width,
-                        Find<ComboBox>(root, "已保存连接").ActualWidth > 100 && Find<Button>(root, "保存并使用").ActualWidth > 100);
-                    var frame = (WindowFrame)settings.Content;
-                    var background = frame.Background;
-                    frame.Background = new SolidColorBrush(theme == 1 ? Microsoft.UI.Colors.WhiteSmoke : Microsoft.UI.Colors.Black);
-                    await BoardWindowRegression.SaveVisual(frame, Path.Combine(directory, $"connections-{theme}-{width}.png"));
-                    frame.Background = background;
+                    manager.AppWindow.Resize(new((int)(width * WindowChrome.GetDpiScale(manager)), 720));
+                    await Task.Delay(100);
+                    Check("model manager controls stay in content bounds " + theme + " " + width,
+                        Find<AutoSuggestBox>(root, "模型").ActualWidth > 100 && Find<Button>(root, "保存并使用").ActualWidth > 80);
+                    await SaveWindowVisual(manager, $"connections-{theme}-{width}.png");
                 }
             }
             settings.SelectCategory("实验性设置"); await Task.Delay(80);
@@ -123,12 +158,14 @@ internal static class AiConnectionsRegression
                 && services.ModuleSettings.Pages.Any(page => page.Name == "屏幕内容跟随"));
             Check("assistant failure clears sidebar and search", !Descendants(root).OfType<NavigationViewItem>().Any(item => item.Content?.ToString() == "AI 助手")
                 && !settings.SearchSettings("API 连接与模型").Any() && !settings.SearchSettings("AI 存档命名与描述").Any());
-            Check("assistant failure returns to module management", Descendants(root).OfType<WindowWorkspace>().Single().SelectedPage == "模块与插件");
+            Check("assistant failure closes the manager and returns to an available settings page", !shell.OpenWindows.Contains(manager)
+                && Descendants(root).OfType<WindowWorkspace>().Single().SelectedPage is { } page && page != "AI 助手");
         }
         catch (Exception error) { Check("AI connection regression exception", false, error.ToString()); }
         finally
         {
             settings?.Close();
+            if (manager is not null && shell.OpenWindows.Contains(manager)) manager.Close();
             if (File.Exists(configuration))
             {
                 using var json = JsonDocument.Parse(File.ReadAllText(configuration));
@@ -142,6 +179,86 @@ internal static class AiConnectionsRegression
             shell.Dispose(); Application.Current.Exit();
         }
         void Check(string check, bool passed, object detail = null) => checks.Add(new { check, passed, detail });
+
+        async Task CheckAssistantModelSwitch()
+        {
+            var assistant = services.Modules.GetExport<IAiAssistantService>();
+            assistant.Open();
+            var window = shell.OpenWindows.Single(item => item.GetType().Name == "AssistantWindow");
+            try
+            {
+                await Task.Delay(100);
+                var picker = Find<DropDownButton>(window.Content, "选择 AI 模型");
+                var flyout = (Flyout)picker.Flyout;
+                flyout.ShowAt(picker);
+                var content = (FrameworkElement)flyout.Content;
+                var search = Find<TextBox>(content, "搜索已保存模型");
+                var list = Find<ListView>(content, "已保存的 AI 模型");
+                await Wait(() => list.ContainerFromIndex(0) is ListViewItem);
+                search.Text = "测试连接 0";
+                await Wait(() => list.Items.Count == 2);
+                await Wait(() => list.ContainerFromIndex(0) is ListViewItem);
+                Check("assistant can search two models sharing one connection", list.Items.Count == 2);
+                var item = (ListViewItem)list.ContainerFromIndex(0);
+                ((IInvokeProvider)new ListViewItemAutomationPeer(item).GetPattern(PatternInterface.Invoke)).Invoke();
+                await Wait(() => AutomationProperties.GetItemStatus(picker).Contains("another-model", StringComparison.Ordinal));
+                Check("assistant switches model and provider without reopening", AutomationProperties.GetItemStatus(picker).Contains("测试连接 0"));
+                int streamed = server.Streamed;
+                Find<TextBox>(window.Content, "消息内容").Text = "验证窗口内切换的模型";
+                Invoke(Find<Button>(window.Content, "发送 (Enter)"));
+                await Wait(() => server.Streamed > streamed);
+                Check("next assistant request uses the selected model and endpoint", server.LastStreamedModel == "another-model" && server.LastStreamedFormat == 0);
+                using (var state = JsonDocument.Parse(File.ReadAllText(configuration)))
+                {
+                    var activeId = state.RootElement.GetProperty("ActiveId").GetString();
+                    var active = state.RootElement.GetProperty("Connections").EnumerateArray().Single(entry => entry.GetProperty("Id").GetString() == activeId);
+                    Check("window selection persists with both saved models", active.GetProperty("Model").GetString() == "another-model"
+                        && active.GetProperty("SavedModels").GetArrayLength() == 2);
+                }
+
+                flyout.ShowAt(picker);
+                await Task.Delay(80);
+                Invoke(Find<Button>(content, "添加或管理模型"));
+                var opened = shell.OpenWindows.Single(item => item.Title == "供应商与模型管理");
+                Check("assistant and settings reuse the separate supplier manager", ReferenceEquals(opened, manager));
+                await SelectManagerPage(opened.Content, "供应商");
+                Invoke(Find<Button>(opened.Content, "使用自定义 API 地址"));
+                await SelectManagerPage(opened.Content, "API 与认证");
+                Find<TextBox>(opened.Content, "API 地址").Text = server.Address + "/gateway/v1";
+                Find<PasswordBox>(opened.Content, "API Key").Password = FixtureServer.Key;
+                await SelectManagerPage(opened.Content, "模型");
+                Find<AutoSuggestBox>(opened.Content, "模型").Text = "manual-model";
+                Invoke(Find<Button>(opened.Content, "保存并使用"));
+                Check("assistant can add and activate a manually entered model without visiting settings",
+                    AutomationProperties.GetItemStatus(picker).Contains("manual-model", StringComparison.Ordinal));
+            }
+            finally { window.Close(); }
+        }
+
+        async Task<Window> OpenManager(FrameworkElement entry)
+        {
+            Invoke(Find<Button>(entry, "管理供应商与模型"));
+            await Wait(() => shell.OpenWindows.Any(item => item.Title == "供应商与模型管理"));
+            await Task.Delay(100);
+            return shell.OpenWindows.Single(item => item.Title == "供应商与模型管理");
+        }
+
+        async Task SaveWindowVisual(Window window, string name)
+        {
+            var frame = (WindowFrame)window.Content;
+            var background = frame.Background;
+            frame.Background = new SolidColorBrush(frame.ActualTheme == ElementTheme.Dark
+                ? Microsoft.UI.Colors.Black : Microsoft.UI.Colors.WhiteSmoke);
+            try { await BoardWindowRegression.SaveVisual(frame, Path.Combine(directory, name)); }
+            finally { frame.Background = background; }
+        }
+    }
+
+    private static async Task SelectManagerPage(UIElement root, string page)
+    {
+        var navigation = Descendants(root).OfType<NavigationView>().Single();
+        navigation.SelectedItem = navigation.MenuItems.OfType<NavigationViewItem>().Single(item => Equals(item.Content, page));
+        await Task.Delay(80);
     }
 
     private static async Task Wait(Func<bool> condition)
@@ -150,7 +267,8 @@ internal static class AiConnectionsRegression
         throw new TimeoutException("AI settings operation timed out.");
     }
     private static T Find<T>(DependencyObject root, string name) where T : DependencyObject
-        => Descendants(root).OfType<T>().Single(item => AutomationProperties.GetName(item) == name);
+        => Descendants(root).OfType<T>().SingleOrDefault(item => AutomationProperties.GetName(item) == name)
+            ?? throw new InvalidOperationException($"Control '{name}' ({typeof(T).Name}) is missing.");
     private static void Invoke(Button button) => ((IInvokeProvider)new ButtonAutomationPeer(button).GetPattern(PatternInterface.Invoke)).Invoke();
     private static IEnumerable<DependencyObject> Descendants(DependencyObject root)
     {
@@ -165,7 +283,9 @@ internal static class AiConnectionsRegression
         public const string Key = "inkcanvas-local-fixture-key";
         private readonly HttpListener _listener = new();
         public string Address { get; }
-        public int Posts, Streamed;
+        public int Posts, Streamed, ModelRequests;
+        public string LastStreamedModel;
+        public int LastStreamedFormat;
         public HashSet<int> AuthenticatedFormats { get; } = new();
         public FixtureServer()
         {
@@ -182,7 +302,11 @@ internal static class AiConnectionsRegression
                     var context = await _listener.GetContextAsync();
                     string path = context.Request.Url.AbsolutePath;
                     string reply;
-                    if (context.Request.HttpMethod == "GET") reply = "{\"data\":[{\"id\":\"fixture-model\"},{\"id\":\"another-model\"}]}";
+                    if (context.Request.HttpMethod == "GET")
+                    {
+                        ModelRequests++;
+                        reply = "{\"data\":[{\"id\":\"fixture-model\"},{\"id\":\"another-model\"}]}";
+                    }
                     else
                     {
                         Posts++;
@@ -207,6 +331,8 @@ internal static class AiConnectionsRegression
                         reply = JsonSerializer.Serialize(packet);
                         if (streaming)
                         {
+                            LastStreamedModel = json.RootElement.TryGetProperty("model", out var model) ? model.GetString() : "";
+                            LastStreamedFormat = format;
                             Streamed++;
                             string start = format == 2 ? "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n" : "";
                             if (format == 2) reply = reply.Insert(1, "\"index\":0,");

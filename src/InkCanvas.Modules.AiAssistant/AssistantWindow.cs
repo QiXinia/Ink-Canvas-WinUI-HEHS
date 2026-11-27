@@ -9,7 +9,7 @@ namespace InkCanvas.Modules.AiAssistant;
 
 public sealed partial class AssistantWindow : Window
 {
-    private readonly Grid _root = new() { Padding = new Thickness(16, 4, 16, 16), RowSpacing = 12 };
+    private readonly Grid _root = new() { Padding = new Thickness(16, 4, 16, 16), RowSpacing = 12, MaxWidth = 1080 };
     private readonly ListView _conversation = new() { SelectionMode = ListViewSelectionMode.None,
         IsItemClickEnabled = false, HorizontalContentAlignment = HorizontalAlignment.Stretch };
     private readonly ObservableCollection<AssistantChatTurn> _turns = new();
@@ -23,7 +23,6 @@ public sealed partial class AssistantWindow : Window
     private readonly TextBlock _empty = new() { Text = "今天需要协助完成什么？", FontSize = 22,
         FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(16, 64, 16, 0) };
     private readonly TextBlock _error = new() { TextWrapping = TextWrapping.Wrap, FontSize = 12, Visibility = Visibility.Collapsed };
-    private readonly TextBlock _model = new() { FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis };
     private readonly Button _send = IconButton("发送 (Enter)", Symbol.Send);
     private readonly Button _stop = IconButton("停止生成", Symbol.Stop);
     private readonly List<Button> _attachmentButtons = new();
@@ -123,7 +122,6 @@ public sealed partial class AssistantWindow : Window
     { _chat.DraftAttachments.Add(attachment); RenderAttachments(); Changed?.Invoke(); }
     public void ReportError(string message)
     { _error.Text = message ?? ""; _error.Visibility = string.IsNullOrWhiteSpace(message) ? Visibility.Collapsed : Visibility.Visible; }
-    public void SetModel(string model) => _model.Text = model;
     public void SetBusy(bool busy)
     {
         _busy = busy; _send.Visibility = busy ? Visibility.Collapsed : Visibility.Visible;
@@ -164,7 +162,6 @@ public sealed partial class AssistantWindow : Window
     private void RefreshTheme()
     {
         _error.Foreground = ThemeBrushes.Resolve(_root, "IcModuleErrorBrush");
-        _model.Foreground = ThemeBrushes.Resolve(_root, "IcModuleTextSecondaryBrush");
     }
     private static IEnumerable<DependencyObject> Descendants(DependencyObject root)
     {

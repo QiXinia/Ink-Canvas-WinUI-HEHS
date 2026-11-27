@@ -175,6 +175,34 @@ public sealed class AiProviderTests
         }
     }
 
+    [Fact]
+    public void ActivatingSavedModelKeepsOtherChoicesAndCredentials()
+    {
+        string directory = Directory.CreateTempSubdirectory("inkcanvas-ai-model-switch-").FullName;
+        try
+        {
+            var credentials = new MemoryCredentials();
+            var store = new AiConnectionStore(directory, credentials);
+            var connection = new AiConnection
+            {
+                BaseUrl = "https://fixture.example/v1",
+                Model = "legacy-model",
+                SavedModels = [new("second-model", "Second model")],
+            };
+            store.Save(connection, "fixture-key");
+            store.Activate(connection.Id, "second-model");
+            Assert.Equal("second-model", store.Active.Model);
+            Assert.Equal("fixture-key", store.Key(connection.Id));
+            Assert.Throws<ArgumentException>(() => store.Activate(connection.Id, "unknown"));
+            var reopened = new AiConnectionStore(directory, credentials);
+            Assert.Equal("second-model", reopened.Active.Model);
+            reopened.Activate(connection.Id, "legacy-model");
+            Assert.Equal("legacy-model", reopened.Active.Model);
+            Assert.Equal(2, reopened.Active.SavedModels.Count);
+        }
+        finally { Directory.Delete(directory, true); }
+    }
+
     private sealed class StubHandler(Func<HttpRequestMessage, HttpContent> reply) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)

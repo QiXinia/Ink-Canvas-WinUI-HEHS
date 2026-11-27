@@ -14,14 +14,28 @@ public sealed record AiConnection
     public string ModelsUrl { get; init; } = "";
     public AiApiFormat Format { get; init; }
     public string Model { get; init; } = "";
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<AiModel> SavedModels { get; init; }
     public bool Search { get; init; }
     public bool SendImages { get; init; } = true;
     public bool SendFiles { get; init; } = true;
     public string Reasoning { get; init; } = "auto";
     public int MaxOutputTokens { get; init; } = 8192;
+
+    internal IEnumerable<AiModel> ModelChoices()
+    {
+        var models = SavedModels ?? Array.Empty<AiModel>();
+        foreach (var model in models.Where(item => item is not null && !string.IsNullOrWhiteSpace(item.Id)).DistinctBy(item => item.Id))
+            yield return model;
+        if (!string.IsNullOrWhiteSpace(Model) && !models.Any(item => item?.Id == Model)) yield return new(Model, Model);
+    }
 }
 
-public sealed record AiModel(string Id, string Name);
+public sealed record AiModel(string Id, string Name)
+{
+    internal string Label => string.IsNullOrWhiteSpace(Name) || Id == Name ? Id : Name + " · " + Id;
+    public override string ToString() => Label;
+}
 public sealed record AiConnectionState(string ActiveId, IReadOnlyList<AiConnection> Connections);
 public sealed record AiProviderPreset(string Id, string Name, string Icon, string BaseUrl, AiApiFormat Format,
     string ModelsUrl = "", string Documentation = "")

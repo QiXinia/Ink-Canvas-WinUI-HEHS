@@ -53,9 +53,8 @@ internal sealed partial class AssistantService
         render.Tick += (_, _) => UpdateText(); render.Start(); MarkDirty(); Flush();
         try
         {
-            if (connection is null) throw new InvalidOperationException("请在设置 → 插件 → AI 助手中添加 API 连接并选择模型。");
+            if (connection is null) throw new InvalidOperationException("请在助手窗口下方添加连接并选择模型。");
             string key = _connections.Key(connection.Id);
-            _window.SetModel(connection.Name + " · " + connection.Model);
             int budget = _preferences.ContextTokens - connection.MaxOutputTokens - 4096;
             if (budget < 4096) throw new InvalidOperationException("上下文窗口需要为最大输出与工具调用预留空间，请调整窗口或最大输出设置。");
             int trigger = budget * _preferences.CompactAtPercent / 100;

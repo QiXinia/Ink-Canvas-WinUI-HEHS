@@ -7,22 +7,24 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using InkCanvas.Platform.System;
-using Windows.Graphics;
 
 namespace InkCanvas.Modules.AiAssistant;
 
 public sealed partial class AssistantWindow
 {
     private Button _pinButton;
+    private Button _exitFullScreen;
     private WindowFrame _frame;
     private Window _edgeHandle;
     private bool _collapsed, _pinned = true, _dockedRight = true, _positioned;
     private bool _sizeConstraintQueued;
-    private RectInt32 _expandedBounds;
+    private (OverlappedPresenter Presenter, ScreenRect Bounds, bool Maximized)? _windowed;
     private Func<ScreenRect?> _placementBounds;
     public event Action<Window, bool> ConfigureEdgeHandle;
     public void SetPlacementBounds(Func<ScreenRect?> placementBounds) => _placementBounds = placementBounds;
-    private double Dpi => Math.Max(1, GetDpiForWindow(WinRT.Interop.WindowNative.GetWindowHandle(this)) / 96d);
+    private nint Handle => WinRT.Interop.WindowNative.GetWindowHandle(this);
+    private bool IsFullScreen => AppWindow.Presenter.Kind == AppWindowPresenterKind.FullScreen;
+    private ScreenRect WindowBounds => new(AppWindow.Position.X, AppWindow.Position.Y, AppWindow.Size.Width, AppWindow.Size.Height);
 
     public void UseNativeFrame()
     {
@@ -32,24 +34,69 @@ public sealed partial class AssistantWindow
         {
             if (_positioned || args.WindowActivationState == WindowActivationState.Deactivated) return;
             _positioned = true;
-            DispatcherQueue.TryEnqueue(() => { if (!_closed) DockPanel(true); });
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                if (!_closed && AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Restored })
+                    DockPanel(true);
+            });
         };
         AppWindow.Changed += (_, args) =>
         {
-            if (_closed || _collapsed || !args.DidSizeChange || _sizeConstraintQueued) return;
+            if (_closed || _collapsed || !args.DidSizeChange || _sizeConstraintQueued
+                || AppWindow.Presenter is not OverlappedPresenter { State: OverlappedPresenterState.Restored }) return;
             _sizeConstraintQueued = true;
             if (!DispatcherQueue.TryEnqueue(() =>
             {
                 _sizeConstraintQueued = false;
-                if (_closed || _collapsed || AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized }) return;
-                // Read the current size when applying the constraint. Resize events can
-                // otherwise enqueue stale sizes that undo a later drag or maximize.
-                var work = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
-                int width = Math.Min(work.Width, Math.Max((int)(360 * Dpi), AppWindow.Size.Width));
-                int height = Math.Min(work.Height, Math.Max((int)(480 * Dpi), AppWindow.Size.Height));
-                if (width != AppWindow.Size.Width || height != AppWindow.Size.Height) AppWindow.Resize(new(width, height));
+                // A pending resize from windowed mode must not overwrite a later maximize or full-screen transition.
+                if (_closed || _collapsed || AppWindow.Presenter is not OverlappedPresenter { State: OverlappedPresenterState.Restored }) return;
+                var screen = ScreenService.FromWindow(Handle);
+                double dpi = Math.Max(1, GetDpiForWindow(Handle) / 96d);
+                var size = AppWindow.Size;
+                int width = Math.Max(size.Width, Math.Min(screen.WorkArea.Width, (int)(360 * dpi)));
+                int height = Math.Max(size.Height, Math.Min(screen.WorkArea.Height, (int)(480 * dpi)));
+                if (width != size.Width || height != size.Height) AppWindow.Resize(new(width, height));
             })) _sizeConstraintQueued = false;
         };
+    }
+
+    private void ToggleFullScreen()
+    {
+        if (_closed || _collapsed) return;
+        if (IsFullScreen)
+        {
+            ExitFullScreen();
+            return;
+        }
+        if (AppWindow.Presenter is not OverlappedPresenter presenter) return;
+        bool maximized = presenter.State == OverlappedPresenterState.Maximized;
+        if (maximized) presenter.Restore();
+        _windowed = (presenter, WindowBounds, maximized);
+        AppWindow.SetPresenter(AppWindowPresenterKind.FullScreen);
+        _frame.Header.Visibility = Visibility.Collapsed;
+        _pinButton.Visibility = Visibility.Collapsed;
+        _exitFullScreen.Visibility = Visibility.Visible;
+        _root.Padding = new Thickness(16, 12, 16, 16);
+        ScrollToEnd();
+    }
+
+    private void ExitFullScreen(bool restoreMaximized = true)
+    {
+        if (_windowed is not { } previous) return;
+        _windowed = null;
+        AppWindow.SetPresenter(previous.Presenter);
+        _frame.Header.Visibility = Visibility.Visible;
+        ExtendsContentIntoTitleBar = true;
+        SetTitleBar(_frame.Header);
+        AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Tall;
+        _pinButton.Visibility = Visibility.Visible;
+        _exitFullScreen.Visibility = Visibility.Collapsed;
+        _root.Padding = new Thickness(16, 4, 16, 16);
+        previous.Presenter.IsAlwaysOnTop = _pinned;
+        var bounds = previous.Bounds.FitInside(ScreenService.FromRect(previous.Bounds).Bounds);
+        AppWindow.MoveAndResize(new(bounds.X, bounds.Y, bounds.Width, bounds.Height));
+        if (restoreMaximized && previous.Maximized) previous.Presenter.Maximize();
+        ScrollToEnd();
     }
 
     private void TogglePin()
@@ -63,31 +110,25 @@ public sealed partial class AssistantWindow
 
     public void DockPanel(bool right)
     {
+        if (_closed || _collapsed) return;
+        if (IsFullScreen) ExitFullScreen(restoreMaximized: false);
+        if (AppWindow.Presenter is not OverlappedPresenter presenter) return;
+        if (presenter.State != OverlappedPresenterState.Restored) presenter.Restore();
         _dockedRight = right;
-        var work = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
-        var area = _placementBounds?.Invoke();
-        int left = work.X, top = work.Y, rightEdge = work.X + work.Width, bottomEdge = work.Y + work.Height;
-        if (area is { Width: > 0, Height: > 0 } bounds)
-        {
-            left = Math.Max(left, bounds.X); top = Math.Max(top, bounds.Y);
-            rightEdge = Math.Min(rightEdge, bounds.X + bounds.Width);
-            bottomEdge = Math.Min(bottomEdge, bounds.Y + bounds.Height);
-            if (rightEdge <= left || bottomEdge <= top)
-            { left = work.X; top = work.Y; rightEdge = work.X + work.Width; bottomEdge = work.Y + work.Height; }
-        }
-        int margin = (int)(12 * Dpi);
-        int areaWidth = rightEdge - left, areaHeight = bottomEdge - top;
-        margin = Math.Min(margin, Math.Min(areaWidth, areaHeight) / 20);
-        int width = Math.Min(Math.Max(1, areaWidth - margin * 2), (int)(380 * Dpi));
-        int height = Math.Max(1, areaHeight - margin * 2);
-        AppWindow.MoveAndResize(new(right ? rightEdge - width - margin : left + margin,
-            top + Math.Max(0, (areaHeight - height) / 2), width, height));
+        var canvas = _placementBounds?.Invoke();
+        var screen = canvas is { Width: > 0, Height: > 0 } owner ? ScreenService.FromRect(owner) : ScreenService.FromWindow(Handle);
+        var area = PlacementArea(screen, canvas);
+        int margin = Math.Min((int)(12 * screen.DpiScale), Math.Min(area.Width, area.Height) / 20);
+        int width = Math.Min(Math.Max(1, area.Width - margin * 2), (int)(380 * screen.DpiScale));
+        int height = Math.Max(1, area.Height - margin * 2);
+        AppWindow.MoveAndResize(new(right ? area.X + area.Width - width - margin : area.X + margin,
+            area.Y + margin, width, height));
     }
 
     public void CollapseToEdge()
     {
         if (_collapsed || _closed) return;
-        _expandedBounds = new(AppWindow.Position.X, AppWindow.Position.Y, AppWindow.Size.Width, AppWindow.Size.Height);
+        var expandedBounds = WindowBounds;
         _collapsed = true;
         var handle = new Window { Title = "展开 AI 助手", SystemBackdrop = new DesktopAcrylicBackdrop() };
         _edgeHandle = handle;
@@ -98,22 +139,28 @@ public sealed partial class AssistantWindow
         handle.Content = new Grid { RequestedTheme = _frame.RequestedTheme, Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent), Children = { button } };
         var presenter = (OverlappedPresenter)handle.AppWindow.Presenter;
         presenter.SetBorderAndTitleBar(false, false); presenter.IsAlwaysOnTop = _pinned; presenter.IsResizable = false;
-        var work = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
-        var area = _placementBounds?.Invoke();
-        int left = work.X, right = work.X + work.Width, top = work.Y, bottom = work.Y + work.Height;
-        if (area is { Width: > 0, Height: > 0 } bounds)
-        {
-            left = Math.Max(left, bounds.X); right = Math.Min(right, bounds.X + bounds.Width);
-            top = Math.Max(top, bounds.Y); bottom = Math.Min(bottom, bounds.Y + bounds.Height);
-            if (right <= left || bottom <= top)
-            { left = work.X; right = work.X + work.Width; top = work.Y; bottom = work.Y + work.Height; }
-        }
-        int width = Math.Min((int)(52 * Dpi), right - left), height = Math.Min((int)(80 * Dpi), bottom - top);
-        int x = _dockedRight ? right - width : left;
-        int y = Math.Clamp(_expandedBounds.Y + _expandedBounds.Height / 2 - height / 2, top, Math.Max(top, bottom - height));
-        AppWindow.MoveAndResize(new(x, y, width, height));
+        var screen = ScreenService.FromWindow(Handle);
+        var area = PlacementArea(screen, _placementBounds?.Invoke());
+        int width = Math.Min((int)(52 * screen.DpiScale), area.Width);
+        int height = Math.Min((int)(80 * screen.DpiScale), area.Height);
+        int x = _dockedRight ? area.X + area.Width - width : area.X;
+        int y = Math.Clamp(expandedBounds.Y + expandedBounds.Height / 2 - height / 2, area.Y, area.Y + area.Height - height);
         ConfigureEdgeHandle?.Invoke(handle, _pinned);
+        handle.AppWindow.MoveAndResize(new(x, y, width, height));
         AppWindow.Hide();
+    }
+
+    private static ScreenRect PlacementArea(ScreenInfo screen, ScreenRect? canvas)
+    {
+        var work = screen.WorkArea;
+        if (canvas is not { Width: > 0, Height: > 0 } bounds) return work;
+        var monitor = screen.Bounds;
+        if (bounds.X <= monitor.X && bounds.Y <= monitor.Y && bounds.X + bounds.Width >= monitor.X + monitor.Width
+            && bounds.Y + bounds.Height >= monitor.Y + monitor.Height) return monitor;
+        int left = Math.Max(work.X, bounds.X), top = Math.Max(work.Y, bounds.Y);
+        int right = Math.Min(work.X + work.Width, bounds.X + bounds.Width);
+        int bottom = Math.Min(work.Y + work.Height, bounds.Y + bounds.Height);
+        return right > left && bottom > top ? new(left, top, right - left, bottom - top) : work;
     }
 
     public void ShowPanel()
@@ -122,10 +169,6 @@ public sealed partial class AssistantWindow
         if (_collapsed)
         {
             _collapsed = false; CloseEdgeHandle();
-            var work = DisplayArea.GetFromRect(_expandedBounds, DisplayAreaFallback.Nearest).WorkArea;
-            int width = Math.Min(_expandedBounds.Width, work.Width), height = Math.Min(_expandedBounds.Height, work.Height);
-            AppWindow.MoveAndResize(new(Math.Clamp(_expandedBounds.X, work.X, work.X + work.Width - width),
-                Math.Clamp(_expandedBounds.Y, work.Y, work.Y + work.Height - height), width, height));
         }
         Activate();
         foreach (var turn in _turns) turn.Refresh();

@@ -1,10 +1,13 @@
 using System.Text.Json;
 using InkCanvas.Core.AiAssistant;
+using InkCanvas.Controls.Controls;
 using InkCanvas.Host.Contracts;
 using InkCanvas.Modules.AiAssistant.Providers;
 using InkCanvas.Platform.System;
 using Microsoft.UI.Dispatching;
+using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 
 namespace InkCanvas.Modules.AiAssistant;
@@ -22,6 +25,7 @@ internal sealed partial class AssistantService : IAiAssistantService, IAiConnect
     private AssistantPreferences _preferences = new();
     private AssistantWorkspace _workspace;
     private AssistantWindow _window;
+    private Window _connectionWindow;
     private CancellationTokenSource _cancellation;
     private AssistantChatTurn _activeTurn;
     private CanvasToolTarget _activeTarget;
@@ -45,9 +49,44 @@ internal sealed partial class AssistantService : IAiAssistantService, IAiConnect
     }
 
     public bool IsOpen => _window is not null;
-    public FrameworkElement CreateSettingsView() => _connections is null
-        ? new TextBlock { Text = "AI 连接配置读取失败，请检查配置文件后重新启动。", TextWrapping = TextWrapping.Wrap }
-        : new AiConnectionSettingsView(_connections);
+    public FrameworkElement CreateSettingsView()
+    {
+        if (_connections is null)
+            return new TextBlock { Text = "AI 连接配置读取失败，请检查配置文件后重新启动。", TextWrapping = TextWrapping.Wrap };
+        var current = new TextBlock { TextWrapping = TextWrapping.Wrap };
+        var manage = new Button { Content = "管理供应商与模型", MinHeight = 40 };
+        AutomationProperties.SetName(manage, "管理供应商与模型");
+        manage.Click += (_, _) => OpenConnectionManager();
+        var entry = new StackPanel { Spacing = 8, Children = { current, manage } };
+        void Update()
+        {
+            current.Text = _connections.Active is { } active
+                ? $"当前使用 {active.Name} · {active.Model}" : "尚未选择模型";
+        }
+        Update();
+        entry.Loaded += (_, _) => { _connections.Changed += Update; Update(); };
+        entry.Unloaded += (_, _) => _connections.Changed -= Update;
+        return entry;
+    }
+
+    private void OpenConnectionManager()
+    {
+        if (_disposed || _connections is null) return;
+        if (_connectionWindow is { } current)
+        {
+            if (current.AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized } presenter) presenter.Restore();
+            current.Activate();
+            return;
+        }
+        var window = new Window { Title = "供应商与模型管理" };
+        var view = new AiConnectionSettingsView(_connections);
+        window.Content = view;
+        _canvasHost.ConfigureWindow(window, 860, 720);
+        WindowFrame.Attach(window, view).UseMica().Header.IconSource = new SymbolIconSource { Symbol = Symbol.Contact };
+        _connectionWindow = window;
+        window.Closed += (_, _) => _connectionWindow = null;
+        window.Activate();
+    }
 
     public FrameworkElement CreateBehaviorSettingsView()
     {
@@ -89,7 +128,7 @@ internal sealed partial class AssistantService : IAiAssistantService, IAiConnect
         window.SetPlacementBounds(() => _host.AssistantPlacementBounds);
         window.ConfigureEdgeHandle += (handle, topmost) => _host.ConfigureEdgeHandle(handle, topmost);
         window.SetWorkspace(_workspace);
-        window.SetModel(_connections?.Active is { } connection ? connection.Name + " · " + connection.Model : "请在插件设置中配置 AI 连接");
+        window.ConfigureModelPicker(_connections, OpenConnectionManager);
         window.Changed += MarkDirty; window.StopRequested += CancelActive; window.ConversationChanging += CancelActive;
         window.SendRequested += chat => _ = SendAsync(chat);
         window.CaptureRequested += () => _ = CaptureAsync();
@@ -190,6 +229,7 @@ internal sealed partial class AssistantService : IAiAssistantService, IAiConnect
         CancelActive(); Flush(); _disposed = true;
         _host.Board.DocumentChanged -= OnDocumentChanged; _host.Board.Snapshotting -= Flush;
         _canvasHost.TargetChanged -= OnTargetChanged; _saveTimer.Stop();
+        _connectionWindow?.Close();
         _window?.Close(); _window = null; _client.Dispose();
     }
 }
