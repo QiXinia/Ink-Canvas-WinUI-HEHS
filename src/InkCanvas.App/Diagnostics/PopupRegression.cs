@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using InkCanvas.App.Services;
@@ -36,6 +37,8 @@ internal static class PopupRegression
         {
             await Task.Delay(300);
             var bar = shell.OpenWindows.OfType<FloatingBarWindow>().Single();
+            await CheckToolbarDragWithTopmostWindow(bar);
+            await CheckOutsideDismissalWithSelectionAutoCloseOff(bar);
             services.Settings.Canvas.EraserType = 3;
             services.ApplySettings();
             foreach (var tool in new[] { InkTool.Pen, InkTool.Highlighter, InkTool.Eraser, InkTool.Shape })
@@ -112,20 +115,18 @@ internal static class PopupRegression
                 Check("toolbar panel uses shared compact header " + kind, header.ActualHeight >= 40);
                 if (kind == BarPanelKind.Eraser)
                 {
-                    var combo = Descendants(panel.Content).OfType<ComboBox>().Single();
-                    combo.IsDropDownOpen = true; await Task.Delay(180);
-                    var item = VisualTreeHelper.GetOpenPopupsForXamlRoot(((FrameworkElement)panel.Content).XamlRoot)
-                        .SelectMany(popup => Descendants(popup.Child)).OfType<ComboBoxItem>().Last();
-                    var screen = WindowChrome.GetScreenBounds(panel, item);
-                    var bounds = new Windows.Foundation.Rect(screen.X, screen.Y, screen.Width, screen.Height);
-                    SetCursorPos((int)(bounds.X + bounds.Width / 2), (int)(bounds.Y + bounds.Height / 2));
-                    var target = WindowFromPoint(new NativeMethods.POINT { X = (int)(bounds.X + bounds.Width / 2), Y = (int)(bounds.Y + bounds.Height / 2) });
-                    var nativeClass = new System.Text.StringBuilder(256); GetClassName(target, nativeClass, nativeClass.Capacity);
-                    Click((int)(bounds.X + bounds.Width / 2), (int)(bounds.Y + bounds.Height / 2));
-                    await Task.Delay(180);
-                    if (!nativePointer) { combo.SelectedIndex = combo.Items.Count - 1; combo.IsDropDownOpen = false; }
-                    checks.Add(new { check = "combo selection keeps its unpinned parent panel open", passed = !closed && !combo.IsDropDownOpen,
-                        closed, combo.IsDropDownOpen, combo.SelectedIndex, nativeClass = nativeClass.ToString(), bounds });
+                    services.Settings.Appearance.AutoDismissAnnotationToolPanels = false;
+                    var mode = Descendants(panel.Content).OfType<TouchIconButton>()
+                        .Single(item => AutomationProperties.GetName(item) == "墨迹擦");
+                    var bounds = WindowChrome.GetScreenBounds(panel, mode);
+                    if (nativePointer) Click(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2);
+                    else Invoke(mode);
+                    await Task.Delay(150);
+                    Check("selecting an eraser mode inside keeps unpinned options open by default",
+                        !closed && services.OverlayInk.EraserMode == InkEraserMode.WholeStroke);
+                    services.Settings.Appearance.AutoDismissAnnotationToolPanels = true;
+                    services.Settings.Canvas.EraserType = 3;
+                    services.ApplySettings();
                     if (closed) continue;
                 }
                 var attachedPosition = panel.AppWindow.Position;
@@ -230,6 +231,144 @@ internal static class PopupRegression
             Application.Current.Exit();
         }
         void Check(string name, bool passed) => checks.Add(new { check = name, passed });
+
+        async Task CheckToolbarDragWithTopmostWindow(FloatingBarWindow bar)
+        {
+            var position = bar.AppWindow.Position;
+            var handle = WindowChrome.GetHwnd(bar);
+            var bounds = WindowChrome.GetScreenBounds(bar, bar.Bar);
+            var start = new NativeMethods.POINT { X = bounds.X + 20, Y = bounds.Y + bounds.Height / 2 };
+            var end = new NativeMethods.POINT { X = start.X, Y = start.Y - 128 };
+            var launch = new ProcessStartInfo(Environment.ProcessPath) { WindowStyle = ProcessWindowStyle.Hidden };
+            launch.ArgumentList.Add("--activationhost=" + Path.Combine(directory, "toolbar-drag-foreground.json"));
+            launch.ArgumentList.Add($"--foreground-topmost={end.X - 30},{end.Y - 60}");
+            using var host = Process.Start(launch);
+            try
+            {
+                for (int attempt = 0; attempt < 40 && host.MainWindowHandle == IntPtr.Zero && !host.HasExited; attempt++)
+                {
+                    await Task.Delay(50);
+                    host.Refresh();
+                }
+                var target = host.MainWindowHandle;
+                await Task.Delay(100);
+                var startHit = GetAncestor(WindowFromPoint(start), 2);
+                var endHit = GetAncestor(WindowFromPoint(end), 2);
+                if (!nativePointer || target == IntPtr.Zero || startHit != handle || endHit != target)
+                {
+                    checks.Add(new { check = "drag across a topmost window", available = false, start, end,
+                        startHit = startHit.ToInt64(), endHit = endHit.ToInt64(), toolbar = handle.ToInt64(), target = target.ToInt64(),
+                        topmost = NativeMethods.HasExStyle(target, NativeMethods.WS_EX_TOPMOST) });
+                    return;
+                }
+                SetCursorPos(end.X, end.Y);
+                await Task.Delay(40);
+                Click(end.X, end.Y);
+                await Task.Delay(100);
+                var foreground = NativeMethods.GetForegroundWindow();
+                bool collapsed = bar.Bar.IsMainCollapsed;
+                SetCursorPos(start.X, start.Y);
+                await Task.Delay(40);
+                var hoveredForeground = NativeMethods.GetForegroundWindow();
+                MouseEvent(2, 0, 0, 0, UIntPtr.Zero);
+                var pressedForeground = IntPtr.Zero;
+                var draggingForeground = IntPtr.Zero;
+                try
+                {
+                    await Task.Delay(50);
+                    pressedForeground = NativeMethods.GetForegroundWindow();
+                    for (int step = 1; step <= 8; step++)
+                    {
+                        SetCursorPos(start.X, start.Y - step * 16);
+                        await Task.Delay(25);
+                    }
+                    draggingForeground = NativeMethods.GetForegroundWindow();
+                    Check("toolbar follows the pointer across a topmost window",
+                        bar.AppWindow.Position.Y == position.Y - 128 && GetAncestor(WindowFromPoint(end), 2) == handle);
+                }
+                finally { MouseEvent(4, 0, 0, 0, UIntPtr.Zero); }
+                await Task.Delay(100);
+                var settled = bar.AppWindow.Position;
+                SetCursorPos(end.X, end.Y + 80);
+                await Task.Delay(100);
+                Check("toolbar drag ends on release and does not toggle collapse", bar.AppWindow.Position == settled && bar.Bar.IsMainCollapsed == collapsed);
+                var after = NativeMethods.GetForegroundWindow();
+                checks.Add(new { check = "toolbar drag leaves the topmost window in the foreground",
+                    passed = foreground == target && hoveredForeground == target && pressedForeground == target && draggingForeground == target && after == target,
+                    before = foreground.ToInt64(), pressed = pressedForeground.ToInt64(), dragging = draggingForeground.ToInt64(), after = after.ToInt64(),
+                    hovered = hoveredForeground.ToInt64(), expected = target.ToInt64(), toolbar = handle.ToInt64() });
+            }
+            finally
+            {
+                if (!host.HasExited) host.CloseMainWindow();
+                bar.AppWindow.Move(position);
+            }
+        }
+
+        async Task CheckOutsideDismissalWithSelectionAutoCloseOff(FloatingBarWindow bar)
+        {
+            services.Settings.Appearance.AutoDismissAnnotationToolPanels = false;
+            var presenter = (Microsoft.UI.Windowing.OverlappedPresenter)outside.AppWindow.Presenter;
+            presenter.IsAlwaysOnTop = true;
+            WindowChrome.EnsureAbove(outside);
+            try
+            {
+                var target = WindowChrome.GetHwnd(outside);
+                var area = WindowChrome.GetScreenBounds(outside, (FrameworkElement)outside.Content);
+                var point = new NativeMethods.POINT { X = area.X + area.Width / 4, Y = area.Y + area.Height / 3 };
+                if (!nativePointer || GetAncestor(WindowFromPoint(point), 2) != target)
+                {
+                    checks.Add(new { check = "blank outside click with selection auto-close off", available = false });
+                    return;
+                }
+
+                foreach (string kind in new[] { "Pen", "Highlighter", "Shape", "More", "Gesture", "Eraser", "Selection" })
+                {
+                    Window panel;
+                    if (kind is "Pen" or "Highlighter")
+                    {
+                        shell.OpenPenPalette(kind == "Highlighter");
+                        panel = shell.OpenWindows.OfType<PenPaletteWindow>().Single();
+                    }
+                    else if (kind == "Shape")
+                    {
+                        shell.OpenShapePicker();
+                        panel = shell.OpenWindows.OfType<ShapePickerWindow>().Single();
+                    }
+                    else
+                    {
+                        var options = new BarPanelWindow(bar, bar.Bar, Enum.Parse<BarPanelKind>(kind));
+                        var position = bar.AppWindow.Position;
+                        options.ShowAboveBar(position.X, position.Y, bar.AppWindow.Size.Width);
+                        panel = options;
+                    }
+                    bool closed = false;
+                    panel.Closed += (_, _) => closed = true;
+                    try
+                    {
+                        await Task.Delay(100);
+                        var header = Descendants(panel.Content).OfType<PopupHeader>().Single();
+                        header.IsPinned = true;
+                        Click(point.X, point.Y);
+                        await Task.Delay(140);
+                        Check("pin preserves panel on blank outside click " + kind, !closed);
+                        if (closed) continue;
+                        header.IsPinned = false;
+                        var foreground = NativeMethods.GetForegroundWindow();
+                        Click(point.X, point.Y);
+                        await Task.Delay(160);
+                        Check("blank outside click closes unpinned panel with selection auto-close off " + kind,
+                            closed && NativeMethods.GetForegroundWindow() == foreground);
+                    }
+                    finally { if (!closed) panel.Close(); }
+                }
+            }
+            finally
+            {
+                presenter.IsAlwaysOnTop = false;
+                services.Settings.Appearance.AutoDismissAnnotationToolPanels = true;
+            }
+        }
     }
     private sealed class WindowCloseGuard : IDisposable
     {
@@ -291,6 +430,6 @@ internal static class PopupRegression
     }
     [DllImport("user32.dll")] private static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll")] private static extern IntPtr WindowFromPoint(NativeMethods.POINT point);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr window, System.Text.StringBuilder name, int length);
+    [DllImport("user32.dll")] private static extern IntPtr GetAncestor(IntPtr window, uint flags);
     [DllImport("user32.dll", EntryPoint = "mouse_event")] private static extern void MouseEvent(uint flags, uint dx, uint dy, uint data, UIntPtr extra);
 }

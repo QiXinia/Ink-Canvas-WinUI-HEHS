@@ -59,8 +59,12 @@ public sealed class FloatingBarWindow : Window
             UpdateAcrylicTint(this, _bar.Theme);
         });
         WindowChrome.MoveToMonitor(this, ScreenService.AtCursor());
-        WindowChrome.EnableDragMove(this, _root, () => { _userPlaced = true; _tapSource = null; }, fromAnywhere: true,
-            onDragCompleted: RefreshDisplayPlacement);
+        WindowChrome.EnableDragMove(this, _root, () =>
+        {
+            _userPlaced = true;
+            _tapSource = null;
+            WindowChrome.EnsureAbove(this);
+        }, fromAnywhere: true, onDragCompleted: RefreshDisplayPlacement);
         AttachTapRouting();
         _root.Loaded += (_, _) =>
         {

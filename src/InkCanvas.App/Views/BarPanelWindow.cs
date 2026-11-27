@@ -88,7 +88,8 @@ internal sealed class BarPanelWindow : Window
 
         TransientWindowDismissal.Attach(this, () => WindowChrome.GetHwnd(_owner), () => !_title.IsPinned && _bar.ShouldAutoDismissPanel(_kind),
             () => WindowChrome.GetScreenBounds(_owner, _bar.GetPanelButton(_kind)),
-            () => WindowChrome.GetScreenBounds(_owner, _bar));
+            () => WindowChrome.GetScreenBounds(_owner, _bar),
+            outsideClickEnabled: () => !_title.IsPinned);
         _host.KeyDown += (_, e) =>
         {
             if (e.Key == Windows.System.VirtualKey.Escape) { e.Handled = true; if (!_closed) Close(); }

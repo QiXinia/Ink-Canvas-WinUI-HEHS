@@ -10,7 +10,7 @@ namespace InkCanvas.App.Services;
 internal static class TransientWindowDismissal
 {
     public static void Attach(Window window, Func<IntPtr> owner, Func<bool> enabled = null, Func<RectInt32> anchor = null,
-        Func<RectInt32> interactionRegion = null, Action dismiss = null)
+        Func<RectInt32> interactionRegion = null, Action dismiss = null, Func<bool> outsideClickEnabled = null)
     {
         var dispatcher = DispatcherQueue.GetForCurrentThread();
         var timer = dispatcher.CreateTimer();
@@ -19,6 +19,7 @@ internal static class TransientWindowDismissal
         IntPtr popup = WindowChrome.GetHwnd(window);
         bool mouseDown = IsDown(1), escapeDown = IsDown(0x1B);
         bool closed = false, ownerGesture = false;
+        bool CanDismissAtPointer() => (outsideClickEnabled ?? enabled)?.Invoke() != false;
         bool InInteractionRegion(NativeMethods.POINT point)
         {
             if (interactionRegion is not null)
@@ -35,7 +36,7 @@ internal static class TransientWindowDismissal
         }
         void DismissAt(NativeMethods.POINT point)
         {
-            if (closed || enabled?.Invoke() == false || !window.AppWindow.IsVisible || InInteractionRegion(point)) return;
+            if (closed || !CanDismissAtPointer() || !window.AppWindow.IsVisible || InInteractionRegion(point)) return;
             if (!BelongsTo(WindowFromPoint(point), WindowChrome.GetHwnd(window))) (dismiss ?? window.Close)();
         }
         HookProc callback = (code, message, data) =>
@@ -47,7 +48,7 @@ internal static class TransientWindowDismissal
                 // A combo's popup can disappear before the queued callback runs.
                 // Classify its HWND while the press still targets that child popup.
                 // Snapshot toolbar hit testing before the drag moves it away from this press.
-                if (!closed && enabled?.Invoke() != false && !ownerGesture && !BelongsTo(WindowFromPoint(point), popup))
+                if (!closed && CanDismissAtPointer() && !ownerGesture && !BelongsTo(WindowFromPoint(point), popup))
                     dispatcher.TryEnqueue(DispatcherQueuePriority.Low, () => DismissAt(point));
             }
             return CallNextHookEx(IntPtr.Zero, code, message, data);

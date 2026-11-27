@@ -466,7 +466,7 @@ public static class WindowChrome
 
     /// <summary>
     /// Drag a borderless window from a designated surface. WinUI 3's island WndProc does not run
-    /// the native HTCAPTION move loop, and it stops delivering PointerMoved once AppWindow.Move
+    /// the native HTCAPTION move loop, and it can stop delivering PointerMoved once a move
     /// repositions the island mid-gesture, so a dispatcher timer polls the native cursor between
     /// press and release and moves the window by the physical-pixel delta (8 DIP tap threshold).
     /// <para>
@@ -478,11 +478,20 @@ public static class WindowChrome
     public static void EnableDragMove(Window window, UIElement dragSurface, Action onDragMoved = null, bool fromAnywhere = false,
         Action onDragCompleted = null)
     {
+        var hwnd = GetHwnd(window);
         var session = new Core.Input.WindowDragSession();
         bool nativePointer = false;
+        bool mouseReleased = false;
+        IntPtr mouseHook = IntPtr.Zero;
         Microsoft.UI.Xaml.Input.PointerRoutedEventArgs pressedArgs = null;
         var timer = window.DispatcherQueue.CreateTimer();
         timer.Interval = TimeSpan.FromMilliseconds(16);
+        MouseHookProc observeMouse = (code, message, data) =>
+        {
+            if (code >= 0 && message.ToInt64() is NativeMethods.WM_LBUTTONUP or NativeMethods.WM_LBUTTONDOWN)
+                mouseReleased = true;
+            return CallNextHookEx(IntPtr.Zero, code, message, data);
+        };
 
         void Finish(bool complete)
         {
@@ -490,6 +499,12 @@ public static class WindowChrome
             var pointer = pressedArgs?.Pointer;
             pressedArgs = null;
             timer.Stop();
+            if (mouseHook != IntPtr.Zero)
+            {
+                UnhookWindowsHookEx(mouseHook);
+                mouseHook = IntPtr.Zero;
+                GC.KeepAlive(observeMouse);
+            }
             if (pointer is not null) dragSurface.ReleasePointerCapture(pointer);
             if (moved && complete)
             {
@@ -498,7 +513,9 @@ public static class WindowChrome
             }
         }
 
-        bool MousePressed() => NativeMethods.GetAsyncKeyState(
+        // A nonactivating toolbar can receive a press while Windows denies GetAsyncKeyState
+        // access to an elevated foreground window. Observe release for this drag only.
+        bool MousePressed() => mouseHook != IntPtr.Zero ? !mouseReleased : NativeMethods.GetAsyncKeyState(
             NativeMethods.GetSystemMetrics(23 /* SM_SWAPBUTTON */) != 0 ? 0x02 : 0x01) < 0;
 
         bool ReadPosition(out NativeMethods.POINT position)
@@ -513,7 +530,7 @@ public static class WindowChrome
             return NativeMethods.GetCursorPos(out position);
         }
 
-        // WinUI 3 stops delivering PointerMoved once AppWindow.Move repositions the island
+        // WinUI 3 can stop delivering PointerMoved when the move repositions the island
         // mid-gesture, so the drag is polled from a dispatcher timer instead: press/release
         // start/stop it and the native cursor is the position source.
         timer.Tick += (_, _) =>
@@ -535,21 +552,26 @@ public static class WindowChrome
                 if (fromAnywhere && pressedArgs is not null) dragSurface.CapturePointer(pressedArgs.Pointer);
                 onDragMoved?.Invoke();
             }
-            window.AppWindow.Move(new PointInt32(position.X, position.Y));
+            NativeMethods.SetWindowPos(hwnd, IntPtr.Zero, position.X, position.Y, 0, 0,
+                NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOACTIVATE | 0x0004 /* SWP_NOZORDER */);
         };
 
         void OnPressed(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
         {
             if (session.IsPressed) return;
-            if (e.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Mouse
-                && !e.GetCurrentPoint(dragSurface).Properties.IsLeftButtonPressed) return;
+            bool mouse = e.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Mouse;
+            if (mouse && !e.GetCurrentPoint(dragSurface).Properties.IsLeftButtonPressed) return;
             if (!fromAnywhere && HasInteractiveAncestor(e.OriginalSource as DependencyObject, dragSurface)) return;
             pressedArgs = e;
-            nativePointer = e.Pointer.PointerDeviceType != Microsoft.UI.Input.PointerDeviceType.Mouse
-                && NativeMethods.GetPointerInfo(e.Pointer.PointerId, out _);
+            nativePointer = !mouse && NativeMethods.GetPointerInfo(e.Pointer.PointerId, out _);
             if (!ReadPosition(out var originCursor)) { Finish(false); return; }
             var originPx = window.AppWindow.Position;
             session.Begin(originPx.X, originPx.Y, originCursor.X, originCursor.Y, Environment.TickCount64);
+            if (mouse)
+            {
+                mouseReleased = false;
+                mouseHook = SetWindowsHookExW(14 /* WH_MOUSE_LL */, observeMouse, IntPtr.Zero, 0);
+            }
             if (!fromAnywhere) dragSurface.CapturePointer(e.Pointer);
             timer.Start();
         }
@@ -587,6 +609,11 @@ public static class WindowChrome
         };
         window.Closed += (_, _) => { Cancel(); DragCancellations.Remove(window); };
     }
+
+    private delegate IntPtr MouseHookProc(int code, IntPtr message, IntPtr data);
+    [DllImport("user32.dll")] private static extern IntPtr SetWindowsHookExW(int hook, MouseHookProc callback, IntPtr module, uint thread);
+    [DllImport("user32.dll")] private static extern bool UnhookWindowsHookEx(IntPtr hook);
+    [DllImport("user32.dll")] private static extern IntPtr CallNextHookEx(IntPtr hook, int code, IntPtr message, IntPtr data);
 
     internal static void CancelAllDragMoves()
     {

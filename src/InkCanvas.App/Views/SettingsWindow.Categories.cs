@@ -182,7 +182,7 @@ public sealed partial class SettingsWindow
             v => S.Appearance.IsColorfulViewboxFloatingBar = v));
         _content.Children.Add(ToggleRow("批注工具面板自动收起", () => S.Appearance.AutoDismissAnnotationToolPanels,
             v => S.Appearance.AutoDismissAnnotationToolPanels = v,
-            note: "开启后，选定笔色、橡皮类型或图形，或点击面板外部时，未固定的面板会收起。"));
+            note: "开启后，选定笔色、橡皮类型或图形时会收起未固定的面板。点击面板外部也会收起未固定的面板。"));
         AddSection("大小与位置");
         _content.Children.Add(SliderRow("浮动工具栏底部边距 (像素)", () => S.Appearance.FloatingBarBottomMargin,
             0, 200, v => S.Appearance.FloatingBarBottomMargin = v, presets: new[] { 100d },

@@ -34,6 +34,14 @@ internal sealed class ActivationHost
             Children = { new TextBlock { Text = "前台播放状态检查", Foreground = new SolidColorBrush(Microsoft.UI.Colors.White), Margin = new Thickness(24) } },
         } };
         _window.AppWindow.MoveAndResize(new Windows.Graphics.RectInt32(60, 60, 420, 220));
+        var topmostPosition = Environment.GetCommandLineArgs()
+            .FirstOrDefault(arg => arg.StartsWith("--foreground-topmost=", StringComparison.Ordinal))?["--foreground-topmost=".Length..].Split(',');
+        bool showTopmost = false;
+        if (topmostPosition is [var x, var y] && int.TryParse(x, out int left) && int.TryParse(y, out int top))
+        {
+            WindowChrome.PlaceClient(_window, left, top, 300, 120);
+            showTopmost = true;
+        }
         _window.Activated += (_, args) =>
         {
             bool active = args.WindowActivationState != WindowActivationState.Deactivated;
@@ -45,6 +53,12 @@ internal sealed class ActivationHost
         _timer.Interval = TimeSpan.FromMilliseconds(40);
         _timer.Tick += (_, _) =>
         {
+            if (showTopmost)
+            {
+                NativeMethods.SetWindowPos(WindowChrome.GetHwnd(_window), NativeMethods.HWND_TOPMOST, 0, 0, 0, 0,
+                    NativeMethods.SWP_NOMOVE | NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOACTIVATE);
+                showTopmost = false;
+            }
             if (_active) _frames++;
             File.WriteAllText(statusFile, JsonSerializer.Serialize(new { hwnd = WindowChrome.GetHwnd(_window).ToInt64(), deactivations = _deactivations, frames = _frames, active = _active, foregroundGranted = _foregroundGranted }));
         };

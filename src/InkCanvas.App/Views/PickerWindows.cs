@@ -32,7 +32,8 @@ public sealed class PenPaletteWindow : Window
     public bool IsPinned => _palette.Header.IsPinned;
     public bool IsHighlighter { get; }
     internal Func<bool> AutoDismissEnabled { get => _palette.AutoDismissEnabled; set => _palette.AutoDismissEnabled = value; }
-    private bool CanAutoDismiss => AutoDismissEnabled?.Invoke() != false && !IsPinned && !_palette.IsEditingColor;
+    private bool CanDismissFromOutside => !IsPinned && !_palette.IsEditingColor;
+    private bool CanAutoDismiss => AutoDismissEnabled?.Invoke() != false && CanDismissFromOutside;
 
     public PenPaletteWindow(InkController controller, bool highlighter, int theme, double scalePercent = 100)
         : this(controller, highlighter, theme, scalePercent, null) { }
@@ -162,7 +163,7 @@ public sealed class PenPaletteWindow : Window
 
     internal void DismissIfUnpinned()
     {
-        if (!_closed && !_palette.Header.IsPinned && !_palette.IsEditingColor) Close();
+        if (!_closed && CanDismissFromOutside) Close();
     }
 
     /// <summary>
@@ -290,7 +291,8 @@ public sealed class PenPaletteWindow : Window
             if (e.Key == Windows.System.VirtualKey.Escape) { e.Handled = true; if (!_closed) Close(); }
         };
         TransientWindowDismissal.Attach(this, () => _ownerHwnd, () => CanAutoDismiss,
-            () => _getAnchor?.Invoke() ?? default, () => _getInteractionRegion?.Invoke() ?? default);
+            () => _getAnchor?.Invoke() ?? default, () => _getInteractionRegion?.Invoke() ?? default,
+            outsideClickEnabled: () => CanDismissFromOutside);
         Closed += (_, _) => { _closed = true; _detachAnchor?.Invoke(); };
     }
 }
@@ -517,7 +519,8 @@ public sealed class ShapePickerWindow : Window
             if (e.Key == Windows.System.VirtualKey.Escape) { e.Handled = true; if (!_closed) Close(); }
         };
         TransientWindowDismissal.Attach(this, () => _ownerHwnd, () => CanAutoDismiss,
-            () => _getAnchor?.Invoke() ?? default, () => _getInteractionRegion?.Invoke() ?? default);
+            () => _getAnchor?.Invoke() ?? default, () => _getInteractionRegion?.Invoke() ?? default,
+            outsideClickEnabled: () => AutoHide);
         Closed += (_, _) => { _closed = true; _detachAnchor?.Invoke(); };
     }
 }
