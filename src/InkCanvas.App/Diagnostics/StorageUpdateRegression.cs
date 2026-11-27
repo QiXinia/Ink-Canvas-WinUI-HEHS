@@ -131,7 +131,7 @@ internal static class StorageUpdateRegression
             string digest = "sha256:" + Convert.ToHexStringLower(SHA256.HashData(_package));
             string feed = JsonSerializer.Serialize(new[] { new { tag_name = "v99.0.0", assets = new[] {
                 new { name = "InkCanvas-WinUI3-99.0.0-win-x64.zip", size = _package.Length, digest,
-                    browser_download_url = "https://github.com/QiXinia/Ink-Canvas-HEHS/releases/download/v99.0.0/InkCanvas-WinUI3-99.0.0-win-x64.zip" } } } });
+                    browser_download_url = "https://github.com/QiXinia/Ink-Canvas-WinUI-HEHS/releases/download/v99.0.0/InkCanvas-WinUI3-99.0.0-win-x64.zip" } } } });
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(feed) });
         }
     }

@@ -23,7 +23,7 @@ internal static class MsiRegression
             string hash;
             await using (var input = File.OpenRead(package)) hash = Convert.ToHexStringLower(await SHA256.HashDataAsync(input));
             var release = new ReleaseInfo("v3.10.0", new(3, 10, 0, 0), "MSI", "", "",
-                "https://github.com/QiXinia/Ink-Canvas-HEHS/releases/download/v3.10.0/InkCanvas-WinUI3-3.10.0-win-x64.msi", new FileInfo(package).Length)
+                "https://github.com/QiXinia/Ink-Canvas-WinUI-HEHS/releases/download/v3.10.0/InkCanvas-WinUI3-3.10.0-win-x64.msi", new FileInfo(package).Length)
                 { AssetName = "InkCanvas-WinUI3-3.10.0-win-x64.msi", Sha256 = hash };
             string target = Path.Combine(directory, "installed-target"); Directory.CreateDirectory(target);
             await File.WriteAllTextAsync(Path.Combine(target, MsiPackage.MarkerName), "diagnostic target");

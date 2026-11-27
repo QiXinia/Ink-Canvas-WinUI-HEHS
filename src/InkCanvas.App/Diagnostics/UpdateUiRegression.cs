@@ -58,15 +58,15 @@ internal static class UpdateUiRegression
                 | --- | --- |
                 | Markdown | 可用 |
 
-                [发行页](https://github.com/QiXinia/Ink-Canvas-HEHS/releases)
+                [发行页](https://github.com/QiXinia/Ink-Canvas-WinUI-HEHS/releases)
                 [脚本链接](javascript:alert(1))
 
                 ---
 
                 """ + string.Join("\n\n", Enumerable.Range(1, 40).Select(index => $"第 {index} 项更新说明，改进触摸书写和文档批注体验。"));
             var release = new ReleaseInfo("v" + nextVersion, nextVersion, "Ink Canvas WinUI 3", notes,
-                "https://github.com/QiXinia/Ink-Canvas-HEHS/releases/tag/v" + nextVersion,
-                "https://github.com/QiXinia/Ink-Canvas-HEHS/releases/download/v" + nextVersion + "/InkCanvas-test.zip",
+                "https://github.com/QiXinia/Ink-Canvas-WinUI-HEHS/releases/tag/v" + nextVersion,
+                "https://github.com/QiXinia/Ink-Canvas-WinUI-HEHS/releases/download/v" + nextVersion + "/InkCanvas-test.zip",
                 128 * 1024 * 1024) { AssetName = "InkCanvas-test.zip" };
             var same = release with { Tag = "v" + current, Version = current };
             var old = release with { Tag = "v1.0.0", Version = new(1, 0, 0, 0) };

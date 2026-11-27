@@ -173,7 +173,7 @@ internal static class UpdateRegression
             Requests++;
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""
                 [{"tag_name":"v99.0.0","assets":[{"name":"InkCanvas-WinUI3-99.0.0-win-x64.zip",
-                "browser_download_url":"https://github.com/QiXinia/Ink-Canvas-HEHS/releases/download/v99.0.0/InkCanvas-WinUI3-99.0.0-win-x64.zip"}]}]
+                "browser_download_url":"https://github.com/QiXinia/Ink-Canvas-WinUI-HEHS/releases/download/v99.0.0/InkCanvas-WinUI3-99.0.0-win-x64.zip"}]}]
                 """) });
         }
     }

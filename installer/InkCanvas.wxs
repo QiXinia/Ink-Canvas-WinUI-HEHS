@@ -12,7 +12,7 @@
     <Launch Condition="Installed OR INKCANVAS_DOTNET = 0" Message="请先安装 Microsoft .NET 10 x64 运行时，然后重新运行 Ink Canvas 安装程序。https://dotnet.microsoft.com/download/dotnet/10.0" />
     <Icon Id="InkCanvasIcon" SourceFile="$(var.PayloadDir)\Assets\InkCanvas.ico" />
     <Property Id="ARPPRODUCTICON" Value="InkCanvasIcon" />
-    <Property Id="ARPURLINFOABOUT" Value="https://github.com/QiXinia/Ink-Canvas-HEHS" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/QiXinia/Ink-Canvas-WinUI-HEHS" />
     <SetProperty Id="ARPINSTALLLOCATION" Value="[INSTALLFOLDER]" After="CostFinalize" />
     <StandardDirectory Id="LocalAppDataFolder">
       <Directory Id="UserPrograms" Name="Programs"><Directory Id="INSTALLFOLDER" Name="Ink Canvas" /></Directory>

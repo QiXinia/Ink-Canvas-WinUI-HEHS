@@ -27,7 +27,7 @@ public sealed class ExtensionInstallTests : IDisposable
     }
 
     private readonly string _directory = Path.Combine(Path.GetTempPath(), "InkCanvas-extension-test-" + Guid.NewGuid().ToString("N"));
-    private const string Repo = "QiXinia/Ink-Canvas-HEHS";
+    private const string Repo = "QiXinia/Ink-Canvas-WinUI-HEHS";
     private const string Id = "inkcanvas.pdf";
     public ExtensionInstallTests() => Directory.CreateDirectory(_directory);
     public void Dispose() { if (Directory.Exists(_directory)) Directory.Delete(_directory, true); }

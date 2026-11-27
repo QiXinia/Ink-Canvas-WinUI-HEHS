@@ -2,6 +2,7 @@
 using InkCanvas.Controls.Animation;
 using InkCanvas.Controls.Controls;
 using InkCanvas.Controls.Theming;
+using InkCanvas.Features.Update;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
@@ -21,7 +22,7 @@ public sealed class InfoWindow : Window
 
         var body = new MarkdownView(theme) { Padding = new Thickness(24) };
         string version = typeof(InfoWindow).Assembly.GetName().Version?.ToString(3) ?? "3.7.3";
-        body.SetMarkdown(markdown, new Uri("https://github.com/QiXinia/Ink-Canvas-HEHS/blob/v" + version + "/"));
+        body.SetMarkdown(markdown, new Uri($"https://github.com/{UpdateService.DefaultRepository}/blob/v{version}/"));
 
         var workspace = new WindowWorkspace { IsTitleBarAutoPaddingEnabled = false };
         workspace.AddPage("版本更新", "", () => body);

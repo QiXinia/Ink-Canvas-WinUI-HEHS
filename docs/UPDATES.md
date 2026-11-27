@@ -1,6 +1,6 @@
 # 更新
 
-Ink Canvas 从 `QiXinia/Ink-Canvas-HEHS` 的 GitHub Releases 获取公开稳定版列表。更新服务不需要 GitHub 登录凭据。列表排除草稿版和预发行版，并选择名称包含 InkCanvas、WinUI、x64 的便携 ZIP。
+Ink Canvas 从 `QiXinia/Ink-Canvas-WinUI-HEHS` 的 GitHub Releases 获取公开稳定版列表。更新服务不需要 GitHub 登录凭据。列表排除草稿版和预发行版，并选择名称包含 InkCanvas、WinUI、x64 的便携 ZIP。
 
 ## 下载验证
 
@@ -18,7 +18,7 @@ Ink Canvas 从 `QiXinia/Ink-Canvas-HEHS` 的 GitHub Releases 获取公开稳定�
 4. `https://fastgit.cc/`
 5. `https://gh.acmsz.top/`
 
-例如 `https://ghfile.geekertao.top/https://github.com/QiXinia/Ink-Canvas-HEHS/releases/download/v3.7.1/SHA256SUMS.txt`。原 `gh-proxy.org`、`ghfast.top` 已移出默认源。
+例如 `https://ghfile.geekertao.top/https://github.com/QiXinia/Ink-Canvas-WinUI-HEHS/releases/download/v3.7.1/SHA256SUMS.txt`。原 `gh-proxy.org`、`ghfast.top` 已移出默认源。
 
 匿名 GitHub API 被限流或全部 API 镜像不可用时，更新器继续读取公开 Releases 页面及其附件清单。若镜像仅支持附件下载，再通过官方最新稳定版 `releases/latest/download/SHA256SUMS.txt` 提取便携包文件名、版本号与 SHA256，此时版本列表只显示获取到的最新稳定版。页面链接限制为同一 GitHub 仓库，排除预发行版。下载始终核对完整 SHA256。
 

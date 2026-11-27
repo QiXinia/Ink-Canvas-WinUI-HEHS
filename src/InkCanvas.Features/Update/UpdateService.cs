@@ -8,10 +8,12 @@ namespace InkCanvas.Features.Update;
 
 public sealed partial class UpdateService : IDisposable
 {
+    public const string DefaultRepository = "QiXinia/Ink-Canvas-WinUI-HEHS";
+
     private readonly UpdateTransport _transport;
     private FileStream _lease;
     private string _leasedDirectory;
-    public UpdateService(string repository = "QiXinia/Ink-Canvas-HEHS", UpdateTransport transport = null, UpdateCache cache = null, bool? preferMsi = null)
+    public UpdateService(string repository = DefaultRepository, UpdateTransport transport = null, UpdateCache cache = null, bool? preferMsi = null)
     {
         if (repository.Split('/').Length != 2 || repository.Any(character => !char.IsAsciiLetterOrDigit(character) && character is not ('/' or '-' or '_' or '.')))
             throw new ArgumentException("Invalid GitHub repository.", nameof(repository));

@@ -115,7 +115,7 @@ public sealed class StorageManagementTests
         var handler = new PackageHandler();
         using var service = new UpdateService(transport: new UpdateTransport(handler, Array.Empty<string>()), cache: new UpdateCache(directory.Path));
         var release = new ReleaseInfo("v9.0.0", new(9, 0, 0, 0), "test", "", "",
-            "https://github.com/QiXinia/Ink-Canvas-HEHS/releases/download/v9.0.0/app.zip", 7) { AssetName = "app.zip", Sha256 = hash };
+            "https://github.com/QiXinia/Ink-Canvas-WinUI-HEHS/releases/download/v9.0.0/app.zip", 7) { AssetName = "app.zip", Sha256 = hash };
         var stages = new List<UpdateStage>();
         service.ProgressChanged += progress => stages.Add(progress.Stage);
         string archive = await service.DownloadAsync(release);

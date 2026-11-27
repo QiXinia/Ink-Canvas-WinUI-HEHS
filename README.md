@@ -2,16 +2,19 @@
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="./Images/Brand/InkCanvas.Dark.svg"><img src="./Images/Brand/InkCanvas.Light.svg" width="96" alt="Ink Canvas"/></picture>
 
-# Ink Canvas · WinUI 3
+# Ink Canvas WinUI HEHS
 
 [![LICENSE](https://img.shields.io/badge/License-GPL--3.0-red.svg)](./LICENSE)
 
-基于 [InkCanvas/Ink-Canvas-Artistry](https://github.com/InkCanvas/Ink-Canvas-Artistry)
-（其上游为 [WXRIW/Ink-Canvas](https://github.com/WXRIW/Ink-Canvas)）的 **WinUI 3 迁移版**。
+面向 Windows 的 WinUI 3 开源白板、屏幕批注与课堂工具。
+
+项目源自 Ink Canvas Artistry 和 Ink Canvas，现于本仓库独立维护。 [Ink Canvas Artistry](https://github.com/InkCanvas/Ink-Canvas-Artistry) · [Ink Canvas](https://github.com/WXRIW/Ink-Canvas)
+
+[下载 Windows x64 版本](https://github.com/QiXinia/Ink-Canvas-WinUI-HEHS/releases/latest) · [安装说明](./docs/INSTALLATION.md) · [提交与贡献历史](https://github.com/QiXinia/Ink-Canvas-WinUI-HEHS/commits/feat/winui3-migration/)
 
 </div>
 
-## 这个分支做了什么
+## 项目介绍
 
 把原来的 WPF / .NET Framework 4.7.2 应用整体迁移到 **WinUI 3（Windows App SDK）**，
 界面按 Fluent 重做并完整适配触摸与动画，同时修掉了**笔锋闪烁**。
@@ -75,6 +78,15 @@ tests/InkCanvas.Core.Tests  单元测试（含笔锋回归）
 
 ## 快速开始
 
+开发主线与默认分支为 `feat/winui3-migration`。已有本地克隆可切换远端并保留工作树中的更改。
+
+```powershell
+git remote set-url origin git@github.com:QiXinia/Ink-Canvas-WinUI-HEHS.git
+git fetch origin
+```
+
+由旧仓库发布的安装包使用旧更新地址。更新地址切换后的版本需要从新仓库手动下载安装一次。 [GitHub Releases](https://github.com/QiXinia/Ink-Canvas-WinUI-HEHS/releases)
+
 鸿蒙交互实现提示与源码入口见[代码参考](docs/code-reference/ai-assisted-development.md)。
 
 ```powershell
@@ -118,4 +130,4 @@ tests/InkCanvas.Core.Tests  单元测试（含笔锋回归）
 
 GPL-3.0，见 [LICENSE](./LICENSE)。原项目作者与贡献者保留全部署名；
 `MW_SimulatePressure&InkToShape.cs` 中 WXRIW 的版权声明所述算法在本分支被重写，
-其笔锋意图（末尾收细、速度影响粗细）被保留并以因果方式重新实现。
+其笔锋意图（末尾收细、速度影响粗细）被保留并以因果方式重新实现。Git 提交历史保留原作者及署名。 [贡献者](https://github.com/QiXinia/Ink-Canvas-WinUI-HEHS/graphs/contributors)

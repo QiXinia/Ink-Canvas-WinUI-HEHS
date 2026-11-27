@@ -6,7 +6,7 @@
 #define MyAppName "Ink Canvas WinUI3"
 #define MyAppVersion "3.0.0"
 #define MyAppPublisher "Ink Canvas contributors"
-#define MyAppURL "https://github.com/QiXinia/Ink-Canvas-HEHS"
+#define MyAppURL "https://github.com/QiXinia/Ink-Canvas-WinUI-HEHS"
 #define MyAppExeName "InkCanvas.exe"
 #define PublishDir "artifacts\app"
 

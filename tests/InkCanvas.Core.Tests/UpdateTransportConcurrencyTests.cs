@@ -10,7 +10,7 @@ namespace InkCanvas.Core.Tests;
 
 public sealed class UpdateTransportConcurrencyTests
 {
-    private const string AssetUrl = "https://github.com/QiXinia/Ink-Canvas-HEHS/releases/download/v3.9.0/package.zip";
+    private const string AssetUrl = "https://github.com/QiXinia/Ink-Canvas-WinUI-HEHS/releases/download/v3.9.0/package.zip";
     private static readonly string[] Mirrors = { "https://first.example/", "https://second.example/", "https://third.example/", "https://fourth.example/", "https://fifth.example/" };
     private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(5);
 
@@ -46,7 +46,7 @@ public sealed class UpdateTransportConcurrencyTests
         string path = System.IO.Path.Combine(directory.Path, "package.zip");
         Task<string> result = operation switch
         {
-            "metadata" => transport.GetTextAsync("https://api.github.com/repos/QiXinia/Ink-Canvas-HEHS/releases", text => text == "package", CancellationToken.None),
+            "metadata" => transport.GetTextAsync("https://api.github.com/repos/QiXinia/Ink-Canvas-WinUI-HEHS/releases", text => text == "package", CancellationToken.None),
             "plugin" => service.DownloadAssetAsync(new RepositoryAsset("plugin.zip", AssetUrl, 7, Hash("package"), null)),
             _ => DownloadAsync(),
         };

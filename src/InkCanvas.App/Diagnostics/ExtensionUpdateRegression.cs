@@ -35,7 +35,7 @@ internal static class ExtensionUpdateRegression
             var updates = services.ExtensionUpdates;
             await updates.CheckAsync();
             Check("repository API discovers actual release extension packages", updates.Catalog.Count >= 8 && updates.Catalog.Any(item => item.Id == "inkcanvas.pdf")
-                && updates.Catalog.All(item => ExtensionFeed.Trusted(item.Asset.Url, "QiXinia/Ink-Canvas-HEHS")), updates.Status);
+                && updates.Catalog.All(item => ExtensionFeed.Trusted(item.Asset.Url, "QiXinia/Ink-Canvas-WinUI-HEHS")), updates.Status);
             settings = new SettingsWindow(services, shell: shell); settings.Activate(); settings.SelectCategory("模块与插件"); await Task.Delay(200);
             Check("settings navigation uses the bundled Regular icon family", Descendants(settings.Content).OfType<NavigationViewItem>()
                 .Where(item => item.Icon is FontIcon).All(item => ((FontIcon)item.Icon).FontFamily.Source == IconFontStyle.Family));
@@ -105,7 +105,7 @@ internal static class ExtensionUpdateRegression
         byte[] library = Package("inkcanvas.library", libraryVersion);
         byte[] pdf = Package("inkcanvas.pdf", pdfVersion);
         string hash = Convert.ToHexStringLower(SHA256.HashData(library));
-        const string repository = "QiXinia/Ink-Canvas-HEHS";
+        const string repository = "QiXinia/Ink-Canvas-WinUI-HEHS";
         object Asset(string id, string version, byte[] data, string digest) => new { name = id + "-" + version + ".zip", size = data.Length,
             browser_download_url = $"https://github.com/{repository}/releases/download/v3.8.0/{id}-{version}.zip", digest = "sha256:" + digest };
         string feed = JsonSerializer.Serialize(new[] { new { tag_name = "v3.8.0", draft = false, prerelease = false,

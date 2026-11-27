@@ -116,7 +116,7 @@ internal static class PluginManagementRegression
         {
             var metadata = ExtensionFeed.Known[id];
             return new(id, metadata.Name, metadata.Description, version, metadata.Kind, services.ExtensionUpdates.HostVersion, "diagnostic",
-                new(id + "-" + version + ".zip", "https://github.com/QiXinia/Ink-Canvas-HEHS/releases/download/diagnostic/" + id + ".zip", 100, new string('0', 64), null));
+                new(id + "-" + version + ".zip", "https://github.com/QiXinia/Ink-Canvas-WinUI-HEHS/releases/download/diagnostic/" + id + ".zip", 100, new string('0', 64), null));
         }
         void SetUpdate(string property, object value) => typeof(ExtensionUpdateCoordinator).GetProperty(property).SetValue(services.ExtensionUpdates, value);
         void Refresh() => typeof(SettingsWindow).GetMethod("RefreshRepositoryUpdates", BindingFlags.NonPublic | BindingFlags.Instance).Invoke(settings, null);

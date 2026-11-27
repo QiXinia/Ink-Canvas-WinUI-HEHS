@@ -9,7 +9,7 @@ namespace InkCanvas.Core.Tests;
 
 public sealed class MsiUpdateTests
 {
-    private const string Prefix = "https://github.com/QiXinia/Ink-Canvas-HEHS/releases/download/v3.10.0/";
+    private const string Prefix = "https://github.com/QiXinia/Ink-Canvas-WinUI-HEHS/releases/download/v3.10.0/";
     private static string Feed => """
         [{"tag_name":"v3.10.0","assets":[
           {"name":"InkCanvas-WinUI3-3.10.0-win-x64.zip","browser_download_url":"PREFIXInkCanvas-WinUI3-3.10.0-win-x64.zip"},
@@ -25,8 +25,8 @@ public sealed class MsiUpdateTests
         Assert.True(Assert.Single(ReleaseFeed.ParseStableList(Feed, preferMsi: true)).IsMsi);
         Assert.Empty(ReleaseFeed.ParseStableList(Feed.Replace("-win-x64.msi", "-win-arm64.msi"), preferMsi: true));
         string sums = Hash("msi") + "  InkCanvas-WinUI3-3.10.0-win-x64.msi\n" + Hash("zip") + "  InkCanvas-WinUI3-3.10.0-win-x64.zip";
-        Assert.True(ReleaseFeed.ParseLatestChecksums(sums, "QiXinia/Ink-Canvas-HEHS", preferMsi: true).IsMsi);
-        Assert.True(ReleaseFeed.ParseLatestChecksums(sums, "QiXinia/Ink-Canvas-HEHS").IsPortable);
+        Assert.True(ReleaseFeed.ParseLatestChecksums(sums, "QiXinia/Ink-Canvas-WinUI-HEHS", preferMsi: true).IsMsi);
+        Assert.True(ReleaseFeed.ParseLatestChecksums(sums, "QiXinia/Ink-Canvas-WinUI-HEHS").IsPortable);
     }
 
     [Fact]

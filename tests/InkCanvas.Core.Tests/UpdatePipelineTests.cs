@@ -27,7 +27,7 @@ public sealed class UpdatePipelineTests
     [Fact]
     public async Task DefaultSourceBatchesIncludeOfficialGitHubAndAllRequestedMirrors()
     {
-        const string url = "https://api.github.com/repos/QiXinia/Ink-Canvas-HEHS/releases?per_page=100";
+        const string url = "https://api.github.com/repos/QiXinia/Ink-Canvas-WinUI-HEHS/releases?per_page=100";
         var handler = new Handler(request => request.RequestUri.Host == "gh.acmsz.top"
             ? Response("[]") : throw new HttpRequestException("offline"));
         using var transport = new UpdateTransport(handler);
@@ -43,7 +43,7 @@ public sealed class UpdatePipelineTests
         string directory = Temporary();
         try
         {
-            const string url = "https://github.com/QiXinia/Ink-Canvas-HEHS/releases/download/v3.7.1/package.zip";
+            const string url = "https://github.com/QiXinia/Ink-Canvas-WinUI-HEHS/releases/download/v3.7.1/package.zip";
             var handler = new Handler(request => request.RequestUri.Host == "gh.acmsz.top"
                 ? Response("package") : throw new HttpRequestException("offline"));
             using var transport = new UpdateTransport(handler);
@@ -73,7 +73,7 @@ public sealed class UpdatePipelineTests
     [Fact]
     public async Task RateLimitedApisFallBackToPublicReleasePageAndRetainDigestVerification()
     {
-        const string repository = "QiXinia/Ink-Canvas-HEHS";
+        const string repository = "QiXinia/Ink-Canvas-WinUI-HEHS";
         string assets = "<ul><li><a href=\"/" + repository + "/releases/download/v3.7.1/InkCanvas-WinUI3-3.7.1-win-x64.zip\">package</a>"
             + "<span>sha256:" + Hash("package") + "</span></li></ul>";
         string html = "<section><a href=\"/" + repository + "/releases/tag/v3.7.1\">Stable 3.7.1</a></section>";
@@ -169,7 +169,7 @@ public sealed class UpdatePipelineTests
         Assert.Empty(await service.GetReleasesAsync());
         Assert.Equal(3, handler.Requests.Count);
         Assert.Equal("gh-proxy.org", transport.LastSource);
-        Assert.Contains("/https://api.github.com/repos/QiXinia/Ink-Canvas-HEHS/releases?per_page=100", handler.Requests[1]);
+        Assert.Contains("/https://api.github.com/repos/QiXinia/Ink-Canvas-WinUI-HEHS/releases?per_page=100", handler.Requests[1]);
     }
 
     [Fact]
@@ -242,7 +242,7 @@ public sealed class UpdatePipelineTests
     [Fact]
     public async Task MissingAssetDigestUsesRepositoryChecksumFile()
     {
-        const string url = "https://github.com/QiXinia/Ink-Canvas-HEHS/releases/download/v3.5.0/";
+        const string url = "https://github.com/QiXinia/Ink-Canvas-WinUI-HEHS/releases/download/v3.5.0/";
         var release = new ReleaseInfo("v3.5.0", new(3, 5, 0, 0), "release", "", "", url + "app.zip", 7)
             { AssetName = "app.zip", ChecksumsUrl = url + "SHA256SUMS.txt" };
         var handler = new Handler(request => Response(request.RequestUri.AbsolutePath.EndsWith("SHA256SUMS.txt")
