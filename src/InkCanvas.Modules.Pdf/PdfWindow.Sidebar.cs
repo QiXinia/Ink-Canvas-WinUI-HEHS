@@ -45,13 +45,13 @@ public sealed partial class PdfWindow
     public int SearchResultCount => _hits.Count;
     public int RealizedThumbnailCount => _realizedThumbnails.Values.Count(item => item.Preview is not null);
 
-    private sealed class ThumbnailItem(int index, PdfPageGeometry geometry, double scale, Brush frameBrush,
+    private class ThumbnailItem(int index, PdfPageGeometry geometry, double scale, Brush frameBrush,
         double maxWidth = double.PositiveInfinity, double maxHeight = double.PositiveInfinity) : INotifyPropertyChanged
     {
         private PdfPageGeometry _geometry = geometry;
         public int Index => index;
         public string PageNumber { get; private set; } = (index + 1).ToString();
-        public void SetPosition(int position)
+        public virtual void SetPosition(int position)
         {
             string number = (position + 1).ToString();
             if (PageNumber == number) return;
@@ -81,6 +81,7 @@ public sealed partial class PdfWindow
             set { _preview = value; PropertyChanged?.Invoke(this, new(nameof(Preview))); }
         }
         public event PropertyChangedEventHandler PropertyChanged;
+        protected void NotifyPropertyChanged(string property) => PropertyChanged?.Invoke(this, new(property));
     }
 
     private void ConfigureSidebar()

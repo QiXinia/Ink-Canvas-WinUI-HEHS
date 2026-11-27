@@ -114,17 +114,26 @@ public sealed partial class PdfWindow
     private MenuFlyout CreateLayoutMenu()
     {
         var menu = new MenuFlyout();
-        _singleLayout = new ToggleMenuFlyoutItem { Text = "单页连续", IsChecked = true };
-        _doubleLayout = new ToggleMenuFlyoutItem { Text = "双页连续" };
-        _coverLayout = new ToggleMenuFlyoutItem { Text = "单独显示封面", IsEnabled = false };
-        _singleLayout.Click += (_, _) => SetPageLayout(false, _separateCover);
-        _doubleLayout.Click += (_, _) => SetPageLayout(true, _separateCover);
-        _coverLayout.Click += (_, _) => SetPageLayout(_doublePages, _coverLayout.IsChecked);
-        menu.Items.Add(_singleLayout); menu.Items.Add(_doubleLayout); menu.Items.Add(_coverLayout);
+        (_singleLayout, _doubleLayout, _coverLayout) = AddPageLayoutOptions(menu.Items);
         menu.Items.Add(MenuCommand("页面管理", Symbol.ViewAll, () => SetOrganizerOpen(true)));
         menu.Items.Add(new MenuFlyoutSeparator());
         menu.Items.Add(MenuCommand("顺时针旋转当前页", Symbol.Rotate, () => RotatePage(90)));
         menu.Items.Add(MenuCommand("逆时针旋转当前页", Symbol.Rotate, () => RotatePage(-90)));
         return menu;
+    }
+
+    private (ToggleMenuFlyoutItem Single, ToggleMenuFlyoutItem Double, ToggleMenuFlyoutItem Cover)
+        AddPageLayoutOptions(IList<MenuFlyoutItemBase> items)
+    {
+        var single = new ToggleMenuFlyoutItem { Text = "单页连续", IsChecked = !_doublePages };
+        var spread = new ToggleMenuFlyoutItem { Text = "双页连续", IsChecked = _doublePages };
+        var cover = new ToggleMenuFlyoutItem { Text = "单独显示封面", IsChecked = _separateCover, IsEnabled = _doublePages };
+        single.Click += (_, _) => SetPageLayout(false, _separateCover);
+        spread.Click += (_, _) => SetPageLayout(true, _separateCover);
+        cover.Click += (_, _) => SetPageLayout(_doublePages, cover.IsChecked);
+        items.Add(single);
+        items.Add(spread);
+        items.Add(cover);
+        return (single, spread, cover);
     }
 }

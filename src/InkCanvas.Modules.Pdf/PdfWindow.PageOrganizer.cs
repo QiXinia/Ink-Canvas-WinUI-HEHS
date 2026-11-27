@@ -13,11 +13,20 @@ namespace InkCanvas.Modules.Pdf;
 public sealed partial class PdfWindow
 {
     private readonly Grid _organizer = new() { Visibility = Visibility.Collapsed };
-    private readonly GridView _pageGrid = new() { SelectionMode = ListViewSelectionMode.Multiple, IsSwipeEnabled = true };
+    private const double OrganizerItemWidth = 172, OrganizerItemHeight = 214;
+    private readonly GridView _pageGrid = new()
+    {
+        SelectionMode = ListViewSelectionMode.Extended, IsMultiSelectCheckBoxEnabled = false, IsSwipeEnabled = true,
+    };
+    private readonly PointerSlider _organizerZoom = new() { Minimum = 60, Maximum = 180, Value = 100, StepFrequency = 10 };
     private ObservableCollection<ThumbnailItem> _gridItems = new();
     private readonly TextBlock _organizerCount = new() { VerticalAlignment = VerticalAlignment.Center, FontSize = 13,
         TextTrimming = TextTrimming.CharacterEllipsis };
-    private ThumbnailItem[] _organizerItems;
+    private readonly TextBlock _organizerZoomLabel = new() { VerticalAlignment = VerticalAlignment.Center, MinWidth = 40, Text = "100%" };
+    private OrganizerThumbnailItem[] _organizerItems;
+    private OrganizerThumbnailItem _organizerCurrent;
+    private ThumbnailItem _organizerZoomAnchor;
+    private bool _organizerZoomPending;
     private int[] _pageOrder;
     private bool _organizerOpen, _syncingPageGrid, _organizerNeedsPosition;
     private TouchIconButton _organizerToggle, _organizerOpenPage, _organizerPrevious, _organizerNext,
@@ -28,14 +37,34 @@ public sealed partial class PdfWindow
     private void ConfigurePageOrganizer()
     {
         _organizer.RowDefinitions.Add(new() { Height = GridLength.Auto });
+        _organizer.RowDefinitions.Add(new() { Height = GridLength.Auto });
         _organizer.RowDefinitions.Add(new() { Height = new GridLength(1, GridUnitType.Star) });
-        var controls = new Grid { Margin = new Thickness(16, 8, 16, 4), ColumnSpacing = 8 };
+        var controls = new Grid { Margin = new Thickness(16, 8, 16, 0), ColumnSpacing = 8 };
         controls.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
         controls.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         var title = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
         title.Children.Add(new TextBlock { Text = "页面管理", FontSize = 18, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
         title.Children.Add(_organizerCount);
         controls.Children.Add(title);
+        var zoom = new Grid { ColumnSpacing = 4, VerticalAlignment = VerticalAlignment.Center };
+        foreach (double width in new[] { 40, 96, 40, 40 })
+            zoom.ColumnDefinitions.Add(new() { Width = new GridLength(width) });
+        var smaller = Command("缩小页面缩略图", Symbol.ZoomOut, () => _organizerZoom.Value -= 10);
+        var larger = Command("放大页面缩略图", Symbol.ZoomIn, () => _organizerZoom.Value += 10);
+        AutomationProperties.SetName(_organizerZoom, "PDF 页面缩略图大小");
+        ToolTipService.SetToolTip(_organizerZoom, "调整页面缩略图大小");
+        zoom.Children.Add(smaller);
+        Grid.SetColumn(_organizerZoom, 1); zoom.Children.Add(_organizerZoom);
+        Grid.SetColumn(larger, 2); zoom.Children.Add(larger);
+        Grid.SetColumn(_organizerZoomLabel, 3); zoom.Children.Add(_organizerZoomLabel);
+        Grid.SetColumn(zoom, 1); controls.Children.Add(zoom);
+        _organizerZoom.ValueChanged += (_, _) =>
+        {
+            smaller.IsEnabled = _organizerZoom.Value > _organizerZoom.Minimum;
+            larger.IsEnabled = _organizerZoom.Value < _organizerZoom.Maximum;
+            _organizerZoomLabel.Text = $"{_organizerZoom.Value:0}%";
+            ResizeOrganizerItems();
+        };
         var actions = CommandGroup();
         _organizerOpenPage = OrganizerCommand("打开选中页", "打开", Symbol.OpenFile, OpenOrganizerSelection);
         _organizerPrevious = OrganizerCommand("前移选中页", "前移", Symbol.Back, () => MoveOrganizerSelection(-1));
@@ -49,9 +78,15 @@ public sealed partial class PdfWindow
         foreach (var button in new[] { _organizerOpenPage, _organizerPrevious, _organizerNext, _organizerRotateLeft,
             _organizerRotateRight, _organizerDelete, _organizerUndo, _organizerRedo })
             actions.Children.Add(button);
-        Grid.SetColumn(actions, 1); controls.Children.Add(actions);
         _organizer.Children.Add(controls);
-        Grid.SetRow(_pageGrid, 1); _organizer.Children.Add(_pageGrid);
+        var actionScroller = new ScrollViewer
+        {
+            Content = actions, Margin = new Thickness(16, 4, 16, 2),
+            HorizontalScrollMode = ScrollMode.Enabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+            VerticalScrollMode = ScrollMode.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
+        };
+        Grid.SetRow(actionScroller, 1); _organizer.Children.Add(actionScroller);
+        Grid.SetRow(_pageGrid, 2); _organizer.Children.Add(_pageGrid);
         Grid.SetRow(_organizer, 1); _root.Children.Add(_organizer);
 
         AutomationProperties.SetName(_pageGrid, "PDF 页面管理网格");
@@ -67,30 +102,48 @@ public sealed partial class PdfWindow
             """);
         _pageGrid.ItemTemplate = (DataTemplate)XamlReader.Load("""
             <DataTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation">
-                <Grid Width="148" Height="196" RowSpacing="8">
+                <Grid Background="Transparent" RowSpacing="3" Margin="4,4,4,3">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="*" />
                         <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
-                    <Border HorizontalAlignment="Center" VerticalAlignment="Center" Width="{Binding Width}" Height="{Binding Height}"
-                            Background="White" BorderBrush="{Binding FrameBrush}" BorderThickness="1" CornerRadius="2">
-                        <Image Source="{Binding Preview}" Stretch="Uniform" />
+                    <Viewbox Margin="4,7,4,0" Stretch="Uniform">
+                        <Border Width="{Binding Width}" Height="{Binding Height}" Background="White"
+                                BorderBrush="{Binding FrameBrush}" BorderThickness="1" CornerRadius="2">
+                            <Image Source="{Binding Preview}" Stretch="Uniform" />
+                        </Border>
+                    </Viewbox>
+                    <Border Width="34" Height="34" HorizontalAlignment="Left" VerticalAlignment="Top"
+                            Background="{ThemeResource SolidBackgroundFillColorBaseBrush}" CornerRadius="5">
+                        <CheckBox IsChecked="{Binding IsChecked, Mode=TwoWay}" IsTabStop="False"
+                                  AutomationProperties.Name="{Binding SelectionLabel}"
+                                  Width="34" MinWidth="0" Height="34" MinHeight="0" Padding="7,0,0,0" />
                     </Border>
-                    <TextBlock Grid.Row="1" Text="{Binding PageNumber}" HorizontalAlignment="Center" FontSize="13" />
+                    <TextBlock Grid.Row="1" Text="{Binding Caption}" HorizontalAlignment="Center" FontSize="13" />
+                    <Border Grid.RowSpan="2" Margin="-2" BorderThickness="2" CornerRadius="6" IsHitTestVisible="False"
+                            BorderBrush="{ThemeResource AccentFillColorDefaultBrush}" Visibility="{Binding SelectionOutline}" />
                 </Grid>
             </DataTemplate>
             """);
         _pageGrid.ItemContainerStyle = new Style(typeof(GridViewItem));
-        _pageGrid.ItemContainerStyle.Setters.Add(new Setter(Control.HorizontalContentAlignmentProperty, HorizontalAlignment.Center));
+        _pageGrid.ItemContainerStyle.Setters.Add(new Setter(Control.HorizontalContentAlignmentProperty, HorizontalAlignment.Stretch));
+        _pageGrid.ItemContainerStyle.Setters.Add(new Setter(Control.VerticalContentAlignmentProperty, VerticalAlignment.Stretch));
         _pageGrid.ItemContainerStyle.Setters.Add(new Setter(Control.PaddingProperty, new Thickness(4)));
         _pageGrid.ItemsSource = _gridItems;
         _pageGrid.CanDragItems = _pageGrid.CanReorderItems = _pageGrid.AllowDrop = CanEdit;
         _pageGrid.ContainerContentChanging += OrganizerContainerChanged;
-        _pageGrid.SelectionChanged += (_, _) => { if (!_syncingPageGrid) UpdateOrganizerCommands(); };
+        _pageGrid.SelectionChanged += (_, args) =>
+        {
+            foreach (var item in args.RemovedItems.OfType<OrganizerThumbnailItem>()) item.UpdateChecked(false);
+            foreach (var item in args.AddedItems.OfType<OrganizerThumbnailItem>()) item.UpdateChecked(true);
+            if (!_syncingPageGrid) UpdateOrganizerCommands();
+        };
+        _pageGrid.ContextRequested += OrganizerContextRequested;
         _pageGrid.DoubleTapped += (_, args) =>
         {
             for (var element = args.OriginalSource as DependencyObject; element is not null; element = VisualTreeHelper.GetParent(element))
             {
+                if (element is CheckBox) break;
                 if (element is not GridViewItem container) continue;
                 if (_pageGrid.ItemFromContainer(container) is ThumbnailItem item) OpenSourcePage(item.Index);
                 break;
@@ -114,6 +167,36 @@ public sealed partial class PdfWindow
         };
         ConfigureOrganizerThumbnails();
         _inkHistory.Changed += UpdateOrganizerCommands;
+    }
+
+    private void ResizeOrganizerItems()
+    {
+        if (_pageGrid.ItemsPanelRoot is not ItemsWrapGrid panel) return;
+        if (_organizerZoomAnchor is null && panel.FirstVisibleIndex >= 0 && panel.FirstVisibleIndex < _gridItems.Count)
+            _organizerZoomAnchor = _gridItems[panel.FirstVisibleIndex];
+        if (_organizerZoomPending) return;
+        _organizerZoomPending = DispatcherQueue.TryEnqueue(() =>
+        {
+            _organizerZoomPending = false;
+            var anchor = _organizerZoomAnchor;
+            _organizerZoomAnchor = null;
+            if (!_organizerOpen || _closed) return;
+            panel.ItemWidth = OrganizerItemWidth * _organizerZoom.Value / 100;
+            panel.ItemHeight = OrganizerItemHeight * _organizerZoom.Value / 100;
+            if (anchor is not null && _layout.PositionOf(anchor.Index) > 0)
+            {
+                _pageGrid.UpdateLayout();
+                _pageGrid.ScrollIntoView(anchor, ScrollIntoViewAlignment.Leading);
+            }
+            QueueOrganizerThumbnails();
+        });
+    }
+
+    private void SetOrganizerItemSelected(OrganizerThumbnailItem item, bool selected)
+    {
+        if (_syncingPageGrid || !_organizerOpen || _layout.PositionOf(item.Index) < 0) return;
+        if (selected && !_pageGrid.SelectedItems.Contains(item)) _pageGrid.SelectedItems.Add(item);
+        else if (!selected) _pageGrid.SelectedItems.Remove(item);
     }
 
     private TouchIconButton OrganizerCommand(string automationName, string label, Symbol symbol, Action action)
@@ -200,7 +283,13 @@ public sealed partial class PdfWindow
     private void RefreshOrganizerItems(int[] selection)
     {
         _organizerItems ??= Enumerable.Range(0, _file.Pages.Count).Select(page =>
-            new ThumbnailItem(page, ThumbnailGeometry(page), 1, _thumbnailBorder, maxWidth: 142, maxHeight: 170)).ToArray();
+            new OrganizerThumbnailItem(page, ThumbnailGeometry(page), _thumbnailBorder, SetOrganizerItemSelected)).ToArray();
+        if (!ReferenceEquals(_organizerCurrent, _organizerItems[_pageIndex]))
+        {
+            _organizerCurrent?.SetCurrent(false);
+            _organizerCurrent = _organizerItems[_pageIndex];
+            _organizerCurrent.SetCurrent(true);
+        }
         SyncOrganizerItems(selection, scroll: true);
     }
 
@@ -210,13 +299,16 @@ public sealed partial class PdfWindow
         try
         {
             for (int i = 0; i < _pageOrder.Length; i++) _organizerItems[_pageOrder[i]].SetPosition(i);
-            if (scroll) _pageGrid.SelectedItems.Clear();
             if (!_gridItems.Select(item => item.Index).SequenceEqual(_pageOrder))
             {
                 SuspendOrganizerThumbnails(clearCache: false);
+                _pageGrid.SelectedItems.Clear();
                 _gridItems = new ObservableCollection<ThumbnailItem>(_pageOrder.Select(page => _organizerItems[page]));
                 _pageGrid.ItemsSource = _gridItems;
             }
+            var selected = selection.ToHashSet();
+            foreach (var item in _pageGrid.SelectedItems.OfType<ThumbnailItem>().ToArray())
+                if (!selected.Contains(item.Index)) _pageGrid.SelectedItems.Remove(item);
             foreach (int page in selection)
             {
                 if (_layout.PositionOf(page) < 0) continue;
@@ -293,5 +385,46 @@ public sealed partial class PdfWindow
         _version++;
         UpdateTitle();
         ReadingProgressChanged?.Invoke();
+    }
+
+    private sealed class OrganizerThumbnailItem(int index, InkCanvas.Pdf.PdfPageGeometry geometry, Brush frameBrush,
+        Action<OrganizerThumbnailItem, bool> selectionRequested)
+        : ThumbnailItem(index, geometry, 1, frameBrush, maxWidth: 142, maxHeight: 170)
+    {
+        private bool _isChecked, _current;
+        public bool IsChecked
+        {
+            get => _isChecked;
+            set
+            {
+                if (value != _isChecked) selectionRequested(this, value);
+            }
+        }
+        public string SelectionLabel => $"选择第 {PageNumber} 页";
+        public string Caption => _current ? $"{PageNumber} · 当前页" : PageNumber;
+        public Visibility SelectionOutline => _isChecked ? Visibility.Visible : Visibility.Collapsed;
+
+        public override void SetPosition(int position)
+        {
+            string before = PageNumber;
+            base.SetPosition(position);
+            if (before == PageNumber) return;
+            NotifyPropertyChanged(nameof(Caption));
+            NotifyPropertyChanged(nameof(SelectionLabel));
+        }
+
+        public void UpdateChecked(bool selected)
+        {
+            if (_isChecked == selected) return;
+            _isChecked = selected;
+            NotifyPropertyChanged(nameof(IsChecked));
+            NotifyPropertyChanged(nameof(SelectionOutline));
+        }
+
+        public void SetCurrent(bool current)
+        {
+            _current = current;
+            NotifyPropertyChanged(nameof(Caption));
+        }
     }
 }

@@ -113,6 +113,7 @@ public sealed partial class PdfWindow : Window, IDocumentWorkspace
         _horizontalScrollbar.ValueChanged += (_, _) => ScrollbarChanged();
         _viewport.Children.Add(_paper); _viewport.Children.Add(_ink); _viewport.Children.Add(_navigationPicture); _viewport.Children.Add(_selectionHost);
         ConfigureSpacingInput();
+        _viewport.ContextRequested += ViewerContextRequested;
         // A Canvas does not consume input on its empty area. Only the compact toolbar is hit-testable.
         _selection = new SelectionToolbar(() => Controller, async () => await SaveAsync(true), () => _ = import(), "导入画板");
         _selectionBorder.Child = _selection; _selectionHost.Children.Add(_selectionBorder);
@@ -407,6 +408,7 @@ public sealed partial class PdfWindow : Window, IDocumentWorkspace
             if (e.Key == Windows.System.VirtualKey.Escape) SetOrganizerOpen(false);
             else if (!control && e.Key == Windows.System.VirtualKey.Enter) OpenOrganizerSelection();
             else if (!control && e.Key == Windows.System.VirtualKey.Delete) DeleteOrganizerSelection();
+            else if (control && e.Key == Windows.System.VirtualKey.A) _pageGrid.SelectAll();
             else if (control && e.Key == Windows.System.VirtualKey.Z && CanOrganizePages)
             { if (shift) Controller.Redo(); else Controller.Undo(); }
             else if (control && e.Key == Windows.System.VirtualKey.Y && CanOrganizePages) Controller.Redo();

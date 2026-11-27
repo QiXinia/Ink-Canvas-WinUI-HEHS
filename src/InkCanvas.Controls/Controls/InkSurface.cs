@@ -209,7 +209,10 @@ public sealed class InkSurface : UserControl, IDisposable
 
     private void OnPointerPressed(object sender, PointerRoutedEventArgs e)
     {
-        var sample = Translate(e);
+        var point = e.GetCurrentPoint(this);
+        if (point.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Mouse
+            && point.Properties.PointerUpdateKind != Microsoft.UI.Input.PointerUpdateKind.LeftButtonPressed) return;
+        var sample = Translate(e, point);
         if (_controller is not null && InterceptPointerPressed?.Invoke(sample) == true)
         {
             InputBegan?.Invoke();

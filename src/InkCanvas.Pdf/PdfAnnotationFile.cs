@@ -348,7 +348,7 @@ public sealed class PdfAnnotationFile : IDisposable
                     content.Append('/').Append("GS").Append(color.A).Append(" gs\n").Append(Number(color.R / 255d)).Append(' ').Append(Number(color.G / 255d)).Append(' ').Append(Number(color.B / 255d)).Append(" rg\n");
                     var points = stroke.Points;
                     if (points.Count == 0) continue;
-                    if (stroke.ShapeSource?.Geometry?.IsFill == true)
+                    if (stroke.ShapeSource?.IsFill == true)
                     {
                         AppendPaths(FilledInkGeometry.ToPaths(stroke, 10000d)); content.Append("f\n"); continue;
                     }

@@ -250,6 +250,40 @@ public static class PdfPageEditingDiagnostics
                 if (reordered) window.Controller.Undo();
             }
             grid.SelectedItems.Clear();
+            grid.SelectedItems.Add(grid.Items[0]);
+            await WaitUntilAsync(() => FindCheckBox(grid, 1) is not null);
+            if (FindCheckBox(grid, 1) is { } checkBox)
+            {
+                var checkPoint = new Vector2((float)checkBox.ActualWidth / 2, (float)checkBox.ActualHeight / 2);
+                bool clicked = await PdfDiagnostics.TryViewportDrag(window, checkPoint, checkPoint, checkBox);
+                if (!clicked) ((IToggleProvider)new CheckBoxAutomationPeer(checkBox).GetPattern(PatternInterface.Toggle)).Toggle();
+                Check("checking a second thumbnail preserves the first selection", grid.SelectedItems.Count == 2
+                    && grid.SelectedItems.Contains(grid.Items[0]) && grid.SelectedItems.Contains(grid.Items[1])
+                    && FindCheckBox(grid, 0)?.IsChecked == true && checkBox.IsChecked == true, new { native = clicked });
+                var card = (FrameworkElement)grid.ContainerFromIndex(1);
+                var cardPoint = new Vector2((float)card.ActualWidth / 2, (float)card.ActualHeight / 2);
+                bool rightClick = await PdfDiagnostics.TryViewportDrag(window, cardPoint, cardPoint, card, rightButton: true);
+                var popup = VisualTreeHelper.GetOpenPopupsForXamlRoot(grid.XamlRoot).FirstOrDefault(p =>
+                    p.Child is not null && Descendants(p.Child).OfType<MenuFlyoutItem>().Any(item => item.Text == "删除选中页"));
+                checks.Add(new { check = "thumbnail context menu preserves batch selection", available = rightClick,
+                    passed = rightClick ? (bool?)(popup is not null && grid.SelectedItems.Count == 2) : null });
+                if (popup is not null) popup.IsOpen = false;
+            }
+            else Check("second thumbnail has a selectable checkbox", false);
+            var zoom = Descendants(window.Content).OfType<Slider>().Single(slider => AutomationProperties.GetName(slider) == "PDF 页面缩略图大小");
+            var panel = (ItemsWrapGrid)grid.ItemsPanelRoot;
+            double originalWidth = panel.ItemWidth, originalHeight = panel.ItemHeight;
+            var zoomPoint = new Vector2((float)zoom.ActualWidth * .85f, (float)zoom.ActualHeight / 2);
+            bool zoomClicked = await PdfDiagnostics.TryViewportDrag(window, zoomPoint, zoomPoint, zoom);
+            if (!zoomClicked) zoom.Value = 160;
+            await WaitUntilAsync(() => panel.ItemWidth > originalWidth);
+            Check("resizing thumbnail grid preserves the checked pages", panel.ItemWidth > originalWidth && panel.ItemHeight > originalHeight
+                && grid.SelectedItems.Count == 2 && FindCheckBox(grid, 0)?.IsChecked == true && FindCheckBox(grid, 1)?.IsChecked == true,
+                new { native = zoomClicked, zoom.Value });
+            await PdfDiagnostics.ScreenshotAsync(window, Path.Combine(directory, "pdf-page-organizer-selected.png"));
+            zoom.Value = 100;
+            await WaitUntilAsync(() => panel.ItemWidth == originalWidth);
+            grid.SelectedItems.Clear();
             grid.SelectedItems.Add(grid.Items[1]);
             grid.SelectedItems.Add(grid.Items[3]);
             var firstSelected = window.PageLayout[1].Width;
@@ -272,6 +306,21 @@ public static class PdfPageEditingDiagnostics
             grid.SelectedItems.Add(grid.Items[0]);
             Invoke(Button("打开选中页"));
             Check("opening a thumbnail returns to its reordered page", !window.OrganizerOpen && window.PageIndex == 0 && ReferenceEquals(window.Controller, second));
+            foreach (var tool in new[] { InkTool.Pan, InkTool.Pen })
+            {
+                window.Controller.Tool = tool;
+                int strokeCount = window.Controller.Document.Count;
+                var surface = window.AnnotationSurface;
+                var clickPoint = new Vector2((float)surface.ActualWidth / 2, (float)surface.ActualHeight / 2);
+                bool rightClick = await PdfDiagnostics.TryViewportDrag(window, clickPoint, clickPoint, surface, rightButton: true);
+                var popup = VisualTreeHelper.GetOpenPopupsForXamlRoot(surface.XamlRoot).FirstOrDefault(p => p.Child is not null
+                    && Descendants(p.Child).OfType<MenuFlyoutSubItem>().Any(item => item.Text == "缩放"));
+                checks.Add(new { check = $"viewer context menu opens in {tool}", available = rightClick,
+                    passed = rightClick ? (bool?)(popup is not null && window.Controller.Document.Count == strokeCount
+                        && !window.Controller.HasActiveInteraction) : null });
+                if (popup is not null) popup.IsOpen = false;
+                await Task.Delay(100);
+            }
             Check("save writes the updated order", await window.SaveAsync());
             using (var reopened = await PdfAnnotationFile.OpenAsync(path))
                 Check("saved page order preserves footer spacing on its original page", reopened.GetSpacing(1).Bands.Length == 1
@@ -350,6 +399,9 @@ public static class PdfPageEditingDiagnostics
         document.Save(path);
     }
     private static void Invoke(Button button) => ((IInvokeProvider)new ButtonAutomationPeer(button).GetPattern(PatternInterface.Invoke)).Invoke();
+    private static CheckBox FindCheckBox(GridView grid, int index) => grid.ContainerFromIndex(index) is { } container
+        ? Descendants(container).OfType<CheckBox>().FirstOrDefault() : null;
+
     private static IEnumerable<DependencyObject> Descendants(DependencyObject root)
     {
         yield return root;

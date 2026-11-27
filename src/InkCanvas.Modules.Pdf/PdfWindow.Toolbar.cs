@@ -48,9 +48,9 @@ public sealed partial class PdfWindow
         Background = new SolidColorBrush(Windows.UI.Color.FromArgb(40, 128, 128, 128)),
     };
 
-    private static MenuFlyoutItem MenuCommand(string title, Symbol symbol, Action action)
+    private static MenuFlyoutItem MenuCommand(string title, Symbol symbol, Action action, bool enabled = true)
     {
-        var item = new MenuFlyoutItem { Text = title, Icon = new SymbolIcon(symbol) };
+        var item = new MenuFlyoutItem { Text = title, Icon = new SymbolIcon(symbol), IsEnabled = enabled };
         item.Click += (_, _) => action();
         return item;
     }

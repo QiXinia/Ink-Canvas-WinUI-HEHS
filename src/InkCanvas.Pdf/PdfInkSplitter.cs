@@ -98,7 +98,7 @@ public static class PdfInkSplitter
             }
             return result;
         }
-        if (stroke.ShapeSource?.Geometry?.IsFill == true)
+        if (stroke.ShapeSource?.IsFill == true)
         {
             const double scale = 1000;
             var subject = FilledInkGeometry.ToPaths(stroke, scale);

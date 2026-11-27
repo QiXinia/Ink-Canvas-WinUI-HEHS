@@ -118,8 +118,8 @@ public sealed partial class PdfWindow
                 _organizerRequest = request;
                 try
                 {
-                    // Fixed pixel tiers keep the cache independent of the window's column count.
-                    double pixels = (_root.XamlRoot?.RasterizationScale ?? 1) > 1.25 ? 272 : 208;
+                    // Reuse the same raster across all organizer zoom levels.
+                    double pixels = (_root.XamlRoot?.RasterizationScale ?? 1) > 1.25 ? 400 : 320;
                     var geometry = ThumbnailGeometry(item.Index);
                     var image = await RenderThumbnailAsync(item.Index, pixels / Math.Max(geometry.DipWidth, geometry.DipHeight), request.Token);
                     if (!OrganizerCanRender || request.IsCancellationRequested) continue;

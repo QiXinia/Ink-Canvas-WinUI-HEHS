@@ -605,7 +605,8 @@ public static class PdfDiagnostics
         }
     }
 
-    internal static async Task<bool> TryViewportDrag(PdfWindow window, Vector2 start, Vector2 end, FrameworkElement surface = null)
+    internal static async Task<bool> TryViewportDrag(PdfWindow window, Vector2 start, Vector2 end, FrameworkElement surface = null,
+        bool rightButton = false)
     {
         if (!GetCursorPos(out var original)) return false;
         surface ??= window.AnnotationSurface;
@@ -616,11 +617,12 @@ public static class PdfDiagnostics
         double dpi = surface.XamlRoot.RasterizationScale;
         var a = ScreenPoint(start);
         var b = ScreenPoint(end);
+        uint down = rightButton ? 8u : 2u, up = rightButton ? 16u : 4u;
         bool pressed = false;
         try
         {
             if (!SetCursorPos(a.X, a.Y) || GetAncestor(WindowFromPoint(a), 2) != hwnd) return false;
-            MouseEvent(2, 0, 0, 0, UIntPtr.Zero);
+            MouseEvent(down, 0, 0, 0, UIntPtr.Zero);
             pressed = true;
             await Task.Delay(45);
             for (int i = 1; i <= 4; i++)
@@ -628,14 +630,14 @@ public static class PdfDiagnostics
                 if (!SetCursorPos(a.X + (b.X - a.X) * i / 4, a.Y + (b.Y - a.Y) * i / 4)) return false;
                 await Task.Delay(20);
             }
-            MouseEvent(4, 0, 0, 0, UIntPtr.Zero);
+            MouseEvent(up, 0, 0, 0, UIntPtr.Zero);
             pressed = false;
             await Task.Delay(120);
             return true;
         }
         finally
         {
-            if (pressed) MouseEvent(4, 0, 0, 0, UIntPtr.Zero);
+            if (pressed) MouseEvent(up, 0, 0, 0, UIntPtr.Zero);
             SetCursorPos(original.X, original.Y);
         }
         Platform.Interop.NativeMethods.POINT ScreenPoint(Vector2 point)
