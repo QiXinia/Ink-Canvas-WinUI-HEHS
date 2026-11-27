@@ -1,4 +1,5 @@
 using System.Globalization;
+using Vector2 = System.Numerics.Vector2;
 using InkCanvas.AnalyticGeometry.Algebra;
 using InkCanvas.AnalyticGeometry.Construction;
 using Microsoft.UI.Xaml;
@@ -38,7 +39,7 @@ internal enum GeometryToolInput
 
 public sealed partial class GeometryWorkbenchWindow
 {
-    private sealed record ToolSelection(ConstructionView.ObjectPick Object, GeoVector Position, GeometryToolInput Kind);
+    private sealed record ToolSelection(ConstructionView.ObjectPick Object, GeoVector Position, GeometryToolInput Kind, string Definition = null);
     private readonly List<ToolSelection> _toolSelections = new();
     private Button _finishTool;
     private ContentDialog _toolDialog;
@@ -91,8 +92,8 @@ public sealed partial class GeometryWorkbenchWindow
     {
         if (_activeToolIndex == 0)
         {
+            SelectAlgebraItem(pick?.Label);
             if (pick is null) return;
-            SelectAlgebraItem(pick.Label);
             DispatchObjectEvent(pick.Label, "OnClick");
             return;
         }
@@ -113,11 +114,12 @@ public sealed partial class GeometryWorkbenchWindow
         if (tool.Command == "PointOnObject")
         {
             if (pick is null) throw new FormatException(tool.Help);
+            string label = ConstructionDocument.NextPointLabel(Document.State.Objects);
             string definition;
             if (pick.Inside && GeometryPath.TryGetRegionDefinition(pick.Reference, pick.Value, position, out definition))
-                Document.Execute(definition);
+                Document.Execute($"{label}={definition}");
             else if (!pick.Inside && GeometryPath.TryGetParameter(pick.Value, position, out double parameter))
-                Document.Execute($"PointOnObject({pick.Reference},{ComputerAlgebra.Number(parameter)})");
+                Document.Execute($"{label}=PointOnObject({pick.Reference},{ComputerAlgebra.Number(parameter)})");
             else throw new FormatException("无法在此位置建立约束点。");
             return;
         }
@@ -131,7 +133,12 @@ public sealed partial class GeometryWorkbenchWindow
 
         if (tool.Command == "Point")
         {
-            if (pick is null) Document.Execute(Coordinates(point));
+            if (pick is null)
+            {
+                string label = ConstructionDocument.NextPointLabel(Document.State.Objects);
+                var placedPoint = NewPointAt(position);
+                Document.Execute($"{label}={placedPoint.Definition}");
+            }
             return;
         }
         if (tool.CloseAtFirst && _toolSelections.Count >= tool.MinimumPoints
@@ -151,20 +158,19 @@ public sealed partial class GeometryWorkbenchWindow
         }
         if (tool.Command == "Intersect" && _toolSelections.Count == 0 && pick is not null)
         {
-            var secondInputs = tool.Recipes.Where(recipe => (recipe.Picks[0] & kind) != 0)
-                .Aggregate((GeometryToolInput)0, (valid, recipe) => valid | recipe.Picks[1]);
-            var second = _view.PickObject(_view.Project(position), candidate => candidate.Reference != pick.Reference
-                && (GetInputKind(candidate.Value) & secondInputs) != 0, includePoints: false);
-            if (second is not null)
+            var crossing = IntersectionAt(position, pick);
+            if (crossing is { } intersection)
             {
-                Document.Execute($"Intersect({pick.Reference},{second.Reference},{Coordinates(position)})");
+                string label = ConstructionDocument.NextPointLabel(Document.State.Objects);
+                Document.Execute($"{label}={intersection.Definition}");
                 return;
             }
         }
 
+        var placement = pick is null ? NewPointAt(position) : (Definition: (string)null, Position: point);
         var recipe = MatchingRecipes(tool).FirstOrDefault(candidate => candidate.Picks.Length == _toolSelections.Count + 1
             && (candidate.Picks[_toolSelections.Count] & kind) != 0);
-        _toolSelections.Add(new(pick, point, kind));
+        _toolSelections.Add(new(pick, placement.Position, kind, placement.Definition));
         RefreshToolBanner();
         if (recipe?.Number is { } input) _ = CompleteNumberToolAsync(tool, recipe, input);
         else if (recipe is not null) CompleteTool(tool, recipe);
@@ -173,7 +179,91 @@ public sealed partial class GeometryWorkbenchWindow
     private bool SamePick(ToolSelection previous, ConstructionView.ObjectPick current, GeoVector position)
     {
         if (previous.Object is not null) return previous.Object.Reference == current?.Reference;
-        return current is null && System.Numerics.Vector2.DistanceSquared(_view.Project(previous.Position), _view.Project(position)) < 144;
+        return current is null && Vector2.DistanceSquared(_view.Project(previous.Position), _view.Project(position)) < 49;
+    }
+
+    private (string Definition, GeoVector Position) NewPointAt(GeoVector position)
+    {
+        var crossing = IntersectionAt(position);
+        if (crossing is { } intersection) return intersection;
+        var path = _view.PickObject(_view.Project(position), candidate => ConstructionDocument.IsAttachablePath(candidate.Value), includePoints: false);
+        if (path is not null && GeometryPath.TryGetParameter(path.Value, position, out double parameter))
+        {
+            string definition = $"PointOnObject({path.Reference},{ComputerAlgebra.Number(parameter)})";
+            if (EvaluateToolExpression(definition) is { Kind: GeometryKind.Point } constrained)
+                return (definition, constrained.Origin);
+        }
+        return (Coordinates(position), position);
+    }
+
+    private (string Definition, GeoVector Position)? IntersectionAt(GeoVector cursor, ConstructionView.ObjectPick first = null)
+    {
+        var pixel = _view.Project(cursor);
+        var paths = _view.PickPathsAt(pixel, candidate => (GetInputKind(candidate.Value) & (Linear | Conic | Function)) != 0);
+        double best = 12 * 12;
+        (string Definition, GeoVector Position)? nearest = null;
+        for (int i = 0; i < Math.Min(paths.Length - 1, 3); i++)
+        for (int j = i + 1; j < paths.Length; j++)
+        {
+            var a = paths[i];
+            var b = paths[j];
+            if (first is not null && first.Reference != a.Reference && first.Reference != b.Reference) continue;
+            string command = $"Intersect({a.Reference},{b.Reference})";
+            var value = EvaluateToolExpression(command);
+            if (value is null) continue;
+            IReadOnlyList<GeometryValue> results = value.Kind == GeometryKind.List ? value.Items : [value];
+            for (int result = 0; result < results.Count; result++)
+            {
+                var point = results[result];
+                if (point.Kind != GeometryKind.Point) continue;
+                double distance = Vector2.DistanceSquared(pixel, _view.Project(point.Origin));
+                if (distance >= best) continue;
+                best = distance;
+                nearest = ($"ConstructionOutput({command},{result + 1})", point.Origin);
+            }
+        }
+        return nearest;
+    }
+
+    private GeometryValue EvaluateToolExpression(string expression)
+    {
+        try { return ConstructionKernel.EvaluateExpression(Document.State, Evaluation, expression, _lifetime.Token); }
+        catch (Exception ex) when (ex is not OperationCanceledException) { return null; }
+    }
+
+    private GeometryValue BuildToolPreview(GeoVector cursor)
+    {
+        if (_toolSelections.Count == 0 || _toolDialog is not null || (_toolInput & Point) == 0) return null;
+        var tool = DrawingTools[_activeToolIndex];
+        if ((_toolSelections[0].Kind & Point) == 0) return null;
+        var snapped = _view.PickPointAt(_view.Project(cursor), item => item.Value.Kind == GeometryKind.Point);
+        if (snapped is not null) cursor = snapped.Value.Origin;
+        var points = _toolSelections.Select(item => item.Position).Append(cursor).ToArray();
+        var first = points[0];
+        var direction = cursor - first;
+        if (direction.Length < 1e-10) return null;
+        switch (tool.Command)
+        {
+            case "Line": return new() { Kind = GeometryKind.Line, Origin = first, Direction = direction };
+            case "Ray": return new() { Kind = GeometryKind.Ray, Origin = first, Direction = direction };
+            case "Circle" when points.Length == 2:
+                return new() { Kind = GeometryKind.Circle, Paths = [Enumerable.Range(0, 49).Select(index =>
+                    first + new GeoVector(Math.Cos(index * Math.Tau / 48), Math.Sin(index * Math.Tau / 48)) * direction.Length).ToArray()] };
+            case "Vector": return new() { Kind = GeometryKind.Vector, Paths = [points] };
+            case "Segment":
+            case "PolyLine":
+            case "FitLine":
+            case "PerpendicularBisector":
+            case "Midpoint":
+            case "Angle":
+            case "AngleBisector": return new() { Kind = GeometryKind.Curve, Paths = [points] };
+            case "Polygon":
+            case "RegularPolygon":
+            case "RigidPolygon":
+            case "VectorPolygon":
+                return new() { Kind = GeometryKind.Curve, Paths = [points.Length >= 3 ? points.Append(first).ToArray() : points] };
+            default: return null;
+        }
     }
 
     private void ClearToolSelection()
@@ -188,6 +278,7 @@ public sealed partial class GeometryWorkbenchWindow
         var tool = DrawingTools[_activeToolIndex];
         _toolInput = tool.Command == AttachDetachTool && _toolSelections.Count > 0
             ? ConstraintPath | Region : NextToolInput(tool);
+        _view.ToolPreview = _toolSelections.Count > 0 && (_toolInput & Point) != 0 ? BuildToolPreview : null;
         _view.ShowToolSelection(_toolSelections.Where(item => item.Object is not null).Select(item => item.Object.Label),
             _toolSelections.Where(item => item.Object is null).Select(item => item.Position).ToArray());
         string progress = _toolSelections.Count > 0 ? $" · 已选择 {_toolSelections.Count} 项" : "";
@@ -249,10 +340,10 @@ public sealed partial class GeometryWorkbenchWindow
 
     private void CompleteTool(DrawingTool tool, ToolRecipe recipe = null, double? number = null)
     {
-        if (tool.Command == "Angle" && _toolSelections[0].Object is { Value.Kind: GeometryKind.Polygon } polygon)
+        if (tool.Command == "Angle" && _toolSelections[0].Object is { Value.Kind: GeometryKind.Polygon } anglePolygon)
         {
-            var angles = Enumerable.Range(1, polygon.Value.Points.Count).Select(index => Measurement(
-                $"Angle({polygon.Reference},{index})", [$"PolygonVertex({polygon.Reference},{index})"], "角度"));
+            var angles = Enumerable.Range(1, anglePolygon.Value.Points.Count).Select(index => Measurement(
+                $"Angle({anglePolygon.Reference},{index})", [$"PolygonVertex({anglePolygon.Reference},{index})"], "角度"));
             ClearToolSelection();
             Document.Execute(string.Join(';', angles));
             return;
@@ -260,6 +351,13 @@ public sealed partial class GeometryWorkbenchWindow
         var definitions = new List<string>();
         var objects = Document.State.Objects.ToList();
         var args = new List<string>();
+        string AddOutput(string definition, bool point = false, string prefix = "g")
+        {
+            string label = point ? ConstructionDocument.NextPointLabel(objects) : ConstructionDocument.NextLabel(objects, prefix);
+            objects.Add(new() { Label = label, Definition = definition });
+            definitions.Add($"{label}={definition}");
+            return label;
+        }
         int livePoints = tool.Command switch
         {
             "RigidPolygon" => 2,
@@ -272,11 +370,7 @@ public sealed partial class GeometryWorkbenchWindow
             if (item.Object is { } existing) args.Add(existing.Reference);
             else
             {
-                string coordinates = Coordinates(item.Position);
-                string label = ConstructionDocument.NextLabel(objects, "P");
-                objects.Add(new() { Label = label, Definition = coordinates });
-                definitions.Add($"{label}={coordinates}");
-                args.Add(label);
+                args.Add(AddOutput(item.Definition ?? Coordinates(item.Position), point: true));
             }
         }
         if (number is { } parameter) args.Add(ComputerAlgebra.Number(parameter));
@@ -297,17 +391,64 @@ public sealed partial class GeometryWorkbenchWindow
             "Distance" => Measurement(command, args, "距离"),
             "Area" => Measurement(command, args, "面积"),
             "Slope" => Measurement(command, args, "斜率"),
+            "Segment" when number.HasValue => $"Segment({args[0]},{AddOutput($"PointOnObject(Circle({args[0]},{args[1]}),0)", point: true)})",
             _ => command,
         };
 
-        definitions.Add(command);
+        string polygon = null;
+        var edges = new HashSet<string>(StringComparer.Ordinal);
+        int vertices = tool.Command == "RegularPolygon" ? (int)number.Value : _toolSelections.Count;
+        if (tool.Command is "Polygon" or "RigidPolygon" or "VectorPolygon" or "RegularPolygon")
+        {
+            polygon = AddOutput(command, prefix: "poly");
+            int firstGenerated = tool.Command switch { "RegularPolygon" or "RigidPolygon" => 3, "VectorPolygon" => 2, _ => vertices + 1 };
+            for (int index = firstGenerated; index <= vertices; index++)
+                AddOutput($"PolygonVertex({polygon},{index})", point: true);
+            for (int index = 1; index <= vertices; index++)
+                edges.Add(AddOutput($"PolygonSide({polygon},{index})", prefix: "s"));
+        }
+        else if ((tool.Command is "Intersect" or "Tangent" or "AngleBisector" or "Root" or "Extremum")
+            && definitions.Count == 0 && EvaluateToolExpression(command) is { } result)
+        {
+            if (result.Kind == GeometryKind.List)
+            {
+                for (int index = 0; index < result.Items.Count; index++)
+                    AddOutput($"ConstructionOutput({command},{index + 1})", result.Items[index].Kind == GeometryKind.Point);
+                if (result.Items.Count == 0)
+                {
+                    if (tool.Command == "Intersect" && _toolSelections.All(item => (item.Kind & (Linear | Conic)) != 0))
+                    {
+                        var first = _toolSelections[0].Kind;
+                        var second = _toolSelections[1].Kind;
+                        int count = (first & Linear) != 0 && (second & Linear) != 0 ? 1
+                            : first == Circle && second == Circle || ((first | second) & Linear) != 0 ? 2 : 4;
+                        for (int index = 1; index <= count; index++)
+                            AddOutput($"ConstructionOutput({command},{index})", point: true);
+                    }
+                    else
+                    {
+                        ClearToolSelection();
+                        SetStatus("所选对象在当前条件下没有可作图的结果。");
+                        return;
+                    }
+                }
+            }
+            else AddOutput(command, result.Kind == GeometryKind.Point);
+        }
+        else AddOutput(command, point: tool.Command == "Midpoint");
+
         ClearToolSelection();
-        Document.Execute(string.Join(';', definitions));
+        uint polygonColor = 0;
+        Document.Execute(string.Join(';', definitions), item =>
+        {
+            if (item.Label == polygon) polygonColor = item.Color;
+            return edges.Contains(item.Label) ? item with { Color = polygonColor, ShowLabel = false } : item;
+        });
     }
 
     private static string FixedAngle(List<string> args, List<ConstructionObject> objects, List<string> definitions)
     {
-        string rotated = ConstructionDocument.NextLabel(objects, "P");
+        string rotated = ConstructionDocument.NextPointLabel(objects);
         string radians = $"({args[2]})*pi/180";
         definitions.Add($"{rotated}=Rotate({args[0]},{radians},{args[1]})");
         return Measurement(radians, [args[0], args[1], rotated], "角度");

@@ -23,7 +23,9 @@ public sealed partial class ConstructionDocument
     public event Action UndoPointStored;
     public event Action<string> HistoryRestored;
 
-    public string Execute(string input)
+    public string Execute(string input) => Execute(input, null);
+
+    public string Execute(string input, Func<ConstructionObject, ConstructionObject> styleNewObject)
     {
         var objects = State.Objects.ToList();
         var tools = State.Tools.ToList();
@@ -81,7 +83,11 @@ public sealed partial class ConstructionDocument
             if (!MathSyntax.Identifier(label) || label.Length > 40 || definition.Length > 4096) throw new FormatException("名称或定义过长。");
             int index = objects.FindIndex(item => item.Label == label);
             if (index >= 0) objects[index] = objects[index] with { Definition = definition.Trim() };
-            else objects.Add(new() { Label = label, Definition = definition.Trim(), Color = Colors[objects.Count % Colors.Length] });
+            else
+            {
+                var created = new ConstructionObject { Label = label, Definition = definition.Trim(), Color = Colors[objects.Count % Colors.Length] };
+                objects.Add(styleNewObject?.Invoke(created) ?? created);
+            }
             last = label;
         }
         if (objects.Count > 10_000) throw new InvalidOperationException("单个工作区最多 10000 个对象。");
@@ -100,6 +106,23 @@ public sealed partial class ConstructionDocument
     {
         var names = objects.Select(item => item.Label).ToHashSet();
         for (int index = 1; ; index++) if (!names.Contains(prefix + index)) return prefix + index;
+    }
+
+    public static string NextPointLabel(IEnumerable<ConstructionObject> objects)
+    {
+        var names = objects.Select(item => item.Label).ToHashSet(StringComparer.Ordinal);
+        for (int suffix = 0; ; suffix++)
+        for (char letter = 'A'; letter <= 'Z'; letter++)
+        {
+            string label = suffix == 0 ? letter.ToString() : $"{letter}_{suffix}";
+            if (!names.Contains(label)) return label;
+        }
+    }
+
+    public void DeleteWithDependents(string label)
+    {
+        var labels = ConstructionKernel.DependentObjects(State, label);
+        if (labels.Count > 0) Execute("Delete(" + string.Join(',', labels) + ")");
     }
     public void Update(string label, Func<ConstructionObject, ConstructionObject> update)
     {
@@ -310,6 +333,34 @@ public sealed partial class ConstructionDocument
 
 public sealed class ConstructionKernel
 {
+    internal static IReadOnlySet<string> DependentObjects(ConstructionSnapshot snapshot, string label)
+    {
+        var names = snapshot.Objects.Select(item => item.Label).ToHashSet(StringComparer.Ordinal);
+        var removed = new HashSet<string>(StringComparer.Ordinal);
+        if (!names.Contains(label)) return removed;
+        var dependents = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        foreach (var item in snapshot.Objects)
+        {
+            string definition = SpreadsheetReferences.Expand(ConstructionDocument.ExpandTool(item.Definition, snapshot), names);
+            foreach (string reference in Regex.Matches(DependencyText(definition), @"[\p{L}_][\p{L}\d_]*")
+                .Select(match => match.Value).Where(names.Contains).Distinct(StringComparer.Ordinal))
+            {
+                if (!dependents.TryGetValue(reference, out var targets)) dependents[reference] = targets = new();
+                targets.Add(item.Label);
+            }
+        }
+        var pending = new Queue<string>();
+        pending.Enqueue(label);
+        while (pending.TryDequeue(out var current))
+            if (removed.Add(current) && dependents.TryGetValue(current, out var targets))
+                foreach (var target in targets) pending.Enqueue(target);
+        return removed;
+    }
+
+    public static GeometryValue EvaluateExpression(ConstructionSnapshot snapshot, ConstructionEvaluation evaluation, string expression,
+        CancellationToken token = default)
+        => new GeometryEvaluator(snapshot, evaluation.Values, token).Evaluate(ConstructionDocument.ExpandTool(expression, snapshot));
+
     public static bool DependsOn(ConstructionSnapshot snapshot, string label, string target)
     {
         var definitions = snapshot.Objects.ToDictionary(item => item.Label, item => item.Definition, StringComparer.Ordinal);

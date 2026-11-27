@@ -23,6 +23,8 @@ namespace InkCanvas.Modules.AnalyticGeometry;
 
 public sealed partial class GeometryWorkbenchWindow : Window
 {
+    private readonly GeometryDisplaySettings _display;
+    private readonly ConstructionTextOutlines _textOutlines = new();
     private sealed class AlgebraRow
     {
         public ListViewItem Item { get; init; }
@@ -59,11 +61,8 @@ public sealed partial class GeometryWorkbenchWindow : Window
     private List<ConstructionObject> _algebraSnapshot;
     private readonly StackPanel _properties = new() { Spacing = 8, Padding = new Thickness(12) };
     private readonly StackPanel _casHistory = new() { Spacing = 10, Padding = new Thickness(12) };
-    private readonly TextBox _input = FormulaBox("输入表达式或指令，例如 A=(1,2)、f(x)=a*x^2、Solve(x^2=2,x)");
-    private readonly MathFormulaEditor _formulaEditor = new() { Visibility = Visibility.Collapsed };
-    private readonly MathFormulaView _inputMath = new() { Visibility = Visibility.Collapsed };
-    private readonly DispatcherQueueTimer _mathDebounce;
-    private TextBox _focused;
+    private readonly MathFormulaEditor _input = new("输入公式或指令", "输入公式");
+    private MathFormulaEditor _focused;
     private readonly TextBlock _status = new() { FontSize = 12, TextWrapping = TextWrapping.Wrap, Opacity = 0.78, Margin = new Thickness(12, 4, 12, 6) };
     private readonly Button _insert = new() { Content = "插入画布", MinHeight = 38, Padding = new Thickness(14, 6, 14, 6) };
     private readonly CheckBox _live = new() { Content = "实时预览到画布", MinHeight = 38, VerticalAlignment = VerticalAlignment.Center };
@@ -76,7 +75,7 @@ public sealed partial class GeometryWorkbenchWindow : Window
     private Border _sidebarContainer;
     private ColumnDefinition _sidebarColumn;
     private bool _sidebarCollapsed;
-    private bool _syncingView, _syncingFormula;
+    private bool _syncingView;
     private readonly DispatcherQueueTimer _debounce, _animation;
     private readonly CancellationTokenSource _lifetime = new();
     private CancellationTokenSource _calculation;
@@ -96,19 +95,19 @@ public sealed partial class GeometryWorkbenchWindow : Window
     public FormulaKeyboard Keyboard { get; } = new();
     public HandwritingInput Handwriting { get; } = new();
     public string StatusText => _status.Text;
-    public TextBox FormulaInput => _input;
-    public string FormulaMathML => _inputMath.MathML ?? _formulaEditor.MathML;
-    public bool FormulaUsesRichEdit => _inputMath.UsesRichEdit || _formulaEditor.UsesRichEdit;
+    internal MathFormulaEditor FormulaInput => _input;
+    public string FormulaMathML => _input.MathML;
+    public bool FormulaUsesRichEdit => _input.UsesRichEdit;
 
-    public GeometryWorkbenchWindow(ICanvasToolsHost host)
+    public GeometryWorkbenchWindow(ICanvasToolsHost host) : this(host, new GeometryDisplaySettings()) { }
+
+    internal GeometryWorkbenchWindow(ICanvasToolsHost host, GeometryDisplaySettings display)
     {
         _host = host;
+        _display = display;
+        _view.SetTypography(display.Typography);
+        _display.Changed += ApplyDisplaySettings;
         Title = "解析几何 — Ink Canvas";
-        AutomationProperties.SetName(_inputMath, "输入公式排版");
-        _mathDebounce = DispatcherQueue.CreateTimer();
-        _mathDebounce.IsRepeating = false;
-        _mathDebounce.Interval = TimeSpan.FromMilliseconds(90);
-        _mathDebounce.Tick += (_, _) => UpdateMathPreview();
         _debounce = DispatcherQueue.CreateTimer();
         _debounce.IsRepeating = false;
         _debounce.Interval = TimeSpan.FromMilliseconds(14);
@@ -118,7 +117,7 @@ public sealed partial class GeometryWorkbenchWindow : Window
         _animation.Tick += (_, _) => Animate();
         BuildInterface();
         Content = _root;
-        host.ConfigureWindow(this, 1380, 940);
+        host.ConfigureNormalWindow(this, 1380, 940);
         WindowFrame.Attach(this, _root).UseMica();
         Document.EvaluationChanged += QueueCalculation;
         Document.ObjectsChanged += ObjectsChanged;
@@ -131,6 +130,8 @@ public sealed partial class GeometryWorkbenchWindow : Window
         _view.ViewChanged += Document.SetView;
         _view.PointMoved += (label, point) => Document.Update(label, item => item with { Definition = Coordinates(point) });
         _view.Clicked += GraphClicked;
+        _view.GraphicsContextRequested += point => ShowGraphicsContext(point);
+        RegisterGeometryShortcuts();
         _view.ControlChanged += HandleControlChange;
         _view.ControlClicked += label => DispatchObjectEvent(label, "OnClick");
         _view.SelectionRequested += SelectAlgebraItem;
@@ -148,6 +149,12 @@ public sealed partial class GeometryWorkbenchWindow : Window
         Closed += (_, _) => DisposeWorkbench();
         CaptureTarget();
         if (Document.State.Objects.Count == 0) Document.Execute("a=1;f(x)=a*x^2;A=(-2,1);B=(2,1);s=Segment(A,B);M=Midpoint(A,B)");
+    }
+
+    private void ApplyDisplaySettings()
+    {
+        _view.SetTypography(_display.Typography);
+        PreviewCanvas();
     }
 
     private void BuildInterface()
@@ -179,7 +186,7 @@ public sealed partial class GeometryWorkbenchWindow : Window
             item.Click += (_, _) => Guard(action);
             fileMenu.Items.Add(item);
         }
-        AddMenuItem("新建构造", () => { StopAnimation(); ClearToolSelection(); _protocolStep = int.MaxValue; _view.SelectedLabel = null; Document.Load(new()); _editing = Array.Empty<InkStroke>(); _insert.Content = "插入画布"; });
+        AddMenuItem("新建构造", NewConstruction);
         AddMenuItem("打开 (.icgeo / .ggb)…", () => RunFileAction(OpenAsync));
         AddMenuItem("保存 (.icgeo)…", () => RunFileAction(SaveAsync));
         fileMenu.Items.Add(new MenuFlyoutSeparator());
@@ -321,7 +328,6 @@ public sealed partial class GeometryWorkbenchWindow : Window
         _properties.Children.Add(new TextBlock { Text = "在画布或代数列表中选择一个对象以编辑定义、颜色、线宽与参数。", TextWrapping = TextWrapping.Wrap, Opacity = 0.72 });
         _casHistory.Children.Add(new TextBlock { Text = "支持精确化简、展开、因式分解、解方程、微积分、矩阵和复数计算。输入后点击“CAS 计算”。", TextWrapping = TextWrapping.Wrap, Opacity = 0.72 });
 
-        // GeoGebra '+' Formula Entry Card (WYSIWYG MathML + Linear synced)
         var entryCard = BuildFormulaEntryCard();
         Grid.SetRow(entryCard, 2);
         sidebarGrid.Children.Add(entryCard);
@@ -430,7 +436,6 @@ public sealed partial class GeometryWorkbenchWindow : Window
         _root.Children.Add(_keyboardDock);
 
         Keyboard.KeyPressed += EnterKey;
-        Handwriting.CandidateChosen += value => ApplyHandwritingFormula(value, null);
         Handwriting.FormulaInserted += (expr, ml) => ApplyHandwritingFormula(expr, ml);
 
         // --- Row 3: Status Bar ---
@@ -450,37 +455,18 @@ public sealed partial class GeometryWorkbenchWindow : Window
     {
         var cardStack = new StackPanel { Spacing = 6 };
 
-        // Header row: "+" indicator + WYSIWYG MathML toggle + Handwriting quick launch
         var entryHeader = new Grid { ColumnSpacing = 6 };
-        entryHeader.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         entryHeader.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
-        entryHeader.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         entryHeader.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
 
         entryHeader.Children.Add(new TextBlock
         {
-            Text = "＋ 输入公式",
+            Text = "输入公式",
             FontSize = 12,
             FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
             Opacity = 0.78,
             VerticalAlignment = VerticalAlignment.Center,
         });
-
-        var wysiwygToggle = new ToggleButton
-        {
-            Content = "MathML 编辑",
-            FontSize = 11,
-            MinHeight = 28,
-            Padding = new Thickness(8, 2, 8, 2),
-            IsChecked = _formulaEditor.UsesRichEdit,
-            IsEnabled = _formulaEditor.UsesRichEdit,
-        };
-        ToolTipService.SetToolTip(wysiwygToggle, "开启 WinUI 3 RichEditBox MathML 所见即所得直接编辑");
-        wysiwygToggle.Checked += (_, _) => _formulaEditor.Visibility = Visibility.Visible;
-        wysiwygToggle.Unchecked += (_, _) => _formulaEditor.Visibility = Visibility.Collapsed;
-        _formulaEditor.Visibility = _formulaEditor.UsesRichEdit ? Visibility.Visible : Visibility.Collapsed;
-        Grid.SetColumn(wysiwygToggle, 2);
-        entryHeader.Children.Add(wysiwygToggle);
 
         var openInkBtn = new Button
         {
@@ -491,46 +477,15 @@ public sealed partial class GeometryWorkbenchWindow : Window
         };
         ToolTipService.SetToolTip(openInkBtn, "打开公式手写画板");
         openInkBtn.Click += (_, _) => { _inputMethod.SelectedIndex = 1; _keyboardDock.IsExpanded = true; };
-        Grid.SetColumn(openInkBtn, 3);
+        Grid.SetColumn(openInkBtn, 1);
         entryHeader.Children.Add(openInkBtn);
 
         cardStack.Children.Add(entryHeader);
 
-        // Linear formula box (always available & synced)
         _focused = _input;
-        _input.KeyDown += (_, args) => { if (args.Key == VirtualKey.Enter) { ExecuteInput(); args.Handled = true; } };
         _input.GotFocus += (_, _) => _focused = _input;
-        _input.TextChanged += (_, _) =>
-        {
-            if (_syncingFormula) return;
-            _mathDebounce.Stop();
-            _mathDebounce.Start();
-        };
+        _input.Submitted += ExecuteInput;
         cardStack.Children.Add(_input);
-
-        // Live WYSIWYG MathML editor & preview
-        _formulaEditor.ExpressionChanged += expr =>
-        {
-            if (_syncingFormula) return;
-            _syncingFormula = true;
-            try
-            {
-                _input.Text = expr;
-                _input.SelectionStart = expr.Length;
-                _inputMath.Visibility = !string.IsNullOrWhiteSpace(expr) && _inputMath.SetExpression(expr)
-                    ? Visibility.Visible : Visibility.Collapsed;
-            }
-            finally { _syncingFormula = false; }
-        };
-        _formulaEditor.Submitted += ExecuteInput;
-        var mathFrame = new Border
-        {
-            CornerRadius = new CornerRadius(6),
-            BorderThickness = new Thickness(1),
-            BorderBrush = new SolidColorBrush(Color.FromArgb(40, 100, 116, 139)),
-            Child = new StackPanel { Children = { _formulaEditor, _inputMath } },
-        };
-        cardStack.Children.Add(mathFrame);
 
         // Action buttons row
         var actions = new Grid { ColumnSpacing = 6 };
@@ -598,6 +553,7 @@ public sealed partial class GeometryWorkbenchWindow : Window
             BorderBrush = new SolidColorBrush(Color.FromArgb(64, 100, 116, 139)),
         };
         ToolTipService.SetToolTip(settingsBtn, "视图与网格选项");
+        AutomationProperties.SetName(settingsBtn, "视图与网格选项");
         var viewMenu = new MenuFlyout();
         void ViewOption(string label, Func<ConstructionSnapshot, ConstructionSnapshot> update)
         {
@@ -627,6 +583,10 @@ public sealed partial class GeometryWorkbenchWindow : Window
         var dragZ = new ToggleMenuFlyoutItem { Text = "3D 拖点沿 Z 轴移动" };
         dragZ.Click += (_, _) => _view.MoveAlongZAxis = dragZ.IsChecked;
         viewMenu.Items.Add(dragZ);
+        viewMenu.Items.Add(new MenuFlyoutSeparator());
+        var pluginSettings = new MenuFlyoutItem { Text = "解析几何插件设置" };
+        pluginSettings.Click += (_, _) => _host.OpenSettingsPage(GeometryDisplaySettings.Page);
+        viewMenu.Items.Add(pluginSettings);
         settingsBtn.Flyout = viewMenu;
         stack.Children.Add(settingsBtn);
 
@@ -660,39 +620,7 @@ public sealed partial class GeometryWorkbenchWindow : Window
     private void ApplyHandwritingFormula(string expression, string mathMl)
     {
         var box = _focused ?? _input;
-        _syncingFormula = true;
-        try
-        {
-            box.Text = expression;
-            box.SelectionStart = expression.Length;
-            if (ReferenceEquals(box, _input))
-            {
-                if (!string.IsNullOrWhiteSpace(mathMl))
-                {
-                    try { _formulaEditor.SetMathML(mathMl); _inputMath.SetMathML(mathMl); _inputMath.Visibility = Visibility.Visible; }
-                    catch (Exception) { UpdateMathPreview(); }
-                }
-                else UpdateMathPreview();
-            }
-        }
-        finally { _syncingFormula = false; }
-    }
-
-    private static TextBox FormulaBox(string placeholder)
-    {
-        var box = new TextBox
-        {
-            PlaceholderText = placeholder,
-            MinHeight = 42,
-            FontFamily = new FontFamily("Cambria Math"),
-            FontSize = 17,
-            IsSpellCheckEnabled = false,
-            IsTextPredictionEnabled = false,
-            PreventKeyboardDisplayOnProgrammaticFocus = true,
-            MaxLength = 4096,
-        };
-        AutomationProperties.SetName(box, placeholder);
-        return box;
+        Guard(() => box.SetExpression(expression, mathMl));
     }
 
     private void ExecuteInput()
@@ -702,8 +630,6 @@ public sealed partial class GeometryWorkbenchWindow : Window
             string label = Execute(_input.Text);
             if (label.Length > 0) _view.SelectedLabel = label;
             _input.Text = "";
-            _formulaEditor.Clear();
-            _inputMath.Visibility = Visibility.Collapsed;
         });
     }
 
@@ -946,7 +872,9 @@ public sealed partial class GeometryWorkbenchWindow : Window
 
     private void SelectAlgebraItem(string label)
     {
-        if (_algebraObjects.ContainsKey(label)) _objects.SelectedItem = label;
+        if (label is not null && !_algebraObjects.ContainsKey(label)) return;
+        if (!Equals(_objects.SelectedItem, label)) _objects.SelectedItem = label;
+        else if (_selectedObjectLabel != label) SelectObject(label);
     }
 
     private void AlgebraContainerChanging(ListViewBase sender, ContainerContentChangingEventArgs args)
@@ -1090,19 +1018,7 @@ public sealed partial class GeometryWorkbenchWindow : Window
             BorderThickness = new Thickness(0),
             VerticalAlignment = VerticalAlignment.Top,
         };
-        var menu = new MenuFlyout();
-        var editItem = new MenuFlyoutItem { Text = "编辑对象属性" };
-        editItem.Click += (_, _) => { SelectObject(label); _sidebarTabs.SelectedIndex = 1; };
-        var copyItem = new MenuFlyoutItem { Text = "复制到输入栏" };
-        copyItem.Click += (_, _) =>
-        {
-            var obj = Document.State.Objects.FirstOrDefault(o => o.Label == label);
-            if (obj is not null) _input.Text = obj.Label + "=" + obj.Definition;
-        };
-        var deleteItem = new MenuFlyoutItem { Text = "删除" };
-        deleteItem.Click += (_, _) => Document.Execute("Delete(" + label + ")");
-        menu.Items.Add(editItem); menu.Items.Add(copyItem); menu.Items.Add(new MenuFlyoutSeparator()); menu.Items.Add(deleteItem);
-        moreBtn.Flyout = menu;
+        moreBtn.Click += (_, _) => ShowObjectMenu(moreBtn, label);
 
         var contentStack = new StackPanel { Spacing = 2 };
         contentStack.Children.Add(formulaView);
@@ -1124,6 +1040,12 @@ public sealed partial class GeometryWorkbenchWindow : Window
             CornerRadius = new CornerRadius(8),
             BorderThickness = new Thickness(0, 0, 0, 1),
             BorderBrush = new SolidColorBrush(Color.FromArgb(24, 128, 128, 128)),
+        };
+        card.RightTapped += (_, args) =>
+        {
+            var point = args.GetPosition(card);
+            ShowObjectMenu(card, label, new((float)point.X, (float)point.Y));
+            args.Handled = true;
         };
         content.Content = card;
         listItem.Tag = label;
@@ -1168,20 +1090,17 @@ public sealed partial class GeometryWorkbenchWindow : Window
             _selectedObjectLabel = label;
             if (label is not null) DispatchObjectEvent(label, "OnSelect");
         }
-        _view.SelectedLabel = label; _view.InvalidateGeometry();
+        _view.SelectedLabel = label; _view.InvalidateOverlay();
         _focused = _input;
         _properties.Children.Clear();
         var item = Document.State.Objects.FirstOrDefault(item => item.Label == label);
         if (item is null) return;
         _properties.Children.Add(new TextBlock { Text = label, FontSize = 22, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
-        var definition = FormulaBox("对象定义"); definition.Text = item.Definition;
+        var definition = new MathFormulaEditor("对象定义", "对象定义") { Text = item.Definition };
         definition.GotFocus += (_, _) => _focused = definition;
         _properties.Children.Add(definition);
-        var formula = new MathFormulaView();
-        formula.Visibility = formula.SetExpression(item.Definition) ? Visibility.Visible : Visibility.Collapsed;
-        _properties.Children.Add(formula);
-        definition.TextChanged += (_, _) => { formula.Visibility = formula.SetExpression(definition.Text) ? Visibility.Visible : Visibility.Collapsed; };
         var apply = new Button { Content = "应用定义", MinHeight = 40 };
+        definition.Submitted += () => Guard(() => Document.Update(label, current => current with { Definition = definition.Text }));
         apply.Click += (_, _) => Guard(() => Document.Update(label, current => current with { Definition = definition.Text }));
         _properties.Children.Add(apply);
 
@@ -1308,7 +1227,7 @@ public sealed partial class GeometryWorkbenchWindow : Window
         scriptsPanel.Children.Add(run);
         _properties.Children.Add(new Expander { Header = "构造事件脚本", Content = scriptsPanel, HorizontalAlignment = HorizontalAlignment.Stretch });
         var remove = new Button { Content = "删除对象", MinHeight = 40 };
-        remove.Click += (_, _) => Document.Execute("Delete(" + label + ")");
+        remove.Click += (_, _) => DeleteObject(label);
         _properties.Children.Add(remove);
     }
 
@@ -1603,44 +1522,15 @@ public sealed partial class GeometryWorkbenchWindow : Window
     private void Guard(Action action) { try { action(); } catch (Exception ex) { SetStatus(ex.GetBaseException().Message); } }
     private void SetStatus(string text) { if (!_closed) _status.Text = text; }
 
-    private void EnterKey(string key)
-    {
-        var box = _focused ?? _input;
-        if (key == "⇥")
-        {
-            int from = box.SelectionStart + box.SelectionLength;
-            int next = box.Text.IndexOf('□', from);
-            if (next < 0) next = box.Text.IndexOf('□');
-            if (next >= 0) box.Select(next, 1);
-            return;
-        }
-        Guard(() =>
-        {
-            var edit = FormulaEditing.Apply(box.Text, box.SelectionStart, box.SelectionLength, key);
-            box.Text = edit.Text;
-            box.Select(edit.SelectionStart, edit.SelectionLength);
-        });
-    }
-
-    private void UpdateMathPreview()
-    {
-        if (_closed) return;
-        bool valid = !string.IsNullOrWhiteSpace(_input.Text) && _inputMath.SetExpression(_input.Text);
-        _inputMath.Visibility = valid && !_formulaEditor.UsesRichEdit ? Visibility.Visible : Visibility.Collapsed;
-        _syncingFormula = true;
-        try
-        {
-            if (valid) _formulaEditor.SetExpression(_input.Text);
-            else if (string.IsNullOrWhiteSpace(_input.Text)) _formulaEditor.Clear();
-        }
-        finally { _syncingFormula = false; }
-    }
+    private void EnterKey(string key) => Guard(() => (_focused ?? _input).EnterKey(key));
 
     private void DisposeWorkbench()
     {
         if (_closed) return;
-        _closed = true; StopAnimation(); _lifetime.Cancel(); _calculation?.Cancel(); _debounce.Stop(); _mathDebounce.Stop();
+        _closed = true; StopAnimation(); _lifetime.Cancel(); _calculation?.Cancel(); _debounce.Stop();
         _toolDialog?.Hide();
+        _renameDialog?.Hide();
+        _geometryContextMenu?.Hide();
         _scriptQueue.Clear();
         Document.EvaluationChanged -= QueueCalculation;
         Document.ObjectsChanged -= ObjectsChanged;
@@ -1649,6 +1539,7 @@ public sealed partial class GeometryWorkbenchWindow : Window
         Document.UndoPointStored -= DispatchUndoPointStored;
         Document.HistoryRestored -= DispatchHistoryRestored;
         _host.TargetChanged -= TargetChanged;
+        _display.Changed -= ApplyDisplaySettings;
         _target?.Controller.ClearExtensionPreview(_previewOwner);
         _view.Dispose(); Handwriting.Dispose();
     }

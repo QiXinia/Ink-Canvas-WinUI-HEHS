@@ -2012,7 +2012,7 @@ public sealed partial class InkController : IDisposable
 
     private void ChangeSelectionAttributes(string name, Action<StrokeAttributes> change)
     {
-        var targets = Selection.Where(s => s.ShapeSource?.Geometry?.IsFill != true).ToArray();
+        var targets = Selection.Where(s => s.ShapeSource?.IsFill != true).ToArray();
         if (targets.Length == 0) return;
         var before = targets.Select(stroke => stroke.Attributes.Clone()).ToArray();
         foreach (var stroke in targets)

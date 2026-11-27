@@ -13,10 +13,28 @@ public sealed partial class ShellController
     private sealed class CanvasToolsHost(ShellController shell) : ICanvasToolsHost
     {
         public IAiDocumentBridge DocumentAi => shell._documentAi;
+        public string DataDirectory => shell.Services.Store.Directory;
         public CanvasToolTarget CaptureTarget() => new(shell.ActiveController, shell.DocumentActive ? "document" : shell._sideBoardTarget ? "sideboard" : shell._board is null ? "screen" : "board", !shell.DocumentActive || shell._documentWorkspace.CanEdit);
         public bool IsCurrent(CanvasToolTarget target) => !shell._disposed && !shell._exiting && ReferenceEquals(target.Controller, shell.ActiveController);
         public event Action TargetChanged { add => shell.CanvasToolTargetChanged += value; remove => shell.CanvasToolTargetChanged -= value; }
         public void ConfigureWindow(Window window, int width = 1180, int height = 880) => new DocumentHost(shell).ConfigureWindow(window, width, height);
+        public void ConfigureNormalWindow(Window window, int width = 1180, int height = 880)
+        {
+            new DocumentHost(shell).ConfigureWindow(window, width, height, topmost: false);
+            var handle = WindowChrome.GetHwnd(window);
+            shell._normalCanvasToolWindows.Add(handle);
+            window.Activated += (_, _) =>
+            {
+                shell.UpdateDrawingWindowOrder();
+                window.DispatcherQueue.TryEnqueue(shell.UpdateDrawingWindowOrder);
+            };
+            window.Closed += (_, _) =>
+            {
+                shell._normalCanvasToolWindows.Remove(handle);
+                shell.UpdateDrawingWindowOrder();
+            };
+        }
+        public void OpenSettingsPage(string category) => shell.OpenSettingsPage(category);
         public void EnsureVisible(CanvasToolTarget target)
         {
             if (!IsCurrent(target) || target.Kind != "screen") return;

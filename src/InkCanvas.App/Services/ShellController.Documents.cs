@@ -149,11 +149,13 @@ public sealed partial class ShellController
         public void OfferResume(string title, string description, Func<Task> resume, Func<Task> dismiss) => shell.OfferResume(title, description, resume, dismiss);
         public Core.Ink.Rect ToolbarScreenBounds => shell.DesktopToolbarBounds;
         public Features.Board.BoardService Board => shell.Services.Board;
-        public void ConfigureWindow(Window window, int width = 1120, int height = 820)
+        public void ConfigureWindow(Window window, int width = 1120, int height = 820) => ConfigureWindow(window, width, height, topmost: true);
+
+        public void ConfigureWindow(Window window, int width, int height, bool topmost)
         {
             shell._documentWindows.Add(window);
             window.Closed += (_, _) => shell._documentWindows.Remove(window);
-            WindowChrome.MakeStandard(window, width, height);
+            WindowChrome.MakeStandard(window, width, height, topmost: topmost);
             WindowChrome.ApplyTheme(window, Settings.Appearance.Theme);
             if (Owner is not null) WindowChrome.CenterOnOwner(window, Owner);
             shell.NotifyWindowOpened(window);

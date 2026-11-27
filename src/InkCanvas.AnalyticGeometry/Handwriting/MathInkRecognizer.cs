@@ -24,6 +24,7 @@ public static class MathInkRecognizer
     };
 
     private static readonly HashSet<char> BicameralLookAlikes = new("copsxzuvwCOPSXZUVW");
+    private static readonly string[] Vocabulary = KnownFunctions.Concat(KnownCommands).OrderByDescending(word => word.Length).ToArray();
 
     public static MathInkRecognitionResult Recognize(
         IReadOnlyList<MathInkStroke> strokes,
@@ -32,11 +33,24 @@ public static class MathInkRecognizer
         if (strokes is null || strokes.Count == 0)
             return new MathInkRecognitionResult("", null, Array.Empty<RecognizedSymbol>(), Array.Empty<string>());
 
-        var groups = GroupStrokes(strokes);
+        // The grouping and layout thresholds use handwriting units. Keep the user's original
+        // coordinates for the correction overlay regardless of how large they write.
+        var origin = strokes.Select(stroke => stroke.Bounds).Aggregate(InkBounds.Empty, (a, b) => a.Union(b));
+        double[] sizes = strokes.Select(stroke => stroke.Bounds)
+            .Select(bounds => bounds.Height >= bounds.Width * .25 ? bounds.Height : 0)
+            .Where(height => height >= 3).Order().ToArray();
+        double factor = sizes.Length > 0 ? Math.Clamp(48 / sizes[(sizes.Length - 1) * 2 / 3], .15, 12)
+            : origin.Width >= 5 ? Math.Clamp(40 / origin.Width, .15, 8) : 1;
+        var normalized = strokes.Select(stroke => new MathInkStroke(stroke.Id, stroke.Points.Select(point =>
+            new InkSample((point.X - origin.Left) * factor, (point.Y - origin.Top) * factor)).ToArray())).ToArray();
+        double typicalHeight = Median(normalized.Where(s => !s.IsDot && !s.IsHorizontalLine).Select(s => s.Bounds.Height));
+        var groups = GroupStrokes(normalized, typicalHeight);
         var recognized = new List<RecognizedSymbol>(groups.Count);
         foreach (var group in groups)
         {
-            var ranked = MathSymbolClassifier.Classify(group);
+            var ranked = group.Count == 1 && IsComma(group[0], typicalHeight)
+                ? new (string Symbol, double Score)[] { (",", .92), (".", .66) }
+                : MathSymbolClassifier.Classify(group);
             var bounds = InkBounds.Empty;
             var ids = new int[group.Count];
             for (int i = 0; i < group.Count; i++) { bounds = bounds.Union(group[i].Bounds); ids[i] = group[i].Id; }
@@ -65,36 +79,44 @@ public static class MathInkRecognizer
         recognized = ResolveLetterContext(recognized, symbolOverrides);
 
         string primary = ParseSpatial(recognized);
+        string mathMl = TryCreateMarkup(primary);
         var candidates = new List<string>();
         if (!string.IsNullOrWhiteSpace(primary)) candidates.Add(primary);
 
-        // Build alternative expression candidates by swapping the most ambiguous symbols.
-        foreach (var entry in recognized
+        // Offer the closest alternative for each ambiguous symbol before offering its lower ranks.
+        var ambiguous = recognized
             .Select((sym, idx) => (Symbol: sym, Index: idx))
             .Where(item => item.Symbol.Alternatives.Count > 1 && item.Symbol.Confidence < 0.94)
-            .OrderBy(item => item.Symbol.Confidence)
-            .Take(3))
+            .OrderByDescending(item => item.Symbol.Alternatives[0] != item.Symbol.Symbol)
+            .ThenBy(item => item.Symbol.Confidence)
+            .Take(3).ToArray();
+        for (int rank = 0; rank < 2 && candidates.Count < 6; rank++)
         {
-            foreach (string alt in entry.Symbol.Alternatives.Skip(1).Take(2))
+            foreach (var entry in ambiguous)
             {
+                string alt = entry.Symbol.Alternatives.Where(alt => alt != entry.Symbol.Symbol).ElementAtOrDefault(rank);
+                if (alt is null) continue;
                 var mutated = recognized.ToList();
                 mutated[entry.Index] = entry.Symbol with { Symbol = alt };
                 string expr = ParseSpatial(mutated);
-                if (!string.IsNullOrWhiteSpace(expr) && !candidates.Contains(expr))
+                if (!string.IsNullOrWhiteSpace(expr) && !candidates.Contains(expr) && (mathMl is null || TryCreateMarkup(expr) is not null))
                     candidates.Add(expr);
                 if (candidates.Count >= 6) break;
             }
-            if (candidates.Count >= 6) break;
         }
 
-        string mathMl = null;
-        if (!string.IsNullOrWhiteSpace(primary))
+        var displaySymbols = recognized.Select(symbol => symbol with
         {
-            try { mathMl = MathMarkup.ToMathML(primary); }
-            catch (FormatException) { mathMl = null; }
-        }
+            Bounds = new(origin.Left + symbol.Bounds.Left / factor, origin.Top + symbol.Bounds.Top / factor,
+                origin.Left + symbol.Bounds.Right / factor, origin.Top + symbol.Bounds.Bottom / factor),
+        }).ToArray();
+        return new MathInkRecognitionResult(primary, mathMl, displaySymbols, candidates);
+    }
 
-        return new MathInkRecognitionResult(primary, mathMl, recognized, candidates);
+    private static string TryCreateMarkup(string expression)
+    {
+        try { return MathMarkup.ToMathML(expression); }
+        catch (FormatException) { return null; }
     }
 
     private static List<RecognizedSymbol> ResolveLetterContext(
@@ -147,10 +169,9 @@ public static class MathInkRecognizer
         }
 
         // 2. Match multi-letter math functions and GeoGebra commands using each symbol's top-K alternatives.
-        var vocabulary = KnownFunctions.Concat(KnownCommands).OrderByDescending(w => w.Length).ToArray();
         for (int i = 0; i < ordered.Count; i++)
         {
-            foreach (string word in vocabulary)
+            foreach (string word in Vocabulary)
             {
                 if (i + word.Length > ordered.Count) continue;
                 bool aligned = true;
@@ -189,20 +210,44 @@ public static class MathInkRecognizer
         {
             if (locked.Contains(i)) continue;
             var sym = ordered[i];
-            bool prevDigit = i > 0 && ordered[i - 1].Symbol.Length == 1 && char.IsAsciiDigit(ordered[i - 1].Symbol[0]);
-            bool nextDigit = i + 1 < ordered.Count && ordered[i + 1].Symbol.Length == 1 && char.IsAsciiDigit(ordered[i + 1].Symbol[0]);
-            bool nextDot = i + 1 < ordered.Count && ordered[i + 1].Symbol == ".";
-            bool prevDot = i > 0 && ordered[i - 1].Symbol == ".";
-            if (prevDigit || nextDigit || prevDot || nextDot)
+            if (i > 0 && IsNumericNeighbor(sym.Bounds, ordered[i - 1]) ||
+                i + 1 < ordered.Count && IsNumericNeighbor(sym.Bounds, ordered[i + 1]))
             {
-                if (sym.Symbol is "o" or "O" && sym.Alternatives.Contains("0"))
-                    ordered[i] = sym with { Symbol = "0" };
-                else if (sym.Symbol is "l" or "I" && sym.Alternatives.Contains("1"))
-                    ordered[i] = sym with { Symbol = "1" };
+                string digit = sym.Symbol switch { "o" or "O" => "0", "l" or "I" => "1", "s" or "S" => "5", _ => null };
+                if (digit is not null && sym.Alternatives.Take(4).Contains(digit))
+                    ordered[i] = sym with { Symbol = digit, Confidence = Math.Min(sym.Confidence, .91) };
             }
         }
 
+        for (int i = 1; i + 1 < ordered.Count; i++)
+        {
+            if (locked.Contains(i)) continue;
+            var symbol = ordered[i];
+            var left = ordered[i - 1];
+            var right = ordered[i + 1];
+            double height = Math.Min(left.Bounds.Height, right.Bounds.Height);
+            if (height < 20 || Math.Abs(left.Bounds.Bottom - right.Bounds.Bottom) > height * .27
+                || !IsOperand(left.Symbol) || !IsOperand(right.Symbol)
+                || symbol.Bounds.Left < left.Bounds.Right - 2 || symbol.Bounds.Right > right.Bounds.Left + 2) continue;
+            double middle = (left.Bounds.CenterY + right.Bounds.CenterY) / 2;
+            if (Math.Abs(symbol.Bounds.CenterY - middle) > height * .20 || symbol.Bounds.Height > height * .64) continue;
+            if (symbol.Symbol is "x" or "X" && symbol.Alternatives.Contains("×"))
+                ordered[i] = symbol with { Symbol = "×", Confidence = .89 };
+            else if (symbol.Symbol == ".")
+                ordered[i] = symbol with { Symbol = "·", Confidence = .89 };
+        }
+
         return ordered;
+    }
+
+    private static bool IsOperand(string symbol) => symbol.Length == 1 && (char.IsLetterOrDigit(symbol[0]) || symbol == "π");
+
+    private static bool IsNumericNeighbor(InkBounds symbol, RecognizedSymbol neighbor)
+    {
+        if (neighbor.Symbol.Length != 1 || !char.IsAsciiDigit(neighbor.Symbol[0])) return false;
+        double height = Math.Max(symbol.Height, neighbor.Bounds.Height);
+        double gap = Math.Max(neighbor.Bounds.Left - symbol.Right, symbol.Left - neighbor.Bounds.Right);
+        return gap <= height * .55 && Math.Abs(symbol.Bottom - neighbor.Bounds.Bottom) <= height * .26;
     }
 
     private static bool CanMatchLetter(RecognizedSymbol sym, char expected, bool isLocked)
@@ -227,31 +272,30 @@ public static class MathInkRecognizer
         };
     }
 
-    private static List<List<MathInkStroke>> GroupStrokes(IReadOnlyList<MathInkStroke> strokes)
+    private static List<List<MathInkStroke>> GroupStrokes(IReadOnlyList<MathInkStroke> strokes, double medianHeight)
     {
         int n = strokes.Count;
         var parent = Enumerable.Range(0, n).ToArray();
         int Find(int i) => parent[i] == i ? i : parent[i] = Find(parent[i]);
         void Union(int a, int b) { int ra = Find(a), rb = Find(b); if (ra != rb) parent[rb] = ra; }
 
-        double medianHeight = Median(strokes.Where(s => !s.IsDot && !s.IsHorizontalLine).Select(s => s.Bounds.Height).DefaultIfEmpty(36));
         double medianWidth = Median(strokes.Where(s => !s.IsDot && !s.IsHorizontalLine).Select(s => s.Bounds.Width).DefaultIfEmpty(26));
-        double touchTolerance = Math.Clamp(medianWidth * 0.22, 6, 12);
+        double touchTolerance = Math.Clamp(Math.Max(medianWidth * .18, medianHeight * .09), 3, 8);
+        var radicals = strokes.Where(MathSymbolClassifier.IsRadicalShape).ToHashSet();
 
         // Detect candidate long fraction bars first so they are NOT merged with numerator/denominator strokes.
         var fractionBars = new HashSet<int>();
         for (int i = 0; i < n; i++)
         {
             var bar = strokes[i];
-            if (!bar.IsHorizontalLine || bar.Bounds.Width < Math.Max(34, medianWidth * 1.15)) continue;
+            if (!bar.IsHorizontalLine || bar.Bounds.Width < Math.Max(18, medianWidth * .72)) continue;
             bool hasAbove = false, hasBelow = false;
             for (int j = 0; j < n; j++)
             {
-                if (i == j) continue;
+                if (i == j || strokes[j].IsDot) continue;
                 var other = strokes[j];
-                if (other.Bounds.CenterX < bar.Bounds.Left - 8 || other.Bounds.CenterX > bar.Bounds.Right + 8) continue;
-                if (other.Bounds.Bottom <= bar.Bounds.CenterY + 6 && bar.Bounds.CenterY - other.Bounds.Bottom < medianHeight * 2.2) hasAbove = true;
-                if (other.Bounds.Top >= bar.Bounds.CenterY - 6 && other.Bounds.Top - bar.Bounds.CenterY < medianHeight * 2.2) hasBelow = true;
+                if (IsFractionSide(other.Bounds, bar.Bounds, medianHeight, above: true)) hasAbove = true;
+                if (IsFractionSide(other.Bounds, bar.Bounds, medianHeight, above: false)) hasBelow = true;
             }
             if (hasAbove && hasBelow) fractionBars.Add(i);
         }
@@ -264,67 +308,85 @@ public static class MathInkRecognizer
                 if (fractionBars.Contains(j)) continue;
                 var a = strokes[i];
                 var b = strokes[j];
+                if (a.IsDot || b.IsDot || IsComma(a, medianHeight) || IsComma(b, medianHeight)) continue;
+                if (radicals.Contains(a) && LooksLikeRadicalTouchingContent(a, b)
+                    || radicals.Contains(b) && LooksLikeRadicalTouchingContent(b, a)) continue;
+
+                // Horizontal marks form an equals sign only when they share a column and
+                // have comparable lengths. A fraction bar is already protected above.
+                if (a.IsHorizontalLine && b.IsHorizontalLine)
+                {
+                    double width = Math.Max(a.Bounds.Width, b.Bounds.Width);
+                    double shortWidth = Math.Min(a.Bounds.Width, b.Bounds.Width);
+                    double gap = Math.Abs(a.Bounds.CenterY - b.Bounds.CenterY);
+                    if (shortWidth >= width * .6 && Math.Abs(a.Bounds.CenterX - b.Bounds.CenterX) <= width * .27
+                        && gap >= 2 && gap <= Math.Min(width * .8, medianHeight * .75))
+                        Union(i, j);
+                    continue;
+                }
 
                 // 1. Direct intersection or near-touching strokes forming multi-stroke letters (A, B, D, E, F, H, K, P, R, T, X, Y, a, b, d, f, k, p, q, t, x, y).
                 if (MathInkStroke.SegmentsIntersect(a, b, touchTolerance))
                 {
-                    if (LooksLikeRadicalTouchingContent(a, b) || LooksLikeRadicalTouchingContent(b, a)) continue;
-                    // Only merge near-touching (non-crossing) strokes if their X-spans overlap meaningfully or one is a bar/stem.
                     double overlapX = Math.Min(a.Bounds.Right, b.Bounds.Right) - Math.Max(a.Bounds.Left, b.Bounds.Left);
                     double minW = Math.Max(1, Math.Min(a.Bounds.Width, b.Bounds.Width));
-                    bool trueCross = MathInkStroke.SegmentsIntersect(a, b, 3.5);
-                    if (trueCross || overlapX >= minW * 0.25 || a.IsHorizontalLine || b.IsHorizontalLine || a.IsVerticalLine || b.IsVerticalLine)
+                    bool touching = MathInkStroke.SegmentsIntersect(a, b, 1.3);
+                    bool endToEnd = Math.Abs(a.Bounds.Bottom - b.Bounds.Top) <= touchTolerance
+                        || Math.Abs(b.Bounds.Bottom - a.Bounds.Top) <= touchTolerance;
+                    bool narrowOverlap = overlapX >= 0 && (a.IsVerticalLine || b.IsVerticalLine);
+                    if (touching || overlapX >= minW * .24 || narrowOverlap || endToEnd)
                     {
                         Union(i, j);
                         continue;
                     }
                 }
 
-                // 2. Parallel horizontal bars forming '=' (or top/bottom serifs / E / F).
-                if (a.IsHorizontalLine && b.IsHorizontalLine)
-                {
-                    double overlapX = Math.Min(a.Bounds.Right, b.Bounds.Right) - Math.Max(a.Bounds.Left, b.Bounds.Left);
-                    double minW = Math.Min(a.Bounds.Width, b.Bounds.Width);
-                    double gapY = Math.Abs(a.Bounds.CenterY - b.Bounds.CenterY);
-                    if (overlapX >= minW * 0.5 && gapY <= Math.Max(26, Math.Max(a.Bounds.Width, b.Bounds.Width) * 0.85))
-                    {
-                        Union(i, j);
-                        continue;
-                    }
-                }
-
-                // 3. Dot above stem ('i', 'j') or dots above/below a short horizontal bar ('÷').
-                if (a.IsDot ^ b.IsDot)
-                {
-                    var dot = a.IsDot ? a : b;
-                    var stem = a.IsDot ? b : a;
-                    if (!stem.IsHorizontalLine && stem.Bounds.Height >= 14
-                        && dot.Bounds.CenterX >= stem.Bounds.Left - 14 && dot.Bounds.CenterX <= stem.Bounds.Right + 14
-                        && dot.Bounds.Bottom <= stem.Bounds.Top + 8 && stem.Bounds.Top - dot.Bounds.Bottom <= Math.Max(24, stem.Bounds.Height * 0.65))
-                    {
-                        Union(i, j);
-                        continue;
-                    }
-                    if (stem.IsHorizontalLine && dot.Bounds.CenterX >= stem.Bounds.Left && dot.Bounds.CenterX <= stem.Bounds.Right
-                        && Math.Abs(dot.Bounds.CenterY - stem.Bounds.CenterY) <= Math.Max(24, stem.Bounds.Width * 0.7))
-                    {
-                        Union(i, j);
-                        continue;
-                    }
-                }
-
-                // 4. 'π' / 'T' top bar with vertical leg(s) underneath.
+                // 'π' / 'T' top bar with vertical leg(s) underneath.
                 if (a.IsHorizontalLine ^ b.IsHorizontalLine)
                 {
                     var bar = a.IsHorizontalLine ? a : b;
                     var leg = a.IsHorizontalLine ? b : a;
-                    if (leg.IsVerticalLine && leg.Bounds.CenterX >= bar.Bounds.Left - 4 && leg.Bounds.CenterX <= bar.Bounds.Right + 4
-                        && leg.Bounds.Top >= bar.Bounds.Top - 8 && leg.Bounds.Top <= bar.Bounds.Bottom + 14)
+                    if (leg.IsVerticalLine && leg.Bounds.CenterX >= bar.Bounds.Left && leg.Bounds.CenterX <= bar.Bounds.Right
+                        && leg.Bounds.Top >= bar.Bounds.Top - 5 && leg.Bounds.Top <= bar.Bounds.Bottom + touchTolerance)
                     {
                         Union(i, j);
                     }
                 }
             }
+        }
+
+        var dots = Enumerable.Range(0, n).Where(i => strokes[i].IsDot).ToList();
+        var usedDots = new HashSet<int>();
+        for (int i = 0; i < n && dots.Count >= 2; i++)
+        {
+            if (!strokes[i].IsHorizontalLine || fractionBars.Contains(i)) continue;
+            var bar = strokes[i].Bounds;
+            var nearby = dots.Where(j => !usedDots.Contains(j) && Math.Abs(strokes[j].Bounds.CenterX - bar.CenterX) <= bar.Width * .28)
+                .Select(j => (Index: j, Offset: strokes[j].Bounds.CenterY - bar.CenterY))
+                .OrderBy(dot => Math.Abs(dot.Offset)).ToArray();
+            int top = nearby.Where(dot => dot.Offset <= -4 && dot.Offset >= -bar.Width * .7).Select(dot => dot.Index).FirstOrDefault(-1);
+            int bottom = nearby.Where(dot => dot.Offset >= 4 && dot.Offset <= bar.Width * .7).Select(dot => dot.Index).FirstOrDefault(-1);
+            if (top < 0 || bottom < 0) continue;
+            Union(i, top); Union(i, bottom);
+            usedDots.Add(top); usedDots.Add(bottom);
+        }
+        foreach (int dot in dots)
+        {
+            if (usedDots.Contains(dot)) continue;
+            var point = strokes[dot].Bounds;
+            int stem = -1;
+            double distance = double.PositiveInfinity;
+            for (int i = 0; i < n; i++)
+            {
+                var bounds = strokes[i].Bounds;
+                double dx = Math.Abs(point.CenterX - strokes[i].Points.MinBy(p => p.Y).X);
+                double dy = bounds.Top - point.CenterY;
+                if (bounds.Height < 14 || bounds.Width > bounds.Height * .72 || dy < 2 || dy > bounds.Height * .52
+                    || dx > Math.Max(3, bounds.Height * .17)) continue;
+                double cost = dx * 2 + dy;
+                if (cost < distance) { distance = cost; stem = i; }
+            }
+            if (stem >= 0) Union(dot, stem);
         }
 
         var map = new Dictionary<int, List<MathInkStroke>>();
@@ -335,6 +397,24 @@ public static class MathInkRecognizer
             list.Add(strokes[i]);
         }
         return map.Values.ToList();
+    }
+
+    private static bool IsComma(MathInkStroke stroke, double typicalHeight)
+    {
+        var bounds = stroke.Bounds;
+        double down = stroke.End.Y - stroke.Start.Y;
+        double left = stroke.Start.X - stroke.End.X;
+        return bounds.Height >= 4 && bounds.Height <= typicalHeight * .37
+            && bounds.Width <= bounds.Height * .95 && Math.Abs(down) >= bounds.Height * .75
+            && down * left > 0 && Math.Abs(left) >= Math.Max(1.8, bounds.Height * .20);
+    }
+
+    private static bool IsFractionSide(InkBounds symbol, InkBounds bar, double typicalHeight, bool above)
+    {
+        if (symbol.CenterX < bar.Left || symbol.CenterX > bar.Right) return false;
+        double gap = above ? bar.CenterY - symbol.Bottom : symbol.Top - bar.CenterY;
+        double centerDistance = above ? bar.CenterY - symbol.CenterY : symbol.CenterY - bar.CenterY;
+        return gap >= -3 && gap <= Math.Max(typicalHeight * 1.55, bar.Width * .55) && centerDistance >= 5;
     }
 
     private static bool LooksLikeRadicalTouchingContent(MathInkStroke radical, MathInkStroke content)
@@ -357,58 +437,43 @@ public static class MathInkRecognizer
             .Select(s => s.Bounds.Height)
             .DefaultIfEmpty(36));
 
-        // Step 1: Detect fractions (horizontal '-' bar with symbols above and below).
-        var bars = remaining
-            .Where(s => s.Symbol == "-" && s.Bounds.Width >= Math.Max(26, s.Bounds.Height * 2.2))
+        // Parse the widest enclosing structures first. Recurse into each part so a
+        // radical can contain a fraction and a fraction can contain another radical.
+        var structures = remaining
+            .Where(s => s.Symbol == "√" || s.Symbol == "-" && s.Bounds.Width >= Math.Max(18, s.Bounds.Height * 2.2))
             .OrderByDescending(s => s.Bounds.Width)
             .ToArray();
 
-        foreach (var bar in bars)
+        foreach (var shape in structures)
         {
-            if (!remaining.Contains(bar)) continue;
-            double padX = Math.Max(8, bar.Bounds.Width * 0.1);
-            var above = remaining.Where(s => !ReferenceEquals(s, bar)
-                && s.Bounds.CenterX >= bar.Bounds.Left - padX && s.Bounds.CenterX <= bar.Bounds.Right + padX
-                && s.Bounds.Bottom <= bar.Bounds.CenterY + 6
-                && bar.Bounds.CenterY - s.Bounds.Bottom <= Math.Max(typicalHeight * 2.6, bar.Bounds.Width * 1.4)).ToList();
-            var below = remaining.Where(s => !ReferenceEquals(s, bar)
-                && s.Bounds.CenterX >= bar.Bounds.Left - padX && s.Bounds.CenterX <= bar.Bounds.Right + padX
-                && s.Bounds.Top >= bar.Bounds.CenterY - 6
-                && s.Bounds.Top - bar.Bounds.CenterY <= Math.Max(typicalHeight * 2.6, bar.Bounds.Width * 1.4)).ToList();
-
-            if (above.Count > 0 && below.Count > 0)
+            if (!remaining.Contains(shape)) continue;
+            if (shape.Symbol == "√")
             {
-                remaining.Remove(bar);
-                foreach (var a in above) remaining.Remove(a);
-                foreach (var b in below) remaining.Remove(b);
-                var box = bar.Bounds;
-                foreach (var a in above) box = box.Union(a.Bounds);
-                foreach (var b in below) box = box.Union(b.Bounds);
-                string num = ParseSpatial(above);
-                string den = ParseSpatial(below);
-                tokens.Add((box, $"({num})/({den})", false, true));
+                var inside = remaining.Where(s => !ReferenceEquals(s, shape) && InsideRadical(shape.Bounds, s.Bounds)).ToList();
+                if (inside.Count == 0) continue;
+                string body = ParseSpatial(inside);
+                AddStructure(shape, inside, $"sqrt({body})");
+                continue;
             }
+
+            var above = remaining.Where(s => !ReferenceEquals(s, shape)
+                && IsFractionSide(s.Bounds, shape.Bounds, typicalHeight, above: true)).ToList();
+            var below = remaining.Where(s => !ReferenceEquals(s, shape)
+                && IsFractionSide(s.Bounds, shape.Bounds, typicalHeight, above: false)).ToList();
+            if (!above.Any(s => IsOperand(s.Symbol) || s.Symbol == "√") || !below.Any(s => IsOperand(s.Symbol) || s.Symbol == "√")) continue;
+            AddStructure(shape, above.Concat(below), $"({ParseSpatial(above)})/({ParseSpatial(below)})");
         }
 
-        // Step 2: Detect radicals ('√' enclosing symbols underneath its roof).
-        var radicals = remaining.Where(s => s.Symbol == "√").OrderByDescending(s => s.Bounds.Width).ToArray();
-        foreach (var rad in radicals)
+        void AddStructure(RecognizedSymbol shape, IEnumerable<RecognizedSymbol> parts, string expression)
         {
-            if (!remaining.Contains(rad)) continue;
-            var inside = remaining.Where(s => !ReferenceEquals(s, rad)
-                && s.Bounds.CenterX >= rad.Bounds.Left + rad.Bounds.Width * 0.22
-                && s.Bounds.CenterX <= rad.Bounds.Right + 10
-                && s.Bounds.CenterY >= rad.Bounds.Top - 6
-                && s.Bounds.CenterY <= rad.Bounds.Bottom + 12).ToList();
-            if (inside.Count > 0)
+            var box = shape.Bounds;
+            remaining.Remove(shape);
+            foreach (var item in parts)
             {
-                remaining.Remove(rad);
-                foreach (var item in inside) remaining.Remove(item);
-                var box = rad.Bounds;
-                foreach (var item in inside) box = box.Union(item.Bounds);
-                string body = ParseSpatial(inside);
-                tokens.Add((box, $"sqrt({body})", false, true));
+                remaining.Remove(item);
+                box = box.Union(item.Bounds);
             }
+            tokens.Add((box, expression, false, true));
         }
 
         foreach (var sym in remaining)
@@ -428,7 +493,7 @@ public static class MathInkRecognizer
             var current = tokens[idx];
             idx++;
 
-            if (current.IsAtom && !current.IsOperator && idx < tokens.Count)
+            if (current.IsAtom && current.Text != "." && idx < tokens.Count)
             {
                 var supTokens = new List<RecognizedSymbol>();
                 var subTokens = new List<RecognizedSymbol>();
@@ -441,13 +506,14 @@ public static class MathInkRecognizer
                 while (idx < tokens.Count)
                 {
                     var next = tokens[idx];
-                    if (next.Bounds.Left - cursorRight > Math.Max(baseHeight * 1.4, 48)) break;
-                    bool isSup = !next.IsOperator || next.Text is "-" or "+";
+                    if (next.Bounds.Left - cursorRight > Math.Max(baseHeight * .62, 12)
+                        || next.Bounds.CenterX <= current.Bounds.CenterX) break;
+                    bool isSup = (!next.IsOperator && next.Text != ".") || next.Text is "-" or "+";
                     bool looksSup = isSup
                         && next.Bounds.CenterY < baseTop + baseHeight * 0.36
                         && next.Bounds.Bottom < baseMidY + baseHeight * 0.18
                         && next.Bounds.Height < baseHeight * 0.92;
-                    bool looksSub = !next.IsOperator
+                    bool looksSub = !next.IsOperator && next.Text != "."
                         && next.Bounds.CenterY > baseBottom - baseHeight * 0.34
                         && next.Bounds.Top > baseMidY - baseHeight * 0.12
                         && next.Bounds.Height < baseHeight * 0.85;
@@ -468,7 +534,7 @@ public static class MathInkRecognizer
                 }
 
                 string text = current.Text;
-                if (supTokens.Count > 0)
+                if (supTokens.Any(token => token.Symbol is not ("+" or "-")))
                 {
                     string sup = ParseSpatial(supTokens);
                     text = sup.Length == 1 ? $"{text}^{sup}" : $"{text}^({sup})";
@@ -478,7 +544,8 @@ public static class MathInkRecognizer
                     string sub = ParseSpatial(subTokens);
                     text = $"{text}_{sub}";
                 }
-                output.Add((text, false, true));
+                else idx -= supTokens.Count;
+                output.Add((text, current.IsOperator && text == current.Text, true));
             }
             else
             {
@@ -488,6 +555,11 @@ public static class MathInkRecognizer
 
         return AssembleExpression(output);
     }
+
+    private static bool InsideRadical(InkBounds radical, InkBounds symbol)
+        => symbol.Left >= radical.Left + radical.Width * .22 && symbol.CenterX <= radical.Right
+            && symbol.Right <= radical.Right + radical.Width * .12
+            && symbol.Top >= radical.Top - 5 && symbol.CenterY <= radical.Bottom + 10;
 
     private static string AssembleExpression(List<(string Text, bool IsOperator, bool IsAtom)> tokens)
     {

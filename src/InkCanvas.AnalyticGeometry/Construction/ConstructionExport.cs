@@ -44,6 +44,9 @@ public static class ConstructionExport
     }
 
     public static string Svg(ConstructionSnapshot state, ConstructionEvaluation evaluation)
+        => Svg(state, evaluation, ConstructionTypography.Default);
+
+    public static string Svg(ConstructionSnapshot state, ConstructionEvaluation evaluation, ConstructionTypography typography)
     {
         var projection = new GeometryProjection(state, Width, Height);
         var text = new StringBuilder($"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{Width}\" height=\"{Height}\" viewBox=\"0 0 {Width} {Height}\"><defs><clipPath id=\"view\"><rect width=\"1000\" height=\"750\"/></clipPath></defs><g clip-path=\"url(#view)\" stroke-linecap=\"round\" stroke-linejoin=\"round\">");
@@ -51,12 +54,6 @@ public static class ConstructionExport
         {
             if (!evaluation.Values.TryGetValue(item.Label, out var value) || !value.Defined) continue;
             string color = "#" + (item.Color & 0xFFFFFF).ToString("X6");
-            if (value.TextAnchor is { } anchor)
-            {
-                var position = projection.Project(anchor);
-                text.Append($"<text x=\"{N(position.X)}\" y=\"{N(position.Y + 14)}\" font-family=\"Segoe UI\" font-size=\"14\" fill=\"{color}\">{SecurityElement.Escape(value.Display)}</text>");
-                continue;
-            }
             var fill = new StringBuilder();
             foreach (var face in value.Faces)
             {
@@ -75,10 +72,9 @@ public static class ConstructionExport
                 var p = projection.Project(point);
                 text.Append($"<circle cx=\"{N(p.X)}\" cy=\"{N(p.Y)}\" r=\"4\" fill=\"{color}\"/>");
             }
-            if (item.ShowLabel && value.Points.Count > 0)
+            if (typography.GetText(item, value, projection) is { } label)
             {
-                var p = projection.Project(value.Points[0]);
-                text.Append($"<text x=\"{N(p.X + 8)}\" y=\"{N(p.Y - 8)}\" font-family=\"Segoe UI\" font-size=\"14\" fill=\"{color}\">{SecurityElement.Escape(item.Label)}</text>");
+                text.Append($"<text x=\"{N(label.Position.X)}\" y=\"{N(label.Position.Y + label.Size * .9)}\" font-family=\"Cambria Math\" font-size=\"{N(label.Size)}\" fill=\"{color}\">{SecurityElement.Escape(label.Text)}</text>");
             }
         }
         return text.Append("</g></svg>").ToString();

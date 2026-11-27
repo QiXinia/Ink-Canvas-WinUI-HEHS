@@ -264,7 +264,7 @@ public sealed class InkStroke
     /// <summary>Shortest distance from a point to this stroke's centreline.</summary>
     public float DistanceTo(Vector2 p)
     {
-        if (ShapeSource?.Geometry?.IsFill == true) return DistanceToFill(p);
+        if (ShapeSource?.IsFill == true) return DistanceToFill(p);
         if (_points.Count == 0) return float.MaxValue;
         if (_points.Count == 1) return Vector2.Distance(p, _points[0].Position);
         float best = float.MaxValue;
@@ -325,7 +325,7 @@ public sealed class InkStroke
     /// <summary>Point ranges for the closed rings of a fill. Older fills store one ring.</summary>
     public IEnumerable<(int Start, int Count)> FillContours()
     {
-        var lengths = ShapeSource?.Geometry?.FillContourLengths;
+        var lengths = ShapeSource?.FilledContourLengths ?? ShapeSource?.Geometry?.FillContourLengths;
         if (lengths is null || lengths.Length == 0 || lengths.Any(length => length < 3) || lengths.Sum(length => (long)length) != Count)
         {
             if (Count >= 3) yield return (0, Count);

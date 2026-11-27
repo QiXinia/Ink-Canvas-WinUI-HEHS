@@ -156,7 +156,7 @@ public sealed class StrokeRenderer : IDisposable
         // One native path per stroke avoids allocating a COM geometry for every sample pair.
         using var builder = new CanvasPathBuilder(session);
         builder.SetFilledRegionDetermination(CanvasFilledRegionDetermination.Winding);
-        if (stroke.ShapeSource?.Geometry?.IsFill == true)
+        if (stroke.ShapeSource?.IsFill == true)
         {
             foreach (var (start, count) in stroke.FillContours())
             {

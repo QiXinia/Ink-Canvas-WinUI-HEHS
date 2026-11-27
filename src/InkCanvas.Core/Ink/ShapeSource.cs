@@ -10,6 +10,12 @@ public sealed record ShapeSource(Guid GroupId, string Provider, string Definitio
     private string _definition = Definition;
     private ShapeDefinition _geometry;
     private volatile bool _parsed;
+    // Optional rings for providers that own their definition and supply ready-to-render contours.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int[] FilledContourLengths { get; init; }
+
+    [JsonIgnore]
+    public bool IsFill => FilledContourLengths is { Length: > 0 } || Geometry?.IsFill == true;
     // Keep the provider payload in the existing persistence contract, including PDF ink data.
     public string Definition
     {
@@ -50,6 +56,15 @@ public sealed record ShapeSource(Guid GroupId, string Provider, string Definitio
     }
 
     public bool Equals(ShapeSource other) => other is not null && GroupId == other.GroupId
-        && Provider == other.Provider && Definition == other.Definition;
-    public override int GetHashCode() => HashCode.Combine(GroupId, Provider, Definition);
+        && Provider == other.Provider && Definition == other.Definition
+        && FilledContourLengths.AsSpan().SequenceEqual(other.FilledContourLengths);
+
+    public override int GetHashCode()
+    {
+        var hash = new HashCode();
+        hash.Add(GroupId); hash.Add(Provider); hash.Add(Definition);
+        if (FilledContourLengths is not null)
+            foreach (int length in FilledContourLengths) hash.Add(length);
+        return hash.ToHashCode();
+    }
 }

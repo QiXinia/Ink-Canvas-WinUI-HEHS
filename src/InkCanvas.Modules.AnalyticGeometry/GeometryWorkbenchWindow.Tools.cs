@@ -29,7 +29,7 @@ public sealed partial class GeometryWorkbenchWindow
     private static readonly DrawingTool[] DrawingTools =
     [
         new("点与基本绘图", "移动 / 选择", "", "拖动自由点可更新关联对象。拖动空白处平移，双指捏合缩放。3D 中拖动空白处旋转视图。", "move", 0, []),
-        PointsTool("点与基本绘图", "点", "Point", "点击画布放置自由点。", "point", 1, 1),
+        PointsTool("点与基本绘图", "点", "Point", "点击空白处创建自由点，点击轮廓或交会处创建依赖点。", "point", 1, 1),
         new("点与基本绘图", "对象上的点", "PointOnObject", "点击路径或区域内部放置约束点。", "attachpoint", 501, [Pick(ConstraintPath | Region)]),
         new("点与基本绘图", "中点 / 中心", "Midpoint", "选择两个点、一条线段、圆、椭圆或双曲线。", "midpoint", 19,
             [Pick(Segment | CenteredConic), Pick(Point, Point)]),

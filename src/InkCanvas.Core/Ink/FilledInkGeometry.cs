@@ -25,12 +25,15 @@ public static class FilledInkGeometry
     {
         var source = original.ShapeSource;
         var sample = original.Points[0];
+        var lengths = paths.Select(path => path.Count).ToArray();
         var shape = new InkStroke(original.Attributes.Clone())
         {
             InkLayerIndex = original.InkLayerIndex,
             LayerOrder = original.LayerOrder,
             IsRecognizedShape = original.IsRecognizedShape,
-            ShapeSource = ShapeSource.FromGeometry(source.GroupId, source.Geometry.AsContours(paths.Select(path => path.Count).ToArray())),
+            ShapeSource = source.Geometry is { } geometry
+                ? ShapeSource.FromGeometry(source.GroupId, geometry.AsContours(lengths))
+                : source with { FilledContourLengths = lengths },
         };
         shape.RestorePoints(paths.SelectMany(path => path).Select(point => sample with
         {

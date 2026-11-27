@@ -3,10 +3,14 @@ using System.IO.Compression;
 using System.Text.Json;
 using InkCanvas.AnalyticGeometry.Algebra;
 using InkCanvas.AnalyticGeometry.Construction;
+using InkCanvas.Core.Ink;
 using InkCanvas.Features.Persistence;
 using InkCanvas.Host.Contracts;
+using InkCanvas.Ink.Rendering;
+using InkCanvas.Platform.Interop;
 using Microsoft.Graphics.Canvas;
 using Microsoft.Graphics.Canvas.Svg;
+using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
@@ -16,6 +20,7 @@ using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.Graphics.Imaging;
 using Windows.Storage.Streams;
+using Windows.System;
 
 namespace InkCanvas.Modules.AnalyticGeometry;
 
@@ -45,18 +50,64 @@ public static class WorkbenchDiagnostics
             target.Controller.ClearSelection();
             window = new(host); window.Activate(); await Task.Delay(400);
             Check("native workbench uses shared WinUI title bar", window.ExtendsContentIntoTitleBar && window.Content is Controls.Controls.WindowFrame);
+            Check("workbench has normal z-order", window.AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter { IsAlwaysOnTop: false }
+                && !NativeMethods.HasExStyle(WinRT.Interop.WindowNative.GetWindowHandle(window), NativeMethods.WS_EX_TOPMOST));
             window.FormulaInput.Text = "h(x)=";
-            window.FormulaInput.Focus(FocusState.Programmatic);
-            window.FormulaInput.SelectionStart = window.FormulaInput.Text.Length;
+            window.FormulaInput.FocusInput();
+            var nativeFormula = Descendants(window.FormulaInput).OfType<RichEditBox>().SingleOrDefault();
             window.Keyboard.SendKey("分数");
-            Check("workbench fraction template selects its numerator", window.FormulaInput.Text == "h(x)=(□)/(□)" && window.FormulaInput.SelectedText == "□");
+            Check("workbench fraction template selects its numerator in the inline editor",
+                nativeFormula?.TextDocument.Selection.Text == "□" && window.FormulaMathML?.Contains("mfrac") == true,
+                new { window.FormulaInput.Text, selection = nativeFormula?.TextDocument.Selection.Text, window.FormulaMathML, window.StatusText });
             window.Keyboard.SendKey("x"); window.Keyboard.SendKey("x²"); window.Keyboard.SendKey("⇥"); window.Keyboard.SendKey("2");
             await Task.Delay(200);
-            Check("workbench keyboard fills and navigates structural placeholders", window.FormulaInput.Text == "h(x)=(x^2)/(2)", window.FormulaInput.Text);
+            Check("workbench keyboard fills and navigates structural placeholders",
+                !window.FormulaInput.Text.Contains('□') && window.FormulaMathML?.Contains("msup") == true
+                    && window.FormulaMathML.Contains("mfrac"), new { window.FormulaInput.Text, window.FormulaMathML });
             Check("main plugin entry displays MathML before creating a shape", window.FormulaMathML?.Contains("mfrac", StringComparison.Ordinal) == true,
                 new { nativeRichEdit = window.FormulaUsesRichEdit });
             window.Execute(window.FormulaInput.Text); await window.CalculateAsync();
-            Check("template expression uses the normal construction and algebra pipeline", window.Evaluation.Values["h"].Defined);
+            Check("template expression uses the normal construction and algebra pipeline", window.Evaluation.Values.GetValueOrDefault("h")?.Defined == true);
+            window.FormulaInput.Text = "k(x)=(x)/(7)";
+            if (nativeFormula is not null)
+            {
+                var document = nativeFormula.TextDocument;
+                var denominator = document.GetRange(0, 0);
+                if (denominator.FindText("7", int.MaxValue, FindOptions.None) > 0)
+                {
+                    document.Selection.SetRange(denominator.StartPosition, denominator.EndPosition);
+                    document.Selection.TypeText("4");
+                }
+                await Task.Delay(70);
+            }
+            Check("native text selection edits a denominator without rebuilding the fraction",
+                window.FormulaInput.Text == "k(x)=(x)/(4)" && window.FormulaMathML?.Contains("mfrac") == true,
+                new { window.FormulaInput.Text, window.FormulaMathML });
+            var workbench = (Controls.Controls.WindowFrame)window.Content;
+            var backdrop = workbench.Background;
+            workbench.Background = new SolidColorBrush(workbench.ActualTheme == ElementTheme.Dark
+                ? Windows.UI.Color.FromArgb(255, 32, 32, 32) : Windows.UI.Color.FromArgb(255, 243, 243, 243));
+            try { await ScreenshotAsync(window, Path.Combine(directory, "math-inline-editor.png")); }
+            finally { workbench.Background = backdrop; }
+            window.FormulaInput.Text = "(x)/(3)";
+            if (nativeFormula is not null)
+            {
+                var document = nativeFormula.TextDocument;
+                int last = document.GetRange(0, int.MaxValue).EndPosition - 1;
+                document.Selection.SetRange(0, last);
+                window.Keyboard.SendKey("平方根");
+            }
+            Check("a selected fraction can be wrapped in an editable square root",
+                window.FormulaMathML?.Contains("msqrt") == true && window.FormulaMathML.Contains("mfrac"),
+                new { window.FormulaInput.Text, window.FormulaMathML });
+            window.FormulaInput.Text = "12";
+            window.Keyboard.SendKey("x²");
+            Check("square applies to the entire number before the caret", window.FormulaInput.Text == "(12)^(2)", window.FormulaInput.Text);
+            window.FormulaInput.Text = "";
+            nativeFormula?.TextDocument.Selection.TypeText("A=(4,5)");
+            await Task.Delay(60);
+            Check("physical keyboard text path accepts a geometry definition in the same editor",
+                window.FormulaInput.Text == "A=(4,5)", window.FormulaInput.Text);
             var keyboardPanel = Descendants(window.Content).OfType<Expander>().Single(item => AutomationProperties.GetName(item) == "数学键盘与手写输入");
             keyboardPanel.IsExpanded = true;
             (window.Content as FrameworkElement)?.UpdateLayout();
@@ -76,9 +127,10 @@ public static class WorkbenchDiagnostics
             await ScreenshotAsync(window, Path.Combine(directory, "math-matrix.png"));
             window.FormulaInput.Text = "f(x)=";
             await Task.Delay(150);
-            Check("incomplete input hides the previous mathematical preview", Descendants(window.Content).OfType<MathFormulaView>()
-                .Where(view => AutomationProperties.GetName(view) == "输入公式排版")
-                .All(view => view.Visibility == Visibility.Collapsed));
+            Check("incomplete input stays in the single formula editor", window.FormulaInput.Text == "f(x)="
+                && !Descendants(window.FormulaInput).OfType<TextBox>().Any()
+                && !Descendants(window.FormulaInput).OfType<MathFormulaView>().Any());
+            await CheckHandwritingAsync(window, keyboardPanel, Check);
             window.FormulaInput.Text = "";
             keyboardPanel.IsExpanded = false;
             foreach (var example in GeometryWorkbenchWindow.ExampleCommands)
@@ -112,15 +164,15 @@ public static class WorkbenchDiagnostics
                 Check("native button runs local JavaScript and refreshes dependencies", window.Evaluation?.Values.GetValueOrDefault("a")?.Number == 3);
             }
             window.Document.Load(new());
-            var input = Descendants(window.Content).OfType<TextBox>().First(box => box.PlaceholderText.StartsWith("输入表达式"));
+            var input = window.FormulaInput;
             input.Text = "a=1;A=(-3,0);B=(3,2);M=Midpoint(A,B);s=Segment(A,B);f(x)=a*x^2";
             var create = Descendants(window.Content).OfType<Button>().First(button => button.Content?.ToString() == "创建 / 更新");
             ((IInvokeProvider)new ButtonAutomationPeer(create).GetPattern(PatternInterface.Invoke)).Invoke();
             await window.CalculateAsync();
             Check("native command input creates linked objects", window.Evaluation?.Values["M"].Origin.X == 0);
-            input.Text = "x"; input.SelectionStart = 1;
+            input.Text = "x";
             window.Keyboard.SendKey("x²");
-            Check("native math keyboard preserves caret insertion", input.Text == "x^2");
+            Check("native math keyboard preserves caret insertion", input.MathML?.Contains("msup") == true, input.Text);
             input.Text = "Integral(f,x,0,3)";
             var tabs = Descendants(window.Content).OfType<Controls.Controls.SegmentedSelector>()
                 .First(selector => AutomationProperties.GetName(selector) == "工作区视图切换");
@@ -140,18 +192,49 @@ public static class WorkbenchDiagnostics
             await window.CalculateAsync();
             Check("rapid parameters coalesce to latest result", window.Evaluation.Values["a"].Number == 3.9 && watch.ElapsedMilliseconds < 3000, new { ms = watch.ElapsedMilliseconds });
             var live = Descendants(window.Content).OfType<CheckBox>().First(box => box.Content?.ToString() == "实时预览到画布");
+            window.Execute("T=Text(\"O 中文\",(3,-2))");
+            window.Document.Update("T", item => item with { Color = 0xFF9A145B });
+            window.Document.Update("B", item => item with { ShowLabel = false, Color = 0xFF116622 });
+            await window.CalculateAsync();
             live.IsChecked = true;
             Check("native workbench previews without committing", target.Controller.ExtensionPreview.Count > 0);
+            Check("preview keeps visible text and respects label visibility",
+                target.Controller.ExtensionPreview.Any(stroke => stroke.ShapeSource?.IsFill == true && stroke.Attributes.Color.R == 0x9A)
+                && !target.Controller.ExtensionPreview.Any(stroke => stroke.ShapeSource?.IsFill == true && stroke.Attributes.Color.G == 0x66));
             int count = target.Controller.Document.Count;
             Check("workbench inserts grouped editable contours", window.InsertShape(), window.StatusText);
             var group = target.Controller.Selection.FirstOrDefault()?.ShapeSource;
             Check("construction metadata round trips", group?.Provider == ConstructionShapes.Provider
                 && ConstructionExport.Decode(group.Definition).Objects.Any(item => item.Label == "M"));
+            var fills = target.Controller.Selection.Where(stroke => stroke.ShapeSource?.IsFill == true).ToArray();
+            Check("inserted text and labels share the editable construction group",
+                fills.Length >= 3 && fills.All(stroke => stroke.ShapeSource.GroupId == group?.GroupId)
+                && fills.Any(stroke => stroke.Attributes.Color.PackedArgb == 0xFF9A145B && stroke.FillContours().Count() > 3));
+            Check("canvas insertion keeps coordinate tick labels", fills.Any(stroke => stroke.Attributes.Color.PackedArgb == 0xFF64748B));
             int inserted = target.Controller.Document.Count;
             target.Controller.Undo(); Check("construction insertion is a single undo step", target.Controller.Document.Count == count);
             target.Controller.Redo(); Check("construction insertion is a single redo step", target.Controller.Document.Count == inserted);
             string archive = Path.Combine(directory, "construction.icink"); InkFileStore.Save(archive, target.Controller.Document.Strokes);
-            Check("canvas archive retains full construction", InkFileStore.Load(archive).Any(stroke => stroke.ShapeSource?.Provider == ConstructionShapes.Provider));
+            var restored = InkFileStore.Load(archive);
+            Check("canvas archive retains full construction", restored.Any(stroke => stroke.ShapeSource?.Provider == ConstructionShapes.Provider));
+            var textStroke = restored.Single(stroke => stroke.ShapeSource?.IsFill == true && stroke.Attributes.Color.PackedArgb == 0xFF9A145B);
+            using (var bitmap = new CanvasRenderTarget(CanvasDevice.GetSharedDevice(), Math.Max(1, (float)Math.Ceiling(textStroke.Bounds.Width + 12)),
+                Math.Max(1, (float)Math.Ceiling(textStroke.Bounds.Height + 12)), 96))
+            using (var renderer = new StrokeRenderer())
+            {
+                using (var draw = bitmap.CreateDrawingSession())
+                {
+                    draw.Clear(Microsoft.UI.Colors.White);
+                    renderer.Draw(draw, textStroke, System.Numerics.Matrix3x2.CreateTranslation(6 - textStroke.Bounds.Left, 6 - textStroke.Bounds.Top));
+                }
+                Check("restored text glyphs render as filled ink", bitmap.GetPixelColors().Count(pixel => pixel.G < 130 && pixel.R > 120) > 50);
+                await bitmap.SaveAsync(Path.Combine(directory, "inserted-geometry-text.png"), CanvasBitmapFileFormat.Png);
+            }
+            var textOnly = new ConstructionSnapshot { Axes = false, Objects = [window.Document.State.Objects.Single(item => item.Label == "T")] };
+            var textOnlyInk = ConstructionShapes.Create(textOnly, new ConstructionKernel().Evaluate(textOnly), System.Numerics.Matrix3x2.Identity,
+                ConstructionTypography.Default, new ConstructionTextOutlines());
+            Check("text-only constructions can be inserted with editable metadata", textOnlyInk is [{ ShapeSource.IsFill: true }]
+                && ConstructionExport.Decode(textOnlyInk[0].ShapeSource.Definition).Objects.Single().Label == "T");
             string workspace = Path.Combine(directory, "construction.icgeo");
             await ConstructionDocument.SaveAsync(workspace, window.Document.State);
             Check("workspace retains definitions", (await ConstructionDocument.OpenAsync(workspace)).Objects.Count == window.Document.State.Objects.Count);
@@ -278,10 +361,13 @@ public static class WorkbenchDiagnostics
             Check("midpoint follows an edited endpoint", window.Evaluation.Values[midpoint.Label].Origin == new GeoVector(-1, -2));
 
             await SelectDrawingTool("角平分线");
+            int beforeBisectors = window.Document.State.Objects.Count;
             Pick(-7, 6);
             Pick(-4, 4);
             await window.CalculateAsync();
-            Check("angle bisector accepts two lines", LastValue().Items.Count == 2);
+            var bisectors = window.Document.State.Objects.Skip(beforeBisectors).Select(item => window.Evaluation.Values[item.Label]).ToArray();
+            Check("angle bisector creates two independently selectable lines", bisectors.Length == 2
+                && bisectors.All(value => value.Kind == GeometryKind.Line) && Math.Abs(bisectors[0].Direction.Dot(bisectors[1].Direction)) < 1e-8);
             await SelectDrawingTool("交点");
             Pick(-7, 4);
             await window.CalculateAsync();
@@ -337,6 +423,120 @@ public static class WorkbenchDiagnostics
             window.Document.Undo();
             await window.CalculateAsync();
             Check("one undo removes the circle and its new center", window.Document.State.Objects.Count == beforeDialog);
+
+            window.Document.Load(new());
+            window.Execute("A=(-5,-2);B=(-1,-2);C=(-5,-2);s=Segment(A,B);l=Line((3,-3),(3,4));"
+                + "m=Line((0,2),(6,2));c=Circle((5,-2),1)");
+            await window.CalculateAsync();
+            await SelectDrawingTool("点");
+            int beforePoint = window.Document.State.Objects.Count;
+            Pick(-5, -2);
+            Check("point tool reuses an overlapping existing point", window.Document.State.Objects.Count == beforePoint);
+            Pick(-3, -1.9);
+            await window.CalculateAsync();
+            Check("point tool snaps to a segment and constrains the new point", LastValue().AttachmentTarget?.Kind == GeometryKind.Segment
+                && Math.Abs(LastValue().Origin.Y + 2) < 1e-8);
+            Pick(3, 2);
+            await window.CalculateAsync();
+            Check("point tool creates a dependent intersection when clicking a crossing", LastValue().Origin == new GeoVector(3, 2)
+                && window.Document.State.Objects[^1].Definition.StartsWith("ConstructionOutput(Intersect(", StringComparison.Ordinal));
+
+            await SelectDrawingTool("交点");
+            int beforeIntersections = window.Document.State.Objects.Count;
+            window.Execute("k=Line((2,-2),(7,-2))");
+            await window.CalculateAsync();
+            Pick(5, -1); Pick(2, -2);
+            await window.CalculateAsync();
+            var intersections = window.Document.State.Objects.Skip(beforeIntersections + 1)
+                .Select(item => window.Evaluation.Values[item.Label]).ToArray();
+            Check("two-object intersection creates separately named points", intersections.Length == 2
+                && intersections.All(value => value.Kind == GeometryKind.Point)
+                && intersections.Select(value => value.Origin.X).Order().SequenceEqual(new[] { 4d, 6d }));
+
+            await SelectDrawingTool("多边形");
+            int beforePolygon = window.Document.State.Objects.Count;
+            Pick(-7, 5); Pick(-3, 5); Pick(-4, 6.5); Pick(-7, 5);
+            await window.CalculateAsync();
+            var polygonObjects = window.Document.State.Objects.Skip(beforePolygon).ToArray();
+            Check("polygon commits vertices and independently selectable sides", polygonObjects.Length == 7
+                && polygonObjects.Count(item => window.Evaluation.Values[item.Label].Kind == GeometryKind.Segment) == 3
+                && polygonObjects.Count(item => window.Evaluation.Values[item.Label].Kind == GeometryKind.Polygon) == 1);
+            window.Document.Undo();
+            await window.CalculateAsync();
+            Check("undo removes polygon and generated outputs together", window.Document.State.Objects.Count == beforePolygon);
+
+            await SelectDrawingTool("移动 / 选择");
+            view.Focus(FocusState.Programmatic);
+            var overlapping = view.PickObjectsAt(view.Project(new(-5, -2)));
+            Check("both coincident points and the underlying segment can be picked",
+                new[] { "A", "C", "s" }.All(label => overlapping.Any(item => item.Label == label)));
+            Check("closest point wins across nearby point hit areas", view.PickObject(view.Project(new(-3.01, -2)))?.Label == "D");
+            window.ShowGraphicsContext(view.Project(new(-5, -2)));
+            await Task.Delay(120);
+            IEnumerable<MenuFlyoutItemBase> MenuItems() => VisualTreeHelper.GetOpenPopupsForXamlRoot(root.XamlRoot)
+                .Where(popup => popup.IsOpen).SelectMany(popup => Descendants(popup.Child)).OfType<MenuFlyoutItemBase>();
+            Check("context flyout lists both overlapping points", new[] { "A", "C" }.All(label =>
+                MenuItems().OfType<MenuFlyoutSubItem>().Any(entry => entry.Text == label)));
+            window.ShowGraphicsContext(view.Project(new(8, 6)));
+            await Task.Delay(150);
+            var axes = MenuItems().OfType<ToggleMenuFlyoutItem>().Single(item => item.Text == "显示坐标轴");
+            bool hadAxes = window.Document.State.Axes;
+            ((IToggleProvider)new ToggleMenuFlyoutItemAutomationPeer(axes).GetPattern(PatternInterface.Toggle)).Toggle();
+            await Task.Delay(220);
+            Check("empty graphics context toggles axes", window.Document.State.Axes != hadAxes);
+
+            tabs.SelectedIndex = 0;
+            await Task.Delay(120);
+            var objects = Descendants(window.Content).OfType<ListView>().First(list => list.Items.Contains("A"));
+            objects.SelectedItem = "A";
+            view.Focus(FocusState.Programmatic);
+            Check("Ctrl+Shift+G toggles the selected label", window.HandleGeometryShortcut(VirtualKey.G,
+                VirtualKeyModifiers.Control | VirtualKeyModifiers.Shift)
+                && !window.Document.State.Objects.Single(item => item.Label == "A").ShowLabel);
+            Check("Delete removes the selected object and its dependents", window.HandleGeometryShortcut(VirtualKey.Delete, VirtualKeyModifiers.None)
+                && window.Document.State.Objects.All(item => item.Label is not ("A" or "s" or "D")));
+            Check("Ctrl+Z restores the deleted dependency graph", window.HandleGeometryShortcut(VirtualKey.Z, VirtualKeyModifiers.Control)
+                && new[] { "A", "s", "D" }.All(label => window.Document.State.Objects.Any(item => item.Label == label)));
+            await window.CalculateAsync();
+            objects.SelectedItem = "A";
+            view.Focus(FocusState.Programmatic);
+            Check("F2 edits the selected object in the input field", window.HandleGeometryShortcut(VirtualKey.F2, VirtualKeyModifiers.None)
+                && window.FormulaInput.Text == "A=(-5,-2)");
+            Check("Delete in the formula field preserves construction objects",
+                !window.HandleGeometryShortcut(VirtualKey.Delete, VirtualKeyModifiers.None)
+                && window.Document.State.Objects.Any(item => item.Label == "A"));
+
+            window.Document.Load(new());
+            window.Execute("A=(-5,-3);C=(4,2);c=Circle(C,1);l=Line((0,0),(8,0))");
+            await window.CalculateAsync();
+            tabs.SelectedIndex = 3;
+            await SelectDrawingTool("交点");
+            int beforeDisjoint = window.Document.State.Objects.Count;
+            Pick(4, 3); Pick(4, 0);
+            await window.CalculateAsync();
+            var pendingIntersections = window.Document.State.Objects.Skip(beforeDisjoint).Select(item => item.Label).ToArray();
+            bool disjoint = pendingIntersections.Length == 2 && pendingIntersections.All(label => !window.Evaluation.Values[label].Defined);
+            window.Execute("C=(4,0)");
+            await window.CalculateAsync();
+            Check("disjoint circle and line retain intersection outputs that appear when moved", disjoint
+                && pendingIntersections.Select(label => window.Evaluation.Values[label]).All(value => value.Defined && value.Kind == GeometryKind.Point));
+
+            await SelectDrawingTool("定长线段");
+            int beforeFixedSegment = window.Document.State.Objects.Count;
+            Pick(-5, -3);
+            InvokeDialogButton(await WaitForRadiusDialog(), "PrimaryButton");
+            await Task.Delay(220);
+            await window.CalculateAsync();
+            var fixedObjects = window.Document.State.Objects.Skip(beforeFixedSegment).ToArray();
+            bool createdFixedSegment = fixedObjects.Length == 2 && LastValue().Kind == GeometryKind.Segment
+                && LastValue().Direction.Length == 3;
+            if (createdFixedSegment)
+            {
+                window.Document.Update(fixedObjects[0].Label, item => item with { Definition = "PointOnObject(Circle(A,3),pi/2)" });
+                await window.CalculateAsync();
+            }
+            Check("fixed-length segment creates a constrained endpoint that preserves segment length",
+                createdFixedSegment && LastValue().Direction.Y > 2.99 && Math.Abs(LastValue().Direction.Length - 3) < 1e-8);
             tabs.SelectedIndex = 0;
 
             window.Document.Load(new() { Objects = Enumerable.Range(1, 1000).Select(index => new ConstructionObject
@@ -358,6 +558,63 @@ public static class WorkbenchDiagnostics
             await File.WriteAllTextAsync(Path.Combine(directory, "workbench.json"), JsonSerializer.Serialize(checks, new JsonSerializerOptions { WriteIndented = true }));
         }
         void Check(string check, bool pass, object detail = null) => checks.Add(new { check, pass, detail });
+    }
+
+    private static async Task CheckHandwritingAsync(GeometryWorkbenchWindow window, Expander dock, Action<string, bool, object> check)
+    {
+        var selector = (Controls.Controls.SegmentedSelector)dock.Header;
+        selector.SelectedIndex = 1;
+        var pad = window.Handwriting;
+        var numerator = Stroke(110, 15, 110, 39);
+        var bar = Stroke(96, 47, 125, 48);
+        var denominator = Stroke(110, 55, 110, 80);
+        pad.Controller.Document.AddRange([numerator, bar, denominator]);
+        await WaitForPreview();
+        check("workbench automatically recognizes a handwritten fraction", pad.LastRecognition?.Expression == "(1)/(1)"
+            && pad.LastRecognition.MathML?.Contains("<mfrac>") == true, pad.LastRecognition?.Expression);
+        var insert = Descendants(pad).OfType<Button>().Single(button => Equals(button.Content, "插入公式"));
+        if (insert.IsEnabled) Invoke(insert);
+        check("workbench inserts the recognized fraction and its MathML", window.FormulaInput.Text == "(1)/(1)"
+            && window.FormulaMathML?.Contains("mfrac", StringComparison.Ordinal) == true,
+            new { window.FormulaInput.Text, window.FormulaMathML });
+
+        Invoke(Descendants(pad).OfType<Button>().Single(button => AutomationProperties.GetName(button) == "手写画板 更正"));
+        await Task.Delay(100);
+        var correction = Descendants(pad).OfType<Button>().Where(button => AutomationProperties.GetName(button) == "更正符号 1")
+            .OrderBy(Canvas.GetTop).LastOrDefault();
+        if (correction is not null)
+        {
+            Invoke(correction);
+            await Task.Delay(100);
+            var choice = VisualTreeHelper.GetOpenPopupsForXamlRoot(pad.XamlRoot).SelectMany(popup => Descendants(popup.Child))
+                .OfType<MenuFlyoutItem>().FirstOrDefault(item => item.Text == "l");
+            if (choice is not null) ((IInvokeProvider)new MenuFlyoutItemAutomationPeer(choice).GetPattern(PatternInterface.Invoke)).Invoke();
+        }
+        for (int attempt = 0; attempt < 25 && pad.LastRecognition?.Expression != "(1)/(l)"; attempt++) await Task.Delay(50);
+        check("correcting handwritten denominator preserves the fraction", pad.LastRecognition?.Expression == "(1)/(l)", pad.LastRecognition?.Expression);
+        pad.Controller.Document.Remove(numerator);
+        check("editing ink disables insertion of a stale result", !insert.IsEnabled, null);
+        await WaitForPreview();
+        check("deleting an earlier stroke keeps the correction on the original stroke", pad.LastRecognition?.Symbols
+            .Any(symbol => symbol.Symbol == "l" && symbol.Bounds.Top >= 55) == true, pad.LastRecognition?.Expression);
+        pad.ClearAll();
+        selector.SelectedIndex = 0;
+
+        async Task WaitForPreview()
+        {
+            for (int attempt = 0; attempt < 35 && pad.LastRecognition is null; attempt++) await Task.Delay(50);
+        }
+
+        static InkStroke Stroke(float x0, float y0, float x1, float y1)
+        {
+            var stroke = new InkStroke(new StrokeAttributes { BaseWidth = 3, TaperKind = TaperKind.None });
+            stroke.AddPoint(x0, y0);
+            stroke.AddPoint(x1, y1);
+            stroke.Complete();
+            return stroke;
+        }
+
+        static void Invoke(Button button) => ((IInvokeProvider)new ButtonAutomationPeer(button).GetPattern(PatternInterface.Invoke)).Invoke();
     }
 
     private static IEnumerable<DependencyObject> Descendants(DependencyObject root)

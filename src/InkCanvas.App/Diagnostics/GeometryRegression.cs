@@ -1,9 +1,17 @@
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using InkCanvas.App.Services;
 using InkCanvas.App.Views;
 using InkCanvas.Host.Contracts;
+using InkCanvas.Platform.Interop;
+using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
+using Microsoft.UI.Xaml.Automation.Provider;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
 
 namespace InkCanvas.App.Diagnostics;
 
@@ -28,8 +36,121 @@ internal static class GeometryRegression
             bool rejected = !host.CommitShape(target, target.Controller.Document.Strokes);
             var report = new { stalePageRejected = rejected, boardMenuHasGeometryCommand = shell.ExtensionCommands.Any(command => command.PluginId == "inkcanvas.analytic-geometry"), version = typeof(App).Assembly.GetName().Version.ToString() };
             await File.WriteAllTextAsync(Path.Combine(directory, "geometry-integration.json"), JsonSerializer.Serialize(report, new JsonSerializerOptions { WriteIndented = true }));
+            await CheckDisplaySettingsAsync(shell, services, service, directory);
         }
         catch (Exception ex) { await File.WriteAllTextAsync(Path.Combine(directory, "geometry-error.txt"), ex.ToString()); }
         finally { foreach (var board in shell.OpenWindows.OfType<BoardWindow>().ToArray()) board.Close(); shell.Dispose(); Application.Current.Exit(); }
+    }
+
+    private static async Task CheckDisplaySettingsAsync(ShellController shell, AppServices services, IAnalyticGeometryService service, string directory)
+    {
+        var checks = new List<object>();
+        service.Open();
+        var geometry = shell.OpenWindows.Single(window => window.GetType().Name == "GeometryWorkbenchWindow");
+        var board = shell.OpenWindows.OfType<BoardWindow>().Single();
+        var boardHandle = WindowChrome.GetHwnd(board);
+        var geometryHandle = WindowChrome.GetHwnd(geometry);
+        Window other = null;
+        try
+        {
+            await Task.Delay(200);
+            other = new Window { Title = "解析几何层级验收", Content = new TextBlock { Text = "普通窗口" } };
+            WindowChrome.MakeStandard(other, 420, 260);
+            other.Activate();
+            await Task.Delay(120);
+            await ActivateTestWindow(other);
+            ((OverlappedPresenter)other.AppWindow.Presenter).IsAlwaysOnTop = false;
+            geometry.Activate();
+            NativeMethods.SetForegroundWindow(geometryHandle);
+            await Task.Delay(100);
+            bool foreground = NativeMethods.GetForegroundWindow() == geometryHandle;
+            checks.Add(new { check = "normal geometry window remains accessible above the whiteboard when activated",
+                available = foreground, pass = foreground ? (bool?)Above(geometryHandle, boardHandle) : null });
+            Check("plugin geometry opens without the topmost style", geometry.AppWindow.Presenter is OverlappedPresenter { IsAlwaysOnTop: false }
+                && !NativeMethods.HasExStyle(geometryHandle, NativeMethods.WS_EX_TOPMOST));
+
+            other.Activate();
+            NativeMethods.SetForegroundWindow(WindowChrome.GetHwnd(other));
+            await Task.Delay(120);
+            bool otherForeground = NativeMethods.GetForegroundWindow() == WindowChrome.GetHwnd(other);
+            checks.Add(new { check = "switching to another window puts it above geometry", available = otherForeground,
+                pass = otherForeground ? (bool?)Above(WindowChrome.GetHwnd(other), geometryHandle) : null });
+            other.Close();
+            other = null;
+
+            geometry.Activate();
+            await Task.Delay(100);
+            var settingsButton = Descendants(geometry.Content).OfType<Button>().Single(button => AutomationProperties.GetName(button) == "视图与网格选项");
+            var flyout = (MenuFlyout)settingsButton.Flyout;
+            flyout.ShowAt(settingsButton);
+            var settingsAction = flyout.Items.OfType<MenuFlyoutItem>().Single(item => item.Text == "解析几何插件设置");
+            ((IInvokeProvider)new MenuFlyoutItemAutomationPeer(settingsAction).GetPattern(PatternInterface.Invoke)).Invoke();
+            for (int i = 0; i < 30 && !shell.OpenWindows.OfType<SettingsWindow>().Any(); i++) await Task.Delay(30);
+            var settings = shell.OpenWindows.OfType<SettingsWindow>().Single();
+            await Task.Delay(200);
+            var root = (FrameworkElement)settings.Content;
+            Check("workbench settings link navigates to the geometry plugin page",
+                Descendants(root).OfType<Controls.Controls.WindowWorkspace>().Single().SelectedPage == "解析几何"
+                && services.ModuleSettings.Pages.Any(page => page.Id == "inkcanvas.analytic-geometry.settings"));
+            var boxes = Descendants(root).OfType<NumberBox>().ToDictionary(box => AutomationProperties.GetName(box));
+            Check("geometry typography defaults are larger", boxes["对象标签字号"].Value == 20
+                && boxes["文字对象字号"].Value == 22 && boxes["坐标轴刻度字号"].Value == 16);
+            boxes["对象标签字号"].Value = 26;
+            boxes["文字对象字号"].Value = 28;
+            boxes["坐标轴刻度字号"].Value = 18;
+            await Task.Delay(80);
+            var view = Descendants(geometry.Content).Single(element => element.GetType().Name == "ConstructionView");
+            var typography = view.GetType().GetProperty("Typography", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(view);
+            Check("changing typography updates the open geometry view", (float)typography.GetType().GetProperty("LabelSize").GetValue(typography) == 26);
+            string path = Path.Combine(services.Store.Directory, "PluginData", "inkcanvas.analytic-geometry", "display.json");
+            using var stored = JsonDocument.Parse(File.ReadAllText(path));
+            Check("geometry typography saves to module settings", stored.RootElement.GetProperty("LabelSize").GetInt32() == 26
+                && stored.RootElement.GetProperty("TextSize").GetInt32() == 28 && stored.RootElement.GetProperty("AxisSize").GetInt32() == 18);
+            settings.Close();
+        }
+        catch (Exception error) { checks.Add(new { check = "geometry display settings exception", pass = false, detail = error.ToString() }); }
+        finally
+        {
+            other?.Close();
+            geometry.Close();
+            await File.WriteAllTextAsync(Path.Combine(directory, "geometry-display.json"), JsonSerializer.Serialize(checks, new JsonSerializerOptions { WriteIndented = true }));
+        }
+        void Check(string check, bool pass) => checks.Add(new { check, pass });
+
+        static bool Above(IntPtr upper, IntPtr lower)
+        {
+            for (var next = NativeMethods.GetWindow(lower, 3); next != IntPtr.Zero; next = NativeMethods.GetWindow(next, 3))
+                if (next == upper) return true;
+            return false;
+        }
+    }
+
+    private static async Task ActivateTestWindow(Window window)
+    {
+        var handle = WindowChrome.GetHwnd(window);
+        if (NativeMethods.GetForegroundWindow() == handle || !NativeMethods.GetCursorPos(out var original)) return;
+        var bounds = WindowChrome.GetScreenBounds(window, (FrameworkElement)window.Content);
+        var point = new NativeMethods.POINT { X = bounds.X + bounds.Width / 2, Y = bounds.Y + bounds.Height / 2 };
+        if (GetAncestor(WindowFromPoint(point), 2) != handle || !SetCursorPos(point.X, point.Y)) return;
+        try
+        {
+            MouseEvent(2, 0, 0, 0, UIntPtr.Zero);
+            MouseEvent(4, 0, 0, 0, UIntPtr.Zero);
+            await Task.Delay(80);
+        }
+        finally { SetCursorPos(original.X, original.Y); }
+    }
+
+    [DllImport("user32.dll")] private static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")] private static extern IntPtr WindowFromPoint(NativeMethods.POINT point);
+    [DllImport("user32.dll")] private static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
+    [DllImport("user32.dll", EntryPoint = "mouse_event")]
+    private static extern void MouseEvent(uint flags, uint x, uint y, uint data, UIntPtr extra);
+
+    private static IEnumerable<DependencyObject> Descendants(DependencyObject root)
+    {
+        yield return root;
+        for (int index = 0; index < VisualTreeHelper.GetChildrenCount(root); index++)
+            foreach (var child in Descendants(VisualTreeHelper.GetChild(root, index))) yield return child;
     }
 }

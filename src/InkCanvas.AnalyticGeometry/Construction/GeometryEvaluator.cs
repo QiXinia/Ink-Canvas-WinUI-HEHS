@@ -12,6 +12,7 @@ internal sealed partial class GeometryEvaluator
     private readonly int _curveSamples;
     private int _samples;
     private readonly Dictionary<string, Func<double, double, double, double, double, double, double>> _compiled = new();
+    private readonly Dictionary<string, GeometryValue> _constructionOutputs = new(StringComparer.Ordinal);
 
     public GeometryEvaluator(ConstructionSnapshot view, IReadOnlyDictionary<string, GeometryValue> values, CancellationToken token, int curveSamples = 512)
     {
@@ -289,7 +290,10 @@ internal sealed partial class GeometryEvaluator
                         .MinBy(item => (item.Origin - Point(selector)).Length) ?? throw new FormatException("两个对象没有可选交点。");
                 }
                 return intersection;
-            case "constructionoutput": return ConstructionOutput(G(0), (int)D(1));
+            case "constructionoutput":
+                if (!_constructionOutputs.TryGetValue(args[0], out var outputs))
+                    _constructionOutputs[args[0]] = outputs = G(0);
+                return ConstructionOutput(outputs, (int)D(1));
             case "geogebraunsupported": throw new FormatException("此 GeoGebra 构造需要映射 · " + args[0].Trim('"'));
             case "element":
                 var list = G(0);

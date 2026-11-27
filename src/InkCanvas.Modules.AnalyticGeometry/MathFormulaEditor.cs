@@ -1,178 +1,253 @@
+using System.Text;
+using System.Xml.Linq;
 using InkCanvas.AnalyticGeometry.Algebra;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
-using Microsoft.UI.Xaml.Media;
-using VirtualKey = Windows.System.VirtualKey;
+using Windows.System;
 
 namespace InkCanvas.Modules.AnalyticGeometry;
 
-/// <summary>
-/// Interactive WinUI 3 RichEditBox MathML WYSIWYG formula editor with fallback preview and
-/// two-way synchronization to linear expression syntax.
-/// </summary>
 internal sealed class MathFormulaEditor : UserControl
 {
-    private readonly Grid _surface = new();
-    private readonly MathFormulaPreview _fallback = new() { MinHeight = 48, MaxHeight = 132, Visibility = Visibility.Collapsed };
-    private RichEditBox _editor;
-    private bool _nativeUnavailable;
-    private bool _syncing;
-    private string _programmaticMarkup;
+    private readonly RichEditBox _editor;
+    private readonly TextBox _fallback;
+    private RichEditBox _fragment;
+    private string _expression = "", _markup;
+    private bool _reading, _writing;
 
-    public string MathML { get; private set; }
-    public bool UsesRichEdit => _editor is not null && !_nativeUnavailable;
-    public event Action<string> ExpressionChanged;
+    public bool UsesRichEdit => _editor is not null;
     public event Action Submitted;
 
-    public MathFormulaEditor()
+    public MathFormulaEditor(string placeholder, string name)
     {
-        HorizontalAlignment = HorizontalAlignment.Stretch;
-        _surface.Children.Add(_fallback);
-        Content = _surface;
-        AutomationProperties.SetName(this, "MathML 所见即所得公式编辑器");
-        TryCreateNativeEditor();
-    }
-
-    private void TryCreateNativeEditor()
-    {
-        if (_nativeUnavailable || _editor is not null) return;
         try
         {
-            var transparent = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
             var editor = new RichEditBox
             {
-                FontSize = 21,
-                MinHeight = 48,
-                MaxHeight = 136,
-                Padding = new Thickness(10, 6, 10, 6),
-                PlaceholderText = "所见即所得 MathML 公式预览与编辑…",
-                IsSpellCheckEnabled = false,
-                IsTextPredictionEnabled = false,
-                PreventKeyboardDisplayOnProgrammaticFocus = true,
-                AcceptsReturn = false,
-                BorderThickness = new Thickness(0),
-                Background = transparent,
+                FontSize = 20, MinHeight = 48, MaxHeight = 158, Padding = new Thickness(10, 7, 10, 7),
+                PlaceholderText = placeholder, AcceptsReturn = false, IsSpellCheckEnabled = false,
+                MaxLength = 4096,
+                IsTextPredictionEnabled = false, PreventKeyboardDisplayOnProgrammaticFocus = true,
             };
-            editor.Resources["TextControlBackground"] = transparent;
-            editor.Resources["TextControlBackgroundPointerOver"] = transparent;
-            editor.Resources["TextControlBackgroundFocused"] = transparent;
-            editor.Resources["TextControlBorderBrush"] = transparent;
-            editor.Resources["TextControlBorderBrushPointerOver"] = transparent;
-            editor.Resources["TextControlBorderBrushFocused"] = transparent;
             editor.TextDocument.SetMathMode(RichEditMathMode.MathOnly);
-            editor.TextDocument.SetMathML("<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><msup><mi>x</mi><mn>2</mn></msup></math>");
-            editor.TextDocument.GetMathML(out _);
-            editor.TextDocument.SetText(TextSetOptions.None, "");
-            editor.TextChanged += OnNativeTextChanged;
-            editor.KeyDown += (_, args) =>
-            {
-                if (args.Key == VirtualKey.Enter) { Submitted?.Invoke(); args.Handled = true; }
-            };
-            _editor = editor;
-            _surface.Children.Add(_editor);
+            editor.TextChanged += (_, _) => { if (!_writing) _reading = true; };
+            editor.AddHandler(KeyDownEvent, new KeyEventHandler(EditorKeyDown), true);
+            AutomationProperties.SetName(editor, name);
+            Content = _editor = editor;
         }
-        catch (Exception ex) when (ex is UnauthorizedAccessException or System.Runtime.InteropServices.COMException
+        catch (Exception error) when (error is UnauthorizedAccessException or System.Runtime.InteropServices.COMException
             or NotImplementedException or InvalidOperationException or ArgumentException)
         {
-            _nativeUnavailable = true;
-            _editor = null;
+            _fallback = new TextBox { PlaceholderText = placeholder, MinHeight = 48, MaxLength = 4096, TextWrapping = TextWrapping.Wrap };
+            _fallback.KeyDown += EditorKeyDown;
+            AutomationProperties.SetName(_fallback, name);
+            Content = _fallback;
         }
     }
 
-    private void OnNativeTextChanged(object sender, RoutedEventArgs e)
+    public string Text
     {
-        if (_syncing || _editor is null || _nativeUnavailable) return;
+        get
+        {
+            if (_fallback is not null) return _fallback.Text;
+            ReadNative();
+            return _expression;
+        }
+        set => SetExpression(value);
+    }
+
+    public string MathML
+    {
+        get { ReadNative(); return _markup; }
+    }
+
+    public bool FocusInput() => ((Control)_editor ?? _fallback).Focus(FocusState.Programmatic);
+
+    public void SetExpression(string value, string markup = null)
+    {
+        value ??= "";
+        if (_fallback is not null)
+        {
+            _fallback.Text = value;
+            _fallback.SelectionStart = value.Length;
+            return;
+        }
+        _writing = true;
         try
         {
-            _editor.TextDocument.GetMathML(out string markup);
-            if (string.Equals(markup, _programmaticMarkup, StringComparison.Ordinal)) return;
-            _programmaticMarkup = null;
-            if (string.IsNullOrWhiteSpace(markup))
+            markup = markup is null ? TryCreateMarkup(value) : PrepareMarkup(markup);
+            if (value.Length == 0) _editor.TextDocument.SetText(TextSetOptions.None, "");
+            else _editor.TextDocument.SetMathML(markup ?? LinearMarkup(value));
+            _editor.TextDocument.Selection.EndOf(TextRangeUnit.Story, false);
+            _expression = value;
+            _markup = markup;
+            _reading = false;
+        }
+        finally { _writing = false; }
+    }
+
+    public void EnterKey(string key)
+    {
+        FocusInput();
+        if (_fallback is not null)
+        {
+            if (key == "⇥")
             {
-                MathML = null;
-                ExpressionChanged?.Invoke("");
+                int next = _fallback.Text.IndexOf('□', _fallback.SelectionStart + _fallback.SelectionLength);
+                if (next < 0) next = _fallback.Text.IndexOf('□');
+                if (next >= 0) _fallback.Select(next, 1);
                 return;
             }
-            string expression = MathMarkup.ToExpression(markup);
-            MathML = markup;
-            ExpressionChanged?.Invoke(expression);
+            var edit = FormulaEditing.Apply(_fallback.Text, _fallback.SelectionStart, _fallback.SelectionLength, key);
+            _fallback.Text = edit.Text;
+            _fallback.Select(edit.SelectionStart, edit.SelectionLength);
+            return;
         }
-        catch (Exception ex) when (ex is FormatException or ArgumentException or System.Runtime.InteropServices.COMException)
-        {
-            // User may be mid-typing an incomplete math structure; keep waiting without throwing.
-        }
-    }
 
-    public bool SetExpression(string expression)
-    {
-        if (string.IsNullOrWhiteSpace(expression))
+        var selection = _editor.TextDocument.Selection;
+        switch (key)
         {
-            Clear();
-            return false;
+            case "⇥": SelectPlaceholder(); return;
+            case "←": selection.MoveLeft(TextRangeUnit.Character, 1, false); return;
+            case "→": selection.MoveRight(TextRangeUnit.Character, 1, false); return;
+            case "⌫": selection.Delete(TextRangeUnit.Character, -1); _reading = true; return;
         }
-        try
+        bool exponent = key is "上标" or "x^n" or "^" or "下标" or "_" or "平方" or "x²" or "立方" or "x³";
+        if (exponent
+            && selection.StartPosition == selection.EndPosition)
         {
-            string markup = MathMarkup.ToMathML(expression);
-            SetMathML(markup);
-            return true;
-        }
-        catch (Exception ex) when (ex is FormatException or ArgumentException)
-        {
-            MathML = null;
-            return false;
-        }
-    }
-
-    public void SetMathML(string markup)
-    {
-        MathMarkup.ToExpression(markup);
-        if (!_nativeUnavailable)
-        {
-            TryCreateNativeEditor();
-            if (_editor is not null)
+            var before = selection.GetClone();
+            before.MoveStart(TextRangeUnit.Character, -1);
+            var atom = before.Text?.Normalize(NormalizationForm.FormKC);
+            if (atom?.Length == 1 && char.IsLetterOrDigit(atom[0]))
             {
-                _syncing = true;
-                try
+                bool numeric = char.IsAsciiDigit(atom[0]);
+                int startOfAtom = before.StartPosition;
+                while (before.MoveStart(TextRangeUnit.Character, -1) != 0)
                 {
-                    _editor.TextDocument.SetMathML(markup);
-                    _editor.TextDocument.GetMathML(out string nativeMarkup);
-                    _programmaticMarkup = nativeMarkup;
-                    MathML = string.IsNullOrWhiteSpace(nativeMarkup) ? markup : nativeMarkup;
-                    _editor.Visibility = Visibility.Visible;
-                    _fallback.Visibility = Visibility.Collapsed;
-                    return;
+                    var preceding = before.Text?.Normalize(NormalizationForm.FormKC);
+                    if (preceding is null || !preceding.All(numeric ? char.IsAsciiDigit : char.IsLetter)) break;
+                    startOfAtom = before.StartPosition;
                 }
-                catch (Exception ex) when (ex is UnauthorizedAccessException or System.Runtime.InteropServices.COMException
-                    or NotImplementedException or InvalidOperationException)
-                {
-                    _nativeUnavailable = true;
-                    _editor.Visibility = Visibility.Collapsed;
-                }
-                finally { _syncing = false; }
+                selection.SetRange(startOfAtom, before.EndPosition);
             }
         }
-        _fallback.SetMathML(markup);
-        _fallback.Visibility = Visibility.Visible;
-        MathML = markup;
+
+        var empty = FormulaEditing.Apply("", 0, 0, key);
+        string selected = exponent || empty.SelectionLength > 0 ? ReadSelection(selection) : "";
+        if (selected == "□") selected = "";
+        if (exponent && selected.Length == 0) selected = "□";
+        string fragment = FormulaEditing.Apply(selected, 0, selected.Length, key).Text;
+        string markup = fragment.Length > 1 ? TryCreateMarkup(fragment) : null;
+        if (markup is null)
+        {
+            selection.SetText(TextSetOptions.None, fragment);
+            selection.Collapse(false);
+            _reading = true;
+            return;
+        }
+
+        // Copy the formatted range without the source paragraph mark. This keeps the
+        // parent fraction, radical or matrix intact when inserting into one of its slots.
+        var fragmentDocument = FragmentDocument();
+        fragmentDocument.SetMathML(markup);
+        var source = fragmentDocument.GetRange(0, int.MaxValue);
+        source.MoveEnd(TextRangeUnit.Character, -1);
+        int start = selection.StartPosition;
+        selection.FormattedText = source;
+        selection.Collapse(false);
+        _reading = true;
+        if (fragment.Contains('□')) SelectPlaceholder(start);
     }
 
-    public void Clear()
+    private string ReadSelection(ITextSelection selection)
     {
-        MathML = null;
-        _fallback.Visibility = Visibility.Collapsed;
-        if (_editor is not null && !_nativeUnavailable)
+        var text = selection.Text ?? "";
+        if (text.IndexOfAny(['\uFDD0', '\uFDEE', '\uFDEF']) < 0) return text.Normalize(NormalizationForm.FormKC);
+        var fragment = FragmentDocument();
+        fragment.SetText(TextSetOptions.None, "");
+        fragment.GetRange(0, 0).FormattedText = selection;
+        fragment.GetMathML(out string markup);
+        return MathMarkup.ToExpression(markup);
+    }
+
+    private RichEditTextDocument FragmentDocument()
+    {
+        if (_fragment is not null) return _fragment.TextDocument;
+        _fragment = new RichEditBox();
+        _fragment.TextDocument.SetMathMode(RichEditMathMode.MathOnly);
+        return _fragment.TextDocument;
+    }
+
+    private bool SelectPlaceholder(int? start = null)
+    {
+        var selection = _editor.TextDocument.Selection;
+        int from = start ?? selection.EndPosition;
+        var search = _editor.TextDocument.GetRange(from, from);
+        if (search.FindText("□", int.MaxValue, FindOptions.None) == 0)
         {
-            _syncing = true;
-            try
-            {
-                _editor.TextDocument.SetText(TextSetOptions.None, "");
-                _editor.TextDocument.GetMathML(out _programmaticMarkup);
-            }
-            catch (Exception) { }
-            finally { _syncing = false; }
+            search.SetRange(0, 0);
+            if (search.FindText("□", int.MaxValue, FindOptions.None) == 0) return false;
         }
+        selection.SetRange(search.StartPosition, search.EndPosition);
+        return true;
+    }
+
+    private void EditorKeyDown(object sender, KeyRoutedEventArgs args)
+    {
+        if (args.Key == VirtualKey.Tab && UsesRichEdit && SelectPlaceholder()) args.Handled = true;
+        if (args.Key != VirtualKey.Enter) return;
+        Submitted?.Invoke();
+        args.Handled = true;
+    }
+
+    private void ReadNative()
+    {
+        if (!_reading || _editor is null) return;
+        _reading = false;
+        _editor.TextDocument.GetMathML(out string markup);
+        _markup = string.IsNullOrWhiteSpace(markup) ? null : markup;
+        try { _expression = _markup is null ? "" : MathMarkup.ToExpression(_markup); }
+        catch (Exception error) when (error is FormatException or ArgumentException or System.Xml.XmlException)
+        {
+            _expression = _editor.TextDocument.GetRange(0, int.MaxValue).Text?.TrimEnd() ?? "";
+            _markup = null;
+        }
+    }
+
+    private static string TryCreateMarkup(string expression)
+    {
+        try { return PrepareMarkup(MathMarkup.ToMathML(expression)); }
+        catch (FormatException) { return null; }
+    }
+
+    private static string PrepareMarkup(string markup)
+    {
+        if (!markup.Contains("mfrac", StringComparison.Ordinal) && !markup.Contains("msup", StringComparison.Ordinal)
+            && !markup.Contains("msub", StringComparison.Ordinal)) return markup;
+        var xml = XElement.Parse(markup);
+        var math = xml.Name.Namespace;
+        foreach (var structure in xml.Descendants().Where(node => node.Name.LocalName is "mfrac" or "msup" or "msub").ToArray())
+        {
+            foreach (var argument in structure.Elements(math + "mfenced").ToArray())
+            {
+                if ((string)argument.Attribute("open") is not (null or "(") || (string)argument.Attribute("close") is not (null or ")")
+                    || argument.Elements().Count() != 1) continue;
+                var content = argument.Elements().Single();
+                if (structure.Name.LocalName == "mfrac" || argument != structure.Elements().First()
+                    || content.Name.LocalName is "mi" or "mn")
+                    argument.ReplaceWith(content);
+            }
+        }
+        return xml.ToString(SaveOptions.DisableFormatting);
+    }
+
+    private static string LinearMarkup(string text)
+    {
+        XNamespace math = "http://www.w3.org/1998/Math/MathML";
+        return new XElement(math + "math", new XElement(math + "mtext", text)).ToString(SaveOptions.DisableFormatting);
     }
 }

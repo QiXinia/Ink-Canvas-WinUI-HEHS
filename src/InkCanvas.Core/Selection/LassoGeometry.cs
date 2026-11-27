@@ -54,7 +54,7 @@ public sealed class LassoGeometry
     public bool IntersectsStroke(InkStroke stroke, Matrix3x2 worldToView)
     {
         if (!IsValid || stroke.Count == 0 || !Bounds.Intersects(TransformBounds(stroke.Bounds, worldToView))) return false;
-        if (stroke.ShapeSource?.Geometry?.IsFill == true)
+        if (stroke.ShapeSource?.IsFill == true)
             return (Matrix3x2.Invert(worldToView, out var inverse) && stroke.DistanceTo(Vector2.Transform(_points[0], inverse)) == 0)
                 || stroke.FillContours().Any(range => IntersectsContour(range.Start, range.Count, closed: true));
         return IntersectsContour(0, stroke.Count, closed: false);

@@ -131,7 +131,7 @@ public sealed class GeometryWindow : Window
         body.Children.Add(new ScrollViewer { Content = panel, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
         var previewFrame = new Border { Child = _preview, Background = new SolidColorBrush(Microsoft.UI.Colors.White), Margin = new Thickness(0, 0, 16, 0), CornerRadius = new CornerRadius(8) };
         Grid.SetColumn(previewFrame, 1); body.Children.Add(previewFrame); Grid.SetRow(_status, 2); _root.Children.Add(_status);
-        Content = _root; _host.ConfigureWindow(this);
+        Content = _root; _host.ConfigureNormalWindow(this);
         WindowFrame.Attach(this, _root).UseMica();
         _debounce = DispatcherQueue.CreateTimer(); _debounce.Interval = TimeSpan.FromMilliseconds(110); _debounce.IsRepeating = false;
         _debounce.Tick += (_, _) => _pendingCalculation = CalculateCoreAsync();

@@ -38,22 +38,18 @@ public sealed class MathInkStroke
     public InkSample Start => Points[0];
     public InkSample End => Points[^1];
     public bool IsDot => Bounds.Width <= 10 && Bounds.Height <= 10 && PathLength <= 22;
-    public bool IsHorizontalLine => !IsDot && Bounds.Width >= 14 && Bounds.Height <= Math.Max(14, Bounds.Width * 0.28)
-        && Math.Abs(End.X - Start.X) >= Bounds.Width * 0.65;
-    public bool IsVerticalLine => !IsDot && Bounds.Height >= 16 && Bounds.Width <= Math.Max(14, Bounds.Height * 0.32)
-        && Math.Abs(End.Y - Start.Y) >= Bounds.Height * 0.65 && !HasHorizontalBow();
+    public bool IsHorizontalLine { get; }
+    public bool IsVerticalLine { get; }
 
-    private bool HasHorizontalBow()
+    private bool IsStraight(bool horizontal)
     {
-        if (Points.Count < 3 || Bounds.Width < 5) return false;
-        double chordMidX = (Start.X + End.X) * 0.5;
-        double maxDev = 0;
-        for (int i = 1; i < Points.Count - 1; i++)
-        {
-            double dev = Math.Abs(Points[i].X - chordMidX);
-            if (dev > maxDev) maxDev = dev;
-        }
-        return maxDev >= Bounds.Width * 0.42;
+        double dx = End.X - Start.X, dy = End.Y - Start.Y;
+        double chord = Math.Sqrt(dx * dx + dy * dy);
+        double span = horizontal ? Bounds.Width : Bounds.Height;
+        double axial = Math.Abs(horizontal ? dx : dy);
+        if (span < (horizontal ? 13 : 14) || axial < span * .78 || chord < PathLength * .81) return false;
+        double deviation = Math.Max(1.9, span * (horizontal ? .09 : .065));
+        return Points.All(p => Math.Abs(dx * (p.Y - Start.Y) - dy * (p.X - Start.X)) <= deviation * chord);
     }
 
     public MathInkStroke(int id, IReadOnlyList<InkSample> points)
@@ -80,6 +76,8 @@ public sealed class MathInkStroke
         }
         Bounds = new InkBounds(minX, minY, maxX, maxY);
         PathLength = length;
+        IsHorizontalLine = !IsDot && Bounds.Height <= Math.Max(4, Bounds.Width * .28) && IsStraight(horizontal: true);
+        IsVerticalLine = !IsDot && Bounds.Width <= Math.Max(4, Bounds.Height * .32) && IsStraight(horizontal: false);
     }
 
     public static bool SegmentsIntersect(MathInkStroke a, MathInkStroke b, double tolerance = 4)

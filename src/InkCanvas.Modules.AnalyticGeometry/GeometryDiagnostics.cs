@@ -96,8 +96,9 @@ public static class GeometryDiagnostics
                     ink.OnPointerUp(first with { X = stroke[^1].Item1, Y = stroke[^1].Item2, TimeMs = first.TimeMs + 40 });
                 }
                 await window.Handwriting.RecognizeAsync();
-                var texts = Descendants(window.Handwriting).OfType<TextBlock>().Select(text => text.Text).ToArray();
-                Check("Windows local handwriting returns without blocking UI", !texts.Any(text => text.StartsWith("识别失败")), new { texts });
+                var recognized = window.Handwriting.LastRecognition;
+                Check("local handwriting recognizes an equation from captured pen samples", recognized?.Expression == "y=x",
+                    new { recognized?.Expression, recognized?.Candidates });
             }
             else checks.Add(new { check = "Windows handwriting language availability", pass = true, detail = "No recognition language installed. Native ink capture and formula keyboard remain available." });
             selector.SelectedIndex = 0;

@@ -197,7 +197,7 @@ public sealed class InkDocument
             var viewBounds = new Rect(left, top, right, bottom);
             if (!viewBounds.Intersects(rect)) continue;
             if (s.Count == 0) continue;
-            bool hit = s.ShapeSource?.Geometry?.IsFill == true
+            bool hit = s.ShapeSource?.IsFill == true
                 ? s.FillContours().Any(range => IntersectsContour(s, range.Start, range.Count, closed: true))
                     || (Matrix3x2.Invert(worldToView, out var inverse) && s.DistanceTo(Vector2.Transform(rect.Center, inverse)) == 0)
                 : IntersectsContour(s, 0, s.Count, closed: false);

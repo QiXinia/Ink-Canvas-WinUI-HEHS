@@ -21,7 +21,7 @@ public static class StrokeEraser
             return false;
         }
 
-        if (stroke.ShapeSource?.Geometry is { IsFill: true })
+        if (stroke.ShapeSource?.IsFill == true)
             return EraseFill(stroke, center, radius, remaining);
         if (stroke.ShapeSource?.Geometry is { Construction: ShapeConstruction.Connector,
             LineStyle: ShapeLineStyle.Dashed or ShapeLineStyle.Dotted })

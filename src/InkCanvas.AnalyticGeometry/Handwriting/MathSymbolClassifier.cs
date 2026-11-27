@@ -119,7 +119,7 @@ public static class MathSymbolClassifier
                     Vote("+", 0.84); Vote("t", 0.68);
                 }
             }
-            if (IsYTwoStroke(a, b))
+            if (IsYTwoStroke(a, b) || IsForkWithDescender(a, b) || IsForkWithDescender(b, a))
             {
                 Vote("y", 0.95); Vote("Y", 0.82); Vote("x", 0.58); Vote("4", 0.45);
             }
@@ -173,7 +173,7 @@ public static class MathSymbolClassifier
             Vote(template.Symbol, Math.Clamp(score, 0.05, 0.96));
         }
 
-        if (scores.Count == 0) Vote("x", 0.3);
+        if (scores.Count == 0) Vote("?", 0);
         return Rank(scores);
     }
 
@@ -215,11 +215,12 @@ public static class MathSymbolClassifier
         if (s.Points.Count < 3 || s.Bounds.Height < 18 || s.Bounds.Width < 5 || s.Bounds.Width > s.Bounds.Height * 0.52)
             return false;
         if (Math.Abs(s.End.Y - s.Start.Y) < s.Bounds.Height * 0.72) return false;
-        double chordMidX = (s.Start.X + s.End.X) * 0.5;
+        double chordHeight = s.End.Y - s.Start.Y;
         double signedDev = 0;
         for (int i = 1; i < s.Points.Count - 1; i++)
         {
-            double d = s.Points[i].X - chordMidX;
+            double t = (s.Points[i].Y - s.Start.Y) / chordHeight;
+            double d = s.Points[i].X - (s.Start.X + (s.End.X - s.Start.X) * t);
             if (Math.Abs(d) > Math.Abs(signedDev)) signedDev = d;
         }
         if (Math.Abs(signedDev) < s.Bounds.Width * 0.45) return false;
@@ -227,29 +228,35 @@ public static class MathSymbolClassifier
         return true;
     }
 
-    private static bool IsRadicalShape(MathInkStroke s)
+    internal static bool IsRadicalShape(MathInkStroke s)
+        => IsRadicalShape(s, false) || s.Start.X > s.End.X && IsRadicalShape(s, true);
+
+    private static bool IsRadicalShape(MathInkStroke s, bool reversed)
     {
         if (s.Points.Count < 4 || s.Bounds.Width < 18 || s.Bounds.Height < 14) return false;
+        InkSample At(int index) => s.Points[reversed ? s.Points.Count - 1 - index : index];
         int valleyIndex = 0;
         double maxY = double.NegativeInfinity;
         for (int i = 0; i < s.Points.Count; i++)
         {
-            if (s.Points[i].Y > maxY) { maxY = s.Points[i].Y; valleyIndex = i; }
+            if (At(i).Y > maxY) { maxY = At(i).Y; valleyIndex = i; }
         }
         if (valleyIndex == 0 || valleyIndex >= s.Points.Count - 2) return false;
         int peakIndex = valleyIndex;
         double minY = double.PositiveInfinity;
         for (int i = valleyIndex; i < s.Points.Count; i++)
         {
-            if (s.Points[i].Y < minY) { minY = s.Points[i].Y; peakIndex = i; }
+            if (At(i).Y < minY) { minY = At(i).Y; peakIndex = i; }
         }
         if (peakIndex <= valleyIndex) return false;
-        double startRelX = (s.Start.X - s.Bounds.Left) / Math.Max(1, s.Bounds.Width);
-        double startRelY = (s.Start.Y - s.Bounds.Top) / Math.Max(1, s.Bounds.Height);
-        double valleyRelX = (s.Points[valleyIndex].X - s.Bounds.Left) / Math.Max(1, s.Bounds.Width);
-        double endRelX = (s.End.X - s.Bounds.Left) / Math.Max(1, s.Bounds.Width);
-        double endRelY = (s.End.Y - s.Bounds.Top) / Math.Max(1, s.Bounds.Height);
-        double roofLength = s.End.X - s.Points[peakIndex].X;
+        var start = At(0);
+        var end = At(s.Points.Count - 1);
+        double startRelX = (start.X - s.Bounds.Left) / s.Bounds.Width;
+        double startRelY = (start.Y - s.Bounds.Top) / s.Bounds.Height;
+        double valleyRelX = (At(valleyIndex).X - s.Bounds.Left) / s.Bounds.Width;
+        double endRelX = (end.X - s.Bounds.Left) / s.Bounds.Width;
+        double endRelY = (end.Y - s.Bounds.Top) / s.Bounds.Height;
+        double roofLength = end.X - At(peakIndex).X;
         // '√' starts mid-left (unlike 'r' which starts near the top-left) and has a wide top roof.
         return startRelX < 0.35 && startRelY >= 0.32 && valleyRelX < 0.55 && endRelX > 0.78 && endRelY < 0.32
             && roofLength > s.Bounds.Width * 0.40 && s.Bounds.Width >= s.Bounds.Height * 0.85;
@@ -275,6 +282,19 @@ public static class MathSymbolClassifier
         double slopeLong = (longer.End.X - longer.Start.X) * (longer.End.Y - longer.Start.Y);
         double slopeShort = (shorter.End.X - shorter.Start.X) * (shorter.End.Y - shorter.Start.Y);
         return slopeLong < 0 && slopeShort > 0 && MathInkStroke.SegmentsIntersect(a, b, 12);
+    }
+
+    private static bool IsForkWithDescender(MathInkStroke fork, MathInkStroke stem)
+    {
+        if (fork.Points.Count < 3 || stem.Bounds.Height < fork.Bounds.Height * .65
+            || Math.Abs(fork.Start.Y - fork.End.Y) > fork.Bounds.Height * .4) return false;
+        var vertex = fork.Points.MaxBy(p => p.Y);
+        if (vertex.X < fork.Bounds.Left + fork.Bounds.Width * .25 || vertex.X > fork.Bounds.Right - fork.Bounds.Width * .25
+            || vertex.Y - Math.Max(fork.Start.Y, fork.End.Y) < fork.Bounds.Height * .65) return false;
+        var upper = stem.Start.Y < stem.End.Y ? stem.Start : stem.End;
+        var lower = stem.Start.Y < stem.End.Y ? stem.End : stem.Start;
+        return Distance(vertex, upper) <= Math.Max(3, stem.Bounds.Height * .18)
+            && lower.X <= upper.X - stem.Bounds.Height * .21;
     }
 
     private static bool IsFourTwoStroke(MathInkStroke a, MathInkStroke b)

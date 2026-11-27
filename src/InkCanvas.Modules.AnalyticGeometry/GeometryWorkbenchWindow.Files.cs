@@ -71,7 +71,8 @@ public sealed partial class GeometryWorkbenchWindow
         Guard(() =>
         {
             _host.EnsureVisible(_target);
-            _target.Controller.SetExtensionPreview(_previewOwner, ConstructionShapes.Create(Document.State, Evaluation, Placement(), preview: true));
+            _target.Controller.SetExtensionPreview(_previewOwner,
+                ConstructionShapes.Create(Document.State, Evaluation, Placement(), _display.Typography, _textOutlines, preview: true));
         });
     }
 
@@ -80,8 +81,9 @@ public sealed partial class GeometryWorkbenchWindow
         if (!CanInsert()) return false;
         try
         {
-            var strokes = ConstructionShapes.Create(Document.State, Evaluation, Placement(), _editing.FirstOrDefault()?.ShapeSource?.GroupId);
-            if (strokes.Count == 0) { SetStatus("当前视图没有可插入的线条或点。"); return false; }
+            var strokes = ConstructionShapes.Create(Document.State, Evaluation, Placement(), _display.Typography, _textOutlines,
+                _editing.FirstOrDefault()?.ShapeSource?.GroupId);
+            if (strokes.Count == 0) { SetStatus("当前视图没有可插入的线条、点或文字。"); return false; }
             if (!_host.CommitShape(_target, strokes, _editing)) { SetStatus("目标画布已变化，请重新选择目标。"); return false; }
             _editing = strokes; _insert.Content = "更新所选构造";
             _target.Controller.ClearExtensionPreview(_previewOwner);
@@ -179,17 +181,18 @@ public sealed partial class GeometryWorkbenchWindow
         var file = await picker.PickSaveFileAsync();
         if (file is null || _closed) return;
         await ConstructionDocument.SaveAsync(file.Path, state, _lifetime.Token);
+        var typography = _display.Typography;
         if (_host.DocumentAi?.Available == true)
             _host.DocumentAi.Saved(new InkCanvas.Host.Contracts.AiDocumentRequest(file.Path, "inkcanvas.analytic-geometry")
-            { ExportImages = (directory, token) => ExportAiGeometryAsync(state, directory, token) });
+            { ExportImages = (directory, token) => ExportAiGeometryAsync(state, typography, directory, token) });
         SetStatus("已保存构造、依赖关系与视图。");
     }
 
-    private static async IAsyncEnumerable<InkCanvas.Host.Contracts.AiDocumentImage> ExportAiGeometryAsync(ConstructionSnapshot state, string directory,
+    private static async IAsyncEnumerable<InkCanvas.Host.Contracts.AiDocumentImage> ExportAiGeometryAsync(ConstructionSnapshot state, ConstructionTypography typography, string directory,
         [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken token)
     {
         var evaluation = await Task.Run(() => new ConstructionKernel().Evaluate(state), token);
-        using var svg = CanvasSvgDocument.LoadFromXml(CanvasDevice.GetSharedDevice(), ConstructionExport.Svg(state, evaluation));
+        using var svg = CanvasSvgDocument.LoadFromXml(CanvasDevice.GetSharedDevice(), ConstructionExport.Svg(state, evaluation, typography));
         using var target = new CanvasRenderTarget(CanvasDevice.GetSharedDevice(), 1600, 1200, 96);
         using (var drawing = target.CreateDrawingSession())
         { drawing.Clear(Microsoft.UI.Colors.White); drawing.Transform = Matrix3x2.CreateScale(1.6f); drawing.DrawSvg(svg, new Windows.Foundation.Size(1000, 750)); }
@@ -211,14 +214,15 @@ public sealed partial class GeometryWorkbenchWindow
         var file = await picker.PickSaveFileAsync();
         if (file is null || _closed) return;
         DispatchExportStarted(format);
+        var typography = _display.Typography;
         switch (format)
         {
-            case "SVG": await File.WriteAllTextAsync(file.Path, ConstructionExport.Svg(state, evaluation), _lifetime.Token); break;
+            case "SVG": await File.WriteAllTextAsync(file.Path, ConstructionExport.Svg(state, evaluation, typography), _lifetime.Token); break;
             case "STL": await File.WriteAllTextAsync(file.Path, ConstructionExport.Stl(state, evaluation), _lifetime.Token); break;
             case "TikZ": await File.WriteAllTextAsync(file.Path, ConstructionExport.Tikz(state, evaluation), _lifetime.Token); break;
             case "PSTricks": await File.WriteAllTextAsync(file.Path, ConstructionExport.Pstricks(state, evaluation), _lifetime.Token); break;
             case "PNG":
-                using (var svg = CanvasSvgDocument.LoadFromXml(CanvasDevice.GetSharedDevice(), ConstructionExport.Svg(state, evaluation)))
+                using (var svg = CanvasSvgDocument.LoadFromXml(CanvasDevice.GetSharedDevice(), ConstructionExport.Svg(state, evaluation, typography)))
                 using (var target = new CanvasRenderTarget(CanvasDevice.GetSharedDevice(), 1600, 1200, 96))
                 {
                     using (var ds = target.CreateDrawingSession())
@@ -226,7 +230,7 @@ public sealed partial class GeometryWorkbenchWindow
                     await target.SaveAsync(file.Path, CanvasBitmapFileFormat.Png);
                 }
                 break;
-            case "PDF": await Task.Run(() => ExportPdf(file.Path, state, evaluation), _lifetime.Token); break;
+            case "PDF": await Task.Run(() => ExportPdf(file.Path, state, evaluation, typography), _lifetime.Token); break;
         }
         SetStatus("已导出 " + format);
     }
@@ -255,6 +259,7 @@ public sealed partial class GeometryWorkbenchWindow
 
     internal async Task WriteAnimatedGifAsync(string outputPath, ConstructionSnapshot state)
     {
+        var typography = _display.Typography;
         var animated = state.Objects.Where(IsAnimatedNumber)
             .ToDictionary(item => item.Label, item => double.Parse(item.Definition, CultureInfo.InvariantCulture), StringComparer.Ordinal);
         const int width = 480;
@@ -290,7 +295,7 @@ public sealed partial class GeometryWorkbenchWindow
                 }).ToList();
                 var frameState = state with { Objects = objects };
                 var evaluation = await Task.Run(() => kernel.Evaluate(frameState, _lifetime.Token), _lifetime.Token);
-                using var svg = CanvasSvgDocument.LoadFromXml(CanvasDevice.GetSharedDevice(), ConstructionExport.Svg(frameState, evaluation));
+                using var svg = CanvasSvgDocument.LoadFromXml(CanvasDevice.GetSharedDevice(), ConstructionExport.Svg(frameState, evaluation, typography));
                 using var target = new CanvasRenderTarget(CanvasDevice.GetSharedDevice(), width, height, 96);
                 using (var drawing = target.CreateDrawingSession())
                 {
@@ -304,8 +309,10 @@ public sealed partial class GeometryWorkbenchWindow
         }
     }
 
-    internal static void ExportPdf(string path, ConstructionSnapshot state, ConstructionEvaluation evaluation)
+    internal static void ExportPdf(string path, ConstructionSnapshot state, ConstructionEvaluation evaluation, ConstructionTypography typography = null)
     {
+        typography ??= ConstructionTypography.Default;
+        var outlines = new ConstructionTextOutlines();
         using var document = new PdfDocument();
         var page = document.AddPage(); page.Width = XUnit.FromPoint(1000); page.Height = XUnit.FromPoint(750);
         using (var graphics = XGraphics.FromPdfPage(page))
@@ -329,6 +336,16 @@ public sealed partial class GeometryWorkbenchWindow
                     foreach (var line in projection.Paths(value)) graphics.DrawPolygon(fill, line.Select(p => new XPoint(p.X, p.Y)).ToArray(), XFillMode.Winding);
                 foreach (var line in projection.Paths(value)) graphics.DrawLines(new XPen(color, item.LineWidth), line.Select(p => new XPoint(p.X, p.Y)).ToArray());
                 foreach (var point in value.Points) { var p = P(point); graphics.DrawEllipse(new XSolidBrush(color), p.X - 4, p.Y - 4, 8, 8); }
+            }
+            foreach (var item in state.Objects.Where(evaluation.IsVisible))
+            {
+                if (!evaluation.Values.TryGetValue(item.Label, out var value) || !value.Defined
+                    || typography.GetText(item, value, projection) is not { } label) continue;
+                var rings = outlines.Create(label.Text, label.Position, label.Size);
+                if (rings.Length == 0) continue;
+                var text = new XGraphicsPath { FillMode = XFillMode.Winding };
+                foreach (var ring in rings) text.AddPolygon(ring.Select(point => new XPoint(point.X, point.Y)).ToArray());
+                graphics.DrawPath(new XSolidBrush(XColor.FromArgb((int)item.Color)), text);
             }
         }
         document.Save(path);

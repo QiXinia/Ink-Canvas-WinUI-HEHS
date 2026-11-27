@@ -1,3 +1,5 @@
+using System.Text;
+using InkCanvas.AnalyticGeometry.Algebra;
 using InkCanvas.AnalyticGeometry.Handwriting;
 using InkCanvas.Controls.Controls;
 using InkCanvas.Core.Ink;
@@ -34,15 +36,15 @@ public sealed class HandwritingInput : UserControl, IDisposable
     private readonly TouchIconButton _writeBtn, _eraseBtn, _correctBtn;
     private readonly Button _recognize = new() { Content = "识别", MinHeight = 40, MinWidth = 64 };
     private readonly DispatcherQueueTimer _autoRecognize;
-    private readonly Dictionary<int, string> _symbolOverrides = new();
+    private readonly Dictionary<Guid, (Guid[] Strokes, string Symbol)> _symbolOverrides = new();
     private readonly CancellationTokenSource _lifetime = new();
 
     private InkRecognizerContainer _windowsRecognizer;
-    private IReadOnlyList<InkRecognizer> _windowsRecognizers = Array.Empty<InkRecognizer>();
     private MathInkRecognitionResult _lastResult;
+    private Guid[] _recognizedStrokeIds = [];
     private PadMode _mode = PadMode.Write;
     private int _version;
-    private bool _busy, _disposed;
+    private bool _busy, _disposed, _windowsRecognizerChecked;
 
     public event Action<string> CandidateChosen;
     public event Action<string, string> FormulaInserted;
@@ -68,6 +70,12 @@ public sealed class HandwritingInput : UserControl, IDisposable
         _autoRecognize.IsRepeating = false;
         _autoRecognize.Interval = TimeSpan.FromMilliseconds(360);
         _autoRecognize.Tick += async (_, _) => await RecognizeAsync();
+        _surface.InputStarting += _ =>
+        {
+            _autoRecognize.Stop();
+            InvalidateRecognition();
+        };
+        _surface.InputEnded += QueueRecognition;
 
         // Top MathML Preview Strip (Windows Math Input Panel signature yellow/cream preview bar)
         var previewHeader = new Grid { ColumnSpacing = 10, Padding = new Thickness(10, 6, 10, 6) };
@@ -232,6 +240,7 @@ public sealed class HandwritingInput : UserControl, IDisposable
         _autoRecognize.Stop();
         _symbolOverrides.Clear();
         _lastResult = null;
+        _recognizedStrokeIds = [];
         _controller.Clear();
         _candidates.Children.Clear();
         _correctOverlay.Children.Clear();
@@ -243,61 +252,84 @@ public sealed class HandwritingInput : UserControl, IDisposable
 
     private void TryInitializeWindowsRecognizer()
     {
-        if (_disposed || _windowsRecognizer is not null) return;
+        if (_disposed || _windowsRecognizerChecked) return;
+        _windowsRecognizerChecked = true;
         try
         {
-            _windowsRecognizer = new InkRecognizerContainer();
-            _windowsRecognizers = _windowsRecognizer.GetRecognizers();
+            var container = new InkRecognizerContainer();
+            var english = container.GetRecognizers().FirstOrDefault(engine => engine.Name.Contains("English", StringComparison.OrdinalIgnoreCase));
+            if (english is null) return;
+            container.SetDefaultRecognizer(english);
+            _windowsRecognizer = container;
         }
         catch (Exception)
         {
             _windowsRecognizer = null;
-            _windowsRecognizers = Array.Empty<InkRecognizer>();
         }
     }
 
     private void OnDocumentChanged()
     {
-        _version++;
-        if (_controller.Document.Count == 0)
+        InvalidateRecognition();
+        if (_controller.Document.Count == 0) _symbolOverrides.Clear();
+        if (_symbolOverrides.Count > 0)
         {
-            _symbolOverrides.Clear();
-            _lastResult = null;
-            _candidates.Children.Clear();
-            _correctOverlay.Children.Clear();
-            _liveMath.Visibility = Visibility.Collapsed;
-            _expressionBadge.Text = "";
-            _insertButton.IsEnabled = false;
-            return;
+            var remaining = _controller.Document.Strokes.Select(stroke => stroke.Id).ToHashSet();
+            foreach (var (id, correction) in _symbolOverrides.ToArray())
+                if (correction.Strokes.Any(stroke => !remaining.Contains(stroke))) _symbolOverrides.Remove(id);
         }
+        QueueRecognition();
+    }
+
+    private void InvalidateRecognition()
+    {
+        _version++;
+        if (_lastResult is null) return;
+        _lastResult = null;
+        _recognizedStrokeIds = [];
+        _candidates.Children.Clear();
+        _correctOverlay.Children.Clear();
+        _liveMath.Visibility = Visibility.Collapsed;
+        _expressionBadge.Text = "";
+        _insertButton.IsEnabled = false;
+        _status.Text = "等待识别…";
+    }
+
+    private void QueueRecognition()
+    {
+        if (_disposed) return;
         _autoRecognize.Stop();
-        _autoRecognize.Start();
+        if (_controller.Document.Count > 0 && !_controller.HasActiveInteraction) _autoRecognize.Start();
     }
 
     public async Task RecognizeAsync()
     {
         if (_disposed || _busy || _controller.Document.Count == 0 || _controller.HasActiveInteraction) return;
+        _autoRecognize.Stop();
         _busy = true;
         _recognize.IsEnabled = false;
         int version = _version;
         try
         {
-            var inkStrokes = _controller.Document.Strokes
-                .Select((stroke, index) => new MathInkStroke(
-                    index,
-                    stroke.Points.Select(p => new InkSample(p.X, p.Y)).ToArray()))
-                .Where(s => s.Points.Count > 0)
-                .ToArray();
-
-            var overridesSnapshot = new Dictionary<int, string>(_symbolOverrides);
+            var strokes = _controller.Document.Strokes.Where(stroke => stroke.Points.Count > 0).ToArray();
+            var inkStrokes = new MathInkStroke[strokes.Length];
+            var overridesSnapshot = new Dictionary<int, string>();
+            for (int i = 0; i < strokes.Length; i++)
+            {
+                inkStrokes[i] = new MathInkStroke(i, strokes[i].Points.Select(p => new InkSample(p.X, p.Y)).ToArray());
+                if (_symbolOverrides.TryGetValue(strokes[i].Id, out var correction))
+                    overridesSnapshot.Add(i, correction.Symbol);
+            }
             var builtIn = await Task.Run(() => MathInkRecognizer.Recognize(inkStrokes, overridesSnapshot), _lifetime.Token);
             if (_disposed || _version != version) return;
+            _recognizedStrokeIds = strokes.Select(stroke => stroke.Id).ToArray();
+            _lastResult = builtIn;
+            UpdatePreview(builtIn);
 
-            var allCandidates = new List<string>(builtIn.Candidates);
-
-            // Optional secondary candidates from Windows offline ink recognizer if installed.
+            // Windows recognizes linear text. Keep two-dimensional layout and manual corrections in the local engine.
+            if (overridesSnapshot.Count > 0 || !IsLinear(builtIn)) return;
             TryInitializeWindowsRecognizer();
-            if (_windowsRecognizer is not null && _windowsRecognizers.Count > 0)
+            if (_windowsRecognizer is not null)
             {
                 var recognizer = _windowsRecognizer;
                 InkStrokeContainer container = null;
@@ -305,21 +337,24 @@ public sealed class HandwritingInput : UserControl, IDisposable
                 {
                     container = new InkStrokeContainer();
                     var builder = new InkStrokeBuilder();
-                    foreach (var stroke in _controller.Document.Strokes)
+                    foreach (var stroke in inkStrokes)
                     {
                         var points = stroke.Points.Select(point => new Windows.Foundation.Point(point.X, point.Y)).ToList();
                         if (points.Count == 1) points.Add(new(points[0].X + .1, points[0].Y));
                         if (points.Count > 1) container.AddStroke(builder.CreateStroke(points));
                     }
-                    recognizer.SetDefaultRecognizer(_windowsRecognizers[0]);
                     var winResults = await recognizer.RecognizeAsync(container, InkRecognitionTarget.All);
                     if (!_disposed && _version == version && winResults.Count > 0)
                     {
-                        var ordered = winResults.OrderBy(item => item.BoundingRect.Y / Math.Max(20, item.BoundingRect.Height))
-                            .ThenBy(item => item.BoundingRect.X).ToArray();
-                        string winText = NormalizeCandidate(string.Concat(ordered.Select(item => item.GetTextCandidates().FirstOrDefault() ?? "")));
-                        if (!string.IsNullOrWhiteSpace(winText) && !allCandidates.Contains(winText))
-                            allCandidates.Add(winText);
+                        string winText = NormalizeCandidate(string.Concat(winResults.OrderBy(item => item.BoundingRect.X)
+                            .Select(item => item.GetTextCandidates().FirstOrDefault() ?? "")));
+                        if (IsUsefulWindowsCandidate(winText, builtIn) && !builtIn.Candidates.Contains(winText))
+                        {
+                            var candidates = new List<string>(builtIn.Candidates);
+                            candidates.Insert(Math.Min(candidates.Count, 1), winText);
+                            _lastResult = builtIn with { Candidates = candidates.Take(6).ToArray() };
+                            UpdateCandidates(_lastResult);
+                        }
                     }
                 }
                 catch (Exception) { /* Built-in engine already succeeded; ignore OS recognizer errors. */ }
@@ -331,9 +366,6 @@ public sealed class HandwritingInput : UserControl, IDisposable
                 }
             }
 
-            if (_disposed || _version != version) return;
-            _lastResult = builtIn with { Candidates = allCandidates };
-            UpdatePreview(_lastResult);
         }
         catch (OperationCanceledException) { }
         catch (Exception ex)
@@ -343,17 +375,30 @@ public sealed class HandwritingInput : UserControl, IDisposable
         finally
         {
             _busy = false;
-            if (!_disposed) _recognize.IsEnabled = true;
+            if (!_disposed)
+            {
+                _recognize.IsEnabled = true;
+                if (_version != version && !_autoRecognize.IsRunning) QueueRecognition();
+            }
         }
     }
 
     private void UpdatePreview(MathInkRecognitionResult result)
     {
-        bool valid = !string.IsNullOrWhiteSpace(result.Expression);
+        bool valid = !string.IsNullOrWhiteSpace(result.Expression) && !result.Expression.Contains('?');
         _insertButton.IsEnabled = valid;
         _expressionBadge.Text = valid ? result.Expression : "";
         _liveMath.Visibility = valid && _liveMath.SetExpression(result.Expression) ? Visibility.Visible : Visibility.Collapsed;
 
+        UpdateCandidates(result);
+        if (_mode == PadMode.Correct) RebuildCorrectionOverlay();
+        _status.Text = valid
+            ? $"已识别 {result.Symbols.Count} 个符号 · 点击“插入公式”送入编辑器，或切到“更正”修改单个符号。"
+            : "有符号未能识别，可切到“更正”修改，或擦除后重写。";
+    }
+
+    private void UpdateCandidates(MathInkRecognitionResult result)
+    {
         _candidates.Children.Clear();
         foreach (string candidate in result.Candidates.Take(6))
         {
@@ -367,21 +412,16 @@ public sealed class HandwritingInput : UserControl, IDisposable
                 FontFamily = new FontFamily("Cambria Math"),
                 FontSize = 15,
                 AllowFocusOnInteraction = false,
+                IsEnabled = !value.Contains('?'),
             };
             btn.Click += (_, _) =>
             {
                 _expressionBadge.Text = value;
                 _liveMath.Visibility = _liveMath.SetExpression(value) ? Visibility.Visible : Visibility.Collapsed;
-                CandidateChosen?.Invoke(value);
-                FormulaInserted?.Invoke(value, _liveMath.MathML);
+                InsertFormula(value, value == result.Expression ? result.MathML : _liveMath.MathML);
             };
             _candidates.Children.Add(btn);
         }
-
-        if (_mode == PadMode.Correct) RebuildCorrectionOverlay();
-        _status.Text = valid
-            ? $"已识别 {result.Symbols.Count} 个符号 · 点击“插入公式”送入编辑器，或切到“更正”修改单个符号。"
-            : "继续书写以生成数学公式。";
     }
 
     private void RebuildCorrectionOverlay()
@@ -410,6 +450,7 @@ public sealed class HandwritingInput : UserControl, IDisposable
                     Margin = new Thickness(0, -2, 2, 0),
                 },
             };
+            AutomationProperties.SetName(box, $"更正符号 {sym.Symbol}");
             ToolTipService.SetToolTip(box, $"点击更正符号 “{sym.Symbol}”");
             box.Click += (_, _) => ShowCorrectionMenu(box, captured);
             Canvas.SetLeft(box, Math.Max(0, sym.Bounds.Left - 5));
@@ -421,34 +462,70 @@ public sealed class HandwritingInput : UserControl, IDisposable
     private void ShowCorrectionMenu(FrameworkElement anchor, RecognizedSymbol symbol)
     {
         var flyout = new MenuFlyout();
-        var options = symbol.Alternatives
-            .Concat(new[] { "x", "y", "a", "b", "2", "3", "+", "-", "=", "√", "π", "(", ")" })
+        var options = new[] { symbol.Symbol }.Concat(symbol.Alternatives)
+            .Where(option => option != "?")
             .Distinct()
-            .Take(10);
+            .Take(6);
         foreach (string option in options)
+            flyout.Items.Add(CorrectionOption(option));
+        var digits = new MenuFlyoutSubItem { Text = "数字" };
+        foreach (char digit in "0123456789") digits.Items.Add(CorrectionOption(digit.ToString()));
+        flyout.Items.Add(digits);
+        var operators = new MenuFlyoutSubItem { Text = "运算与标点" };
+        foreach (char sign in "+-×÷=≠<>≤≥.,·√()[]") operators.Items.Add(CorrectionOption(sign.ToString()));
+        flyout.Items.Add(operators);
+        var letters = new MenuFlyoutSubItem { Text = "常用变量" };
+        foreach (char letter in "xyzabctnABCπθαβ") letters.Items.Add(CorrectionOption(letter.ToString()));
+        flyout.Items.Add(letters);
+        flyout.ShowAt(anchor);
+
+        MenuFlyoutItem CorrectionOption(string chosen)
         {
-            string chosen = option;
             var item = new MenuFlyoutItem { Text = chosen };
             item.Click += async (_, _) =>
             {
-                if (symbol.StrokeIds.Count > 0) _symbolOverrides[symbol.StrokeIds[0]] = chosen;
-                await RecognizeAsync();
+                if (_lastResult?.Symbols.Contains(symbol) != true || symbol.StrokeIds.Count == 0) return;
+                var ids = symbol.StrokeIds.Select(index => _recognizedStrokeIds[index]).ToArray();
+                _symbolOverrides[ids[0]] = (ids, chosen);
+                InvalidateRecognition();
+                if (!_busy) await RecognizeAsync();
             };
-            flyout.Items.Add(item);
+            return item;
         }
-        flyout.ShowAt(anchor);
     }
 
     private void InsertCurrentFormula()
     {
         string expression = _expressionBadge.Text;
-        if (string.IsNullOrWhiteSpace(expression)) return;
+        if (!_insertButton.IsEnabled || string.IsNullOrWhiteSpace(expression)) return;
+        InsertFormula(expression, expression == _lastResult?.Expression ? _lastResult.MathML : _liveMath.MathML);
+    }
+
+    private void InsertFormula(string expression, string mathMl)
+    {
         CandidateChosen?.Invoke(expression);
-        FormulaInserted?.Invoke(expression, _liveMath.MathML);
+        FormulaInserted?.Invoke(expression, mathMl);
     }
 
     private static string NormalizeCandidate(string value)
-        => value.Replace(" ", "").Replace("×", "*").Replace("÷", "/").Replace("−", "-").Replace("²", "^2").Replace("³", "^3");
+        => string.Concat(value.Replace("²", "^2").Replace("³", "^3").Normalize(NormalizationForm.FormKC)
+            .Where(character => !char.IsWhiteSpace(character)))
+            .Replace("×", "*").Replace("·", "*").Replace("÷", "/").Replace("−", "-");
+
+    private static bool IsLinear(MathInkRecognitionResult result)
+        => result.Symbols.Count >= 2 && result.Expression.IndexOfAny(['^', '_']) < 0
+            && result.Symbols.All(symbol => symbol.Symbol != "√")
+            && result.MathML?.Contains("<mfrac>", StringComparison.Ordinal) != true;
+
+    private static bool IsUsefulWindowsCandidate(string candidate, MathInkRecognitionResult result)
+    {
+        if (candidate.Length < 2 || Math.Abs(candidate.Length - result.Symbols.Count) > 2
+            || candidate.Any(c => !char.IsAsciiLetterOrDigit(c) && !"+-*/=.,()[]<>!".Contains(c))) return false;
+        const string operators = "+-*/=.,()[]<>!";
+        if (!result.Expression.Where(operators.Contains).SequenceEqual(candidate.Where(operators.Contains))) return false;
+        try { return MathMarkup.ToMathML(candidate) is not null; }
+        catch (FormatException) { return false; }
+    }
 
     public void Dispose()
     {
@@ -460,6 +537,5 @@ public sealed class HandwritingInput : UserControl, IDisposable
         _surface.Dispose();
         _controller.Dispose();
         _windowsRecognizer = null;
-        _windowsRecognizers = Array.Empty<InkRecognizer>();
     }
 }

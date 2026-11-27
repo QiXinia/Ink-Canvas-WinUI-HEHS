@@ -74,8 +74,8 @@ public sealed partial class ShellController : IShellActions, IDisposable
     private bool _boardSwitching;
     private SettingsWindow _settings;
     private bool _settingsOpening;
-    private IntPtr _settingsDrawingSurface;
-    private bool _settingsSurfaceWasTopmost;
+    private readonly HashSet<IntPtr> _normalCanvasToolWindows = new();
+    private readonly Dictionary<IntPtr, bool> _loweredDrawingSurfaces = new();
     private LotteryWindow _settingsRosterSource;
     private string _requestedSettingsCategory;
     internal string RosterDirectory { get; set; } = LotteryWindow.DataDir;
@@ -781,7 +781,7 @@ public sealed partial class ShellController : IShellActions, IDisposable
         if (_bar is not null && _board is null) WindowChrome.EnsureAbove(_bar, Overlay.Window.Handle);
         if (_selectionToolbar?.IsShown == true) WindowChrome.EnsureAbove(_selectionToolbar, Overlay.Window.Handle);
         _bar?.EnsureHandlesAbove(Overlay.Window.Handle);
-        if (_board is not null && _settingsDrawingSurface != WindowChrome.GetHwnd(_board)) WindowChrome.EnsureAbove(_board, Overlay.Window.Handle);
+        if (_board is not null && !_loweredDrawingSurfaces.ContainsKey(WindowChrome.GetHwnd(_board))) WindowChrome.EnsureAbove(_board, Overlay.Window.Handle);
         if (_countdown is not null) WindowChrome.EnsureAbove(_countdown, Overlay.Window.Handle);
         if (_lottery is not null) WindowChrome.EnsureAbove(_lottery, Overlay.Window.Handle);
         if (_replay is not null) WindowChrome.EnsureAbove(_replay, Overlay.Window.Handle);
@@ -796,7 +796,7 @@ public sealed partial class ShellController : IShellActions, IDisposable
         if (_board is not null)
             foreach (var panel in _board.ToolPanels) WindowChrome.EnsureAbove(panel, Overlay.Window.Handle);
         foreach (var window in _documentWindows) if (!ReferenceEquals(window, _documentWorkspace?.Window) && window.AppWindow?.IsVisible == true) WindowChrome.EnsureAbove(window, Overlay.Window.Handle);
-        UpdateSettingsDrawingOrder();
+        UpdateDrawingWindowOrder();
         RefreshDesktopMedia();
     }
 
@@ -1057,12 +1057,12 @@ public sealed partial class ShellController : IShellActions, IDisposable
                 ShowRequestedSettingsPage(window);
                 NotifyWindowOpened(window);
                 window.SettingsChanged += OnSettingsChanged;
-                window.Activated += (_, _) => UpdateSettingsDrawingOrder();
+                window.Activated += (_, _) => UpdateDrawingWindowOrder();
                 window.Closed += (_, _) =>
                 {
                     window.SettingsChanged -= OnSettingsChanged;
                     _settings = null;
-                    UpdateSettingsDrawingOrder();
+                    UpdateDrawingWindowOrder();
                     _settingsRosterSource?.AppWindow.Show(activateWindow: false);
                     _settingsRosterSource = null;
                 };
@@ -1081,7 +1081,7 @@ public sealed partial class ShellController : IShellActions, IDisposable
         // Settings is opened by an explicit user action from nonactivating tool chrome.
         // Request native foreground focus as well as XAML activation, then reorder ink.
         NativeMethods.SetForegroundWindow(WindowChrome.GetHwnd(window));
-        UpdateSettingsDrawingOrder();
+        UpdateDrawingWindowOrder();
     }
 
     private void ShowRequestedSettingsPage(SettingsWindow window)
@@ -1092,28 +1092,39 @@ public sealed partial class ShellController : IShellActions, IDisposable
         _requestedSettingsCategory = null;
     }
 
-    private void UpdateSettingsDrawingOrder()
+    private void UpdateDrawingWindowOrder()
     {
         if (_disposed) return;
         var settings = _settings is null ? IntPtr.Zero : WindowChrome.GetHwnd(_settings);
-        var surface = IntPtr.Zero;
-        if (settings != IntPtr.Zero && NativeMethods.GetForegroundWindow() == settings)
+        var foreground = NativeMethods.GetForegroundWindow();
+        var main = IntPtr.Zero;
+        var side = IntPtr.Zero;
+        if (foreground != IntPtr.Zero && (foreground == settings || _normalCanvasToolWindows.Contains(foreground)))
         {
-            if (_board is not null) surface = WindowChrome.GetHwnd(_board);
-            else if (!DocumentActive) surface = Overlay.Window.Handle;
+            if (_board is not null)
+            {
+                main = WindowChrome.GetHwnd(_board);
+                if (_sideBoard?.AppWindow.IsVisible == true) side = WindowChrome.GetHwnd(_sideBoard);
+            }
+            else if (!DocumentActive) main = Overlay.Window.Handle;
         }
         const uint flags = NativeMethods.SWP_NOMOVE | NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOACTIVATE;
-        if (surface != _settingsDrawingSurface)
+        foreach (var (surface, wasTopmost) in _loweredDrawingSurfaces.ToArray())
         {
-            if (_settingsDrawingSurface != IntPtr.Zero)
-                NativeMethods.SetWindowPos(_settingsDrawingSurface,
-                    _settingsSurfaceWasTopmost ? NativeMethods.HWND_TOPMOST : NativeMethods.HWND_NOTOPMOST, 0, 0, 0, 0, flags);
-            _settingsDrawingSurface = surface;
-            _settingsSurfaceWasTopmost = surface != IntPtr.Zero && NativeMethods.HasExStyle(surface, NativeMethods.WS_EX_TOPMOST);
+            if (surface == main || surface == side) continue;
+            _loweredDrawingSurfaces.Remove(surface);
+            NativeMethods.SetWindowPos(surface, wasTopmost ? NativeMethods.HWND_TOPMOST : NativeMethods.HWND_NOTOPMOST, 0, 0, 0, 0, flags);
         }
-        // A normal settings window must receive input while the drawing surface stays visible.
-        // Inserting the drawing HWND after it also removes that surface from the topmost band.
-        if (surface != IntPtr.Zero) NativeMethods.SetWindowPos(surface, settings, 0, 0, 0, 0, flags);
+        Lower(main);
+        Lower(side);
+
+        void Lower(IntPtr surface)
+        {
+            if (surface == IntPtr.Zero) return;
+            _loweredDrawingSurfaces.TryAdd(surface, NativeMethods.HasExStyle(surface, NativeMethods.WS_EX_TOPMOST));
+            // Keep the drawing surface visible and place it behind the active editor without taking focus.
+            NativeMethods.SetWindowPos(surface, foreground, 0, 0, 0, 0, flags);
+        }
     }
 
     private void OpenRosterSettings(LotteryWindow source)

@@ -209,4 +209,113 @@ public sealed class MathInkRecognizerTests
         var result = MathInkRecognizer.Recognize(strokes);
         Assert.Equal("ln(x)", result.Expression);
     }
+
+    [Theory]
+    [InlineData(0.35)]
+    [InlineData(1.0)]
+    [InlineData(2.0)]
+    public void RecognizesCompactFractionsAndKeepsOriginalCorrectionBounds(double scale)
+    {
+        var strokes = new[]
+        {
+            Stroke(0, (25, 8), (25, 33)),
+            Stroke(1, (13, 42), (37, 43)),
+            Stroke(2, (25, 52), (25, 80)),
+        }.Select(stroke => new MathInkStroke(stroke.Id, stroke.Points
+            .Select(point => new InkSample(160 + point.X * scale, 12 + point.Y * scale)).ToArray())).ToArray();
+
+        var result = MathInkRecognizer.Recognize(strokes);
+        Assert.Equal("(1)/(1)", result.Expression);
+        Assert.Contains("<mfrac>", result.MathML);
+        var original = strokes[1].Bounds;
+        var recognized = Assert.Single(result.Symbols, symbol => symbol.StrokeIds.SequenceEqual(new[] { 1 })).Bounds;
+        Assert.Equal(original.Left, recognized.Left, 6);
+        Assert.Equal(original.Top, recognized.Top, 6);
+    }
+
+    [Fact]
+    public void KeepsDecimalDotSeparateFromNearbyDigit()
+    {
+        var result = MathInkRecognizer.Recognize(new[]
+        {
+            Stroke(0, (4, 0), (4, 40)),
+            Stroke(1, (10, 39)),
+            Stroke(2, (18, 0), (18, 40)),
+        });
+        Assert.Equal("1.1", result.Expression);
+        Assert.Equal(3, result.Symbols.Count);
+    }
+
+    [Fact]
+    public void RecognizesACoordinateCommaAndDoesNotAttachItToADigit()
+    {
+        var result = MathInkRecognizer.Recognize(new[]
+        {
+            Stroke(0, (16, 2), (9, 12), (7, 25), (9, 37), (16, 47)),
+            Stroke(1, (22, 6), (22, 45)),
+            Stroke(2, (30, 41), (29, 46), (26, 50)),
+            Stroke(3, (39, 6), (39, 45)),
+            Stroke(4, (48, 2), (55, 12), (57, 25), (55, 37), (48, 47)),
+        });
+        Assert.Equal("(1,1)", result.Expression);
+        Assert.NotNull(result.MathML);
+    }
+
+    [Fact]
+    public void DistinguishesMultiplicationFromXByHorizontalAlignment()
+    {
+        var result = MathInkRecognizer.Recognize(new[]
+        {
+            Stroke(0, (10, 0), (10, 50)),
+            Stroke(1, (26, 17), (42, 33)),
+            Stroke(2, (42, 17), (26, 33)),
+            Stroke(3, (57, 0), (57, 50)),
+        });
+        Assert.Equal("1*1", result.Expression);
+        Assert.Contains(result.Candidates.Skip(1), candidate => candidate.Contains('x'));
+    }
+
+    [Fact]
+    public void AssociatesExponentWithClosedParenthesis()
+    {
+        var result = MathInkRecognizer.Recognize(new[]
+        {
+            Stroke(0, (14, 16), (6, 29), (4, 44), (6, 59), (14, 71)),
+            Stroke(1, (24, 21), (24, 69)),
+            Stroke(2, (35, 16), (43, 29), (45, 44), (43, 59), (35, 71)),
+            Stroke(3, (51, 13), (58, 7), (67, 8), (71, 14), (66, 23), (51, 31), (72, 31)),
+        });
+        Assert.Equal("(1)^2", result.Expression);
+        Assert.Contains("<msup>", result.MathML);
+    }
+
+    [Fact]
+    public void RecognizesFractionInsideRadicalWrittenFromRightToLeft()
+    {
+        var result = MathInkRecognizer.Recognize(new[]
+        {
+            Stroke(0, (172, 12), (53, 12), (34, 108), (21, 55), (9, 54)),
+            Stroke(1, (106, 24), (107, 48)),
+            Stroke(2, (77, 56), (137, 57)),
+            Stroke(3, (107, 65), (107, 92)),
+        });
+        Assert.Equal("sqrt((1)/(1))", result.Expression);
+        Assert.Contains("<msqrt>", result.MathML);
+        Assert.Contains("<mfrac>", result.MathML);
+    }
+
+    [Fact]
+    public void RecognizesDivisionSignAndKeepsItsDotsTogether()
+    {
+        var result = MathInkRecognizer.Recognize(new[]
+        {
+            Stroke(0, (15, 0), (15, 49)),
+            Stroke(1, (30, 24), (56, 25)),
+            Stroke(2, (42, 14)),
+            Stroke(3, (43, 36)),
+            Stroke(4, (73, 0), (73, 49)),
+        });
+        Assert.Equal("1/1", result.Expression);
+        Assert.Equal(new[] { 1, 2, 3 }, result.Symbols.Single(symbol => symbol.Symbol == "÷").StrokeIds);
+    }
 }
