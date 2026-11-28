@@ -331,8 +331,11 @@ internal sealed partial class GeometryEvaluator
                 return PolarLine(polarSource, polarTarget, command == "diameter");
             case "translate": return Transform(G(0), point => point + P(1));
             case "rotate":
-                var pivot = args.Length > 2 ? P(2) : default; double theta = D(1);
-                var axis = args.Length > 3 ? P(3) : new GeoVector(0, 0, 1);
+                var rotationReference = args.Length > 2 ? G(2) : null;
+                var pivot = rotationReference?.Origin ?? default; double theta = D(1);
+                var axis = args.Length > 3 ? P(3) : rotationReference is not null && IsLinear(rotationReference)
+                    ? rotationReference.Direction : new GeoVector(0, 0, 1);
+                if (rotationReference is not null && !IsLinear(rotationReference)) pivot = Point(rotationReference);
                 return Transform(G(0), point => Rotate(point - pivot, axis, theta) + pivot);
             case "dilate":
             case "homothety":
@@ -496,7 +499,7 @@ internal sealed partial class GeometryEvaluator
             case "net": return Net(Evaluate(args[0]), args.Length > 1 ? D(1) : 1);
             case "prove": case "provedetails": return GeometryProof.Evaluate(view, args[0], command == "provedetails", token);
             case "volume": return GeometryValue.Scalar(G(0).Number);
-            case "surfacearea": return GeometryValue.Scalar(G(0).Faces.Sum(face => (face.B - face.A).Cross(face.C - face.A).Length / 2));
+            case "surfacearea": return GeometryValue.Scalar(SurfaceArea(G(0)));
             case "conic": return EvaluateConic(args);
             case "conicequation": return ConicFromEquation(args[0]);
             case "ellipse": case "hyperbola": case "parabola": return Conic(command, args);
@@ -894,6 +897,7 @@ internal sealed partial class GeometryEvaluator
             Normal = (transform(value.Origin + value.Normal) - origin).Unit(),
             Number = value.Kind == GeometryKind.Solid ? value.Number * scale * scale * scale
                 : value.Kind == GeometryKind.Conic ? value.Number * scale : value.Kind == GeometryKind.Region ? value.Number * scale * scale : value.Number,
+            ExactSurfaceArea = value.ExactSurfaceArea * (scale * scale),
             Radius = value.Radius > 0 ? (transform(value.Origin + new GeoVector(value.Radius, 0)) - origin).Length : 0,
             Points = value.Points.Select(transform).ToArray(),
             Paths = value.Paths.Select(path => path.Select(transform).ToArray()).ToArray(),

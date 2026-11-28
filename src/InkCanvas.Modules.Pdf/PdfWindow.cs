@@ -113,6 +113,7 @@ public sealed partial class PdfWindow : Window, IDocumentWorkspace
         _horizontalScrollbar.ValueChanged += (_, _) => ScrollbarChanged();
         _viewport.Children.Add(_paper); _viewport.Children.Add(_ink); _viewport.Children.Add(_navigationPicture); _viewport.Children.Add(_selectionHost);
         ConfigureSpacingInput();
+        ConfigureRegionImport();
         _viewport.ContextRequested += ViewerContextRequested;
         // A Canvas does not consume input on its empty area. Only the compact toolbar is hit-testable.
         _selection = new SelectionToolbar(() => Controller, async () => await SaveAsync(true), () => _ = import(), "导入画板");
@@ -126,6 +127,7 @@ public sealed partial class PdfWindow : Window, IDocumentWorkspace
         frame.Header.MinHeight = frame.Header.Height = 40;
         AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Standard;
         ConfigureDocumentStatus(frame);
+        ConfigureToolbarCollapse(frame);
         if (AppWindow.Presenter is OverlappedPresenter presenter) presenter.IsAlwaysOnTop = false;
         InkCanvas.Platform.Interop.NativeMethods.SetWindowPos(WinRT.Interop.WindowNative.GetWindowHandle(this),
             InkCanvas.Platform.Interop.NativeMethods.HWND_NOTOPMOST, 0, 0, 0, 0,
@@ -148,6 +150,7 @@ public sealed partial class PdfWindow : Window, IDocumentWorkspace
             UpdateScrollbar();
             QueuePageRendering();
             UpdateSidebarLayout();
+            if (IsRegionSelecting) UpdateRegionOutline();
         });
         _ink.IsTabStop = true;
         _ink.InputStarting += NavigationInputStarting;
@@ -165,7 +168,10 @@ public sealed partial class PdfWindow : Window, IDocumentWorkspace
             args.Handled = true;
             CommitPageNumber();
         };
-        _pageNumber.LostFocus += (_, _) => CommitPageNumber();
+        _pageNumber.LostFocus += (_, _) =>
+        {
+            if (_commandHost.Visibility == Visibility.Visible && _pageNumber.Visibility == Visibility.Visible) CommitPageNumber();
+        };
         _pages.SelectionChanged += (_, _) =>
         {
             if (!_pageChanging && _pages.SelectedItem is ThumbnailItem item) OpenSourcePage(item.Index);
@@ -177,6 +183,8 @@ public sealed partial class PdfWindow : Window, IDocumentWorkspace
         Closed += (_, _) =>
         {
             _closed = true; _lifetime.Cancel(); _renderCancellation?.Cancel(); _detailCancellation?.Cancel(); _searchCancellation?.Cancel(); _detailTimer.Stop();
+            EndDragScroll();
+            CancelRegionSelection();
             CancelSpacingDrag();
             _inkHistory.Changed -= QueueInkRouting;
             _inkHistory.Changed -= UpdateOrganizerCommands;
@@ -226,6 +234,7 @@ public sealed partial class PdfWindow : Window, IDocumentWorkspace
             Configure(controller);
             controller.CurrentAttributes.Color = color;
         }
+        QueueViewportUpdate();
     }
     public void GoToPage(int index)
     {
@@ -243,7 +252,7 @@ public sealed partial class PdfWindow : Window, IDocumentWorkspace
     private void ActivatePage(int index, bool preserveView, Matrix3x2? viewOverride = null)
     {
         if (_closed || _layout.PositionOf(index) < 0) return;
-        if (_spacingDrag is not null) return;
+        if (_spacingDrag is not null || _regionDrag is not null) return;
         if (Controller is not null && index == _pageIndex)
         {
             if (!preserveView && _viewHasLayout && !Controller.HasActiveInteraction) PositionPage(DocumentView);
@@ -308,6 +317,8 @@ public sealed partial class PdfWindow : Window, IDocumentWorkspace
     }
     private void OnToolChanged()
     {
+        EndDragScroll();
+        CancelRegionSelection();
         StopScrollMotion();
         if (_spacingTool != SpacingTool.None) SetSpacingTool(SpacingTool.None);
         if (Controller.Tool != InkTool.Select) ClearSpacingSelection();
@@ -316,6 +327,7 @@ public sealed partial class PdfWindow : Window, IDocumentWorkspace
         UpdateDocumentStatus();
         UpdateReadingControls();
         QueueSelection();
+        QueueViewportUpdate();
     }
     private void OnInkChanged(int index)
     {
@@ -339,6 +351,8 @@ public sealed partial class PdfWindow : Window, IDocumentWorkspace
         if (_closed || _organizerOpen || _layout.PositionOf(_pageIndex) < 0) return;
         if (_lastView != Controller.ViewTransform)
         {
+            if (_regionDrag is not null && !_applyingDragScroll) CancelRegionSelection();
+            if (!_readerTouchActive && !_pageChanging) StopReaderTouch();
             ClearSpacingSelection();
             float movement = Controller.ViewTransform.Translation.Y - _lastView.Translation.Y;
             if (Math.Abs(movement) > .1f) _previewDirection = movement < 0 ? 1 : -1;
@@ -347,8 +361,9 @@ public sealed partial class PdfWindow : Window, IDocumentWorkspace
             if (!_fittingView && !_pageChanging) _fitMode = FitMode.Free;
             _lastView = Controller.ViewTransform;
             QueueViewportUpdate();
+            if (IsRegionSelecting && !_applyingDragScroll) UpdateRegionOutline();
         }
-        if (!Controller.IsViewManipulating && !_scrollRendering) QueueSelection();
+        if (!IsNavigating) QueueSelection();
     }
     private void Fit(FitMode mode)
     {
@@ -382,19 +397,18 @@ public sealed partial class PdfWindow : Window, IDocumentWorkspace
     }
     private void Wheel(object sender, PointerRoutedEventArgs e)
     {
-        if (_spacingDrag is not null) { e.Handled = true; return; }
-        if (Controller.HasActiveInteraction) { e.Handled = true; return; }
         var point = e.GetCurrentPoint(_ink);
-        if ((e.KeyModifiers & Windows.System.VirtualKeyModifiers.Control) != 0)
-            ZoomBy(MathF.Pow(1.15f, point.Properties.MouseWheelDelta / 120f), new((float)point.Position.X, (float)point.Position.Y));
-        else
-        {
-            float delta = point.Properties.MouseWheelDelta / 120f * 70;
-            var movement = point.Properties.IsHorizontalMouseWheel ? new Vector2(-delta, 0)
-                : (e.KeyModifiers & Windows.System.VirtualKeyModifiers.Shift) != 0 ? new Vector2(delta, 0) : new Vector2(0, delta);
-            SmoothScrollBy(movement);
-        }
+        bool zoom = (e.KeyModifiers & Windows.System.VirtualKeyModifiers.Control) != 0;
+        float delta = point.Properties.MouseWheelDelta / 120f * 70;
+        var movement = point.Properties.IsHorizontalMouseWheel ? new Vector2(-delta, 0)
+            : (e.KeyModifiers & Windows.System.VirtualKeyModifiers.Shift) != 0 ? new Vector2(delta, 0) : new Vector2(0, delta);
         e.Handled = true;
+        if (!zoom && ScrollDragWithWheel(movement)) return;
+        if (_spacingDrag is not null || _regionDrag is not null || Controller.HasActiveInteraction) return;
+        QueueToolbarCollapse();
+        if (zoom)
+            ZoomBy(MathF.Pow(1.15f, point.Properties.MouseWheelDelta / 120f), new((float)point.Position.X, (float)point.Position.Y));
+        else SmoothScrollBy(movement);
     }
     private async void KeyDown(object sender, KeyRoutedEventArgs e)
     {
@@ -420,6 +434,10 @@ public sealed partial class PdfWindow : Window, IDocumentWorkspace
         }
         if (e.Key == Windows.System.VirtualKey.Escape && _floatingSearch.Visibility == Visibility.Visible)
         { e.Handled = true; CloseSearch(); }
+        else if (e.Key == Windows.System.VirtualKey.Escape && IsRegionSelecting)
+        { e.Handled = true; CancelRegionSelection(); }
+        else if (!control && e.Key == Windows.System.VirtualKey.Enter && IsRegionSelecting)
+        { e.Handled = true; await ConfirmRegionAsync(); }
         else if (e.Key == Windows.System.VirtualKey.Escape && _spacingTool != SpacingTool.None)
         { e.Handled = true; SetSpacingTool(SpacingTool.None); }
         else if (control && e.Key == Windows.System.VirtualKey.O) { e.Handled = true; await _openDocument(); }
@@ -456,7 +474,7 @@ public sealed partial class PdfWindow : Window, IDocumentWorkspace
     {
         if (_closed || _organizerOpen || !_idleResources.IsActive || !_viewHasLayout || !_pagePreviews.ContainsKey(_pageIndex)) return;
         var view = Controller.ViewTransform;
-        if (Controller.IsViewManipulating || _scrollRendering) { _detailTimer.Start(); return; }
+        if (IsNavigating) { _detailTimer.Start(); return; }
         if (!Matrix3x2.Invert(view, out var inverse)) return;
         int generation = _generation, index = _pageIndex;
         var page = _file.Pages[index];
@@ -650,6 +668,11 @@ public sealed partial class PdfWindow : Window, IDocumentWorkspace
     internal void ForceClose() { if (!_closed) { _allowClose = true; Close(); } }
     private async Task ReleaseAsync()
     {
+        if (_regionImportTask is { } regionImport)
+        {
+            try { await regionImport; }
+            catch (Exception) { } // The initiating command handles the result.
+        }
         await _rasterizer.DisposeAsync();
         await Task.Run(_file.Dispose);
         _renderCancellation?.Dispose(); _detailCancellation?.Dispose(); _searchCancellation?.Dispose(); _thumbnailCancellation.Dispose(); _lifetime.Dispose();

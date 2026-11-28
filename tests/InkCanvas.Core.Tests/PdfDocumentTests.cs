@@ -100,6 +100,41 @@ public sealed class PdfDocumentTests
     }
 
     [Fact]
+    public async Task PolarGridExportsVectorInkAndRestoresItsDivisions()
+    {
+        string root = Directory.CreateTempSubdirectory("inkcanvas-polar-grid-").FullName;
+        try
+        {
+            string original = Path.Combine(root, "source.pdf"), exported = Path.Combine(root, "export.pdf");
+            CreateFixture(original, pages: 1);
+            var options = GridShapeOptions.Default with { Rings = 3, Sectors = 8 };
+            var shape = new ShapeDefinition { Kind = ShapeKind.PolarGrid, Parameters = [24, 30, 224, 190], GridOptions = options };
+            var id = Guid.NewGuid();
+            var strokes = shape.Generate(new(), id);
+            using (var file = await PdfAnnotationFile.OpenAsync(original))
+                await file.SaveAsync(exported, new Dictionary<int, IReadOnlyList<InkStroke>> { [0] = strokes });
+            using (var pdf = PdfReader.Open(exported, PdfDocumentOpenMode.Import))
+            {
+                var annotation = Assert.Single(pdf.Pages[0].Annotations.Cast<PdfAnnotation>(),
+                    item => item.Elements.GetInteger("/InkCanvasVersion") == 1);
+                var stream = annotation.Elements.GetDictionary("/AP").Elements.GetDictionary("/N").Stream;
+                var commands = System.Text.Encoding.ASCII.GetString(stream.UnfilteredValue);
+                Assert.Contains(" m\n", commands);
+                Assert.Contains(" l\n", commands);
+            }
+            using var reopened = await PdfAnnotationFile.OpenAsync(exported);
+            var restored = reopened.GetInk(0);
+            Assert.Equal(options.Rings + options.Sectors, restored.Count);
+            Assert.All(restored, line =>
+            {
+                Assert.Equal(id, line.ShapeSource.GroupId);
+                Assert.Equal(options, line.ShapeSource.Geometry.GridOptions);
+            });
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    [Fact]
     public async Task AreaErasedFillKeepsTheHoleInThePdfAppearanceAndEditableInk()
     {
         string root = Directory.CreateTempSubdirectory("inkcanvas-erased-fill-").FullName;

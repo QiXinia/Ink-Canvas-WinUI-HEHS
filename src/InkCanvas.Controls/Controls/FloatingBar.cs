@@ -99,8 +99,8 @@ public sealed class FloatingBar : UserControl
     private readonly StackPanel _primary = new() { Orientation = Orientation.Horizontal, Spacing = 0 };
     private readonly StackPanel _canvasControls = new() { Orientation = Orientation.Horizontal, Spacing = 0 };
     private readonly StackPanel _barRow = new() { Orientation = Orientation.Horizontal, Spacing = 0 };
-    private readonly StackPanel _moreRows = new() { Orientation = Orientation.Vertical, Spacing = 0 };
-    private readonly ScrollViewer _moreScroll = new() { MaxHeight = 520, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+    private StackPanel _moreRows = new() { Orientation = Orientation.Vertical, Spacing = 0 };
+    private ScrollViewer _moreScroll = CreateMoreScroll();
     private InsertFlyout _insertFlyout;
     private readonly StackPanel _gestureRows = new() { Orientation = Orientation.Vertical, Spacing = GestureRowSpacing };
     private readonly Border _mainHost, _dragHandle, _gestureBorder, _pptExitBorder;
@@ -256,6 +256,21 @@ public sealed class FloatingBar : UserControl
     /// <summary>The 更多设置 rows, hosted by <see cref="BarPanelKind.More"/> popup window.</summary>
     public UIElement CreateMorePanelContent() => _moreScroll;
 
+    public void ReleaseMorePanelContent(UIElement content)
+    {
+        if (!ReferenceEquals(content, _moreScroll)) return;
+        // A control that has been hosted in a closed popup retains that window's XamlRoot.
+        _moreRows = new StackPanel { Orientation = Orientation.Vertical, Spacing = 0 };
+        _moreScroll = CreateMoreScroll();
+        _moreScroll.Content = _moreRows;
+        BuildMorePanel();
+        ApplyThemeBrushes();
+        RefreshSettingsVisuals();
+    }
+
+    private static ScrollViewer CreateMoreScroll() => new() { MaxHeight = 520,
+        HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+
     /// <summary>The 手势选项 rows, hosted by <see cref="BarPanelKind.Gesture"/> popup window.</summary>
     public UIElement CreateGesturePanelContent() => _gestureRows;
 
@@ -277,12 +292,7 @@ public sealed class FloatingBar : UserControl
         var palette = new EraserPalette(Controller, OriginalMenuCatalog.GetEraserDiameter(Cfg.Canvas), Theme);
         palette.ModePicked += mode =>
         {
-            Cfg.Canvas.EraserType = mode switch
-            {
-                InkEraserMode.Area => 1,
-                InkEraserMode.WholeStroke => 2,
-                _ => 3,
-            };
+            Cfg.Canvas.EraserType = InkController.EraserModeSetting(mode);
             Controller.EraserMode = mode;
             Controller.EraserRadius = OriginalMenuCatalog.ToEraserRadius(Cfg.Canvas);
             SettingsEdited?.Invoke();

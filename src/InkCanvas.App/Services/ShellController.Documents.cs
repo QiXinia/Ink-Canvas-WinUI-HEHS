@@ -39,6 +39,7 @@ public sealed partial class ShellController
 
     private void AttachDocument(IDocumentWorkspace workspace)
     {
+        if (_documentWorkspace is not null) throw new InvalidOperationException("请先关闭当前文稿。");
         _imageImportCancellation?.Cancel();
         _videoImportCancellation?.Cancel();
         if (_board is not null) _board.Close();
@@ -161,6 +162,10 @@ public sealed partial class ShellController
             shell.NotifyWindowOpened(window);
         }
         public void ConfigureController(InkController controller) => shell.Services.ConfigureController(controller);
+        public Task<bool> CloseActiveDocumentAsync() => shell._documentWorkspace?.CloseAsync() ?? Task.FromResult(true);
+        public Task<Features.Board.BoardImageAsset> PickImageAsync(Window owner, System.Numerics.Vector2 viewport,
+            System.Numerics.Matrix3x2 view, CancellationToken token) => ImageImport.PickAsync(owner,
+                Settings.Canvas.IsCompressPicturesUploaded, viewport, view, token);
         public void Attach(IDocumentWorkspace workspace) => shell.AttachDocument(workspace);
         public void Detach(IDocumentWorkspace workspace) => shell.DetachDocument(workspace);
         public void ShowBoard() { if (shell._board is null) shell.ToggleBoard(); }

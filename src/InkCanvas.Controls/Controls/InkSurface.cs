@@ -32,6 +32,7 @@ public sealed class InkSurface : UserControl, IDisposable
     private bool _viewportFrameQueued;
     private long _viewportFrameTime;
     public bool ViewportReleaseMotionEnabled { get; set; } = true;
+    public bool CacheZoomLevels { get => _committed.QuantizeZoom; set => _committed.QuantizeZoom = value; }
     /// <summary>Lets a document move a cached composition surface while retaining input and ink caches.</summary>
     public void PausePresentation(bool paused)
     {
@@ -43,11 +44,16 @@ public sealed class InkSurface : UserControl, IDisposable
     public event Action InputBegan;
     /// <summary>Lets a continuous document bind the touched page before its first sample.</summary>
     public event Action<OverlayPointer> InputStarting;
+    public event Action<OverlayPointer> InputStarted, InputMoved;
+    public event Action<uint, bool> InputStopped;
+    public Func<Microsoft.UI.Input.PointerPoint, bool> RedirectTouchInput { get; set; }
     public Func<OverlayPointer, bool> InterceptPointerPressed { get; set; }
     public event Action InputEnded;
     public event Action InputCanceled;
     /// <summary>Signals that the current controller view has been drawn for a host presentation handover.</summary>
     public event Action FrameDrawn;
+    public event Action<Microsoft.Graphics.Canvas.CanvasDrawingSession> DrawBackground;
+    public void InvalidateDrawing() => OnInvalidated();
     public bool DrawCommitted { get; set; } = true;
     private bool _showLiveInk = true;
     public bool ShowLiveInk
@@ -184,6 +190,7 @@ public sealed class InkSurface : UserControl, IDisposable
         if (_controller is null || _scene is null || IsRenderingSuspended || _presentationPaused) return;
         _controller.ViewCenter = new System.Numerics.Vector2(
             (float)ActualWidth / 2, (float)ActualHeight / 2);
+        DrawBackground?.Invoke(args.DrawingSession);
         Microsoft.Graphics.Canvas.CanvasActiveLayer clip = null;
         if (ContentBounds is { } bounds)
         {
@@ -212,6 +219,13 @@ public sealed class InkSurface : UserControl, IDisposable
         var point = e.GetCurrentPoint(this);
         if (point.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Mouse
             && point.Properties.PointerUpdateKind != Microsoft.UI.Input.PointerUpdateKind.LeftButtonPressed) return;
+        if (point.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Touch
+            && RedirectTouchInput?.Invoke(e.GetCurrentPoint(null)) == true)
+        {
+            InputBegan?.Invoke();
+            e.Handled = true;
+            return;
+        }
         var sample = Translate(e, point);
         if (_controller is not null && InterceptPointerPressed?.Invoke(sample) == true)
         {
@@ -232,6 +246,7 @@ public sealed class InkSurface : UserControl, IDisposable
         { ReleasePointerCapture(e.Pointer); return; }
         _activePointers[sample.Id] = sample;
         _controller.OnPointerDown(sample);
+        InputStarted?.Invoke(sample);
         e.Handled = true;
     }
 
@@ -255,6 +270,7 @@ public sealed class InkSurface : UserControl, IDisposable
             _activePointers[intermediate.Id] = intermediate;
             _controller.OnPointerMove(intermediate);
         }
+        InputMoved?.Invoke(sample);
     }
 
     private void OnPointerEntered(object sender, PointerRoutedEventArgs args)
@@ -266,6 +282,7 @@ public sealed class InkSurface : UserControl, IDisposable
     {
         if (_controller is null) return;
         if (!_activePointers.Remove(e.Pointer.PointerId)) return;
+        InputStopped?.Invoke(e.Pointer.PointerId, false);
         _controller.OnPointerUp(Translate(e));
         ReleasePointerCapture(e.Pointer);
         e.Handled = true;
@@ -278,6 +295,7 @@ public sealed class InkSurface : UserControl, IDisposable
         // Capture-lost may no longer carry a current point, and follows normal up too.
         if (_activePointers.Remove(e.Pointer.PointerId, out var last))
         {
+            InputStopped?.Invoke(e.Pointer.PointerId, true);
             InputCanceled?.Invoke();
             _controller.OnPointerCanceled(last);
             if (_activePointers.Count == 0) InputEnded?.Invoke();

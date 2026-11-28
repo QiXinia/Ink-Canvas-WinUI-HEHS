@@ -74,6 +74,10 @@ public enum ShapeKind
     TriangularFrustum,
     PentagonalFrustum,
     HexagonalFrustum,
+    SquareGrid,
+    RuledLines,
+    TableGrid,
+    PolarGrid,
 }
 
 /// <summary>
@@ -113,7 +117,7 @@ public static partial class ShapeGenerator
     public static List<InkStroke> Generate(ShapeKind kind, Vector2 start, Vector2 end, StrokeAttributes attrs)
     {
         if (kind == ShapeKind.Polygon) return GeneratePolygon(5, start, end, attrs);
-        if (kind == ShapeKind.Sector || IsRoundedRectangle(kind))
+        if (kind == ShapeKind.Sector || IsRoundedRectangle(kind) || IsGridShape(kind))
             return ShapeDefinition.FromBounds(kind, start, end, []).Generate(attrs ?? new(), Guid.NewGuid());
         var contours = GenerateContours(kind, start, end, attrs);
         return ShapeDefinition.Attach(contours, ShapeDefinition.FromBounds(kind, start, end, contours));

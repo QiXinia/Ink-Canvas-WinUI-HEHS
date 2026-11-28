@@ -12,6 +12,78 @@ namespace InkCanvas.Core.Tests;
 public sealed class ShapeExpansionEditingTests
 {
     [Theory]
+    [InlineData(ShapeKind.SquareGrid, 8, 11)]
+    [InlineData(ShapeKind.RuledLines, 4, 5)]
+    [InlineData(ShapeKind.TableGrid, 8, 10)]
+    [InlineData(ShapeKind.PolarGrid, 17, 14)]
+    public void GridDrawingOpensOptionsAndRetainsSettingsThroughUndoAndReload(ShapeKind kind, int initialCount, int editedCount)
+    {
+        using var controller = new InkController();
+        Assert.False(controller.CanDrawShape(kind));
+        var plugin = new ShapeExpansionModule();
+        controller.GetPolygonExtension = () => plugin;
+        controller.SelectShape(kind);
+        Drag(controller, new(280, 240), new(120, 120));
+
+        Assert.Equal(InkTool.Select, controller.Tool);
+        Assert.Equal(initialCount, controller.Document.Count);
+        var selected = controller.SelectedGridShape.Value;
+        Assert.True(controller.TakeGridOptionsRequest(selected.Id));
+        Assert.False(controller.TakeGridOptionsRequest(selected.Id));
+        var frame = controller.SelectionFrame;
+        var options = GridShapeOptions.Default with { Spacing = 24, Rows = 3, Columns = 8, Rings = 6, Sectors = 8 };
+        var gesture = new object();
+        controller.AdjustGridShape(selected.Id, options with { Spacing = 18, Rows = 2, Rings = 3 }, gesture);
+        controller.AdjustGridShape(selected.Id, options, gesture);
+        controller.EndGridShapeAdjustment(gesture);
+        Assert.Equal(editedCount, controller.Document.Count);
+        Assert.Equal(frame, controller.SelectionFrame);
+        Assert.Equal(2, controller.History.UndoCount);
+        controller.Undo();
+        Assert.Equal(initialCount, controller.Document.Count);
+        controller.Undo();
+        Assert.Empty(controller.Document.Strokes);
+        controller.Redo();
+        controller.Redo();
+        Assert.Equal(editedCount, controller.Document.Count);
+        Assert.All(controller.Document.Strokes, stroke => Assert.Equal(selected.Id, stroke.ShapeSource.GroupId));
+
+        string file = Path.GetTempFileName();
+        try
+        {
+            InkFileStore.Save(file, controller.Document.Strokes);
+            var reopened = InkFileStore.Load(file);
+            Assert.Equal(editedCount, reopened.Count);
+            Assert.All(reopened, stroke => Assert.Equal(options, stroke.ShapeSource.Geometry.GridOptions));
+        }
+        finally { File.Delete(file); }
+    }
+
+    [Fact]
+    public void PolarGridUsesCirclesAndDenseGridStaysWithinItsRectangle()
+    {
+        var center = new Vector2(100, 50);
+        var polar = ShapeGenerator.Generate(ShapeKind.PolarGrid, Vector2.Zero, new(200, 100), new());
+        Assert.All(polar.Take(5).SelectMany(stroke => stroke.Points), point =>
+        {
+            float radius = Vector2.Distance(point.Position, center);
+            Assert.InRange(MathF.Abs(radius / 10 - MathF.Round(radius / 10)), 0, .001f);
+        });
+        Assert.All(polar.Skip(5), sector => Assert.Equal(center, sector.Points[0].Position));
+
+        var dense = new ShapeDefinition { Kind = ShapeKind.SquareGrid, Parameters = [-6000, -3600, 6000, 3600],
+            GridOptions = GridShapeOptions.Default with { Spacing = 1 } }.Generate(new(), Guid.NewGuid());
+        Assert.InRange(dense.Count, 3, 193);
+        Assert.All(dense.SelectMany(stroke => stroke.Points), point =>
+        {
+            Assert.InRange(point.X, -6000, 6000);
+            Assert.InRange(point.Y, -3600, 3600);
+        });
+        var columns = dense.Where(line => line.Count == 2 && line.Points[0].X == line.Points[^1].X).Take(2).ToArray();
+        Assert.Equal(dense[2].Points[0].Y - dense[1].Points[0].Y, columns[1].Points[0].X - columns[0].Points[0].X);
+    }
+
+    [Theory]
     [InlineData(ShapeKind.Sector, 3)]
     [InlineData(ShapeKind.ConeFrustum, 3)]
     [InlineData(ShapeKind.TriangularFrustum, 4)]

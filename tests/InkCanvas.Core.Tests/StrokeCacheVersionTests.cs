@@ -33,4 +33,24 @@ public sealed class StrokeCacheVersionTests
         var stroke = new InkStroke(new StrokeAttributes());
         Assert.DoesNotContain("GeometryVersion", System.Text.Json.JsonSerializer.Serialize(stroke));
     }
+
+    [Fact]
+    public void CompletedClonesKeepTheirSamplesWhenTheOriginalOrCloneIsEdited()
+    {
+        var stroke = new InkStroke(new StrokeAttributes { BaseWidth = 8, TaperKind = TaperKind.Tail });
+        stroke.AddPoint(10, 20);
+        stroke.AddPoint(30, 20);
+        stroke.Complete();
+        var stored = stroke.Clone();
+        var resized = stroke.Clone();
+        stroke.RestorePrefix(stroke.Points, 1);
+        resized.Transform(Matrix3x2.CreateTranslation(50, 50));
+        resized.TaperKind = TaperKind.None;
+        stored.AddPoint(40, 20);
+        Assert.Single(stroke.Points);
+        Assert.Equal(10, stored.Points[0].X);
+        Assert.Equal(3, stored.Count);
+        Assert.Equal(60, resized.Points[0].X);
+        Assert.Equal(2, resized.Count);
+    }
 }

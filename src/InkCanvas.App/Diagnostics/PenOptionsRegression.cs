@@ -140,6 +140,33 @@ internal static class PenOptionsRegression
             board.ShowPenPalette();
             await Task.Delay(150);
             var boardPalette = board.ToolPanels.SelectMany(panel => Descendants(panel.Content)).OfType<BoardPenPalette>().Single();
+            var boardPaletteWindow = board.ToolPanels.Single(panel => Descendants(panel.Content).Contains(boardPalette));
+            var boardNib = Descendants(boardPalette).OfType<SegmentedSelector>()
+                .Single(selector => AutomationProperties.GetName(selector) == "笔尖");
+            foreach (int index in new[] { 1, 0 })
+            {
+                var option = Descendants(boardNib).OfType<ToggleButton>().ElementAt(index);
+                var bounds = WindowChrome.GetScreenBounds(boardPaletteWindow, option);
+                var point = new NativeMethods.POINT { X = bounds.X + bounds.Width / 2, Y = bounds.Y + bounds.Height / 2 };
+                var touch = new[] { new NativeMethods.POINTER_TOUCH_INFO
+                {
+                    pointerInfo = new() { pointerType = 2, pointerFlags = 0x10006, ptPixelLocation = point },
+                    touchMask = 1, rcContact = new() { Left = point.X - 2, Top = point.Y - 2, Right = point.X + 2, Bottom = point.Y + 2 },
+                } };
+                bool injected = NativeMethods.InitializeTouchInjection(1, 3)
+                    && GetAncestor(WindowFromPoint(point), 2) == WindowChrome.GetHwnd(boardPaletteWindow)
+                    && NativeMethods.InjectTouchInput(1, touch);
+                if (injected)
+                {
+                    await Task.Delay(45);
+                    touch[0].pointerInfo.pointerFlags = 0x40000;
+                    injected = NativeMethods.InjectTouchInput(1, touch);
+                    await Task.Delay(100);
+                }
+                checks.Add(new { check = "native touch selects and saves board nib " + index, injected,
+                    passed = injected && (int)board.CurrentController.CurrentAttributes.Nib == index
+                        && (int)services.Store.Load().Canvas.PenNib == index });
+            }
             var boardStyles = Descendants(boardPalette).OfType<PenStylePicker>().Single();
             foreach (int index in Enumerable.Range(0, OriginalMenuCatalog.PenStyles.Count))
             {

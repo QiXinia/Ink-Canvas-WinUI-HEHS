@@ -69,6 +69,25 @@ internal static class EraserPreviewRegression
                     Alpha(pixels, 320, 100, 80) == 0 && Alpha(pixels, 320, 60, 80) == 255 && Alpha(pixels, 320, 100, 20) == 255);
                 await target.SaveAsync(Path.Combine(directory, "area-erased-shape.png"), CanvasBitmapFileFormat.Png);
 
+                controller.Document.ReplaceAll([Line(100), Line(114)]);
+                controller.EraserMode = InkEraserMode.Smart;
+                controller.OnPointerHover(Sample(100, 100));
+                Draw();
+                pixels = target.GetPixelBytes();
+                int smartRadius = (int)MathF.Round(controller.EraserPreviewRadius);
+                Check("Win2D smart cursor reflects the protected neighboring ink", smartRadius < 20
+                    && Alpha(pixels, 320, 100 + smartRadius, 100) > 150 && Alpha(pixels, 320, 125, 100) == 0);
+                controller.OnPointerDown(Sample(100, 100));
+                controller.OnPointerUp(Sample(130, 100));
+                using (var drawing = target.CreateDrawingSession())
+                {
+                    drawing.Clear(Microsoft.UI.Colors.Transparent);
+                    scene.DrawCommitted(drawing, controller);
+                }
+                pixels = target.GetPixelBytes();
+                Check("Win2D shows the smart cut without deleting adjacent ink", Alpha(pixels, 320, 120, 100) == 0
+                    && Alpha(pixels, 320, 120, 114) > 200);
+
                 void Draw()
                 {
                     using var drawing = target.CreateDrawingSession();
@@ -93,13 +112,13 @@ internal static class EraserPreviewRegression
                 && overlay.Presenter.ManagedBufferBytes == 0 && overlay.Presenter.RenderTargetBytes == 0);
 
             var point = new NativeMethods.POINT { X = 700, Y = 350 };
-            bool native = SetCursorPos(point.X, point.Y) && GetAncestor(WindowFromPoint(point), 2) == overlay.Window.Handle;
+            bool native = MoveMouse(point.X, point.Y) && GetAncestor(WindowFromPoint(point), 2) == overlay.Window.Handle;
             await Task.Delay(100);
             checks.Add(new { check = "native desktop mouse hover shows area preview", available = native,
                 passed = native ? (bool?)ink.IsEraserPreviewVisible : null });
             var bar = shell.OpenWindows.OfType<FloatingBarWindow>().Single();
             var anchor = bar.GetToolAnchor(InkTool.Pen);
-            SetCursorPos(anchor.X + anchor.Width / 2, anchor.Y + anchor.Height / 2);
+            MoveMouse(anchor.X + anchor.Width / 2, anchor.Y + anchor.Height / 2);
             await Task.Delay(100);
             checks.Add(new { check = "moving onto toolbar clears desktop preview", available = native,
                 passed = native ? (bool?)!ink.IsEraserPreviewVisible : null });
@@ -119,16 +138,28 @@ internal static class EraserPreviewRegression
                 await BoardWindowRegression.SaveVisual((FrameworkElement)board.Content, Path.Combine(directory, "board-eraser-" + background + ".png"));
                 Check("board area preview state " + background, surface.Controller.IsEraserPreviewVisible && surface.Controller.EraserPreviewRadius == 40);
             }
-            SetCursorPos(750, 400);
+            MoveMouse(750, 400);
             await Task.Delay(100);
             bool boardNative = GetAncestor(WindowFromPoint(new NativeMethods.POINT { X = 750, Y = 400 }), 2) == WindowChrome.GetHwnd(board);
             checks.Add(new { check = "native board hover updates preview", available = boardNative,
                 passed = boardNative ? (bool?)(board.CurrentController.IsEraserPreviewVisible && board.CurrentController.EraserPreviewCenter.X != 400) : null });
             var toolbar = board.GetToolAnchor(InkTool.Pen);
-            SetCursorPos(toolbar.X + toolbar.Width / 2, toolbar.Y + toolbar.Height / 2);
+            MoveMouse(toolbar.X + toolbar.Width / 2, toolbar.Y + toolbar.Height / 2);
             await Task.Delay(100);
             checks.Add(new { check = "moving onto board toolbar clears preview", available = boardNative,
                 passed = boardNative ? (bool?)!board.CurrentController.IsEraserPreviewVisible : null });
+
+            using var stress = new InkController { Tool = InkTool.Eraser, EraserMode = InkEraserMode.Smart, EraserRadius = 40 };
+            var protectedLine = Line(114, 900);
+            stress.Document.AddRange(Enumerable.Range(0, 10_000).Select(index => Line(250 + index * 8)));
+            stress.Document.AddRange([Line(100, 900), protectedLine]);
+            stress.OnPointerDown(Sample(100, 100));
+            var timer = System.Diagnostics.Stopwatch.StartNew();
+            for (int sample = 1; sample <= 240; sample++) stress.OnPointerMove(Sample(100 + sample * 2, 100));
+            timer.Stop();
+            stress.OnPointerUp(Sample(580, 100));
+            checks.Add(new { check = "smart eraser processes a 240-sample stroke across a large document", milliseconds = timer.Elapsed.TotalMilliseconds,
+                passed = stress.Document.Count == 10_003 && stress.Document.Strokes.Contains(protectedLine) && stress.History.UndoCount == 1 });
         }
         catch (Exception exception) { checks.Add(new { check = "eraser preview regression exception", passed = false, error = exception.ToString() }); }
         finally
@@ -144,6 +175,22 @@ internal static class EraserPreviewRegression
     }
 
     private static OverlayPointer Sample(float x, float y) => new(9100, x, y, .5f, 0, 0, OverlayPointerKind.Mouse, 0);
+
+    private static InkStroke Line(float y, float end = 240)
+    {
+        var stroke = new InkStroke(new StrokeAttributes { BaseWidth = 4, TaperKind = TaperKind.None });
+        stroke.AddPoint(20, y);
+        stroke.AddPoint(end, y);
+        stroke.Complete();
+        return stroke;
+    }
+
+    private static bool MoveMouse(int x, int y)
+    {
+        if (!SetCursorPos(x, y)) return false;
+        MouseEvent(0x2001, 1, 0, 0, UIntPtr.Zero);
+        return true;
+    }
     private static byte Alpha(byte[] pixels, int width, int x, int y) => pixels[(y * width + x) * 4 + 3];
     private static byte OverlayAlpha(OverlayHost overlay, float x, float y)
     {
@@ -161,6 +208,7 @@ internal static class EraserPreviewRegression
     }
 
     [DllImport("user32.dll")] private static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll", EntryPoint = "mouse_event")] private static extern void MouseEvent(uint flags, uint x, uint y, uint data, UIntPtr extra);
     [DllImport("user32.dll")] private static extern IntPtr WindowFromPoint(NativeMethods.POINT point);
     [DllImport("user32.dll")] private static extern IntPtr GetAncestor(IntPtr window, uint flags);
 }

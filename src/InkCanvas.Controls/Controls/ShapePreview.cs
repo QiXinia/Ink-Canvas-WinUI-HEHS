@@ -77,6 +77,8 @@ public static class ShapeMenuCatalog
     [
         Item(ShapeKind.RoundedRectangle, "圆角矩形"), Item(ShapeKind.SuperRoundedRectangle, "超圆角矩形"),
         Item(ShapeKind.RoundedRectangleRing, "圆角矩形环"),
+        Item(ShapeKind.SquareGrid, "网格"), Item(ShapeKind.RuledLines, "横线"),
+        Item(ShapeKind.TableGrid, "表格"), Item(ShapeKind.PolarGrid, "极坐标格"),
     ];
 }
 
@@ -92,13 +94,15 @@ internal static class ShapeIcons
     public static Canvas Create(ShapeKind kind, Brush foreground)
     {
         if (kind is >= ShapeKind.Cube and <= ShapeKind.ConeFrustum or ShapeKind.Sector
-            || ShapeGenerator.IsRoundedRectangle(kind) || ShapeGenerator.IsPolygonalFrustum(kind))
+            || ShapeGenerator.IsRoundedRectangle(kind) || ShapeGenerator.IsPolygonalFrustum(kind) || ShapeGenerator.IsGridShape(kind))
         {
             var strokes = ShapeGenerator.IsTwoStepSolid(kind)
                 ? ShapeGenerator.GenerateSolid(kind, new(35, 100), new(205, 245), kind == ShapeKind.SquarePyramid ? new(-20, -135) : new(65, -65), new() { TaperKind = InkCanvas.Core.Ink.TaperKind.None })
                 : kind == ShapeKind.Sector
                     ? ShapeGenerator.Generate(kind, new(70, 70), new(245, 70), new())
-                    : ShapeGenerator.Generate(kind, new(35, 35), new(265, 265), new() { TaperKind = InkCanvas.Core.Ink.TaperKind.None });
+                    : ShapeGenerator.IsGridShape(kind)
+                        ? GridIconContours(kind)
+                        : ShapeGenerator.Generate(kind, new(35, 35), new(265, 265), new() { TaperKind = InkCanvas.Core.Ink.TaperKind.None });
             var canvas = New(300, 300);
             foreach (var stroke in strokes)
             {
@@ -350,6 +354,13 @@ internal static class ShapeIcons
         }
     }
 
+    private static List<InkCanvas.Core.Ink.InkStroke> GridIconContours(ShapeKind kind) => new ShapeDefinition
+    {
+        Kind = kind,
+        Parameters = kind == ShapeKind.TableGrid ? [35, 67, 265, 233] : [35, 35, 265, 265],
+        GridOptions = new(76, 2, 3, 3, 8),
+    }.Generate(new(), Guid.NewGuid());
+
     private static Canvas New(double w, double h) => new() { Width = w, Height = h };
 
     private static void L(Canvas c, Brush fg, double x1, double y1, double x2, double y2,
@@ -493,7 +504,7 @@ public sealed class ShapePreview : UserControl
     public int ShapeCount => _items.Length;
     public int AllCategoriesIndex => CategoryCount;
     public IReadOnlyList<Grid> VisibleCells => _cells.Where(cell => cell.Tag is ShapeMenuItem item
-        && (ShowingAll || _selectedCategory == _polygonCategory && ShapeGenerator.IsRoundedRectangle(item.Kind)
+        && (ShowingAll || _selectedCategory == _polygonCategory && ShapeMenuCatalog.ExpansionItems.Contains(item)
             || _selectedCategory < ShapeMenuCatalog.Categories.Length
             && ShapeMenuCatalog.Categories[_selectedCategory].Rows.SelectMany(row => row).Contains(item)))
         .OrderBy(cell => Array.IndexOf(_items, (ShapeMenuItem)cell.Tag)).ToArray();
@@ -508,7 +519,8 @@ public sealed class ShapePreview : UserControl
     public void SelectCategoryFor(ShapeKind kind)
     {
         if (ShowingAll) return;
-        int index = kind == ShapeKind.Polygon || ShapeGenerator.IsRoundedRectangle(kind) ? _polygonCategory : Array.FindIndex(ShapeMenuCatalog.Categories,
+        int index = kind == ShapeKind.Polygon || ShapeMenuCatalog.ExpansionItems.Any(item => item.Kind == kind)
+            ? _polygonCategory : Array.FindIndex(ShapeMenuCatalog.Categories,
             category => category.Rows.SelectMany(row => row).Any(item => item.Kind == kind));
         if (index >= 0) _categories.SelectedIndex = index;
     }
@@ -640,7 +652,8 @@ public sealed class ShapePreview : UserControl
             Children = { new TextBlock { Text = "可编辑多边形", Foreground = _foreground, FontSize = 12, HorizontalAlignment = HorizontalAlignment.Center }, row },
         };
         if (expansionItems.Length > 0)
-            panel.Children.Add(BuildCategoryRows(new ShapeMenuCategory("圆角图形", [expansionItems]), _foreground));
+            panel.Children.Add(BuildCategoryRows(new ShapeMenuCategory("拓展图形",
+                expansionItems.GroupBy(item => ShapeGenerator.IsGridShape(item.Kind)).Select(row => row.ToArray()).ToArray()), _foreground));
         return panel;
     }
 
@@ -723,6 +736,7 @@ public sealed class ShapePreview : UserControl
             : ShapeGenerator.IsPolygonalFrustum(item.Kind) ? "第一笔绘制底面，第二笔拖动设置上底位移，选中后可调整上底宽度"
             : item.Kind == ShapeKind.RoundedRectangleRing ? "拖动绘制，选中后可调整尺寸、圆角和环宽"
             : ShapeGenerator.IsRoundedRectangle(item.Kind) ? "拖动绘制，选中后可调整尺寸和圆角"
+            : ShapeGenerator.IsGridShape(item.Kind) ? "拖出矩形区域，单次绘制后可调整分格参数"
             : ShapeGenerator.IsTwoStepSolid(item.Kind)
             ? item.Kind == ShapeKind.SquarePyramid ? "第一笔绘制底面，第二笔落点确定顶点"
                 : item.Kind == ShapeKind.Cube ? "第一笔绘制正方面，第二笔调整投影方向" : "第一笔绘制截面，第二笔拖动确定深度方向"

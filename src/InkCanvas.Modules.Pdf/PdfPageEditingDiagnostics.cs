@@ -211,6 +211,10 @@ public static class PdfPageEditingDiagnostics
             var command = (InkCanvas.Controls.Controls.TouchIconButton)Button("页面空白与分栏");
             var more = Button("更多 PDF 操作");
             var menu = (MenuFlyout)more.Flyout;
+            var presenter = (Microsoft.UI.Windowing.OverlappedPresenter)window.AppWindow.Presenter;
+            presenter.IsAlwaysOnTop = true;
+            try { await CheckColumnGuideInputAsync(); }
+            finally { presenter.IsAlwaysOnTop = false; }
             menu.ShowAt(more);
             await Task.Delay(80);
             var insert = menu.Items.OfType<MenuFlyoutItem>().Single(item => item.Text == "插入纵向空白");
@@ -234,6 +238,33 @@ public static class PdfPageEditingDiagnostics
                 window.ChangeSpacing(0, pending, "页底空白");
                 Check("applying the footer drag expands the page", Math.Abs(window.PageLayout[0].Height - height - 120) < .01f);
             }
+            presenter.IsAlwaysOnTop = true;
+            try
+            {
+                window.Activate();
+                window.GoToPage(window.PageLayout.Count - 1);
+                window.ScrollBy(-100_000);
+                await Task.Delay(150);
+                var last = window.Controller;
+                var lastPage = file.Pages[^1];
+                var lastFoot = Vector2.Transform(new(lastPage.DipWidth / 2, lastPage.DipHeight - 2), last.ViewTransform);
+                var endAtEdge = new Vector2(lastFoot.X, window.ViewportSize.Y - 9);
+                float lastPageHeight = window.PageLayout[file.Pages.Count - 1].Height;
+                float before = last.ViewTransform.M32;
+                bool touchFooter = await PdfDiagnostics.TryViewportDrag(window, lastFoot, endAtEdge, touch: true, whileHeld: () => Task.Delay(650));
+                float added = window.PageLayout[file.Pages.Count - 1].Height - lastPageHeight;
+                Check("touch auto-scroll extends the footer of the last PDF page beyond its original scroll limit", touchFooter
+                    && last.ViewTransform.M32 < before - 50 && added * Scale() > endAtEdge.Y - lastFoot.Y + 45,
+                    new { touchFooter, lastFoot, endAtEdge, added });
+                if (added > 0) last.Undo();
+            }
+            finally
+            {
+                presenter.IsAlwaysOnTop = false;
+                window.GoToPage(0);
+            }
+            var expand = Descendants(window.Content).OfType<Button>().FirstOrDefault(button => AutomationProperties.GetName(button) == "展开 PDF 工具栏");
+            if (expand is not null) { Invoke(expand); await Task.Delay(80); }
             Invoke(Button("页面视图"));
             var grid = Descendants(window.Content).OfType<GridView>().Single(item => AutomationProperties.GetName(item) == "PDF 页面管理网格");
             await WaitUntilAsync(() => window.OrganizerReadyCount > 0);
@@ -325,6 +356,150 @@ public static class PdfPageEditingDiagnostics
             using (var reopened = await PdfAnnotationFile.OpenAsync(path))
                 Check("saved page order preserves footer spacing on its original page", reopened.GetSpacing(1).Bands.Length == 1
                     && reopened.GetSpacing(0).IsEmpty && reopened.Pages.Count == 6);
+            await CheckRegionImportAsync();
+
+            async Task CheckRegionImportAsync()
+            {
+                window.GoToPage(1);
+                window.RotatePage(90);
+                var page = file.Pages[0];
+                const float gapTop = 260, gapHeight = 160;
+                var guide = new PdfColumnGuide(Guid.NewGuid(), width / 2);
+                var band = new PdfBlankBand(Guid.NewGuid(), null, guide.Id, gapTop, gapHeight);
+                var spacing = new PdfPageSpacing([guide], [band]);
+                window.ChangeSpacing(0, spacing, "PDF 选区诊断");
+                var expanded = spacing.Expand(page);
+                var display = expanded with { Rotation = expanded.Rotation + 90 };
+                var toDisplay = expanded.TransformTo(display);
+                Matrix3x2.Invert(toDisplay, out var toPage);
+                var plainCrop = new Core.Ink.Rect(100, 950, 150, 975);
+                var redA = Vector2.Transform(new(plainCrop.Left, plainCrop.Top + gapHeight), toDisplay);
+                var redB = Vector2.Transform(new(plainCrop.Right, plainCrop.Bottom + gapHeight), toDisplay);
+                var rotatedCrop = new Core.Ink.Rect(Math.Min(redA.X, redB.X), Math.Min(redA.Y, redB.Y), Math.Max(redA.X, redB.X), Math.Max(redA.Y, redB.Y));
+                var directPng = await PdfWorkspaceService.RenderImportPageAsync(rasterizer, 0, page, page, page, PdfPageSpacing.Empty, 2,
+                    CancellationToken.None, plainCrop);
+                var rotatedPng = await PdfWorkspaceService.RenderImportPageAsync(rasterizer, 0, page, expanded, display, spacing, 2,
+                    CancellationToken.None, rotatedCrop);
+                using var direct = await PdfDiagnostics.BitmapAsync(directPng, CanvasDevice.GetSharedDevice());
+                using var rotated = await PdfDiagnostics.BitmapAsync(rotatedPng, CanvasDevice.GetSharedDevice());
+                Check("crop renders source pixels at the correct position on plain and rotated column pages",
+                    direct.SizeInPixels.Width == 100 && direct.SizeInPixels.Height == 50 && direct.GetPixelColors().All(IsRed)
+                    && rotated.SizeInPixels.Width == 50 && rotated.SizeInPixels.Height == 100 && rotated.GetPixelColors().All(IsRed));
+                var from = new Vector2(85, gapTop + 30);
+                var to = new Vector2(230, gapTop + 120);
+                var topLeft = Vector2.Min(Vector2.Transform(from, toDisplay), Vector2.Transform(to, toDisplay));
+                var bottomRight = Vector2.Max(Vector2.Transform(from, toDisplay), Vector2.Transform(to, toDisplay));
+                var stroke = new InkStroke(new StrokeAttributes { BaseWidth = 4 });
+                AddPoint(stroke, topLeft + new Vector2(-25, 60));
+                AddPoint(stroke, topLeft + new Vector2(70, 60));
+                stroke.Complete();
+                first.Document.Add(stroke);
+                int boardCount = host.Board.PageCount;
+                var viewer = window.AnnotationSurface;
+                var import = Descendants(window.Content).OfType<SplitButton>().Single(button => AutomationProperties.GetName(button) == "导入画板");
+                var options = (MenuFlyout)import.Flyout;
+                presenter.IsAlwaysOnTop = true;
+                try
+                {
+                    window.Activate();
+                    await OpenRegionToolAsync();
+                    var confirm = Descendants(window.Content).OfType<Button>().Single(button => Equals(button.Content, "插入白板"));
+                    Check("region import requires a selection before confirmation", !confirm.IsEnabled && host.Board.PageCount == boardCount);
+                    var pageView = first.ViewTransform;
+                    var start = Vector2.Transform(Vector2.Transform(topLeft, toPage), pageView);
+                    var end = Vector2.Transform(Vector2.Transform(bottomRight, toPage), pageView);
+                    bool mouse = await PdfDiagnostics.TryViewportDrag(window, start, end, viewer);
+                    bool mouseSelected = confirm.IsEnabled;
+                    Invoke(Descendants(window.Content).OfType<Button>().Single(button => Equals(button.Content, "取消框选")));
+                    await Task.Delay(60);
+                    Check("mouse can draw a region and cancel it without inserting a board page", mouse && mouseSelected
+                        && !confirm.IsEnabled && host.Board.PageCount == boardCount);
+                    await OpenRegionToolAsync();
+                    bool touch = await PdfDiagnostics.TryViewportDrag(window, end, start, viewer, touch: true);
+                    Check("touch can select a region in reverse on a rotated PDF page", touch && confirm.IsEnabled);
+                    if (!confirm.IsEnabled) return;
+                    Invoke(confirm);
+                    await WaitUntilAsync(() => host.Board.PageCount == boardCount + 1);
+                    var image = host.Board.CurrentImages.SingleOrDefault();
+                    var ink = host.Board.Current.Document.Strokes;
+                    Check("confirmed region inserts a fitted board page with unsaved editable annotations", host.Board.PageCount == boardCount + 1
+                        && image is not null && Math.Abs(image.Width - (bottomRight.X - topLeft.X)) < 5
+                        && Math.Abs(image.Height - (bottomRight.Y - topLeft.Y)) < 5 && window.IsDirty
+                        && ink.Count == 1 && ink[0].LayerOrder > image.LayerOrder && ink[0].Id != stroke.Id
+                        && Math.Abs(ink[0].Points[0].X) < .01f && Math.Abs(ink[0].Points[0].Y - 60) < 5);
+                    if (image is null) return;
+                    using var bitmap = await PdfDiagnostics.BitmapAsync(image.Data, CanvasDevice.GetSharedDevice());
+                    var pixels = bitmap.GetPixelColors();
+                    Check("selected inserted blank renders white without spilling source page content", pixels.All(pixel => pixel == Microsoft.UI.Colors.White));
+                }
+                finally { presenter.IsAlwaysOnTop = false; }
+
+                async Task OpenRegionToolAsync()
+                {
+                    options.ShowAt(import);
+                    await Task.Delay(80);
+                    var item = options.Items.OfType<MenuFlyoutItem>().Single(entry => entry.Text == "框选导入白板");
+                    ((IInvokeProvider)new MenuFlyoutItemAutomationPeer(item).GetPattern(PatternInterface.Invoke)).Invoke();
+                    options.Hide();
+                    await Task.Delay(100);
+                }
+
+                static bool IsRed(Windows.UI.Color pixel) => pixel.R > 210 && pixel.G < 65 && pixel.B < 40;
+
+                void AddPoint(InkStroke target, Vector2 position)
+                {
+                    var point = Vector2.Transform(position, toPage);
+                    target.AddPoint(point.X, point.Y);
+                }
+            }
+
+            async Task CheckColumnGuideInputAsync()
+            {
+                window.Activate();
+                menu.ShowAt(more);
+                await Task.Delay(80);
+                var item = menu.Items.OfType<MenuFlyoutItem>().Single(entry => entry.Text == "绘制分栏辅助线");
+                ((IInvokeProvider)new MenuFlyoutItemAutomationPeer(item).GetPattern(PatternInterface.Invoke)).Invoke();
+                menu.Hide();
+                await Task.Delay(80);
+                window.GoToPage(0);
+                float guideFit = Math.Min((window.ViewportSize.X - 50) / width, (window.ViewportSize.Y - 125) / height);
+                first.ViewTransform = Matrix3x2.CreateScale(guideFit) * Matrix3x2.CreateTranslation(25, 20);
+                first.NotifyElementsChanged();
+                await Task.Delay(100);
+                int previousUndoCount = first.History.UndoCount;
+                var left = AtPage(width / 3, height / 3);
+                bool tap = await PdfDiagnostics.TryViewportDrag(window, left, left, touch: true);
+                Check("touch tap puts down a full-height PDF column guide", tap && command.IsSelected
+                    && first.History.UndoCount == previousUndoCount + 1 && window.IsDirty);
+                var center = AtPage(width / 2, height * .45f);
+                var right = AtPage(width * .7f, height * .45f);
+                bool drag = await PdfDiagnostics.TryViewportDrag(window, center, right);
+                bool duplicate = await PdfDiagnostics.TryViewportDrag(window, right, right);
+                Check("horizontal drag places a guide and a duplicate tap does not add an undo entry",
+                    drag && duplicate && first.History.UndoCount == previousUndoCount + 2);
+                Check("guide-only edits save without growing the page", await window.SaveAsync()
+                    && Math.Abs(window.PageLayout[0].Height - height) < .01f);
+                using (var reopened = await PdfAnnotationFile.OpenAsync(path))
+                {
+                    var guides = reopened.GetSpacing(0).Guides;
+                    Check("reopened guides use the tapped column and the final horizontal drag position", guides.Length == 2
+                        && Math.Abs(guides[0].X - width / 3) <= 2 / guideFit && Math.Abs(guides[1].X - width * .7f) <= 2 / guideFit,
+                        guides.Select(guide => guide.X).ToArray());
+                    var band = window.AddBlankBand(0, new(width / 2, height / 2), 60, Guid.NewGuid())?.Bands.Single();
+                    Check("new guides bound the next blank band to the chosen column", guides.Length == 2
+                        && band?.LeftGuide == guides[0].Id && band?.RightGuide == guides[1].Id);
+                }
+                first.Tool = InkTool.Select;
+                var guidePoint = AtPage(width * .7f, height / 3);
+                var guideInput = down with { Id = 9022, X = guidePoint.X, Y = guidePoint.Y };
+                Check("newly drawn guide is selectable and removable", window.TrySelectSpacing(guideInput) && window.TryDeleteLayoutSelection());
+                window.ClearCanvas(inkOnly: false);
+
+                Vector2 AtPage(float x, float y) => Vector2.Transform(new(x, y), first.ViewTransform);
+            }
+
+
         }
         catch (Exception error) { checks.Add(new { check = "PDF page editing exception", passed = false, detail = error.ToString() }); }
         finally

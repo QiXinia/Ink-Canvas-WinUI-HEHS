@@ -80,7 +80,7 @@ public sealed class ScreenArchiveService : IDisposable
         bool presentation, string reason, bool force = false)
     {
         if (!IsEnabled(presentation) || _source.Current.Document.Count == 0) return null;
-        var naming = JsonSerializer.Deserialize<ArchiveSettings>(JsonSerializer.Serialize(_settings()))!;
+        var naming = _settings().Clone();
         string configuration = JsonSerializer.Serialize(new { naming.Title, naming.ClassName, naming.Teacher, naming.FileNameTemplate,
             naming.DefaultDirectory, naming.UseDateFolders, naming.ScreenCapture.Directory });
         if (!force && naming.ScreenCapture.OnlyWhenChanged && _revision == _savedRevision && configuration == _savedConfiguration) return null;

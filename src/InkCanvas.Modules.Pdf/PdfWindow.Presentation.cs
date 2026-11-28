@@ -56,30 +56,31 @@ public sealed partial class PdfWindow
         _viewportUpdateQueued = false;
         if (_closed || _organizerOpen || !_idleResources.IsActive) return;
         ViewportUpdateCount++;
+        if (!IsNavigating) PrepareReaderTouch();
         UpdateNavigationPicture();
         if (!_navigationPictureActive) _paper.Invalidate();
         string zoom = (Math.Sqrt(Math.Abs(Controller.ViewTransform.GetDeterminant())) * 100).ToString("0") + "%";
         if (_zoom.Content?.ToString() != zoom) _zoom.Content = zoom;
-        UpdateReadingControls();
+        if (!_dragScrollMoving) UpdateReadingControls();
         _detailCancellation?.Cancel();
         _detailTimer.Stop(); _detailTimer.Start();
         QueuePageRendering();
         UpdateScrollbar();
-        if (!_scrollRendering) QueueActivePage();
-        QueueSelection();
+        if (!_scrollRendering && !_readerTouchActive && !_dragScrollMoving) QueueActivePage();
+        if (!_readerTouchActive && !_dragScrollMoving) QueueSelection();
     }
 
     private void UpdateNavigationPicture()
     {
-        bool navigating = Controller.IsViewManipulating || _scrollRendering;
-        if (!navigating || Controller.Playback is not null)
+        if (!IsNavigating || _dragScrollMoving || Controller.Playback is not null)
         {
             EndNavigationPicture();
             return;
         }
         if (_navigationPictureDirty || !PictureCoversViewport()) DrawNavigationPicture();
         if (_pictureRoot is null) return;
-        if (!_pictureMotionActive)
+        if (_readerTouchActive) StartReaderPictureMotion();
+        else if (!_pictureMotionActive)
         {
             Matrix3x2.Invert(_pictureView, out var inverse);
             _pictureRoot.TransformMatrix = new Matrix4x4(inverse * DocumentView);
@@ -133,6 +134,8 @@ public sealed partial class PdfWindow
         }
         StopPictureMotion();
         _pictureView = DocumentView;
+        _pictureRoot.Properties.InsertVector2("Origin", _pictureView.Translation);
+        _pictureRoot.Properties.InsertScalar("Zoom", _pictureView.M11);
         using (var draw = CanvasComposition.CreateDrawingSession(_pictureSurface))
         {
             draw.Clear(Microsoft.UI.Colors.Transparent);

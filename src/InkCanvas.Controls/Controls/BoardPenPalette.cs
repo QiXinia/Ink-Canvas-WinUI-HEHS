@@ -92,13 +92,14 @@ public sealed class BoardPenPalette : UserControl
         Add(options, Row("粗细", _width), 1, 0);
         Add(options, Toggle("墨迹识别", settings.InkToShape.IsInkToShapeEnabled, value => settings.InkToShape.IsInkToShapeEnabled = value), 1, 1);
         pen.Children.Add(options);
-        var nib = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch, MinWidth = 0, FontSize = 12 };
-        foreach (string name in OriginalMenuCatalog.PenNibs) nib.Items.Add(name);
-        nib.SelectedIndex = Enum.IsDefined(settings.Canvas.PenNib) ? (int)settings.Canvas.PenNib : 0;
-        AutomationProperties.SetName(nib, "笔尖");
-        nib.SelectionChanged += (_, _) =>
+        var nib = new SegmentedSelector(OriginalMenuCatalog.PenNibs)
         {
-            if (nib.SelectedIndex < 0) return;
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            SelectedIndex = Enum.IsDefined(settings.Canvas.PenNib) ? (int)settings.Canvas.PenNib : 0,
+        };
+        AutomationProperties.SetName(nib, "笔尖");
+        nib.SelectionChanged += () =>
+        {
             settings.Canvas.PenNib = (PenNib)nib.SelectedIndex;
             controller.CurrentAttributes.Nib = settings.Canvas.PenNib;
             NotifySettingsChanged();

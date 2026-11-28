@@ -41,6 +41,42 @@ public sealed class StrokeEraserTests
     }
 
     [Fact]
+    public void FastSweepCutsContinuousStripAndRoundedEnds()
+    {
+        Assert.True(StrokeEraser.EraseSweep(Line(), new(55, 58), new(140, 58), 8, out var fragments));
+        Assert.Equal(2, fragments.Count);
+        Assert.Equal(49, fragments[0].Points[^1].X, 3);
+        Assert.Equal(146, fragments[1].Points[0].X, 3);
+    }
+
+    [Fact]
+    public void DenseCandidateIndexHandlesFragmentReplacementAndGeometryEdits()
+    {
+        var document = new InkDocument();
+        for (int i = 0; i < 300; i++)
+        {
+            var far = Line();
+            far.Transform(Matrix3x2.CreateTranslation(0, -300 - i * 60));
+            document.Add(far);
+        }
+        var line = Line();
+        document.Add(line);
+        var near = new Rect(90, 40, 110, 60);
+        var hits = new List<InkStroke>();
+        document.FindCandidates(near, 0, hits);
+        Assert.Same(line, Assert.Single(hits));
+        Assert.True(StrokeEraser.EraseSweep(line, new(70, 50), new(140, 50), 10, out var fragments));
+        document.Replace(line, fragments);
+        hits.Clear();
+        document.FindCandidates(near, 0, hits);
+        Assert.Empty(hits);
+        fragments[1].Transform(Matrix3x2.CreateTranslation(-75, 0));
+        document.Touch();
+        document.FindCandidates(near, 0, hits);
+        Assert.Same(fragments[1], Assert.Single(hits));
+    }
+
+    [Fact]
     public void MissLeavesOriginalStrokeUntouched()
     {
         var stroke = Line();

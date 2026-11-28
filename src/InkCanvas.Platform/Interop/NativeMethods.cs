@@ -19,6 +19,7 @@ public static class NativeMethods
     public const int SW_SHOWNOACTIVATE = 4;
     public const int SW_HIDE = 0;
     public const int ULW_ALPHA = 0x02;
+    internal const uint ULW_EX_NORESIZE = 0x08;
 
     public static readonly IntPtr HWND_TOPMOST = new(-1);
     public static readonly IntPtr HWND_NOTOPMOST = new(-2);
@@ -59,6 +60,21 @@ public static class NativeMethods
     public struct BLENDFUNCTION
     {
         public byte BlendOp, BlendFlags, SourceConstantAlpha, AlphaFormat;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal unsafe struct UPDATELAYEREDWINDOWINFO
+    {
+        public uint Size;
+        public IntPtr DestinationDc;
+        public POINT* Destination;
+        public SIZE* WindowSize;
+        public IntPtr SourceDc;
+        public POINT* Source;
+        public uint ColorKey;
+        public BLENDFUNCTION* Blend;
+        public uint Flags;
+        public RECT* Dirty;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -149,6 +165,8 @@ public static class NativeMethods
     [DllImport("user32.dll")] public static extern bool GetPointerTouchInfoHistory(uint id, ref uint count,
         [Out] POINTER_TOUCH_INFO[] info);
     [DllImport("user32.dll")] public static extern bool GetPointerTouchInfo(uint id, out POINTER_TOUCH_INFO info);
+    [DllImport("user32.dll", SetLastError = true)] public static extern bool InitializeTouchInjection(uint maximum, uint feedbackMode);
+    [DllImport("user32.dll", SetLastError = true)] public static extern bool InjectTouchInput(uint count, [In] POINTER_TOUCH_INFO[] input);
     [DllImport("user32.dll")] public static extern bool EnableMouseInPointer(bool enable);
     [DllImport("user32.dll")] public static extern bool IsMouseInPointerEnabled();
     [DllImport("user32.dll")] public static extern IntPtr SetCapture(IntPtr h);
@@ -172,6 +190,8 @@ public static class NativeMethods
     [DllImport("user32.dll")] public static extern bool UpdateLayeredWindow(IntPtr h, IntPtr hdcDst,
         ref POINT pptDst, ref SIZE psize, IntPtr hdcSrc, ref POINT pptSrc, int crKey,
         ref BLENDFUNCTION pblend, int flags);
+    [DllImport("user32.dll")]
+    internal static extern bool UpdateLayeredWindowIndirect(IntPtr window, in UPDATELAYEREDWINDOWINFO info);
     [DllImport("user32.dll")] public static extern int GetWindowLongW(IntPtr h, int index);
     [DllImport("user32.dll")] public static extern int SetWindowLongW(IntPtr h, int index, int value);
     [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after,

@@ -89,6 +89,12 @@ internal static class EraserOptionsRegression
                 var reopened = bar.GetOpenPanel(BarPanelKind.Eraser);
                 palette = Descendants(reopened.Content).OfType<EraserPalette>().Single();
                 Check("reopening restores exact custom diameter " + theme, Descendants(palette).OfType<Slider>().Single().Value == 117);
+                var smart = Descendants(palette).OfType<TouchIconButton>().Single(button => button.Label == "智能橡皮");
+                Invoke(smart);
+                Check("smart mode fits and persists on the annotation toolbar " + theme, Fits(smart, palette)
+                    && smart.ActualWidth >= 40 && smart.IsSelected && services.OverlayInk.EraserMode == InkEraserMode.Smart
+                    && services.Store.Load().Canvas.EraserType == 4
+                    && Descendants(palette).OfType<TextBlock>().Any(text => text.Text == "最大直径"));
                 Invoke(Descendants(palette).OfType<TouchIconButton>().Single(button => button.Label == "套索擦"));
                 Check("lasso remains selectable " + theme, services.OverlayInk.EraserMode == InkEraserMode.Lasso);
                 bar.DismissPanelsOnInput();
@@ -110,7 +116,8 @@ internal static class EraserOptionsRegression
             Check("board diameter changes live", board.CurrentController.EraserRadius == 27);
             boardWindow.Close();
             Check("board close flushes pending size", services.Store.Load().Canvas.EraserDiameter == 54);
-            foreach (var (mode, label) in new[] { (InkEraserMode.Area, "面积擦"), (InkEraserMode.WholeStroke, "墨迹擦"), (InkEraserMode.Lasso, "套索擦") })
+            foreach (var (mode, label) in new[] { (InkEraserMode.Area, "面积擦"), (InkEraserMode.WholeStroke, "墨迹擦"),
+                (InkEraserMode.Lasso, "套索擦"), (InkEraserMode.Smart, "智能橡皮") })
             {
                 board.ShowEraserPalette(); await Task.Delay(50);
                 boardPalette = board.ToolPanels.SelectMany(window => Descendants(window.Content)).OfType<EraserPalette>().Single();
@@ -126,6 +133,7 @@ internal static class EraserOptionsRegression
             await shell.OpenPdfAsync(file); await Task.Delay(100);
             var workspace = shell.OpenWindows.OfType<IDocumentWorkspace>().Single();
             shell.RefreshDocumentTarget(WindowChrome.GetHwnd(workspace.Window));
+            Check("PDF initializes with the persisted smart eraser", workspace.Controller.EraserMode == InkEraserMode.Smart);
             workspace.Controller.Tool = InkTool.Eraser;
             Invoke((Button)bar.Bar.GetToolButton(InkTool.Eraser)); await Task.Delay(70);
             if (bar.GetOpenPanel(BarPanelKind.Eraser) is null)

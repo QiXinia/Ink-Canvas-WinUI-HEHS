@@ -83,6 +83,8 @@ public sealed partial class GeometryWorkbenchWindow
         if ((_toolInput & kind) == 0) return false;
         var tool = DrawingTools[_activeToolIndex];
         if ((tool.Command is AttachDetachTool or "Locus") && pick.Output != 0) return false;
+        if (tool.Command == "Net" && pick.Value.FaceLoops.Count < 4) return false;
+        if (tool.Spatial && pick.Inside && (kind & (Plane | Solid | Surface | PolygonRegion | Circle)) != 0) return true;
         if (pick.Inside && (tool.Command is "PointOnObject" or AttachDetachTool || (kind & AreaRegion) != 0))
             return GeometryPath.IsAttachableRegion(pick.Value);
         return !pick.Inside;
@@ -98,6 +100,11 @@ public sealed partial class GeometryWorkbenchWindow
             return;
         }
         if (_toolDialog is not null) return;
+        if (!position.Finite && pick is null)
+        {
+            SetStatus("当前视角无法在工作平面上落点，请旋转视图或切换工作平面。");
+            return;
+        }
         Guard(() => PickToolInput(position, pick));
     }
 
@@ -186,8 +193,9 @@ public sealed partial class GeometryWorkbenchWindow
     {
         var crossing = IntersectionAt(position);
         if (crossing is { } intersection) return intersection;
-        var path = _view.PickObject(_view.Project(position), candidate => ConstructionDocument.IsAttachablePath(candidate.Value), includePoints: false);
-        if (path is not null && GeometryPath.TryGetParameter(path.Value, position, out double parameter))
+        var pixel = _view.Project(position);
+        var path = _view.PickObject(pixel, candidate => !candidate.Inside && ConstructionDocument.IsAttachablePath(candidate.Value), includePoints: false);
+        if (path is not null && GeometryPath.TryGetParameter(path.Value, _view.PositionAt(pixel, path), out double parameter))
         {
             string definition = $"PointOnObject({path.Reference},{ComputerAlgebra.Number(parameter)})";
             if (EvaluateToolExpression(definition) is { Kind: GeometryKind.Point } constrained)
@@ -235,9 +243,23 @@ public sealed partial class GeometryWorkbenchWindow
     {
         if (_toolSelections.Count == 0 || _toolDialog is not null || (_toolInput & Point) == 0) return null;
         var tool = DrawingTools[_activeToolIndex];
-        if ((_toolSelections[0].Kind & Point) == 0) return null;
         var snapped = _view.PickPointAt(_view.Project(cursor), item => item.Value.Kind == GeometryKind.Point);
         if (snapped is not null) cursor = snapped.Value.Origin;
+        if (_toolSelections[0].Object?.Value is { Kind: GeometryKind.Polygon } basis && tool.Command is "Prism" or "Pyramid")
+        {
+            var vertices = basis.Points;
+            var paths = new List<GeoVector[]>();
+            if (tool.Command == "Pyramid")
+                paths.AddRange(vertices.Select(vertex => new[] { vertex, cursor }));
+            else
+            {
+                var delta = cursor - vertices[0];
+                paths.Add(vertices.Append(vertices[0]).Select(vertex => vertex + delta).ToArray());
+                paths.AddRange(vertices.Select(vertex => new[] { vertex, vertex + delta }));
+            }
+            return new() { Kind = GeometryKind.Curve, Paths = paths };
+        }
+        if ((_toolSelections[0].Kind & Point) == 0) return null;
         var points = _toolSelections.Select(item => item.Position).Append(cursor).ToArray();
         var first = points[0];
         var direction = cursor - first;
@@ -246,6 +268,18 @@ public sealed partial class GeometryWorkbenchWindow
         {
             case "Line": return new() { Kind = GeometryKind.Line, Origin = first, Direction = direction };
             case "Ray": return new() { Kind = GeometryKind.Ray, Origin = first, Direction = direction };
+            case "Sphere" when points.Length == 2:
+                double radius = direction.Length;
+                return new() { Kind = GeometryKind.Curve, Paths = Enumerable.Range(0, 3).Select(plane =>
+                    Enumerable.Range(0, 49).Select(index =>
+                    {
+                        var (sin, cos) = Math.SinCos(index * Math.Tau / 48);
+                        return first + (plane switch { 0 => new GeoVector(cos, sin), 1 => new(cos, 0, sin), _ => new(0, cos, sin) }) * radius;
+                    }).ToArray()).ToArray() };
+            case "Cylinder" or "Cone" when points.Length == 2:
+                return new() { Kind = GeometryKind.Curve, Paths = [points] };
+            case "Plane" when points.Length <= 3:
+                return new() { Kind = GeometryKind.Curve, Paths = [points.Length == 3 ? points.Append(first).ToArray() : points] };
             case "Circle" when points.Length == 2:
                 return new() { Kind = GeometryKind.Circle, Paths = [Enumerable.Range(0, 49).Select(index =>
                     first + new GeoVector(Math.Cos(index * Math.Tau / 48), Math.Sin(index * Math.Tau / 48)) * direction.Length).ToArray()] };
@@ -283,6 +317,8 @@ public sealed partial class GeometryWorkbenchWindow
             _toolSelections.Where(item => item.Object is null).Select(item => item.Position).ToArray());
         string progress = _toolSelections.Count > 0 ? $" · 已选择 {_toolSelections.Count} 项" : "";
         string help = tool.Command == AttachDetachTool && _toolSelections.Count > 0 ? "请选择对象的路径或区域内部。" : tool.Help;
+        if (Document.State.ThreeDimensional && (_toolInput & Point) != 0)
+            help += $" 落点平面：{Document.State.WorkPlane}，偏移 {Document.State.WorkPlaneOffset:G5}。";
         if (_toolBannerText is not null) _toolBannerText.Text = $"{tool.Name} · {help}{progress}";
         if (_finishTool is not null)
         {
@@ -310,7 +346,7 @@ public sealed partial class GeometryWorkbenchWindow
             void UpdateEnabled() => dialog.IsPrimaryButtonEnabled = double.IsFinite(box.Value)
                 && box.Value >= input.Minimum && box.Value <= input.Maximum
                 && (!input.Integer || box.Value == Math.Truncate(box.Value))
-                && (tool.Command != "Dilate" || box.Value != 0);
+                && (!(input.Nonzero || tool.Command == "Dilate") || box.Value != 0);
             box.ValueChanged += (_, _) => UpdateEnabled();
             dialog.PrimaryButtonClick += (_, args) =>
             {
@@ -390,6 +426,8 @@ public sealed partial class GeometryWorkbenchWindow
             "Distance" when command.StartsWith("Perimeter(", StringComparison.Ordinal) => Measurement(command, args, "周长"),
             "Distance" => Measurement(command, args, "距离"),
             "Area" => Measurement(command, args, "面积"),
+            "Volume" => Measurement(command, args, "体积"),
+            "SurfaceArea" => Measurement(command, args, "表面积"),
             "Slope" => Measurement(command, args, "斜率"),
             "Segment" when number.HasValue => $"Segment({args[0]},{AddOutput($"PointOnObject(Circle({args[0]},{args[1]}),0)", point: true)})",
             _ => command,

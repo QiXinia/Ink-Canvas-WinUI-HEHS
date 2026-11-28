@@ -6,6 +6,7 @@ public sealed partial class PdfWindow
 
     private void ReleaseInactiveRendering()
     {
+        EndDragScroll();
         StopScrollMotion();
         ReleaseNavigationPicture();
         _renderCancellation?.Cancel();
@@ -25,6 +26,7 @@ public sealed partial class PdfWindow
         if (_closed) return;
         _ink.ResumeRendering();
         _paper.Invalidate();
+        QueueViewportUpdate();
         QueuePageRendering();
         RefreshThumbnails();
         QueueOrganizerThumbnails();

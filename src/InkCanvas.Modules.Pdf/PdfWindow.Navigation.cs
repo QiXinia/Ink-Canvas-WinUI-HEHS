@@ -13,24 +13,38 @@ public sealed partial class PdfWindow
     private readonly PdfScrollInertia _scrollInertia = new();
     private Vector2? _wheelTarget;
     private bool _scrollRendering, _touchNavigating, _touchZoomed;
+    private bool IsNavigating => Controller.IsViewManipulating || _scrollRendering || _readerTouchActive || _dragScrollMoving;
     private float _touchStartScale;
     private double _scrollFrame;
     private static double NavigationTime => Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
     private const float DocumentBottomPadding = 84;
-    private PdfScrollBounds ScrollBounds
-    {
-        get
-        {
-            float scale = MathF.Sqrt(MathF.Abs(DocumentView.GetDeterminant()));
-            return PdfScrollBounds.Create(new(_layout.Width, _layout.Height + DocumentBottomPadding / scale), ViewportSize, scale);
-        }
-    }
+    private PdfScrollBounds ScrollBounds => GetScrollBounds(MathF.Sqrt(MathF.Abs(DocumentView.GetDeterminant())));
+
+    private PdfScrollBounds GetScrollBounds(float scale)
+        => PdfScrollBounds.Create(new(_layout.Width, _layout.Height + _spacingPreviewRowGrowth + DocumentBottomPadding / scale), ViewportSize, scale);
 
     private void ConfigureNavigation()
     {
+        ConfigureDragScroll();
+        _ink.RedirectTouchInput = RedirectReaderTouch;
         _ink.InputCanceled += () => { _touchNavigating = false; StopScrollMotion(); };
         _ink.InputEnded += NavigationInputEnded;
-        AppWindow.Changed += (_, args) => { if (args.DidVisibilityChange && !AppWindow.IsVisible) StopScrollMotion(); };
+        _ink.InputStarted += sample =>
+        {
+            if (Controller.IsRegionSelectionPointer(sample.Id))
+                _dragScroll = new(DragScrollTool.InkSelection, sample.Id, _pageIndex, new(sample.X, sample.Y), sample.Kind == OverlayPointerKind.Touch);
+        };
+        _ink.InputMoved += sample =>
+        {
+            if (_dragScroll?.Tool == DragScrollTool.InkSelection) TrackDragScroll(sample.Id, new(sample.X, sample.Y));
+        };
+        _ink.InputStopped += (pointerId, canceled) => EndDragScroll(pointerId, applyWheel: !canceled);
+        AppWindow.Changed += (_, args) =>
+        {
+            if (!args.DidVisibilityChange || AppWindow.IsVisible) return;
+            EndDragScroll();
+            StopScrollMotion();
+        };
     }
 
     internal void NavigationInputStarting(OverlayPointer sample)
@@ -58,6 +72,7 @@ public sealed partial class PdfWindow
 
     internal void NavigationInputEnded()
     {
+        EndDragScroll();
         if (Controller.AdvancedSelection is not null) return;
         NormalizeCrossPageInk();
         UpdateActivePage();
@@ -70,6 +85,7 @@ public sealed partial class PdfWindow
     internal void SmoothScrollBy(Vector2 delta)
     {
         if (Controller.HasActiveInteraction) return;
+        StopReaderTouch();
         StopPictureMotion();
         _scrollInertia.Stop();
         _fitMode = FitMode.Free;
@@ -87,6 +103,7 @@ public sealed partial class PdfWindow
 
     private void StopScrollMotion()
     {
+        StopReaderTouch();
         if (_scrollRendering && !_closed && !Controller.HasActiveInteraction)
         {
             // Catch up to the visible compositor position before a new finger takes over.
@@ -98,6 +115,7 @@ public sealed partial class PdfWindow
         if (!_scrollRendering) return;
         CompositionTarget.Rendering -= RenderScrollMotion;
         _scrollRendering = false;
+        QueueViewportUpdate();
     }
 
     private void RenderScrollMotion(object sender, object args)

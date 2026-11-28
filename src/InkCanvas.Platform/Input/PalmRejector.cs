@@ -31,10 +31,10 @@ public sealed class PalmRejector
 
     public IReadOnlyCollection<uint> ActivePalms => _palms;
 
-    public void OnDown(in OverlayPointer p)
+    public TouchDecision OnDown(in OverlayPointer p, bool isDrawingShape = false)
     {
         if (p.Kind == OverlayPointerKind.Pen) _activePens[p.Id] = p.InputSurface;
-        else if (p.Kind == OverlayPointerKind.Touch && IsPalmContact(p)) _palms.Add(p.Id);
+        return OnMove(p, isDrawingShape);
     }
 
     public void OnUp(in OverlayPointer p)
@@ -43,21 +43,22 @@ public sealed class PalmRejector
         _palms.Remove(p.Id);
     }
 
-    public void OnMove(in OverlayPointer p)
+    public TouchDecision OnMove(in OverlayPointer p, bool isDrawingShape = false)
     {
-        if (p.Kind == OverlayPointerKind.Touch && IsPalmContact(p)) _palms.Add(p.Id);
+        if (p.Kind != OverlayPointerKind.Touch) return new(TouchIntent.Draw, 0);
+        var decision = ClassifyPalm(p, isDrawingShape);
+        if (decision.Intent is TouchIntent.EraseByPoint or TouchIntent.EraseByStroke) _palms.Add(p.Id);
+        return decision;
     }
 
     public bool IsPalmContact(in OverlayPointer p)
-        => MathF.Max(p.ContactWidth, p.ContactHeight) >= PalmContactThreshold;
+        => ClassifyPalm(p).Intent is TouchIntent.EraseByPoint or TouchIntent.EraseByStroke;
 
     /// <summary>
     /// Advanced settings driving the 1:1 special-screen classification. When null, the simple
     /// <see cref="PalmContactThreshold"/> behaviour above is used instead.
     /// </summary>
     public AdvancedSettings Advanced { get; set; }
-
-    // Read-only fallback so ClassifyContact does not allocate a settings object per contact.
     private static readonly AdvancedSettings DefaultAdvanced = new();
 
     /// <summary>Original <c>Settings.Startup.IsEnableNibMode</c>.</summary>
@@ -74,13 +75,22 @@ public sealed class PalmRejector
     /// 1:1 touch classification including QuadIR contact measurement and the special-screen
     /// multiplier. <b>未验证</b>：按要求跳过行为验证，需在真实红外屏上复核。
     /// </summary>
-    public TouchDecision ClassifyContact(in OverlayPointer p)
+    public TouchDecision ClassifyContact(in OverlayPointer p, bool isDrawingShape = false)
     {
         var advanced = Advanced ?? DefaultAdvanced;
-        double width = TouchContactClassifier.MeasureContactWidth(
-            p.ContactWidth, p.ContactHeight, advanced.IsQuadIR);
+        double width = TouchContactClassifier.MeasureContactWidth(p.ContactWidth, p.ContactHeight, advanced.IsQuadIR);
         return TouchContactClassifier.Classify(width, advanced, NibMode,
-            ForceEraser, isDrawingShape: false, ForcePointEraser, PptGestureEligible);
+            ForceEraser, isDrawingShape, ForcePointEraser, PptGestureEligible);
+    }
+
+    public TouchDecision ClassifyPalm(in OverlayPointer p, bool isDrawingShape = false)
+    {
+        float shorter = MathF.Min(p.ContactWidth, p.ContactHeight);
+        float longer = MathF.Max(p.ContactWidth, p.ContactHeight);
+        if (!float.IsFinite(longer) || shorter <= 0 || longer > shorter * 3.5f) return new(TouchIntent.Draw, 0);
+        if (Advanced is null)
+            return longer >= PalmContactThreshold ? new(TouchIntent.EraseByPoint, 0) : new(TouchIntent.Draw, 0);
+        return ClassifyContact(p, isDrawingShape);
     }
 
     /// <summary>True when this contact should be allowed to draw.</summary>

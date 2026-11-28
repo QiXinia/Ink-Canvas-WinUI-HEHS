@@ -19,7 +19,7 @@ namespace InkCanvas.Modules.AnalyticGeometry;
 public sealed class ConstructionView : UserControl, IDisposable
 {
     private sealed record Drawing(ConstructionObject Object, GeometryValue Value, CanvasGeometry Lines,
-        CanvasGeometry Fill, Vector2[] Points, Windows.Foundation.Rect? HitBounds);
+        CanvasGeometry Fill, Vector2[] Points, Windows.Foundation.Rect? HitBounds, Windows.Foundation.Rect? FillBounds);
     private readonly CanvasControl _canvas = new() { ClearColor = Microsoft.UI.Colors.White };
     private readonly Canvas _widgets = new();
     private readonly Dictionary<string, FrameworkElement> _controls = new();
@@ -72,6 +72,13 @@ public sealed class ConstructionView : UserControl, IDisposable
         _canvas.Invalidate();
     }
     public bool MoveAlongZAxis { get; set; }
+    private GeoVector WorkPlaneNormal => NormalTo(_state.WorkPlane);
+    internal static GeoVector NormalTo(GeometryWorkPlane plane) => plane switch
+    {
+        GeometryWorkPlane.XZ => new(0, 1, 0),
+        GeometryWorkPlane.YZ => new(1, 0, 0),
+        _ => new(0, 0, 1),
+    };
     internal event Action<GeoVector, ObjectPick> Clicked;
     internal event Action<Vector2> GraphicsContextRequested;
     internal Func<GeoVector, GeometryValue> ToolPreview { get; set; }
@@ -111,7 +118,7 @@ public sealed class ConstructionView : UserControl, IDisposable
             double scale = Math.Clamp(args.Delta.Scale, .5, 2);
             var delta = args.Delta.Translation;
             if (_state.ThreeDimensional && Math.Abs(scale - 1) < .001)
-                SetView(_state with { Yaw = _state.Yaw + delta.X * .008, Pitch = Math.Clamp(_state.Pitch + delta.Y * .008, -1.5, 1.5) });
+                SetView(_state with { Yaw = _state.Yaw + delta.X * .008, Pitch = Math.Clamp(_state.Pitch + delta.Y * .008, -Math.PI / 2, Math.PI / 2) });
             else
             {
                 double units = Math.Max((_state.XMax - _state.XMin) / ActualWidth, (_state.YMax - _state.YMin) / ActualHeight);
@@ -445,13 +452,25 @@ public sealed class ConstructionView : UserControl, IDisposable
         try
         {
             GeoVector position;
-            if (_state.ThreeDimensional && MoveAlongZAxis)
+            var attached = _draggingPath is null ? null : _evaluation.Values.GetValueOrDefault(_dragging)?.AttachmentTarget;
+            if (_state.ThreeDimensional && attached is not null && _draggingInRegion
+                && TryRegionPosition(screen, attached, out var spatialRegion))
+                position = spatialRegion;
+            else if (_state.ThreeDimensional && attached is not null && !_draggingInRegion
+                && _projection.TryPickPath(screen, attached, out var spatialPath))
+                position = spatialPath;
+            else if (_state.ThreeDimensional && MoveAlongZAxis)
             {
-                var axis = _projection.Project(_dragOrigin + new GeoVector(0, 0, 1)) - _projection.Project(_dragOrigin);
-                double dz = Vector2.Dot(screen - _pressed, axis) / Math.Max(.01f, axis.LengthSquared());
-                position = _dragOrigin + new GeoVector(0, 0, dz);
+                var axis = _projection.Project(_dragOrigin + WorkPlaneNormal) - _projection.Project(_dragOrigin);
+                double offset = Vector2.Dot(screen - _pressed, axis) / Math.Max(.01f, axis.LengthSquared());
+                position = _dragOrigin + WorkPlaneNormal * offset;
             }
-            else position = _dragOrigin + _projection.Unproject(screen, _dragOrigin.Z) - _projection.Unproject(_pressed, _dragOrigin.Z);
+            else if (!_state.ThreeDimensional)
+                position = _dragOrigin + _projection.Unproject(screen) - _projection.Unproject(_pressed);
+            else if (_projection.TryUnprojectOnPlane(screen, _dragOrigin, WorkPlaneNormal, out var next)
+                && _projection.TryUnprojectOnPlane(_pressed, _dragOrigin, WorkPlaneNormal, out var start))
+                position = _dragOrigin + next - start;
+            else return;
             QueuePointMove(_dragging, position);
         }
         catch (InvalidOperationException) { }
@@ -478,7 +497,7 @@ public sealed class ConstructionView : UserControl, IDisposable
                     var hit = clickedPoint is null
                         ? PickObject(point)
                         : new ObjectPick(clickedPoint, _evaluation.Values[clickedPoint]);
-                    Clicked?.Invoke(_projection.Unproject(point), hit);
+                    Clicked?.Invoke(PositionAt(point, hit), hit);
                 }
             }
             catch (InvalidOperationException) { }
@@ -563,12 +582,24 @@ public sealed class ConstructionView : UserControl, IDisposable
     internal void PickConstructionAt(Vector2 point)
     {
         if (_evaluation is null || _projection is null) return;
-        var hit = PickObject(point, AcceptToolObject) ?? FindRegions(point, AcceptToolObject).FirstOrDefault();
-        Clicked?.Invoke(Unproject(point), hit);
+        var hit = PickObject(point, AcceptToolObject);
+        Clicked?.Invoke(PositionAt(point, hit), hit);
     }
 
     internal Vector2 Project(GeoVector position) => _projection.Project(position);
-    internal GeoVector Unproject(Vector2 position) => _projection.Unproject(position);
+    internal GeoVector PositionAt(Vector2 pixel, ObjectPick pick = null)
+    {
+        if (!_state.ThreeDimensional) return _projection.Unproject(pixel);
+        if (pick?.Value.Kind == GeometryKind.Point) return pick.Value.Origin;
+        if (pick is not null)
+        {
+            if (pick.Inside && TryRegionPosition(pixel, pick.Value, out var region)) return region;
+            if (_projection.TryPickPath(pixel, pick.Value, out var path)) return path;
+        }
+        if (_projection.TryUnprojectOnPlane(pixel, WorkPlaneNormal * _state.WorkPlaneOffset, WorkPlaneNormal, out var projected))
+            return projected;
+        return new(double.NaN, double.NaN, double.NaN);
+    }
 
     internal Vector2 ContextPosition(string label)
     {
@@ -589,17 +620,21 @@ public sealed class ConstructionView : UserControl, IDisposable
     internal ObjectPick PickObject(Vector2 point, Func<ObjectPick, bool> accepts = null, bool includePoints = true)
         => (includePoints ? PickPointAt(point, accepts) : null)
             ?? FindHits(point, points: false, accepts).FirstOrDefault().Object
-            ?? (accepts is null ? FindRegions(point).FirstOrDefault() : null);
+            ?? FindRegions(point, accepts).FirstOrDefault();
 
     internal ObjectPick PickPointAt(Vector2 point, Func<ObjectPick, bool> accepts = null)
     {
         ObjectPick nearest = null;
         float best = float.PositiveInfinity;
+        double depth = double.NegativeInfinity;
         foreach (var hit in FindHits(point, points: true, accepts))
         {
-            if (hit.Distance > best || hit.Distance == best && hit.Object.Label != SelectedLabel) continue;
+            double candidateDepth = _state.ThreeDimensional ? _projection.Depth(hit.Object.Value.Origin) : 0;
+            if (hit.Distance > best || hit.Distance == best && (candidateDepth < depth
+                || candidateDepth == depth && hit.Object.Label != SelectedLabel)) continue;
             nearest = hit.Object;
             best = hit.Distance;
+            depth = candidateDepth;
         }
         return nearest;
     }
@@ -657,6 +692,11 @@ public sealed class ConstructionView : UserControl, IDisposable
     private IEnumerable<ObjectPick> FindRegions(Vector2 point, Func<ObjectPick, bool> accepts = null)
     {
         if (_evaluation is null || _projection is null) yield break;
+        if (_state.ThreeDimensional)
+        {
+            foreach (var hit in FindSpatialRegions(point, accepts).OrderByDescending(hit => hit.Depth)) yield return hit.Pick;
+            yield break;
+        }
         bool cached = !_dirty && !_state.Anaglyph;
         for (int i = (cached ? _drawings.Count : _state.Objects.Count) - 1; i >= 0; i--)
         {
@@ -695,6 +735,32 @@ public sealed class ConstructionView : UserControl, IDisposable
         }
     }
 
+    private IEnumerable<(ObjectPick Pick, double Depth)> FindSpatialRegions(Vector2 point, Func<ObjectPick, bool> accepts)
+    {
+        bool cached = !_dirty && !_state.Anaglyph;
+        var pixel = new Windows.Foundation.Point(point.X, point.Y);
+        for (int index = (cached ? _drawings.Count : _state.Objects.Count) - 1; index >= 0; index--)
+        {
+            var drawing = cached ? _drawings[index] : null;
+            var item = drawing?.Object ?? _state.Objects[index];
+            var value = drawing?.Value ?? _evaluation.Values.GetValueOrDefault(item.Label);
+            if (value is not { Defined: true } || !cached && !_evaluation.IsVisible(item)
+                || accepts is null && item.Opacity <= 0 || value.Faces.Count == 0 && value.Kind != GeometryKind.Circle) continue;
+            var pick = new ObjectPick(item.Label, value, Inside: true);
+            if (accepts is not null && !accepts(pick)) continue;
+            if (drawing?.FillBounds is { } bounds && !bounds.Contains(pixel)) continue;
+            if (drawing?.Fill is { } fill && !fill.FillContainsPoint(point)) continue;
+            if (TryRegionPosition(point, value, out var position)) yield return (pick, _projection.Depth(position));
+        }
+    }
+
+    private bool TryRegionPosition(Vector2 point, GeometryValue value, out GeoVector position)
+    {
+        if (value.Kind == GeometryKind.Circle && _projection.TryUnprojectOnPlane(point, value.Origin, value.Normal, out position))
+            return (position - value.Origin).Length <= value.Radius;
+        return _projection.TryPickFace(point, value.Faces, out position);
+    }
+
     private void Rebuild(CanvasControl sender)
     {
         string camera = $"{ActualWidth},{ActualHeight},{_state.XMin},{_state.XMax},{_state.YMin},{_state.YMax},{_state.Yaw},{_state.Pitch},{_state.ThreeDimensional},{_state.Perspective},{_state.Oblique},{_state.Anaglyph}";
@@ -727,7 +793,7 @@ public sealed class ConstructionView : UserControl, IDisposable
             if (value.Paths.Count == 0 && value.Faces.Count == 0 && value.Kind is not (GeometryKind.Line or GeometryKind.Ray))
             {
                 var points = value.Points.Select(projection.Project).Where(Valid).ToArray();
-                if (points.Length > 0 || value.TextAnchor is not null) drawings.Add(new(item, value, null, null, points, null));
+                if (points.Length > 0 || value.TextAnchor is not null) drawings.Add(new(item, value, null, null, points, null, null));
                 continue;
             }
 
@@ -765,8 +831,9 @@ public sealed class ConstructionView : UserControl, IDisposable
             }
             var lines = hasLines ? CanvasGeometry.CreatePath(lineBuilder) : null;
             var hitBounds = lines?.ComputeStrokeBounds(20);
-            drawings.Add(new(item, value, lines, hasFill ? CanvasGeometry.CreatePath(fillBuilder) : null,
-                value.Points.Select(projection.Project).Where(Valid).ToArray(), hitBounds));
+            var fill = hasFill ? CanvasGeometry.CreatePath(fillBuilder) : null;
+            drawings.Add(new(item, value, lines, fill,
+                value.Points.Select(projection.Project).Where(Valid).ToArray(), hitBounds, projection.IsSpatial ? fill?.ComputeBounds() : null));
         }
         foreach (var drawing in previous.Values) { drawing.Lines?.Dispose(); drawing.Fill?.Dispose(); }
     }
@@ -824,7 +891,8 @@ public sealed class ConstructionView : UserControl, IDisposable
         {
             try
             {
-                if (ToolPreview(Unproject(pointer)) is { } preview)
+                var position = PositionAt(pointer);
+                if (position.Finite && ToolPreview(position) is { } preview)
                 {
                     var ink = Color.FromArgb(152, 34, 105, 222);
                     foreach (var path in _projection.Paths(preview))
@@ -896,19 +964,32 @@ public sealed class ConstructionView : UserControl, IDisposable
 
         if (_state.ThreeDimensional)
         {
+            var u = WorkPlaneNormal.X == 0 ? new GeoVector(1, 0, 0) : new GeoVector(0, 1, 0);
+            var v = WorkPlaneNormal.X == 0 && WorkPlaneNormal.Y == 0 ? new GeoVector(0, 1, 0) : new GeoVector(0, 0, 1);
+            var offset = WorkPlaneNormal * _state.WorkPlaneOffset;
+            double spacing = ConstructionTypography.TickStep((_state.XMax - _state.XMin) / 2);
+            double extent = 10 * spacing;
             if (_state.Grid)
             for (int i = -10; i <= 10; i++)
             {
                 var c = i % 5 == 0 ? majorGrid : minorGrid;
-                ds.DrawLine(_projection.Project(new(i, -10)), _projection.Project(new(i, 10)), c);
-                ds.DrawLine(_projection.Project(new(-10, i)), _projection.Project(new(10, i)), c);
+                var first = offset + u * (i * spacing);
+                var second = offset + v * (i * spacing);
+                ds.DrawLine(_projection.Project(first - v * extent), _projection.Project(first + v * extent), c);
+                ds.DrawLine(_projection.Project(second - u * extent), _projection.Project(second + u * extent), c);
             }
             if (_state.Axes)
             {
                 var origin = _projection.Project(default);
-                ds.DrawLine(origin, _projection.Project(new(8, 0, 0)), Microsoft.UI.Colors.IndianRed, 1.8f);
-                ds.DrawLine(origin, _projection.Project(new(0, 8, 0)), Microsoft.UI.Colors.SeaGreen, 1.8f);
-                ds.DrawLine(origin, _projection.Project(new(0, 0, 8)), Microsoft.UI.Colors.RoyalBlue, 1.8f);
+                DrawAxis(new(1, 0, 0), "X", Microsoft.UI.Colors.IndianRed);
+                DrawAxis(new(0, 1, 0), "Y", Microsoft.UI.Colors.SeaGreen);
+                DrawAxis(new(0, 0, 1), "Z", Microsoft.UI.Colors.RoyalBlue);
+                void DrawAxis(GeoVector direction, string name, Color color)
+                {
+                    var end = _projection.Project(direction * (8 * spacing));
+                    ds.DrawLine(origin, end, color, 1.8f);
+                    ds.DrawText(name, end + new Vector2(4, -_typography.AxisSize), color, _font);
+                }
             }
             return;
         }

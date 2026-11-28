@@ -8,7 +8,11 @@
 
 输入 `A=(1,2); B=(4,3); s=Segment(A,B); M=Midpoint(A,B)` 创建依赖构造。修改 A 的定义或拖动 A，会更新线段与中点。相同名称重新赋值会更新已有对象。自由点仅包含常量坐标，`P=(a,a^2)` 这样的依赖点通过其参数 a 驱动。
 
-二维视图支持自由点拖动、空白处平移、滚轮与双指缩放。三维视图支持轨道旋转、正交、透视、倾斜投影、红青和红蓝立体显示。三维自由点可在 XY 平面内移动，在“视图”中开启“3D 拖点沿 Z 轴移动”后沿 Z 轴拖动。选择“工具 → 附着 / 脱离”，点击自由点后再点击目标轮廓或支持的区域内部。点击已附着的点可在当前位置解除约束。属性面板也可按名称指定路径，或附着到圆、椭圆、多边形和平面内部。二维坐标轴保持等比例。
+二维视图支持自由点拖动、空白处平移、滚轮与双指缩放。三维视图支持轨道旋转、正交、透视、倾斜投影、红青和红蓝立体显示。选择“工具 → 附着 / 脱离”，点击自由点后再点击目标轮廓或支持的区域内部。点击已附着的点可在当前位置解除约束。属性面板也可按名称指定路径，或附着到圆、椭圆、多边形和平面内部。二维坐标轴保持等比例。
+
+切到「3D → 工具」后，可在视图中点选构造平面、空间圆、球、圆柱、圆锥、立方体、正四面体、棱柱及棱锥。也可生成多面体展开图和旋转曲面，计算截线、体积与表面积，或执行平面对称和绕轴旋转。需要半径、高度或角度时，选完对象后会打开数值输入。
+
+在「视图与网格选项 → 工作平面」选择 XY、XZ 或 YZ 并设置偏移量。例如将 XY 平面偏移 3，点击空白处即可在 z=3 的位置落点。自由点默认沿平行于工作平面的方向拖动，也可启用「沿工作平面法向拖点」。观察方向可切换为斜视、俯视、正视或侧视。工作平面及偏移随 `.icgeo` 保存。
 
 在工作区左侧打开「工具」，可按分类选择作图工具。使用「中点 / 中心」时，可点两个点、线段、圆、椭圆或双曲线。垂直平分线支持点选线段或两个端点，角平分线支持点选两条线或三个点。交点支持依次点选两个对象，也可直接点选交会处。在路径或支持的区域内可直接放置约束点。
 
@@ -51,7 +55,7 @@
 | 微积分图形 | `Root(f)`、`Root(f,1)`、`Root(f,0,2)`、`Derivative(f,2)`、`Extremum(f)`、`InflectionPoint(f)`、`Tangent`、`Normal(f,2)`、`Curvature(f,2)`、`OsculatingCircle(f,2)`、`Length(f,0,3)`、`Integral(f,0,pi)`、`IntegralBetween(f,g,0,3)` |
 | 常微分方程 | `SlopeField(x-y)`、`SolveODE(x-y,0,1,6)`，数值解采用 RK4 |
 | 复数 | `ComplexPoint((2+3*i)^2)`、`Complex(A)`，以及 CAS 的复数计算 |
-| 三维基础 | 三维点、线、向量。`Plane(A,B,C)`、`Plane(A,normalVector)`、`ParallelPlane`、`PerpendicularPlane` |
+| 三维基础 | 三维点、线、向量。`Plane(A,B,C)`、`Plane(A,normalVector)`、`ParallelPlane`、`PerpendicularPlane`、`Rotate(object,angle,axisLine)` |
 | 立体与截线 | `Cube`、`Tetrahedron`、`Octahedron`、`Dodecahedron`、`Icosahedron`、`Sphere`、`Cylinder`、`Cone`、`Prism(polygon,height)`、`Pyramid(polygon,heightOrApex)`、`IntersectPath`、`Volume`、`SurfaceArea` |
 | 空间曲线与曲面 | `Curve(x(t),y(t),z(t),t,min,max)`、`z=sin(x)*cos(y)`、`f(x,y)=sin(x*y)`、`Surface`、`x^2+y^2-z^2=4`、`Revolve(curve,axis,angle)` |
 | 动态构造 | `Sequence((k,sin(k)),k,-8,8,0.5)`、`Zip(k^2,k,{1,2,3})`、`Locus(P,a,-3,3)`、`Envelope(l,a,1,3)`、`Net(solid,a)` |

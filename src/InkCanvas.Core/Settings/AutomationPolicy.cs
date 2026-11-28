@@ -21,9 +21,12 @@ public static class AutomationPolicy
     public static bool ShouldClearOnMouseMode(AutomationSettings automation, PowerPointSettings presentation, bool slideShow)
         => automation.IsAutoClearWhenExitingWritingMode && (!slideShow || !presentation.IsNoClearStrokeOnSelectWhenInPowerPoint);
 
-    public static double CalibrateTouch(double width, double height, bool quadIr)
+    public static double CalibrationMultiplier(IReadOnlyList<double> samples, double targetWidth)
     {
-        double contact = quadIr ? Math.Sqrt(width * height) : width;
-        return double.IsFinite(contact) && contact > 0 ? Math.Clamp(5 / (contact * 1.1), .01, 5) : double.NaN;
+        if (samples.Count == 0 || !double.IsFinite(targetWidth) || targetWidth <= 0) return 1;
+        double sum = 0;
+        for (int i = 0; i < samples.Count; i++) sum += samples[i];
+        double average = sum / samples.Count;
+        return double.IsFinite(average) && average > 0 ? Math.Clamp(targetWidth / average, .1, 5) : 1;
     }
 }

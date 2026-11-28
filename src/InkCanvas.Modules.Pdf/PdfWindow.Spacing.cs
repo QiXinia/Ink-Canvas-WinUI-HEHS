@@ -7,6 +7,7 @@ using InkCanvas.Ink.Rendering;
 using InkCanvas.Pdf;
 using InkCanvas.Platform.Windows;
 using Microsoft.Graphics.Canvas;
+using Microsoft.Graphics.Canvas.Geometry;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -19,7 +20,7 @@ namespace InkCanvas.Modules.Pdf;
 public sealed partial class PdfWindow
 {
     private enum SpacingTool { None, Insert, Guide }
-    private sealed record SpacingDrag(int Page, Vector2 Start, uint Pointer, Guid BandId);
+    private sealed record SpacingDrag(int Page, Vector2 Start, uint Pointer, Guid Id);
     private readonly Dictionary<int, PdfPageSpacing> _pageSpacing = new();
     private readonly Dictionary<int, PdfSpacingLane[]> _spacingLanes = new();
     private readonly Dictionary<int, PdfPageGeometry> _displayGeometry = new();
@@ -35,9 +36,11 @@ public sealed partial class PdfWindow
     private TouchIconButton _spacingButton;
     private SpacingTool _spacingTool;
     private SpacingDrag _spacingDrag;
-    private Vector2 _spacingEnd;
+    private float? _columnGuidePreviewX;
     private PdfPageSpacing _spacingPreview;
+    private float _spacingPreviewRowGrowth;
     private (int Page, Guid Id)? _layoutSelection;
+    private static readonly CanvasStrokeStyle ColumnGuideStroke = new() { DashStyle = CanvasDashStyle.Dash };
 
     private PdfPageSpacing PageSpacing(int page) => _pageSpacing.GetValueOrDefault(page) ?? PdfPageSpacing.Empty;
     private PdfPageGeometry DisplayGeometry(int page) => _displayGeometry.GetValueOrDefault(page) ?? _file.Pages[page];
@@ -79,8 +82,10 @@ public sealed partial class PdfWindow
         {
             var sample = args.GetCurrentPoint(_spacingInput);
             if (_spacingDrag is not null || Controller.HasActiveInteraction
-                || (sample.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Mouse ? !sample.Properties.IsLeftButtonPressed : !sample.IsInContact)
-                || !TryPagePoint(sample.Position, out int page, out var point)) return;
+                || (sample.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Mouse
+                    ? sample.Properties.PointerUpdateKind != Microsoft.UI.Input.PointerUpdateKind.LeftButtonPressed : !sample.IsInContact)) return;
+            StopScrollMotion();
+            if (!TryPagePoint(sample.Position, out int page, out var point)) return;
             if (_pageRotations[page] != 0)
             {
                 SetStatus("请先将此页面旋转回原方向，再编辑空白或分栏辅助线");
@@ -88,37 +93,52 @@ public sealed partial class PdfWindow
             }
             var geometry = _file.Pages[page];
             float zoom = MathF.Sqrt(MathF.Abs(DocumentView.GetDeterminant()));
-            if (point.X < 0 || point.X > geometry.DipWidth || point.Y < 0 || point.Y > DisplayGeometry(page).DipHeight + 14 / zoom) return;
-            StopScrollMotion();
+            float bottomTolerance = _spacingTool == SpacingTool.Insert ? 14 / zoom : 0;
+            if (point.X < 0 || point.X > geometry.DipWidth || point.Y < 0 || point.Y > DisplayGeometry(page).DipHeight + bottomTolerance) return;
             ReleaseNavigationPicture();
             ActivatePage(page, preserveView: true);
             _ink.Focus(FocusState.Programmatic);
             if (!_spacingInput.CapturePointer(args.Pointer)) return;
             _spacingDrag = new(page, point, args.Pointer.PointerId, Guid.NewGuid());
-            _spacingEnd = point;
+            if (_spacingTool == SpacingTool.Insert) BeginDragScroll(DragScrollTool.Spacing, sample, page);
+            UpdateSpacingDrag(_spacingDrag, sample.Position);
             InputBegan?.Invoke();
             args.Handled = true;
         };
         _spacingInput.PointerMoved += (_, args) =>
         {
             if (_spacingDrag is not { } drag || drag.Pointer != args.Pointer.PointerId) return;
-            UpdateSpacingDrag(drag, args.GetCurrentPoint(_spacingInput).Position);
+            var position = args.GetCurrentPoint(_spacingInput).Position;
+            UpdateSpacingDrag(drag, position);
+            TrackDragScroll(drag.Pointer, position);
             args.Handled = true;
         };
         _spacingInput.PointerReleased += (_, args) =>
         {
             if (_spacingDrag is not { } drag || drag.Pointer != args.Pointer.PointerId) return;
+            EndDragScroll(drag.Pointer, applyWheel: true);
             UpdateSpacingDrag(drag, args.GetCurrentPoint(_spacingInput).Position);
+            bool placingGuide = _spacingTool == SpacingTool.Guide;
             var next = _spacingPreview;
-            if (_spacingTool == SpacingTool.Guide && Math.Abs(_spacingEnd.Y - drag.Start.Y) >= 8)
-                next = AddColumnGuide(drag.Page, drag.Start.X);
-            CancelSpacingDrag();
-            if (next is not null) ChangeSpacing(drag.Page, next, _spacingTool == SpacingTool.Insert ? "插入纵向空白" : "添加分栏辅助线");
+            if (placingGuide && _columnGuidePreviewX is { } x)
+            {
+                var spacing = PageSpacing(drag.Page);
+                next = spacing with { Guides = [..spacing.Guides, new(drag.Id, x)] };
+            }
+            CancelSpacingDrag(restoreView: next is null);
+            if (next is not null) ChangeSpacing(drag.Page, next, placingGuide ? "添加分栏辅助线" : "插入纵向空白");
+            else if (placingGuide) SetStatus(PageSpacing(drag.Page).Guides.Length >= PdfPageSpacing.MaximumGuides
+                ? "本页的分栏辅助线已达到上限" : "请与页边和已有分栏线留出间距");
             args.Handled = true;
         };
-        _spacingInput.PointerCanceled += (_, _) => CancelSpacingDrag();
-        _spacingInput.PointerCaptureLost += (_, _) => CancelSpacingDrag();
+        _spacingInput.PointerCanceled += CancelSpacingPointer;
+        _spacingInput.PointerCaptureLost += CancelSpacingPointer;
         _spacingInput.PointerWheelChanged += Wheel;
+    }
+
+    private void CancelSpacingPointer(object sender, PointerRoutedEventArgs args)
+    {
+        if (_spacingDrag?.Pointer == args.Pointer.PointerId) CancelSpacingDrag();
     }
 
     private bool TryPagePoint(Windows.Foundation.Point position, out int page, out Vector2 local)
@@ -150,25 +170,43 @@ public sealed partial class PdfWindow
         ClearSpacingSelection();
         if (tool != SpacingTool.None)
         {
+            CancelRegionSelection();
+            StopScrollMotion();
             Controller.ClearSelection();
             Controller.EndPlayback();
             Controller.Tool = InkTool.Pan;
         }
         _spacingTool = tool;
         _spacingInput.Visibility = tool == SpacingTool.None ? Visibility.Collapsed : Visibility.Visible;
+        if (tool == SpacingTool.None) QueueViewportUpdate();
         _insertSpacingItem.IsChecked = tool == SpacingTool.Insert;
         _guideItem.IsChecked = tool == SpacingTool.Guide;
         _spacingButton.IsSelected = tool != SpacingTool.None;
         if (tool != SpacingTool.None) SetStatus(tool == SpacingTool.Insert
-            ? "从插入位置向下拖动，也可从页面底边拖动" : "沿所需分栏位置拖出竖直辅助线");
+            ? "从插入位置向下拖动。靠近视口底部停留可继续滚动" : "点按页面放置分栏竖线，也可左右拖动后松开确认");
         InvalidateSpacing();
     }
 
     private void UpdateSpacingDrag(SpacingDrag drag, Windows.Foundation.Point position)
     {
         if (!Matrix3x2.Invert(_layout.PageView(drag.Page, DocumentView), out var inverse)) return;
-        _spacingEnd = Vector2.Transform(new((float)position.X, (float)position.Y), inverse);
-        _spacingPreview = _spacingTool == SpacingTool.Insert ? AddBlankBand(drag.Page, drag.Start, _spacingEnd.Y - drag.Start.Y, drag.BandId) : null;
+        var point = Vector2.Transform(new((float)position.X, (float)position.Y), inverse);
+        if (_spacingTool == SpacingTool.Guide)
+        {
+            float? x = CanPlaceColumnGuide(drag.Page, point.X) ? point.X : null;
+            if (_columnGuidePreviewX != x)
+            {
+                _columnGuidePreviewX = x;
+                _paper.Invalidate();
+            }
+            return;
+        }
+        var preview = AddBlankBand(drag.Page, drag.Start, point.Y - drag.Start.Y, drag.Id);
+        if (preview?.Bands[^1] == _spacingPreview?.Bands[^1]) return;
+        _spacingPreview = preview;
+        var row = _layout.SpreadBounds(drag.Page);
+        _spacingPreviewRowGrowth = preview is null ? 0 : MathF.Max(0,
+            _layout[drag.Page].Top + preview.Expand(_file.Pages[drag.Page]).DipHeight - row.Bottom);
         bool drawCommitted = _spacingPreview is null || drag.Page != _pageIndex;
         if (_ink.DrawCommitted != drawCommitted)
         {
@@ -178,12 +216,15 @@ public sealed partial class PdfWindow
         _paper.Invalidate();
     }
 
-    private void CancelSpacingDrag()
+    private void CancelSpacingDrag(bool restoreView = true)
     {
         if (_spacingDrag is null) return;
-        _spacingDrag = null; _spacingPreview = null;
+        EndDragScroll(_spacingDrag.Pointer);
+        _spacingDrag = null; _spacingPreview = null; _columnGuidePreviewX = null;
+        _spacingPreviewRowGrowth = 0;
         _spacingInput.ReleasePointerCaptures();
         _ink.DrawCommitted = true;
+        if (restoreView && !_closed) ClampDocumentView();
         Controller?.NotifyElementsChanged();
         _paper.Invalidate();
     }
@@ -204,12 +245,11 @@ public sealed partial class PdfWindow
         return spacing with { Bands = [..spacing.Bands, band] };
     }
 
-    private PdfPageSpacing AddColumnGuide(int page, float x)
+    private bool CanPlaceColumnGuide(int page, float x)
     {
         var spacing = PageSpacing(page);
-        if (spacing.Guides.Length >= PdfPageSpacing.MaximumGuides || x < 12 || x > _file.Pages[page].DipWidth - 12
-            || spacing.Guides.Any(guide => Math.Abs(guide.X - x) < 12)) return null;
-        return spacing with { Guides = [..spacing.Guides, new(Guid.NewGuid(), x)] };
+        return spacing.Guides.Length < PdfPageSpacing.MaximumGuides && x >= 12 && x <= _file.Pages[page].DipWidth - 12
+            && !spacing.Guides.Any(guide => Math.Abs(guide.X - x) < 12);
     }
 
     internal bool TrySelectSpacing(OverlayPointer sample)
@@ -280,6 +320,7 @@ public sealed partial class PdfWindow
 
         void Apply(PdfPageSpacing spacing, IReadOnlyList<InkStroke> ink)
         {
+            CancelRegionSelection();
             var view = Controller.ViewTransform;
             bool previousRouting = _routingInk;
             _routingInk = true;
@@ -318,10 +359,8 @@ public sealed partial class PdfWindow
     private (int Page, float RowBottom, float Change) SpacingPreviewLayout()
     {
         if (_spacingDrag is not { } drag || _spacingPreview is null) return (-1, float.MaxValue, 0);
-        var geometry = _file.Pages[drag.Page];
         var row = _layout.SpreadBounds(drag.Page);
-        float height = _spacingPreview.Expand(geometry).DipHeight;
-        return (drag.Page, row.Bottom, MathF.Max(0, _layout[drag.Page].Top + height - row.Bottom));
+        return (drag.Page, row.Bottom, _spacingPreviewRowGrowth);
     }
 
     internal static void DrawSpacingBitmap(CanvasDrawingSession draw, CanvasBitmap bitmap, Rect bitmapExtent,
@@ -387,22 +426,25 @@ public sealed partial class PdfWindow
     private void DrawSpacingMarks(CanvasDrawingSession draw, int page, float deviceWidth, IReadOnlyList<PdfSpacingLane> lanes)
     {
         bool editing = _spacingTool != SpacingTool.None || Controller.Tool == InkTool.Select;
-        if (!editing) return;
+        if (!editing && Controller.Tool == InkTool.Pan) return;
         var blue = Windows.UI.Color.FromArgb(220, 57, 108, 216);
         var tint = Windows.UI.Color.FromArgb(30, 57, 108, 216);
         var selected = _layoutSelection?.Page == page ? _layoutSelection.Value.Id : Guid.Empty;
         var spacing = PageSpacing(page);
         float bottom = DisplayGeometry(page).DipHeight;
-        foreach (var guide in spacing.Guides)
-            draw.DrawLine(guide.X, 0, guide.X, bottom, blue, deviceWidth * (selected == guide.Id ? 3 : 1));
-        if (_spacingDrag?.Page == page && _spacingTool == SpacingTool.Guide)
-            draw.DrawLine(_spacingDrag.Start.X, 0, _spacingDrag.Start.X, bottom, blue, deviceWidth * 2);
-        foreach (var lane in lanes)
-        foreach (var (band, top) in lane.PlacedBands())
+        if (editing)
         {
-            var area = new Rect(lane.Left, top, lane.Right - lane.Left, band.Height);
-            draw.FillRectangle(area, tint);
-            draw.DrawRectangle(area, blue, deviceWidth * (selected == band.Id ? 2 : 1));
+            foreach (var lane in lanes)
+            foreach (var (band, top) in lane.PlacedBands())
+            {
+                var area = new Rect(lane.Left, top, lane.Right - lane.Left, band.Height);
+                draw.FillRectangle(area, tint);
+                draw.DrawRectangle(area, blue, deviceWidth * (selected == band.Id ? 2 : 1));
+            }
         }
+        foreach (var guide in spacing.Guides)
+            draw.DrawLine(guide.X, 0, guide.X, bottom, blue, deviceWidth * (selected == guide.Id ? 3 : 1.5f), ColumnGuideStroke);
+        if (_spacingDrag?.Page == page && _columnGuidePreviewX is { } x)
+            draw.DrawLine(x, 0, x, bottom, blue, deviceWidth * 2);
     }
 }

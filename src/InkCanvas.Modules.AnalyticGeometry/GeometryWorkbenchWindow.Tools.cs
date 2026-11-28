@@ -13,10 +13,10 @@ namespace InkCanvas.Modules.AnalyticGeometry;
 public sealed partial class GeometryWorkbenchWindow
 {
     private const string AttachDetachTool = "AttachDetachPoint";
-    private sealed record NumberInput(string Name, double Default, double Minimum, double Maximum, bool Integer = false);
+    private sealed record NumberInput(string Name, double Default, double Minimum, double Maximum, bool Integer = false, bool Nonzero = false);
     private sealed record ToolRecipe(GeometryToolInput[] Picks, string Format = null, NumberInput Number = null);
     private sealed record DrawingTool(string Category, string Name, string Command, string Help, string Icon, int GeoGebraMode,
-        ToolRecipe[] Recipes, int MinimumPoints = 0, bool CloseAtFirst = false);
+        ToolRecipe[] Recipes, int MinimumPoints = 0, bool CloseAtFirst = false, bool Spatial = false);
 
     private static readonly NumberInput PositiveLength = new("长度", 3, 1e-8, 1e6);
     private static readonly NumberInput Radius = new("半径", 3, 1e-8, 1e6);
@@ -25,6 +25,9 @@ public sealed partial class GeometryWorkbenchWindow
     private static ToolRecipe Pick(params GeometryToolInput[] picks) => new(picks);
     private static DrawingTool PointsTool(string category, string name, string command, string help, string icon, int mode, int count)
         => new(category, name, command, help, icon, mode, [Pick(Enumerable.Repeat(Point, count).ToArray())]);
+
+    private static DrawingTool SpatialTool(string category, string name, string command, string help, string icon, int mode,
+        params ToolRecipe[] recipes) => new(category, name, command, help, icon, mode, recipes, Spatial: true);
 
     private static readonly DrawingTool[] DrawingTools =
     [
@@ -103,28 +106,72 @@ public sealed partial class GeometryWorkbenchWindow
         new("变换", "位似", "Dilate", "选择对象与位似中心，再输入比例。", "polygon", 33,
             [new([Transformable, Point], "Dilate({0},{2},{1})", new("比例（非零）", 2, -1e6, 1e6))]),
 
-        PointsTool("空间构造", "三点平面", "Plane", "依次选择三个空间点。空间坐标可在输入栏中指定。", "plane", 510, 3),
+        SpatialTool("空间平面与曲线", "三点平面", "Plane", "依次选择三个不共线的空间点。", "plane", 510, Pick(Point, Point, Point)),
+        SpatialTool("空间平面与曲线", "构造平面", "Plane", "选择一个多边形、圆，或选择两条共面直线，或选择点与直线。", "plane", 511,
+            Pick(PolygonRegion | Circle), Pick(InfiniteLine, InfiniteLine), Pick(Point, Linear), new([Linear, Point], "Plane({1},{0})")),
+        SpatialTool("空间平面与曲线", "平行平面", "ParallelPlane", "选择一个点和一个平面，顺序不限。", "plane", 513,
+            Pick(Point, Plane), new([Plane, Point], "ParallelPlane({1},{0})")),
+        SpatialTool("空间平面与曲线", "垂直平面", "PerpendicularPlane", "选择一个点和一个方向，顺序不限。", "plane", 512,
+            Pick(Point, Linear | Vector), new([Linear | Vector, Point], "PerpendicularPlane({1},{0})")),
+        SpatialTool("空间平面与曲线", "空间垂线", "Perpendicular", "选择一个点，再选择直线或平面。", "perpbisector", 514,
+            Pick(Point, Plane), new([Point, Linear], "Perpendicular({0},{1},space)")),
+        SpatialTool("空间平面与曲线", "空间圆", "Circle", "依次选择圆心和方向，随后输入半径。方向可由平面法线、直线或向量给出。", "circle", 550,
+            new ToolRecipe([Point, Plane | Linear | Vector], "Circle({0},{2},{1})", Radius)),
+        SpatialTool("空间平面与曲线", "轴线圆", "Circle", "先选择圆轴，再选择圆上一点。", "circle", 551, Pick(InfiniteLine, Point)),
+        SpatialTool("空间平面与曲线", "空间相交", "Intersect", "选择两个平面、直线和平面，或平面和曲面。", "intersect", 69,
+            Pick(Plane, Plane | Linear | Solid | Surface | PolygonRegion), Pick(Linear | Solid | Surface | PolygonRegion, Plane),
+            Pick(Solid | Surface, Solid | Surface)),
+
+        SpatialTool("立体与截面", "球（两点）", "Sphere", "依次选择球心和球面上一点。", "sphere", 521, Pick(Point, Point)),
+        SpatialTool("立体与截面", "定半径球", "Sphere", "选择球心后输入半径。", "sphere", 520, new ToolRecipe([Point], Number: Radius)),
+        SpatialTool("立体与截面", "圆柱", "Cylinder", "依次选择两个底面中心，再输入半径。", "cylinder", 523, new ToolRecipe([Point, Point], Number: Radius)),
+        SpatialTool("立体与截面", "圆锥", "Cone", "依次选择底面中心和顶点，再输入底面半径。", "cone", 522, new ToolRecipe([Point, Point], Number: Radius)),
+        SpatialTool("立体与截面", "立方体", "Cube", "选择一个正方形底面，或选择一条边的两个端点。", "solid", 536,
+            Pick(PolygonRegion), new([Point, Point], "GgbRegularSolid(\"Cube\",{0},{1})")),
+        SpatialTool("立体与截面", "正四面体", "GgbRegularSolid", "选择正三角形底面，或选择一条边的两个端点。", "pyramid", 537,
+            new([PolygonRegion], "GgbRegularSolid(\"Tetrahedron\",{0})"), new([Point, Point], "GgbRegularSolid(\"Tetrahedron\",{0},{1})")),
+        SpatialTool("立体与截面", "棱柱", "Prism", "选择底面多边形，再选择顶面的对应首顶点。", "solid", 531, Pick(PolygonRegion, Point)),
+        SpatialTool("立体与截面", "棱锥", "Pyramid", "选择底面多边形，再选择顶点。", "pyramid", 533, Pick(PolygonRegion, Point)),
+        SpatialTool("立体与截面", "按高度拉伸", "Prism", "选择底面多边形并输入有符号的高度。", "solid", 532,
+            new ToolRecipe([PolygonRegion], Number: new("高度（可为负）", 3, -1e6, 1e6, Nonzero: true))),
+        SpatialTool("立体与截面", "按高度作锥", "Pyramid", "选择底面多边形并输入有符号的高度。", "pyramid", 534,
+            new ToolRecipe([PolygonRegion], Number: new("高度（可为负）", 3, -1e6, 1e6, Nonzero: true))),
+        SpatialTool("立体与截面", "多面体展开图", "Net", "选择多面体并输入展开比例，1 为完全展开。", "solid", 535,
+            new ToolRecipe([Solid], Number: new("展开比例", 1, 0, 1))),
+        SpatialTool("立体与截面", "旋转曲面", "Revolve", "选择曲线与旋转轴，再输入旋转角度。", "curve", 538,
+            new ToolRecipe([Curve | Function | Segment, InfiniteLine], "Revolve({0},{1},{2}*pi/180)", Degrees)),
+        SpatialTool("空间度量与变换", "体积", "Volume", "选择一个立体。", "measure", 560, Pick(Solid)),
+        SpatialTool("空间度量与变换", "表面积", "SurfaceArea", "选择立体或曲面。", "measure", 49, Pick(Solid | Surface)),
+        SpatialTool("空间度量与变换", "平面对称", "Reflect", "选择要变换的对象，再选择对称平面。", "reflect", 571, Pick(Transformable, Plane)),
+        SpatialTool("空间度量与变换", "绕直线旋转", "Rotate", "选择要变换的对象、旋转轴和旋转角度。", "reflect", 570,
+            new ToolRecipe([Transformable, Linear], "Rotate({0},{2}*pi/180,{1})", Degrees)),
     ];
 
     private readonly List<TouchIconButton> _toolButtons = new();
+    private readonly List<UIElement> _spatialToolGroups = new();
+    private bool? _spatialToolsVisible;
     private int _activeToolIndex;
 
     private FrameworkElement BuildToolsPanel()
     {
         var panel = new StackPanel { Spacing = 14, Padding = new Thickness(12, 8, 12, 16) };
         _toolButtons.Clear();
+        _spatialToolGroups.Clear();
+        _spatialToolsVisible = null;
         for (int i = 0; i < DrawingTools.Length; i++) _toolButtons.Add(null);
 
-        foreach (var group in DrawingTools.Select((tool, index) => (tool, index)).GroupBy(item => item.tool.Category))
+        var groups = DrawingTools.Select((tool, index) => (tool, index)).GroupBy(item => item.tool.Category);
+        foreach (var group in groups.OrderBy(group => group.Key == "点与基本绘图" ? 0 : group.First().tool.Spatial ? 1 : 2))
         {
-            panel.Children.Add(new TextBlock
+            var heading = new TextBlock
             {
                 Text = group.Key,
                 FontSize = 13,
                 FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
                 Opacity = 0.72,
                 Margin = new Thickness(2, 2, 0, 0),
-            });
+            };
+            panel.Children.Add(heading);
 
             var grid = new Grid { ColumnSpacing = 6, RowSpacing = 6 };
             const int columns = 3;
@@ -157,16 +204,33 @@ public sealed partial class GeometryWorkbenchWindow
                 _toolButtons[toolIndex] = button;
             }
             panel.Children.Add(grid);
+            if (items[0].tool.Spatial)
+            {
+                _spatialToolGroups.Add(heading);
+                _spatialToolGroups.Add(grid);
+            }
         }
 
+        UpdateSpatialTools();
         SelectTool(0);
         return new ScrollViewer { Content = panel, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+    }
+
+    private void UpdateSpatialTools()
+    {
+        bool spatial = Document.State.ThreeDimensional;
+        if (_spatialToolsVisible == spatial) return;
+        _spatialToolsVisible = spatial;
+        foreach (var group in _spatialToolGroups) group.Visibility = spatial ? Visibility.Visible : Visibility.Collapsed;
+        if (!spatial && DrawingTools[_activeToolIndex].Spatial) SelectTool(0);
+        else if (_activeToolIndex > 0) ClearToolSelection();
     }
 
     private void SelectTool(int index)
     {
         int previous = _activeToolIndex;
         _activeToolIndex = Math.Clamp(index, 0, DrawingTools.Length - 1);
+        if (DrawingTools[_activeToolIndex].Spatial && !Document.State.ThreeDimensional) _activeToolIndex = 0;
         _view.ConstructionToolActive = _activeToolIndex > 0;
         _view.AcceptToolObject = _view.ConstructionToolActive ? AcceptToolObject : null;
         ClearToolSelection();
@@ -275,6 +339,33 @@ public sealed partial class GeometryWorkbenchWindow
                     StrokeThickness = 1.6,
                 });
                 Dot(8, 7); Dot(24, 7); Dot(4, 21);
+                break;
+            case "solid":
+                Seg(5, 10, 16, 10); Seg(16, 10, 16, 24); Seg(16, 24, 5, 24); Seg(5, 24, 5, 10);
+                Seg(5, 10, 12, 4); Seg(12, 4, 23, 4); Seg(23, 4, 23, 18);
+                Seg(16, 10, 23, 4, accent); Seg(16, 24, 23, 18, accent);
+                break;
+            case "pyramid":
+                Seg(14, 4, 4, 20); Seg(14, 4, 17, 25, accent); Seg(14, 4, 24, 18);
+                Seg(4, 20, 17, 25); Seg(17, 25, 24, 18); Seg(24, 18, 4, 20);
+                break;
+            case "sphere":
+                var outline = new Ellipse { Width = 22, Height = 22, Stroke = line, StrokeThickness = 1.6 };
+                var equator = new Ellipse { Width = 22, Height = 9, Stroke = accent, StrokeThickness = 1.4 };
+                Canvas.SetLeft(outline, 3); Canvas.SetTop(outline, 3); canvas.Children.Add(outline);
+                Canvas.SetLeft(equator, 3); Canvas.SetTop(equator, 9.5); canvas.Children.Add(equator);
+                break;
+            case "cylinder":
+            case "cone":
+                var baseRim = new Ellipse { Width = 20, Height = 8, Stroke = accent, StrokeThickness = 1.6 };
+                Canvas.SetLeft(baseRim, 4); Canvas.SetTop(baseRim, 17); canvas.Children.Add(baseRim);
+                if (kind == "cylinder")
+                {
+                    var topRim = new Ellipse { Width = 20, Height = 8, Stroke = line, StrokeThickness = 1.6 };
+                    Canvas.SetLeft(topRim, 4); Canvas.SetTop(topRim, 3); canvas.Children.Add(topRim);
+                    Seg(4, 7, 4, 21); Seg(24, 7, 24, 21);
+                }
+                else { Seg(14, 3, 4, 21); Seg(14, 3, 24, 21); }
                 break;
             default:
                 var arc = new Ellipse { Width = 18, Height = 18, Stroke = accent, StrokeThickness = 1.8 };

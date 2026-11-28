@@ -110,6 +110,7 @@ public sealed class AppServices : IDisposable
         if (library is not null) Modules.RegisterPackage("inkcanvas.library", "文稿库", ExtensionInstalls.ModuleManifest(AppContext.BaseDirectory, "inkcanvas.library"));
         Modules.RegisterPackage("inkcanvas.screen-tracking", "屏幕内容跟随", ExtensionInstalls.ModuleManifest(AppContext.BaseDirectory, "inkcanvas.screen-tracking"));
         if (documents is not null) Modules.RegisterPackage("inkcanvas.pdf", "PDF 阅读与批注", ExtensionInstalls.ModuleManifest(AppContext.BaseDirectory, "inkcanvas.pdf"));
+        if (documents is not null) Modules.RegisterPackage("inkcanvas.infinite-board", "无边画布", ExtensionInstalls.ModuleManifest(AppContext.BaseDirectory, "inkcanvas.infinite-board"));
         if (canvasTools is not null) Modules.RegisterPackage("inkcanvas.analytic-geometry", "解析几何", ExtensionInstalls.ModuleManifest(AppContext.BaseDirectory, "inkcanvas.analytic-geometry"));
         if (canvasTools is not null) Modules.RegisterPackage("inkcanvas.ink-layers", "书写图层", ExtensionInstalls.ModuleManifest(AppContext.BaseDirectory, "inkcanvas.ink-layers"));
         Modules.RegisterPackage("inkcanvas.shape-expansion", "图形拓展包", ExtensionInstalls.ModuleManifest(AppContext.BaseDirectory, "inkcanvas.shape-expansion"));
@@ -189,6 +190,7 @@ public sealed class AppServices : IDisposable
     {
         controller.GetPolygonExtension = _getPolygonExtension;
         controller.SelectionMode = Enum.IsDefined(Settings.Canvas.SelectionMode) ? Settings.Canvas.SelectionMode : Core.Selection.InkSelectionMode.Rectangle;
+        controller.RequireFullRegionSelection = Settings.Canvas.RequireFullRegionSelection;
         var taper = OriginalMenuCatalog.ToTaperKind(Settings.Canvas.InkStyle);
         controller.ConfigurePenWidths((float)Math.Clamp(Settings.Canvas.InkWidth, .5, 60),
             (float)Math.Clamp(Settings.Canvas.HighlighterWidth ?? Settings.Canvas.InkWidth, .5, 60));
@@ -207,9 +209,7 @@ public sealed class AppServices : IDisposable
         controller.CurrentAttributes.HighlighterAlpha = (byte)Math.Clamp(Settings.Canvas.InkAlpha, 0, 255);
         controller.ShowPenCursor = Settings.Canvas.IsShowCursor;
         controller.EraserRadius = OriginalMenuCatalog.ToEraserRadius(Settings.Canvas);
-        if (Settings.Canvas.EraserType == 1) controller.EraserMode = InkEraserMode.Area;
-        else if (Settings.Canvas.EraserType == 2) controller.EraserMode = InkEraserMode.WholeStroke;
-        else if (Settings.Canvas.EraserType == 3) controller.EraserMode = InkEraserMode.Lasso;
+        controller.ApplyEraserModeSetting(Settings.Canvas.EraserType);
         controller.RecognizeShapes = Settings.InkToShape.IsInkToShapeEnabled;
         controller.RecognitionOptions = Settings.InkToShape;
         controller.UseHardwarePressure = Settings.Canvas.UseHardwarePressure;

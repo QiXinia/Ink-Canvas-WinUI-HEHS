@@ -232,6 +232,14 @@ internal static class SettingsRegression
             Find<ToggleSwitch>("使用硬件压感").IsOn = false;
             Check("hardware pressure setting reaches live controller", !services.OverlayInk.UseHardwarePressure);
             Find<ToggleSwitch>("使用硬件压感").IsOn = true;
+            var fullRegion = Find<ToggleSwitch>("仅选择完全框住的对象");
+            Check("full region selection defaults on", fullRegion.IsOn && services.OverlayInk.RequireFullRegionSelection);
+            fullRegion.IsOn = false;
+            Check("intersection selection applies and saves", !services.OverlayInk.RequireFullRegionSelection
+                && !services.Board.Current.RequireFullRegionSelection && !services.Store.Load().Canvas.RequireFullRegionSelection);
+            fullRegion.IsOn = true;
+            Check("full region selection applies and saves", services.OverlayInk.RequireFullRegionSelection
+                && services.Board.Current.RequireFullRegionSelection && services.Store.Load().Canvas.RequireFullRegionSelection);
             Find<Slider>("停笔吸附等待时间 (毫秒)").Value = 800;
             Check("hold duration reaches live controller", services.OverlayInk.RecognitionOptions.HoldMilliseconds == 800);
             Find<ToggleSwitch>("自动对齐水平、垂直与 45° 方向").IsOn = false;

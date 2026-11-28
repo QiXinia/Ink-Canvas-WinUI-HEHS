@@ -90,6 +90,10 @@ public sealed partial class SettingsWindow
             }));
         _content.Children.Add(ToggleRow("切换到鼠标模式后自动清屏", () => S.Automation.IsAutoClearWhenExitingWritingMode,
             value => S.Automation.IsAutoClearWhenExitingWritingMode = value, note: "清除桌面当前页批注，可通过撤销恢复；PPT 可单独设置保留墨迹。"));
+        AddSection("选择");
+        _content.Children.Add(ToggleRow("仅选择完全框住的对象", () => S.Canvas.RequireFullRegionSelection,
+            v => S.Canvas.RequireFullRegionSelection = v,
+            note: "同时适用于套索和矩形选择。关闭后，选区碰到对象的一部分即可选中。"));
         AddSection("停笔成形");
         _content.Children.Add(ToggleRow("启用墨迹识别", () => S.InkToShape.IsInkToShapeEnabled,
             v => S.InkToShape.IsInkToShapeEnabled = v));

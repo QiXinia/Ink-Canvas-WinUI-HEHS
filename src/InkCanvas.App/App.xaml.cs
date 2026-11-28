@@ -22,6 +22,8 @@ public partial class App : Application
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
+        var infiniteBoardCheck = Environment.GetCommandLineArgs().FirstOrDefault(arg => arg.StartsWith("--infiniteboardcheck=", StringComparison.Ordinal));
+        if (infiniteBoardCheck is not null) { _ = Diagnostics.InfiniteBoardRegression.Run(infiniteBoardCheck["--infiniteboardcheck=".Length..]); return; }
         var brandingCheck = Environment.GetCommandLineArgs().FirstOrDefault(arg => arg.StartsWith("--brandingcheck=", StringComparison.Ordinal));
         if (brandingCheck is not null) { _ = Diagnostics.BrandingRegression.Run(brandingCheck["--brandingcheck=".Length..]); return; }
         var eraserOptionsCheck = Environment.GetCommandLineArgs().FirstOrDefault(arg => arg.StartsWith("--eraseroptionscheck=", StringComparison.Ordinal));

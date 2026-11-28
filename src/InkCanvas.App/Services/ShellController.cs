@@ -1441,7 +1441,12 @@ public sealed partial class ShellController : IShellActions, IDisposable
 
     internal async Task InsertImageAsync()
     {
-        if (DocumentActive) { await NotifyAsync("PDF 批注", "PDF 文档中可使用笔、荧光笔和形状批注。图片可插入画板页。"); return; }
+        if (DocumentActive)
+        {
+            if (_documentWorkspace is IInfiniteBoardWorkspace infiniteBoard) await infiniteBoard.InsertImageAsync();
+            else await NotifyAsync("PDF 批注", "PDF 文档中可使用笔、荧光笔和形状批注。图片可插入画板页。");
+            return;
+        }
         if (_imagePicking) return;
         _imagePicking = true;
         var cancellation = new CancellationTokenSource();

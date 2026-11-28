@@ -12,7 +12,7 @@ public sealed partial class PdfWindow
 {
     private void ViewerContextRequested(UIElement sender, ContextRequestedEventArgs args)
     {
-        if (_organizerOpen || _closed || _closing || _saving || _spacingDrag is not null
+        if (_organizerOpen || _closed || _closing || _saving || _spacingDrag is not null || IsRegionSelecting
             || Controller is not { HasActiveInteraction: false }) return;
         StopScrollMotion();
         bool positioned = args.TryGetPosition(_viewport, out var position);
@@ -60,6 +60,7 @@ public sealed partial class PdfWindow
         menu.Items.Add(layout);
         menu.Items.Add(MenuCommand("页面管理", Symbol.ViewAll, () => SetOrganizerOpen(true)));
         menu.Items.Add(MenuCommand("搜索文档", Symbol.Find, OpenSearch));
+        menu.Items.Add(MenuCommand(RegionImportLabel, Symbol.Crop, BeginRegionSelection));
         if (CanEdit)
         {
             menu.Items.Add(new MenuFlyoutSeparator());

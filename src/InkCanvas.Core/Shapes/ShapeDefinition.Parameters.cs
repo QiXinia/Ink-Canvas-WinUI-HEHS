@@ -114,6 +114,8 @@ public sealed partial record ShapeDefinition
 
     private List<InkStroke> GenerateParameterized(StrokeAttributes attributes)
     {
+        if (ShapeGenerator.IsGridShape(Kind))
+            return ShapeGenerator.GenerateGridContours(Kind, Point(0), Point(2), GridOptions ?? GridShapeOptions.Default, attributes);
         if (Kind == ShapeKind.Sector) return ShapeGenerator.GenerateSector(Point(0), Point(2), SectorSweep, attributes);
         if (ShapeGenerator.IsRoundedRectangle(Kind))
         {

@@ -12,6 +12,7 @@ public static class ExtensionCommandIcons
         ("inkcanvas.analytic-geometry", "open") => Glyphs.Calculator,
         ("inkcanvas.ai-assistant", "open") => Glyphs.Ai,
         ("inkcanvas.library", "open") => Glyphs.SlideList,
+        ("inkcanvas.infinite-board", "open") => Glyphs.Board,
         _ => Glyphs.Tools,
     };
 }

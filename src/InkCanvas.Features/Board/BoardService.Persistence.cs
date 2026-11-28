@@ -212,13 +212,21 @@ public sealed partial class BoardService
     }, cancellationToken);
 
     /// <summary>Read and validate off the UI thread. The returned action applies the prepared state on the caller's UI thread.</summary>
-    public Task<Action> PrepareOpenAsync(string path, bool entireBoard, CancellationToken cancellationToken = default)
+    public Task<Action> PrepareOpenAsync(string path, bool entireBoard, CancellationToken cancellationToken = default) =>
+        PrepareOpenAsync(path, entireBoard, requireSinglePage: false, cancellationToken);
+
+    /// <summary>Read a standalone canvas, including legacy ink, without truncating a multipage board.</summary>
+    public Task<Action> PrepareSingleCanvasAsync(string path, CancellationToken cancellationToken = default) =>
+        PrepareOpenAsync(path, entireBoard: false, requireSinglePage: true, cancellationToken);
+
+    private Task<Action> PrepareOpenAsync(string path, bool entireBoard, bool requireSinglePage, CancellationToken cancellationToken)
     {
         var target = Current;
         var paper = _papers[target];
         return Task.Run(async () =>
         {
-            var model = await ReadBoardFileAsync(path, cancellationToken, firstPageOnly: !entireBoard).ConfigureAwait(false);
+            var model = await ReadBoardFileAsync(path, cancellationToken, firstPageOnly: !entireBoard,
+                requireSinglePage: requireSinglePage).ConfigureAwait(false);
             var pages = model.Pages;
             if (!entireBoard) pages = new() { pages.FirstOrDefault() ?? new() };
             var fallback = ReadPaper(model.Background, model.GridSpacing, paper);
@@ -434,12 +442,12 @@ public sealed partial class BoardService
 
     private static void ValidatePages(BoardFile model, bool requireSinglePage)
     {
-        if (requireSinglePage && (model.Format != BoardFormat || model.Pages is not { Count: 1 }))
-            throw new InvalidDataException("文件导入插件未返回有效的单页画板。");
+        if (requireSinglePage && (model.Pages is not { Count: 1 } || model.SideBoard is not null))
+            throw new InvalidDataException("请选择单个画布的文件。多页或包含板中板的文稿可在分页画板中打开。");
         model.Pages ??= new();
         Validate(model.Pages);
         if (model.SideBoard is not { } side) return;
-        if (side.Version != 1 || requireSinglePage)
+        if (side.Version != 1)
             throw new InvalidDataException("板中板格式无效。");
         side.Pages ??= new();
         Validate(side.Pages);

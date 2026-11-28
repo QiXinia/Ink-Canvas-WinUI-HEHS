@@ -49,6 +49,7 @@ public sealed class UndoStack
 
     public int UndoCount => _undo.Count;
     public int RedoCount => _redo.Count;
+    public bool IsLatest(IUndoableAction action) => _undo.Count > 0 && ReferenceEquals(_undo[^1], action);
 
     public event Action Changed;
 

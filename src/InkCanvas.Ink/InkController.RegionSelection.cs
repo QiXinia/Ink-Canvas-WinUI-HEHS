@@ -8,6 +8,8 @@ public sealed partial class InkController
 {
     private InkSelectionMode _selectionMode;
     private bool _lassoToggle;
+    public bool RequireFullRegionSelection { get; set; } = true;
+
     public InkSelectionMode SelectionMode
     {
         get => _selectionMode;
@@ -21,6 +23,19 @@ public sealed partial class InkController
 
     public bool IsLassoSelecting { get; private set; }
     public bool IsRegionSelecting => IsMarqueeSelecting || IsLassoSelecting;
+    internal Matrix3x2 LassoViewTransform => _lassoViewAtStart;
+
+    public bool IsRegionSelectionPointer(uint pointerId) => IsRegionSelecting && _selectionPointerId == pointerId;
+
+    public void UpdateRegionSelectionAfterScroll(uint pointerId, Vector2 viewPoint)
+    {
+        if (!IsRegionSelectionPointer(pointerId)) return;
+        if (IsMarqueeSelecting) UpdateMarquee(viewPoint);
+        else if (!AppendLassoPoint(TransformBetweenViews(viewPoint, ViewTransform, _lassoViewAtStart))) Invalidated?.Invoke();
+    }
+
+    private static Vector2 TransformBetweenViews(Vector2 point, Matrix3x2 from, Matrix3x2 to)
+        => from != to && Matrix3x2.Invert(from, out var inverse) ? Vector2.Transform(point, inverse * to) : point;
 
     public void InvertSelection()
     {
@@ -49,11 +64,12 @@ public sealed partial class InkController
         _dragFromView = viewPoint;
         MarqueeBounds = Rect.Empty;
         IsLassoSelecting = SelectionMode == InkSelectionMode.Lasso;
+        _lassoViewAtStart = ViewTransform;
         _lassoToggle = toggle;
         IsMarqueeSelecting = !IsLassoSelecting;
         if (IsLassoSelecting)
         {
-            _lassoPath.Clear(); _lassoViewAtStart = ViewTransform;
+            _lassoPath.Clear();
             _lassoBounds = new Rect(viewPoint.X, viewPoint.Y, viewPoint.X, viewPoint.Y);
             AppendLassoPoint(viewPoint, final: true);
         }
@@ -62,7 +78,7 @@ public sealed partial class InkController
 
     private void UpdateRegionSelection(Vector2 viewPoint)
     {
-        if (IsLassoSelecting) AppendLassoPoint(viewPoint);
+        if (IsLassoSelecting) AppendLassoPoint(TransformBetweenViews(viewPoint, ViewTransform, _lassoViewAtStart));
         else UpdateMarquee(viewPoint);
     }
 
@@ -76,7 +92,9 @@ public sealed partial class InkController
             if (IsLassoSelecting && !canceled)
             {
                 var lasso = new LassoGeometry(_lassoPath);
-                if (lasso.IsValid)
+                if (lasso.IsValid && RequireFullRegionSelection)
+                    SelectContainedObjects(new SelectionContainment(lasso, _lassoViewAtStart));
+                else if (lasso.IsValid)
                 {
                     var selected = Selection.ToHashSet();
                     foreach (var stroke in Document.Strokes)
@@ -110,5 +128,39 @@ public sealed partial class InkController
         MarqueeBounds = Rect.Empty;
         _marqueeInitialStrokes = null; _marqueeInitialElements = null;
         SelectionChanged?.Invoke(); Invalidated?.Invoke();
+    }
+
+    private void SelectContainedObjects(SelectionContainment region)
+    {
+        var strokes = new List<InkStroke>();
+        var incompleteShapes = new HashSet<Guid>();
+        foreach (var stroke in Document.Strokes)
+        {
+            if (!InActiveInkLayer(stroke) || stroke.ShapeSource is { } source && incompleteShapes.Contains(source.GroupId)) continue;
+            if (region.ContainsStroke(stroke)) strokes.Add(stroke);
+            else if (stroke.ShapeSource is { } shape) incompleteShapes.Add(shape.GroupId);
+        }
+        var selectedStrokes = Selection.ToHashSet();
+        foreach (var stroke in strokes)
+            if ((stroke.ShapeSource is null || !incompleteShapes.Contains(stroke.ShapeSource.GroupId)) && selectedStrokes.Add(stroke))
+                Selection.Add(stroke);
+
+        if (ActiveInkLayer != 0 || GetSelectableElements is null) return;
+        var elements = new List<ISelectionElement>();
+        var incompleteGroups = new HashSet<string>();
+        foreach (var element in GetSelectableElements())
+        {
+            if (!element.IsPresent) continue;
+            var group = (element as IGroupedSelectionElement)?.SelectionGroupId;
+            if (!string.IsNullOrEmpty(group) && incompleteGroups.Contains(group)) continue;
+            if (region.ContainsFrame(element.Frame)) elements.Add(element);
+            else if (!string.IsNullOrEmpty(group)) incompleteGroups.Add(group);
+        }
+        var selectedElements = SelectedElements.Select(element => element.Id).ToHashSet();
+        foreach (var element in elements)
+        {
+            var group = (element as IGroupedSelectionElement)?.SelectionGroupId;
+            if (!incompleteGroups.Contains(group) && selectedElements.Add(element.Id)) SelectedElements.Add(element);
+        }
     }
 }

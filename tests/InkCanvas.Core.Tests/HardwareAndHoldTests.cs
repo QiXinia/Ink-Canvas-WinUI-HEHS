@@ -124,6 +124,48 @@ public sealed class HardwareAndHoldTests
         Assert.Equal(2, ink.Document.Count);
     }
 
+    [Fact]
+    public void InfraredClassificationHonorsDisableQuadMeasureAndStrokeEraserBand()
+    {
+        using var ink = new InkController { RecognizeShapes = false };
+        var advanced = new AdvancedSettings { IsSpecialScreen = true, IsQuadIR = true, TouchMultiplier = 0,
+            FingerModeBoundsWidth = 30, FingerModeBoundsWidthThresholdValue = 2, FingerModeBoundsWidthEraserSize = 1.5 };
+        ink.Palm.Advanced = advanced;
+        var contact = Pointer(100, 100, 1, OverlayPointerKind.Touch) with { ContactWidth = 60, ContactHeight = 60 };
+        ink.OnPointerDown(contact);
+        Assert.Single(ink.LiveStrokes);
+        ink.OnPointerUp(contact);
+        advanced.TouchMultiplier = .25;
+        ink.OnPointerDown(contact with { ContactWidth = 50, ContactHeight = 15 });
+        Assert.Single(ink.LiveStrokes);
+        ink.OnPointerUp(contact);
+        ink.OnPointerDown(contact with { ContactWidth = 50, ContactHeight = 50 });
+        Assert.Empty(ink.Document.Strokes);
+        ink.OnPointerUp(contact);
+        ink.OnPointerDown(contact with { ContactWidth = 80, ContactHeight = 80 });
+        Assert.Equal(15, ink.EraserPreviewRadius);
+        ink.OnPointerUp(contact);
+    }
+
+    [Fact]
+    public void LateContactSpikeAndTouchBeginningDuringEraseCannotCreateFalseStrokes()
+    {
+        using var ink = new InkController { RecognizeShapes = false, MultiTouchEnabled = true };
+        var finger = Pointer(100, 50, 1, OverlayPointerKind.Touch) with { TimeMs = 100 };
+        ink.OnPointerDown(finger);
+        ink.OnPointerMove(finger with { X = 120, TimeMs = 251, ContactWidth = 90, ContactHeight = 80 });
+        ink.OnPointerUp(finger with { X = 120, TimeMs = 265 });
+        Assert.Single(ink.Document.Strokes);
+        var palm = finger with { Id = 2, X = 300, ContactWidth = 70, ContactHeight = 50, TimeMs = 300 };
+        ink.OnPointerDown(palm);
+        ink.OnPointerDown(finger with { TimeMs = 310 });
+        ink.OnPointerUp(palm);
+        ink.OnPointerMove(finger with { X = 345, TimeMs = 320 });
+        ink.OnPointerUp(finger with { X = 345, TimeMs = 340 });
+        Assert.Single(ink.Document.Strokes);
+        Assert.Empty(ink.LiveStrokes);
+    }
+
     [Theory]
     [InlineData(RecognizedShape.Triangle)]
     [InlineData(RecognizedShape.Rectangle)]

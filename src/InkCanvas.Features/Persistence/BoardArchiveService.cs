@@ -159,7 +159,7 @@ public sealed class BoardArchiveService : IDisposable
         finally { IsSaving = false; _gate.Release(); }
     }
 
-    private ArchiveSettings CopySettings() => JsonSerializer.Deserialize<ArchiveSettings>(JsonSerializer.Serialize(_settings()))!;
+    private ArchiveSettings CopySettings() => _settings().Clone();
     private void NotifySaved(ArchiveSaveResult result)
     {
         foreach (Action<ArchiveSaveResult> callback in Saved?.GetInvocationList() ?? Array.Empty<Delegate>())

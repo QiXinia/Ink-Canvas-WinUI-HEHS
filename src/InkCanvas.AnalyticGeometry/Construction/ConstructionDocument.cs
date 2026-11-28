@@ -217,6 +217,7 @@ public sealed partial class ConstructionDocument
     private static bool ViewStateChanged(ConstructionSnapshot first, ConstructionSnapshot second)
         => first.XMin != second.XMin || first.XMax != second.XMax || first.YMin != second.YMin || first.YMax != second.YMax
             || first.Yaw != second.Yaw || first.Pitch != second.Pitch || first.ThreeDimensional != second.ThreeDimensional
+            || first.WorkPlane != second.WorkPlane || first.WorkPlaneOffset != second.WorkPlaneOffset
             || first.Perspective != second.Perspective || first.Oblique != second.Oblique || first.Anaglyph != second.Anaglyph
             || first.AnaglyphBlue != second.AnaglyphBlue
             || first.PolarGrid != second.PolarGrid || first.Axes != second.Axes || first.Grid != second.Grid;
@@ -244,6 +245,8 @@ public sealed partial class ConstructionDocument
             || state.Objects.Select(item => item.Label).Distinct().Count() != state.Objects.Count) throw new FormatException("对象定义或名称无效。");
         if (!double.IsFinite(state.XMin + state.XMax + state.YMin + state.YMax + state.Yaw + state.Pitch)
             || state.XMax - state.XMin < 1e-7 || state.YMax - state.YMin < 1e-7) throw new FormatException("视图坐标无效。");
+        if (!Enum.IsDefined(state.WorkPlane) || !double.IsFinite(state.WorkPlaneOffset) || Math.Abs(state.WorkPlaneOffset) > 1e6)
+            throw new FormatException("工作平面无效。");
         if (state.Objects.Any(item => !double.IsFinite(item.LineWidth + item.Opacity + item.SliderMin + item.SliderMax + item.SliderStep + item.ControlX + item.ControlY)
             || item.LineWidth is < .1 or > 30 || item.Opacity is < 0 or > 1 || item.SliderMax <= item.SliderMin || item.SliderStep <= 0
             || item.ControlX is < 0 or > 100_000 || item.ControlY is < 0 or > 100_000

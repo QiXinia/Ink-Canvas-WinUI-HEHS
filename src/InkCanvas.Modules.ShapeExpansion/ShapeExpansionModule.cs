@@ -12,7 +12,8 @@ public sealed class ShapeExpansionModule : IApplicationModule, IPolygonExtension
     public IReadOnlyList<int> PresetVertexCounts { get; } = Array.AsReadOnly(new[] { 3, 4, 5, 6 });
     public bool SupportsAdvancedSelectionTransforms => true;
     public IReadOnlyList<ShapeKind> AdditionalShapes { get; } = Array.AsReadOnly(new[]
-        { ShapeKind.RoundedRectangle, ShapeKind.SuperRoundedRectangle, ShapeKind.RoundedRectangleRing });
+        { ShapeKind.RoundedRectangle, ShapeKind.SuperRoundedRectangle, ShapeKind.RoundedRectangleRing,
+            ShapeKind.SquareGrid, ShapeKind.RuledLines, ShapeKind.TableGrid, ShapeKind.PolarGrid });
 
     public void Start(IModuleContext context) => context.Export<IPolygonExtension>(this);
     public void Stop() { }

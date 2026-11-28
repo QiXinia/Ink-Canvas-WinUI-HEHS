@@ -189,8 +189,10 @@ internal static class WritingPerformance
         var checks = new List<object>();
         foreach (var style in Enum.GetValues<TaperKind>())
         foreach (bool highlighter in new[] { false, true })
+        foreach (bool cursor in new[] { false, true })
         {
-            using var ink = new InkController { RecognizeShapes = false, Tool = highlighter ? InkTool.Highlighter : InkTool.Pen };
+            using var ink = new InkController { RecognizeShapes = false, ShowPenCursor = cursor,
+                Tool = highlighter ? InkTool.Highlighter : InkTool.Pen };
             ink.CurrentAttributes.BaseWidth = 12; ink.CurrentAttributes.TaperKind = style;
             using var window = new LayeredInkWindow(0, 0, 800, 450);
             using var presenter = new OverlayInkPresenter(window, ink);
@@ -200,7 +202,8 @@ internal static class WritingPerformance
             var pointer = new OverlayPointer(9902, 30, 140, .5f, 0, 0, OverlayPointerKind.Pen, 100)
                 { HasPressure = true, TiltX = 30, TiltY = 20 };
             ink.OnPointerDown(pointer);
-            long bytes = presenter.GpuReadbackBytes;
+            long bytes = presenter.GpuReadbackBytes, presented = presenter.PresentedBytes;
+            long framesBefore = presenter.PresentedFrames;
             long fullBoundsBytes = 0;
             var frames = new List<double>();
             int different = 0;
@@ -225,10 +228,13 @@ internal static class WritingPerformance
                 different += actual.Zip(expected).Count(pair => Math.Abs(pair.First - pair.Second) > 2);
             }
             long actualBytes = presenter.GpuReadbackBytes - bytes;
+            long uploadBytes = presenter.PresentedBytes - presented;
+            long fullPresentBytes = (presenter.PresentedFrames - framesBefore) * window.Width * window.Height * 4;
             ink.OnPointerUp(pointer);
             frames.Sort();
-            checks.Add(new { brush = style.ToString(), highlighter, hardwarePressure = true,
+            checks.Add(new { brush = style.ToString(), highlighter, cursor, hardwarePressure = true,
                 passed = different == 0, differentChannels = different,
+                uploadBytes, fullPresentBytes,
                 gpuReadbackBytes = actualBytes, fullBoundsBytes, reductionPercent = 100d * (1 - (double)actualBytes / fullBoundsBytes),
                 medianMs = frames[180], p95Ms = frames[342] });
         }

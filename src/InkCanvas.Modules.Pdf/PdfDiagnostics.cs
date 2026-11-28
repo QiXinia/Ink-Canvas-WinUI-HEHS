@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -8,6 +8,7 @@ using InkCanvas.Host.Contracts;
 using InkCanvas.Ink;
 using InkCanvas.Ink.Rendering;
 using InkCanvas.Pdf;
+using InkCanvas.Platform.Interop;
 using InkCanvas.Platform.Windows;
 using Microsoft.Graphics.Canvas;
 using Microsoft.UI.Xaml;
@@ -151,7 +152,8 @@ public static class PdfDiagnostics
             var split = FindVisual<SplitView>(window.Content, "");
             var chrome = (Controls.Controls.WindowFrame)window.Content;
             Check("document reaches the bottom without a fixed status bar", readerRoot.RowDefinitions.Count == 2
-                && Math.Abs(split.ActualHeight + toolbar.ActualHeight - readerRoot.ActualHeight) <= 1);
+                && Grid.GetRow(split) == Grid.GetRow(toolbar)
+                && Math.Abs(split.ActualHeight + readerRoot.RowDefinitions[0].ActualHeight - readerRoot.ActualHeight) <= 1);
             Check("save state belongs to native title bar", chrome.Header.Content is Grid titleContent
                 && ReferenceEquals((saveState.Parent as FrameworkElement)?.Parent, titleContent.Children.OfType<Border>().Single()) && chrome.Header.ActualHeight <= 40);
             window.Controller.Tool = InkTool.Pan;
@@ -225,6 +227,7 @@ public static class PdfDiagnostics
             var widthFitScale = window.Controller.ViewTransform.M11;
             ((IInvokeProvider)new ButtonAutomationPeer(fitButton).GetPattern(PatternInterface.Invoke)).Invoke();
             Check("fit toggle switches width and full page", widthFitScale > window.Controller.ViewTransform.M11);
+            await CheckToolbarAutoCollapseAsync(toolbar);
 
             var vertical = FindVisual<ScrollBar>(window.Content, "PDF 垂直滚动条");
             var horizontal = FindVisual<ScrollBar>(window.Content, "PDF 水平滚动条");
@@ -251,7 +254,6 @@ public static class PdfDiagnostics
             window.ApplySettings(); await Task.Delay(150);
 
             var navigationLayout = new PdfContinuousLayout(workspaceFile.Pages);
-            Vector2 DocumentPosition() => navigationLayout.DocumentView(window.PageIndex, window.Controller.ViewTransform).Translation;
             window.GoToPage(0);
             var scrollStart = DocumentPosition();
             window.SmoothScrollBy(new(0, -240));
@@ -289,7 +291,7 @@ public static class PdfDiagnostics
             Check("pinch zoom stops without accidental translation momentum", Vector2.Distance(DocumentPosition(), pinchRelease) < .01f);
             await TouchNavigationAsync(InkTool.Pan, pinch: false);
             var handRelease = DocumentPosition(); await Task.Delay(180);
-            Check("hand mode retains direct drag with no release inertia", Vector2.Distance(DocumentPosition(), handRelease) < .01f);
+            Check("controller fallback for hand mode retains direct drag", Vector2.Distance(DocumentPosition(), handRelease) < .01f);
             window.GoToPage(0); await Task.Delay(300);
             var burstController = window.Controller;
             var burstPointer = new OverlayPointer(960, 160, 300, .5f, 4, 4, OverlayPointerKind.Touch, 4000);
@@ -311,6 +313,23 @@ public static class PdfDiagnostics
             burstController.OnPointerUp(burstPointer); window.NavigationInputEnded(); await Task.Delay(80);
             Check("hand release restores the live ink surface after cached panning", !window.UsesNavigationPicture && !window.UsesCompositionScroll
                 && !window.NavigationHandoverPending);
+            // Keep the diagnostic viewer above the shell's screen annotation overlay during injection.
+            var presenter = (Microsoft.UI.Windowing.OverlappedPresenter)window.AppWindow.Presenter;
+            presenter.IsAlwaysOnTop = true;
+            try
+            {
+                await CheckNativeReaderTouchAsync();
+                int pageBeforeDragChecks = window.PageIndex;
+                var viewBeforeDragChecks = window.Controller.ViewTransform;
+                try { await CheckDragSelectionScrollAsync(); }
+                finally
+                {
+                    window.GoToPage(pageBeforeDragChecks);
+                    window.Controller.ViewTransform = viewBeforeDragChecks;
+                    window.Controller.NotifyElementsChanged();
+                }
+            }
+            finally { presenter.IsAlwaysOnTop = false; }
             window.GoToPage(0); window.Controller.Tool = InkTool.Pen;
 
             var continuous = new PdfContinuousLayout(workspaceFile.Pages);
@@ -506,6 +525,252 @@ public static class PdfDiagnostics
         }
         void Check(string check, bool pass, object detail = null) => checks.Add(new { check, pass, detail });
 
+        Vector2 DocumentPosition() => window.PageLayout.DocumentView(window.PageLayout.PageAt(window.PageIndex), window.Controller.ViewTransform).Translation;
+
+        async Task CheckDragSelectionScrollAsync()
+        {
+            var surface = window.AnnotationSurface;
+            var toolbar = FindVisual<Grid>(window.Content, "PDF 阅读工具栏");
+            var more = FindVisual<Button>(window.Content, "更多 PDF 操作");
+            var menu = (MenuFlyout)more.Flyout;
+            var start = window.ViewportSize * new Vector2(.4f, .38f);
+            var center = window.ViewportSize * new Vector2(.55f, .64f);
+            var edge = new Vector2(center.X, window.ViewportSize.Y - 9);
+            await OpenRegionToolAsync();
+            var confirm = FindVisual<Button>(window.Content, "插入白板");
+            var cancel = FindVisual<Button>(window.Content, "取消框选");
+            var cancelPeer = (IInvokeProvider)new ButtonAutomationPeer(cancel).GetPattern(PatternInterface.Invoke);
+            float before = DocumentPosition().Y;
+            bool tap = await TryViewportDrag(window, edge, edge, surface, touch: true, whileHeld: () => Task.Delay(430));
+            Check("holding a stationary touch at the edge does not start PDF auto-scroll", tap && Math.Abs(before - DocumentPosition().Y) < 1);
+            bool touch = await TryViewportDrag(window, start, edge, surface, touch: true, whileHeld: () => Task.Delay(650));
+            float release = DocumentPosition().Y;
+            await Task.Delay(250);
+            Check("held touch extends a PDF crop while scrolling and stops on release", touch && confirm.IsEnabled && release < before - 60
+                && Math.Abs(release - DocumentPosition().Y) < 1, new { touch, before, release, confirm.IsEnabled });
+            cancelPeer.Invoke();
+
+            await OpenRegionToolAsync();
+            before = DocumentPosition().Y;
+            bool wheel = await TryViewportDrag(window, start, center, surface, whileHeld: async () =>
+            {
+                InjectMouseWheel(-120);
+                await Task.Delay(160);
+            });
+            Check("mouse wheel scrolls a captured PDF crop without dropping the selection", wheel && confirm.IsEnabled
+                && Math.Abs(DocumentPosition().Y - before + 70) < 2);
+            cancelPeer.Invoke();
+
+            await PositionAsync(InkTool.Select);
+            before = DocumentPosition().Y;
+            var controller = window.Controller;
+            float top = float.NaN;
+            float bottom = float.NaN;
+            bool mouse = await TryViewportDrag(window, start, edge, surface, whileHeld: async () =>
+            {
+                await Task.Delay(520);
+                if (controller.IsMarqueeSelecting)
+                {
+                    top = controller.MarqueeBounds.Top;
+                    bottom = controller.MarqueeBounds.Bottom;
+                }
+            });
+            float travel = DocumentPosition().Y - before;
+            Check("mouse edge auto-scrolls a PDF ink marquee with a document-anchored corner", mouse && travel < -60
+                && Math.Abs(top - start.Y - travel) < 3 && !controller.IsRegionSelecting, new { mouse, travel, top, bottom, edgeY = edge.Y });
+
+            async Task OpenRegionToolAsync()
+            {
+                await PositionAsync(InkTool.Pan);
+                if (toolbar.Visibility == Visibility.Collapsed)
+                {
+                    var toggle = FindVisual<Button>(window.Content, "展开 PDF 工具栏");
+                    ((IInvokeProvider)new ButtonAutomationPeer(toggle).GetPattern(PatternInterface.Invoke)).Invoke();
+                    await Task.Delay(80);
+                }
+                menu.ShowAt(more);
+                await Task.Delay(80);
+                var item = menu.Items.OfType<MenuFlyoutItem>().Single(item => item.Text == "框选导入白板");
+                ((IInvokeProvider)new MenuFlyoutItemAutomationPeer(item).GetPattern(PatternInterface.Invoke)).Invoke();
+                menu.Hide();
+                await Task.Delay(100);
+            }
+
+            async Task PositionAsync(InkTool tool)
+            {
+                window.GoToPage(0);
+                window.Controller.Tool = tool;
+                window.Controller.SelectionMode = Core.Selection.InkSelectionMode.Rectangle;
+                float zoom = Math.Max(window.ViewportSize.X / window.PageLayout[0].Width, window.ViewportSize.Y / window.PageLayout[0].Height) * 1.5f;
+                window.Controller.ViewTransform = Matrix3x2.CreateScale(zoom) * Matrix3x2.CreateTranslation(16, 16);
+                window.Controller.NotifyElementsChanged();
+                await Task.Delay(100);
+            }
+        }
+
+        async Task CheckToolbarAutoCollapseAsync(Grid toolbar)
+        {
+            var toggle = FindVisual<Button>(window.Content, "折叠 PDF 工具栏");
+            var more = FindVisual<Button>(window.Content, "更多 PDF 操作");
+            var flyout = (MenuFlyout)more.Flyout;
+            var click = (IInvokeProvider)new ButtonAutomationPeer(toggle).GetPattern(PatternInterface.Invoke);
+            var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(window);
+            var presenter = (Microsoft.UI.Windowing.OverlappedPresenter)window.AppWindow.Presenter;
+            var origin = new NativeMethods.POINT();
+            ClientToScreen(hwnd, ref origin);
+            GetCursorPos(out var cursor);
+            presenter.IsAlwaysOnTop = true;
+            try
+            {
+                window.Activate();
+                await Task.Delay(180);
+                var viewport = window.ViewportSize;
+                var view = window.Controller.ViewTransform;
+                bool titleTap = await TryViewportDrag(window, new((float)toggle.ActualWidth / 2, (float)toggle.ActualHeight / 2),
+                    new((float)toggle.ActualWidth / 2, (float)toggle.ActualHeight / 2), toggle, touch: true);
+                Check("touch can manually collapse the whole PDF toolbar through the title bar", titleTap && toolbar.Visibility == Visibility.Collapsed
+                    && AutomationProperties.GetName(toggle) == "展开 PDF 工具栏");
+                if (toolbar.Visibility == Visibility.Visible) click.Invoke();
+                await Task.Delay(80);
+                var surface = window.AnnotationSurface;
+                bool movedToPage = MovePointer(surface, surface.ActualWidth / 2, surface.ActualHeight / 2);
+                await Task.Delay(40);
+                bool entered = MovePointer(toggle, toggle.ActualWidth / 2, toggle.ActualHeight / 2);
+                await Task.Delay(120);
+                Check("hover over the title bar toggle reveals the complete PDF toolbar", movedToPage && entered && toolbar.Visibility == Visibility.Visible,
+                    new { movedToPage, entered, toolbar = toolbar.Visibility.ToString() });
+                if (toolbar.Visibility == Visibility.Collapsed) click.Invoke();
+                MovePointer(toolbar, toolbar.ActualWidth * .5, toolbar.ActualHeight / 2);
+                await Task.Delay(80);
+                flyout.ShowAt(more);
+                MovePointer(surface, surface.ActualWidth * .25, surface.ActualHeight * .65);
+                await Task.Delay(950);
+                Check("open PDF menu holds the toolbar open during the collapse delay", toolbar.Visibility == Visibility.Visible);
+                flyout.Hide();
+                await Task.Delay(950);
+                Check("PDF toolbar auto-collapses after leaving it without moving the current page", toolbar.Visibility == Visibility.Collapsed
+                    && window.ViewportSize == viewport && window.Controller.ViewTransform == view);
+                if (toolbar.Visibility == Visibility.Collapsed) click.Invoke();
+                await Task.Delay(80);
+                var tool = window.Controller.Tool;
+                window.Controller.Tool = InkTool.Pan;
+                var tap = new Vector2((float)surface.ActualWidth * .52f, (float)surface.ActualHeight * .67f);
+                bool contentTap = await TryViewportDrag(window, tap, tap, surface, touch: true);
+                await Task.Delay(820);
+                Check("touching PDF content auto-collapses the toolbar without resizing the viewport", contentTap
+                    && toolbar.Visibility == Visibility.Collapsed && window.ViewportSize == viewport);
+                window.Controller.Tool = tool;
+            }
+            finally
+            {
+                flyout.Hide();
+                if (toolbar.Visibility == Visibility.Collapsed) click.Invoke();
+                SetCursorPos(cursor.X, cursor.Y);
+                presenter.IsAlwaysOnTop = false;
+            }
+
+            bool MovePointer(FrameworkElement element, double x, double y)
+            {
+                var position = element.TransformToVisual(null).TransformPoint(new(x, y));
+                double dpi = element.XamlRoot.RasterizationScale;
+                var point = new NativeMethods.POINT { X = origin.X + (int)Math.Round(position.X * dpi), Y = origin.Y + (int)Math.Round(position.Y * dpi) };
+                if (GetAncestor(WindowFromPoint(point), 2) != hwnd || !SetCursorPos(point.X, point.Y)) return false;
+                MouseEvent(0x2001, 1, 0, 0, UIntPtr.Zero);
+                return true;
+            }
+        }
+
+        async Task CheckNativeReaderTouchAsync()
+        {
+            window.GoToPage(0);
+            window.Activate();
+            await Task.Delay(200);
+            var surface = window.AnnotationSurface;
+            var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(window);
+            var origin = new NativeMethods.POINT();
+            bool ready = ClientToScreen(hwnd, ref origin) && NativeMethods.InitializeTouchInjection(2, 3);
+            var center = surface.TransformToVisual(null).TransformPoint(new(surface.ActualWidth * .6, surface.ActualHeight * .65));
+            double dpi = surface.XamlRoot.RasterizationScale;
+            int x = origin.X + (int)Math.Round(center.X * dpi), y = origin.Y + (int)Math.Round(center.Y * dpi);
+            var start = new NativeMethods.POINT { X = x, Y = y };
+            var fingers = new NativeMethods.POINTER_TOUCH_INFO[1];
+            SetContact(0, x, y, 0x10006);
+            bool injected = ready && GetAncestor(WindowFromPoint(start), 2) == hwnd && NativeMethods.InjectTouchInput(1, fingers);
+            var before = DocumentPosition();
+            if (injected)
+            {
+                try
+                {
+                    await Task.Delay(80);
+                    for (int step = 1; step <= 10; step++)
+                    {
+                        SetContact(0, x, y - (int)(step * 13 * dpi), 0x20006);
+                        injected &= NativeMethods.InjectTouchInput(1, fingers);
+                        await Task.Delay(20);
+                    }
+                    Check("native reader touch drives compositor and moves the document during drag", injected && window.UsesNativeReaderTouch
+                        && window.UsesNavigationPicture && DocumentPosition().Y < before.Y - 50,
+                        new { injected, native = window.UsesNativeReaderTouch, cached = window.UsesNavigationPicture, before = before.Y, after = DocumentPosition().Y });
+                }
+                finally
+                {
+                    fingers[0].pointerInfo.pointerFlags = 0x40000;
+                    injected &= NativeMethods.InjectTouchInput(1, fingers);
+                }
+            }
+            else Check("native reader touch injection reaches PDF viewport", false,
+                new { ready, error = Marshal.GetLastWin32Error(), hit = GetAncestor(WindowFromPoint(start), 2).ToInt64(), hwnd = hwnd.ToInt64() });
+            float release = DocumentPosition().Y;
+            await Task.Delay(180);
+            Check("native reader touch continues scrolling with release inertia", injected && DocumentPosition().Y < release - 8,
+                new { release, after = DocumentPosition().Y });
+            await Task.Delay(1400);
+            Check("native reader scroll settles and returns to full-resolution rendering", !window.UsesNativeReaderTouch
+                && !window.UsesNavigationPicture && !window.NavigationHandoverPending);
+
+            window.GoToPage(0);
+            await Task.Delay(100);
+            float zoomBefore = window.Controller.ViewTransform.M11;
+            fingers = new NativeMethods.POINTER_TOUCH_INFO[2];
+            SetContact(0, x - 46, y, 0x10006);
+            SetContact(1, x + 46, y, 0x10006);
+            bool pinch = ready && fingers.All(finger => GetAncestor(WindowFromPoint(finger.pointerInfo.ptPixelLocation), 2) == hwnd)
+                && NativeMethods.InjectTouchInput(2, fingers);
+            bool pinchUsedNativeMotion = false;
+            if (pinch)
+            {
+                try
+                {
+                    await Task.Delay(40);
+                    for (int step = 1; step <= 10; step++)
+                    {
+                        SetContact(0, x - 46 - step * 4, y, 0x20006);
+                        SetContact(1, x + 46 + step * 4, y, 0x20006);
+                        pinch &= NativeMethods.InjectTouchInput(2, fingers);
+                        await Task.Delay(20);
+                        pinchUsedNativeMotion |= window.UsesNativeReaderTouch && window.UsesNavigationPicture;
+                    }
+                }
+                finally
+                {
+                    fingers[0].pointerInfo.pointerFlags = fingers[1].pointerInfo.pointerFlags = 0x40000;
+                    pinch &= NativeMethods.InjectTouchInput(2, fingers);
+                }
+            }
+            await Task.Delay(300);
+            Check("native reader touch preserves pinch zoom", pinch && pinchUsedNativeMotion && window.Controller.ViewTransform.M11 > zoomBefore * 1.2f,
+                new { pinch, pinchUsedNativeMotion, before = zoomBefore, after = window.Controller.ViewTransform.M11 });
+
+            void SetContact(int index, int px, int py, uint flags)
+            {
+                fingers[index] = new()
+                {
+                    pointerInfo = new() { pointerType = 2, pointerId = (uint)index, pointerFlags = flags, ptPixelLocation = new() { X = px, Y = py } },
+                    touchMask = 1, rcContact = new() { Left = px - 2, Top = py - 2, Right = px + 2, Bottom = py + 2 },
+                };
+            }
+        }
+
         async Task TouchNavigationAsync(InkTool tool, bool pinch)
         {
             window.GoToPage(0);
@@ -606,9 +871,8 @@ public static class PdfDiagnostics
     }
 
     internal static async Task<bool> TryViewportDrag(PdfWindow window, Vector2 start, Vector2 end, FrameworkElement surface = null,
-        bool rightButton = false)
+        bool rightButton = false, bool touch = false, Func<Task> whileHeld = null)
     {
-        if (!GetCursorPos(out var original)) return false;
         surface ??= window.AnnotationSurface;
         var transform = surface.TransformToVisual(null);
         var origin = new Platform.Interop.NativeMethods.POINT();
@@ -617,6 +881,8 @@ public static class PdfDiagnostics
         double dpi = surface.XamlRoot.RasterizationScale;
         var a = ScreenPoint(start);
         var b = ScreenPoint(end);
+        if (touch) return await TryTouchAsync();
+        if (!GetCursorPos(out var original)) return false;
         uint down = rightButton ? 8u : 2u, up = rightButton ? 16u : 4u;
         bool pressed = false;
         try
@@ -628,8 +894,10 @@ public static class PdfDiagnostics
             for (int i = 1; i <= 4; i++)
             {
                 if (!SetCursorPos(a.X + (b.X - a.X) * i / 4, a.Y + (b.Y - a.Y) * i / 4)) return false;
+                if (whileHeld is not null) MouseEvent(0x2001, 1, 0, 0, UIntPtr.Zero);
                 await Task.Delay(20);
             }
+            if (whileHeld is not null) await whileHeld();
             MouseEvent(up, 0, 0, 0, UIntPtr.Zero);
             pressed = false;
             await Task.Delay(120);
@@ -645,7 +913,59 @@ public static class PdfDiagnostics
             var view = transform.TransformPoint(new(point.X, point.Y));
             return new() { X = origin.X + (int)Math.Round(view.X * dpi), Y = origin.Y + (int)Math.Round(view.Y * dpi) };
         }
+
+        async Task<bool> TryTouchAsync()
+        {
+            if (GetAncestor(WindowFromPoint(a), 2) != hwnd || !NativeMethods.InitializeTouchInjection(1, 3)) return false;
+            var contact = new NativeMethods.POINTER_TOUCH_INFO[1];
+            SetContact(a.X, a.Y, 0x10006);
+            if (!NativeMethods.InjectTouchInput(1, contact)) return false;
+            bool injected = true;
+            try
+            {
+                await Task.Delay(80);
+                if (a.X != b.X || a.Y != b.Y)
+                {
+                    for (int step = 1; step <= 4; step++)
+                    {
+                        SetContact(a.X + (b.X - a.X) * step / 4, a.Y + (b.Y - a.Y) * step / 4, 0x20006);
+                        injected &= NativeMethods.InjectTouchInput(1, contact);
+                        await Task.Delay(20);
+                    }
+                }
+                if (whileHeld is not null)
+                {
+                    var held = whileHeld();
+                    while (!held.IsCompleted)
+                    {
+                        SetContact(b.X, b.Y, 0x20006);
+                        injected &= NativeMethods.InjectTouchInput(1, contact);
+                        await Task.WhenAny(held, Task.Delay(40));
+                    }
+                    await held;
+                    await Task.Delay(5);
+                }
+            }
+            finally
+            {
+                contact[0].pointerInfo.pointerFlags = 0x40000;
+                injected &= NativeMethods.InjectTouchInput(1, contact);
+            }
+            await Task.Delay(120);
+            return injected;
+
+            void SetContact(int x, int y, uint flags)
+            {
+                contact[0] = new()
+                {
+                    pointerInfo = new() { pointerType = 2, pointerFlags = flags, ptPixelLocation = new() { X = x, Y = y } },
+                    touchMask = 1, rcContact = new() { Left = x - 2, Top = y - 2, Right = x + 2, Bottom = y + 2 },
+                };
+            }
+        }
     }
+
+    internal static void InjectMouseWheel(int delta) => MouseEvent(0x0800, 0, 0, unchecked((uint)delta), UIntPtr.Zero);
 
     [DllImport("user32.dll")] private static extern bool ClientToScreen(nint window, ref Platform.Interop.NativeMethods.POINT point);
     [DllImport("user32.dll")] private static extern nint WindowFromPoint(Platform.Interop.NativeMethods.POINT point);
@@ -706,7 +1026,7 @@ public static class PdfDiagnostics
         }
         document.Save(path);
     }
-    private static async Task<CanvasBitmap> BitmapAsync(byte[] bytes, CanvasDevice device)
+    internal static async Task<CanvasBitmap> BitmapAsync(byte[] bytes, CanvasDevice device)
     {
         using var memory = new InMemoryRandomAccessStream(); using var writer = new DataWriter(memory); writer.WriteBytes(bytes); await writer.StoreAsync(); writer.DetachStream(); memory.Seek(0);
         return await CanvasBitmap.LoadAsync(device, memory, 96);

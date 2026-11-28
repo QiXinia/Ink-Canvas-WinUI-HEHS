@@ -580,8 +580,49 @@ public sealed partial class GeometryWorkbenchWindow : Window
         }
         StereoOption("红青立体", false);
         StereoOption("红蓝立体", true);
-        var dragZ = new ToggleMenuFlyoutItem { Text = "3D 拖点沿 Z 轴移动" };
+        var spatialView = new MenuFlyoutSubItem { Text = "三维观察方向" };
+        void Direction(string name, double yaw, double pitch)
+        {
+            var item = new MenuFlyoutItem { Text = name };
+            item.Click += (_, _) => Document.SetView(Document.State with
+                { ThreeDimensional = true, Yaw = yaw, Pitch = pitch, Oblique = false });
+            spatialView.Items.Add(item);
+        }
+        Direction("斜视", -.6, .65);
+        Direction("俯视 XY", 0, Math.PI / 2);
+        Direction("正视 XZ", 0, 0);
+        Direction("侧视 YZ", -Math.PI / 2, 0);
+        viewMenu.Items.Add(spatialView);
+
+        var workPlane = new MenuFlyoutSubItem { Text = "工作平面" };
+        void Plane(string name, GeometryWorkPlane plane, double yaw, double pitch)
+        {
+            var item = new RadioMenuFlyoutItem { Text = name, GroupName = "geometry-work-plane" };
+            viewMenu.Opening += (_, _) => item.IsChecked = Document.State.WorkPlane == plane;
+            item.Click += (_, _) =>
+            {
+                var state = Document.State with { WorkPlane = plane,
+                    WorkPlaneOffset = Document.State.WorkPlane == plane ? Document.State.WorkPlaneOffset : 0 };
+                var projection = new GeometryProjection(state, Math.Max(1, _view.ActualWidth), Math.Max(1, _view.ActualHeight));
+                var center = new Vector2((float)_view.ActualWidth / 2, (float)_view.ActualHeight / 2);
+                var normal = ConstructionView.NormalTo(plane);
+                if (!projection.TryUnprojectOnPlane(center, normal * state.WorkPlaneOffset, normal, out _))
+                    state = state with { Yaw = yaw, Pitch = pitch, Oblique = false };
+                Document.SetView(state);
+                RefreshToolBanner();
+            };
+            workPlane.Items.Add(item);
+        }
+        Plane("XY 平面", GeometryWorkPlane.XY, 0, Math.PI / 2);
+        Plane("XZ 平面", GeometryWorkPlane.XZ, 0, 0);
+        Plane("YZ 平面", GeometryWorkPlane.YZ, -Math.PI / 2, 0);
+        var offset = new MenuFlyoutItem { Text = "设置工作平面偏移…" };
+        offset.Click += async (_, _) => await SetWorkPlaneOffsetAsync();
+        workPlane.Items.Add(offset);
+        viewMenu.Items.Add(workPlane);
+        var dragZ = new ToggleMenuFlyoutItem { Text = "沿工作平面法向拖点" };
         dragZ.Click += (_, _) => _view.MoveAlongZAxis = dragZ.IsChecked;
+        viewMenu.Opening += (_, _) => workPlane.IsEnabled = dragZ.IsEnabled = Document.State.ThreeDimensional;
         viewMenu.Items.Add(dragZ);
         viewMenu.Items.Add(new MenuFlyoutSeparator());
         var pluginSettings = new MenuFlyoutItem { Text = "解析几何插件设置" };
@@ -591,6 +632,20 @@ public sealed partial class GeometryWorkbenchWindow : Window
         stack.Children.Add(settingsBtn);
 
         return stack;
+    }
+
+    private async Task SetWorkPlaneOffsetAsync()
+    {
+        var box = new NumberBox { Header = "偏移量", Value = Document.State.WorkPlaneOffset, Minimum = -1e6, Maximum = 1e6,
+            MinWidth = 240, ValidationMode = NumberBoxValidationMode.Disabled };
+        var dialog = new ContentDialog { XamlRoot = _root.XamlRoot, Title = "设置工作平面偏移", Content = box,
+            PrimaryButtonText = "应用", CloseButtonText = "取消", DefaultButton = ContentDialogButton.Primary };
+        dialog.PrimaryButtonClick += (_, args) => args.Cancel = !double.IsFinite(box.Value) || Math.Abs(box.Value) > 1e6;
+        if (await dialog.ShowAsync() == ContentDialogResult.Primary && !_closed)
+        {
+            Document.SetView(Document.State with { WorkPlaneOffset = box.Value });
+            RefreshToolBanner();
+        }
     }
 
     private static TouchIconButton HeaderIconButton(string glyph, string tooltip, Action action)
@@ -662,6 +717,7 @@ public sealed partial class GeometryWorkbenchWindow : Window
         _syncingView = true;
         _mode.SelectedIndex = Document.State.ThreeDimensional ? 1 : 0;
         _syncingView = false;
+        UpdateSpatialTools();
         _insert.IsEnabled = false;
         if (Document.IsGestureActive)
         {
@@ -697,6 +753,7 @@ public sealed partial class GeometryWorkbenchWindow : Window
         _syncingView = true;
         _mode.SelectedIndex = Document.State.ThreeDimensional ? 1 : 0;
         _syncingView = false;
+        UpdateSpatialTools();
         if (Document.IsGestureActive) _viewChangedDuringGesture = true;
         else DispatchClientViewChanged();
         if (Evaluation is null) return;

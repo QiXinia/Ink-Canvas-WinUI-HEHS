@@ -2,7 +2,7 @@
 // 校准：采集若干手指接触宽度样本，乘数 = 目标参考宽度 / 平均测量宽度，钳制 [0.1, 5]。
 // 空样本或零均值回退 1（不改变现状）。乘数 applied 到 advanced.touchMultiplier。
 export function calibrationMultiplier(samples: number[], targetWidth: number): number {
-  if (samples.length === 0) {
+  if (samples.length === 0 || !Number.isFinite(targetWidth) || targetWidth <= 0) {
     return 1;
   }
   let sum = 0;
@@ -10,7 +10,7 @@ export function calibrationMultiplier(samples: number[], targetWidth: number): n
     sum += samples[i];
   }
   const avg = sum / samples.length;
-  if (avg <= 0) {
+  if (!Number.isFinite(avg) || avg <= 0) {
     return 1;
   }
   const multiplier = targetWidth / avg;

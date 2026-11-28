@@ -13,7 +13,7 @@ using System.Numerics;
 namespace InkCanvas.Ink;
 
 public enum InkTool { Pen, Highlighter, Eraser, Select, Shape, Pan }
-public enum InkEraserMode { Area, WholeStroke, Lasso }
+public enum InkEraserMode { Area, WholeStroke, Lasso, Smart }
 
 /// <summary>
 /// The single entry point the UI uses for ink: routes input, owns the document and history,
@@ -66,6 +66,7 @@ public sealed partial class InkController : IDisposable
         _drawingOrderDirty = true;
         _drawingObjects = Array.Empty<DrawingObject>();
         EndPlayback();
+        RefreshSmartHoverRadius();
         if (_dotAnimations.RemoveAll(animation => !Document.Strokes.Contains(animation.Source)
             || animation.SourceVersion != animation.Source.GeometryVersion) == 0) return;
         DotAnimationVersion++;
@@ -112,6 +113,8 @@ public sealed partial class InkController : IDisposable
     private const float LineHoldRadius = 3;
     private readonly Dictionary<uint, OverlayPointer> _touches = new();
     private readonly HashSet<uint> _suppressedTouches = new();
+    private readonly Dictionary<uint, uint> _palmProbeStart = new();
+    private const uint PalmProbeMilliseconds = 150;
     private readonly List<uint> _scratchIds = new();
     private readonly TwoFingerManipulator _manipulator = new();
     private readonly TwoFingerManipulator _selectionManipulator = new();
@@ -368,6 +371,7 @@ public sealed partial class InkController : IDisposable
         {
             if (_eraserRadius == value) return;
             _eraserRadius = value;
+            RefreshSmartHoverRadius();
             if (IsEraserPreviewVisible) EraserPreviewChanged?.Invoke();
         }
     }
@@ -389,9 +393,9 @@ public sealed partial class InkController : IDisposable
     public Vector2 PenCursorCenter => _eraserPreviewPointer is { } pointer ? new(pointer.X, pointer.Y) : Vector2.Zero;
     public event Action EraserPreviewChanged;
     public bool IsEraserPreviewVisible => _eraserPreviewPointer.HasValue && Playback is null
-        && (_erasing ? _partialEraseGesture : Tool == InkTool.Eraser && EraserMode == InkEraserMode.Area);
+        && (_erasing ? _partialEraseGesture : Tool == InkTool.Eraser && UsesPointEraser);
     public Vector2 EraserPreviewCenter => _eraserPreviewPointer is { } pointer ? ToWorld(pointer) : Vector2.Zero;
-    public float EraserPreviewRadius => _gestureEraserRadius ?? EraserRadius;
+    public float EraserPreviewRadius => _gestureEraserRadius ?? _smartHoverRadius ?? EraserRadius;
     public Rect EraserVisualBounds
     {
         get
@@ -416,6 +420,7 @@ public sealed partial class InkController : IDisposable
         if (_eraserPreviewPointer is not { } pointer || pointerId.HasValue && pointerId != pointer.Id) return;
         bool visible = IsEraserPreviewVisible || IsPenCursorVisible;
         _eraserPreviewPointer = null;
+        _smartHoverRadius = null;
         if (visible) EraserPreviewChanged?.Invoke();
     }
 
@@ -425,6 +430,7 @@ public sealed partial class InkController : IDisposable
         bool moved = _eraserPreviewPointer is not { } previous
             || previous.Id != pointer.Id || previous.X != pointer.X || previous.Y != pointer.Y;
         _eraserPreviewPointer = pointer;
+        if (moved) RefreshSmartHoverRadius();
         if (notify && moved && !_erasing && (IsEraserPreviewVisible || IsPenCursorVisible)) EraserPreviewChanged?.Invoke();
     }
 
@@ -479,6 +485,7 @@ public sealed partial class InkController : IDisposable
     {
         if (value == _viewTransform) return;
         _viewTransform = value;
+        RefreshSmartHoverRadius();
         ViewChanged?.Invoke(value);
     }
 
@@ -636,9 +643,9 @@ public sealed partial class InkController : IDisposable
                 valid = ReferenceEquals(_frameElements[i].Element, SelectedElements[i]) && _frameElements[i].Frame == SelectedElements[i].Frame;
             if (!valid)
             {
-                var frame = Selection.Count == 1 && SelectedElements.Count == 0 ? Selection[0].ObjectFrame
+                var frame = GetGridSelectionFrame() ?? (Selection.Count == 1 && SelectedElements.Count == 0 ? Selection[0].ObjectFrame
                     : Selection.Count == 0 && SelectedElements.Count == 1 ? SelectedElements[0].Frame
-                    : new SelectionFrame(SelectionBounds, Matrix3x2.Identity);
+                    : new SelectionFrame(SelectionBounds, Matrix3x2.Identity));
                 RememberFrame(frame);
             }
             return _selectionFrame;
@@ -662,6 +669,8 @@ public sealed partial class InkController : IDisposable
 
     public void ClearSelection()
     {
+        _gridOptionsRequest = null;
+        _gridAdjustment = null;
         CancelAdvancedSelection();
         if (_shapeEditPointer is { } editPointer)
             UpdateShapeControlDrag(new OverlayPointer(editPointer, 0, 0, .5f, 0, 0, OverlayPointerKind.Mouse, 0), true, canceled: true);
@@ -716,7 +725,8 @@ public sealed partial class InkController : IDisposable
         StopViewportMotion();
         if (_shapeEditPointer is not null) return;
         if (Tool == InkTool.Select && BeginShapeControlDrag(p)) return;
-        _palm.OnDown(p);
+        var contact = p.Kind == OverlayPointerKind.Touch && Tool == InkTool.Eraser
+            ? new TouchDecision(TouchIntent.Draw, 0) : _palm.OnDown(p, Tool == InkTool.Shape);
         if (p.Kind == OverlayPointerKind.Pen && _palm.PenHasPriority)
         {
             CancelTouchInk(p.InputSurface);
@@ -725,10 +735,11 @@ public sealed partial class InkController : IDisposable
             foreach (var id in _suppressedTouches) _touches.Remove(id);
             ResetViewportContacts();
             _manipulator.Reset();
-            if (_erasing && _palm.ActivePalms.Contains(_eraserPointerId)) EndErase();
+            if (_erasing && _gestureEraseSurface == p.InputSurface) EndErase();
         }
         if (_palm.SuppressesTouch(p)) { _suppressedTouches.Add(p.Id); return; }
-        if (p.Kind == OverlayPointerKind.Touch && _palm.ShouldErase(p) && Tool is InkTool.Pan or InkTool.Select) return;
+        if (_erasing && p.Id != _eraserPointerId) { _suppressedTouches.Add(p.Id); return; }
+        if (contact.Intent != TouchIntent.Draw && Tool is InkTool.Pan or InkTool.Select) return;
         if (AdvancedSelection is not null) { BeginAdvancedReference(p); return; }
         UpdateEraserPreview(p, notify: false);
         if (Tool == InkTool.Pan)
@@ -790,49 +801,21 @@ public sealed partial class InkController : IDisposable
             // reclassified as an implicit palm eraser or a slideshow swipe.
             if (Tool == InkTool.Eraser)
             {
-                if (!_erasing) BeginErase(p.Id, world, partialStroke: EraserMode == InkEraserMode.Area);
+                if (!_erasing) BeginErase(p.Id, world, partialStroke: UsesPointEraser, smart: EraserMode == InkEraserMode.Smart);
                 return;
             }
-            // A palm must never form a pinch pair with the writing finger.
-            if (PalmErases && _palm.ShouldErase(p))
+            if (contact.Intent == TouchIntent.GestureOnly)
             {
-                if (!_erasing)
-                {
-                    if (_palm.Advanced is not null)
-                        _gestureEraserRadius = MathF.Max(EraserRadius, MathF.Max(p.ContactWidth, p.ContactHeight) / 2);
-                    BeginErase(p.Id, world, partialStroke: true);
-                }
+                if (!_slideGesturePointer.HasValue) { _slideGestureStartX = p.X; _slideGesturePointer = p.Id; }
                 return;
             }
-            // WPF MW_TouchEvents.cs:275-291: isInMultiTouchMode==true means multi-finger
-            // WRITING (gestures disabled); gestures run only when the mode is OFF. The second
-            // finger then cancels partial touch ink and starts the gesture (first-contact
-            // snapshot rollback on lift, MW_TouchEvents.cs:273-321).
-            // 1:1 special-screen classification (QuadIR / TouchMultiplier / nib-vs-finger bounds).
-            // 未验证：按要求跳过行为验证。
-            if (_palm.Advanced is not null)
+            if (contact.Intent == TouchIntent.Ignore || !PalmErases && contact.Intent != TouchIntent.Draw) return;
+            if (PalmErases) _palmProbeStart[p.Id] = p.TimeMs;
+            if (contact.Intent is TouchIntent.EraseByPoint or TouchIntent.EraseByStroke)
             {
-                var decision = _palm.ClassifyContact(p);
-                switch (decision.Intent)
-                {
-                    case TouchIntent.Ignore:
-                        return;
-                    case TouchIntent.GestureOnly:
-                        _slideGestureStartX = p.X;
-                        _slideGestureActive = true;
-                        return;
-                    case TouchIntent.EraseByPoint when PalmErases:
-                        _gestureEraserRadius = (float)(decision.EraserDiameter / 2.0);
-                        BeginErase(p.Id, world, partialStroke: true);
-                        return;
-                    case TouchIntent.EraseByStroke when PalmErases:
-                        _gestureEraserRadius = 2.5f;
-                        BeginErase(p.Id, world, partialStroke: false);
-                        return;
-                }
+                BeginGestureErase(p, world, contact);
+                return;
             }
-
-            if (!_palm.ShouldDraw(p) && Tool is InkTool.Pen or InkTool.Highlighter) return;
             _touches[p.Id] = p;
             if (TouchGesturesEnabled && !MultiTouchEnabled && TryGetTouchPair(out var a, out var b, p.InputSurface))
             {
@@ -850,7 +833,7 @@ public sealed partial class InkController : IDisposable
         switch (Tool)
         {
             case InkTool.Eraser:
-                if (!_erasing) BeginErase(p.Id, world, partialStroke: EraserMode == InkEraserMode.Area);
+                if (!_erasing) BeginErase(p.Id, world, partialStroke: UsesPointEraser, smart: EraserMode == InkEraserMode.Smart);
                 break;
 
             case InkTool.Select:
@@ -886,20 +869,11 @@ public sealed partial class InkController : IDisposable
         }
         if (_shapeEditPointer is not null) { UpdateShapeControlDrag(p, false); return; }
         if (_suppressedTouches.Contains(p.Id)) return;
-        _palm.OnMove(p);
+        if (_erasing && p.Id != _eraserPointerId) { DiscardCompetingInk(p.Id); return; }
         if (AdvancedSelection is not null) { MoveAdvancedReference(p); return; }
-        if (p.Kind == OverlayPointerKind.Touch && PalmErases && _palm.ShouldErase(p)
-            && Tool is InkTool.Pen or InkTool.Highlighter or InkTool.Shape && !_erasing)
-        {
-            _live.Remove(p.Id); _strokeStartTimes.Remove(p.Id); _lineEndpoints.Remove(p.Id);
-            RemoveShapeHold(p.Id);
-            _shapeDragStart.Remove(p.Id); _touches.Remove(p.Id);
-            _manipulator.Reset();
-            _gestureEraserRadius = MathF.Max(EraserRadius, MathF.Max(p.ContactWidth, p.ContactHeight) / 2);
-            BeginErase(p.Id, ToWorld(p), partialStroke: true);
-            Invalidated?.Invoke();
-        }
-        UpdateEraserPreview(p);
+        float? previousRadius = _gestureEraserRadius;
+        UpdatePalmProbe(p);
+        UpdateEraserPreview(p, notify: !_live.ContainsKey(p.Id) && !_shapeDragStart.ContainsKey(p.Id));
         if (Tool == InkTool.Pan)
         {
             if (TouchGesturesEnabled && PanZoomEnabled && p.Kind == OverlayPointerKind.Touch && _touches.ContainsKey(p.Id))
@@ -990,7 +964,7 @@ public sealed partial class InkController : IDisposable
         if (_erasing)
         {
             if (p.Id != _eraserPointerId) return;
-            bool changed = EraseAlong(_lastEraserPoint, world);
+            bool changed = (world != _lastEraserPoint || previousRadius != _gestureEraserRadius) && EraseAlong(_lastEraserPoint, world);
             _lastEraserPoint = world;
             if (_partialEraseGesture && !changed) EraserPreviewChanged?.Invoke();
             return;
@@ -1024,6 +998,7 @@ public sealed partial class InkController : IDisposable
     private void OnPointerUpCore(in OverlayPointer p, bool canceled)
     {
         if (Playback is not null) return;
+        _palmProbeStart.Remove(p.Id);
         if (ReleaseViewportContact(p, canceled)) { _palm.OnUp(p); return; }
         if (_shapeEditPointer is not null) { UpdateShapeControlDrag(p, true, canceled); return; }
         if (_suppressedTouches.Remove(p.Id)) { _palm.OnUp(p); return; }
@@ -1081,18 +1056,19 @@ public sealed partial class InkController : IDisposable
         if (IsRegionSelecting)
         {
             if (p.Id != _selectionPointerId) return;
-            if (IsLassoSelecting) AppendLassoPoint(new Vector2(p.X, p.Y), final: true);
+            if (IsLassoSelecting && !canceled)
+                AppendLassoPoint(TransformBetweenViews(new(p.X, p.Y), ViewTransform, _lassoViewAtStart), final: true);
             else if (!canceled) UpdateMarquee(new Vector2(p.X, p.Y));
             FinishRegionSelection(canceled);
             return;
         }
 
         // Finger slide control in a slideshow (original GestureOnly mode). 未验证。
-        if (_slideGestureActive)
+        if (_slideGesturePointer == p.Id)
         {
-            _slideGestureActive = false;
+            _slideGesturePointer = null;
             float dx = p.X - _slideGestureStartX;
-            if (MathF.Abs(dx) > 60f) SlideFlipRequested?.Invoke(dx < 0);
+            if (!canceled && MathF.Abs(dx) > 60f) SlideFlipRequested?.Invoke(dx < 0);
             return;
         }
 
@@ -1106,16 +1082,21 @@ public sealed partial class InkController : IDisposable
 
         if (_erasing)
         {
-            if (p.Id != _eraserPointerId) return;
+            if (p.Id != _eraserPointerId) { DiscardCompetingInk(p.Id); return; }
             // The final up can carry a new position even when no move packet was delivered.
-            EraseAlong(_lastEraserPoint, world);
+            if (!canceled && world != _lastEraserPoint) EraseAlong(_lastEraserPoint, world);
             EndErase();
             return;
         }
 
         if (Tool == InkTool.Shape && _shapeDragStart.Remove(p.Id, out var start))
         {
-            CommitShapeDrag(start, Vector2.Transform(world, _worldToShape));
+            if (canceled && ShapeGenerator.IsGridShape(ShapeKind))
+            {
+                _shapePreview.Clear();
+                Invalidated?.Invoke();
+            }
+            else CommitShapeDrag(start, Vector2.Transform(world, _worldToShape));
             return;
         }
 
@@ -1258,7 +1239,16 @@ public sealed partial class InkController : IDisposable
                     .ToList();
             }
         }
-        return PlaceShape(GenerateSelectedShape(start, end, ShapeAttributes()));
+        var attributes = ShapeAttributes();
+        var shapes = PlaceShape(GenerateSelectedShape(start, end, attributes));
+        if (shapes.Count > 0 && ShapeKind is ShapeKind.RuledLines or ShapeKind.PolarGrid)
+        {
+            var color = attributes.Color;
+            attributes.Color = new InkColor((byte)Math.Min((int)color.A, 100), color.R, color.G, color.B);
+            attributes.BaseWidth = 1;
+            shapes.InsertRange(0, PlaceShape(ShapeGenerator.Generate(ShapeKind.Rectangle, start, end, attributes)));
+        }
+        return shapes;
     }
 
     private List<InkStroke> GenerateSelectedShape(Vector2 start, Vector2 end, StrokeAttributes attrs)
@@ -1291,6 +1281,17 @@ public sealed partial class InkController : IDisposable
     {
         var kind = ShapeKind;
         var attrs = ShapeAttributes();
+
+        if (ShapeGenerator.IsGridShape(kind))
+        {
+            var size = Vector2.Abs(end - start) * MathF.Sqrt(MathF.Abs(ViewTransform.GetDeterminant()));
+            if (MathF.Min(size.X, size.Y) < 4)
+            {
+                _shapePreview.Clear();
+                Invalidated?.Invoke();
+                return;
+            }
+        }
 
         if (ShapeGenerator.IsTwoStepSolid(kind))
         {
@@ -1365,7 +1366,9 @@ public sealed partial class InkController : IDisposable
         if (shapes.Count > 0) CommitStrokes(shapes, "shape");
         Invalidated?.Invoke();
         // 画完一次还原到笔模式 unless long-press sticky (upstream:1502-1518).
-        if (shapes.Count > 0 && !StickyShape) Tool = InkTool.Pen;
+        if (shapes.Count == 0 || StickyShape) return;
+        if (ShapeGenerator.IsGridShape(kind)) SelectDrawnGrid(shapes);
+        else Tool = InkTool.Pen;
     }
 
     /// <summary>
@@ -1407,10 +1410,10 @@ public sealed partial class InkController : IDisposable
         AppendLassoPoint(point, final: true);
     }
 
-    private void AppendLassoPoint(Vector2 point, bool final = false)
+    private bool AppendLassoPoint(Vector2 point, bool final = false)
     {
-        if (!float.IsFinite(point.X) || !float.IsFinite(point.Y)) return;
-        if (_lassoPath.Count > 0 && Vector2.DistanceSquared(_lassoPath[^1], point) < (final ? 0.001f : 4f)) return;
+        if (!float.IsFinite(point.X) || !float.IsFinite(point.Y)) return false;
+        if (_lassoPath.Count > 0 && Vector2.DistanceSquared(_lassoPath[^1], point) < (final ? 0.001f : 4f)) return false;
         // Bound memory and path-rendering work during very long gestures.
         if (_lassoPath.Count >= 4096)
         {
@@ -1422,6 +1425,7 @@ public sealed partial class InkController : IDisposable
         _lassoBounds = new Rect(MathF.Min(_lassoBounds.Left, point.X), MathF.Min(_lassoBounds.Top, point.Y),
             MathF.Max(_lassoBounds.Right, point.X), MathF.Max(_lassoBounds.Bottom, point.Y));
         Invalidated?.Invoke();
+        return true;
     }
 
     private void CommitLassoErase()
@@ -1492,23 +1496,74 @@ public sealed partial class InkController : IDisposable
 
     private readonly List<InkStroke> _erasedThisGesture = new();
     private List<InkStroke> _eraseBeforeSnapshot;
+    private readonly List<InkStroke> _areaEraseCandidates = new();
     private bool _partialEraseGesture;
     private uint _eraserPointerId;
 
     /// <summary>Per-contact eraser size from the classifier; falls back to the configured size.</summary>
     private float? _gestureEraserRadius;
 
-    private bool _slideGestureActive;
+    private long? _gestureEraseSurface;
+    private uint? _slideGesturePointer;
     private float _slideGestureStartX;
 
     /// <summary>Raised when a finger swipe should flip slides: true = next, false = previous.</summary>
     public event Action<bool> SlideFlipRequested;
 
-    private void BeginErase(uint pointerId, Vector2 world, bool partialStroke)
+    private void UpdatePalmProbe(in OverlayPointer pointer)
+    {
+        if (!PalmErases || !_palmProbeStart.TryGetValue(pointer.Id, out uint start)) return;
+        if (unchecked(pointer.TimeMs - start) > PalmProbeMilliseconds)
+        {
+            _palmProbeStart.Remove(pointer.Id);
+            return;
+        }
+        if (_erasing)
+        {
+            if (_partialEraseGesture && _gestureEraseSurface.HasValue && _gestureEraserRadius is float radius)
+            {
+                var current = _palm.ClassifyPalm(pointer);
+                if (current.Intent == TouchIntent.EraseByPoint)
+                    _gestureEraserRadius = Math.Max(radius, GestureEraserRadius(current));
+            }
+            return;
+        }
+        if (!_live.ContainsKey(pointer.Id) && !_shapeDragStart.ContainsKey(pointer.Id)) return;
+        var decision = _palm.OnMove(pointer, Tool == InkTool.Shape);
+        if (decision.Intent is not (TouchIntent.EraseByPoint or TouchIntent.EraseByStroke)) return;
+        DiscardCompetingInk(pointer.Id);
+        BeginGestureErase(pointer, ToWorld(pointer), decision);
+    }
+
+    private void DiscardCompetingInk(uint pointerId)
+    {
+        bool changed = _live.Remove(pointerId) | _shapeDragStart.Remove(pointerId);
+        _touches.Remove(pointerId);
+        if (!changed) return;
+        _strokeStartTimes.Remove(pointerId);
+        _lineEndpoints.Remove(pointerId);
+        RemoveShapeHold(pointerId);
+        _shapePreview.Clear();
+        _manipulator.Reset();
+        Invalidated?.Invoke();
+    }
+
+    private float GestureEraserRadius(TouchDecision decision) => decision.EraserDiameter > 0
+        ? (float)(decision.EraserDiameter * .5) : EraserRadius;
+
+    private void BeginGestureErase(in OverlayPointer pointer, Vector2 world, TouchDecision decision)
+    {
+        _gestureEraseSurface = pointer.InputSurface;
+        _gestureEraserRadius = GestureEraserRadius(decision);
+        BeginErase(pointer.Id, world, partialStroke: decision.Intent == TouchIntent.EraseByPoint);
+    }
+
+    private void BeginErase(uint pointerId, Vector2 world, bool partialStroke, bool smart = false)
     {
         _eraserPointerId = pointerId;
         _erasing = true;
         _partialEraseGesture = partialStroke;
+        _smartEraseGesture = smart;
         _lastEraserPoint = world;
         _erasedThisGesture.Clear();
         _eraseBeforeSnapshot = partialStroke
@@ -1520,7 +1575,9 @@ public sealed partial class InkController : IDisposable
 
     private bool EraseAlong(Vector2 from, Vector2 to)
     {
+        if (_smartEraseGesture) return EraseSmartSweep(from, to);
         float radius = _gestureEraserRadius ?? EraserRadius;
+        if (_partialEraseGesture) return EraseAreaSweep(from, to, radius);
         // Sample along the sweep so a fast wipe cannot skip strokes.
         float dist = Vector2.Distance(from, to);
         int steps = Math.Max(1, (int)(dist / MathF.Max(4f, radius * 0.5f)));
@@ -1529,58 +1586,60 @@ public sealed partial class InkController : IDisposable
         for (int i = dist == 0 ? steps : 1; i <= steps; i++)
         {
             var p = Vector2.Lerp(from, to, steps == 0 ? 0 : (float)i / steps);
-            if (_partialEraseGesture)
+            var hits = Document.HitTest(p, radius, ActiveInkLayer);
+            if (hits.Count == 0) continue;
+            HashSet<Guid> shapeGroups = null;
+            foreach (var hit in hits)
+                if (hit.ShapeSource is { Geometry: not null } source) (shapeGroups ??= new()).Add(source.GroupId);
+            if (shapeGroups is not null)
             {
-                HashSet<Guid> cutGroups = null;
-                var currentStrokes = Document.Strokes.Where(stroke => InActiveInkLayer(stroke) && stroke.Bounds.Inflate(radius).Contains(p)).ToArray();
-                foreach (var stroke in currentStrokes)
-                {
-                    if (!StrokeEraser.EraseDisc(stroke, p, radius, out var remaining)) continue;
-                    if (stroke.ShapeSource is { Geometry.IsEditable: true } source)
-                        (cutGroups ??= new()).Add(source.GroupId);
-                    Document.Replace(stroke, remaining);
-                    any = true;
-                }
-                if (cutGroups is not null)
-                {
-                    // Keep untouched parts in the same group without letting shape tools rebuild the cut.
-                    foreach (var stroke in Document.Strokes.Where(stroke => InActiveInkLayer(stroke)
-                        && stroke.ShapeSource is { Geometry.IsEditable: true } source && cutGroups.Contains(source.GroupId)).ToArray())
-                    {
-                        var copy = stroke.Clone();
-                        var source = stroke.ShapeSource;
-                        copy.ShapeSource = ShapeSource.FromGeometry(source.GroupId, source.Geometry.AsContours());
-                        Document.Replace(stroke, new[] { copy });
-                    }
-                }
+                var hitSet = hits.ToHashSet();
+                foreach (var stroke in Document.Strokes)
+                    if (InActiveInkLayer(stroke) && stroke.ShapeSource is { } source && shapeGroups.Contains(source.GroupId) && hitSet.Add(stroke))
+                        hits.Add(stroke);
             }
-            else
-            {
-                var shapeGroups = Document.Strokes.Where(s => InActiveInkLayer(s) && s.ShapeSource?.Geometry is not null && s.Bounds.Inflate(radius).Contains(p)
-                    && s.DistanceTo(p) <= radius + s.HitRadius).Select(s => s.ShapeSource.GroupId).ToHashSet();
-                if (shapeGroups.Count > 0)
-                {
-                    var shapes = Document.Strokes.Where(s => InActiveInkLayer(s) && s.ShapeSource is { } source && shapeGroups.Contains(source.GroupId)).ToList();
-                    _erasedThisGesture.AddRange(shapes);
-                    Document.RemoveAll(shapes);
-                    any = true;
-                }
-                var hits = Document.EraseAt(p, radius, ActiveInkLayer);
-                if (hits.Count > 0)
-                {
-                    _erasedThisGesture.AddRange(hits);
-                    any = true;
-                }
-            }
+            _erasedThisGesture.AddRange(hits);
+            Document.RemoveAll(hits);
+            any = true;
         }
         if (any) Invalidated?.Invoke();
         return any;
     }
 
+    private bool EraseAreaSweep(Vector2 from, Vector2 to, float radius)
+    {
+        var bounds = new Rect(MathF.Min(from.X, to.X), MathF.Min(from.Y, to.Y),
+            MathF.Max(from.X, to.X), MathF.Max(from.Y, to.Y)).Inflate(radius);
+        _areaEraseCandidates.Clear();
+        Document.FindCandidates(bounds, ActiveInkLayer, _areaEraseCandidates);
+        HashSet<Guid> cutGroups = null;
+        bool changed = false;
+        using (Document.DeferNotifications())
+        {
+            foreach (var stroke in _areaEraseCandidates)
+            {
+                if (!StrokeEraser.EraseSweep(stroke, from, to, radius, out var fragments)) continue;
+                if (stroke.ShapeSource is { Geometry.IsEditable: true } source) (cutGroups ??= new()).Add(source.GroupId);
+                Document.Replace(stroke, fragments);
+                changed = true;
+            }
+            if (cutGroups is not null) FreezeCutShapeGroups(cutGroups);
+        }
+        _areaEraseCandidates.Clear();
+        if (changed) Invalidated?.Invoke();
+        return changed;
+    }
+
     private void EndErase()
     {
         _erasing = false;
+        _gestureEraseSurface = null;
         _gestureEraserRadius = null;
+        if (_smartEraseGesture)
+        {
+            ResetSmartEraser();
+            RefreshSmartHoverRadius();
+        }
         if (_partialEraseGesture)
         {
             RecordAreaErase();
@@ -1840,18 +1899,23 @@ public sealed partial class InkController : IDisposable
 
     private void UpdateMarquee(Vector2 viewPoint)
     {
-        MarqueeBounds = Rect.FromLTRB(MathF.Min(_dragFromView.X, viewPoint.X), MathF.Min(_dragFromView.Y, viewPoint.Y),
-            MathF.Max(_dragFromView.X, viewPoint.X), MathF.Max(_dragFromView.Y, viewPoint.Y));
-        if (Vector2.DistanceSquared(_dragFromView, viewPoint) >= 9)
+        var start = TransformBetweenViews(_dragFromView, _lassoViewAtStart, ViewTransform);
+        MarqueeBounds = Rect.FromLTRB(MathF.Min(start.X, viewPoint.X), MathF.Min(start.Y, viewPoint.Y),
+            MathF.Max(start.X, viewPoint.X), MathF.Max(start.Y, viewPoint.Y));
+        if (Vector2.DistanceSquared(start, viewPoint) >= 9)
         {
             Selection.Clear(); Selection.AddRange(_marqueeInitialStrokes);
-            foreach (var stroke in Document.HitTest(MarqueeBounds, ViewTransform, ActiveInkLayer))
-                if (!Selection.Contains(stroke)) Selection.Add(stroke);
-            ExpandShapeSelection();
             SelectedElements.Clear(); SelectedElements.AddRange(_marqueeInitialElements);
-            if (ActiveInkLayer == 0 && GetSelectableElements is not null)
-                foreach (var element in GetSelectableElements())
-                    if (element.IsPresent && element.Frame.Intersects(MarqueeBounds, ViewTransform) && !SelectedElements.Contains(element)) SetGroupSelected(element, true);
+            if (RequireFullRegionSelection) SelectContainedObjects(new SelectionContainment(MarqueeBounds, ViewTransform));
+            else
+            {
+                foreach (var stroke in Document.HitTest(MarqueeBounds, ViewTransform, ActiveInkLayer))
+                    if (!Selection.Contains(stroke)) Selection.Add(stroke);
+                ExpandShapeSelection();
+                if (ActiveInkLayer == 0 && GetSelectableElements is not null)
+                    foreach (var element in GetSelectableElements())
+                        if (element.IsPresent && element.Frame.Intersects(MarqueeBounds, ViewTransform) && !SelectedElements.Contains(element)) SetGroupSelected(element, true);
+            }
             SelectionChanged?.Invoke();
         }
         Invalidated?.Invoke();
@@ -2158,6 +2222,7 @@ public sealed partial class InkController : IDisposable
         _lineEndpoints.Clear();
         _touches.Clear();
         _suppressedTouches.Clear();
+        _palmProbeStart.Clear();
         Selection.Clear();
         SelectedElements.Clear(); GetSelectableElements = null;
         _frameStrokes.Clear(); _frameElements.Clear();
@@ -2165,6 +2230,7 @@ public sealed partial class InkController : IDisposable
         _stepPending.Clear();
         _shapePreview.Clear();
         _eraseBeforeSnapshot = null;
+        ResetSmartEraser();
         _erasedThisGesture.Clear();
         _drawingObjects = Array.Empty<DrawingObject>();
         History.Clear();

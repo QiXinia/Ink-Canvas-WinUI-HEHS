@@ -12,7 +12,8 @@ namespace InkCanvas.Core.Ink;
 /// </summary>
 public sealed class InkStroke
 {
-    private readonly List<InkPoint> _points = new();
+    private List<InkPoint> _points = new();
+    private bool _sharedPoints;
     private readonly List<float> _arcLengths = new();
     private TaperProfile _taper;
     private OneEuroFilter _filter;
@@ -58,9 +59,15 @@ public sealed class InkStroke
 
     public void RestorePrefix(IReadOnlyList<InkPoint> points, int count)
     {
-        _points.Clear();
+        int length = Math.Min(count, points.Count);
+        if (_sharedPoints || ReferenceEquals(points, _points))
+        {
+            _points = new List<InkPoint>(Math.Max(0, length));
+            _sharedPoints = false;
+        }
+        else _points.Clear();
         _arcLengths.Clear();
-        for (int i = 0; i < Math.Min(count, points.Count); i++) _points.Add(points[i]);
+        for (int i = 0; i < length; i++) _points.Add(points[i]);
         _boundsDirty = true; _objectFrame = null; GeometryVersion++;
     }
 
@@ -111,6 +118,7 @@ public sealed class InkStroke
     public void AddPoint(float x, float y, float pressure = 0.5f, float timeMs = 0f,
         bool hasPressure = false, float tiltX = 0, float tiltY = 0)
     {
+        EnsureWritablePoints();
         if (_filter is not null)
         {
             var filtered = _filter.Update(new Vector2(x, y), timeMs);
@@ -144,6 +152,7 @@ public sealed class InkStroke
 
     private void RebuildWidths()
     {
+        EnsureWritablePoints();
         var span = CollectionsMarshal.AsSpan(_points);
         for (int i = 0; i < span.Length; i++) span[i].Width = 0f;
         for (int i = 0; i < span.Length; i++) ApplyWidth(span, i);
@@ -172,6 +181,9 @@ public sealed class InkStroke
         get { _ = Bounds; return MathF.Max(Attributes.BaseWidth * .5f, _hardwareRadius); }
     }
 
+    internal float MaxPointHalfWidth { get { _ = Bounds; return _maxPointHalfWidth; } }
+    private float _maxPointHalfWidth;
+
     /// <summary>Damage bounds including the segment joining the stable prefix to the changing tail.</summary>
     public Rect BoundsFrom(int firstPoint) => ComputeBounds(Math.Max(0, firstPoint));
 
@@ -194,6 +206,7 @@ public sealed class InkStroke
             tilted |= p.TiltX != 0 || p.TiltY != 0;
             hardware |= p.HasPressure;
         }
+        if (firstPoint == 0) _maxPointHalfWidth = maxHalf * .5f;
         maxHalf = MathF.Max(maxHalf, .5f) * 0.5f;
         var nib = Attributes.NibTransform;
         float rx = maxHalf * MathF.Sqrt(nib.M11 * nib.M11 + nib.M21 * nib.M21);
@@ -220,6 +233,7 @@ public sealed class InkStroke
 
     public void Transform(Matrix3x2 m, bool scaleWidth = true)
     {
+        EnsureWritablePoints();
         var frame = ObjectFrame;
         var span = CollectionsMarshal.AsSpan(_points);
         float widthScale = 1f;
@@ -267,29 +281,38 @@ public sealed class InkStroke
         if (ShapeSource?.IsFill == true) return DistanceToFill(p);
         if (_points.Count == 0) return float.MaxValue;
         if (_points.Count == 1) return Vector2.Distance(p, _points[0].Position);
-        float best = float.MaxValue;
+        float bestSquared = float.MaxValue;
         for (int i = 1; i < _points.Count; i++)
         {
-            float d = DistanceToSegment(p, _points[i - 1].Position, _points[i].Position);
-            if (d < best) best = d;
+            float distance = DistanceSquaredToSegment(p, _points[i - 1].Position, _points[i].Position);
+            if (distance < bestSquared) bestSquared = distance;
         }
-        return best;
+        return MathF.Sqrt(bestSquared);
     }
 
     public static float DistanceToSegment(Vector2 p, Vector2 a, Vector2 b)
+        => MathF.Sqrt(DistanceSquaredToSegment(p, a, b));
+
+    private static float DistanceSquaredToSegment(Vector2 p, Vector2 a, Vector2 b)
     {
         var ab = b - a;
         float len2 = ab.LengthSquared();
-        if (len2 < 1e-6f) return Vector2.Distance(p, a);
+        if (len2 < 1e-6f) return Vector2.DistanceSquared(p, a);
         float t = Math.Clamp(Vector2.Dot(p - a, ab) / len2, 0f, 1f);
-        return Vector2.Distance(p, a + ab * t);
+        return Vector2.DistanceSquared(p, a + ab * t);
     }
 
     public InkStroke Clone(bool preserveId = true)
     {
         var copy = new InkStroke(Attributes.Clone()) { Id = preserveId ? Id : Guid.NewGuid(), IsRecognizedShape = IsRecognizedShape,
             InkLayerIndex = InkLayerIndex, LayerOrder = LayerOrder, ShapeSource = ShapeSource };
-        copy._points.AddRange(_points);
+        if (IsCompleted)
+        {
+            // A save or undo snapshot can share these samples. Edits replace the list before writing.
+            copy._points = _points;
+            _sharedPoints = copy._sharedPoints = true;
+        }
+        else copy._points.AddRange(_points);
         copy.IsCompleted = IsCompleted;
         copy._boundsDirty = true;
         copy._objectFrame = _objectFrame;
@@ -356,12 +379,27 @@ public sealed class InkStroke
     /// <summary>Replace all points, preserving already-computed widths (used by persistence).</summary>
     public void RestorePoints(IEnumerable<InkPoint> points)
     {
-        _points.Clear();
         _arcLengths.Clear();
-        _points.AddRange(points);
+        if (_sharedPoints || ReferenceEquals(points, _points))
+        {
+            _points = new List<InkPoint>(points);
+            _sharedPoints = false;
+        }
+        else
+        {
+            _points.Clear();
+            _points.AddRange(points);
+        }
         _boundsDirty = true;
         GeometryVersion++;
         _objectFrame = null;
+    }
+
+    private void EnsureWritablePoints()
+    {
+        if (!_sharedPoints) return;
+        _points = new List<InkPoint>(_points);
+        _sharedPoints = false;
     }
 }
 

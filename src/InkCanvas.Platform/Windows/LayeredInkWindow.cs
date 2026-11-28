@@ -60,6 +60,7 @@ public sealed class LayeredInkWindow : IDisposable
     private IntPtr _dib;
     private IntPtr _oldBitmap;
     private IntPtr _bits;
+    private bool _needsFullPresent = true;
     private IntPtr _screenDc;
     private bool _disposed;
     private readonly Dictionary<uint, OverlayPointer> _activePointers = new();
@@ -200,6 +201,7 @@ public sealed class LayeredInkWindow : IDisposable
         if (_dib != IntPtr.Zero) NativeMethods.DeleteObject(_dib);
         _dib = dib;
         _bits = bits;
+        _needsFullPresent = true;
     }
 
     public long PixelBufferBytes => _dib == IntPtr.Zero ? 0 : (long)Width * Height * 4;
@@ -397,9 +399,9 @@ public sealed class LayeredInkWindow : IDisposable
     }
 
     /// <summary>Push the current pixel buffer to the screen with per-pixel alpha.</summary>
-    public void Present()
+    public unsafe long Present(NativeMethods.RECT? damage = null)
     {
-        if (_disposed || _hwnd == IntPtr.Zero || _bits == IntPtr.Zero) return;
+        if (_disposed || _hwnd == IntPtr.Zero || _bits == IntPtr.Zero) return 0;
         var dst = new NativeMethods.POINT { X = X, Y = Y };
         var src = new NativeMethods.POINT { X = 0, Y = 0 };
         var size = new NativeMethods.SIZE { cx = Width, cy = Height };
@@ -410,10 +412,24 @@ public sealed class LayeredInkWindow : IDisposable
             SourceConstantAlpha = 255,
             AlphaFormat = 1,           // AC_SRC_ALPHA -> honour per-pixel alpha
         };
-        // Screen DC is cached for the window lifetime: one less P/Invoke pair per presented frame.
-        NativeMethods.UpdateLayeredWindow(_hwnd, _screenDc, ref dst, ref size, _memDc, ref src, 0,
-            ref blend, NativeMethods.ULW_ALPHA);
+        if (IsVisible && !_needsFullPresent && damage is { } rect)
+        {
+            var info = new NativeMethods.UPDATELAYEREDWINDOWINFO
+            {
+                Size = (uint)sizeof(NativeMethods.UPDATELAYEREDWINDOWINFO), DestinationDc = _screenDc,
+                WindowSize = &size, SourceDc = _memDc, Source = &src, Blend = &blend,
+                Flags = NativeMethods.ULW_ALPHA | NativeMethods.ULW_EX_NORESIZE, Dirty = &rect,
+            };
+            if (NativeMethods.UpdateLayeredWindowIndirect(_hwnd, in info))
+                return (long)(rect.Right - rect.Left) * (rect.Bottom - rect.Top) * 4;
+        }
+
+        // Initialize or resize the native surface, also covering systems that reject partial copies.
+        if (!NativeMethods.UpdateLayeredWindow(_hwnd, _screenDc, ref dst, ref size, _memDc, ref src, 0,
+            ref blend, NativeMethods.ULW_ALPHA)) return 0;
+        _needsFullPresent = false;
         if (!IsVisible) Show();
+        return (long)Width * Height * 4;
     }
 
     // Latency contract: pointer messages are handled synchronously on the UI thread — Raise
@@ -466,7 +482,7 @@ public sealed class LayeredInkWindow : IDisposable
                 MovePointer(w);
                 return IntPtr.Zero;
             case 0x0249: // WM_POINTERENTER
-                if (TryReadPointer((uint)(w.ToInt64() & 0xFFFF), out var entered)
+                if (TryReadPointer((uint)(w.ToInt64() & 0xFFFF), out var entered, out _)
                     && entered.Kind != OverlayPointerKind.Touch) PointerHover?.Invoke(entered);
                 return IntPtr.Zero;
             case 0x024A: // WM_POINTERLEAVE
@@ -557,7 +573,7 @@ public sealed class LayeredInkWindow : IDisposable
     private void BeginPointer(IntPtr wParam)
     {
         uint id = (uint)(wParam.ToInt64() & 0xFFFF);
-        if (!TryReadPointer(id, out var sample)) return;
+        if (!TryReadPointer(id, out var sample, out _)) return;
         if (!AllowsInput(X + sample.X * DpiScale, Y + sample.Y * DpiScale)) return;
         if (_activePointers.ContainsKey(id)) EndPointer(id, readCurrent: false, canceled: true);
         _activePointers[id] = sample;
@@ -574,19 +590,19 @@ public sealed class LayeredInkWindow : IDisposable
     private void MovePointer(IntPtr wParam)
     {
         uint id = (uint)(wParam.ToInt64() & 0xFFFF);
-        if (!TryReadPointer(id, out var sample)) return;
-        if (_activePointers.TryGetValue(id, out var previous)) sample = sample with { InputSurface = previous.InputSurface };
+        if (!TryReadPointer(id, out var sample, out var info)) return;
+        bool active = _activePointers.TryGetValue(id, out var previous);
+        if (active) sample = sample with { InputSurface = previous.InputSurface };
         if (!AllowsInput(X + sample.X * DpiScale, Y + sample.Y * DpiScale))
         { EndPointer(id, readCurrent: false); return; }
-        if (!_activePointers.ContainsKey(id))
+        if (!active)
         {
             if (sample.Kind != OverlayPointerKind.Touch) PointerHover?.Invoke(sample);
             return;
         }
         _activePointers[id] = sample;
-        if (NativeMethods.GetPointerInfo(id, out var info)
-            && ((info.pointerFlags & 0x8000 /* CANCELED */) != 0
-                || (info.pointerFlags & 0x0004 /* INCONTACT */) == 0))
+        if ((info.pointerFlags & 0x8000 /* CANCELED */) != 0
+            || (info.pointerFlags & 0x0004 /* INCONTACT */) == 0)
         {
             EndPointer(id, readCurrent: false, canceled: (info.pointerFlags & 0x8000) != 0);
             return;
@@ -657,9 +673,12 @@ public sealed class LayeredInkWindow : IDisposable
     private void EndPointer(uint id, bool readCurrent, bool canceled = false)
     {
         if (!_activePointers.Remove(id, out var sample)) return;
-        if (readCurrent && TryReadPointer(id, out var current) && AllowsInput(X + current.X * DpiScale, Y + current.Y * DpiScale))
-            sample = current with { InputSurface = sample.InputSurface };
-        if (readCurrent && NativeMethods.GetPointerInfo(id, out var info) && (info.pointerFlags & 0x8000) != 0) canceled = true;
+        if (readCurrent && TryReadPointer(id, out var current, out var info))
+        {
+            if (AllowsInput(X + current.X * DpiScale, Y + current.Y * DpiScale))
+                sample = current with { InputSurface = sample.InputSurface };
+            canceled |= (info.pointerFlags & 0x8000) != 0;
+        }
         PointerUpCount++;
         if (canceled) RaiseCanceled(sample);
         else PointerUp?.Invoke(sample);
@@ -673,10 +692,10 @@ public sealed class LayeredInkWindow : IDisposable
         else PointerUp?.Invoke(sample);
     }
 
-    private bool TryReadPointer(uint id, out OverlayPointer sample)
+    private bool TryReadPointer(uint id, out OverlayPointer sample, out NativeMethods.POINTER_INFO info)
     {
         sample = default;
-        if (!NativeMethods.GetPointerInfo(id, out var info)) return false;
+        if (!NativeMethods.GetPointerInfo(id, out info)) return false;
         var screen = ScreenAt(info.ptPixelLocation.X, info.ptPixelLocation.Y);
 
         float pressure = 0.5f, cw = 0, ch = 0, tiltX = 0, tiltY = 0;

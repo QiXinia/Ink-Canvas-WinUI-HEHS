@@ -13,7 +13,7 @@ public sealed partial class PdfWindow
     private readonly StackPanel _fileCommands = CommandGroup(), _readingCommands = CommandGroup(), _documentCommands = CommandGroup();
     private TouchIconButton _openButton, _previousPage, _nextPage, _zoomOut, _zoomIn, _fitToggle, _searchButton, _readButton;
     private SplitButton _saveButton;
-    private Button _importButton;
+    private SplitButton _importButton;
     private TextBlock _importLabel;
     private ToggleMenuFlyoutItem _readMenuItem;
     private Func<Task> _openDocument;
@@ -135,6 +135,8 @@ public sealed partial class PdfWindow
         moreMenu.Items.Add(_readMenuItem);
         moreMenu.Items.Add(MenuCommand("适合页宽", Symbol.FullScreen, () => Fit(FitMode.Width)));
         moreMenu.Items.Add(MenuCommand("适合整页", Symbol.FullScreen, () => Fit(FitMode.Page)));
+        moreMenu.Items.Add(MenuCommand("按页导入白板", Symbol.Page, async () => await import()));
+        moreMenu.Items.Add(MenuCommand(RegionImportLabel, Symbol.Crop, BeginRegionSelection));
         _spacingButton = Command("页面空白与分栏", "\uE8A9", () => { });
         _spacingButton.IsEnabled = CanEdit;
         _spacingButton.Visibility = CanEdit ? Visibility.Visible : Visibility.Collapsed;
@@ -159,13 +161,15 @@ public sealed partial class PdfWindow
         _importLabel = new TextBlock { Text = "导入画板", FontSize = 13, VerticalAlignment = VerticalAlignment.Center };
         var importContent = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
         importContent.Children.Add(NativeIcon(Symbol.Import)); importContent.Children.Add(_importLabel);
-        _importButton = new Button
+        var importMenu = new MenuFlyout();
+        importMenu.Items.Add(MenuCommand("按页导入白板", Symbol.Page, async () => await import()));
+        importMenu.Items.Add(MenuCommand(RegionImportLabel, Symbol.Crop, BeginRegionSelection));
+        _importButton = new SplitButton
         {
-            Content = importContent, MinHeight = 40, Padding = new Thickness(12, 4, 12, 4), CornerRadius = new CornerRadius(8),
-            Style = (Style)Application.Current.Resources["AccentButtonStyle"],
+            Content = importContent, Flyout = importMenu, MinHeight = 40, Padding = new Thickness(8, 4, 8, 4), CornerRadius = new CornerRadius(8),
         };
         AutomationProperties.SetName(_importButton, "导入画板");
-        ToolTipService.SetToolTip(_importButton, "将 PDF 页面与批注导入白板");
+        ToolTipService.SetToolTip(_importButton, "导入 PDF 页面与批注，展开可框选导入");
         _importButton.Click += async (_, _) => await import();
         foreach (var control in new UIElement[] { _searchButton, _readButton, _spacingButton, more, _importButton }) _documentCommands.Children.Add(control);
         DeferredLayout.Observe(_root, UpdateToolbarLayout);
@@ -190,8 +194,8 @@ public sealed partial class PdfWindow
         _openButton.Visibility = width >= 820 ? Visibility.Visible : Visibility.Collapsed;
         _fitToggle.Visibility = width >= 700 ? Visibility.Visible : Visibility.Collapsed;
         _spacingButton.Visibility = CanEdit && width >= 840 ? Visibility.Visible : Visibility.Collapsed;
-        _importLabel.Visibility = width >= 600 ? Visibility.Visible : Visibility.Collapsed;
-        _importButton.Padding = new Thickness(width >= 600 ? 12 : 8, 4, width >= 600 ? 12 : 8, 4);
+        _importButton.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
+        _importLabel.Visibility = width >= 1000 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void CommitPageNumber()
@@ -204,6 +208,7 @@ public sealed partial class PdfWindow
     private void ToggleReadMode()
     {
         if (Controller is null) return;
+        if (IsRegionSelecting) { CancelRegionSelection(); return; }
         if (_spacingTool != SpacingTool.None) { SetSpacingTool(SpacingTool.None); return; }
         Controller.Tool = Controller.Tool == InkTool.Pan && !_file.ReadOnly ? _writingTool : InkTool.Pan;
         UpdateReadingControls();

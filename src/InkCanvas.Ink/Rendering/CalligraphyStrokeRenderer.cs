@@ -146,13 +146,11 @@ public sealed class CalligraphyStrokeRenderer : IDisposable
 
         // Catmull-Rom needs one look-ahead sample. The exit envelope also needs an
         // arc-length safety margin, even on very dense or nearly stationary touch input.
-        int stableEnd = Math.Max(0, Math.Min(stroke.StablePointCount - 1, stroke.Count - 3));
-        float tailMargin = MathF.Max(24, stroke.Attributes.BaseWidth * 1.6f);
+        int stableEnd = StablePrefixEnd(stroke, entry.FrozenPointIndex);
         bool frozenChanged = false;
-        while (stableEnd - entry.FrozenPointIndex >= ChunkPoints)
+        while (entry.FrozenPointIndex < stableEnd)
         {
             int next = entry.FrozenPointIndex + ChunkPoints;
-            if (stroke.ArcLength() - stroke.ArcLengthAt(next) < tailMargin) break;
             entry.Chunks.Add(BuildChunk(session, stroke, entry.FrozenPointIndex, next));
             entry.FrozenPointIndex = next;
             frozenChanged = true;
@@ -178,6 +176,15 @@ public sealed class CalligraphyStrokeRenderer : IDisposable
         entry.Count = stroke.Count;
         entry.Version = stroke.GeometryVersion;
         return composite;
+    }
+
+    internal static int StablePrefixEnd(InkStroke stroke, int previous)
+    {
+        int stableEnd = Math.Min(stroke.StablePointCount - 1, stroke.Count - 3);
+        float stableLength = stroke.ArcLength() - MathF.Max(24, stroke.Attributes.BaseWidth * 1.6f);
+        while (previous + ChunkPoints <= stableEnd && stroke.ArcLengthAt(previous + ChunkPoints) <= stableLength)
+            previous += ChunkPoints;
+        return previous;
     }
 
     private Geometry BuildChunk(ICanvasResourceCreator creator, InkStroke stroke, int start, int end)

@@ -64,12 +64,13 @@ public sealed class AutomationPolicyTests
     }
 
     [Fact]
-    public void ContactCalibrationUsesReportedSizeAndRejectsMissingSize()
+    public void ContactCalibrationUsesTheSameAverageAndLimitsAsHarmony()
     {
-        Assert.Equal(5 / 11d, AutomationPolicy.CalibrateTouch(10, 40, false), 6);
-        Assert.Equal(5 / 22d, AutomationPolicy.CalibrateTouch(10, 40, true), 6);
-        Assert.True(double.IsNaN(AutomationPolicy.CalibrateTouch(0, 0, false)));
-        Assert.InRange(AutomationPolicy.CalibrateTouch(.01, .01, true), .01, 5);
+        Assert.Equal(.5, AutomationPolicy.CalibrationMultiplier([4, 6], 2.5));
+        Assert.Equal(1, AutomationPolicy.CalibrationMultiplier([], 2.5));
+        Assert.Equal(1, AutomationPolicy.CalibrationMultiplier([double.NaN], 2.5));
+        Assert.Equal(5, AutomationPolicy.CalibrationMultiplier([.01], 2.5));
+        Assert.Equal(.1, AutomationPolicy.CalibrationMultiplier([100], 2.5));
     }
 
     [Fact]

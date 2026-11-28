@@ -105,6 +105,7 @@ internal sealed class BarPanelWindow : Window
             if (_content is FrameworkElement fe && fe.Parent is Panel parent) parent.Children.Remove(_content);
             _host.Child = null;
             _owner.OnPanelClosed(_kind, this);
+            if (_isMore) _bar.ReleaseMorePanelContent(_content);
         };
         _host.Loaded += (_, _) => AttachDpiTracking();
         _host.SizeChanged += (_, _) =>

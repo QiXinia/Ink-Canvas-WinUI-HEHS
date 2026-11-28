@@ -43,6 +43,18 @@ public sealed class VectorParityTests
     private static JsonDocument Load(string file) =>
         JsonDocument.Parse(File.ReadAllText(Path.Combine(Root, "parity", "vectors", file)));
 
+    [Fact]
+    public void TouchCalibrationVectorsMatch()
+    {
+        using var doc = Load("touch-calibration.json");
+        foreach (var test in doc.RootElement.GetProperty("cases").EnumerateArray())
+        {
+            var input = test.GetProperty("input");
+            var samples = input[0].EnumerateArray().Select(sample => sample.GetDouble()).ToArray();
+            Assert.Equal(test.GetProperty("expected").GetDouble(), AutomationPolicy.CalibrationMultiplier(samples, input[1].GetDouble()), 9);
+        }
+    }
+
     [Theory]
     [InlineData("taper-tail.json")]
     [InlineData("taper-velocity.json")]
@@ -1080,7 +1092,7 @@ public sealed class VectorParityTests
             // Native pressure, palm routing and hold-to-shape settings extend the legacy schema.
             if (expected["resume"] is null) actual.AsObject().Remove("resume");
             foreach (string field in new[] { "UseHardwarePressure", "UsePenTilt", "InkWash", "InkWashWidth",
-                "enableCustomColorPalette", "colorPalette", "customColors", "selectionMode" })
+                "enableCustomColorPalette", "colorPalette", "customColors", "selectionMode", "requireFullRegionSelection" })
                 if (expected["canvas"]?[field] is null) actual["canvas"]?.AsObject().Remove(field);
             foreach (string field in new[] { "PenHasPriority", "PalmErases" })
                 if (expected["gesture"]?[field] is null) actual["gesture"]?.AsObject().Remove(field);

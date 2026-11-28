@@ -241,7 +241,7 @@ public sealed partial class GeometryWorkbenchWindow
                 choose.Items.Add(ContextAction(title, () =>
                 {
                     var current = _view.PickObjectsAt(pixel).FirstOrDefault(item => item.Reference == candidate.Reference);
-                    if (current is not null && AcceptToolObject(current)) GraphClicked(_view.Unproject(pixel), current);
+                    if (current is not null && AcceptToolObject(current)) GraphClicked(_view.PositionAt(pixel, current), current);
                 }));
             }
             if (choose.Items.Count > 0) menu.Items.Insert(0, choose);

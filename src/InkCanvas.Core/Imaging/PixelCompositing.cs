@@ -1,3 +1,5 @@
+using System.Numerics;
+
 namespace InkCanvas.Core.Imaging;
 
 /// <summary>Premultiplied-BGRA pixel helpers. Pure buffer maths, no graphics dependency.</summary>
@@ -15,7 +17,8 @@ public static class PixelCompositing
                                  ReadOnlySpan<byte> src, int srcWidth, int srcHeight)
     {
         if (srcWidth <= 0 || srcHeight <= 0 || dstWidth <= 0 || dstHeight <= 0) return;
-        if (src.Length < srcWidth * srcHeight * 4 || dst.Length < dstWidth * dstHeight * 4) return;
+        if (src.Length / 4 / srcWidth < srcHeight || dst.Length / 4 / dstWidth < dstHeight) return;
+        if (dstX <= -srcWidth || dstY <= -srcHeight || dstX >= dstWidth || dstY >= dstHeight) return;
 
         int srcStartX = Math.Max(0, -dstX);
         int srcStartY = Math.Max(0, -dstY);
@@ -30,10 +33,33 @@ public static class PixelCompositing
         {
             int srcRow = ((srcStartY + y) * srcWidth + srcStartX) * 4;
             int dstRow = ((dstOriginY + y) * dstWidth + dstOriginX) * 4;
-            for (int x = 0; x < copyWidth; x++)
+            int bytes = copyWidth * 4;
+            int offset = 0;
+            if (Vector.IsHardwareAccelerated && BitConverter.IsLittleEndian)
             {
-                int si = srcRow + x * 4;
-                int di = dstRow + x * 4;
+                int count = Vector<byte>.Count;
+                for (; offset <= bytes - count; offset += count)
+                {
+                    var source = new Vector<byte>(src.Slice(srcRow + offset, count));
+                    var alpha = Vector.AsVectorUInt32(source) >> 24;
+                    if (Vector.EqualsAll(alpha, Vector<uint>.Zero)) continue;
+                    source &= Vector.AsVectorByte(~Vector.Equals(alpha, Vector<uint>.Zero));
+                    var inverse = ~Vector.AsVectorByte(alpha * new Vector<uint>(0x01010101));
+                    var destination = new Vector<byte>(dst.Slice(dstRow + offset, count));
+                    Vector.Widen(destination, out var dstLow, out var dstHigh);
+                    Vector.Widen(inverse, out var invLow, out var invHigh);
+                    var low = dstLow * invLow;
+                    var high = dstHigh * invHigh;
+                    // Exact floor division by 255 for channel products in [0, 65025].
+                    var one = Vector<ushort>.One;
+                    var scaled = Vector.Narrow((low + one + (low >> 8)) >> 8, (high + one + (high >> 8)) >> 8);
+                    (source + scaled).CopyTo(dst.Slice(dstRow + offset, count));
+                }
+            }
+            for (; offset < bytes; offset += 4)
+            {
+                int si = srcRow + offset;
+                int di = dstRow + offset;
                 byte alpha = src[si + 3];
 
                 if (alpha == 0) continue;
@@ -47,11 +73,13 @@ public static class PixelCompositing
                 }
 
                 int inv = 255 - alpha;
-                dst[di] = (byte)(src[si] + dst[di] * inv / 255);
-                dst[di + 1] = (byte)(src[si + 1] + dst[di + 1] * inv / 255);
-                dst[di + 2] = (byte)(src[si + 2] + dst[di + 2] * inv / 255);
-                dst[di + 3] = (byte)(alpha + dst[di + 3] * inv / 255);
+                dst[di] = (byte)(src[si] + ScaleChannel(dst[di] * inv));
+                dst[di + 1] = (byte)(src[si + 1] + ScaleChannel(dst[di + 1] * inv));
+                dst[di + 2] = (byte)(src[si + 2] + ScaleChannel(dst[di + 2] * inv));
+                dst[di + 3] = (byte)(alpha + ScaleChannel(dst[di + 3] * inv));
             }
         }
     }
+
+    private static int ScaleChannel(int value) => (value + 1 + (value >> 8)) >> 8;
 }

@@ -14,6 +14,7 @@ internal static class MiscVectors
     public static void Write(string dir)
     {
         WriteTouch(dir);
+        WriteTouchCalibration(dir);
         WritePalm(dir);
         WriteReplayClock(dir);
         WriteReplaySession(dir);
@@ -22,6 +23,25 @@ internal static class MiscVectors
         WriteVersion(dir);
         WriteUpdatePolicy(dir);
         WriteReleaseFeed(dir);
+    }
+
+    private static void WriteTouchCalibration(string dir)
+    {
+        const double target = 2.5;
+        (string Id, double[] Samples)[] inputs =
+        [
+            ("calibrate-basic", [10, 10, 10]), ("calibrate-average", [4, 6]), ("calibrate-empty", []),
+            ("calibrate-zero-avg", [0, 0]), ("calibrate-clamp-high", [.1]), ("calibrate-clamp-low", [100]),
+        ];
+        JsonWriter.Write(dir, "touch-calibration.json", new
+        {
+            id = "touch-calibration", entry = "harmony/core/src/main/ets/input/TouchCalibration.ts",
+            cases = inputs.Select(input => new
+            {
+                id = input.Id, fn = "calibrationMultiplier", input = new object[] { input.Samples, target },
+                expected = AutomationPolicy.CalibrationMultiplier(input.Samples, target), tolerance = 1e-9,
+            }),
+        });
     }
 
     private static void WriteTouch(string dir)

@@ -80,6 +80,35 @@ public static class PdfInkSplitter
             .OrderBy(stroke => stroke.InkLayerIndex).ThenBy(stroke => stroke.LayerOrder ?? long.MaxValue).ToArray());
     }
 
+    public static IReadOnlyList<InkStroke> CropForImport(IEnumerable<InkStroke> strokes, Matrix3x2 pageToDisplay, Rect region)
+    {
+        var copies = InkStroke.CloneObjects(InkStroke.InDrawingOrder(strokes));
+        foreach (var stroke in copies) stroke.Transform(pageToDisplay, scaleWidth: false);
+        bool Contains(Rect bounds) => region.Contains(new(bounds.Left, bounds.Top)) && region.Contains(new(bounds.Right, bounds.Bottom));
+        var croppedGroups = copies.Where(stroke => stroke.ShapeSource is not null && !Contains(stroke.Bounds))
+            .Select(stroke => stroke.ShapeSource.GroupId).ToHashSet();
+        var translation = Matrix3x2.CreateTranslation(-region.Left, -region.Top);
+        var result = new List<InkStroke>();
+        foreach (var stroke in copies)
+        {
+            if (!region.Intersects(stroke.Bounds)) continue;
+            if (Contains(stroke.Bounds))
+            {
+                if (stroke.ShapeSource is { Geometry.IsEditable: true } source && croppedGroups.Contains(source.GroupId))
+                    stroke.ShapeSource = ShapeSource.FromGeometry(source.GroupId, source.Geometry.AsContours());
+                Append(stroke);
+            }
+            else foreach (var fragment in Clip(stroke, region, freezeShape: true)) Append(fragment);
+        }
+        return result;
+
+        void Append(InkStroke stroke)
+        {
+            stroke.Transform(translation, scaleWidth: false);
+            result.Add(stroke);
+        }
+    }
+
     internal static List<InkStroke> Clip(InkStroke stroke, Rect bounds, bool freezeShape = false)
     {
         var result = new List<InkStroke>();

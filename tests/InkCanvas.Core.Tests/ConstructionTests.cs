@@ -1261,6 +1261,57 @@ public sealed class ConstructionTests
     }
 
     [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void SpatialProjectionPicksPathsAndTheFrontmostFace(bool perspective, bool oblique)
+    {
+        var projection = new GeometryProjection(new() { ThreeDimensional = true, Perspective = perspective, Oblique = oblique, Yaw = 0, Pitch = .5 }, 1100, 700);
+        var point = new GeoVector(1, 2, 3);
+        var pixel = projection.Project(point);
+        foreach (var normal in new[] { new GeoVector(0, 1), new GeoVector(0, 0, 1) })
+        {
+            Assert.True(projection.TryUnprojectOnPlane(pixel, point, normal, out var hit));
+            Assert.InRange((hit - point).Length, 0, 1e-4);
+        }
+        var line = new GeometryValue { Kind = GeometryKind.Segment, Paths = [[new(1, -4, 3), new(1, 5, 3)]] };
+        Assert.True(projection.TryPickPath(pixel, line, out var pathHit));
+        Assert.InRange((pathHit - point).Length, 0, 1e-4);
+        var near = new GeoTriangle(new(-4, 1, -4), new(4, 1, -4), new(0, 1, 4));
+        var far = new GeoTriangle(new(-4, -1, -4), new(4, -1, -4), new(0, -1, 4));
+        Assert.True(projection.TryPickFace(projection.Project(default), [near, far], out var faceHit));
+        Assert.Equal(oblique ? -1 : 1, faceHit.Y, 6);
+    }
+
+    [Fact]
+    public void SpaceConstructionsKeepPreciseMeasurementsAndWorkPlaneInTheDocument()
+    {
+        var document = new ConstructionDocument();
+        document.Execute("A=(1,1,1);l=Line((1,0,0),(1,0,3));B=Rotate(A,pi/2,l);"
+            + "s=Sphere((1,2,3),4);p=Plane((0,0,5),Vector((0,0,1)));c=Intersect(p,s);"
+            + "k=Cylinder((0,0,0),(0,0,3),2);a=SurfaceArea(k);h=Cone((0,0,0),(0,0,3),2);b=SurfaceArea(h);"
+            + "u=SurfaceArea(Dilate(s,2,(0,0,0)));q=Polygon((0,0),(2,0),(2,2),(0,2));"
+            + "d=Prism(q,-3);bad=Prism(q,(2,2,0))");
+        document.SetView(document.State with { ThreeDimensional = true, WorkPlane = GeometryWorkPlane.XZ, WorkPlaneOffset = 2.75 });
+        var snapshot = ConstructionExport.Decode(ConstructionExport.Encode(document.State));
+        Assert.Equal(GeometryWorkPlane.XZ, snapshot.WorkPlane);
+        Assert.Equal(2.75, snapshot.WorkPlaneOffset);
+        var values = new ConstructionKernel().Evaluate(snapshot).Values;
+        Assert.InRange((values["B"].Origin - new GeoVector(0, 0, 1)).Length, 0, 1e-8);
+        Assert.Equal(GeometryKind.Circle, values["c"].Kind);
+        Assert.Equal(new GeoVector(1, 2, 5), values["c"].Origin);
+        Assert.Equal(Math.Sqrt(12), values["c"].Radius, 10);
+        Assert.Equal(20 * Math.PI, values["a"].Number, 10);
+        Assert.Equal(2 * Math.PI * (2 + Math.Sqrt(13)), values["b"].Number, 10);
+        Assert.Equal(256 * Math.PI, values["u"].Number, 10);
+        Assert.False(values["bad"].Defined);
+        var baseFace = values["d"].Faces[0];
+        Assert.True((baseFace.B - baseFace.A).Cross(baseFace.C - baseFace.A).Z > 0);
+        Assert.All(values["s"].Faces, face =>
+            Assert.True((face.B - face.A).Cross(face.C - face.A).Dot(face.A - values["s"].Origin) > 0));
+    }
+
+    [Theory]
     [InlineData("g=Conic((3,0),(0,2),(-3,0),(0,-2),(1.8,1.6))")]
     [InlineData("A=(1,2);B=(4,3);g=RigidPolygon({(0,0),(3,0),(1,2)},A,B)")]
     [InlineData("A=(1,1);u=Vector((3,0));v=Vector((-1,2));g=VectorPolygon(A,{u,v})")]

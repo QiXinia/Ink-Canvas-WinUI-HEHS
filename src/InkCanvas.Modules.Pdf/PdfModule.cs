@@ -1,5 +1,9 @@
 using InkCanvas.Extensibility;
+using System.Numerics;
+using InkCanvas.Core.Ink;
+using InkCanvas.Features.Board;
 using InkCanvas.Host.Contracts;
+using InkCanvas.Ink;
 using InkCanvas.Pdf;
 using Microsoft.Graphics.Canvas;
 using Microsoft.UI.Xaml;
@@ -73,6 +77,7 @@ internal sealed partial class PdfWorkspaceService(IDocumentWorkspaceHost host) :
             if (_disposed) return;
             CloseOperationWindow();
             if (_window is not null && !await _window.CloseAsync()) return;
+            if (!await host.CloseActiveDocumentAsync()) return;
             _operation.Token.ThrowIfCancellationRequested();
             if (_disposed) return;
             PdfWindow window = null;
@@ -80,7 +85,8 @@ internal sealed partial class PdfWorkspaceService(IDocumentWorkspaceHost host) :
             file = null; renderer = null;
             _window = window;
             window.Closed += (_, _) => { if (ReferenceEquals(_window, window)) _window = null; };
-            host.Attach(window);
+            try { host.Attach(window); }
+            catch { window.ForceClose(); await window.Cleanup; throw; }
             window.Activate();
             window.ReadingProgressChanged += OnReadingProgressChanged;
             window.Closed += (_, _) => { window.ReadingProgressChanged -= OnReadingProgressChanged; _readingTimer?.Stop(); };
@@ -201,8 +207,7 @@ internal sealed partial class PdfWorkspaceService(IDocumentWorkspaceHost host) :
                     var spacing = file.GetSpacing(index);
                     var expanded = spacing.Expand(page);
                     var display = expanded with { Rotation = expanded.Rotation + file.GetDisplayRotation(index) };
-                    double scale = Math.Min(quality.SelectedIndex == 1 ? 2 : 1.5,
-                        Math.Min(8192d / Math.Max(display.DipWidth, display.DipHeight), Math.Sqrt(6_000_000 / ((double)display.DipWidth * display.DipHeight))));
+                    double scale = ImportScale(display.DipWidth, display.DipHeight, quality.SelectedIndex == 1 ? 2 : 1.5);
                     byte[] png = await RenderImportPageAsync(renderer, index, page, expanded, display, spacing, scale, cancel.Token);
                     if ((totalBytes += png.LongLength) > 256L * 1024 * 1024) throw new IOException("所选页面图像总量超过 256 MB，请分批导入。");
                     string output = Path.Combine(staging, index + ".png"); await File.WriteAllBytesAsync(output, png, cancel.Token);
@@ -220,34 +225,20 @@ internal sealed partial class PdfWorkspaceService(IDocumentWorkspaceHost host) :
                         Data = await File.ReadAllBytesAsync(item.Path, cancel.Token), Width = page.DipWidth, Height = page.DipHeight });
                 }
                 cancel.Token.ThrowIfCancellationRequested();
-                var imported = new List<(Ink.InkController Ink, IReadOnlyList<Features.Board.BoardImageAsset> Images)>();
-                try
+                var pages = new List<(BoardImageAsset Image, IReadOnlyList<InkStroke> Ink)>();
+                for (int i = 0; i < prepared.Count; i++)
                 {
-                    double dpi = (host.Owner.Content as FrameworkElement)?.XamlRoot?.RasterizationScale ?? 1;
-                    var area = Microsoft.UI.Windowing.DisplayArea.GetFromWindowId(host.Owner.AppWindow.Id, Microsoft.UI.Windowing.DisplayAreaFallback.Primary).WorkArea;
-                    float width = (float)(area.Width / dpi), height = Math.Max(100, (float)(area.Height / dpi) - 120);
-                    for (int i = 0; i < prepared.Count; i++)
+                    int index = prepared[i].Index;
+                    var ink = InkStroke.CloneObjects(InkStroke.InDrawingOrder(file.GetInk(index)));
+                    var expanded = file.GetSpacing(index).Expand(file.Pages[index]);
+                    if (file.GetDisplayRotation(index) is var rotation && rotation != 0)
                     {
-                        var controller = new Ink.InkController();
-                        imported.Add((controller, new[] { images[i] }));
-                        host.ConfigureController(controller);
-                        images[i].LayerOrder = 0;
-                        var ink = Core.Ink.InkStroke.CloneObjects(Core.Ink.InkStroke.InDrawingOrder(file.GetInk(prepared[i].Index))).ToArray();
-                        int index = prepared[i].Index;
-                        var expanded = file.GetSpacing(index).Expand(file.Pages[index]);
-                        if (file.GetDisplayRotation(index) is var rotation && rotation != 0)
-                        {
-                            var transform = expanded.TransformTo(expanded with { Rotation = expanded.Rotation + rotation });
-                            foreach (var stroke in ink) stroke.Transform(transform, scaleWidth: false);
-                        }
-                        for (int layer = 0; layer < ink.Length; layer++) ink[layer].LayerOrder = layer + 1;
-                        controller.Document.AddRange(ink);
-                        float scale = Math.Min((width - 32) / images[i].Width, (height - 32) / images[i].Height);
-                        controller.ViewTransform = System.Numerics.Matrix3x2.CreateScale(scale) * System.Numerics.Matrix3x2.CreateTranslation((width - images[i].Width * scale) / 2, 16);
+                        var transform = expanded.TransformTo(expanded with { Rotation = expanded.Rotation + rotation });
+                        foreach (var stroke in ink) stroke.Transform(transform, scaleWidth: false);
                     }
-                    if (!host.Board.InsertPagesAfterCurrent(imported)) throw new IOException("当前画板无法继续增加页面。");
+                    pages.Add((images[i], ink));
                 }
-                finally { foreach (var page in imported) if (!host.Board.Pages.Contains(page.Ink)) page.Ink.Dispose(); }
+                InsertBoardPages(host, host.Owner, pages);
                 complete = true; progressDialog.Hide(); await shown;
                 host.ShowBoard();
             }
@@ -264,21 +255,76 @@ internal sealed partial class PdfWorkspaceService(IDocumentWorkspaceHost host) :
             _busy = false;
         }
     }
-    private static async Task<byte[]> RenderImportPageAsync(PdfRasterizer renderer, int index, PdfPageGeometry source,
-        PdfPageGeometry expanded, PdfPageGeometry display, PdfPageSpacing spacing, double scale, CancellationToken token)
+    internal static void InsertBoardPages(IDocumentWorkspaceHost host, Window owner,
+        IReadOnlyList<(BoardImageAsset Image, IReadOnlyList<InkStroke> Ink)> pages)
     {
+        var imported = new List<(InkController Ink, IReadOnlyList<BoardImageAsset> Images)>();
+        try
+        {
+            double dpi = (owner.Content as FrameworkElement)?.XamlRoot?.RasterizationScale ?? 1;
+            var area = Microsoft.UI.Windowing.DisplayArea.GetFromWindowId(owner.AppWindow.Id, Microsoft.UI.Windowing.DisplayAreaFallback.Primary).WorkArea;
+            float width = (float)(area.Width / dpi), height = Math.Max(100, (float)(area.Height / dpi) - 120);
+            foreach (var (image, ink) in pages)
+            {
+                var controller = new InkController();
+                imported.Add((controller, new[] { image }));
+                host.ConfigureController(controller);
+                image.LayerOrder = 0;
+                for (int layer = 0; layer < ink.Count; layer++) ink[layer].LayerOrder = layer + 1;
+                controller.Document.AddRange(ink);
+                float fit = Math.Min((width - 32) / image.Width, (height - 32) / image.Height);
+                controller.ViewTransform = Matrix3x2.CreateScale(fit) * Matrix3x2.CreateTranslation((width - image.Width * fit) / 2, 16);
+            }
+            if (!host.Board.InsertPagesAfterCurrent(imported)) throw new IOException("当前画板无法继续增加页面。");
+        }
+        finally
+        {
+            foreach (var page in imported)
+                if (!host.Board.Pages.Contains(page.Ink)) page.Ink.Dispose();
+        }
+    }
+
+    internal static double ImportScale(float width, float height, double desired)
+        => Math.Min(desired, Math.Min(8192d / Math.Max(width, height), Math.Sqrt(6_000_000 / ((double)width * height))));
+
+    internal static async Task<byte[]> RenderImportPageAsync(PdfRasterizer renderer, int index, PdfPageGeometry source,
+        PdfPageGeometry expanded, PdfPageGeometry display, PdfPageSpacing spacing, double scale, CancellationToken token, Rect? region = null)
+    {
+        var crop = region ?? new Rect(0, 0, display.DipWidth, display.DipHeight);
+        var cropRect = new Windows.Foundation.Rect(crop.Left, crop.Top, crop.Width, crop.Height);
+        if (source == display) return await renderer.RenderAsync(index, source, cropRect, scale, token);
+
+        var transform = expanded.TransformTo(display);
+        var lanes = spacing.Lanes(source);
         var bounds = new Windows.Foundation.Rect(0, 0, source.DipWidth, source.DipHeight);
-        if (source == display) return await renderer.RenderAsync(index, source, bounds, scale, token);
-        using var bitmap = await renderer.RenderBitmapAsync(index, source, bounds, scale, token);
-        using var target = new CanvasRenderTarget(bitmap.Device, (float)(display.DipWidth * scale), (float)(display.DipHeight * scale), 96);
+        if (region.HasValue)
+        {
+            Matrix3x2.Invert(transform, out var inverse);
+            var a = Vector2.Transform(new(crop.Left, crop.Top), inverse);
+            var b = Vector2.Transform(new(crop.Right, crop.Bottom), inverse);
+            var extent = Rect.Empty;
+            foreach (var lane in lanes)
+            foreach (var (slice, shift) in lane.ContentSlices(source.DipHeight))
+            {
+                var visible = new Rect(Math.Max(slice.Left, Math.Min(a.X, b.X)), Math.Max(slice.Top, Math.Min(a.Y, b.Y) - shift),
+                    Math.Min(slice.Right, Math.Max(a.X, b.X)), Math.Min(slice.Bottom, Math.Max(a.Y, b.Y) - shift));
+                if (visible.Width > 0 && visible.Height > 0) extent = extent.Union(visible);
+            }
+            bounds = extent.IsEmpty ? default : new(extent.Left, extent.Top, extent.Width, extent.Height);
+        }
+        using var bitmap = bounds.Width > 0 && bounds.Height > 0
+            ? await renderer.RenderBitmapAsync(index, source, bounds, scale, token) : null;
+        token.ThrowIfCancellationRequested();
+        using var target = new CanvasRenderTarget(renderer.Device, (float)Math.Ceiling(crop.Width * scale), (float)Math.Ceiling(crop.Height * scale), 96);
         using (var draw = target.CreateDrawingSession())
         {
             draw.Clear(Microsoft.UI.Colors.White);
-            draw.Transform = expanded.TransformTo(display) * System.Numerics.Matrix3x2.CreateScale((float)scale);
-            PdfWindow.DrawSpacingBitmap(draw, bitmap, bounds, source, spacing.Lanes(source));
+            draw.Transform = transform * Matrix3x2.CreateTranslation(-crop.Left, -crop.Top) * Matrix3x2.CreateScale((float)scale);
+            if (bitmap is not null) PdfWindow.DrawSpacingBitmap(draw, bitmap, bounds, source, lanes);
         }
         using var output = new InMemoryRandomAccessStream();
-        await target.SaveAsync(output, CanvasBitmapFileFormat.Png).AsTask(token);
+        await target.SaveAsync(output, CanvasBitmapFileFormat.Png).AsTask();
+        token.ThrowIfCancellationRequested();
         output.Seek(0);
         using var reader = new DataReader(output);
         uint count = checked((uint)output.Size);

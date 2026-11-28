@@ -101,7 +101,7 @@ public sealed partial class PdfWindow
     private void UpdateActivePage()
     {
         if (_closed || _organizerOpen || _pageChanging || Controller is null || Controller.HasActiveInteraction || Controller.AdvancedSelection is not null
-            || _spacingDrag is not null || _scrollRendering) return;
+            || _spacingDrag is not null || _regionDrag is not null || _scrollRendering || _readerTouchActive) return;
         var before = Controller.ViewTransform;
         ClampDocumentView();
         if (Controller.ViewTransform != before) Controller.NotifyElementsChanged();
@@ -113,7 +113,7 @@ public sealed partial class PdfWindow
 
     public void ScrollBy(float delta)
     {
-        if (Controller is null || Controller.HasActiveInteraction || _spacingDrag is not null) return;
+        if (Controller is null || Controller.HasActiveInteraction || _spacingDrag is not null || _regionDrag is not null) return;
         StopScrollMotion();
         _fitMode = FitMode.Free;
         var view = Controller.ViewTransform;
@@ -165,7 +165,7 @@ public sealed partial class PdfWindow
     private void ScrollbarChanged()
     {
         if (_scrollUpdating || Controller is null) return;
-        if (Controller.HasActiveInteraction || _spacingDrag is not null) { UpdateScrollbar(); return; }
+        if (Controller.HasActiveInteraction || _spacingDrag is not null || _regionDrag is not null) { UpdateScrollbar(); return; }
         StopScrollMotion();
         _fitMode = FitMode.Free;
         var view = Controller.ViewTransform;
@@ -246,7 +246,7 @@ public sealed partial class PdfWindow
 
     private bool PreviewReady((int Index, double Scale) request)
         => _pagePreviews.TryGetValue(request.Index, out var cached) && cached.Scale >= request.Scale * .99
-            && ((Controller.IsViewManipulating || _scrollRendering) && VisiblePreviewBytes <= 104 * 1024 * 1024
+            && (IsNavigating && VisiblePreviewBytes <= 104 * 1024 * 1024
                 || cached.Scale <= request.Scale * 1.01);
 
     private static long BitmapBytes(CanvasBitmap bitmap) => (long)bitmap.SizeInPixels.Width * bitmap.SizeInPixels.Height * 4;
@@ -257,7 +257,7 @@ public sealed partial class PdfWindow
         var view = DocumentView;
         var size = ViewportSize;
         double dpi = _root.XamlRoot?.RasterizationScale ?? 1;
-        bool moving = Controller.IsViewManipulating || _scrollRendering;
+        bool moving = IsNavigating;
         var key = (_layout, view, size, dpi, moving, _previewDirection);
         if (_previewRequestKey == key) return _previewRequests;
         if (!Matrix3x2.Invert(view, out var inverse)) return [];

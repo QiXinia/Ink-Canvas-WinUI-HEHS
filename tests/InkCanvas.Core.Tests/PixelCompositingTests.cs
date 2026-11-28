@@ -9,6 +9,31 @@ namespace InkCanvas.Core.Tests;
 /// </summary>
 public class PixelCompositingTests
 {
+    [Fact]
+    public void VectorRowsMatchScalarSourceOverIncludingClippingAndTail()
+    {
+        const int width = 69, height = 4, sourceWidth = 76;
+        var random = new Random(804);
+        var source = new byte[sourceWidth * height * 4];
+        var destination = new byte[width * height * 4];
+        random.NextBytes(source);
+        random.NextBytes(destination);
+        var expected = destination.ToArray();
+        for (int i = 3; i < source.Length; i += 20) source[i] = 0;
+        for (int y = 0; y < height - 1; y++)
+        for (int x = 0; x < width; x++)
+        {
+            int from = (y * sourceWidth + x + 3) * 4;
+            int to = ((y + 1) * width + x) * 4;
+            int alpha = source[from + 3];
+            if (alpha == 0) continue;
+            for (int channel = 0; channel < 4; channel++)
+                expected[to + channel] = unchecked((byte)(source[from + channel] + expected[to + channel] * (255 - alpha) / 255));
+        }
+        PixelCompositing.BlendOver(destination, width, height, -3, 1, source, sourceWidth, height);
+        Assert.Equal(expected, destination);
+    }
+
     private static byte[] Solid(int w, int h, byte b, byte g, byte r, byte a)
     {
         var px = new byte[w * h * 4];

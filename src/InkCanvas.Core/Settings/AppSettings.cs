@@ -146,6 +146,7 @@ public sealed class AppSettings
         Canvas.EraserDiameter = null;
         Canvas.EraserType = 0;
         Canvas.HideStrokeWhenSelecting = false;
+        Canvas.RequireFullRegionSelection = true;
         Canvas.UsingWhiteboard = false;
 
         Gesture.MatrixTransformCenterPoint = MatrixTransformCenterPointOptions.CanvasCenterPoint;
@@ -236,6 +237,7 @@ public enum ColorPaletteKind { Light, Dark, Custom }
 public sealed class CanvasSettings
 {
     [JsonPropertyName("selectionMode")] public Selection.InkSelectionMode SelectionMode { get; set; }
+    [JsonPropertyName("requireFullRegionSelection")] public bool RequireFullRegionSelection { get; set; } = true;
     [JsonPropertyName("enableCustomColorPalette")] public bool EnableCustomColorPalette { get; set; } = true;
     [JsonPropertyName("colorPalette")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

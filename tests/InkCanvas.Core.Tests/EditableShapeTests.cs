@@ -78,7 +78,12 @@ public sealed class EditableShapeTests
         var original = c.ShapeControlPoints.ToArray();
         var from = Vector2.Transform(original[0], c.ViewTransform); var to = from + new Vector2(35, -25);
         int history = c.History.UndoCount;
-        c.OnPointerDown(Pointer(from)); c.OnPointerMove(Pointer(to)); c.OnPointerUp(Pointer(to));
+        long revision = c.Document.ChangeVersion;
+        c.OnPointerDown(Pointer(from)); c.OnPointerMove(Pointer(to));
+        Assert.Equal(revision, c.Document.ChangeVersion);
+        Close(to, Vector2.Transform(c.ShapeControlPoints[0], c.ViewTransform));
+        c.OnPointerUp(Pointer(to));
+        Assert.Equal(revision + 1, c.Document.ChangeVersion);
         Assert.Equal(history + 1, c.History.UndoCount);
         Close(to, Vector2.Transform(c.ShapeControlPoints[0], c.ViewTransform)); Close(original[1], c.ShapeControlPoints[1]);
         c.Undo(); Close(original[0], c.ShapeControlPoints[0]);
@@ -96,6 +101,17 @@ public sealed class EditableShapeTests
         c.OnPointerDown(Pointer(point)); c.OnPointerMove(Pointer(point + new Vector2(40, 20)));
         c.OnPointerCanceled(Pointer(point + new Vector2(40, 20)));
         Assert.Equal(before, c.Document.Strokes); Assert.Equal(0, c.History.UndoCount);
+    }
+
+    [Fact]
+    public void PolygonControlApproachesTheValidBoundaryWhenDraggedAcrossAnotherEdge()
+    {
+        var shape = ShapeDefinition.FromPolygon(ShapeKind.Polygon, [new(0, 0), new(100, 0), new(100, 100), new(0, 100)]);
+        var edited = shape.MoveControlPoint(0, new(150, 50));
+        var points = edited.ControlPoints();
+        Assert.True(PolygonGeometry.IsSimple(points));
+        Assert.InRange(points[0].X, 99.9f, 100);
+        Assert.Equal(new Vector2(100, 0), points[1]);
     }
 
     [Fact]

@@ -2,6 +2,7 @@ using InkCanvas.Core.Ink;
 using InkCanvas.Core.Settings;
 using InkCanvas.Features.Board;
 using InkCanvas.Ink;
+using System.Numerics;
 using Microsoft.UI.Xaml;
 
 namespace InkCanvas.Host.Contracts;
@@ -31,7 +32,10 @@ public interface IDocumentWorkspaceHost
     Rect ToolbarScreenBounds { get; }
     BoardService Board { get; }
     void ConfigureWindow(Window window, int width = 1120, int height = 820);
+    void ConfigureWindow(Window window, int width, int height, bool topmost) => ConfigureWindow(window, width, height);
     void ConfigureController(InkController controller);
+    Task<BoardImageAsset> PickImageAsync(Window owner, Vector2 viewport, Matrix3x2 view, CancellationToken token) => Task.FromResult<BoardImageAsset>(null);
+    Task<bool> CloseActiveDocumentAsync() => Task.FromResult(true);
     void SavePreferences() { }
     void OfferResume(string title, string description, Func<Task> resume, Func<Task> dismiss) { }
     void Attach(IDocumentWorkspace workspace);

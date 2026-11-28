@@ -4,6 +4,7 @@ using InkCanvas.Core.Ink;
 using InkCanvas.Core.Selection;
 using InkCanvas.Core.Settings;
 using InkCanvas.Features.Board;
+using InkCanvas.Features.Board.AiObjects;
 using InkCanvas.Ink;
 using InkCanvas.Platform.Windows;
 using Xunit;
@@ -27,7 +28,7 @@ public sealed class RegionSelectionTests
         var crossing = Stroke(new(20, 70), new(230, 70));
         controller.Document.AddRange(new[] { inside, outside, crossing });
         DrawLasso(controller, Concave, kind);
-        Assert.Equal(new[] { inside, crossing }, controller.Selection);
+        Assert.Same(inside, Assert.Single(controller.Selection));
         Assert.False(controller.IsRegionSelecting);
         Assert.Empty(controller.LassoPath);
         Assert.False(controller.HasActiveInteraction);
@@ -38,7 +39,7 @@ public sealed class RegionSelectionTests
     [Fact]
     public void LassoIncludesMixedObjectsAndWholeShapeGroupsAndSupportsInverting()
     {
-        using var controller = new InkController { Tool = InkTool.Select, SelectionMode = InkSelectionMode.Lasso };
+        using var controller = new InkController { Tool = InkTool.Select, SelectionMode = InkSelectionMode.Lasso, RequireFullRegionSelection = false };
         var store = new BoardService(controller);
         var inside = Stroke(new(60, 110), new(70, 160));
         var shapePart = Stroke(new(110, 65), new(130, 70));
@@ -119,7 +120,7 @@ public sealed class RegionSelectionTests
         Assert.True(controller.IsLassoSelecting);
         foreach (var point in Concave.Skip(1)) controller.OnPointerMove(Pointer(point));
         controller.OnPointerUp(Pointer(Concave[0]));
-        Assert.Same(stroke, Assert.Single(controller.Selection));
+        Assert.Empty(controller.Selection);
         Assert.Equal(points, stroke.Points);
         controller.ClearSelection();
         controller.OnPointerDown(Pointer(new(90, 60)));
@@ -129,10 +130,11 @@ public sealed class RegionSelectionTests
     }
 
     [Fact]
-    public void RectangleRemainsTheDefaultAndLassoPreferenceRoundTrips()
+    public void RectangleAndFullContainmentAreTheDefaultsAndPreferencesRoundTrip()
     {
-        var settings = JsonSerializer.Deserialize<AppSettings>("{}");
+        var settings = JsonSerializer.Deserialize<AppSettings>("{\"canvas\":{}}");
         Assert.Equal(InkSelectionMode.Rectangle, settings.Canvas.SelectionMode);
+        Assert.True(settings.Canvas.RequireFullRegionSelection);
         using var controller = new InkController { Tool = InkTool.Select };
         var stroke = Stroke(new(100, 100), new(200, 200)); controller.Document.Add(stroke);
         controller.OnPointerDown(Pointer(new(70, 70)));
@@ -141,7 +143,127 @@ public sealed class RegionSelectionTests
         controller.OnPointerUp(Pointer(new(230, 230)));
         Assert.Same(stroke, Assert.Single(controller.Selection));
         settings.Canvas.SelectionMode = InkSelectionMode.Lasso;
-        Assert.Equal(InkSelectionMode.Lasso, JsonSerializer.Deserialize<AppSettings>(JsonSerializer.Serialize(settings)).Canvas.SelectionMode);
+        settings.Canvas.RequireFullRegionSelection = false;
+        var restored = JsonSerializer.Deserialize<AppSettings>(JsonSerializer.Serialize(settings));
+        Assert.Equal(InkSelectionMode.Lasso, restored.Canvas.SelectionMode);
+        Assert.False(restored.Canvas.RequireFullRegionSelection);
+        restored.ResetToRecommendation();
+        Assert.True(restored.Canvas.RequireFullRegionSelection);
+    }
+
+    [Theory]
+    [InlineData(InkSelectionMode.Rectangle)]
+    [InlineData(InkSelectionMode.Lasso)]
+    public void RegionRequiresWholeInkWidthAndAllGroupMembersUnlessTurnedOff(InkSelectionMode mode)
+    {
+        using var controller = new InkController { Tool = InkTool.Select, SelectionMode = mode };
+        var store = new BoardService(controller);
+        var inside = Stroke(new(70, 120), new(80, 130));
+        var groupStart = Stroke(new(110, 65), new(130, 70));
+        var groupEnd = Stroke(new(220, 130), new(245, 140));
+        groupStart.ShapeSource = groupEnd.ShapeSource = new ShapeSource(Guid.NewGuid(), "test", "group");
+        var thick = new InkStroke(new() { BaseWidth = 20, TaperKind = TaperKind.None });
+        thick.AddPoint(100, 54); thick.AddPoint(130, 54); thick.Complete();
+        controller.Document.AddRange([inside, groupStart, groupEnd, thick]);
+        var first = new BoardTextObject { Content = "A", Left = 90, Top = 115, Width = 30, Height = 30, GroupId = "pair" };
+        var second = new BoardTextObject { Content = "B", Left = 210, Top = 115, Width = 30, Height = 30, GroupId = "pair" };
+        Assert.True(store.WriteNativeBoardObjects([first, second], []));
+        controller.ClearSelection();
+
+        SelectBox();
+        Assert.Same(inside, Assert.Single(controller.Selection));
+        Assert.Empty(controller.SelectedElements);
+
+        controller.RequireFullRegionSelection = false;
+        controller.ClearSelection();
+        SelectBox();
+        Assert.Equal(4, controller.Selection.Count);
+        Assert.Equal(new[] { first.Id, second.Id }, controller.SelectedElements.Select(element => element.Id));
+
+        controller.RequireFullRegionSelection = true;
+        controller.ClearSelection();
+        SelectBox(right: 255, top: 30);
+        Assert.Equal(4, controller.Selection.Count);
+        Assert.Equal(2, controller.SelectedElements.Count);
+
+        void SelectBox(float right = 200, float top = 50)
+        {
+            if (mode == InkSelectionMode.Lasso)
+                DrawLasso(controller, [new(50, top), new(right, top), new(right, 200), new(50, 200)]);
+            else
+            {
+                controller.OnPointerDown(Pointer(new(50, top)));
+                controller.OnPointerMove(Pointer(new(right, 200)));
+                controller.OnPointerUp(Pointer(new(right, 200)));
+            }
+        }
+    }
+
+    [Fact]
+    public void LassoRejectsSegmentsThatLeaveAndReenterItsConcaveArea()
+    {
+        using var controller = new InkController { Tool = InkTool.Select, SelectionMode = InkSelectionMode.Lasso };
+        var throughNotch = Stroke(new(75, 170), new(185, 75));
+        var aroundNotch = Stroke(new(75, 170), new(75, 75), new(185, 75));
+        controller.Document.AddRange([throughNotch, aroundNotch]);
+        DrawLasso(controller, Concave);
+        Assert.Same(aroundNotch, Assert.Single(controller.Selection));
+    }
+
+    [Fact]
+    public void LassoHoleExcludesAnImageEvenWhenItsEntireBorderIsEnclosed()
+    {
+        using var controller = new InkController { Tool = InkTool.Select, SelectionMode = InkSelectionMode.Lasso };
+        var store = new BoardService(controller);
+        var coveringHole = new BoardImageAsset { Data = [1], Left = 80, Top = 80, Width = 110, Height = 110 };
+        var outsideHole = new BoardImageAsset { Data = [2], Left = 70, Top = 70, Width = 30, Height = 30 };
+        store.AddImage(coveringHole); store.AddImage(outsideHole);
+        DrawLasso(controller, [new(50, 50), new(220, 50), new(220, 220), new(50, 220), new(50, 50),
+            new(120, 120), new(150, 120), new(150, 150), new(120, 150), new(120, 120)]);
+        Assert.Equal(outsideHole.Id, Assert.Single(controller.SelectedElements).Id);
+    }
+
+    [Fact]
+    public void RotatedCanvasFitsActualInkRatherThanItsTransformedWorldBounds()
+    {
+        using var controller = new InkController { Tool = InkTool.Select,
+            ViewTransform = Matrix3x2.CreateRotation(-MathF.PI / 4, new(150, 200)) };
+        var stroke = Stroke(new(100, 150), new(200, 250));
+        controller.Document.Add(stroke);
+        controller.OnPointerDown(Pointer(new(75, 180)));
+        controller.OnPointerMove(Pointer(new(225, 220)));
+        controller.OnPointerUp(Pointer(new(225, 220)));
+        Assert.Same(stroke, Assert.Single(controller.Selection));
+    }
+
+    [Theory]
+    [InlineData(InkSelectionMode.Rectangle)]
+    [InlineData(InkSelectionMode.Lasso)]
+    public void ScrollingDuringSelectionKeepsItsAnchorAndIncludesNewlyVisibleInk(InkSelectionMode mode)
+    {
+        using var controller = new InkController { Tool = InkTool.Select, SelectionMode = mode };
+        var inside = Stroke(new(100, 300), new(130, 320));
+        var outside = Stroke(new(220, 300), new(260, 320));
+        controller.Document.AddRange([inside, outside]);
+        var first = Pointer(new(40, 50));
+        var edge = Pointer(new(190, 180));
+        controller.OnPointerDown(first);
+        controller.OnPointerMove(Pointer(new(190, 50)));
+        controller.OnPointerMove(edge);
+        controller.ViewTransform = Matrix3x2.CreateTranslation(0, -200);
+        controller.UpdateRegionSelectionAfterScroll(edge.Id, new(edge.X, edge.Y));
+
+        if (mode == InkSelectionMode.Lasso)
+        {
+            Assert.Equal(new Vector2(40, 50), controller.LassoPath[0]);
+            Assert.Equal(new Vector2(190, 380), controller.LassoPath[^1]);
+            edge = Pointer(new(40, 180));
+        }
+        else Assert.Equal(-150, controller.MarqueeBounds.Top);
+
+        controller.OnPointerUp(edge);
+        Assert.Same(inside, Assert.Single(controller.Selection));
+        Assert.False(controller.HasActiveInteraction);
     }
 
     private static InkStroke Stroke(params Vector2[] points)

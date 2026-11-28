@@ -84,6 +84,7 @@ public sealed partial class PdfWindow
 
     private void RebuildLayout(Matrix3x2 document, int? activePage = null)
     {
+        CancelRegionSelection();
         StopScrollMotion();
         ReleaseNavigationPicture();
         Controller.ClearSelection();

@@ -537,6 +537,39 @@ public static class WorkbenchDiagnostics
             }
             Check("fixed-length segment creates a constrained endpoint that preserves segment length",
                 createdFixedSegment && LastValue().Direction.Y > 2.99 && Math.Abs(LastValue().Direction.Length - 3) < 1e-8);
+            window.Document.Load(new() { ThreeDimensional = true, WorkPlane = GeometryWorkPlane.XZ, WorkPlaneOffset = 2 });
+            await window.CalculateAsync();
+            await SelectDrawingTool("点");
+            view.PickConstructionAt(view.Project(new(-5, 2, 3)));
+            await window.CalculateAsync();
+            Check("3D drawing creates a point on the offset XZ work plane",
+                LastValue().Kind == GeometryKind.Point && (LastValue().Origin - new GeoVector(-5, 2, 3)).Length < 1e-5);
+
+            window.Document.Load(new() { ThreeDimensional = true });
+            window.Execute("A=(-3,0,0);B=(-1,0,0);t=Polygon((2,-2,0),(6,-2,0),(4,2,0))");
+            await window.CalculateAsync();
+            await SelectDrawingTool("球（两点）");
+            view.PickConstructionAt(view.Project(new(-3, 0, 0)));
+            view.PickConstructionAt(view.Project(new(-1, 0, 0)));
+            await window.CalculateAsync();
+            Check("3D sphere tool binds the selected center and radius point", LastValue().Kind == GeometryKind.Solid
+                && LastValue().Radius == 2 && window.Document.State.Objects[^1].Definition == "Sphere(A,B)");
+            await SelectDrawingTool("体积");
+            view.PickConstructionAt(view.Project(new(-3.4, 0, .4)));
+            await window.CalculateAsync();
+            Check("3D interior picking supplies the sphere to volume tool", LastValue().TextAnchor is not null
+                && Math.Abs(LastValue().Number - 32 * Math.PI / 3) < 1e-8);
+
+            await SelectDrawingTool("按高度拉伸");
+            view.PickConstructionAt(view.Project(new(4, -1, 0)));
+            InvokeDialogButton(await WaitForRadiusDialog(), "PrimaryButton");
+            await Task.Delay(200);
+            await window.CalculateAsync();
+            Check("3D prism extrusion accepts the filled polygon and defaults to height three",
+                LastValue().Kind == GeometryKind.Solid && Math.Abs(LastValue().Number - 24) < 1e-8);
+            await ScreenshotAsync(window, Path.Combine(directory, "workbench-spatial-tools.png"));
+            window.Document.SetView(window.Document.State with { ThreeDimensional = false });
+            Check("spatial tool selection clears when returning to 2D", !view.ConstructionToolActive);
             tabs.SelectedIndex = 0;
 
             window.Document.Load(new() { Objects = Enumerable.Range(1, 1000).Select(index => new ConstructionObject

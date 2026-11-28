@@ -12,7 +12,8 @@ public sealed partial class InkController
     public Func<IPolygonExtension> GetPolygonExtension { get; set; }
     public IPolygonExtension PolygonExtension => GetPolygonExtension?.Invoke();
     public bool CanDrawShape(ShapeKind kind) => kind == ShapeKind.Polygon ? PolygonExtension is not null
-        : !ShapeGenerator.IsRoundedRectangle(kind) || PolygonExtension?.AdditionalShapes.Contains(kind) == true;
+        : !(ShapeGenerator.IsRoundedRectangle(kind) || ShapeGenerator.IsGridShape(kind))
+            || PolygonExtension?.AdditionalShapes.Contains(kind) == true;
     private int _polygonVertexCount = 5;
     public int PolygonVertexCount
     {
@@ -29,6 +30,7 @@ public sealed partial class InkController
     private int _shapeControlIndex;
     private ShapeSource _shapeEditSource;
     private List<InkStroke> _shapeEditBefore;
+    private IReadOnlyList<InkStroke> _shapeEditPreview;
     private bool _shapeControlMoved;
     private bool _hasShapeConnections;
 
@@ -49,8 +51,15 @@ public sealed partial class InkController
     public bool HasEditableShapes => Selection.Any(s => s.ShapeSource?.Geometry?.IsEditable == true);
     public bool HasConnectedShapes => Selection.Any(s => s.ShapeSource?.Geometry is { Construction: ShapeConstruction.Connector, StartNode: not null }
         or { Construction: ShapeConstruction.Connector, EndNode: not null });
-    public IReadOnlyList<Vector2> ShapeControlPoints => ShapeEditEnabled ? SingleSelectedShape?.Geometry.ControlPoints() ?? Array.Empty<Vector2>() : Array.Empty<Vector2>();
+    public IReadOnlyList<Vector2> ShapeControlPoints => ShapeEditEnabled
+        ? (_shapeEditPreview?[0].ShapeSource ?? SingleSelectedShape)?.Geometry.ControlPoints() ?? Array.Empty<Vector2>()
+        : Array.Empty<Vector2>();
     public bool ShowPolygonAngles => ShapeEditEnabled && PolygonExtension is not null && SingleSelectedShape?.Geometry.Vertices.Length >= 6;
+
+    internal IReadOnlyList<InkStroke> ShapeEditPreview => _shapeEditPreview;
+    internal IReadOnlyList<InkStroke> ShapeEditOriginals => _shapeEditPreview is null ? null : _shapeEditBefore;
+    internal bool IsShapeEditOriginal(InkStroke stroke) => _shapeEditPreview is not null
+        && stroke.ShapeSource?.GroupId == _shapeEditSource.GroupId && stroke.InkLayerIndex == _shapeEditBefore[0].InkLayerIndex;
 
     public void SelectPolygon(int vertices, bool sticky = false)
     {
@@ -144,36 +153,56 @@ public sealed partial class InkController
         int inkLayer = before[0].InkLayerIndex;
         var original = source.Geometry.ControlPoints()[_shapeControlIndex];
         _shapeControlMoved |= Vector2.DistanceSquared(Vector2.Transform(original, ViewTransform), new(pointer.X, pointer.Y)) >= 1;
-        if (!_shapeControlMoved && !canceled)
+        if (!_shapeControlMoved || canceled)
         {
-            if (finish) { _shapeEditPointer = null; _shapeEditBefore = null; _shapeEditSource = null; }
+            if (finish)
+            {
+                bool restore = canceled && _shapeControlMoved && _hasShapeConnections;
+                ClearShapeControlPreview();
+                if (restore) Restore(before);
+                else if (canceled) Invalidated?.Invoke();
+            }
             return;
         }
-        var data = source.Geometry.MoveControlPoint(_shapeControlIndex, ToWorld(pointer));
+        var geometry = _shapeEditPreview?.FirstOrDefault(stroke => !stroke.ShapeSource.IsFill)?.ShapeSource.Geometry ?? source.Geometry;
+        var data = geometry.MoveControlPoint(_shapeControlIndex, ToWorld(pointer));
         if (data.Construction == ShapeConstruction.Connector)
             data = _shapeControlIndex == 0 ? data with { StartNode = null } : data with { EndNode = null };
-        if (canceled) ReplaceShapeMembers(inkLayer, source.GroupId, before);
-        else if (!ReferenceEquals(data, source.Geometry) || source.Geometry.Kind != ShapeKind.Polygon)
+        if (!ReferenceEquals(data, geometry))
         {
             var outline = before.FirstOrDefault(s => !s.ShapeSource.Geometry.IsFill) ?? before[0];
             var after = data.Generate(outline.Attributes, source.GroupId);
             long? order = before.Min(stroke => stroke.LayerOrder);
             foreach (var stroke in after) { stroke.InkLayerIndex = inkLayer; stroke.LayerOrder = order; }
-            if (after.Count > 0) ReplaceShapeMembers(inkLayer, source.GroupId, after);
+            if (after.Count > 0)
+            {
+                if (_hasShapeConnections) ReplaceShapeMembers(inkLayer, source.GroupId, after);
+                else _shapeEditPreview = after;
+            }
         }
         if (finish)
         {
-            var after = Document.Strokes.Where(s => s.InkLayerIndex == inkLayer && s.ShapeSource?.GroupId == source.GroupId).ToList();
-            _shapeEditPointer = null; _shapeEditBefore = null; _shapeEditSource = null;
-            if (!canceled && !before.SequenceEqual(after))
-                History.Push(new DelegateAction("shape control point", () => Restore(after), () => Restore(before)));
+            var preview = _shapeEditPreview;
+            var after = preview ?? (_hasShapeConnections ? ShapeMembers(before[0]).ToList() : before);
+            ClearShapeControlPreview();
+            if (preview is not null) ReplaceShapeMembers(inkLayer, source.GroupId, preview);
+            if (!before.SequenceEqual(after)) History.Push(new DelegateAction("shape control point", () => Restore(after), () => Restore(before)));
         }
-        SelectionChanged?.Invoke(); Invalidated?.Invoke();
-        void Restore(List<InkStroke> strokes)
+        if (finish || _hasShapeConnections) SelectionChanged?.Invoke();
+        Invalidated?.Invoke();
+        void Restore(IReadOnlyList<InkStroke> strokes)
         {
             ReplaceShapeMembers(inkLayer, source.GroupId, strokes);
             SelectionChanged?.Invoke(); Invalidated?.Invoke();
         }
+    }
+
+    private void ClearShapeControlPreview()
+    {
+        _shapeEditPointer = null;
+        _shapeEditBefore = null;
+        _shapeEditSource = null;
+        _shapeEditPreview = null;
     }
 
     public bool ConnectSelectedShapes()
@@ -235,6 +264,7 @@ public sealed partial class InkController
             var regenerated = next.Generate(connector.Attributes, connector.ShapeSource.GroupId);
             if (regenerated.Count != 1) continue;
             connector.RestorePoints(regenerated[0].Points); connector.ShapeSource = regenerated[0].ShapeSource;
+            Document.InvalidateSpatialIndex();
         }
         Vector2 Port((int Layer, Guid Group) id, Rect bounds, Vector2 toward)
         {

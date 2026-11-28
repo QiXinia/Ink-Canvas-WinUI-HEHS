@@ -16,7 +16,7 @@
     <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
     <SelfContained>false</SelfContained>
     <ApplicationIcon>Assets\InkCanvas.ico</ApplicationIcon>
-    <Version>3.19.0</Version>
+    <Version>3.20.0</Version>
     <Product>Ink Canvas (WinUI 3)</Product>
     <IncludeScreenTrackingModule Condition="'$(IncludeScreenTrackingModule)' == ''">true</IncludeScreenTrackingModule>
     <IncludeAiAssistantModule Condition="'$(IncludeAiAssistantModule)' == ''">true</IncludeAiAssistantModule>
@@ -27,6 +27,7 @@
     <IncludeStylusModule Condition="'$(IncludeStylusModule)' == ''">true</IncludeStylusModule>
     <IncludeInkLayersModule Condition="'$(IncludeInkLayersModule)' == ''">true</IncludeInkLayersModule>
     <IncludeShapeExpansionModule Condition="'$(IncludeShapeExpansionModule)' == ''">true</IncludeShapeExpansionModule>
+    <IncludeInfiniteBoardModule Condition="'$(IncludeInfiniteBoardModule)' == ''">true</IncludeInfiniteBoardModule>
     <IncludeMcpModule Condition="'$(IncludeMcpModule)' == ''">true</IncludeMcpModule>
   </PropertyGroup>
   <ItemGroup>
@@ -56,6 +57,7 @@
     <ProjectReference Include="..\InkCanvas.Modules.Stylus\InkCanvas.Modules.Stylus.csproj" ReferenceOutputAssembly="false" Private="false" Condition="'$(IncludeStylusModule)' == 'true'" />
     <ProjectReference Include="..\InkCanvas.Modules.InkLayers\InkCanvas.Modules.InkLayers.csproj" ReferenceOutputAssembly="false" Private="false" Condition="'$(IncludeInkLayersModule)' == 'true'" />
     <ProjectReference Include="..\InkCanvas.Modules.ShapeExpansion\InkCanvas.Modules.ShapeExpansion.csproj" ReferenceOutputAssembly="false" Private="false" Condition="'$(IncludeShapeExpansionModule)' == 'true'" />
+    <ProjectReference Include="..\InkCanvas.Modules.InfiniteBoard\InkCanvas.Modules.InfiniteBoard.csproj" ReferenceOutputAssembly="false" Private="false" Condition="'$(IncludeInfiniteBoardModule)' == 'true'" />
     <ProjectReference Include="..\InkCanvas.PluginHost\InkCanvas.PluginHost.csproj" ReferenceOutputAssembly="false" Private="false" />
     <ProjectReference Include="..\InkCanvas.Modules.Mcp\InkCanvas.Modules.Mcp.csproj" ReferenceOutputAssembly="false" Private="false" Condition="'$(IncludeMcpModule)' == 'true'" />
     <ProjectReference Include="..\InkCanvas.McpHost\InkCanvas.McpHost.csproj" ReferenceOutputAssembly="false" Private="false" Condition="'$(IncludeMcpModule)' == 'true'" />
@@ -98,6 +100,11 @@
              Condition="!Exists('$(OutDir)$(TargetName).pri')" />
   </Target>
   <Target Name="CopyExtensionPackages" AfterTargets="Build;Publish">
+    <ItemGroup Condition="'$(IncludeInfiniteBoardModule)' == 'true'">
+      <_InfiniteBoardFiles Include="..\InkCanvas.Modules.InfiniteBoard\bin\$(Platform)\$(Configuration)\$(TargetFramework)\$(RuntimeIdentifier)\InkCanvas.Modules.InfiniteBoard.dll;..\InkCanvas.Modules.InfiniteBoard\bin\$(Platform)\$(Configuration)\$(TargetFramework)\$(RuntimeIdentifier)\InkCanvas.Modules.InfiniteBoard.deps.json;..\InkCanvas.Modules.InfiniteBoard\module.json" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_InfiniteBoardFiles)" DestinationFolder="$(OutDir)Modules\inkcanvas.infinite-board\" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(_InfiniteBoardFiles)" DestinationFolder="$(PublishDir)Modules\inkcanvas.infinite-board\" SkipUnchangedFiles="true" Condition="'$(PublishDir)' != ''" />
     <ItemGroup Condition="'$(IncludeStylusModule)' == 'true'">
       <_StylusFiles Include="..\InkCanvas.Modules.Stylus\bin\$(Platform)\$(Configuration)\$(TargetFramework)\$(RuntimeIdentifier)\InkCanvas.Modules.Stylus.dll;..\InkCanvas.Modules.Stylus\bin\$(Platform)\$(Configuration)\$(TargetFramework)\$(RuntimeIdentifier)\InkCanvas.Modules.Stylus.deps.json;..\InkCanvas.Modules.Stylus\module.json" />
     </ItemGroup>

@@ -18,7 +18,8 @@ public static class PdfInkCodec
             || strokes.Sum(stroke => (long)stroke.Count) > MaximumPoints) throw new InvalidDataException("Invalid PDF ink count.");
         using var output = new MemoryStream();
         int sourceBytes = 0;
-        using (var zlib = new ZLibStream(output, CompressionLevel.SmallestSize, true))
+        Span<byte> pointBuffer = stackalloc byte[29 * 256];
+        using (var zlib = new ZLibStream(output, CompressionLevel.Optimal, true))
         using (var writer = new BinaryWriter(zlib))
         {
             writer.Write(Magic); writer.Write(strokes.Count);
@@ -40,15 +41,34 @@ public static class PdfInkCodec
                     writer.Write(source.GroupId.ToByteArray()); WriteText(writer, source.Provider, 128, ref sourceBytes); WriteText(writer, source.Definition, 16384, ref sourceBytes);
                 }
                 writer.Write(stroke.Count);
-                foreach (var point in stroke.Points)
-                {
-                    writer.Write(point.X); writer.Write(point.Y); writer.Write(point.Pressure); writer.Write(point.Width); writer.Write(point.TimeMs);
-                    writer.Write(point.HasPressure); writer.Write(point.TiltX); writer.Write(point.TiltY);
-                }
+                WritePoints(zlib, stroke.Points, pointBuffer);
             }
         }
         if (output.Length > 48 * 1024 * 1024) throw new InvalidDataException("PDF ink metadata is too large.");
         return output.ToArray();
+    }
+
+    private static void WritePoints(Stream stream, IReadOnlyList<InkPoint> points, Span<byte> buffer)
+    {
+        const int pointSize = 29;
+        for (int start = 0; start < points.Count; start += 256)
+        {
+            int count = Math.Min(points.Count - start, 256);
+            var bytes = buffer[..(count * pointSize)];
+            for (int i = 0; i < count; i++, bytes = bytes[pointSize..])
+            {
+                var point = points[start + i];
+                BinaryPrimitives.WriteSingleLittleEndian(bytes, point.X);
+                BinaryPrimitives.WriteSingleLittleEndian(bytes[4..], point.Y);
+                BinaryPrimitives.WriteSingleLittleEndian(bytes[8..], point.Pressure);
+                BinaryPrimitives.WriteSingleLittleEndian(bytes[12..], point.Width);
+                BinaryPrimitives.WriteSingleLittleEndian(bytes[16..], point.TimeMs);
+                bytes[20] = point.HasPressure ? (byte)1 : (byte)0;
+                BinaryPrimitives.WriteSingleLittleEndian(bytes[21..], point.TiltX);
+                BinaryPrimitives.WriteSingleLittleEndian(bytes[25..], point.TiltY);
+            }
+            stream.Write(buffer[..(count * pointSize)]);
+        }
     }
     public static IReadOnlyList<InkStroke> Decode(byte[] compressed, CancellationToken token = default)
     {

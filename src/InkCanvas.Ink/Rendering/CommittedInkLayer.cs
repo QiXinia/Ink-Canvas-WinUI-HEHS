@@ -10,6 +10,7 @@ public sealed class CommittedInkLayer : IDisposable
     private sealed class Run
     {
         public bool Moving;
+        public bool ShapeEdit;
         public ISelectionElement Element;
         public readonly List<InkStroke> Strokes = new();
         public readonly List<InkCanvas.Core.Ink.Rect> Bounds = new();
@@ -34,6 +35,7 @@ public sealed class CommittedInkLayer : IDisposable
     private long _dotAnimationVersion;
     private long _recognitionVersion;
     private IReadOnlyList<InkStroke> _preview;
+    private IReadOnlyList<InkStroke> _shapeEditOriginals;
     private InkController _owner;
     private float _dpi;
     private bool _dirty = true;
@@ -50,6 +52,7 @@ public sealed class CommittedInkLayer : IDisposable
     public long RebuildCount { get; private set; }
     public long RasterBytes => _tileRasterBytes + _smallRasterBytes;
     public long RasterBudgetBytes { get; set; } = MaxTileRasterBytes + MaxSmallRasterBytes;
+    public bool QuantizeZoom { get; set; }
     public void Invalidate() => _dirty = true;
 
     public void Draw(CanvasDrawingSession session, InkSceneRenderer scene, InkController controller,
@@ -75,12 +78,23 @@ public sealed class CommittedInkLayer : IDisposable
         float pixel = 96 / dpi;
         var rasterOffset = new Vector2(view.M31 - MathF.Floor(view.M31 / pixel) * pixel,
             view.M32 - MathF.Floor(view.M32 / pixel) * pixel);
+        if (QuantizeZoom)
+        {
+            // World-aligned tiles stay reusable throughout wheel zoom and camera rotation.
+            float scale = MathF.Sqrt(MathF.Abs(view.GetDeterminant()));
+            if (!float.IsFinite(scale) || scale <= 0) return;
+            linear = Matrix3x2.CreateScale(MathF.Pow(2, MathF.Round(MathF.Log2(scale))));
+            rasterOffset = Vector2.Zero;
+        }
         bool transforming = controller.IsViewManipulating || reuseRaster;
         bool reuseGestureRaster = transforming && _owner == controller && _dpi == dpi
-            && Matrix3x2.Invert(_linear, out var previousInverse) && CanReuseRaster(previousInverse * linear);
+            && Matrix3x2.Invert(_linear, out var previousInverse) && CanReuseRaster(previousInverse * linear)
+            && (!QuantizeZoom || linear.M11 >= _linear.M11 * .5f && linear.M11 <= _linear.M11 * 2);
         var preview = controller.PreviewStrokes;
+        var shapeEdit = controller.ShapeEditOriginals;
         bool changed = !ReferenceEquals(_owner, controller) || linear != _linear && !reuseGestureRaster || dpi != _dpi
             || !ReferenceEquals(_playback, controller.Playback) || !ReferenceEquals(_preview, preview)
+            || !ReferenceEquals(_shapeEditOriginals, shapeEdit)
             || _selectionGestureActive != controller.IsSelectionGestureActive
             || _dotAnimationVersion != controller.DotAnimationVersion || _layerVersion != controller.LayerVersion
             || _recognitionVersion != controller.RecognitionSourcesVersion;
@@ -88,19 +102,20 @@ public sealed class CommittedInkLayer : IDisposable
         if (_dirty || changed || orderChanged)
         {
             var strokes = objects.Where(item => item.Stroke is not null).Select(item => item.Stroke).ToArray();
-            bool append = !changed && preview is null && _runs.Count == 1 && _runs[0].Element is null
+            bool append = !changed && preview is null && shapeEdit is null && _runs.Count == 1 && _runs[0].Element is null
                 && objects.All(item => item.Stroke is not null) && strokes.Length > _snapshot.Count;
             for (int i = 0; append && i < _snapshot.Count; i++)
                 append = ReferenceEquals(strokes[i], _snapshot[i].Stroke) && strokes[i].GeometryVersion == _snapshot[i].Version
                     && strokes[i].Attributes.EffectiveColor.PackedArgb == _snapshot[i].Color && strokes[i].Attributes.NibTransform == _snapshot[i].Nib;
             if (!append)
             {
-                bool partial = !changed && rasterOffset == _rasterOffset && preview is null && _runs.Count == 1 && !_runs[0].Moving
+                bool partial = !changed && rasterOffset == _rasterOffset && preview is null && shapeEdit is null && _runs.Count == 1 && !_runs[0].Moving
                     && _runs[0].Element is null && objects.All(item => item.Stroke is not null);
                 if (partial) RetainUnchangedTiles(strokes, pixel);
                 else ClearTiles();
                 ClearRuns(); _linear = linear; _rasterOffset = rasterOffset; RebuildCount++;
             }
+            bool shapeEditInserted = false;
             for (int i = append ? _snapshot.Count : 0; i < objects.Count; i++)
             {
                 var item = objects[i];
@@ -112,8 +127,15 @@ public sealed class CommittedInkLayer : IDisposable
                 if (item.Stroke is not { } stroke) continue;
                 if (controller.Playback?.Includes(stroke) == true || controller.IsAnimatingDot(stroke)
                     || controller.IsRecognitionPreviewSource(stroke)) continue;
+                if (controller.IsShapeEditOriginal(stroke))
+                {
+                    if (!shapeEditInserted) _runs.Add(new Run { ShapeEdit = true });
+                    shapeEditInserted = true;
+                    continue;
+                }
                 bool moving = controller.IsPreviewStroke(stroke);
-                if (_runs.Count == 0 || _runs[^1].Element is not null || _runs[^1].Moving != moving) _runs.Add(new Run { Moving = moving });
+                if (_runs.Count == 0 || _runs[^1].Element is not null || _runs[^1].ShapeEdit || _runs[^1].Moving != moving)
+                    _runs.Add(new Run { Moving = moving });
                 _runs[^1].Strokes.Add(stroke);
                 var bounds = TransformBounds(stroke.Bounds, _linear * Matrix3x2.CreateTranslation(_rasterOffset));
                 _runs[^1].Bounds.Add(bounds);
@@ -123,6 +145,7 @@ public sealed class CommittedInkLayer : IDisposable
             _snapshot.Clear();
             foreach (var stroke in strokes) _snapshot.Add((stroke, stroke.GeometryVersion, stroke.Attributes.EffectiveColor.PackedArgb, stroke.Attributes.NibTransform, stroke.Bounds));
             _owner = controller; _preview = preview; _playback = controller.Playback; _dpi = dpi;
+            _shapeEditOriginals = shapeEdit;
             _dotAnimationVersion = controller.DotAnimationVersion; _dirty = false;
             _recognitionVersion = controller.RecognitionSourcesVersion;
             _objects = objects; _layerVersion = controller.LayerVersion;
@@ -133,6 +156,11 @@ public sealed class CommittedInkLayer : IDisposable
         for (int runIndex = 0; runIndex < _runs.Count; runIndex++)
         {
             var run = _runs[runIndex];
+            if (run.ShapeEdit)
+            {
+                scene.DrawShapeEdit(session, controller, view);
+                continue;
+            }
             if (run.Element is not null)
             {
                 if (run.Element is IImageSelectionElement image) scene.Images.Draw(session, image, view, viewport);
@@ -348,6 +376,6 @@ public sealed class CommittedInkLayer : IDisposable
     public void Dispose()
     {
         ClearTiles(); ClearRuns(); _snapshot.Clear(); _objects = Array.Empty<DrawingObject>();
-        _owner = null; _preview = null; _playback = null; _dirty = true;
+        _owner = null; _preview = _shapeEditOriginals = null; _playback = null; _dirty = true;
     }
 }

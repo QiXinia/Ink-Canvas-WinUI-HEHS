@@ -20,6 +20,13 @@ public sealed class ArchiveSettings
     public bool SkipEmptyBoards { get; set; } = true;
     public bool UseDateFolders { get; set; } = true;
     public int AutomaticCopiesToKeep { get; set; } = 20;
+
+    public ArchiveSettings Clone()
+    {
+        var copy = (ArchiveSettings)MemberwiseClone();
+        copy.ScreenCapture = ScreenCapture.Clone();
+        return copy;
+    }
 }
 
 public sealed class ScreenArchiveSettings
@@ -33,6 +40,8 @@ public sealed class ScreenArchiveSettings
     public bool SaveOnExit { get; set; } = true;
     public bool OnlyWhenChanged { get; set; } = true;
     public int CopiesToKeep { get; set; } = 20;
+
+    internal ScreenArchiveSettings Clone() => (ScreenArchiveSettings)MemberwiseClone();
 }
 
 public static class ArchivePolicy

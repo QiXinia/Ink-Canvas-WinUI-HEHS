@@ -26,7 +26,7 @@ internal sealed partial class GeometryEvaluator
         }
 
         var second = Evaluate(args[1]);
-        if (first.Kind == GeometryKind.Line && second.Kind == GeometryKind.Line && args.Length == 2 && command == "plane")
+        if (IsLinear(first) && IsLinear(second) && args.Length == 2 && command == "plane")
         {
             var direction = first.Direction.Unit();
             var between = second.Origin - first.Origin;
@@ -40,6 +40,8 @@ internal sealed partial class GeometryEvaluator
         var origin = first.Origin;
         GeoVector normal;
         if (command == "perpendicularplane") normal = Direction(second).Unit();
+        else if (command == "parallelplane" && second.Kind != GeometryKind.Plane)
+            throw new FormatException("平行平面需要一个点和一个平面。");
         else if (args.Length == 3)
         {
             var third = Evaluate(args[2]);
@@ -108,17 +110,31 @@ internal sealed partial class GeometryEvaluator
             var polygon = args.Length >= 4 ? Polygon(Points(args[..^1])) : Evaluate(args[0]);
             if (polygon.Kind != GeometryKind.Polygon) throw new FormatException("棱柱、棱锥需要一个底面多边形。");
             var points = polygon.Points.ToArray();
-            var normal = (points[1] - points[0]).Cross(points[2] - points[0]).Unit();
+            var face = polygon.Faces.First();
+            var normal = (face.B - face.A).Cross(face.C - face.A).Unit();
             var argument = Evaluate(args[^1]);
             var offset = argument.Kind == GeometryKind.Scalar ? normal * argument.Number : Point(argument) - points[0];
-            if (command == "prism") return Polyhedron(points.Concat(points.Select(p => p + offset)).ToArray(),
-                new[] { Enumerable.Range(0, points.Length).Reverse().ToArray(), Enumerable.Range(points.Length, points.Length).ToArray() }
-                    .Concat(Enumerable.Range(0, points.Length).Select(i => new[] { i, (i + 1) % points.Length, (i + 1) % points.Length + points.Length, i + points.Length })).ToArray(),
-                Area(polygon) * Math.Abs(offset.Dot(normal)), "棱柱");
-            var apex = argument.Kind == GeometryKind.Scalar ? points.Aggregate(new GeoVector(), (a, p) => a + p) / points.Length + offset : argument.Origin;
-            return Polyhedron(points.Append(apex).ToArray(), new[] { Enumerable.Range(0, points.Length).Reverse().ToArray() }
-                .Concat(Enumerable.Range(0, points.Length).Select(i => new[] { i, (i + 1) % points.Length, points.Length })).ToArray(),
-                Area(polygon) * Math.Abs((apex - points[0]).Dot(normal)) / 3, "棱锥");
+            double signedHeight = offset.Dot(normal);
+            if (!double.IsFinite(signedHeight) || Math.Abs(signedHeight) < 1e-10)
+                throw new FormatException("立体的高度必须非零，顶点不能落在底面上。");
+            var bottom = Enumerable.Range(0, points.Length).Reverse().ToArray();
+            if (command == "prism")
+            {
+                var faces = new[] { bottom, Enumerable.Range(points.Length, points.Length).ToArray() }
+                    .Concat(Enumerable.Range(0, points.Length).Select(i => new[] { i, (i + 1) % points.Length, (i + 1) % points.Length + points.Length, i + points.Length })).ToArray();
+                OrientFaces(faces);
+                return Polyhedron(points.Concat(points.Select(p => p + offset)).ToArray(), faces, Area(polygon) * Math.Abs(signedHeight), "棱柱");
+            }
+            var apex = argument.Kind == GeometryKind.Scalar ? points.Aggregate(default(GeoVector), (a, p) => a + p) / points.Length + offset : Point(argument);
+            var pyramid = new[] { bottom }.Concat(Enumerable.Range(0, points.Length).Select(i => new[] { i, (i + 1) % points.Length, points.Length })).ToArray();
+            OrientFaces(pyramid);
+            return Polyhedron(points.Append(apex).ToArray(), pyramid, Area(polygon) * Math.Abs(signedHeight) / 3, "棱锥");
+
+            void OrientFaces(int[][] faces)
+            {
+                if (signedHeight < 0)
+                    foreach (var faceIndices in faces) Array.Reverse(faceIndices);
+            }
         }
         if (command is "sphere" or "cylinder" or "cone")
         {
@@ -129,13 +145,15 @@ internal sealed partial class GeometryEvaluator
             if (radius <= 0 || !double.IsFinite(radius)) throw new FormatException("半径必须为正数。");
             if (command == "sphere")
             {
-                return ParametricSurface((u, v) => center + new GeoVector(Math.Cos(u) * Math.Sin(v), Math.Sin(u) * Math.Sin(v), Math.Cos(v)) * radius,
+                return ParametricSurface((u, v) => center + new GeoVector(Math.Cos(u) * Math.Sin(v), Math.Sin(u) * Math.Sin(v), -Math.Cos(v)) * radius,
                     0, Math.Tau, 0, Math.PI, 32, 20) with
                 {
                     Kind = GeometryKind.Solid,
                     Origin = center,
                     Radius = radius,
                     Number = 4 * Math.PI * radius * radius * radius / 3,
+                    ExactSurfaceArea = 4 * Math.PI * radius * radius,
+                    Expression = "sphere",
                     Display = "球"
                 };
             }
@@ -158,6 +176,7 @@ internal sealed partial class GeometryEvaluator
                 Direction = axis,
                 Radius = radius,
                 Number = Math.PI * radius * radius * height / (command == "cone" ? 3 : 1),
+                ExactSurfaceArea = Math.PI * radius * (command == "cone" ? radius + Math.Sqrt(radius * radius + height * height) : 2 * (radius + height)),
                 Display = command == "cone" ? "圆锥" : "圆柱"
             };
         }
@@ -253,6 +272,9 @@ internal sealed partial class GeometryEvaluator
         var faces = polygons.SelectMany(polygon => Triangulate(polygon.Select(index => points[index]).ToArray())).ToArray();
         return new() { Kind = GeometryKind.Solid, Points = points, Faces = faces, FaceLoops = polygons.Select(face => face.Select(index => points[index]).ToArray()).ToArray(), Paths = edges.Select(edge => new[] { points[edge.Item1], points[edge.Item2] }).ToArray(), Number = volume, Display = name };
     }
+
+    private static double SurfaceArea(GeometryValue value)
+        => value.ExactSurfaceArea ?? value.Faces.Sum(face => (face.B - face.A).Cross(face.C - face.A).Length / 2);
     internal static IReadOnlyList<(int First, int Second)> SolidEdges(IEnumerable<int[]> polygons)
     {
         var known = new HashSet<(int, int)>();

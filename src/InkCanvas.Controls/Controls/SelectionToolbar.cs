@@ -12,7 +12,7 @@ using Windows.UI;
 namespace InkCanvas.Controls.Controls;
 
 /// <summary>Shared compact selection actions for the desktop and board.</summary>
-public sealed class SelectionToolbar : UserControl
+public sealed partial class SelectionToolbar : UserControl
 {
     private readonly Func<InkController> _controller;
     private readonly StackPanel _primary = new() { Orientation = Orientation.Horizontal };
@@ -116,6 +116,7 @@ public sealed class SelectionToolbar : UserControl
         _section = null;
         _refreshProperties = null;
         _refreshLayers = null;
+        _gridOptionsGroup = null;
         bool advanced = _refreshAdvanced is not null;
         _refreshAdvanced = null;
         _secondary.Child = null;
@@ -138,6 +139,7 @@ public sealed class SelectionToolbar : UserControl
             _imageSelection = selection;
             ClosePanels();
         }
+        UpdateGridOptionsPanel();
         _refreshProperties?.Invoke();
         _refreshLayers?.Invoke();
         RefreshAdvancedSelection();
@@ -157,6 +159,7 @@ public sealed class SelectionToolbar : UserControl
         _section = name;
         _refreshProperties = null;
         _refreshLayers = null;
+        _gridOptionsGroup = null;
         var header = new PopupHeader(name, _theme, canPin: false);
         header.CloseRequested += ClosePanels;
         _secondary.Child = new StackPanel { Children = { header, build() } };
@@ -242,18 +245,20 @@ public sealed class SelectionToolbar : UserControl
         var line = Button("线型", "\uF8D9", () => ToggleSection("图形线型", BuildShapeLines));
         var connect = Button("连接线", "\uE71B", () => { Controller.ConnectSelectedShapes(); Refresh(); });
         var detach = Button("解除连接", "\uE7A4", () => { Controller.DetachShapeConnections(); Refresh(); });
+        var grid = Button("分格设置", Glyphs.ShapesWpf, ShowGridOptions);
         _refreshProperties = () =>
         {
             edit.IsEnabled = Controller.CanEditShape; edit.IsSelected = Controller.ShapeEditEnabled;
             fill.IsEnabled = Controller.CanFillShapes;
             connect.IsEnabled = Controller.CanConnectShapes;
             detach.IsEnabled = Controller.HasConnectedShapes;
+            grid.Visibility = Controller.SelectedGridShape.HasValue ? Visibility.Visible : Visibility.Collapsed;
         };
         _refreshProperties();
         return new StackPanel { Spacing = 4, Children =
         {
             new StackPanel { Orientation = Orientation.Horizontal, Children = { edit, fill, line } },
-            new StackPanel { Orientation = Orientation.Horizontal, Children = { connect, detach } },
+            new StackPanel { Orientation = Orientation.Horizontal, Children = { connect, detach, grid } },
         } };
     }
 

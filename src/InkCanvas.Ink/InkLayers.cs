@@ -33,6 +33,7 @@ public sealed partial class InkController
         if (_activeInkLayer == layer) return true;
         FinishDotAnimations();
         _activeInkLayer = layer;
+        RefreshSmartHoverRadius();
         ClearSelection();
         ActiveInkLayerChanged?.Invoke();
         return true;

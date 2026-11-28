@@ -152,6 +152,84 @@ internal static class ShapeToolsRegression
                 window.Close();
                 if (boardMode) shell.ToggleBoard();
             }
+
+            for (int attempt = 0; shell.MainBoardWindow is not null && attempt < 100; attempt++)
+                await Task.Delay(20);
+            if (shell.MainBoardWindow is not null) throw new InvalidOperationException("Could not return to desktop annotation before the grid checks.");
+            foreach (bool boardMode in new[] { false, true })
+            {
+                if (boardMode) { shell.ToggleBoard(); await Task.Delay(180); }
+                shell.OpenShapePicker();
+                await Task.Delay(200);
+                var window = shell.OpenWindows.OfType<ShapePickerWindow>().Single();
+                window.AutoHide = false;
+                var preview = Descendants(window.Content).OfType<ShapePreview>().Single();
+                var controller = boardMode ? services.Board.Current : services.OverlayInk;
+                var catalog = ShapeMenuCatalog.Rows.SelectMany(row => row)
+                    .Concat(ShapeMenuCatalog.ExpansionItems.Where(item => controller.CanDrawShape(item.Kind))).ToArray();
+                bool restoreClickThrough = !boardMode && shell.Overlay.ClickThrough;
+                if (restoreClickThrough) shell.ToggleClickThrough();
+                foreach (var (kind, labels) in new (ShapeKind Kind, string[] Labels)[]
+                {
+                    (ShapeKind.SquareGrid, ["网格宽度"]), (ShapeKind.RuledLines, ["横线间距"]),
+                    (ShapeKind.TableGrid, ["行数", "列数"]), (ShapeKind.PolarGrid, ["同心圆数", "角向分区数"]),
+                })
+                {
+                    controller.Tool = InkTool.Pen;
+                    controller.Document.Clear(); controller.History.Clear();
+                    preview.SelectItem(Array.FindIndex(catalog, item => item.Kind == kind));
+                    Drag(controller, new(300, 330), new(550, 510));
+                    await Task.Delay(180);
+                    Window owner = boardMode ? shell.MainBoardWindow : shell.OpenWindows.OfType<SelectionToolbarWindow>().Single();
+                    var toolbar = Descendants(owner.Content).OfType<SelectionToolbar>().Single();
+                    var sliders = Descendants(toolbar).OfType<PointerSlider>().Where(IsVisible).ToArray();
+                    Check("grid drawing opens matching options " + boardMode + " " + kind,
+                        controller.SelectedGridShape?.Definition.Kind == kind
+                        && sliders.Select(AutomationProperties.GetName).SequenceEqual(labels));
+                    if (sliders.Length == 0) continue;
+                    int originalCount = controller.Document.Count;
+                    sliders[0].Value += 8;
+                    await Task.Delay(80);
+                    Check("grid slider regenerates canvas lines " + boardMode + " " + kind,
+                        controller.Document.Count != originalCount && controller.History.UndoCount == 2);
+                    controller.Undo();
+                    Check("grid slider change is undoable " + boardMode + " " + kind, controller.Document.Count == originalCount);
+                    if (kind == ShapeKind.SquareGrid)
+                    {
+                        var slider = sliders[0];
+                        var bounds = WindowChrome.GetScreenBounds(owner, slider);
+                        int start = bounds.X + bounds.Width / 4, y = bounds.Y + bounds.Height / 2;
+                        SetCursorPos(start, y);
+                        await Task.Delay(60);
+                        if (GetAncestor(WindowFromPoint(new NativeMethods.POINT { X = start, Y = y }), 2) == WindowChrome.GetHwnd(owner))
+                        {
+                            MouseEvent(2, 0, 0, 0, UIntPtr.Zero);
+                            try
+                            {
+                                await Task.Delay(60);
+                                for (int step = 1; step <= 5; step++)
+                                {
+                                    SetCursorPos(start + bounds.Width * step / 12, y);
+                                    await Task.Delay(35);
+                                }
+                                checks.Add(new { check = "grid slider previews on the canvas before release " + boardMode,
+                                    passed = slider.IsAdjusting && controller.Document.Count != originalCount,
+                                    slider.IsAdjusting, slider.Value, count = controller.Document.Count, originalCount });
+                            }
+                            finally { MouseEvent(4, 0, 0, 0, UIntPtr.Zero); }
+                            await Task.Delay(60);
+                            Check("native grid slider drag records one adjustment " + boardMode,
+                                !slider.IsAdjusting && controller.History.UndoCount == 2);
+                        }
+                        else checks.Add(new { check = "native grid slider drag " + boardMode, available = false });
+                    }
+                    if (kind == ShapeKind.PolarGrid)
+                        await BoardWindowRegression.SaveVisual(toolbar, Path.Combine(directory, $"polar-options-{boardMode}.png"));
+                }
+                window.Close();
+                if (restoreClickThrough && !shell.Overlay.ClickThrough) shell.ToggleClickThrough();
+                if (boardMode) shell.ToggleBoard();
+            }
             await SaveSolids(directory);
         }
         catch (Exception ex) { checks.Add(new { check = "shape tools exception", passed = false, error = ex.ToString() }); }

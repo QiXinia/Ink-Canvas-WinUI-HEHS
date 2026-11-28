@@ -85,7 +85,7 @@ public static class OriginalMenuCatalog
 
     public static IReadOnlyList<string> EraserModes { get; } = Array.AsReadOnly(new[]
     {
-        "图标切换", "面积擦", "线条擦", "套索擦",
+        "图标切换", "面积擦", "线条擦", "套索擦", "智能橡皮",
     });
 
     public static IReadOnlyList<int> AutoDeleteDays { get; } = Array.AsReadOnly(new[]

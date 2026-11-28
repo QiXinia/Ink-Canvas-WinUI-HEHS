@@ -906,12 +906,7 @@ public sealed partial class BoardWindow : Window
         var flyout = new Flyout { Placement = FlyoutPlacementMode.Top };
         palette.ModePicked += mode =>
         {
-            _services.Settings.Canvas.EraserType = mode switch
-            {
-                InkEraserMode.Area => 1,
-                InkEraserMode.WholeStroke => 2,
-                _ => 3,
-            };
+            _services.Settings.Canvas.EraserType = InkController.EraserModeSetting(mode);
             CurrentController.EraserMode = mode;
             _services.ApplySettings();
             ApplyEraserSize();

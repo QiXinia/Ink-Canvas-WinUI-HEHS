@@ -40,7 +40,8 @@ internal sealed partial class GeometryEvaluator
             {
                 GeometryKind.Segment => Midpoint(item),
                 GeometryKind.Vector when item.Paths.Count > 0 => item.Paths[0][0] + item.Direction / 2,
-                GeometryKind.Polygon => item.Points.Aggregate(default(GeoVector), (total, point) => total + point) / item.Points.Count,
+                GeometryKind.Polygon or GeometryKind.Solid when item.Points.Count > 0
+                    => item.Points.Aggregate(default(GeoVector), (total, point) => total + point) / item.Points.Count,
                 _ => item.Origin,
             })) / items.Count;
         string label = name == "角度" ? $"{value.Number * 180 / Math.PI:G6}°" : value.Display;
@@ -146,6 +147,16 @@ internal sealed partial class GeometryEvaluator
                 ? Collection(Array.Empty<GeometryValue>()) : GeometryValue.Point(a.Origin + a.Direction * t);
         }
         if (b.Kind == GeometryKind.Plane && a.Faces.Count > 0) return Intersect(b, a);
+        if (a.Kind == GeometryKind.Plane && b is { Kind: GeometryKind.Solid, Expression: "sphere" })
+        {
+            double distance = (b.Origin - a.Origin).Dot(a.Normal);
+            var center = b.Origin - a.Normal * distance;
+            double radius = b.Radius;
+            double tolerance = 1e-10 * Math.Max(1, radius);
+            if (Math.Abs(distance) > radius + tolerance) return Collection(Array.Empty<GeometryValue>());
+            if (Math.Abs(radius - Math.Abs(distance)) <= tolerance) return GeometryValue.Point(center);
+            return Circle(center, Math.Sqrt((radius - distance) * (radius + distance)), a.Normal);
+        }
         if (a.Kind == GeometryKind.Plane && b.Faces.Count > 0)
         {
             var paths = new List<GeoVector[]>();

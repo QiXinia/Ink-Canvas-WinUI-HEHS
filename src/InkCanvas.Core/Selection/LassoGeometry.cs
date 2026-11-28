@@ -1,4 +1,5 @@
 using System.Numerics;
+using Clipper2Lib;
 using InkCanvas.Core.Ink;
 
 namespace InkCanvas.Core.Selection;
@@ -7,6 +8,7 @@ namespace InkCanvas.Core.Selection;
 public sealed class LassoGeometry
 {
     private readonly Vector2[] _points;
+    private Paths64 _filledPaths;
     public Rect Bounds { get; }
     public bool IsValid { get; }
 
@@ -84,7 +86,29 @@ public sealed class LassoGeometry
         return frame.Contains(_points[0], worldToView);
     }
 
-    private static Rect TransformBounds(Rect bounds, Matrix3x2 transform)
+    internal bool ContainsBounds(Rect bounds)
+    {
+        if (bounds.Left < Bounds.Left || bounds.Right > Bounds.Right || bounds.Top < Bounds.Top || bounds.Bottom > Bounds.Bottom
+            || !Contains(bounds.Center)) return false;
+        // With no boundary inside this box, its whole area has the same fill as its center.
+        for (int i = 0, j = _points.Length - 1; i < _points.Length; j = i++)
+            if (InkDocument.SegmentIntersectsRect(_points[j], _points[i], bounds)) return false;
+        return true;
+    }
+
+    internal bool ContainsPaths(Paths64 subject)
+    {
+        // Normalize the even/odd lasso first. The ink itself uses nonzero winding, including fill holes.
+        if (_filledPaths is null)
+        {
+            var boundary = new Path64(_points.Length);
+            foreach (var point in _points) boundary.Add(SelectionContainment.ToClipPoint(point));
+            _filledPaths = Clipper.Union(new Paths64 { boundary }, FillRule.EvenOdd);
+        }
+        return _filledPaths.Count > 0 && Clipper.Difference(subject, _filledPaths, FillRule.NonZero).Count == 0;
+    }
+
+    internal static Rect TransformBounds(Rect bounds, Matrix3x2 transform)
     {
         Span<Vector2> corners = stackalloc Vector2[] { new(bounds.Left, bounds.Top), new(bounds.Right, bounds.Top),
             new(bounds.Right, bounds.Bottom), new(bounds.Left, bounds.Bottom) };

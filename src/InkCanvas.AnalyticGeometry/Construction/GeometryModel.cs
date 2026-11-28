@@ -25,6 +25,7 @@ public sealed record GeometryValue
     public string Expression { get; init; } = "";
     public string Variable { get; init; } = "x";
     public double Number { get; init; }
+    internal double? ExactSurfaceArea { get; init; }
     public GeoVector Origin { get; init; }
     public GeoVector? TextAnchor { get; init; }
     public GeoVector Direction { get; init; }
@@ -83,6 +84,8 @@ public sealed record ConstructionObject
     public double ControlY { get; init; } = 12;
 }
 
+public enum GeometryWorkPlane { XY, XZ, YZ }
+
 public sealed record ConstructionSnapshot
 {
     public int FormatVersion { get; init; } = 2;
@@ -94,6 +97,10 @@ public sealed record ConstructionSnapshot
     public double Yaw { get; init; } = -.6;
     public double Pitch { get; init; } = .65;
     public bool ThreeDimensional { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public GeometryWorkPlane WorkPlane { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public double WorkPlaneOffset { get; init; }
     public bool Perspective { get; init; }
     public bool Oblique { get; init; }
     public bool Anaglyph { get; init; }

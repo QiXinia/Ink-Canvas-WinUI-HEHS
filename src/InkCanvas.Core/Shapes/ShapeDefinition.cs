@@ -18,6 +18,8 @@ public sealed partial record ShapeDefinition
     public float[] Transform { get; init; } = new float[] { 1, 0, 0, 1, 0, 0 };
     public ShapeLineStyle LineStyle { get; init; }
     public uint? FillColor { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public GridShapeOptions? GridOptions { get; init; }
     public bool IsFill { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int[] FillContourLengths { get; init; }
@@ -68,8 +70,28 @@ public sealed partial record ShapeDefinition
         if (MoveParameterizedControl(index, local) is { } parameterized) return parameterized;
         var values = (Vertices.Length >= 6 ? Vertices : Parameters).ToArray();
         if (Vertices.Length < 6 && Construction == ShapeConstruction.Solid && index == 2) local -= Point(0);
+        var previous = new Vector2(values[index * 2], values[index * 2 + 1]);
+        if (Vector2.DistanceSquared(previous, local) < 1e-8f) return this;
         values[index * 2] = local.X; values[index * 2 + 1] = local.Y;
-        if (Kind == ShapeKind.Polygon && !PolygonGeometry.IsSimple(Pairs(values).ToArray())) return this;
+        if (Kind == ShapeKind.Polygon)
+        {
+            var points = Pairs(values).ToArray();
+            if (!PolygonGeometry.IsSimple(points))
+            {
+                var legal = previous;
+                var illegal = local;
+                for (int i = 0; i < 24 && Vector2.DistanceSquared(legal, illegal) > .0001f; i++)
+                {
+                    var middle = Vector2.Lerp(legal, illegal, .5f);
+                    points[index] = middle;
+                    if (PolygonGeometry.IsSimple(points)) legal = middle;
+                    else illegal = middle;
+                }
+                if (legal == previous) return this;
+                values[index * 2] = legal.X;
+                values[index * 2 + 1] = legal.Y;
+            }
+        }
         return Vertices.Length >= 6 ? this with { Vertices = values } : this with { Parameters = values };
     }
 
@@ -81,8 +103,8 @@ public sealed partial record ShapeDefinition
 
     public static List<InkStroke> Attach(List<InkStroke> strokes, ShapeDefinition definition, Guid? groupId = null)
     {
-        var id = groupId ?? Guid.NewGuid();
-        foreach (var stroke in strokes) stroke.ShapeSource = ShapeSource.FromGeometry(id, definition);
+        var source = ShapeSource.FromGeometry(groupId ?? Guid.NewGuid(), definition);
+        foreach (var stroke in strokes) stroke.ShapeSource = source;
         return strokes;
     }
 

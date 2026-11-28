@@ -9,11 +9,13 @@ namespace InkCanvas.Core.Ink;
 public sealed class InkDocument
 {
     private readonly List<InkStroke> _strokes = new();
+    private StrokeSpatialIndex _spatialIndex;
 
     public IReadOnlyList<InkStroke> Strokes => _strokes;
 
     public int Count => _strokes.Count;
     public int InkLayerCount { get; private set; } = 1;
+    public long ChangeVersion { get; private set; }
 
     public event Action Changed;
     private int _updateDepth;
@@ -37,6 +39,7 @@ public sealed class InkDocument
 
     private void NotifyChanged()
     {
+        ChangeVersion++;
         if (_updateDepth > 0) { _changedDuringUpdate = true; return; }
         Changed?.Invoke();
     }
@@ -59,6 +62,7 @@ public sealed class InkDocument
     {
         if (stroke is null) return;
         _strokes.Add(stroke);
+        _spatialIndex?.Add(stroke);
         IncludeInkLayer(stroke);
         NotifyChanged();
     }
@@ -70,6 +74,7 @@ public sealed class InkDocument
         {
             if (s is null) continue;
             _strokes.Add(s);
+            _spatialIndex?.Add(s);
             IncludeInkLayer(s);
             any = true;
         }
@@ -79,7 +84,11 @@ public sealed class InkDocument
     public bool Remove(InkStroke stroke)
     {
         bool removed = _strokes.Remove(stroke);
-        if (removed) NotifyChanged();
+        if (removed)
+        {
+            _spatialIndex?.Remove(stroke);
+            NotifyChanged();
+        }
         return removed;
     }
 
@@ -87,13 +96,18 @@ public sealed class InkDocument
     {
         var set = new HashSet<InkStroke>(strokes);
         int n = _strokes.RemoveAll(set.Contains);
-        if (n > 0) NotifyChanged();
+        if (n > 0)
+        {
+            if (_spatialIndex is { } index) foreach (var stroke in set) index.RemoveAll(stroke);
+            NotifyChanged();
+        }
         return n;
     }
 
     public void Insert(int index, InkStroke stroke)
     {
         _strokes.Insert(Math.Clamp(index, 0, _strokes.Count), stroke);
+        _spatialIndex?.Add(stroke);
         IncludeInkLayer(stroke);
         NotifyChanged();
     }
@@ -105,6 +119,7 @@ public sealed class InkDocument
         foreach (var (index, stroke) in strokes)
         {
             _strokes.Insert(Math.Clamp(index, 0, _strokes.Count), stroke);
+            _spatialIndex?.Add(stroke);
             IncludeInkLayer(stroke);
             any = true;
         }
@@ -117,8 +132,13 @@ public sealed class InkDocument
         int index = _strokes.IndexOf(stroke);
         if (index < 0) return false;
         _strokes.RemoveAt(index);
+        _spatialIndex?.Remove(stroke);
         _strokes.InsertRange(index, replacement);
-        foreach (var item in replacement) IncludeInkLayer(item);
+        foreach (var item in replacement)
+        {
+            _spatialIndex?.Add(item);
+            IncludeInkLayer(item);
+        }
         // Notify once, so renderers never observe a temporarily empty document mid-erase.
         NotifyChanged();
         return true;
@@ -128,6 +148,7 @@ public sealed class InkDocument
     {
         if (_strokes.Count == 0) return;
         _strokes.Clear();
+        _spatialIndex = null;
         NotifyChanged();
     }
 
@@ -137,6 +158,7 @@ public sealed class InkDocument
         var incoming = strokes.Where(stroke => stroke is not null).ToArray();
         _strokes.Clear();
         _strokes.AddRange(incoming);
+        _spatialIndex = null;
         foreach (var stroke in incoming) IncludeInkLayer(stroke);
         NotifyChanged();
     }
@@ -144,7 +166,25 @@ public sealed class InkDocument
     private void IncludeInkLayer(InkStroke stroke) => InkLayerCount = Math.Max(InkLayerCount, stroke.InkLayerIndex + 1);
 
     /// <summary>Notify that stroke geometry mutated in place (e.g. a transform).</summary>
-    public void Touch() => NotifyChanged();
+    public void Touch()
+    {
+        InvalidateSpatialIndex();
+        NotifyChanged();
+    }
+
+    public void InvalidateSpatialIndex() => _spatialIndex = null;
+
+    /// <summary>Collects strokes that might intersect a world-space area. The result is unordered.</summary>
+    public void FindCandidates(Rect bounds, int inkLayer, List<InkStroke> results)
+    {
+        if (_strokes.Count >= 256)
+        {
+            _spatialIndex ??= new StrokeSpatialIndex(_strokes);
+            if (_spatialIndex.TryQuery(bounds, inkLayer, results)) return;
+        }
+        foreach (var stroke in _strokes)
+            if (stroke.InkLayerIndex == inkLayer && stroke.Bounds.Intersects(bounds)) results.Add(stroke);
+    }
 
     public Rect Bounds
     {

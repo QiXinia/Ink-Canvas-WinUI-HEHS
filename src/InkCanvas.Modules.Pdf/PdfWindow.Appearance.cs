@@ -44,10 +44,11 @@ public sealed partial class PdfWindow
             frame.Background = new SolidColorBrush(material ? Microsoft.UI.Colors.Transparent : color);
             frame.Header.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
         }
-        _commandHost.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
         _documentBackgroundColor = color;
         _paper.ClearColor = color;
         _viewport.Background = new SolidColorBrush(color);
+        _commandHost.Background = _viewport.Background;
+        _regionActions.Background = _viewport.Background;
         _organizer.Background = _viewport.Background;
         _sidebar.Background = new SolidColorBrush(_split.DisplayMode == Microsoft.UI.Xaml.Controls.SplitViewDisplayMode.Overlay
             ? color : Microsoft.UI.Colors.Transparent);

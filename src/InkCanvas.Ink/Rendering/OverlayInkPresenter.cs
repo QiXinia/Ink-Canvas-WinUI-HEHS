@@ -10,6 +10,7 @@ using System.Numerics;
 using System.Runtime.InteropServices.WindowsRuntime;
 using Windows.Graphics.DirectX;
 using Windows.Storage.Streams;
+using InkCanvas.Platform.Interop;
 using InkCanvas.Platform.Windows;
 
 namespace InkCanvas.Ink.Rendering;
@@ -55,9 +56,11 @@ public sealed class OverlayInkPresenter : IDisposable
     // before the next live composite. Zero size means the frame equals the committed cache.
     private int _liveX, _liveY, _liveW, _liveH;
     private bool _frameIsHidden;
-    private bool _frameDirty;                 // DIB written but not yet pushed to the screen
-    private Dictionary<InkStroke, (int Stable, Rect Bounds)> _liveDamage = new();
-    private Dictionary<InkStroke, (int Stable, Rect Bounds)> _nextLiveDamage = new();
+    private bool _fullPresent;
+    private Rect _presentDamage;              // Includes all DIB writes since the last successful upload.
+    private Rect _lastCursorBounds;
+    private Dictionary<InkStroke, (int Stable, Rect Bounds, Rect BrushTail)> _liveDamage = new();
+    private Dictionary<InkStroke, (int Stable, Rect Bounds, Rect BrushTail)> _nextLiveDamage = new();
 
     private bool _rendering;
     private bool _pending;
@@ -152,6 +155,7 @@ public sealed class OverlayInkPresenter : IDisposable
 
     /// <summary>Total bytes read back from the GPU; lets the self-test prove the optimisation.</summary>
     public long GpuReadbackBytes { get; private set; }
+    public long PresentedBytes { get; private set; }
 
     /// <summary>
     /// When set (the orchestrator wires this to the <c>--diag</c> flag), every pointer-driven
@@ -387,7 +391,7 @@ public sealed class OverlayInkPresenter : IDisposable
                 Frame.Fill(1);
                 _frameIsHidden = true;
                 _liveW = 0; _liveH = 0;
-                _frameDirty = true;
+                _fullPresent = true;
             }
             ReleaseRenderBuffers();
             return;
@@ -404,29 +408,29 @@ public sealed class OverlayInkPresenter : IDisposable
             _liveW = 0; _liveH = 0;
             _committedChanged = false;
             _liveDamage.Clear();
+            _lastCursorBounds = Rect.Empty;
+            _fullPresent = true;
         }
         else if (_liveW > 0 && _liveH > 0)
         {
             RestoreLiveRegion();
+            _presentDamage = _presentDamage.Union(new Rect(_liveX, _liveY, _liveX + _liveW, _liveY + _liveH));
         }
 
         bool layeredLive = InkSceneRenderer.NeedsLayeredLiveInk(_controller);
         bool incremental = !layeredLive && _controller.Playback is null && _controller.PreviewStrokes is null
             && !_controller.ShapePreview.Any() && _controller.RecognitionPreview.Count == 0
             && _controller.ExtensionPreview.Count == 0 && _controller.DotAnimations.Count == 0
-            && !_controller.HasSelection && !_controller.IsRegionSelecting && !_controller.IsLassoErasing
-            && !_controller.IsEraserPreviewVisible && !_controller.IsPenCursorVisible;
-        var region = LiveRegion(incremental);
+            && !_controller.HasSelection && !_controller.IsRegionSelecting && !_controller.IsLassoErasing;
+        var region = LiveRegion(incremental && _liveW == 0);
         if (region.Width > 0 && region.Height > 0)
         {
             RestoreRegion(region.X, region.Y, region.Width, region.Height);
             CompositeLiveRegion(region, layeredLive);
+            _presentDamage = _presentDamage.Union(new Rect(region.X, region.Y,
+                region.X + region.Width, region.Y + region.Height));
         }
         else ReleaseLiveBuffer();
-
-        // Both restoring the previous live region and blending the current one change the
-        // DIB in place; only the final UpdateLayeredWindow upload remains.
-        _frameDirty |= fullRefresh || (_liveW > 0 && _liveH > 0) || (region.Width > 0 && region.Height > 0);
 
         _liveX = region.X; _liveY = region.Y;
         _liveW = incremental ? 0 : region.Width; _liveH = incremental ? 0 : region.Height;
@@ -434,14 +438,21 @@ public sealed class OverlayInkPresenter : IDisposable
 
     private void PresentFrame()
     {
-        if (!_frameDirty) return;
+        if (!_fullPresent && _presentDamage.IsEmpty) return;
         // A newer pointer message is already queued: it will present the latest state, so skip
-        // this stale full-surface upload rather than presenting twice back-to-back. No latency is
+        // this stale upload rather than presenting twice back-to-back. No latency is
         // added — work is only dropped when the message pump is behind the digitizer.
         if (_moveInput && !MoveFrameDue && _window.HasQueuedPointerMessage()) return;
-        _window.Present();
+        long bytes = _window.Present(_fullPresent ? null : new NativeMethods.RECT
+        {
+            Left = (int)_presentDamage.Left, Top = (int)_presentDamage.Top,
+            Right = (int)_presentDamage.Right, Bottom = (int)_presentDamage.Bottom,
+        });
+        if (bytes == 0) return;
         _lastPresentTick = Stopwatch.GetTimestamp();
-        _frameDirty = false;
+        _fullPresent = false;
+        _presentDamage = Rect.Empty;
+        PresentedBytes += bytes;
         PresentedFrames++;
         SampleLatency();
     }
@@ -511,9 +522,21 @@ public sealed class OverlayInkPresenter : IDisposable
         foreach (var stroke in _controller.LiveStrokes)
         {
             bool previous = _liveDamage.TryGetValue(stroke, out var saved);
-            var damage = incremental && previous ? stroke.BoundsFrom(Math.Max(0, saved.Stable - 1)) : stroke.Bounds;
+            int stable = stroke.StablePointCount;
+            var brushTail = Rect.Empty;
+            Rect damage;
+            if (InkBrush.UsesInkWash(stroke))
+            {
+                int frozen = previous && !saved.BrushTail.IsEmpty ? saved.Stable : 0;
+                stable = CalligraphyStrokeRenderer.StablePrefixEnd(stroke, frozen);
+                brushTail = InkWashDamage(stroke, Math.Max(0, stable - 1));
+                damage = incremental && previous
+                    ? saved.BrushTail.Union(InkWashDamage(stroke, Math.Max(0, frozen - 1)))
+                    : InkWashDamage(stroke, 0);
+            }
+            else damage = incremental && previous ? stroke.BoundsFrom(Math.Max(0, saved.Stable - 1)) : stroke.Bounds;
             var bounds = previous ? saved.Bounds.Union(damage) : damage;
-            _nextLiveDamage[stroke] = (stroke.StablePointCount, bounds);
+            _nextLiveDamage[stroke] = (stable, bounds, brushTail);
             world = world.Union(damage);
         }
         // Touch-to-gesture or pen-priority cancellation must also erase its last visible pixels.
@@ -523,6 +546,11 @@ public sealed class OverlayInkPresenter : IDisposable
         foreach (var s in _controller.ShapePreview) world = world.Union(s.Bounds);
         foreach (var s in _controller.RecognitionPreview) world = world.Union(s.Bounds);
         foreach (var s in _controller.ExtensionPreview) world = world.Union(s.Bounds);
+        if (_controller.ShapeEditPreview is { } edited)
+        {
+            foreach (var stroke in _controller.ShapeEditOriginals) world = world.Union(stroke.Bounds);
+            foreach (var stroke in edited) world = world.Union(stroke.Bounds);
+        }
         foreach (var animation in _controller.DotAnimations) world = world.Union(animation.Source.Bounds).Union(animation.Preview.Bounds);
         if (_controller.PreviewStrokes is not null)
             world = world.Union(_controller.SelectionPreviewSourceBounds)
@@ -530,8 +558,10 @@ public sealed class OverlayInkPresenter : IDisposable
                 .Union(CommittedInkLayer.TransformBounds(_controller.SelectionPreviewSourceBounds, _controller.SelectionPreviewTransform));
         if (_controller.Playback is { } playback)
             foreach (var s in playback.VisibleStrokes) world = world.Union(s.Bounds);
-        var adornment = _controller.SelectionVisualBounds.Union(_controller.LassoVisualBounds).Union(_controller.EraserVisualBounds)
-            .Union(_controller.PenCursorVisualBounds).Union(_controller.AdvancedSelectionVisualBounds);
+        var cursor = _controller.EraserVisualBounds.Union(_controller.PenCursorVisualBounds);
+        var adornment = _controller.SelectionVisualBounds.Union(_controller.LassoVisualBounds)
+            .Union(_controller.AdvancedSelectionVisualBounds).Union(cursor).Union(_lastCursorBounds);
+        _lastCursorBounds = cursor;
         if (!adornment.IsEmpty && Matrix3x2.Invert(_controller.ViewTransform, out var inverse))
         {
             foreach (var p in new[] { new Vector2(adornment.Left, adornment.Top), new Vector2(adornment.Right, adornment.Top),
@@ -558,6 +588,14 @@ public sealed class OverlayInkPresenter : IDisposable
         int right = Math.Min(_window.Width, (int)MathF.Ceiling(maxX) + 4);
         int bottom = Math.Min(_window.Height, (int)MathF.Ceiling(maxY) + 4);
         return (x, y, Math.Max(0, right - x), Math.Max(0, bottom - y));
+    }
+
+    private static Rect InkWashDamage(InkStroke stroke, int start)
+    {
+        var bounds = stroke.BoundsFrom(start);
+        // The Catmull-Rom spine may exceed its sample bounds. The dry-brush tips have a separate overhang.
+        float padding = MathF.Max(bounds.Width, bounds.Height) / 8 + 32;
+        return bounds.Inflate(padding);
     }
 
     /// <summary>Copies the previous live box back from the committed cache into the frame.</summary>
@@ -606,7 +644,7 @@ public sealed class OverlayInkPresenter : IDisposable
         // Render world-DIP geometry into a physical-pixel subregion.
         var transform = OverlayTransform() * Matrix3x2.CreateTranslation(-region.X, -region.Y);
 
-        bool replace = layeredLive || _controller.PreviewStrokes is not null;
+        bool replace = layeredLive || _controller.PreviewStrokes is not null || _controller.ShapeEditPreview is not null;
         using (var session = _liveTarget.CreateDrawingSession())
         {
             session.Clear(replace ? Windows.UI.Color.FromArgb(1, 1, 1, 1) : Windows.UI.Color.FromArgb(0, 0, 0, 0));
@@ -684,7 +722,8 @@ public sealed class OverlayInkPresenter : IDisposable
         ReleaseRenderBuffers();
         Scene.Strokes.InvalidateAll();
         _frameIsHidden = false;
-        _frameDirty = false;
+        _fullPresent = false;
+        _presentDamage = _lastCursorBounds = Rect.Empty;
         _liveW = _liveH = 0;
     }
 
@@ -693,7 +732,8 @@ public sealed class OverlayInkPresenter : IDisposable
         ReleaseRenderBuffers();
         Scene.ReleaseResources();
         _frameIsHidden = false;
-        _frameDirty = false;
+        _fullPresent = false;
+        _presentDamage = _lastCursorBounds = Rect.Empty;
         _liveW = _liveH = 0;
     }
 }

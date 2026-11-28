@@ -218,6 +218,7 @@ public sealed partial class PdfWindow
     internal void SetOrganizerOpen(bool open)
     {
         if (_closed || _organizerOpen == open || Controller is null || Controller.HasActiveInteraction || _spacingDrag is not null) return;
+        CancelRegionSelection();
         StopScrollMotion();
         _organizerOpen = open;
         _organizerToggle.IsSelected = open;
@@ -251,6 +252,7 @@ public sealed partial class PdfWindow
             }
             RefreshThumbnails();
             QueuePageRendering();
+            QueueViewportUpdate();
             _detailTimer.Start();
             _ink.Focus(FocusState.Programmatic);
         }

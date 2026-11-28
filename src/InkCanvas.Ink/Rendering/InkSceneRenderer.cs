@@ -21,6 +21,7 @@ public sealed class InkSceneRenderer : IDisposable
 {
     public StrokeRenderer Strokes { get; } = new();
     private readonly StrokeRenderer _extensionStrokes = new();
+    private readonly StrokeRenderer _shapeEditStrokes = new();
     public ImageSceneRenderer Images { get; }
     private readonly AiTextSceneRenderer _text = new();
     private readonly FormulaSceneRenderer _formulas = new();
@@ -61,9 +62,21 @@ public sealed class InkSceneRenderer : IDisposable
     {
         DrawNativeElement(session, item.Element, view);
         if (item.Element is IImageSelectionElement { ImageData.Length: > 0 } image) Images.Draw(session, image, view);
+        if (item.Stroke is { } edited && controller.IsShapeEditOriginal(edited))
+        {
+            if (ReferenceEquals(edited, controller.ShapeEditOriginals[0])) DrawShapeEdit(session, controller, view);
+            return;
+        }
         if (item.Stroke is { } stroke && controller.Playback?.Includes(stroke) != true && !controller.IsAnimatingDot(stroke)
             && !controller.IsRecognitionPreviewSource(stroke))
             Strokes.Draw(session, stroke, controller.IsPreviewStroke(stroke) ? controller.SelectionPreviewTransform * view : view);
+    }
+
+    internal void DrawShapeEdit(CanvasDrawingSession session, InkController controller, Matrix3x2 view)
+    {
+        // Transient generations never enter the committed stroke cache.
+        _shapeEditStrokes.Retain(controller.ShapeEditPreview);
+        foreach (var stroke in controller.ShapeEditPreview) _shapeEditStrokes.Draw(session, stroke, view);
     }
 
     /// <summary>The in-progress stroke and shape preview: the only part that moves every frame.</summary>
@@ -102,6 +115,7 @@ public sealed class InkSceneRenderer : IDisposable
 
     public void DrawAdornments(CanvasDrawingSession session, InkController controller, Matrix3x2 view)
     {
+        if (controller.ShapeEditPreview is null && _shapeEditStrokes.CachedGeometryCount != 0) _shapeEditStrokes.InvalidateAll();
         if (controller.Playback is not null) return;
         if (controller.IsLassoErasing) DrawLasso(session, controller, view);
         if (ShowSelectionOutline && controller.Tool == InkTool.Select) DrawSelection(session, controller, view);
@@ -181,7 +195,7 @@ public sealed class InkSceneRenderer : IDisposable
     private static void DrawLasso(CanvasDrawingSession session, InkController controller, Matrix3x2 view)
     {
         var points = controller.LassoPath;
-        if (points.Count == 0 || !Matrix3x2.Invert(controller.ViewTransform, out var inverse)) return;
+        if (points.Count == 0 || !Matrix3x2.Invert(controller.LassoViewTransform, out var inverse)) return;
         var transform = inverse * view;
         float scale = MathF.Sqrt(MathF.Abs(transform.GetDeterminant()));
         var color = Windows.UI.Color.FromArgb(255, 0, 120, 212);
@@ -367,6 +381,6 @@ public sealed class InkSceneRenderer : IDisposable
         foreach (var s in strokes) Strokes.Invalidate(s);
     }
 
-    public void ReleaseResources() { Images.Clear(); _text.Clear(); _formulas.Clear(); Strokes.InvalidateAll(); _extensionStrokes.InvalidateAll(); }
-    public void Dispose() { Images.Dispose(); _text.Dispose(); _formulas.Dispose(); Strokes.Dispose(); _extensionStrokes.Dispose(); }
+    public void ReleaseResources() { Images.Clear(); _text.Clear(); _formulas.Clear(); Strokes.InvalidateAll(); _extensionStrokes.InvalidateAll(); _shapeEditStrokes.InvalidateAll(); }
+    public void Dispose() { Images.Dispose(); _text.Dispose(); _formulas.Dispose(); Strokes.Dispose(); _extensionStrokes.Dispose(); _shapeEditStrokes.Dispose(); }
 }

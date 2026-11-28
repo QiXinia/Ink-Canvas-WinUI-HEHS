@@ -30,6 +30,7 @@ public sealed class EraserPalette : UserControl
     };
     private readonly TextBlock _sizeValue = new() { MinWidth = 50, TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center, FontSize = 12 };
     private readonly DeferredSettingsChange _sizeChanges;
+    private InkEraserMode _mode;
     public event Action<InkEraserMode> ModePicked;
     public event Action<double> DiameterChanged;
     public event Action SettingsChanged;
@@ -44,20 +45,22 @@ public sealed class EraserPalette : UserControl
     public EraserPalette(InkController controller, double diameter, int theme, double previewWidth, bool includeClear = false)
     {
         _sizeChanges = new DeferredSettingsChange(this, () => SettingsChanged?.Invoke(), () => _size.IsAdjusting);
+        _mode = controller.EraserMode;
         _size.AdjustmentCompleted += _sizeChanges.Flush;
         var foreground = PopupBrushes.FloatBarForeground(theme);
-        var modes = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, HorizontalAlignment = HorizontalAlignment.Center };
+        var modes = new Grid { ColumnSpacing = 4 };
         foreach (var (mode, label, badge) in new[]
         {
             (InkEraserMode.Area, "面积擦", Glyphs.EraserOverlayCircle),
             (InkEraserMode.WholeStroke, "墨迹擦", Glyphs.EraserOverlayStroke),
             (InkEraserMode.Lasso, "套索擦", Glyphs.Select),
+            (InkEraserMode.Smart, "智能橡皮", Glyphs.SelectOverlay),
         })
         {
             var button = new TouchIconButton
             {
-                Glyph = Glyphs.Eraser, Label = label, Width = 68, Height = 62, Padding = new Thickness(2),
-                IconSize = 24, LabelFontSize = 12, ContentForeground = foreground,
+                Glyph = Glyphs.Eraser, Label = label, MinWidth = 0, Height = 62, Padding = new Thickness(1),
+                HorizontalAlignment = HorizontalAlignment.Stretch, IconSize = 24, LabelFontSize = 11, ContentForeground = foreground,
                 SelectionBackground = PopupBrushes.FloatBarSelected(),
                 HoverBackground = PopupBrushes.FloatBarButtonHover(theme),
                 PressedBackground = PopupBrushes.FloatBarButtonPressed(theme),
@@ -70,13 +73,24 @@ public sealed class EraserPalette : UserControl
             icon.Children.Add(eraser); icon.Children.Add(overlay);
             button.SetContent(icon); button.AddFontIcon(eraser); button.AddFontIcon(overlay);
             AutomationProperties.SetName(button, label);
+            if (mode == InkEraserMode.Smart)
+            {
+                const string help = "靠近相邻笔迹时自动收窄擦除范围，直径滑块设置最大范围";
+                AutomationProperties.SetHelpText(button, help);
+                ToolTipService.SetToolTip(button, help);
+            }
             button.Click += (_, _) =>
             {
                 FlushSizeChanges();
+                _mode = mode;
                 foreach (var item in _modes) item.Button.IsSelected = item.Mode == mode;
+                RefreshPreview();
                 ModePicked?.Invoke(mode);
             };
-            _modes.Add((mode, button)); modes.Children.Add(button);
+            Grid.SetColumn(button, _modes.Count);
+            modes.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
+            _modes.Add((mode, button));
+            modes.Children.Add(button);
         }
         _size.Value = double.IsFinite(diameter)
             ? Math.Clamp(diameter, _size.Minimum, _size.Maximum) : 90;
@@ -136,9 +150,11 @@ public sealed class EraserPalette : UserControl
 
     private void RefreshPreview()
     {
+        bool smart = _mode == InkEraserMode.Smart;
+        _sizeLabel.Text = smart ? "最大直径" : "直径";
         // Use one display scale for the full slider range, leaving the actual diameter unchanged.
         _preview.Width = _preview.Height = (_previewBorder.Height - 8) * _size.Value / _size.Maximum;
         _sizeValue.Text = _size.Value.ToString("0.#") + " px";
-        AutomationProperties.SetHelpText(_preview, "擦除直径 " + _sizeValue.Text);
+        AutomationProperties.SetHelpText(_preview, _sizeLabel.Text + " " + _sizeValue.Text);
     }
 }
