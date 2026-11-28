@@ -16,7 +16,7 @@
     <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
     <SelfContained>false</SelfContained>
     <ApplicationIcon>Assets\InkCanvas.ico</ApplicationIcon>
-    <Version>3.20.0</Version>
+    <Version>3.21.0</Version>
     <Product>Ink Canvas (WinUI 3)</Product>
     <IncludeScreenTrackingModule Condition="'$(IncludeScreenTrackingModule)' == ''">true</IncludeScreenTrackingModule>
     <IncludeAiAssistantModule Condition="'$(IncludeAiAssistantModule)' == ''">true</IncludeAiAssistantModule>
@@ -29,6 +29,12 @@
     <IncludeShapeExpansionModule Condition="'$(IncludeShapeExpansionModule)' == ''">true</IncludeShapeExpansionModule>
     <IncludeInfiniteBoardModule Condition="'$(IncludeInfiniteBoardModule)' == ''">true</IncludeInfiniteBoardModule>
     <IncludeMcpModule Condition="'$(IncludeMcpModule)' == ''">true</IncludeMcpModule>
+    <IncludeFloatingWindowInterceptorModule Condition="'$(IncludeFloatingWindowInterceptorModule)' == ''">true</IncludeFloatingWindowInterceptorModule>
+    <IncludeInteractionHintsModule Condition="'$(IncludeInteractionHintsModule)' == ''">true</IncludeInteractionHintsModule>
+    <IncludeRenderHudModule Condition="'$(IncludeRenderHudModule)' == ''">true</IncludeRenderHudModule>
+    <IncludeToolProfilesModule Condition="'$(IncludeToolProfilesModule)' == ''">true</IncludeToolProfilesModule>
+    <IncludeFormatCompatibilityModule Condition="'$(IncludeFormatCompatibilityModule)' == ''">true</IncludeFormatCompatibilityModule>
+    <IncludeVisualizerModule Condition="'$(IncludeVisualizerModule)' == ''">true</IncludeVisualizerModule>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\InkCanvas.UpdateHost\InkCanvas.UpdateHost.csproj" ReferenceOutputAssembly="false" Private="false" />
@@ -56,6 +62,12 @@
     <ProjectReference Include="..\InkCanvas.Modules.CloudSync\InkCanvas.Modules.CloudSync.csproj" ReferenceOutputAssembly="false" Private="false" Condition="'$(IncludeCloudSyncModule)' == 'true'" />
     <ProjectReference Include="..\InkCanvas.Modules.Stylus\InkCanvas.Modules.Stylus.csproj" ReferenceOutputAssembly="false" Private="false" Condition="'$(IncludeStylusModule)' == 'true'" />
     <ProjectReference Include="..\InkCanvas.Modules.InkLayers\InkCanvas.Modules.InkLayers.csproj" ReferenceOutputAssembly="false" Private="false" Condition="'$(IncludeInkLayersModule)' == 'true'" />
+    <ProjectReference Include="..\InkCanvas.Modules.FloatingWindowInterceptor\InkCanvas.Modules.FloatingWindowInterceptor.csproj" ReferenceOutputAssembly="false" Private="false" Condition="'$(IncludeFloatingWindowInterceptorModule)' == 'true'" />
+    <ProjectReference Include="..\InkCanvas.Modules.InteractionHints\InkCanvas.Modules.InteractionHints.csproj" ReferenceOutputAssembly="false" Private="false" Condition="'$(IncludeInteractionHintsModule)' == 'true'" />
+    <ProjectReference Include="..\InkCanvas.Modules.RenderHud\InkCanvas.Modules.RenderHud.csproj" ReferenceOutputAssembly="false" Private="false" Condition="'$(IncludeRenderHudModule)' == 'true'" />
+    <ProjectReference Include="..\InkCanvas.Modules.ToolProfiles\InkCanvas.Modules.ToolProfiles.csproj" ReferenceOutputAssembly="false" Private="false" Condition="'$(IncludeToolProfilesModule)' == 'true'" />
+    <ProjectReference Include="..\InkCanvas.Modules.FormatCompatibility\InkCanvas.Modules.FormatCompatibility.csproj" ReferenceOutputAssembly="false" Private="false" Condition="'$(IncludeFormatCompatibilityModule)' == 'true'" />
+    <ProjectReference Include="..\InkCanvas.Modules.Visualizer\InkCanvas.Modules.Visualizer.csproj" ReferenceOutputAssembly="false" Private="false" Condition="'$(IncludeVisualizerModule)' == 'true'" />
     <ProjectReference Include="..\InkCanvas.Modules.ShapeExpansion\InkCanvas.Modules.ShapeExpansion.csproj" ReferenceOutputAssembly="false" Private="false" Condition="'$(IncludeShapeExpansionModule)' == 'true'" />
     <ProjectReference Include="..\InkCanvas.Modules.InfiniteBoard\InkCanvas.Modules.InfiniteBoard.csproj" ReferenceOutputAssembly="false" Private="false" Condition="'$(IncludeInfiniteBoardModule)' == 'true'" />
     <ProjectReference Include="..\InkCanvas.PluginHost\InkCanvas.PluginHost.csproj" ReferenceOutputAssembly="false" Private="false" />
@@ -65,8 +77,10 @@
   <ItemGroup>
     <Content Include="Assets\**\*.*" Exclude="Assets\FluentSystemIcons*.ttf;Assets\SegoeMDL2Assets.ttf" CopyToOutputDirectory="PreserveNewest" />
     <Content Update="Assets\Board\*.png" CopyToPublishDirectory="PreserveNewest" />
-    <!-- MIT 开源图标字体（microsoft/fluentui-system-icons）：随构建与发布输出，跨 Win10/11 一致渲染。 -->
-    <Content Include="Assets\FluentSystemIcons.ttf;Assets\FluentSystemIcons-Regular.ttf" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <!-- tools/compact-windows-icon-fonts.py 保留字形与坐标，压缩 Windows 发布版的图标字体。 -->
+    <Content Include="Assets\FluentSystemIcons.ttf;Assets\FluentSystemIcons-Regular.ttf" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Never" />
+    <Content Include="BuildAssets\CompactIconFonts\FluentSystemIcons.ttf;BuildAssets\CompactIconFonts\FluentSystemIcons-Regular.ttf"
+             Link="Assets\%(Filename)%(Extension)" CopyToOutputDirectory="Never" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="..\..\CHANGELOG.md" Link="CHANGELOG.md" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\InkCanvas.Modules.Pdf\Licenses\Clipper2.txt" Link="Licenses\Clipper2.txt"
              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
@@ -100,6 +114,20 @@
              Condition="!Exists('$(OutDir)$(TargetName).pri')" />
   </Target>
   <Target Name="CopyExtensionPackages" AfterTargets="Build;Publish">
+    <ItemGroup>
+      <_LocalModule Include="InkCanvas.Modules.FloatingWindowInterceptor" Id="inkcanvas.floating-window-interceptor" Condition="'$(IncludeFloatingWindowInterceptorModule)' == 'true'" />
+      <_LocalModule Include="InkCanvas.Modules.InteractionHints" Id="inkcanvas.interaction-hints" Condition="'$(IncludeInteractionHintsModule)' == 'true'" />
+      <_LocalModule Include="InkCanvas.Modules.RenderHud" Id="inkcanvas.render-hud" Condition="'$(IncludeRenderHudModule)' == 'true'" />
+      <_LocalModule Include="InkCanvas.Modules.ToolProfiles" Id="inkcanvas.tool-profiles" Condition="'$(IncludeToolProfilesModule)' == 'true'" />
+      <_LocalModule Include="InkCanvas.Modules.FormatCompatibility" Id="inkcanvas.format-compatibility" Condition="'$(IncludeFormatCompatibilityModule)' == 'true'" />
+      <_LocalModule Include="InkCanvas.Modules.Visualizer" Id="inkcanvas.visualizer" Condition="'$(IncludeVisualizerModule)' == 'true'" />
+      <_LocalModuleFiles Include="@(_LocalModule->'$(MSBuildProjectDirectory)\..\%(Identity)\bin\$(Platform)\$(Configuration)\$(TargetFramework)\$(RuntimeIdentifier)\%(Identity).dll')" />
+      <_LocalModuleFiles Include="@(_LocalModule->'$(MSBuildProjectDirectory)\..\%(Identity)\bin\$(Platform)\$(Configuration)\$(TargetFramework)\$(RuntimeIdentifier)\%(Identity).deps.json')" />
+      <_LocalModuleFiles Include="@(_LocalModule->'$(MSBuildProjectDirectory)\..\%(Identity)\bin\$(Platform)\$(Configuration)\$(TargetFramework)\$(RuntimeIdentifier)\module.json')" />
+      <_LocalModuleFiles Include="..\InkCanvas.Modules.FormatCompatibility\bin\$(Platform)\$(Configuration)\$(TargetFramework)\$(RuntimeIdentifier)\MessagePack.dll;..\InkCanvas.Modules.FormatCompatibility\bin\$(Platform)\$(Configuration)\$(TargetFramework)\$(RuntimeIdentifier)\MessagePack.Annotations.dll" Id="inkcanvas.format-compatibility" Condition="'$(IncludeFormatCompatibilityModule)' == 'true'" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_LocalModuleFiles)" DestinationFolder="$(OutDir)Modules\%(_LocalModuleFiles.Id)\" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(_LocalModuleFiles)" DestinationFolder="$(PublishDir)Modules\%(_LocalModuleFiles.Id)\" SkipUnchangedFiles="true" Condition="'$(PublishDir)' != ''" />
     <ItemGroup Condition="'$(IncludeInfiniteBoardModule)' == 'true'">
       <_InfiniteBoardFiles Include="..\InkCanvas.Modules.InfiniteBoard\bin\$(Platform)\$(Configuration)\$(TargetFramework)\$(RuntimeIdentifier)\InkCanvas.Modules.InfiniteBoard.dll;..\InkCanvas.Modules.InfiniteBoard\bin\$(Platform)\$(Configuration)\$(TargetFramework)\$(RuntimeIdentifier)\InkCanvas.Modules.InfiniteBoard.deps.json;..\InkCanvas.Modules.InfiniteBoard\module.json" />
     </ItemGroup>
@@ -186,7 +214,7 @@
     <InkCanvasKeepLanguages>en-US;zh-CN;zh-Hans;zh-TW</InkCanvasKeepLanguages>
   </PropertyGroup>
 
-  <Target Name="TrimPublishedPayload" AfterTargets="CopyAppPriToPublish">
+  <Target Name="TrimPublishedPayload" AfterTargets="Publish" DependsOnTargets="CopyAppPriToPublish;CopyExtensionPackages">
     <ItemGroup>
       <_UnusedPayload Include="$(PublishDir)onnxruntime*.dll" />
       <_UnusedPayload Include="$(PublishDir)DirectML.dll" />
@@ -198,6 +226,15 @@
       <_UnusedPayload Include="$(PublishDir)Microsoft.Windows.SemanticSearch.*" />
       <_UnusedPayload Include="$(PublishDir)**\*.pdb" />
       <_UnusedPayload Include="$(PublishDir)**\*.xml" />
+      <!-- The bundled PDF module resolves Clipper through the host. Standalone extension archives keep their copy. -->
+      <_UnusedPayload Include="$(PublishDir)Modules\inkcanvas.pdf\Clipper2Lib.dll"
+                      Condition="Exists('$(PublishDir)Clipper2Lib.dll')" />
+    </ItemGroup>
+    <ItemGroup Condition="'$(IncludeMcpModule)' == 'true'">
+      <!-- Extension settings use the bridge beside the MCP module. -->
+      <_McpBridge Include="$(PublishDir)InkCanvas.McpHost.*" />
+      <_UnusedPayload Include="%(_McpBridge.Identity)"
+                      Condition="Exists('$(PublishDir)Modules\inkcanvas.mcp\%(_McpBridge.Filename)%(_McpBridge.Extension)')" />
     </ItemGroup>
     <Delete Files="@(_UnusedPayload)" ContinueOnError="true" />
 

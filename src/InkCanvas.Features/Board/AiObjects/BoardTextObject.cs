@@ -36,6 +36,7 @@ public sealed class BoardTextObject : ISelectionElement, IGroupedSelectionElemen
 
     /// <summary>#RRGGBB or #AARRGGBB.</summary>
     public string Color { get; set; } = "#FF202024";
+    public string BackgroundColor { get; set; }
 
     public double LineHeight { get; set; } = 1.4;
 
@@ -92,6 +93,7 @@ public sealed class BoardTextObject : ISelectionElement, IGroupedSelectionElemen
         FontFamily = FontFamily,
         FontSize = FontSize,
         Color = Color,
+        BackgroundColor = BackgroundColor,
         LineHeight = LineHeight,
         Align = Align,
         Columns = Columns,
@@ -162,6 +164,7 @@ public sealed class BoardTextObject : ISelectionElement, IGroupedSelectionElemen
         FontFamily = snapshot.FontFamily;
         FontSize = snapshot.FontSize;
         Color = snapshot.Color;
+        BackgroundColor = snapshot.BackgroundColor;
         LineHeight = snapshot.LineHeight;
         Align = snapshot.Align;
         Columns = snapshot.Columns;

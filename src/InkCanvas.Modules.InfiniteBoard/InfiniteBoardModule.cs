@@ -39,6 +39,7 @@ internal sealed class InfiniteBoardService(IDocumentWorkspaceHost host) : IInfin
         try
         {
             host.ConfigureWindow(window, 1180, 810, topmost: false);
+            window.ConfigureFrame();
             host.Attach(window);
             window.Activate();
         }

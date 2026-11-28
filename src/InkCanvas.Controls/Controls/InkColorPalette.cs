@@ -19,6 +19,11 @@ public sealed class InkColorPalette : UserControl
     private readonly Grid _grid = new();
     private readonly Button _edit = new() { Content = "编辑颜色", MinHeight = 32, Padding = new Thickness(8, 2, 8, 2) };
     private readonly SolidColorBrush _foreground = new(), _border = new();
+    private readonly List<(uint Color, FontIcon Check)> _swatches = new();
+    private readonly List<uint> _builtCustomColors = new();
+    private ColorPaletteKind? _builtMode;
+    private string _builtFont;
+    private bool _builtAllowCustom;
     private InkColor _selected = InkColor.Red;
     private Flyout _deleteFlyout;
     private int _theme;
@@ -68,12 +73,32 @@ public sealed class InkColorPalette : UserControl
         _selected = selected;
         _deleteFlyout?.Hide();
         _deleteFlyout = null;
+        var mode = Mode;
+        string iconFont = IconFontStyle.Family;
+        if (_builtMode != mode || _builtAllowCustom != _settings.EnableCustomColorPalette || _builtFont != iconFont
+            || (mode == ColorPaletteKind.Custom && !_builtCustomColors.SequenceEqual(_settings.CustomColors)))
+            BuildSwatches(mode, iconFont);
+
+        uint rgb = selected.PackedArgb & 0x00ffffff;
+        foreach (var (color, check) in _swatches)
+            check.Visibility = color == rgb ? Visibility.Visible : Visibility.Collapsed;
+        _edit.IsEnabled = !IsEditingColor && _settings.CustomColors.Take(ColorSlots)
+            .Any(value => (value & 0x00ffffff) == rgb);
+    }
+
+    private void BuildSwatches(ColorPaletteKind mode, string iconFont)
+    {
+        _builtMode = mode;
+        _builtFont = iconFont;
+        _builtAllowCustom = _settings.EnableCustomColorPalette;
+        _builtCustomColors.Clear();
+        if (mode == ColorPaletteKind.Custom) _builtCustomColors.AddRange(_settings.CustomColors);
+        _swatches.Clear();
         _grid.Children.Clear(); _grid.RowDefinitions.Clear(); _grid.ColumnDefinitions.Clear();
         int columns = _highlighter ? 4 : 5;
         double cellWidth = _compact && !_highlighter ? 48 : 44;
         double cellHeight = _compact && _highlighter ? 29 : 44;
         for (int i = 0; i < columns; i++) _grid.ColumnDefinitions.Add(new() { Width = new GridLength(cellWidth) });
-        var mode = Mode;
         var next = mode switch
         {
             ColorPaletteKind.Light => ColorPaletteKind.Dark,
@@ -137,8 +162,6 @@ public sealed class InkColorPalette : UserControl
                 Add(Swatch(mode == ColorPaletteKind.Light ? swatch.LightTheme : swatch.DarkTheme, swatch.Name), position++);
         }
         _edit.Visibility = mode == ColorPaletteKind.Custom && _settings.CustomColors.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-        _edit.IsEnabled = !IsEditingColor && _settings.CustomColors.Take(ColorSlots)
-            .Any(value => (value & 0x00ffffff) == (_selected.PackedArgb & 0x00ffffff));
 
         void Add(Button button, int index)
         {
@@ -158,8 +181,8 @@ public sealed class InkColorPalette : UserControl
     {
         var contrast = ColorContrast.Foreground(color);
         var check = new FontIcon { Glyph = "\uF295", FontFamily = IconFontStyle.Font, FontSize = 16,
-            Foreground = new SolidColorBrush(ToWindowsColor(contrast)),
-            Visibility = (color.PackedArgb & 0x00ffffff) == (_selected.PackedArgb & 0x00ffffff) ? Visibility.Visible : Visibility.Collapsed };
+            Foreground = new SolidColorBrush(ToWindowsColor(contrast)) };
+        _swatches.Add((color.PackedArgb & 0x00ffffff, check));
         var button = Cell(check, circular: !_highlighter, color);
         SetAccessibleName(button, name, "选择此墨迹颜色，自定义颜色可长按删除或右键编辑");
         if (selectOnClick) button.Click += (_, _) => ColorPicked?.Invoke(color);

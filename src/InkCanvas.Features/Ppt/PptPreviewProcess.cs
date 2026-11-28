@@ -87,7 +87,11 @@ internal sealed class PptPreviewProcess : IPptSlidePreviewTransport
             _writer = null;
             if (_process is not null)
             {
-                try { if (!_process.HasExited) _process.Kill(); }
+                try
+                {
+                    if (!_process.HasExited) _process.Kill();
+                    _process.WaitForExit(1000);
+                }
                 catch (InvalidOperationException) { }
                 catch (System.ComponentModel.Win32Exception) { }
                 _process.Dispose(); _process = null;

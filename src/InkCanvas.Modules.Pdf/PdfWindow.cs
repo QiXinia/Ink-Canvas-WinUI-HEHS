@@ -109,8 +109,7 @@ public sealed partial class PdfWindow : Window, IDocumentWorkspace
         Grid.SetColumn(_scrollbar, 1); pageHost.Children.Add(_scrollbar);
         Grid.SetRow(_horizontalScrollbar, 1); pageHost.Children.Add(_horizontalScrollbar);
         _split.Content = pageHost;
-        _scrollbar.ValueChanged += (_, _) => ScrollbarChanged();
-        _horizontalScrollbar.ValueChanged += (_, _) => ScrollbarChanged();
+        ConfigureScrollbars();
         _viewport.Children.Add(_paper); _viewport.Children.Add(_ink); _viewport.Children.Add(_navigationPicture); _viewport.Children.Add(_selectionHost);
         ConfigureSpacingInput();
         ConfigureRegionImport();
@@ -142,6 +141,7 @@ public sealed partial class PdfWindow : Window, IDocumentWorkspace
         DeferredLayout.Observe(_viewport, () =>
         {
             if (_closed || _organizerOpen || _viewport.ActualWidth < 10 || _viewport.ActualHeight < 10) return;
+            CancelScrollbars();
             _viewHasLayout = true;
             StopScrollMotion();
             _navigationPictureDirty = true;
@@ -183,6 +183,7 @@ public sealed partial class PdfWindow : Window, IDocumentWorkspace
         Closed += (_, _) =>
         {
             _closed = true; _lifetime.Cancel(); _renderCancellation?.Cancel(); _detailCancellation?.Cancel(); _searchCancellation?.Cancel(); _detailTimer.Stop();
+            CancelScrollbars();
             EndDragScroll();
             CancelRegionSelection();
             CancelSpacingDrag();
@@ -403,6 +404,7 @@ public sealed partial class PdfWindow : Window, IDocumentWorkspace
         var movement = point.Properties.IsHorizontalMouseWheel ? new Vector2(-delta, 0)
             : (e.KeyModifiers & Windows.System.VirtualKeyModifiers.Shift) != 0 ? new Vector2(delta, 0) : new Vector2(0, delta);
         e.Handled = true;
+        if (_scrollbarDragging) return;
         if (!zoom && ScrollDragWithWheel(movement)) return;
         if (_spacingDrag is not null || _regionDrag is not null || Controller.HasActiveInteraction) return;
         QueueToolbarCollapse();

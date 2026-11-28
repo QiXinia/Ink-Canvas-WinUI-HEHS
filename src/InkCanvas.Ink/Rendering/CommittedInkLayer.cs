@@ -153,6 +153,8 @@ public sealed class CommittedInkLayer : IDisposable
         }
         _frame++;
         float side = 512 * pixel;
+        Rect? visibleNativeBounds = QuantizeZoom && Matrix3x2.Invert(view, out var screenToWorld)
+            ? TransformBounds(viewport.Inflate(24), screenToWorld) : null;
         for (int runIndex = 0; runIndex < _runs.Count; runIndex++)
         {
             var run = _runs[runIndex];
@@ -164,7 +166,8 @@ public sealed class CommittedInkLayer : IDisposable
             if (run.Element is not null)
             {
                 if (run.Element is IImageSelectionElement image) scene.Images.Draw(session, image, view, viewport);
-                else scene.DrawNativeElement(session, run.Element, view);
+                else if (visibleNativeBounds is not { } visibleBounds || visibleBounds.Intersects(run.Element.Bounds))
+                    scene.DrawNativeElement(session, run.Element, view);
                 continue;
             }
             var runView = run.Moving ? controller.SelectionPreviewTransform * view : view;

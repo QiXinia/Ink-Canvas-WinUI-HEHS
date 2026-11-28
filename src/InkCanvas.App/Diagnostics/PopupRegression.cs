@@ -64,27 +64,25 @@ internal static class PopupRegression
                 var window = shell.OpenWindows.OfType<PenPaletteWindow>().Single();
                 var palette = Descendants(window.Content).OfType<PenPalette>().Single();
                 palette.Header.IsPinned = false;
-                bool closed = false; window.Closed += (_, _) => closed = true;
                 Check("pen panel has compact title actions " + highlighter, Descendants(palette.Header).OfType<Button>().Any()
                     && palette.Header.ActualHeight >= 40 && palette.Header.ActualHeight <= 44);
                 Check("pen panel preserves no-activation " + highlighter, NativeMethods.HasExStyle(WindowChrome.GetHwnd(window), NativeMethods.WS_EX_NOACTIVATE));
                 await BoardWindowRegression.SaveVisual((FrameworkElement)window.Content, Path.Combine(directory, highlighter ? "highlighter.png" : "pen.png"));
                 Click(100, 200); await Task.Delay(200);
                 if (!nativePointer) window.DismissOnOverlayInput();
-                Check("quick outside click dismisses pen panel " + highlighter, closed);
-                if (!closed) window.Close();
+                Check("quick outside click dismisses pen panel " + highlighter, !window.AppWindow.IsVisible);
+                if (window.AppWindow.IsVisible) window.Close();
 
                 shell.OpenPenPalette(highlighter); await Task.Delay(150);
                 window = shell.OpenWindows.OfType<PenPaletteWindow>().Single();
                 palette = Descendants(window.Content).OfType<PenPalette>().Single();
                 palette.Header.IsPinned = false;
-                closed = false; window.Closed += (_, _) => closed = true;
                 var attachedPosition = window.AppWindow.Position;
                 bool collapsed = bar.Bar.IsMainCollapsed;
                 await Drag(bar, bar.Bar);
                 Check("toolbar drag does not toggle collapse " + highlighter, bar.Bar.IsMainCollapsed == collapsed);
                 Check("pen panel follows toolbar drag before detaching " + highlighter,
-                    !closed && !window.IsDetached && window.AppWindow.Position != attachedPosition);
+                    window.AppWindow.IsVisible && !window.IsDetached && window.AppWindow.Position != attachedPosition);
                 await Drag(window, palette.Header);
                 Check("dragging detaches and pins pen panel " + highlighter, window.IsDetached && palette.Header.IsPinned);
                 var detachedPosition = window.AppWindow.Position;
@@ -93,7 +91,7 @@ internal static class PopupRegression
                 Invoke(Descendants(palette).OfType<Button>().First(button => AutomationProperties.GetName(button) == (highlighter ? "荧光笔黄色" : "红色")));
                 var saved = services.Store.Load().Canvas;
                 Check("tool color survives settings reload " + highlighter, (highlighter ? saved.HighlighterColor : saved.PenColor) == services.OverlayInk.CurrentAttributes.Color.PackedArgb);
-                closed = false; window.Closed += (_, _) => closed = true;
+                bool closed = false; window.Closed += (_, _) => closed = true;
                 Click(100, 200); await Task.Delay(200);
                 window.DismissOnOverlayInput();
                 Check("pinned pen panel survives outside click and writing " + highlighter, !closed);
@@ -351,14 +349,14 @@ internal static class PopupRegression
                         header.IsPinned = true;
                         Click(point.X, point.Y);
                         await Task.Delay(140);
-                        Check("pin preserves panel on blank outside click " + kind, !closed);
+                        Check("pin preserves panel on blank outside click " + kind, !closed && panel.AppWindow.IsVisible);
                         if (closed) continue;
                         header.IsPinned = false;
                         var foreground = NativeMethods.GetForegroundWindow();
                         Click(point.X, point.Y);
                         await Task.Delay(160);
                         Check("blank outside click closes unpinned panel with selection auto-close off " + kind,
-                            closed && NativeMethods.GetForegroundWindow() == foreground);
+                            (closed || !panel.AppWindow.IsVisible) && NativeMethods.GetForegroundWindow() == foreground);
                     }
                     finally { if (!closed) panel.Close(); }
                 }

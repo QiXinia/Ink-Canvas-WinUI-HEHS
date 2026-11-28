@@ -309,12 +309,12 @@ public static class WindowChrome
         bool detached = false, pending = false;
         void Changed(AppWindow sender, AppWindowChangedEventArgs args)
         {
-            if (detached || pending || (!args.DidPositionChange && !args.DidSizeChange)) return;
+            if (detached || pending || (!args.DidPositionChange && !args.DidSizeChange) || !popup.AppWindow.IsVisible) return;
             pending = true;
             if (!popup.DispatcherQueue.TryEnqueue(() =>
             {
                 pending = false;
-                if (!detached) reanchor();
+                if (!detached && popup.AppWindow.IsVisible) reanchor();
             })) pending = false;
         }
         owner.Changed += Changed;
@@ -331,7 +331,8 @@ public static class WindowChrome
         var clippedFrame = ClippedFrames.GetValue(window, static current => new ClippedWindowFrame(current));
         clippedFrame.StopSurfaceTracking?.Invoke();
         var root = (FrameworkElement)window.Content;
-        string lastRegion = null;
+        var lastRegion = new List<SurfaceRect>();
+        var rects = new List<SurfaceRect>();
         bool closed = false, pending = false;
         void Update(object sender, object args)
         {
@@ -342,7 +343,7 @@ public static class WindowChrome
             var clientOrigin = new NativeMethods.POINT();
             if (!ClientToScreen(hwnd, ref clientOrigin)) return;
             double dpi = root.XamlRoot.RasterizationScale;
-            var rects = new List<SurfaceRect>();
+            rects.Clear();
             foreach (var surface in getSurfaces())
             {
                 if (surface.Visibility != Visibility.Visible || surface.ActualWidth <= 0 || surface.ActualHeight <= 0) continue;
@@ -356,8 +357,8 @@ public static class WindowChrome
                     surface.CornerRadius.BottomRight * scale * dpi, surface.CornerRadius.BottomLeft * scale * dpi));
             }
             if (rects.Count == 0) return; // wait for the first real layout
-            string key = string.Join(";", rects);
-            if (key == lastRegion) return;
+            if (System.Runtime.InteropServices.CollectionsMarshal.AsSpan(rects)
+                .SequenceEqual(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(lastRegion))) return;
             var region = CreateRectRgn(0, 0, 0, 0);
             if (region == IntPtr.Zero) return;
             try
@@ -377,22 +378,33 @@ public static class WindowChrome
                 }
                 if (SetWindowRgn(hwnd, region, true) == 0) return;
                 region = IntPtr.Zero; // Windows owns the region after a successful SetWindowRgn.
-                lastRegion = key;
+                (lastRegion, rects) = (rects, lastRegion);
             }
             finally { if (region != IntPtr.Zero) NativeMethods.DeleteObject(region); }
         }
         void OnLayoutUpdated(object sender, object args)
         {
-            if (closed || pending) return;
+            if (closed || pending || !window.AppWindow.IsVisible) return;
             pending = true;
             window.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
             {
                 pending = false;
-                if (!closed) Update(null, null);
+                if (!closed && window.AppWindow.IsVisible) Update(null, null);
             });
         }
         root.LayoutUpdated += OnLayoutUpdated;
-        clippedFrame.StopSurfaceTracking = () => { closed = true; root.LayoutUpdated -= OnLayoutUpdated; };
+        var appWindow = window.AppWindow;
+        void OnVisibilityChanged(AppWindow sender, AppWindowChangedEventArgs args)
+        {
+            if (args.DidVisibilityChange && sender.IsVisible) OnLayoutUpdated(null, null);
+        }
+        appWindow.Changed += OnVisibilityChanged;
+        clippedFrame.StopSurfaceTracking = () =>
+        {
+            closed = true;
+            root.LayoutUpdated -= OnLayoutUpdated;
+            appWindow.Changed -= OnVisibilityChanged;
+        };
     }
 
     private static IEnumerable<RectInt32> SurfaceStrips(SurfaceRect r)

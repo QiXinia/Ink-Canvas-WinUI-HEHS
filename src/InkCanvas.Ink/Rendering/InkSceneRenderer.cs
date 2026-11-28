@@ -17,7 +17,7 @@ namespace InkCanvas.Ink.Rendering;
 /// small live region from the GPU each frame.
 /// </para>
 /// </summary>
-public sealed class InkSceneRenderer : IDisposable
+public sealed partial class InkSceneRenderer : IDisposable
 {
     public StrokeRenderer Strokes { get; } = new();
     private readonly StrokeRenderer _extensionStrokes = new();
@@ -101,8 +101,14 @@ public sealed class InkSceneRenderer : IDisposable
             return;
         }
         Strokes.RetainLive(controller.LiveStrokes);
+        float viewScale = MathF.Sqrt(MathF.Abs(controller.ViewTransform.GetDeterminant()));
         foreach (var stroke in controller.LiveStrokes)
-            if (!controller.IsRecognitionPreviewSource(stroke)) Strokes.Draw(session, stroke, view);
+        {
+            if (controller.IsRecognitionPreviewSource(stroke)) continue;
+            Strokes.Draw(session, stroke, view);
+            if (controller.TryPredictInkTail(stroke, viewScale, out var end))
+                DrawPredictedTail(session, stroke, end, view);
+        }
         foreach (var stroke in controller.RecognitionPreview) Strokes.Draw(session, stroke, view);
         foreach (var stroke in controller.ShapePreview)
             Strokes.Draw(session, stroke, view);
@@ -113,10 +119,42 @@ public sealed class InkSceneRenderer : IDisposable
             Strokes.Draw(session, animation.Preview, view);
     }
 
+    private static void DrawPredictedTail(CanvasDrawingSession session, InkStroke stroke, Vector2 end, Matrix3x2 view)
+    {
+        var last = stroke.Points[^1];
+        var color = stroke.Attributes.EffectiveColor;
+        var mid = Vector2.Lerp(last.Position, end, .55f);
+        var previous = session.Transform;
+        try
+        {
+            session.Transform = view;
+            session.DrawLine(last.Position, mid, Windows.UI.Color.FromArgb((byte)(color.A * .82f), color.R, color.G, color.B), last.Width);
+            session.DrawLine(mid, end, Windows.UI.Color.FromArgb((byte)(color.A * .46f), color.R, color.G, color.B), last.Width * .8f);
+        }
+        finally { session.Transform = previous; }
+    }
+
     public void DrawAdornments(CanvasDrawingSession session, InkController controller, Matrix3x2 view)
     {
         if (controller.ShapeEditPreview is null && _shapeEditStrokes.CachedGeometryCount != 0) _shapeEditStrokes.InvalidateAll();
         if (controller.Playback is not null) return;
+        DrawLaser(session, controller, view);
+        if (controller.GeometrySnap is { } snap)
+        {
+            var target = Vector2.Transform(snap.Position, view);
+            var accent = Windows.UI.Color.FromArgb(255, 0, 133, 230);
+            float scale = MathF.Sqrt(MathF.Abs(view.GetDeterminant() / controller.ViewTransform.GetDeterminant()));
+            if (float.IsFinite(scale) && scale > 0)
+            {
+                if (snap.Guide is { } from)
+                {
+                    using var dash = new CanvasStrokeStyle { DashStyle = CanvasDashStyle.Dash };
+                    session.DrawLine(Vector2.Transform(from, view), target, accent, scale, dash);
+                }
+                session.DrawCircle(target, 7 * scale, Windows.UI.Color.FromArgb(255, 255, 255, 255), 3 * scale);
+                session.DrawCircle(target, 7 * scale, accent, 1.5f * scale);
+            }
+        }
         if (controller.IsLassoErasing) DrawLasso(session, controller, view);
         if (ShowSelectionOutline && controller.Tool == InkTool.Select) DrawSelection(session, controller, view);
         if (controller.IsEraserPreviewVisible) DrawEraserPreview(session, controller, view);
@@ -130,6 +168,35 @@ public sealed class InkSceneRenderer : IDisposable
                 session.DrawCircle(center, radius, Windows.UI.Color.FromArgb(230, 255, 255, 255), 2);
                 session.DrawCircle(center, radius, Windows.UI.Color.FromArgb(230, 30, 30, 30), 1);
             }
+        }
+    }
+
+    private static void DrawLaser(CanvasDrawingSession session, InkController controller, Matrix3x2 view)
+    {
+        var trail = controller.LaserTrail;
+        if (trail.Count == 0) return;
+        long now = Environment.TickCount64;
+        float dpi = MathF.Sqrt(MathF.Abs(view.GetDeterminant() / controller.ViewTransform.GetDeterminant()));
+        if (!float.IsFinite(dpi) || dpi <= 0) return;
+        Vector2 previous = default;
+        for (int i = 0; i < trail.Count; i++)
+        {
+            var point = trail[i];
+            var position = Vector2.Transform(point.Position, view);
+            float opacity = InkController.LaserOpacity(point, now);
+            var glow = Windows.UI.Color.FromArgb((byte)(115 * opacity), 255, 32, 62);
+            var core = Windows.UI.Color.FromArgb((byte)(236 * opacity), 255, 225, 225);
+            if (i > 0 && !point.StartsSegment)
+            {
+                session.DrawLine(previous, position, glow, 8 * dpi);
+                session.DrawLine(previous, position, core, 2.6f * dpi);
+            }
+            else
+            {
+                session.FillCircle(position, 4.5f * dpi, glow);
+                session.FillCircle(position, 1.8f * dpi, core);
+            }
+            previous = position;
         }
     }
 
@@ -238,7 +305,21 @@ public sealed class InkSceneRenderer : IDisposable
         var controls = controller.ShapeControlPoints;
         if (controls.Count > 0)
         {
+            var inline = controller.InlineShapeHandles;
+            if (inline.Count > 0)
+            {
+                using var format = new CanvasTextFormat { FontSize = 13 * scale, WordWrapping = CanvasWordWrapping.NoWrap };
+                foreach (var handle in inline)
+                {
+                    if (handle.TrackStart is { } a && handle.TrackEnd is { } b)
+                        session.DrawLine(Surface(Vector2.Transform(a, controller.ViewTransform)), Surface(Vector2.Transform(b, controller.ViewTransform)), accent, 2 * scale);
+                    var label = Surface(Vector2.Transform(handle.Position, controller.ViewTransform));
+                    session.DrawText(handle.Label, label + new Vector2(8, -22) * scale, accent, format);
+                }
+            }
             if (controller.ShowPolygonAngles) DrawPolygonAngles(session, view, scale, controls, accent, fill);
+            if (controller.ShowShapeMeasurements && controller.ShapeMeasurementDefinition is { } definition)
+                DrawShapeMeasurements(session, view, scale, definition, controls, accent, fill);
             foreach (var control in controls)
             {
                 var point = Surface(Vector2.Transform(control, controller.ViewTransform));

@@ -2,6 +2,11 @@ namespace InkCanvas.Core.Settings;
 
 public static class AutomationPolicy
 {
+    public static bool HasForegroundFoldRules(AutomationSettings settings)
+        => settings.IsAutoFoldInEasiNote || settings.IsAutoFoldInEasiNote3C || settings.IsAutoFoldInEasiCamera
+            || settings.IsAutoFoldInSeewoPincoTeacher || settings.IsAutoFoldInHiteTouchPro || settings.IsAutoFoldInHiteCamera
+            || settings.IsAutoFoldInWxBoardMain || settings.IsAutoFoldInOldZyBoard || settings.IsAutoFoldInMSWhiteboard;
+
     public static bool ShouldFold(AutomationSettings settings, string process, string title, int height, bool slideShow)
     {
         if (slideShow && settings.IsAutoFoldInPPTSlideShow) return true;

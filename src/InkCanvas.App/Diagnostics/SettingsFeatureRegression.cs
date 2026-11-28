@@ -37,15 +37,17 @@ internal static class SettingsFeatureRegression
             var formerlyDeferred = new[]
             {
                 ("书写与擦除", "显示画笔光标"), ("触控与手势", "自动开关两指缩放功能"), ("演示与课件", "允许幻灯片模式下的双指手势"),
-                ("触控与手势", "触摸大小倍数校准"), ("外观与工具栏", "在调色盘窗口中显示 启用笔尖模式 切换按钮"), ("常规", "关闭软件时二次弹窗确认"),
+                ("触控与手势", "手掌橡皮校准"), ("外观与工具栏", "在调色盘窗口中显示 启用笔尖模式 切换按钮"), ("常规", "关闭软件时二次弹窗确认"),
                 ("外观与工具栏", "自动收纳忽略桌面EN批注窗口"), ("外观与工具栏", "进入“希沃轻白板”时自动收纳"), ("外观与工具栏", "进入“鸿合视频展台”时自动收纳"),
-                ("外观与工具栏", "进入“文香白板”时自动收纳"), ("外观与工具栏", "进入“中原旧白板”时自动收纳"), ("常规", "自动查杀希沃“PPT 小工具”"),
-                ("常规", "自动查杀 希沃白板5"), ("画布与识别", "切换到鼠标模式后自动清屏"), ("保存与备份", "定期自动删除超过保存时间的墨迹、截图文件"),
+                ("外观与工具栏", "进入“文香白板”时自动收纳"), ("外观与工具栏", "进入“中原旧白板”时自动收纳"),
+                ("画布与识别", "切换到鼠标模式后自动清屏"), ("保存与备份", "定期自动删除超过保存时间的墨迹、截图文件"),
                 ("保存与备份", "保存时间设置（Days）"), ("触控与手势", "特殊屏幕触摸大小倍数"),
             };
             foreach (var (category, title) in formerlyDeferred)
             {
-                settingsWindow.SelectCategory(category); ((FrameworkElement)settingsWindow.Content).UpdateLayout();
+                settingsWindow.SelectCategory(category);
+                await Task.Delay(80);
+                ((FrameworkElement)settingsWindow.Content).UpdateLayout();
                 var editor = Descendants(settingsWindow.Content).OfType<Control>().FirstOrDefault(control => AutomationProperties.GetName(control) == title);
                 Check("classroom setting has an editor or a dependency reason " + title, editor is not null
                     && (editor.IsEnabled || !string.IsNullOrWhiteSpace(AutomationProperties.GetHelpText(editor))));

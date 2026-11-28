@@ -9,6 +9,7 @@ public sealed class StylusService : IDisposable
 {
     private readonly IStylusInputHost _host;
     private readonly StylusButtonMapper _mapper = new();
+    private readonly PenHapticFeedback _haptics = new();
     private readonly Dictionary<(InkController Controller, uint Pointer), int> _penButtons = new();
     private readonly ButtonInputMonitor _buttons;
     private readonly DigitizerButtonMonitor _digitizer;
@@ -22,6 +23,7 @@ public sealed class StylusService : IDisposable
     public StylusSettings Settings { get; }
     public string Status => _lastButton + " · " + _buttons.Status + " · " + _digitizer.Status;
     public bool IsLearning => _learn is not null;
+    public bool HapticsAvailable => _haptics.IsAvailable;
     public event Action Changed;
 
     public StylusService(IStylusInputHost host)
@@ -33,6 +35,7 @@ public sealed class StylusService : IDisposable
         _digitizer = new(HandleButton, () => IsLearning && _host.CanLearnShortcuts
             || Settings.Enabled && _host.CanHandleShortcuts && Settings.Bindings.Any(binding => binding.Input.StartsWith("hid:", StringComparison.Ordinal)));
         InkController.PointerInput += OnPointer;
+        InkController.PenFeedback += OnPenFeedback;
         InkController.InputContextChanging += OnContextChanging;
         host.Canvas.TargetChanged += Reset;
         _timer = _dispatcher.CreateTimer();
@@ -40,7 +43,7 @@ public sealed class StylusService : IDisposable
         _timer.Tick += (_, _) =>
         {
             if (IsLearning && (Environment.TickCount64 >= _learnUntil || !_host.CanLearnShortcuts)) EndLearning();
-            if (_mapper.HasActiveMapping && !_host.CanHandleShortcuts && !IsLearning) Reset();
+            if ((_mapper.HasActiveMapping || _haptics.HasActiveFeedback) && !_host.CanHandleShortcuts && !IsLearning) Reset();
         };
         _timer.Start();
     }
@@ -110,6 +113,15 @@ public sealed class StylusService : IDisposable
             Reset();
             Core.Diagnostics.FileLog.WriteLogToFile("手写笔映射已暂停 " + ex.Message);
         }
+        if (!_disposed && input.Phase is InkPointerPhase.Down or InkPointerPhase.Up or InkPointerPhase.Canceled or InkPointerPhase.Exit)
+            _haptics.OnPointer(input, input.Phase == InkPointerPhase.Down && Settings.HapticFeedback
+                && _host.CanHandlePointer(input.Controller));
+    }
+
+    private void OnPenFeedback(InkController controller, OverlayPointer pointer, InkPenFeedback feedback)
+    {
+        if (!_disposed && Settings.HapticFeedback && _host.CanHandlePointer(controller))
+            _haptics.Pulse(controller, pointer, feedback);
     }
 
     private void ProcessPointer(InkPointerInput input)
@@ -152,18 +164,20 @@ public sealed class StylusService : IDisposable
         _mapper.SetButton(controller, binding, down);
     }
 
-    private void Reset() { _revision++; _penButtons.Clear(); _mapper.Reset(); }
-    private void OnContextChanging(InkController controller) { if (_mapper.OwnsController(controller)) Reset(); }
+    private void Reset() { _revision++; _penButtons.Clear(); _mapper.Reset(); _haptics.Dispose(); }
+    private void OnContextChanging(InkController controller) { if (_mapper.OwnsController(controller) || _haptics.Owns(controller)) Reset(); }
     public void Dispose()
     {
         if (_disposed) return;
         _disposed = true;
         InkController.PointerInput -= OnPointer;
+        InkController.PenFeedback -= OnPenFeedback;
         InkController.InputContextChanging -= OnContextChanging;
         _host.Canvas.TargetChanged -= Reset;
         _timer.Stop();
         EndLearning();
         _buttons.Dispose(); _digitizer.Dispose(); _mapper.Dispose();
+        _haptics.Dispose();
         _penButtons.Clear();
     }
 }

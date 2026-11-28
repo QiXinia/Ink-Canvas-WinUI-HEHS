@@ -18,6 +18,7 @@ public interface IBoardTextElement : ISelectionElement
     string FontFamily { get; }
     double FontSize { get; }
     string Color { get; }
+    string BackgroundColor => null;
     double LineHeight { get; }
     string Align { get; }
     int Columns { get; }

@@ -24,9 +24,13 @@ public sealed class DotAnimationClock : IDisposable
             _lastTick = tick;
             _controller.AdvanceDotAnimations(elapsed);
             _controller.AdvanceShapeHold(elapsed);
+            _controller.AdvanceLaser();
+            _controller.AdvanceTouchReconnect();
         };
         _controller.DotAnimationChanged += OnChanged;
         _controller.ShapeHoldChanged += UpdateTimer;
+        _controller.LaserChanged += OnChanged;
+        _controller.TouchLiftChanged += UpdateTimer;
     }
 
     private void OnChanged()
@@ -37,7 +41,8 @@ public sealed class DotAnimationClock : IDisposable
 
     private void UpdateTimer()
     {
-        if (_controller.DotAnimations.Count == 0 && !_controller.HasPendingShapeHold) _timer.Stop();
+        if (_controller.DotAnimations.Count == 0 && !_controller.HasPendingShapeHold
+            && _controller.LaserTrail.Count == 0 && !_controller.HasPendingTouchLift) _timer.Stop();
         else if (!_timer.IsRunning)
         {
             _lastTick = Stopwatch.GetTimestamp();
@@ -50,6 +55,10 @@ public sealed class DotAnimationClock : IDisposable
         _timer.Stop();
         _controller.DotAnimationChanged -= OnChanged;
         _controller.ShapeHoldChanged -= UpdateTimer;
+        _controller.LaserChanged -= OnChanged;
+        _controller.TouchLiftChanged -= UpdateTimer;
+        _controller.FlushTouchLift();
         _controller.FinishDotAnimations();
+        _controller.ClearLaser();
     }
 }

@@ -32,8 +32,9 @@ public sealed class UpdatePipelineTests
             ? Response("[]") : throw new HttpRequestException("offline"));
         using var transport = new UpdateTransport(handler);
         Assert.Equal("[]", await transport.GetTextAsync(url, text => text == "[]", CancellationToken.None));
-        Assert.Equal(new[] { url, "https://ghfile.geekertao.top/" + url, "https://github.dpik.top/" + url,
-            "https://gh-proxy.com/" + url, "https://fastgit.cc/" + url, "https://gh.acmsz.top/" + url }, handler.Requests);
+        Assert.Equal(new[] { url, "https://cdn.gh-proxy.com/" + url, "https://gh.inkchills.cn/" + url,
+            "https://ghfile.geekertao.top/" + url, "https://github.dpik.top/" + url, "https://gh-proxy.com/" + url,
+            "https://fastgit.cc/" + url, "https://gh.acmsz.top/" + url }, handler.Requests);
         Assert.Equal("gh.acmsz.top", transport.LastSource);
     }
 
@@ -49,8 +50,9 @@ public sealed class UpdatePipelineTests
             using var transport = new UpdateTransport(handler);
             string path = Path.Combine(directory, "package.zip");
             await transport.DownloadAsync(url, path, 7, Hash("package"), null, CancellationToken.None);
-            Assert.Equal(new[] { url, "https://ghfile.geekertao.top/" + url, "https://github.dpik.top/" + url,
-                "https://gh-proxy.com/" + url, "https://fastgit.cc/" + url, "https://gh.acmsz.top/" + url }, handler.Requests);
+            Assert.Equal(new[] { url, "https://cdn.gh-proxy.com/" + url, "https://gh.inkchills.cn/" + url,
+                "https://ghfile.geekertao.top/" + url, "https://github.dpik.top/" + url, "https://gh-proxy.com/" + url,
+                "https://fastgit.cc/" + url, "https://gh.acmsz.top/" + url }, handler.Requests);
             Assert.Equal("package", File.ReadAllText(path)); Assert.False(File.Exists(path + ".partial"));
         }
         finally { Directory.Delete(directory, true); }

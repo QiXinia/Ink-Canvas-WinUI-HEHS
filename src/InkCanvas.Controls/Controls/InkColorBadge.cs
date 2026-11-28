@@ -37,8 +37,10 @@ public sealed class InkColorBadge : Grid
         get => _color;
         set
         {
-            _color = value.WithAlpha(255);
-            _fill.Color = Windows.UI.Color.FromArgb(255, value.R, value.G, value.B);
+            var opaque = value.WithAlpha(255);
+            if (_color == opaque) return;
+            _color = opaque;
+            _fill.Color = Windows.UI.Color.FromArgb(255, opaque.R, opaque.G, opaque.B);
         }
     }
 }

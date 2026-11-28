@@ -53,3 +53,21 @@ public sealed class SlowStartup : IInkCanvasPlugin
         context.RegisterCommand(new PluginCommand("run", "Slow startup command"), (canvas, cancellation) => ValueTask.FromResult(new PluginCommandResult()));
     }
 }
+
+public sealed class RecoverableCommandPlugin : IInkCanvasPlugin
+{
+    public ValueTask InitializeAsync(IPluginContext context, CancellationToken token)
+    {
+        context.RegisterCommand(new PluginCommand("fail", "Command failure"), (_, _) =>
+            throw new InvalidOperationException("command failed"));
+        context.RegisterCommand(new PluginCommand("slow", "Slow command"), async (_, _) =>
+        {
+            File.WriteAllText(Path.Combine(context.DataDirectory, "started.txt"), "");
+            await Task.Delay(300);
+            return new PluginCommandResult { Notification = "slow" };
+        });
+        context.RegisterCommand(new PluginCommand("next", "Next command"), (_, _) =>
+            ValueTask.FromResult(new PluginCommandResult { Notification = "next" }));
+        return ValueTask.CompletedTask;
+    }
+}

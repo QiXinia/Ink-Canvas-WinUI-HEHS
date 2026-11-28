@@ -26,6 +26,7 @@ public interface IShellActions
     void OpenSpotlight() { }
     void OpenMagnifier() { }
     void OpenReplay();
+    void UseLaser() { }
     void OpenGuide();
     void OpenPenPalette(bool highlighter);
     Task EditCustomColorAsync(FrameworkElement anchor, InkCanvas.Core.Ink.InkColor color, Action<InkCanvas.Core.Ink.InkColor> changed)
@@ -208,13 +209,13 @@ public sealed class FloatingBar : UserControl
             if (ReferenceEquals(_controller, value)) return;
             if (_controller is not null)
             {
-                _controller.SelectionChanged -= OnControllerSelectionChanged;
+                _controller.ToolChanged -= RefreshSelection;
                 _controller.History.Changed -= OnHistoryChanged;
             }
             _controller = value;
             if (_controller is not null)
             {
-                _controller.SelectionChanged += OnControllerSelectionChanged;
+                _controller.ToolChanged += RefreshSelection;
                 _controller.History.Changed += OnHistoryChanged;
             }
             RefreshSelection();
@@ -224,12 +225,6 @@ public sealed class FloatingBar : UserControl
 
     public event Action LayoutChanged;
     public event Action SwitchSideRequested;
-
-    private void OnControllerSelectionChanged()
-    {
-        RefreshSelection();
-        LayoutChanged?.Invoke();
-    }
 
     private void OnHistoryChanged() => RefreshUndoRedo();
 
@@ -307,6 +302,9 @@ public sealed class FloatingBar : UserControl
         palette.SettingsChanged += () => SettingsEdited?.Invoke();
         return palette;
     }
+
+    public void RefreshEraserPanel(EraserPalette palette)
+        => palette.Refresh(Controller.EraserMode, OriginalMenuCatalog.GetEraserDiameter(Cfg.Canvas));
 
     public void SetFoldedVisual(bool folded)
     {
@@ -665,6 +663,7 @@ public sealed class FloatingBar : UserControl
         AddTool(Glyphs.Rand, "随机抽选", () => Shell?.OpenLottery());
         AddTool(Glyphs.Rand, "单次抽选", () => Shell?.OpenLotteryQuick(), badge: true);
         AddTool(Glyphs.ReplayWpf, "播放墨迹", () => Shell?.OpenReplay());
+        AddTool(Glyphs.Pen, "激光笔", () => Shell?.UseLaser());
         TouchIconButton insert = null;
         insert = AddTool(Glyphs.InsertMedia, "插入", () => ShowInsertMenu(insert), closePanel: false);
         AddTool(Glyphs.Camera, "截屏", async () => { if (Shell is not null) await Shell.ScreenshotAsync(); });
@@ -885,10 +884,12 @@ public sealed class FloatingBar : UserControl
     {
         if (Controller is null) return;
         if (ClickThroughActive) Shell?.ToggleClickThrough();
-        _mainCollapsed = false;
-        FinishMainCollapseAnimation();
+        if (_mainCollapsed || IsMainCollapseAnimating)
+        {
+            _mainCollapsed = false;
+            FinishMainCollapseAnimation();
+        }
         Controller.Tool = tool;
-        RefreshSelection();
     }
 
     public void RefreshSelection()
@@ -908,9 +909,9 @@ public sealed class FloatingBar : UserControl
         if (_shapeButton is not null) _shapeButton.IsSelected = ink && tool == InkTool.Shape;
         if (_cursorButton is not null) _cursorButton.IsSelected = false;
         var color = Controller?.CurrentAttributes.Color;
-        _penButton?.SetInkColorBadge(color);
-        _highlighterButton?.SetInkColorBadge(color);
-        _shapeButton?.SetInkColorBadge(color);
+        if (tool == InkTool.Pen) _penButton?.SetInkColorBadge(color);
+        else if (tool == InkTool.Highlighter) _highlighterButton?.SetInkColorBadge(color);
+        else if (tool == InkTool.Shape) _shapeButton?.SetInkColorBadge(color);
 
         if (_canvasControls is not null)
             _canvasControls.Visibility = ClickThroughActive ? Visibility.Collapsed : Visibility.Visible;

@@ -33,30 +33,43 @@ public static partial class ShapeRecognizer
     /// <summary>Minimum shape size in pixels; below this we do not guess.</summary>
     public const float MinSize = 40f;
 
-    public static RecognitionResult Recognize(IReadOnlyList<InkStroke> strokes)
+    public static RecognitionResult Recognize(IReadOnlyList<InkStroke> strokes) => Recognize(strokes, roundOnly: false);
+
+    public static RecognitionResult RecognizeRound(IReadOnlyList<InkStroke> strokes) => Recognize(strokes, roundOnly: true);
+
+    private static RecognitionResult Recognize(IReadOnlyList<InkStroke> strokes, bool roundOnly)
     {
         if (strokes is null || strokes.Count == 0) return RecognitionResult.None;
 
-        var pts = new List<Vector2>();
         float arc = 0;
-        foreach (var s in strokes)
+        int count = 0;
+        Vector2 first = default, last = default;
+        foreach (var stroke in strokes)
         {
-            arc += s.ArcLength();
-            foreach (var p in s.Points) pts.Add(p.Position);
+            if (stroke.Count == 0) continue;
+            if (count == 0) first = stroke.Points[0].Position;
+            last = stroke.Points[^1].Position;
+            count += stroke.Count;
+            arc += stroke.ArcLength();
         }
-        if (pts.Count < 8 || arc < MinSize) return RecognitionResult.None;
+        if (count < 8 || !float.IsFinite(arc) || arc < MinSize) return RecognitionResult.None;
+        bool closed = Vector2.Distance(first, last) < MathF.Max(12f, arc * 0.18f);
+        if (!closed && (roundOnly || strokes.Count != 1)) return RecognitionResult.None;
+
+        var pts = new List<Vector2>(count);
+        foreach (var s in strokes)
+            foreach (var p in s.Points) pts.Add(p.Position);
 
         var bounds = BoundsOf(pts);
         if (bounds.Width < MinSize && bounds.Height < MinSize) return RecognitionResult.None;
 
-        var centroid = Centroid(pts);
-
         // Straight line first: a very anisotropic point cloud with tiny perpendicular spread.
-        if (strokes.Count == 1 && TryLine(pts, out var lineResult)) return lineResult;
+        if (strokes.Count == 1 && TryLine(pts, out var lineResult))
+            return roundOnly ? RecognitionResult.None : lineResult;
 
-        bool closed = Vector2.Distance(pts[0], pts[^1]) < MathF.Max(12f, arc * 0.18f);
         if (!closed) return RecognitionResult.None;
 
+        var centroid = Centroid(pts);
         if (TryCircle(pts, centroid, out float radius, out float circleResidual))
         {
             float aspect = bounds.Height <= 0.01f ? 1f : bounds.Width / bounds.Height;
@@ -72,7 +85,7 @@ public static partial class ShapeRecognizer
                 1f - ellipseResidual, Array.Empty<Vector2>());
         }
 
-        if (TryPolygon(pts, out var corners))
+        if (!roundOnly && TryPolygon(pts, out var corners))
         {
             if (corners.Length == 3)
                 return new RecognitionResult(RecognizedShape.Triangle, centroid, 0, 0, 0.8f, corners);

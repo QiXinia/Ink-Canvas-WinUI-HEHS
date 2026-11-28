@@ -77,6 +77,7 @@ public sealed record PluginRequest(string Method, string CommandId = null, Plugi
 public sealed record PluginResponse
 {
     public bool Success { get; init; }
+    public bool IsProtocolError { get; init; }
     public string Error { get; init; }
     public PluginCommand[] Commands { get; init; } = Array.Empty<PluginCommand>();
     public PluginCommandResult Result { get; init; }

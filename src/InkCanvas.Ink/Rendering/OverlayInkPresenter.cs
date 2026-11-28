@@ -59,6 +59,7 @@ public sealed class OverlayInkPresenter : IDisposable
     private bool _fullPresent;
     private Rect _presentDamage;              // Includes all DIB writes since the last successful upload.
     private Rect _lastCursorBounds;
+    private Rect _lastPredictionBounds = Rect.Empty;
     private Dictionary<InkStroke, (int Stable, Rect Bounds, Rect BrushTail)> _liveDamage = new();
     private Dictionary<InkStroke, (int Stable, Rect Bounds, Rect BrushTail)> _nextLiveDamage = new();
 
@@ -355,6 +356,8 @@ public sealed class OverlayInkPresenter : IDisposable
         if (_moveInput && !MoveFrameDue && _window.HasQueuedPointerMessage()) return;
         if (_rendering) { _pending = true; return; }
         _rendering = true;
+        long measurement = InkRenderTelemetry.Begin();
+        long previousFrames = PresentedFrames;
         try
         {
             do
@@ -371,6 +374,7 @@ public sealed class OverlayInkPresenter : IDisposable
         {
             _rendering = false;
             _inputDriven = false;
+            if (PresentedFrames != previousFrames) InkRenderTelemetry.End(_controller, measurement);
         }
     }
 
@@ -381,7 +385,8 @@ public sealed class OverlayInkPresenter : IDisposable
 
         if (!InkVisible || _trackingSuppressed || (_controller.Document.Count == 0 && !ImageSceneRenderer.Images(_controller).Any() && !_controller.LiveStrokes.Any()
             && !_controller.ShapePreview.Any() && _controller.ExtensionPreview.Count == 0 && !_controller.HasSelection && !_controller.IsRegionSelecting && !_controller.IsLassoErasing
-            && !_controller.IsEraserPreviewVisible && !_controller.IsPenCursorVisible))
+            && !_controller.IsEraserPreviewVisible && !_controller.IsPenCursorVisible && _controller.GeometrySnap is null
+            && _controller.LaserTrail.Count == 0 && _liveW == 0))
         {
             // Keep alpha at one so the layered window remains hit-testable. The window's
             // WS_EX_TRANSPARENT style then routes desktop pointer input through in cursor mode.
@@ -409,6 +414,7 @@ public sealed class OverlayInkPresenter : IDisposable
             _committedChanged = false;
             _liveDamage.Clear();
             _lastCursorBounds = Rect.Empty;
+            _lastPredictionBounds = Rect.Empty;
             _fullPresent = true;
         }
         else if (_liveW > 0 && _liveH > 0)
@@ -421,7 +427,7 @@ public sealed class OverlayInkPresenter : IDisposable
         bool incremental = !layeredLive && _controller.Playback is null && _controller.PreviewStrokes is null
             && !_controller.ShapePreview.Any() && _controller.RecognitionPreview.Count == 0
             && _controller.ExtensionPreview.Count == 0 && _controller.DotAnimations.Count == 0
-            && !_controller.HasSelection && !_controller.IsRegionSelecting && !_controller.IsLassoErasing;
+            && !_controller.HasSelection && !_controller.IsRegionSelecting && !_controller.IsLassoErasing && _controller.LaserTrail.Count == 0;
         var region = LiveRegion(incremental && _liveW == 0);
         if (region.Width > 0 && region.Height > 0)
         {
@@ -518,6 +524,22 @@ public sealed class OverlayInkPresenter : IDisposable
     private (int X, int Y, int Width, int Height) LiveRegion(bool incremental)
     {
         var world = Rect.Empty;
+        var predictions = Rect.Empty;
+        float viewScale = MathF.Sqrt(MathF.Abs(_controller.ViewTransform.GetDeterminant()));
+        if (viewScale > 0)
+        {
+            float padding = 6 / viewScale;
+            if (_controller.GeometrySnap is { } snap)
+            {
+                var other = snap.Guide ?? snap.Position;
+                var low = Vector2.Min(snap.Position, other);
+                var high = Vector2.Max(snap.Position, other);
+                world = world.Union(new Rect(low.X, low.Y, high.X, high.Y).Inflate(12 / viewScale));
+            }
+            foreach (var sample in _controller.LaserTrail)
+                world = world.Union(new Rect(sample.Position.X - padding, sample.Position.Y - padding,
+                    sample.Position.X + padding, sample.Position.Y + padding));
+        }
         _nextLiveDamage.Clear();
         foreach (var stroke in _controller.LiveStrokes)
         {
@@ -538,7 +560,17 @@ public sealed class OverlayInkPresenter : IDisposable
             var bounds = previous ? saved.Bounds.Union(damage) : damage;
             _nextLiveDamage[stroke] = (stable, bounds, brushTail);
             world = world.Union(damage);
+            if (_controller.TryPredictInkTail(stroke, viewScale, out var end))
+            {
+                var last = stroke.Points[^1];
+                var low = Vector2.Min(last.Position, end);
+                var high = Vector2.Max(last.Position, end);
+                float padding = last.Width + 2 / viewScale;
+                predictions = predictions.Union(new Rect(low.X - padding, low.Y - padding, high.X + padding, high.Y + padding));
+            }
         }
+        world = world.Union(predictions).Union(_lastPredictionBounds);
+        _lastPredictionBounds = predictions;
         // Touch-to-gesture or pen-priority cancellation must also erase its last visible pixels.
         foreach (var pair in _liveDamage)
             if (!_nextLiveDamage.ContainsKey(pair.Key)) world = world.Union(pair.Value.Bounds);

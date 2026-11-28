@@ -42,7 +42,8 @@ public sealed partial record ShapeDefinition
         or ShapeKind.DashedCircle or ShapeKind.DashedCircleFromCenter or ShapeKind.Ellipse or ShapeKind.EllipseFromCenter
         or ShapeKind.EllipseWithFoci or ShapeKind.EllipseWithFociFromCenter || Construction == ShapeConstruction.Solid
         || Kind is ShapeKind.Cylinder or ShapeKind.Cone or ShapeKind.Sphere or ShapeKind.Hemisphere or ShapeKind.ConeFrustum or ShapeKind.Tetrahedron
-            or ShapeKind.Sector || ShapeGenerator.IsRoundedRectangle(Kind));
+            or ShapeKind.Sector or ShapeKind.CircularSegment or ShapeKind.IsoscelesTriangle or ShapeKind.EquilateralTriangle
+            or ShapeKind.RightTrapezoid || ShapeGenerator.IsRoundedRectangle(Kind));
 
     public ShapeDefinition AsContours(int[] fillContourLengths = null) => new()
     {
@@ -162,6 +163,7 @@ public sealed partial record ShapeDefinition
         }
         if (Construction != ShapeConstruction.Connector && LineStyle is ShapeLineStyle.Dashed or ShapeLineStyle.Dotted)
             contours = Pattern(contours, a, LineStyle, MathF.Sqrt(MathF.Abs(Matrix.GetDeterminant())));
+        var section = AppendTeachingGuides(contours, a);
         foreach (var stroke in contours)
         {
             stroke.IsRecognizedShape = true;
@@ -169,6 +171,14 @@ public sealed partial record ShapeDefinition
             stroke.Transform(Matrix, scaleWidth: false);
         }
         Attach(contours, this with { IsFill = false }, groupId);
+        if (section is { Length: >= 3 })
+        {
+            var sectionAttributes = a.Clone(); sectionAttributes.Color = a.Color.WithAlpha(65); sectionAttributes.IsHighlighter = false;
+            var sectionStroke = Stroke(sectionAttributes, section);
+            sectionStroke.Transform(Matrix, scaleWidth: false);
+            sectionStroke.ShapeSource = ShapeSource.FromGeometry(groupId, this with { IsFill = true, FillContourLengths = [section.Length] });
+            contours.Insert(0, sectionStroke);
+        }
         if (fill is { Count: >= 3 })
         {
             var fillAttributes = a.Clone(); fillAttributes.Color = InkColor.FromPackedArgb(FillColor.Value); fillAttributes.IsHighlighter = false;

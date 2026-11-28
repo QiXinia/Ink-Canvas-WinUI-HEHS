@@ -118,7 +118,7 @@ internal static class SettingsRegression
                 .Select(item => item.Content?.ToString()).SequenceEqual(new[] { "使用与书写", "课堂与扩展", "应用与数据" }));
             var migratedSettings = new[]
             {
-                ("常规", "关闭软件时二次弹窗确认"), ("常规", "自动查杀 希沃白板5"),
+                ("常规", "关闭软件时二次弹窗确认"),
                 ("书写与擦除", "荧光笔粗细"), ("画布与识别", "切换到鼠标模式后自动清屏"),
                 ("画布与识别", "启用墨迹识别"), ("触控与手势", "启用笔尖模式"),
                 ("触控与手势", "所有显示器均可书写"), ("外观与工具栏", "进入“希沃轻白板”时自动收纳"),
@@ -171,8 +171,6 @@ internal static class SettingsRegression
                 ("进入“鸿合视频展台”时自动收纳", () => services.Settings.Automation.IsAutoFoldInHiteCamera),
                 ("进入“文香白板”时自动收纳", () => services.Settings.Automation.IsAutoFoldInWxBoardMain),
                 ("进入“中原旧白板”时自动收纳", () => services.Settings.Automation.IsAutoFoldInOldZyBoard),
-                ("自动查杀希沃“PPT 小工具”", () => services.Settings.Automation.IsAutoKillPptService),
-                ("自动查杀 希沃白板5", () => services.Settings.Automation.IsAutoKillEasiNote),
                 ("切换到鼠标模式后自动清屏", () => services.Settings.Automation.IsAutoClearWhenExitingWritingMode),
             };
             foreach (var item in toggles)

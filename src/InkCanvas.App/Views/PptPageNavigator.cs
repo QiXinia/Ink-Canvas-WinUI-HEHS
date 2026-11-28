@@ -266,10 +266,13 @@ internal sealed class PptPageNavigator : UserControl, IDisposable
         _viewportLoading = CancellationTokenSource.CreateLinkedTokenSource(_loading.Token);
         var viewport = _viewportLoading;
         var token = viewport.Token;
-        var presentation = _snapshot.Presentation;
         try
         {
-            foreach (var item in VisibleItems().OrderBy(item => Math.Abs(item.Slide.Index - (_snapshot.Slide?.Index ?? 1))).ToArray())
+            var visible = VisibleItems().Where(item => item.NeedsPreview)
+                .OrderBy(item => Math.Abs(item.Slide.Index - (_snapshot.Slide?.Index ?? 1))).ToArray();
+            if (visible.Length == 0) return;
+            var presentation = _context.ReadPresentation(_snapshot.Presentation);
+            foreach (var item in visible)
             {
                 token.ThrowIfCancellationRequested();
                 if (!item.NeedsPreview) continue;

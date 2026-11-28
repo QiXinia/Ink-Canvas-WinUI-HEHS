@@ -20,7 +20,20 @@ public sealed class ModuleRuntime : IDisposable
     private readonly Dictionary<Type, object> _services = new();
     private readonly Dictionary<Type, (string Owner, object Service)> _exports = new();
     private readonly List<Module> _started = new();
+    private readonly ExtensionFailureHistory _failures;
     private bool _disposed, _starting, _hasStarted;
+    public ModuleRuntime(string dataDirectory = null)
+    {
+        _failures = new(dataDirectory is null ? null : Path.GetFullPath(Path.Combine(dataDirectory, "ModuleFailureHistory.json")));
+    }
+
+    public bool CanRetry(string id) => _modules.TryGetValue(id, out var module)
+        && module.Factory is not null && module.State == ExtensionState.Failed;
+
+    public void RetryOnRestart(string id)
+    {
+        if (CanRetry(id)) _failures.Reset(_modules[id].Manifest);
+    }
     public IReadOnlyList<ExtensionStatus> Status => _modules.Values.Select(m => new ExtensionStatus(m.Manifest.Id, m.Manifest.Name, m.Manifest.Version, m.State, m.Error)).ToArray();
     public event Action Changed;
     public void AddService<T>(T service) where T : class => _services.Add(typeof(T), service);
@@ -72,6 +85,12 @@ public sealed class ModuleRuntime : IDisposable
     {
         if (module.State == ExtensionState.Running) return true;
         if (module.State is ExtensionState.Failed or ExtensionState.Disabled or ExtensionState.Blocked or ExtensionState.Stopped or ExtensionState.NotInstalled) return false;
+        if (_failures.IsPaused(module.Manifest))
+        {
+            module.State = ExtensionState.Failed;
+            module.Error = ExtensionFailureHistory.PauseMessage;
+            return false;
+        }
         if (!visiting.Add(module.Manifest.Id)) { module.State = ExtensionState.Failed; module.Error = "Module dependency cycle."; return false; }
         foreach (string id in module.Manifest.Dependencies)
         {
@@ -100,12 +119,17 @@ public sealed class ModuleRuntime : IDisposable
     }
     public bool HasExport<T>() where T : class => !_disposed && _exports.ContainsKey(typeof(T));
     public T GetExport<T>() where T : class => !_disposed && _exports.TryGetValue(typeof(T), out var value) ? (T)value.Service : null;
-    private void Fail(Module module, Exception error)
+    private void Fail(Module module, Exception error, bool recordFailure = true)
     {
         if (module.State is ExtensionState.Failed or ExtensionState.Stopped) return;
         foreach (var dependent in _started.AsEnumerable().Reverse().Where(item => item.Manifest.Dependencies.Contains(module.Manifest.Id)).ToArray())
-            Fail(dependent, new InvalidOperationException($"Required module failed: {module.Manifest.Id}"));
-        Stop(module); module.State = ExtensionState.Failed; module.Error = error.GetBaseException().Message; Notify();
+            Fail(dependent, new InvalidOperationException($"Required module failed: {module.Manifest.Id}"), recordFailure: false);
+        Stop(module);
+        module.State = ExtensionState.Failed;
+        module.Error = error.GetBaseException().Message;
+        if (recordFailure && _failures.Record(module.Manifest))
+            module.Error = ExtensionFailureHistory.PauseMessage + " " + module.Error;
+        Notify();
     }
     private void Stop(Module module)
     {

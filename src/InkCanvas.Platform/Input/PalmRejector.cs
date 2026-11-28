@@ -24,6 +24,20 @@ public sealed class PalmRejector
 
     private readonly Dictionary<uint, long> _activePens = new();
     private readonly HashSet<uint> _palms = new();
+    private readonly Dictionary<uint, TouchIntent> _pendingPalms = new();
+    private readonly Dictionary<uint, RadiusSamples> _radiusSamples = new();
+    public bool FilterContactNoise { get; set; }
+
+    private record struct RadiusSamples(float Older, float Previous)
+    {
+        public float Push(float value)
+        {
+            float middle = Math.Clamp(value, Math.Min(Older, Previous), Math.Max(Older, Previous));
+            Older = Previous;
+            Previous = value;
+            return middle;
+        }
+    }
 
     public bool IsPenActive => _activePens.Count > 0;
     public bool SuppressesTouch(in OverlayPointer p)
@@ -34,21 +48,50 @@ public sealed class PalmRejector
     public TouchDecision OnDown(in OverlayPointer p, bool isDrawingShape = false)
     {
         if (p.Kind == OverlayPointerKind.Pen) _activePens[p.Id] = p.InputSurface;
-        return OnMove(p, isDrawingShape);
+        _pendingPalms.Remove(p.Id);
+        return RegisterPalm(p.Id, ClassifyPalm(p, isDrawingShape));
     }
 
     public void OnUp(in OverlayPointer p)
     {
         _activePens.Remove(p.Id);
         _palms.Remove(p.Id);
+        _pendingPalms.Remove(p.Id);
+        _radiusSamples.Remove(p.Id);
     }
 
     public TouchDecision OnMove(in OverlayPointer p, bool isDrawingShape = false)
     {
         if (p.Kind != OverlayPointerKind.Touch) return new(TouchIntent.Draw, 0);
         var decision = ClassifyPalm(p, isDrawingShape);
-        if (decision.Intent is TouchIntent.EraseByPoint or TouchIntent.EraseByStroke) _palms.Add(p.Id);
+        if (FilterContactNoise && !_palms.Contains(p.Id))
+        {
+            bool matching = _pendingPalms.Remove(p.Id, out var previous) && previous == decision.Intent;
+            if (decision.Intent is TouchIntent.EraseByPoint or TouchIntent.EraseByStroke && !matching)
+            {
+                _pendingPalms[p.Id] = decision.Intent;
+                return new(TouchIntent.Draw, 0);
+            }
+        }
+        return RegisterPalm(p.Id, decision);
+    }
+
+    private TouchDecision RegisterPalm(uint id, TouchDecision decision)
+    {
+        if (decision.Intent is TouchIntent.EraseByPoint or TouchIntent.EraseByStroke) _palms.Add(id);
         return decision;
+    }
+
+    public float RefineEraserRadius(in OverlayPointer pointer, float radius)
+    {
+        var decision = ClassifyPalm(pointer);
+        if (decision.Intent != TouchIntent.EraseByPoint || decision.EraserDiameter <= 0) return radius;
+        float sample = (float)decision.EraserDiameter * .5f;
+        var samples = _radiusSamples.GetValueOrDefault(pointer.Id, new(radius, radius));
+        float target = samples.Push(sample);
+        _radiusSamples[pointer.Id] = samples;
+        return Math.Abs(target - radius) <= Math.Max(.75f, radius * .04f)
+            ? radius : radius + Math.Clamp((target - radius) * .4f, -radius * .25f, radius * .25f);
     }
 
     public bool IsPalmContact(in OverlayPointer p)
@@ -72,25 +115,38 @@ public sealed class PalmRejector
     public bool PptGestureEligible { get; set; }
 
     /// <summary>
-    /// 1:1 touch classification including QuadIR contact measurement and the special-screen
-    /// multiplier. <b>未验证</b>：按要求跳过行为验证，需在真实红外屏上复核。
+    /// Touch classification including QuadIR measurement and per-display calibration.
     /// </summary>
     public TouchDecision ClassifyContact(in OverlayPointer p, bool isDrawingShape = false)
     {
         var advanced = Advanced ?? DefaultAdvanced;
         double width = TouchContactClassifier.MeasureContactWidth(p.ContactWidth, p.ContactHeight, advanced.IsQuadIR);
+        double threshold = 0;
+        if (advanced.IsSpecialScreen && !string.IsNullOrEmpty(p.TouchDisplay.Device) && advanced.TouchCalibrations is { } profiles)
+        {
+            foreach (var profile in profiles)
+            {
+                if (profile?.Matches(p.TouchDisplay, NibMode, advanced.IsQuadIR) != true) continue;
+                threshold = profile.PalmThreshold;
+                break;
+            }
+        }
         return TouchContactClassifier.Classify(width, advanced, NibMode,
-            ForceEraser, isDrawingShape, ForcePointEraser, PptGestureEligible);
+            ForceEraser, isDrawingShape, ForcePointEraser, PptGestureEligible, threshold);
     }
 
     public TouchDecision ClassifyPalm(in OverlayPointer p, bool isDrawingShape = false)
     {
-        float shorter = MathF.Min(p.ContactWidth, p.ContactHeight);
-        float longer = MathF.Max(p.ContactWidth, p.ContactHeight);
-        if (!float.IsFinite(longer) || shorter <= 0 || longer > shorter * 3.5f) return new(TouchIntent.Draw, 0);
+        if (p.Kind != OverlayPointerKind.Touch) return new(TouchIntent.Draw, 0);
+        if (FilterContactNoise && !TouchCalibration.TryMeasure(p.ContactWidth, p.ContactHeight, false, out _))
+            return new(TouchIntent.Draw, 0);
         if (Advanced is null)
-            return longer >= PalmContactThreshold ? new(TouchIntent.EraseByPoint, 0) : new(TouchIntent.Draw, 0);
-        return ClassifyContact(p, isDrawingShape);
+            return MathF.Max(p.ContactWidth, p.ContactHeight) >= PalmContactThreshold
+                ? new(TouchIntent.EraseByPoint, 0) : new(TouchIntent.Draw, 0);
+        var decision = ClassifyContact(p, isDrawingShape);
+        if (FilterContactNoise && decision.Intent == TouchIntent.EraseByPoint)
+            decision = decision with { EraserDiameter = double.IsFinite(decision.EraserDiameter) ? Math.Clamp(decision.EraserDiameter, 0, 400) : 0 };
+        return decision;
     }
 
     /// <summary>True when this contact should be allowed to draw.</summary>
@@ -109,5 +165,7 @@ public sealed class PalmRejector
     {
         _activePens.Clear();
         _palms.Clear();
+        _pendingPalms.Clear();
+        _radiusSamples.Clear();
     }
 }

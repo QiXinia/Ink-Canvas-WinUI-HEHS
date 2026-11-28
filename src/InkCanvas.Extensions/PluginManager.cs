@@ -23,10 +23,18 @@ public sealed class PluginManager : IDisposable
     private readonly CancellationTokenSource _shutdown = new();
     private readonly string _worker, _dataRoot;
     private readonly TimeSpan _timeout;
+    private readonly ExtensionFailureHistory _failures;
     private bool _disposed;
     public PluginManager(string workerExecutable, string dataRoot, TimeSpan? timeout = null)
-    { _worker = workerExecutable; _dataRoot = dataRoot; _timeout = timeout ?? TimeSpan.FromSeconds(5); }
+    {
+        _worker = workerExecutable; _dataRoot = dataRoot; _timeout = timeout ?? TimeSpan.FromSeconds(5);
+        _failures = new(Path.GetFullPath(Path.Combine(dataRoot, "FailureHistory.json")));
+    }
     public event Action Changed;
+    public bool CanRetry(string id)
+    {
+        lock (_plugins) return _plugins.TryGetValue(id, out var plugin) && plugin.Eligible && plugin.State == ExtensionState.Failed;
+    }
     public IReadOnlyList<ExtensionStatus> Status { get { lock (_plugins) return _plugins.Values.Select(p => new ExtensionStatus(p.Manifest.Id, p.Manifest.Name, p.Manifest.Version, p.State, p.Error)).ToArray(); } }
     public IReadOnlyList<ExtensionCommand> Commands
     {
@@ -97,9 +105,9 @@ public sealed class PluginManager : IDisposable
     public async Task SetEnabledAsync(string id, bool enabled)
     {
         lock (_plugins) _desired[id] = enabled;
-        await ApplyDesiredAsync(id);
+        await ApplyDesiredAsync(id, manualRetry: enabled);
     }
-    private async Task ApplyDesiredAsync(string id)
+    private async Task ApplyDesiredAsync(string id, bool manualRetry = false)
     {
         await _changes.WaitAsync();
         try
@@ -116,6 +124,16 @@ public sealed class PluginManager : IDisposable
                 Notify(); return;
             }
             if (plugin.State == ExtensionState.Running) return;
+            if (_failures.IsPaused(plugin.Manifest))
+            {
+                if (manualRetry) _failures.Reset(plugin.Manifest);
+                else
+                {
+                    lock (_plugins) { plugin.State = ExtensionState.Failed; plugin.Error = ExtensionFailureHistory.PauseMessage; }
+                    Notify();
+                    return;
+                }
+            }
             lock (_plugins) { plugin.State = ExtensionState.Starting; plugin.Error = null; }
             Notify();
             var next = new PluginClient(_worker, plugin.Directory, Path.Combine(_dataRoot, "plugin-" + id), _timeout);
@@ -136,7 +154,16 @@ public sealed class PluginManager : IDisposable
                 next.Exited += () => Fault(plugin, next, "Plugin worker exited.");
                 if (next.HasExited) Fault(plugin, next, "Plugin worker exited during initialization.");
             }
-            catch (Exception ex) { next.Dispose(); lock (_plugins) { plugin.State = _desired.GetValueOrDefault(id) ? ExtensionState.Failed : ExtensionState.Disabled; plugin.Error = ex.GetBaseException().Message; } }
+            catch (Exception ex)
+            {
+                next.Dispose();
+                lock (_plugins)
+                {
+                    bool failed = !_disposed && _desired.GetValueOrDefault(id);
+                    plugin.State = failed ? ExtensionState.Failed : ExtensionState.Disabled;
+                    plugin.Error = failed ? RecordFailure(plugin, ex.GetBaseException().Message) : null;
+                }
+            }
             Notify();
         }
         finally { _changes.Release(); }
@@ -151,16 +178,38 @@ public sealed class PluginManager : IDisposable
             if (plugin.State != ExtensionState.Running || !plugin.Commands.Any(command => command.Id == commandId)) throw new InvalidOperationException("Plugin command is unavailable.");
             client = plugin.Client;
         }
-        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _shutdown.Token);
+        cancellationToken.ThrowIfCancellationRequested();
+        var execution = ExecuteCommandAsync(plugin, client, commandId, context, cancellationToken);
         try
         {
-            var response = await client.RequestAsync(new PluginRequest("execute", commandId, context), cancellation.Token);
-            if (!response.Success) throw new InvalidOperationException(response.Error);
-            PluginWire.ValidateResult(response.Result, plugin.Manifest.Capabilities);
-            lock (_plugins) if (plugin.Client != client || plugin.State != ExtensionState.Running) throw new OperationCanceledException("Plugin was disabled while executing.");
-            return response.Result;
+            return await execution.WaitAsync(cancellationToken);
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // Once sent, drain the response before another command can use the same pipe.
+            _ = execution.ContinueWith(static task => { _ = task.Exception; }, CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+            throw;
+        }
+    }
+
+    private async Task<PluginCommandResult> ExecuteCommandAsync(Plugin plugin, PluginClient client, string commandId,
+        PluginCommandContext context, CancellationToken caller)
+    {
+        PluginResponse response;
+        try
+        {
+            response = await client.RequestAsync(new PluginRequest("execute", commandId, context), _shutdown.Token, queuedCancellation: caller);
+            if (response.IsProtocolError) throw new InvalidDataException(response.Error);
+            if (response.Success) PluginWire.ValidateResult(response.Result, plugin.Manifest.Capabilities);
+        }
+        catch (OperationCanceledException) when (_shutdown.IsCancellationRequested) { throw; }
+        catch (PluginRequestSkippedException) { throw new OperationCanceledException(caller); }
         catch (Exception ex) { Fault(plugin, client, ex.GetBaseException().Message); throw; }
+        lock (_plugins) if (plugin.Client != client || plugin.State != ExtensionState.Running)
+            throw new OperationCanceledException("Plugin was disabled while executing.");
+        if (!response.Success) throw new InvalidOperationException(response.Error);
+        return response.Result;
     }
     public string[] ImportExtensions
     {
@@ -203,11 +252,24 @@ public sealed class PluginManager : IDisposable
         lock (_plugins)
         {
             if (plugin.Client != client || _disposed) return;
-            plugin.Client = null; plugin.Commands = Array.Empty<PluginCommand>(); plugin.State = ExtensionState.Failed; plugin.Error = error;
+            plugin.Client = null; plugin.Commands = Array.Empty<PluginCommand>();
+            bool enabled = _desired.GetValueOrDefault(plugin.Manifest.Id);
+            plugin.State = enabled ? ExtensionState.Failed : ExtensionState.Disabled;
+            plugin.Error = enabled ? RecordFailure(plugin, error) : null;
         }
         client.Dispose(); Notify();
     }
+    private string RecordFailure(Plugin plugin, string error) => _failures.Record(plugin.Manifest)
+        ? ExtensionFailureHistory.PauseMessage + " " + error : error;
     private void Notify() { foreach (Action observer in Changed?.GetInvocationList() ?? Array.Empty<Delegate>()) try { observer(); } catch { } }
+    public async Task StopAsync()
+    {
+        Dispose();
+        // A worker initializing or shutting down is still owned by its in-flight change.
+        await _changes.WaitAsync().ConfigureAwait(false);
+        _changes.Release();
+    }
+
     public void Dispose()
     {
         PluginClient[] clients;
@@ -222,6 +284,8 @@ public sealed class PluginManager : IDisposable
         foreach (var client in clients) client.Dispose();
     }
 }
+
+internal sealed class PluginRequestSkippedException : OperationCanceledException { }
 
 internal sealed class PluginClient : IDisposable
 {
@@ -250,13 +314,18 @@ internal sealed class PluginClient : IDisposable
         await _pipe.WaitForConnectionAsync(timeout.Token);
         return await RequestAsync(new PluginRequest("initialize"), token);
     }
-    public async Task<PluginResponse> RequestAsync(PluginRequest request, CancellationToken token, TimeSpan? requestTimeout = null)
+    public async Task<PluginResponse> RequestAsync(PluginRequest request, CancellationToken token, TimeSpan? requestTimeout = null,
+        CancellationToken queuedCancellation = default)
     {
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token); timeout.CancelAfter(requestTimeout ?? _timeout);
-        await _requests.WaitAsync(timeout.Token);
+        using var queued = CancellationTokenSource.CreateLinkedTokenSource(token, queuedCancellation);
+        try { await _requests.WaitAsync(queued.Token); }
+        catch (OperationCanceledException) when (queuedCancellation.IsCancellationRequested) { throw new PluginRequestSkippedException(); }
         try
         {
+            if (queuedCancellation.IsCancellationRequested) throw new PluginRequestSkippedException();
             ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+            timeout.CancelAfter(requestTimeout ?? _timeout);
             await PluginWire.WriteAsync(_pipe, request, timeout.Token);
             return await PluginWire.ReadAsync<PluginResponse>(_pipe, timeout.Token);
         }
@@ -281,6 +350,7 @@ internal sealed class PluginClient : IDisposable
             }
         }
         catch (InvalidOperationException) { }
-        _process?.Dispose();
+        catch (System.ComponentModel.Win32Exception ex) { Core.Diagnostics.FileLog.WriteLogToFile("Plugin worker shutdown: " + ex.Message); }
+        finally { _process?.Dispose(); }
     }
 }

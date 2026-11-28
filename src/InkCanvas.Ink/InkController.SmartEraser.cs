@@ -130,7 +130,9 @@ public sealed partial class InkController
             var copy = stroke.Clone();
             var source = stroke.ShapeSource;
             copy.ShapeSource = ShapeSource.FromGeometry(source.GroupId, source.Geometry.AsContours());
-            Document.Replace(stroke, new[] { copy });
+            var replacement = new[] { copy };
+            TrackParallelEraseReplacement(stroke, replacement);
+            Document.Replace(stroke, replacement);
         }
     }
 

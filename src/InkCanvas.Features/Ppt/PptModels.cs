@@ -8,7 +8,10 @@ public enum PptSlideShowStart { PresentationSettings, FromBeginning, FromCurrent
 /// <summary>Identity is connection-local COM identity, NOT a filename or slide count.</summary>
 public sealed record PptPresentationInfo(
     string Identity, string Name, string FullName, bool HasSavedPath, int SlideCount,
-    double SlideWidth, double SlideHeight, string ApplicationProgId);
+    double SlideWidth, double SlideHeight, string ApplicationProgId)
+{
+    public bool IsSavedForPreview { get; init; }
+}
 
 /// <summary>SlideId survives reordering; Index is the one-based argument to GotoSlide.</summary>
 public sealed record PptSlideInfo(

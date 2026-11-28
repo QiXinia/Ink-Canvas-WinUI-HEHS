@@ -280,6 +280,43 @@ public sealed class PptInteropService : IDisposable
     /// 翻页/退出/黑屏时暂停课件内音频与视频，避免后台继续播放。
     /// 嵌入对象或 COM 不支持时静默降级，不影响翻页与批注。
     /// </summary>
+    public IReadOnlyList<Core.Ink.Rect> GetSlideVideoRegions(int slideId)
+    {
+        VerifyThread();
+        if (_app is null || !_snapshot.IsSlideShowRunning || _snapshot.Slide?.SlideId != slideId) return [];
+        using var scope = new ComScope();
+        try
+        {
+            dynamic app = _app;
+            object document = GetShowPresentation(scope, app);
+            if (document is null) return [];
+            dynamic slides = scope.Own((object)((dynamic)document).Slides);
+            dynamic slide = scope.Own((object)slides.FindBySlideID(slideId));
+            dynamic shapes = scope.Own((object)slide.Shapes);
+            int count = Math.Min(512, (int)shapes.Count);
+            var regions = new List<Core.Ink.Rect>();
+            for (int index = 1; index <= count && regions.Count < 24; index++)
+            {
+                using var shapeScope = new ComScope();
+                dynamic shape = shapeScope.Own((object)shapes[index]);
+                int? type = SafeInt(() => (int)shape.Type);
+                if (type != 26 && (type != 16 || SafeInt(() => (int)shape.MediaType) != 3)) continue;
+                if (SafeInt(() => (int)shape.Visible) == 0) continue;
+                double rotation = SafeDouble(() => (double)shape.Rotation) ?? 0;
+                double left = (double)shape.Left, top = (double)shape.Top;
+                double width = (double)shape.Width, height = (double)shape.Height;
+                if (!double.IsFinite(left + top + width + height + rotation) || width < 4 || height < 4
+                    || Math.Abs(Math.IEEERemainder(rotation, 180)) > 1) continue;
+                regions.Add(new((float)left, (float)top, (float)(left + width), (float)(top + height)));
+            }
+            return regions;
+        }
+        catch (Exception ex) when (ex is COMException or InvalidCastException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException)
+        {
+            return [];
+        }
+    }
+
     public int PauseMedia()
     {
         VerifyThread();
@@ -410,6 +447,26 @@ public sealed class PptInteropService : IDisposable
         dynamic slides = scope.Own((object)((dynamic)p).Slides);
         dynamic slide = scope.Own((object)slides[index]);
         return new((int)slide.SlideID, index, "", null, null, null);
+    }
+
+    public PptPresentationInfo GetPreviewPresentation(PptPresentationInfo requested)
+    {
+        VerifyThread();
+        bool saved = false;
+        if (requested.HasSavedPath && _app is not null && MatchesPresentation(requested, _snapshot.Presentation))
+        {
+            using var scope = new ComScope();
+            try
+            {
+                dynamic app = _app;
+                dynamic presentation = _snapshot.IsSlideShowRunning ? GetShowPresentation(scope, app) : GetActivePresentation(scope, app);
+                saved = presentation is not null
+                    && string.Equals(SafeString(() => (string)presentation.FullName), requested.FullName, StringComparison.OrdinalIgnoreCase)
+                    && SafeInt(() => (int)presentation.Saved) == -1;
+            }
+            catch (Exception ex) when (ex is COMException or InvalidCastException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException) { }
+        }
+        return requested with { IsSavedForPreview = saved };
     }
 
     internal static bool MatchesPresentation(PptPresentationInfo requested, PptPresentationInfo current) => requested is not null && current is not null

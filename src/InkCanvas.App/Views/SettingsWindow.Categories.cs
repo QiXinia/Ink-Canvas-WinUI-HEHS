@@ -20,11 +20,6 @@ public sealed partial class SettingsWindow
             v => S.Startup.IsFoldAtStartup = v, note: "下次启动时生效。"));
         _content.Children.Add(ToggleRow("关闭软件时二次弹窗确认", () => S.Advanced.IsSecondConfimeWhenShutdownApp,
             value => S.Advanced.IsSecondConfimeWhenShutdownApp = value));
-        AddSection("课堂应用兼容");
-        _content.Children.Add(ToggleRow("自动查杀希沃“PPT 小工具”", () => S.Automation.IsAutoKillPptService, value => S.Automation.IsAutoKillPptService = value,
-            note: "每隔 10 秒关闭当前用户的 PPTService 和 SeewoIwbAssistant 进程。"));
-        _content.Children.Add(ToggleRow("自动查杀 希沃白板5", () => S.Automation.IsAutoKillEasiNote, value => S.Automation.IsAutoKillEasiNote = value,
-            note: "每隔 10 秒强制关闭当前用户的 EasiNote 进程，未保存的内容会丢失。"));
         AddSection("应用管理");
         _content.Children.Add(BuildTopCard());
     }
@@ -49,6 +44,10 @@ public sealed partial class SettingsWindow
         _content.Children.Add(SliderRow("画笔粗细（原菜单 1–30；设置值为菜单值的一半）",
             () => S.Canvas.InkWidth, 0.5, 15, v => S.Canvas.InkWidth = v, 0.5));
         _content.Children.Add(ToggleRow("显示画笔光标", () => S.Canvas.IsShowCursor, value => S.Canvas.IsShowCursor = value));
+        _content.Children.Add(ComboRow("笔尖轨迹预测", new[] { "关闭", "轻量", "标准" },
+            () => (int)S.Canvas.InkPrediction, value => S.Canvas.InkPrediction = (Core.Ink.InkPredictionMode)value));
+        _content.Children.Add(ToggleRow("修正提笔折钩", () => S.Canvas.RepairLiftHook,
+            value => S.Canvas.RepairLiftHook = value));
         _content.Children.Add(ToggleRow("启用自定义颜色色板", () => S.Canvas.EnableCustomColorPalette,
             value => S.Canvas.EnableCustomColorPalette = value,
             note: "在亮系、暗系后切换到自定义色板，可添加、编辑和删除颜色并自动保存。画笔与荧光笔共用自定义颜色。"));
@@ -67,6 +66,8 @@ public sealed partial class SettingsWindow
         _content.Children.Add(SliderRow("水墨扁笔侧锋度（%）", () => Math.Round(S.Canvas.InkWash.Flatness * 100),
             0, 90, value => S.Canvas.InkWash = S.Canvas.InkWash with { Flatness = (float)(value / 100) }));
         AddSection("橡皮");
+        _content.Children.Add(ToggleRow("面积擦随速度调整", () => S.Canvas.SpeedEraser,
+            value => S.Canvas.SpeedEraser = value, note: "慢速擦除时缩小圆形擦头，快速移动时扩大。"));
         _content.Children.Add(SliderRow("面积擦直径", () => OriginalMenuCatalog.GetEraserDiameter(S.Canvas),
             OriginalMenuCatalog.EraserDiameterMinimum, OriginalMenuCatalog.EraserDiameterMaximum,
             value => S.Canvas.EraserDiameter = value, unit: " px"));
@@ -119,8 +120,9 @@ public sealed partial class SettingsWindow
         AddSection("触控与变换");
         _content.Children.Add(ToggleRow("压感笔书写优先", () => S.Gesture.PenHasPriority,
             v => S.Gesture.PenHasPriority = v, note: "笔尖落下后抑制同一屏幕上的手掌和手指输入，其他屏幕仍可同时书写。"));
-        _content.Children.Add(ToggleRow("手掌与大面积接触擦除", () => S.Gesture.PalmErases,
-            v => S.Gesture.PalmErases = v, note: "未使用压感笔时，大面积接触作为板擦。阈值使用本页“触控屏适配”和“触摸判定参数”中的设置。"));
+        _content.Children.Add(ComboRow("掌触策略", new[] { "手掌擦除 · 边擦边写", "手掌擦除 · 全局锁定", "仅防误触", "关闭掌触检测" },
+            () => (int)(S.Gesture.PalmTouchMode ?? (S.Gesture.PalmErases ? Core.Input.PalmTouchMode.ExclusiveErase : Core.Input.PalmTouchMode.Reject)),
+            value => S.Gesture.PalmTouchMode = (Core.Input.PalmTouchMode)value));
         _content.Children.Add(ComboRow("缩放/旋转变换中心点", new[]
             {
                 "画布中心点（默认）", "全部内容的中心点", "手势操作的中心点",
@@ -142,6 +144,8 @@ public sealed partial class SettingsWindow
         _content.Children.Add(ToggleRow("双指旋转", () => S.Gesture.IsEnableTwoFingerRotation,
             v => S.Gesture.IsEnableTwoFingerRotation = v));
         AddSection("触控屏适配");
+        _content.Children.Add(ToggleRow("短时断触续接", () => S.Gesture.ReconnectTouch,
+            value => S.Gesture.ReconnectTouch = value, note: "在约 100 毫秒内续接位置和方向相符的触摸书写或手掌擦除。"));
         _content.Children.Add(ToggleRow("启用笔尖模式", () => S.Startup.IsEnableNibMode,
             v => S.Startup.IsEnableNibMode = v));
         _content.Children.Add(InfoRow("# 启用特殊屏幕模式以调节触控屏触摸大小倍数。# 触控屏触摸大小倍数调整为 0 即为禁用手势橡皮。"));
@@ -149,7 +153,7 @@ public sealed partial class SettingsWindow
             v => S.Advanced.IsSpecialScreen = v));
         _content.Children.Add(SliderRow("特殊屏幕触摸大小倍数", () => S.Advanced.TouchMultiplier,
             0, 5, v => S.Advanced.TouchMultiplier = v, 0.01));
-        _content.Children.Add(Require(ButtonRow("触摸大小倍数校准", "在校准区域用触控笔点按，按接触尺寸计算触摸大小倍数。",
+        _content.Children.Add(Require(ButtonRow("手掌橡皮校准", "分别采集书写和手掌接触尺寸，为当前显示器和书写模式校准。",
             async () => await CalibrateTouchAsync(), "开始校准"), () => TouchRequirement()
                 ?? (S.Advanced.IsSpecialScreen ? null : "请先启用特殊屏幕模式。")));
         AddSection("触摸判定参数");
@@ -252,6 +256,8 @@ public sealed partial class SettingsWindow
             v => { S.PowerPoint.IsSupportWPS = v; _services.Ppt.AllowWps = v; }));
         _content.Children.Add(ToggleRow("进入 PPT 放映时自动进入批注模式", () => S.PowerPoint.IsShowCanvasAtNewSlideShow,
             v => S.PowerPoint.IsShowCanvasAtNewSlideShow = v));
+        _content.Children.Add(ToggleRow("批注时点击 PPT 内嵌视频", () => S.PowerPoint.VideoClickThrough,
+            value => S.PowerPoint.VideoClickThrough = value, note: "放映窗口处于前台时，视频区域接收播放操作。其他页面区域仍可批注。"));
         UIElement hideInkInMouseMode = ToggleRow("关闭批注模式后隐藏墨迹", () => S.PowerPoint.HideStrokesAfterLeavingAnnotation,
             v => S.PowerPoint.HideStrokesAfterLeavingAnnotation = v,
             note: "切换到鼠标模式后暂时隐藏当前页墨迹，不会清除墨迹。默认保留显示。");

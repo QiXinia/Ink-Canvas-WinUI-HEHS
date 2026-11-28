@@ -262,6 +262,30 @@ public sealed partial class BoardService
     public async Task LoadBoardAsync(string path, CancellationToken cancellationToken = default) =>
         (await PrepareOpenAsync(path, true, cancellationToken))();
 
+    public Action PrepareInterchangePages(IReadOnlyList<(IReadOnlyList<InkStroke> Strokes, IReadOnlyList<BoardImageAsset> Images,
+        System.Numerics.Matrix3x2 View, BoardBackground Background, int Layers)> pages, bool entireBoard)
+    {
+        if (pages.Count == 0 || pages.Count > 1000) throw new InvalidDataException("画板页数超出支持范围。");
+        var target = Current;
+        var imported = pages.Take(entireBoard ? pages.Count : 1).Select(page =>
+            new PreparedPage(page.Strokes.ToList(), page.Images.Where(IsValidImage).ToList(), [],
+                _papers[target] with { Background = page.Background }, page.View)
+            {
+                InkLayerCount = Math.Clamp(page.Layers, 1, InkStroke.MaximumInkLayers)
+            }).ToArray();
+        return () =>
+        {
+            if (entireBoard) ApplyBoard(imported);
+            else
+            {
+                int index = _pages.IndexOf(target);
+                if (index < 0) throw new InvalidOperationException("目标画板页面已关闭。");
+                ReplacePage(index, imported[0]);
+                PageChanged?.Invoke(); ImagesChanged?.Invoke();
+            }
+        };
+    }
+
     public Action PrepareImportedPage(string path, bool entireBoard) => PrepareImportedPageAsync(path, entireBoard).GetAwaiter().GetResult();
 
     public Task<Action> PrepareImportedPageAsync(string path, bool entireBoard, CancellationToken cancellationToken = default)

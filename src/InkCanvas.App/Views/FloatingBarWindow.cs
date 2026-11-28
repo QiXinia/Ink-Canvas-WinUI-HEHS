@@ -312,7 +312,7 @@ public sealed class FloatingBarWindow : Window
     }
 
     private int _lastButtons = -1, _lastSeparators = -1;
-    private bool _lastExpanded, _lastCollapsed;
+    private bool _lastCollapsed;
     private double _lastMainExpansion = -1;
 
     private void OnMainCollapseAnimationChanged()
@@ -327,14 +327,12 @@ public sealed class FloatingBarWindow : Window
     {
         if (!_initialDpiPlacementDone) return;
         var (buttons, separators) = _bar.CountVisibleItems();
-        bool expanded = _bar.IsExpanded;
         bool collapsed = _bar.IsMainCollapsed;
         double mainExpansion = _bar.MainExpansion;
-        if (buttons == _lastButtons && separators == _lastSeparators && expanded == _lastExpanded && collapsed == _lastCollapsed
+        if (buttons == _lastButtons && separators == _lastSeparators && collapsed == _lastCollapsed
             && mainExpansion == _lastMainExpansion) return;
         _lastButtons = buttons;
         _lastSeparators = separators;
-        _lastExpanded = expanded;
         _lastCollapsed = collapsed;
         _lastMainExpansion = mainExpansion;
         // The swap chain stays at its expanded size for the entire transition. Only the
@@ -351,17 +349,21 @@ public sealed class FloatingBarWindow : Window
 
     // ---- sub-popups (own windows, anchored above the bar) ----
 
-    private void OnPanelRequested(BarPanelKind kind, bool open)
+    internal void OnPanelRequested(BarPanelKind kind, bool open)
     {
         if (!open)
         {
             if (_panels.TryGetValue(kind, out var closing)) closing.DismissOnInput();
             return;
         }
-        foreach (var other in _panels.Where(pair => pair.Key != kind).Select(pair => pair.Value).ToArray()) other.DismissOnInput();
-        if (!_panels.TryGetValue(kind, out var panel))
+        if (_panels.TryGetValue(kind, out var panel) && !panel.IsCurrent && !panel.AppWindow.IsVisible)
         {
-            panel = new BarPanelWindow(this, _bar, kind);
+            panel.Close();
+            panel = null;
+        }
+        if (panel is null)
+        {
+            panel = new BarPanelWindow(this, _bar, kind) { ReuseOnDismiss = true };
             _panels.Add(kind, panel);
         }
         var position = AppWindow.Position;
@@ -372,21 +374,39 @@ public sealed class FloatingBarWindow : Window
     {
         if (!_panels.TryGetValue(kind, out var current) || !ReferenceEquals(current, window)) return;
         _panels.Remove(kind);
-        _bar.NotifyPanelClosed(kind);
+        // An expired cached panel might be closing while the user asks to open a fresh copy.
+        if (window.WasVisible) _bar.NotifyPanelClosed(kind);
     }
 
-    internal BarPanelWindow GetOpenPanel(BarPanelKind kind) => _panels.GetValueOrDefault(kind);
+    internal void OnPanelHidden(BarPanelKind kind, BarPanelWindow window)
+    {
+        if (ReferenceEquals(_panels.GetValueOrDefault(kind), window)) _bar.NotifyPanelClosed(kind);
+    }
+
+    internal void InvalidateSelectionPanel()
+    {
+        if (!_panels.TryGetValue(BarPanelKind.Selection, out var panel)) return;
+        if (panel.AppWindow.IsVisible) panel.ReuseOnDismiss = false;
+        else panel.Close();
+    }
+
+    internal BarPanelWindow GetOpenPanel(BarPanelKind kind)
+        => _panels.TryGetValue(kind, out var panel) && panel.AppWindow.IsVisible ? panel : null;
 
     internal void EnsureHandlesAbove(IntPtr overlay = default)
     {
         foreach (var h in _foldHandles) WindowChrome.EnsureAbove(h, overlay);
-        foreach (var panel in _panels.Values) WindowChrome.EnsureAbove(panel, overlay);
+        foreach (var panel in _panels.Values)
+            if (panel.AppWindow.IsVisible) WindowChrome.EnsureAbove(panel, overlay);
     }
 
     internal void ClosePanels(bool includeDetached = false)
     {
         foreach (var panel in _panels.Values.ToArray())
-            if (includeDetached || !panel.IsDetached) panel.Close();
+        {
+            if (includeDetached) panel.Close();
+            else if (!panel.IsDetached) panel.Dismiss();
+        }
     }
 
     internal void DismissPanelsOnInput()
@@ -399,7 +419,7 @@ public sealed class FloatingBarWindow : Window
     {
         var position = AppWindow.Position;
         foreach (var panel in _panels.Values.ToArray())
-            if (!panel.IsDetached) panel.PlaceAboveBar(position.X, position.Y, AppWindow.Size.Width);
+            if (!panel.IsDetached && panel.AppWindow.IsVisible) panel.PlaceAboveBar(position.X, position.Y, AppWindow.Size.Width);
     }
 
     // ---- tap routing for smiley / PPT plate ----

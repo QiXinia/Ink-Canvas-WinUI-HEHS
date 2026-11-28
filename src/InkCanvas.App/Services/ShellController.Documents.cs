@@ -131,7 +131,9 @@ public sealed partial class ShellController
         workspace.Window.Activated -= OnDocumentActivated;
         StopDocumentForegroundTracking();
         _documentWorkspace = null;
+        QueueAutoFoldRefresh();
         _documentFocused = false;
+        if (_disposed) return;
         _replay?.Close(); _palette?.Close(); _shapePicker?.Close();
         BindBoardController(_board?.CurrentController);
         BindToolbar(ActiveController);

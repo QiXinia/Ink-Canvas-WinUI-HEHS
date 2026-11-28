@@ -270,6 +270,12 @@ public sealed class CanvasSettings
     [JsonPropertyName("polygonVertexCount")] public int? PolygonVertexCount { get; set; }
 
     [JsonPropertyName("eraserSize")] public int EraserSize { get; set; } = 2;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public InkCanvas.Core.Ink.InkPredictionMode InkPrediction { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool SpeedEraser { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool RepairLiftHook { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     [JsonPropertyName("eraserDiameter")] public double? EraserDiameter { get; set; }
 
@@ -291,6 +297,10 @@ public sealed class GestureSettings
 {
     public bool PenHasPriority { get; set; } = true;
     public bool PalmErases { get; set; } = true;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public InkCanvas.Core.Input.PalmTouchMode? PalmTouchMode { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ReconnectTouch { get; set; }
     [JsonPropertyName("isEnableMultiTouchMode")] public bool IsEnableMultiTouchMode { get; set; } = true;
     [JsonPropertyName("isEnableTwoFingerZoom")] public bool IsEnableTwoFingerZoom { get; set; } = true;
     [JsonPropertyName("isEnableTwoFingerTranslate")] public bool IsEnableTwoFingerTranslate { get; set; } = true;
@@ -349,6 +359,8 @@ public sealed class AppearanceSettings
 
 public sealed class PowerPointSettings
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool VideoClickThrough { get; set; }
     [JsonPropertyName("isShowPPTNavigationBottom")] public bool IsShowPPTNavigationBottom { get; set; } = true;
     [JsonPropertyName("isShowPPTNavigationSides")] public bool IsShowPPTNavigationSides { get; set; } = true;
     [JsonPropertyName("isShowBottomPPTNavigationPanel")] public bool IsShowBottomPPTNavigationPanel { get; set; } = true;
@@ -405,6 +417,9 @@ public sealed class AdvancedSettings
     [JsonPropertyName("isSpecialScreen")] public bool IsSpecialScreen { get; set; }
     [JsonPropertyName("isQuadIR")] public bool IsQuadIR { get; set; }
     [JsonPropertyName("touchMultiplier")] public double TouchMultiplier { get; set; } = 0.25;
+    [JsonPropertyName("touchCalibrations")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public InkCanvas.Core.Input.TouchCalibration[] TouchCalibrations { get; set; }
     [JsonPropertyName("nibModeBoundsWidth")] public int NibModeBoundsWidth { get; set; } = 10;
     [JsonPropertyName("fingerModeBoundsWidth")] public int FingerModeBoundsWidth { get; set; } = 30;
     [JsonPropertyName("nibModeBoundsWidthThresholdValue")] public double NibModeBoundsWidthThresholdValue { get; set; } = 2.5;

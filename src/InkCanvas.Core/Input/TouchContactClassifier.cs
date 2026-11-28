@@ -21,6 +21,8 @@ public enum TouchIntent
     Ignore,
 }
 
+public enum PalmTouchMode { ParallelErase, ExclusiveErase, Reject, Off }
+
 public readonly record struct TouchDecision(TouchIntent Intent, double EraserDiameter);
 
 /// <summary>
@@ -69,7 +71,8 @@ public static class TouchContactClassifier
         bool forceEraser = false,
         bool isDrawingShape = false,
         bool forcePointEraser = true,
-        bool pptGestureEligible = false)
+        bool pptGestureEligible = false,
+        double calibratedPalmThreshold = 0)
     {
         if (advanced is null) return new TouchDecision(TouchIntent.Draw, 5);
 
@@ -78,7 +81,8 @@ public static class TouchContactClassifier
         // 启用特殊屏幕且触摸倍数为 0 时禁用橡皮（原注释）。
         bool eraserEnabled = advanced.TouchMultiplier != 0 || !advanced.IsSpecialScreen;
 
-        if (eraserEnabled && contactWidth > boundsWidth)
+        bool calibrated = double.IsFinite(calibratedPalmThreshold) && calibratedPalmThreshold > 0;
+        if (eraserEnabled && contactWidth > (calibrated ? calibratedPalmThreshold : boundsWidth))
         {
             if (!isDrawingShape && forceEraser) return new TouchDecision(TouchIntent.Ignore, 0);
 
@@ -86,7 +90,7 @@ public static class TouchContactClassifier
                 ? advanced.NibModeBoundsWidthThresholdValue
                 : advanced.FingerModeBoundsWidthThresholdValue;
 
-            if (contactWidth > boundsWidth * threshold)
+            if (calibrated || contactWidth > boundsWidth * threshold)
             {
                 double diameter = contactWidth * (nibMode
                     ? advanced.NibModeBoundsWidthEraserSize

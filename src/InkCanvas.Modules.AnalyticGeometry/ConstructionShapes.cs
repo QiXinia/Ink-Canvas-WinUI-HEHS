@@ -9,15 +9,17 @@ internal static class ConstructionShapes
 {
     public const string Provider = "inkcanvas.geometry-construction";
     public static List<InkStroke> Create(ConstructionSnapshot state, ConstructionEvaluation evaluation, Matrix3x2 placement,
-        ConstructionTypography typography, ConstructionTextOutlines outlines, Guid? group = null, bool preview = false)
+        ConstructionTypography typography, ConstructionTextOutlines outlines, Guid? group = null, bool preview = false,
+        bool encodeDefinition = true, CancellationToken token = default)
     {
-        var source = new ShapeSource(group ?? Guid.NewGuid(), Provider, ConstructionExport.Encode(state));
+        var source = new ShapeSource(group ?? Guid.NewGuid(), Provider, encodeDefinition ? ConstructionExport.Encode(state) : "");
         var projection = new GeometryProjection(state, ConstructionExport.Width, ConstructionExport.Height);
         var strokes = new List<InkStroke>();
         var labels = new List<(string Text, Vector2 Position, float Size, uint Color)>();
         int points = 0;
         foreach (var item in state.Objects.Where(evaluation.IsVisible))
         {
+            token.ThrowIfCancellationRequested();
             if (!evaluation.Values.TryGetValue(item.Label, out var value) || !value.Defined) continue;
             foreach (var path in projection.Paths(value)) Add(path, item.Color, item.LineWidth);
             foreach (var point in value.Points)
@@ -56,6 +58,7 @@ internal static class ConstructionShapes
 
         void AddText(string text, Vector2 position, float size, uint color, string font = "Cambria Math")
         {
+            token.ThrowIfCancellationRequested();
             var rings = outlines.Create(text, position, size, font);
             if (rings.Length > 0)
                 Add(rings.SelectMany(ring => ring).ToArray(), color, 1, rings.Select(ring => ring.Length).ToArray());

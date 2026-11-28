@@ -31,6 +31,7 @@ public sealed class EraserPalette : UserControl
     private readonly TextBlock _sizeValue = new() { MinWidth = 50, TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center, FontSize = 12 };
     private readonly DeferredSettingsChange _sizeChanges;
     private InkEraserMode _mode;
+    private bool _syncingSize;
     public event Action<InkEraserMode> ModePicked;
     public event Action<double> DiameterChanged;
     public event Action SettingsChanged;
@@ -103,6 +104,7 @@ public sealed class EraserPalette : UserControl
         RefreshPreview();
         _size.ValueChanged += (_, args) =>
         {
+            if (_syncingSize) return;
             RefreshPreview();
             DiameterChanged?.Invoke(args.NewValue);
             _sizeChanges.Schedule();
@@ -131,6 +133,18 @@ public sealed class EraserPalette : UserControl
     }
 
     public void FlushSizeChanges() => _sizeChanges.Flush();
+
+    internal void Refresh(InkEraserMode mode, double diameter)
+    {
+        double size = double.IsFinite(diameter) ? Math.Clamp(diameter, _size.Minimum, _size.Maximum) : 90;
+        if (_mode == mode && _size.Value == size) return;
+        _mode = mode;
+        _syncingSize = true;
+        try { _size.Value = size; }
+        finally { _syncingSize = false; }
+        foreach (var item in _modes) item.Button.IsSelected = item.Mode == mode;
+        RefreshPreview();
+    }
 
     public void ApplyTheme(int theme)
     {

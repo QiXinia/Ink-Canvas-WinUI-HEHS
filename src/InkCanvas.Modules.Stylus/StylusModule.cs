@@ -18,6 +18,11 @@ public sealed class StylusModule : IApplicationModule
             {
                 builder.AddToggle("启用笔与数位板按钮映射", () => _service.Settings.Enabled,
                     value => { _service.Settings.Enabled = value; _service.Configure(); });
+                builder.AddToggle("启用手写笔触觉反馈", () => _service.Settings.HapticFeedback,
+                    value => { _service.Settings.HapticFeedback = value; _service.Configure(); });
+                builder.AddInfo(_service.HapticsAvailable
+                    ? "支持触觉反馈的手写笔会按笔、荧光笔或橡皮工具播放对应反馈。"
+                    : "当前 Windows 版本没有手写笔触觉反馈接口。");
                 builder.AddInfo("为笔侧键和数位板按钮选择工具或操作。临时切换在松开后恢复，固定切换保持工具，再次按下还原会在两种工具间切换。书写中改变按钮时在抬笔后应用。进入其他窗口或切页后会释放临时工具。");
                 builder.AddView("按钮映射", () => new StylusSettingsView(_service), "侧键 数位板 按键学习");
                 builder.AddStatus("按钮接收状态", () => _service.Status);

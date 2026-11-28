@@ -7,13 +7,17 @@ using InkCanvas.App.Views;
 using InkCanvas.Controls.Controls;
 using InkCanvas.Core.Ink;
 using InkCanvas.Features.Board;
+using InkCanvas.Features.Board.AiObjects;
 using InkCanvas.Host.Contracts;
 using InkCanvas.Ink;
 using InkCanvas.Platform.Windows;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Automation.Provider;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Windowing;
 
 namespace InkCanvas.App.Diagnostics;
 
@@ -42,17 +46,33 @@ internal static class InfiniteBoardRegression
             var surface = Descendants(workspace.Window.Content).OfType<InkSurface>().Single();
             Check("More opens one window with an unclipped ink surface and binds the shared toolbar", surface.ContentBounds is null
                 && ReferenceEquals(bar.Bar.Controller, ink) && ReferenceEquals(surface.Controller, ink));
+            var frame = (WindowFrame)workspace.Window.Content;
+            Check("workspace uses native WinUI title bar, Mica and normal window z-order",
+                workspace.Window.ExtendsContentIntoTitleBar && workspace.Window.SystemBackdrop is MicaBackdrop
+                && frame.Header.Title == "未命名" && workspace.Window.AppWindow.Presenter is OverlappedPresenter
+                    { IsAlwaysOnTop: false, IsResizable: true, IsMaximizable: true, IsMinimizable: true });
+            var commands = Descendants(frame).OfType<CommandBar>().Single();
+            Check("toolbar uses automatic overflow", commands.IsDynamicOverflowEnabled);
+            var appWindow = workspace.Window.AppWindow;
+            var originalSize = appWindow.ClientSize;
+            appWindow.ResizeClient(new Windows.Graphics.SizeInt32(470, 540));
+            await Task.Delay(140);
+            bool adaptivePane = Descendants(frame).OfType<SplitView>().Single().DisplayMode == SplitViewDisplayMode.Overlay;
+            Check("narrow window wraps tools into overflow and overlays the navigation pane",
+                adaptivePane && commands.PrimaryCommands.OfType<AppBarToggleButton>().Any(button => button.IsInOverflow));
+            appWindow.ResizeClient(originalSize);
+            await Task.Delay(140);
             OpenMore();
             Invoke(Find(bar.GetOpenPanel(BarPanelKind.More).Content, "无边画布"));
             Check("the launcher reuses the current document window", shell.OpenWindows.OfType<IInfiniteBoardWorkspace>().Single() == workspace);
 
-            Invoke(Find(workspace.Window.Content, "平移"));
+            ToggleTool(commands, "平移");
             var mouse = new OverlayPointer(101, 150, 150, .5f, 1, 1, OverlayPointerKind.Mouse, 10);
             ink.OnPointerDown(mouse);
             ink.OnPointerMove(mouse with { X = 250, Y = 180 });
             ink.OnPointerUp(mouse with { X = 250, Y = 180 });
             Check("hand tool drags the camera without creating ink", ink.ViewTransform.Translation == new Vector2(100, 30) && ink.Document.Count == 0);
-            Invoke(Find(workspace.Window.Content, "画笔"));
+            ToggleTool(commands, "画笔");
             ink.RecognizeShapes = false;
             var touch = mouse with { Kind = OverlayPointerKind.Touch, ContactWidth = 4, ContactHeight = 4, TimeMs = 40 };
             var touch2 = touch with { Id = 102, X = 250 };
@@ -70,22 +90,79 @@ internal static class InfiniteBoardRegression
             var stroke = ink.Document.Strokes.Single();
             var position = stroke.Points[0].Position;
             Check("writing beyond the initial viewport keeps signed world coordinates", position.X < -29_000 && position.Y > 45_000);
-            Invoke(Find(workspace.Window.Content, "适合内容"));
+            Invoke(Descendants(frame).OfType<TouchIconButton>().Single(button =>
+                Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(button) == "适合内容"));
             await Task.Delay(120);
             Check("fit content returns to distant writing", Vector2.Distance(Vector2.Transform(stroke.Bounds.Center, ink.ViewTransform), ink.ViewCenter) < 1);
-            var savedView = ink.ViewTransform;
-            string path = Path.Combine(directory, "continuous.icboard");
             var type = workspace.GetType();
-            var save = type.GetMethod("SaveToAsync", BindingFlags.Instance | BindingFlags.NonPublic);
-            var open = type.GetMethod("SwitchAsync", BindingFlags.Instance | BindingFlags.NonPublic);
+            var binding = BindingFlags.Instance | BindingFlags.NonPublic;
+            var nav = Descendants(frame).OfType<SplitView>().Single();
+            nav.IsPaneOpen = true;
+            await Task.Delay(180);
+            ink.SetView(Matrix3x2.CreateScale(.8f) * Matrix3x2.CreateRotation(.25f) * Matrix3x2.CreateTranslation(90, -40));
+            var bookmarkView = ink.ViewTransform;
+            var bookmark = (Task)type.GetMethod("AddLocationAsync", binding).Invoke(workspace, [false]);
+            await AcceptEditor(frame.XamlRoot, "章节一");
+            await bookmark.WaitAsync(TimeSpan.FromSeconds(3));
+
+            var textEdit = (Task)type.GetMethod("EditTextAsync", binding).Invoke(workspace, [true, null]);
+            await AcceptEditor(frame.XamlRoot, "课堂便签\n第二行");
+            await textEdit.WaitAsync(TimeSpan.FromSeconds(3));
+            var note = ink.SelectedElements.OfType<BoardTextObject>().Single();
+            Check("sticky note is editable native text", note.Content == "课堂便签\n第二行" && note.BackgroundColor is not null && note.IsPresent);
+            var editNote = (Task)type.GetMethod("EditSelectionAsync", binding).Invoke(workspace, null);
+            await AcceptEditor(frame.XamlRoot, "修订便签");
+            await editNote.WaitAsync(TimeSpan.FromSeconds(3));
+            ink.Undo();
+            Check("editing a note is undoable", note.Content == "课堂便签\n第二行");
+            ink.Redo();
+            Check("redo restores edited note text", note.Content == "修订便签");
+
+            var formula = (Task)type.GetMethod("EditFormulaAsync", binding).Invoke(workspace, [null]);
+            await AcceptEditor(frame.XamlRoot, @"\frac{1}{2}");
+            await formula.WaitAsync(TimeSpan.FromSeconds(3));
+            Check("inserting a formula keeps editable LaTeX", ink.SelectedElements.OfType<BoardFormulaObject>().Single().Latex == @"\frac{1}{2}");
+            ink.SelectElement(note);
+            var artboard = (Task)type.GetMethod("AddLocationAsync", binding).Invoke(workspace, [true]);
+            await AcceptEditor(frame.XamlRoot, "课堂任务");
+            await artboard.WaitAsync(TimeSpan.FromSeconds(3));
+            var list = Descendants(nav.Pane).OfType<ListView>().Single();
+            Check("navigator shows named bookmarks and artboards", list.Items.Cast<ListViewItem>()
+                .Select(item => ((TextBlock)item.Content).Text).SequenceEqual(["书签 · 章节一", "区域 · 课堂任务"]));
+
+            var jump = type.GetMethod("JumpTo", binding);
+            ink.SetView(Matrix3x2.Identity);
+            jump.Invoke(workspace, [((ListViewItem)list.Items[0]).Tag]);
+            Check("jump restores saved zoom, rotation and camera center", EqualView(bookmarkView, ink.ViewTransform));
+            jump.Invoke(workspace, [((ListViewItem)list.Items[1]).Tag]);
+            Check("jump fits a selected object's artboard", Vector2.Distance(Vector2.Transform(note.Bounds.Center, ink.ViewTransform), ink.ViewCenter) < 1);
+            var savedView = ink.ViewTransform;
+            var export = type.GetMethod("ExportToAsync", binding);
+            string pngPath = Path.Combine(directory, "viewport.png");
+            Check("view exports to a PNG file", await (Task<bool>)export.Invoke(workspace, [pngPath, true, null, CancellationToken.None])
+                && File.ReadAllBytes(pngPath).Take(8).SequenceEqual(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }));
+            string regionPath = Path.Combine(directory, "region.png");
+            Check("artboard export has the expected cropped dimensions", await (Task<bool>)export.Invoke(workspace,
+                [regionPath, false, note.Bounds.Inflate(24), CancellationToken.None])
+                && System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(File.ReadAllBytes(regionPath).AsSpan(16, 4))
+                    == (int)Math.Ceiling(note.Bounds.Inflate(24).Width * 1.5f));
+
+            string path = Path.Combine(directory, "continuous.icboard");
+            var save = type.GetMethod("SaveToAsync", binding);
+            var open = type.GetMethod("SwitchAsync", binding);
             Check("save completes", await (Task<bool>)save.Invoke(workspace, [path]));
+            Check("the native title follows the saved document", frame.Header.Title == "continuous" && frame.Header.Subtitle == "无边画布");
             await (Task)open.Invoke(workspace, [false, null]);
             Check("new document resets camera, ink and history", workspace.Controller.Document.Count == 0 && workspace.Controller.ViewTransform == Matrix3x2.Identity
-                && workspace.Controller.History.UndoCount == 0);
+                && workspace.Controller.History.UndoCount == 0 && list.Items.Count == 0);
             await (Task)open.Invoke(workspace, [true, path]);
             var restored = workspace.Controller;
             Check("reopening restores the camera and editable world-space ink", restored.Document.Count == 1
                 && restored.Document.Strokes[0].Points[0].Position == position && restored.ViewTransform == savedView);
+            Check("reopening restores the sticky note and navigation items", list.Items.Count == 2
+                && restored.DrawingObjects.Any(item => item.Element is BoardTextObject { Content: "修订便签", BackgroundColor: not null }));
+            jump.Invoke(workspace, [((ListViewItem)list.Items[1]).Tag]);
+            Check("reopened artboard still frames its world-space content", EqualView(savedView, restored.ViewTransform));
             string multiPath = Path.Combine(directory, "multipage.icink");
             var multi = new BoardService();
             try
@@ -118,6 +195,7 @@ internal static class InfiniteBoardRegression
 
             await shell.ExecuteExtensionCommandAsync(shell.ExtensionCommands.Single(command => command.PluginId == "inkcanvas.infinite-board"));
             var dense = shell.OpenWindows.OfType<IInfiniteBoardWorkspace>().Single();
+            await Task.Delay(250);
             var denseSurface = Descendants(dense.Window.Content).OfType<InkSurface>().Single();
             var strokes = Enumerable.Range(0, 10_000).Select(index =>
             {
@@ -160,6 +238,7 @@ internal static class InfiniteBoardRegression
         catch (Exception error) { checks.Add(new { check = "infinite board exception", passed = false, error = error.ToString() }); }
         finally
         {
+            shell.Dispose();
             await File.WriteAllTextAsync(Path.Combine(directory, "infinite-board.json"), JsonSerializer.Serialize(checks, new JsonSerializerOptions { WriteIndented = true }));
             Application.Current.Exit();
         }
@@ -169,6 +248,37 @@ internal static class InfiniteBoardRegression
 
     private static TouchIconButton Find(DependencyObject root, string label) => Descendants(root).OfType<TouchIconButton>().Single(button => button.Label == label);
     private static void Invoke(TouchIconButton button) => ((IInvokeProvider)new ButtonAutomationPeer(button).GetPattern(PatternInterface.Invoke)).Invoke();
+    private static void ToggleTool(CommandBar commands, string label)
+    {
+        var tool = commands.PrimaryCommands.OfType<AppBarToggleButton>().Single(button => button.Label == label);
+        ((IToggleProvider)new ToggleButtonAutomationPeer(tool).GetPattern(PatternInterface.Toggle)).Toggle();
+    }
+
+    private static bool EqualView(Matrix3x2 expected, Matrix3x2 actual)
+        => Vector2.Distance(expected.Translation, actual.Translation) < .01f
+            && Math.Abs(expected.M11 - actual.M11) < .001f && Math.Abs(expected.M12 - actual.M12) < .001f;
+
+    private static async Task AcceptEditor(XamlRoot root, string text)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(4));
+        while (true)
+        {
+            var popup = VisualTreeHelper.GetOpenPopupsForXamlRoot(root)
+                .SelectMany(item => Descendants(item.Child)).ToArray();
+            var entry = popup.OfType<TextBox>().FirstOrDefault(item => item.Header as string is "名称" or "内容" or "LaTeX");
+            var ok = popup.OfType<Button>().FirstOrDefault(button => button.Content as string == "确定");
+            if (entry is not null && ok is not null)
+            {
+                if (entry.Text != text) entry.Text = text;
+                if (ok.IsEnabled && ok.IsLoaded)
+                {
+                    ((IInvokeProvider)new ButtonAutomationPeer(ok).GetPattern(PatternInterface.Invoke)).Invoke();
+                    return;
+                }
+            }
+            await Task.Delay(30, timeout.Token);
+        }
+    }
     private static IEnumerable<DependencyObject> Descendants(DependencyObject root)
     {
         yield return root;

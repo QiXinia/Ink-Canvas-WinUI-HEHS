@@ -16,7 +16,7 @@ if (Test-Path -LiteralPath $app) { throw 'Use a fresh release output directory s
 New-Item -ItemType Directory -Path $app -Force | Out-Null
 & dotnet publish $projectPath -c Release -p:Platform=x64 -m:1 -p:BuildInParallel=false -o $app --nologo
 if ($LASTEXITCODE -ne 0) { throw 'Application publish failed.' }
-$modules = @('InkCanvas.Modules.Library', 'InkCanvas.Modules.AiAssistant', 'InkCanvas.Modules.AnalyticGeometry', 'InkCanvas.Modules.Pdf', 'InkCanvas.Modules.ScreenTracking', 'InkCanvas.Modules.CloudSync', 'InkCanvas.Modules.Stylus', 'InkCanvas.Modules.InkLayers', 'InkCanvas.Modules.ShapeExpansion', 'InkCanvas.Modules.InfiniteBoard', 'InkCanvas.Modules.Mcp')
+$modules = @('InkCanvas.Modules.Library', 'InkCanvas.Modules.AiAssistant', 'InkCanvas.Modules.AnalyticGeometry', 'InkCanvas.Modules.Pdf', 'InkCanvas.Modules.ScreenTracking', 'InkCanvas.Modules.CloudSync', 'InkCanvas.Modules.Stylus', 'InkCanvas.Modules.InkLayers', 'InkCanvas.Modules.ShapeExpansion', 'InkCanvas.Modules.InfiniteBoard', 'InkCanvas.Modules.Mcp', 'InkCanvas.Modules.FloatingWindowInterceptor', 'InkCanvas.Modules.InteractionHints', 'InkCanvas.Modules.RenderHud', 'InkCanvas.Modules.ToolProfiles', 'InkCanvas.Modules.FormatCompatibility', 'InkCanvas.Modules.Visualizer')
 foreach ($module in $modules) {
     & (Join-Path $PSScriptRoot 'pack-extension.ps1') -Project (Join-Path $repoRoot ('src\' + $module + '\' + $module + '.csproj')) -Kind Module -OutputDirectory $outputRoot
     if ($LASTEXITCODE -ne 0) { throw ('Module publish failed ' + $module) }
@@ -38,7 +38,7 @@ New-Item -ItemType Directory -Path $runtimeTools -Force | Out-Null
 Copy-Item -LiteralPath (Join-Path $repoRoot 'tools\install-runtime.ps1') -Destination $runtimeTools
 Copy-Item -LiteralPath (Join-Path $runtimeTools 'install-runtime.ps1') -Destination $outputRoot
 $archive = Join-Path $outputRoot ('InkCanvas-WinUI3-' + $Version + '-win-x64.zip')
-Compress-Archive -LiteralPath $app -DestinationPath $archive
+[IO.Compression.ZipFile]::CreateFromDirectory($app, $archive, [IO.Compression.CompressionLevel]::SmallestSize, $true)
 & (Join-Path $PSScriptRoot 'build-msi.ps1') -PayloadDirectory $app -Version $Version -OutputDirectory $outputRoot
 $lines = Get-ChildItem -LiteralPath $outputRoot -File | Where-Object { $_.Extension -in @('.zip', '.msi') -or $_.Name -eq 'install-runtime.ps1' } | Sort-Object Name | ForEach-Object { (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant() + '  ' + $_.Name }
 [IO.File]::WriteAllLines((Join-Path $outputRoot 'SHA256SUMS.txt'), $lines, [Text.UTF8Encoding]::new($false))

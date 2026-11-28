@@ -9,4 +9,5 @@ public interface IMcpService
 {
     string PipeName { get; }
     Task RefreshAsync(CancellationToken cancellationToken = default);
+    Task StopAsync() => Task.CompletedTask;
 }

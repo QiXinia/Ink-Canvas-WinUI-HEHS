@@ -3,6 +3,8 @@ using System.Numerics;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
+using InkCanvas.Controls.Controls;
 using InkCanvas.Core.Ink;
 using InkCanvas.Host.Contracts;
 using InkCanvas.Ink;
@@ -229,9 +231,9 @@ public static class PdfDiagnostics
             Check("fit toggle switches width and full page", widthFitScale > window.Controller.ViewTransform.M11);
             await CheckToolbarAutoCollapseAsync(toolbar);
 
-            var vertical = FindVisual<ScrollBar>(window.Content, "PDF 垂直滚动条");
-            var horizontal = FindVisual<ScrollBar>(window.Content, "PDF 水平滚动条");
-            Check("document has visible native scroll bars on both axes", vertical.ActualWidth >= 20 && horizontal.ActualHeight >= 20
+            var vertical = FindVisual<InkCanvas.Controls.Controls.TouchScrollBar>(window.Content, "PDF 垂直滚动条");
+            var horizontal = FindVisual<InkCanvas.Controls.Controls.TouchScrollBar>(window.Content, "PDF 水平滚动条");
+            Check("document has 44 DIP scroll bar hit targets on both axes", vertical.ActualWidth >= 44 && horizontal.ActualHeight >= 44
                 && vertical.Maximum > 0 && horizontal.IsEnabled == (horizontal.Maximum > .01),
                 new { verticalWidth = vertical.ActualWidth, horizontalHeight = horizontal.ActualHeight, verticalRange = vertical.Maximum, horizontalRange = horizontal.Maximum });
             var body = ((Controls.Controls.WindowFrame)window.Content).Children.OfType<Grid>().Single();
@@ -275,6 +277,47 @@ public static class PdfDiagnostics
             horizontal.Value = horizontal.Maximum; await Task.Delay(100);
             Check("horizontal scrollbar pans a zoomed document without leaving page bounds", horizontal.Maximum > 0
                 && Math.Abs(DocumentPosition().X - (window.ViewportSize.X - navigationLayout.Width * MathF.Sqrt(window.Controller.ViewTransform.GetDeterminant()) - 16)) < 1);
+
+            window.Controller.Tool = InkTool.Pen;
+            await CheckTouchScrollbar(vertical, verticalAxis: true);
+            await CheckTouchScrollbar(horizontal, verticalAxis: false);
+
+            async Task CheckTouchScrollbar(TouchScrollBar bar, bool verticalAxis)
+            {
+                string axis = verticalAxis ? "vertical" : "horizontal";
+                bar.Value = 0;
+                await Task.Delay(150);
+                var before = DocumentPosition();
+                double startValue = bar.Value;
+                int page = window.PageIndex;
+                int inkCount = window.Controller.Document.Count;
+                bool held = false, cached = false;
+                // Use the rail edge, outside the centered visual thumb.
+                Vector2 start = verticalAxis ? new(6, 24) : new(24, 6);
+                Vector2 end = start + (verticalAxis ? new Vector2(0, 65) : new Vector2(65, 0));
+                var local = new Windows.Foundation.Point(start.X, start.Y);
+                var hostPoint = bar.TransformToVisual(null).TransformPoint(local);
+                Check(axis + " scrollbar rail is hit-testable outside the visual thumb",
+                    VisualTreeHelper.FindElementsInHostCoordinates(hostPoint, bar).Any());
+                bool injected = await TryViewportDrag(window, start, end, bar, touch: true, whileHeld: async () =>
+                {
+                    await Task.Delay(90);
+                    held = bar.IsAdjusting && window.PageIndex == page;
+                    cached = window.UsesNavigationPicture;
+                });
+                if (!injected)
+                {
+                    checks.Add(new { check = axis + " scrollbar touch injection unavailable", available = false,
+                        detail = "Windows did not deliver the synthetic touch sequence to this input desktop." });
+                    return;
+                }
+                var after = DocumentPosition();
+                Check(axis + " scrollbar accepts touch beside thumb and moves along its axis",
+                    held && cached && !bar.IsAdjusting && bar.Value > startValue + 10
+                    && (verticalAxis ? after.Y < before.Y - 10 : after.X < before.X - 10)
+                    && window.Controller.Document.Count == inkCount && !window.Controller.LiveStrokes.Any(),
+                    new { held, cached, startValue, bar.Value, before.X, before.Y, afterX = after.X, afterY = after.Y });
+            }
 
             await TouchNavigationAsync(InkTool.Pen, pinch: false);
             Check("two-finger page drag uses composition cache", window.UsesNavigationPicture);
@@ -359,6 +402,10 @@ public static class PdfDiagnostics
             window.Controller.Tool = InkTool.Pen;
             window.Controller.RecognizeShapes = false;
             var surface = window.AnnotationSurface;
+            float marginScale = (window.ViewportSize.X - 80) / workspaceFile.Pages[0].DipWidth;
+            window.Controller.ViewTransform = Matrix3x2.CreateScale(marginScale) * Matrix3x2.CreateTranslation(40, 16);
+            window.Controller.NotifyElementsChanged();
+            await Task.Delay(80);
             var pageRight = Vector2.Transform(new(workspaceFile.Pages[0].DipWidth, 180), window.Controller.ViewTransform);
             var local = new Vector2(Math.Min(window.ViewportSize.X - 12, pageRight.X + 18), pageRight.Y);
             var screen = surface.TransformToVisual(null).TransformPoint(new(local.X, local.Y));
@@ -521,7 +568,8 @@ public static class PdfDiagnostics
         finally
         {
             if (window is not null) { window.ForceClose(); await window.Cleanup; }
-            await File.WriteAllTextAsync(Path.Combine(directory, "pdf.json"), JsonSerializer.Serialize(checks, new JsonSerializerOptions { WriteIndented = true }));
+            await File.WriteAllTextAsync(Path.Combine(directory, "pdf.json"), JsonSerializer.Serialize(checks,
+                new JsonSerializerOptions { WriteIndented = true, NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals }));
         }
         void Check(string check, bool pass, object detail = null) => checks.Add(new { check, pass, detail });
 

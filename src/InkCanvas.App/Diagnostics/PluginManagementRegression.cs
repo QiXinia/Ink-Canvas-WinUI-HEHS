@@ -1,10 +1,18 @@
 using System.Reflection;
+using System.Numerics;
+using System.IO.Compression;
 using System.Text.Json;
 using InkCanvas.App.Services;
 using InkCanvas.App.Views;
 using InkCanvas.Controls.Controls;
 using InkCanvas.Core.Update;
+using InkCanvas.Core.Ink;
+using InkCanvas.Core.Selection;
+using InkCanvas.Core.Shapes;
 using InkCanvas.Extensions;
+using InkCanvas.Host.Contracts;
+using InkCanvas.Ink;
+using InkCanvas.Platform.Windows;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
@@ -31,6 +39,19 @@ internal static class PluginManagementRegression
         try
         {
             shell.Start(); shell.StartInClickThrough();
+            foreach (string id in new[] { "inkcanvas.floating-window-interceptor", "inkcanvas.interaction-hints", "inkcanvas.visualizer",
+                "inkcanvas.render-hud", "inkcanvas.format-compatibility", "inkcanvas.tool-profiles" })
+                Check("classroom module is running " + id, services.Modules.Status.Any(status => status.Id == id && status.State == ExtensionState.Running));
+            var format = services.Modules.GetExport<IBoardFormatExtension>();
+            Check("UInk is available from the shared open picker", format?.Extension == ".uink" && services.InkOpenExtensions().Contains(".uink"));
+            var visualizerCommand = shell.ExtensionCommands.Single(command => command.PluginId == "inkcanvas.visualizer");
+            await shell.ExecuteExtensionCommandAsync(visualizerCommand);
+            await Task.Delay(250);
+            var visualizer = shell.OpenWindows.SingleOrDefault(window => window.GetType().Name == "VisualizerWindow");
+            Check("video visualizer opens from the More menu", visualizer is not null &&
+                Descendants(visualizer.Content).OfType<Button>().Any(button => Equals(button.Content, "打开图片")));
+            visualizer?.Close();
+            await CheckCanvasIntegrationAsync();
             var updates = services.ExtensionUpdates;
             var releases = services.Modules.Status.Concat(services.Plugins.Status)
                 .Where(status => ExtensionFeed.Known.ContainsKey(status.Id))
@@ -112,6 +133,59 @@ internal static class PluginManagementRegression
         }
 
         void Check(string name, bool passed) => checks.Add(new { check = name, passed });
+        async Task CheckCanvasIntegrationAsync()
+        {
+            shell.ToggleBoard();
+            await Task.Delay(300);
+            var board = shell.OpenWindows.OfType<BoardWindow>().Single();
+            const BindingFlags privateFields = BindingFlags.Instance | BindingFlags.NonPublic;
+            var touchpad = typeof(BoardWindow).GetField("_touchpad", privateFields).GetValue(board);
+            Check("WinUI board initialized the native DirectManipulation viewport",
+                typeof(PrecisionTouchpad).GetField("_viewport", privateFields).GetValue(touchpad) is not null);
+            var controller = board.CurrentController;
+            controller.Tool = InkTool.Select;
+            var state = new
+            {
+                Axes = false, Grid = false,
+                Objects = new[] { new { Label = "A", Definition = "(0,0)", ShowSlider = false },
+                    new { Label = "u", Definition = "0", ShowSlider = true } }
+            };
+            using var stateBytes = new MemoryStream();
+            using (var gzip = new GZipStream(stateBytes, CompressionLevel.Fastest, leaveOpen: true))
+                JsonSerializer.Serialize(gzip, state);
+            string definition = "construction-v2:" + Convert.ToBase64String(stateBytes.ToArray());
+            var construction = ShapeGenerator.Stroke(new StrokeAttributes(), new(12, 12), new(87, 44));
+            construction.ShapeSource = new(Guid.NewGuid(), "inkcanvas.geometry-construction", definition);
+            construction.ObjectFrame = new SelectionFrame(new Rect(0, 0, 1000, 750), Matrix3x2.CreateScale(.5f));
+            controller.Document.Add(construction);
+            controller.Selection.Add(construction);
+            controller.ToggleShapeEditing();
+            var handles = controller.InlineShapeHandles;
+            Check($"inserted geometry exposes a free point and a slider (found {handles.Count})",
+                handles.Count == 2 && handles[1].TrackStart is not null);
+            if (handles.Count == 2)
+            {
+                var originalHandle = handles[0].Position;
+                var initial = Vector2.Transform(originalHandle, controller.ViewTransform);
+                var start = new OverlayPointer(391, initial.X, initial.Y, .5f, 0, 0, OverlayPointerKind.Mouse, 100);
+                controller.OnPointerDown(start);
+                controller.OnPointerMove(start with { X = initial.X + 32, TimeMs = 132 });
+                for (int i = 0; i < 50 && controller.InlineShapeHandles[0].Position == originalHandle; i++) await Task.Delay(10);
+                Check("drag preview updates the handle and stays out of the persisted geometry",
+                    controller.InlineShapeHandles[0].Position != originalHandle && ReferenceEquals(controller.Document.Strokes.Single(), construction));
+                controller.OnPointerUp(start with { X = initial.X + 40, TimeMs = 155 });
+                for (int i = 0; i < 65 && controller.HasActiveInteraction; i++) await Task.Delay(10);
+                var committed = controller.Document.Strokes.First();
+                Check("geometry drag commits an updated construction in one step",
+                    !ReferenceEquals(committed, construction) && controller.History.UndoCount == 1 &&
+                    committed.ShapeSource.Definition != definition);
+                controller.Undo();
+                Check("undo restores the original geometry", ReferenceEquals(controller.Document.Strokes.Single(), construction));
+            }
+            controller.ClearSelection();
+            controller.Document.ReplaceAll([]);
+            shell.ToggleBoard();
+        }
         ExtensionRelease Release(string id, string version)
         {
             var metadata = ExtensionFeed.Known[id];

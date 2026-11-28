@@ -68,6 +68,25 @@ public sealed class EditableShapeTests
     }
 
     [Fact]
+    public void ShiftSnapsLinePreviewAndCommitOnRotatedCanvas()
+    {
+        using var controller = new InkController { Tool = InkTool.Shape, ShapeKind = ShapeKind.Line };
+        var view = Matrix3x2.CreateScale(1.5f) * Matrix3x2.CreateRotation(.63f) * Matrix3x2.CreateTranslation(70, 35);
+        controller.ViewTransform = view;
+        Vector2 start = new(100, 125), end = new(250, 205);
+        var drag = Pointer(end) with { Shift = true };
+        controller.OnPointerDown(Pointer(start));
+        controller.OnPointerMove(drag);
+        var preview = Assert.Single(controller.ShapePreview);
+        controller.OnPointerUp(drag);
+        var committed = Assert.Single(controller.Document.Strokes);
+        Close(preview.Points[^1].Position, committed.Points[^1].Position);
+        Vector2 delta = Vector2.Transform(committed.Points[^1].Position, view) - start;
+        Assert.Equal(delta.X, delta.Y, 3);
+        Assert.Equal(Vector2.Distance(start, end), delta.Length(), 3);
+    }
+
+    [Fact]
     public void ControlDragRespectsRotationZoomAndOneUndoPerGesture()
     {
         using var c = new InkController { Tool = InkTool.Select };

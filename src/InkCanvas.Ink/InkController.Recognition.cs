@@ -251,12 +251,11 @@ public sealed partial class InkController
             var attrs = stroke.Attributes.Clone(); attrs.TaperKind = TaperKind.None;
             held = new(result, sources, stroke.Points[^1].Position, attrs, GenerateRecognized(result, attrs));
         }
-        if (held is null && !endpointHeld && !stroke.Attributes.IsHighlighter)
+        if (held is null && !endpointHeld && !stroke.Attributes.IsHighlighter && RecognitionOptions.RecognizeRoundShapes)
         {
             // Preserve the existing immediate recognition of closed round shapes.
-            var round = ShapeRecognizer.Recognize(committed);
-            bool enabled = RecognitionOptions.RecognizeRoundShapes && round.Shape is RecognizedShape.Circle or RecognizedShape.Ellipse;
-            if (enabled && FindComplexPolygon(stroke) is not { Length: >= 4 })
+            var round = ShapeRecognizer.RecognizeRound(committed);
+            if (round.Shape is RecognizedShape.Circle or RecognizedShape.Ellipse && FindComplexPolygon(stroke) is not { Length: >= 4 })
             {
                 var attrs = stroke.Attributes.Clone(); attrs.TaperKind = TaperKind.None;
                 held = new(round, committed, stroke.Points[^1].Position, attrs, GenerateRecognized(round, attrs));

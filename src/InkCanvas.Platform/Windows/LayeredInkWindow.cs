@@ -1,5 +1,6 @@
 using InkCanvas.Platform.Interop;
 using InkCanvas.Platform.System;
+using InkCanvas.Core.Input;
 using System.Runtime.InteropServices;
 
 namespace InkCanvas.Platform.Windows;
@@ -19,6 +20,7 @@ public readonly record struct OverlayPointer(
     bool Control = false)
 {
     public long InputSurface { get; init; }
+    public TouchCalibrationDisplay TouchDisplay { get; init; }
     public bool HasPressure { get; init; }
     public float TiltX { get; init; }
     public float TiltY { get; init; }
@@ -27,6 +29,7 @@ public readonly record struct OverlayPointer(
     public bool SecondaryBarrelButton { get; init; }
     public bool Inverted { get; init; }
     public bool EraserButton { get; init; }
+    public global::Windows.Devices.Input.PenDevice PenDevice { get; init; }
 }
 
 /// <summary>
@@ -56,6 +59,9 @@ public sealed class LayeredInkWindow : IDisposable
     // Keep the delegate alive for the lifetime of the window; the native side holds a raw pointer.
     private readonly WndProcDelegate _wndProc;
     private IntPtr _hwnd;
+    private IntPtr _passiveInk;
+    private ScreenRect _passiveBounds;
+    private bool _passiveNeedsPresent;
     private IntPtr _memDc;
     private IntPtr _dib;
     private IntPtr _oldBitmap;
@@ -69,6 +75,7 @@ public sealed class LayeredInkWindow : IDisposable
     private OverlayPointer? _fallbackMouse;
     private bool _trackingMouseLeave;
     private ScreenRect[] _inputAreas;
+    private ScreenRect[] _inputExclusions = [];
     private readonly Dictionary<(IntPtr Device, uint Contact), uint> _legacyContacts = new();
     private uint _nextLegacyId = 0x10000;
     private ScreenInfo[] _screens = ScreenService.All().ToArray();
@@ -287,10 +294,12 @@ public sealed class LayeredInkWindow : IDisposable
     public bool Topmost
     {
         get => NativeMethods.HasExStyle(_hwnd, NativeMethods.WS_EX_TOPMOST);
-        set => NativeMethods.SetWindowPos(_hwnd,
-            value ? NativeMethods.HWND_TOPMOST : NativeMethods.HWND_NOTOPMOST,
-            0, 0, 0, 0,
-            NativeMethods.SWP_NOMOVE | NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOACTIVATE);
+        set
+        {
+            uint flags = NativeMethods.SWP_NOMOVE | NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOACTIVATE;
+            NativeMethods.SetWindowPos(_hwnd, value ? NativeMethods.HWND_TOPMOST : NativeMethods.HWND_NOTOPMOST, 0, 0, 0, 0, flags);
+            if (_passiveInk != IntPtr.Zero) NativeMethods.SetWindowPos(_passiveInk, _hwnd, 0, 0, 0, 0, flags);
+        }
     }
 
     /// <summary>Repair ordering only when the presentation has moved above the ink surface.</summary>
@@ -346,15 +355,32 @@ public sealed class LayeredInkWindow : IDisposable
     {
         var updated = areas?.ToArray();
         if (!force && (_inputAreas is null && updated is null || _inputAreas is not null && updated is not null && _inputAreas.SequenceEqual(updated))) return;
+        ApplyInputRegion(updated, _inputExclusions);
+        _inputAreas = updated;
+    }
+
+    public void SetInputExclusions(ScreenRect[] exclusions)
+    {
+        if (_inputExclusions.AsSpan().SequenceEqual(exclusions)) return;
+        ApplyInputRegion(_inputAreas, exclusions);
+        _inputExclusions = exclusions;
+    }
+
+    private void ApplyInputRegion(ScreenRect[] areas, ScreenRect[] exclusions)
+    {
         CancelInput();
         IntPtr region = IntPtr.Zero;
-        if (updated is not null)
+        if (areas is not null || exclusions.Length > 0)
         {
-            region = CreateRectRgn(0, 0, 0, 0);
-            foreach (var area in updated)
+            region = areas is null ? CreateRectRgn(0, 0, Width, Height) : CreateRectRgn(0, 0, 0, 0);
+            if (areas is not null)
+                foreach (var area in areas) Apply(area, 2);
+            foreach (var exclusion in exclusions) Apply(exclusion, 4);
+
+            void Apply(ScreenRect area, int operation)
             {
                 var part = CreateRectRgn(area.X - X, area.Y - Y, area.X + area.Width - X, area.Y + area.Height - Y);
-                CombineRgn(region, region, part, 2 /* RGN_OR */);
+                CombineRgn(region, region, part, operation);
                 NativeMethods.DeleteObject(part);
             }
         }
@@ -363,11 +389,79 @@ public sealed class LayeredInkWindow : IDisposable
             if (region != IntPtr.Zero) NativeMethods.DeleteObject(region);
             throw new InvalidOperationException("无法设置书写显示器范围。");
         }
-        _inputAreas = updated;
+        ApplyPassiveInkRegion(areas, exclusions);
     }
 
-    public bool AllowsInput(float screenX, float screenY) => _inputAreas is null || _inputAreas.Any(area =>
-        screenX >= area.X && screenY >= area.Y && screenX < area.X + area.Width && screenY < area.Y + area.Height);
+    private void ApplyPassiveInkRegion(ScreenRect[] areas, ScreenRect[] exclusions)
+    {
+        if (exclusions.Length == 0)
+        {
+            DestroyPassiveInk();
+            return;
+        }
+        var pieces = new List<ScreenRect>();
+        foreach (var exclusion in exclusions)
+        {
+            if (areas is null) Add(new(X, Y, Width, Height), exclusion);
+            else foreach (var area in areas) Add(area, exclusion);
+        }
+        if (pieces.Count == 0) { DestroyPassiveInk(); return; }
+        int left = pieces.Min(piece => piece.X), top = pieces.Min(piece => piece.Y);
+        int right = pieces.Max(piece => piece.X + piece.Width), bottom = pieces.Max(piece => piece.Y + piece.Height);
+        _passiveBounds = new(left, top, right - left, bottom - top);
+        if (_passiveInk == IntPtr.Zero)
+        {
+            int styles = NativeMethods.WS_EX_LAYERED | NativeMethods.WS_EX_TRANSPARENT
+                | NativeMethods.WS_EX_TOOLWINDOW | NativeMethods.WS_EX_NOACTIVATE;
+            _passiveInk = NativeMethods.CreateWindowExW(styles, "Static", "Ink Canvas Presentation Ink", NativeMethods.WS_POPUP,
+                left, top, right - left, bottom - top, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+            if (_passiveInk == IntPtr.Zero) return;
+        }
+        var clip = CreateRectRgn(0, 0, 0, 0);
+        foreach (var piece in pieces)
+        {
+            var part = CreateRectRgn(piece.X - left, piece.Y - top, piece.X + piece.Width - left, piece.Y + piece.Height - top);
+            CombineRgn(clip, clip, part, 2);
+            NativeMethods.DeleteObject(part);
+        }
+        if (SetWindowRgn(_passiveInk, clip, true) == 0)
+        {
+            NativeMethods.DeleteObject(clip);
+            DestroyPassiveInk();
+            return;
+        }
+        NativeMethods.SetWindowPos(_passiveInk, _hwnd, left, top, right - left, bottom - top, NativeMethods.SWP_NOACTIVATE);
+        _passiveNeedsPresent = true;
+        if (IsVisible && _bits != IntPtr.Zero) PresentPassiveInk(null);
+
+        void Add(ScreenRect area, ScreenRect exclusion)
+        {
+            int x = Math.Max(X, Math.Max(area.X, exclusion.X));
+            int y = Math.Max(Y, Math.Max(area.Y, exclusion.Y));
+            int r = Math.Min(X + Width, Math.Min(area.X + area.Width, exclusion.X + exclusion.Width));
+            int b = Math.Min(Y + Height, Math.Min(area.Y + area.Height, exclusion.Y + exclusion.Height));
+            if (r > x && b > y) pieces.Add(new(x, y, r - x, b - y));
+        }
+    }
+
+    private void DestroyPassiveInk()
+    {
+        if (_passiveInk == IntPtr.Zero) return;
+        NativeMethods.DestroyWindow(_passiveInk);
+        _passiveInk = IntPtr.Zero;
+    }
+
+    public bool AllowsInput(float screenX, float screenY)
+    {
+        foreach (var area in _inputExclusions)
+            if (Contains(area)) return false;
+        if (_inputAreas is null) return true;
+        foreach (var area in _inputAreas)
+            if (Contains(area)) return true;
+        return false;
+        bool Contains(ScreenRect area) => screenX >= area.X && screenY >= area.Y
+            && screenX < area.X + area.Width && screenY < area.Y + area.Height;
+    }
 
     /// <summary>Resize the physical viewport while retaining its coordinate scale for existing ink.</summary>
     public void SetBounds(int x, int y, int width, int height)
@@ -378,7 +472,7 @@ public sealed class LayeredInkWindow : IDisposable
         CancelInput();
         if (_dib != IntPtr.Zero) CreatePixelBuffer(width, height);
         X = x; Y = y; Width = width; Height = height;
-        if (_inputAreas is not null) SetInputAreas(_inputAreas, force: true);
+        if (_inputAreas is not null || _inputExclusions.Length != 0) SetInputAreas(_inputAreas, force: true);
         NativeMethods.SetWindowPos(_hwnd, IntPtr.Zero, x, y, width, height,
             NativeMethods.SWP_NOACTIVATE | 0x0004 /* SWP_NOZORDER */);
     }
@@ -395,6 +489,7 @@ public sealed class LayeredInkWindow : IDisposable
     {
         if (!IsVisible) return;
         NativeMethods.ShowWindow(_hwnd, NativeMethods.SW_HIDE);
+        if (_passiveInk != IntPtr.Zero) NativeMethods.ShowWindow(_passiveInk, NativeMethods.SW_HIDE);
         IsVisible = false;
     }
 
@@ -421,7 +516,7 @@ public sealed class LayeredInkWindow : IDisposable
                 Flags = NativeMethods.ULW_ALPHA | NativeMethods.ULW_EX_NORESIZE, Dirty = &rect,
             };
             if (NativeMethods.UpdateLayeredWindowIndirect(_hwnd, in info))
-                return (long)(rect.Right - rect.Left) * (rect.Bottom - rect.Top) * 4;
+                return (long)(rect.Right - rect.Left) * (rect.Bottom - rect.Top) * 4 + PresentPassiveInk(rect);
         }
 
         // Initialize or resize the native surface, also covering systems that reject partial copies.
@@ -429,7 +524,39 @@ public sealed class LayeredInkWindow : IDisposable
             ref blend, NativeMethods.ULW_ALPHA)) return 0;
         _needsFullPresent = false;
         if (!IsVisible) Show();
-        return (long)Width * Height * 4;
+        return (long)Width * Height * 4 + PresentPassiveInk(null);
+    }
+
+    // A passive layered window draws the same pixels inside each video hole and lets
+    // Windows hand the original click to PowerPoint. It shares the primary DIB.
+    private unsafe long PresentPassiveInk(NativeMethods.RECT? damage)
+    {
+        if (_passiveInk == IntPtr.Zero) return 0;
+        var bounds = _passiveBounds;
+        int x = bounds.X - X, y = bounds.Y - Y;
+        var src = new NativeMethods.POINT { X = x, Y = y };
+        var size = new NativeMethods.SIZE { cx = bounds.Width, cy = bounds.Height };
+        var blend = new NativeMethods.BLENDFUNCTION { SourceConstantAlpha = 255, AlphaFormat = 1 };
+        if (!_passiveNeedsPresent && damage is { } changed)
+        {
+            var rect = new NativeMethods.RECT { Left = Math.Max(0, changed.Left - x), Right = Math.Min(bounds.Width, changed.Right - x),
+                Top = Math.Max(0, changed.Top - y), Bottom = Math.Min(bounds.Height, changed.Bottom - y) };
+            if (rect.Right <= rect.Left || rect.Bottom <= rect.Top) return 0;
+            var info = new NativeMethods.UPDATELAYEREDWINDOWINFO
+            {
+                Size = (uint)sizeof(NativeMethods.UPDATELAYEREDWINDOWINFO), DestinationDc = _screenDc,
+                WindowSize = &size, SourceDc = _memDc, Source = &src, Blend = &blend,
+                Flags = NativeMethods.ULW_ALPHA | NativeMethods.ULW_EX_NORESIZE, Dirty = &rect,
+            };
+            if (NativeMethods.UpdateLayeredWindowIndirect(_passiveInk, in info))
+                return (long)(rect.Right - rect.Left) * (rect.Bottom - rect.Top) * 4;
+        }
+        var dst = new NativeMethods.POINT { X = bounds.X, Y = bounds.Y };
+        if (!NativeMethods.UpdateLayeredWindow(_passiveInk, _screenDc, ref dst, ref size, _memDc, ref src, 0,
+                ref blend, NativeMethods.ULW_ALPHA)) return 0;
+        NativeMethods.ShowWindow(_passiveInk, NativeMethods.SW_SHOWNOACTIVATE);
+        _passiveNeedsPresent = false;
+        return (long)bounds.Width * bounds.Height * 4;
     }
 
     // Latency contract: pointer messages are handled synchronously on the UI thread — Raise
@@ -646,6 +773,7 @@ public sealed class LayeredInkWindow : IDisposable
                     {
                         ContactWidth = (float)((touch.rcContact.Right - touch.rcContact.Left) / screen.DpiScale),
                         ContactHeight = (float)((touch.rcContact.Bottom - touch.rcContact.Top) / screen.DpiScale),
+                        TouchDisplay = screen.TouchCalibrationDisplay,
                     };
                     PointerMove?.Invoke(point);
                 }
@@ -731,6 +859,7 @@ public sealed class LayeredInkWindow : IDisposable
         sample = new OverlayPointer(id, (pt.X - X) / DpiScale, (pt.Y - Y) / DpiScale,
             pressure, cw, ch, kind, info.dwTime, NativeMethods.GetKeyState(0x10) < 0, NativeMethods.GetKeyState(0x11) < 0)
             { InputSurface = screen.Handle.ToInt64(), HasPressure = hasPressure, TiltX = tiltX, TiltY = tiltY,
+                TouchDisplay = kind == OverlayPointerKind.Touch ? screen.TouchCalibrationDisplay : default,
                 BarrelButton = barrel, SecondaryBarrelButton = (info.pointerFlags & 0x0040) != 0,
                 Inverted = inverted, EraserButton = eraser };
         return true;
@@ -751,7 +880,7 @@ public sealed class LayeredInkWindow : IDisposable
         var screen = ScreenAt(x, y);
         var sample = new OverlayPointer(id, (x - X) / DpiScale, (y - Y) / DpiScale, .5f,
             (float)(contact.Width / 100d / screen.DpiScale), (float)(contact.Height / 100d / screen.DpiScale),
-            OverlayPointerKind.Touch, contact.Time) { InputSurface = screen.Handle.ToInt64() };
+            OverlayPointerKind.Touch, contact.Time) { InputSurface = screen.Handle.ToInt64(), TouchDisplay = screen.TouchCalibrationDisplay };
         if (!down && _activePointers.TryGetValue(id, out var previous)) sample = sample with { InputSurface = previous.InputSurface };
         if (up || !AllowsInput(x, y))
         {
@@ -779,6 +908,7 @@ public sealed class LayeredInkWindow : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        DestroyPassiveInk();
         if (_memDc != IntPtr.Zero)
         {
             NativeMethods.SelectObject(_memDc, _oldBitmap);

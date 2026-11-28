@@ -1,5 +1,6 @@
 using System.Numerics;
 using System.Text.Json;
+using InkCanvas.Core.Input;
 using InkCanvas.Core.Ink;
 using InkCanvas.Core.Recognition;
 using InkCanvas.Core.Settings;
@@ -145,6 +146,58 @@ public sealed class HardwareAndHoldTests
         ink.OnPointerDown(contact with { ContactWidth = 80, ContactHeight = 80 });
         Assert.Equal(15, ink.EraserPreviewRadius);
         ink.OnPointerUp(contact);
+    }
+
+    [Fact]
+    public void InfraredPalmIgnoresSingleSpikesAndShrinksOnlyAfterRepeatedSamples()
+    {
+        using var ink = new InkController { RecognizeShapes = false, MultiTouchEnabled = true };
+        ink.Palm.FilterContactNoise = true;
+        ink.Palm.Advanced = new AdvancedSettings { IsSpecialScreen = true, TouchMultiplier = 1 };
+        var finger = Pointer(100, 100, 1, OverlayPointerKind.Touch) with { TimeMs = 100, ContactWidth = 6, ContactHeight = 6 };
+        var palm = finger with { ContactWidth = 100, ContactHeight = 100 };
+        ink.OnPointerDown(finger);
+        ink.OnPointerMove(palm with { TimeMs = 116 });
+        ink.OnPointerMove(finger with { TimeMs = 132 });
+        Assert.Single(ink.LiveStrokes);
+        ink.OnPointerMove(palm with { TimeMs = 148 });
+        ink.OnPointerMove(palm with { TimeMs = 164 });
+        Assert.Empty(ink.LiveStrokes);
+        float radius = ink.EraserPreviewRadius;
+        ink.OnPointerMove(palm with { TimeMs = 180, ContactWidth = 340, ContactHeight = 340 });
+        Assert.Equal(radius, ink.EraserPreviewRadius);
+        var smaller = palm with { ContactWidth = 82, ContactHeight = 82 };
+        ink.OnPointerMove(smaller with { TimeMs = 260 });
+        ink.OnPointerMove(smaller with { TimeMs = 276 });
+        Assert.InRange(ink.EraserPreviewRadius, 32.8f, radius - 1);
+        ink.OnPointerCanceled(smaller with { TimeMs = 300 });
+        Assert.Empty(ink.Palm.ActivePalms);
+    }
+
+    [Fact]
+    public void TouchCalibrationRequiresSeparatedSamplesAndMatchesDisplayScaleAndMode()
+    {
+        Assert.Equal(0, TouchCalibration.FindThreshold([7, 8, 10], [10, 14, 15]));
+        double threshold = TouchCalibration.FindThreshold([7, 8, 10], [30, 34, 29]);
+        Assert.Equal(19.5, threshold);
+        var display = new TouchCalibrationDisplay("IR", 1920, 1080, 1.25);
+        var palm = new InkCanvas.Platform.Input.PalmRejector
+        {
+            FilterContactNoise = true,
+            Advanced = new AdvancedSettings
+            {
+                IsSpecialScreen = true,
+                NibModeBoundsWidth = 30,
+                TouchCalibrations = [new(display, false, false, threshold)]
+            }
+        };
+        var touch = Pointer(100, 100, 1, OverlayPointerKind.Touch) with { ContactWidth = 27, ContactHeight = 27, TouchDisplay = display };
+        Assert.Equal(TouchIntent.EraseByPoint, palm.ClassifyPalm(touch).Intent);
+        Assert.Equal(TouchIntent.Draw, palm.ClassifyPalm(touch with { TouchDisplay = display with { DpiScale = 1 } }).Intent);
+        Assert.Equal(TouchIntent.Draw, palm.ClassifyPalm(touch with { TouchDisplay = display with { Device = "Other" } }).Intent);
+        Assert.Equal(TouchIntent.Draw, palm.ClassifyPalm(touch with { ContactHeight = 0 }).Intent);
+        palm.NibMode = true;
+        Assert.Equal(TouchIntent.Draw, palm.ClassifyPalm(touch).Intent);
     }
 
     [Fact]

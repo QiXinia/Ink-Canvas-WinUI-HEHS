@@ -7,6 +7,7 @@
   <ItemGroup>
     <ProjectReference Include="..\InkCanvas.Extensibility\InkCanvas.Extensibility.csproj" />
     <ProjectReference Include="..\InkCanvas.Ink\InkCanvas.Ink.csproj" />
+    <ProjectReference Include="..\InkCanvas.Host.Contracts\InkCanvas.Host.Contracts.csproj" />
     <Content Include="module.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

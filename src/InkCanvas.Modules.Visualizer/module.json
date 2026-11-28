@@ -1,0 +1,8 @@
+{
+  "Id": "inkcanvas.visualizer",
+  "Name": "视频展台",
+  "Version": "1.0.0",
+  "ApiVersion": 1,
+  "EntryAssembly": "InkCanvas.Modules.Visualizer.dll",
+  "EntryType": "InkCanvas.Modules.Visualizer.VisualizerModule"
+}

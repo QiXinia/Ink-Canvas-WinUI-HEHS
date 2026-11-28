@@ -68,6 +68,7 @@ public sealed partial class ShellController : IShellActions, IDisposable
 
     private FloatingBarWindow _bar;
     private SelectionToolbarWindow _selectionToolbar;
+    private bool _selectionToolbarOpening;
     private bool _selectionToolbarCollapsed;
     private BoardWindow _board;
     private BoardWindow _cachedBoard;
@@ -94,8 +95,10 @@ public sealed partial class ShellController : IShellActions, IDisposable
     private bool? _manualFoldOverride;
     private bool _exiting;
     private bool _exitPromptOpen;
-    private bool _paletteHighlighter;
+    private readonly PenPaletteWindow[] _cachedPenPalettes = new PenPaletteWindow[2];
+    private ShapePickerWindow _cachedShapePicker;
     private bool _disposed;
+    private readonly HashSet<Window> _ownedWindows = new();
     private InkController _boundBoardController;
     private IReadOnlyList<ScreenInfo> _screens = Array.Empty<ScreenInfo>();
     private bool _displayRefreshPending;
@@ -182,6 +185,8 @@ public sealed partial class ShellController : IShellActions, IDisposable
 
     private void NotifyWindowOpened(Window w)
     {
+        _ownedWindows.Add(w);
+        w.Closed += (_, _) => _ownedWindows.Remove(w);
         w.Activated += (_, _) => RefreshShortcutRegistration();
         if (w.Content is FrameworkElement root)
             root.GotFocus += (_, _) => RefreshShortcutRegistration();
@@ -307,6 +312,12 @@ public sealed partial class ShellController : IShellActions, IDisposable
     public void Start()
     {
         _bar = new FloatingBarWindow();
+        _bar.AppWindow.Closing += (sender, args) =>
+        {
+            if (_exiting || _disposed) return;
+            args.Cancel = true;
+            Exit();
+        };
         NotifyWindowOpened(_bar);
         _bar.Bar.Settings = Services.Settings;
         _bar.Bar.SelectionExtension = (controller, theme) =>
@@ -339,7 +350,7 @@ public sealed partial class ShellController : IShellActions, IDisposable
         Overlay.RegisterHotkeys(
             undo: () => ActiveController.Undo(),
             redo: () => ActiveController.Redo(),
-            toggleEraser: () => { ActiveController.Tool = InkTool.Eraser; _bar.Bar.RefreshSelection(); },
+            toggleEraser: () => ActiveController.Tool = InkTool.Eraser,
             clear: () => ClearCanvas(),
             togglePassThrough: ToggleClickThrough,
             toggleBoard: ToggleBoard,
@@ -348,12 +359,8 @@ public sealed partial class ShellController : IShellActions, IDisposable
             pptExit: () => { if (_lastSlideShowState) PptExit(); },
             screenshot: () => _ = ScreenshotAsync(),
             fold: ToggleFold,
-            select: () => { if (_board is not null) _board.SelectOrSelectAll(); else ActiveController.Tool = InkTool.Select; _bar.Bar.RefreshSelection(); },
-            line: () =>
-            {
-                ActiveController.SelectShape(Core.Shapes.ShapeKind.Line);
-                _bar?.Bar.RefreshSelection();
-            },
+            select: () => { if (_board is not null) _board.SelectOrSelectAll(); else ActiveController.Tool = InkTool.Select; },
+            line: () => ActiveController.SelectShape(Core.Shapes.ShapeKind.Line),
             draw: () =>
             {
                 bool active = ActiveController.Tool == InkTool.Pen && (DocumentActive || _board is not null || !Overlay.ClickThrough);
@@ -371,7 +378,6 @@ public sealed partial class ShellController : IShellActions, IDisposable
         StartShortcutTracking();
         _pollTimer.Start();
 
-        // Delete-selection changes the button count; FloatingBar raises LayoutChanged for this.
         Services.OverlayInk.SlideFlipRequested += next => { if (next) PptNext(); else PptPrevious(); };
         Services.OverlayInk.ToolChanged += OnControllerToolChanged;
 
@@ -403,9 +409,16 @@ public sealed partial class ShellController : IShellActions, IDisposable
     {
         if (_disposed || _exiting) return;
         var ink = Services.OverlayInk;
-        if (_selectionToolbar is null && DesktopSelectionAvailable && ink.HasSelection && ink.Playback is null
-            && !ink.IsRegionSelecting && !ink.IsRotatingSelection)
+        if (_selectionToolbar is not null)
         {
+            if (ink.HasSelection || _selectionToolbar.IsShown) _selectionToolbar.QueueUpdate();
+            return;
+        }
+        if (_selectionToolbarOpening || !CanOpen()) return;
+        _selectionToolbarOpening = _dispatcher.TryEnqueue(DispatcherQueuePriority.Low, () =>
+        {
+            _selectionToolbarOpening = false;
+            if (_disposed || _exiting || !CanOpen()) return;
             var toolbar = new SelectionToolbarWindow(this);
             _selectionToolbar = toolbar;
             if (_selectionToolbarCollapsed) toolbar.Toolbar.ToggleCollapsed();
@@ -415,8 +428,11 @@ public sealed partial class ShellController : IShellActions, IDisposable
                 if (ReferenceEquals(_selectionToolbar, toolbar)) _selectionToolbar = null;
             };
             NotifyWindowOpened(toolbar);
-        }
-        if (ink.HasSelection || _selectionToolbar?.IsShown == true) _selectionToolbar?.QueueUpdate();
+            toolbar.QueueUpdate();
+        });
+
+        bool CanOpen() => DesktopSelectionAvailable && ink.HasSelection && ink.Playback is null
+            && !ink.IsRegionSelecting && !ink.IsRotatingSelection;
     }
 
     internal bool DesktopSelectionAvailable => _board is null && !DocumentActive && !_exiting && !Overlay.ClickThrough
@@ -444,10 +460,14 @@ public sealed partial class ShellController : IShellActions, IDisposable
     /// <summary>Auto-revert to pen changes Tool outside bar clicks; keep the bar selection in sync.</summary>
     private void OnControllerToolChanged()
     {
-        RefreshShortcutRegistration();
+        QueueShortcutRegistrationRefresh();
         if (DocumentActive && ActiveController.Tool == InkTool.Pan) OptionPopupCoordinator.DismissUnpinned();
-        if (_bar is not null) _bar.Bar.ClickThroughActive = DocumentActive ? ActiveController.Tool == InkTool.Pan : Overlay.ClickThrough;
-        _bar?.Bar.RefreshSelection();
+        bool clickThrough = DocumentActive ? ActiveController.Tool == InkTool.Pan : Overlay.ClickThrough;
+        if (_bar is not null && _bar.Bar.ClickThroughActive != clickThrough)
+        {
+            _bar.Bar.ClickThroughActive = clickThrough;
+            _bar.Bar.RefreshSelection();
+        }
         QueueDesktopSelection();
     }
 
@@ -651,9 +671,7 @@ public sealed partial class ShellController : IShellActions, IDisposable
         if (Environment.TickCount64 - _lastDisplayCheck >= 1000) RefreshDisplays();
         RefreshPresentation();
 
-        // Always evaluate auto-fold so disabling its settings also unfolds a bar that was
-        // previously folded automatically.
-        if (_documentWorkspace is null) ApplyAutoFold();
+        PollAutoFold();
         RaiseChromeAboveOverlay();
         RefreshShortcutRegistration();
     }
@@ -707,6 +725,7 @@ public sealed partial class ShellController : IShellActions, IDisposable
                 {
                     if (isShow) _bar?.SetPresentationMode(true, current.WindowHandle, current.IsWindowedShow);
                     _lastSlideShowState = isShow;
+                    QueueAutoFoldRefresh();
                     Services.PresentationActive = isShow;
                     Services.ApplySettings();
                     _bar?.Bar.SetPptModeVisible(isShow);
@@ -749,6 +768,7 @@ public sealed partial class ShellController : IShellActions, IDisposable
                 if (_lastSlideShowState)
                 {
                     _lastSlideShowState = false;
+                    QueueAutoFoldRefresh();
                     Services.PresentationActive = false;
                     Services.ApplySettings();
                     _bar?.Bar.SetPptModeVisible(false);
@@ -845,6 +865,7 @@ public sealed partial class ShellController : IShellActions, IDisposable
 
     private void UpdatePptNavigation(PptSnapshot snapshot)
     {
+        UpdatePptVideoRegions(snapshot, NativeMethods.GetForegroundWindow());
         NotifyAiSlideChange(snapshot);
 
         bool inShow = snapshot?.IsSlideShowRunning == true;
@@ -896,12 +917,56 @@ public sealed partial class ShellController : IShellActions, IDisposable
         _pptPreviewSource = null;
     }
 
+    private nint _autoFoldWindow;
+    private uint _autoFoldProcessId;
+    private string _autoFoldProcess = "";
+    private bool _autoFoldRefreshQueued;
+    private bool _autoFoldLegacyRuleActive;
+
+    private void QueueAutoFoldRefresh()
+    {
+        if (_disposed || _exiting || _autoFoldRefreshQueued) return;
+        _autoFoldRefreshQueued = true;
+        if (!_dispatcher.TryEnqueue(() =>
+        {
+            _autoFoldRefreshQueued = false;
+            ApplyAutoFold();
+        })) _autoFoldRefreshQueued = false;
+    }
+
+    private void PollAutoFold()
+    {
+        var settings = Services.Settings.Automation;
+        if (_documentWorkspace is null && (_autoFoldLegacyRuleActive || settings.IsAutoFoldInOldZyBoard
+            || Core.Settings.AutomationPolicy.HasForegroundFoldRules(settings)
+                && (!_foregroundHookInstalled || NeedsAutoFoldGeometry(settings))))
+            ApplyAutoFold();
+    }
+
+    private bool NeedsAutoFoldGeometry(Core.Settings.AutomationSettings settings) =>
+        settings.IsAutoFoldInEasiNote && !settings.IsAutoFoldInEasiNote3C && settings.IsAutoFoldInEasiNoteIgnoreDesktopAnno
+        && string.Equals(_autoFoldProcess, "EasiNote", StringComparison.OrdinalIgnoreCase);
+
     private void ApplyAutoFold()
     {
-        if (_bar is null) return;
-        var foreground = ForegroundWindowService.DescribeForeground();
+        if (_bar is null || _disposed || _exiting || _documentWorkspace is not null) return;
         var a = Services.Settings.Automation;
-        bool fold = Core.Settings.AutomationPolicy.ShouldFold(a, foreground.Process, foreground.Title, foreground.Height, _lastSlideShowState);
+        _autoFoldLegacyRuleActive = a.IsAutoFoldInOldZyBoard;
+        bool fold = _lastSlideShowState && a.IsAutoFoldInPPTSlideShow;
+        if (!fold && Core.Settings.AutomationPolicy.HasForegroundFoldRules(a))
+        {
+            nint window = NativeMethods.GetForegroundWindow();
+            NativeMethods.GetWindowThreadProcessId(window, out uint pid);
+            if (_autoFoldWindow != window || _autoFoldProcessId != pid)
+            {
+                _autoFoldWindow = window;
+                _autoFoldProcessId = pid;
+                _autoFoldProcess = ForegroundWindowService.GetProcessName(pid);
+            }
+            var (title, height) = a.IsAutoFoldInOldZyBoard || NeedsAutoFoldGeometry(a)
+                ? ForegroundWindowService.Describe(window) : ("", -1);
+            fold = Core.Settings.AutomationPolicy.ShouldFold(a, _autoFoldProcess, title, height, _lastSlideShowState);
+        }
         if (!fold && a.IsAutoFoldInOldZyBoard)
             fold = WindowEnumerator.WindowExists("WhiteBoard - DrawingWindow") || WindowEnumerator.WindowExists("InstantAnnotationWindow");
 
@@ -1141,6 +1206,7 @@ public sealed partial class ShellController : IShellActions, IDisposable
 
     private void OnSettingsChanged()
     {
+        QueueAutoFoldRefresh();
         QueueDesktopSelection();
         _bar?.Reposition(Services.Settings.Appearance.FloatingBarBottomMargin,
                          Services.Settings.Appearance.FloatingBarScale);
@@ -1211,6 +1277,7 @@ public sealed partial class ShellController : IShellActions, IDisposable
     public void OpenLotteryQuick()
     {
         var quick = new LotteryWindow(Services.Lottery, autoClose: true, EffectiveTheme, RosterDirectory, OpenRosterSettings);
+        NotifyWindowOpened(quick);
         WindowChrome.ApplyTheme(quick, EffectiveTheme);
         quick.Activate();
         WindowChrome.EnsureAbove(quick);
@@ -1588,7 +1655,7 @@ public sealed partial class ShellController : IShellActions, IDisposable
             }
             var owner = (Window)_board ?? _bar;
             var store = _board is not null ? Services.Board : Services.ScreenImages;
-            var extensions = new[] { ".icink" }.Concat(Services.Plugins.ImportExtensions).ToList();
+            var extensions = Services.InkOpenExtensions().Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             if (Services.Modules.HasExport<IPdfWorkspaceService>()) extensions.Add(".pdf");
             string path = await ImageFilePicker.OpenArchiveAsync(WindowChrome.GetWorkArea(owner),
                 Core.Settings.ArchivePolicy.ResolveDirectory(Services.Settings.Archive.DefaultDirectory), extensions.Distinct().ToArray());
@@ -1611,6 +1678,12 @@ public sealed partial class ShellController : IShellActions, IDisposable
             Core.Diagnostics.FileLog.WriteLogToFile($"open strokes: {ex}", Core.Diagnostics.LogType.Error);
             if (!_disposed) await NotifyAsync("文件打开失败", ex.GetBaseException().Message);
         }
+    }
+
+    public void UseLaser()
+    {
+        if (!DocumentActive && _board is null && Overlay.ClickThrough) ToggleClickThrough();
+        ActiveController.Tool = ActiveController.Tool == InkTool.Laser ? InkTool.Pen : InkTool.Laser;
     }
 
     public void OpenReplay()
@@ -1643,17 +1716,44 @@ public sealed partial class ShellController : IShellActions, IDisposable
         if (detachedPalette is not null) { WindowChrome.EnsureAbove(detachedPalette); return; }
         if (_palette?.IsPinned == true)
         {
-            if (_paletteHighlighter == highlighter) { WindowChrome.EnsureAbove(_palette); return; }
+            if (_palette.IsHighlighter == highlighter) { WindowChrome.EnsureAbove(_palette); return; }
             _detachedPalettes.Add(_palette);
             _palette = null;
         }
-        if (_palette is not null && _paletteHighlighter == highlighter) { _palette.Close(); _palette = null; return; }
-        if (_palette is not null) { _palette.Close(); _palette = null; }
-        _paletteHighlighter = highlighter;
-        var controller = ActiveController;
-        _palette = new PenPaletteWindow(controller, highlighter, EffectiveTheme,
-            _board is not null ? Services.Settings.Appearance.BlackboardScale : Services.Settings.Appearance.FloatingBarScale,
-            Services.Settings.Canvas)
+        bool toggleOff = _palette?.IsHighlighter == highlighter;
+        _palette?.Dismiss();
+        if (toggleOff) return;
+
+        bool reuse = !DocumentActive;
+        int slot = highlighter ? 1 : 0;
+        var cached = reuse ? _cachedPenPalettes[slot] : null;
+        if (cached is not null && !cached.CanReuse(EffectiveTheme))
+        {
+            cached.Close();
+            cached = null;
+        }
+        var palette = _palette = cached ?? CreatePenPalette(ActiveController, highlighter, reuse);
+        if (reuse) _cachedPenPalettes[slot] = palette;
+        if (cached is not null)
+        {
+            palette.HighlighterAlpha = Services.Settings.Canvas.InkAlpha;
+            palette.RefreshFromController(Services.Settings.Canvas);
+            palette.ApplyScale(Services.Settings.Appearance.FloatingBarScale);
+            ConfigurePaletteNibMode(palette);
+        }
+        if (_bar is not null)
+        {
+            var tool = highlighter ? InkTool.Highlighter : InkTool.Pen;
+            palette.PlaceAboveBar(() => _bar.GetToolAnchor(tool), WindowChrome.GetHwnd(_bar),
+                () => WindowChrome.GetScreenBounds(_bar, _bar.Bar));
+        }
+        WindowChrome.ShowWithoutActivation(palette);
+    }
+
+    private PenPaletteWindow CreatePenPalette(InkController controller, bool highlighter, bool reuse)
+    {
+        var palette = new PenPaletteWindow(controller, highlighter, EffectiveTheme,
+            Services.Settings.Appearance.FloatingBarScale, Services.Settings.Canvas, reuse)
         {
             AutoDismissEnabled = () => Services.Settings.Appearance.AutoDismissAnnotationToolPanels,
             HighlighterAlpha = Services.Settings.Canvas.InkAlpha,
@@ -1686,23 +1786,22 @@ public sealed partial class ShellController : IShellActions, IDisposable
             ColorPaletteChanged = () => { Services.ApplySettings(); Services.SaveSettings(); },
             EditColorAsync = EditCustomColorAsync,
         };
-        NotifyWindowOpened(_palette);
-        ConfigurePaletteNibMode(_palette);
-        var openedPalette = _palette;
-        _palette.Closed += (_, _) =>
+        NotifyWindowOpened(palette);
+        ConfigurePaletteNibMode(palette);
+        palette.Hidden += RemoveVisiblePalette;
+        palette.Closed += (_, _) =>
         {
-            if (ReferenceEquals(_palette, openedPalette)) _palette = null;
-            _detachedPalettes.Remove(openedPalette);
+            RemoveVisiblePalette();
+            int slot = highlighter ? 1 : 0;
+            if (ReferenceEquals(_cachedPenPalettes[slot], palette)) _cachedPenPalettes[slot] = null;
         };
-        if (_board is not null || _bar is not null)
+        return palette;
+
+        void RemoveVisiblePalette()
         {
-            var tool = highlighter ? InkTool.Highlighter : InkTool.Pen;
-            _palette.PlaceAboveBar(() => _board is not null ? _board.GetToolAnchor(tool) : _bar.GetToolAnchor(tool),
-                WindowChrome.GetHwnd((Window)_board ?? _bar),
-                () => _board is not null ? _board.GetToolbarBounds() : WindowChrome.GetScreenBounds(_bar, _bar.Bar));
+            if (ReferenceEquals(_palette, palette)) _palette = null;
+            _detachedPalettes.Remove(palette);
         }
-        WindowChrome.ShowWithoutActivation(_palette);
-        WindowChrome.EnsureAbove(_palette);
     }
 
     public async Task EditCustomColorAsync(FrameworkElement anchor, InkColor color, Action<InkColor> changed)
@@ -1733,20 +1832,46 @@ public sealed partial class ShellController : IShellActions, IDisposable
         if (_shapePicker is not null)
         {
             if (!_shapePicker.AutoHide) WindowChrome.EnsureAbove(_shapePicker);
-            else _shapePicker.Close();
+            else _shapePicker.DismissIfUnpinned();
             return;
         }
         bool boardMode = _board is not null;
-        _shapePicker = new ShapePickerWindow(ActiveController,
-            () => { Services.RememberToolOptions(ActiveController); _bar?.Bar.RefreshSelection(); }, EffectiveTheme,
-            boardMode ? Services.Settings.Appearance.BlackboardScale : Services.Settings.Appearance.FloatingBarScale,
-            boardMode)
+        bool reuse = !boardMode && !DocumentActive;
+        double scale = boardMode ? Services.Settings.Appearance.BlackboardScale : Services.Settings.Appearance.FloatingBarScale;
+        var cached = reuse ? _cachedShapePicker : null;
+        if (cached is not null && !cached.CanReuse(EffectiveTheme))
         {
-            AutoDismissEnabled = () => boardMode || Services.Settings.Appearance.AutoDismissAnnotationToolPanels,
-        };
-        NotifyWindowOpened(_shapePicker);
-        var openedPicker = _shapePicker;
-        _shapePicker.Closed += (_, _) => { if (ReferenceEquals(_shapePicker, openedPicker)) _shapePicker = null; };
+            cached.Close();
+            cached = null;
+        }
+        if (cached is null)
+        {
+            var picker = new ShapePickerWindow(ActiveController,
+                () => { Services.RememberToolOptions(ActiveController); _bar?.Bar.RefreshSelection(); }, EffectiveTheme, scale, boardMode, reuse)
+            {
+                AutoDismissEnabled = () => boardMode || Services.Settings.Appearance.AutoDismissAnnotationToolPanels,
+            };
+            NotifyWindowOpened(picker);
+            picker.Hidden += ClearActivePicker;
+            picker.Closed += (_, _) =>
+            {
+                ClearActivePicker();
+                if (ReferenceEquals(_cachedShapePicker, picker)) _cachedShapePicker = null;
+            };
+            if (reuse) _cachedShapePicker = picker;
+            _shapePicker = picker;
+
+            void ClearActivePicker()
+            {
+                if (ReferenceEquals(_shapePicker, picker)) _shapePicker = null;
+            }
+        }
+        else
+        {
+            _shapePicker = cached;
+            cached.ApplyScale(scale);
+            cached.ResumeSelectionTracking();
+        }
         var board = ActiveBoardWindow;
         if (board is not null || _bar is not null)
         {
@@ -1755,7 +1880,6 @@ public sealed partial class ShellController : IShellActions, IDisposable
                 () => board is not null ? board.GetToolbarBounds() : WindowChrome.GetScreenBounds(_bar, _bar.Bar));
         }
         WindowChrome.ShowWithoutActivation(_shapePicker);
-        WindowChrome.EnsureAbove(_shapePicker);
     }
 
     internal ScreenRect GetScreenshotBounds()
@@ -2337,30 +2461,62 @@ public sealed partial class ShellController : IShellActions, IDisposable
                     return;
                 }
             }
-            if (restart)
-            {
-                Services.SaveSettings();
-                try
-                {
-                    if (Services.ExtensionInstalls.Pending.Count > 0) { using var helper = Features.Update.UpdateService.LaunchRestart(); }
-                    else System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Environment.ProcessPath, "-m") { UseShellExecute = true });
-                }
-                catch (Exception ex) { await NotifyAsync("重启失败", ex.Message); return; }
-            }
-            _exiting = true;
-            _pollTimer.Stop();
-
             if (Services.Settings.Automation.IsAutoSaveStrokesAtClear)
                 await Services.AutoSave.SaveSnapshotAsync(Services.OverlayInk.Document.Strokes, "exit");
             await Services.AutoSave.WaitForPendingAsync();
             await Services.Archives.WaitForPendingAsync();
             await WaitForScreenArchivesAsync();
             Services.SaveSettings();
-
-            Dispose();
-            Application.Current.Exit();
+            if (restart) { using var helper = Features.Update.UpdateService.LaunchRestart(); }
+            _exiting = true;
+            await FinishExitAsync();
+        }
+        catch (Exception ex)
+        {
+            Core.Diagnostics.FileLog.WriteLogToFile("退出 Ink Canvas：" + ex, Core.Diagnostics.LogType.Error);
+            if (!_exiting) await NotifyAsync(restart ? "重启失败" : "退出失败", ex.GetBaseException().Message);
         }
         finally { _exitPromptOpen = false; }
+    }
+
+    private async Task FinishExitAsync()
+    {
+        _pollTimer.Stop();
+        _resumeTimer?.Stop();
+        try
+        {
+            CloseBoardsForShutdown();
+            // Closing a whiteboard queues its final ink snapshot.
+            await Services.AutoSave.WaitForPendingAsync();
+        }
+        catch (Exception ex) { Core.Diagnostics.FileLog.WriteLogToFile("退出时保存白板笔迹失败：" + ex, Core.Diagnostics.LogType.Error); }
+
+        // Run independently of the UI dispatcher once the final ink snapshot has finished writing.
+        _ = Task.Run(async () =>
+        {
+            await Task.Delay(TimeSpan.FromSeconds(10)).ConfigureAwait(false);
+            Core.Diagnostics.FileLog.WriteLogToFile("Ink Canvas 关闭超时，结束当前进程。", Core.Diagnostics.LogType.Error);
+            Environment.Exit(0);
+        });
+        try
+        {
+            var stopMcp = Services.Modules.GetExport<IMcpService>()?.StopAsync() ?? Task.CompletedTask;
+            await Task.WhenAll(stopMcp, Services.Plugins.StopAsync());
+        }
+        catch (Exception ex) { Core.Diagnostics.FileLog.WriteLogToFile("后台服务关闭失败：" + ex, Core.Diagnostics.LogType.Error); }
+        finally
+        {
+            try { Dispose(); }
+            finally { Application.Current.Exit(); }
+        }
+    }
+
+    private void CloseBoardsForShutdown()
+    {
+        CloseSideBoard();
+        _board?.CloseForShutdown();
+        _cachedBoard?.CloseForShutdown();
+        _cachedBoard = null;
     }
 
     public void Dispose()
@@ -2375,10 +2531,7 @@ public sealed partial class ShellController : IShellActions, IDisposable
         _pendingPptNavigation = null;
         foreach (var reminder in _resumeReminders.ToArray()) reminder.Close();
         _pptPreviewSource?.Dispose();
-        CloseSideBoard();
-        _board?.CloseForShutdown();
-        _cachedBoard?.CloseForShutdown();
-        _cachedBoard = null;
+        CloseBoardsForShutdown();
         _documentAi?.Dispose();
         _colorEditor?.Close();
         _spotlight?.Close();
@@ -2423,6 +2576,12 @@ public sealed partial class ShellController : IShellActions, IDisposable
         Services.Ppt.RefreshRequested -= QueuePresentationRefresh;
         Services.Ppt.Dispose();
         Updater.Dispose();
+        foreach (var window in _ownedWindows.ToArray())
+        {
+            if (!_ownedWindows.Contains(window)) continue;
+            try { window.Close(); }
+            catch (Exception ex) { Core.Diagnostics.FileLog.WriteLogToFile("窗口关闭失败：" + ex, Core.Diagnostics.LogType.Error); }
+        }
         Overlay.Window.DisplaySettingsChanged -= QueueDisplayRefresh;
         Overlay.Window.PowerStateChanged -= CancelWindowDrags;
         Overlay.Dispose();

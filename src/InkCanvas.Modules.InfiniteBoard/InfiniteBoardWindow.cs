@@ -1,11 +1,11 @@
 using System.Numerics;
 using InkCanvas.Controls.Controls;
+using InkCanvas.Controls.Lifecycle;
 using InkCanvas.Core.Ink;
 using InkCanvas.Core.Settings;
 using InkCanvas.Features.Board;
 using InkCanvas.Host.Contracts;
 using InkCanvas.Ink;
-using Microsoft.Graphics.Canvas;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -16,7 +16,7 @@ using WinRT.Interop;
 
 namespace InkCanvas.Modules.InfiniteBoard;
 
-internal sealed class InfiniteBoardWindow : Window, IInfiniteBoardWorkspace
+internal sealed partial class InfiniteBoardWindow : Window, IInfiniteBoardWorkspace
 {
     private const string Extension = ".icboard";
     private const float MinZoom = .0001f;
@@ -24,10 +24,11 @@ internal sealed class InfiniteBoardWindow : Window, IInfiniteBoardWorkspace
     private readonly IDocumentWorkspaceHost _host;
     private readonly Grid _root = new();
     private readonly InkSurface _surface = new() { CacheZoomLevels = true };
+    private readonly PrecisionTouchpad _touchpad;
     private readonly TextBlock _zoom = new() { VerticalAlignment = VerticalAlignment.Center, MinWidth = 54, TextAlignment = TextAlignment.Center };
     private readonly InfoBar _notice = new() { IsClosable = true, VerticalAlignment = VerticalAlignment.Top, HorizontalAlignment = HorizontalAlignment.Center, Margin = new(16) };
     private readonly CancellationTokenSource _lifetime = new();
-    private readonly TouchIconButton _pen, _eraser, _select, _hand, _paper;
+
     private BoardService _board;
     private InkTool _drawingTool = InkTool.Pen;
     private string _path;
@@ -39,46 +40,24 @@ internal sealed class InfiniteBoardWindow : Window, IInfiniteBoardWorkspace
         _host = host;
         _root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         _root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-        var commands = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 3, Padding = new(12, 4, 12, 4) };
-        commands.Children.Add(Command("新建", Glyphs.Add, async () => await SwitchAsync(open: false)));
-        commands.Children.Add(Command("打开", Glyphs.OpenStrokes, async () => await SwitchAsync(open: true)));
-        commands.Children.Add(Command("保存", Glyphs.SaveStrokes, async () => await SaveAsync()));
-        commands.Children.Add(Command("另存为", Glyphs.SaveCopy, async () => await SaveAsync(saveAs: true)));
-        commands.Children.Add(Command("插入图片", Glyphs.InsertMedia, async () => await InsertImageAsync()));
-        _pen = Command("画笔", Glyphs.PenWpf, () => Controller.Tool = InkTool.Pen);
-        _eraser = Command("橡皮", Glyphs.EraserOverlayCircle, () => Controller.Tool = InkTool.Eraser);
-        _select = Command("选择", Glyphs.SelectWpf, () => Controller.Tool = InkTool.Select);
-        commands.Children.Add(_pen);
-        commands.Children.Add(_eraser);
-        commands.Children.Add(_select);
-        _hand = Command("平移", Glyphs.Hand, ToggleHand);
-        commands.Children.Add(_hand);
-        _paper = Command("点阵", Glyphs.Settings, TogglePaper);
-        commands.Children.Add(_paper);
-        commands.Children.Add(Command("缩小", Glyphs.ZoomOut, () => Zoom(1 / 1.25f, Controller.ViewCenter)));
-        commands.Children.Add(_zoom);
-        commands.Children.Add(Command("放大", Glyphs.ZoomIn, () => Zoom(1.25f, Controller.ViewCenter)));
-        commands.Children.Add(Command("适合内容", Glyphs.FitPage, FitContent));
-        commands.Children.Add(Command("复位视图", Glyphs.Restart, () => Controller.SetView(Matrix3x2.Identity)));
-        var strip = new ScrollViewer { Content = commands, HorizontalScrollMode = ScrollMode.Enabled,
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollMode = ScrollMode.Disabled,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, IsTabStop = false };
-        _root.Children.Add(strip);
-        Grid.SetRow(_surface, 1);
-        Grid.SetRow(_notice, 1);
-        _root.Children.Add(_surface);
-        _root.Children.Add(_notice);
+        _root.Children.Add(CreateCommands());
+        Grid.SetRow(_navigation, 1);
+        _root.Children.Add(_navigation);
+        var viewport = new Grid { Children = { _surface, CreateViewControls(), _notice } };
+        ConfigureNavigation(viewport);
         AutomationProperties.SetName(_surface, "无边画布");
         _surface.InputBegan += () => InputBegan?.Invoke();
         _surface.DrawBackground += DrawPaper;
         _surface.PointerWheelChanged += Wheel;
+        _surface.ContextRequested += ShowCanvasMenu;
         AddShortcut(VirtualKey.S, VirtualKeyModifiers.Control, async () => await SaveAsync());
         AddShortcut(VirtualKey.S, VirtualKeyModifiers.Control | VirtualKeyModifiers.Shift, async () => await SaveAsync(true));
         AddShortcut(VirtualKey.O, VirtualKeyModifiers.Control, async () => await SwitchAsync(open: true));
         AddShortcut(VirtualKey.N, VirtualKeyModifiers.Control, async () => await SwitchAsync(open: false));
+        AddCanvasShortcuts();
         Content = _root;
-        SystemBackdrop = new Microsoft.UI.Xaml.Media.MicaBackdrop();
         Bind(NewBoard(), null);
+        _touchpad = new PrecisionTouchpad(this, _surface, () => CanEdit ? Controller : null, MinZoom, MaxZoom);
         AppWindow.Closing += (sender, args) =>
         {
             if (_allowClose) return;
@@ -86,12 +65,15 @@ internal sealed class InfiniteBoardWindow : Window, IInfiniteBoardWorkspace
             _ = CloseAsync();
         };
         Closed += (_, _) => Release();
+        _ = new WindowIdleResources(this, _surface.SuspendRendering, _surface.ResumeRendering);
     }
 
     public Window Window => this;
     public InkController Controller => _board.Current;
     public GestureSettings Gestures { get; } = new() { IsEnableMultiTouchMode = false };
     public bool SupportsViewRotation => true;
+    public bool CanEdit => !_busy && !_switching && !_editing && !_closed;
+    private bool CanChangeCanvas => CanEdit && !Controller.HasActiveInteraction;
     public event Action ControllerChanged;
     public event Action InputBegan;
 
@@ -103,7 +85,7 @@ internal sealed class InfiniteBoardWindow : Window, IInfiniteBoardWorkspace
         Controller.MultiTouchEnabled = Gestures.IsEnableMultiTouchMode;
         Controller.ConfigureGestures(Gestures.IsEnableTwoFingerZoom, Gestures.IsEnableTwoFingerTranslate, Gestures.IsEnableTwoFingerRotation);
         Controller.ConfigureViewScaleLimits(MinZoom, MaxZoom);
-        _root.RequestedTheme = _host.Settings.Appearance.Theme switch { 1 => ElementTheme.Light, 2 => ElementTheme.Dark, _ => ElementTheme.Default };
+        ((FrameworkElement)Content).RequestedTheme = _host.Settings.Appearance.Theme switch { 1 => ElementTheme.Light, 2 => ElementTheme.Dark, _ => ElementTheme.Default };
         UpdatePaper();
     }
 
@@ -111,6 +93,7 @@ internal sealed class InfiniteBoardWindow : Window, IInfiniteBoardWorkspace
     {
         var board = new BoardService();
         board.SetBackground(BoardBackground.Grid);
+        board.GridSpacing = 36;
         return board;
     }
 
@@ -126,10 +109,15 @@ internal sealed class InfiniteBoardWindow : Window, IInfiniteBoardWorkspace
         Controller.Document.Changed += MarkChanged;
         Controller.ElementsChanged += MarkChanged;
         Controller.ToolChanged += UpdateTool;
+        Controller.History.Changed += UpdateHistory;
         Controller.ViewChanged += UpdateView;
         board.BackgroundChanged += OnBackgroundChanged;
-        board.ImagesChanged += OnImagesChanged;
         _surface.Controller = Controller;
+        _minimap.Controller = _minimap.Visibility == Visibility.Visible ? Controller : null;
+        if (_surface.ActualWidth > 0 && _surface.ActualHeight > 0)
+            Controller.ViewCenter = new((float)_surface.ActualWidth / 2, (float)_surface.ActualHeight / 2);
+        LoadLocations();
+        UpdateHistory();
         UpdateTool();
         UpdateView(Controller.ViewTransform);
         UpdateTitle();
@@ -142,15 +130,9 @@ internal sealed class InfiniteBoardWindow : Window, IInfiniteBoardWorkspace
         board.Current.Document.Changed -= MarkChanged;
         board.Current.ElementsChanged -= MarkChanged;
         board.Current.ToolChanged -= UpdateTool;
+        board.Current.History.Changed -= UpdateHistory;
         board.Current.ViewChanged -= UpdateView;
         board.BackgroundChanged -= OnBackgroundChanged;
-        board.ImagesChanged -= OnImagesChanged;
-    }
-
-    private void OnImagesChanged()
-    {
-        Controller.NotifyElementsChanged();
-        _surface.InvalidateDrawing();
     }
 
     private void OnBackgroundChanged()
@@ -162,55 +144,26 @@ internal sealed class InfiniteBoardWindow : Window, IInfiniteBoardWorkspace
     private void UpdatePaper()
     {
         bool dark = IsDarkPaper;
-        _paper.IsSelected = _board.Background == BoardBackground.Grid;
-        _surface.ClearColor = dark ? Windows.UI.Color.FromArgb(255, 27, 31, 36) : Windows.UI.Color.FromArgb(255, 250, 251, 253);
+        _surface.ClearColor = _board.Background switch
+        {
+            BoardBackground.Black => Windows.UI.Color.FromArgb(255, 27, 31, 36),
+            BoardBackground.Green => Windows.UI.Color.FromArgb(255, 30, 59, 47),
+            BoardBackground.Cream => Windows.UI.Color.FromArgb(255, 247, 241, 225),
+            _ => Windows.UI.Color.FromArgb(255, 250, 251, 253),
+        };
         if (_host.Settings.Canvas.PenColor is null)
             Controller.ConfigurePenColors(dark ? InkColor.White : InkColor.Red,
                 _host.Settings.Canvas.HighlighterColor is uint color ? InkColor.FromPackedArgb(color) : null);
         _surface.InvalidateDrawing();
     }
 
-    private bool IsDarkPaper => _board.Background == BoardBackground.Black;
-
-    private void TogglePaper()
-    {
-        if (_busy || Controller.HasActiveInteraction) return;
-        _board.SetBackground(_board.Background == BoardBackground.Grid ? BoardBackground.White : BoardBackground.Grid);
-    }
-
-    private void DrawPaper(CanvasDrawingSession session)
-    {
-        if (_board.Background != BoardBackground.Grid) return;
-        var view = Controller.ViewTransform;
-        var viewport = Controller.ViewCenter * 2;
-        if (!Matrix3x2.Invert(view, out var inverse)) return;
-        var a = Vector2.Transform(Vector2.Zero, inverse);
-        var b = Vector2.Transform(new(viewport.X, 0), inverse);
-        var c = Vector2.Transform(viewport, inverse);
-        var d = Vector2.Transform(new(0, viewport.Y), inverse);
-        var min = Vector2.Min(Vector2.Min(a, b), Vector2.Min(c, d));
-        var max = Vector2.Max(Vector2.Max(a, b), Vector2.Max(c, d));
-        float step = 36;
-        float scale = ViewScale(view);
-        if (!float.IsFinite(scale) || scale <= 0) return;
-        while (step * scale < 23) step *= 2;
-        double left = Math.Floor(min.X / step) * step, top = Math.Floor(min.Y / step) * step;
-        int columns = (int)Math.Clamp(Math.Ceiling((max.X - left) / step), 0, 1024);
-        int rows = (int)Math.Clamp(Math.Ceiling((max.Y - top) / step), 0, 1024);
-        var color = Windows.UI.Color.FromArgb(255, 195, 204, 216);
-        for (int row = 0; row < rows; row++)
-        for (int column = 0; column < columns; column++)
-        {
-            var dot = Vector2.Transform(new((float)(left + column * step), (float)(top + row * step)), view);
-            if (dot.X >= 0 && dot.Y >= 0 && dot.X <= viewport.X && dot.Y <= viewport.Y) session.FillCircle(dot, .8f, color);
-        }
-    }
+    private bool IsDarkPaper => _board.Background is BoardBackground.Black or BoardBackground.Green;
 
     private static float ViewScale(Matrix3x2 view) => MathF.Sqrt(MathF.Abs(view.GetDeterminant()));
 
     private void Zoom(float factor, Vector2 anchor)
     {
-        if (_busy || Controller.HasActiveInteraction) return;
+        if (!CanChangeCanvas) return;
         var view = Controller.ViewTransform;
         float current = ViewScale(view);
         if (!float.IsFinite(current) || current <= 0) return;
@@ -220,6 +173,7 @@ internal sealed class InfiniteBoardWindow : Window, IInfiniteBoardWorkspace
 
     private void Wheel(object sender, PointerRoutedEventArgs args)
     {
+        if (_touchpad?.IsActive == true) { args.Handled = true; return; }
         var point = args.GetCurrentPoint(_surface);
         if (point.Properties.MouseWheelDelta == 0) return;
         Zoom(MathF.Pow(1.2f, point.Properties.MouseWheelDelta / 120f), new((float)point.Position.X, (float)point.Position.Y));
@@ -228,9 +182,12 @@ internal sealed class InfiniteBoardWindow : Window, IInfiniteBoardWorkspace
 
     private void FitContent()
     {
-        if (_busy || Controller.HasActiveInteraction) return;
-        var bounds = Controller.Document.Bounds;
-        foreach (var element in _board.GetSelectionElements()) if (element.IsPresent) bounds = bounds.Union(element.Bounds);
+        if (!CanChangeCanvas) return;
+        FitBounds(ContentBounds());
+    }
+
+    private void FitBounds(Rect bounds)
+    {
         var viewport = Controller.ViewCenter * 2;
         if (bounds.IsEmpty || viewport.X <= 80 || viewport.Y <= 80) { Controller.SetView(Matrix3x2.Identity); return; }
         float scale = Math.Clamp(Math.Min((viewport.X - 80) / bounds.Width, (viewport.Y - 80) / bounds.Height), MinZoom, 1);
@@ -239,29 +196,35 @@ internal sealed class InfiniteBoardWindow : Window, IInfiniteBoardWorkspace
 
     private void UpdateView(Matrix3x2 view)
     {
-        float scale = ViewScale(view);
-        _zoom.Text = scale >= .01f ? $"{scale:P0}" : $"{scale:P2}";
         _surface.InvalidateDrawing();
+        float scale = ViewScale(view);
+        int precision = scale >= .01f ? 0 : 2;
+        int display = (int)MathF.Round(scale * (precision == 0 ? 100 : 10_000));
+        if (_zoomDisplay == (display, precision)) return;
+        _zoomDisplay = (display, precision);
+        _zoom.Text = precision == 0 ? $"{scale:P0}" : $"{scale:P2}";
     }
 
     private void ToggleHand()
     {
-        if (_busy || Controller.HasActiveInteraction) return;
+        if (!CanChangeCanvas) return;
         Controller.Tool = Controller.Tool == InkTool.Pan ? _drawingTool : InkTool.Pan;
     }
 
     private void UpdateTool()
     {
-        _pen.IsSelected = Controller.Tool == InkTool.Pen;
-        _eraser.IsSelected = Controller.Tool == InkTool.Eraser;
-        _select.IsSelected = Controller.Tool == InkTool.Select;
-        _hand.IsSelected = Controller.Tool == InkTool.Pan;
-        if (!_hand.IsSelected) _drawingTool = Controller.Tool;
+        _syncingTools = true;
+        try
+        {
+            foreach (var (tool, button) in _toolButtons) button.IsChecked = Controller.Tool == tool;
+            if (Controller.Tool != InkTool.Pan) _drawingTool = Controller.Tool;
+        }
+        finally { _syncingTools = false; }
     }
 
     public void ClearCanvas(bool inkOnly)
     {
-        if (_busy || _switching) return;
+        if (!CanChangeCanvas) return;
         if (inkOnly) Controller.ClearHandwriting();
         else _board.ClearCurrentPage();
     }
@@ -271,20 +234,27 @@ internal sealed class InfiniteBoardWindow : Window, IInfiniteBoardWorkspace
         if (_revision++ == _savedRevision) UpdateTitle();
     }
 
-    private void UpdateTitle() => Title = $"{(_path is null ? "未命名" : Path.GetFileNameWithoutExtension(_path))}{(_revision != _savedRevision ? " *" : "")} · 无边画布";
-
-    private TouchIconButton Command(string label, string glyph, Action click)
+    private void UpdateTitle()
     {
-        var button = new TouchIconButton { Label = label, Glyph = glyph, MinWidth = 54, MinHeight = 48 };
-        AutomationProperties.SetName(button, label);
-        button.Click += (_, _) => click();
-        return button;
+        string name = _path is null ? "未命名" : Path.GetFileNameWithoutExtension(_path);
+        Title = $"{name}{(_revision != _savedRevision ? " *" : "")} · 无边画布";
+        if (Content is WindowFrame frame)
+        {
+            frame.Header.Title = name;
+            frame.Header.Subtitle = _revision == _savedRevision ? "无边画布" : "无边画布 · 未保存";
+            ToolTipService.SetToolTip(frame.Header, _path);
+        }
     }
 
-    private void AddShortcut(VirtualKey key, VirtualKeyModifiers modifiers, Action action)
+    private void AddShortcut(VirtualKey key, VirtualKeyModifiers modifiers, Action action, bool canvasOnly = false)
     {
         var shortcut = new KeyboardAccelerator { Key = key, Modifiers = modifiers };
-        shortcut.Invoked += (_, args) => { args.Handled = true; action(); };
+        shortcut.Invoked += (_, args) =>
+        {
+            if (_editing || canvasOnly && KeyboardShortcutScope.HasTextInputFocus(_root)) return;
+            args.Handled = true;
+            action();
+        };
         _root.KeyboardAccelerators.Add(shortcut);
     }
 
@@ -307,7 +277,7 @@ internal sealed class InfiniteBoardWindow : Window, IInfiniteBoardWorkspace
 
     internal async Task<bool> SaveToAsync(string path)
     {
-        if (_busy || _closed || Controller.HasActiveInteraction) return false;
+        if (_busy || _closed || _editing || Controller.HasActiveInteraction) return false;
         var token = _lifetime.Token;
         SetBusy(true);
         try
@@ -336,7 +306,7 @@ internal sealed class InfiniteBoardWindow : Window, IInfiniteBoardWorkspace
 
     internal async Task SwitchAsync(bool open, string path = null)
     {
-        if (_closed || _busy || _switching || Controller.HasActiveInteraction) return;
+        if (!CanChangeCanvas) return;
         _switching = true;
         var token = _lifetime.Token;
         BoardService next = null;
@@ -372,7 +342,7 @@ internal sealed class InfiniteBoardWindow : Window, IInfiniteBoardWorkspace
 
     public async Task InsertImageAsync()
     {
-        if (_closed || _busy || _switching || Controller.HasActiveInteraction) return;
+        if (!CanChangeCanvas) return;
         var token = _lifetime.Token;
         SetBusy(true);
         try
@@ -400,7 +370,7 @@ internal sealed class InfiniteBoardWindow : Window, IInfiniteBoardWorkspace
     public async Task<bool> CloseAsync()
     {
         if (_closed) return true;
-        if (_busy || _switching || Controller.HasActiveInteraction) return false;
+        if (!CanChangeCanvas) return false;
         _switching = true;
         try
         {
@@ -427,6 +397,8 @@ internal sealed class InfiniteBoardWindow : Window, IInfiniteBoardWorkspace
         _lifetime.Cancel();
         _lifetime.Dispose();
         Unsubscribe(_board);
+        _minimap.Dispose();
+        _touchpad.Dispose();
         _surface.Dispose();
         Controller.Dispose();
     }

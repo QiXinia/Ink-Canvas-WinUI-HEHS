@@ -111,6 +111,30 @@ public sealed partial class SettingsWindow
         };
         if (release is not null) Accessible(update, release.Name + "下载与更新");
 
+        if (kind == RepositoryExtensionKind.Module && _services.Modules.CanRetry(id)
+            && !_services.ExtensionPreferences.DisabledModules.Contains(id))
+        {
+            var retry = ExtensionAction("重启后重试", name + "重启后重试");
+            retry.Click += (_, _) =>
+            {
+                _services.Modules.RetryOnRestart(id);
+                retry.IsEnabled = false;
+                ShowNotification("模块将在下次启动时重试");
+            };
+            actions.Children.Add(retry);
+        }
+        else if (kind == RepositoryExtensionKind.Plugin && _services.Plugins.CanRetry(id)
+            && _services.ExtensionPreferences.EnabledPlugins.Contains(id))
+        {
+            var retry = ExtensionAction("重试", name + "重试");
+            retry.Click += async (_, _) =>
+            {
+                retry.IsEnabled = false;
+                await SetPluginEnabledAsync(id, true);
+            };
+            actions.Children.Add(retry);
+        }
+
         FrameworkElement toggle = new Border { Visibility = Visibility.Collapsed };
         if (kind is RepositoryExtensionKind.Module or RepositoryExtensionKind.Plugin)
         {

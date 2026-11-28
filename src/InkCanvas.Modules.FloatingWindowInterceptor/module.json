@@ -1,0 +1,9 @@
+{
+  "Id": "inkcanvas.floating-window-interceptor",
+  "Name": "浮窗拦截器",
+  "Version": "1.0.0",
+  "ApiVersion": 1,
+  "EntryAssembly": "InkCanvas.Modules.FloatingWindowInterceptor.dll",
+  "EntryType": "InkCanvas.Modules.FloatingWindowInterceptor.InterceptorModule",
+  "PackageFiles": []
+}

@@ -17,6 +17,10 @@ public sealed class PenPaletteWindow : Window
     public void ConfigureNibMode(bool visible, bool enabled, Action<bool> changed) => _palette.ConfigureNibMode(visible, enabled, changed);
     private readonly PenPalette _palette;
     private readonly Viewbox _host;
+    private readonly Action _dismiss;
+    private readonly bool _reuse;
+    private readonly int _theme;
+    private readonly string _iconFont = IconFontStyle.Family;
     private double _designW, _designH;
     private double _scalePercent = 100;
     private Func<Windows.Graphics.RectInt32> _getAnchor, _getInteractionRegion;
@@ -31,6 +35,7 @@ public sealed class PenPaletteWindow : Window
     public bool IsDetached { get; private set; }
     public bool IsPinned => _palette.Header.IsPinned;
     public bool IsHighlighter { get; }
+    internal event Action Hidden;
     internal Func<bool> AutoDismissEnabled { get => _palette.AutoDismissEnabled; set => _palette.AutoDismissEnabled = value; }
     private bool CanDismissFromOutside => !IsPinned && !_palette.IsEditingColor;
     private bool CanAutoDismiss => AutoDismissEnabled?.Invoke() != false && CanDismissFromOutside;
@@ -40,12 +45,17 @@ public sealed class PenPaletteWindow : Window
 
     public PenPaletteWindow(InkController controller, bool highlighter, int theme, double scalePercent,
         Core.Settings.CanvasSettings settings)
+        : this(controller, highlighter, theme, scalePercent, settings, reuse: false) { }
+
+    internal PenPaletteWindow(InkController controller, bool highlighter, int theme, double scalePercent,
+        Core.Settings.CanvasSettings settings, bool reuse)
     {
+        _reuse = reuse;
+        _theme = theme;
         IsHighlighter = highlighter;
         Title = highlighter ? "荧光笔" : "墨迹选项";
 
         _palette = new PenPalette(highlighter, settings) { Controller = controller };
-        _palette.RequestClose = Close;
         _palette.ApplyChrome(theme);
         MeasureDesign();
         _scalePercent = Math.Clamp(scalePercent, 50, 200);
@@ -74,13 +84,19 @@ public sealed class PenPaletteWindow : Window
         FloatingBarWindow.EnableTransparency(this);
         WindowChrome.ClipToSurfaces(this, () => new[] { _palette.CardSurface });
         WindowChrome.ApplyTheme(this, theme);
-        WindowChrome.PlaceDip(this, 100, 100, _designW * UserScale, _designH * UserScale);
+        if (!_reuse) WindowChrome.PlaceDip(this, 100, 100, _designW * UserScale, _designH * UserScale);
         WindowChrome.EnableDragMove(this, _palette.Header, Detach, onDragCompleted: RefreshDisplayPlacement);
         _palette.RefreshFromController();
+        _dismiss = OptionPopupCoordinator.Attach(this, _palette.Header, reuse ? () => !IsDetached && !_palette.IsEditingColor : null,
+            _palette.FlushSliderChanges, () =>
+            {
+                scroll.ChangeView(null, 0, null, disableAnimation: true);
+                Hidden?.Invoke();
+            });
+        _palette.RequestClose = _dismiss;
         WireDismissal();
         AppWindow.Closing += (_, _) => _palette.FlushSliderChanges();
         Closed += (_, _) => _palette.FlushSliderChanges();
-        OptionPopupCoordinator.Attach(this, _palette.Header);
         scroll.Loaded += (_, _) => { _live = true; AttachDpiTracking(); };
         _palette.CardSurface.SizeChanged += (_, _) =>
         {
@@ -137,6 +153,8 @@ public sealed class PenPaletteWindow : Window
     public void FlushSliderChanges() => _palette.FlushSliderChanges();
     public new void Close() { _palette.FlushSliderChanges(); base.Close(); }
     public void RefreshFromController(Core.Settings.CanvasSettings settings) => _palette.RefreshFromController(settings);
+    internal bool CanReuse(int theme) => _theme == theme && _iconFont == IconFontStyle.Family;
+    internal void Dismiss() => _dismiss();
 
     /// <summary>
     /// WPF has no dedicated menu-size setting: palettes live inside the scaled tools Viewbox
@@ -145,7 +163,10 @@ public sealed class PenPaletteWindow : Window
     /// </summary>
     public void ApplyScale(double scalePercent)
     {
-        _scalePercent = Math.Clamp(scalePercent, 50, 200);
+        double scale = Math.Clamp(scalePercent, 50, 200);
+        if (_scalePercent == scale) return;
+        _scalePercent = scale;
+        if (_reuse && !AppWindow.IsVisible) return;
         if (_hasBarPosition) Reanchor();
         else if (_live) ResizeAtCurrentPosition();
         else
@@ -163,7 +184,7 @@ public sealed class PenPaletteWindow : Window
 
     internal void DismissIfUnpinned()
     {
-        if (!_closed && CanDismissFromOutside) Close();
+        if (!_closed && CanDismissFromOutside) _dismiss();
     }
 
     /// <summary>
@@ -194,6 +215,7 @@ public sealed class PenPaletteWindow : Window
         double oldW = _designW, oldH = _designH;
         MeasureDesign();
         if (Math.Abs(oldW - _designW) < 0.5 && Math.Abs(oldH - _designH) < 0.5) return;
+        if (_reuse && !AppWindow.IsVisible) return;
         if (_hasBarPosition) Reanchor();
         else if (_live) ResizeAtCurrentPosition();
         else
@@ -263,7 +285,7 @@ public sealed class PenPaletteWindow : Window
         {
             _detachAnchor?.Invoke();
             _ownerHwnd = ownerHwnd;
-            _detachAnchor = WindowChrome.TrackAnchor(this, ownerHwnd, () => { if (!_closed) Reanchor(); });
+            _detachAnchor = WindowChrome.TrackAnchor(this, ownerHwnd, () => { if (!_closed && AppWindow.IsVisible) Reanchor(); });
         }
         Reanchor();
     }
@@ -288,10 +310,10 @@ public sealed class PenPaletteWindow : Window
     {
         Content.KeyDown += (_, e) =>
         {
-            if (e.Key == Windows.System.VirtualKey.Escape) { e.Handled = true; if (!_closed) Close(); }
+            if (e.Key == Windows.System.VirtualKey.Escape) { e.Handled = true; _dismiss(); }
         };
         TransientWindowDismissal.Attach(this, () => _ownerHwnd, () => CanAutoDismiss,
-            () => _getAnchor?.Invoke() ?? default, () => _getInteractionRegion?.Invoke() ?? default,
+            () => _getAnchor?.Invoke() ?? default, () => _getInteractionRegion?.Invoke() ?? default, dismiss: _dismiss,
             outsideClickEnabled: () => CanDismissFromOutside);
         Closed += (_, _) => { _closed = true; _detachAnchor?.Invoke(); };
     }
@@ -304,6 +326,11 @@ public sealed class ShapePickerWindow : Window
 {
     private readonly ShapePreview _preview;
     private readonly Viewbox _host;
+    private readonly Action _dismiss;
+    private readonly int _theme;
+    private readonly string _iconFont = IconFontStyle.Family;
+    private readonly InkController _controller;
+    private readonly object _polygonExtension;
     private double _designW, _designH;
     private double _scalePercent = 100;
     private Func<Windows.Graphics.RectInt32> _getAnchor, _getInteractionRegion;
@@ -315,21 +342,23 @@ public sealed class ShapePickerWindow : Window
     private bool _closed;
     private bool _designRefreshPending;
     public bool IsDetached { get; private set; }
+    internal event Action Hidden;
     internal Func<bool> AutoDismissEnabled { get; set; }
     private bool CanAutoDismiss => AutoHide && AutoDismissEnabled?.Invoke() != false;
 
     public ShapePickerWindow(InkController controller, Action onPicked, int theme,
         double scalePercent = 100, bool boardMode = false)
+        : this(controller, onPicked, theme, scalePercent, boardMode, reuse: false) { }
+
+    internal ShapePickerWindow(InkController controller, Action onPicked, int theme,
+        double scalePercent, bool boardMode, bool reuse)
     {
+        _theme = theme;
+        _controller = controller;
+        _polygonExtension = controller.PolygonExtension;
         Title = "图形";
 
         _preview = new ShapePreview(controller, theme, boardMode);
-        _preview.Header.CloseRequested += Close;
-        _preview.SelectionMade += (_, sticky) =>
-        {
-            onPicked?.Invoke();
-            if (CanAutoDismiss) Close();
-        };
 
         // Natural design size measured while unrooted (a rooted measure is constrained by the
         // window and cannot discover the grid's true size). Fallback constants match the real
@@ -369,10 +398,21 @@ public sealed class ShapePickerWindow : Window
         FloatingBarWindow.EnableTransparency(this);
         WindowChrome.ClipToSurfaces(this, () => new[] { (Border)_preview.Content });
         WindowChrome.ApplyTheme(this, theme);
-        WindowChrome.PlaceDip(this, 100, 100, _designW * UserScale, _designH * UserScale);
+        if (!reuse) WindowChrome.PlaceDip(this, 100, 100, _designW * UserScale, _designH * UserScale);
         WindowChrome.EnableDragMove(this, _preview.Header, Detach, onDragCompleted: RefreshDisplayPlacement);
+        _dismiss = OptionPopupCoordinator.Attach(this, _preview.Header, reuse ? () => !IsDetached : null, afterHide: () =>
+        {
+            _preview.SetSelectionTracking(false);
+            scroll.ChangeView(null, 0, null, disableAnimation: true);
+            Hidden?.Invoke();
+        });
+        _preview.Header.CloseRequested += _dismiss;
+        _preview.SelectionMade += (_, _) =>
+        {
+            onPicked?.Invoke();
+            if (CanAutoDismiss) _dismiss();
+        };
         WireDismissal();
-        OptionPopupCoordinator.Attach(this, _preview.Header);
         scroll.Loaded += (_, _) => AttachDpiTracking();
         ((Border)_preview.Content).SizeChanged += (_, _) =>
         {
@@ -387,6 +427,7 @@ public sealed class ShapePickerWindow : Window
                 if (Math.Abs(_designW - card.ActualWidth) < 0.5 && Math.Abs(_designH - card.ActualHeight) < 0.5) return;
                 _designW = card.ActualWidth;
                 _designH = card.ActualHeight;
+                if (!AppWindow.IsVisible) return;
                 if (_hasBarPosition) Reanchor();
                 else ResizeAtCurrentPosition();
             });
@@ -423,7 +464,10 @@ public sealed class ShapePickerWindow : Window
     /// <summary>Live-resize with the floating-bar / blackboard scale setting (WPF ApplyScaling).</summary>
     public void ApplyScale(double scalePercent)
     {
-        _scalePercent = Math.Clamp(scalePercent, 50, 200);
+        double scale = Math.Clamp(scalePercent, 50, 200);
+        if (_scalePercent == scale) return;
+        _scalePercent = scale;
+        if (!AppWindow.IsVisible) return;
         if (_hasBarPosition) Reanchor();
         else ResizeAtCurrentPosition();
     }
@@ -435,8 +479,12 @@ public sealed class ShapePickerWindow : Window
 
     internal void DismissIfUnpinned()
     {
-        if (!_closed && _preview.AutoHide) Close();
+        if (!_closed && _preview.AutoHide) _dismiss();
     }
+
+    internal bool CanReuse(int theme) => _theme == theme && _iconFont == IconFontStyle.Family
+        && ReferenceEquals(_polygonExtension, _controller.PolygonExtension);
+    internal void ResumeSelectionTracking() => _preview.SetSelectionTracking(true);
 
     private (int W, int H) PhysicalSize()
     {
@@ -491,7 +539,7 @@ public sealed class ShapePickerWindow : Window
         {
             _detachAnchor?.Invoke();
             _ownerHwnd = ownerHwnd;
-            _detachAnchor = WindowChrome.TrackAnchor(this, ownerHwnd, () => { if (!_closed) Reanchor(); });
+            _detachAnchor = WindowChrome.TrackAnchor(this, ownerHwnd, () => { if (!_closed && AppWindow.IsVisible) Reanchor(); });
         }
         Reanchor();
     }
@@ -516,10 +564,10 @@ public sealed class ShapePickerWindow : Window
     {
         Content.KeyDown += (_, e) =>
         {
-            if (e.Key == Windows.System.VirtualKey.Escape) { e.Handled = true; if (!_closed) Close(); }
+            if (e.Key == Windows.System.VirtualKey.Escape) { e.Handled = true; _dismiss(); }
         };
         TransientWindowDismissal.Attach(this, () => _ownerHwnd, () => CanAutoDismiss,
-            () => _getAnchor?.Invoke() ?? default, () => _getInteractionRegion?.Invoke() ?? default,
+            () => _getAnchor?.Invoke() ?? default, () => _getInteractionRegion?.Invoke() ?? default, dismiss: _dismiss,
             outsideClickEnabled: () => AutoHide);
         Closed += (_, _) => { _closed = true; _detachAnchor?.Invoke(); };
     }

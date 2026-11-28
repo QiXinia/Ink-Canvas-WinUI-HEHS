@@ -10,9 +10,10 @@ public sealed partial class InkController
 {
     public bool ShapeEditEnabled { get; private set; }
     public Func<IPolygonExtension> GetPolygonExtension { get; set; }
+    public Func<IInlineShapeProvider> GetInlineShapeProvider { get; set; }
     public IPolygonExtension PolygonExtension => GetPolygonExtension?.Invoke();
     public bool CanDrawShape(ShapeKind kind) => kind == ShapeKind.Polygon ? PolygonExtension is not null
-        : !(ShapeGenerator.IsRoundedRectangle(kind) || ShapeGenerator.IsGridShape(kind))
+        : !(ShapeGenerator.IsRoundedRectangle(kind) || ShapeGenerator.IsGridShape(kind) || ShapeGenerator.IsTeachingPreset(kind))
             || PolygonExtension?.AdditionalShapes.Contains(kind) == true;
     private int _polygonVertexCount = 5;
     public int PolygonVertexCount
@@ -33,6 +34,20 @@ public sealed partial class InkController
     private IReadOnlyList<InkStroke> _shapeEditPreview;
     private bool _shapeControlMoved;
     private bool _hasShapeConnections;
+    private IInlineShapeEditor _inlineShapeDrag;
+    private long _inlinePreviewAt;
+    private CancellationTokenSource _inlineCalculation;
+    private bool _inlineFinishing;
+
+    private IInlineShapeEditor InlineSelectionEditor
+    {
+        get
+        {
+            if (Selection.Count == 0 || SelectedElements.Count != 0 || Selection[0].ShapeSource is not { Geometry: null } source
+                || !Selection.All(stroke => stroke.ShapeSource?.GroupId == source.GroupId)) return null;
+            return GetInlineShapeProvider?.Invoke()?.TryCreate(Selection[0]);
+        }
+    }
 
     private ShapeSource SingleSelectedShape
     {
@@ -46,14 +61,25 @@ public sealed partial class InkController
         }
     }
 
-    public bool CanEditShape => SingleSelectedShape is not null;
+    public bool CanEditShape => SingleSelectedShape is not null || InlineSelectionEditor is not null;
     public bool CanFillShapes => Selection.Any(s => s.ShapeSource?.Geometry?.CanFill == true);
+    public NumberLineOptions? SelectedNumberLine => PolygonExtension is not null &&
+        SingleSelectedShape?.Geometry is { Kind: ShapeKind.NumberLine } definition ? definition.NumberLine.GetValueOrDefault() : null;
+    public void SetNumberLineOptions(NumberLineOptions options) => ChangeShapeDefinitions("数轴设置",
+        definition => definition.Kind == ShapeKind.NumberLine ? definition with { NumberLine = options } : definition);
+    public (TeachingGuides Available, TeachingGuides Enabled) SelectedTeachingGuides => PolygonExtension is not null &&
+        SingleSelectedShape?.Geometry is { } shape ? (shape.AvailableGuides, shape.Guides) : default;
+    public void SetTeachingGuide(TeachingGuides guide, bool enabled) => ChangeShapeDefinitions("几何辅助线",
+        shape => shape.AvailableGuides.HasFlag(guide) ? shape with { Guides = enabled ? shape.Guides | guide : shape.Guides & ~guide } : shape);
     public bool HasEditableShapes => Selection.Any(s => s.ShapeSource?.Geometry?.IsEditable == true);
     public bool HasConnectedShapes => Selection.Any(s => s.ShapeSource?.Geometry is { Construction: ShapeConstruction.Connector, StartNode: not null }
         or { Construction: ShapeConstruction.Connector, EndNode: not null });
     public IReadOnlyList<Vector2> ShapeControlPoints => ShapeEditEnabled
-        ? (_shapeEditPreview?[0].ShapeSource ?? SingleSelectedShape)?.Geometry.ControlPoints() ?? Array.Empty<Vector2>()
+        ? (_shapeEditPreview?[0].ShapeSource ?? SingleSelectedShape)?.Geometry?.ControlPoints()
+            ?? InlineShapeHandles.Select(handle => handle.Position).ToArray()
         : Array.Empty<Vector2>();
+    public IReadOnlyList<InlineShapeHandle> InlineShapeHandles => ShapeEditEnabled
+        ? (_inlineShapeDrag ?? InlineSelectionEditor)?.Handles ?? Array.Empty<InlineShapeHandle>() : Array.Empty<InlineShapeHandle>();
     public bool ShowPolygonAngles => ShapeEditEnabled && PolygonExtension is not null && SingleSelectedShape?.Geometry.Vertices.Length >= 6;
 
     internal IReadOnlyList<InkStroke> ShapeEditPreview => _shapeEditPreview;
@@ -139,7 +165,9 @@ public sealed partial class InkController
             nearest = distance; index = i;
         }
         if (index < 0) return false;
-        _shapeEditPointer = pointer.Id; _shapeControlIndex = index; _shapeEditSource = SingleSelectedShape;
+        _shapeEditPointer = pointer.Id; _shapeControlIndex = index; _shapeEditSource = SingleSelectedShape ?? Selection[0].ShapeSource;
+        _inlineShapeDrag = _shapeEditSource.Geometry is null ? InlineSelectionEditor : null;
+        _inlinePreviewAt = 0;
         _shapeControlMoved = false;
         _shapeEditBefore = ShapeMembers(Selection[0]).ToList();
         return true;
@@ -148,6 +176,11 @@ public sealed partial class InkController
     private void UpdateShapeControlDrag(in OverlayPointer pointer, bool finish, bool canceled = false)
     {
         if (_shapeEditPointer != pointer.Id) return;
+        if (_inlineShapeDrag is not null)
+        {
+            UpdateInlineShapeDrag(pointer, finish, canceled);
+            return;
+        }
         var source = _shapeEditSource;
         var before = _shapeEditBefore;
         int inkLayer = before[0].InkLayerIndex;
@@ -165,7 +198,7 @@ public sealed partial class InkController
             return;
         }
         var geometry = _shapeEditPreview?.FirstOrDefault(stroke => !stroke.ShapeSource.IsFill)?.ShapeSource.Geometry ?? source.Geometry;
-        var data = geometry.MoveControlPoint(_shapeControlIndex, ToWorld(pointer));
+        var data = geometry.MoveControlPoint(_shapeControlIndex, SnapGeometry(ToWorld(pointer), pointer, ignored: source.GroupId));
         if (data.Construction == ShapeConstruction.Connector)
             data = _shapeControlIndex == 0 ? data with { StartNode = null } : data with { EndNode = null };
         if (!ReferenceEquals(data, geometry))
@@ -203,6 +236,80 @@ public sealed partial class InkController
         _shapeEditBefore = null;
         _shapeEditSource = null;
         _shapeEditPreview = null;
+        GeometrySnap = null;
+        _inlineShapeDrag?.ResetPreview();
+        _inlineShapeDrag = null;
+        _inlineCalculation?.Cancel();
+        _inlineCalculation = null;
+        _inlineFinishing = false;
+    }
+
+    private void UpdateInlineShapeDrag(in OverlayPointer pointer, bool finish, bool canceled)
+    {
+        if (canceled) { ClearShapeControlPreview(); Invalidated?.Invoke(); return; }
+        if (_inlineFinishing || (!finish && (_inlineCalculation is not null || Environment.TickCount64 < _inlinePreviewAt))) return;
+        var handles = _inlineShapeDrag.Handles;
+        _shapeControlMoved |= _shapeControlIndex < handles.Count &&
+            Vector2.DistanceSquared(Vector2.Transform(handles[_shapeControlIndex].Position, ViewTransform), new(pointer.X, pointer.Y)) >= 1;
+        if (!_shapeControlMoved || _shapeControlIndex >= handles.Count)
+        {
+            if (finish) { ClearShapeControlPreview(); Invalidated?.Invoke(); }
+            return;
+        }
+        _inlineFinishing = finish;
+        _inlinePreviewAt = Environment.TickCount64 + 26;
+        _inlineCalculation?.Cancel();
+        var calculation = new CancellationTokenSource();
+        _inlineCalculation = calculation;
+        var queue = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
+        _ = ComputeAsync(_inlineShapeDrag, _shapeControlIndex, ToWorld(pointer), _shapeEditSource, _shapeEditBefore);
+
+        async Task ComputeAsync(IInlineShapeEditor editor, int index, Vector2 position, ShapeSource source, List<InkStroke> before)
+        {
+            InlineShapeUpdate update = null;
+            try { update = await editor.MoveAsync(index, position, !finish, calculation.Token).ConfigureAwait(false); }
+            catch (OperationCanceledException) { }
+            catch (Exception error)
+            {
+                Core.Diagnostics.FileLog.WriteLogToFile("解析几何原位编辑 " + error.GetBaseException().Message);
+            }
+            if (queue is null || queue.HasThreadAccess) Complete();
+            else if (!queue.TryEnqueue(Complete)) calculation.Dispose();
+
+            void Complete()
+            {
+                try
+                {
+                    if (!ReferenceEquals(_inlineCalculation, calculation)) return;
+                    _inlineCalculation = null;
+                    if (update is { Strokes.Count: > 0 })
+                    {
+                        int layer = before[0].InkLayerIndex;
+                        long? order = before.Min(stroke => stroke.LayerOrder);
+                        foreach (var stroke in update.Strokes) { stroke.InkLayerIndex = layer; stroke.LayerOrder = order; }
+                        if (!finish)
+                        {
+                            editor.ShowHandle(index, update.Handle);
+                            _shapeEditPreview = update.Strokes;
+                        }
+                        else
+                        {
+                            Apply(update.Strokes);
+                            History.Push(new DelegateAction("修改解析几何", () => Apply(update.Strokes), () => Apply(before)));
+                        }
+
+                        void Apply(IReadOnlyList<InkStroke> strokes)
+                        {
+                            ReplaceShapeMembers(layer, source.GroupId, strokes);
+                            SelectionChanged?.Invoke();
+                        }
+                    }
+                    if (finish) ClearShapeControlPreview();
+                    Invalidated?.Invoke();
+                }
+                finally { calculation.Dispose(); }
+            }
+        }
     }
 
     public bool ConnectSelectedShapes()

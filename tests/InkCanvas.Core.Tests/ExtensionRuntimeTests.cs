@@ -160,6 +160,82 @@ public sealed class ExtensionRuntimeTests
     }
 
     [Fact]
+    public void NativeModuleFailuresPauseAcrossSessionsAndNewVersionsCanStart()
+    {
+        var directory = Directory.CreateTempSubdirectory("inkcanvas-module-recovery-");
+        try
+        {
+            int attempts = 0;
+            void Run(ExtensionManifest manifest, bool fail, bool retry = false)
+            {
+                using var runtime = new ModuleRuntime(directory.FullName);
+                runtime.Register(manifest, () => new Module(_ =>
+                {
+                    attempts++;
+                    if (fail) throw new InvalidOperationException("startup error");
+                }));
+                runtime.Start(new HashSet<string>());
+                if (retry)
+                {
+                    Assert.Contains("已暂停自动启动", Assert.Single(runtime.Status).Error);
+                    runtime.RetryOnRestart(manifest.Id);
+                }
+            }
+            var manifest = Manifest("module.retry");
+            for (int i = 0; i < 3; i++) Run(manifest, fail: true);
+            Run(manifest with { Version = "1.1.0" }, fail: false);
+            Run(manifest, fail: false, retry: true);
+            Assert.Equal(4, attempts);
+            Run(manifest, fail: false);
+            Assert.Equal(5, attempts);
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    [Fact]
+    public async Task ExternalPluginStartupPausesAcrossManagersAndCanBeRetried()
+    {
+        using var fixture = new PluginsFixture();
+        fixture.Add("test.retry", "FailingStartup");
+        for (int i = 0; i < 3; i++)
+        {
+            using var startup = fixture.Manager();
+            startup.Discover(fixture.Packages);
+            await startup.StartEnabledAsync(new HashSet<string> { "test.retry" });
+            Assert.Contains("fixture startup failed", Assert.Single(startup.Status).Error);
+        }
+        fixture.Add("test.retry", "GoodPlugin");
+        using var manager = fixture.Manager();
+        manager.Discover(fixture.Packages);
+        await manager.StartEnabledAsync(new HashSet<string> { "test.retry" });
+        Assert.Contains("已暂停自动启动", Assert.Single(manager.Status).Error);
+        await manager.SetEnabledAsync("test.retry", true);
+        Assert.Equal(ExtensionState.Running, Assert.Single(manager.Status).State);
+    }
+
+    [Fact]
+    public async Task CancelingAnInFlightCommandKeepsThePipeAlignedAndBusinessErrorsKeepTheWorker()
+    {
+        using var fixture = new PluginsFixture();
+        fixture.Add("test.command", "RecoverableCommandPlugin");
+        using var manager = fixture.Manager();
+        manager.Discover(fixture.Packages);
+        await manager.StartEnabledAsync(new HashSet<string> { "test.command" });
+        PluginCommandContext context = new(800, 600, "board");
+        await Assert.ThrowsAsync<InvalidOperationException>(() => manager.ExecuteAsync("test.command", "fail", context));
+        using var cancel = new CancellationTokenSource();
+        var pending = manager.ExecuteAsync("test.command", "slow", context, cancel.Token);
+        string marker = Path.Combine(fixture.Data, "plugin-test.command", "started.txt");
+        for (int i = 0; i < 100 && !File.Exists(marker); i++) await Task.Delay(10);
+        Assert.True(File.Exists(marker));
+        cancel.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending);
+        var result = await manager.ExecuteAsync("test.command", "next", context);
+        Assert.Equal("next", result.Notification);
+        Assert.Equal(ExtensionState.Running, Assert.Single(manager.Status).State);
+    }
+
+    [Fact]
     public async Task LatestEnableIntentWinsWhilePluginIsStillStarting()
     {
         using var fixture = new PluginsFixture(); fixture.Add("test.slow", "SlowStartup"); using var manager = fixture.Manager(); manager.Discover(fixture.Packages);
@@ -194,14 +270,20 @@ public sealed class ExtensionRuntimeTests
             }
         }
         public PluginsFixture() => Directory.CreateDirectory(Packages);
-        public void Add(string id, string type, int api = 1, string folder = null)
+        private static string BuildOutput(string projectDirectory)
         {
 #if DEBUG
             const string configuration = "Debug";
 #else
             const string configuration = "Release";
 #endif
-            string source = Path.Combine(Repository, "tests", "InkCanvas.PluginFixture", "bin", "x64", configuration, "net10.0", "win-x64");
+            string platform = new DirectoryInfo(AppContext.BaseDirectory).Parent?.Parent?.Parent?.Name == "x64" ? "x64" : "";
+            return Path.Combine(Repository, projectDirectory, "bin", platform, configuration, "net10.0", "win-x64");
+        }
+
+        public void Add(string id, string type, int api = 1, string folder = null)
+        {
+            string source = BuildOutput(Path.Combine("tests", "InkCanvas.PluginFixture"));
             string target = Path.Combine(Packages, folder ?? id); Directory.CreateDirectory(target);
             foreach (string file in Directory.GetFiles(source)) File.Copy(file, Path.Combine(target, Path.GetFileName(file)), true);
             File.WriteAllText(Path.Combine(target, "plugin.json"), JsonSerializer.Serialize(new ExtensionManifest
@@ -209,12 +291,8 @@ public sealed class ExtensionRuntimeTests
         }
         public PluginManager Manager()
         {
-#if DEBUG
-            const string configuration = "Debug";
-#else
-            const string configuration = "Release";
-#endif
-            return new PluginManager(Path.Combine(Repository, "src", "InkCanvas.PluginHost", "bin", "x64", configuration, "net10.0", "win-x64", "InkCanvas.PluginHost.exe"), Data, TimeSpan.FromSeconds(3));
+            string worker = Path.Combine(BuildOutput(Path.Combine("src", "InkCanvas.PluginHost")), "InkCanvas.PluginHost.exe");
+            return new PluginManager(worker, Data, TimeSpan.FromSeconds(3));
         }
         public void Dispose()
         {

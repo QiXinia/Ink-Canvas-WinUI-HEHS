@@ -400,10 +400,9 @@ public sealed partial class PdfWindow
         float y = band.SourceY + lane.OffsetAt(band.SourceY);
         var strokes = PageInk(page);
         if (strokes.Count == 0) return;
-        if (!_pageScenes.TryGetValue(page, out var scene)) _pageScenes[page] = scene = new InkSceneRenderer { ShowSelectionOutline = false };
-        scene.Strokes.Retain(strokes);
+        var scene = GetPageInkScene(page);
         var extent = _pageInkBounds.GetValueOrDefault(page);
-        var sorted = InkStroke.InDrawingOrder(strokes).ToArray();
+        var sorted = scene.DrawingOrder(strokes, PageInkVersion(page));
         float left = extent.Left - 1, top = extent.Top - 1, right = extent.Right + 1, bottom = extent.Bottom + 1;
         float start = lane.LeftGuide is null ? left : lane.Left, end = lane.RightGuide is null ? right : lane.Right;
         Draw(new(left, top, start, bottom), 0);
@@ -418,7 +417,7 @@ public sealed partial class PdfWindow
             draw.Transform = transform;
             using var clip = draw.CreateLayer(1, new Rect(area.Left, area.Top, area.Width, area.Height));
             foreach (var stroke in sorted)
-                if (stroke.Bounds.Intersects(area)) scene.Strokes.Draw(draw, stroke, transform);
+                if (stroke.Bounds.Intersects(area)) scene.Renderer.Draw(draw, stroke, transform);
         }
         draw.Transform = Matrix3x2.Identity;
     }

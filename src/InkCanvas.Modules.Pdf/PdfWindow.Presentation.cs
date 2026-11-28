@@ -61,13 +61,13 @@ public sealed partial class PdfWindow
         if (!_navigationPictureActive) _paper.Invalidate();
         string zoom = (Math.Sqrt(Math.Abs(Controller.ViewTransform.GetDeterminant())) * 100).ToString("0") + "%";
         if (_zoom.Content?.ToString() != zoom) _zoom.Content = zoom;
-        if (!_dragScrollMoving) UpdateReadingControls();
+        if (!_dragScrollMoving && !_scrollbarDragging) UpdateReadingControls();
         _detailCancellation?.Cancel();
         _detailTimer.Stop(); _detailTimer.Start();
         QueuePageRendering();
         UpdateScrollbar();
-        if (!_scrollRendering && !_readerTouchActive && !_dragScrollMoving) QueueActivePage();
-        if (!_readerTouchActive && !_dragScrollMoving) QueueSelection();
+        if (!_scrollRendering && !_readerTouchActive && !_dragScrollMoving && !_scrollbarDragging) QueueActivePage();
+        if (!_readerTouchActive && !_dragScrollMoving && !_scrollbarDragging) QueueSelection();
     }
 
     private void UpdateNavigationPicture()

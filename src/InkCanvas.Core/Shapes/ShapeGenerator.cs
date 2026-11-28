@@ -78,6 +78,12 @@ public enum ShapeKind
     RuledLines,
     TableGrid,
     PolarGrid,
+    NumberLine,
+    IsoscelesTriangle,
+    EquilateralTriangle,
+    RightTrapezoid,
+    CircularArc,
+    CircularSegment,
 }
 
 /// <summary>
@@ -96,6 +102,7 @@ public static partial class ShapeGenerator
     public static bool HasHyperbolaAsymptotes(ShapeKind kind) => kind is ShapeKind.HyperbolaWithAsymptotes or ShapeKind.HyperbolaWithFociAndAsymptotes;
     public static bool IsRoundedRectangle(ShapeKind kind) => kind is ShapeKind.RoundedRectangle
         or ShapeKind.SuperRoundedRectangle or ShapeKind.RoundedRectangleRing;
+    public static bool IsTeachingPreset(ShapeKind kind) => kind is >= ShapeKind.NumberLine and <= ShapeKind.CircularSegment;
     /// <summary>Full-ellipse sampling density kept from the verified port (sub-pixel chord error).</summary>
     private const int FullEllipseSegments = 72;
 
@@ -149,6 +156,33 @@ public static partial class ShapeGenerator
 
         switch (kind)
         {
+            case ShapeKind.NumberLine:
+                AddNumberLine(result, a, start, end);
+                break;
+            case ShapeKind.IsoscelesTriangle:
+            case ShapeKind.EquilateralTriangle:
+            {
+                var apex = new Vector2(center.X, kind == ShapeKind.EquilateralTriangle
+                    ? end.Y - MathF.CopySign(rx * MathF.Sqrt(3), h) : start.Y);
+                Vector2 first = new(start.X, end.Y), second = new(end.X, end.Y);
+                result.Add(Stroke(a, apex, first, second, apex));
+                AddEqualityMark(result, a, apex, first);
+                AddEqualityMark(result, a, apex, second);
+                if (kind == ShapeKind.EquilateralTriangle) AddEqualityMark(result, a, first, second);
+                break;
+            }
+            case ShapeKind.RightTrapezoid:
+            {
+                Vector2 corner = new(start.X, end.Y);
+                result.Add(Stroke(a, start, new Vector2(start.X + w * .65f, start.Y), end, corner, start));
+                var mark = new Vector2(MathF.CopySign(Math.Min(rx / 3, 12), w), -MathF.CopySign(Math.Min(ry / 3, 12), h));
+                result.Add(Stroke(a, corner + new Vector2(mark.X, 0), corner + mark, corner + new Vector2(0, mark.Y)));
+                break;
+            }
+            case ShapeKind.CircularArc:
+            case ShapeKind.CircularSegment:
+                AddTeachingArc(result, a, start, end, close: kind == ShapeKind.CircularSegment);
+                break;
             case ShapeKind.Cube:
             case ShapeKind.TriangularPrism:
             case ShapeKind.PentagonalPrism:

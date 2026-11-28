@@ -1,0 +1,9 @@
+{
+  "Id": "inkcanvas.interaction-hints",
+  "Name": "交互提醒",
+  "Version": "1.0.0",
+  "ApiVersion": 1,
+  "EntryAssembly": "InkCanvas.Modules.InteractionHints.dll",
+  "EntryType": "InkCanvas.Modules.InteractionHints.InteractionHintsModule",
+  "PackageFiles": []
+}

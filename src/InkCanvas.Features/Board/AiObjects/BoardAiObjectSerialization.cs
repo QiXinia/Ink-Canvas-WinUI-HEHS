@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Text.Json.Serialization;
 using InkCanvas.Core.Latex;
 
 namespace InkCanvas.Features.Board.AiObjects;
@@ -15,6 +16,8 @@ internal sealed class BoardTextObjectFile
     public string FontFamily { get; set; }
     public double FontSize { get; set; }
     public string Color { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string BackgroundColor { get; set; }
     public double LineHeight { get; set; }
     public string Align { get; set; }
     public int Columns { get; set; } = 1;
@@ -83,6 +86,7 @@ internal static class BoardAiObjectSerialization
         FontFamily = text.FontFamily,
         FontSize = text.FontSize,
         Color = text.Color,
+        BackgroundColor = text.BackgroundColor,
         LineHeight = text.LineHeight,
         Align = text.Align,
         Columns = text.Columns,
@@ -111,6 +115,7 @@ internal static class BoardAiObjectSerialization
             FontFamily = file?.FontFamily,
             FontSize = file?.FontSize ?? 0,
             Color = file?.Color,
+            BackgroundColor = file?.BackgroundColor,
             LineHeight = file?.LineHeight ?? 0,
             Align = file?.Align,
             Columns = file?.Columns ?? 1,
@@ -188,6 +193,8 @@ internal static class BoardAiObjectSerialization
         if (text.FontFamily.Length == 0) text.FontFamily = "Microsoft YaHei UI";
         text.FontSize = Clamp(text.FontSize <= 0 ? 32 : text.FontSize, MinFontSize, MaxFontSize);
         text.Color = NormalizeColor(text.Color);
+        text.BackgroundColor = text.BackgroundColor?.Trim() is { Length: 7 or 9 } background
+            && background[0] == '#' && background.Skip(1).All(Uri.IsHexDigit) ? background : null;
         text.LineHeight = Clamp(text.LineHeight <= 0 ? 1.4 : text.LineHeight, MinLineHeight, MaxLineHeight);
         text.Align = NormalizeAlign(text.Align);
         text.Columns = Math.Clamp(text.Columns <= 0 ? 1 : text.Columns, 1, 3);
@@ -243,7 +250,7 @@ internal static class BoardAiObjectSerialization
            && a.Type == b.Type && a.Content == b.Content && a.Title == b.Title
            && a.Author == b.Author && a.Dynasty == b.Dynasty
            && a.FontFamily == b.FontFamily && a.FontSize == b.FontSize && a.Color == b.Color
-           && a.LineHeight == b.LineHeight && a.Align == b.Align
+           && a.BackgroundColor == b.BackgroundColor && a.LineHeight == b.LineHeight && a.Align == b.Align
            && a.Columns == b.Columns
            && a.Left == b.Left && a.Top == b.Top && a.Width == b.Width && a.Height == b.Height
            && a.LayerOrder == b.LayerOrder && a.GroupId == b.GroupId

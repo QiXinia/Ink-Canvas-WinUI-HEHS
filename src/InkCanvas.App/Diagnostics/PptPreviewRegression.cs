@@ -16,6 +16,10 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.Storage.Streams;
+using Windows.Storage;
+using Windows.Media.Editing;
+using Windows.Media.MediaProperties;
+using Windows.Media.Transcoding;
 
 namespace InkCanvas.App.Diagnostics;
 
@@ -27,6 +31,7 @@ internal static class PptPreviewRegression
         var checks = new List<object>();
         string pagesArgument = Environment.GetCommandLineArgs().FirstOrDefault(arg => arg.StartsWith("--pptpreviewpages=", StringComparison.Ordinal));
         int pageCount = pagesArgument is null ? 48 : int.Parse(pagesArgument["--pptpreviewpages=".Length..]);
+        bool videoCheck = Environment.GetCommandLineArgs().Contains("--pptvideoregion");
         using var services = new AppServices(Path.Combine(directory, "settings"));
         services.Settings.Startup.IsAutoUpdate = false;
         services.Settings.PowerPoint.PowerPointSupport = false;
@@ -68,12 +73,25 @@ internal static class PptPreviewRegression
                 }
             }
             Check("large deck created", (int)slides.Count == pageCount, new { pageCount, elapsedMs = creation.ElapsedMilliseconds });
+            if (videoCheck)
+            {
+                var target = await StorageFolder.GetFolderFromPathAsync(Path.GetFullPath(directory));
+                var clip = await target.CreateFileAsync("presentation-video.mp4", CreationCollisionOption.ReplaceExisting);
+                var composition = new MediaComposition();
+                composition.Clips.Add(MediaClip.CreateFromColor(Microsoft.UI.Colors.DodgerBlue, TimeSpan.FromSeconds(4)));
+                if (await composition.RenderToFileAsync(clip, MediaTrimmingPreference.Precise, MediaEncodingProfile.CreateMp4(VideoEncodingQuality.Vga))
+                    != TranscodeFailureReason.None) throw new InvalidOperationException("The video fixture could not be encoded.");
+                dynamic videoSlide = Own((object)slides[1]);
+                dynamic videoShapes = Own((object)videoSlide.Shapes);
+                Own((object)videoShapes.AddMediaObject2(clip.Path, 0, -1, 280, 135, 240, 135));
+            }
             document.SaveAs(Path.Combine(Path.GetFullPath(directory), "preview-test.pptx"), 24);
             dynamic settings = Own((object)document.SlideShowSettings);
             settings.AdvanceMode = 1;
             foreach (int showType in new[] { 4, 1 })
             {
                 settings.ShowType = showType;
+                document.Save();
                 dynamic documentWindows = Own((object)document.Windows);
                 dynamic documentWindow = Own((object)documentWindows[1]);
                 documentWindow.Activate();
@@ -93,14 +111,66 @@ internal static class PptPreviewRegression
                 services.Ppt.TryAttach();
                 services.Settings.PowerPoint.PowerPointSupport = true;
                 await Until(() => services.PresentationActive && services.Ppt.Snapshot.Slide?.Index == 1);
+                if (videoCheck)
+                {
+                    var snapshot = services.Ppt.Snapshot;
+                    var videos = services.Ppt.GetSlideVideoRegions(snapshot.Slide.SlideId);
+                    Check("PowerPoint reports embedded video bounds", videos.Count == 1 &&
+                        videos[0].Left == 280 && videos[0].Top == 135 && videos[0].Width >= 160 && videos[0].Bottom == 270,
+                        new { showType, videos });
+                    if (videos.Count == 0) throw new InvalidOperationException("PowerPoint did not expose the test clip.");
+                    var client = WindowChrome.GetClientBounds(snapshot.WindowHandle);
+                    double units = Math.Min(client.Width / snapshot.Presentation.SlideWidth, client.Height / snapshot.Presentation.SlideHeight);
+                    int x = (int)(client.X + (client.Width - snapshot.Presentation.SlideWidth * units) / 2 + videos[0].Center.X * units);
+                    int y = (int)(client.Y + (client.Height - snapshot.Presentation.SlideHeight * units) / 2 + videos[0].Center.Y * units);
+                    services.Settings.PowerPoint.VideoClickThrough = true;
+                    shell.Overlay.SetInteractionMode(clickThrough: false, inkVisible: true);
+                    bool focused = SetForegroundWindow(snapshot.WindowHandle);
+                    bool actualForeground = focused || InkCanvas.Platform.Interop.NativeMethods.GetForegroundWindow() == snapshot.WindowHandle;
+                    if (!actualForeground) shell.UpdatePptVideoRegions(snapshot, snapshot.WindowHandle);
+                    try { await Until(() => !shell.Overlay.Window.AllowsInput(x, y)); }
+                    catch (TimeoutException)
+                    {
+                        Check("PowerPoint input region state when expected video hole is missing", false, new { showType, focused,
+                            foreground = InkCanvas.Platform.Interop.NativeMethods.GetForegroundWindow().ToInt64(),
+                            target = snapshot.WindowHandle.ToInt64(), x, y, client, shell.Overlay.ClickThrough, shell.Overlay.Window.IsVisible });
+                        throw;
+                    }
+                    Check("video area passes through while adjacent slide ink stays interactive",
+                        shell.Overlay.Window.AllowsInput(x - (int)(150 * units), y), new { showType, x, y, actualForeground });
+                    AddInk(200);
+                    await Task.Delay(120);
+                    if (!actualForeground) shell.UpdatePptVideoRegions(snapshot, snapshot.WindowHandle);
+                    var passive = FindWindowW("Static", "Ink Canvas Presentation Ink");
+                    var clickedWindow = WindowFromPoint(new(x, y));
+                    Check("video ink has a separate visible pass-through surface", passive != 0 && IsWindowVisible(passive) &&
+                        (!actualForeground || clickedWindow != passive && clickedWindow != shell.Overlay.Window.Handle),
+                        new { showType, passive = passive.ToInt64(), target = clickedWindow.ToInt64(), actualForeground });
+                    if (!actualForeground)
+                    {
+                        shell.UpdatePptVideoRegions(snapshot, 0);
+                        Check("losing foreground clears the video input region", shell.Overlay.Window.AllowsInput(x, y));
+                        shell.UpdatePptVideoRegions(snapshot, snapshot.WindowHandle);
+                    }
+                    services.Settings.PowerPoint.VideoClickThrough = false;
+                    if (!actualForeground) shell.UpdatePptVideoRegions(snapshot, snapshot.WindowHandle);
+                    await Until(() => shell.Overlay.Window.AllowsInput(x, y));
+                    Check("disabling video pass-through removes its surface", FindWindowW("Static", "Ink Canvas Presentation Ink") == 0);
+                    services.OverlayInk.Document.ReplaceAll([]);
+                    shell.StartInClickThrough();
+                }
+                if (showType == 4)
+                    await CheckSavedPreviewAsync();
                 var bar = shell.OpenWindows.OfType<FloatingBarWindow>().Single();
                 var navigations = shell.OpenWindows.OfType<PptNavigationWindow>().ToArray();
                 Check("four navigation tools created", navigations.Length == 4, new { showType });
                 var live = services.OverlayInk;
                 AddInk(200);
+                int firstSlideStrokeCount = live.Document.Count;
                 shell.PptGotoSlide(2);
                 await Until(() => services.Ppt.Snapshot.Slide?.Index == 2);
                 AddInk(320);
+                int secondSlideStrokeCount = live.Document.Count;
                 foreach (var navigation in navigations)
                 {
                     foreach (int scale in new[] { 50, 100, 150 })
@@ -126,12 +196,23 @@ internal static class PptPreviewRegression
                     var opening = Stopwatch.StartNew();
                     Invoke(counter);
                     double openMs = opening.Elapsed.TotalMilliseconds;
-                    await Until(() => navigation.Preview?.CachedThumbnailCount >= 2);
+                    try { await Until(() => navigation.Preview?.CachedThumbnailCount >= 2); }
+                    catch (TimeoutException)
+                    {
+                        Check("preview state at timeout", false, new
+                        {
+                            navigation.PreviewOpen, navigation.Preview?.ExportCount, navigation.Preview?.CachedThumbnailCount,
+                            items = navigation.Preview?.List.Items.OfType<PptPageThumbnail>().Take(5)
+                                .Select(item => new { item.Slide.Index, item.Status, item.Failed }).ToArray(),
+                        });
+                        throw;
+                    }
                     Check("counter opens own bounded slide preview", navigation.PreviewOpen && navigation.Preview.ItemCount == pageCount
                         && navigation.Preview.CachedThumbnailCount <= 24 && Math.Abs(navigation.PreviewSurface.ActualWidth - BoardPageNavigator.SidebarWidth) <= 1,
                         new { showType, navigation.Placement, openMs, cached = navigation.Preview.CachedThumbnailCount });
-                    Check("preview export preserves current slide and ink", services.Ppt.Snapshot.Slide.Index == 2 && live.Document.Count == 1,
-                        new { showType, navigation.Placement });
+                    Check("preview export preserves current slide and ink",
+                        services.Ppt.Snapshot.Slide.Index == 2 && live.Document.Count == secondSlideStrokeCount,
+                        new { showType, navigation.Placement, expected = secondSlideStrokeCount, actual = live.Document.Count });
                     if (navigation.Placement == PptNavigationPlacement.BottomLeft)
                     {
                         var first = (PptPageThumbnail)navigation.Preview.List.Items[0];
@@ -168,7 +249,8 @@ internal static class PptPreviewRegression
                             Check("large preview caches stay bounded", navigation.Preview.CachedSourceCount <= 32
                                 && navigation.Preview.CachedSourceBytes <= 16 * 1024 * 1024 && navigation.Preview.CachedThumbnailCount <= 24,
                                 new { navigation.Preview.CachedSourceCount, navigation.Preview.CachedSourceBytes, navigation.Preview.CachedThumbnailCount });
-                            Check("far page preview preserves active slide and ink", services.Ppt.Snapshot.Slide.Index == 2 && live.Document.Count == 1);
+                            Check("far page preview preserves active slide and ink",
+                                services.Ppt.Snapshot.Slide.Index == 2 && live.Document.Count == secondSlideStrokeCount);
                         }
                     }
                     Invoke(counter);
@@ -180,7 +262,8 @@ internal static class PptPreviewRegression
                 await Until(() => firstNavigation.Preview.CachedThumbnailCount >= 2);
                 firstNavigation.Preview.List.SelectedIndex = 0;
                 await Until(() => services.Ppt.Snapshot.Slide?.Index == 1 && !firstNavigation.PreviewOpen);
-                Check("clicking thumbnail jumps to the real slide and restores its ink", live.Document.Count == 1);
+                Check("clicking thumbnail jumps to the real slide and restores its ink", live.Document.Count == firstSlideStrokeCount,
+                    new { showType, expected = firstSlideStrokeCount, actual = live.Document.Count });
                 firstNavigation.SetPreviewOpen(true);
                 await Until(() => firstNavigation.Preview.CachedThumbnailCount >= 2);
                 var display = bar.GetPlacementArea();
@@ -212,6 +295,25 @@ internal static class PptPreviewRegression
             shell.Dispose(); Application.Current.Exit();
         }
         object Own(object value) { owned.Add(value); return value; }
+        async Task CheckSavedPreviewAsync()
+        {
+            var presentation = services.Ppt.GetPreviewPresentation(services.Ppt.Snapshot.Presentation);
+            string cache = Path.Combine(directory, "verified-thumbnail-cache");
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            PptSlidePreviewPage exported;
+            using (var source = new PptSlidePreviewSource(timeout: TimeSpan.FromSeconds(5), cacheDirectory: cache))
+            {
+                exported = await source.GetPageAsync(presentation, 1, deadline.Token);
+                Check("Office exports a saved slide for disk caching",
+                    presentation.IsSavedForPreview && exported.IsSavedRevision && source.ExportCount == 1);
+            }
+            using var reopened = new PptSlidePreviewSource(cacheDirectory: cache);
+            var cached = await reopened.GetPageAsync(presentation with { Identity = "new-session" }, 1, deadline.Token);
+            Check("reopened PowerPoint preview reads the saved thumbnail without exporting",
+                reopened.ExportCount == 0 && exported.Slide.SlideId == cached.Slide.SlideId
+                    && exported.Image.AsSpan().SequenceEqual(cached.Image));
+        }
+
         void AddInk(float y)
         {
             var snapshot = services.Ppt.Snapshot;
@@ -261,6 +363,12 @@ internal static class PptPreviewRegression
         for (int attempt = 0; attempt < 150; attempt++) { if (condition()) return; await Task.Delay(80); }
         throw new TimeoutException("PPT preview condition did not become true.");
     }
+    [StructLayout(LayoutKind.Sequential)]
+    private readonly record struct NativePoint(int X, int Y);
+    [DllImport("user32.dll")] private static extern bool SetForegroundWindow(nint window);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern nint FindWindowW(string className, string title);
+    [DllImport("user32.dll")] private static extern nint WindowFromPoint(NativePoint point);
+    [DllImport("user32.dll")] private static extern bool IsWindowVisible(nint window);
     private static void Invoke(Button button) => ((IInvokeProvider)new ButtonAutomationPeer(button).GetPattern(PatternInterface.Invoke)).Invoke();
     private static IEnumerable<DependencyObject> Descendants(DependencyObject parent)
     {

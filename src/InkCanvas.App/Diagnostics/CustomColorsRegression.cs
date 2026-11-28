@@ -183,6 +183,7 @@ internal static class CustomColorsRegression
                 {
                     alpha.Value = percent;
                     int expected = OriginalMenuCatalog.ToStoredHighlighterAlpha(percent);
+                    await Wait(() => services.Store.Load().Canvas.InkAlpha == expected);
                     Check($"highlighter opacity applies and persists {theme}-{percent}",
                         services.Store.Load().Canvas.InkAlpha == expected && services.OverlayInk.CurrentAttributes.HighlighterAlpha == expected
                         && Descendants(palette).OfType<TextBlock>().Any(text => text.Text == percent + "%"));
@@ -208,9 +209,11 @@ internal static class CustomColorsRegression
                 foreach (int percent in new[] { 0, 50, 100, 55 })
                 {
                     boardAlpha.Value = percent;
+                    int expected = OriginalMenuCatalog.ToStoredHighlighterAlpha(percent);
+                    await Wait(() => services.Store.Load().Canvas.InkAlpha == expected);
                     Check($"board opacity applies and persists {theme}-{percent}",
-                        services.Store.Load().Canvas.InkAlpha == OriginalMenuCatalog.ToStoredHighlighterAlpha(percent)
-                        && board.CurrentController.CurrentAttributes.HighlighterAlpha == OriginalMenuCatalog.ToStoredHighlighterAlpha(percent));
+                        services.Store.Load().Canvas.InkAlpha == expected
+                        && board.CurrentController.CurrentAttributes.HighlighterAlpha == expected);
                 }
                 var firstPenColor = Descendants(penColors).OfType<Button>().Single(button => AutomationProperties.GetName(button).StartsWith("自定义颜色 1 ·"));
                 var editMenu = (MenuFlyout)firstPenColor.ContextFlyout;

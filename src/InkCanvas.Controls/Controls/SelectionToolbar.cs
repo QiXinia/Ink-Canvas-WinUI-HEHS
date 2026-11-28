@@ -246,6 +246,8 @@ public sealed partial class SelectionToolbar : UserControl
         var connect = Button("连接线", "\uE71B", () => { Controller.ConnectSelectedShapes(); Refresh(); });
         var detach = Button("解除连接", "\uE7A4", () => { Controller.DetachShapeConnections(); Refresh(); });
         var grid = Button("分格设置", Glyphs.ShapesWpf, ShowGridOptions);
+        var number = Button("数轴设置", Glyphs.ShapesWpf, () => ToggleSection("数轴设置", BuildNumberLineOptions));
+        var guides = Button("几何辅助线", Glyphs.ShapesWpf, () => ToggleSection("几何辅助线", BuildTeachingGuides));
         _refreshProperties = () =>
         {
             edit.IsEnabled = Controller.CanEditShape; edit.IsSelected = Controller.ShapeEditEnabled;
@@ -253,13 +255,52 @@ public sealed partial class SelectionToolbar : UserControl
             connect.IsEnabled = Controller.CanConnectShapes;
             detach.IsEnabled = Controller.HasConnectedShapes;
             grid.Visibility = Controller.SelectedGridShape.HasValue ? Visibility.Visible : Visibility.Collapsed;
+            number.Visibility = Controller.SelectedNumberLine.HasValue ? Visibility.Visible : Visibility.Collapsed;
+            guides.Visibility = Controller.SelectedTeachingGuides.Available != TeachingGuides.None ? Visibility.Visible : Visibility.Collapsed;
         };
         _refreshProperties();
         return new StackPanel { Spacing = 4, Children =
         {
             new StackPanel { Orientation = Orientation.Horizontal, Children = { edit, fill, line } },
-            new StackPanel { Orientation = Orientation.Horizontal, Children = { connect, detach, grid } },
+            new StackPanel { Orientation = Orientation.Horizontal, Children = { connect, detach, grid, number, guides } },
         } };
+    }
+
+    private UIElement BuildTeachingGuides()
+    {
+        var panel = new StackPanel { Spacing = 4, Padding = new Thickness(8) };
+        var (available, enabled) = Controller.SelectedTeachingGuides;
+        foreach (var (flag, title) in new[] { (TeachingGuides.Axis, "对称轴"), (TeachingGuides.Directrix, "准线"),
+            (TeachingGuides.LatusRectum, "通径"), (TeachingGuides.Height, "高线与垂足"), (TeachingGuides.AxialSection, "轴截面") })
+        {
+            if (!available.HasFlag(flag)) continue;
+            var check = new CheckBox { Content = title, IsChecked = enabled.HasFlag(flag) };
+            check.Click += (_, _) => Controller.SetTeachingGuide(flag, check.IsChecked == true);
+            panel.Children.Add(check);
+        }
+        return panel;
+    }
+
+    private UIElement BuildNumberLineOptions()
+    {
+        var panel = new StackPanel { Spacing = 4, Padding = new Thickness(8) };
+        if (Controller.SelectedNumberLine is not { } options) return panel;
+        Add("反转箭头方向", options.Reversed, (value, enabled) => value with { Reversed = enabled });
+        Add("显示可拖动区间", options.ShowInterval, (value, enabled) => value with { ShowInterval = enabled });
+        Add("起点为实心", options.StartClosed, (value, enabled) => value with { StartClosed = enabled });
+        Add("终点为实心", options.EndClosed, (value, enabled) => value with { EndClosed = enabled });
+        return panel;
+
+        void Add(string title, bool initial, Func<NumberLineOptions, bool, NumberLineOptions> set)
+        {
+            var check = new CheckBox { Content = title, IsChecked = initial };
+            check.Click += (_, _) =>
+            {
+                if (Controller.SelectedNumberLine is { } current)
+                    Controller.SetNumberLineOptions(set(current, check.IsChecked == true));
+            };
+            panel.Children.Add(check);
+        }
     }
 
     private UIElement BuildShapeLines()

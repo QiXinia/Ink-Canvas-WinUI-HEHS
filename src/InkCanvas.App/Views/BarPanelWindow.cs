@@ -25,6 +25,8 @@ internal sealed class BarPanelWindow : Window
     private readonly Viewbox _scaledHost;
     private readonly PopupHeader _title;
     private readonly UIElement _content;
+    private readonly Action _dismiss;
+    private readonly int _createdTheme;
     private double _designW, _designH;
     private bool _measured;
     private XamlRoot _trackedRoot;
@@ -35,6 +37,9 @@ internal sealed class BarPanelWindow : Window
     private bool _sizeFitPending;
     private Action _detachAnchor;
     internal bool IsDetached { get; private set; }
+    internal bool WasVisible { get; private set; }
+    internal bool ReuseOnDismiss { get; set; }
+    internal bool IsCurrent => _kind != BarPanelKind.Selection || _createdTheme == _bar.Theme;
 
     public BarPanelWindow(FloatingBarWindow owner, FloatingBar bar, bool isMore)
         : this(owner, bar, isMore ? BarPanelKind.More : BarPanelKind.Gesture) { }
@@ -44,6 +49,7 @@ internal sealed class BarPanelWindow : Window
         _owner = owner;
         _bar = bar;
         _kind = kind;
+        _createdTheme = bar.Theme;
         _isMore = kind == BarPanelKind.More;
         Title = kind switch { BarPanelKind.More => "更多设置", BarPanelKind.Eraser => "橡皮", BarPanelKind.Selection => "选择选项", _ => "手势选项" };
         _content = kind switch
@@ -54,7 +60,6 @@ internal sealed class BarPanelWindow : Window
             _ => bar.CreateGesturePanelContent(),
         };
         _title = new PopupHeader(Title, _bar.Theme);
-        _title.CloseRequested += Close;
         var stack = new StackPanel { Orientation = Orientation.Vertical };
         stack.Children.Add(_title);
         stack.Children.Add(_content);
@@ -81,18 +86,26 @@ internal sealed class BarPanelWindow : Window
             onDragCompleted: () => PlaceAboveBar(_barX, _barY, _barW));
         _detachAnchor = WindowChrome.TrackAnchor(this, WindowChrome.GetHwnd(owner), () =>
         {
-            if (!_closed && !IsDetached && _hasBarPosition) PlaceAboveBar(_barX, _barY, _barW);
+            if (!_closed && !IsDetached && _hasBarPosition && AppWindow.IsVisible) PlaceAboveBar(_barX, _barY, _barW);
         });
         _bar.ThemeRefreshed += ApplyChrome;
-        OptionPopupCoordinator.Attach(this, _title);
+        _dismiss = OptionPopupCoordinator.Attach(this, _title, () => ReuseOnDismiss && !IsDetached,
+            FlushSettingsChanges, () =>
+            {
+                WasVisible = false;
+                if (_content is SelectionPalette selection) selection.SetExtensionVisible(false);
+                if (_content is ScrollViewer scroll) scroll.ChangeView(null, 0, null, disableAnimation: true);
+                _owner.OnPanelHidden(_kind, this);
+            });
+        _title.CloseRequested += _dismiss;
 
         TransientWindowDismissal.Attach(this, () => WindowChrome.GetHwnd(_owner), () => !_title.IsPinned && _bar.ShouldAutoDismissPanel(_kind),
             () => WindowChrome.GetScreenBounds(_owner, _bar.GetPanelButton(_kind)),
-            () => WindowChrome.GetScreenBounds(_owner, _bar),
+            () => WindowChrome.GetScreenBounds(_owner, _bar), dismiss: _dismiss,
             outsideClickEnabled: () => !_title.IsPinned);
         _host.KeyDown += (_, e) =>
         {
-            if (e.Key == Windows.System.VirtualKey.Escape) { e.Handled = true; if (!_closed) Close(); }
+            if (e.Key == Windows.System.VirtualKey.Escape) { e.Handled = true; _dismiss(); }
         };
         Closed += (_, _) =>
         {
@@ -120,7 +133,7 @@ internal sealed class BarPanelWindow : Window
                 _designW = _host.ActualWidth;
                 _designH = _host.ActualHeight;
                 _measured = true;
-                if (_hasBarPosition) PlaceAboveBar(_barX, _barY, _barW);
+                if (_hasBarPosition && AppWindow.IsVisible) PlaceAboveBar(_barX, _barY, _barW);
             });
         };
     }
@@ -132,7 +145,8 @@ internal sealed class BarPanelWindow : Window
         IsDetached = true; _title.IsPinned = true;
         _detachAnchor?.Invoke(); _detachAnchor = null;
     }
-    internal void DismissOnInput() { if (!_title.IsPinned && !_closed) Close(); }
+    internal void Dismiss() => _dismiss();
+    internal void DismissOnInput() { if (!_title.IsPinned) _dismiss(); }
 
     private void ApplyChrome()
     {
@@ -159,12 +173,14 @@ internal sealed class BarPanelWindow : Window
         double scale = WindowChrome.GetDpiScale(this);
         if (Math.Abs(scale - _lastDpi) < 0.001) return;
         _lastDpi = scale;
-        if (_hasBarPosition) PlaceAboveBar(_barX, _barY, _barW);
+        if (_hasBarPosition && AppWindow.IsVisible) PlaceAboveBar(_barX, _barY, _barW);
     }
 
     /// <summary>Measure once (unrooted, so unconstrained), then anchor centred above the bar.</summary>
     public void ShowAboveBar(int barX, int barY, int barW)
     {
+        if (_content is EraserPalette eraser) _bar.RefreshEraserPanel(eraser);
+        if (_content is SelectionPalette selection) { selection.SetExtensionVisible(true); selection.Refresh(); }
         if (!_measured)
         {
             _host.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
@@ -180,15 +196,14 @@ internal sealed class BarPanelWindow : Window
             _measured = true;
         }
         PlaceAboveBar(barX, barY, barW);
+        WasVisible = true;
         WindowChrome.ShowWithoutActivation(this);
-        WindowChrome.EnsureAbove(this);
-        FloatingBarWindow.UpdateAcrylicTint(this, _bar.Theme);
     }
 
     public void PlaceAboveBar(int barX, int barY, int barW)
     {
         _barX = barX; _barY = barY; _barW = barW; _hasBarPosition = true;
-        var location = WindowChrome.GetClientPosition(this);
+        var location = IsDetached ? WindowChrome.GetClientPosition(this) : default;
         var anchor = IsDetached ? new Windows.Graphics.RectInt32(location.X, location.Y, AppWindow.Size.Width, AppWindow.Size.Height)
             : WindowChrome.GetScreenBounds(_owner, _bar.GetPanelButton(_kind));
         var work = WindowChrome.GetWorkArea(anchor);
@@ -208,6 +223,6 @@ internal sealed class BarPanelWindow : Window
             ? new Windows.Graphics.PointInt32(Math.Clamp(anchor.X, work.X, work.X + work.Width - w), Math.Clamp(anchor.Y, work.Y, work.Y + work.Height - h))
             : WindowChrome.GetPopupPosition(anchor, w, h, gap);
         WindowChrome.PlaceClient(this, position.X, position.Y, w, h);
-        WindowChrome.EnsureAbove(this);
+        if (AppWindow.IsVisible) WindowChrome.EnsureAbove(this);
     }
 }

@@ -4,7 +4,10 @@ using InkCanvas.App.Services;
 using InkCanvas.App.Views;
 using InkCanvas.Controls.Controls;
 using InkCanvas.Core.Ink;
+using InkCanvas.Ink;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation.Peers;
+using Microsoft.UI.Xaml.Automation.Provider;
 using Microsoft.UI.Xaml.Media;
 using Windows.Graphics;
 
@@ -18,6 +21,7 @@ internal static class PopupPerformanceRegression
         Directory.CreateDirectory(directory);
         var timings = new List<object>();
         var checks = new List<object>();
+        var firstWindows = new Dictionary<string, Window>();
         using var services = new AppServices(Path.Combine(directory, "settings"));
         services.Settings.Startup.IsAutoUpdate = false;
         services.Settings.PowerPoint.PowerPointSupport = false;
@@ -47,6 +51,7 @@ internal static class PopupPerformanceRegression
                 timings.Add(new { kind = "profile-close", synchronousMs = probeTimer.Elapsed.TotalMilliseconds });
             }
             var bar = shell.OpenWindows.OfType<FloatingBarWindow>().Single();
+            shell.ToggleClickThrough();
             for (int round = 0; round < 3; round++)
             {
                 foreach (bool highlighter in new[] { false, true })
@@ -54,20 +59,32 @@ internal static class PopupPerformanceRegression
                     {
                         shell.OpenPenPalette(highlighter);
                         return shell.OpenWindows.OfType<PenPaletteWindow>().Single();
-                    });
+                    }, () => shell.OpenPenPalette(highlighter));
                 await Open("shapes", round, () =>
                 {
                     shell.OpenShapePicker();
                     return shell.OpenWindows.OfType<ShapePickerWindow>().Single();
-                });
-                foreach (var kind in new[] { BarPanelKind.More, BarPanelKind.Gesture, BarPanelKind.Eraser })
+                }, shell.OpenShapePicker);
+                foreach (var kind in Enum.GetValues<BarPanelKind>())
                     await Open(kind.ToString(), round, () =>
                     {
-                        var panel = new BarPanelWindow(bar, bar.Bar, kind);
-                        var position = bar.AppWindow.Position;
-                        panel.ShowAboveBar(position.X, position.Y, bar.AppWindow.Size.Width);
-                        return panel;
-                    });
+                        bar.OnPanelRequested(kind, true);
+                        return bar.GetOpenPanel(kind);
+                    }, () => bar.OnPanelRequested(kind, false));
+            }
+
+            foreach (var tool in new[] { InkTool.Pen, InkTool.Highlighter, InkTool.Eraser, InkTool.Select, InkTool.Shape, InkTool.Pen })
+            {
+                var button = (TouchIconButton)bar.Bar.GetToolButton(tool);
+                var peer = (IInvokeProvider)new ButtonAutomationPeer(button).GetPattern(PatternInterface.Invoke);
+                var watch = Stopwatch.StartNew();
+                peer.Invoke();
+                await Task.Yield();
+                timings.Add(new { kind = "switch-" + tool, loadedMs = watch.Elapsed.TotalMilliseconds });
+                checks.Add(new { check = "toolbar selects tool and highlights it " + tool,
+                    passed = services.OverlayInk.Tool == tool && button.IsSelected
+                        && !shell.OpenWindows.Any(window => window is PenPaletteWindow or ShapePickerWindow)
+                        && Enum.GetValues<BarPanelKind>().All(kind => bar.GetOpenPanel(kind) is null) });
             }
 
             var preview = new PenStrokePreview();
@@ -100,9 +117,9 @@ internal static class PopupPerformanceRegression
             foreach (var kind in new[] { BarPanelKind.More, BarPanelKind.Gesture, BarPanelKind.Eraser })
             {
                 var ownerPosition = bar.AppWindow.Position;
-                var panel = new BarPanelWindow(bar, bar.Bar, kind);
+                bar.OnPanelRequested(kind, true);
+                var panel = bar.GetOpenPanel(kind);
                 bool closed = false; panel.Closed += (_, _) => closed = true;
-                panel.ShowAboveBar(ownerPosition.X, ownerPosition.Y, bar.AppWindow.Size.Width);
                 await Task.Delay(100);
                 var previous = panel.AppWindow.Position;
                 bar.AppWindow.Move(new PointInt32(ownerPosition.X + 40, ownerPosition.Y - 25));
@@ -150,7 +167,7 @@ internal static class PopupPerformanceRegression
             Application.Current.Exit();
         }
 
-        async Task Open(string kind, int round, Func<Window> create)
+        async Task Open(string kind, int round, Func<Window> create, Action dismiss)
         {
             long allocated = GC.GetAllocatedBytesForCurrentThread();
             var timer = Stopwatch.StartNew();
@@ -166,8 +183,13 @@ internal static class PopupPerformanceRegression
             double loadedMs = timer.Elapsed.TotalMilliseconds;
             await Task.Delay(60);
             timings.Add(new { kind, round, synchronousMs, loadedMs, allocatedBytes = allocated });
-            checks.Add(new { check = $"popup loads {kind} round {round}", passed = root.IsLoaded && root.ActualWidth > 0 && root.ActualHeight > 0 });
-            window.Close();
+            checks.Add(new { check = $"popup loads {kind} round {round}",
+                passed = window.AppWindow.IsVisible && root.IsLoaded && root.ActualWidth > 0 && root.ActualHeight > 0 });
+            if (round == 0) firstWindows.Add(kind, window);
+            else checks.Add(new { check = $"popup reuses the window and XAML tree {kind} round {round}",
+                passed = ReferenceEquals(firstWindows[kind], window) });
+            dismiss();
+            checks.Add(new { check = $"popup hides {kind} round {round}", passed = !window.AppWindow.IsVisible });
             await Task.Delay(50);
         }
 

@@ -1,4 +1,5 @@
 using InkCanvas.Platform.Interop;
+using InkCanvas.Core.Input;
 using System.Diagnostics;
 using Microsoft.Win32;
 using System.Runtime.InteropServices;
@@ -21,6 +22,7 @@ public readonly record struct ScreenInfo(IntPtr Handle, ScreenRect Bounds, Scree
 {
     public string DeviceName { get; init; } = "";
     public bool IsPrimary { get; init; }
+    public TouchCalibrationDisplay TouchCalibrationDisplay => new(DeviceName, Bounds.Width, Bounds.Height, DpiScale);
 }
 
 public static class ScreenService
@@ -49,6 +51,17 @@ public static class ScreenService
     }
 
     public static ScreenInfo FromWindow(IntPtr window) => ReadMonitor(MonitorFromWindow(window, Nearest));
+
+    public static (double Width, double Height)? PhysicalCentimetersPerDip(ScreenInfo screen)
+    {
+        if (screen.Handle == IntPtr.Zero || GetDpiForMonitor(screen.Handle, 2, out uint x, out uint y) != 0 ||
+            x is < 25 or > 1000 || y is < 25 or > 1000) return null;
+        double centimetersPerDip = 2.54 * screen.DpiScale;
+        return (centimetersPerDip / x, centimetersPerDip / y);
+    }
+
+    public static ScreenInfo FromPointer(uint pointerId) => NativeMethods.GetPointerInfo(pointerId, out var info)
+        ? FromRect(new(info.ptPixelLocation.X, info.ptPixelLocation.Y, 1, 1)) : default;
 
     public static ScreenInfo AtCursor()
     {
@@ -121,24 +134,18 @@ public static class ForegroundWindowService
     [DllImport("user32.dll")]
     private static extern bool GetWindowRect(IntPtr window, out NativeMethods.RECT rect);
 
-    public static (string Process, string Title, int Height) DescribeForeground()
+    public static (string Title, int Height) Describe(nint window)
     {
-        var window = GetForegroundWindow();
         var text = new global::System.Text.StringBuilder(512);
         GetWindowTextW(window, text, text.Capacity);
-        GetWindowRect(window, out var rect);
-        return (GetForegroundProcessName(), text.ToString(), rect.Bottom - rect.Top);
+        return (text.ToString(), GetWindowRect(window, out var rect) ? rect.Bottom - rect.Top : -1);
     }
-    public static IntPtr GetForegroundWindow() => NativeMethods.GetForegroundWindow();
 
-    public static string GetForegroundProcessName()
+    public static string GetProcessName(uint pid)
     {
+        if (pid == 0) return string.Empty;
         try
         {
-            IntPtr hwnd = NativeMethods.GetForegroundWindow();
-            if (hwnd == IntPtr.Zero) return string.Empty;
-            NativeMethods.GetWindowThreadProcessId(hwnd, out uint pid);
-            if (pid == 0) return string.Empty;
             using var proc = Process.GetProcessById((int)pid);
             return proc.ProcessName;
         }

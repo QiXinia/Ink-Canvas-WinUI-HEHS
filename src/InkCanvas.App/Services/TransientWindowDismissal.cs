@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using InkCanvas.Platform.Interop;
 using Microsoft.UI.Dispatching;
+using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Windows.Graphics;
 
@@ -19,6 +20,8 @@ internal static class TransientWindowDismissal
         IntPtr popup = WindowChrome.GetHwnd(window);
         bool mouseDown = IsDown(1), escapeDown = IsDown(0x1B);
         bool closed = false, ownerGesture = false;
+        int visibilityVersion = 0;
+        var appWindow = window.AppWindow;
         bool CanDismissAtPointer() => (outsideClickEnabled ?? enabled)?.Invoke() != false;
         bool InInteractionRegion(NativeMethods.POINT point)
         {
@@ -36,7 +39,7 @@ internal static class TransientWindowDismissal
         }
         void DismissAt(NativeMethods.POINT point)
         {
-            if (closed || !CanDismissAtPointer() || !window.AppWindow.IsVisible || InInteractionRegion(point)) return;
+            if (closed || !CanDismissAtPointer() || !appWindow.IsVisible || InInteractionRegion(point)) return;
             if (!BelongsTo(WindowFromPoint(point), WindowChrome.GetHwnd(window))) (dismiss ?? window.Close)();
         }
         HookProc callback = (code, message, data) =>
@@ -49,20 +52,26 @@ internal static class TransientWindowDismissal
                 // Classify its HWND while the press still targets that child popup.
                 // Snapshot toolbar hit testing before the drag moves it away from this press.
                 if (!closed && CanDismissAtPointer() && !ownerGesture && !BelongsTo(WindowFromPoint(point), popup))
-                    dispatcher.TryEnqueue(DispatcherQueuePriority.Low, () => DismissAt(point));
+                {
+                    int version = visibilityVersion;
+                    dispatcher.TryEnqueue(DispatcherQueuePriority.Low, () =>
+                    {
+                        if (version == visibilityVersion) DismissAt(point);
+                    });
+                }
             }
             return CallNextHookEx(IntPtr.Zero, code, message, data);
         };
-        IntPtr hook = SetWindowsHookEx(14 /* WH_MOUSE_LL */, callback, IntPtr.Zero, 0);
+        IntPtr hook = IntPtr.Zero;
         ((FrameworkElement)window.Content).Loaded += (_, _) => foreground = NativeMethods.GetForegroundWindow();
         timer.Tick += (_, _) =>
         {
             bool mouse = IsDown(1), escape = IsDown(0x1B);
             bool click = mouse && !mouseDown, dismissKey = escape && !escapeDown;
             mouseDown = mouse; escapeDown = escape;
-            if (closed || !window.AppWindow.IsVisible) return;
-            if (dismiss is not null && enabled?.Invoke() == false) return;
-            if (dismissKey && (dismiss is null || enabled?.Invoke() != false)) { (dismiss ?? window.Close)(); return; }
+            if (closed || !appWindow.IsVisible) return;
+            if (dismissKey && (dismiss is null || outsideClickEnabled is not null || enabled?.Invoke() != false))
+            { (dismiss ?? window.Close)(); return; }
             var current = NativeMethods.GetForegroundWindow();
             // A toolbar drag can temporarily change the foreground HWND. Remember where the
             // press began, including the first poll after release, rather than dismiss mid-drag.
@@ -75,11 +84,31 @@ internal static class TransientWindowDismissal
             if (enabled?.Invoke() != false && movedAway) { (dismiss ?? window.Close)(); return; }
             if (hook == IntPtr.Zero && click && NativeMethods.GetCursorPos(out var point)) DismissAt(point);
         };
-        timer.Start();
+        void StopMonitoring()
+        {
+            timer.Stop();
+            if (hook != IntPtr.Zero) UnhookWindowsHookEx(hook);
+            hook = IntPtr.Zero;
+        }
+        void UpdateMonitoring()
+        {
+            if (!appWindow.IsVisible) { StopMonitoring(); return; }
+            foreground = NativeMethods.GetForegroundWindow();
+            mouseDown = IsDown(1); escapeDown = IsDown(0x1B); ownerGesture = false;
+            if (hook == IntPtr.Zero) hook = SetWindowsHookEx(14 /* WH_MOUSE_LL */, callback, IntPtr.Zero, 0);
+            timer.Start();
+        }
+        void OnWindowChanged(AppWindow sender, AppWindowChangedEventArgs args)
+        {
+            if (!closed && args.DidVisibilityChange) { visibilityVersion++; UpdateMonitoring(); }
+        }
+        UpdateMonitoring();
+        appWindow.Changed += OnWindowChanged;
         window.Closed += (_, _) =>
         {
-            closed = true; timer.Stop();
-            if (hook != IntPtr.Zero) UnhookWindowsHookEx(hook);
+            closed = true;
+            StopMonitoring();
+            appWindow.Changed -= OnWindowChanged;
             GC.KeepAlive(callback);
         };
     }

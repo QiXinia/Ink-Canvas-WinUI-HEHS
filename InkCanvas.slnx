@@ -9,6 +9,12 @@
     <Project Path="src/InkCanvas.Modules.Mcp/InkCanvas.Modules.Mcp.csproj"><Platform Project="x64" /></Project>
     <Project Path="src/InkCanvas.Modules.Stylus/InkCanvas.Modules.Stylus.csproj"><Platform Project="x64" /></Project>
     <Project Path="src/InkCanvas.Modules.InkLayers/InkCanvas.Modules.InkLayers.csproj"><Platform Project="x64" /></Project>
+    <Project Path="src/InkCanvas.Modules.FloatingWindowInterceptor/InkCanvas.Modules.FloatingWindowInterceptor.csproj"><Platform Project="x64" /></Project>
+    <Project Path="src/InkCanvas.Modules.InteractionHints/InkCanvas.Modules.InteractionHints.csproj"><Platform Project="x64" /></Project>
+    <Project Path="src/InkCanvas.Modules.RenderHud/InkCanvas.Modules.RenderHud.csproj"><Platform Project="x64" /></Project>
+    <Project Path="src/InkCanvas.Modules.ToolProfiles/InkCanvas.Modules.ToolProfiles.csproj"><Platform Project="x64" /></Project>
+    <Project Path="src/InkCanvas.Modules.FormatCompatibility/InkCanvas.Modules.FormatCompatibility.csproj"><Platform Project="x64" /></Project>
+    <Project Path="src/InkCanvas.Modules.Visualizer/InkCanvas.Modules.Visualizer.csproj"><Platform Project="x64" /></Project>
     <Project Path="src/InkCanvas.Modules.ShapeExpansion/InkCanvas.Modules.ShapeExpansion.csproj"><Platform Project="x64" /></Project>
     <Project Path="src/InkCanvas.Modules.InfiniteBoard/InkCanvas.Modules.InfiniteBoard.csproj"><Platform Project="x64" /></Project>
     <Project Path="src/InkCanvas.Plugins.LegacyImport/InkCanvas.Plugins.LegacyImport.csproj"><Platform Project="x64" /></Project>

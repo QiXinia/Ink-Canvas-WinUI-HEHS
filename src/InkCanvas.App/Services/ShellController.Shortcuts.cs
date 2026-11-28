@@ -12,6 +12,7 @@ public sealed partial class ShellController
     private readonly List<nint> _shortcutHooks = new();
     private ForegroundCallback _shortcutCallback;
     private bool _shortcutRefreshQueued;
+    private bool _foregroundHookInstalled;
 
     internal bool CanvasShortcutsEnabled => IsCanvasShortcutContext(NativeMethods.GetForegroundWindow());
 
@@ -49,22 +50,30 @@ public sealed partial class ShellController
 
     private void StartShortcutTracking()
     {
-        _shortcutCallback = (_, _, _, _, _, _, _) =>
+        _shortcutCallback = (_, eventId, _, _, _, _, _) =>
         {
-            if (_disposed || _shortcutRefreshQueued) return;
-            _shortcutRefreshQueued = true;
-            if (!_dispatcher.TryEnqueue(DispatcherQueuePriority.High, () =>
-            {
-                _shortcutRefreshQueued = false;
-                RefreshShortcutRegistration();
-            })) _shortcutRefreshQueued = false;
+            QueueShortcutRegistrationRefresh();
+            if (eventId == 3) QueueAutoFoldRefresh();
         };
         foreach (uint eventId in new uint[] { 3, 0x8005 }) // foreground and keyboard focus
         {
             var hook = SetWinEventHook(eventId, eventId, 0, _shortcutCallback, 0, 0, 0);
             if (hook != 0) _shortcutHooks.Add(hook);
+            if (eventId == 3) _foregroundHookInstalled = hook != 0;
         }
         RefreshShortcutRegistration();
+        QueueAutoFoldRefresh();
+    }
+
+    private void QueueShortcutRegistrationRefresh()
+    {
+        if (_disposed || _shortcutRefreshQueued) return;
+        _shortcutRefreshQueued = true;
+        if (!_dispatcher.TryEnqueue(DispatcherQueuePriority.High, () =>
+        {
+            _shortcutRefreshQueued = false;
+            RefreshShortcutRegistration();
+        })) _shortcutRefreshQueued = false;
     }
 
     private void StopShortcutTracking()

@@ -2,6 +2,7 @@ using System.IO.Compression;
 using System.Numerics;
 using System.Text.Json;
 using InkCanvas.Core.Ink;
+using InkCanvas.Ink;
 using InkCanvas.Ink.Rendering;
 using Microsoft.Graphics.Canvas;
 using Windows.Storage.Streams;
@@ -82,29 +83,43 @@ public static class BoardPreview
         return bounds;
     }
 
-    private static async Task<byte[]> RenderPageAsync(BoardService board, BoardPageInfo page, Rect area,
-        int width, int height, bool cover, CancellationToken token)
+    public static Task<byte[]> RenderRegionAsync(BoardService board, Rect area, int width, int height,
+        Matrix3x2 view, Windows.UI.Color background, Action<CanvasDrawingSession> drawBackground = null, CancellationToken token = default)
     {
-        var objects = page.Controller.DrawingObjects.ToArray();
+        if (width is < 1 or > 4096 || height is < 1 or > 4096 || area.IsEmpty) throw new ArgumentOutOfRangeException(nameof(area));
+        return RenderPageAsync(board, board.GetPageInfo(board.CurrentIndex), area, width, height, false, token, view, background, drawBackground);
+    }
+
+    private static async Task<byte[]> RenderPageAsync(BoardService board, BoardPageInfo page, Rect area,
+        int width, int height, bool cover, CancellationToken token, Matrix3x2? regionView = null,
+        Windows.UI.Color? background = null, Action<CanvasDrawingSession> drawBackground = null)
+    {
+        var objects = regionView.HasValue
+            ? page.Controller.DrawingObjects.Where(item => (item.Stroke?.Bounds ?? item.Element?.Bounds ?? Rect.Empty).Intersects(area)).ToArray()
+            : page.Controller.DrawingObjects.ToArray();
         float scale = Math.Min(width / Math.Max(1, area.Width), height / Math.Max(1, area.Height));
-        var view = Matrix3x2.CreateTranslation(-area.Left, -area.Top) * Matrix3x2.CreateScale(scale)
-            * Matrix3x2.CreateTranslation((width - area.Width * scale) / 2, (height - area.Height * scale) / 2);
+        var view = regionView ?? (Matrix3x2.CreateTranslation(-area.Left, -area.Top) * Matrix3x2.CreateScale(scale)
+            * Matrix3x2.CreateTranslation((width - area.Width * scale) / 2, (height - area.Height * scale) / 2));
         using var scene = new InkSceneRenderer((uint)width);
-        var posters = page.Media.Where(media => media.PosterData is { Length: > 0 }).ToDictionary(media => media.Id, media =>
+        var visibleMedia = objects.Select(item => (item.Element as BoardSelectionElement)?.Media).OfType<BoardMediaAsset>();
+        var posters = visibleMedia.Where(media => media.PosterData is { Length: > 0 }).ToDictionary(media => media.Id, media =>
             new BoardSelectionElement(board, new BoardImageAsset { Data = media.PosterData, Left = media.Left, Top = media.Top,
                 Width = media.Width, Height = media.Height, Transform = media.Transform }, page.Controller));
         using var target = new CanvasRenderTarget(CanvasDevice.GetSharedDevice(), width, height, 96);
-        await scene.Images.PrepareAsync(target.Device, ImageSceneRenderer.Images(page.Controller).Concat(posters.Values));
+        var images = objects.Where(item => item.Element is IImageSelectionElement { ImageData.Length: > 0 })
+            .Select(item => (IImageSelectionElement)item.Element);
+        await scene.Images.PrepareAsync(target.Device, images.Concat(posters.Values));
         token.ThrowIfCancellationRequested();
         using (var draw = target.CreateDrawingSession())
         {
-            draw.Clear(!cover ? Microsoft.UI.Colors.Transparent : page.Background switch
+            draw.Clear(background ?? (!cover ? Microsoft.UI.Colors.Transparent : page.Background switch
             {
                 BoardBackground.Black => Windows.UI.Color.FromArgb(255, 31, 31, 31),
                 BoardBackground.Green => Windows.UI.Color.FromArgb(255, 30, 59, 47),
                 BoardBackground.Cream => Windows.UI.Color.FromArgb(255, 245, 239, 220),
                 _ => Windows.UI.Color.FromArgb(255, 255, 255, 255),
-            });
+            }));
+            drawBackground?.Invoke(draw);
             if (cover && page.Background is BoardBackground.Grid or BoardBackground.Lined or BoardBackground.Coordinate)
             {
                 // Keep grid work proportional to preview pixels, even for a very large canvas.

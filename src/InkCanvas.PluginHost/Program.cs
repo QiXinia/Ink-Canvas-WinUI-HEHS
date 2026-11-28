@@ -46,8 +46,12 @@ try
                     break;
                 case "execute" when plugin is not null:
                     var result = await context.ExecuteAsync(request.CommandId, request.Context);
-                    PluginWire.ValidateResult(result, manifest.Capabilities);
-                    response = new PluginResponse { Success = true, Result = result };
+                    try
+                    {
+                        PluginWire.ValidateResult(result, manifest.Capabilities);
+                        response = new PluginResponse { Success = true, Result = result };
+                    }
+                    catch (InvalidDataException ex) { response = new PluginResponse { IsProtocolError = true, Error = ex.Message }; }
                     break;
                 case "import" when plugin is IInkFileImporter importer:
                     if (!manifest.ImportExtensions.Contains(Path.GetExtension(request.SourcePath), StringComparer.OrdinalIgnoreCase))
@@ -66,7 +70,7 @@ try
         }
         catch (Exception ex) { response = new PluginResponse { Error = ex.GetBaseException().Message }; }
         await PluginWire.WriteAsync(pipe, response, CancellationToken.None);
-        if (stop || (!response.Success && request.Method != "import")) break;
+        if (stop || response.IsProtocolError || (!response.Success && request.Method == "initialize")) break;
     }
 }
 catch (Exception ex) when (ex is IOException or OperationCanceledException or InvalidDataException or ArgumentException) { Environment.ExitCode = 1; }

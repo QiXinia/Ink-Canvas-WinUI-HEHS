@@ -15,6 +15,15 @@ public sealed partial class ShellController
         get
         {
             var commands = Services.Plugins.Commands.ToList();
+            if (Services.Modules.HasExport<IVisualizerService>())
+                commands.Add(new ExtensionCommand("inkcanvas.visualizer", "open", "视频展台", "预览摄像头、拍摄与扫描讲义"));
+            if (Services.ModuleSettings.Pages.Any(page => page.Id == "inkcanvas.tool-profiles.settings"))
+                commands.Add(new ExtensionCommand("inkcanvas.tool-profiles", "open", "工具方案", "保存和热切换书写配置"));
+            if (Services.Modules.GetExport<IBoardFormatExtension>() is { } format)
+            {
+                commands.Add(new ExtensionCommand("inkcanvas.format-compatibility", "open", "打开 " + format.Label, "导入页面和墨迹"));
+                commands.Add(new ExtensionCommand("inkcanvas.format-compatibility", "save", "导出 " + format.Label, "导出白板或当前屏幕批注"));
+            }
             if (Services.Modules.HasExport<Host.Contracts.IBoardLibraryService>()) commands.Add(new ExtensionCommand("inkcanvas.library", "open", "文稿库", "浏览文件夹、预览与打开白板文稿"));
             if (Services.Modules.HasExport<IInfiniteBoardService>()) commands.Add(new ExtensionCommand("inkcanvas.infinite-board", "open", "无边画布", "打开可自由平移和缩放的连续白板"));
             if (Services.Modules.HasExport<Host.Contracts.IPdfWorkspaceService>()) commands.AddRange(new[] {
@@ -36,6 +45,7 @@ public sealed partial class ShellController
         _dispatcher.TryEnqueue(() =>
         {
             if (_disposed) return;
+            _bar?.InvalidateSelectionPanel();
             var commands = ExtensionCommands.ToArray();
             if (_displayedExtensionCommands.SequenceEqual(commands)) return;
             _displayedExtensionCommands = commands;
@@ -50,6 +60,18 @@ public sealed partial class ShellController
         // A menu or detached panel may outlive a module that stopped after it opened.
         if (!ExtensionCommands.Any(available => available.PluginId == command.PluginId && available.CommandId == command.CommandId))
         { OnExtensionCommandsChanged(); return; }
+        if (command.PluginId == "inkcanvas.tool-profiles") { OpenSettingsPage("工具方案"); return; }
+        if (command.PluginId == "inkcanvas.visualizer")
+        {
+            try { Services.Modules.GetExport<IVisualizerService>()?.Open(); }
+            catch (Exception ex) { await NotifyAsync("视频展台", ex.GetBaseException().Message); }
+            return;
+        }
+        if (command.PluginId == "inkcanvas.format-compatibility")
+        {
+            await UseBoardFormatAsync(command.CommandId == "save");
+            return;
+        }
         if (command.PluginId == "inkcanvas.library")
         {
             Services.Modules.Invoke<Host.Contracts.IBoardLibraryService>(library => library.Open());

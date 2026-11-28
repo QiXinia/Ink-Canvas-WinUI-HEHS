@@ -22,6 +22,9 @@ public partial class App : Application
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
+        if (PptPreviewWorker.TryStart(Environment.GetCommandLineArgs())) return;
+        var shutdownCheck = Environment.GetCommandLineArgs().FirstOrDefault(arg => arg.StartsWith("--shutdowncheck=", StringComparison.Ordinal));
+        if (shutdownCheck is not null) { _ = Diagnostics.ShutdownRegression.Run(shutdownCheck["--shutdowncheck=".Length..]); return; }
         var infiniteBoardCheck = Environment.GetCommandLineArgs().FirstOrDefault(arg => arg.StartsWith("--infiniteboardcheck=", StringComparison.Ordinal));
         if (infiniteBoardCheck is not null) { _ = Diagnostics.InfiniteBoardRegression.Run(infiniteBoardCheck["--infiniteboardcheck=".Length..]); return; }
         var brandingCheck = Environment.GetCommandLineArgs().FirstOrDefault(arg => arg.StartsWith("--brandingcheck=", StringComparison.Ordinal));

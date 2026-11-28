@@ -10,7 +10,7 @@ public sealed partial class ShellController
 {
     internal ICanvasToolsHost CanvasToolsTestHost => new CanvasToolsHost(this);
     private event Action CanvasToolTargetChanged;
-    private sealed class CanvasToolsHost(ShellController shell) : ICanvasToolsHost
+    private sealed class CanvasToolsHost(ShellController shell) : ICanvasToolsHost, IInteractionHintsHost
     {
         public IAiDocumentBridge DocumentAi => shell._documentAi;
         public string DataDirectory => shell.Services.Store.Directory;
@@ -40,6 +40,24 @@ public sealed partial class ShellController
             if (!IsCurrent(target) || target.Kind != "screen") return;
             shell.Overlay.SetInteractionMode(clickThrough: false, inkVisible: true);
             shell.OnControllerToolChanged();
+        }
+
+        public bool SwitchToMouse(CanvasToolTarget target, IReadOnlyList<InkStroke> dots)
+        {
+            if (!IsCurrent(target) || target.Kind != "screen" || shell.Overlay.ClickThrough || target.Controller.HasActiveInteraction) return false;
+            var controller = target.Controller;
+            var candidates = dots.ToHashSet();
+            var removed = controller.Document.Strokes.Select((stroke, index) => (Index: index, Stroke: stroke))
+                .Where(item => candidates.Contains(item.Stroke)).ToArray();
+            var strokes = removed.Select(item => item.Stroke).ToArray();
+            if (strokes.Length > 0)
+            {
+                controller.Document.RemoveAll(strokes);
+                controller.History.Push(new DelegateAction("清除批注误点", () => controller.Document.RemoveAll(strokes),
+                    () => controller.Document.InsertRange(removed)));
+            }
+            shell.ToggleClickThrough();
+            return true;
         }
         public bool CommitShape(CanvasToolTarget target, IReadOnlyList<InkStroke> strokes, IReadOnlyList<InkStroke> replaced = null)
         {

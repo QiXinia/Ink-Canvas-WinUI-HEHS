@@ -13,7 +13,7 @@ public sealed partial class PdfWindow
     private readonly PdfScrollInertia _scrollInertia = new();
     private Vector2? _wheelTarget;
     private bool _scrollRendering, _touchNavigating, _touchZoomed;
-    private bool IsNavigating => Controller.IsViewManipulating || _scrollRendering || _readerTouchActive || _dragScrollMoving;
+    private bool IsNavigating => Controller.IsViewManipulating || _scrollRendering || _readerTouchActive || _dragScrollMoving || _scrollbarDragging;
     private float _touchStartScale;
     private double _scrollFrame;
     private static double NavigationTime => Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
@@ -42,6 +42,7 @@ public sealed partial class PdfWindow
         AppWindow.Changed += (_, args) =>
         {
             if (!args.DidVisibilityChange || AppWindow.IsVisible) return;
+            CancelScrollbars();
             EndDragScroll();
             StopScrollMotion();
         };

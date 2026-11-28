@@ -1,4 +1,5 @@
 using System.Numerics;
+using InkCanvas.Controls.Controls;
 using InkCanvas.Core.Ink;
 using InkCanvas.Ink;
 using InkCanvas.Ink.Rendering;
@@ -9,7 +10,7 @@ using Microsoft.Graphics.Canvas.UI.Xaml;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Media;
 using Rect = Windows.Foundation.Rect;
 
 namespace InkCanvas.Modules.Pdf;
@@ -17,12 +18,31 @@ namespace InkCanvas.Modules.Pdf;
 public sealed partial class PdfWindow
 {
     private sealed record PagePreview(CanvasBitmap Bitmap, double Scale);
+    private sealed class PageInkScene : IDisposable
+    {
+        private IReadOnlyList<InkStroke> _source;
+        private long _version;
+        private InkStroke[] _ordered = [];
+        public StrokeRenderer Renderer { get; } = new();
+
+        public InkStroke[] DrawingOrder(IReadOnlyList<InkStroke> source, long version)
+        {
+            if (ReferenceEquals(_source, source) && _version == version) return _ordered;
+            _source = source;
+            _version = version;
+            Renderer.Retain(source);
+            return _ordered = InkStroke.InDrawingOrder(source).ToArray();
+        }
+
+        public void Dispose() => Renderer.Dispose();
+    }
     private readonly Dictionary<int, PagePreview> _pagePreviews = new();
-    private readonly Dictionary<int, InkSceneRenderer> _pageScenes = new();
+    private readonly Dictionary<int, PageInkScene> _pageScenes = new();
     private readonly Dictionary<int, Core.Ink.Rect> _pageInkBounds = new();
-    private readonly ScrollBar _scrollbar = new() { Orientation = Orientation.Vertical, Width = 20, Minimum = 0, IndicatorMode = ScrollingIndicatorMode.MouseIndicator };
-    private readonly ScrollBar _horizontalScrollbar = new() { Orientation = Orientation.Horizontal, Height = 20, Minimum = 0, IndicatorMode = ScrollingIndicatorMode.MouseIndicator };
+    private readonly TouchScrollBar _scrollbar = new() { Width = TouchScrollBar.LaneSize };
+    private readonly TouchScrollBar _horizontalScrollbar = new() { Orientation = Orientation.Horizontal, Height = TouchScrollBar.LaneSize };
     private bool _scrollUpdating, _previewQueued, _activePageQueued;
+    private bool _scrollbarFrameQueued, _scrollbarDragging;
     private int _previewDirection;
     private long _previewBytes;
     private bool _readerPreviewReady;
@@ -39,6 +59,14 @@ public sealed partial class PdfWindow
 
     private IReadOnlyList<InkStroke> PageInk(int index)
         => _controllers.TryGetValue(index, out var controller) ? controller.Document.Strokes : _file.GetInk(index);
+
+    private PageInkScene GetPageInkScene(int index)
+    {
+        if (!_pageScenes.TryGetValue(index, out var scene)) _pageScenes[index] = scene = new();
+        return scene;
+    }
+
+    private long PageInkVersion(int index) => _controllers.GetValueOrDefault(index)?.Document.ChangeVersion ?? 0;
 
     private void UpdateInkBounds(int index)
     {
@@ -101,7 +129,7 @@ public sealed partial class PdfWindow
     private void UpdateActivePage()
     {
         if (_closed || _organizerOpen || _pageChanging || Controller is null || Controller.HasActiveInteraction || Controller.AdvancedSelection is not null
-            || _spacingDrag is not null || _regionDrag is not null || _scrollRendering || _readerTouchActive) return;
+            || _spacingDrag is not null || _regionDrag is not null || _scrollRendering || _readerTouchActive || _scrollbarDragging) return;
         var before = Controller.ViewTransform;
         ClampDocumentView();
         if (Controller.ViewTransform != before) Controller.NotifyElementsChanged();
@@ -151,28 +179,80 @@ public sealed partial class PdfWindow
             _scrollbar.LargeChange = Math.Max(32, _viewport.ActualHeight * .85);
             _scrollbar.SmallChange = 70;
             _scrollbar.IsEnabled = bounds.Extent.Y > .01f;
-            _scrollbar.Value = offset.Y;
+            if (!_scrollbarFrameQueued && !_scrollbar.IsAdjusting) _scrollbar.Value = offset.Y;
             _horizontalScrollbar.ViewportSize = _viewport.ActualWidth;
             _horizontalScrollbar.Maximum = bounds.Extent.X;
             _horizontalScrollbar.LargeChange = Math.Max(32, _viewport.ActualWidth * .85);
             _horizontalScrollbar.SmallChange = 70;
             _horizontalScrollbar.IsEnabled = bounds.Extent.X > .01f;
-            _horizontalScrollbar.Value = offset.X;
+            if (!_scrollbarFrameQueued && !_horizontalScrollbar.IsAdjusting) _horizontalScrollbar.Value = offset.X;
         }
         finally { _scrollUpdating = false; }
     }
 
+    private bool CanScrollWithBar() => !_closed && !_organizerOpen && _viewHasLayout && Controller is { HasActiveInteraction: false }
+        && _spacingDrag is null && _regionDrag is null;
+
+    private void ConfigureScrollbars()
+    {
+        _scrollbar.CanAdjust = () => !_horizontalScrollbar.IsAdjusting && CanScrollWithBar();
+        _horizontalScrollbar.CanAdjust = () => !_scrollbar.IsAdjusting && CanScrollWithBar();
+        foreach (var bar in new[] { _scrollbar, _horizontalScrollbar })
+        {
+            bar.ValueChanged += (_, _) => ScrollbarChanged();
+            bar.AdjustmentStarted += () =>
+            {
+                StopScrollMotion();
+                ApplyScrollbarFrame(null, null);
+                UpdateScrollbar();
+                _scrollbarDragging = true;
+            };
+            bar.AdjustmentCompleted += () =>
+            {
+                if (!_scrollbarDragging) return;
+                ApplyScrollbarFrame(null, null);
+                _scrollbarDragging = false;
+                UpdateActivePage();
+                QueueViewportUpdate();
+            };
+            bar.PointerWheelChanged += Wheel;
+        }
+    }
+
+    private void CancelScrollbars()
+    {
+        _scrollbarDragging = false;
+        if (_scrollbarFrameQueued) CompositionTarget.Rendering -= ApplyScrollbarFrame;
+        _scrollbarFrameQueued = false;
+        _scrollbar.CancelAdjustment();
+        _horizontalScrollbar.CancelAdjustment();
+        if (!_closed) UpdateScrollbar();
+    }
+
     private void ScrollbarChanged()
     {
-        if (_scrollUpdating || Controller is null) return;
-        if (Controller.HasActiveInteraction || _spacingDrag is not null || _regionDrag is not null) { UpdateScrollbar(); return; }
-        StopScrollMotion();
+        if (_scrollUpdating || _scrollbarFrameQueued) return;
+        if (!CanScrollWithBar()) { UpdateScrollbar(); return; }
+        _scrollbarFrameQueued = true;
+        CompositionTarget.Rendering += ApplyScrollbarFrame;
+    }
+
+    private void ApplyScrollbarFrame(object sender, object args)
+    {
+        if (!_scrollbarFrameQueued) return;
+        CompositionTarget.Rendering -= ApplyScrollbarFrame;
+        _scrollbarFrameQueued = false;
+        if (!CanScrollWithBar()) { UpdateScrollbar(); return; }
+        if (!_scrollbarDragging) StopScrollMotion();
+        var document = DocumentView;
+        var delta = ScrollBounds.Translation(new((float)_horizontalScrollbar.Value, (float)_scrollbar.Value)) - document.Translation;
+        if (delta.LengthSquared() < .000001f) return;
         _fitMode = FitMode.Free;
         var view = Controller.ViewTransform;
-        view.Translation += ScrollBounds.Translation(new((float)_horizontalScrollbar.Value, (float)_scrollbar.Value)) - DocumentView.Translation;
+        view.Translation += delta;
         Controller.ViewTransform = view;
         Controller.NotifyElementsChanged();
-        UpdateActivePage();
+        if (!_scrollbarDragging) UpdateActivePage();
     }
 
     private void QueuePageRendering()
@@ -367,9 +447,8 @@ public sealed partial class PdfWindow
             var view = PreviewPageView(index) * output;
             var strokes = PageInk(index);
             if (strokes.Count == 0) continue;
-            if (!_pageScenes.TryGetValue(index, out var scene)) _pageScenes[index] = scene = new InkSceneRenderer { ShowSelectionOutline = false };
-            scene.Strokes.Retain(strokes);
-            foreach (var stroke in InkStroke.InDrawingOrder(strokes)) scene.Strokes.Draw(draw, stroke, view);
+            var scene = GetPageInkScene(index);
+            foreach (var stroke in scene.DrawingOrder(strokes, PageInkVersion(index))) scene.Renderer.Draw(draw, stroke, view);
         }
         draw.Transform = Matrix3x2.Identity;
 

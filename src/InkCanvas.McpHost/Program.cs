@@ -12,13 +12,22 @@ try
 {
     await pipe.ConnectAsync(10000, lifetime.Token);
     var input = Console.OpenStandardInput(); var output = Console.OpenStandardOutput();
-    var upstream = input.CopyToAsync(pipe, lifetime.Token);
-    var downstream = pipe.CopyToAsync(output, lifetime.Token);
-    await Task.WhenAny(upstream, downstream);
+    var upstream = RelayAsync(input, pipe, lifetime.Token);
+    var downstream = RelayAsync(pipe, output, lifetime.Token);
+    var finished = await Task.WhenAny(upstream, downstream);
     lifetime.Cancel();
-    try { await Task.WhenAll(upstream, downstream); } catch (OperationCanceledException) { }
+    // A redirected Windows console stream can be blocked in a synchronous read even after cancellation.
+    // Once the application disconnects, the bridge must be able to exit while its client holds stdin open.
+    await finished;
     return 0;
 }
 catch (OperationCanceledException) { return 0; }
 catch (Exception error) when (error is IOException or TimeoutException)
 { await Console.Error.WriteLineAsync("MCP 连接未建立，请确认 Ink Canvas 已运行并已开启应用工具共享。" + error.Message); return 1; }
+
+static async Task RelayAsync(Stream source, Stream target, CancellationToken token)
+{
+    try { await source.CopyToAsync(target, token); }
+    catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+    catch (IOException) { } // The opposite endpoint can disconnect while a packet is in flight.
+}

@@ -8,7 +8,35 @@ namespace InkCanvas.App.Services;
 
 internal static class PptPreviewWorker
 {
-    public static async Task Run(string pipeName, int parentId, string directory)
+    internal static bool TryStart(string[] args)
+    {
+        string Read(string key) => args.FirstOrDefault(arg => arg.StartsWith(key, StringComparison.Ordinal))?[key.Length..];
+        string pipe = Read("--pptpreviewworker=");
+        if (pipe is null) return false;
+        string directory = Read("--pptpreviewdirectory=");
+        if (pipe.StartsWith("inkcanvas-ppt-", StringComparison.Ordinal)
+            && Guid.TryParseExact(pipe["inkcanvas-ppt-".Length..], "N", out _)
+            && int.TryParse(Read("--pptpreviewparent="), out int parent) && parent > 0
+            && IsPreviewDirectory(directory))
+            _ = Run(pipe, parent, directory);
+        else Application.Current.Exit();
+        return true;
+    }
+
+    private static bool IsPreviewDirectory(string directory)
+    {
+        if (string.IsNullOrEmpty(directory)) return false;
+        try
+        {
+            var path = new DirectoryInfo(Path.GetFullPath(directory));
+            return path.Name.StartsWith("inkcanvas-ppt-preview-", StringComparison.Ordinal)
+                && string.Equals(path.Parent?.FullName, Path.TrimEndingDirectorySeparator(Path.GetTempPath()), StringComparison.OrdinalIgnoreCase)
+                && path.Exists && (path.Attributes & FileAttributes.ReparsePoint) == 0;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { return false; }
+    }
+
+    private static async Task Run(string pipeName, int parentId, string directory)
     {
         _ = Task.Run(async () =>
         {
@@ -38,10 +66,12 @@ internal static class PptPreviewWorker
                     interop.ProgIds = new[] { request.Presentation.ApplicationProgId };
                     if (!interop.TryAttach()) throw new InvalidOperationException("尚未连接到当前课件。");
                     var slide = interop.GetPreviewSlide(request.Presentation, request.Index);
+                    bool saved = request.Presentation.IsSavedForPreview && interop.GetPreviewPresentation(request.Presentation).IsSavedForPreview;
                     if (!interop.ExportSlidePreview(request.Presentation, slide.SlideId, path))
                         throw new InvalidOperationException("此页暂时无法生成预览。");
+                    saved = saved && interop.GetPreviewPresentation(request.Presentation).IsSavedForPreview;
                     byte[] image = await File.ReadAllBytesAsync(path);
-                    response = new(new(slide, image));
+                    response = new(new(slide, image) { IsSavedRevision = saved });
                 }
                 catch (Exception ex) { response = new(null, ex.GetBaseException().Message); }
                 finally

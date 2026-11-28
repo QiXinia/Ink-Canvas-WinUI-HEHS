@@ -75,13 +75,7 @@ public sealed partial class PdfWindow
             button.RefreshVisual();
         }
         var thumb = new SolidColorBrush(highContrast ? foreground : dark ? Color.FromArgb(255, 160, 160, 160) : Color.FromArgb(255, 112, 112, 112));
-        foreach (var scrollbar in new[] { _scrollbar, _horizontalScrollbar })
-        {
-            scrollbar.Foreground = thumb;
-            scrollbar.Resources["ScrollBarThumbFill"] = thumb;
-            scrollbar.Resources["ScrollBarThumbFillPointerOver"] = new SolidColorBrush(foreground);
-            scrollbar.Resources["ScrollBarThumbFillPressed"] = new SolidColorBrush(foreground);
-        }
+        _scrollbar.Foreground = _horizontalScrollbar.Foreground = thumb;
         _pageEdgeColor = highContrast ? foreground : dark ? Color.FromArgb(255, 104, 104, 104) : Color.FromArgb(255, 196, 196, 196);
         _navigationPictureDirty = true;
         _selection.ApplyTheme(dark ? 2 : 1);

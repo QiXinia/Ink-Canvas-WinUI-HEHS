@@ -35,6 +35,7 @@ public sealed partial class McpService : IMcpService, IDisposable
     private McpConfiguration _configuration = new();
     private string _configurationError = "";
     private bool _disposed;
+    private Task _stopTask = Task.CompletedTask;
     public string PipeName { get; } = "InkCanvas-Mcp-" + Environment.ProcessId;
     private event Action Changed;
 
@@ -60,9 +61,11 @@ public sealed partial class McpService : IMcpService, IDisposable
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             var configuration = await _store.LoadAsync(operation.Token);
+            operation.Token.ThrowIfCancellationRequested();
             var previousConnections = _connections.ToArray(); _connections.Clear();
             foreach (var connection in previousConnections) connection.Unregister();
             foreach (var connection in previousConnections) await connection.Client.DisposeAsync();
+            operation.Token.ThrowIfCancellationRequested();
             _statuses.Clear(); _configuration = configuration; _configurationError = "";
             ConfigureProjectServer(configuration.ExposeProjectTools);
             foreach (var entry in configuration.McpServers.Where(entry => entry.Value.Enabled))
@@ -210,7 +213,13 @@ public sealed partial class McpService : IMcpService, IDisposable
         if (_disposed) return;
         _disposed = true; _catalogRefresh.Stop(); _lifetime.Cancel(); StopProjectServer();
         foreach (var connection in _connections) connection.Unregister();
-        _ = DisposeClientsAsync();
+        _stopTask = DisposeClientsAsync();
+    }
+
+    public Task StopAsync()
+    {
+        Dispose();
+        return _stopTask;
     }
     private async Task DisposeClientsAsync()
     {

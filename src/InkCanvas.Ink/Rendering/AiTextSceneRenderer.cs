@@ -32,6 +32,7 @@ public static class AiRenderColor
 /// </summary>
 public sealed class AiTextSceneRenderer : IDisposable
 {
+    public const float CardPadding = 14;
     private sealed class Entry
     {
         public CanvasDevice Device;
@@ -48,7 +49,9 @@ public sealed class AiTextSceneRenderer : IDisposable
         var frame = text.Frame;
         if (frame.Bounds.Width <= 0.5f || frame.Bounds.Height <= 0.5f) return;
 
-        AiTextLayoutPlan plan = GetPlan(session.Device, text, frame.Bounds.Width);
+        float padding = text.BackgroundColor is null ? 0 : Math.Min(CardPadding, frame.Bounds.Width / 4);
+        float width = frame.Bounds.Width - padding * 2;
+        AiTextLayoutPlan plan = GetPlan(session.Device, text, width);
         if (plan is null) return;
 
         var color = AiRenderColor.Parse(text.Color);
@@ -56,8 +59,10 @@ public sealed class AiTextSceneRenderer : IDisposable
         try
         {
             session.Transform = frame.Transform * view;
-            float x = frame.Bounds.Left;
-            float y = frame.Bounds.Top;
+            if (text.BackgroundColor is { } background)
+                session.FillRoundedRectangle(frame.Bounds.Left, frame.Bounds.Top, frame.Bounds.Width, frame.Bounds.Height, 8, 8, AiRenderColor.Parse(background));
+            float x = frame.Bounds.Left + padding;
+            float y = frame.Bounds.Top + padding;
             if (plan.Title is not null)
             {
                 session.DrawTextLayout(plan.Title, x, y, color);
@@ -69,7 +74,7 @@ public sealed class AiTextSceneRenderer : IDisposable
                 y += (float)plan.Header.LayoutBounds.Height + plan.HeaderGap;
             }
 
-            float columnWidth = plan.ColumnWidth > 0 ? plan.ColumnWidth : frame.Bounds.Width;
+            float columnWidth = plan.ColumnWidth > 0 ? plan.ColumnWidth : width;
             for (int index = 0; index < plan.Bodies.Count; index++)
             {
                 CanvasTextLayout body = plan.Bodies[index];

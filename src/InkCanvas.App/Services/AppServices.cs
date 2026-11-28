@@ -21,11 +21,14 @@ namespace InkCanvas.App.Services;
 public sealed class AppServices : IDisposable
 {
     private readonly Func<IPolygonExtension> _getPolygonExtension;
+    private readonly Func<IInlineShapeProvider> _getInlineShapeProvider;
 
     public AppServices(string settingsDirectory = null)
     {
-        _getPolygonExtension = Modules.GetExport<IPolygonExtension>;
         Store = new SettingsStore(settingsDirectory);
+        Modules = new ModuleRuntime(Store.Directory);
+        _getPolygonExtension = Modules.GetExport<IPolygonExtension>;
+        _getInlineShapeProvider = Modules.GetExport<IInlineShapeProvider>;
         Settings = Store.Load();
         Settings.Storage ??= new();
         Settings.Archive ??= new();
@@ -64,13 +67,27 @@ public sealed class AppServices : IDisposable
     public ExtensionUpdateCoordinator ExtensionUpdates { get; }
 
     public AppSettings Settings { get; private set; }
-    public ModuleRuntime Modules { get; } = new();
+    public ModuleRuntime Modules { get; }
     public ModuleSettingsRegistry ModuleSettings { get; } = new();
     public AssistantToolRegistry AssistantTools { get; } = new();
     private readonly CloudSyncHost _cloudSync;
     public PluginManager Plugins { get; }
+    internal IEnumerable<string> InkOpenExtensions()
+    {
+        yield return ".icink";
+        if (Modules.GetExport<IBoardFormatExtension>() is { } format) yield return format.Extension;
+        foreach (string extension in Plugins.ImportExtensions) yield return extension;
+    }
+
     internal async Task<Action> PrepareInkOpenAsync(string path, BoardService target, bool entireBoard = false)
     {
+        var format = Modules.GetExport<IBoardFormatExtension>();
+        if (format is not null && Path.GetExtension(path).Equals(format.Extension, StringComparison.OrdinalIgnoreCase))
+        {
+            var pages = await format.ReadAsync(path);
+            return target.PrepareInterchangePages(pages.Select(page =>
+                (page.Strokes, page.Images, page.View, page.Background, page.LayerCount)).ToArray(), entireBoard);
+        }
         if (Path.GetExtension(path).Equals(".icink", StringComparison.OrdinalIgnoreCase))
         {
             return await target.PrepareOpenAsync(path, entireBoard);
@@ -102,6 +119,8 @@ public sealed class AppServices : IDisposable
         Modules.AddService(host);
         if (documents is not null) Modules.AddService(documents);
         if (canvasTools is not null) Modules.AddService(canvasTools);
+        if (canvasTools is IInteractionHintsHost hints) Modules.AddService(hints);
+        if (canvasTools is not null) Modules.AddService<IToolProfilesHost>(new ToolProfilesHost(this));
         if (assistant is not null) Modules.AddService(assistant);
         if (documentAi is not null) Modules.AddService(documentAi);
         if (library is not null) Modules.AddService(library);
@@ -111,8 +130,20 @@ public sealed class AppServices : IDisposable
         Modules.RegisterPackage("inkcanvas.screen-tracking", "屏幕内容跟随", ExtensionInstalls.ModuleManifest(AppContext.BaseDirectory, "inkcanvas.screen-tracking"));
         if (documents is not null) Modules.RegisterPackage("inkcanvas.pdf", "PDF 阅读与批注", ExtensionInstalls.ModuleManifest(AppContext.BaseDirectory, "inkcanvas.pdf"));
         if (documents is not null) Modules.RegisterPackage("inkcanvas.infinite-board", "无边画布", ExtensionInstalls.ModuleManifest(AppContext.BaseDirectory, "inkcanvas.infinite-board"));
+        if (documents is not null && canvasTools is not null) Modules.RegisterPackage("inkcanvas.visualizer", "视频展台",
+            ExtensionInstalls.ModuleManifest(AppContext.BaseDirectory, "inkcanvas.visualizer"));
         if (canvasTools is not null) Modules.RegisterPackage("inkcanvas.analytic-geometry", "解析几何", ExtensionInstalls.ModuleManifest(AppContext.BaseDirectory, "inkcanvas.analytic-geometry"));
         if (canvasTools is not null) Modules.RegisterPackage("inkcanvas.ink-layers", "书写图层", ExtensionInstalls.ModuleManifest(AppContext.BaseDirectory, "inkcanvas.ink-layers"));
+        if (canvasTools is not null) Modules.RegisterPackage("inkcanvas.floating-window-interceptor", "浮窗拦截器",
+            ExtensionInstalls.ModuleManifest(AppContext.BaseDirectory, "inkcanvas.floating-window-interceptor"));
+        if (canvasTools is not null) Modules.RegisterPackage("inkcanvas.tool-profiles", "工具方案",
+            ExtensionInstalls.ModuleManifest(AppContext.BaseDirectory, "inkcanvas.tool-profiles"));
+        if (canvasTools is IInteractionHintsHost) Modules.RegisterPackage("inkcanvas.interaction-hints", "交互提醒",
+            ExtensionInstalls.ModuleManifest(AppContext.BaseDirectory, "inkcanvas.interaction-hints"));
+        if (canvasTools is not null) Modules.RegisterPackage("inkcanvas.render-hud", "调试浮窗",
+            ExtensionInstalls.ModuleManifest(AppContext.BaseDirectory, "inkcanvas.render-hud"));
+        Modules.RegisterPackage("inkcanvas.format-compatibility", "格式兼容",
+            ExtensionInstalls.ModuleManifest(AppContext.BaseDirectory, "inkcanvas.format-compatibility"));
         Modules.RegisterPackage("inkcanvas.shape-expansion", "图形拓展包", ExtensionInstalls.ModuleManifest(AppContext.BaseDirectory, "inkcanvas.shape-expansion"));
         if (assistant is not null) Modules.RegisterPackage("inkcanvas.ai-assistant", "AI 助手", ExtensionInstalls.ModuleManifest(AppContext.BaseDirectory, "inkcanvas.ai-assistant"));
         Modules.RegisterPackage("inkcanvas.cloud-sync", "云同步", ExtensionInstalls.ModuleManifest(AppContext.BaseDirectory, "inkcanvas.cloud-sync"));
@@ -189,6 +220,7 @@ public sealed class AppServices : IDisposable
     public void ConfigureController(InkController controller)
     {
         controller.GetPolygonExtension = _getPolygonExtension;
+        controller.GetInlineShapeProvider = _getInlineShapeProvider;
         controller.SelectionMode = Enum.IsDefined(Settings.Canvas.SelectionMode) ? Settings.Canvas.SelectionMode : Core.Selection.InkSelectionMode.Rectangle;
         controller.RequireFullRegionSelection = Settings.Canvas.RequireFullRegionSelection;
         var taper = OriginalMenuCatalog.ToTaperKind(Settings.Canvas.InkStyle);
@@ -209,6 +241,10 @@ public sealed class AppServices : IDisposable
         controller.CurrentAttributes.HighlighterAlpha = (byte)Math.Clamp(Settings.Canvas.InkAlpha, 0, 255);
         controller.ShowPenCursor = Settings.Canvas.IsShowCursor;
         controller.EraserRadius = OriginalMenuCatalog.ToEraserRadius(Settings.Canvas);
+        controller.PredictionMode = Enum.IsDefined(Settings.Canvas.InkPrediction) ? Settings.Canvas.InkPrediction : InkPredictionMode.Off;
+        controller.SpeedEraserEnabled = Settings.Canvas.SpeedEraser;
+        controller.RepairLiftHook = Settings.Canvas.RepairLiftHook;
+        controller.ReconnectTouchEnabled = Settings.Gesture.ReconnectTouch;
         controller.ApplyEraserModeSetting(Settings.Canvas.EraserType);
         controller.RecognizeShapes = Settings.InkToShape.IsInkToShapeEnabled;
         controller.RecognitionOptions = Settings.InkToShape;
@@ -216,6 +252,7 @@ public sealed class AppServices : IDisposable
         controller.UsePenTilt = Settings.Canvas.UsePenTilt;
         controller.Palm.PenHasPriority = Settings.Gesture.PenHasPriority;
         controller.PalmErases = Settings.Gesture.PalmErases;
+        controller.PalmMode = Settings.Gesture.PalmTouchMode is { } palm && Enum.IsDefined(palm) ? palm : null;
         controller.MultiTouchEnabled = Settings.Gesture.IsEnableMultiTouchMode;
         controller.PanZoomEnabled = Settings.Gesture.IsEnableTwoFingerGesture;
         controller.ConfigureGestures(
@@ -236,6 +273,7 @@ public sealed class AppServices : IDisposable
 
         // 1:1 特殊屏移植接线（QuadIR / TouchMultiplier / 笔尖-手指分档）。未验证。
         controller.Palm.Advanced = Settings.Advanced;
+        controller.Palm.FilterContactNoise = Settings.Advanced.IsSpecialScreen || Settings.Advanced.IsQuadIR;
         controller.Palm.NibMode = Settings.Startup.IsEnableNibMode;
         controller.TransformCenterOption = Settings.Gesture.MatrixTransformCenterPoint;
     }
@@ -268,6 +306,43 @@ public sealed class AppServices : IDisposable
     }
 
     public void SaveSettings() { Store.Save(Settings); _cloudSync?.NotifyPreferencesSaved(); }
+
+    private sealed class ToolProfilesHost(AppServices services) : IToolProfilesHost
+    {
+        public ToolProfile Capture()
+        {
+            var settings = services.Settings.Clone();
+            return new(settings.Canvas, settings.Gesture, settings.InkToShape);
+        }
+
+        public bool Apply(ToolProfile profile)
+        {
+            if (services.AllControllers().Any(controller => controller.HasActiveInteraction)) return false;
+            var settings = services.Settings;
+            var next = new AppSettings { Canvas = profile.Canvas, Gesture = profile.Gesture, InkToShape = profile.Recognition }.Clone();
+            var previous = new ToolProfile(settings.Canvas, settings.Gesture, settings.InkToShape);
+            try
+            {
+                Set(new(next.Canvas, next.Gesture, next.InkToShape));
+                services.SaveSettings();
+                return true;
+            }
+            catch
+            {
+                Set(previous);
+                throw;
+            }
+
+            void Set(ToolProfile tools)
+            {
+                bool changeBackground = settings.Canvas.UsingWhiteboard != tools.Canvas.UsingWhiteboard;
+                settings.Canvas = tools.Canvas; settings.Gesture = tools.Gesture; settings.InkToShape = tools.Recognition;
+                services.ApplySettings();
+                if (changeBackground)
+                    services.Board.SetBackground(settings.Canvas.UsingWhiteboard ? BoardBackground.White : BoardBackground.Black);
+            }
+        }
+    }
 
     public void RememberToolOptions(InkController controller)
     {

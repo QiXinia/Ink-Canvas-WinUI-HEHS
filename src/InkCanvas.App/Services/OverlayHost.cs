@@ -91,6 +91,8 @@ public sealed class OverlayHost : IDisposable
     {
         if (inkVisible && !clickThrough) { _idleResourcesReleased = false; _idleSince = 0; }
         if (clickThrough || !inkVisible) Controller.CancelLassoErase();
+        if (clickThrough || !inkVisible) Controller.ClearLaser();
+        if (clickThrough || !inkVisible) Window.SetInputExclusions([]);
         if (clickThrough || !inkVisible) Controller.HideEraserPreview();
         Window.ClickThrough = clickThrough;
         Presenter.InkVisible = inkVisible;

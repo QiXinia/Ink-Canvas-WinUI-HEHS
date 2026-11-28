@@ -11,6 +11,7 @@ internal sealed record PptSlidePreviewInk(IReadOnlyList<InkStroke> Strokes, Matr
 
 internal sealed record PptPreviewContext(
     Func<PptSlidePreviewSource> Images,
+    Func<PptPresentationInfo, PptPresentationInfo> ReadPresentation,
     Func<PptPresentationInfo, int, CancellationToken, Task<PptSlidePreviewInk>> CaptureInk,
     Func<PptPresentationInfo, PptSlideInfo, bool> Navigate,
     Action<PptNavigationWindow> Opening,
@@ -21,7 +22,8 @@ public sealed partial class ShellController
     private PptSlidePreviewSource _pptPreviewSource;
 
     private PptPreviewContext CreatePptPreviewContext() => new(
-        () => _pptPreviewSource ??= new PptSlidePreviewSource(), CapturePptPreviewInk, NavigatePptPreview,
+        () => _pptPreviewSource ??= new PptSlidePreviewSource(cacheDirectory: Path.Combine(Services.Store.Directory, "PptPreviewCache")),
+        Services.Ppt.GetPreviewPresentation, CapturePptPreviewInk, NavigatePptPreview,
         current =>
         {
             foreach (var window in _pptNavigations.Values)

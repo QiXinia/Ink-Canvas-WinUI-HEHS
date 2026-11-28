@@ -27,6 +27,7 @@ public sealed partial record ShapeDefinition
     {
         var start = Point(0);
         var end = Point(2);
+        if (Kind == ShapeKind.NumberLine) return NumberLineControls(start, end);
         if (Kind == ShapeKind.Sector)
             return [start, end, Vector2.Transform(end, Matrix3x2.CreateRotation(SectorSweep, start))];
         if (ShapeGenerator.IsRoundedRectangle(Kind))
@@ -56,6 +57,7 @@ public sealed partial record ShapeDefinition
     {
         var start = Point(0);
         var end = Point(2);
+        if (Kind == ShapeKind.NumberLine) return MoveNumberLineControl(index, start, end, local);
         if (Kind == ShapeKind.Sector)
         {
             if (index == 0) { end += local - start; start = local; }
@@ -114,6 +116,7 @@ public sealed partial record ShapeDefinition
 
     private List<InkStroke> GenerateParameterized(StrokeAttributes attributes)
     {
+        if (Kind == ShapeKind.NumberLine) return GenerateNumberLine(attributes);
         if (ShapeGenerator.IsGridShape(Kind))
             return ShapeGenerator.GenerateGridContours(Kind, Point(0), Point(2), GridOptions ?? GridShapeOptions.Default, attributes);
         if (Kind == ShapeKind.Sector) return ShapeGenerator.GenerateSector(Point(0), Point(2), SectorSweep, attributes);

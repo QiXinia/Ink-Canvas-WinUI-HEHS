@@ -10,6 +10,7 @@ public sealed record StylusBinding(string Input, string Name, StylusAction Actio
 public sealed class StylusSettings
 {
     public bool Enabled { get; set; } = true;
+    public bool HapticFeedback { get; set; }
     public List<StylusBinding> Bindings { get; set; } = Defaults();
     public static List<StylusBinding> Defaults() => new()
     {

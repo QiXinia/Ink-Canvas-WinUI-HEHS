@@ -13,6 +13,8 @@ public sealed class SelectionPalette : UserControl
 {
     private readonly Func<InkController> _controller;
     private readonly TouchIconButton _rectangle, _lasso;
+    private readonly StackPanel _layout;
+    private readonly UIElement _extension;
     public event Action<InkSelectionMode> ModePicked;
 
     public SelectionPalette(Func<InkController> controller, int theme) : this(controller, theme, null) { }
@@ -39,9 +41,10 @@ public sealed class SelectionPalette : UserControl
         actions.Children.Add(Button("全选", Glyphs.Select, () => _controller().SelectAll()));
         var invert = Button("反选", Glyphs.LRSwitch, () => _controller().InvertSelection());
         Grid.SetColumn(invert, 1); actions.Children.Add(invert);
-        var layout = new StackPanel { Width = 224, Padding = new Thickness(12), Spacing = 8, Children = { modes, actions } };
-        if (extension is not null) layout.Children.Add(extension);
-        Content = layout;
+        _layout = new StackPanel { Width = 224, Padding = new Thickness(12), Spacing = 8, Children = { modes, actions } };
+        _extension = extension;
+        SetExtensionVisible(true);
+        Content = _layout;
         Refresh();
 
         TouchIconButton Button(string label, string glyph, Action click)
@@ -68,5 +71,12 @@ public sealed class SelectionPalette : UserControl
     {
         _rectangle.IsSelected = _controller().SelectionMode == InkSelectionMode.Rectangle;
         _lasso.IsSelected = _controller().SelectionMode == InkSelectionMode.Lasso;
+    }
+
+    public void SetExtensionVisible(bool visible)
+    {
+        if (_extension is null || _layout.Children.Contains(_extension) == visible) return;
+        if (visible) _layout.Children.Add(_extension);
+        else _layout.Children.Remove(_extension);
     }
 }

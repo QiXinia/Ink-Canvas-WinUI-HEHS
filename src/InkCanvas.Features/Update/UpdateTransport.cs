@@ -26,6 +26,8 @@ public sealed class UpdateTransport : IDisposable
         _http.DefaultRequestHeaders.AcceptLanguage.ParseAdd("en-US");
         _mirrors = (mirrors ?? new[]
         {
+            "https://cdn.gh-proxy.com/",
+            "https://gh.inkchills.cn/",
             "https://ghfile.geekertao.top/",
             "https://github.dpik.top/",
             "https://gh-proxy.com/",

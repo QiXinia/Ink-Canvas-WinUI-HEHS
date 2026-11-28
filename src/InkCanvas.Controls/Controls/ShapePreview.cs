@@ -79,6 +79,9 @@ public static class ShapeMenuCatalog
         Item(ShapeKind.RoundedRectangleRing, "圆角矩形环"),
         Item(ShapeKind.SquareGrid, "网格"), Item(ShapeKind.RuledLines, "横线"),
         Item(ShapeKind.TableGrid, "表格"), Item(ShapeKind.PolarGrid, "极坐标格"),
+        Item(ShapeKind.NumberLine, "数轴"), Item(ShapeKind.IsoscelesTriangle, "等腰三角形"),
+        Item(ShapeKind.EquilateralTriangle, "等边三角形"), Item(ShapeKind.RightTrapezoid, "直角梯形"),
+        Item(ShapeKind.CircularArc, "圆弧"), Item(ShapeKind.CircularSegment, "弓形"),
     ];
 }
 
@@ -481,15 +484,18 @@ public sealed class ShapePreview : UserControl
     private int CategoryCount => ShapeMenuCatalog.Categories.Length + (_polygonCategory >= 0 ? 1 : 0);
     private readonly List<(int VertexCount, TouchIconButton Button)> _polygonButtons = new();
     private readonly StackPanel _categoryBodies = new() { Width = 230 };
-    private readonly bool[] _createdCategories = new bool[ShapeMenuCatalog.Categories.Length];
     private readonly Brush _foreground;
     private readonly ShapeMenuItem[] _items;
+    private readonly IPolygonExtension _extension;
+    private readonly ShapeMenuItem[] _expansionItems;
+    private readonly int _theme;
     private int _selectedCategory;
     private Grid _pressedCell;
     private bool _holdFired;
     private uint? _pressedPointer;
     private Point _pressPosition;
     private bool _autoHide = true;
+    private bool _trackingSelection;
     private bool ShowingAll => _selectedCategory == CategoryCount;
     private static double CategoryHeight(ShapeMenuCategory category) => category.Rows.Length * RowHeight
         + Math.Max(0, category.Rows.Length - 1) * RowOverlap;
@@ -513,6 +519,7 @@ public sealed class ShapePreview : UserControl
         int index = Array.FindIndex(ShapeMenuCatalog.Categories,
             category => category.Rows.SelectMany(row => row).Any(item => item.Kind == kind));
         if (index >= 0) EnsureCategory(index);
+        else if (_polygonCategory >= 0 && _expansionItems.Any(item => item.Kind == kind)) EnsureCategory(_polygonCategory);
         return _cells.Single(cell => ((ShapeMenuItem)cell.Tag).Kind == kind);
     }
 
@@ -530,8 +537,8 @@ public sealed class ShapePreview : UserControl
         if (index < 0 || index > AllCategoriesIndex) return;
         _selectedCategory = index;
         if (ShowingAll)
-            for (int category = 0; category < ShapeMenuCatalog.Categories.Length; category++) EnsureCategory(category);
-        else if (index != _polygonCategory) EnsureCategory(index);
+            for (int category = 0; category < CategoryCount; category++) EnsureCategory(category);
+        else EnsureCategory(index);
         for (int i = 0; i < _categoryBodies.Children.Count; i++)
             _categoryBodies.Children[i].Visibility = ShowingAll || i == index ? Visibility.Visible : Visibility.Collapsed;
         _categoryBodies.Height = ShowingAll ? ShapeMenuCatalog.Categories.Sum(CategoryHeight) + (_polygonCategory >= 0 ? StandardBodyHeight : 0) : StandardBodyHeight;
@@ -541,6 +548,7 @@ public sealed class ShapePreview : UserControl
     public ShapePreview(InkController controller, int theme, bool boardMode = false)
     {
         _controller = controller;
+        _theme = theme;
         var fg = PopupBrushes.Foreground(theme);
         _foreground = fg;
         bool dark = PopupBrushes.IsDark(theme);
@@ -551,15 +559,15 @@ public sealed class ShapePreview : UserControl
 
         Header = new PopupHeader("图形", theme);
         Header.PinChanged += () => { _autoHide = !Header.IsPinned; AutoHideChanged?.Invoke(); };
-        var extension = controller.PolygonExtension;
-        var expansionItems = ShapeMenuCatalog.ExpansionItems
-            .Where(item => extension?.AdditionalShapes.Contains(item.Kind) == true).ToArray();
-        _items = ShapeMenuCatalog.Rows.SelectMany(row => row).Concat(expansionItems).ToArray();
+        _extension = controller.PolygonExtension;
+        _expansionItems = ShapeMenuCatalog.ExpansionItems
+            .Where(item => _extension?.AdditionalShapes.Contains(item.Kind) == true).ToArray();
+        _items = ShapeMenuCatalog.Rows.SelectMany(row => row).Concat(_expansionItems).ToArray();
         var names = ShapeMenuCatalog.Categories.Select(category => category.Name);
-        if (extension is not null)
+        if (_extension is not null)
         {
             _polygonCategory = ShapeMenuCatalog.Categories.Length;
-            names = names.Append(expansionItems.Length > 0 ? "拓展" : "多边形");
+            names = names.Append(_expansionItems.Length > 0 ? "拓展" : "多边形");
         }
         _categories = new SegmentedSelector(names.Append("全部").ToArray(), columns: CategoryCount + 1);
         if (_categories.Content is Grid categoryTabs)
@@ -573,10 +581,10 @@ public sealed class ShapePreview : UserControl
             _categories.SetOptionHelp(index, ShapeMenuCatalog.Categories[index].Name + "图形");
             _categoryBodies.Children.Add(new Border { Visibility = Visibility.Collapsed });
         }
-        if (extension is not null)
+        if (_extension is not null)
         {
             _categories.SetOptionHelp(_polygonCategory, "图形拓展包的可编辑图形");
-            _categoryBodies.Children.Add(BuildPolygonPresets(extension, theme, expansionItems));
+            _categoryBodies.Children.Add(new Border { Visibility = Visibility.Collapsed });
         }
         _categories.SelectedIndex = 0;
         _categories.SelectionChanged += () => SelectCategory(_categories.SelectedIndex);
@@ -607,19 +615,27 @@ public sealed class ShapePreview : UserControl
             CornerRadius = new CornerRadius(8),
             Child = panel,
         };
-        Loaded += (_, _) =>
+        Loaded += (_, _) => SetSelectionTracking(true);
+        Unloaded += (_, _) => SetSelectionTracking(false);
+    }
+
+    public void SetSelectionTracking(bool active)
+    {
+        if (_trackingSelection == active) return;
+        _trackingSelection = active;
+        if (active)
         {
             _controller.ToolChanged += RefreshSelection;
             _controller.ShapeSelectionChanged += RefreshSelection;
             if (_controller.Tool == InkTool.Shape) SelectCategoryFor(_controller.ShapeKind);
             RefreshSelection();
-        };
-        Unloaded += (_, _) =>
+        }
+        else
         {
             _controller.ToolChanged -= RefreshSelection;
             _controller.ShapeSelectionChanged -= RefreshSelection;
             ResetPress();
-        };
+        }
     }
 
     private StackPanel BuildPolygonPresets(IPolygonExtension extension, int theme, ShapeMenuItem[] expansionItems)
@@ -672,9 +688,10 @@ public sealed class ShapePreview : UserControl
 
     private void EnsureCategory(int index)
     {
-        if (_createdCategories[index]) return;
-        _createdCategories[index] = true;
-        _categoryBodies.Children[index] = BuildCategoryRows(ShapeMenuCatalog.Categories[index], _foreground);
+        if (_categoryBodies.Children[index] is not Border) return;
+        _categoryBodies.Children[index] = index == _polygonCategory
+            ? BuildPolygonPresets(_extension, _theme, _expansionItems)
+            : BuildCategoryRows(ShapeMenuCatalog.Categories[index], _foreground);
         _categoryBodies.Children[index].Visibility = ShowingAll || index == _selectedCategory ? Visibility.Visible : Visibility.Collapsed;
         RefreshSelection();
     }

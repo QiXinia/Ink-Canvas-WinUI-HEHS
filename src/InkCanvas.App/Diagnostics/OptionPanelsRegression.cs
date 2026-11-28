@@ -21,7 +21,7 @@ internal static class OptionPanelsRegression
     {
         Directory.CreateDirectory(directory);
         var checks = new List<object>();
-        var windows = new List<Window>();
+        var windows = new HashSet<Window>();
         var closed = new HashSet<Window>();
         using var services = new AppServices(Path.Combine(directory, "settings"));
         services.Settings.Startup.IsAutoUpdate = false;
@@ -38,42 +38,42 @@ internal static class OptionPanelsRegression
             await Task.Delay(60);
             var shape = Shapes();
             await Task.Delay(60);
-            Check("shape pane replaces unpinned pen", closed.Contains(pen) && !closed.Contains(shape));
+            Check("shape pane replaces unpinned pen", !Visible(pen) && Visible(shape));
             var more = Panel(BarPanelKind.More);
             await Task.Delay(60);
-            Check("more pane replaces unpinned shape", closed.Contains(shape) && !closed.Contains(more));
+            Check("more pane replaces unpinned shape", !Visible(shape) && Visible(more));
             var highlighter = await Pen(true);
             await Task.Delay(60);
-            Check("highlighter replaces unpinned more pane", closed.Contains(more) && !closed.Contains(highlighter));
+            Check("highlighter replaces unpinned more pane", !Visible(more) && Visible(highlighter));
             var gesture = Panel(BarPanelKind.Gesture);
             await Task.Delay(60);
-            Check("gesture pane replaces unpinned highlighter", closed.Contains(highlighter) && !closed.Contains(gesture));
+            Check("gesture pane replaces unpinned highlighter", !Visible(highlighter) && Visible(gesture));
             var eraser = Panel(BarPanelKind.Eraser);
             await Task.Delay(60);
-            Check("eraser replaces unpinned gesture pane", closed.Contains(gesture) && !closed.Contains(eraser));
+            Check("eraser replaces unpinned gesture pane", !Visible(gesture) && Visible(eraser));
             pen = await Pen(false);
             await Task.Delay(60);
-            Check("pen replaces unpinned eraser", closed.Contains(eraser) && !closed.Contains(pen));
+            Check("pen replaces unpinned eraser", !Visible(eraser) && Visible(pen));
             Header(pen).IsPinned = true;
             highlighter = await Pen(true);
             await Task.Delay(60);
-            Check("pinned attached pen survives opening highlighter", !closed.Contains(pen) && !pen.IsDetached && !closed.Contains(highlighter));
+            Check("pinned attached pen survives opening highlighter", Visible(pen) && !pen.IsDetached && Visible(highlighter));
             Header(highlighter).IsPinned = true;
             shape = Shapes();
             await Task.Delay(60);
             Check("pinned pen and highlighter coexist with an unpinned shape pane",
-                !closed.Contains(pen) && !closed.Contains(highlighter) && !closed.Contains(shape));
+                Visible(pen) && Visible(highlighter) && Visible(shape));
             more = Panel(BarPanelKind.More);
             await Task.Delay(60);
             Check("opening another pane preserves pinned panes and replaces the transient pane",
-                !closed.Contains(pen) && !closed.Contains(highlighter) && closed.Contains(shape) && !closed.Contains(more));
+                Visible(pen) && Visible(highlighter) && !Visible(shape) && Visible(more));
             Header(pen).IsPinned = false;
-            Check("unpinning closes the other transient pane", closed.Contains(more) && !closed.Contains(pen) && !closed.Contains(highlighter));
+            Check("unpinning closes the other transient pane", !Visible(more) && Visible(pen) && Visible(highlighter));
             shape = Shapes();
             await Task.Delay(60);
-            Check("new pane closes a previously pinned but now unpinned pen", closed.Contains(pen) && !closed.Contains(shape) && !closed.Contains(highlighter));
+            Check("new pane closes a previously pinned but now unpinned pen", !Visible(pen) && Visible(shape) && Visible(highlighter));
             Header(highlighter).IsPinned = false;
-            Check("unpinning highlighter also enforces exclusivity", closed.Contains(shape) && !closed.Contains(highlighter));
+            Check("unpinning highlighter also enforces exclusivity", !Visible(shape) && Visible(highlighter));
             highlighter.Close();
 
             foreach (bool highlight in new[] { false, true })
@@ -90,10 +90,10 @@ internal static class OptionPanelsRegression
                     AutomationProperties.GetName(button) == (highlight ? "荧光笔黄色" : "红色"));
                 Invoke(color);
                 reopenedPen.DismissOnOverlayInput();
-                Check("selected pen color stays open on canvas input by default " + highlight, !closed.Contains(reopenedPen));
+                Check("selected pen color stays open on canvas input by default " + highlight, Visible(reopenedPen));
                 services.Settings.Appearance.AutoDismissAnnotationToolPanels = true;
                 Invoke(color);
-                Check("pen color selection closes the pane when enabled " + highlight, closed.Contains(reopenedPen));
+                Check("pen color selection closes the pane when enabled " + highlight, !Visible(reopenedPen));
                 services.Settings.Appearance.AutoDismissAnnotationToolPanels = false;
             }
             shape = Shapes();
@@ -101,10 +101,10 @@ internal static class OptionPanelsRegression
             var shapePreview = Descendants(shape.Content).OfType<ShapePreview>().Single();
             shapePreview.SelectItem(0);
             shape.DismissOnOverlayInput();
-            Check("selected shape stays open on canvas input by default", !closed.Contains(shape));
+            Check("selected shape stays open on canvas input by default", Visible(shape));
             services.Settings.Appearance.AutoDismissAnnotationToolPanels = true;
             shapePreview.SelectItem(0);
-            Check("shape selection closes the pane when enabled", closed.Contains(shape));
+            Check("shape selection closes the pane when enabled", !Visible(shape));
             services.Settings.Appearance.AutoDismissAnnotationToolPanels = false;
             shape = Shapes();
             await Task.Delay(70);
@@ -114,7 +114,7 @@ internal static class OptionPanelsRegression
             Check("fixed shape remains pinned while another pane opens", !closed.Contains(shape) && !shape.AutoHide);
             await CloseHeader(shapeHeader);
             Check("closing fixed shapes restores auto hide", closed.Contains(shape) && !shapeHeader.IsPinned && shape.AutoHide);
-            Check("closing a fixed pane preserves another transient pane", !closed.Contains(more));
+            Check("closing a fixed pane preserves another transient pane", Visible(more));
             more.Close();
             shape = Shapes();
             await Task.Delay(70);
@@ -135,7 +135,7 @@ internal static class OptionPanelsRegression
                 await Task.Delay(70);
                 Check("new bar pane is transient " + kind, !Header(panel).IsPinned && !panel.IsDetached);
                 panel.DismissOnInput();
-                Check("reopened bar pane dismisses on canvas input " + kind, closed.Contains(panel));
+                Check("reopened bar pane dismisses on canvas input " + kind, !Visible(panel));
             }
 
             await CheckShapeLayout(false);
@@ -167,7 +167,7 @@ internal static class OptionPanelsRegression
             Check("dragged whiteboard pane stays pinned while open", !closed.Contains(boardPen) && boardPen.IsPinned);
             await CloseHeader(boardHeader);
             Check("closing whiteboard options clears its pin", closed.Contains(boardPen) && !boardHeader.IsPinned);
-            Check("closing whiteboard options preserves another transient pane", !closed.Contains(more));
+            Check("closing whiteboard options preserves another transient pane", Visible(more));
             more.Close();
             board.ShowPenPalette();
             boardPen = Track(board.ToolPanels.Single());
@@ -205,10 +205,10 @@ internal static class OptionPanelsRegression
             Check("PDF reading mode also dismisses transient options", closed.Contains(shape));
             await document.CloseAsync();
 
+            bool Visible(Window window) => !closed.Contains(window) && window.AppWindow.IsVisible;
             T Track<T>(T window) where T : Window
             {
-                windows.Add(window);
-                window.Closed += (_, _) => closed.Add(window);
+                if (windows.Add(window)) window.Closed += (_, _) => closed.Add(window);
                 return window;
             }
             async Task<PenPaletteWindow> Pen(bool highlight)
@@ -228,11 +228,8 @@ internal static class OptionPanelsRegression
             }
             BarPanelWindow Panel(BarPanelKind kind)
             {
-                var panel = new BarPanelWindow(bar, bar.Bar, kind);
-                Track(panel);
-                var position = bar.AppWindow.Position;
-                panel.ShowAboveBar(position.X, position.Y, bar.AppWindow.Size.Width);
-                return panel;
+                bar.OnPanelRequested(kind, true);
+                return Track(bar.GetOpenPanel(kind));
             }
             async Task CheckMouseModeDismissal()
             {
@@ -267,12 +264,12 @@ internal static class OptionPanelsRegression
                     await Task.Delay(60);
                     bool pinned = state is 1 or 2;
                     Check($"mouse mode dismisses transient options and preserves pin {kind} {state}",
-                        shell.Overlay.ClickThrough && closed.Contains(pane) == !pinned);
+                        shell.Overlay.ClickThrough && Visible(pane) == pinned);
                     if (!pinned && pane is BarPanelWindow)
                         Check($"mouse mode resets toolbar panel state {kind} {state}", bar.GetOpenPanel(Enum.Parse<BarPanelKind>(kind)) is null);
                     shell.ToggleClickThrough();
                     Check($"returning to annotation does not reopen dismissed options {kind} {state}",
-                        !shell.Overlay.ClickThrough && closed.Contains(pane) == !pinned);
+                        !shell.Overlay.ClickThrough && Visible(pane) == pinned);
                     if (!closed.Contains(pane)) pane.Close();
                 }
                 shell.StartInClickThrough();

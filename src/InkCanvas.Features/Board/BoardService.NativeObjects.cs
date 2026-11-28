@@ -70,7 +70,14 @@ public sealed partial class BoardService
     }
 
     public bool WriteNativeBoardObjects(IEnumerable<BoardTextObject> texts, IEnumerable<BoardFormulaObject> formulas,
-        IReadOnlyList<InkStroke> replace = null)
+        IReadOnlyList<InkStroke> replace = null) =>
+        WriteNativeObjects(texts, formulas, replace, replace is { Count: > 0 } ? "替换板书" : "写入 AI 板书");
+
+    public bool AddNativeBoardObjects(IEnumerable<BoardTextObject> texts, IEnumerable<BoardFormulaObject> formulas, string description)
+        => WriteNativeObjects(texts, formulas, null, description);
+
+    private bool WriteNativeObjects(IEnumerable<BoardTextObject> texts, IEnumerable<BoardFormulaObject> formulas,
+        IReadOnlyList<InkStroke> replace, string description)
     {
         var page = Current;
         var addedTexts = texts.Select(text => text.Copy()).ToArray();
@@ -102,7 +109,7 @@ public sealed partial class BoardService
 
         var removedStrokes = removed.Select(entry => entry.Stroke).ToArray();
         Apply();
-        page.History.Push(new DelegateAction(removed.Length == 0 ? "写入 AI 板书" : "替换板书", Apply, Revert));
+        page.History.Push(new DelegateAction(description, Apply, Revert));
         page.SelectElement((ISelectionElement)addedTexts.FirstOrDefault() ?? addedFormulas[0]);
         return true;
 

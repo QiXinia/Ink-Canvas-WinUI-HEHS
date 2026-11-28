@@ -188,6 +188,7 @@ public sealed class InkSurface : UserControl, IDisposable
     private void OnDraw(CanvasControl sender, CanvasDrawEventArgs args)
     {
         if (_controller is null || _scene is null || IsRenderingSuspended || _presentationPaused) return;
+        long measurement = InkRenderTelemetry.Begin();
         _controller.ViewCenter = new System.Numerics.Vector2(
             (float)ActualWidth / 2, (float)ActualHeight / 2);
         DrawBackground?.Invoke(args.DrawingSession);
@@ -211,6 +212,7 @@ public sealed class InkSurface : UserControl, IDisposable
         }
         }
         if (ContentBounds is not null) _scene.DrawSelectionOverlay(args.DrawingSession, _controller);
+        InkRenderTelemetry.End(_controller, measurement);
         FrameDrawn?.Invoke();
     }
 
@@ -227,6 +229,17 @@ public sealed class InkSurface : UserControl, IDisposable
             return;
         }
         var sample = Translate(e, point);
+        if (sample.Kind == OverlayPointerKind.Pen)
+        {
+            try { sample = sample with { PenDevice = Microsoft.UI.Input.Interop.PenDeviceInterop.FromPointerPoint(point) }; }
+            catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or NotSupportedException or ArgumentException) { }
+        }
+        if (sample.Kind == OverlayPointerKind.Touch)
+        {
+            var screen = InkCanvas.Platform.System.ScreenService.FromPointer(sample.Id);
+            if (screen.DpiScale == XamlRoot?.RasterizationScale)
+                sample = sample with { TouchDisplay = screen.TouchCalibrationDisplay };
+        }
         if (_controller is not null && InterceptPointerPressed?.Invoke(sample) == true)
         {
             InputBegan?.Invoke();
@@ -315,10 +328,11 @@ public sealed class InkSurface : UserControl, IDisposable
             _ => OverlayPointerKind.Mouse,
         };
         var contact = props.ContactRect;
+        _activePointers.TryGetValue(e.Pointer.PointerId, out var previous);
         bool hasPressure = false;
         if (kind == OverlayPointerKind.Pen)
         {
-            if (_activePointers.TryGetValue(e.Pointer.PointerId, out var previous) && previous.HasPressure)
+            if (previous.HasPressure)
                 hasPressure = true;
             else if (InkCanvas.Platform.Interop.NativeMethods.GetPointerPenInfo(e.Pointer.PointerId, out var pen))
                 hasPressure = (pen.penMask & 1) != 0;
@@ -337,6 +351,7 @@ public sealed class InkSurface : UserControl, IDisposable
             (e.KeyModifiers & Windows.System.VirtualKeyModifiers.Shift) != 0,
             (e.KeyModifiers & Windows.System.VirtualKeyModifiers.Control) != 0)
         {
+            TouchDisplay = previous.TouchDisplay,
             HasPressure = hasPressure,
             BarrelButton = kind == OverlayPointerKind.Pen && props.IsBarrelButtonPressed,
             SecondaryBarrelButton = kind == OverlayPointerKind.Pen && props.IsMiddleButtonPressed,

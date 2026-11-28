@@ -86,6 +86,51 @@ public sealed class PptSlidePreviewSourceTests
         Assert.Equal(3, (await previews.GetPageAsync(Deck(801), 3, default)).Slide.Index);
     }
 
+    [Fact]
+    public async Task SavedPreviewSurvivesReopeningAndRejectsDirtyRevisedOrDamagedEntries()
+    {
+        var directory = Directory.CreateTempSubdirectory("inkcanvas-preview-test-");
+        try
+        {
+            string path = Path.Combine(directory.FullName, "deck.pptx");
+            string cache = Path.Combine(directory.FullName, "cache");
+            await File.WriteAllTextAsync(path, "original deck");
+            byte[] png = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aYVQAAAAASUVORK5CYII=");
+            var deck = Deck(2) with { FullName = path, IsSavedForPreview = true };
+            var transport = new Transport
+            {
+                Render = (index, _) => Task.FromResult(Page(index) with { Image = png, IsSavedRevision = true })
+            };
+            using (var first = new PptSlidePreviewSource(transport, cacheDirectory: cache))
+                await first.GetPageAsync(deck, 1, default);
+            using (var reopened = new PptSlidePreviewSource(transport, cacheDirectory: cache))
+            {
+                var cached = await reopened.GetPageAsync(deck with { Identity = "another-session" }, 1, default);
+                Assert.Equal(png, cached.Image);
+                Assert.Equal(256, cached.Slide.SlideId);
+                Assert.Equal(0, reopened.ExportCount);
+                await reopened.GetPageAsync(deck with { IsSavedForPreview = false }, 1, default);
+                Assert.Equal(1, reopened.ExportCount);
+            }
+            string entry = Assert.Single(Directory.GetFiles(cache));
+            byte[] corrupted = await File.ReadAllBytesAsync(entry);
+            corrupted[60] ^= 1;
+            await File.WriteAllBytesAsync(entry, corrupted);
+            using (var repaired = new PptSlidePreviewSource(transport, cacheDirectory: cache))
+            {
+                await repaired.GetPageAsync(deck, 1, default);
+                await File.AppendAllTextAsync(path, " revised");
+                await repaired.GetPageAsync(deck, 1, default);
+                Assert.Equal(2, repaired.ExportCount);
+                transport.Render = (index, _) => Task.FromResult(Page(index) with { Image = png });
+                await repaired.GetPageAsync(deck, 2, default);
+                Assert.Equal(3, repaired.ExportCount);
+                Assert.Equal(2, Directory.GetFiles(cache).Length);
+            }
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
     private static PptSlidePreviewPage Page(int index) => new(new(index + 255, index, "", null, null, null), new byte[1024]);
 
     private sealed class Transport : IPptSlidePreviewTransport

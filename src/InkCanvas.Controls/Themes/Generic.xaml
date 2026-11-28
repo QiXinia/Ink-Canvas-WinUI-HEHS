@@ -64,4 +64,22 @@
             </Setter.Value>
         </Setter>
     </Style>
+    <Style TargetType="controls:TouchScrollBar">
+        <Setter Property="IsTabStop" Value="True" />
+        <Setter Property="UseSystemFocusVisuals" Value="True" />
+        <Setter Property="ManipulationMode" Value="None" />
+        <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="controls:TouchScrollBar">
+                    <Grid Background="Transparent">
+                        <Border x:Name="TouchTrack" Background="{TemplateBinding Foreground}" CornerRadius="2"
+                                IsHitTestVisible="False" />
+                        <Border x:Name="TouchThumb" Background="{TemplateBinding Foreground}" CornerRadius="6"
+                                IsHitTestVisible="False" />
+                    </Grid>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
 </ResourceDictionary>

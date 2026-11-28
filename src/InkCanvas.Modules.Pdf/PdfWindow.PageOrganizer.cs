@@ -219,6 +219,7 @@ public sealed partial class PdfWindow
     {
         if (_closed || _organizerOpen == open || Controller is null || Controller.HasActiveInteraction || _spacingDrag is not null) return;
         CancelRegionSelection();
+        CancelScrollbars();
         StopScrollMotion();
         _organizerOpen = open;
         _organizerToggle.IsSelected = open;

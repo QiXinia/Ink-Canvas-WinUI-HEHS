@@ -72,6 +72,8 @@ public sealed partial class BoardWindow : Window
     private readonly CanvasControl _paper;
     private readonly Border _background;
     private readonly Grid _surfaceHost;
+    private readonly PrecisionTouchpad _touchpad;
+    private CanvasMinimap _minimap;
     private readonly Grid _contentRoot;
     private readonly Grid _windowedContent;
     private readonly Border _selectionPanel;
@@ -275,6 +277,7 @@ public sealed partial class BoardWindow : Window
         };
         _contentRoot.SizeChanged += (_, _) => UpdatePagePaneLayout();
         _contentRoot.Children.Add(_pageOverlay);
+        _touchpad = new PrecisionTouchpad(this, _surfaceHost, () => _board.Current, .05f, 20f);
 
         _board.PageChanged += OnPageChanged;
         _board.BackgroundChanged += RefreshBackground;
@@ -997,6 +1000,7 @@ public sealed partial class BoardWindow : Window
             ("", "随机抽选", () => { HideBoardFlyout(flyout); _shell?.OpenLottery(); }, false),
             ("", "单次抽选", () => { HideBoardFlyout(flyout); _shell?.OpenLotteryQuick(); }, true),
             ("", "播放墨迹", () => { HideBoardFlyout(flyout); _shell?.OpenReplay(); }, false),
+            (Glyphs.Pen, "激光笔", () => { HideBoardFlyout(flyout); _shell?.UseLaser(); }, false),
             ("", "截屏", async () => { HideBoardFlyout(flyout); if (_shell is not null) await _shell.ScreenshotAsync(); }, false),
             (Glyphs.InsertMedia, "插入", ShowBoardInsertMenu, false),
         };
@@ -1070,6 +1074,7 @@ public sealed partial class BoardWindow : Window
         var extrasRow2 = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Spacing = 2, Margin = new Thickness(0, 2, 0, 6) };
         extrasRow2.Children.Add(MakeExtraButton("", "删除本页", () => { HideBoardFlyout(flyout); DeleteCurrentPage(); }));
         extrasRow2.Children.Add(MakeExtraButton("", _isFullscreen ? "窗口模式" : "全屏", () => { HideBoardFlyout(flyout); SetFullscreen(!_isFullscreen); }));
+        extrasRow2.Children.Add(MakeExtraButton(Glyphs.FitPage, "漫游缩略图", () => { HideBoardFlyout(flyout); ToggleMinimap(); }));
         Button canvasButton = null;
         canvasButton = MakeExtraButton(GlyphCanvas, "画布纸型", () => ShowBoardFlyout(BuildCanvasFlyout(), _moreCell.Button));
         extrasRow2.Children.Add(canvasButton);
@@ -1844,6 +1849,7 @@ public sealed partial class BoardWindow : Window
             _boundController.ActiveInkLayerChanged -= OnDrawingOrderChanged;
         }
         _boundController = _board.Current;
+        if (_minimap is not null) _minimap.Controller = _minimap.Visibility == Visibility.Visible ? _boundController : null;
         _boundController.SelectedElements.Clear();
         _boundController.SelectionChanged += OnStrokeSelectionChanged;
         _boundController.History.Changed += OnHistoryChanged;
@@ -2139,15 +2145,45 @@ public sealed partial class BoardWindow : Window
 
     private void OnSurfaceHostPointerWheelChanged(object sender, PointerRoutedEventArgs e)
     {
+        if (_touchpad?.IsActive == true) { e.Handled = true; return; }
+        var point = e.GetCurrentPoint(_surfaceHost);
+        int delta = point.Properties.MouseWheelDelta;
+        if (delta == 0) return;
+        if ((e.KeyModifiers & Windows.System.VirtualKeyModifiers.Control) != 0)
+        {
+            var controller = _board.Current;
+            if (controller.HasActiveInteraction) return;
+            var view = controller.ViewTransform;
+            float current = MathF.Sqrt(MathF.Abs(view.GetDeterminant()));
+            if (!float.IsFinite(current) || current <= 0) return;
+            float desired = Math.Clamp(current * MathF.Pow(1.15f, Math.Clamp(delta / 120f, -8, 8)), .05f, 20);
+            controller.SetView(view * Matrix3x2.CreateScale(desired / current,
+                new Vector2((float)point.Position.X, (float)point.Position.Y)));
+            e.Handled = true;
+            return;
+        }
         if (_board.Current.Tool != InkTool.Select) return;
         bool any = _board.Current.Selection.Count > 0
             || _images.SelectedImage is not null || _media.SelectedMedia is not null;
         if (!any) return;
-        int delta = e.GetCurrentPoint(_surfaceHost).Properties.MouseWheelDelta;
-        if (delta == 0) return;
         float scale = delta > 0 ? 1.1f : 0.9f;
         TransformSelectionMatrix(Matrix3x2.CreateScale(scale), "zoom selection", scaleWidth: true);
         e.Handled = true;
+    }
+
+    private void ToggleMinimap()
+    {
+        if (_minimap is null)
+        {
+            _minimap = new CanvasMinimap
+            {
+                HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
+                Margin = new Thickness(0, 16, 16, 0)
+            };
+            _contentRoot.Children.Add(_minimap);
+        }
+        else _minimap.Visibility = _minimap.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+        _minimap.Controller = _minimap.Visibility == Visibility.Visible ? _board.Current : null;
     }
 
     private void FinishSelectionPointers()
@@ -2239,6 +2275,8 @@ public sealed partial class BoardWindow : Window
 
     private void OnClosed(object sender, WindowEventArgs args)
     {
+        _touchpad.Dispose();
+        _minimap?.Dispose();
         foreach (var window in _toolPanels.Values.ToArray()) window.Close();
         CurrentController.EndPlayback();
         _closed = true;
@@ -2417,7 +2455,7 @@ public sealed partial class BoardWindow : Window
 
     private async Task<StorageFile> PickInkFileAsync()
     {
-        var extensions = new[] { ".icink" }.Concat(_services.Plugins.ImportExtensions).Distinct().ToArray();
+        var extensions = _services.InkOpenExtensions().Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         var library = _services.Modules.GetExport<InkCanvas.Host.Contracts.IBoardLibraryService>();
         string path = library is not null ? await library.PickOpenAsync(extensions) : await ImageFilePicker.OpenArchiveAsync(WindowChrome.GetWorkArea(this),
             ArchivePolicy.ResolveDirectory(_services.Settings.Archive.DefaultDirectory), extensions);
