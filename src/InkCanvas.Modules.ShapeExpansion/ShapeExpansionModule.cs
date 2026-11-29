@@ -8,7 +8,7 @@ using InkCanvas.Ink;
 
 namespace InkCanvas.Modules.ShapeExpansion;
 
-public sealed class ShapeExpansionModule : IApplicationModule, IPolygonExtension
+public sealed partial class ShapeExpansionModule : IApplicationModule, IPolygonExtension
 {
     public IReadOnlyList<int> PresetVertexCounts { get; } = Array.AsReadOnly(new[] { 3, 4, 5, 6 });
     public bool SupportsAdvancedSelectionTransforms => true;
@@ -19,12 +19,14 @@ public sealed class ShapeExpansionModule : IApplicationModule, IPolygonExtension
         { ShapeKind.RoundedRectangle, ShapeKind.SuperRoundedRectangle, ShapeKind.RoundedRectangleRing,
             ShapeKind.SquareGrid, ShapeKind.RuledLines, ShapeKind.TableGrid, ShapeKind.PolarGrid,
             ShapeKind.NumberLine, ShapeKind.IsoscelesTriangle, ShapeKind.EquilateralTriangle, ShapeKind.RightTrapezoid,
-            ShapeKind.CircularArc, ShapeKind.CircularSegment });
+            ShapeKind.CircularArc, ShapeKind.CircularSegment }.Concat(TeachingDiagrams.Kinds).ToArray());
 
     public void Start(IModuleContext context)
     {
         context.Export<IPolygonExtension>(this);
-        if (context.GetService<ICanvasToolsHost>() is not { DataDirectory: { Length: > 0 } directory }) return;
+        var host = context.GetService<ICanvasToolsHost>();
+        RegisterAssistantTools(context, host);
+        if (host is not { DataDirectory: { Length: > 0 } directory }) return;
         _preferences = Path.Combine(directory, "PluginData", "inkcanvas.shape-expansion", "teaching.json");
         try
         {
@@ -38,13 +40,13 @@ public sealed class ShapeExpansionModule : IApplicationModule, IPolygonExtension
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException) { }
         if (context.GetService<IModuleSettingsRegistry>() is not { } settings) return;
         context.RegisterCleanup(settings.Register(new("inkcanvas.shape-expansion.teaching", "图形拓展包", "\uEC25",
-            "几何 吸附 角度 长度 圆心 数轴",
+            "几何 吸附 角度 长度 圆心 数轴 统计 力学 电路 光学 波形 流体",
             builder =>
             {
                 builder.AddToggle("绘制与编辑时几何吸附", () => GeometrySnapping, value => Apply(new(value, MeasurementLabels)),
                     "捕捉同一墨迹图层上的端点、中点、圆心与垂足。");
                 builder.AddToggle("显示实时测量", () => MeasurementLabels, value => Apply(new(GeometrySnapping, value)),
-                    "编辑图形控制点时显示长度、周长、面积与弧角。");
+                    "编辑图形控制点时显示几何测量值和教学图形的控制点名称。");
             })).Dispose);
     }
 

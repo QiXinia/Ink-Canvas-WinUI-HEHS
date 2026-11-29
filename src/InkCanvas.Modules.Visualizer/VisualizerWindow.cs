@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Text.Json;
 using InkCanvas.Controls.Controls;
 using InkCanvas.Features.Board;
 using InkCanvas.Host.Contracts;
@@ -37,8 +38,10 @@ internal sealed class VisualizerWindow : Window
     private MediaPlayer _player;
     private MediaSource _media;
     private ScanImage _source, _result;
+    private Guid _scanId;
     private Vector2[] _corners;
     private bool _busy, _closed;
+    internal Task Initialization { get; }
     private int _activeCorner = -1;
     private uint _pointerId;
 
@@ -89,7 +92,7 @@ internal sealed class VisualizerWindow : Window
             if (!_busy) _lifetime.Dispose();
         };
         Refresh();
-        _ = RunAsync(LoadCamerasAsync);
+        Initialization = RunAsync(LoadCamerasAsync);
 
         void AddRow(FrameworkElement element, int row)
         {
@@ -223,15 +226,21 @@ internal sealed class VisualizerWindow : Window
         InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
         var file = await picker.PickSingleFileAsync();
         if (file is null || _closed) return;
-        using var stream = await file.OpenReadAsync();
-        if (stream.Size > 80 * 1024 * 1024) throw new InvalidDataException("图片文件过大。");
-        StopCamera();
-        await LoadSourceAsync(stream);
+        await LoadImageFileAsync(file, _lifetime.Token);
     }
 
-    private async Task LoadSourceAsync(IRandomAccessStream stream)
+    private async Task LoadImageFileAsync(Windows.Storage.StorageFile file, CancellationToken token)
     {
-        var token = _lifetime.Token;
+        using var stream = await file.OpenReadAsync().AsTask(token);
+        if (stream.Size > 80 * 1024 * 1024) throw new InvalidDataException("图片文件过大。");
+        StopCamera();
+        await LoadSourceAsync(stream, token);
+    }
+
+    private Task LoadSourceAsync(IRandomAccessStream stream) => LoadSourceAsync(stream, _lifetime.Token);
+
+    private async Task LoadSourceAsync(IRandomAccessStream stream, CancellationToken token)
+    {
         var decoder = await BitmapDecoder.CreateAsync(stream).AsTask(token);
         uint max = Math.Max(decoder.PixelWidth, decoder.PixelHeight);
         if (max == 0 || max > 30000) throw new InvalidDataException("图片分辨率超出支持范围。");
@@ -249,19 +258,19 @@ internal sealed class VisualizerWindow : Window
         using var data = DataReader.FromBuffer(buffer);
         var pixels = new byte[bitmap.PixelWidth * bitmap.PixelHeight * 4];
         data.ReadBytes(pixels);
-        _source = new ScanImage(bitmap.PixelWidth, bitmap.PixelHeight, pixels);
-        await DetectAsync();
+        await DetectAsync(new ScanImage(bitmap.PixelWidth, bitmap.PixelHeight, pixels), token);
     }
 
-    private async Task DetectAsync()
+    private Task DetectAsync() => _source is null ? Task.CompletedTask : DetectAsync(_source, _lifetime.Token);
+
+    private async Task DetectAsync(ScanImage source, CancellationToken token)
     {
-        if (_source is null) return;
-        var token = _lifetime.Token;
-        var source = _source;
-        _corners = await Task.Run(() => PaperScan.Detect(source), token);
-        token.ThrowIfCancellationRequested();
+        var corners = await Task.Run(() => PaperScan.Detect(source), token);
+        await ShowAsync(source, token);
+        _corners = corners;
+        _source = source;
         _result = null;
-        await ShowAsync(source);
+        _scanId = Guid.NewGuid();
         DrawCorners();
         _status.Text = "拖动编号角点调整边框，完成后应用矫正。";
     }
@@ -269,29 +278,34 @@ internal sealed class VisualizerWindow : Window
     private async Task EditAsync()
     {
         _result = null;
+        _scanId = Guid.NewGuid();
         await ShowAsync(_source);
         DrawCorners();
     }
 
-    private async Task CorrectAsync()
+    private Task CorrectAsync() => CorrectAsync((ScanLook)Math.Max(0, _look.SelectedIndex), _lifetime.Token);
+
+    private async Task CorrectAsync(ScanLook look, CancellationToken token)
     {
         _status.Text = "正在矫正与增强…";
-        var token = _lifetime.Token;
         var source = _source;
         var corners = (Vector2[])_corners.Clone();
-        var look = (ScanLook)Math.Max(0, _look.SelectedIndex);
         var result = await Task.Run(() => PaperScan.Render(source, corners, look, 2400, token), token);
         token.ThrowIfCancellationRequested();
-        await ShowAsync(result);
+        await ShowAsync(result, token);
         _result = result;
+        _scanId = Guid.NewGuid();
         _status.Text = $"扫描结果 · {result.Width} × {result.Height}";
     }
 
-    private async Task ShowAsync(ScanImage image)
+    private Task ShowAsync(ScanImage image) => ShowAsync(image, _lifetime.Token);
+
+    private async Task ShowAsync(ScanImage image, CancellationToken token)
     {
-        using var stream = await EncodeAsync(image, _lifetime.Token);
+        using var stream = await EncodeAsync(image, token);
         var bitmap = new BitmapImage();
-        await bitmap.SetSourceAsync(stream);
+        await bitmap.SetSourceAsync(stream).AsTask(token);
+        token.ThrowIfCancellationRequested();
         if (!_closed) _image.Source = bitmap;
     }
 
@@ -326,21 +340,18 @@ internal sealed class VisualizerWindow : Window
 
     private async Task InsertAsync()
     {
-        var token = _lifetime.Token;
+        if (!await InsertAsync(_lifetime.Token)) _status.Text = "白板页面或操作已变更，请重新插入。";
+    }
+
+    private async Task<bool> InsertAsync(CancellationToken token)
+    {
         var image = _result ?? _source;
         var target = _host.Board.Current;
-        using var encoded = await EncodeAsync(image, token);
-        using var reader = new DataReader(encoded.GetInputStreamAt(0));
-        int length = checked((int)encoded.Size);
-        await reader.LoadAsync((uint)length).AsTask(token);
-        var bytes = new byte[length];
-        reader.ReadBytes(bytes);
+        byte[] bytes = await ScanBytesAsync(image, token);
+        token.ThrowIfCancellationRequested();
         if (!ReferenceEquals(target, _host.Board.Current) || target.HasActiveInteraction || target.Playback is not null)
-        {
-            _status.Text = "白板页面或操作已变更，请重新插入。";
-            return;
-        }
-        if (!Matrix3x2.Invert(target.ViewTransform, out var inverse)) return;
+            return false;
+        if (!Matrix3x2.Invert(target.ViewTransform, out var inverse)) return false;
         var center = Vector2.Transform(target.ViewCenter, inverse);
         float width = Math.Min(640, image.Width), height = width * image.Height / image.Width;
         if (height > 660) { width *= 660 / height; height = 660; }
@@ -352,7 +363,72 @@ internal sealed class VisualizerWindow : Window
         {
             _host.ShowBoard();
             _status.Text = "已插入白板，可用撤销删除。";
+            return true;
         }
+        return false;
+    }
+
+    private static async Task<byte[]> ScanBytesAsync(ScanImage image, CancellationToken token)
+    {
+        using var encoded = await EncodeAsync(image, token);
+        using var reader = new DataReader(encoded.GetInputStreamAt(0));
+        int length = checked((int)encoded.Size);
+        await reader.LoadAsync((uint)length).AsTask(token);
+        var bytes = new byte[length];
+        reader.ReadBytes(bytes);
+        return bytes;
+    }
+
+    internal object AssistantScanState()
+    {
+        var image = _result ?? _source;
+        return new { open = !_closed, busy = _busy, cameraPreview = _capture is not null, corrected = _result is not null,
+            scanId = image is null ? (Guid?)null : _scanId, width = image?.Width, height = image?.Height };
+    }
+
+    internal async Task<AssistantToolResult> RunAssistantScanAsync(string action, Guid? scanId, string option, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (_closed || _busy || _activeCorner >= 0 || _capture is not null || _source is null && action != "open_image")
+            throw new InvalidOperationException("视频展台当前没有可操作的图像，或正在调整。");
+        if (scanId is { } id && _scanId != id) throw new InvalidOperationException("图像已变更，请重新读取扫描状态。");
+        using var operation = CancellationTokenSource.CreateLinkedTokenSource(token, _lifetime.Token);
+        _busy = true;
+        Refresh();
+        byte[] preview = null;
+        bool inserted = false;
+        try
+        {
+            switch (action)
+            {
+                case "open_image":
+                    var file = await Windows.Storage.StorageFile.GetFileFromPathAsync(option).AsTask(operation.Token);
+                    await LoadImageFileAsync(file, operation.Token);
+                    break;
+                case "preview":
+                    preview = await ScanBytesAsync(_result ?? _source, operation.Token);
+                    break;
+                case "correct":
+                    var look = option switch
+                    {
+                        "original" => ScanLook.Original, "color" => ScanLook.Color, "mono" => ScanLook.Monochrome,
+                        null => (ScanLook)Math.Max(0, _look.SelectedIndex), _ => throw new ArgumentException("扫描样式无效。"),
+                    };
+                    await CorrectAsync(look, operation.Token);
+                    break;
+                case "insert":
+                    inserted = await InsertAsync(operation.Token);
+                    if (!inserted) throw new InvalidOperationException("白板页面或操作已变更，图像未插入。");
+                    break;
+            }
+        }
+        finally
+        {
+            _busy = false;
+            if (_closed) _lifetime.Dispose();
+            else Refresh();
+        }
+        return new(JsonSerializer.Serialize(new { scan = AssistantScanState(), inserted }), preview);
     }
 
     private (Vector2 Origin, Vector2 Size) ImageRect()
@@ -417,7 +493,11 @@ internal sealed class VisualizerWindow : Window
         var previous = _corners[_activeCorner];
         _corners[_activeCorner] = Vector2.Clamp((new Vector2((float)position.X, (float)position.Y) - origin) / size, Vector2.Zero, Vector2.One);
         if (!PaperScan.IsValid(_corners)) _corners[_activeCorner] = previous;
-        else DrawCorners();
+        else
+        {
+            if (_corners[_activeCorner] != previous) _scanId = Guid.NewGuid();
+            DrawCorners();
+        }
         e.Handled = true;
     }
 

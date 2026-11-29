@@ -13,27 +13,47 @@ public sealed partial class ShellController
     private void RegisterAssistantTools()
     {
         var registry = Services.AssistantTools;
+        RegisterOfficeTeachingTools(registry);
         const string empty = """{"type":"object","properties":{},"additionalProperties":false}""";
         void Add(string name, string description, string schema, Func<JsonElement, AssistantToolResult> run)
             => registry.Register(new(name, description, schema) { ReadOnly = name == "read_workspace", ChangesTarget = name == "board_page" }, (args, token) => { token.ThrowIfCancellationRequested(); return Task.FromResult(run(args)); });
-        Add("read_workspace", "读取当前白板页、画布对象、选区、课件文本和可用插件工具。坐标为画布坐标。", empty, _ =>
+        Add("read_workspace", "读取当前白板、选区、课件和插件命令。对象坐标为画布坐标。offset 从 0 开始按 nextOffset 查看墨迹和对象，includeTools 可附带原生工具目录。", """
+            {"type":"object","properties":{"offset":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1,"maximum":100},"includeTools":{"type":"boolean"}},"additionalProperties":false}
+            """, args =>
         {
+            int offset = args.TryGetProperty("offset", out var first) ? first.GetInt32() : 0;
+            int limit = args.TryGetProperty("limit", out var requested) ? requested.GetInt32() : 12;
+            ArgumentOutOfRangeException.ThrowIfNegative(offset);
+            if (limit is < 1 or > 100) throw new ArgumentOutOfRangeException(nameof(limit));
             var controller = ActiveController;
             var host = new AssistantHost(this);
             var source = host.Source;
             var board = host.CaptureBoard;
+            var selectable = controller.GetSelectableElements?.Invoke() ?? Array.Empty<ISelectionElement>();
+            var elements = selectable as IReadOnlyCollection<ISelectionElement> ?? selectable.ToArray();
+            var strokes = controller.Document.Strokes;
+            var selected = controller.Selection.ToHashSet();
+            int total = Math.Max(strokes.Count, elements.Count);
             return new(JsonSerializer.Serialize(new
             {
                 kind = new CanvasToolsHost(this).CaptureTarget().Kind,
                 page = board.CurrentIndex + 1,
-                pages = Enumerable.Range(0, board.PageCount).Select(index => new { page = index + 1, name = board.PageName(index) }),
-                strokes = controller.Document.Strokes.Take(500).Select(stroke => new { stroke.Id, stroke.Bounds, selected = controller.Selection.Contains(stroke) }),
-                objects = (controller.GetSelectableElements?.Invoke() ?? Array.Empty<ISelectionElement>()).Select(element => new { element.Id, element.Bounds }),
-                course = BuildSlideContext(source.SlideId, source.SlideIndex),
-                tools = registry.Definitions.Select(tool => new { tool.Name, tool.Description }),
+                pageCount = board.PageCount,
+                pages = Enumerable.Range(0, board.PageCount).Skip(offset).Take(limit).Select(index => new { page = index + 1, name = board.PageName(index) }),
+                nextOffset = Math.Max(total, board.PageCount) - offset > limit ? (int?)(offset + limit) : null,
+                strokeCount = strokes.Count,
+                objectCount = elements.Count,
+                selectedStrokeCount = selected.Count,
+                selectedObjectCount = controller.SelectedElements.Count,
                 plugins = ExtensionCommands.Where(command => command.PluginId != "inkcanvas.ai-assistant")
                     .Select(command => new { plugin = command.PluginId, command = command.CommandId, command.Title, command.Description }),
-            }));
+                strokes = strokes.Skip(offset).Take(limit).Select(stroke => new { stroke.Id, stroke.Bounds, selected = selected.Contains(stroke) }),
+                objects = elements.Skip(offset).Take(limit).Select(element => new { element.Id, element.Bounds }),
+                course = offset == 0 ? BuildSlideContext(source.SlideId, source.SlideIndex) : null,
+                tools = args.TryGetProperty("includeTools", out var include) && include.GetBoolean()
+                    ? registry.Definitions.Where(tool => tool.ExposeViaMcp && !tool.Owner.StartsWith("mcp:", StringComparison.Ordinal))
+                        .Select(tool => new { tool.Name, tool.Description, tool.Owner }) : null,
+            }, AssistantToolJson));
         });
         Add("board_page", "管理白板页面。action 为 add、go、rename、duplicate、move，page 为从 1 开始的页码，name 为页面名称，target 为移动目标页码。", """
             {"type":"object","properties":{"action":{"type":"string","enum":["add","go","rename","duplicate","move"]},"page":{"type":"integer","minimum":1},"name":{"type":"string"},"target":{"type":"integer","minimum":1}},"required":["action"],"additionalProperties":false}

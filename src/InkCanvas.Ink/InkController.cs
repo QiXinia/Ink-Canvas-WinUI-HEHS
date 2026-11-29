@@ -1318,7 +1318,8 @@ public sealed partial class InkController : IDisposable
     private Vector2 SolidOffset(Vector2 start, Vector2 end)
         => ShapeKind == ShapeKind.SquarePyramid ? end - (_stepAnchor + _stepSecond) / 2 : end - start;
 
-    private bool SupportsShapeSnap() => ShapeKind is ShapeKind.Line or ShapeKind.DashedLine or ShapeKind.DotLine or ShapeKind.Arrow or ShapeKind.NumberLine;
+    private bool SupportsShapeSnap() => ShapeKind is ShapeKind.Line or ShapeKind.DashedLine or ShapeKind.DotLine or ShapeKind.Arrow or ShapeKind.NumberLine
+        || TeachingDiagrams.HasTerminals(ShapeKind);
 
     private Vector2 ShapeDragEnd(Vector2 start, Vector2 world, in OverlayPointer pointer)
     {

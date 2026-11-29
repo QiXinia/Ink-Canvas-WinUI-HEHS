@@ -115,10 +115,12 @@ API v1 提供命令、画布视口元数据、通知和声明式笔画输出。�
 
 ## 构建与分包
 
+默认发布产物为主程序，模块和外部插件分别打包。开发联调可以用 `IncludeOptionalModules=true` 载入全部可选模块，也可用 `IncludePdfModule=true` 等属性单独选择。
+
 ```powershell
 $env:NUGET_PACKAGES = 'D:\dev-cache\nuget'
-dotnet publish src/InkCanvas.App/InkCanvas.App.csproj -c Release -p:Platform=x64 -o artifacts/app-modular
-dotnet publish src/InkCanvas.App/InkCanvas.App.csproj -c Release -p:Platform=x64 -p:IncludeScreenTrackingModule=false -o artifacts/app-modular-core
+dotnet publish src/InkCanvas.App/InkCanvas.App.csproj -c Release -p:Platform=x64 -o artifacts/app-core
+dotnet publish src/InkCanvas.App/InkCanvas.App.csproj -c Release -p:Platform=x64 -p:IncludeOptionalModules=true -o artifacts/app-modular
 dotnet pack src/InkCanvas.Extensibility/InkCanvas.Extensibility.csproj -c Release -p:Platform=x64 -o artifacts/extension-packages
 .\tools\pack-extension.ps1 -Project samples\InkCanvas.SamplePlugin\InkCanvas.SamplePlugin.csproj -Kind Plugin
 .\tools\pack-extension.ps1 -Project src\InkCanvas.Modules.ScreenTracking\InkCanvas.Modules.ScreenTracking.csproj -Kind Module

@@ -2572,6 +2572,7 @@ public sealed partial class ShellController : IShellActions, IDisposable
         _pollTimer.Stop();
         _countdown?.Dispose();
         ClosePptNavigationWindows();
+        _wordTeaching.Dispose();
         _pptSession.Dispose();
         Services.Ppt.RefreshRequested -= QueuePresentationRefresh;
         Services.Ppt.Dispose();

@@ -89,6 +89,8 @@ git fetch origin
 
 由旧仓库发布的安装包使用旧更新地址。更新地址切换后的版本需要从新仓库手动下载安装一次。 [GitHub Releases](https://github.com/QiXinia/Ink-Canvas-WinUI-HEHS/releases)
 
+主程序和可选扩展独立分发。安装主体后，可在「设置 → 模块与插件」按需获取 PDF、AI 助手、解析几何和无边画布等功能。 [安装与分包说明](docs/INSTALLATION.md)
+
 鸿蒙交互实现提示与源码入口见[代码参考](docs/code-reference/ai-assisted-development.md)。
 
 ```powershell

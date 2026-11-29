@@ -70,7 +70,10 @@ public sealed class AssistantChatTurn : INotifyPropertyChanged
     public void Refresh() => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(""));
 }
 
-public sealed record AssistantToolActivity(string Tool, string Result, string Arguments = "", bool IsError = false);
+public sealed record AssistantToolActivity(string Tool, string Result, string Arguments = "", bool IsError = false)
+{
+    public string Label { get; init; }
+}
 
 public sealed class AssistantAttachment
 {

@@ -58,28 +58,31 @@ internal sealed partial class PdfWorkspaceService(IDocumentWorkspaceHost host) :
     private CancellationTokenSource _operation;
     private Window _operationWindow;
 
-    public async Task OpenAsync(string path = null)
+    public Task OpenAsync(string path = null) => OpenCoreAsync(path, CancellationToken.None, reportFailure: true);
+
+    private async Task<bool> OpenCoreAsync(string path, CancellationToken token, bool reportFailure)
     {
-        if (_disposed || _busy) return;
+        if (_disposed || _busy) return false;
         _busy = true;
-        _operation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+        _operation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token, token);
         PdfAnnotationFile file = null; PdfRasterizer renderer = null;
         try
         {
             path ??= await PickAsync();
-            if (path is null || _disposed) return;
+            if (path is null || _disposed) return false;
+            _operation.Token.ThrowIfCancellationRequested();
             if (_window is not null && Path.GetFullPath(path).Equals(_window.FilePath, StringComparison.OrdinalIgnoreCase))
-            { _window.Activate(); return; }
+            { _window.Activate(); return true; }
             await ShowOperationWindowAsync("正在打开 PDF…");
             file = await OpenFileAsync(path);
-            if (file is null) return;
+            if (file is null) return false;
             renderer = await PdfRasterizer.OpenAsync(file, _operation.Token);
-            if (_disposed) return;
+            if (_disposed) return false;
             CloseOperationWindow();
-            if (_window is not null && !await _window.CloseAsync()) return;
-            if (!await host.CloseActiveDocumentAsync()) return;
+            if (_window is not null && !await _window.CloseAsync()) return false;
+            if (!await host.CloseActiveDocumentAsync()) return false;
             _operation.Token.ThrowIfCancellationRequested();
-            if (_disposed) return;
+            if (_disposed) return false;
             PdfWindow window = null;
             window = new PdfWindow(host, file, renderer, () => OpenAsync(), () => ImportToBoardAsync(window.FilePath));
             file = null; renderer = null;
@@ -92,9 +95,14 @@ internal sealed partial class PdfWorkspaceService(IDocumentWorkspaceHost host) :
             window.Closed += (_, _) => { window.ReadingProgressChanged -= OnReadingProgressChanged; _readingTimer?.Stop(); };
             window.ClosingForResume = SaveReadingProgressSafelyAsync;
             await ApplyReadingProgressAsync(window);
+            return true;
         }
-        catch (OperationCanceledException) { }
-        catch (Exception ex) { if (!_disposed) await NoticeAsync("打开 PDF 失败", ex.GetBaseException().Message); }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested) { return false; }
+        catch (Exception ex) when (reportFailure)
+        {
+            if (!_disposed) await NoticeAsync("打开 PDF 失败", ex.GetBaseException().Message);
+            return false;
+        }
         finally
         {
             if (renderer is not null) await renderer.DisposeAsync();

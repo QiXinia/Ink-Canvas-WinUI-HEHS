@@ -26,7 +26,7 @@ internal sealed class AssistantChatCard : UserControl
     private AssistantChatTurn _turn;
     private string _rendered;
     private readonly List<string> _keys = new();
-    private int _toolCount = -1;
+    private int _attachmentCount;
     public event Action<Guid> RetryRequested;
 
     public AssistantChatCard()
@@ -38,6 +38,8 @@ internal sealed class AssistantChatCard : UserControl
         body.Children.Add(_answer); body.Children.Add(_fallback); body.Children.Add(_error);
         var actions = new StackPanel { Orientation = Orientation.Horizontal, Children = { _copy, _retry } }; body.Children.Add(actions);
         _tools.Content = _toolRows;
+        _tools.Expanding += (_, _) => AppendToolRows();
+        _tools.Collapsed += (_, _) => _toolRows.Children.Clear();
         _copy.Click += (_, _) =>
         {
             if (string.IsNullOrEmpty(_turn?.Answer)) return;
@@ -54,13 +56,20 @@ internal sealed class AssistantChatCard : UserControl
     {
         if (ReferenceEquals(_turn, turn)) return;
         if (_turn is not null) _turn.PropertyChanged -= OnChanged;
-        _turn = turn; _rendered = null; _keys.Clear(); _answer.Children.Clear(); _files.Children.Clear(); _toolCount = -1;
+        _turn = turn; _rendered = null; _keys.Clear(); _answer.Children.Clear(); _files.Children.Clear();
+        _attachmentCount = 0; _tools.IsExpanded = false; _toolRows.Children.Clear();
         if (turn is null) return;
         turn.PropertyChanged += OnChanged;
         _question.Text = turn.Question;
         _question.Visibility = string.IsNullOrWhiteSpace(turn.Question) ? Visibility.Collapsed : Visibility.Visible;
-        foreach (var attachment in turn.Attachments)
+        Refresh();
+    }
+    private void AppendAttachments()
+    {
+        var turn = _turn;
+        while (_attachmentCount < turn.Attachments.Count)
         {
+            var attachment = turn.Attachments[_attachmentCount++];
             var button = new Button { Content = attachment.Name, HorizontalAlignment = HorizontalAlignment.Stretch,
                 HorizontalContentAlignment = HorizontalAlignment.Left, MinHeight = 40 };
             ToolTipService.SetToolTip(button, attachment.IsImage ? attachment.Name : attachment.Path);
@@ -86,7 +95,29 @@ internal sealed class AssistantChatCard : UserControl
             _files.Children.Add(button);
         }
         _questionHost.Visibility = string.IsNullOrWhiteSpace(turn.Question) && turn.Attachments.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
-        Refresh();
+    }
+    private void AppendToolRows()
+    {
+        if (_turn is null) return;
+        while (_toolRows.Children.Count < _turn.Tools.Count)
+        {
+            var tool = _turn.Tools[_toolRows.Children.Count];
+            string heading = (tool.IsError ? "失败 · " : "完成 · ") + (string.IsNullOrWhiteSpace(tool.Label) ? tool.Tool : tool.Label);
+            string preview = AssistantContext.Clip(tool.Result, 700);
+            var row = new StackPanel { Spacing = 4 };
+            row.Children.Add(new TextBlock { Text = heading, FontSize = 12, TextWrapping = TextWrapping.Wrap });
+            row.Children.Add(new TextBlock { Text = preview, FontSize = 12, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true });
+            if (preview.Length < (tool.Result?.Length ?? 0))
+            {
+                var copy = new Button { Content = "复制完整结果", MinHeight = 40 };
+                copy.Click += (_, _) =>
+                {
+                    var data = new DataPackage(); data.SetText(tool.Result); Clipboard.SetContent(data);
+                };
+                row.Children.Add(copy);
+            }
+            _toolRows.Children.Add(row);
+        }
     }
     private void OnChanged(object sender, PropertyChangedEventArgs args) => Refresh();
     private void Refresh()
@@ -99,13 +130,9 @@ internal sealed class AssistantChatCard : UserControl
         _error.Text = _turn.Error; _error.Visibility = string.IsNullOrEmpty(_turn.Error) ? Visibility.Collapsed : Visibility.Visible;
         _copy.IsEnabled = !string.IsNullOrWhiteSpace(_turn.Answer);
         _retry.Visibility = _turn.State is "error" or "stopped" && _turn.Tools.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        if (_toolCount != _turn.Tools.Count)
-        {
-            _toolCount = _turn.Tools.Count; _toolRows.Children.Clear();
-            foreach (var tool in _turn.Tools) _toolRows.Children.Add(new TextBlock { Text = tool.Tool + "\n" + tool.Result,
-                FontSize = 12, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true });
-            _tools.Visibility = _toolCount > 0 ? Visibility.Visible : Visibility.Collapsed;
-        }
+        AppendAttachments();
+        _tools.Visibility = _turn.Tools.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (_tools.IsExpanded) AppendToolRows();
         if (_rendered == _turn.Answer) return;
         _rendered = _turn.Answer;
         var blocks = Core.AiAssistant.AssistantText.ParseMarkdown(_rendered ?? "");

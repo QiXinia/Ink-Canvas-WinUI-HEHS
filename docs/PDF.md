@@ -4,7 +4,7 @@ PDF 功能位于可独立安装的 `inkcanvas.pdf` 原生模块中。主程序�
 
 ## 安装与使用
 
-将 `inkcanvas.pdf-1.0.0.zip` 内的 `inkcanvas.pdf` 文件夹解压到 Ink Canvas 程序的 `Modules` 目录，退出并重新启动程序。在“设置 → 模块与插件”中可查看和停用该模块，模块开关重启后生效。
+在「设置 → 模块与插件」获取仓库插件，下载「PDF 阅读与批注」并重启。也可从对应 Release 下载 `inkcanvas.pdf-版本.zip`，退出主程序后将其中的 `inkcanvas.pdf` 文件夹解压到程序的 `Modules` 目录，再启动应用。
 
 模块需要本次增加了文档工作区接口的 WinUI 3 主体版本。
 

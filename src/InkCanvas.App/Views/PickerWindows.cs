@@ -500,7 +500,8 @@ public sealed class ShapePickerWindow : Window
         var (w, h) = PhysicalSize();
         double dpi = PopupDpiScale;
         _host.Width = w / dpi;
-        _host.Height = h / dpi;
+        // The outer ScrollViewer exposes excess rows without shrinking their touch targets.
+        _host.Height = _designH * _host.Width / _designW;
         WindowChrome.PlaceClient(this, x, y, w, h);
         // Re-assert topmost Z after placing: MoveAndResize can leave the window below the overlay.
         WindowChrome.EnsureAbove(this);

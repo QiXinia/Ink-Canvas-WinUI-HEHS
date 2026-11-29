@@ -10,15 +10,19 @@ namespace InkCanvas.Modules.Mcp;
 
 public sealed partial class McpService : IMcpService, IDisposable
 {
-    private sealed class Connection(string name, McpClient client)
+    private sealed class Connection(string name, McpClient client, int timeoutSeconds)
     {
         public string Name { get; } = name;
         public McpClient Client { get; } = client;
+        public int TimeoutSeconds { get; } = timeoutSeconds;
         public IAsyncDisposable ListChanges;
+        public Dictionary<string, (AssistantToolDefinition Definition, IDisposable Registration)> Tools { get; } = new(StringComparer.Ordinal);
         public List<IDisposable> Registrations { get; } = new();
         public void Unregister()
         {
             if (ListChanges is not null) { _ = ListChanges.DisposeAsync(); ListChanges = null; }
+            foreach (var tool in Tools.Values) tool.Registration.Dispose();
+            Tools.Clear();
             foreach (var registration in Registrations) registration.Dispose();
             Registrations.Clear();
         }
@@ -30,6 +34,7 @@ public sealed partial class McpService : IMcpService, IDisposable
     private readonly SemaphoreSlim _refreshGate = new(1, 1);
     private readonly CancellationTokenSource _lifetime = new();
     private readonly DispatcherQueueTimer _catalogRefresh;
+    private readonly HashSet<Connection> _pendingCatalogs = new();
     private readonly List<Connection> _connections = new();
     private readonly Dictionary<string, string> _statuses = new(StringComparer.Ordinal);
     private McpConfiguration _configuration = new();
@@ -43,7 +48,7 @@ public sealed partial class McpService : IMcpService, IDisposable
     {
         _registry = registry; _store = new(host.DataDirectory);
         _catalogRefresh = _dispatcher.CreateTimer(); _catalogRefresh.IsRepeating = false; _catalogRefresh.Interval = TimeSpan.FromMilliseconds(500);
-        _catalogRefresh.Tick += (_, _) => _ = RefreshOnStartAsync();
+        _catalogRefresh.Tick += (_, _) => _ = RefreshCatalogsAsync();
     }
     public void Start() => _ = RefreshOnStartAsync();
     private async Task RefreshOnStartAsync()
@@ -101,39 +106,93 @@ public sealed partial class McpService : IMcpService, IDisposable
             InheritEnvironmentVariables = false, EnvironmentVariables = ProcessEnvironment(configuration.Env),
         });
         var client = await McpClient.CreateAsync(transport, cancellationToken: timeout.Token);
-        var connection = new Connection(name, client);
+        var connection = new Connection(name, client, configuration.TimeoutSeconds);
         try
         {
             string owner = "mcp:" + name;
-            if (client.ServerCapabilities.Tools is not null)
-                foreach (var tool in await client.ListToolsAsync(cancellationToken: timeout.Token))
-                {
-                    string remoteName = tool.Name;
-                    var definition = new AssistantToolDefinition(ToolName(name, remoteName), name + " · " + (tool.Description ?? remoteName), tool.JsonSchema.GetRawText())
-                    { Owner = owner, ReadOnly = tool.ProtocolTool.Annotations?.ReadOnlyHint == true };
-                    connection.Registrations.Add(_registry.Register(definition, async (args, cancellation) =>
-                    {
-                        using var call = CancellationTokenSource.CreateLinkedTokenSource(cancellation, _lifetime.Token);
-                        call.CancelAfter(TimeSpan.FromSeconds(configuration.TimeoutSeconds));
-                        var arguments = args.EnumerateObject().ToDictionary(property => property.Name, property => (object)property.Value.Clone());
-                        return McpResults.FromProtocol(await client.CallToolAsync(remoteName, arguments, cancellationToken: call.Token));
-                    }));
-                }
+            await RefreshToolsAsync(connection, timeout.Token);
             token.ThrowIfCancellationRequested();
             RegisterResources(connection, owner);
             RegisterPrompts(connection, owner);
             connection.Registrations.Add(_registry.RegisterContext(owner, _ => Task.FromResult(
                 "已连接 MCP 服务 " + name + "，共有 " + _registry.Definitions.Count(tool => tool.Owner == owner) + " 个工具。可用 tool_catalog 查找具体能力。")));
-            _connections.Add(connection); _statuses[name] = "已连接 · " + connection.Registrations.Count + " 项能力";
+            _connections.Add(connection); ReportConnected(connection);
             connection.ListChanges = client.RegisterNotificationHandler(NotificationMethods.ToolListChangedNotification, (_, _) =>
             {
-                _dispatcher.TryEnqueue(() => { if (!_disposed) { _catalogRefresh.Stop(); _catalogRefresh.Start(); } });
+                _dispatcher.TryEnqueue(() =>
+                {
+                    if (_disposed || !_connections.Contains(connection)) return;
+                    _pendingCatalogs.Add(connection); _catalogRefresh.Stop(); _catalogRefresh.Start();
+                });
                 return ValueTask.CompletedTask;
             });
             _ = ObserveConnectionAsync(connection);
         }
         catch { connection.Unregister(); await client.DisposeAsync(); throw; }
     }
+
+    private async Task RefreshCatalogsAsync()
+    {
+        try { await _refreshGate.WaitAsync(_lifetime.Token); }
+        catch (OperationCanceledException) { return; }
+        try
+        {
+            var pending = _pendingCatalogs.ToArray();
+            _pendingCatalogs.Clear();
+            foreach (var connection in pending)
+            {
+                if (_disposed || !_connections.Contains(connection)) continue;
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+                timeout.CancelAfter(TimeSpan.FromSeconds(Math.Min(connection.TimeoutSeconds, 45)));
+                try
+                {
+                    await RefreshToolsAsync(connection, timeout.Token);
+                    if (!_disposed && _connections.Contains(connection)) ReportConnected(connection);
+                }
+                catch (Exception error) when (!_disposed)
+                {
+                    if (_connections.Contains(connection)) _statuses[connection.Name] = "工具目录刷新失败。" + error.Message;
+                }
+                catch (OperationCanceledException) when (_disposed) { return; }
+            }
+        }
+        finally { _refreshGate.Release(); NotifyChanged(); }
+    }
+
+    private async Task RefreshToolsAsync(Connection connection, CancellationToken token)
+    {
+        var client = connection.Client;
+        if (client.ServerCapabilities.Tools is null) return;
+        var catalogue = await client.ListToolsAsync(cancellationToken: token);
+        token.ThrowIfCancellationRequested();
+        if (client.Completion.IsCompleted) throw new InvalidOperationException("MCP 服务已断开。");
+        var desired = catalogue.Where(tool => tool.JsonSchema.ValueKind == JsonValueKind.Object
+            && tool.JsonSchema.TryGetProperty("type", out var type) && type.ValueKind == JsonValueKind.String && type.GetString() == "object")
+            .ToDictionary(tool => tool.Name, tool => new AssistantToolDefinition(ToolName(connection.Name, tool.Name),
+                connection.Name + " · " + (tool.Description ?? tool.Name), tool.JsonSchema.GetRawText())
+            { Owner = "mcp:" + connection.Name, ReadOnly = tool.ProtocolTool.Annotations?.ReadOnlyHint == true }, StringComparer.Ordinal);
+        foreach (var existing in connection.Tools.ToArray())
+        {
+            if (desired.TryGetValue(existing.Key, out var definition) && existing.Value.Definition == definition) continue;
+            existing.Value.Registration.Dispose();
+            connection.Tools.Remove(existing.Key);
+        }
+        foreach (var (remoteName, definition) in desired)
+        {
+            if (connection.Tools.ContainsKey(remoteName)) continue;
+            var registration = _registry.Register(definition, async (args, cancellation) =>
+            {
+                using var call = CancellationTokenSource.CreateLinkedTokenSource(cancellation, _lifetime.Token);
+                call.CancelAfter(TimeSpan.FromSeconds(connection.TimeoutSeconds));
+                var arguments = args.EnumerateObject().ToDictionary(property => property.Name, property => (object)property.Value.Clone());
+                return McpResults.FromProtocol(await client.CallToolAsync(remoteName, arguments, cancellationToken: call.Token));
+            });
+            connection.Tools.Add(remoteName, (definition, registration));
+        }
+    }
+
+    private void ReportConnected(Connection connection) => _statuses[connection.Name] =
+        "已连接 · " + (connection.Tools.Count + connection.Registrations.Count - 1) + " 项能力";
 
     private async Task ObserveConnectionAsync(Connection connection)
     {
@@ -151,13 +210,26 @@ public sealed partial class McpService : IMcpService, IDisposable
     {
         var client = connection.Client;
         if (client.ServerCapabilities.Resources is null) return;
-        connection.Registrations.Add(_registry.Register(new(ToolName(connection.Name, "resources_list"), connection.Name + " · 列出 MCP 资源及可读取 URI。", AssistantPlugin.EmptyParameters)
-            { Owner = owner, ReadOnly = true }, async (_, token) => new(JsonSerializer.Serialize((await client.ListResourcesAsync(cancellationToken: token)).Select(resource => resource.ProtocolResource)))));
-        connection.Registrations.Add(_registry.Register(new(ToolName(connection.Name, "resource_read"), connection.Name + " · 读取指定 URI 的 MCP 资源。", """
+        connection.Registrations.Add(_registry.Register(new(ToolName(connection.Name, "/resources_list"), connection.Name + " · 列出 MCP 资源及 URI 模板。", AssistantPlugin.EmptyParameters)
+            { Owner = owner, ReadOnly = true }, async (_, token) =>
+            {
+                using var call = CancellationTokenSource.CreateLinkedTokenSource(token);
+                call.CancelAfter(TimeSpan.FromSeconds(connection.TimeoutSeconds));
+                var resources = await client.ListResourcesAsync(cancellationToken: call.Token);
+                IList<McpClientResourceTemplate> templates;
+                try { templates = await client.ListResourceTemplatesAsync(cancellationToken: call.Token); }
+                catch (ModelContextProtocol.McpProtocolException error) when (error.ErrorCode == ModelContextProtocol.McpErrorCode.MethodNotFound)
+                { templates = Array.Empty<McpClientResourceTemplate>(); }
+                return new(JsonSerializer.Serialize(new { resources = resources.Select(resource => resource.ProtocolResource),
+                    templates = templates.Select(template => template.ProtocolResourceTemplate) }));
+            }));
+        connection.Registrations.Add(_registry.Register(new(ToolName(connection.Name, "/resource_read"), connection.Name + " · 读取指定 URI 的 MCP 资源。", """
             {"type":"object","properties":{"uri":{"type":"string"}},"required":["uri"],"additionalProperties":false}
             """) { Owner = owner, ReadOnly = true }, async (args, token) =>
         {
-            var resource = await client.ReadResourceAsync(args.GetProperty("uri").GetString(), cancellationToken: token);
+            using var call = CancellationTokenSource.CreateLinkedTokenSource(token);
+            call.CancelAfter(TimeSpan.FromSeconds(connection.TimeoutSeconds));
+            var resource = await client.ReadResourceAsync(args.GetProperty("uri").GetString(), cancellationToken: call.Token);
             var text = new StringBuilder(); var images = new List<AssistantToolImage>();
             foreach (var content in resource.Contents)
             {
@@ -174,15 +246,22 @@ public sealed partial class McpService : IMcpService, IDisposable
     {
         var client = connection.Client;
         if (client.ServerCapabilities.Prompts is null) return;
-        connection.Registrations.Add(_registry.Register(new(ToolName(connection.Name, "prompts_list"), connection.Name + " · 列出可用 MCP 提示词及参数。", AssistantPlugin.EmptyParameters)
-            { Owner = owner, ReadOnly = true }, async (_, token) => new(JsonSerializer.Serialize((await client.ListPromptsAsync(cancellationToken: token)).Select(prompt => prompt.ProtocolPrompt)))));
-        connection.Registrations.Add(_registry.Register(new(ToolName(connection.Name, "prompt_get"), connection.Name + " · 读取指定 MCP 提示词模板，作为任务参考资料。", """
+        connection.Registrations.Add(_registry.Register(new(ToolName(connection.Name, "/prompts_list"), connection.Name + " · 列出可用 MCP 提示词及参数。", AssistantPlugin.EmptyParameters)
+            { Owner = owner, ReadOnly = true }, async (_, token) =>
+            {
+                using var call = CancellationTokenSource.CreateLinkedTokenSource(token);
+                call.CancelAfter(TimeSpan.FromSeconds(connection.TimeoutSeconds));
+                return new(JsonSerializer.Serialize((await client.ListPromptsAsync(cancellationToken: call.Token)).Select(prompt => prompt.ProtocolPrompt)));
+            }));
+        connection.Registrations.Add(_registry.Register(new(ToolName(connection.Name, "/prompt_get"), connection.Name + " · 读取指定 MCP 提示词模板，作为任务参考资料。", """
             {"type":"object","properties":{"name":{"type":"string"},"arguments":{"type":"object","additionalProperties":{"type":"string"}}},"required":["name"],"additionalProperties":false}
             """) { Owner = owner, ReadOnly = true }, async (args, token) =>
         {
             var arguments = args.TryGetProperty("arguments", out var values)
                 ? values.EnumerateObject().ToDictionary(property => property.Name, property => (object)property.Value.GetString()) : new();
-            var prompt = await client.GetPromptAsync(args.GetProperty("name").GetString(), arguments, cancellationToken: token);
+            using var call = CancellationTokenSource.CreateLinkedTokenSource(token);
+            call.CancelAfter(TimeSpan.FromSeconds(connection.TimeoutSeconds));
+            var prompt = await client.GetPromptAsync(args.GetProperty("name").GetString(), arguments, cancellationToken: call.Token);
             var text = new StringBuilder(prompt.Description); var images = new List<AssistantToolImage>();
             foreach (var message in prompt.Messages)
             {

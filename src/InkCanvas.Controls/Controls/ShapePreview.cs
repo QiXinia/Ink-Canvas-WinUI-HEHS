@@ -73,7 +73,7 @@ public static class ShapeMenuCatalog
     };
     public static readonly ShapeMenuItem[][] Rows = Categories.SelectMany(category => category.Rows).ToArray();
     public static readonly double[] RowSpacings = new double[Rows.Length];
-    public static readonly ShapeMenuItem[] ExpansionItems =
+    internal static readonly ShapeMenuItem[] BasicExpansionItems =
     [
         Item(ShapeKind.RoundedRectangle, "圆角矩形"), Item(ShapeKind.SuperRoundedRectangle, "超圆角矩形"),
         Item(ShapeKind.RoundedRectangleRing, "圆角矩形环"),
@@ -83,6 +83,21 @@ public static class ShapeMenuCatalog
         Item(ShapeKind.EquilateralTriangle, "等边三角形"), Item(ShapeKind.RightTrapezoid, "直角梯形"),
         Item(ShapeKind.CircularArc, "圆弧"), Item(ShapeKind.CircularSegment, "弓形"),
     ];
+
+    internal static readonly ShapeMenuCategory[] TeachingCategories = Enum.GetValues<TeachingDiagramSubject>()
+        .Select(subject => new ShapeMenuCategory(subject switch
+        {
+            TeachingDiagramSubject.Geometry => "数学",
+            TeachingDiagramSubject.Statistics => "统计",
+            TeachingDiagramSubject.Mechanics => "力学",
+            TeachingDiagramSubject.Circuits => "电路",
+            TeachingDiagramSubject.Optics => "光波",
+            _ => "场/流体",
+        }, TeachingDiagrams.Kinds.Where(kind => TeachingDiagrams.Subject(kind) == subject)
+            .Select(kind => Item(kind, TeachingDiagrams.Name(kind))).Chunk(3).ToArray())).ToArray();
+
+    public static readonly ShapeMenuItem[] ExpansionItems = BasicExpansionItems
+        .Concat(TeachingCategories.SelectMany(category => category.Rows).SelectMany(row => row)).ToArray();
 }
 
 /// <summary>
@@ -97,7 +112,8 @@ internal static class ShapeIcons
     public static Canvas Create(ShapeKind kind, Brush foreground)
     {
         if (kind is >= ShapeKind.Cube and <= ShapeKind.ConeFrustum or ShapeKind.Sector
-            || ShapeGenerator.IsRoundedRectangle(kind) || ShapeGenerator.IsPolygonalFrustum(kind) || ShapeGenerator.IsGridShape(kind))
+            || ShapeGenerator.IsRoundedRectangle(kind) || ShapeGenerator.IsPolygonalFrustum(kind) || ShapeGenerator.IsGridShape(kind)
+            || TeachingDiagrams.Contains(kind))
         {
             var strokes = ShapeGenerator.IsTwoStepSolid(kind)
                 ? ShapeGenerator.GenerateSolid(kind, new(35, 100), new(205, 245), kind == ShapeKind.SquarePyramid ? new(-20, -135) : new(65, -65), new() { TaperKind = InkCanvas.Core.Ink.TaperKind.None })
@@ -105,6 +121,7 @@ internal static class ShapeIcons
                     ? ShapeGenerator.Generate(kind, new(70, 70), new(245, 70), new())
                     : ShapeGenerator.IsGridShape(kind)
                         ? GridIconContours(kind)
+                        : TeachingDiagrams.HasTerminals(kind) ? ShapeGenerator.Generate(kind, new(25, 150), new(275, 150), new())
                         : ShapeGenerator.Generate(kind, new(35, 35), new(265, 265), new() { TaperKind = InkCanvas.Core.Ink.TaperKind.None });
             var canvas = New(300, 300);
             foreach (var stroke in strokes)
@@ -113,7 +130,8 @@ internal static class ShapeIcons
                 foreach (var point in stroke.Points) points.Add(new Point(point.X, point.Y));
                 // The legacy 800-DIP icon canvases use a 50-DIP line and scale to a
                 // 30-DIP cell. Match that ~1.9-DIP rendered weight on this 300-DIP canvas.
-                canvas.Children.Add(new Polyline { Points = points, Stroke = foreground, StrokeThickness = 18.75,
+                canvas.Children.Add(new Polyline { Points = points, Stroke = foreground,
+                    StrokeThickness = TeachingDiagrams.Contains(kind) ? 11 : 18.75,
                     StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, StrokeLineJoin = PenLineJoin.Miter });
             }
             return canvas;
@@ -474,6 +492,7 @@ public sealed class ShapePreview : UserControl
 {
     private const double RowHeight = 50;
     private const double RowOverlap = -8;
+    private const double DiagramRowHeight = 54;
 
     private readonly InkController _controller;
     public PopupHeader Header { get; }
@@ -481,13 +500,14 @@ public sealed class ShapePreview : UserControl
     private readonly System.Collections.Generic.List<Grid> _cells = new();
     private readonly SegmentedSelector _categories;
     private readonly int _polygonCategory = -1;
-    private int CategoryCount => ShapeMenuCatalog.Categories.Length + (_polygonCategory >= 0 ? 1 : 0);
+    private readonly ShapeMenuCategory[] _menuCategories;
+    private readonly Dictionary<ShapeKind, int> _categoryByKind;
+    private int CategoryCount => _menuCategories.Length;
     private readonly List<(int VertexCount, TouchIconButton Button)> _polygonButtons = new();
     private readonly StackPanel _categoryBodies = new() { Width = 230 };
     private readonly Brush _foreground;
     private readonly ShapeMenuItem[] _items;
     private readonly IPolygonExtension _extension;
-    private readonly ShapeMenuItem[] _expansionItems;
     private readonly int _theme;
     private int _selectedCategory;
     private Grid _pressedCell;
@@ -500,6 +520,12 @@ public sealed class ShapePreview : UserControl
     private static double CategoryHeight(ShapeMenuCategory category) => category.Rows.Length * RowHeight
         + Math.Max(0, category.Rows.Length - 1) * RowOverlap;
     private static double StandardBodyHeight => ShapeMenuCatalog.Categories.Max(CategoryHeight);
+    private double BodyHeight(int index)
+    {
+        var category = _menuCategories[index];
+        if (index == _polygonCategory) return Math.Max(StandardBodyHeight, 84 + CategoryHeight(category));
+        return index < ShapeMenuCatalog.Categories.Length ? CategoryHeight(category) : category.Rows.Length * DiagramRowHeight + 4;
+    }
 
     /// <summary>Raised after a tap or long press selects a shape.</summary>
     public event Action<ShapeKind, bool> SelectionMade;
@@ -510,25 +536,18 @@ public sealed class ShapePreview : UserControl
     public int ShapeCount => _items.Length;
     public int AllCategoriesIndex => CategoryCount;
     public IReadOnlyList<Grid> VisibleCells => _cells.Where(cell => cell.Tag is ShapeMenuItem item
-        && (ShowingAll || _selectedCategory == _polygonCategory && ShapeMenuCatalog.ExpansionItems.Contains(item)
-            || _selectedCategory < ShapeMenuCatalog.Categories.Length
-            && ShapeMenuCatalog.Categories[_selectedCategory].Rows.SelectMany(row => row).Contains(item)))
+        && (ShowingAll || _categoryByKind[item.Kind] == _selectedCategory))
         .OrderBy(cell => Array.IndexOf(_items, (ShapeMenuItem)cell.Tag)).ToArray();
     public Grid GetCell(ShapeKind kind)
     {
-        int index = Array.FindIndex(ShapeMenuCatalog.Categories,
-            category => category.Rows.SelectMany(row => row).Any(item => item.Kind == kind));
-        if (index >= 0) EnsureCategory(index);
-        else if (_polygonCategory >= 0 && _expansionItems.Any(item => item.Kind == kind)) EnsureCategory(_polygonCategory);
+        if (_categoryByKind.TryGetValue(kind, out int index)) EnsureCategory(index);
         return _cells.Single(cell => ((ShapeMenuItem)cell.Tag).Kind == kind);
     }
 
     public void SelectCategoryFor(ShapeKind kind)
     {
         if (ShowingAll) return;
-        int index = kind == ShapeKind.Polygon || ShapeMenuCatalog.ExpansionItems.Any(item => item.Kind == kind)
-            ? _polygonCategory : Array.FindIndex(ShapeMenuCatalog.Categories,
-            category => category.Rows.SelectMany(row => row).Any(item => item.Kind == kind));
+        int index = kind == ShapeKind.Polygon ? _polygonCategory : _categoryByKind.GetValueOrDefault(kind, -1);
         if (index >= 0) _categories.SelectedIndex = index;
     }
 
@@ -541,7 +560,8 @@ public sealed class ShapePreview : UserControl
         else EnsureCategory(index);
         for (int i = 0; i < _categoryBodies.Children.Count; i++)
             _categoryBodies.Children[i].Visibility = ShowingAll || i == index ? Visibility.Visible : Visibility.Collapsed;
-        _categoryBodies.Height = ShowingAll ? ShapeMenuCatalog.Categories.Sum(CategoryHeight) + (_polygonCategory >= 0 ? StandardBodyHeight : 0) : StandardBodyHeight;
+        _categoryBodies.Height = ShowingAll ? Enumerable.Range(0, CategoryCount).Sum(BodyHeight)
+            : Math.Max(StandardBodyHeight, BodyHeight(index));
         if (_categories.SelectedIndex != index) _categories.SelectedIndex = index;
     }
 
@@ -560,30 +580,36 @@ public sealed class ShapePreview : UserControl
         Header = new PopupHeader("图形", theme);
         Header.PinChanged += () => { _autoHide = !Header.IsPinned; AutoHideChanged?.Invoke(); };
         _extension = controller.PolygonExtension;
-        _expansionItems = ShapeMenuCatalog.ExpansionItems
+        var expansionItems = ShapeMenuCatalog.ExpansionItems
             .Where(item => _extension?.AdditionalShapes.Contains(item.Kind) == true).ToArray();
-        _items = ShapeMenuCatalog.Rows.SelectMany(row => row).Concat(_expansionItems).ToArray();
-        var names = ShapeMenuCatalog.Categories.Select(category => category.Name);
+        _items = ShapeMenuCatalog.Rows.SelectMany(row => row).Concat(expansionItems).ToArray();
+        var menu = ShapeMenuCatalog.Categories.ToList();
         if (_extension is not null)
         {
-            _polygonCategory = ShapeMenuCatalog.Categories.Length;
-            names = names.Append(_expansionItems.Length > 0 ? "拓展" : "多边形");
+            _polygonCategory = menu.Count;
+            var basic = expansionItems.Where(item => !TeachingDiagrams.Contains(item.Kind)).ToArray();
+            menu.Add(new(basic.Length > 0 ? "拓展" : "多边形", basic.Chunk(5).ToArray()));
+            foreach (var category in ShapeMenuCatalog.TeachingCategories)
+            {
+                var rows = category.Rows.SelectMany(row => row).Where(item => controller.CanDrawShape(item.Kind)).Chunk(3).ToArray();
+                if (rows.Length > 0) menu.Add(category with { Rows = rows });
+            }
         }
-        _categories = new SegmentedSelector(names.Append("全部").ToArray(), columns: CategoryCount + 1);
+        _menuCategories = menu.ToArray();
+        _categoryByKind = menu.SelectMany((category, index) => category.Rows.SelectMany(row => row)
+            .Select(item => (item.Kind, Index: index))).ToDictionary(item => item.Kind, item => item.Index);
+        bool hasDiagrams = menu.Count > ShapeMenuCatalog.Categories.Length + 1;
+        _categories = new SegmentedSelector(menu.Select(category => category.Name).Append("全部").ToArray(),
+            columns: hasDiagrams ? 6 : CategoryCount + 1);
         if (_categories.Content is Grid categoryTabs)
         {
-            categoryTabs.ColumnDefinitions[0].Width = new GridLength(2.4, GridUnitType.Star);
+            categoryTabs.ColumnDefinitions[0].Width = new GridLength(hasDiagrams ? 2.2 : 2.4, GridUnitType.Star);
             if (_polygonCategory >= 0) categoryTabs.ColumnDefinitions[_polygonCategory].Width = new GridLength(1.4, GridUnitType.Star);
         }
         _categories.SetOptionHelp(AllCategoriesIndex, "显示全部形状，展开更高的面板");
-        for (int index = 0; index < ShapeMenuCatalog.Categories.Length; index++)
+        for (int index = 0; index < CategoryCount; index++)
         {
-            _categories.SetOptionHelp(index, ShapeMenuCatalog.Categories[index].Name + "图形");
-            _categoryBodies.Children.Add(new Border { Visibility = Visibility.Collapsed });
-        }
-        if (_extension is not null)
-        {
-            _categories.SetOptionHelp(_polygonCategory, "图形拓展包的可编辑图形");
+            _categories.SetOptionHelp(index, menu[index].Name + "图形");
             _categoryBodies.Children.Add(new Border { Visibility = Visibility.Collapsed });
         }
         _categories.SelectedIndex = 0;
@@ -638,7 +664,7 @@ public sealed class ShapePreview : UserControl
         }
     }
 
-    private StackPanel BuildPolygonPresets(IPolygonExtension extension, int theme, ShapeMenuItem[] expansionItems)
+    private StackPanel BuildPolygonPresets(IPolygonExtension extension, int theme, ShapeMenuCategory category)
     {
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 3, HorizontalAlignment = HorizontalAlignment.Center };
         foreach (int vertices in extension.PresetVertexCounts)
@@ -664,12 +690,10 @@ public sealed class ShapePreview : UserControl
         }
         var panel = new StackPanel
         {
-            Height = StandardBodyHeight, Padding = new Thickness(6, 8, 6, 0), Spacing = 6,
+            Padding = new Thickness(6, 8, 6, 0), Spacing = 6,
             Children = { new TextBlock { Text = "可编辑多边形", Foreground = _foreground, FontSize = 12, HorizontalAlignment = HorizontalAlignment.Center }, row },
         };
-        if (expansionItems.Length > 0)
-            panel.Children.Add(BuildCategoryRows(new ShapeMenuCategory("拓展图形",
-                expansionItems.GroupBy(item => ShapeGenerator.IsGridShape(item.Kind)).Select(row => row.ToArray()).ToArray()), _foreground));
+        if (category.Rows.Length > 0) panel.Children.Add(BuildCategoryRows(category, _foreground));
         return panel;
     }
 
@@ -690,18 +714,19 @@ public sealed class ShapePreview : UserControl
     {
         if (_categoryBodies.Children[index] is not Border) return;
         _categoryBodies.Children[index] = index == _polygonCategory
-            ? BuildPolygonPresets(_extension, _theme, _expansionItems)
-            : BuildCategoryRows(ShapeMenuCatalog.Categories[index], _foreground);
+            ? BuildPolygonPresets(_extension, _theme, _menuCategories[index])
+            : BuildCategoryRows(_menuCategories[index], _foreground);
         _categoryBodies.Children[index].Visibility = ShowingAll || index == _selectedCategory ? Visibility.Visible : Visibility.Collapsed;
         RefreshSelection();
     }
 
     private StackPanel BuildCategoryRows(ShapeMenuCategory category, Brush foreground)
     {
-        var rows = new StackPanel { Spacing = RowOverlap };
+        bool diagrams = category.Rows[0] is { Length: > 0 } first && TeachingDiagrams.Contains(first[0].Kind);
+        var rows = new StackPanel { Spacing = diagrams ? 0 : RowOverlap };
         foreach (var items in category.Rows)
         {
-            var row = new StackPanel { Orientation = Orientation.Horizontal, Height = RowHeight };
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Height = diagrams ? DiagramRowHeight : RowHeight };
             foreach (var item in items) row.Children.Add(BuildCell(item, foreground));
             rows.Children.Add(row);
         }
@@ -721,9 +746,10 @@ public sealed class ShapePreview : UserControl
 
     private Grid BuildCell(ShapeMenuItem item, Brush fg)
     {
+        bool teaching = TeachingDiagrams.Contains(item.Kind);
         var icon = new Viewbox
         {
-            Height = RowHeight - item.Margin.Top - item.Margin.Bottom,
+            Height = teaching ? 29 : RowHeight - item.Margin.Top - item.Margin.Bottom,
             Stretch = Stretch.Uniform,
             Child = ShapeIcons.Create(item.Kind, fg),
         };
@@ -735,12 +761,20 @@ public sealed class ShapePreview : UserControl
         }
         var cell = new Grid
         {
-            Margin = item.Margin,
+            Margin = teaching ? new Thickness(1) : item.Margin,
             Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
             Tag = item,
         };
         cell.Children.Add(new SelectionIndicator { CornerRadius = new CornerRadius(4) });
-        cell.Children.Add(icon);
+        if (teaching)
+        {
+            cell.Width = 74;
+            var label = new TextBlock { Text = item.Label, FontSize = 11, Foreground = fg, TextTrimming = TextTrimming.CharacterEllipsis,
+                MaxWidth = 72, HorizontalAlignment = HorizontalAlignment.Center };
+            cell.Children.Add(new StackPanel { Children = { icon, label }, Spacing = 2, VerticalAlignment = VerticalAlignment.Center,
+                IsHitTestVisible = false });
+        }
+        else cell.Children.Add(icon);
         cell.Children.Add(new FontIcon { Glyph = "\uF60E", FontSize = 9,
             FontFamily = IconFontStyle.Font,
             Foreground = PopupBrushes.Accent(), HorizontalAlignment = HorizontalAlignment.Right,
@@ -748,6 +782,8 @@ public sealed class ShapePreview : UserControl
         AutomationProperties.SetName(cell, item.Label);
         string instruction = item.Kind == ShapeKind.CoordinateTwoPoint
             ? "从原点拖动至另一角，确定两条坐标轴的长度和方向"
+            : TeachingDiagrams.HasTerminals(item.Kind) ? "从一个端子拖到另一个端子，可用选择工具移动端子"
+            : teaching ? "拖出矩形区域后，可用选择工具编辑控制点"
             : item.Kind == ShapeKind.Sector ? "从圆心拖出第一条半径，选中后可编辑圆心、半径和张角"
             : item.Kind == ShapeKind.ConeFrustum ? "拖动绘制圆台，选中后可调整上底宽度"
             : ShapeGenerator.IsPolygonalFrustum(item.Kind) ? "第一笔绘制底面，第二笔拖动设置上底位移，选中后可调整上底宽度"

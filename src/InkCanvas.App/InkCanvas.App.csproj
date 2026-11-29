@@ -16,25 +16,26 @@
     <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
     <SelfContained>false</SelfContained>
     <ApplicationIcon>Assets\InkCanvas.ico</ApplicationIcon>
-    <Version>3.21.0</Version>
+    <Version>3.22.0</Version>
     <Product>Ink Canvas (WinUI 3)</Product>
-    <IncludeScreenTrackingModule Condition="'$(IncludeScreenTrackingModule)' == ''">true</IncludeScreenTrackingModule>
-    <IncludeAiAssistantModule Condition="'$(IncludeAiAssistantModule)' == ''">true</IncludeAiAssistantModule>
-    <IncludeLibraryModule Condition="'$(IncludeLibraryModule)' == ''">true</IncludeLibraryModule>
-    <IncludePdfModule Condition="'$(IncludePdfModule)' == ''">true</IncludePdfModule>
-    <IncludeAnalyticGeometryModule Condition="'$(IncludeAnalyticGeometryModule)' == ''">true</IncludeAnalyticGeometryModule>
-    <IncludeCloudSyncModule Condition="'$(IncludeCloudSyncModule)' == ''">true</IncludeCloudSyncModule>
-    <IncludeStylusModule Condition="'$(IncludeStylusModule)' == ''">true</IncludeStylusModule>
-    <IncludeInkLayersModule Condition="'$(IncludeInkLayersModule)' == ''">true</IncludeInkLayersModule>
-    <IncludeShapeExpansionModule Condition="'$(IncludeShapeExpansionModule)' == ''">true</IncludeShapeExpansionModule>
-    <IncludeInfiniteBoardModule Condition="'$(IncludeInfiniteBoardModule)' == ''">true</IncludeInfiniteBoardModule>
-    <IncludeMcpModule Condition="'$(IncludeMcpModule)' == ''">true</IncludeMcpModule>
-    <IncludeFloatingWindowInterceptorModule Condition="'$(IncludeFloatingWindowInterceptorModule)' == ''">true</IncludeFloatingWindowInterceptorModule>
-    <IncludeInteractionHintsModule Condition="'$(IncludeInteractionHintsModule)' == ''">true</IncludeInteractionHintsModule>
-    <IncludeRenderHudModule Condition="'$(IncludeRenderHudModule)' == ''">true</IncludeRenderHudModule>
-    <IncludeToolProfilesModule Condition="'$(IncludeToolProfilesModule)' == ''">true</IncludeToolProfilesModule>
-    <IncludeFormatCompatibilityModule Condition="'$(IncludeFormatCompatibilityModule)' == ''">true</IncludeFormatCompatibilityModule>
-    <IncludeVisualizerModule Condition="'$(IncludeVisualizerModule)' == ''">true</IncludeVisualizerModule>
+    <IncludeOptionalModules Condition="'$(IncludeOptionalModules)' == ''">false</IncludeOptionalModules>
+    <IncludeScreenTrackingModule Condition="'$(IncludeScreenTrackingModule)' == ''">$(IncludeOptionalModules)</IncludeScreenTrackingModule>
+    <IncludeAiAssistantModule Condition="'$(IncludeAiAssistantModule)' == ''">$(IncludeOptionalModules)</IncludeAiAssistantModule>
+    <IncludeLibraryModule Condition="'$(IncludeLibraryModule)' == ''">$(IncludeOptionalModules)</IncludeLibraryModule>
+    <IncludePdfModule Condition="'$(IncludePdfModule)' == ''">$(IncludeOptionalModules)</IncludePdfModule>
+    <IncludeAnalyticGeometryModule Condition="'$(IncludeAnalyticGeometryModule)' == ''">$(IncludeOptionalModules)</IncludeAnalyticGeometryModule>
+    <IncludeCloudSyncModule Condition="'$(IncludeCloudSyncModule)' == ''">$(IncludeOptionalModules)</IncludeCloudSyncModule>
+    <IncludeStylusModule Condition="'$(IncludeStylusModule)' == ''">$(IncludeOptionalModules)</IncludeStylusModule>
+    <IncludeInkLayersModule Condition="'$(IncludeInkLayersModule)' == ''">$(IncludeOptionalModules)</IncludeInkLayersModule>
+    <IncludeShapeExpansionModule Condition="'$(IncludeShapeExpansionModule)' == ''">$(IncludeOptionalModules)</IncludeShapeExpansionModule>
+    <IncludeInfiniteBoardModule Condition="'$(IncludeInfiniteBoardModule)' == ''">$(IncludeOptionalModules)</IncludeInfiniteBoardModule>
+    <IncludeMcpModule Condition="'$(IncludeMcpModule)' == ''">$(IncludeOptionalModules)</IncludeMcpModule>
+    <IncludeFloatingWindowInterceptorModule Condition="'$(IncludeFloatingWindowInterceptorModule)' == ''">$(IncludeOptionalModules)</IncludeFloatingWindowInterceptorModule>
+    <IncludeInteractionHintsModule Condition="'$(IncludeInteractionHintsModule)' == ''">$(IncludeOptionalModules)</IncludeInteractionHintsModule>
+    <IncludeRenderHudModule Condition="'$(IncludeRenderHudModule)' == ''">$(IncludeOptionalModules)</IncludeRenderHudModule>
+    <IncludeToolProfilesModule Condition="'$(IncludeToolProfilesModule)' == ''">$(IncludeOptionalModules)</IncludeToolProfilesModule>
+    <IncludeFormatCompatibilityModule Condition="'$(IncludeFormatCompatibilityModule)' == ''">$(IncludeOptionalModules)</IncludeFormatCompatibilityModule>
+    <IncludeVisualizerModule Condition="'$(IncludeVisualizerModule)' == ''">$(IncludeOptionalModules)</IncludeVisualizerModule>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\InkCanvas.UpdateHost\InkCanvas.UpdateHost.csproj" ReferenceOutputAssembly="false" Private="false" />

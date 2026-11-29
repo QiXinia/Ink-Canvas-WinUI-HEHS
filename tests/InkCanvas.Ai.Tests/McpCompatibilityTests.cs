@@ -22,9 +22,13 @@ public sealed class McpCompatibilityTests
         using var registration = registry.Register(new("pdf_read", "PDF页", AssistantPlugin.EmptyParameters) { Owner = "inkcanvas.pdf", ReadOnly = true },
             (_, _) => Task.FromResult(new AssistantToolResult("第三页内容", new byte[] { 137, 80, 78, 71 })));
         using var remote = registry.Register(new("remote_tool", "external", AssistantPlugin.EmptyParameters) { Owner = "mcp:external" }, (_, _) => Task.FromResult(new AssistantToolResult("excluded")));
-        using var context = registry.RegisterContext("inkcanvas.pdf", _ => Task.FromResult("当前PDF第3页"));
+        int reads = 0;
+        using var context = registry.RegisterContext("inkcanvas.pdf", _ => { reads++; return Task.FromResult("当前PDF第3页"); });
+        using var assistantHistory = registry.Register(new("assistant_history_read", "private", AssistantPlugin.EmptyParameters)
+            { ExposeViaMcp = false }, (_, _) => Task.FromResult(new AssistantToolResult("private")));
+        using var externalContext = registry.RegisterContext("mcp:external", _ => throw new InvalidOperationException("Remote context cannot be read"));
         await using var server = McpProjectServer.Create(serverPipe, serverPipe, registry);
-        var serving = server.RunAsync(cancellation.Token);
+        var serving = McpProjectServer.RunAsync(server, registry, cancellation.Token);
         await using (var client = await McpClient.CreateAsync(new StreamClientTransport(clientPipe, clientPipe), cancellationToken: cancellation.Token))
         {
             var tools = await client.ListToolsAsync(cancellationToken: cancellation.Token);
@@ -33,10 +37,20 @@ public sealed class McpCompatibilityTests
             Assert.Equal("第三页内容", Assert.IsType<TextContentBlock>(result.Content[0]).Text);
             Assert.Equal(new byte[] { 137, 80, 78, 71 }, Assert.IsType<ImageContentBlock>(result.Content[1]).DecodedData.ToArray());
             var resources = await client.ListResourcesAsync(cancellationToken: cancellation.Token);
+            Assert.Equal(0, reads);
             var resource = Assert.Single(resources);
             var content = await client.ReadResourceAsync(resource.Uri, cancellationToken: cancellation.Token);
             Assert.Equal("当前PDF第3页", Assert.IsType<TextResourceContents>(Assert.Single(content.Contents)).Text);
+            Assert.Equal(1, reads);
+            var changed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            await using var subscription = client.RegisterNotificationHandler(NotificationMethods.ToolListChangedNotification, (_, _) =>
+            {
+                changed.TrySetResult();
+                return ValueTask.CompletedTask;
+            });
             registration.Dispose(); Assert.Empty(await client.ListToolsAsync(cancellationToken: cancellation.Token));
+            await changed.Task.WaitAsync(cancellation.Token);
+            Assert.True((await client.CallToolAsync("pdf_read", cancellationToken: cancellation.Token)).IsError);
         }
         cancellation.Cancel();
         try { await serving; } catch (OperationCanceledException) { }
@@ -46,9 +60,14 @@ public sealed class McpCompatibilityTests
     public void ImageContentRoundTripsRawBytesAndStructuredErrors()
     {
         var bytes = new byte[] { 255, 216, 255, 224, 1, 2, 3 };
-        var input = new AssistantToolResult("failure", bytes) { IsError = true, Images = new[] { new AssistantToolImage(bytes, "image/jpeg") } };
+        var input = new AssistantToolResult("failure", bytes)
+        {
+            IsError = true, Images = new[] { new AssistantToolImage(bytes, "image/jpeg") },
+            StructuredContent = JsonSerializer.SerializeToElement(new { page = 6 }),
+        };
         var result = McpResults.FromProtocol(McpResults.ToProtocol(input));
         Assert.True(result.IsError); Assert.Equal(2, result.Images.Count); Assert.All(result.Images, image => Assert.Equal(bytes, image.Data));
+        Assert.Equal(6, result.StructuredContent?.GetProperty("page").GetInt32());
     }
 
     [Theory]
@@ -75,6 +94,7 @@ public sealed class McpCompatibilityTests
         private readonly Dictionary<string, (AssistantToolDefinition Definition, Func<JsonElement, CancellationToken, Task<AssistantToolResult>> Execute)> _tools = new();
         private readonly Dictionary<string, Func<CancellationToken, Task<string>>> _contexts = new();
         public IReadOnlyList<AssistantToolDefinition> Definitions => _tools.Values.Select(entry => entry.Definition).ToArray();
+        public IReadOnlyList<string> ContextOwners => _contexts.Keys.ToArray();
         public event Action Changed;
         public IDisposable Register(AssistantToolDefinition definition, Func<JsonElement, CancellationToken, Task<AssistantToolResult>> execute)
         {
@@ -89,6 +109,8 @@ public sealed class McpCompatibilityTests
             foreach (var context in _contexts) result.Add(new(context.Key, await context.Value(token)));
             return result;
         }
+        public async Task<AssistantContextSection> ReadContextAsync(string owner, CancellationToken token)
+            => _contexts.TryGetValue(owner, out var read) ? new(owner, await read(token)) : null;
         public Task<AssistantToolResult> ExecuteAsync(string name, JsonElement args, CancellationToken token) => _tools[name].Execute(args, token);
         private sealed class Registration(Action release) : IDisposable { public void Dispose() => Interlocked.Exchange(ref release, null)?.Invoke(); }
     }

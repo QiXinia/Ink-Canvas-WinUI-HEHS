@@ -29,7 +29,7 @@ public static partial class ExtensionFeed
             ["inkcanvas.tool-profiles"] = ("工具方案", "保存和热切换书写配置", RepositoryExtensionKind.Module),
             ["inkcanvas.format-compatibility"] = ("格式兼容", "读写 UInk 1.1 画板文件", RepositoryExtensionKind.Module),
             ["inkcanvas.visualizer"] = ("视频展台", "摄像头预览与讲义扫描", RepositoryExtensionKind.Module),
-            ["inkcanvas.shape-expansion"] = ("图形拓展包", "识别和编辑多边形，绘制圆角图形，按指定中心或轴线变换选区", RepositoryExtensionKind.Module),
+            ["inkcanvas.shape-expansion"] = ("图形拓展包", "数学与物理教学图形、网格、多边形识别和高级选区变换", RepositoryExtensionKind.Module),
             ["inkcanvas.infinite-board"] = ("无边画布", "在连续白板上书写、平移和缩放，保存可继续编辑的画布", RepositoryExtensionKind.Module),
             ["inkcanvas.legacy-import"] = ("旧版文稿导入", "导入历史版本的笔迹文件", RepositoryExtensionKind.Plugin),
             ["sample.guide-lines"] = ("参考线示例", "在画布中插入参考线", RepositoryExtensionKind.Plugin),

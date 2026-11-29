@@ -79,6 +79,8 @@ public partial class App : Application
         if (archiveCheck is not null) { _ = Diagnostics.ArchiveRegression.Run(archiveCheck["--archivecheck=".Length..]); return; }
         var aiPluginCheck = Environment.GetCommandLineArgs().FirstOrDefault(a => a.StartsWith("--aiplugincheck=", StringComparison.OrdinalIgnoreCase));
         if (aiPluginCheck is not null) { _ = Diagnostics.AiPluginRegression.Run(aiPluginCheck["--aiplugincheck=".Length..]); return; }
+        var assistantCompatCheck = Environment.GetCommandLineArgs().FirstOrDefault(a => a.StartsWith("--assistantcompatcheck=", StringComparison.OrdinalIgnoreCase));
+        if (assistantCompatCheck is not null) { _ = Diagnostics.AssistantCompatibilityRegression.Run(assistantCompatCheck["--assistantcompatcheck=".Length..]); return; }
         var micaCheck = Environment.GetCommandLineArgs().FirstOrDefault(a => a.StartsWith("--micacheck=", StringComparison.OrdinalIgnoreCase));
         if (micaCheck is not null) { _ = Diagnostics.MicaWindowRegression.Run(micaCheck["--micacheck=".Length..]); return; }
         var inkWashCheck = Environment.GetCommandLineArgs().FirstOrDefault(a => a.StartsWith("--inkwashcheck=", StringComparison.OrdinalIgnoreCase));

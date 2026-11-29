@@ -1,14 +1,55 @@
+using System.Net;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
 namespace InkCanvas.Modules.AiAssistant.Providers;
 
-public sealed record AiToolCall(string Id, string Name, JsonElement Arguments);
+public sealed record AiToolCall(string Id, string Name, JsonElement Arguments)
+{
+    internal string ArgumentError { get; init; }
+    internal string RawArguments { get; init; }
+    internal string ArgumentText => RawArguments ?? (Arguments.ValueKind == JsonValueKind.Undefined ? "" : Arguments.GetRawText());
+    internal string ProviderId { get; init; }
+}
 public sealed record AiProviderRound(string Text, JsonArray Continuation, IReadOnlyList<AiToolCall> Calls);
+
+internal sealed class AiContextLimitException(HttpStatusCode status)
+    : HttpRequestException("模型拒绝了请求，输入超出实际上下文窗口。", null, status);
 
 public sealed partial class AiProviderClient
 {
+    private static async Task EnsureRoundSuccessAsync(HttpResponseMessage response, CancellationToken token)
+    {
+        if (response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.UnprocessableEntity or HttpStatusCode.RequestEntityTooLarge)
+        {
+            using var reader = new StreamReader(await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false));
+            var buffer = new char[8192];
+            int length = await reader.ReadBlockAsync(buffer.AsMemory(), token).ConfigureAwait(false);
+            if (IsContextLimit(new string(buffer, 0, length)))
+                throw new AiContextLimitException(response.StatusCode);
+        }
+        EnsureSuccess(response);
+    }
+
+    private static bool IsContextLimit(string message)
+    {
+        string error = message.ToLowerInvariant();
+        return error.Contains("context_length_exceeded") || error.Contains("context_window_exceeded")
+            || error.Contains("maximum context length") || error.Contains("context window is")
+            || error.Contains("prompt is too long") || error.Contains("input is too long")
+            || error.Contains("exceeds the maximum number of tokens") || error.Contains("input token count exceeds");
+    }
+
+    private static void CheckRoundError(JsonElement root)
+    {
+        bool failed = String(root, "type") is "error" or "response.failed";
+        bool hasError = root.TryGetProperty("error", out var error) && error.ValueKind != JsonValueKind.Null;
+        if (!failed && !hasError) return;
+        if (IsContextLimit(hasError ? error.GetRawText() : root.GetRawText())) throw new AiContextLimitException(HttpStatusCode.BadRequest);
+        throw new InvalidDataException("模型接口在生成期间报告错误，请检查模型与接口状态。");
+    }
+
     public async Task<AiProviderRound> RunRoundAsync(AiConnection connection, string key, AiProviderRequest input,
         Action<string> delta, CancellationToken token)
     {
@@ -18,7 +59,7 @@ public sealed partial class AiProviderClient
         idle.CancelAfter(TimeSpan.FromSeconds(120));
         using var request = AiProviderPayload.Create(connection, key, input, stream: true);
         using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, idle.Token).ConfigureAwait(false);
-        EnsureSuccess(response);
+        await EnsureRoundSuccessAsync(response, idle.Token).ConfigureAwait(false);
         var accumulator = new RoundAccumulator(connection.Format, delta);
         if (response.Content.Headers.ContentType?.MediaType?.Contains("json", StringComparison.OrdinalIgnoreCase) == true)
         {
@@ -66,6 +107,7 @@ public sealed partial class AiProviderClient
 
         public void Push(JsonElement root)
         {
+            CheckRoundError(root);
             string text = AiProviderResponse.Text(root, streaming: true);
             Append(text);
             foreach (string url in AiProviderResponse.Citations(root)) _citations.Add(url);
@@ -84,10 +126,10 @@ public sealed partial class AiProviderClient
                                 _blocks[index] = block = new JsonObject { ["id"] = "", ["type"] = "function", ["function"] = new JsonObject { ["name"] = "", ["arguments"] = "" } };
                                 _arguments[index] = new StringBuilder();
                             }
-                            if (call.TryGetProperty("id", out var id)) block["id"] = id.GetString();
+                            if (String(call, "id") is { Length: > 0 } id) block["id"] = id;
                             if (call.TryGetProperty("function", out var function))
                             {
-                                if (function.TryGetProperty("name", out var name)) block["function"]["name"] = name.GetString();
+                                if (String(function, "name") is { Length: > 0 } name) block["function"]["name"] = name;
                                 _arguments[index].Append(String(function, "arguments"));
                             }
                         }
@@ -129,6 +171,7 @@ public sealed partial class AiProviderClient
 
         public void Complete(JsonElement root)
         {
+            CheckRoundError(root);
             Append(AiProviderResponse.Text(root, streaming: false));
             foreach (string url in AiProviderResponse.Citations(root)) _citations.Add(url);
             switch (format)
@@ -169,8 +212,8 @@ public sealed partial class AiProviderClient
                     foreach (var entry in _blocks)
                     {
                         string arguments = _arguments[entry.Key].ToString();
-                        entry.Value["function"]["arguments"] = arguments;
-                        AddCall(entry.Value["id"]?.GetValue<string>(), entry.Value["function"]["name"]?.GetValue<string>(), arguments);
+                        var call = AddCall(entry.Value["id"]?.GetValue<string>(), entry.Value["function"]["name"]?.GetValue<string>(), arguments);
+                        entry.Value["function"]["arguments"] = call.ArgumentError is null ? call.ArgumentText : "{}";
                         calls.Add(entry.Value.DeepClone());
                     }
                     var message = new JsonObject { ["role"] = "assistant", ["content"] = _text.ToString() };
@@ -182,7 +225,10 @@ public sealed partial class AiProviderClient
                     foreach (var item in _output)
                     {
                         if (item["type"]?.GetValue<string>() == "function_call")
-                            AddCall(item["call_id"]?.GetValue<string>(), item["name"]?.GetValue<string>(), item["arguments"]?.GetValue<string>());
+                        {
+                            var call = AddCall(item["call_id"]?.GetValue<string>(), item["name"]?.GetValue<string>(), item["arguments"]?.GetValue<string>());
+                            if (call.ArgumentError is not null) item["arguments"] = "{}";
+                        }
                         continuation.Add(item.DeepClone());
                     }
                     break;
@@ -194,8 +240,8 @@ public sealed partial class AiProviderClient
                         if (block["type"]?.GetValue<string>() == "tool_use")
                         {
                             string arguments = _arguments.TryGetValue(entry.Key, out var builder) && builder.Length > 0 ? builder.ToString() : block["input"]?.ToJsonString() ?? "{}";
-                            block["input"] = JsonNode.Parse(arguments);
-                            AddCall(block["id"]?.GetValue<string>(), block["name"]?.GetValue<string>(), arguments);
+                            var call = AddCall(block["id"]?.GetValue<string>(), block["name"]?.GetValue<string>(), arguments);
+                            block["input"] = call.ArgumentError is null ? JsonNode.Parse(call.ArgumentText) : new JsonObject();
                         }
                         content.Add(block.DeepClone());
                     }
@@ -204,7 +250,11 @@ public sealed partial class AiProviderClient
                 case AiApiFormat.Google:
                     foreach (var item in _output)
                         if (item["functionCall"] is JsonObject function)
-                            AddCall(function["id"]?.GetValue<string>() ?? Guid.NewGuid().ToString("N"), function["name"]?.GetValue<string>(), function["args"]?.ToJsonString() ?? "{}");
+                        {
+                            string id = function["id"]?.GetValue<string>();
+                            var call = AddCall(id ?? Guid.NewGuid().ToString("N"), function["name"]?.GetValue<string>(), function["args"]?.ToJsonString() ?? "{}", id);
+                            if (call.ArgumentError is not null) function["args"] = new JsonObject();
+                        }
                     continuation.Add(new JsonObject { ["role"] = "model", ["parts"] = _output.DeepClone() });
                     break;
             }
@@ -213,12 +263,22 @@ public sealed partial class AiProviderClient
             return new(_text.ToString(), continuation, _calls);
         }
 
-        private void AddCall(string id, string name, string arguments)
+        private AiToolCall AddCall(string id, string name, string arguments, string providerId = null)
         {
             if (_calls.Count >= 32 || string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(name)) throw new InvalidDataException("模型工具调用无效。");
-            using var document = JsonDocument.Parse(string.IsNullOrEmpty(arguments) ? "{}" : arguments);
-            if (document.RootElement.ValueKind != JsonValueKind.Object) throw new InvalidDataException("工具参数必须为对象。");
-            _calls.Add(new(id, name, document.RootElement.Clone()));
+            string value = string.IsNullOrEmpty(arguments) ? "{}" : arguments;
+            JsonElement parsed = default;
+            string error = null;
+            try
+            {
+                using var document = JsonDocument.Parse(value);
+                if (document.RootElement.ValueKind == JsonValueKind.Object) parsed = document.RootElement.Clone();
+                else error = "工具参数必须是 JSON 对象。请修正参数后重试。";
+            }
+            catch (JsonException) { error = "工具参数不是有效的 JSON。请修正参数后重试。"; }
+            var call = new AiToolCall(id, name, parsed) { RawArguments = error is null ? null : value, ArgumentError = error, ProviderId = providerId };
+            _calls.Add(call);
+            return call;
         }
         private void Append(string text)
         {

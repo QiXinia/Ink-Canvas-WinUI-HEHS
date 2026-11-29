@@ -72,6 +72,7 @@ internal static class AiPluginRegression
             Invoke(FindButton(frame, "发送 (Enter)"));
             await Wait(() => LastTurn(window)?.GetType().GetProperty("State")?.GetValue(LastTurn(window)) as string == "done");
             Check("built-in agent executes native tool and continues", services.Board.PageCount == 2 && server.ToolResults > 0 && Answer(window).Contains("备课建议", StringComparison.Ordinal));
+            Check("context retry reuses the write when the provider repeats its call ID", server.ContextRejections == 1 && server.ReplayedWrite && services.Board.PageCount == 2);
             Check("model receives teacher prompt and history", server.TeacherPrompt);
             Check("copy is available without paste", Descendants(frame).OfType<Button>().Any(button => AutomationProperties.GetName(button) == "复制回答"));
             string textPath = Path.Combine(directory, "lesson.txt"); await File.WriteAllTextAsync(textPath, "七年级课堂材料——分组讨论与形成性评价");
@@ -88,13 +89,17 @@ internal static class AiPluginRegression
             await Wait(() => State(window) == "done");
             Check("image compressed and text file read", server.ImageReceived && server.FileTextReceived
                 && ((string)attachmentType.GetProperty("Image").GetValue(image)).StartsWith("data:image/jpeg;base64,", StringComparison.Ordinal));
+            input.Text = "继续细化刚才的活动安排";
+            Invoke(FindButton(frame, "发送 (Enter)"));
+            await Wait(() => State(window) == "done");
+            Check("follow-up keeps attachment references without resending old media", !server.LastHadImage && !server.LastHadFileText);
             Invoke(FindButton(frame, "新建对话")); await Task.Delay(70);
             Check("new chat has independent empty history", Descendants(frame).OfType<ListView>().Single().Items.Count == 0);
             input.Text = "请生成本周教学计划"; Invoke(FindButton(frame, "发送 (Enter)")); await Wait(() => State(window) == "done");
             var chats = Descendants(frame).OfType<ComboBox>().Single(combo => AutomationProperties.GetName(combo) == "对话历史");
             Check("history includes multiple chats", chats.Items.Count == 2);
             chats.SelectedIndex = 1; await Task.Delay(60);
-            Check("switching restores earlier chat", Descendants(frame).OfType<ListView>().Single().Items.Count == 2);
+            Check("switching restores earlier chat", Descendants(frame).OfType<ListView>().Single().Items.Count == 3);
             var composer = (Border)((FrameworkElement)input.Parent).Parent;
             var modelPicker = Descendants(frame).OfType<DropDownButton>().Single(button => AutomationProperties.GetName(button) == "选择 AI 模型");
             var model = (TextBlock)modelPicker.Content;
@@ -309,7 +314,8 @@ internal static class AiPluginRegression
         private readonly HttpListener _listener = new();
         public string Address { get; }
         public int Posts, ToolResults, Fallbacks, Compactions, ToolLoopRemaining;
-        public bool TeacherPrompt, ImageReceived, FileTextReceived, RejectExtendedNext, DelayNext, LastHadTools;
+        public int ContextRejections;
+        public bool TeacherPrompt, ImageReceived, FileTextReceived, RejectExtendedNext, DelayNext, LastHadTools, LastHadImage, LastHadFileText, ReplayedWrite;
         public FixtureServer()
         {
             var socket = new TcpListener(IPAddress.Loopback, 0); socket.Start(); int port = ((IPEndPoint)socket.LocalEndpoint).Port; socket.Stop();
@@ -341,11 +347,23 @@ internal static class AiPluginRegression
                     }
                     var messages = json.RootElement.GetProperty("messages");
                     TeacherPrompt |= messages[0].GetProperty("content").GetString().Contains("协助教师", StringComparison.Ordinal);
-                    ImageReceived |= request.Contains("image_url", StringComparison.Ordinal);
-                    FileTextReceived |= request.Contains("\\u4E03\\u5E74", StringComparison.OrdinalIgnoreCase) || request.Contains("七年级", StringComparison.Ordinal);
+                    LastHadImage = request.Contains("image_url", StringComparison.Ordinal);
+                    LastHadFileText = request.Contains("\\u4E03\\u5E74", StringComparison.OrdinalIgnoreCase) || request.Contains("七年级", StringComparison.Ordinal);
+                    ImageReceived |= LastHadImage;
+                    FileTextReceived |= LastHadFileText;
                     bool result = messages.EnumerateArray().Any(message => message.GetProperty("role").GetString() == "tool");
                     if (result) ToolResults++;
-                    bool tool = Posts == 1;
+                    if (Posts == 2 && result)
+                    {
+                        ContextRejections++;
+                        byte[] error = Encoding.UTF8.GetBytes("""{"error":{"code":"context_length_exceeded"}}""");
+                        context.Response.StatusCode = 400;
+                        await context.Response.OutputStream.WriteAsync(error);
+                        context.Response.Close();
+                        continue;
+                    }
+                    ReplayedWrite |= Posts == 3 && result;
+                    bool tool = Posts == 1 || Posts == 3 && result;
                     string packet = tool ? """{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"board_page","arguments":"{\"action\":\"add\"}"}}]}}]}"""
                         : """{"choices":[{"delta":{"content":"## 备课建议\n结合课程目标安排小组讨论，并记录课堂反馈。"}}]}""";
                     if (ToolLoopRemaining > 0)

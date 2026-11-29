@@ -71,7 +71,11 @@ internal static class ExtensionsRegression
                 await pending;
                 Check("in-flight output cannot enter a replacement screen page", controller.Document.Count == 0);
                 var bar = shell.OpenWindows.OfType<FloatingBarWindow>().Single();
-                Check("plugin command is exposed by floating toolbar", Descendants(bar.Bar.CreateMorePanelContent()).OfType<TouchIconButton>().Any(item => item.Label == command.Title));
+                bar.OnPanelRequested(BarPanelKind.More, true);
+                await Task.Delay(120);
+                Check("plugin command is exposed by floating toolbar", bar.GetOpenPanel(BarPanelKind.More)?.Content is DependencyObject more
+                    && Descendants(more).OfType<TouchIconButton>().Any(item => item.Label == command.Title));
+                bar.OnPanelRequested(BarPanelKind.More, false);
                 await BoardWindowRegression.SaveVisual((FrameworkElement)window.Content, Path.Combine(directory, "modules-and-plugins.png"));
                 var toggle = Descendants(window.Content).OfType<ToggleSwitch>().Single(item => AutomationProperties.GetName(item) == "参考线示例插件 · 插件");
                 ((IToggleProvider)new ToggleSwitchAutomationPeer(toggle).GetPattern(PatternInterface.Toggle)).Toggle();

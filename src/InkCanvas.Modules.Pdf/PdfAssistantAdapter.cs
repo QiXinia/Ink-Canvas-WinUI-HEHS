@@ -17,8 +17,8 @@ internal sealed partial class PdfWorkspaceService
         {
             token.ThrowIfCancellationRequested();
             if (_busy) throw new InvalidOperationException("PDF 正在处理其他操作。");
-            await OpenAsync(args.TryGetProperty("path", out var path) ? path.GetString() : null);
-            return new(_window?.AssistantState() ?? "未打开 PDF，文件选择已取消或打开失败。") { IsError = _window is null };
+            bool opened = await OpenCoreAsync(args.TryGetProperty("path", out var path) ? path.GetString() : null, token, reportFailure: false);
+            return opened && _window is { } window ? new(window.AssistantState()) : new("PDF 打开已取消。") { IsError = true };
         });
         AssistantPlugin.Tool(context, new("pdf_read", "读取当前 PDF 的状态、指定页文字或搜索结果。page 从 1 开始，query 为全文搜索词。扫描页可用 pdf_capture 获取图像。", """
             {"type":"object","properties":{"page":{"type":"integer","minimum":1},"query":{"type":"string"}},"additionalProperties":false}

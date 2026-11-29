@@ -182,7 +182,7 @@ internal sealed partial class AssistantService : IAiAssistantService, IAiConnect
     private void CancelActive(bool persist)
     {
         _flushActiveTurn?.Invoke(); _flushActiveTurn = null;
-        _generation++; _cancellation?.Cancel(); _cancellation = null;
+        _generation++; _cancellation?.Cancel(); _cancellation = null; _executingTool = false;
         if (_activeTurn is { State: "running" } turn) { turn.State = "stopped"; turn.Activity = ""; turn.Refresh(); }
         _activeTurn = null; _activeTarget = null; _window?.SetBusy(false);
         if (persist && _workspace is not null) { MarkDirty(); Flush(); }

@@ -12,6 +12,15 @@ public sealed partial class InkSceneRenderer
     {
         if (controls.Count < 2) return;
         using var format = new CanvasTextFormat { FontSize = 12 * scale, WordWrapping = CanvasWordWrapping.NoWrap };
+        if (TeachingDiagrams.Contains(definition.Kind))
+        {
+            for (int i = 0; i < controls.Count; i++)
+            {
+                string name = TeachingDiagrams.ControlLabel(definition.Kind, i);
+                if (name.Length > 0) Label(controls[i], name);
+            }
+            return;
+        }
         if (definition.Vertices.Length >= 6)
         {
             var center = Vector2.Zero;

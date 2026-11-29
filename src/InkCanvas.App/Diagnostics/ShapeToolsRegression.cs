@@ -58,6 +58,34 @@ internal static class ShapeToolsRegression
                     preview.VisibleCells.Count == 11 && preview.VisibleCells.Any(cell => ((ShapeMenuItem)cell.Tag).Kind == ShapeKind.Line));
                 Check("only initial category is visible " + boardMode,
                     VisibleShapeCells(preview).SequenceEqual(preview.VisibleCells));
+                foreach (var kind in new[] { ShapeKind.AngleDiagram, ShapeKind.BarChart, ShapeKind.ForceDiagram,
+                    ShapeKind.SeriesCircuit, ShapeKind.ConvexLens, ShapeKind.CommunicatingVessels }.Where(controller.CanDrawShape))
+                {
+                    preview.SelectCategoryFor(kind);
+                    await Task.Delay(110);
+                    var cell = preview.GetCell(kind);
+                    var root = (FrameworkElement)window.Content;
+                    var bounds = cell.TransformToVisual(root).TransformBounds(new(0, 0, cell.ActualWidth, cell.ActualHeight));
+                    Check("teaching diagrams have reachable labeled touch cells " + boardMode + " " + kind,
+                        preview.VisibleCells.Contains(cell) && bounds.Width >= 44 && bounds.Height >= 44
+                        && bounds.Left >= 0 && bounds.Top >= 0 && bounds.Right <= root.ActualWidth + 1 && bounds.Bottom <= root.ActualHeight + 1
+                        && AutomationProperties.GetName(cell) == TeachingDiagrams.Name(kind));
+                    if (kind == ShapeKind.SeriesCircuit && !boardMode)
+                        await BoardWindowRegression.SaveVisual(preview, Path.Combine(directory, "shape-menu-circuit.png"));
+                }
+                if (controller.CanDrawShape(ShapeKind.SeriesCircuit))
+                {
+                    preview.SelectCategory(preview.AllCategoriesIndex);
+                    await Task.Delay(150);
+                    var scroll = (ScrollViewer)window.Content;
+                    var card = preview.GetCell(ShapeKind.SeriesCircuit);
+                    var bounds = card.TransformToVisual(scroll).TransformBounds(new(0, 0, card.ActualWidth, card.ActualHeight));
+                    Check("full shape catalogue scrolls while keeping touch cells at design scale " + boardMode,
+                        scroll.ExtentHeight > scroll.ViewportHeight && bounds.Width >= 44 && bounds.Height >= 44
+                        && preview.VisibleCells.Count == catalog.Length);
+                    preview.SelectCategory(0);
+                }
+                preview.SelectCategoryFor(ShapeKind.CoordinateTwoPoint);
                 Check("shape picker stays nonactivating " + boardMode, NativeMethods.HasExStyle(WindowChrome.GetHwnd(window), NativeMethods.WS_EX_NOACTIVATE));
                 int rectangle = Array.FindIndex(catalog, item => item.Kind == ShapeKind.Rectangle);
                 foreach (var kind in new[] { ShapeKind.Rectangle, ShapeKind.CoordinateTwoPoint, ShapeKind.HexagonalPrism })

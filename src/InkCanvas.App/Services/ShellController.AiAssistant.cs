@@ -25,29 +25,11 @@ public sealed partial class ShellController
 
         try
         {
-            string currentText = SafeSlideText(slideId);
-            string previousText = "";
-            string nextText = "";
-            PptPresentationDetails details = Services.Ppt.GetPresentationDetails();
-            if (details?.Slides is { Count: > 0 })
-            {
-                int position = -1;
-                for (int i = 0; i < details.Slides.Count; i++)
-                {
-                    if (details.Slides[i].SlideId != slideId) continue;
-                    position = i;
-                    break;
-                }
-
-                if (position > 0)
-                    previousText = SafeSlideText(details.Slides[position - 1].SlideId);
-                if (position >= 0 && position + 1 < details.Slides.Count)
-                    nextText = SafeSlideText(details.Slides[position + 1].SlideId);
-            }
+            var text = Services.Ppt.ReadTeachingContext(snapshot, slideId, slideIndex);
 
             return SlideContextPolicy.Build(
                 snapshot.Presentation.Name, slideId, slideIndex,
-                currentText, previousText, nextText,
+                text.Current, text.Previous, text.Next,
                 Services.Ppt.GetAnimationStep());
         }
         catch (Exception ex)

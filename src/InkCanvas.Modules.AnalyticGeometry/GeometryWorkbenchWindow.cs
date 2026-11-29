@@ -378,20 +378,20 @@ public sealed partial class GeometryWorkbenchWindow : Window
         };
         canvasHost.Children.Add(_toolBanner);
 
-        // Floating Bottom-Left Keyboard/Handwriting Toggle Button (GeoGebra signature!)
         var floatingKeyboardBtn = new Button
         {
-            Content = "⌨ 键盘 / 手写",
-            MinHeight = 40,
+            Content = "⌨ 公式输入",
+            MinHeight = 44,
             Padding = new Thickness(12, 6, 12, 6),
-            CornerRadius = new CornerRadius(20),
+            Style = Application.Current?.Resources.TryGetValue("IcModuleButtonStyle", out var inputButtonStyle) == true
+                ? inputButtonStyle as Style : null,
+            AllowFocusOnInteraction = false,
             HorizontalAlignment = HorizontalAlignment.Left,
             VerticalAlignment = VerticalAlignment.Bottom,
             Margin = new Thickness(14, 0, 0, 14),
-            Background = new SolidColorBrush(Color.FromArgb(240, 255, 255, 255)),
-            BorderBrush = new SolidColorBrush(Color.FromArgb(64, 100, 116, 139)),
         };
-        floatingKeyboardBtn.Click += (_, _) => { if (_keyboardDock is not null) _keyboardDock.IsExpanded = !_keyboardDock.IsExpanded; };
+        AutomationProperties.SetName(floatingKeyboardBtn, "展开或收起公式输入");
+        floatingKeyboardBtn.Click += (_, _) => _keyboardDock.IsExpanded = !_keyboardDock.IsExpanded;
         canvasHost.Children.Add(floatingKeyboardBtn);
 
         // Floating Bottom-Right GeoGebra View Controls (+, -, Home, Settings)
@@ -401,36 +401,49 @@ public sealed partial class GeometryWorkbenchWindow : Window
         Grid.SetColumn(canvasHost, 2);
         workspace.Children.Add(canvasHost);
 
-        // --- Row 2: Collapsible Bottom Math Keyboard & Windows-Style Math Handwriting Panel ---
         var inputPanel = new Grid { Padding = new Thickness(0, 4, 0, 0) };
-        _inputMethod = new SegmentedSelector(new[] { "数学键盘", "手写公式画板" }) { Width = 280, Height = 40, HorizontalAlignment = HorizontalAlignment.Left };
-        _inputMethod.SetOptionContent(0, new TextBlock { Text = "数学键盘", VerticalAlignment = VerticalAlignment.Center }, 40);
-        _inputMethod.SetOptionContent(1, new TextBlock { Text = "手写公式画板", VerticalAlignment = VerticalAlignment.Center }, 40);
-        inputPanel.Children.Add(Keyboard);
-        inputPanel.Children.Add(Handwriting);
-        _inputMethod.SelectionChanged += () =>
+        _inputMethod = new SegmentedSelector(new[] { "数学键盘", "手写公式画板" }) { Width = 248, HorizontalAlignment = HorizontalAlignment.Left };
+        _inputMethod.SetOptionContent(0, new TextBlock { Text = "数学键盘", FontSize = 14 }, 44);
+        _inputMethod.SetOptionContent(1, new TextBlock { Text = "手写公式画板", FontSize = 14 }, 44);
+        var handwritingScroll = new ScrollViewer
         {
-            Keyboard.Visibility = _inputMethod.SelectedIndex == 0 ? Visibility.Visible : Visibility.Collapsed;
-            Handwriting.Visibility = _inputMethod.SelectedIndex == 1 ? Visibility.Visible : Visibility.Collapsed;
-        };
-        _inputMethod.SelectedIndex = 0;
-
-        var inputScroll = new ScrollViewer
-        {
-            Content = inputPanel,
+            Content = Handwriting,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
         };
+        inputPanel.Children.Add(Keyboard);
+        inputPanel.Children.Add(handwritingScroll);
+        _inputMethod.SelectionChanged += () =>
+        {
+            Keyboard.Visibility = _inputMethod.SelectedIndex == 0 ? Visibility.Visible : Visibility.Collapsed;
+            handwritingScroll.Visibility = _inputMethod.SelectedIndex == 1 ? Visibility.Visible : Visibility.Collapsed;
+        };
+        _inputMethod.SelectedIndex = 0;
+
         _keyboardDock = new Expander
         {
             Header = _inputMethod,
-            Content = inputScroll,
+            Content = inputPanel,
             HorizontalAlignment = HorizontalAlignment.Stretch,
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
             Margin = new Thickness(10, 0, 10, 0),
         };
         AutomationProperties.SetName(_keyboardDock, "数学键盘与手写输入");
+        var keyboardHeaderBrush = new SolidColorBrush();
+        _keyboardDock.Resources["ExpanderHeaderBackground"] = keyboardHeaderBrush;
+        void ApplyInputDockTheme()
+        {
+            _keyboardDock.Background = ThemeBrushes.Resolve(_keyboardDock, "IcSurfaceBrush");
+            _keyboardDock.BorderBrush = ThemeBrushes.Resolve(_keyboardDock, "IcStrokeBrush");
+            if (ThemeBrushes.Resolve(_keyboardDock, "IcSurfaceAltBrush") is SolidColorBrush header)
+            {
+                floatingKeyboardBtn.Background = header;
+                keyboardHeaderBrush.Color = header.Color;
+            }
+        }
+        ApplyInputDockTheme();
+        _keyboardDock.ActualThemeChanged += (_, _) => ApplyInputDockTheme();
         _inputMethod.SelectionChanged += () => _keyboardDock.IsExpanded = true;
         Grid.SetRow(_keyboardDock, 2);
         _root.Children.Add(_keyboardDock);
@@ -447,7 +460,7 @@ public sealed partial class GeometryWorkbenchWindow : Window
             if (_closed) return;
             if (!_sidebarCollapsed)
                 _sidebarColumn.Width = new GridLength(Math.Clamp(_root.ActualWidth * 0.30, 300, 420));
-            inputScroll.MaxHeight = Math.Clamp(_root.ActualHeight * 0.40, 180, 380);
+            inputPanel.MaxHeight = Math.Clamp(_root.ActualHeight * 0.48, 200, 390);
         });
     }
 

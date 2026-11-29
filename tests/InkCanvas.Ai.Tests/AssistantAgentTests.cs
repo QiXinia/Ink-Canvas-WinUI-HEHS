@@ -84,6 +84,62 @@ public sealed class AssistantAgentTests
     }
 
     [Fact]
+    public async Task ReplayedToolCallsDoNotApplyMutationsTwice()
+    {
+        var run = new AssistantToolRun();
+        var definition = new AssistantToolDefinition("office_ppt_append_notes", "追加备注", AssistantPlugin.EmptyParameters);
+        var call = new AiToolCall("c1", definition.Name, JsonSerializer.SerializeToElement(new { slideId = 17, text = "讲解分式" }));
+        int writes = 0;
+        Task<AssistantToolResult> Execute(AssistantToolDefinition _) => Task.FromResult(new AssistantToolResult("已写入 " + ++writes));
+        var initial = await run.ExecuteAsync(call, definition, Execute, CancellationToken.None);
+        var replay = await run.ExecuteAsync(call with { Arguments = JsonSerializer.SerializeToElement(new { text = "讲解分式", slideId = 17 }) },
+            definition, Execute, CancellationToken.None);
+        var conflict = await run.ExecuteAsync(call with { Arguments = JsonSerializer.SerializeToElement(new { slideId = 22 }) },
+            definition, Execute, CancellationToken.None);
+        Assert.False(initial.Replayed);
+        Assert.True(replay.Replayed);
+        Assert.Equal(initial.Result.Text, replay.Result.Text);
+        Assert.True(conflict.Result.IsError);
+        Assert.Equal(1, writes);
+    }
+
+    [Fact]
+    public async Task InvalidToolJsonAndToolDisconnectAllowAnotherCallToProceed()
+    {
+        const string packet = """
+            {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"invalid","function":{"name":"write","arguments":"{"}},{"index":1,"id":"offline","function":{"name":"read","arguments":"{}"}},{"index":2,"id":"next","function":{"name":"read","arguments":"{}"}}]}}]}
+            """;
+        using var http = new HttpClient(new Handler("data: " + packet + "\n\ndata: [DONE]\n\n"));
+        using var client = new AiProviderClient(http);
+        var round = await client.RunRoundAsync(new() { BaseUrl = "https://fixture.example/v1", Model = "fixture" },
+            "", Input, _ => { }, CancellationToken.None);
+        var run = new AssistantToolRun();
+        var definition = new AssistantToolDefinition("read", "读取材料", AssistantPlugin.EmptyParameters);
+        var invalid = await run.ExecuteAsync(round.Calls[0], definition, _ => throw new InvalidOperationException("unexpected"), CancellationToken.None);
+        var disconnected = await run.ExecuteAsync(round.Calls[1], definition, _ => throw new OperationCanceledException(), CancellationToken.None);
+        var next = await run.ExecuteAsync(round.Calls[2], definition, _ => Task.FromResult(new AssistantToolResult("继续")), CancellationToken.None);
+        Assert.Contains("JSON", invalid.Result.Text);
+        Assert.True(disconnected.Result.IsError);
+        Assert.Equal("继续", next.Result.Text);
+        using var cancellation = new CancellationTokenSource();
+        cancellation.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            run.ExecuteAsync(round.Calls[2], definition, _ => throw new InvalidOperationException("unexpected"), cancellation.Token));
+    }
+
+    [Theory]
+    [InlineData("""{"error":{"code":"context_length_exceeded"}}""", true)]
+    [InlineData("""{"error":{"code":"unsupported_parameter"}}""", false)]
+    public async Task ProviderContextRejectionIsDistinctFromOtherBadRequests(string response, bool contextLimit)
+    {
+        using var http = new HttpClient(new Handler(response, HttpStatusCode.BadRequest));
+        using var client = new AiProviderClient(http);
+        var error = await Assert.ThrowsAnyAsync<HttpRequestException>(() => client.RunRoundAsync(
+            new() { BaseUrl = "https://fixture.example/v1", Model = "fixture" }, "", Input, _ => { }, CancellationToken.None));
+        Assert.Equal(contextLimit, error is AiContextLimitException);
+    }
+
+    [Fact]
     public void WorkspacePreservesChatsImagesAndOnlyFilePaths()
     {
         var workspace = new AssistantWorkspace(); var first = workspace.CreateChat();
@@ -96,9 +152,9 @@ public sealed class AssistantAgentTests
         Assert.Equal("data:image/jpeg;base64,AAAA", restored.Chats[0].Turns[0].Attachments[0].Image);
     }
 
-    private sealed class Handler(string response) : HttpMessageHandler
+    private sealed class Handler(string response, HttpStatusCode status = HttpStatusCode.OK) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-            => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(response, Encoding.UTF8, "text/event-stream") });
+            => Task.FromResult(new HttpResponseMessage(status) { Content = new StringContent(response, Encoding.UTF8, "text/event-stream") });
     }
 }

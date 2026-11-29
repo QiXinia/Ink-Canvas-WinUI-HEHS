@@ -41,6 +41,50 @@ public sealed class EditableShapeTests
         finally { File.Delete(path); }
     }
 
+    [Theory]
+    [InlineData(ShapeKind.Resistor)]
+    [InlineData(ShapeKind.CircuitSwitch)]
+    [InlineData(ShapeKind.CircuitLamp)]
+    [InlineData(ShapeKind.Capacitor)]
+    [InlineData(ShapeKind.Spring)]
+    public void TeachingSymbolsKeepActualTerminalsWhenRotatedAndEdited(ShapeKind kind)
+    {
+        Vector2 start = new(30, 70), end = new(210, 70);
+        var strokes = ShapeGenerator.Generate(kind, start, end, Attributes());
+        var source = strokes[0].ShapeSource;
+        var placement = Matrix3x2.CreateRotation(.52f) * Matrix3x2.CreateTranslation(180, 112);
+        var geometry = source.Geometry.Transformed(placement);
+        var controls = geometry.ControlPoints();
+        Assert.Equal(Vector2.Transform(start, placement), controls[0]);
+        Assert.Equal(Vector2.Transform(end, placement), controls[1]);
+        Vector2 moved = controls[1] + new Vector2(27, -19);
+        geometry = geometry.MoveControlPoint(1, moved);
+        var contours = geometry.Generate(Attributes(), source.GroupId);
+        Assert.Contains(contours.SelectMany(stroke => stroke.Points), point => Vector2.Distance(point.Position, controls[0]) < .001f);
+        Assert.Contains(contours.SelectMany(stroke => stroke.Points), point => Vector2.Distance(point.Position, moved) < .001f);
+        Assert.All(contours, stroke => Assert.Equal(source.GroupId, stroke.ShapeSource.GroupId));
+    }
+
+    [Fact]
+    public void TeachingDataControlsUpdateGeometryAndKeepQuartilesInOrder()
+    {
+        var chart = ShapeGenerator.Generate(ShapeKind.BarChart, new(10, 20), new(290, 240), Attributes());
+        var source = chart[0].ShapeSource;
+        var point = source.Geometry.ControlPoints()[2];
+        var moved = source.Geometry.MoveControlPoint(2, point + new Vector2(140, -55));
+        var edited = moved.Generate(Attributes(), source.GroupId);
+        Assert.Equal(point.X, moved.ControlPoints()[2].X);
+        Assert.True(moved.ControlPoints()[2].Y < point.Y);
+        Assert.NotEqual(chart.SelectMany(stroke => stroke.Points), edited.SelectMany(stroke => stroke.Points));
+        Assert.All(PdfInkCodec.Decode(PdfInkCodec.Encode(edited)), stroke =>
+            Assert.Equal(moved.ControlPoints(), stroke.ShapeSource.Geometry.ControlPoints()));
+
+        var plot = ShapeGenerator.Generate(ShapeKind.BoxPlot, new(10, 20), new(290, 240), Attributes())[0].ShapeSource.Geometry;
+        plot = plot.MoveControlPoint(4, new(280, 120));
+        var quartiles = plot.ControlPoints().Skip(2).Select(control => control.X).ToArray();
+        Assert.Equal(quartiles.Order(), quartiles);
+    }
+
     [Fact]
     public void ShapePreviewAndCommitUseScreenAxesWhenTheCanvasIsRotated()
     {

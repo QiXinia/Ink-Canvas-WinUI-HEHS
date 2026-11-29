@@ -31,7 +31,11 @@ public sealed partial class ShellController
     public async Task OpenPdfAsync(string path = null)
     {
         var service = Services.Modules.GetExport<IPdfWorkspaceService>();
-        if (service is null) { await NotifyAsync("PDF 模块", "请将 PDF 模块包解压到程序的 Modules 目录，重新启动后使用。"); return; }
+        if (service is null)
+        {
+            await NotifyAsync("PDF 阅读与批注", "请在「设置 → 模块与插件」中下载安装或启用「PDF 阅读与批注」，然后重启 Ink Canvas。");
+            return;
+        }
         if (_board is not null && !await _board.CloseWithArchiveAsync()) return;
         try { await service.OpenAsync(path); }
         catch (Exception ex) { await NotifyAsync("打开 PDF 失败", ex.GetBaseException().Message); }

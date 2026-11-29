@@ -11,12 +11,13 @@ public sealed class InfiniteBoardModule : IApplicationModule
         var workspace = new InfiniteBoardService(context.GetService<IDocumentWorkspaceHost>());
         context.RegisterCleanup(workspace.Dispose);
         context.Export<IInfiniteBoardService>(workspace);
+        workspace.RegisterAssistantTools(context);
     }
 
     public void Stop() { }
 }
 
-internal sealed class InfiniteBoardService(IDocumentWorkspaceHost host) : IInfiniteBoardService, IDisposable
+internal sealed partial class InfiniteBoardService(IDocumentWorkspaceHost host) : IInfiniteBoardService, IDisposable
 {
     private InfiniteBoardWindow _window;
     private bool _disposed;

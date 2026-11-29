@@ -36,7 +36,7 @@ public static class McpResults
             }
         }
         if (result.StructuredContent is { } structured) text.AppendLine("结构化结果\n" + structured.ToString());
-        return new(text.ToString()) { IsError = result.IsError == true, Images = images };
+        return new(text.ToString()) { IsError = result.IsError == true, Images = images, StructuredContent = result.StructuredContent?.Clone() };
     }
 
     public static CallToolResult ToProtocol(AssistantToolResult result)
@@ -44,7 +44,7 @@ public static class McpResults
         var content = new List<ContentBlock> { new TextContentBlock { Text = result.Text ?? "" } };
         if (result.Image is { Length: > 0 }) content.Add(ImageContentBlock.FromBytes(result.Image, Mime(result.Image)));
         foreach (var image in result.Images) content.Add(ImageContentBlock.FromBytes(image.Data, image.MimeType));
-        return new() { Content = content, IsError = result.IsError };
+        return new() { Content = content, IsError = result.IsError, StructuredContent = result.StructuredContent };
     }
     private static string Mime(byte[] bytes) => bytes.Length >= 3 && bytes[0] == 0xff && bytes[1] == 0xd8 ? "image/jpeg" : "image/png";
 }

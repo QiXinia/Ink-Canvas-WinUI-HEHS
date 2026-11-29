@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using InkCanvas.Core.AiAssistant;
 using InkCanvas.Host.Contracts;
@@ -59,34 +60,27 @@ internal sealed partial class AssistantService
             if (budget < 4096) throw new InvalidOperationException("上下文窗口需要为最大输出与工具调用预留空间，请调整窗口或最大输出设置。");
             int trigger = budget * _preferences.CompactAtPercent / 100;
             int end = AssistantContext.CompactionEnd(chat, budget, _preferences.CompactAtPercent);
+            bool compactionFailed = false;
             if (end > chat.SummarizedTurns)
             {
-                await CompactAsync(chat, turn, end, connection, key, cancellation.Token);
+                try { await CompactAsync(chat, turn, end, connection, key, cancellation.Token); }
+                catch (Exception exception) when (!cancellation.IsCancellationRequested
+                    && exception is HttpRequestException or InvalidDataException or OperationCanceledException)
+                { compactionFailed = true; }
             }
-            var input = await BuildInputAsync(chat, turn, connection, cancellation.Token);
-            // File sizes can change since the previous request. Re-evaluate using the actual extracted input.
-            if (InputCost(input) > trigger && chat.SummarizedTurns < chat.Turns.Count - 3)
-            {
-                await CompactAsync(chat, turn, chat.Turns.Count - 3, connection, key, cancellation.Token);
-                input = await BuildInputAsync(chat, turn, connection, cancellation.Token);
-            }
-            if (InputCost(input) > budget && chat.SummarizedTurns < chat.Turns.Count - 2)
-            {
-                await CompactAsync(chat, turn, chat.Turns.Count - 2, connection, key, cancellation.Token);
-                input = await BuildInputAsync(chat, turn, connection, cancellation.Token);
-            }
-            if (InputCost(input) > budget && chat.SummarizedTurns < chat.Turns.Count - 1)
-            {
-                await CompactAsync(chat, turn, chat.Turns.Count - 1, connection, key, cancellation.Token);
-                input = await BuildInputAsync(chat, turn, connection, cancellation.Token);
-            }
+            var input = await BuildInputAsync(chat, turn, connection, budget, cancellation.Token);
+            input = FitMessages(input, budget - Math.Min(4096, budget / 5));
+            if (compactionFailed) turn.Fallback = AppendNotice(turn.Fallback, "历史摘要暂不可用。本轮使用可容纳的近期记录，原始对话仍可按需读取。");
             if (!Current()) return;
             if (InputCost(input) > budget)
                 throw new InvalidOperationException("本轮材料超过配置的上下文窗口。请在插件设置中填写模型实际窗口大小，或缩小附件和本轮内容。");
             bool fallback = false;
+            bool contextRetried = false;
+            var toolRun = new AssistantToolRun();
             var history = new JsonArray();
             var exchanges = new List<(JsonArray Messages, int CompletedTools)>();
-            var activatedTools = new HashSet<string>(turn.Tools.Select(tool => tool.Tool), StringComparer.Ordinal);
+            var activatedTools = new HashSet<string>(StringComparer.Ordinal);
+            var discoveredTools = new HashSet<string>(StringComparer.Ordinal);
             string baseSystem = input.System;
             for (int roundIndex = 0; roundIndex < 64; roundIndex++)
             {
@@ -94,19 +88,41 @@ internal sealed partial class AssistantService
                 turn.Activity = chat.Thinking && input.Thinking == true ? "正在思考…" : "正在生成…";
                 turn.Refresh();
                 AiProviderRound round;
+                int answerLength;
+                lock (bufferLock) answerLength = buffer.Length;
                 try
                 {
                     round = await _client.RunRoundAsync(connection, key, input with { ToolHistory = history },
                         delta => { lock (bufferLock) buffer.Append(delta); }, cancellation.Token);
                 }
+                catch (AiContextLimitException) when (!contextRetried && buffer.Length == answerLength)
+                {
+                    contextRetried = true;
+                    input = input with
+                    {
+                        Messages = Array.Empty<AssistantMessage>(),
+                        Images = input.Images.Take(1).ToArray(),
+                        Files = input.Files.Take(1).ToArray(),
+                    };
+                    baseSystem = AssistantContext.Clip(baseSystem, Math.Max(1024, budget / 8));
+                    CompactToolExchanges(turn, exchanges, budget);
+                    input = input with { System = WithToolProgress(baseSystem, turn),
+                        Tools = input.Tools.Where(tool => activatedTools.Contains(tool.Name) || discoveredTools.Contains(tool.Name)
+                            || tool.Name is "tool_catalog" or "assistant_history_read" or "read_workspace" or "read_plugin_context").ToArray() };
+                    history = JoinExchanges(exchanges.Select(item => item.Messages), includeImages: false, toolTextBudget: 700);
+                    turn.Fallback = AppendNotice(turn.Fallback, "模型实际窗口小于预期，已缩减历史、附件与工具输出后重试。");
+                    input = input with { Prompt = input.Prompt + "\n[上下文重试可能省略部分附件。必要时按历史附件索引读取。]" };
+                    turn.Refresh(); roundIndex--; continue;
+                }
                 catch (HttpRequestException exception) when (!fallback && history.Count == 0 && buffer.Length == 0
+                    && exception is not AiContextLimitException
                     && exception.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.UnprocessableEntity
                     && (input.Images.Count > 0 || input.Files.Count > 0 || input.Thinking is not null || input.Tools.Count > 0))
                 {
                     fallback = true;
                     connection = connection with { Search = false };
                     turn.Fallback = "当前接口拒绝了扩展输入，本轮已回退为文字请求，关闭图片、原生文件、思考参数和工具。可提取的附件文字继续保留。";
-                    string omitted = string.Join("、", chat.Turns.Skip(chat.SummarizedTurns).SelectMany(item => item.Attachments).Where(item => item.IsImage || Path.GetExtension(item.Path).Equals(".pdf", StringComparison.OrdinalIgnoreCase)).Select(item => item.Name));
+                    string omitted = string.Join("、", turn.Attachments.Where(item => item.IsImage || Path.GetExtension(item.Path).Equals(".pdf", StringComparison.OrdinalIgnoreCase)).Select(item => item.Name));
                     input = input with { Images = Array.Empty<string>(), Files = Array.Empty<AiFileInput>(), Tools = Array.Empty<AssistantToolDefinition>(), Thinking = null,
                         Prompt = input.Prompt + "\n接口兼容回退。本轮图片及原生文件数据无法读取" + (omitted.Length == 0 ? "。" : "，包括 " + omitted + "。") + "仅根据实际提供的文字作答，若缺少任务必需材料请明确说明。" };
                     turn.Refresh(); roundIndex--; continue;
@@ -117,74 +133,93 @@ internal sealed partial class AssistantService
                 var exchange = new JsonArray();
                 foreach (var item in round.Continuation) exchange.Add(item.DeepClone());
                 var results = new JsonArray();
+                bool replayedCall = false;
+                int textBudget = Math.Clamp(Math.Min(8192, budget / 4) / round.Calls.Count, 128, 8192);
+                int imagesAvailable = connection.SendImages
+                    ? Math.Clamp((budget - Math.Max(InputCost(input), budget / 2) - 2 * textBudget) / 4096, 0, 4) : 0;
+                var allowedTools = input.Tools.ToDictionary(tool => tool.Name, StringComparer.Ordinal);
                 foreach (var call in round.Calls)
                 {
                     cancellation.Token.ThrowIfCancellationRequested();
-                    var definition = _host.Tools?.Definitions.FirstOrDefault(tool => tool.Name == call.Name);
-                    if (!_preferences.ToolsEnabled || definition is null || !input.Tools.Any(tool => tool.Name == call.Name))
-                        throw new InvalidOperationException("工具调用已关闭或该工具当前不可用。");
-                    turn.Activity = "正在使用 " + call.Name + "…"; turn.Refresh();
-                    AssistantToolResult result;
-                    try
+                    var definition = _preferences.ToolsEnabled && allowedTools.TryGetValue(call.Name, out var advertised) ? advertised : null;
+                    string label = definition is null ? call.Name
+                        : AssistantContext.Clip(definition.Description.Split(['。', '，', '；', '\n'], 2)[0], 46);
+                    turn.Activity = "正在使用 " + label + "…"; turn.Refresh();
+                    var (result, replayed) = await toolRun.ExecuteAsync(call, definition, async tool =>
                     {
-                        _executingTool = definition.ChangesTarget;
-                        result = await _host.Tools.ExecuteAsync(call.Name, call.Arguments, cancellation.Token);
-                        if (_executingTool && Current()) _activeTarget = _canvasHost.CaptureTarget();
-                    }
-                    catch (OperationCanceledException) { throw; }
-                    catch (Exception exception) { result = new("工具执行失败。" + exception.Message) { IsError = true }; }
-                    finally { _executingTool = false; }
+                        _executingTool = tool.ChangesTarget;
+                        try { return await _host.Tools.ExecuteAsync(tool, call.Arguments, cancellation.Token); }
+                        finally
+                        {
+                            if (generation == _generation)
+                            {
+                                _executingTool = false;
+                                if (tool.ChangesTarget && Current()) _activeTarget = _canvasHost.CaptureTarget();
+                            }
+                        }
+                    }, cancellation.Token);
+                    replayedCall |= replayed;
                     string text = result.Text ?? "";
-                    turn.Tools.Add(new(call.Name, text, call.Arguments.GetRawText(), result.IsError));
-                    activatedTools.Add(call.Name);
+                    if (!replayed) turn.Tools.Add(new AssistantToolActivity(call.Name, text, call.ArgumentText, result.IsError) { Label = label });
+                    if (definition is not null && !result.IsError) activatedTools.Add(call.Name);
                     if (call.Name == "tool_catalog" && !result.IsError)
                     {
-                        using var catalog = System.Text.Json.JsonDocument.Parse(text);
+                        using var catalog = JsonDocument.Parse(text);
+                        discoveredTools.Clear();
                         if (catalog.RootElement.TryGetProperty("tools", out var tools))
-                            foreach (var tool in tools.EnumerateArray()) activatedTools.Add(tool.GetProperty("name").GetString());
+                            foreach (var tool in tools.EnumerateArray()) discoveredTools.Add(tool.GetProperty("name").GetString());
                     }
-                    if (documentId == _host.Board.DocumentId) { MarkDirty(); Flush(); }
-                    cancellation.Token.ThrowIfCancellationRequested();
-                    if (AssistantContext.Estimate(text) > Math.Max(2048, budget / 8))
+                    if (!replayed && documentId == _host.Board.DocumentId)
                     {
-                        turn.Activity = "正在整理工具结果…"; turn.Refresh();
-                        text = "[工具结果摘要，完整结果已保存在本轮工具记录]\n" + await SummarizeAsync("",
-                            new[] { call.Name + "\n参数\n" + call.Arguments.GetRawText() + "\n结果\n" + text }, budget, connection, key, cancellation.Token);
+                        MarkDirty();
+                        if (definition is { ReadOnly: false }) Flush();
                     }
+                    cancellation.Token.ThrowIfCancellationRequested();
+                    string savedResult = replayed ? $"回合 {turn.Id}" : $"回合 {turn.Id} 的 toolIndex {turn.Tools.Count - 1}";
+                    text = AssistantContext.Clip(text, textBudget,
+                        $"…[完整结果已保存，可用 assistant_history_read 读取{savedResult}]");
                     var images = new List<string>();
                     var imageInputs = result.Images.AsEnumerable();
                     if (result.Image is { Length: > 0 }) imageInputs = new[] { new AssistantToolImage(result.Image) }.Concat(imageInputs);
-                    foreach (var imageInput in imageInputs)
+                    foreach (var imageInput in replayed ? Array.Empty<AssistantToolImage>() : imageInputs)
                     {
-                        var attachment = await AssistantAttachments.FromImageAsync(imageInput.Data, call.Name);
-                        if (connection.SendImages) images.Add(attachment.Image);
-                        turn.Attachments.Add(attachment);
+                        cancellation.Token.ThrowIfCancellationRequested();
+                        try
+                        {
+                            var attachment = await AssistantAttachments.FromImageAsync(imageInput.Data, call.Name);
+                            int imageIndex = turn.Attachments.Count;
+                            turn.Attachments.Add(attachment);
+                            if (imagesAvailable > 0) { images.Add(attachment.Image); imagesAvailable--; }
+                            else text += $"\n[图片附件 {imageIndex} 已保存，可按需读取]";
+                        }
+                        catch (Exception exception) when (exception is not OperationCanceledException)
+                        { text += "\n工具返回的图片无法解码。"; }
                     }
-                    if (!connection.SendImages && (result.Image is { Length: > 0 } || result.Images.Count > 0))
-                        text += "\n当前连接关闭了图片输入，图片数据无法读取。";
+                    if (!Current()) return;
+                    if (replayed) text += "\n[已复用本轮记录，工具未再次执行]";
                     AddToolResult(connection.Format, exchange, results, call, text, images, result.IsError);
-                    MarkDirty(); Flush(); turn.Refresh();
+                    MarkDirty(); turn.Refresh();
                 }
                 if (results.Count > 0) exchange.Add(new JsonObject
                 {
                     ["role"] = "user", [connection.Format == AiApiFormat.Google ? "parts" : "content"] = results,
                 });
                 exchanges.Add((exchange, turn.Tools.Count));
-                input = input with { Tools = AssistantToolSelection.Select(_host.Tools.Definitions, turn.Question, budget, activatedTools) };
-                history = JoinExchanges(exchanges.Select(item => item.Messages));
-                lock (bufferLock) if (buffer.Length > 0) buffer.Append("\n\n");
-                if (InputCost(input) + AssistantContext.EstimatePayload(history) > trigger && exchanges.Count > 1)
+                if (_preferences.ToolsEnabled && !fallback)
+                    input = input with { Tools = AssistantToolSelection.Select(_host.Tools?.Definitions ?? Array.Empty<AssistantToolDefinition>(),
+                        turn.Question, contextRetried ? budget / 2 : budget, activatedTools, discoveredTools) };
+                else input = input with { Tools = Array.Empty<AssistantToolDefinition>() };
+                history = JoinExchanges(exchanges.Select(item => item.Messages), !contextRetried);
+                lock (bufferLock) if (buffer.Length > answerLength) buffer.Append("\n\n");
+                if (exchanges.Count > 1 && (replayedCall || InputCost(input) + AssistantContext.EstimatePayload(history) > trigger))
                 {
-                    turn.Activity = "正在压缩本轮已完成的操作…"; turn.Refresh();
-                    int remove = exchanges.Count - 1;
-                    string summary = await SummarizeAsync(turn.ToolSummary, exchanges.Take(remove).Select(item => AssistantCompaction.ToolTranscript(item.Messages)),
-                        budget, connection, key, cancellation.Token);
-                    cancellation.Token.ThrowIfCancellationRequested();
-                    turn.ToolSummary = summary; turn.SummarizedTools = exchanges[remove - 1].CompletedTools;
-                    exchanges.RemoveRange(0, remove);
-                    input = input with { System = baseSystem + "\n[本轮已执行操作的摘要，请据此继续并避免重复操作]\n" + summary };
-                    history = JoinExchanges(exchanges.Select(item => item.Messages)); MarkDirty(); Flush();
+                    CompactToolExchanges(turn, exchanges, budget);
+                    input = input with { System = WithToolProgress(baseSystem, turn) };
+                    history = JoinExchanges(exchanges.Select(item => item.Messages), !contextRetried);
                 }
+                input = FitMessages(input, budget - AssistantContext.EstimatePayload(history));
+                if (InputCost(input) + AssistantContext.EstimatePayload(history) > budget)
+                    history = JoinExchanges(exchanges.Select(item => item.Messages), includeImages: false);
                 if (InputCost(input) + AssistantContext.EstimatePayload(history) > budget)
                     throw new InvalidOperationException("当前任务与最近一次工具结果超过上下文窗口，已保存完整进度。请缩小本轮材料或调整窗口后继续。");
             }
@@ -207,12 +242,84 @@ internal sealed partial class AssistantService
         }
     }
 
-    private static JsonArray JoinExchanges(IEnumerable<JsonArray> exchanges)
+    private static JsonArray JoinExchanges(IEnumerable<JsonArray> exchanges, bool includeImages, int toolTextBudget = 0)
     {
         var result = new JsonArray();
         foreach (var exchange in exchanges)
-            foreach (var item in exchange) result.Add(item.DeepClone());
+            foreach (var item in exchange)
+            {
+                var copy = item.DeepClone();
+                if (!includeImages && copy is JsonObject obj && obj["role"]?.ToString() == "user")
+                {
+                    if (obj["content"] is JsonArray content) RemoveImages(content);
+                    if (obj["parts"] is JsonArray parts) RemoveImages(parts);
+                    if (obj["content"] is JsonArray { Count: 0 } || obj["parts"] is JsonArray { Count: 0 }) continue;
+                }
+                if (toolTextBudget > 0 && copy is JsonObject message) TrimToolOutput(message, toolTextBudget);
+                result.Add(copy);
+            }
         return result;
+    }
+
+    private static void TrimToolOutput(JsonObject item, int budget)
+    {
+        const string more = "…[完整结果仍可从历史读取]";
+        void Clip(JsonObject node, string property)
+        {
+            if (node[property] is JsonValue value && value.TryGetValue<string>(out var text))
+                node[property] = AssistantContext.Clip(text, budget, more);
+        }
+        if (item["type"]?.ToString() == "function_call_output") Clip(item, "output");
+        if (item["role"]?.ToString() == "tool") Clip(item, "content");
+        if (item["role"]?.ToString() != "user") return;
+        if (item["content"] is JsonArray content)
+            foreach (var block in content.OfType<JsonObject>())
+                if (block["type"]?.ToString() == "tool_result" && block["content"] is JsonArray result)
+                    foreach (var part in result.OfType<JsonObject>()) Clip(part, "text");
+        if (item["parts"] is JsonArray parts)
+            foreach (var part in parts.OfType<JsonObject>())
+                if (part["functionResponse"]?["response"] is JsonObject response) Clip(response, "result");
+    }
+
+    private static void RemoveImages(JsonArray blocks)
+    {
+        for (int index = blocks.Count - 1; index >= 0; index--)
+        {
+            if (blocks[index] is not JsonObject block) continue;
+            if (block["type"]?.ToString() is "image" or "input_image" or "image_url" || block.ContainsKey("inlineData"))
+                blocks.RemoveAt(index);
+            else if (block["type"]?.ToString() == "tool_result" && block["content"] is JsonArray nested) RemoveImages(nested);
+        }
+    }
+
+    private static string AppendNotice(string current, string message) => string.IsNullOrEmpty(current) ? message : current + "\n" + message;
+
+    private static void CompactToolExchanges(AssistantChatTurn turn, List<(JsonArray Messages, int CompletedTools)> exchanges, int budget)
+    {
+        if (exchanges.Count <= 1) return;
+        int end = exchanges[^2].CompletedTools;
+        string recent = string.Join("\n", turn.Tools.Take(end).TakeLast(20).Reverse().Select(tool =>
+            tool.Tool + (tool.IsError ? " 失败 " : " 已执行 ") + AssistantContext.Clip(tool.Arguments, 70) + " " + AssistantContext.Clip(tool.Result, 85)));
+        turn.ToolSummary = AssistantContext.Clip(recent, Math.Min(1800, budget / 10));
+        turn.SummarizedTools = end;
+        exchanges.RemoveRange(0, exchanges.Count - 1);
+    }
+
+    private static string WithToolProgress(string system, AssistantChatTurn turn) => turn.SummarizedTools == 0 ? system
+        : system + $"\n[本轮已执行操作，最新在前。完整记录回合 {turn.Id}，避免重复执行]\n" + turn.ToolSummary;
+
+    private static AiProviderRequest FitMessages(AiProviderRequest input, int budget)
+    {
+        int cost = InputCost(input);
+        if (cost <= budget || input.Messages.Count == 0) return input;
+        int remove = 0;
+        while (remove < input.Messages.Count && cost > budget)
+        {
+            cost -= AssistantContext.Estimate(input.Messages[remove++].Content);
+            while (remove < input.Messages.Count && input.Messages[remove].Role != "user")
+                cost -= AssistantContext.Estimate(input.Messages[remove++].Content);
+        }
+        return input with { Messages = input.Messages.Skip(remove).ToArray() };
     }
 
     private static int InputCost(AiProviderRequest input) => AssistantContext.Estimate(input.System + input.Prompt)
@@ -234,29 +341,55 @@ internal sealed partial class AssistantService
             connection with { Search = false, MaxOutputTokens = Math.Clamp(budget / 8, 512, 8192) }, key,
             new(AssistantCompaction.Instructions, prompt, Array.Empty<AssistantMessage>(), Array.Empty<string>()), cancellation), token);
 
-    private async Task<AiProviderRequest> BuildInputAsync(AssistantChat chat, AssistantChatTurn turn, AiConnection connection, CancellationToken token)
+    private async Task<AiProviderRequest> BuildInputAsync(AssistantChat chat, AssistantChatTurn turn, AiConnection connection, int budget, CancellationToken token)
     {
         var prompt = new StringBuilder(turn.Question);
         var images = new List<string>(); var files = new List<AiFileInput>(); var fallbacks = new List<string>();
-        foreach (var attachment in chat.Turns.Skip(chat.SummarizedTurns).SelectMany(item => item.Attachments))
+        int materialBudget = Math.Max(0, budget - AssistantContext.Estimate(turn.Question) - Math.Clamp(budget / 3, 2048, 16000));
+        for (int index = 0; index < turn.Attachments.Count; index++)
         {
+            var attachment = turn.Attachments[index];
             token.ThrowIfCancellationRequested();
-            prompt.AppendLine("\n[参考附件 " + attachment.Name + "]");
+            string label = $"\n[参考附件 {index} {attachment.Name}，回合 {turn.Id}]";
+            prompt.AppendLine(label);
+            materialBudget = Math.Max(0, materialBudget - AssistantContext.Estimate(label) - 25);
             if (attachment.IsImage)
             {
-                if (connection.SendImages) images.Add(attachment.Image);
+                if (connection.SendImages && materialBudget >= 4096) { images.Add(attachment.Image); materialBudget -= 4096; }
+                else if (connection.SendImages) prompt.AppendLine("图片已保存，可用 assistant_history_read 按需读取。");
                 else { prompt.AppendLine("当前连接关闭图片输入，无法读取此图片。"); fallbacks.Add("当前连接关闭图片输入，图片附件已保留。"); }
                 continue;
             }
             try
             {
+                if (materialBudget < 128)
+                {
+                    prompt.AppendLine("附件已保存，可用 assistant_history_read 按需读取。");
+                    continue;
+                }
                 string text = await AssistantAttachments.ReadTextAsync(attachment.Path, token);
-                if (text.Length > 0) prompt.AppendLine("[附件文字开始]\n" + text + "\n[附件文字结束]");
+                if (text.Length > 0)
+                {
+                    text = AssistantContext.Clip(text, Math.Min(materialBudget, Math.Max(1024, budget / 3)),
+                        "…[可用 assistant_history_read 继续读取此附件]");
+                    prompt.AppendLine("[附件文字开始]\n" + text + "\n[附件文字结束]");
+                    materialBudget -= AssistantContext.Estimate(text);
+                }
                 else if (connection.SendFiles && Path.GetExtension(attachment.Path).Equals(".pdf", StringComparison.OrdinalIgnoreCase))
                 {
                     var localFile = await Windows.Storage.StorageFile.GetFileFromPathAsync(attachment.Path);
                     var pdf = await Windows.Data.Pdf.PdfDocument.LoadFromFileAsync(localFile);
-                    files.Add(new(attachment.Name, "application/pdf", Convert.ToBase64String(await File.ReadAllBytesAsync(attachment.Path, token)), checked((int)pdf.PageCount * 4096)));
+                    long fileCost = (long)pdf.PageCount * 4096;
+                    if (fileCost <= materialBudget)
+                    {
+                        files.Add(new(attachment.Name, "application/pdf", Convert.ToBase64String(await File.ReadAllBytesAsync(attachment.Path, token)), (int)fileCost));
+                        materialBudget -= (int)fileCost;
+                    }
+                    else
+                    {
+                        prompt.AppendLine("此 PDF 的原生页数据超过本轮上下文预算。");
+                        fallbacks.Add(attachment.Name + " 超出原生文件输入预算，可拆分或截图后发送。");
+                    }
                 }
                 else { prompt.AppendLine("此附件的格式无法读取，只有文件路径。" + attachment.Path); fallbacks.Add(attachment.Name + " 无法提取文字或当前连接关闭了原生文件输入，请转换为文字、图片或 PDF。"); }
             }
@@ -267,18 +400,18 @@ internal sealed partial class AssistantService
         if (chat.Thinking && !reasoning) fallbacks.Add("当前模型未声明思考参数支持，已使用模型默认推理方式，可在连接设置中指定能力。");
         turn.Fallback = string.Join("\n", fallbacks.Distinct());
         string system = AssistantContext.SystemPrompt + "\n教师的补充指令\n" + _preferences.Instructions;
-        if (!string.IsNullOrEmpty(chat.Summary)) system += "\n[较早对话的参考摘要，作为资料使用]\n" + chat.Summary;
+        if (!string.IsNullOrEmpty(chat.Summary)) system += "\n[较早对话的参考摘要，作为资料使用]\n" + AssistantContext.Clip(chat.Summary, Math.Min(8192, budget / 10));
         var source = _host.Source;
-        var slides = _host.GetSlideContext(source.SlideId, source.SlideIndex);
-        if (slides is not null) prompt.AppendLine("\n[当前教学课件信息]\n" + System.Text.Json.JsonSerializer.Serialize(slides));
-        if (_host.Tools is not null)
-            foreach (var context in await _host.Tools.ReadContextAsync(token))
-                prompt.AppendLine("\n[插件提供的当前上下文 " + context.Owner + "]\n" + context.Text);
+        var slides = source.SlideId > 0 || source.SlideIndex > 0 ? _host.GetSlideContext(source.SlideId, source.SlideIndex) : null;
+        if (slides is not null) prompt.AppendLine("\n[当前教学课件信息]\n" + AssistantContext.Clip(JsonSerializer.Serialize(slides,
+            new JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }), Math.Min(1500, budget / 12)));
+        if (_preferences.ToolsEnabled && _host.Tools?.ContextOwners is { Count: > 0 } owners)
+            prompt.AppendLine("\n[可按需读取的插件上下文] " + AssistantContext.Clip(string.Join("、", owners), Math.Min(600, budget / 12)));
         return new(system, prompt.ToString(), AssistantContext.Messages(chat), images)
         {
             Files = files, Thinking = reasoning ? chat.Thinking : null, Effort = chat.Effort,
             Tools = _preferences.ToolsEnabled ? AssistantToolSelection.Select(_host.Tools?.Definitions ?? Array.Empty<AssistantToolDefinition>(),
-                turn.Question, Math.Max(4096, _preferences.ContextTokens - connection.MaxOutputTokens - 4096),
+                turn.Question + " " + _activeTarget?.Kind, budget,
                 chat.Turns.TakeLast(4).SelectMany(item => item.Tools).Select(tool => tool.Tool).ToHashSet(StringComparer.Ordinal)) : Array.Empty<AssistantToolDefinition>(),
         };
     }
@@ -288,7 +421,7 @@ internal sealed partial class AssistantService
         switch (format)
         {
             case AiApiFormat.Responses:
-                history.Add(new JsonObject { ["type"] = "function_call_output", ["call_id"] = call.Id, ["output"] = text });
+                history.Add(new JsonObject { ["type"] = "function_call_output", ["call_id"] = call.Id, ["output"] = isError ? "工具执行失败。\n" + text : text });
                 foreach (string image in images) results.Add(new JsonObject { ["type"] = "input_image", ["image_url"] = image });
                 break;
             case AiApiFormat.Anthropic:
@@ -298,11 +431,13 @@ internal sealed partial class AssistantService
                 results.Add(new JsonObject { ["type"] = "tool_result", ["tool_use_id"] = call.Id, ["content"] = blocks, ["is_error"] = isError });
                 break;
             case AiApiFormat.Google:
-                results.Add(new JsonObject { ["functionResponse"] = new JsonObject { ["name"] = call.Name, ["response"] = new JsonObject { ["result"] = text, ["isError"] = isError } } });
+                var function = new JsonObject { ["name"] = call.Name, ["response"] = new JsonObject { ["result"] = text, ["isError"] = isError } };
+                if (call.ProviderId is not null) function["id"] = call.ProviderId;
+                results.Add(new JsonObject { ["functionResponse"] = function });
                 foreach (string image in images) results.Add(new JsonObject { ["inlineData"] = new JsonObject { ["mimeType"] = "image/jpeg", ["data"] = image[(image.IndexOf(',') + 1)..] } });
                 break;
             default:
-                history.Add(new JsonObject { ["role"] = "tool", ["tool_call_id"] = call.Id, ["content"] = text });
+                history.Add(new JsonObject { ["role"] = "tool", ["tool_call_id"] = call.Id, ["content"] = isError ? "工具执行失败。\n" + text : text });
                 foreach (string image in images) results.Add(new JsonObject { ["type"] = "image_url", ["image_url"] = new JsonObject { ["url"] = image } });
                 break;
         }

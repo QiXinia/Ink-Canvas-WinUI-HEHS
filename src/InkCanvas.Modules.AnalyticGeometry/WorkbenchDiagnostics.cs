@@ -16,6 +16,7 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Automation.Provider;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.Graphics.Imaging;
@@ -113,14 +114,60 @@ public static class WorkbenchDiagnostics
             (window.Content as FrameworkElement)?.UpdateLayout();
             await Task.Delay(150);
             var keys = Descendants(window.Keyboard).OfType<Button>().Where(button => AutomationProperties.GetName(button).StartsWith("公式键 ")).ToArray();
-            Check("formula keyboard uses touch-sized keys across its input width", keys.Length > 20 && keys.All(button => button.ActualHeight >= 44 && button.ActualWidth >= 40));
+            Check("formula keyboard uses touch-sized keys across its input width", keys.Length > 20 && keys.All(button => button.ActualHeight >= 44 && button.ActualWidth >= 44));
+            var fractionKey = Key("分数");
+            window.FormulaInput.Text = "";
+            InvokeKey("分数"); InvokeKey("2"); InvokeKey("⇥"); InvokeKey("3");
+            Check("formula key buttons preserve focused fraction placeholders", window.FormulaMathML?.Contains("mfrac") == true
+                && window.FormulaInput.Text.Contains("2") && window.FormulaInput.Text.Contains("3") && !window.FormulaInput.Text.Contains('□'),
+                window.FormulaInput.Text);
+            var keyboardTabs = Descendants(window.Keyboard).OfType<Controls.Controls.SegmentedSelector>()
+                .Single(item => AutomationProperties.GetName(item) == "公式键盘分类");
+            keyboardTabs.SelectedIndex = 2;
+            await Task.Delay(80);
+            window.FormulaInput.Text = "";
+            var shift = (ToggleButton)Key("⇧");
+            ((IToggleProvider)new ToggleButtonAutomationPeer(shift).GetPattern(PatternInterface.Toggle)).Toggle();
+            InvokeKey("A"); InvokeKey("b");
+            Check("letter page supports one-shot uppercase and preserves editor focus", window.FormulaInput.Text == "Ab"
+                && shift.IsChecked == false, window.FormulaInput.Text);
+            window.FormulaInput.Text = "KeyboardPoint=(2,3)";
+            InvokeKey(FormulaKeyboard.ConfirmKey);
+            await window.CalculateAsync();
+            Check("keyboard confirmation uses the normal construction submission path", window.FormulaInput.Text.Length == 0
+                && window.Evaluation?.Values.GetValueOrDefault("KeyboardPoint")?.Origin.X == 2);
+            keyboardTabs.SelectedIndex = 0;
+            await Task.Delay(80);
+            Check("returning to a keypad page reuses button controls", ReferenceEquals(fractionKey, Key("分数"))
+                && Key("⌫") is RepeatButton { Interval: < 100 });
             await ScreenshotAsync(window, Path.Combine(directory, "math-keyboard.png"));
+            double keyboardMaxWidth = window.Keyboard.MaxWidth;
+            window.Keyboard.MaxWidth = 336;
+            await Task.Delay(120);
+            var compactKeys = Descendants(window.Keyboard).OfType<ButtonBase>()
+                .Where(button => AutomationProperties.GetName(button).StartsWith("公式键 ")).ToArray();
+            Check("compact keyboard wraps categories and keeps confirmed touch targets", compactKeys.Length >= 24
+                && compactKeys.All(button => button.ActualHeight >= 44 && button.ActualWidth >= 44)
+                && Key(FormulaKeyboard.ConfirmKey).ActualWidth >= 60,
+                new { window.Keyboard.ActualWidth, keyWidth = compactKeys.Min(button => button.ActualWidth) });
+            await ScreenshotAsync(window, Path.Combine(directory, "math-keyboard-compact.png"));
+            window.Keyboard.MaxWidth = keyboardMaxWidth;
+
+            ButtonBase Key(string key) => Descendants(window.Keyboard).OfType<ButtonBase>()
+                .Single(button => AutomationProperties.GetName(button) == "公式键 " + key);
+            void InvokeKey(string key) => ((IInvokeProvider)FrameworkElementAutomationPeer.CreatePeerForElement(Key(key))
+                .GetPattern(PatternInterface.Invoke)).Invoke();
+
             window.FormulaInput.Text = "[[1,2],[3/2,-1/2]]";
             await Task.Delay(150);
             Check("workbench displays matrix and fraction structure", window.FormulaMathML?.Contains("mtable", StringComparison.Ordinal) == true);
             var surface = (FrameworkElement)window.Content;
             surface.RequestedTheme = ElementTheme.Dark;
             await Task.Delay(150);
+            Check("formula keyboard and dock follow the dark theme", window.Keyboard.ActualTheme == ElementTheme.Dark
+                && ((Border)window.Keyboard.Content).Background is SolidColorBrush { Color.R: < 75, Color.A: 255 }
+                && keyboardPanel.Background is SolidColorBrush { Color.R: < 75, Color.A: 255 }
+                && Descendants(Key("分数")).OfType<Border>().Any(border => border.Background is SolidColorBrush { Color.R: > 200 }));
             await ScreenshotAsync(window, Path.Combine(directory, "math-dark.png"));
             surface.RequestedTheme = ElementTheme.Light;
             await Task.Delay(100);

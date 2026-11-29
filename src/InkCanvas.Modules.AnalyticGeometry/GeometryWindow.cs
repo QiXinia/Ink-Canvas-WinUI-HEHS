@@ -454,6 +454,11 @@ public sealed class GeometryWindow : Window
     private void SetStatus(string text) { if (!_closed) _status.Text = text; }
     private void EnterKey(string key)
     {
+        if (key == FormulaKeyboard.ConfirmKey)
+        {
+            QueueCalculation();
+            return;
+        }
         var box = _focused ?? _formula;
         if (key == "⇥")
         {

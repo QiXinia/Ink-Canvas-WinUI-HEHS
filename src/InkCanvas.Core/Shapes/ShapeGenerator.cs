@@ -84,6 +84,59 @@ public enum ShapeKind
     RightTrapezoid,
     CircularArc,
     CircularSegment,
+    AngleDiagram,
+    UnitCircle,
+    VectorParallelogram,
+    CoordinateGrid,
+    VennTwo,
+    VennThree,
+    FractionBar,
+    ProbabilityTree,
+    BarChart,
+    Histogram,
+    LineChart,
+    ScatterPlot,
+    BoxPlot,
+    PieChart,
+    ForceDiagram,
+    InclinedPlane,
+    Pulley,
+    Lever,
+    Spring,
+    Pendulum,
+    Projectile,
+    Collision,
+    CircularMotion,
+    Resistor,
+    VariableResistor,
+    CircuitCell,
+    CircuitBattery,
+    CircuitSwitch,
+    CircuitLamp,
+    Ammeter,
+    Voltmeter,
+    CircuitMotor,
+    Capacitor,
+    Inductor,
+    Diode,
+    CircuitGround,
+    SeriesCircuit,
+    ParallelCircuit,
+    ConvexLens,
+    ConcaveLens,
+    PlaneMirror,
+    Refraction,
+    OpticalPrism,
+    SineWave,
+    StandingWave,
+    WavePulse,
+    WaveInterference,
+    BarMagnet,
+    MagneticField,
+    Buoyancy,
+    CommunicatingVessels,
+    HydraulicPress,
+    FieldBetweenPlates,
 }
 
 /// <summary>
@@ -102,7 +155,8 @@ public static partial class ShapeGenerator
     public static bool HasHyperbolaAsymptotes(ShapeKind kind) => kind is ShapeKind.HyperbolaWithAsymptotes or ShapeKind.HyperbolaWithFociAndAsymptotes;
     public static bool IsRoundedRectangle(ShapeKind kind) => kind is ShapeKind.RoundedRectangle
         or ShapeKind.SuperRoundedRectangle or ShapeKind.RoundedRectangleRing;
-    public static bool IsTeachingPreset(ShapeKind kind) => kind is >= ShapeKind.NumberLine and <= ShapeKind.CircularSegment;
+    public static bool IsTeachingPreset(ShapeKind kind) => kind is >= ShapeKind.NumberLine and <= ShapeKind.CircularSegment
+        || TeachingDiagrams.Contains(kind);
     /// <summary>Full-ellipse sampling density kept from the verified port (sub-pixel chord error).</summary>
     private const int FullEllipseSegments = 72;
 
@@ -124,7 +178,7 @@ public static partial class ShapeGenerator
     public static List<InkStroke> Generate(ShapeKind kind, Vector2 start, Vector2 end, StrokeAttributes attrs)
     {
         if (kind == ShapeKind.Polygon) return GeneratePolygon(5, start, end, attrs);
-        if (kind == ShapeKind.Sector || IsRoundedRectangle(kind) || IsGridShape(kind))
+        if (kind == ShapeKind.Sector || IsRoundedRectangle(kind) || IsGridShape(kind) || TeachingDiagrams.Contains(kind))
             return ShapeDefinition.FromBounds(kind, start, end, []).Generate(attrs ?? new(), Guid.NewGuid());
         var contours = GenerateContours(kind, start, end, attrs);
         return ShapeDefinition.Attach(contours, ShapeDefinition.FromBounds(kind, start, end, contours));

@@ -8,10 +8,12 @@ public sealed record AssistantToolDefinition(string Name, string Description, st
     public string Owner { get; init; } = "host";
     public bool ReadOnly { get; init; }
     public bool ChangesTarget { get; init; }
+    public bool ExposeViaMcp { get; init; } = true;
 }
 public sealed record AssistantToolResult(string Text, byte[] Image = null)
 {
     public bool IsError { get; init; }
+    public JsonElement? StructuredContent { get; init; }
     public IReadOnlyList<AssistantToolImage> Images { get; init; } = Array.Empty<AssistantToolImage>();
 }
 public sealed record AssistantToolImage(byte[] Data, string MimeType = "image/png");
@@ -25,7 +27,14 @@ public interface IAssistantToolRegistry
     IDisposable Register(AssistantToolDefinition definition, Func<JsonElement, CancellationToken, Task<AssistantToolResult>> execute);
     IDisposable RegisterContext(string owner, Func<CancellationToken, Task<string>> read);
     Task<IReadOnlyList<AssistantContextSection>> ReadContextAsync(CancellationToken cancellationToken);
+    // Older hosts can continue serving complete context through ReadContextAsync.
+    IReadOnlyList<string> ContextOwners => null;
+    async Task<AssistantContextSection> ReadContextAsync(string owner, CancellationToken cancellationToken)
+        => (await ReadContextAsync(cancellationToken)).FirstOrDefault(section => section.Owner == owner);
     Task<AssistantToolResult> ExecuteAsync(string name, JsonElement arguments, CancellationToken cancellationToken);
+    Task<AssistantToolResult> ExecuteAsync(AssistantToolDefinition definition, JsonElement arguments, CancellationToken cancellationToken)
+        => Definitions.Contains(definition) ? ExecuteAsync(definition.Name, arguments, cancellationToken)
+            : Task.FromResult(new AssistantToolResult("工具目录已更新，请重新查找工具。") { IsError = true });
 }
 
 /// <summary>Optional integration owned by the contributing module, available with or without the AI module.</summary>

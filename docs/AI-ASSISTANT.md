@@ -28,7 +28,21 @@ Agent 循环内置在 AI 插件中，自动在模型请求、工具执行和结�
 
 宿主的 `IAssistantToolRegistry` 提供画布、页面、课件和课堂工具。内置工具支持读取工作区、查看页面截图、创建可编辑路径、调整或删除选区、撤销与重做、创建和管理白板页面、打开课堂工具，以及调用实际安装的插件命令。其他原生模块可以通过注册表增加自己的工具。每次执行都在 UI 线程检查取消状态，页面切换与停止生成会取消旧任务。
 
-原生协议保留一轮工具调用所需的调用 ID、参数和结果。Responses 在工具循环中携带加密推理项，Anthropic 与 Gemini 保留签名和原始内容。工具记录随对话保存，含已执行工具的回合不提供自动重试，以防重复修改。
+原生协议保留一组工具调用所需的调用 ID、参数和结果。Responses 携带加密推理项，Anthropic 与 Gemini 保留签名与原始内容。工具调用按模型给出的顺序执行。参数错误、工具停用或 MCP 断开会作为工具结果返回，助手可以依据错误继续。同一回合重复收到相同调用 ID 和参数时复用已记录的结果。更换参数需要新的调用 ID。含已执行工具的回合仍不能从头重试。
+
+### 教学工具联动
+
+先在对应应用打开课件或文档，再向助手描述要完成的任务。Office 使用当前 Windows 会话里的 COM 对象。写入时核对读取工具返回的文档标识，使用 Word 选区时额外核对范围与内容。Office 的保存继续由教师在原应用中操作。
+
+| 应用 | 可执行的任务 |
+| --- | --- |
+| PowerPoint / WPS 演示 | 读取幻灯片文字和演讲者备注、跳到指定页、追加讲稿备注、在末尾新增含标题和正文的可编辑幻灯片 |
+| Word / WPS 文字 | 分页阅读正文、读取选区、追加教案、在选区末尾插入文字、替换选区或添加批注 |
+| 无边画布 | 打开画布、适配内容视图、添加可编辑的文字、便签和 LaTeX 公式 |
+| 视频展台 | 预览已拍摄或导入的材料、应用透视矫正与扫描样式、将结果插入白板 |
+| 图形拓展包 | 查找数学和物理教学图形，向当前画布插入可编辑的统计图、电路和光路等预设 |
+
+例如可让助教读指定 PDF 页，再将提炼出的纲要写入 Word，或把解析几何计算得到的公式写入无边画布。
 
 ## 上下文与白板存储
 
@@ -36,9 +50,11 @@ Agent 循环内置在 AI 插件中，自动在模型请求、工具执行和结�
 
 默认窗口统一为 256k，即 262144 Token。设置支持调整窗口大小和自动压缩触发比例，默认达到预留输出后的 80% 时整理历史。旧版默认 32768 的配置会升级到新默认值，其他自定义窗口保留。压缩分批处理长材料，并在全部批次成功后更新摘要，失败或取消时保留原历史。
 
-Agent 工具循环也会自动压缩。每组完整的工具调用与结果一起处理，最近一组的原生调用信息和推理签名继续保留。较早操作的摘要记录参数、实际结果、失败和待办，完整工具结果存入回合记录。`assistant_history_read` 可分页找回压缩前的消息、结果和附件。
+Agent 循环为工具结果单独分配输入预算。长结果即时截取预览，完整内容留在回合记录。空间不足时，较早的工具交换以操作记录替代，最近一组仍保留原生调用和结果。接口明确报告上下文过长时会缩减输入并重试一次，已产生的操作结果继续保留。
 
-原生插件分别提供自己的工具和当前上下文。工具声明较多时优先提供相关能力，通过 `tool_catalog` 查找并加入其他工具，减少大目录占用上下文。MCP 的配置和插件接口见 [MCP 与插件工具适配](MCP.md)。
+当前回合优先提交新附件。旧附件保留名称和回合索引，可以用 `assistant_history_read` 分页找回消息、完整工具结果及附件。PDF 附件也可按页读取图像。
+
+工具较多时先载入与任务相关的声明。通过 `tool_catalog` 查找其他工具，通过 `read_plugin_context` 按插件读取状态。MCP 的配置和插件接口见 [MCP 与插件工具适配](MCP.md)。
 
 同一 `.icink` 文件保存全部对话、当前对话、草稿、思考设置、上下文摘要、工具结果和压缩图片。数据位于 ZIP 容器的 `extensions/inkcanvas.ai-assistant.bin`，由插件解释。普通白板读取器继续读取 `board.json`。宿主在未启用 AI 插件时保留扩展数据，界面不提供对话读取入口。
 
@@ -47,12 +63,12 @@ Agent 工具循环也会自动压缩。每组完整的工具调用与结果一�
 ## 构建与分包
 
 ```powershell
-dotnet publish src/InkCanvas.App/InkCanvas.App.csproj -c Release -p:Platform=x64 -o artifacts/app-with-ai
-dotnet publish src/InkCanvas.App/InkCanvas.App.csproj -c Release -p:Platform=x64 -p:IncludeAiAssistantModule=false -o artifacts/app-without-ai
+dotnet publish src/InkCanvas.App/InkCanvas.App.csproj -c Release -p:Platform=x64 -p:IncludeAiAssistantModule=true -o artifacts/app-with-ai
+dotnet publish src/InkCanvas.App/InkCanvas.App.csproj -c Release -p:Platform=x64 -o artifacts/app-without-ai
 .\tools\pack-extension.ps1 -Project src\InkCanvas.Modules.AiAssistant\InkCanvas.Modules.AiAssistant.csproj -Kind Module
 ```
 
-基础包使用全新输出目录。`IncludeAiAssistantModule=false` 排除 AI 插件的构建与复制，现有 AI 卡片仍可通过通用图片对象与兼容元数据打开、选择和编辑。
+基础包使用全新输出目录。现有 AI 卡片可通过基础包的通用图片对象与兼容元数据打开、选择和编辑。
 
 ## 存档命名与描述
 

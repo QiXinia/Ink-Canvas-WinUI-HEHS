@@ -10,8 +10,8 @@ public sealed partial class McpService
 
     private void ConfigureProjectServer(bool enabled)
     {
-        StopProjectServer();
-        if (!enabled || _disposed) return;
+        if (!enabled || _disposed) { StopProjectServer(); return; }
+        if (_serverLifetime is not null) return;
         _serverLifetime = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         _ = AcceptConnectionsAsync(_serverLifetime.Token);
     }
@@ -37,7 +37,7 @@ public sealed partial class McpService
         try
         {
             await using var server = McpProjectServer.Create(pipe, pipe, _registry);
-            await server.RunAsync(token).ConfigureAwait(false);
+            await McpProjectServer.RunAsync(server, _registry, token).ConfigureAwait(false);
         }
         catch (Exception error) when (error is OperationCanceledException or IOException or ObjectDisposedException) { }
         catch (Exception error) { _configurationError = "MCP 客户端连接已结束。" + error.Message; NotifyChanged(); }

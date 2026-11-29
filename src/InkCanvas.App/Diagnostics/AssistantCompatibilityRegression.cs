@@ -38,6 +38,37 @@ internal static class AssistantCompatibilityRegression
                 Check("plugin owns its tools " + plugin.Key, plugin.Value.All(name => registry.Definitions.Any(tool => tool.Name == name && tool.Owner == plugin.Key)));
             var contexts = await registry.ReadContextAsync(cancellation.Token);
             Check("plugins supply context without AI dependency", expected.Keys.All(owner => contexts.Any(context => context.Owner == owner)));
+            Check("Office tools registered", registry.Definitions.Count(tool => tool.Owner == "office") == 6);
+            Check("Visualizer advertises scan state and editing", registry.Definitions.Any(tool => tool.Name == "visualizer_scan_read")
+                && registry.Definitions.Any(tool => tool.Name == "visualizer_scan_edit"));
+            var diagramList = await Call("teaching_shapes_list", new { search = "凸透镜" });
+            using (var json = JsonDocument.Parse(diagramList.Text))
+                Check("assistant discovers teaching diagrams", json.RootElement.GetProperty("shapes")[0].GetProperty("kind").GetString() == "ConvexLens");
+            var diagram = await Call("teaching_shapes_insert", new { kind = "ConvexLens" });
+            using (var json = JsonDocument.Parse(diagram.Text))
+                Check("assistant inserts editable teaching diagram", json.RootElement.GetProperty("editable").GetBoolean());
+            string scanPath = Path.Combine(directory, "scan.png");
+            await File.WriteAllBytesAsync(scanPath, await Features.Board.BoardPreview.RenderAsync(services.Board), cancellation.Token);
+            var scan = await Call("visualizer_open_image", new { path = scanPath });
+            using (var json = JsonDocument.Parse(scan.Text))
+            {
+                Guid scanId = json.RootElement.GetProperty("scan").GetProperty("scanId").GetGuid();
+                var corrected = await Call("visualizer_scan_edit", new { action = "correct", scanId, style = "mono" });
+                using var correctedJson = JsonDocument.Parse(corrected.Text);
+                var correctedScan = correctedJson.RootElement.GetProperty("scan");
+                Check("visualizer corrects imported lesson image", correctedScan.GetProperty("corrected").GetBoolean());
+                var preview = await Call("visualizer_scan_read", new { preview = true });
+                Check("visualizer returns a scan image", preview.Image is { Length: > 100 });
+                var scanInsertion = await Call("visualizer_scan_edit", new { action = "insert", scanId = correctedScan.GetProperty("scanId").GetGuid() });
+                using var insertionJson = JsonDocument.Parse(scanInsertion.Text);
+                Check("visualizer inserts corrected scan in whiteboard", insertionJson.RootElement.GetProperty("inserted").GetBoolean());
+            }
+            if (!Environment.GetCommandLineArgs().Contains("--without-ai"))
+            {
+                var catalogue = await Call("tool_catalog", new { search = "word", owner = "office" });
+                using var json = JsonDocument.Parse(catalogue.Text);
+                Check("assistant discovers Word tools", json.RootElement.GetProperty("tools").GetArrayLength() == 2);
+            }
             var read = await Call("geometry_calculate", new { expression = "Solve(x^2=4,x)" });
             Check("geometry native symbolic engine", read.Text.Contains("-2", StringComparison.Ordinal) && read.Text.Contains('2'));
             var constructed = await Call("geometry_execute", new { commands = "A=(1,2);B=(3,4);l=Line(A,B)" });
@@ -48,8 +79,12 @@ internal static class AssistantCompatibilityRegression
             Check("screen tracking state tool", tracking.Text.Contains("enabled", StringComparison.Ordinal));
             var cloud = await Call("cloud_sync_state", new { });
             Check("cloud sync status excludes credentials", !cloud.Text.Contains("accessToken", StringComparison.Ordinal) && !cloud.Text.Contains("Email", StringComparison.Ordinal));
-            var recordings = await Call("recording_list", new { });
-            using (var json = JsonDocument.Parse(recordings.Text)) Check("recording list tool", json.RootElement.TryGetProperty("entries", out _));
+            if (registry.Definitions.Any(tool => tool.Name == "recording_list"))
+            {
+                var recordings = await Call("recording_list", new { });
+                using var json = JsonDocument.Parse(recordings.Text);
+                Check("recording list tool", json.RootElement.TryGetProperty("entries", out _));
+            }
             var pdf = services.Modules.GetExport<IPdfWorkspaceService>();
             string pdfPath = Path.Combine(directory, "lesson.pdf");
             pdf.GetType().Assembly.GetType("InkCanvas.Modules.Pdf.PdfDiagnostics").GetMethod("CreateFixture",
@@ -128,6 +163,29 @@ internal static class AssistantCompatibilityRegression
                 var httpTool = registry.Definitions.Single(tool => tool.Owner == "mcp:http-fixture");
                 var echoed = await Call(httpTool.Name, new { lesson = "形成性评价" });
                 Check("MCP HTTP client negotiates and authenticates", httpFixture.Authenticated && echoed.Text.Contains("形成性评价", StringComparison.Ordinal));
+                var enteredHotReload = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                var releaseHotReload = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                using (registry.Register(new("diagnostic_mcp_inflight", "hot reload fixture", AssistantPlugin.EmptyParameters), async (_, token) =>
+                {
+                    enteredHotReload.TrySetResult();
+                    await releaseHotReload.Task.WaitAsync(token);
+                    return new("completed");
+                }))
+                {
+                    await Wait(() => registry.Definitions.Any(tool => tool.Owner == "mcp:local-app" && tool.Name.EndsWith("_diagnostic_mcp_inflight", StringComparison.Ordinal)));
+                    string toolName = registry.Definitions.Single(tool => tool.Owner == "mcp:local-app" && tool.Name.EndsWith("_diagnostic_mcp_inflight", StringComparison.Ordinal)).Name;
+                    var call = Call(toolName, new { });
+                    await enteredHotReload.Task.WaitAsync(cancellation.Token);
+                    try
+                    {
+                        using var changed = registry.Register(new("diagnostic_mcp_added", "another fixture", AssistantPlugin.EmptyParameters),
+                            (_, _) => Task.FromResult(new AssistantToolResult("added")));
+                        await Wait(() => registry.Definitions.Any(tool => tool.Owner == "mcp:local-app" && tool.Name.EndsWith("_diagnostic_mcp_added", StringComparison.Ordinal)));
+                        Check("MCP tool refresh keeps unrelated connection", ReferenceEquals(httpTool, registry.Definitions.Single(tool => tool.Owner == "mcp:http-fixture")));
+                    }
+                    finally { releaseHotReload.TrySetResult(); }
+                    Check("MCP tool refresh preserves unchanged invocation", (await call).Text.Contains("completed", StringComparison.Ordinal));
+                }
                 config.Text = "{\"mcpServers\":{}}"; Invoke(save); await Wait(() => save.IsEnabled);
                 Check("MCP refresh removes disconnected tools", !registry.Definitions.Any(tool => tool.Owner.StartsWith("mcp:", StringComparison.Ordinal)));
                 process.StandardInput.Close();
@@ -143,6 +201,14 @@ internal static class AssistantCompatibilityRegression
                 else services.Modules.Invoke<IScreenTrackingService>(_ => throw new InvalidOperationException("diagnostic stop"));
                 Check("plugin failure removes owned tools " + plugin.Key, !registry.Definitions.Any(tool => tool.Owner == plugin.Key));
             }
+            var notebook = await Call("infinite_board_edit", new { action = "open" });
+            using (var json = JsonDocument.Parse(notebook.Text))
+            {
+                Guid documentId = json.RootElement.GetProperty("documentId").GetGuid();
+                var inserted = await Call("infinite_board_edit", new { action = "add_formula", documentId, text = @"\frac{a}{b}" });
+                using var written = JsonDocument.Parse(inserted.Text);
+                Check("infinite board creates a native formula", written.RootElement.GetProperty("objects").GetInt32() >= 1);
+            }
         }
         catch (Exception error) { checks.Add(new { check = "assistant plugin compatibility", passed = false, detail = error.ToString(), modules = services.Modules.Status }); }
         finally
@@ -151,7 +217,11 @@ internal static class AssistantCompatibilityRegression
             shell.Dispose(); Application.Current.Exit();
         }
         Task<AssistantToolResult> Call(string name, object arguments) => registry.ExecuteAsync(name, JsonSerializer.SerializeToElement(arguments), cancellation.Token);
-        void Check(string check, bool passed) => checks.Add(new { check, passed });
+        void Check(string check, bool passed)
+        {
+            checks.Add(new { check, passed });
+            File.AppendAllText(Path.Combine(directory, "progress.log"), check + " " + passed + Environment.NewLine);
+        }
         async Task Wait(Func<bool> predicate)
         { while (!predicate()) { cancellation.Token.ThrowIfCancellationRequested(); await Task.Delay(20, cancellation.Token); } }
     }

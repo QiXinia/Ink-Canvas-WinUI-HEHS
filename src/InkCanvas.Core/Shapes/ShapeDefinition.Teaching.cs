@@ -29,6 +29,48 @@ public sealed partial record ShapeDefinition
     private float NumberParameter(int index, float minimum, float maximum, float fallback) =>
         Parameters.Length > index ? Math.Clamp(Parameters[index], minimum, maximum) : fallback;
 
+    private Vector2[] DiagramControls(Vector2 start, Vector2 end)
+    {
+        var preset = TeachingDiagrams.Get(Kind);
+        if (!TeachingDiagrams.TryFrame(preset, start, end, out var frame)) return [start, end];
+        var controls = new Vector2[2 + preset.Handles.Length];
+        controls[0] = start;
+        controls[1] = end;
+        for (int i = 0; i < preset.Handles.Length; i++)
+            controls[i + 2] = frame.Map(TeachingDiagrams.HandlePosition(preset, Parameters, i));
+        return controls;
+    }
+
+    private ShapeDefinition MoveDiagramControl(int control, Vector2 start, Vector2 end, Vector2 target)
+    {
+        var preset = TeachingDiagrams.Get(Kind);
+        if (control == 0) start = target;
+        else if (control == 1) end = target;
+        if (!TeachingDiagrams.TryFrame(preset, start, end, out var frame)) return this;
+        var values = new float[4 + preset.Handles.Length * 2];
+        values[0] = start.X; values[1] = start.Y; values[2] = end.X; values[3] = end.Y;
+        for (int i = 0; i < preset.Handles.Length; i++)
+        {
+            var point = TeachingDiagrams.HandlePosition(preset, Parameters, i);
+            if (control == i + 2)
+            {
+                point = Vector2.Clamp(frame.Unmap(target), new(.06f), new(.94f));
+                var handle = preset.Handles[i];
+                if (handle.Motion == TeachingDiagrams.Motion.Horizontal) point.Y = handle.Position.Y;
+                if (handle.Motion == TeachingDiagrams.Motion.Vertical) point.X = handle.Position.X;
+                if (Kind == ShapeKind.BoxPlot)
+                {
+                    float min = i == 0 ? .06f : TeachingDiagrams.HandlePosition(preset, Parameters, i - 1).X;
+                    float max = i == preset.Handles.Length - 1 ? .94f : TeachingDiagrams.HandlePosition(preset, Parameters, i + 1).X;
+                    point.X = Math.Clamp(point.X, MathF.Min(min, max), MathF.Max(min, max));
+                }
+            }
+            values[4 + i * 2] = point.X;
+            values[5 + i * 2] = point.Y;
+        }
+        return values.AsSpan().SequenceEqual(Parameters) ? this : this with { Parameters = values };
+    }
+
     private Vector2[] NumberLineControls(Vector2 start, Vector2 end)
     {
         var delta = end - start;

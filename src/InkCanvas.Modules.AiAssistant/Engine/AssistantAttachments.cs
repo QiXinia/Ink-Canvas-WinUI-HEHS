@@ -84,4 +84,26 @@ public static class AssistantAttachments
         using var reader = new StreamReader(path, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
         return await reader.ReadToEndAsync(token);
     }
+
+    internal static async Task<(uint PageCount, byte[] Image)> ReadPdfPageAsync(string path, int? pageNumber, CancellationToken token)
+    {
+        var file = await Windows.Storage.StorageFile.GetFileFromPathAsync(path).AsTask(token);
+        var pdf = await Windows.Data.Pdf.PdfDocument.LoadFromFileAsync(file).AsTask(token);
+        if (pageNumber is not { } number) return (pdf.PageCount, null);
+        if (number < 1 || (uint)number > pdf.PageCount) throw new ArgumentOutOfRangeException(nameof(pageNumber), "PDF 中没有该页。");
+        using var page = pdf.GetPage((uint)number - 1);
+        double scale = Math.Min(2, 1440 / Math.Max(1, Math.Max(page.Size.Width, page.Size.Height)));
+        using var stream = new InMemoryRandomAccessStream();
+        await page.RenderToStreamAsync(stream, new Windows.Data.Pdf.PdfPageRenderOptions
+        {
+            DestinationWidth = Math.Max(1, (uint)(page.Size.Width * scale)),
+            DestinationHeight = Math.Max(1, (uint)(page.Size.Height * scale)),
+            BitmapEncoderId = BitmapEncoder.PngEncoderId,
+        }).AsTask(token);
+        using var reader = new DataReader(stream.GetInputStreamAt(0));
+        await reader.LoadAsync((uint)stream.Size).AsTask(token);
+        var bytes = new byte[checked((int)stream.Size)];
+        reader.ReadBytes(bytes);
+        return (pdf.PageCount, bytes);
+    }
 }

@@ -92,6 +92,11 @@ internal sealed class MathFormulaEditor : UserControl
     public void EnterKey(string key)
     {
         FocusInput();
+        if (key == FormulaKeyboard.ConfirmKey)
+        {
+            Submitted?.Invoke();
+            return;
+        }
         if (_fallback is not null)
         {
             if (key == "⇥")
@@ -144,8 +149,8 @@ internal sealed class MathFormulaEditor : UserControl
         string markup = fragment.Length > 1 ? TryCreateMarkup(fragment) : null;
         if (markup is null)
         {
-            selection.SetText(TextSetOptions.None, fragment);
-            selection.Collapse(false);
+            // TypeText opens the native math zone when the editor starts empty.
+            selection.TypeText(fragment);
             _reading = true;
             return;
         }

@@ -7,7 +7,7 @@ namespace InkCanvas.Features.Ppt;
 /// <summary>Late-bound PowerPoint/WPS COM adapter. Construct and use on one WinUI STA thread.</summary>
 /// <remarks>COM events request a refresh on the owning dispatcher. Periodic polling remains
 /// available for hosts without events. Snapshots contain only managed data.</remarks>
-public sealed class PptInteropService : IDisposable
+public sealed partial class PptInteropService : IDisposable
 {
     [DllImport("ole32.dll", CharSet = CharSet.Unicode, PreserveSig = true)]
     private static extern int CLSIDFromProgID(string progId, out Guid clsid);
