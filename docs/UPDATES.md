@@ -1,12 +1,12 @@
 # 更新
 
-Ink Canvas 从 `QiXinia/Ink-Canvas-WinUI-HEHS` 的 GitHub Releases 获取公开稳定版列表。更新服务不需要 GitHub 登录凭据。列表排除草稿版和预发行版，并选择名称包含 InkCanvas、WinUI、x64 的便携 ZIP。
+Ink Canvas 从 `QiXinia/Ink-Canvas-WinUI-HEHS` 的 GitHub Releases 获取公开稳定版列表。更新服务不需要 GitHub 登录凭据。列表排除草稿版和预发行版，按当前进程架构选择 x64 或 ARM64 附件。MSI 安装版选择 MSI，便携版选择 ZIP。
 
 ## 下载验证
 
 更新确认、版本列表及检查结果采用独立 WinUI 3 窗口。版本说明通过 Markdig 解析后由共用的原生控件渲染，支持标题、强调、嵌套与任务列表、引用、代码、链接、表格和图片。当前版本及旧版本在列表中显示说明并禁用更新操作。说明保持完整，可滚动与选择文本，浅深色主题随窗口设置应用。链接点击交给系统浏览器，支持 HTTP、HTTPS 和邮件地址。
 
-更新包必须带有 GitHub Release 提供的 SHA256 digest，或同一 Release 中 `SHA256SUMS.txt` 对应文件名的校验值。下载过程中同时检查发布的文件大小，只有长度与 SHA256 均匹配时才会将 `.partial` 文件移为可安装 ZIP。API、下载内容、超时和校验失败会继续尝试下一个 HTTPS 来源。传输每获得 64 KiB 数据才续期二十秒的进度超时，避免持续返回少量数据的慢连接阻塞切源。
+更新包通过 GitHub Release 的 SHA256 digest 或该架构的校验清单验证。x64 使用 `SHA256SUMS.txt`，ARM64 使用 `SHA256SUMS-win-arm64.txt`。下载过程中同时检查发布的文件大小，只有长度与 SHA256 均匹配时才会将 `.partial` 文件移为正式安装包。API、下载内容、超时和校验失败会继续尝试下一个 HTTPS 来源。传输每获得 64 KiB 数据才续期二十秒的进度超时，避免持续返回少量数据的慢连接阻塞切源。
 
 主程序更新、插件仓库列表、校验清单和安装包共用每批 3 个源的并发检测。第一批同时探测 GitHub 官方源及下列前两个镜像，全部失败后再探测后三个镜像。版本列表和校验清单采用最先完成内容校验的响应。下载采用最先返回成功响应且大小符合发布信息的源，并复用该连接传输文件。选定后取消其余探测，释放未使用的响应。下载中断或 SHA256 校验失败时，继续尝试该批剩余源，再切换下一批。
 
@@ -20,7 +20,7 @@ Ink Canvas 从 `QiXinia/Ink-Canvas-WinUI-HEHS` 的 GitHub Releases 获取公开�
 
 例如 `https://ghfile.geekertao.top/https://github.com/QiXinia/Ink-Canvas-WinUI-HEHS/releases/download/v3.7.1/SHA256SUMS.txt`。原 `gh-proxy.org`、`ghfast.top` 已移出默认源。
 
-匿名 GitHub API 被限流或全部 API 镜像不可用时，更新器继续读取公开 Releases 页面及其附件清单。若镜像仅支持附件下载，再通过官方最新稳定版 `releases/latest/download/SHA256SUMS.txt` 提取便携包文件名、版本号与 SHA256，此时版本列表只显示获取到的最新稳定版。页面链接限制为同一 GitHub 仓库，排除预发行版。下载始终核对完整 SHA256。
+匿名 GitHub API 被限流或全部 API 镜像不可用时，更新器继续读取公开 Releases 页面及其附件清单。若镜像仅支持附件下载，再通过最新稳定版的架构校验清单提取安装包文件名、版本号与 SHA256，此时版本列表只显示获取到的最新稳定版。页面链接限制为同一 GitHub 仓库，排除预发行版。下载始终核对完整 SHA256。
 
 连接与读取停滞会记录明确的中文超时原因，并继续切换下一源。读取额外采用计时等待，即使底层网络流未及时响应取消标志，也会结束该次尝试。用户主动取消或程序退出时终止重试。失败详情写入 Ink Canvas 应用日志。
 

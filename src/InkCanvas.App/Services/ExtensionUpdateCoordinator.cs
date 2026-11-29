@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Runtime.InteropServices;
 using InkCanvas.Core.Update;
 using InkCanvas.Core.Versioning;
 using InkCanvas.Extensions;
@@ -40,7 +41,8 @@ public sealed partial class ExtensionUpdateCoordinator : IDisposable
         {
             if (File.Exists(_catalogPath)) Catalog = (JsonSerializer.Deserialize<ExtensionRelease[]>(File.ReadAllText(_catalogPath)) ?? Array.Empty<ExtensionRelease>())
                 .Where(item => item?.Asset is not null && ExtensionFeed.Known.TryGetValue(item.Id ?? "", out var metadata)
-                    && metadata.Kind == item.Kind && Version.TryParse(item.Version, out _) && ExtensionFeed.Trusted(item.Asset.Url, _update.Repository)).ToArray();
+                    && metadata.Kind == item.Kind && Version.TryParse(item.Version, out _) && ExtensionFeed.Trusted(item.Asset.Url, _update.Repository)
+                    && IsCompatible(item)).ToArray();
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException) { }
     }
@@ -53,10 +55,14 @@ public sealed partial class ExtensionUpdateCoordinator : IDisposable
     public bool FailedInstall(string id) => _services.ExtensionInstalls.Results.Any(item => item.Id == id && !item.Success);
     public string UnavailableReason(ExtensionRelease release)
     {
+        if (!IsCompatible(release)) return "该扩展与当前 Windows 或 Ink Canvas 的架构不匹配。";
         if (release.Kind == RepositoryExtensionKind.Module && release.HostVersion > HostVersion) return $"需要先将主程序更新至 {release.HostVersion} 或更新版本。";
         if (string.IsNullOrWhiteSpace(release.Asset.Sha256) && string.IsNullOrWhiteSpace(release.Asset.ChecksumsUrl)) return "该发布文件缺少 SHA256 校验信息。";
         return null;
     }
+
+    private static bool IsCompatible(ExtensionRelease release) => ExtensionFeed.MatchesArchitecture(release.Asset.Name,
+        release.Kind == RepositoryExtensionKind.Explorer ? RuntimeInformation.OSArchitecture : RuntimeInformation.ProcessArchitecture);
     public bool CanInstall(ExtensionRelease release) => !IsBusy && UnavailableReason(release) is null
         && (FailedInstall(release.Id) || !Pending.Any(item => item.Id == release.Id && Version.Parse(item.Version) >= Version.Parse(release.Version)))
         && (!Version.TryParse(InstalledVersion(release), out var installed) || Version.Parse(release.Version) > installed);

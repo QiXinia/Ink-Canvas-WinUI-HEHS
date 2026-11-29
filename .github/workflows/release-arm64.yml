@@ -1,0 +1,126 @@
+name: Release ARM64
+
+on:
+  workflow_dispatch:
+    inputs:
+      attach_to_draft:
+        description: Upload ARM64 assets to the existing Release draft for the selected tag
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-arm64-${{ github.ref }}
+
+jobs:
+  build-arm64:
+    runs-on: windows-11-arm
+    timeout-minutes: 45
+    outputs:
+      version: ${{ steps.release.outputs.version }}
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Check release version
+        id: release
+        shell: pwsh
+        env:
+          ATTACH_TO_DRAFT: ${{ inputs.attach_to_draft }}
+        run: |
+          [xml]$project = Get-Content src/InkCanvas.App/InkCanvas.App.csproj -Raw
+          $version = $project.SelectSingleNode('/Project/PropertyGroup/Version').InnerText
+          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Expected a three-part MSI release version.' }
+          if ($env:ATTACH_TO_DRAFT -eq 'true' -and $env:GITHUB_REF_TYPE -ne 'tag') {
+            throw 'Select the release tag to attach artifacts to its draft.'
+          }
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -cne "v$version") {
+            throw "Release tag $env:GITHUB_REF_NAME does not match application version $version."
+          }
+          "version=$version" >> $env:GITHUB_OUTPUT
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Verify native toolchain and install WiX
+        shell: pwsh
+        run: |
+          $info = dotnet --info
+          if ($LASTEXITCODE -ne 0 -or -not ($info -match '^\s*Architecture:\s+arm64\s*$')) {
+            throw 'The release build requires the native ARM64 .NET SDK.'
+          }
+          $wixDir = Join-Path $env:RUNNER_TEMP 'wix'
+          dotnet tool install wix --tool-path $wixDir --version 5.0.2
+          if ($LASTEXITCODE -ne 0) { throw 'WiX installation failed.' }
+          $wix = Join-Path $wixDir 'wix.exe'
+          foreach ($extension in @('WixToolset.UI.wixext', 'WixToolset.Netfx.wixext')) {
+            & $wix extension add -g "$extension/5.0.2"
+            if ($LASTEXITCODE -ne 0) { throw "Failed to install $extension." }
+          }
+
+      - name: Test architecture selection on ARM64
+        run: dotnet test tests/InkCanvas.Core.Tests/InkCanvas.Core.Tests.csproj -c Release -p:Platform=ARM64 --filter FullyQualifiedName~ReleaseArchitectureTests
+
+      - name: Build ZIP, MSI and extension packages
+        shell: pwsh
+        env:
+          RELEASE_VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          ./tools/package-winui-release.ps1 -Version $env:RELEASE_VERSION -Architecture arm64 `
+            -OutputDirectory (Join-Path $env:RUNNER_TEMP 'arm64-release') -WixPath (Join-Path $env:RUNNER_TEMP 'wix/wix.exe')
+
+      - name: Upload ARM64 release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: InkCanvas-${{ steps.release.outputs.version }}-win-arm64
+          path: |
+            ${{ runner.temp }}/arm64-release/*-win-arm64.zip
+            ${{ runner.temp }}/arm64-release/*-win-arm64.msi
+            ${{ runner.temp }}/arm64-release/SHA256SUMS-win-arm64.txt
+          if-no-files-found: error
+
+  attach-to-draft:
+    if: inputs.attach_to_draft
+    needs: build-arm64
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: InkCanvas-${{ needs.build-arm64.outputs.version }}-win-arm64
+          path: arm64-release
+
+      - name: Attach verified ARM64 files to the Release draft
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          $release = gh release view $tag --repo $env:GITHUB_REPOSITORY --json isDraft,assets | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or -not $release.isDraft) { throw "Create the draft Release for $tag before attaching its ARM64 packages." }
+          $files = Get-ChildItem arm64-release -File
+          $pending = foreach ($file in $files) {
+            $existing = $release.assets | Where-Object name -CEQ $file.Name
+            if (-not $existing) { $file.FullName; continue }
+            $sha = (Get-FileHash $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($existing.digest -cne "sha256:$sha") { throw "The draft already contains a different $($file.Name)." }
+          }
+          if ($pending) {
+            gh release upload $tag @pending --repo $env:GITHUB_REPOSITORY
+            if ($LASTEXITCODE -ne 0) { throw 'ARM64 asset upload failed.' }
+          }
+          $published = gh release view $tag --repo $env:GITHUB_REPOSITORY --json assets | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0) { throw 'Could not verify uploaded Release assets.' }
+          foreach ($file in $files) {
+            $actual = $published.assets | Where-Object name -CEQ $file.Name
+            $sha = (Get-FileHash $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($actual.digest -cne "sha256:$sha") { throw "Release asset verification failed for $($file.Name)." }
+          }

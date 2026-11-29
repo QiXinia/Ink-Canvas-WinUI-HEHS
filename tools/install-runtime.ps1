@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Check or install the Windows x64 runtime required by Ink Canvas.
+    Check or install the Windows .NET runtime required by Ink Canvas.
 .EXAMPLE
     .\tools\install-runtime.ps1 -CheckOnly
 .EXAMPLE
@@ -12,12 +12,13 @@
 param(
     [switch]$CheckOnly,
     [string]$RuntimeInstallerPath,
-    [string]$MsiPath
+    [string]$MsiPath,
+    [ValidateSet('x64', 'arm64')][string]$Architecture
 )
 $ErrorActionPreference = 'Stop'
 if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT -or
     [Environment]::OSVersion.Version.Build -lt 17763 -or -not [Environment]::Is64BitOperatingSystem) {
-    throw 'Ink Canvas requires 64-bit Windows 10 build 17763 or newer. Windows 11 x64 is recommended.'
+    throw 'Ink Canvas requires 64-bit Windows 10 build 17763 or newer. Windows 11 is recommended.'
 }
 
 if ($MsiPath) {
@@ -29,11 +30,25 @@ if ($RuntimeInstallerPath) {
     if ([IO.Path]::GetExtension($RuntimeInstallerPath) -ne '.exe') { throw 'RuntimeInstallerPath must point to a Microsoft .NET runtime installer.' }
 }
 
+if (-not $Architecture) {
+    if ($MsiPath -match '-win-(arm64|x64)\.msi$') { $Architecture = $Matches[1] }
+    else {
+        $appDeps = Join-Path (Split-Path -Parent $PSScriptRoot) 'InkCanvas.deps.json'
+        if (Test-Path -LiteralPath $appDeps) {
+            $target = (Get-Content -LiteralPath $appDeps -Raw | ConvertFrom-Json).runtimeTarget.name
+            if ($target -match '/win-(arm64|x64)$') { $Architecture = $Matches[1] }
+        }
+        if (-not $Architecture) { $Architecture = [Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString() }
+    }
+}
+$Architecture = $Architecture.ToLowerInvariant()
+if ($Architecture -notin @('x64', 'arm64')) { throw 'Ink Canvas requires Windows x64 or ARM64.' }
+
 function Find-Runtime {
     $runtimeRegistry = [Microsoft.Win32.RegistryKey]::OpenBaseKey(
         [Microsoft.Win32.RegistryHive]::LocalMachine, [Microsoft.Win32.RegistryView]::Registry64)
     try {
-        $runtimeKey = $runtimeRegistry.OpenSubKey('SOFTWARE\dotnet\Setup\InstalledVersions\x64')
+        $runtimeKey = $runtimeRegistry.OpenSubKey("SOFTWARE\dotnet\Setup\InstalledVersions\$Architecture")
         try { $runtimeRoot = if ($runtimeKey) { [string]$runtimeKey.GetValue('InstallLocation') } }
         finally { if ($runtimeKey) { $runtimeKey.Dispose() } }
     }
@@ -41,6 +56,9 @@ function Find-Runtime {
     if (-not $runtimeRoot) {
         $programFiles64 = if ($env:ProgramW6432) { $env:ProgramW6432 } else { $env:ProgramFiles }
         $runtimeRoot = Join-Path $programFiles64 'dotnet'
+        if ($Architecture -eq 'x64' -and [Runtime.InteropServices.RuntimeInformation]::OSArchitecture -eq 'Arm64') {
+            $runtimeRoot = Join-Path $runtimeRoot 'x64'
+        }
     }
     $runtimeHost = Join-Path $runtimeRoot 'dotnet.exe'
     if (-not (Test-Path -LiteralPath $runtimeHost)) { return }
@@ -51,7 +69,7 @@ function Find-Runtime {
 
 $installedRuntime = Find-Runtime
 if ($CheckOnly) {
-    if (-not $installedRuntime) { throw '.NET 10 x64 runtime is missing. Run this script without -CheckOnly to install it.' }
+    if (-not $installedRuntime) { throw ".NET 10 $Architecture runtime is missing. Run this script without -CheckOnly to install it." }
     Write-Output ('Runtime ready: ' + $installedRuntime)
     return
 }
@@ -69,9 +87,9 @@ if (-not $installedRuntime) {
     else {
         $runtimeWinget = Get-Command winget.exe -ErrorAction SilentlyContinue
         if (-not $runtimeWinget) {
-            throw 'WinGet is unavailable. Install Microsoft App Installer, or pass the official .NET 10 x64 installer using -RuntimeInstallerPath. https://dotnet.microsoft.com/download/dotnet/10.0'
+            throw "WinGet is unavailable. Install Microsoft App Installer, or pass the official .NET 10 $Architecture installer using -RuntimeInstallerPath. https://dotnet.microsoft.com/download/dotnet/10.0"
         }
-        & $runtimeWinget.Source install --id Microsoft.DotNet.Runtime.10 --exact --architecture x64 --source winget --accept-package-agreements --accept-source-agreements --silent --disable-interactivity
+        & $runtimeWinget.Source install --id Microsoft.DotNet.Runtime.10 --exact --architecture $Architecture --source winget --accept-package-agreements --accept-source-agreements --silent --disable-interactivity
         if ($LASTEXITCODE -ne 0) { throw ('WinGet runtime installation failed with code ' + $LASTEXITCODE) }
     }
     $installedRuntime = Find-Runtime

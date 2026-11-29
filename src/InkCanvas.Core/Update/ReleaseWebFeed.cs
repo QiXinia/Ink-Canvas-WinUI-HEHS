@@ -1,4 +1,5 @@
 using System.Net;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using InkCanvas.Core.Versioning;
@@ -30,8 +31,9 @@ public static partial class ReleaseWebFeed
         { AppVersion.TryParse(entry.Tag, out var version); return version; }).ToArray();
     }
 
-    public static ReleaseInfo ReadAssets(string html, string repository, Entry entry, bool preferMsi = false)
-        => ReleaseFeed.ParseLatest(ReadAssetsJson(html, repository, entry), preferMsi);
+    public static ReleaseInfo ReadAssets(string html, string repository, Entry entry, bool preferMsi = false,
+        Architecture architecture = Architecture.X64)
+        => ReleaseFeed.ParseLatest(ReadAssetsJson(html, repository, entry), preferMsi, architecture);
 
     public static string ReadAssetsJson(string html, string repository, Entry entry)
     {

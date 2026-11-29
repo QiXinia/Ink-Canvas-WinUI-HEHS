@@ -2,6 +2,7 @@ using InkCanvas.Core.Update;
 using InkCanvas.Core.Versioning;
 using System.Diagnostics;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 
 namespace InkCanvas.Features.Update;
@@ -11,6 +12,7 @@ public sealed partial class UpdateService : IDisposable
     public const string DefaultRepository = "QiXinia/Ink-Canvas-WinUI-HEHS";
 
     private readonly UpdateTransport _transport;
+    private static readonly Architecture PackageArchitecture = RuntimeInformation.ProcessArchitecture;
     private FileStream _lease;
     private string _leasedDirectory;
     public UpdateService(string repository = DefaultRepository, UpdateTransport transport = null, UpdateCache cache = null, bool? preferMsi = null)
@@ -60,12 +62,14 @@ public sealed partial class UpdateService : IDisposable
             catch (HttpRequestException) when (!cancellation.IsCancellationRequested)
             {
                 Core.Diagnostics.FileLog.WriteLogToFile("Update: 发布页不可用，尝试最新稳定版的校验清单。");
-                string sums = await _transport.GetTextAsync($"https://github.com/{Repository}/releases/latest/download/SHA256SUMS.txt",
-                    text => ReleaseFeed.ParseLatestChecksums(text, Repository, PreferMsi) is not null, cancellation).ConfigureAwait(false);
-                return new[] { ReleaseFeed.ParseLatestChecksums(sums, Repository, PreferMsi) };
+                string name = ReleaseFeed.ChecksumsFileName(PackageArchitecture);
+                string sums = await _transport.GetTextAsync($"https://github.com/{Repository}/releases/latest/download/{name}",
+                    text => ReleaseFeed.ParseLatestChecksums(text, Repository, PreferMsi, PackageArchitecture) is not null, cancellation).ConfigureAwait(false);
+                return new[] { ReleaseFeed.ParseLatestChecksums(sums, Repository, PreferMsi, PackageArchitecture) };
             }
         }
-        return ReleaseFeed.ParseStableList(json, PreferMsi).Where(release => (release.IsPortable || release.IsMsi) && TrustedAsset(release.InstallerUrl)).ToArray();
+        return ReleaseFeed.ParseStableList(json, PreferMsi, PackageArchitecture)
+            .Where(release => (release.IsPortable || release.IsMsi) && TrustedAsset(release.InstallerUrl)).ToArray();
     }
 
     private async Task<IReadOnlyList<ReleaseInfo>> GetWebReleasesAsync(CancellationToken token)
@@ -77,7 +81,7 @@ public sealed partial class UpdateService : IDisposable
         {
             string assets = await _transport.GetTextAsync($"https://github.com/{Repository}/releases/expanded_assets/{Uri.EscapeDataString(entry.Tag)}",
                 text => ReleaseWebFeed.IsAssetsPage(text, Repository, entry), token).ConfigureAwait(false);
-            var release = ReleaseWebFeed.ReadAssets(assets, Repository, entry, PreferMsi);
+            var release = ReleaseWebFeed.ReadAssets(assets, Repository, entry, PreferMsi, PackageArchitecture);
             if (release is not null && (release.IsPortable || release.IsMsi) && TrustedAsset(release.InstallerUrl)) releases.Add(release);
         }
         return releases;
@@ -89,8 +93,8 @@ public sealed partial class UpdateService : IDisposable
     public async Task<string> DownloadAsync(ReleaseInfo release, IProgress<double> progress = null, CancellationToken cancellation = default)
     {
         if (release is null || !(release.IsPortable || release.IsMsi) || !TrustedAsset(release.InstallerUrl)
-            || release.IsMsi != PreferMsi)
-            throw new InvalidDataException("此发行版没有适用于当前安装方式的 WinUI 3 x64 更新包。");
+            || release.IsMsi != PreferMsi || !ReleaseFeed.MatchesArchitecture(release.AssetName, PackageArchitecture))
+            throw new InvalidDataException($"此发行版没有适用于当前安装方式的 WinUI 3 {PackageArchitecture} 更新包。");
         return await DownloadAssetAsync(new(release.AssetName, release.InstallerUrl, release.InstallerSize,
             release.Sha256, release.ChecksumsUrl), progress, cancellation).ConfigureAwait(false);
     }

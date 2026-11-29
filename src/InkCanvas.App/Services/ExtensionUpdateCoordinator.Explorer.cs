@@ -1,5 +1,7 @@
 using System.Diagnostics;
 using System.IO.Compression;
+using System.Reflection.PortableExecutable;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using InkCanvas.Core.Update;
 using InkCanvas.Features.Update;
@@ -16,8 +18,8 @@ public sealed partial class ExtensionUpdateCoordinator
         {
             if (File.Exists(ExplorerState)) _explorerVersion = JsonSerializer.Deserialize<string>(File.ReadAllText(ExplorerState));
             if (!Version.TryParse(_explorerVersion, out _)) _explorerVersion = null;
-            if (!File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "InkCanvas", "ShellExtension", "InkCanvas.ShellExtension.dll")))
-                _explorerVersion = null;
+            string dll = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "InkCanvas", "ShellExtension", "InkCanvas.ShellExtension.dll");
+            if (_explorerVersion is not null && (!File.Exists(dll) || !IsNativeExplorerBinary(dll))) _explorerVersion = null;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException) { }
     }
@@ -48,6 +50,8 @@ public sealed partial class ExtensionUpdateCoordinator
             }
             if (!found.Contains("Install.ps1") || !found.Contains("InkCanvas.ShellExtension.dll") || !found.Contains("Uninstall.ps1"))
                 throw new InvalidDataException("资源管理器扩展包不完整。");
+            if (!IsNativeExplorerBinary(Path.Combine(root, "InkCanvas.ShellExtension.dll")))
+                throw new InvalidDataException("资源管理器扩展与 Windows 架构不匹配。");
             token.ThrowIfCancellationRequested();
             SetStatus("正在为当前用户安装资源管理器预览…", UpdateStage.Installing);
             var start = new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "WindowsPowerShell", "v1.0", "powershell.exe"))
@@ -63,5 +67,22 @@ public sealed partial class ExtensionUpdateCoordinator
             await File.WriteAllTextAsync(ExplorerState, JsonSerializer.Serialize(_explorerVersion));
         }
         finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+    }
+
+    private static bool IsNativeExplorerBinary(string path)
+    {
+        using var stream = File.OpenRead(path);
+        using var reader = new PEReader(stream);
+        try
+        {
+            var machine = reader.PEHeaders.CoffHeader.Machine;
+            return RuntimeInformation.OSArchitecture switch
+            {
+                Architecture.X64 => machine == Machine.Amd64,
+                Architecture.Arm64 => machine == Machine.Arm64,
+                _ => false,
+            };
+        }
+        catch (BadImageFormatException) { return false; }
     }
 }

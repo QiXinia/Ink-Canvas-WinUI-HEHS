@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 using InkCanvas.Core.Versioning;
 
@@ -36,10 +37,20 @@ public static partial class ExtensionFeed
             ["inkcanvas.shell-preview"] = ("资源管理器预览", "白板文件缩略图与资源管理器预览", RepositoryExtensionKind.Explorer),
         };
 
-    [GeneratedRegex(@"\A(?<id>[a-z0-9][a-z0-9.-]{2,63})-(?<version>[0-9]+\.[0-9]+(?:\.[0-9]+){0,2})(?:-win-x64)?\.zip\z", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"\A(?<id>[a-z0-9][a-z0-9.-]{2,63})-(?<version>[0-9]+\.[0-9]+(?:\.[0-9]+){0,2})(?:-win-(?<architecture>x64|arm64))?\.zip\z", RegexOptions.CultureInvariant)]
     private static partial Regex PackageName();
 
-    public static IReadOnlyList<ExtensionRelease> Parse(string json, string repository)
+    public static bool MatchesArchitecture(string name, Architecture architecture)
+    {
+        var match = PackageName().Match(name ?? "");
+        return match.Success && PackageArchitecture(match) == architecture;
+    }
+
+    private static Architecture PackageArchitecture(Match match) =>
+        match.Groups["architecture"].Value == "arm64" ? Architecture.Arm64 : Architecture.X64;
+
+    public static IReadOnlyList<ExtensionRelease> Parse(string json, string repository, Architecture architecture = Architecture.X64,
+        Architecture? explorerArchitecture = null)
     {
         using var document = JsonDocument.Parse(json);
         if (document.RootElement.ValueKind != JsonValueKind.Array) throw new InvalidDataException("插件版本列表无效。");
@@ -49,20 +60,24 @@ public static partial class ExtensionFeed
             if (release.ValueKind != JsonValueKind.Object || Flag(release, "draft") || Flag(release, "prerelease")
                 || !AppVersion.TryParse(Text(release, "tag_name"), out var host)
                 || !release.TryGetProperty("assets", out var assets) || assets.ValueKind != JsonValueKind.Array) continue;
-            string checksums = assets.EnumerateArray().Where(asset => Text(asset, "name") == "SHA256SUMS.txt")
-                .Select(asset => Text(asset, "browser_download_url")).FirstOrDefault();
+            var checksums = assets.EnumerateArray().Where(asset => Text(asset, "name").StartsWith("SHA256SUMS", StringComparison.OrdinalIgnoreCase))
+                .ToLookup(asset => Text(asset, "name"), asset => Text(asset, "browser_download_url"), StringComparer.OrdinalIgnoreCase);
             foreach (var asset in assets.EnumerateArray())
             {
                 string name = Text(asset, "name"), url = Text(asset, "browser_download_url");
                 var match = PackageName().Match(name);
                 if (!match.Success || !Version.TryParse(match.Groups["version"].Value, out _)
                     || !Known.TryGetValue(match.Groups["id"].Value, out var metadata) || !Trusted(url, repository)) continue;
+                var assetArchitecture = PackageArchitecture(match);
+                var requiredArchitecture = metadata.Kind == RepositoryExtensionKind.Explorer ? explorerArchitecture ?? architecture : architecture;
+                if (assetArchitecture != requiredArchitecture) continue;
+                string sums = checksums[ReleaseFeed.ChecksumsFileName(assetArchitecture)].FirstOrDefault();
                 string digest = Text(asset, "digest");
                 string hash = digest.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase) ? digest[7..] : null;
                 if (hash is not { Length: 64 } || !hash.All(Uri.IsHexDigit)) hash = null;
                 long size = asset.TryGetProperty("size", out var length) && length.ValueKind == JsonValueKind.Number && length.TryGetInt64(out long value) ? value : 0;
                 releases.Add(new(match.Groups["id"].Value, metadata.Name, metadata.Description, match.Groups["version"].Value,
-                    metadata.Kind, host, Text(release, "tag_name"), new(name, url, size, hash, Trusted(checksums, repository) ? checksums : null)));
+                    metadata.Kind, host, Text(release, "tag_name"), new(name, url, size, hash, Trusted(sums, repository) ? sums : null)));
             }
         }
         return releases.GroupBy(item => item.Id).Select(group => group.OrderByDescending(item => Version.Parse(item.Version))

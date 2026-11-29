@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Runtime.InteropServices;
 using InkCanvas.Core.Update;
 
 namespace InkCanvas.Features.Update;
@@ -14,7 +15,7 @@ public sealed partial class UpdateService
                 try { using var document = JsonDocument.Parse(content); return document.RootElement.ValueKind == JsonValueKind.Array; }
                 catch (JsonException) { return false; }
             }, token).ConfigureAwait(false);
-            return ExtensionFeed.Parse(text, Repository);
+            return ExtensionFeed.Parse(text, Repository, PackageArchitecture, RuntimeInformation.OSArchitecture);
         }
         catch (HttpRequestException) when (!token.IsCancellationRequested)
         {
@@ -27,7 +28,7 @@ public sealed partial class UpdateService
                     text => ReleaseWebFeed.IsAssetsPage(text, Repository, entry), token).ConfigureAwait(false);
                 releases.Add(ReleaseWebFeed.ReadAssetsJson(assets, Repository, entry));
             }
-            return ExtensionFeed.Parse("[" + string.Join(",", releases) + "]", Repository);
+            return ExtensionFeed.Parse("[" + string.Join(",", releases) + "]", Repository, PackageArchitecture, RuntimeInformation.OSArchitecture);
         }
     }
 }

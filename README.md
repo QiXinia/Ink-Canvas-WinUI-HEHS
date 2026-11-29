@@ -10,7 +10,7 @@
 
 项目源自 Ink Canvas Artistry 和 Ink Canvas，现于本仓库独立维护。 [Ink Canvas Artistry](https://github.com/InkCanvas/Ink-Canvas-Artistry) · [Ink Canvas](https://github.com/WXRIW/Ink-Canvas)
 
-[下载 Windows x64 版本](https://github.com/QiXinia/Ink-Canvas-WinUI-HEHS/releases/latest) · [安装说明](./docs/INSTALLATION.md) · [提交与贡献历史](https://github.com/QiXinia/Ink-Canvas-WinUI-HEHS/commits/feat/winui3-migration/)
+[下载 Windows 版本](https://github.com/QiXinia/Ink-Canvas-WinUI-HEHS/releases/latest) · [x64 与 ARM64 安装说明](./docs/INSTALLATION.md) · [提交与贡献历史](https://github.com/QiXinia/Ink-Canvas-WinUI-HEHS/commits/feat/winui3-migration/)
 
 </div>
 
@@ -19,7 +19,7 @@
 把原来的 WPF / .NET Framework 4.7.2 应用整体迁移到 **WinUI 3（Windows App SDK）**，
 界面按 Fluent 重做并完整适配触摸与动画，同时修掉了**笔锋闪烁**。
 
-- **目标框架**：`net10.0-windows10.0.26100.0`，x64，**非打包**部署（无需 MSIX、无需 VS UWP 工作负载）。
+- **目标框架**：`net10.0-windows10.0.26100.0`，x64 与 ARM64，**非打包**部署（无需 MSIX、无需 VS UWP 工作负载）。
 - **墨迹引擎重写**：WinUI 3 没有 `InkCanvas` / `System.Windows.Ink`，改用 Win2D 自绘可变宽度笔画。
 - **图形识别自研**：以托管几何拟合替换 Tablet PC `InkAnalyzer`，因此不再被锁在 x86。
 - **PPT / WPS**：COM `dynamic` 后期绑定，不再依赖 Office PIA。

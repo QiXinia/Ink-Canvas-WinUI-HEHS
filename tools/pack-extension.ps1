@@ -2,7 +2,8 @@ param(
     [Parameter(Mandatory)][string]$Project,
     [ValidateSet('Plugin','Module')][string]$Kind = 'Plugin',
     [string]$Configuration = 'Release',
-    [string]$OutputDirectory = 'artifacts\extension-packages'
+    [string]$OutputDirectory = 'artifacts\extension-packages',
+    [ValidateSet('x64', 'arm64')][string]$Architecture = 'x64'
 )
 $ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path -Parent $PSScriptRoot
@@ -20,8 +21,14 @@ $published = Join-Path $stageRoot 'published'
 $package = Join-Path $stageRoot $manifest.Id
 New-Item -ItemType Directory -Path $published,$package -Force | Out-Null
 try {
-    & dotnet publish $projectPath -c $Configuration -p:Platform=x64 -m:1 -p:BuildInParallel=false -o $published --nologo
+    $platform = if ($Architecture -eq 'arm64') { 'ARM64' } else { 'x64' }
+    & dotnet publish $projectPath -c $Configuration "-p:Platform=$platform" -m:1 -p:BuildInParallel=false -o $published --nologo
     if ($LASTEXITCODE -ne 0) { throw 'Extension publish failed.' }
+    if ($Architecture -eq 'arm64') {
+        $architectureFiles = @((Join-Path $published $manifest.EntryAssembly))
+        $architectureFiles += Get-ChildItem -LiteralPath $published -Filter 'InkCanvas*.exe' -File | Select-Object -ExpandProperty FullName
+        & (Join-Path $PSScriptRoot 'assert-pe-architecture.ps1') -Path $architectureFiles -Architecture $Architecture
+    }
     if ($Kind -eq 'Module') {
         $files = @($manifestName, $manifest.EntryAssembly, ([IO.Path]::GetFileNameWithoutExtension($manifest.EntryAssembly) + '.deps.json')) + @($manifest.PackageFiles)
         foreach ($relative in $files) {
@@ -34,7 +41,8 @@ try {
     } else {
         Get-ChildItem -LiteralPath $published | Copy-Item -Destination $package -Recurse
     }
-    $zip = Join-Path $outputRoot ($manifest.Id + '-' + $manifest.Version + '.zip')
+    $suffix = if ($Architecture -eq 'arm64') { '-win-arm64' } else { '' }
+    $zip = Join-Path $outputRoot ($manifest.Id + '-' + $manifest.Version + $suffix + '.zip')
     Compress-Archive -LiteralPath $package -DestinationPath $zip -Force
     Write-Output $zip
 } finally {

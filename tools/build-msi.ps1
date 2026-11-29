@@ -2,6 +2,7 @@ param(
     [Parameter(Mandatory)][string]$PayloadDirectory,
     [Parameter(Mandatory)][string]$Version,
     [Parameter(Mandatory)][string]$OutputDirectory,
+    [ValidateSet('x64', 'arm64')][string]$Architecture = 'x64',
     [string]$WixPath = (Join-Path $env:LOCALAPPDATA 'InkCanvas\BuildTools\wix\wix.exe')
 )
 $ErrorActionPreference = 'Stop'
@@ -9,6 +10,7 @@ $repoRoot = Split-Path -Parent $PSScriptRoot
 $payload = [IO.Path]::GetFullPath($PayloadDirectory)
 $output = [IO.Path]::GetFullPath($OutputDirectory)
 if (-not (Test-Path -LiteralPath (Join-Path $payload 'InkCanvas.exe'))) { throw 'Payload is missing InkCanvas.exe.' }
+& (Join-Path $PSScriptRoot 'assert-pe-architecture.ps1') -Path (Join-Path $payload 'InkCanvas.exe') -Architecture $Architecture
 if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw 'MSI requires a three-part version.' }
 if (-not (Test-Path -LiteralPath $WixPath)) { throw 'Install WiX 5.0.2 using the instructions in docs/INSTALLATION.md.' }
 New-Item -ItemType Directory -Path $output -Force | Out-Null
@@ -59,9 +61,11 @@ $license = Join-Path $stage 'License.rtf'
 $licenseText = [IO.File]::ReadAllText((Join-Path $repoRoot 'LICENSE'))
 $escaped = $licenseText.Replace('\', '\\').Replace('{', '\{').Replace('}', '\}').Replace("`r", '').Replace("`n", '\par ')
 [IO.File]::WriteAllText($license, '{\rtf1\ansi\deff0{\fonttbl{\f0 Segoe UI;}}\f0\fs18 ' + $escaped + '}', [Text.Encoding]::ASCII)
-$installer = Join-Path $output ('InkCanvas-WinUI3-' + $Version + '-win-x64.msi')
-& $WixPath build (Join-Path $repoRoot 'installer\InkCanvas.wxs') $generated -arch x64 -culture zh-CN `
+$Architecture = $Architecture.ToLowerInvariant()
+$installer = Join-Path $output "InkCanvas-WinUI3-$Version-win-$Architecture.msi"
+& $WixPath build (Join-Path $repoRoot 'installer\InkCanvas.wxs') $generated -arch $Architecture -culture zh-CN `
     -ext WixToolset.UI.wixext -ext WixToolset.Netfx.wixext -d ('Version=' + $Version) `
-    -d ('PayloadDir=' + $payload) -d ('InstallerDir=' + (Join-Path $repoRoot 'installer')) -d ('LicenseRtf=' + $license) -o $installer
+    -d ('PayloadDir=' + $payload) -d ('InstallerDir=' + (Join-Path $repoRoot 'installer')) -d ('LicenseRtf=' + $license) `
+    -d ('Architecture=' + $Architecture) -o $installer
 if ($LASTEXITCODE -ne 0) { throw 'MSI build failed.' }
 Write-Output $installer
