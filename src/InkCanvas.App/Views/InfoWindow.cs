@@ -1,7 +1,6 @@
 ﻿using InkCanvas.App.Services;
 using InkCanvas.Controls.Animation;
 using InkCanvas.Controls.Controls;
-using InkCanvas.Controls.Theming;
 using InkCanvas.Features.Update;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -20,11 +19,12 @@ public sealed class InfoWindow : Window
     {
         Title = title;
 
-        var body = new MarkdownView(theme) { Padding = new Thickness(24) };
+        var body = new MarkdownView(0) { Padding = new Thickness(24) };
         string version = typeof(InfoWindow).Assembly.GetName().Version?.ToString(3) ?? "3.7.3";
         body.SetMarkdown(markdown, new Uri($"https://github.com/{UpdateService.DefaultRepository}/blob/v{version}/"));
 
         var workspace = new WindowWorkspace { IsTitleBarAutoPaddingEnabled = false };
+        workspace.Resources["NavigationViewContentBackground"] = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
         workspace.AddPage("版本更新", "", () => body);
         workspace.SelectPage("版本更新");
         FinishChrome(workspace, theme, 980, 680);
@@ -32,18 +32,13 @@ public sealed class InfoWindow : Window
 
     private void FinishChrome(FrameworkElement content, int theme, int widthDip, int heightDip)
     {
-        var root = new Grid { Background = PopupBrushes.WindowSurface(theme) };
+        var root = new Grid();
         root.Children.Add(content);
         Content = root;
         WindowChrome.MakeStandard(this, widthDip, heightDip);
-        WindowFrame.Attach(this, root);
+        WindowFrame.Attach(this, root).UseMica();
         _minSize = new MinSizeHook(this, 540, 360);
         WindowChrome.ApplyTheme(this, theme);
-        root.ActualThemeChanged += (_, _) =>
-        {
-            int resolved = root.ActualTheme == ElementTheme.Dark ? 2 : 1;
-            root.Background = PopupBrushes.WindowSurface(resolved);
-        };
         root.Loaded += (_, _) =>
         {
             if (_entranceShown) return;
@@ -65,6 +60,6 @@ public sealed class InfoWindow : Window
         {
             text = "无法读取更新日志。";
         }
-        return new InfoWindow("版本更新 - Ink Canvas Artistry", text, theme);
+        return new InfoWindow("更新日志 — Ink Canvas", text, theme);
     }
 }

@@ -36,6 +36,7 @@ public interface IDocumentWorkspaceHost
     void ConfigureController(InkController controller);
     Task<BoardImageAsset> PickImageAsync(Window owner, Vector2 viewport, Matrix3x2 view, CancellationToken token) => Task.FromResult<BoardImageAsset>(null);
     Task<bool> CloseActiveDocumentAsync() => Task.FromResult(true);
+    Task<bool> CloseActiveBoardAsync() => Task.FromResult(true);
     void SavePreferences() { }
     void OfferResume(string title, string description, Func<Task> resume, Func<Task> dismiss) { }
     void Attach(IDocumentWorkspace workspace);
@@ -47,6 +48,13 @@ public interface IPdfWorkspaceService
 {
     Task OpenAsync(string path = null);
     Task ImportToBoardAsync(string path = null);
+}
+
+public interface IPdfFileService
+{
+    Task<bool> OpenAsync(string path);
+    Task<(int PageCount, byte[] Png)> PreviewAsync(string path, int page, CancellationToken token);
+    Task ExportAsync(BoardService board, string path, bool entireBoard, CancellationToken token = default);
 }
 
 public interface IPdfResumeService

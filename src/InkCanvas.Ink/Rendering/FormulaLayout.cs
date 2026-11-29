@@ -74,6 +74,16 @@ public sealed class FormulaRadicalBox : FormulaBox
     public float BarThickness { get; internal set; }
 }
 
+public sealed class FormulaFencedBox : FormulaBox
+{
+    public FormulaBox Content { get; internal set; }
+    public string Open { get; internal set; }
+    public string Close { get; internal set; }
+    public float OpenWidth { get; internal set; }
+    public float CloseWidth { get; internal set; }
+    public float ContentX { get; internal set; }
+}
+
 public sealed class FormulaTableBox : FormulaBox
 {
     public IReadOnlyList<IReadOnlyList<FormulaBox>> Rows { get; internal set; } = Array.Empty<IReadOnlyList<FormulaBox>>();
@@ -245,13 +255,13 @@ public sealed class FormulaLayout
                 case "msub":
                     return Script(Child(0), null, Child(1, 0.62f), limits: false, scale);
                 case "msubsup":
-                    return Script(Child(0), Child(1, 0.62f), Child(2, 0.62f), limits: false, scale);
+                    return Script(Child(0), Child(2, 0.62f), Child(1, 0.62f), limits: false, scale);
                 case "mover":
                     return Script(Child(0), Child(1, 0.72f), null, limits: true, scale);
                 case "munder":
                     return Script(Child(0), null, Child(1, 0.72f), limits: true, scale);
                 case "munderover":
-                    return Script(Child(0), Child(1, 0.72f), Child(2, 0.72f), limits: true, scale);
+                    return Script(Child(0), Child(2, 0.72f), Child(1, 0.72f), limits: true, scale);
                 case "msqrt":
                     return Radical(Child(0), null, scale);
                 case "mroot":
@@ -414,18 +424,17 @@ public sealed class FormulaLayout
         private FormulaRadicalBox Radical(FormulaBox radicand, FormulaBox index, float scale)
         {
             float size = _baseFontSize * scale;
-            FormulaTextMetrics sign = _measure("√", size);
-            float signWidth = MathF.Max(size * 0.55f, sign.Width * 0.7f);
+            float signWidth = size * 0.66f;
             float gap = size * 0.10f;
             float thickness = MathF.Max(1f, size * 0.05f);
             float barY = gap;
-            float barLeft = signWidth * 0.70f;
             float indexWidth = index?.Width ?? 0;
             float indexHeight = index?.Height ?? 0;
             if (index is not null && indexHeight > barY) barY = indexHeight * 0.55f;
 
-            float radicandX = MathF.Max(signWidth, indexWidth) + size * 0.06f;
-            float radicandY = barY + thickness;
+            float barLeft = MathF.Max(signWidth, indexWidth + signWidth * 0.46f);
+            float radicandX = barLeft + size * 0.10f;
+            float radicandY = barY + thickness + gap;
             float width = radicandX + radicand.Width;
             float height = radicandY + radicand.Height;
 
@@ -533,7 +542,7 @@ public sealed class FormulaLayout
                 CellGapY = gapY,
                 Width = width,
                 Height = height,
-                Baseline = rows.Count > 0 ? rowBaselines[0] : height * 0.5f,
+                Baseline = MathF.Min(height, height * 0.5f + size * 0.25f),
                 FontSize = size,
             };
         }
@@ -554,12 +563,18 @@ public sealed class FormulaLayout
             }
 
             FormulaRowBox content = Row(inner, scale);
-            float delimiterSize = MathF.Max(size, content.Height * 0.95f);
-            var parts = new List<FormulaBox>();
-            if (open.Length > 0) parts.Add(Atom(open, delimiterSize / MathF.Max(1f, _baseFontSize), isText: false));
-            parts.Add(content);
-            if (close.Length > 0) parts.Add(Atom(close, delimiterSize / MathF.Max(1f, _baseFontSize), isText: false));
-            return Row(parts, scale);
+            float delimiterSize = MathF.Max(size, MathF.Min(size * 1.45f, content.Height * 0.75f));
+            float openWidth = open.Length == 0 ? 0 : _measure(open, delimiterSize).Width;
+            float closeWidth = close.Length == 0 ? 0 : _measure(close, delimiterSize).Width;
+            float gap = size * 0.08f;
+            float contentX = openWidth > 0 ? openWidth + gap : 0;
+            return new FormulaFencedBox
+            {
+                Content = content, ContentX = contentX,
+                Open = open, Close = close, OpenWidth = openWidth, CloseWidth = closeWidth,
+                Width = contentX + content.Width + (closeWidth > 0 ? gap + closeWidth : 0),
+                Height = content.Height, Baseline = content.Baseline, FontSize = delimiterSize,
+            };
         }
     }
 }

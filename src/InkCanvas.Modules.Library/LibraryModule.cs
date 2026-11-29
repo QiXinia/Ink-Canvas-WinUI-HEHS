@@ -18,7 +18,7 @@ public sealed class LibraryModule : IApplicationModule
 
 internal sealed partial class LibraryService(IBoardLibraryHost host) : IBoardLibraryService, IDisposable
 {
-    private readonly LibraryStore _store = new(host.DataDirectory);
+    private readonly LibraryStore _store = new(host);
     public void Relocate(string previous, string path) => _ = RelocateAsync(previous, path);
     private async Task RelocateAsync(string previous, string path)
     {

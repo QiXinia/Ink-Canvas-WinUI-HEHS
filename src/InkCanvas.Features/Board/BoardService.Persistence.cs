@@ -275,7 +275,13 @@ public sealed partial class BoardService
             }).ToArray();
         return () =>
         {
-            if (entireBoard) ApplyBoard(imported);
+            if (entireBoard)
+            {
+                if (SideBoard is { } side) side.ApplyBoard([PreparePage(new(), imported[0].Paper)]);
+                ApplyBoard(imported);
+                ArchiveMetadata = null;
+                ReplaceExtensions(null);
+            }
             else
             {
                 int index = _pages.IndexOf(target);

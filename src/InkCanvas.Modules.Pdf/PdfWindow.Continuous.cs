@@ -257,7 +257,7 @@ public sealed partial class PdfWindow
 
     private void QueuePageRendering()
     {
-        if (_closed || _organizerOpen || !_idleResources.IsActive || !_viewHasLayout || _previewQueued || _renderPending) return;
+        if (_closed || _renderingSuspendedForOperation || _organizerOpen || !_idleResources.IsActive || !_viewHasLayout || _previewQueued || _renderPending) return;
         _previewQueued = true;
         DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
         {
@@ -268,7 +268,7 @@ public sealed partial class PdfWindow
 
     private async Task RenderPageAsync()
     {
-        if (_closed || _organizerOpen || !_idleResources.IsActive || !_viewHasLayout || _renderPending) return;
+        if (_closed || _renderingSuspendedForOperation || _organizerOpen || !_idleResources.IsActive || !_viewHasLayout || _renderPending) return;
         var cancellation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         _renderCancellation = cancellation;
         _renderPending = true;
@@ -313,7 +313,8 @@ public sealed partial class PdfWindow
         {
             if (ReferenceEquals(_renderCancellation, cancellation)) { _renderPending = false; _renderCancellation = null; }
             cancellation.Dispose();
-            if (!failed && !_closed && _idleResources.IsActive && PreviewRequests().Any(item => !PreviewReady(item))) QueuePageRendering();
+            if (!failed && !_closed && !_renderingSuspendedForOperation && _idleResources.IsActive
+                && PreviewRequests().Any(item => !PreviewReady(item))) QueuePageRendering();
         }
     }
 
@@ -387,7 +388,7 @@ public sealed partial class PdfWindow
 
     private void DrawPage(CanvasControl sender, CanvasDrawEventArgs args)
     {
-        if (_closed || _idleResources.IsReleased || Controller is null) return;
+        if (_closed || _renderingSuspendedForOperation || _idleResources.IsReleased || Controller is null) return;
         DrawDocument(args.DrawingSession, DocumentView, new(0, 0, ViewportSize.X, ViewportSize.Y), Matrix3x2.Identity, includeActiveInk: false);
         _handoverPaperReady = true;
         CompleteNavigationHandover();

@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using InkCanvas.Host.Contracts;
 using InkCanvas.Platform.Interop;
 using InkCanvas.Platform.System;
 
@@ -19,8 +20,9 @@ internal static class ImageFilePicker
     public static Task<string> PickAsync(ScreenRect workArea, IReadOnlyList<string> extensions, string title, string filterName, CancellationToken token)
         => StartPicker(workArea, extensions, title, filterName, token);
 
-    public static Task<string> SaveArchiveAsync(Windows.Graphics.RectInt32 workArea, string directory, string name, CancellationToken token = default)
-        => StartPicker(new(workArea.X, workArea.Y, workArea.Width, workArea.Height), new[] { ".icink" }, "保存 Ink Canvas 存档", "Ink Canvas 存档", token, directory, name, save: true);
+    public static Task<string> SaveArchiveAsync(Windows.Graphics.RectInt32 workArea, string directory, string name,
+        IReadOnlyList<BoardFileType> fileTypes, CancellationToken token = default)
+        => StartPicker(new(workArea.X, workArea.Y, workArea.Width, workArea.Height), [], "保存 Ink Canvas 存档", "", token, directory, name, saveTypes: fileTypes);
 
     public static Task<string> PickFolderAsync(Windows.Graphics.RectInt32 workArea, string directory, CancellationToken token = default)
         => StartPicker(new(workArea.X, workArea.Y, workArea.Width, workArea.Height), Array.Empty<string>(), "选择存档目录", "", token, directory, folder: true);
@@ -29,11 +31,11 @@ internal static class ImageFilePicker
         => StartPicker(new(workArea.X, workArea.Y, workArea.Width, workArea.Height), extensions, "打开 Ink Canvas 存档", "画板与导入文件", token, directory);
 
     private static Task<string> StartPicker(ScreenRect workArea, IReadOnlyList<string> extensions, string title, string filterName,
-        CancellationToken token, string directory = null, string name = null, bool save = false, bool folder = false)
+        CancellationToken token, string directory = null, string name = null, bool folder = false, IReadOnlyList<BoardFileType> saveTypes = null)
     {
         if (Interlocked.CompareExchange(ref _active, 1, 0) != 0) return Task.FromResult<string>(null);
         var completion = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var thread = new Thread(() => Run(workArea, extensions, title, filterName, token, completion, directory, name, save, folder)) { IsBackground = true, Name = "InkCanvas file picker" };
+        var thread = new Thread(() => Run(workArea, extensions, title, filterName, token, completion, directory, name, folder, saveTypes)) { IsBackground = true, Name = "InkCanvas file picker" };
         thread.SetApartmentState(ApartmentState.STA);
         try { thread.Start(); }
         catch (Exception ex) { Interlocked.Exchange(ref _active, 0); completion.TrySetException(ex); }
@@ -56,8 +58,9 @@ internal static class ImageFilePicker
     }
 
     private static void Run(ScreenRect work, IReadOnlyList<string> extensions, string title, string filterName, CancellationToken token,
-        TaskCompletionSource<string> completion, string directory, string name, bool save, bool folder)
+        TaskCompletionSource<string> completion, string directory, string name, bool folder, IReadOnlyList<BoardFileType> saveTypes)
     {
+        bool save = saveTypes is not null;
         IntPtr owner = IntPtr.Zero;
         IFileDialog dialog = null;
         string path = null;
@@ -94,13 +97,24 @@ internal static class ImageFilePicker
             dialog.SetOptions(options | 0x40 /* FORCEFILESYSTEM */ | (save ? 0x2u /* OVERWRITEPROMPT */ : folder ? 0 : 0x1000u /* FILEMUSTEXIST */)
                 | (folder ? 0x20u /* PICKFOLDERS */ : 0) | 0x800 /* PATHMUSTEXIST */ | 0x8 /* NOCHANGEDIR */);
             dialog.SetTitle(title);
-            if (!folder) dialog.SetFileTypes(1, new[] { new FilterSpec { Name = filterName, Pattern = string.Join(';', extensions.Select(extension => "*" + extension)) } });
-            if (save) { dialog.SetFileName(Path.GetFileNameWithoutExtension(name)); dialog.SetDefaultExtension("icink"); }
+            if (save)
+            {
+                var filters = saveTypes.Select(type => new FilterSpec { Name = type.DisplayName, Pattern = "*" + type.Extension }).ToArray();
+                dialog.SetFileTypes((uint)filters.Length, filters);
+                dialog.SetFileName(Path.GetFileNameWithoutExtension(name));
+            }
+            else if (!folder)
+                dialog.SetFileTypes(1, [new FilterSpec { Name = filterName, Pattern = string.Join(';', extensions.Select(extension => "*" + extension)) }]);
             bool video = filterName == "视频文件";
             var clientId = new Guid(directory is not null
                 ? "71ED3AE4-9253-4CBC-8925-CDE0744013E1"
                 : video ? "B21DB3DB-7994-4752-9124-132F0A3B659B" : "0C64EAE6-C610-4F23-974F-290DD5B6F12D");
             dialog.SetClientGuid(ref clientId);
+            if (save)
+            {
+                dialog.SetFileTypeIndex(1);
+                dialog.SetDefaultExtension(saveTypes[0].Extension.TrimStart('.'));
+            }
             string pictures = directory ?? Environment.GetFolderPath(video ? Environment.SpecialFolder.MyVideos : Environment.SpecialFolder.MyPictures);
             if (save) Directory.CreateDirectory(pictures);
             if (Directory.Exists(pictures))

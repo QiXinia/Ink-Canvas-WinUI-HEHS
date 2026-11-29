@@ -77,7 +77,7 @@ public sealed partial class AssistantWindow
         var row = new Grid(); row.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) }); row.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         var buttons = new StackPanel { Orientation = Orientation.Horizontal };
         var add = IconButton("添加图片或文件", Symbol.Attach); add.Click += async (_, _) => await PickAttachmentsAsync();
-        var capture = IconButton("添加当前画布", Symbol.Camera); capture.Click += (_, _) => CaptureRequested?.Invoke();
+        var capture = IconButton("引用当前工作区", Symbol.Link); capture.Click += (_, _) => CaptureRequested?.Invoke();
         _attachmentButtons.Add(add); _attachmentButtons.Add(capture);
         var reason = IconButton("思考设置", Symbol.Emoji2);
         reason.Content = new FontIcon { Glyph = Glyphs.Hint, FontFamily = IconFontStyle.Font, FontSize = 20 };

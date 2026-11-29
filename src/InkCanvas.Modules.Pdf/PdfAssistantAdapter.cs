@@ -1,3 +1,4 @@
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using InkCanvas.Core.Ink;
 using InkCanvas.Extensibility;
@@ -7,6 +8,8 @@ namespace InkCanvas.Modules.Pdf;
 
 internal sealed partial class PdfWorkspaceService
 {
+    private static readonly JsonSerializerOptions AssistantJson = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+
     internal void RegisterAssistant(IModuleContext context)
     {
         const string owner = "inkcanvas.pdf";
@@ -20,13 +23,20 @@ internal sealed partial class PdfWorkspaceService
             bool opened = await OpenCoreAsync(args.TryGetProperty("path", out var path) ? path.GetString() : null, token, reportFailure: false);
             return opened && _window is { } window ? new(window.AssistantState()) : new("PDF 打开已取消。") { IsError = true };
         });
-        AssistantPlugin.Tool(context, new("pdf_read", "读取当前 PDF 的状态、指定页文字或搜索结果。page 从 1 开始，query 为全文搜索词。扫描页可用 pdf_capture 获取图像。", """
-            {"type":"object","properties":{"page":{"type":"integer","minimum":1},"query":{"type":"string"}},"additionalProperties":false}
+        AssistantPlugin.Tool(context, new("pdf_read", "读取当前 PDF 的状态、指定页文字或搜索结果。page 从 1 开始，currentPageText 读取当前页文字，query 为全文搜索词。扫描页可用 pdf_capture 获取图像。", """
+            {"type":"object","properties":{"page":{"type":"integer","minimum":1},"query":{"type":"string"},"currentPageText":{"type":"boolean"}},"additionalProperties":false}
             """) { Owner = owner, ReadOnly = true }, async (args, token) =>
         {
             var window = RequireWindow();
             if (args.TryGetProperty("query", out var query)) return new(await window.AssistantSearchAsync(query.GetString(), token));
             if (args.TryGetProperty("page", out var page)) return new(await window.AssistantReadPageAsync(page.GetInt32() - 1, token));
+            if (args.TryGetProperty("currentPageText", out var current) && current.GetBoolean())
+            {
+                int index = window.PageIndex;
+                string text = await window.AssistantReadPageAsync(index, token);
+                return new(JsonSerializer.Serialize(new { page = index + 1, text,
+                    note = string.IsNullOrWhiteSpace(text) ? "此页没有可提取的文字。若任务需要识别扫描件或图形，可用 pdf_capture。" : null }, AssistantJson));
+            }
             return new(window.AssistantState());
         });
         AssistantPlugin.Tool(context, new("pdf_navigate", "跳转当前 PDF 的指定页，page 从 1 开始。", """
@@ -39,7 +49,7 @@ internal sealed partial class PdfWorkspaceService
         });
         AssistantPlugin.Tool(context, new("pdf_capture", "获取当前 PDF 指定页的图像与墨迹批注，省略 page 使用当前页。", """
             {"type":"object","properties":{"page":{"type":"integer","minimum":1}},"additionalProperties":false}
-            """) { Owner = owner, ReadOnly = true }, async (args, token) =>
+            """) { Owner = owner, ReadOnly = true, RequiresImageInput = true }, async (args, token) =>
         {
             var window = RequireWindow(); int index = args.TryGetProperty("page", out var page) ? page.GetInt32() - 1 : window.PageIndex;
             return new("PDF 第 " + (index + 1) + " 页。", await window.AssistantCaptureAsync(index, token));

@@ -1,5 +1,6 @@
 using Markdig;
 using Markdig.Extensions.EmphasisExtras;
+using Markdig.Extensions.Mathematics;
 using Markdig.Extensions.Tables;
 using Markdig.Extensions.TaskLists;
 using Markdig.Syntax;
@@ -23,17 +24,36 @@ public sealed class MarkdownView : StackPanel
     private static readonly MarkdownPipeline Pipeline = new MarkdownPipelineBuilder()
         .UsePipeTables().UseTaskLists().UseEmphasisExtras(EmphasisExtraOptions.Strikethrough)
         .UseAutoLinks().DisableHtml().Build();
+    private static readonly MarkdownPipeline MathPipeline = CreateMathPipeline();
     private static readonly FontFamily CodeFont = new("Consolas");
     private readonly SolidColorBrush _foreground = new(), _muted = new(), _border = new(), _codeBackground = new();
     private Uri _baseUri;
+    private readonly bool _renderMath;
+    private readonly Func<string, FrameworkElement> _renderMermaid;
+    private MarkdownBlock[] _previousBlocks = [];
+    private string _previousMarkdown = "";
+    private bool _hasReferences;
 
-    public MarkdownView(int theme)
+    public MarkdownView(int theme) : this(theme, false) { }
+
+    public MarkdownView(int theme, bool renderMath, Func<string, FrameworkElement> renderMermaid = null)
     {
+        _renderMath = renderMath;
+        _renderMermaid = renderMermaid;
         Spacing = 12;
         RequestedTheme = theme switch { 1 => ElementTheme.Light, 2 => ElementTheme.Dark, _ => ElementTheme.Default };
         ActualThemeChanged += (_, _) => ApplyTheme();
         Loaded += (_, _) => ApplyTheme();
         ApplyTheme();
+    }
+
+    private static MarkdownPipeline CreateMathPipeline()
+    {
+        var builder = new MarkdownPipelineBuilder().UsePipeTables().UseTaskLists()
+            .UseEmphasisExtras(EmphasisExtraOptions.Strikethrough).UseAutoLinks().DisableHtml();
+        builder.BlockParsers.Insert(0, new MathBlockParser());
+        builder.InlineParsers.Insert(0, new MarkdownLatexParser());
+        return builder.Build();
     }
 
     private void ApplyTheme()
@@ -49,8 +69,35 @@ public sealed class MarkdownView : StackPanel
     {
         Children.Clear();
         _baseUri = baseUri;
-        foreach (var block in Markdown.Parse(markdown ?? "", Pipeline)) Children.Add(RenderBlock(block));
+        _previousBlocks = [];
+        UpdateMarkdown(markdown);
     }
+
+    public void UpdateMarkdown(string markdown)
+    {
+        markdown ??= "";
+        var document = Markdown.Parse(markdown, _renderMath ? MathPipeline : Pipeline);
+        var blocks = document.Where(block => block is not LinkReferenceDefinitionGroup).ToArray();
+        bool hasReferences = blocks.Length != document.Count;
+        int same = 0;
+        if (!_hasReferences && !hasReferences)
+        {
+            while (same < _previousBlocks.Length && same < blocks.Length && SameSource(_previousBlocks[same], _previousMarkdown, blocks[same], markdown))
+                same++;
+        }
+        while (Children.Count > same) Children.RemoveAt(Children.Count - 1);
+        foreach (var block in blocks.Skip(same)) Children.Add(RenderBlock(block));
+        _previousBlocks = blocks;
+        _previousMarkdown = markdown;
+        _hasReferences = hasReferences;
+    }
+
+    private static bool SameSource(MarkdownBlock previous, string previousSource, MarkdownBlock next, string nextSource)
+        => previous.GetType() == next.GetType()
+            && (previous is not FencedCodeBlock oldFence || next is FencedCodeBlock newFence && oldFence.ClosingFencedCharCount == newFence.ClosingFencedCharCount)
+            && previous.Span.Start >= 0 && previous.Span.End < previousSource.Length
+            && next.Span.Start >= 0 && next.Span.End < nextSource.Length
+            && previousSource.AsSpan(previous.Span.Start, previous.Span.Length).SequenceEqual(nextSource.AsSpan(next.Span.Start, next.Span.Length));
 
     private UIElement RenderBlock(MarkdownBlock block)
     {
@@ -69,7 +116,14 @@ public sealed class MarkdownView : StackPanel
                 return title;
             case ParagraphBlock paragraph:
                 if (paragraph.Inline?.FirstChild is LinkInline { IsImage: true, NextSibling: null } image) return Image(image);
+                if (paragraph.Inline?.FirstChild is MathInline { DelimiterCount: 2, NextSibling: null } display)
+                    return Formula(display.Content.ToString());
                 return Text(paragraph.Inline);
+            case MathBlock { ClosingFencedCharCount: > 0 } math:
+                return Formula(math.Lines.ToString());
+            case FencedCodeBlock { ClosingFencedCharCount: > 0 } diagram when _renderMermaid is not null
+                && string.Equals(diagram.Info, "mermaid", StringComparison.OrdinalIgnoreCase):
+                return _renderMermaid(diagram.Lines.ToString());
             case CodeBlock code:
                 return new Border
                 {
@@ -99,6 +153,14 @@ public sealed class MarkdownView : StackPanel
         }
     }
 
+    private ScrollViewer Formula(string latex) => new()
+    {
+        HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+        VerticalScrollMode = ScrollMode.Disabled,
+        VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
+        Content = new MarkdownFormula(latex, display: true, ActualTheme, XamlRoot?.RasterizationScale ?? 1),
+    };
+
     private StackPanel Blocks(ContainerBlock container)
     {
         var panel = new StackPanel { Spacing = 10 };
@@ -110,13 +172,14 @@ public sealed class MarkdownView : StackPanel
     {
         var text = new RichTextBlock { FontSize = 14, Foreground = _foreground, TextWrapping = TextWrapping.Wrap,
             IsTextSelectionEnabled = true, LineHeight = 22 };
+        if (_renderMath) text.LineStackingStrategy = LineStackingStrategy.MaxHeight;
         var paragraph = new Paragraph();
         AddInlines(paragraph.Inlines, content);
         text.Blocks.Add(paragraph);
         return text;
     }
 
-    private void AddInlines(InlineCollection output, ContainerInline content)
+    private void AddInlines(InlineCollection output, ContainerInline content, bool allowRichMath = true)
     {
         if (content is null) return;
         foreach (var inline in content)
@@ -129,6 +192,16 @@ public sealed class MarkdownView : StackPanel
                 case CodeInline code:
                     output.Add(new Run { Text = code.Content, FontFamily = CodeFont });
                     break;
+                case MathInline math:
+                    string latex = math.Content.ToString();
+                    if (!allowRichMath) output.Add(new Run { Text = latex });
+                    else
+                    {
+                        if (math.DelimiterCount == 2) output.Add(new LineBreak());
+                        output.Add(new InlineUIContainer { Child = new MarkdownFormula(latex, display: false, ActualTheme, XamlRoot?.RasterizationScale ?? 1) });
+                        if (math.DelimiterCount == 2) output.Add(new LineBreak());
+                    }
+                    break;
                 case LineBreakInline line:
                     output.Add(line.IsHard ? new LineBreak() : new Run { Text = " " });
                     break;
@@ -137,13 +210,13 @@ public sealed class MarkdownView : StackPanel
                     if (emphasis.DelimiterChar == '~') span.TextDecorations = TextDecorations.Strikethrough;
                     else if (emphasis.DelimiterCount >= 2) span.FontWeight = Microsoft.UI.Text.FontWeights.Bold;
                     else span.FontStyle = FontStyle.Italic;
-                    AddInlines(span.Inlines, emphasis);
+                    AddInlines(span.Inlines, emphasis, allowRichMath);
                     output.Add(span);
                     break;
                 case LinkInline link:
                     var target = LinkTarget(link.Url);
                     Span label = target is null || link.IsImage ? new Span() : new Hyperlink { NavigateUri = target };
-                    AddInlines(label.Inlines, link);
+                    AddInlines(label.Inlines, link, allowRichMath: false);
                     if (!string.IsNullOrWhiteSpace(link.Title)) ToolTipService.SetToolTip(label, link.Title);
                     output.Add(label);
                     break;
@@ -164,7 +237,7 @@ public sealed class MarkdownView : StackPanel
                     output.Add(new Run { Text = task.Checked ? "☑ " : "☐ " });
                     break;
                 case ContainerInline container:
-                    AddInlines(output, container);
+                    AddInlines(output, container, allowRichMath);
                     break;
             }
         }

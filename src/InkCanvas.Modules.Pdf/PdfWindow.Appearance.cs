@@ -16,7 +16,6 @@ public sealed partial class PdfWindow
 
     private void ConfigureAppearance()
     {
-        _root.RequestedTheme = _host.Settings.Appearance.Theme switch { 1 => ElementTheme.Light, 2 => ElementTheme.Dark, _ => ElementTheme.Default };
         _root.ActualThemeChanged += AppearanceThemeChanged;
         _uiSettings.AdvancedEffectsEnabledChanged += TransparencyChanged;
         _uiSettings.ColorValuesChanged += SystemColorsChanged;
@@ -40,7 +39,6 @@ public sealed partial class PdfWindow
         _root.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
         if (Content is WindowFrame frame)
         {
-            frame.RequestedTheme = _root.RequestedTheme;
             frame.Background = new SolidColorBrush(material ? Microsoft.UI.Colors.Transparent : color);
             frame.Header.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
         }

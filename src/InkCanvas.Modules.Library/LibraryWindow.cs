@@ -33,6 +33,8 @@ internal sealed partial class LibraryWindow : Window
     private readonly Image _preview = new() { Stretch = Stretch.Uniform };
     private readonly TextBlock _pageText = new() { VerticalAlignment = VerticalAlignment.Center, Text = "页面预览" };
     private readonly TextBox _name = new() { Header = "文稿名称", MinWidth = 0 };
+    private readonly ComboBox _format = new() { Header = "文件格式", MinWidth = 0, MinHeight = 44,
+        DisplayMemberPath = nameof(BoardFileType.DisplayName), HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly Button _action = new() { MinWidth = 96, MinHeight = 44 };
     private readonly ProgressRing _busy = new() { Width = 20, Height = 20 };
     private readonly DispatcherTimer _debounce = new() { Interval = TimeSpan.FromMilliseconds(250) };
@@ -53,7 +55,15 @@ internal sealed partial class LibraryWindow : Window
         _host = host; Mode = mode; _extensions = extensions;
         _store = store;
         Title = mode == LibraryMode.Save ? "保存到文稿库" : "文稿库";
-        _name.Text = System.IO.Path.GetFileNameWithoutExtension(suggestedName ?? "白板");
+        _name.Text = _store.NameWithoutFileType(suggestedName ?? "白板");
+        if (mode == LibraryMode.Save)
+        {
+            var types = host.BoardFileTypes;
+            _format.ItemsSource = types;
+            _format.SelectedIndex = 0;
+            _format.IsEnabled = types.Count > 1;
+            AutomationProperties.SetName(_format, "文件格式");
+        }
         _action.Content = mode == LibraryMode.Save ? "保存文稿" : "打开文稿";
         _action.IsEnabled = false;
         Build();
@@ -106,7 +116,7 @@ internal sealed partial class LibraryWindow : Window
         try
         {
             var selected = _category == "收藏" ? _store.State.Favorites : _category == "最近使用" ? _store.State.Recent : null;
-            var entries = await LibraryStore.ListAsync(_folder, selected?.ToArray(), _search.Text, _recursive.IsOn, request.Token);
+            var entries = await _store.ListAsync(_folder, selected?.ToArray(), _search.Text, _recursive.IsOn, request.Token, _extensions);
             if (request.IsCancellationRequested || _closed) return;
             IEnumerable<LibraryEntry> ordered = _sort.SelectedIndex switch
             {
@@ -177,7 +187,8 @@ internal sealed partial class LibraryWindow : Window
             var bitmap = await BitmapAsync(result.Png);
             if (request.IsCancellationRequested || _closed) return;
             _preview.Source = bitmap;
-            var metadata = await InkCanvas.Features.Board.BoardService.ReadArchiveMetadataAsync(entry.Path, request.Token);
+            var metadata = entry.FileType == BoardFileType.Native
+                ? await InkCanvas.Features.Board.BoardService.ReadArchiveMetadataAsync(entry.Path, request.Token) : null;
             if (request.IsCancellationRequested || _closed) return;
             _description.Text = metadata?.Description ?? "";
             _description.Visibility = string.IsNullOrWhiteSpace(_description.Text) ? Visibility.Collapsed : Visibility.Visible;
@@ -199,19 +210,23 @@ internal sealed partial class LibraryWindow : Window
     private async Task CommitAsync()
     {
         if (_committing || !_ready) return;
-        string path;
-        if (Mode == LibraryMode.Save)
-        {
-            path = LibraryStore.NamedPath(_folder, _name.Text, true);
-            if (File.Exists(path) && !await ConfirmAsync("替换现有文稿？", System.IO.Path.GetFileName(path))) return;
-        }
-        else
-        {
-            if (_files.SelectedItem is not LibraryEntry { IsFolder: false } entry) return;
-            path = entry.Path;
-        }
         _committing = true; UpdateSelection();
-        try { await CompleteAsync(path); }
+        try
+        {
+            string path;
+            if (Mode == LibraryMode.Save)
+            {
+                var type = (BoardFileType)_format.SelectedItem;
+                path = LibraryStore.NamedPath(_folder, _store.NameWithoutFileType(_name.Text.Trim()), type.Extension);
+                if (File.Exists(path) && !await ConfirmAsync("替换现有文稿？", System.IO.Path.GetFileName(path))) return;
+            }
+            else
+            {
+                if (_files.SelectedItem is not LibraryEntry { IsFolder: false } entry) return;
+                path = entry.Path;
+            }
+            if (!_closed) await CompleteAsync(path);
+        }
         finally { _committing = false; if (!_closed) UpdateSelection(); }
     }
 
@@ -228,15 +243,17 @@ internal sealed partial class LibraryWindow : Window
         string path;
         if (Mode == LibraryMode.Save)
         {
-            var picker = new FileSavePicker { SuggestedFileName = _name.Text };
-            picker.FileTypeChoices.Add("Ink Canvas 白板", new[] { ".icink" });
+            var types = _host.BoardFileTypes;
+            var selected = (BoardFileType)_format.SelectedItem;
+            var picker = new FileSavePicker { SuggestedFileName = _store.NameWithoutFileType(_name.Text.Trim()), DefaultFileExtension = selected.Extension };
+            foreach (var type in types) picker.FileTypeChoices.Add(type.DisplayName, new[] { type.Extension });
             WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(this));
             path = (await picker.PickSaveFileAsync())?.Path;
         }
         else
         {
             var picker = new FileOpenPicker();
-            foreach (string extension in _extensions ?? new[] { ".icink" }) picker.FileTypeFilter.Add(extension);
+            foreach (string extension in _extensions ?? _host.BoardFileTypes.Select(type => type.Extension).ToArray()) picker.FileTypeFilter.Add(extension);
             WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(this));
             path = (await picker.PickSingleFileAsync())?.Path;
         }
@@ -261,7 +278,7 @@ internal sealed partial class LibraryWindow : Window
     private async Task NewFolderAsync()
     {
         string name = await AskNameAsync("新建文件夹", "新文件夹"); if (name is null) return;
-        string path = LibraryStore.NamedPath(_folder, name, false);
+        string path = LibraryStore.NamedPath(_folder, name);
         if (Directory.Exists(path) || File.Exists(path)) throw new IOException("此名称已存在。");
         Directory.CreateDirectory(path); await RefreshAsync();
     }
@@ -269,9 +286,10 @@ internal sealed partial class LibraryWindow : Window
     {
         if (_files.SelectedItem is not LibraryEntry entry) return;
         string name = await AskNameAsync("重命名", entry.Name); if (name is null) return;
-        string path = LibraryStore.NamedPath(System.IO.Path.GetDirectoryName(entry.Path), name, !entry.IsFolder);
+        string path = LibraryStore.NamedPath(System.IO.Path.GetDirectoryName(entry.Path), name, entry.FileType?.Extension ?? "");
         if (path == entry.Path) return;
-        await Task.Run(() => { if (entry.IsFolder) Directory.Move(entry.Path, path); else File.Move(entry.Path, path); });
+        if (entry.IsFolder) await Task.Run(() => Directory.Move(entry.Path, path), _lifetime.Token);
+        else await _store.TransferAsync(entry, path, copy: false, _lifetime.Token);
         RelocatePaths(entry.Path, path);
         UpdateLocations();
         await RefreshAsync();
@@ -283,29 +301,13 @@ internal sealed partial class LibraryWindow : Window
         var picker = new FolderPicker(); picker.FileTypeFilter.Add("*");
         WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(this));
         var folder = await picker.PickSingleFolderAsync(); if (folder is null || _closed) return;
-        string destination = LibraryStore.NamedPath(folder.Path, entry.Name + (copy ? " 副本" : ""), true);
+        string destination = LibraryStore.NamedPath(folder.Path, entry.Name + (copy ? " 副本" : ""), entry.FileType.Extension);
         if (destination.Equals(entry.Path, StringComparison.OrdinalIgnoreCase)) return;
         _busy.IsActive = true;
         try
         {
-            if (copy)
-            {
-                string temporary = destination + "." + Guid.NewGuid().ToString("N") + ".tmp";
-                try
-                {
-                    await using (var input = new FileStream(entry.Path, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.Asynchronous | FileOptions.SequentialScan))
-                    await using (var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, FileOptions.Asynchronous))
-                    { await input.CopyToAsync(output, _lifetime.Token); await output.FlushAsync(_lifetime.Token); }
-                    _lifetime.Token.ThrowIfCancellationRequested();
-                    File.Move(temporary, destination, false);
-                }
-                finally { if (File.Exists(temporary)) File.Delete(temporary); }
-            }
-            else
-            {
-                await Task.Run(() => File.Move(entry.Path, destination, false), _lifetime.Token);
-                RelocatePaths(entry.Path, destination);
-            }
+            await _store.TransferAsync(entry, destination, copy, _lifetime.Token);
+            if (!copy) RelocatePaths(entry.Path, destination);
             _store.Remember(destination); await _store.SaveAsync();
             await RefreshAsync(); _status.Text = copy ? "已制作副本" : "已移动文稿";
         }

@@ -1369,11 +1369,7 @@ public sealed partial class ShellController : IShellActions, IDisposable
                 return;
             }
 
-            string base64 = await AssistantCapture.CapturePngBase64Async(
-                rect.X, rect.Y, rect.Width, rect.Height);
-            byte[] png = string.IsNullOrEmpty(base64)
-                ? Array.Empty<byte>()
-                : Convert.FromBase64String(base64);
+            byte[] png = await AssistantCapture.CapturePngAsync(rect.X, rect.Y, rect.Width, rect.Height);
             if (png.Length == 0)
             {
                 await NotifyAsync("聚焦贴图", "截图失败，请重试。");
@@ -1627,12 +1623,11 @@ public sealed partial class ShellController : IShellActions, IDisposable
             var target = _board is not null ? Services.Board : Services.ScreenImages;
             var owner = (Window)_board ?? _bar;
             bool entireBoard = _board is not null;
+            var page = target.Current;
             string name = Core.Settings.ArchivePolicy.FileName(Services.Settings.Archive, DateTimeOffset.Now, entireBoard ? target.PageCount : 1, entireBoard ? "整板" : "批注");
-            var library = Services.Modules.GetExport<IBoardLibraryService>();
-            string path = library is not null ? await library.PickSaveAsync(name) : await ImageFilePicker.SaveArchiveAsync(WindowChrome.GetWorkArea(owner),
-                Core.Settings.ArchivePolicy.ResolveDirectory(Services.Settings.Archive.DefaultDirectory), name);
-            if (path is null || _disposed) return;
-            await Services.Archives.SaveManualAsync(target, path, entireBoard);
+            string path = await Services.PickInkSavePathAsync(owner, name);
+            if (path is null || _disposed || DocumentActive || owner != ((Window)_board ?? _bar) || page != target.Current) return;
+            await Services.SaveInkAsync(target, path, entireBoard);
         }
         catch (Exception ex)
         {
@@ -1655,12 +1650,11 @@ public sealed partial class ShellController : IShellActions, IDisposable
             }
             var owner = (Window)_board ?? _bar;
             var store = _board is not null ? Services.Board : Services.ScreenImages;
-            var extensions = Services.InkOpenExtensions().Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-            if (Services.Modules.HasExport<IPdfWorkspaceService>()) extensions.Add(".pdf");
+            var extensions = Services.InkOpenExtensions().Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
             string path = await ImageFilePicker.OpenArchiveAsync(WindowChrome.GetWorkArea(owner),
-                Core.Settings.ArchivePolicy.ResolveDirectory(Services.Settings.Archive.DefaultDirectory), extensions.Distinct().ToArray());
+                Core.Settings.ArchivePolicy.ResolveDirectory(Services.Settings.Archive.DefaultDirectory), extensions);
             if (path is null || _disposed) return;
-            if (Path.GetExtension(path).Equals(".pdf", StringComparison.OrdinalIgnoreCase)) { await OpenPdfAsync(path); return; }
+            if (BoardFileType.Pdf.Matches(path)) { await OpenPdfAsync(path); return; }
             var page = store.Current;
             bool entireBoard = ReferenceEquals(store, Services.Board);
             var apply = await Services.PrepareInkOpenAsync(path, store, entireBoard);

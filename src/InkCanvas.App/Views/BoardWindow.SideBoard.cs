@@ -26,7 +26,7 @@ public sealed partial class BoardWindow
     {
         if (_archiveCloseApproved) return;
         args.Cancel = true;
-        ExitBoard();
+        DispatcherQueue.TryEnqueue(ExitBoard);
     }
 
     internal void HideSideBoardWindow()

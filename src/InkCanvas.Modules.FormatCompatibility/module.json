@@ -1,7 +1,7 @@
 {
   "Id": "inkcanvas.format-compatibility",
   "Name": "格式兼容",
-  "Version": "1.0.0",
+  "Version": "1.1.0",
   "ApiVersion": 1,
   "EntryAssembly": "InkCanvas.Modules.FormatCompatibility.dll",
   "EntryType": "InkCanvas.Modules.FormatCompatibility.FormatCompatibilityModule",

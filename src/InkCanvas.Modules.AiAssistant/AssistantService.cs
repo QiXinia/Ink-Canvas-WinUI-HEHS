@@ -131,7 +131,7 @@ internal sealed partial class AssistantService : IAiAssistantService, IAiConnect
         window.ConfigureModelPicker(_connections, OpenConnectionManager);
         window.Changed += MarkDirty; window.StopRequested += CancelActive; window.ConversationChanging += CancelActive;
         window.SendRequested += chat => _ = SendAsync(chat);
-        window.CaptureRequested += () => _ = CaptureAsync();
+        window.CaptureRequested += ReferenceWorkspace;
         window.RetryRequested += id =>
         {
             var chat = _workspace.Active; var turn = chat?.Turns.LastOrDefault();
@@ -182,7 +182,7 @@ internal sealed partial class AssistantService : IAiAssistantService, IAiConnect
     private void CancelActive(bool persist)
     {
         _flushActiveTurn?.Invoke(); _flushActiveTurn = null;
-        _generation++; _cancellation?.Cancel(); _cancellation = null; _executingTool = false;
+        _generation++; _cancellation?.Cancel(); _cancellation = null; _executingTool = false; _toolImagesAvailable = 0;
         if (_activeTurn is { State: "running" } turn) { turn.State = "stopped"; turn.Activity = ""; turn.Refresh(); }
         _activeTurn = null; _activeTarget = null; _window?.SetBusy(false);
         if (persist && _workspace is not null) { MarkDirty(); Flush(); }
@@ -193,35 +193,6 @@ internal sealed partial class AssistantService : IAiAssistantService, IAiConnect
         Open(); CancelActive();
         var chat = _workspace.CreateChat(); chat.Title = "课件记录";
         chat.Turns.Add(new() { Answer = text ?? "", State = "done" }); _window.SetWorkspace(_workspace); MarkDirty();
-    }
-    public async Task OpenRegionAsync(ScreenRect rect)
-    {
-        Open(); var chat = _workspace.Active; int generation = _generation;
-        try
-        {
-            string image = await Features.AiAssistant.AssistantCapture.CapturePngBase64Async(rect.X, rect.Y, rect.Width, rect.Height);
-            var attachment = await AssistantAttachments.FromImageAsync(Convert.FromBase64String(image), "选区截图");
-            if (_disposed || generation != _generation || !ReferenceEquals(chat, _workspace.Active)) return;
-            _window?.AddAttachment(attachment);
-        }
-        catch (Exception exception) { _window?.ReportError("截图失败。" + exception.Message); }
-    }
-    private async Task CaptureAsync()
-    {
-        var chat = _workspace.Active;
-        try
-        {
-            var board = _host.CaptureBoard;
-            var target = _canvasHost.CaptureTarget();
-            int index = board.CurrentIndex;
-            int generation = _generation;
-            var png = await Features.Board.BoardPreview.RenderAsync(board, index);
-            string label = ReferenceEquals(board, _host.Board) ? "白板" : "板中板";
-            var attachment = await AssistantAttachments.FromImageAsync(png, $"{label}第 {index + 1} 页");
-            if (!_disposed && generation == _generation && _canvasHost.IsCurrent(target)
-                && ReferenceEquals(chat, _workspace.Active)) _window?.AddAttachment(attachment);
-        }
-        catch (Exception exception) { _window?.ReportError("获取画布失败。" + exception.Message); }
     }
     public void Dispose()
     {

@@ -78,7 +78,7 @@ public sealed partial class PdfWindow
         QueueOrganizerThumbnails();
     }
 
-    private bool OrganizerCanRender => !_closed && _organizerOpen && _idleResources?.IsActive == true;
+    private bool OrganizerCanRender => !_closed && !_renderingSuspendedForOperation && _organizerOpen && _idleResources?.IsActive == true;
 
     private void QueueOrganizerThumbnails()
     {

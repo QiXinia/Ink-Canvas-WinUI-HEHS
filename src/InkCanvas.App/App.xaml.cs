@@ -1,4 +1,5 @@
 using InkCanvas.App.Services;
+using InkCanvas.Host.Contracts;
 using Microsoft.UI.Xaml;
 
 namespace InkCanvas.App;
@@ -240,7 +241,9 @@ public partial class App : Application
         var services = new AppServices();
         _shell = new ShellController(services);
         _shell.Start();
-        var boardArgument = Environment.GetCommandLineArgs().Skip(1).FirstOrDefault(a => !a.StartsWith("--") && Path.GetExtension(a).Equals(".icink", StringComparison.OrdinalIgnoreCase));
+        var boardTypes = services.BoardFileTypes;
+        var boardArgument = Environment.GetCommandLineArgs().Skip(1).FirstOrDefault(a => !a.StartsWith("--")
+            && boardTypes.Any(type => type != BoardFileType.Pdf && type.Matches(a)));
         if (boardArgument is not null) _ = _shell.OpenLibraryDocumentAsync(boardArgument);
         var pdfArgument = Environment.GetCommandLineArgs().Skip(1).FirstOrDefault(a => a.StartsWith("--pdf=", StringComparison.OrdinalIgnoreCase)
             || !a.StartsWith("--") && Path.GetExtension(a).Equals(".pdf", StringComparison.OrdinalIgnoreCase));

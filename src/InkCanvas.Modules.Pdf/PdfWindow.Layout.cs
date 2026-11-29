@@ -8,7 +8,7 @@ namespace InkCanvas.Modules.Pdf;
 
 public sealed partial class PdfWindow
 {
-    private readonly int[] _pageRotations;
+    private int[] _pageRotations;
     private bool _doublePages, _separateCover;
     private ToggleMenuFlyoutItem _singleLayout, _doubleLayout, _coverLayout;
     internal bool DoublePages => _doublePages;

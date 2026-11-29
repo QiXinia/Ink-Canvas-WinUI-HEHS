@@ -68,7 +68,13 @@ internal static class PptRegression
             presentation = Own((object)presentations.Add(-1));
             dynamic document = presentation;
             dynamic slides = Own((object)document.Slides);
-            for (int index = 1; index <= 2; index++) Own((object)slides.Add(index, 12));
+            dynamic firstSlide = Own((object)slides.Add(1, 1));
+            dynamic shapes = Own((object)firstSlide.Shapes);
+            dynamic title = Own((object)shapes.Title);
+            dynamic frame = Own((object)title.TextFrame);
+            dynamic range = Own((object)frame.TextRange);
+            range.Text = "AssistantSlideTextFixture";
+            Own((object)slides.Add(2, 12));
             dynamic settings = Own((object)document.SlideShowSettings);
             settings.AdvanceMode = 1;
             document.SaveAs(Path.Combine(Path.GetFullPath(directory), "slideshow-test.pptx"), 24);
@@ -104,6 +110,18 @@ internal static class PptRegression
                 var snapshot = services.Ppt.Snapshot;
                 Check("show detected", snapshot.IsSlideShowRunning && snapshot.WindowHandle != 0 && snapshot.IsWindowedShow == (showType == 4),
                     new { showType, snapshot.State, snapshot.IsWindowedShow, window = snapshot.WindowHandle.ToInt64() });
+                stage = "assistant slide reading " + showType;
+                using (var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(10)))
+                {
+                    var arguments = JsonSerializer.SerializeToElement(new { page = 1, presentationId = snapshot.Presentation.Identity, slideId = snapshot.Slide.SlideId });
+                    var text = await services.AssistantTools.ExecuteAsync("office_ppt_read", arguments, cancellation.Token);
+                    Check("assistant reads slide text without an image", !text.IsError && text.Image is null
+                        && text.Text.Contains("AssistantSlideTextFixture", StringComparison.Ordinal));
+                    var captureArguments = JsonSerializer.SerializeToElement(new { presentationId = snapshot.Presentation.Identity, slideId = snapshot.Slide.SlideId });
+                    var image = await services.AssistantTools.ExecuteAsync("office_ppt_capture", captureArguments, cancellation.Token);
+                    Check("assistant renders the selected slide on demand", !image.IsError && image.Image is { Length: > 100 }
+                        && services.Ppt.Snapshot.Slide?.SlideId == snapshot.Slide.SlideId);
+                }
                 shell.Overlay.SetInteractionMode(clickThrough: false, inkVisible: true);
                 var area = showType == 4 ? WindowChrome.GetClientBounds(snapshot.WindowHandle)
                     : ScreenService.FromWindow(snapshot.WindowHandle).Bounds;

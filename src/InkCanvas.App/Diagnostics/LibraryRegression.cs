@@ -28,6 +28,10 @@ internal static class LibraryRegression
         Directory.CreateDirectory(services.Settings.Archive.DefaultDirectory);
         bool disabled = Environment.GetCommandLineArgs().Contains("--library-disabled");
         if (disabled) services.ExtensionPreferences.DisabledModules.Add("inkcanvas.library");
+        bool formatDisabled = Environment.GetCommandLineArgs().Contains("--library-format-disabled");
+        if (formatDisabled) services.ExtensionPreferences.DisabledModules.Add("inkcanvas.format-compatibility");
+        bool pdfDisabled = Environment.GetCommandLineArgs().Contains("--library-pdf-disabled");
+        if (pdfDisabled) services.ExtensionPreferences.DisabledModules.Add("inkcanvas.pdf");
         using var shell = new ShellController(services); shell.Start(); shell.StartInClickThrough();
         try
         {
@@ -38,6 +42,25 @@ internal static class LibraryRegression
                 string standalone = Path.Combine(directory, "without-library.icink");
                 await services.Board.SaveBoardAsync(standalone);
                 Check("base board storage works without the library plugin", File.Exists(standalone));
+                if (Environment.GetCommandLineArgs().Contains("--library-verify-native-picker"))
+                {
+                    string picked = await services.PickInkSavePathAsync(shell.OpenWindows.First(), "uink-native-picker.icink")
+                        .WaitAsync(TimeSpan.FromSeconds(45));
+                    if (picked is not null) await services.SaveInkAsync(services.Board, picked, entireBoard: false);
+                    Check("system save picker writes the chosen UInk format without the library", picked is not null
+                        && Path.GetExtension(picked) == ".uink" && (await services.Modules.GetExport<IBoardFormatExtension>().ReadAsync(picked)).Count == 1, picked);
+                }
+                if (Environment.GetCommandLineArgs().Contains("--library-verify-native-pdf-picker"))
+                {
+                    string picked = await services.PickInkSavePathAsync(shell.OpenWindows.First(), "pdf-native-picker.icink")
+                        .WaitAsync(TimeSpan.FromSeconds(45));
+                    if (picked is not null) await services.SaveInkAsync(services.Board, picked, entireBoard: false);
+                    Check("system save picker exports the chosen PDF without the library", BoardFileType.Pdf.Matches(picked)
+                        && (await services.PreviewInkAsync(picked, 0, default)).PageCount == 1, picked);
+                    shell.OpenStrokes();
+                    await Until(() => shell.OpenWindows.Any(win => win.GetType().Name == "PdfWindow"));
+                    Check("system open picker opens the PDF editor without the library", true);
+                }
                 return;
             }
             Check("native library module loaded", library is not null);
@@ -170,6 +193,138 @@ internal static class LibraryRegression
             await Until(() => files.Items.Count > 0);
             Check("saved documents appear in recent files", files.Items.Cast<object>().Any(item => Value(item, "Path") == saved));
             window.Close();
+            await CheckUInkAsync();
+            await CheckPdfAsync();
+
+            async Task CheckUInkAsync()
+            {
+                Check("format module has no separate open or export command",
+                    !shell.ExtensionCommands.Any(command => command.PluginId == "inkcanvas.format-compatibility"));
+                services.Board.AddImage(new() { Data = cover.Cover, Width = 240, Height = 135 });
+                shell.SaveStrokes();
+                window = await LibraryWindowAsync();
+                var save = FindButton(window, "保存文稿");
+                var formats = Field<ComboBox>(window, "_format");
+                await Until(() => save.IsEnabled);
+                Check("native board starts as the default save format", formats.SelectedItem is BoardFileType { Extension: ".icink" });
+                var type = formats.Items.OfType<BoardFileType>().SingleOrDefault(type => type.Extension == ".uink");
+                if (formatDisabled)
+                {
+                    Check("disabling compatibility removes UInk from the existing pickers", type is null
+                        && !services.InkOpenExtensions().Contains(".uink"));
+                    window.Close();
+                    return;
+                }
+                if (type is null) throw new InvalidOperationException("UInk is missing from the library save picker.");
+                formats.SelectedItem = type;
+                Field<TextBox>(window, "_name").Text = "统一入口课堂";
+                Invoke(save);
+                string path = Path.Combine(services.Settings.Archive.DefaultDirectory, "统一入口课堂.uink");
+                await Until(() => File.Exists(path));
+                var format = services.Modules.GetExport<IBoardFormatExtension>();
+                var exported = await format.ReadAsync(path);
+                Check("normal save flow writes UInk pages, strokes and resources", exported.Count == 2
+                    && exported[0].Strokes.Count == 1000 && exported[1].Strokes.Count == 1 && exported[1].Images.Count == 1
+                    && File.Exists(path + type.CompanionSuffix));
+
+                string single = Path.Combine(directory, "当前页.UINK");
+                await services.SaveInkAsync(services.Board, single, entireBoard: false);
+                var exportedSingle = await format.ReadAsync(single);
+                Check("single-page export uses the current page and accepts an uppercase extension", exportedSingle.Count == 1
+                    && exportedSingle[0].Strokes.Count == 1 && exportedSingle[0].Images.Count == 1);
+
+                library.Open(); window = await LibraryWindowAsync();
+                files = Descendants(window.Content).OfType<GridView>().Single();
+                var recent = Field<ListView>(window, "_locations");
+                await Until(() => recent.Items.Count == 2);
+                recent.SelectedItem = recent.Items.Cast<object>().Single(item => Value(item, "Title") == "最近使用");
+                await Until(() => files.Items.Cast<object>().Any(item => Value(item, "Path") == path));
+                Check("UInk export appears in library recent files with native archives", files.Items.Cast<object>().Any(item => Value(item, "Path") == saved));
+                var entry = files.Items.Cast<object>().Single(item => Value(item, "Path") == path);
+                files.SelectedItem = entry;
+                var uinkPreview = Field<Image>(window, "_preview");
+                await Until(() => uinkPreview.Source is not null && FindButton(window, "预览下一页").IsEnabled);
+                Invoke(FindButton(window, "预览下一页"));
+                await Until(() => uinkPreview.Source is not null && Field<TextBlock>(window, "_pageText").Text == "2 / 2");
+                Check("library renders individual UInk pages", true);
+
+                var store = Field<object>(window, "_store");
+                window.Close();
+
+                var open = library.PickOpenAsync(services.InkOpenExtensions().ToArray());
+                window = await LibraryWindowAsync();
+                files = Descendants(window.Content).OfType<GridView>().Single();
+                await Until(() => files.Items.Cast<object>().Any(item => Value(item, "Path") == path));
+                files.SelectedItem = files.Items.Cast<object>().Single(item => Value(item, "Path") == path);
+                var openButton = FindButton(window, "打开文稿");
+                await Until(() => openButton.IsEnabled);
+                Invoke(openButton);
+                Check("UInk is selectable in the existing open picker", await open.WaitAsync(TimeSpan.FromSeconds(5)) == path);
+
+                foreach (var page in services.Board.Pages) page.Document.Clear();
+                while (services.Board.PageCount > 1) services.Board.RemovePage(services.Board.PageCount - 1);
+                services.Board.ClearCurrentPage();
+                if (services.Board.HasContent) throw new InvalidOperationException("Could not reset the library open target.");
+                await shell.OpenLibraryDocumentAsync(path);
+                Check("library opens the full UInk document with editable ink", services.Board.PageCount == 2
+                    && services.Board.Pages[0].Document.Count == 1000 && services.Board.GetPageInfo(1).Images.Count == 1);
+
+                var transfer = store.GetType().GetMethod("TransferAsync", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+                string copy = Path.Combine(directory, "文稿副本.uink");
+                string moved = Path.Combine(directory, "文稿重命名.uink");
+                await (Task)transfer.Invoke(store, [entry, copy, true, CancellationToken.None]);
+                await (Task)transfer.Invoke(store, [entry, moved, false, CancellationToken.None]);
+                Check("copy and rename keep UInk image resources with the document", !File.Exists(path) && !File.Exists(path + type.CompanionSuffix)
+                    && (await format.ReadAsync(copy))[1].Images.Count == 1 && (await format.ReadAsync(moved))[1].Images.Count == 1);
+            }
+
+            async Task CheckPdfAsync()
+            {
+                shell.SaveStrokes(); window = await LibraryWindowAsync();
+                var save = FindButton(window, "保存文稿");
+                var formats = Field<ComboBox>(window, "_format");
+                await Until(() => save.IsEnabled);
+                var pdf = formats.Items.OfType<BoardFileType>().SingleOrDefault(type => type == BoardFileType.Pdf);
+                if (pdfDisabled)
+                {
+                    Check("disabled PDF module removes PDF from both pickers", pdf is null && !services.InkOpenExtensions().Contains(".pdf"));
+                    if (formatDisabled) Check("only native format is shown without format modules", formats.Items.Count == 1
+                        && formats.SelectedItem is BoardFileType { Extension: ".icink" } && !formats.IsEnabled);
+                    window.Close();
+                    return;
+                }
+                Check("existing open and save pickers offer PDF when its module is loaded", pdf is not null
+                    && formats.IsEnabled && services.InkOpenExtensions().Contains(".pdf"));
+                formats.SelectedItem = pdf ?? throw new InvalidOperationException("PDF is missing from the save selector.");
+                Field<TextBox>(window, "_name").Text = "课堂导出";
+                Invoke(save);
+                string path = Path.Combine(services.Settings.Archive.DefaultDirectory, "课堂导出.pdf");
+                await Until(() => File.Exists(path));
+                var first = await services.PreviewInkAsync(path, 0, default);
+                var second = await services.PreviewInkAsync(path, 1, default);
+                Check("normal save flow produces a multipage PDF with distinct page images", first.PageCount == 2 && second.PageCount == 2
+                    && first.Png.Length > 100 && second.Png.Length > 100 && !first.Png.SequenceEqual(second.Png));
+
+                string singlePage = Path.Combine(directory, "当前页.PDF");
+                await services.SaveInkAsync(services.Board, singlePage, entireBoard: false);
+                Check("current-page export writes a single PDF page", (await services.PreviewInkAsync(singlePage, 0, default)).PageCount == 1);
+                library.Open(); window = await LibraryWindowAsync();
+                files = Descendants(window.Content).OfType<GridView>().Single();
+                await Until(() => files.Items.Cast<object>().Any(item => Value(item, "Path") == path));
+                files.SelectedItem = files.Items.Cast<object>().Single(item => Value(item, "Path") == path);
+                var preview = Field<Image>(window, "_preview");
+                await Until(() => preview.Source is not null && FindButton(window, "预览下一页").IsEnabled);
+                Invoke(FindButton(window, "预览下一页"));
+                await Until(() => preview.Source is not null && Field<TextBlock>(window, "_pageText").Text == "2 / 2");
+                Check("library lists and previews exported PDF pages", true);
+                var boardId = services.Board.DocumentId;
+                await Until(() => FindButton(window, "打开文稿").IsEnabled);
+                Invoke(FindButton(window, "打开文稿"));
+                await Until(() => shell.OpenWindows.Any(win => win.GetType().Name == "PdfWindow")
+                    && !shell.OpenWindows.Any(win => ReferenceEquals(win, window)));
+                Check("opening PDF from the library enters the PDF editor and retains the source board", services.Board.DocumentId == boardId
+                    && services.Board.PageCount == 2 && services.Board.Pages[0].Document.Count == 1000);
+            }
         }
         catch (Exception ex) { checks.Add(new { check = "library regression exception", passed = false, detail = ex.ToString() }); }
         finally

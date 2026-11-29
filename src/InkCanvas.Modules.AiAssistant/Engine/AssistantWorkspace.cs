@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using InkCanvas.Host.Contracts;
 
 namespace InkCanvas.Modules.AiAssistant;
 
@@ -80,8 +81,11 @@ public sealed class AssistantAttachment
     public string Path { get; set; } = "";
     public string Image { get; set; } = "";
     public string Label { get; set; } = "";
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string VisualKind { get; set; }
+    [JsonIgnore] internal Func<bool, CancellationToken, Task<AssistantToolResult>> ReadVisualAsync { get; set; }
+    [JsonIgnore] public bool IsVisualReference => VisualKind is not null;
     [JsonIgnore] public bool IsImage => !string.IsNullOrEmpty(Image);
-    [JsonIgnore] public string Name => IsImage ? Label : System.IO.Path.GetFileName(Path);
+    [JsonIgnore] public string Name => IsVisualReference || IsImage ? Label : System.IO.Path.GetFileName(Path);
 }
 
 public sealed class AssistantPreferences

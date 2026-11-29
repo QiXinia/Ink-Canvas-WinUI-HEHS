@@ -32,9 +32,10 @@ public sealed partial class AssistantWindow
         foreach (var attachment in _chat.DraftAttachments)
         {
             var row = new Grid(); row.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) }); row.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
-            var label = new TextBlock { Text = (attachment.IsImage ? "图片 · " : "文件 · ") + attachment.Name,
+            var label = new TextBlock { Text = (attachment.IsVisualReference ? "引用 · " : attachment.IsImage ? "图片 · " : "文件 · ") + attachment.Name,
                 TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center, FontSize = 12 };
-            ToolTipService.SetToolTip(label, attachment.IsImage ? attachment.Name : attachment.Path); row.Children.Add(label);
+            ToolTipService.SetToolTip(label, attachment.IsVisualReference ? "发送后助教按需读取" : attachment.IsImage ? attachment.Name : attachment.Path);
+            row.Children.Add(label);
             var remove = IconButton("移除附件 " + attachment.Name, Symbol.Cancel);
             remove.Click += (_, _) => { _chat.DraftAttachments.Remove(attachment); RenderAttachments(); Changed?.Invoke(); };
             Grid.SetColumn(remove, 1); row.Children.Add(remove); _attachments.Children.Add(row);

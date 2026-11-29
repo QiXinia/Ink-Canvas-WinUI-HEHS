@@ -28,17 +28,26 @@ public sealed partial class ShellController
         QueueDesktopMedia();
     }
 
-    public async Task OpenPdfAsync(string path = null)
+    public async Task<bool> OpenPdfAsync(string path = null)
     {
         var service = Services.Modules.GetExport<IPdfWorkspaceService>();
         if (service is null)
         {
             await NotifyAsync("PDF 阅读与批注", "请在「设置 → 模块与插件」中下载安装或启用「PDF 阅读与批注」，然后重启 Ink Canvas。");
-            return;
+            return false;
         }
-        if (_board is not null && !await _board.CloseWithArchiveAsync()) return;
-        try { await service.OpenAsync(path); }
-        catch (Exception ex) { await NotifyAsync("打开 PDF 失败", ex.GetBaseException().Message); }
+        try
+        {
+            if (Services.Modules.GetExport<IPdfFileService>() is { } pdf) return await pdf.OpenAsync(path);
+            if (_board is not null && !await _board.CloseWithArchiveAsync()) return false;
+            await service.OpenAsync(path);
+            return _documentWorkspace is not null && _documentWorkspace is not IInfiniteBoardWorkspace;
+        }
+        catch (Exception ex)
+        {
+            if (!_disposed) await NotifyAsync("打开 PDF 失败", ex.GetBaseException().Message);
+            return false;
+        }
     }
 
     private void AttachDocument(IDocumentWorkspace workspace)
@@ -169,6 +178,7 @@ public sealed partial class ShellController
         }
         public void ConfigureController(InkController controller) => shell.Services.ConfigureController(controller);
         public Task<bool> CloseActiveDocumentAsync() => shell._documentWorkspace?.CloseAsync() ?? Task.FromResult(true);
+        public Task<bool> CloseActiveBoardAsync() => shell._board?.CloseWithArchiveAsync() ?? Task.FromResult(true);
         public Task<Features.Board.BoardImageAsset> PickImageAsync(Window owner, System.Numerics.Vector2 viewport,
             System.Numerics.Matrix3x2 view, CancellationToken token) => ImageImport.PickAsync(owner,
                 Settings.Canvas.IsCompressPicturesUploaded, viewport, view, token);

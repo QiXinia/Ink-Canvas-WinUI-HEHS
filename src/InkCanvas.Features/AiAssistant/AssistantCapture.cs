@@ -1,4 +1,3 @@
-using InkCanvas.Core.AiAssistant;
 using InkCanvas.Features.Tools;
 using Microsoft.Graphics.Canvas;
 using Windows.Foundation;
@@ -11,13 +10,17 @@ public static class AssistantCapture
 {
     public static async Task<string> CapturePngBase64Async(int screenX, int screenY, int width, int height,
         int maxEdge = 1600)
+        => Convert.ToBase64String(await CapturePngAsync(screenX, screenY, width, height, maxEdge));
+
+    public static async Task<byte[]> CapturePngAsync(int screenX, int screenY, int width, int height,
+        int maxEdge = 1600)
     {
         try
         {
-            if (width <= 0 || height <= 0) return "";
+            if (width <= 0 || height <= 0) return [];
 
             var (bgra, capturedWidth, capturedHeight) = ScreenshotService.Capture(screenX, screenY, width, height);
-            if (capturedWidth <= 0 || capturedHeight <= 0 || bgra == null || bgra.Length == 0) return "";
+            if (capturedWidth <= 0 || capturedHeight <= 0 || bgra == null || bgra.Length == 0) return [];
 
             var device = CanvasDevice.GetSharedDevice();
             using var source = CanvasBitmap.CreateFromBytes(device, bgra, capturedWidth, capturedHeight,
@@ -38,14 +41,14 @@ public static class AssistantCapture
                         new Rect(0, 0, capturedWidth, capturedHeight));
                 }
 
-                return Convert.ToBase64String(await SavePngBytesAsync(target));
+                return await SavePngBytesAsync(target);
             }
 
-            return Convert.ToBase64String(await SavePngBytesAsync(source));
+            return await SavePngBytesAsync(source);
         }
         catch (Exception)
         {
-            return "";
+            return [];
         }
     }
 

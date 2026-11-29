@@ -108,7 +108,8 @@ internal sealed partial class LibraryWindow
         bool compact = _root.ActualWidth < 880;
         _compactAction.Visibility = compact && document && Mode != LibraryMode.Save ? Visibility.Visible : Visibility.Collapsed;
         _detailsButton.Visibility = compact && document ? Visibility.Visible : Visibility.Collapsed;
-        _describe.IsEnabled = document && !_analyzing && _host.DocumentAi?.SupportsSuggestions == true;
+        _describe.Visibility = entry?.FileType == BoardFileType.Native ? Visibility.Visible : Visibility.Collapsed;
+        _describe.IsEnabled = _describe.Visibility == Visibility.Visible && !_analyzing && _host.DocumentAi?.SupportsSuggestions == true;
         ToolTipService.SetToolTip(_describe, _host.DocumentAi?.SupportsSuggestions == true ? "生成可编辑的名称和摘要建议" : "请更新 AI 助手插件以支持确认后命名。");
         _favorite.IsSelected = document && entry.Favorite;
         _favorite.Label = document && entry.Favorite ? "已收藏" : "收藏";
@@ -176,6 +177,7 @@ internal sealed partial class LibraryWindow
     private async Task DescribeAsync()
     {
         if (_analyzing || _host.DocumentAi?.SupportsSuggestions != true || _files.SelectedItem is not LibraryEntry { IsFolder: false } entry) return;
+        if (entry.FileType != BoardFileType.Native) return;
         using var request = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         _aiLoad = request; _analyzing = true; UpdateSelection();
         _status.Text = "正在生成文稿名称和摘要…";
@@ -195,7 +197,7 @@ internal sealed partial class LibraryWindow
         if (_applyingSuggestion || _aiSuggestion is null || _files.SelectedItem is not LibraryEntry entry
             || !entry.Path.Equals(_suggestionPath, StringComparison.OrdinalIgnoreCase)) return;
         string title = _suggestedTitle.Text.Trim();
-        LibraryStore.NamedPath(System.IO.Path.GetDirectoryName(entry.Path), title, true);
+        LibraryStore.NamedPath(System.IO.Path.GetDirectoryName(entry.Path), title, BoardFileType.Native.Extension);
         _applyingSuggestion = true; _applySuggestion.IsEnabled = false;
         try
         {

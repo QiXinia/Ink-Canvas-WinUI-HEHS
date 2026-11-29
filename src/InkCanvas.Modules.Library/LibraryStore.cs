@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using InkCanvas.Features.Board;
+using InkCanvas.Host.Contracts;
 using Microsoft.UI.Xaml.Media;
 
 namespace InkCanvas.Modules.Library;
@@ -16,7 +17,8 @@ internal sealed class LibraryEntry : INotifyPropertyChanged
     public long Length { get; init; }
     public DateTime Modified { get; init; }
     public DateTime Created { get; init; }
-    public string Details => IsFolder ? "文件夹" : $"{Modified:g} · {Length / 1024d:N0} KB";
+    public BoardFileType FileType { get; init; }
+    public string Details => IsFolder ? "文件夹" : $"{FileType.Label} · {Modified:g} · {Length / 1024d:N0} KB";
     public string Icon => IsFolder ? "\uF41D" : "\uF379";
     public Microsoft.UI.Xaml.Visibility FileVisibility => IsFolder ? Microsoft.UI.Xaml.Visibility.Collapsed : Microsoft.UI.Xaml.Visibility.Visible;
     private int _pages;
@@ -56,19 +58,20 @@ internal sealed record LibraryLocation(string Title, string Path, string Icon) :
 
 internal sealed class LibraryStore
 {
-    private readonly string _directory;
+    private readonly IBoardLibraryHost _host;
+    private string DirectoryPath => _host.DataDirectory;
     private readonly SemaphoreSlim _previewGate = new(1);
     private readonly SemaphoreSlim _stateGate = new(1);
     public LibraryState State { get; private set; } = new();
     private Task _loading;
-    public LibraryStore(string directory) => _directory = directory;
+    public LibraryStore(IBoardLibraryHost host) => _host = host;
 
     public Task LoadAsync() => _loading ??= LoadCoreAsync();
     private async Task LoadCoreAsync()
     {
         try
         {
-            using var stream = File.OpenRead(System.IO.Path.Combine(_directory, "library.json"));
+            using var stream = File.OpenRead(System.IO.Path.Combine(DirectoryPath, "library.json"));
             State = await JsonSerializer.DeserializeAsync<LibraryState>(stream) ?? new();
             State.Locations ??= new(); State.Favorites ??= new(); State.Recent ??= new();
         }
@@ -80,18 +83,27 @@ internal sealed class LibraryStore
         await _stateGate.WaitAsync();
         try
         {
-            Directory.CreateDirectory(_directory);
+            Directory.CreateDirectory(DirectoryPath);
             var snapshot = new LibraryState { Locations = State.Locations.ToList(), Favorites = State.Favorites.ToList(), Recent = State.Recent.ToList(), LastFolder = State.LastFolder,
                 ListView = State.ListView, Sort = State.Sort };
-            string temporary = System.IO.Path.Combine(_directory, "library.json.tmp");
+            string temporary = System.IO.Path.Combine(DirectoryPath, "library.json.tmp");
             await using (var stream = new FileStream(temporary, FileMode.Create, FileAccess.Write, FileShare.None, 4096, FileOptions.Asynchronous))
                 await JsonSerializer.SerializeAsync(stream, snapshot);
-            File.Move(temporary, System.IO.Path.Combine(_directory, "library.json"), true);
+            File.Move(temporary, System.IO.Path.Combine(DirectoryPath, "library.json"), true);
         }
         finally { _stateGate.Release(); }
     }
 
-    public static Task<List<LibraryEntry>> ListAsync(string folder, IEnumerable<string> selectedPaths, string query, bool recursive, CancellationToken token) => Task.Run(() =>
+    public Task<List<LibraryEntry>> ListAsync(string folder, IEnumerable<string> selectedPaths, string query, bool recursive, CancellationToken token,
+        IReadOnlyList<string> extensions = null)
+    {
+        var types = _host.BoardFileTypes.Where(type => extensions is null || extensions.Contains(type.Extension, StringComparer.OrdinalIgnoreCase))
+            .ToDictionary(type => type.Extension, StringComparer.OrdinalIgnoreCase);
+        return ListAsync(folder, selectedPaths, query, recursive, types, token);
+    }
+
+    private static Task<List<LibraryEntry>> ListAsync(string folder, IEnumerable<string> selectedPaths, string query, bool recursive,
+        Dictionary<string, BoardFileType> types, CancellationToken token) => Task.Run(() =>
     {
         var paths = selectedPaths ?? Directory.EnumerateFileSystemEntries(folder, "*", new EnumerationOptions
         {
@@ -107,10 +119,11 @@ internal sealed class LibraryStore
                 var info = new FileInfo(path);
                 if (!info.Exists && !Directory.Exists(path)) continue;
                 bool isFolder = (info.Attributes & FileAttributes.Directory) != 0;
-                if (!isFolder && !System.IO.Path.GetExtension(path).Equals(".icink", StringComparison.OrdinalIgnoreCase)) continue;
+                BoardFileType type = null;
+                if (!isFolder && !types.TryGetValue(info.Extension, out type)) continue;
                 if (!string.IsNullOrWhiteSpace(query) && !info.Name.Contains(query, StringComparison.CurrentCultureIgnoreCase)) continue;
                 result.Add(new() { Path = info.FullName, Name = isFolder ? info.Name : System.IO.Path.GetFileNameWithoutExtension(info.Name),
-                    IsFolder = isFolder, Length = isFolder ? 0 : info.Length, Modified = info.LastWriteTime, Created = info.CreationTime });
+                    IsFolder = isFolder, FileType = type, Length = isFolder ? 0 : info.Length, Modified = info.LastWriteTime, Created = info.CreationTime });
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         }
@@ -139,14 +152,18 @@ internal sealed class LibraryStore
 
     public async Task<(int Pages, byte[] Png)> PreviewAsync(string path, int page, CancellationToken token)
     {
+        var type = FileType(path) ?? throw new InvalidOperationException("文稿格式当前不可用。");
         await _previewGate.WaitAsync(token);
         try
         {
             var file = new FileInfo(path);
-            string key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"{file.FullName}|{file.Length}|{file.LastWriteTimeUtc.Ticks}|{page}")));
-            string cache = System.IO.Path.Combine(_directory, "Previews", key + ".png");
+            string identity = $"{file.FullName}|{file.Length}|{file.LastWriteTimeUtc.Ticks}|{page}";
+            if (type.CompanionSuffix is { } suffix && new FileInfo(path + suffix) is { Exists: true } companion)
+                identity += $"|{companion.Length}|{companion.LastWriteTimeUtc.Ticks}";
+            string key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(identity)));
+            string cache = System.IO.Path.Combine(DirectoryPath, "Previews", key + ".png");
             int pages = 0;
-            if (page == 0)
+            if (page == 0 && type == BoardFileType.Native)
             {
                 var embedded = await BoardPreview.ReadAsync(path, token);
                 pages = embedded.Info?.PageCount ?? 0;
@@ -157,7 +174,7 @@ internal sealed class LibraryStore
                 if (int.TryParse(await File.ReadAllTextAsync(cache + ".pages", token), out int cachedPages)) pages = cachedPages;
                 return (pages, await File.ReadAllBytesAsync(cache, token));
             }
-            var rendered = await BoardService.ReadPagePreviewAsync(path, page, token);
+            var rendered = await _host.PreviewBoardAsync(path, page, token);
             Directory.CreateDirectory(System.IO.Path.GetDirectoryName(cache));
             await File.WriteAllBytesAsync(cache, rendered.Png, token);
             await File.WriteAllTextAsync(cache + ".pages", rendered.PageCount.ToString(), token);
@@ -175,15 +192,80 @@ internal sealed class LibraryStore
         finally { _previewGate.Release(); }
     }
 
-    public static string NamedPath(string folder, string name, bool document)
+    public BoardFileType FileType(string path) => _host.BoardFileTypes.FirstOrDefault(type => type.Matches(path));
+
+    public string NameWithoutFileType(string name) => FileType(name) is { } type ? name[..^type.Extension.Length] : name;
+
+    internal async Task TransferAsync(LibraryEntry entry, string destination, bool copy, CancellationToken token)
+    {
+        await _previewGate.WaitAsync(token);
+        try { await TransferDocumentAsync(entry, destination, copy, token); }
+        finally { _previewGate.Release(); }
+    }
+
+    private static async Task TransferDocumentAsync(LibraryEntry entry, string destination, bool copy, CancellationToken token)
+    {
+        string source = entry.Path;
+        string suffix = entry.FileType.CompanionSuffix;
+        string sourceCompanion = suffix is null ? null : source + suffix;
+        string destinationCompanion = suffix is null ? null : destination + suffix;
+        bool samePathIgnoringCase = source.Equals(destination, StringComparison.OrdinalIgnoreCase);
+        if (!samePathIgnoringCase && (File.Exists(destination) || destinationCompanion is not null && File.Exists(destinationCompanion)))
+            throw new IOException("目标位置已存在同名文稿或资源文件。");
+
+        bool companionTransferred = false;
+        try
+        {
+            if (File.Exists(sourceCompanion))
+            {
+                await TransferFileAsync(sourceCompanion, destinationCompanion, copy, token);
+                companionTransferred = true;
+            }
+            await TransferFileAsync(source, destination, copy, token);
+        }
+        catch
+        {
+            if (companionTransferred)
+            {
+                if (copy) File.Delete(destinationCompanion);
+                else File.Move(destinationCompanion, sourceCompanion);
+            }
+            throw;
+        }
+    }
+
+    private static async Task TransferFileAsync(string source, string destination, bool copy, CancellationToken token)
+    {
+        if (!copy)
+        {
+            await Task.Run(() => File.Move(source, destination), token);
+            return;
+        }
+
+        string temporary = destination + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            await using (var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.Asynchronous | FileOptions.SequentialScan))
+            await using (var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, FileOptions.Asynchronous))
+            {
+                await input.CopyToAsync(output, token);
+                await output.FlushAsync(token);
+            }
+            token.ThrowIfCancellationRequested();
+            File.Move(temporary, destination);
+        }
+        finally { File.Delete(temporary); }
+    }
+
+    public static string NamedPath(string folder, string name, string extension = "")
     {
         name = name.Trim();
-        if (document && name.EndsWith(".icink", StringComparison.OrdinalIgnoreCase)) name = name[..^6];
+        if (extension.Length > 0 && name.EndsWith(extension, StringComparison.OrdinalIgnoreCase)) name = name[..^extension.Length];
         if (string.IsNullOrWhiteSpace(name) || name is "." or ".." || name.IndexOfAny(System.IO.Path.GetInvalidFileNameChars()) >= 0
             || name.EndsWith('.') || name.EndsWith(' ')) throw new ArgumentException("请输入有效名称，避免斜线、冒号和末尾的点。");
         string stem = name.Split('.')[0].ToUpperInvariant();
         if (new[] { "CON", "PRN", "AUX", "NUL" }.Contains(stem)
             || stem.Length == 4 && (stem.StartsWith("COM") || stem.StartsWith("LPT")) && char.IsDigit(stem[3])) throw new ArgumentException("此名称由 Windows 保留，请使用其他名称。");
-        return System.IO.Path.Combine(folder, name + (document ? ".icink" : ""));
+        return System.IO.Path.Combine(folder, name + extension);
     }
 }

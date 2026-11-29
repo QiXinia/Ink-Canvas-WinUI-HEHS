@@ -15,7 +15,7 @@ public static class AssistantToolSelection
         string[] keywords = Keywords(query);
         int Score(AssistantToolDefinition tool)
         {
-            if (tool.Name is "tool_catalog" or "assistant_history_read" or "read_workspace" or "read_plugin_context") return int.MaxValue;
+            if (tool.Name is "tool_catalog" or "assistant_history_read" or "read_workspace" or "read_plugin_context" or "read_visual_context") return int.MaxValue;
             if (discovered?.Contains(tool.Name) == true) return int.MaxValue - 1;
             if (activated?.Contains(tool.Name) == true) return int.MaxValue - 2;
             if (tool.Name is "board_page" or "capture_canvas" or "present_board_plan" or "invoke_plugin_command") return 1;

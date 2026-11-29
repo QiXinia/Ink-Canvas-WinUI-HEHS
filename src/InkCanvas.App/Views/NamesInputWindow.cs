@@ -1,6 +1,5 @@
 using InkCanvas.App.Services;
 using InkCanvas.Controls.Controls;
-using InkCanvas.Controls.Theming;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 
@@ -16,10 +15,10 @@ internal sealed class NamesInputWindow : Window
     {
         Title = "课堂名单 - Ink Canvas";
         _editor = new ClassroomRosterEditor(this, dataDirectory ?? LotteryWindow.DataDir)
-            { Padding = new Thickness(24), Background = PopupBrushes.WindowSurface(theme) };
+            { Padding = new Thickness(24) };
         Content = _editor;
         WindowChrome.MakeStandard(this, 680, 720);
-        WindowFrame.Attach(this, _editor);
+        WindowFrame.Attach(this, _editor).UseMica();
         WindowChrome.ApplyTheme(this, theme);
         var minimum = new MinSizeHook(this, 540, 440);
         AppWindow.Closing += OnClosing;

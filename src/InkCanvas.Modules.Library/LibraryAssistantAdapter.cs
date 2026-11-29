@@ -25,7 +25,7 @@ internal sealed partial class LibraryService
             string query = args.TryGetProperty("query", out var search) ? search.GetString() : "";
             int offset = args.TryGetProperty("offset", out var start) ? start.GetInt32() : 0;
             if (offset < 0) throw new ArgumentOutOfRangeException(nameof(offset));
-            var entries = await LibraryStore.ListAsync(folder, null, query, args.TryGetProperty("recursive", out var recursive) && recursive.GetBoolean(), token);
+            var entries = await _store.ListAsync(folder, null, query, args.TryGetProperty("recursive", out var recursive) && recursive.GetBoolean(), token);
             return new(JsonSerializer.Serialize(new { total = entries.Count, offset, nextOffset = offset + 80 < entries.Count ? (int?)(offset + 80) : null,
                 entries = entries.OrderBy(entry => entry.Name).Skip(offset).Take(80).Select(entry => new { entry.Path, entry.Name, entry.IsFolder, entry.Length, entry.Modified }) }));
         });
@@ -36,7 +36,7 @@ internal sealed partial class LibraryService
             string path = BoardPath(args); int page = args.TryGetProperty("page", out var index) ? index.GetInt32() - 1 : 0;
             if (page < 0) throw new ArgumentOutOfRangeException(nameof(page));
             var preview = await _store.PreviewAsync(path, page, token);
-            var metadata = await BoardService.ReadArchiveMetadataAsync(path, token);
+            var metadata = _store.FileType(path) == BoardFileType.Native ? await BoardService.ReadArchiveMetadataAsync(path, token) : null;
             return new(JsonSerializer.Serialize(new { path, page = page + 1, pages = preview.Pages, metadata }), preview.Png);
         });
         AssistantPlugin.Tool(context, new("library_open", "通过文稿库打开指定本地白板文件，切换到该文件的内容和对话。", """
@@ -49,10 +49,10 @@ internal sealed partial class LibraryService
             return new(opened ? "已打开白板。" + path : "白板打开未完成。") { IsError = !opened };
         });
     }
-    private static string BoardPath(JsonElement args)
+    private string BoardPath(JsonElement args)
     {
         string path = Path.GetFullPath(args.GetProperty("path").GetString());
-        if (!Path.GetExtension(path).Equals(".icink", StringComparison.OrdinalIgnoreCase)) throw new ArgumentException("请选择 .icink 白板文件。");
+        if (_store.FileType(path) is null) throw new ArgumentException("请选择受支持的白板文稿。");
         return path;
     }
 }

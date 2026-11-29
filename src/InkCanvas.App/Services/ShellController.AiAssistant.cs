@@ -69,9 +69,16 @@ public sealed partial class ShellController
                 return owner is null ? null : WindowChrome.GetClientBounds(WindowChrome.GetHwnd(owner));
             }
         }
-        public AssistantSource Source => new(shell.CurrentPresentationName(),
-            shell._pptSession?.Snapshot?.Slide?.SlideId ?? 0, shell._pptSession?.Snapshot?.Slide?.Index ?? 0,
-            shell._pptSession?.Snapshot?.IsSlideShowRunning == true ? shell.Services.Ppt.GetAnimationStep() : 0);
+        public AssistantSource Source
+        {
+            get
+            {
+                var snapshot = shell._pptSession?.Snapshot;
+                return new(snapshot?.Presentation?.Name ?? "", snapshot?.Slide?.SlideId ?? 0, snapshot?.Slide?.Index ?? 0,
+                    snapshot?.IsSlideShowRunning == true ? shell.Services.Ppt.GetAnimationStep() : 0)
+                { PresentationId = snapshot?.Presentation?.Identity };
+            }
+        }
         public bool IsClassroomPresentation => shell._pptSession?.Snapshot?.IsSlideShowRunning == true || shell._board is not null;
         public IAssistantToolRegistry Tools => shell.Services.AssistantTools;
         public SlideContext GetSlideContext(int slideId, int slideIndex) => shell.BuildSlideContext(slideId, slideIndex);

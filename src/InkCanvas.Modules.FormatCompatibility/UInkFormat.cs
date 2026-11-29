@@ -17,6 +17,8 @@ internal sealed partial class UInkFormat : IBoardFormatExtension
     private const int MaxImageBytes = 24 * 1024 * 1024;
     public string Extension => ".uink";
     public string Label => "UInk 1.1";
+    private const string CompanionFileSuffix = ".extra";
+    public string CompanionSuffix => CompanionFileSuffix;
 
     public Task<IReadOnlyList<BoardFormatPage>> ReadAsync(string path, CancellationToken token = default) =>
         Task.Run<IReadOnlyList<BoardFormatPage>>(() => Read(path, token), token);
@@ -53,7 +55,7 @@ internal sealed partial class UInkFormat : IBoardFormatExtension
         _ = reader.ReadUInt32();
         _ = reader.ReadUInt64();
 
-        using var resources = new ResourceReader(path + ".extra", token);
+        using var resources = new ResourceReader(path + CompanionFileSuffix, token);
         var layers = new Dictionary<LayerKey, Layer>();
         Layer current = null;
         int blocks = 0, pointBudget = MaxPoints;

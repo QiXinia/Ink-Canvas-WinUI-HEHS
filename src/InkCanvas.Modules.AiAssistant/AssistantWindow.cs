@@ -13,6 +13,7 @@ public sealed partial class AssistantWindow : Window
     private readonly ListView _conversation = new() { SelectionMode = ListViewSelectionMode.None,
         IsItemClickEnabled = false, HorizontalContentAlignment = HorizontalAlignment.Stretch };
     private readonly ObservableCollection<AssistantChatTurn> _turns = new();
+    private readonly AssistantMermaidRenderer _mermaid;
     private readonly TextBox _input = new() { PlaceholderText = "向 AI 助手提出任务…", AcceptsReturn = true,
         TextWrapping = TextWrapping.Wrap, MinHeight = 76, MaxHeight = 180, BorderThickness = new Thickness(0),
         Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent) };
@@ -42,6 +43,7 @@ public sealed partial class AssistantWindow : Window
 
     public AssistantWindow(int theme)
     {
+        _mermaid = new AssistantMermaidRenderer();
         Title = "AI 助手";
         _root.RequestedTheme = theme switch { 1 => ElementTheme.Light, 2 => ElementTheme.Dark, _ => ElementTheme.Default };
         _conversation.ItemsSource = _turns;
@@ -69,7 +71,7 @@ public sealed partial class AssistantWindow : Window
         BuildLayout(); Content = _root;
         _root.ActualThemeChanged += (_, _) => RefreshTheme();
         _root.Loaded += (_, _) => RefreshTheme();
-        base.Closed += (_, _) => { _closed = true; CloseEdgeHandle(); Closed?.Invoke(); };
+        base.Closed += (_, _) => { _closed = true; _mermaid.Dispose(); CloseEdgeHandle(); Closed?.Invoke(); };
     }
 
     private void BindContainer(ListViewBase sender, ContainerContentChangingEventArgs args)
@@ -78,7 +80,13 @@ public sealed partial class AssistantWindow : Window
         { if (!args.InRecycleQueue) args.RegisterUpdateCallback(BindContainer); return; }
         if (host.Content is not AssistantChatCard card)
         {
-            card = new AssistantChatCard(); host.Content = card;
+            card = new AssistantChatCard(source =>
+            {
+                var diagram = new AssistantMermaidView(source, _mermaid);
+                diagram.SizeReady += ScrollToEnd;
+                return diagram;
+            });
+            host.Content = card;
             card.RetryRequested += id => RetryRequested?.Invoke(id);
         }
         card.Bind(args.InRecycleQueue ? null : args.Item as AssistantChatTurn);

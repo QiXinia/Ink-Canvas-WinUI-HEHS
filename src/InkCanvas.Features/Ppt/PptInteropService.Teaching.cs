@@ -33,21 +33,25 @@ public sealed partial class PptInteropService
         return _snapshot;
     }
 
-    public (PptSnapshot Snapshot, int SlideId, int Page, string Name, string Text, int? NextStart) ReadTeachingSlide(int? page, bool notes, int start)
+    public (PptSnapshot Snapshot, int SlideId, int Page, string Name, string Text, int? NextStart) ReadTeachingSlide(int? page, bool notes, int start,
+        string expectedPresentation = null, int? expectedSlide = null)
     {
-        var snapshot = GetTeachingPresentation();
+        var snapshot = GetTeachingPresentation(expectedPresentation);
         int index = page ?? snapshot.Slide?.Index ?? 1;
         if (index < 1 || index > snapshot.Presentation.SlideCount) throw new ArgumentOutOfRangeException(nameof(page), "课件中没有该页。");
         using var scope = new ComScope();
         dynamic presentation = GetTeachingDocument(scope, snapshot);
         dynamic slides = scope.Own((object)presentation.Slides);
         dynamic slide = scope.Own((object)slides[index]);
+        int slideId = (int)slide.SlideID;
+        if (expectedSlide.HasValue && slideId != expectedSlide.Value)
+            throw new InvalidOperationException("课件页面已切换，请重新引用该页。");
         string text = notes ? ReadNotesText(scope, slide) : ReadTeachingSlideText(scope, slide);
         ArgumentOutOfRangeException.ThrowIfNegative(start);
         if (start > text.Length) throw new ArgumentOutOfRangeException(nameof(start));
         int end = Math.Min(text.Length, start + 900);
         if (end < text.Length && end > start && char.IsHighSurrogate(text[end - 1])) end--;
-        return (snapshot, (int)slide.SlideID, index, (string)slide.Name, text[start..end], end < text.Length ? end : null);
+        return (snapshot, slideId, index, (string)slide.Name, text[start..end], end < text.Length ? end : null);
     }
 
     public void AppendTeachingNotes(string expectedId, int slideId, string text)

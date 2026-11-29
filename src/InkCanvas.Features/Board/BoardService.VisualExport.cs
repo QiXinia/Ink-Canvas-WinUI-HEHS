@@ -6,6 +6,29 @@ namespace InkCanvas.Features.Board;
 
 public sealed partial class BoardService
 {
+    public IAsyncEnumerable<(byte[] Png, float Width, float Height)> CaptureVisualPages(bool entireBoard, CancellationToken token = default)
+    {
+        var pages = CapturePages(entireBoard ? Enumerable.Range(0, PageCount) : [CurrentIndex]);
+        if (entireBoard && SideBoard is { HasContent: true } side)
+            pages.AddRange(side.CapturePages(Enumerable.Range(0, side.PageCount)));
+        return RenderAsync(token);
+
+        async IAsyncEnumerable<(byte[] Png, float Width, float Height)> RenderAsync([EnumeratorCancellation] CancellationToken cancellation)
+        {
+            foreach (var page in pages)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                var snapshot = new BoardService();
+                try
+                {
+                    snapshot.ReplacePage(0, page);
+                    yield return await BoardPreview.RenderDocumentPageAsync(snapshot, page.Viewport, cancellation).ConfigureAwait(false);
+                }
+                finally { snapshot.Current.Dispose(); }
+            }
+        }
+    }
+
     public static async IAsyncEnumerable<BoardService> ReadVisualPagesAsync(string path, [EnumeratorCancellation] CancellationToken token = default)
     {
         var model = await ReadBoardFileAsync(path, token, visualMetadataOnly: true).ConfigureAwait(false);

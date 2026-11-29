@@ -46,18 +46,67 @@ internal static class MicaWindowRegression
             settings.Close(); windows.Remove(settings);
 
             services.Settings.Appearance.Theme = 1;
+            foreach (var window in new Window[]
+            {
+                new YesOrNoWindow("确认样式", theme: 1),
+                new NoticeWindow("通知样式", "通知正文", 2),
+                new NamesInputWindow(1, directory),
+                new InfoWindow("更新日志", "# 更新日志", 2),
+                UpdateWindow.Notice("软件更新", "当前已是最新版本", default, 1),
+            })
+            {
+                windows.Add(window);
+                window.Activate();
+                await Task.Delay(80);
+                await CheckWindow(window, window.GetType().Name);
+                window.Close(); windows.Remove(window);
+            }
+            services.Modules.GetExport<IVisualizerService>()?.Open();
+            var visualizer = shell.OpenWindows.Single(window => window.GetType().Name == "VisualizerWindow");
+            windows.Add(visualizer);
+            await CheckWindow(visualizer, "visualizer");
+            visualizer.Close(); windows.Remove(visualizer);
+
             var pdf = services.Modules.GetExport<IPdfWorkspaceService>() ?? throw new InvalidOperationException("PDF module missing");
             string fixture = Path.Combine(directory, "material.pdf");
             pdf.GetType().Assembly.GetType("InkCanvas.Modules.Pdf.PdfDiagnostics", true)!
                 .GetMethod("CreateFixture", BindingFlags.NonPublic | BindingFlags.Static)!.Invoke(null, new object[] { fixture, 2 });
-            await pdf.OpenAsync(fixture); await Task.Delay(250);
+            var open = pdf.OpenAsync(fixture);
+            var opening = shell.OpenWindows.OfType<IDocumentWorkspace>().Single();
+            var openingFrame = (WindowFrame)opening.Window.Content;
+            Check("first PDF opens in a lightweight native workspace", opening.Controller is null
+                && !Descendants(openingFrame).OfType<InkSurface>().Any());
+            await open; await Task.Delay(250);
             var workspace = shell.OpenWindows.OfType<IDocumentWorkspace>().Single(); windows.Add(workspace.Window);
+            Check("first PDF loads into the same window and frame", ReferenceEquals(opening, workspace)
+                && ReferenceEquals(openingFrame, workspace.Window.Content) && workspace.Controller is not null);
             await CheckWindow(workspace.Window, "pdf-light");
             services.Settings.Appearance.Theme = 2; workspace.ApplySettings(); await Task.Delay(100);
             await CheckWindow(workspace.Window, "pdf-dark");
-            Check("PDF viewport keeps a content layer over Mica", Descendants(workspace.Window.Content).OfType<InkSurface>().Single().Parent
-                is Grid { Background: SolidColorBrush { Color.A: > 0 and < 255 } });
-            await workspace.CloseAsync(); windows.Remove(workspace.Window);
+            Check("PDF page gaps keep a solid surface alongside Mica chrome", Descendants(workspace.Window.Content).OfType<InkSurface>().Single().Parent
+                is Grid { Background: SolidColorBrush { Color.A: 255 } });
+            string replacement = Path.Combine(directory, "replacement.pdf");
+            File.Copy(fixture, replacement);
+            var controller = workspace.Controller;
+            var canceledReplacement = pdf.OpenAsync(replacement);
+            Check("replacing PDF shows progress in the current workspace", shell.OpenWindows.OfType<IDocumentWorkspace>().Single() == workspace);
+            await workspace.CloseAsync();
+            await canceledReplacement.WaitAsync(TimeSpan.FromSeconds(5));
+            Check("canceling replacement restores the same PDF and ink controller", workspace.Controller == controller
+                && ReferenceEquals(workspace, shell.OpenWindows.OfType<IDocumentWorkspace>().Single())
+                && !Descendants(workspace.Window.Content).OfType<ProgressBar>().Any(progress => AutomationProperties.GetName(progress) == "PDF 操作进度"));
+            await pdf.OpenAsync(replacement).WaitAsync(TimeSpan.FromSeconds(5));
+            windows.Remove(workspace.Window);
+            var next = shell.OpenWindows.OfType<IDocumentWorkspace>().Single();
+            windows.Add(next.Window);
+            Check("successful replacement leaves one initialized PDF window", next.Window.Title.StartsWith("replacement.pdf", StringComparison.Ordinal)
+                && next.Controller is not null && !ReferenceEquals(workspace, next));
+            await next.CloseAsync(); windows.Remove(next.Window);
+            var canceledOpen = pdf.OpenAsync(fixture);
+            var canceledWindow = shell.OpenWindows.OfType<IDocumentWorkspace>().Single();
+            await canceledWindow.CloseAsync();
+            await canceledOpen.WaitAsync(TimeSpan.FromSeconds(5));
+            Check("canceling first PDF open releases its loading window", !shell.OpenWindows.OfType<IDocumentWorkspace>().Any());
 
             var geometry = services.Modules.GetExport<IAnalyticGeometryService>() ?? throw new InvalidOperationException("Geometry module missing");
             geometry.Open(); await Task.Delay(350);
@@ -85,8 +134,9 @@ internal static class MicaWindowRegression
             var frame = (WindowFrame)window.Content;
             Check("native base Mica is installed " + name, window.SystemBackdrop is MicaBackdrop { Kind: MicaKind.Base });
             Check("title and frame reveal the material " + name, IsTransparent(frame.Background) && IsTransparent(frame.Header.Background));
-            var body = frame.Children.OfType<Grid>().Single();
-            Check("window body does not cover the material " + name, IsTransparent(body.Background));
+            var body = frame.Children.OfType<FrameworkElement>().Single(element => element != frame.Header);
+            var bodyBackground = body is Panel panel ? panel.Background : null;
+            Check("window body does not cover the material " + name, IsTransparent(bodyBackground));
             Check("material and title follow the content theme " + name, frame.ActualTheme == body.ActualTheme && frame.Header.ActualTheme == body.ActualTheme);
             // RenderTargetBitmap omits the native backdrop. Paint its neutral fallback for a layout-only image.
             var original = frame.Background;

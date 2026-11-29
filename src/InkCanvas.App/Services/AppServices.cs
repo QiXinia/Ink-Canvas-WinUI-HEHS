@@ -72,23 +72,62 @@ public sealed class AppServices : IDisposable
     public AssistantToolRegistry AssistantTools { get; } = new();
     private readonly CloudSyncHost _cloudSync;
     public PluginManager Plugins { get; }
+    internal IReadOnlyList<BoardFileType> BoardFileTypes
+    {
+        get
+        {
+            var types = new List<BoardFileType> { BoardFileType.Native };
+            if (Modules.GetExport<IBoardFormatExtension>() is { } format)
+                types.Add(new(format.Label, format.Extension, format.CompanionSuffix));
+            if (Modules.HasExport<IPdfFileService>()) types.Add(BoardFileType.Pdf);
+            return types;
+        }
+    }
+
     internal IEnumerable<string> InkOpenExtensions()
     {
-        yield return ".icink";
-        if (Modules.GetExport<IBoardFormatExtension>() is { } format) yield return format.Extension;
+        foreach (var type in BoardFileTypes) yield return type.Extension;
+        if (!Modules.HasExport<IPdfFileService>() && Modules.HasExport<IPdfWorkspaceService>()) yield return BoardFileType.Pdf.Extension;
         foreach (string extension in Plugins.ImportExtensions) yield return extension;
+    }
+
+    internal Task<string> PickInkSavePathAsync(Window owner, string name) => Modules.GetExport<IBoardLibraryService>() is { } library
+        ? library.PickSaveAsync(name) : ImageFilePicker.SaveArchiveAsync(WindowChrome.GetWorkArea(owner),
+            ArchivePolicy.ResolveDirectory(Settings.Archive.DefaultDirectory), name, BoardFileTypes);
+
+    internal async Task SaveInkAsync(BoardService target, string path, bool entireBoard)
+    {
+        if (BoardFileType.Native.Matches(path))
+        {
+            await Archives.SaveManualAsync(target, path, entireBoard);
+            return;
+        }
+        if (BoardFileType.Pdf.Matches(path))
+        {
+            var pdf = Modules.GetExport<IPdfFileService>() ?? throw new InvalidOperationException("请启用支持导出的 PDF 插件。");
+            await pdf.ExportAsync(target, path, entireBoard);
+            return;
+        }
+        var format = BoardFormatFor(path) ?? throw new InvalidOperationException("当前文件格式不可用，请检查格式兼容插件。");
+        var indices = entireBoard ? Enumerable.Range(0, target.PageCount) : new[] { target.CurrentIndex };
+        var pages = indices.Select(index =>
+        {
+            var page = target.GetPageInfo(index);
+            return new BoardFormatPage(Guid.NewGuid(), page.Controller.ViewTransform, page.Background,
+                page.Controller.Document.InkLayerCount, page.Controller.Document.Strokes.Select(stroke => stroke.Clone()).ToArray(),
+                page.Images.Select(image => image.Copy(copyData: false)).ToArray());
+        }).ToArray();
+        await format.WriteAsync(path, pages);
     }
 
     internal async Task<Action> PrepareInkOpenAsync(string path, BoardService target, bool entireBoard = false)
     {
-        var format = Modules.GetExport<IBoardFormatExtension>();
-        if (format is not null && Path.GetExtension(path).Equals(format.Extension, StringComparison.OrdinalIgnoreCase))
+        if (BoardFormatFor(path) is { } format)
         {
             var pages = await format.ReadAsync(path);
-            return target.PrepareInterchangePages(pages.Select(page =>
-                (page.Strokes, page.Images, page.View, page.Background, page.LayerCount)).ToArray(), entireBoard);
+            return target.PrepareInterchangePages(pages.Select(InterchangePage).ToArray(), entireBoard);
         }
-        if (Path.GetExtension(path).Equals(".icink", StringComparison.OrdinalIgnoreCase))
+        if (BoardFileType.Native.Matches(path))
         {
             return await target.PrepareOpenAsync(path, entireBoard);
         }
@@ -105,6 +144,32 @@ public sealed class AppServices : IDisposable
         finally { Directory.Delete(directory, recursive: true); }
     }
 
+    internal Task<(int PageCount, byte[] Png)> PreviewInkAsync(string path, int index, CancellationToken token)
+    {
+        if (BoardFileType.Native.Matches(path))
+            return BoardService.ReadPagePreviewAsync(path, index, token);
+        if (BoardFileType.Pdf.Matches(path) && Modules.GetExport<IPdfFileService>() is { } pdf)
+            return pdf.PreviewAsync(path, index, token);
+        var format = BoardFormatFor(path) ?? throw new InvalidOperationException("当前文件格式不可用，请检查格式兼容插件。");
+        return Task.Run(async () =>
+        {
+            var pages = await format.ReadAsync(path, token).ConfigureAwait(false);
+            if ((uint)index >= (uint)pages.Count) throw new ArgumentOutOfRangeException(nameof(index), "文稿页码不存在。");
+            var preview = new BoardService();
+            try
+            {
+                preview.PrepareInterchangePages([InterchangePage(pages[index])], entireBoard: false)();
+                return (pages.Count, await BoardPreview.RenderAsync(preview, token: token).ConfigureAwait(false));
+            }
+            finally { foreach (var page in preview.Pages) page.Dispose(); }
+        }, token);
+    }
+
+    private IBoardFormatExtension BoardFormatFor(string path) => Modules.GetExport<IBoardFormatExtension>() is { } format
+        && Path.GetExtension(path).Equals(format.Extension, StringComparison.OrdinalIgnoreCase) ? format : null;
+
+    private static (IReadOnlyList<InkStroke>, IReadOnlyList<BoardImageAsset>, System.Numerics.Matrix3x2, BoardBackground, int)
+        InterchangePage(BoardFormatPage page) => (page.Strokes, page.Images, page.View, page.Background, page.LayerCount);
 
     public ExtensionPreferencesStore ExtensionStore { get; }
     public ExtensionPreferences ExtensionPreferences { get; }

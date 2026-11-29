@@ -25,19 +25,39 @@ public sealed partial class ShellController
                 });
 
         Add("office_ppt_read", "通过 PowerPoint 或 WPS 演示读取当前课件。可指定从 1 开始的 page，field 选 text 或 notes，按 nextStart 读取余下文字。返回课件、幻灯片标识及当前放映状态。", """
-            {"type":"object","properties":{"page":{"type":"integer","minimum":1},"field":{"type":"string","enum":["text","notes"]},"start":{"type":"integer","minimum":0}},"additionalProperties":false}
+            {"type":"object","properties":{"page":{"type":"integer","minimum":1},"field":{"type":"string","enum":["text","notes"]},"start":{"type":"integer","minimum":0},"presentationId":{"type":"string"},"slideId":{"type":"integer","minimum":1}},"additionalProperties":false}
             """, args =>
         {
             string field = OptionalString(args, "field") ?? "text";
             if (field is not ("text" or "notes")) throw new ArgumentException("field 须为 text 或 notes。");
             int? page = args.TryGetProperty("page", out var pageValue) ? pageValue.GetInt32() : null;
             int start = args.TryGetProperty("start", out var startValue) ? startValue.GetInt32() : 0;
-            var slide = Services.Ppt.ReadTeachingSlide(page, field == "notes", start);
+            int? slideId = args.TryGetProperty("slideId", out var id) ? id.GetInt32() : null;
+            var slide = Services.Ppt.ReadTeachingSlide(page, field == "notes", start, OptionalString(args, "presentationId"), slideId);
             var presentation = slide.Snapshot.Presentation;
             return new { presentationId = presentation.Identity, presentation = presentation.Name, pages = presentation.SlideCount,
                 currentPage = slide.Snapshot.Slide?.Index, running = slide.Snapshot.IsSlideShowRunning,
                 slide.SlideId, slide.Page, slide.Name, field, slide.Text, slide.NextStart };
         }, readOnly: true);
+
+        registry.Register(new("office_ppt_capture", "按需渲染 PowerPoint/WPS 当前课件的一页图像，用于阅读示意图或版式。slideId 可用 office_ppt_read 获取，省略时读取当前页。", """
+            {"type":"object","properties":{"presentationId":{"type":"string"},"slideId":{"type":"integer","minimum":1}},"additionalProperties":false}
+            """) { Owner = "office", ReadOnly = true, RequiresImageInput = true }, async (args, token) =>
+        {
+            token.ThrowIfCancellationRequested();
+            var snapshot = Services.Ppt.GetTeachingPresentation(OptionalString(args, "presentationId"));
+            int slideId = args.TryGetProperty("slideId", out var slide) ? slide.GetInt32() : snapshot.Slide?.SlideId ?? 0;
+            if (slideId <= 0) throw new InvalidOperationException("当前没有可读取的幻灯片，请使用有效的 slideId。");
+            string path = Path.Combine(Path.GetTempPath(), "InkCanvas-Assistant-" + Guid.NewGuid().ToString("N") + ".png");
+            try
+            {
+                if (!Services.Ppt.ExportSlidePreview(snapshot.Presentation, slideId, path, 1024))
+                    return new("课件已切换或当前演示软件无法导出该页图像。") { IsError = true };
+                byte[] image = await File.ReadAllBytesAsync(path, token);
+                return new("幻灯片的静态图像，版式可能与当前动画状态不同。", image);
+            }
+            finally { if (File.Exists(path)) File.Delete(path); }
+        });
 
         Add("office_ppt_goto", "在当前 PowerPoint 或 WPS 演示课件中跳到指定幻灯片，使用读取工具返回的 presentationId 和 slideId。", """
             {"type":"object","properties":{"presentationId":{"type":"string"},"slideId":{"type":"integer","minimum":1}},"required":["presentationId","slideId"],"additionalProperties":false}

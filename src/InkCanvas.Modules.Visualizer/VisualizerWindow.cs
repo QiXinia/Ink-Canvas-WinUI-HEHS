@@ -49,7 +49,6 @@ internal sealed class VisualizerWindow : Window
     {
         _host = host;
         Title = "视频展台";
-        SystemBackdrop = new MicaBackdrop();
         var bar = new WrapPanel();
         var operations = new WrapPanel();
         AutomationProperties.SetName(_cameras, "摄像头");
@@ -100,6 +99,8 @@ internal sealed class VisualizerWindow : Window
             root.Children.Add(element);
         }
     }
+
+    internal void UseNativeFrame() => WindowFrame.Attach(this, (FrameworkElement)Content).UseMica();
 
     private Button Button(Microsoft.UI.Xaml.Controls.Panel parent, string title, Func<Task> action)
     {

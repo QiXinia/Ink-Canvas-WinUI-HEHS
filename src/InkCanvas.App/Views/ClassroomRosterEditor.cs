@@ -70,8 +70,15 @@ internal sealed class ClassroomRosterEditor : Grid
         {
             int index = actions.ColumnDefinitions.Count;
             actions.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
-            var button = ClassroomControls.Button(label, action, primary, glyph);
-            button.FontSize = 16; button.Padding = new Thickness(6);
+            var button = new Button
+            {
+                FontSize = 16, MinHeight = 48, HorizontalAlignment = HorizontalAlignment.Stretch,
+                HorizontalContentAlignment = HorizontalAlignment.Center, Padding = new Thickness(6),
+            };
+            if (primary) button.Style = (Style)Application.Current.Resources["AccentButtonStyle"];
+            AutomationProperties.SetName(button, label);
+            ClassroomControls.SetButtonContent(button, label, glyph);
+            button.Click += (_, _) => action();
             Grid.SetColumn(button, index); actions.Children.Add(button); _actions.Add(button);
         }
     }

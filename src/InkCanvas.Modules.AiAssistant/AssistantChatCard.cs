@@ -15,7 +15,7 @@ internal sealed class AssistantChatCard : UserControl
     private readonly TextBlock _question = new() { TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true, FontSize = 14 };
     private readonly Border _questionHost;
     private readonly StackPanel _files = new() { Spacing = 4 };
-    private readonly StackPanel _answer = new() { Spacing = 8 };
+    private readonly MarkdownView _answer;
     private readonly TextBlock _status = new() { FontSize = 12, TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _fallback = new() { FontSize = 12, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true };
     private readonly TextBlock _error = new() { FontSize = 13, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true };
@@ -25,12 +25,12 @@ internal sealed class AssistantChatCard : UserControl
     private readonly Button _retry = AssistantWindow.IconButton("重试本轮", Symbol.Refresh);
     private AssistantChatTurn _turn;
     private string _rendered;
-    private readonly List<string> _keys = new();
     private int _attachmentCount;
     public event Action<Guid> RetryRequested;
 
-    public AssistantChatCard()
+    public AssistantChatCard(Func<string, FrameworkElement> renderMermaid)
     {
+        _answer = new MarkdownView(0, renderMath: true, renderMermaid) { Spacing = 8 };
         var body = new StackPanel { Spacing = 12, Padding = new Thickness(2, 4, 2, 4) };
         var question = new StackPanel { Spacing = 8, Children = { _question, _files } };
         _questionHost = new Border { CornerRadius = new CornerRadius(12), Padding = new Thickness(12), Margin = new Thickness(24, 0, 0, 0), Child = question };
@@ -56,7 +56,7 @@ internal sealed class AssistantChatCard : UserControl
     {
         if (ReferenceEquals(_turn, turn)) return;
         if (_turn is not null) _turn.PropertyChanged -= OnChanged;
-        _turn = turn; _rendered = null; _keys.Clear(); _answer.Children.Clear(); _files.Children.Clear();
+        _turn = turn; _rendered = null; _answer.SetMarkdown(""); _files.Children.Clear();
         _attachmentCount = 0; _tools.IsExpanded = false; _toolRows.Children.Clear();
         if (turn is null) return;
         turn.PropertyChanged += OnChanged;
@@ -70,6 +70,11 @@ internal sealed class AssistantChatCard : UserControl
         while (_attachmentCount < turn.Attachments.Count)
         {
             var attachment = turn.Attachments[_attachmentCount++];
+            if (attachment.IsVisualReference)
+            {
+                _files.Children.Add(new TextBlock { Text = "材料引用 · " + attachment.Name, FontSize = 12, TextWrapping = TextWrapping.Wrap });
+                continue;
+            }
             var button = new Button { Content = attachment.Name, HorizontalAlignment = HorizontalAlignment.Stretch,
                 HorizontalContentAlignment = HorizontalAlignment.Left, MinHeight = 40 };
             ToolTipService.SetToolTip(button, attachment.IsImage ? attachment.Name : attachment.Path);
@@ -135,41 +140,7 @@ internal sealed class AssistantChatCard : UserControl
         if (_tools.IsExpanded) AppendToolRows();
         if (_rendered == _turn.Answer) return;
         _rendered = _turn.Answer;
-        var blocks = Core.AiAssistant.AssistantText.ParseMarkdown(_rendered ?? "");
-        var texts = blocks.Select(block => block.Kind == Core.AiAssistant.MarkdownBlockKind.Table
-            ? string.Join("\n", block.Rows.Select((row, index) => "| " + string.Join(" | ", row) + " |"
-                + (index == 0 ? "\n| " + string.Join(" | ", row.Select(_ => "---")) + " |" : "")))
-            : block.Kind == Core.AiAssistant.MarkdownBlockKind.Code ? "```\n" + block.Text + "\n```"
-            : block.Kind == Core.AiAssistant.MarkdownBlockKind.Heading ? new string('#', Math.Clamp(block.Level, 1, 6)) + " " + block.Text
-            : block.Kind == Core.AiAssistant.MarkdownBlockKind.ListItem ? "- " + block.Text : block.Text).ToArray();
-        int same = 0;
-        while (same < _keys.Count && same < texts.Length && _keys[same] == texts[same]) same++;
-        while (_answer.Children.Count > same) _answer.Children.RemoveAt(_answer.Children.Count - 1);
-        if (_keys.Count > same) _keys.RemoveRange(same, _keys.Count - same);
-        foreach (string text in texts.Skip(same))
-        {
-            _answer.Children.Add(RenderBlock(text)); _keys.Add(text);
-        }
-    }
-    private UIElement RenderBlock(string text)
-    {
-        var segments = Core.AiAssistant.AssistantText.SplitFormulas(text);
-        if (text.StartsWith("```", StringComparison.Ordinal) || !segments.Any(segment => segment.IsFormula))
-        {
-            var markdown = new MarkdownView(0); markdown.SetMarkdown(text); return markdown;
-        }
-        var panel = new StackPanel { Spacing = 6 };
-        foreach (var segment in segments)
-        {
-            if (string.IsNullOrWhiteSpace(segment.Text)) continue;
-            if (segment.IsFormula)
-                panel.Children.Add(new ScrollViewer { HorizontalScrollMode = ScrollMode.Enabled, VerticalScrollMode = ScrollMode.Disabled,
-                    HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
-                    Content = new TextBlock { Text = Core.AiAssistant.AssistantText.LatexToPlain(segment.Text), FontFamily = new FontFamily("Cambria Math"),
-                        FontSize = 16, IsTextSelectionEnabled = true } });
-            else { var markdown = new MarkdownView(0); markdown.SetMarkdown(segment.Text); panel.Children.Add(markdown); }
-        }
-        return panel;
+        _answer.UpdateMarkdown(_rendered);
     }
     private void ApplyTheme()
     {

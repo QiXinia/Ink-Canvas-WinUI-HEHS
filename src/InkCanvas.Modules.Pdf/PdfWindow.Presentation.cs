@@ -45,7 +45,7 @@ public sealed partial class PdfWindow
 
     private void QueueViewportUpdate()
     {
-        if (_viewportUpdateQueued || _closed) return;
+        if (_viewportUpdateQueued || _closed || _renderingSuspendedForOperation) return;
         _viewportUpdateQueued = true;
         CompositionTarget.Rendering += UpdateViewportFrame;
     }
@@ -54,7 +54,7 @@ public sealed partial class PdfWindow
     {
         CompositionTarget.Rendering -= UpdateViewportFrame;
         _viewportUpdateQueued = false;
-        if (_closed || _organizerOpen || !_idleResources.IsActive) return;
+        if (_closed || _renderingSuspendedForOperation || _organizerOpen || !_idleResources.IsActive) return;
         ViewportUpdateCount++;
         if (!IsNavigating) PrepareReaderTouch();
         UpdateNavigationPicture();

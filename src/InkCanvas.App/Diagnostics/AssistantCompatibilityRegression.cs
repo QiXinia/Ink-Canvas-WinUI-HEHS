@@ -38,7 +38,8 @@ internal static class AssistantCompatibilityRegression
                 Check("plugin owns its tools " + plugin.Key, plugin.Value.All(name => registry.Definitions.Any(tool => tool.Name == name && tool.Owner == plugin.Key)));
             var contexts = await registry.ReadContextAsync(cancellation.Token);
             Check("plugins supply context without AI dependency", expected.Keys.All(owner => contexts.Any(context => context.Owner == owner)));
-            Check("Office tools registered", registry.Definitions.Count(tool => tool.Owner == "office") == 6);
+            Check("Office tools registered", registry.Definitions.Count(tool => tool.Owner == "office") == 7
+                && registry.Definitions.Any(tool => tool.Name == "office_ppt_capture" && tool.RequiresImageInput));
             Check("Visualizer advertises scan state and editing", registry.Definitions.Any(tool => tool.Name == "visualizer_scan_read")
                 && registry.Definitions.Any(tool => tool.Name == "visualizer_scan_edit"));
             var diagramList = await Call("teaching_shapes_list", new { search = "凸透镜" });
@@ -97,6 +98,16 @@ internal static class AssistantCompatibilityRegression
             using (var json = JsonDocument.Parse(pdfState.Text)) Check("PDF navigation uses native workspace", json.RootElement.GetProperty("page").GetInt32() == 2);
             var capture = await Call("pdf_capture", new { });
             Check("PDF adapter renders current page", capture.Image is { Length: > 100 });
+            var pdfWindow = shell.OpenWindows.Single(window => window.GetType().Name == "PdfWindow");
+            await Call("pdf_navigate", new { page = 6 });
+            shell.RefreshDocumentTarget(WindowChrome.GetHwnd(pdfWindow));
+            var workspaceText = await Call("read_workspace", new { sourceText = true });
+            using (var json = JsonDocument.Parse(workspaceText.Text))
+                Check("workspace text reads the referenced PDF page without rendering", workspaceText.Image is null
+                    && json.RootElement.GetProperty("page").GetInt32() == 6
+                    && json.RootElement.GetProperty("text").GetString().Contains("InkCanvas classroom PDF", StringComparison.Ordinal));
+            var workspaceImage = await Call("capture_canvas", new { });
+            Check("workspace capture routes to the active PDF", !workspaceImage.IsError && workspaceImage.Image is { Length: > 100 });
             var saved = await Call("pdf_save", new { });
             Check("PDF adapter reports actual save result", !saved.IsError);
             // Test expiry while a tool is awaiting I/O. Removing its registration cancels the active invocation.
@@ -209,6 +220,13 @@ internal static class AssistantCompatibilityRegression
                 using var written = JsonDocument.Parse(inserted.Text);
                 Check("infinite board creates a native formula", written.RootElement.GetProperty("objects").GetInt32() >= 1);
             }
+            var infiniteWindow = shell.OpenWindows.Single(window => window.GetType().Name == "InfiniteBoardWindow");
+            var infiniteWorkspace = (IDocumentWorkspace)infiniteWindow;
+            await Wait(() => infiniteWindow.AppWindow.IsVisible && infiniteWorkspace.Controller.ViewCenter.X > 0
+                && infiniteWorkspace.Controller.ViewCenter.Y > 0);
+            var infiniteImage = await Call("infinite_board_capture", new { });
+            checks.Add(new { check = "infinite board tool renders its viewport on demand",
+                passed = !infiniteImage.IsError && infiniteImage.Image is { Length: > 100 }, detail = infiniteImage.Text });
         }
         catch (Exception error) { checks.Add(new { check = "assistant plugin compatibility", passed = false, detail = error.ToString(), modules = services.Modules.Status }); }
         finally

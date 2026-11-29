@@ -1,5 +1,6 @@
 using InkCanvas.Core.AiAssistant;
 using InkCanvas.Features.AiAssistant;
+using InkCanvas.Ink.Rendering;
 using System;
 using System.Collections.Generic;
 using Xunit;
@@ -188,6 +189,25 @@ public sealed class AiAssistantTests
         Assert.False(segments[2].IsFormula);
         Assert.True(segments[3].IsFormula);
         Assert.False(segments[3].Complete);
+    }
+
+    [Theory]
+    [InlineData("x_1^2", false)]
+    [InlineData(@"\sum_1^2", true)]
+    public void FormulasPlaceUpperAndLowerScriptsOnTheCorrectSides(string latex, bool limits)
+    {
+        var layout = FormulaLayout.Create(latex, 20, out _);
+        var script = Assert.IsType<FormulaScriptBox>(Unwrap(layout.Root));
+        Assert.Equal(limits, script.Limits);
+        Assert.Equal("2", Assert.IsType<FormulaAtomBox>(Unwrap(script.Superscript)).Text);
+        Assert.Equal("1", Assert.IsType<FormulaAtomBox>(Unwrap(script.Subscript)).Text);
+        Assert.True(script.SuperscriptY < script.SubscriptY);
+
+        static FormulaBox Unwrap(FormulaBox box)
+        {
+            while (box is FormulaRowBox { Children.Count: 1 } row) box = row.Children[0];
+            return box;
+        }
     }
 
     [Fact]

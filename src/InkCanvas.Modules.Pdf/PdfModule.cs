@@ -21,6 +21,7 @@ public sealed class PdfModule : IApplicationModule
         _service.ConfigureReadingProgress();
         context.RegisterCleanup(_service.Dispose);
         context.Export<IPdfWorkspaceService>(_service);
+        context.Export<IPdfFileService>(_service);
         context.Export<IPdfResumeService>(_service);
         var workspace = context.GetService<IDocumentWorkspaceHost>();
         context.RegisterCleanup(context.GetService<IModuleSettingsRegistry>().Register(new(
@@ -50,15 +51,16 @@ public sealed class PdfModule : IApplicationModule
     public void Stop() { _service?.Dispose(); _service = null; }
 }
 
-internal sealed partial class PdfWorkspaceService(IDocumentWorkspaceHost host) : IPdfWorkspaceService, IDisposable
+internal sealed partial class PdfWorkspaceService(IDocumentWorkspaceHost host) : IPdfWorkspaceService, IPdfFileService, IDisposable
 {
     private PdfWindow _window;
     private bool _busy, _disposed;
     private readonly CancellationTokenSource _lifetime = new();
     private CancellationTokenSource _operation;
-    private Window _operationWindow;
+    private PdfWindow _operationWorkspace;
 
     public Task OpenAsync(string path = null) => OpenCoreAsync(path, CancellationToken.None, reportFailure: true);
+    Task<bool> IPdfFileService.OpenAsync(string path) => OpenCoreAsync(path, CancellationToken.None, reportFailure: true);
 
     private async Task<bool> OpenCoreAsync(string path, CancellationToken token, bool reportFailure)
     {
@@ -71,28 +73,44 @@ internal sealed partial class PdfWorkspaceService(IDocumentWorkspaceHost host) :
             path ??= await PickAsync();
             if (path is null || _disposed) return false;
             _operation.Token.ThrowIfCancellationRequested();
-            if (_window is not null && Path.GetFullPath(path).Equals(_window.FilePath, StringComparison.OrdinalIgnoreCase))
-            { _window.Activate(); return true; }
-            await ShowOperationWindowAsync("正在打开 PDF…");
+            if (_window is { } current && Path.GetFullPath(path).Equals(current.FilePath, StringComparison.OrdinalIgnoreCase))
+            {
+                if (!await host.CloseActiveBoardAsync() || !ReferenceEquals(_window, current)) return false;
+                current.Activate();
+                return true;
+            }
+            await BeginOperationAsync("正在打开 PDF…");
             file = await OpenFileAsync(path);
             if (file is null) return false;
             renderer = await PdfRasterizer.OpenAsync(file, _operation.Token);
             if (_disposed) return false;
-            CloseOperationWindow();
-            if (_window is not null && !await _window.CloseAsync()) return false;
-            if (!await host.CloseActiveDocumentAsync()) return false;
+            if (!await host.CloseActiveBoardAsync()) return false;
             _operation.Token.ThrowIfCancellationRequested();
-            if (_disposed) return false;
-            PdfWindow window = null;
-            window = new PdfWindow(host, file, renderer, () => OpenAsync(), () => ImportToBoardAsync(window.FilePath));
+            if (_window is { } previous)
+            {
+                previous.EndOperation(restoreDocument: false);
+                if (!await previous.CloseAsync()) return false;
+                _operationWorkspace = null;
+            }
+            else if (!await host.CloseActiveDocumentAsync()) return false;
+            _operation.Token.ThrowIfCancellationRequested();
+            var window = _operationWorkspace ??= new PdfWindow(host);
+            window.LoadDocument(file, renderer, () => OpenAsync(), () => ImportToBoardAsync(window.FilePath));
             file = null; renderer = null;
-            _window = window;
-            window.Closed += (_, _) => { if (ReferenceEquals(_window, window)) _window = null; };
             try { host.Attach(window); }
             catch { window.ForceClose(); await window.Cleanup; throw; }
+            _window = window;
+            window.Closed += (_, _) => { if (ReferenceEquals(_window, window)) _window = null; };
+            window.EndOperation();
             window.Activate();
             window.ReadingProgressChanged += OnReadingProgressChanged;
-            window.Closed += (_, _) => { window.ReadingProgressChanged -= OnReadingProgressChanged; _readingTimer?.Stop(); };
+            window.Closed += (_, _) =>
+            {
+                window.ReadingProgressChanged -= OnReadingProgressChanged;
+                _readingTimer?.Stop();
+                if (ReferenceEquals(_pendingWindow, window)) { _pendingWindow = null; _pendingProgress = null; }
+                if (ReferenceEquals(_ignoredWindow, window)) _ignoredWindow = null;
+            };
             window.ClosingForResume = SaveReadingProgressSafelyAsync;
             await ApplyReadingProgressAsync(window);
             return true;
@@ -100,21 +118,18 @@ internal sealed partial class PdfWorkspaceService(IDocumentWorkspaceHost host) :
         catch (OperationCanceledException) when (!token.IsCancellationRequested) { return false; }
         catch (Exception ex) when (reportFailure)
         {
-            if (!_disposed) await NoticeAsync("打开 PDF 失败", ex.GetBaseException().Message);
+            if (!_disposed && !_operation.IsCancellationRequested) await NoticeAsync("打开 PDF 失败", ex.GetBaseException().Message);
             return false;
         }
         finally
         {
-            if (renderer is not null) await renderer.DisposeAsync();
-            if (file is not null) await Task.Run(file.Dispose);
-            CloseOperationWindow(); _operation.Dispose(); _operation = null;
-            _busy = false;
+            await FinishOperationAsync(file, renderer);
         }
     }
     private async Task<string> PickAsync()
     {
         var picker = new Windows.Storage.Pickers.FileOpenPicker(); picker.FileTypeFilter.Add(".pdf");
-        WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(host.Owner));
+        WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle((Window)_window ?? host.Owner));
         var selected = await picker.PickSingleFileAsync(); return selected?.Path;
     }
     private async Task<PdfAnnotationFile> OpenFileAsync(string path)
@@ -135,31 +150,44 @@ internal sealed partial class PdfWorkspaceService(IDocumentWorkspaceHost host) :
         }
         return null;
     }
-    private XamlRoot Root() => ((_operationWindow ?? host.Owner).Content as FrameworkElement)?.XamlRoot ?? throw new InvalidOperationException("PDF 窗口尚未就绪，请重试。");
-    private async Task ShowOperationWindowAsync(string title)
+    private XamlRoot Root() => _operationWorkspace?.DialogRoot ?? (host.Owner?.Content as FrameworkElement)?.XamlRoot
+        ?? throw new InvalidOperationException("PDF 窗口尚未就绪，请重试。");
+
+    private Task BeginOperationAsync(string title)
     {
-        var cancellation = _operation;
-        var cancel = new Button { Content = "取消", MinHeight = 44, MinWidth = 100, HorizontalAlignment = HorizontalAlignment.Center };
-        cancel.Click += (_, _) => cancellation.Cancel();
-        var content = new StackPanel { Spacing = 20, Padding = new Thickness(24), VerticalAlignment = VerticalAlignment.Center,
-            Children = { new ProgressRing { IsActive = true, Width = 36, Height = 36 }, new TextBlock { Text = title, HorizontalAlignment = HorizontalAlignment.Center }, cancel } };
-        var window = new Window { Title = "Ink Canvas PDF", Content = content };
-        var loaded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        content.Loaded += (_, _) => loaded.TrySetResult();
-        _operationWindow = window;
-        host.ConfigureWindow(window, 520, 300);
-        window.Closed += (_, _) => { if (ReferenceEquals(_operationWindow, window)) { _operationWindow = null; cancellation.Cancel(); } };
-        window.Activate();
-        await loaded.Task.WaitAsync(cancellation.Token);
+        _operationWorkspace = _window ?? new PdfWindow(host);
+        return _operationWorkspace.BeginOperationAsync(title, _operation);
     }
     private async Task<ContentDialogResult> ShowDialogAsync(ContentDialog dialog)
     {
         try { return await dialog.ShowAsync().AsTask(_operation.Token); }
         finally { if (_operation.IsCancellationRequested) dialog.Hide(); }
     }
-    private void CloseOperationWindow()
+    private void EndOperation()
     {
-        var window = _operationWindow; _operationWindow = null; window?.Close();
+        var window = _operationWorkspace;
+        _operationWorkspace = null;
+        if (window is null) return;
+        window.EndOperation();
+        if (!ReferenceEquals(window, _window)) window.ForceClose();
+    }
+
+    private async Task FinishOperationAsync(PdfAnnotationFile file, PdfRasterizer renderer)
+    {
+        try
+        {
+            if (renderer is not null) await renderer.DisposeAsync();
+        }
+        finally
+        {
+            try { if (file is not null) await Task.Run(file.Dispose); }
+            finally
+            {
+                EndOperation();
+                _operation.Dispose(); _operation = null;
+                _busy = false;
+            }
+        }
     }
     private async Task NoticeAsync(string title, string text)
     {
@@ -181,7 +209,7 @@ internal sealed partial class PdfWorkspaceService(IDocumentWorkspaceHost host) :
             // Save current editable ink first so an import from the open workspace includes it.
             if (_window is not null && Path.GetFullPath(path).Equals(_window.FilePath, StringComparison.OrdinalIgnoreCase)
                 && _window.IsDirty && !await _window.SaveAsync()) return;
-            await ShowOperationWindowAsync("正在准备 PDF 导入…");
+            await BeginOperationAsync("正在准备 PDF 导入…");
             file = await OpenFileAsync(path); if (file is null) return;
             var range = new TextBox { Text = "1-" + file.Pages.Count, PlaceholderText = "例如 1-5,8,10", MinWidth = 280, MinHeight = 44 };
             var quality = new ComboBox { ItemsSource = new[] { "标准 · 适合课堂书写", "高清 · 适合放大查看" }, SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch, MinHeight = 44 };
@@ -195,72 +223,69 @@ internal sealed partial class PdfWorkspaceService(IDocumentWorkspaceHost host) :
                 catch (FormatException ex) { args.Cancel = true; error.Text = ex.Message; }
             };
             if (await ShowDialogAsync(dialog) != ContentDialogResult.Primary || indices is null) return;
-            renderer = await PdfRasterizer.OpenAsync(file, _operation.Token);
+            if (!host.Board.CanAddPages(indices.Count)) throw new IOException("当前画板无法继续增加页面。");
+            var token = _operation.Token;
+            var window = _operationWorkspace;
+            double qualityScale = quality.SelectedIndex == 1 ? 2 : 1.5;
+            window.SetOperationProgress("正在准备页面…", 0, indices.Count);
+            renderer = await PdfRasterizer.OpenAsync(file, token);
             Directory.CreateDirectory(staging);
-            var cancel = CancellationTokenSource.CreateLinkedTokenSource(_operation.Token);
-            var progress = new ProgressBar { IsIndeterminate = false, Minimum = 0, Maximum = indices.Count, Value = 0 };
-            var label = new TextBlock { Text = "正在准备页面…" };
-            var progressDialog = new ContentDialog { Title = "导入 PDF", Content = new StackPanel { Spacing = 12, Children = { label, progress } },
-                CloseButtonText = "取消", XamlRoot = Root() };
-            bool complete = false;
-            progressDialog.Closing += (_, _) => { if (!complete) cancel.Cancel(); };
-            var shown = progressDialog.ShowAsync();
-            var prepared = new List<(int Index, string Path)>(); long totalBytes = 0;
-            try
+            var prepared = new List<(int Index, string Path)>(indices.Count);
+            long totalBytes = 0;
+            foreach (int index in indices)
             {
-                foreach (int index in indices)
-                {
-                    cancel.Token.ThrowIfCancellationRequested();
-                    var page = file.Pages[index];
-                    var spacing = file.GetSpacing(index);
-                    var expanded = spacing.Expand(page);
-                    var display = expanded with { Rotation = expanded.Rotation + file.GetDisplayRotation(index) };
-                    double scale = ImportScale(display.DipWidth, display.DipHeight, quality.SelectedIndex == 1 ? 2 : 1.5);
-                    byte[] png = await RenderImportPageAsync(renderer, index, page, expanded, display, spacing, scale, cancel.Token);
-                    if ((totalBytes += png.LongLength) > 256L * 1024 * 1024) throw new IOException("所选页面图像总量超过 256 MB，请分批导入。");
-                    string output = Path.Combine(staging, index + ".png"); await File.WriteAllBytesAsync(output, png, cancel.Token);
-                    prepared.Add((index, output)); progress.Value = prepared.Count; label.Text = "已准备 " + prepared.Count + " / " + indices.Count + " 页";
-                }
-                cancel.Token.ThrowIfCancellationRequested();
-                if (!host.Board.CanAddPages(prepared.Count)) throw new IOException("当前画板无法继续增加页面。");
-                // Stage all fallible I/O before changing the live board. Commit does not await input.
-                var images = new List<Features.Board.BoardImageAsset>();
-                foreach (var item in prepared)
-                {
-                    var page = file.GetSpacing(item.Index).Expand(file.Pages[item.Index]);
-                    page = page with { Rotation = page.Rotation + file.GetDisplayRotation(item.Index) };
-                    images.Add(new Features.Board.BoardImageAsset { Name = Path.GetFileNameWithoutExtension(path) + " · 第 " + (item.Index + 1) + " 页",
-                        Data = await File.ReadAllBytesAsync(item.Path, cancel.Token), Width = page.DipWidth, Height = page.DipHeight });
-                }
-                cancel.Token.ThrowIfCancellationRequested();
-                var pages = new List<(BoardImageAsset Image, IReadOnlyList<InkStroke> Ink)>();
-                for (int i = 0; i < prepared.Count; i++)
-                {
-                    int index = prepared[i].Index;
-                    var ink = InkStroke.CloneObjects(InkStroke.InDrawingOrder(file.GetInk(index)));
-                    var expanded = file.GetSpacing(index).Expand(file.Pages[index]);
-                    if (file.GetDisplayRotation(index) is var rotation && rotation != 0)
-                    {
-                        var transform = expanded.TransformTo(expanded with { Rotation = expanded.Rotation + rotation });
-                        foreach (var stroke in ink) stroke.Transform(transform, scaleWidth: false);
-                    }
-                    pages.Add((images[i], ink));
-                }
-                InsertBoardPages(host, host.Owner, pages);
-                complete = true; progressDialog.Hide(); await shown;
-                host.ShowBoard();
+                token.ThrowIfCancellationRequested();
+                var page = file.Pages[index];
+                var spacing = file.GetSpacing(index);
+                var expanded = spacing.Expand(page);
+                var display = expanded with { Rotation = expanded.Rotation + file.GetDisplayRotation(index) };
+                double scale = ImportScale(display.DipWidth, display.DipHeight, qualityScale);
+                byte[] png = await RenderImportPageAsync(renderer, index, page, expanded, display, spacing, scale, token);
+                if ((totalBytes += png.LongLength) > 256L * 1024 * 1024) throw new IOException("所选页面图像总量超过 256 MB，请分批导入。");
+                string output = Path.Combine(staging, index + ".png");
+                await File.WriteAllBytesAsync(output, png, token);
+                prepared.Add((index, output));
+                window.SetOperationProgress($"已准备 {prepared.Count} / {indices.Count} 页", prepared.Count, indices.Count);
             }
-            finally { complete = true; progressDialog.Hide(); await shown; cancel.Dispose(); }
+            // Release the PDF rendering device before materializing the board assets.
+            await renderer.DisposeAsync();
+            renderer = null;
+            window.SetOperationProgress("正在插入白板…", 0, prepared.Count);
+            var pages = new List<(BoardImageAsset Image, IReadOnlyList<InkStroke> Ink)>(prepared.Count);
+            string name = Path.GetFileNameWithoutExtension(path);
+            foreach (var (index, output) in prepared)
+            {
+                token.ThrowIfCancellationRequested();
+                var expanded = file.GetSpacing(index).Expand(file.Pages[index]);
+                var display = expanded with { Rotation = expanded.Rotation + file.GetDisplayRotation(index) };
+                var image = new BoardImageAsset
+                {
+                    Name = $"{name} · 第 {index + 1} 页", Data = await File.ReadAllBytesAsync(output, token),
+                    Width = display.DipWidth, Height = display.DipHeight,
+                };
+                var ink = InkStroke.CloneObjects(InkStroke.InDrawingOrder(file.GetInk(index)));
+                if (display != expanded)
+                {
+                    var transform = expanded.TransformTo(display);
+                    foreach (var stroke in ink) stroke.Transform(transform, scaleWidth: false);
+                }
+                pages.Add((image, ink));
+            }
+            token.ThrowIfCancellationRequested();
+            InsertBoardPages(host, host.Owner, pages);
+            EndOperation();
+            host.ShowBoard();
         }
         catch (OperationCanceledException) { }
-        catch (Exception ex) { await NoticeAsync("PDF 导入失败", ex.GetBaseException().Message); }
+        catch (Exception ex) { if (!_operation.IsCancellationRequested) await NoticeAsync("PDF 导入失败", ex.GetBaseException().Message); }
         finally
         {
-            if (renderer is not null) await renderer.DisposeAsync();
-            if (file is not null) await Task.Run(file.Dispose);
-            CloseOperationWindow(); _operation.Dispose(); _operation = null;
-            try { if (Directory.Exists(staging)) Directory.Delete(staging, true); } catch (IOException) { }
-            _busy = false;
+            try { await FinishOperationAsync(file, renderer); }
+            finally
+            {
+                try { if (Directory.Exists(staging)) Directory.Delete(staging, true); }
+                catch (IOException) { }
+            }
         }
     }
     internal static void InsertBoardPages(IDocumentWorkspaceHost host, Window owner,
@@ -346,6 +371,8 @@ internal sealed partial class PdfWorkspaceService(IDocumentWorkspaceHost host) :
     {
         if (_disposed) return; _disposed = true;
         _readingTimer?.Stop();
-        _lifetime.Cancel(); CloseOperationWindow(); _window?.ForceClose(); _window = null;
+        _lifetime.Cancel();
+        EndOperation();
+        _window?.ForceClose(); _window = null;
     }
 }

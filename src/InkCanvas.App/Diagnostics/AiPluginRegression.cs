@@ -14,6 +14,7 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Automation.Provider;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Documents;
 using Microsoft.UI.Xaml.Media;
 
 namespace InkCanvas.App.Diagnostics;
@@ -127,7 +128,7 @@ internal static class AiPluginRegression
                 var background = frame.Background; frame.Background = new SolidColorBrush(theme == 1 ? Microsoft.UI.Colors.WhiteSmoke : Windows.UI.Color.FromArgb(255, 32, 32, 32));
                 try { await BoardWindowRegression.SaveVisual(frame, Path.Combine(directory, "assistant-" + theme + ".png")); }
                 finally { frame.Background = background; }
-                Check("touch composer fits theme " + theme, new[] { "添加图片或文件", "添加当前画布", "发送 (Enter)", "思考设置" }.All(name =>
+                Check("touch composer fits theme " + theme, new[] { "添加图片或文件", "引用当前工作区", "发送 (Enter)", "思考设置" }.All(name =>
                 {
                     var button = FindButton(frame, name); var bounds = button.TransformToVisual(frame).TransformBounds(new(0, 0, button.ActualWidth, button.ActualHeight));
                     return button.ActualWidth >= 39 && bounds.Left >= 0 && bounds.Right <= frame.ActualWidth + 1;
@@ -201,6 +202,8 @@ internal static class AiPluginRegression
                     && !string.IsNullOrEmpty((string)toolTurn.GetType().GetProperty("ToolSummary").GetValue(toolTurn)));
                 Check("tool compaction retains original results", toolRecords.Cast<object>().All(record => ((string)record.GetType().GetProperty("Result").GetValue(record)).Length == 14000));
             }
+            await CheckRichAnswer(window, frame, input);
+            await CheckVisualContext(assistant, window, frame, input);
             window.Close();
             services.Modules.Invoke<IAiAssistantService>(_ => throw new InvalidOperationException("diagnostic stop"));
             var withoutPlugin = new Features.Board.BoardService();
@@ -224,6 +227,203 @@ internal static class AiPluginRegression
             shell.Dispose(); Application.Current.Exit();
         }
         void Check(string name, bool passed) => checks.Add(new { check = name, passed });
+
+        async Task CheckVisualContext(IAiAssistantService assistant, Window window, WindowFrame frame, TextBox input)
+        {
+            await NewChat();
+            services.Board.AddNativeBoardObjects([new Features.Board.AiObjects.BoardTextObject
+            {
+                Content = "NativeTeachingTextFixture", Width = 280, Height = 48, Left = 120, Top = 100,
+            }], [], "材料读取验收");
+            Invoke(FindButton(frame, "引用当前工作区"));
+            await Wait(() => Descendants(frame).OfType<TextBlock>().Any(text => text.Text.StartsWith("引用 · 白板", StringComparison.Ordinal)));
+            server.VisualRound = 1;
+            input.Text = "总结当前白板文字并根据需要核对版式";
+            Invoke(FindButton(frame, "发送 (Enter)"));
+            await Wait(() => State(window) == "done" && server.VisualRound == 0);
+            Check("board reference begins with only metadata and its read tool", server.VisualRequests.Count == 4
+                && server.VisualRequests[0] is { HasImage: false, HasReferenceTool: true, HasNativeText: false });
+            Check("visual context returns native text before the model requests an image", server.VisualRequests[1] is { HasImage: false, HasNativeText: true });
+            Check("visual tool image is sent once and dropped from later requests", server.VisualRequests[2].HasImage && !server.VisualRequests[3].HasImage);
+            var boardTurn = LastTurn(window);
+            var boardAttachments = (System.Collections.IList)boardTurn.GetType().GetProperty("Attachments").GetValue(boardTurn);
+            Check("visual reference and fetched image are kept separate", boardAttachments.Count == 2
+                && (bool)boardAttachments[0].GetType().GetProperty("IsVisualReference").GetValue(boardAttachments[0])
+                && (bool)boardAttachments[1].GetType().GetProperty("IsImage").GetValue(boardAttachments[1]));
+
+            await NewChat();
+            var area = WindowChrome.GetClientBounds(WindowChrome.GetHwnd(shell.MainBoardWindow));
+            await assistant.OpenRegionAsync(new ScreenRect(area.X + 12, area.Y + 12, 72, 72));
+            server.NextAnswer = "根据教师问题给出文字回答";
+            input.Text = "请先谈谈教学目标，无需查看选区";
+            Invoke(FindButton(frame, "发送 (Enter)"));
+            await Wait(() => State(window) == "done" && Answer(window) == "根据教师问题给出文字回答");
+            var regionTurn = LastTurn(window);
+            var regionAttachments = (System.Collections.IList)regionTurn.GetType().GetProperty("Attachments").GetValue(regionTurn);
+            Check("unused screen region never enters the model as an image", !server.LastHadImage && regionAttachments.Count == 1
+                && (bool)regionAttachments[0].GetType().GetProperty("IsVisualReference").GetValue(regionAttachments[0])
+                && !(bool)regionAttachments[0].GetType().GetProperty("IsImage").GetValue(regionAttachments[0]));
+
+            await NewChat();
+            await assistant.OpenRegionAsync(new ScreenRect(area.X + 12, area.Y + 12, 72, 72));
+            server.VisualRequests.Clear();
+            server.VisualRound = 2;
+            input.Text = "解读我选定的屏幕区域";
+            Invoke(FindButton(frame, "发送 (Enter)"));
+            await Wait(() => State(window) == "done" && server.VisualRound == 0);
+            Check("selected screen region is provided only after the visual tool call", server.VisualRequests.Count == 3
+                && server.VisualRequests[0] is { HasImage: false, HasReferenceTool: true }
+                && server.VisualRequests[1].HasImage && !server.VisualRequests[2].HasImage);
+
+            async Task NewChat()
+            {
+                Invoke(FindButton(frame, "新建对话"));
+                await Wait(() => Descendants(frame).OfType<ListView>().Single().Items.Count == 0);
+            }
+        }
+
+        async Task CheckRichAnswer(Window window, WindowFrame frame, TextBox input)
+        {
+            Invoke(FindButton(frame, "新建对话"));
+            await Wait(() => Descendants(frame).OfType<ListView>().Single().Items.Count == 0);
+            string partial = """
+                课件正文的 **行内公式$\frac{a}{b}$** 和 \(x_1^2\)。
+
+                $$
+                \begin{pmatrix}1&2\\3&4\end{pmatrix}
+                $$
+
+                \[\sqrt[3]{8}=2\]
+
+                行内代码 `$code$` 始终是源码。
+
+                ```mermaid
+                flowchart TD
+                  A["`**提出问题**与*推导*
+                  下一步`"] e1@-->|验证| B[讨论与验证]
+                  e1@{ animation: slow, curve: linear }
+                  classDef edge stroke:#1d786c,stroke-width:3px
+                  class e1 edge
+                """;
+            server.NextAnswer = partial;
+            input.Text = "展示公式与课堂流程图";
+            Invoke(FindButton(frame, "发送 (Enter)"));
+            await Wait(() => State(window) == "done" && Answer(window) == partial);
+            await Wait(() => Descendants(frame).OfType<MarkdownView>().Any(view => view.Children.Count == 5));
+            var markdown = Descendants(frame).OfType<MarkdownView>().Single(view => view.Children.Count == 5);
+            var first = markdown.Children[0];
+            var text = (RichTextBlock)first;
+            var paragraph = (Paragraph)text.Blocks[0];
+            var inlineMath = paragraph.Inlines.SelectMany(FlattenInlines).OfType<InlineUIContainer>().ToArray();
+            Check("LaTeX fractions and scripts stay inline with Chinese Markdown", inlineMath.Length == 2
+                && paragraph.Inlines.OfType<Run>().Any(run => run.Text.Contains("课件正文")));
+            var formulaElements = inlineMath.Select(inline => inline.Child)
+                .Concat(markdown.Children.OfType<ScrollViewer>().Select(scroll => (UIElement)scroll.Content)).OfType<Grid>().ToArray();
+            await Task.Delay(150);
+            var formulaImages = formulaElements.SelectMany(formula => formula.Children.OfType<Image>())
+                .Where(image => image.Source is Microsoft.Graphics.Canvas.UI.Xaml.CanvasImageSource).ToArray();
+            checks.Add(new { check = "inline and display math use native Win2D for fractions, matrices and indexed roots",
+                passed = formulaImages.Length == 4, formulaCount = formulaElements.Length, nativeCount = formulaImages.Length });
+            string formulaPreview = Path.Combine(directory, "assistant-formulas.png");
+            await BoardWindowRegression.SaveVisual(markdown, formulaPreview);
+            Check("ordinary code keeps its literal math delimiters", Descendants(markdown).OfType<RichTextBlock>()
+                .Any(block => ((Paragraph)block.Blocks[0]).Inlines.OfType<Run>().Any(run => run.Text == "$code$")));
+            Check("an incomplete Mermaid fence stays as source", !markdown.Children.Any(child => child.GetType().Name == "AssistantMermaidView"));
+
+            var turn = LastTurn(window);
+            string completed = partial + "\n```\n\n" + """
+                ```mermaid
+                sequenceDiagram
+                  Teacher->>Class: Think
+                  create participant Board@{ type: database, alias: Results }
+                  Class<<-->>Board: Answer
+                  destroy Board
+                  Teacher--xBoard: Record
+                ```
+
+                ```mermaid
+                gantt
+                  excludes weekends
+                  todayMarker off
+                  Prep :a, 2026-11-26, 3d
+                  Review :after a, until final
+                  Deadline :milestone, final, 2026-12-02, 0d
+                ```
+
+                ```mermaid
+                unsupported fixture
+                ```
+                """;
+            turn.GetType().GetProperty("Answer").SetValue(turn, completed);
+            turn.GetType().GetMethod("Refresh").Invoke(turn, null);
+            Check("later streaming blocks preserve the earlier WinUI layout", ReferenceEquals(first, markdown.Children[0]));
+            var diagrams = markdown.Children.Where(child => child.GetType().Name == "AssistantMermaidView").ToArray();
+            Check("closed Mermaid fences create diagram previews", diagrams.Length == 4);
+            await Wait(() => diagrams.All(diagram => Descendants(diagram).OfType<Microsoft.Graphics.Canvas.UI.Xaml.CanvasControl>().Any(canvas => canvas.ReadyToDraw)
+                || Descendants(diagram).OfType<Expander>().Any(expander => expander.IsExpanded)), attempts: 1500);
+            var canvases = diagrams.SelectMany(Descendants).OfType<Microsoft.Graphics.Canvas.UI.Xaml.CanvasControl>().ToArray();
+            Check("advanced flow, sequence and Gantt diagrams render on native Win2D surfaces", canvases.Length == 3
+                && canvases.All(canvas => canvas is { ReadyToDraw: true, Width: > 80, Height: > 65 })
+                && !Descendants(frame).OfType<WebView2>().Any());
+            Check("invalid Mermaid shows its source", Descendants(diagrams[^1]).OfType<Expander>().Single().IsExpanded);
+            if (canvases.FirstOrDefault() is { } flowCanvas)
+            {
+                await BoardWindowRegression.SaveVisual(flowCanvas, Path.Combine(directory, "assistant-mermaid-native.png"));
+                var scene = diagrams[0].GetType().GetField("_scene", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(diagrams[0]);
+                var drawScene = scene.GetType().Assembly.GetType("InkCanvas.Modules.AiAssistant.Mermaid.MermaidPainter")
+                    .GetMethod("Draw", BindingFlags.Static | BindingFlags.NonPublic);
+                using (var target = new Microsoft.Graphics.Canvas.CanvasRenderTarget(flowCanvas, (float)flowCanvas.Width, (float)flowCanvas.Height))
+                {
+                    byte[] Frame(double seconds)
+                    {
+                        using (var draw = target.CreateDrawingSession())
+                        {
+                            draw.Clear(flowCanvas.ClearColor);
+                            drawScene.Invoke(null, [draw, scene, false, 1f, null, seconds]);
+                        }
+                        return target.GetPixelBytes();
+                    }
+                    Check("Mermaid animated dashes change between native frames", !Frame(0).AsSpan().SequenceEqual(Frame(.29)));
+                }
+                if (new Windows.UI.ViewManagement.UISettings().AnimationsEnabled)
+                {
+                    flowCanvas.StartBringIntoView();
+                    int draws = 0;
+                    void CountDraw(Microsoft.Graphics.Canvas.UI.Xaml.CanvasControl _, Microsoft.Graphics.Canvas.UI.Xaml.CanvasDrawEventArgs __) => draws++;
+                    flowCanvas.Draw += CountDraw;
+                    try
+                    {
+                        await Wait(() => draws >= 3, attempts: 60);
+                        Check("visible Mermaid animation requests successive native frames", true);
+                    }
+                    finally { flowCanvas.Draw -= CountDraw; }
+                }
+                var background = flowCanvas.ClearColor;
+                services.Settings.Appearance.Theme = frame.ActualTheme == ElementTheme.Dark ? 1 : 2;
+                services.ApplySettings();
+                await Wait(() => flowCanvas.ClearColor != background);
+                Check("Mermaid redraws for a theme change", true);
+                Invoke(FindButton(diagrams[0], "放大图表"));
+                DependencyObject ZoomPopup() => VisualTreeHelper.GetOpenPopupsForXamlRoot(frame.XamlRoot).Select(popup => popup.Child)
+                    .FirstOrDefault(child => Descendants(child).OfType<Microsoft.Graphics.Canvas.UI.Xaml.CanvasVirtualControl>().Any());
+                await Wait(() => ZoomPopup() is not null);
+                var popup = ZoomPopup();
+                var scroll = Descendants(popup).OfType<ScrollViewer>().Single(view => view.Content is Microsoft.Graphics.Canvas.UI.Xaml.CanvasVirtualControl);
+                var initialZoom = scroll.ZoomFactor;
+                Invoke(FindButton(popup, "放大"));
+                await Wait(() => scroll.ZoomFactor > initialZoom);
+                Check("Mermaid zoom dialog uses native virtual drawing and touch zoom", scroll.ZoomMode == ZoomMode.Enabled && scroll.ZoomFactor > initialZoom);
+                Invoke(Descendants(popup).OfType<Button>().First(button => Equals(button.Content, "关闭")));
+                await Wait(() => ZoomPopup() is null);
+            }
+        }
+
+        static IEnumerable<Inline> FlattenInlines(Inline inline)
+        {
+            yield return inline;
+            if (inline is Span span)
+                foreach (var nested in span.Inlines.SelectMany(FlattenInlines)) yield return nested;
+        }
 
         async Task CheckWindowModes(Window window, WindowFrame frame, TextBox input)
         {
@@ -294,9 +494,9 @@ internal static class AiPluginRegression
     }
     private static string State(Window window) => (string)LastTurn(window)?.GetType().GetProperty("State").GetValue(LastTurn(window));
     private static string Answer(Window window) => (string)LastTurn(window)?.GetType().GetProperty("Answer").GetValue(LastTurn(window)) ?? "";
-    private static async Task Wait(Func<bool> condition)
+    private static async Task Wait(Func<bool> condition, int attempts = 500)
     {
-        for (int index = 0; index < 500; index++) { if (condition()) return; await Task.Delay(20); }
+        for (int index = 0; index < attempts; index++) { if (condition()) return; await Task.Delay(20); }
         throw new TimeoutException("Assistant integration timed out.");
     }
     private static Button FindButton(DependencyObject root, string name) => Descendants(root).OfType<Button>().Single(button => AutomationProperties.GetName(button) == name);
@@ -315,6 +515,9 @@ internal static class AiPluginRegression
         public string Address { get; }
         public int Posts, ToolResults, Fallbacks, Compactions, ToolLoopRemaining;
         public int ContextRejections;
+        public string NextAnswer;
+        public int VisualRound;
+        public List<(bool HasImage, bool HasReferenceTool, bool HasNativeText)> VisualRequests { get; } = new();
         public bool TeacherPrompt, ImageReceived, FileTextReceived, RejectExtendedNext, DelayNext, LastHadTools, LastHadImage, LastHadFileText, ReplayedWrite;
         public FixtureServer()
         {
@@ -366,6 +569,29 @@ internal static class AiPluginRegression
                     bool tool = Posts == 1 || Posts == 3 && result;
                     string packet = tool ? """{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"board_page","arguments":"{\"action\":\"add\"}"}}]}}]}"""
                         : """{"choices":[{"delta":{"content":"## 备课建议\n结合课程目标安排小组讨论，并记录课堂反馈。"}}]}""";
+                    if (NextAnswer is { } answer)
+                    {
+                        NextAnswer = null;
+                        packet = JsonSerializer.Serialize(new { choices = new[] { new { delta = new { content = answer } } } });
+                    }
+                    if (VisualRound > 0)
+                    {
+                        VisualRequests.Add((LastHadImage, request.Contains("read_visual_context", StringComparison.Ordinal),
+                            request.Contains("NativeTeachingTextFixture", StringComparison.Ordinal)));
+                        var (name, arguments) = VisualRound switch
+                        {
+                            1 => ("read_visual_context", """{"attachment":0,"detail":"text"}"""),
+                            2 => ("read_visual_context", """{"attachment":0,"detail":"image"}"""),
+                            3 => ("read_workspace", "{}"),
+                            _ => ("", ""),
+                        };
+                        if (name.Length > 0)
+                        {
+                            packet = JsonSerializer.Serialize(new { choices = new[] { new { delta = new { tool_calls = new[] { new
+                            { index = 0, id = "visual_" + VisualRound, type = "function", function = new { name, arguments } } } } } } });
+                        }
+                        VisualRound = VisualRound >= 4 ? 0 : VisualRound + 1;
+                    }
                     if (ToolLoopRemaining > 0)
                     {
                         ToolLoopRemaining--;

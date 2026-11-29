@@ -27,19 +27,19 @@ namespace InkCanvas.Modules.Pdf;
 public sealed partial class PdfWindow : Window, IDocumentWorkspace
 {
     private readonly IDocumentWorkspaceHost _host;
-    private readonly PdfAnnotationFile _file;
-    private readonly PdfRasterizer _rasterizer;
+    private PdfAnnotationFile _file;
+    private PdfRasterizer _rasterizer;
     private readonly Dictionary<int, InkController> _controllers = new();
     private readonly Grid _root = new(), _viewport = new(), _commandHost = new();
     private readonly SplitView _split = new() { DisplayMode = SplitViewDisplayMode.Inline, IsPaneOpen = true, OpenPaneLength = 216 };
     private readonly Grid _sidebar = new();
     private readonly List<TouchIconButton> _commandButtons = new();
-    private readonly CanvasControl _paper = new() { IsHitTestVisible = false, ClearColor = Microsoft.UI.Colors.Transparent };
-    private readonly InkSurface _ink = new();
+    private CanvasControl _paper;
+    private InkSurface _ink;
     private readonly Canvas _selectionHost = new() { IsHitTestVisible = true };
     private readonly Border _selectionBorder = new() { Padding = new Thickness(4), CornerRadius = new CornerRadius(8),
         Background = new SolidColorBrush(Windows.UI.Color.FromArgb(242, 250, 250, 250)), Visibility = Visibility.Collapsed };
-    private readonly SelectionToolbar _selection;
+    private SelectionToolbar _selection;
     private readonly TextBox _pageNumber = new() { Text = "1", Width = 44, MinWidth = 44, MinHeight = 32,
         Padding = new Thickness(4, 5, 4, 5), TextAlignment = TextAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
         InputScope = new InputScope { Names = { new InputScopeName(InputScopeNameValue.Number) } } };
@@ -50,8 +50,8 @@ public sealed partial class PdfWindow : Window, IDocumentWorkspace
     private readonly ListView _searchResults = new() { SelectionMode = ListViewSelectionMode.Single, Visibility = Visibility.Collapsed };
     private readonly ListView _bookmarks = new() { SelectionMode = ListViewSelectionMode.Single, Visibility = Visibility.Collapsed };
     private readonly AutoSuggestBox _search = new() { PlaceholderText = "搜索文档文字", QueryIcon = new SymbolIcon(Symbol.Find), Margin = new Thickness(8) };
-    private readonly DispatcherQueueTimer _detailTimer;
-    private readonly WindowIdleResources _idleResources;
+    private DispatcherQueueTimer _detailTimer;
+    private WindowIdleResources _idleResources;
     private readonly CancellationTokenSource _lifetime = new();
     private CancellationTokenSource _renderCancellation, _detailCancellation, _searchCancellation;
     private CanvasBitmap _detail;
@@ -70,21 +70,56 @@ public sealed partial class PdfWindow : Window, IDocumentWorkspace
     public InkController Controller { get; private set; }
     public Core.Settings.GestureSettings Gestures { get; } = new() { IsEnableMultiTouchMode = false };
     public bool SupportsViewRotation => false;
-    public bool CanEdit => !_file.ReadOnly;
+    public bool CanEdit => _file is { ReadOnly: false };
     public event Action ControllerChanged;
     public event Action InputBegan;
-    public int PageIndex => _layout.PositionOf(_pageIndex);
+    public int PageIndex => _layout?.PositionOf(_pageIndex) ?? -1;
     public bool IsDirty => _version != _savedVersion;
-    public long PreviewCacheBytes => _rasterizer.CachedBytes;
+    public long PreviewCacheBytes => _rasterizer?.CachedBytes ?? 0;
     public string FilePath => _targetPath;
     public Task Cleanup { get; private set; } = Task.CompletedTask;
 
     internal PdfWindow(IDocumentWorkspaceHost host, PdfAnnotationFile file, PdfRasterizer rasterizer,
-        Func<Task> open, Func<Task> import)
+        Func<Task> open, Func<Task> import) : this(host) => LoadDocument(file, rasterizer, open, import);
+
+    internal PdfWindow(IDocumentWorkspaceHost host)
     {
-        _host = host; _file = file; _rasterizer = rasterizer; _targetPath = file.SourcePath;
+        _host = host;
+        Title = "Ink Canvas PDF";
+        Content = _windowBody;
+        _host.ConfigureWindow(this, 1120, 820, topmost: false);
+        _frame = WindowFrame.Attach(this, _windowBody).UseMica();
+        _frame.Header.IconSource = new SymbolIconSource { Symbol = Symbol.Page };
+        _frame.Header.MinHeight = _frame.Header.Height = 40;
+        AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Standard;
+        AppWindow.Closing += (sender, args) =>
+        {
+            if (_allowClose) return;
+            args.Cancel = true;
+            if (_cancelOperation is { } cancel) cancel();
+            else if (_file is null) ForceClose();
+            else _ = CloseAsync();
+        };
+        Closed += (_, _) =>
+        {
+            _closed = true;
+            _cancelOperation?.Invoke();
+            _cancelOperation = null;
+            _lifetime.Cancel();
+            if (_file is null)
+            {
+                _thumbnailCancellation.Dispose();
+                _lifetime.Dispose();
+            }
+        };
+    }
+
+    internal void LoadDocument(PdfAnnotationFile file, PdfRasterizer rasterizer, Func<Task> open, Func<Task> import)
+    {
+        _paper = new CanvasControl { CustomDevice = rasterizer.Device, IsHitTestVisible = false, ClearColor = Microsoft.UI.Colors.Transparent };
+        _ink = new InkSurface();
         _ink.ViewportReleaseMotionEnabled = false;
-        _paper.CustomDevice = rasterizer.Device;
+        _file = file; _rasterizer = rasterizer; _targetPath = file.SourcePath;
         _pageRotations = new int[file.Pages.Count];
         _pageOrder = Enumerable.Range(0, file.Pages.Count).ToArray();
         InitializeSpacing();
@@ -119,18 +154,9 @@ public sealed partial class PdfWindow : Window, IDocumentWorkspace
         _selectionBorder.Child = _selection; _selectionHost.Children.Add(_selectionBorder);
         _selection.LayoutChanged += QueueSelection;
         _selectionBorder.SizeChanged += (_, _) => QueueSelection();
-        Content = _root;
-        _host.ConfigureWindow(this);
-        var frame = WindowFrame.Attach(this, _root).UseMica();
-        frame.Header.IconSource = new SymbolIconSource { Symbol = Symbol.Page };
-        frame.Header.MinHeight = frame.Header.Height = 40;
-        AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Standard;
-        ConfigureDocumentStatus(frame);
-        ConfigureToolbarCollapse(frame);
-        if (AppWindow.Presenter is OverlappedPresenter presenter) presenter.IsAlwaysOnTop = false;
-        InkCanvas.Platform.Interop.NativeMethods.SetWindowPos(WinRT.Interop.WindowNative.GetWindowHandle(this),
-            InkCanvas.Platform.Interop.NativeMethods.HWND_NOTOPMOST, 0, 0, 0, 0,
-            InkCanvas.Platform.Interop.NativeMethods.SWP_NOMOVE | InkCanvas.Platform.Interop.NativeMethods.SWP_NOSIZE | InkCanvas.Platform.Interop.NativeMethods.SWP_NOACTIVATE);
+        _windowBody.Children.Insert(0, _root);
+        ConfigureDocumentStatus(_frame);
+        ConfigureToolbarCollapse(_frame);
         ConfigureAppearance();
         _detailTimer = DispatcherQueue.CreateTimer(); _detailTimer.Interval = TimeSpan.FromMilliseconds(170); _detailTimer.IsRepeating = false;
         _detailTimer.Tick += (_, _) => _ = RenderDetailAsync();
@@ -179,10 +205,9 @@ public sealed partial class PdfWindow : Window, IDocumentWorkspace
         ConfigureSearchEvents();
         _searchResults.SelectionChanged += (_, _) => { if (_searchResults.SelectedItem is SearchItem item) ShowSearchHit(item.Hit); };
         _root.KeyDown += KeyDown;
-        AppWindow.Closing += (sender, e) => { if (!_allowClose) { e.Cancel = true; _ = CloseAsync(); } };
         Closed += (_, _) =>
         {
-            _closed = true; _lifetime.Cancel(); _renderCancellation?.Cancel(); _detailCancellation?.Cancel(); _searchCancellation?.Cancel(); _detailTimer.Stop();
+            _renderCancellation?.Cancel(); _detailCancellation?.Cancel(); _searchCancellation?.Cancel(); _detailTimer.Stop();
             CancelScrollbars();
             EndDragScroll();
             CancelRegionSelection();
@@ -226,8 +251,9 @@ public sealed partial class PdfWindow : Window, IDocumentWorkspace
     }
     public void ApplySettings()
     {
+        if (_file is null) return;
         StopScrollMotion();
-        _root.RequestedTheme = _host.Settings.Appearance.Theme switch { 1 => ElementTheme.Light, 2 => ElementTheme.Dark, _ => ElementTheme.Default };
+        _frame.RequestedTheme = _host.Settings.Appearance.Theme switch { 1 => ElementTheme.Light, 2 => ElementTheme.Dark, _ => ElementTheme.Default };
         ApplyAppearance();
         foreach (var controller in _controllers.Values)
         {
@@ -474,7 +500,7 @@ public sealed partial class PdfWindow : Window, IDocumentWorkspace
 
     private async Task RenderDetailAsync()
     {
-        if (_closed || _organizerOpen || !_idleResources.IsActive || !_viewHasLayout || !_pagePreviews.ContainsKey(_pageIndex)) return;
+        if (_closed || _renderingSuspendedForOperation || _organizerOpen || !_idleResources.IsActive || !_viewHasLayout || !_pagePreviews.ContainsKey(_pageIndex)) return;
         var view = Controller.ViewTransform;
         if (IsNavigating) { _detailTimer.Start(); return; }
         if (!Matrix3x2.Invert(view, out var inverse)) return;
@@ -598,7 +624,7 @@ public sealed partial class PdfWindow : Window, IDocumentWorkspace
 
     public async Task<bool> SaveAsync(bool saveAs = false)
     {
-        if (_closed || _saving || _file.ReadOnly) return false;
+        if (_closed || _saving || _cancelOperation is not null || _file is not { ReadOnly: false }) return false;
         if (_spacingDrag is not null || _controllers.Values.Any(controller => controller.HasActiveInteraction)) { SetStatus("请先完成当前笔画或拖动，再保存"); return false; }
         _saving = true;
         UpdateDocumentStatus();
@@ -646,6 +672,8 @@ public sealed partial class PdfWindow : Window, IDocumentWorkspace
     public async Task<bool> CloseAsync()
     {
         if (_closed) return true;
+        if (_cancelOperation is { } cancel) { cancel(); return false; }
+        if (_file is null) { ForceClose(); return true; }
         if (_closing || _saving) return false;
         _closing = true;
         try

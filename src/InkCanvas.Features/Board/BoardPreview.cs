@@ -70,6 +70,28 @@ public static class BoardPreview
         return (await RenderPageAsync(board, page, area, width, height, false, token), area);
     }
 
+    internal static async Task<(byte[] Png, float Width, float Height)> RenderDocumentPageAsync(BoardService board, float[] viewport, CancellationToken token)
+    {
+        var page = board.GetPageInfo(0);
+        var bounds = ContentBounds(page);
+        float width = viewport is [> 0, > 0] && viewport.All(float.IsFinite) ? viewport[0] : 1920;
+        float height = viewport is [> 0, > 0] && viewport.All(float.IsFinite) ? viewport[1] : 1080;
+        var area = new Rect(0, 0, width, height);
+        if (!bounds.IsEmpty && (bounds.Left < 0 || bounds.Top < 0 || bounds.Right > width || bounds.Bottom > height))
+        {
+            width = Math.Max(width, bounds.Width + 32);
+            height = Math.Max(height, bounds.Height + 32);
+            var center = bounds.Center;
+            area = new(center.X - width / 2, center.Y - height / 2, center.X + width / 2, center.Y + height / 2);
+        }
+        float scale = Math.Min(2, 2048 / Math.Max(width, height));
+        int pixelsX = Math.Clamp((int)Math.Ceiling(width * scale), 1, 2048);
+        int pixelsY = Math.Clamp((int)Math.Ceiling(height * scale), 1, 2048);
+        var png = await RenderPageAsync(board, page, area, pixelsX, pixelsY, cover: false, token,
+            background: PaperColor(page.Background), drawPaperPattern: true).ConfigureAwait(false);
+        return (png, width, height);
+    }
+
     private static Rect ContentBounds(BoardPageInfo page)
     {
         Rect bounds = Rect.Empty;
@@ -92,7 +114,7 @@ public static class BoardPreview
 
     private static async Task<byte[]> RenderPageAsync(BoardService board, BoardPageInfo page, Rect area,
         int width, int height, bool cover, CancellationToken token, Matrix3x2? regionView = null,
-        Windows.UI.Color? background = null, Action<CanvasDrawingSession> drawBackground = null)
+        Windows.UI.Color? background = null, Action<CanvasDrawingSession> drawBackground = null, bool drawPaperPattern = false)
     {
         var objects = regionView.HasValue
             ? page.Controller.DrawingObjects.Where(item => (item.Stroke?.Bounds ?? item.Element?.Bounds ?? Rect.Empty).Intersects(area)).ToArray()
@@ -112,15 +134,9 @@ public static class BoardPreview
         token.ThrowIfCancellationRequested();
         using (var draw = target.CreateDrawingSession())
         {
-            draw.Clear(background ?? (!cover ? Microsoft.UI.Colors.Transparent : page.Background switch
-            {
-                BoardBackground.Black => Windows.UI.Color.FromArgb(255, 31, 31, 31),
-                BoardBackground.Green => Windows.UI.Color.FromArgb(255, 30, 59, 47),
-                BoardBackground.Cream => Windows.UI.Color.FromArgb(255, 245, 239, 220),
-                _ => Windows.UI.Color.FromArgb(255, 255, 255, 255),
-            }));
+            draw.Clear(background ?? (cover ? PaperColor(page.Background) : Microsoft.UI.Colors.Transparent));
             drawBackground?.Invoke(draw);
-            if (cover && page.Background is BoardBackground.Grid or BoardBackground.Lined or BoardBackground.Coordinate)
+            if ((cover || drawPaperPattern) && page.Background is BoardBackground.Grid or BoardBackground.Lined or BoardBackground.Coordinate)
             {
                 // Keep grid work proportional to preview pixels, even for a very large canvas.
                 float step = Math.Max(8, page.GridSpacing * scale);
@@ -155,4 +171,12 @@ public static class BoardPreview
         reader.ReadBytes(png);
         return png;
     }
+
+    private static Windows.UI.Color PaperColor(BoardBackground background) => background switch
+    {
+        BoardBackground.Black => Windows.UI.Color.FromArgb(255, 31, 31, 31),
+        BoardBackground.Green => Windows.UI.Color.FromArgb(255, 30, 59, 47),
+        BoardBackground.Cream => Windows.UI.Color.FromArgb(255, 245, 239, 220),
+        _ => Microsoft.UI.Colors.White,
+    };
 }

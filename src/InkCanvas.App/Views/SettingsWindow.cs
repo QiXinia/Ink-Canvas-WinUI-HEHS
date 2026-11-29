@@ -134,6 +134,7 @@ public sealed partial class SettingsWindow : Window
         var navigation = _workspace?.NavigationStack ?? new[] { "常规" };
         string searchText = _search?.Text ?? "";
         _theme = S.Appearance.Theme;
+        WindowChrome.ApplyTheme(this, _theme);
         _searchIndexed = false;
         _searchEntries.Clear();
         _moduleSettingsPages = _services.ModuleSettings.Pages;

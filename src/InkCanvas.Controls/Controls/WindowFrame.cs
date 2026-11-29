@@ -25,9 +25,6 @@ public sealed class WindowFrame : Grid
         RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         Children.Add(Header);
-        window.ExtendsContentIntoTitleBar = true;
-        window.SetTitleBar(Header);
-        window.AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Tall;
         window.AppWindow.TitleBar.ButtonBackgroundColor = Microsoft.UI.Colors.Transparent;
         window.AppWindow.TitleBar.ButtonInactiveBackgroundColor = Microsoft.UI.Colors.Transparent;
         window.Closed += OnClosed;
@@ -36,36 +33,58 @@ public sealed class WindowFrame : Grid
 
     public static WindowFrame Attach(Window window, FrameworkElement body)
     {
-        var frame = window.Content as WindowFrame ?? new WindowFrame(window);
-        if (frame._body is not null)
+        var current = window.Content as WindowFrame;
+        var frame = current ?? new WindowFrame(window);
+        frame.SetBody(body);
+        if (current is null)
         {
-            frame._body.ActualThemeChanged -= frame.OnThemeChanged;
-            frame.Children.Remove(frame._body);
+            window.Content = frame;
+            frame.ShowTitleBar(true);
+        }
+        return frame;
+    }
+
+    private void SetBody(FrameworkElement body)
+    {
+        if (_body is not null)
+        {
+            _body.ActualThemeChanged -= OnThemeChanged;
+            Children.Remove(_body);
         }
         // Detach before parenting a window's former root into this frame.
-        if (ReferenceEquals(window.Content, body)) window.Content = null;
-        frame._body = body;
+        if (ReferenceEquals(_window.Content, body)) _window.Content = null;
+        _body = body;
         SetRow(body, 1);
-        frame.Children.Add(body);
-        body.ActualThemeChanged += frame.OnThemeChanged;
-        frame.OnThemeChanged(body, null);
-        window.Content = frame;
-        return frame;
+        Children.Add(body);
+        body.ActualThemeChanged += OnThemeChanged;
+        OnThemeChanged(body, null);
+    }
+
+    public void ShowTitleBar(bool visible)
+    {
+        Header.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+        _window.ExtendsContentIntoTitleBar = visible;
+        _window.SetTitleBar(visible ? Header : null);
+        if (visible) _window.AppWindow.TitleBar.PreferredHeightOption = Header.MinHeight >= 48 ? TitleBarHeightOption.Tall : TitleBarHeightOption.Standard;
     }
 
     public void RefreshTitle() => Header.Title = _window.Title;
 
     /// <summary>Use the native window material, including system theme and accessibility fallbacks.</summary>
-    public WindowFrame UseMica() => UseBackdrop(_backdrop as MicaBackdrop ?? new MicaBackdrop());
+    public WindowFrame UseMica(Microsoft.UI.Composition.SystemBackdrops.MicaKind kind = Microsoft.UI.Composition.SystemBackdrops.MicaKind.Base)
+        => UseBackdrop(_backdrop is MicaBackdrop mica && mica.Kind == kind ? mica : new MicaBackdrop { Kind = kind });
 
     public WindowFrame UseAcrylic() => UseBackdrop(_backdrop as DesktopAcrylicBackdrop ?? new DesktopAcrylicBackdrop());
 
     private WindowFrame UseBackdrop(SystemBackdrop backdrop)
     {
-        RequestedTheme = _body.RequestedTheme;
-        _body.RequestedTheme = ElementTheme.Default;
+        if (_body.RequestedTheme != ElementTheme.Default)
+        {
+            RequestedTheme = _body.RequestedTheme;
+            _body.ClearValue(RequestedThemeProperty);
+        }
         _backdrop = backdrop;
-        _window.SystemBackdrop = _backdrop;
+        if (!ReferenceEquals(_window.SystemBackdrop, backdrop)) _window.SystemBackdrop = backdrop;
         OnThemeChanged(_body, null);
         return this;
     }
@@ -73,7 +92,6 @@ public sealed class WindowFrame : Grid
     private void OnThemeChanged(FrameworkElement sender, object args)
     {
         bool dark = sender.ActualTheme == ElementTheme.Dark;
-        Header.RequestedTheme = dark ? ElementTheme.Dark : ElementTheme.Light;
         string iconTheme = dark ? "Dark" : "Light";
         if (_iconTheme != iconTheme)
         {

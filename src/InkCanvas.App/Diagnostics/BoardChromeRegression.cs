@@ -38,6 +38,33 @@ internal static class BoardChromeRegression
             await Task.Delay(150);
             var window = shell.OpenWindows.OfType<BoardWindow>().Single();
             var root = (FrameworkElement)window.Content;
+            var frame = (WindowFrame)root;
+            var controller = window.CurrentController;
+            window.SetFullscreen(false);
+            await Task.Delay(100);
+            Check("windowed board uses native title bar and Mica", window.ExtendsContentIntoTitleBar
+                && frame.Header.Visibility == Visibility.Visible && window.SystemBackdrop is MicaBackdrop);
+            shell.ToggleSideBoard();
+            await Task.Delay(100);
+            var sideBoard = shell.OpenWindows.OfType<BoardWindow>().Single(item => item != window);
+            Check("side board uses native title bar and Mica", sideBoard.ExtendsContentIntoTitleBar
+                && sideBoard.Content is WindowFrame && sideBoard.SystemBackdrop is MicaBackdrop);
+            shell.HideSideBoard();
+            sideBoard.CloseForShutdown();
+            window.SetFullscreen(true);
+            await Task.Delay(100);
+            Check("full screen keeps window frame, canvas and ink state", ReferenceEquals(frame, window.Content)
+                && ReferenceEquals(controller, window.CurrentController) && frame.Header.Visibility == Visibility.Collapsed
+                && window.AppWindow.Presenter.Kind == Microsoft.UI.Windowing.AppWindowPresenterKind.FullScreen);
+            window.SetFullscreen(false);
+            var work = WindowChrome.GetWorkArea(window);
+            WindowChrome.Place(window, work.X + 24, work.Y + 24, Math.Min(700, work.Width - 48), Math.Min(540, work.Height - 48));
+            var windowedPosition = window.AppWindow.Position;
+            var windowedSize = window.AppWindow.Size;
+            window.SetFullscreen(true);
+            window.SetFullscreen(false);
+            Check("windowed board restores its native window bounds", window.AppWindow.Position == windowedPosition && window.AppWindow.Size == windowedSize);
+            window.SetFullscreen(true);
             foreach (bool regular in new[] { true, false })
             foreach (var background in new[] { BoardBackground.White, BoardBackground.Black })
             {

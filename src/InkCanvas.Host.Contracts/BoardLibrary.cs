@@ -6,8 +6,11 @@ public interface IBoardLibraryHost
 {
     string DefaultDirectory { get; }
     string DataDirectory { get; }
+    IReadOnlyList<BoardFileType> BoardFileTypes => [BoardFileType.Native];
     void ConfigureWindow(Window window);
     Task<bool> OpenBoardAsync(string path);
+    Task<(int PageCount, byte[] Png)> PreviewBoardAsync(string path, int page, CancellationToken token) =>
+        InkCanvas.Features.Board.BoardService.ReadPagePreviewAsync(path, page, token);
     IAiDocumentBridge DocumentAi => null;
 }
 

@@ -28,6 +28,7 @@ public sealed class VisualizerModule : IApplicationModule, IVisualizerService
             _window = new VisualizerWindow(_board);
             _window.Closed += (_, _) => _window = null;
             _windows.ConfigureNormalWindow(_window, 1020, 760);
+            _window.UseNativeFrame();
         }
         _window.Activate();
     }

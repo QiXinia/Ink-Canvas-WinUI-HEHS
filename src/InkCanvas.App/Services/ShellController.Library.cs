@@ -16,6 +16,9 @@ public sealed partial class ShellController
         public IAiDocumentBridge DocumentAi => shell._documentAi;
         public string DefaultDirectory => ArchivePolicy.ResolveDirectory(shell.Services.Settings.Archive.DefaultDirectory);
         public string DataDirectory => Path.Combine(shell.Services.Store.Directory, "PluginData", "inkcanvas.library");
+        public IReadOnlyList<BoardFileType> BoardFileTypes => shell.Services.BoardFileTypes;
+        public Task<(int PageCount, byte[] Png)> PreviewBoardAsync(string path, int page, CancellationToken token) =>
+            shell.Services.PreviewInkAsync(path, page, token);
         public void ConfigureWindow(Window window)
         {
             new DocumentHost(shell).ConfigureWindow(window, 1240, 850);
@@ -23,9 +26,10 @@ public sealed partial class ShellController
         }
         public async Task<bool> OpenBoardAsync(string path)
         {
+            if (BoardFileType.Pdf.Matches(path)) return await shell.OpenPdfAsync(path);
             var board = shell.Services.Board;
             var current = board.Current;
-            var apply = await board.PrepareOpenAsync(path, true);
+            var apply = await shell.Services.PrepareInkOpenAsync(path, board, entireBoard: true);
             if (shell._disposed || board.Current != current) return false;
             if (board.HasContent)
             {

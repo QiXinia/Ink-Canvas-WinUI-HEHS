@@ -39,7 +39,7 @@ internal static class ClassroomControls
         return button;
     }
 
-    internal static void SetButtonContent(TouchIconButton button, string text, string glyph)
+    internal static void SetButtonContent(Button button, string text, string glyph)
     {
         if (button.Content is StackPanel { Children.Count: 2 } current
             && current.Children[0] is FontIcon icon && current.Children[1] is TextBlock label)

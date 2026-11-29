@@ -16,8 +16,8 @@ internal sealed partial class UInkFormat
     {
         lock (SaveGate)
         {
-            string sidecar = path + ".extra";
-            string staging = temporary + ".extra";
+            string sidecar = path + CompanionFileSuffix;
+            string staging = temporary + CompanionFileSuffix;
             try
             {
                 if (resources.Count > 0)

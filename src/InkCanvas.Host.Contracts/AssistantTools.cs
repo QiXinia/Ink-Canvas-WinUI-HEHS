@@ -9,6 +9,7 @@ public sealed record AssistantToolDefinition(string Name, string Description, st
     public bool ReadOnly { get; init; }
     public bool ChangesTarget { get; init; }
     public bool ExposeViaMcp { get; init; } = true;
+    public bool RequiresImageInput { get; init; }
 }
 public sealed record AssistantToolResult(string Text, byte[] Image = null)
 {

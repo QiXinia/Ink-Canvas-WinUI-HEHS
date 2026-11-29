@@ -10,6 +10,7 @@ internal sealed partial class AssistantService
     {
         var registry = AssistantPlugin.Registry(context);
         if (registry is null) return;
+        RegisterVisualContextTool(context);
         AssistantPlugin.Tool(context, new("tool_catalog", "搜索已启用的教学、Office 和 MCP 工具。可按 search 搜索名称或用途，owner 按插件限定，offset 翻页。找到的工具将在下一轮可调用。",
             """{"type":"object","properties":{"search":{"type":"string"},"owner":{"type":"string"},"offset":{"type":"integer","minimum":0}},"additionalProperties":false}""")
             { Owner = "inkcanvas.ai-assistant", ReadOnly = true, ExposeViaMcp = false }, (args, token) =>
@@ -19,7 +20,10 @@ internal sealed partial class AssistantService
             string owner = args.TryGetProperty("owner", out var filter) ? filter.GetString() : "";
             int offset = args.TryGetProperty("offset", out var index) ? index.GetInt32() : 0;
             ArgumentOutOfRangeException.ThrowIfNegative(offset);
-            var tools = AssistantToolSelection.Search(registry.Definitions, search, owner);
+            var definitions = registry.Definitions.Where(tool => (_activeTurn is null || _toolImagesAvailable > 0 || !tool.RequiresImageInput)
+                && (tool.Name != ReadVisualTool || _activeTurn?.Attachments.Any(attachment => attachment.ReadVisualAsync is not null) == true))
+                .ToArray();
+            var tools = AssistantToolSelection.Search(definitions, search, owner);
             var page = tools.Skip(offset).Take(5).Select(tool => new { name = tool.Name, owner = tool.Owner,
                 description = AssistantContext.Clip(tool.Description, 100), readOnly = tool.ReadOnly }).ToArray();
             return Task.FromResult(new AssistantToolResult(JsonSerializer.Serialize(new { total = tools.Count,
@@ -57,6 +61,10 @@ internal sealed partial class AssistantService
                 int index = attachmentIndex.GetInt32();
                 if (index < 0 || index >= selected.Attachments.Count) throw new ArgumentOutOfRangeException(nameof(index));
                 var attachment = selected.Attachments[index];
+                if (attachment.IsVisualReference)
+                    return new("历史记录只保留此材料引用。如果图像已读取，可在该回合查找保存的工具结果或图片。");
+                if (_activeTurn is not null && _toolImagesAvailable == 0 && (attachment.IsImage || args.TryGetProperty("page", out _)))
+                    return new("当前模型连接或上下文预算无法读取图像。") { IsError = true };
                 if (attachment.IsImage)
                     return new(attachment.Name) { Images = new[] { new AssistantToolImage(Convert.FromBase64String(attachment.Image[(attachment.Image.IndexOf(',') + 1)..]), "image/jpeg") } };
                 if (Path.GetExtension(attachment.Path).Equals(".pdf", StringComparison.OrdinalIgnoreCase))

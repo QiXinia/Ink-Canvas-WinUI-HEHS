@@ -38,23 +38,8 @@ internal sealed partial class InfiniteBoardWindow
 
     internal async Task<bool> ExportToAsync(string path, bool viewport, Rect? region, CancellationToken token)
     {
-        Rect area = region ?? ContentBounds();
-        if (viewport && !TryViewportBounds(out area)) return false;
-        if (!Usable(area)) return false;
-        if (!viewport && region is null) area = area.Inflate(24);
-        var size = viewport ? Controller.ViewCenter * 2 : new Vector2(area.Width, area.Height);
-        float factor = Math.Min(1.5f, 4096 / Math.Max(size.X, size.Y));
-        int width = Math.Clamp((int)Math.Ceiling(size.X * factor), 1, 4096);
-        int height = Math.Clamp((int)Math.Ceiling(size.Y * factor), 1, 4096);
-        var view = viewport
-            ? Controller.ViewTransform * Matrix3x2.CreateScale(factor)
-            : Matrix3x2.CreateTranslation(-area.Left, -area.Top) * Matrix3x2.CreateScale(factor);
-        byte[] bytes = await BoardPreview.RenderRegionAsync(_board, area, width, height, view, _surface.ClearColor, draw =>
-        {
-            draw.Transform = view;
-            try { DrawPaperPattern(draw, area, ViewScale(view)); }
-            finally { draw.Transform = Matrix3x2.Identity; }
-        }, token);
+        byte[] bytes = await RenderPngAsync(viewport, region, 4096, token);
+        if (bytes is null) return false;
         string temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
@@ -67,5 +52,37 @@ internal sealed partial class InfiniteBoardWindow
             if (File.Exists(temporary)) File.Delete(temporary);
         }
         return true;
+    }
+
+    internal async Task<byte[]> RenderAssistantViewportAsync(CancellationToken token)
+    {
+        using var operation = CancellationTokenSource.CreateLinkedTokenSource(token, _lifetime.Token);
+        return await RenderPngAsync(viewport: true, region: null, 1280, operation.Token);
+    }
+
+    private Task<byte[]> RenderPngAsync(bool viewport, Rect? region, int maximumEdge, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        Rect area;
+        if (viewport)
+        {
+            if (!TryViewportBounds(out area)) return Task.FromResult<byte[]>(null);
+        }
+        else area = region ?? ContentBounds();
+        if (!Usable(area)) return Task.FromResult<byte[]>(null);
+        if (!viewport && region is null) area = area.Inflate(24);
+        var size = viewport ? Controller.ViewCenter * 2 : new Vector2(area.Width, area.Height);
+        float factor = Math.Min(1.5f, maximumEdge / Math.Max(size.X, size.Y));
+        int width = Math.Clamp((int)Math.Ceiling(size.X * factor), 1, maximumEdge);
+        int height = Math.Clamp((int)Math.Ceiling(size.Y * factor), 1, maximumEdge);
+        var view = viewport
+            ? Controller.ViewTransform * Matrix3x2.CreateScale(factor)
+            : Matrix3x2.CreateTranslation(-area.Left, -area.Top) * Matrix3x2.CreateScale(factor);
+        return BoardPreview.RenderRegionAsync(_board, area, width, height, view, _surface.ClearColor, draw =>
+        {
+            draw.Transform = view;
+            try { DrawPaperPattern(draw, area, ViewScale(view)); }
+            finally { draw.Transform = Matrix3x2.Identity; }
+        }, token);
     }
 }

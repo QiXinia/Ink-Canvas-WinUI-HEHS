@@ -6,7 +6,6 @@ using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Media;
 
 namespace InkCanvas.App.Views;
 
@@ -40,13 +39,9 @@ internal sealed class UpdateWindow : Window
         _releases = releases.ToArray();
         _current = current;
         bool notice = noticeTitle is not null;
-        bool dark = theme == 2;
-        _notes = new MarkdownView(theme);
+        _notes = new MarkdownView(0);
         Title = "软件更新 — Ink Canvas";
-        var foreground = new SolidColorBrush(dark ? Microsoft.UI.Colors.White : Windows.UI.Color.FromArgb(255, 26, 26, 26));
-        var secondary = new SolidColorBrush(dark ? Windows.UI.Color.FromArgb(255, 190, 190, 190) : Windows.UI.Color.FromArgb(255, 96, 96, 96));
-        var surface = new SolidColorBrush(dark ? Windows.UI.Color.FromArgb(255, 32, 32, 32) : Windows.UI.Color.FromArgb(255, 243, 243, 243));
-        var root = new Grid { Background = surface };
+        var root = new Grid();
         root.RowDefinitions.Add(new() { Height = new GridLength(1, GridUnitType.Star) });
         root.RowDefinitions.Add(new() { Height = GridLength.Auto });
         var content = new Grid { Padding = new Thickness(28, 20, 28, 24), RowSpacing = 20 };
@@ -59,12 +54,13 @@ internal sealed class UpdateWindow : Window
         var header = new Grid { ColumnSpacing = 16 };
         header.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         header.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
-        header.Children.Add(new FontIcon { Glyph = Glyphs.Download, FontSize = 32, Foreground = foreground,
-            FontFamily = IconFontStyle.Font, Width = 44 });
+        var icon = new FontIcon { Glyph = Glyphs.Download, FontSize = 32, FontFamily = IconFontStyle.Font, Width = 44 };
+        header.Children.Add(icon);
         var titles = new StackPanel { Spacing = 6 };
         titles.Children.Add(new TextBlock { Text = noticeTitle ?? (chooseVersion ? "选择更新版本" : "发现新版本"), FontSize = 26,
-            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Foreground = foreground, TextWrapping = TextWrapping.Wrap });
-        titles.Children.Add(new TextBlock { Text = "当前版本 " + current, Foreground = secondary });
+            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
+        var currentVersion = new TextBlock { Text = "当前版本 " + current };
+        titles.Children.Add(currentVersion);
         Grid.SetColumn(titles, 1);
         header.Children.Add(titles);
         content.Children.Add(header);
@@ -79,8 +75,6 @@ internal sealed class UpdateWindow : Window
         var notesHeader = new Grid { ColumnSpacing = 12 };
         notesHeader.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
         notesHeader.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
-        _version.Foreground = foreground;
-        _size.Foreground = secondary;
         notesHeader.Children.Add(_version);
         Grid.SetColumn(_size, 1);
         notesHeader.Children.Add(_size);
@@ -94,9 +88,7 @@ internal sealed class UpdateWindow : Window
         Grid.SetRow(notesScroll, 1);
         notesContent.Children.Add(notesScroll);
         var card = new Border { CornerRadius = new CornerRadius(8), Padding = new Thickness(20),
-            BorderThickness = new Thickness(1), BorderBrush = new SolidColorBrush(dark ? Windows.UI.Color.FromArgb(24, 255, 255, 255) : Windows.UI.Color.FromArgb(18, 0, 0, 0)),
-            Background = new SolidColorBrush(dark ? Windows.UI.Color.FromArgb(255, 43, 43, 43) : Microsoft.UI.Colors.White), Child = notesContent };
-        root.ActualThemeChanged += (_, _) => ApplyColors();
+            BorderThickness = new Thickness(1), Child = notesContent };
         Grid.SetRow(card, 2);
         content.Children.Add(card);
         _information.Visibility = notice ? Visibility.Collapsed : Visibility.Visible;
@@ -114,23 +106,24 @@ internal sealed class UpdateWindow : Window
         _accept.Visibility = notice ? Visibility.Collapsed : Visibility.Visible;
         _accept.Click += (_, _) => { if (Selected?.IsNewerThan(_current) == true) { _result.TrySetResult(Selected); Close(); } };
         footer.Children.Add(_accept);
-        var footerBorder = new Border { BorderThickness = new Thickness(0, 1, 0, 0), BorderBrush = card.BorderBrush, Child = footer };
+        var footerBorder = new Border { BorderThickness = new Thickness(0, 1, 0, 0), Child = footer };
+        root.ActualThemeChanged += (_, _) => ApplyColors();
         Grid.SetRow(footerBorder, 1);
         root.Children.Add(footerBorder);
         root.KeyDown += (_, args) => { if (args.Key == Windows.System.VirtualKey.Escape) { args.Handled = true; Close(); } };
         Content = root;
         WindowChrome.MakeStandard(this, 640, notice ? 390 : 660);
         if (AppWindow.Presenter is OverlappedPresenter presenter) { presenter.IsMaximizable = false; presenter.IsMinimizable = false; }
-        WindowFrame.Attach(this, root);
+        WindowFrame.Attach(this, root).UseMica();
         WindowChrome.ApplyTheme(this, theme);
         ApplyColors();
-        root.Loaded += (_, _) => (_accept.IsEnabled && !notice ? _accept : close).Focus(FocusState.Programmatic);
+        root.Loaded += (_, _) => { ApplyColors(); (_accept.IsEnabled && !notice ? _accept : close).Focus(FocusState.Programmatic); };
         Closed += (_, _) => _result.TrySetResult(null);
         if (notice)
         {
             notesHeader.Visibility = Visibility.Collapsed;
             _notes.Children.Add(new TextBlock { Text = noticeMessage, TextWrapping = TextWrapping.Wrap,
-                IsTextSelectionEnabled = true, FontSize = 14, Foreground = foreground });
+                IsTextSelectionEnabled = true, FontSize = 14 });
         }
         else
         {
@@ -153,12 +146,10 @@ internal sealed class UpdateWindow : Window
 
         void ApplyColors()
         {
-            bool isDark = root.ActualTheme == ElementTheme.Dark;
-            foreground.Color = isDark ? Microsoft.UI.Colors.White : Windows.UI.Color.FromArgb(255, 26, 26, 26);
-            secondary.Color = isDark ? Windows.UI.Color.FromArgb(255, 190, 190, 190) : Windows.UI.Color.FromArgb(255, 96, 96, 96);
-            surface.Color = isDark ? Windows.UI.Color.FromArgb(255, 32, 32, 32) : Windows.UI.Color.FromArgb(255, 243, 243, 243);
-            ((SolidColorBrush)card.BorderBrush).Color = isDark ? Windows.UI.Color.FromArgb(24, 255, 255, 255) : Windows.UI.Color.FromArgb(18, 0, 0, 0);
-            ((SolidColorBrush)card.Background).Color = isDark ? Windows.UI.Color.FromArgb(255, 43, 43, 43) : Microsoft.UI.Colors.White;
+            icon.Foreground = ThemeBrushes.Resolve(root, "IcModuleAccentTextBrush");
+            currentVersion.Foreground = _size.Foreground = ThemeBrushes.Resolve(root, "IcModuleTextSecondaryBrush");
+            card.BorderBrush = footerBorder.BorderBrush = ThemeBrushes.Resolve(root, "IcModuleBorderBrush");
+            card.Background = ThemeBrushes.Resolve(root, "IcModuleCardBackgroundBrush");
         }
     }
 

@@ -64,8 +64,12 @@ internal static class PdfRegression
             Check("closing board restores PDF toolbar and viewport", ReferenceEquals(bar.Bar.Controller, workspace.Controller) && !shell.Overlay.Window.IsVisible,
                 new { foregroundContextSuppliedByTest = boardReturnContextSupplied });
             var previousPage = services.Board.Current;
+            var pdfControllerBeforeImport = workspace.Controller;
             var import = module.ImportToBoardAsync(source);
             var dialog = await FindDialogAsync(shell, "导入 PDF 到新画板页");
+            Check("PDF import uses the current workspace for progress and prompts", dialog.XamlRoot == ((FrameworkElement)workspace.Window.Content).XamlRoot
+                && shell.OpenWindows.OfType<IDocumentWorkspace>().Count() == 1 && workspace.Window.GetType().GetProperty("VisiblePreviewBytes",
+                    BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)?.GetValue(workspace.Window) is 0L);
             var range = Descendants(dialog.Content as DependencyObject).OfType<TextBox>().Single(box => box.PlaceholderText.Contains("1-5"));
             range.Text = "0-9999"; Invoke(dialog, "导入"); await Task.Delay(80);
             Check("invalid import range keeps dialog open", !import.IsCompleted && services.Board.PageCount == 1);
@@ -76,7 +80,10 @@ internal static class PdfRegression
                 && services.Board.Current.Document.Strokes[0].LayerOrder > services.Board.CurrentImages[0].LayerOrder);
             var canceled = module.ImportToBoardAsync(source);
             dialog = await FindDialogAsync(shell, "导入 PDF 到新画板页"); Invoke(dialog, "取消"); await canceled;
-            Check("canceling PDF import preserves board pages", services.Board.PageCount == 3);
+            Check("canceling PDF import preserves board pages and restores PDF workspace", services.Board.PageCount == 3
+                && ReferenceEquals(pdfControllerBeforeImport, workspace.Controller)
+                && !Descendants(workspace.Window.Content).OfType<ProgressBar>().Any(progress =>
+                    Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(progress) == "PDF 操作进度"));
             bool boardClosed = await shell.OpenWindows.OfType<BoardWindow>().Single().CloseWithArchiveAsync();
             bool pdfClosed = await workspace.CloseAsync();
             Check("closing PDF restores desktop controller", boardClosed && pdfClosed && ReferenceEquals(bar.Bar.Controller, services.OverlayInk),

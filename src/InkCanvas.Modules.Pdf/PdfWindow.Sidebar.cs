@@ -210,14 +210,14 @@ public sealed partial class PdfWindow
 
     private void RefreshThumbnails()
     {
-        if (!_readerPreviewReady || _organizerOpen || !_split.IsPaneOpen || NavigationIndex != 0 || _idleResources?.IsActive != true) return;
+        if (_renderingSuspendedForOperation || !_readerPreviewReady || _organizerOpen || !_split.IsPaneOpen || NavigationIndex != 0 || _idleResources?.IsActive != true) return;
         foreach (var item in _realizedThumbnails.Values)
             if (item.Preview is null && item.Cancellation is null) _ = LoadThumbnailAsync(item);
     }
 
     private async Task LoadThumbnailAsync(ThumbnailItem item)
     {
-        if (_closed || !_readerPreviewReady || _organizerOpen || !_split.IsPaneOpen || NavigationIndex != 0 || _idleResources?.IsActive != true) return;
+        if (_closed || _renderingSuspendedForOperation || !_readerPreviewReady || _organizerOpen || !_split.IsPaneOpen || NavigationIndex != 0 || _idleResources?.IsActive != true) return;
         item.Cancellation?.Cancel();
         var cancellation = CancellationTokenSource.CreateLinkedTokenSource(_thumbnailCancellation.Token);
         item.Cancellation = cancellation;

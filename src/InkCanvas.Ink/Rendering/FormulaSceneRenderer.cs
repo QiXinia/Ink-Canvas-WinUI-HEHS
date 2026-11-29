@@ -2,6 +2,7 @@ using System.Numerics;
 using InkCanvas.Core.Selection;
 using InkCanvas.Ink;
 using Microsoft.Graphics.Canvas;
+using Microsoft.Graphics.Canvas.Geometry;
 using Microsoft.Graphics.Canvas.Text;
 
 namespace InkCanvas.Ink.Rendering;
@@ -51,7 +52,7 @@ public sealed class FormulaSceneRenderer : IDisposable
             session.Transform = Matrix3x2.CreateScale(scale)
                 * Matrix3x2.CreateTranslation(offsetX, offsetY)
                 * frame.Transform * view;
-            DrawBox(session, layout.Root, 0, 0, formula, color);
+            DrawLayout(session, layout, color, formula.FontFamily);
         }
         finally
         {
@@ -82,58 +83,72 @@ public sealed class FormulaSceneRenderer : IDisposable
         session.DrawTextLayout(layout, 0, 0, color);
     }
 
-    private void DrawBox(CanvasDrawingSession session, FormulaBox box, float x, float y,
-        IBoardFormulaElement formula, Windows.UI.Color color)
+    public static FormulaLayout Measure(CanvasDevice device, string latex, float size, out string error, string fontFamily = null)
+        => FormulaLayout.Create(latex, size, out error,
+            (text, atomSize) => MeasureText(device, text, atomSize, ResolveFont(fontFamily)));
+
+    public static void DrawLayout(CanvasDrawingSession session, FormulaLayout layout, Windows.UI.Color color, string fontFamily = null)
+        => DrawBox(session, layout.Root, 0, 0, ResolveFont(fontFamily), color);
+
+    private static string ResolveFont(string fontFamily) => string.IsNullOrWhiteSpace(fontFamily) ? "Cambria Math" : fontFamily;
+
+    private static void DrawBox(CanvasDrawingSession session, FormulaBox box, float x, float y,
+        string fontFamily, Windows.UI.Color color)
     {
         switch (box)
         {
             case FormulaAtomBox atom:
-                DrawAtom(session, atom, x, y, formula, color);
+                DrawAtom(session, atom, x, y, fontFamily, color);
                 break;
             case FormulaRowBox row:
             {
                 float cursor = x;
                 foreach (FormulaBox child in row.Children)
                 {
-                    DrawBox(session, child, cursor, y + row.Baseline - child.Baseline, formula, color);
+                    DrawBox(session, child, cursor, y + row.Baseline - child.Baseline, fontFamily, color);
                     cursor += child.Width + row.Gap;
                 }
                 break;
             }
             case FormulaFractionBox fraction:
-                DrawBox(session, fraction.Numerator, x + fraction.NumeratorX, y + fraction.NumeratorY, formula, color);
+                DrawBox(session, fraction.Numerator, x + fraction.NumeratorX, y + fraction.NumeratorY, fontFamily, color);
                 session.DrawLine(x, y + fraction.BarY, x + fraction.Width, y + fraction.BarY,
                     color, MathF.Max(1f, fraction.BarThickness));
-                DrawBox(session, fraction.Denominator, x + fraction.DenominatorX, y + fraction.DenominatorY, formula, color);
+                DrawBox(session, fraction.Denominator, x + fraction.DenominatorX, y + fraction.DenominatorY, fontFamily, color);
                 break;
             case FormulaScriptBox script:
-                DrawBox(session, script.Basis, x + script.BasisX, y + script.BasisY, formula, color);
+                DrawBox(session, script.Basis, x + script.BasisX, y + script.BasisY, fontFamily, color);
                 if (script.Superscript is not null)
-                    DrawBox(session, script.Superscript, x + script.SuperscriptX, y + script.SuperscriptY, formula, color);
+                    DrawBox(session, script.Superscript, x + script.SuperscriptX, y + script.SuperscriptY, fontFamily, color);
                 if (script.Subscript is not null)
-                    DrawBox(session, script.Subscript, x + script.SubscriptX, y + script.SubscriptY, formula, color);
+                    DrawBox(session, script.Subscript, x + script.SubscriptX, y + script.SubscriptY, fontFamily, color);
                 break;
             case FormulaRadicalBox radical:
-                DrawRadicalSign(session, radical, x, y, formula, color);
+                DrawRadicalSign(session, radical, x, y, color);
                 if (radical.Index is not null)
-                    DrawBox(session, radical.Index, x + radical.IndexX, y + radical.IndexY, formula, color);
-                DrawBox(session, radical.Radicand, x + radical.RadicandX, y + radical.RadicandY, formula, color);
+                    DrawBox(session, radical.Index, x + radical.IndexX, y + radical.IndexY, fontFamily, color);
+                DrawBox(session, radical.Radicand, x + radical.RadicandX, y + radical.RadicandY, fontFamily, color);
+                break;
+            case FormulaFencedBox fenced:
+                DrawBox(session, fenced.Content, x + fenced.ContentX, y, fontFamily, color);
+                DrawFence(session, fenced.Open, x, y, fenced.OpenWidth, fenced.Height, fenced.FontSize, fontFamily, color);
+                DrawFence(session, fenced.Close, x + fenced.Width - fenced.CloseWidth, y, fenced.CloseWidth, fenced.Height, fenced.FontSize, fontFamily, color);
                 break;
             case FormulaTableBox table:
                 DrawTableGrid(session, table, x, y, color);
                 foreach (FormulaTableCell cell in table.Cells)
-                    DrawBox(session, cell.Box, x + cell.X, y + cell.Y, formula, color);
+                    DrawBox(session, cell.Box, x + cell.X, y + cell.Y, fontFamily, color);
                 break;
         }
     }
 
-    private void DrawAtom(CanvasDrawingSession session, FormulaAtomBox atom, float x, float y,
-        IBoardFormulaElement formula, Windows.UI.Color color)
+    private static void DrawAtom(CanvasDrawingSession session, FormulaAtomBox atom, float x, float y,
+        string fontFamily, Windows.UI.Color color)
     {
         if (string.IsNullOrEmpty(atom.Text) || atom.FontSize <= 0) return;
         string family = atom.IsTextFont || ContainsCjk(atom.Text)
             ? "Microsoft YaHei UI"
-            : string.IsNullOrWhiteSpace(formula.FontFamily) ? "Cambria Math" : formula.FontFamily;
+            : fontFamily;
         using var format = new CanvasTextFormat
         {
             FontFamily = family,
@@ -147,21 +162,47 @@ public sealed class FormulaSceneRenderer : IDisposable
     }
 
     private static void DrawRadicalSign(CanvasDrawingSession session, FormulaRadicalBox radical,
-        float x, float y, IBoardFormulaElement formula, Windows.UI.Color color)
+        float x, float y, Windows.UI.Color color)
     {
-        float size = radical.FontSize > 0 ? radical.FontSize : (float)Math.Clamp(formula.FontSize, 8, 400);
+        float left = x + radical.BarLeft;
+        float signWidth = radical.FontSize * 0.66f;
+        float foot = y + radical.Height - radical.FontSize * 0.07f;
+        float bar = y + radical.BarY;
+        float rise = foot - bar;
+        using var path = new CanvasPathBuilder(session);
+        path.BeginFigure(left - signWidth, bar + rise * 0.60f);
+        path.AddLine(left - signWidth * 0.78f, bar + rise * 0.53f);
+        path.AddLine(left - signWidth * 0.49f, foot);
+        path.AddLine(left, bar);
+        path.AddLine(x + radical.BarRight, bar);
+        path.EndFigure(CanvasFigureLoop.Open);
+        using var geometry = CanvasGeometry.CreatePath(path);
+        session.DrawGeometry(geometry, color, radical.BarThickness);
+    }
+
+    private static void DrawFence(CanvasDrawingSession session, string text, float x, float y,
+        float width, float height, float size, string fontFamily, Windows.UI.Color color)
+    {
+        if (string.IsNullOrEmpty(text) || width <= 0 || height <= 0) return;
         using var format = new CanvasTextFormat
         {
-            FontFamily = "Cambria Math",
-            FontSize = size * 1.05f,
+            FontFamily = fontFamily,
+            FontSize = size,
             WordWrapping = CanvasWordWrapping.NoWrap,
         };
-        using var layout = new CanvasTextLayout(session.Device, "√", format, LayoutMaxWidth, LayoutMaxWidth);
-        float signHeight = (float)layout.LayoutBounds.Height;
-        session.DrawTextLayout(layout, x, y + radical.BarY + radical.BarThickness - signHeight,
-            color);
-        session.DrawLine(x + radical.BarLeft, y + radical.BarY, x + radical.BarRight, y + radical.BarY,
-            color, MathF.Max(1f, radical.BarThickness));
+        using var layout = new CanvasTextLayout(session.Device, text, format, LayoutMaxWidth, LayoutMaxWidth);
+        var bounds = layout.DrawBounds;
+        if (bounds.Width <= 0 || bounds.Height <= 0) return;
+        float scaleX = MathF.Min(1, width / (float)bounds.Width);
+        float scaleY = height / (float)bounds.Height;
+        var previous = session.Transform;
+        try
+        {
+            session.Transform = Matrix3x2.CreateScale(scaleX, scaleY)
+                * Matrix3x2.CreateTranslation(x + (width - (float)bounds.Width * scaleX) * 0.5f, y) * previous;
+            session.DrawTextLayout(layout, (float)-bounds.X, (float)-bounds.Y, color);
+        }
+        finally { session.Transform = previous; }
     }
 
     private static void DrawTableGrid(CanvasDrawingSession session, FormulaTableBox table,
@@ -188,10 +229,8 @@ public sealed class FormulaSceneRenderer : IDisposable
 
         float fontSize = (float)Math.Clamp(
             double.IsFinite(formula.FontSize) && formula.FontSize > 0 ? formula.FontSize : 30, 6, 400);
-        string family = string.IsNullOrWhiteSpace(formula.FontFamily) ? "Cambria Math" : formula.FontFamily;
         var entry = new Entry();
-        entry.Layout = FormulaLayout.Create(formula.Latex ?? "", fontSize, out entry.Error,
-            (text, size) => MeasureText(device, text, size, family));
+        entry.Layout = Measure(device, formula.Latex, fontSize, out entry.Error, formula.FontFamily);
         _cache[key] = entry;
         return entry;
     }

@@ -212,8 +212,11 @@ internal sealed partial class LibraryWindow
         if (Mode == LibraryMode.Save)
         {
             _saveRow.ColumnDefinitions.Add(new()); _saveRow.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+            _saveRow.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
             _saveRow.RowDefinitions.Add(new() { Height = GridLength.Auto }); _saveRow.RowDefinitions.Add(new() { Height = GridLength.Auto });
-            _saveRow.Children.Add(_name); Grid.SetColumn(_action, 1); _saveRow.Children.Add(_action); _action.VerticalAlignment = VerticalAlignment.Bottom;
+            _saveRow.Children.Add(_name);
+            Grid.SetColumn(_format, 1); _saveRow.Children.Add(_format);
+            Grid.SetColumn(_action, 2); _saveRow.Children.Add(_action); _action.VerticalAlignment = VerticalAlignment.Bottom;
             Grid.SetRow(_saveRow, 4); _canvas.Children.Add(_saveRow);
         }
         AutomationProperties.SetName(_files, "文稿与文件夹"); AutomationProperties.SetName(_search, "搜索文稿");
@@ -264,9 +267,12 @@ internal sealed partial class LibraryWindow
         _viewControls.HorizontalAlignment = HorizontalAlignment.Right;
         if (Mode == LibraryMode.Save)
         {
-            bool small = width < 360;
-            Grid.SetRow(_action, small ? 1 : 0); Grid.SetColumn(_action, small ? 0 : 1);
-            Grid.SetColumnSpan(_name, small ? 2 : 1); Grid.SetColumnSpan(_action, small ? 2 : 1);
+            bool small = width < 500;
+            Grid.SetRow(_format, small ? 1 : 0);
+            Grid.SetColumn(_format, small ? 0 : 1);
+            Grid.SetColumnSpan(_format, small ? 2 : 1);
+            Grid.SetRow(_action, small ? 1 : 0);
+            Grid.SetColumnSpan(_name, small ? 3 : 1);
         }
         if (!_listMode && _files.ItemsPanelRoot is ItemsWrapGrid grid && width > 0)
         {

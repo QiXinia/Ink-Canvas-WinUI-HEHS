@@ -16,18 +16,26 @@ public sealed partial class ShellController
         RegisterOfficeTeachingTools(registry);
         const string empty = """{"type":"object","properties":{},"additionalProperties":false}""";
         void Add(string name, string description, string schema, Func<JsonElement, AssistantToolResult> run)
-            => registry.Register(new(name, description, schema) { ReadOnly = name == "read_workspace", ChangesTarget = name == "board_page" }, (args, token) => { token.ThrowIfCancellationRequested(); return Task.FromResult(run(args)); });
-        Add("read_workspace", "读取当前白板、选区、课件和插件命令。对象坐标为画布坐标。offset 从 0 开始按 nextOffset 查看墨迹和对象，includeTools 可附带原生工具目录。", """
-            {"type":"object","properties":{"offset":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1,"maximum":100},"includeTools":{"type":"boolean"}},"additionalProperties":false}
-            """, args =>
+            => registry.Register(new(name, description, schema) { ChangesTarget = name == "board_page" }, (args, token) => { token.ThrowIfCancellationRequested(); return Task.FromResult(run(args)); });
+        registry.Register(new("read_workspace", "读取当前工作区、白板文本及公式、选区、课件和插件命令。offset 从 0 开始按 nextOffset 分页，对象坐标为画布坐标。sourceText 优先读取当前材料的文字。", """
+            {"type":"object","properties":{"offset":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1,"maximum":100},"includeTools":{"type":"boolean"},"sourceText":{"type":"boolean"}},"additionalProperties":false}
+            """) { ReadOnly = true }, async (args, token) =>
         {
             int offset = args.TryGetProperty("offset", out var first) ? first.GetInt32() : 0;
             int limit = args.TryGetProperty("limit", out var requested) ? requested.GetInt32() : 12;
             ArgumentOutOfRangeException.ThrowIfNegative(offset);
             if (limit is < 1 or > 100) throw new ArgumentOutOfRangeException(nameof(limit));
+            var canvasHost = new CanvasToolsHost(this);
+            var target = canvasHost.CaptureTarget();
+            bool sourceText = args.TryGetProperty("sourceText", out var preferText) && preferText.GetBoolean();
+            if (sourceText && target.Kind == "document" && _documentWorkspace is not IInfiniteBoardWorkspace)
+            {
+                var result = await registry.ExecuteAsync("pdf_read", JsonSerializer.SerializeToElement(new { currentPageText = true }), token);
+                return canvasHost.IsCurrent(target) ? result : new("PDF 或页面已切换，请重新读取。") { IsError = true };
+            }
             var controller = ActiveController;
             var host = new AssistantHost(this);
-            var source = host.Source;
+            var source = !sourceText && offset == 0 ? host.Source : null;
             var board = host.CaptureBoard;
             var selectable = controller.GetSelectableElements?.Invoke() ?? Array.Empty<ISelectionElement>();
             var elements = selectable as IReadOnlyCollection<ISelectionElement> ?? selectable.ToArray();
@@ -36,7 +44,8 @@ public sealed partial class ShellController
             int total = Math.Max(strokes.Count, elements.Count);
             return new(JsonSerializer.Serialize(new
             {
-                kind = new CanvasToolsHost(this).CaptureTarget().Kind,
+                kind = target.Kind,
+                document = !DocumentActive ? null : _documentWorkspace is IInfiniteBoardWorkspace ? "infinite_board" : "pdf",
                 page = board.CurrentIndex + 1,
                 pageCount = board.PageCount,
                 pages = Enumerable.Range(0, board.PageCount).Skip(offset).Take(limit).Select(index => new { page = index + 1, name = board.PageName(index) }),
@@ -48,8 +57,15 @@ public sealed partial class ShellController
                 plugins = ExtensionCommands.Where(command => command.PluginId != "inkcanvas.ai-assistant")
                     .Select(command => new { plugin = command.PluginId, command = command.CommandId, command.Title, command.Description }),
                 strokes = strokes.Skip(offset).Take(limit).Select(stroke => new { stroke.Id, stroke.Bounds, selected = selected.Contains(stroke) }),
-                objects = elements.Skip(offset).Take(limit).Select(element => new { element.Id, element.Bounds }),
-                course = offset == 0 ? BuildSlideContext(source.SlideId, source.SlideIndex) : null,
+                objects = elements.Skip(offset).Take(limit).Select(element => new
+                {
+                    element.Id, element.Bounds,
+                    selected = controller.SelectedElements.Contains(element),
+                    title = element is IBoardTextElement title ? AssistantTextPreview(title.Title, 80) : null,
+                    text = element is IBoardTextElement text ? AssistantTextPreview(text.Content, 320) : null,
+                    latex = element is IBoardFormulaElement formula ? AssistantTextPreview(formula.Latex, 320) : null,
+                }),
+                course = source is null ? null : BuildSlideContext(source.SlideId, source.SlideIndex),
                 tools = args.TryGetProperty("includeTools", out var include) && include.GetBoolean()
                     ? registry.Definitions.Where(tool => tool.ExposeViaMcp && !tool.Owner.StartsWith("mcp:", StringComparison.Ordinal))
                         .Select(tool => new { tool.Name, tool.Description, tool.Owner }) : null,
@@ -139,17 +155,27 @@ public sealed partial class ShellController
             }
             return new("已调用工具入口。请在打开的工具中继续操作。");
         });
-        registry.Register(new("capture_canvas", "获取当前白板页面的图像，供识别板书或查看布局。", empty) { ReadOnly = true }, async (_, token) =>
+        registry.Register(new("capture_canvas", "渲染当前白板、板中板、PDF 页面或无边画布的图像。用于阅读手写、图形或版式。文字优先使用 read_workspace、pdf_read。", empty)
+            { ReadOnly = true, RequiresImageInput = true }, async (_, token) =>
             {
                 var host = new CanvasToolsHost(this);
                 var target = host.CaptureTarget();
+                if (target.Kind == "document")
+                {
+                    string tool = _documentWorkspace is IInfiniteBoardWorkspace ? "infinite_board_capture" : "pdf_capture";
+                    var result = await registry.ExecuteAsync(tool, JsonSerializer.SerializeToElement(new { }), token);
+                    return host.IsCurrent(target) ? result : new("文档或页面已切换，请重新读取。") { IsError = true };
+                }
+                if (target.Kind is not ("board" or "sideboard"))
+                    return new("当前没有活动白板。PDF、课件与屏幕选区请使用相应的读取工具。") { IsError = true };
                 var board = new AssistantHost(this).CaptureBoard;
                 int index = board.CurrentIndex;
+                Guid documentId = board.DocumentId;
                 var png = await BoardPreview.RenderAsync(board, index, token);
-                return host.IsCurrent(target) ? new("当前白板页面截图。", png)
+                return host.IsCurrent(target) && board.DocumentId == documentId && board.CurrentIndex == index ? new($"当前白板第 {index + 1} 页。", png)
                     : new("画布或页面已切换，请重新截图。") { IsError = true };
             });
-        registry.Register(new("present_board_plan", "生成、写入或整理白板板书。整理前调用 capture_canvas 识别现有板书，再提供 originals 和 warnings。文字及 LaTeX 公式将以可编辑对象呈现，经教师确认后写入。", """
+        registry.Register(new("present_board_plan", "生成、写入或整理白板板书。整理前用 read_workspace 读取原生内容，遇到手写或需核对版式时调用 capture_canvas，再提供 originals 和 warnings。文字及 LaTeX 公式以可编辑对象呈现，经教师确认后写入。", """
             {"type":"object","properties":{
                 "instruction":{"type":"string"},
                 "originals":{"type":"array","items":{"type":"string"}},
@@ -194,5 +220,12 @@ public sealed partial class ShellController
     {
         float value = args.TryGetProperty(name, out var field) ? field.GetSingle() : fallback;
         return float.IsFinite(value) ? value : throw new ArgumentException("数值必须有限。");
+    }
+
+    private static string AssistantTextPreview(string text, int limit)
+    {
+        if (text is null || text.Length <= limit) return text;
+        int length = char.IsHighSurrogate(text[limit - 1]) ? limit - 1 : limit;
+        return text[..length] + "…";
     }
 }

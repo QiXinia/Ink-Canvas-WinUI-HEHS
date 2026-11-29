@@ -27,7 +27,7 @@ using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml.Media;
 using System.Numerics;
 using WinRT.Interop;
-using Windows.Storage;
+using Windows.Graphics;
 using Windows.Storage.Pickers;
 
 namespace InkCanvas.App.Views;
@@ -75,7 +75,9 @@ public sealed partial class BoardWindow : Window
     private readonly PrecisionTouchpad _touchpad;
     private CanvasMinimap _minimap;
     private readonly Grid _contentRoot;
-    private readonly Grid _windowedContent;
+    private readonly WindowFrame _frame;
+    private readonly OverlappedPresenter _windowedPresenter;
+    private (RectInt32 Bounds, bool Maximized)? _windowedPlacement;
     private readonly Border _selectionPanel;
     private readonly Border _pagePane;
     private readonly Grid _pageOverlay;
@@ -234,7 +236,11 @@ public sealed partial class BoardWindow : Window
             PageNavigator?.InvalidateAll();
         };
 
-        WindowChrome.MakeBorderless(this, topmost: true, resizable: true);
+        _windowedPresenter = OverlappedPresenter.Create();
+        _windowedPresenter.SetBorderAndTitleBar(true, true);
+        _windowedPresenter.IsAlwaysOnTop = true;
+        _windowedPresenter.IsMaximizable = _windowedPresenter.IsMinimizable = !_isSideBoard;
+        AppWindow.SetPresenter(_windowedPresenter);
         _idleResources = new WindowIdleResources(this, () =>
         {
             _surface.SuspendRendering();
@@ -251,8 +257,7 @@ public sealed partial class BoardWindow : Window
         });
         // No contact rings / press-and-hold dots while touch-writing on the board (same set as the overlay).
         WindowChrome.SuppressTouchFeedback(this);
-        _windowedContent = WindowChrome.AddTitleBar(this, Title, _contentRoot, closeButton: !_isSideBoard, minMax: !_isSideBoard,
-            onDragCompleted: _isSideBoard ? () => WindowChrome.KeepVisible(this) : null);
+        _frame = WindowFrame.Attach(this, _contentRoot).UseMica(Microsoft.UI.Composition.SystemBackdrops.MicaKind.BaseAlt);
 
         PageNavigator = new BoardPageNavigator(_board,
             () => new Vector2(Math.Max(1, (float)_surfaceHost.ActualWidth), Math.Max(1, (float)_surfaceHost.ActualHeight)),
@@ -299,7 +304,6 @@ public sealed partial class BoardWindow : Window
             WindowChrome.MoveToMonitor(this, Platform.System.ScreenService.FromWindow(WindowChrome.GetHwnd(owner)));
         if (_isSideBoard)
         {
-            Content = _windowedContent;
             WindowChrome.SetOwner(this, owner);
             if (owner is not null) PlaceSideBoard(owner);
         }
@@ -2238,30 +2242,38 @@ public sealed partial class BoardWindow : Window
         }
     }
 
-    private void SetFullscreen(bool fullscreen)
+    internal void SetFullscreen(bool fullscreen)
     {
         if (fullscreen == _isFullscreen) return;
         if (fullscreen)
         {
-            _windowedContent.Children.Remove(_contentRoot);
+            if (_isSideBoard) return;
+            if (AppWindow.IsVisible)
+            {
+                bool maximized = _windowedPresenter.State == OverlappedPresenterState.Maximized;
+                if (maximized) _windowedPresenter.Restore();
+                var position = AppWindow.Position;
+                var size = AppWindow.Size;
+                _windowedPlacement = (new(position.X, position.Y, size.Width, size.Height), maximized);
+            }
+            _frame.ShowTitleBar(false);
             AppWindow.SetPresenter(AppWindowPresenterKind.FullScreen);
-            Content = _contentRoot;
         }
         else
         {
-            AppWindow.SetPresenter(AppWindowPresenterKind.Overlapped);
-            WindowChrome.MakeBorderless(this, topmost: true, resizable: true);
-            WindowChrome.SuppressTouchFeedback(this);
-            Content = null;
-            Grid.SetRow(_contentRoot, 1);
-            if (!_windowedContent.Children.Contains(_contentRoot))
-                _windowedContent.Children.Add(_contentRoot);
-            Content = _windowedContent;
             var work = WindowChrome.GetWorkArea(this);
-            WindowChrome.Place(this, work.X, work.Y, work.Width, work.Height);
+            AppWindow.SetPresenter(_windowedPresenter);
+            _frame.ShowTitleBar(true);
+            if (_windowedPlacement is { } placement)
+            {
+                var bounds = placement.Bounds;
+                WindowChrome.Place(this, bounds.X, bounds.Y, bounds.Width, bounds.Height);
+                WindowChrome.KeepVisible(this);
+                if (placement.Maximized) _windowedPresenter.Maximize();
+            }
+            else WindowChrome.Place(this, work.X, work.Y, work.Width, work.Height);
         }
         _isFullscreen = fullscreen;
-        SystemBackdrop ??= new MicaBackdrop { Kind = Microsoft.UI.Composition.SystemBackdrops.MicaKind.BaseAlt };
         WindowChrome.ApplyTheme(this, _boardTheme);
         UpdatePageNavigation();
     }
@@ -2385,32 +2397,22 @@ public sealed partial class BoardWindow : Window
         CurrentController.SelectElement(_board.GetSelectionElements().Single(element => element.Id == asset.Id));
     }
 
-    private async Task SavePageAsync()
-    {
-        try
-        {
-            string name = ArchivePolicy.FileName(_services.Settings.Archive, DateTimeOffset.Now, 1, "当前页");
-            var library = _services.Modules.GetExport<InkCanvas.Host.Contracts.IBoardLibraryService>();
-            string path = library is not null ? await library.PickSaveAsync(name) : await ImageFilePicker.SaveArchiveAsync(WindowChrome.GetWorkArea(this),
-                ArchivePolicy.ResolveDirectory(_services.Settings.Archive.DefaultDirectory), name);
-            if (path is null || _closed) return;
-            await _services.Archives.SaveManualAsync(_board, path, entireBoard: false);
-        }
-        catch (Exception ex) { await ShowMessageAsync($"页面保存失败：{ex.Message}"); }
-    }
+    private Task SavePageAsync() => SaveInkAsync(entireBoard: false);
 
-    private async Task SaveBoardAsync()
+    private Task SaveBoardAsync() => SaveInkAsync(entireBoard: true);
+
+    private async Task SaveInkAsync(bool entireBoard)
     {
+        var page = CurrentController;
         try
         {
-            string name = ArchivePolicy.FileName(_services.Settings.Archive, DateTimeOffset.Now, _board.PageCount, "整板");
-            var library = _services.Modules.GetExport<InkCanvas.Host.Contracts.IBoardLibraryService>();
-            string path = library is not null ? await library.PickSaveAsync(name) : await ImageFilePicker.SaveArchiveAsync(WindowChrome.GetWorkArea(this),
-                ArchivePolicy.ResolveDirectory(_services.Settings.Archive.DefaultDirectory), name);
-            if (path is null || _closed) return;
-            await _services.Archives.SaveManualAsync(_board, path, entireBoard: true);
+            string name = ArchivePolicy.FileName(_services.Settings.Archive, DateTimeOffset.Now,
+                entireBoard ? _board.PageCount : 1, entireBoard ? "整板" : "当前页");
+            string path = await _services.PickInkSavePathAsync(this, name);
+            if (path is null || _closed || page != CurrentController) return;
+            await _services.SaveInkAsync(_board, path, entireBoard);
         }
-        catch (Exception ex) { await ShowMessageAsync($"画板保存失败：{ex.Message}"); }
+        catch (Exception ex) { if (!_closed) await ShowMessageAsync($"{(entireBoard ? "画板" : "页面")}保存失败：{ex.Message}"); }
     }
 
     private Task OpenPageAsync() => OpenInkAsync(false);
@@ -2432,9 +2434,14 @@ public sealed partial class BoardWindow : Window
         var page = CurrentController;
         try
         {
-            var file = await PickInkFileAsync();
-            if (file is null || _closed) return;
-            var apply = await _services.PrepareInkOpenAsync(file.Path, _board, entireBoard);
+            string path = await PickInkFileAsync();
+            if (path is null || _closed || page != CurrentController) return;
+            if (InkCanvas.Host.Contracts.BoardFileType.Pdf.Matches(path) && _shell is ShellController shell)
+            {
+                await shell.OpenPdfAsync(path);
+                return;
+            }
+            var apply = await _services.PrepareInkOpenAsync(path, _board, entireBoard);
             if (_closed || page != CurrentController) return;
             bool hasContent = entireBoard ? _board.HasContent
                 : page.Document.Count > 0 || _board.GetSelectionElements().Any();
@@ -2453,13 +2460,12 @@ public sealed partial class BoardWindow : Window
         return picker;
     }
 
-    private async Task<StorageFile> PickInkFileAsync()
+    private Task<string> PickInkFileAsync()
     {
         var extensions = _services.InkOpenExtensions().Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         var library = _services.Modules.GetExport<InkCanvas.Host.Contracts.IBoardLibraryService>();
-        string path = library is not null ? await library.PickOpenAsync(extensions) : await ImageFilePicker.OpenArchiveAsync(WindowChrome.GetWorkArea(this),
+        return library is not null ? library.PickOpenAsync(extensions) : ImageFilePicker.OpenArchiveAsync(WindowChrome.GetWorkArea(this),
             ArchivePolicy.ResolveDirectory(_services.Settings.Archive.DefaultDirectory), extensions);
-        return path is null ? null : await StorageFile.GetFileFromPathAsync(path);
     }
 
     private async Task ShowMessageAsync(string message)

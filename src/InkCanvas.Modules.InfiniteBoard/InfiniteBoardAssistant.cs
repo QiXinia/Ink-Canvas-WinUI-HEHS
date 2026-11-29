@@ -23,6 +23,14 @@ internal sealed partial class InfiniteBoardService
             token.ThrowIfCancellationRequested();
             return Task.FromResult(new AssistantToolResult(State()));
         });
+        AssistantPlugin.Tool(context, new("infinite_board_capture", "按需渲染无边画布的当前可见区域，用于读取手写和布局。",
+            AssistantPlugin.EmptyParameters) { Owner = owner, ReadOnly = true, RequiresImageInput = true }, async (_, token) =>
+        {
+            var window = _window ?? throw new InvalidOperationException("请先打开无边画布。");
+            var image = await window.RenderAssistantViewportAsync(token);
+            return image is { Length: > 0 } && ReferenceEquals(window, _window)
+                ? new("无边画布当前可见区域。", image) : new("无边画布视图不可用。") { IsError = true };
+        });
         AssistantPlugin.Tool(context, new("infinite_board_edit", "打开无边画布 open，或对已读取的 documentId 执行 fit_content、add_text、add_note、add_formula。插入可编辑的文字、便签或 LaTeX 公式到视口中心。",
             """
             {"type":"object","properties":{"action":{"type":"string","enum":["open","fit_content","add_text","add_note","add_formula"]},"documentId":{"type":"string"},"text":{"type":"string","maxLength":12000}},"required":["action"],"additionalProperties":false}

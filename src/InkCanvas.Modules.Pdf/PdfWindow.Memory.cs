@@ -2,7 +2,7 @@ namespace InkCanvas.Modules.Pdf;
 
 public sealed partial class PdfWindow
 {
-    internal bool ReleaseInactiveResources() => _idleResources.ReleaseNow();
+    internal bool ReleaseInactiveResources() => _idleResources?.ReleaseNow() == true;
 
     private void ReleaseInactiveRendering()
     {
@@ -23,7 +23,7 @@ public sealed partial class PdfWindow
 
     private void RestoreRendering()
     {
-        if (_closed) return;
+        if (_closed || _renderingSuspendedForOperation) return;
         _ink.ResumeRendering();
         _paper.Invalidate();
         QueueViewportUpdate();

@@ -7,7 +7,10 @@ using Microsoft.UI.Xaml;
 
 namespace InkCanvas.Host.Contracts;
 
-public sealed record AssistantSource(string Presentation, int SlideId, int SlideIndex, int AnimationStep);
+public sealed record AssistantSource(string Presentation, int SlideId, int SlideIndex, int AnimationStep)
+{
+    public string PresentationId { get; init; }
+}
 
 /// <summary>Canvas and classroom capabilities supplied to the optional native AI plugin.</summary>
 public interface IAiAssistantHost
