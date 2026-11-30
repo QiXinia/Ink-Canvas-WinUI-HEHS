@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+using Microsoft.UI.Composition.SystemBackdrops;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -70,8 +72,13 @@ public sealed class WindowFrame : Grid
 
     public void RefreshTitle() => Header.Title = _window.Title;
 
+    // Older independently installed modules reference this exact signature.
+    public WindowFrame UseMica() => UseMica(MicaKind.Base);
+
     /// <summary>Use the native window material, including system theme and accessibility fallbacks.</summary>
-    public WindowFrame UseMica(Microsoft.UI.Composition.SystemBackdrops.MicaKind kind = Microsoft.UI.Composition.SystemBackdrops.MicaKind.Base)
+    // Keep newly compiled modules calling the signature provided by 3.23 and 3.24 hosts.
+    [OverloadResolutionPriority(1)]
+    public WindowFrame UseMica(MicaKind kind = MicaKind.Base)
         => UseBackdrop(_backdrop is MicaBackdrop mica && mica.Kind == kind ? mica : new MicaBackdrop { Kind = kind });
 
     public WindowFrame UseAcrylic() => UseBackdrop(_backdrop as DesktopAcrylicBackdrop ?? new DesktopAcrylicBackdrop());

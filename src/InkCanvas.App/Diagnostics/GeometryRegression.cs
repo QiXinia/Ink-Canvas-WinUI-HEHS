@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using System.Text.Json;
 using InkCanvas.App.Services;
 using InkCanvas.App.Views;
+using InkCanvas.Controls.Controls;
 using InkCanvas.Host.Contracts;
 using InkCanvas.Platform.Interop;
 using Microsoft.UI.Windowing;
@@ -26,6 +27,7 @@ internal static class GeometryRegression
         {
             await Task.Delay(300);
             var service = services.Modules.GetExport<IAnalyticGeometryService>() ?? throw new InvalidOperationException("Geometry module not available " + JsonSerializer.Serialize(services.Modules.Status));
+            CheckOpen(service, shell, directory);
             var host = shell.CanvasToolsTestHost;
             var type = service.GetType().Assembly.GetType("InkCanvas.Modules.AnalyticGeometry.GeometryDiagnostics", true)!;
             await (Task)type.GetMethod("RunAsync", BindingFlags.Public | BindingFlags.Static)!.Invoke(null, new object[] { host, directory });
@@ -42,6 +44,19 @@ internal static class GeometryRegression
         finally { foreach (var board in shell.OpenWindows.OfType<BoardWindow>().ToArray()) board.Close(); shell.Dispose(); Application.Current.Exit(); }
     }
 
+    private static void CheckOpen(IAnalyticGeometryService service, ShellController shell, string directory)
+    {
+        service.Open();
+        var window = shell.OpenWindows.Single(item => item.GetType().Name == "GeometryWorkbenchWindow");
+        try
+        {
+            if (window.Content is not WindowFrame || window.SystemBackdrop is not MicaBackdrop)
+                throw new InvalidOperationException("Geometry did not open with its native Mica frame.");
+            File.WriteAllText(Path.Combine(directory, "geometry-open.json"), JsonSerializer.Serialize(new { opened = true }));
+        }
+        finally { window.Close(); }
+    }
+
     private static async Task CheckDisplaySettingsAsync(ShellController shell, AppServices services, IAnalyticGeometryService service, string directory)
     {
         var checks = new List<object>();
@@ -54,6 +69,13 @@ internal static class GeometryRegression
         try
         {
             await Task.Delay(200);
+            var presenter = (OverlappedPresenter)geometry.AppWindow.Presenter;
+            presenter.Minimize();
+            await Task.Delay(80);
+            service.Open();
+            await Task.Delay(100);
+            Check("reopening geometry restores the same minimized workbench", presenter.State != OverlappedPresenterState.Minimized
+                && ReferenceEquals(geometry, shell.OpenWindows.Single(window => window.GetType().Name == "GeometryWorkbenchWindow")));
             other = new Window { Title = "解析几何层级验收", Content = new TextBlock { Text = "普通窗口" } };
             WindowChrome.MakeStandard(other, 420, 260);
             other.Activate();

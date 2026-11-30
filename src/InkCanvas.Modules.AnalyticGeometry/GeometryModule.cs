@@ -1,5 +1,8 @@
 using InkCanvas.Extensibility;
 using InkCanvas.Host.Contracts;
+using InkCanvas.Platform.Interop;
+using Microsoft.UI.Windowing;
+using WinRT.Interop;
 
 namespace InkCanvas.Modules.AnalyticGeometry;
 
@@ -32,10 +35,20 @@ internal sealed partial class GeometryService(ICanvasToolsHost host, GeometryDis
     public void Open()
     {
         if (_disposed) return;
-        if (_window is not null) { _window.Activate(); return; }
-        var window = new GeometryWorkbenchWindow(host, display); _window = window;
-        window.Closed += (_, _) => { if (ReferenceEquals(_window, window)) _window = null; };
+        if (_window is null)
+        {
+            var created = new GeometryWorkbenchWindow(host, display);
+            created.Closed += (_, _) => { if (ReferenceEquals(_window, created)) _window = null; };
+            _window = created;
+        }
+
+        // Standalone plugin packages can run on hosts that predate WindowActivation.
+        var window = _window;
+        if (window.AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized } presenter)
+            presenter.Restore();
         window.Activate();
+        nint handle = WindowNative.GetWindowHandle(window);
+        if (NativeMethods.GetForegroundWindow() != handle) NativeMethods.SetForegroundWindow(handle);
     }
     public void Dispose() { if (_disposed) return; _disposed = true; _window?.Close(); _window = null; }
 }
