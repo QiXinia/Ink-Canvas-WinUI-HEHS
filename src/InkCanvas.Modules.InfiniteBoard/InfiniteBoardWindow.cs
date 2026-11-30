@@ -22,6 +22,7 @@ internal sealed partial class InfiniteBoardWindow : Window, IInfiniteBoardWorksp
     private const float MinZoom = .0001f;
     private const float MaxZoom = 8;
     private readonly IDocumentWorkspaceHost _host;
+    private readonly InfiniteBoardPreferences _preferences;
     private readonly Grid _root = new();
     private readonly InkSurface _surface = new() { CacheZoomLevels = true, UseSmallerInkTiles = true };
     private readonly PrecisionTouchpad _touchpad;
@@ -38,6 +39,8 @@ internal sealed partial class InfiniteBoardWindow : Window, IInfiniteBoardWorksp
     public InfiniteBoardWindow(IDocumentWorkspaceHost host)
     {
         _host = host;
+        _preferences = new(host.DataDirectory);
+        ApplyInputPreferences();
         _root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         _root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         _root.Children.Add(CreateCommands());
@@ -57,6 +60,9 @@ internal sealed partial class InfiniteBoardWindow : Window, IInfiniteBoardWorksp
         AddCanvasShortcuts();
         Content = _root;
         Bind(NewBoard(), null);
+        SetMinimap(_preferences.Options.ShowMinimap);
+        if (_preferences.Options.Pens.FirstOrDefault(pen => pen.Id == _preferences.Options.StartupPen) is { } startup)
+            UsePen(startup.Highlighter, startup.Brush, startup.Id);
         _touchpad = new PrecisionTouchpad(this, _surface, () => CanEdit ? Controller : null, MinZoom, MaxZoom);
         AppWindow.Closing += (sender, args) =>
         {
@@ -80,20 +86,21 @@ internal sealed partial class InfiniteBoardWindow : Window, IInfiniteBoardWorksp
     public void ApplySettings()
     {
         _host.ConfigureController(Controller);
+        UpdateHostBrushes();
         Controller.PanZoomEnabled = true;
-        Controller.TouchGesturesEnabled = Gestures.IsEnableTwoFingerGesture;
-        Controller.MultiTouchEnabled = Gestures.IsEnableMultiTouchMode;
-        Controller.ConfigureGestures(Gestures.IsEnableTwoFingerZoom, Gestures.IsEnableTwoFingerTranslate, Gestures.IsEnableTwoFingerRotation);
+        UpdateGestures();
         Controller.ConfigureViewScaleLimits(MinZoom, MaxZoom);
         ((FrameworkElement)Content).RequestedTheme = _host.Settings.Appearance.Theme switch { 1 => ElementTheme.Light, 2 => ElementTheme.Dark, _ => ElementTheme.Default };
         UpdatePaper();
     }
 
-    private static BoardService NewBoard()
+    private BoardService NewBoard(bool opening = false)
     {
+        var paper = opening ? new CanvasPaper() : _preferences.Options.NewCanvasPaper;
         var board = new BoardService();
-        board.SetBackground(BoardBackground.Grid);
-        board.GridSpacing = 36;
+        board.SetBackground(paper.Background);
+        board.GridSpacing = paper.Spacing;
+        if (paper.Colors is not null) WritePaperColors(board, paper.Colors);
         return board;
     }
 
@@ -105,13 +112,13 @@ internal sealed partial class InfiniteBoardWindow : Window, IInfiniteBoardWorksp
         _path = path;
         _revision = _savedRevision = 0;
         _drawingTool = InkTool.Pen;
+        LoadPaper(board);
         ApplySettings();
         Controller.Document.Changed += MarkChanged;
         Controller.ElementsChanged += MarkChanged;
         Controller.ToolChanged += UpdateTool;
         Controller.History.Changed += UpdateHistory;
         Controller.ViewChanged += UpdateView;
-        board.BackgroundChanged += OnBackgroundChanged;
         _surface.Controller = Controller;
         _minimap.Controller = _minimap.Visibility == Visibility.Visible ? Controller : null;
         if (_surface.ActualWidth > 0 && _surface.ActualHeight > 0)
@@ -132,32 +139,17 @@ internal sealed partial class InfiniteBoardWindow : Window, IInfiniteBoardWorksp
         board.Current.ToolChanged -= UpdateTool;
         board.Current.History.Changed -= UpdateHistory;
         board.Current.ViewChanged -= UpdateView;
-        board.BackgroundChanged -= OnBackgroundChanged;
-    }
-
-    private void OnBackgroundChanged()
-    {
-        UpdatePaper();
-        MarkChanged();
     }
 
     private void UpdatePaper()
     {
-        bool dark = IsDarkPaper;
-        _surface.ClearColor = _board.Background switch
-        {
-            BoardBackground.Black => Windows.UI.Color.FromArgb(255, 27, 31, 36),
-            BoardBackground.Green => Windows.UI.Color.FromArgb(255, 30, 59, 47),
-            BoardBackground.Cream => Windows.UI.Color.FromArgb(255, 247, 241, 225),
-            _ => Windows.UI.Color.FromArgb(255, 250, 251, 253),
-        };
-        if (_host.Settings.Canvas.PenColor is null)
-            Controller.ConfigurePenColors(dark ? InkColor.White : InkColor.Red,
-                _host.Settings.Canvas.HighlighterColor is uint color ? InkColor.FromPackedArgb(color) : null);
+        _surface.ClearColor = WindowsColor(CurrentPaperColor(_paper.Background, _paper.Colors));
+        _patternColor = WindowsColor(_paper.Colors?.Pattern ?? DefaultPatternColor(_surface.ClearColor));
+        ApplyBrushConfiguration();
         _surface.InvalidateDrawing();
     }
 
-    private bool IsDarkPaper => _board.Background is BoardBackground.Black or BoardBackground.Green;
+    private bool IsDarkPaper => IsDark(_surface.ClearColor);
 
     private static float ViewScale(Matrix3x2 view) => MathF.Sqrt(MathF.Abs(view.GetDeterminant()));
 
@@ -176,7 +168,8 @@ internal sealed partial class InfiniteBoardWindow : Window, IInfiniteBoardWorksp
         if (_touchpad?.IsActive == true) { args.Handled = true; return; }
         var point = args.GetCurrentPoint(_surface);
         if (point.Properties.MouseWheelDelta == 0) return;
-        Zoom(MathF.Pow(1.2f, point.Properties.MouseWheelDelta / 120f), new((float)point.Position.X, (float)point.Position.Y));
+        float factor = 1 + _preferences.Options.WheelZoomPercent / 100f;
+        Zoom(MathF.Pow(factor, point.Properties.MouseWheelDelta / 120f), new((float)point.Position.X, (float)point.Position.Y));
         args.Handled = true;
     }
 
@@ -213,6 +206,7 @@ internal sealed partial class InfiniteBoardWindow : Window, IInfiniteBoardWorksp
 
     private void UpdateTool()
     {
+        ApplyBrushDetails();
         _syncingTools = true;
         try
         {
@@ -324,7 +318,7 @@ internal sealed partial class InfiniteBoardWindow : Window, IInfiniteBoardWorksp
                 }
                 if (path is null || _closed) return;
                 SetBusy(true);
-                next = NewBoard();
+                next = NewBoard(opening: true);
                 var apply = await next.PrepareSingleCanvasAsync(path, token);
                 apply();
                 SetBusy(false);

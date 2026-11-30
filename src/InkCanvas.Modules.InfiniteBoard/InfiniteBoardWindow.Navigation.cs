@@ -80,10 +80,12 @@ internal sealed partial class InfiniteBoardWindow
         };
     }
 
-    private void ToggleMinimap()
+    private void ToggleMinimap() => SetMinimap(_minimap.Visibility != Visibility.Visible);
+
+    private void SetMinimap(bool visible)
     {
-        _minimap.Visibility = _minimap.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
-        _minimap.Controller = _minimap.Visibility == Visibility.Visible ? Controller : null;
+        _minimap.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+        _minimap.Controller = visible ? Controller : null;
     }
 
     private static Button PaneButton(string text, Action click)
@@ -236,7 +238,7 @@ internal sealed partial class InfiniteBoardWindow
         session.Transform = view;
         try
         {
-            DrawPaperPattern(session, visible, scale);
+            DrawPaperPattern(session, visible, scale, _paper, _patternColor);
             foreach (var location in _locations)
             {
                 if (location.Area is not { } area || !visible.Intersects(area)) continue;
@@ -247,24 +249,23 @@ internal sealed partial class InfiniteBoardWindow
         finally { session.Transform = Matrix3x2.Identity; }
     }
 
-    private void DrawPaperPattern(CanvasDrawingSession session, Rect area, float scale)
+    private static void DrawPaperPattern(CanvasDrawingSession session, Rect area, float scale, CanvasPaper paper,
+        Windows.UI.Color color)
     {
-        var paper = _board.Background;
-        if (paper is not (BoardBackground.Grid or BoardBackground.Lined or BoardBackground.Coordinate)) return;
-        float step = _board.GridSpacing;
+        if (paper.Background is not (BoardBackground.Grid or BoardBackground.Lined or BoardBackground.Coordinate)) return;
+        float step = paper.Spacing;
         while (step * scale < 28) step *= 2;
         double left = Math.Floor(area.Left / step) * step, top = Math.Floor(area.Top / step) * step;
         int columns = (int)Math.Clamp(Math.Ceiling((area.Right - left) / step), 0, 384);
         int rows = (int)Math.Clamp(Math.Ceiling((area.Bottom - top) / step), 0, 384);
-        var color = Windows.UI.Color.FromArgb(255, 204, 212, 224);
-        if (paper == BoardBackground.Grid)
+        if (paper.Background == BoardBackground.Grid)
         {
             for (int row = 0; row < rows; row++)
             for (int column = 0; column < columns; column++)
                 session.FillCircle((float)(left + column * step), (float)(top + row * step), .8f / scale, color);
             return;
         }
-        if (paper == BoardBackground.Coordinate)
+        if (paper.Background == BoardBackground.Coordinate)
             for (int column = 0; column < columns; column++)
             {
                 float x = (float)(left + column * step);

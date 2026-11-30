@@ -49,6 +49,8 @@ internal sealed partial class InfiniteBoardWindow
             ("白纸", () => SetPaper(BoardBackground.White)), ("点阵", () => SetPaper(BoardBackground.Grid)),
             ("横线", () => SetPaper(BoardBackground.Lined)), ("方格", () => SetPaper(BoardBackground.Coordinate)),
             ("米色", () => SetPaper(BoardBackground.Cream)), ("深色", () => SetPaper(BoardBackground.Black))));
+        commands.PrimaryCommands.Add(CreatePenCommand());
+        commands.SecondaryCommands.Add(Command("画布设置", Glyphs.Settings, () => _ = EditCanvasSettingsAsync()));
         _undo = Command("撤销", Glyphs.Undo, () => ChangeDocument(Controller.Undo));
         _redo = Command("重做", Glyphs.Redo, () => ChangeDocument(Controller.Redo));
         commands.PrimaryCommands.Add(_undo);
@@ -151,7 +153,7 @@ internal sealed partial class InfiniteBoardWindow
     }
 
     private void ResetView() => ChangeDocument(() => Controller.SetView(Matrix3x2.Identity));
-    private void SetPaper(BoardBackground paper) => ChangeDocument(() => _board.SetBackground(paper));
+    private void SetPaper(BoardBackground paper) => ChangeDocument(() => ChangePaper(_paper with { Background = paper }));
 
     private static AppBarButton Command(string label, string glyph, Action action)
     {

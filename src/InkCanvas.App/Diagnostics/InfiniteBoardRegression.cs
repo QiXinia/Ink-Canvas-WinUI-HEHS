@@ -16,6 +16,7 @@ using Microsoft.Graphics.Canvas;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Automation.Provider;
 using Microsoft.UI.Xaml.Media;
@@ -149,6 +150,36 @@ internal static class InfiniteBoardRegression
                 && System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(File.ReadAllBytes(regionPath).AsSpan(16, 4))
                     == (int)Math.Ceiling(note.Bounds.Inflate(24).Width * 1.5f));
 
+            var settingsButton = commands.SecondaryCommands.OfType<AppBarButton>().Single(button => button.Label == "画布设置");
+            ((IInvokeProvider)new ButtonAutomationPeer(settingsButton).GetPattern(PatternInterface.Invoke)).Invoke();
+            await CompleteDialog(frame.XamlRoot, "应用", async controls =>
+            {
+                Named<ComboBox>(controls, "纸张样式").SelectedIndex = 3;
+                Named<NumberBox>(controls, "网格间距（DIP）").Value = 72;
+                Named<CheckBox>(controls, "背景颜色使用自动颜色").IsChecked = false;
+                var color = Named<Button>(controls, "背景颜色");
+                color.Flyout.ShowAt(color);
+                await Task.Delay(120);
+                Named<ColorPicker>(PopupControls(frame.XamlRoot), "背景颜色取色器").Color = Windows.UI.Color.FromArgb(255, 23, 45, 67);
+                color.Flyout.Hide();
+                Named<ToggleSwitch>(controls, "导出 PNG 时使用透明背景").IsOn = true;
+                Named<ToggleSwitch>(controls, "双指旋转").IsOn = true;
+                controls.OfType<CheckBox>().Single(box => box.Content as string == "将当前纸张设为新建画布的默认值").IsChecked = true;
+            });
+            await Task.Delay(100);
+            var customPaper = Windows.UI.Color.FromArgb(255, 23, 45, 67);
+            Check("canvas settings apply the background and gesture option", surface.ClearColor.Equals(customPaper)
+                && workspace.Gestures.IsEnableTwoFingerRotation);
+            ink.Undo();
+            Check("undo restores the previous canvas background", !surface.ClearColor.Equals(customPaper));
+            ink.Redo();
+            Check("redo restores the custom background", surface.ClearColor.Equals(customPaper));
+            string transparentPath = Path.Combine(directory, "transparent.png");
+            bool transparentExported = await (Task<bool>)export.Invoke(workspace,
+                [transparentPath, false, new InkCanvas.Core.Ink.Rect(0, 0, 80, 80), CancellationToken.None]);
+            using (var bitmap = await CanvasBitmap.LoadAsync(CanvasDevice.GetSharedDevice(), transparentPath))
+                Check("transparent export removes the paper and grid", transparentExported && bitmap.GetPixelColors().All(pixel => pixel.A == 0));
+
             string path = Path.Combine(directory, "continuous.icboard");
             var save = type.GetMethod("SaveToAsync", binding);
             var open = type.GetMethod("SwitchAsync", binding);
@@ -157,12 +188,15 @@ internal static class InfiniteBoardRegression
             await (Task)open.Invoke(workspace, [false, null]);
             Check("new document resets camera, ink and history", workspace.Controller.Document.Count == 0 && workspace.Controller.ViewTransform == Matrix3x2.Identity
                 && workspace.Controller.History.UndoCount == 0 && list.Items.Count == 0);
+            Check("new documents inherit the saved default paper", surface.ClearColor.Equals(customPaper));
             await (Task)open.Invoke(workspace, [true, path]);
             var restored = workspace.Controller;
             Check("reopening restores the camera and editable world-space ink", restored.Document.Count == 1
                 && restored.Document.Strokes[0].Points[0].Position == position && restored.ViewTransform == savedView);
             Check("reopening restores the sticky note and navigation items", list.Items.Count == 2
                 && restored.DrawingObjects.Any(item => item.Element is BoardTextObject { Content: "修订便签", BackgroundColor: not null }));
+            Check("reopening restores custom paper and grid spacing", surface.ClearColor.Equals(customPaper)
+                && type.GetField("_board", binding).GetValue(workspace) is BoardService { GridSpacing: 72 });
             jump.Invoke(workspace, [((ListViewItem)list.Items[1]).Tag]);
             Check("reopened artboard still frames its world-space content", EqualView(savedView, restored.ViewTransform));
             string multiPath = Path.Combine(directory, "multipage.icink");
@@ -176,6 +210,25 @@ internal static class InfiniteBoardRegression
                     && restored.Document.Count == 1 && workspace.Window.Title.StartsWith("continuous"));
             }
             finally { foreach (var page in multi.Pages) page.Dispose(); }
+            var pensButton = commands.PrimaryCommands.OfType<AppBarButton>().Single(button => button.Label == "常用笔");
+            restored.Tool = InkTool.Highlighter;
+            await OpenPenAction(pensButton, "保存当前笔为常用笔");
+            await CompleteDialog(frame.XamlRoot, "保存", controls =>
+            {
+                Named<TextBox>(controls, "名称").Text = "课堂标记";
+                Named<NumberBox>(controls, "笔宽（DIP）").Value = 18;
+                Named<NumberBox>(controls, "不透明度（%）").Value = 42;
+                Named<ComboBox>(controls, "笔尖").SelectedIndex = 1;
+                controls.OfType<CheckBox>().Single(box => box.Content as string == "启动无边画布时使用这支笔").IsChecked = true;
+                return Task.CompletedTask;
+            });
+            await Task.Delay(120);
+            restored.Tool = InkTool.Pen;
+            Check("regular pen keeps its own width", restored.CurrentAttributes.BaseWidth != 18);
+            await OpenPenAction(pensButton, "课堂标记");
+            Check("saved highlighter can be selected from the toolbar", HasSavedBrush(restored));
+            services.ApplySettings();
+            Check("applying unrelated settings preserves the active saved brush", HasSavedBrush(restored));
             Check("close detaches the workspace and restores the desktop controller", await workspace.CloseAsync()
                 && ReferenceEquals(bar.Bar.Controller, services.OverlayInk) && shell.OpenWindows.OfType<IInfiniteBoardWorkspace>().Count() == 0);
 
@@ -198,6 +251,28 @@ internal static class InfiniteBoardRegression
             await shell.ExecuteExtensionCommandAsync(shell.ExtensionCommands.Single(command => command.PluginId == "inkcanvas.infinite-board"));
             var dense = shell.OpenWindows.OfType<IInfiniteBoardWorkspace>().Single();
             await Task.Delay(250);
+            Check("starting a new workspace reloads the configured favorite pen", HasSavedBrush(dense.Controller));
+            var densePens = Descendants(dense.Window.Content).OfType<CommandBar>().Single().PrimaryCommands
+                .OfType<AppBarButton>().Single(button => button.Label == "常用笔");
+            var denseRoot = ((FrameworkElement)dense.Window.Content).XamlRoot;
+            await OpenPenAction(densePens, "管理常用笔");
+            await CompleteDialog(denseRoot, "编辑", _ => Task.CompletedTask);
+            await CompleteDialog(denseRoot, "保存", controls =>
+            {
+                Named<TextBox>(controls, "名称").Text = "荧光批注";
+                return Task.CompletedTask;
+            });
+            await Task.Delay(120);
+            await OpenPenAction(densePens, "荧光批注");
+            Check("edited favorite retains its brush when renamed", HasSavedBrush(dense.Controller));
+            await OpenPenAction(densePens, "管理常用笔");
+            await CompleteDialog(denseRoot, "删除", _ => Task.CompletedTask);
+            await Task.Delay(120);
+            string settingsPath = Path.Combine(services.Store.Directory, "PluginData", "inkcanvas.infinite-board", "settings.json");
+            using (var settings = JsonDocument.Parse(File.ReadAllBytes(settingsPath)))
+                Check("deleting the startup favorite also clears the startup selection",
+                    settings.RootElement.GetProperty("Pens").GetArrayLength() == 0
+                    && settings.RootElement.GetProperty("StartupPen").ValueKind == JsonValueKind.Null);
             var denseSurface = Descendants(dense.Window.Content).OfType<InkSurface>().Single();
             var strokes = Enumerable.Range(0, 10_000).Select(index =>
             {
@@ -249,6 +324,43 @@ internal static class InfiniteBoardRegression
         }
 
         void Check(string check, bool passed) => checks.Add(new { check, passed });
+    }
+
+    private static bool HasSavedBrush(InkController ink) => ink.Tool == InkTool.Highlighter
+        && ink.CurrentAttributes.BaseWidth == 18 && ink.CurrentAttributes.HighlighterAlpha == 107
+        && ink.CurrentAttributes.Nib == PenNib.Ellipse45;
+
+    private static async Task OpenPenAction(AppBarButton button, string label)
+    {
+        var menu = (MenuFlyout)button.Flyout;
+        menu.ShowAt(button);
+        await Task.Delay(100);
+        var item = menu.Items.OfType<MenuFlyoutItem>().Single(item => item.Text == label);
+        ((IInvokeProvider)new MenuFlyoutItemAutomationPeer(item).GetPattern(PatternInterface.Invoke)).Invoke();
+        menu.Hide();
+    }
+
+    private static DependencyObject[] PopupControls(XamlRoot root) => VisualTreeHelper.GetOpenPopupsForXamlRoot(root)
+        .Where(item => item.Child is not null).SelectMany(item => Descendants(item.Child)).ToArray();
+
+    private static T Named<T>(DependencyObject[] controls, string name) where T : DependencyObject =>
+        controls.OfType<T>().Single(control => AutomationProperties.GetName(control) == name);
+
+    private static async Task CompleteDialog(XamlRoot root, string action, Func<DependencyObject[], Task> edit)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        while (true)
+        {
+            var controls = PopupControls(root);
+            if (controls.OfType<Button>().FirstOrDefault(button => button.IsLoaded && button.Content as string == action) is { } ok)
+            {
+                await edit(controls);
+                await Task.Delay(50);
+                ((IInvokeProvider)new ButtonAutomationPeer(ok).GetPattern(PatternInterface.Invoke)).Invoke();
+                return;
+            }
+            await Task.Delay(30, timeout.Token);
+        }
     }
 
     private static object VerifyMixedInkTiles()

@@ -38,7 +38,7 @@ internal sealed partial class InfiniteBoardWindow
 
     internal async Task<bool> ExportToAsync(string path, bool viewport, Rect? region, CancellationToken token)
     {
-        byte[] bytes = await RenderPngAsync(viewport, region, 4096, token);
+        byte[] bytes = await RenderPngAsync(viewport, region, 4096, token, _preferences.Options.TransparentPng);
         if (bytes is null) return false;
         string temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
@@ -60,7 +60,7 @@ internal sealed partial class InfiniteBoardWindow
         return await RenderPngAsync(viewport: true, region: null, 1280, operation.Token);
     }
 
-    private Task<byte[]> RenderPngAsync(bool viewport, Rect? region, int maximumEdge, CancellationToken token)
+    private Task<byte[]> RenderPngAsync(bool viewport, Rect? region, int maximumEdge, CancellationToken token, bool transparent = false)
     {
         token.ThrowIfCancellationRequested();
         Rect area;
@@ -78,10 +78,13 @@ internal sealed partial class InfiniteBoardWindow
         var view = viewport
             ? Controller.ViewTransform * Matrix3x2.CreateScale(factor)
             : Matrix3x2.CreateTranslation(-area.Left, -area.Top) * Matrix3x2.CreateScale(factor);
-        return BoardPreview.RenderRegionAsync(_board, area, width, height, view, _surface.ClearColor, draw =>
+        var paper = _paper;
+        var pattern = _patternColor;
+        return BoardPreview.RenderRegionAsync(_board, area, width, height, view,
+            transparent ? Microsoft.UI.Colors.Transparent : _surface.ClearColor, transparent ? null : draw =>
         {
             draw.Transform = view;
-            try { DrawPaperPattern(draw, area, ViewScale(view)); }
+            try { DrawPaperPattern(draw, area, ViewScale(view), paper, pattern); }
             finally { draw.Transform = Matrix3x2.Identity; }
         }, token);
     }
