@@ -154,8 +154,8 @@ public static class PdfDiagnostics
             var split = FindVisual<SplitView>(window.Content, "");
             var chrome = (Controls.Controls.WindowFrame)window.Content;
             Check("document reaches the bottom without a fixed status bar", readerRoot.RowDefinitions.Count == 2
-                && Grid.GetRow(split) == Grid.GetRow(toolbar)
-                && Math.Abs(split.ActualHeight + readerRoot.RowDefinitions[0].ActualHeight - readerRoot.ActualHeight) <= 1);
+                && Grid.GetRow(split) == 1 && Grid.GetRow(toolbar) == 0 && readerRoot.RowDefinitions[0].ActualHeight == 44
+                && Math.Abs(split.ActualHeight + toolbar.ActualHeight - readerRoot.ActualHeight) <= 1);
             Check("save state belongs to native title bar", chrome.Header.Content is Grid titleContent
                 && ReferenceEquals((saveState.Parent as FrameworkElement)?.Parent, titleContent.Children.OfType<Border>().Single()) && chrome.Header.ActualHeight <= 40);
             window.Controller.Tool = InkTool.Pan;
@@ -190,7 +190,7 @@ public static class PdfDiagnostics
             ((IInvokeProvider)new ButtonAutomationPeer(toggle).GetPattern(PatternInterface.Invoke)).Invoke();
             await Task.Delay(180);
             Check("persistent navigation toggle reopens sidebar", window.SidebarOpen && toggle.IsSelected);
-            foreach (int width in new[] { 560, 620, 760, 920, 1120, 1440 })
+            foreach (int width in new[] { 360, 440, 560, 620, 760, 920, 1120, 1440 })
             {
                 window.AppWindow.ResizeClient(new Windows.Graphics.SizeInt32((int)Math.Ceiling(width * windowDpi), (int)Math.Ceiling(760 * windowDpi)));
                 await Task.Delay(100);
@@ -229,8 +229,6 @@ public static class PdfDiagnostics
             var widthFitScale = window.Controller.ViewTransform.M11;
             ((IInvokeProvider)new ButtonAutomationPeer(fitButton).GetPattern(PatternInterface.Invoke)).Invoke();
             Check("fit toggle switches width and full page", widthFitScale > window.Controller.ViewTransform.M11);
-            await CheckToolbarAutoCollapseAsync(toolbar);
-
             var vertical = FindVisual<InkCanvas.Controls.Controls.TouchScrollBar>(window.Content, "PDF 垂直滚动条");
             var horizontal = FindVisual<InkCanvas.Controls.Controls.TouchScrollBar>(window.Content, "PDF 水平滚动条");
             Check("document has 44 DIP scroll bar hit targets on both axes", vertical.ActualWidth >= 44 && horizontal.ActualHeight >= 44
@@ -524,6 +522,8 @@ public static class PdfDiagnostics
                 && ReferenceEquals(window.Controller, warmController) && window.Controller.ViewTransform == warmView
                 && window.Controller.History.UndoCount == warmUndo,
                 new { milliseconds = restoreTimer.ElapsedMilliseconds, bytes = window.VisiblePreviewBytes });
+            window.GoToPage(0);
+            await CheckToolbarOverflowAsync(toolbar);
             Check("window closes cleanly", await window.CloseAsync()); window = null;
             CreateFixture(Path.Combine(directory, "many-pages.pdf"), 160);
             using (var large = await PdfAnnotationFile.OpenAsync(Path.Combine(directory, "many-pages.pdf")))
@@ -578,7 +578,6 @@ public static class PdfDiagnostics
         async Task CheckDragSelectionScrollAsync()
         {
             var surface = window.AnnotationSurface;
-            var toolbar = FindVisual<Grid>(window.Content, "PDF 阅读工具栏");
             var more = FindVisual<Button>(window.Content, "更多 PDF 操作");
             var menu = (MenuFlyout)more.Flyout;
             var start = window.ViewportSize * new Vector2(.4f, .38f);
@@ -590,7 +589,8 @@ public static class PdfDiagnostics
             var cancelPeer = (IInvokeProvider)new ButtonAutomationPeer(cancel).GetPattern(PatternInterface.Invoke);
             float before = DocumentPosition().Y;
             bool tap = await TryViewportDrag(window, edge, edge, surface, touch: true, whileHeld: () => Task.Delay(430));
-            Check("holding a stationary touch at the edge does not start PDF auto-scroll", tap && Math.Abs(before - DocumentPosition().Y) < 1);
+            Check("holding a stationary touch at the edge does not start PDF auto-scroll", tap && Math.Abs(before - DocumentPosition().Y) < 1,
+                new { tap, before, after = DocumentPosition().Y });
             bool touch = await TryViewportDrag(window, start, edge, surface, touch: true, whileHeld: () => Task.Delay(650));
             float release = DocumentPosition().Y;
             await Task.Delay(250);
@@ -630,12 +630,6 @@ public static class PdfDiagnostics
             async Task OpenRegionToolAsync()
             {
                 await PositionAsync(InkTool.Pan);
-                if (toolbar.Visibility == Visibility.Collapsed)
-                {
-                    var toggle = FindVisual<Button>(window.Content, "展开 PDF 工具栏");
-                    ((IInvokeProvider)new ButtonAutomationPeer(toggle).GetPattern(PatternInterface.Invoke)).Invoke();
-                    await Task.Delay(80);
-                }
                 menu.ShowAt(more);
                 await Task.Delay(80);
                 var item = menu.Items.OfType<MenuFlyoutItem>().Single(item => item.Text == "框选导入白板");
@@ -656,76 +650,63 @@ public static class PdfDiagnostics
             }
         }
 
-        async Task CheckToolbarAutoCollapseAsync(Grid toolbar)
+        async Task CheckToolbarOverflowAsync(Grid toolbar)
         {
-            var toggle = FindVisual<Button>(window.Content, "折叠 PDF 工具栏");
             var more = FindVisual<Button>(window.Content, "更多 PDF 操作");
             var flyout = (MenuFlyout)more.Flyout;
-            var click = (IInvokeProvider)new ButtonAutomationPeer(toggle).GetPattern(PatternInterface.Invoke);
-            var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(window);
-            var presenter = (Microsoft.UI.Windowing.OverlappedPresenter)window.AppWindow.Presenter;
-            var origin = new NativeMethods.POINT();
-            ClientToScreen(hwnd, ref origin);
-            GetCursorPos(out var cursor);
-            presenter.IsAlwaysOnTop = true;
+            var import = FindVisual<SplitButton>(toolbar, "导入画板");
+            var zoomIn = FindVisual<Button>(toolbar, "放大");
+            var layout = FindVisual<Button>(toolbar, "页面布局与旋转");
+            var spacing = FindVisual<Button>(toolbar, "页面空白与分栏");
+            var importItem = flyout.Items.OfType<MenuFlyoutItem>().Single(item => item.Text == "按页导入白板");
+            var zoomItem = flyout.Items.OfType<MenuFlyoutItem>().Single(item => item.Text == "放大");
+            var layoutItem = flyout.Items.OfType<MenuFlyoutSubItem>().Single(item => item.Text == "页面布局与旋转");
+            var spacingItem = flyout.Items.OfType<MenuFlyoutSubItem>().Single(item => item.Text == "页面空白与分栏");
+            var size = window.AppWindow.ClientSize;
+            var dpi = toolbar.XamlRoot.RasterizationScale;
+            bool sidebar = window.SidebarOpen;
             try
             {
-                window.Activate();
-                await Task.Delay(180);
+                window.AppWindow.ResizeClient(new((int)Math.Ceiling(360 * dpi), size.Height));
+                await Task.Delay(200);
                 var viewport = window.ViewportSize;
-                var view = window.Controller.ViewTransform;
-                bool titleTap = await TryViewportDrag(window, new((float)toggle.ActualWidth / 2, (float)toggle.ActualHeight / 2),
-                    new((float)toggle.ActualWidth / 2, (float)toggle.ActualHeight / 2), toggle, touch: true);
-                Check("touch can manually collapse the whole PDF toolbar through the title bar", titleTap && toolbar.Visibility == Visibility.Collapsed
-                    && AutomationProperties.GetName(toggle) == "展开 PDF 工具栏");
-                if (toolbar.Visibility == Visibility.Visible) click.Invoke();
-                await Task.Delay(80);
-                var surface = window.AnnotationSurface;
-                bool movedToPage = MovePointer(surface, surface.ActualWidth / 2, surface.ActualHeight / 2);
-                await Task.Delay(40);
-                bool entered = MovePointer(toggle, toggle.ActualWidth / 2, toggle.ActualHeight / 2);
-                await Task.Delay(120);
-                Check("hover over the title bar toggle reveals the complete PDF toolbar", movedToPage && entered && toolbar.Visibility == Visibility.Visible,
-                    new { movedToPage, entered, toolbar = toolbar.Visibility.ToString() });
-                if (toolbar.Visibility == Visibility.Collapsed) click.Invoke();
-                MovePointer(toolbar, toolbar.ActualWidth * .5, toolbar.ActualHeight / 2);
-                await Task.Delay(80);
+                Check("narrow reader routes tools that do not fit into More", toolbar.Visibility == Visibility.Visible
+                    && more.Visibility == Visibility.Visible && import.Visibility == Visibility.Collapsed
+                    && importItem.Visibility == Visibility.Visible && zoomIn.Visibility == Visibility.Collapsed
+                    && zoomItem.Visibility == Visibility.Visible && spacing.Visibility == Visibility.Collapsed
+                    && spacingItem.Visibility == Visibility.Visible
+                    && (layout.Visibility == Visibility.Visible) != (layoutItem.Visibility == Visibility.Visible));
                 flyout.ShowAt(more);
-                MovePointer(surface, surface.ActualWidth * .25, surface.ActualHeight * .65);
-                await Task.Delay(950);
-                Check("open PDF menu holds the toolbar open during the collapse delay", toolbar.Visibility == Visibility.Visible);
-                flyout.Hide();
-                await Task.Delay(950);
-                Check("PDF toolbar auto-collapses after leaving it without moving the current page", toolbar.Visibility == Visibility.Collapsed
-                    && window.ViewportSize == viewport && window.Controller.ViewTransform == view);
-                if (toolbar.Visibility == Visibility.Collapsed) click.Invoke();
-                await Task.Delay(80);
-                var tool = window.Controller.Tool;
-                window.Controller.Tool = InkTool.Pan;
-                var tap = new Vector2((float)surface.ActualWidth * .52f, (float)surface.ActualHeight * .67f);
-                bool contentTap = await TryViewportDrag(window, tap, tap, surface, touch: true);
-                await Task.Delay(820);
-                Check("touching PDF content auto-collapses the toolbar without resizing the viewport", contentTap
-                    && toolbar.Visibility == Visibility.Collapsed && window.ViewportSize == viewport);
-                window.Controller.Tool = tool;
+                await Task.Delay(100);
+                float scale = ViewScale();
+                ((IInvokeProvider)new MenuFlyoutItemAutomationPeer(zoomItem).GetPattern(PatternInterface.Invoke)).Invoke();
+                await Task.Delay(100);
+                Check("zoom from More uses the reader zoom operation", Math.Abs(ViewScale() - Math.Min(8, scale * 1.25f)) < .01f);
+                window.AnnotationSurface.Focus(FocusState.Programmatic);
+                await Task.Delay(850);
+                Check("the toolbar remains visible after returning to the document", toolbar.Visibility == Visibility.Visible
+                    && window.ViewportSize == viewport
+                    && FindVisual<Button>(window.Content, "折叠 PDF 工具栏") is null
+                    && FindVisual<Button>(window.Content, "展开 PDF 工具栏") is null);
+                window.AppWindow.ResizeClient(new((int)Math.Ceiling(1120 * dpi), size.Height));
+                await Task.Delay(200);
+                Check("widening restores overflow commands to their toolbar positions", import.Visibility == Visibility.Visible
+                    && importItem.Visibility == Visibility.Collapsed && zoomIn.Visibility == Visibility.Visible
+                    && zoomItem.Visibility == Visibility.Collapsed && spacing.Visibility == Visibility.Visible
+                    && spacingItem.Visibility == Visibility.Collapsed && layout.Visibility == Visibility.Visible
+                    && layoutItem.Visibility == Visibility.Collapsed);
             }
             finally
             {
                 flyout.Hide();
-                if (toolbar.Visibility == Visibility.Collapsed) click.Invoke();
-                SetCursorPos(cursor.X, cursor.Y);
-                presenter.IsAlwaysOnTop = false;
+                window.AppWindow.ResizeClient(size);
+                await Task.Delay(160);
+                window.SetSidebarOpen(sidebar);
+                window.GoToPage(0);
+                await Task.Delay(150);
             }
 
-            bool MovePointer(FrameworkElement element, double x, double y)
-            {
-                var position = element.TransformToVisual(null).TransformPoint(new(x, y));
-                double dpi = element.XamlRoot.RasterizationScale;
-                var point = new NativeMethods.POINT { X = origin.X + (int)Math.Round(position.X * dpi), Y = origin.Y + (int)Math.Round(position.Y * dpi) };
-                if (GetAncestor(WindowFromPoint(point), 2) != hwnd || !SetCursorPos(point.X, point.Y)) return false;
-                MouseEvent(0x2001, 1, 0, 0, UIntPtr.Zero);
-                return true;
-            }
+            float ViewScale() => MathF.Sqrt(MathF.Abs(window.Controller.ViewTransform.GetDeterminant()));
         }
 
         async Task CheckNativeReaderTouchAsync()

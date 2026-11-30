@@ -112,15 +112,15 @@ public sealed partial class PdfWindow
         QueuePageRendering();
     }
 
-    private MenuFlyout CreateLayoutMenu()
+    private (ToggleMenuFlyoutItem Single, ToggleMenuFlyoutItem Double, ToggleMenuFlyoutItem Cover)
+        AddLayoutCommands(IList<MenuFlyoutItemBase> items)
     {
-        var menu = new MenuFlyout();
-        (_singleLayout, _doubleLayout, _coverLayout) = AddPageLayoutOptions(menu.Items);
-        menu.Items.Add(MenuCommand("页面管理", Symbol.ViewAll, () => SetOrganizerOpen(true)));
-        menu.Items.Add(new MenuFlyoutSeparator());
-        menu.Items.Add(MenuCommand("顺时针旋转当前页", Symbol.Rotate, () => RotatePage(90)));
-        menu.Items.Add(MenuCommand("逆时针旋转当前页", Symbol.Rotate, () => RotatePage(-90)));
-        return menu;
+        var layout = AddPageLayoutOptions(items);
+        items.Add(MenuCommand("页面管理", Symbol.ViewAll, () => SetOrganizerOpen(true)));
+        items.Add(new MenuFlyoutSeparator());
+        items.Add(MenuCommand("顺时针旋转当前页", Symbol.Rotate, () => RotatePage(90)));
+        items.Add(MenuCommand("逆时针旋转当前页", Symbol.Rotate, () => RotatePage(-90)));
+        return layout;
     }
 
     private (ToggleMenuFlyoutItem Single, ToggleMenuFlyoutItem Double, ToggleMenuFlyoutItem Cover)

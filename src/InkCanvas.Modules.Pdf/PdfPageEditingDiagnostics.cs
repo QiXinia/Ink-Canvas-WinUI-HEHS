@@ -209,13 +209,12 @@ public static class PdfPageEditingDiagnostics
                 && Math.Abs(window.PageLayout[0].Height - height) < .01f);
 
             var command = (InkCanvas.Controls.Controls.TouchIconButton)Button("页面空白与分栏");
-            var more = Button("更多 PDF 操作");
-            var menu = (MenuFlyout)more.Flyout;
+            var menu = (MenuFlyout)command.Flyout;
             var presenter = (Microsoft.UI.Windowing.OverlappedPresenter)window.AppWindow.Presenter;
             presenter.IsAlwaysOnTop = true;
             try { await CheckColumnGuideInputAsync(); }
             finally { presenter.IsAlwaysOnTop = false; }
-            menu.ShowAt(more);
+            menu.ShowAt(command);
             await Task.Delay(80);
             var insert = menu.Items.OfType<MenuFlyoutItem>().Single(item => item.Text == "插入纵向空白");
             ((IInvokeProvider)new MenuFlyoutItemAutomationPeer(insert).GetPattern(PatternInterface.Invoke)).Invoke();
@@ -263,8 +262,6 @@ public static class PdfPageEditingDiagnostics
                 presenter.IsAlwaysOnTop = false;
                 window.GoToPage(0);
             }
-            var expand = Descendants(window.Content).OfType<Button>().FirstOrDefault(button => AutomationProperties.GetName(button) == "展开 PDF 工具栏");
-            if (expand is not null) { Invoke(expand); await Task.Delay(80); }
             Invoke(Button("页面视图"));
             var grid = Descendants(window.Content).OfType<GridView>().Single(item => AutomationProperties.GetName(item) == "PDF 页面管理网格");
             await WaitUntilAsync(() => window.OrganizerReadyCount > 0);
@@ -408,6 +405,9 @@ public static class PdfPageEditingDiagnostics
                     var pageView = first.ViewTransform;
                     var start = Vector2.Transform(Vector2.Transform(topLeft, toPage), pageView);
                     var end = Vector2.Transform(Vector2.Transform(bottomRight, toPage), pageView);
+                    var notice = Descendants(window.Content).OfType<InfoBar>()
+                        .Single(bar => AutomationProperties.GetName(bar) == "PDF 文档通知");
+                    Check("region import help leaves the document input available", notice.IsOpen && !notice.IsHitTestVisible);
                     bool mouse = await PdfDiagnostics.TryViewportDrag(window, start, end, viewer);
                     bool mouseSelected = confirm.IsEnabled;
                     Invoke(Descendants(window.Content).OfType<Button>().Single(button => Equals(button.Content, "取消框选")));
@@ -456,7 +456,7 @@ public static class PdfPageEditingDiagnostics
             async Task CheckColumnGuideInputAsync()
             {
                 window.Activate();
-                menu.ShowAt(more);
+                menu.ShowAt(command);
                 await Task.Delay(80);
                 var item = menu.Items.OfType<MenuFlyoutItem>().Single(entry => entry.Text == "绘制分栏辅助线");
                 ((IInvokeProvider)new MenuFlyoutItemAutomationPeer(item).GetPattern(PatternInterface.Invoke)).Invoke();

@@ -76,7 +76,7 @@ public sealed partial class PdfWindow
         if (_floatingSearch.Visibility == Visibility.Visible) CloseSearch();
         _regionInput.Visibility = Visibility.Visible;
         _ink.Focus(FocusState.Programmatic);
-        SetStatus("在一页内拖动框选。拖到上下边缘停留可滚动，松开后选择插入白板");
+        SetStatus("在一页内拖动框选。拖到上下边缘停留可滚动，松开后选择插入白板", inputHint: true);
     }
 
     private void RegionPressed(object sender, PointerRoutedEventArgs args)

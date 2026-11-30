@@ -156,7 +156,6 @@ public sealed partial class PdfWindow : Window, IDocumentWorkspace
         _selectionBorder.SizeChanged += (_, _) => QueueSelection();
         _windowBody.Children.Insert(0, _root);
         ConfigureDocumentStatus(_frame);
-        ConfigureToolbarCollapse(_frame);
         ConfigureAppearance();
         _detailTimer = DispatcherQueue.CreateTimer(); _detailTimer.Interval = TimeSpan.FromMilliseconds(170); _detailTimer.IsRepeating = false;
         _detailTimer.Tick += (_, _) => _ = RenderDetailAsync();
@@ -433,7 +432,6 @@ public sealed partial class PdfWindow : Window, IDocumentWorkspace
         if (_scrollbarDragging) return;
         if (!zoom && ScrollDragWithWheel(movement)) return;
         if (_spacingDrag is not null || _regionDrag is not null || Controller.HasActiveInteraction) return;
-        QueueToolbarCollapse();
         if (zoom)
             ZoomBy(MathF.Pow(1.15f, point.Properties.MouseWheelDelta / 120f), new((float)point.Position.X, (float)point.Position.Y));
         else SmoothScrollBy(movement);

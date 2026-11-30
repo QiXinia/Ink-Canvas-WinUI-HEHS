@@ -183,7 +183,8 @@ public sealed partial class PdfWindow
         _guideItem.IsChecked = tool == SpacingTool.Guide;
         _spacingButton.IsSelected = tool != SpacingTool.None;
         if (tool != SpacingTool.None) SetStatus(tool == SpacingTool.Insert
-            ? "从插入位置向下拖动。靠近视口底部停留可继续滚动" : "点按页面放置分栏竖线，也可左右拖动后松开确认");
+            ? "从插入位置向下拖动。靠近视口底部停留可继续滚动" : "点按页面放置分栏竖线，也可左右拖动后松开确认", inputHint: true);
+        else if (_statusIsInputHint) SetStatus(null);
         InvalidateSpacing();
     }
 

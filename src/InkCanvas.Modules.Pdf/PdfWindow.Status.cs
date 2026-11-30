@@ -16,7 +16,7 @@ public sealed partial class PdfWindow
     private readonly InfoBar _statusNotice = new() { IsOpen = false, IsClosable = true, MaxWidth = 560,
         HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(12) };
     private string _statusMessage;
-    private bool _searching;
+    private bool _searching, _statusIsInputHint;
     internal string StatusText => _status.Text;
 
     private void ConfigureDocumentStatus(WindowFrame frame)
@@ -48,10 +48,12 @@ public sealed partial class PdfWindow
         if (Content is WindowFrame frame) frame.Header.Title = "";
     }
 
-    private void SetStatus(string text)
+    private void SetStatus(string text, bool inputHint = false)
     {
         if (_closed) return;
         _statusMessage = text;
+        _statusIsInputHint = inputHint;
+        _statusNotice.IsClosable = _statusNotice.IsHitTestVisible = !inputHint;
         UpdateDocumentStatus();
     }
 
