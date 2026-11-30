@@ -175,8 +175,7 @@ internal sealed partial class InfiniteBoardWindow
                 Opacity = highlighter && percent != opacityPercent ? (byte)Math.Round(percent * 255 / 100) : brush.Opacity,
             }).Normalize(highlighter);
         }
-        void RefreshPreview() => preview.Update(ReadBrush().ToAttributes(highlighter), highlighter,
-            Controller.UseHardwarePressure, Controller.UsePenTilt);
+        void RefreshPreview() => preview.Update(ReadBrush().ToAttributes(highlighter), highlighter);
         color.Changed += RefreshPreview;
         nib.SelectionChanged += (_, _) => RefreshPreview();
         style.SelectionChanged += (_, _) =>
