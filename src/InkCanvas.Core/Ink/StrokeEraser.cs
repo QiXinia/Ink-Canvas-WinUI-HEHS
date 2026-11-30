@@ -11,6 +11,62 @@ namespace InkCanvas.Core.Ink;
 /// </summary>
 public static class StrokeEraser
 {
+    /// <summary>Tests a continuous round sweep without constructing replacement strokes.</summary>
+    public static bool HitsSweep(InkStroke stroke, Vector2 start, Vector2 end, float radius)
+    {
+        if (stroke.Count == 0 || !TryGetSweepInterval(stroke.Bounds.Inflate(radius), start, end, out float enter, out float leave))
+            return false;
+        var first = Vector2.Lerp(start, end, enter);
+        var last = Vector2.Lerp(start, end, leave);
+        float reach = radius + stroke.HitRadius;
+        var bounds = new Rect(MathF.Min(first.X, last.X), MathF.Min(first.Y, last.Y),
+            MathF.Max(first.X, last.X), MathF.Max(first.Y, last.Y)).Inflate(reach);
+        var points = stroke.Points;
+        if (stroke.ShapeSource?.IsFill == true)
+        {
+            if (stroke.DistanceTo(first) == 0) return true;
+            foreach (var (offset, count) in stroke.FillContours())
+            {
+                if (HitsContour(offset, count) || HitsEdge(points[offset + count - 1].Position, points[offset].Position)) return true;
+            }
+            return false;
+        }
+        return HitsContour(0, points.Count);
+
+        bool HitsContour(int offset, int count)
+        {
+            if (count == 1) return InkStroke.DistanceToSegment(points[offset].Position, first, last) <= reach;
+            for (int index = offset + 1; index < offset + count; index++)
+                if (HitsEdge(points[index - 1].Position, points[index].Position)) return true;
+            return false;
+        }
+
+        bool HitsEdge(Vector2 a, Vector2 b)
+        {
+            if (!bounds.MayIntersectSegment(a, b)) return false;
+            if (InkStroke.DistanceToSegment(a, first, last) <= reach || InkStroke.DistanceToSegment(b, first, last) <= reach
+                || InkStroke.DistanceToSegment(first, a, b) <= reach || InkStroke.DistanceToSegment(last, a, b) <= reach) return true;
+            // With disjoint endpoints, crossing is the remaining way for the two segments to touch.
+            var motion = last - first;
+            var edge = b - a;
+            float divisor = Cross(motion, edge);
+            if (divisor == 0) return false;
+            var offset = a - first;
+            return Cross(offset, edge) / divisor is >= 0 and <= 1 && Cross(offset, motion) / divisor is >= 0 and <= 1;
+        }
+
+        static float Cross(Vector2 a, Vector2 b) => a.X * b.Y - a.Y * b.X;
+    }
+
+    private static bool TryGetSweepInterval(Rect bounds, Vector2 start, Vector2 end, out float enter, out float leave)
+    {
+        enter = 0;
+        leave = 1;
+        var delta = end - start;
+        return ClipAxis(start.X, delta.X, bounds.Left, bounds.Right, ref enter, ref leave)
+            && ClipAxis(start.Y, delta.Y, bounds.Top, bounds.Bottom, ref enter, ref leave);
+    }
+
     public static bool EraseDisc(InkStroke stroke, Vector2 center, float radius, out List<InkStroke> remaining)
         => EraseSweep(stroke, center, center, radius, out remaining);
 
@@ -42,6 +98,7 @@ public static class StrokeEraser
         }
 
         float cutRadius = radius + stroke.MaxPointHalfWidth;
+        var cutBounds = sweep.Inflate(cutRadius);
         var sweepDelta = end - start;
         float length = sweepDelta.Length();
         var axis = length > 0 ? sweepDelta / length : Vector2.UnitX;
@@ -52,7 +109,10 @@ public static class StrokeEraser
         for (int segment = 1; segment < points.Count; segment++)
         {
             InkPoint a = points[segment - 1], b = points[segment];
-            if (!TryCut(a.Position, b.Position - a.Position, out float enter, out float leave))
+            var startPoint = a.Position;
+            var endPoint = b.Position;
+            if (!cutBounds.MayIntersectSegment(startPoint, endPoint)
+                || !TryCut(startPoint, endPoint - startPoint, out float enter, out float leave))
             {
                 if (current is not null)
                 {
@@ -98,7 +158,7 @@ public static class StrokeEraser
                 IsRecognizedShape = stroke.IsRecognizedShape,
                 ShapeSource = source,
             };
-            copy.RestorePoints(fragment);
+            copy.RestoreOwnedPoints(fragment);
             copy.Complete();
             if (stroke.ShapeSource is not null) copy.ObjectFrame = stroke.ObjectFrame;
             remaining.Add(copy);
@@ -155,6 +215,14 @@ public static class StrokeEraser
     /// <summary>Distance from the cursor to the ink footprint used by point erasing.</summary>
     public static float Clearance(InkStroke stroke, Vector2 center) => MathF.Max(0,
         stroke.DistanceTo(center) - (stroke.ShapeSource?.IsFill == true ? 0 : stroke.MaxPointHalfWidth));
+
+    /// <summary>Returns the ink clearance up to the distance relevant to the current eraser query.</summary>
+    public static float Clearance(InkStroke stroke, Vector2 center, float limit)
+    {
+        if (stroke.ShapeSource?.IsFill == true) return MathF.Min(limit, stroke.DistanceTo(center));
+        float halfWidth = stroke.MaxPointHalfWidth;
+        return Math.Clamp(stroke.DistanceToCenterline(center, limit + halfWidth, halfWidth) - halfWidth, 0, limit);
+    }
 
     private static ShapeSource AsContours(ShapeSource source) => source?.Geometry is { IsEditable: true } geometry
         ? ShapeSource.FromGeometry(source.GroupId, geometry.AsContours()) : source;

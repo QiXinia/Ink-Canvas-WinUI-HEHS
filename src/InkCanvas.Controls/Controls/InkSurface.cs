@@ -29,10 +29,12 @@ public sealed class InkSurface : UserControl, IDisposable
     private bool _disposed;
     public bool IsRenderingSuspended { get; private set; }
     private bool _presentationPaused;
+    private bool _strokeCacheDirty;
     private bool _viewportFrameQueued;
     private long _viewportFrameTime;
     public bool ViewportReleaseMotionEnabled { get; set; } = true;
     public bool CacheZoomLevels { get => _committed.QuantizeZoom; set => _committed.QuantizeZoom = value; }
+    public bool UseSmallerInkTiles { get => _committed.UseSmallerTiles; set => _committed.UseSmallerTiles = value; }
     /// <summary>Lets a document move a cached composition surface while retaining input and ink caches.</summary>
     public void PausePresentation(bool paused)
     {
@@ -115,6 +117,7 @@ public sealed class InkSurface : UserControl, IDisposable
             _controller = value;
             _scene?.Dispose();
             _committed.Dispose();
+            _strokeCacheDirty = false;
             _scene = new InkSceneRenderer();
             if (_controller is not null)
             {
@@ -140,7 +143,7 @@ public sealed class InkSurface : UserControl, IDisposable
     private void OnDocumentChanged()
     {
         _committed.Invalidate();
-        _scene?.Strokes.Retain(_controller.Document.Strokes);
+        _strokeCacheDirty = true;
         _canvas.Invalidate();
     }
     private void OnPlaybackChanged() { _committed.Invalidate(); _canvas.Invalidate(); }
@@ -189,6 +192,11 @@ public sealed class InkSurface : UserControl, IDisposable
     {
         if (_controller is null || _scene is null || IsRenderingSuspended || _presentationPaused) return;
         long measurement = InkRenderTelemetry.Begin();
+        if (_strokeCacheDirty)
+        {
+            _strokeCacheDirty = false;
+            _scene.Strokes.Retain(_controller.Document.Strokes);
+        }
         _controller.ViewCenter = new System.Numerics.Vector2(
             (float)ActualWidth / 2, (float)ActualHeight / 2);
         DrawBackground?.Invoke(args.DrawingSession);

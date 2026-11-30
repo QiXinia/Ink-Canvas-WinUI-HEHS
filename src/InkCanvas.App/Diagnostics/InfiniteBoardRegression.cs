@@ -10,7 +10,9 @@ using InkCanvas.Features.Board;
 using InkCanvas.Features.Board.AiObjects;
 using InkCanvas.Host.Contracts;
 using InkCanvas.Ink;
+using InkCanvas.Ink.Rendering;
 using InkCanvas.Platform.Windows;
+using Microsoft.Graphics.Canvas;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
@@ -226,6 +228,9 @@ internal static class InfiniteBoardRegression
             samples.Sort();
             checks.Add(new { check = "10,000 strokes keep their world coordinates during pan and zoom",
                 passed = dense.Controller.Document.Strokes.SequenceEqual(strokes), medianMs = samples[samples.Count / 2], p95Ms = samples[(int)(.95 * samples.Count)] });
+            foreach (var mode in new[] { InkEraserMode.Area, InkEraserMode.WholeStroke, InkEraserMode.Smart })
+                checks.Add(await EraseAcrossCanvasAsync(dense.Controller, denseSurface, strokes, mode));
+            checks.Add(VerifyMixedInkTiles());
             using (var runtime = services.Modules)
             {
                 runtime.Dispose();
@@ -244,6 +249,121 @@ internal static class InfiniteBoardRegression
         }
 
         void Check(string check, bool passed) => checks.Add(new { check, passed });
+    }
+
+    private static object VerifyMixedInkTiles()
+    {
+        var board = new BoardService();
+        using var ink = board.Current;
+        using var scene = new InkSceneRenderer();
+        using var cache = new CommittedInkLayer { QuantizeZoom = true, UseSmallerTiles = true };
+        using var target = new CanvasRenderTarget(CanvasDevice.GetSharedDevice(), 512, 192, 96);
+        ink.Document.Changed += cache.Invalidate;
+        var cut = AddLine(32, 32, 0);
+        AddLine(240, 32, 1);
+        board.AddNativeBoardObjects([new BoardTextObject { Content = "便签", Left = 230, Top = 24,
+            Width = 120, Height = 64, BackgroundColor = "#FFFFE6A0" }], [], "便签");
+        AddLine(248, 54, 3);
+        AddLine(400, 70, 4);
+        var distant = AddLine(1300, 32, 5);
+        byte[] original = Draw(cache);
+        long initialDraws = cache.CommittedStrokeDraws;
+        ink.Tool = InkTool.Eraser;
+        ink.EraserMode = InkEraserMode.Area;
+        ink.EraserRadius = 5;
+        var pointer = new OverlayPointer(74, 50, 32, .5f, 4, 4, OverlayPointerKind.Touch, 1);
+        ink.OnPointerDown(pointer);
+        ink.OnPointerUp(pointer);
+        byte[] erased = Draw(cache);
+        long redraws = cache.CommittedStrokeDraws - initialDraws;
+        using var fresh = new CommittedInkLayer { QuantizeZoom = true, UseSmallerTiles = true };
+        bool matches = erased.SequenceEqual(Draw(fresh)) && !original.SequenceEqual(erased)
+            && !ink.Document.Strokes.Contains(cut) && redraws < initialDraws;
+
+        ink.SetView(Matrix3x2.CreateTranslation(-1200, 0));
+        Draw(cache);
+        ink.Undo();
+        Draw(cache);
+        ink.Document.Remove(distant);
+        Draw(cache);
+        ink.SetView(Matrix3x2.Identity);
+        bool offscreenUndo = original.SequenceEqual(Draw(cache));
+        return new { check = "mixed ink and notes reuse clean tiles and refresh offscreen undo", passed = matches && offscreenUndo,
+            initialDraws, redraws, matches, offscreenUndo };
+
+        InkStroke AddLine(float x, float y, long order)
+        {
+            var stroke = new InkStroke(new StrokeAttributes { BaseWidth = 6, TaperKind = TaperKind.None }) { LayerOrder = order };
+            stroke.AddPoint(x, y);
+            stroke.AddPoint(x + 64, y);
+            stroke.Complete();
+            ink.Document.Add(stroke);
+            return stroke;
+        }
+
+        byte[] Draw(CommittedInkLayer layer)
+        {
+            using (var draw = target.CreateDrawingSession())
+            {
+                draw.Clear(Microsoft.UI.Colors.Transparent);
+                layer.Draw(draw, scene, ink, 512, 192);
+            }
+            return target.GetPixelBytes();
+        }
+    }
+
+    private static async Task<object> EraseAcrossCanvasAsync(InkController ink, InkSurface surface, InkStroke[] strokes, InkEraserMode mode)
+    {
+        ink.Tool = InkTool.Eraser;
+        ink.EraserMode = mode;
+        ink.EraserRadius = 12;
+        float zoom = mode == InkEraserMode.Area ? .65f : .024f;
+        var view = Matrix3x2.CreateScale(zoom) * Matrix3x2.CreateTranslation(60 + 3900 * zoom, 90 + 3900 * zoom);
+        ink.SetView(view);
+        await NextFrame(surface.InvalidateDrawing);
+        var start = new OverlayPointer(103, 60, 90, .5f, 4, 4, OverlayPointerKind.Touch, 100);
+        await NextFrame(() => ink.OnPointerDown(start));
+        var inputTimes = new List<double>();
+        var frameTimes = new List<double>();
+        float step = mode == InkEraserMode.Area ? 10 : 6;
+        var pointer = start;
+        for (int i = 1; i <= 24; i++)
+        {
+            pointer = start with { X = start.X + i * step, TimeMs = (uint)(100 + i * 8) };
+            long started = Stopwatch.GetTimestamp();
+            await NextFrame(() =>
+            {
+                ink.OnPointerMove(pointer);
+                inputTimes.Add(Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+            });
+            frameTimes.Add(Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+        }
+        await NextFrame(() => ink.OnPointerUp(pointer));
+        bool changed = !ink.Document.Strokes.SequenceEqual(strokes) && ink.ViewTransform == view;
+        await NextFrame(ink.Undo);
+        bool restored = mode == InkEraserMode.WholeStroke
+            ? ink.Document.Count == strokes.Length && ink.Document.Strokes.ToHashSet().SetEquals(strokes)
+            : ink.Document.Strokes.SequenceEqual(strokes);
+        // Each mode starts with the same drawing order.
+        if (mode == InkEraserMode.WholeStroke) ink.Document.ReplaceAll(strokes);
+        inputTimes.Sort();
+        frameTimes.Sort();
+        return new { check = $"large infinite canvas erases using {mode} and restores ink with one undo",
+            passed = changed && restored, inputP95Ms = inputTimes[22], frameP95Ms = frameTimes[22] };
+
+        async Task NextFrame(Action action)
+        {
+            var rendered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            void CompleteFrame() => rendered.TrySetResult();
+            surface.FrameDrawn += CompleteFrame;
+            try
+            {
+                action();
+                surface.InvalidateDrawing();
+                await rendered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            }
+            finally { surface.FrameDrawn -= CompleteFrame; }
+        }
     }
 
     private static TouchIconButton Find(DependencyObject root, string label) => Descendants(root).OfType<TouchIconButton>().Single(button => button.Label == label);

@@ -13,6 +13,30 @@ namespace InkCanvas.Core.Tests;
 public sealed class StrokeEraserTests
 {
     [Fact]
+    public void WholeStrokeEraserFindsInkBetweenDistantPointerSamples()
+    {
+        using var controller = new InkController { Tool = InkTool.Eraser, EraserMode = InkEraserMode.WholeStroke,
+            EraserRadius = 1, RecognizeShapes = false };
+        var hit = new InkStroke(new StrokeAttributes { BaseWidth = 1 });
+        hit.AddPoint(102, 20);
+        hit.Complete();
+        var miss = new InkStroke(new StrokeAttributes { BaseWidth = 1 });
+        miss.AddPoint(102, 24);
+        miss.Complete();
+        controller.Document.AddRange([hit, miss]);
+
+        var start = new OverlayPointer(1, 0, 20, .5f, 1, 1, OverlayPointerKind.Mouse, 1);
+        var end = start with { X = 200, TimeMs = 9 };
+        controller.OnPointerDown(start);
+        controller.OnPointerMove(end);
+        controller.OnPointerUp(end);
+
+        Assert.Same(miss, Assert.Single(controller.Document.Strokes));
+        controller.Undo();
+        Assert.Contains(hit, controller.Document.Strokes);
+    }
+
+    [Fact]
     public void ErasingMiddleKeepsBothOutsideFragmentsAndTheirWidths()
     {
         var stroke = Line();

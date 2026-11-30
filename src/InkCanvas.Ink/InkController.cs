@@ -1690,34 +1690,32 @@ public sealed partial class InkController : IDisposable
 
     private bool EraseStrokeSweep(Vector2 from, Vector2 to, float radius)
     {
-        // Sample along the sweep so a fast wipe cannot skip strokes.
-        float dist = Vector2.Distance(from, to);
-        int steps = Math.Max(1, (int)(dist / MathF.Max(4f, radius * 0.5f)));
-        bool any = false;
-        using (Document.DeferNotifications())
-        for (int i = dist == 0 ? steps : 1; i <= steps; i++)
+        if (!float.IsFinite(radius) || radius <= 0 || !float.IsFinite(Vector2.DistanceSquared(from, to))) return false;
+        var bounds = new Rect(MathF.Min(from.X, to.X), MathF.Min(from.Y, to.Y),
+            MathF.Max(from.X, to.X), MathF.Max(from.Y, to.Y)).Inflate(radius);
+        _areaEraseCandidates.Clear();
+        Document.FindCandidates(bounds, ActiveInkLayer, _areaEraseCandidates);
+        HashSet<InkStroke> hits = null;
+        HashSet<Guid> shapeGroups = null;
+        foreach (var stroke in _areaEraseCandidates)
         {
-            var p = Vector2.Lerp(from, to, steps == 0 ? 0 : (float)i / steps);
-            var hits = Document.HitTest(p, radius, ActiveInkLayer);
-            if (hits.Count == 0) continue;
-            HashSet<Guid> shapeGroups = null;
-            foreach (var hit in hits)
-                if (hit.ShapeSource is { Geometry: not null } source) (shapeGroups ??= new()).Add(source.GroupId);
-            if (shapeGroups is not null)
-            {
-                var hitSet = hits.ToHashSet();
-                foreach (var stroke in Document.Strokes)
-                    if (InActiveInkLayer(stroke) && stroke.ShapeSource is { } source && shapeGroups.Contains(source.GroupId) && hitSet.Add(stroke))
-                        hits.Add(stroke);
-            }
-            if (_parallelPalmErase)
-                foreach (var hit in hits) TrackParallelEraseReplacement(hit, []);
-            else _erasedThisGesture.AddRange(hits);
-            Document.RemoveAll(hits);
-            any = true;
+            if (!StrokeEraser.HitsSweep(stroke, from, to, radius)) continue;
+            (hits ??= new()).Add(stroke);
+            if (stroke.ShapeSource is { Geometry: not null } source) (shapeGroups ??= new()).Add(source.GroupId);
         }
-        if (any) Invalidated?.Invoke();
-        return any;
+        _areaEraseCandidates.Clear();
+        if (hits is null) return false;
+        foreach (var stroke in Document.Strokes)
+        {
+            if (!hits.Contains(stroke) && (shapeGroups is null || !InActiveInkLayer(stroke)
+                || stroke.ShapeSource is not { } source || !shapeGroups.Contains(source.GroupId))) continue;
+            hits.Add(stroke);
+            if (_parallelPalmErase) TrackParallelEraseReplacement(stroke, []);
+            else _erasedThisGesture.Add(stroke);
+        }
+        Document.RemoveAll(hits);
+        Invalidated?.Invoke();
+        return true;
     }
 
     private bool EraseAreaSweep(Vector2 from, Vector2 to, float radius)

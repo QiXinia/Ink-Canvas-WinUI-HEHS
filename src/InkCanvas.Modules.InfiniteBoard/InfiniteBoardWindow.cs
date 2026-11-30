@@ -23,7 +23,7 @@ internal sealed partial class InfiniteBoardWindow : Window, IInfiniteBoardWorksp
     private const float MaxZoom = 8;
     private readonly IDocumentWorkspaceHost _host;
     private readonly Grid _root = new();
-    private readonly InkSurface _surface = new() { CacheZoomLevels = true };
+    private readonly InkSurface _surface = new() { CacheZoomLevels = true, UseSmallerInkTiles = true };
     private readonly PrecisionTouchpad _touchpad;
     private readonly TextBlock _zoom = new() { VerticalAlignment = VerticalAlignment.Center, MinWidth = 54, TextAlignment = TextAlignment.Center };
     private readonly InfoBar _notice = new() { IsClosable = true, VerticalAlignment = VerticalAlignment.Top, HorizontalAlignment = HorizontalAlignment.Center, Margin = new(16) };

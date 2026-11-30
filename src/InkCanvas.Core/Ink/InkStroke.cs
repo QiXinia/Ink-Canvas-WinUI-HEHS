@@ -290,6 +290,28 @@ public sealed class InkStroke
         return MathF.Sqrt(bestSquared);
     }
 
+    internal float DistanceToCenterline(Vector2 point, float limit, float stopAt)
+    {
+        if (_points.Count == 0) return limit;
+        if (_points.Count == 1) return MathF.Min(limit, Vector2.Distance(point, _points[0].Position));
+        float bestSquared = limit * limit;
+        float stopSquared = stopAt * stopAt;
+        var bounds = new Rect(point.X, point.Y, point.X, point.Y).Inflate(limit);
+        var previous = _points[0].Position;
+        for (int i = 1; i < _points.Count; i++)
+        {
+            var next = _points[i].Position;
+            if (bounds.MayIntersectSegment(previous, next))
+            {
+                float distance = DistanceSquaredToSegment(point, previous, next);
+                if (distance <= stopSquared) return stopAt;
+                bestSquared = MathF.Min(bestSquared, distance);
+            }
+            previous = next;
+        }
+        return MathF.Sqrt(bestSquared);
+    }
+
     public static float DistanceToSegment(Vector2 p, Vector2 a, Vector2 b)
         => MathF.Sqrt(DistanceSquaredToSegment(p, a, b));
 
@@ -395,6 +417,16 @@ public sealed class InkStroke
         _objectFrame = null;
     }
 
+    internal void RestoreOwnedPoints(List<InkPoint> points)
+    {
+        _points = points;
+        _sharedPoints = false;
+        _arcLengths.Clear();
+        _boundsDirty = true;
+        GeometryVersion++;
+        _objectFrame = null;
+    }
+
     private void EnsureWritablePoints()
     {
         if (!_sharedPoints) return;
@@ -419,6 +451,10 @@ public readonly record struct Rect(float Left, float Top, float Right, float Bot
     public bool Contains(Vector2 p) => p.X >= Left && p.X <= Right && p.Y >= Top && p.Y <= Bottom;
 
     public bool Intersects(Rect o) => !(o.Left > Right || o.Right < Left || o.Top > Bottom || o.Bottom < Top);
+
+    internal bool MayIntersectSegment(Vector2 a, Vector2 b)
+        => !((a.X < Left && b.X < Left) || (a.X > Right && b.X > Right)
+            || (a.Y < Top && b.Y < Top) || (a.Y > Bottom && b.Y > Bottom));
 
     public Rect Union(Rect o)
     {

@@ -7,12 +7,18 @@ namespace InkCanvas.Ink.Rendering;
 /// <summary>Visible history tiles. Translation reuses rasterized ink, including ink entering from outside the viewport.</summary>
 public sealed class CommittedInkLayer : IDisposable
 {
+    private readonly record struct StrokeSnapshot(InkStroke Stroke, long Version, uint Color, Matrix3x2 Nib, Rect Bounds)
+    {
+        public StrokeSnapshot(InkStroke stroke) : this(stroke, stroke.GeometryVersion,
+            stroke.Attributes.EffectiveColor.PackedArgb, stroke.Attributes.NibTransform, stroke.Bounds) { }
+    }
+
     private sealed class Run
     {
         public bool Moving;
         public bool ShapeEdit;
         public ISelectionElement Element;
-        public readonly List<InkStroke> Strokes = new();
+        public readonly List<StrokeSnapshot> Strokes = new();
         public readonly List<InkCanvas.Core.Ink.Rect> Bounds = new();
         public readonly Dictionary<(int X, int Y), List<int>> TileStrokes = new();
         public readonly List<int> SpanningStrokes = new();
@@ -28,7 +34,6 @@ public sealed class CommittedInkLayer : IDisposable
     }
     private readonly List<Run> _runs = new();
     private readonly Dictionary<(int Run, int X, int Y), Tile> _tiles = new();
-    private readonly List<(InkStroke Stroke, long Version, uint Color, Matrix3x2 Nib, InkCanvas.Core.Ink.Rect Bounds)> _snapshot = new();
     private Matrix3x2 _linear;
     private Vector2 _rasterOffset;
     private InkPlayback _playback;
@@ -38,6 +43,7 @@ public sealed class CommittedInkLayer : IDisposable
     private IReadOnlyList<InkStroke> _shapeEditOriginals;
     private InkController _owner;
     private float _dpi;
+    private int _tilePixels = 512;
     private bool _dirty = true;
     private bool _selectionGestureActive;
     private long _frame;
@@ -53,6 +59,7 @@ public sealed class CommittedInkLayer : IDisposable
     public long RasterBytes => _tileRasterBytes + _smallRasterBytes;
     public long RasterBudgetBytes { get; set; } = MaxTileRasterBytes + MaxSmallRasterBytes;
     public bool QuantizeZoom { get; set; }
+    public bool UseSmallerTiles { get; set; }
     public void Invalidate() => _dirty = true;
 
     public void Draw(CanvasDrawingSession session, InkSceneRenderer scene, InkController controller,
@@ -64,59 +71,76 @@ public sealed class CommittedInkLayer : IDisposable
         if (objects.Count == 0) { Dispose(); return; }
         var view = transformOverride ?? controller.ViewTransform;
         if (RasterBytes > RasterBudgetBytes) Dispose();
-        long minimumRaster = 516L * 516 * 4 * (controller.IsSelectionGestureActive ? 4 : 1);
-        if (RasterBudgetBytes < minimumRaster)
-        {
-            Dispose();
-            foreach (var item in objects) scene.DrawObject(session, controller, item, view);
-            return;
-        }
-        var viewport = new InkCanvas.Core.Ink.Rect(0, 0, width, height);
-        scene.Images.TrimOutsideViewport(controller, view, viewport);
         var linear = view;
         linear.Translation = Vector2.Zero;
-        float pixel = 96 / dpi;
-        var rasterOffset = new Vector2(view.M31 - MathF.Floor(view.M31 / pixel) * pixel,
-            view.M32 - MathF.Floor(view.M32 / pixel) * pixel);
         if (QuantizeZoom)
         {
             // World-aligned tiles stay reusable throughout wheel zoom and camera rotation.
             float scale = MathF.Sqrt(MathF.Abs(view.GetDeterminant()));
             if (!float.IsFinite(scale) || scale <= 0) return;
             linear = Matrix3x2.CreateScale(MathF.Pow(2, MathF.Round(MathF.Log2(scale))));
-            rasterOffset = Vector2.Zero;
         }
         bool transforming = controller.IsViewManipulating || reuseRaster;
         bool reuseGestureRaster = transforming && _owner == controller && _dpi == dpi
             && Matrix3x2.Invert(_linear, out var previousInverse) && CanReuseRaster(previousInverse * linear)
             && (!QuantizeZoom || linear.M11 >= _linear.M11 * .5f && linear.M11 <= _linear.M11 * 2);
+        float pixel = 96 / dpi;
+        var viewport = new Rect(0, 0, width, height);
+        int tilePixels = 512;
+        if (UseSmallerTiles && QuantizeZoom && controller.PreviewStrokes is null)
+        {
+            var rasterLinear = reuseGestureRaster ? _linear : linear;
+            tilePixels = rasterLinear.M11 <= .125f ? 64 : 128;
+            if (Matrix3x2.Invert(view, out var inverseView))
+            {
+                // Keep the visible tiles below the cache limit even on a large, rotated display.
+                inverseView.Translation = Vector2.Zero;
+                var rasterViewport = TransformBounds(viewport, inverseView * rasterLinear);
+                while (tilePixels < 512 && (rasterViewport.Width / (tilePixels * pixel) + 2)
+                    * (rasterViewport.Height / (tilePixels * pixel) + 2) > MaxTiles)
+                    tilePixels *= 2;
+            }
+        }
+        float side = tilePixels * pixel;
+        long minimumRaster = (long)(tilePixels + 4) * (tilePixels + 4) * 4 * (controller.IsSelectionGestureActive ? 4 : 1);
+        if (RasterBudgetBytes < minimumRaster)
+        {
+            Dispose();
+            foreach (var item in objects) scene.DrawObject(session, controller, item, view);
+            return;
+        }
+        scene.Images.TrimOutsideViewport(controller, view, viewport);
+        var rasterOffset = new Vector2(view.M31 - MathF.Floor(view.M31 / pixel) * pixel,
+            view.M32 - MathF.Floor(view.M32 / pixel) * pixel);
+        if (QuantizeZoom) rasterOffset = Vector2.Zero;
         var preview = controller.PreviewStrokes;
         var shapeEdit = controller.ShapeEditOriginals;
-        bool changed = !ReferenceEquals(_owner, controller) || linear != _linear && !reuseGestureRaster || dpi != _dpi
+        bool changed = !ReferenceEquals(_owner, controller) || linear != _linear && !reuseGestureRaster || dpi != _dpi || tilePixels != _tilePixels
             || !ReferenceEquals(_playback, controller.Playback) || !ReferenceEquals(_preview, preview)
             || !ReferenceEquals(_shapeEditOriginals, shapeEdit)
             || _selectionGestureActive != controller.IsSelectionGestureActive
             || _dotAnimationVersion != controller.DotAnimationVersion || _layerVersion != controller.LayerVersion
             || _recognitionVersion != controller.RecognitionSourcesVersion;
-        bool orderChanged = !ReferenceEquals(_objects, objects) && !_objects.SequenceEqual(objects);
-        if (_dirty || changed || orderChanged)
+        if (_dirty || changed || !ReferenceEquals(_objects, objects) && !_objects.SequenceEqual(objects))
         {
-            var strokes = objects.Where(item => item.Stroke is not null).Select(item => item.Stroke).ToArray();
-            bool append = !changed && preview is null && shapeEdit is null && _runs.Count == 1 && _runs[0].Element is null
-                && objects.All(item => item.Stroke is not null) && strokes.Length > _snapshot.Count;
-            for (int i = 0; append && i < _snapshot.Count; i++)
-                append = ReferenceEquals(strokes[i], _snapshot[i].Stroke) && strokes[i].GeometryVersion == _snapshot[i].Version
-                    && strokes[i].Attributes.EffectiveColor.PackedArgb == _snapshot[i].Color && strokes[i].Attributes.NibTransform == _snapshot[i].Nib;
+            int previousCount = _objects.Count;
+            bool append = !changed && preview is null && shapeEdit is null && _runs.Count == 1 && !_runs[0].Moving
+                && _runs[0].Strokes.Count == previousCount && objects.Count > previousCount
+                && objects.All(item => item.Stroke is not null);
+            for (int i = 0; append && i < previousCount; i++)
+                append = new StrokeSnapshot(objects[i].Stroke) == _runs[0].Strokes[i];
+            Run[] previousRuns = null;
             if (!append)
             {
-                bool partial = !changed && rasterOffset == _rasterOffset && preview is null && shapeEdit is null && _runs.Count == 1 && !_runs[0].Moving
-                    && _runs[0].Element is null && objects.All(item => item.Stroke is not null);
-                if (partial) RetainUnchangedTiles(strokes, pixel);
+                bool partial = !changed && linear == _linear && rasterOffset == _rasterOffset && preview is null && shapeEdit is null
+                    && _tiles.Count > 0;
+                if (partial) previousRuns = _runs.ToArray();
                 else ClearTiles();
                 ClearRuns(); _linear = linear; _rasterOffset = rasterOffset; RebuildCount++;
             }
             bool shapeEditInserted = false;
-            for (int i = append ? _snapshot.Count : 0; i < objects.Count; i++)
+            var rasterView = _linear * Matrix3x2.CreateTranslation(_rasterOffset);
+            for (int i = append ? previousCount : 0; i < objects.Count; i++)
             {
                 var item = objects[i];
                 if (item.Element is IImageSelectionElement { ImageData.Length: > 0 } or IBoardTextElement or IBoardFormulaElement)
@@ -136,23 +160,23 @@ public sealed class CommittedInkLayer : IDisposable
                 bool moving = controller.IsPreviewStroke(stroke);
                 if (_runs.Count == 0 || _runs[^1].Element is not null || _runs[^1].ShapeEdit || _runs[^1].Moving != moving)
                     _runs.Add(new Run { Moving = moving });
-                _runs[^1].Strokes.Add(stroke);
-                var bounds = TransformBounds(stroke.Bounds, _linear * Matrix3x2.CreateTranslation(_rasterOffset));
+                var snapshot = new StrokeSnapshot(stroke);
+                _runs[^1].Strokes.Add(snapshot);
+                var bounds = TransformBounds(snapshot.Bounds, rasterView);
                 _runs[^1].Bounds.Add(bounds);
                 _runs[^1].Coverage = _runs[^1].Coverage.Union(bounds);
-                IndexStroke(_runs[^1], bounds, pixel * 512, pixel * 2);
+                IndexStroke(_runs[^1], bounds, side, pixel * 2);
             }
-            _snapshot.Clear();
-            foreach (var stroke in strokes) _snapshot.Add((stroke, stroke.GeometryVersion, stroke.Attributes.EffectiveColor.PackedArgb, stroke.Attributes.NibTransform, stroke.Bounds));
+            if (previousRuns is not null) RetainUnchangedTiles(previousRuns);
             _owner = controller; _preview = preview; _playback = controller.Playback; _dpi = dpi;
             _shapeEditOriginals = shapeEdit;
             _dotAnimationVersion = controller.DotAnimationVersion; _dirty = false;
             _recognitionVersion = controller.RecognitionSourcesVersion;
             _objects = objects; _layerVersion = controller.LayerVersion;
+            _tilePixels = tilePixels;
             _selectionGestureActive = controller.IsSelectionGestureActive;
         }
         _frame++;
-        float side = 512 * pixel;
         Rect? visibleNativeBounds = QuantizeZoom && Matrix3x2.Invert(view, out var screenToWorld)
             ? TransformBounds(viewport.Inflate(24), screenToWorld) : null;
         for (int runIndex = 0; runIndex < _runs.Count; runIndex++)
@@ -176,7 +200,7 @@ public sealed class CommittedInkLayer : IDisposable
             // Drawing the runs in document order preserves translucent intersections and stacking.
             if (run.Moving && !translating && !controller.IsSelectionGestureActive)
             {
-                foreach (var stroke in run.Strokes) scene.Strokes.Draw(session, stroke, runView);
+                foreach (var stroke in run.Strokes) scene.Strokes.Draw(session, stroke.Stroke, runView);
                 continue;
             }
             Matrix3x2.Invert(_linear * Matrix3x2.CreateTranslation(_rasterOffset), out var inverseRasterView);
@@ -189,7 +213,7 @@ public sealed class CommittedInkLayer : IDisposable
             if (run.Strokes.Count <= 2 && preview is not null)
             {
                 if (DrawSmallRun(session, scene, run, rasterToView, pixel, dpi, run.Moving && _selectionGestureActive ? 2 : 1)) continue;
-                foreach (var stroke in run.Strokes) scene.Strokes.Draw(session, stroke, runView);
+                foreach (var stroke in run.Strokes) scene.Strokes.Draw(session, stroke.Stroke, runView);
                 continue;
             }
             int firstX = (int)MathF.Floor(visible.Left / side), firstY = (int)MathF.Floor(visible.Top / side);
@@ -210,7 +234,7 @@ public sealed class CommittedInkLayer : IDisposable
                     {
                         float rasterScale = run.Moving && _selectionGestureActive ? 2
                             : Math.Clamp(MathF.Sqrt(MathF.Abs(rasterToView.GetDeterminant())), .125f, 1);
-                        long pixels = (long)MathF.Ceiling(516 * rasterScale);
+                        long pixels = (long)MathF.Ceiling((tilePixels + 4) * rasterScale);
                         long bytes = pixels * pixels * 4;
                         while (_tiles.Count > 0 && (_tiles.Count >= MaxTiles || _tileRasterBytes + bytes > Math.Min(MaxTileRasterBytes, RasterBudgetBytes * 4 / 5)))
                         {
@@ -234,7 +258,7 @@ public sealed class CommittedInkLayer : IDisposable
                             foreach (int i in candidates)
                             {
                                 if (i < tile.DrawnCount) continue;
-                                scene.Strokes.Draw(draw, run.Strokes[i], transform); CommittedStrokeDraws++;
+                                scene.Strokes.Draw(draw, run.Strokes[i].Stroke, transform); CommittedStrokeDraws++;
                             }
                         }
                         else if (run.SpanningStrokes.Count > 0)
@@ -242,7 +266,7 @@ public sealed class CommittedInkLayer : IDisposable
                             for (int i = tile.DrawnCount; i < run.Strokes.Count; i++)
                             {
                                 if (!run.Bounds[i].Intersects(bounds)) continue;
-                                scene.Strokes.Draw(draw, run.Strokes[i], transform); CommittedStrokeDraws++;
+                                scene.Strokes.Draw(draw, run.Strokes[i].Stroke, transform); CommittedStrokeDraws++;
                             }
                         }
                         tile.DrawnCount = run.Strokes.Count;
@@ -296,7 +320,7 @@ public sealed class CommittedInkLayer : IDisposable
             var transform = _linear * Matrix3x2.CreateTranslation(_rasterOffset - origin);
             foreach (var stroke in run.Strokes)
             {
-                scene.Strokes.Draw(draw, stroke, transform);
+                scene.Strokes.Draw(draw, stroke.Stroke, transform);
                 CommittedStrokeDraws++;
             }
         }
@@ -310,43 +334,38 @@ public sealed class CommittedInkLayer : IDisposable
         return true;
     }
 
-    private void RetainUnchangedTiles(InkStroke[] strokes, float pixel)
+    private void RetainUnchangedTiles(Run[] previousRuns)
     {
-        var retained = _snapshot.Select(item => item.Stroke).ToHashSet();
-        var incoming = strokes.ToHashSet();
-        if (retained.Count != _snapshot.Count || incoming.Count != strokes.Length
-            || !_snapshot.Where(item => incoming.Contains(item.Stroke)).Select(item => item.Stroke)
-            .SequenceEqual(strokes.Where(retained.Contains)))
+        // Tile contents are ordered subsets of a run. Compare those subsets so a change
+        // beside one note does not evict the ink above and below every other object.
+        foreach (var (key, tile) in _tiles.ToArray())
         {
-            ClearTiles();
-            return;
-        }
-        var previous = _snapshot.ToDictionary(item => item.Stroke);
-        var dirtyBounds = new List<InkCanvas.Core.Ink.Rect>();
-        foreach (var old in _snapshot)
-            if (!incoming.Contains(old.Stroke)) dirtyBounds.Add(old.Bounds);
-        foreach (var stroke in strokes)
-        {
-            if (previous.TryGetValue(stroke, out var old) && old.Version == stroke.GeometryVersion
-                && old.Color == stroke.Attributes.EffectiveColor.PackedArgb && old.Nib == stroke.Attributes.NibTransform) continue;
-            dirtyBounds.Add(stroke.Bounds);
-            if (previous.ContainsKey(stroke)) dirtyBounds.Add(old.Bounds);
-        }
-        var transform = _linear * Matrix3x2.CreateTranslation(_rasterOffset);
-        var changed = dirtyBounds.Select(bounds => TransformBounds(bounds, transform).Inflate(2 * pixel)).ToArray();
-        float side = 512 * pixel;
-        foreach (var pair in _tiles.ToArray())
-        {
-            var bounds = new InkCanvas.Core.Ink.Rect(pair.Key.X * side - 2 * pixel, pair.Key.Y * side - 2 * pixel,
-                (pair.Key.X + 1) * side + 2 * pixel, (pair.Key.Y + 1) * side + 2 * pixel);
-            if (changed.Any(area => area.Intersects(bounds)))
+            var position = (key.X, key.Y);
+            var current = key.Run < _runs.Count ? _runs[key.Run] : null;
+            if (current is null || !current.TileStrokes.ContainsKey(position) && current.SpanningStrokes.Count == 0)
             {
-                _tileRasterBytes -= (long)pair.Value.Target.SizeInPixels.Width * pair.Value.Target.SizeInPixels.Height * 4;
-                pair.Value.Target.Dispose();
-                _tiles.Remove(pair.Key);
+                _tileRasterBytes -= (long)tile.Target.SizeInPixels.Width * tile.Target.SizeInPixels.Height * 4;
+                tile.Target.Dispose();
+                _tiles.Remove(key);
+                continue;
             }
-            else pair.Value.DrawnCount = strokes.Length;
+            if (tile.DrawnCount == 0) continue;
+            var previous = previousRuns[key.Run];
+            if (tile.DrawnCount == previous.Strokes.Count && TileMatches(previous, current, position))
+                tile.DrawnCount = current.Strokes.Count;
+            else tile.DrawnCount = 0;
         }
+    }
+
+    private static bool TileMatches(Run previous, Run current, (int X, int Y) position)
+    {
+        if (previous.SpanningStrokes.Count > 0 || current.SpanningStrokes.Count > 0)
+            return previous.Strokes.SequenceEqual(current.Strokes);
+        if (!previous.TileStrokes.TryGetValue(position, out var oldIndices)
+            || !current.TileStrokes.TryGetValue(position, out var newIndices) || oldIndices.Count != newIndices.Count) return false;
+        for (int i = 0; i < oldIndices.Count; i++)
+            if (previous.Strokes[oldIndices[i]] != current.Strokes[newIndices[i]]) return false;
+        return true;
     }
 
     private static bool CanReuseRaster(Matrix3x2 delta)
@@ -378,7 +397,7 @@ public sealed class CommittedInkLayer : IDisposable
     }
     public void Dispose()
     {
-        ClearTiles(); ClearRuns(); _snapshot.Clear(); _objects = Array.Empty<DrawingObject>();
+        ClearTiles(); ClearRuns(); _objects = Array.Empty<DrawingObject>();
         _owner = null; _preview = _shapeEditOriginals = null; _playback = null; _dirty = true;
     }
 }

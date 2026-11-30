@@ -5,10 +5,9 @@ namespace InkCanvas.Ink;
 
 public sealed partial class InkController
 {
-    private readonly List<InkStroke> _smartContext = new();
     private readonly List<InkStroke> _smartCandidates = new();
-    private Rect _smartContextBounds;
-    private long _smartCandidatesVersion = -1;
+    private readonly List<InkStroke> _smartNearbyCandidates = new();
+    private InkDocument _smartContextDocument;
     private float? _smartHoverRadius;
     private bool _smartEraseGesture;
 
@@ -25,20 +24,23 @@ public sealed partial class InkController
     private void RefreshSmartHoverRadius()
     {
         if (!_erasing && Tool == InkTool.Eraser && EraserMode == InkEraserMode.Smart && _eraserPreviewPointer is { } pointer)
-            _smartHoverRadius = SmartRadiusAt(ToWorld(pointer), Document.Strokes);
+            _smartHoverRadius = SmartRadiusAt(ToWorld(pointer), Document);
     }
 
-    private float SmartRadiusAt(Vector2 point, IReadOnlyList<InkStroke> ink)
+    private float SmartRadiusAt(Vector2 point, InkDocument ink)
     {
         float maximum = Math.Max(1, EraserRadius);
         float guard = Math.Max(1.25f, maximum * .08f);
         float first = maximum + guard, second = first;
+        float minimum = Math.Min(maximum, Math.Max(1.5f, maximum * .12f));
         Guid nearest = Guid.Empty;
-        for (int i = 0; i < ink.Count; i++)
+        _smartNearbyCandidates.Clear();
+        var extent = new Rect(point.X, point.Y, point.X, point.Y).Inflate(second);
+        ink.FindCandidates(extent, ActiveInkLayer, _smartNearbyCandidates);
+        foreach (var stroke in _smartNearbyCandidates)
         {
-            var stroke = ink[i];
-            if (!InActiveInkLayer(stroke) || !stroke.Bounds.Inflate(second).Contains(point)) continue;
-            float clearance = StrokeEraser.Clearance(stroke, point);
+            if (!stroke.Bounds.Inflate(second).Contains(point)) continue;
+            float clearance = StrokeEraser.Clearance(stroke, point, second);
             var group = stroke.ShapeSource?.GroupId ?? stroke.Id;
             if (group == nearest) first = Math.Min(first, clearance);
             else if (clearance < first)
@@ -48,11 +50,13 @@ public sealed partial class InkController
                 nearest = group;
             }
             else second = Math.Min(second, clearance);
+            if (second <= minimum + guard) break;
         }
+        _smartNearbyCandidates.Clear();
 
         // Leave a buffer before the second independent object. The precision limit
         // still lets the user intentionally erase through overlapping ink.
-        return Math.Clamp(second - guard, Math.Min(maximum, Math.Max(1.5f, maximum * .12f)), maximum);
+        return Math.Clamp(second - guard, minimum, maximum);
     }
 
     private bool EraseSmartSweep(Vector2 from, Vector2 to)
@@ -60,32 +64,20 @@ public sealed partial class InkController
         if (from == to && _gestureEraserRadius.HasValue) return false;
         float length = Vector2.Distance(from, to);
         if (!float.IsFinite(length)) return false;
-        float maximum = Math.Max(1, EraserRadius);
-        var sweep = new Rect(Math.Min(from.X, to.X), Math.Min(from.Y, to.Y), Math.Max(from.X, to.X), Math.Max(from.Y, to.Y));
-        var extent = sweep.Inflate(maximum + Math.Max(1.25f, maximum * .08f));
-        if (_smartContextBounds.IsEmpty || !_smartContextBounds.Contains(new(extent.Left, extent.Top))
-            || !_smartContextBounds.Contains(new(extent.Right, extent.Bottom)))
+        if (_smartContextDocument is null)
         {
-            // Keep the original ink as the reference for this drag. Newly cut fragments
-            // must not make the radius expand or count as additional neighboring objects.
-            _smartContextBounds = extent.Inflate(Math.Max(64, maximum));
-            _smartContext.Clear();
-            foreach (var stroke in _eraseBeforeSnapshot)
-                if (InActiveInkLayer(stroke) && _smartContextBounds.Intersects(stroke.Bounds)) _smartContext.Add(stroke);
-            _smartCandidatesVersion = -1;
+            // Keep the original ink as the reference so its fragments cannot alter the radius.
+            _smartContextDocument = new InkDocument();
+            _smartContextDocument.AddRange(_eraseBeforeSnapshot);
         }
 
-        if (_smartCandidatesVersion != Document.ChangeVersion)
-        {
-            _smartCandidates.Clear();
-            foreach (var stroke in Document.Strokes)
-                if (InActiveInkLayer(stroke) && _smartContextBounds.Intersects(stroke.Bounds)) _smartCandidates.Add(stroke);
-            _smartCandidatesVersion = Document.ChangeVersion;
-        }
+        var sweep = new Rect(Math.Min(from.X, to.X), Math.Min(from.Y, to.Y), Math.Max(from.X, to.X), Math.Max(from.Y, to.Y));
+        _smartCandidates.Clear();
+        Document.FindCandidates(sweep.Inflate(Math.Max(1, EraserRadius)), ActiveInkLayer, _smartCandidates);
 
         HashSet<Guid> cutGroups = null;
         bool changed = false;
-        float radius = _gestureEraserRadius ?? SmartRadiusAt(from, _smartContext);
+        float radius = _gestureEraserRadius ?? SmartRadiusAt(from, _smartContextDocument);
         float traversed = 0;
         if (_smartCandidates.Count > 0)
         {
@@ -96,7 +88,7 @@ public sealed partial class InkController
                 {
                     traversed = Math.Min(length, traversed + Math.Max(1, radius * .6f));
                     var point = length > 0 ? Vector2.Lerp(from, to, traversed / length) : to;
-                    radius = SmartRadiusAt(point, _smartContext);
+                    radius = SmartRadiusAt(point, _smartContextDocument);
                     for (int i = _smartCandidates.Count - 1; i >= 0; i--)
                     {
                         var stroke = _smartCandidates[i];
@@ -110,13 +102,13 @@ public sealed partial class InkController
                         changed = true;
                     }
                 } while (traversed < length && _smartCandidates.Count > 0);
-                _gestureEraserRadius = traversed == length ? radius : SmartRadiusAt(to, _smartContext);
-                _smartCandidatesVersion = Document.ChangeVersion;
+                _gestureEraserRadius = traversed == length ? radius : SmartRadiusAt(to, _smartContextDocument);
                 if (cutGroups is not null) FreezeCutShapeGroups(cutGroups);
             }
             finally { update?.Dispose(); }
         }
-        else _gestureEraserRadius = SmartRadiusAt(to, _smartContext);
+        else _gestureEraserRadius = SmartRadiusAt(to, _smartContextDocument);
+        _smartCandidates.Clear();
         if (changed) Invalidated?.Invoke();
         return changed;
     }
@@ -140,9 +132,8 @@ public sealed partial class InkController
     {
         _smartEraseGesture = false;
         _smartHoverRadius = null;
-        _smartContextBounds = Rect.Empty;
-        _smartCandidatesVersion = -1;
-        _smartContext.Clear();
+        _smartContextDocument = null;
         _smartCandidates.Clear();
+        _smartNearbyCandidates.Clear();
     }
 }

@@ -67,7 +67,8 @@ internal static class BoardPerformanceRegression
             for (int round = 0; round < 8; round++)
             {
                 shell.ToggleBoard();
-                await Task.Delay(80);
+                // Returning to annotation may save a recovery snapshot before the window detaches.
+                await WaitForBoardToHideAsync();
                 watch.Restart();
                 shell.ToggleBoard();
                 restorationTimes.Add(watch.Elapsed.TotalMilliseconds);
@@ -78,6 +79,7 @@ internal static class BoardPerformanceRegression
             checks.Add(new { check = "annotation round trips reuse the board and preserve all ink", passed = ReferenceEquals(controller, board.Current)
                 && original.SequenceEqual(controller.Document.Strokes), restorationTimes });
             shell.ToggleBoard();
+            await WaitForBoardToHideAsync();
             await Task.Delay(16000);
             checks.Add(new { check = "hidden board releases idle rasters and media players", passed = window.IdleResourcesReleased
                 && window.CachedBoardRasterBytes == 0 && window.MediaLayer.PlayerCount == 0,
@@ -89,6 +91,17 @@ internal static class BoardPerformanceRegression
             using var process = Process.GetCurrentProcess();
             checks.Add(new { check = "memory after repeated navigation", privateBytes = process.PrivateMemorySize64, managedBytes = GC.GetTotalMemory(false),
                 pageCount = board.PageCount, totalStrokes = board.Pages.Sum(page => page.Document.Count) });
+
+            async Task WaitForBoardToHideAsync()
+            {
+                long start = Stopwatch.GetTimestamp();
+                while (shell.OpenWindows.Contains(window))
+                {
+                    if (Stopwatch.GetElapsedTime(start) > TimeSpan.FromSeconds(5))
+                        throw new TimeoutException("The board did not return to annotation mode.");
+                    await Task.Delay(16);
+                }
+            }
         }
         catch (Exception ex) { checks.Add(new { check = "board performance exception", passed = false, error = ex.ToString() }); }
         finally

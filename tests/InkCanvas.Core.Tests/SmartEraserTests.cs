@@ -36,6 +36,37 @@ public sealed class SmartEraserTests
     }
 
     [Fact]
+    public void FastSweepInIndexedDocumentProtectsDenseNeighborAndPreservesHistory()
+    {
+        using var controller = CreateController();
+        var target = DenseLine(100);
+        var adjacent = DenseLine(114);
+        var distant = Enumerable.Range(0, 512).Select(index => Line(300 + 8 * index)).ToArray();
+        controller.Document.AddRange(distant);
+        controller.Document.AddRange([target, adjacent]);
+        var down = Sample(180, 100, OverlayPointerKind.Touch);
+        controller.OnPointerDown(down);
+        controller.OnPointerMove(down with { X = 620, TimeMs = 115 });
+        controller.OnPointerUp(down with { X = 760, TimeMs = 130 });
+
+        Assert.Same(adjacent, controller.Document.Strokes[^1]);
+        Assert.Equal(distant.Length + 3, controller.Document.Count);
+        Assert.True(controller.Document.Strokes[^3].Points[^1].X < 180);
+        Assert.True(controller.Document.Strokes[^2].Points[0].X > 760);
+        Assert.Equal(1, controller.History.UndoCount);
+        controller.Undo();
+        Assert.Equal(distant.Concat([target, adjacent]), controller.Document.Strokes);
+
+        static InkStroke DenseLine(float y)
+        {
+            var stroke = new InkStroke(new StrokeAttributes { BaseWidth = 4, TaperKind = TaperKind.None });
+            for (int x = 20; x <= 900; x++) stroke.AddPoint(x, y);
+            stroke.Complete();
+            return stroke;
+        }
+    }
+
+    [Fact]
     public void NearbyObjectsInOtherLayersDoNotNarrowOrErase()
     {
         using var controller = CreateController();

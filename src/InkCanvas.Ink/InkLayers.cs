@@ -65,8 +65,17 @@ public sealed partial class InkController
             {
                 var elements = GetSelectableElements?.Invoke().Where(element => element.IsPresent)
                     .Select(element => new DrawingObject(null, element)) ?? Enumerable.Empty<DrawingObject>();
-                _drawingObjects = elements.Concat(Document.Strokes.Select(stroke => new DrawingObject(stroke, null)))
-                    .OrderBy(item => item.InkLayerIndex).ThenBy(item => item.SortOrder).ToArray();
+                _drawingObjects = elements.Concat(Document.Strokes.Select(stroke => new DrawingObject(stroke, null))).ToArray();
+                // Appends and eraser fragments usually preserve the existing order.
+                for (int i = 1; i < _drawingObjects.Length; i++)
+                {
+                    var previous = _drawingObjects[i - 1];
+                    var current = _drawingObjects[i];
+                    if (previous.InkLayerIndex < current.InkLayerIndex
+                        || previous.InkLayerIndex == current.InkLayerIndex && previous.SortOrder <= current.SortOrder) continue;
+                    _drawingObjects = _drawingObjects.OrderBy(item => item.InkLayerIndex).ThenBy(item => item.SortOrder).ToArray();
+                    break;
+                }
                 _drawingOrderDirty = false;
             }
             return _drawingObjects;
