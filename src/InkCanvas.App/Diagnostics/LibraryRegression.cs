@@ -302,7 +302,7 @@ internal static class LibraryRegression
                 await Until(() => File.Exists(path));
                 var first = await services.PreviewInkAsync(path, 0, default);
                 var second = await services.PreviewInkAsync(path, 1, default);
-                Check("normal save flow produces a multipage PDF with distinct page images", first.PageCount == 2 && second.PageCount == 2
+                Check("normal save flow produces a multipage PDF with distinct rendered previews", first.PageCount == 2 && second.PageCount == 2
                     && first.Png.Length > 100 && second.Png.Length > 100 && !first.Png.SequenceEqual(second.Png));
 
                 string singlePage = Path.Combine(directory, "当前页.PDF");
@@ -324,6 +324,20 @@ internal static class LibraryRegression
                     && !shell.OpenWindows.Any(win => ReferenceEquals(win, window)));
                 Check("opening PDF from the library enters the PDF editor and retains the source board", services.Board.DocumentId == boardId
                     && services.Board.PageCount == 2 && services.Board.Pages[0].Document.Count == 1000);
+                var workspace = shell.OpenWindows.OfType<IDocumentWorkspace>().Single();
+                var original = services.Board.Pages[0].Document.Strokes[0];
+                var ink = workspace.Controller.Document.Strokes.SingleOrDefault(stroke => stroke.Id == original.Id);
+                Check("whiteboard PDF opens with its original editable strokes", workspace.CanEdit
+                    && workspace.Controller.Document.Count == 1000 && ink?.Points.SequenceEqual(original.Points) == true);
+                if (ink is null) return;
+                workspace.Controller.Selection.Add(ink);
+                workspace.Controller.DeleteSelection();
+                Check("PDF editor removes a selected exported stroke and saves the file", workspace.Controller.Document.Count == 999
+                    && await workspace.SaveAsync());
+                await workspace.CloseAsync();
+                Check("reopened PDF preserves the edited ink without changing the original board", await shell.OpenPdfAsync(path)
+                    && shell.OpenWindows.OfType<IDocumentWorkspace>().Single().Controller.Document.Count == 999
+                    && services.Board.Pages[0].Document.Count == 1000);
             }
         }
         catch (Exception ex) { checks.Add(new { check = "library regression exception", passed = false, detail = ex.ToString() }); }

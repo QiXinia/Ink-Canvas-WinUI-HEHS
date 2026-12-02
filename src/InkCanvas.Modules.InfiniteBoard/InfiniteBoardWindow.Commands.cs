@@ -1,5 +1,6 @@
 using System.Numerics;
 using InkCanvas.Controls.Controls;
+using InkCanvas.Core.Settings;
 using InkCanvas.Features.Board;
 using InkCanvas.Ink;
 using Microsoft.UI.Xaml;
@@ -127,8 +128,19 @@ internal sealed partial class InfiniteBoardWindow
 
     private void AddCanvasShortcuts()
     {
-        AddShortcut(VirtualKey.Z, VirtualKeyModifiers.Control, () => ChangeDocument(Controller.Undo), canvasOnly: true);
-        AddShortcut(VirtualKey.Y, VirtualKeyModifiers.Control, () => ChangeDocument(Controller.Redo), canvasOnly: true);
+        _root.KeyDown += (_, args) =>
+        {
+            if (args.Handled || !CanChangeCanvas
+                || KeyboardShortcutScope.IsTextInput(args.OriginalSource as DependencyObject)
+                || KeyboardShortcutScope.HasTextInputFocus(_root)) return;
+            var chord = KeyboardShortcutScope.ReadChord(args.Key);
+            var shortcuts = _host.Settings.Shortcuts;
+            if (shortcuts.Matches(ShortcutAction.Undo, chord)) Controller.Undo();
+            else if (shortcuts.Matches(ShortcutAction.Redo, chord)) Controller.Redo();
+            else if (Controller.Tool != InkTool.Pan && shortcuts.Matches(ShortcutAction.Clear, chord)) ClearCanvas(false);
+            else return;
+            args.Handled = true;
+        };
         AddShortcut(VirtualKey.A, VirtualKeyModifiers.Control, SelectAll, canvasOnly: true);
         AddShortcut(VirtualKey.Delete, VirtualKeyModifiers.None, () => ChangeDocument(Controller.DeleteSelection), canvasOnly: true);
         AddShortcut(VirtualKey.F2, VirtualKeyModifiers.None, () => _ = EditSelectionAsync(), canvasOnly: true);

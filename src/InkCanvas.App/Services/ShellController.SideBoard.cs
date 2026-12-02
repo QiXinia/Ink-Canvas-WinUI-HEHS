@@ -1,4 +1,5 @@
 using InkCanvas.App.Views;
+using InkCanvas.Controls.Lifecycle;
 using Microsoft.UI.Xaml;
 
 namespace InkCanvas.App.Services;
@@ -36,7 +37,7 @@ public sealed partial class ShellController
         }
         WindowChrome.KeepVisible(_sideBoard);
         _sideBoard.RestoreFromAnnotation();
-        _sideBoard.Activate();
+        WindowActivation.Show(_sideBoard);
         SetSideBoardTarget(true);
         if (_assistantHiddenWithSideBoard)
         {

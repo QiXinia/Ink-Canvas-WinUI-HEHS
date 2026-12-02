@@ -47,20 +47,22 @@ internal sealed class ActivationHost
             bool active = args.WindowActivationState != WindowActivationState.Deactivated;
             if (_active && !active) _deactivations++;
             _active = active;
-            if (active && foregroundClient != 0) _foregroundGranted = AllowSetForegroundWindow(foregroundClient);
         };
         _timer = DispatcherQueue.GetForCurrentThread().CreateTimer();
         _timer.Interval = TimeSpan.FromMilliseconds(40);
         _timer.Tick += (_, _) =>
         {
+            var handle = WindowChrome.GetHwnd(_window);
+            if (!_foregroundGranted && foregroundClient != 0 && NativeMethods.GetForegroundWindow() == handle)
+                _foregroundGranted = AllowSetForegroundWindow(foregroundClient);
             if (showTopmost)
             {
-                NativeMethods.SetWindowPos(WindowChrome.GetHwnd(_window), NativeMethods.HWND_TOPMOST, 0, 0, 0, 0,
+                NativeMethods.SetWindowPos(handle, NativeMethods.HWND_TOPMOST, 0, 0, 0, 0,
                     NativeMethods.SWP_NOMOVE | NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOACTIVATE);
                 showTopmost = false;
             }
             if (_active) _frames++;
-            File.WriteAllText(statusFile, JsonSerializer.Serialize(new { hwnd = WindowChrome.GetHwnd(_window).ToInt64(), deactivations = _deactivations, frames = _frames, active = _active, foregroundGranted = _foregroundGranted }));
+            File.WriteAllText(statusFile, JsonSerializer.Serialize(new { hwnd = handle.ToInt64(), deactivations = _deactivations, frames = _frames, active = _active, foregroundGranted = _foregroundGranted }));
         };
         _window.Closed += (_, _) => { _timer.Stop(); Application.Current.Exit(); };
         _window.Activate(); _timer.Start();

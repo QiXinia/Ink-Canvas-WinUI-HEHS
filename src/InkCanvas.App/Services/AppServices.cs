@@ -23,7 +23,9 @@ public sealed class AppServices : IDisposable
     private readonly Func<IPolygonExtension> _getPolygonExtension;
     private readonly Func<IInlineShapeProvider> _getInlineShapeProvider;
 
-    public AppServices(string settingsDirectory = null)
+    public AppServices(string settingsDirectory = null) : this(settingsDirectory, extensionUpdate: null) { }
+
+    internal AppServices(string settingsDirectory, UpdateService extensionUpdate)
     {
         Store = new SettingsStore(settingsDirectory);
         Modules = new ModuleRuntime(Store.Directory);
@@ -36,12 +38,12 @@ public sealed class AppServices : IDisposable
         Controls.Controls.IconFontStyle.BindStyleSource(() => Settings.Appearance.IsIconRegularStyle);
         UpdateCache = new UpdateCache(settingsDirectory is null ? null : Path.Combine(settingsDirectory, "UpdateCache"));
         ExtensionInstalls = new ExtensionInstallStore(Store.Directory);
-        ExtensionInstalls.ApplyPending(Settings.Advanced.EnableDeveloperOptions);
+        ExtensionInstalls.ApplyPending(UpdateService.CurrentApplicationVersion, Settings.Advanced.EnableDeveloperOptions);
         ExtensionStore = new ExtensionPreferencesStore(Store.Directory);
         ExtensionPreferences = ExtensionStore.Load();
         Plugins = new PluginManager(Path.Combine(AppContext.BaseDirectory, "PluginHost", "InkCanvas.PluginHost.exe"), Path.Combine(Store.Directory, "PluginData"));
         Plugins.DiscoverManaged(Path.Combine(AppContext.BaseDirectory, "Plugins"), Path.Combine(Store.Directory, "Plugins"));
-        ExtensionUpdates = new ExtensionUpdateCoordinator(this);
+        ExtensionUpdates = new ExtensionUpdateCoordinator(this, extensionUpdate);
         Board = new BoardService();
         Archives = new BoardArchiveService(Board, () => Settings.Archive, Store.Directory);
         ScreenImages = new BoardService(OverlayInk);

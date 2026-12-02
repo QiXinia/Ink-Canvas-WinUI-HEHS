@@ -31,12 +31,18 @@ public sealed class UpdateStatusCard : UserControl
 
     public void Update(string status, string details, double? fraction, bool showProgress, bool canCancel)
     {
-        _status.Text = status;
-        _details.Text = details ?? "";
-        _details.Visibility = string.IsNullOrWhiteSpace(details) ? Visibility.Collapsed : Visibility.Visible;
-        _progress.Visibility = showProgress ? Visibility.Visible : Visibility.Collapsed;
-        _progress.IsIndeterminate = showProgress && !fraction.HasValue;
-        _progress.Value = Math.Clamp(fraction.GetValueOrDefault(), 0, 1) * 100;
-        _cancel.Visibility = canCancel ? Visibility.Visible : Visibility.Collapsed;
+        if (_status.Text != status) _status.Text = status;
+        details ??= "";
+        if (_details.Text != details) _details.Text = details;
+        var detailsVisibility = string.IsNullOrWhiteSpace(details) ? Visibility.Collapsed : Visibility.Visible;
+        if (_details.Visibility != detailsVisibility) _details.Visibility = detailsVisibility;
+        var progressVisibility = showProgress ? Visibility.Visible : Visibility.Collapsed;
+        if (_progress.Visibility != progressVisibility) _progress.Visibility = progressVisibility;
+        bool indeterminate = showProgress && !fraction.HasValue;
+        if (_progress.IsIndeterminate != indeterminate) _progress.IsIndeterminate = indeterminate;
+        double value = Math.Clamp(fraction.GetValueOrDefault(), 0, 1) * 100;
+        if (_progress.Value != value) _progress.Value = value;
+        var cancelVisibility = canCancel ? Visibility.Visible : Visibility.Collapsed;
+        if (_cancel.Visibility != cancelVisibility) _cancel.Visibility = cancelVisibility;
     }
 }

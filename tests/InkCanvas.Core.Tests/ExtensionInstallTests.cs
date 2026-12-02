@@ -1,5 +1,6 @@
 using System.IO.Compression;
 using System.Net;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -175,6 +176,39 @@ public sealed class ExtensionInstallTests : IDisposable
     }
 
     [Fact]
+    public async Task PendingExtensionWaitsForItsRequiredApplicationVersion()
+    {
+        var current = new AppVersion(3, 23, 0, 0);
+        var required = new AppVersion(3, 24, 0, 0);
+        var store = new ExtensionInstallStore(_directory);
+        await store.StageAsync(Archive(), Release(), CancellationToken.None);
+        store.ApplyPending(current);
+        await store.StageAsync(Archive("1.1.0"), Release("1.1.0"), CancellationToken.None, required);
+        var restarted = new ExtensionInstallStore(_directory);
+        restarted.ApplyPending(current);
+        Assert.Empty(restarted.Results);
+        Assert.Equal(required, Assert.Single(restarted.Pending).MinimumHostVersion);
+        string installed = Path.Combine(restarted.UserModules, Id, "Module.dll");
+        Assert.Equal("module-1.0.0", File.ReadAllText(installed));
+        restarted.ApplyPending(required);
+        Assert.Empty(restarted.Pending);
+        Assert.True(Assert.Single(restarted.Results).Success);
+        Assert.Equal("module-1.1.0", File.ReadAllText(installed));
+    }
+
+    [Fact]
+    public void PluginAutoUpdateDefaultsOnAndCanBeDisabledIndependently()
+    {
+        var settings = JsonSerializer.Deserialize<InkCanvas.Core.Settings.AppSettings>("""{"startup":{"isAutoUpdate":false}}""")!;
+        Assert.True(settings.Startup.IsAutoUpdateExtensions);
+        settings.Startup.IsAutoUpdate = true;
+        settings.Startup.IsAutoUpdateExtensions = false;
+        var saved = settings.Clone().Startup;
+        Assert.True(saved.IsAutoUpdate);
+        Assert.False(saved.IsAutoUpdateExtensions);
+    }
+
+    [Fact]
     public async Task PendingStateSurvivesACompletedDirectoryMoveBeforeIntentCleanup()
     {
         var store = new ExtensionInstallStore(_directory);
@@ -245,6 +279,29 @@ public sealed class ExtensionInstallTests : IDisposable
         using var service = new UpdateService(transport: new UpdateTransport(handler, Array.Empty<string>()), cache: new UpdateCache(Path.Combine(_directory, "updates")));
         var release = Assert.Single(await service.GetExtensionsAsync());
         Assert.Equal(Id, release.Id); Assert.Equal(new string('a', 64), release.Asset.Sha256);
+    }
+
+    [Fact]
+    public async Task SharedCatalogIncludesPluginsWhenOnlyTheLatestChecksumFileIsAvailable()
+    {
+        var architecture = RuntimeInformation.ProcessArchitecture;
+        bool arm = architecture == Architecture.Arm64;
+        string app = arm ? "InkCanvas-WinUI3-3.23.0-win-arm64.zip" : "InkCanvas-WinUI3-3.23.0-win-x64.zip";
+        string plugin = Id + (arm ? "-1.2.0-win-arm64.zip" : "-1.2.0.zip");
+        string other = Id + (arm ? "-1.3.0.zip" : "-1.3.0-win-arm64.zip");
+        string sums = new string('a', 64) + "  " + app + "\n" + new string('b', 64) + "  " + plugin
+            + "\n" + new string('c', 64) + "  " + other;
+        var handler = new Handler(request => request.RequestUri!.AbsolutePath.EndsWith(ReleaseFeed.ChecksumsFileName(architecture), StringComparison.Ordinal)
+            ? new(HttpStatusCode.OK) { Content = new StringContent(sums) } : new(HttpStatusCode.Forbidden));
+        using var service = new UpdateService(transport: new UpdateTransport(handler, Array.Empty<string>()),
+            cache: new UpdateCache(Path.Combine(_directory, "updates")), preferMsi: false);
+        var (releases, extensions) = await service.GetReleaseCatalogAsync(includeExtensions: true);
+        var release = Assert.Single(releases);
+        var extension = Assert.Single(extensions);
+        Assert.Equal(release.Version, extension.HostVersion);
+        Assert.Equal(plugin, extension.Asset.Name);
+        Assert.EndsWith("/releases/latest/download/" + plugin, extension.Asset.Url);
+        Assert.Equal(new string('b', 64), extension.Asset.Sha256);
     }
 
     [Fact]

@@ -1,6 +1,6 @@
+using InkCanvas.Controls.Lifecycle;
 using InkCanvas.Extensibility;
 using InkCanvas.Host.Contracts;
-using Microsoft.UI.Windowing;
 
 namespace InkCanvas.Modules.InfiniteBoard;
 
@@ -25,9 +25,7 @@ internal sealed partial class InfiniteBoardService(IDocumentWorkspaceHost host) 
     public bool ActivateExisting()
     {
         if (_window is not { } window) return false;
-        if (window.AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized } presenter)
-            presenter.Restore();
-        window.Activate();
+        WindowActivation.Show(window);
         return true;
     }
 
@@ -42,7 +40,7 @@ internal sealed partial class InfiniteBoardService(IDocumentWorkspaceHost host) 
             host.ConfigureWindow(window, 1180, 810, topmost: false);
             window.ConfigureFrame();
             host.Attach(window);
-            window.Activate();
+            WindowActivation.Show(window);
         }
         catch
         {

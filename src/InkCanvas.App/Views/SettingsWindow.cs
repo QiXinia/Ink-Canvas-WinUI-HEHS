@@ -49,8 +49,13 @@ public sealed partial class SettingsWindow : Window
         services.Modules.Changed += RefreshExtensionsPage;
         services.ModuleSettings.Changed += RefreshModuleSettings;
         services.ExtensionUpdates.Changed += RefreshRepositoryUpdates;
+        services.ExtensionUpdates.ProgressChanged += RefreshRepositoryProgress;
         _updater = updater;
-        if (_updater is not null) _updater.StatusChanged += RefreshUpdateStatus;
+        if (_updater is not null)
+        {
+            _updater.StatusChanged += RefreshUpdateControls;
+            _updater.ProgressChanged += RefreshUpdateStatus;
+        }
         _shell = shell;
         Title = "Ink Canvas 设置";
         _notificationTimer = DispatcherQueue.CreateTimer();
@@ -78,7 +83,12 @@ public sealed partial class SettingsWindow : Window
             _services.Modules.Changed -= RefreshExtensionsPage;
             _services.ModuleSettings.Changed -= RefreshModuleSettings;
             _services.ExtensionUpdates.Changed -= RefreshRepositoryUpdates;
-            if (_updater is not null) _updater.StatusChanged -= RefreshUpdateStatus;
+            _services.ExtensionUpdates.ProgressChanged -= RefreshRepositoryProgress;
+            if (_updater is not null)
+            {
+                _updater.StatusChanged -= RefreshUpdateControls;
+                _updater.ProgressChanged -= RefreshUpdateStatus;
+            }
             _notificationTimer.Stop();
             _textCommitTimer.Stop();
             _availabilityTimer.Stop();
@@ -132,13 +142,21 @@ public sealed partial class SettingsWindow : Window
     private void RebuildContent()
     {
         var navigation = _workspace?.NavigationStack ?? new[] { "常规" };
+        string selectedPage = _workspace?.SelectedPage;
         string searchText = _search?.Text ?? "";
         _theme = S.Appearance.Theme;
         WindowChrome.ApplyTheme(this, _theme);
         _searchIndexed = false;
         _searchEntries.Clear();
         _moduleSettingsPages = _services.ModuleSettings.Pages;
-        _workspace = new WindowWorkspace { IsTitleBarAutoPaddingEnabled = false, IsBackNavigationEnabled = true };
+        _workspace = new WindowWorkspace
+        {
+            IsTitleBarAutoPaddingEnabled = false,
+            IsBackNavigationEnabled = true,
+            OpenPaneWidth = 272,
+            ExpandedPaneThreshold = 800,
+            NavigationItemMinHeight = 44,
+        };
         _workspace.Resources["NavigationViewHeaderMargin"] = new Thickness(24, 24, 24, 12);
         _workspace.Resources["NavigationViewContentBackground"] = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
         _workspace.Resources["NavigationViewContentGridBorderBrush"] = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
@@ -173,7 +191,11 @@ public sealed partial class SettingsWindow : Window
         root.Children.Add(_notification);
         WindowFrame.Attach(this, root).UseMica();
         WindowChrome.ApplyTheme(this, _theme);
-        _workspace.RestoreNavigation(navigation.Where(Categories.Contains).ToArray());
+        var availablePages = Categories.ToHashSet(StringComparer.Ordinal);
+        var history = navigation.Where(availablePages.Contains);
+        if (selectedPage is not null && !availablePages.Contains(selectedPage))
+            history = history.Append("模块与插件");
+        _workspace.RestoreNavigation(history.ToArray());
         if (_workspace.SelectedPage is null) _workspace.SelectPage("模块与插件");
     }
 
@@ -262,7 +284,8 @@ public sealed partial class SettingsWindow : Window
             Content = row,
             MinWidth = 0,
             MinHeight = 40,
-            Padding = new Thickness(0),
+            Padding = new Thickness(12, 8, 12, 8),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
             HorizontalContentAlignment = HorizontalAlignment.Center,
             VerticalContentAlignment = VerticalAlignment.Center,
         };
@@ -327,7 +350,7 @@ public sealed partial class SettingsWindow : Window
             case "存储与缓存": BuildStorageSettings(); break;
             case "关于与更新": BuildAboutSettings(); break;
             case "操作指南": BuildGuide(); break;
-            case "快捷键": BuildShortcutGuide(); break;
+            case "快捷键": BuildShortcutSettings(); break;
             case "书写与选择": BuildWritingGuide(); break;
             default:
                 if (_moduleSettingsPages.FirstOrDefault(page => page.Name == category) is { } page)
@@ -344,21 +367,34 @@ public sealed partial class SettingsWindow : Window
         return times;
     }
 
+    private void RefreshUpdateControls()
+    {
+        RefreshUpdateStatus();
+        if (!_closed && !_building && !_committing) RefreshControls();
+    }
+
     private void RefreshUpdateStatus()
     {
         if (_closed) return;
-        if (_updateStatus is not null) _updateStatus.Text = (_updater?.Status ?? "更新服务未启动")
-            + (_updater?.LastCheckUtc is DateTime lastCheck ? "\n上次检查 " + lastCheck.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss") : "");
+        if (_updateStatus is not null)
+        {
+            string text = (_updater?.Status ?? "更新服务未启动")
+                + (_updater?.LastCheckUtc is DateTime lastCheck ? "\n上次检查 " + lastCheck.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss") : "");
+            if (_updateStatus.Text != text) _updateStatus.Text = text;
+        }
         if (_updateCard is null) return;
         var progress = _updater?.Progress;
         bool active = _updater?.IsBusy == true;
         string status = _updater?.Status ?? "更新服务未启动";
         bool canCancel = _updater?.CanCancel == true;
         var extensions = _services.ExtensionUpdates;
-        if (!active && (extensions.IsBusy || extensions.Progress.Stage is Features.Update.UpdateStage.Failed or Features.Update.UpdateStage.Waiting))
+        if (_updater?.IsSyncingExtensions == true && extensions.IsBusy)
+        { progress = extensions.Progress; status = extensions.Status; }
+        else if (!active && (extensions.IsBusy || extensions.Progress.Stage is Features.Update.UpdateStage.Failed or Features.Update.UpdateStage.Waiting))
         { progress = extensions.Progress; active = extensions.IsBusy; status = extensions.Status; canCancel = active && progress.Stage != Features.Update.UpdateStage.Installing; }
-        _updateCard.Visibility = active || progress?.Stage is Features.Update.UpdateStage.Failed or Features.Update.UpdateStage.Waiting
+        var visibility = active || progress?.Stage is Features.Update.UpdateStage.Failed or Features.Update.UpdateStage.Waiting
             ? Visibility.Visible : Visibility.Collapsed;
+        if (_updateCard.Visibility != visibility) _updateCard.Visibility = visibility;
         string details = progress?.Source;
         if (progress?.DownloadedBytes > 0)
             details = string.Join(" · ", new[] { details, FormatBytes(progress.DownloadedBytes)
@@ -367,7 +403,6 @@ public sealed partial class SettingsWindow : Window
         _updateCard.Update(status, details, progress?.Fraction,
             active && progress?.Stage is Features.Update.UpdateStage.Checking or Features.Update.UpdateStage.Downloading
                 or Features.Update.UpdateStage.Verifying or Features.Update.UpdateStage.Preparing, canCancel);
-        if (!_building && !_committing) RefreshControls();
     }
 
     private FrameworkElement PathShortcuts()

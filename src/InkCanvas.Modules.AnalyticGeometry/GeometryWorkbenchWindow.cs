@@ -53,7 +53,6 @@ public sealed partial class GeometryWorkbenchWindow : Window
     private readonly object _previewOwner = new();
     private readonly Grid _root = new() { RowSpacing = 0 };
     private readonly ConstructionKernel _kernel = new();
-    private readonly ConstructionView _view = new();
     private readonly ListView _objects = new() { SelectionMode = ListViewSelectionMode.Single, HorizontalContentAlignment = HorizontalAlignment.Stretch };
     private readonly Dictionary<string, AlgebraRow> _rows = new();
     private Dictionary<string, ConstructionObject> _algebraObjects = new(StringComparer.Ordinal);
@@ -72,6 +71,10 @@ public sealed partial class GeometryWorkbenchWindow : Window
     private Expander _keyboardDock;
     private SegmentedSelector _inputMethod;
     private SegmentedSelector _sidebarTabs;
+    private GeometrySpreadsheetView _spreadsheet;
+    private GeometryProtocolView _protocol;
+    private GeometryProbabilityView _probability;
+    private GeometryFunctionTable _functionTable;
     private Border _sidebarContainer;
     private ColumnDefinition _sidebarColumn;
     private bool _sidebarCollapsed;
@@ -80,7 +83,7 @@ public sealed partial class GeometryWorkbenchWindow : Window
     private readonly CancellationTokenSource _lifetime = new();
     private CancellationTokenSource _calculation;
     private Task _pending = Task.CompletedTask;
-    private bool _closed, _updatingRows, _casBusy, _playing;
+    private bool _closed, _updatingRows, _playing;
     private int _renderedRevision = -1;
     private int _viewDependencyRevision = -1;
     private bool _hasViewDependentObjects;
@@ -106,7 +109,6 @@ public sealed partial class GeometryWorkbenchWindow : Window
         _host = host;
         Handwriting.PickerOwner = () => WinRT.Interop.WindowNative.GetWindowHandle(this);
         _display = display;
-        _view.SetTypography(display.Typography);
         _display.Changed += ApplyDisplaySettings;
         Title = "解析几何 — Ink Canvas";
         _debounce = DispatcherQueue.CreateTimer();
@@ -116,6 +118,10 @@ public sealed partial class GeometryWorkbenchWindow : Window
         _animation = DispatcherQueue.CreateTimer();
         _animation.Interval = TimeSpan.FromMilliseconds(40);
         _animation.Tick += (_, _) => Animate();
+        _casRefresh = DispatcherQueue.CreateTimer();
+        _casRefresh.IsRepeating = false;
+        _casRefresh.Interval = TimeSpan.FromMilliseconds(120);
+        _casRefresh.Tick += (_, _) => _ = RefreshCasWorksheetAsync();
         BuildInterface();
         Content = _root;
         host.ConfigureNormalWindow(this, 1380, 940);
@@ -126,18 +132,8 @@ public sealed partial class GeometryWorkbenchWindow : Window
         Document.Changed += DispatchConstructionChanges;
         Document.UndoPointStored += DispatchUndoPointStored;
         Document.HistoryRestored += DispatchHistoryRestored;
-        _view.GestureStarted += Document.BeginGesture;
-        _view.GestureEnded += EndViewGesture;
-        _view.ViewChanged += Document.SetView;
-        _view.PointMoved += (label, point) => Document.Update(label, item => item with { Definition = Coordinates(point) });
-        _view.Clicked += GraphClicked;
-        _view.GraphicsContextRequested += point => ShowGraphicsContext(point);
         RegisterGeometryShortcuts();
-        _view.ControlChanged += HandleControlChange;
-        _view.ControlClicked += label => DispatchObjectEvent(label, "OnClick");
-        _view.SelectionRequested += SelectAlgebraItem;
-        _view.ObjectEventTriggered += DispatchObjectEvent;
-        _view.ClientEventTriggered += (label, name, fields) => DispatchEvent(label, name, fields: fields);
+        ConnectGraphics(_primaryView);
         _objects.ItemTemplate = (DataTemplate)XamlReader.Load("""
             <DataTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation">
                 <ContentControl HorizontalContentAlignment="Stretch" />
@@ -154,7 +150,9 @@ public sealed partial class GeometryWorkbenchWindow : Window
 
     private void ApplyDisplaySettings()
     {
-        _view.SetTypography(_display.Typography);
+        _primaryView.SetTypography(_display.Typography);
+        _secondaryView?.SetTypography(_display.Typography);
+        _spatialView?.SetTypography(_display.Typography);
         PreviewCanvas();
     }
 
@@ -173,7 +171,18 @@ public sealed partial class GeometryWorkbenchWindow : Window
 
         var leftActions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
         _mode.SelectedIndex = 0;
-        _mode.SelectionChanged += () => { if (!_syncingView) Document.SetView(Document.State with { ThreeDimensional = _mode.SelectedIndex == 1 }); };
+        _mode.SelectionChanged += () =>
+        {
+            if (_syncingView) return;
+            bool spatial = _mode.SelectedIndex == 1;
+            if (Document.State.SpatialGraphics?.Bounds.Open == true)
+            {
+                ActivateGraphics(spatial ? _spatialView : _primaryView);
+                return;
+            }
+            ActivateGraphics(_primaryView);
+            Document.SetView(Document.State with { ThreeDimensional = spatial });
+        };
         leftActions.Children.Add(_mode);
         leftActions.Children.Add(HeaderIconButton(Glyphs.Undo, "撤销", () => { StopAnimation(); Document.Undo(); }));
         leftActions.Children.Add(HeaderIconButton(Glyphs.Redo, "重做", () => { StopAnimation(); Document.Redo(); }));
@@ -181,6 +190,7 @@ public sealed partial class GeometryWorkbenchWindow : Window
 
         var fileButton = new Button { Content = "文件 ▾", MinHeight = 36, Padding = new Thickness(10, 4, 10, 4) };
         var fileMenu = new MenuFlyout();
+        fileMenu.Opening += (_, _) => DispatchEvent("", "OnOpenMenu", "file");
         void AddMenuItem(string text, Action action)
         {
             var item = new MenuFlyoutItem { Text = text };
@@ -189,7 +199,8 @@ public sealed partial class GeometryWorkbenchWindow : Window
         }
         AddMenuItem("新建构造", NewConstruction);
         AddMenuItem("打开 (.icgeo / .ggb)…", () => RunFileAction(OpenAsync));
-        AddMenuItem("保存 (.icgeo)…", () => RunFileAction(SaveAsync));
+        AddMenuItem("保存 (.icgeo / .ggb)…", () => RunFileAction(SaveAsync));
+        AddMenuItem("插入图片…", () => RunFileAction(InsertConstructionImageAsync));
         fileMenu.Items.Add(new MenuFlyoutSeparator());
         var exportSub = new MenuFlyoutSubItem { Text = "导出" };
         foreach (string format in new[] { "SVG", "PNG", "PDF", "TikZ", "PSTricks", "STL" })
@@ -208,6 +219,7 @@ public sealed partial class GeometryWorkbenchWindow : Window
         AddMenuItem("使用当前画布 / 所选构造", CaptureTarget);
         fileButton.Flyout = fileMenu;
         leftActions.Children.Add(fileButton);
+        leftActions.Children.Add(BuildPerspectiveMenu());
 
         var examplesButton = new Button { Content = "指令与示例", MinHeight = 36, Padding = new Thickness(10, 4, 10, 4) };
         examplesButton.Click += (_, _) => ShowCommandHelp(examplesButton);
@@ -229,10 +241,6 @@ public sealed partial class GeometryWorkbenchWindow : Window
 
         // --- Row 1: GeoGebra Split Workspace (Left Rail + Sidebar + Full-Bleed Graphics View) ---
         var workspace = new Grid { ColumnSpacing = 0 };
-        workspace.ColumnDefinitions.Add(new() { Width = GridLength.Auto }); // Col 0: GeoGebra Vertical Nav Rail
-        _sidebarColumn = new ColumnDefinition { Width = new GridLength(392) };
-        workspace.ColumnDefinitions.Add(_sidebarColumn); // Col 1: Collapsible Algebra/Tools/Inspector/CAS Sidebar
-        workspace.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) }); // Col 2: Graphics Canvas
         Grid.SetRow(workspace, 1);
         _root.Children.Add(workspace);
 
@@ -243,14 +251,18 @@ public sealed partial class GeometryWorkbenchWindow : Window
         rail.RowDefinitions.Add(new() { Height = GridLength.Auto });
 
         var railStack = new StackPanel { Spacing = 4 };
-        var railButtons = new TouchIconButton[4];
         var railDefs = new[]
         {
             (Glyphs.Calculator, "代数"),
             (Glyphs.ShapesWpf, "工具"),
             (Glyphs.Settings, "属性"),
             (Glyphs.Tools, "CAS"),
+            (Glyphs.Calculator, "表格"),
+            (Glyphs.Tools, "步骤"),
+            (Glyphs.Calculator, "概率"),
+            (Glyphs.Calculator, "函数表"),
         };
+        var railButtons = new TouchIconButton[railDefs.Length];
         for (int i = 0; i < railDefs.Length; i++)
         {
             var btn = new TouchIconButton
@@ -266,7 +278,7 @@ public sealed partial class GeometryWorkbenchWindow : Window
             railButtons[i] = btn;
             railStack.Children.Add(btn);
         }
-        rail.Children.Add(railStack);
+        rail.Children.Add(new ScrollViewer { Content = railStack, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden });
 
         var collapseBtn = new TouchIconButton
         {
@@ -276,12 +288,8 @@ public sealed partial class GeometryWorkbenchWindow : Window
             MinHeight = 44,
             HorizontalAlignment = HorizontalAlignment.Center,
         };
-        ToolTipService.SetToolTip(collapseBtn, "折叠 / 展开左侧栏");
-        collapseBtn.Click += (_, _) =>
-        {
-            ToggleSidebar();
-            collapseBtn.Glyph = _sidebarCollapsed ? Glyphs.ChevronRight : Glyphs.ChevronLeft;
-        };
+        ToolTipService.SetToolTip(collapseBtn, "折叠 / 展开侧栏");
+        collapseBtn.Click += (_, _) => ToggleSidebar();
         Grid.SetRow(collapseBtn, 2);
         rail.Children.Add(collapseBtn);
         workspace.Children.Add(rail);
@@ -294,21 +302,23 @@ public sealed partial class GeometryWorkbenchWindow : Window
 
         // Keep SegmentedSelector with Algebraic(0), Properties(1), CAS(2), Tools(3) or map rail cleanly!
         // Note: WorkbenchDiagnostics uses SegmentedSelector.First() with index 2 = CAS, index 0 = Algebra.
-        _sidebarTabs = new SegmentedSelector(new[] { "代数", "属性", "CAS", "工具" }) { Height = 36 };
+        _sidebarTabs = new SegmentedSelector(new[] { "代数", "属性", "CAS", "工具", "表格", "步骤", "概率", "函数表" }, columns: 4);
         AutomationProperties.SetName(_sidebarTabs, "工作区视图切换");
         sidebarGrid.Children.Add(_sidebarTabs);
 
         var toolsPanel = BuildToolsPanel();
         var propertyScroll = new ScrollViewer { Content = _properties, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
-        var casScroll = new ScrollViewer { Content = _casHistory, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
-        foreach (var element in new FrameworkElement[] { _objects, propertyScroll, casScroll, toolsPanel })
+        var casScroll = BuildCasPanel();
+        for (int index = 0; index < _analysisSlots.Length; index++) _analysisSlots[index] = new Border();
+        FrameworkElement[] sidebarViews = [_objects, propertyScroll, casScroll, toolsPanel, .._analysisSlots];
+        foreach (var element in sidebarViews)
         {
             Grid.SetRow(element, 1);
             sidebarGrid.Children.Add(element);
         }
 
         // Map rail buttons (0=Algebra, 1=Tools->3, 2=Properties->1, 3=CAS->2)
-        int[] railToTab = { 0, 3, 1, 2 };
+        int[] railToTab = { 0, 3, 1, 2, 4, 5, 6, 7 };
         for (int r = 0; r < railButtons.Length; r++)
         {
             int mapped = railToTab[r];
@@ -320,14 +330,18 @@ public sealed partial class GeometryWorkbenchWindow : Window
             _objects.Visibility = idx == 0 ? Visibility.Visible : Visibility.Collapsed;
             propertyScroll.Visibility = idx == 1 ? Visibility.Visible : Visibility.Collapsed;
             casScroll.Visibility = idx == 2 ? Visibility.Visible : Visibility.Collapsed;
+            if (idx == 2) ScheduleCasRefresh();
             toolsPanel.Visibility = idx == 3 ? Visibility.Visible : Visibility.Collapsed;
+            UpdateAnalysisPanels();
             for (int r = 0; r < railButtons.Length; r++) railButtons[r].IsSelected = railToTab[r] == idx;
             if (idx == 0) DispatchObjectEvent("", "OnAlgebraPanelSelected");
             if (idx == 3) DispatchObjectEvent("", "OnToolsPanelSelected");
+            if (idx == 7) DispatchObjectEvent("", "OnTablePanelSelected");
+            DispatchObjectEvent("", "OnPerspectiveChange");
         };
         _sidebarTabs.SelectedIndex = 0;
         _properties.Children.Add(new TextBlock { Text = "在画布或代数列表中选择一个对象以编辑定义、颜色、线宽与参数。", TextWrapping = TextWrapping.Wrap, Opacity = 0.72 });
-        _casHistory.Children.Add(new TextBlock { Text = "支持精确化简、展开、因式分解、解方程、微积分、矩阵和复数计算。输入后点击“CAS 计算”。", TextWrapping = TextWrapping.Wrap, Opacity = 0.72 });
+        ShowEmptyCasWorksheet();
 
         var entryCard = BuildFormulaEntryCard();
         Grid.SetRow(entryCard, 2);
@@ -339,19 +353,11 @@ public sealed partial class GeometryWorkbenchWindow : Window
             BorderThickness = new Thickness(1, 0, 1, 0),
             BorderBrush = new SolidColorBrush(Color.FromArgb(30, 128, 128, 128)),
         };
-        Grid.SetColumn(_sidebarContainer, 1);
         workspace.Children.Add(_sidebarContainer);
 
         // Col 2: Full-Bleed GeoGebra Graphics Canvas + Floating Overlays
         var canvasHost = new Grid { Margin = new Thickness(6, 4, 10, 6) };
-        var frame = new Border
-        {
-            Child = _view,
-            CornerRadius = new CornerRadius(10),
-            BorderThickness = new Thickness(1),
-            BorderBrush = new SolidColorBrush(Color.FromArgb(44, 100, 116, 139)),
-        };
-        canvasHost.Children.Add(frame);
+        BuildGraphicsHost(canvasHost);
 
         // Floating Bottom-Center Active Tool Banner (GeoGebra style)
         _toolBannerText = new TextBlock { FontSize = 13, MaxWidth = 440, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center, Foreground = new SolidColorBrush(Microsoft.UI.Colors.White) };
@@ -399,8 +405,9 @@ public sealed partial class GeometryWorkbenchWindow : Window
         var viewControls = BuildFloatingViewControls();
         canvasHost.Children.Add(viewControls);
 
-        Grid.SetColumn(canvasHost, 2);
-        workspace.Children.Add(canvasHost);
+        var graphicsAndAnalysis = BuildAnalysisDock(canvasHost);
+        workspace.Children.Add(graphicsAndAnalysis);
+        BuildSidebarLayout(workspace, rail, collapseBtn, graphicsAndAnalysis);
 
         var inputPanel = new Grid { Padding = new Thickness(0, 4, 0, 0) };
         _inputMethod = new SegmentedSelector(new[] { "数学键盘", "手写公式画板" }) { Width = 248, HorizontalAlignment = HorizontalAlignment.Left };
@@ -459,10 +466,15 @@ public sealed partial class GeometryWorkbenchWindow : Window
         DeferredLayout.Observe(_root, () =>
         {
             if (_closed) return;
-            if (!_sidebarCollapsed)
-                _sidebarColumn.Width = new GridLength(Math.Clamp(_root.ActualWidth * 0.30, 300, 420));
+            SyncSidebarLayout();
             inputPanel.MaxHeight = Math.Clamp(_root.ActualHeight * 0.48, 200, 390);
         });
+    }
+
+    private void ShowSidebarView(int index)
+    {
+        if (_sidebarCollapsed) ToggleSidebar();
+        _sidebarTabs.SelectedIndex = index;
     }
 
     private FrameworkElement BuildFormulaEntryCard()
@@ -497,8 +509,13 @@ public sealed partial class GeometryWorkbenchWindow : Window
         cardStack.Children.Add(entryHeader);
 
         _focused = _input;
-        _input.GotFocus += (_, _) => _focused = _input;
-        _input.Submitted += ExecuteInput;
+        BindEditorEvents(_input, "");
+        BindCommandCompletion();
+        _input.Submitted += () =>
+        {
+            if (_sidebarTabs.SelectedIndex == 2 && !_sidebarCollapsed) _ = CalculateCasAsync();
+            else ExecuteInput();
+        };
         cardStack.Children.Add(_input);
 
         // Action buttons row
@@ -569,27 +586,67 @@ public sealed partial class GeometryWorkbenchWindow : Window
         ToolTipService.SetToolTip(settingsBtn, "视图与网格选项");
         AutomationProperties.SetName(settingsBtn, "视图与网格选项");
         var viewMenu = new MenuFlyout();
+        viewMenu.Opening += (_, _) => DispatchEvent("", "OnOpenMenu", "view");
         void ViewOption(string label, Func<ConstructionSnapshot, ConstructionSnapshot> update)
         {
             var item = new MenuFlyoutItem { Text = label };
-            item.Click += (_, _) => Document.SetView(update(Document.State));
+            item.Click += (_, _) => SaveGraphics(update(ActiveGraphics));
             viewMenu.Items.Add(item);
         }
         ViewOption("显示 / 隐藏网格", state => state with { Grid = !state.Grid });
         ViewOption("显示 / 隐藏坐标轴", state => state with { Axes = !state.Axes });
         ViewOption("极坐标 / 直角坐标网格", state => state with { PolarGrid = !state.PolarGrid });
+        var pointCapture = new MenuFlyoutSubItem { Text = "点捕捉" };
+        foreach (var (method, text) in new[] { (GeometryPointCapture.Automatic, "自动"), (GeometryPointCapture.NearGrid, "接近时吸附"),
+            (GeometryPointCapture.FixedToGrid, "固定到网格"), (GeometryPointCapture.Off, "关闭") })
+        {
+            var item = new RadioMenuFlyoutItem { Text = text, GroupName = "geometry-point-capture" };
+            viewMenu.Opening += (_, _) => item.IsChecked = ActiveGraphics.PointCapture == method;
+            item.Click += (_, _) => SaveGraphics(ActiveGraphics with { PointCapture = method });
+            pointCapture.Items.Add(item);
+        }
+        viewMenu.Items.Add(pointCapture);
+        var secondary = new ToggleMenuFlyoutItem { Text = "第二图形视图" };
+        viewMenu.Opening += (_, _) => secondary.IsChecked = Document.State.SecondaryGraphics?.Open == true;
+        secondary.Click += (_, _) => SetSecondaryGraphicsOpen(secondary.IsChecked);
+        viewMenu.Items.Add(secondary);
+        var spatial = new ToggleMenuFlyoutItem { Text = "独立三维图形视图" };
+        viewMenu.Opening += (_, _) => spatial.IsChecked = Document.State.SpatialGraphics?.Bounds.Open == true;
+        spatial.Click += (_, _) => SetSpatialGraphicsOpen(spatial.IsChecked);
+        viewMenu.Items.Add(spatial);
+        var layoutMenu = new MenuFlyoutSubItem { Text = "图形视图排列" };
+        foreach (var (layout, text) in new[] { (GeometryGraphicsLayout.Automatic, "自动"), (GeometryGraphicsLayout.SideBySide, "左右并排"),
+            (GeometryGraphicsLayout.Stacked, "上下排列") })
+        {
+            var item = new RadioMenuFlyoutItem { Text = text, GroupName = "geometry-graphics-layout" };
+            viewMenu.Opening += (_, _) => item.IsChecked = Document.State.GraphicsLayout == layout;
+            item.Click += (_, _) => SetGraphicsLayout(layout);
+            layoutMenu.Items.Add(item);
+        }
+        viewMenu.Items.Add(layoutMenu);
+        var sidebarRight = new ToggleMenuFlyoutItem { Text = "侧栏放在右侧" };
+        viewMenu.Opening += (_, _) => sidebarRight.IsChecked = Document.State.SidebarOnRight;
+        sidebarRight.Click += (_, _) => SetSidebarLayout(sidebarRight.IsChecked, Document.State.SidebarWidth);
+        viewMenu.Items.Add(sidebarRight);
+        AddAnalysisDockMenu(viewMenu);
         viewMenu.Items.Add(new MenuFlyoutSeparator());
-        ViewOption("透视 / 正交投影", state => state with { Perspective = !state.Perspective, Oblique = false, Anaglyph = false });
-        ViewOption("倾斜投影", state => state with { Oblique = !state.Oblique, Perspective = false, Anaglyph = false });
+        var perspective = new MenuFlyoutItem { Text = "透视 / 正交投影" };
+        perspective.Click += (_, _) => UpdateSpatialGraphics(state => state with { Perspective = !state.Perspective, Oblique = false, Anaglyph = false });
+        viewMenu.Items.Add(perspective);
+        var oblique = new MenuFlyoutItem { Text = "倾斜投影" };
+        oblique.Click += (_, _) => UpdateSpatialGraphics(state => state with { Oblique = !state.Oblique, Perspective = false, Anaglyph = false });
+        viewMenu.Items.Add(oblique);
         void StereoOption(string label, bool blue)
         {
             var stereo = new ToggleMenuFlyoutItem { Text = label };
-            viewMenu.Opening += (_, _) => stereo.IsChecked = Document.State.ThreeDimensional && Document.State.Anaglyph
-                && Document.State.AnaglyphBlue == blue;
-            stereo.Click += (_, _) => Document.SetView(Document.State with
+            viewMenu.Opening += (_, _) =>
             {
-                ThreeDimensional = true, Anaglyph = stereo.IsChecked, AnaglyphBlue = blue, Perspective = true, Oblique = false,
-            });
+                var state = Document.State;
+                var view = state.SpatialGraphics is { Bounds.Open: true } viewport ? viewport.ApplyTo(state) : state;
+                stereo.IsChecked = view.ThreeDimensional && view.Anaglyph && view.AnaglyphBlue == blue;
+            };
+            stereo.Click += (_, _) => UpdateSpatialGraphics(state => state with
+                { Anaglyph = stereo.IsChecked, AnaglyphBlue = blue, Perspective = true, Oblique = false }, openLegacyView: true);
             viewMenu.Items.Add(stereo);
         }
         StereoOption("红青立体", false);
@@ -598,8 +655,7 @@ public sealed partial class GeometryWorkbenchWindow : Window
         void Direction(string name, double yaw, double pitch)
         {
             var item = new MenuFlyoutItem { Text = name };
-            item.Click += (_, _) => Document.SetView(Document.State with
-                { ThreeDimensional = true, Yaw = yaw, Pitch = pitch, Oblique = false });
+            item.Click += (_, _) => UpdateSpatialGraphics(state => state with { Yaw = yaw, Pitch = pitch, Oblique = false }, openLegacyView: true);
             spatialView.Items.Add(item);
         }
         Direction("斜视", -.6, .65);
@@ -612,17 +668,17 @@ public sealed partial class GeometryWorkbenchWindow : Window
         void Plane(string name, GeometryWorkPlane plane, double yaw, double pitch)
         {
             var item = new RadioMenuFlyoutItem { Text = name, GroupName = "geometry-work-plane" };
-            viewMenu.Opening += (_, _) => item.IsChecked = Document.State.WorkPlane == plane;
+            viewMenu.Opening += (_, _) => item.IsChecked = ActiveGraphics.WorkPlane == plane;
             item.Click += (_, _) =>
             {
-                var state = Document.State with { WorkPlane = plane,
-                    WorkPlaneOffset = Document.State.WorkPlane == plane ? Document.State.WorkPlaneOffset : 0 };
+                var previous = ActiveGraphics;
+                var state = previous with { WorkPlane = plane, WorkPlaneOffset = previous.WorkPlane == plane ? previous.WorkPlaneOffset : 0 };
                 var projection = new GeometryProjection(state, Math.Max(1, _view.ActualWidth), Math.Max(1, _view.ActualHeight));
                 var center = new Vector2((float)_view.ActualWidth / 2, (float)_view.ActualHeight / 2);
                 var normal = ConstructionView.NormalTo(plane);
                 if (!projection.TryUnprojectOnPlane(center, normal * state.WorkPlaneOffset, normal, out _))
                     state = state with { Yaw = yaw, Pitch = pitch, Oblique = false };
-                Document.SetView(state);
+                SaveGraphics(state);
                 RefreshToolBanner();
             };
             workPlane.Items.Add(item);
@@ -636,7 +692,11 @@ public sealed partial class GeometryWorkbenchWindow : Window
         viewMenu.Items.Add(workPlane);
         var dragZ = new ToggleMenuFlyoutItem { Text = "沿工作平面法向拖点" };
         dragZ.Click += (_, _) => _view.MoveAlongZAxis = dragZ.IsChecked;
-        viewMenu.Opening += (_, _) => workPlane.IsEnabled = dragZ.IsEnabled = Document.State.ThreeDimensional;
+        viewMenu.Opening += (_, _) =>
+        {
+            workPlane.IsEnabled = dragZ.IsEnabled = ActiveGraphics.ThreeDimensional;
+            dragZ.IsChecked = _view.MoveAlongZAxis;
+        };
         viewMenu.Items.Add(dragZ);
         viewMenu.Items.Add(new MenuFlyoutSeparator());
         var pluginSettings = new MenuFlyoutItem { Text = "解析几何插件设置" };
@@ -650,14 +710,15 @@ public sealed partial class GeometryWorkbenchWindow : Window
 
     private async Task SetWorkPlaneOffsetAsync()
     {
-        var box = new NumberBox { Header = "偏移量", Value = Document.State.WorkPlaneOffset, Minimum = -1e6, Maximum = 1e6,
+        var graphics = _view;
+        var box = new NumberBox { Header = "偏移量", Value = ActiveGraphics.WorkPlaneOffset, Minimum = -1e6, Maximum = 1e6,
             MinWidth = 240, ValidationMode = NumberBoxValidationMode.Disabled };
         var dialog = new ContentDialog { XamlRoot = _root.XamlRoot, Title = "设置工作平面偏移", Content = box,
             PrimaryButtonText = "应用", CloseButtonText = "取消", DefaultButton = ContentDialogButton.Primary };
         dialog.PrimaryButtonClick += (_, args) => args.Cancel = !double.IsFinite(box.Value) || Math.Abs(box.Value) > 1e6;
-        if (await dialog.ShowAsync() == ContentDialogResult.Primary && !_closed)
+        if (await dialog.ShowAsync() == ContentDialogResult.Primary && !_closed && ReferenceEquals(graphics, _view))
         {
-            Document.SetView(Document.State with { WorkPlaneOffset = box.Value });
+            SaveGraphics(ActiveGraphics with { WorkPlaneOffset = box.Value });
             RefreshToolBanner();
         }
     }
@@ -681,8 +742,10 @@ public sealed partial class GeometryWorkbenchWindow : Window
     private void ToggleSidebar()
     {
         _sidebarCollapsed = !_sidebarCollapsed;
+        if (!_sidebarCollapsed && _sidebarTabs.SelectedIndex == 2) ScheduleCasRefresh();
+        UpdateAnalysisPanels();
         _sidebarContainer.Visibility = _sidebarCollapsed ? Visibility.Collapsed : Visibility.Visible;
-        _sidebarColumn.Width = _sidebarCollapsed ? new GridLength(0) : new GridLength(Math.Clamp(_root.ActualWidth * 0.30, 300, 420));
+        SyncSidebarLayout();
         DispatchObjectEvent("", _sidebarCollapsed ? "OnSidePanelClosed" : "OnSidePanelOpened");
     }
 
@@ -705,7 +768,7 @@ public sealed partial class GeometryWorkbenchWindow : Window
     public string Execute(string input)
     {
         if (!MathSyntax.Call(input, out string command, out _) || !command.Equals("SetEvent", StringComparison.OrdinalIgnoreCase))
-            return Document.Execute(input);
+            return ExecuteInGraphics(input);
         Document.RunScript(input);
         return "";
     }
@@ -728,10 +791,8 @@ public sealed partial class GeometryWorkbenchWindow : Window
     private void QueueCalculation()
     {
         if (_closed) return;
-        _syncingView = true;
-        _mode.SelectedIndex = Document.State.ThreeDimensional ? 1 : 0;
-        _syncingView = false;
-        UpdateSpatialTools();
+        SyncGraphicsLayout();
+        SyncGraphicsTools();
         _insert.IsEnabled = false;
         if (Document.IsGestureActive)
         {
@@ -764,10 +825,8 @@ public sealed partial class GeometryWorkbenchWindow : Window
     private void ViewChanged()
     {
         if (_closed) return;
-        _syncingView = true;
-        _mode.SelectedIndex = Document.State.ThreeDimensional ? 1 : 0;
-        _syncingView = false;
-        UpdateSpatialTools();
+        SyncGraphicsLayout();
+        SyncGraphicsTools();
         if (Document.IsGestureActive) _viewChangedDuringGesture = true;
         else DispatchClientViewChanged();
         if (Evaluation is null) return;
@@ -835,7 +894,7 @@ public sealed partial class GeometryWorkbenchWindow : Window
         int revision = Document.EvaluationRevision;
         bool interactive = Document.IsGestureActive;
         _interactiveCalculationQueued = false;
-        var snapshot = Document.State;
+        var snapshot = SamplingGraphics(Document.State);
         var previous = _worker;
         try
         {
@@ -849,8 +908,9 @@ public sealed partial class GeometryWorkbenchWindow : Window
             var result = await operation;
             if (_closed || cancellation.IsCancellationRequested) return;
             var state = Document.State;
-            bool sameRange = snapshot.XMin == state.XMin && snapshot.XMax == state.XMax
-                && snapshot.YMin == state.YMin && snapshot.YMax == state.YMax;
+            var sampling = SamplingGraphics(state);
+            bool sameRange = snapshot.XMin == sampling.XMin && snapshot.XMax == sampling.XMax
+                && snapshot.YMin == sampling.YMin && snapshot.YMax == sampling.YMax;
             bool current = revision == Document.EvaluationRevision && (sameRange || !HasViewDependentObjects());
             if (!current && !(interactive && Document.IsGestureActive && _interactiveCalculationQueued
                 && state.Objects.Count == result.Values.Count
@@ -863,6 +923,7 @@ public sealed partial class GeometryWorkbenchWindow : Window
             SetStatus($"{snapshot.Objects.Count} 个对象 · 重算 {result.EvaluatedObjects} 个 · {result.Elapsed.TotalMilliseconds:F0} ms" + (errors > 0 ? $" · {errors} 个定义需修改" : ""));
             if (!interactive)
             {
+                ScheduleCasRefresh();
                 var previousEvaluation = _settledEvaluation;
                 bool runScripts = previousEvaluation is not null && revision != _settledRevision && revision != _suppressScriptsRevision;
                 _settledEvaluation = result;
@@ -904,13 +965,18 @@ public sealed partial class GeometryWorkbenchWindow : Window
     {
         if (Evaluation is null) return;
         var state = Document.State;
-        if (_protocolStep < state.Objects.Count)
-            state = state with { Objects = state.Objects.Select((item, index) => item with { Visible = item.Visible && index < _protocolStep }).ToList() };
-        _view.SetConstruction(state, Evaluation);
+        _primaryView.SetConstruction(state, Evaluation, _protocolStep);
+        if (state.SecondaryGraphics is { Open: true } second && _secondaryView is not null)
+        {
+            _secondaryView.SetConstruction(second.ApplyTo(state), Evaluation, _protocolStep);
+        }
+        if (state.SpatialGraphics is { Bounds.Open: true } spatial && _spatialView is not null)
+            _spatialView.SetConstruction(spatial.ApplyTo(state), Evaluation, _protocolStep);
     }
 
     private void RefreshObjects()
     {
+        RefreshAnalysisData();
         _updatingRows = true;
         bool themeChanged = _rowsTheme != _root.ActualTheme;
         _rowsTheme = _root.ActualTheme;
@@ -1161,14 +1227,24 @@ public sealed partial class GeometryWorkbenchWindow : Window
             _selectedObjectLabel = label;
             if (label is not null) DispatchObjectEvent(label, "OnSelect");
         }
-        _view.SelectedLabel = label; _view.InvalidateOverlay();
+        _primaryView.SelectedLabel = label; _primaryView.InvalidateOverlay();
+        if (_secondaryView is not null)
+        {
+            _secondaryView.SelectedLabel = label;
+            _secondaryView.InvalidateOverlay();
+        }
+        if (_spatialView is not null)
+        {
+            _spatialView.SelectedLabel = label;
+            _spatialView.InvalidateOverlay();
+        }
         _focused = _input;
         _properties.Children.Clear();
         var item = Document.State.Objects.FirstOrDefault(item => item.Label == label);
         if (item is null) return;
         _properties.Children.Add(new TextBlock { Text = label, FontSize = 22, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
         var definition = new MathFormulaEditor("对象定义", "对象定义") { Text = item.Definition };
-        definition.GotFocus += (_, _) => _focused = definition;
+        BindEditorEvents(definition, label);
         _properties.Children.Add(definition);
         var apply = new Button { Content = "应用定义", MinHeight = 40 };
         definition.Submitted += () => Guard(() => Document.Update(label, current => current with { Definition = definition.Text }));
@@ -1185,6 +1261,8 @@ public sealed partial class GeometryWorkbenchWindow : Window
         Check("固定对象", item.Fixed, (current, value) => current with { Fixed = value });
         Check("显示标签", item.ShowLabel, (current, value) => current with { ShowLabel = value });
         Check("跟踪点轨迹", item.Trace, (current, value) => current with { Trace = value });
+        Check("显示在图形 1", !item.HideInPrimaryGraphics, (current, value) => current with { HideInPrimaryGraphics = !value });
+        Check("显示在图形 2", item.ShowInSecondaryGraphics, (current, value) => current with { ShowInSecondaryGraphics = value });
 
         if (!item.Fixed && Evaluation?.Values.TryGetValue(label, out var selectedValue) == true
             && selectedValue.Kind == GeometryKind.Point)
@@ -1239,6 +1317,7 @@ public sealed partial class GeometryWorkbenchWindow : Window
         _properties.Children.Add(colors);
         AddPropertySlider("线宽", .5, 8, .5, item.LineWidth, value => Document.Update(label, current => current with { LineWidth = value }));
         AddPropertySlider("填充不透明度", 0, 1, .05, item.Opacity, value => Document.Update(label, current => current with { Opacity = value }));
+        AddObjectStyleProperties(item);
 
         if (Evaluation?.Values.TryGetValue(label, out var evaluated) == true && evaluated.Kind == GeometryKind.Scalar
             && double.TryParse(item.Definition, NumberStyles.Float, CultureInfo.InvariantCulture, out _))
@@ -1334,8 +1413,13 @@ public sealed partial class GeometryWorkbenchWindow : Window
         var previous = _observedConstruction;
         var current = Document.State;
         _observedConstruction = current;
-        _view.TrackClientPointer = current.AppletListeners.Any(listener => listener.EventName == "OnClient")
+        if (!ReferenceEquals(previous?.CasRows, current.CasRows)
+            || !ReferenceEquals(previous?.Objects, current.Objects) && current.CasRows.Any(row => row.SharedObjectId.HasValue))
+            ScheduleCasRefresh();
+        _primaryView.TrackClientPointer = current.AppletListeners.Any(listener => listener.EventName == "OnClient")
             || current.EventScripts.ContainsKey("onclient") || current.EventScripts.ContainsKey("onmousedown");
+        if (_secondaryView is not null) _secondaryView.TrackClientPointer = _primaryView.TrackClientPointer;
+        if (_spatialView is not null) _spatialView.TrackClientPointer = _primaryView.TrackClientPointer;
         if (previous is null || _committingEventScript
             || previous.EventScripts.Count + current.EventScripts.Count + previous.AppletListeners.Count + current.AppletListeners.Count == 0)
             return;
@@ -1349,6 +1433,10 @@ public sealed partial class GeometryWorkbenchWindow : Window
             foreach (var tool in previous.Tools)
                 if (!newNames.Contains(tool.Name)) AddEventScripts(scripts, current, "OnRemoveMacro", "", argument: tool.Name);
         }
+        if (previous.ThreeDimensional != current.ThreeDimensional
+            || (previous.SecondaryGraphics?.Open == true) != (current.SecondaryGraphics?.Open == true)
+            || (previous.SpatialGraphics?.Bounds.Open == true) != (current.SpatialGraphics?.Bounds.Open == true))
+            AddEventScripts(scripts, current, "OnPerspectiveChange", "");
         if (ReferenceEquals(previous.Objects, current.Objects)) { RunEventScripts(scripts); return; }
         if (current.Objects.Count == 0 && previous.Objects.Count > 0)
             AddEventScripts(scripts, previous, "OnClear", "");
@@ -1359,6 +1447,10 @@ public sealed partial class GeometryWorkbenchWindow : Window
             var currentIds = current.Objects.Select(item => item.Id).ToHashSet();
             var removed = previous.Objects.Where(item => !currentLabels.Contains(item.Label))
                 .GroupBy(item => item.Id).ToDictionary(group => group.Key, group => group.First().Label);
+            var deletedLabels = removed.Where(item => !currentIds.Contains(item.Key)).Select(item => item.Value).ToArray();
+            if (deletedLabels.Length > 1)
+                AddEventScripts(scripts, current, "OnDeleteGeos", "", argument: System.Text.Json.JsonSerializer.Serialize(deletedLabels));
+            bool renamed = false;
             foreach (var item in previous.Objects)
                 if (!currentLabels.Contains(item.Label) && !currentIds.Contains(item.Id))
                     AddEventScripts(scripts, previous, "OnRemove", item.Label);
@@ -1368,19 +1460,34 @@ public sealed partial class GeometryWorkbenchWindow : Window
                 {
                     if (item.Color != oldObject.Color || item.LineWidth != oldObject.LineWidth || item.Opacity != oldObject.Opacity
                         || item.Visible != oldObject.Visible || item.ShowLabel != oldObject.ShowLabel
-                        || item.Fixed != oldObject.Fixed || item.Trace != oldObject.Trace)
+                        || item.LineStyle != oldObject.LineStyle || item.PointStyle != oldObject.PointStyle || item.PointSize != oldObject.PointSize
+                        || item.LabelMode != oldObject.LabelMode || item.Caption != oldObject.Caption
+                        || item.Fixed != oldObject.Fixed || item.Trace != oldObject.Trace
+                        || item.HideInPrimaryGraphics != oldObject.HideInPrimaryGraphics || item.ShowInSecondaryGraphics != oldObject.ShowInSecondaryGraphics
+                        || item.HideInSpatialGraphics != oldObject.HideInSpatialGraphics)
                         AddEventScripts(scripts, current, "OnUpdateStyle", item.Label);
                     continue;
                 }
                 if (removed.TryGetValue(item.Id, out string oldLabel))
+                {
+                    renamed = true;
                     AddEventScripts(scripts, current, "OnRename", item.Label, previousTarget: oldLabel);
+                }
                 else AddEventScripts(scripts, current, "OnAdd", item.Label);
             }
+            if (renamed) AddEventScripts(scripts, current, "OnRenameComplete", "");
         }
         RunEventScripts(scripts);
     }
 
     private void DispatchUndoPointStored() => DispatchObjectEvent("", "OnStoreUndo");
+
+    private void BindEditorEvents(MathFormulaEditor editor, string label)
+    {
+        editor.GotFocus += (_, _) => { _focused = editor; DispatchEvent(label, "OnEditorStart"); };
+        editor.LostFocus += (_, _) => DispatchEvent(label, "OnEditorStop");
+        editor.CharacterReceived += (_, _) => DispatchEvent(label, "OnEditorKeyTyped");
+    }
     private void DispatchHistoryRestored(string eventName)
     {
         ClearToolSelection();
@@ -1388,7 +1495,7 @@ public sealed partial class GeometryWorkbenchWindow : Window
     }
     private void DispatchClientViewChanged()
     {
-        var state = Document.State;
+        var state = ActiveGraphics;
         if (!state.AppletListeners.Any(listener => listener.EventName == "OnClient"))
         {
             DispatchObjectEvent("", "OnViewChanged");
@@ -1402,7 +1509,7 @@ public sealed partial class GeometryWorkbenchWindow : Window
             ["xZero"] = origin.X,
             ["yZero"] = origin.Y,
             ["yscale"] = projection.Scale,
-            ["viewNo"] = state.ThreeDimensional ? 512 : 1,
+            ["viewNo"] = _secondaryActive ? 2 : state.ThreeDimensional ? 512 : 1,
         };
         if (state.ThreeDimensional)
         {
@@ -1444,56 +1551,6 @@ public sealed partial class GeometryWorkbenchWindow : Window
         slider.AddHandler(UIElement.PointerReleasedEvent, new PointerEventHandler((_, _) => EndViewGesture()), true);
         slider.AddHandler(UIElement.PointerCaptureLostEvent, new PointerEventHandler((_, _) => EndViewGesture()), true);
         _properties.Children.Add(slider);
-    }
-
-    public async Task CalculateCasAsync()
-    {
-        if (_casBusy || string.IsNullOrWhiteSpace(_input.Text)) return;
-        _casBusy = true;
-        string input = _input.Text;
-        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
-        cancellation.CancelAfter(TimeSpan.FromSeconds(8));
-        try
-        {
-            var snapshot = Document.State;
-            var evaluation = Evaluation;
-            var result = await Task.Run(() => ComputerAlgebra.Calculate(evaluation is null ? input
-                : ConstructionKernel.ResolveExpression(snapshot, evaluation, input, cancellation.Token), cancellation.Token), cancellation.Token);
-            if (_closed) return;
-            LastCasResult = result;
-            var exact = new TextBox { Text = result.Exact, IsReadOnly = true, TextWrapping = TextWrapping.Wrap, FontFamily = new FontFamily("Cambria Math"), FontSize = 18 };
-            var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-            var use = new Button { Content = "送入输入栏", MinHeight = 36 };
-            use.Click += (_, _) => _input.Text = result.Exact;
-            var latex = new Button { Content = "复制 LaTeX", MinHeight = 36 };
-            latex.Click += (_, _) => { var data = new DataPackage(); data.SetText(result.Latex); Clipboard.SetContent(data); };
-            actions.Children.Add(use); actions.Children.Add(latex);
-            var panel = new StackPanel
-            {
-                Spacing = 6,
-                Children = {
-                    new TextBlock { Text = input, TextWrapping = TextWrapping.Wrap, Opacity = 0.72 },
-                    exact,
-                    new TextBlock { Text = result.Numeric, TextWrapping = TextWrapping.Wrap, FontSize = 12, Opacity = 0.72 },
-                    actions,
-                },
-            };
-            var formatted = new MathFormulaView();
-            if (formatted.SetExpression(result.Exact)) panel.Children.Insert(1, formatted);
-            _casHistory.Children.Add(new Border
-            {
-                Child = panel,
-                Padding = new Thickness(10),
-                BorderThickness = new Thickness(1),
-                BorderBrush = new SolidColorBrush(Color.FromArgb(48, 100, 116, 139)),
-                CornerRadius = new CornerRadius(8),
-            });
-            while (_casHistory.Children.Count > 41) _casHistory.Children.RemoveAt(1);
-            SetStatus(result.Evaluated ? "CAS 计算完成" : "结果保留未求出的符号运算。");
-        }
-        catch (OperationCanceledException) { SetStatus("符号计算已取消或超时。"); }
-        catch (Exception ex) { SetStatus(ex.GetBaseException().Message); }
-        finally { _casBusy = false; }
     }
 
     private void ToggleAnimation()
@@ -1578,7 +1635,7 @@ public sealed partial class GeometryWorkbenchWindow : Window
                         _suppressScriptsRevision = Document.EvaluationRevision;
                     }
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException)
+                catch (Exception ex) when (!_lifetime.IsCancellationRequested)
                 {
                     if (!_scriptQueue.TryPeek(out var pending) || !ReferenceEquals(pending, scripts)) continue;
                     _scriptQueue.Dequeue();
@@ -1602,6 +1659,12 @@ public sealed partial class GeometryWorkbenchWindow : Window
         _toolDialog?.Hide();
         _renameDialog?.Hide();
         _geometryContextMenu?.Hide();
+        CloseCompletion();
+        _protocol?.Stop();
+        _probability?.Dispose();
+        _functionTable?.Stop();
+        _casRefresh.Stop();
+        _casCalculation?.Cancel();
         _scriptQueue.Clear();
         Document.EvaluationChanged -= QueueCalculation;
         Document.ObjectsChanged -= ObjectsChanged;
@@ -1612,6 +1675,6 @@ public sealed partial class GeometryWorkbenchWindow : Window
         _host.TargetChanged -= TargetChanged;
         _display.Changed -= ApplyDisplaySettings;
         _target?.Controller.ClearExtensionPreview(_previewOwner);
-        _view.Dispose(); Handwriting.Dispose();
+        _primaryView.Dispose(); _secondaryView?.Dispose(); _spatialView?.Dispose(); Handwriting.Dispose();
     }
 }

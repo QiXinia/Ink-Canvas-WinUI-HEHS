@@ -1,3 +1,5 @@
+using System.Text.Json;
+using InkCanvas.Core.Settings;
 using InkCanvas.Platform.Input;
 using Xunit;
 
@@ -5,6 +7,25 @@ namespace InkCanvas.Core.Tests;
 
 public sealed class HotkeyScopeTests
 {
+    [Fact]
+    public void ReassignedChordsSurviveSettingsReloadAndCanReturnToDefaults()
+    {
+        var original = JsonSerializer.Deserialize<AppSettings>("{}").Shortcuts;
+        var settings = new AppSettings();
+        var undo = original.Get(ShortcutAction.Undo);
+        var redo = original.Get(ShortcutAction.Redo);
+        Assert.False(settings.Shortcuts.TrySet(ShortcutAction.Undo, redo));
+        Assert.True(settings.Shortcuts.TrySet(ShortcutAction.Undo, new('Z', ShortcutModifiers.Control | ShortcutModifiers.Shift)));
+        Assert.True(settings.Shortcuts.TrySet(ShortcutAction.Redo, undo));
+        Assert.True(settings.Shortcuts.TrySet(ShortcutAction.Undo, redo));
+        var reopened = settings.Clone().Shortcuts;
+        Assert.Equal(redo, reopened.Get(ShortcutAction.Undo));
+        Assert.Equal(undo, reopened.Get(ShortcutAction.Redo));
+        reopened.Reset();
+        Assert.Equal(undo, reopened.Get(ShortcutAction.Undo));
+        Assert.Equal(redo, reopened.Get(ShortcutAction.Redo));
+    }
+
     private sealed class Keyboard
     {
         public readonly Dictionary<int, (uint Modifiers, uint Key)> Registered = new();

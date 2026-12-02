@@ -20,21 +20,7 @@ public sealed partial class ShellController
         public event Action TargetChanged { add => shell.CanvasToolTargetChanged += value; remove => shell.CanvasToolTargetChanged -= value; }
         public void ConfigureWindow(Window window, int width = 1180, int height = 880) => new DocumentHost(shell).ConfigureWindow(window, width, height);
         public void ConfigureNormalWindow(Window window, int width = 1180, int height = 880)
-        {
-            new DocumentHost(shell).ConfigureWindow(window, width, height, topmost: false);
-            var handle = WindowChrome.GetHwnd(window);
-            shell._normalCanvasToolWindows.Add(handle);
-            window.Activated += (_, _) =>
-            {
-                shell.UpdateDrawingWindowOrder();
-                window.DispatcherQueue.TryEnqueue(shell.UpdateDrawingWindowOrder);
-            };
-            window.Closed += (_, _) =>
-            {
-                shell._normalCanvasToolWindows.Remove(handle);
-                shell.UpdateDrawingWindowOrder();
-            };
-        }
+            => new DocumentHost(shell).ConfigureWindow(window, width, height, topmost: false);
         public void OpenSettingsPage(string category) => shell.OpenSettingsPage(category);
         public void EnsureVisible(CanvasToolTarget target)
         {

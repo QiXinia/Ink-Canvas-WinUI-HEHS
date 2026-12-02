@@ -1074,15 +1074,13 @@ public sealed class VectorParityTests
             foreach (string field in new[] { "presetId", "toolkitCollapsed", "practicePageName", "customPresets",
                 "groupSplitMode", "groupSplitValue", "toolkitX", "toolkitY" })
                 expected["classroom"]?.AsObject().Remove(field);
-            // WinUI defaults to Regular icons when older settings omit the style choice.
-            if (JsonNode.Parse(input)?["appearance"]?["isIconRegularStyle"] is null
-                && expected["appearance"] is JsonObject appearance) appearance["isIconRegularStyle"] = true;
             // WPF vectors predate the WinUI screen-follow extension, covered by ScreenTrackingTests.
             if (expected["experimental"] is null) actual.AsObject().Remove("experimental");
             // Monitor selection is a Windows extension with its own persistence coverage.
             if (expected["display"] is null) actual.AsObject().Remove("display");
             // Cache retention is a WinUI extension, covered by StorageManagementTests.
             if (expected["storage"] is null) actual.AsObject().Remove("storage");
+            if (expected["startup"]?["isAutoUpdateExtensions"] is null) actual["startup"]?.AsObject().Remove("isAutoUpdateExtensions");
             // WinUI archive paths and schedules have dedicated BoardArchiveTests coverage.
             if (expected["archive"] is null) actual.AsObject().Remove("archive");
             if (expected["ai"]?["Documents"] is null) actual["ai"]?.AsObject().Remove("Documents");

@@ -20,12 +20,25 @@ public sealed partial class SettingsWindow
         {
             if (_closed) return;
             var updates = _services.ExtensionUpdates;
-            if (_repositoryStatus is not null) _repositoryStatus.Text = updates.Status;
+            RefreshRepositoryStatus();
             foreach (var refresh in _repositoryRefreshers) refresh();
-            RefreshUpdateStatus();
+            RefreshUpdateControls();
             if (_workspace?.SelectedPage == "模块与插件" && (!ReferenceEquals(_displayedCatalog, updates.Catalog) || _displayedPending != updates.Pending.Count))
                 QueueRebuild();
         });
+    }
+
+    private void RefreshRepositoryProgress()
+    {
+        if (_closed) return;
+        RefreshRepositoryStatus();
+        RefreshUpdateStatus();
+    }
+
+    private void RefreshRepositoryStatus()
+    {
+        string status = _services.ExtensionUpdates.Status;
+        if (_repositoryStatus is not null && _repositoryStatus.Text != status) _repositoryStatus.Text = status;
     }
 
     private void BuildRepositoryExtensions()
@@ -49,7 +62,7 @@ public sealed partial class SettingsWindow
         {
             check.IsEnabled = !updates.IsBusy;
             all.IsEnabled = !updates.IsBusy && updates.Catalog.Any(item => updates.HasUpdate(item) && updates.CanInstall(item));
-            restart.Visibility = updates.Pending.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+            restart.Visibility = updates.HasReadyInstall ? Visibility.Visible : Visibility.Collapsed;
             restart.IsEnabled = !updates.IsBusy;
         }
         RefreshButtons(); if (!_indexingSearch) _repositoryRefreshers.Add(RefreshButtons);

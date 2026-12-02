@@ -37,6 +37,9 @@ internal static class MemoryRegression
         try
         {
             Check("unopened selection and auxiliary windows are not created", shell.OpenWindows.Count() == 1);
+            Check("empty annotation does not allocate a committed full-screen scene",
+                shell.Overlay.Presenter.ManagedBufferBytes == 0 && shell.Overlay.Presenter.RenderTargetBytes == 0
+                    && shell.Overlay.Presenter.Scene.Strokes.CachedGeometryCount == 0);
             var device = CanvasDevice.GetSharedDevice();
             byte[] image = await CreateImage(device);
             var ink = services.OverlayInk;
@@ -45,6 +48,10 @@ internal static class MemoryRegression
             var pointer = new OverlayPointer(9821, 40, 100, .5f, 1, 1, OverlayPointerKind.Pen, 100);
             ink.OnPointerDown(pointer);
             for (int i = 1; i <= 50; i++) ink.OnPointerMove(pointer with { X = 40 + i * 7, Y = 100 + MathF.Sin(i * .1f) * 20, TimeMs = (uint)(100 + i * 8) });
+            long fullScreenBytes = shell.Overlay.Window.PixelBufferBytes;
+            long firstStrokeBytes = shell.Overlay.Presenter.ManagedBufferBytes + shell.Overlay.Presenter.RenderTargetBytes;
+            Check("first live stroke allocates only a regional buffer", fullScreenBytes > 0 && firstStrokeBytes > 0 && firstStrokeBytes < fullScreenBytes);
+            measurements.Add(new { phase = "first live stroke", fullScreenBytes, firstStrokeBytes });
             ink.OnPointerUp(pointer with { X = 390, Y = 80, TimeMs = 600 });
             services.ScreenImages.AddImage(new BoardImageAsset { Data = image, Left = 100, Top = 180, Width = 400, Height = 300 });
             await shell.Overlay.Presenter.Scene.Images.PrepareAsync(device, ink);
@@ -95,9 +102,12 @@ internal static class MemoryRegression
             await CheckLazyShapes();
             await CheckWindowLifetime();
             shell.Overlay.SetInteractionMode(true, false);
-            await Task.Delay(16_000);
+            for (int attempt = 0; attempt < 40 && OwnedBytes() > 0; attempt++) await Task.Delay(500);
             Check("unused selection toolbar is closed after its grace period", !shell.OpenWindows.OfType<SelectionToolbarWindow>().Any());
-            Check("normal idle maintenance releases hidden annotation buffers", OwnedBytes() == 0);
+            checks.Add(new { check = "normal idle maintenance releases hidden annotation buffers", passed = OwnedBytes() == 0,
+                ownedRenderBytes = OwnedBytes(), pixelBufferBytes = shell.Overlay.Window.PixelBufferBytes,
+                managedBufferBytes = shell.Overlay.Presenter.ManagedBufferBytes, renderTargetBytes = shell.Overlay.Presenter.RenderTargetBytes,
+                cachedGeometryCount = shell.Overlay.Presenter.Scene.Strokes.CachedGeometryCount, hasActiveInteraction = ink.HasActiveInteraction });
             shell.Overlay.SetInteractionMode(false, true);
             ink.SelectAll();
             await Task.Delay(100);
@@ -163,8 +173,8 @@ internal static class MemoryRegression
                 await Task.Delay(80);
                 int created = Descendants(shapes).OfType<Grid>().Count(grid => grid.Tag is ShapeMenuItem);
                 Check("unopened shape categories do not create icon trees", created > 0 && created < shapes.ShapeCount);
-                for (int i = 0; i < ShapeMenuCatalog.Categories.Length; i++) shapes.SelectCategory(i);
-                Check("lazy categories expose every shape", Descendants(shapes).OfType<Grid>().Count(grid => grid.Tag is ShapeMenuItem) == shapes.ShapeCount);
+                shapes.SelectCategory(shapes.AllCategoriesIndex);
+                Check("lazy categories expose every shape", shapes.VisibleCells.Count == shapes.ShapeCount);
             }
             finally { window.Close(); }
         }

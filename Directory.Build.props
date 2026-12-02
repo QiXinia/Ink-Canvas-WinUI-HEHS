@@ -21,7 +21,7 @@
     also pulls AI / ML / Widgets / Search, which this app never uses (~200 MB extra).
   -->
   <PropertyGroup>
-    <WindowsAppSdkVersion>1.8.260921001</WindowsAppSdkVersion>
+    <WindowsAppSdkVersion>2.7.0</WindowsAppSdkVersion>
     <Win2DVersion>1.4.0</Win2DVersion>
   </PropertyGroup>
 </Project>

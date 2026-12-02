@@ -13,6 +13,13 @@ namespace InkCanvas.Core.Tests;
 public sealed class StorageManagementTests
 {
     [Fact]
+    public void DefaultUpdateCacheUsesTheUserTempDirectory()
+    {
+        var cache = new UpdateCache();
+        Assert.Equal(Path.GetFullPath(Path.Combine(Path.GetTempPath(), "InkCanvas", "Updates")), cache.Root);
+    }
+
+    [Fact]
     public void SettingsSkipUnchangedWritesAndRecoverPreviousValidConfiguration()
     {
         using var directory = new TestDirectory();

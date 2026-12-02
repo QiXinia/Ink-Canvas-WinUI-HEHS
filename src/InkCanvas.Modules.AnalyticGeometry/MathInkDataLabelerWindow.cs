@@ -1,8 +1,9 @@
 using System.Diagnostics;
 using Windows.Storage;
 using Windows.Storage.Pickers;
-using InkCanvas.Core.Ink;
+using InkCanvas.AnalyticGeometry.Handwriting;
 using InkCanvas.Controls.Controls;
+using InkCanvas.Core.Settings;
 using InkCanvas.Host.Contracts;
 using InkCanvas.Platform.Interop;
 using Microsoft.UI.Windowing;
@@ -12,10 +13,19 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using WinRT.Interop;
 
-namespace InkCanvas.Modules.MathInkLabeler;
+namespace InkCanvas.Modules.AnalyticGeometry;
 
-internal sealed class MathInkDataLabelerService(ICanvasToolsHost host, IMathInkHandwritingPadProvider padProvider)
-    : IMathInkLabelerService, IDisposable
+internal sealed class MathInkLabelerFactory : IMathInkLabelerFactory
+{
+    public IMathInkLabelerService Create(ICanvasToolsHost host, out IDisposable lifetime)
+    {
+        var labeler = new MathInkDataLabelerService(host);
+        lifetime = labeler;
+        return labeler;
+    }
+}
+
+internal sealed class MathInkDataLabelerService(ICanvasToolsHost host) : IMathInkLabelerService, IDisposable
 {
     private MathInkDataLabelerWindow _window;
     private bool _disposed;
@@ -25,7 +35,7 @@ internal sealed class MathInkDataLabelerService(ICanvasToolsHost host, IMathInkH
         if (_disposed) return;
         if (_window is null)
         {
-            var created = new MathInkDataLabelerWindow(host, padProvider.Create(), Path.Combine(host.ArchiveDirectory, "MathInkLabeler"));
+            var created = new MathInkDataLabelerWindow(host, Path.Combine(host.ArchiveDirectory, "MathInkLabeler"));
             created.Closed += (_, _) =>
             {
                 if (ReferenceEquals(_window, created)) _window = null;
@@ -47,31 +57,26 @@ internal sealed class MathInkDataLabelerService(ICanvasToolsHost host, IMathInkH
         _window?.Close();
         _window = null;
     }
+
 }
 
 internal sealed class MathInkDataLabelerWindow : Window
 {
-    private readonly IMathInkHandwritingPad _handwriting;
+    private readonly HandwritingInput _handwriting = new();
     private readonly string _archiveDirectory;
-    private readonly TextBox _label = new()
-    {
-        Header = "人工标注 · LaTeX",
-        PlaceholderText = "例如  \\frac{x+1}{2}",
-        MaxLength = 4096,
-        MinHeight = 42,
-        AcceptsReturn = false,
-    };
+    private readonly MathInkAnnotationEditor _label = new();
     private readonly Button _save = new() { Content = "保存标注并继续", MinHeight = 42, MinWidth = 152 };
     private readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap, Opacity = .75 };
     private bool _saving, _disposed;
 
-    public MathInkDataLabelerWindow(ICanvasToolsHost host, IMathInkHandwritingPad handwriting, string archiveDirectory)
+    public MathInkDataLabelerWindow(ICanvasToolsHost host, string archiveDirectory)
     {
         _archiveDirectory = Path.GetFullPath(archiveDirectory);
-        _handwriting = handwriting;
         Title = "数学公式数据标注";
         host.ConfigureNormalWindow(this, 880, 760);
-        _handwriting.SetPickerOwner(() => WindowNative.GetWindowHandle(this));
+        _handwriting.PickerOwner = () => WindowNative.GetWindowHandle(this);
+        _handwriting.InsertButtonText = "填入标注";
+        _handwriting.AnnotationInserted += FillLabel;
 
         var title = new TextBlock
         {
@@ -107,14 +112,10 @@ internal sealed class MathInkDataLabelerWindow : Window
         var labelTools = new Grid { ColumnSpacing = 8 };
         labelTools.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         labelTools.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        labelTools.Children.Add(_label);
+        labelTools.Children.Add(_label.View);
         var suggestion = new Button { Content = "填入识别建议", MinHeight = 42, MinWidth = 104, VerticalAlignment = VerticalAlignment.Bottom };
         AutomationProperties.SetName(suggestion, "填入手写识别建议，可继续人工修改");
-        suggestion.Click += (_, _) =>
-        {
-            string expression = _handwriting.RecognitionSuggestion;
-            if (!string.IsNullOrWhiteSpace(expression)) _label.Text = expression;
-        };
+        suggestion.Click += (_, _) => _handwriting.InsertCurrentFormula();
         Grid.SetColumn(suggestion, 1);
         labelTools.Children.Add(suggestion);
 
@@ -129,17 +130,20 @@ internal sealed class MathInkDataLabelerWindow : Window
         var layout = new Grid { Padding = new Thickness(18), RowSpacing = 10 };
         layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         layout.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         layout.Children.Add(heading);
         Grid.SetRow(archivePath, 1);
         layout.Children.Add(archivePath);
-        Grid.SetRow(labelTools, 2);
-        layout.Children.Add(labelTools);
-        Grid.SetRow(_handwriting.View, 3);
-        layout.Children.Add(_handwriting.View);
-        Grid.SetRow(footer, 4);
+        var body = new StackPanel { Spacing = 12, Children = { labelTools, _handwriting } };
+        var scroll = new ScrollViewer
+        {
+            Content = body, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+        };
+        Grid.SetRow(scroll, 2);
+        layout.Children.Add(scroll);
+        Grid.SetRow(footer, 3);
         layout.Children.Add(footer);
 
         Content = new Border
@@ -166,18 +170,26 @@ internal sealed class MathInkDataLabelerWindow : Window
         return button;
     }
 
+    private void FillLabel(string expression, string mathMl, string latex)
+    {
+        if (_disposed || _saving) return;
+        _label.SetFormula(expression, mathMl, latex);
+        _status.Text = "";
+    }
+
     private async Task SaveSampleAsync()
     {
         if (_saving || _disposed) return;
-        string label = _label.Text?.Trim();
-        IReadOnlyList<InkCanvas.Core.Ink.InkStroke> strokes = _handwriting.Strokes;
+        var (label, mathMl) = _label.GetAnnotation();
+        InkCanvas.Core.Ink.InkStroke[] strokes = _handwriting.Controller.Document.Strokes
+            .Where(stroke => stroke.Points.Count > 0)
+            .ToArray();
         if (string.IsNullOrWhiteSpace(label))
         {
-            _status.Text = "请填写人工标注后再保存。";
-            _label.Focus(FocusState.Programmatic);
+            _status.Text = "请填写完整公式后再保存。";
             return;
         }
-        if (strokes.Count == 0)
+        if (strokes.Length == 0)
         {
             _status.Text = "请先在手写区写下公式。";
             return;
@@ -187,11 +199,10 @@ internal sealed class MathInkDataLabelerWindow : Window
         _save.IsEnabled = false;
         try
         {
-            var result = await MathInkLabelArchive.SaveAsync(_archiveDirectory, label, strokes);
+            var result = await MathInkLabelArchive.SaveAsync(_archiveDirectory, label, strokes, mathMl: mathMl);
             if (_disposed) return;
-            _handwriting.Clear();
-            _label.Text = "";
-            _label.Focus(FocusState.Programmatic);
+            _handwriting.ClearAll();
+            _label.SetFormula("");
             _status.Text = $"已自动存档 · {result.SampleId} · {result.StrokeCount} 笔 · {result.PointCount} 点";
         }
         catch (Exception ex)
@@ -271,6 +282,7 @@ internal sealed class MathInkDataLabelerWindow : Window
     {
         if (_disposed) return;
         _disposed = true;
+        _handwriting.AnnotationInserted -= FillLabel;
         _handwriting.Dispose();
     }
 }

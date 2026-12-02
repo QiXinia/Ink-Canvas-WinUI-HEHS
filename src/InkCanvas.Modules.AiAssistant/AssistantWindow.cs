@@ -9,7 +9,8 @@ namespace InkCanvas.Modules.AiAssistant;
 
 public sealed partial class AssistantWindow : Window
 {
-    private readonly Grid _root = new() { Padding = new Thickness(16, 4, 16, 16), RowSpacing = 12, MaxWidth = 1080 };
+    private readonly Grid _root = new() { Padding = new Thickness(16, 4, 16, 16) };
+    private readonly Grid _chatPane = new() { RowSpacing = 12, MaxWidth = 920 };
     private readonly ListView _conversation = new() { SelectionMode = ListViewSelectionMode.None,
         IsItemClickEnabled = false, HorizontalContentAlignment = HorizontalAlignment.Stretch };
     private readonly ObservableCollection<AssistantChatTurn> _turns = new();
@@ -95,17 +96,17 @@ public sealed partial class AssistantWindow : Window
 
     public void SetWorkspace(AssistantWorkspace workspace)
     {
+        if (!ReferenceEquals(workspace, _workspace) && _historySearch is not null) _historySearch.Text = "";
         _workspace = workspace;
         if (_workspace.Active is null) _workspace.CreateChat();
         BindChat(_workspace.Active);
     }
 
-    private void BindChat(AssistantChat chat)
+    private void BindChat(AssistantChat chat, bool refreshHistory = true)
     {
         _binding = true;
         _chat = chat; _workspace.ActiveId = chat.Id;
-        _chats.ItemsSource = _workspace.Chats.OrderByDescending(item => item.UpdatedAt).ToArray();
-        _chats.SelectedItem = chat;
+        RefreshChatNavigation(refreshHistory);
         _turns.Clear(); foreach (var turn in chat.Turns) _turns.Add(turn);
         _input.Text = chat.Draft; _thinking.IsOn = chat.Thinking;
         _effort.SelectedIndex = chat.Effort switch { "low" => 0, "xhigh" => 2, _ => 1 };
@@ -119,8 +120,7 @@ public sealed partial class AssistantWindow : Window
         if (_closed || !ReferenceEquals(chat, _chat)) return;
         foreach (var turn in chat.Turns.Skip(_turns.Count)) _turns.Add(turn);
         _binding = true;
-        _chats.ItemsSource = _workspace.Chats.OrderByDescending(item => item.UpdatedAt).ToArray();
-        _chats.SelectedItem = chat;
+        RefreshChatNavigation();
         _input.Text = chat.Draft;
         _binding = false;
         RenderAttachments(); UpdateEmpty(); ScrollToEnd();

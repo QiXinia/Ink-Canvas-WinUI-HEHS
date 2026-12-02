@@ -1,4 +1,5 @@
 using InkCanvas.Extensibility;
+using InkCanvas.Controls.Lifecycle;
 using InkCanvas.Host.Contracts;
 
 namespace InkCanvas.Modules.Library;
@@ -38,14 +39,17 @@ internal sealed partial class LibraryService(IBoardLibraryHost host) : IBoardLib
         if (_disposed) throw new ObjectDisposedException(nameof(LibraryService));
         if (_window is not null)
         {
-            _window.Activate();
-            if (_window.Mode == mode) return _window;
+            if (_window.Mode == mode)
+            {
+                WindowActivation.Show(_window);
+                return _window;
+            }
             _window.Close();
         }
         var window = new LibraryWindow(host, mode, name, extensions, _store);
         _window = window;
         window.Closed += (_, _) => { if (ReferenceEquals(_window, window)) _window = null; };
-        window.Activate();
+        WindowActivation.Show(window);
         return window;
     }
     public Task<string> PickOpenAsync(IReadOnlyList<string> extensions) => Show(LibraryMode.Open, extensions: extensions).Result;

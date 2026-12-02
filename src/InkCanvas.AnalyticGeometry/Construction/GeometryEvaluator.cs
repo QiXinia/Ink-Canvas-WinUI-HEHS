@@ -27,11 +27,15 @@ internal sealed partial class GeometryEvaluator
         token.ThrowIfCancellationRequested();
         text = SpreadsheetReferences.Expand(MathSyntax.Normalize(text.Trim()), values.Keys);
         if (values.TryGetValue(text, out var reference)) return reference.Defined ? reference : throw new FormatException(text + " 未定义 · " + reference.Error);
+        if (bool.TryParse(text, out bool truth)) return GeometryBoolean(truth);
         if (text == "xOyPlane") return Plane(["(0,0,0)", "Vector((0,0,1))"], "plane");
+        if (text is "xAxis" or "yAxis" or "zAxis")
+            return Line(default, text == "xAxis" ? new(1, 0) : text == "yAxis" ? new(0, 1) : new(0, 0, 1));
         if (text.StartsWith('(') && text.EndsWith(')'))
         {
             var coordinates = MathSyntax.Split(text[1..^1]);
-            if (coordinates.Length is 2 or 3) return GeometryValue.Point(new(N(coordinates[0]), N(coordinates[1]), coordinates.Length == 3 ? N(coordinates[2]) : 0));
+            if (coordinates.Length is 2 or 3) return GeometryValue.Point(new(N(coordinates[0]), N(coordinates[1]),
+                coordinates.Length == 3 ? N(coordinates[2]) : 0), spatialCoordinates: coordinates.Length == 3);
         }
         if (text.StartsWith('{') && text.EndsWith('}'))
             return Collection(string.IsNullOrWhiteSpace(text[1..^1]) ? [] : MathSyntax.Split(text[1..^1]).Select(Evaluate));
@@ -39,13 +43,23 @@ internal sealed partial class GeometryEvaluator
             return new() { Kind = GeometryKind.Text, Display = literal };
         if (MathSyntax.Call(text, out var command, out var args))
         {
-            if (args.Length == 0) throw new FormatException("指令缺少参数。");
+            if (args.Length == 0)
+            {
+                if (command.Equals("AxisStepX", StringComparison.OrdinalIgnoreCase))
+                    return GeometryValue.Scalar(ConstructionTypography.TickStep(view.XMax - view.XMin));
+                if (command.Equals("AxisStepY", StringComparison.OrdinalIgnoreCase))
+                    return GeometryValue.Scalar(ConstructionTypography.TickStep(view.YMax - view.YMin));
+                throw new FormatException("指令缺少参数。");
+            }
             var geometry = Command(command.ToLowerInvariant(), args);
             if (geometry is not null) return geometry;
             if (ComputerAlgebraCommands.Contains(command.ToLowerInvariant()))
             {
                 var result = ComputerAlgebra.Evaluate(ExpandAlgebra(text), token);
-                bool functionOperation = command.ToLowerInvariant() is "derivative" or "diff"
+                if (result is Entity.Matrix matrix) return MatrixValue(matrix);
+                if (command.Equals("Eigenvalues", StringComparison.OrdinalIgnoreCase) && result is Entity.Set.FiniteSet eigenvalues)
+                    return Collection(eigenvalues.Elements.Select(value => AlgebraValue(value.ToString())));
+                bool functionOperation = command.ToLowerInvariant() is "derivative" or "diff" or "taylorpolynomial"
                     || args.Length <= 2 && command.ToLowerInvariant() is "integral" or "integrate";
                 if (functionOperation && values.TryGetValue(args[0], out var source)
                     && source.Kind == GeometryKind.Function && result.Vars.Count <= 1)
@@ -66,7 +80,8 @@ internal sealed partial class GeometryEvaluator
         if (expanded.Contains('=') || Regex.IsMatch(expanded, @"(?<![\p{L}\d_])[xy](?![\p{L}\d_])"))
         {
             var equation = MathSyntax.Split(expanded, '=');
-            if (equation.Length == 2 && equation[0].Trim() == "y") return Function(equation[1]);
+            if (equation.Length == 2 && equation[0].Trim() == "y")
+                return TryLineEquation(expanded) ?? Function(equation[1]);
             if (equation.Length == 2 && equation[0].Trim() == "z") return Surface(new[] { equation[1], "-6", "6", "-6", "6" });
             if (equation.Length == 1 && !Regex.IsMatch(expanded, @"\by\b")) return Function(expanded);
             return Implicit(expanded);
@@ -75,7 +90,21 @@ internal sealed partial class GeometryEvaluator
     }
 
     private static readonly HashSet<string> ComputerAlgebraCommands = new(StringComparer.OrdinalIgnoreCase)
-    { "simplify", "expand", "factor", "factorize", "numeric", "n", "derivative", "diff", "integral", "integrate", "limit", "solve", "solutions", "substitute", "determinant", "det", "inverse", "transpose", "rank", "real", "imaginary" };
+    { "simplify", "expand", "factor", "factorize", "numeric", "n", "derivative", "diff", "integral", "integrate",
+      "limit", "limitabove", "limitbelow", "leftside", "rightside", "solve", "solutions", "csolve", "csolutions", "nsolve", "nsolutions", "substitute",
+      "determinant", "det", "inverse", "invert", "transpose", "rank", "matrixrank", "reducedrowechelonform", "identity",
+      "taylorpolynomial", "characteristicpolynomial", "minimalpolynomial", "eigenvalues", "eigenvectors",
+      "ludecomposition", "qrdecomposition", "svd", "implicitderivative", "real", "imaginary",
+      "groebnerlex", "groebnerlexdeg", "groebnerdegrevlex", "eliminate" };
+
+    private GeometryValue MatrixValue(Entity.Matrix matrix)
+    {
+        var rows = Enumerable.Range(0, matrix.RowCount);
+        if (matrix.ColumnCount == 1 && rows.All(row => matrix[row, 0] is Entity.Matrix))
+            return Collection(rows.Select(row => MatrixValue((Entity.Matrix)matrix[row, 0])));
+        return Collection(rows.Select(row => Collection(Enumerable.Range(0, matrix.ColumnCount)
+            .Select(column => AlgebraValue(matrix[row, column].ToString())))));
+    }
 
     private GeometryValue AlgebraValue(string expanded)
     {
@@ -99,6 +128,56 @@ internal sealed partial class GeometryEvaluator
         double D(int i) => N(args[i]);
         switch (command)
         {
+            case "casvalue" when args.Length is 1 or 2:
+                string variable = args.Length == 2 ? args[1] : "";
+                var symbolic = ComputerAlgebra.Evaluate(ExpandAlgebra(args[0], variable), token);
+                if (symbolic is Entity.Matrix worksheetMatrix) return MatrixValue(worksheetMatrix) with { Expression = symbolic.ToString() };
+                if (symbolic is Entity.Set.FiniteSet worksheetSet)
+                    return Collection(worksheetSet.Elements.Select(item => AlgebraValue(item.ToString()))) with { Expression = symbolic.ToString() };
+                if (variable.Length > 0) return Function(symbolic.ToString(), variable);
+                return AlgebraValue(symbolic.ToString());
+            case "casinvalidreference":
+                throw new FormatException("CAS 行引用无效，或展开后的公式超过长度上限。");
+            case "stretch" when args.Length is 2 or 3: return Stretch(G(0), G(1), args.Length == 3 ? D(2) : null);
+            case "trianglecurve" when args.Length == 4: return TriangleCurve(P(0), P(1), P(2), args[3]);
+            case "iteration" or "iterationlist": return Iterate(args, command == "iterationlist");
+            case "rootlist" when args.Length == 1:
+                return Collection(RequireList(G(0)).Select(value => GeometryValue.Point(new(ScalarNumber(value), 0))));
+            case "removeundefined" when args.Length == 1: return RemoveUndefined(args[0]);
+            case "split" when args.Length == 2: return SplitText(G(0), G(1));
+            case "replaceall" when args.Length == 3: return ReplaceText(G(0), G(1), G(2));
+            case "stickgraph" or "linegraph" or "stepgraph": return CoordinateGraph(command, args);
+            case "datafunction" when args.Length == 2: return DataFunction(G(0), G(1));
+            case "inversebinomialminimumtrials": return BinomialMinimumTrials(args);
+            case "imagecorners": return EvaluateImage(args);
+            case "spreadsheetevaluate":
+                if (args.Length != 3 || G(0).SurfaceFunction is not { } height)
+                    throw new FormatException("运算表左上角需要二元函数。");
+                double result = height(D(1), D(2));
+                if (!double.IsFinite(result)) throw new FormatException("函数在当前取值处未定义。");
+                return GeometryValue.Scalar(result);
+            case "degree": case "coefficients": case "completesquare": case "polynomial":
+                return PolynomialCommand(command, args);
+            case "corner" when args.Length == 2:
+                if (G(0).ImageCorners is not { } imageCorners) throw new FormatException("此重载需要图片对象与角点序号。");
+                return GeometryValue.Point(D(1) switch
+                {
+                    1 => imageCorners.BottomLeft, 2 => imageCorners.BottomRight,
+                    3 => imageCorners.TopLeft + imageCorners.BottomRight - imageCorners.BottomLeft, 4 => imageCorners.TopLeft,
+                    _ => throw new FormatException("图片角点序号须为 1 至 4。"),
+                });
+            case "cell":
+                if (args.Length != 2) throw new FormatException("Cell 需要列号和行号。");
+                int column = SpreadsheetFill.Index(D(0), SpreadsheetCell.MaximumColumn);
+                int row = SpreadsheetFill.Index(D(1), SpreadsheetCell.MaximumRow);
+                string cellLabel = new SpreadsheetCell(column, row).Label;
+                if (!values.TryGetValue(cellLabel, out var cellValue) || !cellValue.Defined)
+                    throw new FormatException("单元格未定义 · " + cellLabel);
+                return cellValue;
+            case "columnname":
+                if (args.Length != 1 || !SpreadsheetCell.TryParse(args[0], out var namedCell) || !values.ContainsKey(namedCell.Label))
+                    throw new FormatException("ColumnName 需要已有的单元格。");
+                return new() { Kind = GeometryKind.Text, Display = SpreadsheetCell.ColumnName(namedCell.Column), TextAnchor = default(GeoVector) };
             case "complexpoint":
                 var complex = ComputerAlgebra.Parse(Expand(args[0])).EvalNumerical().ToNumerics();
                 return GeometryValue.Point(new(complex.Real, complex.Imaginary));
@@ -137,6 +216,27 @@ internal sealed partial class GeometryEvaluator
                 if (source.Kind is GeometryKind.Curve or GeometryKind.Conic or GeometryKind.Polygon or GeometryKind.Region)
                     return Attached(PointAlongPaths(source.Paths, t));
                 throw new FormatException("点工具需要坐标、直线、圆、函数或曲线。");
+            case "isonpath":
+                if (args.Length != 2) throw new FormatException("需要点和路径。");
+                var query = P(0);
+                var queryPath = G(1);
+                return GeometryBoolean((ClosestPoint(queryPath, G(0)) - query).Length <= 1e-8 * Math.Max(1, query.Length));
+            case "dynamiccoordinates":
+                if (args.Length is not (3 or 4) || G(0).Kind != GeometryKind.Point)
+                    throw new FormatException("需要驱动点及两个或三个坐标。");
+                return GeometryValue.Point(new(D(1), D(2), args.Length == 4 ? D(3) : 0));
+            case "isinteger":
+                if (args.Length != 1) throw new FormatException("需要一个数值。");
+                double integerCandidate = D(0);
+                return GeometryBoolean(integerCandidate == Math.Truncate(integerCandidate));
+            case "isdefined":
+                if (args.Length != 1) throw new FormatException("需要一个对象。");
+                try
+                {
+                    var candidate = G(0);
+                    return GeometryBoolean(candidate.Defined && (candidate.Kind != GeometryKind.Scalar || double.IsFinite(candidate.Number)));
+                }
+                catch (Exception error) when (error is not OperationCanceledException) { return GeometryBoolean(false); }
             case "isinregion":
                 return GeometryBoolean(GeometryPath.TryRegionCoordinates(G(1), P(0), out _, out _, out _, project: false));
             case "pointin":
@@ -174,7 +274,9 @@ internal sealed partial class GeometryEvaluator
                     GeometryKind.Line or GeometryKind.Ray or GeometryKind.Segment when command == "line" => second.Direction,
                     _ => Point(second) - start,
                 };
-                return Line(start, direction, command == "segment" ? GeometryKind.Segment : command == "ray" ? GeometryKind.Ray : GeometryKind.Line);
+                var straight = Line(start, direction, command == "segment" ? GeometryKind.Segment : command == "ray" ? GeometryKind.Ray : GeometryKind.Line);
+                return command == "segment" && second.Kind == GeometryKind.Point
+                    ? straight with { Paths = [[start, second.Origin]] } : straight;
             case "lineequation": return LineEquation(args[0]);
             case "vector":
                 var vectorOrigin = P(0);
@@ -199,8 +301,10 @@ internal sealed partial class GeometryEvaluator
             case "anglebisector":
                 if (args.Length == 2) return BisectLines(G(0), G(1));
                 var vertex = P(1); return Line(vertex, (P(0) - vertex).Unit() + (P(2) - vertex).Unit());
-            case "polygon": return Polygon(args.Length == 1 && G(0) is { Kind: GeometryKind.List } vertices
-                ? vertices.Items.Select(Point).ToArray() : Points(args));
+            case "polygon":
+                if (args.Length is 3 or 4 && G(2).Kind == GeometryKind.Scalar)
+                    goto case "regularpolygon";
+                return Polygon(args.Length == 1 ? RequireList(G(0)).Select(Point).ToArray() : Points(args));
             case "centroid":
                 var centroidPolygon = G(0);
                 if (args.Length != 1 || centroidPolygon.Kind != GeometryKind.Polygon)
@@ -242,7 +346,10 @@ internal sealed partial class GeometryEvaluator
                 if (edgeIndex < 0 || edgeIndex >= solidEdges.Paths.Count) throw new FormatException("立体棱的序号超出范围。");
                 var edge = solidEdges.Paths[edgeIndex];
                 return Line(edge[0], edge[1] - edge[0], GeometryKind.Segment);
-            case "polyline": return new() { Kind = GeometryKind.Curve, Paths = new[] { Points(args) }, Display = "折线" };
+            case "polyline":
+                var polyline = args.Length == 1 ? RequireList(G(0)).Select(Point).ToArray() : Points(args);
+                if (polyline.Length < 2) throw new FormatException("折线需要至少两个点。");
+                return new() { Kind = GeometryKind.Curve, Paths = [polyline], Display = "折线" };
             case "rigidpolygon": return RigidPolygon(args);
             case "vectorpolygon": return VectorPolygon(args);
             case "fitline": return FitLine(G(0));
@@ -250,7 +357,22 @@ internal sealed partial class GeometryEvaluator
                 var vectorStart = P(0); var copiedVector = G(1);
                 if (copiedVector.Kind != GeometryKind.Vector) throw new FormatException("请选择一个向量。");
                 return Vector(copiedVector.Direction, vectorStart);
-            case "regularpolygon": return RegularPolygon(P(0), P(1), (int)D(2));
+            case "regularpolygon":
+                if (args.Length is not (3 or 4)) throw new FormatException("正多边形需要边的两个端点、边数和可选方向。");
+                double sides = D(2);
+                if (sides is < 3 or > 256 || sides != Math.Truncate(sides)) throw new FormatException("正多边形边数须为 3–256 的整数。");
+                var polygonNormal = new GeoVector(0, 0, 1);
+                if (args.Length == 4)
+                {
+                    var orientation = G(3);
+                    polygonNormal = orientation.Kind switch
+                    {
+                        GeometryKind.Plane => orientation.Normal,
+                        GeometryKind.Vector or GeometryKind.Line => orientation.Direction,
+                        _ => throw new FormatException("方向需要平面、直线或向量。"),
+                    };
+                }
+                return RegularPolygon(P(0), P(1), (int)sides, polygonNormal);
             case "circle": return EvaluateCircle(args);
             case "radius":
                 var radiusCircle = G(0);
@@ -271,15 +393,28 @@ internal sealed partial class GeometryEvaluator
                 return Arc(c, (P(0) - c).Length, angle, angle + Math.PI, false);
             case "arc":
             case "sector":
+                if (args.Length != 3) throw new FormatException("圆弧或扇形需要圆锥曲线与两个端点或参数。");
+                var arcSource = G(0);
+                if (arcSource.Kind is GeometryKind.Circle or GeometryKind.Conic)
+                    return ConicArc(arcSource, G(1), G(2), command == "sector");
+                goto case "circulararc";
+            case "circulararc":
+            case "circularsector":
+                if (args.Length != 3) throw new FormatException("圆弧或扇形需要圆心与两个端点。");
                 var origin = P(0); double begin = Math.Atan2(P(1).Y - origin.Y, P(1).X - origin.X);
                 double end = Math.Atan2(P(2).Y - origin.Y, P(2).X - origin.X);
                 if (end < begin) end += Math.Tau;
-                return Arc(origin, (P(1) - origin).Length, begin, end, command == "sector");
+                return Arc(origin, (P(1) - origin).Length, begin, end, command is "sector" or "circularsector");
             case "circumarc":
             case "circumsector":
+            case "circumcirculararc":
+            case "circumcircularsector":
                 var circum = Circumcircle(P(0), P(1), P(2));
-                return CircumArc(circum, P(0), P(1), P(2), command == "circumsector");
-            case "intersect": case "intersectpath":
+                return CircumArc(circum, P(0), P(1), P(2), command is "circumsector" or "circumcircularsector");
+            case "intersectpath":
+                if (args.Length != 2) throw new FormatException("路径相交需要两个对象。");
+                return IntersectPath(G(0), G(1));
+            case "intersect":
                 var intersection = Intersect(G(0), G(1));
                 if (args.Length == 3)
                 {
@@ -295,6 +430,7 @@ internal sealed partial class GeometryEvaluator
                     _constructionOutputs[args[0]] = outputs = G(0);
                 return ConstructionOutput(outputs, (int)D(1));
             case "geogebraunsupported": throw new FormatException("此 GeoGebra 构造需要映射 · " + args[0].Trim('"'));
+            case "spreadsheetreferenceerror": throw new FormatException("单元格引用超出范围。");
             case "element":
                 var list = G(0);
                 for (int dimension = 1; dimension < args.Length; dimension++)
@@ -308,6 +444,28 @@ internal sealed partial class GeometryEvaluator
                 return list;
             case "first": case "last": case "take": case "reverse":
             case "append": case "join": case "flatten": case "sort": case "unique":
+            case "indexof": case "insert": case "pointlist":
+                return ListCommand(command, args);
+            case "union":
+                if (args.Length == 2 && G(0).Kind == GeometryKind.Polygon)
+                    return PolygonOperation(G(0), G(1), Clipper2Lib.ClipType.Union);
+                return ListCommand(command, args);
+            case "difference":
+                if (args.Length != 2) throw new FormatException("差集需要两个多边形。");
+                return PolygonOperation(G(0), G(1), Clipper2Lib.ClipType.Difference);
+            case "polygonoperationoutput":
+                if (!_constructionOutputs.TryGetValue(args[0], out var polygonOutputs))
+                    _constructionOutputs[args[0]] = polygonOutputs = G(0);
+                return PolygonOperationOutput(polygonOutputs, (int)D(1), (int)D(2));
+            case "convexhull": case "minimumspanningtree": case "delaunaytriangulation": case "voronoi":
+            case "travelingsalesman": case "travellingsalesman":
+                if (args.Length != 1) throw new FormatException("请选择一个点列表。");
+                return PointGraph(command, G(0));
+            case "shortestdistance":
+                if (args.Length != 4) throw new FormatException("最短路径需要线段列表、起点、终点和权重选项。");
+                return ShortestDistance(G(0), P(1), P(2), G(3));
+            case "intersection": case "normalize": case "normalise": case "ordinalrank": case "tiedrank": case "classes":
+            case "selectedelement": case "selectedindex":
                 return ListCommand(command, args);
             case "variance": case "sd": case "samplevariance": case "samplesd": case "median": case "product":
                 return ListStatistic(command, args);
@@ -326,10 +484,23 @@ internal sealed partial class GeometryEvaluator
             case "istangent": return GeometryBoolean(IsTangent(G(0), G(1)));
             case "polar":
             case "diameter":
+            case "conjugatediameter":
                 var polarSource = G(0);
                 var polarTarget = G(1);
-                return PolarLine(polarSource, polarTarget, command == "diameter");
+                return PolarLine(polarSource, polarTarget, command != "polar");
             case "translate": return Transform(G(0), point => point + P(1));
+            case "applymatrix":
+                if (args.Length != 2) throw new FormatException("矩阵变换需要矩阵和对象。");
+                return ApplyMatrix(G(0), G(1));
+            case "shear":
+                if (args.Length != 3) throw new FormatException("剪切需要对象、基准线和比例。");
+                return Shear(G(0), G(1), D(2));
+            case "trianglecenter": case "trianglecentre":
+                if (args.Length != 4) throw new FormatException("三角形中心需要三个顶点和中心编号。");
+                return TrianglePoint(P(0), P(1), P(2), D(3), null);
+            case "trilinear":
+                if (args.Length != 6) throw new FormatException("三线坐标需要三个顶点和三个系数。");
+                return TrianglePoint(P(0), P(1), P(2), 0, new(D(3), D(4), D(5)));
             case "rotate":
                 var rotationReference = args.Length > 2 ? G(2) : null;
                 var pivot = rotationReference?.Origin ?? default; double theta = D(1);
@@ -394,7 +565,9 @@ internal sealed partial class GeometryEvaluator
                 return GeometryValue.Scalar(Angle(args.Length == 3 ? P(0) - P(1) : G(0).Direction,
                 args.Length == 3 ? P(2) - P(1) : G(1).Direction));
             case "measure": return Measure(G(0), G(1), G(2).Display);
-            case "relation": return Relation(G(0), G(1), args.Length > 2 ? args[2].Trim('"') : "parallel");
+            case "relation":
+                return args.Length > 2 ? Relation(G(0), G(1), args[2].Trim('"')) :
+                    DescribeRelations(args.Length == 1 ? RequireList(G(0)) : [G(0), G(1)]);
             case "areparallel": return Relation(G(0), G(1), "parallel");
             case "areperpendicular": return Relation(G(0), G(1), "perpendicular");
             case "areconcurrent":
@@ -433,6 +606,17 @@ internal sealed partial class GeometryEvaluator
                 return new() { Kind = GeometryKind.Text, Display = args[0], TextAnchor = default(GeoVector) };
             case "function": return Function(ExpandBound(args[0], args.Length > 1 ? args[1] : "x"), args.Length > 1 ? args[1] : "x",
                 args.Length > 2 ? D(2) : null, args.Length > 3 ? D(3) : null);
+            case "functionpoints":
+                if (args.Length != 4) throw new FormatException("需要函数、范围和步长。");
+                var sampleFunction = CompileFunction(G(0));
+                var samplePoints = new List<GeometryValue>();
+                foreach (double x in TableArguments(D(1), D(2), D(3)))
+                {
+                    Sample();
+                    double y = sampleFunction(x);
+                    if (double.IsFinite(y)) samplePoints.Add(GeometryValue.Point(new(x, y)));
+                }
+                return Collection(samplePoints);
             case "curve": return Curve(args);
             case "polarcurve": return PolarCurve(args);
             case "parametricderivative":
@@ -456,6 +640,9 @@ internal sealed partial class GeometryEvaluator
                 return derivativeSource?.ParametricCurve is { } parametric
                     ? CurveDerivative(parametric, args.Length == 2 ? D(1) : 1)
                     : null;
+            case "roots":
+                if (args.Length != 3) throw new FormatException("Roots 需要函数与区间的两个端点。");
+                return SpecialPoints(G(0), "root", D(1), D(2));
             case "root": case "extremum": case "inflectionpoint":
                 var functionPoints = G(0);
                 if (args.Length == 2 && command == "root") return RootNear(functionPoints, D(1));
@@ -473,7 +660,17 @@ internal sealed partial class GeometryEvaluator
                     return args.Length == 4 && !Condition(args[3]) ? integral with { Number = double.NaN, Display = "积分区域" } : integral;
                 }
                 return null;
-            case "curvature": case "osculatingcircle": case "normal": return Differential(G(0), D(1), command);
+            case "normal" when args.Length == 2:
+            case "curvature": case "curvaturevector": case "osculatingcircle":
+                if (args.Length != 2) throw new FormatException("曲线度量需要对象和位置。");
+                var differential = G(0);
+                return differential.Kind == GeometryKind.Point
+                    ? DifferentialAtPoint(G(1), Point(differential), command)
+                    : DifferentialAtPoint(differential, new(D(1), 0), command);
+            case "leftsum": case "lowersum": case "uppersum": case "trapezoidalsum": case "rectanglesum":
+                if (args.Length != (command == "rectanglesum" ? 5 : 4)) throw new FormatException("积分分割的参数数量无效。");
+                return RiemannSum(command, G(0), D(1), D(2), D(3), args.Length == 5 ? D(4) : 0);
+            case "spline": return Spline(args);
             case "integralbetween": return IntegralRegion(G(0), G(1), D(2), D(3));
             case "integralarea": return IntegralRegion(G(0), null, D(1), D(2));
             case "slopefield": return SlopeField(args[0]);
@@ -481,7 +678,14 @@ internal sealed partial class GeometryEvaluator
             case "sequence": return Sequence(args);
             case "zip": return Zip(args);
             case "locus": case "envelope": return Locus(args, command == "envelope");
+            case "locusequation": return LocusEquation(args);
             case "plane": case "parallelplane": case "perpendicularplane": return Plane(args, command);
+            case "planebisector":
+                if (args.Length == 1 && G(0) is { Kind: GeometryKind.Segment } baseSegment)
+                    return PlaneAt(Midpoint(baseSegment), baseSegment.Direction.Unit());
+                if (args.Length != 2) throw new FormatException("中垂面需要线段或两个点。");
+                var firstEndpoint = P(0); var secondEndpoint = P(1);
+                return PlaneAt((firstEndpoint + secondEndpoint) / 2, (secondEndpoint - firstEndpoint).Unit());
             case "ggbregularsolid": return RegularSolid(args[0].Trim('"'), args[1..]);
             case "sphere":
             case "cylinder":
@@ -493,6 +697,8 @@ internal sealed partial class GeometryEvaluator
             case "octahedron":
             case "icosahedron":
             case "dodecahedron": return Solid(command, args);
+            case "infinitecone":
+            case "infinitecylinder": return InfiniteQuadric(command, args);
             case "surface": return Surface(args);
             case "surfacefunction": return SurfaceFunction(args);
             case "revolve": return Revolve(args);
@@ -504,6 +710,14 @@ internal sealed partial class GeometryEvaluator
             case "conicequation": return ConicFromEquation(args[0]);
             case "ellipse": case "hyperbola": case "parabola": return Conic(command, args);
             case "focus": case "directrix": case "eccentricity": case "asymptote": case "vertex": return ConicProperty(G(0), command);
+            case "axes": case "majoraxis": case "minoraxis": case "lineareccentricity":
+            case "semimajoraxislength": case "semiminoraxislength": case "parameter":
+                if (args.Length != 1) throw new FormatException("需要一个圆锥曲线对象。");
+                var conicSource = G(0);
+                if (conicSource.Kind == GeometryKind.Function) conicSource = ConicFromEquation("y=" + conicSource.Expression);
+                else if (conicSource.Kind == GeometryKind.Curve && conicSource.Expression.Contains('='))
+                    conicSource = ConicFromEquation(conicSource.Expression);
+                return ConicProperty(conicSource, command);
             case "checkbox":
                 bool enabled = Condition(args[0]);
                 return new() { Kind = GeometryKind.Boolean, Number = enabled ? 1 : 0, Display = enabled ? "true" : "false", ControlKind = "checkbox" };
@@ -511,13 +725,16 @@ internal sealed partial class GeometryEvaluator
             case "inputbox": return new() { Kind = GeometryKind.Text, Display = G(0).Display, ControlKind = "input", ControlTarget = args[0].Trim() };
             case "dropdown":
                 var choices = G(0);
-                int selected = args.Length > 1 ? (int)D(1) - 1 : 0;
-                if (choices.Kind != GeometryKind.List || selected < 0 || selected >= choices.Items.Count) throw new FormatException("Dropdown 需要非空列表与有效序号。");
-                return choices.Items[selected] with { ControlKind = "dropdown", ControlTarget = args[0], Options = choices.Items.Select(value => value.Display).ToArray() };
+                if (args.Length is not (1 or 2) || choices.Kind != GeometryKind.List || choices.Items.Count == 0)
+                    throw new FormatException("Dropdown 需要非空列表与有效序号。");
+                int selected = args.Length == 2 ? ListIndex(D(1), 1, choices.Items.Count) - 1 : 0;
+                return choices.Items[selected] with { ControlKind = "dropdown", ControlTarget = args[0],
+                    ControlSelectionIndex = selected, Options = choices.Items.Select(value => value.Display).ToArray() };
             case "if":
                 if (Regex.IsMatch(args[0], @"\b[xy]\b")) return Function(Expand("If(" + string.Join(',', args) + ")"));
                 return Condition(args[0]) ? G(1) : args.Length > 2 ? G(2) : new() { Kind = GeometryKind.Text, Display = "" };
-            default: return null;
+            default: return Measurements(command, args) ?? DistributionCommand(command, args) ?? Inference(command, args)
+                ?? StatisticsChart(command, args) ?? DataStatistic(command, args) ?? NumberTheory(command, args);
         }
     }
 
@@ -565,30 +782,68 @@ internal sealed partial class GeometryEvaluator
     private double N(string text) => ComputerAlgebra.Real(Expression(text));
     private Entity Expression(string text) => ComputerAlgebra.Parse(Expand(text));
     internal string Expand(string text) => ExpandCore(text, null);
-    internal string ExpandAlgebra(string text)
+    internal string ExpandAlgebra(string text, string boundVariable = "")
     {
-        if (!MathSyntax.Call(text, out var command, out var args)) return Expand(text);
+        string Resolve(string expression, params string[] locals)
+            => boundVariable.Length > 0 ? ExpandBound(expression, [.. locals, boundVariable]) : ExpandBound(expression, locals);
+        if (!MathSyntax.Call(text, out var command, out var args)) return Resolve(text);
+        if (args.Length == 1 && command.ToLowerInvariant() is ("determinant" or "det" or "inverse" or "invert" or "transpose" or "rank"
+            or "matrixrank" or "reducedrowechelonform" or "characteristicpolynomial" or "minimalpolynomial" or "eigenvalues" or "eigenvectors"
+            or "ludecomposition" or "qrdecomposition" or "svd") && values.GetValueOrDefault(args[0]) is { Kind: GeometryKind.List } matrix)
+        {
+            if (matrix.Items.Count is < 1 or > 64 || matrix.Items[0].Items.Count is < 1 or > 64
+                || matrix.Items.Any(row => row.Kind != GeometryKind.List || row.Items.Count != matrix.Items[0].Items.Count))
+                throw new FormatException("矩阵须有 1 至 64 行和列，各行列数必须相同。");
+            return command + "([" + string.Join(',', matrix.Items.Select(row => "[" + string.Join(',', row.Items.Select(cell =>
+                cell.Expression.Length > 0 ? cell.Expression : ComputerAlgebra.Number(ScalarNumber(cell)))) + "]")) + "])";
+        }
+        if (command.Equals("TaylorPolynomial", StringComparison.OrdinalIgnoreCase) && args.Length is 3 or 4)
+        {
+            var variable = args.Length == 4 ? args[1] : values.GetValueOrDefault(args[0])?.Variable ?? "x";
+            return $"{command}({Resolve(args[0], variable)},{variable},{Resolve(args[^2])},{Resolve(args[^1])})";
+        }
+        if (command.Equals("ImplicitDerivative", StringComparison.OrdinalIgnoreCase) && args.Length is 1 or 3)
+        {
+            var variables = args.Length == 3 ? args[1..] : new[] { "y", "x" };
+            string expression = values.GetValueOrDefault(args[0]) is { Kind: GeometryKind.Curve, Expression.Length: > 0 } curve
+                ? curve.Expression : Resolve(args[0], variables);
+            return $"{command}({expression},{string.Join(',', variables)})";
+        }
         if (command.ToLowerInvariant() is "derivative" or "diff" && args.Length == 2
             && !MathSyntax.Identifier(args[1]))
         {
             var variable = values.TryGetValue(args[0], out var function) && function.Kind == GeometryKind.Function ? function.Variable : "x";
-            return $"{command}({ExpandBound(args[0], variable)},{variable},{Expand(args[1])})";
+            return $"{command}({Resolve(args[0], variable)},{variable},{Resolve(args[1])})";
         }
-        if (command.ToLowerInvariant() is "derivative" or "diff" or "integral" or "integrate" or "limit" or "solve" or "solutions" or "substitute")
+        if (command.ToLowerInvariant() is ("limit" or "limitabove" or "limitbelow") && args.Length is 2 or 3)
+        {
+            var variable = args.Length == 3 ? args[1] : values.GetValueOrDefault(args[0])?.Variable ?? "x";
+            return $"{command}({Resolve(args[0], variable)},{variable},{Resolve(args[^1])})";
+        }
+        if (command.ToLowerInvariant() is "solve" or "solutions" or "csolve" or "csolutions" or "nsolve" or "nsolutions"
+            or "groebnerlex" or "groebnerlexdeg" or "groebnerdegrevlex" or "eliminate")
+        {
+            if (args.Length != 2) return Resolve(text, "x", "y");
+            var variables = MathSyntax.Split(args[1].Trim().Trim('{', '}'))
+                .Select(part => MathSyntax.Split(part, '=')[0]).Where(MathSyntax.Identifier).ToArray();
+            return $"{command}({Resolve(args[0], variables)},{Resolve(args[1], variables)})";
+        }
+        if (command.ToLowerInvariant() is "derivative" or "diff" or "integral" or "integrate" or "substitute")
         {
             string variables = args.Length > 1 ? args[1].Trim().Trim('{','}') : "x";
-            return ExpandBound(text,MathSyntax.Split(variables).Where(MathSyntax.Identifier).ToArray());
+            return Resolve(text, MathSyntax.Split(variables).Where(MathSyntax.Identifier).ToArray());
         }
-        return Expand(text);
+        return Resolve(text);
     }
     private string ExpandCore(string text, IReadOnlySet<string> bound)
     {
         string reference = text.Trim();
         if (bound?.Contains(reference) != true && values.TryGetValue(reference, out var named) && named.Kind == GeometryKind.Function) return named.Expression;
         text = text.Replace("°", "*pi/180");
-        var scalarCalls = Regex.Matches(text, @"\b(Distance|Length|Area|Slope|Angle|Dot|Volume|SurfaceArea|Curvature|Eccentricity)\s*\(", RegexOptions.IgnoreCase);
+        var scalarCalls = Regex.Matches(text, @"""(?:\\.|[^""\\])*""|\b(?<command>Distance|Length|Area|Slope|Angle|Dot|Volume|SurfaceArea|Curvature|Eccentricity|Cell)\s*\(", RegexOptions.IgnoreCase);
         foreach (Match match in scalarCalls.Reverse())
         {
+            if (!match.Groups["command"].Success) continue;
             int depth = 1, end = match.Index + match.Length;
             for (; end < text.Length && depth > 0; end++)
             { if (text[end] == '(') depth++; else if (text[end] == ')') depth--; }
@@ -712,12 +967,34 @@ internal sealed partial class GeometryEvaluator
     {
         var function = CompileBound(expression, (variable,"x"));
         var paths = SampleCurve(t => new(t, function(t, 0, 0, 0, 0, 0)), minimum ?? view.XMin, maximum ?? view.XMax);
-        return new() { Kind = GeometryKind.Function, Expression = expression, Variable = variable, Display = expression, Paths = paths };
+        return new() { Kind = GeometryKind.Function, Expression = expression, Variable = variable, Display = expression, Paths = paths,
+            FunctionDomain = (minimum, maximum) };
+    }
+
+    internal Func<double, double> CompileFunction(GeometryValue value)
+    {
+        if (!value.Defined || value.Kind != GeometryKind.Function) throw new FormatException("请选择已定义的单变量函数。");
+        if (value.FunctionEvaluator is { } evaluator)
+            return x => value.FunctionDomain.Minimum is double min && x < min || value.FunctionDomain.Maximum is double max && x > max
+                ? double.NaN : evaluator(x);
+        var compiled = CompileBound(value.Expression, (value.Variable, "x"));
+        return x => value.FunctionDomain.Minimum is double min && x < min || value.FunctionDomain.Maximum is double max && x > max
+            ? double.NaN : compiled(x, 0, 0, 0, 0, 0);
+    }
+
+    internal static IEnumerable<double> TableArguments(double first, double last, double step)
+    {
+        double span = (last - first) / step;
+        if (!double.IsFinite(span) || last < first || step <= 0 || span >= 10_000)
+            throw new FormatException("请输入有效的范围与正步长，每次最多显示 10000 行。");
+        int count = Math.Min(10_000, (int)Math.Floor(span + 1e-10) + 1);
+        return Enumerable.Range(0, count).Select(index => first + index * step);
     }
     private GeometryValue Implicit(string expression)
     {
         string expanded = Expand(expression);
         if (Regex.IsMatch(expanded, @"\bz\b")) return ImplicitSurface(expanded);
+        if (expanded.Contains('=') && TryLineEquation(expanded) is { } line) return line;
         // The established contour sampler handles discontinuities and cancellation.
         var definition = new PlotDefinition { Formula = expanded, XMin = view.XMin, XMax = view.XMax, YMin = view.YMin, YMax = view.YMax, IncludeAxes = false };
         var mesh = PlotSampler.Sample(CompiledPlot.Compile(definition), definition, token, interactive: _curveSamples < 512);
@@ -803,19 +1080,33 @@ internal sealed partial class GeometryEvaluator
         => GeometryPath.CircleBasis(normal);
 
     private GeometryValue LineEquation(string equation)
+        => TryLineEquation(ExpandBound(equation, "x", "y"))
+            ?? throw new FormatException("直线方程需要非零的一次项，且只能包含常数和一次项。");
+
+    private static GeometryValue TryLineEquation(string equation)
     {
-        var expression = ComputerAlgebra.Parse(MathSyntax.EquationDifference(ExpandBound(equation, "x", "y")));
+        var expression = ComputerAlgebra.Parse(MathSyntax.EquationDifference(equation));
         Entity.Variable x = MathS.Var("x"), y = MathS.Var("y");
-        double a = ComputerAlgebra.Real(expression.Differentiate(x).Simplify());
-        double b = ComputerAlgebra.Real(expression.Differentiate(y).Simplify());
-        double c = ComputerAlgebra.Real(expression.Substitute(x, 0).Substitute(y, 0));
+        if (expression.Vars.Any(variable => variable != x && variable != y)) return null;
+        var dx = expression.Differentiate(x).Simplify();
+        var dy = expression.Differentiate(y).Simplify();
+        if (dx.Vars.Count != 0 || dy.Vars.Count != 0) return null;
+        double a, b, c;
+        try
+        {
+            a = ComputerAlgebra.Real(dx);
+            b = ComputerAlgebra.Real(dy);
+            c = ComputerAlgebra.Real(expression.Substitute(x, 0).Substitute(y, 0));
+        }
+        catch (FormatException) { return null; }
         double scale = Math.Max(Math.Abs(a), Math.Abs(b));
-        if (scale == 0) throw new FormatException("直线方程需要非零的一次项。");
+        if (scale == 0) return null;
+        var equationDirection = new GeoVector(b, -a);
         a /= scale;
         b /= scale;
         c /= scale;
         var normal = new GeoVector(a, b);
-        return Line(normal * (-c / normal.Dot(normal)), new(-b, a));
+        return Line(normal * (-c / normal.Dot(normal)), new(-b, a)) with { EquationDirection = equationDirection };
     }
     private static GeometryValue Circle(GeoVector center, double radius, GeoVector? normal = null)
     {
@@ -843,8 +1134,40 @@ internal sealed partial class GeometryEvaluator
         var path = Enumerable.Range(0, 97).Select(i => center + new GeoVector(Math.Cos(start + (end - start) * i / 96), Math.Sin(start + (end - start) * i / 96)) * radius).ToList();
         if (sector) { path.Add(center); path.Add(path[0]); }
         return new() { Kind = sector ? GeometryKind.Region : GeometryKind.Curve, Origin = center, Radius = radius,
-            Number = sector ? Math.Abs(end - start) * radius * radius / 2 : 0,
+            Number = sector ? Math.Abs(end - start) * radius * radius / 2 : Math.Abs(end - start) * radius,
             Paths = new[] { path.ToArray() }, Display = sector ? "扇形" : "圆弧" };
+    }
+
+    private static GeometryValue ConicArc(GeometryValue source, GeometryValue first, GeometryValue last, bool sector)
+    {
+        bool circle = source.Kind == GeometryKind.Circle;
+        if (!circle && source.Expression != "ellipse") throw new FormatException("请使用圆或椭圆。");
+        var (u, v) = circle ? CircleBasis(source.Normal) : (source.Direction, source.Normal);
+        double a = source.Radius, b = circle ? a : source.Number;
+        double Parameter(GeometryValue endpoint)
+        {
+            if (endpoint.Kind == GeometryKind.Scalar) return ScalarNumber(endpoint);
+            var offset = Point(endpoint) - source.Origin;
+            return Math.Atan2(offset.Dot(v) / b, offset.Dot(u) / a);
+        }
+        double start = Parameter(first), end = Parameter(last);
+        double span = end - start;
+        double sweep = span % Math.Tau;
+        if (sweep < 0) sweep += Math.Tau;
+        if (sweep == 0 && span != 0) sweep = Math.Tau;
+        var path = new List<GeoVector>(99);
+        for (int index = 0; index <= 96; index++)
+        {
+            double t = start + sweep * index / 96;
+            path.Add(source.Origin + u * (a * Math.Cos(t)) + v * (b * Math.Sin(t)));
+        }
+        double length = circle ? sweep * a : path.Zip(path.Skip(1)).Sum(pair => (pair.First - pair.Second).Length);
+        if (sector) { path.Add(source.Origin); path.Add(path[0]); }
+        return new()
+        {
+            Kind = sector ? GeometryKind.Region : GeometryKind.Curve, Origin = source.Origin,
+            Number = sector ? a * b * sweep / 2 : length, Paths = [path.ToArray()], Display = sector ? "扇形" : "圆锥曲线弧",
+        };
     }
     private static GeometryValue CircumArc(GeometryValue circle, GeoVector first, GeoVector middle, GeoVector last, bool sector)
     {
@@ -868,11 +1191,19 @@ internal sealed partial class GeometryEvaluator
         var center = a + (v.Cross(n) * u.Dot(u) + n.Cross(u) * v.Dot(v)) / (2 * n.Dot(n));
         return Circle(center, (a - center).Length, n.Unit());
     }
-    private static GeometryValue RegularPolygon(GeoVector a, GeoVector b, int count)
+    private static GeometryValue RegularPolygon(GeoVector a, GeoVector b, int count, GeoVector normal)
     {
-        if (count is < 3 or > 256) throw new FormatException("正多边形边数范围为 3–256。");
-        var mid = (a + b) / 2; var d = b - a; var center = mid + new GeoVector(-d.Y, d.X) * (.5 / Math.Tan(Math.PI / count));
-        return Polygon(Enumerable.Range(0, count).Select(i => center + Rotate(a - center, new(0, 0, 1), Math.Tau * i / count)).ToArray());
+        normal = normal.Unit();
+        var edge = b - a;
+        if (edge.Length < 1e-10 || Math.Abs(edge.Dot(normal)) > 1e-9 * edge.Length)
+            throw new FormatException("端点须相异，且多边形法向须垂直于已知边。");
+        var center = a + edge / 2 + normal.Cross(edge) * (.5 / Math.Tan(Math.PI / count));
+        var points = new GeoVector[count];
+        points[0] = a;
+        points[1] = b;
+        for (int index = 2; index < count; index++)
+            points[index] = center + Rotate(a - center, normal, Math.Tau * index / count);
+        return Polygon(points);
     }
     private static GeoVector Rotate(GeoVector vector, GeoVector axis, double angle)
     { var n = axis.Unit(); return vector * Math.Cos(angle) + n.Cross(vector) * Math.Sin(angle) + n * (n.Dot(vector) * (1 - Math.Cos(angle))); }
@@ -894,6 +1225,7 @@ internal sealed partial class GeometryEvaluator
             TextAnchor = value.TextAnchor is { } textAnchor ? transform(textAnchor) : null,
             Origin = origin,
             Direction = transform(value.Origin + value.Direction) - origin,
+            EquationDirection = value.EquationDirection is { } vector ? transform(value.Origin + vector) - origin : null,
             Normal = (transform(value.Origin + value.Normal) - origin).Unit(),
             Number = value.Kind == GeometryKind.Solid ? value.Number * scale * scale * scale
                 : value.Kind == GeometryKind.Conic ? value.Number * scale : value.Kind == GeometryKind.Region ? value.Number * scale * scale : value.Number,

@@ -1,5 +1,6 @@
 ﻿using InkCanvas.App.Services;
 using InkCanvas.Controls.Controls;
+using InkCanvas.Core.Ink;
 using InkCanvas.Core.Settings;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -27,6 +28,7 @@ public sealed partial class SettingsWindow
     private void BuildWritingSettings()
     {
         AddSection("书写与笔尖");
+        AddStrokePreview("画笔预览", 148, PenPreviewAttributes);
         _content.Children.Add(ToggleRow("使用硬件压感", () => S.Canvas.UseHardwarePressure,
             v => S.Canvas.UseHardwarePressure = v, note: "压感笔按实际压力控制各笔刷与荧光笔的粗细，单击描点也随压力变化。红外触摸屏使用笔速模拟压感。"));
         _content.Children.Add(ToggleRow("倾斜笔尖与水墨阴影", () => S.Canvas.UsePenTilt,
@@ -52,11 +54,24 @@ public sealed partial class SettingsWindow
             value => S.Canvas.EnableCustomColorPalette = value,
             note: "在亮系、暗系后切换到自定义色板，可添加、编辑和删除颜色并自动保存。画笔与荧光笔共用自定义颜色。"));
         AddSection("荧光笔");
+        AddStrokePreview("荧光笔预览", 88, () =>
+        {
+            var attributes = _services.OverlayInk.GetDrawingAttributes(true);
+            if (S.Canvas.HighlighterColor is uint color) attributes.Color = InkColor.FromPackedArgb(color);
+            return attributes;
+        }, highlighter: true);
         _content.Children.Add(SliderRow("荧光笔不透明度", () => OriginalMenuCatalog.ToHighlighterOpacityPercent(S.Canvas.InkAlpha),
             0, 100, v => S.Canvas.InkAlpha = OriginalMenuCatalog.ToStoredHighlighterAlpha(v), unit: "%"));
         _content.Children.Add(SliderRow("荧光笔粗细", () => (S.Canvas.HighlighterWidth ?? S.Canvas.InkWidth) * 2,
             1, OriginalMenuCatalog.HighlighterWidthMaximum, v => S.Canvas.HighlighterWidth = v / 2));
         AddSection("水墨笔刷");
+        AddStrokePreview("水墨笔刷预览", 148, () =>
+        {
+            var attributes = PenPreviewAttributes();
+            attributes.TaperKind = TaperKind.InkWash;
+            attributes.BaseWidth = _services.OverlayInk.InkWashWidth;
+            return attributes;
+        });
         _content.Children.Add(SliderRow("水墨笔锋粗细（px）", () => S.Canvas.InkWashWidth,
             1, 120, value => S.Canvas.InkWashWidth = value));
         _content.Children.Add(SliderRow("水墨枯笔飞白（%）", () => Math.Round(S.Canvas.InkWash.Dryness * 100),
@@ -73,6 +88,25 @@ public sealed partial class SettingsWindow
             value => S.Canvas.EraserDiameter = value, unit: " px"));
         _content.Children.Add(ComboRow("橡皮模式", OriginalMenuCatalog.EraserModes,
             () => S.Canvas.EraserType, i => S.Canvas.EraserType = i));
+    }
+
+    private StrokeAttributes PenPreviewAttributes()
+    {
+        var attributes = _services.OverlayInk.GetDrawingAttributes(false);
+        attributes.Color = S.Canvas.PenColor is uint color ? InkColor.FromPackedArgb(color) : AppServices.DefaultPenColor(S.Appearance.Theme);
+        return attributes;
+    }
+
+    private void AddStrokePreview(string name, double height, Func<StrokeAttributes> getAttributes, bool highlighter = false)
+    {
+        if (_indexingSearch) return;
+        var preview = new PenStrokePreview { PreviewHeight = height, HorizontalAlignment = HorizontalAlignment.Stretch };
+        Accessible(preview, name);
+        preview.ApplyTheme(BrushTheme);
+        void Refresh() => preview.Update(getAttributes(), highlighter, S.Canvas.UseHardwarePressure, S.Canvas.UsePenTilt);
+        Refresh();
+        _refreshControls.Add(Refresh);
+        _content.Children.Add(preview);
     }
 
     private void BuildCanvasSettings()
@@ -313,6 +347,25 @@ public sealed partial class SettingsWindow
             () => Array.IndexOf(SilenceTimes, S.Startup.AutoUpdateWithSilenceEndTime),
             i => S.Startup.AutoUpdateWithSilenceEndTime = SilenceTimes[i]));
         _content.Children.Add(InfoRow("# 若终止时间小于起始时间，即将终止时间视为第二天的时间。若起始时间与终止时间相同，即视为全天候时间。"));
+        var extensions = _services.ExtensionUpdates;
+        _content.Children.Add(ToggleRow("插件自动更新", () => S.Startup.IsAutoUpdateExtensions,
+            enabled => S.Startup.IsAutoUpdateExtensions = enabled,
+            note: "随主程序自动或手动检查更新，下载已安装插件的新版本，下次重启时生效。"));
+        var pluginStatus = new TextBlock { TextWrapping = TextWrapping.Wrap };
+        var restartPlugins = new Button { Content = "重启并应用插件", MinHeight = 40 };
+        restartPlugins.Click += (_, _) => RestartApp();
+        var pluginActions = new StackPanel { Spacing = 8, Children = { pluginStatus, restartPlugins } };
+        _content.Children.Add(Card(pluginActions));
+        void RefreshPlugins()
+        {
+            pluginStatus.Text = extensions.Status;
+            restartPlugins.Visibility = extensions.HasReadyInstall ? Visibility.Visible : Visibility.Collapsed;
+            restartPlugins.IsEnabled = !extensions.IsBusy && _updater?.IsBusy != true;
+        }
+        RefreshPlugins();
+        _refreshControls.Add(RefreshPlugins);
+        AddSection("应用管理");
+        _content.Children.Add(ButtonRow("重置设置", null, ResetSettings, "重置"));
         AddSection("诊断");
         _content.Children.Add(ToggleRow("记录日志", () => S.Advanced.IsLogEnabled,
             v => S.Advanced.IsLogEnabled = v));

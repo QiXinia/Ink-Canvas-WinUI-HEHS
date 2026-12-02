@@ -138,10 +138,19 @@ internal sealed partial class GeometryEvaluator
         }
         if (command is "sphere" or "cylinder" or "cone")
         {
-            var center = P(0);
-            GeoVector top = command == "sphere" ? center : P(1);
-            var radiusValue = Evaluate(args[command == "sphere" ? 1 : 2]);
-            double radius = radiusValue.Kind == GeometryKind.Scalar ? radiusValue.Number : (radiusValue.Origin - center).Length;
+            if (args.Length is not (2 or 3) || command == "sphere" && args.Length != 2)
+                throw new FormatException("需要球心与半径、底面圆与高度，或轴端点与半径。");
+            var first = Evaluate(args[0]);
+            var second = Evaluate(args[1]);
+            if (command == "cone" && args.Length == 3 && second.Kind == GeometryKind.Vector)
+                return InfiniteQuadric("infinitecone", args);
+            bool fromCircle = command != "sphere" && args.Length == 2;
+            if (fromCircle && first.Kind != GeometryKind.Circle) throw new FormatException("请选择圆作为底面。");
+            var center = fromCircle ? first.Origin : Point(first);
+            GeoVector top = command == "sphere" ? center : fromCircle ? center + first.Normal.Unit() * ScalarNumber(second) : Point(second);
+            var radiusValue = command == "sphere" ? second : fromCircle ? null : Evaluate(args[2]);
+            double radius = fromCircle ? first.Radius : radiusValue.Kind == GeometryKind.Scalar
+                ? radiusValue.Number : (Point(radiusValue) - center).Length;
             if (radius <= 0 || !double.IsFinite(radius)) throw new FormatException("半径必须为正数。");
             if (command == "sphere")
             {
@@ -158,15 +167,14 @@ internal sealed partial class GeometryEvaluator
                 };
             }
             var axis = top - center; double height = axis.Length; var basis = CircleBasis(axis);
-            var result = ParametricSurface((u, v) => center + axis * v
-                + (basis.U * Math.Cos(u) + basis.V * Math.Sin(u)) * (radius * (command == "cone" ? 1 - v : 1)), 0, Math.Tau, 0, 1, 48, 8);
+            var result = RoundSide(center, axis, radius, command == "cone");
             var faces = result.Faces.ToList();
             for (int i = 0; i < 48; i++)
             {
-                var first = basis.U * (radius * Math.Cos(i * Math.Tau / 48)) + basis.V * (radius * Math.Sin(i * Math.Tau / 48));
+                var start = basis.U * (radius * Math.Cos(i * Math.Tau / 48)) + basis.V * (radius * Math.Sin(i * Math.Tau / 48));
                 var last = basis.U * (radius * Math.Cos((i + 1) * Math.Tau / 48)) + basis.V * (radius * Math.Sin((i + 1) * Math.Tau / 48));
-                faces.Add(new(center, center + last, center + first));
-                if (command == "cylinder") faces.Add(new(top, top + first, top + last));
+                faces.Add(new(center, center + last, center + start));
+                if (command == "cylinder") faces.Add(new(top, top + start, top + last));
             }
             return result with
             {
@@ -174,6 +182,7 @@ internal sealed partial class GeometryEvaluator
                 Faces = faces,
                 Origin = center,
                 Direction = axis,
+                Expression = command,
                 Radius = radius,
                 Number = Math.PI * radius * radius * height / (command == "cone" ? 3 : 1),
                 ExactSurfaceArea = Math.PI * radius * (command == "cone" ? radius + Math.Sqrt(radius * radius + height * height) : 2 * (radius + height)),
@@ -215,6 +224,44 @@ internal sealed partial class GeometryEvaluator
         }
         double edge = (centers[dualFaces[0][0]] - centers[dualFaces[0][1]]).Length;
         return Polyhedron(centers.Select(p => origin + p * (size / edge)).ToArray(), dualFaces.ToArray(), (15 + 7 * Math.Sqrt(5)) * Math.Pow(size, 3) / 4, "正十二面体");
+    }
+
+    private GeometryValue RoundSide(GeoVector center, GeoVector axis, double radius, bool cone)
+    {
+        var basis = CircleBasis(axis);
+        return ParametricSurface((u, v) => center + axis * v
+            + (basis.U * Math.Cos(u) + basis.V * Math.Sin(u)) * (radius * (cone ? 1 - v : 1)), 0, Math.Tau, 0, 1, 48, 8);
+    }
+
+    private GeometryValue InfiniteQuadric(string command, string[] args)
+    {
+        bool cone = command == "infinitecone";
+        if (args.Length is < 2 or > 3 || cone && args.Length != 3)
+            throw new FormatException("需要轴或轴上的两个点，以及半径或半顶角。");
+        var first = Evaluate(args[0]);
+        GeoVector center, axis;
+        if (args.Length == 2 && IsLinear(first)) (center, axis) = (first.Origin, first.Direction.Unit());
+        else
+        {
+            if (args.Length != 3) throw new FormatException("需要一条直线作为轴。");
+            center = Point(first);
+            var second = Evaluate(args[1]);
+            axis = (second.Kind == GeometryKind.Point ? second.Origin - center : Direction(second)).Unit();
+        }
+        double parameter = N(args[^1]);
+        if (!(parameter > 0) || cone && parameter >= Math.PI / 2)
+            throw new FormatException("半径须为正数，圆锥半顶角须小于 90°。");
+        var basis = CircleBasis(axis);
+        double span = Math.Max(view.XMax - view.XMin, view.YMax - view.YMin) * 1.4;
+        double target = (new GeoVector((view.XMin + view.XMax) / 2, (view.YMin + view.YMax) / 2) - center).Dot(axis);
+        double firstEnd = target - span, lastEnd = target + span;
+        var cylinder = ParametricSurface((u, t) =>
+        {
+            double radius = cone ? Math.Abs(t) * Math.Tan(parameter) : parameter;
+            return center + axis * t + (basis.U * Math.Cos(u) + basis.V * Math.Sin(u)) * radius;
+        }, 0, Math.Tau, firstEnd, lastEnd, 32, 20);
+        return cylinder with { Origin = center, Direction = axis, Radius = cone ? 0 : parameter,
+            Expression = command, Display = cone ? "无限圆锥" : "无限圆柱" };
     }
 
     private GeometryValue Cube(string[] args)
@@ -299,9 +346,11 @@ internal sealed partial class GeometryEvaluator
             var z = CompileBound(args[2], (first,"u"),(second,"v"));
             return ParametricSurface((u, v) => new(x(0, 0, 0, 0, u, v), y(0, 0, 0, 0, u, v), z(0, 0, 0, 0, u, v)), N(args[4]), N(args[5]), N(args[7]), N(args[8]), 36, 36);
         }
-        var function = Compile(args[0]); double xmin = args.Length > 1 ? N(args[1]) : view.XMin, xmax = args.Length > 2 ? N(args[2]) : view.XMax;
+        var function = CompileBound(args[0], ("x", "x"), ("y", "y"));
+        double xmin = args.Length > 1 ? N(args[1]) : view.XMin, xmax = args.Length > 2 ? N(args[2]) : view.XMax;
         double ymin = args.Length > 3 ? N(args[3]) : view.YMin, ymax = args.Length > 4 ? N(args[4]) : view.YMax;
-        return ParametricSurface((x, y) => new(x, y, function(x, y, 0, 0, 0, 0)), xmin, xmax, ymin, ymax, 40, 40);
+        double Height(double x, double y) => function(x, y, 0, 0, 0, 0);
+        return ParametricSurface((x, y) => new(x, y, Height(x, y)), xmin, xmax, ymin, ymax, 40, 40) with { SurfaceFunction = Height };
     }
 
     private GeometryValue SurfaceFunction(string[] args)
@@ -309,8 +358,9 @@ internal sealed partial class GeometryEvaluator
         if (args.Length != 3 || !MathSyntax.Identifier(args[1]) || !MathSyntax.Identifier(args[2]) || args[1] == args[2])
             throw new FormatException("二元函数曲面需要两个不同的变量。");
         var function = CompileBound(args[0], (args[1], "x"), (args[2], "y"));
-        return ParametricSurface((x, y) => new(x, y, function(x, y, 0, 0, 0, 0)),
-            view.XMin, view.XMax, view.YMin, view.YMax, 40, 40);
+        double Height(double x, double y) => function(x, y, 0, 0, 0, 0);
+        return ParametricSurface((x, y) => new(x, y, Height(x, y)),
+            view.XMin, view.XMax, view.YMin, view.YMax, 40, 40) with { SurfaceFunction = Height };
     }
     private GeometryValue ParametricSurface(Func<double, double, GeoVector> function, double umin, double umax, double vmin, double vmax, int rows, int columns)
     {

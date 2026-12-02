@@ -1,5 +1,6 @@
 using InkCanvas.Host.Contracts;
 using InkCanvas.Ink;
+using InkCanvas.Controls.Lifecycle;
 using InkCanvas.Platform.Interop;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
@@ -175,6 +176,7 @@ public sealed partial class ShellController
             WindowChrome.ApplyTheme(window, Settings.Appearance.Theme);
             if (Owner is not null) WindowChrome.CenterOnOwner(window, Owner);
             shell.NotifyWindowOpened(window);
+            shell.TrackInteractiveToolWindow(window);
         }
         public void ConfigureController(InkController controller) => shell.Services.ConfigureController(controller);
         public Task<bool> CloseActiveDocumentAsync() => shell._documentWorkspace?.CloseAsync() ?? Task.FromResult(true);
@@ -184,6 +186,10 @@ public sealed partial class ShellController
                 Settings.Canvas.IsCompressPicturesUploaded, viewport, view, token);
         public void Attach(IDocumentWorkspace workspace) => shell.AttachDocument(workspace);
         public void Detach(IDocumentWorkspace workspace) => shell.DetachDocument(workspace);
-        public void ShowBoard() { if (shell._board is null) shell.ToggleBoard(); }
+        public void ShowBoard()
+        {
+            if (shell._board is null) shell.ToggleBoard();
+            else WindowActivation.Show(shell._board);
+        }
     }
 }

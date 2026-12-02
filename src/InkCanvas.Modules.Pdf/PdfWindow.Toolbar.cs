@@ -285,8 +285,13 @@ public sealed partial class PdfWindow
     private void CommitPageNumber()
     {
         if (_closed || _pageChanging || Controller is null) return;
-        if (!_organizerOpen && int.TryParse(_pageNumber.Text, out int page)) GoToPage(Math.Clamp(page, 1, _layout.Count) - 1);
-        _pageNumber.Text = (PageIndex + 1).ToString();
+        if (!_organizerOpen && int.TryParse(_pageNumber.Text, out int page))
+        {
+            int target = Math.Clamp(page, 1, _layout.Count) - 1;
+            if (target != PageIndex) GoToPage(target);
+        }
+        string current = (PageIndex + 1).ToString();
+        if (_pageNumber.Text != current) _pageNumber.Text = current;
     }
 
     private void ToggleReadMode()

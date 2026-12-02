@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using InkCanvas.App.Views;
+using InkCanvas.Controls.Lifecycle;
 using InkCanvas.Core.Update;
 using Microsoft.UI.Xaml;
 
@@ -88,8 +89,7 @@ public sealed partial class ShellController
         if (owner is not null) WindowChrome.CenterOnOwner(window, owner);
         window.Closed += (_, _) => { if (ReferenceEquals(_updateWindow, window)) _updateWindow = null; };
         NotifyWindowOpened(window);
-        window.Activate();
-        WindowChrome.EnsureAbove(window, Overlay.Window.Handle);
+        WindowActivation.Show(window);
         return await window.Result;
     }
 

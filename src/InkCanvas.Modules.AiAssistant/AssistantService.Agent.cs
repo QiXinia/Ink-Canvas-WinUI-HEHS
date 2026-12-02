@@ -149,22 +149,38 @@ internal sealed partial class AssistantService
                     {
                         if (tool.RequiresImageInput && imagesAvailable == 0)
                             return new("本轮图像额度不足，请使用文字工具继续。") { IsError = true };
-                        _executingTool = tool.ChangesTarget;
+                        _executingTool = tool.ChangesTarget || tool.OpensBoardDocument;
+                        _openingBoard = tool.OpensBoardDocument;
                         _toolImagesAvailable = imagesAvailable;
                         try { return await _host.Tools.ExecuteAsync(tool, call.Arguments, cancellation.Token); }
                         finally
                         {
                             if (generation == _generation)
                             {
-                                _executingTool = false;
+                                _executingTool = _openingBoard = false;
                                 _toolImagesAvailable = 0;
-                                if (tool.ChangesTarget && Current()) _activeTarget = _canvasHost.CaptureTarget();
+                                if ((tool.ChangesTarget || tool.OpensBoardDocument) && Current()) _activeTarget = _canvasHost.CaptureTarget();
                             }
                         }
                     }, cancellation.Token);
+                    if (documentId != _host.Board.DocumentId)
+                    {
+                        if (generation != _generation || cancellation.IsCancellationRequested) return;
+                        if (replayed || definition?.OpensBoardDocument != true || result.OpenedBoardDocumentId != _host.Board.DocumentId)
+                        {
+                            OnDocumentChanged();
+                            return;
+                        }
+                        documentId = _host.Board.DocumentId;
+                        chat = ContinueInOpenedBoard(chat, turn);
+                    }
                     replayedCall |= replayed;
                     string text = result.Text ?? "";
-                    if (!replayed) turn.Tools.Add(new AssistantToolActivity(call.Name, text, call.ArgumentText, result.IsError) { Label = label });
+                    if (!replayed)
+                    {
+                        turn.Tools.Add(new AssistantToolActivity(call.Name, text, call.ArgumentText, result.IsError) { Label = label });
+                        turn.Refresh();
+                    }
                     if (definition is not null && !result.IsError) activatedTools.Add(call.Name);
                     if (call.Name == "tool_catalog" && !result.IsError)
                     {
@@ -240,7 +256,8 @@ internal sealed partial class AssistantService
             render.Stop();
             foreach (var attachment in turn.Attachments)
                 attachment.ReadVisualAsync = null;
-            if (Current())
+            if (generation == _generation && documentId != _host.Board.DocumentId) OnDocumentChanged();
+            else if (Current())
             {
                 UpdateText(); turn.Activity = ""; turn.Refresh();
                 _activeTurn = null; _activeTarget = null; _flushActiveTurn = null; _cancellation = null; _window?.SetBusy(false); MarkDirty(); Flush();

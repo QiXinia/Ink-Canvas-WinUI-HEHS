@@ -41,12 +41,16 @@ internal sealed partial class LibraryService
         });
         AssistantPlugin.Tool(context, new("library_open", "通过文稿库打开指定本地白板文件，切换到该文件的内容和对话。", """
             {"type":"object","properties":{"path":{"type":"string"}},"required":["path"],"additionalProperties":false}
-            """) { Owner = owner, ChangesTarget = true }, async (args, token) =>
+            """) { Owner = owner, ChangesTarget = true, OpensBoardDocument = true }, async (args, token) =>
         {
             token.ThrowIfCancellationRequested(); string path = BoardPath(args);
-            bool opened = await host.OpenBoardAsync(path);
-            if (opened) { await _store.LoadAsync(); _store.Remember(path); await _store.SaveAsync(); }
-            return new(opened ? "已打开白板。" + path : "白板打开未完成。") { IsError = !opened };
+            var (opened, documentId) = await host.OpenBoardForAssistantAsync(path, token);
+            if (!opened) return new("白板打开未完成。") { IsError = true };
+            string message = "已打开白板。" + path;
+            try { await _store.LoadAsync(); _store.Remember(path); await _store.SaveAsync(); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            { message += "\n文稿库的最近记录保存失败。" + error.Message; }
+            return new(message) { OpenedBoardDocumentId = documentId };
         });
     }
     private string BoardPath(JsonElement args)

@@ -36,7 +36,8 @@ public sealed partial class ConstructionDocument
 
         string clientType = eventName switch
         {
-            "OnViewChanged" => State.ThreeDimensional ? "viewChanged3D" : "viewChanged2D",
+            "OnViewChanged" => (fields?.GetValueOrDefault("viewNo") ?? (State.ThreeDimensional ? 512 : 1)) == 512
+                ? "viewChanged3D" : "viewChanged2D",
             _ => eventName.Length > 2 ? char.ToLowerInvariant(eventName[2]) + eventName[3..] : eventName,
         };
         var payload = new Dictionary<string, object>

@@ -27,6 +27,11 @@ public sealed class FormulaSceneRenderer : IDisposable
 
     public void Draw(CanvasDrawingSession session, IBoardFormulaElement formula, Matrix3x2 view)
     {
+        if (session is not null) Draw(new CanvasBoardObjectDrawing(session), formula, view);
+    }
+
+    public void Draw<TDrawing>(TDrawing session, IBoardFormulaElement formula, Matrix3x2 view) where TDrawing : IBoardObjectDrawing
+    {
         if (_disposed || session is null || formula is null) return;
         var frame = formula.Frame;
         if (frame.Bounds.Width <= 0.5f || frame.Bounds.Height <= 0.5f) return;
@@ -60,8 +65,8 @@ public sealed class FormulaSceneRenderer : IDisposable
         }
     }
 
-    private void DrawLatexFallback(CanvasDrawingSession session, IBoardFormulaElement formula,
-        SelectionFrame frame, Matrix3x2 view, Windows.UI.Color color)
+    private void DrawLatexFallback<TDrawing>(TDrawing session, IBoardFormulaElement formula,
+        SelectionFrame frame, Matrix3x2 view, Windows.UI.Color color) where TDrawing : IBoardObjectDrawing
     {
         using var format = new CanvasTextFormat
         {
@@ -88,12 +93,16 @@ public sealed class FormulaSceneRenderer : IDisposable
             (text, atomSize) => MeasureText(device, text, atomSize, ResolveFont(fontFamily)));
 
     public static void DrawLayout(CanvasDrawingSession session, FormulaLayout layout, Windows.UI.Color color, string fontFamily = null)
+        => DrawLayout(new CanvasBoardObjectDrawing(session), layout, color, fontFamily);
+
+    private static void DrawLayout<TDrawing>(TDrawing session, FormulaLayout layout, Windows.UI.Color color, string fontFamily)
+        where TDrawing : IBoardObjectDrawing
         => DrawBox(session, layout.Root, 0, 0, ResolveFont(fontFamily), color);
 
     private static string ResolveFont(string fontFamily) => string.IsNullOrWhiteSpace(fontFamily) ? "Cambria Math" : fontFamily;
 
-    private static void DrawBox(CanvasDrawingSession session, FormulaBox box, float x, float y,
-        string fontFamily, Windows.UI.Color color)
+    private static void DrawBox<TDrawing>(TDrawing session, FormulaBox box, float x, float y,
+        string fontFamily, Windows.UI.Color color) where TDrawing : IBoardObjectDrawing
     {
         switch (box)
         {
@@ -142,8 +151,8 @@ public sealed class FormulaSceneRenderer : IDisposable
         }
     }
 
-    private static void DrawAtom(CanvasDrawingSession session, FormulaAtomBox atom, float x, float y,
-        string fontFamily, Windows.UI.Color color)
+    private static void DrawAtom<TDrawing>(TDrawing session, FormulaAtomBox atom, float x, float y,
+        string fontFamily, Windows.UI.Color color) where TDrawing : IBoardObjectDrawing
     {
         if (string.IsNullOrEmpty(atom.Text) || atom.FontSize <= 0) return;
         string family = atom.IsTextFont || ContainsCjk(atom.Text)
@@ -161,15 +170,15 @@ public sealed class FormulaSceneRenderer : IDisposable
         session.DrawTextLayout(layout, x + (atom.Width - width) * 0.5f, y, color);
     }
 
-    private static void DrawRadicalSign(CanvasDrawingSession session, FormulaRadicalBox radical,
-        float x, float y, Windows.UI.Color color)
+    private static void DrawRadicalSign<TDrawing>(TDrawing session, FormulaRadicalBox radical,
+        float x, float y, Windows.UI.Color color) where TDrawing : IBoardObjectDrawing
     {
         float left = x + radical.BarLeft;
         float signWidth = radical.FontSize * 0.66f;
         float foot = y + radical.Height - radical.FontSize * 0.07f;
         float bar = y + radical.BarY;
         float rise = foot - bar;
-        using var path = new CanvasPathBuilder(session);
+        using var path = new CanvasPathBuilder(session.Device);
         path.BeginFigure(left - signWidth, bar + rise * 0.60f);
         path.AddLine(left - signWidth * 0.78f, bar + rise * 0.53f);
         path.AddLine(left - signWidth * 0.49f, foot);
@@ -180,8 +189,8 @@ public sealed class FormulaSceneRenderer : IDisposable
         session.DrawGeometry(geometry, color, radical.BarThickness);
     }
 
-    private static void DrawFence(CanvasDrawingSession session, string text, float x, float y,
-        float width, float height, float size, string fontFamily, Windows.UI.Color color)
+    private static void DrawFence<TDrawing>(TDrawing session, string text, float x, float y,
+        float width, float height, float size, string fontFamily, Windows.UI.Color color) where TDrawing : IBoardObjectDrawing
     {
         if (string.IsNullOrEmpty(text) || width <= 0 || height <= 0) return;
         using var format = new CanvasTextFormat
@@ -205,8 +214,8 @@ public sealed class FormulaSceneRenderer : IDisposable
         finally { session.Transform = previous; }
     }
 
-    private static void DrawTableGrid(CanvasDrawingSession session, FormulaTableBox table,
-        float x, float y, Windows.UI.Color color)
+    private static void DrawTableGrid<TDrawing>(TDrawing session, FormulaTableBox table,
+        float x, float y, Windows.UI.Color color) where TDrawing : IBoardObjectDrawing
     {
         var gridColor = Windows.UI.Color.FromArgb(70, color.R, color.G, color.B);
         float thickness = MathF.Max(0.75f, table.FontSize * 0.025f);

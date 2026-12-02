@@ -9,6 +9,7 @@ namespace InkCanvas.Features.Update;
 public sealed class UpdateTransport : IDisposable
 {
     private const int SourceBatchSize = 3;
+    private const int ProgressReportIntervalMs = 250;
     private readonly HttpClient _http;
     private readonly string[] _mirrors;
     public TimeSpan HeaderTimeout { get; set; } = TimeSpan.FromSeconds(8);
@@ -92,8 +93,9 @@ public sealed class UpdateTransport : IDisposable
                         long count = await CopyAsync(input, output, expected > 0 ? expected : 1024L * 1024 * 1024,
                             read =>
                             {
-                                if (watch.ElapsedMilliseconds - lastReport < 100 && read != expected) return;
-                                lastReport = watch.ElapsedMilliseconds;
+                                long elapsed = watch.ElapsedMilliseconds;
+                                if (elapsed - lastReport < ProgressReportIntervalMs && read != expected) return;
+                                lastReport = elapsed;
                                 double? fraction = expected > 0 ? (double)read / expected : null;
                                 if (fraction.HasValue) progress?.Report(fraction.Value);
                                 ProgressChanged?.Invoke(new(UpdateStage.Downloading, fraction, read, expected,

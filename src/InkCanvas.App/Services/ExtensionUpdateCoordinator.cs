@@ -16,10 +16,12 @@ public sealed partial class ExtensionUpdateCoordinator : IDisposable
     private readonly DispatcherQueue _dispatcher = DispatcherQueue.GetForCurrentThread();
     private readonly CancellationTokenSource _lifetime = new();
     private CancellationTokenSource _operation;
+    private TaskCompletionSource _operationCompletion;
     private bool _disposed;
     private int _operationId;
     private readonly string _catalogPath;
     public event Action Changed;
+    public event Action ProgressChanged;
     private ExtensionRelease[] _catalog = Array.Empty<ExtensionRelease>();
     public IReadOnlyList<ExtensionRelease> Catalog => _catalog
         .Where(item => !ExtensionFeed.IsDeveloperOnly(item.Id) || _services.Settings.Advanced.EnableDeveloperOptions)
@@ -33,6 +35,12 @@ public sealed partial class ExtensionUpdateCoordinator : IDisposable
     public IReadOnlyList<PendingExtension> Pending => _services.ExtensionInstalls.Pending
         .Where(item => !ExtensionFeed.IsDeveloperOnly(item.Id) || _services.Settings.Advanced.EnableDeveloperOptions)
         .ToArray();
+    public bool HasReadyInstall => Pending.Any(item => item.CanApplyOn(HostVersion));
+
+    internal bool HasInstalledRepositoryPlugins =>
+        _services.Modules.Status.Concat(_services.Plugins.Status).Any(item =>
+            item.State != ExtensionState.NotInstalled && Version.TryParse(item.Version, out _)
+            && ExtensionFeed.Known.TryGetValue(item.Id, out var known) && known.Kind != RepositoryExtensionKind.Explorer);
 
     public ExtensionUpdateCoordinator(AppServices services, UpdateService update = null)
     {
@@ -58,12 +66,14 @@ public sealed partial class ExtensionUpdateCoordinator : IDisposable
     public bool HasUpdate(ExtensionRelease release) => Version.TryParse(InstalledVersion(release), out var installed)
         && Version.Parse(release.Version) > installed;
     public bool FailedInstall(string id) => _services.ExtensionInstalls.Results.Any(item => item.Id == id && !item.Success);
-    public string UnavailableReason(ExtensionRelease release)
+    public string UnavailableReason(ExtensionRelease release) => UnavailableReason(release, HostVersion);
+
+    private string UnavailableReason(ExtensionRelease release, AppVersion hostVersion)
     {
         if (ExtensionFeed.IsDeveloperOnly(release.Id) && !_services.Settings.Advanced.EnableDeveloperOptions)
             return "请先在设置中开启开发者选项，再导入此模块。";
         if (!IsCompatible(release)) return "该扩展与当前 Windows 或 Ink Canvas 的架构不匹配。";
-        if (release.Kind == RepositoryExtensionKind.Module && release.HostVersion > HostVersion) return $"需要先将主程序更新至 {release.HostVersion} 或更新版本。";
+        if (release.Kind == RepositoryExtensionKind.Module && release.HostVersion > hostVersion) return $"需要先将主程序更新至 {release.HostVersion} 或更新版本。";
         if (string.IsNullOrWhiteSpace(release.Asset.Sha256) && string.IsNullOrWhiteSpace(release.Asset.ChecksumsUrl)) return "该发布文件缺少 SHA256 校验信息。";
         return null;
     }
@@ -71,8 +81,11 @@ public sealed partial class ExtensionUpdateCoordinator : IDisposable
     private static bool IsCompatible(ExtensionRelease release) => ExtensionFeed.MatchesArchitecture(release.Asset.Name,
         release.Kind == RepositoryExtensionKind.Explorer ? RuntimeInformation.OSArchitecture : RuntimeInformation.ProcessArchitecture);
     public bool CanInstall(ExtensionRelease release) => !IsBusy && UnavailableReason(release) is null
-        && (FailedInstall(release.Id) || !Pending.Any(item => item.Id == release.Id && Version.Parse(item.Version) >= Version.Parse(release.Version)))
+        && !AlreadyPrepared(release)
         && (!Version.TryParse(InstalledVersion(release), out var installed) || Version.Parse(release.Version) > installed);
+
+    private bool AlreadyPrepared(ExtensionRelease release) => !FailedInstall(release.Id)
+        && Pending.Any(item => item.Id == release.Id && Version.Parse(item.Version) >= Version.Parse(release.Version));
 
     public Task CheckAsync() => RunAsync(async token =>
     {
@@ -96,51 +109,83 @@ public sealed partial class ExtensionUpdateCoordinator : IDisposable
         if (UnavailableReason(release) is string reason) throw new InvalidOperationException(reason);
         if (Version.TryParse(InstalledVersion(release), out var installed) && Version.Parse(release.Version) <= installed)
         { SetStatus("已安装相同或更新版本", UpdateStage.Idle); return; }
-        if (!FailedInstall(release.Id) && Pending.Any(item => item.Id == release.Id && Version.Parse(item.Version) >= Version.Parse(release.Version)))
+        if (AlreadyPrepared(release))
         { SetStatus("插件已准备，重启后生效", UpdateStage.Waiting); return; }
         await InstallCoreAsync(release, token);
         SetStatus(release.Kind == RepositoryExtensionKind.Explorer ? $"{release.Name} {release.Version} 已为当前用户安装"
             : $"{release.Name} {release.Version} 已准备，重启后生效", UpdateStage.Waiting);
     });
 
-    public Task UpdateAllAsync() => RunAsync(async token =>
+    public Task UpdateAllAsync() => RunAsync(token => UpdateAllCoreAsync(Catalog, HostVersion, automatic: false, token));
+
+    internal async Task SynchronizeAsync(IReadOnlyList<ExtensionRelease> candidates, AppVersion hostVersion, CancellationToken token)
     {
-        var updates = Catalog.Where(item => HasUpdate(item) && UnavailableReason(item) is null
-            && (FailedInstall(item.Id) || !Pending.Any(pending => pending.Id == item.Id && Version.Parse(pending.Version) >= Version.Parse(item.Version)))).ToArray();
+        while (_operationCompletion is { } active)
+            await active.Task.WaitAsync(token);
+        token.ThrowIfCancellationRequested();
+        if (!_services.Settings.Startup.IsAutoUpdateExtensions) return;
+        var compatible = ExtensionFeed.LatestById(candidates.Where(item => item.Kind != RepositoryExtensionKind.Explorer
+            && item.HostVersion <= hostVersion && UnavailableReason(item, hostVersion) is null));
+        await RunAsync(operationToken => UpdateAllCoreAsync(compatible, hostVersion, automatic: true, operationToken), token);
+    }
+
+    private async Task UpdateAllCoreAsync(IEnumerable<ExtensionRelease> catalog, AppVersion hostVersion, bool automatic, CancellationToken token)
+    {
+        var updates = catalog.Where(item => HasUpdate(item) && UnavailableReason(item, hostVersion) is null
+            && !AlreadyPrepared(item)).ToArray();
         int completed = 0; var errors = new List<string>();
         foreach (var release in updates)
         {
             token.ThrowIfCancellationRequested();
-            try { await InstallCoreAsync(release, token); completed++; }
+            if (automatic && !_services.Settings.Startup.IsAutoUpdateExtensions) break;
+            try
+            {
+                await InstallCoreAsync(release, token, automatic);
+                completed++;
+            }
             catch (Exception exception) when (exception is not OperationCanceledException)
-            { errors.Add(release.Name + " · " + exception.Message); }
+            {
+                errors.Add(release.Name + " · " + exception.Message);
+                Core.Diagnostics.FileLog.WriteLogToFile("插件更新 · " + release.Id + " · " + exception, Core.Diagnostics.LogType.Error);
+            }
         }
+        bool pending = Pending.Count > 0;
         SetStatus(errors.Count > 0 ? $"已准备 {completed} 个插件，{errors.Count} 个未完成\n" + string.Join("\n", errors)
-            : completed > 0 ? $"已准备 {completed} 个插件，重启后统一生效" : "已安装的插件均为最新版本",
-            errors.Count > 0 ? UpdateStage.Failed : completed > 0 ? UpdateStage.Waiting : UpdateStage.Idle);
-    });
+            : pending ? (HasReadyInstall ? "插件已准备，重启后生效" : "插件已准备，主程序升级后生效")
+            : completed > 0 ? $"已更新 {completed} 个插件"
+            : "已安装的插件均为最新兼容版本",
+            errors.Count > 0 ? UpdateStage.Failed : pending ? UpdateStage.Waiting : UpdateStage.Idle);
+    }
 
-    private async Task InstallCoreAsync(ExtensionRelease release, CancellationToken token)
+    private async Task InstallCoreAsync(ExtensionRelease release, CancellationToken token, bool automatic = false)
     {
         ActiveId = release.Id;
         SetStatus("正在下载 " + release.Name + " " + release.Version, UpdateStage.Downloading);
         string archive = await _update.DownloadAssetAsync(release.Asset, cancellation: token);
         SetStatus("正在校验并准备 " + release.Name, UpdateStage.Preparing);
         if (release.Kind == RepositoryExtensionKind.Explorer) await InstallExplorerAsync(archive, release, token);
-        else await Task.Run(() => _services.ExtensionInstalls.StageAsync(archive, release, token,
-            _services.Settings.Advanced.EnableDeveloperOptions), token);
+        else
+        {
+            AppVersion? minimumHostVersion = automatic || release.Kind == RepositoryExtensionKind.Module ? release.HostVersion : null;
+            await Task.Run(() => _services.ExtensionInstalls.StageAsync(archive, release, token, minimumHostVersion,
+                _services.Settings.Advanced.EnableDeveloperOptions), token);
+        }
         _services.ExtensionInstalls.Results.RemoveAll(result => result.Id == release.Id);
         _update.ReleaseCache();
         Notify();
     }
 
-    private async Task RunAsync(Func<CancellationToken, Task> operation)
+    private async Task RunAsync(Func<CancellationToken, Task> operation, CancellationToken cancellationToken = default)
     {
         if (_disposed || IsBusy) return;
         IsBusy = true; int id = ++_operationId;
-        _operation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
-        Notify();
-        try { await operation(_operation.Token); }
+        var completion = _operationCompletion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _operation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token, cancellationToken);
+        try
+        {
+            Notify();
+            await operation(_operation.Token);
+        }
         catch (OperationCanceledException) when (_operation.IsCancellationRequested) { if (!_disposed) SetStatus("已取消，已准备的插件会在重启后生效", UpdateStage.Canceled); }
         catch (Exception exception)
         {
@@ -150,6 +195,8 @@ public sealed partial class ExtensionUpdateCoordinator : IDisposable
         finally
         {
             _update.ReleaseCache(); _operation.Dispose(); _operation = null; ActiveId = null; IsBusy = false;
+            _operationCompletion = null;
+            completion.TrySetResult();
             if (!_disposed && id == _operationId) Notify();
         }
     }
@@ -159,7 +206,12 @@ public sealed partial class ExtensionUpdateCoordinator : IDisposable
     private void OnStatus(string status)
     {
         int operation = _operationId;
-        _dispatcher.TryEnqueue(() => { if (!_disposed && IsBusy && operation == _operationId) { Status = status; Notify(); } });
+        _dispatcher.TryEnqueue(() =>
+        {
+            if (_disposed || !IsBusy || operation != _operationId) return;
+            Status = status;
+            ProgressChanged?.Invoke();
+        });
     }
     private void OnProgress(UpdateProgress progress)
     {
@@ -167,7 +219,8 @@ public sealed partial class ExtensionUpdateCoordinator : IDisposable
         _dispatcher.TryEnqueue(() =>
         {
             if (_disposed || !IsBusy || operation != _operationId) return;
-            Progress = progress; Notify();
+            Progress = progress;
+            ProgressChanged?.Invoke();
         });
     }
     private void Notify() => Changed?.Invoke();

@@ -49,10 +49,30 @@ public static class ConstructionExport
     public static string Svg(ConstructionSnapshot state, ConstructionEvaluation evaluation, ConstructionTypography typography)
     {
         var projection = new GeometryProjection(state, Width, Height);
-        var text = new StringBuilder($"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{Width}\" height=\"{Height}\" viewBox=\"0 0 {Width} {Height}\"><defs><clipPath id=\"view\"><rect width=\"1000\" height=\"750\"/></clipPath></defs><g clip-path=\"url(#view)\" stroke-linecap=\"round\" stroke-linejoin=\"round\">");
-        foreach (var item in state.Objects.Where(evaluation.IsVisible))
+        var text = new StringBuilder($"<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" width=\"{Width}\" height=\"{Height}\" viewBox=\"0 0 {Width} {Height}\"><defs><clipPath id=\"view\"><rect width=\"1000\" height=\"750\"/></clipPath></defs><g clip-path=\"url(#view)\" stroke-linecap=\"round\" stroke-linejoin=\"round\">");
+        var images = new Dictionary<byte[], string>();
+        foreach (var item in state.Objects.Where(evaluation.IsVisible).OrderByDescending(item => item.Image?.Background == true))
         {
             if (!evaluation.Values.TryGetValue(item.Label, out var value) || !value.Defined) continue;
+            if (item.Image is { } image)
+            {
+                if (state.ThreeDimensional || value.ImageCorners is not { } corners) continue;
+                var matrix = image.Transform(corners, projection);
+                if (!images.TryGetValue(image.Data, out var encoded))
+                    images.Add(image.Data, encoded = Convert.ToBase64String(image.Data));
+                text.Append($"<g transform=\"matrix({N(matrix.M11)} {N(matrix.M12)} {N(matrix.M21)} {N(matrix.M22)} {N(matrix.M31)} {N(matrix.M32)})\">");
+                if (image.Crop is { } crop)
+                {
+                    string clip = "crop" + item.Id.ToString("N");
+                    text.Append($"<defs><clipPath id=\"{clip}\"><rect x=\"{N(crop.X)}\" y=\"{N(crop.Y)}\" width=\"{N(crop.Width)}\" height=\"{N(crop.Height)}\"/></clipPath></defs>"
+                        + $"<g clip-path=\"url(#{clip})\">");
+                }
+                text.Append($"<image width=\"1\" height=\"1\" preserveAspectRatio=\"none\" opacity=\"{N(item.Opacity)}\""
+                    + $" xlink:href=\"data:{image.MediaType};base64,{encoded}\"/>");
+                if (image.Crop is not null) text.Append("</g>");
+                text.Append("</g>");
+                continue;
+            }
             string color = "#" + (item.Color & 0xFFFFFF).ToString("X6");
             var fill = new StringBuilder();
             foreach (var face in value.Faces)
@@ -65,12 +85,28 @@ public static class ConstructionExport
             else if (value.Kind == GeometryKind.Region)
                 foreach (var path in projection.Paths(value))
                     text.Append($"<polygon points=\"{string.Join(' ', path.Select(XY))}\" fill=\"{color}\" fill-opacity=\"{N(item.Opacity)}\"/>");
+            var pattern = GeometryObjectStyle.Dashes(item.LineStyle);
+            string dashes = pattern.IsEmpty ? "" : $" stroke-dasharray=\"{string.Join(' ', pattern.ToArray().Select(length => N(length * item.LineWidth)))}\"";
             foreach (var path in projection.Paths(value))
-                text.Append($"<polyline points=\"{string.Join(' ', path.Select(XY))}\" fill=\"none\" stroke=\"{color}\" stroke-width=\"{N(item.LineWidth)}\"/>");
+                text.Append($"<polyline points=\"{string.Join(' ', path.Select(XY))}\" fill=\"none\" stroke=\"{color}\" stroke-width=\"{N(item.LineWidth)}\"{dashes}/>");
+            float radius = GeometryObjectStyle.Radius(item);
             foreach (var point in value.Points)
             {
                 var p = projection.Project(point);
-                text.Append($"<circle cx=\"{N(p.X)}\" cy=\"{N(p.Y)}\" r=\"4\" fill=\"{color}\"/>");
+                switch (item.PointStyle)
+                {
+                    case GeometryPointStyle.Dot or GeometryPointStyle.PlainDot:
+                        text.Append($"<circle cx=\"{N(p.X)}\" cy=\"{N(p.Y)}\" r=\"{N(radius)}\" fill=\"{color}\"/>");
+                        break;
+                    case GeometryPointStyle.Ring:
+                        text.Append($"<circle cx=\"{N(p.X)}\" cy=\"{N(p.Y)}\" r=\"{N(radius)}\" fill=\"none\" stroke=\"{color}\" stroke-width=\"1.6\"/>");
+                        break;
+                    default:
+                        bool filled = GeometryObjectStyle.FilledMarker(item.PointStyle);
+                        foreach (var path in GeometryObjectStyle.MarkerPaths(item.PointStyle, p, radius))
+                            text.Append($"<polyline points=\"{string.Join(' ', path.Select(XY))}\" fill=\"{(filled ? color : "none")}\" stroke=\"{color}\" stroke-width=\"{(filled ? "0" : "1.6")}\"/>");
+                        break;
+                }
             }
             if (typography.GetText(item, value, projection) is { } label)
             {
@@ -86,6 +122,7 @@ public static class ConstructionExport
         int facets = 0;
         foreach (var item in state.Objects.Where(evaluation.IsVisible))
         {
+            if (item.Image is not null) continue;
             if (!evaluation.Values.TryGetValue(item.Label, out var value) || !value.Defined) continue;
             foreach (var face in value.Faces)
             {
@@ -108,6 +145,7 @@ public static class ConstructionExport
         var text = new StringBuilder("\\begin{tikzpicture}[x=0.01cm,y=-0.01cm,line cap=round,line join=round]\n\\clip (0,0) rectangle (1000,750);\n");
         foreach (var item in state.Objects.Where(evaluation.IsVisible))
         {
+            if (item.Image is not null) continue;
             if (!evaluation.Values.TryGetValue(item.Label, out var value) || !value.Defined) continue;
             string color = "c" + item.Id.ToString("N");
             text.Append($"\\definecolor{{{color}}}{{HTML}}{{{item.Color & 0xFFFFFF:X6}}}\n");
@@ -126,6 +164,7 @@ public static class ConstructionExport
         static string Point(Vector2 point) => "(" + N(point.X / 100) + "," + N(-point.Y / 100) + ")";
         foreach (var item in state.Objects.Where(evaluation.IsVisible))
         {
+            if (item.Image is not null) continue;
             if (!evaluation.Values.TryGetValue(item.Label, out var value) || !value.Defined) continue;
             string color = "c" + item.Id.ToString("N");
             text.Append($"\\definecolor{{{color}}}{{HTML}}{{{item.Color & 0xFFFFFF:X6}}}\n");

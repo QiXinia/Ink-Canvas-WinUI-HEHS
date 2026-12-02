@@ -11,7 +11,7 @@ public sealed record UpdateCacheInfo(long Bytes, int Packages, DateTime? LastCle
 /// <summary>Owns downloaded packages and staging directories, with cross-process leases.</summary>
 public sealed class UpdateCache
 {
-    public static string DefaultRoot => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "InkCanvas", "Updates");
+    public static string DefaultRoot => Path.Combine(Path.GetTempPath(), "InkCanvas", "Updates");
     public UpdateCache(string root = null) => Root = Path.GetFullPath(root ?? DefaultRoot);
     public string Root { get; }
     private string CleanupStamp => Path.Combine(Root, "cleanup.json");

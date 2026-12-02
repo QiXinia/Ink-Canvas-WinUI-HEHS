@@ -39,6 +39,7 @@ public sealed partial class GeometryWorkbenchWindow
         new("点与基本绘图", "交点", "Intersect", "依次选择两个对象以求交点，或直接点击交会处。", "intersect", 5,
             [Pick(Linear, Linear | Conic | Function), Pick(Conic, Linear | Conic), Pick(Function, Function | Linear)]),
         new("点与基本绘图", "附着 / 脱离", AttachDetachTool, "选择自由点以附着，或选择已附着的点以脱离。", "attachpoint", 67, [Pick(Point)]),
+        new("点与基本绘图", "最近点", "ClosestPoint", "选择路径，再选择或放置参考点。", "attachpoint", 0, [Pick(ConstraintPath, Point)]),
         PointsTool("点与基本绘图", "线段", "Segment", "依次选择两个端点。", "segment", 15, 2),
         PointsTool("点与基本绘图", "直线", "Line", "依次选择两个点。", "line", 2, 2),
         PointsTool("点与基本绘图", "射线", "Ray", "依次选择端点与方向点。", "ray", 18, 2),
@@ -70,10 +71,22 @@ public sealed partial class GeometryWorkbenchWindow
             [new([Point, Point], Number: new("边数", 5, 3, 256, true))]),
         new("多边形", "刚体多边形", "RigidPolygon", "依次选择顶点并完成。移动前两个顶点可平移、转动整个图形。", "polygon", 64, [], 3, true),
         new("多边形", "向量多边形", "VectorPolygon", "依次选择顶点并完成。移动首点可平移整个图形。", "polygon", 70, [], 3, true),
+        new("多边形", "相交区域 / 路径", "IntersectPath", "选择两个多边形，或选择直线与多边形。", "intersect", 69,
+            [Pick(PolygonRegion, PolygonRegion | Linear), Pick(Linear, PolygonRegion)]),
+        new("多边形", "多边形并集", "Union", "依次选择两个相交的多边形。", "polygon", 0,
+            [Pick(PolygonRegion, PolygonRegion)]),
+        new("多边形", "多边形差集", "Difference", "先选择要保留的多边形，再选择要减去的多边形。", "polygon", 0,
+            [Pick(PolygonRegion, PolygonRegion)]),
+        new("点集", "凸包", "ConvexHull", "依次选择至少两个点，再点击完成。", "polygon", 0, [], MinimumPoints: 2),
+        new("点集", "最小生成树", "MinimumSpanningTree", "依次选择至少两个点，再点击完成。", "polyline", 0, [], MinimumPoints: 2),
+        new("点集", "Delaunay 三角剖分", "DelaunayTriangulation", "依次选择至少三个点，再点击完成。", "polygon", 0, [], MinimumPoints: 3),
+        new("点集", "Voronoi 图", "Voronoi", "依次选择至少两个点，再点击完成。", "polygon", 0, [], MinimumPoints: 2),
+        new("点集", "最短闭合路径", "TravelingSalesman", "选择 2 至 16 个点，再点击完成。", "polyline", 0, [], MinimumPoints: 2),
 
         PointsTool("圆与圆锥曲线", "圆", "Circle", "依次选择圆心与圆上一点。", "circle", 10, 2),
         new("圆与圆锥曲线", "定半径圆", "Circle", "选择圆心后输入半径。", "circle", 34, [new([Point], Number: Radius)]),
         PointsTool("圆与圆锥曲线", "三点圆", "Circumcircle", "依次选择圆上的三个点。", "circumcircle", 11, 3),
+        PointsTool("圆与圆锥曲线", "三角形内切圆", "Incircle", "依次选择三角形的三个顶点。", "circle", 0, 3),
         new("圆与圆锥曲线", "圆规", "Compass", "选择线段、已有圆或两个点确定半径，再选择圆心。", "circle", 53,
             [Pick(Segment | Circle, Point), Pick(Point, Point, Point)]),
         PointsTool("圆与圆锥曲线", "圆弧", "Arc", "依次选择圆心、起点、终点，沿逆时针方向作弧。", "arc", 20, 3),
@@ -96,6 +109,8 @@ public sealed partial class GeometryWorkbenchWindow
                 Pick(Point, Point | Linear), new([InfiniteLine, Point], "Distance({1},{0})")]),
         new("度量", "面积", "Area", "选择多边形、圆、椭圆或有面积的区域。", "polygon", 49, [Pick(AreaRegion)]),
         new("度量", "斜率", "Slope", "选择一条直线、射线或线段。", "fitline", 50, [Pick(Linear)]),
+        new("度量", "关系检验", "Relation", "选择两个对象以检查它们的关系，并可运行符号证明。", "measure", 14,
+            [Pick(Point, Point | Linear | Conic), Pick(Linear, Linear | Point | Conic), Pick(Conic, Linear | Point)]),
 
         new("变换", "轴对称", "Reflect", "选择要变换的对象，再选择对称轴。", "reflect", 30, [Pick(Transformable, Linear)]),
         new("变换", "中心对称", "Reflect", "选择要变换的对象，再选择对称中心。", "reflect", 29, [Pick(Transformable, Point)]),
@@ -118,8 +133,9 @@ public sealed partial class GeometryWorkbenchWindow
         SpatialTool("空间平面与曲线", "空间圆", "Circle", "依次选择圆心和方向，随后输入半径。方向可由平面法线、直线或向量给出。", "circle", 550,
             new ToolRecipe([Point, Plane | Linear | Vector], "Circle({0},{2},{1})", Radius)),
         SpatialTool("空间平面与曲线", "轴线圆", "Circle", "先选择圆轴，再选择圆上一点。", "circle", 551, Pick(InfiniteLine, Point)),
-        SpatialTool("空间平面与曲线", "空间相交", "Intersect", "选择两个平面、直线和平面，或平面和曲面。", "intersect", 69,
-            Pick(Plane, Plane | Linear | Solid | Surface | PolygonRegion), Pick(Linear | Solid | Surface | PolygonRegion, Plane),
+        SpatialTool("空间平面与曲线", "空间相交", "Intersect", "选择两个平面、直线和平面、平面和曲面，或平面和多边形。", "intersect", 69,
+            Pick(Plane, Plane | Linear | Solid | Surface), Pick(Linear | Solid | Surface, Plane),
+            new([Plane, PolygonRegion], "IntersectPath({0},{1})"), new([PolygonRegion, Plane], "IntersectPath({0},{1})"),
             Pick(Solid | Surface, Solid | Surface)),
 
         SpatialTool("立体与截面", "球（两点）", "Sphere", "依次选择球心和球面上一点。", "sphere", 521, Pick(Point, Point)),
@@ -132,10 +148,12 @@ public sealed partial class GeometryWorkbenchWindow
             new([PolygonRegion], "GgbRegularSolid(\"Tetrahedron\",{0})"), new([Point, Point], "GgbRegularSolid(\"Tetrahedron\",{0},{1})")),
         SpatialTool("立体与截面", "棱柱", "Prism", "选择底面多边形，再选择顶面的对应首顶点。", "solid", 531, Pick(PolygonRegion, Point)),
         SpatialTool("立体与截面", "棱锥", "Pyramid", "选择底面多边形，再选择顶点。", "pyramid", 533, Pick(PolygonRegion, Point)),
-        SpatialTool("立体与截面", "按高度拉伸", "Prism", "选择底面多边形并输入有符号的高度。", "solid", 532,
-            new ToolRecipe([PolygonRegion], Number: new("高度（可为负）", 3, -1e6, 1e6, Nonzero: true))),
-        SpatialTool("立体与截面", "按高度作锥", "Pyramid", "选择底面多边形并输入有符号的高度。", "pyramid", 534,
-            new ToolRecipe([PolygonRegion], Number: new("高度（可为负）", 3, -1e6, 1e6, Nonzero: true))),
+        SpatialTool("立体与截面", "按高度拉伸", "Prism", "选择底面多边形或圆，输入有符号的高度。", "solid", 532,
+            new ToolRecipe([PolygonRegion], Number: new("高度（可为负）", 3, -1e6, 1e6, Nonzero: true)),
+            new ToolRecipe([Circle], "Cylinder({0},{1})", new("高度（可为负）", 3, -1e6, 1e6, Nonzero: true))),
+        SpatialTool("立体与截面", "按高度作锥", "Pyramid", "选择底面多边形或圆，输入有符号的高度。", "pyramid", 534,
+            new ToolRecipe([PolygonRegion], Number: new("高度（可为负）", 3, -1e6, 1e6, Nonzero: true)),
+            new ToolRecipe([Circle], "Cone({0},{1})", new("高度（可为负）", 3, -1e6, 1e6, Nonzero: true))),
         SpatialTool("立体与截面", "多面体展开图", "Net", "选择多面体并输入展开比例，1 为完全展开。", "solid", 535,
             new ToolRecipe([Solid], Number: new("展开比例", 1, 0, 1))),
         SpatialTool("立体与截面", "旋转曲面", "Revolve", "选择曲线与旋转轴，再输入旋转角度。", "curve", 538,
@@ -218,7 +236,7 @@ public sealed partial class GeometryWorkbenchWindow
 
     private void UpdateSpatialTools()
     {
-        bool spatial = Document.State.ThreeDimensional;
+        bool spatial = ActiveGraphics.ThreeDimensional;
         if (_spatialToolsVisible == spatial) return;
         _spatialToolsVisible = spatial;
         foreach (var group in _spatialToolGroups) group.Visibility = spatial ? Visibility.Visible : Visibility.Collapsed;
@@ -230,9 +248,8 @@ public sealed partial class GeometryWorkbenchWindow
     {
         int previous = _activeToolIndex;
         _activeToolIndex = Math.Clamp(index, 0, DrawingTools.Length - 1);
-        if (DrawingTools[_activeToolIndex].Spatial && !Document.State.ThreeDimensional) _activeToolIndex = 0;
-        _view.ConstructionToolActive = _activeToolIndex > 0;
-        _view.AcceptToolObject = _view.ConstructionToolActive ? AcceptToolObject : null;
+        if (DrawingTools[_activeToolIndex].Spatial && !ActiveGraphics.ThreeDimensional) _activeToolIndex = 0;
+        SyncToolTarget();
         ClearToolSelection();
         for (int i = 0; i < _toolButtons.Count; i++)
             if (_toolButtons[i] is not null) _toolButtons[i].IsSelected = i == _activeToolIndex;
@@ -242,6 +259,20 @@ public sealed partial class GeometryWorkbenchWindow
             _toolBanner.Visibility = _activeToolIndex > 0 ? Visibility.Visible : Visibility.Collapsed;
         if (previous != _activeToolIndex)
             DispatchEvent("", "OnSetMode", tool.GeoGebraMode.ToString(System.Globalization.CultureInfo.InvariantCulture));
+    }
+
+    private void SyncToolTarget()
+    {
+        BindTool(_primaryView);
+        BindTool(_secondaryView);
+        BindTool(_spatialView);
+
+        void BindTool(ConstructionView view)
+        {
+            if (view is null) return;
+            view.ConstructionToolActive = _activeToolIndex > 0 && ReferenceEquals(view, _view);
+            view.AcceptToolObject = view.ConstructionToolActive ? AcceptToolObject : null;
+        }
     }
 
     private static UIElement CreateToolGlyph(string kind)
@@ -434,7 +465,7 @@ public sealed partial class GeometryWorkbenchWindow
                 button.Click += (_, _) =>
                 {
                     _input.Text = example.Input;
-                    if (example.Group == "三维") Document.SetView(Document.State with { ThreeDimensional = true });
+                    if (example.Group == "三维") UpdateSpatialGraphics(state => state, openLegacyView: true);
                     SetStatus(example.Group == "CAS" ? "点击“CAS 计算”查看精确结果。" : "点击“创建 / 更新”加入构造。相同名称会更新已有对象。");
                 };
                 ToolTipService.SetToolTip(button, example.Input); rows.Children.Add(button);

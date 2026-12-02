@@ -1,8 +1,14 @@
 {
   "Id": "inkcanvas.visualizer",
   "Name": "视频展台",
-  "Version": "1.1.1",
+  "Version": "1.2.0",
   "ApiVersion": 1,
   "EntryAssembly": "InkCanvas.Modules.Visualizer.dll",
-  "EntryType": "InkCanvas.Modules.Visualizer.VisualizerModule"
+  "EntryType": "InkCanvas.Modules.Visualizer.VisualizerModule",
+  "PackageFiles": [
+    "PdfSharp.dll", "PdfSharp.Shared.dll", "PdfSharp.System.dll", "PdfSharp.Cryptography.dll",
+    "PdfSharp.WPFonts.dll", "Microsoft.Extensions.Logging.Abstractions.dll",
+    "Microsoft.Extensions.DependencyInjection.Abstractions.dll", "System.Security.Cryptography.Pkcs.dll",
+    "Licenses/PDFsharp.txt"
+  ]
 }

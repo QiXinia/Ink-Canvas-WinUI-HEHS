@@ -12,6 +12,7 @@ from fontTools.ttLib import TTFont
 
 ROOT = Path(__file__).resolve().parents[1]
 ASSETS = ROOT / "src/InkCanvas.App/Assets"
+HARMONY_FONTS = ROOT / "harmony/entry/src/main/resources/rawfile/fonts"
 
 
 def main():
@@ -43,6 +44,28 @@ def main():
                     table.cmap = {code: name for code, name in mapping.items() if table.format not in (4, 6) or code <= 0xFFFF}
             regular.save(ASSETS / "FluentSystemIcons-Regular.ttf")
         print(f"Verified {len(mapping)} matching Filled/Regular icon IDs, including {len(required)} application icons.")
+
+    for filename in ("FluentSystemIcons.ttf", "FluentSystemIcons-Regular.ttf"):
+        windows_font = (ASSETS / filename).read_bytes()
+        harmony_font = HARMONY_FONTS / filename
+        if args.check:
+            if harmony_font.read_bytes() != windows_font:
+                raise ValueError(f"HarmonyOS {filename} differs from the Windows asset. Run this script without --check.")
+        else:
+            harmony_font.write_bytes(windows_font)
+
+    windows_glyphs = {name: int(code, 16) for name, code in
+                      re.findall(r'public const string (\w+) = "\\u([0-9A-Fa-f]{4})";', glyphs)}
+    board = (ROOT / "src/InkCanvas.App/Views/BoardWindow.cs").read_text(encoding="utf-8-sig")
+    for name, constant in (("PageLeft", "GlyphPrev"), ("PageRight", "GlyphNext")):
+        board_icon = re.search(rf'const string {constant} = "(.)";', board)
+        if board_icon is None:
+            raise ValueError(f"Windows board icon {constant} is missing")
+        windows_glyphs[name] = ord(board_icon[1])
+    harmony_glyphs = (ROOT / "harmony/controls/src/main/ets/WindowsGlyphs.ts").read_text(encoding="utf-8")
+    for name, code in re.findall(r'^\s*(\w+) = 0x([0-9A-Fa-f]+)', harmony_glyphs, re.M):
+        if windows_glyphs.get(name) != int(code, 16):
+            raise ValueError(f"HarmonyOS glyph {name} does not match Windows")
 
 
 if __name__ == "__main__":

@@ -5,20 +5,19 @@ namespace InkCanvas.Modules.MathInkLabeler;
 
 public sealed class MathInkLabelerModule : IApplicationModule
 {
-    private MathInkDataLabelerService _service;
+    private IDisposable _lifetime;
 
     public void Start(IModuleContext context)
     {
         var host = context.GetService<ICanvasToolsHost>();
-        var padProvider = context.GetService<IMathInkHandwritingPadProvider>();
-        _service = new MathInkDataLabelerService(host, padProvider);
-        context.Export<IMathInkLabelerService>(_service);
-        context.RegisterCleanup(_service.Dispose);
+        var factory = context.GetService<IMathInkLabelerFactory>();
+        context.Export<IMathInkLabelerService>(factory.Create(host, out _lifetime));
+        context.RegisterCleanup(_lifetime.Dispose);
     }
 
     public void Stop()
     {
-        _service?.Dispose();
-        _service = null;
+        _lifetime?.Dispose();
+        _lifetime = null;
     }
 }

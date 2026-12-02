@@ -5,12 +5,16 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>InkCanvas.VectorGen</AssemblyName>
+    <WindowsPackageType>None</WindowsPackageType>
+    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
     <RootNamespace>InkCanvas.VectorGen</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\InkCanvas.Core\InkCanvas.Core.csproj" />
     <ProjectReference Include="..\..\src\InkCanvas.Ink\InkCanvas.Ink.csproj" />
     <ProjectReference Include="..\..\src\InkCanvas.Features\InkCanvas.Features.csproj" />
+    <ProjectReference Include="..\..\src\InkCanvas.Pdf\InkCanvas.Pdf.csproj" />
     <ProjectReference Include="..\..\src\InkCanvas.AnalyticGeometry\InkCanvas.AnalyticGeometry.csproj" />
+    <ProjectReference Include="..\..\src\InkCanvas.Modules.FormatCompatibility\InkCanvas.Modules.FormatCompatibility.csproj" />
   </ItemGroup>
 </Project>

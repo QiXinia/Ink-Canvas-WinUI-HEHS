@@ -15,6 +15,7 @@ public sealed class GeometryModule : IApplicationModule
         var display = new GeometryDisplaySettings(host.DataDirectory);
         _service = new GeometryService(host, display);
         context.Export<IMathInkHandwritingPadProvider>(new MathInkHandwritingPadProvider());
+        context.Export<IMathInkLabelerFactory>(new MathInkLabelerFactory());
         context.Export<InkCanvas.Ink.IInlineShapeProvider>(new InlineConstructionEditing(display));
         context.RegisterCleanup(_service.Dispose); context.Export<IAnalyticGeometryService>(_service);
         _service.RegisterAssistant(context);

@@ -45,6 +45,11 @@ public sealed class AiTextSceneRenderer : IDisposable
 
     public void Draw(CanvasDrawingSession session, IBoardTextElement text, Matrix3x2 view)
     {
+        if (session is not null) Draw(new CanvasBoardObjectDrawing(session), text, view);
+    }
+
+    public void Draw<TDrawing>(TDrawing session, IBoardTextElement text, Matrix3x2 view) where TDrawing : IBoardObjectDrawing
+    {
         if (_disposed || session is null || text is null) return;
         var frame = text.Frame;
         if (frame.Bounds.Width <= 0.5f || frame.Bounds.Height <= 0.5f) return;
@@ -60,7 +65,7 @@ public sealed class AiTextSceneRenderer : IDisposable
         {
             session.Transform = frame.Transform * view;
             if (text.BackgroundColor is { } background)
-                session.FillRoundedRectangle(frame.Bounds.Left, frame.Bounds.Top, frame.Bounds.Width, frame.Bounds.Height, 8, 8, AiRenderColor.Parse(background));
+                session.FillRoundedRectangle(frame.Bounds.Left, frame.Bounds.Top, frame.Bounds.Width, frame.Bounds.Height, 8, AiRenderColor.Parse(background));
             float x = frame.Bounds.Left + padding;
             float y = frame.Bounds.Top + padding;
             if (plan.Title is not null)

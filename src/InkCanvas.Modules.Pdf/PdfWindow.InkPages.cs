@@ -9,6 +9,7 @@ namespace InkCanvas.Modules.Pdf;
 public sealed partial class PdfWindow
 {
     private readonly UndoStack _inkHistory = new(200);
+    private readonly Dictionary<int, Action> _pageInkSubscriptions = new();
     private readonly HashSet<int> _dirtyInkPages = new();
     private readonly Dictionary<int, Dictionary<InkStroke, long>> _routedGeometry = new();
     private bool _routingInk, _inkRoutingQueued;
@@ -20,12 +21,35 @@ public sealed partial class PdfWindow
         if (_controllers.TryGetValue(index, out var existing)) return existing;
         var controller = new InkController(_inkHistory);
         Configure(controller);
-        controller.Document.AddRange(_file.GetInk(index).Select(stroke => stroke.Clone()));
+        controller.Document.AddRange(_file.TakeInk(index));
         _controllers[index] = controller;
-        controller.Document.Changed += () => OnInkChanged(index);
-        controller.LayersChanged += () => OnInkChanged(index);
-        controller.StrokeCommitCompleted += () => NormalizeCrossPageInk(allowActiveStrokes: true);
+        Action onChanged = () => OnInkChanged(index);
+        _pageInkSubscriptions[index] = onChanged;
+        controller.Document.Changed += onChanged;
+        controller.LayersChanged += onChanged;
+        controller.StrokeCommitCompleted += OnStrokeCommitCompleted;
         return controller;
+    }
+
+    private void OnStrokeCommitCompleted() => NormalizeCrossPageInk(allowActiveStrokes: true);
+
+    private void ReleasePageControllers()
+    {
+        foreach (var (index, controller) in _controllers)
+        {
+            var onChanged = _pageInkSubscriptions[index];
+            controller.Document.Changed -= onChanged;
+            controller.LayersChanged -= onChanged;
+            controller.StrokeCommitCompleted -= OnStrokeCommitCompleted;
+            controller.Dispose();
+            controller.Document.Clear();
+        }
+        _controllers.Clear();
+        _pageInkSubscriptions.Clear();
+        _dirtyInkPages.Clear();
+        _routedGeometry.Clear();
+        _pageInkBounds.Clear();
+        Controller = null;
     }
 
     private void QueueInkRouting()

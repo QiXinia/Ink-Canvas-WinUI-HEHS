@@ -10,6 +10,10 @@ GitHub Release 提供 MSI 安装版和 ZIP 便携版。根据 Windows 设备选�
 
 双击所选架构的 MSI，默认安装到当前用户的 `%LOCALAPPDATA%\Programs\Ink Canvas`。安装向导可选择目录，开始菜单提供 Ink Canvas 入口。安装和升级由 Windows Installer 管理，在 Windows 设置的“已安装的应用”中可卸载。
 
+Windows 11 可打开任务栏角落的笔菜单，选择“设置 → 编辑笔菜单”，再把 Ink Canvas 添加到快捷方式中。Windows 10 可在“设置 → 设备 → 笔和 Windows Ink”中为支持的笔按钮选择 Ink Canvas。MSI 创建的开始菜单入口供 Windows 发现桌面应用。笔菜单中的固定项由用户在 Windows 中选择。
+
+Windows 10 旧版 Ink Workspace 的快捷方式布局由系统部署配置管理。Microsoft 文档支持通过 `InkWorkspaceModification.xml` 为新用户配置应用磁贴，其中桌面应用使用开始菜单 `.lnk` 路径，最多配置三个应用。将该文件部署到默认用户配置目录属于 OEM 或 IT 映像部署步骤，MSI 不修改系统默认用户配置。 [Microsoft Learn：Customize Pen and Windows Ink](https://learn.microsoft.com/en-us/windows-hardware/customize/desktop/pen-and-ink)
+
 安装 PDF 模块后，右键 PDF，选择“打开方式 → Ink Canvas”即可在原生 PDF 窗口查看与批注。白板 `.icink` 文件同样注册。Windows 的默认应用选择由用户在“打开方式”或系统设置中确认。注册方式遵循 Windows 的应用能力和 OpenWithProgids 接口。[应用注册文档](https://learn.microsoft.com/en-us/windows/win32/shell/app-registration)
 
 学校部署可使用 `msiexec /i "InkCanvas-WinUI3-版本-win-x64.msi" /qn /norestart`。该安装包针对当前登录用户，不需要管理员提权，批量部署应以目标教师的用户身份执行。`INSTALLFOLDER="路径"` 可指定安装目录。
@@ -21,6 +25,8 @@ GitHub Release 提供 MSI 安装版和 ZIP 便携版。根据 Windows 设备选�
 解压到可写目录后运行 `InkCanvas.exe`。安装 PDF 模块后，可以从 PDF 文件的“打开方式”选择该程序，或直接把 PDF 拖到程序图标。
 
 需要将便携版显示在系统推荐的应用列表时，可运行 `InkCanvas.exe --register-file-associations`。此操作为当前用户登记 PDF 和白板类型。便携版移动目录后，应从新路径重新登记。
+
+需要从 Windows 11 笔菜单添加便携版时，在解压目录运行 `InkCanvas.exe --register-pen-menu`，它会为当前用户创建一个开始菜单快捷方式。随后打开任务栏角落的笔菜单，选择“设置 → 编辑笔菜单”，再添加 `Ink Canvas (Portable)`。删除该入口可运行 `InkCanvas.exe --unregister-pen-menu`。如果移动便携目录，应从新位置重新运行注册命令。该命令创建应用入口，笔菜单中的固定项由用户在 Windows 中选择。 [Microsoft 支持：Use a pen with Windows](https://support.microsoft.com/en-gb/windows/hardware/input-devices/use-a-pen-with-windows)
 
 便携版继续选择 ZIP 更新包，校验后通过原有文件替换与回滚流程更新。
 

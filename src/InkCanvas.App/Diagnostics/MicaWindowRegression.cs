@@ -1,12 +1,17 @@
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using InkCanvas.App.Services;
 using InkCanvas.App.Views;
 using InkCanvas.Controls.Controls;
 using InkCanvas.Host.Contracts;
+using InkCanvas.Platform.Interop;
+using Microsoft.Graphics.Canvas;
 using Microsoft.UI.Composition.SystemBackdrops;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
+using Microsoft.UI.Xaml.Automation.Provider;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Windows.UI;
@@ -65,6 +70,7 @@ internal static class MicaWindowRegression
             var visualizer = shell.OpenWindows.Single(window => window.GetType().Name == "VisualizerWindow");
             windows.Add(visualizer);
             await CheckWindow(visualizer, "visualizer");
+            await CheckVisualizerAsync(visualizer);
             visualizer.Close(); windows.Remove(visualizer);
 
             var pdf = services.Modules.GetExport<IPdfWorkspaceService>() ?? throw new InvalidOperationException("PDF module missing");
@@ -145,8 +151,137 @@ internal static class MicaWindowRegression
             finally { frame.Background = original; }
             Check("fallback layout capture restores the material surface " + name, IsTransparent(frame.Background));
         }
+
+        async Task CheckVisualizerAsync(Window window)
+        {
+            string path = Path.Combine(directory, "visualizer-source.png");
+            using (var image = new CanvasRenderTarget(CanvasDevice.GetSharedDevice(), 640, 400, 96))
+            {
+                using (var draw = image.CreateDrawingSession())
+                {
+                    draw.Clear(Microsoft.UI.Colors.DarkSlateGray);
+                    draw.FillRectangle(58, 38, 520, 322, Microsoft.UI.Colors.White);
+                }
+                await image.SaveAsync(path, CanvasBitmapFileFormat.Png);
+            }
+            await services.AssistantTools.ExecuteAsync("visualizer_open_image", JsonSerializer.SerializeToElement(new { path }), default);
+            await Task.Delay(180);
+            var surface = Descendants(window.Content).OfType<InkSurface>().Single();
+            var ink = surface.Controller;
+            var target = shell.CanvasToolsTestHost.CaptureTarget();
+            checks.Add(new { check = "visualizer routes the main toolbar to the selected pane", passed = ReferenceEquals(target.Controller, ink),
+                target.Kind, workspaceAttached = (bool)window.GetType().GetProperty("IsWorkspaceAttached", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(window),
+                controllerTool = target.Controller.Tool.ToString(), paneTool = ink.Tool.ToString() });
+            var frame = surface.Parent as Grid;
+            var media = frame.Children.OfType<Canvas>().First();
+            var transform = (MatrixTransform)media.RenderTransform;
+            var hwnd = WindowChrome.GetHwnd(window);
+            NativeMethods.SetWindowPos(hwnd, NativeMethods.HWND_TOPMOST, 0, 0, 0, 0,
+                NativeMethods.SWP_NOMOVE | NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOACTIVATE);
+            var bounds = WindowChrome.GetScreenBounds(window, surface);
+            int x = bounds.X + bounds.Width / 2, y = bounds.Y + bounds.Height / 2;
+            var floatingBar = shell.OpenWindows.Single(item => item.GetType().Name == "FloatingBarWindow");
+            var pen = Descendants(floatingBar.Content).OfType<TouchIconButton>().Single(button => button.Label == "批注");
+            ((IInvokeProvider)new ButtonAutomationPeer(pen).GetPattern(PatternInterface.Invoke)).Invoke();
+            await Task.Delay(80);
+
+            bool touchReady = NativeMethods.InitializeTouchInjection(2, 3);
+            int inputCount = 0;
+            surface.InputStarted += _ => inputCount++;
+            bool wrote = await TouchAsync([Point(x - 32, y)], [Point(x + 32, y + 22)]);
+            checks.Add(new { check = "visualizer one-finger touch writes ink on the image", passed = wrote && ink.Document.Count == 1,
+                wrote, touchReady, inputCount, strokes = ink.Document.Count, tool = ink.Tool.ToString(), bounds,
+                hit = GetAncestor(WindowFromPoint(Point(x - 32, y)), 2).ToInt64(), hwnd = hwnd.ToInt64() });
+            var position = ink.ViewTransform;
+            var count = ink.Document.Count;
+            bool pinched = await TouchAsync([Point(x - 52, y), Point(x + 52, y)],
+                [Point(x - 84, y + 15), Point(x + 110, y + 15)]);
+            var moved = ink.ViewTransform;
+            Check("visualizer pinch zooms and pans in pen mode without leaving ink", pinched && ink.Document.Count == count
+                && moved.M11 > position.M11 * 1.25f && moved.M32 != position.M32);
+            Check("visualizer media uses the committed ink viewport", Math.Abs(transform.Matrix.M11 - moved.M11) < .0001
+                && Math.Abs(transform.Matrix.OffsetX - moved.M31) < .0001 && Math.Abs(transform.Matrix.OffsetY - moved.M32) < .0001);
+            if (count != 1) return;
+            var stroke = ink.Document.Strokes.Single();
+            Guid id = stroke.Id;
+            var state = await services.AssistantTools.ExecuteAsync("visualizer_scan_read", JsonSerializer.SerializeToElement(new { }), default);
+            using var json = JsonDocument.Parse(state.Text);
+            var scanId = json.RootElement.GetProperty("scanId").GetGuid();
+            await services.AssistantTools.ExecuteAsync("visualizer_scan_edit",
+                JsonSerializer.SerializeToElement(new { action = "correct", scanId, style = "original" }), default);
+            var mapped = ink.Document.Strokes.Single();
+            Check("visualizer perspective correction keeps ink with the scanned content", mapped.Id == id
+                && mapped.Count == stroke.Count && mapped.Points[0].Position != stroke.Points[0].Position);
+            var preview = await services.AssistantTools.ExecuteAsync("visualizer_scan_read", JsonSerializer.SerializeToElement(new { preview = true }), default);
+            using var stream = new Windows.Storage.Streams.InMemoryRandomAccessStream();
+            using (var writer = new Windows.Storage.Streams.DataWriter(stream))
+            {
+                writer.WriteBytes(preview.Image);
+                await writer.StoreAsync();
+                writer.DetachStream();
+            }
+            stream.Seek(0);
+            using var imageWithInk = await CanvasBitmap.LoadAsync(CanvasDevice.GetSharedDevice(), stream);
+            var pixel = imageWithInk.GetPixelColors((int)mapped.Points[mapped.Count / 2].X, (int)mapped.Points[mapped.Count / 2].Y, 1, 1).Single();
+            Check("visualizer includes the rendered annotation in its PNG", pixel.R > pixel.G + 70 && pixel.R > pixel.B + 70);
+            var correctedState = await services.AssistantTools.ExecuteAsync("visualizer_scan_read", JsonSerializer.SerializeToElement(new { }), default);
+            using var correctedJson = JsonDocument.Parse(correctedState.Text);
+            Guid correctedScanId = correctedJson.RootElement.GetProperty("scanId").GetGuid();
+            int imagesBeforeInsert = services.Board.CurrentImages.Count;
+            await services.AssistantTools.ExecuteAsync("visualizer_scan_edit",
+                JsonSerializer.SerializeToElement(new { action = "insert", scanId = correctedScanId }), default);
+            bool inserted = services.Board.CurrentImages.Count == imagesBeforeInsert + 1;
+            Check("visualizer inserts its corrected, annotated image into the whiteboard", inserted);
+            if (inserted) services.Board.Current.Undo();
+
+            static NativeMethods.POINT Point(int x, int y) => new() { X = x, Y = y };
+
+            async Task<bool> TouchAsync(NativeMethods.POINT[] start, NativeMethods.POINT[] finish)
+            {
+                if (!touchReady || start.Any(point => GetAncestor(WindowFromPoint(point), 2) != hwnd)) return false;
+                var contacts = new NativeMethods.POINTER_TOUCH_INFO[start.Length];
+                SetContacts(0, 0x10006);
+                uint length = (uint)contacts.Length;
+                bool injected = NativeMethods.InjectTouchInput(length, contacts);
+                if (!injected) return false;
+                try
+                {
+                    await Task.Delay(60);
+                    for (int step = 1; step <= 6; step++)
+                    {
+                        SetContacts(step, 0x20006);
+                        injected &= NativeMethods.InjectTouchInput(length, contacts);
+                        await Task.Delay(24);
+                    }
+                }
+                finally
+                {
+                    SetContacts(6, 0x40000);
+                    injected &= NativeMethods.InjectTouchInput(length, contacts);
+                    await Task.Delay(160);
+                }
+                return injected;
+
+                void SetContacts(int step, uint flags)
+                {
+                    for (int i = 0; i < start.Length; i++)
+                    {
+                        int px = start[i].X + (finish[i].X - start[i].X) * step / 6;
+                        int py = start[i].Y + (finish[i].Y - start[i].Y) * step / 6;
+                        contacts[i] = new()
+                        {
+                            pointerInfo = new() { pointerType = 2, pointerId = (uint)i, pointerFlags = flags, ptPixelLocation = new() { X = px, Y = py } },
+                            touchMask = 1, rcContact = new() { Left = px - 2, Top = py - 2, Right = px + 2, Bottom = py + 2 },
+                        };
+                    }
+                }
+            }
+        }
         void Check(string name, bool passed) => checks.Add(new { check = name, passed });
     }
+
+    [DllImport("user32.dll")] private static extern nint WindowFromPoint(NativeMethods.POINT point);
+    [DllImport("user32.dll")] private static extern nint GetAncestor(nint window, uint flags);
 
     private static bool IsTransparent(Brush brush) => brush is null or SolidColorBrush { Color.A: 0 };
     private static IEnumerable<DependencyObject> Descendants(DependencyObject root)

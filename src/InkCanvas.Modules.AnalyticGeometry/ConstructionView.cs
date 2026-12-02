@@ -12,11 +12,12 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Windows.UI;
+using Windows.Storage.Streams;
 
 namespace InkCanvas.Modules.AnalyticGeometry;
 
 /// <summary>Native Win2D GeoGebra-style geometry view with crisp major/minor grid, axes arrowheads, and cached geometry.</summary>
-public sealed class ConstructionView : UserControl, IDisposable
+public sealed partial class ConstructionView : UserControl, IDisposable
 {
     private sealed record Drawing(ConstructionObject Object, GeometryValue Value, CanvasGeometry Lines,
         CanvasGeometry Fill, Vector2[] Points, Windows.Foundation.Rect? HitBounds, Windows.Foundation.Rect? FillBounds);
@@ -31,6 +32,9 @@ public sealed class ConstructionView : UserControl, IDisposable
     private readonly CanvasTextFormat _textFont = new() { FontFamily = "Cambria Math", FontSize = ConstructionTypography.Default.TextSize };
     private readonly List<Drawing> _drawings = new();
     private readonly Dictionary<string, Queue<GeoVector>> _traces = new();
+    private readonly Dictionary<byte[], CanvasBitmap> _images = new();
+    private readonly HashSet<byte[]> _pendingImages = new();
+    private HashSet<byte[]> _imageData = new();
     private ConstructionSnapshot _state = new();
     private ConstructionEvaluation _evaluation;
     private GeometryProjection _projection;
@@ -42,6 +46,7 @@ public sealed class ConstructionView : UserControl, IDisposable
     private GeoVector _pendingPoint;
     private string _pendingPointLabel;
     private string _draggingPath;
+    private GeometryValue _dragAttachment;
     private bool _draggingInRegion;
     private bool _pointMoveQueued;
     private string _dragControlLabel;
@@ -55,6 +60,10 @@ public sealed class ConstructionView : UserControl, IDisposable
     private string _cameraSignature;
     public string SelectedLabel { get; set; }
     public bool ConstructionToolActive { get; set; }
+    internal bool IsSecondary { get; init; }
+    internal bool IsSpatial { get; init; }
+    internal int ProtocolStep { get; private set; } = int.MaxValue;
+    internal event Action Interacted;
     internal sealed record ObjectPick(string Label, GeometryValue Value, int Output = 0, bool Inside = false)
     {
         public string Reference => Output == 0 ? Label : $"ConstructionOutput({Label},{Output})";
@@ -107,6 +116,7 @@ public sealed class ConstructionView : UserControl, IDisposable
     public ConstructionView()
     {
         IsTabStop = true;
+        GotFocus += (_, _) => Interacted?.Invoke();
         Content = new Grid { Children = { _canvas, _widgets } };
         _canvas.Draw += Draw;
         SizeChanged += (_, _) => InvalidateGeometry();
@@ -151,6 +161,7 @@ public sealed class ConstructionView : UserControl, IDisposable
         PointerCaptureLost += (_, args) => ClearPointer(args);
         PointerWheelChanged += (_, args) =>
         {
+            Interacted?.Invoke();
             var point = args.GetCurrentPoint(this);
             GestureStarted?.Invoke();
             SetView(Zoom(_state, Math.Pow(1.15, point.Properties.MouseWheelDelta / 120d), new((float)point.Position.X, (float)point.Position.Y)));
@@ -183,27 +194,68 @@ public sealed class ConstructionView : UserControl, IDisposable
         GestureEnded?.Invoke();
     }
 
-    public void SetConstruction(ConstructionSnapshot state, ConstructionEvaluation evaluation)
+    public void SetConstruction(ConstructionSnapshot state, ConstructionEvaluation evaluation, int protocolStep = int.MaxValue)
     {
+        if (ReferenceEquals(_evaluation, evaluation) && ProtocolStep == protocolStep
+            && _state == state) return;
+        bool imageSourcesChanged = !ReferenceEquals(_state.Objects, state.Objects) || _state.ThreeDimensional != state.ThreeDimensional;
+        bool objectsChanged = !ReferenceEquals(_state.Objects, state.Objects)
+            || !ReferenceEquals(_evaluation, evaluation) || ProtocolStep != protocolStep
+            || _state.ThreeDimensional != state.ThreeDimensional;
         _state = state;
         _evaluation = evaluation;
-        UpdateWidgets();
-        foreach (var item in state.Objects.Where(item => item.Trace && evaluation.IsVisible(item)))
+        ProtocolStep = protocolStep;
+        if (imageSourcesChanged) SyncImages(state);
+        if (objectsChanged)
         {
-            if (!evaluation.Values.TryGetValue(item.Label, out var value) || value.Kind != GeometryKind.Point || !value.Defined) continue;
-            if (!_traces.TryGetValue(item.Label, out var queue)) _traces[item.Label] = queue = new();
-            if (queue.Count == 0 || (queue.Last() - value.Origin).Length > 1e-5) queue.Enqueue(value.Origin);
-            while (queue.Count > 2048) queue.Dequeue();
+            UpdateWidgets();
+            var traced = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var item in VisibleObjects().Where(item => item.Trace))
+            {
+                if (!evaluation.Values.TryGetValue(item.Label, out var value) || value.Kind != GeometryKind.Point || !value.Defined) continue;
+                traced.Add(item.Label);
+                if (!_traces.TryGetValue(item.Label, out var queue)) _traces[item.Label] = queue = new();
+                if (queue.Count == 0 || (queue.Last() - value.Origin).Length > 1e-5) queue.Enqueue(value.Origin);
+                while (queue.Count > 2048) queue.Dequeue();
+            }
+            foreach (string label in _traces.Keys.Where(label => !traced.Contains(label)).ToArray()) _traces.Remove(label);
         }
-        foreach (string label in _traces.Keys.Where(label => !state.Objects.Any(item => item.Label == label && item.Trace)).ToArray()) _traces.Remove(label);
         InvalidateGeometry();
+    }
+
+    private void SyncImages(ConstructionSnapshot state)
+    {
+        _imageData = state.ThreeDimensional ? [] : state.Objects.Select(item => item.Image?.Data).OfType<byte[]>().ToHashSet();
+        foreach (var data in _images.Keys.Where(data => !_imageData.Contains(data)).ToArray())
+        {
+            _images[data]?.Dispose();
+            _images.Remove(data);
+        }
+        foreach (var data in _imageData)
+            if (!_images.ContainsKey(data) && _pendingImages.Add(data)) _ = LoadImageAsync(data);
+    }
+
+    private async Task LoadImageAsync(byte[] data)
+    {
+        CanvasBitmap bitmap = null;
+        try
+        {
+            using var memory = new MemoryStream(data, writable: false);
+            using var stream = memory.AsRandomAccessStream();
+            bitmap = await CanvasBitmap.LoadAsync(_canvas, stream);
+        }
+        catch (Exception error) { System.Diagnostics.Debug.WriteLine(error.Message); }
+        finally { _pendingImages.Remove(data); }
+        if (_disposed || !_imageData.Contains(data)) { bitmap?.Dispose(); return; }
+        _images[data] = bitmap;
+        InvalidateOverlay();
     }
 
     private void UpdateWidgets()
     {
         int index = 0;
         var retained = new HashSet<string>();
-        foreach (var item in _state.Objects.Where(_evaluation.IsVisible))
+        foreach (var item in VisibleObjects())
         {
             if (!_evaluation.Values.TryGetValue(item.Label, out var value) || !value.Defined) continue;
             string kind = item.ShowSlider && value.Kind == GeometryKind.Scalar
@@ -289,10 +341,8 @@ public sealed class ConstructionView : UserControl, IDisposable
             if (element is ComboBox combo)
             {
                 combo.Tag = true;
-                combo.ItemsSource = value.Options;
-                if (InkCanvas.AnalyticGeometry.Algebra.MathSyntax.Call(item.Definition, out _, out var args) && args.Length > 1
-                    && int.TryParse(args[1], out int selected)) combo.SelectedIndex = selected - 1;
-                else combo.SelectedIndex = 0;
+                if (!ReferenceEquals(combo.ItemsSource, value.Options)) combo.ItemsSource = value.Options;
+                combo.SelectedIndex = value.ControlSelectionIndex;
                 combo.Tag = false;
             }
             var host = _controlHosts[key];
@@ -311,6 +361,11 @@ public sealed class ConstructionView : UserControl, IDisposable
             _controlGrips.Remove(key);
         }
     }
+
+    private IEnumerable<ConstructionObject> VisibleObjects() => _state.Objects.Take(ProtocolStep).Where(IsVisible);
+
+    private bool IsVisible(ConstructionObject item) => _evaluation.IsVisible(item)
+        && (IsSecondary ? item.ShowInSecondaryGraphics : _state.ThreeDimensional ? !item.HideInSpatialGraphics : !item.HideInPrimaryGraphics);
 
     private void ControlGripPressed(object sender, PointerRoutedEventArgs args)
     {
@@ -389,6 +444,7 @@ public sealed class ConstructionView : UserControl, IDisposable
 
     private void Pressed(object sender, PointerRoutedEventArgs args)
     {
+        Interacted?.Invoke();
         if (_disposed || _projection is null) return;
         var point = args.GetCurrentPoint(this);
         if (point.Properties.IsRightButtonPressed || point.Properties.IsMiddleButtonPressed) return;
@@ -396,8 +452,9 @@ public sealed class ConstructionView : UserControl, IDisposable
         _pointHitRadius = args.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Touch ? 18 : 11;
         Focus(FocusState.Pointer);
         _pointers.Add(args.Pointer.PointerId);
-        if (_pointers.Count > 1) { _multiplePointers = true; EndDrag(); return; }
+        if (_pointers.Count > 1) { _multiplePointers = true; EndDrag(); EndProbeDrag(); return; }
         _pressed = new((float)point.Position.X, (float)point.Position.Y);
+        if (StartProbeDrag(args)) return;
         if (TrackClientPointer)
             ClientEventTriggered?.Invoke("", "OnMouseDown", new Dictionary<string, double> { ["x"] = _pressed.X, ["y"] = _pressed.Y });
         string hit = ConstructionToolActive ? null : HitTest(_pressed);
@@ -406,13 +463,17 @@ public sealed class ConstructionView : UserControl, IDisposable
             if (SelectedLabel != hit) SelectionRequested?.Invoke(hit);
             SelectedLabel = hit;
             var item = _state.Objects.First(item => item.Label == hit);
-            bool freePoint = ConstructionDocument.IsFreePoint(item);
-            _draggingPath = ConstructionDocument.AttachedPath(item, _evaluation.Values[hit]);
+            string driver = ConstructionDocument.DynamicPointDriver(item);
+            var movable = driver is null ? item : _state.Objects.FirstOrDefault(obj => obj.Label == driver);
+            var movableValue = movable is not null ? _evaluation.Values.GetValueOrDefault(movable.Label) : null;
+            bool freePoint = movable is { Fixed: false } && ConstructionDocument.IsFreePoint(movable);
+            _draggingPath = movableValue is not null && movable is { Fixed: false } ? ConstructionDocument.AttachedPath(movable, movableValue) : null;
             if (!item.Fixed && _evaluation.Values[hit].Kind == GeometryKind.Point
                 && (freePoint || _draggingPath is not null))
             {
                 _dragging = hit;
-                _draggingInRegion = ConstructionDocument.IsRegionPoint(item);
+                _dragAttachment = movableValue.AttachmentTarget;
+                _draggingInRegion = ConstructionDocument.IsRegionPoint(movable);
                 _dragPointerId = args.Pointer.PointerId;
                 _pointDragged = false;
                 _dragOrigin = _evaluation.Values[hit].Origin;
@@ -426,6 +487,13 @@ public sealed class ConstructionView : UserControl, IDisposable
 
     private void Moved(object sender, PointerRoutedEventArgs args)
     {
+        if (_probePointer == args.Pointer.PointerId)
+        {
+            var position = args.GetCurrentPoint(this).Position;
+            MoveProbe(new((float)position.X, (float)position.Y));
+            args.Handled = true;
+            return;
+        }
         if (_dragging is null)
         {
             if (_multiplePointers) return;
@@ -452,7 +520,7 @@ public sealed class ConstructionView : UserControl, IDisposable
         try
         {
             GeoVector position;
-            var attached = _draggingPath is null ? null : _evaluation.Values.GetValueOrDefault(_dragging)?.AttachmentTarget;
+            var attached = _draggingPath is null ? null : _dragAttachment;
             if (_state.ThreeDimensional && attached is not null && _draggingInRegion
                 && TryRegionPosition(screen, attached, out var spatialRegion))
                 position = spatialRegion;
@@ -471,7 +539,7 @@ public sealed class ConstructionView : UserControl, IDisposable
                 && _projection.TryUnprojectOnPlane(_pressed, _dragOrigin, WorkPlaneNormal, out var start))
                 position = _dragOrigin + next - start;
             else return;
-            QueuePointMove(_dragging, position);
+            QueuePointMove(_dragging, _draggingPath is null && !MoveAlongZAxis ? CapturePoint(position) : position);
         }
         catch (InvalidOperationException) { }
         args.Handled = true;
@@ -483,6 +551,15 @@ public sealed class ConstructionView : UserControl, IDisposable
         var point = new Vector2((float)position.X, (float)position.Y);
         uint pointerId = args.Pointer.PointerId;
         if (!_pointers.Contains(pointerId)) return;
+        if (_probePointer == pointerId)
+        {
+            MoveProbe(point);
+            EndProbeDrag();
+            ClearPointer(args);
+            ReleasePointerCapture(args.Pointer);
+            args.Handled = true;
+            return;
+        }
         bool pointPress = _dragging is not null && pointerId == _dragPointerId;
         string clickedPoint = pointPress ? _dragging : null;
         bool click = pointPress ? !_pointDragged : _dragging is null && Vector2.DistanceSquared(point, _pressed) < 144;
@@ -515,6 +592,7 @@ public sealed class ConstructionView : UserControl, IDisposable
         bool moved = _pointDragged;
         _dragging = null;
         _draggingPath = null;
+        _dragAttachment = null;
         _draggingInRegion = false;
         _dragPointerId = 0;
         _pointDragged = false;
@@ -550,20 +628,7 @@ public sealed class ConstructionView : UserControl, IDisposable
         if (!_pointMoveQueued) return;
         CompositionTarget.Rendering -= FlushPointMoveOnFrame;
         _pointMoveQueued = false;
-        if (_pendingPointLabel is not null && _dragging == _pendingPointLabel)
-        {
-            if (_draggingPath is null) PointMoved?.Invoke(_pendingPointLabel, _pendingPoint);
-            else if (_evaluation.Values.GetValueOrDefault(_pendingPointLabel)?.AttachmentTarget is { } path)
-            {
-                if (_draggingInRegion)
-                {
-                    if (GeometryPath.TryGetRegionDefinition(_draggingPath, path, _pendingPoint, out string definition))
-                        ControlChanged?.Invoke(_pendingPointLabel, definition);
-                }
-                else if (GeometryPath.TryGetParameter(path, _pendingPoint, out double parameter))
-                    ControlChanged?.Invoke(_pendingPointLabel, $"PointOnObject({_draggingPath},{parameter.ToString("G15", CultureInfo.InvariantCulture)})");
-            }
-        }
+        if (_pendingPointLabel is not null && _dragging == _pendingPointLabel) PointMoved?.Invoke(_pendingPointLabel, _pendingPoint);
         _pendingPointLabel = null;
     }
 
@@ -572,6 +637,7 @@ public sealed class ConstructionView : UserControl, IDisposable
 
     private void ClearPointer(PointerRoutedEventArgs args)
     {
+        if (_probePointer == args.Pointer.PointerId) EndProbeDrag();
         if (args.Pointer.PointerId == _dragPointerId) EndDrag();
         _pointers.Remove(args.Pointer.PointerId);
         if (_pointers.Count == 0) _multiplePointers = false;
@@ -649,24 +715,25 @@ public sealed class ConstructionView : UserControl, IDisposable
             var drawing = cached ? _drawings[i] : null;
             var item = drawing?.Object ?? _state.Objects[i];
             var value = drawing?.Value ?? _evaluation.Values.GetValueOrDefault(item.Label);
-            if (value is not { Defined: true } || !cached && !_evaluation.IsVisible(item)) continue;
+            if (value is not { Defined: true } || !cached && (i >= ProtocolStep || !IsVisible(item))) continue;
+            if (item.Image is not null) continue;
             if (drawing is not null && !points && (drawing.HitBounds is not { } bounds
                 || !bounds.Contains(new Windows.Foundation.Point(point.X, point.Y)))) continue;
             if (value.Kind == GeometryKind.List && (accepts is not null || splitOutputs))
             {
                 for (int output = value.Items.Count - 1; output >= 0; output--)
                 {
-                    if (Match(item.Label, value.Items[output], null, output + 1) is { } outputHit) yield return outputHit;
+                    if (Match(item, value.Items[output], null, output + 1) is { } outputHit) yield return outputHit;
                 }
             }
-            else if (Match(item.Label, value, drawing) is { } hit) yield return hit;
+            else if (Match(item, value, drawing) is { } hit) yield return hit;
         }
 
-        (ObjectPick Object, float Distance)? Match(string label, GeometryValue value, Drawing drawing, int output = 0)
+        (ObjectPick Object, float Distance)? Match(ConstructionObject item, GeometryValue value, Drawing drawing, int output = 0)
         {
             if (!value.Defined || points && value.Kind is not (GeometryKind.Point or GeometryKind.List)) return null;
             if (!points && value.Kind == GeometryKind.Point) return null;
-            var pick = new ObjectPick(label, value, output);
+            var pick = new ObjectPick(item.Label, value, output);
             if (accepts is not null && !accepts(pick)) return null;
             if (points)
             {
@@ -675,7 +742,8 @@ public sealed class ConstructionView : UserControl, IDisposable
                     foreach (var projected in drawing.Points) best = Math.Min(best, Vector2.DistanceSquared(projected, point));
                 else
                     foreach (var position in value.Points) best = Math.Min(best, Vector2.DistanceSquared(Project(position), point));
-                return best <= _pointHitRadius * _pointHitRadius ? (pick, best) : null;
+                float radius = Math.Max(_pointHitRadius, GeometryObjectStyle.Radius(item) + 2);
+                return best <= radius * radius ? (pick, best) : null;
             }
             if (drawing is not null) return drawing.Lines.StrokeContainsPoint(point, 20) ? (pick, 0) : null;
             foreach (var path in _projection.Paths(value))
@@ -702,8 +770,16 @@ public sealed class ConstructionView : UserControl, IDisposable
         {
             var drawing = cached ? _drawings[i] : null;
             var item = drawing?.Object ?? _state.Objects[i];
+            if (item.Image is { } image && (_state.ThreeDimensional || image.Background)) continue;
             var region = drawing?.Value ?? _evaluation.Values.GetValueOrDefault(item.Label);
-            if (region is not { Defined: true } || !cached && !_evaluation.IsVisible(item)) continue;
+            if (region is not { Defined: true } || !cached && (i >= ProtocolStep || !IsVisible(item))) continue;
+            if (item.Image is { } asset && region.ImageCorners is { } corners)
+            {
+                if (item.Opacity > 0 && accepts is null && Matrix3x2.Invert(asset.Transform(corners, _projection), out var inverse)
+                    && (asset.Crop ?? ImageCrop.Full).Contains(Vector2.Transform(point, inverse)))
+                    yield return new(item.Label, region, Inside: true);
+                continue;
+            }
             if (!GeometryPath.IsAttachableRegion(region) && !(accepts is null && region.Kind == GeometryKind.Region)) continue;
             if (accepts is null && (item.Opacity <= 0 || region.Faces.Count == 0 && region.Kind != GeometryKind.Region)) continue;
             var candidate = new ObjectPick(item.Label, region, Inside: true);
@@ -744,7 +820,7 @@ public sealed class ConstructionView : UserControl, IDisposable
             var drawing = cached ? _drawings[index] : null;
             var item = drawing?.Object ?? _state.Objects[index];
             var value = drawing?.Value ?? _evaluation.Values.GetValueOrDefault(item.Label);
-            if (value is not { Defined: true } || !cached && !_evaluation.IsVisible(item)
+            if (value is not { Defined: true } || !cached && (index >= ProtocolStep || !IsVisible(item))
                 || accepts is null && item.Opacity <= 0 || value.Faces.Count == 0 && value.Kind != GeometryKind.Circle) continue;
             var pick = new ObjectPick(item.Label, value, Inside: true);
             if (accepts is not null && !accepts(pick)) continue;
@@ -783,7 +859,7 @@ public sealed class ConstructionView : UserControl, IDisposable
             foreach (var drawing in previous.Values) { drawing.Lines?.Dispose(); drawing.Fill?.Dispose(); }
             return;
         }
-        foreach (var item in _state.Objects.Where(_evaluation.IsVisible))
+        foreach (var item in VisibleObjects())
         {
             if (!_evaluation.Values.TryGetValue(item.Label, out var value) || !value.Defined) continue;
             if (sameCamera && previous.TryGetValue(item.Label, out var cached) && ReferenceEquals(cached.Value, value))
@@ -841,11 +917,59 @@ public sealed class ConstructionView : UserControl, IDisposable
     private static bool Valid(Vector2 point) => float.IsFinite(point.X) && float.IsFinite(point.Y)
         && Math.Abs(point.X) < 1e7 && Math.Abs(point.Y) < 1e7;
 
+    private readonly Dictionary<GeometryLineStyle, CanvasStrokeStyle> _lineStyles = new();
+    private readonly Dictionary<GeometryPointStyle, CanvasGeometry> _markerShapes = new();
+
+    private void DrawLineStyle(CanvasDrawingSession ds, CanvasGeometry lines, Color color, float width, GeometryLineStyle style)
+    {
+        if (style == GeometryLineStyle.Solid)
+        {
+            ds.DrawGeometry(lines, color, width);
+            return;
+        }
+        if (!_lineStyles.TryGetValue(style, out var stroke))
+        {
+            stroke = new() { CustomDashStyle = GeometryObjectStyle.Dashes(style).ToArray(), DashCap = CanvasCapStyle.Round };
+            _lineStyles.Add(style, stroke);
+        }
+        ds.DrawGeometry(lines, color, width, stroke);
+    }
+
+    private void DrawPointStyle(CanvasDrawingSession ds, Drawing drawing, Vector2 point, Color color, float radius, bool outline)
+    {
+        var style = drawing.Object.PointStyle;
+        if (style is GeometryPointStyle.Dot or GeometryPointStyle.PlainDot)
+        {
+            ds.FillCircle(point, radius, color);
+            if (outline && style == GeometryPointStyle.Dot) ds.DrawCircle(point, radius, Microsoft.UI.Colors.White, 1.4f);
+        }
+        else if (style == GeometryPointStyle.Ring) ds.DrawCircle(point, radius, color, 1.6f);
+        else if (GeometryObjectStyle.FilledMarker(style))
+        {
+            if (!_markerShapes.TryGetValue(style, out var shape))
+            {
+                shape = CanvasGeometry.CreatePolygon(ds, GeometryObjectStyle.MarkerPaths(style, Vector2.Zero, 1)[0]);
+                _markerShapes.Add(style, shape);
+            }
+            var transform = ds.Transform;
+            ds.Transform = Matrix3x2.CreateScale(radius) * Matrix3x2.CreateTranslation(point) * transform;
+            try { ds.FillGeometry(shape, color); }
+            finally { ds.Transform = transform; }
+        }
+        else
+        {
+            foreach (var path in GeometryObjectStyle.MarkerPaths(style, point, radius))
+            for (int index = 1; index < path.Length; index++) ds.DrawLine(path[index - 1], path[index], color, 1.6f);
+        }
+    }
+
     private void Draw(CanvasControl sender, CanvasDrawEventArgs args)
     {
         if (_disposed || ActualWidth < 2 || ActualHeight < 2) return;
         if (_dirty) Rebuild(sender);
         var ds = args.DrawingSession;
+        foreach (var drawing in _drawings)
+            if (drawing.Object.Image?.Background == true) DrawImage(drawing);
         DrawGrid(ds);
         if (_state.ThreeDimensional && _state.Anaglyph)
         {
@@ -863,6 +987,12 @@ public sealed class ConstructionView : UserControl, IDisposable
         foreach (var drawing in _drawings)
         {
             var color = DrawingColor(drawing);
+            if (drawing.Object.Image is { Background: false })
+            {
+                DrawImage(drawing);
+                continue;
+            }
+            if (drawing.Object.Image is not null) continue;
             if (drawing.Fill is not null)
                 ds.FillGeometry(drawing.Fill, Color.FromArgb((byte)(255 * Math.Clamp(drawing.Object.Opacity, 0, 1)), color.R, color.G, color.B));
             if (_traces.TryGetValue(drawing.Object.Label, out var trace))
@@ -871,7 +1001,7 @@ public sealed class ConstructionView : UserControl, IDisposable
             {
                 if (drawing.Object.Label == SelectedLabel || _toolHighlights.Contains(drawing.Object.Label))
                     ds.DrawGeometry(drawing.Lines, Color.FromArgb(64, color.R, color.G, color.B), (float)drawing.Object.LineWidth + 7);
-                ds.DrawGeometry(drawing.Lines, color, (float)drawing.Object.LineWidth);
+                DrawLineStyle(ds, drawing.Lines, color, (float)drawing.Object.LineWidth, drawing.Object.LineStyle);
             }
             if (drawing.Value.Kind is not (GeometryKind.Point or GeometryKind.List)) DrawMarkers(drawing, color);
         }
@@ -887,6 +1017,7 @@ public sealed class ConstructionView : UserControl, IDisposable
         }
         foreach (var drawing in _drawings)
             DrawLabel(drawing, DrawingColor(drawing));
+        DrawFunctionProbe(ds);
         if (ConstructionToolActive && _previewPointer is { } pointer && ToolPreview is not null)
         {
             try
@@ -910,14 +1041,44 @@ public sealed class ConstructionView : UserControl, IDisposable
             ds.DrawCircle(center, 6, Microsoft.UI.Colors.White, 1.6f);
         }
 
+        void DrawImage(Drawing drawing)
+        {
+            if (_state.ThreeDimensional || drawing.Value.ImageCorners is not { } corners || drawing.Object.Image is not { } asset
+                || !_images.TryGetValue(asset.Data, out var bitmap) || bitmap is null) return;
+            var matrix = asset.Transform(corners, _projection);
+            var crop = asset.Crop ?? ImageCrop.Full;
+            var oldTransform = ds.Transform;
+            ds.Transform = matrix * oldTransform;
+            try
+            {
+                var region = new Windows.Foundation.Rect(crop.X, crop.Y, crop.Width, crop.Height);
+                var source = new Windows.Foundation.Rect(crop.X * bitmap.Bounds.Width, crop.Y * bitmap.Bounds.Height,
+                    crop.Width * bitmap.Bounds.Width, crop.Height * bitmap.Bounds.Height);
+                ds.DrawImage(bitmap, region, source, (float)drawing.Object.Opacity);
+            }
+            finally { ds.Transform = oldTransform; }
+            if (drawing.Object.Label == SelectedLabel && !asset.Background)
+            {
+                var start = Vector2.Transform(new((float)crop.X, (float)crop.Y), matrix);
+                var upper = Vector2.Transform(new((float)(crop.X + crop.Width), (float)crop.Y), matrix);
+                var right = Vector2.Transform(new((float)(crop.X + crop.Width), (float)(crop.Y + crop.Height)), matrix);
+                var bottom = Vector2.Transform(new((float)crop.X, (float)(crop.Y + crop.Height)), matrix);
+                var color = DrawingColor(drawing);
+                ds.DrawLine(start, upper, color, 2);
+                ds.DrawLine(upper, right, color, 2);
+                ds.DrawLine(right, bottom, color, 2);
+                ds.DrawLine(bottom, start, color, 2);
+            }
+        }
+
         void DrawMarkers(Drawing drawing, Color color)
         {
+            float radius = GeometryObjectStyle.Radius(drawing.Object);
             foreach (var point in drawing.Points)
             {
                 if (drawing.Object.Label == SelectedLabel || _toolHighlights.Contains(drawing.Object.Label))
-                    ds.FillCircle(point, 11, Color.FromArgb(56, color.R, color.G, color.B));
-                ds.FillCircle(point, 4.8f, color);
-                ds.DrawCircle(point, 4.8f, Microsoft.UI.Colors.White, 1.4f);
+                    ds.FillCircle(point, radius + 6.2f, Color.FromArgb(56, color.R, color.G, color.B));
+                DrawPointStyle(ds, drawing, point, color, radius, outline: true);
             }
         }
 
@@ -938,6 +1099,7 @@ public sealed class ConstructionView : UserControl, IDisposable
     {
         foreach (var drawing in drawings)
         {
+            if (drawing.Object.Image is not null) continue;
             if (drawing.Fill is not null)
             {
                 double opacity = drawing.Object.Opacity;
@@ -946,9 +1108,56 @@ public sealed class ConstructionView : UserControl, IDisposable
                     color.G == 0 ? tint : color.G, color.B == 0 ? tint : color.B));
             }
             if (drawing.Lines is not null)
-                ds.DrawGeometry(drawing.Lines, color, (float)drawing.Object.LineWidth + (drawing.Object.Label == SelectedLabel ? 2 : 0));
+                DrawLineStyle(ds, drawing.Lines, color, (float)drawing.Object.LineWidth + (drawing.Object.Label == SelectedLabel ? 2 : 0),
+                    drawing.Object.LineStyle);
             foreach (var point in drawing.Points)
-                ds.FillCircle(point, drawing.Object.Label == SelectedLabel ? 6.8f : 4.8f, color);
+                DrawPointStyle(ds, drawing, point, color, GeometryObjectStyle.Radius(drawing.Object)
+                    + (drawing.Object.Label == SelectedLabel ? 2 : 0), outline: false);
+        }
+    }
+
+    internal GeoVector CapturePoint(GeoVector position)
+    {
+        if (_projection is null || !position.Finite || _state.PointCapture == GeometryPointCapture.Off
+            || _state.PointCapture == GeometryPointCapture.Automatic && !_state.Axes && !_state.Grid) return position;
+        double step = _state.ThreeDimensional
+            ? ConstructionTypography.TickStep((_state.XMax - _state.XMin) / 2)
+            : PlanarGridStep() / (_state.PolarGrid ? 1 : 5);
+        double Snap(double value) => Math.Round(value / step) * step;
+        GeoVector candidate;
+        if (!_state.ThreeDimensional && _state.PolarGrid)
+        {
+            double radius = Snap(position.Length);
+            double angularStep = Math.Tau / 24;
+            double angle = Math.Round(Math.Atan2(position.Y, position.X) / angularStep) * angularStep;
+            candidate = new(radius * Math.Cos(angle), radius * Math.Sin(angle), position.Z);
+        }
+        else if (!_state.ThreeDimensional) candidate = new(Snap(position.X), Snap(position.Y), position.Z);
+        else candidate = _state.WorkPlane switch
+        {
+            GeometryWorkPlane.XZ => new(Snap(position.X), position.Y, Snap(position.Z)),
+            GeometryWorkPlane.YZ => new(position.X, Snap(position.Y), Snap(position.Z)),
+            _ => new(Snap(position.X), Snap(position.Y), position.Z),
+        };
+        if (!candidate.Finite) return position;
+        if (_state.PointCapture == GeometryPointCapture.FixedToGrid) return candidate;
+        float threshold = (float)Math.Min(9, step * _projection.Scale * .22);
+        return Vector2.DistanceSquared(_projection.Project(candidate), _projection.Project(position)) <= threshold * threshold
+            ? candidate : position;
+    }
+
+    private double PlanarGridStep() => ConstructionTypography.TickStep(
+        Math.Max(_state.XMax - _state.XMin, _state.YMax - _state.YMin));
+
+    private static IEnumerable<double> GridValues(double minimum, double maximum, double step)
+    {
+        if (!(step > 0) || !double.IsFinite(minimum + maximum + step)) yield break;
+        double firstIndex = Math.Ceiling(minimum / step);
+        for (int index = 0; index < 256; index++)
+        {
+            double value = (firstIndex + index) * step;
+            if (value > maximum || !double.IsFinite(value)) yield break;
+            yield return value;
         }
     }
 
@@ -994,14 +1203,19 @@ public sealed class ConstructionView : UserControl, IDisposable
             return;
         }
 
-        double step = ConstructionTypography.TickStep(_state.XMax - _state.XMin);
+        var topLeft = _projection.Unproject(Vector2.Zero);
+        var bottomRight = _projection.Unproject(new(w, h));
+        double step = PlanarGridStep();
         var origin2D = _projection.Project(default);
 
         if (_state.PolarGrid && _state.Grid)
         {
-            float scale = Vector2.Distance(origin2D, _projection.Project(new(1, 0)));
-            double limit = Math.Max(Math.Abs(_state.XMin), Math.Abs(_state.XMax)) + Math.Max(Math.Abs(_state.YMin), Math.Abs(_state.YMax));
-            for (double radius = step; radius < limit; radius += step) ds.DrawCircle(origin2D, (float)radius * scale, majorGrid);
+            float scale = (float)_projection.Scale;
+            var nearest = new GeoVector(Math.Clamp(0, topLeft.X, bottomRight.X), Math.Clamp(0, bottomRight.Y, topLeft.Y));
+            double limit = new GeoVector(Math.Max(Math.Abs(topLeft.X), Math.Abs(bottomRight.X)),
+                Math.Max(Math.Abs(topLeft.Y), Math.Abs(bottomRight.Y))).Length;
+            foreach (double radius in GridValues(Math.Max(step, nearest.Length), limit, step))
+                ds.DrawCircle(origin2D, (float)(radius * scale), majorGrid);
             for (int i = 0; i < 24; i++)
             { double angle = i * Math.Tau / 24; ds.DrawLine(origin2D, _projection.Project(new(limit * Math.Cos(angle), limit * Math.Sin(angle))), i % 2 == 0 ? majorGrid : minorGrid); }
         }
@@ -1009,23 +1223,23 @@ public sealed class ConstructionView : UserControl, IDisposable
         {
             // Minor gridlines (5 subdivisions, GeoGebra-style)
             double minorStep = step / 5.0;
-            for (double x = Math.Ceiling(_state.XMin / minorStep) * minorStep; x < _state.XMax; x += minorStep)
+            foreach (double x in GridValues(topLeft.X, bottomRight.X, minorStep))
             {
                 float px = _projection.Project(new(x, 0)).X;
                 ds.DrawLine(px, 0, px, h, minorGrid, 0.8f);
             }
-            for (double y = Math.Ceiling(_state.YMin / minorStep) * minorStep; y < _state.YMax; y += minorStep)
+            foreach (double y in GridValues(bottomRight.Y, topLeft.Y, minorStep))
             {
                 float py = _projection.Project(new(0, y)).Y;
                 ds.DrawLine(0, py, w, py, minorGrid, 0.8f);
             }
             // Major gridlines
-            for (double x = Math.Ceiling(_state.XMin / step) * step; x < _state.XMax; x += step)
+            foreach (double x in GridValues(topLeft.X, bottomRight.X, step))
             {
                 float px = _projection.Project(new(x, 0)).X;
                 ds.DrawLine(px, 0, px, h, majorGrid, 1.0f);
             }
-            for (double y = Math.Ceiling(_state.YMin / step) * step; y < _state.YMax; y += step)
+            foreach (double y in GridValues(bottomRight.Y, topLeft.Y, step))
             {
                 float py = _projection.Project(new(0, y)).Y;
                 ds.DrawLine(0, py, w, py, majorGrid, 1.0f);
@@ -1069,6 +1283,10 @@ public sealed class ConstructionView : UserControl, IDisposable
         CompositionTarget.Rendering -= FlushPointMoveOnFrame;
         _pointMoveQueued = false;
         foreach (var drawing in _drawings.Concat(_rightEye)) { drawing.Lines?.Dispose(); drawing.Fill?.Dispose(); }
+        foreach (var image in _images.Values) image?.Dispose();
+        foreach (var stroke in _lineStyles.Values) stroke.Dispose();
+        foreach (var shape in _markerShapes.Values) shape.Dispose();
+        _images.Clear();
         _rightEye.Clear();
         _drawings.Clear(); _traces.Clear(); _controls.Clear(); _controlHosts.Clear(); _controlGrips.Clear(); _font.Dispose(); _labelFont.Dispose(); _textFont.Dispose();
         _canvas.Draw -= Draw; _canvas.RemoveFromVisualTree(); Content = null;

@@ -1,5 +1,6 @@
 using InkCanvas.App.Views;
 using InkCanvas.Controls.Controls;
+using InkCanvas.Controls.Lifecycle;
 using InkCanvas.Features.Ppt;
 using InkCanvas.Features.Persistence;
 using InkCanvas.Features.Tools;
@@ -75,8 +76,9 @@ public sealed partial class ShellController : IShellActions, IDisposable
     private bool _boardSwitching;
     private SettingsWindow _settings;
     private bool _settingsOpening;
-    private readonly HashSet<IntPtr> _normalCanvasToolWindows = new();
+    private readonly Dictionary<nint, Window> _interactiveToolWindows = new();
     private readonly Dictionary<IntPtr, bool> _loweredDrawingSurfaces = new();
+    private bool _drawingWindowOrderQueued;
     private LotteryWindow _settingsRosterSource;
     private string _requestedSettingsCategory;
     internal string RosterDirectory { get; set; } = LotteryWindow.DataDir;
@@ -190,10 +192,22 @@ public sealed partial class ShellController : IShellActions, IDisposable
         w.Activated += (_, _) => RefreshShortcutRegistration();
         if (w.Content is FrameworkElement root)
             root.GotFocus += (_, _) => RefreshShortcutRegistration();
+        if (w is SettingsWindow or CountdownWindow or LotteryWindow or InfoWindow or NoticeWindow or UpdateWindow or ColorEditorWindow)
+            TrackInteractiveToolWindow(w);
         if (w is SettingsWindow or CountdownWindow or LotteryWindow or InfoWindow)
         {
             var owner = _documentWorkspace?.Window ?? (Window)_board ?? _bar;
             if (owner is not null) WindowChrome.CenterOnOwner(w, owner);
+        }
+        if (w is BoardWindow)
+        {
+            var handle = WindowChrome.GetHwnd(w);
+            TrackDrawingWindowOrder(w);
+            w.Closed += (_, _) =>
+            {
+                _loweredDrawingSurfaces.Remove(handle);
+                QueueDrawingWindowOrder();
+            };
         }
         WindowOpened?.Invoke(w);
     }
@@ -347,34 +361,8 @@ public sealed partial class ShellController : IShellActions, IDisposable
         // window. Re-assert the chrome immediately so close buttons and title bars stay clickable.
         Overlay.Window.InputBegan += OnOverlayInputBegan;
         if (Services.Settings.Startup.IsFoldAtStartup) _bar.SetFolded(true);
-        Overlay.RegisterHotkeys(
-            undo: () => ActiveController.Undo(),
-            redo: () => ActiveController.Redo(),
-            toggleEraser: () => ActiveController.Tool = InkTool.Eraser,
-            clear: () => ClearCanvas(),
-            togglePassThrough: ToggleClickThrough,
-            toggleBoard: ToggleBoard,
-            pptNext: () => HandlePresentationKey(PresentationKeyMap.VkPageDown),
-            pptPrevious: () => HandlePresentationKey(PresentationKeyMap.VkPageUp),
-            pptExit: () => { if (_lastSlideShowState) PptExit(); },
-            screenshot: () => _ = ScreenshotAsync(),
-            fold: ToggleFold,
-            select: () => { if (_board is not null) _board.SelectOrSelectAll(); else ActiveController.Tool = InkTool.Select; },
-            line: () => ActiveController.SelectShape(Core.Shapes.ShapeKind.Line),
-            draw: () =>
-            {
-                bool active = ActiveController.Tool == InkTool.Pen && (DocumentActive || _board is not null || !Overlay.ClickThrough);
-                if (!DocumentActive && _board is null && Overlay.ClickThrough) ToggleClickThrough();
-                ActiveController.Tool = InkTool.Pen;
-                if (active) OpenPenPalette(false);
-            },
-            editingEnabled: () => CanvasShortcutsEnabled,
-            overlayEditingEnabled: () => OverlayShortcutsEnabled,
-            presentationEnabled: () => PresentationShortcutsEnabled);
-
-        Overlay.Hotkeys.Register(HotkeyModifiers.None, 0x78 /* F9 */, ToggleBlackScreen);
-        Overlay.Hotkeys.Register(HotkeyModifiers.None, 0x42 /* B */, ToggleBlackScreen, () => PresentationShortcutsEnabled);
-        Overlay.Hotkeys.Register(HotkeyModifiers.None, 0x1B /* Escape */, CloseBlackScreen, () => _blackScreen is not null);
+        ApplyApplicationShortcuts();
+        Services.SettingsApplied += ApplyApplicationShortcuts;
         StartShortcutTracking();
         _pollTimer.Start();
 
@@ -389,10 +377,6 @@ public sealed partial class ShellController : IShellActions, IDisposable
             _ = Updater.CheckAsync(interactive: false);
     }
 
-    /// <summary>
-    /// The default hotkey set. Extracted so it can be replayed after the Win32 hotkey service
-    /// drops a temporary key (the service only supports unregistering everything).
-    /// </summary>
     private void OnBarLayoutChanged()
     {
         _bar?.Reposition(Services.Settings.Appearance.FloatingBarBottomMargin,
@@ -504,15 +488,14 @@ public sealed partial class ShellController : IShellActions, IDisposable
         if (_disposed || _exiting) return Task.CompletedTask;
         _bar?.ClosePanels();
         var notice = _notices.FirstOrDefault(window => window.Title == title && window.Message == message);
-        if (notice is not null) { notice.Activate(); return notice.Completion; }
+        if (notice is not null) { WindowActivation.Show(notice); return notice.Completion; }
         notice = new NoticeWindow(title, message, EffectiveTheme);
         _notices.Add(notice);
         notice.Closed += (_, _) => _notices.Remove(notice);
         var owner = DocumentActive ? _documentWorkspace.Window : (Window)_board ?? _bar;
         if (owner is not null) WindowChrome.CenterOnOwner(notice, owner);
         NotifyWindowOpened(notice);
-        notice.Activate();
-        WindowChrome.EnsureAbove(notice, Overlay.Window.Handle);
+        WindowActivation.Show(notice);
         return notice.Completion;
     }
 
@@ -1026,7 +1009,7 @@ public sealed partial class ShellController : IShellActions, IDisposable
             BindBoardController(_board.CurrentController);
             BindToolbar(_board.CurrentController);
             _board.RestoreFromAnnotation();
-            _board.Activate();
+            WindowActivation.Show(_board);
             // The board is opaque and full-screen; the screen overlay would draw over it.
             Overlay.Hide();
             // WPF slides the floating bar off-edge in board mode; hide it here (handles stay).
@@ -1086,7 +1069,7 @@ public sealed partial class ShellController : IShellActions, IDisposable
         BindBoardController(null);
         BindToolbar(ActiveController);
         Services.Modules.Invoke<IScreenTrackingService>(tracking => tracking.Refresh());
-        if (_documentWorkspace is not null) { _documentWorkspace.Window.Activate(); OnDocumentPageChanged(); }
+        if (_documentWorkspace is not null) { WindowActivation.Show(_documentWorkspace.Window); OnDocumentPageChanged(); }
         else Overlay.Show();
         if (_bar is not null && !_bar.IsFolded)
         {
@@ -1122,7 +1105,6 @@ public sealed partial class ShellController : IShellActions, IDisposable
                 ShowRequestedSettingsPage(window);
                 NotifyWindowOpened(window);
                 window.SettingsChanged += OnSettingsChanged;
-                window.Activated += (_, _) => UpdateDrawingWindowOrder();
                 window.Closed += (_, _) =>
                 {
                     window.SettingsChanged -= OnSettingsChanged;
@@ -1140,12 +1122,7 @@ public sealed partial class ShellController : IShellActions, IDisposable
     private void ActivateSettingsWindow(SettingsWindow window)
     {
         _bar?.ClosePanels();
-        if (window.AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter
-            { State: Microsoft.UI.Windowing.OverlappedPresenterState.Minimized } presenter) presenter.Restore();
-        window.Activate();
-        // Settings is opened by an explicit user action from nonactivating tool chrome.
-        // Request native foreground focus as well as XAML activation, then reorder ink.
-        NativeMethods.SetForegroundWindow(WindowChrome.GetHwnd(window));
+        WindowActivation.Show(window);
         UpdateDrawingWindowOrder();
     }
 
@@ -1159,12 +1136,12 @@ public sealed partial class ShellController : IShellActions, IDisposable
 
     private void UpdateDrawingWindowOrder()
     {
-        if (_disposed) return;
-        var settings = _settings is null ? IntPtr.Zero : WindowChrome.GetHwnd(_settings);
+        if (_disposed || _exiting) return;
         var foreground = NativeMethods.GetForegroundWindow();
+        _interactiveToolWindows.TryGetValue(foreground, out var tool);
         var main = IntPtr.Zero;
         var side = IntPtr.Zero;
-        if (foreground != IntPtr.Zero && (foreground == settings || _normalCanvasToolWindows.Contains(foreground)))
+        if (tool is not null && !NativeMethods.HasExStyle(foreground, NativeMethods.WS_EX_TOPMOST))
         {
             if (_board is not null)
             {
@@ -1182,14 +1159,65 @@ public sealed partial class ShellController : IShellActions, IDisposable
         }
         Lower(main);
         Lower(side);
+        KeepAboveDrawingSurfaces(tool);
+        KeepAboveDrawingSurfaces(_assistantWindow);
+        KeepAboveDrawingSurfaces(_assistantEdgeHandle);
 
         void Lower(IntPtr surface)
         {
-            if (surface == IntPtr.Zero) return;
-            _loweredDrawingSurfaces.TryAdd(surface, NativeMethods.HasExStyle(surface, NativeMethods.WS_EX_TOPMOST));
+            if (surface == IntPtr.Zero || !NativeMethods.IsWindowVisible(surface) || !WindowChrome.IsAbove(surface, foreground)) return;
+            bool wasTopmost = NativeMethods.HasExStyle(surface, NativeMethods.WS_EX_TOPMOST);
             // Keep the drawing surface visible and place it behind the active editor without taking focus.
-            NativeMethods.SetWindowPos(surface, foreground, 0, 0, 0, 0, flags);
+            if (NativeMethods.SetWindowPos(surface, foreground, 0, 0, 0, 0, flags))
+                _loweredDrawingSurfaces.TryAdd(surface, wasTopmost);
         }
+    }
+
+    private void KeepAboveDrawingSurfaces(Window window)
+    {
+        if (window?.AppWindow.IsVisible != true) return;
+        var handle = WindowChrome.GetHwnd(window);
+        if (!NativeMethods.HasExStyle(handle, NativeMethods.WS_EX_TOPMOST)) return;
+        if (window.AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter
+            { State: Microsoft.UI.Windowing.OverlappedPresenterState.Minimized }) return;
+        if (_board is not null) WindowChrome.PlaceImmediatelyAbove(window, WindowChrome.GetHwnd(_board));
+        if (_sideBoard is not null) WindowChrome.PlaceImmediatelyAbove(window, WindowChrome.GetHwnd(_sideBoard));
+        WindowChrome.PlaceImmediatelyAbove(window, Overlay.Window.Handle);
+    }
+
+    private void TrackInteractiveToolWindow(Window window)
+    {
+        var handle = WindowChrome.GetHwnd(window);
+        if (!_interactiveToolWindows.TryAdd(handle, window)) return;
+        TrackDrawingWindowOrder(window);
+        window.Closed += (_, _) =>
+        {
+            _interactiveToolWindows.Remove(handle);
+            QueueDrawingWindowOrder();
+        };
+    }
+
+    private void TrackDrawingWindowOrder(Window window)
+    {
+        var appWindow = window.AppWindow;
+        appWindow.Changed += OnWindowChanged;
+        window.Activated += (_, _) => QueueDrawingWindowOrder();
+        window.Closed += (_, _) => appWindow.Changed -= OnWindowChanged;
+
+        void OnWindowChanged(Microsoft.UI.Windowing.AppWindow sender, Microsoft.UI.Windowing.AppWindowChangedEventArgs args)
+        {
+            if (args.DidZOrderChange || args.DidPresenterChange || args.DidVisibilityChange) QueueDrawingWindowOrder();
+        }
+    }
+
+    private void QueueDrawingWindowOrder()
+    {
+        if (_disposed || _exiting || _drawingWindowOrderQueued) return;
+        _drawingWindowOrderQueued = _dispatcher.TryEnqueue(() =>
+        {
+            _drawingWindowOrderQueued = false;
+            UpdateDrawingWindowOrder();
+        });
     }
 
     private void OpenRosterSettings(LotteryWindow source)
@@ -1242,7 +1270,7 @@ public sealed partial class ShellController : IShellActions, IDisposable
 
     public void OpenTimer()
     {
-        if (_countdown is not null) { _countdown.Activate(); return; }
+        if (_countdown is not null) { WindowActivation.Show(_countdown); return; }
         var window = new CountdownWindow(EffectiveTheme, Services.Settings.Classroom.CountdownMinutes);
         NotifyWindowOpened(window);
         _countdown = window;
@@ -1251,12 +1279,12 @@ public sealed partial class ShellController : IShellActions, IDisposable
         {
             if (ReferenceEquals(_countdown, window)) _countdown = null;
         };
-        window.Activate();
+        WindowActivation.Show(window);
     }
 
     public void OpenLottery()
     {
-        if (_lottery is not null) { _lottery.Activate(); return; }
+        if (_lottery is not null) { WindowActivation.Show(_lottery); return; }
         _lottery = new LotteryWindow(Services.Lottery, autoClose: false, EffectiveTheme, RosterDirectory, OpenRosterSettings);
         _lottery.OptionsChanged += () =>
         {
@@ -1269,8 +1297,7 @@ public sealed partial class ShellController : IShellActions, IDisposable
         NotifyWindowOpened(_lottery);
         WindowChrome.ApplyTheme(_lottery, EffectiveTheme);
         _lottery.Closed += (_, _) => _lottery = null;
-        _lottery.Activate();
-        WindowChrome.EnsureAbove(_lottery);
+        WindowActivation.Show(_lottery);
     }
 
     /// <summary>WPF 单次抽选: quick-pick lottery that auto-rolls and auto-closes after results.</summary>
@@ -1279,8 +1306,7 @@ public sealed partial class ShellController : IShellActions, IDisposable
         var quick = new LotteryWindow(Services.Lottery, autoClose: true, EffectiveTheme, RosterDirectory, OpenRosterSettings);
         NotifyWindowOpened(quick);
         WindowChrome.ApplyTheme(quick, EffectiveTheme);
-        quick.Activate();
-        WindowChrome.EnsureAbove(quick);
+        WindowActivation.Show(quick);
     }
 
     public void OpenSpotlight()
@@ -1800,7 +1826,7 @@ public sealed partial class ShellController : IShellActions, IDisposable
 
     public async Task EditCustomColorAsync(FrameworkElement anchor, InkColor color, Action<InkColor> changed)
     {
-        if (_colorEditor is not null) { _colorEditor.Activate(); return; }
+        if (_colorEditor is not null) { WindowActivation.Show(_colorEditor); return; }
         var candidates = OpenWindows.Concat(_board?.ToolPanels.Cast<Window>() ?? Enumerable.Empty<Window>());
         var owner = candidates.FirstOrDefault(window => window.Content is FrameworkElement root && ReferenceEquals(root.XamlRoot, anchor.XamlRoot));
         if (owner is null) return;
@@ -1809,8 +1835,7 @@ public sealed partial class ShellController : IShellActions, IDisposable
         try
         {
             NotifyWindowOpened(window);
-            window.Activate();
-            WindowChrome.EnsureAbove(window);
+            WindowActivation.Show(window);
             await window.Completion;
         }
         finally { if (ReferenceEquals(_colorEditor, window)) _colorEditor = null; }
@@ -2110,23 +2135,6 @@ public sealed partial class ShellController : IShellActions, IDisposable
             Core.Diagnostics.LogType.Info);
     }
 
-    private void HandlePresentationKey(int virtualKey)
-    {
-        if (!_lastSlideShowState) return;
-        switch (PresentationKeyMap.Map(virtualKey))
-        {
-            case PresentationKeyAction.Next:
-                PptNext();
-                break;
-            case PresentationKeyAction.Previous:
-                PptPrevious();
-                break;
-            case PresentationKeyAction.ToggleBlackScreen:
-                ToggleBlackScreen();
-                break;
-        }
-    }
-
     public void ToggleBlackScreen()
     {
         if (_blackScreen is not null)
@@ -2144,7 +2152,7 @@ public sealed partial class ShellController : IShellActions, IDisposable
         // The window can show without owning focus, so cover that case with a global Esc that
         // only exists while the black screen is up. The window also handles Esc itself.
         RefreshShortcutRegistration();
-        Core.Diagnostics.FileLog.WriteLogToFile("黑屏已开启（F9/B 或点击/Esc 恢复）", Core.Diagnostics.LogType.Info);
+        Core.Diagnostics.FileLog.WriteLogToFile("黑屏已开启", Core.Diagnostics.LogType.Info);
     }
 
     private void CloseBlackScreen()
@@ -2544,6 +2552,7 @@ public sealed partial class ShellController : IShellActions, IDisposable
         Services.Plugins.Changed -= OnExtensionCommandsChanged;
         Services.Modules.Changed -= OnExtensionCommandsChanged;
         Services.SettingsApplied -= ApplyDocumentSettings;
+        Services.SettingsApplied -= ApplyApplicationShortcuts;
         Services.SettingsApplied -= RefreshIconFonts;
         Services.SettingsApplied -= ApplyArchivePaths;
         Services.SettingsApplied -= ApplyDisplaySettings;

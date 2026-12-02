@@ -17,6 +17,21 @@ public sealed class MathInkRecognizerTests
     }
 
     [Fact]
+    public void TrainedPrototypeHasFixedPointCloudSizeWhenLaterStrokesAreVeryShort()
+    {
+        var glyph = new[]
+        {
+            Stroke(0, (0, 0), (100, 0), (200, 0)),
+            Stroke(1, (0, 10), (0, 10.1)),
+            Stroke(2, (5, 10), (5, 10.1)),
+        };
+
+        var prototype = MathSymbolClassifier.CreatePrototype("x", glyph);
+
+        Assert.Equal(24 * 4, prototype.Features.Length);
+    }
+
+    [Fact]
     public void RecognizesBasicEquationWithEqualsAndVariables()
     {
         var strokes = new[]

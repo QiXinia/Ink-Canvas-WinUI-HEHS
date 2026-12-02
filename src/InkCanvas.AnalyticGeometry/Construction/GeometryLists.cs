@@ -5,6 +5,45 @@ internal sealed partial class GeometryEvaluator
     private GeometryValue ListCommand(string command, string[] args)
     {
         var input = Evaluate(args[0]);
+        if (command is "selectedelement" or "selectedindex")
+        {
+            if (args.Length != 1) throw new FormatException("请选择下拉列表。");
+            if (input.ControlKind == "dropdown")
+                return command == "selectedindex" ? GeometryValue.Scalar(input.ControlSelectionIndex + 1)
+                    : input with { ControlKind = "", ControlTarget = "", ControlSelectionIndex = -1, Options = [] };
+            var list = RequireList(input);
+            if (list.Count == 0) throw new FormatException("列表没有可选元素。");
+            return command == "selectedindex" ? GeometryValue.Scalar(1) : list[0];
+        }
+        if (command == "indexof" && args.Length is 2 or 3)
+        {
+            var source = Evaluate(args[1]);
+            double from = args.Length == 3 ? N(args[2]) : 1;
+            int length = source.Kind == GeometryKind.Text ? source.Display.Length : RequireList(source).Count;
+            int start = ListIndex(from, 1, length + 1) - 1;
+            if (source.Kind == GeometryKind.Text && input.Kind == GeometryKind.Text)
+            {
+                int index = source.Display.IndexOf(input.Display, start, StringComparison.Ordinal);
+                if (index >= 0) return GeometryValue.Scalar(index + 1);
+            }
+            else if (source.Kind == GeometryKind.List)
+            {
+                for (int index = start; index < source.Items.Count; index++)
+                {
+                    Sample();
+                    if (SameListValue(input, source.Items[index])) return GeometryValue.Scalar(index + 1);
+                }
+            }
+            throw new FormatException("列表或文本中没有匹配项。");
+        }
+        if (command == "insert" && args.Length == 3)
+        {
+            var target = RequireList(Evaluate(args[1]));
+            double position = N(args[2]);
+            if (position < 0) position = target.Count + position + 2;
+            int index = ListIndex(position, 1, target.Count + 1) - 1;
+            return Collection(target.Take(index).Concat(input.Kind == GeometryKind.List ? input.Items : [input]).Concat(target.Skip(index)));
+        }
         if (command is "first" or "last" or "take" or "reverse")
             return Slice(command, input, args);
         if (command == "append" && args.Length == 2)
@@ -14,6 +53,93 @@ internal sealed partial class GeometryEvaluator
             return Collection(RequireList(second).Prepend(input));
         }
         var items = RequireList(input);
+        if (command is "ordinalrank" or "tiedrank" && args.Length == 1)
+        {
+            if (items.Any(item => item.Kind != GeometryKind.Scalar || !double.IsFinite(item.Number)))
+                throw new FormatException("排名需要有限实数列表。");
+            var sorted = Enumerable.Range(0, items.Count).OrderBy(index => items[index].Number).ToArray();
+            var ranks = new double[items.Count];
+            for (int start = 0; start < sorted.Length;)
+            {
+                int end = start + 1;
+                if (command == "tiedrank")
+                    while (end < sorted.Length && items[sorted[start]].Number == items[sorted[end]].Number) end++;
+                double rank = (start + 1 + end) / 2d;
+                for (int index = start; index < end; index++) ranks[sorted[index]] = rank;
+                start = end;
+            }
+            return Collection(ranks.Select(GeometryValue.Scalar));
+        }
+        if (command == "classes" && args.Length is 2 or 3)
+        {
+            if (items.Count == 0) throw new FormatException("分组需要原始数据。");
+            double minimum = items.Min(ScalarNumber), maximum = items.Max(ScalarNumber);
+            double first = args.Length == 2 ? minimum : N(args[1]);
+            int count;
+            double width;
+            if (args.Length == 2)
+            {
+                count = ListIndex(N(args[1]), 1, 4096);
+                width = (maximum - minimum) / count;
+            }
+            else
+            {
+                width = N(args[2]);
+                if (width <= 0 || first > maximum) throw new FormatException("组宽须大于零，且起点须在最大值之前。");
+                double groups = Math.Max(1, Math.Ceiling((maximum - first) / width));
+                count = ListIndex(groups, 1, 4096);
+            }
+            if (!double.IsFinite(width) || width <= 0) throw new FormatException("数据需要有效的分组宽度。");
+            return Collection(Enumerable.Range(0, count + 1).Select(index => GeometryValue.Scalar(
+                args.Length == 2 && index == count ? maximum : first + index * width)));
+        }
+        if (command == "pointlist" && args.Length == 1)
+            return Collection(items.Select(item =>
+            {
+                var coordinates = RequireList(item);
+                if (coordinates.Count is not (2 or 3)) throw new FormatException("点列表每行需要两个或三个坐标。");
+                return GeometryValue.Point(new(ScalarNumber(coordinates[0]), ScalarNumber(coordinates[1]),
+                    coordinates.Count == 3 ? ScalarNumber(coordinates[2]) : 0));
+            }));
+        if (command == "union" && args.Length == 2)
+        {
+            var combined = new List<GeometryValue>();
+            foreach (var item in items.Concat(RequireList(Evaluate(args[1]))))
+            {
+                Sample();
+                if (!combined.Any(previous => SameListValue(previous, item))) combined.Add(item);
+            }
+            return Collection(combined);
+        }
+        if (command == "intersection" && args.Length == 2)
+        {
+            var second = RequireList(Evaluate(args[1]));
+            var common = new List<GeometryValue>();
+            foreach (var item in items)
+            {
+                Sample();
+                if (second.Any(candidate => SameListValue(candidate, item))
+                    && !common.Any(candidate => SameListValue(candidate, item))) common.Add(item);
+            }
+            return Collection(common);
+        }
+        if (command is "normalize" or "normalise" && args.Length == 1)
+        {
+            if (items.Count == 0) return Collection([]);
+            if (items.All(item => item.Kind == GeometryKind.Scalar && double.IsFinite(item.Number)))
+            {
+                double minimum = items.Min(item => item.Number), maximum = items.Max(item => item.Number);
+                return Collection(items.Select(item => GeometryValue.Scalar(Normalize(item.Number, minimum, maximum))));
+            }
+            if (items.All(item => item.Kind == GeometryKind.Point && item.Origin.Z == 0))
+            {
+                double xmin = items.Min(item => item.Origin.X), xmax = items.Max(item => item.Origin.X);
+                double ymin = items.Min(item => item.Origin.Y), ymax = items.Max(item => item.Origin.Y);
+                return Collection(items.Select(item => GeometryValue.Point(new(Normalize(item.Origin.X, xmin, xmax),
+                    Normalize(item.Origin.Y, ymin, ymax)))));
+            }
+            throw new FormatException("归一化需要实数或二维点列表。");
+        }
         if (command == "join")
             return Collection((args.Length == 1 ? items : args.Select(Evaluate)).SelectMany(RequireList));
         if (command == "flatten" && args.Length == 1)
@@ -48,6 +174,25 @@ internal sealed partial class GeometryEvaluator
                 .Order(Comparer<GeometryValue>.Create(CompareListValues)));
         }
         throw new FormatException("列表指令参数数量无效。");
+    }
+
+    private static double Normalize(double value, double minimum, double maximum)
+    {
+        if (maximum == minimum) return 0;
+        if (double.IsFinite(maximum - minimum)) return (value - minimum) / (maximum - minimum);
+        return (value / 2 - minimum / 2) / (maximum / 2 - minimum / 2);
+    }
+
+    private static bool SameListValue(GeometryValue first, GeometryValue second)
+    {
+        if (first.Kind != second.Kind) return false;
+        return first.Kind switch
+        {
+            GeometryKind.Scalar or GeometryKind.Boolean => first.Number.Equals(second.Number),
+            GeometryKind.Point or GeometryKind.Vector or GeometryKind.Complex => first.Origin == second.Origin,
+            GeometryKind.List => first.Items.Count == second.Items.Count && first.Items.Zip(second.Items).All(pair => SameListValue(pair.First, pair.Second)),
+            _ => first.Display == second.Display,
+        };
     }
 
     private GeometryValue Slice(string command, GeometryValue source, string[] args)

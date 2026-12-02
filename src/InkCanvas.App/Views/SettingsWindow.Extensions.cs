@@ -194,7 +194,8 @@ public sealed partial class SettingsWindow
             details.Add(installed + (release is null ? "" : " · 仓库 " + release.Version));
             string description = release?.Description ?? ExtensionFeed.Known.GetValueOrDefault(id).Description;
             if (!string.IsNullOrWhiteSpace(description)) details.Add(description);
-            if (pending is not null) details.Add(pending.Version + " 待重启生效");
+            if (pending is not null) details.Add(pending.CanApplyOn(updates.HostVersion) ? pending.Version + " 待重启生效"
+                : $"{pending.Version} 已准备，需要主程序 {pending.MinimumHostVersion} 或更新版本");
             if (!string.IsNullOrWhiteSpace(status?.Error)) details.Add(status.Error);
             string reason = release is null ? null : updates.UnavailableReason(release);
             if (reason is not null) details.Add(reason);
@@ -207,7 +208,8 @@ public sealed partial class SettingsWindow
             }
             else
             {
-                update.Content = updates.ActiveId == id ? "正在准备" : updates.FailedInstall(id) ? "重新下载" : pending is not null ? "待重启"
+                update.Content = updates.ActiveId == id ? "正在准备" : updates.FailedInstall(id) ? "重新下载"
+                    : pending is not null ? (pending.CanApplyOn(updates.HostVersion) ? "待重启" : "待主程序更新")
                     : updates.InstalledVersion(release) is null ? "安装" : updates.HasUpdate(release) ? "更新" : "已是最新";
                 update.IsEnabled = updates.CanInstall(release);
                 ToolTipService.SetToolTip(update, reason ?? release.Asset.Name);

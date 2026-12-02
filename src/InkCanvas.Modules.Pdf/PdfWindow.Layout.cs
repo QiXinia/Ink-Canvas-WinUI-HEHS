@@ -78,7 +78,7 @@ public sealed partial class PdfWindow
                 UpdateThumbnailGeometry(pages[i]);
             }
             RebuildLayout(document);
-            if (CanEdit) { _version++; UpdateTitle(); }
+            if (CanEdit) { _version++; UpdateDocumentStatus(); }
         }
     }
 

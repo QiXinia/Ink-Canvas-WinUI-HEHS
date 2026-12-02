@@ -8,6 +8,11 @@ public interface IMathInkLabelerService
     void Open();
 }
 
+public interface IMathInkLabelerFactory
+{
+    IMathInkLabelerService Create(ICanvasToolsHost host, out IDisposable lifetime);
+}
+
 public interface IMathInkHandwritingPadProvider
 {
     IMathInkHandwritingPad Create();

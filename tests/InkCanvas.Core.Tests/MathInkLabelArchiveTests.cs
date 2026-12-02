@@ -4,7 +4,10 @@ using System.Text.Json;
 using System.IO.Compression;
 using System.Xml;
 using System.Xml.Linq;
+using InkCanvas.AnalyticGeometry.Handwriting;
 using InkCanvas.Core.Ink;
+using MathInkLabelArchive = InkCanvas.AnalyticGeometry.Handwriting.MathInkLabelArchive;
+using MathInkLabelArchiveImportResult = InkCanvas.AnalyticGeometry.Handwriting.MathInkLabelArchiveImportResult;
 using Xunit;
 
 namespace InkCanvas.Core.Tests;
@@ -61,14 +64,19 @@ public sealed class MathInkLabelArchiveTests
             stroke.AddPoint(3, 4, timeMs: 8);
             stroke.Complete();
 
-            await MathInkLabelArchive.SaveAsync(root, "x+1", [stroke]);
+            const string mathMl = """<math xmlns="http://www.w3.org/1998/Math/MathML"><mrow><mi>x</mi><mo>+</mo><mn>1</mn></mrow></math>""";
+            await MathInkLabelArchive.SaveAsync(root, "x+1", [stroke], mathMl: mathMl);
             await MathInkLabelArchive.ExportAsync(root, bundle);
 
             var firstImport = await MathInkLabelArchive.ImportAsync(other, bundle);
             var secondImport = await MathInkLabelArchive.ImportAsync(other, bundle);
             Assert.Equal(new MathInkLabelArchiveImportResult(1, 0, 0), firstImport);
             Assert.Equal(new MathInkLabelArchiveImportResult(0, 1, 0), secondImport);
-            Assert.Single(Directory.EnumerateFiles(Path.Combine(other, "train"), "*.inkml"));
+            string sample = Assert.Single(Directory.EnumerateFiles(Path.Combine(other, "train"), "*.inkml"));
+            XElement ink = XDocument.Load(sample).Root!;
+            XElement annotation = Assert.Single(ink.Elements(ink.Name.Namespace + "annotationXML"));
+            Assert.Equal("MathML-Presentation", (string)annotation.Attribute("encoding"));
+            Assert.True(XNode.DeepEquals(XElement.Parse(mathMl), Assert.Single(annotation.Elements())));
             Assert.Single((await File.ReadAllLinesAsync(Path.Combine(other, "expressions-train.jsonl")))
                 .Where(line => !string.IsNullOrWhiteSpace(line)));
         }

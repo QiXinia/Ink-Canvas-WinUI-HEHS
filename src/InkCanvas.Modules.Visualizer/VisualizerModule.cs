@@ -1,4 +1,5 @@
 using System.Text.Json;
+using InkCanvas.Controls.Lifecycle;
 using InkCanvas.Extensibility;
 using InkCanvas.Host.Contracts;
 
@@ -28,9 +29,9 @@ public sealed class VisualizerModule : IApplicationModule, IVisualizerService
             _window = new VisualizerWindow(_board);
             _window.Closed += (_, _) => _window = null;
             _windows.ConfigureNormalWindow(_window, 1020, 760);
-            _window.UseNativeFrame();
+            _window.Initialize(startPreview: true);
         }
-        _window.Activate();
+        WindowActivation.Show(_window);
     }
 
     public void Stop() => _window?.Close();

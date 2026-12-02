@@ -5,7 +5,7 @@ using InkCanvas.AnalyticGeometry.Algebra;
 namespace InkCanvas.AnalyticGeometry.Construction;
 
 /// <summary>Exact polynomial proofs for supported geometric constructions.</summary>
-internal sealed class GeometryProof
+internal sealed partial class GeometryProof
 {
     private readonly ConstructionSnapshot _state;
     private readonly CancellationToken _token;
@@ -32,19 +32,33 @@ internal sealed class GeometryProof
         var referenced = proof._objects.GetValueOrDefault(predicate);
         if (referenced is not null) predicate = referenced.Definition;
         try { return proof.Prove(predicate, details); }
-        catch (FormatException ex) { return new() { Kind = GeometryKind.Text, Display = "未证明 · " + ex.Message }; }
+        catch (FormatException ex) { return Unknown(details, "未证明 · " + ex.Message); }
     }
+
+    private static GeometryValue Unknown(bool details, string display) =>
+        new() { Kind = details ? GeometryKind.List : GeometryKind.Text, Display = display };
 
     private GeometryValue Prove(string predicate, bool details)
     {
         _predicate = predicate;
         if (!MathSyntax.Call(predicate, out string command, out var args))
         {
-            var terms = MathSyntax.Split(predicate, '=');
-            if (terms.Length != 3 || terms[1].Length != 0) throw new FormatException("证明需要几何关系或等式命题。");
-            command = "AreEqual";
-            args = [terms[0], terms[2]];
+            args = MathSyntax.Split(predicate, '∥');
+            if (args.Length == 2) command = "AreParallel";
+            else
+            {
+                args = MathSyntax.Split(predicate, '⊥');
+                if (args.Length == 2) command = "ArePerpendicular";
+                else
+                {
+                    var terms = MathSyntax.Split(predicate, '=');
+                    if (terms.Length != 3 || terms[1].Length != 0) throw new FormatException("证明需要几何关系或等式命题。");
+                    command = "AreEqual";
+                    args = [terms[0], terms[2]];
+                }
+            }
         }
+        if (args.Length < 2) throw new FormatException("几何关系缺少参数。");
         Entity polynomial;
         switch (command.ToLowerInvariant())
         {
@@ -53,6 +67,7 @@ internal sealed class GeometryProof
             case "areperpendicular":
                 polynomial = LineDirection(args[0]).Dot(LineDirection(args[1])); break;
             case "arecollinear":
+                if (args.Length != 3) throw new FormatException("共线证明需要三个点。");
                 var start = SpatialPoint(args[0]);
                 var direction = SpatialPoint(args[1]) - start;
                 _conditions.Add(direction.SquaredLength.Simplify());
@@ -66,7 +81,21 @@ internal sealed class GeometryProof
                 polynomial = EqualityResidual(args[0], args[1]); break;
             case "istangent":
                 polynomial = TangencyResidual(args[0], args[1]); break;
+            case "isonpath":
+                var point = Point(args[0]);
+                if (ConicPolynomial(args[1]) is { } conic) polynomial = conic(point.X, point.Y);
+                else if (CircleDefinition(args[1]) is { } circle)
+                    polynomial = Square(point.X - circle.X) + Square(point.Y - circle.Y) - circle.RadiusSquared;
+                else
+                {
+                    if (MathSyntax.Call(Definition(args[1]), out string pathType, out _) && pathType.ToLowerInvariant() is "segment" or "ray")
+                        throw new FormatException("有限路径还需要区间约束。");
+                    var line = Line(args[1]);
+                    polynomial = line.A * point.X + line.B * point.Y + line.C;
+                }
+                break;
             case "areconcurrent":
+                if (args.Length != 3) throw new FormatException("共点证明需要三条直线。");
                 var first = Line(args[0]); var second = Line(args[1]); var third = Line(args[2]);
                 var determinant = first.A * second.B - second.A * first.B;
                 _conditions.Add(determinant.Simplify());
@@ -83,25 +112,52 @@ internal sealed class GeometryProof
                 var rows = points.Select(point => new Entity[] { Square(point.X) + Square(point.Y), point.X, point.Y, 1 }).ToArray();
                 var matrix = MathS.Matrix(4, 4, (row, column) => rows[row][column]);
                 polynomial = matrix.Determinant; break;
-            default: return new() { Kind = GeometryKind.Text, Display = "未证明 · 此命题缺少符号模型。" };
+            default: return Unknown(details, "未证明 · 此命题缺少符号模型。");
         }
         _token.ThrowIfCancellationRequested();
         var residual = polynomial.Expand().Simplify();
         bool usedEquations = residual.ToString() != "0" && _equations.Count != 0;
         if (usedEquations)
+        {
             for (int index = _equations.Count - 1; index >= 0 && residual.ToString() != "0"; index--)
                 residual = Reduce(residual, _equations[index].Variable, _equations[index].Equation);
+            if (residual.ToString() != "0" && ProveByElimination(polynomial))
+                residual = 0;
+        }
         string remainder = residual.ToString();
         bool proven = remainder == "0" && !_conditions.Any(condition => condition.ToString() == "0");
         bool disproven = remainder != "0" && _equations.Count == 0 && HasRationalCounterexample(polynomial);
         string display = proven ? usedEquations ? "true · 构造约束证明" : "true · 符号恒等式证明"
             : disproven ? "false · 存在精确反例" : "未证明 · 化简余式为 " + remainder;
-        if (details && _conditions.Count > 0)
-            display += "\n非退化条件 " + string.Join("，", _conditions.Distinct().Select(condition => $"{condition} ≠ 0"));
+        var conditions = details ? _conditions.Distinct().Where(condition => condition.Vars.Count > 0)
+            .Select(condition => $"{condition} = 0").ToArray() : [];
+        if (conditions.Length > 0)
+            display += "\n非退化条件 " + string.Join("，", conditions.Select(condition => condition.Replace(" = 0", " ≠ 0", StringComparison.Ordinal)));
         if (details && _equations.Count > 0)
             display += "\n交点存在条件 " + string.Join("，", _equations.Select(item => $"{item.Equation} = 0"));
-        return new() { Kind = proven || disproven ? GeometryKind.Boolean : GeometryKind.Text,
-            Number = proven ? 1 : 0, Display = display, Expression = remainder };
+        if (!proven && !disproven) return Unknown(details, display) with { Expression = remainder };
+        var truth = new GeometryValue { Kind = GeometryKind.Boolean, Number = proven ? 1 : 0, Display = proven ? "true" : "false" };
+        if (!details) return truth with { Display = display, Expression = remainder };
+        var items = new List<GeometryValue> { truth };
+        if (proven && conditions.Length > 0)
+            items.Add(new() { Kind = GeometryKind.List, Items = conditions.Select(condition =>
+                new GeometryValue { Kind = GeometryKind.Text, Display = condition }).ToArray() });
+        return new() { Kind = GeometryKind.List, Number = truth.Number, Display = display, Expression = remainder, Items = items };
+    }
+
+    private bool ProveByElimination(Entity polynomial)
+    {
+        var constraints = _equations.Select(item => Numerator(item.Equation)).ToArray();
+        var target = Numerator(polynomial);
+        var variables = _equations.Select(item => item.Variable).Concat(constraints.Append(target).SelectMany(value => value.Vars))
+            .Distinct().ToArray();
+        if (variables.Length > 10) return false;
+        try
+        {
+            var basis = new GroebnerBasis(constraints, variables, MonomialOrder.GradedReverseLexicographic, _token);
+            return !basis.UnitIdeal && basis.Contains(target);
+        }
+        catch (FormatException) { return false; }
     }
 
     private Entity Reduce(Entity residual, Entity.Variable variable, Entity equation)
@@ -232,7 +288,7 @@ internal sealed class GeometryProof
             if (coordinates.Length == 3)
             {
                 var item = _objects.GetValueOrDefault(label);
-                return _spatialPoints[label] = item is not null && !item.Fixed && ConstructionDocument.IsFreePoint(item)
+                return _spatialPoints[label] = _locusValues is null && item is not null && !item.Fixed && ConstructionDocument.IsFreePoint(item)
                     ? new(MathS.Var(label + "_x"), MathS.Var(label + "_y"), MathS.Var(label + "_z"))
                     : new(Scalar(coordinates[0]), Scalar(coordinates[1]), Scalar(coordinates[2]));
             }
@@ -259,11 +315,38 @@ internal sealed class GeometryProof
                     return _spatialPoints[label] = SpatialPoint(args[0]);
                 case "vector" when args.Length == 2:
                     return _spatialPoints[label] = SpatialPoint(args[1]) - SpatialPoint(args[0]);
+                case "barycenter" or "barycentre" when args.Length == 2:
+                    return _spatialPoints[label] = WeightedPoint(args[0], args[1]);
+                case "dilate" or "homothety" or "enlarge" when args.Length is 2 or 3:
+                    var anchor = args.Length == 3 ? SpatialPoint(args[2]) : new SymbolicPosition(0, 0, 0);
+                    return _spatialPoints[label] = anchor + (SpatialPoint(args[0]) - anchor) * Scalar(args[1]);
             }
         }
 
         var planar = Point(label);
         return _spatialPoints[label] = new(planar.X, planar.Y, 0);
+    }
+
+    private SymbolicPosition WeightedPoint(string points, string weights)
+    {
+        string[] positions = ListItems(Definition(points));
+        string[] coefficients = ListItems(Definition(weights));
+        if (positions.Length == 0 || positions.Length != coefficients.Length)
+            throw new FormatException("质心证明需要等长的点列表和权重列表。");
+        var numerator = new SymbolicPosition(0, 0, 0);
+        Entity denominator = 0;
+        for (int index = 0; index < positions.Length; index++)
+        {
+            var weight = Scalar(coefficients[index]);
+            numerator += SpatialPoint(positions[index]) * weight;
+            denominator += weight;
+        }
+        denominator = denominator.Simplify();
+        _conditions.Add(denominator);
+        return numerator * (1 / denominator);
+
+        static string[] ListItems(string definition) => definition.StartsWith('{') && definition.EndsWith('}')
+            ? MathSyntax.Split(definition[1..^1]) : throw new FormatException("需要显式列表。");
     }
 
     private SymbolicPosition LineDirection(string label)
@@ -283,6 +366,7 @@ internal sealed class GeometryProof
     private (Entity X, Entity Y) Point(string label)
     {
         Budget();
+        if (_locusMover == label && _locusParameter is null) return (MathS.Var("x"), MathS.Var("y"));
         if (_points.TryGetValue(label, out var cached)) return cached;
         if (!_visiting.Add(label)) throw new FormatException("证明依赖存在循环。");
         try
@@ -294,7 +378,7 @@ internal sealed class GeometryProof
                 var coordinates = MathSyntax.Split(definition[1..^1]);
                 if (coordinates.Length != 2) throw new FormatException("严格证明仅支持平面构造。");
                 var item = _objects.GetValueOrDefault(label);
-                point = item is not null && !item.Fixed && ConstructionDocument.IsFreePoint(item)
+                point = _locusValues is null && item is not null && !item.Fixed && ConstructionDocument.IsFreePoint(item)
                     ? (MathS.Var(label + "_x"), MathS.Var(label + "_y"))
                     : (Scalar(coordinates[0]), Scalar(coordinates[1]));
             }
@@ -306,7 +390,19 @@ internal sealed class GeometryProof
                         && segment.Equals("Segment", StringComparison.OrdinalIgnoreCase) && endpoints.Length == 2:
                         point = Midpoint(Point(endpoints[0]), Point(endpoints[1])); break;
                     case "midpoint":
-                        point = Midpoint(Point(args[0]), Point(args[1])); break;
+                        if (args.Length == 2) { point = Midpoint(Point(args[0]), Point(args[1])); break; }
+                        goto case "center";
+                    case "center":
+                        if (args.Length != 1 || CircleDefinition(args[0]) is not { } centeredCircle)
+                            throw new FormatException("此圆锥曲线的中心尚无符号模型。");
+                        point = (centeredCircle.X, centeredCircle.Y);
+                        break;
+                    case "polygonvertex" when args.Length == 2 && MathSyntax.Call(Definition(args[0]), out var polygon, out var vertices)
+                        && polygon.Equals("Polygon", StringComparison.OrdinalIgnoreCase):
+                        if (!int.TryParse(args[1], out int vertex) || vertex < 1 || vertex > vertices.Length)
+                            throw new FormatException("符号多边形顶点序号须为有效常量。");
+                        point = Point(vertices[vertex - 1]);
+                        break;
                     case "intersect" when args.Length is 2 or 3:
                         point = Intersection(args[0], args[1]); break;
                     case "constructionoutput" when args.Length == 2 && MathSyntax.Call(args[0], out string sourceCommand, out var sourceArgs)
@@ -346,8 +442,8 @@ internal sealed class GeometryProof
                         point = (center.Item1 + (dilated.X - center.Item1) * factor, center.Item2 + (dilated.Y - center.Item2) * factor);
                         break;
                     case "point": case "pointonobject" when args.Length == 2:
-                        if (args.Length != 2) throw new FormatException("证明需要平面点或直线路径参数。");
-                        if (command.Equals("Point", StringComparison.OrdinalIgnoreCase)
+                        if (args.Length is not (1 or 2)) throw new FormatException("证明需要平面点或直线路径参数。");
+                        if (args.Length == 2 && command.Equals("Point", StringComparison.OrdinalIgnoreCase)
                             && !_state.Objects.Any(item => item.Label == args[0] && !double.TryParse(item.Definition,
                                 System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out _)))
                         {
@@ -356,7 +452,11 @@ internal sealed class GeometryProof
                         }
                         if (!MathSyntax.Call(Definition(args[0]), out var path, out var ends) || ends.Length != 2)
                             throw new FormatException("此路径尚无符号参数化。");
-                        Entity parameter = MathS.Var(label + "_t");
+                        Entity parameter = _locusValues is null ? MathS.Var(label + "_t")
+                            : label == _locusMover ? _locusParameter
+                            : _locusValues.GetValueOrDefault(label)?.PathParameter is double existing
+                                ? ComputerAlgebra.Parse(ComputerAlgebra.Number(existing))
+                                : throw new FormatException("轨迹构造中有无法固定的其他路径点。");
                         var start = Point(ends[0]);
                         if (path.Equals("Circle", StringComparison.OrdinalIgnoreCase))
                         {
@@ -380,6 +480,11 @@ internal sealed class GeometryProof
                     case "vector":
                         if (args.Length == 1) point = Point(args[0]);
                         else { var from = Point(args[0]); var to = Point(args[1]); point = (to.X - from.X, to.Y - from.Y); }
+                        break;
+                    case "barycenter" or "barycentre" when args.Length == 2:
+                        var weighted = WeightedPoint(args[0], args[1]);
+                        if (weighted.Z.Simplify().ToString() != "0") throw new FormatException("此命题需要平面质心。");
+                        point = (weighted.X, weighted.Y);
                         break;
                     default: throw new FormatException("此点的构造尚不支持严格证明 · " + command);
                 }
@@ -513,8 +618,34 @@ internal sealed class GeometryProof
 
     private (Entity X, Entity Y, Entity RadiusSquared)? CircleDefinition(string label)
     {
-        if (!MathSyntax.Call(Definition(label), out string command, out var args) || args.Length != 2
-            || !command.Equals("Circle", StringComparison.OrdinalIgnoreCase)) return null;
+        if (!MathSyntax.Call(Definition(label), out string command, out var args)) return null;
+        string name = command.ToLowerInvariant();
+        if (args.Length == 3 && name is "circle" or "circumcircle")
+        {
+            var first = Point(args[0]);
+            var second = Point(args[1]);
+            var third = Point(args[2]);
+            var ux = second.X - first.X;
+            var uy = second.Y - first.Y;
+            var vx = third.X - first.X;
+            var vy = third.Y - first.Y;
+            var denominator = 2 * (ux * vy - uy * vx).Expand().Simplify();
+            _conditions.Add(denominator);
+            if (denominator.ToString() == "0") throw new FormatException("共线点无法确定外接圆。");
+            var u2 = Square(ux) + Square(uy);
+            var v2 = Square(vx) + Square(vy);
+            var dx = (vy * u2 - uy * v2) / denominator;
+            var dy = (ux * v2 - vx * u2) / denominator;
+            return (first.X + dx, first.Y + dy, Square(dx) + Square(dy));
+        }
+        if (args.Length == 3 && name == "compass")
+        {
+            var compassRadiusSquared = (SpatialPoint(args[1]) - SpatialPoint(args[0])).SquaredLength.Simplify();
+            _conditions.Add(compassRadiusSquared);
+            var pivot = Point(args[2]);
+            return (pivot.X, pivot.Y, compassRadiusSquared);
+        }
+        if (args.Length != 2 || name != "circle") return null;
         var center = Point(args[0]);
         string radiusDefinition = Definition(args[1]);
         if (radiusDefinition.StartsWith('(') && radiusDefinition.EndsWith(')')
@@ -537,7 +668,7 @@ internal sealed class GeometryProof
     {
         Budget();
         var terms = new Dictionary<Entity.Variable, Entity>();
-        foreach (Match match in Regex.Matches(text, @"\b(x|y|z|Distance|Length)\s*\(", RegexOptions.IgnoreCase).Reverse())
+        foreach (Match match in Regex.Matches(text, @"\b(x|y|z|Distance|Length|Radius)\s*\(", RegexOptions.IgnoreCase).Reverse())
         {
             int end = match.Index + match.Length;
             int depth = 1;
@@ -554,6 +685,8 @@ internal sealed class GeometryProof
                 case "y" when arguments.Length == 1: value = SpatialPoint(arguments[0]).Y; break;
                 case "z" when arguments.Length == 1: value = SpatialPoint(arguments[0]).Z; break;
                 case "length" when arguments.Length == 1: value = MathS.Sqrt(LengthSquared(arguments[0])); break;
+                case "radius" when arguments.Length == 1 && CircleDefinition(arguments[0]) is { } circle:
+                    value = MathS.Sqrt(circle.RadiusSquared); break;
                 case "distance" when arguments.Length == 2:
                     value = MathS.Sqrt((SpatialPoint(arguments[0]) - SpatialPoint(arguments[1])).SquaredLength); break;
                 default: throw new FormatException("不支持此几何度量的符号定义。");
@@ -593,7 +726,13 @@ internal sealed class GeometryProof
     private (Entity A, Entity B, Entity C) Line(string text)
     {
         Budget();
-        if (!MathSyntax.Call(Definition(text), out string command, out var args)) throw new FormatException("证明需要由点构造的直线。");
+        string definition = Definition(text);
+        if (!MathSyntax.Call(definition, out string command, out var args))
+        {
+            if (!definition.Contains('=')) throw new FormatException("证明需要由点或方程构造的直线。");
+            command = "LineEquation";
+            args = [definition];
+        }
         if (command.Equals("LineEquation", StringComparison.OrdinalIgnoreCase))
         {
             var equation = Scalar(MathSyntax.EquationDifference(args[0]), new HashSet<string>(StringComparer.Ordinal) { "x", "y" });

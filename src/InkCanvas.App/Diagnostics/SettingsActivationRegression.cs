@@ -3,6 +3,8 @@ using System.Text.Json;
 using InkCanvas.App.Services;
 using InkCanvas.App.Views;
 using InkCanvas.Controls.Controls;
+using InkCanvas.Controls.Lifecycle;
+using InkCanvas.Host.Contracts;
 using InkCanvas.Platform.Interop;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
@@ -22,6 +24,7 @@ internal static class SettingsActivationRegression
         var checks = new List<object>();
         using var services = new AppServices(Path.Combine(directory, "settings"));
         services.Settings.Startup.IsAutoUpdate = false;
+        services.Settings.PowerPoint.PowerPointSupport = false;
         using var shell = new ShellController(services);
         shell.Start(); shell.StartInClickThrough();
         string statusFile = Path.Combine(directory, "foreground.json");
@@ -88,7 +91,20 @@ internal static class SettingsActivationRegression
             await Task.Delay(1000);
             CheckActive("drawing maintenance preserves settings focus", settings);
             Check("settings stays non-topmost after maintenance", !NativeMethods.HasExStyle(WindowChrome.GetHwnd(settings), NativeMethods.WS_EX_TOPMOST));
+            if (granted) CheckAbove("normal settings stays above the board", settings, shell.MainBoardWindow);
             Check("main toolbar keeps its nonactivating input", NativeMethods.HasExStyle(WindowChrome.GetHwnd(bar), NativeMethods.WS_EX_NOACTIVATE));
+            settings.Close();
+            if (shell.AiAssistantAvailable) await CheckAssistantOrder();
+            if (services.Modules.GetExport<IVisualizerService>() is { } visualizer)
+            {
+                visualizer.Open();
+                await Task.Delay(180);
+                var window = shell.OpenWindows.Single(candidate => candidate.Title == "视频展台");
+                CheckActive("video visualizer opens in the foreground", window);
+                if (granted) CheckAbove("video visualizer opens above the board", window, shell.MainBoardWindow);
+                Check("video visualizer remains a normal window", !NativeMethods.HasExStyle(WindowChrome.GetHwnd(window), NativeMethods.WS_EX_TOPMOST));
+                window.Close();
+            }
         }
         catch (Exception ex) { checks.Add(new { check = "settings activation regression exception", passed = false, detail = ex.ToString() }); }
         finally
@@ -101,9 +117,77 @@ internal static class SettingsActivationRegression
             Application.Current.Exit();
         }
         void Check(string check, bool passed) => checks.Add(new { check, passed });
-        void CheckActive(string check, SettingsWindow window) => checks.Add(new { check, available = granted,
+        void CheckActive(string check, Window window) => checks.Add(new { check, available = granted,
             passed = granted ? (bool?)(NativeMethods.GetForegroundWindow() == WindowChrome.GetHwnd(window)) : null,
             foreground = NativeMethods.GetForegroundWindow().ToInt64(), expected = WindowChrome.GetHwnd(window).ToInt64() });
+        void CheckAbove(string check, Window window, Window surface) => Check(check, window.AppWindow.IsVisible
+            && surface.AppWindow.IsVisible && WindowChrome.IsAbove(WindowChrome.GetHwnd(window), WindowChrome.GetHwnd(surface)));
+
+        async Task CheckAssistantOrder()
+        {
+            shell.ToggleBoard();
+            await Task.Delay(180);
+            shell.OpenAiAssistant();
+            await Task.Delay(180);
+            var assistant = shell.OpenWindows.Single(candidate => candidate.GetType().Name == "AssistantWindow");
+            CheckActive("desktop assistant opens in the foreground", assistant);
+            shell.ToggleBoard();
+            await Task.Delay(250);
+            var board = shell.MainBoardWindow;
+            CheckActive("board can take focus with the assistant pinned", board);
+            CheckAbove("assistant opened from the desktop stays above the full-screen board", assistant, board);
+
+            shell.OpenAiAssistant();
+            await Task.Delay(180);
+            CheckActive("opening assistant from the board activates its existing window", assistant);
+            var presenter = (OverlappedPresenter)assistant.AppWindow.Presenter;
+            presenter.Minimize();
+            await Task.Delay(100);
+            shell.OpenAiAssistant();
+            await Task.Delay(180);
+            Check("opening assistant restores it from minimize", presenter.State != OverlappedPresenterState.Minimized);
+            CheckActive("restored assistant takes focus", assistant);
+            CheckAbove("restored assistant is above the board", assistant, board);
+
+            shell.ToggleSideBoard();
+            await Task.Delay(180);
+            var sideBoard = shell.OpenWindows.OfType<BoardWindow>().Single(candidate => candidate != board);
+            CheckActive("side board can take focus with the assistant pinned", sideBoard);
+            CheckAbove("assistant stays above the side board", assistant, sideBoard);
+            shell.HideSideBoard();
+            shell.OpenAiAssistant();
+            await Task.Delay(180);
+            CheckActive("assistant reopens after the side board hides it", assistant);
+            CheckAbove("reopened assistant is above the main board", assistant, board);
+
+            shell.OpenLottery();
+            await Task.Delay(180);
+            var lottery = shell.OpenWindows.OfType<LotteryWindow>().Single();
+            NativeMethods.SetWindowPos(WindowChrome.GetHwnd(board), NativeMethods.HWND_TOPMOST, 0, 0, 0, 0,
+                NativeMethods.SWP_NOMOVE | NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOACTIVATE);
+            await Task.Delay(180);
+            CheckActive("reordering the board preserves the active lottery window's focus", lottery);
+            CheckAbove("the assistant remains visible above the reordered board", assistant, board);
+            if (granted)
+            {
+                CheckAbove("the active lottery window stays above the board", lottery, board);
+                CheckAbove("the active lottery window stays above the assistant", lottery, assistant);
+            }
+            lottery.Close();
+
+            shell.OpenAiAssistant();
+            await Task.Delay(120);
+            var pin = Descendants(assistant.Content).OfType<Button>().Single(button =>
+                Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(button) == "取消窗口置顶");
+            Invoke(pin);
+            await Task.Delay(100);
+            WindowActivation.Show(board);
+            await Task.Delay(200);
+            CheckActive("the board takes focus after the assistant is unpinned", board);
+            Check("unpinned assistant yields to the board", !presenter.IsAlwaysOnTop
+                && WindowChrome.IsAbove(WindowChrome.GetHwnd(board), WindowChrome.GetHwnd(assistant)));
+            assistant.Close();
+        }
     }
 
     private static void Invoke(Button button) => ((IInvokeProvider)new ButtonAutomationPeer(button).GetPattern(PatternInterface.Invoke)).Invoke();

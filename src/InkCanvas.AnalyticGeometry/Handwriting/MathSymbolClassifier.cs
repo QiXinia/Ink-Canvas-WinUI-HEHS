@@ -1,4 +1,39 @@
+using System.Runtime.CompilerServices;
+using System.Text.Json.Serialization;
+
 namespace InkCanvas.AnalyticGeometry.Handwriting;
+
+/// <summary>Compact normalized point-cloud prototype produced by the offline MathWriting trainer.</summary>
+public sealed record MathInkSymbolPrototype(
+    string Symbol,
+    int StrokeCount,
+    double[] Features,
+    double PreferredAspect,
+    double ClosureRatio,
+    bool CheckClosure);
+
+/// <summary>Small offline MLP trained on audited MathWriting glyph traces.</summary>
+public sealed record MathInkLearnedSymbolModel(
+    [property: JsonPropertyName("format")] string Format,
+    [property: JsonPropertyName("trainingManifestSha256")] string TrainingManifestSha256,
+    [property: JsonPropertyName("trainingSamples")] int TrainingSamples,
+    [property: JsonPropertyName("sourceArchiveSha256")] string SourceArchiveSha256,
+    [property: JsonPropertyName("sourceLicense")] string SourceLicense,
+    [property: JsonPropertyName("classNames")] string[] ClassNames,
+    [property: JsonPropertyName("featureMeans")] double[] FeatureMeans,
+    [property: JsonPropertyName("featureScales")] double[] FeatureScales,
+    [property: JsonPropertyName("networkWeights")] double[][][] NetworkWeights,
+    [property: JsonPropertyName("networkBiases")] double[][] NetworkBiases,
+    [property: JsonPropertyName("forestTrees")] MathInkDecisionTree[] ForestTrees);
+
+public sealed record MathInkDecisionTree(
+    [property: JsonPropertyName("childrenLeft")] int[] ChildrenLeft,
+    [property: JsonPropertyName("childrenRight")] int[] ChildrenRight,
+    [property: JsonPropertyName("features")] int[] Features,
+    [property: JsonPropertyName("thresholds")] float[] Thresholds,
+    [property: JsonPropertyName("leafOffsets")] int[] LeafOffsets,
+    [property: JsonPropertyName("leafClasses")] int[] LeafClasses,
+    [property: JsonPropertyName("leafScores")] float[] LeafScores);
 
 /// <summary>
 /// Built-in offline mathematical and English letter recognizer combining direction-aware
@@ -21,9 +56,231 @@ public static class MathSymbolClassifier
         double ClosureRatio,
         bool CheckClosure);
 
+    private sealed record PreparedPrototype(
+        string Symbol,
+        int StrokeCount,
+        FeaturePoint[] Points,
+        double PreferredAspect,
+        double ClosureRatio,
+        bool CheckClosure);
+
     private static readonly SymbolTemplate[] Templates = BuildTemplates();
+    private static readonly ConditionalWeakTable<IReadOnlyList<MathInkSymbolPrototype>, PreparedPrototype[]> PreparedPrototypeCache = new();
+
+    public static MathInkSymbolPrototype CreatePrototype(string symbol, IReadOnlyList<MathInkStroke> strokes)
+    {
+        if (string.IsNullOrWhiteSpace(symbol) || strokes is null || strokes.Count == 0)
+            throw new ArgumentException("A labeled, nonempty symbol ink is required.");
+        var bounds = strokes.Select(stroke => stroke.Bounds).Aggregate(InkBounds.Empty, (left, right) => left.Union(right));
+        var cloud = NormalizeCloud(strokes);
+        var features = new double[cloud.Length * 4];
+        for (int index = 0; index < cloud.Length; index++)
+        {
+            features[index * 4] = cloud[index].X;
+            features[index * 4 + 1] = cloud[index].Y;
+            features[index * 4 + 2] = cloud[index].DirX;
+            features[index * 4 + 3] = cloud[index].DirY;
+        }
+        double closure = strokes.Count == 1 ? ComputeClosureRatio(strokes[0]) : 1;
+        return new(symbol, strokes.Count, features, bounds.Width / Math.Max(1, bounds.Height), closure, strokes.Count == 1);
+    }
 
     public static IReadOnlyList<(string Symbol, double Score)> Classify(IReadOnlyList<MathInkStroke> strokes)
+        => ClassifyLegacy(strokes);
+
+    public static IReadOnlyList<(string Symbol, double Score)> Classify(
+        IReadOnlyList<MathInkStroke> strokes,
+        IReadOnlyList<MathInkSymbolPrototype> prototypes)
+        => Classify(strokes, prototypes, 1.0);
+
+    public static IReadOnlyList<(string Symbol, double Score)> Classify(
+        IReadOnlyList<MathInkStroke> strokes,
+        IReadOnlyList<MathInkSymbolPrototype> prototypes,
+        double maximumLegacyConfidenceForPrototypes)
+    {
+        var ranked = ClassifyLegacy(strokes);
+        if (strokes.Count == 0 || prototypes is null || prototypes.Count == 0) return ranked;
+        if (ranked.Count > 0 && ranked[0].Score >= maximumLegacyConfidenceForPrototypes) return ranked;
+
+        var scores = ranked.ToDictionary(item => item.Symbol, item => item.Score, StringComparer.Ordinal);
+        void Vote(string symbol, double score)
+        {
+            if (!scores.TryGetValue(symbol, out double existing) || score > existing) scores[symbol] = score;
+        }
+
+        var bounds = strokes.Select(stroke => stroke.Bounds).Aggregate(InkBounds.Empty, (left, right) => left.Union(right));
+        double aspect = bounds.Width / Math.Max(1, bounds.Height);
+        double closure = strokes.Count == 1 ? ComputeClosureRatio(strokes[0]) : 1;
+        var variants = BuildStrokeOrderVariants(strokes);
+        foreach (var prototype in PreparedPrototypeCache.GetValue(prototypes, PreparePrototypes))
+        {
+            if (prototype.StrokeCount != strokes.Count || prototype.Points.Length != variants[0].Length) continue;
+
+            double bestDistance = double.PositiveInfinity;
+            foreach (var variant in variants)
+            {
+                double distance = CloudDistance(variant, prototype.Points);
+                if (distance < bestDistance) bestDistance = distance;
+            }
+            double aspectPenalty = Math.Abs(Math.Log((aspect + 0.15) / (prototype.PreferredAspect + 0.15)));
+            double closurePenalty = prototype.CheckClosure && strokes.Count == 1
+                ? 0.45 * Math.Abs(closure - prototype.ClosureRatio) : 0;
+            double score = Math.Exp(-1.45 * bestDistance - 0.32 * aspectPenalty - closurePenalty);
+            Vote(prototype.Symbol, Math.Clamp(score, 0.05, 0.96));
+        }
+
+        return Rank(scores);
+    }
+
+    public static IReadOnlyList<(string Symbol, double Score)> Classify(
+        IReadOnlyList<MathInkStroke> strokes,
+        MathInkLearnedSymbolModel model,
+        double maximumLegacyConfidence = 1.0,
+        double learnedModelWeight = 1.0)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        if (strokes is null || strokes.Count == 0 || model.ClassNames.Length == 0
+            || model.FeatureMeans.Length != SampleCount * 4 + 3
+            || model.FeatureScales.Length != model.FeatureMeans.Length
+            || model.ForestTrees.Length == 0
+                && (model.NetworkWeights.Length == 0 || model.NetworkWeights.Length != model.NetworkBiases.Length))
+            return Array.Empty<(string, double)>();
+        if (!double.IsFinite(learnedModelWeight) || learnedModelWeight is < 0 or > 1)
+            throw new ArgumentOutOfRangeException(nameof(learnedModelWeight));
+
+        var legacy = ClassifyLegacy(strokes);
+        if (legacy.Count > 0 && legacy[0].Score >= maximumLegacyConfidence)
+            return legacy;
+
+        var aggregate = new double[model.ClassNames.Length];
+        var variants = BuildStrokeOrderVariants(strokes);
+        foreach (FeaturePoint[] points in variants)
+        {
+            var features = CreateLearnedFeatures(strokes, points);
+            for (int index = 0; index < features.Length; index++)
+            {
+                double scale = model.FeatureScales[index];
+                features[index] = (features[index] - model.FeatureMeans[index])
+                    / (Math.Abs(scale) < 1e-8 ? 1 : scale);
+            }
+            if (model.ForestTrees.Length > 0)
+            {
+                foreach (var tree in model.ForestTrees)
+                {
+                    int node = 0;
+                    while (tree.ChildrenLeft[node] >= 0)
+                    {
+                        int feature = tree.Features[node];
+                        node = features[feature] <= tree.Thresholds[node]
+                            ? tree.ChildrenLeft[node] : tree.ChildrenRight[node];
+                    }
+                    for (int offset = tree.LeafOffsets[node]; offset < tree.LeafOffsets[node + 1]; offset++)
+                        aggregate[tree.LeafClasses[offset]] += tree.LeafScores[offset]
+                            / model.ForestTrees.Length / variants.Count;
+                }
+            }
+            else
+            {
+                double[] activations = features;
+                for (int layerIndex = 0; layerIndex < model.NetworkWeights.Length; layerIndex++)
+                {
+                    double[][] weights = model.NetworkWeights[layerIndex];
+                    double[] biases = model.NetworkBiases[layerIndex];
+                    if (weights.Length != activations.Length
+                        || weights.Any(row => row.Length != biases.Length))
+                        return Array.Empty<(string, double)>();
+
+                    var outputs = new double[biases.Length];
+                    for (int inputIndex = 0; inputIndex < weights.Length; inputIndex++)
+                    {
+                        double value = activations[inputIndex];
+                        double[] row = weights[inputIndex];
+                        for (int outputIndex = 0; outputIndex < row.Length; outputIndex++)
+                            outputs[outputIndex] += value * row[outputIndex];
+                    }
+                    for (int outputIndex = 0; outputIndex < outputs.Length; outputIndex++)
+                    {
+                        outputs[outputIndex] += biases[outputIndex];
+                        if (layerIndex + 1 < model.NetworkWeights.Length)
+                            outputs[outputIndex] = Math.Max(0, outputs[outputIndex]);
+                    }
+                    activations = outputs;
+                }
+                double maximum = activations.Max();
+                double denominator = 0;
+                for (int index = 0; index < activations.Length; index++)
+                {
+                    activations[index] = Math.Exp(activations[index] - maximum);
+                    denominator += activations[index];
+                }
+                for (int index = 0; index < aggregate.Length; index++)
+                    aggregate[index] += activations[index] / Math.Max(1e-12, denominator) / variants.Count;
+            }
+        }
+
+        if (learnedModelWeight >= 1 || legacy.Count == 0)
+            return model.ClassNames
+                .Select((symbol, index) => (Symbol: symbol, Score: aggregate[index]))
+                .OrderByDescending(item => item.Score)
+                .Take(8)
+                .ToArray();
+
+        double legacyTotal = legacy.Sum(item => Math.Max(0, item.Score));
+        var fusedScores = model.ClassNames
+            .Select((symbol, index) =>
+            {
+                double legacyScore = legacy.FirstOrDefault(item => item.Symbol == symbol).Score;
+                double legacyProbability = legacyTotal > 0 ? Math.Max(0, legacyScore) / legacyTotal : 0;
+                return (Symbol: symbol,
+                    Score: learnedModelWeight * aggregate[index] + (1 - learnedModelWeight) * legacyProbability);
+            }).ToDictionary(item => item.Symbol, item => item.Score, StringComparer.Ordinal);
+        foreach (var item in legacy)
+        {
+            if (fusedScores.ContainsKey(item.Symbol)) continue;
+            fusedScores[item.Symbol] = (1 - learnedModelWeight)
+                * (legacyTotal > 0 ? Math.Max(0, item.Score) / legacyTotal : 0);
+        }
+        return fusedScores
+            .OrderByDescending(item => item.Value)
+            .Take(8)
+            .Select(item => (item.Key, item.Value))
+            .ToArray();
+    }
+
+    private static double[] CreateLearnedFeatures(IReadOnlyList<MathInkStroke> strokes,
+        IReadOnlyList<FeaturePoint> points)
+    {
+        var bounds = strokes.Select(stroke => stroke.Bounds)
+            .Aggregate(InkBounds.Empty, (left, right) => left.Union(right));
+        double aspect = bounds.Width / Math.Max(1, bounds.Height);
+        double closure = strokes.Count == 1 ? ComputeClosureRatio(strokes[0]) : 1;
+        var features = new double[SampleCount * 4 + 3];
+        for (int index = 0; index < points.Count; index++)
+        {
+            features[index * 4] = points[index].X;
+            features[index * 4 + 1] = points[index].Y;
+            features[index * 4 + 2] = points[index].DirX;
+            features[index * 4 + 3] = points[index].DirY;
+        }
+        features[^3] = Math.Log(Math.Max(aspect, 1e-6));
+        features[^2] = Math.Log(1 + strokes.Count);
+        features[^1] = closure;
+        return features;
+    }
+
+    private static PreparedPrototype[] PreparePrototypes(IReadOnlyList<MathInkSymbolPrototype> prototypes)
+        => prototypes.Where(prototype => prototype.Features.Length >= 4 && prototype.Features.Length % 4 == 0)
+            .Select(prototype =>
+            {
+                var points = new FeaturePoint[prototype.Features.Length / 4];
+                for (int index = 0; index < points.Length; index++)
+                    points[index] = new(prototype.Features[index * 4], prototype.Features[index * 4 + 1],
+                        prototype.Features[index * 4 + 2], prototype.Features[index * 4 + 3]);
+                return new PreparedPrototype(prototype.Symbol, prototype.StrokeCount, points,
+                    prototype.PreferredAspect, prototype.ClosureRatio, prototype.CheckClosure);
+            }).ToArray();
+
+    private static IReadOnlyList<(string Symbol, double Score)> ClassifyLegacy(IReadOnlyList<MathInkStroke> strokes)
     {
         if (strokes.Count == 0) return Array.Empty<(string, double)>();
         var scores = new Dictionary<string, double>(StringComparer.Ordinal);
@@ -179,24 +436,38 @@ public static class MathSymbolClassifier
 
     private static List<FeaturePoint[]> BuildStrokeOrderVariants(IReadOnlyList<MathInkStroke> strokes)
     {
-        var result = new List<FeaturePoint[]>(4) { NormalizeCloud(strokes) };
+        var orders = new List<IReadOnlyList<MathInkStroke>> { strokes };
         if (strokes.Count == 1)
         {
-            var rev = new MathInkStroke(strokes[0].Id, strokes[0].Points.Reverse().ToArray());
-            result.Add(NormalizeCloud(new[] { rev }));
+            orders.Add(new[] { ReverseStroke(strokes[0]) });
         }
         else if (strokes.Count == 2)
         {
-            result.Add(NormalizeCloud(new[] { strokes[1], strokes[0] }));
+            orders.Add(new[] { strokes[1], strokes[0] });
         }
         else if (strokes.Count == 3)
         {
-            result.Add(NormalizeCloud(new[] { strokes[0], strokes[2], strokes[1] }));
-            result.Add(NormalizeCloud(new[] { strokes[1], strokes[0], strokes[2] }));
-            result.Add(NormalizeCloud(new[] { strokes[2], strokes[1], strokes[0] }));
+            orders.Add(new[] { strokes[0], strokes[2], strokes[1] });
+            orders.Add(new[] { strokes[1], strokes[0], strokes[2] });
+            orders.Add(new[] { strokes[2], strokes[1], strokes[0] });
+        }
+
+        var result = new List<FeaturePoint[]>(orders.Count * 4);
+        foreach (var order in orders)
+        {
+            result.Add(NormalizeCloud(order));
+            if (order.Count < 2) continue;
+            result.Add(NormalizeCloud(order.Select(ReverseStroke).ToArray()));
+            result.Add(NormalizeCloud(order.Select((stroke, index) => index % 2 == 0
+                ? ReverseStroke(stroke) : stroke).ToArray()));
+            result.Add(NormalizeCloud(order.Select((stroke, index) => index % 2 == 1
+                ? ReverseStroke(stroke) : stroke).ToArray()));
         }
         return result;
     }
+
+    private static MathInkStroke ReverseStroke(MathInkStroke stroke)
+        => new(stroke.Id, stroke.Points.Reverse().ToArray());
 
     private static double ComputeClosureRatio(MathInkStroke s)
     {
@@ -427,6 +698,7 @@ public static class MathSymbolClassifier
         int remaining = SampleCount;
         for (int i = 0; i < strokes.Count; i++)
         {
+            if (remaining <= 0) break;
             int count = i == strokes.Count - 1 ? remaining : Math.Max(2, (int)Math.Round(SampleCount * Math.Max(1e-3, strokes[i].PathLength) / totalLength));
             count = Math.Min(count, remaining);
             remaining -= count;

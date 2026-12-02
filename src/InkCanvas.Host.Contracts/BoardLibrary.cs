@@ -9,6 +9,11 @@ public interface IBoardLibraryHost
     IReadOnlyList<BoardFileType> BoardFileTypes => [BoardFileType.Native];
     void ConfigureWindow(Window window);
     Task<bool> OpenBoardAsync(string path);
+    async Task<(bool Opened, Guid? BoardDocumentId)> OpenBoardForAssistantAsync(string path, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        return (await OpenBoardAsync(path), null);
+    }
     Task<(int PageCount, byte[] Png)> PreviewBoardAsync(string path, int page, CancellationToken token) =>
         InkCanvas.Features.Board.BoardService.ReadPagePreviewAsync(path, page, token);
     IAiDocumentBridge DocumentAi => null;

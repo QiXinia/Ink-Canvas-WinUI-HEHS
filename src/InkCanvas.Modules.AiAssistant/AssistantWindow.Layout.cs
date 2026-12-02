@@ -13,21 +13,32 @@ public sealed partial class AssistantWindow
 {
     private void BuildLayout()
     {
-        _root.RowDefinitions.Add(new() { Height = GridLength.Auto });
-        _root.RowDefinitions.Add(new() { Height = new GridLength(1, GridUnitType.Star) });
-        _root.RowDefinitions.Add(new() { Height = GridLength.Auto });
+        _root.ColumnDefinitions.Add(_historyColumn);
+        _root.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
+        Grid.SetColumn(_chatPane, 1);
+        _root.Children.Add(_chatPane);
+        _chatPane.RowDefinitions.Add(new() { Height = GridLength.Auto });
+        _chatPane.RowDefinitions.Add(new() { Height = new GridLength(1, GridUnitType.Star) });
+        _chatPane.RowDefinitions.Add(new() { Height = GridLength.Auto });
         var header = new Grid { ColumnSpacing = 4 };
         header.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
         header.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         header.Children.Add(_chats); AutomationProperties.SetName(_chats, "对话历史");
+        var wideHeader = new Grid { ColumnSpacing = 8, Visibility = Visibility.Collapsed };
+        wideHeader.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        wideHeader.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
+        wideHeader.Children.Add(_historyToggle);
+        Grid.SetColumn(_chatTitle, 1);
+        wideHeader.Children.Add(_chatTitle);
+        _wideChatHeader = wideHeader;
+        header.Children.Add(wideHeader);
+        _historyToggle.Click += (_, _) => { _historyHidden = !_historyHidden; UpdateHistoryPane(); };
         _chats.SelectionChanged += (_, _) =>
         {
-            if (_binding || _chats.SelectedItem is not AssistantChat chat || ReferenceEquals(chat, _chat)) return;
-            ConversationChanging?.Invoke(); BindChat(chat); Changed?.Invoke();
+            if (_chats.SelectedItem is AssistantChat chat) SelectChat(chat);
         };
         var actions = new StackPanel { Orientation = Orientation.Horizontal };
-        var create = IconButton("新建对话", Symbol.Add);
-        create.Click += (_, _) => { ConversationChanging?.Invoke(); BindChat(_workspace.CreateChat()); Changed?.Invoke(); _input.Focus(FocusState.Programmatic); };
+        _compactCreate.Click += (_, _) => CreateChat();
         var more = IconButton("对话管理", Symbol.More);
         var menu = new MenuFlyout();
         var rename = new MenuFlyoutItem { Text = "重命名对话" };
@@ -44,11 +55,14 @@ public sealed partial class AssistantWindow
         delete.Click += async (_, _) =>
         {
             var chat = _chat;
+            var workspace = _workspace;
             var dialog = new ContentDialog { XamlRoot = _root.XamlRoot, Title = "删除对话", Content = "删除「" + chat.Title + "」及其附件记录？",
                 PrimaryButtonText = "删除", CloseButtonText = "取消", DefaultButton = ContentDialogButton.Close };
-            if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
-            ConversationChanging?.Invoke(); _workspace.Chats.Remove(chat);
-            BindChat(_workspace.Chats.LastOrDefault() ?? _workspace.CreateChat()); Changed?.Invoke();
+            if (await dialog.ShowAsync() != ContentDialogResult.Primary || !ReferenceEquals(workspace, _workspace)) return;
+            ConversationChanging?.Invoke();
+            if (!ReferenceEquals(workspace, _workspace)) return;
+            workspace.Chats.Remove(chat);
+            BindChat(workspace.Chats.LastOrDefault() ?? workspace.CreateChat()); Changed?.Invoke();
         };
         menu.Items.Add(rename); menu.Items.Add(delete); menu.Items.Add(new MenuFlyoutSeparator());
         MenuFlyoutItem Menu(string text, Action action)
@@ -58,7 +72,7 @@ public sealed partial class AssistantWindow
             menu.Items.Add(item);
             return item;
         }
-        Menu("停靠左侧", () => DockPanel(false)); Menu("停靠右侧", () => DockPanel(true)); Menu("收起侧栏", CollapseToEdge);
+        Menu("停靠左侧", () => DockPanel(false)); Menu("停靠右侧", () => DockPanel(true)); Menu("将助手收起到屏幕边缘", CollapseToEdge);
         var fullScreenItem = Menu("全屏 (F11)", ToggleFullScreen);
         menu.Opening += (_, _) => fullScreenItem.Text = IsFullScreen ? "退出全屏 (F11)" : "全屏 (F11)";
         more.Flyout = menu;
@@ -66,10 +80,10 @@ public sealed partial class AssistantWindow
         _exitFullScreen = IconButton("退出全屏 (Esc)", Symbol.BackToWindow);
         _exitFullScreen.Visibility = Visibility.Collapsed;
         _exitFullScreen.Click += (_, _) => ExitFullScreen();
-        actions.Children.Add(create); actions.Children.Add(_pinButton); actions.Children.Add(more); actions.Children.Add(_exitFullScreen);
-        Grid.SetColumn(actions, 1); header.Children.Add(actions); _root.Children.Add(header);
+        actions.Children.Add(_compactCreate); actions.Children.Add(_pinButton); actions.Children.Add(more); actions.Children.Add(_exitFullScreen);
+        Grid.SetColumn(actions, 1); header.Children.Add(actions); _chatPane.Children.Add(header);
         var body = new Grid(); body.Children.Add(_conversation); body.Children.Add(_empty);
-        AutomationProperties.SetName(_conversation, "助手对话"); Grid.SetRow(body, 1); _root.Children.Add(body);
+        AutomationProperties.SetName(_conversation, "助手对话"); Grid.SetRow(body, 1); _chatPane.Children.Add(body);
         var composer = new StackPanel { Spacing = 8 }; composer.Children.Add(_error);
         composer.Children.Add(new ScrollViewer { Content = _attachments, MaxHeight = 120, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
@@ -104,7 +118,7 @@ public sealed partial class AssistantWindow
                     Style="{StaticResource IcModuleCardStyle}" Padding="8" CornerRadius="12" />
             """);
         border.Child = input;
-        composer.Children.Add(border); composer.Children.Add(_modelPicker); Grid.SetRow(composer, 2); _root.Children.Add(composer);
+        composer.Children.Add(border); composer.Children.Add(_modelPicker); Grid.SetRow(composer, 2); _chatPane.Children.Add(composer);
         AutomationProperties.SetName(_input, "消息内容");
         _input.TextChanged += (_, _) => { if (_binding || _chat is null) return; _chat.Draft = _input.Text; Changed?.Invoke(); };
         _input.TextCompositionStarted += (_, _) => _composing = true;
@@ -126,6 +140,7 @@ public sealed partial class AssistantWindow
         };
         _root.KeyboardAccelerators.Add(fullScreen);
         _root.KeyboardAccelerators.Add(escape);
+        _root.SizeChanged += (_, args) => UpdateResponsiveLayout(args.NewSize.Width);
     }
 
     internal static TouchIconButton IconButton(string name, Symbol symbol)

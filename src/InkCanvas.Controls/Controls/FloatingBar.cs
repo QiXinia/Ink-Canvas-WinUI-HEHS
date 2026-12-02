@@ -310,7 +310,7 @@ public sealed class FloatingBar : UserControl
     {
         if (folded) ClosePanels();
         if (_foldButton is null) return;
-        ToolTipService.SetToolTip(_foldButton, folded ? "展开工具栏" : "收纳工具栏到屏幕侧边");
+        UpdateShortcutTooltip(_foldButton, folded ? "展开工具栏" : "收纳工具栏到屏幕侧边", ShortcutAction.Fold);
         LayoutChanged?.Invoke();
     }
 
@@ -449,14 +449,14 @@ public sealed class FloatingBar : UserControl
         _gestureLabels.Clear();
 
         // ---- primary row, WPF StackPanelFloatingBar order ----
-        _cursorButton = AddPrimary(Glyphs.Cursor, "鼠标", "鼠标模式（点击穿透到下方程序）— 快捷键 Alt+Q", () =>
+        _cursorButton = AddPrimary(Glyphs.Cursor, "鼠标", "鼠标模式（点击穿透到下方程序）", () =>
         {
             if (!ClickThroughActive) Shell?.ToggleClickThrough();
             RefreshSelection();
         });
         _cursorButton.Margin = new Thickness(-PartGap, 0, -PartGap, 0);
 
-        _penButton = AddPrimary(Glyphs.PenWpf, "批注", "批注（选中后再次点击打开选项）— 快捷键 Alt+D", () =>
+        _penButton = AddPrimary(Glyphs.PenWpf, "批注", "批注（选中后再次点击打开选项）", () =>
         {
             bool active = !ClickThroughActive && Controller?.Tool == InkTool.Pen;
             SetTool(InkTool.Pen);
@@ -470,7 +470,7 @@ public sealed class FloatingBar : UserControl
             if (active) Shell?.OpenPenPalette(true);
         });
         _highlighterButton.IconFont = IconFontStyle.Family;
-        _clearButton = AddPrimary(_primary, Glyphs.Delete, "清空", "单击清屏，长按仅清除手写墨迹 · Ctrl+E", () =>
+        _clearButton = AddPrimary(_primary, Glyphs.Delete, "清空", "单击清屏，长按仅清除手写墨迹", () =>
         {
             if (Shell?.ClearCanvas() != true) Controller?.Clear();
         }, () =>
@@ -481,7 +481,7 @@ public sealed class FloatingBar : UserControl
         _aiButton = AddPrimary(Glyphs.Ai, "AI 助手", "打开通用 AI 助手", () => Shell?.OpenAiAssistant());
         _aiButton.Visibility = Shell?.AiAssistantAvailable == true ? Visibility.Visible : Visibility.Collapsed;
         _primary.Children.Add(_canvasControls);
-        _eraserButton = AddPrimary(_canvasControls, Glyphs.Eraser, "橡皮", "橡皮（选中后再次点击打开选项）— 快捷键 Alt+E", () =>
+        _eraserButton = AddPrimary(_canvasControls, Glyphs.Eraser, "橡皮", "橡皮（选中后再次点击打开选项）", () =>
         {
             bool active = !ClickThroughActive && Controller?.Tool == InkTool.Eraser;
             SetTool(InkTool.Eraser);
@@ -489,7 +489,7 @@ public sealed class FloatingBar : UserControl
             _eraserOpen = !_eraserOpen;
             PanelRequested?.Invoke(BarPanelKind.Eraser, _eraserOpen);
         });
-        _selectButton = AddPrimary(_canvasControls, Glyphs.SelectWpf, "选择", "选择（选中后再次点击全选并打开选项）— 快捷键 Alt+S", () =>
+        _selectButton = AddPrimary(_canvasControls, Glyphs.SelectWpf, "选择", "选择（选中后再次点击全选并打开选项）", () =>
         {
             bool active = !ClickThroughActive && Controller?.Tool == InkTool.Select;
             SetTool(InkTool.Select);
@@ -504,8 +504,8 @@ public sealed class FloatingBar : UserControl
             SetTool(InkTool.Shape);
             if (active) Shell?.OpenShapePicker();
         });
-        _undoButton = AddPrimary(_canvasControls, Glyphs.Undo, "撤销", "撤销 — 快捷键 Ctrl+Z", () => { if (Controller?.History.CanUndo == true) Controller.Undo(); });
-        _redoButton = AddPrimary(_canvasControls, Glyphs.Redo, "重做", "重做 — 快捷键 Ctrl+Y", () => { if (Controller?.History.CanRedo == true) Controller.Redo(); });
+        _undoButton = AddPrimary(_canvasControls, Glyphs.Undo, "撤销", "撤销", () => { if (Controller?.History.CanUndo == true) Controller.Undo(); });
+        _redoButton = AddPrimary(_canvasControls, Glyphs.Redo, "重做", "重做", () => { if (Controller?.History.CanRedo == true) Controller.Redo(); });
         _clearMouseButton = AddComposite(_canvasControls, Glyphs.Cursor, Glyphs.Delete, 12 * S, "清并鼠", "清空并进入鼠标模式", () =>
         {
             ClearOrDeleteSelection();
@@ -516,10 +516,11 @@ public sealed class FloatingBar : UserControl
         _hideControlButton = AddPrimary(Glyphs.HideControl, "隐藏控制", "收起/展开主工具栏", ToggleMainCollapsed);
         _lrSwitchButton = AddPrimary(Glyphs.LRSwitch, "左右切换", "将工具栏移动到当前屏幕的另一侧", () => SwitchSideRequested?.Invoke());
 
-        _boardButton = AddPrimary(Glyphs.BoardWpf, "画板", "画板 — 快捷键 Alt+B", () => Shell?.ToggleBoard());
+        _boardButton = AddPrimary(Glyphs.BoardWpf, "画板", "画板", () => Shell?.ToggleBoard());
         _toolsButton = AddPrimary(Glyphs.Tools, "工具", "更多设置", ToggleOverflow);
-        _foldButton = AddPrimary(Glyphs.FoldWpf, "隐藏", "收纳工具栏到屏幕侧边 — 快捷键 Alt+V", () => Shell?.ToggleFold());
+        _foldButton = AddPrimary(Glyphs.FoldWpf, "隐藏", "收纳工具栏到屏幕侧边", () => Shell?.ToggleFold());
         _foldButton.Margin = new Thickness(-PartGap, 0, -PartGap, 0);
+        RefreshShortcutTooltips();
 
         // ---- 手势 box (part of the bar row, WPF EnableTwoFingerGestureBorder) ----
         _gestureButton = new TouchIconButton { Glyph = Glyphs.Gesture, Label = "手势" };
@@ -1086,6 +1087,25 @@ public sealed class FloatingBar : UserControl
         SyncGestureSwitches();
         RefreshSelection();
         LayoutChanged?.Invoke();
+    }
+
+    public void RefreshShortcutTooltips()
+    {
+        UpdateShortcutTooltip(_cursorButton, "鼠标模式（点击穿透到下方程序）", ShortcutAction.Mouse);
+        UpdateShortcutTooltip(_penButton, "批注（选中后再次点击打开选项）", ShortcutAction.Annotate);
+        UpdateShortcutTooltip(_clearButton, "单击清屏，长按仅清除手写墨迹", ShortcutAction.Clear);
+        UpdateShortcutTooltip(_eraserButton, "橡皮（选中后再次点击打开选项）", ShortcutAction.Eraser);
+        UpdateShortcutTooltip(_selectButton, "选择（选中后再次点击全选并打开选项）", ShortcutAction.Select);
+        UpdateShortcutTooltip(_undoButton, "撤销", ShortcutAction.Undo);
+        UpdateShortcutTooltip(_redoButton, "重做", ShortcutAction.Redo);
+        UpdateShortcutTooltip(_boardButton, "画板", ShortcutAction.Board);
+        UpdateShortcutTooltip(_foldButton, "展开或收纳工具栏", ShortcutAction.Fold);
+        UpdateShortcutTooltip(_pptExitBorder, "退出放映", ShortcutAction.ExitPresentation);
+    }
+
+    private void UpdateShortcutTooltip(DependencyObject control, string text, ShortcutAction action)
+    {
+        if (control is not null) ToolTipService.SetToolTip(control, $"{text} · {Cfg.Shortcuts.Get(action)}");
     }
 
     private void ApplyThemeBrushes()

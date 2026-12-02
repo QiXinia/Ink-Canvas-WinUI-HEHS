@@ -8,21 +8,37 @@ public sealed partial class BoardService
 {
     public IAsyncEnumerable<(byte[] Png, float Width, float Height)> CaptureVisualPages(bool entireBoard, CancellationToken token = default)
     {
-        var pages = CapturePages(entireBoard ? Enumerable.Range(0, PageCount) : [CurrentIndex]);
-        if (entireBoard && SideBoard is { HasContent: true } side)
-            pages.AddRange(side.CapturePages(Enumerable.Range(0, side.PageCount)));
+        // Previously installed PDF modules use this bitmap export API.
+        var pages = CaptureDocumentPages(entireBoard, token);
         return RenderAsync(token);
 
         async IAsyncEnumerable<(byte[] Png, float Width, float Height)> RenderAsync([EnumeratorCancellation] CancellationToken cancellation)
         {
-            foreach (var page in pages)
+            foreach (var (board, area) in pages)
             {
                 cancellation.ThrowIfCancellationRequested();
+                yield return await BoardPreview.RenderDocumentPageAsync(board, area, cancellation).ConfigureAwait(false);
+            }
+        }
+    }
+
+    public IEnumerable<(BoardService Board, Core.Ink.Rect Area)> CaptureDocumentPages(bool entireBoard, CancellationToken token = default)
+    {
+        var pages = CapturePages(entireBoard ? Enumerable.Range(0, PageCount) : [CurrentIndex]);
+        if (entireBoard && SideBoard is { HasContent: true } side)
+            pages.AddRange(side.CapturePages(Enumerable.Range(0, side.PageCount)));
+        return Snapshots();
+
+        IEnumerable<(BoardService Board, Core.Ink.Rect Area)> Snapshots()
+        {
+            foreach (var page in pages)
+            {
+                token.ThrowIfCancellationRequested();
                 var snapshot = new BoardService();
                 try
                 {
                     snapshot.ReplacePage(0, page);
-                    yield return await BoardPreview.RenderDocumentPageAsync(snapshot, page.Viewport, cancellation).ConfigureAwait(false);
+                    yield return (snapshot, BoardPreview.DocumentPageBounds(snapshot.GetPageInfo(0), page.Viewport));
                 }
                 finally { snapshot.Current.Dispose(); }
             }

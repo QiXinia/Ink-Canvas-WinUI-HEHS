@@ -1,4 +1,5 @@
 using InkCanvas.App.Services;
+using InkCanvas.Controls.Lifecycle;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 
@@ -40,8 +41,8 @@ public sealed class YesOrNoWindow : Window
                 var window = new YesOrNoWindow(string.IsNullOrWhiteSpace(title) ? "请确认 — Ink Canvas" : title,
                     text, () => completion.TrySetResult(true), null, theme);
                 window.Closed += (_, _) => completion.TrySetResult(false);
-                window.Activate();
                 if (owner?.AppWindow.IsVisible == true) WindowChrome.CenterOnOwner(window, owner);
+                WindowActivation.Show(window);
                 WindowChrome.EnsureAbove(window);
             }
             catch (Exception error) { completion.TrySetException(error); }

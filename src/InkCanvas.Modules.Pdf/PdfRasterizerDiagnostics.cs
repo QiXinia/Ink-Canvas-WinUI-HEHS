@@ -2,13 +2,14 @@ using System.Buffers.Binary;
 using System.Numerics;
 using System.Runtime.InteropServices.WindowsRuntime;
 using System.Text.Json;
+using InkCanvas.Core.Ink;
 using InkCanvas.Host.Contracts;
 using InkCanvas.Pdf;
 using Microsoft.Graphics.Canvas;
 using PdfSharp.Drawing;
 using PdfSharp.Pdf;
-using Windows.Foundation;
 using Windows.Storage.Streams;
+using Rect = Windows.Foundation.Rect;
 
 namespace InkCanvas.Modules.Pdf;
 
@@ -122,12 +123,29 @@ public static class PdfRasterizerDiagnostics
                 catch (OperationCanceledException) { canceledObserved = true; }
                 Check("canceled open releases input file", canceledObserved);
             }
-            var windowRenderer = await PdfRasterizer.OpenAsync(file, CancellationToken.None);
-            var windowFile = await PdfAnnotationFile.OpenAsync(path);
+            string annotated = Path.Combine(directory, "lifetime-ink.pdf");
+            var ink = new InkStroke(new() { TaperKind = TaperKind.None });
+            ink.AddPoint(70, 90);
+            ink.AddPoint(110, 130);
+            ink.Complete();
+            await file.SaveAsync(annotated, new Dictionary<int, IReadOnlyList<InkStroke>> { [0] = [ink], [3] = [ink.Clone(preserveId: false)] });
+            using var windowFile = await PdfAnnotationFile.OpenAsync(annotated);
+            var stored = windowFile.GetInk(0).Single();
+            var windowRenderer = await PdfRasterizer.OpenAsync(windowFile, CancellationToken.None);
             var window = new PdfWindow(host, windowFile, windowRenderer, () => Task.CompletedTask, () => Task.CompletedTask);
             host.Attach(window); window.Activate();
+            var controller = window.Controller;
+            Check("opening a PDF page reuses the decoded stroke", ReferenceEquals(controller.Document.Strokes.Single(), stored)
+                && windowFile.GetInk(0).Count == 0 && windowFile.GetInk(3).Count == 1);
+            Check("saving keeps ink on pages that have not been visited", await window.SaveAsync());
+            using (var reopened = await PdfAnnotationFile.OpenAsync(annotated))
+                Check("saved PDF has both visited and unvisited page ink", reopened.GetInk(0).Count == 1 && reopened.GetInk(3).Count == 1);
             await Task.Delay(80);
             Check("window closes with pending page rendering", await window.CloseAsync());
+            Check("closing a PDF releases edited and unvisited page ink", window.Controller is null
+                && controller.Document.Count == 0 && !windowFile.InkPages.Any());
+            controller.Document.Add(stored.Clone());
+            Check("a detached page controller cannot dirty a closed PDF window", !window.IsDirty);
             await MeasureComplexOpenAsync(host, directory, Check);
         }
         catch (Exception exception) { Check("native PDF lifetime exception", false, exception.ToString()); }

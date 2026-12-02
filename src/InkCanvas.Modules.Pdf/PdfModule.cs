@@ -1,5 +1,6 @@
 using InkCanvas.Extensibility;
 using System.Numerics;
+using InkCanvas.Controls.Lifecycle;
 using InkCanvas.Core.Ink;
 using InkCanvas.Features.Board;
 using InkCanvas.Host.Contracts;
@@ -76,7 +77,7 @@ internal sealed partial class PdfWorkspaceService(IDocumentWorkspaceHost host) :
             if (_window is { } current && Path.GetFullPath(path).Equals(current.FilePath, StringComparison.OrdinalIgnoreCase))
             {
                 if (!await host.CloseActiveBoardAsync() || !ReferenceEquals(_window, current)) return false;
-                current.Activate();
+                WindowActivation.Show(current);
                 return true;
             }
             await BeginOperationAsync("正在打开 PDF…");
@@ -102,7 +103,7 @@ internal sealed partial class PdfWorkspaceService(IDocumentWorkspaceHost host) :
             _window = window;
             window.Closed += (_, _) => { if (ReferenceEquals(_window, window)) _window = null; };
             window.EndOperation();
-            window.Activate();
+            WindowActivation.Show(window);
             window.ReadingProgressChanged += OnReadingProgressChanged;
             window.Closed += (_, _) =>
             {

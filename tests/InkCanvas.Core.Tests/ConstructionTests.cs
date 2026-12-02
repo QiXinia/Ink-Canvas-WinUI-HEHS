@@ -4,11 +4,248 @@ using System.IO.Compression;
 using Windows.Graphics.Imaging;
 using Windows.Storage.Streams;
 using Xunit;
+using Entity = AngouriMath.Entity;
 
 namespace InkCanvas.Core.Tests;
 
 public sealed class ConstructionTests
 {
+    [Fact]
+    public void PolygonOperationsFollowEditsAndClipConcavePaths()
+    {
+        var document = new ConstructionDocument();
+        document.Execute("A=(0,0);B=(4,0);p=Polygon(A,B,(4,4),(0,4));q=Polygon((2,-1),(5,-1),(5,2),(2,2));"
+            + "i=Area(IntersectPath(p,q));u=Area(Union(p,q));d=Area(Difference(p,q));"
+            + "c=Polygon((0,0),(6,0),(6,5),(4,5),(4,2),(2,2),(2,5),(0,5));"
+            + "g=Line((-1,3),(7,3));s=IntersectPath(g,c);"
+            + "t=IntersectPath(Segment((1,3),(5,3)),c);"
+            + "h=IntersectPath(Plane((0,3,0),Vector((0,1,0))),c);"
+            + "r=Polygon((0,0,0),(0,0,2),4,Vector((1,0,0)));a=Area(r)");
+        var kernel = new ConstructionKernel();
+        var before = kernel.Evaluate(document.State).Values;
+        Assert.Equal(4, before["i"].Number, 7);
+        Assert.Equal(21, before["u"].Number, 7);
+        Assert.Equal(12, before["d"].Number, 7);
+        Assert.Equal(new[] { 2d, 2d }, before["s"].Items.Select(segment => segment.Direction.Length));
+        Assert.Equal(new[] { 1d, 1d }, before["t"].Items.Select(segment => segment.Direction.Length));
+        Assert.Equal(new[] { 2d, 2d }, before["h"].Items.Select(segment => segment.Direction.Length));
+        Assert.Equal(4, before["a"].Number, 7);
+        Assert.All(before["r"].Points, point => Assert.Equal(0, point.X, 7));
+
+        document.Execute("B=(3,0)");
+        var after = kernel.Evaluate(document.State).Values;
+        Assert.True(after["i"].Defined);
+        Assert.Equal(2.5, after["i"].Number, 7);
+    }
+
+    [Fact]
+    public void PointGraphsIgnoreDuplicatesAndKeepSeparateEdges()
+    {
+        var result = Evaluate("L={(0,0),(4,0),(4,3),(0,3),(2,1),(0,0)};h=ConvexHull(L);"
+            + "m=MinimumSpanningTree(L);l=ConvexHull({(0,0),(1,0),(2,0)});p=PolyLine({(0,0),(1,0),(1,1)})");
+        var hull = Assert.Single(result.Values["h"].Paths);
+        Assert.Equal(5, hull.Length);
+        Assert.Equal(hull[0], hull[^1]);
+        Assert.DoesNotContain(new GeoVector(2, 1), hull);
+        var edges = result.Values["m"].Paths;
+        Assert.Equal(4, edges.Count);
+        Assert.Equal(2 * Math.Sqrt(5) + 2 * Math.Sqrt(8), edges.Sum(edge => (edge[1] - edge[0]).Length), 8);
+        Assert.Equal(2, Assert.Single(result.Values["l"].Paths).Distinct().Count());
+        Assert.Equal(3, Assert.Single(result.Values["p"].Paths).Length);
+    }
+
+    [Fact]
+    public void ShortestDistanceUsesLengthOrEdgeCountAndKeepsDecimalVerticesConnected()
+    {
+        var values = Evaluate("A=(0.1,0);B=(0.3,0);C=(0.7,0);D=(1,0);E=(0.5,5);"
+            + "L={Segment(A,B),Segment(B,C),Segment(C,D),Segment(A,E),Segment(E,D)};"
+            + "w=ShortestDistance(L,A,D,true);u=ShortestDistance(L,A,D,false);"
+            + "i=Intersection({1,2,2,3},{2,3,4});n=Normalize({(2,4),(4,3),(6,2)})").Values;
+        Assert.Equal(.9, values["w"].Number, 10);
+        Assert.Equal(4, Assert.Single(values["w"].Paths).Length);
+        Assert.Equal(2, values["u"].Number);
+        Assert.Equal(new GeoVector(.5, 5), Assert.Single(values["u"].Paths)[1]);
+        Assert.Equal(new[] { 2d, 3d }, values["i"].Items.Select(value => value.Number));
+        Assert.Equal(new GeoVector(.5, .5), values["n"].Items[1].Origin);
+    }
+
+    [Fact]
+    public void PointDiagramsKeepAllSitesAndClipUnboundedVoronoiEdges()
+    {
+        var document = new ConstructionDocument();
+        document.Execute("L={(0,0),(4,0),(4,4),(0,4),(2,2)};d=DelaunayTriangulation(L);"
+            + "v=Voronoi(L);l=Voronoi({(0,0),(2,0),(4,0)});t=TravelingSalesman(L);"
+            + "skinny=DelaunayTriangulation({(0,0),(1,0),(2,0.00000001)})");
+        var kernel = new ConstructionKernel();
+        var before = kernel.Evaluate(document.State).Values;
+        Assert.Equal(8, before["d"].Paths.Count);
+        Assert.Equal(3, before["skinny"].Paths.Count);
+        Assert.Equal(8, before["v"].Paths.Count);
+        Assert.Equal(2, before["l"].Paths.Count);
+        Assert.All(before["l"].Paths, ray =>
+        {
+            Assert.Equal(ray[0].X, ray[1].X, 10);
+            Assert.Equal(new[] { -7.5, 7.5 }, ray.Select(point => point.Y).Order());
+        });
+        var tour = Assert.Single(before["t"].Paths);
+        Assert.Equal(5, tour.Distinct().Count());
+        Assert.Equal(tour[0], tour[^1]);
+        Assert.Equal(12 + 2 * Math.Sqrt(8), tour.Zip(tour.Skip(1)).Sum(edge => (edge.First - edge.Second).Length), 8);
+
+        document.SetView(document.State with { YMin = -15, YMax = 15 });
+        var after = kernel.Evaluate(document.State).Values;
+        Assert.Same(before["d"], after["d"]);
+        Assert.Contains(after["v"].Paths.SelectMany(path => path), point => Math.Abs(point.Y) == 15);
+    }
+
+    [Fact]
+    public void MatrixCommandsPreserveExactPolynomialsAndReturnStructuredDecompositions()
+    {
+        var values = Evaluate("M={{0,1},{2,3}};f=CharacteristicPolynomial(M);"
+            + "g=MinimalPolynomial({{2,0},{0,2}});h=MinimalPolynomial({{2,1},{0,2}});"
+            + "e=Eigenvalues({{0,-1},{1,0}});lu=LUDecomposition(M);"
+            + "qr=QRDecomposition({{1,2},{3,4},{5,6}});w=SVD({{3,0,0},{0,2,0}})").Values;
+        foreach (var label in new[] { "f", "g", "h", "e", "lu", "qr", "w" })
+            Assert.True(values[label].Defined, label + " " + values[label].Error);
+        double ValueAt(string label, double x) => ComputerAlgebra.Real(ComputerAlgebra.Parse(values[label].Expression).Substitute("x", x));
+        Assert.Equal(-4, ValueAt("f", 1), 10);
+        Assert.Equal(-1, ValueAt("g", 1), 10);
+        Assert.Equal(1, ValueAt("h", 1), 10);
+        Assert.Equal(2, values["e"].Items.Count);
+        Assert.All(values["e"].Items, value => Assert.Equal(GeometryKind.Complex, value.Kind));
+        double Cell(string name, int part, int row, int column) => values[name].Items[part].Items[row].Items[column].Number;
+        Assert.Equal(3, values["lu"].Items.Count);
+        Assert.Equal(1, Cell("lu", 0, 0, 1));
+        Assert.Equal(2, Cell("lu", 2, 0, 0));
+        Assert.Equal(2, values["qr"].Items.Count);
+        Assert.Equal(3, values["w"].Items.Count);
+        Assert.Equal(3, Cell("w", 1, 0, 0), 10);
+        Assert.Equal(2, Cell("w", 1, 1, 1), 10);
+    }
+
+    [Fact]
+    public void GroebnerCommandsEliminateVariablesAndFindInconsistentSystems()
+    {
+        var output = Assert.IsType<AngouriMath.Entity.Set.FiniteSet>(
+            ComputerAlgebra.Evaluate("GroebnerLex({x^3-y-2,x^2+y+1},{x,y})"));
+        Assert.Equal(2, output.Elements.Count());
+        Assert.Contains(output.Elements, member => !member.Vars.Any(variable => variable.ToString() == "x")
+            && (member - ComputerAlgebra.Parse("y^3+4*y^2+7*y+5")).Expand().Simplify().ToString() == "0");
+        var graded = Assert.IsType<AngouriMath.Entity.Set.FiniteSet>(
+            ComputerAlgebra.Evaluate("GroebnerDegRevLex({x^3-y-2,x^2+y+1})"));
+        Assert.Equal(3, graded.Elements.Count());
+        var inconsistent = Assert.IsType<AngouriMath.Entity.Set.FiniteSet>(
+            ComputerAlgebra.Evaluate("GroebnerLexDeg({x+y=1,x+y=2})"));
+        Assert.Equal("1", Assert.Single(inconsistent.Elements).ToString());
+    }
+
+    [Fact]
+    public void LocusEquationEliminatesTheParameterAndIntersectionCoordinates()
+    {
+        var result = Evaluate("l=Line((0,0),(1,0));P=PointOnObject(l,0.5);"
+            + "c=Circle((0,0),2);g=Perpendicular(P,l);Q=Intersect(g,c,1);"
+            + "T=LocusEquation(Q,P);truth=Prove(IsOnPath(Q,c))").Values;
+        Assert.Equal(1, result["truth"].Number);
+        Assert.NotEmpty(result["T"].Paths);
+        Assert.All(result["T"].Paths.SelectMany(path => path), point =>
+            Assert.InRange(Math.Abs(point.Dot(point) - 4), 0, .05));
+    }
+
+    [Fact]
+    public void CalculusDrawingCommandsReturnUsableValuesAndVisuals()
+    {
+        var values = Evaluate("f(x)=x^2;u=UpperSum(f,-2,4,6);l=LowerSum(f,-2,4,6);"
+            + "r=RectangleSum(f,0,2,2,1);t=TrapezoidalSum(f,0,2,2);n=u+l;"
+            + "s=Spline({(0,0),(1,2),(3,0)},3,abs(x)+0*y);d=ImplicitDerivative(x+2*y=0)").Values;
+        Assert.Equal(35, values["u"].Number, 10);
+        Assert.Equal(15, values["l"].Number, 10);
+        Assert.Equal(5, values["r"].Number, 10);
+        Assert.Equal(3, values["t"].Number, 10);
+        Assert.Equal(50, values["n"].Number, 10);
+        Assert.Equal(6, values["u"].Paths.Count);
+        Assert.NotEmpty(values["t"].Faces);
+        Assert.Contains(new GeoVector(1, 2), Assert.Single(values["s"].Paths));
+        Assert.Equal(-.5, values["d"].Number, 10);
+    }
+
+    [Fact]
+    public void DropDownSelectionAndRanksWorkWithDuplicateValues()
+    {
+        var document = new ConstructionDocument();
+        document.Execute("L={4,1,2,3,4,2};k=5;choice=Dropdown(L,k);"
+            + "i=SelectedIndex(choice);e=SelectedElement(choice);o=OrdinalRank(L);r=TiedRank(L);bins=Classes({1,3,5,7,8,9,10},3)");
+        var kernel = new ConstructionKernel();
+        var first = kernel.Evaluate(document.State).Values;
+        Assert.Equal(5, first["i"].Number);
+        Assert.Equal(4, first["e"].Number);
+        Assert.Equal(new[] { 5d, 1, 2, 4, 6, 3 }, first["o"].Items.Select(value => value.Number));
+        Assert.Equal(new[] { 5.5, 1, 2.5, 4, 5.5, 2.5 }, first["r"].Items.Select(value => value.Number));
+        Assert.Equal(new[] { 1d, 4, 7, 10 }, first["bins"].Items.Select(value => value.Number));
+        document.RunScript("js: ggbApplet.setValue('choice',6);");
+        var second = kernel.Evaluate(document.State).Values;
+        Assert.Equal(6, second["i"].Number);
+        Assert.Equal(2, second["e"].Number);
+        Assert.Equal("", second["e"].ControlKind);
+    }
+
+    [Fact]
+    public void MatrixShearAndTriangleConstructionsRetainTheirGeometry()
+    {
+        var values = Evaluate("M={{1,1,0},{0,1,1},{1,0,1}};p=ApplyMatrix(M,(2,1));q=ApplyMatrix(M,(2,1,0));"
+            + "c=Circle((0,0),1);e=ApplyMatrix({{2,0},{0,1}},c);"
+            + "poly=Polygon((0,0),(4,0),(0,3));s=Shear(poly,xAxis,2);"
+            + "a=TriangleCenter((0,0),(4,0),(0,3),4);b=Trilinear((0,0),(4,0),(0,3),1,1,1);v=Area(s)").Values;
+        Assert.Equal(new GeoVector(1, 2d / 3), values["p"].Origin);
+        Assert.Equal(new GeoVector(3, 1, 2), values["q"].Origin);
+        Assert.Equal(GeometryKind.Conic, values["e"].Kind);
+        Assert.Equal(2, values["e"].Radius, 10);
+        Assert.Equal(1, values["e"].Number, 10);
+        Assert.Equal(6, values["v"].Number, 10);
+        Assert.Equal(default, values["a"].Origin);
+        Assert.Equal(new GeoVector(1, 1), values["b"].Origin);
+    }
+
+    [Fact]
+    public void RecurrenceAndStretchFollowGeometryAndSeriesInputs()
+    {
+        var document = new ConstructionDocument();
+        document.Execute("""
+            A=(0,0); B=(8,0); f(x)=x^2; n=3; C=IterationList(Midpoint(A,Q),Q,{B},n)
+            r=IterationList(u+v,u,v,{1,1},5); a=Iteration(f,3,2)
+            b=Stretch((2,3),xAxis,2); v=Vector((1,0),(4,0)); D=Stretch(B,v)
+            curve=TriangleCurve(A,B,(1,3),A-B=0); list=RootList({-1,0,2})
+            text=ReplaceAll("3cos(t)","cos","sin"); pieces=Split("3cos(t)cos(2y)",{"cos"}); df=DataFunction({0,1,3},{0,2,2}); step=StepGraph({(1,1),(3,2),(4,5)},true)
+            """);
+        var kernel = new ConstructionKernel();
+        var values = kernel.Evaluate(document.State).Values;
+        Assert.Equal(new[] { 8d, 4d, 2d, 1d }, values["C"].Items.Select(item => item.Origin.X));
+        Assert.Equal(new[] { 1d, 1d, 2d, 3d, 5d, 8d }, values["r"].Items.Select(item => item.Number));
+        Assert.Equal(81, values["a"].Number);
+        Assert.Equal(new GeoVector(2, 6), values["b"].Origin);
+        Assert.Equal(new GeoVector(22, 0), values["D"].Origin);
+        Assert.True(values["curve"].Defined, values["curve"].Error);
+        Assert.NotEmpty(values["curve"].Paths);
+        Assert.Equal(new[] { -1d, 0d, 2d }, values["list"].Items.Select(item => item.Origin.X));
+        Assert.Equal("3sin(t)", values["text"].Display);
+        Assert.Equal(new[] { "3", "(t)", "(2y)" }, values["pieces"].Items.Select(item => item.Display));
+        Assert.Equal(1, ConstructionKernel.FunctionValues(document.State, new ConstructionEvaluation(values, 0, TimeSpan.Zero), "df", [0.5])[0], 10);
+        Assert.True(values["step"].Paths.Sum(path => path.Length) >= 5);
+        document.Execute("B=(16,0)");
+        Assert.Equal(2, kernel.Evaluate(document.State).Values["C"].Items[^1].Origin.X);
+    }
+
+    [Fact]
+    public void CurvatureToolsAcceptGeoGebraPointFirstSyntax()
+    {
+        var result = Evaluate("f(x)=x^2;v=CurvatureVector((0,0),f);"
+            + "g=Curve(cos(t),sin(2*t),t,0,pi);c=Curvature((0,0),g);"
+            + "e=Conic({1,1,1,2,2,3});r=OsculatingCircle((-1,0),e)").Values;
+        Assert.Equal(new GeoVector(0, 2), result["v"].Direction);
+        Assert.Equal(0, result["c"].Number, 7);
+        Assert.Equal(.5, result["r"].Radius, 10);
+        Assert.Equal(new GeoVector(-1, -.5), result["r"].Origin);
+    }
+
     [Fact]
     public void DrawingCommandsFollowTheirSourceObjects()
     {
@@ -160,7 +397,8 @@ public sealed class ConstructionTests
     {
         var result = Evaluate($"A=(0,0);B=(4,0);c=Circle(A,3);g={second};P=Intersect(c,g,1);"
             + $"proof=ProveDetails({predicate});unknown=Prove(AreEqual(P,A))");
-        Assert.True(result.Values["proof"].Kind == GeometryKind.Boolean, result.Values["proof"].Display);
+        Assert.Equal(GeometryKind.List, result.Values["proof"].Kind);
+        Assert.Equal(GeometryKind.Boolean, result.Values["proof"].Items[0].Kind);
         Assert.Equal(1, result.Values["proof"].Number);
         Assert.Contains("构造约束证明", result.Values["proof"].Display);
         Assert.Contains("交点存在条件", result.Values["proof"].Display);
@@ -700,6 +938,645 @@ public sealed class ConstructionTests
         Assert.Equal(41, kernel.Evaluate(document.State).Values["n"].Number);
     }
 
+    [Fact]
+    public void SpreadsheetEditsShareAnUndoTransactionAndKeepAbsoluteReferences()
+    {
+        var document = new ConstructionDocument();
+        document.Execute("total=Sum(A1:B2)");
+        var kernel = new ConstructionKernel();
+        Assert.Equal("$A3+D$2+$A$1+\"B3\"", SpreadsheetCell.ShiftReferences("$A1+B$2+$A$1+\"B3\"", 2, 2));
+        document.SetSpreadsheetCells(new Dictionary<SpreadsheetCell, string>
+        {
+            [new(1, 1)] = "2",
+            [new(1, 2)] = "=$A$1+1",
+            [new(2, 2)] = "A2*2",
+        });
+        Assert.Equal(11, kernel.Evaluate(document.State).Values["total"].Number);
+        document.Undo();
+        Assert.Single(document.State.Objects);
+        document.Redo();
+        document.SetSpreadsheetCells(new Dictionary<SpreadsheetCell, string> { [new(2, 2)] = "" });
+        Assert.Equal(5, kernel.Evaluate(document.State).Values["total"].Number);
+    }
+
+    [Fact]
+    public void ProbabilityAndInferenceCommandsMatchDocumentedOverloads()
+    {
+        var values = Evaluate("""
+            normalP=Normal(0,1,0,true); density=Normal(0,1,0,false); q=InverseNormal(0,1,0.975)
+            bin=BinomialDist(10,0.5,5,false); zip=Zipf(10,1,5,false); pas=Pascal(1,1/6,2,false); b=Bernoulli(0.2,false)
+            lower=Uniform(0,10,2); gammaP=Gamma(2,1,1,true); gammaValue=Gamma(5)
+            t=TTest({1,2,3,4,5},3,"<"); paired=TTestPaired({1,2,3,4,5},{1,1,3,5,5},"<")
+            chi=ChiSquaredTest({{1,2,1},{3,2,3}}); ci=ZMeanEstimate(4,2,100,0.95); pooled=TTest2(4,1,12,4,2,14,"≠",true)
+            """).Values;
+        Assert.All(values.Values, value => Assert.True(value.Defined, value.Error));
+        Assert.Equal(.5, values["normalP"].Number, 12);
+        Assert.Equal(1 / Math.Sqrt(Math.Tau), values["density"].Number, 12);
+        Assert.Equal(1.95996398454005, values["q"].Number, 10);
+        Assert.Equal(252d / 1024, values["bin"].Number, 12);
+        Assert.Equal(504d / 7381, values["zip"].Number, 12);
+        Assert.Equal(25d / 216, values["pas"].Number, 12);
+        Assert.Equal(2, values["b"].Paths.Count);
+        Assert.Equal(.2, values["lower"].Number, 12);
+        Assert.Equal(1 - 2 / Math.E, values["gammaP"].Number, 12);
+        Assert.Equal(24, values["gammaValue"].Number, 10);
+        Assert.Equal(.5, values["t"].Items[0].Number, 12);
+        Assert.Equal(.5, values["paired"].Items[0].Number, 12);
+        Assert.Equal(.75, values["chi"].Items[1].Number, 12);
+        Assert.Equal(3.608007203091989, values["ci"].Items[0].Number, 10);
+        Assert.Equal(1, values["pooled"].Items[0].Number, 12);
+    }
+
+    [Fact]
+    public void MeasurementsAndQuadricEndsEvaluateWithDynamicInputs()
+    {
+        var values = Evaluate("""
+            A=(0,0); B=(6,0); C=(0,8); p=Polygon(A,B,C); angles=InteriorAngles(p); c=Incircle(A,B,C)
+            ratio=AffineRatio((-1,1),(1,1),(4,1)); cr=CrossRatio((-1,1),(1,1),(3,1),(4,1))
+            w=Barycenter({A,B},{2,1}); line=-2x+3y+1=0; dir=Direction(line); d=Dimension((1,2,0))
+            s=Segment(A,B); P=ClosestPoint(s,(12,5)); Q=ClosestPointRegion(p,(1,2)); f(x)=x^2; R=ClosestPoint(f,(0,-1))
+            cone=Cone((0,0,0),(0,0,3),2); caps=Ends(cone)
+            """).Values;
+        Assert.All(values.Values, value => Assert.True(value.Defined, value.Error));
+        Assert.Equal(new GeoVector(2, 2), values["c"].Origin);
+        Assert.Equal(2, values["c"].Radius, 12);
+        Assert.Equal(Math.PI, values["angles"].Items.Sum(item => item.Number), 12);
+        Assert.Equal(2.5, values["ratio"].Number, 12);
+        Assert.Equal(1.2, values["cr"].Number, 12);
+        Assert.Equal(new GeoVector(2, 0), values["w"].Origin);
+        Assert.Equal(new GeoVector(3, 2), values["dir"].Direction);
+        Assert.Equal(3, values["d"].Number);
+        Assert.Equal(new GeoVector(6, 0), values["P"].Origin);
+        Assert.Equal(new GeoVector(1, 2), values["Q"].Origin);
+        Assert.Equal(0, values["R"].Origin.X, 7);
+        Assert.Equal(new GeoVector(0, 0, 3), values["caps"].Items[1].Origin);
+        Assert.Equal(GeometryKind.Circle, values["caps"].Items[0].Kind);
+    }
+
+    [Fact]
+    public void SpreadsheetChartsAndFunctionTablesFollowTheirDefinitions()
+    {
+        var document = new ConstructionDocument();
+        document.Execute("""
+            A1=0;A2=1;A3=2;h=Histogram({0,1,2},A1:A3,false);hr=HistogramRight({0,1,2},A1:A3,false)
+            dots=DotPlot({2,5,3,4,3,5,3}); bars=BarChart(2,6,{1,3}); box=BoxPlot(0,1,{1,2,3,4,5})
+            f=FitPoly({(-1,2),(0,1),(1,2),(2,5)},2); g=Function(x^2,x,0,2); samples=FunctionPoints(g,-1,3,1)
+            """);
+        var kernel = new ConstructionKernel();
+        var result = kernel.Evaluate(document.State);
+        Assert.All(result.Values, pair => Assert.True(pair.Value.Defined, pair.Key + " · " + pair.Value.Error));
+        Assert.Equal(new[] { 1d, 2d }, result.Values["h"].Paths.Select(path => path.Max(point => point.Y)));
+        Assert.Equal(new[] { 2d, 1d }, result.Values["hr"].Paths.Select(path => path.Max(point => point.Y)));
+        Assert.Equal(7, result.Values["dots"].Points.Count);
+        Assert.Equal(8, result.Values["bars"].Number);
+        Assert.Equal(3, result.Values["box"].Number);
+        Assert.Equal(10, Assert.Single(ConstructionKernel.FunctionValues(document.State, result, "f", [3])), 10);
+        var values = ConstructionKernel.FunctionValues(document.State, result, "g", [-1, 0, 2, 3]);
+        Assert.Equal(new[] { double.NaN, 0d, 4d, double.NaN }, values);
+        Assert.Equal(new[] { new GeoVector(0, 0), new GeoVector(1, 1), new GeoVector(2, 4) }, result.Values["samples"].Points);
+
+        document.Execute("A2=.5");
+        Assert.Equal(new[] { 2d, 1d }, kernel.Evaluate(document.State).Values["h"].Paths.Select(path => path.Max(point => point.Y)));
+    }
+
+    [Fact]
+    public void RelationResultsExposeProofDetailsAsAList()
+    {
+        var result = Evaluate("""
+            A=(0,0); B=(4,1); l=Line(A,B); m=Parallel((2,0),l); p=Barycenter({A,B},{2,3})
+            r=Relation(l,m); q=ProveDetails(l∥m); b=Element(q,1); w=Prove(IsOnPath(p,l)); u=ProveDetails(FakePredicate(A,B))
+            """).Values;
+        Assert.Equal(1, result["r"].Items[0].Number);
+        Assert.Equal(0, result["r"].Items[1].Number);
+        Assert.Equal(GeometryKind.Boolean, result["b"].Kind);
+        Assert.Equal(1, result["b"].Number);
+        Assert.Equal(1, result["w"].Number);
+        Assert.Equal(GeometryKind.List, result["u"].Kind);
+        Assert.Empty(result["u"].Items);
+    }
+
+    [Fact]
+    public void LocusEquationEliminatesTheMovingPointAndUpdatesWithTheFocus()
+    {
+        var document = new ConstructionDocument();
+        document.Execute("""
+            A=(-3,0); B=(3,0); F=(0,2); d=Line(A,B); P=Point(d)
+            l=Perpendicular(P,d); m=PerpendicularBisector(F,P); Q=Intersect(l,m)
+            c=LocusEquation(Q,P); law=LocusEquation(AreCollinear(A,B,F),F)
+            """);
+        var kernel = new ConstructionKernel();
+        var result = kernel.Evaluate(document.State);
+        Assert.All(result.Values, pair => Assert.True(pair.Value.Defined, pair.Key + " · " + pair.Value.Error));
+        Assert.Equal(GeometryKind.Line, result.Values["law"].Kind);
+        var equation = ComputerAlgebra.Parse(MathSyntax.EquationDifference(result.Values["c"].Expression));
+        Assert.Equal(0, ComputerAlgebra.Real(equation.Substitute("x", 2).Substitute("y", 2)), 10);
+        Assert.True(Math.Abs(ComputerAlgebra.Real(equation.Substitute("x", 2).Substitute("y", 3))) > .01);
+        document.Execute("F=(0,4)");
+        var updated = kernel.Evaluate(document.State).Values["c"];
+        Assert.True(updated.Defined, updated.Error);
+        equation = ComputerAlgebra.Parse(MathSyntax.EquationDifference(updated.Expression));
+        Assert.Equal(0, ComputerAlgebra.Real(equation.Substitute("x", 4).Substitute("y", 4)), 10);
+    }
+
+    [Fact]
+    public void CopyPasteRemapsObjectAndToolNamesAndKeepsDynamicDependencies()
+    {
+        var source = new ConstructionDocument();
+        source.Execute("DefineTool(GetMiddle,{U,V},Midpoint(U,V)); A=(0,0); B=(4,0); M=GetMiddle(A,B); S=(99,99)");
+        var clipboard = source.CopyConstruction("M");
+        Assert.Equal(new[] { "A", "B", "M" }, clipboard.Objects.Select(item => item.Label));
+        var target = new ConstructionDocument();
+        target.Execute("DefineTool(GetMiddle,{U,V},Segment(U,V)); A=(12,50); M=(99,99)");
+        string pasted = target.PasteConstruction(clipboard, secondary: true);
+        var origin = new ConstructionKernel();
+        Assert.Equal(new GeoVector(2, 0), origin.Evaluate(target.State).Values[pasted].Origin);
+        Assert.Equal(new GeoVector(99, 99), origin.Evaluate(target.State).Values["M"].Origin);
+        Assert.Equal(2, target.State.Tools.Count);
+        var pastedItem = target.State.Objects.Single(item => item.Label == pasted);
+        Assert.True(pastedItem.ShowInSecondaryGraphics && pastedItem.HideInPrimaryGraphics && pastedItem.Visible);
+        Assert.False(target.State.Objects.Single(item => item.Label == "B").Visible);
+        target.Execute("B=(8,0)");
+        Assert.Equal(new GeoVector(4, 0), origin.Evaluate(target.State).Values[pasted].Origin);
+        target.Undo();
+        target.Undo();
+        Assert.Equal(2, target.State.Objects.Count);
+        Assert.Single(target.State.Tools);
+
+        string duplicate = source.PasteConstruction(clipboard);
+        Assert.Equal(5, source.State.Objects.Count);
+        source.Execute("A=(2,0)");
+        Assert.Equal(new GeoVector(3, 0), origin.Evaluate(source.State).Values[duplicate].Origin);
+    }
+
+    [Fact]
+    public void DynamicCoordinatesMoveTheDriverAndKeepTheOriginalDefinition()
+    {
+        var document = new ConstructionDocument();
+        document.Execute("A=(0,0); P=DynamicCoordinates(A,round(x(A)),round(y(A))); Q=Translate(P,Vector((2,1)))");
+        var kernel = new ConstructionKernel();
+        var initial = kernel.Evaluate(document.State);
+        Assert.True(document.MovePoint(initial, "P", new(3.4, 2.8)));
+        var values = kernel.Evaluate(document.State).Values;
+        Assert.Equal(new GeoVector(3.4, 2.8), values["A"].Origin);
+        Assert.Equal(new GeoVector(3, 3), values["P"].Origin);
+        Assert.Equal(new GeoVector(5, 4), values["Q"].Origin);
+        Assert.Equal("DynamicCoordinates(A,round(x(A)),round(y(A)))", document.State.Objects[1].Definition);
+        document.Undo();
+        Assert.Equal(new GeoVector(0, 0), kernel.Evaluate(document.State).Values["P"].Origin);
+        document.Update("A", item => item with { Fixed = true });
+        Assert.False(document.MovePoint(kernel.Evaluate(document.State), "P", new(1, 1)));
+    }
+
+    [Fact]
+    public void StatisticalAndNumberTheoryCommandsUseDocumentedArithmetic()
+    {
+        var values = Evaluate("""
+            P={(1,1),(2,3),(3,7)}; cov=Covariance(P); corr=CorrelationCoefficient(P); ranks=Spearman(P)
+            c=CountIf(x<3,{1,2,3,4,5}); k=KeepIf(x(A)<3,A,P); freq=Frequency(true,{0,0,0,1,1,2})
+            p=Percentile({1,2,3,4},0.25); weighted=Percentile({1,2,3},{1,2,3},0.5); modes=Mode({1,2,3,4})
+            g=ExtendedGCD(240,46); d=DivisorsList(15); n=NextPrime(10000); residue=ModularExponent(5,12,13)
+            text=ToBase(255,16); a=FromBase(text,16); division=Division(x^2+3*x+1,x-1)
+            b=FitExp({(0,2),(1,4),(2,8)}); fit=RSquare({(0,2),(1,4),(2,8)},b)
+            """).Values;
+        Assert.Equal(2, values["cov"].Number, 10);
+        Assert.True(values["corr"].Number > .9);
+        Assert.Equal(1, values["ranks"].Number, 10);
+        Assert.Equal(2, values["c"].Number);
+        Assert.Equal(2, values["k"].Items.Count);
+        Assert.Equal(new[] { 3d, 5d, 6d }, values["freq"].Items.Select(item => item.Number));
+        Assert.Equal(1.25, values["p"].Number);
+        Assert.Equal(2.5, values["weighted"].Number);
+        Assert.Empty(values["modes"].Items);
+        Assert.Equal(new[] { -9d, 47d, 2d }, values["g"].Items.Select(item => item.Number));
+        Assert.Equal(new[] { 1d, 3d, 5d, 15d }, values["d"].Items.Select(item => item.Number));
+        Assert.Equal(10007, values["n"].Number);
+        Assert.Equal(1, values["residue"].Number);
+        Assert.Equal("FF", values["text"].Display);
+        Assert.Equal(255, values["a"].Number);
+        Assert.Equal(5, values["division"].Items[1].Number);
+        Assert.Equal(1, values["fit"].Number, 10);
+    }
+
+    [Fact]
+    public void RoundSolidsWithCircleBaseExposeTheirPartsAndRespectSignedHeight()
+    {
+        var values = Evaluate("""
+            base=Circle((0,0,1),2); c=Cylinder(base,-3); cone=Cone(base,4);
+            top=Top(c); apex=Top(cone); side=SurfaceArea(Side(c)); unbounded=InfiniteCylinder(xAxis,2); doubleCone=Cone((0,0,0),Vector((0,0,1)),30°)
+            """).Values;
+        Assert.Equal(new GeoVector(0, 0, -2), values["top"].Origin);
+        Assert.Equal(new GeoVector(0, 0, 5), values["apex"].Origin);
+        Assert.Equal(12 * Math.PI, values["side"].Number, 10);
+        Assert.Equal(GeometryKind.Surface, values["unbounded"].Kind);
+        Assert.Equal(GeometryKind.Surface, values["doubleCone"].Kind);
+    }
+
+    [Fact]
+    public void GeoGebraRoundSolidOutputsFollowTheirOriginalInputs()
+    {
+        string file = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".ggb");
+        try
+        {
+            using (var archive = ZipFile.Open(file, ZipArchiveMode.Create))
+            using (var writer = new StreamWriter(archive.CreateEntry("geogebra.xml").Open()))
+                writer.Write("""
+                    <geogebra><construction>
+                    <expression label="A" exp="(0,0,1)"/><expression label="B" exp="(0,0,4)"/>
+                    <expression label="h" exp="3"/><expression label="r" exp="2"/>
+                    <command name="Cylinder"><input a0="A" a1="B" a2="r"/><output a0="c" a1="bottom" a2="cap" a3="side"/></command>
+                    <element type="conic3d" label="bottom"/><element type="conic3d" label="cap"/>
+                    <element type="quadricpart" label="side"/>
+                    <command name="Cylinder"><input a0="bottom" a1="h"/><output a0="extruded" a1="upper" a2="outside"/></command>
+                    <element type="conic3d" label="upper"/><element type="quadricpart" label="outside"/>
+                    <command name="Cone"><input a0="A" a1="B" a2="r"/><output a0="cone" a1="coneBase" a2="coneSide"/></command>
+                    <element type="conic3d" label="coneBase"/><element type="quadricpart" label="coneSide"/>
+                    <command name="Ends"><input a0="cone"/><output a0="coneBottom" a1="apex"/></command>
+                    </construction></geogebra>
+                    """);
+            var document = new ConstructionDocument();
+            document.Load(GeoGebraImport.Load(file).Snapshot);
+            var kernel = new ConstructionKernel();
+            var values = kernel.Evaluate(document.State).Values;
+            Assert.Equal(new GeoVector(0, 0, 1), values["bottom"].Origin);
+            Assert.Equal(new GeoVector(0, 0, 4), values["cap"].Origin);
+            Assert.Equal(GeometryKind.Surface, values["side"].Kind);
+            Assert.Equal(new GeoVector(0, 0, 4), values["upper"].Origin);
+            Assert.Equal(GeometryKind.Surface, values["outside"].Kind);
+            Assert.Equal(new GeoVector(0, 0, 1), values["coneBottom"].Origin);
+            Assert.Equal(new GeoVector(0, 0, 4), values["apex"].Origin);
+            document.Execute("h=-2; r=4; B=(0,0,5)");
+            values = kernel.Evaluate(document.State).Values;
+            Assert.Equal(4, values["coneBase"].Radius);
+            Assert.Equal(new GeoVector(0, 0, 5), values["apex"].Origin);
+            Assert.Equal(new GeoVector(0, 0, -1), values["upper"].Origin);
+        }
+        finally { File.Delete(file); }
+    }
+
+    [Fact]
+    public void SpreadsheetLookupTracksDependenciesAndFillCopiesIndependentValues()
+    {
+        var document = new ConstructionDocument();
+        document.Execute("""
+            a=2; c=Circle((0,0),a); FillCells(B1,{{a,3},{5,7}}); FillCells(D1:E2,c);
+            FillColumn(6,{a,8}); FillRow(4,{a,9}); j=2; lookup=Cell(j,1)+10; column=ColumnName(B2)
+            """);
+        var kernel = new ConstructionKernel();
+        var values = kernel.Evaluate(document.State).Values;
+        Assert.Equal(12, values["lookup"].Number);
+        Assert.Equal("B", values["column"].Display);
+        Assert.Equal(7, values["C2"].Number);
+        Assert.Equal(8, values["F2"].Number);
+        Assert.Equal(9, values["B4"].Number);
+        Assert.Equal(2, values["E2"].Radius);
+        document.Execute("a=8; j=3; C1=6");
+        values = kernel.Evaluate(document.State).Values;
+        Assert.Equal(16, values["lookup"].Number);
+        Assert.Equal(2, values["B1"].Number);
+        Assert.Equal(2, values["E2"].Radius);
+        Assert.Throws<FormatException>(() => document.Execute("FillCells(B1,{{100},{1,2}})"));
+        document.Execute("FillCells(B1:C1,1)");
+        Assert.Equal(1, kernel.Evaluate(document.State).Values["C1"].Number);
+        document.Undo();
+        Assert.Equal(6, kernel.Evaluate(document.State).Values["C1"].Number);
+    }
+
+    [Fact]
+    public void SpreadsheetDragFillRepeatsFormulasWithRelativeAndAbsoluteAddresses()
+    {
+        var document = new ConstructionDocument();
+        document.Execute("A1=1; A2=2; A3=3; A4=4; B1=A1+$A$1; B2=2*A2+$A$1");
+        document.ExtendSpreadsheetFill(new(2, 1), new(2, 2), new(2, 4));
+        var values = new ConstructionKernel().Evaluate(document.State).Values;
+        Assert.Equal(4, values["B3"].Number);
+        Assert.Equal(9, values["B4"].Number);
+        Assert.Equal("2*A4+$A$1", document.State.Objects.Single(item => item.Label == "B4").Definition);
+        document.Undo();
+        Assert.DoesNotContain(document.State.Objects, item => item.Label is "B3" or "B4");
+    }
+
+    [Fact]
+    public void ClosestPointInEllipseUsesTheEuclideanProjection()
+    {
+        var values = Evaluate("e=Ellipse((-4,0),(4,0),5); A=(6,4); P=ClosestPointRegion(e,A); Q=ClosestPointRegion(e,(1,1,4))").Values;
+        var point = values["P"].Origin;
+        var normal = new GeoVector(point.X / 25, point.Y / 9);
+        Assert.Equal(1, point.X * point.X / 25 + point.Y * point.Y / 9, 9);
+        Assert.True(Math.Abs((values["A"].Origin - point).Cross(normal).Z) < 1e-9);
+        Assert.Equal(new GeoVector(1, 1), values["Q"].Origin);
+    }
+
+    [Fact]
+    public void SpreadsheetOperationTableReevaluatesWhenItsArgumentsChange()
+    {
+        var document = new ConstructionDocument();
+        document.Execute("a=2; A1=Surface(a*x+y); B1=3; A2=4; B2=SpreadsheetEvaluate(A1,B1,A2)");
+        var kernel = new ConstructionKernel();
+        Assert.Equal(10, kernel.Evaluate(document.State).Values["B2"].Number);
+        document.Execute("a=3; A2=5");
+        Assert.Equal(14, kernel.Evaluate(document.State).Values["B2"].Number);
+    }
+
+    [Fact]
+    public void CompassCircleCanProveItsCenterAndEqualRadius()
+    {
+        var values = Evaluate("""
+            A=(0,0); B=(2,0); C=(0,3); s=Segment(A,B); c=Compass(A,B,C); M=Center(c);
+            p=Prove(AreEqual(M,C)); q=Prove(AreEqual(Radius(c),Length(s)))
+            """).Values;
+        Assert.Equal("true · 符号恒等式证明", values["p"].Display);
+        Assert.Equal("true · 符号恒等式证明", values["q"].Display);
+    }
+
+    [Fact]
+    public void FunctionInspectorReportsDerivativesAndBoundedStatistics()
+    {
+        var document = new ConstructionDocument();
+        document.Execute("a=2; f(x)=a*x^2-2; restricted=Function(t^2,t,0,2)");
+        var evaluated = new ConstructionKernel().Evaluate(document.State);
+        var points = ConstructionKernel.InspectFunction(document.State, evaluated, "f", [0, 1, 2]);
+        Assert.Equal(new FunctionSample(1, 0, 4, 4), points[1]);
+        var interval = ConstructionKernel.InspectFunctionInterval(document.State, evaluated, "f", -1, 1);
+        Assert.Equal(new GeoVector(0, -2), interval.Minimum);
+        Assert.Equal(0, interval.Maximum.Y);
+        Assert.Equal(new[] { -1d, 1d }, interval.Roots);
+        Assert.Equal(-8d / 3, interval.Integral, 10);
+        Assert.Equal(8d / 3, interval.Area, 10);
+        Assert.Equal(-4d / 3, interval.Mean, 10);
+        Assert.True(interval.Length > 2);
+        var domain = ConstructionKernel.InspectFunction(document.State, evaluated, "restricted", [-1, 1, 3]);
+        Assert.True(double.IsNaN(domain[0].Y) && double.IsNaN(domain[2].Y));
+        Assert.Equal(new FunctionSample(1, 1, 2, 2), domain[1]);
+    }
+
+    [Fact]
+    public void CasWorksheetEditsRecalculateDynamicReferencesAndKeepStaticReferences()
+    {
+        var document = new ConstructionDocument();
+        document.Execute("a=3");
+        var context = new ConstructionKernel().Evaluate(document.State);
+        document.SetCasRows([new("a*2"), new("$1+1")]);
+        var first = CasWorksheet.Evaluate(document.State, context, default);
+        var frozen = CasWorksheet.Prepare("#1*3;", 2, first);
+        document.SetCasRows([new("a*4"), new("$1+1"), frozen, new("g(t):=t^2"), new("g(3)+$2")]);
+        var decoded = ConstructionExport.Decode(ConstructionExport.Encode(document.State));
+        var rows = CasWorksheet.Evaluate(decoded, context, default);
+        Assert.Equal("13", rows[1].Result?.Exact);
+        Assert.Equal("18", rows[2].Result?.Exact);
+        Assert.Equal("22", rows[4].Result?.Exact);
+        Assert.True(decoded.CasRows[2].HideOutput);
+        var removed = CasWorksheet.Remove(decoded.CasRows, 0);
+        Assert.DoesNotContain(removed, row => row.Input == decoded.CasRows[0].Input);
+        Assert.Equal("$0+1", removed[0].Input);
+        document.Undo();
+        Assert.Equal(2, document.State.CasRows.Count);
+    }
+
+    [Fact]
+    public void CasAssignmentsShareObjectsWithGraphicsAndSurviveRowEdits()
+    {
+        var document = new ConstructionDocument();
+        document.Execute("a=3; t=100");
+        document.SetCasRows([new("a*2"), new("b:=$+1"), new("f(t):=b*t^2")]);
+        document.Execute("P=(2,f(2))");
+        var kernel = new ConstructionKernel();
+        var value = kernel.Evaluate(document.State);
+        Assert.Equal(7, value.Values["b"].Number);
+        Assert.Equal(28, value.Values["P"].Origin.Y);
+        Assert.Equal("7", CasWorksheet.Evaluate(document.State, value, default)[1].Result?.Exact);
+
+        document.SetCasRows(CasWorksheet.Insert(document.State.CasRows, 1));
+        Assert.Equal("b:=$1+1", document.State.CasRows[2].Input);
+        Assert.Equal(28, kernel.Evaluate(document.State).Values["P"].Origin.Y);
+        document.Execute("a=4; Rename(b,n)");
+        value = kernel.Evaluate(document.State);
+        Assert.Equal(36, value.Values["P"].Origin.Y);
+        Assert.Equal("n:=$1+1", document.State.CasRows[2].Input);
+
+        document.Execute("n=5");
+        value = kernel.Evaluate(document.State);
+        Assert.Equal("n:=5", document.State.CasRows[2].Input);
+        Assert.Equal(20, value.Values["P"].Origin.Y);
+        document.Undo();
+        Assert.Equal(36, kernel.Evaluate(document.State).Values["P"].Origin.Y);
+
+        document.SetCasRows(CasWorksheet.Remove(document.State.CasRows, 0));
+        Assert.False(kernel.Evaluate(document.State).Values["n"].Defined);
+        document.Undo();
+        Assert.Equal(36, kernel.Evaluate(document.State).Values["P"].Origin.Y);
+    }
+
+    [Fact]
+    public void CasSolvesNumericSystemsAndComplexEquationsAndEliminatesVariables()
+    {
+        var numerical = Assert.IsType<Entity.Set.FiniteSet>(ComputerAlgebra.Evaluate("NSolutions(x^2-4=0,x)"));
+        var roots = numerical.Elements.Select(ComputerAlgebra.Real).Order().ToArray();
+        Assert.Equal(-2, roots[0], 10);
+        Assert.Equal(2, roots[1], 10);
+        var system = Assert.IsType<Entity.Set.FiniteSet>(ComputerAlgebra.Evaluate(
+            "NSolutions({a^2+b=5,a-b=1},{a=2.1,b=.9})"));
+        var solution = Assert.IsType<Entity.Set.FiniteSet>(Assert.Single(system.Elements));
+        Assert.Contains(solution.Elements, entry => Math.Abs(ComputerAlgebra.Real(entry) - 2) < 1e-10);
+        Assert.Contains(solution.Elements, entry => Math.Abs(ComputerAlgebra.Real(entry) - 1) < 1e-10);
+        var complex = Assert.IsType<Entity.Set.FiniteSet>(ComputerAlgebra.Evaluate("CSolve(a^2=-1,a)"));
+        Assert.Equal(2, complex.Elements.Count());
+        Assert.Contains("i", complex.ToString());
+        var elimination = Assert.IsType<Entity.Set.FiniteSet>(ComputerAlgebra.Evaluate("Eliminate({x^2+x,y^2-x},{x})"));
+        var reduced = Assert.Single(elimination.Elements);
+        Assert.Equal(20, ComputerAlgebra.Real(reduced.Substitute("y", 2)));
+        Assert.Single(reduced.Vars);
+    }
+
+    [Fact]
+    public void GeoGebraPublicCasXmlRestoresSharedDefinitionsAndComments()
+    {
+        var document = new ConstructionDocument();
+        document.Execute("a=3");
+        document.SetCasRows([new("b:=2*a"), new("f(t):=b*t^2"), new("步骤 $1;", IsText: true)]);
+        document.Execute("A=(1,f(1))");
+        string file = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".ggb");
+        try
+        {
+            var kernel = new ConstructionKernel();
+            var warnings = GeoGebraExport.Save(file, document.State, kernel.Evaluate(document.State));
+            Assert.Empty(warnings);
+            using (var archive = ZipFile.Open(file, ZipArchiveMode.Update))
+                archive.GetEntry("inkcanvas/construction.json")!.Delete();
+            var result = GeoGebraImport.Load(file);
+            Assert.Empty(result.Warnings);
+            Assert.False(result.RestoredNative);
+            document.Load(result.Snapshot);
+            Assert.True(document.State.CasRows[2].IsText);
+            Assert.Equal("步骤 $1;", document.State.CasRows[2].Input);
+            Assert.Equal(6, kernel.Evaluate(document.State).Values["A"].Origin.Y);
+            document.Execute("a=5");
+            Assert.Equal(10, kernel.Evaluate(document.State).Values["A"].Origin.Y);
+        }
+        finally { File.Delete(file); }
+    }
+
+    [Fact]
+    public void CasSupportsDirectionalLimitsAndReducedRowEchelonForm()
+    {
+        Assert.Equal(1, ComputerAlgebra.Real(ComputerAlgebra.Evaluate("Limit(sin(x)/x,0)")), 10);
+        Assert.Equal(-1, ComputerAlgebra.Real(ComputerAlgebra.Evaluate("LimitBelow(abs(x)/x,x,0)")), 10);
+        Assert.Equal(ComputerAlgebra.Calculate("x+2").Exact, ComputerAlgebra.Calculate("LeftSide(x+2=3*x+1)").Exact);
+        Assert.Equal(ComputerAlgebra.Calculate("[[1,2,0],[0,0,1]]").Exact,
+            ComputerAlgebra.Calculate("ReducedRowEchelonForm([[1,2,3],[2,4,8]])").Exact);
+    }
+
+    [Fact]
+    public void GeoGebraMatrixPolynomialAndListCommandsCompose()
+    {
+        var document = new ConstructionDocument();
+        document.Execute("""
+            A1=2; m={{A1,3},{1,2}}; r=Transpose(m); rnk=MatrixRank(r); identity=Identity(3);
+            f(x)=x^2-4*x+7; completed=CompleteSquare(f); coefficients=Coefficients(f); degree=Degree(f);
+            t=TaylorPolynomial(f,2,1); curve=Polynomial({(1,1),(2,3),(3,6)});
+            values=Insert({2,5},{1,3},2); idx=IndexOf(5,values); u=Union(values,{1,7}); pts=PointList({{1,2},{4,5}})
+            """);
+        var state = document.State;
+        var evaluated = new ConstructionKernel().Evaluate(state);
+        var values = evaluated.Values;
+        Assert.All(values.Values, value => Assert.True(value.Defined, value.Error));
+        Assert.Equal(3, values["r"].Items[1].Items[0].Number);
+        Assert.Equal(2, values["rnk"].Number);
+        Assert.Equal(1, values["identity"].Items[2].Items[2].Number);
+        Assert.Equal(new[] { 1d, -4d, 7d }, values["coefficients"].Items.Select(item => item.Number));
+        Assert.Equal(2, values["degree"].Number);
+        Assert.Equal(3, ConstructionKernel.FunctionValues(state, evaluated, "completed", [2])[0], 10);
+        Assert.Equal(3, ConstructionKernel.FunctionValues(state, evaluated, "t", [3])[0], 10);
+        Assert.Equal(new[] { 1d, 3d, 6d }, ConstructionKernel.FunctionValues(state, evaluated, "curve", [1, 2, 3]));
+        Assert.Equal(3, values["idx"].Number);
+        Assert.Equal(new[] { 1d, 2d, 5d, 3d, 7d }, values["u"].Items.Select(item => item.Number));
+        Assert.Equal(new GeoVector(4, 5), values["pts"].Items[1].Origin);
+    }
+
+    [Fact]
+    public void GeoGebraArcAndRootsOverloadsPreserveTheOriginalObjects()
+    {
+        var values = Evaluate("""
+            c=Circle((1,1),2); arc=Arc(c,0,pi/2); s=Sector(c,(3,1),(1,3)); ca=CircularArc((1,1),(3,1),(1,3))
+            f(x)=x^2-1; roots=Roots(f,-2,2)
+            """).Values;
+        Assert.All(values.Values, value => Assert.True(value.Defined, value.Error));
+        Assert.Equal(new GeoVector(3, 1), values["arc"].Paths[0][0]);
+        Assert.Equal(Math.PI, values["arc"].Number, 10);
+        Assert.Equal(Math.PI, values["ca"].Number, 10);
+        Assert.Equal(Math.PI, values["s"].Number, 10);
+        Assert.Equal(new[] { -1d, 1d }, values["roots"].Points.Select(point => point.X));
+    }
+
+    [Fact]
+    public void ProtocolReorderingRespectsDependenciesAndUndoes()
+    {
+        var document = new ConstructionDocument();
+        document.Execute("A=(0,0);B=(2,0);M=Midpoint(A,B);n=3");
+        Assert.Throws<InvalidOperationException>(() => document.MoveConstructionStep("M", 1));
+        Assert.Throws<InvalidOperationException>(() => document.MoveConstructionStep("A", 2));
+        document.MoveConstructionStep("n", 0);
+        Assert.Equal(new[] { "n", "A", "B", "M" }, document.State.Objects.Select(item => item.Label));
+        document.Undo();
+        Assert.Equal(new[] { "A", "B", "M", "n" }, document.State.Objects.Select(item => item.Label));
+    }
+
+    [Fact]
+    public void GeoGebraImportsSecondaryGraphicsAndBreakpoints()
+    {
+        string file = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".ggb");
+        try
+        {
+            using (var archive = ZipFile.Open(file, ZipArchiveMode.Create))
+            using (var writer = new StreamWriter(archive.CreateEntry("geogebra.xml").Open()))
+            {
+                writer.Write("""
+                    <geogebra><euclidianView><coordSystem xZero="400" yZero="300" scale="40"/></euclidianView>
+                    <euclidianView><viewNumber viewNo="2"/><size width="600" height="400"/>
+                    <coordSystem xZero="200" yZero="100" scale="20"/><evSettings axes="false" grid="true"/></euclidianView>
+                    <construction><element type="point" label="A"><show object="true" label="true" ev="3"/>
+                    <coords x="2" y="3" z="1"/><breakpoint val="true"/></element></construction></geogebra>
+                    """);
+            }
+            var state = GeoGebraImport.Load(file).Snapshot;
+            Assert.Equal(-10, state.XMin);
+            Assert.Equal(new GraphicsViewport(-10, 20, -15, 5, Axes: false), state.SecondaryGraphics);
+            var point = Assert.Single(state.Objects);
+            Assert.True(point.ProtocolBreakpoint && point.ShowInSecondaryGraphics && point.HideInPrimaryGraphics);
+            var decoded = ConstructionExport.Decode(ConstructionExport.Encode(state));
+            Assert.Equal(point, Assert.Single(decoded.Objects));
+            Assert.Equal(state.SecondaryGraphics, decoded.SecondaryGraphics);
+        }
+        finally { File.Delete(file); }
+    }
+
+    [Fact]
+    public void GeoGebraRetainsIndependentPlanarAndSpatialCameras()
+    {
+        string file = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".ggb");
+        try
+        {
+            using (var archive = ZipFile.Open(file, ZipArchiveMode.Create))
+            using (var writer = new StreamWriter(archive.CreateEntry("geogebra.xml").Open()))
+                writer.Write("""
+                    <geogebra><euclidianView><size width="800" height="600"/>
+                    <coordSystem xZero="400" yZero="300" scale="40"/></euclidianView>
+                    <euclidianView3D><coordSystem scale="25" xAngle="30" zAngle="60"/>
+                    <axis id="0" show="true"/><grid show="true"/></euclidianView3D>
+                    <construction><element label="A" type="point"><coords x="2" y="1" z="1"/><show object="true" ev="8"/></element>
+                    <cascell><cellPair><inputCell><expression value="2+3"/></inputCell></cellPair></cascell>
+                    <cascell><cellPair><inputCell><expression value="$1^2;"/></inputCell></cellPair></cascell>
+                    </construction></geogebra>
+                    """);
+            var imported = GeoGebraImport.Load(file).Snapshot;
+            Assert.False(imported.ThreeDimensional);
+            Assert.Equal(-10, imported.XMin);
+            var spatial = Assert.IsType<SpatialGraphicsViewport>(imported.SpatialGraphics);
+            Assert.True(spatial.Bounds.Open);
+            Assert.Equal(-20, spatial.Bounds.XMin);
+            Assert.Equal(Math.PI / 3, spatial.Yaw, 10);
+            Assert.Equal(Math.PI / 6, spatial.Pitch, 10);
+            Assert.True(spatial.ApplyTo(imported).ThreeDimensional);
+            Assert.True(Assert.Single(imported.Objects).HideInSpatialGraphics);
+            Assert.Equal("25", CasWorksheet.Evaluate(imported, null, default)[1].Result?.Exact);
+            var decoded = ConstructionExport.Decode(ConstructionExport.Encode(imported));
+            Assert.Equal(spatial, decoded.SpatialGraphics);
+            Assert.Equal(imported.XMin, decoded.XMin);
+        }
+        finally { File.Delete(file); }
+    }
+
+    [Fact]
+    public void GeoGebraEmbeddedImageRetainsItsAnchorAndExportsWithTheConstruction()
+    {
+        string file = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".ggb");
+        const string png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2fkAAAAASUVORK5CYII=";
+        try
+        {
+            using (var archive = ZipFile.Open(file, ZipArchiveMode.Create))
+            {
+                using (var writer = new StreamWriter(archive.CreateEntry("geogebra.xml").Open()))
+                    writer.Write("""
+                        <geogebra><construction><expression label="A" exp="(1,2)"/><expression label="B" exp="(4,2)"/>
+                        <element type="image" label="pic"><file name="image/picture.png"/><inBackground val="true"/>
+                        <startPoint number="0" exp="A"/><startPoint number="1" exp="B"/></element></construction></geogebra>
+                        """);
+                using var image = archive.CreateEntry("image/picture.png").Open();
+                image.Write(Convert.FromBase64String(png));
+            }
+            var document = new ConstructionDocument();
+            document.Load(ConstructionExport.Decode(ConstructionExport.Encode(GeoGebraImport.Load(file).Snapshot)));
+            var kernel = new ConstructionKernel();
+            var asset = document.State.Objects.Single(item => item.Label == "pic").Image;
+            Assert.Equal((1, 1, true), (asset.Width, asset.Height, asset.Background));
+            Assert.Equal(new GeoVector(1, 5), kernel.Evaluate(document.State).Values["pic"].ImageCorners?.TopLeft);
+            document.Execute("B=(5,2)");
+            var evaluated = kernel.Evaluate(document.State);
+            Assert.Equal(new GeoVector(1, 6), evaluated.Values["pic"].ImageCorners?.TopLeft);
+            Assert.Contains("data:image/png;base64," + png, ConstructionExport.Svg(document.State, evaluated));
+        }
+        finally { File.Delete(file); }
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -764,6 +1641,45 @@ public sealed class ConstructionTests
             Assert.Equal(new GeoVector(0, 3), edited["M"].Origin);
         }
         finally { File.Delete(path); }
+    }
+
+    [Fact]
+    public void AppletMethodsCanInspectAndStyleAConstructionFromAnObjectListener()
+    {
+        var document = new ConstructionDocument();
+        document.Execute("A=(1,2); B=(3,4); s=Segment(A,B); L={7,8}; n=0");
+        document.Load(document.State with
+        {
+            AppletScript = """
+                function ggbOnInit() { ggbApplet.registerObjectClickListener("A", update); }
+                function update(label) {
+                    if (!ggbApplet.exists(label) || !ggbApplet.isDefined("s") || ggbApplet.isIndependent("s")) return;
+                    if (ggbApplet.getAllObjectNames("point").join(",") !== "A,B" || ggbApplet.getObjectName(0) !== "A") return;
+                    if (!Number.isNaN(ggbApplet.getValue("missing")) || ggbApplet.getObjectType("n") !== "numeric") return;
+                    ggbApplet.setValue("n", ggbApplet.getListValue("L", 2));
+                    ggbApplet.renameObject("B", "C");
+                    ggbApplet.setColor("s", 24, 44, 64);
+                    ggbApplet.setLabelVisible("s", false);
+                    ggbApplet.setLineThickness("s", 4);
+                    ggbApplet.setGridVisible(2, false);
+                    ggbApplet.setCoordSystem(-2, 4, -3, 5);
+                    const created = ggbApplet.evalCommandGetLabels("temporary=2");
+                    ggbApplet.deleteObject(created);
+                }
+                """,
+        });
+        document.InitializeApplet();
+        document.RunAppletEvent("OnClick", "A", "");
+        var state = document.State;
+        Assert.Equal("8", state.Objects.Single(item => item.Label == "n").Definition);
+        var segment = state.Objects.Single(item => item.Label == "s");
+        Assert.Equal("Segment(A,C)", segment.Definition);
+        Assert.Equal(0xFF182C40u, segment.Color);
+        Assert.False(segment.ShowLabel);
+        Assert.Equal(4, segment.LineWidth);
+        Assert.False(state.SecondaryGraphics.Open || state.SecondaryGraphics.Grid);
+        Assert.Equal((-2d, 4d, -3d, 5d), (state.XMin, state.XMax, state.YMin, state.YMax));
+        Assert.DoesNotContain(state.Objects, item => item.Label == "temporary");
     }
 
     [Fact]

@@ -12,6 +12,9 @@ public sealed partial class ConstructionDocument
         "OnUndo", "OnRedo", "OnUpdateStyle", "OnExport", "OnAddMacro", "OnRemoveMacro",
         "OnMouseDown", "OnDropdownOpened", "OnDropdownClosed", "OnSetMode",
         "OnAlgebraPanelSelected", "OnToolsPanelSelected", "OnSidePanelOpened", "OnSidePanelClosed",
+        "OnAddPolygon", "OnAddPolygonComplete", "OnDeleteGeos", "OnMovedGeos", "OnMovingGeos",
+        "OnOpenDialog", "OnOpenMenu", "OnPerspectiveChange", "OnRelationTool", "OnRenameComplete",
+        "OnShowNavigationBar", "OnTablePanelSelected", "OnEditorStart", "OnEditorStop", "OnEditorKeyTyped",
         "OnClick", "OnUpdate", "OnChange", "OnMouseOver", "OnMouseOut", "OnSelect", "OnDeselect", "OnDragStart", "OnDragEnd",
     };
 
@@ -52,7 +55,8 @@ public sealed partial class ConstructionDocument
                 if (args.Length != 3) throw new FormatException("SetEvent 需要对象标签、事件名和脚本。");
                 transaction.RegisterEvent(args[0], args[1], args[2].Trim().Trim('"'));
             }
-            else if (command.ToLowerInvariant() is "setvalue" or "setcoords" or "setvisible" or "setfixed" or "showlabel" or "setcolor" or "setcontrolposition")
+            else if (command.ToLowerInvariant() is "setvalue" or "setcoords" or "setvisible" or "setfixed" or "showlabel" or "setcolor" or "setcontrolposition"
+                or "setlinestyle" or "setpointstyle" or "setpointsize" or "setlabelmode" or "setcaption")
             {
                 if (args.Length < 2 || !transaction.State.Objects.Any(item => item.Label == args[0])) throw new FormatException("脚本目标对象不存在或缺少参数。");
                 if (command.Equals("SetControlPosition", StringComparison.OrdinalIgnoreCase) && args.Length != 3)
@@ -68,13 +72,24 @@ public sealed partial class ConstructionDocument
                 }
                 bool Flag(string text) => text.Equals("true", StringComparison.OrdinalIgnoreCase)
                     || !text.Equals("false", StringComparison.OrdinalIgnoreCase) && ComputerAlgebra.Real(text) != 0;
+                T Style<T>() where T : struct, Enum
+                {
+                    double number = ComputerAlgebra.Real(args[1]);
+                    return number == Math.Truncate(number) && number is >= 0 and <= 10 && Enum.IsDefined(typeof(T), (int)number)
+                        ? (T)Enum.ToObject(typeof(T), (int)number) : default;
+                }
                 transaction.Update(args[0], item => command.ToLowerInvariant() switch
                 {
-                    "setvalue" => item with { Definition = resolved },
+                    "setvalue" => item with { Definition = NumericDefinition(item, resolved) },
                     "setcoords" => item with { Definition = "(" + string.Join(',', args.Skip(1)) + ")" },
                     "setvisible" => item with { Visible = Flag(args[1]) },
                     "setfixed" => item with { Fixed = Flag(args[1]) },
                     "showlabel" => item with { ShowLabel = Flag(args[1]) },
+                    "setlinestyle" => item with { LineStyle = Style<GeometryLineStyle>() },
+                    "setpointstyle" => item with { PointStyle = Style<GeometryPointStyle>() },
+                    "setpointsize" => item with { PointSize = Math.Clamp(ComputerAlgebra.Real(args[1]), 1, 24) },
+                    "setlabelmode" => item with { LabelMode = Style<GeometryLabelMode>() },
+                    "setcaption" => item with { Caption = args[1].Trim().Trim('"') },
                     "setcontrolposition" => item with
                     {
                         ControlPositionSet = true,
@@ -87,6 +102,17 @@ public sealed partial class ConstructionDocument
             else transaction.Execute(line);
         }
         if (!ReferenceEquals(State, transaction.State)) Commit(transaction.State);
+    }
+
+    private static string NumericDefinition(ConstructionObject item, string value)
+    {
+        if (!MathSyntax.Call(item.Definition, out string command, out var args)) return value;
+        return command.ToLowerInvariant() switch
+        {
+            "checkbox" => value == "1" ? "Checkbox(true)" : "Checkbox(false)",
+            "dropdown" when args.Length > 0 => $"Dropdown({args[0]},{value})",
+            _ => value,
+        };
     }
 
     public void RegisterEvent(string label, string eventName, string script)

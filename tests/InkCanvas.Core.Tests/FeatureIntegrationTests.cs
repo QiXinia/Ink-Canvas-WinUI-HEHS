@@ -142,6 +142,12 @@ public sealed class FeatureIntegrationTests
         Assert.True(PaperScan.IsValid(corners));
         for (int i = 0; i < corners.Length; i++)
             Assert.InRange(Vector2.Distance(corners[i] * new Vector2(width - 1, height - 1), expected[i]), 0, 4);
+        var projection = ScanProjection.FromCorners(expected);
+        var normalizedCorners = PaperScan.FullImage;
+        for (int i = 0; i < normalizedCorners.Length; i++)
+            Assert.InRange(Vector2.Distance(expected[i], projection.ToSource(normalizedCorners[i])), 0, .001f);
+        var annotation = new Vector2(.3f, .7f);
+        Assert.InRange(Vector2.Distance(annotation, projection.FromSource(projection.ToSource(annotation))), 0, .0001f);
         var original = PaperScan.Render(image, corners, ScanLook.Original, 300, default);
         var enhanced = PaperScan.Render(image, corners, ScanLook.Monochrome, 300, default);
         Assert.Equal(original.Width, enhanced.Width);

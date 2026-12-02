@@ -8,6 +8,8 @@
     <InternalsVisibleTo Include="InkCanvas.Core.Tests" />
     <ProjectReference Include="..\InkCanvas.Host.Contracts\InkCanvas.Host.Contracts.csproj" />
     <ProjectReference Include="..\InkCanvas.Controls\InkCanvas.Controls.csproj" />
+    <PackageReference Include="PDFsharp" Version="6.2.4" />
     <Content Include="module.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="..\InkCanvas.Modules.AnalyticGeometry\Licenses\PDFsharp.txt" Link="Licenses\PDFsharp.txt" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

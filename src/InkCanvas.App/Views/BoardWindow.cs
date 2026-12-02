@@ -828,28 +828,29 @@ public sealed partial class BoardWindow : Window
     private void OnBoardKeyDown(object sender, KeyRoutedEventArgs e)
     {
         if (e.Handled) return;
-        if (InkCanvas.Platform.Interop.NativeMethods.GetKeyState(0x5B) < 0 || InkCanvas.Platform.Interop.NativeMethods.GetKeyState(0x5C) < 0) return;
-        bool control = InkCanvas.Platform.Interop.NativeMethods.GetKeyState(0x11) < 0;
-        bool shift = InkCanvas.Platform.Interop.NativeMethods.GetKeyState(0x10) < 0;
-        bool alt = InkCanvas.Platform.Interop.NativeMethods.GetKeyState(0x12) < 0;
-        e.Handled = TryHandleBoardShortcut(e.Key, control, shift, alt, e.OriginalSource as DependencyObject);
+        e.Handled = TryHandleBoardShortcut(KeyboardShortcutScope.ReadChord(e.Key), e.OriginalSource as DependencyObject);
     }
 
     internal bool TryHandleBoardShortcut(Windows.System.VirtualKey key, bool control, bool shift, bool alt, DependencyObject source)
+        => TryHandleBoardShortcut(new((uint)key, (control ? ShortcutModifiers.Control : ShortcutModifiers.None)
+            | (shift ? ShortcutModifiers.Shift : ShortcutModifiers.None) | (alt ? ShortcutModifiers.Alt : ShortcutModifiers.None)), source);
+
+    private bool TryHandleBoardShortcut(ShortcutChord chord, DependencyObject source)
     {
         if (_closed || CurrentController.Tool == InkTool.Pan || KeyboardShortcutScope.IsTextInput(source)
-            || KeyboardShortcutScope.HasTextInputFocus(_contentRoot) || alt || shift) return false;
-        if (control && key == Windows.System.VirtualKey.Z) CurrentController.Undo();
-        else if (control && key == Windows.System.VirtualKey.Y) CurrentController.Redo();
-        else if (control && key == Windows.System.VirtualKey.E)
+            || KeyboardShortcutScope.HasTextInputFocus(_contentRoot)) return false;
+        var shortcuts = _services.Settings.Shortcuts;
+        if (shortcuts.Matches(ShortcutAction.Undo, chord)) CurrentController.Undo();
+        else if (shortcuts.Matches(ShortcutAction.Redo, chord)) CurrentController.Redo();
+        else if (shortcuts.Matches(ShortcutAction.Clear, chord))
         {
             if (!_isSideBoard && _shell is not null) _shell.ClearCanvas();
             else if (CurrentController.HasSelection) DeleteSelection();
             else ClearCurrentPage();
         }
-        else if (control && key == Windows.System.VirtualKey.A) CurrentController.SelectAll();
-        else if (!control && key == Windows.System.VirtualKey.Delete && CurrentController.HasSelection) DeleteSelection();
-        else if (!control && key == Windows.System.VirtualKey.Escape)
+        else if (chord == new ShortcutChord('A', ShortcutModifiers.Control)) CurrentController.SelectAll();
+        else if (chord == new ShortcutChord((uint)Windows.System.VirtualKey.Delete) && CurrentController.HasSelection) DeleteSelection();
+        else if (chord == new ShortcutChord((uint)Windows.System.VirtualKey.Escape))
         {
             DismissBoardFlyout();
             if (!CurrentController.CancelAdvancedSelection())

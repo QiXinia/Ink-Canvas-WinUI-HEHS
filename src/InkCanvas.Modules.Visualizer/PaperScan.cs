@@ -3,7 +3,33 @@ using System.Numerics;
 namespace InkCanvas.Modules.Visualizer;
 
 internal sealed record ScanImage(int Width, int Height, byte[] Pixels);
-internal enum ScanLook { Original, Color, Monochrome }
+internal enum ScanLook { Original, Color, Monochrome, Inverted }
+
+internal readonly record struct ScanProjection(Vector2 Origin, Vector2 Horizontal, Vector2 Vertical, Vector2 Perspective)
+{
+    public static ScanProjection FromCorners(IReadOnlyList<Vector2> points)
+    {
+        var ab = points[1] - points[2];
+        var cb = points[3] - points[2];
+        var bend = points[0] - points[1] + points[2] - points[3];
+        var perspective = new Vector2(Cross(bend, cb), Cross(ab, bend)) / Cross(ab, cb);
+        return new(points[0], points[1] * (1 + perspective.X) - points[0],
+            points[3] * (1 + perspective.Y) - points[0], perspective);
+    }
+
+    public Vector2 FromSource(Vector2 point)
+    {
+        var horizontal = Horizontal - point * Perspective.X;
+        var vertical = Vertical - point * Perspective.Y;
+        var delta = point - Origin;
+        return new Vector2(Cross(delta, vertical), Cross(horizontal, delta)) / Cross(horizontal, vertical);
+    }
+
+    public Vector2 ToSource(Vector2 point) =>
+        (Origin + Horizontal * point.X + Vertical * point.Y) / (1 + Vector2.Dot(Perspective, point));
+
+    private static float Cross(Vector2 a, Vector2 b) => a.X * b.Y - a.Y * b.X;
+}
 
 internal static class PaperScan
 {
@@ -123,23 +149,16 @@ internal static class PaperScan
         int w = Math.Max(2, (int)MathF.Round(width * shrink) + 1), h = Math.Max(2, (int)MathF.Round(height * shrink) + 1);
         var output = new ScanImage(w, h, new byte[w * h * 4]);
 
-        var ab = p[1] - p[2];
-        var cb = p[3] - p[2];
-        var bend = p[0] - p[1] + p[2] - p[3];
-        float determinant = ab.X * cb.Y - ab.Y * cb.X;
-        float gx = (bend.X * cb.Y - bend.Y * cb.X) / determinant;
-        float gy = (ab.X * bend.Y - ab.Y * bend.X) / determinant;
-        var ux = p[1] * (1 + gx) - p[0];
-        var uy = p[3] * (1 + gy) - p[0];
+        var projection = ScanProjection.FromCorners(p);
         var options = new ParallelOptions { CancellationToken = token, MaxDegreeOfParallelism = Math.Min(4, Environment.ProcessorCount) };
         Parallel.For(0, h, options, y =>
         {
             float v = (float)y / (h - 1);
-            var origin = p[0] + v * uy;
+            var origin = projection.Origin + v * projection.Vertical;
             for (int x = 0; x < w; x++)
             {
                 float u = (float)x / (w - 1);
-                var point = (origin + u * ux) / (1 + u * gx + v * gy);
+                var point = (origin + u * projection.Horizontal) / (1 + u * projection.Perspective.X + v * projection.Perspective.Y);
                 Sample(source, output.Pixels, (y * w + x) * 4, point);
             }
         });
@@ -210,6 +229,12 @@ internal static class PaperScan
                     lab.Y *= preserveInkColor; lab.Z *= preserveInkColor;
                 }
                 WriteLab(image.Pixels, p, lab);
+                if (look == ScanLook.Inverted)
+                {
+                    image.Pixels[p] = (byte)(255 - image.Pixels[p]);
+                    image.Pixels[p + 1] = (byte)(255 - image.Pixels[p + 1]);
+                    image.Pixels[p + 2] = (byte)(255 - image.Pixels[p + 2]);
+                }
             }
         });
     }

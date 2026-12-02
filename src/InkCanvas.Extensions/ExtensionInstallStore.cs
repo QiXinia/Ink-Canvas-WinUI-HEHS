@@ -2,11 +2,16 @@ using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text.Json;
 using InkCanvas.Core.Update;
+using InkCanvas.Core.Versioning;
 using InkCanvas.Extensibility;
 
 namespace InkCanvas.Extensions;
 
-public sealed record PendingExtension(string Id, string Name, string Version, RepositoryExtensionKind Kind, string Stage, UpdateFile[] Files);
+public sealed record PendingExtension(string Id, string Name, string Version, RepositoryExtensionKind Kind, string Stage, UpdateFile[] Files)
+{
+    public AppVersion? MinimumHostVersion { get; init; }
+    public bool CanApplyOn(AppVersion hostVersion) => MinimumHostVersion is null || MinimumHostVersion <= hostVersion;
+}
 public sealed record ExtensionInstallResult(string Id, bool Success, string Message);
 
 /// <summary>Stages verified packages while running and swaps package directories before module discovery.</summary>
@@ -41,7 +46,7 @@ public sealed class ExtensionInstallStore
     }
 
     public async Task StageAsync(string archive, ExtensionRelease release, CancellationToken token,
-        bool allowDeveloperOnly = false)
+        AppVersion? minimumHostVersion = null, bool allowDeveloperOnly = false)
     {
         if (release.Kind == RepositoryExtensionKind.Explorer) throw new InvalidDataException("资源管理器扩展需要系统注册，请使用独立安装程序。");
         if (ExtensionFeed.IsDeveloperOnly(release.Id) && !allowDeveloperOnly)
@@ -92,7 +97,8 @@ public sealed class ExtensionInstallStore
             using var gate = Lock();
             var pending = ReadPending().Where(item => item.Id != release.Id).ToList();
             var previous = ReadPending().FirstOrDefault(item => item.Id == release.Id);
-            pending.Add(new(release.Id, release.Name, release.Version, release.Kind, Path.GetFileName(directory), files.ToArray()));
+            pending.Add(new(release.Id, release.Name, release.Version, release.Kind, Path.GetFileName(directory), files.ToArray())
+            { MinimumHostVersion = minimumHostVersion });
             WritePending(pending);
             if (previous is not null)
                 try { DeleteStage(previous.Stage); } catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { }
@@ -100,7 +106,7 @@ public sealed class ExtensionInstallStore
         catch { if (Directory.Exists(directory)) Directory.Delete(directory, true); throw; }
     }
 
-    public void ApplyPending(bool allowDeveloperOnly = false)
+    public void ApplyPending(AppVersion? hostVersion = null, bool allowDeveloperOnly = false)
     {
         Results.Clear();
         if (!Directory.Exists(_root)) return;
@@ -115,6 +121,11 @@ public sealed class ExtensionInstallStore
                 {
                     remaining.Add(pending);
                     Results.Add(new(pending.Id, false, "此开发模块需开启开发者选项后才能应用。"));
+                    continue;
+                }
+                if (hostVersion is { } version && !pending.CanApplyOn(version))
+                {
+                    remaining.Add(pending);
                     continue;
                 }
                 try { Apply(pending); Results.Add(new(pending.Id, true, "已安装 " + pending.Version)); }

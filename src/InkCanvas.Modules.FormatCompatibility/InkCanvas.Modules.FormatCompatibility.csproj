@@ -6,6 +6,7 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="InkCanvas.Core.Tests" />
+    <InternalsVisibleTo Include="InkCanvas.VectorGen" />
     <ProjectReference Include="..\InkCanvas.Host.Contracts\InkCanvas.Host.Contracts.csproj" />
     <PackageReference Include="MessagePack" Version="3.1.12" />
     <Content Include="module.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />

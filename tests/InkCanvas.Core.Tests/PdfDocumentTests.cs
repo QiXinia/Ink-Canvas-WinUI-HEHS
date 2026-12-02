@@ -13,6 +13,32 @@ namespace InkCanvas.Core.Tests;
 public sealed class PdfDocumentTests
 {
     [Fact]
+    public async Task TakingPageInkTransfersOwnershipWithoutDuplicatingStrokeData()
+    {
+        string root = Directory.CreateTempSubdirectory("inkcanvas-pdf-ink-transfer-").FullName;
+        try
+        {
+            string source = Path.Combine(root, "source.pdf"), annotated = Path.Combine(root, "annotated.pdf");
+            CreateFixture(source, pages: 2);
+            var stroke = Stroke();
+            using (var original = await PdfAnnotationFile.OpenAsync(source))
+                await original.SaveAsync(annotated, new Dictionary<int, IReadOnlyList<InkStroke>> { [0] = [stroke] });
+
+            using var file = await PdfAnnotationFile.OpenAsync(annotated);
+            var stored = Assert.Single(file.GetInk(0));
+            var transferred = Assert.Single(file.TakeInk(0));
+
+            Assert.Same(stored, transferred);
+            Assert.Empty(file.GetInk(0));
+            Assert.DoesNotContain(0, file.InkPages);
+            await file.SaveAsync(annotated, new Dictionary<int, IReadOnlyList<InkStroke>> { [0] = [transferred] });
+            using var reopened = await PdfAnnotationFile.OpenAsync(annotated);
+            Assert.Equal(stored.Points, Assert.Single(reopened.GetInk(0)).Points);
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    [Fact]
     public async Task OrganizingPagesPersistsNativeOrderRotationBookmarksAndEditableContent()
     {
         string root = Directory.CreateTempSubdirectory("inkcanvas-organize-pdf-").FullName;

@@ -386,7 +386,7 @@ public sealed partial class PdfWindow
         _pageNumber.Text = (PageIndex + 1).ToString();
         if (_organizerOpen) RefreshOrganizerItems(selection.Where(page => _layout.PositionOf(page) >= 0).DefaultIfEmpty(_pageIndex).ToArray());
         _version++;
-        UpdateTitle();
+        UpdateDocumentStatus();
         ReadingProgressChanged?.Invoke();
     }
 

@@ -39,7 +39,22 @@ public static class CalligraphyBrushGeometry
         float ArcLen,
         float Velocity,
         float Radius,
-        float InkReserve);
+        float InkReserve,
+        int ToothColumn,
+        float ToothColumnMix);
+
+    private readonly record struct ToothRow(int Top, int Bottom, float Mix)
+    {
+        public static ToothRow Create(float y)
+        {
+            float fy = y * 0.34f;
+            int iy = (int)MathF.Floor(fy);
+            return new(
+                (iy & LutMask) << 6,
+                ((iy + 1) & LutMask) << 6,
+                fy - iy);
+        }
+    }
 
     private readonly record struct RibbonPoint(Vector2 Pos, float HalfWidth, Vector2 Tangent);
 
@@ -98,6 +113,7 @@ public static class CalligraphyBrushGeometry
 
         // 1. Velvety wet ink body (with oblique chisel entry on start chunk)
         var wetPts = new List<RibbonPoint>(spine.Count);
+        var segmentPoints = new List<RibbonPoint>(spine.Count + 1);
         for (int i = 0; i < spine.Count; i++)
         {
             var pt = spine[i];
@@ -112,9 +128,10 @@ public static class CalligraphyBrushGeometry
         {
             float gSeed = seed * 0.059f + g * 23.1f;
             float eta = GreyEtas[g] + (Hash1(gSeed) - 0.5f) * 0.12f;
+            var toothRow = ToothRow.Create(eta * 16 + seed);
             float absEta = MathF.Abs(eta);
             float reach = 0.58f + 0.42f * Hash1(gSeed + 11f);
-            var seg = new List<RibbonPoint>(spine.Count);
+            var seg = segmentPoints;
             int segStart = 0;
 
             void FlushGrey(bool atEnd)
@@ -131,7 +148,7 @@ public static class CalligraphyBrushGeometry
             {
                 var pt = spine[i];
                 var pos = pt.Pos + pt.Normal * (eta * pt.Radius * 0.96f - pt.Curvature * pt.Radius * 0.16f);
-                float tooth = PaperToothSmooth(pt.ArcLen / baseR * 15, eta * 16 + seed);
+                float tooth = PaperToothSmooth(pt, toothRow);
                 if (dry > 0 && (pt.Velocity > 0.24f || dry > 0.25f))
                 {
                     if (seg.Count == 0) segStart = i;
@@ -159,7 +176,8 @@ public static class CalligraphyBrushGeometry
             var cs = Clusters[c];
             float cSeed = seed * 0.031f + c * 17.3f;
             float eta = cs.Eta + (Hash1(cSeed) - 0.5f) * 0.09f;
-            var seg = new List<RibbonPoint>(spine.Count);
+            var toothRow = ToothRow.Create(eta * 16 + seed);
+            var seg = segmentPoints;
             int segStart = 0;
 
             void FlushCluster(bool atEnd)
@@ -177,7 +195,7 @@ public static class CalligraphyBrushGeometry
                 var pt = spine[i];
                 float spread = 0.86f + 0.18f * (0.35f + 0.65f * pt.Velocity);
                 var pos = pt.Pos + pt.Normal * (eta * pt.Radius * spread - pt.Curvature * pt.Radius * 0.20f);
-                float tooth = PaperToothSmooth(pt.ArcLen / baseR * 15, eta * 16 + seed);
+                float tooth = PaperToothSmooth(pt, toothRow);
                 float dryLoad = pt.InkReserve - dry * cs.DrySens * (0.34f + 0.50f * pt.Velocity) + (tooth - 0.5f) * 0.32f;
                 bool touching = cs.IsCore || pt.ArcLen < entryLen || dryLoad >= .46f;
 
@@ -211,9 +229,10 @@ public static class CalligraphyBrushGeometry
                 float kSeed = seed * 0.083f + k * 31.7f;
                 float u = slitTracks == 1 ? 0f : (k / (float)(slitTracks - 1)) * 2f - 1f;
                 float eta = u * 0.88f + (Hash1(kSeed) - 0.5f) * (1f / MathF.Max(6f, slitTracks));
+                var toothRow = ToothRow.Create(eta * 16 + seed);
                 float absEta = MathF.Abs(eta);
 
-                var slitSeg = new List<RibbonPoint>(spine.Count);
+                var slitSeg = segmentPoints;
                 bool carving = false;
 
                 void FlushSlit()
@@ -235,7 +254,7 @@ public static class CalligraphyBrushGeometry
                         continue;
                     }
                     var pos = pt.Pos + pt.Normal * (eta * pt.Radius * 0.92f - pt.Curvature * pt.Radius * 0.18f);
-                    float tooth = PaperToothSmooth(pt.ArcLen / baseR * 15, eta * 16 + seed);
+                    float tooth = PaperToothSmooth(pt, toothRow);
                     float streakN = Noise1D(pt.ArcLen * 0.07f, kSeed + 19f);
                     float carveScore = dry * (0.36f + 0.58f * pt.Velocity + 0.24f * absEta + 0.18f * (1f - pt.InkReserve))
                         + (0.5f - tooth) * 0.56f + (streakN - 0.5f) * 0.28f;
@@ -279,6 +298,8 @@ public static class CalligraphyBrushGeometry
         float totalLength = stroke.ArcLength();
         float entryLen = MathF.Min(26f, baseR * 1.9f);
         float exitLen = MathF.Min(totalLength * .45f, MathF.Max(24f, baseR * 3.2f));
+        float v1 = EstimateSpeed(points, startIdx);
+        float k1 = CurvatureAt(points, startIdx);
         // Every input interval has its own sampling lattice and analytic tangent. Adjacent
         // chunks consequently share the exact same cross-section, independent of draw history.
         for (int i = startIdx; i < endIdx; i++)
@@ -290,8 +311,8 @@ public static class CalligraphyBrushGeometry
 
             float w1 = MathF.Max(points[i].Width, .05f);
             float w2 = MathF.Max(points[i + 1].Width, .05f);
-            float v1 = EstimateSpeed(points, i);
             float v2 = EstimateSpeed(points, i + 1);
+            float k2 = CurvatureAt(points, i + 1);
             float segDist = Vector2.Distance(p1, p2);
             float arcBefore = stroke.ArcLengthAt(i);
             int steps = Math.Clamp((int)MathF.Ceiling(segDist / 3f), 1, 128);
@@ -305,7 +326,6 @@ public static class CalligraphyBrushGeometry
                 float mag = delta.Length();
                 var tangent = mag > 1e-4f ? delta / mag : Vector2.Normalize(segDist > .0001f ? p2 - p1 : Vector2.UnitX);
                 var normal = new Vector2(-tangent.Y, tangent.X);
-                float k1 = CurvatureAt(points, i), k2 = CurvatureAt(points, i + 1);
                 float kappa = k1 + (k2 - k1) * t;
                 float arc = arcBefore + segDist * t;
                 float dotN = Vector2.Dot(nibVec, normal);
@@ -323,8 +343,14 @@ public static class CalligraphyBrushGeometry
                 float radius = MathF.Max(.025f, (w1 + (w2 - w1) * t) * .5f * oblique * env
                     * (1 + MathF.Min(.15f, MathF.Abs(kappa) * .30f)) * breath);
                 float reserve = .76f + .28f * MathF.Exp(-arc / (baseR * 46.67f));
-                spine.Add(new SpineSample(pos, tangent, normal, kappa, arc, v1 + (v2 - v1) * t, radius, reserve));
+                float toothX = arc / baseR * 15 * 0.34f;
+                int floorToothX = (int)MathF.Floor(toothX);
+                int toothColumn = floorToothX & LutMask;
+                spine.Add(new SpineSample(pos, tangent, normal, kappa, arc, v1 + (v2 - v1) * t, radius, reserve,
+                    toothColumn, toothX - floorToothX));
             }
+            v1 = v2;
+            k1 = k2;
         }
         return spine;
     }
@@ -363,8 +389,16 @@ public static class CalligraphyBrushGeometry
         int n = pts.Count;
         if (n < 2) return Array.Empty<Vector2>();
 
-        var left = new Vector2[n];
-        var right = new Vector2[n];
+        int startOffset = capStart ? 1 : 0;
+        int rightOffset = startOffset + n + (capEnd ? 1 : 0);
+        var polygon = new Vector2[rightOffset + n];
+
+        if (capStart)
+        {
+            var fd = pts[1].Pos - pts[0].Pos;
+            float fm = MathF.Max(1e-4f, fd.Length());
+            polygon[0] = pts[0].Pos - (fd / fm) * MathF.Min(5f, pts[0].HalfWidth * (0.50f + entryRound * 0.55f));
+        }
 
         for (int i = 0; i < n; i++)
         {
@@ -387,29 +421,20 @@ public static class CalligraphyBrushGeometry
             float slant = (capStart && nibVec.HasValue && i <= 2)
                 ? Vector2.Dot(nibVec.Value, t) * hw * 0.55f * ((3 - i) / 3f)
                 : 0f;
-            left[i] = pts[i].Pos + normal * hw + t * slant;
-            right[i] = pts[i].Pos - normal * hw - t * slant;
+            polygon[startOffset + i] = pts[i].Pos + normal * hw + t * slant;
+            polygon[rightOffset + n - 1 - i] = pts[i].Pos - normal * hw - t * slant;
         }
 
-        var poly = new List<Vector2>(n * 2 + 4);
-        if (capStart)
-        {
-            var fd = pts[1].Pos - pts[0].Pos;
-            float fm = MathF.Max(1e-4f, fd.Length());
-            poly.Add(pts[0].Pos - (fd / fm) * MathF.Min(5f, pts[0].HalfWidth * (0.50f + entryRound * 0.55f)));
-        }
-        for (int i = 0; i < n; i++) poly.Add(left[i]);
         if (capEnd)
         {
             var ld = pts[n - 1].Pos - pts[n - 2].Pos;
             float lm = MathF.Max(1e-4f, ld.Length());
-            poly.Add(pts[n - 1].Pos + (ld / lm) * MathF.Min(9.5f, pts[n - 1].HalfWidth * 2.3f * tipExtend));
+            polygon[startOffset + n] = pts[n - 1].Pos + (ld / lm) * MathF.Min(9.5f, pts[n - 1].HalfWidth * 2.3f * tipExtend);
         }
-        for (int i = n - 1; i >= 0; i--) poly.Add(right[i]);
 
         // Ensure consistent positive winding for Win2D Winding-rule union
-        if (StrokeGeometry.SignedArea(poly) < 0f) poly.Reverse();
-        return poly.ToArray();
+        if (StrokeGeometry.SignedArea(polygon) < 0f) Array.Reverse(polygon);
+        return polygon;
     }
 
     private static int DeterministicSeed(Guid id)
@@ -455,15 +480,12 @@ public static class CalligraphyBrushGeometry
         return lut;
     }
 
-    private static float PaperToothSmooth(float x, float y)
+    private static float PaperToothSmooth(SpineSample sample, ToothRow row)
     {
-        float fx = x * 0.34f, fy = y * 0.34f;
-        int ix = (int)MathF.Floor(fx), iy = (int)MathF.Floor(fy);
-        float tx = fx - ix, ty = fy - iy;
-        int x0 = ix & LutMask, x1 = (ix + 1) & LutMask;
-        int y0 = (iy & LutMask) << 6, y1 = ((iy + 1) & LutMask) << 6;
-        float a = ToothLut[y0 | x0], b = ToothLut[y0 | x1];
-        float c = ToothLut[y1 | x0], d = ToothLut[y1 | x1];
-        return (a + (b - a) * tx) * (1f - ty) + (c + (d - c) * tx) * ty;
+        int x0 = sample.ToothColumn, x1 = (x0 + 1) & LutMask;
+        float a = ToothLut[row.Top | x0], b = ToothLut[row.Top | x1];
+        float c = ToothLut[row.Bottom | x0], d = ToothLut[row.Bottom | x1];
+        return (a + (b - a) * sample.ToothColumnMix) * (1f - row.Mix)
+            + (c + (d - c) * sample.ToothColumnMix) * row.Mix;
     }
 }

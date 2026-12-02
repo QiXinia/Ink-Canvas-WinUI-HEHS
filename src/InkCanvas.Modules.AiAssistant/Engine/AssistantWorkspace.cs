@@ -67,6 +67,7 @@ public sealed class AssistantChatTurn : INotifyPropertyChanged
     public string ToolSummary { get; set; } = "";
     public int SummarizedTools { get; set; }
     public List<AssistantToolActivity> Tools { get; set; } = new();
+    [JsonIgnore] internal bool ToolHistoryExpanded { get; set; }
     public event PropertyChangedEventHandler PropertyChanged;
     public void Refresh() => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(""));
 }

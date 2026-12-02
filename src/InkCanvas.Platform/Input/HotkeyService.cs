@@ -34,6 +34,13 @@ public sealed class HotkeyService : IDisposable
     private readonly Func<IntPtr, int, bool> _unregister;
     private int _nextId = 0x1000;
     private bool _disposed;
+    private bool _suspended;
+
+    public bool IsSuspended
+    {
+        get => _suspended;
+        set { if (_suspended != value) { _suspended = value; Refresh(); } }
+    }
 
     public HotkeyService(IntPtr hwnd) : this(hwnd, NativeMethods.RegisterHotKey, NativeMethods.UnregisterHotKey) { }
 
@@ -50,20 +57,32 @@ public sealed class HotkeyService : IDisposable
         ArgumentNullException.ThrowIfNull(action);
         var binding = new Binding(modifiers, virtualKey, action, enabled);
         _bindings.Add(binding);
-        return enabled?.Invoke() == false || TryRegister(binding);
+        return _suspended || enabled?.Invoke() == false || TryRegister(binding);
     }
 
     private bool TryRegister(Binding binding)
+    {
+        int id = NextId();
+        if (!_register(_hwnd, id, (uint)binding.Modifiers | (uint)HotkeyModifiers.NoRepeat, binding.Key)) return false;
+        binding.RegisteredId = id;
+        _registered.Add(id, binding);
+        return true;
+    }
+
+    public bool CanRegister(HotkeyModifiers modifiers, uint key)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        int id = NextId();
+        return _register(_hwnd, id, (uint)(modifiers | HotkeyModifiers.NoRepeat), key) && _unregister(_hwnd, id);
+    }
+
+    private int NextId()
     {
         // Fresh IDs prevent queued WM_HOTKEY messages from an earlier mode firing after re-entry.
         if (_nextId > 0xBFFF) _nextId = 0x1000;
         while (_registered.ContainsKey(_nextId))
             if (++_nextId > 0xBFFF) _nextId = 0x1000;
-        int id = _nextId++;
-        if (!_register(_hwnd, id, (uint)binding.Modifiers | (uint)HotkeyModifiers.NoRepeat, binding.Key)) return false;
-        binding.RegisteredId = id;
-        _registered.Add(id, binding);
-        return true;
+        return _nextId++;
     }
 
     /// <summary>Release inactive shortcuts so the foreground application receives the original keys.</summary>
@@ -72,7 +91,7 @@ public sealed class HotkeyService : IDisposable
         if (_disposed) return;
         foreach (var binding in _bindings)
         {
-            bool enabled = binding.Enabled?.Invoke() != false;
+            bool enabled = !_suspended && binding.Enabled?.Invoke() != false;
             if (enabled && !binding.RegisteredId.HasValue) TryRegister(binding);
             else if (!enabled && binding.RegisteredId is { } id)
             {

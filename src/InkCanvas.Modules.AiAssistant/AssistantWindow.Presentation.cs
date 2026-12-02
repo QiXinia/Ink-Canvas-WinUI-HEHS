@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using InkCanvas.Controls.Animation;
 using InkCanvas.Controls.Controls;
+using InkCanvas.Controls.Lifecycle;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -170,7 +171,7 @@ public sealed partial class AssistantWindow
         {
             _collapsed = false; CloseEdgeHandle();
         }
-        Activate();
+        WindowActivation.Show(this);
         foreach (var turn in _turns) turn.Refresh();
         Motion.PlayEntrance(_root, 0);
     }

@@ -8,18 +8,18 @@
 
 | 组件 | 版本（实测） | 说明 |
 |---|---|---|
-| .NET SDK | 10.0.404 | 目标框架 `net10.0-windows10.0.26100.0` |
+| .NET SDK | 10.0 或更新版本 | 目标框架 `net10.0-windows10.0.26100.0` |
 | Windows SDK | 10.0.26100.0 | 提供 `makepri` / `signtool` 等 |
 | VS Build Tools 2022 | 17.14（含 MSBuild + VC 14.44） | 只需 MSBuild，不需要 IDE |
 
-NuGet 包（首次还原自动下载）：`Microsoft.WindowsAppSDK.WinUI` 1.8.260803003、
-`Microsoft.WindowsAppSDK.Runtime` 1.8.260921001、`Microsoft.Graphics.Win2D` 1.4.0 及其依赖。
+NuGet 包（首次还原自动下载）：`Microsoft.WindowsAppSDK.WinUI` 2.7.0、
+`Microsoft.WindowsAppSDK.Runtime` 2.7.0、`Microsoft.Graphics.Win2D` 1.4.0 及其依赖。
 
 ## 刻意不装
 
 - **VS「通用 Windows 平台开发」工作负载**（数 GB）。应用采用**非打包**部署
   （`WindowsPackageType=None`），因此不需要 MSIX / `AppxPackage` MSBuild targets。
-- **.NET 8 / 9 运行时**。直接目标 `net10.0`，实测可构建可运行。
+- **.NET 8 / 9 运行时**。直接目标 `net10.0`。
 - **Windows App SDK monolith 包**。改为引用子包，跳过 AI / ML / Widgets / Search，
   实测少拉约 200 MB。
 - **Office PIA**。PPT 交互改用 COM `dynamic` 后期绑定。
@@ -60,6 +60,8 @@ NuGet 缓存约 **1.28 GB**（含 monolith 试装阶段的残留；仅子包时�
    仓库根的 `NuGet.config` 已显式声明 nuget.org，任何克隆都能还原。
 2. **平台必须显式指定 x64**。解决方案只声明了 x64；
    不带 `-p:Platform=x64` 会报 `MSB4126`。用 `build.ps1` 可避免。
+
+Windows App Development CLI（WinApp CLI）用于 WinUI 代码搜索和交互诊断。安装后可运行 `winapp find-ui --help`、`winapp find-api --help` 查看当前预览版用法。安装命令为 `winget install Microsoft.winappcli --source winget`。本项目的构建、MSI/ZIP 发布仍由仓库脚本负责。
 
 ## 命令
 

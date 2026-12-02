@@ -26,6 +26,7 @@ internal sealed class AssistantChatCard : UserControl
     private AssistantChatTurn _turn;
     private string _rendered;
     private int _attachmentCount;
+    private int _toolCount;
     public event Action<Guid> RetryRequested;
 
     public AssistantChatCard(Func<string, FrameworkElement> renderMermaid)
@@ -38,8 +39,16 @@ internal sealed class AssistantChatCard : UserControl
         body.Children.Add(_answer); body.Children.Add(_fallback); body.Children.Add(_error);
         var actions = new StackPanel { Orientation = Orientation.Horizontal, Children = { _copy, _retry } }; body.Children.Add(actions);
         _tools.Content = _toolRows;
-        _tools.Expanding += (_, _) => AppendToolRows();
-        _tools.Collapsed += (_, _) => _toolRows.Children.Clear();
+        _tools.Expanding += (_, _) =>
+        {
+            if (_turn is not null) _turn.ToolHistoryExpanded = true;
+            AppendToolRows();
+        };
+        _tools.Collapsed += (_, _) =>
+        {
+            if (_turn is not null && !_tools.IsExpanded) _turn.ToolHistoryExpanded = false;
+            _toolRows.Children.Clear();
+        };
         _copy.Click += (_, _) =>
         {
             if (string.IsNullOrEmpty(_turn?.Answer)) return;
@@ -56,8 +65,11 @@ internal sealed class AssistantChatCard : UserControl
     {
         if (ReferenceEquals(_turn, turn)) return;
         if (_turn is not null) _turn.PropertyChanged -= OnChanged;
-        _turn = turn; _rendered = null; _answer.SetMarkdown(""); _files.Children.Clear();
-        _attachmentCount = 0; _tools.IsExpanded = false; _toolRows.Children.Clear();
+        _turn = null; _rendered = null; _answer.SetMarkdown(""); _files.Children.Clear();
+        _attachmentCount = _toolCount = 0;
+        _tools.IsExpanded = turn?.ToolHistoryExpanded == true;
+        _toolRows.Children.Clear();
+        _turn = turn;
         if (turn is null) return;
         turn.PropertyChanged += OnChanged;
         _question.Text = turn.Question;
@@ -137,6 +149,13 @@ internal sealed class AssistantChatCard : UserControl
         _retry.Visibility = _turn.State is "error" or "stopped" && _turn.Tools.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         AppendAttachments();
         _tools.Visibility = _turn.Tools.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (_toolCount != _turn.Tools.Count)
+        {
+            _toolCount = _turn.Tools.Count;
+            int failed = _turn.Tools.Count(tool => tool.IsError);
+            _tools.Header = failed == 0 ? $"工具记录 · 完成 {_toolCount} 项"
+                : $"工具记录 · 完成 {_toolCount - failed} 项，失败 {failed} 项";
+        }
         if (_tools.IsExpanded) AppendToolRows();
         if (_rendered == _turn.Answer) return;
         _rendered = _turn.Answer;

@@ -17,6 +17,7 @@ public sealed class PdfAnnotationFile : IDisposable
 {
     private readonly string _directory;
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly object _inkLock = new();
     private readonly Dictionary<int, IReadOnlyList<InkStroke>> _stored = new();
     private readonly Dictionary<int, PdfPageSpacing> _spacing = new();
     private readonly Dictionary<int, int> _rotations = new();
@@ -24,7 +25,7 @@ public sealed class PdfAnnotationFile : IDisposable
     public string RenderPath { get; private set; }
     public string Password { get; }
     public IReadOnlyList<PdfPageGeometry> Pages { get; private set; }
-    public IEnumerable<int> InkPages => _stored.Keys;
+    public IEnumerable<int> InkPages { get { lock (_inkLock) return _stored.Keys.ToArray(); } }
     public IReadOnlyList<PdfBookmark> Bookmarks { get; }
     public bool ReadOnly { get; }
     public bool HasSignatures { get; }
@@ -110,7 +111,17 @@ public sealed class PdfAnnotationFile : IDisposable
         }
         catch { try { Directory.Delete(directory, true); } catch (IOException) { } throw; }
     }
-    public IReadOnlyList<InkStroke> GetInk(int pageIndex) => _stored.TryGetValue(pageIndex, out var ink) ? ink : Array.Empty<InkStroke>();
+    public IReadOnlyList<InkStroke> GetInk(int pageIndex)
+    {
+        lock (_inkLock) return _stored.TryGetValue(pageIndex, out var ink) ? ink : Array.Empty<InkStroke>();
+    }
+
+    /// <summary>Transfers the decoded ink for this page to its editor.</summary>
+    public IReadOnlyList<InkStroke> TakeInk(int pageIndex)
+    {
+        lock (_inkLock) return _stored.Remove(pageIndex, out var ink) ? ink : Array.Empty<InkStroke>();
+    }
+
     public PdfPageSpacing GetSpacing(int pageIndex) => _spacing.GetValueOrDefault(pageIndex) ?? PdfPageSpacing.Empty;
     public int GetDisplayRotation(int pageIndex) => _rotations.GetValueOrDefault(pageIndex);
 
@@ -167,6 +178,7 @@ public sealed class PdfAnnotationFile : IDisposable
                         if (indices.Length == decoded.Count)
                             for (int i = 0; i < decoded.Count; i++) decoded[i].InkLayerIndex = indices[i];
                     }
+                    PdfInkContours.Restore(annotation.Elements.GetDictionary("/InkCanvasContours"), decoded, token);
                     strokes.AddRange(decoded);
                     page.Annotations.Remove(annotation); any = true;
                 }
@@ -234,174 +246,195 @@ public sealed class PdfAnnotationFile : IDisposable
                 throw new IOException("文件已被其他程序更改，请另存为以保留双方的修改。");
         }
         using var document = PdfReader.Open(RenderPath, Password, PdfDocumentOpenMode.Modify);
+        foreach (var pair in spacing)
+        {
+            token.ThrowIfCancellationRequested();
+            PdfSpacingContent.Apply(document, document.Pages[pair.Key], Pages[pair.Key], pair.Value);
+        }
+        if (rotations is not null)
+            foreach (var rotation in rotations) document.Pages[rotation.Key].Rotate = (Pages[rotation.Key].Rotation + rotation.Value + 360) % 360;
+        foreach (var pair in pages.OrderBy(pair => pair.Key))
+        {
+            token.ThrowIfCancellationRequested(); if (pair.Value.Count == 0) continue;
+            var page = document.Pages[pair.Key]; var geometry = dimensions[pair.Key];
+            IReadOnlyList<InkStroke> ink = pair.Value;
+            if (rotations?.TryGetValue(pair.Key, out int turn) == true && turn % 360 != 0)
+            {
+                var rotated = geometry with { Rotation = geometry.Rotation + turn };
+                var transform = geometry.TransformTo(rotated);
+                ink = ink.Select(stroke => { var copy = stroke.Clone(); copy.Transform(transform, scaleWidth: false); return copy; }).ToArray();
+                geometry = rotated;
+            }
+            var expanded = PdfPageBleed.IncludeInk(geometry, ink);
+            if (expanded != geometry)
+            {
+                // Enlarging CropBox must not reveal content hidden by the original crop.
+                var clip = Encoding.ASCII.GetBytes($"q\n{Number(geometry.Left)} {Number(geometry.Bottom)} {Number(geometry.Width)} {Number(geometry.Height)} re W n\n");
+                page.Contents.PrependContent().CreateStream(clip);
+                // Cover the new margin after restoring the original graphics state. Some
+                // renderers expand a rectangular clip to whole pixels at the crop edge.
+                var margin = $"\nQ\nq 1 1 1 rg {Number(expanded.Left)} {Number(expanded.Bottom)} {Number(expanded.Width)} {Number(expanded.Height)} re "
+                    + $"{Number(geometry.Left)} {Number(geometry.Bottom)} {Number(geometry.Width)} {Number(geometry.Height)} re f* Q\n";
+                page.Contents.AppendContent().CreateStream(Encoding.ASCII.GetBytes(margin));
+                if (!page.Elements.ContainsKey("/TrimBox")) page.TrimBox = Rectangle(geometry);
+                var media = page.MediaBox;
+                var bleed = page.Elements.ContainsKey("/BleedBox") ? page.BleedBox : Rectangle(geometry);
+                page.CropBox = Rectangle(expanded);
+                page.BleedBox = Box(Math.Min(expanded.Left, bleed.X1), Math.Min(expanded.Bottom, bleed.Y1),
+                    Math.Max(expanded.Right, bleed.X2), Math.Max(expanded.Top, bleed.Y2));
+                page.MediaBox = Box(Math.Min(media.X1, page.BleedBox.X1), Math.Min(media.Y1, page.BleedBox.Y1),
+                    Math.Max(media.X2, page.BleedBox.X2), Math.Max(media.Y2, page.BleedBox.Y2));
+            }
+            AddEditableInk(document, page, ink, geometry, expanded, token);
+        }
+        if (pageOrder is not null) ApplyPageOrder(document, pageOrder, token);
+        WriteDocument(document, target, token);
+        RememberFile(target);
+    }
+
+    public static void WriteDocument(PdfDocument document, string target, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        target = Path.GetFullPath(target);
         string temporary = Path.Combine(Path.GetDirectoryName(target)!, "." + Path.GetFileName(target) + "." + Guid.NewGuid().ToString("N") + ".tmp");
         try
         {
-            foreach (var pair in spacing)
-            {
-                token.ThrowIfCancellationRequested();
-                PdfSpacingContent.Apply(document, document.Pages[pair.Key], Pages[pair.Key], pair.Value);
-            }
-            if (rotations is not null)
-                foreach (var rotation in rotations) document.Pages[rotation.Key].Rotate = (Pages[rotation.Key].Rotation + rotation.Value + 360) % 360;
-            foreach (var pair in pages.OrderBy(pair => pair.Key))
-            {
-                token.ThrowIfCancellationRequested(); if (pair.Value.Count == 0) continue;
-                var page = document.Pages[pair.Key]; var geometry = dimensions[pair.Key];
-                IReadOnlyList<InkStroke> ink = pair.Value;
-                if (rotations?.TryGetValue(pair.Key, out int turn) == true && turn % 360 != 0)
-                {
-                    var rotated = geometry with { Rotation = geometry.Rotation + turn };
-                    var transform = geometry.TransformTo(rotated);
-                    ink = ink.Select(stroke => { var copy = stroke.Clone(); copy.Transform(transform, scaleWidth: false); return copy; }).ToArray();
-                    geometry = rotated;
-                }
-                var expanded = PdfPageBleed.IncludeInk(geometry, ink);
-                if (expanded != geometry)
-                {
-                    // Enlarging CropBox must not reveal content hidden by the original crop.
-                    var clip = Encoding.ASCII.GetBytes($"q\n{Number(geometry.Left)} {Number(geometry.Bottom)} {Number(geometry.Width)} {Number(geometry.Height)} re W n\n");
-                    page.Contents.PrependContent().CreateStream(clip);
-                    // Cover the new margin after restoring the original graphics state. Some
-                    // renderers expand a rectangular clip to whole pixels at the crop edge.
-                    var margin = $"\nQ\nq 1 1 1 rg {Number(expanded.Left)} {Number(expanded.Bottom)} {Number(expanded.Width)} {Number(expanded.Height)} re "
-                        + $"{Number(geometry.Left)} {Number(geometry.Bottom)} {Number(geometry.Width)} {Number(geometry.Height)} re f* Q\n";
-                    page.Contents.AppendContent().CreateStream(Encoding.ASCII.GetBytes(margin));
-                    if (!page.Elements.ContainsKey("/TrimBox")) page.TrimBox = Rectangle(geometry);
-                    var media = page.MediaBox;
-                    var bleed = page.Elements.ContainsKey("/BleedBox") ? page.BleedBox : Rectangle(geometry);
-                    page.CropBox = Rectangle(expanded);
-                    page.BleedBox = Box(Math.Min(expanded.Left, bleed.X1), Math.Min(expanded.Bottom, bleed.Y1),
-                        Math.Max(expanded.Right, bleed.X2), Math.Max(expanded.Top, bleed.Y2));
-                    page.MediaBox = Box(Math.Min(media.X1, page.BleedBox.X1), Math.Min(media.Y1, page.BleedBox.Y1),
-                        Math.Max(media.X2, page.BleedBox.X2), Math.Max(media.Y2, page.BleedBox.Y2));
-                }
-                var annotation = new InkAnnotation(document) { Rectangle = Rectangle(expanded),
-                    Contents = "Ink Canvas 可编辑墨迹", Flags = PdfAnnotationFlags.Print };
-                annotation.Elements.SetInteger("/InkCanvasVersion", 1);
-                var offset = PdfPageBleed.InkOffset(geometry, expanded);
-                var savedInk = offset == Vector2.Zero ? ink : ink.Select(stroke =>
-                {
-                    var copy = stroke.Clone(); copy.Transform(Matrix3x2.CreateTranslation(offset), scaleWidth: false); return copy;
-                }).ToArray();
-                if (savedInk.Any(stroke => stroke.InkLayerIndex != 0))
-                {
-                    savedInk = InkStroke.InDrawingOrder(savedInk).Select((stroke, index) =>
-                    {
-                        var copy = stroke.Clone();
-                        copy.LayerOrder = index;
-                        return copy;
-                    }).ToArray();
-                    var layers = new PdfDictionary(document);
-                    layers.CreateStream(savedInk.Select(stroke => (byte)stroke.InkLayerIndex).ToArray());
-                    document.Internals.AddObject(layers);
-                    annotation.Elements["/InkCanvasLayers"] = layers.Reference;
-                }
-                var state = CompressedStream(PdfInkCodec.Encode(savedInk), alreadyCompressed: true);
-                annotation.Elements["/InkCanvasData"] = state.Reference;
-                var appearance = Appearance(ink, geometry, expanded);
-                var ap = new PdfDictionary(document); ap.Elements["/N"] = appearance.Reference; annotation.Elements["/AP"] = ap;
-                page.Annotations.Add(annotation);
-            }
-            if (pageOrder is not null) ApplyPageOrder(document, pageOrder, token);
-            document.Options.CompressContentStreams = true; document.Options.FlateEncodeMode = PdfFlateEncodeMode.BestCompression;
+            document.Options.CompressContentStreams = true;
+            document.Options.FlateEncodeMode = PdfFlateEncodeMode.BestCompression;
             document.Save(temporary);
             token.ThrowIfCancellationRequested();
             using (var stream = new FileStream(temporary, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) stream.Flush(true);
             File.Move(temporary, target, true);
-            RememberFile(target);
         }
         finally
         {
             if (File.Exists(temporary)) File.Delete(temporary);
         }
-
-        PdfDictionary CompressedStream(byte[] data, bool alreadyCompressed = false)
-        {
-            var dictionary = new PdfDictionary(document);
-            dictionary.CreateStream(alreadyCompressed ? data : Compress(data)); dictionary.Elements.SetName("/Filter", "/FlateDecode");
-            document.Internals.AddObject(dictionary); return dictionary;
-        }
-        PdfDictionary Appearance(IReadOnlyList<InkStroke> strokes, PdfPageGeometry geometry, PdfPageGeometry extent)
-        {
-            var content = new StringBuilder("q\n"); var states = new PdfDictionary(document);
-            var alphas = new HashSet<byte>();
-            foreach (var stroke in strokes)
-            foreach (var layer in InkBrush.Layers(stroke))
-                alphas.Add(layer.Color(stroke.Attributes.EffectiveColor).A);
-            foreach (var alpha in alphas)
-            {
-                var gs = new PdfDictionary(document); gs.Elements.SetName("/Type", "/ExtGState");
-                gs.Elements.SetReal("/ca", alpha / 255d); gs.Elements.SetReal("/CA", alpha / 255d);
-                states.Elements["/GS" + alpha] = gs;
-            }
-            Span<Vector2> contour = stackalloc Vector2[26];
-            foreach (var stroke in InkStroke.InDrawingOrder(strokes).SelectMany(InkCanvas.Core.Shapes.ShapeDefinition.RenderContours))
-            {
-                var waterInk = InkBrush.UsesInkWash(stroke) ? WaterInkPaths(stroke, token) : null;
-                var layers = InkBrush.Layers(stroke);
-                for (int layerIndex = 0; layerIndex < layers.Length; layerIndex++)
-                {
-                    var layer = layers[layerIndex];
-                    token.ThrowIfCancellationRequested();
-                    var color = layer.Color(stroke.Attributes.EffectiveColor);
-                    content.Append('/').Append("GS").Append(color.A).Append(" gs\n").Append(Number(color.R / 255d)).Append(' ').Append(Number(color.G / 255d)).Append(' ').Append(Number(color.B / 255d)).Append(" rg\n");
-                    var points = stroke.Points;
-                    if (points.Count == 0) continue;
-                    if (stroke.ShapeSource?.IsFill == true)
-                    {
-                        AppendPaths(FilledInkGeometry.ToPaths(stroke, 10000d)); content.Append("f\n"); continue;
-                    }
-                    if (waterInk is not null)
-                    {
-                        AppendPaths(Clipper.Union(waterInk[layerIndex], FillRule.NonZero));
-                        content.Append("f\n");
-                        continue;
-                    }
-                    // Union bounded groups of the renderer's exact polygon capsules. This removes
-                    // covered cap edges from the PDF without fitting a different curve or rasterizing.
-                    for (int batch = 0; batch < Math.Max(1, points.Count - 1); batch += 256)
-                    {
-                        token.ThrowIfCancellationRequested();
-                        var paths = new Paths64();
-                        int end = Math.Min(batch + 256, Math.Max(1, points.Count - 1));
-                        for (int segment = batch; segment < end; segment++)
-                        {
-                            int length = StrokeGeometry.WriteInkSegment(stroke, segment, layer.WidthScale, contour);
-                            var path = new Path64(length);
-                            for (int p = 0; p < length; p++) path.Add(new Point64(Math.Round(contour[p].X * 10000d), Math.Round(contour[p].Y * 10000d)));
-                            paths.Add(path);
-                        }
-                        AppendPaths(Clipper.Union(paths, FillRule.NonZero));
-                    }
-                    content.Append("f\n");
-                }
-            }
-
-            void AppendPaths(Paths64 paths)
-            {
-                foreach (var outline in paths)
-                {
-                    for (int p = 0; p < outline.Count; p++)
-                    {
-                        var point = geometry.ToPdf(new Vector2(outline[p].X / 10000f, outline[p].Y / 10000f));
-                        content.Append(Number(point.X - extent.Left)).Append(' ').Append(Number(point.Y - extent.Bottom)).Append(p == 0 ? " m\n" : " l\n");
-                    }
-                    content.Append("h\n");
-                }
-            }
-            content.Append("Q\n");
-            var form = CompressedStream(Encoding.ASCII.GetBytes(content.ToString()));
-            form.Elements.SetName("/Type", "/XObject"); form.Elements.SetName("/Subtype", "/Form"); form.Elements.SetInteger("/FormType", 1);
-            form.Elements["/BBox"] = new PdfRectangle(new PdfSharp.Drawing.XRect(0, 0, extent.Width, extent.Height));
-            var resources = new PdfDictionary(document); resources.Elements["/ExtGState"] = states; form.Elements["/Resources"] = resources;
-            return form;
-        }
-
-        static PdfRectangle Box(double left, double bottom, double right, double top)
-            => new(new PdfSharp.Drawing.XRect(left, bottom, right - left, top - bottom));
-        static PdfRectangle Rectangle(PdfPageGeometry bounds) => Box(bounds.Left, bounds.Bottom, bounds.Right, bounds.Top);
     }
+
+    /// <summary>Adds the vector appearance and the same editable stroke data used when saving marked-up PDFs.</summary>
+    public static void AddEditableInk(PdfDocument document, PdfPage page, IReadOnlyList<InkStroke> ink,
+        PdfPageGeometry geometry, PdfPageGeometry expanded, CancellationToken token)
+    {
+        if (ink.Count == 0) return;
+        token.ThrowIfCancellationRequested();
+        var annotation = new InkAnnotation(document) { Rectangle = Rectangle(expanded),
+            Contents = "Ink Canvas 可编辑墨迹", Flags = PdfAnnotationFlags.Print };
+        annotation.Elements.SetInteger("/InkCanvasVersion", 1);
+        var offset = PdfPageBleed.InkOffset(geometry, expanded);
+        var savedInk = offset == Vector2.Zero ? ink : ink.Select(stroke =>
+        {
+            var copy = stroke.Clone(); copy.Transform(Matrix3x2.CreateTranslation(offset), scaleWidth: false); return copy;
+        }).ToArray();
+        if (savedInk.Any(stroke => stroke.InkLayerIndex != 0))
+        {
+            savedInk = InkStroke.InDrawingOrder(savedInk).Select((stroke, index) =>
+            {
+                var copy = stroke.Clone();
+                copy.LayerOrder = index;
+                return copy;
+            }).ToArray();
+            var layers = new PdfDictionary(document);
+            layers.CreateStream(savedInk.Select(stroke => (byte)stroke.InkLayerIndex).ToArray());
+            document.Internals.AddObject(layers);
+            annotation.Elements["/InkCanvasLayers"] = layers.Reference;
+        }
+        var state = CompressedStream(document, PdfInkCodec.Encode(savedInk), alreadyCompressed: true);
+        annotation.Elements["/InkCanvasData"] = state.Reference;
+        if (PdfInkContours.Encode(savedInk, token) is { } contours)
+            annotation.Elements["/InkCanvasContours"] = CompressedStream(document, contours, alreadyCompressed: true).Reference;
+        var appearance = Appearance(document, ink, geometry, expanded, token);
+        var ap = new PdfDictionary(document); ap.Elements["/N"] = appearance.Reference; annotation.Elements["/AP"] = ap;
+        page.Annotations.Add(annotation);
+    }
+
+    private static PdfDictionary CompressedStream(PdfDocument document, byte[] data, bool alreadyCompressed = false)
+    {
+        var dictionary = new PdfDictionary(document);
+        dictionary.CreateStream(alreadyCompressed ? data : Compress(data)); dictionary.Elements.SetName("/Filter", "/FlateDecode");
+        document.Internals.AddObject(dictionary); return dictionary;
+    }
+    private static PdfDictionary Appearance(PdfDocument document, IReadOnlyList<InkStroke> strokes,
+        PdfPageGeometry geometry, PdfPageGeometry extent, CancellationToken token)
+    {
+        var content = new StringBuilder("q\n"); var states = new PdfDictionary(document);
+        var alphas = new HashSet<byte>();
+        foreach (var stroke in strokes)
+        foreach (var layer in InkBrush.Layers(stroke))
+            alphas.Add(layer.Color(stroke.Attributes.EffectiveColor).A);
+        foreach (var alpha in alphas)
+        {
+            var gs = new PdfDictionary(document); gs.Elements.SetName("/Type", "/ExtGState");
+            gs.Elements.SetReal("/ca", alpha / 255d); gs.Elements.SetReal("/CA", alpha / 255d);
+            states.Elements["/GS" + alpha] = gs;
+        }
+        Span<Vector2> contour = stackalloc Vector2[26];
+        foreach (var stroke in InkStroke.InDrawingOrder(strokes).SelectMany(InkCanvas.Core.Shapes.ShapeDefinition.RenderContours))
+        {
+            var waterInk = InkBrush.UsesInkWash(stroke) ? WaterInkPaths(stroke, token) : null;
+            var layers = InkBrush.Layers(stroke);
+            for (int layerIndex = 0; layerIndex < layers.Length; layerIndex++)
+            {
+                var layer = layers[layerIndex];
+                token.ThrowIfCancellationRequested();
+                var color = layer.Color(stroke.Attributes.EffectiveColor);
+                content.Append('/').Append("GS").Append(color.A).Append(" gs\n").Append(Number(color.R / 255d)).Append(' ').Append(Number(color.G / 255d)).Append(' ').Append(Number(color.B / 255d)).Append(" rg\n");
+                var points = stroke.Points;
+                if (points.Count == 0) continue;
+                if (stroke.ShapeSource?.IsFill == true)
+                {
+                    AppendPaths(FilledInkGeometry.ToPaths(stroke, 10000d)); content.Append("f\n"); continue;
+                }
+                if (waterInk is not null)
+                {
+                    AppendPaths(Clipper.Union(waterInk[layerIndex], FillRule.NonZero));
+                    content.Append("f\n");
+                    continue;
+                }
+                // Union bounded groups of the renderer's exact polygon capsules. This removes
+                // covered cap edges from the PDF without fitting a different curve or rasterizing.
+                for (int batch = 0; batch < Math.Max(1, points.Count - 1); batch += 256)
+                {
+                    token.ThrowIfCancellationRequested();
+                    var paths = new Paths64();
+                    int end = Math.Min(batch + 256, Math.Max(1, points.Count - 1));
+                    for (int segment = batch; segment < end; segment++)
+                    {
+                        int length = StrokeGeometry.WriteInkSegment(stroke, segment, layer.WidthScale, contour);
+                        var path = new Path64(length);
+                        for (int p = 0; p < length; p++) path.Add(new Point64(Math.Round(contour[p].X * 10000d), Math.Round(contour[p].Y * 10000d)));
+                        paths.Add(path);
+                    }
+                    AppendPaths(Clipper.Union(paths, FillRule.NonZero));
+                }
+                content.Append("f\n");
+            }
+        }
+
+        void AppendPaths(Paths64 paths)
+        {
+            foreach (var outline in paths)
+            {
+                for (int p = 0; p < outline.Count; p++)
+                {
+                    var point = geometry.ToPdf(new Vector2(outline[p].X / 10000f, outline[p].Y / 10000f));
+                    content.Append(Number(point.X - extent.Left)).Append(' ').Append(Number(point.Y - extent.Bottom)).Append(p == 0 ? " m\n" : " l\n");
+                }
+                content.Append("h\n");
+            }
+        }
+        content.Append("Q\n");
+        var form = CompressedStream(document, Encoding.ASCII.GetBytes(content.ToString()));
+        form.Elements.SetName("/Type", "/XObject"); form.Elements.SetName("/Subtype", "/Form"); form.Elements.SetInteger("/FormType", 1);
+        form.Elements["/BBox"] = new PdfRectangle(new PdfSharp.Drawing.XRect(0, 0, extent.Width, extent.Height));
+        var resources = new PdfDictionary(document); resources.Elements["/ExtGState"] = states; form.Elements["/Resources"] = resources;
+        return form;
+    }
+
+    private static PdfRectangle Box(double left, double bottom, double right, double top)
+        => new(new PdfSharp.Drawing.XRect(left, bottom, right - left, top - bottom));
+    private static PdfRectangle Rectangle(PdfPageGeometry bounds) => Box(bounds.Left, bounds.Bottom, bounds.Right, bounds.Top);
+
     private void RememberFile(string path)
     {
         var file = new FileInfo(path);
@@ -569,7 +602,13 @@ public sealed class PdfAnnotationFile : IDisposable
     public void Dispose()
     {
         _gate.Wait();
-        try { if (_disposed) return; _disposed = true; try { Directory.Delete(_directory, true); } catch (IOException) { } }
+        try
+        {
+            if (_disposed) return;
+            _disposed = true;
+            lock (_inkLock) _stored.Clear();
+            try { Directory.Delete(_directory, true); } catch (IOException) { }
+        }
         finally { _gate.Release(); }
     }
     private sealed class InkAnnotation : PdfAnnotation

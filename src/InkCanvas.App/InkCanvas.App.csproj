@@ -16,7 +16,7 @@
     <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
     <SelfContained>false</SelfContained>
     <ApplicationIcon>Assets\InkCanvas.ico</ApplicationIcon>
-    <Version>3.24.3</Version>
+    <Version>3.24.4</Version>
     <Product>Ink Canvas (WinUI 3)</Product>
     <IncludeOptionalModules Condition="'$(IncludeOptionalModules)' == ''">false</IncludeOptionalModules>
     <IncludeScreenTrackingModule Condition="'$(IncludeScreenTrackingModule)' == ''">$(IncludeOptionalModules)</IncludeScreenTrackingModule>
@@ -41,11 +41,11 @@
     <ProjectReference Include="..\InkCanvas.UpdateHost\InkCanvas.UpdateHost.csproj" ReferenceOutputAssembly="false" Private="false" />
     <PackageReference Include="Microsoft.Graphics.Win2D" Version="$(Win2DVersion)" />
     <PackageReference Include="PhotoSauce.NativeCodecs.Libwebp" Version="1.6.0-preview1" />
-    <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" Version="1.8.260803003" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" Version="2.7.0" />
     <PackageReference Include="Microsoft.WindowsAppSDK.Runtime" Version="$(WindowsAppSdkVersion)" />
-    <PackageReference Include="Microsoft.WindowsAppSDK.Foundation" Version="1.8.260803002" />
-    <PackageReference Include="Microsoft.WindowsAppSDK.InteractiveExperiences" Version="1.8.260708001" />
-    <PackageReference Include="Microsoft.WindowsAppSDK.DWrite" Version="1.8.25122902" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.Foundation" Version="2.7.0" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.InteractiveExperiences" Version="2.7.0" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.DWrite" Version="2.7.0" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\InkCanvas.Core\InkCanvas.Core.csproj" />
@@ -129,6 +129,11 @@
     </ItemGroup>
     <Copy SourceFiles="@(_LocalModuleFiles)" DestinationFolder="$(OutDir)Modules\%(_LocalModuleFiles.Id)\" SkipUnchangedFiles="true" />
     <Copy SourceFiles="@(_LocalModuleFiles)" DestinationFolder="$(PublishDir)Modules\%(_LocalModuleFiles.Id)\" SkipUnchangedFiles="true" Condition="'$(PublishDir)' != ''" />
+    <ItemGroup Condition="'$(IncludeVisualizerModule)' == 'true'">
+      <_VisualizerSupportFiles Include="..\InkCanvas.Modules.Visualizer\bin\$(Platform)\$(Configuration)\net10.0-windows10.0.26100.0\$(RuntimeIdentifier)\PdfSharp.dll;..\InkCanvas.Modules.Visualizer\bin\$(Platform)\$(Configuration)\net10.0-windows10.0.26100.0\$(RuntimeIdentifier)\PdfSharp.Shared.dll;..\InkCanvas.Modules.Visualizer\bin\$(Platform)\$(Configuration)\net10.0-windows10.0.26100.0\$(RuntimeIdentifier)\PdfSharp.System.dll;..\InkCanvas.Modules.Visualizer\bin\$(Platform)\$(Configuration)\net10.0-windows10.0.26100.0\$(RuntimeIdentifier)\PdfSharp.Cryptography.dll;..\InkCanvas.Modules.Visualizer\bin\$(Platform)\$(Configuration)\net10.0-windows10.0.26100.0\$(RuntimeIdentifier)\PdfSharp.WPFonts.dll;..\InkCanvas.Modules.Visualizer\bin\$(Platform)\$(Configuration)\net10.0-windows10.0.26100.0\$(RuntimeIdentifier)\Microsoft.Extensions.Logging.Abstractions.dll;..\InkCanvas.Modules.Visualizer\bin\$(Platform)\$(Configuration)\net10.0-windows10.0.26100.0\$(RuntimeIdentifier)\System.Security.Cryptography.Pkcs.dll" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_VisualizerSupportFiles)" DestinationFolder="$(OutDir)Modules\inkcanvas.visualizer\" SkipUnchangedFiles="true" Condition="'$(IncludeVisualizerModule)' == 'true'" />
+    <Copy SourceFiles="@(_VisualizerSupportFiles)" DestinationFolder="$(PublishDir)Modules\inkcanvas.visualizer\" SkipUnchangedFiles="true" Condition="'$(IncludeVisualizerModule)' == 'true' and '$(PublishDir)' != ''" />
     <ItemGroup Condition="'$(IncludeInfiniteBoardModule)' == 'true'">
       <_InfiniteBoardFiles Include="..\InkCanvas.Modules.InfiniteBoard\bin\$(Platform)\$(Configuration)\$(TargetFramework)\$(RuntimeIdentifier)\InkCanvas.Modules.InfiniteBoard.dll;..\InkCanvas.Modules.InfiniteBoard\bin\$(Platform)\$(Configuration)\$(TargetFramework)\$(RuntimeIdentifier)\InkCanvas.Modules.InfiniteBoard.deps.json;..\InkCanvas.Modules.InfiniteBoard\module.json" />
     </ItemGroup>
@@ -183,6 +188,7 @@
       <_GeometryFiles Include="$(_GeometryOutput)AngouriMath.dll;$(_GeometryOutput)Antlr4.Runtime.Standard.dll;$(_GeometryOutput)GenericTensor.dll;$(_GeometryOutput)HonkSharp.dll;$(_GeometryOutput)Numbers.dll;$(_GeometryOutput)PdfSharp.dll;$(_GeometryOutput)PdfSharp.Shared.dll;$(_GeometryOutput)PdfSharp.System.dll;$(_GeometryOutput)PdfSharp.Cryptography.dll;$(_GeometryOutput)Microsoft.Extensions.Logging.Abstractions.dll;$(_GeometryOutput)Microsoft.Extensions.DependencyInjection.Abstractions.dll;$(_GeometryOutput)System.Security.Cryptography.Pkcs.dll" Condition="'$(IncludeAnalyticGeometryModule)' == 'true'" />
       <_GeometryLicenses Include="$(_GeometryOutput)Licenses\*.txt" Condition="'$(IncludeAnalyticGeometryModule)' == 'true'" />
       <_GeometryFiles Include="$(_GeometryOutput)Jint.dll;$(_GeometryOutput)Acornima.dll" Condition="'$(IncludeAnalyticGeometryModule)' == 'true'" />
+      <_GeometryFiles Include="$(_GeometryOutput)MathNet.Numerics.dll" Condition="'$(IncludeAnalyticGeometryModule)' == 'true'" />
     </ItemGroup>
     <Copy SourceFiles="@(_AssistantFiles)" DestinationFolder="$(OutDir)Modules\inkcanvas.ai-assistant\" SkipUnchangedFiles="true" />
     <Copy SourceFiles="@(_AssistantLicenses)" DestinationFolder="$(OutDir)Modules\inkcanvas.ai-assistant\Licenses\" SkipUnchangedFiles="true" />

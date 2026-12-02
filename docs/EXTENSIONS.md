@@ -94,7 +94,7 @@ Plugins/
 
 ## 编写插件
 
-插件项目引用 `InkCanvas.Extensibility`，目标 `net10.0`，启用 `EnableDynamicLoading`，将 SDK 引用设为 `Private="false"`。完整的可构建示例位于 `samples/InkCanvas.SamplePlugin`。
+插件项目引用 `InkCanvas.Extensibility`，目标 `net11.0`，启用 `EnableDynamicLoading`，将 SDK 引用设为 `Private="false"`。完整的可构建示例位于 `samples/InkCanvas.SamplePlugin`。
 
 ```json
 {

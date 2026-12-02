@@ -6,6 +6,9 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using InkCanvas.Controls.Controls;
 using InkCanvas.Core.Ink;
+using InkCanvas.Core.Shapes;
+using InkCanvas.Features.Board;
+using InkCanvas.Features.Board.AiObjects;
 using InkCanvas.Host.Contracts;
 using InkCanvas.Ink;
 using InkCanvas.Ink.Rendering;
@@ -23,6 +26,8 @@ using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using PdfSharp.Drawing;
 using PdfSharp.Pdf;
+using PdfDocumentOpenMode = PdfSharp.Pdf.IO.PdfDocumentOpenMode;
+using PdfReader = PdfSharp.Pdf.IO.PdfReader;
 using Windows.Graphics.Imaging;
 using Windows.Storage.Streams;
 
@@ -95,6 +100,7 @@ public static class PdfDiagnostics
                 }
             }
             await CheckMarginRenderingAsync();
+            await CheckBoardExportAsync();
             var workspaceFile = await PdfAnnotationFile.OpenAsync(source);
             var rasterizer = await PdfRasterizer.OpenAsync(workspaceFile, CancellationToken.None);
             window = new PdfWindow(host, workspaceFile, rasterizer, () => Task.CompletedTask, () => Task.CompletedTask);
@@ -266,6 +272,22 @@ public static class PdfDiagnostics
             await Task.Delay(650);
             Check("wheel scrolling settles at target and synchronizes thumb", Math.Abs(scrollStart.Y - DocumentPosition().Y - 240) < 1
                 && Math.Abs(vertical.Value - (16 - DocumentPosition().Y)) < 1);
+            var scrolledView = DocumentPosition();
+            int scrolledPage = window.PageIndex;
+            var scrolledSize = window.ViewportSize;
+            bool focusedPageNumber = pageNumber.Focus(FocusState.Programmatic);
+            bool focusedDocument = window.AnnotationSurface.Focus(FocusState.Programmatic);
+            await Task.Delay(120);
+            Check("leaving the displayed page number preserves the scrolled position", focusedPageNumber && focusedDocument
+                && window.PageIndex == scrolledPage && Vector2.Distance(DocumentPosition(), scrolledView) < 1,
+                new { focusedPageNumber, focusedDocument, before = scrolledView.Y, after = DocumentPosition().Y });
+            scrolledView = DocumentPosition();
+            double scrollValue = vertical.Value;
+            bool savedWithoutMoving = await window.SaveAsync();
+            await Task.Delay(150);
+            Check("refreshing PDF save status preserves the viewport and scroll thumb", savedWithoutMoving
+                && window.ViewportSize == scrolledSize && window.PageIndex == scrolledPage
+                && Vector2.Distance(DocumentPosition(), scrolledView) < 1 && Math.Abs(vertical.Value - scrollValue) < 1);
             vertical.Value = vertical.Maximum; await Task.Delay(150);
             Check("vertical scrollbar reaches the final page", window.PageIndex == workspaceFile.Pages.Count - 1
                 && Math.Abs(vertical.Value - vertical.Maximum) < 1);
@@ -821,6 +843,81 @@ public static class PdfDiagnostics
             }
             controller.OnPointerUp(second); controller.OnPointerUp(first);
             window.NavigationInputEnded();
+        }
+
+        async Task CheckBoardExportAsync()
+        {
+            var board = new BoardService { Background = BoardBackground.White };
+            using var exporter = new PdfWorkspaceService(host);
+            try
+            {
+                board.Current.ViewCenter = new(200, 120);
+                var pen = new InkStroke(new StrokeAttributes { BaseWidth = 12, Color = InkColor.Red }) { InkLayerIndex = 2 };
+                pen.AddPoint(-45, 30, .3f, 0, true, 10, -8);
+                pen.AddPoint(160, 45, .8f, 20, true, 20, 15);
+                pen.Complete();
+                var shape = ShapeGenerator.Generate(ShapeKind.Rectangle, new(80, 70), new(200, 110), new() { BaseWidth = 3 }).Single();
+                var filled = new InkStroke(new StrokeAttributes { BaseWidth = 3 })
+                {
+                    IsRecognizedShape = true,
+                    ShapeSource = new ShapeSource(Guid.NewGuid(), "inkcanvas.geometry-construction", "{}") { FilledContourLengths = [4, 4] },
+                };
+                filled.RestorePoints(new Vector2[] { new(10, 85), new(60, 85), new(60, 125), new(10, 125),
+                    new(25, 95), new(25, 115), new(45, 115), new(45, 95) }.Select(point => new InkPoint(point.X, point.Y, .5f, 3, 0)));
+                filled.Complete();
+                board.Current.Document.AddRange([pen, shape, filled]);
+                board.AddNativeBoardObjects(
+                    [new BoardTextObject { Content = "板书 AB", Left = 65, Top = 135, Width = 180, Height = 60, BackgroundColor = "#FFF0E0" }],
+                    [new BoardFormulaObject { Latex = @"\frac{x^2}{\sqrt{y}}", Left = 270, Top = 145, Width = 90, Height = 65 }], "export fixture");
+
+                board.InsertPageAfterCurrent();
+                board.Current.ViewCenter = new(200, 120);
+                using var bitmap = new CanvasRenderTarget(CanvasDevice.GetSharedDevice(), 64, 48, 96);
+                using (var draw = bitmap.CreateDrawingSession()) draw.Clear(Microsoft.UI.Colors.Blue);
+                using var png = new InMemoryRandomAccessStream();
+                await bitmap.SaveAsync(png, CanvasBitmapFileFormat.Png);
+                png.Seek(0);
+                using var reader = new DataReader(png);
+                var data = new byte[png.Size];
+                await reader.LoadAsync((uint)data.Length);
+                reader.ReadBytes(data);
+                board.AddImage(new BoardImageAsset { Data = data, Left = 100, Top = 50, Width = 64, Height = 48,
+                    Opacity = .5f, Transform = [0, 1, -1, 0, 300, 0] });
+                string path = Path.Combine(directory, "board-vector.pdf");
+                await exporter.ExportAsync(board, path, entireBoard: true);
+                using (var pdf = PdfReader.Open(path, PdfDocumentOpenMode.Modify))
+                {
+                    var page = pdf.Pages[0];
+                    var appearance = page.Annotations[0].Elements.GetDictionary("/AP").Elements.GetDictionary("/N");
+                    string artwork = Encoding.ASCII.GetString(page.Contents.CreateSingleContent().Stream.UnfilteredValue);
+                    string inkPaths = Encoding.ASCII.GetString(appearance.Stream.UnfilteredValue);
+                    Check("board export writes vector text, formula and ink paths", artwork.Contains(" c\n", StringComparison.Ordinal)
+                        && inkPaths.Contains(" m\n", StringComparison.Ordinal)
+                        && inkPaths.Contains("\nf\n", StringComparison.Ordinal)
+                        && page.Elements.GetDictionary("/Resources")?.Elements.GetDictionary("/XObject") is null);
+                    var imageResources = pdf.Pages[1].Elements.GetDictionary("/Resources").Elements.GetDictionary("/XObject");
+                    var image = imageResources.Elements.GetDictionary(imageResources.Elements.Keys.Single());
+                    Check("mixed board PDF embeds individual images with alpha without rasterizing the page",
+                        pdf.PageCount == 2 && image.Elements.GetName("/Subtype") == "/Image"
+                        && image.Elements.GetInteger("/Width") == 128 && image.Elements.GetInteger("/Height") == 96
+                        && image.Elements.GetDictionary("/SMask") is not null);
+                }
+                using var file = await PdfAnnotationFile.OpenAsync(path);
+                var restored = file.GetInk(0).Single(stroke => stroke.Id == pen.Id);
+                var delta = restored.Points[0].Position - pen.Points[0].Position;
+                Check("board PDF retains pressure, pen width, tilt and its ink layer", restored.InkLayerIndex == pen.InkLayerIndex
+                    && restored.Points.Zip(pen.Points).All(pair => Vector2.Distance(pair.First.Position, pair.Second.Position + delta) < .001f
+                        && pair.First.Width == pair.Second.Width && pair.First.Pressure == pair.Second.Pressure
+                        && Math.Abs(pair.First.TiltX - pair.Second.TiltX) < .001f && Math.Abs(pair.First.TiltY - pair.Second.TiltY) < .001f));
+                Check("board PDF fits ink outside the original viewport and preserves editable shapes",
+                    restored.Bounds.Left >= 0 && restored.Bounds.Right <= file.Pages[0].DipWidth
+                    && pen.Points[0].X == -45
+                    && file.GetInk(0).Single(stroke => stroke.Id == shape.Id).ShapeSource?.Geometry?.Kind == ShapeKind.Rectangle);
+                var restoredFill = file.GetInk(0).Single(stroke => stroke.Id == filled.Id);
+                Check("filled external shape retains both rings from the exported PDF",
+                    restoredFill.ShapeSource is { IsFill: true, FilledContourLengths: [4, 4] });
+            }
+            finally { foreach (var page in board.Pages) page.Dispose(); }
         }
 
         async Task CheckMarginRenderingAsync()

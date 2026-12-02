@@ -2,6 +2,7 @@ using System.Text.Json;
 using InkCanvas.App.Services;
 using InkCanvas.App.Views;
 using InkCanvas.Controls.Controls;
+using InkCanvas.Core.Settings;
 using InkCanvas.Features.Ppt;
 using InkCanvas.Host.Contracts;
 using Microsoft.UI.Xaml;
@@ -109,11 +110,12 @@ internal static class MoreMenuRegression
             var settings = shell.OpenWindows.OfType<SettingsWindow>().Single();
             var workspace = Descendants(settings.Content).OfType<WindowWorkspace>().Single();
             Check("guide opens within settings", workspace.SelectedPage == "操作指南" && !shell.OpenWindows.OfType<InfoWindow>().Any());
-            settings.SelectCategory("快捷键");
+            Invoke(Descendants(settings.Content).OfType<Button>().Single(button => AutomationProperties.GetName(button) == "快捷键"));
             await Task.Delay(80);
-            Check("shortcut guide preserves all keyboard commands", Descendants(settings.Content).OfType<TextBlock>().Count(text => text.Text == "+") == 12);
-            Check("guide shows three navigation levels", Descendants(settings.Content).OfType<BreadcrumbBar>().Single().ItemsSource is IEnumerable<string> path
-                && path.SequenceEqual(new[] { "关于与更新", "操作指南", "快捷键" }));
+            Check("shortcut settings expose all editable keyboard commands", Descendants(settings.Content).OfType<Button>()
+                .Count(button => AutomationProperties.GetName(button)?.StartsWith("修改", StringComparison.Ordinal) == true) == ShortcutSettings.Commands.Count);
+            Check("shortcut settings use a top-level navigation page", workspace.SelectedPage == "快捷键"
+                && !Descendants(settings.Content).OfType<BreadcrumbBar>().Any());
             Check("back restores the parent guide", workspace.GoBack() && workspace.SelectedPage == "操作指南");
             settings.SelectCategory("书写与选择");
             Check("writing guide participates in settings search", settings.SearchSettings("克隆").Any(entry => entry.Category == "书写与选择"));

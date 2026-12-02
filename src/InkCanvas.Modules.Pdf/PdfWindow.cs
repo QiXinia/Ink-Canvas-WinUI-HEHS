@@ -3,6 +3,7 @@ using InkCanvas.Controls.Controls;
 using InkCanvas.Controls.Lifecycle;
 using InkCanvas.Core.Ink;
 using InkCanvas.Core.Selection;
+using InkCanvas.Core.Settings;
 using InkCanvas.Host.Contracts;
 using InkCanvas.Ink;
 using InkCanvas.Ink.Rendering;
@@ -60,6 +61,7 @@ public sealed partial class PdfWindow : Window, IDocumentWorkspace
     private int _pageIndex, _generation, _version, _savedVersion;
     private PdfContinuousLayout _layout;
     private Matrix3x2 _lastView;
+    private Vector2 _lastViewportSize;
     private bool _closed, _allowClose, _closing, _saving, _pageChanging, _renderPending, _selectionPending, _viewHasLayout;
     private bool _fittingView;
     private string _targetPath;
@@ -165,7 +167,9 @@ public sealed partial class PdfWindow : Window, IDocumentWorkspace
         _paper.CreateResources += (_, _) => { if (!_closed && _viewHasLayout) _ = RenderPageAsync(); };
         DeferredLayout.Observe(_viewport, () =>
         {
-            if (_closed || _organizerOpen || _viewport.ActualWidth < 10 || _viewport.ActualHeight < 10) return;
+            var size = ViewportSize;
+            if (_closed || _organizerOpen || size.X < 10 || size.Y < 10 || size == _lastViewportSize) return;
+            _lastViewportSize = size;
             CancelScrollbars();
             _viewHasLayout = true;
             StopScrollMotion();
@@ -199,7 +203,8 @@ public sealed partial class PdfWindow : Window, IDocumentWorkspace
         };
         _pages.SelectionChanged += (_, _) =>
         {
-            if (!_pageChanging && _pages.SelectedItem is ThumbnailItem item) OpenSourcePage(item.Index);
+            if (!_pageChanging && _pages.SelectedItem is ThumbnailItem item && item.Index != _pageIndex)
+                OpenSourcePage(item.Index);
         };
         ConfigureSearchEvents();
         _searchResults.SelectionChanged += (_, _) => { if (_searchResults.SelectedItem is SearchItem item) ShowSearchHit(item.Hit); };
@@ -221,9 +226,7 @@ public sealed partial class PdfWindow : Window, IDocumentWorkspace
             _thumbnailCancellation.Cancel();
             SuspendOrganizerThumbnails(clearCache: true);
             _paper.RemoveFromVisualTree();
-            foreach (var controller in _controllers.Values) controller.Dispose();
-            _controllers.Clear();
-            _routedGeometry.Clear();
+            ReleasePageControllers();
             _inkHistory.Clear();
             Cleanup = ReleaseAsync();
         };
@@ -233,8 +236,8 @@ public sealed partial class PdfWindow : Window, IDocumentWorkspace
         AutomationProperties.SetName(_scrollbar, "PDF 垂直滚动条");
         AutomationProperties.SetName(_horizontalScrollbar, "PDF 水平滚动条");
         _pageCount.Text = "/ " + file.Pages.Count;
+        UpdateDocumentTitle();
         GoToPage(0);
-        UpdateTitle();
         if (file.UnrecognizedInkPages > 0) SetStatus("部分旧墨迹数据无法编辑，原批注外观已保留");
     }
 
@@ -329,6 +332,7 @@ public sealed partial class PdfWindow : Window, IDocumentWorkspace
             else if (_viewHasLayout) PositionPage(documentView);
             ControllerChanged?.Invoke(); QueueSelection(); _paper.Invalidate();
             UpdateDocumentStatus();
+            UpdateReadingControls();
             UpdateScrollbar();
             QueuePageRendering();
             if (!_organizerOpen && _pages.SelectedItem is not null) _pages.ScrollIntoView(_pages.SelectedItem);
@@ -350,15 +354,17 @@ public sealed partial class PdfWindow : Window, IDocumentWorkspace
         if (Controller.Tool != InkTool.Select) ClearSpacingSelection();
         if (!PageSpacing(_pageIndex).IsEmpty) InvalidateSpacing();
         if (_file.ReadOnly && Controller.Tool != InkTool.Pan) Controller.Tool = InkTool.Pan;
-        UpdateDocumentStatus();
         UpdateReadingControls();
         QueueSelection();
         QueueViewportUpdate();
     }
     private void OnInkChanged(int index)
     {
+        if (_closed) return;
         if (!_routingInk) { _dirtyInkPages.Add(index); QueueInkRouting(); }
-        _version++; _statusMessage = null; UpdateTitle();
+        _version++;
+        _statusMessage = null;
+        UpdateDocumentStatus();
         _navigationPictureDirty = true;
         _detailTimer.Stop(); _detailTimer.Start();
         UpdateInkBounds(index);
@@ -366,12 +372,6 @@ public sealed partial class PdfWindow : Window, IDocumentWorkspace
         InvalidateOrganizerThumbnail(index);
         if (_realizedThumbnails.TryGetValue(index, out var item)) _ = LoadThumbnailAsync(item);
     }
-    private void UpdateTitle()
-    {
-        UpdateDocumentTitle();
-        UpdateDocumentStatus();
-    }
-
     private void OnInvalidated()
     {
         if (_closed || _organizerOpen || _layout.PositionOf(_pageIndex) < 0) return;
@@ -439,19 +439,36 @@ public sealed partial class PdfWindow : Window, IDocumentWorkspace
     private async void KeyDown(object sender, KeyRoutedEventArgs e)
     {
         if (_closed || e.Handled) return;
-        if (InkCanvas.Platform.Interop.NativeMethods.GetKeyState(0x12) < 0 || InkCanvas.Platform.Interop.NativeMethods.GetKeyState(0x5B) < 0
-            || InkCanvas.Platform.Interop.NativeMethods.GetKeyState(0x5C) < 0) return;
-        bool control = (Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(Windows.System.VirtualKey.Control) & Windows.UI.Core.CoreVirtualKeyStates.Down) != 0;
-        bool shift = (Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(Windows.System.VirtualKey.Shift) & Windows.UI.Core.CoreVirtualKeyStates.Down) != 0;
+        var chord = KeyboardShortcutScope.ReadChord(e.Key);
+        var shortcuts = _host.Settings.Shortcuts;
+        bool textInput = KeyboardShortcutScope.IsTextInput(e.OriginalSource as DependencyObject) || KeyboardShortcutScope.HasTextInputFocus(_root);
+        bool undo = !textInput && shortcuts.Matches(ShortcutAction.Undo, chord);
+        bool redo = !textInput && shortcuts.Matches(ShortcutAction.Redo, chord);
+        bool canEditHistory = _organizerOpen ? CanOrganizePages
+            : _spacingDrag is null && (Controller.Tool != InkTool.Pan || _spacingTool != SpacingTool.None);
+        if (canEditHistory && (undo || redo))
+        {
+            e.Handled = true;
+            if (undo) Controller.Undo(); else Controller.Redo();
+            return;
+        }
+        if (!_organizerOpen && !textInput && Controller.Tool != InkTool.Pan && shortcuts.Matches(ShortcutAction.Clear, chord))
+        {
+            e.Handled = true;
+            ClearCanvas(inkOnly: false);
+            return;
+        }
+        if ((chord.Modifiers & (ShortcutModifiers.Alt | ShortcutModifiers.Windows)) != 0) return;
+        bool control = chord.Modifiers.HasFlag(ShortcutModifiers.Control);
+        bool shift = chord.Modifiers.HasFlag(ShortcutModifiers.Shift);
         if (_organizerOpen)
         {
             if (e.Key == Windows.System.VirtualKey.Escape) SetOrganizerOpen(false);
             else if (!control && e.Key == Windows.System.VirtualKey.Enter) OpenOrganizerSelection();
             else if (!control && e.Key == Windows.System.VirtualKey.Delete) DeleteOrganizerSelection();
             else if (control && e.Key == Windows.System.VirtualKey.A) _pageGrid.SelectAll();
-            else if (control && e.Key == Windows.System.VirtualKey.Z && CanOrganizePages)
-            { if (shift) Controller.Redo(); else Controller.Undo(); }
-            else if (control && e.Key == Windows.System.VirtualKey.Y && CanOrganizePages) Controller.Redo();
+            else if (!textInput && chord == new ShortcutChord('Z', ShortcutModifiers.Control | ShortcutModifiers.Shift)
+                && CanOrganizePages && shortcuts.Get(ShortcutAction.Redo) == new ShortcutChord('Y', ShortcutModifiers.Control)) Controller.Redo();
             else if (control && e.Key == Windows.System.VirtualKey.S) { e.Handled = true; await SaveAsync(shift); }
             else if (control && e.Key == Windows.System.VirtualKey.O) { e.Handled = true; await _openDocument(); }
             else return;
@@ -475,14 +492,7 @@ public sealed partial class PdfWindow : Window, IDocumentWorkspace
         { e.Handled = true; ZoomBy(.8f); }
         else if (control && e.Key == Windows.System.VirtualKey.Number0) { e.Handled = true; Fit(FitMode.Page); }
         else if (e.Key == Windows.System.VirtualKey.F3) { e.Handled = true; NextSearchResult(shift ? -1 : 1); }
-        else if (KeyboardShortcutScope.IsTextInput(e.OriginalSource as DependencyObject) || KeyboardShortcutScope.HasTextInputFocus(_root)) return;
-        else if ((Controller.Tool != InkTool.Pan || _spacingTool != SpacingTool.None) && _spacingDrag is null && control && !shift && e.Key == Windows.System.VirtualKey.Z) { e.Handled = true; Controller.Undo(); }
-        else if ((Controller.Tool != InkTool.Pan || _spacingTool != SpacingTool.None) && _spacingDrag is null && control && !shift && e.Key == Windows.System.VirtualKey.Y) { e.Handled = true; Controller.Redo(); }
-        else if (Controller.Tool != InkTool.Pan && control && !shift && e.Key == Windows.System.VirtualKey.E)
-        {
-            e.Handled = true;
-            ClearCanvas(inkOnly: false);
-        }
+        else if (textInput) return;
         else if (!control && !shift)
         {
             if (e.Key == Windows.System.VirtualKey.PageDown) { e.Handled = true; NavigatePage(1); }
@@ -648,7 +658,12 @@ public sealed partial class PdfWindow : Window, IDocumentWorkspace
             await _file.SaveAsync(path, pages,
                 _pageRotations.Select((turn, index) => (turn, index)).ToDictionary(item => item.index, item => item.turn),
                 new Dictionary<int, PdfPageSpacing>(_pageSpacing), _lifetime.Token, _pageOrder);
-            _targetPath = path; _savedVersion = version; UpdateTitle();
+            if (_targetPath != path)
+            {
+                _targetPath = path;
+                UpdateDocumentTitle();
+            }
+            _savedVersion = version;
             NotifyDocumentAi(path);
             SetStatus(IsDirty ? "已保存快照，新的批注尚未保存"
                 : "已保存 · " + Path.GetFileName(path) + " · " + (new FileInfo(path).Length / 1024d).ToString("N0") + " KB");

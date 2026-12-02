@@ -58,6 +58,10 @@ public static partial class ExtensionFeed
 
     public static IReadOnlyList<ExtensionRelease> Parse(string json, string repository, Architecture architecture = Architecture.X64,
         Architecture? explorerArchitecture = null)
+        => LatestById(ParseCandidates(json, repository, architecture, explorerArchitecture));
+
+    public static IReadOnlyList<ExtensionRelease> ParseCandidates(string json, string repository, Architecture architecture,
+        Architecture? explorerArchitecture = null)
     {
         using var document = JsonDocument.Parse(json);
         if (document.RootElement.ValueKind != JsonValueKind.Array) throw new InvalidDataException("插件版本列表无效。");
@@ -87,8 +91,31 @@ public static partial class ExtensionFeed
                     metadata.Kind, host, Text(release, "tag_name"), new(name, url, size, hash, Trusted(sums, repository) ? sums : null)));
             }
         }
-        return releases.GroupBy(item => item.Id).Select(group => group.OrderByDescending(item => Version.Parse(item.Version))
+        return releases;
+    }
+
+    public static IReadOnlyList<ExtensionRelease> LatestById(IEnumerable<ExtensionRelease> releases)
+        => releases.GroupBy(item => item.Id).Select(group => group.OrderByDescending(item => Version.Parse(item.Version))
             .ThenByDescending(item => item.HostVersion).First()).OrderBy(item => item.Name, StringComparer.Ordinal).ToArray();
+
+    public static IReadOnlyList<ExtensionRelease> ParseLatestChecksums(string text, string repository,
+        Architecture architecture, ReleaseInfo latest)
+    {
+        var releases = new List<ExtensionRelease>();
+        foreach (string line in text.Split('\n'))
+        {
+            var parts = line.Trim().Split((char[])null, 2, StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length != 2 || parts[0].Length != 64 || !parts[0].All(Uri.IsHexDigit)) continue;
+            string name = parts[1].TrimStart('*', ' ');
+            var match = PackageName().Match(name);
+            string id = match.Groups["id"].Value, version = match.Groups["version"].Value;
+            if (!match.Success || PackageArchitecture(match) != architecture || !Version.TryParse(version, out _)
+                || !Known.TryGetValue(id, out var metadata) || metadata.Kind == RepositoryExtensionKind.Explorer) continue;
+            string url = $"https://github.com/{repository}/releases/latest/download/{Uri.EscapeDataString(name)}";
+            releases.Add(new(id, metadata.Name, metadata.Description, version, metadata.Kind, latest.Version,
+                latest.Tag, new(name, url, 0, parts[0].ToLowerInvariant(), latest.ChecksumsUrl)));
+        }
+        return releases;
     }
 
     public static bool Trusted(string url, string repository) => Uri.TryCreate(url, UriKind.Absolute, out var uri)

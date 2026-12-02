@@ -1,8 +1,14 @@
 using System.Diagnostics;
+using System.IO.Compression;
 using System.Net;
+using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text.Json;
 using InkCanvas.Core.Update;
+using InkCanvas.Core.Versioning;
+using InkCanvas.Extensibility;
+using InkCanvas.Extensions;
 using InkCanvas.App.Services;
 using InkCanvas.App.Views;
 using InkCanvas.Controls.Controls;
@@ -28,12 +34,14 @@ internal static class StorageUpdateRegression
         services.Settings.Storage.AutomaticallyCleanCache = false;
         services.SaveSettings();
         var handler = new DownloadHandler();
-        using var coordinator = new UpdateCoordinator(services, new UpdateService(transport: new UpdateTransport(handler), cache: services.UpdateCache));
+        using var coordinator = new UpdateCoordinator(services, new UpdateService(
+            transport: new UpdateTransport(handler, ["https://ghfile.geekertao.top/"]), cache: services.UpdateCache));
         coordinator.Confirm = (_, _) => Task.FromResult(true);
         coordinator.Notify = (_, _) => Task.CompletedTask;
         SettingsWindow window = null;
         try
         {
+            await CheckPluginSync(Path.Combine(directory, "plugin-sync"), Check);
             window = new SettingsWindow(services, coordinator); window.Activate();
             await Task.Delay(200);
             window.SelectCategory("存储与缓存");
@@ -42,11 +50,33 @@ internal static class StorageUpdateRegression
             Check("cache settings are searchable", window.SearchSettings("缓存").Any(entry => entry.Title == "更新缓存"));
             await BoardWindowRegression.SaveVisual((FrameworkElement)window.Content, Path.Combine(directory, "storage.png"));
             var update = coordinator.CheckAsync(true);
-            await Wait(() => coordinator.Progress.DownloadedBytes > 0);
+            await Wait(() => coordinator.Progress.DownloadedBytes > 0 && coordinator.Progress.BytesPerSecond > 0);
             Check("download progress includes bytes speed and mirror", coordinator.Progress.Fraction > 0 && coordinator.Progress.TotalBytes > 0
                 && coordinator.Progress.BytesPerSecond > 0 && coordinator.Progress.Source == "ghfile.geekertao.top");
             Check("cache cleanup disabled while updating", !Descendants(window.Content).OfType<Button>()
                 .Single(button => AutomationProperties.GetName(button) == "清理未使用的缓存").IsEnabled);
+            var refreshers = (List<Action>)typeof(SettingsWindow).GetField("_refreshControls", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(window);
+            var availability = (Microsoft.UI.Dispatching.DispatcherQueueTimer)typeof(SettingsWindow)
+                .GetField("_availabilityTimer", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(window);
+            var timestamps = new List<long>();
+            int pageRefreshes = 0;
+            void CountPageRefresh() => pageRefreshes++;
+            void RecordProgress() => timestamps.Add(Stopwatch.GetTimestamp());
+            availability.Stop();
+            refreshers.Add(CountPageRefresh);
+            coordinator.ProgressChanged += RecordProgress;
+            try
+            {
+                await Wait(() => timestamps.Count >= 3);
+                Check("download progress does not refresh unrelated settings controls", pageRefreshes == 0);
+                Check("download progress is limited to roughly four UI updates per second", Stopwatch.GetElapsedTime(timestamps[0], timestamps[2]) >= TimeSpan.FromMilliseconds(440));
+            }
+            finally
+            {
+                coordinator.ProgressChanged -= RecordProgress;
+                refreshers.Remove(CountPageRefresh);
+                availability.Start();
+            }
             window.SelectCategory("画板选项");
             await Task.Delay(60);
             Check("progress persists across settings pages", Descendants(window.Content).OfType<ProgressBar>()
@@ -98,6 +128,126 @@ internal static class StorageUpdateRegression
             coordinator.Dispose(); services.Dispose(); keeper.Close(); Application.Current.Exit();
         }
         void Check(string name, bool passed) => checks.Add(new { check = name, passed });
+    }
+
+    private static async Task CheckPluginSync(string directory, Action<string, bool> check)
+    {
+        const string module = "inkcanvas.pdf", broken = "inkcanvas.shape-expansion", uninstalled = "inkcanvas.library";
+        const string plugin = "sample.guide-lines", repository = UpdateService.DefaultRepository;
+        string user = Path.Combine(directory, "user");
+        string pluginPath = Path.Combine(user, "Plugins", plugin);
+        Directory.CreateDirectory(pluginPath);
+        File.WriteAllText(Path.Combine(pluginPath, "plugin.json"), Manifest(plugin, "1.0.0"));
+        File.WriteAllText(Path.Combine(pluginPath, "Extension.dll"), "previous plugin");
+        var host = UpdateService.CurrentApplicationVersion;
+        var nextHost = new AppVersion(host.Major, host.Minor, host.Patch + 1, 0);
+        bool arm = RuntimeInformation.ProcessArchitecture == Architecture.Arm64;
+        string platform = arm ? "arm64" : "x64";
+        string currentTag = "v" + host, nextTag = "v" + nextHost;
+        string app = $"InkCanvas-WinUI3-{host}-win-{platform}.zip", nextApp = $"InkCanvas-WinUI3-{nextHost}-win-{platform}.zip";
+        var packages = new Dictionary<string, byte[]>();
+        object[] compatible = [Asset(app, currentTag, [1]), Package(module, "1.1.0", currentTag),
+            Package(broken, "1.1.0", currentTag, valid: false), Package(plugin, "1.1.0", currentTag, nativeModule: false),
+            Package(uninstalled, "1.1.0", currentTag)];
+        object futureModule = Package(module, "2.0.0", nextTag);
+        string feed = Feed(futureModule);
+        int feedRequests = 0, packageRequests = 0;
+        var cache = new UpdateCache(Path.Combine(directory, "cache"));
+        using var services = new AppServices(user, MakeService());
+        services.Settings.Startup.IsAutoUpdate = false;
+        foreach (string id in new[] { module, broken })
+            services.Modules.Register(new ExtensionManifest { Id = id, Name = id, EntryType = "Fixture", Version = "1.0.0" },
+                () => throw new InvalidOperationException("This diagnostic only needs the installed module manifest."));
+        using var update = new UpdateCoordinator(services, MakeService());
+        string notice = null;
+        update.Notify = (_, message) => { notice = message; return Task.CompletedTask; };
+        var window = new SettingsWindow(services, update);
+        try
+        {
+            window.Activate();
+            await Task.Delay(100);
+            window.SelectCategory("关于与更新");
+            var toggle = Descendants(window.Content).OfType<ToggleSwitch>().Single(item =>
+                AutomationProperties.GetName(item) == "插件自动更新");
+            check("plugin auto-update has its own default-on settings switch", toggle.IsOn && toggle.IsEnabled);
+            toggle.IsOn = false;
+            await update.CheckAsync(interactive: true);
+            check("manual app check respects the independent plugin switch", feedRequests == 1 && packageRequests == 0
+                && services.ExtensionInstalls.Pending.Count == 0);
+            toggle.IsOn = true;
+            await update.CheckAsync(interactive: true);
+            var pending = services.ExtensionInstalls.Pending;
+            check("current app and plugin batch reuse one release list per check", feedRequests == 2 && packageRequests == 3);
+            check("only installed, host-compatible modules and plugins are staged", pending.Count == 2
+                && pending.Any(item => item.Id == module && item.Version == "1.1.0") && pending.Any(item => item.Id == plugin));
+            check("malformed plugin is isolated and reported alongside successful updates", notice.Contains("1 个未完成")
+                && update.Progress.Stage == UpdateStage.Idle);
+            check("the about page offers restart when compatible plugins are ready", Descendants(window.Content).OfType<Button>().Any(
+                button => Equals(button.Content, "重启并应用插件") && button.Visibility == Visibility.Visible && button.IsEnabled));
+
+            services.Settings.Startup.IsAutoUpdate = true;
+            services.Settings.Startup.IsAutoUpdateWithSilence = true;
+            update.CanInstallSilently = () => false;
+            compatible = [.. compatible, Package(plugin, "1.2.0", currentTag, nativeModule: false)];
+            feed = Feed(futureModule, Asset(nextApp, nextTag, [2]));
+            await update.CheckAsync(interactive: false);
+            int requestsBeforeRetry = packageRequests;
+            await update.CheckAsync(interactive: false);
+            check("automatic app checks respect silent waiting and avoid duplicate plugin batches",
+                update.Status.Contains("等待画布空闲") && feedRequests == 3 && packageRequests == requestsBeforeRetry
+                && services.ExtensionInstalls.Pending.Any(item => item.Id == plugin && item.Version == "1.2.0")
+                && services.ExtensionInstalls.Pending.All(item => item.MinimumHostVersion == host));
+
+            var (_, candidates) = await MakeCatalogAsync();
+            await services.ExtensionUpdates.SynchronizeAsync(candidates, nextHost, CancellationToken.None);
+            check("a plugin for the selected future app version is deferred", services.ExtensionInstalls.Pending.Any(
+                item => item.Id == module && item.Version == "2.0.0" && !item.CanApplyOn(host) && item.CanApplyOn(nextHost)));
+        }
+        finally { window.Close(); }
+
+        async Task<(IReadOnlyList<ReleaseInfo>, IReadOnlyList<ExtensionRelease>)> MakeCatalogAsync()
+        {
+            using var service = MakeService();
+            return await service.GetReleaseCatalogAsync(includeExtensions: true);
+        }
+
+        UpdateService MakeService() => new(transport: new UpdateTransport(new PluginSyncHandler(request =>
+        {
+            if (request.RequestUri.Host == "api.github.com") { feedRequests++; return new(HttpStatusCode.OK) { Content = new StringContent(feed) }; }
+            packageRequests++;
+            return new(HttpStatusCode.OK) { Content = new ByteArrayContent(packages[Path.GetFileName(request.RequestUri.AbsolutePath)]) };
+        }), Array.Empty<string>()), cache: cache, preferMsi: false);
+        string Feed(params object[] recent) => JsonSerializer.Serialize(new[]
+        {
+            new { tag_name = nextTag, assets = recent },
+            new { tag_name = currentTag, assets = compatible },
+        });
+        object Package(string id, string version, string tag, bool valid = true, bool nativeModule = true)
+        {
+            using var data = new MemoryStream();
+            using (var zip = new ZipArchive(data, ZipArchiveMode.Create, leaveOpen: true))
+            {
+                using (var writer = new StreamWriter(zip.CreateEntry(id + (nativeModule ? "/module.json" : "/plugin.json")).Open()))
+                    writer.Write(Manifest(id, valid ? version : "9.0.0"));
+                using var assembly = new StreamWriter(zip.CreateEntry(id + "/Extension.dll").Open());
+                assembly.Write(id);
+            }
+            return Asset(id + "-" + version + (arm ? "-win-arm64" : "") + ".zip", tag, data.ToArray());
+        }
+        object Asset(string name, string tag, byte[] data)
+        {
+            packages.Add(name, data);
+            return new { name, size = data.Length, digest = "sha256:" + Convert.ToHexStringLower(SHA256.HashData(data)),
+                browser_download_url = $"https://github.com/{repository}/releases/download/{tag}/{name}" };
+        }
+        static string Manifest(string id, string version) => JsonSerializer.Serialize(new
+        { Id = id, Name = id, Version = version, EntryType = "Fixture", EntryAssembly = "Extension.dll" });
+    }
+
+    private sealed class PluginSyncHandler(Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+            => Task.FromResult(respond(request));
     }
 
     private static IEnumerable<DependencyObject> Descendants(DependencyObject parent)
