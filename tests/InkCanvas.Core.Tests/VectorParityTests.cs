@@ -1081,6 +1081,7 @@ public sealed class VectorParityTests
             // Cache retention is a WinUI extension, covered by StorageManagementTests.
             if (expected["storage"] is null) actual.AsObject().Remove("storage");
             if (expected["startup"]?["isAutoUpdateExtensions"] is null) actual["startup"]?.AsObject().Remove("isAutoUpdateExtensions");
+            if (expected["advanced"]?["enableDeveloperOptions"] is null) actual["advanced"]?.AsObject().Remove("enableDeveloperOptions");
             // WinUI archive paths and schedules have dedicated BoardArchiveTests coverage.
             if (expected["archive"] is null) actual.AsObject().Remove("archive");
             if (expected["ai"]?["Documents"] is null) actual["ai"]?.AsObject().Remove("Documents");
