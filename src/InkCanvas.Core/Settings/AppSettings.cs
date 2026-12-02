@@ -428,6 +428,7 @@ public sealed class AdvancedSettings
     [JsonPropertyName("fingerModeBoundsWidthEraserSize")] public double FingerModeBoundsWidthEraserSize { get; set; } = 0.8;
     [JsonPropertyName("isEnableEdgeGestureUtil")] public bool IsEnableEdgeGestureUtil { get; set; }
     [JsonPropertyName("isLogEnabled")] public bool IsLogEnabled { get; set; } = true;
+    [JsonPropertyName("enableDeveloperOptions")] public bool EnableDeveloperOptions { get; set; }
     [JsonPropertyName("isSecondConfimeWhenShutdownApp")] public bool IsSecondConfimeWhenShutdownApp { get; set; }
 }
 

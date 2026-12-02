@@ -17,6 +17,7 @@
 | InkCanvas.AnalyticGeometry / InkCanvas.Modules.AnalyticGeometry | 有界公式解析、曲线采样与原生公式编辑器 | Host.Contracts、共用墨迹控件与 Windows 本地手写服务 |
 | InkCanvas.Modules.AiAssistant | AI 会话、SSE 网络传输、识别与纠错、原生 WinUI 3 助教窗口 | Host.Contracts 与共用控件，通过明确宿主接口对接画布和课堂 |
 | InkCanvas.Modules.Library | 文稿库、目录导航、保存选择和按需页面预览 | Host.Contracts、共用控件与白板存储，独立状态和预览缓存 |
+| InkCanvas.Modules.MathInkLabeler | 开发者专用的数学手写标注、合并导入与训练集导出 | 解析几何模块提供的共用墨迹输入控件与 Core 存档格式 |
 | InkCanvas.ShellExtension | 文件资源管理器缩略图与首页预览 | 原生 COM、WIC 和 Win32，独立安装，使用系统隔离宿主 |
 | InkCanvas.PluginHost | 一个外部插件对应一个工作进程 | SDK、扩展运行时 |
 | InkCanvas.App | 主体组合根、窗口和交互入口 | 宿主契约与运行时，通过服务接口调用模块 |

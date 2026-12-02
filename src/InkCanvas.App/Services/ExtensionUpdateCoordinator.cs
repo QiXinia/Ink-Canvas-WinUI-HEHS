@@ -20,14 +20,19 @@ public sealed partial class ExtensionUpdateCoordinator : IDisposable
     private int _operationId;
     private readonly string _catalogPath;
     public event Action Changed;
-    public IReadOnlyList<ExtensionRelease> Catalog { get; private set; } = Array.Empty<ExtensionRelease>();
+    private ExtensionRelease[] _catalog = Array.Empty<ExtensionRelease>();
+    public IReadOnlyList<ExtensionRelease> Catalog => _catalog
+        .Where(item => !ExtensionFeed.IsDeveloperOnly(item.Id) || _services.Settings.Advanced.EnableDeveloperOptions)
+        .ToArray();
     public string Status { get; private set; } = "获取仓库插件，查看可安装和可更新的版本";
     public UpdateProgress Progress { get; private set; } = new(UpdateStage.Idle);
     public bool IsBusy { get; private set; }
     public bool HasChecked { get; private set; }
     public string ActiveId { get; private set; }
     public AppVersion HostVersion => _update.CurrentVersion;
-    public IReadOnlyList<PendingExtension> Pending => _services.ExtensionInstalls.Pending;
+    public IReadOnlyList<PendingExtension> Pending => _services.ExtensionInstalls.Pending
+        .Where(item => !ExtensionFeed.IsDeveloperOnly(item.Id) || _services.Settings.Advanced.EnableDeveloperOptions)
+        .ToArray();
 
     public ExtensionUpdateCoordinator(AppServices services, UpdateService update = null)
     {
@@ -39,7 +44,7 @@ public sealed partial class ExtensionUpdateCoordinator : IDisposable
         ReadExplorerVersion();
         try
         {
-            if (File.Exists(_catalogPath)) Catalog = (JsonSerializer.Deserialize<ExtensionRelease[]>(File.ReadAllText(_catalogPath)) ?? Array.Empty<ExtensionRelease>())
+            if (File.Exists(_catalogPath)) _catalog = (JsonSerializer.Deserialize<ExtensionRelease[]>(File.ReadAllText(_catalogPath)) ?? Array.Empty<ExtensionRelease>())
                 .Where(item => item?.Asset is not null && ExtensionFeed.Known.TryGetValue(item.Id ?? "", out var metadata)
                     && metadata.Kind == item.Kind && Version.TryParse(item.Version, out _) && ExtensionFeed.Trusted(item.Asset.Url, _update.Repository)
                     && IsCompatible(item)).ToArray();
@@ -55,6 +60,8 @@ public sealed partial class ExtensionUpdateCoordinator : IDisposable
     public bool FailedInstall(string id) => _services.ExtensionInstalls.Results.Any(item => item.Id == id && !item.Success);
     public string UnavailableReason(ExtensionRelease release)
     {
+        if (ExtensionFeed.IsDeveloperOnly(release.Id) && !_services.Settings.Advanced.EnableDeveloperOptions)
+            return "请先在设置中开启开发者选项，再导入此模块。";
         if (!IsCompatible(release)) return "该扩展与当前 Windows 或 Ink Canvas 的架构不匹配。";
         if (release.Kind == RepositoryExtensionKind.Module && release.HostVersion > HostVersion) return $"需要先将主程序更新至 {release.HostVersion} 或更新版本。";
         if (string.IsNullOrWhiteSpace(release.Asset.Sha256) && string.IsNullOrWhiteSpace(release.Asset.ChecksumsUrl)) return "该发布文件缺少 SHA256 校验信息。";
@@ -72,16 +79,16 @@ public sealed partial class ExtensionUpdateCoordinator : IDisposable
         HasChecked = true;
         SetStatus("正在获取仓库插件列表…", UpdateStage.Checking);
         var catalog = await _update.GetExtensionsAsync(token);
-        Catalog = catalog;
+        _catalog = catalog.ToArray();
         string path = _catalogPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
         Directory.CreateDirectory(Path.GetDirectoryName(path));
         try
         {
-            await File.WriteAllTextAsync(path, JsonSerializer.Serialize(Catalog), token);
+            await File.WriteAllTextAsync(path, JsonSerializer.Serialize(_catalog), token);
             File.Move(path, _catalogPath, true);
         }
         finally { if (File.Exists(path)) File.Delete(path); }
-        SetStatus($"已获取 {catalog.Count} 个仓库插件 · {_update.LastSource}", UpdateStage.Idle);
+        SetStatus($"已获取 {Catalog.Count} 个可用仓库插件 · {_update.LastSource}", UpdateStage.Idle);
     });
 
     public Task InstallAsync(ExtensionRelease release) => RunAsync(async token =>
@@ -120,7 +127,8 @@ public sealed partial class ExtensionUpdateCoordinator : IDisposable
         string archive = await _update.DownloadAssetAsync(release.Asset, cancellation: token);
         SetStatus("正在校验并准备 " + release.Name, UpdateStage.Preparing);
         if (release.Kind == RepositoryExtensionKind.Explorer) await InstallExplorerAsync(archive, release, token);
-        else await Task.Run(() => _services.ExtensionInstalls.StageAsync(archive, release, token), token);
+        else await Task.Run(() => _services.ExtensionInstalls.StageAsync(archive, release, token,
+            _services.Settings.Advanced.EnableDeveloperOptions), token);
         _services.ExtensionInstalls.Results.RemoveAll(result => result.Id == release.Id);
         _update.ReleaseCache();
         Notify();

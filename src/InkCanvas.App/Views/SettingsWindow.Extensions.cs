@@ -19,6 +19,14 @@ public sealed partial class SettingsWindow
 
     private void BuildExtensionsCategory()
     {
+        AddSection("开发者选项");
+        _content.Children.Add(ToggleRow("启用开发者选项", () => S.Advanced.EnableDeveloperOptions,
+            value =>
+            {
+                S.Advanced.EnableDeveloperOptions = value;
+                RefreshExtensionsPage();
+            },
+            note: "仅在启用后导入和显示开发专用模块。更改后请重启 Ink Canvas。"));
         BuildRepositoryExtensions();
         AddSection("原生功能插件");
         _content.Children.Add(InfoRow("安装、更新和开关设置在重启后生效。"));
@@ -28,6 +36,7 @@ public sealed partial class SettingsWindow
         var nativeModules = ExtensionGrid();
         foreach (var module in _services.Modules.Status.OrderBy(module => module.Name, StringComparer.CurrentCulture))
         {
+            if (ExtensionFeed.IsDeveloperOnly(module.Id) && !S.Advanced.EnableDeveloperOptions) continue;
             nativeModules.Children.Add(ExtensionCard(module.Id, module.Name, RepositoryExtensionKind.Module, module, commands));
             displayed.Add((RepositoryExtensionKind.Module, module.Id));
         }

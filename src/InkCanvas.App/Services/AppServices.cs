@@ -36,7 +36,7 @@ public sealed class AppServices : IDisposable
         Controls.Controls.IconFontStyle.BindStyleSource(() => Settings.Appearance.IsIconRegularStyle);
         UpdateCache = new UpdateCache(settingsDirectory is null ? null : Path.Combine(settingsDirectory, "UpdateCache"));
         ExtensionInstalls = new ExtensionInstallStore(Store.Directory);
-        ExtensionInstalls.ApplyPending();
+        ExtensionInstalls.ApplyPending(Settings.Advanced.EnableDeveloperOptions);
         ExtensionStore = new ExtensionPreferencesStore(Store.Directory);
         ExtensionPreferences = ExtensionStore.Load();
         Plugins = new PluginManager(Path.Combine(AppContext.BaseDirectory, "PluginHost", "InkCanvas.PluginHost.exe"), Path.Combine(Store.Directory, "PluginData"));
@@ -198,6 +198,9 @@ public sealed class AppServices : IDisposable
         if (documents is not null && canvasTools is not null) Modules.RegisterPackage("inkcanvas.visualizer", "视频展台",
             ExtensionInstalls.ModuleManifest(AppContext.BaseDirectory, "inkcanvas.visualizer"));
         if (canvasTools is not null) Modules.RegisterPackage("inkcanvas.analytic-geometry", "解析几何", ExtensionInstalls.ModuleManifest(AppContext.BaseDirectory, "inkcanvas.analytic-geometry"));
+        if (canvasTools is not null && Settings.Advanced.EnableDeveloperOptions)
+            Modules.RegisterPackage("inkcanvas.math-ink-labeler", "手写公式数据标注器",
+                ExtensionInstalls.ModuleManifest(AppContext.BaseDirectory, "inkcanvas.math-ink-labeler"));
         if (canvasTools is not null) Modules.RegisterPackage("inkcanvas.ink-layers", "书写图层", ExtensionInstalls.ModuleManifest(AppContext.BaseDirectory, "inkcanvas.ink-layers"));
         if (canvasTools is not null) Modules.RegisterPackage("inkcanvas.floating-window-interceptor", "浮窗拦截器",
             ExtensionInstalls.ModuleManifest(AppContext.BaseDirectory, "inkcanvas.floating-window-interceptor"));

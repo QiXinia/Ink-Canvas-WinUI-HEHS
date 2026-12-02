@@ -26,6 +26,33 @@ public sealed class ExtensionInstallTests : IDisposable
         Assert.Empty(ExtensionFeed.Parse(feed, Repo));
     }
 
+    [Fact]
+    public async Task DeveloperOnlyLabelerRequiresTheSettingForImportAndStartupApply()
+    {
+        const string id = "inkcanvas.math-ink-labeler";
+        Assert.True(ExtensionFeed.IsDeveloperOnly(id));
+        var store = new ExtensionInstallStore(_directory);
+        string package = Archive(id: id, developerOnly: true);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            store.StageAsync(package, Release(id: id), CancellationToken.None));
+        Assert.Empty(store.Pending);
+
+        string incorrectlyMarkedPackage = Archive(id: id, developerOnly: false);
+        await Assert.ThrowsAsync<InvalidDataException>(() =>
+            store.StageAsync(incorrectlyMarkedPackage, Release(id: id), CancellationToken.None, allowDeveloperOnly: true));
+
+        await store.StageAsync(package, Release(id: id), CancellationToken.None, allowDeveloperOnly: true);
+        Assert.Single(store.Pending);
+        store.ApplyPending();
+        Assert.Single(store.Pending);
+        Assert.False(Directory.Exists(Path.Combine(store.UserModules, id)));
+
+        store.ApplyPending(allowDeveloperOnly: true);
+        Assert.Empty(store.Pending);
+        Assert.True(File.Exists(Path.Combine(store.UserModules, id, "Module.dll")));
+    }
+
     private readonly string _directory = Path.Combine(Path.GetTempPath(), "InkCanvas-extension-test-" + Guid.NewGuid().ToString("N"));
     private const string Repo = "QiXinia/Ink-Canvas-WinUI-HEHS";
     private const string Id = "inkcanvas.pdf";
@@ -35,11 +62,16 @@ public sealed class ExtensionInstallTests : IDisposable
     private static ExtensionRelease Release(string version = "1.0.0", string id = Id) => new(id, "PDF", "PDF", version,
         RepositoryExtensionKind.Module, new AppVersion(3, 8, 0, 0), "v3.8.0", new(id + "-" + version + ".zip",
             $"https://github.com/{Repo}/releases/download/v3.8.0/{id}-{version}.zip", 0, null, null));
-    private string Archive(string version = "1.0.0", string id = Id, string extra = null, int api = 1)
+    private string Archive(string version = "1.0.0", string id = Id, string extra = null, int api = 1,
+        bool developerOnly = false)
     {
         string path = Path.Combine(_directory, Guid.NewGuid().ToString("N") + ".zip");
         using var archive = ZipFile.Open(path, ZipArchiveMode.Create);
-        Write(id + "/module.json", JsonSerializer.Serialize(new { Id = id, Name = "PDF", Version = version, ApiVersion = api, EntryAssembly = "Module.dll", EntryType = "Example.Module" }));
+        Write(id + "/module.json", JsonSerializer.Serialize(new
+        {
+            Id = id, Name = "PDF", Version = version, ApiVersion = api, DeveloperOnly = developerOnly,
+            EntryAssembly = "Module.dll", EntryType = "Example.Module",
+        }));
         Write(id + "/Module.dll", "module-" + version);
         if (extra is not null) Write(extra, "invalid");
         return path;

@@ -16,6 +16,7 @@ public sealed record ExtensionManifest
     public PluginCapability[] Capabilities { get; init; } = Array.Empty<PluginCapability>();
     public string[] ImportExtensions { get; init; } = Array.Empty<string>();
     public string[] PackageFiles { get; init; } = Array.Empty<string>();
+    public bool DeveloperOnly { get; init; }
 }
 
 public interface IApplicationModule

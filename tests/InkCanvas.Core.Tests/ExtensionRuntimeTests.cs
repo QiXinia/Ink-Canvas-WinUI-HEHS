@@ -23,6 +23,23 @@ public sealed class ExtensionRuntimeTests
     { public void Start(IModuleContext context) => start(context); public void Stop() => stop?.Invoke(); }
 
     [Fact]
+    public void ModuleServicesAreAvailableOnlyAcrossDeclaredDependencies()
+    {
+        using var runtime = new ModuleRuntime();
+        var provided = new object();
+        object received = null;
+        runtime.Register(Manifest("module.provider"), () => new Module(context => context.Export<object>(provided)));
+        runtime.Register(Manifest("module.dependent", "module.provider"), () =>
+            new Module(context => received = context.GetService<object>()));
+        runtime.Register(Manifest("module.unrelated"), () => new Module(context => context.GetService<object>()));
+        runtime.Start(new HashSet<string>());
+
+        Assert.Same(provided, received);
+        Assert.Equal(ExtensionState.Running, runtime.Status.Single(status => status.Id == "module.dependent").State);
+        Assert.Equal(ExtensionState.Failed, runtime.Status.Single(status => status.Id == "module.unrelated").State);
+    }
+
+    [Fact]
     public void ModuleDependenciesStartInOrderAndStopInReverseOrder()
     {
         var order = new List<string>();

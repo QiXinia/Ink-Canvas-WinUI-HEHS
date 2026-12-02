@@ -1,0 +1,13 @@
+{
+  "Id": "inkcanvas.math-ink-labeler",
+  "Name": "手写公式数据标注器",
+  "Version": "1.0.0",
+  "ApiVersion": 1,
+  "DeveloperOnly": true,
+  "Dependencies": [
+    "inkcanvas.analytic-geometry"
+  ],
+  "EntryAssembly": "InkCanvas.Modules.MathInkLabeler.dll",
+  "EntryType": "InkCanvas.Modules.MathInkLabeler.MathInkLabelerModule",
+  "PackageFiles": []
+}

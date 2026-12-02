@@ -21,13 +21,24 @@ internal static class GeometryRegression
     public static async Task Run(string directory)
     {
         directory = Path.GetFullPath(directory); Directory.CreateDirectory(directory);
-        using var services = new AppServices(Path.Combine(directory, "settings")); services.Settings.Startup.IsAutoUpdate = false;
+        using var services = new AppServices(Path.Combine(directory, "settings"));
+        services.Settings.Startup.IsAutoUpdate = false;
+        services.Settings.Advanced.EnableDeveloperOptions = true;
         using var shell = new ShellController(services); shell.Start(); shell.ToggleBoard();
         try
         {
             await Task.Delay(300);
             var service = services.Modules.GetExport<IAnalyticGeometryService>() ?? throw new InvalidOperationException("Geometry module not available " + JsonSerializer.Serialize(services.Modules.Status));
             CheckOpen(service, shell, directory);
+            var labeler = services.Modules.GetExport<IMathInkLabelerService>()
+                ?? throw new InvalidOperationException("Math ink labeler service is unavailable.");
+            labeler.Open();
+            var labelerWindow = shell.OpenWindows.Single(window => window.GetType().Name == "MathInkDataLabelerWindow");
+            var handwritingPad = labelerWindow.GetType().GetField("_handwriting", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(labelerWindow);
+            var handwritingView = handwritingPad?.GetType().GetProperty("View")?.GetValue(handwritingPad);
+            if (handwritingView?.GetType().FullName != "InkCanvas.Modules.AnalyticGeometry.HandwritingInput")
+                throw new InvalidOperationException("Math ink labeler did not reuse the analytic geometry handwriting input.");
+            labelerWindow.Close();
             var host = shell.CanvasToolsTestHost;
             var type = service.GetType().Assembly.GetType("InkCanvas.Modules.AnalyticGeometry.GeometryDiagnostics", true)!;
             await (Task)type.GetMethod("RunAsync", BindingFlags.Public | BindingFlags.Static)!.Invoke(null, new object[] { host, directory });
@@ -36,7 +47,18 @@ internal static class GeometryRegression
             services.Board.SaveBoard(Path.Combine(directory, "geometry-board.icink"));
             var target = host.CaptureTarget(); services.Board.InsertPageAfterCurrent();
             bool rejected = !host.CommitShape(target, target.Controller.Document.Strokes);
-            var report = new { stalePageRejected = rejected, boardMenuHasGeometryCommand = shell.ExtensionCommands.Any(command => command.PluginId == "inkcanvas.analytic-geometry"), version = typeof(App).Assembly.GetName().Version.ToString() };
+            bool boardMenuHasMathInkLabeler = shell.ExtensionCommands.Any(command =>
+                command.PluginId == "inkcanvas.math-ink-labeler" && command.CommandId == "open");
+            if (!boardMenuHasMathInkLabeler)
+                throw new InvalidOperationException("Developer-enabled whiteboard menu does not expose the data labeler.");
+            var report = new
+            {
+                stalePageRejected = rejected,
+                boardMenuHasGeometryCommand = shell.ExtensionCommands.Any(command => command.PluginId == "inkcanvas.analytic-geometry"),
+                boardMenuHasMathInkLabeler,
+                mathInkLabelerReusesHandwritingInput = true,
+                version = typeof(App).Assembly.GetName().Version.ToString(),
+            };
             await File.WriteAllTextAsync(Path.Combine(directory, "geometry-integration.json"), JsonSerializer.Serialize(report, new JsonSerializerOptions { WriteIndented = true }));
             await CheckDisplaySettingsAsync(shell, services, service, directory);
         }

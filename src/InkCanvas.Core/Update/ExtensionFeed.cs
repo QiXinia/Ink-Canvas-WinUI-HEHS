@@ -32,10 +32,17 @@ public static partial class ExtensionFeed
             ["inkcanvas.visualizer"] = ("视频展台", "摄像头预览与讲义扫描", RepositoryExtensionKind.Module),
             ["inkcanvas.shape-expansion"] = ("图形拓展包", "数学与物理教学图形、网格、多边形识别和高级选区变换", RepositoryExtensionKind.Module),
             ["inkcanvas.infinite-board"] = ("无边画布", "在连续白板上书写、平移和缩放，保存可继续编辑的画布", RepositoryExtensionKind.Module),
+            ["inkcanvas.math-ink-labeler"] = ("手写公式数据标注器", "采集、标注、合并和导出数学公式矢量手写样本", RepositoryExtensionKind.Module),
             ["inkcanvas.legacy-import"] = ("旧版文稿导入", "导入历史版本的笔迹文件", RepositoryExtensionKind.Plugin),
             ["sample.guide-lines"] = ("参考线示例", "在画布中插入参考线", RepositoryExtensionKind.Plugin),
             ["inkcanvas.shell-preview"] = ("资源管理器预览", "白板文件缩略图与资源管理器预览", RepositoryExtensionKind.Explorer),
         };
+    private static readonly HashSet<string> DeveloperOnlyIds = new(StringComparer.Ordinal)
+    {
+        "inkcanvas.math-ink-labeler",
+    };
+
+    public static bool IsDeveloperOnly(string id) => DeveloperOnlyIds.Contains(id ?? "");
 
     [GeneratedRegex(@"\A(?<id>[a-z0-9][a-z0-9.-]{2,63})-(?<version>[0-9]+\.[0-9]+(?:\.[0-9]+){0,2})(?:-win-(?<architecture>x64|arm64))?\.zip\z", RegexOptions.CultureInvariant)]
     private static partial Regex PackageName();

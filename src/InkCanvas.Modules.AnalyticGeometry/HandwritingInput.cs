@@ -38,7 +38,7 @@ public sealed class HandwritingInput : UserControl, IDisposable
     private readonly TouchIconButton _writeBtn, _eraseBtn, _correctBtn;
     private readonly Button _recognize = new() { Content = "识别", MinHeight = 40, MinWidth = 64 };
     private readonly DispatcherQueueTimer _autoRecognize;
-    internal Func<nint> PickerOwner { get; set; }
+    public Func<nint> PickerOwner { get; set; }
     private readonly Dictionary<Guid, (Guid[] Strokes, string Symbol)> _symbolOverrides = new();
     private readonly CancellationTokenSource _lifetime = new();
 
