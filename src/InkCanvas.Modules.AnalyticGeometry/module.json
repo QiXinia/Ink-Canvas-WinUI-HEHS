@@ -1,12 +1,14 @@
 {
   "Id": "inkcanvas.analytic-geometry",
   "Name": "数学工作区 · 解析几何",
-  "Version": "2.6.1",
+  "Version": "2.6.2",
   "ApiVersion": 1,
   "EntryAssembly": "InkCanvas.Modules.AnalyticGeometry.dll",
   "EntryType": "InkCanvas.Modules.AnalyticGeometry.GeometryModule",
   "PackageFiles": [
     "InkCanvas.AnalyticGeometry.dll", "AngouriMath.dll", "Antlr4.Runtime.Standard.dll",
+    "Microsoft.ML.OnnxRuntime.dll", "onnxruntime.dll", "onnxruntime_providers_shared.dll",
+    "Licenses/ONNXRuntime.txt", "Licenses/ONNXRuntime-ThirdPartyNotices.txt",
     "GenericTensor.dll", "HonkSharp.dll", "Numbers.dll",
     "Jint.dll", "Acornima.dll", "Licenses/Jint.txt", "Licenses/Acornima.txt",
     "PdfSharp.dll", "PdfSharp.Shared.dll", "PdfSharp.System.dll", "PdfSharp.Cryptography.dll",

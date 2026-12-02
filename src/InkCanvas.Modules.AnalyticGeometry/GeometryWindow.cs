@@ -64,6 +64,7 @@ public sealed class GeometryWindow : Window
     public GeometryWindow(ICanvasToolsHost host)
     {
         _host = host; Title = "解析几何 — Ink Canvas";
+        _handwriting.PickerOwner = () => WinRT.Interop.WindowNative.GetWindowHandle(this);
         _mathModeAvailable = EnableMathMode(_formulaMath) & EnableMathMode(_secondMath);
         _root.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
         _root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });

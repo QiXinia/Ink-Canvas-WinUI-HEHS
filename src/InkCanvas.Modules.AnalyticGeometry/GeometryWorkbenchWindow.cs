@@ -104,6 +104,7 @@ public sealed partial class GeometryWorkbenchWindow : Window
     internal GeometryWorkbenchWindow(ICanvasToolsHost host, GeometryDisplaySettings display)
     {
         _host = host;
+        Handwriting.PickerOwner = () => WinRT.Interop.WindowNative.GetWindowHandle(this);
         _display = display;
         _view.SetTypography(display.Typography);
         _display.Changed += ApplyDisplaySettings;

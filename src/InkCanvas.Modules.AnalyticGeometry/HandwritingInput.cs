@@ -3,6 +3,7 @@ using InkCanvas.AnalyticGeometry.Algebra;
 using InkCanvas.AnalyticGeometry.Handwriting;
 using InkCanvas.Controls.Controls;
 using InkCanvas.Core.Ink;
+using InkCanvas.Core.Latex;
 using InkCanvas.Ink;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
@@ -12,6 +13,7 @@ using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Shapes;
 using Windows.UI;
 using Windows.UI.Input.Inking;
+using Windows.Storage.Pickers;
 
 namespace InkCanvas.Modules.AnalyticGeometry;
 
@@ -36,6 +38,7 @@ public sealed class HandwritingInput : UserControl, IDisposable
     private readonly TouchIconButton _writeBtn, _eraseBtn, _correctBtn;
     private readonly Button _recognize = new() { Content = "识别", MinHeight = 40, MinWidth = 64 };
     private readonly DispatcherQueueTimer _autoRecognize;
+    internal Func<nint> PickerOwner { get; set; }
     private readonly Dictionary<Guid, (Guid[] Strokes, string Symbol)> _symbolOverrides = new();
     private readonly CancellationTokenSource _lifetime = new();
 
@@ -151,6 +154,7 @@ public sealed class HandwritingInput : UserControl, IDisposable
         var footer = new Grid { ColumnSpacing = 8 };
         footer.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         footer.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        footer.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         footer.Children.Add(_recognize);
         var candidateScroll = new ScrollViewer
         {
@@ -159,6 +163,21 @@ public sealed class HandwritingInput : UserControl, IDisposable
             VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
         };
         Grid.SetColumn(candidateScroll, 1); footer.Children.Add(candidateScroll);
+        var modelSettings = ToolButton(Glyphs.Settings, "手写模型");
+        var modelMenu = new MenuFlyout();
+        var importModel = new MenuFlyoutItem { Text = "导入 m6 模型…" };
+        importModel.Click += async (_, _) => await ImportModelAsync();
+        var modelSource = new MenuFlyoutItem { Text = "打开模型下载页" };
+        modelSource.Click += async (_, _) => await Windows.System.Launcher.LaunchUriAsync(
+            new Uri("https://github.com/dawei7/professor-euler-math-recognition/releases/tag/m6"));
+        modelMenu.Items.Add(importModel);
+        modelMenu.Items.Add(modelSource);
+        var removeModel = new MenuFlyoutItem { Text = "移除本地模型" };
+        removeModel.Click += async (_, _) => await ChangeModelAsync(LocalMathInkModel.Uninstall, "本地模型已移除");
+        modelMenu.Items.Add(removeModel);
+        modelMenu.Opening += (_, _) => removeModel.IsEnabled = LocalMathInkModel.IsInstalled;
+        modelSettings.Flyout = modelMenu;
+        Grid.SetColumn(modelSettings, 2); footer.Children.Add(modelSettings);
 
         var root = new StackPanel { Spacing = 8 };
         root.Children.Add(previewCard);
@@ -173,7 +192,7 @@ public sealed class HandwritingInput : UserControl, IDisposable
         ApplyTheme(previewCard, padBorder);
     }
 
-    private static TouchIconButton ToolButton(string glyph, string label, Action action)
+    private static TouchIconButton ToolButton(string glyph, string label, Action action = null)
     {
         var btn = new TouchIconButton
         {
@@ -187,7 +206,7 @@ public sealed class HandwritingInput : UserControl, IDisposable
         };
         AutomationProperties.SetName(btn, "手写画板 " + label);
         ToolTipService.SetToolTip(btn, label);
-        btn.Click += (_, _) => action();
+        if (action is not null) btn.Click += (_, _) => action();
         return btn;
     }
 
@@ -302,6 +321,41 @@ public sealed class HandwritingInput : UserControl, IDisposable
         if (_controller.Document.Count > 0 && !_controller.HasActiveInteraction) _autoRecognize.Start();
     }
 
+    private async Task ImportModelAsync()
+    {
+        nint owner = PickerOwner?.Invoke() ?? 0;
+        if (_disposed || owner == 0) return;
+        try
+        {
+            var picker = new FileOpenPicker();
+            picker.FileTypeFilter.Add(".zip");
+            WinRT.Interop.InitializeWithWindow.Initialize(picker, owner);
+            var file = await picker.PickSingleFileAsync();
+            if (file is null || _disposed) return;
+            await ChangeModelAsync(() => LocalMathInkModel.Install(file.Path), "m6 模型已导入");
+        }
+        catch (Exception ex)
+        {
+            if (!_disposed) _status.Text = "无法打开模型文件 · " + ex.GetBaseException().Message;
+        }
+    }
+
+    private async Task ChangeModelAsync(Action change, string success)
+    {
+        try
+        {
+            await Task.Run(change);
+            if (_disposed) return;
+            InvalidateRecognition();
+            _status.Text = success;
+            QueueRecognition();
+        }
+        catch (Exception ex)
+        {
+            if (!_disposed) _status.Text = "无法更新本地模型 · " + ex.GetBaseException().Message;
+        }
+    }
+
     public async Task RecognizeAsync()
     {
         if (_disposed || _busy || _controller.Document.Count == 0 || _controller.HasActiveInteraction) return;
@@ -320,14 +374,36 @@ public sealed class HandwritingInput : UserControl, IDisposable
                 if (_symbolOverrides.TryGetValue(strokes[i].Id, out var correction))
                     overridesSnapshot.Add(i, correction.Symbol);
             }
-            var builtIn = await Task.Run(() => MathInkRecognizer.Recognize(inkStrokes, overridesSnapshot), _lifetime.Token);
+            bool useModel = _mode == PadMode.Write && overridesSnapshot.Count == 0 && LocalMathInkModel.IsInstalled;
+            var (builtIn, fromModel) = await Task.Run(() =>
+            {
+                var result = MathInkRecognizer.Recognize(inkStrokes, overridesSnapshot);
+                if (!useModel || inkStrokes.Length == 0) return (result, false);
+                foreach (string latex in LocalMathInkModel.Recognize(inkStrokes, _lifetime.Token))
+                {
+                    if (!LatexToMathML.TryConvert(latex, out string mathMl, out _)) continue;
+                    try
+                    {
+                        string expression = MathMarkup.ToExpression(mathMl);
+                        if (string.IsNullOrWhiteSpace(expression) || expression.Contains('?')) continue;
+                        return (result with
+                        {
+                            Expression = expression,
+                            MathML = mathMl,
+                            Candidates = new[] { expression }.Concat(result.Candidates).Distinct().Take(6).ToArray(),
+                        }, true);
+                    }
+                    catch (FormatException) { }
+                }
+                return (result, false);
+            }, _lifetime.Token);
             if (_disposed || _version != version) return;
             _recognizedStrokeIds = strokes.Select(stroke => stroke.Id).ToArray();
             _lastResult = builtIn;
             UpdatePreview(builtIn);
 
             // Windows recognizes linear text. Keep two-dimensional layout and manual corrections in the local engine.
-            if (overridesSnapshot.Count > 0 || !IsLinear(builtIn)) return;
+            if (fromModel || overridesSnapshot.Count > 0 || !IsLinear(builtIn)) return;
             TryInitializeWindowsRecognizer();
             if (_windowsRecognizer is not null)
             {
@@ -388,7 +464,15 @@ public sealed class HandwritingInput : UserControl, IDisposable
         bool valid = !string.IsNullOrWhiteSpace(result.Expression) && !result.Expression.Contains('?');
         _insertButton.IsEnabled = valid;
         _expressionBadge.Text = valid ? result.Expression : "";
-        _liveMath.Visibility = valid && _liveMath.SetExpression(result.Expression) ? Visibility.Visible : Visibility.Collapsed;
+        if (valid && !string.IsNullOrEmpty(result.MathML))
+        {
+            _liveMath.SetMathML(result.MathML);
+            _liveMath.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            _liveMath.Visibility = valid && _liveMath.SetExpression(result.Expression) ? Visibility.Visible : Visibility.Collapsed;
+        }
 
         UpdateCandidates(result);
         if (_mode == PadMode.Correct) RebuildCorrectionOverlay();
