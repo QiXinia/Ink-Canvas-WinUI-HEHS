@@ -24,6 +24,8 @@ public sealed partial class ShellController
         _bar.Bar.GestureSettingsOverride = DocumentActive ? _documentWorkspace.Gestures : null;
         _bar.Bar.SupportsViewRotation = !DocumentActive || _documentWorkspace.SupportsViewRotation;
         _bar.Bar.Controller = controller;
+        var tools = DocumentActive ? _documentWorkspace as IDocumentToolbar : null;
+        _bar.Bar.SetDocumentOptions(tools is null ? null : _documentWorkspace.Window.Title, tools is null ? null : tools.CreateToolbarOptions);
         _bar.Bar.RefreshSettingsVisuals();
         CanvasToolTargetChanged?.Invoke();
         QueueDesktopMedia();
@@ -160,6 +162,7 @@ public sealed partial class ShellController
     {
         public IAiDocumentBridge DocumentAi => shell._documentAi;
         public Window Owner => shell.DocumentActive ? shell._documentWorkspace.Window : (Window)shell._board ?? shell._bar;
+        public bool IsBoardOpen => shell._board is not null;
         public Core.Settings.AppSettings Settings => shell.Services.Settings;
         public string DataDirectory => shell.Services.Store.Directory;
         public void SavePreferences() => shell.Services.SaveSettings();

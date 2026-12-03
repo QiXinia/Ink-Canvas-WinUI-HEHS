@@ -146,7 +146,7 @@ internal sealed class DocumentAiService : IAiDocumentService, IDisposable
                 if (batch.Count >= 4 || batchBytes + bytes > 32L * 1024 * 1024 && batch.Count > 0)
                 {
                     SetStatus($"正在分析第 {all.Count - batch.Count + 1}–{all.Count} 张 PNG…");
-                    caption = await _client.DescribeAsync(batch, caption?.Description, settings, token);
+                    caption = await _client.DescribeAsync(batch, caption?.Description, settings, token, request.EducationLevel);
                     RetireBatch();
                     batch.Clear(); batchBytes = 0;
                 }
@@ -154,7 +154,7 @@ internal sealed class DocumentAiService : IAiDocumentService, IDisposable
             }
             if (batch.Count > 0)
             {
-                caption = await _client.DescribeAsync(batch, caption?.Description, settings, token);
+                caption = await _client.DescribeAsync(batch, caption?.Description, settings, token, request.EducationLevel);
                 RetireBatch();
             }
             if (caption is null) throw new InvalidDataException("文件中没有可供模型分析的页面。");
@@ -174,7 +174,11 @@ internal sealed class DocumentAiService : IAiDocumentService, IDisposable
                     File.Move(details + ".tmp", details, true);
                 }
             }
-            var result = new AiDocumentResult(request.Path, destination, caption.Title, caption.Description, all.Count, DateTimeOffset.UtcNow);
+            var result = new AiDocumentResult(request.Path, destination, caption.Title, caption.Description, all.Count, DateTimeOffset.UtcNow)
+            {
+                EducationLevel = request.EducationLevel,
+                Subject = AcademicSubjects.IsValid(request.EducationLevel, caption.Subject) ? caption.Subject : null,
+            };
             try { await File.WriteAllTextAsync(Path.Combine(directory, "analysis.json"), JsonSerializer.Serialize(new { Result = result, Images = all })); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Core.Diagnostics.FileLog.WriteLogToFile("记录 AI 图像缓存 " + ex.Message); }
             SetStatus($"已生成名称和描述 · {caption.Title} · {all.Count} 张 PNG");

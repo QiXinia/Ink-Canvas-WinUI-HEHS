@@ -373,8 +373,6 @@ public sealed partial class ShellController : IShellActions, IDisposable
 
         ApplyEdgeGestureSetting();
 
-        if (Services.Settings.Startup.IsAutoUpdate)
-            _ = Updater.CheckAsync(interactive: false);
     }
 
     private void OnBarLayoutChanged()
@@ -1091,8 +1089,7 @@ public sealed partial class ShellController : IShellActions, IDisposable
             ActivateSettingsWindow(_settings); return;
         }
         if (_settingsOpening || _exiting) return;
-        _settingsOpening = true;
-        _dispatcher.TryEnqueue(() =>
+        _settingsOpening = _dispatcher.TryEnqueue(() =>
         {
             try
             {
@@ -1100,9 +1097,15 @@ public sealed partial class ShellController : IShellActions, IDisposable
                 _bar?.ClosePanels();
                 _palette?.DismissIfUnpinned();
                 _shapePicker?.DismissIfUnpinned();
-                var window = new SettingsWindow(Services, Updater, this, RosterDirectory);
+                var initialCategory = _requestedSettingsCategory;
+                var window = new SettingsWindow(Services, Updater, this, RosterDirectory, initialCategory);
                 _settings = window;
-                ShowRequestedSettingsPage(window);
+                if (_requestedSettingsCategory == initialCategory)
+                {
+                    if (initialCategory == "抽奖与点名") window.RevealRosterEditor();
+                    _requestedSettingsCategory = null;
+                }
+                else ShowRequestedSettingsPage(window);
                 NotifyWindowOpened(window);
                 window.SettingsChanged += OnSettingsChanged;
                 window.Closed += (_, _) =>

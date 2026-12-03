@@ -1,7 +1,7 @@
 {
   "Id": "inkcanvas.render-hud",
   "Name": "调试浮窗",
-  "Version": "1.1.0",
+  "Version": "1.1.1",
   "ApiVersion": 1,
   "EntryAssembly": "InkCanvas.Modules.RenderHud.dll",
   "EntryType": "InkCanvas.Modules.RenderHud.RenderHudModule",

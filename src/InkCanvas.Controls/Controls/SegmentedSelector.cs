@@ -64,7 +64,7 @@ public sealed class SegmentedSelector : UserControl
         get => _selectedIndex;
         set
         {
-            if (value < 0 || value >= _buttons.Count) return;
+            if (value < -1 || value >= _buttons.Count) return;
             bool changed = _selectedIndex != value;
             _selectedIndex = value;
             for (int i = 0; i < _buttons.Count; i++) _buttons[i].IsChecked = i == value;

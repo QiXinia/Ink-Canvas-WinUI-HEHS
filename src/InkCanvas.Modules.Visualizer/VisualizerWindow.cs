@@ -8,9 +8,10 @@ using Microsoft.UI.Dispatching;
 
 namespace InkCanvas.Modules.Visualizer;
 
-internal sealed partial class VisualizerWindow : Window, IDocumentWorkspace
+internal sealed partial class VisualizerWindow : Window, IDocumentWorkspace, IDocumentToolbar
 {
     private readonly IDocumentWorkspaceHost _host;
+    private readonly bool _openedFromBoard;
     private readonly CancellationTokenSource _lifetime = new();
     private readonly Grid _root = new() { RequestedTheme = ElementTheme.Dark, Background = Brush(0, 0, 0, 0) };
     private readonly Grid _stage = new();
@@ -27,6 +28,7 @@ internal sealed partial class VisualizerWindow : Window, IDocumentWorkspace
     public VisualizerWindow(IDocumentWorkspaceHost host)
     {
         _host = host;
+        _openedFromBoard = host.IsBoardOpen;
         _live = new FrameItem(this, "实时");
         for (int i = 0; i < _panes.Length; i++) _panes[i] = new Pane(this, i);
         Title = "视频展台";
@@ -48,7 +50,7 @@ internal sealed partial class VisualizerWindow : Window, IDocumentWorkspace
             _closed = true;
             _lifetime.Cancel();
             _toastTimer.Stop();
-            StopChromeTimers();
+            _cameraSettings?.Hide();
             StopCamera();
             foreach (var pane in _panes) pane.Dispose();
             _live.Dispose();
@@ -63,7 +65,7 @@ internal sealed partial class VisualizerWindow : Window, IDocumentWorkspace
         UseNativeFrame();
         Initialization = RunAsync(async () =>
         {
-            if (_host.Owner?.GetType().Name == "BoardWindow" && !await _host.CloseActiveBoardAsync())
+            if (_openedFromBoard && !await _host.CloseActiveBoardAsync())
             {
                 Close();
                 return;
@@ -73,11 +75,11 @@ internal sealed partial class VisualizerWindow : Window, IDocumentWorkspace
                 Close();
                 return;
             }
+            if (_closed) return;
             _host.Attach(this);
             _attached = true;
             await LoadCamerasAsync();
-            if (startPreview && _cameras.SelectedItem is Windows.Devices.Enumeration.DeviceInformation device)
-                await StartCameraAsync(device);
+            if (startPreview && PreferredCamera is { } device) await StartCameraAsync(device);
         });
     }
 

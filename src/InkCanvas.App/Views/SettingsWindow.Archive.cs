@@ -137,7 +137,7 @@ public sealed partial class SettingsWindow
             if (_building || _synchronizingControls || !double.IsFinite(args.NewValue)) return;
             int value = (int)Math.Clamp(args.NewValue, min, max);
             if (get() == value) return;
-            set(value); Commit();
+            set(value); QueueNumericCommit();
         };
         _refreshControls.Add(() => number.Value = get());
         return Searchable(Card(Row(title, number)), title);

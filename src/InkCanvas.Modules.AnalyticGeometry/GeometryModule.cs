@@ -18,6 +18,7 @@ public sealed class GeometryModule : IApplicationModule
         context.Export<IMathInkLabelerFactory>(new MathInkLabelerFactory());
         context.Export<InkCanvas.Ink.IInlineShapeProvider>(new InlineConstructionEditing(display));
         context.RegisterCleanup(_service.Dispose); context.Export<IAnalyticGeometryService>(_service);
+        context.RegisterCommand(new("open", "解析几何", "数学工作区、代数计算、二维与三维联动作图", "\uE247"), () => { _service.Open(); return Task.CompletedTask; });
         _service.RegisterAssistant(context);
         context.RegisterCleanup(context.GetService<IModuleSettingsRegistry>().Register(new(
             "inkcanvas.analytic-geometry.settings", GeometryDisplaySettings.Page, "\uE8EF", "解析几何 图形 标签 文字 字号 坐标轴",

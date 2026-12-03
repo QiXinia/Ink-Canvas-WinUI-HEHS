@@ -36,6 +36,7 @@ internal static class MoreMenuRegression
         {
             shell.Start(); shell.StartInClickThrough();
             await Task.Delay(250);
+            await CheckBoardMenu();
             var bar = shell.OpenWindows.OfType<FloatingBarWindow>().Single();
             foreach (int theme in new[] { 1, 2 })
             foreach (int scale in new[] { 50, 100, 150, 200 })
@@ -131,36 +132,6 @@ internal static class MoreMenuRegression
             await BoardWindowRegression.SaveVisual((FrameworkElement)settings.Content, Path.Combine(directory, "settings-guide.png"));
             settings.Close();
 
-            shell.ToggleBoard();
-            await Task.Delay(180);
-            var board = shell.OpenWindows.OfType<BoardWindow>().Single();
-            Invoke(Descendants(board.Content).OfType<Button>().First(button => Descendants(button).OfType<TextBlock>().Any(text => text.Text == "更多")));
-            await Task.Delay(120);
-            var boardPanel = board.ToolPanels.Single();
-            await BoardWindowRegression.SaveVisual((FrameworkElement)boardPanel.Content, Path.Combine(directory, "board-more.png"));
-            var boardLabels = Descendants(boardPanel.Content).OfType<Button>().Select(button => ToolTipService.GetToolTip(button)?.ToString()
-                ?? (button.Content as StackPanel)?.Children.OfType<TextBlock>().Select(text => text.Text).FirstOrDefault()).Where(text => text is not null).ToArray();
-            Check("board retains its AI tool when available", disabled || boardLabels.Contains("AI 助手"));
-            Check("board files and settings follow plugin tools", boardLabels.TakeLast(5)
-                .SequenceEqual(new[] { "保存墨迹", "打开文件", "文件选项", "设置", "退出" }));
-            if (!disabled)
-            {
-                Invoke(Descendants(boardPanel.Content).OfType<Button>().Single(button => button.Content is StackPanel row
-                    && row.Children.OfType<TextBlock>().Any(text => text.Text == "打开文件")));
-                var library = await LibraryWindow();
-                Check("board open file enters the library browser", library.GetType().GetProperty("Mode")?.GetValue(library)?.ToString() == "Browse");
-                library.Close();
-                Invoke(Descendants(board.Content).OfType<Button>().First(button => Descendants(button).OfType<TextBlock>().Any(text => text.Text == "更多")));
-                await Task.Delay(120);
-                boardPanel = board.ToolPanels.Single();
-            }
-            var boardInsert = Descendants(boardPanel.Content).OfType<Button>().Single(button => ToolTipService.GetToolTip(button)?.ToString() == "插入");
-            Invoke(boardInsert);
-            await Task.Delay(120);
-            var boardInsertion = board.ToolPanels.Single();
-            Check("board shares the insertion submenu", Buttons(boardInsertion.Content).Select(button => button.Label)
-                .SequenceEqual(new[] { "插入图片", "插入视频", "插入 PDF" }));
-            await BoardWindowRegression.SaveVisual((FrameworkElement)boardInsertion.Content, Path.Combine(directory, "board-insert.png"));
         }
         catch (Exception ex) { checks.Add(new { check = "more menu exception", passed = false, error = ex.ToString() }); }
         finally
@@ -168,6 +139,62 @@ internal static class MoreMenuRegression
             foreach (var window in shell.OpenWindows.Where(window => window.GetType().Name == "LibraryWindow").ToArray()) window.Close();
             await File.WriteAllTextAsync(Path.Combine(directory, "more-menu.json"), JsonSerializer.Serialize(checks, new JsonSerializerOptions { WriteIndented = true }));
             shell.Dispose(); Application.Current.Exit();
+        }
+        async Task CheckBoardMenu()
+        {
+            shell.ToggleBoard();
+            await Task.Delay(180);
+            var board = shell.OpenWindows.OfType<BoardWindow>().Single();
+            var more = Descendants(board.Content).OfType<Button>().First(button => Descendants(button).OfType<TextBlock>().Any(text => text.Text == "更多"));
+            var boardPanel = await OpenBoardMore();
+            await BoardWindowRegression.SaveVisual((FrameworkElement)boardPanel.Content, Path.Combine(directory, "board-more.png"));
+            var boardLabels = Descendants(boardPanel.Content).OfType<Button>().Select(button => ToolTipService.GetToolTip(button)?.ToString())
+                .Where(text => text is not null).ToArray();
+            Check("board PDF and AI availability follow module preferences", boardLabels.Contains("AI 助手") == !disabled
+                && boardLabels.Contains("打开 PDF") == !disabled);
+            Check("board exposes one visualizer and one lottery entry", boardLabels.Count(label => label == "视频展台") == 1
+                && boardLabels.Count(label => label == "随机点名") == 1 && !boardLabels.Contains("单次抽选"));
+            Check("board moves page deletion out of the more menu", boardLabels.Contains("页面管理") && !boardLabels.Contains("删除本页"));
+            var tools = (Grid)BoardButton(boardPanel, "计时器").Parent;
+            var canvas = (Grid)BoardButton(boardPanel, "全屏").Parent;
+            var extensions = (Grid)BoardButton(boardPanel, "视频展台").Parent;
+            Check("board tools and canvas align to four touch-sized columns", tools.ColumnDefinitions.Count == 4
+                && canvas.ColumnDefinitions.Count == 4 && tools.Children.Concat(canvas.Children).OfType<TouchIconButton>()
+                    .All(button => button.ActualWidth >= 76 && button.ActualHeight >= 64)
+                && Math.Abs(BoardButton(boardPanel, "计时器").ActualWidth - BoardButton(boardPanel, "全屏").ActualWidth) < 1
+                && extensions.ColumnDefinitions.Count == 2);
+            Check("board files and settings follow plugin tools", boardLabels.TakeLast(5)
+                .SequenceEqual(new[] { "保存墨迹", "打开文件", "文件选项", "设置", "退出" }));
+            var pan = (TouchIconButton)BoardButton(boardPanel, "单指拖动");
+            var originalTool = board.CurrentController.Tool;
+            Invoke(pan);
+            await Task.Delay(50);
+            Check("board pan shows its active state", pan.IsSelected && board.CurrentController.Tool == InkCanvas.Ink.InkTool.Pan);
+            Invoke(pan);
+            await Task.Delay(50);
+            Check("board pan restores the previous tool", !pan.IsSelected && board.CurrentController.Tool == originalTool);
+            if (!disabled)
+            {
+                Invoke(BoardButton(boardPanel, "打开文件"));
+                var library = await LibraryWindow();
+                Check("board open file enters the library browser", library.GetType().GetProperty("Mode")?.GetValue(library)?.ToString() == "Browse");
+                library.Close();
+                boardPanel = await OpenBoardMore();
+            }
+            Invoke(BoardButton(boardPanel, "文件选项"));
+            await Task.Delay(120);
+            var fileItems = VisualTreeHelper.GetOpenPopupsForXamlRoot(((FrameworkElement)board.Content).XamlRoot)
+                .SelectMany(popup => Descendants(popup.Child).OfType<MenuFlyoutItem>()).Select(item => item.Text).ToArray();
+            Check("board file options preserve video and PDF insertion", fileItems.Contains("插入视频") && fileItems.Contains("插入 PDF") == !disabled);
+            shell.ToggleBoard();
+            await Task.Delay(180);
+
+            async Task<ToolOptionsWindow> OpenBoardMore()
+            {
+                Invoke(more);
+                await Task.Delay(120);
+                return board.ToolPanels.Single();
+            }
         }
         void Check(string name, bool passed) => checks.Add(new { check = name, passed });
         async Task<Window> LibraryWindow()
@@ -196,6 +223,8 @@ internal static class MoreMenuRegression
     }
 
     private static IEnumerable<TouchIconButton> Buttons(DependencyObject root) => Descendants(root).OfType<TouchIconButton>();
+    private static Button BoardButton(ToolOptionsWindow panel, string name) =>
+        Descendants(panel.Content).OfType<Button>().Single(button => AutomationProperties.GetName(button) == name);
     private static void Invoke(Button button) => ((IInvokeProvider)new ButtonAutomationPeer(button).GetPattern(PatternInterface.Invoke)).Invoke();
     private static IEnumerable<DependencyObject> Descendants(DependencyObject root)
     {

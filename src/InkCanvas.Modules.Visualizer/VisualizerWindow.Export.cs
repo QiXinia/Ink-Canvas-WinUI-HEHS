@@ -29,8 +29,9 @@ internal sealed partial class VisualizerWindow
 
     private void ReturnToBoard()
     {
-        _host.ShowBoard();
+        if (!_openedFromBoard || _closed || _busy) return;
         Close();
+        _host.ShowBoard();
     }
 
     private async Task<ScanImage> DecodeAsync(IRandomAccessStream stream, CancellationToken token)

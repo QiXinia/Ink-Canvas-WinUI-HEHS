@@ -11,6 +11,13 @@ public sealed class InfiniteBoardModule : IApplicationModule
         var workspace = new InfiniteBoardService(context.GetService<IDocumentWorkspaceHost>());
         context.RegisterCleanup(workspace.Dispose);
         context.Export<IInfiniteBoardService>(workspace);
+        var host = context.GetService<IDocumentWorkspaceHost>();
+        context.RegisterCommand(new("open", "无边画布", "打开可自由平移和缩放的连续白板", "\uF160", CommandPlacement.CanvasView), async () =>
+        {
+            if (!await host.CloseActiveBoardAsync()) return;
+            if (workspace.ActivateExisting()) return;
+            if (await host.CloseActiveDocumentAsync()) workspace.Open();
+        });
         workspace.RegisterAssistantTools(context);
     }
 

@@ -67,13 +67,13 @@ switch ($Task) {
     }
     'run' {
         Invoke-Dotnet @('build', $appProject, '-c', $Configuration, '-p:Platform=x64', '--nologo')
-        $exe = Join-Path $repo "src\InkCanvas.App\bin\x64\$Configuration\net10.0-windows10.0.26100.0\win-x64\InkCanvas.exe"
+        $exe = Join-Path $repo "src\InkCanvas.App\bin\x64\$Configuration\net11.0-windows10.0.26100.0\win-x64\InkCanvas.exe"
         Start-Process -FilePath $exe | Out-Null
         Write-Host "Started $exe"
     }
     'selftest' {
         Invoke-Dotnet @('build', $appProject, '-c', $Configuration, '-p:Platform=x64', '--nologo')
-        $exe = Join-Path $repo "src\InkCanvas.App\bin\x64\$Configuration\net10.0-windows10.0.26100.0\win-x64\InkCanvas.exe"
+        $exe = Join-Path $repo "src\InkCanvas.App\bin\x64\$Configuration\net11.0-windows10.0.26100.0\win-x64\InkCanvas.exe"
         $out = Join-Path $env:TEMP 'inkcanvas-selftest'
         New-Item -ItemType Directory -Force -Path $out | Out-Null
         $p = Start-Process -FilePath $exe -ArgumentList "--selftest=$out" -PassThru

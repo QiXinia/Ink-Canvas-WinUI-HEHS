@@ -40,6 +40,34 @@ public sealed class ExtensionRuntimeTests
     }
 
     [Fact]
+    public async Task ModuleCommandsAreCachedDispatchedAndWithdrawnWithTheirOwner()
+    {
+        using var runtime = new ModuleRuntime();
+        int calls = 0;
+        runtime.Register(Manifest("module.tools"), () => new Module(context =>
+        {
+            context.RegisterCommand(new("open", "Open", null, "icon", CommandPlacement.QuickTool), () => { calls++; return Task.CompletedTask; });
+            context.Export<ICounter>(new Counter(() => throw new InvalidOperationException("failure")));
+        }));
+        runtime.Register(Manifest("module.failed"), () => new Module(context =>
+        {
+            context.RegisterCommand(new("open", "Failed", null, null), () => Task.CompletedTask);
+            throw new InvalidOperationException("startup failure");
+        }));
+        runtime.Start(new HashSet<string>());
+        var snapshot = runtime.Commands;
+        var command = Assert.Single(snapshot);
+        Assert.Same(snapshot, runtime.Commands);
+        Assert.Equal(CommandPlacement.QuickTool, command.Placement);
+        Assert.True(runtime.TryExecuteCommand(command, out var execution));
+        await execution;
+        Assert.Equal(1, calls);
+        Assert.False(runtime.Invoke<ICounter>(counter => counter.Run()));
+        Assert.Empty(runtime.Commands);
+        Assert.False(runtime.TryExecuteCommand(command, out _));
+    }
+
+    [Fact]
     public void ModuleDependenciesStartInOrderAndStopInReverseOrder()
     {
         var order = new List<string>();
@@ -295,7 +323,7 @@ public sealed class ExtensionRuntimeTests
             const string configuration = "Release";
 #endif
             string platform = new DirectoryInfo(AppContext.BaseDirectory).Parent?.Parent?.Parent?.Name == "x64" ? "x64" : "";
-            return Path.Combine(Repository, projectDirectory, "bin", platform, configuration, "net10.0", "win-x64");
+            return Path.Combine(Repository, projectDirectory, "bin", platform, configuration, "net11.0", "win-x64");
         }
 
         public void Add(string id, string type, int api = 1, string folder = null)

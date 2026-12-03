@@ -29,7 +29,6 @@ public sealed class UpdateCoordinator : IDisposable
     {
         _services = services;
         _update = update ?? new UpdateService(cache: services.UpdateCache);
-        _update.StatusChanged += OnTransportStatus;
         _update.ProgressChanged += OnProgress;
         _timer = _dispatcher.CreateTimer();
         _timer.Interval = TimeSpan.FromMinutes(1);
@@ -55,7 +54,8 @@ public sealed class UpdateCoordinator : IDisposable
     public UpdateProgress Progress { get; private set; } = new(UpdateStage.Idle);
     public bool IsBusy => _running;
     public bool IsSyncingExtensions { get; private set; }
-    public bool CanCancel => _running && Progress.Stage is UpdateStage.Checking or UpdateStage.Downloading or UpdateStage.Verifying or UpdateStage.Preparing;
+    public bool CanCancel => _running && Progress.Stage is UpdateStage.Checking or UpdateStage.Downloading
+        or UpdateStage.Verifying or UpdateStage.Preparing or UpdateStage.SwitchingSource;
     public UpdateCache Cache => _update.Cache;
     public DateTime? LastCheckUtc { get; private set; }
     public string TargetVersion => _pending?.Tag;
@@ -214,16 +214,6 @@ public sealed class UpdateCoordinator : IDisposable
         if (_archive is null) _update.ReleaseCache();
         if (!_disposed) StatusChanged?.Invoke();
     }
-    private void OnTransportStatus(string status)
-    {
-        int operation = _operationId;
-        _dispatcher.TryEnqueue(() =>
-        {
-            if (_disposed || !_running || operation != _operationId) return;
-            Status = status;
-            ProgressChanged?.Invoke();
-        });
-    }
     private void OnProgress(UpdateProgress progress)
     {
         int operation = _operationId;
@@ -234,6 +224,7 @@ public sealed class UpdateCoordinator : IDisposable
             Status = progress.Stage switch
             {
                 UpdateStage.Downloading => $"正在下载 {_pending?.Tag}" + (progress.Fraction is double value ? $" · {value:P0}" : ""),
+                UpdateStage.SwitchingSource => "正在切换更新源…",
                 UpdateStage.Verifying => "正在校验更新包 SHA256…",
                 UpdateStage.Preparing => "正在准备更新文件…",
                 _ => Status,
@@ -279,6 +270,6 @@ public sealed class UpdateCoordinator : IDisposable
     public void Dispose()
     {
         if (_disposed) return; _disposed = true;
-        _timer.Stop(); _lifetime.Cancel(); _update.StatusChanged -= OnTransportStatus; _update.ProgressChanged -= OnProgress; _update.Dispose();
+        _timer.Stop(); _lifetime.Cancel(); _update.ProgressChanged -= OnProgress; _update.Dispose();
     }
 }

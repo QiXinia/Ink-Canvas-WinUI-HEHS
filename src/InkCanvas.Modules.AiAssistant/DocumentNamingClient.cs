@@ -11,7 +11,10 @@ using InkCanvas.Modules.AiAssistant.Providers;
 
 namespace InkCanvas.Modules.AiAssistant;
 
-public sealed record DocumentCaption(string Title, string Description);
+public sealed record DocumentCaption(string Title, string Description)
+{
+    public string Subject { get; init; }
+}
 
 public sealed class DocumentNamingClient
 {
@@ -28,8 +31,12 @@ public sealed class DocumentNamingClient
             throw new InvalidOperationException("请先在 AI 存档设置中配置支持多图的模型服务地址。");
     }
 
-    public async Task<DocumentCaption> DescribeAsync(IReadOnlyList<AiDocumentImage> images, string previousSummary, AiDocumentSettings settings, CancellationToken token)
+    public Task<DocumentCaption> DescribeAsync(IReadOnlyList<AiDocumentImage> images, string previousSummary, AiDocumentSettings settings, CancellationToken token)
+        => DescribeAsync(images, previousSummary, settings, token, null);
+
+    public async Task<DocumentCaption> DescribeAsync(IReadOnlyList<AiDocumentImage> images, string previousSummary, AiDocumentSettings settings, CancellationToken token, string level)
     {
+        string instructions = Instructions + (level is null ? "" : $"\n学段：{level}。JSON 中增加 subject 字段，从以下学科中选择一个，不确定则返回空字符串：{string.Join("、", InkCanvas.Features.Board.AcademicSubjects.For(level))}。");
         if (string.IsNullOrWhiteSpace(settings.Endpoint) && _connections?.Active is { } connection)
         {
             if (!connection.SendImages) throw new InvalidOperationException("存档命名需要在 AI 助手连接中启用截图输入，并选择支持图片的模型。");
@@ -37,7 +44,7 @@ public sealed class DocumentNamingClient
             foreach (var image in images) encoded.Add(Convert.ToBase64String(await File.ReadAllBytesAsync(image.Path, token)));
             using var client = new AiProviderClient();
             string caption = await client.CompleteAsync(connection with { Search = false }, _connections.Key(connection.Id),
-                new(Instructions, "分析这些文稿图片。\n" + previousSummary, Array.Empty<AssistantMessage>(), encoded), token);
+                new(instructions, "分析这些文稿图片。\n" + previousSummary, Array.Empty<AssistantMessage>(), encoded), token);
             return Parse(caption);
         }
         var environment = AiConfig.ReadFromEnvironment();
@@ -45,7 +52,7 @@ public sealed class DocumentNamingClient
         string model = string.IsNullOrWhiteSpace(settings.Model) ? environment.Model : settings.Model.Trim();
         if (!Uri.TryCreate(endpoint, UriKind.Absolute, out var uri) || uri.Scheme is not ("https" or "http"))
             throw new InvalidOperationException("请先在 AI 存档设置中配置支持多图的模型服务地址。");
-        string question = Instructions + (string.IsNullOrEmpty(previousSummary) ? "" : "\n前面批次的内容摘要如下，请结合本批图片更新整体命名和描述。\n" + previousSummary);
+        string question = instructions + (string.IsNullOrEmpty(previousSummary) ? "" : "\n前面批次的内容摘要如下，请结合本批图片更新整体命名和描述。\n" + previousSummary);
         bool assistantProtocol = settings.AssistantProtocol || string.IsNullOrWhiteSpace(settings.Endpoint) && !string.IsNullOrWhiteSpace(environment.Endpoint);
         if (assistantProtocol)
         {
@@ -108,7 +115,10 @@ public sealed class DocumentNamingClient
         if (string.IsNullOrWhiteSpace(title) || title is "." or "..") throw new InvalidDataException("模型返回的文件名无效。");
         string stem = title.Split('.')[0].ToUpperInvariant();
         if (new[] { "CON", "PRN", "AUX", "NUL" }.Contains(stem) || stem.Length == 4 && (stem.StartsWith("COM") || stem.StartsWith("LPT")) && char.IsDigit(stem[3])) title = "文稿 " + title;
-        return new(title, description.Length > 1500 ? description[..1500] : description);
+        return new(title, description.Length > 1500 ? description[..1500] : description)
+        {
+            Subject = json.RootElement.TryGetProperty("subject", out var subject) && subject.ValueKind == JsonValueKind.String ? subject.GetString()?.Trim() : null,
+        };
     }
 
     private static string ImageLabel(AiDocumentImage image) => $"第 {image.Page} 页 · {image.Role}"

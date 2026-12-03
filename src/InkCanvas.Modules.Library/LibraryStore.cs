@@ -41,6 +41,8 @@ internal sealed class LibraryState
     public List<string> Recent { get; set; } = new();
     public string LastFolder { get; set; }
     public bool ListView { get; set; }
+    public bool CompactView { get; set; }
+    public string EducationLevel { get; set; } = AcademicSubjects.DefaultLevel;
     public int Sort { get; set; }
 }
 
@@ -64,6 +66,7 @@ internal sealed class LibraryStore
     private readonly SemaphoreSlim _stateGate = new(1);
     public LibraryState State { get; private set; } = new();
     private Task _loading;
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (long Length, DateTime Modified, BoardArchiveMetadata Metadata)> _metadata = new(StringComparer.OrdinalIgnoreCase);
     public LibraryStore(IBoardLibraryHost host) => _host = host;
 
     public Task LoadAsync() => _loading ??= LoadCoreAsync();
@@ -74,8 +77,35 @@ internal sealed class LibraryStore
             using var stream = File.OpenRead(System.IO.Path.Combine(DirectoryPath, "library.json"));
             State = await JsonSerializer.DeserializeAsync<LibraryState>(stream) ?? new();
             State.Locations ??= new(); State.Favorites ??= new(); State.Recent ??= new();
+            if (!AcademicSubjects.Levels.Contains(State.EducationLevel)) State.EducationLevel = AcademicSubjects.DefaultLevel;
         }
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException) { State = new(); }
+    }
+
+    public async Task<BoardArchiveMetadata> ReadMetadataAsync(string path, CancellationToken token)
+    {
+        var file = new FileInfo(path);
+        long length = file.Length;
+        DateTime modified = file.LastWriteTimeUtc;
+        if (_metadata.TryGetValue(path, out var cached) && cached.Length == length && cached.Modified == modified) return cached.Metadata;
+        var metadata = BoardFileType.Pdf.Matches(path)
+            ? await _host.ReadPdfClassificationAsync(path, token).ConfigureAwait(false)
+            : await BoardService.ReadArchiveMetadataAsync(path, token).ConfigureAwait(false);
+        if (_metadata.Count >= 2048) _metadata.Clear();
+        _metadata[path] = (length, modified, metadata);
+        return metadata;
+    }
+
+    public bool CanClassify(LibraryEntry entry) => entry is { IsFolder: false } &&
+        (entry.FileType == BoardFileType.Native || entry.FileType == BoardFileType.Pdf && _host.SupportsPdfClassification);
+
+    public async Task WriteClassificationAsync(LibraryEntry entry, string level, string subject, long length, DateTime modified, CancellationToken token)
+    {
+        if (entry.FileType == BoardFileType.Pdf)
+            await _host.WritePdfClassificationAsync(entry.Path, level, subject, length, modified, token);
+        else
+            await BoardService.UpdateArchiveDetailsAsync(entry.Path, null, null, length, modified, level, subject, false, token);
+        _metadata.TryRemove(entry.Path, out _);
     }
 
     public async Task SaveAsync()
@@ -85,7 +115,7 @@ internal sealed class LibraryStore
         {
             Directory.CreateDirectory(DirectoryPath);
             var snapshot = new LibraryState { Locations = State.Locations.ToList(), Favorites = State.Favorites.ToList(), Recent = State.Recent.ToList(), LastFolder = State.LastFolder,
-                ListView = State.ListView, Sort = State.Sort };
+                ListView = State.ListView, CompactView = State.CompactView, Sort = State.Sort, EducationLevel = State.EducationLevel };
             string temporary = System.IO.Path.Combine(DirectoryPath, "library.json.tmp");
             await using (var stream = new FileStream(temporary, FileMode.Create, FileAccess.Write, FileShare.None, 4096, FileOptions.Asynchronous))
                 await JsonSerializer.SerializeAsync(stream, snapshot);
@@ -171,10 +201,11 @@ internal sealed class LibraryStore
             }
             if (File.Exists(cache) && File.Exists(cache + ".pages") && new FileInfo(cache).Length <= BoardPreview.MaximumCoverBytes)
             {
-                if (int.TryParse(await File.ReadAllTextAsync(cache + ".pages", token), out int cachedPages)) pages = cachedPages;
-                return (pages, await File.ReadAllBytesAsync(cache, token));
+                if (int.TryParse(await File.ReadAllTextAsync(cache + ".pages", token), out int cachedPages) && cachedPages > page)
+                    return (cachedPages, await File.ReadAllBytesAsync(cache, token));
             }
             var rendered = await _host.PreviewBoardAsync(path, page, token);
+            if (rendered.Png is null || rendered.PageCount <= page) throw new InvalidDataException("无法读取文稿页面。");
             Directory.CreateDirectory(System.IO.Path.GetDirectoryName(cache));
             await File.WriteAllBytesAsync(cache, rendered.Png, token);
             await File.WriteAllTextAsync(cache + ".pages", rendered.PageCount.ToString(), token);

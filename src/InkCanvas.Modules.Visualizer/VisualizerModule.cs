@@ -16,6 +16,7 @@ public sealed class VisualizerModule : IApplicationModule, IVisualizerService
         _board = context.GetService<IDocumentWorkspaceHost>();
         _windows = context.GetService<ICanvasToolsHost>();
         context.Export<IVisualizerService>(this);
+        context.RegisterCommand(new("open", "视频展台", "预览摄像头、拍摄与扫描讲义", "\uF865"), () => { Open(); return Task.CompletedTask; });
         RegisterAssistantTools(context);
         context.RegisterCleanup(context.GetService<IModuleSettingsRegistry>().Register(new(
             "inkcanvas.visualizer.settings", "视频展台", "\uE8B8", "摄像头 展台 扫描 透视 矫正",

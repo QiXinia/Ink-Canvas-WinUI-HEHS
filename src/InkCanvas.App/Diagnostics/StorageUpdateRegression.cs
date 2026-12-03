@@ -50,7 +50,19 @@ internal static class StorageUpdateRegression
             Check("cache settings are searchable", window.SearchSettings("缓存").Any(entry => entry.Title == "更新缓存"));
             await BoardWindowRegression.SaveVisual((FrameworkElement)window.Content, Path.Combine(directory, "storage.png"));
             var update = coordinator.CheckAsync(true);
+            await Wait(() => coordinator.Progress.Stage == UpdateStage.SwitchingSource);
+            var card = Descendants(window.Content).OfType<UpdateStatusCard>().Single();
+            var bar = Descendants(card).OfType<ProgressBar>().Single();
+            var cancel = Descendants(card).OfType<Button>().Single();
+            await Wait(() => card.ActualHeight > 0 && bar.Value == 0 && cancel.Visibility == Visibility.Visible
+                && Descendants(card).OfType<TextBlock>().Any(text => text.Text == "正在切换更新源…"));
+            double switchingHeight = card.ActualHeight;
+            Check("source switch clears the old download and keeps the cancel button available",
+                coordinator.Progress is { DownloadedBytes: 0, BytesPerSecond: 0, Source: null } && !bar.IsIndeterminate && coordinator.CanCancel);
+            handler.AllowMirror.TrySetResult();
             await Wait(() => coordinator.Progress.DownloadedBytes > 0 && coordinator.Progress.BytesPerSecond > 0);
+            await Wait(() => bar.Value > 0);
+            Check("source switch keeps the progress card height stable", Math.Abs(card.ActualHeight - switchingHeight) < 1);
             Check("download progress includes bytes speed and mirror", coordinator.Progress.Fraction > 0 && coordinator.Progress.TotalBytes > 0
                 && coordinator.Progress.BytesPerSecond > 0 && coordinator.Progress.Source == "ghfile.geekertao.top");
             Check("cache cleanup disabled while updating", !Descendants(window.Content).OfType<Button>()
@@ -80,7 +92,7 @@ internal static class StorageUpdateRegression
             window.SelectCategory("画板选项");
             await Task.Delay(60);
             Check("progress persists across settings pages", Descendants(window.Content).OfType<ProgressBar>()
-                .Any(bar => AutomationProperties.GetName(bar) == "更新进度" && bar.Visibility == Visibility.Visible && bar.Value > 0));
+                .Any(progressBar => AutomationProperties.GetName(progressBar) == "更新进度" && progressBar.Visibility == Visibility.Visible && progressBar.Value > 0));
             await BoardWindowRegression.SaveVisual((FrameworkElement)window.Content, Path.Combine(directory, "download.png"));
             window.Close(); window = new SettingsWindow(services, coordinator); window.Activate();
             await Task.Delay(100);
@@ -269,20 +281,23 @@ internal static class StorageUpdateRegression
     private sealed class DownloadHandler : HttpMessageHandler
     {
         private readonly byte[] _package = new byte[4 * 1024 * 1024];
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        public TaskCompletionSource AllowMirror { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
             if (request.RequestUri.AbsolutePath.EndsWith(".zip"))
             {
-                if (request.RequestUri.Host == "github.com") return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Forbidden));
-                var content = new StreamContent(new SlowStream(_package));
+                bool direct = request.RequestUri.Host == "github.com";
+                if (!direct) await AllowMirror.Task.WaitAsync(token);
+                var content = new StreamContent(new SlowStream(direct ? _package[..(256 * 1024)] : _package));
                 content.Headers.ContentLength = _package.Length;
-                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = content });
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = content };
             }
             string digest = "sha256:" + Convert.ToHexStringLower(SHA256.HashData(_package));
             string feed = JsonSerializer.Serialize(new[] { new { tag_name = "v99.0.0", assets = new[] {
                 new { name = "InkCanvas-WinUI3-99.0.0-win-x64.zip", size = _package.Length, digest,
                     browser_download_url = "https://github.com/QiXinia/Ink-Canvas-WinUI-HEHS/releases/download/v99.0.0/InkCanvas-WinUI3-99.0.0-win-x64.zip" } } } });
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(feed) });
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(feed) };
         }
     }
     private sealed class SlowStream(byte[] bytes) : MemoryStream(bytes)

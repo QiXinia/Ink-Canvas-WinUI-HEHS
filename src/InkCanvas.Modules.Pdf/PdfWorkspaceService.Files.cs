@@ -7,11 +7,57 @@ using InkCanvas.Pdf;
 using Microsoft.Graphics.Canvas;
 using PdfSharp.Drawing;
 using PdfSharp.Pdf;
+using PdfSharp.Pdf.IO;
 
 namespace InkCanvas.Modules.Pdf;
 
 internal sealed partial class PdfWorkspaceService
 {
+    public bool SupportsClassification => true;
+
+    public Task<BoardArchiveMetadata> ReadClassificationAsync(string path, CancellationToken token) => Task.Run(() =>
+    {
+        token.ThrowIfCancellationRequested();
+        using var document = PdfReader.Open(path, PdfDocumentOpenMode.Import);
+        return new BoardArchiveMetadata
+        {
+            EducationLevel = document.Info.Elements.GetString("/InkCanvasEducationLevel"),
+            Subject = document.Info.Elements.GetString("/InkCanvasSubject"),
+        };
+    }, token);
+
+    public Task WriteClassificationAsync(string path, string level, string subject, long length, DateTime modified, CancellationToken token)
+    {
+        if (!string.IsNullOrEmpty(subject) && !AcademicSubjects.IsValid(level, subject))
+            throw new ArgumentException("学科与学段不匹配。");
+        return Task.Run(() =>
+        {
+            void CheckFile()
+            {
+                var stamp = new FileInfo(path);
+                if (!stamp.Exists || stamp.Length != length || stamp.LastWriteTimeUtc != modified)
+                    throw new IOException("文件已修改，请刷新后重试。");
+            }
+            CheckFile();
+            string temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            try
+            {
+                using (var document = PdfReader.Open(path, PdfDocumentOpenMode.Modify))
+                {
+                    if (document.Internals.Catalog.Elements.GetDictionary("/AcroForm")?.Elements.GetInteger("/SigFlags") > 0)
+                        throw new InvalidOperationException("已签名的 PDF 无法修改分类。");
+                    document.Info.Elements.SetString("/InkCanvasEducationLevel", level ?? "");
+                    document.Info.Elements.SetString("/InkCanvasSubject", subject ?? "");
+                    token.ThrowIfCancellationRequested();
+                    document.Save(temporary);
+                }
+                token.ThrowIfCancellationRequested();
+                CheckFile();
+                File.Move(temporary, path, true);
+            }
+            finally { if (File.Exists(temporary)) File.Delete(temporary); }
+        }, token);
+    }
     public async Task<(int PageCount, byte[] Png)> PreviewAsync(string path, int page, CancellationToken token)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);

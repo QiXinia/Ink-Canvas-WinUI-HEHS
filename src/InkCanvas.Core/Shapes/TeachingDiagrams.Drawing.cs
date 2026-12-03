@@ -70,6 +70,12 @@ public static partial class TeachingDiagrams
             case TeachingDiagramSubject.Circuits: DrawCircuit(drawing, kind, handles); break;
             case TeachingDiagramSubject.Optics: DrawOptics(drawing, kind, handles); break;
             case TeachingDiagramSubject.FieldsAndFluids: DrawFieldsAndFluids(drawing, kind, handles); break;
+            case TeachingDiagramSubject.Functions: DrawFunctions(drawing, kind); break;
+            case TeachingDiagramSubject.Chemistry: DrawChemistry(drawing, kind); break;
+            case TeachingDiagramSubject.MolecularStructure: DrawChemistry(drawing, kind); break;
+            case TeachingDiagramSubject.ChemistryCharts: DrawChemistry(drawing, kind); break;
+            case TeachingDiagramSubject.Biology: DrawBiology(drawing, kind); break;
+            case TeachingDiagramSubject.Engineering: DrawEngineering(drawing, kind); break;
         }
         return drawing.Strokes;
     }

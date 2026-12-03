@@ -983,177 +983,6 @@ public sealed partial class BoardWindow : Window
         _gestureFlyout = BuildGestureFlyout(); ShowBoardFlyout(_gestureFlyout, _gestureCell.Button);
     }
 
-    /// <summary>Classroom and canvas tools precede file and application actions.</summary>
-    private Flyout BuildMoreFlyout()
-    {
-        if (_isSideBoard) return BuildSideBoardFlyout();
-
-        var flyout = new Flyout { Placement = FlyoutPlacementMode.Top };
-        StyleBoardFlyout(flyout);
-
-        var grid = new Grid { HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 6, 0, 0) };
-        for (int i = 0; i < 3; i++)
-        {
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        }
-        grid.ColumnSpacing = 6;
-        grid.RowSpacing = 6;
-        var items = new (string Glyph, string Label, Action Click, bool Badge)[]
-        {
-            ("", "倒计时", () => { HideBoardFlyout(flyout); _shell?.OpenTimer(); }, false),
-            ("", "随机抽选", () => { HideBoardFlyout(flyout); _shell?.OpenLottery(); }, false),
-            ("", "单次抽选", () => { HideBoardFlyout(flyout); _shell?.OpenLotteryQuick(); }, true),
-            ("", "播放墨迹", () => { HideBoardFlyout(flyout); _shell?.OpenReplay(); }, false),
-            (Glyphs.Pen, "激光笔", () => { HideBoardFlyout(flyout); _shell?.UseLaser(); }, false),
-            ("", "截屏", async () => { HideBoardFlyout(flyout); if (_shell is not null) await _shell.ScreenshotAsync(); }, false),
-            (Glyphs.InsertMedia, "插入", ShowBoardInsertMenu, false),
-        };
-        for (int i = 0; i < items.Length; i++)
-        {
-            var item = items[i];
-            var iconHost = new Grid { Width = 40, Height = 40 };
-            iconHost.Children.Add(new FontIcon
-            {
-                Glyph = item.Glyph,
-                FontFamily = IconFont,
-                FontSize = 24,
-                Foreground = _barFg,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center,
-            });
-            if (item.Badge)
-            {
-                var badge = new Border
-                {
-                    Width = 12,
-                    Height = 12,
-                    CornerRadius = new CornerRadius(6),
-                    Background = PopupBrushes.Accent(),
-                    HorizontalAlignment = HorizontalAlignment.Right,
-                    VerticalAlignment = VerticalAlignment.Top,
-                    Child = new TextBlock { Text = "1", FontSize = 8, Foreground = new SolidColorBrush(Microsoft.UI.Colors.White), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center },
-                };
-                iconHost.Children.Add(badge);
-            }
-            var cellButton = new Button
-            {
-                Width = 56,
-                Height = 56,
-                Padding = new Thickness(0),
-                Content = iconHost,
-                Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
-                BorderThickness = new Thickness(0),
-                CornerRadius = new CornerRadius(5),
-            };
-            cellButton.Resources["ButtonBackgroundPointerOver"] = _hoverBg;
-            cellButton.Resources["ButtonBackgroundPressed"] = _pressedBg;
-            ToolTipService.SetToolTip(cellButton, item.Label);
-            var click = item.Click;
-            cellButton.Click += (_, _) => click();
-            Grid.SetRow(cellButton, i / 3);
-            Grid.SetColumn(cellButton, i % 3);
-            grid.Children.Add(cellButton);
-        }
-
-        // WPF bottom row: retain the original bundled 视频展台 / Desmos artwork.
-        var launcherRow = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 6, 0, 6) };
-        launcherRow.Children.Add(MakeLauncherButton("", "视频展台", async () =>
-        {
-            HideBoardFlyout(flyout);
-            // Original BoardLaunchEasiCamera_Click first switched back from board mode.
-            if (_shell is not null) _shell.ToggleBoard();
-            await Task.Delay(120);
-            if (!Platform.System.SoftwareLauncher.LaunchEasiCamera("希沃视频展台"))
-                await ShowMessageAsync("未找到希沃视频展台安装路径，或启动器无法运行。");
-        }));
-        launcherRow.Children.Add(new Border { Width = 1, Height = 25, Margin = new Thickness(4, 0, 4, 0), Background = _barFg, Opacity = 0.6, VerticalAlignment = VerticalAlignment.Center });
-        launcherRow.Children.Add(MakeLauncherButton("", "Desmos", () =>
-        {
-            HideBoardFlyout(flyout);
-            if (_shell is not null) _shell.ToggleBoard();
-            Platform.System.SoftwareLauncher.LaunchDesmos();
-        }));
-
-        // Port additions beyond WPF, relocated out of the center strip.
-        var extrasRow2 = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Spacing = 2, Margin = new Thickness(0, 2, 0, 6) };
-        extrasRow2.Children.Add(MakeExtraButton("", "删除本页", () => { HideBoardFlyout(flyout); DeleteCurrentPage(); }));
-        extrasRow2.Children.Add(MakeExtraButton("", _isFullscreen ? "窗口模式" : "全屏", () => { HideBoardFlyout(flyout); SetFullscreen(!_isFullscreen); }));
-        extrasRow2.Children.Add(MakeExtraButton(Glyphs.FitPage, "漫游缩略图", () => { HideBoardFlyout(flyout); ToggleMinimap(); }));
-        Button canvasButton = null;
-        canvasButton = MakeExtraButton(GlyphCanvas, "画布纸型", () => ShowBoardFlyout(BuildCanvasFlyout(), _moreCell.Button));
-        extrasRow2.Children.Add(canvasButton);
-
-        var title = new PopupHeader("更多功能", _boardTheme);
-        var panel = new StackPanel();
-        panel.Children.Add(title);
-        panel.Children.Add(grid);
-        panel.Children.Add(launcherRow);
-        panel.Children.Add(new Border { Height = 1, Margin = new Thickness(8, 0, 8, 4), Background = _barBorder });
-        panel.Children.Add(extrasRow2);
-        var navigation = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Spacing = 2 };
-        navigation.Children.Add(MakeExtraButton(Glyphs.GestureTranslate, "单指拖动", () => { HideBoardFlyout(flyout); SetTool(InkTool.Pan); }));
-        navigation.Children.Add(MakeExtraButton(Glyphs.Restart, "复位画布", () =>
-        {
-            HideBoardFlyout(flyout); CurrentController.ViewTransform = Matrix3x2.Identity; CurrentController.Document.Touch();
-        }));
-        panel.Children.Add(navigation);
-        if (_shell is ShellController shell)
-            panel.Children.Add(MakeExtraButton(Glyphs.Board, "板中板", () => { HideBoardFlyout(flyout); shell.ToggleSideBoard(); }));
-        panel.Children.Add(MakeExtraButton("\uF379", "页面管理", () => { HideBoardFlyout(flyout); SetPagePaneOpen(true); }));
-        if (_shell is not null)
-        foreach (var commands in _shell.ExtensionCommands.Where(command => command.PluginId != "inkcanvas.library"
-            && !(command.PluginId == "inkcanvas.pdf" && command.CommandId == "import")).Chunk(3))
-        {
-            var extensionRow = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Spacing = 2 };
-            foreach (var command in commands)
-                extensionRow.Children.Add(MakeExtraButton(ExtensionCommandIcons.For(command), command.Title, async () => { HideBoardFlyout(flyout); await _shell.ExecuteExtensionCommandAsync(command); }));
-            panel.Children.Add(extensionRow);
-        }
-
-        panel.Children.Add(new Border { Height = 1, Margin = new Thickness(8, 6, 8, 4), Background = _barBorder });
-        var files = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Spacing = 2 };
-        files.Children.Add(MakeExtraButton(Glyphs.SaveStrokes, "保存墨迹", async () => { HideBoardFlyout(flyout); await SavePageAsync(); }));
-        files.Children.Add(MakeExtraButton(Glyphs.OpenStrokes, "打开文件", async () => { HideBoardFlyout(flyout); await OpenFileAsync(); }));
-        files.Children.Add(MakeExtraButton(Glyphs.Pages, "文件选项", () => ShowBoardFlyout(BuildFileFlyout(), _moreCell.Button)));
-        panel.Children.Add(files);
-        var application = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Spacing = 2 };
-        application.Children.Add(MakeExtraButton(Glyphs.Settings, "设置", () => { HideBoardFlyout(flyout); _shell?.OpenSettings(); }));
-        if (_services.Settings.Appearance.IsShowExitButton)
-            application.Children.Add(MakeExtraButton(Glyphs.ExitWpf, "退出", () => { HideBoardFlyout(flyout); _shell?.Exit(); }));
-        panel.Children.Add(application);
-
-        flyout.Content = new Border
-        {
-            Background = _barBg,
-            BorderBrush = InkCanvas.Controls.Theming.PopupBrushes.ToolPanelBorder(_boardTheme),
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(8),
-            Child = panel,
-        };
-        return flyout;
-    }
-
-    private Button MakeLauncherButton(string glyph, string text, Action onClick)
-    {
-        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5, Height = 35, Margin = new Thickness(10, 0, 10, 0) };
-        row.Children.Add(new Image { Width = 22, Height = 22, VerticalAlignment = VerticalAlignment.Center,
-            Source = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(new Uri($"ms-appx:///Assets/Board/{(text == "Desmos" ? "Desmos" : "EasiCamera")}.png")) });
-        row.Children.Add(new TextBlock { Text = text, FontSize = 12.5, Foreground = _barFg, VerticalAlignment = VerticalAlignment.Center });
-        var button = new Button
-        {
-            Content = row,
-            Padding = new Thickness(0),
-            Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
-            BorderThickness = new Thickness(0),
-            CornerRadius = new CornerRadius(5),
-        };
-        button.Resources["ButtonBackgroundPointerOver"] = _hoverBg;
-        button.Resources["ButtonBackgroundPressed"] = _pressedBg;
-        button.Click += (_, _) => onClick();
-        return button;
-    }
-
     private Button MakeExtraButton(string glyph, string text, Action onClick)
     {
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
@@ -1172,17 +1001,6 @@ public sealed partial class BoardWindow : Window
         button.Resources["ButtonBackgroundPressed"] = _pressedBg;
         button.Click += (_, _) => onClick();
         return button;
-    }
-
-    private void ShowBoardInsertMenu()
-    {
-        var pdf = _shell?.ExtensionCommands.FirstOrDefault(command => command.PluginId == "inkcanvas.pdf" && command.CommandId == "import");
-        InsertFlyout insert = null;
-        insert = new InsertFlyout(_boardTheme,
-            async () => { HideBoardFlyout(insert); await InsertImageAsync(); },
-            async () => { HideBoardFlyout(insert); await InsertMediaAsync(); },
-            pdf is null ? null : async () => { HideBoardFlyout(insert); if (_shell is not null) await _shell.ExecuteExtensionCommandAsync(pdf); });
-        ShowBoardFlyout(insert, _moreCell.Button);
     }
 
     private Flyout BuildGestureFlyout()
@@ -1227,7 +1045,7 @@ public sealed partial class BoardWindow : Window
         return flyout;
     }
 
-    private MenuFlyout BuildFileFlyout()
+    private MenuFlyout BuildFileFlyout(InkCanvas.Extensibility.ExtensionCommand pdfImport = null)
     {
         var flyout = new MenuFlyout { Placement = FlyoutPlacementMode.Top };
         var savePage = new MenuFlyoutItem { Text = "保存当前页…" };
@@ -1243,6 +1061,10 @@ public sealed partial class BoardWindow : Window
         flyout.Items.Add(new MenuFlyoutSeparator());
         flyout.Items.Add(openPage);
         flyout.Items.Add(openBoard);
+        flyout.Items.Add(new MenuFlyoutSeparator());
+        AddMenuItem(flyout, "插入视频", async () => await InsertMediaAsync());
+        if (pdfImport is not null)
+            AddMenuItem(flyout, "插入 PDF", async () => { if (_shell is not null) await _shell.ExecuteExtensionCommandAsync(pdfImport); });
         return flyout;
     }
 

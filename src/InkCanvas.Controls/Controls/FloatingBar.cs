@@ -1,4 +1,4 @@
-﻿using InkCanvas.Controls.Animation;
+using InkCanvas.Controls.Animation;
 using InkCanvas.Controls.Theming;
 using InkCanvas.Core.Settings;
 using InkCanvas.Core.Shapes;
@@ -103,6 +103,9 @@ public sealed class FloatingBar : UserControl
     private StackPanel _moreRows = new() { Orientation = Orientation.Vertical, Spacing = 0 };
     private ScrollViewer _moreScroll = CreateMoreScroll();
     private InsertFlyout _insertFlyout;
+    private Func<FrameworkElement, Microsoft.UI.Xaml.Controls.Primitives.FlyoutBase> _createDocumentOptions;
+    private TouchIconButton _documentOptionsButton;
+    private Microsoft.UI.Xaml.Controls.Primitives.FlyoutBase _documentOptions;
     private readonly StackPanel _gestureRows = new() { Orientation = Orientation.Vertical, Spacing = GestureRowSpacing };
     private readonly Border _mainHost, _dragHandle, _gestureBorder, _pptExitBorder;
     private readonly FontIcon _dragIcon;
@@ -249,7 +252,16 @@ public sealed class FloatingBar : UserControl
     public bool ShouldAutoDismissPanel(BarPanelKind kind) => kind == BarPanelKind.More || Cfg.Appearance.AutoDismissAnnotationToolPanels;
 
     /// <summary>The 更多设置 rows, hosted by <see cref="BarPanelKind.More"/> popup window.</summary>
-    public UIElement CreateMorePanelContent() => _moreScroll;
+    public UIElement CreateMorePanelContent()
+    {
+        if (_moreRows.Children.Count == 0)
+        {
+            BuildMorePanel();
+            ApplyThemeBrushes();
+            ApplyMorePanelSettings();
+        }
+        return _moreScroll;
+    }
 
     public void ReleaseMorePanelContent(UIElement content)
     {
@@ -258,9 +270,8 @@ public sealed class FloatingBar : UserControl
         _moreRows = new StackPanel { Orientation = Orientation.Vertical, Spacing = 0 };
         _moreScroll = CreateMoreScroll();
         _moreScroll.Content = _moreRows;
-        BuildMorePanel();
-        ApplyThemeBrushes();
-        RefreshSettingsVisuals();
+        _exitButton = null;
+        _badgeBorders.Clear();
     }
 
     private static ScrollViewer CreateMoreScroll() => new() { MaxHeight = 520,
@@ -316,6 +327,7 @@ public sealed class FloatingBar : UserControl
 
     private void ClosePanels()
     {
+        _documentOptions?.Hide();
         _insertFlyout?.Hide();
         _insertFlyout = null;
         _moreOpen = false;
@@ -326,6 +338,41 @@ public sealed class FloatingBar : UserControl
         PanelRequested?.Invoke(BarPanelKind.Eraser, false);
         PanelRequested?.Invoke(BarPanelKind.More, false);
         PanelRequested?.Invoke(BarPanelKind.Gesture, false);
+    }
+
+    public void SetDocumentOptions(string label,
+        Func<FrameworkElement, Microsoft.UI.Xaml.Controls.Primitives.FlyoutBase> createOptions)
+    {
+        if (_createDocumentOptions == createOptions) return;
+        _documentOptions?.Hide();
+        _documentOptions = null;
+        if (_documentOptionsButton is not null)
+        {
+            _primary.Children.Remove(_documentOptionsButton);
+            _captioned.Remove(_documentOptionsButton);
+            _documentOptionsButton = null;
+        }
+        _createDocumentOptions = createOptions;
+        if (createOptions is not null)
+        {
+            string name = label + "选项";
+            var button = AddPrimary(Glyphs.Camera, label, name, ShowDocumentOptions);
+            _documentOptionsButton = button;
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, name);
+            _primary.Children.Remove(button);
+            _primary.Children.Insert(_primary.Children.IndexOf(_toolsButton), button);
+            ApplyThemeBrushes();
+        }
+        RefreshSettingsVisuals();
+    }
+
+    private void ShowDocumentOptions()
+    {
+        var anchor = _documentOptionsButton;
+        if (anchor is null) return;
+        ClosePanels();
+        _documentOptions = _createDocumentOptions(anchor);
+        _documentOptions.ShowAt(anchor);
     }
 
     /// <summary>Diagnostics: how many buttons the primary row actually holds.</summary>
@@ -535,8 +582,6 @@ public sealed class FloatingBar : UserControl
         _gestureBorder.Child = _gestureButton;
         _captioned.Add(_gestureButton);
 
-        BuildMorePanel();
-
         // ---- 手势选项 rows (WPF TwoFingerGestureBorder), hosted in a popup window ----
         _multiTouchSwitch = AddGestureRow(Glyphs.People, "多指书写", v => Gesture.IsEnableMultiTouchMode = v);
         _translateSwitch = AddGestureRow(Glyphs.GestureTranslate, "双指移动", v => Gesture.IsEnableTwoFingerTranslate = v);
@@ -647,8 +692,7 @@ public sealed class FloatingBar : UserControl
         var aiVisibility = Shell?.AiAssistantAvailable == true ? Visibility.Visible : Visibility.Collapsed;
         bool aiChanged = _aiButton.Visibility != aiVisibility;
         _aiButton.Visibility = aiVisibility;
-        BuildMorePanel();
-        ApplyThemeBrushes();
+        if (_moreRows.Children.Count != 0) BuildMorePanel();
         RefreshSettingsVisuals();
         if (aiChanged) LayoutChanged?.Invoke();
     }
@@ -670,8 +714,7 @@ public sealed class FloatingBar : UserControl
         AddTool(Glyphs.Camera, "截屏", async () => { if (Shell is not null) await Shell.ScreenshotAsync(); });
 
         var commands = (Shell?.ExtensionCommands ?? Array.Empty<ExtensionCommand>())
-            .Where(command => command.PluginId is not ("inkcanvas.ai-assistant" or "inkcanvas.library")
-                && !(command.PluginId == "inkcanvas.pdf" && command.CommandId == "import"));
+            .Where(command => command.ShowOnDesktop);
         foreach (var command in commands)
             AddTool(ExtensionCommandIcons.For(command), command.Title, async () => { if (Shell is not null) await Shell.ExecuteExtensionCommandAsync(command); });
 
@@ -1075,8 +1118,7 @@ public sealed class FloatingBar : UserControl
         foreach (var button in _captioned) button.ShowLabel = a.IsEnableDisPlayFloatBarText;
         if (_eraserButton is not null)
             _eraserButton.Visibility = a.IsShowEraserButton ? Visibility.Visible : Visibility.Collapsed;
-        if (_exitButton is not null)
-            _exitButton.Visibility = a.IsShowExitButton ? Visibility.Visible : Visibility.Collapsed;
+        ApplyMorePanelSettings();
         if (_hideControlButton is not null)
             _hideControlButton.Visibility = a.IsShowHideControlButton ? Visibility.Visible : Visibility.Collapsed;
         if (_lrSwitchButton is not null)
@@ -1087,6 +1129,12 @@ public sealed class FloatingBar : UserControl
         SyncGestureSwitches();
         RefreshSelection();
         LayoutChanged?.Invoke();
+    }
+
+    private void ApplyMorePanelSettings()
+    {
+        if (_exitButton is not null)
+            _exitButton.Visibility = Cfg.Appearance.IsShowExitButton ? Visibility.Visible : Visibility.Collapsed;
     }
 
     public void RefreshShortcutTooltips()

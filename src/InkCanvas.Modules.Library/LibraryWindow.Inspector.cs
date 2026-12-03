@@ -18,6 +18,9 @@ internal sealed partial class LibraryWindow
     private readonly Border _suggestion = new() { CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1),
         Padding = new Thickness(12), Visibility = Visibility.Collapsed };
     private readonly TextBox _suggestedTitle = new() { Header = "建议名称", MaxLength = 100 };
+    private readonly ComboBox _suggestedSubject = new() { Header = "建议学科", HorizontalAlignment = HorizontalAlignment.Stretch };
+    private readonly TextBlock _subjectLabel = new() { TextWrapping = TextWrapping.Wrap };
+    private string _suggestionLevel;
     private readonly TextBox _suggestedDescription = new() { Header = "内容摘要", TextWrapping = TextWrapping.Wrap, AcceptsReturn = true, MinHeight = 88, MaxHeight = 180 };
     private readonly TouchIconButton _previousPage = IconButton("预览上一页", Glyphs.ChevronLeft);
     private readonly TouchIconButton _nextPage = IconButton("预览下一页", Glyphs.ChevronRight);
@@ -43,14 +46,15 @@ internal sealed partial class LibraryWindow
         var previewCard = new Border { CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1), Padding = new Thickness(6) };
         _surfaces.Add((previewCard, "IcSurfaceAltBrush"));
         var previewArea = new Grid(); previewCard.Child = previewArea; previewArea.Children.Add(_preview);
-        previewArea.SizeChanged += (_, _) => { double height = previewArea.ActualWidth * 9 / 16; if (Math.Abs(previewArea.Height - height) > .5 || double.IsNaN(previewArea.Height)) previewArea.Height = height; };
+        _inspector.SizeChanged += (_, _) => previewArea.Height = Math.Clamp(_inspector.ActualHeight * .56, 160, 560);
         details.Children.Add(previewCard);
         var pages = new Grid(); pages.ColumnDefinitions.Add(new() { Width = GridLength.Auto }); pages.ColumnDefinitions.Add(new()); pages.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         pages.Children.Add(_previousPage); Grid.SetColumn(_pageText, 1); pages.Children.Add(_pageText); _pageText.HorizontalAlignment = HorizontalAlignment.Center;
         Grid.SetColumn(_nextPage, 2); pages.Children.Add(_nextPage); details.Children.Add(pages);
-        _previousPage.Click += async (_, _) => await RunAsync(async () => { if (_page > 0) { _page--; await LoadPageAsync(); } });
-        _nextPage.Click += async (_, _) => await RunAsync(async () => { if (_page + 1 < _pageCount) { _page++; await LoadPageAsync(); } });
+        _previousPage.Click += async (_, _) => await RunAsync(() => _page > 0 ? LoadPageAsync(_page - 1) : Task.CompletedTask);
+        _nextPage.Click += async (_, _) => await RunAsync(() => _page + 1 < _pageCount ? LoadPageAsync(_page + 1) : Task.CompletedTask);
         details.Children.Add(_previewTitle); details.Children.Add(_previewDetails); details.Children.Add(_description);
+        details.Children.Add(_subjectLabel);
         _surfaces.Add((_previewDetails, "IcTextSecondaryBrush")); _surfaces.Add((_description, "IcTextSecondaryBrush"));
         _describe = TextButton("AI 命名与描述", Glyphs.Assistant, DescribeAsync);
         _describe.Visibility = _host.DocumentAi?.Available == true ? Visibility.Visible : Visibility.Collapsed;
@@ -58,6 +62,7 @@ internal sealed partial class LibraryWindow
         var suggestionContent = new StackPanel { Spacing = 10 };
         suggestionContent.Children.Add(new TextBlock { Text = "检查建议后应用", FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
         suggestionContent.Children.Add(_suggestedTitle); suggestionContent.Children.Add(_suggestedDescription);
+        suggestionContent.Children.Add(_suggestedSubject);
         var suggestions = new Grid { ColumnSpacing = 8 }; suggestions.ColumnDefinitions.Add(new()); suggestions.ColumnDefinitions.Add(new());
         _applySuggestion = TextButton("应用", Glyphs.SaveStrokes, ApplySuggestionAsync);
         _applySuggestion.Style = (Style)Application.Current.Resources["AccentButtonStyle"];
@@ -74,13 +79,10 @@ internal sealed partial class LibraryWindow
         details.Children.Add(management);
         var more = TextButton("更多操作", "\uE833", () => Task.CompletedTask);
         var menu = new MenuFlyout();
+        AddMenuItem(menu, "学科分类…", Symbol.Edit, () => ClassifyAsync(_files.SelectedItem as LibraryEntry));
         AddMenuItem(menu, "制作副本…", Symbol.Copy, () => TransferAsync(true));
-        AddMenuItem(menu, "在文件资源管理器中显示", Symbol.OpenFile, () =>
-        {
-            if (_files.SelectedItem is LibraryEntry entry) System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe")
-            { UseShellExecute = true, ArgumentList = { "/select,", entry.Path } });
-            return Task.CompletedTask;
-        });
+        AddMenuItem(menu, "用文件资源管理器打开位置", Symbol.OpenFile, () =>
+            _files.SelectedItem is LibraryEntry entry ? OpenExplorerAsync(entry.Path, entry.IsFolder) : Task.CompletedTask);
         more.Flyout = menu; details.Children.Add(more);
         _selectedDetails.Children.Add(new ScrollViewer { Content = details, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
         if (Mode != LibraryMode.Save) { Grid.SetRow(_action, 1); _inspector.Children.Add(_action); _action.HorizontalAlignment = HorizontalAlignment.Stretch; }
@@ -118,8 +120,8 @@ internal sealed partial class LibraryWindow
     }
     private void UpdatePageButtons()
     {
-        _previousPage.IsEnabled = _page > 0;
-        _nextPage.IsEnabled = _pageCount > _page + 1;
+        _previousPage.IsEnabled = _pageLoad is null && _page > 0;
+        _nextPage.IsEnabled = _pageLoad is null && _pageCount > _page + 1;
         if (_pageCount == 0) _pageText.Text = "正在读取页面…";
     }
     private async void OnCardFavoriteClick(object sender, RoutedEventArgs args)
@@ -161,12 +163,64 @@ internal sealed partial class LibraryWindow
         else
         {
             if (Mode != LibraryMode.Save) AddMenuItem(menu, "打开文稿", Symbol.OpenFile, CommitAsync);
+            if (_store.CanClassify(entry))
+                AddMenuItem(menu, "学科分类…", Symbol.Edit, () => ClassifyAsync(entry));
+            if (_category is "收藏" or "最近使用")
+                AddMenuItem(menu, "打开文件所在位置", Symbol.Folder, () => OpenContainingFolderAsync(entry));
             AddMenuItem(menu, entry.Favorite ? "取消收藏" : "收藏", Symbol.Favorite, () => ToggleFavoriteAsync(entry));
             AddMenuItem(menu, "移动到…", Symbol.MoveToFolder, () => TransferAsync(false));
             AddMenuItem(menu, "制作副本…", Symbol.Copy, () => TransferAsync(true));
         }
+        AddMenuItem(menu, "用文件资源管理器打开位置", Symbol.Folder, () => OpenExplorerAsync(entry.Path, entry.IsFolder));
         AddMenuItem(menu, "重命名…", Symbol.Rename, RenameAsync);
         menu.ShowAt(container); args.Handled = true;
+    }
+
+    private void OnLocationContextRequested(UIElement sender, ContextRequestedEventArgs args)
+    {
+        if (sender is not SelectorItem { Content: LibraryLocation location } container) return;
+        var menu = new MenuFlyout();
+        if (location.Path is { } path)
+        {
+            AddMenuItem(menu, "打开文件夹", Symbol.Folder, () => NavigateAsync(path));
+            AddMenuItem(menu, "用文件资源管理器打开位置", Symbol.Folder, () => OpenExplorerAsync(path, isFolder: true));
+            if (!string.Equals(path, _host.DefaultDirectory, StringComparison.OrdinalIgnoreCase))
+                AddMenuItem(menu, "从侧栏移除", Symbol.Remove, async () =>
+                {
+                    _store.State.Locations.RemoveAll(item => string.Equals(item, path, StringComparison.OrdinalIgnoreCase));
+                    UpdateLocations();
+                    await _store.SaveAsync();
+                });
+        }
+        else
+            AddMenuItem(menu, "打开" + location.Title, Symbol.Folder, () => NavigateAsync(null, location.Title));
+        AddMenuItem(menu, "刷新", Symbol.Refresh, () => NavigateAsync(location.Path, location.Title));
+        menu.ShowAt(container);
+        args.Handled = true;
+    }
+
+    private async Task OpenContainingFolderAsync(LibraryEntry entry)
+    {
+        string folder = Path.GetDirectoryName(entry.Path);
+        if (folder is null || !Directory.Exists(folder)) throw new DirectoryNotFoundException("文件所在文件夹不存在。");
+        await NavigateAsync(folder);
+        if (_closed || _category != "文件夹" || !string.Equals(_folder, folder, StringComparison.OrdinalIgnoreCase)) return;
+        if (_entries.FirstOrDefault(item => string.Equals(item.Path, entry.Path, StringComparison.OrdinalIgnoreCase)) is { } selected)
+        {
+            _files.SelectedItem = selected;
+            _files.ScrollIntoView(selected);
+        }
+    }
+
+    private static Task OpenExplorerAsync(string path, bool isFolder)
+    {
+        if (isFolder ? !Directory.Exists(path) : !File.Exists(path))
+            throw new IOException("文件或文件夹不存在。");
+        var start = isFolder
+            ? new System.Diagnostics.ProcessStartInfo(path) { UseShellExecute = true }
+            : new System.Diagnostics.ProcessStartInfo("explorer.exe") { UseShellExecute = true, ArgumentList = { "/select,", path } };
+        using var process = System.Diagnostics.Process.Start(start);
+        return Task.CompletedTask;
     }
     private void AddMenuItem(MenuFlyout menu, string label, Symbol icon, Func<Task> action)
     {
@@ -184,10 +238,15 @@ internal sealed partial class LibraryWindow
         try
         {
             var file = new FileInfo(entry.Path); long length = file.Length; DateTime written = file.LastWriteTimeUtc;
-            var result = await _host.DocumentAi.DescribeAsync(new(entry.Path) { PreviewOnly = true }, request.Token);
+            var metadata = await BoardService.ReadArchiveMetadataAsync(entry.Path, request.Token);
+            _suggestionLevel = AcademicSubjects.Levels.Contains(metadata?.EducationLevel) ? metadata.EducationLevel : _store.State.EducationLevel;
+            var result = await _host.DocumentAi.DescribeAsync(new(entry.Path) { PreviewOnly = true, EducationLevel = _suggestionLevel }, request.Token);
             if (request.IsCancellationRequested || _closed || !ReferenceEquals(_files.SelectedItem, entry)) return;
             _aiSuggestion = result; _suggestionPath = entry.Path; _suggestionLength = length; _suggestionWritten = written;
             _suggestedTitle.Text = result.Title; _suggestedDescription.Text = result.Description;
+            _suggestedSubject.ItemsSource = new[] { "未分类" }.Concat(AcademicSubjects.For(_suggestionLevel)).ToArray();
+            _suggestedSubject.SelectedItem = AcademicSubjects.IsValid(_suggestionLevel, result.Subject) ? result.Subject
+                : AcademicSubjects.IsValid(_suggestionLevel, metadata?.Subject) ? metadata.Subject : "未分类";
             _suggestion.Visibility = Visibility.Visible; _status.Text = "建议已生成，可编辑后应用。";
         }
         finally { if (ReferenceEquals(_aiLoad, request)) _aiLoad = null; _analyzing = false; if (!_closed) UpdateSelection(); }
@@ -201,8 +260,9 @@ internal sealed partial class LibraryWindow
         _applyingSuggestion = true; _applySuggestion.IsEnabled = false;
         try
         {
-            string path = await BoardService.DescribeArchiveAsync(entry.Path, title, _suggestedDescription.Text.Trim(),
-                _suggestionLength, _suggestionWritten, _lifetime.Token);
+            string subject = _suggestedSubject.SelectedItem as string;
+            string path = await BoardService.UpdateArchiveDetailsAsync(entry.Path, title, _suggestedDescription.Text.Trim(),
+                _suggestionLength, _suggestionWritten, _suggestionLevel, subject == "未分类" ? "" : subject, true, _lifetime.Token);
             RelocatePaths(entry.Path, path); await _store.SaveAsync();
             _host.DocumentAi?.Completed(_aiSuggestion with { OriginalPath = entry.Path, Path = path, Title = title,
                 Description = _suggestedDescription.Text.Trim(), CompletedAtUtc = DateTimeOffset.UtcNow });
@@ -212,5 +272,31 @@ internal sealed partial class LibraryWindow
             _status.Text = "已应用文稿名称和摘要。";
         }
         finally { _applyingSuggestion = false; if (!_closed) _applySuggestion.IsEnabled = true; }
+    }
+
+    private async Task ClassifyAsync(LibraryEntry entry)
+    {
+        if (!_store.CanClassify(entry)) return;
+        var stamp = new FileInfo(entry.Path);
+        long length = stamp.Length;
+        DateTime written = stamp.LastWriteTimeUtc;
+        var metadata = await _store.ReadMetadataAsync(entry.Path, _lifetime.Token);
+        if (_closed) return;
+        var levels = new ComboBox { Header = "学段", ItemsSource = AcademicSubjects.Levels, HorizontalAlignment = HorizontalAlignment.Stretch };
+        var subjects = new ComboBox { Header = "学科", HorizontalAlignment = HorizontalAlignment.Stretch };
+        levels.SelectionChanged += (_, _) =>
+        {
+            subjects.ItemsSource = new[] { "未分类" }.Concat(AcademicSubjects.For(levels.SelectedItem as string)).ToArray();
+            subjects.SelectedIndex = 0;
+        };
+        levels.SelectedItem = AcademicSubjects.Levels.Contains(metadata?.EducationLevel) ? metadata.EducationLevel : _store.State.EducationLevel;
+        if (AcademicSubjects.IsValid(levels.SelectedItem as string, metadata?.Subject)) subjects.SelectedItem = metadata.Subject;
+        var dialog = new ContentDialog { Title = "学科分类", Content = new StackPanel { Spacing = 12, Children = { levels, subjects } },
+            PrimaryButtonText = "保存", CloseButtonText = "取消", XamlRoot = _root.XamlRoot };
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary || _closed) return;
+        string subject = subjects.SelectedItem as string;
+        await _store.WriteClassificationAsync(entry, levels.SelectedItem as string, subject == "未分类" ? "" : subject,
+            length, written, _lifetime.Token);
+        await RefreshAsync();
     }
 }

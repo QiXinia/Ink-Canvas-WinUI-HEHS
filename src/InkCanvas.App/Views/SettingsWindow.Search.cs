@@ -61,6 +61,7 @@ public sealed partial class SettingsWindow
         if (_searchIndexed) return;
         var content = _content;
         var refresh = _refreshControls.ToArray();
+        var previews = _refreshStrokePreviews.ToArray();
         var updateStatus = _updateStatus;
         string category = _buildingCategory;
         _indexingSearch = true;
@@ -77,6 +78,7 @@ public sealed partial class SettingsWindow
             _indexingSearch = false;
             _content = content;
             _refreshControls.Clear(); _refreshControls.AddRange(refresh);
+            _refreshStrokePreviews.Clear(); _refreshStrokePreviews.AddRange(previews);
             _updateStatus = updateStatus;
             _buildingCategory = category;
         }

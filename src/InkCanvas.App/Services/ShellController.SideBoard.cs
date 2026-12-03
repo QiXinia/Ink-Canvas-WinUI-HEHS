@@ -11,6 +11,7 @@ public sealed partial class ShellController
     private bool _assistantHiddenWithSideBoard;
     private BoardWindow ActiveBoardWindow => _sideBoardTarget ? _sideBoard ?? _board : _board;
     internal BoardWindow MainBoardWindow => _board;
+    internal bool IsSideBoardVisible => _sideBoard?.AppWindow.IsVisible == true;
 
     public void ToggleSideBoard()
     {

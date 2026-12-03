@@ -14,39 +14,24 @@ namespace InkCanvas.Modules.Visualizer;
 
 internal sealed partial class VisualizerWindow
 {
-    private static readonly SolidColorBrush PanelBrush = Brush(29, 31, 36, 224);
     private static readonly SolidColorBrush BorderBrush = Brush(255, 255, 255, 30);
     private static readonly SolidColorBrush TextBrush = Brush(243, 245, 248);
     private static readonly SolidColorBrush DimBrush = Brush(180, 189, 201);
 
     private Border _toast, _freezeIndicator;
-    private Border _topBar;
     private Grid _galleryGrid, _cornerLayer;
-    private StackPanel _photoList, _bottomTools, _bottomBar, _cameraArea;
-    private ScrollViewer _galleryScroll;
-    private TextBlock _toastText, _galleryCount, _zoomText, _freezeBadge;
-    private Button _galleryButton, _galleryHideButton, _captureButton, _rotateButton;
-    private Button _compareButton, _zoomOutButton, _zoomInButton, _resetZoomButton, _mirrorButton;
-    private Button _modeButton, _correctionButton, _insertButton;
-    private Button _clearGalleryButton, _fullscreenButton, _miniButton, _moreButton, _cameraButton;
-    private TouchIconButton _freezeButton;
-    private ComboBox _cameras;
+    private StackPanel _photoList;
+    private TextBlock _toastText, _galleryCount;
     private MediaPlayerElement _preview;
-    private FrameworkElement _floating;
     private FrameworkElement _emptyState;
-    private FrameworkElement _correctionBar;
     private Polygon _cornerOutline;
     private readonly Border[] _cornerMarkers = new Border[4];
-    private readonly List<Button> _overflowItems = new();
     private readonly List<ThumbView> _thumbs = new();
-    private MenuFlyout _moreMenu, _lookMenu;
     private Flyout _cameraSettings;
     private readonly RectangleGeometry _stageClip = new();
-    private DispatcherQueueTimer _fullscreenTimer;
     private InkCanvas.Controls.Controls.WindowFrame _chromeFrame;
-    private bool _galleryOpen, _fullscreen, _mini, _toolbarDragging, _starting, _correctionApplying;
-    private int _toolbarPressY, _toolbarStartY, _cornerIndex = -1;
-    private double _toolbarOffset;
+    private bool _galleryOpen, _fullscreen, _starting, _correctionApplying;
+    private int _cornerIndex = -1;
     private uint _cornerPointer;
     private string _lastDeviceId;
     private CorrectionSession _correction;
@@ -96,7 +81,6 @@ internal sealed partial class VisualizerWindow
     {
         _galleryOpen = open;
         _galleryGrid.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
-        _galleryButton.Visibility = open ? Visibility.Collapsed : Visibility.Visible;
         RefreshThumbnails();
     }
 
@@ -121,9 +105,7 @@ internal sealed partial class VisualizerWindow
 
     private void RefreshThumbnails()
     {
-        if (_galleryButton is null) return;
         _galleryCount.Text = _gallery.Count.ToString();
-        _galleryButton.Content = $"图库 ({_gallery.Count})";
         foreach (var thumbnail in _thumbs)
         {
             bool selected = _panes.Take(_count).Any(pane => ReferenceEquals(pane.Item, thumbnail.Item));

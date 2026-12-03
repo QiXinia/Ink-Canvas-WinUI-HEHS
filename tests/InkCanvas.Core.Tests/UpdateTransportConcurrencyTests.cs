@@ -129,6 +129,8 @@ public sealed class UpdateTransportConcurrencyTests
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(body) });
         }), Mirrors);
         string path = System.IO.Path.Combine(directory.Path, "package.zip");
+        var progress = new List<UpdateProgress>();
+        transport.ProgressChanged += progress.Add;
         await transport.DownloadAsync(AssetUrl, path, 7, Hash("package"), null, CancellationToken.None).WaitAsync(Deadline);
         Assert.Equal("package", await File.ReadAllTextAsync(path));
         Assert.False(File.Exists(path + ".partial"));
@@ -136,6 +138,11 @@ public sealed class UpdateTransportConcurrencyTests
         Assert.Equal(new[] { "github.com", "first.example", "second.example", "first.example", "second.example" }, requests);
         Assert.Equal(2, bodies.Count(body => body.Reads > 0));
         Assert.All(bodies, body => Assert.True(body.IsDisposed));
+        int retry = progress.FindIndex(item => item.Stage == UpdateStage.SwitchingSource);
+        Assert.True(retry > 0);
+        Assert.Equal(new UpdateProgress(UpdateStage.Verifying, 1, 7, 7, Source: "GitHub"), progress[retry - 1]);
+        Assert.Equal(new UpdateProgress(UpdateStage.SwitchingSource, 0), progress[retry]);
+        Assert.Equal(new UpdateProgress(UpdateStage.Downloading, 0, TotalBytes: 7, Source: "first.example"), progress[retry + 1]);
     }
 
     [Theory]

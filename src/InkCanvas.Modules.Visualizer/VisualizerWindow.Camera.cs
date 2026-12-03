@@ -16,6 +16,17 @@ namespace InkCanvas.Modules.Visualizer;
 
 internal sealed partial class VisualizerWindow
 {
+    private IReadOnlyList<DeviceInformation> _devices = [];
+    private DeviceInformation PreferredCamera => _devices.FirstOrDefault(device => device.Id == _lastDeviceId)
+        ?? _devices.FirstOrDefault();
+
+    private Task StartPreferredCameraAsync()
+    {
+        if (PreferredCamera is { } device) return StartCameraAsync(device);
+        Toast("未检测到摄像头，可从图库导入图片");
+        return Task.CompletedTask;
+    }
+
     private async Task LoadCamerasAsync()
     {
         try
@@ -27,9 +38,7 @@ internal sealed partial class VisualizerWindow
         catch (UnauthorizedAccessException) { }
         var devices = await DeviceInformation.FindAllAsync(DeviceClass.VideoCapture).AsTask(_lifetime.Token);
         if (_closed) return;
-        _cameras.ItemsSource = devices;
-        var preferred = devices.FirstOrDefault(item => item.Id == _lastDeviceId);
-        _cameras.SelectedItem = preferred ?? devices.FirstOrDefault();
+        _devices = devices.ToArray();
         if (devices.Count == 0) Toast("未检测到摄像头，可从图库导入图片");
     }
 
@@ -215,10 +224,10 @@ internal sealed partial class VisualizerWindow
         }
     }
 
-    private async Task OpenCameraSettingsAsync()
+    private void OpenCameraSettings(FrameworkElement anchor)
     {
         var controller = _capture?.VideoDeviceController;
-        if (controller is null) return;
+        if (_closed || _busy || controller is null || !anchor.IsLoaded) return;
         var body = new StackPanel { Spacing = 8, MinWidth = 280, Padding = new Thickness(12) };
         body.Children.Add(new TextBlock { Text = "分辨率" });
         var source = _cameraSource;
@@ -283,8 +292,9 @@ internal sealed partial class VisualizerWindow
             Change(() => { StopCamera(); Toast("已停止预览"); });
             return Task.CompletedTask;
         }));
-        _cameraSettings = new Flyout { Content = body };
-        _cameraSettings.ShowAt(_cameraButton);
+        _cameraSettings?.Hide();
+        _cameraSettings = new Flyout { Content = body, Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.Top };
+        _cameraSettings.ShowAt(anchor);
     }
 
     private static ScanImage ReadBitmap(SoftwareBitmap bitmap)

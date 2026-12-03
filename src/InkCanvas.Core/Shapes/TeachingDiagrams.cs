@@ -2,7 +2,7 @@ using System.Numerics;
 
 namespace InkCanvas.Core.Shapes;
 
-public enum TeachingDiagramSubject { Geometry, Statistics, Mechanics, Circuits, Optics, FieldsAndFluids }
+public enum TeachingDiagramSubject { Geometry, Statistics, Mechanics, Circuits, Optics, FieldsAndFluids, Functions, Chemistry, Biology, Engineering, MolecularStructure, ChemistryCharts }
 
 public static partial class TeachingDiagrams
 {
@@ -88,6 +88,59 @@ public static partial class TeachingDiagrams
             [H("小活塞位置", .22f, .45f, Motion.Vertical), H("大活塞位置", .72f, .30f, Motion.Vertical)]),
         new(ShapeKind.FieldBetweenPlates, TeachingDiagramSubject.FieldsAndFluids, "平行板电场", FrameKind.Bounds,
             [H("板间距", .49f, .30f, Motion.Vertical)]),
+        new(ShapeKind.ParabolaGraph, TeachingDiagramSubject.Functions, "二次函数", FrameKind.Bounds, []),
+        new(ShapeKind.ExponentialGraph, TeachingDiagramSubject.Functions, "指数函数", FrameKind.Bounds, []),
+        new(ShapeKind.LogarithmGraph, TeachingDiagramSubject.Functions, "对数函数", FrameKind.Bounds, []),
+        new(ShapeKind.AbsoluteGraph, TeachingDiagramSubject.Functions, "绝对值函数", FrameKind.Bounds, []),
+        new(ShapeKind.TangentGraph, TeachingDiagramSubject.Functions, "正切函数", FrameKind.Bounds, []),
+        new(ShapeKind.CylinderSection, TeachingDiagramSubject.Functions, "圆柱截面", FrameKind.Bounds, []),
+        new(ShapeKind.Beaker, TeachingDiagramSubject.Chemistry, "烧杯", FrameKind.Bounds, []),
+        new(ShapeKind.TestTube, TeachingDiagramSubject.Chemistry, "试管", FrameKind.Bounds, []),
+        new(ShapeKind.ErlenmeyerFlask, TeachingDiagramSubject.Chemistry, "锥形瓶", FrameKind.Bounds, []),
+        new(ShapeKind.GraduatedCylinder, TeachingDiagramSubject.Chemistry, "量筒", FrameKind.Bounds, []),
+        new(ShapeKind.Funnel, TeachingDiagramSubject.Chemistry, "漏斗", FrameKind.Bounds, []),
+        new(ShapeKind.WaterMolecule, TeachingDiagramSubject.MolecularStructure, "水分子", FrameKind.Bounds, []),
+        new(ShapeKind.CrystalLattice, TeachingDiagramSubject.MolecularStructure, "晶格", FrameKind.Bounds, []),
+        new(ShapeKind.HeatingCurve, TeachingDiagramSubject.ChemistryCharts, "物态变化曲线", FrameKind.Bounds, []),
+        new(ShapeKind.PlantCell, TeachingDiagramSubject.Biology, "植物细胞", FrameKind.Bounds, []),
+        new(ShapeKind.AnimalCell, TeachingDiagramSubject.Biology, "动物细胞", FrameKind.Bounds, []),
+        new(ShapeKind.Chromosome, TeachingDiagramSubject.Biology, "染色体", FrameKind.Bounds, []),
+        new(ShapeKind.LeafSection, TeachingDiagramSubject.Biology, "叶片结构", FrameKind.Bounds, []),
+        new(ShapeKind.FoodChain, TeachingDiagramSubject.Biology, "食物链", FrameKind.Bounds, []),
+        new(ShapeKind.CellCycle, TeachingDiagramSubject.Biology, "细胞周期", FrameKind.Bounds, []),
+        new(ShapeKind.LogicAnd, TeachingDiagramSubject.Engineering, "与门", FrameKind.Terminals, []),
+        new(ShapeKind.LogicOr, TeachingDiagramSubject.Engineering, "或门", FrameKind.Terminals, []),
+        new(ShapeKind.LogicNot, TeachingDiagramSubject.Engineering, "非门", FrameKind.Terminals, []),
+        new(ShapeKind.OpAmp, TeachingDiagramSubject.Engineering, "运算放大器", FrameKind.Terminals, []),
+        new(ShapeKind.FlowProcess, TeachingDiagramSubject.Engineering, "流程节点", FrameKind.Bounds, []),
+        new(ShapeKind.FlowDecision, TeachingDiagramSubject.Engineering, "判断节点", FrameKind.Bounds, []),
+        new(ShapeKind.CantileverBeam, TeachingDiagramSubject.Engineering, "悬臂梁", FrameKind.Bounds, []),
+        new(ShapeKind.StressStrain, TeachingDiagramSubject.Engineering, "应力应变曲线", FrameKind.Bounds, []),
+        new(ShapeKind.WatchGlass, TeachingDiagramSubject.Chemistry, "表面皿", FrameKind.Bounds, []),
+        new(ShapeKind.EvaporatingDish, TeachingDiagramSubject.Chemistry, "蒸发皿", FrameKind.Bounds, []),
+        new(ShapeKind.Crucible, TeachingDiagramSubject.Chemistry, "坩埚", FrameKind.Bounds, []),
+        new(ShapeKind.GlassRod, TeachingDiagramSubject.Chemistry, "玻璃棒", FrameKind.Bounds, []),
+        new(ShapeKind.ReagentBottle, TeachingDiagramSubject.Chemistry, "试剂瓶", FrameKind.Bounds, []),
+        new(ShapeKind.PetriDish, TeachingDiagramSubject.Chemistry, "培养皿", FrameKind.Bounds, []),
+        new(ShapeKind.MortarPestle, TeachingDiagramSubject.Chemistry, "研钵与研杵", FrameKind.Bounds, []),
+        new(ShapeKind.Dropper, TeachingDiagramSubject.Chemistry, "胶头滴管", FrameKind.Bounds, []),
+        new(ShapeKind.VolumetricFlask, TeachingDiagramSubject.Chemistry, "容量瓶", FrameKind.Bounds, []),
+        new(ShapeKind.Pipette, TeachingDiagramSubject.Chemistry, "移液管", FrameKind.Bounds, []),
+        new(ShapeKind.Burette, TeachingDiagramSubject.Chemistry, "滴定管", FrameKind.Bounds, []),
+        new(ShapeKind.RoundBottomFlask, TeachingDiagramSubject.Chemistry, "圆底烧瓶", FrameKind.Bounds, []),
+        new(ShapeKind.LinearMolecule, TeachingDiagramSubject.MolecularStructure, "直线形分子", FrameKind.Square, []),
+        new(ShapeKind.TrigonalPlanar, TeachingDiagramSubject.MolecularStructure, "平面三角形分子", FrameKind.Square, []),
+        new(ShapeKind.TetrahedralMolecule, TeachingDiagramSubject.MolecularStructure, "正四面体分子", FrameKind.Square, []),
+        new(ShapeKind.TrigonalPyramid, TeachingDiagramSubject.MolecularStructure, "三角锥形分子", FrameKind.Square, []),
+        new(ShapeKind.OctahedralMolecule, TeachingDiagramSubject.MolecularStructure, "八面体构型", FrameKind.Square, []),
+        new(ShapeKind.BenzeneRing, TeachingDiagramSubject.MolecularStructure, "苯环", FrameKind.Square, []),
+        new(ShapeKind.CyclohexaneRing, TeachingDiagramSubject.MolecularStructure, "环己烷骨架", FrameKind.Square, []),
+        new(ShapeKind.CubicUnitCell, TeachingDiagramSubject.MolecularStructure, "立方晶胞", FrameKind.Square, []),
+        new(ShapeKind.ExothermicEnergy, TeachingDiagramSubject.ChemistryCharts, "放热反应能量图", FrameKind.Bounds, []),
+        new(ShapeKind.EndothermicEnergy, TeachingDiagramSubject.ChemistryCharts, "吸热反应能量图", FrameKind.Bounds, []),
+        new(ShapeKind.ConcentrationTime, TeachingDiagramSubject.ChemistryCharts, "浓度时间曲线", FrameKind.Bounds, []),
+        new(ShapeKind.SolubilityCurve, TeachingDiagramSubject.ChemistryCharts, "溶解度曲线", FrameKind.Bounds, []),
+        new(ShapeKind.TitrationCurve, TeachingDiagramSubject.ChemistryCharts, "滴定曲线", FrameKind.Bounds, []),
     ];
     private static readonly Dictionary<ShapeKind, Preset> Lookup = Presets.ToDictionary(preset => preset.Kind);
 

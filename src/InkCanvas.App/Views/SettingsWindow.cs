@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using InkCanvas.App.Services;
 using InkCanvas.Controls.Animation;
 using InkCanvas.Controls.Controls;
@@ -31,9 +31,11 @@ public sealed partial class SettingsWindow : Window
     private WindowWorkspace _workspace;
     private TextBlock _updateStatus;
     private readonly List<Action> _refreshControls = new();
+    private readonly List<Action> _refreshStrokePreviews = new();
     private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer _notificationTimer;
     private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer _textCommitTimer;
-    private bool _synchronizingControls, _building, _closed, _committing, _rebuildPending;
+    private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer _numericCommitTimer;
+    private bool _synchronizingControls, _building, _closed, _committing, _rebuildPending, _updateProgressRefreshPending;
     private int _theme;
     private InfoBar _notification;
     private readonly MinSizeHook _minSize;
@@ -42,6 +44,9 @@ public sealed partial class SettingsWindow : Window
         : this(services, updater, shell, null) { }
 
     public SettingsWindow(AppServices services, UpdateCoordinator updater, IShellActions shell, string rosterDirectory)
+        : this(services, updater, shell, rosterDirectory, null) { }
+
+    internal SettingsWindow(AppServices services, UpdateCoordinator updater, IShellActions shell, string rosterDirectory, string initialCategory)
     {
         _services = services;
         _rosterDirectory = rosterDirectory ?? LotteryWindow.DataDir;
@@ -49,12 +54,12 @@ public sealed partial class SettingsWindow : Window
         services.Modules.Changed += RefreshExtensionsPage;
         services.ModuleSettings.Changed += RefreshModuleSettings;
         services.ExtensionUpdates.Changed += RefreshRepositoryUpdates;
-        services.ExtensionUpdates.ProgressChanged += RefreshRepositoryProgress;
+        services.ExtensionUpdates.ProgressChanged += QueueUpdateProgressRefresh;
         _updater = updater;
         if (_updater is not null)
         {
             _updater.StatusChanged += RefreshUpdateControls;
-            _updater.ProgressChanged += RefreshUpdateStatus;
+            _updater.ProgressChanged += QueueUpdateProgressRefresh;
         }
         _shell = shell;
         Title = "Ink Canvas 设置";
@@ -66,35 +71,43 @@ public sealed partial class SettingsWindow : Window
         _textCommitTimer.Interval = TimeSpan.FromMilliseconds(300);
         _textCommitTimer.IsRepeating = false;
         _textCommitTimer.Tick += (_, _) => Commit();
+        _numericCommitTimer = DispatcherQueue.CreateTimer();
+        _numericCommitTimer.Interval = TimeSpan.FromMilliseconds(80);
+        _numericCommitTimer.IsRepeating = false;
+        _numericCommitTimer.Tick += (_, _) => Commit();
         _availabilityTimer = DispatcherQueue.CreateTimer();
         _availabilityTimer.Interval = TimeSpan.FromSeconds(2);
         _availabilityTimer.Tick += (_, _) => { if (!_closed && !_building && !_committing) RefreshControls(); };
         _availabilityTimer.Start();
         InitializeSearch();
         WindowChrome.MakeStandard(this, topmost: false);
-        RebuildContent();
+        BuildContent(initialCategory);
         _minSize = new MinSizeHook(this, 640, 360);
         AppWindow.Closing += OnRosterSettingsClosing;
         Closed += (_, _) =>
         {
+            bool pending = _textCommitTimer.IsRunning || _numericCommitTimer.IsRunning;
             _closed = true;
             _rosterEditor?.Close();
             _services.Plugins.Changed -= RefreshExtensionsPage;
             _services.Modules.Changed -= RefreshExtensionsPage;
             _services.ModuleSettings.Changed -= RefreshModuleSettings;
             _services.ExtensionUpdates.Changed -= RefreshRepositoryUpdates;
-            _services.ExtensionUpdates.ProgressChanged -= RefreshRepositoryProgress;
+            _services.ExtensionUpdates.ProgressChanged -= QueueUpdateProgressRefresh;
             if (_updater is not null)
             {
                 _updater.StatusChanged -= RefreshUpdateControls;
-                _updater.ProgressChanged -= RefreshUpdateStatus;
+                _updater.ProgressChanged -= QueueUpdateProgressRefresh;
             }
             _notificationTimer.Stop();
             _textCommitTimer.Stop();
+            _numericCommitTimer.Stop();
             _availabilityTimer.Stop();
             CloseSearch();
             _minSize.Dispose();
+            if (pending) _services.ApplySettings();
             _services.SaveSettings();
+            if (pending) SettingsChanged?.Invoke();
         };
     }
 
@@ -112,6 +125,7 @@ public sealed partial class SettingsWindow : Window
         try
         {
             _textCommitTimer.Stop();
+            _numericCommitTimer.Stop();
             _services.ApplySettings();
             _services.SaveSettings();
             if (S.Appearance.Theme != _theme) QueueRebuild();
@@ -119,6 +133,11 @@ public sealed partial class SettingsWindow : Window
             SettingsChanged?.Invoke();
         }
         finally { _committing = false; }
+    }
+
+    private void QueueNumericCommit()
+    {
+        if (!_numericCommitTimer.IsRunning) _numericCommitTimer.Start();
     }
 
     private void QueueRebuild()
@@ -139,13 +158,14 @@ public sealed partial class SettingsWindow : Window
         finally { _synchronizingControls = false; }
     }
 
-    private void RebuildContent()
+    private void RebuildContent() => BuildContent(null);
+
+    private void BuildContent(string initialCategory)
     {
         var navigation = _workspace?.NavigationStack ?? new[] { "常规" };
         string selectedPage = _workspace?.SelectedPage;
         string searchText = _search?.Text ?? "";
         _theme = S.Appearance.Theme;
-        WindowChrome.ApplyTheme(this, _theme);
         _searchIndexed = false;
         _searchEntries.Clear();
         _moduleSettingsPages = _services.ModuleSettings.Pages;
@@ -193,6 +213,9 @@ public sealed partial class SettingsWindow : Window
         WindowChrome.ApplyTheme(this, _theme);
         var availablePages = Categories.ToHashSet(StringComparer.Ordinal);
         var history = navigation.Where(availablePages.Contains);
+        if (initialCategory is not null && ResolveCategory(initialCategory) is { } category && availablePages.Contains(category)
+            && category != "常规")
+            history = history.Append(category);
         if (selectedPage is not null && !availablePages.Contains(selectedPage))
             history = history.Append("模块与插件");
         _workspace.RestoreNavigation(history.ToArray());
@@ -210,6 +233,7 @@ public sealed partial class SettingsWindow : Window
             if (!_indexingSearch) _updateStatus = null;
             if (!_indexingSearch) { ResetSearchHighlight(); _searchTargets.Clear(); }
             _refreshControls.Clear();
+            _refreshStrokePreviews.Clear();
             _content = new StackPanel { Spacing = 4, MaxWidth = 1000, HorizontalAlignment = HorizontalAlignment.Stretch };
             BuildCategory(category);
             return _content;
@@ -315,6 +339,8 @@ public sealed partial class SettingsWindow : Window
 
     private void ResetSettings()
     {
+        _numericCommitTimer.Stop();
+        _textCommitTimer.Stop();
         S.ResetToRecommendation();
         // 原版重置后强制开启开机自启（ToggleSwitchRunAtStartup.IsOn = true）。
         Platform.System.AutoStartService.SetEnabled(true, Environment.ProcessPath ?? "InkCanvas.exe");
@@ -373,6 +399,18 @@ public sealed partial class SettingsWindow : Window
         if (!_closed && !_building && !_committing) RefreshControls();
     }
 
+    private void QueueUpdateProgressRefresh()
+    {
+        if (_closed || _updateProgressRefreshPending) return;
+        _updateProgressRefreshPending = DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+        {
+            _updateProgressRefreshPending = false;
+            if (_closed) return;
+            RefreshRepositoryStatus();
+            RefreshUpdateStatus();
+        });
+    }
+
     private void RefreshUpdateStatus()
     {
         if (_closed) return;
@@ -402,7 +440,8 @@ public sealed partial class SettingsWindow : Window
                 progress.BytesPerSecond > 0 ? FormatBytes((long)progress.BytesPerSecond) + "/秒" : null }.Where(value => value is not null));
         _updateCard.Update(status, details, progress?.Fraction,
             active && progress?.Stage is Features.Update.UpdateStage.Checking or Features.Update.UpdateStage.Downloading
-                or Features.Update.UpdateStage.Verifying or Features.Update.UpdateStage.Preparing, canCancel);
+                or Features.Update.UpdateStage.Verifying or Features.Update.UpdateStage.Preparing
+                or Features.Update.UpdateStage.SwitchingSource, canCancel);
     }
 
     private FrameworkElement PathShortcuts()
@@ -533,7 +572,8 @@ public sealed partial class SettingsWindow : Window
             readout.Text = e.NewValue.ToString("0.##") + unit;
             if (_building || _synchronizingControls || !slider.IsEnabled || Math.Abs(e.NewValue - get()) < .0001) return;
             set(e.NewValue);
-            Commit();
+            foreach (var refresh in _refreshStrokePreviews) refresh();
+            QueueNumericCommit();
         };
         _refreshControls.Add(() =>
         {

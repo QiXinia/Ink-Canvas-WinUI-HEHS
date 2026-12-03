@@ -4,6 +4,11 @@ namespace InkCanvas.Host.Contracts;
 
 public interface IBoardLibraryHost
 {
+    bool SupportsPdfClassification => false;
+    Task<InkCanvas.Features.Board.BoardArchiveMetadata> ReadPdfClassificationAsync(string path, CancellationToken token)
+        => Task.FromResult<InkCanvas.Features.Board.BoardArchiveMetadata>(null);
+    Task WritePdfClassificationAsync(string path, string level, string subject, long length, DateTime modified, CancellationToken token)
+        => Task.FromException(new NotSupportedException());
     string DefaultDirectory { get; }
     string DataDirectory { get; }
     IReadOnlyList<BoardFileType> BoardFileTypes => [BoardFileType.Native];

@@ -12,7 +12,11 @@ public sealed class LibraryModule : IApplicationModule
         _service = new LibraryService(context.GetService<IBoardLibraryHost>());
         context.RegisterCleanup(_service.Dispose);
         context.Export<IBoardLibraryService>(_service);
+        context.RegisterCommand(new("open", "文稿库", "浏览文件夹、预览与打开白板文稿", "\uF6F3", CommandPlacement.Dedicated, false), () => { _service.Open(); return Task.CompletedTask; });
         _service.RegisterAssistant(context);
+        context.RegisterCleanup(context.GetService<IModuleSettingsRegistry>().Register(new(
+            "inkcanvas.library.settings", "文稿库", "\uF6F3", "学段 学科 分类 小学 初中 高中 大学",
+            builder => builder.AddView("默认学段", _service.CreateEducationSettings))).Dispose);
     }
     public void Stop() { _service?.Dispose(); _service = null; }
 }
@@ -20,6 +24,26 @@ public sealed class LibraryModule : IApplicationModule
 internal sealed partial class LibraryService(IBoardLibraryHost host) : IBoardLibraryService, IDisposable
 {
     private readonly LibraryStore _store = new(host);
+    internal Microsoft.UI.Xaml.FrameworkElement CreateEducationSettings()
+    {
+        var combo = new Microsoft.UI.Xaml.Controls.ComboBox
+        {
+            Header = "默认学段", ItemsSource = InkCanvas.Features.Board.AcademicSubjects.Levels,
+            HorizontalAlignment = Microsoft.UI.Xaml.HorizontalAlignment.Stretch,
+        };
+        combo.Loaded += async (_, _) =>
+        {
+            await _store.LoadAsync();
+            combo.SelectedItem = _store.State.EducationLevel;
+        };
+        combo.SelectionChanged += async (_, _) =>
+        {
+            if (combo.SelectedItem is not string level || level == _store.State.EducationLevel) return;
+            _store.State.EducationLevel = level;
+            await _store.SaveAsync();
+        };
+        return combo;
+    }
     public void Relocate(string previous, string path) => _ = RelocateAsync(previous, path);
     private async Task RelocateAsync(string previous, string path)
     {

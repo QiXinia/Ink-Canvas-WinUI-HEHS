@@ -7,8 +7,8 @@ namespace InkCanvas.Controls.Controls;
 
 public sealed class UpdateStatusCard : UserControl
 {
-    private readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap };
-    private readonly TextBlock _details = new() { FontSize = 12, TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis };
+    private readonly TextBlock _details = new() { FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis };
     private readonly ProgressBar _progress = new() { Minimum = 0, Maximum = 100, HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly Button _cancel = new() { Content = "取消", MinHeight = 40, MinWidth = 80, HorizontalAlignment = HorizontalAlignment.Right };
     public event Action CancelRequested;
@@ -32,9 +32,13 @@ public sealed class UpdateStatusCard : UserControl
     public void Update(string status, string details, double? fraction, bool showProgress, bool canCancel)
     {
         if (_status.Text != status) _status.Text = status;
+        int statusLines = showProgress ? 1 : 0;
+        if (_status.MaxLines != statusLines) _status.MaxLines = statusLines;
         details ??= "";
+        bool hasDetails = !string.IsNullOrWhiteSpace(details);
+        if (showProgress && !hasDetails) details = "\u00a0";
         if (_details.Text != details) _details.Text = details;
-        var detailsVisibility = string.IsNullOrWhiteSpace(details) ? Visibility.Collapsed : Visibility.Visible;
+        var detailsVisibility = showProgress || hasDetails ? Visibility.Visible : Visibility.Collapsed;
         if (_details.Visibility != detailsVisibility) _details.Visibility = detailsVisibility;
         var progressVisibility = showProgress ? Visibility.Visible : Visibility.Collapsed;
         if (_progress.Visibility != progressVisibility) _progress.Visibility = progressVisibility;

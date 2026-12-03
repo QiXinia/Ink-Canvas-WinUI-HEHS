@@ -92,7 +92,14 @@ public static class ShapeMenuCatalog
             TeachingDiagramSubject.Mechanics => "力学",
             TeachingDiagramSubject.Circuits => "电路",
             TeachingDiagramSubject.Optics => "光波",
-            _ => "场/流体",
+            TeachingDiagramSubject.FieldsAndFluids => "场/流体",
+            TeachingDiagramSubject.Functions => "函数图像",
+            TeachingDiagramSubject.Chemistry => "化学仪器",
+            TeachingDiagramSubject.MolecularStructure => "分子与晶体",
+            TeachingDiagramSubject.ChemistryCharts => "化学曲线",
+            TeachingDiagramSubject.Biology => "生物学",
+            TeachingDiagramSubject.Engineering => "大学理工",
+            _ => subject.ToString(),
         }, TeachingDiagrams.Kinds.Where(kind => TeachingDiagrams.Subject(kind) == subject)
             .Select(kind => Item(kind, TeachingDiagrams.Name(kind))).Chunk(3).ToArray())).ToArray();
 
@@ -499,6 +506,7 @@ public sealed class ShapePreview : UserControl
     private readonly DispatcherQueueTimer _holdTimer;
     private readonly System.Collections.Generic.List<Grid> _cells = new();
     private readonly SegmentedSelector _categories;
+    private readonly Button _libraryButton;
     private readonly int _polygonCategory = -1;
     private readonly ShapeMenuCategory[] _menuCategories;
     private readonly Dictionary<ShapeKind, int> _categoryByKind;
@@ -548,13 +556,25 @@ public sealed class ShapePreview : UserControl
     {
         if (ShowingAll) return;
         int index = kind == ShapeKind.Polygon ? _polygonCategory : _categoryByKind.GetValueOrDefault(kind, -1);
-        if (index >= 0) _categories.SelectedIndex = index;
+        if (index >= 0) SelectCategory(index);
     }
 
     public void SelectCategory(int index)
     {
         if (index < 0 || index > AllCategoriesIndex) return;
+        if (_selectedCategory != index && !ShowingAll) ResetPress();
         _selectedCategory = index;
+        if (!ShowingAll)
+        {
+            for (int i = 0; i < _categoryBodies.Children.Count; i++)
+            {
+                if (i == index || _categoryBodies.Children[i] is Border) continue;
+                int category = i;
+                _cells.RemoveAll(cell => _categoryByKind[((ShapeMenuItem)cell.Tag).Kind] == category);
+                if (i == _polygonCategory) _polygonButtons.Clear();
+                _categoryBodies.Children[i] = new Border { Visibility = Visibility.Collapsed };
+            }
+        }
         if (ShowingAll)
             for (int category = 0; category < CategoryCount; category++) EnsureCategory(category);
         else EnsureCategory(index);
@@ -562,7 +582,11 @@ public sealed class ShapePreview : UserControl
             _categoryBodies.Children[i].Visibility = ShowingAll || i == index ? Visibility.Visible : Visibility.Collapsed;
         _categoryBodies.Height = ShowingAll ? Enumerable.Range(0, CategoryCount).Sum(BodyHeight)
             : Math.Max(StandardBodyHeight, BodyHeight(index));
-        if (_categories.SelectedIndex != index) _categories.SelectedIndex = index;
+        int tab = index < ShapeMenuCatalog.Categories.Length ? index : -1;
+        if (_categories.SelectedIndex != tab) _categories.SelectedIndex = tab;
+        if (_libraryButton is not null)
+            _libraryButton.Content = index >= ShapeMenuCatalog.Categories.Length && !ShowingAll
+                ? "图形库 · " + _menuCategories[index].Name + " ▾" : "图形库 ▾";
     }
 
     public ShapePreview(InkController controller, int theme, bool boardMode = false)
@@ -598,19 +622,31 @@ public sealed class ShapePreview : UserControl
         _menuCategories = menu.ToArray();
         _categoryByKind = menu.SelectMany((category, index) => category.Rows.SelectMany(row => row)
             .Select(item => (item.Kind, Index: index))).ToDictionary(item => item.Kind, item => item.Index);
-        bool hasDiagrams = menu.Count > ShapeMenuCatalog.Categories.Length + 1;
-        _categories = new SegmentedSelector(menu.Select(category => category.Name).Append("全部").ToArray(),
-            columns: hasDiagrams ? 6 : CategoryCount + 1);
+        int basicCount = ShapeMenuCatalog.Categories.Length;
+        _categories = new SegmentedSelector(menu.Take(basicCount).Select(category => category.Name).ToArray(), columns: basicCount);
         if (_categories.Content is Grid categoryTabs)
         {
-            categoryTabs.ColumnDefinitions[0].Width = new GridLength(hasDiagrams ? 2.2 : 2.4, GridUnitType.Star);
-            if (_polygonCategory >= 0) categoryTabs.ColumnDefinitions[_polygonCategory].Width = new GridLength(1.4, GridUnitType.Star);
+            categoryTabs.ColumnDefinitions[0].Width = new GridLength(2.4, GridUnitType.Star);
         }
-        _categories.SetOptionHelp(AllCategoriesIndex, "显示全部形状，展开更高的面板");
         for (int index = 0; index < CategoryCount; index++)
         {
-            _categories.SetOptionHelp(index, menu[index].Name + "图形");
+            if (index < basicCount) _categories.SetOptionHelp(index, menu[index].Name + "图形");
             _categoryBodies.Children.Add(new Border { Visibility = Visibility.Collapsed });
+        }
+        if (menu.Count > basicCount)
+        {
+            _libraryButton = new Button { Content = "图形库 ▾", MinHeight = 36, HorizontalAlignment = HorizontalAlignment.Stretch,
+                Margin = new Thickness(6, 4, 6, 2), AllowFocusOnInteraction = false };
+            AutomationProperties.SetName(_libraryButton, "选择图形库");
+            var libraries = new MenuFlyout();
+            for (int i = basicCount; i < menu.Count; i++)
+            {
+                int index = i;
+                var entry = new MenuFlyoutItem { Text = menu[index].Name };
+                entry.Click += (_, _) => SelectCategory(index);
+                libraries.Items.Add(entry);
+            }
+            _libraryButton.Flyout = libraries;
         }
         _categories.SelectedIndex = 0;
         _categories.SelectionChanged += () => SelectCategory(_categories.SelectedIndex);
@@ -627,6 +663,7 @@ public sealed class ShapePreview : UserControl
         var panel = new StackPanel();
         panel.Children.Add(Header);
         panel.Children.Add(_categories);
+        if (_libraryButton is not null) panel.Children.Add(_libraryButton);
         panel.Children.Add(body);
         // WPF BorderDrawShape / BoardBorderDrawShape chrome: FloatBarBackground /
         // BoardBarBackground (white@0.75 light both; dark black@0.6 screen / black@0.75 board)

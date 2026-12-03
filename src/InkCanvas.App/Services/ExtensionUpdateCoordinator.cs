@@ -46,7 +46,6 @@ public sealed partial class ExtensionUpdateCoordinator : IDisposable
     {
         _services = services;
         _update = update ?? new UpdateService(cache: services.UpdateCache);
-        _update.StatusChanged += OnStatus;
         _update.ProgressChanged += OnProgress;
         _catalogPath = Path.Combine(services.Store.Directory, "ExtensionUpdates", "catalog.json");
         ReadExplorerVersion();
@@ -203,16 +202,6 @@ public sealed partial class ExtensionUpdateCoordinator : IDisposable
     public void Cancel() { if (Progress.Stage != UpdateStage.Installing) _operation?.Cancel(); }
     private void SetStatus(string text, UpdateStage stage)
     { Status = text; Progress = new(stage, Source: Progress.Source); Notify(); }
-    private void OnStatus(string status)
-    {
-        int operation = _operationId;
-        _dispatcher.TryEnqueue(() =>
-        {
-            if (_disposed || !IsBusy || operation != _operationId) return;
-            Status = status;
-            ProgressChanged?.Invoke();
-        });
-    }
     private void OnProgress(UpdateProgress progress)
     {
         int operation = _operationId;
@@ -220,6 +209,13 @@ public sealed partial class ExtensionUpdateCoordinator : IDisposable
         {
             if (_disposed || !IsBusy || operation != _operationId) return;
             Progress = progress;
+            Status = progress.Stage switch
+            {
+                UpdateStage.SwitchingSource => "正在切换插件更新源…",
+                UpdateStage.Downloading => "正在下载插件",
+                UpdateStage.Verifying => "正在校验插件 SHA256…",
+                _ => Status,
+            };
             ProgressChanged?.Invoke();
         });
     }
@@ -227,6 +223,6 @@ public sealed partial class ExtensionUpdateCoordinator : IDisposable
     public void Dispose()
     {
         if (_disposed) return; _disposed = true; _lifetime.Cancel();
-        _update.StatusChanged -= OnStatus; _update.ProgressChanged -= OnProgress; _update.Dispose();
+        _update.ProgressChanged -= OnProgress; _update.Dispose();
     }
 }

@@ -11,7 +11,13 @@ public sealed class MathInkLabelerModule : IApplicationModule
     {
         var host = context.GetService<ICanvasToolsHost>();
         var factory = context.GetService<IMathInkLabelerFactory>();
-        context.Export<IMathInkLabelerService>(factory.Create(host, out _lifetime));
+        var labeler = factory.Create(host, out _lifetime);
+        context.Export<IMathInkLabelerService>(labeler);
+        context.RegisterCommand(new("open", "手写数据标注", "采集、标注和合并数学公式矢量手写样本", "\uF3DD", CommandPlacement.Secondary), () =>
+        {
+            labeler.Open();
+            return Task.CompletedTask;
+        });
         context.RegisterCleanup(_lifetime.Dispose);
     }
 

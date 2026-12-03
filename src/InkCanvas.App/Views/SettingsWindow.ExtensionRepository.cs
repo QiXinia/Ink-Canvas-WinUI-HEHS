@@ -28,13 +28,6 @@ public sealed partial class SettingsWindow
         });
     }
 
-    private void RefreshRepositoryProgress()
-    {
-        if (_closed) return;
-        RefreshRepositoryStatus();
-        RefreshUpdateStatus();
-    }
-
     private void RefreshRepositoryStatus()
     {
         string status = _services.ExtensionUpdates.Status;

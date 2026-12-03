@@ -24,6 +24,8 @@ public sealed class PdfModule : IApplicationModule
         context.Export<IPdfWorkspaceService>(_service);
         context.Export<IPdfFileService>(_service);
         context.Export<IPdfResumeService>(_service);
+        context.RegisterCommand(new("open", "打开 PDF", "查看 PDF 并将墨迹批注保存到文件", "\uF3AD", CommandPlacement.QuickTool), () => _service.OpenAsync());
+        context.RegisterCommand(new("import", "PDF 导入画板", "选择 PDF 页码并导入新画板页", "\uF15A", CommandPlacement.Insert, false), () => _service.ImportToBoardAsync());
         var workspace = context.GetService<IDocumentWorkspaceHost>();
         context.RegisterCleanup(context.GetService<IModuleSettingsRegistry>().Register(new(
             "inkcanvas.pdf.settings", "PDF 阅读与批注", "\uF3AD", "PDF 继续 阅读 页码 上次 进度 自动 恢复 提醒",

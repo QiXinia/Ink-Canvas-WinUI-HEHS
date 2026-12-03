@@ -52,104 +52,22 @@ internal sealed partial class VisualizerWindow
     {
         if (_fullscreen)
         {
-            if (AppWindow.Presenter is OverlappedPresenter presenter) presenter.Restore();
-            _fullscreen = false;
-            _topBar.Visibility = Visibility.Visible;
-            if (AppWindow.Presenter is OverlappedPresenter restored) restored.SetBorderAndTitleBar(true, true);
+            if (AppWindow.Presenter is OverlappedPresenter restored)
+            {
+                restored.SetBorderAndTitleBar(true, true);
+                restored.Restore();
+            }
             _chromeFrame?.ShowTitleBar(true);
-            _fullscreenButton.Content = "全屏";
-            _cameraArea.Visibility = Visibility.Visible;
-            _fullscreenButton.Visibility = Visibility.Visible;
+            _fullscreen = false;
             return;
         }
+
         _chromeFrame?.ShowTitleBar(false);
         AppWindow.SetPresenter(AppWindowPresenterKind.Overlapped);
         var window = (OverlappedPresenter)AppWindow.Presenter;
         window.SetBorderAndTitleBar(false, false);
         window.Maximize();
         _fullscreen = true;
-        _topBar.Visibility = Visibility.Visible;
-        _fullscreenButton.Content = "退出全屏";
-        RestartFullscreenTimer();
-    }
-
-    private void RestartFullscreenTimer()
-    {
-        _fullscreenTimer.Stop();
-        if (_fullscreen) _fullscreenTimer.Start();
-    }
-
-    private void StopChromeTimers() => _fullscreenTimer?.Stop();
-
-    private void ToggleMini()
-    {
-        _mini = !_mini;
-        _floating.Visibility = _mini ? Visibility.Collapsed : Visibility.Visible;
-        _bottomBar.Visibility = _mini || _correction is not null ? Visibility.Collapsed : Visibility.Visible;
-        _miniButton.Visibility = _mini ? Visibility.Visible : Visibility.Collapsed;
-    }
-
-    private void ToolbarPressed(object sender, PointerRoutedEventArgs args)
-    {
-        var point = (FrameworkElement)_bottomBar;
-        _toolbarPressY = (int)args.GetCurrentPoint(point).Position.Y;
-        _toolbarStartY = (int)_toolbarOffset;
-        _toolbarDragging = false;
-    }
-
-    private void ToolbarMoved(object sender, PointerRoutedEventArgs args)
-    {
-        if (!args.Pointer.IsInContact) return;
-        int current = (int)args.GetCurrentPoint(_bottomBar).Position.Y;
-        if (!_toolbarDragging && Math.Abs(current - _toolbarPressY) > 14)
-        {
-            _toolbarDragging = true;
-            ((UIElement)sender).CapturePointer(args.Pointer);
-        }
-        if (!_toolbarDragging) return;
-        _toolbarOffset = Math.Clamp(_toolbarStartY + current - _toolbarPressY, -_root.ActualHeight / 2, _root.ActualHeight / 2);
-        if (_floating is FrameworkElement element) element.Translation = new(0, (float)_toolbarOffset, 0);
-    }
-
-    private void ToolbarReleased(object sender, PointerRoutedEventArgs args)
-    {
-        bool dragged = _toolbarDragging;
-        _toolbarDragging = false;
-        if (dragged)
-        {
-            ((UIElement)sender).ReleasePointerCapture(args.Pointer);
-            args.Handled = true;
-        }
-    }
-
-    private void UpdateAdaptive()
-    {
-        if (_bottomTools is null) return;
-        bool compact = _root.ActualWidth < 760;
-        if (compact)
-        {
-            foreach (var label in new[] { "缩小", "放大", "复位", "镜像", "模式", "矫正" })
-            {
-                var item = _bottomTools.Children.OfType<Button>().FirstOrDefault(button => Equals(button.Tag, label));
-                if (item is null) continue;
-                _bottomTools.Children.Remove(item);
-                _overflowItems.Add(item);
-            }
-        }
-        else
-        {
-            var positions = new Dictionary<string, int>
-            {
-                ["缩小"] = 4, ["放大"] = 6, ["复位"] = 7, ["镜像"] = 8,
-                ["模式"] = 9, ["矫正"] = 10
-            };
-            foreach (var item in _overflowItems.ToArray())
-            {
-                _bottomTools.Children.Insert(Math.Min(positions[(string)item.Tag], _bottomTools.Children.Count), item);
-                _overflowItems.Remove(item);
-            }
-        }
-        if (_fullscreen && !_galleryOpen && _gallery.Count > 0) SetGallery(true);
     }
 
     private void WireShortcuts()
@@ -166,91 +84,14 @@ internal sealed partial class VisualizerWindow
         _root.DoubleTapped += (_, _) => ToggleFullscreen();
     }
 
-    private void ShowMore() => _moreMenu.ShowAt(_moreButton);
-
-    private MenuFlyout BuildMoreMenu()
-    {
-        var menu = new MenuFlyout();
-        menu.Items.Add(MenuItem("保存 PNG / PDF", SaveAsync));
-        menu.Items.Add(MenuItem("保存对比画面", SaveComparisonAsync));
-        menu.Items.Add(MenuItem("导出图库 PDF", ExportGalleryPdfAsync));
-        menu.Items.Add(MenuItem("收起工具栏", () => { ToggleMini(); return Task.CompletedTask; }));
-        menu.Items.Add(new MenuFlyoutSeparator());
-        menu.Items.Add(MenuItem("缩小", () => { Change(() => ActivePane?.Zoom(.8f)); return Task.CompletedTask; }));
-        menu.Items.Add(MenuItem("放大", () => { Change(() => ActivePane?.Zoom(1.25f)); return Task.CompletedTask; }));
-        menu.Items.Add(MenuItem("复位缩放", () => { Change(() => ActivePane?.Fit(reset: true)); return Task.CompletedTask; }));
-        menu.Items.Add(MenuItem("水平镜像", () => { Change(() => Flip(Active, false)); return Task.CompletedTask; }));
-        menu.Items.Add(MenuItem("画面模式", () => { _lookMenu.ShowAt(_moreButton); return Task.CompletedTask; }));
-        menu.Items.Add(MenuItem("智能矫正", StartCorrection));
-        menu.Items.Add(MenuItem("图库", () => { SetGallery(!_galleryOpen); return Task.CompletedTask; }));
-        menu.Items.Add(MenuItem("打开本地图片", OpenImagesAsync));
-        menu.Items.Add(MenuItem("插入白板", InsertAsync));
-        menu.Items.Add(MenuItem("清空本节图库", () => { Change(ClearGallery); return Task.CompletedTask; }));
-        menu.Items.Add(MenuItem("全屏 / 窗口", () => { ToggleFullscreen(); return Task.CompletedTask; }));
-        return menu;
-    }
-
-    private MenuFlyout BuildLookMenu()
-    {
-        var menu = new MenuFlyout();
-        foreach (var (title, look) in new[]
-        {
-            ("原图", ScanLook.Original), ("文档提亮", ScanLook.Color),
-            ("黑白高对比", ScanLook.Monochrome), ("反色护眼", ScanLook.Inverted)
-        })
-            menu.Items.Add(MenuItem(title, () => ApplyLookAsync(look)));
-        menu.Items.Add(new MenuFlyoutSeparator());
-        menu.Items.Add(MenuItem("智能矫正", StartCorrection));
-        return menu;
-    }
-
-    private static MenuFlyoutItem MenuItem(string title, Func<Task> action)
-    {
-        var item = new MenuFlyoutItem { Text = title };
-        item.Click += async (_, _) => await action();
-        return item;
-    }
-
     private void Refresh()
     {
-        if (_closed || _freezeButton is null) return;
-        bool live = _capture is not null;
-        bool hasItem = Active is not null;
-        _freezeButton.IsEnabled = !_busy && live;
-        _freezeButton.Label = _frozen is null ? "定格" : "恢复";
-        _freezeButton.Glyph = _frozen is null ? Glyphs.Pause : Glyphs.Play;
-        _captureButton.IsEnabled = !_busy && live;
-        _rotateButton.IsEnabled = !_busy && hasItem;
-        _compareButton.IsEnabled = !_busy;
-        _zoomInButton.IsEnabled = _zoomOutButton.IsEnabled = _resetZoomButton.IsEnabled = !_busy && hasItem;
-        _mirrorButton.IsEnabled = !_busy && hasItem;
-        _modeButton.IsEnabled = _correctionButton.IsEnabled = !_busy && Active?.Rendered is not null;
-        _insertButton.IsEnabled = !_busy && hasItem;
-        _bottomBar.Visibility = !_mini && _correction is null ? Visibility.Visible : Visibility.Collapsed;
-        _miniButton.Visibility = _mini ? Visibility.Visible : Visibility.Collapsed;
-        _correctionBar.Visibility = _correction is null ? Visibility.Collapsed : Visibility.Visible;
-        if (_emptyState is not null)
-            _emptyState.Visibility = Active?.Size.X > 0 ? Visibility.Collapsed : Visibility.Visible;
-        _galleryButton.Content = $"图库 ({_gallery.Count})";
-        _galleryCount.Text = _gallery.Count.ToString();
-        _galleryButton.IsEnabled = !_busy;
-        _clearGalleryButton.IsEnabled = !_busy && _gallery.Count > 0;
-        _cameras.IsEnabled = !_busy && _capture is null && !_starting;
-        _cameraButton.IsEnabled = !_busy || live;
-        _fullscreenButton.Content = _fullscreen ? "退出全屏" : "全屏";
+        if (_closed) return;
+        _emptyState.Visibility = Active?.Size.X > 0 ? Visibility.Collapsed : Visibility.Visible;
         _freezeIndicator.Visibility = _frozen is null ? Visibility.Collapsed : Visibility.Visible;
         RefreshPanes();
-        RefreshZoom();
         RefreshThumbnails();
     }
-
-    private void CycleComparison()
-    {
-        SetLayout(_count == 1 ? 2 : _count == 2 ? 4 : 1);
-        Toast(_count == 1 ? "单画面" : $"{_count} 分屏");
-    }
-
-    private void RefreshZoom() => _zoomText.Text = $"{MathF.Round((Active?.Zoom ?? 1) * 100)}%";
 
     private void CornerPressed(object sender, PointerRoutedEventArgs args)
     {

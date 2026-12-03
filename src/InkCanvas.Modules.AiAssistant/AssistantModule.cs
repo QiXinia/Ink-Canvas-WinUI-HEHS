@@ -19,6 +19,7 @@ public sealed class AssistantModule : IApplicationModule
             context.GetService<IAiDocumentHost>().DataDirectory);
         context.RegisterCleanup(_service.Dispose);
         context.Export<IAiAssistantService>(_service);
+        context.RegisterCommand(new("open", "AI 助手", "面向教师的通用 AI 助手与课堂工具调用", "\uEB3D", CommandPlacement.QuickTool, false), () => { _service.Open(); return Task.CompletedTask; });
         context.Export<IAiConnectionSettings>(_service);
         _service.RegisterAgentTools(context);
         _documents = new DocumentAiService(context.GetService<IAiAssistantHost>(), context.GetService<IAiDocumentHost>(), _connections);

@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <!-- No Windows UI dependency: this assembly is the testable domain core. -->
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework>net11.0</TargetFramework>
     <RootNamespace>InkCanvas.Core</RootNamespace>
     <AssemblyName>InkCanvas.Core</AssemblyName>
   </PropertyGroup>

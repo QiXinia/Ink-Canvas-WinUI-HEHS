@@ -6,6 +6,8 @@ public sealed record BoardArchiveMetadata
     public string Kind { get; init; } = "board";
     public string Title { get; init; } = "";
     public string Description { get; init; } = "";
+    public string EducationLevel { get; init; } = "";
+    public string Subject { get; init; } = "";
     public string ClassName { get; init; } = "";
     public string Teacher { get; init; } = "";
     public string Reason { get; init; } = "";

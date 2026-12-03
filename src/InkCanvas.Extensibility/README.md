@@ -1,6 +1,6 @@
 # InkCanvas.Extensibility
 
-InkCanvas 的 API v1 契约包，面向 .NET 10 和当前 x64 宿主。该包不引用 WinUI、主程序或墨迹引擎实现。
+InkCanvas 的 API v1 契约包，面向 .NET 11 和当前 x64 宿主。该包不引用 WinUI、主程序或墨迹引擎实现。
 
 外部插件实现 `IInkCanvasPlugin`，在 `InitializeAsync` 中通过 `IPluginContext.RegisterCommand` 登记命令。宿主为每个插件启动独立工作进程，并通过命名管道交换声明式数据。
 

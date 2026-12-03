@@ -31,7 +31,13 @@ public interface IModuleContext
     void Export<T>(T service) where T : class;
     void RegisterCleanup(Action cleanup);
     Action Protect(Action callback);
+    void RegisterCommand(ModuleCommand command, Func<Task> handler) { }
 }
+
+public enum CommandPlacement { Extension, QuickTool, CanvasView, Insert, Secondary, Dedicated }
+
+public sealed record ModuleCommand(string Id, string Title, string Description, string Glyph,
+    CommandPlacement Placement = CommandPlacement.Extension, bool ShowOnDesktop = true);
 
 [JsonConverter(typeof(JsonStringEnumConverter<PluginCapability>))]
 public enum PluginCapability { Notifications, CanvasWrite, FileImport }
@@ -55,7 +61,12 @@ public interface IPluginContext
 }
 
 public sealed record PluginCommand(string Id, string Title, string Description = null);
-public sealed record ExtensionCommand(string PluginId, string CommandId, string Title, string Description);
+public sealed record ExtensionCommand(string PluginId, string CommandId, string Title, string Description)
+{
+    public string Glyph { get; init; }
+    public CommandPlacement Placement { get; init; }
+    public bool ShowOnDesktop { get; init; } = true;
+}
 public sealed record PluginCommandContext(float ViewportWidth, float ViewportHeight, string CanvasKind);
 public sealed record PluginPoint(float X, float Y);
 public sealed record PluginStroke

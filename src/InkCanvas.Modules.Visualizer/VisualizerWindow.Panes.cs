@@ -239,7 +239,6 @@ internal sealed partial class VisualizerWindow
         private void ViewChanged(Matrix3x2 transform)
         {
             _transform.Matrix = new Matrix(transform.M11, transform.M12, transform.M21, transform.M22, transform.M31, transform.M32);
-            if (_owner._selected == Index) _owner.RefreshZoom();
             if (_owner._correction is not null) _owner.RefreshCorrectionCorners();
         }
 

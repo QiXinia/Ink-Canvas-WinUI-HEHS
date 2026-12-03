@@ -92,7 +92,7 @@ public sealed partial class SettingsWindow
         number.ValueChanged += (_, args) =>
         {
             if (_building || _synchronizingControls || !number.IsEnabled || !double.IsFinite(args.NewValue) || args.NewValue == get()) return;
-            set(args.NewValue); Commit();
+            set(args.NewValue); QueueNumericCommit();
         };
         _refreshControls.Add(() =>
         {

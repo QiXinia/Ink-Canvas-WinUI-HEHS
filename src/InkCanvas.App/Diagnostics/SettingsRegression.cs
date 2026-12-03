@@ -266,13 +266,23 @@ internal static class SettingsRegression
             Find<Slider>("浮动工具栏底部边距 (像素)").Value = 40;
             CheckShortcut("底部边距快捷值 重置为 100", "浮动工具栏底部边距 (像素)", 100, () => services.Settings.Appearance.FloatingBarBottomMargin);
 
-            Find<Slider>("荧光笔粗细").Value = 120;
+            int applications = 0;
+            void RecordApply() => applications++;
+            services.SettingsApplied += RecordApply;
+            var highlighterWidth = Find<Slider>("荧光笔粗细");
+            for (int step = 1; step <= 120; step++) highlighterWidth.Value = step;
+            Check("slider burst avoids synchronous global settings work", applications == 0);
+            await Task.Delay(180);
+            Check("slider burst applies and persists the final value once", applications == 1
+                && services.Store.Load().Canvas.HighlighterWidth == 60);
+            services.SettingsApplied -= RecordApply;
             services.OverlayInk.Tool = InkTool.Highlighter;
             Check("extended highlighter width applies", services.OverlayInk.CurrentAttributes.BaseWidth == 60);
             services.OverlayInk.Tool = InkTool.Pen;
             Check("highlighter width does not change pen", services.OverlayInk.CurrentAttributes.BaseWidth == services.Settings.Canvas.InkWidth);
             var alpha = Find<Slider>("荧光笔不透明度");
             alpha.Value = 80;
+            await Task.Delay(150);
             Check("highlighter alpha applies", services.OverlayInk.CurrentAttributes.HighlighterAlpha == 204);
             window.SelectCategory("书写与擦除");
             var penPreview = Find<PenStrokePreview>("画笔预览");
@@ -352,10 +362,13 @@ internal static class SettingsRegression
             }
 
             string lastPath = Path.Combine(directory, "close-before-debounce");
+            var margin = Find<Slider>("浮动工具栏底部边距 (像素)");
+            margin.Value = 48;
             Find<TextBox>("墨迹、截图自动保存位置").Text = lastPath;
             window.Close();
             window = null;
             Check("closing flushes pending text", services.Store.Load().Automation.AutoSavedStrokesLocation == lastPath);
+            Check("closing flushes the last slider edit", services.Store.Load().Appearance.FloatingBarBottomMargin == 48);
             string persisted = JsonSerializer.Serialize(services.Store.Load());
             Check("all edited values persist", persisted == JsonSerializer.Serialize(services.Settings));
             Open();

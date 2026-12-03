@@ -20,6 +20,7 @@ public sealed class ToolProfilesModule : IApplicationModule
     public void Start(IModuleContext context)
     {
         _host = context.GetService<IToolProfilesHost>();
+        context.RegisterCommand(new("open", Page, "保存和热切换书写配置", "\uF6B3"), () => { context.GetService<ICanvasToolsHost>().OpenSettingsPage(Page); return Task.CompletedTask; });
         _path = Path.Combine(context.GetService<ICanvasToolsHost>().DataDirectory, "PluginData", "inkcanvas.tool-profiles", "profiles.json");
         try
         {

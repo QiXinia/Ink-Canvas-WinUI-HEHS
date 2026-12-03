@@ -1,4 +1,4 @@
-﻿using InkCanvas.App.Services;
+using InkCanvas.App.Services;
 using InkCanvas.Controls.Controls;
 using InkCanvas.Core.Ink;
 using InkCanvas.Core.Settings;
@@ -57,6 +57,8 @@ public sealed partial class SettingsWindow
         AddStrokePreview("荧光笔预览", 88, () =>
         {
             var attributes = _services.OverlayInk.GetDrawingAttributes(true);
+            attributes.BaseWidth = (float)Math.Clamp(S.Canvas.HighlighterWidth ?? S.Canvas.InkWidth, .5, 60);
+            attributes.HighlighterAlpha = (byte)Math.Clamp(S.Canvas.InkAlpha, 0, 255);
             if (S.Canvas.HighlighterColor is uint color) attributes.Color = InkColor.FromPackedArgb(color);
             return attributes;
         }, highlighter: true);
@@ -69,7 +71,7 @@ public sealed partial class SettingsWindow
         {
             var attributes = PenPreviewAttributes();
             attributes.TaperKind = TaperKind.InkWash;
-            attributes.BaseWidth = _services.OverlayInk.InkWashWidth;
+            attributes.BaseWidth = (float)Math.Clamp(S.Canvas.InkWashWidth, 1, 120);
             return attributes;
         });
         _content.Children.Add(SliderRow("水墨笔锋粗细（px）", () => S.Canvas.InkWashWidth,
@@ -93,6 +95,10 @@ public sealed partial class SettingsWindow
     private StrokeAttributes PenPreviewAttributes()
     {
         var attributes = _services.OverlayInk.GetDrawingAttributes(false);
+        attributes.InkWash = S.Canvas.InkWash.Normalize();
+        attributes.BaseWidth = (float)(attributes.EffectiveTaper == TaperKind.InkWash
+            ? Math.Clamp(S.Canvas.InkWashWidth, 1, 120)
+            : Math.Clamp(S.Canvas.InkWidth, .5, 60));
         attributes.Color = S.Canvas.PenColor is uint color ? InkColor.FromPackedArgb(color) : AppServices.DefaultPenColor(S.Appearance.Theme);
         return attributes;
     }
@@ -105,6 +111,7 @@ public sealed partial class SettingsWindow
         preview.ApplyTheme(BrushTheme);
         void Refresh() => preview.Update(getAttributes(), highlighter, S.Canvas.UseHardwarePressure, S.Canvas.UsePenTilt);
         Refresh();
+        _refreshStrokePreviews.Add(Refresh);
         _refreshControls.Add(Refresh);
         _content.Children.Add(preview);
     }

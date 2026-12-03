@@ -13,6 +13,12 @@ public sealed partial class ShellController
     }
     private sealed class LibraryHost(ShellController shell) : IBoardLibraryHost
     {
+        public bool SupportsPdfClassification => shell.Services.Modules.GetExport<IPdfFileService>()?.SupportsClassification == true;
+        public Task<InkCanvas.Features.Board.BoardArchiveMetadata> ReadPdfClassificationAsync(string path, CancellationToken token)
+            => shell.Services.Modules.GetExport<IPdfFileService>()?.ReadClassificationAsync(path, token) ?? Task.FromResult<InkCanvas.Features.Board.BoardArchiveMetadata>(null);
+        public Task WritePdfClassificationAsync(string path, string level, string subject, long length, DateTime modified, CancellationToken token)
+            => shell.Services.Modules.GetExport<IPdfFileService>()?.WriteClassificationAsync(path, level, subject, length, modified, token)
+                ?? Task.FromException(new NotSupportedException());
         public IAiDocumentBridge DocumentAi => shell._documentAi;
         public string DefaultDirectory => ArchivePolicy.ResolveDirectory(shell.Services.Settings.Archive.DefaultDirectory);
         public string DataDirectory => Path.Combine(shell.Services.Store.Directory, "PluginData", "inkcanvas.library");
