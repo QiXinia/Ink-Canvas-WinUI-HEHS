@@ -50,6 +50,18 @@ public partial class App : Application
             catch (Exception error) { Core.Diagnostics.FileLog.WriteLogToFile("文件关联注册失败 " + error.Message, Core.Diagnostics.LogType.Error); }
             Exit(); return;
         }
+        if (Environment.GetCommandLineArgs().Contains("--register-pen-menu", StringComparer.OrdinalIgnoreCase))
+        {
+            try { Platform.System.PenMenuShortcutService.RegisterPortableApp(Environment.ProcessPath); }
+            catch (Exception error) { Core.Diagnostics.FileLog.WriteLogToFile("笔菜单快捷方式注册失败 " + error.Message, Core.Diagnostics.LogType.Error); }
+            Exit(); return;
+        }
+        if (Environment.GetCommandLineArgs().Contains("--unregister-pen-menu", StringComparer.OrdinalIgnoreCase))
+        {
+            try { Platform.System.PenMenuShortcutService.UnregisterPortableApp(); }
+            catch (Exception error) { Core.Diagnostics.FileLog.WriteLogToFile("笔菜单快捷方式移除失败 " + error.Message, Core.Diagnostics.LogType.Error); }
+            Exit(); return;
+        }
         var moreMenuCheck = Environment.GetCommandLineArgs().FirstOrDefault(arg => arg.StartsWith("--moremenucheck=", StringComparison.OrdinalIgnoreCase));
         if (moreMenuCheck is not null) { _ = Diagnostics.MoreMenuRegression.Run(moreMenuCheck["--moremenucheck=".Length..]); return; }
         var cloudSyncCheck = Environment.GetCommandLineArgs().FirstOrDefault(arg => arg.StartsWith("--cloudsynccheck=", StringComparison.OrdinalIgnoreCase));
@@ -230,6 +242,12 @@ public partial class App : Application
         if (settingsCheck is not null)
         {
             _ = Diagnostics.SettingsRegression.Run(settingsCheck.Substring("--settingscheck=".Length));
+            return;
+        }
+        var languageCheck = Environment.GetCommandLineArgs().FirstOrDefault(a => a.StartsWith("--languagecheck=", StringComparison.OrdinalIgnoreCase));
+        if (languageCheck is not null)
+        {
+            Diagnostics.LanguageRegression.Run(languageCheck.Substring("--languagecheck=".Length));
             return;
         }
         var activationHost = Environment.GetCommandLineArgs().FirstOrDefault(a => a.StartsWith("--activationhost=", StringComparison.OrdinalIgnoreCase));

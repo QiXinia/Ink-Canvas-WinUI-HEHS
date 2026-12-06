@@ -1,4 +1,6 @@
+using System.Globalization;
 using InkCanvas.Core.Ink;
+using InkCanvas.Core.Localization;
 using InkCanvas.Core.Settings;
 using InkCanvas.Features.Board;
 using InkCanvas.Features.Persistence;
@@ -23,7 +25,9 @@ public sealed class AppServices : IDisposable
     private readonly Func<IPolygonExtension> _getPolygonExtension;
     private readonly Func<IInlineShapeProvider> _getInlineShapeProvider;
 
-    public AppServices(string settingsDirectory = null)
+    public AppServices(string settingsDirectory = null) : this(settingsDirectory, extensionUpdate: null) { }
+
+    internal AppServices(string settingsDirectory, UpdateService extensionUpdate)
     {
         Store = new SettingsStore(settingsDirectory);
         Modules = new ModuleRuntime(Store.Directory);
@@ -32,16 +36,63 @@ public sealed class AppServices : IDisposable
         Settings = Store.Load();
         Settings.Storage ??= new();
         Settings.Archive ??= new();
+        // 语言：Windows 内置 en-US，其余语言以 LanguagePacks/<id> 数据包随程序分发。
+        // 启动时按 Settings.Appearance.Language / 系统语言解析；请求的语言没有可用包时回退 en-US。
+        var supportedLocales = BuiltinLocales.All
+            .Where(locale => locale.Windows || locale.PackId is not null)
+            .Select(locale => locale.Tag)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        AvailableLanguages = BuiltinLocales.All;
+        LanguagePacks = new LanguagePackStore(
+            Path.Combine(AppContext.BaseDirectory, "LanguagePacks"),
+            Path.Combine(Store.Directory, "LanguagePacks"),
+            supportedLocales,
+            BuiltinStrings.EnUs);
+        var discoveredPacks = LanguagePacks.Discover();
+        string systemLanguage = CultureInfo.CurrentUICulture.Name;
+        if (string.IsNullOrWhiteSpace(systemLanguage))
+        {
+            try { systemLanguage = Windows.Globalization.ApplicationLanguages.Languages.FirstOrDefault() ?? string.Empty; }
+            catch { systemLanguage = string.Empty; }
+        }
+        string languageTag = LocaleResolver.Resolve(
+            Settings.Appearance.Language,
+            AvailableLanguages.Select(locale => locale.Tag).ToArray(),
+            systemLanguage);
+        var languagePack = discoveredPacks.FirstOrDefault(pack =>
+            string.Equals(pack.Locale, languageTag, StringComparison.OrdinalIgnoreCase));
+        if (!string.Equals(languageTag, "en-US", StringComparison.OrdinalIgnoreCase) && languagePack is null)
+        {
+            languageTag = "en-US";
+            if (!string.Equals(Settings.Appearance.Language, "en-US", StringComparison.OrdinalIgnoreCase))
+            {
+                Settings.Appearance.Language = "en-US";
+                Store.Save(Settings);
+            }
+        }
+        // Effective table: en-US baseline overlaid per key by the active pack (design §4.3).
+        var languageStrings = new Dictionary<string, string>(BuiltinStrings.EnUs, StringComparer.Ordinal);
+        if (languagePack is not null)
+        {
+            foreach (var pair in LanguagePacks.LoadStrings(languagePack))
+            {
+                languageStrings[pair.Key] = pair.Value;
+            }
+        }
+        bool rightToLeft = BuiltinLocales.All.FirstOrDefault(locale =>
+            string.Equals(locale.Tag, languageTag, StringComparison.OrdinalIgnoreCase))?.Rtl == true;
+        Localization = new LocalizationService(languageTag, languageStrings, rightToLeft);
+        Loc.Initialize(Localization);
         // 图标风格（Fluent Filled/Regular，与鸿蒙端同一 MIT 字体集）注入字体族解析。
         Controls.Controls.IconFontStyle.BindStyleSource(() => Settings.Appearance.IsIconRegularStyle);
         UpdateCache = new UpdateCache(settingsDirectory is null ? null : Path.Combine(settingsDirectory, "UpdateCache"));
         ExtensionInstalls = new ExtensionInstallStore(Store.Directory);
-        ExtensionInstalls.ApplyPending();
+        ExtensionInstalls.ApplyPending(UpdateService.CurrentApplicationVersion);
         ExtensionStore = new ExtensionPreferencesStore(Store.Directory);
         ExtensionPreferences = ExtensionStore.Load();
         Plugins = new PluginManager(Path.Combine(AppContext.BaseDirectory, "PluginHost", "InkCanvas.PluginHost.exe"), Path.Combine(Store.Directory, "PluginData"));
         Plugins.DiscoverManaged(Path.Combine(AppContext.BaseDirectory, "Plugins"), Path.Combine(Store.Directory, "Plugins"));
-        ExtensionUpdates = new ExtensionUpdateCoordinator(this);
+        ExtensionUpdates = new ExtensionUpdateCoordinator(this, extensionUpdate);
         Board = new BoardService();
         Archives = new BoardArchiveService(Board, () => Settings.Archive, Store.Directory);
         ScreenImages = new BoardService(OverlayInk);
@@ -61,6 +112,16 @@ public sealed class AppServices : IDisposable
     }
 
     public SettingsStore Store { get; }
+
+    /// <summary>Bundled and user language packs, resolved before any UI service starts.</summary>
+    public LanguagePackStore LanguagePacks { get; }
+
+    /// <summary>The locale table bound to <see cref="Loc"/> for this process.</summary>
+    public LocalizationService Localization { get; }
+
+    /// <summary>Locales the Windows app can show, in manifest order.</summary>
+    public IReadOnlyList<BuiltinLocale> AvailableLanguages { get; }
+
     public BoardResumeService BoardResume { get; }
     public UpdateCache UpdateCache { get; }
     public ExtensionInstallStore ExtensionInstalls { get; }
@@ -213,6 +274,8 @@ public sealed class AppServices : IDisposable
         if (assistant is not null) Modules.RegisterPackage("inkcanvas.ai-assistant", "AI 助手", ExtensionInstalls.ModuleManifest(AppContext.BaseDirectory, "inkcanvas.ai-assistant"));
         Modules.RegisterPackage("inkcanvas.cloud-sync", "云同步", ExtensionInstalls.ModuleManifest(AppContext.BaseDirectory, "inkcanvas.cloud-sync"));
         Modules.RegisterPackage("inkcanvas.mcp", "MCP 工具连接", ExtensionInstalls.ModuleManifest(AppContext.BaseDirectory, "inkcanvas.mcp"));
+        if (documents is not null && canvasTools is not null)
+            Modules.DiscoverPackages(ExtensionInstalls, AppContext.BaseDirectory);
         Modules.Start(ExtensionPreferences.DisabledModules);
         if (Settings.Canvas.ShapeKind is { } savedShape)
             foreach (var controller in AllControllers())
