@@ -4,8 +4,10 @@ using Xunit;
 
 namespace InkCanvas.Core.Tests;
 
-public sealed class LocalizationTests
+public sealed class LocalizationTests : IDisposable
 {
+    public void Dispose() => LocalizationTestSetup.Reset();
+
     // The 23 locale tags from parity/i18n/locales.json, in metadata order.
     private static readonly string[] Available =
     [

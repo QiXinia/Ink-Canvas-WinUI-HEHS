@@ -64,6 +64,6 @@ public sealed class AiGlyphResourceTests
         Assert.Contains("Glyphs.Ai", bar);
         string guide = File.ReadAllText(Path.Combine(root, "src/InkCanvas.App/Views/SettingsWindow.Guide.cs"));
         Assert.Contains("Glyphs.Help", guide);
-        Assert.Contains("AddSubPage(\"关于与更新\", \"操作指南\"", guide);
+        Assert.Contains("AddSubPage(Loc.T(\"settings.nav.about\"), Loc.T(\"settings.about.guide.title\")", guide);
     }
 }
