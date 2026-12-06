@@ -1,6 +1,7 @@
 using InkCanvas.Controls.Theming;
 using InkCanvas.Core.Localization;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
 
 namespace InkCanvas.App.Diagnostics;
 
@@ -80,6 +81,26 @@ internal static class LanguageRegression
             Check("ar is right-to-left", arabic?.Rtl == true);
             BuiltinLocale english = BuiltinLocales.All.FirstOrDefault(locale => locale.Tag == "en-US");
             Check("en-US is a Windows built-in", english?.Windows == true);
+
+            // Exercise Apply itself: metadata alone would not prove fonts/RTL reach the UI.
+            Loc.Initialize(new LocalizationService("ar", new Dictionary<string, string>(), isRightToLeft: true));
+            var arabicRoot = new ContentControl();
+            LocalizedTypography.Apply(arabicRoot);
+            Check("Apply sets RTL for ar", arabicRoot.FlowDirection == FlowDirection.RightToLeft,
+                arabicRoot.FlowDirection.ToString());
+            Check("Apply sets ar font", arabicRoot.FontFamily?.Source == "Segoe UI", arabicRoot.FontFamily?.Source);
+
+            CheckAppliedFont("ja-JP", "Yu Gothic UI");
+            CheckAppliedFont("zh-Hans", "Microsoft YaHei UI");
+            CheckAppliedFont("zh-Hant-TW", "Microsoft JhengHei UI");
+
+            void CheckAppliedFont(string tag, string expected)
+            {
+                Loc.Initialize(new LocalizationService(tag, new Dictionary<string, string>(), isRightToLeft: false));
+                var block = new TextBlock();
+                LocalizedTypography.Apply(block);
+                Check($"Apply sets {tag} font", block.FontFamily?.Source == expected, block.FontFamily?.Source);
+            }
         }
         catch (Exception exception)
         {

@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using InkCanvas.App.Services;
+using InkCanvas.Controls.Theming;
 using InkCanvas.Core.Localization;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -175,6 +176,7 @@ public sealed partial class SettingsWindow
             DefaultButton = ContentDialogButton.Primary,
             XamlRoot = root.XamlRoot,
         };
+        LocalizedTypography.Apply(dialog);
         ContentDialogResult result;
         try { result = await dialog.ShowAsync(); }
         catch (InvalidOperationException) { return; }

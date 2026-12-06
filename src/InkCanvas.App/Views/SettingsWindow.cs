@@ -175,6 +175,7 @@ public sealed partial class SettingsWindow : Window
         WindowChrome.ApplyTheme(this, _theme);
         _workspace.RestoreNavigation(navigation.Where(Categories.Contains).ToArray());
         if (_workspace.SelectedPage is null) _workspace.SelectPage("模块与插件");
+        LocalizedTypography.Apply(root);
     }
 
     private UIElement BuildPage(string category)
@@ -190,6 +191,7 @@ public sealed partial class SettingsWindow : Window
             _refreshControls.Clear();
             _content = new StackPanel { Spacing = 4, MaxWidth = 1000, HorizontalAlignment = HorizontalAlignment.Stretch };
             BuildCategory(category);
+            LocalizedTypography.Apply(_content);
             return _content;
         }
         finally { _building = false; }

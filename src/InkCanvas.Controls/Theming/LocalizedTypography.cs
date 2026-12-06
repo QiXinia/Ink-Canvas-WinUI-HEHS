@@ -53,10 +53,10 @@ public static class LocalizedTypography
     }
 
     /// <summary>
-    /// Sets the root's font family and flow direction from <see cref="Loc"/>. The font family
-    /// lives on <see cref="Control"/> (and <see cref="TextBlock"/>) rather than on every
-    /// <see cref="FrameworkElement"/>, so it is assigned when the root is one of those; a plain
-    /// panel still receives the correct <see cref="FrameworkElement.FlowDirection"/>.
+    /// Applies the locale's reading direction to <paramref name="root"/> and its visual subtree,
+    /// and the locale font family to every text-bearing element found in it. Runs at most
+    /// <see cref="MaxDepth"/> levels deep and visits each element once, so a template or a
+    /// pathological tree cannot recurse forever.
     /// </summary>
     public static void Apply(FrameworkElement root)
     {
@@ -65,8 +65,22 @@ public static class LocalizedTypography
             return;
         }
 
+        root.FlowDirection = Loc.IsRightToLeft ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
         var family = new FontFamily(ResolveFontFamily(Loc.CurrentTag));
-        switch (root)
+        ApplyFonts(root, family, new HashSet<DependencyObject>(), depth: 0);
+    }
+
+    private const int MaxDepth = 64;
+
+    private static void ApplyFonts(DependencyObject node, FontFamily family,
+        HashSet<DependencyObject> visited, int depth)
+    {
+        if (node is null || depth > MaxDepth || !visited.Add(node))
+        {
+            return;
+        }
+
+        switch (node)
         {
             case Control control:
                 control.FontFamily = family;
@@ -74,9 +88,22 @@ public static class LocalizedTypography
             case TextBlock text:
                 text.FontFamily = family;
                 break;
+            case RichTextBlock rich:
+                rich.FontFamily = family;
+                break;
+            case ContentPresenter presenter:
+                presenter.FontFamily = family;
+                break;
         }
 
-        root.FlowDirection = Loc.IsRightToLeft ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
+        int count;
+        try { count = VisualTreeHelper.GetChildrenCount(node); }
+        catch (Exception) { return; }
+
+        for (int index = 0; index < count; index++)
+        {
+            ApplyFonts(VisualTreeHelper.GetChild(node, index), family, visited, depth + 1);
+        }
     }
 
     private static string PrimaryLanguage(string tag)

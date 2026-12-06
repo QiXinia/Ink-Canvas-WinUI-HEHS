@@ -25,9 +25,7 @@ public sealed class AppServices : IDisposable
     private readonly Func<IPolygonExtension> _getPolygonExtension;
     private readonly Func<IInlineShapeProvider> _getInlineShapeProvider;
 
-    public AppServices(string settingsDirectory = null) : this(settingsDirectory, extensionUpdate: null) { }
-
-    internal AppServices(string settingsDirectory, UpdateService extensionUpdate)
+    public AppServices(string settingsDirectory = null)
     {
         Store = new SettingsStore(settingsDirectory);
         Modules = new ModuleRuntime(Store.Directory);
@@ -71,12 +69,30 @@ public sealed class AppServices : IDisposable
             }
         }
         // Effective table: en-US baseline overlaid per key by the active pack (design §4.3).
+        // A pack that passes discovery can still fail to load (corrupt or deleted strings.json);
+        // startup must never throw for bad translation data, so degrade to en-US instead.
         var languageStrings = new Dictionary<string, string>(BuiltinStrings.EnUs, StringComparer.Ordinal);
         if (languagePack is not null)
         {
-            foreach (var pair in LanguagePacks.LoadStrings(languagePack))
+            try
             {
-                languageStrings[pair.Key] = pair.Value;
+                foreach (var pair in LanguagePacks.LoadStrings(languagePack))
+                {
+                    languageStrings[pair.Key] = pair.Value;
+                }
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
+                or System.Text.Json.JsonException or InvalidDataException)
+            {
+                Core.Diagnostics.FileLog.WriteLogToFile(
+                    $"语言包 {languagePack.Locale} 加载失败，回退 en-US：{exception.Message}", Core.Diagnostics.LogType.Error);
+                languageStrings = new Dictionary<string, string>(BuiltinStrings.EnUs, StringComparer.Ordinal);
+                languageTag = "en-US";
+                if (!string.Equals(Settings.Appearance.Language, "en-US", StringComparison.OrdinalIgnoreCase))
+                {
+                    Settings.Appearance.Language = "en-US";
+                    Store.Save(Settings);
+                }
             }
         }
         bool rightToLeft = BuiltinLocales.All.FirstOrDefault(locale =>
@@ -87,12 +103,12 @@ public sealed class AppServices : IDisposable
         Controls.Controls.IconFontStyle.BindStyleSource(() => Settings.Appearance.IsIconRegularStyle);
         UpdateCache = new UpdateCache(settingsDirectory is null ? null : Path.Combine(settingsDirectory, "UpdateCache"));
         ExtensionInstalls = new ExtensionInstallStore(Store.Directory);
-        ExtensionInstalls.ApplyPending(UpdateService.CurrentApplicationVersion);
+        ExtensionInstalls.ApplyPending();
         ExtensionStore = new ExtensionPreferencesStore(Store.Directory);
         ExtensionPreferences = ExtensionStore.Load();
         Plugins = new PluginManager(Path.Combine(AppContext.BaseDirectory, "PluginHost", "InkCanvas.PluginHost.exe"), Path.Combine(Store.Directory, "PluginData"));
         Plugins.DiscoverManaged(Path.Combine(AppContext.BaseDirectory, "Plugins"), Path.Combine(Store.Directory, "Plugins"));
-        ExtensionUpdates = new ExtensionUpdateCoordinator(this, extensionUpdate);
+        ExtensionUpdates = new ExtensionUpdateCoordinator(this);
         Board = new BoardService();
         Archives = new BoardArchiveService(Board, () => Settings.Archive, Store.Directory);
         ScreenImages = new BoardService(OverlayInk);
@@ -274,8 +290,6 @@ public sealed class AppServices : IDisposable
         if (assistant is not null) Modules.RegisterPackage("inkcanvas.ai-assistant", "AI 助手", ExtensionInstalls.ModuleManifest(AppContext.BaseDirectory, "inkcanvas.ai-assistant"));
         Modules.RegisterPackage("inkcanvas.cloud-sync", "云同步", ExtensionInstalls.ModuleManifest(AppContext.BaseDirectory, "inkcanvas.cloud-sync"));
         Modules.RegisterPackage("inkcanvas.mcp", "MCP 工具连接", ExtensionInstalls.ModuleManifest(AppContext.BaseDirectory, "inkcanvas.mcp"));
-        if (documents is not null && canvasTools is not null)
-            Modules.DiscoverPackages(ExtensionInstalls, AppContext.BaseDirectory);
         Modules.Start(ExtensionPreferences.DisabledModules);
         if (Settings.Canvas.ShapeKind is { } savedShape)
             foreach (var controller in AllControllers())
