@@ -115,6 +115,72 @@
       "fn": "resolveLocale",
       "input": ["", ["en-US"], "en-US"],
       "expected": "en-US"
+    },
+    {
+      "id": "resolve-es-419-exact",
+      "fn": "resolveLocale",
+      "input": ["es-419", ["en-US", "es-ES", "es-419"], "en-US"],
+      "expected": "es-419"
+    },
+    {
+      "id": "resolve-es-419-not-es-es",
+      "fn": "resolveLocale",
+      "input": ["es-419", ["en-US", "es-ES"], "en-US"],
+      "expected": "en-US"
+    },
+    {
+      "id": "resolve-es-mx-primary-language",
+      "fn": "resolveLocale",
+      "input": ["es-MX", ["en-US", "es-ES", "es-419"], "en-US"],
+      "expected": "es-ES"
+    },
+    {
+      "id": "resolve-zh-hant-bare-script",
+      "fn": "resolveLocale",
+      "input": ["zh-Hant", ["en-US", "en-GB", "zh-Hans", "zh-Hant-HK", "zh-Hant-TW"], "en-US"],
+      "expected": "zh-Hant-HK"
+    },
+    {
+      "id": "resolve-zh-hant-script-region",
+      "fn": "resolveLocale",
+      "input": ["zh-Hant-CN", ["en-US", "en-GB", "zh-Hans", "zh-Hant-HK", "zh-Hant-TW"], "en-US"],
+      "expected": "zh-Hant-HK"
+    },
+    {
+      "id": "resolve-zh-hans-script-region",
+      "fn": "resolveLocale",
+      "input": ["zh-Hans-CN", ["en-US", "en-GB", "zh-Hans", "zh-Hant-HK", "zh-Hant-TW"], "en-US"],
+      "expected": "zh-Hans"
+    },
+    {
+      "id": "resolve-zh-cn-variant-script",
+      "fn": "resolveLocale",
+      "input": ["zh-CN-x", ["en-US", "en-GB", "zh-Hans", "zh-Hant-HK", "zh-Hant-TW"], "en-US"],
+      "expected": "zh-Hans"
+    },
+    {
+      "id": "resolve-zh-tw-variant-no-cross-script",
+      "fn": "resolveLocale",
+      "input": ["zh-TW-x", ["en-US", "en-GB", "zh-Hans", "zh-Hant-HK", "zh-Hant-TW"], "en-US"],
+      "expected": "zh-Hant-HK"
+    },
+    {
+      "id": "resolve-zh-mo-variant-script",
+      "fn": "resolveLocale",
+      "input": ["zh-MO-x", ["en-US", "en-GB", "zh-Hans", "zh-Hant-HK", "zh-Hant-TW"], "en-US"],
+      "expected": "zh-Hant-HK"
+    },
+    {
+      "id": "resolve-zh-hant-no-cross-to-hans",
+      "fn": "resolveLocale",
+      "input": ["zh-Hant", ["en-US", "zh-Hans"], "en-US"],
+      "expected": "en-US"
+    },
+    {
+      "id": "resolve-zh-hant-tw-no-cross-to-hans",
+      "fn": "resolveLocale",
+      "input": ["zh-Hant-TW", ["en-US", "zh-Hans", "zh-Hant-HK"], "en-US"],
+      "expected": "zh-Hant-HK"
     }
   ]
 }

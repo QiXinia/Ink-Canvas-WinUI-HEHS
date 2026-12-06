@@ -2,7 +2,6 @@ export const MODULE: string = 'core';
 export { toTaperKind, toPenStyle, toEraserRadius, menuCatalogProbe, PEN_NIBS, PEN_STYLES, ERASER_SIZES, ERASER_MODES, AUTO_DELETE_DAYS, THEME_OPTIONS, PEN_WIDTH_MINIMUM, PEN_WIDTH_MAXIMUM, HIGHLIGHTER_WIDTH_MAXIMUM, PEN_WIDTH_STEP, HIGHLIGHTER_ALPHA_MINIMUM, HIGHLIGHTER_ALPHA_MAXIMUM, HIGHLIGHTER_ALPHA_STEP } from './src/main/ets/settings/OriginalMenuCatalog';
 export { resetToRecommendation } from './src/main/ets/settings/AppSettings';
 export { InkPoint } from './src/main/ets/ink/InkPoint';
-export { predictInkTail, isUnconfirmedLiftHook } from './src/main/ets/ink/InkPrediction';
 export { InkColor, packArgb, unpackArgb, withAlphaArgb } from './src/main/ets/ink/InkColor';
 export { StrokeAttributes, TaperKind, PenNib, strokeAttributesEffective } from './src/main/ets/ink/StrokeAttributes';
 export type { StrokeAttributesInput } from './src/main/ets/ink/StrokeAttributes';
@@ -111,8 +110,6 @@ export { parseSettings, stringifySettings, settingsRoundtrip } from './src/main/
 export { parseIcink, stringifyIcink, icinkRoundtrip } from './src/main/ets/persistence/IcinkCodec';
 export type { IcinkStrokeSummary, IcinkPointRow } from './src/main/ets/persistence/IcinkCodec';
 export { parseBoardPack, stringifyBoardPack, boardRoundtrip } from './src/main/ets/persistence/BoardPackCodec';
-export { BoardArchive } from './src/main/ets/persistence/BoardArchive';
-export { MAX_BOARD_BYTES, readBoardZip } from './src/main/ets/persistence/BoardZip';
 export type {
   BoardPackSummary,
   BoardPageSummary,
@@ -172,10 +169,6 @@ export type {
   AssistantEvent,
   AssistantMessage,
   AssistantRequest,
-  AssistantAttachment,
-  AssistantToolDefinition,
-  AssistantToolCall,
-  AssistantToolResult,
   AssistantStep,
   AssistantViewport,
   InkPointPayload,
