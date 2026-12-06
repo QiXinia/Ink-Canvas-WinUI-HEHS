@@ -1,0 +1,120 @@
+{
+  "id": "i18n-resolve",
+  "entry": "harmony/core/src/main/ets/i18n/LocaleResolver.ts",
+  "cases": [
+    {
+      "id": "resolve-auto-system-zh-cn",
+      "fn": "resolveLocale",
+      "input": ["auto", ["en-US", "en-GB", "zh-Hans", "zh-Hant-HK", "zh-Hant-TW"], "zh-CN"],
+      "expected": "zh-Hans"
+    },
+    {
+      "id": "resolve-auto-unknown-system",
+      "fn": "resolveLocale",
+      "input": ["auto", ["en-US", "en-GB", "zh-Hans", "zh-Hant-HK", "zh-Hant-TW"], "xx-YY"],
+      "expected": "en-US"
+    },
+    {
+      "id": "resolve-explicit-available",
+      "fn": "resolveLocale",
+      "input": ["de-DE", ["en-US", "de-DE"], "en-US"],
+      "expected": "de-DE"
+    },
+    {
+      "id": "resolve-explicit-unavailable",
+      "fn": "resolveLocale",
+      "input": ["de-DE", ["en-US", "en-GB"], "en-US"],
+      "expected": "en-US"
+    },
+    {
+      "id": "resolve-zh-tw-alias",
+      "fn": "resolveLocale",
+      "input": ["zh-TW", ["en-US", "en-GB", "zh-Hans", "zh-Hant-HK", "zh-Hant-TW"], "en-US"],
+      "expected": "zh-Hant-TW"
+    },
+    {
+      "id": "resolve-zh-cn-alias",
+      "fn": "resolveLocale",
+      "input": ["zh-CN", ["en-US", "en-GB", "zh-Hans", "zh-Hant-HK", "zh-Hant-TW"], "en-US"],
+      "expected": "zh-Hans"
+    },
+    {
+      "id": "resolve-zh-sg-alias",
+      "fn": "resolveLocale",
+      "input": ["zh-SG", ["en-US", "en-GB", "zh-Hans", "zh-Hant-HK", "zh-Hant-TW"], "en-US"],
+      "expected": "zh-Hans"
+    },
+    {
+      "id": "resolve-zh-hk-alias",
+      "fn": "resolveLocale",
+      "input": ["zh-HK", ["en-US", "en-GB", "zh-Hans", "zh-Hant-HK", "zh-Hant-TW"], "en-US"],
+      "expected": "zh-Hant-HK"
+    },
+    {
+      "id": "resolve-zh-mo-alias",
+      "fn": "resolveLocale",
+      "input": ["zh-MO", ["en-US", "en-GB", "zh-Hans", "zh-Hant-HK", "zh-Hant-TW"], "en-US"],
+      "expected": "zh-Hant-HK"
+    },
+    {
+      "id": "resolve-en-gb-exact",
+      "fn": "resolveLocale",
+      "input": ["en-GB", ["en-US", "en-GB", "zh-Hans", "zh-Hant-HK", "zh-Hant-TW"], "en-US"],
+      "expected": "en-GB"
+    },
+    {
+      "id": "resolve-zh-hans-exact",
+      "fn": "resolveLocale",
+      "input": ["zh-Hans", ["en-US", "en-GB", "zh-Hans", "zh-Hant-HK", "zh-Hant-TW"], "en-US"],
+      "expected": "zh-Hans"
+    },
+    {
+      "id": "resolve-primary-language",
+      "fn": "resolveLocale",
+      "input": ["fr-CA", ["en-US", "fr-FR"], "en-US"],
+      "expected": "fr-FR"
+    },
+    {
+      "id": "resolve-primary-language-en-au",
+      "fn": "resolveLocale",
+      "input": ["en-AU", ["en-US", "en-GB"], "en-US"],
+      "expected": "en-US"
+    },
+    {
+      "id": "resolve-case-insensitive-exact",
+      "fn": "resolveLocale",
+      "input": ["EN-gb", ["en-US", "en-GB", "zh-Hans", "zh-Hant-HK", "zh-Hant-TW"], "en-US"],
+      "expected": "en-GB"
+    },
+    {
+      "id": "resolve-auto-case-insensitive",
+      "fn": "resolveLocale",
+      "input": ["AUTO", ["en-US", "en-GB", "zh-Hans", "zh-Hant-HK", "zh-Hant-TW"], "zh-CN"],
+      "expected": "zh-Hans"
+    },
+    {
+      "id": "resolve-auto-system-zh-tw",
+      "fn": "resolveLocale",
+      "input": ["auto", ["en-US", "en-GB", "zh-Hans", "zh-Hant-HK", "zh-Hant-TW"], "zh-TW"],
+      "expected": "zh-Hant-TW"
+    },
+    {
+      "id": "resolve-auto-system-zh-hk",
+      "fn": "resolveLocale",
+      "input": ["auto", ["en-US", "en-GB", "zh-Hans", "zh-Hant-HK", "zh-Hant-TW"], "zh-HK"],
+      "expected": "zh-Hant-HK"
+    },
+    {
+      "id": "resolve-custom-fallback",
+      "fn": "resolveLocale",
+      "input": ["ja-JP", ["en-US", "en-GB"], "en-US", "en-GB"],
+      "expected": "en-GB"
+    },
+    {
+      "id": "resolve-empty-target-fallback",
+      "fn": "resolveLocale",
+      "input": ["", ["en-US"], "en-US"],
+      "expected": "en-US"
+    }
+  ]
+}

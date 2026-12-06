@@ -1,0 +1,90 @@
+{
+  "id": "i18n-format",
+  "entry": "harmony/core/src/main/ets/i18n/MessageFormatter.ts",
+  "cases": [
+    {
+      "id": "format-single-placeholder",
+      "fn": "formatMessage",
+      "input": ["Hello {0}", ["World"]],
+      "expected": "Hello World"
+    },
+    {
+      "id": "format-multi-placeholder",
+      "fn": "formatMessage",
+      "input": ["{0} + {1} = {2}", ["1", "2", "3"]],
+      "expected": "1 + 2 = 3"
+    },
+    {
+      "id": "format-out-of-range",
+      "fn": "formatMessage",
+      "input": ["Value {1}", ["only"]],
+      "expected": "Value {1}"
+    },
+    {
+      "id": "format-empty-args",
+      "fn": "formatMessage",
+      "input": ["{0}", []],
+      "expected": "{0}"
+    },
+    {
+      "id": "format-no-placeholder",
+      "fn": "formatMessage",
+      "input": ["No placeholders", []],
+      "expected": "No placeholders"
+    },
+    {
+      "id": "format-repeated-placeholder",
+      "fn": "formatMessage",
+      "input": ["{0}-{0}", ["x"]],
+      "expected": "x-x"
+    },
+    {
+      "id": "format-adjacent-placeholders",
+      "fn": "formatMessage",
+      "input": ["{0}{1}", ["a", "b"]],
+      "expected": "ab"
+    },
+    {
+      "id": "format-extra-args-ignored",
+      "fn": "formatMessage",
+      "input": ["{0}", ["a", "b"]],
+      "expected": "a"
+    },
+    {
+      "id": "format-placeholder-at-end",
+      "fn": "formatMessage",
+      "input": ["tail {0}", ["z"]],
+      "expected": "tail z"
+    },
+    {
+      "id": "format-two-digit-stays-literal",
+      "fn": "formatMessage",
+      "input": ["{10}", ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k"]],
+      "expected": "{10}"
+    },
+    {
+      "id": "format-non-digit-brace-stays-literal",
+      "fn": "formatMessage",
+      "input": ["{a} {0}", ["v"]],
+      "expected": "{a} v"
+    },
+    {
+      "id": "format-literal-braces-not-special",
+      "fn": "formatMessage",
+      "input": ["{{0}}", ["x"]],
+      "expected": "{x}"
+    },
+    {
+      "id": "format-unicode-text",
+      "fn": "formatMessage",
+      "input": ["你好，{0}！", ["世界"]],
+      "expected": "你好，世界！"
+    },
+    {
+      "id": "format-empty-template",
+      "fn": "formatMessage",
+      "input": ["", ["x"]],
+      "expected": ""
+    }
+  ]
+}
