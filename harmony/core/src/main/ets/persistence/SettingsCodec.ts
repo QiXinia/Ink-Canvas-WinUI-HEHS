@@ -25,6 +25,9 @@ const BOOL = 0;
 const INT = 1;
 const NUM = 2;
 const STR = 3;
+// 非空字符串：读取时接受非空 string，空串/缺失/非法回落默认值
+// （对应 C# AppearanceSettings.Language 的 null/空串 → "auto"）。
+const STR_NONEMPTY = 7;
 // 可空数值：读取接受 number/null（缺失/非法回落 null）；写出时 null 省略
 // （对应 C# JsonIgnore(WhenWritingNull)，如 highlighterWidth）。
 const NUM_NULL = 4;
@@ -98,7 +101,8 @@ const DEF_APPEARANCE = new SectionDef('appearance', [
   new FieldDef('isShowHideControlButton', BOOL),
   new FieldDef('isShowLRSwitchButton', BOOL),
   new FieldDef('isShowModeFingerToggleSwitch', BOOL),
-  new FieldDef('theme', INT)
+  new FieldDef('theme', INT),
+  new FieldDef('language', STR_NONEMPTY)
 ]);
 
 const DEF_AUTOMATION = new SectionDef('automation', [
@@ -301,6 +305,9 @@ function coerce(value: Object, kind: number, fallback: Object): Object {
       return fallback;
     }
     return kind === INT ? Math.trunc(n) : n;
+  }
+  if (kind === STR_NONEMPTY) {
+    return typeof value === 'string' && value.length > 0 ? value : fallback;
   }
   return typeof value === 'string' ? value : fallback;
 }

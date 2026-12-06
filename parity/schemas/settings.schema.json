@@ -109,6 +109,37 @@
         },
         "theme": {
           "type": "number"
+        },
+        "language": {
+          "type": "string",
+          "default": "auto",
+          "enum": [
+            "auto",
+            "en-US",
+            "en-GB",
+            "zh-Hans",
+            "es-ES",
+            "es-419",
+            "fr-FR",
+            "de-DE",
+            "ru-RU",
+            "pt-BR",
+            "tr-TR",
+            "hi-IN",
+            "vi-VN",
+            "ja-JP",
+            "it-IT",
+            "th-TH",
+            "ko-KR",
+            "id-ID",
+            "ar",
+            "zh-Hant-HK",
+            "zh-Hant-TW",
+            "da-DK",
+            "sv-SE",
+            "nl-NL"
+          ],
+          "description": "界面语言：auto 跟随系统，其余为 parity/i18n/locales.json 中的语言标签"
         }
       },
       "required": [

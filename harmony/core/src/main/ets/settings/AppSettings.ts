@@ -33,6 +33,8 @@ export interface AppearanceSettings {
   isShowLRSwitchButton: boolean;
   isShowModeFingerToggleSwitch: boolean;
   theme: number;
+  // 界面语言：'auto' 跟随系统，其余为 parity/i18n/locales.json 中的语言标签。
+  language: string;
 }
 
 export interface CanvasSettings {
@@ -262,7 +264,8 @@ export function createDefaultSettings(): AppSettings {
       isShowHideControlButton: false,
       isShowLRSwitchButton: false,
       isShowModeFingerToggleSwitch: true,
-      theme: 0
+      theme: 0,
+      language: 'auto'
     },
     automation: {
       isAutoFoldInEasiNote: false,

@@ -355,6 +355,20 @@ public sealed class AppearanceSettings
 
     /// <summary>0 = follow system, 1 = light, 2 = dark.</summary>
     [JsonPropertyName("theme")] public int Theme { get; set; }
+
+    private string _language = "auto";
+
+    /// <summary>
+    /// UI language: <c>"auto"</c> follows the system locale; otherwise a locale tag from
+    /// <c>parity/i18n/locales.json</c>. Unknown tags are stored verbatim and resolved at startup;
+    /// null or an empty string falls back to <c>"auto"</c> so old/partial settings keep working.
+    /// </summary>
+    [JsonPropertyName("language")]
+    public string Language
+    {
+        get => _language;
+        set => _language = string.IsNullOrEmpty(value) ? "auto" : value;
+    }
 }
 
 public sealed class PowerPointSettings

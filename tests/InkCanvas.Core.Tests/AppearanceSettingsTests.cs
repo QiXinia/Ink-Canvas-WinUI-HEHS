@@ -36,4 +36,44 @@ public sealed class AppearanceSettingsTests
         Assert.Equal(regular, settings.Appearance.IsIconRegularStyle);
         Assert.Equal(regular, JsonSerializer.Deserialize<AppSettings>(JsonSerializer.Serialize(settings)).Appearance.IsIconRegularStyle);
     }
+
+    [Fact]
+    public void NewSettingsDefaultLanguageToAuto()
+        => Assert.Equal("auto", new AppSettings().Appearance.Language);
+
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("{\"appearance\":{}}")]
+    public void OlderSettingsWithoutLanguageFallBackToAuto(string json)
+        => Assert.Equal("auto", JsonSerializer.Deserialize<AppSettings>(json).Appearance.Language);
+
+    [Fact]
+    public void SerializedSettingsIncludeLanguage()
+    {
+        using var saved = JsonDocument.Parse(JsonSerializer.Serialize(new AppSettings()));
+        Assert.Equal("auto", saved.RootElement.GetProperty("appearance").GetProperty("language").GetString());
+    }
+
+    [Theory]
+    [InlineData("ja-JP")]
+    [InlineData("zh-Hant-TW")]
+    [InlineData("ar")]
+    public void ExplicitLanguageSurvivesSettingsRoundtrip(string language)
+    {
+        var settings = JsonSerializer.Deserialize<AppSettings>("{\"appearance\":{\"language\":\"" + language + "\"}}");
+        Assert.Equal(language, settings.Appearance.Language);
+        Assert.Equal(language, JsonSerializer.Deserialize<AppSettings>(JsonSerializer.Serialize(settings)).Appearance.Language);
+    }
+
+    [Fact]
+    public void EmptyLanguageFallsBackToAuto()
+        => Assert.Equal("auto", JsonSerializer.Deserialize<AppSettings>("{\"appearance\":{\"language\":\"\"}}").Appearance.Language);
+
+    [Fact]
+    public void NullLanguageFallsBackToAuto()
+        => Assert.Equal("auto", JsonSerializer.Deserialize<AppSettings>("{\"appearance\":{\"language\":null}}").Appearance.Language);
+
+    [Fact]
+    public void UnknownLanguageIsPreservedForStartupResolution()
+        => Assert.Equal("xx-YY", JsonSerializer.Deserialize<AppSettings>("{\"appearance\":{\"language\":\"xx-YY\"}}").Appearance.Language);
 }

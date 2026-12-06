@@ -37,7 +37,8 @@
           "isShowHideControlButton": false,
           "isShowLRSwitchButton": false,
           "isShowModeFingerToggleSwitch": true,
-          "theme": 2
+          "theme": 2,
+          "language": "auto"
         },
         "automation": {
           "isAutoFoldInEasiNote": false,
@@ -224,7 +225,8 @@
           "isShowHideControlButton": false,
           "isShowLRSwitchButton": false,
           "isShowModeFingerToggleSwitch": true,
-          "theme": 1
+          "theme": 1,
+          "language": "auto"
         },
         "automation": {
           "isAutoFoldInEasiNote": false,
@@ -411,7 +413,8 @@
           "isShowHideControlButton": false,
           "isShowLRSwitchButton": false,
           "isShowModeFingerToggleSwitch": true,
-          "theme": 0
+          "theme": 0,
+          "language": "auto"
         },
         "automation": {
           "isAutoFoldInEasiNote": false,
@@ -598,7 +601,8 @@
           "isShowHideControlButton": false,
           "isShowLRSwitchButton": false,
           "isShowModeFingerToggleSwitch": true,
-          "theme": 0
+          "theme": 0,
+          "language": "auto"
         },
         "automation": {
           "isAutoFoldInEasiNote": false,
@@ -785,7 +789,8 @@
           "isShowHideControlButton": false,
           "isShowLRSwitchButton": false,
           "isShowModeFingerToggleSwitch": true,
-          "theme": 0
+          "theme": 0,
+          "language": "auto"
         },
         "automation": {
           "isAutoFoldInEasiNote": false,
@@ -973,7 +978,384 @@
           "isShowHideControlButton": false,
           "isShowLRSwitchButton": false,
           "isShowModeFingerToggleSwitch": true,
-          "theme": 0
+          "theme": 0,
+          "language": "auto"
+        },
+        "automation": {
+          "isAutoFoldInEasiNote": false,
+          "isAutoFoldInEasiNoteIgnoreDesktopAnno": false,
+          "isAutoFoldInEasiCamera": false,
+          "isAutoFoldInEasiNote3C": false,
+          "isAutoFoldInSeewoPincoTeacher": false,
+          "isAutoFoldInHiteTouchPro": false,
+          "isAutoFoldInHiteCamera": false,
+          "isAutoFoldInWxBoardMain": false,
+          "isAutoFoldInOldZyBoard": false,
+          "isAutoFoldInMSWhiteboard": false,
+          "isAutoFoldInPPTSlideShow": false,
+          "isAutoKillPptService": false,
+          "isAutoKillEasiNote": false,
+          "isSaveScreenshotsInDateFolders": false,
+          "isAutoSaveStrokesAtScreenshot": false,
+          "isAutoSaveStrokesAtClear": false,
+          "isAutoClearWhenExitingWritingMode": false,
+          "minimumAutomationStrokeNumber": 0,
+          "autoSavedStrokesLocation": "D:\\Ink Canvas",
+          "autoDelSavedFiles": false,
+          "autoDelSavedFilesDaysThreshold": 15
+        },
+        "behavior": {
+          "isShowPPTNavigationBottom": true,
+          "isShowPPTNavigationSides": true,
+          "isShowBottomPPTNavigationPanel": true,
+          "isShowSidePPTNavigationPanel": true,
+          "powerPointSupport": true,
+          "isShowCanvasAtNewSlideShow": true,
+          "isNoClearStrokeOnSelectWhenInPowerPoint": true,
+          "isShowStrokeOnSelectInPowerPoint": false,
+          "hideStrokesAfterLeavingAnnotation": false,
+          "isAutoSaveStrokesInPowerPoint": true,
+          "isAutoSaveScreenShotInPowerPoint": false,
+          "isNotifyPreviousPage": false,
+          "isNotifyHiddenPage": true,
+          "isNotifyAutoPlayPresentation": true,
+          "isEnableTwoFingerGestureInPresentationMode": false,
+          "isEnableFingerGestureSlideShowControl": true,
+          "isSupportWPS": true
+        },
+        "canvas": {
+          "InkWashWidth": 30,
+          "InkWash": {
+            "Dryness": 0.42,
+            "Angle": 44,
+            "Flatness": 0.44
+          },
+          "UseHardwarePressure": true,
+          "UsePenTilt": true,
+          "inkWidth": 2.5,
+          "inkAlpha": 140,
+          "isCompressPicturesUploaded": false,
+          "isShowCursor": false,
+          "inkStyle": 0,
+          "penNib": 0,
+          "eraserSize": 2,
+          "eraserType": 0,
+          "hideStrokeWhenSelecting": true,
+          "usingWhiteboard": false
+        },
+        "gesture": {
+          "PenHasPriority": true,
+          "PalmErases": true,
+          "isEnableMultiTouchMode": true,
+          "isEnableTwoFingerZoom": true,
+          "isEnableTwoFingerTranslate": true,
+          "AutoSwitchTwoFingerGesture": true,
+          "isEnableTwoFingerRotation": false,
+          "isEnableTwoFingerRotationOnSelection": false,
+          "isEnableStylusGesture": true,
+          "matrixTransformCenterPoint": 0
+        },
+        "inkToShape": {
+          "isInkToShapeEnabled": true,
+          "HoldMilliseconds": 450,
+          "AutoAlign": false,
+          "AlignmentAngle": 5,
+          "RecognizePolygons": true,
+          "RecognizeRoundShapes": true,
+          "RecognizeCube": true,
+          "RecognizeAxes": true
+        },
+        "startup": {
+          "isAutoUpdate": true,
+          "isAutoUpdateWithSilence": false,
+          "isAutoUpdateWithSilenceStartTime": "00:00",
+          "isAutoUpdateWithSilenceEndTime": "00:00",
+          "isEnableNibMode": false,
+          "isFoldAtStartup": false
+        },
+        "randSettings": {
+          "peopleCount": 60,
+          "isNotRepeatName": false,
+          "samplingMode": 0,
+          "cooldownHalfLifeDays": 10,
+          "cooldownPenaltyStrength": 1
+        },
+        "experimental": {
+          "ScreenContentTracking": false,
+          "FollowScroll": true,
+          "FollowZoom": true,
+          "MaskFixedRegions": true,
+          "RememberPages": true,
+          "PreserveUnchangedRegions": true,
+          "Word": true,
+          "PowerPoint": true,
+          "Edge": true
+        },
+        "display": {
+          "allDisplays": true,
+          "enabledDevices": []
+        },
+        "storage": {
+          "AutomaticallyCleanCache": true,
+          "UpdateCacheDays": 7
+        },
+        "ai": {
+          "enableLocalCorrection": true,
+          "enableEditablePaste": true,
+          "enableVerification": true,
+          "enableTwoStage": true,
+          "teachingMode": "step",
+          "hasSeenLassoHint": false
+        },
+        "classroom": {
+          "version": 1,
+          "presetId": "teach",
+          "countdownMinutes": 3,
+          "toolkitCollapsed": false,
+          "practicePageName": "随堂练习",
+          "customPresets": "",
+          "groupSplitMode": "groupCount",
+          "groupSplitValue": 4,
+          "spotlightRegions": "",
+          "toolkitX": -2147483648,
+          "toolkitY": -2147483648,
+          "magnifierX": -2147483648,
+          "magnifierY": -2147483648
+        },
+        "features": {
+          "enableAiTeaching": true,
+          "enableExerciseFlow": true,
+          "enableExampleLibrary": true,
+          "enableResourceBundle": true
+        }
+      },
+      "tolerance": 0
+    },
+    {
+      "id": "settings-6",
+      "fn": "settingsRoundtrip",
+      "input": [
+        "{\"appearance\":{\"language\":\"ja-JP\"}}"
+      ],
+      "expected": {
+        "advanced": {
+          "isSpecialScreen": false,
+          "isQuadIR": false,
+          "touchMultiplier": 0.25,
+          "nibModeBoundsWidth": 10,
+          "fingerModeBoundsWidth": 30,
+          "nibModeBoundsWidthThresholdValue": 2.5,
+          "fingerModeBoundsWidthThresholdValue": 2.5,
+          "nibModeBoundsWidthEraserSize": 0.8,
+          "fingerModeBoundsWidthEraserSize": 0.8,
+          "isEnableEdgeGestureUtil": false,
+          "isLogEnabled": true,
+          "isSecondConfimeWhenShutdownApp": false
+        },
+        "appearance": {
+          "isEnableDisPlayFloatBarText": false,
+          "isEnableDisPlayNibModeToggler": true,
+          "isColorfulViewboxFloatingBar": false,
+          "enableViewboxFloatingBarScaleTransform": 100,
+          "enableViewboxBlackBoardScaleTransform": 100,
+          "floatingBarBottomMargin": 100,
+          "isTransparentButtonBackground": true,
+          "isIconRegularStyle": true,
+          "isShowExitButton": true,
+          "isShowEraserButton": true,
+          "isShowHideControlButton": false,
+          "isShowLRSwitchButton": false,
+          "isShowModeFingerToggleSwitch": true,
+          "theme": 0,
+          "language": "ja-JP"
+        },
+        "automation": {
+          "isAutoFoldInEasiNote": false,
+          "isAutoFoldInEasiNoteIgnoreDesktopAnno": false,
+          "isAutoFoldInEasiCamera": false,
+          "isAutoFoldInEasiNote3C": false,
+          "isAutoFoldInSeewoPincoTeacher": false,
+          "isAutoFoldInHiteTouchPro": false,
+          "isAutoFoldInHiteCamera": false,
+          "isAutoFoldInWxBoardMain": false,
+          "isAutoFoldInOldZyBoard": false,
+          "isAutoFoldInMSWhiteboard": false,
+          "isAutoFoldInPPTSlideShow": false,
+          "isAutoKillPptService": false,
+          "isAutoKillEasiNote": false,
+          "isSaveScreenshotsInDateFolders": false,
+          "isAutoSaveStrokesAtScreenshot": false,
+          "isAutoSaveStrokesAtClear": false,
+          "isAutoClearWhenExitingWritingMode": false,
+          "minimumAutomationStrokeNumber": 0,
+          "autoSavedStrokesLocation": "D:\\Ink Canvas",
+          "autoDelSavedFiles": false,
+          "autoDelSavedFilesDaysThreshold": 15
+        },
+        "behavior": {
+          "isShowPPTNavigationBottom": true,
+          "isShowPPTNavigationSides": true,
+          "isShowBottomPPTNavigationPanel": true,
+          "isShowSidePPTNavigationPanel": true,
+          "powerPointSupport": true,
+          "isShowCanvasAtNewSlideShow": true,
+          "isNoClearStrokeOnSelectWhenInPowerPoint": true,
+          "isShowStrokeOnSelectInPowerPoint": false,
+          "hideStrokesAfterLeavingAnnotation": false,
+          "isAutoSaveStrokesInPowerPoint": true,
+          "isAutoSaveScreenShotInPowerPoint": false,
+          "isNotifyPreviousPage": false,
+          "isNotifyHiddenPage": true,
+          "isNotifyAutoPlayPresentation": true,
+          "isEnableTwoFingerGestureInPresentationMode": false,
+          "isEnableFingerGestureSlideShowControl": true,
+          "isSupportWPS": true
+        },
+        "canvas": {
+          "InkWashWidth": 30,
+          "InkWash": {
+            "Dryness": 0.42,
+            "Angle": 44,
+            "Flatness": 0.44
+          },
+          "UseHardwarePressure": true,
+          "UsePenTilt": true,
+          "inkWidth": 2.5,
+          "inkAlpha": 140,
+          "isCompressPicturesUploaded": false,
+          "isShowCursor": false,
+          "inkStyle": 0,
+          "penNib": 0,
+          "eraserSize": 2,
+          "eraserType": 0,
+          "hideStrokeWhenSelecting": true,
+          "usingWhiteboard": false
+        },
+        "gesture": {
+          "PenHasPriority": true,
+          "PalmErases": true,
+          "isEnableMultiTouchMode": true,
+          "isEnableTwoFingerZoom": true,
+          "isEnableTwoFingerTranslate": true,
+          "AutoSwitchTwoFingerGesture": true,
+          "isEnableTwoFingerRotation": false,
+          "isEnableTwoFingerRotationOnSelection": false,
+          "isEnableStylusGesture": true,
+          "matrixTransformCenterPoint": 0
+        },
+        "inkToShape": {
+          "isInkToShapeEnabled": true,
+          "HoldMilliseconds": 450,
+          "AutoAlign": false,
+          "AlignmentAngle": 5,
+          "RecognizePolygons": true,
+          "RecognizeRoundShapes": true,
+          "RecognizeCube": true,
+          "RecognizeAxes": true
+        },
+        "startup": {
+          "isAutoUpdate": true,
+          "isAutoUpdateWithSilence": false,
+          "isAutoUpdateWithSilenceStartTime": "00:00",
+          "isAutoUpdateWithSilenceEndTime": "00:00",
+          "isEnableNibMode": false,
+          "isFoldAtStartup": false
+        },
+        "randSettings": {
+          "peopleCount": 60,
+          "isNotRepeatName": false,
+          "samplingMode": 0,
+          "cooldownHalfLifeDays": 10,
+          "cooldownPenaltyStrength": 1
+        },
+        "experimental": {
+          "ScreenContentTracking": false,
+          "FollowScroll": true,
+          "FollowZoom": true,
+          "MaskFixedRegions": true,
+          "RememberPages": true,
+          "PreserveUnchangedRegions": true,
+          "Word": true,
+          "PowerPoint": true,
+          "Edge": true
+        },
+        "display": {
+          "allDisplays": true,
+          "enabledDevices": []
+        },
+        "storage": {
+          "AutomaticallyCleanCache": true,
+          "UpdateCacheDays": 7
+        },
+        "ai": {
+          "enableLocalCorrection": true,
+          "enableEditablePaste": true,
+          "enableVerification": true,
+          "enableTwoStage": true,
+          "teachingMode": "step",
+          "hasSeenLassoHint": false
+        },
+        "classroom": {
+          "version": 1,
+          "presetId": "teach",
+          "countdownMinutes": 3,
+          "toolkitCollapsed": false,
+          "practicePageName": "随堂练习",
+          "customPresets": "",
+          "groupSplitMode": "groupCount",
+          "groupSplitValue": 4,
+          "spotlightRegions": "",
+          "toolkitX": -2147483648,
+          "toolkitY": -2147483648,
+          "magnifierX": -2147483648,
+          "magnifierY": -2147483648
+        },
+        "features": {
+          "enableAiTeaching": true,
+          "enableExerciseFlow": true,
+          "enableExampleLibrary": true,
+          "enableResourceBundle": true
+        }
+      },
+      "tolerance": 0
+    },
+    {
+      "id": "settings-7",
+      "fn": "settingsRoundtrip",
+      "input": [
+        "{\"appearance\":{\"language\":\"\"}}"
+      ],
+      "expected": {
+        "advanced": {
+          "isSpecialScreen": false,
+          "isQuadIR": false,
+          "touchMultiplier": 0.25,
+          "nibModeBoundsWidth": 10,
+          "fingerModeBoundsWidth": 30,
+          "nibModeBoundsWidthThresholdValue": 2.5,
+          "fingerModeBoundsWidthThresholdValue": 2.5,
+          "nibModeBoundsWidthEraserSize": 0.8,
+          "fingerModeBoundsWidthEraserSize": 0.8,
+          "isEnableEdgeGestureUtil": false,
+          "isLogEnabled": true,
+          "isSecondConfimeWhenShutdownApp": false
+        },
+        "appearance": {
+          "isEnableDisPlayFloatBarText": false,
+          "isEnableDisPlayNibModeToggler": true,
+          "isColorfulViewboxFloatingBar": false,
+          "enableViewboxFloatingBarScaleTransform": 100,
+          "enableViewboxBlackBoardScaleTransform": 100,
+          "floatingBarBottomMargin": 100,
+          "isTransparentButtonBackground": true,
+          "isIconRegularStyle": true,
+          "isShowExitButton": true,
+          "isShowEraserButton": true,
+          "isShowHideControlButton": false,
+          "isShowLRSwitchButton": false,
+          "isShowModeFingerToggleSwitch": true,
+          "theme": 0,
+          "language": "auto"
         },
         "automation": {
           "isAutoFoldInEasiNote": false,
