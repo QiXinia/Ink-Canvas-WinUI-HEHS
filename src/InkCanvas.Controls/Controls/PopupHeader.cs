@@ -1,4 +1,5 @@
 ﻿using InkCanvas.Controls.Theming;
+using InkCanvas.Core.Localization;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -30,9 +31,9 @@ public sealed class PopupHeader : Grid
             BorderThickness = new Thickness(0), CornerRadius = new CornerRadius(4), Visibility = canPin ? Visibility.Visible : Visibility.Collapsed };
         _close = new Button { Width = 36, Height = 36, MinWidth = 0, MinHeight = 0, Padding = new Thickness(0),
             BorderThickness = new Thickness(0), CornerRadius = new CornerRadius(4), Content = Icon("\uF36A") };
-        AutomationProperties.SetName(_pin, "固定面板");
-        AutomationProperties.SetName(_close, "关闭面板");
-        ToolTipService.SetToolTip(_close, "关闭");
+        AutomationProperties.SetName(_pin, Loc.T("controls.popupHeader.pin"));
+        AutomationProperties.SetName(_close, Loc.T("controls.popupHeader.close"));
+        ToolTipService.SetToolTip(_close, Loc.T("controls.popupHeader.closeTooltip"));
         _pin.Checked += (_, _) => OnPinChanged();
         _pin.Unchecked += (_, _) => OnPinChanged();
         _close.Click += (_, _) => CloseRequested?.Invoke();
@@ -56,8 +57,8 @@ public sealed class PopupHeader : Grid
     private void RefreshPin()
     {
         _pin.Content = Icon(IsPinned ? "\uF60E" : "\uF60C");
-        ToolTipService.SetToolTip(_pin, IsPinned ? "取消固定，点击外部自动收起" : "固定面板");
-        AutomationProperties.SetItemStatus(_pin, IsPinned ? "已固定" : "自动收起");
+        ToolTipService.SetToolTip(_pin, IsPinned ? Loc.T("controls.popupHeader.unpinTooltip") : Loc.T("controls.popupHeader.pin"));
+        AutomationProperties.SetItemStatus(_pin, IsPinned ? Loc.T("controls.popupHeader.pinned") : Loc.T("controls.popupHeader.autoCollapse"));
     }
     private static FontIcon Icon(string glyph) => new() { Glyph = glyph, FontSize = 14,
         FontFamily = IconFontStyle.Font };

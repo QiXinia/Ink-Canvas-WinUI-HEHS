@@ -1,5 +1,6 @@
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using InkCanvas.Core.Localization;
 using InkCanvas.Extensibility;
 using InkCanvas.Features.Board.AiObjects;
 using InkCanvas.Host.Contracts;
@@ -17,21 +18,21 @@ internal sealed partial class InfiniteBoardService
         const string owner = "inkcanvas.infinite-board";
         string State() => JsonSerializer.Serialize(_window?.ReadAssistantState() ?? new { open = false }, AssistantJson);
         AssistantPlugin.Context(context, owner, token => { token.ThrowIfCancellationRequested(); return Task.FromResult(State()); });
-        AssistantPlugin.Tool(context, new("infinite_board_read", "读取无边画布的文档标识、缩放比例、视口中心和对象数量。",
+        AssistantPlugin.Tool(context, new("infinite_board_read", Loc.T("modules.infinite.assistant.readDescription"),
             AssistantPlugin.EmptyParameters) { Owner = owner, ReadOnly = true }, (_, token) =>
         {
             token.ThrowIfCancellationRequested();
             return Task.FromResult(new AssistantToolResult(State()));
         });
-        AssistantPlugin.Tool(context, new("infinite_board_capture", "按需渲染无边画布的当前可见区域，用于读取手写和布局。",
+        AssistantPlugin.Tool(context, new("infinite_board_capture", Loc.T("modules.infinite.assistant.captureDescription"),
             AssistantPlugin.EmptyParameters) { Owner = owner, ReadOnly = true, RequiresImageInput = true }, async (_, token) =>
         {
-            var window = _window ?? throw new InvalidOperationException("请先打开无边画布。");
+            var window = _window ?? throw new InvalidOperationException(Loc.T("modules.infinite.assistant.openFirst"));
             var image = await window.RenderAssistantViewportAsync(token);
             return image is { Length: > 0 } && ReferenceEquals(window, _window)
-                ? new("无边画布当前可见区域。", image) : new("无边画布视图不可用。") { IsError = true };
+                ? new(Loc.T("modules.infinite.assistant.visibleArea"), image) : new(Loc.T("modules.infinite.assistant.viewUnavailable")) { IsError = true };
         });
-        AssistantPlugin.Tool(context, new("infinite_board_edit", "打开无边画布 open，或对已读取的 documentId 执行 fit_content、add_text、add_note、add_formula。插入可编辑的文字、便签或 LaTeX 公式到视口中心。",
+        AssistantPlugin.Tool(context, new("infinite_board_edit", Loc.T("modules.infinite.assistant.editDescription"),
             """
             {"type":"object","properties":{"action":{"type":"string","enum":["open","fit_content","add_text","add_note","add_formula"]},"documentId":{"type":"string"},"text":{"type":"string","maxLength":12000}},"required":["action"],"additionalProperties":false}
             """) { Owner = owner, ChangesTarget = true }, async (args, token) =>
@@ -41,14 +42,14 @@ internal sealed partial class InfiniteBoardService
             if (action == "open")
             {
                 if (_window is null && !await host.CloseActiveDocumentAsync())
-                    return new("当前文稿仍然打开。") { IsError = true };
+                    return new(Loc.T("modules.infinite.assistant.documentStillOpen")) { IsError = true };
                 token.ThrowIfCancellationRequested();
                 Open();
             }
             else
             {
-                if (_window is null) throw new InvalidOperationException("请先打开无边画布。");
-                if (!args.TryGetProperty("documentId", out var id) || !id.TryGetGuid(out Guid documentId)) throw new ArgumentException("请提供读取到的 documentId。");
+                if (_window is null) throw new InvalidOperationException(Loc.T("modules.infinite.assistant.openFirst"));
+                if (!args.TryGetProperty("documentId", out var id) || !id.TryGetGuid(out Guid documentId)) throw new ArgumentException(Loc.T("modules.infinite.assistant.documentIdRequired"));
                 _window.ExecuteAssistantEdit(documentId, action, args.TryGetProperty("text", out var value) ? value.GetString() : null);
             }
             return new(State());
@@ -62,7 +63,7 @@ internal sealed partial class InfiniteBoardWindow
     {
         open = !_closed,
         documentId = _board.DocumentId,
-        name = string.IsNullOrEmpty(_path) ? "未命名" : Path.GetFileName(_path),
+        name = string.IsNullOrEmpty(_path) ? Loc.T("modules.infinite.window.untitled") : Path.GetFileName(_path),
         canEdit = CanChangeCanvas,
         zoom = ViewScale(Controller.ViewTransform),
         center = TryObjectCenter(out var center) ? (object)new { x = center.X, y = center.Y } : null,
@@ -73,11 +74,11 @@ internal sealed partial class InfiniteBoardWindow
     internal void ExecuteAssistantEdit(Guid documentId, string action, string content)
     {
         if (_board.DocumentId != documentId || !CanChangeCanvas || Controller.Playback is not null)
-            throw new InvalidOperationException("文档已切换或当前不可编辑，请重新读取无边画布状态。");
+            throw new InvalidOperationException(Loc.T("modules.infinite.assistant.switched"));
         if (action == "fit_content") { FitContent(); return; }
         if (string.IsNullOrWhiteSpace(content) || content.Length > 12000)
-            throw new ArgumentException("图文内容为空或超过长度限制。");
-        if (!TryObjectCenter(out var center)) throw new InvalidOperationException("当前视图无法定位对象。");
+            throw new ArgumentException(Loc.T("modules.infinite.assistant.emptyContent"));
+        if (!TryObjectCenter(out var center)) throw new InvalidOperationException(Loc.T("modules.infinite.assistant.noObjectCenter"));
         string color = IsDarkPaper ? "#FFF5F6FA" : "#FF202024";
         bool applied;
         if (action == "add_formula")
@@ -87,7 +88,7 @@ internal sealed partial class InfiniteBoardWindow
             {
                 Latex = content.Trim(), Source = "assistant", Width = 288, Height = 100, Color = color,
                 Left = -144, Top = -50, TransformMatrix = [1, 0, 0, 1, center.X, center.Y],
-            }], "插入助教公式");
+            }], Loc.T("modules.infinite.assistant.insertFormula"));
         }
         else if (action is "add_text" or "add_note")
         {
@@ -103,9 +104,9 @@ internal sealed partial class InfiniteBoardWindow
             text.Height = Math.Max(note ? 124 : 36, (layout?.TotalHeight ?? 0) + padding * 2 + 3);
             text.Left = -text.Width / 2;
             text.Top = -text.Height / 2;
-            applied = _board.AddNativeBoardObjects([text], [], note ? "插入助教便签" : "插入助教板书");
+            applied = _board.AddNativeBoardObjects([text], [], note ? Loc.T("modules.infinite.assistant.insertNote") : Loc.T("modules.infinite.assistant.insertText"));
         }
-        else throw new ArgumentException("无边画布操作无效。");
-        if (!applied) throw new InvalidOperationException("写入无边画布失败。");
+        else throw new ArgumentException(Loc.T("modules.infinite.assistant.invalidAction"));
+        if (!applied) throw new InvalidOperationException(Loc.T("modules.infinite.assistant.writeFailed"));
     }
 }

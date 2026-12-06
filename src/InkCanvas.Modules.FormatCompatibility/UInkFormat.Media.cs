@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.IO.Compression;
 using System.Text;
+using InkCanvas.Core.Localization;
 using InkCanvas.Features.Board;
 using MessagePack;
 using Windows.Graphics.Imaging;
@@ -32,7 +33,7 @@ internal sealed partial class UInkFormat
                         {
                             if (resources.ContainsKey(name) || existing.ReadBytes(name) is not { } data) continue;
                             if (++files > MaxResources || (bytes += data.Length) > MaxBytes)
-                                throw new InvalidDataException("旧版与新版 UInk 资源合计超出支持范围。");
+                                throw new InvalidDataException(Loc.T("modules.other.formatCompatibility.errors.mediaBudget"));
                             AddEntry(merged, name, data);
                         }
                     }

@@ -1,6 +1,7 @@
 {
   "Id": "inkcanvas.cloud-sync",
   "Name": "云同步",
+  "NameKey": "modules.other.cloudSync.module.name",
   "Version": "1.0.1",
   "ApiVersion": 1,
   "EntryAssembly": "InkCanvas.Modules.CloudSync.dll",

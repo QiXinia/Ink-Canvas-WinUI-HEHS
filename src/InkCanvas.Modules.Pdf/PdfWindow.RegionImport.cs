@@ -1,4 +1,5 @@
 using System.Numerics;
+using InkCanvas.Core.Localization;
 using InkCanvas.Features.Board;
 using InkCanvas.Pdf;
 using Microsoft.UI.Input;
@@ -13,7 +14,7 @@ namespace InkCanvas.Modules.Pdf;
 
 public sealed partial class PdfWindow
 {
-    private const string RegionImportLabel = "框选导入白板";
+    private static string RegionImportLabel => Loc.T("modules.pdf.regionImport.title");
     private readonly Grid _regionInput = new()
     {
         Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent), Visibility = Visibility.Collapsed,
@@ -25,7 +26,7 @@ public sealed partial class PdfWindow
         BorderBrush = new SolidColorBrush(Microsoft.UI.Colors.RoyalBlue), BorderThickness = new Thickness(2),
         IsHitTestVisible = false, Visibility = Visibility.Collapsed,
     };
-    private readonly Button _confirmRegion = new() { Content = "插入白板", MinHeight = 40, IsEnabled = false };
+    private readonly Button _confirmRegion = new() { Content = Loc.T("modules.pdf.regionImport.insertToBoard"), MinHeight = 40, IsEnabled = false };
     private readonly Border _regionActions = new()
     {
         Padding = new Thickness(8), Margin = new Thickness(12), CornerRadius = new CornerRadius(8),
@@ -43,9 +44,9 @@ public sealed partial class PdfWindow
         var outline = new Canvas { IsHitTestVisible = false };
         outline.Children.Add(_regionOutline);
         _regionInput.Children.Add(outline);
-        var cancel = new Button { Content = "取消框选", MinHeight = 40 };
-        AutomationProperties.SetName(cancel, "取消框选");
-        AutomationProperties.SetName(_confirmRegion, "插入白板");
+        var cancel = new Button { Content = Loc.T("modules.pdf.regionImport.cancelSelection"), MinHeight = 40 };
+        AutomationProperties.SetName(cancel, Loc.T("modules.pdf.regionImport.cancelSelection"));
+        AutomationProperties.SetName(_confirmRegion, Loc.T("modules.pdf.regionImport.insertToBoard"));
         cancel.Click += (_, _) => CancelRegionSelection();
         _confirmRegion.Style = (Style)Application.Current.Resources["AccentButtonStyle"];
         _confirmRegion.Click += async (_, _) => await ConfirmRegionAsync();
@@ -54,7 +55,7 @@ public sealed partial class PdfWindow
         actions.Children.Add(_confirmRegion);
         _regionActions.Child = actions;
         _regionInput.Children.Add(_regionActions);
-        AutomationProperties.SetName(_regionInput, "PDF 框选区域");
+        AutomationProperties.SetName(_regionInput, Loc.T("modules.pdf.regionImport.regionName"));
         _viewport.Children.Add(_regionInput);
         _regionInput.PointerPressed += RegionPressed;
         _regionInput.PointerMoved += RegionMoved;
@@ -76,7 +77,7 @@ public sealed partial class PdfWindow
         if (_floatingSearch.Visibility == Visibility.Visible) CloseSearch();
         _regionInput.Visibility = Visibility.Visible;
         _ink.Focus(FocusState.Programmatic);
-        SetStatus("在一页内拖动框选。拖到上下边缘停留可滚动，松开后选择插入白板", inputHint: true);
+        SetStatus(Loc.T("modules.pdf.regionImport.instructions"), inputHint: true);
     }
 
     private void RegionPressed(object sender, PointerRoutedEventArgs args)
@@ -191,7 +192,7 @@ public sealed partial class PdfWindow
         UpdateRegionOutline();
         try { await task; }
         catch (OperationCanceledException) { }
-        catch (Exception ex) { SetStatus("选区导入失败 · " + ex.GetBaseException().Message); }
+        catch (Exception ex) { SetStatus(Loc.T("modules.pdf.regionImport.failed") + ex.GetBaseException().Message); }
         finally
         {
             _regionImportTask = null;
@@ -211,9 +212,9 @@ public sealed partial class PdfWindow
         if (crop.Width <= 0 || crop.Height <= 0) return;
         // Snapshot live annotations before the asynchronous render. The open PDF does not need to be saved.
         var ink = PdfInkSplitter.CropForImport(PageInk(page), expanded.TransformTo(display), crop);
-        string name = Path.GetFileNameWithoutExtension(FilePath) + $" · 第 {position + 1} 页选区";
+        string name = Path.GetFileNameWithoutExtension(FilePath) + Loc.T("modules.pdf.regionImport.pageSuffix", position + 1);
         double scale = PdfWorkspaceService.ImportScale(crop.Width, crop.Height, 2);
-        SetStatus("正在准备选区…");
+        SetStatus(Loc.T("modules.pdf.regionImport.preparing"));
         byte[] png = await PdfWorkspaceService.RenderImportPageAsync(_rasterizer, page, source, expanded, display, spacing, scale, token, crop);
         token.ThrowIfCancellationRequested();
         PdfWorkspaceService.InsertBoardPages(_host, this,

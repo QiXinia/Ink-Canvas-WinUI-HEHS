@@ -1,5 +1,6 @@
 using InkCanvas.App.Services;
 using InkCanvas.Controls.Controls;
+using InkCanvas.Core.Localization;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 
@@ -13,7 +14,7 @@ internal sealed class NamesInputWindow : Window
 
     public NamesInputWindow(int theme, string dataDirectory = null)
     {
-        Title = "课堂名单 - Ink Canvas";
+        Title = Loc.T("dialogs.roster.windowTitle");
         _editor = new ClassroomRosterEditor(this, dataDirectory ?? LotteryWindow.DataDir)
             { Padding = new Thickness(24) };
         Content = _editor;

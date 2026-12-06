@@ -2,6 +2,7 @@ using System.IO.Compression;
 using System.Text;
 using System.Runtime.InteropServices.WindowsRuntime;
 using System.Xml.Linq;
+using InkCanvas.Core.Localization;
 using Windows.Graphics.Imaging;
 using Windows.Storage.Streams;
 
@@ -17,7 +18,7 @@ public static class AssistantAttachments
         path = System.IO.Path.GetFullPath(path);
         if (!IsImagePath(path)) return new() { Path = path };
         var file = new FileInfo(path);
-        if (file.Length > 32 * 1024 * 1024) throw new InvalidDataException("图片超过 32 MB，请缩小后添加。");
+        if (file.Length > 32 * 1024 * 1024) throw new InvalidDataException(Loc.T("modules.ai.attachments.imageTooLarge"));
         return await FromImageAsync(await File.ReadAllBytesAsync(path), file.Name);
     }
 
@@ -47,8 +48,8 @@ public static class AssistantAttachments
     public static async Task<string> ReadTextAsync(string path, CancellationToken token)
     {
         var file = new FileInfo(path);
-        if (!file.Exists) throw new FileNotFoundException("附件已移动或删除，请重新添加。", path);
-        if (file.Length > 20 * 1024 * 1024) throw new InvalidDataException("文件超过 20 MB，请提取相关部分后添加。");
+        if (!file.Exists) throw new FileNotFoundException(Loc.T("modules.ai.attachments.movedOrDeleted"), path);
+        if (file.Length > 20 * 1024 * 1024) throw new InvalidDataException(Loc.T("modules.ai.attachments.fileTooLarge"));
         string extension = file.Extension.ToLowerInvariant();
         if (extension is ".docx" or ".pptx" or ".xlsx" or ".odt")
         {
@@ -66,7 +67,7 @@ public static class AssistantAttachments
                 foreach (var entry in entries)
                 {
                     token.ThrowIfCancellationRequested();
-                    if (entry.Length > 4 * 1024 * 1024) throw new InvalidDataException("附件文本过大，请提取相关内容。");
+                    if (entry.Length > 4 * 1024 * 1024) throw new InvalidDataException(Loc.T("modules.ai.attachments.textTooLarge"));
                     using var stream = entry.Open();
                     var document = XDocument.Load(stream);
                     result.AppendLine(entry.FullName);
@@ -74,13 +75,13 @@ public static class AssistantAttachments
                         result.AppendLine(string.Join(" ", paragraph.Descendants().Where(node => node.Name.LocalName is "t" or "v").Select(node => node.Value)));
                     if (entry.FullName == "xl/sharedStrings.xml")
                         result.AppendLine(string.Join("\n", document.Descendants().Where(node => node.Name.LocalName == "t").Select(node => node.Value)));
-                    if (result.Length > 100000) throw new InvalidDataException("附件文本较长，请拆分相关内容后添加。");
+                    if (result.Length > 100000) throw new InvalidDataException(Loc.T("modules.ai.attachments.textLong"));
                 }
                 return result.ToString();
             }, token);
         }
         if (!new[] { ".txt", ".md", ".csv", ".json", ".xml", ".html", ".htm", ".log", ".cs", ".py", ".js", ".ts", ".yaml", ".yml", ".tex" }.Contains(extension)) return "";
-        if (file.Length > 400000) throw new InvalidDataException("文本文件较长，请提取相关部分后添加。");
+        if (file.Length > 400000) throw new InvalidDataException(Loc.T("modules.ai.attachments.textFileLong"));
         using var reader = new StreamReader(path, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
         return await reader.ReadToEndAsync(token);
     }
@@ -90,7 +91,7 @@ public static class AssistantAttachments
         var file = await Windows.Storage.StorageFile.GetFileFromPathAsync(path).AsTask(token);
         var pdf = await Windows.Data.Pdf.PdfDocument.LoadFromFileAsync(file).AsTask(token);
         if (pageNumber is not { } number) return (pdf.PageCount, null);
-        if (number < 1 || (uint)number > pdf.PageCount) throw new ArgumentOutOfRangeException(nameof(pageNumber), "PDF 中没有该页。");
+        if (number < 1 || (uint)number > pdf.PageCount) throw new ArgumentOutOfRangeException(nameof(pageNumber), Loc.T("modules.ai.attachments.pdfPageMissing"));
         using var page = pdf.GetPage((uint)number - 1);
         double scale = Math.Min(2, 1440 / Math.Max(1, Math.Max(page.Size.Width, page.Size.Height)));
         using var stream = new InMemoryRandomAccessStream();

@@ -1,5 +1,6 @@
 using System.Text.Json;
 using InkCanvas.Controls.Controls;
+using InkCanvas.Core.Localization;
 using InkCanvas.Core.Settings;
 using InkCanvas.Features.Board;
 using InkCanvas.Host.Contracts;
@@ -25,7 +26,7 @@ internal sealed class DocumentAiService : IAiDocumentService, IDisposable
     private event Action StatusChanged;
     private bool _disposed;
     private AiDocumentSettings Settings => _assistant.Settings.Ai.Documents ??= new();
-    public string Status { get; private set; } = "尚未进行 AI 存档命名。";
+    public string Status { get; private set; } = Loc.T("modules.ai.archive.noPreviousNaming");
     public bool SupportsSuggestions => true;
 
     public DocumentAiService(IAiAssistantHost assistant, IAiDocumentHost host, AiConnectionStore connections = null)
@@ -47,7 +48,7 @@ internal sealed class DocumentAiService : IAiDocumentService, IDisposable
             foreach (string path in paths.Where(File.Exists).Take(32)) OnSaved(new(path));
         }
         catch (OperationCanceledException) { }
-        catch (Exception ex) { SetStatus("恢复 AI 命名任务失败 · " + ex.Message); }
+        catch (Exception ex) { SetStatus(Loc.T("modules.ai.archive.resumeFailedPrefix") + ex.Message); }
     }
 
     private void OnSaved(AiDocumentRequest request)
@@ -68,7 +69,7 @@ internal sealed class DocumentAiService : IAiDocumentService, IDisposable
             await DescribeAsync(request, cancellation.Token); completed = true;
         }
         catch (OperationCanceledException) { }
-        catch (Exception ex) { SetStatus("AI 命名失败，存档已保留 · " + ex.GetBaseException().Message); completed = true; }
+        catch (Exception ex) { SetStatus(Loc.T("modules.ai.archive.namingFailedPrefix") + ex.GetBaseException().Message); completed = true; }
         finally
         {
             if (completed)
@@ -105,8 +106,8 @@ internal sealed class DocumentAiService : IAiDocumentService, IDisposable
                 try { _host.Completed(result); } catch (Exception ex) { Core.Diagnostics.FileLog.WriteLogToFile("同步 AI 文稿结果 " + ex.Message); }
             return result;
         }
-        catch (OperationCanceledException) { SetStatus("已取消 AI 命名，存档已保留。"); throw; }
-        catch (Exception ex) { SetStatus("AI 命名失败，存档已保留 · " + ex.GetBaseException().Message); throw; }
+        catch (OperationCanceledException) { SetStatus(Loc.T("modules.ai.archive.namingCancelled")); throw; }
+        catch (Exception ex) { SetStatus(Loc.T("modules.ai.archive.namingFailedPrefix") + ex.GetBaseException().Message); throw; }
         finally { _gate.Release(); }
     }
 
@@ -119,7 +120,7 @@ internal sealed class DocumentAiService : IAiDocumentService, IDisposable
         Directory.CreateDirectory(directory);
         try
         {
-            SetStatus("正在生成文稿 PNG · " + stamp.Name);
+            SetStatus(Loc.T("modules.ai.archive.generatingPngPrefix") + stamp.Name);
             var images = request.ExportImages is not null ? request.ExportImages(directory, token) : ArchiveImageRenderer.ExportAsync(request.Path, directory, token);
             var batch = new List<AiDocumentImage>();
             var all = new List<AiDocumentImage>();
@@ -139,14 +140,14 @@ internal sealed class DocumentAiService : IAiDocumentService, IDisposable
             await foreach (var image in images.WithCancellation(token))
             {
                 if (!Path.GetFullPath(image.Path).StartsWith(Path.GetFullPath(directory) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
-                    throw new InvalidDataException("插件应将 PNG 写入指定的临时目录。");
+                    throw new InvalidDataException(Loc.T("modules.ai.archive.pluginTempDir"));
                 long bytes = new FileInfo(image.Path).Length;
                 if (bytes <= 0 || bytes > 32L * 1024 * 1024 || image.Width is <= 0 or > 3840 || image.Height is <= 0 or > 3840)
-                    throw new InvalidDataException("插件返回的 PNG 超出图像限制。");
+                    throw new InvalidDataException(Loc.T("modules.ai.archive.pngTooLarge"));
                 if (batch.Count >= 4 || batchBytes + bytes > 32L * 1024 * 1024 && batch.Count > 0)
                 {
-                    SetStatus($"正在分析第 {all.Count - batch.Count + 1}–{all.Count} 张 PNG…");
-                    caption = await _client.DescribeAsync(batch, caption?.Description, settings, token);
+                    SetStatus(Loc.T("modules.ai.archive.analyzingBatch", all.Count - batch.Count + 1, all.Count));
+                    caption = await _client.DescribeAsync(batch, caption?.Description, settings, token, request.EducationLevel);
                     RetireBatch();
                     batch.Clear(); batchBytes = 0;
                 }
@@ -154,10 +155,10 @@ internal sealed class DocumentAiService : IAiDocumentService, IDisposable
             }
             if (batch.Count > 0)
             {
-                caption = await _client.DescribeAsync(batch, caption?.Description, settings, token);
+                caption = await _client.DescribeAsync(batch, caption?.Description, settings, token, request.EducationLevel);
                 RetireBatch();
             }
-            if (caption is null) throw new InvalidDataException("文件中没有可供模型分析的页面。");
+            if (caption is null) throw new InvalidDataException(Loc.T("modules.ai.archive.noAnalyzablePages"));
             token.ThrowIfCancellationRequested();
             string destination = request.Path;
             if (!request.PreviewOnly)
@@ -167,17 +168,21 @@ internal sealed class DocumentAiService : IAiDocumentService, IDisposable
                 else
                 {
                     stamp.Refresh();
-                    if (stamp.Length != length || stamp.LastWriteTimeUtc != written) throw new IOException("文件已变化，此次命名结果已跳过。");
+                    if (stamp.Length != length || stamp.LastWriteTimeUtc != written) throw new IOException(Loc.T("modules.ai.archive.fileChanged"));
                     // PDF and construction editors retain open file handles. Their adapters receive the suggested name.
                     string details = request.Path + ".ai.json";
                     await File.WriteAllTextAsync(details + ".tmp", JsonSerializer.Serialize(caption), token);
                     File.Move(details + ".tmp", details, true);
                 }
             }
-            var result = new AiDocumentResult(request.Path, destination, caption.Title, caption.Description, all.Count, DateTimeOffset.UtcNow);
+            var result = new AiDocumentResult(request.Path, destination, caption.Title, caption.Description, all.Count, DateTimeOffset.UtcNow)
+            {
+                EducationLevel = request.EducationLevel,
+                Subject = AcademicSubjects.IsValid(request.EducationLevel, caption.Subject) ? caption.Subject : null,
+            };
             try { await File.WriteAllTextAsync(Path.Combine(directory, "analysis.json"), JsonSerializer.Serialize(new { Result = result, Images = all })); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Core.Diagnostics.FileLog.WriteLogToFile("记录 AI 图像缓存 " + ex.Message); }
-            SetStatus($"已生成名称和描述 · {caption.Title} · {all.Count} 张 PNG");
+            SetStatus(Loc.T("modules.ai.archive.generatedSummary", caption.Title, all.Count));
             return result;
         }
         finally { try { TrimCache(root, directory); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { } }
@@ -202,16 +207,16 @@ internal sealed class DocumentAiService : IAiDocumentService, IDisposable
     public FrameworkElement CreateSettingsView()
     {
         var panel = new StackPanel { Spacing = 12 };
-        panel.Children.Add(new TextBlock { Text = "AI 存档命名与描述", FontSize = 20 });
-        var enabled = new ToggleSwitch { Header = "保存后自动分析并命名", IsOn = Settings.Enabled };
+        panel.Children.Add(new TextBlock { Text = Loc.T("modules.ai.archive.settingsTitle"), FontSize = 20 });
+        var enabled = new ToggleSwitch { Header = Loc.T("modules.ai.archive.autoNameAfterSave"), IsOn = Settings.Enabled };
         panel.Children.Add(enabled);
-        panel.Children.Add(new TextBlock { Text = "开启后会把存档生成的 PNG 发送到配置的多模态模型。白板文件会更新名称和描述，长页会分段发送。关闭时仍可在文稿库中手动执行。", TextWrapping = TextWrapping.Wrap });
-        panel.Children.Add(new TextBlock { Text = "接口地址留空时沿用“AI 助手”设置中的当前连接、API Key 和模型，需启用截图输入并选择支持图片的模型。", TextWrapping = TextWrapping.Wrap });
-        var endpoint = new TextBox { Header = "多模态接口完整地址", Text = Settings.Endpoint, PlaceholderText = "https://…/v1/chat/completions", MinHeight = 44 };
-        var model = new TextBox { Header = "支持多图输入的模型名称", Text = Settings.Model, MinHeight = 44 };
-        var protocol = new ComboBox { Header = "服务协议", ItemsSource = new[] { "OpenAI 兼容 Chat Completions", "现有 Ink Canvas 助教协议" }, SelectedIndex = Settings.AssistantProtocol ? 1 : 0, HorizontalAlignment = HorizontalAlignment.Stretch };
-        var key = new PasswordBox { Header = "API 密钥", PlaceholderText = "留空使用已保存密钥或 AI_API_KEY 环境变量", MinHeight = 44 };
-        var save = new Button { Content = "保存模型配置", MinHeight = 44 };
+        panel.Children.Add(new TextBlock { Text = Loc.T("modules.ai.archive.autoNameInfo"), TextWrapping = TextWrapping.Wrap });
+        panel.Children.Add(new TextBlock { Text = Loc.T("modules.ai.archive.endpointFallbackInfo"), TextWrapping = TextWrapping.Wrap });
+        var endpoint = new TextBox { Header = Loc.T("modules.ai.archive.endpointLabel"), Text = Settings.Endpoint, PlaceholderText = "https://…/v1/chat/completions", MinHeight = 44 };
+        var model = new TextBox { Header = Loc.T("modules.ai.archive.modelLabel"), Text = Settings.Model, MinHeight = 44 };
+        var protocol = new ComboBox { Header = Loc.T("modules.ai.archive.protocolLabel"), ItemsSource = new[] { Loc.T("modules.ai.archive.protocolOpenAi"), Loc.T("modules.ai.archive.protocolInkCanvas") }, SelectedIndex = Settings.AssistantProtocol ? 1 : 0, HorizontalAlignment = HorizontalAlignment.Stretch };
+        var key = new PasswordBox { Header = Loc.T("modules.ai.archive.apiKeyLabel"), PlaceholderText = Loc.T("modules.ai.archive.apiKeyPlaceholder"), MinHeight = 44 };
+        var save = new Button { Content = Loc.T("modules.ai.archive.saveConfig"), MinHeight = 44 };
         var status = new TextBlock { Text = Status, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true };
         enabled.Toggled += (_, _) =>
         {
@@ -226,7 +231,7 @@ internal sealed class DocumentAiService : IAiDocumentService, IDisposable
         save.Click += (_, _) =>
         {
             Settings.Endpoint = endpoint.Text.Trim(); Settings.Model = model.Text.Trim(); Settings.AssistantProtocol = protocol.SelectedIndex == 1;
-            try { if (!string.IsNullOrEmpty(key.Password)) { DocumentNamingClient.SaveCredential(key.Password); key.Password = ""; } _assistant.SaveSettings(); status.Text = "已保存模型配置，密钥存储在 Windows 凭据管理器中。"; }
+            try { if (!string.IsNullOrEmpty(key.Password)) { DocumentNamingClient.SaveCredential(key.Password); key.Password = ""; } _assistant.SaveSettings(); status.Text = Loc.T("modules.ai.archive.configSaved"); }
             catch (Exception ex) { status.Text = ex.Message; }
         };
         void Update() => status.Text = Status;

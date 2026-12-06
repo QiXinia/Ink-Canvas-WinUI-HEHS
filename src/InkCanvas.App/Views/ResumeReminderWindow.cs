@@ -1,4 +1,5 @@
 using InkCanvas.App.Services;
+using InkCanvas.Core.Localization;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -15,9 +16,9 @@ internal sealed class ResumeReminderWindow : Window
     {
         Title = title;
         var foreground = new SolidColorBrush(theme == 2 ? Microsoft.UI.Colors.White : Microsoft.UI.Colors.Black);
-        var continueButton = new Button { Content = "继续", MinWidth = 88, MinHeight = 44,
+        var continueButton = new Button { Content = Loc.T("dialogs.shell.resume.continue"), MinWidth = 88, MinHeight = 44,
             Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
-        var skip = new Button { Content = "忽略", MinWidth = 80, MinHeight = 44 };
+        var skip = new Button { Content = Loc.T("dialogs.shell.resume.ignore"), MinWidth = 80, MinHeight = 44 };
         var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right,
             Children = { skip, continueButton } };
         Content = new Border { CornerRadius = new CornerRadius(10), Padding = new Thickness(16),

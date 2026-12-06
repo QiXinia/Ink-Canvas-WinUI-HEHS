@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using InkCanvas.App.Services;
 using InkCanvas.Controls.Controls;
+using InkCanvas.Core.Localization;
 using InkCanvas.Core.Replay;
 using InkCanvas.Ink;
 using Microsoft.UI.Dispatching;
@@ -37,7 +38,7 @@ public sealed class ReplayWindow : Window
     public ReplayWindow(InkController controller, int theme, double scalePercent = 100, Window owner = null)
     {
         _controller = controller;
-        Title = "墨迹回放控制";
+        Title = Loc.T("app.window.replay");
         if (owner is not null)
             WindowChrome.MoveToMonitor(this, Platform.System.ScreenService.FromWindow(WindowChrome.GetHwnd(owner)));
         _clock = new ReplayClock(controller.Playback?.Duration ?? TimeSpan.Zero);

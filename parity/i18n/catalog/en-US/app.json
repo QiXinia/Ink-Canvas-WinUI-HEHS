@@ -43,6 +43,7 @@
   "app.shell.focusRegion": "Focus region",
 
   "app.archiveReason.clearBefore": "Before clearing",
+  "app.archiveReason.manualBackup": "Manual backup",
   "app.archiveReason.mouseMode": "Switching mouse mode",
   "app.archiveReason.pptPage": "Before PPT page turn",
   "app.archiveReason.timed": "Scheduled screen archive",

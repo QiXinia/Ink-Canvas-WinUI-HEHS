@@ -1,4 +1,5 @@
 ﻿using InkCanvas.Controls.Controls;
+using InkCanvas.Core.Localization;
 using InkCanvas.Ink;
 using InkCanvas.Controls.Lifecycle;
 using Microsoft.UI.Xaml;
@@ -68,40 +69,40 @@ public sealed partial class PdfWindow
         Grid.SetColumn(_readingCommands, 1); _commandHost.Children.Add(_readingCommands);
         Grid.SetColumn(_documentCommands, 2); _commandHost.Children.Add(_documentCommands);
         _root.Children.Add(_commandHost);
-        AutomationProperties.SetName(_commandHost, "PDF 阅读工具栏");
+        AutomationProperties.SetName(_commandHost, Loc.T("modules.pdf.toolbar.name"));
 
-        _sidebarToggle = Command("显示或隐藏 PDF 侧栏", Symbol.List, () => SetSidebarOpen(!_split.IsPaneOpen));
-        _organizerToggle = Command("页面视图", Symbol.ViewAll, () => SetOrganizerOpen(!_organizerOpen));
-        ToolTipService.SetToolTip(_organizerToggle, "页面视图 · 管理 PDF 页面");
-        _openButton = Command("打开", Symbol.OpenFile, async () => await open());
-        ToolTipService.SetToolTip(_openButton, "打开 PDF (Ctrl+O)");
+        _sidebarToggle = Command(Loc.T("modules.pdf.toolbar.toggleSidebar"), Symbol.List, () => SetSidebarOpen(!_split.IsPaneOpen));
+        _organizerToggle = Command(Loc.T("modules.pdf.toolbar.pageView"), Symbol.ViewAll, () => SetOrganizerOpen(!_organizerOpen));
+        ToolTipService.SetToolTip(_organizerToggle, Loc.T("modules.pdf.toolbar.pageViewTooltip"));
+        _openButton = Command(Loc.T("modules.pdf.toolbar.open"), Symbol.OpenFile, async () => await open());
+        ToolTipService.SetToolTip(_openButton, Loc.T("modules.pdf.toolbar.openTooltip"));
         var saveMenu = new MenuFlyout();
-        saveMenu.Items.Add(MenuCommand("保存 (Ctrl+S)", Symbol.Save, async () => await SaveAsync()));
-        saveMenu.Items.Add(MenuCommand("另存为… (Ctrl+Shift+S)", Symbol.SaveLocal, async () => await SaveAsync(true)));
+        saveMenu.Items.Add(MenuCommand(Loc.T("modules.pdf.toolbar.saveShortcut"), Symbol.Save, async () => await SaveAsync()));
+        saveMenu.Items.Add(MenuCommand(Loc.T("modules.pdf.toolbar.saveAsShortcut"), Symbol.SaveLocal, async () => await SaveAsync(true)));
         _saveButton = new SplitButton
         {
             Content = NativeIcon(Symbol.Save), Flyout = saveMenu, MinHeight = 40, Padding = new Thickness(8, 4, 8, 4),
             IsEnabled = !_file.ReadOnly, Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent), BorderThickness = new Thickness(0),
         };
-        AutomationProperties.SetName(_saveButton, "保存 PDF");
-        ToolTipService.SetToolTip(_saveButton, _file.ReadOnly ? "此 PDF 只允许查看" : "保存 PDF (Ctrl+S)，展开可另存为");
+        AutomationProperties.SetName(_saveButton, Loc.T("modules.pdf.toolbar.save"));
+        ToolTipService.SetToolTip(_saveButton, _file.ReadOnly ? Loc.T("modules.pdf.toolbar.viewOnly") : Loc.T("modules.pdf.toolbar.saveTooltip"));
         _saveButton.Click += async (_, _) => await SaveAsync();
         _fileCommands.Children.Add(_sidebarToggle); _fileCommands.Children.Add(_organizerToggle);
         _fileCommands.Children.Add(_openButton); _fileCommands.Children.Add(_saveButton);
 
-        _previousPage = Command("上一页", Symbol.Back, () => NavigatePage(-1));
-        _nextPage = Command("下一页", Symbol.Forward, () => NavigatePage(1));
-        _zoomOut = Command("缩小", Symbol.ZoomOut, () => ZoomBy(.8f));
-        _zoomIn = Command("放大", Symbol.ZoomIn, () => ZoomBy(1.25f));
-        _fitToggle = Command("切换整页或页宽", "\uE9A6", () => Fit(_fitMode == FitMode.Width ? FitMode.Page : FitMode.Width));
-        ToolTipService.SetToolTip(_zoomOut, "缩小 (Ctrl+-)");
-        ToolTipService.SetToolTip(_zoomIn, "放大 (Ctrl++)");
-        ToolTipService.SetToolTip(_zoom, "缩放比例 · Ctrl + 滚轮缩放 · 拖动浏览页面");
-        AutomationProperties.SetName(_zoom, "PDF 缩放比例");
+        _previousPage = Command(Loc.T("modules.pdf.toolbar.previousPage"), Symbol.Back, () => NavigatePage(-1));
+        _nextPage = Command(Loc.T("modules.pdf.toolbar.nextPage"), Symbol.Forward, () => NavigatePage(1));
+        _zoomOut = Command(Loc.T("modules.pdf.toolbar.zoomOut"), Symbol.ZoomOut, () => ZoomBy(.8f));
+        _zoomIn = Command(Loc.T("modules.pdf.toolbar.zoomIn"), Symbol.ZoomIn, () => ZoomBy(1.25f));
+        _fitToggle = Command(Loc.T("modules.pdf.toolbar.fitToggle"), "\uE9A6", () => Fit(_fitMode == FitMode.Width ? FitMode.Page : FitMode.Width));
+        ToolTipService.SetToolTip(_zoomOut, Loc.T("modules.pdf.toolbar.zoomOutShortcut"));
+        ToolTipService.SetToolTip(_zoomIn, Loc.T("modules.pdf.toolbar.zoomInShortcut"));
+        ToolTipService.SetToolTip(_zoom, Loc.T("modules.pdf.toolbar.zoomTooltip"));
+        AutomationProperties.SetName(_zoom, Loc.T("modules.pdf.toolbar.zoomName"));
         var zoomMenu = new MenuFlyout();
         AddZoomCommands(zoomMenu.Items);
         _zoom.Flyout = zoomMenu;
-        var layout = Command("页面布局与旋转", "\uE8A9", () => { });
+        var layout = Command(Loc.T("modules.pdf.toolbar.pageLayout"), "\uE8A9", () => { });
         var layoutMenu = new MenuFlyout();
         (_singleLayout, _doubleLayout, _coverLayout) = AddLayoutCommands(layoutMenu.Items);
         layout.Flyout = layoutMenu;
@@ -109,11 +110,11 @@ public sealed partial class PdfWindow
             _readingCommands.Children.Add(control);
         _readingCommands.Children.Add(layout);
 
-        _searchButton = Command("搜索", Symbol.Find, OpenSearch);
-        ToolTipService.SetToolTip(_searchButton, "查找文档内容 (Ctrl+F)");
-        _readButton = Command("阅读模式", "\uE736", ToggleReadMode);
-        ToolTipService.SetToolTip(_readButton, "阅读模式 · 单指拖动浏览，关闭后使用主工具栏批注");
-        _spacingButton = Command("页面空白与分栏", "\uE8A9", () => { });
+        _searchButton = Command(Loc.T("modules.pdf.toolbar.search"), Symbol.Find, OpenSearch);
+        ToolTipService.SetToolTip(_searchButton, Loc.T("modules.pdf.toolbar.searchTooltip"));
+        _readButton = Command(Loc.T("modules.pdf.toolbar.readingMode"), "\uE736", ToggleReadMode);
+        ToolTipService.SetToolTip(_readButton, Loc.T("modules.pdf.toolbar.readingModeTooltip"));
+        _spacingButton = Command(Loc.T("modules.pdf.toolbar.spacing"), "\uE8A9", () => { });
         _spacingButton.IsEnabled = CanEdit;
         _spacingButton.Visibility = CanEdit ? Visibility.Visible : Visibility.Collapsed;
         var spacingMenu = new MenuFlyout();
@@ -121,18 +122,18 @@ public sealed partial class PdfWindow
         _spacingButton.Flyout = spacingMenu;
         var importContent = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
         importContent.Children.Add(NativeIcon(Symbol.Import));
-        importContent.Children.Add(new TextBlock { Text = "导入画板", FontSize = 13, VerticalAlignment = VerticalAlignment.Center });
+        importContent.Children.Add(new TextBlock { Text = Loc.T("modules.pdf.toolbar.importToBoard"), FontSize = 13, VerticalAlignment = VerticalAlignment.Center });
         var importMenu = new MenuFlyout();
-        importMenu.Items.Add(MenuCommand("按页导入白板", Symbol.Page, async () => await import()));
+        importMenu.Items.Add(MenuCommand(Loc.T("modules.pdf.toolbar.importByPage"), Symbol.Page, async () => await import()));
         importMenu.Items.Add(MenuCommand(RegionImportLabel, Symbol.Crop, BeginRegionSelection));
         var importButton = new SplitButton
         {
             Content = importContent, Flyout = importMenu, MinHeight = 40, Padding = new Thickness(8, 4, 8, 4), CornerRadius = new CornerRadius(8),
         };
-        AutomationProperties.SetName(importButton, "导入画板");
-        ToolTipService.SetToolTip(importButton, "导入 PDF 页面与批注，展开可框选导入");
+        AutomationProperties.SetName(importButton, Loc.T("modules.pdf.toolbar.importToBoard"));
+        ToolTipService.SetToolTip(importButton, Loc.T("modules.pdf.toolbar.importTooltip"));
         importButton.Click += async (_, _) => await import();
-        _moreButton = Command("更多 PDF 操作", Symbol.More, () => { });
+        _moreButton = Command(Loc.T("modules.pdf.toolbar.more"), Symbol.More, () => { });
         foreach (var control in new UIElement[] { _searchButton, _readButton, _spacingButton, importButton, _moreButton })
             _documentCommands.Children.Add(control);
         ConfigureOverflow(layout, importButton, open, import);
@@ -141,8 +142,8 @@ public sealed partial class PdfWindow
 
     private void AddZoomCommands(IList<MenuFlyoutItemBase> items)
     {
-        items.Add(MenuCommand("适合页宽", Symbol.FullScreen, () => Fit(FitMode.Width)));
-        items.Add(MenuCommand("适合整页 (Ctrl+0)", Symbol.FullScreen, () => Fit(FitMode.Page)));
+        items.Add(MenuCommand(Loc.T("modules.pdf.toolbar.fitWidth"), Symbol.FullScreen, () => Fit(FitMode.Width)));
+        items.Add(MenuCommand(Loc.T("modules.pdf.toolbar.fitPageShortcut"), Symbol.FullScreen, () => Fit(FitMode.Page)));
         items.Add(new MenuFlyoutSeparator());
         foreach (int percentage in new[] { 50, 75, 100, 125, 150, 200, 400 })
         {
@@ -158,56 +159,56 @@ public sealed partial class PdfWindow
 
     private (ToggleMenuFlyoutItem Insert, ToggleMenuFlyoutItem Guide) AddSpacingCommands(IList<MenuFlyoutItemBase> items)
     {
-        var insert = new ToggleMenuFlyoutItem { Text = "插入纵向空白" };
-        var guide = new ToggleMenuFlyoutItem { Text = "绘制分栏辅助线" };
+        var insert = new ToggleMenuFlyoutItem { Text = Loc.T("modules.pdf.spacing.insertVerticalSpace") };
+        var guide = new ToggleMenuFlyoutItem { Text = Loc.T("modules.pdf.spacing.drawGuide") };
         insert.Click += (_, _) => SetSpacingTool(_spacingTool == SpacingTool.Insert ? SpacingTool.None : SpacingTool.Insert);
         guide.Click += (_, _) => SetSpacingTool(_spacingTool == SpacingTool.Guide ? SpacingTool.None : SpacingTool.Guide);
         items.Add(insert);
         items.Add(guide);
-        items.Add(MenuCommand("退出页面空白工具 (Esc)", Symbol.Cancel, () => SetSpacingTool(SpacingTool.None)));
+        items.Add(MenuCommand(Loc.T("modules.pdf.toolbar.exitSpacingTool"), Symbol.Cancel, () => SetSpacingTool(SpacingTool.None)));
         return (insert, guide);
     }
 
     private void ConfigureOverflow(TouchIconButton layout, SplitButton importButton, Func<Task> open, Func<Task> import)
     {
         var menu = new MenuFlyout();
-        var previous = MenuCommand("上一页", Symbol.Back, () => NavigatePage(-1));
-        var next = MenuCommand("下一页", Symbol.Forward, () => NavigatePage(1));
-        var save = MenuCommand("保存 (Ctrl+S)", Symbol.Save, async () => await SaveAsync());
-        var saveAs = MenuCommand("另存为… (Ctrl+Shift+S)", Symbol.SaveLocal, async () => await SaveAsync(true));
-        var zoom = new MenuFlyoutSubItem { Text = "缩放比例" };
+        var previous = MenuCommand(Loc.T("modules.pdf.toolbar.previousPage"), Symbol.Back, () => NavigatePage(-1));
+        var next = MenuCommand(Loc.T("modules.pdf.toolbar.nextPage"), Symbol.Forward, () => NavigatePage(1));
+        var save = MenuCommand(Loc.T("modules.pdf.toolbar.saveShortcut"), Symbol.Save, async () => await SaveAsync());
+        var saveAs = MenuCommand(Loc.T("modules.pdf.toolbar.saveAsShortcut"), Symbol.SaveLocal, async () => await SaveAsync(true));
+        var zoom = new MenuFlyoutSubItem { Text = Loc.T("modules.pdf.toolbar.zoom") };
         AddZoomCommands(zoom.Items);
-        var layouts = new MenuFlyoutSubItem { Text = "页面布局与旋转" };
+        var layouts = new MenuFlyoutSubItem { Text = Loc.T("modules.pdf.toolbar.pageLayout") };
         var (single, spread, cover) = AddLayoutCommands(layouts.Items);
-        var organizer = MenuCommand("页面管理", Symbol.ViewAll, () => SetOrganizerOpen(!_organizerOpen));
-        _readMenuItem = new ToggleMenuFlyoutItem { Text = "阅读模式" };
+        var organizer = MenuCommand(Loc.T("modules.pdf.organizer.title"), Symbol.ViewAll, () => SetOrganizerOpen(!_organizerOpen));
+        _readMenuItem = new ToggleMenuFlyoutItem { Text = Loc.T("modules.pdf.toolbar.readingMode") };
         _readMenuItem.Click += (_, _) => ToggleReadMode();
 
         // Reserve room for page navigation and frequent reader commands before secondary tools.
         Add(_readingCommands, [_previousPage, _nextPage], [previous, next]);
-        Add(_fileCommands, [_sidebarToggle], [MenuCommand("显示或隐藏 PDF 侧栏", Symbol.List, () => SetSidebarOpen(!_split.IsPaneOpen))], readerOnly: true);
+        Add(_fileCommands, [_sidebarToggle], [MenuCommand(Loc.T("modules.pdf.toolbar.toggleSidebar"), Symbol.List, () => SetSidebarOpen(!_split.IsPaneOpen))], readerOnly: true);
         Add(_fileCommands, [_saveButton], [save, saveAs], readerOnly: false);
         Add(_readingCommands, [_zoom], [zoom]);
         Add(_fileCommands, [_organizerToggle], [organizer], readerOnly: false);
         Add(_readingCommands, [layout], [layouts]);
-        Add(_fileCommands, [_openButton], [MenuCommand("打开 PDF (Ctrl+O)", Symbol.OpenFile, async () => await open())], readerOnly: false);
-        Add(_documentCommands, [_searchButton], [MenuCommand("搜索文档 (Ctrl+F)", Symbol.Find, OpenSearch)]);
+        Add(_fileCommands, [_openButton], [MenuCommand(Loc.T("modules.pdf.toolbar.openTooltip"), Symbol.OpenFile, async () => await open())], readerOnly: false);
+        Add(_documentCommands, [_searchButton], [MenuCommand(Loc.T("modules.pdf.contextMenu.searchDocumentShortcut"), Symbol.Find, OpenSearch)]);
         Add(_documentCommands, [_readButton], [_readMenuItem]);
-        Add(_readingCommands, [_zoomOut, _zoomIn], [MenuCommand("缩小", Symbol.ZoomOut, () => ZoomBy(.8f)),
-            MenuCommand("放大", Symbol.ZoomIn, () => ZoomBy(1.25f))]);
-        Add(_readingCommands, [_fitToggle], [MenuCommand("适合页宽", Symbol.FullScreen, () => Fit(FitMode.Width)),
-            MenuCommand("适合整页", Symbol.FullScreen, () => Fit(FitMode.Page))]);
-        var spacing = new MenuFlyoutSubItem { Text = "页面空白与分栏" };
+        Add(_readingCommands, [_zoomOut, _zoomIn], [MenuCommand(Loc.T("modules.pdf.toolbar.zoomOut"), Symbol.ZoomOut, () => ZoomBy(.8f)),
+            MenuCommand(Loc.T("modules.pdf.toolbar.zoomIn"), Symbol.ZoomIn, () => ZoomBy(1.25f))]);
+        Add(_readingCommands, [_fitToggle], [MenuCommand(Loc.T("modules.pdf.toolbar.fitWidth"), Symbol.FullScreen, () => Fit(FitMode.Width)),
+            MenuCommand(Loc.T("modules.pdf.toolbar.fitPage"), Symbol.FullScreen, () => Fit(FitMode.Page))]);
+        var spacing = new MenuFlyoutSubItem { Text = Loc.T("modules.pdf.toolbar.spacing") };
         var (insert, guide) = AddSpacingCommands(spacing.Items);
         if (CanEdit) Add(_documentCommands, [_spacingButton], [spacing]);
-        Add(_documentCommands, [importButton], [MenuCommand("按页导入白板", Symbol.Page, async () => await import())]);
+        Add(_documentCommands, [importButton], [MenuCommand(Loc.T("modules.pdf.toolbar.importByPage"), Symbol.Page, async () => await import())]);
 
         var crop = MenuCommand(RegionImportLabel, Symbol.Crop, BeginRegionSelection);
-        var backToReader = MenuCommand("返回阅读", Symbol.Back, () => SetOrganizerOpen(false));
+        var backToReader = MenuCommand(Loc.T("modules.pdf.toolbar.backToReading"), Symbol.Back, () => SetOrganizerOpen(false));
         menu.Items.Add(crop);
         menu.Items.Add(backToReader);
-        var clear = MenuCommand("清屏", Symbol.Delete, () => ClearCanvas(inkOnly: false));
-        var clearInk = MenuCommand("仅清除手写墨迹", Symbol.Remove, () => ClearCanvas(inkOnly: true));
+        var clear = MenuCommand(Loc.T("modules.pdf.toolbar.clearScreen"), Symbol.Delete, () => ClearCanvas(inkOnly: false));
+        var clearInk = MenuCommand(Loc.T("modules.pdf.toolbar.clearInkOnly"), Symbol.Remove, () => ClearCanvas(inkOnly: true));
         if (CanEdit)
         {
             menu.Items.Add(clear);
@@ -218,7 +219,7 @@ public sealed partial class PdfWindow
             previous.IsEnabled = _previousPage.IsEnabled;
             next.IsEnabled = _nextPage.IsEnabled;
             save.IsEnabled = saveAs.IsEnabled = _saveButton.IsEnabled;
-            organizer.Text = _organizerOpen ? "返回阅读" : "页面管理";
+            organizer.Text = _organizerOpen ? Loc.T("modules.pdf.toolbar.backToReading") : Loc.T("modules.pdf.organizer.title");
             crop.Visibility = _organizerOpen ? Visibility.Collapsed : Visibility.Visible;
             backToReader.Visibility = _organizerOpen && _organizerToggle.Visibility == Visibility.Visible
                 ? Visibility.Visible : Visibility.Collapsed;
@@ -285,8 +286,13 @@ public sealed partial class PdfWindow
     private void CommitPageNumber()
     {
         if (_closed || _pageChanging || Controller is null) return;
-        if (!_organizerOpen && int.TryParse(_pageNumber.Text, out int page)) GoToPage(Math.Clamp(page, 1, _layout.Count) - 1);
-        _pageNumber.Text = (PageIndex + 1).ToString();
+        if (!_organizerOpen && int.TryParse(_pageNumber.Text, out int page))
+        {
+            int target = Math.Clamp(page, 1, _layout.Count) - 1;
+            if (target != PageIndex) GoToPage(target);
+        }
+        string current = (PageIndex + 1).ToString();
+        if (_pageNumber.Text != current) _pageNumber.Text = current;
     }
 
     private void ToggleReadMode()
@@ -307,6 +313,6 @@ public sealed partial class PdfWindow
         bool reading = Controller.Tool == InkTool.Pan;
         if (!reading) _writingTool = Controller.Tool;
         _readButton.IsSelected = _readMenuItem.IsChecked = reading;
-        ToolTipService.SetToolTip(_fitToggle, _fitMode == FitMode.Width ? "切换为适合整页" : "切换为适合页宽");
+        ToolTipService.SetToolTip(_fitToggle, _fitMode == FitMode.Width ? Loc.T("modules.pdf.toolbar.toggleFitPage") : Loc.T("modules.pdf.toolbar.toggleFitWidth"));
     }
 }

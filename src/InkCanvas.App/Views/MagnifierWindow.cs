@@ -2,6 +2,7 @@ using System.Numerics;
 using System.Runtime.InteropServices;
 using InkCanvas.App.Services;
 using InkCanvas.Core.Diagnostics;
+using InkCanvas.Core.Localization;
 using InkCanvas.Features.Tools;
 using InkCanvas.Platform.System;
 using Microsoft.Graphics.Canvas;
@@ -79,7 +80,7 @@ public sealed class MagnifierWindow : Window
     public MagnifierWindow(bool aiAvailable = false)
     {
         _aiAvailable = aiAvailable;
-        Title = "放大镜";
+        Title = Loc.T("app.window.magnifier");
 
         _lens = new CanvasControl { ClearColor = Windows.UI.Color.FromArgb(0, 0, 0, 0) };
         _lens.Draw += OnDraw;

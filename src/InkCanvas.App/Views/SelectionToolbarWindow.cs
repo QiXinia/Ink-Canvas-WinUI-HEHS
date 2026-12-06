@@ -2,6 +2,7 @@ using System.Numerics;
 using InkCanvas.App.Services;
 using InkCanvas.Controls.Controls;
 using InkCanvas.Controls.Theming;
+using InkCanvas.Core.Localization;
 using InkCanvas.Core.Selection;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
@@ -28,9 +29,9 @@ public sealed class SelectionToolbarWindow : Window
     public SelectionToolbarWindow(ShellController shell)
     {
         _shell = shell;
-        Title = "选择工具";
+        Title = Loc.T("app.window.selectionToolbar");
         Toolbar = new SelectionToolbar(() => shell.Services.OverlayInk,
-            async () => await shell.ExportDesktopSelectionAsync(), shell.CloneDesktopSelectionToBoard, "衍至画板");
+            async () => await shell.ExportDesktopSelectionAsync(), shell.CloneDesktopSelectionToBoard, Loc.T("controls.selectionToolbar.sendToBoard"));
         _surface = new Border { Padding = new Thickness(4), CornerRadius = new CornerRadius(8),
             BorderThickness = new Thickness(1), Child = Toolbar };
         _scaled = new Viewbox { Child = _surface, Stretch = Stretch.Uniform,

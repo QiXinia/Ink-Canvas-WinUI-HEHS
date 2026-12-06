@@ -1,5 +1,6 @@
 using InkCanvas.App.Services;
 using InkCanvas.Core.Input;
+using InkCanvas.Core.Localization;
 using InkCanvas.Platform.System;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -21,10 +22,9 @@ public sealed partial class SettingsWindow
         if (string.IsNullOrEmpty(display.Device)) return;
 
         const int count = TouchCalibration.SamplesPerContactType;
-        string writing = nibMode ? "用平时书写的触摸笔" : "用单根手指";
-        string instruction = $"请{writing}轻触区域 {count} 次，每次完全抬起。";
+        string instruction = nibMode ? Loc.T("dialogs.calibration.nibInstruction", count) : Loc.T("dialogs.calibration.fingerInstruction", count);
         var message = new TextBlock { Text = instruction, TextWrapping = TextWrapping.Wrap };
-        var readout = new TextBlock { Text = "等待触点。", TextWrapping = TextWrapping.Wrap, MinHeight = 42 };
+        var readout = new TextBlock { Text = Loc.T("dialogs.calibration.waiting"), TextWrapping = TextWrapping.Wrap, MinHeight = 42 };
         var contactDisplay = new Canvas { IsHitTestVisible = false };
         var outlines = new Dictionary<uint, (Rectangle Box, string Description)>();
         var writingStroke = new SolidColorBrush(Microsoft.UI.Colors.DodgerBlue);
@@ -46,7 +46,7 @@ public sealed partial class SettingsWindow
                 {
                     new TextBlock
                     {
-                        Text = "触摸校准区域", HorizontalAlignment = HorizontalAlignment.Center,
+                        Text = Loc.T("dialogs.calibration.area"), HorizontalAlignment = HorizontalAlignment.Center,
                         VerticalAlignment = VerticalAlignment.Center
                     },
                     contactDisplay
@@ -57,8 +57,8 @@ public sealed partial class SettingsWindow
         var existing = S.Advanced.TouchCalibrations ?? [];
         var dialog = new ContentDialog
         {
-            Title = "手掌橡皮校准", PrimaryButtonText = "应用校准", CloseButtonText = "取消",
-            SecondaryButtonText = existing.Any(Matches) ? "恢复手动阈值" : "",
+            Title = Loc.T("dialogs.calibration.title"), PrimaryButtonText = Loc.T("dialogs.calibration.apply"), CloseButtonText = Loc.T("dialogs.calibration.cancel"),
+            SecondaryButtonText = existing.Any(Matches) ? Loc.T("dialogs.calibration.restore") : "",
             IsPrimaryButtonEnabled = false, XamlRoot = ((FrameworkElement)Content).XamlRoot,
             Content = new StackPanel { Spacing = 12, Children = { message, target, readout } }
         };
@@ -70,7 +70,7 @@ public sealed partial class SettingsWindow
             refreshQueued = DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
             {
                 refreshQueued = false;
-                readout.Text = outlines.Count == 0 ? "等待触点。" : string.Join("\n", outlines.Values.Take(4).Select(item => item.Description));
+                readout.Text = outlines.Count == 0 ? Loc.T("dialogs.calibration.waiting") : string.Join("\n", outlines.Values.Take(4).Select(item => item.Description));
             });
         }
 
@@ -97,20 +97,22 @@ public sealed partial class SettingsWindow
             Canvas.SetTop(item.Box, point.Position.Y - item.Box.Height / 2);
             item.Box.Stroke = !measured ? invalidStroke : erases ? palmStroke : writingStroke;
             item.Box.StrokeDashArray = erases && mode is not (PalmTouchMode.Reject or PalmTouchMode.Off) ? null : dashed;
-            string state = !measured ? "接触尺寸无效" : intent switch
+            string state = !measured ? Loc.T("dialogs.calibration.state.invalid") : intent switch
             {
-                _ when mode == PalmTouchMode.Off => "掌触策略关闭",
-                TouchIntent.EraseByPoint or TouchIntent.EraseByStroke when mode == PalmTouchMode.Reject => "手掌已过滤",
-                TouchIntent.EraseByPoint => "面积擦",
-                TouchIntent.EraseByStroke => "整笔擦",
-                TouchIntent.GestureOnly => "手势",
-                TouchIntent.Ignore => "已过滤",
-                _ => "书写"
+                _ when mode == PalmTouchMode.Off => Loc.T("dialogs.calibration.state.palmOff"),
+                TouchIntent.EraseByPoint or TouchIntent.EraseByStroke when mode == PalmTouchMode.Reject => Loc.T("dialogs.calibration.state.filtered"),
+                TouchIntent.EraseByPoint => Loc.T("dialogs.calibration.state.areaErase"),
+                TouchIntent.EraseByStroke => Loc.T("dialogs.calibration.state.strokeErase"),
+                TouchIntent.GestureOnly => Loc.T("dialogs.calibration.state.gesture"),
+                TouchIntent.Ignore => Loc.T("dialogs.calibration.state.ignored"),
+                _ => Loc.T("dialogs.calibration.state.writing")
             };
-            string area = physical is { } size ? $"（约 {rect.Width * rect.Height * size.Width * size.Height:0.00} cm²）" : "";
+            string area = physical is { } size ? Loc.T("dialogs.calibration.areaSuffix", (rect.Width * rect.Height * size.Width * size.Height).ToString("0.00")) : "";
             item.Description = measured
-                ? $"触点 {id} · {rect.Width:0.0} × {rect.Height:0.0} DIP · {rect.Width * rect.Height:0} DIP²{area} · 长宽比 {Math.Max(rect.Width, rect.Height) / Math.Min(rect.Width, rect.Height):0.00} · {state}"
-                : $"触点 {id} · {state}";
+                ? Loc.T("dialogs.calibration.contactMeasured", id, rect.Width.ToString("0.0"), rect.Height.ToString("0.0"),
+                    (rect.Width * rect.Height).ToString("0"), area,
+                    (Math.Max(rect.Width, rect.Height) / Math.Min(rect.Width, rect.Height)).ToString("0.00"), state)
+                : Loc.T("dialogs.calibration.contact", id, state);
             outlines[id] = item;
             RefreshReadout();
         }
@@ -156,26 +158,26 @@ public sealed partial class SettingsWindow
             if (!contacts.Remove(args.Pointer.PointerId) || contacts.Count != 0 || threshold > 0) return;
             if (!released || !valid || peak <= 0)
             {
-                message.Text = "本次接触尺寸无效，请在当前屏幕上保持单点接触后重试。";
+                message.Text = Loc.T("dialogs.calibration.invalid");
                 return;
             }
             if (fingers.Count < count) fingers.Add(peak);
             else palms.Add(peak);
             if (fingers.Count < count)
-                message.Text = $"已采集 {fingers.Count}/{count} 次书写触摸。{instruction}";
+                message.Text = Loc.T("dialogs.calibration.writingProgress", fingers.Count, count, instruction);
             else if (palms.Count < count)
-                message.Text = $"请用手掌轻压区域并抬起。已采集 {palms.Count}/{count} 次。";
+                message.Text = Loc.T("dialogs.calibration.palmProgress", palms.Count, count);
             else
             {
                 threshold = TouchCalibration.FindThreshold(fingers, palms);
                 dialog.IsPrimaryButtonEnabled = threshold > 0;
                 if (threshold > 0)
-                    message.Text = $"校准完成，手掌面积擦的接触宽度阈值为 {threshold:0.0} DIP。";
+                    message.Text = Loc.T("dialogs.calibration.complete", threshold.ToString("0.0"));
                 else
                 {
                     fingers.Clear();
                     palms.Clear();
-                    message.Text = $"书写与手掌接触尺寸过于接近。{instruction}";
+                    message.Text = Loc.T("dialogs.calibration.tooClose", instruction);
                 }
             }
         }

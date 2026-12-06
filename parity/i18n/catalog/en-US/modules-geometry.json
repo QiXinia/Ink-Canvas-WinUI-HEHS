@@ -1057,5 +1057,6 @@
   "modules.geometry.plotDefinition.invalidFormula": "Enter a formula, up to 2048 characters each.",
   "modules.geometry.plotDefinition.mathmlTooLong": "The MathML formula exceeds the allowed length.",
   "modules.geometry.plotDefinition.outOfRange": "Coordinates and parameters must be finite values with absolute value no greater than 10⁸.",
-  "modules.geometry.plotDefinition.maxLessThanMin": "The maximum of each range must be greater than the minimum."
+  "modules.geometry.plotDefinition.maxLessThanMin": "The maximum of each range must be greater than the minimum.",
+  "modules.geometry.probabilityView.distributionName": "Probability distribution"
 }

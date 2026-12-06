@@ -3,6 +3,7 @@ using System.Text.Json;
 using InkCanvas.Controls.Controls;
 using InkCanvas.Core.History;
 using InkCanvas.Core.Ink;
+using InkCanvas.Core.Localization;
 using InkCanvas.Features.Board;
 using Microsoft.Graphics.Canvas;
 using Microsoft.UI.Xaml;
@@ -41,19 +42,19 @@ internal sealed partial class InfiniteBoardWindow
         pane.RowDefinitions.Add(new() { Height = new GridLength(1, GridUnitType.Star) });
         pane.RowDefinitions.Add(new() { Height = GridLength.Auto });
         var header = new Grid { ColumnDefinitions = { new(), new() { Width = GridLength.Auto } } };
-        header.Children.Add(new TextBlock { Text = "画布导航", VerticalAlignment = VerticalAlignment.Center, FontSize = 18 });
-        var close = ViewButton("关闭导航", Glyphs.Close, () => _navigation.IsPaneOpen = false);
+        header.Children.Add(new TextBlock { Text = Loc.T("modules.infinite.navigation.title"), VerticalAlignment = VerticalAlignment.Center, FontSize = 18 });
+        var close = ViewButton(Loc.T("modules.infinite.navigation.close"), Glyphs.Close, () => _navigation.IsPaneOpen = false);
         Grid.SetColumn(close, 1);
         header.Children.Add(close);
         pane.Children.Add(header);
         var actions = new StackPanel { Spacing = 4 };
-        actions.Children.Add(PaneButton("添加视图书签", () => _ = AddLocationAsync(artboard: false)));
-        actions.Children.Add(PaneButton("新建画板区域", () => _ = AddLocationAsync(artboard: true)));
+        actions.Children.Add(PaneButton(Loc.T("modules.infinite.command.addBookmark"), () => _ = AddLocationAsync(artboard: false)));
+        actions.Children.Add(PaneButton(Loc.T("modules.infinite.navigation.newArtboard"), () => _ = AddLocationAsync(artboard: true)));
         Grid.SetRow(actions, 1);
         pane.Children.Add(actions);
-        AutomationProperties.SetName(_locationList, "视图书签和画板区域");
+        AutomationProperties.SetName(_locationList, Loc.T("modules.infinite.navigation.listAccessibility"));
         _locationList.ItemClick += (_, args) => JumpTo((args.ClickedItem as ListViewItem)?.Tag as Location);
-        var export = PaneButton("导出区域为 PNG", () =>
+        var export = PaneButton(Loc.T("modules.infinite.navigation.exportArea"), () =>
         {
             if (SelectedLocation?.Area is { } area) _ = ExportPngAsync(area: area);
         });
@@ -65,10 +66,10 @@ internal sealed partial class InfiniteBoardWindow
         };
         Grid.SetRow(_locationList, 2);
         pane.Children.Add(_locationList);
-        _locationActions.Children.Add(PaneButton("定位", () => JumpTo(SelectedLocation)));
-        _locationActions.Children.Add(PaneButton("重命名", () => _ = RenameLocationAsync()));
+        _locationActions.Children.Add(PaneButton(Loc.T("modules.infinite.navigation.goTo"), () => JumpTo(SelectedLocation)));
+        _locationActions.Children.Add(PaneButton(Loc.T("modules.infinite.navigation.renameAction"), () => _ = RenameLocationAsync()));
         _locationActions.Children.Add(export);
-        _locationActions.Children.Add(PaneButton("删除", DeleteLocation));
+        _locationActions.Children.Add(PaneButton(Loc.T("modules.infinite.navigation.delete"), DeleteLocation));
         Grid.SetRow(_locationActions, 3);
         pane.Children.Add(_locationActions);
         _navigation.Pane = pane;
@@ -126,7 +127,7 @@ internal sealed partial class InfiniteBoardWindow
         {
             var label = new TextBlock
             {
-                Text = (location.Area.HasValue ? "区域 · " : "书签 · ") + location.Name,
+                Text = Loc.T(location.Area.HasValue ? "modules.infinite.navigation.areaPrefix" : "modules.infinite.navigation.bookmarkPrefix", location.Name),
                 TextTrimming = TextTrimming.CharacterEllipsis,
             };
             var item = new ListViewItem { Tag = location, Content = label };
@@ -142,7 +143,7 @@ internal sealed partial class InfiniteBoardWindow
             || !Matrix3x2.Invert(Controller.ViewTransform, out var inverse)) return;
         if (_locations.Length >= MaxLocations)
         {
-            Error("无法添加导航项", new InvalidOperationException($"每份画布最多保存 {MaxLocations} 个书签和区域。"));
+            Error(Loc.T("modules.infinite.navigation.addFailed"), new InvalidOperationException(Loc.T("modules.infinite.navigation.limit", MaxLocations)));
             return;
         }
         Rect? area = null;
@@ -153,27 +154,27 @@ internal sealed partial class InfiniteBoardWindow
         }
         var view = Controller.ViewTransform;
         var center = Vector2.Transform(Controller.ViewCenter, inverse);
-        string kind = artboard ? "画板区域" : "视图书签";
-        string name = await AskNameAsync("新建" + kind, $"{kind} {_locations.Count(item => item.Area.HasValue == artboard) + 1}");
+        string kind = artboard ? Loc.T("modules.infinite.navigation.artboardKind") : Loc.T("modules.infinite.navigation.bookmarkKind");
+        string name = await AskNameAsync(Loc.T("modules.infinite.navigation.newTitle", kind), $"{kind} {_locations.Count(item => item.Area.HasValue == artboard) + 1}");
         if (_closed || name is null) return;
         var item = new Location(Guid.NewGuid(), name, center.X, center.Y, ViewScale(view), MathF.Atan2(view.M12, view.M11), area);
         if (!IsValidLocation(item)) return;
-        SaveLocations([.. _locations, item], item.Id, "添加" + kind);
+        SaveLocations([.. _locations, item], item.Id, Loc.T("modules.infinite.navigation.addTitle", kind));
     }
 
     private async Task RenameLocationAsync()
     {
         if (!CanChangeCanvas || SelectedLocation is not { } item) return;
-        string name = await AskNameAsync("重命名导航项", item.Name);
+        string name = await AskNameAsync(Loc.T("modules.infinite.navigation.renameTitle"), item.Name);
         if (_closed || name is null || name == item.Name) return;
         SaveLocations(_locations.Select(location => location.Id == item.Id ? location with { Name = name } : location).ToArray(),
-            item.Id, "重命名导航项");
+            item.Id, Loc.T("modules.infinite.navigation.renameAction"));
     }
 
     private void DeleteLocation()
     {
         if (CanChangeCanvas && SelectedLocation is { } item)
-            SaveLocations(_locations.Where(location => location.Id != item.Id).ToArray(), null, "删除导航项");
+            SaveLocations(_locations.Where(location => location.Id != item.Id).ToArray(), null, Loc.T("modules.infinite.navigation.deleteAction"));
     }
 
     private void SaveLocations(Location[] next, Guid? selected, string description)
@@ -194,7 +195,7 @@ internal sealed partial class InfiniteBoardWindow
 
     private async Task<string> AskNameAsync(string title, string initial)
     {
-        var name = new TextBox { Header = "名称", Text = initial, MaxLength = 80 };
+        var name = new TextBox { Header = Loc.T("modules.infinite.navigation.name"), Text = initial, MaxLength = 80 };
         var dialog = CreateEditor(title, name);
         name.TextChanged += (_, _) => dialog.IsPrimaryButtonEnabled = !string.IsNullOrWhiteSpace(name.Text);
         return await ShowEditorAsync(dialog) ? name.Text.Trim() : null;

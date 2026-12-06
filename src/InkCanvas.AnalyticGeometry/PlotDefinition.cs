@@ -1,3 +1,5 @@
+using InkCanvas.Core.Localization;
+
 namespace InkCanvas.AnalyticGeometry;
 
 public enum PlotKind { Cartesian, Parametric, Polar }
@@ -22,15 +24,15 @@ public sealed record PlotDefinition
 
     public void Validate()
     {
-        if (!Enum.IsDefined(Kind)) throw new FormatException("请选择有效的坐标类型。");
+        if (!Enum.IsDefined(Kind)) throw new FormatException(Loc.T("modules.geometry.plotDefinition.invalidCoordinateType"));
         if (string.IsNullOrWhiteSpace(Formula) || Formula.Length > 2048 || SecondFormula?.Length > 2048)
-            throw new FormatException("请输入公式，每个公式最多 2048 个字符。");
+            throw new FormatException(Loc.T("modules.geometry.plotDefinition.invalidFormula"));
         if (FormulaMathML?.Length > 32768 || SecondFormulaMathML?.Length > 32768)
-            throw new FormatException("MathML 公式超过允许长度。");
+            throw new FormatException(Loc.T("modules.geometry.plotDefinition.mathmlTooLong"));
         if (new[] { XMin, XMax, YMin, YMax, TMin, TMax, A, B, C }.Any(value => !double.IsFinite(value) || Math.Abs(value) > 1e8))
-            throw new FormatException("坐标和参数必须是绝对值不超过 10⁸ 的有限数值。");
+            throw new FormatException(Loc.T("modules.geometry.plotDefinition.outOfRange"));
         if (XMax - XMin < 1e-7 || YMax - YMin < 1e-7 || TMax - TMin < 1e-7)
-            throw new FormatException("每个范围的最大值必须大于最小值。");
+            throw new FormatException(Loc.T("modules.geometry.plotDefinition.maxLessThanMin"));
     }
 }
 

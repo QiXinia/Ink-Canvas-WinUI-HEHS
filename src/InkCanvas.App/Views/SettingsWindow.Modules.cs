@@ -1,3 +1,4 @@
+using InkCanvas.Core.Localization;
 using InkCanvas.Core.Settings;
 using InkCanvas.Host.Contracts;
 using Microsoft.UI.Xaml;
@@ -22,7 +23,11 @@ public sealed partial class SettingsWindow
     private string ResolveCategory(string category)
     {
         string resolved = SettingsCategoryCatalog.Resolve(category);
-        return _moduleSettingsPages.FirstOrDefault(page => page.Aliases.Contains(resolved))?.Name ?? resolved;
+        if (resolved == "guide") return Loc.T("settings.about.guide.title");
+        if (resolved == "writingGuide") return Loc.T("settings.guide.writing.title");
+        var module = _moduleSettingsPages.FirstOrDefault(page => page.Aliases.Contains(resolved));
+        if (module is not null) return module.Name;
+        return SettingsCategoryCatalog.Pages.FirstOrDefault(page => page.Id == resolved)?.Name ?? resolved;
     }
 
     private void BuildModuleSettings(ModuleSettingsPage page)
@@ -32,7 +37,7 @@ public sealed partial class SettingsWindow
         {
             _refreshControls.Clear();
             _content.Children.Clear();
-            _content.Children.Add(InfoRow("插件设置加载失败 · " + error.GetBaseException().Message));
+            _content.Children.Add(InfoRow(Loc.T("settings.extensions.loadFailed", error.GetBaseException().Message)));
         }
     }
 

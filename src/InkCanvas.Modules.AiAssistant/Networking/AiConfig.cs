@@ -1,6 +1,7 @@
 // @parity harmony/platform/src/main/ets/assistant/AiConfig.ets
 using System.Globalization;
 using InkCanvas.Core.AiAssistant;
+using InkCanvas.Core.Localization;
 
 namespace InkCanvas.Platform.Ai;
 
@@ -51,10 +52,8 @@ public sealed class AiConfig
     /// <summary>单行摘要，供设置界面与诊断日志使用；端点为空时显示 mock 流。</summary>
     public string Describe()
     {
-        string endpoint = string.IsNullOrEmpty(Endpoint) ? "mock（本地流式）" : Endpoint;
-        return "AI 服务：" + endpoint + " · 模型 " + Model
-            + " · 无图超时 " + TimeoutMs + "ms"
-            + " · 带图超时 " + ImageTimeoutMs + "ms";
+        string endpoint = string.IsNullOrEmpty(Endpoint) ? Loc.T("modules.ai.config.mock") : Endpoint;
+        return Loc.T("modules.ai.config.serviceSummary", endpoint, Model, TimeoutMs, ImageTimeoutMs);
     }
 
     private static string ReadString(string name, string fallback)

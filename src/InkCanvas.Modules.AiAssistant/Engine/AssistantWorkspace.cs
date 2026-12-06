@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using InkCanvas.Core.Localization;
 using InkCanvas.Host.Contracts;
 
 namespace InkCanvas.Modules.AiAssistant;
@@ -24,15 +25,15 @@ public sealed class AssistantWorkspace
     public static AssistantWorkspace Load(byte[] data)
     {
         if (data is null) return new();
-        var workspace = JsonSerializer.Deserialize<AssistantWorkspace>(data) ?? throw new InvalidDataException("对话记录为空。");
-        if (workspace.Version != 1 || workspace.Chats is null) throw new InvalidDataException("此对话记录版本暂不支持。");
+        var workspace = JsonSerializer.Deserialize<AssistantWorkspace>(data) ?? throw new InvalidDataException(Loc.T("modules.ai.workspace.empty"));
+        if (workspace.Version != 1 || workspace.Chats is null) throw new InvalidDataException(Loc.T("modules.ai.workspace.unsupportedVersion"));
         foreach (var chat in workspace.Chats)
         {
             if (chat is null || chat.Turns is null || chat.DraftAttachments is null || chat.Title is null
                 || chat.Draft is null || chat.Summary is null || chat.SummarizedTurns < 0 || chat.SummarizedTurns > chat.Turns.Count
                 || chat.Turns.Any(turn => turn is null || turn.Attachments is null || turn.Tools is null || turn.Question is null || turn.Answer is null
                     || turn.SummarizedTools < 0 || turn.SummarizedTools > turn.Tools.Count))
-                throw new InvalidDataException("对话记录不完整。");
+                throw new InvalidDataException(Loc.T("modules.ai.workspace.incomplete"));
             foreach (var turn in chat.Turns.Where(turn => turn.State == "running")) turn.State = "stopped";
         }
         return workspace;
@@ -42,7 +43,7 @@ public sealed class AssistantWorkspace
 public sealed class AssistantChat
 {
     public Guid Id { get; set; } = Guid.NewGuid();
-    public string Title { get; set; } = "新对话";
+    public string Title { get; set; } = Loc.T("modules.ai.workspace.newConversation");
     public DateTimeOffset UpdatedAt { get; set; } = DateTimeOffset.Now;
     public bool Thinking { get; set; } = true;
     public string Effort { get; set; } = "high";
@@ -67,6 +68,7 @@ public sealed class AssistantChatTurn : INotifyPropertyChanged
     public string ToolSummary { get; set; } = "";
     public int SummarizedTools { get; set; }
     public List<AssistantToolActivity> Tools { get; set; } = new();
+    [JsonIgnore] internal bool ToolHistoryExpanded { get; set; }
     public event PropertyChangedEventHandler PropertyChanged;
     public void Refresh() => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(""));
 }

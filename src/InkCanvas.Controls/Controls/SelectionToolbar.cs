@@ -1,5 +1,6 @@
 ﻿using System.Numerics;
 using InkCanvas.Core.Ink;
+using InkCanvas.Core.Localization;
 using InkCanvas.Core.Shapes;
 using InkCanvas.Controls.Theming;
 using InkCanvas.Ink;
@@ -30,32 +31,33 @@ public sealed partial class SelectionToolbar : UserControl
     public SelectionToolbar(Func<InkController> controller, Action export, Action sendToBoard, string sendLabel, Action ungroup = null)
     {
         _controller = controller;
-        _fold = Button("收起", "\uF2AB", ToggleCollapsed);
-        _clone = Button("克隆", "\uF32C", () => { Controller.CloneMode = !Controller.CloneMode; Refresh(); });
-        _style = Button("样式", "\uF2F6", () => ToggleSection("样式", BuildStyle));
-        _geometry = Button("图形", Glyphs.ShapesWpf, () => ToggleSection("图形", BuildGeometry));
+        _fold = Button(Loc.T("controls.selectionToolbar.collapse"),"\uF2AB", ToggleCollapsed);
+        _clone = Button(Loc.T("controls.selectionToolbar.clone"),"\uF32C", () => { Controller.CloneMode = !Controller.CloneMode; Refresh(); });
+        _style = Button(Loc.T("controls.selectionToolbar.style"),"\uF2F6", () => ToggleSection("style", Loc.T("controls.selectionToolbar.style"), BuildStyle));
+        _geometry = Button(Loc.T("controls.selectionToolbar.shape"),Glyphs.ShapesWpf, () => ToggleSection("shape", Loc.T("controls.selectionToolbar.shape"), BuildGeometry));
+        ToolTipService.SetToolTip(_clone, Loc.T("controls.selectionToolbar.cloneTooltip"));
         _actions.Children.Add(_clone);
         _actions.Children.Add(_style);
         _actions.Children.Add(_geometry);
-        _actions.Children.Add(Button("变换", "\uF13E", () => ToggleSection("变换", BuildTransform)));
-        _actions.Children.Add(Button("层级", "\uF7BE", () => ToggleSection("层级", BuildLayers)));
-        _actions.Children.Add(Button("更多", "\uE833", () => ToggleSection("更多", () =>
+        _actions.Children.Add(Button(Loc.T("controls.selectionToolbar.transform"),"\uF13E", () => ToggleSection("transform", Loc.T("controls.selectionToolbar.transform"), BuildTransform)));
+        _actions.Children.Add(Button(Loc.T("controls.selectionToolbar.layers"),"\uF7BE", () => ToggleSection("layers", Loc.T("controls.selectionToolbar.layers"), BuildLayers)));
+        _actions.Children.Add(Button(Loc.T("controls.selectionToolbar.more"),"\uE833", () => ToggleSection("more", Loc.T("controls.selectionToolbar.more"), () =>
         {
             var panel = new StackPanel
             {
                 Orientation = Orientation.Horizontal,
                 Children =
                 {
-                    Button("存为图片", "\uE91B", () => { ClosePanels(); export(); }),
+                    Button(Loc.T("controls.selectionToolbar.saveAsImage"),"\uE91B", () => { ClosePanels(); export(); }),
                     Button(sendLabel, "\uF379", () => { ClosePanels(); sendToBoard(); }),
-                    Button("取消选择", "\uF36A", () => Controller.ClearSelection()),
+                    Button(Loc.T("controls.selectionToolbar.deselect"),"\uF36A", () => Controller.ClearSelection()),
                 },
             };
             if (ungroup is not null && Controller.SelectedElements.OfType<IGroupedSelectionElement>().Any(item => item.SelectionGroupId.Length > 0))
-                panel.Children.Add(Button("取消分组", Glyphs.Select, ungroup));
+                panel.Children.Add(Button(Loc.T("controls.selectionToolbar.ungroup"),Glyphs.Select, ungroup));
             return panel;
         })));
-        _actions.Children.Add(Button("删除", "\uF34D", () => Controller.DeleteSelection()));
+        _actions.Children.Add(Button(Loc.T("controls.selectionToolbar.delete"),"\uF34D", () => Controller.DeleteSelection()));
         _primary.Children.Add(_fold);
         _primary.Children.Add(_actions);
         Content = new StackPanel { Children = { _primary, _secondary } };
@@ -91,9 +93,8 @@ public sealed partial class SelectionToolbar : UserControl
         button.SelectionBackground = PopupBrushes.FloatBarSelected();
         button.ApplyHoverResources(button.ContentForeground);
         button.RefreshVisual();
-        if (button.Label is "线型" or "原图线型" or "实线" or "虚线" or "点线")
+        if (button.Tag is ShapeKind kind)
         {
-            var kind = button.Label == "点线" ? ShapeKind.DotLine : button.Label == "实线" ? ShapeKind.Line : ShapeKind.DashedLine;
             button.SetContent(new Viewbox { Width = 28, Height = 18, Stretch = Stretch.Uniform,
                 Child = ShapeIcons.Create(kind, PopupBrushes.FloatBarForeground(_theme)) });
         }
@@ -103,7 +104,7 @@ public sealed partial class SelectionToolbar : UserControl
     {
         _collapsed = !_collapsed;
         _actions.Visibility = _collapsed ? Visibility.Collapsed : Visibility.Visible;
-        _fold.Label = _collapsed ? "展开" : "收起";
+        _fold.Label = _collapsed ? Loc.T("controls.selectionToolbar.expand") : Loc.T("controls.selectionToolbar.collapse");
         _fold.Glyph = _collapsed ? "\uF2B1" : "\uF2AB";
         AutomationProperties.SetName(_fold, _fold.Label);
         ClosePanels();
@@ -132,7 +133,7 @@ public sealed partial class SelectionToolbar : UserControl
         _style.IsEnabled = Controller.Selection.Count > 0 || images.Length > 0;
         _geometry.IsEnabled = Controller.HasEditableShapes;
         if (Controller.PreviewStrokes is not null) return;
-        _style.Label = images.Length > 0 ? "属性" : "样式";
+        _style.Label = images.Length > 0 ? Loc.T("controls.selectionToolbar.properties") : Loc.T("controls.selectionToolbar.style");
         string selection = string.Join(",", images.Select(image => image.Id)) + (Controller.Selection.Count > 0 ? "|ink" : "");
         if (selection != _imageSelection)
         {
@@ -152,15 +153,15 @@ public sealed partial class SelectionToolbar : UserControl
         else ClosePanels();
     }
 
-    private void ToggleSection(string name, Func<UIElement> build)
+    private void ToggleSection(string id, string title, Func<UIElement> build)
     {
-        if (_section == name) { ClosePanels(); return; }
+        if (_section == id) { ClosePanels(); return; }
         if (_refreshAdvanced is not null) ClosePanels();
-        _section = name;
+        _section = id;
         _refreshProperties = null;
         _refreshLayers = null;
         _gridOptionsGroup = null;
-        var header = new PopupHeader(name, _theme, canPin: false);
+        var header = new PopupHeader(title, _theme, canPin: false);
         header.CloseRequested += ClosePanels;
         _secondary.Child = new StackPanel { Children = { header, build() } };
         _secondary.Visibility = Visibility.Visible;
@@ -177,11 +178,11 @@ public sealed partial class SelectionToolbar : UserControl
         int index = 0;
         foreach (var (name, color) in new[]
         {
-            ("黑色", InkColor.Opaque(0, 0, 0)), ("白色", InkColor.Opaque(255, 255, 255)),
-            ("红色", InkColor.Opaque(220, 38, 38)), ("橙色", InkColor.Opaque(234, 88, 12)),
-            ("黄色", InkColor.Opaque(234, 179, 8)), ("绿色", InkColor.Opaque(22, 163, 74)),
-            ("青色", InkColor.Opaque(13, 148, 136)), ("蓝色", InkColor.Opaque(37, 99, 235)),
-            ("粉色", InkColor.Opaque(199, 46, 199)),
+            (Loc.T("controls.selectionToolbar.colorBlack"), InkColor.Opaque(0, 0, 0)), (Loc.T("controls.selectionToolbar.colorWhite"), InkColor.Opaque(255, 255, 255)),
+            (Loc.T("controls.selectionToolbar.colorRed"), InkColor.Opaque(220, 38, 38)), (Loc.T("controls.selectionToolbar.colorOrange"), InkColor.Opaque(234, 88, 12)),
+            (Loc.T("controls.selectionToolbar.colorYellow"), InkColor.Opaque(234, 179, 8)), (Loc.T("controls.selectionToolbar.colorGreen"), InkColor.Opaque(22, 163, 74)),
+            (Loc.T("controls.selectionToolbar.colorCyan"), InkColor.Opaque(13, 148, 136)), (Loc.T("controls.selectionToolbar.colorBlue"), InkColor.Opaque(37, 99, 235)),
+            (Loc.T("controls.selectionToolbar.colorPink"), InkColor.Opaque(199, 46, 199)),
         })
         {
             var button = Button(name, "", () => Controller.RecolorSelection(color));
@@ -199,9 +200,9 @@ public sealed partial class SelectionToolbar : UserControl
             colors,
             new StackPanel { Orientation = Orientation.Horizontal, Children =
             {
-                Button("加粗", "\uF10A", () => Controller.ScaleSelectionWidth(1.25f)),
-                Button("变细", "\uEBCB", () => Controller.ScaleSelectionWidth(.8f)),
-                Button("恢复粗细", "\uF1A0", () => Controller.RestoreSelectionWidth()),
+                Button(Loc.T("controls.selectionToolbar.thicker"),"\uF10A", () => Controller.ScaleSelectionWidth(1.25f)),
+                Button(Loc.T("controls.selectionToolbar.thinner"),"\uEBCB", () => Controller.ScaleSelectionWidth(.8f)),
+                Button(Loc.T("controls.selectionToolbar.resetThickness"),"\uF1A0", () => Controller.RestoreSelectionWidth()),
             } },
         } };
         if (SelectedImages().Length > 0) panel.Children.Add(BuildImageProperties());
@@ -212,10 +213,10 @@ public sealed partial class SelectionToolbar : UserControl
     {
         var choices = new[]
         {
-            ("置于顶层", "\uE74A", LayerAction.BringToFront),
-            ("上移一层", "\uF2B7", LayerAction.MoveForward),
-            ("下移一层", "\uF2A4", LayerAction.MoveBackward),
-            ("置于底层", "\uE74B", LayerAction.SendToBack),
+            (Loc.T("controls.selectionToolbar.bringToFront"),"\uE74A", LayerAction.BringToFront),
+            (Loc.T("controls.selectionToolbar.moveForward"),"\uF2B7", LayerAction.MoveForward),
+            (Loc.T("controls.selectionToolbar.moveBackward"),"\uF2A4", LayerAction.MoveBackward),
+            (Loc.T("controls.selectionToolbar.sendToBack"),"\uE74B", LayerAction.SendToBack),
         };
         var panel = new StackPanel();
         var buttons = new List<(TouchIconButton Button, LayerAction Action)>();
@@ -239,15 +240,17 @@ public sealed partial class SelectionToolbar : UserControl
 
     private UIElement BuildGeometry()
     {
-        var edit = Button("控制点", "\uF3DD", () => { Controller.ToggleShapeEditing(); ClosePanels(); });
-        ToolTipService.SetToolTip(edit, "编辑图形控制点。启用图形拓展包后，多边形会显示顶点和内角。");
-        var fill = Button("填充", "\uF2F6", () => ToggleSection("图形填充", BuildShapeFill));
-        var line = Button("线型", "\uF8D9", () => ToggleSection("图形线型", BuildShapeLines));
-        var connect = Button("连接线", "\uE71B", () => { Controller.ConnectSelectedShapes(); Refresh(); });
-        var detach = Button("解除连接", "\uE7A4", () => { Controller.DetachShapeConnections(); Refresh(); });
-        var grid = Button("分格设置", Glyphs.ShapesWpf, ShowGridOptions);
-        var number = Button("数轴设置", Glyphs.ShapesWpf, () => ToggleSection("数轴设置", BuildNumberLineOptions));
-        var guides = Button("几何辅助线", Glyphs.ShapesWpf, () => ToggleSection("几何辅助线", BuildTeachingGuides));
+        var edit = Button(Loc.T("controls.selectionToolbar.controlPoints"),"\uF3DD", () => { Controller.ToggleShapeEditing(); ClosePanels(); });
+        ToolTipService.SetToolTip(edit, Loc.T("controls.selectionToolbar.controlPointsHelp"));
+        var fill = Button(Loc.T("controls.selectionToolbar.fill"),"\uF2F6", () => ToggleSection("shapeFill", Loc.T("controls.selectionToolbar.shapeFillTitle"), BuildShapeFill));
+        var line = Button(Loc.T("controls.selectionToolbar.lineStyle"),"\uF8D9", () => ToggleSection("shapeLine", Loc.T("controls.selectionToolbar.shapeLineTitle"), BuildShapeLines));
+        line.Tag = ShapeKind.DashedLine;
+        ThemeButton(line);
+        var connect = Button(Loc.T("controls.selectionToolbar.connect"),"\uE71B", () => { Controller.ConnectSelectedShapes(); Refresh(); });
+        var detach = Button(Loc.T("controls.selectionToolbar.disconnect"),"\uE7A4", () => { Controller.DetachShapeConnections(); Refresh(); });
+        var grid = Button(Loc.T("controls.selectionToolbar.gridOptions"),Glyphs.ShapesWpf, ShowGridOptions);
+        var number = Button(Loc.T("controls.selectionToolbar.numberLineOptions"),Glyphs.ShapesWpf, () => ToggleSection("numberLine", Loc.T("controls.selectionToolbar.numberLineOptions"), BuildNumberLineOptions));
+        var guides = Button(Loc.T("controls.selectionToolbar.geometryGuides"),Glyphs.ShapesWpf, () => ToggleSection("geometryGuides", Loc.T("controls.selectionToolbar.geometryGuides"), BuildTeachingGuides));
         _refreshProperties = () =>
         {
             edit.IsEnabled = Controller.CanEditShape; edit.IsSelected = Controller.ShapeEditEnabled;
@@ -270,8 +273,8 @@ public sealed partial class SelectionToolbar : UserControl
     {
         var panel = new StackPanel { Spacing = 4, Padding = new Thickness(8) };
         var (available, enabled) = Controller.SelectedTeachingGuides;
-        foreach (var (flag, title) in new[] { (TeachingGuides.Axis, "对称轴"), (TeachingGuides.Directrix, "准线"),
-            (TeachingGuides.LatusRectum, "通径"), (TeachingGuides.Height, "高线与垂足"), (TeachingGuides.AxialSection, "轴截面") })
+        foreach (var (flag, title) in new[] { (TeachingGuides.Axis, Loc.T("controls.selectionToolbar.guideAxis")), (TeachingGuides.Directrix, Loc.T("controls.selectionToolbar.guideDirectrix")),
+            (TeachingGuides.LatusRectum, Loc.T("controls.selectionToolbar.guideLatusRectum")), (TeachingGuides.Height, Loc.T("controls.selectionToolbar.guideAltitude")), (TeachingGuides.AxialSection, Loc.T("controls.selectionToolbar.guideAxialSection")) })
         {
             if (!available.HasFlag(flag)) continue;
             var check = new CheckBox { Content = title, IsChecked = enabled.HasFlag(flag) };
@@ -285,10 +288,10 @@ public sealed partial class SelectionToolbar : UserControl
     {
         var panel = new StackPanel { Spacing = 4, Padding = new Thickness(8) };
         if (Controller.SelectedNumberLine is not { } options) return panel;
-        Add("反转箭头方向", options.Reversed, (value, enabled) => value with { Reversed = enabled });
-        Add("显示可拖动区间", options.ShowInterval, (value, enabled) => value with { ShowInterval = enabled });
-        Add("起点为实心", options.StartClosed, (value, enabled) => value with { StartClosed = enabled });
-        Add("终点为实心", options.EndClosed, (value, enabled) => value with { EndClosed = enabled });
+        Add(Loc.T("controls.selectionToolbar.reverseArrows"), options.Reversed, (value, enabled) => value with { Reversed = enabled });
+        Add(Loc.T("controls.selectionToolbar.showInterval"), options.ShowInterval, (value, enabled) => value with { ShowInterval = enabled });
+        Add(Loc.T("controls.selectionToolbar.startClosed"), options.StartClosed, (value, enabled) => value with { StartClosed = enabled });
+        Add(Loc.T("controls.selectionToolbar.endClosed"), options.EndClosed, (value, enabled) => value with { EndClosed = enabled });
         return panel;
 
         void Add(string title, bool initial, Func<NumberLineOptions, bool, NumberLineOptions> set)
@@ -306,13 +309,13 @@ public sealed partial class SelectionToolbar : UserControl
     private UIElement BuildShapeLines()
     {
         var panel = new StackPanel();
-        var choices = new[] { ("原图线型", ShapeLineStyle.Original), ("实线", ShapeLineStyle.Solid),
-            ("虚线", ShapeLineStyle.Dashed), ("点线", ShapeLineStyle.Dotted) };
+        var choices = new[] { (Loc.T("controls.selectionToolbar.originalLineStyle"), ShapeLineStyle.Original), (Loc.T("controls.selectionToolbar.solid"), ShapeLineStyle.Solid),
+            (Loc.T("controls.selectionToolbar.dashed"), ShapeLineStyle.Dashed), (Loc.T("controls.selectionToolbar.dotted"), ShapeLineStyle.Dotted) };
         for (int rowIndex = 0; rowIndex < 2; rowIndex++)
         {
             var row = new StackPanel { Orientation = Orientation.Horizontal };
             foreach (var (label, style) in choices.Skip(rowIndex * 2).Take(2))
-                row.Children.Add(Button(label, "\uF8D9", () => Controller.SetShapeLineStyle(style)));
+                row.Children.Add(LineButton(label, style,"\uF8D9", () => Controller.SetShapeLineStyle(style)));
             panel.Children.Add(row);
         }
         return panel;
@@ -321,10 +324,10 @@ public sealed partial class SelectionToolbar : UserControl
     private UIElement BuildShapeFill()
     {
         var panel = new StackPanel();
-        panel.Children.Add(Button("无填充", "\uF36A", () => Controller.SetShapeFill(null)));
+        panel.Children.Add(Button(Loc.T("controls.selectionToolbar.noFill"),"\uF36A", () => Controller.SetShapeFill(null)));
         var row = new StackPanel { Orientation = Orientation.Horizontal };
-        foreach (var (label, color) in new[] { ("红色", InkColor.Opaque(220, 38, 38)), ("黄色", InkColor.Opaque(250, 204, 21)),
-            ("绿色", InkColor.Opaque(22, 163, 74)), ("蓝色", InkColor.Opaque(37, 99, 235)), ("白色", InkColor.Opaque(255, 255, 255)) })
+        foreach (var (label, color) in new[] { (Loc.T("controls.selectionToolbar.colorRed"), InkColor.Opaque(220, 38, 38)), (Loc.T("controls.selectionToolbar.colorYellow"), InkColor.Opaque(250, 204, 21)),
+            (Loc.T("controls.selectionToolbar.colorGreen"), InkColor.Opaque(22, 163, 74)), (Loc.T("controls.selectionToolbar.colorBlue"), InkColor.Opaque(37, 99, 235)), (Loc.T("controls.selectionToolbar.colorWhite"), InkColor.Opaque(255, 255, 255)) })
         {
             var button = Button(label, "", () => Controller.SetShapeFill(color));
             button.SetContent(new Border { Width = 24, Height = 24, CornerRadius = new CornerRadius(4),
@@ -349,19 +352,19 @@ public sealed partial class SelectionToolbar : UserControl
         var height = new TextBlock { FontSize = 12, Foreground = PopupBrushes.FloatBarForeground(_theme),
             Width = 112, VerticalAlignment = VerticalAlignment.Center };
         TouchIconButton aspect = null;
-        aspect = Button("锁定比例", "\uE79E", () => { keepAspect = !keepAspect; aspect.IsSelected = keepAspect; });
+        aspect = Button(Loc.T("controls.selectionToolbar.lockAspect"),"\uE79E", () => { keepAspect = !keepAspect; aspect.IsSelected = keepAspect; });
         aspect.IsSelected = true;
         var panel = new StackPanel { Spacing = 4, Margin = new Thickness(4) };
         panel.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Children =
         {
-            width, Button("减宽", "\uE738", () => Resize(true, .9f)), Button("加宽", "\uF10A", () => Resize(true, 1.1f)),
+            width, Button(Loc.T("controls.selectionToolbar.decreaseWidth"),"\uE738", () => Resize(true, .9f)), Button(Loc.T("controls.selectionToolbar.increaseWidth"),"\uF10A", () => Resize(true, 1.1f)),
         } });
         panel.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Children =
         {
-            height, Button("减高", "\uE738", () => Resize(false, .9f)), Button("增高", "\uF10A", () => Resize(false, 1.1f)),
+            height, Button(Loc.T("controls.selectionToolbar.decreaseHeight"),"\uE738", () => Resize(false, .9f)), Button(Loc.T("controls.selectionToolbar.increaseHeight"),"\uF10A", () => Resize(false, 1.1f)),
         } });
         panel.Children.Add(aspect);
-        panel.Children.Add(new TextBlock { Text = "不透明度", FontSize = 12, Foreground = PopupBrushes.FloatBarForeground(_theme) });
+        panel.Children.Add(new TextBlock { Text = Loc.T("controls.selectionToolbar.opacity"), FontSize = 12, Foreground = PopupBrushes.FloatBarForeground(_theme) });
         opacity = new SegmentedSelector(new[] { "0%", "25%", "50%", "75%", "100%" }) { Width = 220 };
         opacity.RequestedTheme = PopupBrushes.IsDark(_theme) ? ElementTheme.Dark : ElementTheme.Light;
         opacity.SelectedIndex = (int)Math.Round(SelectedImages()[0].Opacity * 4);
@@ -374,8 +377,8 @@ public sealed partial class SelectionToolbar : UserControl
         void UpdateSize()
         {
             var frame = Controller.SelectionFrame;
-            width.Text = $"宽度 {frame.Bounds.Width * Vector2.TransformNormal(Vector2.UnitX, frame.Transform).Length():0.#}";
-            height.Text = $"高度 {frame.Bounds.Height * Vector2.TransformNormal(Vector2.UnitY, frame.Transform).Length():0.#}";
+            width.Text = Loc.T("controls.selectionToolbar.widthFormat", (frame.Bounds.Width * Vector2.TransformNormal(Vector2.UnitX, frame.Transform).Length()).ToString("0.#"));
+            height.Text = Loc.T("controls.selectionToolbar.heightFormat", (frame.Bounds.Height * Vector2.TransformNormal(Vector2.UnitY, frame.Transform).Length()).ToString("0.#"));
             refreshing = true;
             var images = SelectedImages();
             if (images.Length > 0) opacity.SelectedIndex = (int)Math.Round(images[0].Opacity * 4);
@@ -399,8 +402,8 @@ public sealed partial class SelectionToolbar : UserControl
         var panel = new StackPanel();
         panel.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Children =
         {
-            Button("放大", "\uF8DD", () => Transform(Matrix3x2.CreateScale(1.25f), "enlarge selection")),
-            Button("缩小", "\uE71F", () => Transform(Matrix3x2.CreateScale(.8f), "shrink selection")),
+            Button(Loc.T("controls.selectionToolbar.enlarge"),"\uF8DD", () => Transform(Matrix3x2.CreateScale(1.25f), "enlarge selection")),
+            Button(Loc.T("controls.selectionToolbar.shrink"),"\uE71F", () => Transform(Matrix3x2.CreateScale(.8f), "shrink selection")),
         } });
         foreach (int sign in new[] { -1, 1 })
         {
@@ -408,20 +411,20 @@ public sealed partial class SelectionToolbar : UserControl
             foreach (int degrees in new[] { 15, 45, 90 })
             {
                 int angle = sign * degrees;
-                row.Children.Add(Button($"{angle}°", "\uF13E", () => Transform(Matrix3x2.CreateRotation(angle * MathF.PI / 180), "rotate selection")));
+                row.Children.Add(Button(Loc.T("controls.selectionToolbar.angleFormat", angle),"\uF13E", () => Transform(Matrix3x2.CreateRotation(angle * MathF.PI / 180), "rotate selection")));
             }
             panel.Children.Add(row);
         }
         panel.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Children =
         {
-            Button("水平翻转", "\uF18E", () => Transform(Matrix3x2.CreateScale(-1, 1), "flip horizontal")),
-            Button("垂直翻转", "\uF18E", () => Transform(Matrix3x2.CreateScale(1, -1), "flip vertical")),
+            Button(Loc.T("controls.selectionToolbar.flipHorizontal"),"\uF18E", () => Transform(Matrix3x2.CreateScale(-1, 1), "flip horizontal")),
+            Button(Loc.T("controls.selectionToolbar.flipVertical"),"\uF18E", () => Transform(Matrix3x2.CreateScale(1, -1), "flip vertical")),
         } });
         if (Controller.CanUseAdvancedSelection)
             panel.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Children =
             {
-                Button("高级旋转", "\uF13E", () => OpenAdvanced(AdvancedSelectionMode.Rotate)),
-                Button("对称", "\uF18E", () => OpenAdvanced(AdvancedSelectionMode.PointReflection)),
+                Button(Loc.T("controls.selectionToolbar.advancedRotate"),"\uF13E", () => OpenAdvanced(AdvancedSelectionMode.Rotate)),
+                Button(Loc.T("controls.selectionToolbar.symmetry"),"\uF18E", () => OpenAdvanced(AdvancedSelectionMode.PointReflection)),
             } });
         return panel;
     }
@@ -429,21 +432,23 @@ public sealed partial class SelectionToolbar : UserControl
     private void OpenAdvanced(AdvancedSelectionMode mode)
     {
         if (!Controller.BeginAdvancedSelection(mode)) return;
-        ToggleSection(mode == AdvancedSelectionMode.Rotate ? "高级旋转" : "对称", () => BuildAdvanced(mode));
+        ToggleSection(mode == AdvancedSelectionMode.Rotate ? "advancedRotate" : "symmetry",
+            mode == AdvancedSelectionMode.Rotate ? Loc.T("controls.selectionToolbar.advancedRotate") : Loc.T("controls.selectionToolbar.symmetry"),
+            () => BuildAdvanced(mode));
     }
 
     private UIElement BuildAdvanced(AdvancedSelectionMode mode)
     {
-        var useCenter = Button("选区中心", "\uE7B8", () => Controller.SetAdvancedRotationCenterToSelection());
-        var point = Button("点对称", "\uF18E", () => Controller.BeginAdvancedSelection(AdvancedSelectionMode.PointReflection));
-        var axis = Button("轴对称", "\uF18E", () => Controller.BeginAdvancedSelection(AdvancedSelectionMode.AxisReflection));
-        var apply = Button("应用", "\uF295", () => { if (Controller.CommitAdvancedSelection()) ClosePanels(); });
-        var cancel = Button("取消", Glyphs.Close, ClosePanels);
+        var useCenter = Button(Loc.T("controls.selectionToolbar.selectionCenter"),"\uE7B8", () => Controller.SetAdvancedRotationCenterToSelection());
+        var point = Button(Loc.T("controls.selectionToolbar.pointSymmetry"),"\uF18E", () => Controller.BeginAdvancedSelection(AdvancedSelectionMode.PointReflection));
+        var axis = Button(Loc.T("controls.selectionToolbar.axisSymmetry"),"\uF18E", () => Controller.BeginAdvancedSelection(AdvancedSelectionMode.AxisReflection));
+        var apply = Button(Loc.T("controls.selectionToolbar.apply"),"\uF295", () => { if (Controller.CommitAdvancedSelection()) ClosePanels(); });
+        var cancel = Button(Loc.T("controls.selectionToolbar.cancel"),Glyphs.Close, ClosePanels);
         var help = new TextBlock { Width = 212, Height = 36, FontSize = 12, TextWrapping = TextWrapping.Wrap,
             Foreground = PopupBrushes.FloatBarForeground(_theme) };
-        var angle = new TextBlock { FontSize = 12, Text = "角度 0°", Foreground = PopupBrushes.FloatBarForeground(_theme) };
+        var angle = new TextBlock { FontSize = 12, Text = Loc.T("controls.selectionToolbar.angleValue", "0"), Foreground = PopupBrushes.FloatBarForeground(_theme) };
         var slider = new PointerSlider { Width = 212, Minimum = -180, Maximum = 180, StepFrequency = 1 };
-        AutomationProperties.SetName(slider, "旋转角度");
+        AutomationProperties.SetName(slider, Loc.T("controls.selectionToolbar.rotationAngle"));
         bool refreshing = false;
         slider.ValueChanged += (_, args) => { if (!refreshing) Controller.SetAdvancedRotationAngle((float)args.NewValue); };
 
@@ -466,14 +471,14 @@ public sealed partial class SelectionToolbar : UserControl
             apply.IsEnabled = Controller.CanCommitAdvancedSelection;
             string instruction = state.Mode switch
             {
-                AdvancedSelectionMode.Rotate => state.First.HasValue ? "拖动中心或旋转手柄，也可用滑块调角度。" : "在画布上选取旋转中心，或使用选区中心。",
-                AdvancedSelectionMode.PointReflection => state.First.HasValue ? "拖动对称中心调整预览。" : "在画布上选取对称中心。",
-                _ => state.IsReady ? "拖动端点改变方向，拖动轴线平移。"
-                    : state.First.HasValue ? "再选一点确定对称轴。" : "拖画一条对称轴，或依次选择两个点。",
+                AdvancedSelectionMode.Rotate => state.First.HasValue ? Loc.T("controls.selectionToolbar.rotateHintActive") : Loc.T("controls.selectionToolbar.rotateHintIdle"),
+                AdvancedSelectionMode.PointReflection => state.First.HasValue ? Loc.T("controls.selectionToolbar.pointHintActive") : Loc.T("controls.selectionToolbar.pointHintIdle"),
+                _ => state.IsReady ? Loc.T("controls.selectionToolbar.axisHintReady")
+                    : state.First.HasValue ? Loc.T("controls.selectionToolbar.axisHintFirst") : Loc.T("controls.selectionToolbar.axisHintIdle"),
             };
             if (help.Text != instruction) help.Text = instruction;
             if (state.Mode != AdvancedSelectionMode.Rotate) return;
-            string value = $"角度 {state.Angle:0.#}°";
+            string value = Loc.T("controls.selectionToolbar.angleValue", state.Angle.ToString("0.#"));
             if (angle.Text != value) angle.Text = value;
             refreshing = true;
             if (!slider.IsAdjusting && Math.Abs(slider.Value - state.Angle) >= .5) slider.Value = state.Angle;
@@ -489,13 +494,26 @@ public sealed partial class SelectionToolbar : UserControl
         Controller.TransformSelectionUndoable(Matrix3x2.CreateTranslation(-center) * local * Matrix3x2.CreateTranslation(center), name, scaleWidth: false);
     }
 
+    private TouchIconButton LineButton(string name, ShapeLineStyle style, string glyph, Action action)
+    {
+        var button = Button(name, glyph, action);
+        button.Tag = style switch
+        {
+            ShapeLineStyle.Solid => ShapeKind.Line,
+            ShapeLineStyle.Dotted => ShapeKind.DotLine,
+            _ => ShapeKind.DashedLine,
+        };
+        ThemeButton(button);
+        return button;
+    }
+
     private TouchIconButton Button(string name, string glyph, Action action)
     {
         var button = new TouchIconButton { Width = 44, Height = 48, Padding = new Thickness(2),
             Glyph = glyph, Label = name, LabelFontSize = name.Length > 3 ? 9 : 10, IconSize = 18, IconAreaHeight = 24,
             CornerRadius = new CornerRadius(5) };
         AutomationProperties.SetName(button, name);
-        ToolTipService.SetToolTip(button, name == "克隆" ? "开启后拖动选中对象可连续生成副本" : name);
+        ToolTipService.SetToolTip(button, name);
         button.Click += (_, _) => action();
         ThemeButton(button);
         return button;

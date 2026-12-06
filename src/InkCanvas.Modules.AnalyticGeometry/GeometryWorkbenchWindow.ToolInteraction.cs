@@ -2,6 +2,7 @@ using System.Globalization;
 using Vector2 = System.Numerics.Vector2;
 using InkCanvas.AnalyticGeometry.Algebra;
 using InkCanvas.AnalyticGeometry.Construction;
+using InkCanvas.Core.Localization;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using static InkCanvas.Modules.AnalyticGeometry.GeometryToolInput;
@@ -102,7 +103,7 @@ public sealed partial class GeometryWorkbenchWindow
         if (_toolDialog is not null) return;
         if (!position.Finite && pick is null)
         {
-            SetStatus("当前视角无法在工作平面上落点，请旋转视图或切换工作平面。");
+            SetStatus(Loc.T("modules.geometry.toolInteraction.cannotPlace"));
             return;
         }
         Guard(() => PickToolInput(position, pick));
@@ -111,7 +112,7 @@ public sealed partial class GeometryWorkbenchWindow
     private void PickToolInput(GeoVector position, ConstructionView.ObjectPick pick)
     {
         if (Evaluation is null || _renderedRevision != Document.EvaluationRevision)
-            throw new InvalidOperationException("构造正在更新，请稍后重试。");
+            throw new InvalidOperationException(Loc.T("modules.geometry.toolInteraction.updating"));
         var tool = DrawingTools[_activeToolIndex];
         if (tool.Command == AttachDetachTool)
         {
@@ -124,17 +125,17 @@ public sealed partial class GeometryWorkbenchWindow
             string label = ConstructionDocument.NextPointLabel(Document.State.Objects);
             string definition;
             if (pick.Inside && GeometryPath.TryGetRegionDefinition(pick.Reference, pick.Value, position, out definition))
-                Document.Execute($"{label}={definition}");
+                ExecuteInGraphics($"{label}={definition}");
             else if (!pick.Inside && GeometryPath.TryGetParameter(pick.Value, position, out double parameter))
-                Document.Execute($"{label}=PointOnObject({pick.Reference},{ComputerAlgebra.Number(parameter)})");
-            else throw new FormatException("无法在此位置建立约束点。");
+                ExecuteInGraphics($"{label}=PointOnObject({pick.Reference},{ComputerAlgebra.Number(parameter)})");
+            else throw new FormatException(Loc.T("modules.geometry.toolInteraction.cannotCreateConstraint"));
             return;
         }
-        if (pick is null && ((_toolInput & Point) == 0 || tool.Command == "Locus")) throw new FormatException(tool.Help);
+        if (pick is null && ((_toolInput & Point) == 0 || tool.Command is "Locus" or "Relation")) throw new FormatException(tool.Help);
         if (tool.Command == "Locus" && _toolSelections.Count > 0
             && (Document.State.Objects.Any(item => item.Label == pick.Label && ConstructionDocument.IsRegionPoint(item))
                 || !ConstructionKernel.DependsOn(Document.State, _toolSelections[0].Object.Label, pick.Label)))
-            throw new FormatException("请选择驱动第一个点的路径点。");
+            throw new FormatException(Loc.T("modules.geometry.toolInteraction.selectDrivingPoint"));
         var kind = pick is null ? Point : GetInputKind(pick.Value);
         var point = (kind & Point) != 0 && pick is not null ? pick.Value.Origin : position;
 
@@ -144,7 +145,7 @@ public sealed partial class GeometryWorkbenchWindow
             {
                 string label = ConstructionDocument.NextPointLabel(Document.State.Objects);
                 var placedPoint = NewPointAt(position);
-                Document.Execute($"{label}={placedPoint.Definition}");
+                ExecuteInGraphics($"{label}={placedPoint.Definition}");
             }
             return;
         }
@@ -158,7 +159,7 @@ public sealed partial class GeometryWorkbenchWindow
         {
             var alternative = pick is null ? null : _view.PickObject(_view.Project(position),
                 candidate => AcceptToolObject(candidate) && !_toolSelections.Any(item => item.Object?.Reference == candidate.Reference));
-            if (alternative is null) throw new FormatException("请选择其他点或对象。");
+            if (alternative is null) throw new FormatException(Loc.T("modules.geometry.toolInteraction.selectOtherPoint"));
             pick = alternative;
             kind = GetInputKind(pick.Value);
             point = (kind & Point) != 0 ? pick.Value.Origin : position;
@@ -169,7 +170,7 @@ public sealed partial class GeometryWorkbenchWindow
             if (crossing is { } intersection)
             {
                 string label = ConstructionDocument.NextPointLabel(Document.State.Objects);
-                Document.Execute($"{label}={intersection.Definition}");
+                ExecuteInGraphics($"{label}={intersection.Definition}");
                 return;
             }
         }
@@ -178,6 +179,8 @@ public sealed partial class GeometryWorkbenchWindow
         var recipe = MatchingRecipes(tool).FirstOrDefault(candidate => candidate.Picks.Length == _toolSelections.Count + 1
             && (candidate.Picks[_toolSelections.Count] & kind) != 0);
         _toolSelections.Add(new(pick, placement.Position, kind, placement.Definition));
+        if (_toolSelections.Count == 1 && tool.Command is "Polygon" or "RigidPolygon" or "VectorPolygon" or "RegularPolygon")
+            DispatchEvent("", "OnAddPolygon");
         RefreshToolBanner();
         if (recipe?.Number is { } input) _ = CompleteNumberToolAsync(tool, recipe, input);
         else if (recipe is not null) CompleteTool(tool, recipe);
@@ -201,7 +204,8 @@ public sealed partial class GeometryWorkbenchWindow
             if (EvaluateToolExpression(definition) is { Kind: GeometryKind.Point } constrained)
                 return (definition, constrained.Origin);
         }
-        return (Coordinates(position), position);
+        var captured = _view.CapturePoint(position);
+        return (Coordinates(captured), captured);
     }
 
     private (string Definition, GeoVector Position)? IntersectionAt(GeoVector cursor, ConstructionView.ObjectPick first = null)
@@ -315,10 +319,10 @@ public sealed partial class GeometryWorkbenchWindow
         _view.ToolPreview = _toolSelections.Count > 0 && (_toolInput & Point) != 0 ? BuildToolPreview : null;
         _view.ShowToolSelection(_toolSelections.Where(item => item.Object is not null).Select(item => item.Object.Label),
             _toolSelections.Where(item => item.Object is null).Select(item => item.Position).ToArray());
-        string progress = _toolSelections.Count > 0 ? $" · 已选择 {_toolSelections.Count} 项" : "";
-        string help = tool.Command == AttachDetachTool && _toolSelections.Count > 0 ? "请选择对象的路径或区域内部。" : tool.Help;
-        if (Document.State.ThreeDimensional && (_toolInput & Point) != 0)
-            help += $" 落点平面：{Document.State.WorkPlane}，偏移 {Document.State.WorkPlaneOffset:G5}。";
+        string progress = _toolSelections.Count > 0 ? Loc.T("modules.geometry.toolInteraction.selectedCount", _toolSelections.Count) : "";
+        string help = tool.Command == AttachDetachTool && _toolSelections.Count > 0 ? Loc.T("modules.geometry.toolInteraction.selectPathOrRegion") : tool.Help;
+        if (ActiveGraphics.ThreeDimensional && (_toolInput & Point) != 0)
+            help += Loc.T("modules.geometry.toolInteraction.workPlaneInfo", Document.State.WorkPlane, Document.State.WorkPlaneOffset.ToString("G5"));
         if (_toolBannerText is not null) _toolBannerText.Text = $"{tool.Name} · {help}{progress}";
         if (_finishTool is not null)
         {
@@ -332,7 +336,7 @@ public sealed partial class GeometryWorkbenchWindow
     {
         try
         {
-            if (_root.XamlRoot is null) throw new InvalidOperationException("工作区尚未就绪。");
+            if (_root.XamlRoot is null) throw new InvalidOperationException(Loc.T("modules.geometry.toolInteraction.workspaceNotReady"));
             var box = new NumberBox
             {
                 Header = input.Name, Value = input.Default, Minimum = input.Minimum, Maximum = input.Maximum,
@@ -341,7 +345,7 @@ public sealed partial class GeometryWorkbenchWindow
             var dialog = new ContentDialog
             {
                 XamlRoot = _root.XamlRoot, RequestedTheme = _root.ActualTheme, Title = tool.Name, Content = box,
-                PrimaryButtonText = "创建", CloseButtonText = "取消", DefaultButton = ContentDialogButton.Primary,
+                PrimaryButtonText = Loc.T("modules.geometry.toolInteraction.create"), CloseButtonText = Loc.T("modules.geometry.toolInteraction.cancel"), DefaultButton = ContentDialogButton.Primary,
             };
             void UpdateEnabled() => dialog.IsPrimaryButtonEnabled = double.IsFinite(box.Value)
                 && box.Value >= input.Minimum && box.Value <= input.Maximum
@@ -376,12 +380,20 @@ public sealed partial class GeometryWorkbenchWindow
 
     private void CompleteTool(DrawingTool tool, ToolRecipe recipe = null, double? number = null)
     {
+        if (tool.Command == "Relation")
+        {
+            var picks = _toolSelections.Select(item => item.Object).ToArray();
+            ClearToolSelection();
+            if (picks.Any(pick => pick is null)) { SetStatus(Loc.T("modules.geometry.toolInteraction.selectExistingObject")); return; }
+            RunFileAction(() => ShowRelationAsync(picks[0], picks[1]));
+            return;
+        }
         if (tool.Command == "Angle" && _toolSelections[0].Object is { Value.Kind: GeometryKind.Polygon } anglePolygon)
         {
             var angles = Enumerable.Range(1, anglePolygon.Value.Points.Count).Select(index => Measurement(
-                $"Angle({anglePolygon.Reference},{index})", [$"PolygonVertex({anglePolygon.Reference},{index})"], "角度"));
+                $"Angle({anglePolygon.Reference},{index})", [$"PolygonVertex({anglePolygon.Reference},{index})"], Loc.T("modules.geometry.toolInteraction.angle")));
             ClearToolSelection();
-            Document.Execute(string.Join(';', angles));
+            ExecuteInGraphics(string.Join(';', angles));
             return;
         }
         var definitions = new List<string>();
@@ -416,19 +428,20 @@ public sealed partial class GeometryWorkbenchWindow
             : $"{tool.Command}({string.Join(',', args)})";
         command = tool.Command switch
         {
-            "FitLine" => $"FitLine({{{string.Join(',', args)}}})",
+            "FitLine" or "ConvexHull" or "MinimumSpanningTree" or "DelaunayTriangulation" or "Voronoi" or "TravelingSalesman"
+                => $"{tool.Command}({{{string.Join(',', args)}}})",
             "RigidPolygon" => $"RigidPolygon({{{string.Join(',', _toolSelections.Select(item => Coordinates(item.Position)))}}},{args[0]},{args[1]})",
             "VectorPolygon" => $"VectorPolygon({args[0]},{{{string.Join(',', _toolSelections.Skip(1).Select((item, index) =>
                 $"Vector({Coordinates(item.Position - _toolSelections[index].Position)})"))}}})",
             "Angle" when number.HasValue => FixedAngle(args, objects, definitions),
-            "Angle" => Measurement(command, args, "角度"),
-            "Distance" when command.StartsWith("Length(", StringComparison.Ordinal) => Measurement(command, args, "长度"),
-            "Distance" when command.StartsWith("Perimeter(", StringComparison.Ordinal) => Measurement(command, args, "周长"),
-            "Distance" => Measurement(command, args, "距离"),
-            "Area" => Measurement(command, args, "面积"),
-            "Volume" => Measurement(command, args, "体积"),
-            "SurfaceArea" => Measurement(command, args, "表面积"),
-            "Slope" => Measurement(command, args, "斜率"),
+            "Angle" => Measurement(command, args, Loc.T("modules.geometry.toolInteraction.angle")),
+            "Distance" when command.StartsWith("Length(", StringComparison.Ordinal) => Measurement(command, args, Loc.T("modules.geometry.toolInteraction.length")),
+            "Distance" when command.StartsWith("Perimeter(", StringComparison.Ordinal) => Measurement(command, args, Loc.T("modules.geometry.toolInteraction.perimeter")),
+            "Distance" => Measurement(command, args, Loc.T("modules.geometry.toolInteraction.distance")),
+            "Area" => Measurement(command, args, Loc.T("modules.geometry.toolInteraction.area")),
+            "Volume" => Measurement(command, args, Loc.T("modules.geometry.toolInteraction.volume")),
+            "SurfaceArea" => Measurement(command, args, Loc.T("modules.geometry.toolInteraction.surfaceArea")),
+            "Slope" => Measurement(command, args, Loc.T("modules.geometry.toolInteraction.slope")),
             "Segment" when number.HasValue => $"Segment({args[0]},{AddOutput($"PointOnObject(Circle({args[0]},{args[1]}),0)", point: true)})",
             _ => command,
         };
@@ -466,22 +479,23 @@ public sealed partial class GeometryWorkbenchWindow
                     else
                     {
                         ClearToolSelection();
-                        SetStatus("所选对象在当前条件下没有可作图的结果。");
+                        SetStatus(Loc.T("modules.geometry.toolInteraction.noResult"));
                         return;
                     }
                 }
             }
             else AddOutput(command, result.Kind == GeometryKind.Point);
         }
-        else AddOutput(command, point: tool.Command == "Midpoint");
+        else AddOutput(command, point: tool.Command is "Midpoint" or "ClosestPoint");
 
         ClearToolSelection();
         uint polygonColor = 0;
-        Document.Execute(string.Join(';', definitions), item =>
+        ExecuteInGraphics(string.Join(';', definitions), item =>
         {
             if (item.Label == polygon) polygonColor = item.Color;
             return edges.Contains(item.Label) ? item with { Color = polygonColor, ShowLabel = false } : item;
         });
+        if (polygon is not null) DispatchEvent(polygon, "OnAddPolygonComplete");
     }
 
     private static string FixedAngle(List<string> args, List<ConstructionObject> objects, List<string> definitions)
@@ -489,7 +503,7 @@ public sealed partial class GeometryWorkbenchWindow
         string rotated = ConstructionDocument.NextPointLabel(objects);
         string radians = $"({args[2]})*pi/180";
         definitions.Add($"{rotated}=Rotate({args[0]},{radians},{args[1]})");
-        return Measurement(radians, [args[0], args[1], rotated], "角度");
+        return Measurement(radians, [args[0], args[1], rotated], Loc.T("modules.geometry.toolInteraction.angle"));
     }
 
     private static string Measurement(string expression, IEnumerable<string> sources, string kind)
@@ -497,7 +511,7 @@ public sealed partial class GeometryWorkbenchWindow
 
     private void PickAttachment(ConstructionView.ObjectPick pick)
     {
-        if (pick is null || pick.Output != 0) throw new FormatException("请选择单个可附着的对象。");
+        if (pick is null || pick.Output != 0) throw new FormatException(Loc.T("modules.geometry.toolInteraction.selectSingleAttachable"));
         if (_toolSelections.Count > 0)
         {
             Document.AttachPoint(Evaluation, _toolSelections[0].Object.Label, pick.Label, pick.Inside);
@@ -507,13 +521,13 @@ public sealed partial class GeometryWorkbenchWindow
 
         var item = Document.State.Objects.FirstOrDefault(candidate => candidate.Label == pick.Label);
         if (item is null || item.Fixed || pick.Value.Kind != GeometryKind.Point)
-            throw new FormatException("请选择可移动的自由点或附着点。");
+            throw new FormatException(Loc.T("modules.geometry.toolInteraction.selectMovableFreeOrAttached"));
         if (ConstructionDocument.AttachedPath(item, pick.Value) is not null)
         {
             Document.DetachPoint(Evaluation, pick.Label);
             return;
         }
-        if (!ConstructionDocument.IsFreePoint(item)) throw new FormatException("请选择可移动的自由点。");
+        if (!ConstructionDocument.IsFreePoint(item)) throw new FormatException(Loc.T("modules.geometry.toolInteraction.selectMovableFreePoint"));
         _toolSelections.Add(new(pick, pick.Value.Origin, Point));
         RefreshToolBanner();
     }

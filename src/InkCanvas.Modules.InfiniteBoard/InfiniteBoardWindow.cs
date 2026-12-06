@@ -2,6 +2,7 @@ using System.Numerics;
 using InkCanvas.Controls.Controls;
 using InkCanvas.Controls.Lifecycle;
 using InkCanvas.Core.Ink;
+using InkCanvas.Core.Localization;
 using InkCanvas.Core.Settings;
 using InkCanvas.Features.Board;
 using InkCanvas.Host.Contracts;
@@ -48,7 +49,7 @@ internal sealed partial class InfiniteBoardWindow : Window, IInfiniteBoardWorksp
         _root.Children.Add(_navigation);
         var viewport = new Grid { Children = { _surface, CreateViewControls(), _notice } };
         ConfigureNavigation(viewport);
-        AutomationProperties.SetName(_surface, "无边画布");
+        AutomationProperties.SetName(_surface, Loc.T("modules.infinite.module.name"));
         _surface.InputBegan += () => InputBegan?.Invoke();
         _surface.DrawBackground += DrawPaper;
         _surface.PointerWheelChanged += Wheel;
@@ -230,12 +231,12 @@ internal sealed partial class InfiniteBoardWindow : Window, IInfiniteBoardWorksp
 
     private void UpdateTitle()
     {
-        string name = _path is null ? "未命名" : Path.GetFileNameWithoutExtension(_path);
-        Title = $"{name}{(_revision != _savedRevision ? " *" : "")} · 无边画布";
+        string name = _path is null ? Loc.T("modules.infinite.window.untitled") : Path.GetFileNameWithoutExtension(_path);
+        Title = Loc.T("modules.infinite.window.titleFormat", name + (_revision != _savedRevision ? " *" : ""));
         if (Content is WindowFrame frame)
         {
             frame.Header.Title = name;
-            frame.Header.Subtitle = _revision == _savedRevision ? "无边画布" : "无边画布 · 未保存";
+            frame.Header.Subtitle = _revision == _savedRevision ? Loc.T("modules.infinite.module.name") : Loc.T("modules.infinite.window.unsaved");
             ToolTipService.SetToolTip(frame.Header, _path);
         }
     }
@@ -278,9 +279,9 @@ internal sealed partial class InfiniteBoardWindow : Window, IInfiniteBoardWorksp
         {
             if (path is null)
             {
-                var picker = new FileSavePicker { SuggestedFileName = _path is null ? "未命名" : Path.GetFileNameWithoutExtension(_path) };
-                picker.FileTypeChoices.Add("无边画布", new List<string> { Extension });
-                picker.FileTypeChoices.Add("Ink Canvas 白板", new List<string> { ".icink" });
+                var picker = new FileSavePicker { SuggestedFileName = _path is null ? Loc.T("modules.infinite.window.untitled") : Path.GetFileNameWithoutExtension(_path) };
+                picker.FileTypeChoices.Add(Loc.T("modules.infinite.module.name"), new List<string> { Extension });
+                picker.FileTypeChoices.Add(Loc.T("modules.infinite.window.boardFileType"), new List<string> { ".icink" });
                 InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
                 path = (await picker.PickSaveFileAsync())?.Path;
             }
@@ -294,7 +295,7 @@ internal sealed partial class InfiniteBoardWindow : Window, IInfiniteBoardWorksp
             return true;
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { return false; }
-        catch (Exception ex) { Error("保存失败", ex); return false; }
+        catch (Exception ex) { Error(Loc.T("modules.infinite.window.saveFailed"), ex); return false; }
         finally { SetBusy(false); }
     }
 
@@ -330,7 +331,7 @@ internal sealed partial class InfiniteBoardWindow : Window, IInfiniteBoardWorksp
             if (importing) MarkChanged();
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
-        catch (Exception ex) { Error("打开画布失败", ex); }
+        catch (Exception ex) { Error(Loc.T("modules.infinite.window.openFailed"), ex); }
         finally { next?.Current.Dispose(); SetBusy(false); _switching = false; }
     }
 
@@ -346,7 +347,7 @@ internal sealed partial class InfiniteBoardWindow : Window, IInfiniteBoardWorksp
             _board.AddImage(image);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
-        catch (Exception ex) { Error("插入图片失败", ex); }
+        catch (Exception ex) { Error(Loc.T("modules.infinite.window.insertImageFailed"), ex); }
         finally { SetBusy(false); }
     }
 
@@ -354,8 +355,8 @@ internal sealed partial class InfiniteBoardWindow : Window, IInfiniteBoardWorksp
     {
         if (_revision == _savedRevision) return true;
         Activate();
-        var dialog = new ContentDialog { Title = "保存无边画布？", Content = "当前画布有未保存的更改。",
-            PrimaryButtonText = "保存", SecondaryButtonText = "不保存", CloseButtonText = "取消",
+        var dialog = new ContentDialog { Title = Loc.T("modules.infinite.window.savePrompt"), Content = Loc.T("modules.infinite.window.unsavedMessage"),
+            PrimaryButtonText = Loc.T("modules.infinite.command.save"), SecondaryButtonText = Loc.T("modules.infinite.window.dontSave"), CloseButtonText = Loc.T("modules.infinite.objects.cancel"),
             DefaultButton = ContentDialogButton.Primary, XamlRoot = _root.XamlRoot };
         var result = await dialog.ShowAsync();
         return !_closed && (result == ContentDialogResult.Secondary || result == ContentDialogResult.Primary && await SaveAsync());
@@ -372,7 +373,7 @@ internal sealed partial class InfiniteBoardWindow : Window, IInfiniteBoardWorksp
             ForceClose();
             return true;
         }
-        catch (Exception ex) { Error("关闭失败", ex); return false; }
+        catch (Exception ex) { Error(Loc.T("modules.infinite.window.closeFailed"), ex); return false; }
         finally { _switching = false; }
     }
 

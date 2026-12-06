@@ -1,4 +1,5 @@
 using InkCanvas.Controls.Controls;
+using InkCanvas.Core.Localization;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -14,8 +15,8 @@ public sealed class FormulaKeyboard : UserControl
     private const int Letters = 2;
     private const int KeyHeight = 46;
     private const int Gap = 5;
-    private static readonly string[] TabLabels = ["123", "f(x)", "ABC", "αβγ", "结构", "代数", "几何"];
-    private static readonly string[] TabNames = ["数字与运算", "常用函数", "英文字母", "希腊字母与符号", "公式结构", "代数命令", "几何命令"];
+    private static string[] TabLabels => ["123", "f(x)", "ABC", "αβγ", Loc.T("modules.geometry.formulaKeyboard.categoryStructure"), Loc.T("modules.geometry.formulaKeyboard.categoryAlgebra"), Loc.T("modules.geometry.formulaKeyboard.categoryGeometry")];
+    private static string[] TabNames => [Loc.T("modules.geometry.formulaKeyboard.categoryNumbers"), Loc.T("modules.geometry.formulaKeyboard.categoryFunctions"), Loc.T("modules.geometry.formulaKeyboard.categoryLatin"), Loc.T("modules.geometry.formulaKeyboard.categoryGreek"), Loc.T("modules.geometry.formulaKeyboard.categoryFormulaStructure"), Loc.T("modules.geometry.formulaKeyboard.categoryAlgebraCommands"), Loc.T("modules.geometry.formulaKeyboard.categoryGeometryCommands")];
     private static readonly string[][] NumberPad =
     [
         ["7", "8", "9", "÷"], ["4", "5", "6", "×"], ["1", "2", "3", "−"], ["0", ".", "=", "+"],
@@ -71,7 +72,7 @@ public sealed class FormulaKeyboard : UserControl
     {
         HorizontalAlignment = HorizontalAlignment.Stretch;
         MaxWidth = 880;
-        AutomationProperties.SetName(this, "公式键盘");
+        AutomationProperties.SetName(this, Loc.T("modules.geometry.formulaKeyboard.keyboardName"));
 
         var layout = new Grid { RowSpacing = 6 };
         layout.RowDefinitions.Add(new() { Height = GridLength.Auto });
@@ -112,7 +113,7 @@ public sealed class FormulaKeyboard : UserControl
     private SegmentedSelector CreateTabs(int columns)
     {
         var tabs = new SegmentedSelector(TabNames, columns);
-        AutomationProperties.SetName(tabs, "公式键盘分类");
+        AutomationProperties.SetName(tabs, Loc.T("modules.geometry.formulaKeyboard.categoryName"));
         for (int i = 0; i < TabLabels.Length; i++)
         {
             tabs.SetOptionContent(i, new TextBlock { Text = TabLabels[i], FontSize = 14 }, 44);
@@ -267,23 +268,33 @@ public sealed class FormulaKeyboard : UserControl
         Application.Current?.Resources.TryGetValue(key, out var value) == true ? value as Style : null;
 
     private static void NameKey(ButtonBase button, string key) =>
-        AutomationProperties.SetName(button, "公式键 " + (key == " " ? "空格" : key));
+        AutomationProperties.SetName(button, Loc.T("modules.geometry.formulaKeyboard.keyName", KeyLabel(key)));
+
+    private static string KeyLabel(string key) => key switch
+    {
+        "分数" => Loc.T("modules.geometry.formulaKeyboard.keyFraction"), "平方根" => Loc.T("modules.geometry.formulaKeyboard.keySquareRoot"),
+        "上标" => Loc.T("modules.geometry.formulaKeyboard.keySuperscript"), "下标" => Loc.T("modules.geometry.formulaKeyboard.keySubscript"),
+        "绝对值" => Loc.T("modules.geometry.formulaKeyboard.keyAbsolute"), "括号" => Loc.T("modules.geometry.formulaKeyboard.keyParentheses"),
+        "倒数" => Loc.T("modules.geometry.formulaKeyboard.keyReciprocal"), "矩阵" => Loc.T("modules.geometry.formulaKeyboard.keyMatrix"),
+        "分段" => Loc.T("modules.geometry.formulaKeyboard.keyPiecewise"), ConfirmKey => Loc.T("modules.geometry.formulaKeyboard.keyConfirm"),
+        " " => Loc.T("modules.geometry.formulaKeyboard.keySpace"), _ => key,
+    };
 
     private object KeyContent(string key)
     {
         string label = key switch
         {
             "平方根" => "√x", "上标" => "xⁿ", "下标" => "xₙ", "绝对值" => "|x|", "括号" => "(x)",
-            "倒数" => "1/x", "分段" => "分段", "矩阵" => "矩阵", ConfirmKey => "确定 ↵", " " => "空格",
-            "Simplify()" => "化简", "Expand()" => "展开", "Factor()" => "因式", "Numeric()" => "近似",
-            "Solve()" => "求解", "Substitute()" => "代入", "Derivative()" => "d/dx", "Integral()" => "∫",
+            "倒数" => "1/x", "分段" => Loc.T("modules.geometry.formulaKeyboard.keyPiecewise"), "矩阵" => Loc.T("modules.geometry.formulaKeyboard.keyMatrix"), ConfirmKey => Loc.T("modules.geometry.formulaKeyboard.keyConfirm"), " " => Loc.T("modules.geometry.formulaKeyboard.keySpace"),
+            "Simplify()" => Loc.T("modules.geometry.formulaKeyboard.commandSimplify"), "Expand()" => Loc.T("modules.geometry.formulaKeyboard.commandExpand"), "Factor()" => Loc.T("modules.geometry.formulaKeyboard.commandFactor"), "Numeric()" => Loc.T("modules.geometry.formulaKeyboard.commandApproximate"),
+            "Solve()" => Loc.T("modules.geometry.formulaKeyboard.commandSolve"), "Substitute()" => Loc.T("modules.geometry.formulaKeyboard.commandSubstitute"), "Derivative()" => "d/dx", "Integral()" => "∫",
             "Limit()" => "lim", "Determinant()" => "det", "Inverse()" => "A⁻¹", "Transpose()" => "Aᵀ",
-            "Rank()" => "rank", "Real()" => "Re", "Imaginary()" => "Im", "Point()" => "点", "Line()" => "直线",
-            "Segment()" => "线段", "Circle()" => "圆", "Polygon()" => "多边形", "Intersect()" => "交点", "Midpoint()" => "中点",
-            "Vector()" => "向量", "Parallel()" => "平行线", "Perpendicular()" => "垂线", "Rotate()" => "旋转",
-            "Translate()" => "平移", "Reflect()" => "对称", "Dilate()" => "缩放", "Distance()" => "距离", "Area()" => "面积",
-            "Curve()" => "曲线", "Surface()" => "曲面", "Plane()" => "平面", "Sphere()" => "球", "Prism()" => "棱柱",
-            "Pyramid()" => "棱锥", "Net()" => "展开图", "Revolve()" => "旋转体", _ => key,
+            "Rank()" => "rank", "Real()" => "Re", "Imaginary()" => "Im", "Point()" => Loc.T("modules.geometry.formulaKeyboard.commandPoint"), "Line()" => Loc.T("modules.geometry.formulaKeyboard.commandLine"),
+            "Segment()" => Loc.T("modules.geometry.formulaKeyboard.commandSegment"), "Circle()" => Loc.T("modules.geometry.formulaKeyboard.commandCircle"), "Polygon()" => Loc.T("modules.geometry.formulaKeyboard.commandPolygon"), "Intersect()" => Loc.T("modules.geometry.formulaKeyboard.commandIntersection"), "Midpoint()" => Loc.T("modules.geometry.formulaKeyboard.commandMidpoint"),
+            "Vector()" => Loc.T("modules.geometry.formulaKeyboard.commandVector"), "Parallel()" => Loc.T("modules.geometry.formulaKeyboard.commandParallel"), "Perpendicular()" => Loc.T("modules.geometry.formulaKeyboard.commandPerpendicular"), "Rotate()" => Loc.T("modules.geometry.formulaKeyboard.commandRotate"),
+            "Translate()" => Loc.T("modules.geometry.formulaKeyboard.commandTranslate"), "Reflect()" => Loc.T("modules.geometry.formulaKeyboard.commandReflect"), "Dilate()" => Loc.T("modules.geometry.formulaKeyboard.commandScale"), "Distance()" => Loc.T("modules.geometry.formulaKeyboard.commandDistance"), "Area()" => Loc.T("modules.geometry.formulaKeyboard.commandArea"),
+            "Curve()" => Loc.T("modules.geometry.formulaKeyboard.commandCurve"), "Surface()" => Loc.T("modules.geometry.formulaKeyboard.commandSurface"), "Plane()" => Loc.T("modules.geometry.formulaKeyboard.commandPlane"), "Sphere()" => Loc.T("modules.geometry.formulaKeyboard.commandSphere"), "Prism()" => Loc.T("modules.geometry.formulaKeyboard.commandPrism"),
+            "Pyramid()" => Loc.T("modules.geometry.formulaKeyboard.commandPyramid"), "Net()" => Loc.T("modules.geometry.formulaKeyboard.commandNet"), "Revolve()" => Loc.T("modules.geometry.formulaKeyboard.commandSolidOfRevolution"), _ => key,
         };
         if (key != "分数") return label;
         var fraction = new Grid { Width = 22, RowSpacing = 1, IsHitTestVisible = false };
@@ -303,8 +314,8 @@ public sealed class FormulaKeyboard : UserControl
 
     private static string Tip(string key) => key switch
     {
-        "分数" => "插入分数", "平方根" => "插入平方根", "上标" => "插入上标", "下标" => "插入下标",
-        "⌫" => "退格，按住连续删除", "⇥" => "下一个公式占位符", "←" => "光标左移，按住连续移动",
-        "→" => "光标右移，按住连续移动", "⇧" => "下一个字母切换为大写", ConfirmKey => "确认当前公式", " " => "空格", _ => key,
+        "分数" => Loc.T("modules.geometry.formulaKeyboard.tooltipFraction"), "平方根" => Loc.T("modules.geometry.formulaKeyboard.tooltipSquareRoot"), "上标" => Loc.T("modules.geometry.formulaKeyboard.tooltipSuperscript"), "下标" => Loc.T("modules.geometry.formulaKeyboard.tooltipSubscript"),
+        "⌫" => Loc.T("modules.geometry.formulaKeyboard.tooltipBackspace"), "⇥" => Loc.T("modules.geometry.formulaKeyboard.tooltipNextPlaceholder"), "←" => Loc.T("modules.geometry.formulaKeyboard.tooltipMoveLeft"),
+        "→" => Loc.T("modules.geometry.formulaKeyboard.tooltipMoveRight"), "⇧" => Loc.T("modules.geometry.formulaKeyboard.tooltipUppercase"), ConfirmKey => Loc.T("modules.geometry.formulaKeyboard.tooltipConfirm"), " " => Loc.T("modules.geometry.formulaKeyboard.keySpace"), _ => key,
     };
 }

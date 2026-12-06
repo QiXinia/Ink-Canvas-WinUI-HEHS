@@ -1,6 +1,7 @@
 using InkCanvas.Controls.Controls;
 using InkCanvas.Controls.Theming;
 using InkCanvas.Core.Ink;
+using InkCanvas.Core.Localization;
 using InkCanvas.Extensibility;
 using InkCanvas.Host.Contracts;
 using InkCanvas.Ink;
@@ -35,9 +36,9 @@ public sealed class InkLayersModule : IApplicationModule, ISelectionPaletteExten
             HoverBackground = PopupBrushes.FloatBarButtonHover(theme),
             PressedBackground = PopupBrushes.FloatBarButtonPressed(theme),
         };
-        AutomationProperties.SetName(layers, "当前书写图层");
-        AutomationProperties.SetName(create, "新建图层");
-        ToolTipService.SetToolTip(create, "新建透明图层");
+        AutomationProperties.SetName(layers, Loc.T("modules.other.inkLayers.layer.current"));
+        AutomationProperties.SetName(create, Loc.T("modules.other.inkLayers.layer.new"));
+        ToolTipService.SetToolTip(create, Loc.T("modules.other.inkLayers.layer.newTransparent"));
         var row = new Grid { ColumnSpacing = 8 };
         row.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
         row.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
@@ -71,7 +72,7 @@ public sealed class InkLayersModule : IApplicationModule, ISelectionPaletteExten
                 {
                     count = nextCount;
                     layers.ItemsSource = Enumerable.Range(0, count)
-                        .Select(index => index == 0 ? "图层 1 · 底层" : $"书写图层 {index + 1}").Reverse().ToArray();
+                        .Select(index => index == 0 ? Loc.T("modules.other.inkLayers.layer.base") : Loc.T("modules.other.inkLayers.layer.name", index + 1)).Reverse().ToArray();
                 }
                 layers.SelectedIndex = bound is null ? -1 : count - 1 - bound.ActiveInkLayer;
                 layers.IsEnabled = bound is not null && _host.CaptureTarget().CanEdit && bound.Playback is null;

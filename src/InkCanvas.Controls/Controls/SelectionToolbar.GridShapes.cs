@@ -1,3 +1,4 @@
+using InkCanvas.Core.Localization;
 using InkCanvas.Core.Shapes;
 using InkCanvas.Ink;
 using Microsoft.UI.Xaml;
@@ -26,12 +27,12 @@ public sealed partial class SelectionToolbar
         if (controller.SelectedGridShape is not { } grid) return;
         string title = grid.Definition.Kind switch
         {
-            ShapeKind.SquareGrid => "网格设置",
-            ShapeKind.RuledLines => "横线设置",
-            ShapeKind.TableGrid => "表格设置",
-            _ => "极坐标格设置",
+            ShapeKind.SquareGrid => Loc.T("controls.selectionToolbar.gridSettings"),
+            ShapeKind.RuledLines => Loc.T("controls.selectionToolbar.ruledLineSettings"),
+            ShapeKind.TableGrid => Loc.T("controls.selectionToolbar.tableSettings"),
+            _ => Loc.T("controls.selectionToolbar.polarGridSettings"),
         };
-        ToggleSection(title, () => BuildGridOptions(controller, grid.Id, grid.Definition));
+        ToggleSection("grid", title, () => BuildGridOptions(controller, grid.Id, grid.Definition));
     }
 
     private UIElement BuildGridOptions(InkController controller, Guid id, ShapeDefinition definition)
@@ -47,15 +48,15 @@ public sealed partial class SelectionToolbar
         switch (definition.Kind)
         {
             case ShapeKind.TableGrid:
-                AddSlider("行数", 1, GridShapeOptions.MaximumTableDivisions, value => value.Rows, (value, rows) => value with { Rows = rows });
-                AddSlider("列数", 1, GridShapeOptions.MaximumTableDivisions, value => value.Columns, (value, columns) => value with { Columns = columns });
+                AddSlider(Loc.T("controls.selectionToolbar.rows"), 1, GridShapeOptions.MaximumTableDivisions, value => value.Rows, (value, rows) => value with { Rows = rows });
+                AddSlider(Loc.T("controls.selectionToolbar.columns"), 1, GridShapeOptions.MaximumTableDivisions, value => value.Columns, (value, columns) => value with { Columns = columns });
                 break;
             case ShapeKind.PolarGrid:
-                AddSlider("同心圆数", 1, GridShapeOptions.MaximumRings, value => value.Rings, (value, rings) => value with { Rings = rings });
-                AddSlider("角向分区数", 2, GridShapeOptions.MaximumSectors, value => value.Sectors, (value, sectors) => value with { Sectors = sectors });
+                AddSlider(Loc.T("controls.selectionToolbar.rings"), 1, GridShapeOptions.MaximumRings, value => value.Rings, (value, rings) => value with { Rings = rings });
+                AddSlider(Loc.T("controls.selectionToolbar.sectors"), 2, GridShapeOptions.MaximumSectors, value => value.Sectors, (value, sectors) => value with { Sectors = sectors });
                 break;
             default:
-                AddSlider(definition.Kind == ShapeKind.SquareGrid ? "网格宽度" : "横线间距",
+                AddSlider(definition.Kind == ShapeKind.SquareGrid ? Loc.T("controls.selectionToolbar.gridWidth") : Loc.T("controls.selectionToolbar.lineSpacing"),
                     GridShapeOptions.MinimumSpacing, GridShapeOptions.MaximumSpacing,
                     value => value.Spacing, (value, spacing) => value with { Spacing = spacing }, " DIP");
                 break;

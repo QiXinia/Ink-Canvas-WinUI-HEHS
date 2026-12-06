@@ -1,5 +1,6 @@
 using InkCanvas.App.Services;
 using InkCanvas.Core.Diagnostics;
+using InkCanvas.Core.Localization;
 using InkCanvas.Platform.System;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
@@ -22,7 +23,7 @@ public sealed class BlackScreenWindow : Window
 
     public BlackScreenWindow()
     {
-        Title = "黑屏";
+        Title = Loc.T("app.window.blackScreen");
 
         var root = new Grid
         {

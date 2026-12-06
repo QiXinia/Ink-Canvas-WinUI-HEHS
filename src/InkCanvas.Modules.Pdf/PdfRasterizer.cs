@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices.WindowsRuntime;
 using System.Numerics;
+using InkCanvas.Core.Localization;
 using InkCanvas.Pdf;
 using Microsoft.Graphics.Canvas;
 using Windows.Storage.Streams;
@@ -33,11 +34,11 @@ internal sealed class PdfRasterizer : IAsyncDisposable
     {
         await using var rasterizer = await OpenAsync(path, null, token).ConfigureAwait(false);
         int count = checked((int)rasterizer._document.PageCount);
-        if ((uint)index >= (uint)count) throw new ArgumentOutOfRangeException(nameof(index), "PDF 页码不存在。");
+        if ((uint)index >= (uint)count) throw new ArgumentOutOfRangeException(nameof(index), Loc.T("modules.pdf.file.pageNotFound"));
         using var page = rasterizer._document.GetPage((uint)index);
         double width = page.Size.Width, height = page.Size.Height;
         if (!double.IsFinite(width) || width <= 0 || !double.IsFinite(height) || height <= 0)
-            throw new InvalidDataException("PDF 页面大小无效。");
+            throw new InvalidDataException(Loc.T("modules.pdf.file.invalidPageSize"));
         double scale = Math.Min(1.5, 768 / Math.Max(width, height));
         var image = await rasterizer._renderer.RenderAsync(page, new Vector4(0, 0, (float)width, (float)height),
             (uint)Math.Max(1, Math.Ceiling(width * scale)), (uint)Math.Max(1, Math.Ceiling(height * scale)), token).ConfigureAwait(false);

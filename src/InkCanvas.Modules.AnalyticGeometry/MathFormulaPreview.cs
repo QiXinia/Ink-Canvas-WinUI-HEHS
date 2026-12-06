@@ -1,5 +1,6 @@
 using System.Xml;
 using System.Xml.Linq;
+using InkCanvas.Core.Localization;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -19,7 +20,7 @@ internal sealed class MathFormulaPreview : UserControl
         MaxHeight = 180;
         HorizontalAlignment = HorizontalAlignment.Stretch;
         IsTabStop = false;
-        AutomationProperties.SetName(this, "MathML 公式预览");
+        AutomationProperties.SetName(this, Loc.T("modules.geometry.formulaPreview.title"));
     }
 
     public void SetMathML(string mathMl)
@@ -35,7 +36,7 @@ internal sealed class MathFormulaPreview : UserControl
         var document = XDocument.Load(reader);
         if (document.Root is null || document.Root.Name.LocalName != "math"
             || document.Root.Name.NamespaceName != MathMlNamespace)
-            throw new FormatException("公式不是有效的 MathML 3.0。");
+            throw new FormatException(Loc.T("modules.geometry.formulaPreview.invalidMathml"));
         var nodes = new NodeCounter();
         var visual = new ScrollViewer
         {
@@ -50,7 +51,7 @@ internal sealed class MathFormulaPreview : UserControl
 
     private FrameworkElement Build(XElement element, int depth, NodeCounter counter)
     {
-        if (++counter.Value > 512 || depth > 48) throw new FormatException("公式结构过于复杂，无法预览。");
+        if (++counter.Value > 512 || depth > 48) throw new FormatException(Loc.T("modules.geometry.formulaPreview.tooComplex"));
         var children = element.Elements().ToArray();
         FrameworkElement Child(int index) => index < children.Length ? Build(children[index], depth + 1, counter) : new TextBlock();
         return element.Name.LocalName switch

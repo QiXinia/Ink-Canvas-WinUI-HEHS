@@ -1,6 +1,7 @@
 using System.Text.Json;
 using InkCanvas.Controls.Controls;
 using InkCanvas.Core.History;
+using InkCanvas.Core.Localization;
 using InkCanvas.Features.Board;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -13,11 +14,11 @@ namespace InkCanvas.Modules.InfiniteBoard;
 internal sealed partial class InfiniteBoardWindow
 {
     private const string PaperKey = "inkcanvas.infinite-board.paper";
-    private static readonly (BoardBackground Value, string Label)[] PaperChoices =
+    private static (BoardBackground Value, string Label)[] PaperChoices =>
     [
-        (BoardBackground.White, "白纸"), (BoardBackground.Grid, "点阵"),
-        (BoardBackground.Lined, "横线"), (BoardBackground.Coordinate, "方格"),
-        (BoardBackground.Cream, "米色"), (BoardBackground.Black, "深色"), (BoardBackground.Green, "绿板"),
+        (BoardBackground.White, Loc.T("modules.infinite.paper.blank")), (BoardBackground.Grid, Loc.T("modules.infinite.paper.dotted")),
+        (BoardBackground.Lined, Loc.T("modules.infinite.paper.lined")), (BoardBackground.Coordinate, Loc.T("modules.infinite.paper.grid")),
+        (BoardBackground.Cream, Loc.T("modules.infinite.paper.cream")), (BoardBackground.Black, Loc.T("modules.infinite.paper.dark")), (BoardBackground.Green, Loc.T("modules.infinite.paper.green")),
     ];
     private CanvasPaper _paper;
     private Color _patternColor;
@@ -41,7 +42,7 @@ internal sealed partial class InfiniteBoardWindow
         var previous = _paper;
         if (next == previous) return false;
         Apply(next);
-        Controller.History.Push(new DelegateAction("更改画布纸张", () => Apply(next), () => Apply(previous)));
+        Controller.History.Push(new DelegateAction(Loc.T("modules.infinite.settings.changePaper"), () => Apply(next), () => Apply(previous)));
         return true;
 
         void Apply(CanvasPaper paper)
@@ -90,7 +91,7 @@ internal sealed partial class InfiniteBoardWindow
         if (!CanChangeCanvas) return;
         var options = _preferences.Options;
         var panel = new StackPanel { Spacing = 8 };
-        AddHeading("当前画布");
+        AddHeading(Loc.T("modules.infinite.settings.currentCanvas"));
         var types = new ComboBox
         {
             ItemsSource = PaperChoices.Select(item => item.Label).ToArray(),
@@ -98,12 +99,12 @@ internal sealed partial class InfiniteBoardWindow
         };
         BoardBackground SelectedPaper() => PaperChoices[Math.Max(0, types.SelectedIndex)].Value;
         var spacing = Numeric(_paper.Spacing, 12, 160);
-        var paperColor = new ColorSetting("背景颜色", _paper.Colors?.Background, DefaultPaperColor(SelectedPaper()));
-        var patternColor = new ColorSetting("网格颜色", _paper.Colors?.Pattern, DefaultPatternColor(WindowsColor(paperColor.EffectiveValue)));
-        AddRow("纸张样式", types, 160);
-        var spacingRow = AddRow("网格间距（DIP）", spacing, 116);
-        AddRow("背景颜色", paperColor.Visual);
-        var patternRow = AddRow("网格颜色", patternColor.Visual);
+        var paperColor = new ColorSetting(Loc.T("modules.infinite.settings.background"), _paper.Colors?.Background, DefaultPaperColor(SelectedPaper()));
+        var patternColor = new ColorSetting(Loc.T("modules.infinite.settings.gridColor"), _paper.Colors?.Pattern, DefaultPatternColor(WindowsColor(paperColor.EffectiveValue)));
+        AddRow(Loc.T("modules.infinite.settings.paperStyle"), types, 160);
+        var spacingRow = AddRow(Loc.T("modules.infinite.settings.gridSpacing"), spacing, 116);
+        AddRow(Loc.T("modules.infinite.settings.background"), paperColor.Visual);
+        var patternRow = AddRow(Loc.T("modules.infinite.settings.gridColor"), patternColor.Visual);
         void UpdateColorDefaults()
         {
             paperColor.SetFallback(DefaultPaperColor(SelectedPaper()));
@@ -115,25 +116,25 @@ internal sealed partial class InfiniteBoardWindow
         types.SelectionChanged += (_, _) => UpdateColorDefaults();
         paperColor.Changed += UpdateColorDefaults;
         UpdateColorDefaults();
-        var saveDefaults = new CheckBox { Content = "将当前纸张设为新建画布的默认值" };
+        var saveDefaults = new CheckBox { Content = Loc.T("modules.infinite.settings.saveDefault") };
         panel.Children.Add(saveDefaults);
 
-        AddHeading("视图与导出");
+        AddHeading(Loc.T("modules.infinite.settings.viewAndExport"));
         var showMinimap = Toggle(options.ShowMinimap);
-        AddRow("启动时显示漫游缩略图", showMinimap);
+        AddRow(Loc.T("modules.infinite.settings.showMinimap"), showMinimap);
         var wheel = Numeric(options.WheelZoomPercent, 5, 60);
-        AddRow("滚轮每档缩放幅度（%）", wheel, 116);
+        AddRow(Loc.T("modules.infinite.settings.wheelZoom"), wheel, 116);
         var pan = Toggle(Gestures.IsEnableTwoFingerTranslate);
         var zoom = Toggle(Gestures.IsEnableTwoFingerZoom);
         var rotation = Toggle(Gestures.IsEnableTwoFingerRotation);
-        AddRow("双指平移", pan);
-        AddRow("双指缩放", zoom);
-        AddRow("双指旋转", rotation);
+        AddRow(Loc.T("modules.infinite.settings.touchPan"), pan);
+        AddRow(Loc.T("modules.infinite.settings.touchZoom"), zoom);
+        AddRow(Loc.T("modules.infinite.settings.touchRotate"), rotation);
         var transparent = Toggle(options.TransparentPng);
-        AddRow("导出 PNG 时使用透明背景", transparent);
+        AddRow(Loc.T("modules.infinite.settings.transparentPng"), transparent);
 
-        var dialog = CreateEditor("画布设置", SettingsScroll(panel));
-        dialog.PrimaryButtonText = "应用";
+        var dialog = CreateEditor(Loc.T("modules.infinite.command.canvasSettings"), SettingsScroll(panel));
+        dialog.PrimaryButtonText = Loc.T("modules.infinite.pens.apply");
         if (!await ShowEditorAsync(dialog)) return;
         var paper = new CanvasPaper(SelectedPaper(), (float)FiniteValue(spacing, _paper.Spacing),
             new(paperColor.Value, patternColor.Value)).Normalize();
@@ -169,7 +170,7 @@ internal sealed partial class InfiniteBoardWindow
         if (options == _preferences.Options) return true;
         try { _preferences.Save(options); return true; }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-        { Error("无法保存无边画布设置", error); return false; }
+        { Error(Loc.T("modules.infinite.settings.saveFailed"), error); return false; }
     }
 
     private int DialogTheme => _root.ActualTheme == ElementTheme.Dark ? 2 : 1;
@@ -227,7 +228,7 @@ internal sealed partial class InfiniteBoardWindow
                     IsAlphaEnabled = false, IsColorSliderVisible = false,
                     IsColorSpectrumVisible = true, Width = 228, MaxHeight = 300,
                 };
-                AutomationProperties.SetName(_picker, label + "取色器");
+                AutomationProperties.SetName(_picker, Loc.T("modules.infinite.settings.colorPickerName", label));
                 _picker.ColorChanged += (_, args) =>
                 {
                     _color = PackedColor(args.NewColor);
@@ -239,8 +240,8 @@ internal sealed partial class InfiniteBoardWindow
             _button.Flyout = flyout;
             if (fallback.HasValue)
             {
-                _automatic = new CheckBox { Content = "自动", IsChecked = !color.HasValue, MinWidth = 0 };
-                AutomationProperties.SetName(_automatic, label + "使用自动颜色");
+                _automatic = new CheckBox { Content = Loc.T("modules.infinite.settings.automatic"), IsChecked = !color.HasValue, MinWidth = 0 };
+                AutomationProperties.SetName(_automatic, Loc.T("modules.infinite.settings.automaticName", label));
                 _automatic.Checked += OnAutomatic;
                 _automatic.Unchecked += OnAutomatic;
                 Visual = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { _automatic, _button } };

@@ -1,6 +1,7 @@
 ﻿using System.ComponentModel;
 using System.Numerics;
 using InkCanvas.Core.Ink;
+using InkCanvas.Core.Localization;
 using InkCanvas.Controls.Controls;
 using InkCanvas.Controls.Lifecycle;
 using InkCanvas.Ink.Rendering;
@@ -20,10 +21,10 @@ public sealed partial class PdfWindow
 {
     private readonly CancellationTokenSource _thumbnailCancellation = new();
     private IReadOnlyList<PdfSearchHit> _hits = Array.Empty<PdfSearchHit>();
-    private readonly TextBlock _searchCount = new() { Text = "输入文字后搜索", VerticalAlignment = VerticalAlignment.Center,
+    private readonly TextBlock _searchCount = new() { Text = Loc.T("modules.pdf.sidebar.searchPlaceholder"), VerticalAlignment = VerticalAlignment.Center,
         TextTrimming = TextTrimming.CharacterEllipsis, MaxLines = 1 };
     private readonly SelectorBar _navigation = new() { Margin = new Thickness(4, 6, 4, 6),
-        Items = { new SelectorBarItem { Text = "页面" }, new SelectorBarItem { Text = "目录" }, new SelectorBarItem { Text = "搜索" } } };
+        Items = { new SelectorBarItem { Text = Loc.T("modules.pdf.sidebar.tabPages") }, new SelectorBarItem { Text = Loc.T("modules.pdf.sidebar.tabOutline") }, new SelectorBarItem { Text = Loc.T("modules.pdf.sidebar.tabSearch") } } };
     private int NavigationIndex
     {
         get => _navigation.Items.IndexOf(_navigation.SelectedItem);
@@ -136,9 +137,9 @@ public sealed partial class PdfWindow
             </DataTemplate>
             """);
         DeferredLayout.Observe(_root, UpdateSidebarLayout);
-        AutomationProperties.SetName(_navigation, "PDF 导航视图");
-        AutomationProperties.SetName(_navigationEmpty, "PDF 导航空状态");
-        AutomationProperties.SetName(_searchCount, "PDF 搜索匹配计数");
+        AutomationProperties.SetName(_navigation, Loc.T("modules.pdf.sidebar.navViewName"));
+        AutomationProperties.SetName(_navigationEmpty, Loc.T("modules.pdf.sidebar.emptyNav"));
+        AutomationProperties.SetName(_searchCount, Loc.T("modules.pdf.sidebar.matchCount"));
         _navigation.SelectionChanged += (_, _) => UpdateSidebarView();
         NavigationIndex = 0;
         UpdateSearchNavigation();
@@ -154,8 +155,8 @@ public sealed partial class PdfWindow
         _bookmarks.Visibility = selected == 1 && _file.Bookmarks.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         _sidebarSearch.Visibility = selected == 2 ? Visibility.Visible : Visibility.Collapsed;
         _searchResults.Visibility = selected == 2 && _hits.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-        _navigationEmpty.Text = selected == 1 ? "此 PDF 没有目录书签" : _searching ? "正在搜索…"
-            : string.IsNullOrWhiteSpace(_search.Text) ? "输入文字后搜索文档" : "没有匹配结果";
+        _navigationEmpty.Text = selected == 1 ? Loc.T("modules.pdf.sidebar.noBookmarks") : _searching ? Loc.T("modules.pdf.sidebar.searching")
+            : string.IsNullOrWhiteSpace(_search.Text) ? Loc.T("modules.pdf.sidebar.typeToSearch") : Loc.T("modules.pdf.sidebar.noMatches");
         _navigationEmpty.Visibility = selected == 1 && _file.Bookmarks.Count == 0 || selected == 2 && _hits.Count == 0
             ? Visibility.Visible : Visibility.Collapsed;
         if (selected == 0) RefreshThumbnails();
@@ -165,8 +166,8 @@ public sealed partial class PdfWindow
     {
         if (_closed) return;
         _previousSearch.IsEnabled = _nextSearch.IsEnabled = !_searching && _hits.Count > 0;
-        _searchCount.Text = _searching ? "搜索中…" : _hits.Count > 0 ? (_searchIndex + 1) + " / " + _hits.Count
-            : string.IsNullOrWhiteSpace(_search.Text) ? "输入关键词" : "无匹配结果 · 扫描件需先识别文字";
+        _searchCount.Text = _searching ? Loc.T("modules.pdf.sidebar.searchingShort") : _hits.Count > 0 ? (_searchIndex + 1) + " / " + _hits.Count
+            : string.IsNullOrWhiteSpace(_search.Text) ? Loc.T("modules.pdf.sidebar.enterKeyword") : Loc.T("modules.pdf.sidebar.noMatchesScanNote");
         UpdateSidebarView();
     }
 

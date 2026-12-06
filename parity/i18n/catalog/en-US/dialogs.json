@@ -131,6 +131,17 @@
   "dialogs.lottery.clearCooldown.title": "Clear cooldown records",
   "dialogs.lottery.clearCooldown.message": "Clear the recent selection memory of the current roster?",
   "dialogs.lottery.clearCooldown.confirm": "Clear",
+  "dialogs.lottery.cooldownTooltipSoft": "Each elapsed half-life halves the recent-selection memory.",
+  "dialogs.lottery.cooldownTooltipDisabled": "Adjustable in soft cooldown mode.",
+  "dialogs.lottery.historySeparator": ", ",
+  "dialogs.lottery.historyMore": " and {0} more",
+  "dialogs.lottery.rosterUpdated": "Roster updated; a new round is ready.",
+  "dialogs.lottery.rosterLoadFailed": "Could not read the roster; the current roster was kept.",
+  "dialogs.lottery.rollingCount": "Picking {0} students",
+  "dialogs.lottery.resultCount": "Picked {0} students",
+  "dialogs.lottery.roundExhausted": "Everyone has been picked this round. Reset the round to continue.",
+  "dialogs.lottery.copied": "Picking results copied.",
+  "dialogs.lottery.clipboardFailed": "The clipboard is temporarily unavailable. Try again.",
 
   "dialogs.countdown.tapTimeToEdit": "Click the time to edit",
   "dialogs.countdown.tapTimeToAdjust": "Click the time to adjust the duration",
@@ -177,6 +188,13 @@
   "dialogs.countdown.pausedEnd": "Timer paused",
   "dialogs.countdown.roundEnded": "This round has ended",
 
+  "dialogs.countdown.mode.countdown": "Countdown",
+  "dialogs.countdown.mode.stopwatch": "Stopwatch",
+  "dialogs.countdown.modeAccessible": "Timer mode",
+  "dialogs.countdown.lapListAccessible": "Stopwatch lap records",
+  "dialogs.countdown.lapSplit": "Split time",
+  "dialogs.countdown.lapElapsed": "Total time",
+
   "dialogs.shell.ppt.resumeMessage": "Last time you stopped at page {0}. Jump there now?{1}",
   "dialogs.shell.ppt.resumeDegraded": " (restored by the old page number; page order may have changed)",
   "dialogs.shell.ppt.hiddenSlides": "This presentation contains hidden slides. Unhide them?",
@@ -200,5 +218,7 @@
   "dialogs.shell.resume.title": "Continue the previous whiteboard",
   "dialogs.shell.resume.description": "Return to page {0}. This resume record is cleared if you do not continue within 8 seconds.",
   "dialogs.shell.resume.confirmMessage": "Restoring will replace the current whiteboard. Save the current content first. Continue?",
+  "dialogs.shell.resume.continue": "Continue",
+  "dialogs.shell.resume.ignore": "Ignore",
   "dialogs.shell.library.openReplaces": "Opening a document will replace the current whiteboard. Continue? Save anything you need to keep first."
 }

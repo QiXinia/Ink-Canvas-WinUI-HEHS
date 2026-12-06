@@ -21,6 +21,7 @@
   "settings.topCard.exit": "Close app",
   "settings.topCard.searchTitle": "Reset settings / Restart app / Close app",
   "settings.notice.restartFailed": "Restart failed: could not start a new app instance.",
+  "settings.notice.restartFailedDetail": "Restart failed: {0}",
 
   "settings.update.notStarted": "Update service not started",
   "settings.update.lastChecked": "Last checked {0}",

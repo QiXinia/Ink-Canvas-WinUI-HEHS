@@ -1,3 +1,4 @@
+using InkCanvas.Core.Localization;
 using InkCanvas.Extensibility;
 using InkCanvas.Host.Contracts;
 using InkCanvas.Modules.AiAssistant.Providers;
@@ -19,21 +20,22 @@ public sealed class AssistantModule : IApplicationModule
             context.GetService<IAiDocumentHost>().DataDirectory);
         context.RegisterCleanup(_service.Dispose);
         context.Export<IAiAssistantService>(_service);
+        context.RegisterCommand(new("open", Loc.T("modules.ai.module.name"), Loc.T("modules.ai.module.description"), "\uEB3D", CommandPlacement.QuickTool, false), () => { _service.Open(); return Task.CompletedTask; });
         context.Export<IAiConnectionSettings>(_service);
         _service.RegisterAgentTools(context);
         _documents = new DocumentAiService(context.GetService<IAiAssistantHost>(), context.GetService<IAiDocumentHost>(), _connections);
         context.RegisterCleanup(_documents.Dispose);
         context.Export<IAiDocumentService>(_documents);
         context.RegisterCleanup(context.GetService<IModuleSettingsRegistry>().Register(new(
-            "inkcanvas.ai-assistant.settings", "AI 助手", "\uEB3D",
-            "AI API 端点 供应商 模型 OpenAI Responses Anthropic Google DeepSeek GLM TokenHub Qwen 火山 StepFun MiMo MiniMax Kimi OpenCode PackyCode gateway",
+            "inkcanvas.ai-assistant.settings", Loc.T("modules.ai.module.name"), "\uEB3D",
+            Loc.T("modules.ai.module.keywords"),
             builder =>
             {
-                builder.AddSection("AI 助手服务与模型");
-                builder.AddView("API 连接与模型", _service.CreateSettingsView, "供应商 API Key 搜索");
-                builder.AddView("助手与工具调用", _service.CreateBehaviorSettingsView, "Agent 上下文 思考 教师 指令");
-                builder.AddSection("AI 存档整理");
-                builder.AddView("AI 存档命名与描述", _documents.CreateSettingsView, "多图 PNG 长页 高清 局部 模型");
+                builder.AddSection(Loc.T("modules.ai.module.settingsTitle"));
+                builder.AddView(Loc.T("modules.ai.module.connectionsTitle"), _service.CreateSettingsView, Loc.T("modules.ai.module.connectionsKeywords"));
+                builder.AddView(Loc.T("modules.ai.module.toolsTitle"), _service.CreateBehaviorSettingsView, Loc.T("modules.ai.module.toolsKeywords"));
+                builder.AddSection(Loc.T("modules.ai.module.archiveTitle"));
+                builder.AddView(Loc.T("modules.ai.module.archiveViewTitle"), _documents.CreateSettingsView, Loc.T("modules.ai.module.archiveKeywords"));
             })).Dispose);
     }
 

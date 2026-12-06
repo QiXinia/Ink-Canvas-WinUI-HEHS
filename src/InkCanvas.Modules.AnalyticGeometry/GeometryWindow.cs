@@ -5,6 +5,7 @@ using InkCanvas.AnalyticGeometry;
 using InkCanvas.AnalyticGeometry.Algebra;
 using InkCanvas.Controls.Controls;
 using InkCanvas.Core.Ink;
+using InkCanvas.Core.Localization;
 using InkCanvas.Core.Selection;
 using InkCanvas.Host.Contracts;
 using Microsoft.UI.Dispatching;
@@ -23,17 +24,17 @@ public sealed class GeometryWindow : Window
     private IReadOnlyList<InkStroke> _editing = Array.Empty<InkStroke>();
     private readonly object _previewOwner = new();
     private readonly Grid _root = new();
-    private readonly ComboBox _kind = new() { MinHeight = 44, HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = new[] { "直角坐标 · 函数或隐式方程", "参数方程 · x(t)、y(t)", "极坐标 · r(t)" } };
-    private readonly TextBox _formula = FormulaBox("公式"), _second = FormulaBox("y(t)");
-    private readonly RichEditBox _formulaMath = MathBox("公式排版"), _secondMath = MathBox("y(t) 排版");
+    private readonly ComboBox _kind = new() { MinHeight = 44, HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = new[] { Loc.T("modules.geometry.plotWindow.coordinateCartesian"), Loc.T("modules.geometry.plotWindow.coordinateParametric"), Loc.T("modules.geometry.plotWindow.coordinatePolar") } };
+    private readonly TextBox _formula = FormulaBox(Loc.T("modules.geometry.plotWindow.formula")), _second = FormulaBox("y(t)");
+    private readonly RichEditBox _formulaMath = MathBox(Loc.T("modules.geometry.plotWindow.formulaLayout")), _secondMath = MathBox(Loc.T("modules.geometry.plotWindow.yOfTLayout"));
     private readonly MathFormulaPreview _formulaFallback = new(), _secondFallback = new();
     private readonly TextBlock _mathStatus = new() { TextWrapping = TextWrapping.Wrap, FontSize = 12, Opacity = .76 };
     private TextBox _focused;
     private readonly Dictionary<string, NumberBox> _numbers = new();
-    private readonly CheckBox _axes = new() { Content = "插入坐标轴", IsChecked = true, MinHeight = 40 };
-    private readonly CheckBox _live = new() { Content = "在画布中实时预览", IsChecked = true, MinHeight = 40 };
+    private readonly CheckBox _axes = new() { Content = Loc.T("modules.geometry.plotWindow.insertAxes"), IsChecked = true, MinHeight = 40 };
+    private readonly CheckBox _live = new() { Content = Loc.T("modules.geometry.plotWindow.livePreview"), IsChecked = true, MinHeight = 40 };
     private readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(16, 8, 16, 12), FontSize = 13 };
-    private readonly Button _insert = new() { Content = "插入形状", MinHeight = 48, MinWidth = 132 };
+    private readonly Button _insert = new() { Content = Loc.T("modules.geometry.plotWindow.insertShape"), MinHeight = 48, MinWidth = 132 };
     private readonly PlotPreview _preview = new();
     private readonly HandwritingInput _handwriting = new();
     private readonly DispatcherQueueTimer _debounce;
@@ -63,7 +64,7 @@ public sealed class GeometryWindow : Window
 
     public GeometryWindow(ICanvasToolsHost host)
     {
-        _host = host; Title = "解析几何 — Ink Canvas";
+        _host = host; Title = Loc.T("modules.geometry.plotWindow.title");
         _mathModeAvailable = EnableMathMode(_formulaMath) & EnableMathMode(_secondMath);
         _root.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
         _root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -72,12 +73,12 @@ public sealed class GeometryWindow : Window
         var header = new Grid { Padding = new Thickness(16, 10, 16, 10), ColumnSpacing = 12 };
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         for (int i = 0; i < 3; i++) header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        header.Children.Add(new TextBlock { Text = "解析几何", FontSize = 26, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
-        var target = new Button { Content = "使用当前画布 / 所选图形", MinHeight = 44 };
-        var create = new Button { Content = "新建图形", MinHeight = 44 };
+        header.Children.Add(new TextBlock { Text = Loc.T("modules.geometry.module.name"), FontSize = 26, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
+        var target = new Button { Content = Loc.T("modules.geometry.plotWindow.useCurrentCanvas"), MinHeight = 44 };
+        var create = new Button { Content = Loc.T("modules.geometry.plotWindow.newShape"), MinHeight = 44 };
         create.Click += (_, _) =>
         {
-            _target.Controller.ClearSelection(); _editing = Array.Empty<InkStroke>(); _insert.Content = "插入形状";
+            _target.Controller.ClearSelection(); _editing = Array.Empty<InkStroke>(); _insert.Content = Loc.T("modules.geometry.plotWindow.insertShape");
             _live.IsChecked = true; QueueCalculation();
         };
         Grid.SetColumn(create, 1); header.Children.Add(create);
@@ -87,8 +88,8 @@ public sealed class GeometryWindow : Window
         Grid.SetRow(body, 1); _root.Children.Add(body);
         var panel = new StackPanel { Spacing = 12, Padding = new Thickness(16, 0, 16, 16) };
         _kind.SelectedIndex = 0; panel.Children.Add(_kind);
-        _formulaMode = new SegmentedSelector(new[] { "线性公式", "公式预览" }) { Height = 40 };
-        AutomationProperties.SetName(_formulaMode, "公式输入模式");
+        _formulaMode = new SegmentedSelector(new[] { Loc.T("modules.geometry.plotWindow.linearFormula"), Loc.T("modules.geometry.plotWindow.formulaPreview") }) { Height = 40 };
+        AutomationProperties.SetName(_formulaMode, Loc.T("modules.geometry.plotWindow.formulaInputMode"));
         panel.Children.Add(_formulaMode);
         panel.Children.Add(_formula); panel.Children.Add(_second);
         panel.Children.Add(_formulaMath); panel.Children.Add(_secondMath);
@@ -98,8 +99,8 @@ public sealed class GeometryWindow : Window
         _formulaMode.SelectedIndex = 1;
         _formulaMode.SelectionChanged += UpdateFormulaInputMode;
         UpdateFormulaInputMode();
-        var inputMode = new SegmentedSelector(new[] { "公式键盘", "手写输入" }) { Height = 44 }; inputMode.SelectedIndex = 0;
-        AutomationProperties.SetName(inputMode, "公式输入方式");
+        var inputMode = new SegmentedSelector(new[] { Loc.T("modules.geometry.plotWindow.formulaKeyboard"), Loc.T("modules.geometry.plotWindow.handwritingInput") }) { Height = 44 }; inputMode.SelectedIndex = 0;
+        AutomationProperties.SetName(inputMode, Loc.T("modules.geometry.plotWindow.formulaInputMethod"));
         panel.Children.Add(inputMode); panel.Children.Add(Keyboard); panel.Children.Add(_handwriting); _handwriting.Visibility = Visibility.Collapsed;
         inputMode.SelectionChanged += () => { Keyboard.Visibility = inputMode.SelectedIndex == 0 ? Visibility.Visible : Visibility.Collapsed; _handwriting.Visibility = inputMode.SelectedIndex == 1 ? Visibility.Visible : Visibility.Collapsed; };
         Keyboard.KeyPressed += HandleKeyboardKey;
@@ -107,10 +108,10 @@ public sealed class GeometryWindow : Window
         panel.Children.Add(BuildExamples());
         var ranges = new Grid { ColumnSpacing = 8, RowSpacing = 6 };
         ranges.ColumnDefinitions.Add(new ColumnDefinition()); ranges.ColumnDefinitions.Add(new ColumnDefinition());
-        AddRange(ranges, "xMin", "x 最小", 0, 0); AddRange(ranges, "xMax", "x 最大", 0, 1);
-        AddRange(ranges, "yMin", "y 最小", 1, 0); AddRange(ranges, "yMax", "y 最大", 1, 1);
-        AddRange(ranges, "tMin", "t 最小", 2, 0); AddRange(ranges, "tMax", "t 最大", 2, 1);
-        panel.Children.Add(new Expander { Header = "坐标范围", Content = ranges, IsExpanded = false, HorizontalAlignment = HorizontalAlignment.Stretch });
+        AddRange(ranges, "xMin", Loc.T("modules.geometry.plotWindow.xMin"), 0, 0); AddRange(ranges, "xMax", Loc.T("modules.geometry.plotWindow.xMax"), 0, 1);
+        AddRange(ranges, "yMin", Loc.T("modules.geometry.plotWindow.yMin"), 1, 0); AddRange(ranges, "yMax", Loc.T("modules.geometry.plotWindow.yMax"), 1, 1);
+        AddRange(ranges, "tMin", Loc.T("modules.geometry.plotWindow.tMin"), 2, 0); AddRange(ranges, "tMax", Loc.T("modules.geometry.plotWindow.tMax"), 2, 1);
+        panel.Children.Add(new Expander { Header = Loc.T("modules.geometry.plotWindow.coordinateRange"), Content = ranges, IsExpanded = false, HorizontalAlignment = HorizontalAlignment.Stretch });
         var parameters = new StackPanel { Spacing = 6 };
         foreach (string name in new[] { "a", "b", "c" })
         {
@@ -125,8 +126,8 @@ public sealed class GeometryWindow : Window
             number.ValueChanged += (_, _) => { if (!sync && double.IsFinite(number.Value)) { sync = true; slider.Value = Math.Clamp(number.Value, -10, 10); sync = false; } };
             parameters.Children.Add(row);
         }
-        panel.Children.Add(new Expander { Header = "参数 a、b、c", Content = parameters, IsExpanded = true, HorizontalAlignment = HorizontalAlignment.Stretch });
-        var width = Number("lineWidth", "线宽"); width.Minimum = .5; width.Maximum = 12; width.SmallChange = .5; _numbers["lineWidth"] = width;
+        panel.Children.Add(new Expander { Header = Loc.T("modules.geometry.plotWindow.parametersABC"), Content = parameters, IsExpanded = true, HorizontalAlignment = HorizontalAlignment.Stretch });
+        var width = Number("lineWidth", Loc.T("modules.geometry.plotWindow.lineWidth")); width.Minimum = .5; width.Maximum = 12; width.SmallChange = .5; _numbers["lineWidth"] = width;
         panel.Children.Add(width); panel.Children.Add(_axes); panel.Children.Add(_live);
         body.Children.Add(new ScrollViewer { Content = panel, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
         var previewFrame = new Border { Child = _preview, Background = new SolidColorBrush(Microsoft.UI.Colors.White), Margin = new Thickness(0, 0, 16, 0), CornerRadius = new CornerRadius(8) };
@@ -213,7 +214,7 @@ public sealed class GeometryWindow : Window
         _secondMath.Visibility = math && _mathModeAvailable && _secondMathMl is not null && (PlotKind)_kind.SelectedIndex == PlotKind.Parametric ? Visibility.Visible : Visibility.Collapsed;
         _formulaFallback.Visibility = math && !_mathModeAvailable && _formulaMathMl is not null ? Visibility.Visible : Visibility.Collapsed;
         _secondFallback.Visibility = math && !_mathModeAvailable && _secondMathMl is not null && (PlotKind)_kind.SelectedIndex == PlotKind.Parametric ? Visibility.Visible : Visibility.Collapsed;
-        _mathStatus.Text = math ? "在输入栏编辑公式，或使用下方公式键盘。" : "线性表达式输入";
+        _mathStatus.Text = math ? Loc.T("modules.geometry.plotWindow.editFormulaHint") : Loc.T("modules.geometry.plotWindow.linearExpressionName");
     }
 
     private void SetMathEditor(RichEditBox editor, string expression, bool second)
@@ -246,7 +247,7 @@ public sealed class GeometryWindow : Window
             if (second) _secondMathMl = null;
             else _formulaMathMl = null;
             UpdateFormulaInputMode();
-            _mathStatus.Text = "公式无法排版：" + exception.GetBaseException().Message;
+            _mathStatus.Text = Loc.T("modules.geometry.plotWindow.layoutFailed") + exception.GetBaseException().Message;
         }
     }
 
@@ -271,7 +272,7 @@ public sealed class GeometryWindow : Window
     private NumberBox Number(string name, string header)
     {
         var box = new NumberBox { Header = header, Minimum = -1e8, Maximum = 1e8, SmallChange = .5, SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Hidden, MinHeight = 42 };
-        AutomationProperties.SetName(box, "解析几何 " + name); box.ValueChanged += (_, _) => QueueCalculation(); return box;
+        AutomationProperties.SetName(box, Loc.T("modules.geometry.plotWindow.titlePrefix") + name); box.ValueChanged += (_, _) => QueueCalculation(); return box;
     }
     private void AddRange(Grid grid, string name, string label, int row, int column)
     {
@@ -283,10 +284,10 @@ public sealed class GeometryWindow : Window
         var panel = new Grid { ColumnSpacing = 5, RowSpacing = 5 };
         for (int i = 0; i < 3; i++) panel.ColumnDefinitions.Add(new ColumnDefinition());
         for (int i = 0; i < 2; i++) panel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        var examples = new[] { ("抛物线", new PlotDefinition()), ("圆", new PlotDefinition { Formula = "x^2+y^2=a^2", A = 5 }),
-            ("双曲线", new PlotDefinition { Formula = "x^2/9-y^2/4=1" }), ("正弦", new PlotDefinition { Formula = "y=a*sin(x)+b", A = 3 }),
-            ("椭圆", new PlotDefinition { Kind = PlotKind.Parametric, Formula = "a*cos(t)", SecondFormula = "b*sin(t)", A = 5, B = 3 }),
-            ("玫瑰线", new PlotDefinition { Kind = PlotKind.Polar, Formula = "a*cos(b*t)", A = 5, B = 3 }) };
+        var examples = new[] { (Loc.T("modules.geometry.plotWindow.presetParabola"), new PlotDefinition()), (Loc.T("modules.geometry.plotWindow.presetCircle"), new PlotDefinition { Formula = "x^2+y^2=a^2", A = 5 }),
+            (Loc.T("modules.geometry.plotWindow.presetHyperbola"), new PlotDefinition { Formula = "x^2/9-y^2/4=1" }), (Loc.T("modules.geometry.plotWindow.presetSine"), new PlotDefinition { Formula = "y=a*sin(x)+b", A = 3 }),
+            (Loc.T("modules.geometry.plotWindow.presetEllipse"), new PlotDefinition { Kind = PlotKind.Parametric, Formula = "a*cos(t)", SecondFormula = "b*sin(t)", A = 5, B = 3 }),
+            (Loc.T("modules.geometry.plotWindow.presetRose"), new PlotDefinition { Kind = PlotKind.Polar, Formula = "a*cos(b*t)", A = 5, B = 3 }) };
         for (int i = 0; i < examples.Length; i++)
         {
             var example = examples[i]; var button = new Button { Content = example.Item1, MinHeight = 40, MinWidth = 0, Padding = new Thickness(3), HorizontalAlignment = HorizontalAlignment.Stretch };
@@ -306,10 +307,10 @@ public sealed class GeometryWindow : Window
         if (_editing.Count > 0)
         {
             try { definition = JsonSerializer.Deserialize<PlotDefinition>(source.Definition, PlotShapes.JsonOptions) ?? new(); definition.Validate(); }
-            catch (Exception ex) when (ex is JsonException or FormatException) { _editing = Array.Empty<InkStroke>(); SetStatus("所选图形的公式数据无法读取，可插入新图形。"); }
+            catch (Exception ex) when (ex is JsonException or FormatException) { _editing = Array.Empty<InkStroke>(); SetStatus(Loc.T("modules.geometry.plotWindow.shapeDataUnreadable")); }
         }
         _numbers["lineWidth"].Value = _editing.Count > 0 ? Math.Clamp(_editing[0].Attributes.BaseWidth, .5, 12) : 2.5;
-        _insert.Content = _editing.Count > 0 ? "更新所选形状" : "插入形状";
+        _insert.Content = _editing.Count > 0 ? Loc.T("modules.geometry.plotWindow.updateSelectedShape") : Loc.T("modules.geometry.plotWindow.insertShape");
         SetDefinition(definition);
     }
     public void SetDefinition(PlotDefinition definition)
@@ -321,7 +322,7 @@ public sealed class GeometryWindow : Window
             SetMathEditor(_formulaMath, _formula.Text, false);
             SetMathEditor(_secondMath, _second.Text, true);
             _focused = _formula;
-            _formula.Header = definition.Kind == PlotKind.Parametric ? "x(t)" : definition.Kind == PlotKind.Polar ? "r(t) · 弧度" : "公式";
+            _formula.Header = definition.Kind == PlotKind.Parametric ? "x(t)" : definition.Kind == PlotKind.Polar ? Loc.T("modules.geometry.plotWindow.rOfTRadians") : Loc.T("modules.geometry.plotWindow.formula");
             _numbers["xMin"].Value = definition.XMin; _numbers["xMax"].Value = definition.XMax; _numbers["yMin"].Value = definition.YMin; _numbers["yMax"].Value = definition.YMax;
             _numbers["tMin"].Value = definition.TMin; _numbers["tMax"].Value = definition.TMax; _numbers["a"].Value = definition.A; _numbers["b"].Value = definition.B; _numbers["c"].Value = definition.C;
             _numbers["tMin"].Visibility = _numbers["tMax"].Visibility = definition.Kind == PlotKind.Cartesian ? Visibility.Collapsed : Visibility.Visible;
@@ -371,7 +372,7 @@ public sealed class GeometryWindow : Window
             var definition = ReadDefinition(); definition.Validate();
             string key = definition.Kind + "\n" + definition.Formula + "\n" + definition.SecondFormula;
             var cached = _compiledKey == key ? _compiled : null;
-            var watch = Stopwatch.StartNew(); SetStatus("正在计算…");
+            var watch = Stopwatch.StartNew(); SetStatus(Loc.T("modules.geometry.plotWindow.calculating"));
             var result = await Task.Run(() =>
             {
                 var compiled = cached ?? CompiledPlot.Compile(definition);
@@ -383,9 +384,9 @@ public sealed class GeometryWindow : Window
             CompletedGeneration = generation; LastCalculationMilliseconds = watch.ElapsedMilliseconds;
             _preview.SetPlot(_mesh, definition); UpdateCanvasPreview();
             _insert.IsEnabled = CanInsert();
-            SetStatus(_mesh.Limited ? "已达到采样上限，可缩小坐标范围提高精度。" : _mesh.Paths.Count == 0 ? "当前范围内没有可绘制曲线。" : "已生成 " + _mesh.Paths.Sum(path => path.Length) + " 个顶点 · " + LastCalculationMilliseconds + " ms");
-            if (!_host.IsCurrent(_target)) SetStatus("画布页面已切换，点击“使用当前画布 / 所选图形”可重新选择目标。");
-            else if (!_target.CanEdit) SetStatus("当前文档只允许查看，请选择可编辑画布。");
+            SetStatus(_mesh.Limited ? Loc.T("modules.geometry.plotWindow.samplingLimit") : _mesh.Paths.Count == 0 ? Loc.T("modules.geometry.plotWindow.noDrawableCurve") : Loc.T("modules.geometry.plotWindow.generatedVertices", _mesh.Paths.Sum(path => path.Length)) + LastCalculationMilliseconds + " ms");
+            if (!_host.IsCurrent(_target)) SetStatus(Loc.T("modules.geometry.plotWindow.canvasChanged"));
+            else if (!_target.CanEdit) SetStatus(Loc.T("modules.geometry.plotWindow.readOnlyDocument"));
         }
         catch (OperationCanceledException) { }
         catch (Exception ex)
@@ -402,7 +403,7 @@ public sealed class GeometryWindow : Window
     private Matrix3x2 Placement()
     {
         if (_editing.Count > 0) return _editing[0].ObjectFrame.Transform;
-        if (!Matrix3x2.Invert(_target.Controller.ViewTransform, out var inverse)) throw new InvalidOperationException("当前画布缩放无效。");
+        if (!Matrix3x2.Invert(_target.Controller.ViewTransform, out var inverse)) throw new InvalidOperationException(Loc.T("modules.geometry.plotWindow.invalidCanvasScale"));
         var center = _target.Controller.ViewCenter;
         float scale = Math.Min(1, Math.Min(center.X * 1.5f / (float)PlotSampler.Width, center.Y * 1.4f / (float)PlotSampler.Height));
         return Matrix3x2.CreateScale(Math.Max(.1f, scale)) * Matrix3x2.CreateTranslation(center.X - (float)PlotSampler.Width * scale / 2, center.Y - (float)PlotSampler.Height * scale / 2) * inverse;
@@ -432,11 +433,11 @@ public sealed class GeometryWindow : Window
         try
         {
             var strokes = PlotShapes.Create(_mesh, _definition, Attributes(), Placement(), _editing.FirstOrDefault()?.ShapeSource?.GroupId);
-            if (!_host.CommitShape(_target, strokes, _editing)) { SetStatus("目标画布或图形已变化，请重新选择目标后插入。"); return false; }
-            _editing = strokes; _insert.Content = "更新所选形状";
+            if (!_host.CommitShape(_target, strokes, _editing)) { SetStatus(Loc.T("modules.geometry.plotWindow.targetChanged")); return false; }
+            _editing = strokes; _insert.Content = Loc.T("modules.geometry.plotWindow.updateSelectedShape");
             _lastFrame = _editing[0].ObjectFrame; _lastView = _target.Controller.ViewTransform;
             _target.Controller.ClearExtensionPreview(_previewOwner);
-            SetStatus("已插入可编辑形状 · 支持选择、旋转、克隆和撤销"); return true;
+            SetStatus(Loc.T("modules.geometry.plotWindow.insertedEditableShape")); return true;
         }
         catch (Exception ex) { SetStatus(ex.GetBaseException().Message); return false; }
     }
@@ -444,7 +445,7 @@ public sealed class GeometryWindow : Window
     {
         if (_closed || _host.IsCurrent(_target)) return;
         _target.Controller.ClearExtensionPreview(_previewOwner); _insert.IsEnabled = false;
-        SetStatus("画布页面已切换，点击“使用当前画布 / 所选图形”可重新选择目标。");
+        SetStatus(Loc.T("modules.geometry.plotWindow.canvasChanged"));
     }
     private void OnCanvasInvalidated()
     {

@@ -1057,5 +1057,6 @@
   "modules.geometry.plotDefinition.invalidFormula": "请输入公式，每个公式最多 2048 个字符。",
   "modules.geometry.plotDefinition.mathmlTooLong": "MathML 公式超过允许长度。",
   "modules.geometry.plotDefinition.outOfRange": "坐标和参数必须是绝对值不超过 10⁸ 的有限数值。",
-  "modules.geometry.plotDefinition.maxLessThanMin": "每个范围的最大值必须大于最小值。"
+  "modules.geometry.plotDefinition.maxLessThanMin": "每个范围的最大值必须大于最小值。",
+  "modules.geometry.probabilityView.distributionName": "概率分布"
 }

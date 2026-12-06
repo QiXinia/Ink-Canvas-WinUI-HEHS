@@ -1,5 +1,6 @@
 using InkCanvas.App.Services;
 using InkCanvas.Controls.Controls;
+using InkCanvas.Core.Localization;
 using InkCanvas.Features.Ppt;
 using InkCanvas.Platform.System;
 using Microsoft.UI.Xaml;
@@ -53,7 +54,7 @@ public sealed class SlideNavigatorWindow : Window
 
     public SlideNavigatorWindow(int theme)
     {
-        Title = "课件页";
+        Title = Loc.T("app.window.slideNavigator");
 
         _allFilter = FilterButton("全部", SlideFilter.All);
         _annotatedFilter = FilterButton("仅批注", SlideFilter.Annotated);

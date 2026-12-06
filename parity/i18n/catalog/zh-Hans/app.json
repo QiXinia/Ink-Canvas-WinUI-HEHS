@@ -43,6 +43,7 @@
   "app.shell.focusRegion": "聚焦区域",
 
   "app.archiveReason.clearBefore": "清屏前存档",
+  "app.archiveReason.manualBackup": "立即备份",
   "app.archiveReason.mouseMode": "切换鼠标模式",
   "app.archiveReason.pptPage": "PPT 翻页前存档",
   "app.archiveReason.timed": "定时屏幕存档",

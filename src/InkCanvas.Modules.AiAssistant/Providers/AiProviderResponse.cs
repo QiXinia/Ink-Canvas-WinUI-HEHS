@@ -1,4 +1,5 @@
 using System.Text.Json;
+using InkCanvas.Core.Localization;
 
 namespace InkCanvas.Modules.AiAssistant.Providers;
 
@@ -8,10 +9,10 @@ public static class AiProviderResponse
     {
         string type = AiProviderClient.String(root, "type");
         if (root.TryGetProperty("error", out _) || type is "error" or "response.failed")
-            throw new InvalidDataException("模型服务返回错误，请检查接口、模型及请求参数。");
-        if (type == "response.incomplete") throw new InvalidDataException("模型输出未完成，请增大输出长度或重试。");
+            throw new InvalidDataException(Loc.T("modules.ai.providerResponse.serviceError"));
+        if (type == "response.incomplete") throw new InvalidDataException(Loc.T("modules.ai.providerResponse.incompleteOutput"));
         if (type == "message_delta" && root.TryGetProperty("delta", out var state)
-            && AiProviderClient.String(state, "stop_reason") == "max_tokens") throw new InvalidDataException("模型输出达到长度上限，请增大输出长度。");
+            && AiProviderClient.String(state, "stop_reason") == "max_tokens") throw new InvalidDataException(Loc.T("modules.ai.providerResponse.outputLimit"));
         if (type == "response.output_text.delta") return AiProviderClient.String(root, "delta");
         if (type == "content_block_delta" && root.TryGetProperty("delta", out var delta)
             && AiProviderClient.String(delta, "type") == "text_delta") return AiProviderClient.String(delta, "text");
@@ -19,7 +20,7 @@ public static class AiProviderResponse
         {
             var choice = choices[0];
             string finish = AiProviderClient.String(choice, "finish_reason");
-            if (finish is "length" or "content_filter") throw new InvalidDataException("模型输出被截断或过滤，请调整设置后重试。");
+            if (finish is "length" or "content_filter") throw new InvalidDataException(Loc.T("modules.ai.providerResponse.outputFiltered"));
             if (choice.TryGetProperty(streaming ? "delta" : "message", out var message) && message.TryGetProperty("content", out var content))
                 return ContentText(content);
         }
@@ -27,13 +28,13 @@ public static class AiProviderResponse
         {
             var candidate = candidates[0];
             string finish = AiProviderClient.String(candidate, "finishReason");
-            if (finish is "MAX_TOKENS" or "SAFETY" or "RECITATION") throw new InvalidDataException("模型输出未完成或受到内容限制。");
+            if (finish is "MAX_TOKENS" or "SAFETY" or "RECITATION") throw new InvalidDataException(Loc.T("modules.ai.providerResponse.incompleteOrFiltered"));
             if (candidate.TryGetProperty("content", out var content) && content.TryGetProperty("parts", out var parts))
                 return string.Concat(parts.EnumerateArray().Where(part => !part.TryGetProperty("thought", out var thought)
                     || thought.ValueKind != JsonValueKind.True).Select(part => AiProviderClient.String(part, "text")));
         }
         if (streaming) return "";
-        if (AiProviderClient.String(root, "status") is "failed" or "incomplete") throw new InvalidDataException("模型输出未完成。");
+        if (AiProviderClient.String(root, "status") is "failed" or "incomplete") throw new InvalidDataException(Loc.T("modules.ai.providerResponse.incomplete"));
         if (root.TryGetProperty("output_text", out var outputText) && outputText.ValueKind == JsonValueKind.String) return outputText.GetString();
         if (root.TryGetProperty("output", out var output) && output.ValueKind == JsonValueKind.Array)
             return string.Concat(output.EnumerateArray().Where(item => AiProviderClient.String(item, "type") == "message")

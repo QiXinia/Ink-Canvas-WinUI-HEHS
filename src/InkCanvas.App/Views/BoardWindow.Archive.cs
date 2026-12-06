@@ -1,3 +1,4 @@
+using InkCanvas.Core.Localization;
 using Microsoft.UI.Windowing;
 
 namespace InkCanvas.App.Views;
@@ -31,7 +32,7 @@ public sealed partial class BoardWindow
         }
         catch (Exception ex)
         {
-            if (!_closed) await ShowMessageAsync("白板存档失败，内容已保留。\n" + ex.GetBaseException().Message);
+            if (!_closed) await ShowMessageAsync(Loc.T("board.exit.archiveFailed", ex.GetBaseException().Message));
             return false;
         }
         finally { _archiveClosing = false; }
@@ -40,7 +41,7 @@ public sealed partial class BoardWindow
     internal async Task SaveArchiveBeforeCloseAsync(string reason)
     {
         if (!_services.Settings.Archive.SaveOnExit) return;
-        if (CurrentController.HasActiveInteraction) throw new InvalidOperationException("请先完成当前笔画或拖动，再退出白板。");
+        if (CurrentController.HasActiveInteraction) throw new InvalidOperationException(Loc.T("board.exit.activeInteraction"));
         CurrentController.EndPlayback();
         CurrentController.FinishDotAnimations();
         bool interactive = _contentRoot.IsHitTestVisible;
@@ -52,7 +53,7 @@ public sealed partial class BoardWindow
                 await _services.Archives.SaveAutomaticAsync(reason);
                 if (!_services.Archives.HasUnsavedChanges) { _archiveCloseApproved = true; return; }
             }
-            throw new InvalidOperationException("保存期间白板仍在变化，请完成编辑后再退出。");
+            throw new InvalidOperationException(Loc.T("board.exit.stillChanging"));
         }
         finally { _contentRoot.IsHitTestVisible = interactive; }
     }

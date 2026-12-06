@@ -1,3 +1,4 @@
+using InkCanvas.Core.Localization;
 using InkCanvas.Ink.Rendering;
 using Microsoft.Graphics.Canvas;
 using Microsoft.Graphics.Canvas.UI.Xaml;
@@ -34,7 +35,7 @@ internal sealed class MarkdownFormula : Grid
         Children.Add(_image);
         Children.Add(_fallback);
         _image.Visibility = Visibility.Collapsed;
-        AutomationProperties.SetName(this, "LaTeX 公式");
+        AutomationProperties.SetName(this, Loc.T("controls.markdownFormula.name"));
         AutomationProperties.SetHelpText(this, _latex);
         if (_latex.Length <= 512) ToolTipService.SetToolTip(this, _latex);
         Loaded += (_, _) => Draw(ActualTheme, XamlRoot?.RasterizationScale ?? dpiScale);

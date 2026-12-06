@@ -1,5 +1,6 @@
 ﻿using InkCanvas.App.Services;
 using InkCanvas.Controls.Controls;
+using InkCanvas.Core.Localization;
 using InkCanvas.Core.Update;
 using InkCanvas.Core.Versioning;
 using Microsoft.UI.Windowing;
@@ -15,12 +16,12 @@ internal sealed class UpdateWindow : Window
     private readonly TaskCompletionSource<ReleaseInfo> _result = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly IReadOnlyList<ReleaseInfo> _releases;
     private readonly AppVersion _current;
-    private readonly ComboBox _versions = new() { Header = "选择版本", MinHeight = 44, HorizontalAlignment = HorizontalAlignment.Stretch };
+    private readonly ComboBox _versions = new() { Header = Loc.T("dialogs.update.versionHeader"), MinHeight = 44, HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly TextBlock _version = new() { FontSize = 20, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold };
     private readonly TextBlock _size = new() { FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
     private readonly MarkdownView _notes;
     private readonly InfoBar _information = new() { IsOpen = true, IsClosable = false, Severity = InfoBarSeverity.Informational };
-    private readonly Button _accept = new() { Content = "下载并更新", MinWidth = 132, MinHeight = 44 };
+    private readonly Button _accept = new() { Content = Loc.T("dialogs.update.download"), MinWidth = 132, MinHeight = 44 };
     private ReleaseInfo Selected => _versions.SelectedIndex >= 0 ? _releases[_versions.SelectedIndex] : null;
     public Task<ReleaseInfo> Result => _result.Task;
 
@@ -40,7 +41,7 @@ internal sealed class UpdateWindow : Window
         _current = current;
         bool notice = noticeTitle is not null;
         _notes = new MarkdownView(0);
-        Title = "软件更新 — Ink Canvas";
+        Title = Loc.T("dialogs.update.title");
         var root = new Grid();
         root.RowDefinitions.Add(new() { Height = new GridLength(1, GridUnitType.Star) });
         root.RowDefinitions.Add(new() { Height = GridLength.Auto });
@@ -57,17 +58,17 @@ internal sealed class UpdateWindow : Window
         var icon = new FontIcon { Glyph = Glyphs.Download, FontSize = 32, FontFamily = IconFontStyle.Font, Width = 44 };
         header.Children.Add(icon);
         var titles = new StackPanel { Spacing = 6 };
-        titles.Children.Add(new TextBlock { Text = noticeTitle ?? (chooseVersion ? "选择更新版本" : "发现新版本"), FontSize = 26,
+        titles.Children.Add(new TextBlock { Text = noticeTitle ?? Loc.T(chooseVersion ? "dialogs.update.chooseHeader" : "dialogs.update.newHeader"), FontSize = 26,
             FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
-        var currentVersion = new TextBlock { Text = "当前版本 " + current };
+        var currentVersion = new TextBlock { Text = Loc.T("dialogs.update.currentVersion", current) };
         titles.Children.Add(currentVersion);
         Grid.SetColumn(titles, 1);
         header.Children.Add(titles);
         content.Children.Add(header);
 
         _versions.Visibility = chooseVersion ? Visibility.Visible : Visibility.Collapsed;
-        AutomationProperties.SetName(_versions, "更新版本");
-        foreach (var release in _releases) _versions.Items.Add(release.Tag + (release.Version == current ? " · 当前版本" : ""));
+        AutomationProperties.SetName(_versions, Loc.T("dialogs.update.versionsAccessible"));
+        foreach (var release in _releases) _versions.Items.Add(release.Tag + (release.Version == current ? Loc.T("dialogs.update.currentTag") : ""));
         _versions.SelectionChanged += (_, _) => RefreshRelease();
         Grid.SetRow(_versions, 1);
         content.Children.Add(_versions);
@@ -84,7 +85,7 @@ internal sealed class UpdateWindow : Window
         notesContent.Children.Add(notesHeader);
         var notesScroll = new ScrollViewer { Content = _notes, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, HorizontalContentAlignment = HorizontalAlignment.Stretch };
-        AutomationProperties.SetName(notesScroll, "更新内容");
+        AutomationProperties.SetName(notesScroll, Loc.T("dialogs.update.notesAccessible"));
         Grid.SetRow(notesScroll, 1);
         notesContent.Children.Add(notesScroll);
         var card = new Border { CornerRadius = new CornerRadius(8), Padding = new Thickness(20),
@@ -97,12 +98,12 @@ internal sealed class UpdateWindow : Window
 
         var footer = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, HorizontalAlignment = HorizontalAlignment.Right,
             Padding = new Thickness(28, 16, 28, 20) };
-        var close = new Button { Content = notice ? "知道了" : chooseVersion ? "关闭" : "稍后", MinWidth = 112, MinHeight = 44 };
+        var close = new Button { Content = Loc.T(notice ? "dialogs.update.closeNotice" : chooseVersion ? "dialogs.update.closeVersions" : "dialogs.update.later"), MinWidth = 112, MinHeight = 44 };
         AutomationProperties.SetName(close, close.Content.ToString());
         close.Click += (_, _) => Close();
         footer.Children.Add(close);
         _accept.Style = (Style)Application.Current.Resources["AccentButtonStyle"];
-        AutomationProperties.SetName(_accept, "下载并更新");
+        AutomationProperties.SetName(_accept, Loc.T("dialogs.update.download"));
         _accept.Visibility = notice ? Visibility.Collapsed : Visibility.Visible;
         _accept.Click += (_, _) => { if (Selected?.IsNewerThan(_current) == true) { _result.TrySetResult(Selected); Close(); } };
         footer.Children.Add(_accept);
@@ -134,14 +135,16 @@ internal sealed class UpdateWindow : Window
         void RefreshRelease()
         {
             var release = Selected;
-            _version.Text = release?.Tag ?? "暂无可用版本";
-            _size.Text = release?.InstallerSize > 0 ? $"下载大小 {release.InstallerSize / 1048576d:0.#} MB" : "";
+            _version.Text = release?.Tag ?? Loc.T("dialogs.update.noVersion");
+            _size.Text = release?.InstallerSize > 0
+                ? Loc.T("dialogs.update.downloadSize", (release.InstallerSize / 1048576d).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture))
+                : "";
             Uri.TryCreate(release?.PageUrl, UriKind.Absolute, out var pageUri);
-            _notes.SetMarkdown(string.IsNullOrWhiteSpace(release?.Notes) ? "此版本暂无更新说明。" : release.Notes, pageUri);
+            _notes.SetMarkdown(string.IsNullOrWhiteSpace(release?.Notes) ? Loc.T("dialogs.update.noNotes") : release.Notes, pageUri);
             _accept.IsEnabled = release?.IsNewerThan(_current) == true;
-            _information.Message = release is null ? "仓库没有适用的稳定版本。"
-                : _accept.IsEnabled ? "下载并校验安装包后，将保存当前画布并重启完成更新。"
-                : release.Version == _current ? "你正在使用此版本。" : "此版本早于当前版本。请选择较新的版本进行更新。";
+            _information.Message = release is null ? Loc.T("dialogs.update.info.noStable")
+                : _accept.IsEnabled ? Loc.T("dialogs.update.info.ready")
+                : release.Version == _current ? Loc.T("dialogs.update.info.current") : Loc.T("dialogs.update.info.older");
         }
 
         void ApplyColors()

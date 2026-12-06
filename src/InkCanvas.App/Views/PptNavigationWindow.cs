@@ -4,6 +4,7 @@ using InkCanvas.App.Services;
 using InkCanvas.Controls.Animation;
 using InkCanvas.Controls.Controls;
 using InkCanvas.Controls.Theming;
+using InkCanvas.Core.Localization;
 using InkCanvas.Features.Ppt;
 using InkCanvas.Platform.Interop;
 using InkCanvas.Platform.System;
@@ -67,7 +68,7 @@ public sealed class PptNavigationWindow : Window
         _owner = owner;
         _previewContext = previewContext;
         _theme = theme;
-        Title = "PowerPoint 导航";
+        Title = Loc.T("app.window.pptNavigation");
         _previousIcon = Icon(IsVertical ? "\uF2B7" : "\uF2AB");
         _nextIcon = Icon(IsVertical ? "\uF2A4" : "\uF2B1");
         _counterText = new TextBlock { Text = "0/0", FontSize = 12, IsTextScaleFactorEnabled = false,

@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using InkCanvas.Controls.Controls;
+using InkCanvas.Core.Localization;
 using InkCanvas.Features.Tools;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -10,7 +11,7 @@ namespace InkCanvas.App.Views;
 
 public sealed partial class CountdownWindow
 {
-    private readonly SegmentedSelector _timerModes = new(new[] { "倒计时", "秒表" }) { Width = 180 };
+    private readonly SegmentedSelector _timerModes = new(new[] { Loc.T("dialogs.countdown.mode.countdown"), Loc.T("dialogs.countdown.mode.stopwatch") }) { Width = 180 };
     private readonly Grid _modeHost = new(), _compactModeHost = new(), _headerModeHost = new();
     private readonly ObservableCollection<LapRow> _lapItems = new();
     private readonly StackPanel _lapPanel = new() { Spacing = 4, Visibility = Visibility.Collapsed };
@@ -25,7 +26,7 @@ public sealed partial class CountdownWindow
         {
             var glyph = index == 0 ? Glyphs.TimerWpf : Glyphs.Stopwatch;
             _timerModes.SetOptionContent(index, new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8,
-                HorizontalAlignment = HorizontalAlignment.Center, Children = { Icon(glyph), new TextBlock { Text = index == 0 ? "倒计时" : "秒表", VerticalAlignment = VerticalAlignment.Center } } }, 40);
+                HorizontalAlignment = HorizontalAlignment.Center, Children = { Icon(glyph), new TextBlock { Text = index == 0 ? Loc.T("dialogs.countdown.mode.countdown") : Loc.T("dialogs.countdown.mode.stopwatch"), VerticalAlignment = VerticalAlignment.Center } } }, 40);
         }
         _timerModes.SelectedIndex = 0;
         _timerModes.SelectionChanged += () => SwitchTimerMode(_timerModes.SelectedIndex == 1);
@@ -49,13 +50,13 @@ public sealed partial class CountdownWindow
         var heading = new Grid { ColumnSpacing = 12, Padding = new Thickness(12, 4, 12, 4), Opacity = .65 };
         heading.ColumnDefinitions.Add(new() { Width = new GridLength(64) });
         heading.ColumnDefinitions.Add(new()); heading.ColumnDefinitions.Add(new());
-        foreach (var item in new[] { ("计次", 0), ("本次用时", 1), ("累计用时", 2) })
+        foreach (var item in new[] { (Loc.T("dialogs.countdown.lap"), 0), (Loc.T("dialogs.countdown.lapSplit"), 1), (Loc.T("dialogs.countdown.lapElapsed"), 2) })
         {
             var text = new TextBlock { Text = item.Item1, FontSize = 12, TextAlignment = item.Item2 == 0 ? TextAlignment.Left : TextAlignment.Right };
             Grid.SetColumn(text, item.Item2); heading.Children.Add(text);
         }
         _lapPanel.Children.Add(heading); _lapPanel.Children.Add(_lapList);
-        AutomationProperties.SetName(_timerModes, "计时模式"); AutomationProperties.SetName(_lapList, "秒表计次记录");
+        AutomationProperties.SetName(_timerModes, Loc.T("dialogs.countdown.modeAccessible")); AutomationProperties.SetName(_lapList, Loc.T("dialogs.countdown.lapListAccessible"));
     }
 
     internal void SwitchTimerMode(bool stopwatch)
@@ -90,7 +91,7 @@ public sealed partial class CountdownWindow
         if (lap is null) return;
         _lapItems.Insert(0, new(lap.Number, LapTime(lap.Split), LapTime(lap.Elapsed)));
         _lapPanel.Visibility = _stopwatchMode ? Visibility.Visible : Visibility.Collapsed;
-        _endTime.Text = $"已记录 {_lapItems.Count} 次";
+        _endTime.Text = Loc.T("dialogs.countdown.lapsRecorded", _lapItems.Count);
         _lapList.ScrollIntoView(_lapItems[0]);
     }
 

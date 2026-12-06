@@ -1,6 +1,7 @@
 using InkCanvas.Controls.Controls;
 using InkCanvas.Controls.Theming;
 using InkCanvas.App.Services;
+using InkCanvas.Core.Localization;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
@@ -51,7 +52,13 @@ internal sealed class BarPanelWindow : Window
         _kind = kind;
         _createdTheme = bar.Theme;
         _isMore = kind == BarPanelKind.More;
-        Title = kind switch { BarPanelKind.More => "更多设置", BarPanelKind.Eraser => "橡皮", BarPanelKind.Selection => "选择选项", _ => "手势选项" };
+        Title = kind switch
+        {
+            BarPanelKind.More => Loc.T("floatingBar.panel.more.title"),
+            BarPanelKind.Eraser => Loc.T("floatingBar.panel.eraser.title"),
+            BarPanelKind.Selection => Loc.T("floatingBar.panel.selection.title"),
+            _ => Loc.T("floatingBar.panel.gesture.title"),
+        };
         _content = kind switch
         {
             BarPanelKind.More => bar.CreateMorePanelContent(),

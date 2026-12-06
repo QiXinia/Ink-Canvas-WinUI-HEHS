@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using InkCanvas.Core.Localization;
 using InkCanvas.AnalyticGeometry.Algebra;
 
 namespace InkCanvas.AnalyticGeometry.Construction;
@@ -169,7 +170,7 @@ internal sealed partial class GeometryEvaluator
             previous = value;
         }
         if (points.Count > 1) paths.Add(points.ToArray());
-        return new() { Kind = GeometryKind.Curve, Paths = paths, Display = envelope ? "数值包络线" : "数值轨迹" };
+        return new() { Kind = GeometryKind.Curve, Paths = paths, Display = envelope ? Loc.T("modules.geometry.coreLabels.numericalEnvelope") : Loc.T("modules.geometry.coreLabels.numericalLocus") };
     }
 
     private (double Start, double End) LocusLineRange(GeometryValue line)
@@ -205,7 +206,7 @@ internal sealed partial class GeometryEvaluator
                 faces.Add(new(rows[i][j], rows[i + 1][j + 1], rows[i][j + 1]));
             }
         }
-        return new() { Kind = GeometryKind.Surface, Faces = faces, Paths = paths, Display = "旋转曲面" };
+        return new() { Kind = GeometryKind.Surface, Faces = faces, Paths = paths, Display = Loc.T("modules.geometry.coreLabels.surfaceOfRevolution") };
     }
 
     private static GeometryValue Net(GeometryValue solid, double fraction)

@@ -1,4 +1,5 @@
 using InkCanvas.Controls.Theming;
+using InkCanvas.Core.Localization;
 using InkCanvas.Core.Selection;
 using InkCanvas.Ink;
 using Microsoft.UI.Xaml;
@@ -25,8 +26,8 @@ public sealed class SelectionPalette : UserControl
         var modes = new Grid { ColumnSpacing = 8 };
         modes.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
         modes.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
-        _rectangle = Button("矩形选择", Glyphs.SelectWpf, () => PickMode(InkSelectionMode.Rectangle));
-        _lasso = Button("套索选择", Glyphs.Select, () => PickMode(InkSelectionMode.Lasso));
+        _rectangle = Button(Loc.T("controls.selectionPalette.rectangle"), Glyphs.SelectWpf, () => PickMode(InkSelectionMode.Rectangle));
+        _lasso = Button(Loc.T("controls.selectionPalette.lasso"), Glyphs.Select, () => PickMode(InkSelectionMode.Lasso));
         var path = new PathFigure { StartPoint = new(5, 22), IsClosed = false };
         path.Segments.Add(new BezierSegment { Point1 = new(24, 31), Point2 = new(34, 8), Point3 = new(19, 4) });
         path.Segments.Add(new BezierSegment { Point1 = new(2, -1), Point2 = new(-1, 16), Point3 = new(10, 22) });
@@ -38,8 +39,8 @@ public sealed class SelectionPalette : UserControl
         var actions = new Grid { ColumnSpacing = 8 };
         actions.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
         actions.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
-        actions.Children.Add(Button("全选", Glyphs.Select, () => _controller().SelectAll()));
-        var invert = Button("反选", Glyphs.LRSwitch, () => _controller().InvertSelection());
+        actions.Children.Add(Button(Loc.T("controls.selectionPalette.selectAll"), Glyphs.Select, () => _controller().SelectAll()));
+        var invert = Button(Loc.T("controls.selectionPalette.invert"), Glyphs.LRSwitch, () => _controller().InvertSelection());
         Grid.SetColumn(invert, 1); actions.Children.Add(invert);
         _layout = new StackPanel { Width = 224, Padding = new Thickness(12), Spacing = 8, Children = { modes, actions } };
         _extension = extension;

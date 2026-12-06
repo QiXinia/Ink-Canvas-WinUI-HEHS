@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using InkCanvas.Core.Localization;
 using InkCanvas.Features.Tools;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
@@ -29,7 +30,7 @@ public sealed partial class CountdownWindow : Window, IDisposable
 
     public CountdownWindow(int theme = 0, int defaultMinutes = 0)
     {
-        Title = "课堂计时器";
+        Title = Loc.T("app.window.countdown");
         _timer = DispatcherQueue.CreateTimer();
         _timer.Interval = TimeSpan.FromMilliseconds(100);
         _timer.Tick += TimerTick;

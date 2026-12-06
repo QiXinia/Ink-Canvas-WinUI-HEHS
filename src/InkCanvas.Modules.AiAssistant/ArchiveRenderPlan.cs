@@ -1,4 +1,5 @@
 using InkCanvas.Core.Ink;
+using InkCanvas.Core.Localization;
 
 namespace InkCanvas.Modules.AiAssistant;
 
@@ -11,7 +12,7 @@ public static class ArchiveRenderPlan
 
     public static IReadOnlyList<ArchiveRenderRegion> Create(Rect content, bool screen, float pageWidth, float pageHeight, IReadOnlyList<(Rect Bounds, int Points)> ink)
     {
-        if (content.IsEmpty || !float.IsFinite(content.Width) || !float.IsFinite(content.Height)) throw new InvalidDataException("页面范围无效。");
+        if (content.IsEmpty || !float.IsFinite(content.Width) || !float.IsFinite(content.Height)) throw new InvalidDataException(Loc.T("modules.ai.archiveRender.invalidPageRange"));
         var result = new List<ArchiveRenderRegion>();
         if (screen)
         {
@@ -40,7 +41,7 @@ public static class ArchiveRenderPlan
             return new[] { Region(content, 1, "page") };
         int columns = Math.Max(1, (int)Math.Ceiling((content.Width - 64) / (width - 64)));
         int rows = Math.Max(1, (int)Math.Ceiling((content.Height - 64) / (height - 64)));
-        if ((long)columns * rows > 1024) throw new InvalidDataException("长页面超过 1024 个分段，请拆分存档后重试。");
+        if ((long)columns * rows > 1024) throw new InvalidDataException(Loc.T("modules.ai.archiveRender.longPageTooManySegments"));
         for (int row = 0; row < rows; row++)
             for (int col = 0; col < columns; col++)
             {

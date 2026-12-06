@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Runtime.InteropServices.WindowsRuntime;
 using InkCanvas.Controls.Controls;
+using InkCanvas.Core.Localization;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
@@ -19,13 +20,14 @@ internal sealed class AssistantChatCard : UserControl
     private readonly TextBlock _status = new() { FontSize = 12, TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _fallback = new() { FontSize = 12, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true };
     private readonly TextBlock _error = new() { FontSize = 13, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true };
-    private readonly Expander _tools = new() { Header = "工具记录", HorizontalAlignment = HorizontalAlignment.Stretch };
+    private readonly Expander _tools = new() { Header = Loc.T("modules.ai.chatCard.toolRecord"), HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly StackPanel _toolRows = new() { Spacing = 8 };
-    private readonly Button _copy = AssistantWindow.IconButton("复制回答", Symbol.Copy);
-    private readonly Button _retry = AssistantWindow.IconButton("重试本轮", Symbol.Refresh);
+    private readonly Button _copy = AssistantWindow.IconButton(Loc.T("modules.ai.chatCard.copyAnswer"), Symbol.Copy);
+    private readonly Button _retry = AssistantWindow.IconButton(Loc.T("modules.ai.chatCard.retryTurn"), Symbol.Refresh);
     private AssistantChatTurn _turn;
     private string _rendered;
     private int _attachmentCount;
+    private int _toolCount;
     public event Action<Guid> RetryRequested;
 
     public AssistantChatCard(Func<string, FrameworkElement> renderMermaid)
@@ -38,8 +40,16 @@ internal sealed class AssistantChatCard : UserControl
         body.Children.Add(_answer); body.Children.Add(_fallback); body.Children.Add(_error);
         var actions = new StackPanel { Orientation = Orientation.Horizontal, Children = { _copy, _retry } }; body.Children.Add(actions);
         _tools.Content = _toolRows;
-        _tools.Expanding += (_, _) => AppendToolRows();
-        _tools.Collapsed += (_, _) => _toolRows.Children.Clear();
+        _tools.Expanding += (_, _) =>
+        {
+            if (_turn is not null) _turn.ToolHistoryExpanded = true;
+            AppendToolRows();
+        };
+        _tools.Collapsed += (_, _) =>
+        {
+            if (_turn is not null && !_tools.IsExpanded) _turn.ToolHistoryExpanded = false;
+            _toolRows.Children.Clear();
+        };
         _copy.Click += (_, _) =>
         {
             if (string.IsNullOrEmpty(_turn?.Answer)) return;
@@ -56,8 +66,11 @@ internal sealed class AssistantChatCard : UserControl
     {
         if (ReferenceEquals(_turn, turn)) return;
         if (_turn is not null) _turn.PropertyChanged -= OnChanged;
-        _turn = turn; _rendered = null; _answer.SetMarkdown(""); _files.Children.Clear();
-        _attachmentCount = 0; _tools.IsExpanded = false; _toolRows.Children.Clear();
+        _turn = null; _rendered = null; _answer.SetMarkdown(""); _files.Children.Clear();
+        _attachmentCount = _toolCount = 0;
+        _tools.IsExpanded = turn?.ToolHistoryExpanded == true;
+        _toolRows.Children.Clear();
+        _turn = turn;
         if (turn is null) return;
         turn.PropertyChanged += OnChanged;
         _question.Text = turn.Question;
@@ -72,7 +85,7 @@ internal sealed class AssistantChatCard : UserControl
             var attachment = turn.Attachments[_attachmentCount++];
             if (attachment.IsVisualReference)
             {
-                _files.Children.Add(new TextBlock { Text = "材料引用 · " + attachment.Name, FontSize = 12, TextWrapping = TextWrapping.Wrap });
+                _files.Children.Add(new TextBlock { Text = Loc.T("modules.ai.chatCard.materialReference") + attachment.Name, FontSize = 12, TextWrapping = TextWrapping.Wrap });
                 continue;
             }
             var button = new Button { Content = attachment.Name, HorizontalAlignment = HorizontalAlignment.Stretch,
@@ -107,14 +120,14 @@ internal sealed class AssistantChatCard : UserControl
         while (_toolRows.Children.Count < _turn.Tools.Count)
         {
             var tool = _turn.Tools[_toolRows.Children.Count];
-            string heading = (tool.IsError ? "失败 · " : "完成 · ") + (string.IsNullOrWhiteSpace(tool.Label) ? tool.Tool : tool.Label);
+            string heading = (tool.IsError ? Loc.T("modules.ai.chatCard.failed") : Loc.T("modules.ai.chatCard.completed")) + (string.IsNullOrWhiteSpace(tool.Label) ? tool.Tool : tool.Label);
             string preview = AssistantContext.Clip(tool.Result, 700);
             var row = new StackPanel { Spacing = 4 };
             row.Children.Add(new TextBlock { Text = heading, FontSize = 12, TextWrapping = TextWrapping.Wrap });
             row.Children.Add(new TextBlock { Text = preview, FontSize = 12, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true });
             if (preview.Length < (tool.Result?.Length ?? 0))
             {
-                var copy = new Button { Content = "复制完整结果", MinHeight = 40 };
+                var copy = new Button { Content = Loc.T("modules.ai.chatCard.copyFullResult"), MinHeight = 40 };
                 copy.Click += (_, _) =>
                 {
                     var data = new DataPackage(); data.SetText(tool.Result); Clipboard.SetContent(data);
@@ -128,8 +141,8 @@ internal sealed class AssistantChatCard : UserControl
     private void Refresh()
     {
         if (_turn is null) return;
-        _status.Text = _turn.State == "running" ? string.IsNullOrEmpty(_turn.Activity) ? "正在处理…" : _turn.Activity
-            : _turn.State == "stopped" ? "已停止" : "";
+        _status.Text = _turn.State == "running" ? string.IsNullOrEmpty(_turn.Activity) ? Loc.T("modules.ai.chatCard.processing") : _turn.Activity
+            : _turn.State == "stopped" ? Loc.T("modules.ai.chatCard.stopped") : "";
         _status.Visibility = _status.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         _fallback.Text = _turn.Fallback; _fallback.Visibility = string.IsNullOrEmpty(_turn.Fallback) ? Visibility.Collapsed : Visibility.Visible;
         _error.Text = _turn.Error; _error.Visibility = string.IsNullOrEmpty(_turn.Error) ? Visibility.Collapsed : Visibility.Visible;
@@ -137,6 +150,13 @@ internal sealed class AssistantChatCard : UserControl
         _retry.Visibility = _turn.State is "error" or "stopped" && _turn.Tools.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         AppendAttachments();
         _tools.Visibility = _turn.Tools.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (_toolCount != _turn.Tools.Count)
+        {
+            _toolCount = _turn.Tools.Count;
+            int failed = _turn.Tools.Count(tool => tool.IsError);
+            _tools.Header = failed == 0 ? Loc.T("modules.ai.chatCard.toolRecordCompleted", _toolCount)
+                : Loc.T("modules.ai.chatCard.toolRecordCompletedWithFailures", _toolCount - failed, failed);
+        }
         if (_tools.IsExpanded) AppendToolRows();
         if (_rendered == _turn.Answer) return;
         _rendered = _turn.Answer;

@@ -1,9 +1,13 @@
 {
   "Id": "inkcanvas.format-compatibility",
   "Name": "格式兼容",
+  "NameKey": "modules.other.formatCompatibility.module.name",
   "Version": "1.1.0",
   "ApiVersion": 1,
   "EntryAssembly": "InkCanvas.Modules.FormatCompatibility.dll",
   "EntryType": "InkCanvas.Modules.FormatCompatibility.FormatCompatibilityModule",
-  "PackageFiles": ["MessagePack.dll", "MessagePack.Annotations.dll"]
+  "PackageFiles": [
+    "MessagePack.dll",
+    "MessagePack.Annotations.dll"
+  ]
 }

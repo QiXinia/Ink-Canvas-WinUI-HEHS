@@ -1,4 +1,5 @@
 using System.Text.Json;
+using InkCanvas.Core.Localization;
 using InkCanvas.Extensibility;
 using InkCanvas.Features.Board;
 using InkCanvas.Host.Contracts;
@@ -16,7 +17,7 @@ internal sealed partial class LibraryService
             return JsonSerializer.Serialize(new { folder = _store.State.LastFolder ?? host.DefaultDirectory,
                 locations = _store.State.Locations, recent = _store.State.Recent.Take(8), favorites = _store.State.Favorites.Take(8) });
         });
-        AssistantPlugin.Tool(context, new("library_list", "在文稿库列出或搜索白板文件。folder 可省略，query 为名称关键词，recursive 指定子文件夹搜索，offset 用于分页。", """
+        AssistantPlugin.Tool(context, new("library_list", Loc.T("modules.library.assistant.listDescription"), """
             {"type":"object","properties":{"folder":{"type":"string"},"query":{"type":"string"},"recursive":{"type":"boolean"},"offset":{"type":"integer","minimum":0}},"additionalProperties":false}
             """) { Owner = owner, ReadOnly = true }, async (args, token) =>
         {
@@ -29,7 +30,7 @@ internal sealed partial class LibraryService
             return new(JsonSerializer.Serialize(new { total = entries.Count, offset, nextOffset = offset + 80 < entries.Count ? (int?)(offset + 80) : null,
                 entries = entries.OrderBy(entry => entry.Name).Skip(offset).Take(80).Select(entry => new { entry.Path, entry.Name, entry.IsFolder, entry.Length, entry.Modified }) }));
         });
-        AssistantPlugin.Tool(context, new("library_preview", "读取白板文件的存档信息和指定页预览。page 从 1 开始，默认第 1 页。", """
+        AssistantPlugin.Tool(context, new("library_preview", Loc.T("modules.library.assistant.previewDescription"), """
             {"type":"object","properties":{"path":{"type":"string"},"page":{"type":"integer","minimum":1}},"required":["path"],"additionalProperties":false}
             """) { Owner = owner, ReadOnly = true }, async (args, token) =>
         {
@@ -39,20 +40,24 @@ internal sealed partial class LibraryService
             var metadata = _store.FileType(path) == BoardFileType.Native ? await BoardService.ReadArchiveMetadataAsync(path, token) : null;
             return new(JsonSerializer.Serialize(new { path, page = page + 1, pages = preview.Pages, metadata }), preview.Png);
         });
-        AssistantPlugin.Tool(context, new("library_open", "通过文稿库打开指定本地白板文件，切换到该文件的内容和对话。", """
+        AssistantPlugin.Tool(context, new("library_open", Loc.T("modules.library.assistant.openDescription"), """
             {"type":"object","properties":{"path":{"type":"string"}},"required":["path"],"additionalProperties":false}
-            """) { Owner = owner, ChangesTarget = true }, async (args, token) =>
+            """) { Owner = owner, ChangesTarget = true, OpensBoardDocument = true }, async (args, token) =>
         {
             token.ThrowIfCancellationRequested(); string path = BoardPath(args);
-            bool opened = await host.OpenBoardAsync(path);
-            if (opened) { await _store.LoadAsync(); _store.Remember(path); await _store.SaveAsync(); }
-            return new(opened ? "已打开白板。" + path : "白板打开未完成。") { IsError = !opened };
+            var (opened, documentId) = await host.OpenBoardForAssistantAsync(path, token);
+            if (!opened) return new(Loc.T("modules.library.assistant.openFailed")) { IsError = true };
+            string message = Loc.T("modules.library.assistant.opened") + " " + path;
+            try { await _store.LoadAsync(); _store.Remember(path); await _store.SaveAsync(); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            { message += Loc.T("modules.library.assistant.recentSaveFailed") + " " + error.Message; }
+            return new(message) { OpenedBoardDocumentId = documentId };
         });
     }
     private string BoardPath(JsonElement args)
     {
         string path = Path.GetFullPath(args.GetProperty("path").GetString());
-        if (_store.FileType(path) is null) throw new ArgumentException("请选择受支持的白板文稿。");
+        if (_store.FileType(path) is null) throw new ArgumentException(Loc.T("modules.library.assistant.unsupported"));
         return path;
     }
 }

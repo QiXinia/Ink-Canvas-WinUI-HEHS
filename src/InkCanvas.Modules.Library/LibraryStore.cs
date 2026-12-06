@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using InkCanvas.Features.Board;
+using InkCanvas.Core.Localization;
 using InkCanvas.Host.Contracts;
 using Microsoft.UI.Xaml.Media;
 
@@ -18,16 +19,16 @@ internal sealed class LibraryEntry : INotifyPropertyChanged
     public DateTime Modified { get; init; }
     public DateTime Created { get; init; }
     public BoardFileType FileType { get; init; }
-    public string Details => IsFolder ? "文件夹" : $"{FileType.Label} · {Modified:g} · {Length / 1024d:N0} KB";
+    public string Details => IsFolder ? Loc.T("modules.library.window.folder") : $"{FileType.Label} · {Modified:g} · {Length / 1024d:N0} KB";
     public string Icon => IsFolder ? "\uF41D" : "\uF379";
     public Microsoft.UI.Xaml.Visibility FileVisibility => IsFolder ? Microsoft.UI.Xaml.Visibility.Collapsed : Microsoft.UI.Xaml.Visibility.Visible;
     private int _pages;
     public int Pages { get => _pages; set { _pages = value; Changed(nameof(PageLabel)); } }
-    public string PageLabel => Pages > 0 ? $"{Pages} 页" : "白板文稿";
+    public string PageLabel => Pages > 0 ? Loc.T("modules.library.store.pageLabel", Pages) : Loc.T("modules.library.store.boardDocument");
     private bool _favorite;
     public bool Favorite { get => _favorite; set { _favorite = value; Changed(nameof(FavoriteGlyph)); Changed(nameof(FavoriteHint)); } }
     public string FavoriteGlyph => "\uF719";
-    public string FavoriteHint => Favorite ? "取消收藏" : "收藏文稿";
+    public string FavoriteHint => Favorite ? Loc.T("modules.library.inspector.removeFavorite") : Loc.T("modules.library.inspector.addFavorite");
     private ImageSource _preview;
     public ImageSource Preview { get => _preview; set { _preview = value; Changed(); } }
     public event PropertyChangedEventHandler PropertyChanged;
@@ -41,6 +42,8 @@ internal sealed class LibraryState
     public List<string> Recent { get; set; } = new();
     public string LastFolder { get; set; }
     public bool ListView { get; set; }
+    public bool CompactView { get; set; }
+    public string EducationLevel { get; set; } = AcademicSubjects.DefaultLevel;
     public int Sort { get; set; }
 }
 
@@ -64,6 +67,7 @@ internal sealed class LibraryStore
     private readonly SemaphoreSlim _stateGate = new(1);
     public LibraryState State { get; private set; } = new();
     private Task _loading;
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (long Length, DateTime Modified, BoardArchiveMetadata Metadata)> _metadata = new(StringComparer.OrdinalIgnoreCase);
     public LibraryStore(IBoardLibraryHost host) => _host = host;
 
     public Task LoadAsync() => _loading ??= LoadCoreAsync();
@@ -74,8 +78,35 @@ internal sealed class LibraryStore
             using var stream = File.OpenRead(System.IO.Path.Combine(DirectoryPath, "library.json"));
             State = await JsonSerializer.DeserializeAsync<LibraryState>(stream) ?? new();
             State.Locations ??= new(); State.Favorites ??= new(); State.Recent ??= new();
+            if (!AcademicSubjects.Levels.Contains(State.EducationLevel)) State.EducationLevel = AcademicSubjects.DefaultLevel;
         }
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException) { State = new(); }
+    }
+
+    public async Task<BoardArchiveMetadata> ReadMetadataAsync(string path, CancellationToken token)
+    {
+        var file = new FileInfo(path);
+        long length = file.Length;
+        DateTime modified = file.LastWriteTimeUtc;
+        if (_metadata.TryGetValue(path, out var cached) && cached.Length == length && cached.Modified == modified) return cached.Metadata;
+        var metadata = BoardFileType.Pdf.Matches(path)
+            ? await _host.ReadPdfClassificationAsync(path, token).ConfigureAwait(false)
+            : await BoardService.ReadArchiveMetadataAsync(path, token).ConfigureAwait(false);
+        if (_metadata.Count >= 2048) _metadata.Clear();
+        _metadata[path] = (length, modified, metadata);
+        return metadata;
+    }
+
+    public bool CanClassify(LibraryEntry entry) => entry is { IsFolder: false } &&
+        (entry.FileType == BoardFileType.Native || entry.FileType == BoardFileType.Pdf && _host.SupportsPdfClassification);
+
+    public async Task WriteClassificationAsync(LibraryEntry entry, string level, string subject, long length, DateTime modified, CancellationToken token)
+    {
+        if (entry.FileType == BoardFileType.Pdf)
+            await _host.WritePdfClassificationAsync(entry.Path, level, subject, length, modified, token);
+        else
+            await BoardService.UpdateArchiveDetailsAsync(entry.Path, null, null, length, modified, level, subject, false, token);
+        _metadata.TryRemove(entry.Path, out _);
     }
 
     public async Task SaveAsync()
@@ -85,7 +116,7 @@ internal sealed class LibraryStore
         {
             Directory.CreateDirectory(DirectoryPath);
             var snapshot = new LibraryState { Locations = State.Locations.ToList(), Favorites = State.Favorites.ToList(), Recent = State.Recent.ToList(), LastFolder = State.LastFolder,
-                ListView = State.ListView, Sort = State.Sort };
+                ListView = State.ListView, CompactView = State.CompactView, Sort = State.Sort, EducationLevel = State.EducationLevel };
             string temporary = System.IO.Path.Combine(DirectoryPath, "library.json.tmp");
             await using (var stream = new FileStream(temporary, FileMode.Create, FileAccess.Write, FileShare.None, 4096, FileOptions.Asynchronous))
                 await JsonSerializer.SerializeAsync(stream, snapshot);
@@ -152,7 +183,7 @@ internal sealed class LibraryStore
 
     public async Task<(int Pages, byte[] Png)> PreviewAsync(string path, int page, CancellationToken token)
     {
-        var type = FileType(path) ?? throw new InvalidOperationException("文稿格式当前不可用。");
+        var type = FileType(path) ?? throw new InvalidOperationException(Loc.T("modules.library.store.formatUnavailable"));
         await _previewGate.WaitAsync(token);
         try
         {
@@ -171,10 +202,11 @@ internal sealed class LibraryStore
             }
             if (File.Exists(cache) && File.Exists(cache + ".pages") && new FileInfo(cache).Length <= BoardPreview.MaximumCoverBytes)
             {
-                if (int.TryParse(await File.ReadAllTextAsync(cache + ".pages", token), out int cachedPages)) pages = cachedPages;
-                return (pages, await File.ReadAllBytesAsync(cache, token));
+                if (int.TryParse(await File.ReadAllTextAsync(cache + ".pages", token), out int cachedPages) && cachedPages > page)
+                    return (cachedPages, await File.ReadAllBytesAsync(cache, token));
             }
             var rendered = await _host.PreviewBoardAsync(path, page, token);
+            if (rendered.Png is null || rendered.PageCount <= page) throw new InvalidDataException(Loc.T("modules.library.store.pageUnreadable"));
             Directory.CreateDirectory(System.IO.Path.GetDirectoryName(cache));
             await File.WriteAllBytesAsync(cache, rendered.Png, token);
             await File.WriteAllTextAsync(cache + ".pages", rendered.PageCount.ToString(), token);
@@ -211,7 +243,7 @@ internal sealed class LibraryStore
         string destinationCompanion = suffix is null ? null : destination + suffix;
         bool samePathIgnoringCase = source.Equals(destination, StringComparison.OrdinalIgnoreCase);
         if (!samePathIgnoringCase && (File.Exists(destination) || destinationCompanion is not null && File.Exists(destinationCompanion)))
-            throw new IOException("目标位置已存在同名文稿或资源文件。");
+            throw new IOException(Loc.T("modules.library.store.nameConflict"));
 
         bool companionTransferred = false;
         try
@@ -262,10 +294,10 @@ internal sealed class LibraryStore
         name = name.Trim();
         if (extension.Length > 0 && name.EndsWith(extension, StringComparison.OrdinalIgnoreCase)) name = name[..^extension.Length];
         if (string.IsNullOrWhiteSpace(name) || name is "." or ".." || name.IndexOfAny(System.IO.Path.GetInvalidFileNameChars()) >= 0
-            || name.EndsWith('.') || name.EndsWith(' ')) throw new ArgumentException("请输入有效名称，避免斜线、冒号和末尾的点。");
+            || name.EndsWith('.') || name.EndsWith(' ')) throw new ArgumentException(Loc.T("modules.library.store.invalidName"));
         string stem = name.Split('.')[0].ToUpperInvariant();
         if (new[] { "CON", "PRN", "AUX", "NUL" }.Contains(stem)
-            || stem.Length == 4 && (stem.StartsWith("COM") || stem.StartsWith("LPT")) && char.IsDigit(stem[3])) throw new ArgumentException("此名称由 Windows 保留，请使用其他名称。");
+            || stem.Length == 4 && (stem.StartsWith("COM") || stem.StartsWith("LPT")) && char.IsDigit(stem[3])) throw new ArgumentException(Loc.T("modules.library.store.reservedName"));
         return System.IO.Path.Combine(folder, name + extension);
     }
 }

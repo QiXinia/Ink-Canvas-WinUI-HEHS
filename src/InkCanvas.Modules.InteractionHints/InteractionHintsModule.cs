@@ -2,6 +2,7 @@ using System.Numerics;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using InkCanvas.Core.Ink;
+using InkCanvas.Core.Localization;
 using InkCanvas.Extensibility;
 using InkCanvas.Host.Contracts;
 using InkCanvas.Ink;
@@ -42,11 +43,11 @@ public sealed class InteractionHintsModule : IApplicationModule
         _canvas.TargetChanged += Bind;
         Bind();
         context.RegisterCleanup(context.GetService<IModuleSettingsRegistry>().Register(new(
-            "inkcanvas.interaction-hints.settings", "交互提醒", "\uEA8F", "误触 批注 墨点 边缘 写满 扩展",
+            "inkcanvas.interaction-hints.settings", Loc.T("modules.other.interactionHints.module.name"), "\uEA8F", Loc.T("modules.other.interactionHints.settings.keywords"),
             builder =>
             {
-                builder.AddToggle("连续误点提醒", () => _options.AnnotationDots, enabled => Save(_options with { AnnotationDots = enabled }));
-                builder.AddToggle("白板边缘扩展提醒", () => _options.EdgeSpace, enabled => Save(_options with { EdgeSpace = enabled }));
+                builder.AddToggle(Loc.T("modules.other.interactionHints.settings.dots"), () => _options.AnnotationDots, enabled => Save(_options with { AnnotationDots = enabled }));
+                builder.AddToggle(Loc.T("modules.other.interactionHints.settings.edge"), () => _options.EdgeSpace, enabled => Save(_options with { EdgeSpace = enabled }));
             })).Dispose);
     }
 
@@ -96,7 +97,7 @@ public sealed class InteractionHintsModule : IApplicationModule
             if (_dots.Count < 3) return;
             var dots = _dots.ToArray();
             _dots.Clear();
-            QueueHint("似乎在批注模式下连续点按。", "切回鼠标并撤销误点", () => _actions.SwitchToMouse(target, dots));
+            QueueHint(Loc.T("modules.other.interactionHints.hint.dotsMessage"), Loc.T("modules.other.interactionHints.hint.dotsAction"), () => _actions.SwitchToMouse(target, dots));
         }
         else if (_options.EdgeSpace && target.Kind is "board" or "sideboard" && !dot && pathLength >= 35)
         {
@@ -107,7 +108,7 @@ public sealed class InteractionHintsModule : IApplicationModule
             float x = endpoint.X < 34 ? size.X * .23f : endpoint.X > size.X - 34 ? -size.X * .23f : 0;
             float y = endpoint.Y < 34 ? size.Y * .23f : endpoint.Y > size.Y - 100 ? -size.Y * .23f : 0;
             if (x == 0 && y == 0) return;
-            QueueHint("快写到白板边缘了。", "腾出书写空间", () =>
+            QueueHint(Loc.T("modules.other.interactionHints.hint.edgeMessage"), Loc.T("modules.other.interactionHints.hint.edgeAction"), () =>
             {
                 if (controller.HasActiveInteraction) return;
                 controller.SetView(controller.ViewTransform * Matrix3x2.CreateTranslation(x, y));
@@ -129,11 +130,11 @@ public sealed class InteractionHintsModule : IApplicationModule
     {
         CloseHint();
         var accept = new Button { Content = action, MinHeight = 36 };
-        var dismiss = new Button { Content = "忽略", MinHeight = 36 };
+        var dismiss = new Button { Content = Loc.T("modules.other.interactionHints.hint.dismiss"), MinHeight = 36 };
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { accept, dismiss } };
         var window = new Window
         {
-            Title = "Ink Canvas 交互提醒",
+            Title = Loc.T("modules.other.interactionHints.hint.title"),
             SystemBackdrop = new MicaBackdrop(),
             Content = new StackPanel { Padding = new(12), Spacing = 6, Children = { new TextBlock { Text = message }, buttons } }
         };

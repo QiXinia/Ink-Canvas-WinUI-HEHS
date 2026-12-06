@@ -1,5 +1,6 @@
 using InkCanvas.AnalyticGeometry.Construction;
 using InkCanvas.Controls.Controls;
+using InkCanvas.Core.Localization;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -18,9 +19,9 @@ public sealed partial class GeometryWorkbenchWindow
     private sealed record DrawingTool(string Category, string Name, string Command, string Help, string Icon, int GeoGebraMode,
         ToolRecipe[] Recipes, int MinimumPoints = 0, bool CloseAtFirst = false, bool Spatial = false);
 
-    private static readonly NumberInput PositiveLength = new("长度", 3, 1e-8, 1e6);
-    private static readonly NumberInput Radius = new("半径", 3, 1e-8, 1e6);
-    private static readonly NumberInput Degrees = new("角度（度，正值为逆时针）", 45, -36000, 36000);
+    private static NumberInput PositiveLength => new(Loc.T("modules.geometry.tools.inputLength"), 3, 1e-8, 1e6);
+    private static NumberInput Radius => new(Loc.T("modules.geometry.tools.inputRadius"), 3, 1e-8, 1e6);
+    private static NumberInput Degrees => new(Loc.T("modules.geometry.tools.inputAngleDegrees"), 45, -36000, 36000);
 
     private static ToolRecipe Pick(params GeometryToolInput[] picks) => new(picks);
     private static DrawingTool PointsTool(string category, string name, string command, string help, string icon, int mode, int count)
@@ -29,121 +30,139 @@ public sealed partial class GeometryWorkbenchWindow
     private static DrawingTool SpatialTool(string category, string name, string command, string help, string icon, int mode,
         params ToolRecipe[] recipes) => new(category, name, command, help, icon, mode, recipes, Spatial: true);
 
-    private static readonly DrawingTool[] DrawingTools =
+    private static DrawingTool[] DrawingTools =>
     [
-        new("点与基本绘图", "移动 / 选择", "", "拖动自由点可更新关联对象。拖动空白处平移，双指捏合缩放。3D 中拖动空白处旋转视图。", "move", 0, []),
-        PointsTool("点与基本绘图", "点", "Point", "点击空白处创建自由点，点击轮廓或交会处创建依赖点。", "point", 1, 1),
-        new("点与基本绘图", "对象上的点", "PointOnObject", "点击路径或区域内部放置约束点。", "attachpoint", 501, [Pick(ConstraintPath | Region)]),
-        new("点与基本绘图", "中点 / 中心", "Midpoint", "选择两个点、一条线段、圆、椭圆或双曲线。", "midpoint", 19,
+        new(Loc.T("modules.geometry.tools.groupPointsAndDrawing"), Loc.T("modules.geometry.tools.moveSelect.name"), "", Loc.T("modules.geometry.tools.moveSelect.help"), "move", 0, []),
+        PointsTool(Loc.T("modules.geometry.tools.groupPointsAndDrawing"), Loc.T("modules.geometry.tools.point.name"), "Point", Loc.T("modules.geometry.tools.point.help"), "point", 1, 1),
+        new(Loc.T("modules.geometry.tools.groupPointsAndDrawing"), Loc.T("modules.geometry.tools.pointOnObject.name"), "PointOnObject", Loc.T("modules.geometry.tools.pointOnObject.help"), "attachpoint", 501, [Pick(ConstraintPath | Region)]),
+        new(Loc.T("modules.geometry.tools.groupPointsAndDrawing"), Loc.T("modules.geometry.tools.midpoint.name"), "Midpoint", Loc.T("modules.geometry.tools.midpoint.help"), "midpoint", 19,
             [Pick(Segment | CenteredConic), Pick(Point, Point)]),
-        new("点与基本绘图", "交点", "Intersect", "依次选择两个对象以求交点，或直接点击交会处。", "intersect", 5,
+        new(Loc.T("modules.geometry.tools.groupPointsAndDrawing"), Loc.T("modules.geometry.tools.intersect.name"), "Intersect", Loc.T("modules.geometry.tools.intersect.help"), "intersect", 5,
             [Pick(Linear, Linear | Conic | Function), Pick(Conic, Linear | Conic), Pick(Function, Function | Linear)]),
-        new("点与基本绘图", "附着 / 脱离", AttachDetachTool, "选择自由点以附着，或选择已附着的点以脱离。", "attachpoint", 67, [Pick(Point)]),
-        PointsTool("点与基本绘图", "线段", "Segment", "依次选择两个端点。", "segment", 15, 2),
-        PointsTool("点与基本绘图", "直线", "Line", "依次选择两个点。", "line", 2, 2),
-        PointsTool("点与基本绘图", "射线", "Ray", "依次选择端点与方向点。", "ray", 18, 2),
-        PointsTool("点与基本绘图", "向量", "Vector", "依次选择起点与终点。", "vector", 7, 2),
-        new("点与基本绘图", "定长线段", "Segment", "选择起点后输入长度。", "segment", 45, [new([Point], Number: PositiveLength)]),
-        new("点与基本绘图", "相等向量", "VectorFromPoint", "选择起点，再选择要复制的向量。", "vector", 37, [Pick(Point, Vector)]),
+        new(Loc.T("modules.geometry.tools.groupPointsAndDrawing"), Loc.T("modules.geometry.tools.attachDetach.name"), AttachDetachTool, Loc.T("modules.geometry.tools.attachDetach.help"), "attachpoint", 67, [Pick(Point)]),
+        new(Loc.T("modules.geometry.tools.groupPointsAndDrawing"), Loc.T("modules.geometry.tools.closestPoint.name"), "ClosestPoint", Loc.T("modules.geometry.tools.closestPoint.help"), "attachpoint", 0, [Pick(ConstraintPath, Point)]),
+        PointsTool(Loc.T("modules.geometry.tools.groupPointsAndDrawing"), Loc.T("modules.geometry.tools.segment.name"), "Segment", Loc.T("modules.geometry.tools.segment.help"), "segment", 15, 2),
+        PointsTool(Loc.T("modules.geometry.tools.groupPointsAndDrawing"), Loc.T("modules.geometry.tools.line.name"), "Line", Loc.T("modules.geometry.tools.line.help"), "line", 2, 2),
+        PointsTool(Loc.T("modules.geometry.tools.groupPointsAndDrawing"), Loc.T("modules.geometry.tools.ray.name"), "Ray", Loc.T("modules.geometry.tools.ray.help"), "ray", 18, 2),
+        PointsTool(Loc.T("modules.geometry.tools.groupPointsAndDrawing"), Loc.T("modules.geometry.tools.vector.name"), "Vector", Loc.T("modules.geometry.tools.vector.help"), "vector", 7, 2),
+        new(Loc.T("modules.geometry.tools.groupPointsAndDrawing"), Loc.T("modules.geometry.tools.fixedLengthSegment.name"), "Segment", Loc.T("modules.geometry.tools.fixedLengthSegment.help"), "segment", 45, [new([Point], Number: PositiveLength)]),
+        new(Loc.T("modules.geometry.tools.groupPointsAndDrawing"), Loc.T("modules.geometry.tools.equalVector.name"), "VectorFromPoint", Loc.T("modules.geometry.tools.equalVector.help"), "vector", 37, [Pick(Point, Vector)]),
 
-        new("直线与函数构造", "垂直平分线", "PerpendicularBisector", "选择一条线段或两个端点。", "perpbisector", 8,
+        new(Loc.T("modules.geometry.tools.groupLinesAndFunctions"), Loc.T("modules.geometry.tools.perpendicularBisector.name"), "PerpendicularBisector", Loc.T("modules.geometry.tools.perpendicularBisector.help"), "perpbisector", 8,
             [Pick(Segment), Pick(Point, Point)]),
-        new("直线与函数构造", "角平分线", "AngleBisector", "选择两条直线，或依次选择起点、顶点和终点。", "anglebisector", 9,
+        new(Loc.T("modules.geometry.tools.groupLinesAndFunctions"), Loc.T("modules.geometry.tools.angleBisector.name"), "AngleBisector", Loc.T("modules.geometry.tools.angleBisector.help"), "anglebisector", 9,
             [Pick(Linear, Linear), Pick(Point, Point, Point)]),
-        new("直线与函数构造", "平行线", "Parallel", "选择经过点与基准线，顺序不限。", "parallel", 3,
+        new(Loc.T("modules.geometry.tools.groupLinesAndFunctions"), Loc.T("modules.geometry.tools.parallel.name"), "Parallel", Loc.T("modules.geometry.tools.parallel.help"), "parallel", 3,
             [Pick(Point, Linear), new([Linear, Point], "Parallel({1},{0})")]),
-        new("直线与函数构造", "垂线", "Perpendicular", "选择经过点与基准线，顺序不限。", "perpbisector", 4,
+        new(Loc.T("modules.geometry.tools.groupLinesAndFunctions"), Loc.T("modules.geometry.tools.perpendicular.name"), "Perpendicular", Loc.T("modules.geometry.tools.perpendicular.help"), "perpbisector", 4,
             [Pick(Point, Linear), new([Linear, Point], "Perpendicular({1},{0})")]),
-        new("直线与函数构造", "切线", "Tangent", "选择点和函数或圆锥曲线、方向线和圆锥曲线，或两条圆锥曲线。", "tangent", 13,
+        new(Loc.T("modules.geometry.tools.groupLinesAndFunctions"), Loc.T("modules.geometry.tools.tangent.name"), "Tangent", Loc.T("modules.geometry.tools.tangent.help"), "tangent", 13,
             [Pick(Point, Function | Conic), Pick(Linear, Conic), Pick(Conic, Conic),
                 new([Conic, Point | Linear], "Tangent({1},{0})"), new([Function, Point], "Tangent({1},{0})")]),
-        new("直线与函数构造", "极线 / 径线", "Polar", "选择点、直线或向量，再选择圆锥曲线。", "tangent", 44,
+        new(Loc.T("modules.geometry.tools.groupLinesAndFunctions"), Loc.T("modules.geometry.tools.polar.name"), "Polar", Loc.T("modules.geometry.tools.polar.help"), "tangent", 44,
             [Pick(Point, Conic), new([Linear | Vector, Conic], "Diameter({0},{1})")]),
-        new("直线与函数构造", "拟合直线", "FitLine", "依次选择至少两个点，再点击完成。", "fitline", 58, [], MinimumPoints: 2),
-        new("直线与函数构造", "轨迹", "Locus", "依次选择依赖点和驱动它的路径点。", "curve", 47, [Pick(Point, PathPoint)]),
-        new("直线与函数构造", "零点", "Root", "选择函数图像，标出当前视图区间内的实零点。", "intersect", 76, [Pick(Function)]),
-        new("直线与函数构造", "极值点", "Extremum", "选择函数图像，标出当前视图区间内的极值点。", "curve", 75, [Pick(Function)]),
+        new(Loc.T("modules.geometry.tools.groupLinesAndFunctions"), Loc.T("modules.geometry.tools.fitLine.name"), "FitLine", Loc.T("modules.geometry.tools.fitLine.help"), "fitline", 58, [], MinimumPoints: 2),
+        new(Loc.T("modules.geometry.tools.groupLinesAndFunctions"), Loc.T("modules.geometry.tools.locus.name"), "Locus", Loc.T("modules.geometry.tools.locus.help"), "curve", 47, [Pick(Point, PathPoint)]),
+        new(Loc.T("modules.geometry.tools.groupLinesAndFunctions"), Loc.T("modules.geometry.tools.root.name"), "Root", Loc.T("modules.geometry.tools.root.help"), "intersect", 76, [Pick(Function)]),
+        new(Loc.T("modules.geometry.tools.groupLinesAndFunctions"), Loc.T("modules.geometry.tools.extremum.name"), "Extremum", Loc.T("modules.geometry.tools.extremum.help"), "curve", 75, [Pick(Function)]),
 
-        new("多边形", "多边形", "Polygon", "依次选择顶点，回点首个顶点或点击完成。", "polygon", 16, [], 3, true),
-        new("多边形", "折线", "PolyLine", "依次选择顶点，再点击完成。", "polyline", 65, [], 2),
-        new("多边形", "正多边形", "RegularPolygon", "选择一条边的两个端点，再输入边数。", "polygon", 51,
-            [new([Point, Point], Number: new("边数", 5, 3, 256, true))]),
-        new("多边形", "刚体多边形", "RigidPolygon", "依次选择顶点并完成。移动前两个顶点可平移、转动整个图形。", "polygon", 64, [], 3, true),
-        new("多边形", "向量多边形", "VectorPolygon", "依次选择顶点并完成。移动首点可平移整个图形。", "polygon", 70, [], 3, true),
+        new(Loc.T("modules.geometry.tools.groupPolygons"), Loc.T("modules.geometry.tools.polygon.name"), "Polygon", Loc.T("modules.geometry.tools.polygon.help"), "polygon", 16, [], 3, true),
+        new(Loc.T("modules.geometry.tools.groupPolygons"), Loc.T("modules.geometry.tools.polyline.name"), "PolyLine", Loc.T("modules.geometry.tools.polyline.help"), "polyline", 65, [], 2),
+        new(Loc.T("modules.geometry.tools.groupPolygons"), Loc.T("modules.geometry.tools.regularPolygon.name"), "RegularPolygon", Loc.T("modules.geometry.tools.regularPolygon.help"), "polygon", 51,
+            [new([Point, Point], Number: new(Loc.T("modules.geometry.tools.inputSideCount"), 5, 3, 256, true))]),
+        new(Loc.T("modules.geometry.tools.groupPolygons"), Loc.T("modules.geometry.tools.rigidPolygon.name"), "RigidPolygon", Loc.T("modules.geometry.tools.rigidPolygon.help"), "polygon", 64, [], 3, true),
+        new(Loc.T("modules.geometry.tools.groupPolygons"), Loc.T("modules.geometry.tools.vectorPolygon.name"), "VectorPolygon", Loc.T("modules.geometry.tools.vectorPolygon.help"), "polygon", 70, [], 3, true),
+        new(Loc.T("modules.geometry.tools.groupPolygons"), Loc.T("modules.geometry.tools.intersectPath.name"), "IntersectPath", Loc.T("modules.geometry.tools.intersectPath.help"), "intersect", 69,
+            [Pick(PolygonRegion, PolygonRegion | Linear), Pick(Linear, PolygonRegion)]),
+        new(Loc.T("modules.geometry.tools.groupPolygons"), Loc.T("modules.geometry.tools.union.name"), "Union", Loc.T("modules.geometry.tools.union.help"), "polygon", 0,
+            [Pick(PolygonRegion, PolygonRegion)]),
+        new(Loc.T("modules.geometry.tools.groupPolygons"), Loc.T("modules.geometry.tools.difference.name"), "Difference", Loc.T("modules.geometry.tools.difference.help"), "polygon", 0,
+            [Pick(PolygonRegion, PolygonRegion)]),
+        new(Loc.T("modules.geometry.tools.groupPointSets"), Loc.T("modules.geometry.tools.convexHull.name"), "ConvexHull", Loc.T("modules.geometry.tools.convexHull.help"), "polygon", 0, [], MinimumPoints: 2),
+        new(Loc.T("modules.geometry.tools.groupPointSets"), Loc.T("modules.geometry.tools.minimumSpanningTree.name"), "MinimumSpanningTree", Loc.T("modules.geometry.tools.minimumSpanningTree.help"), "polyline", 0, [], MinimumPoints: 2),
+        new(Loc.T("modules.geometry.tools.groupPointSets"), Loc.T("modules.geometry.tools.delaunay.name"), "DelaunayTriangulation", Loc.T("modules.geometry.tools.delaunay.help"), "polygon", 0, [], MinimumPoints: 3),
+        new(Loc.T("modules.geometry.tools.groupPointSets"), Loc.T("modules.geometry.tools.voronoi.name"), "Voronoi", Loc.T("modules.geometry.tools.voronoi.help"), "polygon", 0, [], MinimumPoints: 2),
+        new(Loc.T("modules.geometry.tools.groupPointSets"), Loc.T("modules.geometry.tools.travelingSalesman.name"), "TravelingSalesman", Loc.T("modules.geometry.tools.travelingSalesman.help"), "polyline", 0, [], MinimumPoints: 2),
 
-        PointsTool("圆与圆锥曲线", "圆", "Circle", "依次选择圆心与圆上一点。", "circle", 10, 2),
-        new("圆与圆锥曲线", "定半径圆", "Circle", "选择圆心后输入半径。", "circle", 34, [new([Point], Number: Radius)]),
-        PointsTool("圆与圆锥曲线", "三点圆", "Circumcircle", "依次选择圆上的三个点。", "circumcircle", 11, 3),
-        new("圆与圆锥曲线", "圆规", "Compass", "选择线段、已有圆或两个点确定半径，再选择圆心。", "circle", 53,
+        PointsTool(Loc.T("modules.geometry.tools.groupCirclesAndConics"), Loc.T("modules.geometry.tools.circle.name"), "Circle", Loc.T("modules.geometry.tools.circle.help"), "circle", 10, 2),
+        new(Loc.T("modules.geometry.tools.groupCirclesAndConics"), Loc.T("modules.geometry.tools.fixedRadiusCircle.name"), "Circle", Loc.T("modules.geometry.tools.fixedRadiusCircle.help"), "circle", 34, [new([Point], Number: Radius)]),
+        PointsTool(Loc.T("modules.geometry.tools.groupCirclesAndConics"), Loc.T("modules.geometry.tools.threePointCircle.name"), "Circumcircle", Loc.T("modules.geometry.tools.threePointCircle.help"), "circumcircle", 11, 3),
+        PointsTool(Loc.T("modules.geometry.tools.groupCirclesAndConics"), Loc.T("modules.geometry.tools.incircle.name"), "Incircle", Loc.T("modules.geometry.tools.incircle.help"), "circle", 0, 3),
+        new(Loc.T("modules.geometry.tools.groupCirclesAndConics"), Loc.T("modules.geometry.tools.compass.name"), "Compass", Loc.T("modules.geometry.tools.compass.help"), "circle", 53,
             [Pick(Segment | Circle, Point), Pick(Point, Point, Point)]),
-        PointsTool("圆与圆锥曲线", "圆弧", "Arc", "依次选择圆心、起点、终点，沿逆时针方向作弧。", "arc", 20, 3),
-        PointsTool("圆与圆锥曲线", "扇形", "Sector", "依次选择圆心、起点和终点。", "sector", 21, 3),
-        PointsTool("圆与圆锥曲线", "外接圆弧", "Circumarc", "依次选择弧的起点、经过点和终点。", "arc", 22, 3),
-        PointsTool("圆与圆锥曲线", "外接扇形", "Circumsector", "依次选择弧的起点、经过点和终点。", "sector", 23, 3),
-        PointsTool("圆与圆锥曲线", "半圆", "Semicircle", "依次选择直径的两个端点。", "semicircle", 24, 2),
-        PointsTool("圆与圆锥曲线", "椭圆", "Ellipse", "依次选择两个焦点及曲线上的一点。", "ellipse", 55, 3),
-        PointsTool("圆与圆锥曲线", "双曲线", "Hyperbola", "依次选择两个焦点及曲线上的一点。", "hyperbola", 56, 3),
-        new("圆与圆锥曲线", "抛物线", "Parabola", "选择焦点与准线。", "curve", 57,
+        PointsTool(Loc.T("modules.geometry.tools.groupCirclesAndConics"), Loc.T("modules.geometry.tools.arc.name"), "Arc", Loc.T("modules.geometry.tools.arc.help"), "arc", 20, 3),
+        PointsTool(Loc.T("modules.geometry.tools.groupCirclesAndConics"), Loc.T("modules.geometry.tools.sector.name"), "Sector", Loc.T("modules.geometry.tools.sector.help"), "sector", 21, 3),
+        PointsTool(Loc.T("modules.geometry.tools.groupCirclesAndConics"), Loc.T("modules.geometry.tools.circumscribedArc.name"), "Circumarc", Loc.T("modules.geometry.tools.circumscribedArc.help"), "arc", 22, 3),
+        PointsTool(Loc.T("modules.geometry.tools.groupCirclesAndConics"), Loc.T("modules.geometry.tools.circumscribedSector.name"), "Circumsector", Loc.T("modules.geometry.tools.circumscribedSector.help"), "sector", 23, 3),
+        PointsTool(Loc.T("modules.geometry.tools.groupCirclesAndConics"), Loc.T("modules.geometry.tools.semicircle.name"), "Semicircle", Loc.T("modules.geometry.tools.semicircle.help"), "semicircle", 24, 2),
+        PointsTool(Loc.T("modules.geometry.tools.groupCirclesAndConics"), Loc.T("modules.geometry.tools.ellipse.name"), "Ellipse", Loc.T("modules.geometry.tools.ellipse.help"), "ellipse", 55, 3),
+        PointsTool(Loc.T("modules.geometry.tools.groupCirclesAndConics"), Loc.T("modules.geometry.tools.hyperbola.name"), "Hyperbola", Loc.T("modules.geometry.tools.hyperbola.help"), "hyperbola", 56, 3),
+        new(Loc.T("modules.geometry.tools.groupCirclesAndConics"), Loc.T("modules.geometry.tools.parabola.name"), "Parabola", Loc.T("modules.geometry.tools.parabola.help"), "curve", 57,
             [Pick(Point, Linear), new([Linear, Point], "Parabola({1},{0})")]),
-        PointsTool("圆与圆锥曲线", "五点圆锥曲线", "Conic", "依次选择曲线上的五个点。", "ellipse", 12, 5),
+        PointsTool(Loc.T("modules.geometry.tools.groupCirclesAndConics"), Loc.T("modules.geometry.tools.fivePointConic.name"), "Conic", Loc.T("modules.geometry.tools.fivePointConic.help"), "ellipse", 12, 5),
 
-        new("度量", "角度", "Angle", "选择起点、顶点和终点、两条线，或选择多边形标注内角。", "anglebisector", 36,
+        new(Loc.T("modules.geometry.tools.groupMeasurements"), Loc.T("modules.geometry.tools.angle.name"), "Angle", Loc.T("modules.geometry.tools.angle.help"), "anglebisector", 36,
             [Pick(Point, Point, Point), Pick(Linear | Vector, Linear | Vector), Pick(PolygonRegion)]),
-        new("度量", "定角", "Angle", "选择角的起点和顶点，再输入角度。", "anglebisector", 46,
+        new(Loc.T("modules.geometry.tools.groupMeasurements"), Loc.T("modules.geometry.tools.fixedAngle.name"), "Angle", Loc.T("modules.geometry.tools.fixedAngle.help"), "anglebisector", 46,
             [new([Point, Point], Number: Degrees)]),
-        new("度量", "距离 / 长度", "Distance", "选择两个点、点与直线，或单选线段、向量、圆、椭圆和多边形。", "measure", 38,
+        new(Loc.T("modules.geometry.tools.groupMeasurements"), Loc.T("modules.geometry.tools.distanceLength.name"), "Distance", Loc.T("modules.geometry.tools.distanceLength.help"), "measure", 38,
             [new([FiniteLength], "Length({0})"), new([PolygonRegion | Circle | GeometryToolInput.Ellipse], "Perimeter({0})"),
                 Pick(Point, Point | Linear), new([InfiniteLine, Point], "Distance({1},{0})")]),
-        new("度量", "面积", "Area", "选择多边形、圆、椭圆或有面积的区域。", "polygon", 49, [Pick(AreaRegion)]),
-        new("度量", "斜率", "Slope", "选择一条直线、射线或线段。", "fitline", 50, [Pick(Linear)]),
+        new(Loc.T("modules.geometry.tools.groupMeasurements"), Loc.T("modules.geometry.tools.area.name"), "Area", Loc.T("modules.geometry.tools.area.help"), "polygon", 49, [Pick(AreaRegion)]),
+        new(Loc.T("modules.geometry.tools.groupMeasurements"), Loc.T("modules.geometry.tools.slope.name"), "Slope", Loc.T("modules.geometry.tools.slope.help"), "fitline", 50, [Pick(Linear)]),
+        new(Loc.T("modules.geometry.tools.groupMeasurements"), Loc.T("modules.geometry.tools.relation.name"), "Relation", Loc.T("modules.geometry.tools.relation.help"), "measure", 14,
+            [Pick(Point, Point | Linear | Conic), Pick(Linear, Linear | Point | Conic), Pick(Conic, Linear | Point)]),
 
-        new("变换", "轴对称", "Reflect", "选择要变换的对象，再选择对称轴。", "reflect", 30, [Pick(Transformable, Linear)]),
-        new("变换", "中心对称", "Reflect", "选择要变换的对象，再选择对称中心。", "reflect", 29, [Pick(Transformable, Point)]),
-        new("变换", "圆反演", "Reflect", "选择要反演的对象，再选择反演圆。", "circle", 54, [Pick(Transformable, Circle)]),
-        new("变换", "按向量平移", "Translate", "选择要平移的对象，再选择向量。", "vector", 31, [Pick(Transformable, Vector)]),
-        new("变换", "定角旋转", "Rotate", "选择对象与旋转中心，再输入角度。", "rotate", 32,
+        new(Loc.T("modules.geometry.tools.groupTransforms"), Loc.T("modules.geometry.tools.reflectLine.name"), "Reflect", Loc.T("modules.geometry.tools.reflectLine.help"), "reflect", 30, [Pick(Transformable, Linear)]),
+        new(Loc.T("modules.geometry.tools.groupTransforms"), Loc.T("modules.geometry.tools.reflectPoint.name"), "Reflect", Loc.T("modules.geometry.tools.reflectPoint.help"), "reflect", 29, [Pick(Transformable, Point)]),
+        new(Loc.T("modules.geometry.tools.groupTransforms"), Loc.T("modules.geometry.tools.inversion.name"), "Reflect", Loc.T("modules.geometry.tools.inversion.help"), "circle", 54, [Pick(Transformable, Circle)]),
+        new(Loc.T("modules.geometry.tools.groupTransforms"), Loc.T("modules.geometry.tools.translateByVector.name"), "Translate", Loc.T("modules.geometry.tools.translateByVector.help"), "vector", 31, [Pick(Transformable, Vector)]),
+        new(Loc.T("modules.geometry.tools.groupTransforms"), Loc.T("modules.geometry.tools.rotateAngle.name"), "Rotate", Loc.T("modules.geometry.tools.rotateAngle.help"), "rotate", 32,
             [new([Transformable, Point], "Rotate({0},{2}*pi/180,{1})", Degrees)]),
-        new("变换", "位似", "Dilate", "选择对象与位似中心，再输入比例。", "polygon", 33,
-            [new([Transformable, Point], "Dilate({0},{2},{1})", new("比例（非零）", 2, -1e6, 1e6))]),
+        new(Loc.T("modules.geometry.tools.groupTransforms"), Loc.T("modules.geometry.tools.dilate.name"), "Dilate", Loc.T("modules.geometry.tools.dilate.help"), "polygon", 33,
+            [new([Transformable, Point], "Dilate({0},{2},{1})", new(Loc.T("modules.geometry.tools.inputScaleFactor"), 2, -1e6, 1e6))]),
 
-        SpatialTool("空间平面与曲线", "三点平面", "Plane", "依次选择三个不共线的空间点。", "plane", 510, Pick(Point, Point, Point)),
-        SpatialTool("空间平面与曲线", "构造平面", "Plane", "选择一个多边形、圆，或选择两条共面直线，或选择点与直线。", "plane", 511,
+        SpatialTool(Loc.T("modules.geometry.tools.groupSpatialPlanesAndCurves"), Loc.T("modules.geometry.tools.planeThroughThreePoints.name"), "Plane", Loc.T("modules.geometry.tools.planeThroughThreePoints.help"), "plane", 510, Pick(Point, Point, Point)),
+        SpatialTool(Loc.T("modules.geometry.tools.groupSpatialPlanesAndCurves"), Loc.T("modules.geometry.tools.plane.name"), "Plane", Loc.T("modules.geometry.tools.plane.help"), "plane", 511,
             Pick(PolygonRegion | Circle), Pick(InfiniteLine, InfiniteLine), Pick(Point, Linear), new([Linear, Point], "Plane({1},{0})")),
-        SpatialTool("空间平面与曲线", "平行平面", "ParallelPlane", "选择一个点和一个平面，顺序不限。", "plane", 513,
+        SpatialTool(Loc.T("modules.geometry.tools.groupSpatialPlanesAndCurves"), Loc.T("modules.geometry.tools.parallelPlane.name"), "ParallelPlane", Loc.T("modules.geometry.tools.parallelPlane.help"), "plane", 513,
             Pick(Point, Plane), new([Plane, Point], "ParallelPlane({1},{0})")),
-        SpatialTool("空间平面与曲线", "垂直平面", "PerpendicularPlane", "选择一个点和一个方向，顺序不限。", "plane", 512,
+        SpatialTool(Loc.T("modules.geometry.tools.groupSpatialPlanesAndCurves"), Loc.T("modules.geometry.tools.perpendicularPlane.name"), "PerpendicularPlane", Loc.T("modules.geometry.tools.perpendicularPlane.help"), "plane", 512,
             Pick(Point, Linear | Vector), new([Linear | Vector, Point], "PerpendicularPlane({1},{0})")),
-        SpatialTool("空间平面与曲线", "空间垂线", "Perpendicular", "选择一个点，再选择直线或平面。", "perpbisector", 514,
+        SpatialTool(Loc.T("modules.geometry.tools.groupSpatialPlanesAndCurves"), Loc.T("modules.geometry.tools.spatialPerpendicular.name"), "Perpendicular", Loc.T("modules.geometry.tools.spatialPerpendicular.help"), "perpbisector", 514,
             Pick(Point, Plane), new([Point, Linear], "Perpendicular({0},{1},space)")),
-        SpatialTool("空间平面与曲线", "空间圆", "Circle", "依次选择圆心和方向，随后输入半径。方向可由平面法线、直线或向量给出。", "circle", 550,
+        SpatialTool(Loc.T("modules.geometry.tools.groupSpatialPlanesAndCurves"), Loc.T("modules.geometry.tools.spatialCircle.name"), "Circle", Loc.T("modules.geometry.tools.spatialCircle.help"), "circle", 550,
             new ToolRecipe([Point, Plane | Linear | Vector], "Circle({0},{2},{1})", Radius)),
-        SpatialTool("空间平面与曲线", "轴线圆", "Circle", "先选择圆轴，再选择圆上一点。", "circle", 551, Pick(InfiniteLine, Point)),
-        SpatialTool("空间平面与曲线", "空间相交", "Intersect", "选择两个平面、直线和平面，或平面和曲面。", "intersect", 69,
-            Pick(Plane, Plane | Linear | Solid | Surface | PolygonRegion), Pick(Linear | Solid | Surface | PolygonRegion, Plane),
+        SpatialTool(Loc.T("modules.geometry.tools.groupSpatialPlanesAndCurves"), Loc.T("modules.geometry.tools.axisCircle.name"), "Circle", Loc.T("modules.geometry.tools.axisCircle.help"), "circle", 551, Pick(InfiniteLine, Point)),
+        SpatialTool(Loc.T("modules.geometry.tools.groupSpatialPlanesAndCurves"), Loc.T("modules.geometry.tools.spatialIntersect.name"), "Intersect", Loc.T("modules.geometry.tools.spatialIntersect.help"), "intersect", 69,
+            Pick(Plane, Plane | Linear | Solid | Surface), Pick(Linear | Solid | Surface, Plane),
+            new([Plane, PolygonRegion], "IntersectPath({0},{1})"), new([PolygonRegion, Plane], "IntersectPath({0},{1})"),
             Pick(Solid | Surface, Solid | Surface)),
 
-        SpatialTool("立体与截面", "球（两点）", "Sphere", "依次选择球心和球面上一点。", "sphere", 521, Pick(Point, Point)),
-        SpatialTool("立体与截面", "定半径球", "Sphere", "选择球心后输入半径。", "sphere", 520, new ToolRecipe([Point], Number: Radius)),
-        SpatialTool("立体与截面", "圆柱", "Cylinder", "依次选择两个底面中心，再输入半径。", "cylinder", 523, new ToolRecipe([Point, Point], Number: Radius)),
-        SpatialTool("立体与截面", "圆锥", "Cone", "依次选择底面中心和顶点，再输入底面半径。", "cone", 522, new ToolRecipe([Point, Point], Number: Radius)),
-        SpatialTool("立体与截面", "立方体", "Cube", "选择一个正方形底面，或选择一条边的两个端点。", "solid", 536,
+        SpatialTool(Loc.T("modules.geometry.tools.groupSolidsAndSections"), Loc.T("modules.geometry.tools.sphereTwoPoints.name"), "Sphere", Loc.T("modules.geometry.tools.sphereTwoPoints.help"), "sphere", 521, Pick(Point, Point)),
+        SpatialTool(Loc.T("modules.geometry.tools.groupSolidsAndSections"), Loc.T("modules.geometry.tools.fixedRadiusSphere.name"), "Sphere", Loc.T("modules.geometry.tools.fixedRadiusSphere.help"), "sphere", 520, new ToolRecipe([Point], Number: Radius)),
+        SpatialTool(Loc.T("modules.geometry.tools.groupSolidsAndSections"), Loc.T("modules.geometry.tools.cylinder.name"), "Cylinder", Loc.T("modules.geometry.tools.cylinder.help"), "cylinder", 523, new ToolRecipe([Point, Point], Number: Radius)),
+        SpatialTool(Loc.T("modules.geometry.tools.groupSolidsAndSections"), Loc.T("modules.geometry.tools.cone.name"), "Cone", Loc.T("modules.geometry.tools.cone.help"), "cone", 522, new ToolRecipe([Point, Point], Number: Radius)),
+        SpatialTool(Loc.T("modules.geometry.tools.groupSolidsAndSections"), Loc.T("modules.geometry.tools.cube.name"), "Cube", Loc.T("modules.geometry.tools.cube.help"), "solid", 536,
             Pick(PolygonRegion), new([Point, Point], "GgbRegularSolid(\"Cube\",{0},{1})")),
-        SpatialTool("立体与截面", "正四面体", "GgbRegularSolid", "选择正三角形底面，或选择一条边的两个端点。", "pyramid", 537,
+        SpatialTool(Loc.T("modules.geometry.tools.groupSolidsAndSections"), Loc.T("modules.geometry.tools.tetrahedron.name"), "GgbRegularSolid", Loc.T("modules.geometry.tools.tetrahedron.help"), "pyramid", 537,
             new([PolygonRegion], "GgbRegularSolid(\"Tetrahedron\",{0})"), new([Point, Point], "GgbRegularSolid(\"Tetrahedron\",{0},{1})")),
-        SpatialTool("立体与截面", "棱柱", "Prism", "选择底面多边形，再选择顶面的对应首顶点。", "solid", 531, Pick(PolygonRegion, Point)),
-        SpatialTool("立体与截面", "棱锥", "Pyramid", "选择底面多边形，再选择顶点。", "pyramid", 533, Pick(PolygonRegion, Point)),
-        SpatialTool("立体与截面", "按高度拉伸", "Prism", "选择底面多边形并输入有符号的高度。", "solid", 532,
-            new ToolRecipe([PolygonRegion], Number: new("高度（可为负）", 3, -1e6, 1e6, Nonzero: true))),
-        SpatialTool("立体与截面", "按高度作锥", "Pyramid", "选择底面多边形并输入有符号的高度。", "pyramid", 534,
-            new ToolRecipe([PolygonRegion], Number: new("高度（可为负）", 3, -1e6, 1e6, Nonzero: true))),
-        SpatialTool("立体与截面", "多面体展开图", "Net", "选择多面体并输入展开比例，1 为完全展开。", "solid", 535,
-            new ToolRecipe([Solid], Number: new("展开比例", 1, 0, 1))),
-        SpatialTool("立体与截面", "旋转曲面", "Revolve", "选择曲线与旋转轴，再输入旋转角度。", "curve", 538,
+        SpatialTool(Loc.T("modules.geometry.tools.groupSolidsAndSections"), Loc.T("modules.geometry.tools.prism.name"), "Prism", Loc.T("modules.geometry.tools.prism.help"), "solid", 531, Pick(PolygonRegion, Point)),
+        SpatialTool(Loc.T("modules.geometry.tools.groupSolidsAndSections"), Loc.T("modules.geometry.tools.pyramid.name"), "Pyramid", Loc.T("modules.geometry.tools.pyramid.help"), "pyramid", 533, Pick(PolygonRegion, Point)),
+        SpatialTool(Loc.T("modules.geometry.tools.groupSolidsAndSections"), Loc.T("modules.geometry.tools.extrude.name"), "Prism", Loc.T("modules.geometry.tools.extrude.help"), "solid", 532,
+            new ToolRecipe([PolygonRegion], Number: new(Loc.T("modules.geometry.tools.inputHeight"), 3, -1e6, 1e6, Nonzero: true)),
+            new ToolRecipe([Circle], "Cylinder({0},{1})", new(Loc.T("modules.geometry.tools.inputHeight"), 3, -1e6, 1e6, Nonzero: true))),
+        SpatialTool(Loc.T("modules.geometry.tools.groupSolidsAndSections"), Loc.T("modules.geometry.tools.coneByHeight.name"), "Pyramid", Loc.T("modules.geometry.tools.coneByHeight.help"), "pyramid", 534,
+            new ToolRecipe([PolygonRegion], Number: new(Loc.T("modules.geometry.tools.inputHeight"), 3, -1e6, 1e6, Nonzero: true)),
+            new ToolRecipe([Circle], "Cone({0},{1})", new(Loc.T("modules.geometry.tools.inputHeight"), 3, -1e6, 1e6, Nonzero: true))),
+        SpatialTool(Loc.T("modules.geometry.tools.groupSolidsAndSections"), Loc.T("modules.geometry.tools.net.name"), "Net", Loc.T("modules.geometry.tools.net.help"), "solid", 535,
+            new ToolRecipe([Solid], Number: new(Loc.T("modules.geometry.tools.inputUnfoldRatio"), 1, 0, 1))),
+        SpatialTool(Loc.T("modules.geometry.tools.groupSolidsAndSections"), Loc.T("modules.geometry.tools.surfaceOfRevolution.name"), "Revolve", Loc.T("modules.geometry.tools.surfaceOfRevolution.help"), "curve", 538,
             new ToolRecipe([Curve | Function | Segment, InfiniteLine], "Revolve({0},{1},{2}*pi/180)", Degrees)),
-        SpatialTool("空间度量与变换", "体积", "Volume", "选择一个立体。", "measure", 560, Pick(Solid)),
-        SpatialTool("空间度量与变换", "表面积", "SurfaceArea", "选择立体或曲面。", "measure", 49, Pick(Solid | Surface)),
-        SpatialTool("空间度量与变换", "平面对称", "Reflect", "选择要变换的对象，再选择对称平面。", "reflect", 571, Pick(Transformable, Plane)),
-        SpatialTool("空间度量与变换", "绕直线旋转", "Rotate", "选择要变换的对象、旋转轴和旋转角度。", "reflect", 570,
+        SpatialTool(Loc.T("modules.geometry.tools.groupSpatialMeasurements"), Loc.T("modules.geometry.tools.volume.name"), "Volume", Loc.T("modules.geometry.tools.volume.help"), "measure", 560, Pick(Solid)),
+        SpatialTool(Loc.T("modules.geometry.tools.groupSpatialMeasurements"), Loc.T("modules.geometry.tools.surfaceArea.name"), "SurfaceArea", Loc.T("modules.geometry.tools.surfaceArea.help"), "measure", 49, Pick(Solid | Surface)),
+        SpatialTool(Loc.T("modules.geometry.tools.groupSpatialMeasurements"), Loc.T("modules.geometry.tools.planeReflection.name"), "Reflect", Loc.T("modules.geometry.tools.planeReflection.help"), "reflect", 571, Pick(Transformable, Plane)),
+        SpatialTool(Loc.T("modules.geometry.tools.groupSpatialMeasurements"), Loc.T("modules.geometry.tools.rotateAroundLine.name"), "Rotate", Loc.T("modules.geometry.tools.rotateAroundLine.help"), "reflect", 570,
             new ToolRecipe([Transformable, Linear], "Rotate({0},{2}*pi/180,{1})", Degrees)),
     ];
 
@@ -161,7 +180,7 @@ public sealed partial class GeometryWorkbenchWindow
         for (int i = 0; i < DrawingTools.Length; i++) _toolButtons.Add(null);
 
         var groups = DrawingTools.Select((tool, index) => (tool, index)).GroupBy(item => item.tool.Category);
-        foreach (var group in groups.OrderBy(group => group.Key == "点与基本绘图" ? 0 : group.First().tool.Spatial ? 1 : 2))
+        foreach (var group in groups.OrderBy(group => group.Key == Loc.T("modules.geometry.tools.groupPointsAndDrawing") ? 0 : group.First().tool.Spatial ? 1 : 2))
         {
             var heading = new TextBlock
             {
@@ -194,7 +213,7 @@ public sealed partial class GeometryWorkbenchWindow
                     CornerRadius = new CornerRadius(10),
                 };
                 button.SetContent(CreateToolGlyph(tool.Icon));
-                AutomationProperties.SetName(button, "几何工具 " + tool.Name);
+                AutomationProperties.SetName(button, Loc.T("modules.geometry.tools.namePrefix") + tool.Name);
                 ToolTipService.SetToolTip(button, tool.Help);
                 int captured = toolIndex;
                 button.Click += (_, _) => SelectTool(captured);
@@ -218,7 +237,7 @@ public sealed partial class GeometryWorkbenchWindow
 
     private void UpdateSpatialTools()
     {
-        bool spatial = Document.State.ThreeDimensional;
+        bool spatial = ActiveGraphics.ThreeDimensional;
         if (_spatialToolsVisible == spatial) return;
         _spatialToolsVisible = spatial;
         foreach (var group in _spatialToolGroups) group.Visibility = spatial ? Visibility.Visible : Visibility.Collapsed;
@@ -230,9 +249,8 @@ public sealed partial class GeometryWorkbenchWindow
     {
         int previous = _activeToolIndex;
         _activeToolIndex = Math.Clamp(index, 0, DrawingTools.Length - 1);
-        if (DrawingTools[_activeToolIndex].Spatial && !Document.State.ThreeDimensional) _activeToolIndex = 0;
-        _view.ConstructionToolActive = _activeToolIndex > 0;
-        _view.AcceptToolObject = _view.ConstructionToolActive ? AcceptToolObject : null;
+        if (DrawingTools[_activeToolIndex].Spatial && !ActiveGraphics.ThreeDimensional) _activeToolIndex = 0;
+        SyncToolTarget();
         ClearToolSelection();
         for (int i = 0; i < _toolButtons.Count; i++)
             if (_toolButtons[i] is not null) _toolButtons[i].IsSelected = i == _activeToolIndex;
@@ -242,6 +260,20 @@ public sealed partial class GeometryWorkbenchWindow
             _toolBanner.Visibility = _activeToolIndex > 0 ? Visibility.Visible : Visibility.Collapsed;
         if (previous != _activeToolIndex)
             DispatchEvent("", "OnSetMode", tool.GeoGebraMode.ToString(System.Globalization.CultureInfo.InvariantCulture));
+    }
+
+    private void SyncToolTarget()
+    {
+        BindTool(_primaryView);
+        BindTool(_secondaryView);
+        BindTool(_spatialView);
+
+        void BindTool(ConstructionView view)
+        {
+            if (view is null) return;
+            view.ConstructionToolActive = _activeToolIndex > 0 && ReferenceEquals(view, _view);
+            view.AcceptToolObject = view.ConstructionToolActive ? AcceptToolObject : null;
+        }
     }
 
     private static UIElement CreateToolGlyph(string kind)
@@ -377,48 +409,48 @@ public sealed partial class GeometryWorkbenchWindow
     }
 
 
-    private static readonly (string Group, string Name, string Input)[] Examples =
+    private static (string Group, string Name, string Input)[] Examples => new[]
     {
-        ("点线与构造", "两点直线与中点", "A=(-3,0);B=(3,2);l=Line(A,B);M=Midpoint(A,B)"),
-        ("点线与构造", "垂线与平行线", "A=(1,3);l=Line((-3,0),(4,1));p=Perpendicular(A,l);q=Parallel(A,l)"),
-        ("点线与构造", "圆与切线", "c=Circle((0,0),3);A=(5,0);g=Tangent(A,c)"),
-        ("点线与构造", "两圆交点", "c=Circle((0,0),3);d=Circle((3,0),2);I=Intersect(c,d)"),
-        ("点线与构造", "正多边形", "g=RegularPolygon((-2,0),(2,0),6)"),
-        ("变换与度量", "旋转与平移", "g=Polygon((0,0),(3,0),(1,2));h=Rotate(g,pi/3,(0,0));k=Translate(h,Vector((3,2)))"),
-        ("变换与度量", "圆反演", "c=Circle((0,0),3);A=(4,2);B=Reflect(A,c)"),
-        ("变换与度量", "关系检验", "l=Line((0,0),(2,1));m=Parallel((0,3),l);r=Relation(l,m,\"parallel\")"),
-        ("函数与圆锥曲线", "参数驱动函数", "a=1;f(x)=a*sin(x);d=Derivative(f,x);R=Root(f);E=Extremum(f)"),
-        ("函数与圆锥曲线", "椭圆及焦点", "c=Ellipse((-3,0),(3,0),5);F=Focus(c);d=Directrix(c)"),
-        ("函数与圆锥曲线", "双曲线及渐近线", "c=Hyperbola((-4,0),(4,0),2);a=Asymptote(c)"),
-        ("函数与圆锥曲线", "隐式曲线", "a=2;g=x^3+y^3-3*a*x*y=0"),
-        ("函数与圆锥曲线", "参数曲线与极坐标", "g=Curve(4*cos(t),3*sin(t),t,0,2*pi);h=PolarCurve(3*cos(5*t),0,2*pi)"),
-        ("函数与圆锥曲线", "不等式可行域", "g=x>=0 && y>=0 && x+y<=5"),
-        ("微积分", "切线与密切圆", "f(x)=x^2/4;T=Tangent((2,0),f);c=OsculatingCircle(f,2);k=Curvature(f,2)"),
-        ("微积分", "定积分区域", "f(x)=sin(x);g=IntegralArea(f,0,pi)"),
-        ("微积分", "方向场与微分方程", "g=SlopeField(x-y);h=SolveODE(x-y,0,1,6)"),
-        ("三维", "立体与截面", "g=Cube((-2,-2,-2),4);p=Plane((0,0,0),Vector((1,1,1)));c=Intersect(p,g)"),
-        ("三维", "多边形拉伸", "p=RegularPolygon((-2,-1),(2,-1),5);g=Prism(p,4);h=Pyramid(p,6)"),
-        ("三维", "正多面体", "g=Dodecahedron((0,0,0),2);v=Volume(g);a=SurfaceArea(g)"),
-        ("三维", "球、圆柱与圆锥", "g=Sphere((-4,0,0),2);h=Cylinder((0,0,0),(0,0,4),2);k=Cone((5,0,0),(5,0,4),2)"),
-        ("三维", "函数曲面", "g=Surface(sin(x)*cos(y),-5,5,-5,5)"),
-        ("三维", "空间参数曲线", "g=Curve(3*cos(t),3*sin(t),t/2,t,-6,6)"),
-        ("三维", "参数曲面", "g=Surface((3+cos(v))*cos(u),(3+cos(v))*sin(u),sin(v),u,0,2*pi,v,0,2*pi)"),
-        ("三维", "隐式曲面", "g=x^2+y^2-z^2=4"),
-        ("三维", "多面体动态展开", "a=1;g=Cube((-2,-2,-2),4);n=Net(g,a)"),
-        ("三维", "旋转曲面", "g=Curve(2+t,0,t,0,4);l=Line((0,0,0),(0,0,1));s=Revolve(g,l)"),
-        ("批量构造", "点序列", "g=Sequence((k, sin(k)),k,-8,8,0.5)"),
-        ("批量构造", "Zip 列表映射", "g=Zip(k^2,k,{1,2,3,4})"),
-        ("批量构造", "参数轨迹", "a=0;P=(a,a^2);g=Locus(P,a,-3,3)"),
-        ("批量构造", "符号证明", "A=(-2,1);B=(3,4);M=Midpoint(A,B);p=ProveDetails(AreCollinear(A,M,B))"),
-        ("批量构造", "自定义工具", "DefineTool(DiameterCircle,{U,V},Circle(Midpoint(U,V),Distance(U,V)/2));A=(-3,0);B=(3,2);c=DiameterCircle(A,B)"),
-        ("批量构造", "交互控件", "a=2;f(x)=a*x^2;show=Checkbox(true);input=InputBox(a);choice=Dropdown({1,2,3},2);next=Button(\"下一步\")"),
-        ("CAS", "解方程", "Solve(x^3-2*x-1=0,x)"),
-        ("CAS", "解方程组", "Solve({x+y=5,x-y=1},{x,y})"),
-        ("CAS", "因式分解", "Factor(x^4-1)"),
-        ("CAS", "定积分", "Integral(x^2,x,0,3)"),
-        ("CAS", "极限", "Limit(sin(x)/x,x,0)"),
-        ("CAS", "矩阵求逆", "Inverse([[1,2],[3,4]])"),
-        ("CAS", "复数", "Expand((2+3*i)^3)"),
+        (Loc.T("modules.geometry.examples.groupLines"), Loc.T("modules.geometry.examples.twoPointLineMidpoint"), "A=(-3,0);B=(3,2);l=Line(A,B);M=Midpoint(A,B)"),
+        (Loc.T("modules.geometry.examples.groupLines"), Loc.T("modules.geometry.examples.perpendicularParallel"), "A=(1,3);l=Line((-3,0),(4,1));p=Perpendicular(A,l);q=Parallel(A,l)"),
+        (Loc.T("modules.geometry.examples.groupLines"), Loc.T("modules.geometry.examples.circleTangent"), "c=Circle((0,0),3);A=(5,0);g=Tangent(A,c)"),
+        (Loc.T("modules.geometry.examples.groupLines"), Loc.T("modules.geometry.examples.twoCircleIntersection"), "c=Circle((0,0),3);d=Circle((3,0),2);I=Intersect(c,d)"),
+        (Loc.T("modules.geometry.examples.groupLines"), Loc.T("modules.geometry.examples.regularPolygon"), "g=RegularPolygon((-2,0),(2,0),6)"),
+        (Loc.T("modules.geometry.examples.groupTransforms"), Loc.T("modules.geometry.examples.rotationTranslation"), "g=Polygon((0,0),(3,0),(1,2));h=Rotate(g,pi/3,(0,0));k=Translate(h,Vector((3,2)))"),
+        (Loc.T("modules.geometry.examples.groupTransforms"), Loc.T("modules.geometry.examples.circleInversion"), "c=Circle((0,0),3);A=(4,2);B=Reflect(A,c)"),
+        (Loc.T("modules.geometry.examples.groupTransforms"), Loc.T("modules.geometry.examples.relationshipTest"), "l=Line((0,0),(2,1));m=Parallel((0,3),l);r=Relation(l,m,\"parallel\")"),
+        (Loc.T("modules.geometry.examples.groupFunctions"), Loc.T("modules.geometry.examples.parameterDrivenFunction"), "a=1;f(x)=a*sin(x);d=Derivative(f,x);R=Root(f);E=Extremum(f)"),
+        (Loc.T("modules.geometry.examples.groupFunctions"), Loc.T("modules.geometry.examples.ellipseFoci"), "c=Ellipse((-3,0),(3,0),5);F=Focus(c);d=Directrix(c)"),
+        (Loc.T("modules.geometry.examples.groupFunctions"), Loc.T("modules.geometry.examples.hyperbolaAsymptotes"), "c=Hyperbola((-4,0),(4,0),2);a=Asymptote(c)"),
+        (Loc.T("modules.geometry.examples.groupFunctions"), Loc.T("modules.geometry.examples.implicitCurve"), "a=2;g=x^3+y^3-3*a*x*y=0"),
+        (Loc.T("modules.geometry.examples.groupFunctions"), Loc.T("modules.geometry.examples.parametricPolar"), "g=Curve(4*cos(t),3*sin(t),t,0,2*pi);h=PolarCurve(3*cos(5*t),0,2*pi)"),
+        (Loc.T("modules.geometry.examples.groupFunctions"), Loc.T("modules.geometry.examples.inequalityRegion"), "g=x>=0 && y>=0 && x+y<=5"),
+        (Loc.T("modules.geometry.examples.groupCalculus"), Loc.T("modules.geometry.examples.tangentOsculating"), "f(x)=x^2/4;T=Tangent((2,0),f);c=OsculatingCircle(f,2);k=Curvature(f,2)"),
+        (Loc.T("modules.geometry.examples.groupCalculus"), Loc.T("modules.geometry.examples.integralRegion"), "f(x)=sin(x);g=IntegralArea(f,0,pi)"),
+        (Loc.T("modules.geometry.examples.groupCalculus"), Loc.T("modules.geometry.examples.slopeFieldOde"), "g=SlopeField(x-y);h=SolveODE(x-y,0,1,6)"),
+        (Loc.T("modules.geometry.examples.group3D"), Loc.T("modules.geometry.examples.solidsSections"), "g=Cube((-2,-2,-2),4);p=Plane((0,0,0),Vector((1,1,1)));c=Intersect(p,g)"),
+        (Loc.T("modules.geometry.examples.group3D"), Loc.T("modules.geometry.examples.polygonExtrusion"), "p=RegularPolygon((-2,-1),(2,-1),5);g=Prism(p,4);h=Pyramid(p,6)"),
+        (Loc.T("modules.geometry.examples.group3D"), Loc.T("modules.geometry.examples.regularPolyhedra"), "g=Dodecahedron((0,0,0),2);v=Volume(g);a=SurfaceArea(g)"),
+        (Loc.T("modules.geometry.examples.group3D"), Loc.T("modules.geometry.examples.sphereCylinderCone"), "g=Sphere((-4,0,0),2);h=Cylinder((0,0,0),(0,0,4),2);k=Cone((5,0,0),(5,0,4),2)"),
+        (Loc.T("modules.geometry.examples.group3D"), Loc.T("modules.geometry.examples.functionSurface"), "g=Surface(sin(x)*cos(y),-5,5,-5,5)"),
+        (Loc.T("modules.geometry.examples.group3D"), Loc.T("modules.geometry.examples.spatialParametricCurve"), "g=Curve(3*cos(t),3*sin(t),t/2,t,-6,6)"),
+        (Loc.T("modules.geometry.examples.group3D"), Loc.T("modules.geometry.examples.parametricSurface"), "g=Surface((3+cos(v))*cos(u),(3+cos(v))*sin(u),sin(v),u,0,2*pi,v,0,2*pi)"),
+        (Loc.T("modules.geometry.examples.group3D"), Loc.T("modules.geometry.examples.implicitSurface"), "g=x^2+y^2-z^2=4"),
+        (Loc.T("modules.geometry.examples.group3D"), Loc.T("modules.geometry.examples.dynamicNet"), "a=1;g=Cube((-2,-2,-2),4);n=Net(g,a)"),
+        (Loc.T("modules.geometry.examples.group3D"), Loc.T("modules.geometry.examples.surfaceOfRevolutionExample"), "g=Curve(2+t,0,t,0,4);l=Line((0,0,0),(0,0,1));s=Revolve(g,l)"),
+        (Loc.T("modules.geometry.examples.groupBatch"), Loc.T("modules.geometry.examples.pointSequence"), "g=Sequence((k, sin(k)),k,-8,8,0.5)"),
+        (Loc.T("modules.geometry.examples.groupBatch"), Loc.T("modules.geometry.examples.zipMapping"), "g=Zip(k^2,k,{1,2,3,4})"),
+        (Loc.T("modules.geometry.examples.groupBatch"), Loc.T("modules.geometry.examples.parametricLocus"), "a=0;P=(a,a^2);g=Locus(P,a,-3,3)"),
+        (Loc.T("modules.geometry.examples.groupBatch"), Loc.T("modules.geometry.examples.symbolicProof"), "A=(-2,1);B=(3,4);M=Midpoint(A,B);p=ProveDetails(AreCollinear(A,M,B))"),
+        (Loc.T("modules.geometry.examples.groupBatch"), Loc.T("modules.geometry.examples.customTool"), "DefineTool(DiameterCircle,{U,V},Circle(Midpoint(U,V),Distance(U,V)/2));A=(-3,0);B=(3,2);c=DiameterCircle(A,B)"),
+        (Loc.T("modules.geometry.examples.groupBatch"), Loc.T("modules.geometry.examples.interactiveControls"), "a=2;f(x)=a*x^2;show=Checkbox(true);input=InputBox(a);choice=Dropdown({1,2,3},2);next=Button(\"下一步\")"),
+        ("CAS", Loc.T("modules.geometry.examples.solveEquation"), "Solve(x^3-2*x-1=0,x)"),
+        ("CAS", Loc.T("modules.geometry.examples.solveSystem"), "Solve({x+y=5,x-y=1},{x,y})"),
+        ("CAS", Loc.T("modules.geometry.examples.factor"), "Factor(x^4-1)"),
+        ("CAS", Loc.T("modules.geometry.examples.definiteIntegral"), "Integral(x^2,x,0,3)"),
+        ("CAS", Loc.T("modules.geometry.examples.limit"), "Limit(sin(x)/x,x,0)"),
+        ("CAS", Loc.T("modules.geometry.examples.matrixInverse"), "Inverse([[1,2],[3,4]])"),
+        ("CAS", Loc.T("modules.geometry.examples.complexNumbers"), "Expand((2+3*i)^3)"),
     };
     internal static IEnumerable<(string Group, string Name, string Input)> ExampleCommands => Examples;
 
@@ -434,17 +466,17 @@ public sealed partial class GeometryWorkbenchWindow
                 button.Click += (_, _) =>
                 {
                     _input.Text = example.Input;
-                    if (example.Group == "三维") Document.SetView(Document.State with { ThreeDimensional = true });
-                    SetStatus(example.Group == "CAS" ? "点击“CAS 计算”查看精确结果。" : "点击“创建 / 更新”加入构造。相同名称会更新已有对象。");
+                    if (example.Group == Loc.T("modules.geometry.examples.group3D")) UpdateSpatialGraphics(state => state, openLegacyView: true);
+                    SetStatus(example.Group == "CAS" ? Loc.T("modules.geometry.examples.casResultHint") : Loc.T("modules.geometry.examples.createHint"));
                 };
                 ToolTipService.SetToolTip(button, example.Input); rows.Children.Add(button);
             }
             panel.Children.Add(new Expander { Header = group.Key, Content = rows, HorizontalAlignment = HorizontalAlignment.Stretch });
         }
-        var protocol = new Slider { Header = "构造步骤回放", Minimum = 0, Maximum = Document.State.Objects.Count, Value = Document.State.Objects.Count, StepFrequency = 1 };
+        var protocol = new Slider { Header = Loc.T("modules.geometry.examples.protocolPlayback"), Minimum = 0, Maximum = Document.State.Objects.Count, Value = Document.State.Objects.Count, StepFrequency = 1 };
         protocol.ValueChanged += (_, _) => { _protocolStep = (int)protocol.Value; RenderView(); };
         panel.Children.Add(protocol);
-        var all = new Button { Content = "显示完整构造", MinHeight = 40 };
+        var all = new Button { Content = Loc.T("modules.geometry.protocolView.showAll"), MinHeight = 40 };
         all.Click += (_, _) => { _protocolStep = int.MaxValue; RenderView(); }; panel.Children.Add(all);
         var flyout = new Flyout { Content = new ScrollViewer { Content = panel, MaxHeight = 620 }, Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.Bottom };
         flyout.ShowAt(anchor ?? _input);

@@ -1,4 +1,5 @@
 ﻿using InkCanvas.Controls.Animation;
+using InkCanvas.Core.Localization;
 using Microsoft.UI.Xaml;
 using InkCanvas.Core.Ink;
 using Microsoft.UI.Xaml.Controls;
@@ -405,7 +406,7 @@ public sealed class TouchIconButton : Button
             _selection.IsSelected = IsSelected;
             _selection.Opacity = IsEnabled ? 1 : .45;
         }
-        AutomationProperties.SetItemStatus(this, IsSelected ? "已选中" : "");
+        AutomationProperties.SetItemStatus(this, IsSelected ? Loc.T("controls.a11y.selected") : "");
         if (_customIconOutline is not null) _customIconOutline.Stroke = fg;
     }
 }

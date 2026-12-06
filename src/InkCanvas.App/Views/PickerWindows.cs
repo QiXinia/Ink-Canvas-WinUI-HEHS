@@ -1,5 +1,6 @@
 using InkCanvas.App.Services;
 using InkCanvas.Controls.Controls;
+using InkCanvas.Core.Localization;
 using InkCanvas.Ink;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -53,7 +54,7 @@ public sealed class PenPaletteWindow : Window
         _reuse = reuse;
         _theme = theme;
         IsHighlighter = highlighter;
-        Title = highlighter ? "荧光笔" : "墨迹选项";
+        Title = highlighter ? Loc.T("dialogs.picker.highlighterTitle") : Loc.T("dialogs.picker.inkOptionsTitle");
 
         _palette = new PenPalette(highlighter, settings) { Controller = controller };
         _palette.ApplyChrome(theme);
@@ -356,7 +357,7 @@ public sealed class ShapePickerWindow : Window
         _theme = theme;
         _controller = controller;
         _polygonExtension = controller.PolygonExtension;
-        Title = "图形";
+        Title = Loc.T("dialogs.picker.shapeTitle");
 
         _preview = new ShapePreview(controller, theme, boardMode);
 
@@ -391,7 +392,7 @@ public sealed class ShapePickerWindow : Window
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
         };
-        AutomationProperties.SetName(scroll, "图形");
+        AutomationProperties.SetName(scroll, Loc.T("dialogs.picker.shapeTitle"));
         Content = scroll;
 
         WindowChrome.MakeBorderless(this, topmost: true, noActivate: true);

@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json.Nodes;
+using InkCanvas.Core.Localization;
 
 namespace InkCanvas.Modules.AiAssistant;
 
@@ -25,7 +26,7 @@ public static class AssistantCompaction
             token.ThrowIfCancellationRequested();
             string result = await summarize("已有摘要\n" + summary + "\n追加资料\n" + chunk, token);
             token.ThrowIfCancellationRequested();
-            if (string.IsNullOrWhiteSpace(result)) throw new InvalidDataException("上下文压缩未返回摘要，原始历史已保留。");
+            if (string.IsNullOrWhiteSpace(result)) throw new InvalidDataException(Loc.T("modules.ai.compaction.noSummary"));
             summary = result;
         }
         return summary;

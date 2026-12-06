@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using InkCanvas.Controls.Controls;
 using InkCanvas.Core.History;
+using InkCanvas.Core.Localization;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -43,16 +44,16 @@ public sealed partial class PdfWindow
         controls.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
         controls.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         var title = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
-        title.Children.Add(new TextBlock { Text = "页面管理", FontSize = 18, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
+        title.Children.Add(new TextBlock { Text = Loc.T("modules.pdf.organizer.title"), FontSize = 18, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
         title.Children.Add(_organizerCount);
         controls.Children.Add(title);
         var zoom = new Grid { ColumnSpacing = 4, VerticalAlignment = VerticalAlignment.Center };
         foreach (double width in new[] { 40, 96, 40, 40 })
             zoom.ColumnDefinitions.Add(new() { Width = new GridLength(width) });
-        var smaller = Command("缩小页面缩略图", Symbol.ZoomOut, () => _organizerZoom.Value -= 10);
-        var larger = Command("放大页面缩略图", Symbol.ZoomIn, () => _organizerZoom.Value += 10);
-        AutomationProperties.SetName(_organizerZoom, "PDF 页面缩略图大小");
-        ToolTipService.SetToolTip(_organizerZoom, "调整页面缩略图大小");
+        var smaller = Command(Loc.T("modules.pdf.organizer.zoomOutThumbnails"), Symbol.ZoomOut, () => _organizerZoom.Value -= 10);
+        var larger = Command(Loc.T("modules.pdf.organizer.zoomInThumbnails"), Symbol.ZoomIn, () => _organizerZoom.Value += 10);
+        AutomationProperties.SetName(_organizerZoom, Loc.T("modules.pdf.organizer.thumbnailSize"));
+        ToolTipService.SetToolTip(_organizerZoom, Loc.T("modules.pdf.organizer.adjustThumbnailSize"));
         zoom.Children.Add(smaller);
         Grid.SetColumn(_organizerZoom, 1); zoom.Children.Add(_organizerZoom);
         Grid.SetColumn(larger, 2); zoom.Children.Add(larger);
@@ -66,15 +67,15 @@ public sealed partial class PdfWindow
             ResizeOrganizerItems();
         };
         var actions = CommandGroup();
-        _organizerOpenPage = OrganizerCommand("打开选中页", "打开", Symbol.OpenFile, OpenOrganizerSelection);
-        _organizerPrevious = OrganizerCommand("前移选中页", "前移", Symbol.Back, () => MoveOrganizerSelection(-1));
-        _organizerNext = OrganizerCommand("后移选中页", "后移", Symbol.Forward, () => MoveOrganizerSelection(1));
-        _organizerRotateLeft = OrganizerCommand("逆时针旋转选中页", "左转", Symbol.Rotate, () => RotateOrganizerSelection(-90));
+        _organizerOpenPage = OrganizerCommand(Loc.T("modules.pdf.organizer.openSelected"), Loc.T("modules.pdf.organizer.open"), Symbol.OpenFile, OpenOrganizerSelection);
+        _organizerPrevious = OrganizerCommand(Loc.T("modules.pdf.organizer.moveSelectedForward"), Loc.T("modules.pdf.organizer.forward"), Symbol.Back, () => MoveOrganizerSelection(-1));
+        _organizerNext = OrganizerCommand(Loc.T("modules.pdf.organizer.moveSelectedBackward"), Loc.T("modules.pdf.organizer.backward"), Symbol.Forward, () => MoveOrganizerSelection(1));
+        _organizerRotateLeft = OrganizerCommand(Loc.T("modules.pdf.organizer.rotateSelectedCounterclockwise"), Loc.T("modules.pdf.organizer.rotateLeft"), Symbol.Rotate, () => RotateOrganizerSelection(-90));
         _organizerRotateLeft.SetContent(new SymbolIcon(Symbol.Rotate) { RenderTransformOrigin = new(.5, .5), RenderTransform = new ScaleTransform { ScaleX = -1 } });
-        _organizerRotateRight = OrganizerCommand("顺时针旋转选中页", "右转", Symbol.Rotate, () => RotateOrganizerSelection(90));
-        _organizerDelete = OrganizerCommand("删除选中页", "删除", Symbol.Delete, DeleteOrganizerSelection);
-        _organizerUndo = OrganizerCommand("撤销页面更改", "撤销", Symbol.Undo, () => Controller.Undo());
-        _organizerRedo = OrganizerCommand("重做页面更改", "重做", Symbol.Redo, () => Controller.Redo());
+        _organizerRotateRight = OrganizerCommand(Loc.T("modules.pdf.organizer.rotateSelectedClockwise"), Loc.T("modules.pdf.organizer.rotateRight"), Symbol.Rotate, () => RotateOrganizerSelection(90));
+        _organizerDelete = OrganizerCommand(Loc.T("modules.pdf.organizer.deleteSelected"), Loc.T("modules.pdf.organizer.delete"), Symbol.Delete, DeleteOrganizerSelection);
+        _organizerUndo = OrganizerCommand(Loc.T("modules.pdf.organizer.undo"), Loc.T("modules.pdf.organizer.undoLabel"), Symbol.Undo, () => Controller.Undo());
+        _organizerRedo = OrganizerCommand(Loc.T("modules.pdf.organizer.redo"), Loc.T("modules.pdf.organizer.redoLabel"), Symbol.Redo, () => Controller.Redo());
         foreach (var button in new[] { _organizerOpenPage, _organizerPrevious, _organizerNext, _organizerRotateLeft,
             _organizerRotateRight, _organizerDelete, _organizerUndo, _organizerRedo })
             actions.Children.Add(button);
@@ -89,8 +90,8 @@ public sealed partial class PdfWindow
         Grid.SetRow(_pageGrid, 2); _organizer.Children.Add(_pageGrid);
         Grid.SetRow(_organizer, 1); _root.Children.Add(_organizer);
 
-        AutomationProperties.SetName(_pageGrid, "PDF 页面管理网格");
-        AutomationProperties.SetName(_organizerCount, "PDF 页面选择计数");
+        AutomationProperties.SetName(_pageGrid, Loc.T("modules.pdf.organizer.gridName"));
+        AutomationProperties.SetName(_organizerCount, Loc.T("modules.pdf.organizer.selectionCount"));
         _pageGrid.Margin = new Thickness(12, 0, 12, 8);
         ScrollViewer.SetHorizontalScrollMode(_pageGrid, ScrollMode.Disabled);
         ScrollViewer.SetHorizontalScrollBarVisibility(_pageGrid, ScrollBarVisibility.Disabled);
@@ -163,7 +164,7 @@ public sealed partial class PdfWindow
             }
             var next = _gridItems.Select(item => item.Index).ToArray();
             if (next.Length == _pageOrder.Length && next.Distinct().Count() == next.Length)
-                ChangePageOrder(next, "移动 PDF 页面");
+                ChangePageOrder(next, Loc.T("modules.pdf.organizer.movePageTitle"));
         };
         ConfigureOrganizerThumbnails();
         _inkHistory.Changed += UpdateOrganizerCommands;
@@ -272,7 +273,7 @@ public sealed partial class PdfWindow
     {
         if (!_organizerOpen || _syncingPageGrid) return;
         int count = _pageGrid.SelectedItems.Count;
-        _organizerCount.Text = count == 0 ? $"共 {_layout.Count} 页" : $"已选 {count} 页 · 共 {_layout.Count} 页";
+        _organizerCount.Text = count == 0 ? Loc.T("modules.pdf.organizer.count", _layout.Count) : Loc.T("modules.pdf.organizer.selectedCount", count, _layout.Count);
         _organizerOpenPage.IsEnabled = count == 1;
         bool editable = count > 0 && CanOrganizePages;
         _organizerRotateLeft.IsEnabled = _organizerRotateRight.IsEnabled = editable;
@@ -338,7 +339,7 @@ public sealed partial class PdfWindow
         var next = _pageOrder.ToArray();
         for (int i = direction < 0 ? 1 : next.Length - 2; i >= 0 && i < next.Length; i -= direction)
             if (selected.Contains(next[i])) (next[i], next[i + direction]) = (next[i + direction], next[i]);
-        ChangePageOrder(next, "移动 PDF 页面");
+        ChangePageOrder(next, Loc.T("modules.pdf.organizer.movePageTitle"));
     }
 
     private void RotateOrganizerSelection(int degrees) => RotatePages(SelectedSourcePages(), degrees);
@@ -348,7 +349,7 @@ public sealed partial class PdfWindow
         if (!CanOrganizePages) return;
         var selected = SelectedSourcePages().ToHashSet();
         if (selected.Count == 0 || selected.Count >= _pageOrder.Length) return;
-        ChangePageOrder(_pageOrder.Where(page => !selected.Contains(page)).ToArray(), "删除 PDF 页面");
+        ChangePageOrder(_pageOrder.Where(page => !selected.Contains(page)).ToArray(), Loc.T("modules.pdf.organizer.deletePageTitle"));
     }
 
     internal bool ChangePageOrder(int[] order, string operation)
@@ -386,7 +387,7 @@ public sealed partial class PdfWindow
         _pageNumber.Text = (PageIndex + 1).ToString();
         if (_organizerOpen) RefreshOrganizerItems(selection.Where(page => _layout.PositionOf(page) >= 0).DefaultIfEmpty(_pageIndex).ToArray());
         _version++;
-        UpdateTitle();
+        UpdateDocumentStatus();
         ReadingProgressChanged?.Invoke();
     }
 
@@ -403,8 +404,8 @@ public sealed partial class PdfWindow
                 if (value != _isChecked) selectionRequested(this, value);
             }
         }
-        public string SelectionLabel => $"选择第 {PageNumber} 页";
-        public string Caption => _current ? $"{PageNumber} · 当前页" : PageNumber;
+        public string SelectionLabel => Loc.T("modules.pdf.organizer.selectPage", PageNumber);
+        public string Caption => _current ? Loc.T("modules.pdf.organizer.currentPage", PageNumber) : PageNumber;
         public Visibility SelectionOutline => _isChecked ? Visibility.Visible : Visibility.Collapsed;
 
         public override void SetPosition(int position)

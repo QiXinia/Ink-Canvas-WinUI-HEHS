@@ -1,3 +1,4 @@
+using InkCanvas.Core.Localization;
 using InkCanvas.Features.Persistence;
 
 namespace InkCanvas.App.Services;
@@ -12,7 +13,7 @@ public sealed partial class ShellController
     {
         _ = Services.Archives.SaveIfDueAsync();
         if (_board is null && !DocumentActive && Services.ScreenArchives.TakeScheduledSave(_lastSlideShowState))
-            _ = SaveScreenArchiveAsync("定时屏幕存档");
+            _ = SaveScreenArchiveAsync(Loc.T("app.archiveReason.timed"));
         var automation = Services.Settings.Automation;
         long now = Environment.TickCount64;
         if (!automation.AutoDelSavedFiles) { _cleanupConfiguration = null; return; }

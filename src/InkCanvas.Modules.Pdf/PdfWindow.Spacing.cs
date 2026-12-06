@@ -2,6 +2,7 @@ using System.Numerics;
 using InkCanvas.Controls.Controls;
 using InkCanvas.Core.History;
 using InkCanvas.Core.Ink;
+using InkCanvas.Core.Localization;
 using InkCanvas.Ink;
 using InkCanvas.Ink.Rendering;
 using InkCanvas.Pdf;
@@ -30,7 +31,7 @@ public sealed partial class PdfWindow
     };
     private readonly TouchIconButton _deleteSpacing = new()
     {
-        Glyph = Glyphs.Delete, Label = "删除", Width = 76, Height = 44, Visibility = Visibility.Collapsed,
+        Glyph = Glyphs.Delete, Label = Loc.T("modules.pdf.spacing.delete"), Width = 76, Height = 44, Visibility = Visibility.Collapsed,
     };
     private ToggleMenuFlyoutItem _insertSpacingItem, _guideItem;
     private TouchIconButton _spacingButton;
@@ -75,7 +76,7 @@ public sealed partial class PdfWindow
     {
         _viewport.Children.Insert(_viewport.Children.IndexOf(_selectionHost), _spacingInput);
         _selectionHost.Children.Add(_deleteSpacing);
-        AutomationProperties.SetName(_deleteSpacing, "删除选中的纵向空白或分栏辅助线");
+        AutomationProperties.SetName(_deleteSpacing, Loc.T("modules.pdf.spacing.deleteTooltip"));
         _deleteSpacing.Click += (_, _) => TryDeleteLayoutSelection();
         _ink.InterceptPointerPressed = TrySelectSpacing;
         _spacingInput.PointerPressed += (_, args) =>
@@ -88,7 +89,7 @@ public sealed partial class PdfWindow
             if (!TryPagePoint(sample.Position, out int page, out var point)) return;
             if (_pageRotations[page] != 0)
             {
-                SetStatus("请先将此页面旋转回原方向，再编辑空白或分栏辅助线");
+                SetStatus(Loc.T("modules.pdf.spacing.rotateFirstWarning"));
                 return;
             }
             var geometry = _file.Pages[page];
@@ -126,9 +127,9 @@ public sealed partial class PdfWindow
                 next = spacing with { Guides = [..spacing.Guides, new(drag.Id, x)] };
             }
             CancelSpacingDrag(restoreView: next is null);
-            if (next is not null) ChangeSpacing(drag.Page, next, placingGuide ? "添加分栏辅助线" : "插入纵向空白");
+            if (next is not null) ChangeSpacing(drag.Page, next, placingGuide ? Loc.T("modules.pdf.spacing.addGuide") : Loc.T("modules.pdf.spacing.insertVerticalSpace"));
             else if (placingGuide) SetStatus(PageSpacing(drag.Page).Guides.Length >= PdfPageSpacing.MaximumGuides
-                ? "本页的分栏辅助线已达到上限" : "请与页边和已有分栏线留出间距");
+                ? Loc.T("modules.pdf.spacing.guideLimit") : Loc.T("modules.pdf.spacing.guideSpacingWarning"));
             args.Handled = true;
         };
         _spacingInput.PointerCanceled += CancelSpacingPointer;
@@ -183,7 +184,7 @@ public sealed partial class PdfWindow
         _guideItem.IsChecked = tool == SpacingTool.Guide;
         _spacingButton.IsSelected = tool != SpacingTool.None;
         if (tool != SpacingTool.None) SetStatus(tool == SpacingTool.Insert
-            ? "从插入位置向下拖动。靠近视口底部停留可继续滚动" : "点按页面放置分栏竖线，也可左右拖动后松开确认", inputHint: true);
+            ? Loc.T("modules.pdf.spacing.dragInstructions") : Loc.T("modules.pdf.spacing.clickInstructions"), inputHint: true);
         else if (_statusIsInputHint) SetStatus(null);
         InvalidateSpacing();
     }
@@ -295,7 +296,7 @@ public sealed partial class PdfWindow
     internal bool TryDeleteLayoutSelection()
     {
         if (_layoutSelection is not { } selected || !CanEdit || Controller.HasActiveInteraction) return false;
-        ChangeSpacing(selected.Page, PageSpacing(selected.Page).Remove(selected.Id), "删除页面空白或辅助线");
+        ChangeSpacing(selected.Page, PageSpacing(selected.Page).Remove(selected.Id), Loc.T("modules.pdf.spacing.deleteTitle"));
         return true;
     }
 
@@ -304,7 +305,7 @@ public sealed partial class PdfWindow
         if (!CanEdit || Controller.HasActiveInteraction || _spacingDrag is not null) return;
         if (inkOnly) Controller.ClearHandwriting();
         else if (PageSpacing(_pageIndex).IsEmpty) Controller.Clear();
-        else ChangeSpacing(_pageIndex, PdfPageSpacing.Empty, "清屏", clearAll: true);
+        else ChangeSpacing(_pageIndex, PdfPageSpacing.Empty, Loc.T("modules.pdf.spacing.clear"), clearAll: true);
     }
 
     internal void ChangeSpacing(int page, PdfPageSpacing next, string name, bool clearAll = false)

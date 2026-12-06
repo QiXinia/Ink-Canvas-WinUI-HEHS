@@ -1,13 +1,17 @@
+using System.Numerics;
 using System.Text;
 using InkCanvas.AnalyticGeometry.Algebra;
 using InkCanvas.AnalyticGeometry.Handwriting;
 using InkCanvas.Controls.Controls;
 using InkCanvas.Core.Ink;
+using InkCanvas.Core.Localization;
+using InkCanvas.Core.Selection;
 using InkCanvas.Ink;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Shapes;
 using Windows.UI;
@@ -27,15 +31,15 @@ public sealed class HandwritingInput : UserControl, IDisposable
     private readonly InkController _controller = new() { RecognizeShapes = false, MultiTouchEnabled = true, PalmErases = false };
     private readonly InkSurface _surface;
     private readonly Canvas _gridBackdrop = new() { IsHitTestVisible = false };
-    private readonly Canvas _correctOverlay = new() { Visibility = Visibility.Collapsed };
     private readonly MathFormulaView _liveMath = new();
     private readonly TextBlock _expressionBadge = new() { FontFamily = new FontFamily("Cambria Math"), FontSize = 14, Opacity = 0.78, VerticalAlignment = VerticalAlignment.Center };
-    private readonly Button _insertButton = new() { Content = "插入公式", MinHeight = 40, MinWidth = 88, IsEnabled = false };
+    private readonly Button _insertButton = new() { Content = Loc.T("modules.geometry.handwriting.insertFormula"), MinHeight = 40, MinWidth = 88, IsEnabled = false };
     private readonly StackPanel _candidates = new() { Orientation = Orientation.Horizontal, Spacing = 6 };
     private readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap, FontSize = 12, Opacity = 0.78 };
     private readonly TouchIconButton _writeBtn, _eraseBtn, _correctBtn;
-    private readonly Button _recognize = new() { Content = "识别", MinHeight = 40, MinWidth = 64 };
+    private readonly Button _recognize = new() { Content = Loc.T("modules.geometry.handwriting.recognize"), MinHeight = 40, MinWidth = 64 };
     private readonly DispatcherQueueTimer _autoRecognize;
+    internal Func<nint> PickerOwner { get; set; }
     private readonly Dictionary<Guid, (Guid[] Strokes, string Symbol)> _symbolOverrides = new();
     private readonly CancellationTokenSource _lifetime = new();
 
@@ -48,6 +52,8 @@ public sealed class HandwritingInput : UserControl, IDisposable
 
     public event Action<string> CandidateChosen;
     public event Action<string, string> FormulaInserted;
+    internal event Action<string, string, string> AnnotationInserted;
+    internal string InsertButtonText { set => _insertButton.Content = value; }
     public bool RecognitionAvailable => true;
     public InkController Controller => _controller;
     public MathInkRecognitionResult LastRecognition => _lastResult;
@@ -64,7 +70,9 @@ public sealed class HandwritingInput : UserControl, IDisposable
             Height = 200,
             ClearColor = Color.FromArgb(0, 255, 255, 255),
         };
+        _controller.SelectionMode = InkSelectionMode.Lasso;
         _controller.Document.Changed += OnDocumentChanged;
+        _controller.SelectionChanged += OnCorrectionSelectionChanged;
 
         _autoRecognize = DispatcherQueue.CreateTimer();
         _autoRecognize.IsRepeating = false;
@@ -73,9 +81,12 @@ public sealed class HandwritingInput : UserControl, IDisposable
         _surface.InputStarting += _ =>
         {
             _autoRecognize.Stop();
-            InvalidateRecognition();
+            if (_mode != PadMode.Correct) InvalidateRecognition();
         };
-        _surface.InputEnded += QueueRecognition;
+        _surface.InputEnded += () =>
+        {
+            if (_mode != PadMode.Correct || _lastResult is null) QueueRecognition();
+        };
 
         // Top MathML Preview Strip (Windows Math Input Panel signature yellow/cream preview bar)
         var previewHeader = new Grid { ColumnSpacing = 10, Padding = new Thickness(10, 6, 10, 6) };
@@ -86,7 +97,7 @@ public sealed class HandwritingInput : UserControl, IDisposable
         var previewHost = new Grid { MinHeight = 46 };
         var placeholder = new TextBlock
         {
-            Text = "在下方网格区域手写公式（支持分式、根号、上标、下标）…",
+            Text = Loc.T("modules.geometry.handwriting.placeholder"),
             VerticalAlignment = VerticalAlignment.Center,
             Opacity = 0.6,
             FontSize = 13,
@@ -113,7 +124,6 @@ public sealed class HandwritingInput : UserControl, IDisposable
         var padGrid = new Grid { Height = 200 };
         padGrid.Children.Add(_gridBackdrop);
         padGrid.Children.Add(_surface);
-        padGrid.Children.Add(_correctOverlay);
         padGrid.SizeChanged += (_, _) => DrawGridBackdrop(padGrid.ActualWidth, padGrid.ActualHeight);
 
         var padBorder = new Border
@@ -124,14 +134,14 @@ public sealed class HandwritingInput : UserControl, IDisposable
             Background = new SolidColorBrush(Color.FromArgb(255, 252, 253, 255)),
             BorderBrush = new SolidColorBrush(Color.FromArgb(255, 204, 213, 226)),
         };
-        AutomationProperties.SetName(_surface, "公式手写区");
+        AutomationProperties.SetName(_surface, Loc.T("modules.geometry.handwriting.boardName"));
 
         // Right Tool Strip (Windows Math Input Panel style: Write, Erase, Select & Correct, Undo, Clear)
-        _writeBtn = ToolButton(Glyphs.Pen, "书写", () => SetPadMode(PadMode.Write));
-        _eraseBtn = ToolButton(Glyphs.Eraser, "擦除", () => SetPadMode(PadMode.Erase));
-        _correctBtn = ToolButton(Glyphs.Select, "更正", () => SetPadMode(PadMode.Correct));
-        var undoBtn = ToolButton(Glyphs.Undo, "撤销", () => { _controller.Undo(); });
-        var clearBtn = ToolButton(Glyphs.Delete, "清空", ClearAll);
+        _writeBtn = ToolButton(Glyphs.Pen, Loc.T("modules.geometry.handwriting.write"), () => SetPadMode(PadMode.Write));
+        _eraseBtn = ToolButton(Glyphs.Eraser, Loc.T("modules.geometry.handwriting.erase"), () => SetPadMode(PadMode.Erase));
+        _correctBtn = ToolButton(Glyphs.Select, Loc.T("modules.geometry.handwriting.lassoCorrect"), () => SetPadMode(PadMode.Correct));
+        var undoBtn = ToolButton(Glyphs.Undo, Loc.T("modules.geometry.handwriting.undo"), () => { _controller.Undo(); });
+        var clearBtn = ToolButton(Glyphs.Delete, Loc.T("modules.geometry.handwriting.clear"), ClearAll);
 
         var rightTools = new StackPanel { Spacing = 4, VerticalAlignment = VerticalAlignment.Top };
         rightTools.Children.Add(_writeBtn);
@@ -168,7 +178,7 @@ public sealed class HandwritingInput : UserControl, IDisposable
         Content = root;
 
         SetPadMode(PadMode.Write);
-        _status.Text = "内置 2D 数学公式手写引擎已就绪 · 手写自动识别，点击“更正”可点选单个符号修改候选。";
+        _status.Text = Loc.T("modules.geometry.handwriting.ready");
         ActualThemeChanged += (_, _) => ApplyTheme(previewCard, padBorder);
         ApplyTheme(previewCard, padBorder);
     }
@@ -185,7 +195,7 @@ public sealed class HandwritingInput : UserControl, IDisposable
             MinHeight = 40,
             Padding = new Thickness(4, 3, 4, 3),
         };
-        AutomationProperties.SetName(btn, "手写画板 " + label);
+        AutomationProperties.SetName(btn, Loc.T("modules.geometry.handwriting.boardPrefix") + label);
         ToolTipService.SetToolTip(btn, label);
         btn.Click += (_, _) => action();
         return btn;
@@ -228,11 +238,14 @@ public sealed class HandwritingInput : UserControl, IDisposable
         _writeBtn.IsSelected = mode == PadMode.Write;
         _eraseBtn.IsSelected = mode == PadMode.Erase;
         _correctBtn.IsSelected = mode == PadMode.Correct;
-        _controller.Tool = mode == PadMode.Erase ? InkTool.Eraser : InkTool.Pen;
+        _controller.Tool = mode switch
+        {
+            PadMode.Correct => InkTool.Select,
+            PadMode.Erase => InkTool.Eraser,
+            _ => InkTool.Pen,
+        };
         _controller.EraserMode = InkEraserMode.WholeStroke;
-        _correctOverlay.Visibility = mode == PadMode.Correct ? Visibility.Visible : Visibility.Collapsed;
-        _surface.IsHitTestVisible = mode != PadMode.Correct;
-        if (mode == PadMode.Correct) RebuildCorrectionOverlay();
+        if (mode == PadMode.Correct) _status.Text = Loc.T("modules.geometry.handwriting.circleSymbol");
     }
 
     public void ClearAll()
@@ -243,11 +256,10 @@ public sealed class HandwritingInput : UserControl, IDisposable
         _recognizedStrokeIds = [];
         _controller.Clear();
         _candidates.Children.Clear();
-        _correctOverlay.Children.Clear();
         _liveMath.Visibility = Visibility.Collapsed;
         _expressionBadge.Text = "";
         _insertButton.IsEnabled = false;
-        _status.Text = "画板已清空。";
+        _status.Text = Loc.T("modules.geometry.handwriting.boardCleared");
     }
 
     private void TryInitializeWindowsRecognizer()
@@ -288,11 +300,10 @@ public sealed class HandwritingInput : UserControl, IDisposable
         _lastResult = null;
         _recognizedStrokeIds = [];
         _candidates.Children.Clear();
-        _correctOverlay.Children.Clear();
         _liveMath.Visibility = Visibility.Collapsed;
         _expressionBadge.Text = "";
         _insertButton.IsEnabled = false;
-        _status.Text = "等待识别…";
+        _status.Text = Loc.T("modules.geometry.handwriting.waiting");
     }
 
     private void QueueRecognition()
@@ -370,7 +381,7 @@ public sealed class HandwritingInput : UserControl, IDisposable
         catch (OperationCanceledException) { }
         catch (Exception ex)
         {
-            if (!_disposed) _status.Text = "识别异常 · " + ex.GetBaseException().Message;
+            if (!_disposed) _status.Text = Loc.T("modules.geometry.handwriting.recognitionError") + ex.GetBaseException().Message;
         }
         finally
         {
@@ -391,10 +402,9 @@ public sealed class HandwritingInput : UserControl, IDisposable
         _liveMath.Visibility = valid && _liveMath.SetExpression(result.Expression) ? Visibility.Visible : Visibility.Collapsed;
 
         UpdateCandidates(result);
-        if (_mode == PadMode.Correct) RebuildCorrectionOverlay();
         _status.Text = valid
-            ? $"已识别 {result.Symbols.Count} 个符号 · 点击“插入公式”送入编辑器，或切到“更正”修改单个符号。"
-            : "有符号未能识别，可切到“更正”修改，或擦除后重写。";
+            ? Loc.T("modules.geometry.handwriting.recognized", result.Symbols.Count)
+            : Loc.T("modules.geometry.handwriting.unrecognized");
     }
 
     private void UpdateCandidates(MathInkRecognitionResult result)
@@ -416,6 +426,7 @@ public sealed class HandwritingInput : UserControl, IDisposable
             };
             btn.Click += (_, _) =>
             {
+                _insertButton.IsEnabled = true;
                 _expressionBadge.Text = value;
                 _liveMath.Visibility = _liveMath.SetExpression(value) ? Visibility.Visible : Visibility.Collapsed;
                 InsertFormula(value, value == result.Expression ? result.MathML : _liveMath.MathML);
@@ -424,42 +435,32 @@ public sealed class HandwritingInput : UserControl, IDisposable
         }
     }
 
-    private void RebuildCorrectionOverlay()
+    private void OnCorrectionSelectionChanged()
     {
-        _correctOverlay.Children.Clear();
-        if (_lastResult is null) return;
-        foreach (var sym in _lastResult.Symbols)
+        if (_mode != PadMode.Correct || _controller.IsRegionSelecting || _controller.Selection.Count == 0) return;
+
+        var selected = _controller.Selection.Select(stroke => stroke.Id).ToHashSet();
+        _controller.ClearSelection();
+        if (_lastResult is null)
         {
-            var captured = sym;
-            var box = new Button
-            {
-                Width = Math.Max(28, sym.Bounds.Width + 10),
-                Height = Math.Max(28, sym.Bounds.Height + 10),
-                Padding = new Thickness(0),
-                Background = new SolidColorBrush(Color.FromArgb(42, 0, 103, 192)),
-                BorderBrush = new SolidColorBrush(Color.FromArgb(200, 0, 103, 192)),
-                BorderThickness = new Thickness(1.5),
-                CornerRadius = new CornerRadius(4),
-                Content = new TextBlock
-                {
-                    Text = sym.Symbol,
-                    FontSize = 11,
-                    FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
-                    HorizontalAlignment = HorizontalAlignment.Right,
-                    VerticalAlignment = VerticalAlignment.Top,
-                    Margin = new Thickness(0, -2, 2, 0),
-                },
-            };
-            AutomationProperties.SetName(box, $"更正符号 {sym.Symbol}");
-            ToolTipService.SetToolTip(box, $"点击更正符号 “{sym.Symbol}”");
-            box.Click += (_, _) => ShowCorrectionMenu(box, captured);
-            Canvas.SetLeft(box, Math.Max(0, sym.Bounds.Left - 5));
-            Canvas.SetTop(box, Math.Max(0, sym.Bounds.Top - 5));
-            _correctOverlay.Children.Add(box);
+            _status.Text = Loc.T("modules.geometry.handwriting.waitingForResult");
+            return;
         }
+
+        var matches = _lastResult.Symbols.Where(symbol =>
+            symbol.StrokeIds.Any(index => selected.Contains(_recognizedStrokeIds[index]))).ToArray();
+        if (matches.Length != 1)
+        {
+            _status.Text = Loc.T("modules.geometry.handwriting.selectSymbol");
+            return;
+        }
+
+        var symbol = matches[0];
+        var position = Vector2.Transform(new((float)symbol.Bounds.Right, (float)symbol.Bounds.Bottom), _controller.ViewTransform);
+        ShowCorrectionMenu(symbol, new Windows.Foundation.Point(position.X, position.Y));
     }
 
-    private void ShowCorrectionMenu(FrameworkElement anchor, RecognizedSymbol symbol)
+    private void ShowCorrectionMenu(RecognizedSymbol symbol, Windows.Foundation.Point position)
     {
         var flyout = new MenuFlyout();
         var options = new[] { symbol.Symbol }.Concat(symbol.Alternatives)
@@ -468,16 +469,16 @@ public sealed class HandwritingInput : UserControl, IDisposable
             .Take(6);
         foreach (string option in options)
             flyout.Items.Add(CorrectionOption(option));
-        var digits = new MenuFlyoutSubItem { Text = "数字" };
+        var digits = new MenuFlyoutSubItem { Text = Loc.T("modules.geometry.handwriting.categoryNumbers") };
         foreach (char digit in "0123456789") digits.Items.Add(CorrectionOption(digit.ToString()));
         flyout.Items.Add(digits);
-        var operators = new MenuFlyoutSubItem { Text = "运算与标点" };
+        var operators = new MenuFlyoutSubItem { Text = Loc.T("modules.geometry.handwriting.categoryOperators") };
         foreach (char sign in "+-×÷=≠<>≤≥.,·√()[]") operators.Items.Add(CorrectionOption(sign.ToString()));
         flyout.Items.Add(operators);
-        var letters = new MenuFlyoutSubItem { Text = "常用变量" };
+        var letters = new MenuFlyoutSubItem { Text = Loc.T("modules.geometry.handwriting.categoryVariables") };
         foreach (char letter in "xyzabctnABCπθαβ") letters.Items.Add(CorrectionOption(letter.ToString()));
         flyout.Items.Add(letters);
-        flyout.ShowAt(anchor);
+        flyout.ShowAt(_surface, new FlyoutShowOptions { Position = position });
 
         MenuFlyoutItem CorrectionOption(string chosen)
         {
@@ -494,7 +495,7 @@ public sealed class HandwritingInput : UserControl, IDisposable
         }
     }
 
-    private void InsertCurrentFormula()
+    internal void InsertCurrentFormula()
     {
         string expression = _expressionBadge.Text;
         if (!_insertButton.IsEnabled || string.IsNullOrWhiteSpace(expression)) return;
@@ -505,6 +506,7 @@ public sealed class HandwritingInput : UserControl, IDisposable
     {
         CandidateChosen?.Invoke(expression);
         FormulaInserted?.Invoke(expression, mathMl);
+        AnnotationInserted?.Invoke(expression, null, null);
     }
 
     private static string NormalizeCandidate(string value)
@@ -534,6 +536,7 @@ public sealed class HandwritingInput : UserControl, IDisposable
         _autoRecognize.Stop();
         _lifetime.Cancel();
         _controller.Document.Changed -= OnDocumentChanged;
+        _controller.SelectionChanged -= OnCorrectionSelectionChanged;
         _surface.Dispose();
         _controller.Dispose();
         _windowsRecognizer = null;

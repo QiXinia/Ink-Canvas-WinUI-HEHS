@@ -1,4 +1,5 @@
 using InkCanvas.Controls.Controls;
+using InkCanvas.Core.Localization;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -8,7 +9,7 @@ namespace InkCanvas.Modules.AiAssistant.Providers;
 internal sealed class AiConnectionSettingsView : Grid
 {
     private readonly AiConnectionStore _store;
-    private readonly ComboBox _connections = new() { PlaceholderText = "选择已保存的连接", HorizontalAlignment = HorizontalAlignment.Stretch, MinWidth = 0 };
+    private readonly ComboBox _connections = new() { PlaceholderText = Loc.T("modules.ai.connectionSettings.selectSavedConnection"), HorizontalAlignment = HorizontalAlignment.Stretch, MinWidth = 0 };
     private readonly NavigationView _navigation = new()
     {
         IsBackButtonVisible = NavigationViewBackButtonVisible.Collapsed, IsSettingsVisible = false,
@@ -20,29 +21,29 @@ internal sealed class AiConnectionSettingsView : Grid
     private readonly StackPanel _modelsPage = new() { Spacing = 12 };
     private readonly StackPanel _capabilitiesPage = new() { Spacing = 12 };
     private readonly StackPanel _savedConnection = new() { Spacing = 8 };
-    private readonly TextBox _presetSearch = new() { PlaceholderText = "搜索供应商", MaxLength = 100 };
+    private readonly TextBox _presetSearch = new() { PlaceholderText = Loc.T("modules.ai.connectionSettings.searchProviders"), MaxLength = 100 };
     private readonly Grid _presetCards = new() { ColumnSpacing = 8, RowSpacing = 6 };
     private readonly ContentControl _provider = new() { HorizontalContentAlignment = HorizontalAlignment.Stretch };
-    private readonly HyperlinkButton _documentation = new() { Content = "API 文档" };
-    private readonly ComboBox _format = new() { Header = "API 格式", HorizontalAlignment = HorizontalAlignment.Stretch };
-    private readonly TextBox _name = new() { Header = "连接名称", MaxLength = 96 };
-    private readonly TextBox _address = new() { Header = "API 地址", PlaceholderText = "https://gateway.example/v1" };
-    private readonly TextBox _modelsAddress = new() { Header = "模型列表地址", PlaceholderText = "留空时使用 API 地址下的 /models" };
+    private readonly HyperlinkButton _documentation = new() { Content = Loc.T("modules.ai.connectionSettings.apiDocs") };
+    private readonly ComboBox _format = new() { Header = Loc.T("modules.ai.connectionSettings.apiFormat"), HorizontalAlignment = HorizontalAlignment.Stretch };
+    private readonly TextBox _name = new() { Header = Loc.T("modules.ai.connectionSettings.connectionName"), MaxLength = 96 };
+    private readonly TextBox _address = new() { Header = Loc.T("modules.ai.connectionSettings.apiUrl"), PlaceholderText = "https://gateway.example/v1" };
+    private readonly TextBox _modelsAddress = new() { Header = Loc.T("modules.ai.connectionSettings.modelListUrl"), PlaceholderText = Loc.T("modules.ai.connectionSettings.modelListUrlHint") };
     private readonly PasswordBox _key = new() { Header = "API Key", PasswordRevealMode = PasswordRevealMode.Peek };
-    private readonly AutoSuggestBox _model = new() { Header = "当前模型", TextMemberPath = nameof(AiModel.Id), MaxSuggestionListHeight = 240,
-        PlaceholderText = "搜索模型，或输入完整模型 ID" };
+    private readonly AutoSuggestBox _model = new() { Header = Loc.T("modules.ai.connectionSettings.currentModel"), TextMemberPath = nameof(AiModel.Id), MaxSuggestionListHeight = 240,
+        PlaceholderText = Loc.T("modules.ai.connectionSettings.modelSearchPlaceholder") };
     private readonly StackPanel _modelRows = new() { Spacing = 4 };
-    private readonly ToggleSwitch _images = new() { Header = "模型支持图片输入", OnContent = "发送图片附件", OffContent = "回退为文字" };
-    private readonly ToggleSwitch _files = new() { Header = "模型支持 PDF 文件输入", OnContent = "发送 PDF 原文", OffContent = "仅提取可读文字" };
-    private readonly ComboBox _reasoning = new() { Header = "模型思考参数支持", HorizontalAlignment = HorizontalAlignment.Stretch };
-    private readonly ToggleSwitch _search = new() { Header = "联网搜索", OnContent = "启用", OffContent = "关闭" };
-    private readonly NumberBox _maxTokens = new() { Header = "最大输出 Token", Minimum = 256, Maximum = 131072,
+    private readonly ToggleSwitch _images = new() { Header = Loc.T("modules.ai.connectionSettings.imageInput"), OnContent = Loc.T("modules.ai.connectionSettings.sendImages"), OffContent = Loc.T("modules.ai.connectionSettings.fallbackToText") };
+    private readonly ToggleSwitch _files = new() { Header = Loc.T("modules.ai.connectionSettings.pdfInput"), OnContent = Loc.T("modules.ai.connectionSettings.sendPdf"), OffContent = Loc.T("modules.ai.connectionSettings.extractTextOnly") };
+    private readonly ComboBox _reasoning = new() { Header = Loc.T("modules.ai.connectionSettings.reasoningSupport"), HorizontalAlignment = HorizontalAlignment.Stretch };
+    private readonly ToggleSwitch _search = new() { Header = Loc.T("modules.ai.connectionSettings.webSearch"), OnContent = Loc.T("modules.ai.connectionSettings.enable"), OffContent = Loc.T("modules.ai.connectionSettings.disable") };
+    private readonly NumberBox _maxTokens = new() { Header = Loc.T("modules.ai.connectionSettings.maxOutputTokens"), Minimum = 256, Maximum = 131072,
         Value = 8192, SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Compact };
     private readonly InfoBar _status = new() { IsClosable = true };
-    private readonly Button _fetch = AssistantWindow.IconButton("获取模型列表", Symbol.Download);
-    private readonly Button _test = new() { Content = "测试连接", MinHeight = 40, HorizontalAlignment = HorizontalAlignment.Stretch };
-    private readonly Button _save = new() { Content = "保存并使用", MinHeight = 40, HorizontalAlignment = HorizontalAlignment.Stretch };
-    private readonly Button _delete = new() { Content = "删除连接", MinHeight = 40 };
+    private readonly Button _fetch = AssistantWindow.IconButton(Loc.T("modules.ai.connectionSettings.fetchModels"), Symbol.Download);
+    private readonly Button _test = new() { Content = Loc.T("modules.ai.connectionSettings.testConnection"), MinHeight = 40, HorizontalAlignment = HorizontalAlignment.Stretch };
+    private readonly Button _save = new() { Content = Loc.T("modules.ai.connectionSettings.saveAndUse"), MinHeight = 40, HorizontalAlignment = HorizontalAlignment.Stretch };
+    private readonly Button _delete = new() { Content = Loc.T("modules.ai.connectionSettings.deleteConnection"), MinHeight = 40 };
     private readonly TextBlock _active = new() { TextWrapping = TextWrapping.Wrap, FontSize = 13, Opacity = .78 };
     private readonly List<AiModel> _savedModels = new();
     private IReadOnlyList<AiModel> _discovered = Array.Empty<AiModel>();
@@ -57,9 +58,9 @@ internal sealed class AiConnectionSettingsView : Grid
         RowDefinitions.Add(new() { Height = new GridLength(1, GridUnitType.Star) });
         RowDefinitions.Add(new() { Height = GridLength.Auto });
         foreach (var format in Enum.GetValues<AiApiFormat>()) _format.Items.Add(AiProviderCatalog.FormatName(format));
-        foreach (string label in new[] { "自动识别", "支持", "不支持" }) _reasoning.Items.Add(label);
+        foreach (string label in new[] { Loc.T("modules.ai.connectionSettings.autoDetect"), Loc.T("modules.ai.connectionSettings.supported"), Loc.T("modules.ai.connectionSettings.unsupported") }) _reasoning.Items.Add(label);
         var supplierPage = new StackPanel { Spacing = 14 };
-        _savedConnection.Children.Add(Heading("已保存的连接"));
+        _savedConnection.Children.Add(Heading(Loc.T("modules.ai.connectionSettings.savedConnections")));
         _savedConnection.Children.Add(Row(_connections, _delete));
         supplierPage.Children.Add(_savedConnection);
         supplierPage.Children.Add(_presets);
@@ -67,10 +68,10 @@ internal sealed class AiConnectionSettingsView : Grid
         BuildPages();
 
         var pageHost = new Grid();
-        RegisterPage("供应商", Symbol.Contact, supplierPage);
-        RegisterPage("API 与认证", Symbol.Permissions, _apiPage);
-        RegisterPage("模型", Symbol.List, _modelsPage);
-        RegisterPage("能力设置", Symbol.Setting, _capabilitiesPage);
+        RegisterPage(Loc.T("modules.ai.connectionSettings.provider"), Symbol.Contact, supplierPage);
+        RegisterPage(Loc.T("modules.ai.connectionSettings.apiAndAuth"), Symbol.Permissions, _apiPage);
+        RegisterPage(Loc.T("modules.ai.connectionSettings.model"), Symbol.List, _modelsPage);
+        RegisterPage(Loc.T("modules.ai.connectionSettings.capabilities"), Symbol.Setting, _capabilitiesPage);
         _navigation.Content = pageHost;
         _navigation.SelectionChanged += (_, _) => UpdatePage();
         Children.Add(_navigation);
@@ -112,7 +113,7 @@ internal sealed class AiConnectionSettingsView : Grid
         void RegisterPage(string name, Symbol symbol, FrameworkElement body)
         {
             var item = new NavigationViewItem { Content = name, Icon = new SymbolIcon(symbol) };
-            var empty = new TextBlock { Text = "请先在「供应商」选择一条连接或预设。", TextWrapping = TextWrapping.Wrap };
+            var empty = new TextBlock { Text = Loc.T("modules.ai.connectionSettings.selectProviderFirst"), TextWrapping = TextWrapping.Wrap };
             var panel = new StackPanel { Spacing = 12, MaxWidth = 720, HorizontalAlignment = HorizontalAlignment.Stretch,
                 Padding = new Thickness(20, 8, 20, 24), Children = { empty, body } };
             var scroll = new ScrollViewer { Content = panel, HorizontalScrollMode = ScrollMode.Disabled,
@@ -145,11 +146,11 @@ internal sealed class AiConnectionSettingsView : Grid
 
     private void BuildPresets()
     {
-        _presets.Children.Add(Heading("从预设添加"));
+        _presets.Children.Add(Heading(Loc.T("modules.ai.connectionSettings.addFromPreset")));
         _presetCards.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
         _presetCards.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
-        var custom = new Button { Content = "使用自定义 API 地址", MinHeight = 40 };
-        AutomationProperties.SetName(custom, "使用自定义 API 地址");
+        var custom = new Button { Content = Loc.T("modules.ai.connectionSettings.useCustomApi"), MinHeight = 40 };
+        AutomationProperties.SetName(custom, Loc.T("modules.ai.connectionSettings.useCustomApi"));
         custom.Click += (_, _) => BeginConnection(AiProviderCatalog.Presets.Single(provider => provider.Id == "custom"));
         _presetSearch.MinHeight = 40;
         _presets.Children.Add(Row(_presetSearch, custom));
@@ -168,35 +169,35 @@ internal sealed class AiConnectionSettingsView : Grid
         {
             var card = new Button { Content = ProviderIcon.Label(preset.Icon, preset.Name), HorizontalAlignment = HorizontalAlignment.Stretch,
                 HorizontalContentAlignment = HorizontalAlignment.Left, MinHeight = 48, Padding = new Thickness(8, 4, 8, 4), CornerRadius = new CornerRadius(8) };
-            AutomationProperties.SetName(card, "使用预设 " + preset.Name);
+            AutomationProperties.SetName(card, Loc.T("modules.ai.connectionSettings.usePresetPrefix") + preset.Name);
             card.Click += (_, _) => BeginConnection(preset);
             if (index % 2 == 0) _presetCards.RowDefinitions.Add(new() { Height = GridLength.Auto });
             Grid.SetRow(card, index / 2); Grid.SetColumn(card, index % 2);
             _presetCards.Children.Add(card);
             index++;
         }
-        if (index == 0) _presetCards.Children.Add(new TextBlock { Text = "未找到匹配的供应商", TextWrapping = TextWrapping.Wrap, Opacity = .78 });
+        if (index == 0) _presetCards.Children.Add(new TextBlock { Text = Loc.T("modules.ai.connectionSettings.noMatchingProvider"), TextWrapping = TextWrapping.Wrap, Opacity = .78 });
     }
 
     private void BuildPages()
     {
         foreach (var control in new FrameworkElement[] { _provider, _name, _address, _format, _key, _modelsAddress, _documentation })
             _apiPage.Children.Add(control);
-        var next = new Button { Content = "选择模型", MinHeight = 40 };
+        var next = new Button { Content = Loc.T("modules.ai.connectionSettings.selectModel"), MinHeight = 40 };
         next.Click += (_, _) => SelectPage(2);
         _apiPage.Children.Add(next);
         _modelsPage.Children.Add(Row(_model, _fetch));
-        var add = new Button { Content = "加入可选模型", MinHeight = 40 };
-        AutomationProperties.SetName(add, "将当前模型加入列表");
+        var add = new Button { Content = Loc.T("modules.ai.connectionSettings.addToModels"), MinHeight = 40 };
+        AutomationProperties.SetName(add, Loc.T("modules.ai.connectionSettings.addCurrentModel"));
         add.Click += (_, _) => Execute(() =>
         {
             RememberModel(_model.Text.Trim());
             RenderSavedModels();
-            Report("模型已加入此连接的可选列表。", false);
+            Report(Loc.T("modules.ai.connectionSettings.modelAdded"), false);
         });
         _modelsPage.Children.Add(add);
         _modelsPage.Children.Add(_modelRows);
-        _capabilitiesPage.Children.Add(new TextBlock { Text = "此连接下的模型共用这些设置。", Opacity = .78, TextWrapping = TextWrapping.Wrap });
+        _capabilitiesPage.Children.Add(new TextBlock { Text = Loc.T("modules.ai.connectionSettings.sharedSettings"), Opacity = .78, TextWrapping = TextWrapping.Wrap });
         foreach (var control in new FrameworkElement[] { _maxTokens, _images, _files, _reasoning, _search })
             _capabilitiesPage.Children.Add(control);
         _save.Style = (Style)Application.Current.Resources["AccentButtonStyle"];
@@ -210,14 +211,14 @@ internal sealed class AiConnectionSettingsView : Grid
             _store.Save(Read() with { Model = id, SavedModels = _savedModels.ToArray() }, _key.Password);
             Load(_store.Active);
             RefreshConnections();
-            Report("已保存。下一条消息将使用所选模型。", false);
+            Report(Loc.T("modules.ai.connectionSettings.savedNextMessage"), false);
         });
         _delete.Click += async (_, _) =>
         {
             if (_editing is null || !_store.State.Connections.Any(connection => connection.Id == _editing.Id)) return;
             string id = _editing.Id;
-            var dialog = new ContentDialog { XamlRoot = XamlRoot, Title = "删除 AI 连接",
-                Content = "删除此连接、关联模型及其 API Key？", PrimaryButtonText = "删除", CloseButtonText = "取消",
+            var dialog = new ContentDialog { XamlRoot = XamlRoot, Title = Loc.T("modules.ai.connectionSettings.deleteAiConnection"),
+                Content = Loc.T("modules.ai.connectionSettings.deleteConfirm"), PrimaryButtonText = Loc.T("modules.ai.connectionSettings.delete"), CloseButtonText = Loc.T("modules.ai.connectionSettings.cancel"),
                 DefaultButton = ContentDialogButton.Close };
             if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
             Execute(() =>
@@ -233,7 +234,7 @@ internal sealed class AiConnectionSettingsView : Grid
                     UpdatePage();
                 }
                 RefreshConnections();
-                Report("连接已删除。", false);
+                Report(Loc.T("modules.ai.connectionSettings.connectionDeleted"), false);
             });
         };
     }
@@ -271,7 +272,7 @@ internal sealed class AiConnectionSettingsView : Grid
             _search.IsOn = connection.Search; UpdateSearch();
             _key.Password = _store.Key(connection.Id);
         }
-        catch (System.Runtime.InteropServices.COMException) { _key.Password = ""; Report("无法读取凭据，请重新输入 API Key 后保存。", true); }
+        catch (System.Runtime.InteropServices.COMException) { _key.Password = ""; Report(Loc.T("modules.ai.connectionSettings.credentialsUnreadable"), true); }
         finally { _loading = false; SetBusy(false); UpdatePage(); }
     }
 
@@ -283,7 +284,7 @@ internal sealed class AiConnectionSettingsView : Grid
 
     private void RememberModel(string id)
     {
-        if (string.IsNullOrWhiteSpace(id) || id.Length > 512) throw new ArgumentException("请选择模型，或输入有效的模型 ID。");
+        if (string.IsNullOrWhiteSpace(id) || id.Length > 512) throw new ArgumentException(Loc.T("modules.ai.connectionSettings.selectValidModel"));
         if (_savedModels.Any(model => model.Id == id)) return;
         _savedModels.Add(_discovered.FirstOrDefault(model => model.Id == id) ?? new(id, id));
     }
@@ -297,14 +298,14 @@ internal sealed class AiConnectionSettingsView : Grid
     private void RenderSavedModels()
     {
         _modelRows.Children.Clear();
-        if (_savedModels.Count > 0) _modelRows.Children.Add(Heading("此连接的可选模型"));
+        if (_savedModels.Count > 0) _modelRows.Children.Add(Heading(Loc.T("modules.ai.connectionSettings.availableModels")));
         foreach (var model in _savedModels)
         {
             var pick = new Button { Content = new TextBlock { Text = model.Label, TextTrimming = TextTrimming.CharacterEllipsis },
                 HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left, MinHeight = 40 };
-            AutomationProperties.SetName(pick, "使用模型 " + model.Id);
+            AutomationProperties.SetName(pick, Loc.T("modules.ai.connectionSettings.useModelPrefix") + model.Id);
             pick.Click += (_, _) => _model.Text = model.Id;
-            var remove = AssistantWindow.IconButton("移除模型 " + model.Id, Symbol.Cancel);
+            var remove = AssistantWindow.IconButton(Loc.T("modules.ai.connectionSettings.removeModelPrefix") + model.Id, Symbol.Cancel);
             remove.Click += (_, _) =>
             {
                 _savedModels.Remove(model);
@@ -322,7 +323,7 @@ internal sealed class AiConnectionSettingsView : Grid
         bool available = AiProviderCatalog.SupportsSearch(Read());
         _search.IsEnabled = available;
         if (!available) _search.IsOn = false;
-        ToolTipService.SetToolTip(_search, available ? "由供应商执行联网检索，结果取决于所选模型。" : "此供应商与协议组合尚未配置联网搜索参数。");
+        ToolTipService.SetToolTip(_search, available ? Loc.T("modules.ai.connectionSettings.webSearchProviderInfo") : Loc.T("modules.ai.connectionSettings.webSearchUnsupported"));
     }
 
     private void RefreshConnections()
@@ -349,7 +350,7 @@ internal sealed class AiConnectionSettingsView : Grid
                 _model.Text = active.Model;
                 _editing = _editing with { Model = active.Model };
             }
-            _active.Text = active is null ? "尚未选择模型" : $"当前使用  {active.Name} · {active.Model}";
+            _active.Text = active is null ? Loc.T("modules.ai.connectionSettings.noModelSelected") : Loc.T("modules.ai.connectionSettings.currentUsing", active.Name, active.Model);
         }
         finally { _loading = loading; }
     }
@@ -378,7 +379,7 @@ internal sealed class AiConnectionSettingsView : Grid
         _request = cancellation;
         int generation = ++_generation;
         SetBusy(true);
-        Report(fetch ? "正在获取模型列表…" : "正在测试连接…", false);
+        Report(fetch ? Loc.T("modules.ai.connectionSettings.fetchingModels") : Loc.T("modules.ai.connectionSettings.testingConnection"), false);
         try
         {
             var connection = Read();
@@ -394,20 +395,20 @@ internal sealed class AiConnectionSettingsView : Grid
                     _model.Focus(FocusState.Programmatic);
                     _model.IsSuggestionListOpen = true;
                 }
-                Report($"找到 {models.Count} 个模型。可搜索后选取，或手动填写模型 ID。", false);
+                Report(Loc.T("modules.ai.connectionSettings.modelsFound", models.Count), false);
             }
             else
             {
                 await client.CompleteAsync(connection with { Search = false, MaxOutputTokens = 256 }, _key.Password,
                     new("Reply briefly.", "Reply OK.", Array.Empty<Core.AiAssistant.AssistantMessage>(), Array.Empty<string>()), cancellation.Token);
-                if (generation == _generation) Report("连接与模型调用成功。", false);
+                if (generation == _generation) Report(Loc.T("modules.ai.connectionSettings.testSuccess"), false);
             }
         }
-        catch (OperationCanceledException) { if (generation == _generation) Report("连接超时，请重试。", true); }
+        catch (OperationCanceledException) { if (generation == _generation) Report(Loc.T("modules.ai.connectionSettings.testTimeout"), true); }
         catch (Exception error)
         {
             if (generation == _generation) Report(error is HttpRequestException or InvalidDataException or ArgumentException
-                ? error.Message : "连接失败，请检查接口、模型和 API Key。", true);
+                ? error.Message : Loc.T("modules.ai.connectionSettings.testFailed"), true);
         }
         finally { if (generation == _generation) SetBusy(false); if (ReferenceEquals(_request, cancellation)) _request = null; }
     }
@@ -416,7 +417,7 @@ internal sealed class AiConnectionSettingsView : Grid
     private void Execute(Action action)
     {
         try { action(); }
-        catch (Exception error) { Report(error is ArgumentException ? error.Message : "无法保存连接，请检查配置目录和 Windows 凭据管理器。", true); }
+        catch (Exception error) { Report(error is ArgumentException ? error.Message : Loc.T("modules.ai.connectionSettings.saveConnectionFailed"), true); }
     }
     private void Report(string message, bool error)
     { _status.Message = message; _status.Severity = error ? InfoBarSeverity.Error : InfoBarSeverity.Informational; _status.IsOpen = true; }
@@ -436,9 +437,9 @@ internal sealed class AiConnectionSettingsView : Grid
 
     private void SetNames()
     {
-        foreach (var (control, name) in new (DependencyObject, string)[] { (_connections, "已保存连接"), (_presetSearch, "搜索供应商"),
-            (_name, "连接名称"), (_address, "API 地址"), (_modelsAddress, "模型列表地址"), (_format, "API 格式"),
-            (_key, "API Key"), (_model, "模型"), (_fetch, "获取模型列表"), (_test, "测试连接"), (_save, "保存并使用"),
-            (_delete, "删除连接"), (_images, "发送截图给模型"), (_search, "联网搜索") }) AutomationProperties.SetName(control, name);
+        foreach (var (control, name) in new (DependencyObject, string)[] { (_connections, Loc.T("modules.ai.connectionSettings.savedConnectionName")), (_presetSearch, Loc.T("modules.ai.connectionSettings.searchProviders")),
+            (_name, Loc.T("modules.ai.connectionSettings.connectionName")), (_address, Loc.T("modules.ai.connectionSettings.apiUrl")), (_modelsAddress, Loc.T("modules.ai.connectionSettings.modelListUrl")), (_format, Loc.T("modules.ai.connectionSettings.apiFormat")),
+            (_key, "API Key"), (_model, Loc.T("modules.ai.connectionSettings.model")), (_fetch, Loc.T("modules.ai.connectionSettings.fetchModels")), (_test, Loc.T("modules.ai.connectionSettings.testConnection")), (_save, Loc.T("modules.ai.connectionSettings.saveAndUse")),
+            (_delete, Loc.T("modules.ai.connectionSettings.deleteConnection")), (_images, Loc.T("modules.ai.connectionSettings.sendScreenshots")), (_search, Loc.T("modules.ai.connectionSettings.webSearch")) }) AutomationProperties.SetName(control, name);
     }
 }

@@ -1,5 +1,7 @@
 ﻿using InkCanvas.App.Services;
 using InkCanvas.Controls.Controls;
+using InkCanvas.Core.Ink;
+using InkCanvas.Core.Localization;
 using InkCanvas.Core.Settings;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -10,28 +12,29 @@ public sealed partial class SettingsWindow
 {
     private void BuildGeneralSettings()
     {
-        AddSection("启动行为");
-        _content.Children.Add(ComboRow("重启电脑后的白板续接", new[] { "关闭", "自动恢复", "快速提醒" },
+        AddSection(Loc.T("settings.general.section.startup"));
+        _content.Children.Add(ComboRow(Loc.T("settings.general.resume.title"), new[] { Loc.T("settings.general.resume.off"), Loc.T("settings.general.resume.auto"), Loc.T("settings.general.resume.remind") },
             () => (int)S.Resume.Whiteboard, value => S.Resume.Whiteboard = (ResumeBehavior)value));
-        _content.Children.Add(InfoRow("快速提醒显示 8 秒，可点击继续。忽略或超时后清除上次留存的恢复进度。PDF 续接在 PDF 插件设置中单独调整。"));
-        _content.Children.Add(ToggleRow("开机时运行", () => Platform.System.AutoStartService.IsEnabled(),
+        _content.Children.Add(InfoRow(Loc.T("settings.general.resume.note")));
+        _content.Children.Add(ToggleRow(Loc.T("settings.general.autoStart.title"), () => Platform.System.AutoStartService.IsEnabled(),
             v => Platform.System.AutoStartService.SetEnabled(v, Environment.ProcessPath ?? "InkCanvas.exe")));
-        _content.Children.Add(ToggleRow("开机运行后收纳到侧边栏", () => S.Startup.IsFoldAtStartup,
-            v => S.Startup.IsFoldAtStartup = v, note: "下次启动时生效。"));
-        _content.Children.Add(ToggleRow("关闭软件时二次弹窗确认", () => S.Advanced.IsSecondConfimeWhenShutdownApp,
+        _content.Children.Add(ToggleRow(Loc.T("settings.general.foldAtStartup.title"), () => S.Startup.IsFoldAtStartup,
+            v => S.Startup.IsFoldAtStartup = v, note: Loc.T("settings.general.foldAtStartup.note")));
+        _content.Children.Add(ToggleRow(Loc.T("settings.general.confirmExit.title"), () => S.Advanced.IsSecondConfimeWhenShutdownApp,
             value => S.Advanced.IsSecondConfimeWhenShutdownApp = value));
-        AddSection("应用管理");
+        AddSection(Loc.T("settings.general.section.appManagement"));
         _content.Children.Add(BuildTopCard());
     }
 
     private void BuildWritingSettings()
     {
-        AddSection("书写与笔尖");
-        _content.Children.Add(ToggleRow("使用硬件压感", () => S.Canvas.UseHardwarePressure,
-            v => S.Canvas.UseHardwarePressure = v, note: "压感笔按实际压力控制各笔刷与荧光笔的粗细，单击描点也随压力变化。红外触摸屏使用笔速模拟压感。"));
-        _content.Children.Add(ToggleRow("倾斜笔尖与水墨阴影", () => S.Canvas.UsePenTilt,
+        AddSection(Loc.T("settings.writing.section.pen"));
+        AddStrokePreview(Loc.T("settings.writing.preview.title"), 148, PenPreviewAttributes);
+        _content.Children.Add(ToggleRow(Loc.T("settings.writing.hardwarePressure.title"), () => S.Canvas.UseHardwarePressure,
+            v => S.Canvas.UseHardwarePressure = v, note: Loc.T("settings.writing.hardwarePressure.note")));
+        _content.Children.Add(ToggleRow(Loc.T("settings.writing.penTilt.title"), () => S.Canvas.UsePenTilt,
             v => S.Canvas.UsePenTilt = v));
-        _content.Children.Add(ComboRow("笔迹风格", OriginalMenuCatalog.PenStyles,
+        _content.Children.Add(ComboRow(Loc.T("settings.writing.inkStyle.title"), OriginalMenuCatalog.PenStyles,
             () => S.Canvas.InkStyle, i => S.Canvas.InkStyle = i, index => new StackPanel
             {
                 Orientation = Orientation.Horizontal, Spacing = 12,
@@ -39,296 +42,354 @@ public sealed partial class SettingsWindow
                     new TextBlock { Text = OriginalMenuCatalog.PenStyles[index],
                         VerticalAlignment = VerticalAlignment.Center } },
             }));
-        _content.Children.Add(ComboRow("笔尖", OriginalMenuCatalog.PenNibs,
+        _content.Children.Add(ComboRow(Loc.T("settings.writing.penNib.title"), OriginalMenuCatalog.PenNibs,
             () => (int)S.Canvas.PenNib, i => S.Canvas.PenNib = (InkCanvas.Core.Ink.PenNib)i));
-        _content.Children.Add(SliderRow("画笔粗细（原菜单 1–30；设置值为菜单值的一半）",
+        _content.Children.Add(SliderRow(Loc.T("settings.writing.penWidth.title"),
             () => S.Canvas.InkWidth, 0.5, 15, v => S.Canvas.InkWidth = v, 0.5));
-        _content.Children.Add(ToggleRow("显示画笔光标", () => S.Canvas.IsShowCursor, value => S.Canvas.IsShowCursor = value));
-        _content.Children.Add(ComboRow("笔尖轨迹预测", new[] { "关闭", "轻量", "标准" },
+        _content.Children.Add(ToggleRow(Loc.T("settings.writing.cursor.title"), () => S.Canvas.IsShowCursor, value => S.Canvas.IsShowCursor = value));
+        _content.Children.Add(ComboRow(Loc.T("settings.writing.prediction.title"), new[] { Loc.T("settings.writing.prediction.off"), Loc.T("settings.writing.prediction.light"), Loc.T("settings.writing.prediction.standard") },
             () => (int)S.Canvas.InkPrediction, value => S.Canvas.InkPrediction = (Core.Ink.InkPredictionMode)value));
-        _content.Children.Add(ToggleRow("修正提笔折钩", () => S.Canvas.RepairLiftHook,
+        _content.Children.Add(ToggleRow(Loc.T("settings.writing.repairLift.title"), () => S.Canvas.RepairLiftHook,
             value => S.Canvas.RepairLiftHook = value));
-        _content.Children.Add(ToggleRow("启用自定义颜色色板", () => S.Canvas.EnableCustomColorPalette,
+        _content.Children.Add(ToggleRow(Loc.T("settings.writing.customPalette.title"), () => S.Canvas.EnableCustomColorPalette,
             value => S.Canvas.EnableCustomColorPalette = value,
-            note: "在亮系、暗系后切换到自定义色板，可添加、编辑和删除颜色并自动保存。画笔与荧光笔共用自定义颜色。"));
-        AddSection("荧光笔");
-        _content.Children.Add(SliderRow("荧光笔不透明度", () => OriginalMenuCatalog.ToHighlighterOpacityPercent(S.Canvas.InkAlpha),
+            note: Loc.T("settings.writing.customPalette.note")));
+        AddSection(Loc.T("settings.writing.section.highlighter"));
+        AddStrokePreview(Loc.T("settings.writing.highlighterPreview.title"), 88, () =>
+        {
+            var attributes = _services.OverlayInk.GetDrawingAttributes(true);
+            attributes.BaseWidth = (float)Math.Clamp(S.Canvas.HighlighterWidth ?? S.Canvas.InkWidth, .5, 60);
+            attributes.HighlighterAlpha = (byte)Math.Clamp(S.Canvas.InkAlpha, 0, 255);
+            if (S.Canvas.HighlighterColor is uint color) attributes.Color = InkColor.FromPackedArgb(color);
+            return attributes;
+        }, highlighter: true);
+        _content.Children.Add(SliderRow(Loc.T("settings.writing.highlighterOpacity.title"), () => OriginalMenuCatalog.ToHighlighterOpacityPercent(S.Canvas.InkAlpha),
             0, 100, v => S.Canvas.InkAlpha = OriginalMenuCatalog.ToStoredHighlighterAlpha(v), unit: "%"));
-        _content.Children.Add(SliderRow("荧光笔粗细", () => (S.Canvas.HighlighterWidth ?? S.Canvas.InkWidth) * 2,
+        _content.Children.Add(SliderRow(Loc.T("settings.writing.highlighterWidth.title"), () => (S.Canvas.HighlighterWidth ?? S.Canvas.InkWidth) * 2,
             1, OriginalMenuCatalog.HighlighterWidthMaximum, v => S.Canvas.HighlighterWidth = v / 2));
-        AddSection("水墨笔刷");
-        _content.Children.Add(SliderRow("水墨笔锋粗细（px）", () => S.Canvas.InkWashWidth,
+        AddSection(Loc.T("settings.writing.section.inkWash"));
+        AddStrokePreview(Loc.T("settings.writing.inkWashPreview.title"), 148, () =>
+        {
+            var attributes = PenPreviewAttributes();
+            attributes.TaperKind = TaperKind.InkWash;
+            attributes.BaseWidth = (float)Math.Clamp(S.Canvas.InkWashWidth, 1, 120);
+            return attributes;
+        });
+        _content.Children.Add(SliderRow(Loc.T("settings.writing.inkWashWidth.title"), () => S.Canvas.InkWashWidth,
             1, 120, value => S.Canvas.InkWashWidth = value));
-        _content.Children.Add(SliderRow("水墨枯笔飞白（%）", () => Math.Round(S.Canvas.InkWash.Dryness * 100),
+        _content.Children.Add(SliderRow(Loc.T("settings.writing.inkWashDryness.title"), () => Math.Round(S.Canvas.InkWash.Dryness * 100),
             0, 100, value => S.Canvas.InkWash = S.Canvas.InkWash with { Dryness = (float)(value / 100) }));
-        _content.Children.Add(SliderRow("水墨侧锋倾角（°）", () => S.Canvas.InkWash.Angle,
+        _content.Children.Add(SliderRow(Loc.T("settings.writing.inkWashAngle.title"), () => S.Canvas.InkWash.Angle,
             0, 180, value => S.Canvas.InkWash = S.Canvas.InkWash with { Angle = (float)value }));
-        _content.Children.Add(SliderRow("水墨扁笔侧锋度（%）", () => Math.Round(S.Canvas.InkWash.Flatness * 100),
+        _content.Children.Add(SliderRow(Loc.T("settings.writing.inkWashFlatness.title"), () => Math.Round(S.Canvas.InkWash.Flatness * 100),
             0, 90, value => S.Canvas.InkWash = S.Canvas.InkWash with { Flatness = (float)(value / 100) }));
-        AddSection("橡皮");
-        _content.Children.Add(ToggleRow("面积擦随速度调整", () => S.Canvas.SpeedEraser,
-            value => S.Canvas.SpeedEraser = value, note: "慢速擦除时缩小圆形擦头，快速移动时扩大。"));
-        _content.Children.Add(SliderRow("面积擦直径", () => OriginalMenuCatalog.GetEraserDiameter(S.Canvas),
+        AddSection(Loc.T("settings.writing.section.eraser"));
+        _content.Children.Add(ToggleRow(Loc.T("settings.writing.speedEraser.title"), () => S.Canvas.SpeedEraser,
+            value => S.Canvas.SpeedEraser = value, note: Loc.T("settings.writing.speedEraser.note")));
+        _content.Children.Add(SliderRow(Loc.T("settings.writing.eraserDiameter.title"), () => OriginalMenuCatalog.GetEraserDiameter(S.Canvas),
             OriginalMenuCatalog.EraserDiameterMinimum, OriginalMenuCatalog.EraserDiameterMaximum,
             value => S.Canvas.EraserDiameter = value, unit: " px"));
-        _content.Children.Add(ComboRow("橡皮模式", OriginalMenuCatalog.EraserModes,
+        _content.Children.Add(ComboRow(Loc.T("settings.writing.eraserMode.title"), OriginalMenuCatalog.EraserModes,
             () => S.Canvas.EraserType, i => S.Canvas.EraserType = i));
+    }
+
+    private StrokeAttributes PenPreviewAttributes()
+    {
+        var attributes = _services.OverlayInk.GetDrawingAttributes(false);
+        attributes.InkWash = S.Canvas.InkWash.Normalize();
+        attributes.BaseWidth = (float)(attributes.EffectiveTaper == TaperKind.InkWash
+            ? Math.Clamp(S.Canvas.InkWashWidth, 1, 120)
+            : Math.Clamp(S.Canvas.InkWidth, .5, 60));
+        attributes.Color = S.Canvas.PenColor is uint color ? InkColor.FromPackedArgb(color) : AppServices.DefaultPenColor(S.Appearance.Theme);
+        return attributes;
+    }
+
+    private void AddStrokePreview(string name, double height, Func<StrokeAttributes> getAttributes, bool highlighter = false)
+    {
+        if (_indexingSearch) return;
+        var preview = new PenStrokePreview { PreviewHeight = height, HorizontalAlignment = HorizontalAlignment.Stretch };
+        Accessible(preview, name);
+        preview.ApplyTheme(BrushTheme);
+        void Refresh() => preview.Update(getAttributes(), highlighter, S.Canvas.UseHardwarePressure, S.Canvas.UsePenTilt);
+        Refresh();
+        _refreshStrokePreviews.Add(Refresh);
+        _refreshControls.Add(Refresh);
+        _content.Children.Add(preview);
     }
 
     private void BuildCanvasSettings()
     {
-        AddSection("画布与图片");
-        _content.Children.Add(ToggleRow("上传图片时将画质压缩至 1080P 及以下", () => S.Canvas.IsCompressPicturesUploaded,
+        AddSection(Loc.T("settings.canvas.section.image"));
+        _content.Children.Add(ToggleRow(Loc.T("settings.canvas.compress.title"), () => S.Canvas.IsCompressPicturesUploaded,
             v => S.Canvas.IsCompressPicturesUploaded = v));
-        _content.Children.Add(ToggleRow("退出画板模式后隐藏墨迹", () => S.Canvas.HideStrokeWhenSelecting,
+        _content.Children.Add(ToggleRow(Loc.T("settings.canvas.hideInk.title"), () => S.Canvas.HideStrokeWhenSelecting,
             v => S.Canvas.HideStrokeWhenSelecting = v,
-            note: "屏幕批注切换到鼠标模式后的墨迹显示。PPT 放映在“演示与课件”中单独设置。"));
-        _content.Children.Add(ToggleRow("白板背景配色", () => S.Canvas.UsingWhiteboard,
+            note: Loc.T("settings.canvas.hideInk.note")));
+        _content.Children.Add(ToggleRow(Loc.T("settings.canvas.whiteboard.title"), () => S.Canvas.UsingWhiteboard,
             v =>
             {
                 S.Canvas.UsingWhiteboard = v;
                 _services.Board.SetBackground(v ? InkCanvas.Features.Board.BoardBackground.White : InkCanvas.Features.Board.BoardBackground.Black);
             }));
-        _content.Children.Add(ToggleRow("切换到鼠标模式后自动清屏", () => S.Automation.IsAutoClearWhenExitingWritingMode,
-            value => S.Automation.IsAutoClearWhenExitingWritingMode = value, note: "清除桌面当前页批注，可通过撤销恢复；PPT 可单独设置保留墨迹。"));
-        AddSection("选择");
-        _content.Children.Add(ToggleRow("仅选择完全框住的对象", () => S.Canvas.RequireFullRegionSelection,
+        _content.Children.Add(ToggleRow(Loc.T("settings.canvas.autoClear.title"), () => S.Automation.IsAutoClearWhenExitingWritingMode,
+            value => S.Automation.IsAutoClearWhenExitingWritingMode = value, note: Loc.T("settings.canvas.autoClear.note")));
+        AddSection(Loc.T("settings.canvas.section.selection"));
+        _content.Children.Add(ToggleRow(Loc.T("settings.canvas.fullRegion.title"), () => S.Canvas.RequireFullRegionSelection,
             v => S.Canvas.RequireFullRegionSelection = v,
-            note: "同时适用于套索和矩形选择。关闭后，选区碰到对象的一部分即可选中。"));
-        AddSection("停笔成形");
-        _content.Children.Add(ToggleRow("启用墨迹识别", () => S.InkToShape.IsInkToShapeEnabled,
+            note: Loc.T("settings.canvas.fullRegion.note")));
+        AddSection(Loc.T("settings.canvas.section.hold"));
+        _content.Children.Add(ToggleRow(Loc.T("settings.canvas.inkToShape.title"), () => S.InkToShape.IsInkToShapeEnabled,
             v => S.InkToShape.IsInkToShapeEnabled = v));
-        _content.Children.Add(SliderRow("停笔吸附等待时间 (毫秒)", () => S.InkToShape.HoldMilliseconds,
-            300, 1500, v => S.InkToShape.HoldMilliseconds = (int)v, 50));
-        _content.Children.Add(ToggleRow("识别圆与椭圆", () => S.InkToShape.RecognizeRoundShapes,
-            v => S.InkToShape.RecognizeRoundShapes = v));
-        _content.Children.Add(ToggleRow("识别三角形、矩形与平行四边形", () => S.InkToShape.RecognizePolygons,
-            v => S.InkToShape.RecognizePolygons = v, note: "启用图形拓展包后，此开关也控制复杂多边形的停笔识别。"));
-        _content.Children.Add(ToggleRow("识别立方体线框", () => S.InkToShape.RecognizeCube,
-            v => S.InkToShape.RecognizeCube = v));
-        _content.Children.Add(ToggleRow("识别坐标轴", () => S.InkToShape.RecognizeAxes,
-            v => S.InkToShape.RecognizeAxes = v));
-        AddSection("自动对齐");
-        _content.Children.Add(ToggleRow("自动对齐水平、垂直与 45° 方向", () => S.InkToShape.AutoAlign,
-            v => S.InkToShape.AutoAlign = v, note: "停笔吸附后，继续拖动可微调端点或顶点，抬笔确认。撤销可恢复原笔迹。"));
-        _content.Children.Add(SliderRow("方向吸附容差 (度)", () => S.InkToShape.AlignmentAngle,
-            1, 12, v => S.InkToShape.AlignmentAngle = v, 1));
+        _content.Children.Add(SliderRow(Loc.T("settings.canvas.holdDelay.title"), () => S.InkToShape.HoldMilliseconds,
+            300, 1500, v => S.InkToShape.HoldMilliseconds = (int)v, 50, settingId: "canvas.holdMilliseconds"));
+        _content.Children.Add(ToggleRow(Loc.T("settings.canvas.roundShapes.title"), () => S.InkToShape.RecognizeRoundShapes,
+            v => S.InkToShape.RecognizeRoundShapes = v, settingId: "canvas.recognizeRoundShapes"));
+        _content.Children.Add(ToggleRow(Loc.T("settings.canvas.polygons.title"), () => S.InkToShape.RecognizePolygons,
+            v => S.InkToShape.RecognizePolygons = v, note: Loc.T("settings.canvas.polygons.note"), settingId: "canvas.recognizePolygons"));
+        _content.Children.Add(ToggleRow(Loc.T("settings.canvas.cube.title"), () => S.InkToShape.RecognizeCube,
+            v => S.InkToShape.RecognizeCube = v, settingId: "canvas.recognizeCube"));
+        _content.Children.Add(ToggleRow(Loc.T("settings.canvas.axes.title"), () => S.InkToShape.RecognizeAxes,
+            v => S.InkToShape.RecognizeAxes = v, settingId: "canvas.recognizeAxes"));
+        AddSection(Loc.T("settings.canvas.section.autoAlign"));
+        _content.Children.Add(ToggleRow(Loc.T("settings.canvas.autoAlign.title"), () => S.InkToShape.AutoAlign,
+            v => S.InkToShape.AutoAlign = v, note: Loc.T("settings.canvas.autoAlign.note"), settingId: "canvas.autoAlign"));
+        _content.Children.Add(SliderRow(Loc.T("settings.canvas.alignAngle.title"), () => S.InkToShape.AlignmentAngle,
+            1, 12, v => S.InkToShape.AlignmentAngle = v, 1, settingId: "canvas.alignmentAngle"));
     }
 
     private void BuildTouchSettings()
     {
-        AddSection("触控与变换");
-        _content.Children.Add(ToggleRow("压感笔书写优先", () => S.Gesture.PenHasPriority,
-            v => S.Gesture.PenHasPriority = v, note: "笔尖落下后抑制同一屏幕上的手掌和手指输入，其他屏幕仍可同时书写。"));
-        _content.Children.Add(ComboRow("掌触策略", new[] { "手掌擦除 · 边擦边写", "手掌擦除 · 全局锁定", "仅防误触", "关闭掌触检测" },
+        AddSection(Loc.T("settings.touch.section.transform"));
+        _content.Children.Add(ToggleRow(Loc.T("settings.touch.penPriority.title"), () => S.Gesture.PenHasPriority,
+            v => S.Gesture.PenHasPriority = v, note: Loc.T("settings.touch.penPriority.note")));
+        _content.Children.Add(ComboRow(Loc.T("settings.touch.palm.title"), new[] { Loc.T("settings.touch.palm.eraseWhileWriting"), Loc.T("settings.touch.palm.globalLock"), Loc.T("settings.touch.palm.rejectOnly"), Loc.T("settings.touch.palm.off") },
             () => (int)(S.Gesture.PalmTouchMode ?? (S.Gesture.PalmErases ? Core.Input.PalmTouchMode.ExclusiveErase : Core.Input.PalmTouchMode.Reject)),
             value => S.Gesture.PalmTouchMode = (Core.Input.PalmTouchMode)value));
-        _content.Children.Add(ComboRow("缩放/旋转变换中心点", new[]
+        _content.Children.Add(ComboRow(Loc.T("settings.touch.transformCenter.title"), new[]
             {
-                "画布中心点（默认）", "全部内容的中心点", "手势操作的中心点",
+                Loc.T("settings.touch.transformCenter.canvas"), Loc.T("settings.touch.transformCenter.content"), Loc.T("settings.touch.transformCenter.gesture"),
             }, () => (int)S.Gesture.MatrixTransformCenterPoint,
-            i => S.Gesture.MatrixTransformCenterPoint = (MatrixTransformCenterPointOptions)i));
-        _content.Children.Add(Require(ToggleRow("自动开关两指缩放功能", () => S.Gesture.AutoSwitchTwoFingerGesture,
+            i => S.Gesture.MatrixTransformCenterPoint = (MatrixTransformCenterPointOptions)i, settingId: "gesture.transformCenter"));
+        _content.Children.Add(Require(ToggleRow(Loc.T("settings.touch.autoTwoFinger.title"), () => S.Gesture.AutoSwitchTwoFingerGesture,
             value => S.Gesture.AutoSwitchTwoFingerGesture = value,
-            note: "进入白板时临时关闭多指书写并启用双指平移，离开时恢复原手势设置。"), TouchRequirement));
-        _content.Children.Add(ToggleRow("允许双指旋转选中的墨迹", () => S.Gesture.IsEnableTwoFingerRotationOnSelection,
+            note: Loc.T("settings.touch.autoTwoFinger.note")), TouchRequirement));
+        _content.Children.Add(ToggleRow(Loc.T("settings.touch.twoFingerRotateSelection.title"), () => S.Gesture.IsEnableTwoFingerRotationOnSelection,
             v => S.Gesture.IsEnableTwoFingerRotationOnSelection = v,
-            note: "支持在多指书写模式下旋转选中的墨迹、形状、图片和视频。选区捏合缩放使用两指中心。"));
-        _content.Children.Add(ToggleRow("启用多点触控模式", () => S.Gesture.IsEnableMultiTouchMode,
-            v => S.Gesture.IsEnableMultiTouchMode = v));
-        AddSection("双指手势");
-        _content.Children.Add(ToggleRow("双指缩放", () => S.Gesture.IsEnableTwoFingerZoom,
-            v => S.Gesture.IsEnableTwoFingerZoom = v));
-        _content.Children.Add(ToggleRow("双指平移", () => S.Gesture.IsEnableTwoFingerTranslate,
-            v => S.Gesture.IsEnableTwoFingerTranslate = v));
-        _content.Children.Add(ToggleRow("双指旋转", () => S.Gesture.IsEnableTwoFingerRotation,
-            v => S.Gesture.IsEnableTwoFingerRotation = v));
-        AddSection("触控屏适配");
-        _content.Children.Add(ToggleRow("短时断触续接", () => S.Gesture.ReconnectTouch,
-            value => S.Gesture.ReconnectTouch = value, note: "在约 100 毫秒内续接位置和方向相符的触摸书写或手掌擦除。"));
-        _content.Children.Add(ToggleRow("启用笔尖模式", () => S.Startup.IsEnableNibMode,
-            v => S.Startup.IsEnableNibMode = v));
-        _content.Children.Add(InfoRow("# 启用特殊屏幕模式以调节触控屏触摸大小倍数。# 触控屏触摸大小倍数调整为 0 即为禁用手势橡皮。"));
-        _content.Children.Add(ToggleRow("特殊屏幕模式", () => S.Advanced.IsSpecialScreen,
-            v => S.Advanced.IsSpecialScreen = v));
-        _content.Children.Add(SliderRow("特殊屏幕触摸大小倍数", () => S.Advanced.TouchMultiplier,
-            0, 5, v => S.Advanced.TouchMultiplier = v, 0.01));
-        _content.Children.Add(Require(ButtonRow("手掌橡皮校准", "分别采集书写和手掌接触尺寸，为当前显示器和书写模式校准。",
-            async () => await CalibrateTouchAsync(), "开始校准"), () => TouchRequirement()
-                ?? (S.Advanced.IsSpecialScreen ? null : "请先启用特殊屏幕模式。")));
-        AddSection("触摸判定参数");
-        _content.Children.Add(SliderRow("笔尖模式 BoundsWidth", () => S.Advanced.NibModeBoundsWidth,
+            note: Loc.T("settings.touch.twoFingerRotateSelection.note"), settingId: "gesture.twoFingerRotateSelection"));
+        _content.Children.Add(ToggleRow(Loc.T("settings.touch.multiTouch.title"), () => S.Gesture.IsEnableMultiTouchMode,
+            v => S.Gesture.IsEnableMultiTouchMode = v, settingId: "gesture.multiTouch"));
+        AddSection(Loc.T("settings.touch.section.twoFinger"));
+        _content.Children.Add(ToggleRow(Loc.T("settings.touch.twoFingerZoom.title"), () => S.Gesture.IsEnableTwoFingerZoom,
+            v => S.Gesture.IsEnableTwoFingerZoom = v, settingId: "gesture.twoFingerZoom"));
+        _content.Children.Add(ToggleRow(Loc.T("settings.touch.twoFingerTranslate.title"), () => S.Gesture.IsEnableTwoFingerTranslate,
+            v => S.Gesture.IsEnableTwoFingerTranslate = v, settingId: "gesture.twoFingerTranslate"));
+        _content.Children.Add(ToggleRow(Loc.T("settings.touch.twoFingerRotate.title"), () => S.Gesture.IsEnableTwoFingerRotation,
+            v => S.Gesture.IsEnableTwoFingerRotation = v, settingId: "gesture.twoFingerRotate"));
+        AddSection(Loc.T("settings.touch.section.adaptation"));
+        _content.Children.Add(ToggleRow(Loc.T("settings.touch.reconnect.title"), () => S.Gesture.ReconnectTouch,
+            value => S.Gesture.ReconnectTouch = value, note: Loc.T("settings.touch.reconnect.note")));
+        _content.Children.Add(ToggleRow(Loc.T("settings.touch.nibMode.title"), () => S.Startup.IsEnableNibMode,
+            v => S.Startup.IsEnableNibMode = v, settingId: "startup.nibMode"));
+        _content.Children.Add(InfoRow(Loc.T("settings.touch.specialScreen.info")));
+        _content.Children.Add(ToggleRow(Loc.T("settings.touch.specialScreen.title"), () => S.Advanced.IsSpecialScreen,
+            v => S.Advanced.IsSpecialScreen = v, settingId: "advanced.specialScreen"));
+        _content.Children.Add(SliderRow(Loc.T("settings.touch.touchMultiplier.title"), () => S.Advanced.TouchMultiplier,
+            0, 5, v => S.Advanced.TouchMultiplier = v, 0.01, settingId: "advanced.touchMultiplier"));
+        _content.Children.Add(Require(ButtonRow(Loc.T("settings.touch.calibration.title"), Loc.T("settings.touch.calibration.note"),
+            async () => await CalibrateTouchAsync(), Loc.T("settings.touch.calibration.start")), () => TouchRequirement()
+                ?? (S.Advanced.IsSpecialScreen ? null : Loc.T("settings.require.specialScreen"))));
+        AddSection(Loc.T("settings.touch.section.touchParams"));
+        _content.Children.Add(SliderRow(Loc.T("settings.touch.nibBounds.title"), () => S.Advanced.NibModeBoundsWidth,
             1, 50, v => S.Advanced.NibModeBoundsWidth = (int)v));
-        _content.Children.Add(SliderRow("手指模式 BoundsWidth", () => S.Advanced.FingerModeBoundsWidth,
+        _content.Children.Add(SliderRow(Loc.T("settings.touch.fingerBounds.title"), () => S.Advanced.FingerModeBoundsWidth,
             1, 50, v => S.Advanced.FingerModeBoundsWidth = (int)v));
-        _content.Children.Add(SliderRow("笔尖模式 ThresholdValue", () => S.Advanced.NibModeBoundsWidthThresholdValue,
+        _content.Children.Add(SliderRow(Loc.T("settings.touch.nibThreshold.title"), () => S.Advanced.NibModeBoundsWidthThresholdValue,
             0, 10, v => S.Advanced.NibModeBoundsWidthThresholdValue = v, 0.01));
-        _content.Children.Add(SliderRow("手指模式 ThresholdValue", () => S.Advanced.FingerModeBoundsWidthThresholdValue,
+        _content.Children.Add(SliderRow(Loc.T("settings.touch.fingerThreshold.title"), () => S.Advanced.FingerModeBoundsWidthThresholdValue,
             0, 10, v => S.Advanced.FingerModeBoundsWidthThresholdValue = v, 0.01));
-        _content.Children.Add(SliderRow("笔尖模式 EraserSize", () => S.Advanced.NibModeBoundsWidthEraserSize,
+        _content.Children.Add(SliderRow(Loc.T("settings.touch.nibEraserSize.title"), () => S.Advanced.NibModeBoundsWidthEraserSize,
             0.01, 10, v => S.Advanced.NibModeBoundsWidthEraserSize = v, 0.01));
-        _content.Children.Add(SliderRow("手指模式 EraserSize", () => S.Advanced.FingerModeBoundsWidthEraserSize,
+        _content.Children.Add(SliderRow(Loc.T("settings.touch.fingerEraserSize.title"), () => S.Advanced.FingerModeBoundsWidthEraserSize,
             0.01, 10, v => S.Advanced.FingerModeBoundsWidthEraserSize = v, 0.01));
-        _content.Children.Add(ToggleRow("四边红外模式", () => S.Advanced.IsQuadIR,
-            v => S.Advanced.IsQuadIR = v, note: "以宽高几何平均计算接触尺寸。"));
-        _content.Children.Add(ToggleRow("阻止 Win 10/11 的边缘手势", () => S.Advanced.IsEnableEdgeGestureUtil,
+        _content.Children.Add(ToggleRow(Loc.T("settings.touch.quadIr.title"), () => S.Advanced.IsQuadIR,
+            v => S.Advanced.IsQuadIR = v, note: Loc.T("settings.touch.quadIr.note"), settingId: "advanced.quadIr"));
+        _content.Children.Add(ToggleRow(Loc.T("settings.touch.edgeGesture.title"), () => S.Advanced.IsEnableEdgeGestureUtil,
             v => S.Advanced.IsEnableEdgeGestureUtil = v));
-        _content.Children.Add(InfoRow("触摸参数根据驱动报告的接触尺寸生效，可先使用校准区域测量。"));
-        AddSection("多显示器书写");
+        _content.Children.Add(InfoRow(Loc.T("settings.touch.paramsInfo")));
+        AddSection(Loc.T("settings.touch.section.multiDisplay"));
         BuildDisplaySettings();
     }
 
     private void BuildAppearanceSettings()
     {
         _content.Children.Add(LanguageRow());
-        AddSection("主题与工具栏");
+        AddSection(Loc.T("settings.appearance.section.theme"));
         int[] themeMap = { 1, 2, 0 };
-        _content.Children.Add(ComboRow("颜色主题", OriginalMenuCatalog.ThemeOptions,
+        _content.Children.Add(ComboRow(Loc.T("settings.appearance.colorTheme.title"), OriginalMenuCatalog.ThemeOptions,
             () => Array.IndexOf(themeMap, S.Appearance.Theme), i => S.Appearance.Theme = themeMap[i]));
-        _content.Children.Add(ToggleRow("浮动工具栏显示文字注释", () => S.Appearance.IsEnableDisPlayFloatBarText,
+        _content.Children.Add(ToggleRow(Loc.T("settings.appearance.floatBarText.title"), () => S.Appearance.IsEnableDisPlayFloatBarText,
             v => S.Appearance.IsEnableDisPlayFloatBarText = v));
-        _content.Children.Add(ToggleRow("浮动工具栏背景色", () => S.Appearance.IsColorfulViewboxFloatingBar,
+        _content.Children.Add(ToggleRow(Loc.T("settings.appearance.floatBarColor.title"), () => S.Appearance.IsColorfulViewboxFloatingBar,
             v => S.Appearance.IsColorfulViewboxFloatingBar = v));
-        _content.Children.Add(ToggleRow("批注工具面板自动收起", () => S.Appearance.AutoDismissAnnotationToolPanels,
+        _content.Children.Add(ToggleRow(Loc.T("settings.appearance.autoDismiss.title"), () => S.Appearance.AutoDismissAnnotationToolPanels,
             v => S.Appearance.AutoDismissAnnotationToolPanels = v,
-            note: "开启后，选定笔色、橡皮类型或图形时会收起未固定的面板。点击面板外部也会收起未固定的面板。"));
-        AddSection("大小与位置");
-        _content.Children.Add(SliderRow("浮动工具栏底部边距 (像素)", () => S.Appearance.FloatingBarBottomMargin,
+            note: Loc.T("settings.appearance.autoDismiss.note")));
+        AddSection(Loc.T("settings.appearance.section.size"));
+        _content.Children.Add(SliderRow(Loc.T("settings.appearance.bottomMargin.title"), () => S.Appearance.FloatingBarBottomMargin,
             0, 200, v => S.Appearance.FloatingBarBottomMargin = v, presets: new[] { 100d },
-            presetsLabel: "底部边距快捷值", formatPreset: v => $"重置为 {v:0}"));
-        _content.Children.Add(SliderRow("浮动工具栏 UI 缩放 (%)", () => S.Appearance.FloatingBarScale,
-            50, 150, v => S.Appearance.FloatingBarScale = v, presets: new[] { 80d, 90d, 100d, 110d, 125d }, presetsLabel: "工具栏缩放快捷值"));
-        _content.Children.Add(SliderRow("画板 UI 缩放 (%)", () => S.Appearance.BlackboardScale,
-            50, 150, v => S.Appearance.BlackboardScale = v, presets: new[] { 80d, 90d, 100d, 110d, 125d }, presetsLabel: "画板缩放快捷值"));
-        AddSection("显示的按钮");
-        _content.Children.Add(ToggleRow("按钮背景透明", () => S.Appearance.IsTransparentButtonBackground,
+            presetsLabel: Loc.T("settings.appearance.bottomMarginPresets.title"), formatPreset: v => Loc.T("settings.appearance.bottomMarginReset", v.ToString("0"))));
+        _content.Children.Add(SliderRow(Loc.T("settings.appearance.floatBarScale.title"), () => S.Appearance.FloatingBarScale,
+            50, 150, v => S.Appearance.FloatingBarScale = v, presets: new[] { 80d, 90d, 100d, 110d, 125d }, presetsLabel: Loc.T("settings.appearance.floatBarScalePresets.title")));
+        _content.Children.Add(SliderRow(Loc.T("settings.appearance.boardScale.title"), () => S.Appearance.BlackboardScale,
+            50, 150, v => S.Appearance.BlackboardScale = v, presets: new[] { 80d, 90d, 100d, 110d, 125d }, presetsLabel: Loc.T("settings.appearance.boardScalePresets.title")));
+        AddSection(Loc.T("settings.appearance.section.buttons"));
+        _content.Children.Add(ToggleRow(Loc.T("settings.appearance.transparentBackground.title"), () => S.Appearance.IsTransparentButtonBackground,
             v => S.Appearance.IsTransparentButtonBackground = v));
-        _content.Children.Add(ToggleRow("图标使用 Regular 线性风格", () => S.Appearance.IsIconRegularStyle,
+        _content.Children.Add(ToggleRow(Loc.T("settings.appearance.regularIcons.title"), () => S.Appearance.IsIconRegularStyle,
             v => S.Appearance.IsIconRegularStyle = v));
-        _content.Children.Add(ToggleRow("显示退出按钮", () => S.Appearance.IsShowExitButton,
+        _content.Children.Add(ToggleRow(Loc.T("settings.appearance.exitButton.title"), () => S.Appearance.IsShowExitButton,
             v => S.Appearance.IsShowExitButton = v));
-        _content.Children.Add(ToggleRow("显示橡皮按钮", () => S.Appearance.IsShowEraserButton,
+        _content.Children.Add(ToggleRow(Loc.T("settings.appearance.eraserButton.title"), () => S.Appearance.IsShowEraserButton,
             v => S.Appearance.IsShowEraserButton = v));
-        _content.Children.Add(ToggleRow("显示隐藏控制按钮", () => S.Appearance.IsShowHideControlButton,
+        _content.Children.Add(ToggleRow(Loc.T("settings.appearance.hideButton.title"), () => S.Appearance.IsShowHideControlButton,
             v => S.Appearance.IsShowHideControlButton = v));
-        _content.Children.Add(ToggleRow("显示左右切换按钮", () => S.Appearance.IsShowLRSwitchButton,
+        _content.Children.Add(ToggleRow(Loc.T("settings.appearance.lrSwitch.title"), () => S.Appearance.IsShowLRSwitchButton,
             v => S.Appearance.IsShowLRSwitchButton = v));
-        _content.Children.Add(ToggleRow("显示手指模式切换按钮", () => S.Appearance.IsShowModeFingerToggleSwitch,
+        _content.Children.Add(ToggleRow(Loc.T("settings.appearance.fingerModeButton.title"), () => S.Appearance.IsShowModeFingerToggleSwitch,
             v => S.Appearance.IsShowModeFingerToggleSwitch = v));
-        _content.Children.Add(ToggleRow("在调色盘窗口中显示 启用笔尖模式 切换按钮", () => S.Appearance.IsEnableDisPlayNibModeToggler,
+        _content.Children.Add(ToggleRow(Loc.T("settings.appearance.nibModeToggler.title"), () => S.Appearance.IsEnableDisPlayNibModeToggler,
             value => S.Appearance.IsEnableDisPlayNibModeToggler = value));
-        AddSection("工具栏自动收纳");
-        _content.Children.Add(ToggleRow("进入“希沃白板”时自动收纳", () => S.Automation.IsAutoFoldInEasiNote,
+        AddSection(Loc.T("settings.appearance.section.autoFold"));
+        _content.Children.Add(ToggleRow(Loc.T("settings.appearance.autoFold.easiNote"), () => S.Automation.IsAutoFoldInEasiNote,
             v => S.Automation.IsAutoFoldInEasiNote = v));
-        _content.Children.Add(Require(ToggleRow("自动收纳忽略桌面EN批注窗口", () => S.Automation.IsAutoFoldInEasiNoteIgnoreDesktopAnno,
+        _content.Children.Add(Require(ToggleRow(Loc.T("settings.appearance.autoFold.easiNoteIgnore"), () => S.Automation.IsAutoFoldInEasiNoteIgnoreDesktopAnno,
             value => S.Automation.IsAutoFoldInEasiNoteIgnoreDesktopAnno = value,
-            note: "应用于希沃白板的空标题小型桌面批注窗口。"), () =>
-                S.Automation.IsAutoFoldInEasiNote ? null : "请先启用希沃白板自动收纳。"));
-        _content.Children.Add(ToggleRow("进入“希沃视频展台”时自动收纳", () => S.Automation.IsAutoFoldInEasiCamera,
+            note: Loc.T("settings.appearance.autoFold.easiNoteIgnore.note")), () =>
+                S.Automation.IsAutoFoldInEasiNote ? null : Loc.T("settings.require.easiNoteFold")));
+        _content.Children.Add(ToggleRow(Loc.T("settings.appearance.autoFold.easiCamera"), () => S.Automation.IsAutoFoldInEasiCamera,
             v => S.Automation.IsAutoFoldInEasiCamera = v));
-        _content.Children.Add(ToggleRow("进入“希沃轻白板”时自动收纳", () => S.Automation.IsAutoFoldInEasiNote3C,
+        _content.Children.Add(ToggleRow(Loc.T("settings.appearance.autoFold.easiNote3C"), () => S.Automation.IsAutoFoldInEasiNote3C,
             value => S.Automation.IsAutoFoldInEasiNote3C = value));
-        _content.Children.Add(ToggleRow("进入“希沃品课”时自动收纳", () => S.Automation.IsAutoFoldInSeewoPincoTeacher,
+        _content.Children.Add(ToggleRow(Loc.T("settings.appearance.autoFold.seewoPinco"), () => S.Automation.IsAutoFoldInSeewoPincoTeacher,
             v => S.Automation.IsAutoFoldInSeewoPincoTeacher = v));
-        _content.Children.Add(ToggleRow("进入“鸿合白板”时自动收纳", () => S.Automation.IsAutoFoldInHiteTouchPro,
+        _content.Children.Add(ToggleRow(Loc.T("settings.appearance.autoFold.hiteTouch"), () => S.Automation.IsAutoFoldInHiteTouchPro,
             v => S.Automation.IsAutoFoldInHiteTouchPro = v));
-        _content.Children.Add(ToggleRow("进入“鸿合视频展台”时自动收纳", () => S.Automation.IsAutoFoldInHiteCamera, value => S.Automation.IsAutoFoldInHiteCamera = value));
-        _content.Children.Add(ToggleRow("进入“文香白板”时自动收纳", () => S.Automation.IsAutoFoldInWxBoardMain, value => S.Automation.IsAutoFoldInWxBoardMain = value));
-        _content.Children.Add(ToggleRow("进入“中原旧白板”时自动收纳", () => S.Automation.IsAutoFoldInOldZyBoard, value => S.Automation.IsAutoFoldInOldZyBoard = value));
-        _content.Children.Add(ToggleRow("进入“微软 Whiteboard”时自动收纳", () => S.Automation.IsAutoFoldInMSWhiteboard,
+        _content.Children.Add(ToggleRow(Loc.T("settings.appearance.autoFold.hiteCamera"), () => S.Automation.IsAutoFoldInHiteCamera, value => S.Automation.IsAutoFoldInHiteCamera = value));
+        _content.Children.Add(ToggleRow(Loc.T("settings.appearance.autoFold.wxBoard"), () => S.Automation.IsAutoFoldInWxBoardMain, value => S.Automation.IsAutoFoldInWxBoardMain = value));
+        _content.Children.Add(ToggleRow(Loc.T("settings.appearance.autoFold.zyBoard"), () => S.Automation.IsAutoFoldInOldZyBoard, value => S.Automation.IsAutoFoldInOldZyBoard = value));
+        _content.Children.Add(ToggleRow(Loc.T("settings.appearance.autoFold.msWhiteboard"), () => S.Automation.IsAutoFoldInMSWhiteboard,
             v => S.Automation.IsAutoFoldInMSWhiteboard = v));
     }
 
     private void BuildPresentationSettings()
     {
-        AddSection("翻页控件");
-        _content.Children.Add(ToggleRow("显示 PPT 下方翻页箭头按钮", () => S.PowerPoint.IsShowBottomPPTNavigationPanel,
-            v => S.PowerPoint.IsShowBottomPPTNavigationPanel = v));
-        _content.Children.Add(ToggleRow("显示 PPT 下方页码按钮", () => S.PowerPoint.IsShowPPTNavigationBottom,
-            v => S.PowerPoint.IsShowPPTNavigationBottom = v));
-        _content.Children.Add(ToggleRow("显示 PPT 侧边翻页箭头按钮", () => S.PowerPoint.IsShowSidePPTNavigationPanel,
-            v => S.PowerPoint.IsShowSidePPTNavigationPanel = v));
-        _content.Children.Add(ToggleRow("显示 PPT 侧边页码按钮", () => S.PowerPoint.IsShowPPTNavigationSides,
-            v => S.PowerPoint.IsShowPPTNavigationSides = v));
-        AddSection("放映与批注");
-        _content.Children.Add(ToggleRow("Microsoft PowerPoint 支持", () => S.PowerPoint.PowerPointSupport,
-            v => S.PowerPoint.PowerPointSupport = v));
-        _content.Children.Add(ToggleRow("WPS 支持", () => S.PowerPoint.IsSupportWPS,
-            v => { S.PowerPoint.IsSupportWPS = v; _services.Ppt.AllowWps = v; }));
-        _content.Children.Add(ToggleRow("进入 PPT 放映时自动进入批注模式", () => S.PowerPoint.IsShowCanvasAtNewSlideShow,
-            v => S.PowerPoint.IsShowCanvasAtNewSlideShow = v));
-        _content.Children.Add(ToggleRow("批注时点击 PPT 内嵌视频", () => S.PowerPoint.VideoClickThrough,
-            value => S.PowerPoint.VideoClickThrough = value, note: "放映窗口处于前台时，视频区域接收播放操作。其他页面区域仍可批注。"));
-        UIElement hideInkInMouseMode = ToggleRow("关闭批注模式后隐藏墨迹", () => S.PowerPoint.HideStrokesAfterLeavingAnnotation,
+        AddSection(Loc.T("settings.presentation.section.navigation"));
+        _content.Children.Add(ToggleRow(Loc.T("settings.presentation.bottomArrows.title"), () => S.PowerPoint.IsShowBottomPPTNavigationPanel,
+            v => S.PowerPoint.IsShowBottomPPTNavigationPanel = v, settingId: "powerpoint.bottomArrows"));
+        _content.Children.Add(ToggleRow(Loc.T("settings.presentation.bottomPage.title"), () => S.PowerPoint.IsShowPPTNavigationBottom,
+            v => S.PowerPoint.IsShowPPTNavigationBottom = v, settingId: "powerpoint.bottomPage"));
+        _content.Children.Add(ToggleRow(Loc.T("settings.presentation.sideArrows.title"), () => S.PowerPoint.IsShowSidePPTNavigationPanel,
+            v => S.PowerPoint.IsShowSidePPTNavigationPanel = v, settingId: "powerpoint.sideArrows"));
+        _content.Children.Add(ToggleRow(Loc.T("settings.presentation.sidePage.title"), () => S.PowerPoint.IsShowPPTNavigationSides,
+            v => S.PowerPoint.IsShowPPTNavigationSides = v, settingId: "powerpoint.sidePage"));
+        AddSection(Loc.T("settings.presentation.section.presentation"));
+        _content.Children.Add(ToggleRow(Loc.T("settings.presentation.powerPointSupport.title"), () => S.PowerPoint.PowerPointSupport,
+            v => S.PowerPoint.PowerPointSupport = v, settingId: "powerpoint.support"));
+        _content.Children.Add(ToggleRow(Loc.T("settings.presentation.wpsSupport.title"), () => S.PowerPoint.IsSupportWPS,
+            v => { S.PowerPoint.IsSupportWPS = v; _services.Ppt.AllowWps = v; }, settingId: "powerpoint.wpsSupport"));
+        _content.Children.Add(ToggleRow(Loc.T("settings.presentation.autoAnnotate.title"), () => S.PowerPoint.IsShowCanvasAtNewSlideShow,
+            v => S.PowerPoint.IsShowCanvasAtNewSlideShow = v, settingId: "powerpoint.autoAnnotate"));
+        _content.Children.Add(ToggleRow(Loc.T("settings.presentation.videoClick.title"), () => S.PowerPoint.VideoClickThrough,
+            value => S.PowerPoint.VideoClickThrough = value, note: Loc.T("settings.presentation.videoClick.note")));
+        UIElement hideInkInMouseMode = ToggleRow(Loc.T("settings.presentation.hideInkAfterAnnotation.title"), () => S.PowerPoint.HideStrokesAfterLeavingAnnotation,
             v => S.PowerPoint.HideStrokesAfterLeavingAnnotation = v,
-            note: "切换到鼠标模式后暂时隐藏当前页墨迹，不会清除墨迹。默认保留显示。");
+            note: Loc.T("settings.presentation.hideInkAfterAnnotation.note"));
         if (hideInkInMouseMode is FrameworkElement row) row.Margin = new Thickness(24, 0, 0, 0);
         _content.Children.Add(hideInkInMouseMode);
-        _content.Children.Add(Require(ToggleRow("允许幻灯片模式下的双指手势", () => S.PowerPoint.IsEnableTwoFingerGestureInPresentationMode,
+        _content.Children.Add(Require(ToggleRow(Loc.T("settings.presentation.twoFingerInShow.title"), () => S.PowerPoint.IsEnableTwoFingerGestureInPresentationMode,
             value => S.PowerPoint.IsEnableTwoFingerGestureInPresentationMode = value), () => PresentationRequirement() ?? TouchRequirement()));
-        _content.Children.Add(ToggleRow("允许使用手指手势进行幻灯片翻页", () => S.PowerPoint.IsEnableFingerGestureSlideShowControl,
-            v => S.PowerPoint.IsEnableFingerGestureSlideShowControl = v));
-        _content.Children.Add(ToggleRow("进入PPT 放映时自动收纳至侧边栏", () => S.Automation.IsAutoFoldInPPTSlideShow,
-            v => S.Automation.IsAutoFoldInPPTSlideShow = v));
-        AddSection("保存与提示");
-        _content.Children.Add(ToggleRow("自动幻灯片截屏", () => S.PowerPoint.IsAutoSaveScreenShotInPowerPoint,
-            v => S.PowerPoint.IsAutoSaveScreenShotInPowerPoint = v));
-        _content.Children.Add(ToggleRow("自动保存幻灯片墨迹", () => S.PowerPoint.IsAutoSaveStrokesInPowerPoint,
-            v => S.PowerPoint.IsAutoSaveStrokesInPowerPoint = v));
-        _content.Children.Add(ToggleRow("记忆并提示上次播放位置", () => S.PowerPoint.IsNotifyPreviousPage,
-            v => S.PowerPoint.IsNotifyPreviousPage = v));
-        _content.Children.Add(ToggleRow("提示隐藏幻灯片", () => S.PowerPoint.IsNotifyHiddenPage,
-            v => S.PowerPoint.IsNotifyHiddenPage = v));
-        _content.Children.Add(ToggleRow("提示是否已启用自动播放", () => S.PowerPoint.IsNotifyAutoPlayPresentation,
-            v => S.PowerPoint.IsNotifyAutoPlayPresentation = v));
-        _content.Children.Add(Require(ToggleRow("PPT 选择时不清除墨迹", () => S.PowerPoint.IsNoClearStrokeOnSelectWhenInPowerPoint,
+        _content.Children.Add(ToggleRow(Loc.T("settings.presentation.fingerSlideNav.title"), () => S.PowerPoint.IsEnableFingerGestureSlideShowControl,
+            v => S.PowerPoint.IsEnableFingerGestureSlideShowControl = v, settingId: "powerpoint.fingerSlideNav"));
+        _content.Children.Add(ToggleRow(Loc.T("settings.presentation.autoFoldOnShow.title"), () => S.Automation.IsAutoFoldInPPTSlideShow,
+            v => S.Automation.IsAutoFoldInPPTSlideShow = v, settingId: "presentation.autoFoldOnShow"));
+        AddSection(Loc.T("settings.presentation.section.save"));
+        _content.Children.Add(ToggleRow(Loc.T("settings.presentation.screenshot.title"), () => S.PowerPoint.IsAutoSaveScreenShotInPowerPoint,
+            v => S.PowerPoint.IsAutoSaveScreenShotInPowerPoint = v, settingId: "powerpoint.screenshot"));
+        _content.Children.Add(ToggleRow(Loc.T("settings.presentation.saveInk.title"), () => S.PowerPoint.IsAutoSaveStrokesInPowerPoint,
+            v => S.PowerPoint.IsAutoSaveStrokesInPowerPoint = v, settingId: "powerpoint.saveInk"));
+        _content.Children.Add(ToggleRow(Loc.T("settings.presentation.rememberPosition.title"), () => S.PowerPoint.IsNotifyPreviousPage,
+            v => S.PowerPoint.IsNotifyPreviousPage = v, settingId: "powerpoint.rememberPosition"));
+        _content.Children.Add(ToggleRow(Loc.T("settings.presentation.hiddenSlides.title"), () => S.PowerPoint.IsNotifyHiddenPage,
+            v => S.PowerPoint.IsNotifyHiddenPage = v, settingId: "powerpoint.hiddenSlides"));
+        _content.Children.Add(ToggleRow(Loc.T("settings.presentation.autoPlay.title"), () => S.PowerPoint.IsNotifyAutoPlayPresentation,
+            v => S.PowerPoint.IsNotifyAutoPlayPresentation = v, settingId: "powerpoint.autoPlay"));
+        _content.Children.Add(Require(ToggleRow(Loc.T("settings.presentation.noClearOnSelect.title"), () => S.PowerPoint.IsNoClearStrokeOnSelectWhenInPowerPoint,
             value => S.PowerPoint.IsNoClearStrokeOnSelectWhenInPowerPoint = value,
-            note: "进入鼠标模式时保留当前幻灯片的批注。"), () => PresentationRequirement()
-                ?? (S.Automation.IsAutoClearWhenExitingWritingMode ? null : "请先在“画布与识别”中启用切换到鼠标模式后自动清屏。")));
+            note: Loc.T("settings.presentation.noClearOnSelect.note")), () => PresentationRequirement()
+                ?? (S.Automation.IsAutoClearWhenExitingWritingMode ? null : Loc.T("settings.require.autoClear"))));
     }
 
     private void BuildAboutSettings()
     {
-        AddSection("版本与更新");
+        AddSection(Loc.T("settings.about.section.version"));
         _content.Children.Add(InfoRow(_updater is null
-            ? "Ink Canvas · WinUI 3"
-            : $"当前版本：{_updater.CurrentVersion}"));
-        _content.Children.Add(ButtonRow("检查更新", "从 GitHub 发行版检查新版本", async () =>
+            ? Loc.T("settings.about.versionFallback")
+            : Loc.T("settings.about.currentVersion", _updater.CurrentVersion)));
+        _content.Children.Add(ButtonRow(Loc.T("settings.about.checkUpdate.title"), Loc.T("settings.about.checkUpdate.note"), async () =>
         {
             if (_updater is not null) await _updater.CheckAsync(interactive: true);
-        }));
-        _content.Children.Add(ButtonRow("版本列表", "查看仓库的稳定发行版和更新说明", async () =>
-        { if (_updater is not null) await _updater.ShowVersionsAsync(); }));
-        _updateStatus = new TextBlock { Text = _updater?.Status ?? "更新服务未启动", TextWrapping = TextWrapping.Wrap };
+        }, settingId: "update.check"));
+        _content.Children.Add(ButtonRow(Loc.T("settings.about.versions.title"), Loc.T("settings.about.versions.note"), async () =>
+        { if (_updater is not null) await _updater.ShowVersionsAsync(); }, settingId: "update.versions"));
+        _updateStatus = new TextBlock { Text = _updater?.Status ?? Loc.T("settings.update.notStarted"), TextWrapping = TextWrapping.Wrap };
         _content.Children.Add(Card(_updateStatus));
-        AddSection("自动更新");
-        _content.Children.Add(ToggleRow("自动检查更新", () => S.Startup.IsAutoUpdate,
+        AddSection(Loc.T("settings.about.section.autoUpdate"));
+        _content.Children.Add(ToggleRow(Loc.T("settings.about.autoCheck.title"), () => S.Startup.IsAutoUpdate,
             v => S.Startup.IsAutoUpdate = v));
-        _content.Children.Add(ToggleRow("静默更新", () => S.Startup.IsAutoUpdateWithSilence,
+        _content.Children.Add(ToggleRow(Loc.T("settings.about.silent.title"), () => S.Startup.IsAutoUpdateWithSilence,
             v => S.Startup.IsAutoUpdateWithSilence = v,
-            note: "开启后，在设定时段内等待画布空闲再自动更新。存在墨迹、文档或正在使用工具时会继续等待。"));
-        _content.Children.Add(ComboRow("静默更新起始时间", SilenceTimes,
+            note: Loc.T("settings.about.silent.note"), settingId: "startup.autoUpdateWithSilence"));
+        _content.Children.Add(ComboRow(Loc.T("settings.about.silentStart.title"), SilenceTimes,
             () => Array.IndexOf(SilenceTimes, S.Startup.AutoUpdateWithSilenceStartTime),
-            i => S.Startup.AutoUpdateWithSilenceStartTime = SilenceTimes[i]));
-        _content.Children.Add(ComboRow("静默更新终止时间", SilenceTimes,
+            i => S.Startup.AutoUpdateWithSilenceStartTime = SilenceTimes[i], settingId: "startup.autoUpdateWithSilenceStart"));
+        _content.Children.Add(ComboRow(Loc.T("settings.about.silentEnd.title"), SilenceTimes,
             () => Array.IndexOf(SilenceTimes, S.Startup.AutoUpdateWithSilenceEndTime),
-            i => S.Startup.AutoUpdateWithSilenceEndTime = SilenceTimes[i]));
-        _content.Children.Add(InfoRow("# 若终止时间小于起始时间，即将终止时间视为第二天的时间。若起始时间与终止时间相同，即视为全天候时间。"));
-        AddSection("诊断");
-        _content.Children.Add(ToggleRow("记录日志", () => S.Advanced.IsLogEnabled,
+            i => S.Startup.AutoUpdateWithSilenceEndTime = SilenceTimes[i], settingId: "startup.autoUpdateWithSilenceEnd"));
+        _content.Children.Add(InfoRow(Loc.T("settings.about.silent.info")));
+        var extensions = _services.ExtensionUpdates;
+        _content.Children.Add(ToggleRow(Loc.T("settings.about.extensionAutoUpdate.title"), () => S.Startup.IsAutoUpdateExtensions,
+            enabled => S.Startup.IsAutoUpdateExtensions = enabled,
+            note: Loc.T("settings.about.extensionAutoUpdate.note")));
+        var pluginStatus = new TextBlock { TextWrapping = TextWrapping.Wrap };
+        var restartPlugins = new Button { Content = Loc.T("settings.about.restartPlugins"), MinHeight = 40 };
+        restartPlugins.Click += (_, _) => RestartApp();
+        var pluginActions = new StackPanel { Spacing = 8, Children = { pluginStatus, restartPlugins } };
+        _content.Children.Add(Card(pluginActions));
+        void RefreshPlugins()
+        {
+            pluginStatus.Text = extensions.Status;
+            restartPlugins.Visibility = extensions.HasReadyInstall ? Visibility.Visible : Visibility.Collapsed;
+            restartPlugins.IsEnabled = !extensions.IsBusy && _updater?.IsBusy != true;
+        }
+        RefreshPlugins();
+        _refreshControls.Add(RefreshPlugins);
+        AddSection(Loc.T("settings.about.section.appManagement"));
+        _content.Children.Add(ButtonRow(Loc.T("settings.about.reset.title"), null, ResetSettings, Loc.T("settings.about.reset.action")));
+        AddSection(Loc.T("settings.about.section.diagnostics"));
+        _content.Children.Add(ToggleRow(Loc.T("settings.about.log.title"), () => S.Advanced.IsLogEnabled,
             v => S.Advanced.IsLogEnabled = v));
-        AddSection("帮助");
-        _content.Children.Add(ButtonRow("操作指南", "模式、工具、手势与快捷键", () => _workspace.SelectPage("操作指南")));
-        _content.Children.Add(ButtonRow("更新日志", "查看版本变更记录", () =>
+        AddSection(Loc.T("settings.about.section.help"));
+        _content.Children.Add(ButtonRow(Loc.T("settings.about.guide.title"), Loc.T("settings.about.guide.note"), () => _workspace.SelectPage(Loc.T("settings.about.guide.title"))));
+        _content.Children.Add(ButtonRow(Loc.T("settings.about.changelog.title"), Loc.T("settings.about.changelog.note"), () =>
         {
             var w = InfoWindow.OpenChangeLog(S.Appearance.Theme);
             w.Activate();
         }));
 
-        AddSection("开源与贡献者");
-        _content.Children.Add(InfoRow("* 使用和分发本软件前，请您应当且务必知晓相关开源协议，且您应当知晓本软件基于 https://github.com/WXRIW/Ink-Canvas 修改而成。开源协议: GNU General Public License v3.0"));
-        _content.Children.Add(LinkRow("https://github.com/InkCanvas/Ink-Canvas-Artistry", "本项目开发者: CJ Wu (ChangSakura)"));
-        _content.Children.Add(LinkRow("https://github.com/WXRIW/Ink-Canvas", "原项目开发者: XY Wang (WXRIW)"));
-        _content.Children.Add(InfoRow("原项目贡献者: Kengwang、Raspberry Kan、jiajiaxd、CN-Ironegg、Clover Yan、STBBRD、ChangSakura"));
+        AddSection(Loc.T("settings.about.section.license"));
+        _content.Children.Add(InfoRow(Loc.T("settings.about.license.text")));
+        _content.Children.Add(LinkRow("https://github.com/InkCanvas/Ink-Canvas-Artistry", Loc.T("settings.about.developer")));
+        _content.Children.Add(LinkRow("https://github.com/WXRIW/Ink-Canvas", Loc.T("settings.about.originalDeveloper")));
+        _content.Children.Add(InfoRow(Loc.T("settings.about.contributors")));
     }
 }

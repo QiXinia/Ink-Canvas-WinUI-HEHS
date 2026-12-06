@@ -1,5 +1,6 @@
 using InkCanvas.Core.History;
 using InkCanvas.Core.Ink;
+using InkCanvas.Core.Localization;
 using InkCanvas.Host.Contracts;
 using InkCanvas.Ink;
 using Microsoft.UI.Xaml;
@@ -19,21 +20,7 @@ public sealed partial class ShellController
         public event Action TargetChanged { add => shell.CanvasToolTargetChanged += value; remove => shell.CanvasToolTargetChanged -= value; }
         public void ConfigureWindow(Window window, int width = 1180, int height = 880) => new DocumentHost(shell).ConfigureWindow(window, width, height);
         public void ConfigureNormalWindow(Window window, int width = 1180, int height = 880)
-        {
-            new DocumentHost(shell).ConfigureWindow(window, width, height, topmost: false);
-            var handle = WindowChrome.GetHwnd(window);
-            shell._normalCanvasToolWindows.Add(handle);
-            window.Activated += (_, _) =>
-            {
-                shell.UpdateDrawingWindowOrder();
-                window.DispatcherQueue.TryEnqueue(shell.UpdateDrawingWindowOrder);
-            };
-            window.Closed += (_, _) =>
-            {
-                shell._normalCanvasToolWindows.Remove(handle);
-                shell.UpdateDrawingWindowOrder();
-            };
-        }
+            => new DocumentHost(shell).ConfigureWindow(window, width, height, topmost: false);
         public void OpenSettingsPage(string category) => shell.OpenSettingsPage(category);
         public void EnsureVisible(CanvasToolTarget target)
         {
@@ -53,7 +40,7 @@ public sealed partial class ShellController
             if (strokes.Length > 0)
             {
                 controller.Document.RemoveAll(strokes);
-                controller.History.Push(new DelegateAction("清除批注误点", () => controller.Document.RemoveAll(strokes),
+                controller.History.Push(new DelegateAction(Loc.T("app.shell.undo.clearMistap"), () => controller.Document.RemoveAll(strokes),
                     () => controller.Document.InsertRange(removed)));
             }
             shell.ToggleClickThrough();
@@ -71,7 +58,7 @@ public sealed partial class ShellController
             long layer = old.Length > 0 ? old.Min(stroke => stroke.LayerOrder ?? 0) : controller.NextLayerOrder();
             foreach (var stroke in strokes) { stroke.InkLayerIndex = inkLayer; stroke.LayerOrder = layer; }
             Apply();
-            controller.History.Push(new DelegateAction(old.Length > 0 ? "修改解析几何" : "插入解析几何", Apply, () =>
+            controller.History.Push(new DelegateAction(old.Length > 0 ? Loc.T("app.shell.undo.modifyGeometry") : Loc.T("app.shell.undo.insertGeometry"), Apply, () =>
             {
                 controller.ClearSelection(); controller.Document.RemoveAll(strokes); controller.Document.InsertRange(indices);
             }));

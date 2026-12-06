@@ -1,5 +1,7 @@
 using System.Runtime.InteropServices;
 using InkCanvas.App.Views;
+using InkCanvas.Controls.Lifecycle;
+using InkCanvas.Core.Localization;
 using InkCanvas.Core.Update;
 using Microsoft.UI.Xaml;
 
@@ -22,10 +24,10 @@ public sealed partial class ShellController
     private async Task<bool> PrepareForUpdateAsync(bool silent)
     {
         if (silent) return CanInstallUpdateSilently();
-        if (ActiveController.HasActiveInteraction) { await ShowUpdateNoticeAsync("更新", "请先完成当前笔画或拖动，再安装更新。"); return false; }
+        if (ActiveController.HasActiveInteraction) { await ShowUpdateNoticeAsync(Loc.T("app.notice.update.title"), Loc.T("app.notice.updateBusy")); return false; }
         if (Services.Settings.Archive.ScreenCapture.SaveOnExit)
         {
-            await SaveScreenArchiveAsync("更新前屏幕存档");
+            await SaveScreenArchiveAsync(Loc.T("app.archiveReason.updateScreen"));
             await WaitForScreenArchivesAsync();
             if (Services.ScreenArchives.LastError is not null && Services.ScreenArchives.IsEnabled(_lastSlideShowState)
                 && Services.OverlayInk.Document.Count > 0 && _board is null) return false;
@@ -55,10 +57,10 @@ public sealed partial class ShellController
             if (changed || ActiveController.HasActiveInteraction || !ReferenceEquals(boardWindow, _board)
                 || !spacing.SequenceEqual(stores.Select(store => store.GridSpacing)))
             {
-                await ShowUpdateNoticeAsync("更新", "备份期间画板内容发生了变化。请完成编辑后重新安装更新。");
+                await ShowUpdateNoticeAsync(Loc.T("app.notice.update.title"), Loc.T("app.notice.updateChanged"));
                 return false;
             }
-            if (boardWindow is not null) { await boardWindow.SaveArchiveBeforeCloseAsync("安装更新"); boardWindow.Close(); }
+            if (boardWindow is not null) { await boardWindow.SaveArchiveBeforeCloseAsync(Loc.T("app.archiveReason.installation")); boardWindow.Close(); }
             Services.SaveSettings();
             return true;
         }
@@ -88,8 +90,7 @@ public sealed partial class ShellController
         if (owner is not null) WindowChrome.CenterOnOwner(window, owner);
         window.Closed += (_, _) => { if (ReferenceEquals(_updateWindow, window)) _updateWindow = null; };
         NotifyWindowOpened(window);
-        window.Activate();
-        WindowChrome.EnsureAbove(window, Overlay.Window.Handle);
+        WindowActivation.Show(window);
         return await window.Result;
     }
 

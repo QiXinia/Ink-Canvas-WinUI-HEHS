@@ -1,3 +1,4 @@
+using InkCanvas.Core.Localization;
 using InkCanvas.Core.Settings;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -13,17 +14,17 @@ public sealed class PenStylePicker : UserControl
 
     public PenStylePicker()
     {
-        AutomationProperties.SetName(this, "笔迹风格");
+        AutomationProperties.SetName(this, Loc.T("controls.penStylePicker.name"));
         string[] descriptions =
         {
-            "起收笔较细，保留原有点集笔锋效果。",
-            "沿用原有速率笔锋，粗细随采样点间距变化。",
-            "保持固定线宽。",
-            "动态去抖，粗细变化轻微，适合日常板书。",
-            "按实际书写速度模拟压感，慢写较粗、快写较细。",
-            "速度压感配合自然起笔和三次曲线收锋。",
-            "更明显的粗细、转角和起收笔变化，可搭配斜椭圆笔尖。",
-            "毛笔式速度压感与转向变化，淡墨边缘和浓墨笔心，起收笔自然收锋。",
+            Loc.T("controls.penStylePicker.desc0"),
+            Loc.T("controls.penStylePicker.desc1"),
+            Loc.T("controls.penStylePicker.desc2"),
+            Loc.T("controls.penStylePicker.desc3"),
+            Loc.T("controls.penStylePicker.desc4"),
+            Loc.T("controls.penStylePicker.desc5"),
+            Loc.T("controls.penStylePicker.desc6"),
+            Loc.T("controls.penStylePicker.desc7"),
         };
         for (int index = 0; index < OriginalMenuCatalog.PenStyles.Count; index++)
         {

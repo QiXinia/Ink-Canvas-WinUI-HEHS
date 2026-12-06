@@ -1,4 +1,5 @@
 ﻿using InkCanvas.Controls.Theming;
+using InkCanvas.Core.Localization;
 using InkCanvas.Core.Shapes;
 using InkCanvas.Ink;
 using Microsoft.UI.Dispatching;
@@ -17,84 +18,102 @@ namespace InkCanvas.Controls.Controls;
 /// <summary>One cell of the WPF shape popup: kind, label, resource key, slot metrics.</summary>
 public sealed record ShapeMenuItem(
     ShapeKind Kind,
-    string Label,
+    string LabelKey,
+    string LiteralLabel,
     string IconKey,
     Thickness Margin,
     double SlotWidth = 0,
     bool LongPress = false,
-    double Rotation = 0);
+    double Rotation = 0)
+{
+    /// <summary>Localized caption, resolved on access so the catalog can be built before startup.</summary>
+    public string Label => LabelKey is null ? LiteralLabel : Loc.T(LabelKey);
+}
 
-public sealed record ShapeMenuCategory(string Name, ShapeMenuItem[][] Rows);
+public sealed record ShapeMenuCategory(string NameKey, ShapeMenuItem[][] Rows)
+{
+    /// <summary>Localized category name, resolved on access.</summary>
+    public string Name => Loc.T(NameKey);
+}
 
 /// <summary>Shape choices shared by the desktop and board menus.</summary>
 public static class ShapeMenuCatalog
 {
-    public const string Title = "图形（长按可连续绘制）";
-    private static ShapeMenuItem Item(ShapeKind kind, string label, bool sticky = true, double rotation = 0)
-        => new(kind, label, kind.ToString(), new Thickness(8, 10, 8, 10), SlotWidth: 30, LongPress: sticky, Rotation: rotation);
+    public static string Title => Loc.T("controls.shapeMenu.header");
+    private static ShapeMenuItem Item(ShapeKind kind, string labelKey, bool sticky = true, double rotation = 0)
+        => new(kind, labelKey, null, kind.ToString(), new Thickness(8, 10, 8, 10), SlotWidth: 30, LongPress: sticky, Rotation: rotation);
+    private static ShapeMenuItem LiteralItem(ShapeKind kind, string label, bool sticky = true, double rotation = 0)
+        => new(kind, null, label, kind.ToString(), new Thickness(8, 10, 8, 10), SlotWidth: 30, LongPress: sticky, Rotation: rotation);
     public static readonly ShapeMenuCategory[] Categories =
     {
-        new ShapeMenuCategory("线条与坐标", new[]
+        new ShapeMenuCategory("controls.shapeMenu.category.linesAndCoordinates", new[]
         {
-            new[] { Item(ShapeKind.Line, "直线"), Item(ShapeKind.DashedLine, "虚线"),
-                Item(ShapeKind.DotLine, "点线"), Item(ShapeKind.Arrow, "箭头"), Item(ShapeKind.ParallelLine, "平行线") },
-            new[] { Item(ShapeKind.CoordinateBoth, "坐标系（双向，中心原点）"),
-                Item(ShapeKind.CoordinateXOneWay, "坐标系（x 单向）"), Item(ShapeKind.CoordinateYOneWay, "坐标系（y 单向）") },
-            new[] { Item(ShapeKind.CoordinateFirstQuadrant, "坐标系（第一象限）"), Item(ShapeKind.Coordinate3D, "空间坐标系"),
-                Item(ShapeKind.CoordinateTwoPoint, "坐标系（两点）") },
+            new[] { Item(ShapeKind.Line, "controls.shape.line"), Item(ShapeKind.DashedLine, "controls.shape.dashedLine"),
+                Item(ShapeKind.DotLine, "controls.shape.dottedLine"), Item(ShapeKind.Arrow, "controls.shape.arrow"), Item(ShapeKind.ParallelLine, "controls.shape.parallelLine") },
+            new[] { Item(ShapeKind.CoordinateBoth, "controls.shape.coordinateBoth"),
+                Item(ShapeKind.CoordinateXOneWay, "controls.shape.coordinateXOneWay"), Item(ShapeKind.CoordinateYOneWay, "controls.shape.coordinateYOneWay") },
+            new[] { Item(ShapeKind.CoordinateFirstQuadrant, "controls.shape.coordinateFirstQuadrant"), Item(ShapeKind.Coordinate3D, "controls.shape.coordinate3D"),
+                Item(ShapeKind.CoordinateTwoPoint, "controls.shape.coordinateTwoPoint") },
         }),
-        new ShapeMenuCategory("平面", new[]
+        new ShapeMenuCategory("controls.shapeMenu.category.plane", new[]
         {
-            new[] { Item(ShapeKind.Rectangle, "矩形（两点）"), Item(ShapeKind.Square, "正方形"), Item(ShapeKind.Circle, "圆（两点）"),
-                Item(ShapeKind.Ellipse, "椭圆（两点）"), Item(ShapeKind.Triangle, "三角形") },
-            new[] { Item(ShapeKind.RectangleFromCenter, "中心矩形"), Item(ShapeKind.CircleFromCenter, "中心圆"),
-                Item(ShapeKind.EllipseFromCenter, "中心椭圆"), Item(ShapeKind.EllipseWithFoci, "椭圆（两点，含焦点）"), Item(ShapeKind.EllipseWithFociFromCenter, "中心椭圆（含焦点）") },
-            new[] { Item(ShapeKind.DashedCircle, "虚线圆（两点）"), Item(ShapeKind.DashedCircleFromCenter, "中心虚线圆"),
-                Item(ShapeKind.RightTriangle, "直角三角形"), Item(ShapeKind.Diamond, "菱形"), Item(ShapeKind.Parallelogram, "平行四边形") },
-            new[] { Item(ShapeKind.Trapezoid, "梯形"), Item(ShapeKind.Sector, "扇形") },
+            new[] { Item(ShapeKind.Rectangle, "controls.shape.rectangle"), Item(ShapeKind.Square, "controls.shape.square"), Item(ShapeKind.Circle, "controls.shape.circle"),
+                Item(ShapeKind.Ellipse, "controls.shape.ellipse"), Item(ShapeKind.Triangle, "controls.shape.triangle") },
+            new[] { Item(ShapeKind.RectangleFromCenter, "controls.shape.centerRectangle"), Item(ShapeKind.CircleFromCenter, "controls.shape.centerCircle"),
+                Item(ShapeKind.EllipseFromCenter, "controls.shape.centerEllipse"), Item(ShapeKind.EllipseWithFoci, "controls.shape.ellipseWithFoci"), Item(ShapeKind.EllipseWithFociFromCenter, "controls.shape.centerEllipseWithFoci") },
+            new[] { Item(ShapeKind.DashedCircle, "controls.shape.dashedCircle"), Item(ShapeKind.DashedCircleFromCenter, "controls.shape.centerDashedCircle"),
+                Item(ShapeKind.RightTriangle, "controls.shape.rightTriangle"), Item(ShapeKind.Diamond, "controls.shape.diamond"), Item(ShapeKind.Parallelogram, "controls.shape.parallelogram") },
+            new[] { Item(ShapeKind.Trapezoid, "controls.shape.trapezoid"), Item(ShapeKind.Sector, "controls.shape.sector") },
         }),
-        new ShapeMenuCategory("曲线", new[]
+        new ShapeMenuCategory("controls.shapeMenu.category.curves", new[]
         {
-            new[] { Item(ShapeKind.Hyperbola, "双曲线"), Item(ShapeKind.HyperbolaWithFoci, "双曲线（含焦点）"),
-                Item(ShapeKind.HyperbolaWithAsymptotes, "双曲线（含渐近线）"), Item(ShapeKind.HyperbolaWithFociAndAsymptotes, "双曲线（含焦点和渐近线）") },
-            new[] { Item(ShapeKind.ParabolaUp, "抛物线（纵向）"), Item(ShapeKind.ParabolaRight, "抛物线（横向）", rotation: 90),
-                Item(ShapeKind.ParabolaUpWithFoci, "抛物线（纵向，含焦点）"), Item(ShapeKind.ParabolaWithFoci, "抛物线（横向，含焦点）", rotation: 90) },
+            new[] { Item(ShapeKind.Hyperbola, "controls.shape.hyperbola"), Item(ShapeKind.HyperbolaWithFoci, "controls.shape.hyperbolaWithFoci"),
+                Item(ShapeKind.HyperbolaWithAsymptotes, "controls.shape.hyperbolaWithAsymptotes"), Item(ShapeKind.HyperbolaWithFociAndAsymptotes, "controls.shape.hyperbolaWithFociAndAsymptotes") },
+            new[] { Item(ShapeKind.ParabolaUp, "controls.shape.parabolaVertical"), Item(ShapeKind.ParabolaRight, "controls.shape.parabolaHorizontal", rotation: 90),
+                Item(ShapeKind.ParabolaUpWithFoci, "controls.shape.parabolaVerticalWithFocus"), Item(ShapeKind.ParabolaWithFoci, "controls.shape.parabolaHorizontalWithFocus", rotation: 90) },
         }),
-        new ShapeMenuCategory("立体", new[]
+        new ShapeMenuCategory("controls.shapeMenu.category.solids", new[]
         {
-            new[] { Item(ShapeKind.Cylinder, "圆柱"), Item(ShapeKind.Cone, "圆锥"), Item(ShapeKind.ConeFrustum, "圆台"),
-                Item(ShapeKind.Sphere, "球体"), Item(ShapeKind.Hemisphere, "半球") },
-            new[] { Item(ShapeKind.Cuboid, "长方体（两笔）"), Item(ShapeKind.Cube, "正方体（两笔）"),
-                Item(ShapeKind.TriangularPrism, "三棱柱（两笔）"), Item(ShapeKind.PentagonalPrism, "五棱柱（两笔）"), Item(ShapeKind.HexagonalPrism, "六棱柱（两笔）") },
-            new[] { Item(ShapeKind.Tetrahedron, "四面体"), Item(ShapeKind.SquarePyramid, "四棱锥（两笔）") },
-            new[] { Item(ShapeKind.TriangularFrustum, "三棱台（两笔）"), Item(ShapeKind.SquareFrustum, "四棱台（两笔）"),
-                Item(ShapeKind.PentagonalFrustum, "五棱台（两笔）"), Item(ShapeKind.HexagonalFrustum, "六棱台（两笔）") },
+            new[] { Item(ShapeKind.Cylinder, "controls.shape.cylinder"), Item(ShapeKind.Cone, "controls.shape.cone"), Item(ShapeKind.ConeFrustum, "controls.shape.coneFrustum"),
+                Item(ShapeKind.Sphere, "controls.shape.sphere"), Item(ShapeKind.Hemisphere, "controls.shape.hemisphere") },
+            new[] { Item(ShapeKind.Cuboid, "controls.shape.cuboid"), Item(ShapeKind.Cube, "controls.shape.cube"),
+                Item(ShapeKind.TriangularPrism, "controls.shape.triangularPrism"), Item(ShapeKind.PentagonalPrism, "controls.shape.pentagonalPrism"), Item(ShapeKind.HexagonalPrism, "controls.shape.hexagonalPrism") },
+            new[] { Item(ShapeKind.Tetrahedron, "controls.shape.tetrahedron"), Item(ShapeKind.SquarePyramid, "controls.shape.squarePyramid") },
+            new[] { Item(ShapeKind.TriangularFrustum, "controls.shape.triangularFrustum"), Item(ShapeKind.SquareFrustum, "controls.shape.squareFrustum"),
+                Item(ShapeKind.PentagonalFrustum, "controls.shape.pentagonalFrustum"), Item(ShapeKind.HexagonalFrustum, "controls.shape.hexagonalFrustum") },
         }),
     };
     public static readonly ShapeMenuItem[][] Rows = Categories.SelectMany(category => category.Rows).ToArray();
     public static readonly double[] RowSpacings = new double[Rows.Length];
     internal static readonly ShapeMenuItem[] BasicExpansionItems =
     [
-        Item(ShapeKind.RoundedRectangle, "圆角矩形"), Item(ShapeKind.SuperRoundedRectangle, "超圆角矩形"),
-        Item(ShapeKind.RoundedRectangleRing, "圆角矩形环"),
-        Item(ShapeKind.SquareGrid, "网格"), Item(ShapeKind.RuledLines, "横线"),
-        Item(ShapeKind.TableGrid, "表格"), Item(ShapeKind.PolarGrid, "极坐标格"),
-        Item(ShapeKind.NumberLine, "数轴"), Item(ShapeKind.IsoscelesTriangle, "等腰三角形"),
-        Item(ShapeKind.EquilateralTriangle, "等边三角形"), Item(ShapeKind.RightTrapezoid, "直角梯形"),
-        Item(ShapeKind.CircularArc, "圆弧"), Item(ShapeKind.CircularSegment, "弓形"),
+        Item(ShapeKind.RoundedRectangle, "controls.shape.roundedRectangle"), Item(ShapeKind.SuperRoundedRectangle, "controls.shape.superRoundedRectangle"),
+        Item(ShapeKind.RoundedRectangleRing, "controls.shape.roundedRectangleRing"),
+        Item(ShapeKind.SquareGrid, "controls.shape.grid"), Item(ShapeKind.RuledLines, "controls.shape.ruledLines"),
+        Item(ShapeKind.TableGrid, "controls.shape.table"), Item(ShapeKind.PolarGrid, "controls.shape.polarGrid"),
+        Item(ShapeKind.NumberLine, "controls.shape.numberLine"), Item(ShapeKind.IsoscelesTriangle, "controls.shape.isoscelesTriangle"),
+        Item(ShapeKind.EquilateralTriangle, "controls.shape.equilateralTriangle"), Item(ShapeKind.RightTrapezoid, "controls.shape.rightTrapezoid"),
+        Item(ShapeKind.CircularArc, "controls.shape.circularArc"), Item(ShapeKind.CircularSegment, "controls.shape.circularSegment"),
     ];
 
     internal static readonly ShapeMenuCategory[] TeachingCategories = Enum.GetValues<TeachingDiagramSubject>()
         .Select(subject => new ShapeMenuCategory(subject switch
         {
-            TeachingDiagramSubject.Geometry => "数学",
-            TeachingDiagramSubject.Statistics => "统计",
-            TeachingDiagramSubject.Mechanics => "力学",
-            TeachingDiagramSubject.Circuits => "电路",
-            TeachingDiagramSubject.Optics => "光波",
-            _ => "场/流体",
+            TeachingDiagramSubject.Geometry => "controls.shapeMenu.subject.math",
+            TeachingDiagramSubject.Statistics => "controls.shapeMenu.subject.statistics",
+            TeachingDiagramSubject.Mechanics => "controls.shapeMenu.subject.mechanics",
+            TeachingDiagramSubject.Circuits => "controls.shapeMenu.subject.circuits",
+            TeachingDiagramSubject.Optics => "controls.shapeMenu.subject.optics",
+            TeachingDiagramSubject.FieldsAndFluids => "controls.shapeMenu.subject.fieldsAndFluids",
+            TeachingDiagramSubject.Functions => "controls.shapeMenu.subject.functions",
+            TeachingDiagramSubject.Chemistry => "controls.shapeMenu.subject.chemistryApparatus",
+            TeachingDiagramSubject.MolecularStructure => "controls.shapeMenu.subject.moleculesAndCrystals",
+            TeachingDiagramSubject.ChemistryCharts => "controls.shapeMenu.subject.chemistryCurves",
+            TeachingDiagramSubject.Biology => "controls.shapeMenu.subject.biology",
+            TeachingDiagramSubject.Engineering => "controls.shapeMenu.subject.universityStem",
+            _ => subject.ToString(),
         }, TeachingDiagrams.Kinds.Where(kind => TeachingDiagrams.Subject(kind) == subject)
-            .Select(kind => Item(kind, TeachingDiagrams.Name(kind))).Chunk(3).ToArray())).ToArray();
+            .Select(kind => LiteralItem(kind, TeachingDiagrams.Name(kind))).Chunk(3).ToArray())).ToArray();
 
     public static readonly ShapeMenuItem[] ExpansionItems = BasicExpansionItems
         .Concat(TeachingCategories.SelectMany(category => category.Rows).SelectMany(row => row)).ToArray();
@@ -499,6 +518,7 @@ public sealed class ShapePreview : UserControl
     private readonly DispatcherQueueTimer _holdTimer;
     private readonly System.Collections.Generic.List<Grid> _cells = new();
     private readonly SegmentedSelector _categories;
+    private readonly Button _libraryButton;
     private readonly int _polygonCategory = -1;
     private readonly ShapeMenuCategory[] _menuCategories;
     private readonly Dictionary<ShapeKind, int> _categoryByKind;
@@ -548,13 +568,25 @@ public sealed class ShapePreview : UserControl
     {
         if (ShowingAll) return;
         int index = kind == ShapeKind.Polygon ? _polygonCategory : _categoryByKind.GetValueOrDefault(kind, -1);
-        if (index >= 0) _categories.SelectedIndex = index;
+        if (index >= 0) SelectCategory(index);
     }
 
     public void SelectCategory(int index)
     {
         if (index < 0 || index > AllCategoriesIndex) return;
+        if (_selectedCategory != index && !ShowingAll) ResetPress();
         _selectedCategory = index;
+        if (!ShowingAll)
+        {
+            for (int i = 0; i < _categoryBodies.Children.Count; i++)
+            {
+                if (i == index || _categoryBodies.Children[i] is Border) continue;
+                int category = i;
+                _cells.RemoveAll(cell => _categoryByKind[((ShapeMenuItem)cell.Tag).Kind] == category);
+                if (i == _polygonCategory) _polygonButtons.Clear();
+                _categoryBodies.Children[i] = new Border { Visibility = Visibility.Collapsed };
+            }
+        }
         if (ShowingAll)
             for (int category = 0; category < CategoryCount; category++) EnsureCategory(category);
         else EnsureCategory(index);
@@ -562,7 +594,11 @@ public sealed class ShapePreview : UserControl
             _categoryBodies.Children[i].Visibility = ShowingAll || i == index ? Visibility.Visible : Visibility.Collapsed;
         _categoryBodies.Height = ShowingAll ? Enumerable.Range(0, CategoryCount).Sum(BodyHeight)
             : Math.Max(StandardBodyHeight, BodyHeight(index));
-        if (_categories.SelectedIndex != index) _categories.SelectedIndex = index;
+        int tab = index < ShapeMenuCatalog.Categories.Length ? index : -1;
+        if (_categories.SelectedIndex != tab) _categories.SelectedIndex = tab;
+        if (_libraryButton is not null)
+            _libraryButton.Content = index >= ShapeMenuCatalog.Categories.Length && !ShowingAll
+                ? Loc.T("controls.shapeMenu.libraryWithCategoryFormat", _menuCategories[index].Name) : Loc.T("controls.shapeMenu.library");
     }
 
     public ShapePreview(InkController controller, int theme, bool boardMode = false)
@@ -577,7 +613,7 @@ public sealed class ShapePreview : UserControl
         _holdTimer.IsRepeating = false;
         _holdTimer.Tick += OnHoldTick;
 
-        Header = new PopupHeader("图形", theme);
+        Header = new PopupHeader(Loc.T("controls.shapeMenu.header"), theme);
         Header.PinChanged += () => { _autoHide = !Header.IsPinned; AutoHideChanged?.Invoke(); };
         _extension = controller.PolygonExtension;
         var expansionItems = ShapeMenuCatalog.ExpansionItems
@@ -588,7 +624,7 @@ public sealed class ShapePreview : UserControl
         {
             _polygonCategory = menu.Count;
             var basic = expansionItems.Where(item => !TeachingDiagrams.Contains(item.Kind)).ToArray();
-            menu.Add(new(basic.Length > 0 ? "拓展" : "多边形", basic.Chunk(5).ToArray()));
+            menu.Add(new(basic.Length > 0 ? "controls.shapeMenu.extensions" : "controls.shapeMenu.polygons", basic.Chunk(5).ToArray()));
             foreach (var category in ShapeMenuCatalog.TeachingCategories)
             {
                 var rows = category.Rows.SelectMany(row => row).Where(item => controller.CanDrawShape(item.Kind)).Chunk(3).ToArray();
@@ -598,19 +634,31 @@ public sealed class ShapePreview : UserControl
         _menuCategories = menu.ToArray();
         _categoryByKind = menu.SelectMany((category, index) => category.Rows.SelectMany(row => row)
             .Select(item => (item.Kind, Index: index))).ToDictionary(item => item.Kind, item => item.Index);
-        bool hasDiagrams = menu.Count > ShapeMenuCatalog.Categories.Length + 1;
-        _categories = new SegmentedSelector(menu.Select(category => category.Name).Append("全部").ToArray(),
-            columns: hasDiagrams ? 6 : CategoryCount + 1);
+        int basicCount = ShapeMenuCatalog.Categories.Length;
+        _categories = new SegmentedSelector(menu.Take(basicCount).Select(category => category.Name).ToArray(), columns: basicCount);
         if (_categories.Content is Grid categoryTabs)
         {
-            categoryTabs.ColumnDefinitions[0].Width = new GridLength(hasDiagrams ? 2.2 : 2.4, GridUnitType.Star);
-            if (_polygonCategory >= 0) categoryTabs.ColumnDefinitions[_polygonCategory].Width = new GridLength(1.4, GridUnitType.Star);
+            categoryTabs.ColumnDefinitions[0].Width = new GridLength(2.4, GridUnitType.Star);
         }
-        _categories.SetOptionHelp(AllCategoriesIndex, "显示全部形状，展开更高的面板");
         for (int index = 0; index < CategoryCount; index++)
         {
-            _categories.SetOptionHelp(index, menu[index].Name + "图形");
+            if (index < basicCount) _categories.SetOptionHelp(index, Loc.T("controls.shapeMenu.categoryHelpFormat", menu[index].Name));
             _categoryBodies.Children.Add(new Border { Visibility = Visibility.Collapsed });
+        }
+        if (menu.Count > basicCount)
+        {
+            _libraryButton = new Button { Content = Loc.T("controls.shapeMenu.library"), MinHeight = 36, HorizontalAlignment = HorizontalAlignment.Stretch,
+                Margin = new Thickness(6, 4, 6, 2), AllowFocusOnInteraction = false };
+            AutomationProperties.SetName(_libraryButton, Loc.T("controls.shapeMenu.chooseLibrary"));
+            var libraries = new MenuFlyout();
+            for (int i = basicCount; i < menu.Count; i++)
+            {
+                int index = i;
+                var entry = new MenuFlyoutItem { Text = menu[index].Name };
+                entry.Click += (_, _) => SelectCategory(index);
+                libraries.Items.Add(entry);
+            }
+            _libraryButton.Flyout = libraries;
         }
         _categories.SelectedIndex = 0;
         _categories.SelectionChanged += () => SelectCategory(_categories.SelectedIndex);
@@ -627,6 +675,7 @@ public sealed class ShapePreview : UserControl
         var panel = new StackPanel();
         panel.Children.Add(Header);
         panel.Children.Add(_categories);
+        if (_libraryButton is not null) panel.Children.Add(_libraryButton);
         panel.Children.Add(body);
         // WPF BorderDrawShape / BoardBorderDrawShape chrome: FloatBarBackground /
         // BoardBarBackground (white@0.75 light both; dark black@0.6 screen / black@0.75 board)
@@ -671,13 +720,13 @@ public sealed class ShapePreview : UserControl
         {
             var button = new TouchIconButton
             {
-                Width = 48, MinHeight = 40, Padding = new Thickness(4), LabelFontSize = 12, Label = $"{vertices} 边",
+                Width = 48, MinHeight = 40, Padding = new Thickness(4), LabelFontSize = 12, Label = Loc.T("controls.shapeMenu.verticesFormat", vertices),
                 SelectionBackground = PopupBrushes.FloatBarSelected(), ContentForeground = _foreground,
                 HoverBackground = PopupBrushes.FloatBarButtonHover(theme), PressedBackground = PopupBrushes.FloatBarButtonPressed(theme),
             };
             button.SetContent(new Viewbox { Width = 24, Height = 24, Child = BuildPolygonIcon(vertices, _foreground) });
-            AutomationProperties.SetName(button, $"可编辑{vertices}边形");
-            ToolTipService.SetToolTip(button, "拖动创建，随后用选择工具编辑顶点及查看内角。长按可连续绘制。");
+            AutomationProperties.SetName(button, Loc.T("controls.shapeMenu.editablePolygonNameFormat", vertices));
+            ToolTipService.SetToolTip(button, Loc.T("controls.shapeMenu.polygonTooltip"));
             ButtonHoldAction.Attach(button, () => Pick(sticky: false), () => Pick(sticky: true));
             _polygonButtons.Add((vertices, button));
             row.Children.Add(button);
@@ -691,7 +740,7 @@ public sealed class ShapePreview : UserControl
         var panel = new StackPanel
         {
             Padding = new Thickness(6, 8, 6, 0), Spacing = 6,
-            Children = { new TextBlock { Text = "可编辑多边形", Foreground = _foreground, FontSize = 12, HorizontalAlignment = HorizontalAlignment.Center }, row },
+            Children = { new TextBlock { Text = Loc.T("controls.shapeMenu.editablePolygon"), Foreground = _foreground, FontSize = 12, HorizontalAlignment = HorizontalAlignment.Center }, row },
         };
         if (category.Rows.Length > 0) panel.Children.Add(BuildCategoryRows(category, _foreground));
         return panel;
@@ -781,21 +830,21 @@ public sealed class ShapePreview : UserControl
             VerticalAlignment = VerticalAlignment.Top, Visibility = Visibility.Collapsed, IsHitTestVisible = false });
         AutomationProperties.SetName(cell, item.Label);
         string instruction = item.Kind == ShapeKind.CoordinateTwoPoint
-            ? "从原点拖动至另一角，确定两条坐标轴的长度和方向"
-            : TeachingDiagrams.HasTerminals(item.Kind) ? "从一个端子拖到另一个端子，可用选择工具移动端子"
-            : teaching ? "拖出矩形区域后，可用选择工具编辑控制点"
-            : item.Kind == ShapeKind.Sector ? "从圆心拖出第一条半径，选中后可编辑圆心、半径和张角"
-            : item.Kind == ShapeKind.ConeFrustum ? "拖动绘制圆台，选中后可调整上底宽度"
-            : ShapeGenerator.IsPolygonalFrustum(item.Kind) ? "第一笔绘制底面，第二笔拖动设置上底位移，选中后可调整上底宽度"
-            : item.Kind == ShapeKind.RoundedRectangleRing ? "拖动绘制，选中后可调整尺寸、圆角和环宽"
-            : ShapeGenerator.IsRoundedRectangle(item.Kind) ? "拖动绘制，选中后可调整尺寸和圆角"
-            : ShapeGenerator.IsGridShape(item.Kind) ? "拖出矩形区域，单次绘制后可调整分格参数"
+            ? Loc.T("controls.shapeMenu.hintCoordinateTwoPoint")
+            : TeachingDiagrams.HasTerminals(item.Kind) ? Loc.T("controls.shapeMenu.hintTerminals")
+            : teaching ? Loc.T("controls.shapeMenu.hintTeaching")
+            : item.Kind == ShapeKind.Sector ? Loc.T("controls.shapeMenu.hintSector")
+            : item.Kind == ShapeKind.ConeFrustum ? Loc.T("controls.shapeMenu.hintConeFrustum")
+            : ShapeGenerator.IsPolygonalFrustum(item.Kind) ? Loc.T("controls.shapeMenu.hintPolygonalFrustum")
+            : item.Kind == ShapeKind.RoundedRectangleRing ? Loc.T("controls.shapeMenu.hintRoundedRing")
+            : ShapeGenerator.IsRoundedRectangle(item.Kind) ? Loc.T("controls.shapeMenu.hintRoundedRectangle")
+            : ShapeGenerator.IsGridShape(item.Kind) ? Loc.T("controls.shapeMenu.hintGrid")
             : ShapeGenerator.IsTwoStepSolid(item.Kind)
-            ? item.Kind == ShapeKind.SquarePyramid ? "第一笔绘制底面，第二笔落点确定顶点"
-                : item.Kind == ShapeKind.Cube ? "第一笔绘制正方面，第二笔调整投影方向" : "第一笔绘制截面，第二笔拖动确定深度方向"
-            : "拖动绘制";
-        AutomationProperties.SetHelpText(cell, instruction + "；长按后可连续绘制");
-        ToolTipService.SetToolTip(cell, item.Label + "\n" + instruction + "，长按可连续绘制");
+            ? item.Kind == ShapeKind.SquarePyramid ? Loc.T("controls.shapeMenu.hintSquarePyramid")
+                : item.Kind == ShapeKind.Cube ? Loc.T("controls.shapeMenu.hintCube") : Loc.T("controls.shapeMenu.hintTwoStrokeSolid")
+            : Loc.T("controls.shapeMenu.hintDefault");
+        AutomationProperties.SetHelpText(cell, Loc.T("controls.shapeMenu.helpFormat", instruction));
+        ToolTipService.SetToolTip(cell, Loc.T("controls.shapeMenu.tooltipFormat", item.Label, instruction));
         _cells.Add(cell);
         cell.PointerPressed += OnCellPressed;
         cell.PointerReleased += OnCellReleased;
@@ -827,7 +876,7 @@ public sealed class ShapePreview : UserControl
             bool selected = _controller.Tool == InkTool.Shape && _controller.ShapeKind == item.Kind;
             cell.Children.OfType<SelectionIndicator>().Single().IsSelected = selected;
             cell.Children.OfType<FontIcon>().Single().Visibility = selected && _controller.StickyShape ? Visibility.Visible : Visibility.Collapsed;
-            AutomationProperties.SetItemStatus(cell, selected ? _controller.StickyShape ? "连续绘制" : "已选中" : "");
+            AutomationProperties.SetItemStatus(cell, selected ? _controller.StickyShape ? Loc.T("controls.a11y.continuousDraw") : Loc.T("controls.a11y.selected") : "");
         }
     }
 

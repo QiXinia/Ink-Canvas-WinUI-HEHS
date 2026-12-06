@@ -1,5 +1,6 @@
 using InkCanvas.Controls.Controls;
 using InkCanvas.App.Services;
+using InkCanvas.Core.Localization;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
@@ -34,7 +35,7 @@ public sealed class FloatingBarWindow : Window
 
     public FloatingBarWindow()
     {
-        Title = "Ink Canvas 工具栏";
+        Title = Loc.T("floatingBar.window.title");
         _scaledBar = new Viewbox
         {
             Child = _bar,
@@ -62,10 +63,8 @@ public sealed class FloatingBarWindow : Window
         WindowChrome.EnableDragMove(this, _root, () =>
         {
             _userPlaced = true;
-            _tapSource = null;
             WindowChrome.EnsureAbove(this);
-        }, fromAnywhere: true, onDragCompleted: RefreshDisplayPlacement);
-        AttachTapRouting();
+        }, fromAnywhere: true, onDragCompleted: RefreshDisplayPlacement, onTap: source => _bar.TryHandleTap(source));
         _root.Loaded += (_, _) =>
         {
             AttachDpiTracking();
@@ -423,31 +422,6 @@ public sealed class FloatingBarWindow : Window
     }
 
     // ---- tap routing for smiley / PPT plate ----
-
-    private DependencyObject _tapSource;
-    private Windows.Foundation.Point _tapPos;
-
-    internal void CancelTap() => _tapSource = null;
-
-    private void AttachTapRouting()
-    {
-        _root.PointerPressed += (_, e) =>
-        {
-            _tapSource = e.OriginalSource as DependencyObject;
-            _tapPos = e.GetCurrentPoint(_root).Position;
-        };
-        _root.PointerReleased += (_, e) =>
-        {
-            var source = _tapSource;
-            _tapSource = null;
-            if (source is null) return;
-            var p = e.GetCurrentPoint(_root).Position;
-            if (Math.Abs(p.X - _tapPos.X) <= 10 && Math.Abs(p.Y - _tapPos.Y) <= 10)
-                _bar.TryHandleTap(source);
-        };
-        _root.PointerCanceled += (_, _) => _tapSource = null;
-        _root.PointerCaptureLost += (_, _) => _tapSource = null;
-    }
 
     /// <summary>Use themed acrylic with an opaque card fallback when desktop composition is unavailable.</summary>
     public static void EnableTransparency(Window window)

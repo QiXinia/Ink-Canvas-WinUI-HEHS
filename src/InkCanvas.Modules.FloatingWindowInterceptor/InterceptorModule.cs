@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
+using InkCanvas.Core.Localization;
 using InkCanvas.Extensibility;
 using InkCanvas.Host.Contracts;
 using InkCanvas.Platform.Interop;
@@ -15,13 +16,13 @@ public sealed class InterceptorModule : IApplicationModule
         int? Style, int Width, int Height);
     private sealed record HiddenWindow(uint Process, uint Thread, string ClassName, string RuleId);
 
-    private static readonly Rule[] Rules =
+    private static Rule[] Rules =>
     [
-        new("seewo5", "希沃白板 5 桌面浮窗", "EasiNote", "HwndWrapper[EasiNote;;*", "", 0x16080000, 550, 200),
-        new("seewo5c", "希沃白板 5C 桌面浮窗", "EasiNote5C", "HwndWrapper[EasiNote5C;;*", "", 0x16080000, 550, 200),
-        new("seewo-ppt", "希沃 PPT 小工具浮窗", "PPTService", "HwndWrapper[PPTService.exe;;*", "", null, 480, 300),
-        new("aiclass", "AiClass 桌面浮窗", "ClassIn", "UIWndTransparent", "TransparentWindow", null, 480, 300),
-        new("hite", "鸿合屏幕书写浮窗", "HiteVision", "Qt5QWindowToolSaveBits", "HiteAnnotation", null, 480, 300),
+        new("seewo5", Loc.T("modules.other.floatingWindowInterceptor.rules.seewo5"), "EasiNote", "HwndWrapper[EasiNote;;*", "", 0x16080000, 550, 200),
+        new("seewo5c", Loc.T("modules.other.floatingWindowInterceptor.rules.seewo5c"), "EasiNote5C", "HwndWrapper[EasiNote5C;;*", "", 0x16080000, 550, 200),
+        new("seewo-ppt", Loc.T("modules.other.floatingWindowInterceptor.rules.seewoPpt"), "PPTService", "HwndWrapper[PPTService.exe;;*", "", null, 480, 300),
+        new("aiclass", Loc.T("modules.other.floatingWindowInterceptor.rules.aiclass"), "ClassIn", "UIWndTransparent", "TransparentWindow", null, 480, 300),
+        new("hite", Loc.T("modules.other.floatingWindowInterceptor.rules.hite"), "HiteVision", "Qt5QWindowToolSaveBits", "HiteAnnotation", null, 480, 300),
     ];
 
     private readonly Dictionary<nint, HiddenWindow> _hidden = new();
@@ -46,14 +47,14 @@ public sealed class InterceptorModule : IApplicationModule
         var scan = context.Protect(Scan);
         _timer.Tick += (_, _) => scan();
         context.RegisterCleanup(context.GetService<IModuleSettingsRegistry>().Register(new(
-            "inkcanvas.floating-window-interceptor.settings", "浮窗拦截器", "\uED1A",
-            "希沃 鸿合 PPT 浮窗 隐藏 恢复",
+            "inkcanvas.floating-window-interceptor.settings", Loc.T("modules.other.floatingWindowInterceptor.module.name"), "\uED1A",
+            Loc.T("modules.other.floatingWindowInterceptor.settings.keywords"),
             builder =>
             {
-                builder.AddInfo("启用对应规则后，符合条件的教学浮窗会暂时隐藏。关闭规则或退出 Ink Canvas 时恢复。");
+                builder.AddInfo(Loc.T("modules.other.floatingWindowInterceptor.settings.info"));
                 foreach (var rule in Rules)
                     builder.AddToggle(rule.Label, () => _enabled.Contains(rule.Id), enabled => SetRule(rule.Id, enabled));
-                builder.AddStatus("当前拦截", () => $"已隐藏 {_hidden.Count} 个浮窗");
+                builder.AddStatus(Loc.T("modules.other.floatingWindowInterceptor.settings.statusTitle"), () => Loc.T("modules.other.floatingWindowInterceptor.settings.hiddenCount", _hidden.Count));
             })).Dispose);
         if (_enabled.Count != 0) _timer.Start();
     }

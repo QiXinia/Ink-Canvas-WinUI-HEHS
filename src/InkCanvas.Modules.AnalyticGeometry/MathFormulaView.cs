@@ -1,4 +1,5 @@
 using InkCanvas.AnalyticGeometry.Algebra;
+using InkCanvas.Core.Localization;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -31,7 +32,7 @@ internal sealed class MathFormulaView : UserControl
             _fallback.MaxHeight = 76;
         }
         _surface.Children.Add(_fallback);
-        AutomationProperties.SetName(this, "公式排版");
+        AutomationProperties.SetName(this, Loc.T("modules.geometry.formulaView.formulaLayout"));
     }
 
     public bool SetExpression(string expression)

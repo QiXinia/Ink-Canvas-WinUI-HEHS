@@ -1,6 +1,7 @@
 ﻿using InkCanvas.App.Services;
 using InkCanvas.Controls.Animation;
 using InkCanvas.Controls.Controls;
+using InkCanvas.Core.Localization;
 using InkCanvas.Features.Update;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -25,8 +26,8 @@ public sealed class InfoWindow : Window
 
         var workspace = new WindowWorkspace { IsTitleBarAutoPaddingEnabled = false };
         workspace.Resources["NavigationViewContentBackground"] = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
-        workspace.AddPage("版本更新", "", () => body);
-        workspace.SelectPage("版本更新");
+        workspace.AddPage(Loc.T("dialogs.info.page"), "", () => body);
+        workspace.SelectPage(Loc.T("dialogs.info.page"));
         FinishChrome(workspace, theme, 980, 680);
     }
 
@@ -54,12 +55,12 @@ public sealed class InfoWindow : Window
         try
         {
             string path = Path.Combine(AppContext.BaseDirectory, "CHANGELOG.md");
-            text = File.Exists(path) ? File.ReadAllText(path) : "未找到更新日志文件。";
+            text = File.Exists(path) ? File.ReadAllText(path) : Loc.T("dialogs.info.missingChangelog");
         }
         catch
         {
-            text = "无法读取更新日志。";
+            text = Loc.T("dialogs.info.readFailed");
         }
-        return new InfoWindow("更新日志 — Ink Canvas", text, theme);
+        return new InfoWindow(Loc.T("dialogs.info.changelogTitle"), text, theme);
     }
 }

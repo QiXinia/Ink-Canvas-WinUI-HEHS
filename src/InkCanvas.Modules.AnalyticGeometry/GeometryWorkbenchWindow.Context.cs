@@ -1,6 +1,7 @@
 using System.Numerics;
 using InkCanvas.AnalyticGeometry.Algebra;
 using InkCanvas.AnalyticGeometry.Construction;
+using InkCanvas.Core.Localization;
 using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -20,6 +21,7 @@ public sealed partial class GeometryWorkbenchWindow
     private ContentDialog _renameDialog;
     private const VirtualKey EqualsKey = (VirtualKey)0xBB;
     private const VirtualKey MinusKey = (VirtualKey)0xBD;
+    private const string ConstructionClipboardFormat = "InkCanvas.GeometryConstruction";
 
     private void NewConstruction()
     {
@@ -29,7 +31,7 @@ public sealed partial class GeometryWorkbenchWindow
         SelectAlgebraItem(null);
         Document.Load(new());
         _editing = Array.Empty<Core.Ink.InkStroke>();
-        _insert.Content = "插入画布";
+        _insert.Content = Loc.T("modules.geometry.contextMenu.insertCanvas");
     }
 
     private void RegisterGeometryShortcuts()
@@ -48,6 +50,11 @@ public sealed partial class GeometryWorkbenchWindow
         Shortcut(VirtualKey.V, VirtualKeyModifiers.Control);
         Shortcut(VirtualKey.A, VirtualKeyModifiers.Control | VirtualKeyModifiers.Shift);
         Shortcut(VirtualKey.K, VirtualKeyModifiers.Control | VirtualKeyModifiers.Shift);
+        Shortcut(VirtualKey.S, VirtualKeyModifiers.Control | VirtualKeyModifiers.Shift);
+        Shortcut(VirtualKey.L, VirtualKeyModifiers.Control | VirtualKeyModifiers.Shift);
+        Shortcut(VirtualKey.P, VirtualKeyModifiers.Control | VirtualKeyModifiers.Shift);
+        Shortcut(VirtualKey.U, VirtualKeyModifiers.Control | VirtualKeyModifiers.Shift);
+        Shortcut(VirtualKey.Number2, VirtualKeyModifiers.Control | VirtualKeyModifiers.Shift);
         Shortcut(EqualsKey, VirtualKeyModifiers.Control);
         Shortcut(MinusKey, VirtualKeyModifiers.Control);
         Shortcut(VirtualKey.Add, VirtualKeyModifiers.Control);
@@ -68,7 +75,11 @@ public sealed partial class GeometryWorkbenchWindow
             accelerator.Invoked += (_, args) => args.Handled = HandleGeometryShortcut(key, modifiers);
             _root.KeyboardAccelerators.Add(accelerator);
         }
-        _view.KeyDown += (_, args) =>
+    }
+
+    private void RegisterGraphicsKeys(ConstructionView view)
+    {
+        view.KeyDown += (_, args) =>
         {
             if (!ReferenceEquals(FocusManager.GetFocusedElement(_root.XamlRoot), _view)) return;
             if (args.Key == VirtualKey.Enter && _finishTool.IsEnabled && _finishTool.Visibility == Visibility.Visible)
@@ -106,6 +117,21 @@ public sealed partial class GeometryWorkbenchWindow
             }
             focus = VisualTreeHelper.GetParent(focus);
         }
+        if (control && shift && key is VirtualKey.S or VirtualKey.L or VirtualKey.P or VirtualKey.U)
+        {
+            ShowSidebarView(key switch { VirtualKey.S => 4, VirtualKey.L => 5, VirtualKey.P => 6, _ => 7 });
+            return true;
+        }
+        if (control && shift && key == VirtualKey.Number2)
+        {
+            SetSecondaryGraphicsOpen(Document.State.SecondaryGraphics?.Open != true);
+            return true;
+        }
+        if (control && shift && key == VirtualKey.Number3)
+        {
+            SetSpatialGraphicsOpen(Document.State.SpatialGraphics?.Bounds.Open != true);
+            return true;
+        }
         if (control && key is VirtualKey.N or VirtualKey.O or VirtualKey.S)
         {
             switch (key)
@@ -116,7 +142,9 @@ public sealed partial class GeometryWorkbenchWindow
             }
             return true;
         }
+        if (key == VirtualKey.Escape && _completionFlyout?.IsOpen == true) { CloseCompletion(); return true; }
         if (editing && key != VirtualKey.Escape) return false;
+        if (!_sidebarCollapsed && _sidebarTabs.SelectedIndex == 4 && _spreadsheet?.HandleShortcut(key, modifiers) == true) return true;
 
         string label = _selectedObjectLabel;
         if (control)
@@ -132,7 +160,7 @@ public sealed partial class GeometryWorkbenchWindow
                     if (shift && !_sidebarCollapsed && _sidebarTabs.SelectedIndex == 1) _sidebarTabs.SelectedIndex = 0;
                     else ShowObjectProperties(label);
                     return true;
-                case VirtualKey.C when label is not null: Guard(() => CopyObjectDefinition(label)); return true;
+                case VirtualKey.C when label is not null: Guard(() => CopyObjectDefinition(label, includeConstruction: true)); return true;
                 case VirtualKey.V: RunFileAction(PasteDefinitionAsync); return true;
                 case VirtualKey.A when shift: ToggleSidebar(); return true;
                 case VirtualKey.K when shift:
@@ -189,17 +217,7 @@ public sealed partial class GeometryWorkbenchWindow
             VirtualKey.Down => new GeoVector(0, -step),
             _ => new GeoVector(0, step),
         };
-        var position = value.Origin + delta;
-        string path = ConstructionDocument.AttachedPath(obj, value);
-        if (path is null && ConstructionDocument.IsFreePoint(obj))
-            Document.Update(label, item => item with { Definition = Coordinates(position) });
-        else if (path is not null && ConstructionDocument.IsRegionPoint(obj)
-            && GeometryPath.TryGetRegionDefinition(path, value.AttachmentTarget, position, out string definition))
-            Document.Update(label, item => item with { Definition = definition });
-        else if (path is not null && GeometryPath.TryGetParameter(value.AttachmentTarget, position, out double parameter))
-            Document.Update(label, item => item with { Definition = $"PointOnObject({path},{ComputerAlgebra.Number(parameter)})" });
-        else return false;
-        return true;
+        return Document.MovePoint(Evaluation, label, value.Origin + delta);
     }
 
     internal void ShowGraphicsContext(Vector2 pixel, bool keyboard = false)
@@ -223,21 +241,21 @@ public sealed partial class GeometryWorkbenchWindow
         }
         else
         {
-            menu.Items.Add(ContextToggle("显示坐标轴", Document.State.Axes, () => Document.SetView(Document.State with { Axes = !Document.State.Axes })));
-            menu.Items.Add(ContextToggle("显示网格", Document.State.Grid, () => Document.SetView(Document.State with { Grid = !Document.State.Grid })));
+            menu.Items.Add(ContextToggle(Loc.T("modules.geometry.contextMenu.showAxes"), ActiveGraphics.Axes, ToggleGraphicsAxes));
+            menu.Items.Add(ContextToggle(Loc.T("modules.geometry.contextMenu.showGrid"), ActiveGraphics.Grid, ToggleGraphicsGrid));
             menu.Items.Add(new MenuFlyoutSeparator());
-            menu.Items.Add(ContextAction("放大", _view.ZoomIn));
-            menu.Items.Add(ContextAction("缩小", _view.ZoomOut));
-            menu.Items.Add(ContextAction("标准视图", _view.ResetView));
-            menu.Items.Add(ContextAction("导出图形…", () => RunFileAction(() => ExportAsync("PNG"))));
+            menu.Items.Add(ContextAction(Loc.T("modules.geometry.contextMenu.zoomIn"), _view.ZoomIn));
+            menu.Items.Add(ContextAction(Loc.T("modules.geometry.contextMenu.zoomOut"), _view.ZoomOut));
+            menu.Items.Add(ContextAction(Loc.T("modules.geometry.contextMenu.standardView"), _view.ResetView));
+            menu.Items.Add(ContextAction(Loc.T("modules.geometry.contextMenu.exportGraphics"), () => RunFileAction(() => ExportAsync("PNG"))));
         }
 
         if (_activeToolIndex > 0 && candidates.Length > 0)
         {
-            var choose = new MenuFlyoutSubItem { Text = "用作当前工具输入" };
+            var choose = new MenuFlyoutSubItem { Text = Loc.T("modules.geometry.contextMenu.useAsToolInput") };
             foreach (var candidate in candidates.Where(AcceptToolObject))
             {
-                string title = candidate.Output == 0 ? candidate.Label : $"{candidate.Label} · 结果 {candidate.Output}";
+                string title = candidate.Output == 0 ? candidate.Label : Loc.T("modules.geometry.contextMenu.candidateResult", candidate.Label, candidate.Output);
                 choose.Items.Add(ContextAction(title, () =>
                 {
                     var current = _view.PickObjectsAt(pixel).FirstOrDefault(item => item.Reference == candidate.Reference);
@@ -270,20 +288,46 @@ public sealed partial class GeometryWorkbenchWindow
     {
         var obj = Document.State.Objects.FirstOrDefault(item => item.Label == label);
         if (obj is null) return;
-        items.Add(ContextAction("选中 " + label, () => SelectAlgebraItem(label)));
-        items.Add(ContextToggle("显示对象", obj.Visible, () => Document.Update(label, item => item with { Visible = !item.Visible }), "Ctrl+G"));
-        items.Add(ContextToggle("显示标签", obj.ShowLabel, () => Document.Update(label, item => item with { ShowLabel = !item.ShowLabel }), "Ctrl+Shift+G"));
-        items.Add(ContextToggle("固定对象", obj.Fixed, () => Document.Update(label, item => item with { Fixed = !item.Fixed })));
+        items.Add(ContextAction(Loc.T("modules.geometry.contextMenu.selected", label), () => SelectAlgebraItem(label)));
+        items.Add(ContextToggle(Loc.T("modules.geometry.contextMenu.showObject"), obj.Visible, () => Document.Update(label, item => item with { Visible = !item.Visible }), "Ctrl+G"));
+        items.Add(ContextToggle(Loc.T("modules.geometry.contextMenu.showLabel"), obj.ShowLabel, () => Document.Update(label, item => item with { ShowLabel = !item.ShowLabel }), "Ctrl+Shift+G"));
+        items.Add(ContextToggle(Loc.T("modules.geometry.contextMenu.pinObject"), obj.Fixed, () => Document.Update(label, item => item with { Fixed = !item.Fixed })));
+        if (Document.State.SecondaryGraphics is not null)
+        {
+            items.Add(ContextToggle(Loc.T("modules.geometry.contextMenu.showInGraphics1"), !obj.HideInPrimaryGraphics,
+                () => Document.Update(label, item => item with { HideInPrimaryGraphics = !item.HideInPrimaryGraphics })));
+            items.Add(ContextToggle(Loc.T("modules.geometry.contextMenu.showInGraphics2"), obj.ShowInSecondaryGraphics,
+                () => Document.Update(label, item => item with { ShowInSecondaryGraphics = !item.ShowInSecondaryGraphics })));
+        }
+        if (ActiveGraphics.ThreeDimensional || Document.State.SpatialGraphics is not null)
+            items.Add(ContextToggle(Loc.T("modules.geometry.contextMenu.showIn3D"), !obj.HideInSpatialGraphics,
+                () => Document.Update(label, item => item with { HideInSpatialGraphics = !item.HideInSpatialGraphics })));
         if (Evaluation?.Values.GetValueOrDefault(label)?.Kind == GeometryKind.Point)
-            items.Add(ContextToggle("显示轨迹", obj.Trace, () => Document.Update(label, item => item with { Trace = !item.Trace })));
+            items.Add(ContextToggle(Loc.T("modules.geometry.contextMenu.showTrace"), obj.Trace, () => Document.Update(label, item => item with { Trace = !item.Trace })));
+        if (Evaluation?.Values.GetValueOrDefault(label)?.Kind == GeometryKind.Function)
+        {
+            items.Add(ContextAction(Loc.T("modules.geometry.contextMenu.viewFunctionTable"), () =>
+            {
+                ShowSidebarView(7);
+                _functionTable.Update(Document.State, Evaluation, label);
+                _functionTable.OpenTable();
+            }));
+            items.Add(ContextAction(Loc.T("modules.geometry.contextMenu.inspectFunction"), () =>
+            {
+                ShowSidebarView(7);
+                _functionTable.Update(Document.State, Evaluation, label);
+                _functionTable.OpenInspector();
+            }));
+        }
         items.Add(new MenuFlyoutSeparator());
-        items.Add(ContextAction("生成副本", () => DuplicateObject(label)));
-        items.Add(ContextAction("复制定义", () => CopyObjectDefinition(label), "Ctrl+C"));
-        items.Add(ContextAction("编辑定义", () => EditObjectDefinition(label), "F2"));
-        items.Add(ContextAction("重命名…", () => RunFileAction(() => RenameObjectAsync(label))));
-        items.Add(ContextAction("对象属性", () => ShowObjectProperties(label), "Ctrl+E"));
+        items.Add(ContextAction(Loc.T("modules.geometry.contextMenu.createCopy"), () => DuplicateObject(label)));
+        items.Add(ContextAction(Loc.T("modules.geometry.contextMenu.copyWithDependencies"), () => CopyObjectDefinition(label, includeConstruction: true), "Ctrl+C"));
+        items.Add(ContextAction(Loc.T("modules.geometry.contextMenu.copyDefinitionText"), () => CopyObjectDefinition(label)));
+        items.Add(ContextAction(Loc.T("modules.geometry.contextMenu.editDefinition"), () => EditObjectDefinition(label), "F2"));
+        items.Add(ContextAction(Loc.T("modules.geometry.contextMenu.rename"), () => RunFileAction(() => RenameObjectAsync(label))));
+        items.Add(ContextAction(Loc.T("modules.geometry.contextMenu.objectProperties"), () => ShowObjectProperties(label), "Ctrl+E"));
         items.Add(new MenuFlyoutSeparator());
-        items.Add(ContextAction("删除", () => DeleteObject(label), "Del"));
+        items.Add(ContextAction(Loc.T("modules.geometry.contextMenu.delete"), () => DeleteObject(label), "Del"));
     }
 
     private MenuFlyoutItem ContextAction(string text, Action action, string shortcut = "")
@@ -333,16 +377,33 @@ public sealed partial class GeometryWorkbenchWindow
         _input.FocusInput();
     }
 
-    private void CopyObjectDefinition(string label)
+    private void CopyObjectDefinition(string label, bool includeConstruction = false)
     {
         var data = new DataPackage();
         data.SetText(ObjectDefinition(label));
+        if (includeConstruction)
+            data.SetData(ConstructionClipboardFormat, System.Text.Json.JsonSerializer.Serialize(Document.CopyConstruction(label)));
         Clipboard.SetContent(data);
     }
 
     private async Task PasteDefinitionAsync()
     {
         var data = Clipboard.GetContent();
+        if (data.Contains(ConstructionClipboardFormat)
+            && await data.GetDataAsync(ConstructionClipboardFormat) is string serialized)
+        {
+            if (_closed) return;
+            if (serialized.Length > 8 * 1024 * 1024) throw new FormatException(Loc.T("modules.geometry.contextMenu.clipboardTooLarge"));
+            var copied = System.Text.Json.JsonSerializer.Deserialize<ConstructionClipboard>(serialized);
+            string label = Document.PasteConstruction(copied, _secondaryActive);
+            await CalculateAsync();
+            if (!_closed)
+            {
+                SelectAlgebraItem(label);
+                SetStatus(Loc.T("modules.geometry.contextMenu.pastedConstruction") + label);
+            }
+            return;
+        }
         if (!data.Contains(StandardDataFormats.Text)) return;
         string expression = await data.GetTextAsync();
         if (_closed) return;
@@ -356,22 +417,24 @@ public sealed partial class GeometryWorkbenchWindow
         string copy = Evaluation?.Values.GetValueOrDefault(label)?.Kind == GeometryKind.Point
             ? ConstructionDocument.NextPointLabel(Document.State.Objects)
             : ConstructionDocument.NextLabel(Document.State.Objects, label.Length <= 32 ? label + "_" : "g");
-        Document.Execute($"{copy}={item.Definition}", created => created with
+        ExecuteInGraphics($"{copy}={item.Definition}", created => created with
         {
             Color = item.Color, LineWidth = item.LineWidth, Opacity = item.Opacity, ShowLabel = item.ShowLabel,
+            LineStyle = item.LineStyle, PointStyle = item.PointStyle, PointSize = item.PointSize, LabelMode = item.LabelMode, Caption = item.Caption,
+            Image = item.Image,
         });
-        SetStatus($"已创建 {copy}。");
+        SetStatus(Loc.T("modules.geometry.contextMenu.createdObject", copy));
     }
 
     private async Task RenameObjectAsync(string label)
     {
         var item = Document.State.Objects.FirstOrDefault(candidate => candidate.Label == label);
         if (item is null || _root.XamlRoot is null) return;
-        var name = new TextBox { Header = "新名称", Text = item.Label, MaxLength = 40, MinWidth = 220 };
+        var name = new TextBox { Header = Loc.T("modules.geometry.contextMenu.newName"), Text = item.Label, MaxLength = 40, MinWidth = 220 };
         var dialog = new ContentDialog
         {
-            XamlRoot = _root.XamlRoot, Title = "重命名对象", Content = name, RequestedTheme = _root.ActualTheme,
-            PrimaryButtonText = "重命名", CloseButtonText = "取消", DefaultButton = ContentDialogButton.Primary,
+            XamlRoot = _root.XamlRoot, Title = Loc.T("modules.geometry.contextMenu.renameTitle"), Content = name, RequestedTheme = _root.ActualTheme,
+            PrimaryButtonText = Loc.T("modules.geometry.contextMenu.renameAction"), CloseButtonText = Loc.T("modules.geometry.contextMenu.cancel"), DefaultButton = ContentDialogButton.Primary,
         };
         void UpdateName() => dialog.IsPrimaryButtonEnabled = MathSyntax.Identifier(name.Text.Trim())
             && name.Text.Trim() is not ("x" or "y" or "z")

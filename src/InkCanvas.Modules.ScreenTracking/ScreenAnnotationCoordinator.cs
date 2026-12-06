@@ -1,5 +1,6 @@
 using System.Numerics;
 using InkCanvas.Core.Ink;
+using InkCanvas.Core.Localization;
 using InkCanvas.Core.ScreenTracking;
 using InkCanvas.Core.Settings;
 using InkCanvas.Features.Tools;
@@ -43,14 +44,14 @@ public sealed class ScreenAnnotationCoordinator : IDisposable, IScreenTrackingSe
         {
             _reader ??= new ScreenContentReader();
             _reader.Configure(Copy(settings)); _timer.Start();
-            _host.Status = "正在识别 Word、PowerPoint 或 Edge 正文";
+            _host.Status = Loc.T("modules.other.screenTracking.status.detecting");
         }
         else
         {
             _reader?.Configure(new ExperimentalSettings());
             _timer.Stop(); _fixed.Clear(); _previous = null;
             _host.Presenter.SetScreenTrackingClip(null);
-            _host.Status = "未启用屏幕内容跟随";
+            _host.Status = Loc.T("modules.other.screenTracking.status.disabled");
         }
     }
 
@@ -63,7 +64,7 @@ public sealed class ScreenAnnotationCoordinator : IDisposable, IScreenTrackingSe
         if (_reader.SampleAge > TimeSpan.FromSeconds(2))
         {
             _host.Presenter.SetScreenTrackingClip(null, suppressed: _memory.CurrentKey is not null);
-            _host.Status = "应用暂未响应检测，已暂时隐藏该页批注";
+            _host.Status = Loc.T("modules.other.screenTracking.status.unresponsive");
             return;
         }
         if (ReferenceEquals(snapshot, _previous)) return;
@@ -115,7 +116,7 @@ public sealed class ScreenAnnotationCoordinator : IDisposable, IScreenTrackingSe
                 && Math.Abs(snapshot.Scale - _previous.Scale) > .002f ? 32 : ScreenViewTransition.DurationMilliseconds;
             presenter.TransitionScreenTrackingView(previousView, animate, duration);
             _previous = snapshot;
-            _host.Status = $"{snapshot.Status} · 已记忆 {_memory.RememberedPages} 个页面";
+            _host.Status = Loc.T("modules.other.screenTracking.status.remembered", snapshot.Status, _memory.RememberedPages);
         }
         finally { presenter.EndSceneUpdate(); }
     }
@@ -124,7 +125,7 @@ public sealed class ScreenAnnotationCoordinator : IDisposable, IScreenTrackingSe
     {
         if (_reader?.Latest is not { IsValid: true } snapshot || _host.Controller.HasActiveInteraction) return;
         _reanchorEpoch = _reader.ResetAnchor();
-        _host.Status = "正在重新绑定当前批注位置";
+        _host.Status = Loc.T("modules.other.screenTracking.status.rebinding");
     }
 
     private static ExperimentalSettings Copy(ExperimentalSettings settings) => new()

@@ -1,6 +1,7 @@
 using System.Numerics;
 using InkCanvas.Controls.Controls;
 using InkCanvas.Core.Ink;
+using InkCanvas.Core.Localization;
 using InkCanvas.Ink;
 using InkCanvas.Ink.Rendering;
 using InkCanvas.Pdf;
@@ -24,6 +25,7 @@ public sealed partial class PdfWindow
         private long _version;
         private InkStroke[] _ordered = [];
         public StrokeRenderer Renderer { get; } = new();
+        public long LastDraw { get; set; }
 
         public InkStroke[] DrawingOrder(IReadOnlyList<InkStroke> source, long version)
         {
@@ -38,6 +40,7 @@ public sealed partial class PdfWindow
     }
     private readonly Dictionary<int, PagePreview> _pagePreviews = new();
     private readonly Dictionary<int, PageInkScene> _pageScenes = new();
+    private long _inkDraw;
     private readonly Dictionary<int, Core.Ink.Rect> _pageInkBounds = new();
     private readonly TouchScrollBar _scrollbar = new() { Width = TouchScrollBar.LaneSize };
     private readonly TouchScrollBar _horizontalScrollbar = new() { Orientation = Orientation.Horizontal, Height = TouchScrollBar.LaneSize };
@@ -305,7 +308,7 @@ public sealed partial class PdfWindow
             failed = true;
             if (!_closed && !cancellation.IsCancellationRequested)
             {
-                SetStatus("页面渲染失败 · " + ex.Message);
+                SetStatus(Loc.T("modules.pdf.view.renderFailed") + ex.Message);
                 EnableReaderThumbnails();
             }
         }
@@ -371,9 +374,6 @@ public sealed partial class PdfWindow
             _previewBytes -= BitmapBytes(_pagePreviews[index].Bitmap);
             _pagePreviews[index].Bitmap.Dispose(); _pagePreviews.Remove(index);
         }
-        var inkPages = VisibleInkPages().ToHashSet();
-        foreach (int index in _pageScenes.Keys.Where(index => !inkPages.Contains(index)).ToArray())
-        { _pageScenes[index].Dispose(); _pageScenes.Remove(index); }
     }
 
     private void ReleasePagePreviews()
@@ -437,6 +437,7 @@ public sealed partial class PdfWindow
             visibleInk = visibleInk.Concat(VisibleInkPages(document, new(screen.Left - shifted.X, screen.Top - shifted.Y,
                 screen.Right - shifted.X, screen.Bottom - shifted.Y))).Append(previewLayout.Page).Distinct();
         }
+        long inkDraw = ++_inkDraw;
         foreach (int index in visibleInk)
         {
             if (_spacingDrag?.Page == index && _spacingPreview is not null)
@@ -449,7 +450,15 @@ public sealed partial class PdfWindow
             var strokes = PageInk(index);
             if (strokes.Count == 0) continue;
             var scene = GetPageInkScene(index);
+            scene.LastDraw = inkDraw;
             foreach (var stroke in scene.DrawingOrder(strokes, PageInkVersion(index))) scene.Renderer.Draw(draw, stroke, view);
+        }
+        // Dictionary.Remove preserves enumeration on this runtime.
+        foreach (var (index, scene) in _pageScenes)
+        {
+            if (scene.LastDraw == inkDraw) continue;
+            scene.Dispose();
+            _pageScenes.Remove(index);
         }
         draw.Transform = Matrix3x2.Identity;
 

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using InkCanvas.Core.Localization;
 using InkCanvas.Extensibility;
 using InkCanvas.Host.Contracts;
 
@@ -37,14 +38,14 @@ internal sealed partial class AssistantService
             if (!args.TryGetProperty("owner", out var owner))
                 return new(JsonSerializer.Serialize(registry.ContextOwners ?? Array.Empty<string>()));
             var section = await registry.ReadContextAsync(owner.GetString() ?? "", token);
-            return section is null ? new("插件上下文当前不可用。") { IsError = true } : new(section.Text);
+            return section is null ? new(Loc.T("modules.ai.history.pluginContextUnavailable")) { IsError = true } : new(section.Text);
         });
         AssistantPlugin.Tool(context, new("assistant_history_read", "读取对话原始记录。offset 从 0 开始，turnId 指定回合，start 指定字符偏移。attachment 或 toolIndex 分别读取指定附件或工具结果，均从 0 开始。PDF 附件可用 page 查看单页图像，页码从 1 开始。", """
             {"type":"object","properties":{"offset":{"type":"integer","minimum":0},"turnId":{"type":"string"},"start":{"type":"integer","minimum":0},"attachment":{"type":"integer","minimum":0},"toolIndex":{"type":"integer","minimum":0},"page":{"type":"integer","minimum":1}},"additionalProperties":false}
             """) { Owner = "inkcanvas.ai-assistant", ReadOnly = true, ExposeViaMcp = false }, async (args, token) =>
         {
             token.ThrowIfCancellationRequested();
-            var chat = _workspace?.Active ?? throw new InvalidOperationException("当前没有对话。");
+            var chat = _workspace?.Active ?? throw new InvalidOperationException(Loc.T("modules.ai.history.noConversation"));
             if (!args.TryGetProperty("turnId", out var id))
             {
                 int offset = args.TryGetProperty("offset", out var index) ? index.GetInt32() : 0;
@@ -54,7 +55,7 @@ internal sealed partial class AssistantService
                     turns = chat.Turns.Skip(offset).Take(5).Select(turn => new { id = turn.Id, question = AssistantContext.Clip(turn.Question, 100),
                         state = turn.State, attachments = turn.Attachments.Select(attachment => attachment.Name) }) }));
             }
-            var selected = chat.Turns.FirstOrDefault(turn => turn.Id.ToString() == id.GetString()) ?? throw new InvalidOperationException("回合不存在。");
+            var selected = chat.Turns.FirstOrDefault(turn => turn.Id.ToString() == id.GetString()) ?? throw new InvalidOperationException(Loc.T("modules.ai.history.turnNotFound"));
             string text;
             if (args.TryGetProperty("attachment", out var attachmentIndex))
             {
@@ -62,9 +63,9 @@ internal sealed partial class AssistantService
                 if (index < 0 || index >= selected.Attachments.Count) throw new ArgumentOutOfRangeException(nameof(index));
                 var attachment = selected.Attachments[index];
                 if (attachment.IsVisualReference)
-                    return new("历史记录只保留此材料引用。如果图像已读取，可在该回合查找保存的工具结果或图片。");
+                    return new(Loc.T("modules.ai.history.materialReferenceOnly"));
                 if (_activeTurn is not null && _toolImagesAvailable == 0 && (attachment.IsImage || args.TryGetProperty("page", out _)))
-                    return new("当前模型连接或上下文预算无法读取图像。") { IsError = true };
+                    return new(Loc.T("modules.ai.history.imageUnavailable")) { IsError = true };
                 if (attachment.IsImage)
                     return new(attachment.Name) { Images = new[] { new AssistantToolImage(Convert.FromBase64String(attachment.Image[(attachment.Image.IndexOf(',') + 1)..]), "image/jpeg") } };
                 if (Path.GetExtension(attachment.Path).Equals(".pdf", StringComparison.OrdinalIgnoreCase))
@@ -74,7 +75,7 @@ internal sealed partial class AssistantService
                     return new(JsonSerializer.Serialize(new { attachment = attachment.Name, pages, page = pageNumber }), image);
                 }
                 text = await AssistantAttachments.ReadTextAsync(attachment.Path, token);
-                if (string.IsNullOrEmpty(text)) return new("此附件无法提取文字。原路径 " + attachment.Path) { IsError = true };
+                if (string.IsNullOrEmpty(text)) return new(Loc.T("modules.ai.history.attachmentNoText") + attachment.Path) { IsError = true };
             }
             else if (args.TryGetProperty("toolIndex", out var toolIndex))
             {

@@ -1,4 +1,5 @@
 using AngouriMath;
+using InkCanvas.Core.Localization;
 using InkCanvas.AnalyticGeometry.Algebra;
 
 namespace InkCanvas.AnalyticGeometry.Construction;
@@ -86,7 +87,7 @@ internal sealed partial class GeometryEvaluator
             var paths = SampleCurve(t => vertex + axis * (t * t / (4 * focusDistance)) + perpendicular * t, -15, 15);
             return new() { Kind = GeometryKind.Conic, Origin = vertex, Direction = axis, Normal = perpendicular,
                 Radius = focusDistance, Points = [vertex + axis * focusDistance], Paths = paths,
-                ConicEquation = q, Expression = "parabola", Display = "抛物线" };
+                ConicEquation = q, Expression = "parabola", Display = Loc.T("modules.geometry.coreLabels.parabola") };
         }
 
         double cu = -du / lambda, cv = -dv / mu;
@@ -105,7 +106,7 @@ internal sealed partial class GeometryEvaluator
                 .Concat(SampleCurve(t => center - u * (a * Math.Cosh(t)) + v * (b * Math.Sinh(t)), -3, 3)).ToList();
         return new() { Kind = GeometryKind.Conic, Origin = center, Direction = u, Normal = v,
             Radius = a, Number = b, Points = [center - u * c, center + u * c], Paths = contours,
-            ConicEquation = q, Expression = ellipse ? "ellipse" : "hyperbola", Display = ellipse ? "椭圆" : "双曲线" };
+            ConicEquation = q, Expression = ellipse ? "ellipse" : "hyperbola", Display = ellipse ? Loc.T("modules.geometry.coreLabels.ellipse") : Loc.T("modules.geometry.coreLabels.hyperbola") };
 
         GeometryValue SampleDegenerate()
         {

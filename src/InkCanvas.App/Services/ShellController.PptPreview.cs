@@ -1,6 +1,7 @@
 using System.Numerics;
 using InkCanvas.App.Views;
 using InkCanvas.Core.Ink;
+using InkCanvas.Core.Localization;
 using InkCanvas.Features.Ppt;
 using InkCanvas.Host.Contracts;
 using InkCanvas.Platform.System;
@@ -61,7 +62,7 @@ public sealed partial class ShellController
         {
             _pptCaptureGeneration = _pptGate.NextGeneration();
             _pptCaptureSession = _pptGate.Session;
-            _ = SaveScreenArchiveAsync("PPT 翻页前存档");
+            _ = SaveScreenArchiveAsync(Loc.T("app.archiveReason.pptPage"));
             bool moved = slide.SlideId > 0 ? _pptSession.GoToSlideId(slide.SlideId) : _pptSession.GoToSlide(slide.Index);
             if (moved) _pptGuard.SuppressExternal(now);
             QueuePresentationRefresh();

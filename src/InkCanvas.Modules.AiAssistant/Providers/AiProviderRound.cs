@@ -2,6 +2,7 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using InkCanvas.Core.Localization;
 
 namespace InkCanvas.Modules.AiAssistant.Providers;
 
@@ -15,7 +16,7 @@ public sealed record AiToolCall(string Id, string Name, JsonElement Arguments)
 public sealed record AiProviderRound(string Text, JsonArray Continuation, IReadOnlyList<AiToolCall> Calls);
 
 internal sealed class AiContextLimitException(HttpStatusCode status)
-    : HttpRequestException("模型拒绝了请求，输入超出实际上下文窗口。", null, status);
+    : HttpRequestException(Loc.T("modules.ai.providerRound.contextRejected"), null, status);
 
 public sealed partial class AiProviderClient
 {
@@ -47,7 +48,7 @@ public sealed partial class AiProviderClient
         bool hasError = root.TryGetProperty("error", out var error) && error.ValueKind != JsonValueKind.Null;
         if (!failed && !hasError) return;
         if (IsContextLimit(hasError ? error.GetRawText() : root.GetRawText())) throw new AiContextLimitException(HttpStatusCode.BadRequest);
-        throw new InvalidDataException("模型接口在生成期间报告错误，请检查模型与接口状态。");
+        throw new InvalidDataException(Loc.T("modules.ai.providerRound.generationError"));
     }
 
     public async Task<AiProviderRound> RunRoundAsync(AiConnection connection, string key, AiProviderRequest input,
@@ -74,7 +75,7 @@ public sealed partial class AiProviderClient
         {
             idle.CancelAfter(TimeSpan.FromSeconds(120));
             string line = await reader.ReadLineAsync(idle.Token).ConfigureAwait(false);
-            if (line is { Length: > 4194304 } || packet.Length > 4194304) throw new InvalidDataException("模型事件过大。");
+            if (line is { Length: > 4194304 } || packet.Length > 4194304) throw new InvalidDataException(Loc.T("modules.ai.providerRound.eventTooLarge"));
             if (line is null || line.Length == 0)
             {
                 if (packet.Length > 0)
@@ -258,14 +259,14 @@ public sealed partial class AiProviderClient
                     continuation.Add(new JsonObject { ["role"] = "model", ["parts"] = _output.DeepClone() });
                     break;
             }
-            if (_calls.Count == 0 && _text.Length == 0) throw new InvalidDataException("模型未返回可用内容。");
+            if (_calls.Count == 0 && _text.Length == 0) throw new InvalidDataException(Loc.T("modules.ai.providerRound.noContent"));
             if (_calls.Count == 0 && _citations.Count > 0) Append("\n\n" + string.Join("\n", _citations.Select((url, index) => $"- [{index + 1}]({url})")));
             return new(_text.ToString(), continuation, _calls);
         }
 
         private AiToolCall AddCall(string id, string name, string arguments, string providerId = null)
         {
-            if (_calls.Count >= 32 || string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(name)) throw new InvalidDataException("模型工具调用无效。");
+            if (_calls.Count >= 32 || string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(name)) throw new InvalidDataException(Loc.T("modules.ai.providerRound.invalidToolCall"));
             string value = string.IsNullOrEmpty(arguments) ? "{}" : arguments;
             JsonElement parsed = default;
             string error = null;
@@ -273,9 +274,9 @@ public sealed partial class AiProviderClient
             {
                 using var document = JsonDocument.Parse(value);
                 if (document.RootElement.ValueKind == JsonValueKind.Object) parsed = document.RootElement.Clone();
-                else error = "工具参数必须是 JSON 对象。请修正参数后重试。";
+                else error = Loc.T("modules.ai.providerRound.toolArgsNotObject");
             }
-            catch (JsonException) { error = "工具参数不是有效的 JSON。请修正参数后重试。"; }
+            catch (JsonException) { error = Loc.T("modules.ai.providerRound.toolArgsInvalidJson"); }
             var call = new AiToolCall(id, name, parsed) { RawArguments = error is null ? null : value, ArgumentError = error, ProviderId = providerId };
             _calls.Add(call);
             return call;
@@ -283,7 +284,7 @@ public sealed partial class AiProviderClient
         private void Append(string text)
         {
             if (string.IsNullOrEmpty(text)) return;
-            if (_text.Length + text.Length > 2 * 1024 * 1024) throw new InvalidDataException("回复过长，请缩小任务范围。");
+            if (_text.Length + text.Length > 2 * 1024 * 1024) throw new InvalidDataException(Loc.T("modules.ai.providerRound.replyTooLong"));
             _text.Append(text); delta?.Invoke(text);
         }
     }

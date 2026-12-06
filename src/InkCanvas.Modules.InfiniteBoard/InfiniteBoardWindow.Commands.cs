@@ -1,5 +1,7 @@
 using System.Numerics;
 using InkCanvas.Controls.Controls;
+using InkCanvas.Core.Localization;
+using InkCanvas.Core.Settings;
 using InkCanvas.Features.Board;
 using InkCanvas.Ink;
 using Microsoft.UI.Xaml;
@@ -32,30 +34,30 @@ internal sealed partial class InfiniteBoardWindow
             DefaultLabelPosition = CommandBarDefaultLabelPosition.Bottom,
             IsDynamicOverflowEnabled = true,
         };
-        commands.PrimaryCommands.Add(Menu("文件", Glyphs.OpenStrokes,
-            ("新建", () => _ = SwitchAsync(open: false)), ("打开", () => _ = SwitchAsync(open: true)),
-            ("保存", () => _ = SaveAsync()), ("另存为", () => _ = SaveAsync(true)),
-            ("导出内容为 PNG", () => _ = ExportPngAsync()), ("导出当前视图为 PNG", () => _ = ExportPngAsync(viewport: true))));
-        commands.PrimaryCommands.Add(Menu("插入", Glyphs.InsertMedia,
-            ("图片", () => _ = InsertImageAsync()), ("文本框", () => _ = EditTextAsync(note: false)),
-            ("便签", () => _ = EditTextAsync(note: true)), ("公式", () => _ = EditFormulaAsync())));
-        AddTool("画笔", Glyphs.PenWpf, InkTool.Pen);
-        AddTool("荧光笔", Glyphs.HighlightWpf, InkTool.Highlighter);
-        AddTool("橡皮", Glyphs.Eraser, InkTool.Eraser);
-        AddTool("选择", Glyphs.SelectWpf, InkTool.Select);
-        AddTool("平移", Glyphs.Hand, InkTool.Pan);
+        commands.PrimaryCommands.Add(Menu(Loc.T("modules.infinite.command.file"), Glyphs.OpenStrokes,
+            (Loc.T("modules.infinite.command.new"), () => _ = SwitchAsync(open: false)), (Loc.T("modules.infinite.command.open"), () => _ = SwitchAsync(open: true)),
+            (Loc.T("modules.infinite.command.save"), () => _ = SaveAsync()), (Loc.T("modules.infinite.command.saveAs"), () => _ = SaveAsync(true)),
+            (Loc.T("modules.infinite.command.exportContentPng"), () => _ = ExportPngAsync()), (Loc.T("modules.infinite.command.exportViewPng"), () => _ = ExportPngAsync(viewport: true))));
+        commands.PrimaryCommands.Add(Menu(Loc.T("modules.infinite.command.insert"), Glyphs.InsertMedia,
+            (Loc.T("modules.infinite.command.image"), () => _ = InsertImageAsync()), (Loc.T("modules.infinite.command.textBox"), () => _ = EditTextAsync(note: false)),
+            (Loc.T("modules.infinite.command.stickyNote"), () => _ = EditTextAsync(note: true)), (Loc.T("modules.infinite.command.formula"), () => _ = EditFormulaAsync())));
+        AddTool(Loc.T("modules.infinite.command.pen"), Glyphs.PenWpf, InkTool.Pen);
+        AddTool(Loc.T("modules.infinite.command.highlighter"), Glyphs.HighlightWpf, InkTool.Highlighter);
+        AddTool(Loc.T("modules.infinite.command.eraser"), Glyphs.Eraser, InkTool.Eraser);
+        AddTool(Loc.T("modules.infinite.command.select"), Glyphs.SelectWpf, InkTool.Select);
+        AddTool(Loc.T("modules.infinite.command.pan"), Glyphs.Hand, InkTool.Pan);
         commands.PrimaryCommands.Add(CreateShapeCommand());
-        commands.PrimaryCommands.Add(Menu("纸张", Glyphs.Settings,
-            ("白纸", () => SetPaper(BoardBackground.White)), ("点阵", () => SetPaper(BoardBackground.Grid)),
-            ("横线", () => SetPaper(BoardBackground.Lined)), ("方格", () => SetPaper(BoardBackground.Coordinate)),
-            ("米色", () => SetPaper(BoardBackground.Cream)), ("深色", () => SetPaper(BoardBackground.Black))));
+        commands.PrimaryCommands.Add(Menu(Loc.T("modules.infinite.command.paper"), Glyphs.Settings,
+            (Loc.T("modules.infinite.paper.blank"), () => SetPaper(BoardBackground.White)), (Loc.T("modules.infinite.paper.dotted"), () => SetPaper(BoardBackground.Grid)),
+            (Loc.T("modules.infinite.paper.lined"), () => SetPaper(BoardBackground.Lined)), (Loc.T("modules.infinite.paper.grid"), () => SetPaper(BoardBackground.Coordinate)),
+            (Loc.T("modules.infinite.paper.cream"), () => SetPaper(BoardBackground.Cream)), (Loc.T("modules.infinite.paper.dark"), () => SetPaper(BoardBackground.Black))));
         commands.PrimaryCommands.Add(CreatePenCommand());
-        commands.SecondaryCommands.Add(Command("画布设置", Glyphs.Settings, () => _ = EditCanvasSettingsAsync()));
-        _undo = Command("撤销", Glyphs.Undo, () => ChangeDocument(Controller.Undo));
-        _redo = Command("重做", Glyphs.Redo, () => ChangeDocument(Controller.Redo));
+        commands.SecondaryCommands.Add(Command(Loc.T("modules.infinite.command.canvasSettings"), Glyphs.Settings, () => _ = EditCanvasSettingsAsync()));
+        _undo = Command(Loc.T("modules.infinite.command.undo"), Glyphs.Undo, () => ChangeDocument(Controller.Undo));
+        _redo = Command(Loc.T("modules.infinite.command.redo"), Glyphs.Redo, () => ChangeDocument(Controller.Redo));
         commands.PrimaryCommands.Add(_undo);
         commands.PrimaryCommands.Add(_redo);
-        _navigationButton = new AppBarToggleButton { Label = "导航", Icon = Icon(Glyphs.FitPage) };
+        _navigationButton = new AppBarToggleButton { Label = Loc.T("modules.infinite.command.navigation"), Icon = Icon(Glyphs.FitPage) };
         _navigationButton.Checked += (_, _) => _navigation.IsPaneOpen = true;
         _navigationButton.Unchecked += (_, _) => _navigation.IsPaneOpen = false;
         commands.PrimaryCommands.Add(_navigationButton);
@@ -81,12 +83,12 @@ internal sealed partial class InfiniteBoardWindow
     private FrameworkElement CreateViewControls()
     {
         var controls = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, Padding = new(4) };
-        controls.Children.Add(ViewButton("缩小", Glyphs.ZoomOut, () => Zoom(1 / 1.25f, Controller.ViewCenter)));
+        controls.Children.Add(ViewButton(Loc.T("modules.infinite.command.zoomOut"), Glyphs.ZoomOut, () => Zoom(1 / 1.25f, Controller.ViewCenter)));
         controls.Children.Add(_zoom);
-        controls.Children.Add(ViewButton("放大", Glyphs.ZoomIn, () => Zoom(1.25f, Controller.ViewCenter)));
-        controls.Children.Add(ViewButton("适合内容", Glyphs.FitPage, FitContent));
-        controls.Children.Add(ViewButton("复位视图", Glyphs.Restart, ResetView));
-        controls.Children.Add(ViewButton("漫游缩略图", Glyphs.FitPage, ToggleMinimap));
+        controls.Children.Add(ViewButton(Loc.T("modules.infinite.command.zoomIn"), Glyphs.ZoomIn, () => Zoom(1.25f, Controller.ViewCenter)));
+        controls.Children.Add(ViewButton(Loc.T("modules.infinite.command.fitContent"), Glyphs.FitPage, FitContent));
+        controls.Children.Add(ViewButton(Loc.T("modules.infinite.command.resetView"), Glyphs.Restart, ResetView));
+        controls.Children.Add(ViewButton(Loc.T("modules.infinite.command.minimap"), Glyphs.FitPage, ToggleMinimap));
         var card = new Border
         {
             Child = controls, CornerRadius = new(8), BorderThickness = new(1),
@@ -121,14 +123,25 @@ internal sealed partial class InfiniteBoardWindow
             shapes.SelectionMade += (_, _) => flyout.Hide();
             flyout.Content = new ScrollViewer { Content = shapes, MaxHeight = 450 };
         };
-        var button = new AppBarButton { Label = "图形", Icon = Icon(Glyphs.ShapesWpf), Flyout = flyout };
+        var button = new AppBarButton { Label = Loc.T("modules.infinite.command.shapes"), Icon = Icon(Glyphs.ShapesWpf), Flyout = flyout };
         return button;
     }
 
     private void AddCanvasShortcuts()
     {
-        AddShortcut(VirtualKey.Z, VirtualKeyModifiers.Control, () => ChangeDocument(Controller.Undo), canvasOnly: true);
-        AddShortcut(VirtualKey.Y, VirtualKeyModifiers.Control, () => ChangeDocument(Controller.Redo), canvasOnly: true);
+        _root.KeyDown += (_, args) =>
+        {
+            if (args.Handled || !CanChangeCanvas
+                || KeyboardShortcutScope.IsTextInput(args.OriginalSource as DependencyObject)
+                || KeyboardShortcutScope.HasTextInputFocus(_root)) return;
+            var chord = KeyboardShortcutScope.ReadChord(args.Key);
+            var shortcuts = _host.Settings.Shortcuts;
+            if (shortcuts.Matches(ShortcutAction.Undo, chord)) Controller.Undo();
+            else if (shortcuts.Matches(ShortcutAction.Redo, chord)) Controller.Redo();
+            else if (Controller.Tool != InkTool.Pan && shortcuts.Matches(ShortcutAction.Clear, chord)) ClearCanvas(false);
+            else return;
+            args.Handled = true;
+        };
         AddShortcut(VirtualKey.A, VirtualKeyModifiers.Control, SelectAll, canvasOnly: true);
         AddShortcut(VirtualKey.Delete, VirtualKeyModifiers.None, () => ChangeDocument(Controller.DeleteSelection), canvasOnly: true);
         AddShortcut(VirtualKey.F2, VirtualKeyModifiers.None, () => _ = EditSelectionAsync(), canvasOnly: true);
@@ -193,19 +206,19 @@ internal sealed partial class InfiniteBoardWindow
         var flyout = new MenuFlyout();
         if (Controller.HasSelection)
         {
-            if (EditableSelection is not null) flyout.Items.Add(MenuItem("编辑对象", () => _ = EditSelectionAsync()));
-            var ordering = new MenuFlyoutSubItem { Text = "层级" };
-            ordering.Items.Add(MenuItem("置于顶层", () => ChangeDocument(() => Controller.ArrangeSelection(LayerAction.BringToFront))));
-            ordering.Items.Add(MenuItem("置于底层", () => ChangeDocument(() => Controller.ArrangeSelection(LayerAction.SendToBack))));
+            if (EditableSelection is not null) flyout.Items.Add(MenuItem(Loc.T("modules.infinite.command.editObject"), () => _ = EditSelectionAsync()));
+            var ordering = new MenuFlyoutSubItem { Text = Loc.T("modules.infinite.command.layer") };
+            ordering.Items.Add(MenuItem(Loc.T("modules.infinite.command.bringToFront"), () => ChangeDocument(() => Controller.ArrangeSelection(LayerAction.BringToFront))));
+            ordering.Items.Add(MenuItem(Loc.T("modules.infinite.command.sendToBack"), () => ChangeDocument(() => Controller.ArrangeSelection(LayerAction.SendToBack))));
             flyout.Items.Add(ordering);
-            flyout.Items.Add(MenuItem("删除选区", () => ChangeDocument(Controller.DeleteSelection)));
-            flyout.Items.Add(MenuItem("以选区新建画板区域", () => _ = AddLocationAsync(artboard: true)));
+            flyout.Items.Add(MenuItem(Loc.T("modules.infinite.command.deleteSelection"), () => ChangeDocument(Controller.DeleteSelection)));
+            flyout.Items.Add(MenuItem(Loc.T("modules.infinite.command.artboardFromSelection"), () => _ = AddLocationAsync(artboard: true)));
             flyout.Items.Add(new MenuFlyoutSeparator());
         }
-        flyout.Items.Add(MenuItem("全选", SelectAll));
-        flyout.Items.Add(MenuItem("添加视图书签", () => _ = AddLocationAsync(artboard: false)));
-        flyout.Items.Add(MenuItem("适合内容", FitContent));
-        flyout.Items.Add(MenuItem("复位视图", ResetView));
+        flyout.Items.Add(MenuItem(Loc.T("modules.infinite.command.selectAll"), SelectAll));
+        flyout.Items.Add(MenuItem(Loc.T("modules.infinite.command.addBookmark"), () => _ = AddLocationAsync(artboard: false)));
+        flyout.Items.Add(MenuItem(Loc.T("modules.infinite.command.fitContent"), FitContent));
+        flyout.Items.Add(MenuItem(Loc.T("modules.infinite.command.resetView"), ResetView));
         if (args.TryGetPosition(_surface, out var point))
             flyout.ShowAt(_surface, new Microsoft.UI.Xaml.Controls.Primitives.FlyoutShowOptions { Position = point });
         else flyout.ShowAt(_surface);

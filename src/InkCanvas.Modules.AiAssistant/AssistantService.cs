@@ -1,11 +1,12 @@
 using System.Text.Json;
 using InkCanvas.Core.AiAssistant;
+using InkCanvas.Core.Localization;
 using InkCanvas.Controls.Controls;
+using InkCanvas.Controls.Lifecycle;
 using InkCanvas.Host.Contracts;
 using InkCanvas.Modules.AiAssistant.Providers;
 using InkCanvas.Platform.System;
 using Microsoft.UI.Dispatching;
-using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -24,6 +25,7 @@ internal sealed partial class AssistantService : IAiAssistantService, IAiConnect
     private readonly AiProviderClient _client = new();
     private AssistantPreferences _preferences = new();
     private AssistantWorkspace _workspace;
+    private Guid _workspaceDocumentId;
     private AssistantWindow _window;
     private Window _connectionWindow;
     private CancellationTokenSource _cancellation;
@@ -31,7 +33,7 @@ internal sealed partial class AssistantService : IAiAssistantService, IAiConnect
     private CanvasToolTarget _activeTarget;
     private (int Id, int Index, int Animation) _lastSlide;
     private Action _flushActiveTurn;
-    private bool _disposed, _dirty, _executingTool;
+    private bool _disposed, _dirty, _executingTool, _openingBoard;
     private string _loadError;
     private int _generation;
 
@@ -52,16 +54,16 @@ internal sealed partial class AssistantService : IAiAssistantService, IAiConnect
     public FrameworkElement CreateSettingsView()
     {
         if (_connections is null)
-            return new TextBlock { Text = "AI 连接配置读取失败，请检查配置文件后重新启动。", TextWrapping = TextWrapping.Wrap };
+            return new TextBlock { Text = Loc.T("modules.ai.service.configReadFailed"), TextWrapping = TextWrapping.Wrap };
         var current = new TextBlock { TextWrapping = TextWrapping.Wrap };
-        var manage = new Button { Content = "管理供应商与模型", MinHeight = 40 };
-        AutomationProperties.SetName(manage, "管理供应商与模型");
+        var manage = new Button { Content = Loc.T("modules.ai.service.manageProviders"), MinHeight = 40 };
+        AutomationProperties.SetName(manage, Loc.T("modules.ai.service.manageProviders"));
         manage.Click += (_, _) => OpenConnectionManager();
         var entry = new StackPanel { Spacing = 8, Children = { current, manage } };
         void Update()
         {
             current.Text = _connections.Active is { } active
-                ? $"当前使用 {active.Name} · {active.Model}" : "尚未选择模型";
+                ? Loc.T("modules.ai.service.currentConnection", active.Name, active.Model) : Loc.T("modules.ai.service.noModelSelected");
         }
         Update();
         entry.Loaded += (_, _) => { _connections.Changed += Update; Update(); };
@@ -74,29 +76,28 @@ internal sealed partial class AssistantService : IAiAssistantService, IAiConnect
         if (_disposed || _connections is null) return;
         if (_connectionWindow is { } current)
         {
-            if (current.AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized } presenter) presenter.Restore();
-            current.Activate();
+            WindowActivation.Show(current);
             return;
         }
-        var window = new Window { Title = "供应商与模型管理" };
+        var window = new Window { Title = Loc.T("modules.ai.service.providerSettingsTitle") };
         var view = new AiConnectionSettingsView(_connections);
         window.Content = view;
         _canvasHost.ConfigureWindow(window, 860, 720);
         WindowFrame.Attach(window, view).UseMica().Header.IconSource = new SymbolIconSource { Symbol = Symbol.Contact };
         _connectionWindow = window;
         window.Closed += (_, _) => _connectionWindow = null;
-        window.Activate();
+        WindowActivation.Show(window);
     }
 
     public FrameworkElement CreateBehaviorSettingsView()
     {
         var view = new StackPanel { Spacing = 12 };
-        var tools = new ToggleSwitch { Header = "允许工具调用", OnContent = "开启", OffContent = "关闭", IsOn = _preferences.ToolsEnabled };
-        var budget = new NumberBox { Header = "模型上下文窗口（Token，默认 256k）", Minimum = 8192, Maximum = 1048576, Value = _preferences.ContextTokens,
+        var tools = new ToggleSwitch { Header = Loc.T("modules.ai.service.toolsEnabled"), OnContent = Loc.T("modules.ai.service.on"), OffContent = Loc.T("modules.ai.service.off"), IsOn = _preferences.ToolsEnabled };
+        var budget = new NumberBox { Header = Loc.T("modules.ai.service.contextTokens"), Minimum = 8192, Maximum = 1048576, Value = _preferences.ContextTokens,
             SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Compact };
-        var threshold = new NumberBox { Header = "自动压缩触发比例（%）", Minimum = 50, Maximum = 95, Value = _preferences.CompactAtPercent,
+        var threshold = new NumberBox { Header = Loc.T("modules.ai.service.compactPercent"), Minimum = 50, Maximum = 95, Value = _preferences.CompactAtPercent,
             SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Compact };
-        var instructions = new TextBox { Header = "教师偏好与补充指令", AcceptsReturn = true, TextWrapping = TextWrapping.Wrap,
+        var instructions = new TextBox { Header = Loc.T("modules.ai.service.teacherInstructions"), AcceptsReturn = true, TextWrapping = TextWrapping.Wrap,
             MinHeight = 100, MaxHeight = 240, Text = _preferences.Instructions };
         var error = new TextBlock { TextWrapping = TextWrapping.Wrap };
         void Save()
@@ -141,28 +142,58 @@ internal sealed partial class AssistantService : IAiAssistantService, IAiConnect
             window.SetWorkspace(_workspace); _ = SendAsync(chat);
         };
         window.Closed += () => { CancelActive(); Flush(); if (ReferenceEquals(_window, window)) _window = null; };
-        _host.ConfigureWindow(window); window.UseNativeFrame(); window.Activate();
+        _host.ConfigureWindow(window); window.UseNativeFrame(); WindowActivation.Show(window);
         if (!string.IsNullOrEmpty(_loadError)) window.ReportError(_loadError);
     }
 
     private void EnsureWorkspace()
     {
-        if (_workspace is not null) return;
-        try { _workspace = AssistantWorkspace.Load(_host.Board.ReadExtension(StorageId)); _loadError = null; }
-        catch (Exception exception) { _workspace = new(); _loadError = "无法读取此文件的对话记录，原始记录已保留。" + exception.Message; }
+        if (_workspace is null) ReadWorkspace();
     }
+
+    private void ReadWorkspace()
+    {
+        _saveTimer.Stop();
+        _dirty = false;
+        _workspaceDocumentId = _host.Board.DocumentId;
+        try { _workspace = AssistantWorkspace.Load(_host.Board.ReadExtension(StorageId)); _loadError = null; }
+        catch (Exception exception) { _workspace = new(); _loadError = Loc.T("modules.ai.service.historyUnreadable") + exception.Message; }
+    }
+
+    private void ShowWorkspace()
+    {
+        _window?.SetWorkspace(_workspace);
+        _window?.ReportError(_loadError);
+    }
+
+    private AssistantChat ContinueInOpenedBoard(AssistantChat previous, AssistantChatTurn turn)
+    {
+        ReadWorkspace();
+        var chat = _workspace.CreateChat();
+        chat.Title = previous.Title;
+        chat.Thinking = previous.Thinking;
+        chat.Effort = previous.Effort;
+        chat.Turns.Add(turn);
+        ShowWorkspace();
+        _activeTarget = _canvasHost.CaptureTarget();
+        return chat;
+    }
+
     private void MarkDirty() { _dirty = true; if (!_saveTimer.IsRunning) _saveTimer.Start(); }
     private void Flush()
     {
         _flushActiveTurn?.Invoke();
         _saveTimer.Stop();
-        if (!_dirty || _workspace is null || !string.IsNullOrEmpty(_loadError)) return;
+        if (!_dirty || _workspace is null || _workspaceDocumentId != _host.Board.DocumentId || !string.IsNullOrEmpty(_loadError)) return;
         _host.Board.WriteExtension(StorageId, _workspace.Save()); _dirty = false;
     }
     private void OnDocumentChanged()
     {
-        CancelActive(false); _saveTimer.Stop(); _dirty = false; _workspace = null;
-        EnsureWorkspace(); _window?.SetWorkspace(_workspace); _window?.ReportError(_loadError);
+        // The tool's returned document ID determines whether this was its own navigation.
+        if (_openingBoard) { _saveTimer.Stop(); return; }
+        CancelActive(false);
+        ReadWorkspace();
+        ShowWorkspace();
     }
     private void OnTargetChanged()
     {
@@ -182,16 +213,22 @@ internal sealed partial class AssistantService : IAiAssistantService, IAiConnect
     private void CancelActive(bool persist)
     {
         _flushActiveTurn?.Invoke(); _flushActiveTurn = null;
-        _generation++; _cancellation?.Cancel(); _cancellation = null; _executingTool = false; _toolImagesAvailable = 0;
+        _generation++; _cancellation?.Cancel(); _cancellation = null; _executingTool = _openingBoard = false; _toolImagesAvailable = 0;
         if (_activeTurn is { State: "running" } turn) { turn.State = "stopped"; turn.Activity = ""; turn.Refresh(); }
         _activeTurn = null; _activeTarget = null; _window?.SetBusy(false);
-        if (persist && _workspace is not null) { MarkDirty(); Flush(); }
+        if (!persist || _workspace is null) return;
+        if (_workspaceDocumentId != _host.Board.DocumentId)
+        {
+            ReadWorkspace();
+            ShowWorkspace();
+        }
+        else { MarkDirty(); Flush(); }
     }
 
     public void Review(int slideId, int slideIndex, int animationStep, string text)
     {
         Open(); CancelActive();
-        var chat = _workspace.CreateChat(); chat.Title = "课件记录";
+        var chat = _workspace.CreateChat(); chat.Title = Loc.T("modules.ai.service.coursewareRecord");
         chat.Turns.Add(new() { Answer = text ?? "", State = "done" }); _window.SetWorkspace(_workspace); MarkDirty();
     }
     public void Dispose()

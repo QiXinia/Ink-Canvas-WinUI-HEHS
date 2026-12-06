@@ -1,4 +1,5 @@
 using InkCanvas.Controls.Controls;
+using InkCanvas.Core.Localization;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -19,19 +20,20 @@ internal sealed partial class LibraryWindow
     private readonly Border _inspectorCard = new() { CornerRadius = new CornerRadius(10), BorderThickness = new Thickness(1) };
     private readonly StackPanel _empty = new() { Spacing = 10, HorizontalAlignment = HorizontalAlignment.Center,
         VerticalAlignment = VerticalAlignment.Center, MaxWidth = 360, Margin = new Thickness(12, 0, 12, 24), Visibility = Visibility.Collapsed };
-    private readonly Button _clearFilters = new() { Content = "清除筛选", MinHeight = 44 };
-    private readonly TouchIconButton _navigationButton = IconButton("文稿位置", "\uF4F8");
-    private readonly TouchIconButton _up = IconButton("上一级文件夹", "\uF19C");
-    private readonly TouchIconButton _detailsButton = IconButton("文稿详情", "\uF4AB");
-    private readonly TouchIconButton _gridView = IconButton("缩略图视图", "\uF467");
-    private readonly TouchIconButton _listView = IconButton("列表视图", "\uF4F8");
-    private readonly Button _compactAction = new() { Content = "打开文稿", MinHeight = 44 };
+    private readonly Button _clearFilters = new() { Content = Loc.T("modules.library.layout.clearFilters"), MinHeight = 44 };
+    private readonly TouchIconButton _navigationButton = IconButton(Loc.T("modules.library.layout.locations"), "\uF4F8");
+    private readonly TouchIconButton _up = IconButton(Loc.T("modules.library.layout.parentFolder"), "\uF19C");
+    private readonly TouchIconButton _detailsButton = IconButton(Loc.T("modules.library.layout.details"), "\uF4AB");
+    private readonly TouchIconButton _gridView = IconButton(Loc.T("modules.library.layout.thumbnailView"), "\uF467");
+    private readonly TouchIconButton _listView = IconButton(Loc.T("modules.library.layout.listView"), "\uF4F8");
+    private readonly TouchIconButton _compactView = IconButton(Loc.T("modules.library.layout.compactView"), "\uEB20");
+    private readonly Button _compactAction = new() { Content = Loc.T("modules.library.window.openAction"), MinHeight = 44 };
     private readonly Grid _filterRow = new() { ColumnSpacing = 8, RowSpacing = 8 };
     private readonly StackPanel _viewControls = new() { Orientation = Orientation.Horizontal, Spacing = 4 };
     private readonly Grid _saveRow = new() { ColumnSpacing = 8, RowSpacing = 8 };
     private readonly Flyout _inspectorFlyout = new() { Placement = FlyoutPlacementMode.BottomEdgeAlignedRight };
     private readonly List<(FrameworkElement Element, string Token)> _surfaces = new();
-    private bool _listMode, _compactNavigation, _inspectorInFlyout;
+    private bool _listMode, _compactMode, _compactNavigation, _inspectorInFlyout;
 
     private static FontIcon Icon(string glyph, double size = 18) => new()
     { Glyph = glyph, FontFamily = IconFontStyle.Font, FontSize = size, IsTextScaleFactorEnabled = false };
@@ -85,8 +87,8 @@ internal sealed partial class LibraryWindow
         _detailsButton.Click += (_, _) => ShowInspector();
         _action.Click += async (_, _) => await RunAsync(CommitAsync);
         _compactAction.Click += async (_, _) => await RunAsync(CommitAsync);
-        AutomationProperties.SetName(_action, Mode == LibraryMode.Save ? "保存文稿" : "打开文稿");
-        AutomationProperties.SetName(_compactAction, "打开所选文稿");
+        AutomationProperties.SetName(_action, Mode == LibraryMode.Save ? Loc.T("modules.library.window.saveAction") : Loc.T("modules.library.window.openAction"));
+        AutomationProperties.SetName(_compactAction, Loc.T("modules.library.window.openSelected"));
         _action.Style = _compactAction.Style = (Style)Application.Current.Resources["AccentButtonStyle"];
     }
 
@@ -96,13 +98,13 @@ internal sealed partial class LibraryWindow
         pane.RowDefinitions.Add(new() { Height = GridLength.Auto });
         pane.RowDefinitions.Add(new() { Height = new GridLength(1, GridUnitType.Star) });
         pane.RowDefinitions.Add(new() { Height = GridLength.Auto });
-        pane.Children.Add(new TextBlock { Text = "文稿", FontSize = 24, Margin = new Thickness(8, 4, 0, 4) });
+        pane.Children.Add(new TextBlock { Text = Loc.T("modules.library.layout.boards"), FontSize = 24, Margin = new Thickness(8, 4, 0, 4) });
         var sources = new StackPanel { Spacing = 6 };
         var template = (DataTemplate)XamlReader.Load("""
             <DataTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation">
               <Grid ColumnSpacing="12" MinHeight="40" ToolTipService.ToolTip="{Binding Path}">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="20"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                <Border Width="3" Height="20" CornerRadius="2" HorizontalAlignment="Left" Margin="-12,0,0,0" Visibility="{Binding Indicator}" Background="{ThemeResource AccentFillColorDefaultBrush}"/>
+                <Border Width="3" Height="20" CornerRadius="2" HorizontalAlignment="Left" Visibility="{Binding Indicator}" Background="{ThemeResource AccentFillColorDefaultBrush}"/>
                 <FontIcon Glyph="{Binding Icon}" FontFamily="{StaticResource IcModuleIconFontFamily}" FontSize="18" VerticalAlignment="Center"/>
                 <TextBlock Grid.Column="1" Text="{Binding Title}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
               </Grid>
@@ -118,18 +120,26 @@ internal sealed partial class LibraryWindow
                 _ = RunAsync(() => NavigateAsync(location.Path, location.Title));
             };
             list.ItemClick += (_, _) => { if (_compactNavigation) _navigation.IsPaneOpen = false; };
+            list.ContainerContentChanging += (_, args) =>
+            {
+                args.ItemContainer.ContextRequested -= OnLocationContextRequested;
+                if (!args.InRecycleQueue) args.ItemContainer.ContextRequested += OnLocationContextRequested;
+            };
         }
-        AutomationProperties.SetName(_locations, "常用文稿位置");
-        AutomationProperties.SetName(_folders, "文稿文件夹");
-        sources.Children.Add(_locations);
-        sources.Children.Add(new Border { Height = 1, Margin = new Thickness(8, 8, 8, 4), Background = ThemeBrushes.Resolve(_root, "IcModuleBorderBrush") });
-        var heading = Label("文稿文件夹"); heading.Margin = new Thickness(12, 4, 0, 4); sources.Children.Add(heading);
+        AutomationProperties.SetName(_locations, Loc.T("modules.library.layout.commonLocations"));
+        AutomationProperties.SetName(_folders, Loc.T("modules.library.layout.boardFolders"));
+        if (Mode != LibraryMode.Save)
+        {
+            sources.Children.Add(_locations);
+            sources.Children.Add(new Border { Height = 1, Margin = new Thickness(8, 8, 8, 4), Background = ThemeBrushes.Resolve(_root, "IcModuleBorderBrush") });
+        }
+        var heading = Label(Loc.T("modules.library.layout.boardFolders")); heading.Margin = new Thickness(12, 4, 0, 4); sources.Children.Add(heading);
         sources.Children.Add(_folders);
-        sources.Children.Add(TextButton("添加文件夹…", "\uF421", AddLocationAsync));
+        sources.Children.Add(TextButton(Loc.T("modules.library.layout.addFolder"), "\uF421", AddLocationAsync));
         var scroll = new ScrollViewer { Content = sources, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         Grid.SetRow(scroll, 1); pane.Children.Add(scroll);
-        var browse = TextButton(Mode == LibraryMode.Save ? "其他保存位置…" : "浏览本地文件…", "\uF433", SystemPickerAsync);
+        var browse = TextButton(Mode == LibraryMode.Save ? Loc.T("modules.library.layout.otherSaveLocation") : Loc.T("modules.library.layout.browseLocal"), "\uF433", SystemPickerAsync);
         Grid.SetRow(browse, 2); pane.Children.Add(browse);
         _navigation.Pane = pane;
     }
@@ -147,28 +157,55 @@ internal sealed partial class LibraryWindow
         _path.VerticalAlignment = VerticalAlignment.Center; Grid.SetColumn(_path, 2); pathRow.Children.Add(_path);
         _up.Click += async (_, _) => await RunAsync(async () => { if (Directory.GetParent(_folder) is { } parent) await NavigateAsync(parent.FullName); });
         _path.ItemClicked += async (_, args) => await RunAsync(() => args.Item is FolderCrumb { Path: { } path } ? NavigateAsync(path) : Task.CompletedTask);
-        var refresh = IconButton("刷新文稿", "\uF13E"); Grid.SetColumn(refresh, 3); pathRow.Children.Add(refresh);
+        var refresh = IconButton(Loc.T("modules.library.layout.refreshBoards"), "\uF13E"); Grid.SetColumn(refresh, 3); pathRow.Children.Add(refresh);
         refresh.Click += async (_, _) => await RunAsync(RefreshAsync);
         Grid.SetColumn(_detailsButton, 4); pathRow.Children.Add(_detailsButton); _canvas.Children.Add(pathRow);
         _filterRow.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
         _filterRow.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         _filterRow.RowDefinitions.Add(new() { Height = GridLength.Auto }); _filterRow.RowDefinitions.Add(new() { Height = GridLength.Auto });
-        _filterRow.Children.Add(_search);
         _search.QueryIcon = new SymbolIcon(Symbol.Find);
+        _search.QuerySubmitted += async (_, _) => { _debounce.Stop(); await RunAsync(RefreshAsync); };
         _search.TextChanged += (_, args) => { if (args.Reason == AutoSuggestionBoxTextChangeReason.UserInput) { _debounce.Stop(); _debounce.Start(); } };
         _debounce.Tick += (_, _) => { _debounce.Stop(); _ = RunAsync(RefreshAsync); };
         _sort.SelectionChanged += (_, _) => { if (!_loading && _ready) _ = RunAsync(RefreshAsync); };
-        _viewControls.Children.Add(_sort); _viewControls.Children.Add(_gridView); _viewControls.Children.Add(_listView);
-        var more = IconButton("文件夹选项", "\uE833");
+        _sort.Height = 44; _sort.VerticalAlignment = VerticalAlignment.Center;
+        _viewControls.Children.Add(_sort); _viewControls.Children.Add(_gridView); _viewControls.Children.Add(_listView); _viewControls.Children.Add(_compactView);
+        var more = IconButton(Loc.T("modules.library.layout.folderOptions"), "\uE833");
         var folderMenu = new MenuFlyout();
-        var create = new MenuFlyoutItem { Text = "新建文件夹", Icon = new SymbolIcon(Symbol.NewFolder) };
+        var classification = new MenuFlyoutSubItem { Text = Loc.T("modules.library.layout.subjectFilter") };
+        classification.Items.Add(new MenuFlyoutItem { Text = Loc.T("modules.library.layout.allSubjects") });
+        ((MenuFlyoutItem)classification.Items[0]).Click += async (_, _) => { _subjectFilter = _levelFilter = null; await RunAsync(RefreshAsync); };
+        foreach (string level in InkCanvas.Features.Board.AcademicSubjects.Levels)
+        {
+            var group = new MenuFlyoutSubItem { Text = level };
+            foreach (string subject in InkCanvas.Features.Board.AcademicSubjects.For(level))
+            {
+                var choice = new MenuFlyoutItem { Text = subject };
+                choice.Click += async (_, _) => { _levelFilter = level; _subjectFilter = subject; await RunAsync(RefreshAsync); };
+                group.Items.Add(choice);
+            }
+            classification.Items.Add(group);
+        }
+        var unclassified = new MenuFlyoutItem { Text = CategoryUncategorized };
+        unclassified.Click += async (_, _) => { _subjectFilter = CategoryUncategorized; _levelFilter = null; await RunAsync(RefreshAsync); };
+        classification.Items.Add(unclassified);
+        var create = new MenuFlyoutItem { Text = Loc.T("modules.library.window.newFolder"), Icon = new SymbolIcon(Symbol.NewFolder) };
         create.Click += async (_, _) => await RunAsync(NewFolderAsync); folderMenu.Items.Add(create);
-        var recursive = new ToggleMenuFlyoutItem { Text = "搜索子文件夹", IsChecked = true };
+        AddMenuItem(folderMenu, Loc.T("modules.library.inspector.openExplorer"), Symbol.Folder, () =>
+            _category == CategoryFolder ? OpenExplorerAsync(_folder, isFolder: true) : Task.CompletedTask);
+        folderMenu.Opening += (_, _) =>
+        {
+            create.IsEnabled = _category == CategoryFolder;
+            folderMenu.Items[1].IsEnabled = _category == CategoryFolder;
+        };
+        var recursive = new ToggleMenuFlyoutItem { Text = Loc.T("modules.library.window.searchSubfolders"), IsChecked = true };
         recursive.Click += (_, _) => { _recursive.IsOn = recursive.IsChecked; if (_ready) _ = RunAsync(RefreshAsync); };
         folderMenu.Items.Add(recursive); more.Flyout = folderMenu; _viewControls.Children.Add(more);
+        if (Mode != LibraryMode.Save) folderMenu.Items.Add(classification);
         _gridView.Click += async (_, _) => { SetView(false); await RunAsync(_store.SaveAsync); };
         _listView.Click += async (_, _) => { SetView(true); await RunAsync(_store.SaveAsync); };
-        _filterRow.Children.Add(_viewControls); Grid.SetColumn(_viewControls, 1);
+        _compactView.Click += async (_, _) => { SetView(true, true); await RunAsync(_store.SaveAsync); };
+        _filterRow.Children.Add(_viewControls); Grid.SetColumnSpan(_viewControls, 2);
         Grid.SetRow(_filterRow, 1); _canvas.Children.Add(_filterRow);
         var documentArea = new Grid(); Grid.SetRow(documentArea, 2); _canvas.Children.Add(documentArea);
         _files.HorizontalContentAlignment = HorizontalAlignment.Stretch;
@@ -189,21 +226,38 @@ internal sealed partial class LibraryWindow
             _page = _pageCount = 0; _preview.Source = null; _description.Text = ""; _description.Visibility = Visibility.Collapsed;
             UpdateSelection(); await LoadPageAsync();
         });
-        _files.ItemClick += async (_, args) =>
-        { if (args.ClickedItem is LibraryEntry { IsFolder: true } folder) await RunAsync(() => NavigateAsync(folder.Path)); };
-        _files.DoubleTapped += async (_, args) =>
+        _files.AddHandler(UIElement.TappedEvent, new TappedEventHandler(async (_, args) =>
         {
-            if (Mode == LibraryMode.Save || EntryFrom(args.OriginalSource as DependencyObject) is not { IsFolder: false } entry) return;
-            _files.SelectedItem = entry; await RunAsync(CommitAsync);
+            if (args.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Mouse) return;
+            if (EntryFrom(args.OriginalSource as DependencyObject) is not { } entry) return;
+            args.Handled = true;
+            await RunAsync(() => ActivateEntryAsync(entry));
+        }), true);
+        _files.AddHandler(UIElement.DoubleTappedEvent, new DoubleTappedEventHandler(async (_, args) =>
+        {
+            if (args.PointerDeviceType != Microsoft.UI.Input.PointerDeviceType.Mouse ||
+                EntryFrom(args.OriginalSource as DependencyObject) is not { } entry) return;
+            args.Handled = true;
+            await RunAsync(() => ActivateEntryAsync(entry));
+        }), true);
+        _files.KeyDown += async (_, args) =>
+        {
+            if (args.Key != Windows.System.VirtualKey.Enter || _files.SelectedItem is not LibraryEntry entry) return;
+            args.Handled = true; await RunAsync(() => ActivateEntryAsync(entry));
+        };
+        documentArea.ContextRequested += (_, args) =>
+        {
+            if (args.Handled || _category != CategoryFolder) return;
+            folderMenu.ShowAt(documentArea); args.Handled = true;
         };
         documentArea.Children.Add(_files); documentArea.Children.Add(_empty);
         _empty.Children.Add(Icon("\uF379", 44));
-        _empty.Children.Add(new TextBlock { Text = "此处没有匹配的文稿", FontSize = 18, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+        _empty.Children.Add(new TextBlock { Text = Loc.T("modules.library.layout.emptyTitle"), FontSize = 18, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
             TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center });
-        var emptyHint = Label("可切换文件夹、调整搜索条件，或浏览本地文件。"); emptyHint.TextAlignment = TextAlignment.Center; _empty.Children.Add(emptyHint);
+        var emptyHint = Label(Loc.T("modules.library.layout.emptyHint")); emptyHint.TextAlignment = TextAlignment.Center; _empty.Children.Add(emptyHint);
         _clearFilters.HorizontalAlignment = HorizontalAlignment.Center;
         _clearFilters.Click += async (_, _) => { _search.Text = ""; await RunAsync(RefreshAsync); }; _empty.Children.Add(_clearFilters);
-        _empty.Children.Add(TextButton("浏览本地文件…", "\uF433", SystemPickerAsync));
+        _empty.Children.Add(TextButton(Loc.T("modules.library.layout.browseLocal"), "\uF433", SystemPickerAsync));
         var footer = new Grid { ColumnSpacing = 8 }; footer.ColumnDefinitions.Add(new()); footer.ColumnDefinitions.Add(new() { Width = GridLength.Auto }); footer.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         footer.Children.Add(_status); _surfaces.Add((_status, "IcTextSecondaryBrush"));
         Grid.SetColumn(_busy, 1); footer.Children.Add(_busy);
@@ -219,20 +273,33 @@ internal sealed partial class LibraryWindow
             Grid.SetColumn(_action, 2); _saveRow.Children.Add(_action); _action.VerticalAlignment = VerticalAlignment.Bottom;
             Grid.SetRow(_saveRow, 4); _canvas.Children.Add(_saveRow);
         }
-        AutomationProperties.SetName(_files, "文稿与文件夹"); AutomationProperties.SetName(_search, "搜索文稿");
-        AutomationProperties.SetName(_empty, "文稿空状态"); AutomationProperties.SetName(_path, "文件夹面包屑");
+        AutomationProperties.SetName(_files, Loc.T("modules.library.layout.boardsAndFolders")); AutomationProperties.SetName(_search, Loc.T("modules.library.layout.searchBoards"));
+        AutomationProperties.SetName(_empty, Loc.T("modules.library.layout.emptyAccessibility")); AutomationProperties.SetName(_path, Loc.T("modules.library.layout.breadcrumb"));
     }
 
-    private void SetView(bool list)
+    private Task ActivateEntryAsync(LibraryEntry entry)
     {
-        _listMode = list; _store.State.ListView = list;
-        _gridView.IsSelected = !list; _listView.IsSelected = list;
+        if (entry.IsFolder) return NavigateAsync(entry.Path);
+        _files.SelectedItem = entry;
+        if (Mode == LibraryMode.Save) { _name.Text = entry.Name; return Task.CompletedTask; }
+        return CommitAsync();
+    }
+
+    private void SetView(bool list, bool compact = false)
+    {
+        _listMode = list; _compactMode = list && compact;
+        _store.State.ListView = list; _store.State.CompactView = _compactMode;
+        _gridView.IsSelected = !list; _listView.IsSelected = list && !_compactMode; _compactView.IsSelected = _compactMode;
+        foreach (var load in _thumbnailLoads.Values) load.Cancel();
+        _thumbnailLoads.Clear();
+        foreach (var entry in _containers.Values) entry.Preview = null;
+        _containers.Clear();
         _files.ItemsPanel = (ItemsPanelTemplate)XamlReader.Load(list ? """
             <ItemsPanelTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"><ItemsStackPanel/></ItemsPanelTemplate>
             """ : """
             <ItemsPanelTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"><ItemsWrapGrid Orientation="Horizontal" ItemWidth="220" ItemHeight="208"/></ItemsPanelTemplate>
             """);
-        _files.ItemTemplate = (DataTemplate)XamlReader.Load(list ? ListTemplate : GridTemplate);
+        _files.ItemTemplate = (DataTemplate)XamlReader.Load(_compactMode ? CompactTemplate : list ? ListTemplate : GridTemplate);
         UpdateFileLayout();
     }
 
@@ -249,7 +316,7 @@ internal sealed partial class LibraryWindow
         _navigation.OpenPaneLength = _root.ActualWidth < 1100 ? 192 : 216;
         bool showDetails = _root.ActualWidth >= 880;
         if (showDetails && _inspectorInFlyout) _inspectorFlyout.Hide();
-        _content.ColumnDefinitions[1].Width = showDetails ? new GridLength(296) : new GridLength(0);
+        _content.ColumnDefinitions[1].Width = showDetails ? new GridLength(Math.Clamp(_root.ActualWidth * .33, 300, 560)) : new GridLength(0);
         _content.ColumnSpacing = showDetails ? 12 : 0;
         _inspectorCard.Visibility = showDetails ? Visibility.Visible : Visibility.Collapsed;
         _content.Padding = new Thickness(narrow ? 12 : 0, 0, 12, 12);
@@ -261,10 +328,10 @@ internal sealed partial class LibraryWindow
     private void UpdateFileLayout()
     {
         double width = Math.Max(0, _canvas.ActualWidth - _canvas.Padding.Left - _canvas.Padding.Right);
-        bool stacked = width < 540;
-        Grid.SetRow(_viewControls, stacked ? 1 : 0); Grid.SetColumn(_viewControls, stacked ? 0 : 1);
-        Grid.SetColumnSpan(_search, stacked ? 2 : 1); Grid.SetColumnSpan(_viewControls, stacked ? 2 : 1);
-        _viewControls.HorizontalAlignment = HorizontalAlignment.Right;
+        _sort.Width = width < 320 ? 92 : 124;
+        _viewControls.HorizontalAlignment = HorizontalAlignment.Left;
+        _viewControls.Spacing = width < 320 ? 0 : 4;
+        _compactView.Visibility = width < 260 ? Visibility.Collapsed : Visibility.Visible;
         if (Mode == LibraryMode.Save)
         {
             bool small = width < 500;
@@ -279,7 +346,7 @@ internal sealed partial class LibraryWindow
             int columns = Math.Max(1, (int)(width / 218));
             double itemWidth = Math.Max(1, (width - 16) / columns);
             if (Math.Abs(grid.ItemWidth - itemWidth) > 1) grid.ItemWidth = itemWidth;
-            double height = (itemWidth - 16) * 9 / 16 + 88;
+            double height = (itemWidth - 16) * 9 / 16 + 64;
             if (Math.Abs(grid.ItemHeight - height) > 1) grid.ItemHeight = height;
         }
     }
@@ -298,15 +365,16 @@ internal sealed partial class LibraryWindow
     }
 
     private sealed record FolderCrumb(string Name, string Path) { public override string ToString() => Name; }
-    private async Task NavigateAsync(string path, string category = "文件夹")
+    private async Task NavigateAsync(string path, string category = null)
     {
-        _category = path is null ? category : "文件夹";
+        if (Mode == LibraryMode.Save && path is null) return;
+        _category = path is null ? category : CategoryFolder;
         if (path is not null) _folder = path;
         _search.Text = ""; await RefreshAsync();
     }
     private void UpdateBreadcrumb()
     {
-        if (_category != "文件夹") { _path.ItemsSource = new[] { new FolderCrumb(_category, null) }; _up.IsEnabled = false; return; }
+        if (_category != CategoryFolder) { _path.ItemsSource = new[] { new FolderCrumb(_category, null) }; _up.IsEnabled = false; return; }
         var parts = new List<FolderCrumb>();
         for (var folder = new DirectoryInfo(_folder); folder is not null; folder = folder.Parent)
             parts.Insert(0, new(folder.Parent is null ? folder.FullName : folder.Name, folder.FullName));
@@ -316,7 +384,7 @@ internal sealed partial class LibraryWindow
     {
         _selectingLocation = true;
         _locations.SelectedItem = _locations.Items.Cast<LibraryLocation>().FirstOrDefault(location => _category == location.Title);
-        _folders.SelectedItem = _category == "文件夹" ? _folders.Items.Cast<LibraryLocation>().FirstOrDefault(location =>
+        _folders.SelectedItem = _category == CategoryFolder ? _folders.Items.Cast<LibraryLocation>().FirstOrDefault(location =>
             _folder.Equals(location.Path, StringComparison.OrdinalIgnoreCase)) : null;
         foreach (var list in new[] { _locations, _folders })
             foreach (var location in list.Items.Cast<LibraryLocation>()) location.Selected = ReferenceEquals(list.SelectedItem, location);
@@ -327,7 +395,7 @@ internal sealed partial class LibraryWindow
     {
         if (_inspectorInFlyout || _closed) return;
         _inspectorInFlyout = true; _inspectorCard.Child = null;
-        _inspector.Width = Math.Min(296, Math.Max(200, _root.ActualWidth - 48));
+        _inspector.Width = Math.Min(560, Math.Max(200, _root.ActualWidth - 48));
         _inspector.Height = Math.Min(680, Math.Max(220, _root.ActualHeight - 64));
         _inspectorFlyout.Content = _inspector; _inspectorFlyout.ShowAt(_detailsButton);
     }
@@ -360,10 +428,22 @@ internal sealed partial class LibraryWindow
           </Grid>
         </DataTemplate>
         """;
+    private const string CompactTemplate = """
+        <DataTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+          <Grid ColumnSpacing="8" MinHeight="36" Padding="4,0">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="24"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <FontIcon Glyph="{Binding Icon}" FontFamily="{StaticResource IcModuleIconFontFamily}" FontSize="18"/>
+            <TextBlock Grid.Column="1" Text="{Binding Name}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+            <ToggleButton x:Name="FavoriteButton" Grid.Column="2" Width="36" Height="36" MinWidth="0" Padding="4" IsChecked="{Binding Favorite, Mode=OneWay}" Visibility="{Binding FileVisibility}" ToolTipService.ToolTip="{Binding FavoriteHint}">
+              <FontIcon Glyph="{Binding FavoriteGlyph}" FontFamily="{StaticResource IcModuleIconFontFamily}" FontSize="14"/>
+            </ToggleButton>
+          </Grid>
+        </DataTemplate>
+        """;
     private const string ListTemplate = """
         <DataTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-          <Grid ColumnSpacing="12" Padding="4" MinHeight="72">
-            <Grid.ColumnDefinitions><ColumnDefinition Width="80"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+          <Grid ColumnSpacing="8" Padding="4" MinHeight="54">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="64"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
             <Border Height="45" CornerRadius="6" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
               <Grid><FontIcon Glyph="{Binding Icon}" FontFamily="{StaticResource IcModuleIconFontFamily}" FontSize="24"/><Image Source="{Binding Preview}" Stretch="Uniform"/></Grid>
             </Border>

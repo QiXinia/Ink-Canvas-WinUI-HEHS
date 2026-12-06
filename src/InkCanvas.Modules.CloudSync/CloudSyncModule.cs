@@ -1,3 +1,4 @@
+using InkCanvas.Core.Localization;
 using InkCanvas.Extensibility;
 using InkCanvas.Host.Contracts;
 
@@ -13,11 +14,11 @@ public sealed class CloudSyncModule : IApplicationModule
         context.Export<ICloudSyncService>(_service);
         _service.RegisterAssistant(context);
         context.RegisterCleanup(context.GetService<IModuleSettingsRegistry>().Register(new(
-            "inkcanvas.cloud-sync.settings", "云同步", "\uE3C4", "云端 自动保存 备份 账号 登录 配置 同步 学校 部署",
+            "inkcanvas.cloud-sync.settings", Loc.T("modules.other.cloudSync.module.name"), "\uE3C4", Loc.T("modules.other.cloudSync.settings.keywords"),
             builder =>
             {
-                builder.AddSection("账号与云端备份");
-                builder.AddView("云同步账号与文件", _service.CreateSettingsView, "HTTPS 服务 邀请 登录 注销 白板 配置 冲突");
+                builder.AddSection(Loc.T("modules.other.cloudSync.settings.sectionAccount"));
+                builder.AddView(Loc.T("modules.other.cloudSync.settings.view.title"), _service.CreateSettingsView, Loc.T("modules.other.cloudSync.settings.view.aliases"));
             })).Dispose);
     }
     public void Stop() { _service?.Dispose(); _service = null; }

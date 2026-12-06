@@ -1,4 +1,5 @@
 using InkCanvas.Controls.Controls;
+using InkCanvas.Core.Localization;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -13,42 +14,56 @@ public sealed partial class AssistantWindow
 {
     private void BuildLayout()
     {
-        _root.RowDefinitions.Add(new() { Height = GridLength.Auto });
-        _root.RowDefinitions.Add(new() { Height = new GridLength(1, GridUnitType.Star) });
-        _root.RowDefinitions.Add(new() { Height = GridLength.Auto });
+        _root.ColumnDefinitions.Add(_historyColumn);
+        _root.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
+        Grid.SetColumn(_chatPane, 1);
+        _root.Children.Add(_chatPane);
+        _chatPane.RowDefinitions.Add(new() { Height = GridLength.Auto });
+        _chatPane.RowDefinitions.Add(new() { Height = new GridLength(1, GridUnitType.Star) });
+        _chatPane.RowDefinitions.Add(new() { Height = GridLength.Auto });
         var header = new Grid { ColumnSpacing = 4 };
         header.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
         header.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
-        header.Children.Add(_chats); AutomationProperties.SetName(_chats, "对话历史");
+        header.Children.Add(_chats); AutomationProperties.SetName(_chats, Loc.T("modules.ai.layout.conversationHistory"));
+        var wideHeader = new Grid { ColumnSpacing = 8, Visibility = Visibility.Collapsed };
+        wideHeader.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        wideHeader.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
+        wideHeader.Children.Add(_historyToggle);
+        Grid.SetColumn(_chatTitle, 1);
+        wideHeader.Children.Add(_chatTitle);
+        _wideChatHeader = wideHeader;
+        header.Children.Add(wideHeader);
+        _historyToggle.Click += (_, _) => { _historyHidden = !_historyHidden; UpdateHistoryPane(); };
         _chats.SelectionChanged += (_, _) =>
         {
-            if (_binding || _chats.SelectedItem is not AssistantChat chat || ReferenceEquals(chat, _chat)) return;
-            ConversationChanging?.Invoke(); BindChat(chat); Changed?.Invoke();
+            if (_chats.SelectedItem is AssistantChat chat) SelectChat(chat);
         };
         var actions = new StackPanel { Orientation = Orientation.Horizontal };
-        var create = IconButton("新建对话", Symbol.Add);
-        create.Click += (_, _) => { ConversationChanging?.Invoke(); BindChat(_workspace.CreateChat()); Changed?.Invoke(); _input.Focus(FocusState.Programmatic); };
-        var more = IconButton("对话管理", Symbol.More);
+        _compactCreate.Click += (_, _) => CreateChat();
+        var more = IconButton(Loc.T("modules.ai.layout.conversationManagement"), Symbol.More);
         var menu = new MenuFlyout();
-        var rename = new MenuFlyoutItem { Text = "重命名对话" };
+        var rename = new MenuFlyoutItem { Text = Loc.T("modules.ai.layout.renameTitle") };
         rename.Click += async (_, _) =>
         {
             var chat = _chat;
             var name = new TextBox { Text = chat.Title, MaxLength = 80 };
-            var dialog = new ContentDialog { XamlRoot = _root.XamlRoot, Title = "重命名对话", Content = name,
-                PrimaryButtonText = "保存", CloseButtonText = "取消", DefaultButton = ContentDialogButton.Primary };
+            var dialog = new ContentDialog { XamlRoot = _root.XamlRoot, Title = Loc.T("modules.ai.layout.renameTitle"), Content = name,
+                PrimaryButtonText = Loc.T("modules.ai.layout.save"), CloseButtonText = Loc.T("modules.ai.layout.cancel"), DefaultButton = ContentDialogButton.Primary };
             if (await dialog.ShowAsync() != ContentDialogResult.Primary || string.IsNullOrWhiteSpace(name.Text)) return;
             chat.Title = name.Text.Trim(); chat.UpdatedAt = DateTimeOffset.Now; RefreshChat(chat); Changed?.Invoke();
         };
-        var delete = new MenuFlyoutItem { Text = "删除对话" };
+        var delete = new MenuFlyoutItem { Text = Loc.T("modules.ai.layout.deleteTitle") };
         delete.Click += async (_, _) =>
         {
             var chat = _chat;
-            var dialog = new ContentDialog { XamlRoot = _root.XamlRoot, Title = "删除对话", Content = "删除「" + chat.Title + "」及其附件记录？",
-                PrimaryButtonText = "删除", CloseButtonText = "取消", DefaultButton = ContentDialogButton.Close };
-            if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
-            ConversationChanging?.Invoke(); _workspace.Chats.Remove(chat);
-            BindChat(_workspace.Chats.LastOrDefault() ?? _workspace.CreateChat()); Changed?.Invoke();
+            var workspace = _workspace;
+            var dialog = new ContentDialog { XamlRoot = _root.XamlRoot, Title = Loc.T("modules.ai.layout.deleteTitle"), Content = Loc.T("modules.ai.layout.deleteMessage", chat.Title),
+                PrimaryButtonText = Loc.T("modules.ai.layout.delete"), CloseButtonText = Loc.T("modules.ai.layout.cancel"), DefaultButton = ContentDialogButton.Close };
+            if (await dialog.ShowAsync() != ContentDialogResult.Primary || !ReferenceEquals(workspace, _workspace)) return;
+            ConversationChanging?.Invoke();
+            if (!ReferenceEquals(workspace, _workspace)) return;
+            workspace.Chats.Remove(chat);
+            BindChat(workspace.Chats.LastOrDefault() ?? workspace.CreateChat()); Changed?.Invoke();
         };
         menu.Items.Add(rename); menu.Items.Add(delete); menu.Items.Add(new MenuFlyoutSeparator());
         MenuFlyoutItem Menu(string text, Action action)
@@ -58,31 +73,31 @@ public sealed partial class AssistantWindow
             menu.Items.Add(item);
             return item;
         }
-        Menu("停靠左侧", () => DockPanel(false)); Menu("停靠右侧", () => DockPanel(true)); Menu("收起侧栏", CollapseToEdge);
-        var fullScreenItem = Menu("全屏 (F11)", ToggleFullScreen);
-        menu.Opening += (_, _) => fullScreenItem.Text = IsFullScreen ? "退出全屏 (F11)" : "全屏 (F11)";
+        Menu(Loc.T("modules.ai.layout.dockLeft"), () => DockPanel(false)); Menu(Loc.T("modules.ai.layout.dockRight"), () => DockPanel(true)); Menu(Loc.T("modules.ai.layout.collapseToEdge"), CollapseToEdge);
+        var fullScreenItem = Menu(Loc.T("modules.ai.layout.fullScreen"), ToggleFullScreen);
+        menu.Opening += (_, _) => fullScreenItem.Text = IsFullScreen ? Loc.T("modules.ai.layout.exitFullScreen") : Loc.T("modules.ai.layout.fullScreen");
         more.Flyout = menu;
-        _pinButton = IconButton("取消窗口置顶", Symbol.Pin); _pinButton.Click += (_, _) => TogglePin();
-        _exitFullScreen = IconButton("退出全屏 (Esc)", Symbol.BackToWindow);
+        _pinButton = IconButton(Loc.T("modules.ai.layout.unpin"), Symbol.Pin); _pinButton.Click += (_, _) => TogglePin();
+        _exitFullScreen = IconButton(Loc.T("modules.ai.layout.exitFullScreenEsc"), Symbol.BackToWindow);
         _exitFullScreen.Visibility = Visibility.Collapsed;
         _exitFullScreen.Click += (_, _) => ExitFullScreen();
-        actions.Children.Add(create); actions.Children.Add(_pinButton); actions.Children.Add(more); actions.Children.Add(_exitFullScreen);
-        Grid.SetColumn(actions, 1); header.Children.Add(actions); _root.Children.Add(header);
+        actions.Children.Add(_compactCreate); actions.Children.Add(_pinButton); actions.Children.Add(more); actions.Children.Add(_exitFullScreen);
+        Grid.SetColumn(actions, 1); header.Children.Add(actions); _chatPane.Children.Add(header);
         var body = new Grid(); body.Children.Add(_conversation); body.Children.Add(_empty);
-        AutomationProperties.SetName(_conversation, "助手对话"); Grid.SetRow(body, 1); _root.Children.Add(body);
+        AutomationProperties.SetName(_conversation, Loc.T("modules.ai.layout.conversation")); Grid.SetRow(body, 1); _chatPane.Children.Add(body);
         var composer = new StackPanel { Spacing = 8 }; composer.Children.Add(_error);
         composer.Children.Add(new ScrollViewer { Content = _attachments, MaxHeight = 120, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
         var input = new StackPanel { Spacing = 4 }; input.Children.Add(_input);
         var row = new Grid(); row.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) }); row.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         var buttons = new StackPanel { Orientation = Orientation.Horizontal };
-        var add = IconButton("添加图片或文件", Symbol.Attach); add.Click += async (_, _) => await PickAttachmentsAsync();
-        var capture = IconButton("引用当前工作区", Symbol.Link); capture.Click += (_, _) => CaptureRequested?.Invoke();
+        var add = IconButton(Loc.T("modules.ai.layout.addImageOrFile"), Symbol.Attach); add.Click += async (_, _) => await PickAttachmentsAsync();
+        var capture = IconButton(Loc.T("modules.ai.layout.referenceWorkspace"), Symbol.Link); capture.Click += (_, _) => CaptureRequested?.Invoke();
         _attachmentButtons.Add(add); _attachmentButtons.Add(capture);
-        var reason = IconButton("思考设置", Symbol.Emoji2);
+        var reason = IconButton(Loc.T("modules.ai.layout.thinkingSettings"), Symbol.Emoji2);
         reason.Content = new FontIcon { Glyph = Glyphs.Hint, FontFamily = IconFontStyle.Font, FontSize = 20 };
         var settings = new StackPanel { Spacing = 12, Width = 200 }; settings.Children.Add(_thinking);
-        foreach (string label in new[] { "低", "高", "最高" }) _effort.Items.Add(label);
+        foreach (string label in new[] { Loc.T("modules.ai.layout.effortLow"), Loc.T("modules.ai.layout.effortHigh"), Loc.T("modules.ai.layout.effortMax") }) _effort.Items.Add(label);
         settings.Children.Add(_effort); reason.Flyout = new Flyout { Content = settings };
         _thinking.Toggled += (_, _) =>
         {
@@ -104,8 +119,8 @@ public sealed partial class AssistantWindow
                     Style="{StaticResource IcModuleCardStyle}" Padding="8" CornerRadius="12" />
             """);
         border.Child = input;
-        composer.Children.Add(border); composer.Children.Add(_modelPicker); Grid.SetRow(composer, 2); _root.Children.Add(composer);
-        AutomationProperties.SetName(_input, "消息内容");
+        composer.Children.Add(border); composer.Children.Add(_modelPicker); Grid.SetRow(composer, 2); _chatPane.Children.Add(composer);
+        AutomationProperties.SetName(_input, Loc.T("modules.ai.layout.messageContent"));
         _input.TextChanged += (_, _) => { if (_binding || _chat is null) return; _chat.Draft = _input.Text; Changed?.Invoke(); };
         _input.TextCompositionStarted += (_, _) => _composing = true;
         _input.TextCompositionEnded += (_, _) => DispatcherQueue.TryEnqueue(() => _composing = false);
@@ -126,6 +141,7 @@ public sealed partial class AssistantWindow
         };
         _root.KeyboardAccelerators.Add(fullScreen);
         _root.KeyboardAccelerators.Add(escape);
+        _root.SizeChanged += (_, args) => UpdateResponsiveLayout(args.NewSize.Width);
     }
 
     internal static TouchIconButton IconButton(string name, Symbol symbol)

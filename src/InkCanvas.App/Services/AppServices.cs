@@ -25,7 +25,9 @@ public sealed class AppServices : IDisposable
     private readonly Func<IPolygonExtension> _getPolygonExtension;
     private readonly Func<IInlineShapeProvider> _getInlineShapeProvider;
 
-    public AppServices(string settingsDirectory = null)
+    public AppServices(string settingsDirectory = null) : this(settingsDirectory, extensionUpdate: null) { }
+
+    internal AppServices(string settingsDirectory, UpdateService extensionUpdate)
     {
         Store = new SettingsStore(settingsDirectory);
         Modules = new ModuleRuntime(Store.Directory);
@@ -99,16 +101,17 @@ public sealed class AppServices : IDisposable
             string.Equals(locale.Tag, languageTag, StringComparison.OrdinalIgnoreCase))?.Rtl == true;
         Localization = new LocalizationService(languageTag, languageStrings, rightToLeft);
         Loc.Initialize(Localization);
+        ScreenTrackingStatus = Loc.T("app.screenTracking.disabled");
         // 图标风格（Fluent Filled/Regular，与鸿蒙端同一 MIT 字体集）注入字体族解析。
         Controls.Controls.IconFontStyle.BindStyleSource(() => Settings.Appearance.IsIconRegularStyle);
         UpdateCache = new UpdateCache(settingsDirectory is null ? null : Path.Combine(settingsDirectory, "UpdateCache"));
         ExtensionInstalls = new ExtensionInstallStore(Store.Directory);
-        ExtensionInstalls.ApplyPending();
+        ExtensionInstalls.ApplyPending(UpdateService.CurrentApplicationVersion);
         ExtensionStore = new ExtensionPreferencesStore(Store.Directory);
         ExtensionPreferences = ExtensionStore.Load();
         Plugins = new PluginManager(Path.Combine(AppContext.BaseDirectory, "PluginHost", "InkCanvas.PluginHost.exe"), Path.Combine(Store.Directory, "PluginData"));
         Plugins.DiscoverManaged(Path.Combine(AppContext.BaseDirectory, "Plugins"), Path.Combine(Store.Directory, "Plugins"));
-        ExtensionUpdates = new ExtensionUpdateCoordinator(this);
+        ExtensionUpdates = new ExtensionUpdateCoordinator(this, extensionUpdate);
         Board = new BoardService();
         Archives = new BoardArchiveService(Board, () => Settings.Archive, Store.Directory);
         ScreenImages = new BoardService(OverlayInk);
@@ -267,29 +270,31 @@ public sealed class AppServices : IDisposable
         if (documentAi is not null) Modules.AddService(documentAi);
         if (library is not null) Modules.AddService(library);
         if (stylus is not null) Modules.AddService(stylus);
-        if (stylus is not null) Modules.RegisterPackage("inkcanvas.stylus", "手写笔与数位板", ExtensionInstalls.ModuleManifest(AppContext.BaseDirectory, "inkcanvas.stylus"));
-        if (library is not null) Modules.RegisterPackage("inkcanvas.library", "文稿库", ExtensionInstalls.ModuleManifest(AppContext.BaseDirectory, "inkcanvas.library"));
-        Modules.RegisterPackage("inkcanvas.screen-tracking", "屏幕内容跟随", ExtensionInstalls.ModuleManifest(AppContext.BaseDirectory, "inkcanvas.screen-tracking"));
-        if (documents is not null) Modules.RegisterPackage("inkcanvas.pdf", "PDF 阅读与批注", ExtensionInstalls.ModuleManifest(AppContext.BaseDirectory, "inkcanvas.pdf"));
-        if (documents is not null) Modules.RegisterPackage("inkcanvas.infinite-board", "无边画布", ExtensionInstalls.ModuleManifest(AppContext.BaseDirectory, "inkcanvas.infinite-board"));
-        if (documents is not null && canvasTools is not null) Modules.RegisterPackage("inkcanvas.visualizer", "视频展台",
+        if (stylus is not null) Modules.RegisterPackage("inkcanvas.stylus", Loc.T("app.module.stylus"), ExtensionInstalls.ModuleManifest(AppContext.BaseDirectory, "inkcanvas.stylus"));
+        if (library is not null) Modules.RegisterPackage("inkcanvas.library", Loc.T("app.module.library"), ExtensionInstalls.ModuleManifest(AppContext.BaseDirectory, "inkcanvas.library"));
+        Modules.RegisterPackage("inkcanvas.screen-tracking", Loc.T("app.module.screenTracking"), ExtensionInstalls.ModuleManifest(AppContext.BaseDirectory, "inkcanvas.screen-tracking"));
+        if (documents is not null) Modules.RegisterPackage("inkcanvas.pdf", Loc.T("app.module.pdf"), ExtensionInstalls.ModuleManifest(AppContext.BaseDirectory, "inkcanvas.pdf"));
+        if (documents is not null) Modules.RegisterPackage("inkcanvas.infinite-board", Loc.T("app.module.infiniteBoard"), ExtensionInstalls.ModuleManifest(AppContext.BaseDirectory, "inkcanvas.infinite-board"));
+        if (documents is not null && canvasTools is not null) Modules.RegisterPackage("inkcanvas.visualizer", Loc.T("app.module.visualizer"),
             ExtensionInstalls.ModuleManifest(AppContext.BaseDirectory, "inkcanvas.visualizer"));
-        if (canvasTools is not null) Modules.RegisterPackage("inkcanvas.analytic-geometry", "解析几何", ExtensionInstalls.ModuleManifest(AppContext.BaseDirectory, "inkcanvas.analytic-geometry"));
-        if (canvasTools is not null) Modules.RegisterPackage("inkcanvas.ink-layers", "书写图层", ExtensionInstalls.ModuleManifest(AppContext.BaseDirectory, "inkcanvas.ink-layers"));
-        if (canvasTools is not null) Modules.RegisterPackage("inkcanvas.floating-window-interceptor", "浮窗拦截器",
+        if (canvasTools is not null) Modules.RegisterPackage("inkcanvas.analytic-geometry", Loc.T("app.module.geometry"), ExtensionInstalls.ModuleManifest(AppContext.BaseDirectory, "inkcanvas.analytic-geometry"));
+        if (canvasTools is not null) Modules.RegisterPackage("inkcanvas.ink-layers", Loc.T("app.module.inkLayers"), ExtensionInstalls.ModuleManifest(AppContext.BaseDirectory, "inkcanvas.ink-layers"));
+        if (canvasTools is not null) Modules.RegisterPackage("inkcanvas.floating-window-interceptor", Loc.T("app.module.windowInterceptor"),
             ExtensionInstalls.ModuleManifest(AppContext.BaseDirectory, "inkcanvas.floating-window-interceptor"));
-        if (canvasTools is not null) Modules.RegisterPackage("inkcanvas.tool-profiles", "工具方案",
+        if (canvasTools is not null) Modules.RegisterPackage("inkcanvas.tool-profiles", Loc.T("app.module.toolProfiles"),
             ExtensionInstalls.ModuleManifest(AppContext.BaseDirectory, "inkcanvas.tool-profiles"));
-        if (canvasTools is IInteractionHintsHost) Modules.RegisterPackage("inkcanvas.interaction-hints", "交互提醒",
+        if (canvasTools is IInteractionHintsHost) Modules.RegisterPackage("inkcanvas.interaction-hints", Loc.T("app.module.interactionHints"),
             ExtensionInstalls.ModuleManifest(AppContext.BaseDirectory, "inkcanvas.interaction-hints"));
-        if (canvasTools is not null) Modules.RegisterPackage("inkcanvas.render-hud", "调试浮窗",
+        if (canvasTools is not null) Modules.RegisterPackage("inkcanvas.render-hud", Loc.T("app.module.renderHud"),
             ExtensionInstalls.ModuleManifest(AppContext.BaseDirectory, "inkcanvas.render-hud"));
-        Modules.RegisterPackage("inkcanvas.format-compatibility", "格式兼容",
+        Modules.RegisterPackage("inkcanvas.format-compatibility", Loc.T("app.module.formatCompatibility"),
             ExtensionInstalls.ModuleManifest(AppContext.BaseDirectory, "inkcanvas.format-compatibility"));
-        Modules.RegisterPackage("inkcanvas.shape-expansion", "图形拓展包", ExtensionInstalls.ModuleManifest(AppContext.BaseDirectory, "inkcanvas.shape-expansion"));
-        if (assistant is not null) Modules.RegisterPackage("inkcanvas.ai-assistant", "AI 助手", ExtensionInstalls.ModuleManifest(AppContext.BaseDirectory, "inkcanvas.ai-assistant"));
-        Modules.RegisterPackage("inkcanvas.cloud-sync", "云同步", ExtensionInstalls.ModuleManifest(AppContext.BaseDirectory, "inkcanvas.cloud-sync"));
-        Modules.RegisterPackage("inkcanvas.mcp", "MCP 工具连接", ExtensionInstalls.ModuleManifest(AppContext.BaseDirectory, "inkcanvas.mcp"));
+        Modules.RegisterPackage("inkcanvas.shape-expansion", Loc.T("app.module.shapeExpansion"), ExtensionInstalls.ModuleManifest(AppContext.BaseDirectory, "inkcanvas.shape-expansion"));
+        if (assistant is not null) Modules.RegisterPackage("inkcanvas.ai-assistant", Loc.T("app.module.aiAssistant"), ExtensionInstalls.ModuleManifest(AppContext.BaseDirectory, "inkcanvas.ai-assistant"));
+        Modules.RegisterPackage("inkcanvas.cloud-sync", Loc.T("app.module.cloudSync"), ExtensionInstalls.ModuleManifest(AppContext.BaseDirectory, "inkcanvas.cloud-sync"));
+        Modules.RegisterPackage("inkcanvas.mcp", Loc.T("app.module.mcp"), ExtensionInstalls.ModuleManifest(AppContext.BaseDirectory, "inkcanvas.mcp"));
+        if (documents is not null && canvasTools is not null)
+            Modules.DiscoverPackages(ExtensionInstalls, AppContext.BaseDirectory);
         Modules.Start(ExtensionPreferences.DisabledModules);
         if (Settings.Canvas.ShapeKind is { } savedShape)
             foreach (var controller in AllControllers())
@@ -302,7 +307,7 @@ public sealed class AppServices : IDisposable
     {
         var status = Modules.Status.FirstOrDefault(module => module.Id == "inkcanvas.screen-tracking");
         if (status is not null && status.State != ExtensionState.Running)
-            ScreenTrackingStatus = $"屏幕跟随模块未运行 · {status.State} · {status.Error}";
+            ScreenTrackingStatus = Loc.T("app.screenTracking.notRunning", status.State.ToString(), status.Error);
     }
 
     /// <summary>Ink on the transparent screen overlay.</summary>
@@ -321,7 +326,7 @@ public sealed class AppServices : IDisposable
 
     public LotteryService Lottery { get; }
     public LotteryMemoryStore LotteryMemory { get; }
-    public string ScreenTrackingStatus { get; internal set; } = "未启用屏幕内容跟随";
+    public string ScreenTrackingStatus { get; internal set; }
     public event Action SettingsApplied;
     public event Action ScreenTrackingResetRequested;
     public void ResetScreenTrackingAnchor() => ScreenTrackingResetRequested?.Invoke();

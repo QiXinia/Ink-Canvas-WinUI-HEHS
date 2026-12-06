@@ -1,3 +1,5 @@
+using InkCanvas.Core.Localization;
+
 namespace InkCanvas.AnalyticGeometry.Construction;
 
 internal sealed partial class GeometryEvaluator
@@ -28,7 +30,7 @@ internal sealed partial class GeometryEvaluator
                 if (longest.Distance > 1e-8) paths.Add(new[] { longest.Point, longest.Next });
             }
         }
-        return new() { Kind = GeometryKind.Curve, Paths = paths, Display = "曲面交线 · 网格近似" };
+        return new() { Kind = GeometryKind.Curve, Paths = paths, Display = Loc.T("modules.geometry.coreLabels.surfaceIntersection") };
     }
 
     private static void Cut(GeoTriangle source, GeoTriangle target, List<GeoVector> intersections)

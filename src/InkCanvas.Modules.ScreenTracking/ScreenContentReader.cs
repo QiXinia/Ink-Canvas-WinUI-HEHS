@@ -5,6 +5,7 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using InkCanvas.Core.Ink;
+using InkCanvas.Core.Localization;
 using InkCanvas.Core.ScreenTracking;
 using InkCanvas.Core.Settings;
 using InkCanvas.Platform.Interop;
@@ -91,7 +92,7 @@ public sealed class ScreenContentReader : IDisposable
                 {
                     ReleaseDocument();
                     Volatile.Write(ref _latest, new ScreenViewSnapshot { Application = ApplicationFor(_target),
-                        WindowHandle = _target, Status = "正在等待应用重新提供正文信息" });
+                        WindowHandle = _target, Status = Loc.T("modules.other.screenTracking.status.waitingContent") });
                     Interlocked.Exchange(ref _lastSampleTicks, Stopwatch.GetTimestamp());
                 }
                 _wake.WaitOne(Stopwatch.GetTimestamp() < _fastObservationUntil ? 25 : 100);
@@ -116,7 +117,7 @@ public sealed class ScreenContentReader : IDisposable
         if (!enabled || window == 0 || !NativeMethods.IsWindowVisible(window) || IsIconic(window))
         {
             ResetTarget();
-            return new ScreenViewSnapshot { Status = "当前界面未启用适配，已保留各页面墨迹" };
+            return new ScreenViewSnapshot { Status = Loc.T("modules.other.screenTracking.status.notAdapted") };
         }
         if (_target != window) { ResetTarget(); _target = window; }
         _automation ??= (IUIAutomation)new CUIAutomation8();
@@ -135,7 +136,7 @@ public sealed class ScreenContentReader : IDisposable
             }
             if (_document is null && application == TrackedApplication.PowerPoint) _document = _automation.ElementFromHandle(window);
             if (_document is null) return new ScreenViewSnapshot { Application = application, WindowHandle = window,
-                Status = "未识别到可跟随的正文区域，暂时隐藏该页批注" };
+                Status = Loc.T("modules.other.screenTracking.status.noContent") };
             Rect viewport = Intersection(Bounds(_document), client);
             if (viewport.Width < 80 || viewport.Height < 60) { ReleaseDocument(); return null; }
             string identity = DocumentIdentity(root, _document, application, window);
@@ -160,7 +161,7 @@ public sealed class ScreenContentReader : IDisposable
                 }
                 else if (_hadOfficeView || application == TrackedApplication.PowerPoint)
                     return new ScreenViewSnapshot { Application = application, WindowHandle = window,
-                        Status = "正在等待 Office 重新提供当前页面视图信息" };
+                        Status = Loc.T("modules.other.screenTracking.status.waitingOffice") };
             }
             bool contextChanged = identity != _lastContext;
             if (contextChanged)
@@ -269,8 +270,8 @@ public sealed class ScreenContentReader : IDisposable
                 AlignmentReliable = !_alignmentLost,
                 Anchors = ReadFixedCandidates(viewport), Occlusions = ReadOccludingWindows(window, viewport),
                 StableContentRegions = settings.PreserveUnchangedRegions ? MoveRegions(contentView) : Array.Empty<ScreenRegionAnchor>(),
-                Status = _alignmentLost ? $"{application} · 定位已中断，请重新绑定当前批注位置"
-                    : scrollKnown ? $"{application} · 正文跟随中" : $"{application} · 未取得连续滚动数据，保持最近位置",
+                Status = _alignmentLost ? Loc.T("modules.other.screenTracking.status.alignmentLost", application)
+                    : scrollKnown ? Loc.T("modules.other.screenTracking.status.following", application) : Loc.T("modules.other.screenTracking.status.noScroll", application),
             };
         }
         finally { Release(root); }

@@ -1,4 +1,6 @@
 using InkCanvas.App.Services;
+using InkCanvas.Controls.Lifecycle;
+using InkCanvas.Core.Localization;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 
@@ -7,13 +9,13 @@ namespace InkCanvas.App.Views;
 public sealed class YesOrNoWindow : Window
 {
     public YesOrNoWindow(string text, Action yesAction = null, Action noAction = null, int theme = 0)
-        : this("请确认 — Ink Canvas", text, yesAction, noAction, theme) { }
+        : this(Loc.T("dialogs.confirm.title"), text, yesAction, noAction, theme) { }
 
     private YesOrNoWindow(string title, string text, Action yesAction, Action noAction, int theme)
     {
         Title = title;
-        var yes = MessageDialogLayout.Button("是");
-        var no = MessageDialogLayout.Button("否");
+        var yes = MessageDialogLayout.Button(Loc.T("dialogs.confirm.yes"));
+        var no = MessageDialogLayout.Button(Loc.T("dialogs.confirm.no"));
         yes.Click += (_, _) => { yesAction?.Invoke(); Close(); };
         no.Click += (_, _) => { noAction?.Invoke(); Close(); };
         MessageDialogLayout.Attach(this, text, theme, no, yes);
@@ -37,11 +39,11 @@ public sealed class YesOrNoWindow : Window
             try
             {
                 int theme = (owner?.Content as FrameworkElement)?.ActualTheme == ElementTheme.Dark ? 2 : 1;
-                var window = new YesOrNoWindow(string.IsNullOrWhiteSpace(title) ? "请确认 — Ink Canvas" : title,
+                var window = new YesOrNoWindow(string.IsNullOrWhiteSpace(title) ? Loc.T("dialogs.confirm.title") : title,
                     text, () => completion.TrySetResult(true), null, theme);
                 window.Closed += (_, _) => completion.TrySetResult(false);
-                window.Activate();
                 if (owner?.AppWindow.IsVisible == true) WindowChrome.CenterOnOwner(window, owner);
+                WindowActivation.Show(window);
                 WindowChrome.EnsureAbove(window);
             }
             catch (Exception error) { completion.TrySetException(error); }

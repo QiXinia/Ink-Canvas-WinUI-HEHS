@@ -1,6 +1,7 @@
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using InkCanvas.Core.Ink;
+using InkCanvas.Core.Localization;
 using InkCanvas.Extensibility;
 using InkCanvas.Host.Contracts;
 
@@ -13,15 +14,15 @@ internal sealed partial class PdfWorkspaceService
     internal void RegisterAssistant(IModuleContext context)
     {
         const string owner = "inkcanvas.pdf";
-        AssistantPlugin.Context(context, owner, _ => Task.FromResult(_window?.AssistantState() ?? "PDF 阅读器未打开。"));
+        AssistantPlugin.Context(context, owner, _ => Task.FromResult(_window?.AssistantState() ?? Loc.T("modules.pdf.assistant.readerNotOpen")));
         AssistantPlugin.Tool(context, new("open_pdf", "用 PDF 插件打开本地 PDF，省略 path 时由老师选择文件。", """
             {"type":"object","properties":{"path":{"type":"string"}},"additionalProperties":false}
             """) { Owner = owner, ChangesTarget = true }, async (args, token) =>
         {
             token.ThrowIfCancellationRequested();
-            if (_busy) throw new InvalidOperationException("PDF 正在处理其他操作。");
+            if (_busy) throw new InvalidOperationException(Loc.T("modules.pdf.assistant.busy"));
             bool opened = await OpenCoreAsync(args.TryGetProperty("path", out var path) ? path.GetString() : null, token, reportFailure: false);
-            return opened && _window is { } window ? new(window.AssistantState()) : new("PDF 打开已取消。") { IsError = true };
+            return opened && _window is { } window ? new(window.AssistantState()) : new(Loc.T("modules.pdf.assistant.openCancelled")) { IsError = true };
         });
         AssistantPlugin.Tool(context, new("pdf_read", "读取当前 PDF 的状态、指定页文字或搜索结果。page 从 1 开始，currentPageText 读取当前页文字，query 为全文搜索词。扫描页可用 pdf_capture 获取图像。", """
             {"type":"object","properties":{"page":{"type":"integer","minimum":1},"query":{"type":"string"},"currentPageText":{"type":"boolean"}},"additionalProperties":false}
@@ -35,7 +36,7 @@ internal sealed partial class PdfWorkspaceService
                 int index = window.PageIndex;
                 string text = await window.AssistantReadPageAsync(index, token);
                 return new(JsonSerializer.Serialize(new { page = index + 1, text,
-                    note = string.IsNullOrWhiteSpace(text) ? "此页没有可提取的文字。若任务需要识别扫描件或图形，可用 pdf_capture。" : null }, AssistantJson));
+                    note = string.IsNullOrWhiteSpace(text) ? Loc.T("modules.pdf.assistant.noText") : null }, AssistantJson));
             }
             return new(window.AssistantState());
         });
@@ -52,17 +53,17 @@ internal sealed partial class PdfWorkspaceService
             """) { Owner = owner, ReadOnly = true, RequiresImageInput = true }, async (args, token) =>
         {
             var window = RequireWindow(); int index = args.TryGetProperty("page", out var page) ? page.GetInt32() - 1 : window.PageIndex;
-            return new("PDF 第 " + (index + 1) + " 页。", await window.AssistantCaptureAsync(index, token));
+            return new(Loc.T("modules.pdf.assistant.pageSummary", index + 1), await window.AssistantCaptureAsync(index, token));
         });
         AssistantPlugin.Tool(context, new("pdf_save", "将当前 PDF 的墨迹批注保存到当前文件，结果反映实际保存状态。", AssistantPlugin.EmptyParameters)
             { Owner = owner }, async (_, token) =>
         {
             token.ThrowIfCancellationRequested(); bool saved = await RequireWindow().SaveAsync();
-            return new(saved ? "PDF 已保存。" : "PDF 保存未完成。") { IsError = !saved };
+            return new(saved ? Loc.T("modules.pdf.assistant.saved") : Loc.T("modules.pdf.assistant.saveIncomplete")) { IsError = !saved };
         });
     }
 
-    private PdfWindow RequireWindow() => !_disposed && _window is not null ? _window : throw new InvalidOperationException("请先打开 PDF 文件。");
+    private PdfWindow RequireWindow() => !_disposed && _window is not null ? _window : throw new InvalidOperationException(Loc.T("modules.pdf.assistant.openFirst"));
 }
 
 public sealed partial class PdfWindow
@@ -75,11 +76,11 @@ public sealed partial class PdfWindow
             .Where(hit => hit.page > 0).OrderBy(hit => hit.page).Take(80));
     internal void AssistantGoToPage(int index)
     {
-        if (Controller.HasActiveInteraction) throw new InvalidOperationException("请结束当前书写后再翻页。");
+        if (Controller.HasActiveInteraction) throw new InvalidOperationException(Loc.T("modules.pdf.assistant.finishWriting"));
         OpenSourcePage(SourcePage(index));
     }
     private int SourcePage(int position) => !_closed && (uint)position < (uint)_layout.Count
-        ? _layout.PageAt(position) : throw new ArgumentOutOfRangeException(nameof(position), "PDF 页码不存在。");
+        ? _layout.PageAt(position) : throw new ArgumentOutOfRangeException(nameof(position), Loc.T("modules.pdf.assistant.pageNotFound"));
 
     internal async Task<byte[]> AssistantCaptureAsync(int index, CancellationToken token)
     {

@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.Security.Cryptography;
 using InkCanvas.Core.AiAssistant;
+using InkCanvas.Core.Localization;
 using InkCanvas.Core.Settings;
 using InkCanvas.Host.Contracts;
 using InkCanvas.Platform.Ai;
@@ -11,7 +12,10 @@ using InkCanvas.Modules.AiAssistant.Providers;
 
 namespace InkCanvas.Modules.AiAssistant;
 
-public sealed record DocumentCaption(string Title, string Description);
+public sealed record DocumentCaption(string Title, string Description)
+{
+    public string Subject { get; init; }
+}
 
 public sealed class DocumentNamingClient
 {
@@ -25,27 +29,31 @@ public sealed class DocumentNamingClient
     {
         string endpoint = string.IsNullOrWhiteSpace(settings.Endpoint) ? AiConfig.ReadFromEnvironment().Endpoint : settings.Endpoint.Trim();
         if (!Uri.TryCreate(endpoint, UriKind.Absolute, out var uri) || uri.Scheme is not ("https" or "http"))
-            throw new InvalidOperationException("请先在 AI 存档设置中配置支持多图的模型服务地址。");
+            throw new InvalidOperationException(Loc.T("modules.ai.archive.configureEndpointFirst"));
     }
 
-    public async Task<DocumentCaption> DescribeAsync(IReadOnlyList<AiDocumentImage> images, string previousSummary, AiDocumentSettings settings, CancellationToken token)
+    public Task<DocumentCaption> DescribeAsync(IReadOnlyList<AiDocumentImage> images, string previousSummary, AiDocumentSettings settings, CancellationToken token)
+        => DescribeAsync(images, previousSummary, settings, token, null);
+
+    public async Task<DocumentCaption> DescribeAsync(IReadOnlyList<AiDocumentImage> images, string previousSummary, AiDocumentSettings settings, CancellationToken token, string level)
     {
+        string instructions = Instructions + (level is null ? "" : $"\n学段：{level}。JSON 中增加 subject 字段，从以下学科中选择一个，不确定则返回空字符串：{string.Join("、", InkCanvas.Features.Board.AcademicSubjects.For(level))}。");
         if (string.IsNullOrWhiteSpace(settings.Endpoint) && _connections?.Active is { } connection)
         {
-            if (!connection.SendImages) throw new InvalidOperationException("存档命名需要在 AI 助手连接中启用截图输入，并选择支持图片的模型。");
+            if (!connection.SendImages) throw new InvalidOperationException(Loc.T("modules.ai.archive.requiresImageInput"));
             var encoded = new List<string>();
             foreach (var image in images) encoded.Add(Convert.ToBase64String(await File.ReadAllBytesAsync(image.Path, token)));
             using var client = new AiProviderClient();
             string caption = await client.CompleteAsync(connection with { Search = false }, _connections.Key(connection.Id),
-                new(Instructions, "分析这些文稿图片。\n" + previousSummary, Array.Empty<AssistantMessage>(), encoded), token);
+                new(instructions, "分析这些文稿图片。\n" + previousSummary, Array.Empty<AssistantMessage>(), encoded), token);
             return Parse(caption);
         }
         var environment = AiConfig.ReadFromEnvironment();
         string endpoint = string.IsNullOrWhiteSpace(settings.Endpoint) ? environment.Endpoint : settings.Endpoint.Trim();
         string model = string.IsNullOrWhiteSpace(settings.Model) ? environment.Model : settings.Model.Trim();
         if (!Uri.TryCreate(endpoint, UriKind.Absolute, out var uri) || uri.Scheme is not ("https" or "http"))
-            throw new InvalidOperationException("请先在 AI 存档设置中配置支持多图的模型服务地址。");
-        string question = Instructions + (string.IsNullOrEmpty(previousSummary) ? "" : "\n前面批次的内容摘要如下，请结合本批图片更新整体命名和描述。\n" + previousSummary);
+            throw new InvalidOperationException(Loc.T("modules.ai.archive.configureEndpointFirst"));
+        string question = instructions + (string.IsNullOrEmpty(previousSummary) ? "" : "\n前面批次的内容摘要如下，请结合本批图片更新整体命名和描述。\n" + previousSummary);
         bool assistantProtocol = settings.AssistantProtocol || string.IsNullOrWhiteSpace(settings.Endpoint) && !string.IsNullOrWhiteSpace(environment.Endpoint);
         if (assistantProtocol)
         {
@@ -62,7 +70,7 @@ public sealed class DocumentNamingClient
             var complete = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
             var response = new StringBuilder();
             var handle = client.Start(new AssistantRequest { Purpose = "archive-caption", Question = question, Images = regions, Mode = AssistantMode.Chat },
-                item => { if (item.Kind == AssistantEventKind.Token) lock (response) { if (response.Length + item.Text.Length > 32768) complete.TrySetException(new InvalidDataException("模型响应过长。")); else response.Append(item.Text); } },
+                item => { if (item.Kind == AssistantEventKind.Token) lock (response) { if (response.Length + item.Text.Length > 32768) complete.TrySetException(new InvalidDataException(Loc.T("modules.ai.archive.responseTooLong"))); else response.Append(item.Text); } },
                 error => complete.TrySetException(new IOException(error)), () => { lock (response) complete.TrySetResult(response.ToString()); });
             using var cancellation = token.Register(handle.Abort);
             try { return Parse(await complete.Task.WaitAsync(TimeSpan.FromMinutes(2), token)); }
@@ -75,14 +83,14 @@ public sealed class DocumentNamingClient
         request.Content = new MultimodalContent(images, model, question);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token); timeout.CancelAfter(TimeSpan.FromMinutes(2));
         using var reply = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token).ConfigureAwait(false);
-        if (!reply.IsSuccessStatusCode) throw new IOException("AI 命名服务返回 HTTP " + (int)reply.StatusCode);
+        if (!reply.IsSuccessStatusCode) throw new IOException(Loc.T("modules.ai.archive.httpErrorPrefix") + (int)reply.StatusCode);
         using var stream = await reply.Content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false);
         using var limited = new MemoryStream();
         var buffer = new byte[8192];
         int count;
         while ((count = await stream.ReadAsync(buffer, timeout.Token).ConfigureAwait(false)) > 0)
         {
-            if (limited.Length + count > 131072) throw new InvalidDataException("模型响应超过大小限制。");
+            if (limited.Length + count > 131072) throw new InvalidDataException(Loc.T("modules.ai.archive.responseTooLarge"));
             limited.Write(buffer, 0, count);
         }
         using var json = JsonDocument.Parse(limited.ToArray());
@@ -101,18 +109,21 @@ public sealed class DocumentNamingClient
         using var json = JsonDocument.Parse(answer);
         string title = json.RootElement.GetProperty("title").GetString()?.Normalize().Trim();
         string description = json.RootElement.GetProperty("description").GetString()?.Trim();
-        if (string.IsNullOrWhiteSpace(title) || string.IsNullOrWhiteSpace(description)) throw new InvalidDataException("模型没有返回有效标题和描述。");
+        if (string.IsNullOrWhiteSpace(title) || string.IsNullOrWhiteSpace(description)) throw new InvalidDataException(Loc.T("modules.ai.archive.noValidResult"));
         title = string.Concat(title.Where(character => !Path.GetInvalidFileNameChars().Contains(character) && !char.IsControl(character))).Trim().TrimEnd('.');
         if (title.EndsWith(".icink", StringComparison.OrdinalIgnoreCase)) title = title[..^6];
         if (title.Length > 80) title = title[..80];
-        if (string.IsNullOrWhiteSpace(title) || title is "." or "..") throw new InvalidDataException("模型返回的文件名无效。");
+        if (string.IsNullOrWhiteSpace(title) || title is "." or "..") throw new InvalidDataException(Loc.T("modules.ai.archive.invalidFileName"));
         string stem = title.Split('.')[0].ToUpperInvariant();
-        if (new[] { "CON", "PRN", "AUX", "NUL" }.Contains(stem) || stem.Length == 4 && (stem.StartsWith("COM") || stem.StartsWith("LPT")) && char.IsDigit(stem[3])) title = "文稿 " + title;
-        return new(title, description.Length > 1500 ? description[..1500] : description);
+        if (new[] { "CON", "PRN", "AUX", "NUL" }.Contains(stem) || stem.Length == 4 && (stem.StartsWith("COM") || stem.StartsWith("LPT")) && char.IsDigit(stem[3])) title = Loc.T("modules.ai.archive.documentPrefix") + title;
+        return new(title, description.Length > 1500 ? description[..1500] : description)
+        {
+            Subject = json.RootElement.TryGetProperty("subject", out var subject) && subject.ValueKind == JsonValueKind.String ? subject.GetString()?.Trim() : null,
+        };
     }
 
-    private static string ImageLabel(AiDocumentImage image) => $"第 {image.Page} 页 · {image.Role}"
-        + (image.SourceRegion is { } bounds ? $" · 原页面范围 ({bounds.Left:0.##}, {bounds.Top:0.##})–({bounds.Right:0.##}, {bounds.Bottom:0.##})" : "");
+    private static string ImageLabel(AiDocumentImage image) => Loc.T("modules.ai.archive.pageRole", image.Page, image.Role)
+        + (image.SourceRegion is { } bounds ? Loc.T("modules.ai.archive.pageBounds", bounds.Left.ToString("0.##"), bounds.Top.ToString("0.##"), bounds.Right.ToString("0.##"), bounds.Bottom.ToString("0.##")) : "");
 
     public static string ReadCredential()
     {

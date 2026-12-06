@@ -160,7 +160,7 @@ public sealed partial class SettingsWindow
         }
         catch (Exception exception)
         {
-            ShowNotification("无法打开目录 · " + exception.Message, InfoBarSeverity.Error);
+            ShowNotification(Loc.T("settings.storage.openFailed", exception.Message), InfoBarSeverity.Error);
         }
     }
 
@@ -189,7 +189,7 @@ public sealed partial class SettingsWindow
         }
         catch (Exception exception)
         {
-            ShowNotification("重启失败：" + exception.Message, InfoBarSeverity.Error);
+            ShowNotification(Loc.T("settings.notice.restartFailedDetail", exception.Message), InfoBarSeverity.Error);
             return;
         }
         Application.Current.Exit();

@@ -1,4 +1,5 @@
 using InkCanvas.Controls.Controls;
+using InkCanvas.Core.Localization;
 using InkCanvas.Host.Contracts;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -23,17 +24,17 @@ internal sealed partial class LibraryWindow : Window
     private readonly ListView _locations = new() { SelectionMode = ListViewSelectionMode.Single };
     private readonly GridView _files = new() { SelectionMode = ListViewSelectionMode.Single, IsItemClickEnabled = true };
     private readonly ListView _folders = new() { SelectionMode = ListViewSelectionMode.Single };
-    private readonly AutoSuggestBox _search = new() { PlaceholderText = "搜索文稿和文件夹", MinWidth = 0 };
-    private readonly ToggleSwitch _recursive = new() { Header = "搜索子文件夹", IsOn = true };
-    private readonly ComboBox _sort = new() { ItemsSource = new[] { "最近修改", "名称 A–Z", "创建时间", "文件大小" }, SelectedIndex = 0, MinWidth = 0, Width = 124 };
+    private readonly AutoSuggestBox _search = new() { PlaceholderText = Loc.T("modules.library.window.searchPlaceholder"), MinWidth = 0 };
+    private readonly ToggleSwitch _recursive = new() { Header = Loc.T("modules.library.window.searchSubfolders"), IsOn = true };
+    private readonly ComboBox _sort = new() { ItemsSource = new[] { Loc.T("modules.library.window.sort.modified"), Loc.T("modules.library.window.sort.name"), Loc.T("modules.library.window.sort.created"), Loc.T("modules.library.window.sort.size") }, SelectedIndex = 0, MinWidth = 0, Width = 124 };
     private readonly BreadcrumbBar _path = new();
     private readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock _previewTitle = new() { FontSize = 20, TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _previewDetails = new() { TextWrapping = TextWrapping.Wrap };
     private readonly Image _preview = new() { Stretch = Stretch.Uniform };
-    private readonly TextBlock _pageText = new() { VerticalAlignment = VerticalAlignment.Center, Text = "页面预览" };
-    private readonly TextBox _name = new() { Header = "文稿名称", MinWidth = 0 };
-    private readonly ComboBox _format = new() { Header = "文件格式", MinWidth = 0, MinHeight = 44,
+    private readonly TextBlock _pageText = new() { VerticalAlignment = VerticalAlignment.Center, Text = Loc.T("modules.library.window.pagePreview") };
+    private readonly TextBox _name = new() { Header = Loc.T("modules.library.window.boardName"), MinWidth = 0 };
+    private readonly ComboBox _format = new() { Header = Loc.T("modules.library.window.fileFormat"), MinWidth = 0, MinHeight = 44,
         DisplayMemberPath = nameof(BoardFileType.DisplayName), HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly Button _action = new() { MinWidth = 96, MinHeight = 44 };
     private readonly ProgressRing _busy = new() { Width = 20, Height = 20 };
@@ -43,33 +44,44 @@ internal sealed partial class LibraryWindow : Window
     private readonly Dictionary<SelectorItem, LibraryEntry> _containers = new();
     private readonly Dictionary<SelectorItem, CancellationTokenSource> _thumbnailLoads = new();
     private readonly IReadOnlyList<string> _extensions;
-    private string _folder, _category = "文件夹";
+    private string _folder, _category = CategoryFolder;
+    private string _subjectFilter, _levelFilter;
     private int _page, _pageCount;
     private bool _closed, _loading, _committing, _ready, _selectingLocation;
     private LibraryEntry[] _entries = Array.Empty<LibraryEntry>();
     public LibraryMode Mode { get; }
     public Task<string> Result => _result.Task;
 
+    private static string CategoryFolder => Loc.T("modules.library.window.folder");
+    private static string CategoryRecent => Loc.T("modules.library.window.recent");
+    private static string CategoryFavorites => Loc.T("modules.library.window.favorites");
+    private static string CategoryUncategorized => Loc.T("modules.library.window.uncategorized");
+
     public LibraryWindow(IBoardLibraryHost host, LibraryMode mode, string suggestedName, IReadOnlyList<string> extensions, LibraryStore store)
     {
         _host = host; Mode = mode; _extensions = extensions;
         _store = store;
-        Title = mode == LibraryMode.Save ? "保存到文稿库" : "文稿库";
-        _name.Text = _store.NameWithoutFileType(suggestedName ?? "白板");
+        Title = mode == LibraryMode.Save ? Loc.T("modules.library.window.saveTitle") : Loc.T("modules.library.window.title");
+        _name.Text = _store.NameWithoutFileType(suggestedName ?? Loc.T("modules.library.window.defaultName"));
         if (mode == LibraryMode.Save)
         {
             var types = host.BoardFileTypes;
             _format.ItemsSource = types;
             _format.SelectedIndex = 0;
             _format.IsEnabled = types.Count > 1;
-            AutomationProperties.SetName(_format, "文件格式");
+            AutomationProperties.SetName(_format, Loc.T("modules.library.window.fileFormat"));
         }
-        _action.Content = mode == LibraryMode.Save ? "保存文稿" : "打开文稿";
+        _action.Content = mode == LibraryMode.Save ? Loc.T("modules.library.window.saveAction") : Loc.T("modules.library.window.openAction");
         _action.IsEnabled = false;
         Build();
         Content = _root;
         host.ConfigureWindow(this);
-        WindowFrame.Attach(this, _root).UseMica();
+        var frame = WindowFrame.Attach(this, _root).UseMica();
+        _search.MaxWidth = 420;
+        _search.HorizontalAlignment = HorizontalAlignment.Stretch;
+        _search.VerticalAlignment = VerticalAlignment.Center;
+        frame.Header.Content = _search;
+        frame.SizeChanged += (_, _) => _search.Width = Math.Clamp(frame.ActualWidth - 320, 100, 420);
         _root.Loaded += async (_, _) => await RunAsync(InitializeAsync);
         Closed += (_, _) =>
         {
@@ -77,6 +89,10 @@ internal sealed partial class LibraryWindow : Window
             _inspectorFlyout.Hide();
             foreach (var load in _thumbnailLoads.Values) load.Cancel();
             _thumbnailLoads.Clear(); _files.ItemsSource = null; _containers.Clear(); _preview.Source = null;
+            foreach (var entry in _entries) entry.Preview = null;
+            _entries = Array.Empty<LibraryEntry>();
+            _folders.ItemsSource = _locations.ItemsSource = null;
+            _lifetime.Dispose();
             _result.TrySetResult(null);
         };
     }
@@ -90,7 +106,7 @@ internal sealed partial class LibraryWindow : Window
         if (!_store.State.Locations.Contains(defaultFolder, StringComparer.OrdinalIgnoreCase)) _store.State.Locations.Insert(0, defaultFolder);
         _folder = Directory.Exists(_store.State.LastFolder) ? _store.State.LastFolder : defaultFolder;
         _sort.SelectedIndex = Math.Clamp(_store.State.Sort, 0, 3);
-        SetView(_store.State.ListView);
+        SetView(_store.State.ListView, _store.State.CompactView);
         UpdateLocations(); _loading = false; await RefreshAsync();
         _ready = true;
         if (!_closed) UpdateSelection();
@@ -99,7 +115,8 @@ internal sealed partial class LibraryWindow : Window
     private void UpdateLocations()
     {
         _selectingLocation = true;
-        _locations.ItemsSource = new[] { new LibraryLocation("最近使用", null, "\uF486"), new LibraryLocation("收藏", null, "\uF719") };
+        _locations.ItemsSource = Mode == LibraryMode.Save ? Array.Empty<LibraryLocation>()
+            : new[] { new LibraryLocation(CategoryRecent, null, "\uF486"), new LibraryLocation(CategoryFavorites, null, "\uF719") };
         _folders.ItemsSource = _store.State.Locations.Select(path => new LibraryLocation(
             System.IO.Path.GetFileName(path.TrimEnd('\\', '/')) is { Length: > 0 } name ? name : path, path, "\uF41D")).ToArray();
         _selectingLocation = false;
@@ -115,17 +132,37 @@ internal sealed partial class LibraryWindow : Window
         string selectedPath = (_files.SelectedItem as LibraryEntry)?.Path;
         try
         {
-            var selected = _category == "收藏" ? _store.State.Favorites : _category == "最近使用" ? _store.State.Recent : null;
+            var selected = _category == CategoryFavorites ? _store.State.Favorites : _category == CategoryRecent ? _store.State.Recent : null;
             var entries = await _store.ListAsync(_folder, selected?.ToArray(), _search.Text, _recursive.IsOn, request.Token, _extensions);
+            if (_subjectFilter is { } subject)
+            {
+                var filtered = new List<LibraryEntry>();
+                foreach (var entry in entries)
+                {
+                    request.Token.ThrowIfCancellationRequested();
+                    if (entry.IsFolder) { filtered.Add(entry); continue; }
+                    if (!_store.CanClassify(entry)) continue;
+                    try
+                    {
+                        var metadata = await _store.ReadMetadataAsync(entry.Path, request.Token);
+                        if (subject == CategoryUncategorized ? string.IsNullOrEmpty(metadata?.Subject)
+                            : metadata?.EducationLevel == _levelFilter && metadata.Subject == subject)
+                            filtered.Add(entry);
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException) { }
+                }
+                entries = filtered;
+            }
             if (request.IsCancellationRequested || _closed) return;
             IEnumerable<LibraryEntry> ordered = _sort.SelectedIndex switch
             {
                 1 => entries.OrderBy(item => item.Name, StringComparer.CurrentCultureIgnoreCase),
                 2 => entries.OrderByDescending(item => item.Created),
                 3 => entries.OrderByDescending(item => item.Length),
-                _ => _category == "最近使用" ? entries.OrderBy(item => _store.State.Recent.FindIndex(path => path.Equals(item.Path, StringComparison.OrdinalIgnoreCase)))
+                _ => _category == CategoryRecent ? entries.OrderBy(item => _store.State.Recent.FindIndex(path => path.Equals(item.Path, StringComparison.OrdinalIgnoreCase)))
                     : entries.OrderByDescending(item => item.Modified),
             };
+            foreach (var entry in _entries) entry.Preview = null;
             _entries = ordered.OrderByDescending(item => item.IsFolder).ToArray();
             foreach (var entry in _entries) entry.Favorite = _store.State.Favorites.Contains(entry.Path, StringComparer.OrdinalIgnoreCase);
             _files.ItemsSource = _entries;
@@ -133,7 +170,7 @@ internal sealed partial class LibraryWindow : Window
             _empty.Visibility = entries.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
             _files.Visibility = entries.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
             _clearFilters.Visibility = string.IsNullOrWhiteSpace(_search.Text) ? Visibility.Collapsed : Visibility.Visible;
-            _status.Text = entries.Count == 0 ? "" : $"{entries.Count(item => !item.IsFolder)} 份文稿 · {entries.Count(item => item.IsFolder)} 个文件夹";
+            _status.Text = entries.Count == 0 ? "" : Loc.T("modules.library.window.summary", entries.Count(item => !item.IsFolder), entries.Count(item => item.IsFolder));
             SelectLocation(); UpdateSelection();
             _store.State.LastFolder = _folder; _store.State.Sort = _sort.SelectedIndex;
             await _store.SaveAsync();
@@ -148,14 +185,14 @@ internal sealed partial class LibraryWindow : Window
         container.ContextRequested += OnEntryContextRequested;
         if (_thumbnailLoads.Remove(container, out var oldLoad)) oldLoad.Cancel();
         if (_containers.Remove(args.ItemContainer, out var previous)) previous.Preview = null;
-        if (args.InRecycleQueue || args.Item is not LibraryEntry entry) return;
+        if (_closed || args.InRecycleQueue || args.Item is not LibraryEntry entry) return;
         if (container.ContentTemplateRoot is not FrameworkElement template)
         { args.RegisterUpdateCallback(OnContainerChanged); return; }
         if (template.FindName("FavoriteButton") is ButtonBase favorite)
         { favorite.Click -= OnCardFavoriteClick; favorite.Click += OnCardFavoriteClick; }
         if (template.FindName("CardPreview") is Border card)
         { card.SizeChanged -= OnThumbnailSizeChanged; card.SizeChanged += OnThumbnailSizeChanged; SizeThumbnail(card); }
-        if (entry.IsFolder) return;
+        if (entry.IsFolder || _compactMode) return;
         _containers[container] = entry;
         var load = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         _thumbnailLoads[container] = load;
@@ -165,8 +202,9 @@ internal sealed partial class LibraryWindow : Window
             {
                 var result = await _store.PreviewAsync(entry.Path, 0, load.Token);
                 if (_closed || load.IsCancellationRequested || !_containers.TryGetValue(container, out var current) || !ReferenceEquals(current, entry)) return;
-                var bitmap = await BitmapAsync(result.Png);
-                if (!load.IsCancellationRequested) { entry.Preview = bitmap; entry.Pages = result.Pages; }
+                var bitmap = await BitmapAsync(result.Png, _listMode ? 112 : 256);
+                if (!_closed && !load.IsCancellationRequested && _containers.TryGetValue(container, out var active)
+                    && ReferenceEquals(active, entry)) { entry.Preview = bitmap; entry.Pages = result.Pages; }
             }
             catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
             { /* A bad file must not interrupt scrolling. Selected preview reports the error. */ }
@@ -174,37 +212,44 @@ internal sealed partial class LibraryWindow : Window
         });
     }
 
-    private async Task LoadPageAsync()
+    private async Task LoadPageAsync(int? requestedPage = null)
     {
         _pageLoad?.Cancel();
         if (_files.SelectedItem is not LibraryEntry { IsFolder: false } entry) return;
         using var request = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         _pageLoad = request;
+        UpdatePageButtons();
         try
         {
-            int page = _page;
+            int page = requestedPage ?? _page;
             var result = await _store.PreviewAsync(entry.Path, page, request.Token);
+            if (request.IsCancellationRequested || _closed) return;
             var bitmap = await BitmapAsync(result.Png);
-            if (request.IsCancellationRequested || _closed) return;
+            if (request.IsCancellationRequested || _closed || !ReferenceEquals(_files.SelectedItem, entry)) return;
             _preview.Source = bitmap;
-            var metadata = entry.FileType == BoardFileType.Native
-                ? await InkCanvas.Features.Board.BoardService.ReadArchiveMetadataAsync(entry.Path, request.Token) : null;
-            if (request.IsCancellationRequested || _closed) return;
-            _description.Text = metadata?.Description ?? "";
-            _description.Visibility = string.IsNullOrWhiteSpace(_description.Text) ? Visibility.Collapsed : Visibility.Visible;
+            _page = page;
             if (result.Pages > 0) _pageCount = result.Pages;
-            _pageText.Text = _pageCount > 0 ? $"{_page + 1} / {_pageCount}" : $"第 {_page + 1} 页";
-            entry.Pages = _pageCount; UpdatePageButtons();
+            entry.Pages = _pageCount;
+            _pageText.Text = $"{_page + 1} / {Math.Max(1, _pageCount)}";
+            var metadata = requestedPage is null && _store.CanClassify(entry)
+                ? await _store.ReadMetadataAsync(entry.Path, request.Token) : null;
+            if (request.IsCancellationRequested || _closed) return;
+            if (requestedPage is null)
+            {
+                _description.Text = metadata?.Description ?? "";
+                _subjectLabel.Text = string.IsNullOrEmpty(metadata?.Subject) ? CategoryUncategorized : $"{metadata.EducationLevel} · {metadata.Subject}";
+                _description.Visibility = string.IsNullOrWhiteSpace(_description.Text) ? Visibility.Collapsed : Visibility.Visible;
+            }
         }
-        finally { if (ReferenceEquals(_pageLoad, request)) _pageLoad = null; }
+        finally { if (ReferenceEquals(_pageLoad, request)) { _pageLoad = null; if (!_closed) UpdatePageButtons(); } }
     }
 
-    private static async Task<BitmapImage> BitmapAsync(byte[] png)
+    private static async Task<BitmapImage> BitmapAsync(byte[] png, int decodeWidth = 768)
     {
         if (png is null) return null;
         using var stream = new InMemoryRandomAccessStream();
         using (var writer = new DataWriter(stream.GetOutputStreamAt(0))) { writer.WriteBytes(png); await writer.StoreAsync(); }
-        stream.Seek(0); var bitmap = new BitmapImage { DecodePixelWidth = 768 }; await bitmap.SetSourceAsync(stream); return bitmap;
+        stream.Seek(0); var bitmap = new BitmapImage { DecodePixelWidth = decodeWidth }; await bitmap.SetSourceAsync(stream); return bitmap;
     }
 
     private async Task CommitAsync()
@@ -218,7 +263,7 @@ internal sealed partial class LibraryWindow : Window
             {
                 var type = (BoardFileType)_format.SelectedItem;
                 path = LibraryStore.NamedPath(_folder, _store.NameWithoutFileType(_name.Text.Trim()), type.Extension);
-                if (File.Exists(path) && !await ConfirmAsync("替换现有文稿？", System.IO.Path.GetFileName(path))) return;
+                if (File.Exists(path) && !await ConfirmAsync(Loc.T("modules.library.window.replaceTitle"), System.IO.Path.GetFileName(path))) return;
             }
             else
             {
@@ -266,26 +311,26 @@ internal sealed partial class LibraryWindow : Window
         WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(this));
         var folder = await picker.PickSingleFolderAsync(); if (folder is null || _closed) return;
         if (!_store.State.Locations.Contains(folder.Path, StringComparer.OrdinalIgnoreCase)) _store.State.Locations.Add(folder.Path);
-        _folder = folder.Path; _category = "文件夹"; UpdateLocations(); await RefreshAsync();
+        _folder = folder.Path; _category = CategoryFolder; UpdateLocations(); await RefreshAsync();
     }
 
     private async Task<string> AskNameAsync(string title, string initial)
     {
         var input = new TextBox { Text = initial, MinWidth = 260 };
-        var dialog = new ContentDialog { Title = title, Content = input, PrimaryButtonText = "确定", CloseButtonText = "取消", XamlRoot = _root.XamlRoot };
+        var dialog = new ContentDialog { Title = title, Content = input, PrimaryButtonText = Loc.T("modules.library.window.ok"), CloseButtonText = Loc.T("modules.library.window.cancel"), XamlRoot = _root.XamlRoot };
         return await dialog.ShowAsync() == ContentDialogResult.Primary ? input.Text : null;
     }
     private async Task NewFolderAsync()
     {
-        string name = await AskNameAsync("新建文件夹", "新文件夹"); if (name is null) return;
+        string name = await AskNameAsync(Loc.T("modules.library.window.newFolder"), Loc.T("modules.library.window.newFolderDefault")); if (name is null) return;
         string path = LibraryStore.NamedPath(_folder, name);
-        if (Directory.Exists(path) || File.Exists(path)) throw new IOException("此名称已存在。");
+        if (Directory.Exists(path) || File.Exists(path)) throw new IOException(Loc.T("modules.library.window.nameExists"));
         Directory.CreateDirectory(path); await RefreshAsync();
     }
     private async Task RenameAsync()
     {
         if (_files.SelectedItem is not LibraryEntry entry) return;
-        string name = await AskNameAsync("重命名", entry.Name); if (name is null) return;
+        string name = await AskNameAsync(Loc.T("modules.library.window.rename"), entry.Name); if (name is null) return;
         string path = LibraryStore.NamedPath(System.IO.Path.GetDirectoryName(entry.Path), name, entry.FileType?.Extension ?? "");
         if (path == entry.Path) return;
         if (entry.IsFolder) await Task.Run(() => Directory.Move(entry.Path, path), _lifetime.Token);
@@ -301,7 +346,7 @@ internal sealed partial class LibraryWindow : Window
         var picker = new FolderPicker(); picker.FileTypeFilter.Add("*");
         WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(this));
         var folder = await picker.PickSingleFolderAsync(); if (folder is null || _closed) return;
-        string destination = LibraryStore.NamedPath(folder.Path, entry.Name + (copy ? " 副本" : ""), entry.FileType.Extension);
+        string destination = LibraryStore.NamedPath(folder.Path, entry.Name + (copy ? Loc.T("modules.library.window.copySuffix") : ""), entry.FileType.Extension);
         if (destination.Equals(entry.Path, StringComparison.OrdinalIgnoreCase)) return;
         _busy.IsActive = true;
         try
@@ -309,7 +354,7 @@ internal sealed partial class LibraryWindow : Window
             await _store.TransferAsync(entry, destination, copy, _lifetime.Token);
             if (!copy) RelocatePaths(entry.Path, destination);
             _store.Remember(destination); await _store.SaveAsync();
-            await RefreshAsync(); _status.Text = copy ? "已制作副本" : "已移动文稿";
+            await RefreshAsync(); _status.Text = copy ? Loc.T("modules.library.window.copyCreated") : Loc.T("modules.library.window.moved");
         }
         finally { _busy.IsActive = false; }
     }
@@ -323,7 +368,7 @@ internal sealed partial class LibraryWindow : Window
         RelocatePaths(previous, path); await _store.SaveAsync(); await RefreshAsync();
     });
     private async Task<bool> ConfirmAsync(string title, string message) => await new ContentDialog
-    { Title = title, Content = message, PrimaryButtonText = "替换", CloseButtonText = "取消", DefaultButton = ContentDialogButton.Close, XamlRoot = _root.XamlRoot }.ShowAsync() == ContentDialogResult.Primary;
+    { Title = title, Content = message, PrimaryButtonText = Loc.T("modules.library.window.replace"), CloseButtonText = Loc.T("modules.library.window.cancel"), DefaultButton = ContentDialogButton.Close, XamlRoot = _root.XamlRoot }.ShowAsync() == ContentDialogResult.Primary;
 
     private async Task RunAsync(Func<Task> action)
     {

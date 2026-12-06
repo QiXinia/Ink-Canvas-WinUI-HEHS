@@ -1,4 +1,5 @@
 using InkCanvas.AnalyticGeometry.Algebra;
+using InkCanvas.Core.Localization;
 
 namespace InkCanvas.AnalyticGeometry.Construction;
 
@@ -123,12 +124,12 @@ internal sealed partial class GeometryEvaluator
                 var faces = new[] { bottom, Enumerable.Range(points.Length, points.Length).ToArray() }
                     .Concat(Enumerable.Range(0, points.Length).Select(i => new[] { i, (i + 1) % points.Length, (i + 1) % points.Length + points.Length, i + points.Length })).ToArray();
                 OrientFaces(faces);
-                return Polyhedron(points.Concat(points.Select(p => p + offset)).ToArray(), faces, Area(polygon) * Math.Abs(signedHeight), "棱柱");
+                return Polyhedron(points.Concat(points.Select(p => p + offset)).ToArray(), faces, Area(polygon) * Math.Abs(signedHeight), Loc.T("modules.geometry.coreLabels.prism"));
             }
             var apex = argument.Kind == GeometryKind.Scalar ? points.Aggregate(default(GeoVector), (a, p) => a + p) / points.Length + offset : Point(argument);
             var pyramid = new[] { bottom }.Concat(Enumerable.Range(0, points.Length).Select(i => new[] { i, (i + 1) % points.Length, points.Length })).ToArray();
             OrientFaces(pyramid);
-            return Polyhedron(points.Append(apex).ToArray(), pyramid, Area(polygon) * Math.Abs(signedHeight) / 3, "棱锥");
+            return Polyhedron(points.Append(apex).ToArray(), pyramid, Area(polygon) * Math.Abs(signedHeight) / 3, Loc.T("modules.geometry.coreLabels.pyramid"));
 
             void OrientFaces(int[][] faces)
             {
@@ -138,10 +139,19 @@ internal sealed partial class GeometryEvaluator
         }
         if (command is "sphere" or "cylinder" or "cone")
         {
-            var center = P(0);
-            GeoVector top = command == "sphere" ? center : P(1);
-            var radiusValue = Evaluate(args[command == "sphere" ? 1 : 2]);
-            double radius = radiusValue.Kind == GeometryKind.Scalar ? radiusValue.Number : (radiusValue.Origin - center).Length;
+            if (args.Length is not (2 or 3) || command == "sphere" && args.Length != 2)
+                throw new FormatException("需要球心与半径、底面圆与高度，或轴端点与半径。");
+            var first = Evaluate(args[0]);
+            var second = Evaluate(args[1]);
+            if (command == "cone" && args.Length == 3 && second.Kind == GeometryKind.Vector)
+                return InfiniteQuadric("infinitecone", args);
+            bool fromCircle = command != "sphere" && args.Length == 2;
+            if (fromCircle && first.Kind != GeometryKind.Circle) throw new FormatException("请选择圆作为底面。");
+            var center = fromCircle ? first.Origin : Point(first);
+            GeoVector top = command == "sphere" ? center : fromCircle ? center + first.Normal.Unit() * ScalarNumber(second) : Point(second);
+            var radiusValue = command == "sphere" ? second : fromCircle ? null : Evaluate(args[2]);
+            double radius = fromCircle ? first.Radius : radiusValue.Kind == GeometryKind.Scalar
+                ? radiusValue.Number : (Point(radiusValue) - center).Length;
             if (radius <= 0 || !double.IsFinite(radius)) throw new FormatException("半径必须为正数。");
             if (command == "sphere")
             {
@@ -154,19 +164,18 @@ internal sealed partial class GeometryEvaluator
                     Number = 4 * Math.PI * radius * radius * radius / 3,
                     ExactSurfaceArea = 4 * Math.PI * radius * radius,
                     Expression = "sphere",
-                    Display = "球"
+                    Display = Loc.T("modules.geometry.coreLabels.sphere")
                 };
             }
             var axis = top - center; double height = axis.Length; var basis = CircleBasis(axis);
-            var result = ParametricSurface((u, v) => center + axis * v
-                + (basis.U * Math.Cos(u) + basis.V * Math.Sin(u)) * (radius * (command == "cone" ? 1 - v : 1)), 0, Math.Tau, 0, 1, 48, 8);
+            var result = RoundSide(center, axis, radius, command == "cone");
             var faces = result.Faces.ToList();
             for (int i = 0; i < 48; i++)
             {
-                var first = basis.U * (radius * Math.Cos(i * Math.Tau / 48)) + basis.V * (radius * Math.Sin(i * Math.Tau / 48));
+                var start = basis.U * (radius * Math.Cos(i * Math.Tau / 48)) + basis.V * (radius * Math.Sin(i * Math.Tau / 48));
                 var last = basis.U * (radius * Math.Cos((i + 1) * Math.Tau / 48)) + basis.V * (radius * Math.Sin((i + 1) * Math.Tau / 48));
-                faces.Add(new(center, center + last, center + first));
-                if (command == "cylinder") faces.Add(new(top, top + first, top + last));
+                faces.Add(new(center, center + last, center + start));
+                if (command == "cylinder") faces.Add(new(top, top + start, top + last));
             }
             return result with
             {
@@ -174,10 +183,11 @@ internal sealed partial class GeometryEvaluator
                 Faces = faces,
                 Origin = center,
                 Direction = axis,
+                Expression = command,
                 Radius = radius,
                 Number = Math.PI * radius * radius * height / (command == "cone" ? 3 : 1),
                 ExactSurfaceArea = Math.PI * radius * (command == "cone" ? radius + Math.Sqrt(radius * radius + height * height) : 2 * (radius + height)),
-                Display = command == "cone" ? "圆锥" : "圆柱"
+                Display = command == "cone" ? Loc.T("modules.geometry.coreLabels.cone") : Loc.T("modules.geometry.coreLabels.cylinder")
             };
         }
         if (command == "cube") return Cube(args);
@@ -187,12 +197,12 @@ internal sealed partial class GeometryEvaluator
         if (command == "tetrahedron")
         {
             var points = new[] { new GeoVector(1, 1, 1), new GeoVector(1, -1, -1), new GeoVector(-1, 1, -1), new GeoVector(-1, -1, 1) }.Select(p => origin + p * (size / Math.Sqrt(8))).ToArray();
-            return Polyhedron(points, new[] { new[] { 0, 2, 1 }, new[] { 0, 1, 3 }, new[] { 0, 3, 2 }, new[] { 1, 2, 3 } }, Math.Pow(size, 3) / (6 * Math.Sqrt(2)), "正四面体");
+            return Polyhedron(points, new[] { new[] { 0, 2, 1 }, new[] { 0, 1, 3 }, new[] { 0, 3, 2 }, new[] { 1, 2, 3 } }, Math.Pow(size, 3) / (6 * Math.Sqrt(2)), Loc.T("modules.geometry.coreLabels.tetrahedron"));
         }
         if (command == "octahedron")
         {
             var p = new[] { new GeoVector(1, 0, 0), new GeoVector(-1, 0, 0), new GeoVector(0, 1, 0), new GeoVector(0, -1, 0), new GeoVector(0, 0, 1), new GeoVector(0, 0, -1) }.Select(v => origin + v * (size / Math.Sqrt(2))).ToArray();
-            return Polyhedron(p, new[] { new[] { 0, 2, 4 }, new[] { 2, 1, 4 }, new[] { 1, 3, 4 }, new[] { 3, 0, 4 }, new[] { 2, 0, 5 }, new[] { 1, 2, 5 }, new[] { 3, 1, 5 }, new[] { 0, 3, 5 } }, Math.Sqrt(2) * Math.Pow(size, 3) / 3, "正八面体");
+            return Polyhedron(p, new[] { new[] { 0, 2, 4 }, new[] { 2, 1, 4 }, new[] { 1, 3, 4 }, new[] { 3, 0, 4 }, new[] { 2, 0, 5 }, new[] { 1, 2, 5 }, new[] { 3, 1, 5 }, new[] { 0, 3, 5 } }, Math.Sqrt(2) * Math.Pow(size, 3) / 3, Loc.T("modules.geometry.coreLabels.octahedron"));
         }
         double phi = (1 + Math.Sqrt(5)) / 2;
         var ico = new[] {new GeoVector(-1,phi,0),new GeoVector(1,phi,0),new GeoVector(-1,-phi,0),new GeoVector(1,-phi,0),
@@ -203,7 +213,7 @@ internal sealed partial class GeometryEvaluator
             if (Math.Abs((ico[a] - ico[b]).Length - 2) > 1e-8 || Math.Abs((ico[a] - ico[c]).Length - 2) > 1e-8 || Math.Abs((ico[b] - ico[c]).Length - 2) > 1e-8) continue;
             polygons.Add((ico[b] - ico[a]).Cross(ico[c] - ico[a]).Dot(ico[a]) > 0 ? new[] { a, b, c } : new[] { a, c, b });
         }
-        if (command == "icosahedron") return Polyhedron(ico.Select(p => origin + p * (size / 2)).ToArray(), polygons.ToArray(), 5 * (3 + Math.Sqrt(5)) * Math.Pow(size, 3) / 12, "正二十面体");
+        if (command == "icosahedron") return Polyhedron(ico.Select(p => origin + p * (size / 2)).ToArray(), polygons.ToArray(), 5 * (3 + Math.Sqrt(5)) * Math.Pow(size, 3) / 12, Loc.T("modules.geometry.coreLabels.icosahedron"));
         // The dual of the icosahedron gives a regular dodecahedron with ordered pentagonal faces.
         var centers = polygons.Select(face => (ico[face[0]] + ico[face[1]] + ico[face[2]]) / 3).ToArray();
         var dualFaces = new List<int[]>();
@@ -214,7 +224,45 @@ internal sealed partial class GeometryEvaluator
                 .OrderBy(i => Math.Atan2(centers[i].Dot(basis.V), centers[i].Dot(basis.U))).ToArray());
         }
         double edge = (centers[dualFaces[0][0]] - centers[dualFaces[0][1]]).Length;
-        return Polyhedron(centers.Select(p => origin + p * (size / edge)).ToArray(), dualFaces.ToArray(), (15 + 7 * Math.Sqrt(5)) * Math.Pow(size, 3) / 4, "正十二面体");
+        return Polyhedron(centers.Select(p => origin + p * (size / edge)).ToArray(), dualFaces.ToArray(), (15 + 7 * Math.Sqrt(5)) * Math.Pow(size, 3) / 4, Loc.T("modules.geometry.coreLabels.dodecahedron"));
+    }
+
+    private GeometryValue RoundSide(GeoVector center, GeoVector axis, double radius, bool cone)
+    {
+        var basis = CircleBasis(axis);
+        return ParametricSurface((u, v) => center + axis * v
+            + (basis.U * Math.Cos(u) + basis.V * Math.Sin(u)) * (radius * (cone ? 1 - v : 1)), 0, Math.Tau, 0, 1, 48, 8);
+    }
+
+    private GeometryValue InfiniteQuadric(string command, string[] args)
+    {
+        bool cone = command == "infinitecone";
+        if (args.Length is < 2 or > 3 || cone && args.Length != 3)
+            throw new FormatException("需要轴或轴上的两个点，以及半径或半顶角。");
+        var first = Evaluate(args[0]);
+        GeoVector center, axis;
+        if (args.Length == 2 && IsLinear(first)) (center, axis) = (first.Origin, first.Direction.Unit());
+        else
+        {
+            if (args.Length != 3) throw new FormatException("需要一条直线作为轴。");
+            center = Point(first);
+            var second = Evaluate(args[1]);
+            axis = (second.Kind == GeometryKind.Point ? second.Origin - center : Direction(second)).Unit();
+        }
+        double parameter = N(args[^1]);
+        if (!(parameter > 0) || cone && parameter >= Math.PI / 2)
+            throw new FormatException("半径须为正数，圆锥半顶角须小于 90°。");
+        var basis = CircleBasis(axis);
+        double span = Math.Max(view.XMax - view.XMin, view.YMax - view.YMin) * 1.4;
+        double target = (new GeoVector((view.XMin + view.XMax) / 2, (view.YMin + view.YMax) / 2) - center).Dot(axis);
+        double firstEnd = target - span, lastEnd = target + span;
+        var cylinder = ParametricSurface((u, t) =>
+        {
+            double radius = cone ? Math.Abs(t) * Math.Tan(parameter) : parameter;
+            return center + axis * t + (basis.U * Math.Cos(u) + basis.V * Math.Sin(u)) * radius;
+        }, 0, Math.Tau, firstEnd, lastEnd, 32, 20);
+        return cylinder with { Origin = center, Direction = axis, Radius = cone ? 0 : parameter,
+            Expression = command, Display = cone ? Loc.T("modules.geometry.coreLabels.infiniteCone") : Loc.T("modules.geometry.coreLabels.infiniteCylinder") };
     }
 
     private GeometryValue Cube(string[] args)
@@ -263,7 +311,7 @@ internal sealed partial class GeometryEvaluator
         var bottom = new[] { origin, origin + first, origin + first + second, origin + second };
         var corners = bottom.Concat(bottom.Select(point => point + height)).ToArray();
         return Polyhedron(corners, [[0, 3, 2, 1], [4, 5, 6, 7], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]],
-            size * size * size, "立方体");
+            size * size * size, Loc.T("modules.geometry.coreLabels.cube"));
     }
 
     private static GeometryValue Polyhedron(GeoVector[] points, int[][] polygons, double volume, string name)
@@ -299,9 +347,11 @@ internal sealed partial class GeometryEvaluator
             var z = CompileBound(args[2], (first,"u"),(second,"v"));
             return ParametricSurface((u, v) => new(x(0, 0, 0, 0, u, v), y(0, 0, 0, 0, u, v), z(0, 0, 0, 0, u, v)), N(args[4]), N(args[5]), N(args[7]), N(args[8]), 36, 36);
         }
-        var function = Compile(args[0]); double xmin = args.Length > 1 ? N(args[1]) : view.XMin, xmax = args.Length > 2 ? N(args[2]) : view.XMax;
+        var function = CompileBound(args[0], ("x", "x"), ("y", "y"));
+        double xmin = args.Length > 1 ? N(args[1]) : view.XMin, xmax = args.Length > 2 ? N(args[2]) : view.XMax;
         double ymin = args.Length > 3 ? N(args[3]) : view.YMin, ymax = args.Length > 4 ? N(args[4]) : view.YMax;
-        return ParametricSurface((x, y) => new(x, y, function(x, y, 0, 0, 0, 0)), xmin, xmax, ymin, ymax, 40, 40);
+        double Height(double x, double y) => function(x, y, 0, 0, 0, 0);
+        return ParametricSurface((x, y) => new(x, y, Height(x, y)), xmin, xmax, ymin, ymax, 40, 40) with { SurfaceFunction = Height };
     }
 
     private GeometryValue SurfaceFunction(string[] args)
@@ -309,8 +359,9 @@ internal sealed partial class GeometryEvaluator
         if (args.Length != 3 || !MathSyntax.Identifier(args[1]) || !MathSyntax.Identifier(args[2]) || args[1] == args[2])
             throw new FormatException("二元函数曲面需要两个不同的变量。");
         var function = CompileBound(args[0], (args[1], "x"), (args[2], "y"));
-        return ParametricSurface((x, y) => new(x, y, function(x, y, 0, 0, 0, 0)),
-            view.XMin, view.XMax, view.YMin, view.YMax, 40, 40);
+        double Height(double x, double y) => function(x, y, 0, 0, 0, 0);
+        return ParametricSurface((x, y) => new(x, y, Height(x, y)),
+            view.XMin, view.XMax, view.YMin, view.YMax, 40, 40) with { SurfaceFunction = Height };
     }
     private GeometryValue ParametricSurface(Func<double, double, GeoVector> function, double umin, double umax, double vmin, double vmax, int rows, int columns)
     {
@@ -340,7 +391,7 @@ internal sealed partial class GeometryEvaluator
             if (i % 4 == 0) paths.Add(new[] { a, d });
             if (j % 4 == 0) paths.Add(new[] { a, b });
         }
-        return new() { Kind = GeometryKind.Surface, Faces = faces, Paths = paths, Display = "参数曲面" };
+        return new() { Kind = GeometryKind.Surface, Faces = faces, Paths = paths, Display = Loc.T("modules.geometry.coreLabels.parametricSurface") };
     }
     private GeometryValue ImplicitSurface(string text)
     {

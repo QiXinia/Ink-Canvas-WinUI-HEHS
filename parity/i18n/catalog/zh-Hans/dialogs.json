@@ -131,6 +131,17 @@
   "dialogs.lottery.clearCooldown.title": "清除冷却记录",
   "dialogs.lottery.clearCooldown.message": "清除当前名单的近期抽选记忆？",
   "dialogs.lottery.clearCooldown.confirm": "清除",
+  "dialogs.lottery.cooldownTooltipSoft": "每经过设定天数，已有惩罚记忆减半。",
+  "dialogs.lottery.cooldownTooltipDisabled": "软冷却点名模式下可调整。",
+  "dialogs.lottery.historySeparator": "、",
+  "dialogs.lottery.historyMore": " 等 {0} 人",
+  "dialogs.lottery.rosterUpdated": "名单已更新，新一轮抽选已准备好。",
+  "dialogs.lottery.rosterLoadFailed": "名单读取失败，已保留当前名单。",
+  "dialogs.lottery.rollingCount": "正在抽选 {0} 人",
+  "dialogs.lottery.resultCount": "本次抽选 {0} 人",
+  "dialogs.lottery.roundExhausted": "本轮已全部抽完，重置本轮后可继续。",
+  "dialogs.lottery.copied": "已复制本次抽选结果。",
+  "dialogs.lottery.clipboardFailed": "暂时无法访问剪贴板，请重试。",
 
   "dialogs.countdown.tapTimeToEdit": "点击时间可修改",
   "dialogs.countdown.tapTimeToAdjust": "点击时间调整时长",
@@ -177,6 +188,13 @@
   "dialogs.countdown.pausedEnd": "计时已暂停",
   "dialogs.countdown.roundEnded": "本轮计时已结束",
 
+  "dialogs.countdown.mode.countdown": "倒计时",
+  "dialogs.countdown.mode.stopwatch": "秒表",
+  "dialogs.countdown.modeAccessible": "计时模式",
+  "dialogs.countdown.lapListAccessible": "秒表计次记录",
+  "dialogs.countdown.lapSplit": "本次用时",
+  "dialogs.countdown.lapElapsed": "累计用时",
+
   "dialogs.shell.ppt.resumeMessage": "上次播放到了第 {0} 页，是否立即跳转？{1}",
   "dialogs.shell.ppt.resumeDegraded": "（按旧页码恢复，页序可能已变化）",
   "dialogs.shell.ppt.hiddenSlides": "检测到此演示文档中包含隐藏的幻灯片，是否取消隐藏？",
@@ -200,5 +218,7 @@
   "dialogs.shell.resume.title": "继续上次白板",
   "dialogs.shell.resume.description": "回到第 {0} 页。8 秒内未继续将清除这份恢复记录。",
   "dialogs.shell.resume.confirmMessage": "恢复会替换当前白板，请先保存当前内容。是否继续？",
+  "dialogs.shell.resume.continue": "继续",
+  "dialogs.shell.resume.ignore": "忽略",
   "dialogs.shell.library.openReplaces": "打开文稿会替换当前白板。是否继续？请先保存需要保留的内容。"
 }

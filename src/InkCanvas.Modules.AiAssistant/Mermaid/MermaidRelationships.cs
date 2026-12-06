@@ -1,3 +1,5 @@
+using InkCanvas.Core.Localization;
+
 namespace InkCanvas.Modules.AiAssistant.Mermaid;
 
 internal static partial class MermaidParser
@@ -43,7 +45,7 @@ internal static partial class MermaidParser
         {
             if (id != "[*]") return graph.Node(id);
             var node = graph.Node((start ? "$start" : "$end") + graph.CurrentGroup);
-            node.Name = start ? "开始" : "结束";
+            node.Name = start ? Loc.T("modules.ai.mermaid.start") : Loc.T("modules.ai.mermaid.end");
             node.Shape = start ? Shape.Point : Shape.DoubleCircle;
             return node;
         }

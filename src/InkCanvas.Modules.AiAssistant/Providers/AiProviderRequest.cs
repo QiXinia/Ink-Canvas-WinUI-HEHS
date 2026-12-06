@@ -1,4 +1,5 @@
 using InkCanvas.Core.AiAssistant;
+using InkCanvas.Core.Localization;
 
 namespace InkCanvas.Modules.AiAssistant.Providers;
 
@@ -20,7 +21,7 @@ public static class AiEndpoint
     {
         if (!Uri.TryCreate(address?.Trim(), UriKind.Absolute, out var uri) || uri.Scheme is not ("https" or "http")
             || uri.UserInfo.Length > 0 || uri.Fragment.Length > 0)
-            throw new ArgumentException("请输入有效的 HTTP 或 HTTPS 接口地址。");
+            throw new ArgumentException(Loc.T("modules.ai.providerRequest.invalidHttpUrl"));
         return uri;
     }
 

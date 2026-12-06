@@ -1,5 +1,7 @@
+using InkCanvas.Core.Localization;
 using InkCanvas.Host.Contracts;
 using InkCanvas.Ink;
+using InkCanvas.Controls.Lifecycle;
 using InkCanvas.Platform.Interop;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
@@ -23,6 +25,8 @@ public sealed partial class ShellController
         _bar.Bar.GestureSettingsOverride = DocumentActive ? _documentWorkspace.Gestures : null;
         _bar.Bar.SupportsViewRotation = !DocumentActive || _documentWorkspace.SupportsViewRotation;
         _bar.Bar.Controller = controller;
+        var tools = DocumentActive ? _documentWorkspace as IDocumentToolbar : null;
+        _bar.Bar.SetDocumentOptions(tools is null ? null : _documentWorkspace.Window.Title, tools is null ? null : tools.CreateToolbarOptions);
         _bar.Bar.RefreshSettingsVisuals();
         CanvasToolTargetChanged?.Invoke();
         QueueDesktopMedia();
@@ -33,7 +37,7 @@ public sealed partial class ShellController
         var service = Services.Modules.GetExport<IPdfWorkspaceService>();
         if (service is null)
         {
-            await NotifyAsync("PDF 阅读与批注", "请在「设置 → 模块与插件」中下载安装或启用「PDF 阅读与批注」，然后重启 Ink Canvas。");
+            await NotifyAsync(Loc.T("app.notice.pdfModuleMissing.title"), Loc.T("app.notice.pdfModuleMissing.message"));
             return false;
         }
         try
@@ -45,7 +49,7 @@ public sealed partial class ShellController
         }
         catch (Exception ex)
         {
-            if (!_disposed) await NotifyAsync("打开 PDF 失败", ex.GetBaseException().Message);
+            if (!_disposed) await NotifyAsync(Loc.T("app.notice.openPdfFailed.title"), ex.GetBaseException().Message);
             return false;
         }
     }
@@ -65,7 +69,7 @@ public sealed partial class ShellController
         _bar?.SetPresentationMode(false);
         ClosePptNavigationWindows();
         workspace.ControllerChanged += OnDocumentPageChanged;
-        workspace.InputBegan += OnBoardInputBegan;
+        workspace.InputBegan += OnDocumentInputBegan;
         workspace.Window.Activated += OnDocumentActivated;
         _documentForegroundCallback = (_, _, _, _, _, _, _) => _dispatcher.TryEnqueue(RefreshDocumentTarget);
         _documentForegroundHook = SetWinEventHook(3, 3, 0, _documentForegroundCallback, 0, 0, 0);
@@ -79,9 +83,19 @@ public sealed partial class ShellController
         if (args.WindowActivationState != WindowActivationState.Deactivated)
         {
             SetDocumentTarget(true);
-            if (DocumentActive) RaiseChromeAboveOverlay();
+            if (DocumentActive)
+            {
+                RaiseChromeAboveOverlay();
+                WindowChrome.EnsureAbove(_bar);
+            }
         }
         else _dispatcher.TryEnqueue(RefreshDocumentTarget);
+    }
+
+    private void OnDocumentInputBegan()
+    {
+        SetDocumentTarget(true);
+        OnBoardInputBegan();
     }
 
     private void RefreshDocumentTarget()
@@ -140,7 +154,7 @@ public sealed partial class ShellController
     {
         if (!ReferenceEquals(_documentWorkspace, workspace)) return;
         workspace.ControllerChanged -= OnDocumentPageChanged;
-        workspace.InputBegan -= OnBoardInputBegan;
+        workspace.InputBegan -= OnDocumentInputBegan;
         workspace.Window.Activated -= OnDocumentActivated;
         StopDocumentForegroundTracking();
         _documentWorkspace = null;
@@ -159,6 +173,7 @@ public sealed partial class ShellController
     {
         public IAiDocumentBridge DocumentAi => shell._documentAi;
         public Window Owner => shell.DocumentActive ? shell._documentWorkspace.Window : (Window)shell._board ?? shell._bar;
+        public bool IsBoardOpen => shell._board is not null;
         public Core.Settings.AppSettings Settings => shell.Services.Settings;
         public string DataDirectory => shell.Services.Store.Directory;
         public void SavePreferences() => shell.Services.SaveSettings();
@@ -175,6 +190,7 @@ public sealed partial class ShellController
             WindowChrome.ApplyTheme(window, Settings.Appearance.Theme);
             if (Owner is not null) WindowChrome.CenterOnOwner(window, Owner);
             shell.NotifyWindowOpened(window);
+            shell.TrackInteractiveToolWindow(window);
         }
         public void ConfigureController(InkController controller) => shell.Services.ConfigureController(controller);
         public Task<bool> CloseActiveDocumentAsync() => shell._documentWorkspace?.CloseAsync() ?? Task.FromResult(true);
@@ -184,6 +200,10 @@ public sealed partial class ShellController
                 Settings.Canvas.IsCompressPicturesUploaded, viewport, view, token);
         public void Attach(IDocumentWorkspace workspace) => shell.AttachDocument(workspace);
         public void Detach(IDocumentWorkspace workspace) => shell.DetachDocument(workspace);
-        public void ShowBoard() { if (shell._board is null) shell.ToggleBoard(); }
+        public void ShowBoard()
+        {
+            if (shell._board is null) shell.ToggleBoard();
+            else WindowActivation.Show(shell._board);
+        }
     }
 }

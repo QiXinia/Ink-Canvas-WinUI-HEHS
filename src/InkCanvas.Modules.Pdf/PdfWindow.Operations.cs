@@ -1,4 +1,5 @@
 using InkCanvas.Controls.Controls;
+using InkCanvas.Core.Localization;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -25,7 +26,7 @@ public sealed partial class PdfWindow
     {
         var cancel = new Button
         {
-            Content = "取消", MinHeight = 44, MinWidth = 104,
+            Content = Loc.T("modules.pdf.operation.cancel"), MinHeight = 44, MinWidth = 104,
             HorizontalAlignment = HorizontalAlignment.Right,
         };
         _cancelOperation = () =>
@@ -37,7 +38,7 @@ public sealed partial class PdfWindow
         cancel.Click += (_, _) => _cancelOperation?.Invoke();
         _operationLabel = new TextBlock { Text = title, TextWrapping = TextWrapping.Wrap, FontSize = 16 };
         _operationProgress = new ProgressBar { IsIndeterminate = true };
-        AutomationProperties.SetName(_operationProgress, "PDF 操作进度");
+        AutomationProperties.SetName(_operationProgress, Loc.T("modules.pdf.operation.progress"));
         AutomationProperties.SetLiveSetting(_operationLabel, AutomationLiveSetting.Polite);
         var card = new Border
         {

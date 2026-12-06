@@ -1,6 +1,8 @@
 using InkCanvas.Extensibility;
 using System.Numerics;
+using InkCanvas.Controls.Lifecycle;
 using InkCanvas.Core.Ink;
+using InkCanvas.Core.Localization;
 using InkCanvas.Features.Board;
 using InkCanvas.Host.Contracts;
 using InkCanvas.Ink;
@@ -23,16 +25,18 @@ public sealed class PdfModule : IApplicationModule
         context.Export<IPdfWorkspaceService>(_service);
         context.Export<IPdfFileService>(_service);
         context.Export<IPdfResumeService>(_service);
+        context.RegisterCommand(new("open", Loc.T("modules.pdf.module.command.open"), Loc.T("modules.pdf.module.command.openDescription"), "\uF3AD", CommandPlacement.QuickTool), () => _service.OpenAsync());
+        context.RegisterCommand(new("import", Loc.T("modules.pdf.module.command.importToBoard"), Loc.T("modules.pdf.module.command.importToBoardDescription"), "\uF15A", CommandPlacement.Insert, false), () => _service.ImportToBoardAsync());
         var workspace = context.GetService<IDocumentWorkspaceHost>();
         context.RegisterCleanup(context.GetService<IModuleSettingsRegistry>().Register(new(
-            "inkcanvas.pdf.settings", "PDF 阅读与批注", "\uF3AD", "PDF 继续 阅读 页码 上次 进度 自动 恢复 提醒",
+            "inkcanvas.pdf.settings", Loc.T("modules.pdf.module.settings.title"), "\uF3AD", Loc.T("modules.pdf.module.settings.description"),
             builder =>
             {
-                builder.AddSection("阅读进度");
-                builder.AddView("PDF 续接方式", () =>
+                builder.AddSection(Loc.T("modules.pdf.module.settings.readingProgress"));
+                builder.AddView(Loc.T("modules.pdf.module.settings.resumeBehavior"), () =>
                 {
-                    var combo = new ComboBox { Header = "重新打开 PDF 时", HorizontalAlignment = HorizontalAlignment.Stretch, MinHeight = 40 };
-                    foreach (string option in new[] { "从第一页开始", "自动回到上次阅读页", "快速提醒" }) combo.Items.Add(option);
+                    var combo = new ComboBox { Header = Loc.T("modules.pdf.module.settings.reopenPrompt"), HorizontalAlignment = HorizontalAlignment.Stretch, MinHeight = 40 };
+                    foreach (string option in new[] { Loc.T("modules.pdf.module.settings.resumeFirstPage"), Loc.T("modules.pdf.module.settings.resumeLastPage"), Loc.T("modules.pdf.module.settings.resumeReminder") }) combo.Items.Add(option);
                     combo.SelectedIndex = (int)(workspace.Settings.Resume?.Pdf ?? Core.Settings.ResumeBehavior.Reminder);
                     combo.SelectionChanged += (_, _) =>
                     {
@@ -43,8 +47,8 @@ public sealed class PdfModule : IApplicationModule
                         _ = _service.SaveReadingProgressSafelyAsync();
                     };
                     return combo;
-                }, "上次阅读页 自动恢复 中断 重启");
-                builder.AddInfo("每份 PDF 分别记忆页码。重启电脑后可自动打开上次文档，或显示 8 秒的继续提醒。忽略或超时后删除对应进度记录。文件被替换或修改时从第一页开始。");
+                }, Loc.T("modules.pdf.module.settings.resumeKeywords"));
+                builder.AddInfo(Loc.T("modules.pdf.module.settings.resumeInfo"));
             })).Dispose);
         _service.RegisterAssistant(context);
     }
@@ -76,10 +80,10 @@ internal sealed partial class PdfWorkspaceService(IDocumentWorkspaceHost host) :
             if (_window is { } current && Path.GetFullPath(path).Equals(current.FilePath, StringComparison.OrdinalIgnoreCase))
             {
                 if (!await host.CloseActiveBoardAsync() || !ReferenceEquals(_window, current)) return false;
-                current.Activate();
+                WindowActivation.Show(current);
                 return true;
             }
-            await BeginOperationAsync("正在打开 PDF…");
+            await BeginOperationAsync(Loc.T("modules.pdf.module.opening"));
             file = await OpenFileAsync(path);
             if (file is null) return false;
             renderer = await PdfRasterizer.OpenAsync(file, _operation.Token);
@@ -102,7 +106,7 @@ internal sealed partial class PdfWorkspaceService(IDocumentWorkspaceHost host) :
             _window = window;
             window.Closed += (_, _) => { if (ReferenceEquals(_window, window)) _window = null; };
             window.EndOperation();
-            window.Activate();
+            WindowActivation.Show(window);
             window.ReadingProgressChanged += OnReadingProgressChanged;
             window.Closed += (_, _) =>
             {
@@ -118,7 +122,7 @@ internal sealed partial class PdfWorkspaceService(IDocumentWorkspaceHost host) :
         catch (OperationCanceledException) when (!token.IsCancellationRequested) { return false; }
         catch (Exception ex) when (reportFailure)
         {
-            if (!_disposed && !_operation.IsCancellationRequested) await NoticeAsync("打开 PDF 失败", ex.GetBaseException().Message);
+            if (!_disposed && !_operation.IsCancellationRequested) await NoticeAsync(Loc.T("modules.pdf.module.openFailed"), ex.GetBaseException().Message);
             return false;
         }
         finally
@@ -140,9 +144,9 @@ internal sealed partial class PdfWorkspaceService(IDocumentWorkspaceHost host) :
             try { return await PdfAnnotationFile.OpenAsync(path, password, _operation.Token); }
             catch (PdfPasswordRequiredException)
             {
-                var input = new PasswordBox { PlaceholderText = "PDF 打开密码", MinWidth = 280, MinHeight = 44 };
-                var dialog = new ContentDialog { Title = password is null ? "此 PDF 需要密码" : "密码不正确，请重试", Content = input,
-                    PrimaryButtonText = "打开", CloseButtonText = "取消", DefaultButton = ContentDialogButton.Primary, XamlRoot = Root() };
+                var input = new PasswordBox { PlaceholderText = Loc.T("modules.pdf.module.passwordPlaceholder"), MinWidth = 280, MinHeight = 44 };
+                var dialog = new ContentDialog { Title = password is null ? Loc.T("modules.pdf.module.passwordRequired") : Loc.T("modules.pdf.module.passwordIncorrect"), Content = input,
+                    PrimaryButtonText = Loc.T("modules.pdf.module.open"), CloseButtonText = Loc.T("modules.pdf.module.cancel"), DefaultButton = ContentDialogButton.Primary, XamlRoot = Root() };
                 input.Loaded += (_, _) => input.Focus(FocusState.Programmatic);
                 if (await ShowDialogAsync(dialog) != ContentDialogResult.Primary) return null;
                 password = input.Password;
@@ -151,7 +155,7 @@ internal sealed partial class PdfWorkspaceService(IDocumentWorkspaceHost host) :
         return null;
     }
     private XamlRoot Root() => _operationWorkspace?.DialogRoot ?? (host.Owner?.Content as FrameworkElement)?.XamlRoot
-        ?? throw new InvalidOperationException("PDF 窗口尚未就绪，请重试。");
+        ?? throw new InvalidOperationException(Loc.T("modules.pdf.module.windowNotReady"));
 
     private Task BeginOperationAsync(string title)
     {
@@ -192,7 +196,7 @@ internal sealed partial class PdfWorkspaceService(IDocumentWorkspaceHost host) :
     private async Task NoticeAsync(string title, string text)
     {
         if (_disposed) return;
-        try { await ShowDialogAsync(new ContentDialog { Title = title, Content = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap }, CloseButtonText = "关闭", XamlRoot = Root() }); }
+        try { await ShowDialogAsync(new ContentDialog { Title = title, Content = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap }, CloseButtonText = Loc.T("modules.pdf.module.close"), XamlRoot = Root() }); }
         catch (Exception ex) { Core.Diagnostics.FileLog.WriteLogToFile("PDF notice " + text + " " + ex.Message, Core.Diagnostics.LogType.Error); }
     }
 
@@ -209,25 +213,25 @@ internal sealed partial class PdfWorkspaceService(IDocumentWorkspaceHost host) :
             // Save current editable ink first so an import from the open workspace includes it.
             if (_window is not null && Path.GetFullPath(path).Equals(_window.FilePath, StringComparison.OrdinalIgnoreCase)
                 && _window.IsDirty && !await _window.SaveAsync()) return;
-            await BeginOperationAsync("正在准备 PDF 导入…");
+            await BeginOperationAsync(Loc.T("modules.pdf.module.preparingImport"));
             file = await OpenFileAsync(path); if (file is null) return;
-            var range = new TextBox { Text = "1-" + file.Pages.Count, PlaceholderText = "例如 1-5,8,10", MinWidth = 280, MinHeight = 44 };
-            var quality = new ComboBox { ItemsSource = new[] { "标准 · 适合课堂书写", "高清 · 适合放大查看" }, SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch, MinHeight = 44 };
+            var range = new TextBox { Text = "1-" + file.Pages.Count, PlaceholderText = Loc.T("modules.pdf.module.rangePlaceholder"), MinWidth = 280, MinHeight = 44 };
+            var quality = new ComboBox { ItemsSource = new[] { Loc.T("modules.pdf.module.qualityStandard"), Loc.T("modules.pdf.module.qualityHigh") }, SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch, MinHeight = 44 };
             var error = new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.IndianRed) };
-            var panel = new StackPanel { Spacing = 12, Children = { new TextBlock { Text = "PDF 共 " + file.Pages.Count + " 页，请选择导入范围" }, range, quality, error } };
+            var panel = new StackPanel { Spacing = 12, Children = { new TextBlock { Text = Loc.T("modules.pdf.module.importSummary", file.Pages.Count) }, range, quality, error } };
             IReadOnlyList<int> indices = null;
-            var dialog = new ContentDialog { Title = "导入 PDF 到新画板页", Content = panel, PrimaryButtonText = "导入", CloseButtonText = "取消", XamlRoot = Root() };
+            var dialog = new ContentDialog { Title = Loc.T("modules.pdf.module.importTitle"), Content = panel, PrimaryButtonText = Loc.T("modules.pdf.module.import"), CloseButtonText = Loc.T("modules.pdf.module.cancel"), XamlRoot = Root() };
             dialog.PrimaryButtonClick += (_, args) =>
             {
                 try { indices = PdfPageRange.Parse(range.Text, file.Pages.Count, file.Pages.Count); }
                 catch (FormatException ex) { args.Cancel = true; error.Text = ex.Message; }
             };
             if (await ShowDialogAsync(dialog) != ContentDialogResult.Primary || indices is null) return;
-            if (!host.Board.CanAddPages(indices.Count)) throw new IOException("当前画板无法继续增加页面。");
+            if (!host.Board.CanAddPages(indices.Count)) throw new IOException(Loc.T("modules.pdf.module.boardFull"));
             var token = _operation.Token;
             var window = _operationWorkspace;
             double qualityScale = quality.SelectedIndex == 1 ? 2 : 1.5;
-            window.SetOperationProgress("正在准备页面…", 0, indices.Count);
+            window.SetOperationProgress(Loc.T("modules.pdf.module.preparingPages"), 0, indices.Count);
             renderer = await PdfRasterizer.OpenAsync(file, token);
             Directory.CreateDirectory(staging);
             var prepared = new List<(int Index, string Path)>(indices.Count);
@@ -241,16 +245,16 @@ internal sealed partial class PdfWorkspaceService(IDocumentWorkspaceHost host) :
                 var display = expanded with { Rotation = expanded.Rotation + file.GetDisplayRotation(index) };
                 double scale = ImportScale(display.DipWidth, display.DipHeight, qualityScale);
                 byte[] png = await RenderImportPageAsync(renderer, index, page, expanded, display, spacing, scale, token);
-                if ((totalBytes += png.LongLength) > 256L * 1024 * 1024) throw new IOException("所选页面图像总量超过 256 MB，请分批导入。");
+                if ((totalBytes += png.LongLength) > 256L * 1024 * 1024) throw new IOException(Loc.T("modules.pdf.module.importTooLarge"));
                 string output = Path.Combine(staging, index + ".png");
                 await File.WriteAllBytesAsync(output, png, token);
                 prepared.Add((index, output));
-                window.SetOperationProgress($"已准备 {prepared.Count} / {indices.Count} 页", prepared.Count, indices.Count);
+                window.SetOperationProgress(Loc.T("modules.pdf.module.preparedProgress", prepared.Count, indices.Count), prepared.Count, indices.Count);
             }
             // Release the PDF rendering device before materializing the board assets.
             await renderer.DisposeAsync();
             renderer = null;
-            window.SetOperationProgress("正在插入白板…", 0, prepared.Count);
+            window.SetOperationProgress(Loc.T("modules.pdf.module.insertingIntoBoard"), 0, prepared.Count);
             var pages = new List<(BoardImageAsset Image, IReadOnlyList<InkStroke> Ink)>(prepared.Count);
             string name = Path.GetFileNameWithoutExtension(path);
             foreach (var (index, output) in prepared)
@@ -260,7 +264,7 @@ internal sealed partial class PdfWorkspaceService(IDocumentWorkspaceHost host) :
                 var display = expanded with { Rotation = expanded.Rotation + file.GetDisplayRotation(index) };
                 var image = new BoardImageAsset
                 {
-                    Name = $"{name} · 第 {index + 1} 页", Data = await File.ReadAllBytesAsync(output, token),
+                    Name = Loc.T("modules.pdf.module.pageTitle", name, index + 1), Data = await File.ReadAllBytesAsync(output, token),
                     Width = display.DipWidth, Height = display.DipHeight,
                 };
                 var ink = InkStroke.CloneObjects(InkStroke.InDrawingOrder(file.GetInk(index)));
@@ -277,7 +281,7 @@ internal sealed partial class PdfWorkspaceService(IDocumentWorkspaceHost host) :
             host.ShowBoard();
         }
         catch (OperationCanceledException) { }
-        catch (Exception ex) { if (!_operation.IsCancellationRequested) await NoticeAsync("PDF 导入失败", ex.GetBaseException().Message); }
+        catch (Exception ex) { if (!_operation.IsCancellationRequested) await NoticeAsync(Loc.T("modules.pdf.module.importFailed"), ex.GetBaseException().Message); }
         finally
         {
             try { await FinishOperationAsync(file, renderer); }
@@ -308,7 +312,7 @@ internal sealed partial class PdfWorkspaceService(IDocumentWorkspaceHost host) :
                 float fit = Math.Min((width - 32) / image.Width, (height - 32) / image.Height);
                 controller.ViewTransform = Matrix3x2.CreateScale(fit) * Matrix3x2.CreateTranslation((width - image.Width * fit) / 2, 16);
             }
-            if (!host.Board.InsertPagesAfterCurrent(imported)) throw new IOException("当前画板无法继续增加页面。");
+            if (!host.Board.InsertPagesAfterCurrent(imported)) throw new IOException(Loc.T("modules.pdf.module.boardFull"));
         }
         finally
         {

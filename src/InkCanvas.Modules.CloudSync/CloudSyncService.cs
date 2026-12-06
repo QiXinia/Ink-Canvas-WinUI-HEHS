@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using InkCanvas.Core.Localization;
 using InkCanvas.Host.Contracts;
 using Microsoft.UI.Dispatching;
 using Windows.Security.Credentials;
@@ -25,7 +26,7 @@ internal sealed partial class CloudSyncService : ICloudSyncService, IDisposable
     private string _accessToken;
     private DateTimeOffset _accessUntil;
     private bool _disposed, _applyingPreferences;
-    private string _status = "填写服务地址并登录后，可开启云同步。";
+    private string _status = Loc.T("modules.other.cloudSync.service.initialStatus");
     private event Action Changed;
 
     internal CloudSyncService(ICloudSyncHost host)
@@ -55,14 +56,14 @@ internal sealed partial class CloudSyncService : ICloudSyncService, IDisposable
             _state.IntervalMinutes = Math.Clamp(policy?["syncIntervalMinutes"]?.GetValue<int>() ?? 5, 1, 120);
         }
         catch (Exception error) when (error is IOException or JsonException or InvalidOperationException or ArgumentException)
-        { _status = "学校部署配置无效，请联系管理员检查。"; }
+        { _status = Loc.T("modules.other.cloudSync.service.policyInvalid"); }
     }
 
     internal static string ValidateServiceUrl(string value)
     {
         if (!Uri.TryCreate(value?.Trim(), UriKind.Absolute, out var uri) || uri.Scheme != "https" || !string.IsNullOrEmpty(uri.UserInfo)
             || !string.IsNullOrEmpty(uri.Query) || !string.IsNullOrEmpty(uri.Fragment))
-            throw new ArgumentException("请输入有效的 HTTPS 服务地址。");
+            throw new ArgumentException(Loc.T("modules.other.cloudSync.service.urlInvalid"));
         return uri.AbsoluteUri.TrimEnd('/') + "/";
     }
 
@@ -110,14 +111,14 @@ internal sealed partial class CloudSyncService : ICloudSyncService, IDisposable
         if (data is not null) request.Content = JsonContent.Create(data, options: Json);
         using var response = await _api.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
         if (response.StatusCode == HttpStatusCode.Conflict) throw new SyncConflictException();
-        if (response.StatusCode == HttpStatusCode.Unauthorized) { _accessToken = null; throw new InvalidOperationException("账号或密码无效，或登录已过期，请重新登录。"); }
-        if (!response.IsSuccessStatusCode) throw new IOException("云同步请求失败（" + (int)response.StatusCode + "），请检查账号、配额或稍后重试。");
-        return await response.Content.ReadFromJsonAsync<T>(Json, token) ?? throw new IOException("云端响应为空。");
+        if (response.StatusCode == HttpStatusCode.Unauthorized) { _accessToken = null; throw new InvalidOperationException(Loc.T("modules.other.cloudSync.service.unauthorized")); }
+        if (!response.IsSuccessStatusCode) throw new IOException(Loc.T("modules.other.cloudSync.service.requestFailed", (int)response.StatusCode));
+        return await response.Content.ReadFromJsonAsync<T>(Json, token) ?? throw new IOException(Loc.T("modules.other.cloudSync.service.emptyResponse"));
     }
     private async Task EnsureAccessAsync(CancellationToken token = default)
     {
         if (_accessToken is not null && _accessUntil > DateTimeOffset.UtcNow.AddSeconds(30)) return;
-        string refresh = RefreshToken() ?? throw new InvalidOperationException("请先登录云同步账号。");
+        string refresh = RefreshToken() ?? throw new InvalidOperationException(Loc.T("modules.other.cloudSync.service.loginRequired"));
         var login = await SendAsync<LoginResult>(HttpMethod.Post, "v1/auth/refresh", new { refreshToken = refresh }, false, token);
         AcceptLogin(login);
     }
@@ -142,13 +143,13 @@ internal sealed partial class CloudSyncService : ICloudSyncService, IDisposable
         token.ThrowIfCancellationRequested();
         if (_disposed || !(_state.Enabled || _state.SyncPreferences) || string.IsNullOrWhiteSpace(_state.UserId) || !await _gate.WaitAsync(0, token))
         {
-            if (!reportErrors) throw new InvalidOperationException("云同步尚未就绪或已有同步正在运行。");
+            if (!reportErrors) throw new InvalidOperationException(Loc.T("modules.other.cloudSync.service.notReady"));
             return;
         }
         try
         {
             await EnsureAccessAsync(token);
-            Status("正在准备云端备份…");
+            Status(Loc.T("modules.other.cloudSync.service.preparing"));
             if (_state.Enabled)
             {
                 string snapshot = await _host.SaveSnapshotAsync(token);
@@ -157,7 +158,7 @@ internal sealed partial class CloudSyncService : ICloudSyncService, IDisposable
                 foreach (string path in _state.Pending.ToArray())
                 {
                     if (!File.Exists(path)) { _state.Pending.Remove(path); Save(); continue; }
-                    Status("正在上传 " + Path.GetFileName(path));
+                    Status(Loc.T("modules.other.cloudSync.service.uploading", Path.GetFileName(path)));
                     await UploadAsync(path, token);
                     _state.Pending.Remove(path);
                     Save();
@@ -175,24 +176,24 @@ internal sealed partial class CloudSyncService : ICloudSyncService, IDisposable
                 }
                 catch (SyncConflictException)
                 {
-                    Status("白板已备份。配置与另一设备冲突，请先恢复云端配置，或确认以本机配置更新。");
+                    Status(Loc.T("modules.other.cloudSync.service.backupConflict"));
                     if (!reportErrors) throw;
                     return;
                 }
             }
             _state.LastSyncUtc = DateTimeOffset.UtcNow;
             Save();
-            Status("同步完成 · " + _state.LastSyncUtc.Value.ToLocalTime().ToString("HH:mm:ss"));
+            Status(Loc.T("modules.other.cloudSync.service.completed", _state.LastSyncUtc.Value.ToLocalTime().ToString("HH:mm:ss")));
         }
         catch (OperationCanceledException) when (_disposed || reportErrors) { }
-        catch (Exception error) when (reportErrors) { Status(error is IOException or InvalidOperationException or ArgumentException ? error.Message : "同步暂未完成，将在下次自动重试。"); }
+        catch (Exception error) when (reportErrors) { Status(error is IOException or InvalidOperationException or ArgumentException ? error.Message : Loc.T("modules.other.cloudSync.service.retryLater")); }
         finally { _gate.Release(); }
     }
 
     private async Task UploadAsync(string path, CancellationToken token)
     {
         await using var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, true);
-        if (input.Length > 536870912) throw new IOException("此白板超过 512 MiB，请减少视频等媒体后重试。");
+        if (input.Length > 536870912) throw new IOException(Loc.T("modules.other.cloudSync.service.fileTooLarge"));
         string hash = Convert.ToHexStringLower(await SHA256.HashDataAsync(input, token));
         input.Position = 0;
         var ticket = await SendAsync<UploadTicket>(HttpMethod.Post, "v1/files/uploads", new { name = Path.GetFileName(path), sha256 = hash, size = input.Length }, token: token);
@@ -205,13 +206,13 @@ internal sealed partial class CloudSyncService : ICloudSyncService, IDisposable
             if (!request.Headers.TryAddWithoutValidation(header.Key, header.Value))
             { request.Content.Headers.Remove(header.Key); request.Content.Headers.TryAddWithoutValidation(header.Key, header.Value); }
         using var response = await _objects.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
-        if (!response.IsSuccessStatusCode && response.StatusCode != HttpStatusCode.Conflict) throw new IOException("白板上传暂未完成，下次将重试。");
+        if (!response.IsSuccessStatusCode && response.StatusCode != HttpStatusCode.Conflict) throw new IOException(Loc.T("modules.other.cloudSync.service.uploadRetry"));
         await SendAsync<CloudFile>(HttpMethod.Post, "v1/files/" + ticket.Id + "/commit", token: token);
     }
     private static Uri ObjectUri(string value)
     {
         if (!Uri.TryCreate(value, UriKind.Absolute, out var uri) || uri.Scheme != "https" || !string.IsNullOrEmpty(uri.UserInfo))
-            throw new IOException("云端返回了不安全的文件地址。");
+            throw new IOException(Loc.T("modules.other.cloudSync.service.unsafeUrl"));
         return uri;
     }
     private async Task RestorePreferencesAsync(bool uploadLocal)
@@ -231,7 +232,7 @@ internal sealed partial class CloudSyncService : ICloudSyncService, IDisposable
         _state.PreferenceVersion = cloud.Version;
         _state.PreferencesDirty = false;
         Save();
-        Status(uploadLocal ? "已确认使用本机配置更新云端。" : "已恢复云端偏好。");
+        Status(uploadLocal ? Loc.T("modules.other.cloudSync.service.publishedLocal") : Loc.T("modules.other.cloudSync.service.restoredLocal"));
     }
     private async Task DownloadAsync(CloudFile file)
     {
@@ -239,7 +240,7 @@ internal sealed partial class CloudSyncService : ICloudSyncService, IDisposable
         string directory = Path.Combine(_host.DefaultDirectory, "CloudDownloads");
         Directory.CreateDirectory(directory);
         string name = Path.GetFileName(file.Name);
-        if (name != file.Name || !name.EndsWith(".icink", StringComparison.OrdinalIgnoreCase)) throw new IOException("云端文件名无效。");
+        if (name != file.Name || !name.EndsWith(".icink", StringComparison.OrdinalIgnoreCase)) throw new IOException(Loc.T("modules.other.cloudSync.service.invalidFileName"));
         string destination = Path.Combine(directory, Path.GetFileNameWithoutExtension(name) + "-" + Guid.NewGuid().ToString("N")[..8] + ".icink");
         string temporary = destination + ".partial";
         try
@@ -254,15 +255,15 @@ internal sealed partial class CloudSyncService : ICloudSyncService, IDisposable
                 while ((count = await stream.ReadAsync(buffer, _lifetime.Token)) > 0)
                 {
                     bytes += count;
-                    if (bytes > file.Size || bytes > 536870912) throw new IOException("云端文件大小校验失败。");
+                    if (bytes > file.Size || bytes > 536870912) throw new IOException(Loc.T("modules.other.cloudSync.service.sizeMismatch"));
                     await output.WriteAsync(buffer.AsMemory(0, count), _lifetime.Token);
                 }
-                if (bytes != file.Size) throw new IOException("云端文件不完整。");
+                if (bytes != file.Size) throw new IOException(Loc.T("modules.other.cloudSync.service.incomplete"));
             }
             await using (var input = File.OpenRead(temporary))
-                if (Convert.ToHexStringLower(await SHA256.HashDataAsync(input, _lifetime.Token)) != file.Sha256) throw new IOException("云端文件完整性校验失败。");
+                if (Convert.ToHexStringLower(await SHA256.HashDataAsync(input, _lifetime.Token)) != file.Sha256) throw new IOException(Loc.T("modules.other.cloudSync.service.integrityFailed"));
             File.Move(temporary, destination);
-            Status("已恢复副本至 " + destination);
+            Status(Loc.T("modules.other.cloudSync.service.restoredCopy", destination));
         }
         finally { if (File.Exists(temporary)) File.Delete(temporary); }
     }

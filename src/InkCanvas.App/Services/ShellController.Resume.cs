@@ -1,5 +1,6 @@
 using InkCanvas.App.Views;
 using InkCanvas.Core.Diagnostics;
+using InkCanvas.Core.Localization;
 using InkCanvas.Core.Settings;
 using InkCanvas.Features.Persistence;
 using InkCanvas.Host.Contracts;
@@ -29,7 +30,7 @@ public sealed partial class ShellController
                     else
                     {
                         _boardResumePending = true;
-                        OfferResume("继续上次白板", "回到第 " + (previous.PageIndex + 1) + " 页。8 秒内未继续将清除这份恢复记录。",
+                        OfferResume(Loc.T("dialogs.shell.resume.title"), Loc.T("dialogs.shell.resume.description", previous.PageIndex + 1),
                             () => RestoreBoardResumeAsync(previous), async () =>
                             {
                                 try { await Services.BoardResume.Store.ClearAsync(previous); }
@@ -53,14 +54,14 @@ public sealed partial class ShellController
         try
         {
             if (_disposed) return;
-            if (Services.Board.HasContent && !await ConfirmAsync("继续上次白板", "恢复会替换当前白板，请先保存当前内容。是否继续？")) return;
+            if (Services.Board.HasContent && !await ConfirmAsync(Loc.T("dialogs.shell.resume.title"), Loc.T("dialogs.shell.resume.confirmMessage"))) return;
             if (ResumeStore.Normalize(Services.Settings.Resume.Whiteboard) == ResumeBehavior.Disabled) return;
             await Services.BoardResume.RestoreAsync(entry);
             Services.ApplySettings();
             if (_board is null) ToggleBoard();
             _board?.Activate();
         }
-        catch (Exception error) { await NotifyAsync("白板恢复失败", error.GetBaseException().Message); }
+        catch (Exception error) { await NotifyAsync(Loc.T("app.notice.resumeFailed.title"), error.GetBaseException().Message); }
         finally { _boardResumePending = false; }
     }
 

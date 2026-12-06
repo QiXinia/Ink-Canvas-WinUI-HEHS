@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using InkCanvas.Core.AiAssistant;
+using InkCanvas.Core.Localization;
 using InkCanvas.Platform.Ai;
 
 namespace InkCanvas.Modules.AiAssistant.Providers;
@@ -56,8 +57,8 @@ internal sealed class AiAssistantProviderStream
             }
             Emit(onDone);
         }
-        catch (OperationCanceledException) { Emit(() => onError("AI 请求超时或已取消。")); }
-        catch (Exception) { Emit(() => onError("AI 请求失败，请检查连接、API Key、协议、模型权限和截图输入设置。")); }
+        catch (OperationCanceledException) { Emit(() => onError(Loc.T("modules.ai.providerStream.requestCancelled"))); }
+        catch (Exception) { Emit(() => onError(Loc.T("modules.ai.providerStream.requestFailed"))); }
         finally { _cancellation.Dispose(); }
     }
 
@@ -140,7 +141,7 @@ internal sealed class AiAssistantProviderStream
             result.Add(new() { Kind = request.Teaching == AssistantTeachingMode.StepByStep && request.Purpose != "region"
                 ? AssistantEventKind.Step : AssistantEventKind.Token, Index = 1, Text = answer });
         }
-        if (result.Count == 0) throw new InvalidDataException("模型没有返回有效解答。");
+        if (result.Count == 0) throw new InvalidDataException(Loc.T("modules.ai.providerStream.noValidAnswer"));
         return result;
     }
 

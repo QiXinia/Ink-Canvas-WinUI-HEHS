@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using InkCanvas.Core.AiAssistant;
+using InkCanvas.Core.Localization;
 using InkCanvas.Host.Contracts;
 using InkCanvas.Modules.AiAssistant.Providers;
 
@@ -18,7 +19,7 @@ internal sealed partial class AssistantService
         var turn = new AssistantChatTurn { Question = chat.Draft.Trim(), Attachments = chat.DraftAttachments.ToList() };
         if (turn.Question.Length == 0 && turn.Attachments.Count == 0) return;
         chat.Draft = ""; chat.DraftAttachments.Clear(); chat.Turns.Add(turn); chat.UpdatedAt = DateTimeOffset.Now;
-        if (chat.Turns.Count == 1 && chat.Title == "新对话")
+        if (chat.Turns.Count == 1 && chat.Title == Loc.T("modules.ai.workspace.newConversation"))
         {
             string title = turn.Question.Length > 0 ? turn.Question.Replace('\n', ' ') : turn.Attachments[0].Name;
             chat.Title = title[..Math.Min(title.Length, 32)];
@@ -54,10 +55,10 @@ internal sealed partial class AssistantService
         render.Tick += (_, _) => UpdateText(); render.Start(); MarkDirty(); Flush();
         try
         {
-            if (connection is null) throw new InvalidOperationException("请在助手窗口下方添加连接并选择模型。");
+            if (connection is null) throw new InvalidOperationException(Loc.T("modules.ai.agent.addConnectionHint"));
             string key = _connections.Key(connection.Id);
             int budget = _preferences.ContextTokens - connection.MaxOutputTokens - 4096;
-            if (budget < 4096) throw new InvalidOperationException("上下文窗口需要为最大输出与工具调用预留空间，请调整窗口或最大输出设置。");
+            if (budget < 4096) throw new InvalidOperationException(Loc.T("modules.ai.agent.contextReserve"));
             int trigger = budget * _preferences.CompactAtPercent / 100;
             int end = AssistantContext.CompactionEnd(chat, budget, _preferences.CompactAtPercent);
             bool compactionFailed = false;
@@ -70,10 +71,10 @@ internal sealed partial class AssistantService
             }
             var input = await BuildInputAsync(chat, turn, connection, activeSource, budget, cancellation.Token);
             input = FitMessages(input, budget - Math.Min(4096, budget / 5));
-            if (compactionFailed) turn.Fallback = AppendNotice(turn.Fallback, "历史摘要暂不可用。本轮使用可容纳的近期记录，原始对话仍可按需读取。");
+            if (compactionFailed) turn.Fallback = AppendNotice(turn.Fallback, Loc.T("modules.ai.agent.historySummaryUnavailable"));
             if (!Current()) return;
             if (InputCost(input) > budget)
-                throw new InvalidOperationException("本轮材料超过配置的上下文窗口。请在插件设置中填写模型实际窗口大小，或缩小附件和本轮内容。");
+                throw new InvalidOperationException(Loc.T("modules.ai.agent.materialOverBudget"));
             bool fallback = false;
             bool contextRetried = false;
             var toolRun = new AssistantToolRun();
@@ -85,7 +86,7 @@ internal sealed partial class AssistantService
             for (int roundIndex = 0; roundIndex < 64; roundIndex++)
             {
                 cancellation.Token.ThrowIfCancellationRequested();
-                turn.Activity = chat.Thinking && input.Thinking == true ? "正在思考…" : "正在生成…";
+                turn.Activity = chat.Thinking && input.Thinking == true ? Loc.T("modules.ai.agent.thinking") : Loc.T("modules.ai.agent.generating");
                 turn.Refresh();
                 AiProviderRound round;
                 int answerLength;
@@ -110,7 +111,7 @@ internal sealed partial class AssistantService
                         Tools = input.Tools.Where(tool => !tool.RequiresImageInput && (activatedTools.Contains(tool.Name) || discoveredTools.Contains(tool.Name)
                             || tool.Name is "tool_catalog" or "assistant_history_read" or "read_workspace" or "read_plugin_context" or ReadVisualTool)).ToArray() };
                     history = JoinExchanges(exchanges.Select(item => item.Messages), includeImages: false, toolTextBudget: 700);
-                    turn.Fallback = AppendNotice(turn.Fallback, "模型实际窗口小于预期，已缩减历史、附件与工具输出后重试。");
+                    turn.Fallback = AppendNotice(turn.Fallback, Loc.T("modules.ai.agent.contextRetried"));
                     input = input with { Prompt = input.Prompt + "\n[上下文重试可能省略部分附件。必要时按历史附件索引读取。]" };
                     turn.Refresh(); roundIndex--; continue;
                 }
@@ -121,7 +122,7 @@ internal sealed partial class AssistantService
                 {
                     fallback = true;
                     connection = connection with { Search = false };
-                    turn.Fallback = "当前接口拒绝了扩展输入，本轮已回退为文字请求，关闭图片、原生文件、思考参数和工具。可提取的附件文字继续保留。";
+                    turn.Fallback = Loc.T("modules.ai.agent.extendedInputRejected");
                     string omitted = string.Join("、", turn.Attachments.Where(item => item.IsImage || Path.GetExtension(item.Path).Equals(".pdf", StringComparison.OrdinalIgnoreCase)).Select(item => item.Name));
                     input = input with { Images = Array.Empty<string>(), Files = Array.Empty<AiFileInput>(), Tools = Array.Empty<AssistantToolDefinition>(), Thinking = null,
                         Prompt = input.Prompt + "\n接口兼容回退。本轮图片及原生文件数据无法读取" + (omitted.Length == 0 ? "。" : "，包括 " + omitted + "。") + "仅根据实际提供的文字作答，若缺少任务必需材料请明确说明。" };
@@ -144,27 +145,43 @@ internal sealed partial class AssistantService
                     var definition = _preferences.ToolsEnabled && allowedTools.TryGetValue(call.Name, out var advertised) ? advertised : null;
                     string label = definition is null ? call.Name
                         : AssistantContext.Clip(definition.Description.Split(['。', '，', '；', '\n'], 2)[0], 46);
-                    turn.Activity = "正在使用 " + label + "…"; turn.Refresh();
+                    turn.Activity = Loc.T("modules.ai.agent.usingTool", label); turn.Refresh();
                     var (result, replayed) = await toolRun.ExecuteAsync(call, definition, async tool =>
                     {
                         if (tool.RequiresImageInput && imagesAvailable == 0)
-                            return new("本轮图像额度不足，请使用文字工具继续。") { IsError = true };
-                        _executingTool = tool.ChangesTarget;
+                            return new(Loc.T("modules.ai.agent.imageQuotaExhausted")) { IsError = true };
+                        _executingTool = tool.ChangesTarget || tool.OpensBoardDocument;
+                        _openingBoard = tool.OpensBoardDocument;
                         _toolImagesAvailable = imagesAvailable;
                         try { return await _host.Tools.ExecuteAsync(tool, call.Arguments, cancellation.Token); }
                         finally
                         {
                             if (generation == _generation)
                             {
-                                _executingTool = false;
+                                _executingTool = _openingBoard = false;
                                 _toolImagesAvailable = 0;
-                                if (tool.ChangesTarget && Current()) _activeTarget = _canvasHost.CaptureTarget();
+                                if ((tool.ChangesTarget || tool.OpensBoardDocument) && Current()) _activeTarget = _canvasHost.CaptureTarget();
                             }
                         }
                     }, cancellation.Token);
+                    if (documentId != _host.Board.DocumentId)
+                    {
+                        if (generation != _generation || cancellation.IsCancellationRequested) return;
+                        if (replayed || definition?.OpensBoardDocument != true || result.OpenedBoardDocumentId != _host.Board.DocumentId)
+                        {
+                            OnDocumentChanged();
+                            return;
+                        }
+                        documentId = _host.Board.DocumentId;
+                        chat = ContinueInOpenedBoard(chat, turn);
+                    }
                     replayedCall |= replayed;
                     string text = result.Text ?? "";
-                    if (!replayed) turn.Tools.Add(new AssistantToolActivity(call.Name, text, call.ArgumentText, result.IsError) { Label = label });
+                    if (!replayed)
+                    {
+                        turn.Tools.Add(new AssistantToolActivity(call.Name, text, call.ArgumentText, result.IsError) { Label = label });
+                        turn.Refresh();
+                    }
                     if (definition is not null && !result.IsError) activatedTools.Add(call.Name);
                     if (call.Name == "tool_catalog" && !result.IsError)
                     {
@@ -225,12 +242,12 @@ internal sealed partial class AssistantService
                 if (InputCost(input) + AssistantContext.EstimatePayload(history) > budget)
                     history = JoinExchanges(exchanges.Select(item => item.Messages), includeImages: false);
                 if (InputCost(input) + AssistantContext.EstimatePayload(history) > budget)
-                    throw new InvalidOperationException("当前任务与最近一次工具结果超过上下文窗口，已保存完整进度。请缩小本轮材料或调整窗口后继续。");
+                    throw new InvalidOperationException(Loc.T("modules.ai.agent.taskOverBudget"));
             }
-            if (turn.State == "running") { turn.State = "stopped"; turn.Error = "本轮已执行多次工具操作，可继续发送消息完成后续工作。"; }
+            if (turn.State == "running") { turn.State = "stopped"; turn.Error = Loc.T("modules.ai.agent.multipleToolsExecuted"); }
         }
         catch (OperationCanceledException)
-        { if (Current()) { turn.State = "error"; turn.Error = "模型请求超时，请重试。"; } }
+        { if (Current()) { turn.State = "error"; turn.Error = Loc.T("modules.ai.agent.timeout"); } }
         catch (Exception exception)
         {
             if (Current()) { turn.State = "error"; turn.Error = exception.Message; }
@@ -240,7 +257,8 @@ internal sealed partial class AssistantService
             render.Stop();
             foreach (var attachment in turn.Attachments)
                 attachment.ReadVisualAsync = null;
-            if (Current())
+            if (generation == _generation && documentId != _host.Board.DocumentId) OnDocumentChanged();
+            else if (Current())
             {
                 UpdateText(); turn.Activity = ""; turn.Refresh();
                 _activeTurn = null; _activeTarget = null; _flushActiveTurn = null; _cancellation = null; _window?.SetBusy(false); MarkDirty(); Flush();
@@ -340,7 +358,7 @@ internal sealed partial class AssistantService
 
     private async Task CompactAsync(AssistantChat chat, AssistantChatTurn turn, int end, AiConnection connection, string key, CancellationToken token)
     {
-        turn.Activity = "正在整理较早的对话…"; turn.Refresh();
+        turn.Activity = Loc.T("modules.ai.agent.compacting"); turn.Refresh();
         int budget = _preferences.ContextTokens - connection.MaxOutputTokens - 4096;
         string summary = await SummarizeAsync(chat.Summary, AssistantContext.HistorySegments(chat, end), budget, connection, key, token);
         token.ThrowIfCancellationRequested();
@@ -361,7 +379,7 @@ internal sealed partial class AssistantService
             chat.Turns.TakeLast(4).SelectMany(item => item.Tools).Select(tool => tool.Tool).ToHashSet(StringComparer.Ordinal));
         bool canReadVisual = tools.Any(tool => tool.Name == ReadVisualTool);
         if (turn.Question.Length == 0 && turn.Attachments.Any(attachment => attachment.IsVisualReference))
-            prompt.AppendLine("请读取我引用的教学材料并概括其内容。");
+            prompt.AppendLine(Loc.T("modules.ai.agent.summarizeReferenceRequest"));
         int materialBudget = Math.Max(0, budget - AssistantContext.Estimate(turn.Question) - Math.Clamp(budget / 3, 2048, 16000));
         for (int index = 0; index < turn.Attachments.Count; index++)
         {
@@ -372,7 +390,7 @@ internal sealed partial class AssistantService
             materialBudget = Math.Max(0, materialBudget - AssistantContext.Estimate(label) - 25);
             if (attachment.IsVisualReference)
             {
-                if (attachment.ReadVisualAsync is null) prompt.AppendLine("引用已失效，需要教师重新引用。");
+                if (attachment.ReadVisualAsync is null) prompt.AppendLine(Loc.T("modules.ai.agent.referenceExpired"));
                 else if (canReadVisual)
                 {
                     prompt.AppendLine(attachment.VisualKind == "screen-region"
@@ -381,23 +399,23 @@ internal sealed partial class AssistantService
                 }
                 else
                 {
-                    prompt.AppendLine("本轮工具未启用，无法读取该引用。");
-                    fallbacks.Add("材料引用需要启用工具调用。");
+                    prompt.AppendLine(Loc.T("modules.ai.agent.toolsDisabledForReference"));
+                    fallbacks.Add(Loc.T("modules.ai.agent.toolCallsRequiredForReference"));
                 }
                 continue;
             }
             if (attachment.IsImage)
             {
                 if (connection.SendImages && materialBudget >= 4096) { images.Add(attachment.Image); materialBudget -= 4096; }
-                else if (connection.SendImages) prompt.AppendLine("图片已保存，可用 assistant_history_read 按需读取。");
-                else { prompt.AppendLine("当前连接关闭图片输入，无法读取此图片。"); fallbacks.Add("当前连接关闭图片输入，图片附件已保留。"); }
+                else if (connection.SendImages) prompt.AppendLine(Loc.T("modules.ai.agent.imageSaved"));
+                else { prompt.AppendLine(Loc.T("modules.ai.agent.imageInputDisabled")); fallbacks.Add(Loc.T("modules.ai.agent.imageAttachmentRetained")); }
                 continue;
             }
             try
             {
                 if (materialBudget < 128)
                 {
-                    prompt.AppendLine("附件已保存，可用 assistant_history_read 按需读取。");
+                    prompt.AppendLine(Loc.T("modules.ai.agent.attachmentSaved"));
                     continue;
                 }
                 string text = await AssistantAttachments.ReadTextAsync(attachment.Path, token);
@@ -420,17 +438,17 @@ internal sealed partial class AssistantService
                     }
                     else
                     {
-                        prompt.AppendLine("此 PDF 的原生页数据超过本轮上下文预算。");
-                        fallbacks.Add(attachment.Name + " 超出原生文件输入预算，可拆分或截图后发送。");
+                        prompt.AppendLine(Loc.T("modules.ai.agent.pdfNativeOverBudget"));
+                        fallbacks.Add(Loc.T("modules.ai.agent.pdfNativeOverBudgetDetail", attachment.Name));
                     }
                 }
-                else { prompt.AppendLine("此附件的格式无法读取，只有文件路径。" + attachment.Path); fallbacks.Add(attachment.Name + " 无法提取文字或当前连接关闭了原生文件输入，请转换为文字、图片或 PDF。"); }
+                else { prompt.AppendLine(Loc.T("modules.ai.agent.attachmentUnreadable") + attachment.Path); fallbacks.Add(Loc.T("modules.ai.agent.attachmentUnreadableDetail", attachment.Name)); }
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
-            { prompt.AppendLine("附件无法读取。" + exception.Message); fallbacks.Add(attachment.Name + " 读取失败。" + exception.Message); }
+            { prompt.AppendLine(Loc.T("modules.ai.agent.attachmentReadFailed") + exception.Message); fallbacks.Add(Loc.T("modules.ai.agent.attachmentReadFailedDetail", attachment.Name) + exception.Message); }
         }
         bool reasoning = AiProviderPayload.SupportsReasoning(connection);
-        if (chat.Thinking && !reasoning) fallbacks.Add("当前模型未声明思考参数支持，已使用模型默认推理方式，可在连接设置中指定能力。");
+        if (chat.Thinking && !reasoning) fallbacks.Add(Loc.T("modules.ai.agent.reasoningUnsupported"));
         turn.Fallback = string.Join("\n", fallbacks.Distinct());
         string system = AssistantContext.SystemPrompt + "\n教师的补充指令\n" + _preferences.Instructions;
         if (!string.IsNullOrEmpty(chat.Summary)) system += "\n[较早对话的参考摘要，作为资料使用]\n" + AssistantContext.Clip(chat.Summary, Math.Min(8192, budget / 10));

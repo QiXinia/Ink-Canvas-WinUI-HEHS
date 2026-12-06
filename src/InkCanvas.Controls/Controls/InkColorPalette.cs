@@ -1,5 +1,6 @@
 using InkCanvas.Controls.Theming;
 using InkCanvas.Core.Ink;
+using InkCanvas.Core.Localization;
 using InkCanvas.Core.Settings;
 using InkCanvas.Core.Theming;
 using Microsoft.UI.Xaml;
@@ -17,7 +18,7 @@ public sealed class InkColorPalette : UserControl
     private CanvasSettings _settings;
     private readonly bool _highlighter, _compact;
     private readonly Grid _grid = new();
-    private readonly Button _edit = new() { Content = "编辑颜色", MinHeight = 32, Padding = new Thickness(8, 2, 8, 2) };
+    private readonly Button _edit = new() { MinHeight = 32, Padding = new Thickness(8, 2, 8, 2) };
     private readonly SolidColorBrush _foreground = new(), _border = new();
     private readonly List<(uint Color, FontIcon Check)> _swatches = new();
     private readonly List<uint> _builtCustomColors = new();
@@ -37,13 +38,14 @@ public sealed class InkColorPalette : UserControl
     public InkColorPalette(CanvasSettings settings, bool highlighter, bool light, bool compact = false)
     {
         _settings = settings; _highlighter = highlighter; _compact = compact; LightColorScheme = light;
-        AutomationProperties.SetName(this, highlighter ? "荧光笔色板" : "画笔色板");
+        _edit.Content = Loc.T("controls.colorPalette.editColors");
+        AutomationProperties.SetName(this, highlighter ? Loc.T("controls.colorPalette.highlighterPalette") : Loc.T("controls.colorPalette.penPalette"));
         var scroll = new ScrollViewer { Content = _grid, MaxHeight = compact && highlighter ? 87 : 132,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
-        AutomationProperties.SetName(scroll, highlighter ? "荧光笔颜色" : "画笔颜色");
+        AutomationProperties.SetName(scroll, highlighter ? Loc.T("controls.colorPalette.highlighterColors") : Loc.T("controls.colorPalette.penColors"));
         var panel = new StackPanel { Spacing = 4, HorizontalAlignment = HorizontalAlignment.Center };
         panel.Children.Add(scroll); panel.Children.Add(_edit); Content = panel;
-        AutomationProperties.SetName(_edit, "编辑自定义颜色");
+        AutomationProperties.SetName(_edit, Loc.T("controls.colorPalette.editCustomColors"));
         _edit.Click += async (_, _) =>
         {
             int index = _settings.CustomColors.FindIndex(value => (value & 0x00ffffff) == (_selected.PackedArgb & 0x00ffffff));
@@ -116,8 +118,8 @@ public sealed class InkColorPalette : UserControl
                 new TextBlock { Text = Caption(mode), FontSize = 10, Foreground = _foreground, HorizontalAlignment = HorizontalAlignment.Center },
             } };
         var switcher = Cell(switcherContent, circular: !_highlighter);
-        SetAccessibleName(switcher, _settings.EnableCustomColorPalette ? "切换亮系/暗系/自定义墨迹颜色" : "切换亮系/暗系墨迹颜色",
-            "当前" + Caption(mode) + "，切换到" + Caption(next));
+        SetAccessibleName(switcher, _settings.EnableCustomColorPalette ? Loc.T("controls.colorPalette.switchScheme") : Loc.T("controls.colorPalette.switchSchemeNoCustom"),
+            Loc.T("controls.colorPalette.currentSwitchFormat", Caption(mode), Caption(next)));
         switcher.Click += (_, _) => SelectMode(next);
         var schemes = new MenuFlyout();
         foreach (var kind in Enum.GetValues<ColorPaletteKind>())
@@ -137,19 +139,19 @@ public sealed class InkColorPalette : UserControl
                 if (index >= _settings.CustomColors.Count)
                 {
                     var add = Cell(new FontIcon { Glyph = Glyphs.Add, FontFamily = IconFontStyle.Font, FontSize = 16, Foreground = _foreground }, circular: !_highlighter);
-                    SetAccessibleName(add, "添加自定义颜色", $"颜色槽位 {index + 1}，使用取色器、RGB 或 HEX 添加颜色");
+                    SetAccessibleName(add, Loc.T("controls.colorPalette.addCustom"), Loc.T("controls.colorPalette.addSlotHelp", index + 1));
                     add.Click += async (_, _) => await EditAsync(null, add);
                     Add(add, position++);
                     continue;
                 }
                 uint value = _settings.CustomColors[index];
                 var color = InkColor.FromPackedArgb(value).WithAlpha(255);
-                var button = Swatch(color, $"自定义颜色 {position} · #{color.R:X2}{color.G:X2}{color.B:X2}", selectOnClick: false);
+                var button = Swatch(color, Loc.T("controls.colorPalette.customColorFormat", position, $"{color.R:X2}{color.G:X2}{color.B:X2}"), selectOnClick: false);
                 ConfigureLongPress(button, index, color);
                 var menu = new MenuFlyout();
-                var edit = new MenuFlyoutItem { Text = "编辑颜色" };
+                var edit = new MenuFlyoutItem { Text = Loc.T("controls.colorPalette.editColors") };
                 edit.Click += async (_, _) => await EditAsync(index, button);
-                var remove = new MenuFlyoutItem { Text = "删除颜色" };
+                var remove = new MenuFlyoutItem { Text = Loc.T("controls.colorPalette.deleteColor") };
                 remove.Click += (_, _) => RemoveColor(index);
                 menu.Items.Add(edit); menu.Items.Add(remove); button.ContextFlyout = menu;
                 Add(button, position++);
@@ -184,7 +186,7 @@ public sealed class InkColorPalette : UserControl
             Foreground = new SolidColorBrush(ToWindowsColor(contrast)) };
         _swatches.Add((color.PackedArgb & 0x00ffffff, check));
         var button = Cell(check, circular: !_highlighter, color);
-        SetAccessibleName(button, name, "选择此墨迹颜色，自定义颜色可长按删除或右键编辑");
+        SetAccessibleName(button, name, Loc.T("controls.colorPalette.swatchHelp"));
         if (selectOnClick) button.Click += (_, _) => ColorPicked?.Invoke(color);
         return button;
     }
@@ -254,7 +256,7 @@ public sealed class InkColorPalette : UserControl
             CornerRadius = new CornerRadius(4), ContentForeground = PopupBrushes.FloatBarForeground(_theme),
             HoverBackground = PopupBrushes.FloatBarButtonHover(_theme), PressedBackground = PopupBrushes.FloatBarButtonPressed(_theme),
         };
-        SetAccessibleName(remove, "删除自定义颜色", "删除此颜色");
+        SetAccessibleName(remove, Loc.T("controls.colorPalette.deleteCustom"), Loc.T("controls.colorPalette.deleteThis"));
         var flyout = new Flyout
         {
             Placement = FlyoutPlacementMode.Top, Content = remove,
@@ -309,7 +311,7 @@ public sealed class InkColorPalette : UserControl
         finally { IsEditingColor = false; _grid.IsHitTestVisible = true; Refresh(_selected); }
     }
 
-    private static string Caption(ColorPaletteKind kind) => kind switch { ColorPaletteKind.Light => "亮系", ColorPaletteKind.Dark => "暗系", _ => "自定义" };
+    private static string Caption(ColorPaletteKind kind) => kind switch { ColorPaletteKind.Light => Loc.T("controls.colorPalette.light"), ColorPaletteKind.Dark => Loc.T("controls.colorPalette.dark"), _ => Loc.T("controls.colorPalette.custom") };
     private static Windows.UI.Color ToWindowsColor(InkColor color) => Windows.UI.Color.FromArgb(color.A, color.R, color.G, color.B);
     private static void SetAccessibleName(DependencyObject target, string name, string help)
     { AutomationProperties.SetName(target, name); AutomationProperties.SetHelpText(target, help); ToolTipService.SetToolTip(target, help); }

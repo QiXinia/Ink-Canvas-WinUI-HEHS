@@ -208,6 +208,7 @@
   "controls.shapeMenu.library": "Shape library ▾",
   "controls.shapeMenu.libraryWithCategoryFormat": "Shape library · {0} ▾",
   "controls.shapeMenu.chooseLibrary": "Choose shape library",
+  "controls.shapeMenu.categoryHelpFormat": "{0} shapes",
   "controls.shapeMenu.extensions": "Extensions",
   "controls.shapeMenu.polygons": "Polygons",
   "controls.shapeMenu.editablePolygon": "Editable polygon",

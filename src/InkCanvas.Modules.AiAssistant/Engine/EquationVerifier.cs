@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using InkCanvas.Core.Localization;
 
 namespace InkCanvas.Core.AiAssistant;
 
@@ -28,7 +29,7 @@ public static class EquationVerifier
         }
         catch (Exception)
         {
-            return new VerificationResult(VerificationStatus.Unverified, "无法解析方程");
+            return new VerificationResult(VerificationStatus.Unverified, Loc.T("modules.ai.verifier.unparsable"));
         }
     }
 
@@ -38,7 +39,7 @@ public static class EquationVerifier
         {
             return new VerificationResult(
                 VerificationStatus.LowConfidence,
-                "置信度 " + Number(confidence) + " 低于 0.5，结果仅供参考");
+                Loc.T("modules.ai.verifier.lowConfidence", Number(confidence)));
         }
 
         return Verify(formulaOrText);
@@ -52,18 +53,18 @@ public static class EquationVerifier
         }
 
         int equals = normalized.IndexOf('=');
-        if (equals < 0) return Unverified("未找到等号，无法解析");
-        if (normalized.IndexOf('=', equals + 1) >= 0) return Unverified("包含多个等号，无法解析");
+        if (equals < 0) return Unverified(Loc.T("modules.ai.verifier.noEquals"));
+        if (normalized.IndexOf('=', equals + 1) >= 0) return Unverified(Loc.T("modules.ai.verifier.multipleEquals"));
 
         string lhs = normalized.Substring(0, equals);
         string rhs = normalized.Substring(equals + 1);
-        if (lhs.Length == 0 || rhs.Length == 0) return Unverified("等号两侧不完整");
+        if (lhs.Length == 0 || rhs.Length == 0) return Unverified(Loc.T("modules.ai.verifier.incompleteSides"));
 
         if (!TryDetectVariable(lhs, out char leftVariable, out error)) return Unverified(error);
         if (!TryDetectVariable(rhs, out char rightVariable, out error)) return Unverified(error);
         if (leftVariable != '\0' && rightVariable != '\0' && leftVariable != rightVariable)
         {
-            return Unverified("未知数不一致（" + leftVariable + " / " + rightVariable + "）");
+            return Unverified(Loc.T("modules.ai.verifier.inconsistentUnknowns", leftVariable + " / " + rightVariable));
         }
 
         char variable = leftVariable != '\0' ? leftVariable : rightVariable;
@@ -85,7 +86,7 @@ public static class EquationVerifier
 
         foreach (int power in difference.Keys)
         {
-            if (power > 2) return Unverified("仅支持一元一次或一元二次方程");
+            if (power > 2) return Unverified(Loc.T("modules.ai.verifier.onlyLinearQuadratic"));
         }
 
         double a = Get(difference, 2);
@@ -104,10 +105,10 @@ public static class EquationVerifier
 
         if (Math.Abs(c) <= Tolerance)
         {
-            return new VerificationResult(VerificationStatus.Verified, "等式恒成立");
+            return new VerificationResult(VerificationStatus.Verified, Loc.T("modules.ai.verifier.identity"));
         }
 
-        return Unverified("方程无解：" + Number(c) + " ≠ 0");
+        return Unverified(Loc.T("modules.ai.verifier.noSolution", Number(c) + " ≠ 0"));
     }
 
     private static VerificationResult SolveQuadratic(
@@ -121,7 +122,7 @@ public static class EquationVerifier
         double discriminant = b * b - 4 * a * c;
         if (discriminant < -Tolerance)
         {
-            return Unverified("判别式 Δ = " + Number(discriminant) + " < 0，方程无实根（复数根）");
+            return Unverified(Loc.T("modules.ai.verifier.negativeDiscriminant", Number(discriminant)));
         }
 
         double root = Math.Sqrt(Math.Max(0, discriminant));
@@ -152,7 +153,7 @@ public static class EquationVerifier
             double error = Math.Abs(Evaluate(left, root) - Evaluate(right, root));
             if (error > Tolerance)
             {
-                return Unverified("代入 " + name + "=" + Number(root) + " 不成立（误差 " + Number(error) + "）");
+                return Unverified(Loc.T("modules.ai.verifier.substitutionFailed", name + "=" + Number(root), Number(error)));
             }
 
             confirmed.Add(root);
@@ -167,7 +168,7 @@ public static class EquationVerifier
 
         return new VerificationResult(
             VerificationStatus.Verified,
-            "代入 " + string.Join("、", parts) + " 成立");
+            Loc.T("modules.ai.verifier.substitutionHolds", string.Join("、", parts)));
     }
 
     private static bool TryNormalize(string raw, out string text, out string error)
@@ -178,7 +179,7 @@ public static class EquationVerifier
         string plain = AssistantText.LatexToPlain(raw ?? "");
         if (string.IsNullOrEmpty(plain))
         {
-            error = "内容为空，无法解析";
+            error = Loc.T("modules.ai.verifier.empty");
             return false;
         }
 
@@ -252,7 +253,7 @@ public static class EquationVerifier
                 || c == '.';
             if (!allowed)
             {
-                error = "包含非代数符号“" + c + "”";
+                error = Loc.T("modules.ai.verifier.nonAlgebraicSymbol", c);
                 return false;
             }
 
@@ -262,7 +263,7 @@ public static class EquationVerifier
         text = output.ToString();
         if (text.Length == 0)
         {
-            error = "内容为空，无法解析";
+            error = Loc.T("modules.ai.verifier.empty");
             return false;
         }
 
@@ -290,7 +291,7 @@ public static class EquationVerifier
 
             if (variable != lower)
             {
-                error = "包含多个未知数（" + variable + "、" + lower + "）";
+                error = Loc.T("modules.ai.verifier.multipleUnknowns", variable + "、" + lower);
                 return false;
             }
         }
@@ -333,7 +334,7 @@ public static class EquationVerifier
 
             if (!needTerm)
             {
-                error = "表达式缺少运算符";
+                error = Loc.T("modules.ai.verifier.missingOperator");
                 return false;
             }
 
@@ -350,7 +351,7 @@ public static class EquationVerifier
                 string token = expression.Substring(start, index - start);
                 if (!double.TryParse(token, NumberStyles.Float, CultureInfo.InvariantCulture, out number))
                 {
-                    error = "无法解析系数 " + token;
+                    error = Loc.T("modules.ai.verifier.badCoefficient", token);
                     return false;
                 }
 
@@ -364,7 +365,7 @@ public static class EquationVerifier
                     index >= expression.Length ||
                     char.ToLowerInvariant(expression[index]) != variable)
                 {
-                    error = "仅支持“系数×未知数”形式的乘法";
+                    error = Loc.T("modules.ai.verifier.unsupportedMultiplication");
                     return false;
                 }
             }
@@ -389,7 +390,7 @@ public static class EquationVerifier
 
                     if (start == index)
                     {
-                        error = "指数缺失";
+                        error = Loc.T("modules.ai.verifier.missingExponent");
                         return false;
                     }
 
@@ -399,7 +400,7 @@ public static class EquationVerifier
                             CultureInfo.InvariantCulture,
                             out power) || power < 0)
                     {
-                        error = "指数不合法";
+                        error = Loc.T("modules.ai.verifier.invalidExponent");
                         return false;
                     }
                 }
@@ -416,7 +417,7 @@ public static class EquationVerifier
             }
             else
             {
-                error = "无法解析表达式片段";
+                error = Loc.T("modules.ai.verifier.badFragment");
                 return false;
             }
 
@@ -427,7 +428,7 @@ public static class EquationVerifier
 
         if (!anyTerm || needTerm)
         {
-            error = "表达式不完整";
+            error = Loc.T("modules.ai.verifier.incompleteExpression");
             return false;
         }
 

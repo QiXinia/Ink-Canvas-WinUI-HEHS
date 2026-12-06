@@ -1,4 +1,5 @@
 using InkCanvas.Core.Ink;
+using InkCanvas.Core.Localization;
 
 namespace InkCanvas.Core.Settings;
 
@@ -10,36 +11,42 @@ public static class OriginalMenuCatalog
 {
     public readonly record struct Swatch(string Name, InkColor DarkTheme, InkColor LightTheme);
 
-    public static IReadOnlyList<Swatch> PenColors { get; } = Array.AsReadOnly(new[]
+    // These labels are resolved lazily so they reflect the active locale even though the
+    // catalog is declared before Loc.Initialize runs.
+    public static IReadOnlyList<Swatch> PenColors => Array.AsReadOnly(new[]
     {
-        new Swatch("黑色", InkColor.Opaque(0, 0, 0), InkColor.Opaque(0, 0, 0)),
-        new Swatch("白色", InkColor.Opaque(255, 255, 255), InkColor.Opaque(255, 255, 255)),
-        new Swatch("红色", InkColor.Opaque(220, 38, 38), InkColor.Opaque(239, 68, 68)),
-        new Swatch("粉色", InkColor.Opaque(147, 51, 234), InkColor.Opaque(236, 72, 153)),
-        new Swatch("橙色", InkColor.Opaque(234, 88, 12), InkColor.Opaque(249, 115, 22)),
-        new Swatch("黄色", InkColor.Opaque(234, 179, 8), InkColor.Opaque(250, 204, 21)),
-        new Swatch("绿色", InkColor.Opaque(22, 163, 74), InkColor.Opaque(34, 197, 94)),
-        new Swatch("青色", InkColor.Opaque(13, 148, 136), InkColor.Opaque(20, 184, 166)),
-        new Swatch("蓝色", InkColor.Opaque(37, 99, 235), InkColor.Opaque(59, 130, 246)),
+        new Swatch(Loc.T("settings.inkOptions.color.black"), InkColor.Opaque(0, 0, 0), InkColor.Opaque(0, 0, 0)),
+        new Swatch(Loc.T("settings.inkOptions.color.white"), InkColor.Opaque(255, 255, 255), InkColor.Opaque(255, 255, 255)),
+        new Swatch(Loc.T("settings.inkOptions.color.red"), InkColor.Opaque(220, 38, 38), InkColor.Opaque(239, 68, 68)),
+        new Swatch(Loc.T("settings.inkOptions.color.pink"), InkColor.Opaque(147, 51, 234), InkColor.Opaque(236, 72, 153)),
+        new Swatch(Loc.T("settings.inkOptions.color.orange"), InkColor.Opaque(234, 88, 12), InkColor.Opaque(249, 115, 22)),
+        new Swatch(Loc.T("settings.inkOptions.color.yellow"), InkColor.Opaque(234, 179, 8), InkColor.Opaque(250, 204, 21)),
+        new Swatch(Loc.T("settings.inkOptions.color.green"), InkColor.Opaque(22, 163, 74), InkColor.Opaque(34, 197, 94)),
+        new Swatch(Loc.T("settings.inkOptions.color.cyan"), InkColor.Opaque(13, 148, 136), InkColor.Opaque(20, 184, 166)),
+        new Swatch(Loc.T("settings.inkOptions.color.blue"), InkColor.Opaque(37, 99, 235), InkColor.Opaque(59, 130, 246)),
     });
 
-    public static IReadOnlyList<Swatch> HighlighterColors { get; } = Array.AsReadOnly(new[]
+    public static IReadOnlyList<Swatch> HighlighterColors => Array.AsReadOnly(new[]
     {
-        new Swatch("荧光笔红色", InkColor.Opaque(220, 38, 38), InkColor.Opaque(220, 38, 38)),
-        new Swatch("荧光笔橙色", InkColor.Opaque(234, 88, 12), InkColor.Opaque(234, 88, 12)),
-        new Swatch("荧光笔黄色", InkColor.Opaque(234, 179, 8), InkColor.Opaque(234, 179, 8)),
-        new Swatch("荧光笔绿色", InkColor.Opaque(22, 163, 74), InkColor.Opaque(22, 163, 74)),
-        new Swatch("荧光笔青色", InkColor.Opaque(13, 148, 136), InkColor.Opaque(13, 148, 136)),
-        new Swatch("荧光笔蓝色", InkColor.Opaque(37, 99, 235), InkColor.Opaque(37, 99, 235)),
-        new Swatch("荧光笔紫色", InkColor.Opaque(147, 51, 234), InkColor.Opaque(147, 51, 234)),
+        new Swatch(Loc.T("settings.inkOptions.highlighterColor.red"), InkColor.Opaque(220, 38, 38), InkColor.Opaque(220, 38, 38)),
+        new Swatch(Loc.T("settings.inkOptions.highlighterColor.orange"), InkColor.Opaque(234, 88, 12), InkColor.Opaque(234, 88, 12)),
+        new Swatch(Loc.T("settings.inkOptions.highlighterColor.yellow"), InkColor.Opaque(234, 179, 8), InkColor.Opaque(234, 179, 8)),
+        new Swatch(Loc.T("settings.inkOptions.highlighterColor.green"), InkColor.Opaque(22, 163, 74), InkColor.Opaque(22, 163, 74)),
+        new Swatch(Loc.T("settings.inkOptions.highlighterColor.cyan"), InkColor.Opaque(13, 148, 136), InkColor.Opaque(13, 148, 136)),
+        new Swatch(Loc.T("settings.inkOptions.highlighterColor.blue"), InkColor.Opaque(37, 99, 235), InkColor.Opaque(37, 99, 235)),
+        new Swatch(Loc.T("settings.inkOptions.highlighterColor.purple"), InkColor.Opaque(147, 51, 234), InkColor.Opaque(147, 51, 234)),
     });
 
-    public static IReadOnlyList<string> PenNibs { get; } = Array.AsReadOnly(new[] { "圆形", "椭圆 · 右斜 45°" });
-
-    public static IReadOnlyList<string> PenStyles { get; } = Array.AsReadOnly(new[]
+    public static IReadOnlyList<string> PenNibs => Array.AsReadOnly(new[]
     {
-        "点集笔锋", "速率笔锋", "关闭笔锋",
-        "平滑硬笔", "柔和压感", "自然笔锋", "书法笔锋", "水墨笔锋",
+        Loc.T("settings.inkOptions.nib.round"), Loc.T("settings.inkOptions.nib.ellipse"),
+    });
+
+    public static IReadOnlyList<string> PenStyles => Array.AsReadOnly(new[]
+    {
+        Loc.T("settings.inkOptions.style.tail"), Loc.T("settings.inkOptions.style.velocity"), Loc.T("settings.inkOptions.style.none"),
+        Loc.T("settings.inkOptions.style.smooth"), Loc.T("settings.inkOptions.style.soft"), Loc.T("settings.inkOptions.style.natural"),
+        Loc.T("settings.inkOptions.style.calligraphy"), Loc.T("settings.inkOptions.style.inkWash"),
     });
 
     public static TaperKind ToTaperKind(int style) => style switch
@@ -78,14 +85,16 @@ public static class OriginalMenuCatalog
 
     public static float ToEraserRadius(CanvasSettings settings) => (float)(GetEraserDiameter(settings) / 2);
 
-    public static IReadOnlyList<string> EraserSizes { get; } = Array.AsReadOnly(new[]
+    public static IReadOnlyList<string> EraserSizes => Array.AsReadOnly(new[]
     {
-        "小", "较小", "中（默认）", "较大", "大",
+        Loc.T("settings.inkOptions.eraserSize.small"), Loc.T("settings.inkOptions.eraserSize.smaller"), Loc.T("settings.inkOptions.eraserSize.medium"),
+        Loc.T("settings.inkOptions.eraserSize.larger"), Loc.T("settings.inkOptions.eraserSize.large"),
     });
 
-    public static IReadOnlyList<string> EraserModes { get; } = Array.AsReadOnly(new[]
+    public static IReadOnlyList<string> EraserModes => Array.AsReadOnly(new[]
     {
-        "图标切换", "面积擦", "线条擦", "套索擦", "智能橡皮",
+        Loc.T("settings.inkOptions.eraserMode.icon"), Loc.T("settings.inkOptions.eraserMode.area"), Loc.T("settings.inkOptions.eraserMode.stroke"),
+        Loc.T("settings.inkOptions.eraserMode.lasso"), Loc.T("settings.inkOptions.eraserMode.smart"),
     });
 
     public static IReadOnlyList<int> AutoDeleteDays { get; } = Array.AsReadOnly(new[]
@@ -93,9 +102,9 @@ public static class OriginalMenuCatalog
         1, 3, 5, 7, 15, 30, 60, 100, 365,
     });
 
-    public static IReadOnlyList<string> ThemeOptions { get; } = Array.AsReadOnly(new[]
+    public static IReadOnlyList<string> ThemeOptions => Array.AsReadOnly(new[]
     {
-        "浅色主题", "深色主题", "跟随系统",
+        Loc.T("settings.inkOptions.theme.light"), Loc.T("settings.inkOptions.theme.dark"), Loc.T("settings.inkOptions.theme.system"),
     });
 
     public const double PenWidthMinimum = 1;

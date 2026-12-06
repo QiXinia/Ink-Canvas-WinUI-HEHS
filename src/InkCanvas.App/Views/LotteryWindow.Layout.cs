@@ -1,6 +1,7 @@
 ﻿using InkCanvas.Controls.Controls;
 using InkCanvas.Controls.Lifecycle;
 using InkCanvas.Controls.Theming;
+using InkCanvas.Core.Localization;
 using InkCanvas.Core.Settings;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -70,8 +71,8 @@ public sealed partial class LotteryWindow
         Grid.SetRow(_workspace, 1); _page.Children.Add(_workspace);
         DeferredLayout.Observe(_root, UpdateLayout);
         DeferredLayout.Observe(_resultScroll, UpdateResultLayout);
-        AutomationProperties.SetName(_results, "抽选结果舞台");
-        AutomationProperties.SetName(_controlCard, "抽选控制面板");
+        AutomationProperties.SetName(_results, Loc.T("dialogs.lottery.resultsStage"));
+        AutomationProperties.SetName(_controlCard, Loc.T("dialogs.lottery.controlPanel"));
     }
 
     private TouchIconButton ActionButton(string text, string glyph, Action action = null, bool primary = false)
@@ -111,33 +112,33 @@ public sealed partial class LotteryWindow
         var chips = new Grid { ColumnSpacing = 6, HorizontalAlignment = HorizontalAlignment.Left };
         chips.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
         chips.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
-        _rosterChip = ActionButton("共 0 人", Glyphs.People, OpenNamesInput);
+        _rosterChip = ActionButton(Loc.T("dialogs.lottery.rosterChip", 0), Glyphs.People, OpenNamesInput);
         _summary = _actionLabels[_rosterChip];
         _summary.TextTrimming = TextTrimming.CharacterEllipsis;
         _rosterChip.CornerRadius = new CornerRadius(20);
-        AutomationProperties.SetName(_rosterChip, "当前名单与人数");
-        _strategyChip = ActionButton("软冷却", Glyphs.Stopwatch, ShowOptions);
+        AutomationProperties.SetName(_rosterChip, Loc.T("dialogs.lottery.rosterAccessible"));
+        _strategyChip = ActionButton(Loc.T("dialogs.lottery.strategyChip"), Glyphs.Stopwatch, ShowOptions);
         _strategyText = _actionLabels[_strategyChip];
         _strategyChip.CornerRadius = new CornerRadius(20);
-        AutomationProperties.SetName(_strategyChip, "当前点名策略");
+        AutomationProperties.SetName(_strategyChip, Loc.T("dialogs.lottery.strategyAccessible"));
         chips.Children.Add(_rosterChip);
         Grid.SetColumn(_strategyChip, 1); chips.Children.Add(_strategyChip);
         _topBar.Children.Add(chips);
-        _importButton = ActionButton("名单管理", Glyphs.People, OpenNamesInput);
-        AutomationProperties.SetName(_importButton, "导入名单");
-        _optionsButton = ActionButton("选项", Glyphs.Settings);
+        _importButton = ActionButton(Loc.T("dialogs.lottery.rosterManage"), Glyphs.People, OpenNamesInput);
+        AutomationProperties.SetName(_importButton, Loc.T("dialogs.lottery.importAccessible"));
+        _optionsButton = ActionButton(Loc.T("dialogs.lottery.options"), Glyphs.Settings);
         _optionsButton.Flyout = _options;
         var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Children = { _importButton, _optionsButton } };
         Grid.SetColumn(actions, 1); _topBar.Children.Add(actions);
         _page.Children.Add(_topBar);
-        AutomationProperties.SetName(_topBar, "点名状态与管理");
+        AutomationProperties.SetName(_topBar, Loc.T("dialogs.lottery.statusAccessible"));
     }
 
     private void BuildOptions()
     {
-        _samplingMode = new ComboBox { Header = "点名方式", MinHeight = 44, HorizontalAlignment = HorizontalAlignment.Stretch };
-        foreach (string label in new[] { "软冷却点名（默认）", "均匀随机", "本轮不重复" }) _samplingMode.Items.Add(label);
-        AutomationProperties.SetName(_samplingMode, "点名方式");
+        _samplingMode = new ComboBox { Header = Loc.T("dialogs.lottery.samplingMode"), MinHeight = 44, HorizontalAlignment = HorizontalAlignment.Stretch };
+        foreach (string label in new[] { Loc.T("dialogs.lottery.sampling.soft"), Loc.T("dialogs.lottery.sampling.uniform"), Loc.T("dialogs.lottery.sampling.unique") }) _samplingMode.Items.Add(label);
+        AutomationProperties.SetName(_samplingMode, Loc.T("dialogs.lottery.samplingMode"));
         _samplingMode.SelectedIndex = (int)_lottery.SamplingMode;
         _samplingMode.SelectionChanged += (_, _) =>
         {
@@ -145,36 +146,36 @@ public sealed partial class LotteryWindow
             _lottery.SamplingMode = (LotterySamplingMode)_samplingMode.SelectedIndex;
             OptionsChanged?.Invoke();
         };
-        _cooldownPeriod = new NumberBox { Header = "冷却半衰期（天）", Value = _lottery.CooldownHalfLifeDays,
+        _cooldownPeriod = new NumberBox { Header = Loc.T("dialogs.lottery.cooldown"), Value = _lottery.CooldownHalfLifeDays,
             Minimum = .25, Maximum = 3650, SmallChange = 1, MinHeight = 44, SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Compact };
-        AutomationProperties.SetName(_cooldownPeriod, "冷却半衰期（天）");
+        AutomationProperties.SetName(_cooldownPeriod, Loc.T("dialogs.lottery.cooldown"));
         _cooldownPeriod.ValueChanged += (_, args) =>
         {
             if (_syncing || _rolling || !double.IsFinite(args.NewValue)) return;
             _lottery.CooldownHalfLifeDays = args.NewValue;
             OptionsChanged?.Invoke();
         };
-        _poolInput = new NumberBox { Header = "数字点名总人数", Value = _lottery.PeopleCount, Minimum = 1, Maximum = 9999,
+        _poolInput = new NumberBox { Header = Loc.T("dialogs.lottery.peopleCount"), Value = _lottery.PeopleCount, Minimum = 1, Maximum = 9999,
             SmallChange = 1, LargeChange = 10, MinHeight = 44, SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Compact };
-        AutomationProperties.SetName(_poolInput, "数字点名总人数");
+        AutomationProperties.SetName(_poolInput, Loc.T("dialogs.lottery.peopleCount"));
         _poolInput.ValueChanged += (_, args) =>
         {
             if (_syncing || _rolling || !double.IsFinite(args.NewValue)) return;
             _lottery.PeopleCount = Math.Clamp((int)Math.Round(args.NewValue), 1, 9999);
             OptionsChanged?.Invoke(); RefreshSummary();
         };
-        _resetRound = ActionButton("重置本轮", Glyphs.Restart, () =>
+        _resetRound = ActionButton(Loc.T("dialogs.lottery.resetRound"), Glyphs.Restart, () =>
         {
             if (_rolling) return;
             _lottery.Reset(); ResetResults();
-            _notice.Text = "已开始新一轮，全部人员重新参与抽选。"; RefreshSummary();
+            _notice.Text = Loc.T("dialogs.lottery.newRound"); RefreshSummary();
         });
         _history = new TextBlock { FontSize = 12, Opacity = .7, MaxLines = 5, TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis };
         _optionsContent = new StackPanel { Width = 280, Spacing = 14, Children =
         {
-            new TextBlock { Text = "点名设置", FontSize = 16, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold },
+            new TextBlock { Text = Loc.T("dialogs.lottery.settings"), FontSize = 16, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold },
             _samplingMode, _cooldownPeriod,
-            new TextBlock { Text = "近期抽中越多，概率越低。随时间逐渐恢复，仍可再次抽中。", TextWrapping = TextWrapping.Wrap, FontSize = 12, Opacity = .7 },
+            new TextBlock { Text = Loc.T("dialogs.lottery.cooldownNote"), TextWrapping = TextWrapping.Wrap, FontSize = 12, Opacity = .7 },
             _poolInput, _resetRound, _history,
         } };
         var scroll = new ScrollViewer { Content = _optionsContent, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
@@ -204,26 +205,26 @@ public sealed partial class LotteryWindow
 
     private void BuildResultStage()
     {
-        _resultTitle = new TextBlock { Text = "抽选结果", FontSize = 14, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+        _resultTitle = new TextBlock { Text = Loc.T("dialogs.lottery.results"), FontSize = 14, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
             TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
         _progress = new ProgressRing { Width = 18, Height = 18, MinWidth = 0, MinHeight = 0, Visibility = Visibility.Collapsed };
-        _copy = ActionButton("复制结果", "\uF32C", CopyResult);
+        _copy = ActionButton(Loc.T("dialogs.lottery.copy"), "\uF32C", CopyResult);
         var header = new Grid { ColumnSpacing = 8, Margin = new Thickness(16, 8, 8, 4) };
         header.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         header.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
         header.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         header.Children.Add(_progress); Grid.SetColumn(_resultTitle, 1); header.Children.Add(_resultTitle);
         Grid.SetColumn(_copy, 2); header.Children.Add(_copy);
-        _placeholder = new TextBlock { Text = "准备抽选", FontSize = 48, Opacity = .55 };
+        _placeholder = new TextBlock { Text = Loc.T("dialogs.lottery.ready"), FontSize = 48, Opacity = .55 };
         _emptyHost = new Viewbox { Child = _placeholder, Stretch = Stretch.Uniform, MaxHeight = 100, Margin = new Thickness(24),
             VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
         _singleName = new TextBlock { FontSize = 96, MaxWidth = 900, TextWrapping = TextWrapping.Wrap,
             TextAlignment = TextAlignment.Center, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold };
         Typography.SetNumeralAlignment(_singleName, FontNumeralAlignment.Tabular);
         _singleHost = new Viewbox { Child = _singleName, Stretch = Stretch.Uniform, MaxHeight = 320, Margin = new Thickness(28), Visibility = Visibility.Collapsed };
-        AutomationProperties.SetName(_singleHost, "单人抽选结果");
+        AutomationProperties.SetName(_singleHost, Loc.T("dialogs.lottery.singleResult"));
         _resultView = new ItemsRepeater { Layout = _resultLayout, HorizontalAlignment = HorizontalAlignment.Stretch };
-        AutomationProperties.SetName(_resultView, "抽选结果");
+        AutomationProperties.SetName(_resultView, Loc.T("dialogs.lottery.results"));
         _resultView.ItemTemplate = (DataTemplate)XamlReader.Load("""
             <DataTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation">
                 <Border CornerRadius="12" BorderThickness="1" Padding="12" Margin="2" Translation="0,0,3"
@@ -259,10 +260,10 @@ public sealed partial class LotteryWindow
         _controls.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
         _controls.ColumnDefinitions.Add(new() { Width = new GridLength(0) });
         for (int row = 0; row < 4; row++) _controls.RowDefinitions.Add(new() { Height = GridLength.Auto });
-        _countTitle = new TextBlock { Text = "本次抽选人数", FontSize = 14, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold };
+        _countTitle = new TextBlock { Text = Loc.T("dialogs.lottery.countTitle"), FontSize = 14, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold };
         _controls.Children.Add(_countTitle);
-        _minusButton = ActionButton("减少人数", "\uEBCB", () => ChangeCount(DrawCount - 1));
-        _plusButton = ActionButton("增加人数", Glyphs.Add, () => ChangeCount(DrawCount + 1));
+        _minusButton = ActionButton(Loc.T("dialogs.lottery.decrease"), "\uEBCB", () => ChangeCount(DrawCount - 1));
+        _plusButton = ActionButton(Loc.T("dialogs.lottery.increase"), Glyphs.Add, () => ChangeCount(DrawCount + 1));
         foreach (var button in new[] { _minusButton, _plusButton }) _actionLabels[button].Visibility = Visibility.Collapsed;
         _countLabel = new TextBlock { FontSize = 32, TextAlignment = TextAlignment.Center, VerticalAlignment = VerticalAlignment.Center, MinWidth = 32 };
         Typography.SetNumeralAlignment(_countLabel, FontNumeralAlignment.Tabular);
@@ -281,12 +282,12 @@ public sealed partial class LotteryWindow
             var button = new TouchIconButton { Content = count.ToString(), FontSize = 15, MinWidth = 0, MinHeight = 44, Padding = new Thickness(0),
                 SelectionBackground = new SolidColorBrush(Microsoft.UI.Colors.Transparent), HorizontalAlignment = HorizontalAlignment.Stretch };
             button.Click += (_, _) => ChangeCount(count);
-            AutomationProperties.SetName(button, $"抽选 {count} 人");
+            AutomationProperties.SetName(button, Loc.T("dialogs.lottery.quickCount", count));
             Grid.SetColumn(button, column); _quickRow.Children.Add(button); _quickCounts.Add((button, count));
         }
         Grid.SetRow(_quickRow, 2); _controls.Children.Add(_quickRow);
-        _rollButton = ActionButton("开始抽选", Glyphs.Rand, () => _ = RollAsync(), primary: true);
-        AutomationProperties.SetName(_rollButton, "抽奖");
+        _rollButton = ActionButton(Loc.T("dialogs.lottery.roll"), Glyphs.Rand, () => _ = RollAsync(), primary: true);
+        AutomationProperties.SetName(_rollButton, Loc.T("dialogs.lottery.rollAccessible"));
         Grid.SetRow(_rollButton, 3); _controls.Children.Add(_rollButton);
         _controlCard = new Border { Padding = new Thickness(16), CornerRadius = new CornerRadius(14), BorderThickness = new Thickness(1),
             VerticalAlignment = VerticalAlignment.Center, Child = _controls };
@@ -329,18 +330,20 @@ public sealed partial class LotteryWindow
     private void RefreshStartLabel()
     {
         bool mini = _layout == WindowLayout.Mini;
-        _actionLabels[_rollButton].Text = _rolling ? mini ? "抽选中" : "正在抽选"
-            : _lottery.RemainingCount == 0 ? "已抽完" : mini ? "开始" : "开始抽选";
+        _actionLabels[_rollButton].Text = _rolling ? mini ? Loc.T("dialogs.lottery.rollingMini") : Loc.T("dialogs.lottery.rolling")
+            : _lottery.RemainingCount == 0 ? Loc.T("dialogs.lottery.done") : mini ? Loc.T("dialogs.lottery.start") : Loc.T("dialogs.lottery.startFull");
     }
 
     private void RefreshStatusChips()
     {
-        string strategy = _lottery.SamplingMode switch { LotterySamplingMode.SoftCooldown => "软冷却", LotterySamplingMode.Uniform => "均匀随机", _ => "本轮不重复" };
-        string state = _lottery.NoRepeat ? $"剩余 {_lottery.RemainingCount} 人" : strategy;
-        _summary.Text = _layout == WindowLayout.Mini ? $"{_lottery.PoolSize} 人 · {state}" : $"共 {_lottery.PoolSize} 人";
-        _strategyText.Text = _lottery.NoRepeat ? "不重复 · " + state : strategy;
-        ToolTipService.SetToolTip(_rosterChip, "管理当前名单 · 共 " + _lottery.PoolSize + " 人");
-        ToolTipService.SetToolTip(_strategyChip, _lottery.NoRepeat ? $"本轮剩余 {_lottery.RemainingCount} 人 · 点击调整点名策略" : strategy + " · 点击调整点名策略");
+        string strategy = _lottery.SamplingMode switch { LotterySamplingMode.SoftCooldown => Loc.T("dialogs.lottery.strategy.soft"), LotterySamplingMode.Uniform => Loc.T("dialogs.lottery.strategy.uniform"), _ => Loc.T("dialogs.lottery.strategy.unique") };
+        string state = _lottery.NoRepeat ? Loc.T("dialogs.lottery.remaining", _lottery.RemainingCount) : strategy;
+        _summary.Text = _layout == WindowLayout.Mini ? Loc.T("dialogs.lottery.summaryMini", _lottery.PoolSize, state) : Loc.T("dialogs.lottery.summaryPool", _lottery.PoolSize);
+        _strategyText.Text = _lottery.NoRepeat ? Loc.T("dialogs.lottery.noRepeatPrefix", state) : strategy;
+        ToolTipService.SetToolTip(_rosterChip, Loc.T("dialogs.lottery.rosterTooltip", _lottery.PoolSize));
+        ToolTipService.SetToolTip(_strategyChip, _lottery.NoRepeat
+            ? Loc.T("dialogs.lottery.strategyTooltipRemaining", _lottery.RemainingCount)
+            : Loc.T("dialogs.lottery.strategyTooltip", strategy));
     }
 
     private void UpdateResultLayout()

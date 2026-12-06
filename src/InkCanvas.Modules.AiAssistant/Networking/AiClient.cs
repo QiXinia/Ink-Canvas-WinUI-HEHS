@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using InkCanvas.Core.AiAssistant;
+using InkCanvas.Core.Localization;
 using InkCanvas.Modules.AiAssistant.Providers;
 
 namespace InkCanvas.Platform.Ai;
@@ -542,7 +543,7 @@ internal sealed class HttpStream
         }
         catch (Exception ex)
         {
-            Fail(string.IsNullOrEmpty(ex.Message) ? "网络请求失败" : ex.Message);
+            Fail(string.IsNullOrEmpty(ex.Message) ? Loc.T("modules.ai.network.requestFailed") : ex.Message);
         }
         finally
         {
@@ -626,7 +627,7 @@ internal sealed class HttpStream
 
         StopTimer();
         Cancel();
-        _onError?.Invoke("首 token 超时（" + _timeoutMs + "ms）");
+        _onError?.Invoke(Loc.T("modules.ai.network.firstTokenTimeout", _timeoutMs));
     }
 
     private void StopTimer()

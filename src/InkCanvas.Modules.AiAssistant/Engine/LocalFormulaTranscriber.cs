@@ -1,3 +1,5 @@
+using InkCanvas.Core.Localization;
+
 namespace InkCanvas.Core.AiAssistant;
 
 /// <summary>
@@ -14,6 +16,6 @@ public static class LocalFormulaTranscriber
         }
 
         int count = strokes?.Count ?? 0;
-        return "本地已识别到 " + count + " 笔，正在云端转写…";
+        return Loc.T("modules.ai.transcriber.localRecognized", count);
     }
 }

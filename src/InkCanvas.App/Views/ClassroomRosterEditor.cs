@@ -1,4 +1,5 @@
 ﻿using InkCanvas.App.Services;
+using InkCanvas.Core.Localization;
 using InkCanvas.Features.Tools;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -31,11 +32,11 @@ internal sealed class ClassroomRosterEditor : Grid
         RowDefinitions.Add(new() { Height = new GridLength(1, GridUnitType.Star) });
         RowDefinitions.Add(new() { Height = GridLength.Auto });
         RowDefinitions.Add(new() { Height = GridLength.Auto });
-        Children.Add(new TextBlock { Text = "每行一人，可粘贴表格或导入 TXT、CSV、TSV 文件。表格优先读取姓名列。",
+        Children.Add(new TextBlock { Text = Loc.T("dialogs.roster.hint"),
             FontSize = 14, TextWrapping = TextWrapping.Wrap });
         _box = new TextBox { AcceptsReturn = true, TextWrapping = TextWrapping.NoWrap, FontSize = 20,
             MinHeight = 220, HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch };
-        AutomationProperties.SetName(_box, "课堂名单");
+        AutomationProperties.SetName(_box, Loc.T("dialogs.roster.accessible"));
         ScrollViewer.SetVerticalScrollBarVisibility(_box, ScrollBarVisibility.Auto);
         ScrollViewer.SetHorizontalScrollBarVisibility(_box, ScrollBarVisibility.Auto);
         Grid.SetRow(_box, 1); Children.Add(_box);
@@ -43,9 +44,9 @@ internal sealed class ClassroomRosterEditor : Grid
         _box.TextChanged += (_, _) => UpdateStatus();
         Grid.SetRow(_status, 2); Children.Add(_status);
         var actions = new Grid { ColumnSpacing = 8 };
-        Add("导入文件", "\uF433", () => _ = ImportAsync());
-        Add("粘贴名单", "\uF2D6", () => _ = PasteAsync());
-        Add("保存名单", "\uF68A", () => _ = SaveAsync(), true);
+        Add(Loc.T("dialogs.roster.import"), "\uF433", () => _ = ImportAsync());
+        Add(Loc.T("dialogs.roster.paste"), "\uF2D6", () => _ = PasteAsync());
+        Add(Loc.T("dialogs.roster.save"), "\uF68A", () => _ = SaveAsync(), true);
         Grid.SetRow(actions, 3); Children.Add(actions);
         Loaded += async (_, _) =>
         {
@@ -63,7 +64,7 @@ internal sealed class ClassroomRosterEditor : Grid
                 }
                 if (!_closed) UpdateStatus();
             }
-            catch { if (!_closed) _status.Text = "无法读取原名单，可输入后重新保存。"; }
+            catch { if (!_closed) _status.Text = Loc.T("dialogs.roster.readFailed"); }
         };
 
         void Add(string label, string glyph, Action action, bool primary = false)
@@ -83,7 +84,8 @@ internal sealed class ClassroomRosterEditor : Grid
         }
     }
 
-    private void UpdateStatus() => _status.Text = $"共 {ClassroomRoster.Parse(_box.Text).Count} 人" + (HasChanges ? " · 有未保存的更改" : "");
+    private void UpdateStatus() => _status.Text = Loc.T("dialogs.roster.count", ClassroomRoster.Parse(_box.Text).Count)
+        + (HasChanges ? Loc.T("dialogs.roster.unsaved") : "");
 
     private void SetBusy(bool value)
     {
@@ -106,7 +108,7 @@ internal sealed class ClassroomRosterEditor : Grid
             string text = ClassroomRoster.Decode(await File.ReadAllBytesAsync(file.Path));
             if (!_closed) _box.Text = string.Join(Environment.NewLine, ClassroomRoster.Parse(text));
         }
-        catch (Exception ex) { if (!_closed) _status.Text = $"导入失败，请检查文件。{ex.Message}"; }
+        catch (Exception ex) { if (!_closed) _status.Text = Loc.T("dialogs.roster.importFailed", ex.Message); }
         finally { if (!_closed) SetBusy(false); }
     }
 
@@ -121,7 +123,7 @@ internal sealed class ClassroomRosterEditor : Grid
             string text = await data.GetTextAsync();
             if (!_closed) _box.Text = string.Join(Environment.NewLine, ClassroomRoster.Parse(text));
         }
-        catch { if (!_closed) _status.Text = "暂时无法读取剪贴板，也可直接在输入框中粘贴。"; }
+        catch { if (!_closed) _status.Text = Loc.T("dialogs.roster.clipboardFailed"); }
         finally { if (!_closed) SetBusy(false); }
     }
 
@@ -138,10 +140,10 @@ internal sealed class ClassroomRosterEditor : Grid
             await File.WriteAllTextAsync(temporary, normalized);
             File.Move(temporary, _path, overwrite: true);
             _origin = original;
-            if (!_closed) { UpdateStatus(); _status.Text += " · 已保存"; Saved?.Invoke(ClassroomRoster.Load(_directory)); }
+            if (!_closed) { UpdateStatus(); _status.Text += Loc.T("dialogs.roster.savedSuffix"); Saved?.Invoke(ClassroomRoster.Load(_directory)); }
             return true;
         }
-        catch (Exception ex) { if (!_closed) _status.Text = $"保存失败，名单仍保留在输入框中。{ex.Message}"; return false; }
+        catch (Exception ex) { if (!_closed) _status.Text = Loc.T("dialogs.roster.saveFailed", ex.Message); return false; }
         finally
         {
             if (!_closed) SetBusy(false);
@@ -153,8 +155,8 @@ internal sealed class ClassroomRosterEditor : Grid
     {
         if (_busy) return false;
         if (!HasChanges) return true;
-        var dialog = new ContentDialog { Title = "保存名单更改", Content = "是否保存当前名单？",
-            PrimaryButtonText = "保存", SecondaryButtonText = "放弃更改", CloseButtonText = "取消",
+        var dialog = new ContentDialog { Title = Loc.T("dialogs.roster.confirmClose.title"), Content = Loc.T("dialogs.roster.confirmClose.message"),
+            PrimaryButtonText = Loc.T("dialogs.roster.confirmClose.save"), SecondaryButtonText = Loc.T("dialogs.roster.confirmClose.discard"), CloseButtonText = Loc.T("dialogs.roster.confirmClose.cancel"),
             DefaultButton = ContentDialogButton.Primary, XamlRoot = XamlRoot };
         var result = await dialog.ShowAsync();
         return result == ContentDialogResult.Secondary || result == ContentDialogResult.Primary && await SaveAsync();

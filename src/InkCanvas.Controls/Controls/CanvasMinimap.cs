@@ -1,4 +1,5 @@
 using System.Numerics;
+using InkCanvas.Core.Localization;
 using InkCanvas.Ink;
 using Microsoft.Graphics.Canvas.UI.Xaml;
 using Microsoft.UI.Xaml;
@@ -25,7 +26,7 @@ public sealed class CanvasMinimap : ContentControl, IDisposable
     public CanvasMinimap()
     {
         Content = _map;
-        AutomationProperties.SetName(this, "漫游缩略图，点击或拖动定位");
+        AutomationProperties.SetName(this, Loc.T("controls.minimap.name"));
         _map.Draw += OnDraw;
         PointerPressed += (_, args) =>
         {

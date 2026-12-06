@@ -1,3 +1,4 @@
+using InkCanvas.Core.Localization;
 using Windows.Foundation;
 
 namespace InkCanvas.Modules.AiAssistant.Mermaid;
@@ -180,7 +181,7 @@ internal static partial class MermaidParser
                 if (close < 0) throw row.Error("特殊序列缺少问号");
                 rail = new("special", source[start..close].Trim()); _index = close + 1;
             }
-            else if (token == '.') { _index++; rail = new("special", "任意字符"); }
+            else if (token == '.') { _index++; rail = new("special", Loc.T("modules.ai.mermaid.anyCharacter")); }
             else if (token == '%')
             {
                 int start = _index++;

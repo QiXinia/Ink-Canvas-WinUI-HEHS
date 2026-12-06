@@ -1,6 +1,7 @@
 {
   "Id": "inkcanvas.infinite-board",
   "Name": "无边画布",
+  "NameKey": "modules.infinite.module.name",
   "Version": "1.3.0",
   "ApiVersion": 1,
   "EntryAssembly": "InkCanvas.Modules.InfiniteBoard.dll",

@@ -1,6 +1,7 @@
 {
   "Id": "inkcanvas.tool-profiles",
   "Name": "工具方案",
+  "NameKey": "modules.other.toolProfiles.module.name",
   "Version": "1.0.0",
   "ApiVersion": 1,
   "EntryAssembly": "InkCanvas.Modules.ToolProfiles.dll",

@@ -1,5 +1,6 @@
 using System.Numerics;
 using InkCanvas.Core.Ink;
+using InkCanvas.Core.Localization;
 using InkCanvas.Features.Board;
 using Windows.Storage.Pickers;
 using WinRT.Interop;
@@ -23,16 +24,16 @@ internal sealed partial class InfiniteBoardWindow
         SetBusy(true);
         try
         {
-            var picker = new FileSavePicker { SuggestedFileName = _path is null ? "无边画布" : Path.GetFileNameWithoutExtension(_path) };
-            picker.FileTypeChoices.Add("PNG 图像", [".png"]);
+            var picker = new FileSavePicker { SuggestedFileName = _path is null ? Loc.T("modules.infinite.export.defaultName") : Path.GetFileNameWithoutExtension(_path) };
+            picker.FileTypeChoices.Add(Loc.T("modules.infinite.export.pngFileType"), [".png"]);
             InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
             string path = (await picker.PickSaveFileAsync())?.Path;
             if (path is null || _closed) return;
             if (!await ExportToAsync(path, viewport, area, token))
-                Error("无法导出图像", new InvalidOperationException("当前画布没有可导出的内容。"));
+                Error(Loc.T("modules.infinite.export.failed"), new InvalidOperationException(Loc.T("modules.infinite.export.empty")));
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
-        catch (Exception ex) { Error("无法导出图像", ex); }
+        catch (Exception ex) { Error(Loc.T("modules.infinite.export.failed"), ex); }
         finally { SetBusy(false); }
     }
 

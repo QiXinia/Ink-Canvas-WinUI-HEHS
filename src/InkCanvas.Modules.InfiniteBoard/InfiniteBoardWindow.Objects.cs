@@ -1,4 +1,5 @@
 using System.Numerics;
+using InkCanvas.Core.Localization;
 using InkCanvas.Features.Board.AiObjects;
 using InkCanvas.Ink;
 using InkCanvas.Ink.Rendering;
@@ -33,20 +34,20 @@ internal sealed partial class InfiniteBoardWindow
         };
         var text = new TextBox
         {
-            Header = "内容", Text = draft.Content, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap,
+            Header = Loc.T("modules.infinite.objects.content"), Text = draft.Content, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap,
             MinHeight = 120, MaxHeight = 280, MaxLength = 20_000,
         };
-        var fontSize = new NumberBox { Header = "字号", Value = draft.FontSize, Minimum = 8, Maximum = 400, SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Compact };
+        var fontSize = new NumberBox { Header = Loc.T("modules.infinite.objects.fontSize"), Value = draft.FontSize, Minimum = 8, Maximum = 400, SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Compact };
         var editor = new StackPanel { Spacing = 10, Children = { text, fontSize } };
         ComboBox colors = null;
         if (note)
         {
-            string[] names = ["浅黄", "浅绿", "浅蓝", "浅粉"];
-            colors = new ComboBox { Header = "便签颜色", ItemsSource = names, SelectedIndex = Math.Max(0, Array.IndexOf(NoteColors, draft.BackgroundColor)) };
+            string[] names = [Loc.T("modules.infinite.objects.colorYellow"), Loc.T("modules.infinite.objects.colorGreen"), Loc.T("modules.infinite.objects.colorBlue"), Loc.T("modules.infinite.objects.colorPink")];
+            colors = new ComboBox { Header = Loc.T("modules.infinite.objects.noteColor"), ItemsSource = names, SelectedIndex = Math.Max(0, Array.IndexOf(NoteColors, draft.BackgroundColor)) };
             editor.Children.Add(colors);
         }
-        string name = note ? "便签" : "文本框";
-        var dialog = CreateEditor((existing is null ? "插入" : "编辑") + name, editor);
+        string name = note ? Loc.T("modules.infinite.command.stickyNote") : Loc.T("modules.infinite.command.textBox");
+        var dialog = CreateEditor(Loc.T(existing is null ? "modules.infinite.objects.insertTitle" : "modules.infinite.objects.editTitle", name), editor);
         dialog.IsPrimaryButtonEnabled = !string.IsNullOrWhiteSpace(text.Text) || !string.IsNullOrWhiteSpace(draft.Title);
         text.TextChanged += (_, _) => dialog.IsPrimaryButtonEnabled = !string.IsNullOrWhiteSpace(text.Text) || !string.IsNullOrWhiteSpace(draft.Title);
         if (!await ShowEditorAsync(dialog)) return;
@@ -66,15 +67,15 @@ internal sealed partial class InfiniteBoardWindow
                 draft.Top = -draft.Height / 2;
                 draft.TransformMatrix = [1, 0, 0, 1, center.X, center.Y];
                 Controller.Tool = InkTool.Select;
-                _board.AddNativeBoardObjects([draft], [], "插入" + name);
+                _board.AddNativeBoardObjects([draft], [], Loc.T("modules.infinite.objects.insertTitle", name));
             }
             else _board.UpdateAiObject(existing, next =>
             {
                 next.Content = draft.Content; next.FontSize = draft.FontSize;
                 next.BackgroundColor = draft.BackgroundColor; next.Height = draft.Height;
-            }, "编辑" + name);
+            }, Loc.T("modules.infinite.objects.editTitle", name));
         }
-        catch (Exception ex) { Error("无法保存" + name, ex); }
+        catch (Exception ex) { Error(Loc.T("modules.infinite.objects.saveFailed", name), ex); }
     }
 
     private async Task EditFormulaAsync(BoardFormulaObject existing = null)
@@ -86,7 +87,7 @@ internal sealed partial class InfiniteBoardWindow
             AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 100, MaxLength = Core.Latex.LatexToMathML.MaxLatexLength,
         };
         var error = new InfoBar { Severity = InfoBarSeverity.Error, IsClosable = false };
-        var dialog = CreateEditor(existing is null ? "插入公式" : "编辑公式",
+        var dialog = CreateEditor(existing is null ? Loc.T("modules.infinite.objects.insertFormula") : Loc.T("modules.infinite.objects.editFormula"),
             new StackPanel { Spacing = 8, Children = { latex, error } });
         dialog.IsPrimaryButtonEnabled = !string.IsNullOrWhiteSpace(latex.Text);
         latex.TextChanged += (_, _) =>
@@ -104,7 +105,7 @@ internal sealed partial class InfiniteBoardWindow
         if (!await ShowEditorAsync(dialog)) return;
         if (existing is not null)
         {
-            _board.UpdateAiObject(existing, next => next.Latex = latex.Text.Trim(), "编辑公式");
+            _board.UpdateAiObject(existing, next => next.Latex = latex.Text.Trim(), Loc.T("modules.infinite.objects.editFormula"));
             return;
         }
         if (!TryObjectCenter(out var center)) return;
@@ -113,7 +114,7 @@ internal sealed partial class InfiniteBoardWindow
         {
             Latex = latex.Text.Trim(), Source = "manual", Left = -144, Top = -50, TransformMatrix = [1, 0, 0, 1, center.X, center.Y],
             Width = 288, Height = 100, Color = IsDarkPaper ? "#FFF5F6FA" : "#FF202024",
-        }], "插入公式");
+        }], Loc.T("modules.infinite.objects.insertFormula"));
     }
 
     private bool TryObjectCenter(out Vector2 center)
@@ -126,7 +127,7 @@ internal sealed partial class InfiniteBoardWindow
 
     private ContentDialog CreateEditor(string title, FrameworkElement content) => new()
     {
-        Title = title, Content = content, PrimaryButtonText = "确定", CloseButtonText = "取消",
+        Title = title, Content = content, PrimaryButtonText = Loc.T("modules.infinite.objects.confirm"), CloseButtonText = Loc.T("modules.infinite.objects.cancel"),
         DefaultButton = ContentDialogButton.Primary, XamlRoot = _root.XamlRoot,
     };
 
@@ -134,7 +135,7 @@ internal sealed partial class InfiniteBoardWindow
     {
         _editing = true;
         try { return await dialog.ShowAsync() == ContentDialogResult.Primary && !_closed; }
-        catch (Exception ex) { Error("无法打开编辑器", ex); return false; }
+        catch (Exception ex) { Error(Loc.T("modules.infinite.objects.editorFailed"), ex); return false; }
         finally { _editing = false; }
     }
 }

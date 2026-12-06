@@ -5,6 +5,7 @@ using InkCanvas.Controls.Controls;
 using InkCanvas.Controls.Theming;
 using InkCanvas.Core.History;
 using InkCanvas.Core.Ink;
+using InkCanvas.Core.Localization;
 using InkCanvas.Core.Settings;
 using InkCanvas.Core.Selection;
 using InkCanvas.Features.Board;
@@ -167,7 +168,7 @@ public sealed partial class BoardWindow : Window
         _board = sideBoard ?? services.Board;
         _isSideBoard = sideBoard is not null;
         _shell = shell;
-        Title = _isSideBoard ? "板中板" : "Ink Canvas 画板";
+        Title = _isSideBoard ? Loc.T("board.window.sideBoardTitle") : Loc.T("board.window.title");
 
         _background = new Border();
         _paper = new CanvasControl { ClearColor = Windows.UI.Color.FromArgb(0, 0, 0, 0) };
@@ -328,9 +329,9 @@ public sealed partial class BoardWindow : Window
             HorizontalAlignment = HorizontalAlignment.Left,
             VerticalAlignment = VerticalAlignment.Bottom,
         };
-        _prevL = MakeCell(GlyphPrev, "上一页", NavigatePrevious, 60, 24, firstBorder, firstCorner);
-        _nextL = MakeCell(GlyphNext, "下一页", NavigateNext, 60, 24, lastBorder, lastCorner);
-        var exitL = MakeCell(GlyphExit, _isSideBoard ? "收回" : "退出", ExitBoard, 55, 24, new Thickness(1), new CornerRadius(5));
+        _prevL = MakeCell(GlyphPrev, Loc.T("board.toolbar.previousPage"), NavigatePrevious, 60, 24, firstBorder, firstCorner);
+        _nextL = MakeCell(GlyphNext, Loc.T("board.toolbar.nextPage"), NavigateNext, 60, 24, lastBorder, lastCorner);
+        var exitL = MakeCell(GlyphExit, _isSideBoard ? Loc.T("board.toolbar.collapse") : Loc.T("board.toolbar.exit"), ExitBoard, 55, 24, new Thickness(1), new CornerRadius(5));
         exitL.Button.Margin = new Thickness(5, 0, 0, 0);
         left.Children.Add(_prevL.Button);
         left.Children.Add(MakeIndicator(_pageTextL, midBorder));
@@ -344,27 +345,27 @@ public sealed partial class BoardWindow : Window
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Bottom,
         };
-        _gestureCell = MakeCell(GlyphGesture, "手势", ShowGestureFlyout, 60, 28, firstBorder, firstCorner);
-        var canvas = MakeCell(GlyphCanvas, "画布", null, 60, 22, midBorder);
+        _gestureCell = MakeCell(GlyphGesture, Loc.T("board.toolbar.gesture"), ShowGestureFlyout, 60, 28, firstBorder, firstCorner);
+        var canvas = MakeCell(GlyphCanvas, Loc.T("board.toolbar.canvas"), null, 60, 22, midBorder);
         AttachClickAndHold(canvas.Button, ToggleBoardColor, BuildCanvasFlyout);
-        ToolTipService.SetToolTip(canvas.Button, "点击切换黑板/白板；长按选择纸型、缩放与网格间距");
-        _selectCell = MakeCell(GlyphSelect, "选择", SelectOrSelectAll, 60, 22, midBorder);
-        _penCell = MakeCell(GlyphPen, "墨迹", () => ActivateToolOptions(InkTool.Pen, ShowPenPalette), 60, 22, midBorder);
-        _eraserCell = MakeCell(GlyphEraser, "橡皮", () => ActivateToolOptions(InkTool.Eraser, ShowEraserPalette), 60, 22, midBorder);
-        ToolTipService.SetToolTip(_eraserCell.Button, "选择面积擦、墨迹擦、套索擦和橡皮大小");
-        var clear = MakeCell(GlyphClear, "清屏", null, 60, 22, midBorder);
+        ToolTipService.SetToolTip(canvas.Button, Loc.T("board.toolbar.canvasTooltip"));
+        _selectCell = MakeCell(GlyphSelect, Loc.T("board.toolbar.select"), SelectOrSelectAll, 60, 22, midBorder);
+        _penCell = MakeCell(GlyphPen, Loc.T("board.toolbar.ink"), () => ActivateToolOptions(InkTool.Pen, ShowPenPalette), 60, 22, midBorder);
+        _eraserCell = MakeCell(GlyphEraser, Loc.T("board.toolbar.eraser"), () => ActivateToolOptions(InkTool.Eraser, ShowEraserPalette), 60, 22, midBorder);
+        ToolTipService.SetToolTip(_eraserCell.Button, Loc.T("board.toolbar.eraserTooltip"));
+        var clear = MakeCell(GlyphClear, Loc.T("board.toolbar.clear"), null, 60, 22, midBorder);
         ButtonHoldAction.Attach(clear.Button, () =>
         {
             DismissBoardFlyout();
             ClearCurrentPage();
         }, () => { DismissBoardFlyout(); ClearCurrentPage(inkOnly: true); });
-        ToolTipService.SetToolTip(clear.Button, "单击清除本页全部内容，长按仅清除手写墨迹");
-        _shapeCell = MakeCell(GlyphShape, "图形", () => ActivateToolOptions(InkTool.Shape, () => _shell?.OpenShapePicker()), 60, 22, midBorder);
-        var image = MakeCell(GlyphImage, "插入图片", async () => await InsertImageAsync(), 60, 22, midBorder);
-        _undoCell = MakeCell(GlyphUndo, "撤销", () => _board.Current.Undo(), 60, 22, midBorder);
-        _redoCell = MakeCell(GlyphRedo, "重做", () => _board.Current.Redo(), 60, 22, midBorder);
-        _moreCell = MakeCell(GlyphMore, "更多", ShowMoreFlyout, 60, 24, midBorder);
-        var exitC = MakeCell(GlyphExit, _isSideBoard ? "收回" : "退出", ExitBoard, 60, 24, lastBorder, lastCorner);
+        ToolTipService.SetToolTip(clear.Button, Loc.T("board.toolbar.clearTooltip"));
+        _shapeCell = MakeCell(GlyphShape, Loc.T("board.toolbar.shape"), () => ActivateToolOptions(InkTool.Shape, () => _shell?.OpenShapePicker()), 60, 22, midBorder);
+        var image = MakeCell(GlyphImage, Loc.T("board.toolbar.insertImage"), async () => await InsertImageAsync(), 60, 22, midBorder);
+        _undoCell = MakeCell(GlyphUndo, Loc.T("board.toolbar.undo"), () => _board.Current.Undo(), 60, 22, midBorder);
+        _redoCell = MakeCell(GlyphRedo, Loc.T("board.toolbar.redo"), () => _board.Current.Redo(), 60, 22, midBorder);
+        _moreCell = MakeCell(GlyphMore, Loc.T("board.toolbar.more"), ShowMoreFlyout, 60, 24, midBorder);
+        var exitC = MakeCell(GlyphExit, _isSideBoard ? Loc.T("board.toolbar.collapse") : Loc.T("board.toolbar.exit"), ExitBoard, 60, 24, lastBorder, lastCorner);
         var centerCells = _isSideBoard
             ? new[] { _gestureCell, _selectCell, _penCell, _eraserCell, _shapeCell, _undoCell, _redoCell, _moreCell }
             : new[] { _gestureCell, canvas, _selectCell, _penCell, _eraserCell, clear, _shapeCell, image, _undoCell, _redoCell, _moreCell, exitC };
@@ -389,10 +390,10 @@ public sealed partial class BoardWindow : Window
             HorizontalAlignment = HorizontalAlignment.Right,
             VerticalAlignment = VerticalAlignment.Bottom,
         };
-        _addR = MakeCell(GlyphAddPage, "加页", InsertPage, 55, 24, new Thickness(1), new CornerRadius(3));
+        _addR = MakeCell(GlyphAddPage, Loc.T("board.toolbar.addPage"), InsertPage, 55, 24, new Thickness(1), new CornerRadius(3));
         _addR.Button.Margin = new Thickness(0, 0, 5, 0);
-        _prevR = MakeCell(GlyphPrev, "上一页", NavigatePrevious, 60, 24, firstBorder, new CornerRadius(3, 0, 0, 3));
-        _nextR = MakeCell(GlyphNext, "下一页", NavigateNext, 60, 24, lastBorder, lastCorner);
+        _prevR = MakeCell(GlyphPrev, Loc.T("board.toolbar.previousPage"), NavigatePrevious, 60, 24, firstBorder, new CornerRadius(3, 0, 0, 3));
+        _nextR = MakeCell(GlyphNext, Loc.T("board.toolbar.nextPage"), NavigateNext, 60, 24, lastBorder, lastCorner);
         right.Children.Add(_addR.Button);
         right.Children.Add(_prevR.Button);
         right.Children.Add(MakeIndicator(_pageTextR, midBorder));
@@ -406,7 +407,7 @@ public sealed partial class BoardWindow : Window
         indexText.Margin = new Thickness(0, 4, 0, 2);
         var caption = new TextBlock
         {
-            Text = "页面",
+            Text = Loc.T("board.toolbar.page"),
             FontSize = 12,
             Margin = new Thickness(0, 3, 0, 0),
             HorizontalAlignment = HorizontalAlignment.Center,
@@ -424,10 +425,10 @@ public sealed partial class BoardWindow : Window
             _pagePaneRight = right;
             SetPagePaneOpen(open);
         };
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(openPages, "页面管理与总览");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(openPages, Loc.T("board.toolbar.pageOverview"));
         var indicator = new Border { Width = 58, Height = 55, BorderThickness = border, Child = openPages };
-        ToolTipService.SetToolTip(indicator, "页面管理与总览");
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(indicator, "页面管理与总览");
+        ToolTipService.SetToolTip(indicator, Loc.T("board.toolbar.pageOverview"));
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(indicator, Loc.T("board.toolbar.pageOverview"));
         _indicatorBorders.Add(indicator);
         _indicatorTexts.Add(indexText);
         _indicatorTexts.Add(caption);
@@ -634,7 +635,7 @@ public sealed partial class BoardWindow : Window
         CurrentController.SelectAll();
         var extension = _services.Modules.GetExport<InkCanvas.Host.Contracts.ISelectionPaletteExtension>();
         var palette = new SelectionPalette(() => CurrentController, _boardTheme, extension?.CreateControls(() => CurrentController, _boardTheme));
-        var header = new PopupHeader("选择选项", _boardTheme);
+        var header = new PopupHeader(Loc.T("board.toolbar.selectionOptions"), _boardTheme);
         palette.ModePicked += mode =>
         {
             _services.Settings.Canvas.SelectionMode = mode;
@@ -828,28 +829,29 @@ public sealed partial class BoardWindow : Window
     private void OnBoardKeyDown(object sender, KeyRoutedEventArgs e)
     {
         if (e.Handled) return;
-        if (InkCanvas.Platform.Interop.NativeMethods.GetKeyState(0x5B) < 0 || InkCanvas.Platform.Interop.NativeMethods.GetKeyState(0x5C) < 0) return;
-        bool control = InkCanvas.Platform.Interop.NativeMethods.GetKeyState(0x11) < 0;
-        bool shift = InkCanvas.Platform.Interop.NativeMethods.GetKeyState(0x10) < 0;
-        bool alt = InkCanvas.Platform.Interop.NativeMethods.GetKeyState(0x12) < 0;
-        e.Handled = TryHandleBoardShortcut(e.Key, control, shift, alt, e.OriginalSource as DependencyObject);
+        e.Handled = TryHandleBoardShortcut(KeyboardShortcutScope.ReadChord(e.Key), e.OriginalSource as DependencyObject);
     }
 
     internal bool TryHandleBoardShortcut(Windows.System.VirtualKey key, bool control, bool shift, bool alt, DependencyObject source)
+        => TryHandleBoardShortcut(new((uint)key, (control ? ShortcutModifiers.Control : ShortcutModifiers.None)
+            | (shift ? ShortcutModifiers.Shift : ShortcutModifiers.None) | (alt ? ShortcutModifiers.Alt : ShortcutModifiers.None)), source);
+
+    private bool TryHandleBoardShortcut(ShortcutChord chord, DependencyObject source)
     {
         if (_closed || CurrentController.Tool == InkTool.Pan || KeyboardShortcutScope.IsTextInput(source)
-            || KeyboardShortcutScope.HasTextInputFocus(_contentRoot) || alt || shift) return false;
-        if (control && key == Windows.System.VirtualKey.Z) CurrentController.Undo();
-        else if (control && key == Windows.System.VirtualKey.Y) CurrentController.Redo();
-        else if (control && key == Windows.System.VirtualKey.E)
+            || KeyboardShortcutScope.HasTextInputFocus(_contentRoot)) return false;
+        var shortcuts = _services.Settings.Shortcuts;
+        if (shortcuts.Matches(ShortcutAction.Undo, chord)) CurrentController.Undo();
+        else if (shortcuts.Matches(ShortcutAction.Redo, chord)) CurrentController.Redo();
+        else if (shortcuts.Matches(ShortcutAction.Clear, chord))
         {
             if (!_isSideBoard && _shell is not null) _shell.ClearCanvas();
             else if (CurrentController.HasSelection) DeleteSelection();
             else ClearCurrentPage();
         }
-        else if (control && key == Windows.System.VirtualKey.A) CurrentController.SelectAll();
-        else if (!control && key == Windows.System.VirtualKey.Delete && CurrentController.HasSelection) DeleteSelection();
-        else if (!control && key == Windows.System.VirtualKey.Escape)
+        else if (chord == new ShortcutChord('A', ShortcutModifiers.Control)) CurrentController.SelectAll();
+        else if (chord == new ShortcutChord((uint)Windows.System.VirtualKey.Delete) && CurrentController.HasSelection) DeleteSelection();
+        else if (chord == new ShortcutChord((uint)Windows.System.VirtualKey.Escape))
         {
             DismissBoardFlyout();
             if (!CurrentController.CancelAdvancedSelection())
@@ -885,7 +887,7 @@ public sealed partial class BoardWindow : Window
         foreach (var (cell, active) in _toolCells)
         {
             cell.Selected = active();
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetItemStatus(cell.Button, cell.Selected ? "已选中" : "");
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetItemStatus(cell.Button, cell.Selected ? Loc.T("board.toolbar.selected") : "");
             RefreshCellFace(cell);
             if (cell.ColorBadge is not null)
             {
@@ -909,7 +911,7 @@ public sealed partial class BoardWindow : Window
         ApplyEraserSize();
         var palette = new EraserPalette(CurrentController, OriginalMenuCatalog.GetEraserDiameter(_services.Settings.Canvas), _boardTheme,
             previewWidth: BoardPenPalette.PreviewWidth);
-        var header = new PopupHeader("橡皮", _boardTheme);
+        var header = new PopupHeader(Loc.T("board.toolbar.eraser"), _boardTheme);
         var flyout = new Flyout { Placement = FlyoutPlacementMode.Top };
         palette.ModePicked += mode =>
         {
@@ -982,177 +984,6 @@ public sealed partial class BoardWindow : Window
         _gestureFlyout = BuildGestureFlyout(); ShowBoardFlyout(_gestureFlyout, _gestureCell.Button);
     }
 
-    /// <summary>Classroom and canvas tools precede file and application actions.</summary>
-    private Flyout BuildMoreFlyout()
-    {
-        if (_isSideBoard) return BuildSideBoardFlyout();
-
-        var flyout = new Flyout { Placement = FlyoutPlacementMode.Top };
-        StyleBoardFlyout(flyout);
-
-        var grid = new Grid { HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 6, 0, 0) };
-        for (int i = 0; i < 3; i++)
-        {
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        }
-        grid.ColumnSpacing = 6;
-        grid.RowSpacing = 6;
-        var items = new (string Glyph, string Label, Action Click, bool Badge)[]
-        {
-            ("", "倒计时", () => { HideBoardFlyout(flyout); _shell?.OpenTimer(); }, false),
-            ("", "随机抽选", () => { HideBoardFlyout(flyout); _shell?.OpenLottery(); }, false),
-            ("", "单次抽选", () => { HideBoardFlyout(flyout); _shell?.OpenLotteryQuick(); }, true),
-            ("", "播放墨迹", () => { HideBoardFlyout(flyout); _shell?.OpenReplay(); }, false),
-            (Glyphs.Pen, "激光笔", () => { HideBoardFlyout(flyout); _shell?.UseLaser(); }, false),
-            ("", "截屏", async () => { HideBoardFlyout(flyout); if (_shell is not null) await _shell.ScreenshotAsync(); }, false),
-            (Glyphs.InsertMedia, "插入", ShowBoardInsertMenu, false),
-        };
-        for (int i = 0; i < items.Length; i++)
-        {
-            var item = items[i];
-            var iconHost = new Grid { Width = 40, Height = 40 };
-            iconHost.Children.Add(new FontIcon
-            {
-                Glyph = item.Glyph,
-                FontFamily = IconFont,
-                FontSize = 24,
-                Foreground = _barFg,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center,
-            });
-            if (item.Badge)
-            {
-                var badge = new Border
-                {
-                    Width = 12,
-                    Height = 12,
-                    CornerRadius = new CornerRadius(6),
-                    Background = PopupBrushes.Accent(),
-                    HorizontalAlignment = HorizontalAlignment.Right,
-                    VerticalAlignment = VerticalAlignment.Top,
-                    Child = new TextBlock { Text = "1", FontSize = 8, Foreground = new SolidColorBrush(Microsoft.UI.Colors.White), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center },
-                };
-                iconHost.Children.Add(badge);
-            }
-            var cellButton = new Button
-            {
-                Width = 56,
-                Height = 56,
-                Padding = new Thickness(0),
-                Content = iconHost,
-                Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
-                BorderThickness = new Thickness(0),
-                CornerRadius = new CornerRadius(5),
-            };
-            cellButton.Resources["ButtonBackgroundPointerOver"] = _hoverBg;
-            cellButton.Resources["ButtonBackgroundPressed"] = _pressedBg;
-            ToolTipService.SetToolTip(cellButton, item.Label);
-            var click = item.Click;
-            cellButton.Click += (_, _) => click();
-            Grid.SetRow(cellButton, i / 3);
-            Grid.SetColumn(cellButton, i % 3);
-            grid.Children.Add(cellButton);
-        }
-
-        // WPF bottom row: retain the original bundled 视频展台 / Desmos artwork.
-        var launcherRow = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 6, 0, 6) };
-        launcherRow.Children.Add(MakeLauncherButton("", "视频展台", async () =>
-        {
-            HideBoardFlyout(flyout);
-            // Original BoardLaunchEasiCamera_Click first switched back from board mode.
-            if (_shell is not null) _shell.ToggleBoard();
-            await Task.Delay(120);
-            if (!Platform.System.SoftwareLauncher.LaunchEasiCamera("希沃视频展台"))
-                await ShowMessageAsync("未找到希沃视频展台安装路径，或启动器无法运行。");
-        }));
-        launcherRow.Children.Add(new Border { Width = 1, Height = 25, Margin = new Thickness(4, 0, 4, 0), Background = _barFg, Opacity = 0.6, VerticalAlignment = VerticalAlignment.Center });
-        launcherRow.Children.Add(MakeLauncherButton("", "Desmos", () =>
-        {
-            HideBoardFlyout(flyout);
-            if (_shell is not null) _shell.ToggleBoard();
-            Platform.System.SoftwareLauncher.LaunchDesmos();
-        }));
-
-        // Port additions beyond WPF, relocated out of the center strip.
-        var extrasRow2 = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Spacing = 2, Margin = new Thickness(0, 2, 0, 6) };
-        extrasRow2.Children.Add(MakeExtraButton("", "删除本页", () => { HideBoardFlyout(flyout); DeleteCurrentPage(); }));
-        extrasRow2.Children.Add(MakeExtraButton("", _isFullscreen ? "窗口模式" : "全屏", () => { HideBoardFlyout(flyout); SetFullscreen(!_isFullscreen); }));
-        extrasRow2.Children.Add(MakeExtraButton(Glyphs.FitPage, "漫游缩略图", () => { HideBoardFlyout(flyout); ToggleMinimap(); }));
-        Button canvasButton = null;
-        canvasButton = MakeExtraButton(GlyphCanvas, "画布纸型", () => ShowBoardFlyout(BuildCanvasFlyout(), _moreCell.Button));
-        extrasRow2.Children.Add(canvasButton);
-
-        var title = new PopupHeader("更多功能", _boardTheme);
-        var panel = new StackPanel();
-        panel.Children.Add(title);
-        panel.Children.Add(grid);
-        panel.Children.Add(launcherRow);
-        panel.Children.Add(new Border { Height = 1, Margin = new Thickness(8, 0, 8, 4), Background = _barBorder });
-        panel.Children.Add(extrasRow2);
-        var navigation = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Spacing = 2 };
-        navigation.Children.Add(MakeExtraButton(Glyphs.GestureTranslate, "单指拖动", () => { HideBoardFlyout(flyout); SetTool(InkTool.Pan); }));
-        navigation.Children.Add(MakeExtraButton(Glyphs.Restart, "复位画布", () =>
-        {
-            HideBoardFlyout(flyout); CurrentController.ViewTransform = Matrix3x2.Identity; CurrentController.Document.Touch();
-        }));
-        panel.Children.Add(navigation);
-        if (_shell is ShellController shell)
-            panel.Children.Add(MakeExtraButton(Glyphs.Board, "板中板", () => { HideBoardFlyout(flyout); shell.ToggleSideBoard(); }));
-        panel.Children.Add(MakeExtraButton("\uF379", "页面管理", () => { HideBoardFlyout(flyout); SetPagePaneOpen(true); }));
-        if (_shell is not null)
-        foreach (var commands in _shell.ExtensionCommands.Where(command => command.PluginId != "inkcanvas.library"
-            && !(command.PluginId == "inkcanvas.pdf" && command.CommandId == "import")).Chunk(3))
-        {
-            var extensionRow = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Spacing = 2 };
-            foreach (var command in commands)
-                extensionRow.Children.Add(MakeExtraButton(ExtensionCommandIcons.For(command), command.Title, async () => { HideBoardFlyout(flyout); await _shell.ExecuteExtensionCommandAsync(command); }));
-            panel.Children.Add(extensionRow);
-        }
-
-        panel.Children.Add(new Border { Height = 1, Margin = new Thickness(8, 6, 8, 4), Background = _barBorder });
-        var files = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Spacing = 2 };
-        files.Children.Add(MakeExtraButton(Glyphs.SaveStrokes, "保存墨迹", async () => { HideBoardFlyout(flyout); await SavePageAsync(); }));
-        files.Children.Add(MakeExtraButton(Glyphs.OpenStrokes, "打开文件", async () => { HideBoardFlyout(flyout); await OpenFileAsync(); }));
-        files.Children.Add(MakeExtraButton(Glyphs.Pages, "文件选项", () => ShowBoardFlyout(BuildFileFlyout(), _moreCell.Button)));
-        panel.Children.Add(files);
-        var application = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Spacing = 2 };
-        application.Children.Add(MakeExtraButton(Glyphs.Settings, "设置", () => { HideBoardFlyout(flyout); _shell?.OpenSettings(); }));
-        if (_services.Settings.Appearance.IsShowExitButton)
-            application.Children.Add(MakeExtraButton(Glyphs.ExitWpf, "退出", () => { HideBoardFlyout(flyout); _shell?.Exit(); }));
-        panel.Children.Add(application);
-
-        flyout.Content = new Border
-        {
-            Background = _barBg,
-            BorderBrush = InkCanvas.Controls.Theming.PopupBrushes.ToolPanelBorder(_boardTheme),
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(8),
-            Child = panel,
-        };
-        return flyout;
-    }
-
-    private Button MakeLauncherButton(string glyph, string text, Action onClick)
-    {
-        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5, Height = 35, Margin = new Thickness(10, 0, 10, 0) };
-        row.Children.Add(new Image { Width = 22, Height = 22, VerticalAlignment = VerticalAlignment.Center,
-            Source = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(new Uri($"ms-appx:///Assets/Board/{(text == "Desmos" ? "Desmos" : "EasiCamera")}.png")) });
-        row.Children.Add(new TextBlock { Text = text, FontSize = 12.5, Foreground = _barFg, VerticalAlignment = VerticalAlignment.Center });
-        var button = new Button
-        {
-            Content = row,
-            Padding = new Thickness(0),
-            Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
-            BorderThickness = new Thickness(0),
-            CornerRadius = new CornerRadius(5),
-        };
-        button.Resources["ButtonBackgroundPointerOver"] = _hoverBg;
-        button.Resources["ButtonBackgroundPressed"] = _pressedBg;
-        button.Click += (_, _) => onClick();
-        return button;
-    }
-
     private Button MakeExtraButton(string glyph, string text, Action onClick)
     {
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
@@ -1173,17 +1004,6 @@ public sealed partial class BoardWindow : Window
         return button;
     }
 
-    private void ShowBoardInsertMenu()
-    {
-        var pdf = _shell?.ExtensionCommands.FirstOrDefault(command => command.PluginId == "inkcanvas.pdf" && command.CommandId == "import");
-        InsertFlyout insert = null;
-        insert = new InsertFlyout(_boardTheme,
-            async () => { HideBoardFlyout(insert); await InsertImageAsync(); },
-            async () => { HideBoardFlyout(insert); await InsertMediaAsync(); },
-            pdf is null ? null : async () => { HideBoardFlyout(insert); if (_shell is not null) await _shell.ExecuteExtensionCommandAsync(pdf); });
-        ShowBoardFlyout(insert, _moreCell.Button);
-    }
-
     private Flyout BuildGestureFlyout()
     {
         var panel = new BoardGesturePanel(_services.Settings.Gesture, _boardTheme,
@@ -1198,9 +1018,9 @@ public sealed partial class BoardWindow : Window
         var flyout = new MenuFlyout { Placement = FlyoutPlacementMode.Top };
         foreach (var (label, background) in new[]
         {
-            ("黑板", BoardBackground.Black), ("白板", BoardBackground.White),
-            ("网格纸", BoardBackground.Grid), ("横线纸", BoardBackground.Lined),
-            ("绿板", BoardBackground.Green), ("米色纸", BoardBackground.Cream), ("坐标纸", BoardBackground.Coordinate),
+            (Loc.T("board.canvas.blackboard"), BoardBackground.Black), (Loc.T("board.canvas.whiteboard"), BoardBackground.White),
+            (Loc.T("board.canvas.gridPaper"), BoardBackground.Grid), (Loc.T("board.canvas.linedPaper"), BoardBackground.Lined),
+            (Loc.T("board.canvas.greenBoard"), BoardBackground.Green), (Loc.T("board.canvas.creamPaper"), BoardBackground.Cream), (Loc.T("board.canvas.coordinatePaper"), BoardBackground.Coordinate),
         })
         {
             var item = new MenuFlyoutItem { Text = label };
@@ -1208,17 +1028,17 @@ public sealed partial class BoardWindow : Window
             flyout.Items.Add(item);
         }
         flyout.Items.Add(new MenuFlyoutSeparator());
-        foreach (var (label, scale) in new[] { ("缩小 · 80%", 0.8f), ("实际大小 · 100%", 1f), ("放大 · 125%", 1.25f), ("放大 · 150%", 1.5f) })
+        foreach (var (label, scale) in new[] { (Loc.T("board.canvas.zoomOut"), 0.8f), (Loc.T("board.canvas.actualSize"), 1f), (Loc.T("board.canvas.zoomIn125"), 1.25f), (Loc.T("board.canvas.zoomIn150"), 1.5f) })
         {
             var item = new MenuFlyoutItem { Text = label };
             item.Click += (_, _) => SetViewScale(scale);
             flyout.Items.Add(item);
         }
         flyout.Items.Add(new MenuFlyoutSeparator());
-        var spacing = new MenuFlyoutSubItem { Text = "网格间距" };
+        var spacing = new MenuFlyoutSubItem { Text = Loc.T("board.canvas.gridSpacing") };
         foreach (var value in new[] { 24f, 32f, 40f, 56f, 72f })
         {
-            var item = new MenuFlyoutItem { Text = $"{value:0} DIP" };
+            var item = new MenuFlyoutItem { Text = Loc.T("board.canvas.gridSpacingValue", value.ToString("0")) };
             item.Click += (_, _) => { _board.GridSpacing = value; _paper.Invalidate(); };
             spacing.Items.Add(item);
         }
@@ -1226,22 +1046,26 @@ public sealed partial class BoardWindow : Window
         return flyout;
     }
 
-    private MenuFlyout BuildFileFlyout()
+    private MenuFlyout BuildFileFlyout(InkCanvas.Extensibility.ExtensionCommand pdfImport = null)
     {
         var flyout = new MenuFlyout { Placement = FlyoutPlacementMode.Top };
-        var savePage = new MenuFlyoutItem { Text = "保存当前页…" };
+        var savePage = new MenuFlyoutItem { Text = Loc.T("board.file.savePage") };
         savePage.Click += async (_, _) => await SavePageAsync();
-        var saveBoard = new MenuFlyoutItem { Text = "保存整个画板…" };
+        var saveBoard = new MenuFlyoutItem { Text = Loc.T("board.file.saveBoard") };
         saveBoard.Click += async (_, _) => await SaveBoardAsync();
-        var openPage = new MenuFlyoutItem { Text = "打开到当前页…" };
+        var openPage = new MenuFlyoutItem { Text = Loc.T("board.file.openToPage") };
         openPage.Click += async (_, _) => await OpenPageAsync();
-        var openBoard = new MenuFlyoutItem { Text = "打开整个画板…" };
+        var openBoard = new MenuFlyoutItem { Text = Loc.T("board.file.openBoard") };
         openBoard.Click += async (_, _) => await OpenBoardAsync();
         flyout.Items.Add(savePage);
         flyout.Items.Add(saveBoard);
         flyout.Items.Add(new MenuFlyoutSeparator());
         flyout.Items.Add(openPage);
         flyout.Items.Add(openBoard);
+        flyout.Items.Add(new MenuFlyoutSeparator());
+        AddMenuItem(flyout, Loc.T("board.file.insertVideo"), async () => await InsertMediaAsync());
+        if (pdfImport is not null)
+            AddMenuItem(flyout, Loc.T("board.file.insertPdf"), async () => { if (_shell is not null) await _shell.ExecuteExtensionCommandAsync(pdfImport); });
         return flyout;
     }
 
@@ -1252,7 +1076,7 @@ public sealed partial class BoardWindow : Window
         if (_selectionToolbar is null)
         {
             _selectionToolbar = new SelectionToolbar(() => CurrentController,
-                async () => await SaveSelectionAsImageAsync(), CloneSelectionToNewPage, "衍至新页", () => { _board.UngroupNativeSelection(); _selectionToolbar.ClosePanels(); });
+                async () => await SaveSelectionAsImageAsync(), CloneSelectionToNewPage, Loc.T("board.selection.sendToNewPage"), () => { _board.UngroupNativeSelection(); _selectionToolbar.ClosePanels(); });
             _selectionToolbar.LayoutChanged += () => { _selectionMeasureDirty = true; PlaceSelectionPanel(); };
             _selectionPanel.SizeChanged += (_, _) => PlaceSelectionPanel();
         }
@@ -1313,7 +1137,7 @@ public sealed partial class BoardWindow : Window
         if (!CurrentController.HasSelection) return;
         if (!_board.CanAddPages())
         {
-            _ = ShowMessageAsync("当前画板无法继续增加页面。");
+            _ = ShowMessageAsync(Loc.T("board.page.cannotAdd"));
             return;
         }
         AutoSaveCurrentPage("board-clone");
@@ -1329,11 +1153,11 @@ public sealed partial class BoardWindow : Window
     private async Task SaveSelectionAsImageAsync()
     {
         if (!CurrentController.HasSelection) return;
-        var picker = CreateSavePicker("PNG 图片", ".png", DateTime.Now.ToString("yyyy-MM-dd HH-mm-ss-fff"));
+        var picker = CreateSavePicker(Loc.T("board.image.pngFileType"), ".png", DateTime.Now.ToString("yyyy-MM-dd HH-mm-ss-fff"));
         var file = await picker.PickSaveFileAsync();
         if (file is null) return;
         try { await ExportSelectionImageAsync(file.Path); }
-        catch (Exception ex) { await ShowMessageAsync($"存为图片失败：{ex.Message}"); }
+        catch (Exception ex) { await ShowMessageAsync(Loc.T("board.image.exportFailed", ex.Message)); }
     }
 
     public async Task ExportSelectionImageAsync(string path)
@@ -1498,7 +1322,7 @@ public sealed partial class BoardWindow : Window
         }
         catch (Exception ex)
         {
-            if (!_closed) await ShowMessageAsync("白板存档失败，内容已保留。\n" + ex.GetBaseException().Message);
+            if (!_closed) await ShowMessageAsync(Loc.T("board.exit.archiveFailed", ex.GetBaseException().Message));
             return false;
         }
     }
@@ -1614,7 +1438,7 @@ public sealed partial class BoardWindow : Window
         session.DrawText("O", originX + 4, originY + 4, axis, format);
         session.DrawText("x", width - 18, originY + 4, axis, format);
         session.DrawText("y", originX + 4, 4, axis, format);
-        session.DrawText($"单位：1 格 = {spacing:0} DIP", 8, height - 20, axis, format);
+        session.DrawText(Loc.T("board.canvas.unitFormat", spacing.ToString("0")), 8, height - 20, axis, format);
     }
 
     // ---- navigation -----------------------------------------------------------
@@ -1638,7 +1462,7 @@ public sealed partial class BoardWindow : Window
     private async Task ConfirmDeleteCurrentPageAsync()
     {
         var target = CurrentController;
-        if (!await ConfirmAsync("删除当前页", "删除当前页及其墨迹、图片和视频？此操作无法从其他页恢复。")) return;
+        if (!await ConfirmAsync(Loc.T("board.page.deleteTitle"), Loc.T("board.page.deleteMessage"))) return;
         if (_closed) return;
         int index = _board.Pages.ToList().IndexOf(target);
         if (index < 0) return;
@@ -1676,7 +1500,7 @@ public sealed partial class BoardWindow : Window
         // WPF UpdateIndexInfoDisplay: Next becomes 加页 on the last page, in both strips.
         bool atLast = _board.CurrentIndex == _board.PageCount - 1;
         string nextGlyph = atLast ? GlyphAddPage : GlyphNext;
-        string nextLabel = atLast ? "加页" : "下一页";
+        string nextLabel = atLast ? Loc.T("board.toolbar.addPage") : Loc.T("board.toolbar.nextPage");
         _nextL.Icon.Glyph = nextGlyph;
         _nextL.Label.Text = nextLabel;
         _nextR.Icon.Glyph = nextGlyph;
@@ -1810,10 +1634,10 @@ public sealed partial class BoardWindow : Window
     {
         if (_contentRoot.XamlRoot is null) return;
         var page = _board.Current;
-        var input = new TextBox { Text = _board.PageName(_board.CurrentIndex), PlaceholderText = "页面名称" };
+        var input = new TextBox { Text = _board.PageName(_board.CurrentIndex), PlaceholderText = Loc.T("board.page.namePlaceholder") };
         var dialog = new ContentDialog
         {
-            Title = "重命名页面", Content = input, PrimaryButtonText = "保存", CloseButtonText = "取消",
+            Title = Loc.T("board.page.renameTitle"), Content = input, PrimaryButtonText = Loc.T("board.common.save"), CloseButtonText = Loc.T("board.common.cancel"),
             DefaultButton = ContentDialogButton.Primary, XamlRoot = _contentRoot.XamlRoot,
         };
         if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
@@ -2070,17 +1894,17 @@ public sealed partial class BoardWindow : Window
         var panel = new StackPanel { Spacing = 6 };
         panel.Children.Add(new TextBlock
         {
-            Text = formula ? "LaTeX 公式" : "卡片文本",
+            Text = formula ? Loc.T("board.aiCard.latexLabel") : Loc.T("board.aiCard.textLabel"),
             Opacity = 0.7,
         });
         panel.Children.Add(editor);
 
         var dialog = new ContentDialog
         {
-            Title = "编辑 AI 卡片",
+            Title = Loc.T("board.aiCard.editTitle"),
             Content = panel,
-            PrimaryButtonText = "保存",
-            CloseButtonText = "取消",
+            PrimaryButtonText = Loc.T("board.common.save"),
+            CloseButtonText = Loc.T("board.common.cancel"),
             DefaultButton = ContentDialogButton.Primary,
             XamlRoot = root.XamlRoot,
         };
@@ -2093,7 +1917,7 @@ public sealed partial class BoardWindow : Window
             string text = editor.Text ?? "";
             if (formula && string.IsNullOrWhiteSpace(text))
             {
-                await ShowMessageAsync("LaTeX 内容不能为空。");
+                await ShowMessageAsync(Loc.T("board.aiCard.emptyLatex"));
                 return;
             }
 
@@ -2120,12 +1944,12 @@ public sealed partial class BoardWindow : Window
             byte[] png = await PasteCardRenderer.RenderPngAsync(asset.Name, lines, width, height);
             if (png is null || png.Length == 0)
             {
-                await ShowMessageAsync("卡片重新渲染失败，原内容保持不变。");
+                await ShowMessageAsync(Loc.T("board.aiCard.renderFailed"));
                 return;
             }
 
             if (!ReferenceEquals(page, _board.Current) || !_board.UpdateImage(asset, png, updated.Serialize()))
-                await ShowMessageAsync("卡片已不在当前页面，未更新。");
+                await ShowMessageAsync(Loc.T("board.aiCard.missing"));
         }
         finally
         {
@@ -2354,7 +2178,7 @@ public sealed partial class BoardWindow : Window
         catch (OperationCanceledException) { }
         catch (Exception ex)
         {
-            if (!_closed) await ShowMessageAsync($"图片插入失败：{ex.Message}");
+            if (!_closed) await ShowMessageAsync(Loc.T("board.image.insertFailed", ex.Message));
         }
         finally
         {
@@ -2387,7 +2211,7 @@ public sealed partial class BoardWindow : Window
             if (asset is not null && await ImageImport.WaitForCanvasAsync(page, () => !_closed && ReferenceEquals(page, CurrentController), cancellation.Token)) InsertMedia(asset);
         }
         catch (OperationCanceledException) { }
-        catch (Exception ex) { if (!_closed) await ShowMessageAsync($"视频插入失败：{ex.Message}"); }
+        catch (Exception ex) { if (!_closed) await ShowMessageAsync(Loc.T("board.video.insertFailed", ex.Message)); }
         finally { _mediaPicking = false; if (ReferenceEquals(_mediaImportCancellation, cancellation)) _mediaImportCancellation = null; }
     }
 
@@ -2412,7 +2236,7 @@ public sealed partial class BoardWindow : Window
             if (path is null || _closed || page != CurrentController) return;
             await _services.SaveInkAsync(_board, path, entireBoard);
         }
-        catch (Exception ex) { if (!_closed) await ShowMessageAsync($"{(entireBoard ? "画板" : "页面")}保存失败：{ex.Message}"); }
+        catch (Exception ex) { if (!_closed) await ShowMessageAsync(Loc.T(entireBoard ? "board.save.failedBoard" : "board.save.failedPage", ex.Message)); }
     }
 
     private Task OpenPageAsync() => OpenInkAsync(false);
@@ -2445,11 +2269,11 @@ public sealed partial class BoardWindow : Window
             if (_closed || page != CurrentController) return;
             bool hasContent = entireBoard ? _board.HasContent
                 : page.Document.Count > 0 || _board.GetSelectionElements().Any();
-            if (hasContent && !await ConfirmAsync(entireBoard ? "替换整个画板" : "替换当前页",
-                entireBoard ? "打开文件会替换所有画板页面。继续吗？" : "打开文件会替换当前页上的墨迹、图片和视频。继续吗？")) return;
+            if (hasContent && !await ConfirmAsync(entireBoard ? Loc.T("board.open.replaceBoardTitle") : Loc.T("board.open.replacePageTitle"),
+                entireBoard ? Loc.T("board.open.replaceBoardMessage") : Loc.T("board.open.replacePageMessage"))) return;
             if (!_closed && page == CurrentController) apply();
         }
-        catch (Exception ex) { if (!_closed) await ShowMessageAsync($"文件打开失败：{ex.Message}"); }
+        catch (Exception ex) { if (!_closed) await ShowMessageAsync(Loc.T("board.open.failed", ex.Message)); }
     }
 
     private FileSavePicker CreateSavePicker(string typeName, string extension, string suggestedName)
@@ -2474,7 +2298,7 @@ public sealed partial class BoardWindow : Window
         var dialog = new ContentDialog
         {
             Content = new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap },
-            CloseButtonText = "知道了",
+            CloseButtonText = Loc.T("board.common.gotIt"),
             XamlRoot = root.XamlRoot,
         };
         await dialog.ShowAsync();
@@ -2487,8 +2311,8 @@ public sealed partial class BoardWindow : Window
         {
             Title = title,
             Content = new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap },
-            PrimaryButtonText = "确认",
-            CloseButtonText = "取消",
+            PrimaryButtonText = Loc.T("board.common.confirm"),
+            CloseButtonText = Loc.T("board.common.cancel"),
             DefaultButton = ContentDialogButton.Close,
             XamlRoot = root.XamlRoot,
         };

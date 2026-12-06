@@ -1,4 +1,6 @@
 using InkCanvas.Extensibility;
+using InkCanvas.Controls.Lifecycle;
+using InkCanvas.Core.Localization;
 using InkCanvas.Host.Contracts;
 
 namespace InkCanvas.Modules.Library;
@@ -11,7 +13,11 @@ public sealed class LibraryModule : IApplicationModule
         _service = new LibraryService(context.GetService<IBoardLibraryHost>());
         context.RegisterCleanup(_service.Dispose);
         context.Export<IBoardLibraryService>(_service);
+        context.RegisterCommand(new("open", Loc.T("modules.library.module.name"), Loc.T("modules.library.command.open.description"), "\uF6F3", CommandPlacement.Dedicated, false), () => { _service.Open(); return Task.CompletedTask; });
         _service.RegisterAssistant(context);
+        context.RegisterCleanup(context.GetService<IModuleSettingsRegistry>().Register(new(
+            "inkcanvas.library.settings", Loc.T("modules.library.module.name"), "\uF6F3", Loc.T("modules.library.settings.keywords"),
+            builder => builder.AddView(Loc.T("modules.library.settings.defaultLevel"), _service.CreateEducationSettings))).Dispose);
     }
     public void Stop() { _service?.Dispose(); _service = null; }
 }
@@ -19,6 +25,26 @@ public sealed class LibraryModule : IApplicationModule
 internal sealed partial class LibraryService(IBoardLibraryHost host) : IBoardLibraryService, IDisposable
 {
     private readonly LibraryStore _store = new(host);
+    internal Microsoft.UI.Xaml.FrameworkElement CreateEducationSettings()
+    {
+        var combo = new Microsoft.UI.Xaml.Controls.ComboBox
+        {
+            Header = Loc.T("modules.library.settings.defaultLevel"), ItemsSource = InkCanvas.Features.Board.AcademicSubjects.Levels,
+            HorizontalAlignment = Microsoft.UI.Xaml.HorizontalAlignment.Stretch,
+        };
+        combo.Loaded += async (_, _) =>
+        {
+            await _store.LoadAsync();
+            combo.SelectedItem = _store.State.EducationLevel;
+        };
+        combo.SelectionChanged += async (_, _) =>
+        {
+            if (combo.SelectedItem is not string level || level == _store.State.EducationLevel) return;
+            _store.State.EducationLevel = level;
+            await _store.SaveAsync();
+        };
+        return combo;
+    }
     public void Relocate(string previous, string path) => _ = RelocateAsync(previous, path);
     private async Task RelocateAsync(string previous, string path)
     {
@@ -38,14 +64,17 @@ internal sealed partial class LibraryService(IBoardLibraryHost host) : IBoardLib
         if (_disposed) throw new ObjectDisposedException(nameof(LibraryService));
         if (_window is not null)
         {
-            _window.Activate();
-            if (_window.Mode == mode) return _window;
+            if (_window.Mode == mode)
+            {
+                WindowActivation.Show(_window);
+                return _window;
+            }
             _window.Close();
         }
         var window = new LibraryWindow(host, mode, name, extensions, _store);
         _window = window;
         window.Closed += (_, _) => { if (ReferenceEquals(_window, window)) _window = null; };
-        window.Activate();
+        WindowActivation.Show(window);
         return window;
     }
     public Task<string> PickOpenAsync(IReadOnlyList<string> extensions) => Show(LibraryMode.Open, extensions: extensions).Result;

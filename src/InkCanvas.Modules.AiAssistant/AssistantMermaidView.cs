@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using InkCanvas.Controls.Controls;
+using InkCanvas.Core.Localization;
 using InkCanvas.Modules.AiAssistant.Mermaid;
 using Microsoft.Graphics.Canvas.UI.Xaml;
 using Microsoft.UI.Dispatching;
@@ -18,7 +19,7 @@ internal sealed class AssistantMermaidView : StackPanel
     private readonly Border _preview = new() { CornerRadius = new CornerRadius(8), Visibility = Visibility.Collapsed };
     private CanvasControl _diagram;
     private MermaidScene _scene;
-    private readonly Button _zoom = AssistantWindow.IconButton("放大图表", Symbol.ZoomIn);
+    private readonly Button _zoom = AssistantWindow.IconButton(Loc.T("modules.ai.mermaidView.zoomInChart"), Symbol.ZoomIn);
     private readonly AssistantMermaidRenderer _renderer;
     private readonly string _source;
     private readonly Expander _sourcePanel;
@@ -36,7 +37,7 @@ internal sealed class AssistantMermaidView : StackPanel
         Children.Add(_preview);
         _sourcePanel = new Expander
         {
-            Header = "图表源码", HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            Header = Loc.T("modules.ai.mermaidView.source"), HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
             Content = new ScrollViewer
             {
                 VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
@@ -71,7 +72,7 @@ internal sealed class AssistantMermaidView : StackPanel
         _loading?.Cancel();
         using var loading = new CancellationTokenSource();
         _loading = loading;
-        _status.Text = "正在排版 Mermaid 图表…";
+        _status.Text = Loc.T("modules.ai.mermaidView.layingOut");
         _status.Visibility = Visibility.Visible;
         _status.Foreground = ThemeBrushes.Resolve(this, "IcModuleTextSecondaryBrush");
         try
@@ -117,7 +118,7 @@ internal sealed class AssistantMermaidView : StackPanel
             _preview.Visibility = Visibility.Collapsed;
             _zoom.Visibility = Visibility.Collapsed;
             _status.Text = error is FormatException ? error.Message
-                : "Mermaid 原生预览暂时不可用，可查看或复制图表源码。";
+                : Loc.T("modules.ai.mermaidView.previewUnavailable");
             _sourcePanel.IsExpanded = true;
             SizeReady?.Invoke();
         }
@@ -159,9 +160,9 @@ internal sealed class AssistantMermaidView : StackPanel
             float dpi = Math.Clamp(scroll.ZoomFactor, 1, 3);
             if (Math.Abs(diagram.DpiScale - dpi) > .1f) diagram.DpiScale = dpi;
         };
-        var zoomOut = AssistantWindow.IconButton("缩小", Symbol.ZoomOut);
-        var zoomIn = AssistantWindow.IconButton("放大", Symbol.ZoomIn);
-        var fit = new Button { Content = "适应窗口", MinHeight = 36 };
+        var zoomOut = AssistantWindow.IconButton(Loc.T("modules.ai.mermaidView.zoomOut"), Symbol.ZoomOut);
+        var zoomIn = AssistantWindow.IconButton(Loc.T("modules.ai.mermaidView.zoomIn"), Symbol.ZoomIn);
+        var fit = new Button { Content = Loc.T("modules.ai.mermaidView.fitWindow"), MinHeight = 36 };
         zoomOut.Click += (_, _) => scroll.ChangeView(null, null, Math.Max(scroll.MinZoomFactor, scroll.ZoomFactor / 1.25f));
         zoomIn.Click += (_, _) => scroll.ChangeView(null, null, Math.Min(scroll.MaxZoomFactor, scroll.ZoomFactor * 1.25f));
         fit.Click += (_, _) => Fit();
@@ -175,8 +176,8 @@ internal sealed class AssistantMermaidView : StackPanel
         var dialog = new ContentDialog
         {
             XamlRoot = root,
-            Title = scene.Name ?? "Mermaid 图表",
-            CloseButtonText = "关闭",
+            Title = scene.Name ?? Loc.T("modules.ai.mermaidView.title"),
+            CloseButtonText = Loc.T("modules.ai.mermaidView.close"),
             Content = new StackPanel
             {
                 Spacing = 8, Children = { new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { zoomOut, zoomIn, fit } }, scroll },
@@ -221,7 +222,7 @@ internal sealed class AssistantMermaidView : StackPanel
 
     private static void Describe(FrameworkElement element, MermaidScene scene)
     {
-        AutomationProperties.SetName(element, scene.Name is { Length: > 0 } ? "Mermaid 图表 · " + scene.Name : "Mermaid 图表");
+        AutomationProperties.SetName(element, scene.Name is { Length: > 0 } ? Loc.T("modules.ai.mermaidView.titlePrefix") + scene.Name : Loc.T("modules.ai.mermaidView.title"));
         if (!string.IsNullOrEmpty(scene.Description)) AutomationProperties.SetHelpText(element, scene.Description);
     }
 }

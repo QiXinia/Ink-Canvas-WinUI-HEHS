@@ -1,5 +1,6 @@
 using InkCanvas.App.Services;
 using InkCanvas.Controls.Animation;
+using InkCanvas.Core.Localization;
 using InkCanvas.Features.Classroom;
 using InkCanvas.Platform.System;
 using Microsoft.UI.Xaml;
@@ -89,7 +90,7 @@ public sealed class SpotlightWindow : Window
     public SpotlightWindow(bool aiAvailable = false)
     {
         _aiAvailable = aiAvailable;
-        Title = "聚光灯";
+        Title = Loc.T("app.window.spotlight");
 
         _mask.IsHitTestVisible = false;
 

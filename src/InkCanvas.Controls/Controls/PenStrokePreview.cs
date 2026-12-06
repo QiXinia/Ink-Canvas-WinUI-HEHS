@@ -1,4 +1,5 @@
 using InkCanvas.Core.Ink;
+using InkCanvas.Core.Localization;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -18,8 +19,9 @@ public sealed class PenStrokePreview : UserControl
     private StrokeAttributes _attributes = new();
     private double _previewHeight = 80;
     private bool _showChecks = true;
+    private bool _samplePressure, _sampleTilt;
     private readonly record struct PreviewKey(double Width, double Height, float InkWidth, TaperKind Taper,
-        PenNib Nib, float Rotation, bool Highlighter, InkWashBrushOptions InkWash);
+        PenNib Nib, float Rotation, bool Highlighter, InkWashBrushOptions InkWash, bool SamplePressure, bool SampleTilt);
     private PreviewKey? _strokeKey, _geometryKey;
     private InkStroke _stroke;
     private bool _renderPending;
@@ -51,17 +53,19 @@ public sealed class PenStrokePreview : UserControl
     {
         _surface.Children.Add(_checks);
         Content = new Border { CornerRadius = new CornerRadius(5), Child = _surface };
-        AutomationProperties.SetName(this, "笔触预览");
+        AutomationProperties.SetName(this, Loc.T("controls.penStrokePreview.name"));
         SizeChanged += (_, _) => RequestRender();
         Loaded += (_, _) => RequestRender();
         Unloaded += (_, _) => { CompositionTarget.Rendering -= OnRendering; _renderPending = false; };
         ApplyTheme(1);
     }
 
-    public void Update(StrokeAttributes attributes, bool highlighter)
+    public void Update(StrokeAttributes attributes, bool highlighter, bool samplePressure = false, bool sampleTilt = false)
     {
         _attributes = attributes.Clone();
         _attributes.IsHighlighter = highlighter;
+        _samplePressure = samplePressure;
+        _sampleTilt = sampleTilt && !highlighter;
         RequestRender();
     }
 
@@ -88,7 +92,8 @@ public sealed class PenStrokePreview : UserControl
     }
 
     private PreviewKey CurrentKey() => new(ActualWidth > 0 ? ActualWidth : 200, _previewHeight, _attributes.BaseWidth,
-        _attributes.EffectiveTaper, _attributes.Nib, _attributes.NibRotation, _attributes.IsHighlighter, _attributes.InkWash);
+        _attributes.EffectiveTaper, _attributes.Nib, _attributes.NibRotation, _attributes.IsHighlighter,
+        _attributes.EffectiveTaper == TaperKind.InkWash ? _attributes.InkWash : default, _samplePressure, _sampleTilt);
 
     private void EnsureStroke()
     {
@@ -115,7 +120,8 @@ public sealed class PenStrokePreview : UserControl
             var point = new System.Numerics.Vector2(inset + ((float)width - 2 * inset) * t,
                 height / 2 + MathF.Sin(t * MathF.PI * 2) * amplitude);
             if (i > 0) time += System.Numerics.Vector2.Distance(previous, point) / (.08f + 2.5f * t * t);
-            _stroke.AddPoint(point.X, point.Y, .5f, time);
+            float pressure = key.SamplePressure ? .25f + .25f * MathF.Sin(t * MathF.PI) : .5f;
+            _stroke.AddPoint(point.X, point.Y, pressure, time, key.SamplePressure, key.SampleTilt ? 35 : 0, key.SampleTilt ? 20 : 0);
             previous = point;
         }
         _stroke.Complete();

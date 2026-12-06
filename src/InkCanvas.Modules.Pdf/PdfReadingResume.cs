@@ -1,3 +1,4 @@
+using InkCanvas.Core.Localization;
 using InkCanvas.Core.Settings;
 using InkCanvas.Features.Persistence;
 using InkCanvas.Host.Contracts;
@@ -32,8 +33,7 @@ internal sealed partial class PdfWorkspaceService : IPdfResumeService
             return;
         }
         _startupResumePending = true;
-        host.OfferResume("继续上次 PDF", Path.GetFileName(previous.SourcePath) + " · 第 " + (previous.PageIndex + 1)
-            + " 页。8 秒内未继续将清除此文件的阅读进度。", async () =>
+        host.OfferResume(Loc.T("modules.pdf.resume.toastTitle"), Loc.T("modules.pdf.resume.toastMessage", Path.GetFileName(previous.SourcePath), previous.PageIndex + 1), async () =>
         {
             _startupResumePending = false;
             if (ReadingBehavior == ResumeBehavior.Disabled) return;
@@ -61,8 +61,7 @@ internal sealed partial class PdfWorkspaceService : IPdfResumeService
         else
         {
             _pendingProgress = previous; _pendingWindow = window;
-            host.OfferResume("继续阅读 PDF", "回到“" + Path.GetFileName(window.FilePath) + "”第 " + (previous.PageIndex + 1)
-                + " 页。8 秒内未继续将清除这份阅读进度。", async () =>
+            host.OfferResume(Loc.T("modules.pdf.resume.dialogTitle"), Loc.T("modules.pdf.resume.dialogMessage", Path.GetFileName(window.FilePath), previous.PageIndex + 1), async () =>
             {
                 if (_disposed || !ReferenceEquals(_window, window) || !ReferenceEquals(_pendingProgress, previous)) return;
                 _pendingProgress = null; _pendingWindow = null;

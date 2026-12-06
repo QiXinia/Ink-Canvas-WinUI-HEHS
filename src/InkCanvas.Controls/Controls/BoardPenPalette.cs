@@ -1,5 +1,6 @@
 using InkCanvas.Core.Ink;
 using InkCanvas.Controls.Lifecycle;
+using InkCanvas.Core.Localization;
 using InkCanvas.Core.Settings;
 using InkCanvas.Ink;
 using Microsoft.UI.Xaml;
@@ -66,13 +67,13 @@ public sealed class BoardPenPalette : UserControl
             NotifySettingsChanged();
             RefreshWidth();
         };
-        Add(options, Text("书写笔迹", 12), 0, 0);
-        var nibMode = Toggle("笔尖模式", settings.Startup.IsEnableNibMode, value => settings.Startup.IsEnableNibMode = value);
+        Add(options, Text(Loc.T("controls.boardPenPalette.writingInk"), 12), 0, 0);
+        var nibMode = Toggle(Loc.T("controls.boardPenPalette.nibMode"), settings.Startup.IsEnableNibMode, value => settings.Startup.IsEnableNibMode = value);
         _nibModeRow = nibMode;
         _nibMode = ((StackPanel)nibMode).Children.OfType<ToggleSwitch>().Single();
         nibMode.Visibility = settings.Appearance.IsEnableDisPlayNibModeToggler ? Visibility.Visible : Visibility.Collapsed;
         Add(options, nibMode, 0, 1);
-        AutomationProperties.SetName(_width, "画笔粗细");
+        AutomationProperties.SetName(_width, Loc.T("controls.boardPenPalette.penWidth"));
         RefreshWidth();
         _width.ValueChanged += (_, e) =>
         {
@@ -89,15 +90,15 @@ public sealed class BoardPenPalette : UserControl
             }
             NotifySliderChanged();
         };
-        Add(options, Row("粗细", _width), 1, 0);
-        Add(options, Toggle("墨迹识别", settings.InkToShape.IsInkToShapeEnabled, value => settings.InkToShape.IsInkToShapeEnabled = value), 1, 1);
+        Add(options, Row(Loc.T("controls.boardPenPalette.thickness"), _width), 1, 0);
+        Add(options, Toggle(Loc.T("controls.boardPenPalette.inkRecognition"), settings.InkToShape.IsInkToShapeEnabled, value => settings.InkToShape.IsInkToShapeEnabled = value), 1, 1);
         pen.Children.Add(options);
         var nib = new SegmentedSelector(OriginalMenuCatalog.PenNibs)
         {
             HorizontalAlignment = HorizontalAlignment.Stretch,
             SelectedIndex = Enum.IsDefined(settings.Canvas.PenNib) ? (int)settings.Canvas.PenNib : 0,
         };
-        AutomationProperties.SetName(nib, "笔尖");
+        AutomationProperties.SetName(nib, Loc.T("controls.boardPenPalette.nib"));
         nib.SelectionChanged += () =>
         {
             settings.Canvas.PenNib = (PenNib)nib.SelectedIndex;
@@ -107,7 +108,7 @@ public sealed class BoardPenPalette : UserControl
         var nibRow = new Grid { ColumnSpacing = 8 };
         nibRow.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         nibRow.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
-        Add(nibRow, Text("笔尖", 12), 0, 0); Add(nibRow, nib, 0, 1);
+        Add(nibRow, Text(Loc.T("controls.boardPenPalette.nib"), 12), 0, 0); Add(nibRow, nib, 0, 1);
         pen.Children.Add(nibRow);
         pen.Children.Add(_penPreview);
         _penColors = new InkColorPalette(settings.Canvas, false, theme == 1, compact: true);
@@ -117,11 +118,11 @@ public sealed class BoardPenPalette : UserControl
         pen.Children.Add(_penColors);
         pen.Children.Add(_styles);
         var highlighter = new StackPanel { Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
-        highlighter.Children.Add(Text("荧光笔", 13));
-        highlighter.Children.Add(Text("粗细", 10));
+        highlighter.Children.Add(Text(Loc.T("controls.boardPenPalette.highlighter"), 13));
+        highlighter.Children.Add(Text(Loc.T("controls.boardPenPalette.thickness"), 10));
         var highlighterWidth = _highlighterWidth;
         highlighterWidth.Value = Math.Clamp((settings.Canvas.HighlighterWidth ?? settings.Canvas.InkWidth) * 2, 1, OriginalMenuCatalog.HighlighterWidthMaximum);
-        AutomationProperties.SetName(highlighterWidth, "荧光笔粗细");
+        AutomationProperties.SetName(highlighterWidth, Loc.T("controls.boardPenPalette.highlighterWidth"));
         highlighterWidth.ValueChanged += (_, args) =>
         {
             settings.Canvas.HighlighterWidth = args.NewValue / 2;
@@ -133,11 +134,11 @@ public sealed class BoardPenPalette : UserControl
         alphaLabel.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         _alphaValue.FontSize = 10;
         _alphaValue.Foreground = _foreground;
-        Add(alphaLabel, Text("不透明度", 10), 0, 0);
+        Add(alphaLabel, Text(Loc.T("controls.boardPenPalette.opacity"), 10), 0, 0);
         Add(alphaLabel, _alphaValue, 0, 1);
         highlighter.Children.Add(alphaLabel);
-        AutomationProperties.SetName(_alpha, "荧光笔不透明度");
-        AutomationProperties.SetHelpText(_alpha, "范围 0% 到 100%，步长 1%");
+        AutomationProperties.SetName(_alpha, Loc.T("controls.boardPenPalette.highlighterOpacity"));
+        AutomationProperties.SetHelpText(_alpha, Loc.T("controls.boardPenPalette.highlighterRangeHelp"));
         RefreshAlpha();
         _alpha.ValueChanged += (_, e) =>
         {
@@ -156,7 +157,7 @@ public sealed class BoardPenPalette : UserControl
         highlighter.Children.Add(_highlighterColors);
         Add(columns, pen, 0, 0); Add(columns, highlighter, 0, 1);
         var content = new StackPanel();
-        Header = new PopupHeader("墨迹选项", theme);
+        Header = new PopupHeader(Loc.T("controls.boardPenPalette.inkOptionsTitle"), theme);
         content.Children.Add(Header);
         content.Children.Add(columns);
         Content = new Border { Width = 482, Background = new SolidColorBrush(theme == 2 ? Windows.UI.Color.FromArgb(191, 0, 0, 0) : Windows.UI.Color.FromArgb(191, 255, 255, 255)),
@@ -243,7 +244,7 @@ public sealed class BoardPenPalette : UserControl
             bool waterInk = _controller.CurrentAttributes.TaperKind == TaperKind.InkWash;
             _width.Maximum = waterInk ? 120 : OriginalMenuCatalog.PenWidthMaximum;
             _width.Value = Math.Clamp(waterInk ? _settings.Canvas.InkWashWidth : _settings.Canvas.InkWidth * 2, 1, _width.Maximum);
-            AutomationProperties.SetHelpText(_width, waterInk ? "水墨笔刷宽度，范围 1 到 120 像素" : "画笔粗细，范围 1 到 30，步长 1");
+            AutomationProperties.SetHelpText(_width, waterInk ? Loc.T("controls.boardPenPalette.waterInkWidthHelp") : Loc.T("controls.boardPenPalette.penWidthHelp"));
         }
         finally { _refreshingWidth = false; }
     }

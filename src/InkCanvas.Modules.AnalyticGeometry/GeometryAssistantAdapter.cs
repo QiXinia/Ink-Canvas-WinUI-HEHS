@@ -1,5 +1,6 @@
 using System.Text.Json;
 using InkCanvas.AnalyticGeometry.Algebra;
+using InkCanvas.Core.Localization;
 using InkCanvas.Extensibility;
 using InkCanvas.Host.Contracts;
 
@@ -11,7 +12,7 @@ internal sealed partial class GeometryService
     internal void RegisterAssistant(IModuleContext context)
     {
         const string owner = "inkcanvas.analytic-geometry";
-        AssistantPlugin.Context(context, owner, _ => Task.FromResult(_window is null ? "解析几何工作区未打开。"
+        AssistantPlugin.Context(context, owner, _ => Task.FromResult(_window is null ? Loc.T("modules.geometry.assistant.workspaceNotOpen")
             : JsonSerializer.Serialize(new { objects = _window.Document.State.Objects.Count, revision = _window.Document.Revision, status = _window.StatusText })));
         AssistantPlugin.Tool(context, new("geometry_read", "读取解析几何工作区的原始对象定义、数值和错误。", AssistantPlugin.EmptyParameters)
             { Owner = owner, ReadOnly = true }, (_, token) =>
@@ -35,11 +36,11 @@ internal sealed partial class GeometryService
             try
             {
                 token.ThrowIfCancellationRequested(); Open();
-                var window = _window ?? throw new InvalidOperationException("解析几何工作区未打开。");
+                var window = _window ?? throw new InvalidOperationException(Loc.T("modules.geometry.assistant.workspaceNotOpen"));
                 string commands = args.GetProperty("commands").GetString();
-                if (string.IsNullOrWhiteSpace(commands) || commands.Length > 16384) throw new ArgumentException("构造指令为空或过长。");
+                if (string.IsNullOrWhiteSpace(commands) || commands.Length > 16384) throw new ArgumentException(Loc.T("modules.geometry.assistant.emptyCommand"));
                 window.Execute(commands); await window.CalculateAsync().WaitAsync(token);
-                if (!ReferenceEquals(window, _window)) throw new InvalidOperationException("解析几何工作区已关闭。");
+                if (!ReferenceEquals(window, _window)) throw new InvalidOperationException(Loc.T("modules.geometry.assistant.workspaceClosed"));
                 return new(State());
             }
             finally { _assistantGate.Release(); }
@@ -50,16 +51,16 @@ internal sealed partial class GeometryService
             await _assistantGate.WaitAsync(token);
             try
             {
-                var window = _window ?? throw new InvalidOperationException("请先创建解析几何构造。");
+                var window = _window ?? throw new InvalidOperationException(Loc.T("modules.geometry.assistant.createFirst"));
                 await window.CalculateAsync().WaitAsync(token); token.ThrowIfCancellationRequested();
                 bool inserted = ReferenceEquals(window, _window) && window.InsertShape();
-                return new(inserted ? "已插入可编辑构造。" : "插入未完成，目标画布或构造已变化。") { IsError = !inserted };
+                return new(inserted ? Loc.T("modules.geometry.assistant.inserted") : Loc.T("modules.geometry.assistant.insertIncomplete")) { IsError = !inserted };
             }
             finally { _assistantGate.Release(); }
         });
     }
 
-    private string State() => _window is null ? "解析几何工作区未打开。" : JsonSerializer.Serialize(new
+    private string State() => _window is null ? Loc.T("modules.geometry.assistant.workspaceNotOpen") : JsonSerializer.Serialize(new
     {
         revision = _window.Document.Revision, objects = _window.Document.State.Objects.Select(item => new
         {

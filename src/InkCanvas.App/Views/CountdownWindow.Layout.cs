@@ -2,6 +2,7 @@ using InkCanvas.App.Services;
 using InkCanvas.Controls.Controls;
 using InkCanvas.Controls.Lifecycle;
 using InkCanvas.Core.Ink;
+using InkCanvas.Core.Localization;
 using InkCanvas.Core.Theming;
 using InkCanvas.Features.Tools;
 using Microsoft.UI.Xaml;
@@ -28,7 +29,7 @@ public sealed partial class CountdownWindow
     private readonly NumberBox[] _durationInputs = new NumberBox[3];
     private readonly CountdownRing _ring = new();
     private readonly TextBlock _time = Digits(58), _compactTime = Digits(56);
-    private readonly TextBlock _faceHint = new() { Text = "点击时间可修改", FontSize = 12, Opacity = .6, HorizontalAlignment = HorizontalAlignment.Center };
+    private readonly TextBlock _faceHint = new() { Text = Loc.T("dialogs.countdown.tapTimeToEdit"), FontSize = 12, Opacity = .6, HorizontalAlignment = HorizontalAlignment.Center };
     private readonly TextBlock _status = new() { FontSize = 13 }, _compactStatus = new() { FontSize = 13, HorizontalAlignment = HorizontalAlignment.Center };
     private readonly TextBlock _endTime = new() { FontSize = 12, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
     private readonly Border _statusBadge = new() { CornerRadius = new CornerRadius(14), Padding = new Thickness(12, 5, 12, 5), HorizontalAlignment = HorizontalAlignment.Center };
@@ -56,7 +57,7 @@ public sealed partial class CountdownWindow
         var face = new Grid { Width = 400, Height = 400 };
         face.Children.Add(_ring);
         _statusBadge.Child = _status;
-        _timeButton = TimerButton("点击时间调整时长", null, ToggleEdit);
+        _timeButton = TimerButton(Loc.T("dialogs.countdown.tapTimeToAdjust"), null, ToggleEdit);
         _timeButton.Content = new Viewbox { Child = _time, Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly };
         _timeButton.Width = 308; _timeButton.Height = 80;
         _timeButton.BorderThickness = new Thickness(0);
@@ -69,7 +70,7 @@ public sealed partial class CountdownWindow
         Grid.SetRow(_hero, 2); _expanded.Children.Add(_hero);
         var footer = BuildControlDock(); Grid.SetRow(footer, 3); _expanded.Children.Add(footer);
         BuildCompact(); BuildDurationEditor();
-        _fullScreenExit = TimerButton("退出全屏", Glyphs.FoldWpf, ToggleFullScreen);
+        _fullScreenExit = TimerButton(Loc.T("dialogs.countdown.exitFullScreen"), Glyphs.FoldWpf, ToggleFullScreen);
         _fullScreenExit.HorizontalAlignment = HorizontalAlignment.Right; _fullScreenExit.VerticalAlignment = VerticalAlignment.Top;
         _fullScreenExit.Margin = new Thickness(12); _fullScreenExit.Visibility = Visibility.Collapsed;
         _root.Children.Add(_expanded); _root.Children.Add(_compact); _root.Children.Add(_fullScreenExit);
@@ -77,8 +78,8 @@ public sealed partial class CountdownWindow
         WindowChrome.MakeStandard(this, 820, 740, topmost: false);
         WindowChrome.ApplyTheme(this, theme);
         _frame = WindowFrame.Attach(this, _root).UseMica();
-        _compactButton = TimerButton("置顶小窗", CompactGlyph, ToggleCompact);
-        _fullScreenButton = TimerButton("全屏演示", Glyphs.FitPage, ToggleFullScreen);
+        _compactButton = TimerButton(Loc.T("dialogs.countdown.pinSmall"), CompactGlyph, ToggleCompact);
+        _fullScreenButton = TimerButton(Loc.T("dialogs.countdown.fullScreen"), Glyphs.FitPage, ToggleFullScreen);
         foreach (var button in new[] { _compactButton, _fullScreenButton })
         { button.MinHeight = button.Height = 40; button.FontSize = 12; button.Padding = new Thickness(12, 0, 12, 0); button.BorderThickness = new Thickness(0); }
         _frame.Header.RightHeader = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Children = { _compactButton, _fullScreenButton } };
@@ -98,7 +99,7 @@ public sealed partial class CountdownWindow
             }
             if (_narrowHeader == header) return;
             _narrowHeader = header;
-            foreach (var item in new[] { (_compactButton, "置顶小窗", CompactGlyph), (_fullScreenButton, "全屏演示", Glyphs.FitPage) })
+            foreach (var item in new[] { (_compactButton, Loc.T("dialogs.countdown.pinSmall"), CompactGlyph), (_fullScreenButton, Loc.T("dialogs.countdown.fullScreen"), Glyphs.FitPage) })
             {
                 if (header) { item.Item1.Content = Icon(item.Item3); item.Item1.Width = 44; }
                 else { ClassroomControls.SetButtonContent(item.Item1, item.Item2, item.Item3); item.Item1.Width = double.NaN; }
@@ -116,9 +117,9 @@ public sealed partial class CountdownWindow
         var strip = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(2) };
         foreach (int seconds in new[] { 30, 60, 180, 300, 600, 2400, 2700 })
         {
-            var button = new ToggleButton { Content = seconds < 60 ? "30 秒" : $"{seconds / 60} 分钟", MinHeight = 44,
+            var button = new ToggleButton { Content = seconds < 60 ? Loc.T("dialogs.countdown.preset30Seconds") : Loc.T("dialogs.countdown.presetMinutes", seconds / 60), MinHeight = 44,
                 MinWidth = 68, CornerRadius = new CornerRadius(22), Padding = new Thickness(14, 6, 14, 6), FontSize = 14 };
-            AutomationProperties.SetName(button, seconds < 60 ? "30秒" : $"{seconds / 60}分钟");
+            AutomationProperties.SetName(button, seconds < 60 ? Loc.T("dialogs.countdown.preset30Accessible") : Loc.T("dialogs.countdown.presetMinutesAccessible", seconds / 60));
             button.Click += (_, _) => { SetDuration(seconds); RefreshPresets(); };
             strip.Children.Add(button); _presets.Add((seconds, button));
         }
@@ -132,15 +133,15 @@ public sealed partial class CountdownWindow
         var footer = new Grid { RowSpacing = 20 };
         footer.RowDefinitions.Add(new() { Height = GridLength.Auto }); footer.RowDefinitions.Add(new() { Height = GridLength.Auto });
         var dock = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 16, HorizontalAlignment = HorizontalAlignment.Center };
-        var reset = TimerButton("复位", Glyphs.Restart, Reset); reset.Width = reset.Height = 56; reset.Content = Icon(Glyphs.Restart); reset.CornerRadius = new CornerRadius(28);
-        _startButton = TimerButton("开始", Glyphs.Play, StartPause, primary: true); _startButton.Width = 164; _startButton.Height = 64; _startButton.CornerRadius = new CornerRadius(32);
-        _secondaryButton = TimerButton("1 分钟", Glyphs.Add, AddTimeOrLap); _secondaryButton.Height = 56; _secondaryButton.CornerRadius = new CornerRadius(28);
+        var reset = TimerButton(Loc.T("dialogs.countdown.reset"), Glyphs.Restart, Reset); reset.Width = reset.Height = 56; reset.Content = Icon(Glyphs.Restart); reset.CornerRadius = new CornerRadius(28);
+        _startButton = TimerButton(Loc.T("dialogs.countdown.start"), Glyphs.Play, StartPause, primary: true); _startButton.Width = 164; _startButton.Height = 64; _startButton.CornerRadius = new CornerRadius(32);
+        _secondaryButton = TimerButton(Loc.T("dialogs.countdown.oneMinute"), Glyphs.Add, AddTimeOrLap); _secondaryButton.Height = 56; _secondaryButton.CornerRadius = new CornerRadius(28);
         dock.Children.Add(reset); dock.Children.Add(_startButton); dock.Children.Add(_secondaryButton); footer.Children.Add(dock);
         var options = new Grid { ColumnSpacing = 12 };
         options.ColumnDefinitions.Add(new() { Width = GridLength.Auto }); options.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
         options.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         var switches = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        ConfigureOption(_sound, "结束提示音", "提示音", "\uEB4C"); ConfigureOption(_repeat, "循环计时", "循环", Glyphs.Replay);
+        ConfigureOption(_sound, Loc.T("dialogs.countdown.sound"), Loc.T("dialogs.countdown.soundShort"), "\uEB4C"); ConfigureOption(_repeat, Loc.T("dialogs.countdown.repeat"), Loc.T("dialogs.countdown.repeatShort"), Glyphs.Replay);
         _sound.Unchecked += (_, _) => StopSound();
         switches.Children.Add(_sound); switches.Children.Add(_repeat); options.Children.Add(switches);
         Grid.SetColumn(_endTime, 2); options.Children.Add(_endTime);
@@ -158,15 +159,15 @@ public sealed partial class CountdownWindow
         header.Children.Add(_compactModeHost); Grid.SetColumn(_compactStatus, 1); header.Children.Add(_compactStatus);
         _compactStatus.TextTrimming = TextTrimming.CharacterEllipsis; _compactStatus.VerticalAlignment = VerticalAlignment.Center;
         _compact.Children.Add(header);
-        _compactTimeButton = TimerButton("点击时间调整时长", null, ToggleEdit);
+        _compactTimeButton = TimerButton(Loc.T("dialogs.countdown.tapTimeToAdjust"), null, ToggleEdit);
         _compactTimeButton.Content = new Viewbox { Child = _compactTime, Stretch = Stretch.Uniform };
         _compactTimeButton.BorderThickness = new Thickness(0); _compactTimeButton.HorizontalAlignment = HorizontalAlignment.Stretch;
         Grid.SetRow(_compactTimeButton, 1); _compact.Children.Add(_compactTimeButton);
         var controls = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, HorizontalAlignment = HorizontalAlignment.Center };
-        _compactStart = TimerButton("开始", Glyphs.Play, StartPause, primary: true); _compactStart.Width = 120;
-        var reset = TimerButton("复位", Glyphs.Restart, Reset); reset.Content = Icon(Glyphs.Restart); reset.Width = 48;
-        _compactLap = TimerButton("计次", Glyphs.Add, RecordLap); _compactLap.Content = Icon(Glyphs.Add); _compactLap.Width = 44;
-        var restore = TimerButton("展开倒计时", Glyphs.FitPage, ToggleCompact); restore.Content = Icon(Glyphs.FitPage); restore.Width = 48;
+        _compactStart = TimerButton(Loc.T("dialogs.countdown.start"), Glyphs.Play, StartPause, primary: true); _compactStart.Width = 120;
+        var reset = TimerButton(Loc.T("dialogs.countdown.reset"), Glyphs.Restart, Reset); reset.Content = Icon(Glyphs.Restart); reset.Width = 48;
+        _compactLap = TimerButton(Loc.T("dialogs.countdown.lap"), Glyphs.Add, RecordLap); _compactLap.Content = Icon(Glyphs.Add); _compactLap.Width = 44;
+        var restore = TimerButton(Loc.T("dialogs.countdown.expand"), Glyphs.FitPage, ToggleCompact); restore.Content = Icon(Glyphs.FitPage); restore.Width = 48;
         controls.Children.Add(reset); controls.Children.Add(_compactStart); controls.Children.Add(_compactLap); controls.Children.Add(restore);
         Grid.SetRow(controls, 2); _compact.Children.Add(controls);
     }
@@ -174,24 +175,24 @@ public sealed partial class CountdownWindow
     private void BuildDurationEditor()
     {
         var content = new StackPanel { Width = 312, Spacing = 16 };
-        content.Children.Add(new TextBlock { Text = "自定义时长", FontSize = 18, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
+        content.Children.Add(new TextBlock { Text = Loc.T("dialogs.countdown.customDuration"), FontSize = 18, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
         var fields = new Grid { ColumnSpacing = 12 };
         for (int unit = 0; unit < 3; unit++)
         {
             int index = unit;
             fields.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
             var column = new StackPanel { Spacing = 8 };
-            string label = new[] { "小时", "分钟", "秒" }[unit];
+            string label = new[] { Loc.T("dialogs.countdown.hours"), Loc.T("dialogs.countdown.minutes"), Loc.T("dialogs.countdown.seconds") }[unit];
             column.Children.Add(new TextBlock { Text = label, HorizontalAlignment = HorizontalAlignment.Center, FontSize = 13 });
-            var increase = TimerButton("增加" + label, Glyphs.Add, () => AdjustInput(index, 1)); increase.Content = Icon(Glyphs.Add); column.Children.Add(increase);
+            var increase = TimerButton(Loc.T("dialogs.countdown.increaseUnit", label), Glyphs.Add, () => AdjustInput(index, 1)); increase.Content = Icon(Glyphs.Add); column.Children.Add(increase);
             var input = new NumberBox { Minimum = 0, Maximum = unit == 0 ? 99 : 59, Value = 0, SmallChange = 1,
                 FontSize = 24, MinHeight = 48, SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Hidden };
             AutomationProperties.SetName(input, label); _durationInputs[unit] = input; column.Children.Add(input);
-            var decrease = TimerButton("减少" + label, "\uEBCB", () => AdjustInput(index, -1)); decrease.Content = Icon("\uEBCB"); column.Children.Add(decrease);
+            var decrease = TimerButton(Loc.T("dialogs.countdown.decreaseUnit", label), "\uEBCB", () => AdjustInput(index, -1)); decrease.Content = Icon("\uEBCB"); column.Children.Add(decrease);
             Grid.SetColumn(column, unit); fields.Children.Add(column);
         }
         content.Children.Add(fields); content.Children.Add(_editError);
-        var apply = TimerButton("确定", Glyphs.Play, ApplyDuration, primary: true); content.Children.Add(apply);
+        var apply = TimerButton(Loc.T("dialogs.countdown.confirm"), Glyphs.Play, ApplyDuration, primary: true); content.Children.Add(apply);
         _durationFlyout.Content = content;
         _durationFlyout.Opened += (_, _) => _editorOpen = true;
         _durationFlyout.Closed += (_, _) => _editorOpen = false;
@@ -223,7 +224,7 @@ public sealed partial class CountdownWindow
 
     private void ShowDurationError()
     {
-        _editError.Text = "请设置至少 1 秒的时长"; _editError.Visibility = Visibility.Visible;
+        _editError.Text = Loc.T("dialogs.countdown.minDuration"); _editError.Visibility = Visibility.Visible;
     }
 
     private TouchIconButton TimerButton(string label, string glyph, Action action, bool primary = false)
@@ -260,11 +261,11 @@ public sealed partial class CountdownWindow
     {
         bool running = _stopwatchMode ? _stopwatch.IsRunning : _session.State == CountdownState.Running;
         bool paused = _stopwatchMode ? !_stopwatch.IsRunning && _stopwatch.Elapsed > TimeSpan.Zero : IsPaused;
-        string state = _stopwatchMode ? running ? "正向计时中" : paused ? "已暂停" : "秒表就绪"
-            : _session.State switch { CountdownState.Running => Round > 1 ? $"第 {Round} 轮倒计时中" : "倒计时中",
-            CountdownState.Paused => "已暂停", CountdownState.Finished => "时间到", _ => "准备开始" };
+        string state = _stopwatchMode ? running ? Loc.T("dialogs.countdown.state.forward") : paused ? Loc.T("dialogs.countdown.state.paused") : Loc.T("dialogs.countdown.state.stopwatchReady")
+            : _session.State switch { CountdownState.Running => Round > 1 ? Loc.T("dialogs.countdown.state.round", Round) : Loc.T("dialogs.countdown.state.counting"),
+            CountdownState.Paused => Loc.T("dialogs.countdown.state.paused"), CountdownState.Finished => Loc.T("dialogs.countdown.state.finished"), _ => Loc.T("dialogs.countdown.state.ready") };
         _status.Text = _compactStatus.Text = state;
-        string action = running ? "暂停" : paused ? "继续" : !_stopwatchMode && _session.State == CountdownState.Finished ? "再来一次" : "开始";
+        string action = running ? Loc.T("dialogs.countdown.action.pause") : paused ? Loc.T("dialogs.countdown.action.resume") : !_stopwatchMode && _session.State == CountdownState.Finished ? Loc.T("dialogs.countdown.action.again") : Loc.T("dialogs.countdown.action.start");
         foreach (var button in new[] { _startButton, _compactStart })
         {
             ClassroomControls.SetButtonContent(button, action, running ? Glyphs.Pause : Glyphs.Play);
@@ -275,15 +276,15 @@ public sealed partial class CountdownWindow
         _lapPanel.Visibility = _stopwatchMode && _lapItems.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         _compactLap.Visibility = _stopwatchMode ? Visibility.Visible : Visibility.Collapsed; _compactLap.IsEnabled = _stopwatch.IsRunning;
         _compactStart.Width = _stopwatchMode ? 96 : 120;
-        ClassroomControls.SetButtonContent(_secondaryButton, _stopwatchMode ? "计次" : "1 分钟", Glyphs.Add);
-        AutomationProperties.SetName(_secondaryButton, _stopwatchMode ? "计次" : "加 1 分钟");
-        ToolTipService.SetToolTip(_secondaryButton, _stopwatchMode ? "记录本次与累计用时" : "增加 1 分钟");
+        ClassroomControls.SetButtonContent(_secondaryButton, _stopwatchMode ? Loc.T("dialogs.countdown.lap") : Loc.T("dialogs.countdown.oneMinute"), Glyphs.Add);
+        AutomationProperties.SetName(_secondaryButton, _stopwatchMode ? Loc.T("dialogs.countdown.lap") : Loc.T("dialogs.countdown.addMinuteAccessible"));
+        ToolTipService.SetToolTip(_secondaryButton, _stopwatchMode ? Loc.T("dialogs.countdown.lapTooltip") : Loc.T("dialogs.countdown.addMinuteTooltip"));
         _secondaryButton.IsEnabled = !_stopwatchMode || _stopwatch.IsRunning;
         _faceHint.FontSize = _stopwatchMode ? 24 : 12;
-        if (!_stopwatchMode) _faceHint.Text = "点击时间可修改";
-        _endTime.Text = _stopwatchMode ? (_lapItems.Count > 0 ? $"已记录 {_lapItems.Count} 次" : "")
-            : _session.State == CountdownState.Running ? $"预计 {DateTime.Now.AddSeconds(_session.RemainingSeconds):HH:mm} 结束"
-            : IsPaused ? "计时已暂停" : _session.State == CountdownState.Finished ? "本轮计时已结束" : "";
+        if (!_stopwatchMode) _faceHint.Text = Loc.T("dialogs.countdown.tapTimeToEdit");
+        _endTime.Text = _stopwatchMode ? (_lapItems.Count > 0 ? Loc.T("dialogs.countdown.lapsRecorded", _lapItems.Count) : "")
+            : _session.State == CountdownState.Running ? Loc.T("dialogs.countdown.endsAt", DateTime.Now.AddSeconds(_session.RemainingSeconds).ToString("HH:mm"))
+            : IsPaused ? Loc.T("dialogs.countdown.pausedEnd") : _session.State == CountdownState.Finished ? Loc.T("dialogs.countdown.roundEnded") : "";
         RefreshPresets(); RefreshTime(); ApplyPalette();
     }
 

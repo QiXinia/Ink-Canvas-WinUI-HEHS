@@ -3,6 +3,7 @@ using InkCanvas.App.Services;
 using InkCanvas.Controls.Animation;
 using InkCanvas.Controls.Controls;
 using InkCanvas.Controls.Theming;
+using InkCanvas.Core.Localization;
 using InkCanvas.Core.Settings;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -31,9 +32,11 @@ public sealed partial class SettingsWindow : Window
     private WindowWorkspace _workspace;
     private TextBlock _updateStatus;
     private readonly List<Action> _refreshControls = new();
+    private readonly List<Action> _refreshStrokePreviews = new();
     private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer _notificationTimer;
     private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer _textCommitTimer;
-    private bool _synchronizingControls, _building, _closed, _committing, _rebuildPending;
+    private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer _numericCommitTimer;
+    private bool _synchronizingControls, _building, _closed, _committing, _rebuildPending, _updateProgressRefreshPending;
     private int _theme;
     private InfoBar _notification;
     private readonly MinSizeHook _minSize;
@@ -42,6 +45,9 @@ public sealed partial class SettingsWindow : Window
         : this(services, updater, shell, null) { }
 
     public SettingsWindow(AppServices services, UpdateCoordinator updater, IShellActions shell, string rosterDirectory)
+        : this(services, updater, shell, rosterDirectory, null) { }
+
+    internal SettingsWindow(AppServices services, UpdateCoordinator updater, IShellActions shell, string rosterDirectory, string initialCategory)
     {
         _services = services;
         _rosterDirectory = rosterDirectory ?? LotteryWindow.DataDir;
@@ -49,10 +55,15 @@ public sealed partial class SettingsWindow : Window
         services.Modules.Changed += RefreshExtensionsPage;
         services.ModuleSettings.Changed += RefreshModuleSettings;
         services.ExtensionUpdates.Changed += RefreshRepositoryUpdates;
+        services.ExtensionUpdates.ProgressChanged += QueueUpdateProgressRefresh;
         _updater = updater;
-        if (_updater is not null) _updater.StatusChanged += RefreshUpdateStatus;
+        if (_updater is not null)
+        {
+            _updater.StatusChanged += RefreshUpdateControls;
+            _updater.ProgressChanged += QueueUpdateProgressRefresh;
+        }
         _shell = shell;
-        Title = "Ink Canvas 设置";
+        Title = Loc.T("settings.window.title");
         _notificationTimer = DispatcherQueue.CreateTimer();
         _notificationTimer.Interval = TimeSpan.FromSeconds(3);
         _notificationTimer.IsRepeating = false;
@@ -61,30 +72,43 @@ public sealed partial class SettingsWindow : Window
         _textCommitTimer.Interval = TimeSpan.FromMilliseconds(300);
         _textCommitTimer.IsRepeating = false;
         _textCommitTimer.Tick += (_, _) => Commit();
+        _numericCommitTimer = DispatcherQueue.CreateTimer();
+        _numericCommitTimer.Interval = TimeSpan.FromMilliseconds(80);
+        _numericCommitTimer.IsRepeating = false;
+        _numericCommitTimer.Tick += (_, _) => Commit();
         _availabilityTimer = DispatcherQueue.CreateTimer();
         _availabilityTimer.Interval = TimeSpan.FromSeconds(2);
         _availabilityTimer.Tick += (_, _) => { if (!_closed && !_building && !_committing) RefreshControls(); };
         _availabilityTimer.Start();
         InitializeSearch();
         WindowChrome.MakeStandard(this, topmost: false);
-        RebuildContent();
+        BuildContent(initialCategory);
         _minSize = new MinSizeHook(this, 640, 360);
         AppWindow.Closing += OnRosterSettingsClosing;
         Closed += (_, _) =>
         {
+            bool pending = _textCommitTimer.IsRunning || _numericCommitTimer.IsRunning;
             _closed = true;
             _rosterEditor?.Close();
             _services.Plugins.Changed -= RefreshExtensionsPage;
             _services.Modules.Changed -= RefreshExtensionsPage;
             _services.ModuleSettings.Changed -= RefreshModuleSettings;
             _services.ExtensionUpdates.Changed -= RefreshRepositoryUpdates;
-            if (_updater is not null) _updater.StatusChanged -= RefreshUpdateStatus;
+            _services.ExtensionUpdates.ProgressChanged -= QueueUpdateProgressRefresh;
+            if (_updater is not null)
+            {
+                _updater.StatusChanged -= RefreshUpdateControls;
+                _updater.ProgressChanged -= QueueUpdateProgressRefresh;
+            }
             _notificationTimer.Stop();
             _textCommitTimer.Stop();
+            _numericCommitTimer.Stop();
             _availabilityTimer.Stop();
             CloseSearch();
             _minSize.Dispose();
+            if (pending) _services.ApplySettings();
             _services.SaveSettings();
+            if (pending) SettingsChanged?.Invoke();
         };
     }
 
@@ -102,6 +126,7 @@ public sealed partial class SettingsWindow : Window
         try
         {
             _textCommitTimer.Stop();
+            _numericCommitTimer.Stop();
             _services.ApplySettings();
             _services.SaveSettings();
             if (S.Appearance.Theme != _theme) QueueRebuild();
@@ -109,6 +134,11 @@ public sealed partial class SettingsWindow : Window
             SettingsChanged?.Invoke();
         }
         finally { _committing = false; }
+    }
+
+    private void QueueNumericCommit()
+    {
+        if (!_numericCommitTimer.IsRunning) _numericCommitTimer.Start();
     }
 
     private void QueueRebuild()
@@ -129,31 +159,40 @@ public sealed partial class SettingsWindow : Window
         finally { _synchronizingControls = false; }
     }
 
-    private void RebuildContent()
+    private void RebuildContent() => BuildContent(null);
+
+    private void BuildContent(string initialCategory)
     {
-        var navigation = _workspace?.NavigationStack ?? new[] { "常规" };
+        var navigation = _workspace?.NavigationStack ?? new[] { Loc.T("settings.nav.general") };
+        string selectedPage = _workspace?.SelectedPage;
         string searchText = _search?.Text ?? "";
         _theme = S.Appearance.Theme;
-        WindowChrome.ApplyTheme(this, _theme);
         _searchIndexed = false;
         _searchEntries.Clear();
         _moduleSettingsPages = _services.ModuleSettings.Pages;
-        _workspace = new WindowWorkspace { IsTitleBarAutoPaddingEnabled = false, IsBackNavigationEnabled = true };
+        _workspace = new WindowWorkspace
+        {
+            IsTitleBarAutoPaddingEnabled = false,
+            IsBackNavigationEnabled = true,
+            OpenPaneWidth = 272,
+            ExpandedPaneThreshold = 800,
+            NavigationItemMinHeight = 44,
+        };
         _workspace.Resources["NavigationViewHeaderMargin"] = new Thickness(24, 24, 24, 12);
         _workspace.Resources["NavigationViewContentBackground"] = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
         _workspace.Resources["NavigationViewContentGridBorderBrush"] = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
         string group = null;
         foreach (var page in SettingsCategoryCatalog.Pages)
         {
-            if (group != page.Group)
+            if (group != page.GroupId)
             {
-                group = page.Group;
-                _workspace.AddGroup(group);
+                group = page.GroupId;
+                _workspace.AddGroup(page.Group);
             }
             _workspace.AddPage(page.Name, page.Glyph, () => BuildPage(page.Name));
-            if (page.Name == "关于与更新") AddGuidePages();
+            if (page.Id == "about") AddGuidePages();
         }
-        if (_moduleSettingsPages.Count > 0) _workspace.AddGroup("插件设置");
+        if (_moduleSettingsPages.Count > 0) _workspace.AddGroup(Loc.T("settings.nav.groupPlugins"));
         foreach (var page in _moduleSettingsPages)
             _workspace.AddPage(page.Name, page.Glyph, () => BuildPage(page.Name));
         _workspace.SearchBox = CreateSearchBox(searchText);
@@ -173,8 +212,15 @@ public sealed partial class SettingsWindow : Window
         root.Children.Add(_notification);
         WindowFrame.Attach(this, root).UseMica();
         WindowChrome.ApplyTheme(this, _theme);
-        _workspace.RestoreNavigation(navigation.Where(Categories.Contains).ToArray());
-        if (_workspace.SelectedPage is null) _workspace.SelectPage("模块与插件");
+        var availablePages = Categories.ToHashSet(StringComparer.Ordinal);
+        var history = navigation.Where(availablePages.Contains);
+        if (initialCategory is not null && ResolveCategory(initialCategory) is { } category && availablePages.Contains(category)
+            && category != Loc.T("settings.nav.general"))
+            history = history.Append(category);
+        if (selectedPage is not null && !availablePages.Contains(selectedPage))
+            history = history.Append(Loc.T("settings.nav.modules"));
+        _workspace.RestoreNavigation(history.ToArray());
+        if (_workspace.SelectedPage is null) _workspace.SelectPage(Loc.T("settings.nav.modules"));
         LocalizedTypography.Apply(root);
     }
 
@@ -184,17 +230,27 @@ public sealed partial class SettingsWindow : Window
         try
         {
             _buildingCategory = category;
-            if (!_indexingSearch && category != "模块与插件") { _repositoryStatus = null; _repositoryRefreshers.Clear(); }
+            string categoryId = CategoryId(category);
+            if (!_indexingSearch && categoryId != "modules") { _repositoryStatus = null; _repositoryRefreshers.Clear(); }
             if (!_indexingSearch) _storagePageGeneration++;
             if (!_indexingSearch) _updateStatus = null;
             if (!_indexingSearch) { ResetSearchHighlight(); _searchTargets.Clear(); }
             _refreshControls.Clear();
+            _refreshStrokePreviews.Clear();
             _content = new StackPanel { Spacing = 4, MaxWidth = 1000, HorizontalAlignment = HorizontalAlignment.Stretch };
-            BuildCategory(category);
+            BuildCategory(categoryId);
             LocalizedTypography.Apply(_content);
             return _content;
         }
         finally { _building = false; }
+    }
+
+    private string CategoryId(string category)
+    {
+        if (_moduleSettingsPages.Any(page => page.Name == category)) return category;
+        if (category == Loc.T("settings.about.guide.title")) return "guide";
+        if (category == Loc.T("settings.guide.writing.title")) return "writingGuide";
+        return SettingsCategoryCatalog.Resolve(category);
     }
 
     private void ShowNotification(string text, InfoBarSeverity severity = InfoBarSeverity.Success)
@@ -212,7 +268,7 @@ public sealed partial class SettingsWindow : Window
     {
         var text = new TextBlock
         {
-            Text = "设置更改将自动保存，部分设置需要重启软件后生效",
+            Text = Loc.T("settings.topCard.note"),
             FontSize = 12,
             TextWrapping = TextWrapping.Wrap,
             Margin = new Thickness(0, 0, 0, 12),
@@ -223,16 +279,16 @@ public sealed partial class SettingsWindow : Window
             ColumnSpacing = 8,
         };
         for (int index = 0; index < 3; index++) buttons.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
-        buttons.Children.Add(TopCardButton("重启软件", "\uF1A0", 16, RestartApp));
-        buttons.Children.Add(TopCardButton("重置设置", "\uF191", 18, ResetSettings));
-        buttons.Children.Add(TopCardButton("关闭软件", "\uF619", 18, ExitApp));
+        buttons.Children.Add(TopCardButton(Loc.T("settings.topCard.restart"), "\uF1A0", 16, RestartApp));
+        buttons.Children.Add(TopCardButton(Loc.T("settings.topCard.reset"), "\uF191", 18, ResetSettings));
+        buttons.Children.Add(TopCardButton(Loc.T("settings.topCard.exit"), "\uF619", 18, ExitApp));
         for (int index = 0; index < buttons.Children.Count; index++) Grid.SetColumn((FrameworkElement)buttons.Children[index], index);
 
         var panel = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         panel.Children.Add(text);
         panel.Children.Add(buttons);
 
-        return Searchable(Card(panel), "重置设置 / 重启软件 / 关闭软件");
+        return Searchable(Card(panel), Loc.T("settings.topCard.searchTitle"));
     }
 
     private Button TopCardButton(string label, string glyph, double glyphSize, Action onClick)
@@ -264,7 +320,8 @@ public sealed partial class SettingsWindow : Window
             Content = row,
             MinWidth = 0,
             MinHeight = 40,
-            Padding = new Thickness(0),
+            Padding = new Thickness(12, 8, 12, 8),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
             HorizontalContentAlignment = HorizontalAlignment.Center,
             VerticalContentAlignment = VerticalAlignment.Center,
         };
@@ -286,7 +343,7 @@ public sealed partial class SettingsWindow : Window
         }
         catch
         {
-            ShowNotification("重启失败：无法启动新的程序实例。");
+            ShowNotification(Loc.T("settings.notice.restartFailed"));
             return;
         }
         ExitApp();
@@ -294,6 +351,8 @@ public sealed partial class SettingsWindow : Window
 
     private void ResetSettings()
     {
+        _numericCommitTimer.Stop();
+        _textCommitTimer.Stop();
         S.ResetToRecommendation();
         // 原版重置后强制开启开机自启（ToggleSwitchRunAtStartup.IsOn = true）。
         Platform.System.AutoStartService.SetEnabled(true, Environment.ProcessPath ?? "InkCanvas.exe");
@@ -317,20 +376,20 @@ public sealed partial class SettingsWindow : Window
     {
         switch (category)
         {
-            case "常规": BuildGeneralSettings(); break;
-            case "书写与擦除": BuildWritingSettings(); break;
-            case "画布与识别": BuildCanvasSettings(); break;
-            case "触控与手势": BuildTouchSettings(); break;
-            case "外观与工具栏": BuildAppearanceSettings(); break;
-            case "演示与课件": BuildPresentationSettings(); break;
-            case "抽奖与点名": BuildLotterySettings(); break;
-            case "模块与插件": BuildExtensionsCategory(); break;
-            case "保存与备份": BuildArchiveSettings(); break;
-            case "存储与缓存": BuildStorageSettings(); break;
-            case "关于与更新": BuildAboutSettings(); break;
-            case "操作指南": BuildGuide(); break;
-            case "快捷键": BuildShortcutGuide(); break;
-            case "书写与选择": BuildWritingGuide(); break;
+            case "general": BuildGeneralSettings(); break;
+            case "writing": BuildWritingSettings(); break;
+            case "canvas": BuildCanvasSettings(); break;
+            case "touch": BuildTouchSettings(); break;
+            case "appearance": BuildAppearanceSettings(); break;
+            case "presentation": BuildPresentationSettings(); break;
+            case "lottery": BuildLotterySettings(); break;
+            case "modules": BuildExtensionsCategory(); break;
+            case "archive": BuildArchiveSettings(); break;
+            case "storage": BuildStorageSettings(); break;
+            case "about": BuildAboutSettings(); break;
+            case "guide": BuildGuide(); break;
+            case "shortcuts": BuildShortcutSettings(); break;
+            case "writingGuide": BuildWritingGuide(); break;
             default:
                 if (_moduleSettingsPages.FirstOrDefault(page => page.Name == category) is { } page)
                     BuildModuleSettings(page);
@@ -346,30 +405,55 @@ public sealed partial class SettingsWindow : Window
         return times;
     }
 
+    private void RefreshUpdateControls()
+    {
+        RefreshUpdateStatus();
+        if (!_closed && !_building && !_committing) RefreshControls();
+    }
+
+    private void QueueUpdateProgressRefresh()
+    {
+        if (_closed || _updateProgressRefreshPending) return;
+        _updateProgressRefreshPending = DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+        {
+            _updateProgressRefreshPending = false;
+            if (_closed) return;
+            RefreshRepositoryStatus();
+            RefreshUpdateStatus();
+        });
+    }
+
     private void RefreshUpdateStatus()
     {
         if (_closed) return;
-        if (_updateStatus is not null) _updateStatus.Text = (_updater?.Status ?? "更新服务未启动")
-            + (_updater?.LastCheckUtc is DateTime lastCheck ? "\n上次检查 " + lastCheck.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss") : "");
+        if (_updateStatus is not null)
+        {
+            string text = (_updater?.Status ?? Loc.T("settings.update.notStarted"))
+                + (_updater?.LastCheckUtc is DateTime lastCheck ? "\n" + Loc.T("settings.update.lastChecked", lastCheck.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss")) : "");
+            if (_updateStatus.Text != text) _updateStatus.Text = text;
+        }
         if (_updateCard is null) return;
         var progress = _updater?.Progress;
         bool active = _updater?.IsBusy == true;
-        string status = _updater?.Status ?? "更新服务未启动";
+        string status = _updater?.Status ?? Loc.T("settings.update.notStarted");
         bool canCancel = _updater?.CanCancel == true;
         var extensions = _services.ExtensionUpdates;
-        if (!active && (extensions.IsBusy || extensions.Progress.Stage is Features.Update.UpdateStage.Failed or Features.Update.UpdateStage.Waiting))
+        if (_updater?.IsSyncingExtensions == true && extensions.IsBusy)
+        { progress = extensions.Progress; status = extensions.Status; }
+        else if (!active && (extensions.IsBusy || extensions.Progress.Stage is Features.Update.UpdateStage.Failed or Features.Update.UpdateStage.Waiting))
         { progress = extensions.Progress; active = extensions.IsBusy; status = extensions.Status; canCancel = active && progress.Stage != Features.Update.UpdateStage.Installing; }
-        _updateCard.Visibility = active || progress?.Stage is Features.Update.UpdateStage.Failed or Features.Update.UpdateStage.Waiting
+        var visibility = active || progress?.Stage is Features.Update.UpdateStage.Failed or Features.Update.UpdateStage.Waiting
             ? Visibility.Visible : Visibility.Collapsed;
+        if (_updateCard.Visibility != visibility) _updateCard.Visibility = visibility;
         string details = progress?.Source;
         if (progress?.DownloadedBytes > 0)
             details = string.Join(" · ", new[] { details, FormatBytes(progress.DownloadedBytes)
                 + (progress.TotalBytes > 0 ? " / " + FormatBytes(progress.TotalBytes) : ""),
-                progress.BytesPerSecond > 0 ? FormatBytes((long)progress.BytesPerSecond) + "/秒" : null }.Where(value => value is not null));
+                progress.BytesPerSecond > 0 ? FormatBytes((long)progress.BytesPerSecond) + Loc.T("settings.update.perSecond") : null }.Where(value => value is not null));
         _updateCard.Update(status, details, progress?.Fraction,
             active && progress?.Stage is Features.Update.UpdateStage.Checking or Features.Update.UpdateStage.Downloading
-                or Features.Update.UpdateStage.Verifying or Features.Update.UpdateStage.Preparing, canCancel);
-        if (!_building && !_committing) RefreshControls();
+                or Features.Update.UpdateStage.Verifying or Features.Update.UpdateStage.Preparing
+                or Features.Update.UpdateStage.SwitchingSource, canCancel);
     }
 
     private FrameworkElement PathShortcuts()
@@ -378,10 +462,10 @@ public sealed partial class SettingsWindow : Window
         panel.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
         panel.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
         var drive = new Button { Content = "D:\\Ink Canvas", MinHeight = 40, MinWidth = 0, Padding = new Thickness(8, 4, 8, 4), HorizontalAlignment = HorizontalAlignment.Stretch };
-        Accessible(drive, "将自动保存目录设置为 D:\\Ink Canvas");
+        Accessible(drive, Loc.T("settings.path.driveAccessible"));
         drive.Click += (_, _) => { S.Automation.AutoSavedStrokesLocation = @"D:\Ink Canvas"; Commit(); };
-        var documents = new Button { Content = "文档目录", MinHeight = 40, MinWidth = 0, HorizontalAlignment = HorizontalAlignment.Stretch };
-        Accessible(documents, "将自动保存目录设置为文档目录");
+        var documents = new Button { Content = Loc.T("settings.path.documents"), MinHeight = 40, MinWidth = 0, HorizontalAlignment = HorizontalAlignment.Stretch };
+        Accessible(documents, Loc.T("settings.path.documentsAccessible"));
         documents.Click += (_, _) =>
         {
             S.Automation.AutoSavedStrokesLocation = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
@@ -451,13 +535,13 @@ public sealed partial class SettingsWindow : Window
     };
 
     private UIElement ToggleRow(string header, Func<bool> get, Action<bool> set,
-        bool enabled = true, string disabledReason = null, string note = null)
+        bool enabled = true, string disabledReason = null, string note = null, string settingId = null)
     {
         var toggle = new ToggleSwitch
         {
             IsOn = get(),
-            OnContent = "开",
-            OffContent = "关",
+            OnContent = Loc.T("settings.row.on"),
+            OffContent = Loc.T("settings.row.off"),
             IsEnabled = enabled,
             MinWidth = 0,
             MinHeight = 40,
@@ -471,11 +555,11 @@ public sealed partial class SettingsWindow : Window
             Commit();
         };
         _refreshControls.Add(() => toggle.IsOn = get());
-        return RequireSetting(header, Searchable(Card(Row(header, toggle, note ?? (enabled ? null : disabledReason))), header, note ?? disabledReason));
+        return RequireSetting(settingId ?? header, Searchable(Card(Row(header, toggle, note ?? (enabled ? null : disabledReason))), header, note ?? disabledReason));
     }
 
     private UIElement SliderRow(string header, Func<double> get, double min, double max,
-        Action<double> set, double step = 1, double[] presets = null, string presetsLabel = null, Func<double, string> formatPreset = null, string unit = "")
+        Action<double> set, double step = 1, double[] presets = null, string presetsLabel = null, Func<double, string> formatPreset = null, string unit = "", string settingId = null)
     {
         var readout = new TextBlock
         {
@@ -494,13 +578,14 @@ public sealed partial class SettingsWindow : Window
             MinWidth = 100,
             HorizontalAlignment = HorizontalAlignment.Stretch,
         };
-        Accessible(slider, header, $"范围 {min:0.##}{unit} 到 {max:0.##}{unit}，步长 {step:0.##}{unit}");
+        Accessible(slider, header, Loc.T("settings.row.sliderRange", $"{min:0.##}{unit}", $"{max:0.##}{unit}", $"{step:0.##}{unit}"));
         slider.ValueChanged += (_, e) =>
         {
             readout.Text = e.NewValue.ToString("0.##") + unit;
             if (_building || _synchronizingControls || !slider.IsEnabled || Math.Abs(e.NewValue - get()) < .0001) return;
             set(e.NewValue);
-            Commit();
+            foreach (var refresh in _refreshStrokePreviews) refresh();
+            QueueNumericCommit();
         };
         _refreshControls.Add(() =>
         {
@@ -518,10 +603,10 @@ public sealed partial class SettingsWindow : Window
         if (presets is not null) editor.Children.Add(QuickValues(presetsLabel, presets, set, formatPreset));
         var card = Searchable(Card(Row(header, editor, editorWidth: 300)), header);
         if (presets is not null) Searchable(card, presetsLabel, string.Join(" ", presets.Select(value => formatPreset?.Invoke(value) ?? $"{value:0}%")));
-        return RequireSetting(header, card);
+        return RequireSetting(settingId ?? header, card);
     }
 
-    private UIElement ComboRow(string header, IReadOnlyList<string> options, Func<int> get, Action<int> set, Func<int, UIElement> optionContent = null)
+    private UIElement ComboRow(string header, IReadOnlyList<string> options, Func<int> get, Action<int> set, Func<int, UIElement> optionContent = null, string settingId = null)
     {
         var combo = new ComboBox
         {
@@ -550,7 +635,7 @@ public sealed partial class SettingsWindow : Window
             Commit();
         };
         _refreshControls.Add(() => combo.SelectedIndex = Math.Clamp(get(), 0, options.Count - 1));
-        return RequireSetting(header, Searchable(Card(Row(header, combo, editorWidth: 240)), header, string.Join(" ", options)));
+        return RequireSetting(settingId ?? header, Searchable(Card(Row(header, combo, editorWidth: 240)), header, string.Join(" ", options)));
     }
 
     private UIElement TextRow(string header, Func<string> get, Action<string> set, FrameworkElement shortcuts = null)
@@ -584,19 +669,18 @@ public sealed partial class SettingsWindow : Window
         return Searchable(Card(Row(header, editor, editorWidth: 320)), header);
     }
 
-    private UIElement ButtonRow(string header, string description, Action onClick, string actionLabel = null)
+    private UIElement ButtonRow(string header, string description, Action onClick, string actionLabel = null, string settingId = null)
     {
         var button = new Button
         {
-            Content = actionLabel ?? (header switch { "检查更新" => "检查更新", "版本列表" or "更新日志" or "操作指南" => "查看",
-                "打开用户插件目录" => "打开文件夹", "重新绑定当前批注位置" => "重新绑定", _ => "打开" }),
+            Content = actionLabel ?? DefaultActionLabel(header),
             MinWidth = 100,
             MinHeight = 40,
             HorizontalAlignment = HorizontalAlignment.Right,
         };
         Accessible(button, header, description);
         button.Click += (_, _) => { if (button.IsEnabled) onClick(); };
-        return RequireSetting(header, Searchable(Card(Row(header, button, description)), header, description));
+        return RequireSetting(settingId ?? header, Searchable(Card(Row(header, button, description)), header, description));
     }
 
     private UIElement InfoRow(string text) => new TextBlock
@@ -624,10 +708,24 @@ public sealed partial class SettingsWindow : Window
         if (!string.IsNullOrWhiteSpace(helpText)) AutomationProperties.SetHelpText(control, helpText);
     }
 
+    private static string DefaultActionLabel(string header)
+    {
+        if (header == Loc.T("settings.about.checkUpdate.title") || header == Loc.T("settings.extensions.checkUpdate"))
+            return Loc.T("settings.common.checkUpdate");
+        if (header == Loc.T("settings.about.versions.title") || header == Loc.T("settings.about.changelog.title")
+            || header == Loc.T("settings.about.guide.title"))
+            return Loc.T("settings.row.view");
+        if (header == Loc.T("settings.extensions.openUserDir.title"))
+            return Loc.T("settings.common.openFolder");
+        if (header == Loc.T("settings.common.rebindPosition"))
+            return Loc.T("settings.common.rebind");
+        return Loc.T("settings.row.open");
+    }
+
     private static string OptionalText(OptionalOperation operation) => operation switch
     {
-        OptionalOperation.Yes => "是",
-        OptionalOperation.No => "否",
-        _ => "每次询问",
+        OptionalOperation.Yes => Loc.T("settings.row.yes"),
+        OptionalOperation.No => Loc.T("settings.row.no"),
+        _ => Loc.T("settings.row.askEveryTime"),
     };
 }

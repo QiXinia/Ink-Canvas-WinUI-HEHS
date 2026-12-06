@@ -1,3 +1,4 @@
+using InkCanvas.Core.Localization;
 using InkCanvas.Core.Settings;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
@@ -28,9 +29,9 @@ public sealed partial class SettingsWindow
 
     private AutoSuggestBox CreateSearchBox(string query)
     {
-        var box = new AutoSuggestBox { PlaceholderText = "查找设置", QueryIcon = new SymbolIcon(Symbol.Find),
+        var box = new AutoSuggestBox { PlaceholderText = Loc.T("settings.search.placeholder"), QueryIcon = new SymbolIcon(Symbol.Find),
             TextMemberPath = nameof(SettingsSearchEntry.Title), Text = query, MinHeight = 40 };
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(box, "查找设置");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(box, Loc.T("settings.search.placeholder"));
         box.TextChanged += (_, args) =>
         {
             if (args.Reason == AutoSuggestionBoxTextChangeReason.UserInput)
@@ -41,7 +42,7 @@ public sealed partial class SettingsWindow
             var entry = args.ChosenSuggestion as SettingsSearchEntry ?? SearchSettings(args.QueryText).FirstOrDefault();
             if (entry is null)
             {
-                if (!string.IsNullOrWhiteSpace(args.QueryText)) ShowNotification("没有找到相关设置", InfoBarSeverity.Informational);
+                if (!string.IsNullOrWhiteSpace(args.QueryText)) ShowNotification(Loc.T("settings.search.noResults"), InfoBarSeverity.Informational);
                 return;
             }
             NavigateToSetting(entry);
@@ -61,6 +62,7 @@ public sealed partial class SettingsWindow
         if (_searchIndexed) return;
         var content = _content;
         var refresh = _refreshControls.ToArray();
+        var previews = _refreshStrokePreviews.ToArray();
         var updateStatus = _updateStatus;
         string category = _buildingCategory;
         _indexingSearch = true;
@@ -77,6 +79,7 @@ public sealed partial class SettingsWindow
             _indexingSearch = false;
             _content = content;
             _refreshControls.Clear(); _refreshControls.AddRange(refresh);
+            _refreshStrokePreviews.Clear(); _refreshStrokePreviews.AddRange(previews);
             _updateStatus = updateStatus;
             _buildingCategory = category;
         }

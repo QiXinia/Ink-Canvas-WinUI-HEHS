@@ -1,4 +1,5 @@
 using System.Globalization;
+using InkCanvas.Core.Localization;
 
 namespace InkCanvas.Pdf;
 
@@ -13,12 +14,12 @@ public static class PdfPageRange
             var parts = entry.Split('-', StringSplitOptions.TrimEntries);
             if (parts.Length > 2 || !int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out int start)
                 || !int.TryParse(parts[^1], NumberStyles.None, CultureInfo.InvariantCulture, out int end)
-                || start < 1 || end < start || end > pageCount) throw new FormatException("页码范围无效，请输入 1-5,8 这样的范围。");
-            if ((long)end - start + 1 > maximum) throw new FormatException("所选页数超过画板剩余容量。");
+                || start < 1 || end < start || end > pageCount) throw new FormatException(Loc.T("modules.pdf.pageRange.invalid"));
+            if ((long)end - start + 1 > maximum) throw new FormatException(Loc.T("modules.pdf.pageRange.exceedsCapacity"));
             for (int p = start; p <= end; p++)
-            { pages.Add(p - 1); if (pages.Count > maximum) throw new FormatException("所选页数超过画板剩余容量。"); }
+            { pages.Add(p - 1); if (pages.Count > maximum) throw new FormatException(Loc.T("modules.pdf.pageRange.exceedsCapacity")); }
         }
-        if (pages.Count == 0) throw new FormatException("请至少选择一页。");
+        if (pages.Count == 0) throw new FormatException(Loc.T("modules.pdf.pageRange.selectAtLeastOne"));
         return pages.ToArray();
     }
 }

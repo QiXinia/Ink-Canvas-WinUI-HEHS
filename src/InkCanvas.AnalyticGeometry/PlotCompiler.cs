@@ -1,3 +1,5 @@
+using InkCanvas.Core.Localization;
+
 namespace InkCanvas.AnalyticGeometry;
 
 public enum CompiledPlotKind { FunctionY, FunctionX, Implicit, Parametric, Polar }
@@ -16,17 +18,17 @@ public sealed class CompiledPlot
         {
             var first = MathExpression.Compile(RemovePrefix(formula, "x"));
             var second = MathExpression.Compile(RemovePrefix(MathExpression.Normalize(definition.SecondFormula), "y"));
-            if (first.Variables.Concat(second.Variables).Any(name => name is "x" or "y")) throw new FormatException("参数方程请使用变量 t 和参数 a、b、c。");
+            if (first.Variables.Concat(second.Variables).Any(name => name is "x" or "y")) throw new FormatException(Loc.T("modules.geometry.plotCompiler.parametricVariables"));
             return new(CompiledPlotKind.Parametric, first, second);
         }
         if (definition.Kind == PlotKind.Polar)
         {
             var radius = MathExpression.Compile(RemovePrefix(formula, "r"));
-            if (radius.Variables.Any(name => name is "x" or "y")) throw new FormatException("极坐标请使用角度 t 或 θ，以及参数 a、b、c。");
+            if (radius.Variables.Any(name => name is "x" or "y")) throw new FormatException(Loc.T("modules.geometry.plotCompiler.polarVariables"));
             return new(CompiledPlotKind.Polar, radius);
         }
         string[] sides = formula.Split('=');
-        if (sides.Length > 2 || sides.Any(string.IsNullOrWhiteSpace)) throw new FormatException("方程需要完整的左右两侧，等号最多一个。");
+        if (sides.Length > 2 || sides.Any(string.IsNullOrWhiteSpace)) throw new FormatException(Loc.T("modules.geometry.plotCompiler.equationSides"));
         if (sides.Length == 1)
         {
             var expression = MathExpression.Compile(formula); CheckCartesian(expression);
@@ -39,12 +41,12 @@ public sealed class CompiledPlot
         return new(CompiledPlotKind.Implicit, difference);
     }
     private static void CheckCartesian(MathExpression expression)
-    { if (expression.Variables.Contains("t")) throw new FormatException("直角坐标请使用 x、y 和参数 a、b、c。"); }
+    { if (expression.Variables.Contains("t")) throw new FormatException(Loc.T("modules.geometry.plotCompiler.cartesianVariables")); }
     private static string RemovePrefix(string text, string variable)
     {
         var sides = text.Split('=');
         if (sides.Length == 1) return text;
         if (sides.Length == 2 && (sides[0].Replace(" ", "") == variable || sides[0].Replace(" ", "") == variable + "(t)")) return sides[1];
-        throw new FormatException("此处请输入 " + variable + " 的表达式。");
+        throw new FormatException(Loc.T("modules.geometry.plotCompiler.enterExpressionFor", variable));
     }
 }

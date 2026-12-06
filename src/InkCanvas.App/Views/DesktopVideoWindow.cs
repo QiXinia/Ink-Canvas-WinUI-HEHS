@@ -1,6 +1,7 @@
 using System.Numerics;
 using System.Runtime.InteropServices;
 using InkCanvas.App.Services;
+using InkCanvas.Core.Localization;
 using InkCanvas.Features.Board;
 using InkCanvas.Platform.Interop;
 using InkCanvas.Platform.System;
@@ -29,7 +30,7 @@ internal sealed class DesktopVideoWindow : Window
     public DesktopVideoWindow(BoardService board, BoardMediaAsset asset)
     {
         _asset = asset;
-        Title = asset.Name + " — Ink Canvas";
+        Title = Loc.T("app.window.media", asset.Name);
         Content = new Grid { Background = new SolidColorBrush(Microsoft.UI.Colors.Black), Children = { _media } };
         WindowChrome.MakeBorderless(this, noActivate: true);
         _media.SetPage(board, asset.Id);

@@ -1,3 +1,5 @@
+using InkCanvas.Core.Localization;
+
 namespace InkCanvas.AnalyticGeometry.Construction;
 
 internal sealed partial class GeometryEvaluator
@@ -5,7 +7,8 @@ internal sealed partial class GeometryEvaluator
     internal sealed record RegularSolidTemplate(string Name, GeoVector[] Vertices, int[][] Faces, double Volume);
 
     // Face and vertex slots are part of the GeoGebra construction format.
-    private static readonly Dictionary<string, RegularSolidTemplate> RegularSolids = CreateRegularSolids();
+    private static Dictionary<string, RegularSolidTemplate> _regularSolids;
+    private static Dictionary<string, RegularSolidTemplate> RegularSolids => _regularSolids ??= CreateRegularSolids();
 
     internal static RegularSolidTemplate FindRegularSolid(string command) => RegularSolids.GetValueOrDefault(command);
 
@@ -93,20 +96,20 @@ internal sealed partial class GeometryEvaluator
         double pentagonCenter = .5 / Math.Tan(Math.PI / 5);
         return new(StringComparer.OrdinalIgnoreCase)
         {
-            ["Cube"] = new("立方体", [new(0, 0, 0), new(1, 0, 0), new(1, 1, 0), new(0, 1, 0),
+            ["Cube"] = new(Loc.T("modules.geometry.coreLabels.cube"), [new(0, 0, 0), new(1, 0, 0), new(1, 1, 0), new(0, 1, 0),
                 new(0, 0, 1), new(1, 0, 1), new(1, 1, 1), new(0, 1, 1)],
                 [[3, 0, 1, 2], [4, 0, 3, 7], [1, 0, 4, 5], [2, 1, 5, 6], [3, 2, 6, 7], [4, 7, 6, 5]], 1),
-            ["Tetrahedron"] = new("正四面体", [..triangle, new(.5, triangleRadius / 2, tetraHeight)],
+            ["Tetrahedron"] = new(Loc.T("modules.geometry.coreLabels.tetrahedron"), [..triangle, new(.5, triangleRadius / 2, tetraHeight)],
                 [[2, 0, 1], [3, 0, 2], [1, 0, 3], [2, 1, 3]], tetraHeight / (4 * Math.Sqrt(3))),
-            ["Octahedron"] = new("正八面体", [..triangle, ..Ring(3, triangleRadius, -90, tetraHeight, triangleRadius / 2)],
+            ["Octahedron"] = new(Loc.T("modules.geometry.coreLabels.octahedron"), [..triangle, ..Ring(3, triangleRadius, -90, tetraHeight, triangleRadius / 2)],
                 [[2, 0, 1], [5, 0, 2], [3, 0, 5], [1, 0, 3], [4, 1, 3], [2, 1, 4], [5, 2, 4], [5, 4, 3]], Math.Sqrt(2) / 3),
-            ["Icosahedron"] = new("正二十面体", [..triangle, ..Ring(3, icosaRadius, -90, triangleRadius, triangleRadius / 2),
+            ["Icosahedron"] = new(Loc.T("modules.geometry.coreLabels.icosahedron"), [..triangle, ..Ring(3, icosaRadius, -90, triangleRadius, triangleRadius / 2),
                 ..Ring(3, icosaRadius, -150, icosaRadius, triangleRadius / 2),
                 ..Ring(3, triangleRadius, -90, triangleRadius + icosaRadius, triangleRadius / 2)],
                 [[2, 0, 1], [5, 0, 2], [6, 0, 5], [3, 0, 6], [1, 0, 3], [7, 1, 3], [4, 1, 7], [2, 1, 4], [8, 2, 4], [5, 2, 8],
                     [10, 4, 7], [8, 4, 10], [11, 8, 10], [5, 8, 11], [9, 10, 7], [11, 10, 9], [6, 11, 9], [5, 11, 6], [3, 9, 7], [6, 9, 3]],
                 5 * (3 + Math.Sqrt(5)) / 12),
-            ["Dodecahedron"] = new("正十二面体", [..pentagon, ..Ring(5, dodecaRadius, -54, pentagonRadius, pentagonCenter),
+            ["Dodecahedron"] = new(Loc.T("modules.geometry.coreLabels.dodecahedron"), [..pentagon, ..Ring(5, dodecaRadius, -54, pentagonRadius, pentagonCenter),
                 ..Ring(5, dodecaRadius, -90, dodecaRadius, pentagonCenter),
                 ..Ring(5, pentagonRadius, -90, pentagonRadius + dodecaRadius, pentagonCenter)],
                 [[4, 0, 1, 2, 3], [9, 0, 4, 8, 14], [1, 0, 9, 10, 5], [2, 1, 5, 11, 6], [3, 2, 6, 12, 7], [4, 3, 7, 13, 8],

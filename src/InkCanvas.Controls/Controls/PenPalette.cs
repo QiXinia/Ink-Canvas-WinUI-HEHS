@@ -1,6 +1,7 @@
 using InkCanvas.Controls.Theming;
 using InkCanvas.Controls.Lifecycle;
 using InkCanvas.Core.Ink;
+using InkCanvas.Core.Localization;
 using InkCanvas.Core.Settings;
 using InkCanvas.Ink;
 using Microsoft.UI.Xaml;
@@ -42,10 +43,10 @@ public sealed class PenPalette : UserControl
     private readonly TextBlock _widthValue = new() { MinWidth = 32, TextAlignment = TextAlignment.Right };
     private readonly TextBlock _alphaValue = new() { Text = "55%", MinWidth = 36, TextAlignment = TextAlignment.Right };
     private readonly PenStylePicker _style;
-    private readonly SegmentedSelector _nib = new(new[] { "圆形", "斜椭圆" }) { HorizontalAlignment = HorizontalAlignment.Stretch };
+    private readonly SegmentedSelector _nib = new(new[] { Loc.T("controls.penPalette.round"), Loc.T("controls.penPalette.slantedEllipse") }) { HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly TextBlock _alphaAvailability = new()
     {
-        Text = "透明度尚未接入笔迹模型，因此不可调整。",
+        Text = "",
         TextWrapping = TextWrapping.Wrap,
         FontSize = 12,
     };
@@ -85,7 +86,7 @@ public sealed class PenPalette : UserControl
         if (highlighter) _preview.PreviewHeight = 96;
         _width.Maximum = highlighter ? OriginalMenuCatalog.HighlighterWidthMaximum : OriginalMenuCatalog.PenWidthMaximum;
         if (_style is not null) _style.SelectedIndex = 0;
-        Accessible(_nib, "笔尖", "圆形，或长短轴比为 2 比 1 的右斜 45 度椭圆");
+        Accessible(_nib, Loc.T("controls.penPalette.nib"), Loc.T("controls.penPalette.nibHelp"));
         _nib.SelectionChanged += () =>
         {
             if (Controller is null || _suppress || _nib.SelectedIndex < 0) return;
@@ -98,7 +99,7 @@ public sealed class PenPalette : UserControl
         _alpha.Value = OriginalMenuCatalog.ToHighlighterOpacityPercent(_highlighterAlpha);
         if (_style is not null)
         {
-            Accessible(_style, "笔迹风格", string.Join("、", OriginalMenuCatalog.PenStyles));
+            Accessible(_style, Loc.T("controls.penPalette.inkStyle"), string.Join("、", OriginalMenuCatalog.PenStyles));
             _style.SelectionChanged += () =>
             {
                 if (Controller is null || _suppress || _style.SelectedIndex < 0) return;
@@ -154,24 +155,24 @@ public sealed class PenPalette : UserControl
 
         var panel = new StackPanel { Spacing = 4 };
         _options = panel;
-        panel.Children.Add(ChoiceRow("笔尖", _nib));
+        panel.Children.Add(ChoiceRow(Loc.T("controls.penPalette.nib"), _nib));
         if (highlighter)
         {
-            panel.Children.Add(SliderRow("不透明度", _alpha, _alphaValue, "荧光笔不透明度"));
+            panel.Children.Add(SliderRow(Loc.T("controls.penPalette.opacity"), _alpha, _alphaValue, Loc.T("controls.penPalette.highlighterOpacity")));
             panel.Children.Add(_colors);
-            panel.Children.Add(SliderRow("粗细", _width, _widthValue, "荧光笔粗细，范围 1 到 120，步长 1"));
+            panel.Children.Add(SliderRow(Loc.T("controls.penPalette.width"), _width, _widthValue, Loc.T("controls.penPalette.highlighterWidthHelp")));
             panel.Children.Add(_preview);
             panel.Children.Add(_alphaAvailability);
         }
         else
         {
-            panel.Children.Add(SliderRow("粗细", _width, _widthValue, "画笔粗细，范围 1 到 30，步长 1"));
+            panel.Children.Add(SliderRow(Loc.T("controls.penPalette.width"), _width, _widthValue, Loc.T("controls.penPalette.penWidthHelp")));
             panel.Children.Add(_preview);
             panel.Children.Add(_colors);
             panel.Children.Add(_style);
         }
 
-        Header = new PopupHeader(_highlighter ? "荧光笔" : "墨迹选项", 1);
+        Header = new PopupHeader(_highlighter ? Loc.T("controls.penPalette.highlighterTitle") : Loc.T("controls.penPalette.inkOptionsTitle"), 1);
         Header.CloseRequested += () => RequestClose?.Invoke();
         var stack = new StackPanel();
         stack.Children.Add(Header);
@@ -195,8 +196,8 @@ public sealed class PenPalette : UserControl
         _nibModeChanged = changed;
         if (_nibMode is null)
         {
-            _nibMode = new ToggleSwitch { Header = "启用笔尖模式" };
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_nibMode, "启用笔尖模式");
+            _nibMode = new ToggleSwitch { Header = Loc.T("controls.penPalette.enableNibMode") };
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_nibMode, Loc.T("controls.penPalette.enableNibMode"));
             _nibMode.Toggled += (_, _) => { if (!_configuringNibMode) _nibModeChanged?.Invoke(_nibMode.IsOn); };
             _options.Children.Insert(0, _nibMode);
         }
@@ -360,8 +361,8 @@ public sealed class PenPalette : UserControl
         {
             bool waterInk = !_highlighter && Controller.CurrentAttributes.TaperKind == TaperKind.InkWash;
             _width.Maximum = waterInk ? 120 : _highlighter ? OriginalMenuCatalog.HighlighterWidthMaximum : OriginalMenuCatalog.PenWidthMaximum;
-            Accessible(_width, _highlighter ? "荧光笔粗细" : "画笔粗细", waterInk ? "水墨笔刷宽度，范围 1 到 120 像素"
-                : _highlighter ? "荧光笔粗细，范围 1 到 120，步长 1" : "画笔粗细，范围 1 到 30，步长 1");
+            Accessible(_width, _highlighter ? Loc.T("controls.boardPenPalette.highlighterWidth") : Loc.T("controls.boardPenPalette.penWidth"), waterInk ? Loc.T("controls.penPalette.waterInkWidthHelp")
+                : _highlighter ? Loc.T("controls.penPalette.highlighterWidthHelp") : Loc.T("controls.penPalette.penWidthHelp"));
             double menuWidth = Math.Clamp(waterInk ? Controller.InkWashWidth : OriginalMenuCatalog.ToMenuPenWidth(Controller.GetDrawingAttributes(_highlighter).BaseWidth),
                 OriginalMenuCatalog.PenWidthMinimum, _width.Maximum);
             _width.Value = menuWidth;
@@ -396,12 +397,12 @@ public sealed class PenPalette : UserControl
             bool wired = InkAlphaChanged is not null;
             _alpha.IsEnabled = wired;
             _alphaAvailability.Text = wired
-                ? "不透明度范围 0–100%，步长 1%。"
-                : "透明度尚未接入笔迹模型，因此不可调整。";
+                ? Loc.T("controls.penPalette.alphaAvailable")
+                : Loc.T("controls.penPalette.alphaUnavailable");
             _alphaAvailability.Visibility = wired ? Visibility.Collapsed : Visibility.Visible;
-            Accessible(_alpha, "荧光笔不透明度", wired
-                ? "范围 0% 到 100%，步长 1%"
-                : "暂不可用：荧光笔透明度尚未接入笔迹模型");
+            Accessible(_alpha, Loc.T("controls.penPalette.highlighterOpacity"), wired
+                ? Loc.T("controls.penPalette.highlighterRangeHelp")
+                : Loc.T("controls.penPalette.alphaUnavailableHelp"));
         }
     }
 }

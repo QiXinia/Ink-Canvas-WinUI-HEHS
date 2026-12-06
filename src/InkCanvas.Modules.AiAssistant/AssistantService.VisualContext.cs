@@ -1,4 +1,5 @@
 using System.Text.Json;
+using InkCanvas.Core.Localization;
 using InkCanvas.Extensibility;
 using InkCanvas.Features.AiAssistant;
 using InkCanvas.Host.Contracts;
@@ -27,14 +28,14 @@ internal sealed partial class AssistantService
         Open();
         if (png.Length == 0)
         {
-            _window?.ReportError("选区截图失败，请重新选择。");
+            _window?.ReportError(Loc.T("modules.ai.visualContext.screenshotFailed"));
             return;
         }
         _window?.AddAttachment(new()
         {
-            Label = "屏幕选区", VisualKind = "screen-region",
+            Label = Loc.T("modules.ai.visualContext.selection"), VisualKind = "screen-region",
             ReadVisualAsync = (image, _) => Task.FromResult(image
-                ? new AssistantToolResult("教师选定的屏幕区域。", png)
+                ? new AssistantToolResult(Loc.T("modules.ai.visualContext.teacherSelectedRegion"), png)
                 : new AssistantToolResult("此选区是屏幕画面，无法直接提取文字。如需识别内容，请用 detail=image 读取图像。")),
         });
     }
@@ -50,10 +51,10 @@ internal sealed partial class AssistantService
         bool slideTarget = source is { SlideId: > 0, SlideIndex: > 0 };
         string label = target.Kind switch
         {
-            "board" => $"白板第 {page + 1} 页",
-            "sideboard" => $"板中板第 {page + 1} 页",
-            "document" => "当前文档",
-            _ => slideTarget ? $"课件第 {source.SlideIndex} 页" : "当前批注工作区",
+            "board" => Loc.T("modules.ai.visualContext.whiteboardPage", page + 1),
+            "sideboard" => Loc.T("modules.ai.visualContext.boardInBoardPage", page + 1),
+            "document" => Loc.T("modules.ai.visualContext.currentDocument"),
+            _ => slideTarget ? Loc.T("modules.ai.visualContext.coursewarePage", source.SlideIndex) : Loc.T("modules.ai.visualContext.currentAnnotationWorkspace"),
         };
         Guid document = _host.Board.DocumentId;
         bool IsCurrent() => document == _host.Board.DocumentId && _canvasHost.IsCurrent(target)
@@ -67,9 +68,9 @@ internal sealed partial class AssistantService
             VisualKind = boardTarget ? "board" : documentTarget ? "document" : slideTarget ? "slide" : "workspace",
             ReadVisualAsync = async (image, token) =>
             {
-                if (!IsCurrent()) return new("引用的工作区已切换，请重新引用材料。") { IsError = true };
+                if (!IsCurrent()) return new(Loc.T("modules.ai.visualContext.workspaceChanged")) { IsError = true };
                 if (image && !boardTarget && !documentTarget && !slideTarget)
-                    return new("桌面画面需要教师先用聚光灯或放大镜指定区域。") { IsError = true };
+                    return new(Loc.T("modules.ai.visualContext.desktopNeedsSpotlight")) { IsError = true };
                 string tool = image ? "capture_canvas" : "read_workspace";
                 var arguments = image ? EmptyVisualArguments : WorkspaceTextArguments;
                 if (slideTarget)
@@ -79,7 +80,7 @@ internal sealed partial class AssistantService
                         : JsonSerializer.SerializeToElement(new { presentationId = source.PresentationId, page = source.SlideIndex, slideId = source.SlideId });
                 }
                 var result = await _host.Tools.ExecuteAsync(tool, arguments, token);
-                return IsCurrent() ? result : new("读取期间工作区已变化，请重新引用材料。") { IsError = true };
+                return IsCurrent() ? result : new(Loc.T("modules.ai.visualContext.workspaceChangedDuringRead")) { IsError = true };
             },
         });
     }
@@ -93,15 +94,15 @@ internal sealed partial class AssistantService
             token.ThrowIfCancellationRequested();
             int index = args.GetProperty("attachment").GetInt32();
             string detail = args.TryGetProperty("detail", out var value) ? value.GetString() : "text";
-            if (detail is not ("image" or "text")) throw new ArgumentException("detail 须为 text 或 image。");
+            if (detail is not ("image" or "text")) throw new ArgumentException(Loc.T("modules.ai.visualContext.invalidDetail"));
             var turn = _activeTurn;
             if (turn is null || (uint)index >= (uint)turn.Attachments.Count || !turn.Attachments[index].IsVisualReference)
-                return new("当前回合没有该材料引用。") { IsError = true };
+                return new(Loc.T("modules.ai.visualContext.noReferenceThisTurn")) { IsError = true };
             var reference = turn.Attachments[index];
             if (reference.ReadVisualAsync is null)
-                return new("此材料引用已失效，请重新引用。") { IsError = true };
+                return new(Loc.T("modules.ai.visualContext.referenceExpired")) { IsError = true };
             if (detail == "image" && _toolImagesAvailable == 0)
-                return new("当前模型连接或上下文预算无法读取图像。可读取文字或请教师补充文字。") { IsError = true };
+                return new(Loc.T("modules.ai.visualContext.imageUnavailable")) { IsError = true };
             return await reference.ReadVisualAsync(detail == "image", token);
         });
     }

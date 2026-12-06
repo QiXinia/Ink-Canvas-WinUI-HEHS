@@ -21,6 +21,7 @@
   "settings.topCard.exit": "关闭软件",
   "settings.topCard.searchTitle": "重置设置 / 重启软件 / 关闭软件",
   "settings.notice.restartFailed": "重启失败：无法启动新的程序实例。",
+  "settings.notice.restartFailedDetail": "重启失败：{0}",
 
   "settings.update.notStarted": "更新服务未启动",
   "settings.update.lastChecked": "上次检查 {0}",

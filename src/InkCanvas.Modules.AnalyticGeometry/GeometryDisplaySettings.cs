@@ -1,5 +1,6 @@
 using System.Text.Json;
 using InkCanvas.AnalyticGeometry.Construction;
+using InkCanvas.Core.Localization;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -10,7 +11,7 @@ internal sealed class GeometryDisplaySettings
 {
     private const int MinimumSize = 8, MaximumSize = 48;
     private readonly string _path;
-    internal const string Page = "解析几何";
+    internal static string Page => Loc.T("modules.geometry.module.name");
     internal ConstructionTypography Typography { get; private set; } = ConstructionTypography.Default;
     internal event Action Changed;
 
@@ -39,9 +40,9 @@ internal sealed class GeometryDisplaySettings
         var controls = new StackPanel { Spacing = 10 };
         var error = new InfoBar { Severity = InfoBarSeverity.Error, IsClosable = true };
         bool syncing = false;
-        var label = FontSize("对象标签字号", Typography.LabelSize);
-        var text = FontSize("文字对象字号", Typography.TextSize);
-        var axis = FontSize("坐标轴刻度字号", Typography.AxisSize);
+        var label = FontSize(Loc.T("modules.geometry.display.objectLabelSize"), Typography.LabelSize);
+        var text = FontSize(Loc.T("modules.geometry.display.textObjectSize"), Typography.TextSize);
+        var axis = FontSize(Loc.T("modules.geometry.display.axisTickSize"), Typography.AxisSize);
         Bind(label, () => Typography.LabelSize, size => Typography with { LabelSize = size });
         Bind(text, () => Typography.TextSize, size => Typography with { TextSize = size });
         Bind(axis, () => Typography.AxisSize, size => Typography with { AxisSize = size });
@@ -57,7 +58,7 @@ internal sealed class GeometryDisplaySettings
             try { Save(typography); error.IsOpen = false; }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {
-                error.Message = "无法保存字号，请检查插件设置目录。";
+                error.Message = Loc.T("modules.geometry.display.saveFailed");
                 error.IsOpen = true;
                 Refresh();
             }
@@ -83,7 +84,7 @@ internal sealed class GeometryDisplaySettings
                 Refresh();
             };
         }
-        var reset = new Button { Content = "恢复默认字号", MinHeight = 40 };
+        var reset = new Button { Content = Loc.T("modules.geometry.display.resetDefaults"), MinHeight = 40 };
         reset.Click += (_, _) => Update(ConstructionTypography.Default);
         controls.Children.Add(reset);
         controls.Children.Add(error);

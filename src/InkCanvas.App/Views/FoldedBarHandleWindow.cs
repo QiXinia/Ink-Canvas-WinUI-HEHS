@@ -1,4 +1,5 @@
 ﻿using InkCanvas.App.Services;
+using InkCanvas.Core.Localization;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
@@ -48,7 +49,7 @@ internal sealed class FoldedBarHandleWindow : Window
             VerticalContentAlignment = VerticalAlignment.Stretch,
             CornerRadius = new CornerRadius(0),
         };
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(hit, "展开工具栏");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(hit, Loc.T("floatingBar.handle.expand"));
         // Use the shell action so the manual fold override changes too. Otherwise Poll
         // reapplies the previous manual=true state and immediately hides the restored bar.
         hit.Click += (_, _) => _owner.Bar.Shell?.ToggleFold();

@@ -1,3 +1,5 @@
+using InkCanvas.Core.Localization;
+
 namespace InkCanvas.Core.AiAssistant;
 
 /// <summary>
@@ -26,11 +28,11 @@ public static class AssistantTeachingPolicy
 
     public static string Label(AssistantTeachingMode mode) => mode switch
     {
-        AssistantTeachingMode.Hint => "只给提示",
-        AssistantTeachingMode.StepByStep => "分步引导",
-        AssistantTeachingMode.Full => "完整解答",
-        AssistantTeachingMode.Teacher => "教师解析",
-        _ => "分步引导",
+        AssistantTeachingMode.Hint => Loc.T("modules.ai.teachingPolicy.hintOnly"),
+        AssistantTeachingMode.StepByStep => Loc.T("modules.ai.teachingPolicy.guided"),
+        AssistantTeachingMode.Full => Loc.T("modules.ai.teachingPolicy.full"),
+        AssistantTeachingMode.Teacher => Loc.T("modules.ai.teachingPolicy.teacher"),
+        _ => Loc.T("modules.ai.teachingPolicy.guided"),
     };
 
     /// <summary>请求体 <c>teaching</c> 字段的取值，供服务端裁剪回答。</summary>

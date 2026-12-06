@@ -1,5 +1,6 @@
 using InkCanvas.App.Services;
 using InkCanvas.Controls.Controls;
+using InkCanvas.Core.Localization;
 using InkCanvas.Features.Board;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
@@ -45,15 +46,15 @@ public sealed partial class BoardWindow
         var flyout = new Flyout { Placement = FlyoutPlacementMode.Top };
         StyleBoardFlyout(flyout);
         var panel = new StackPanel { Spacing = 4, Padding = new Thickness(8) };
-        panel.Children.Add(new PopupHeader("板中板", _boardTheme));
+        panel.Children.Add(new PopupHeader(Loc.T("board.window.sideBoardTitle"), _boardTheme));
         var shell = (ShellController)_shell;
-        Add(Glyphs.Import, "贴到主白板", async () => await PasteSideBoardAsync(shell.MainBoardWindow));
+        Add(Glyphs.Import, Loc.T("board.sideBoard.pasteToMain"), async () => await PasteSideBoardAsync(shell.MainBoardWindow));
         if (shell.AiAssistantAvailable)
-            Add(Glyphs.Assistant, "AI 助手", shell.OpenAiAssistant);
-        Add(Glyphs.Pages, "页面管理", () => SetPagePaneOpen(true));
-        Add(GlyphCanvas, "画布纸型", () => ShowBoardFlyout(BuildCanvasFlyout(), _moreCell.Button));
-        Add(GlyphImage, "插入图片", async () => await InsertImageAsync());
-        Add(GlyphClear, "清空当前页", () => ClearCurrentPage());
+            Add(Glyphs.Assistant, Loc.T("board.sideBoard.aiAssistant"), shell.OpenAiAssistant);
+        Add(Glyphs.Pages, Loc.T("board.sideBoard.pageManagement"), () => SetPagePaneOpen(true));
+        Add(GlyphCanvas, Loc.T("board.sideBoard.canvasPaper"), () => ShowBoardFlyout(BuildCanvasFlyout(), _moreCell.Button));
+        Add(GlyphImage, Loc.T("board.sideBoard.insertImage"), async () => await InsertImageAsync());
+        Add(GlyphClear, Loc.T("board.sideBoard.clearCurrentPage"), () => ClearCurrentPage());
         flyout.Content = panel;
         return flyout;
 
@@ -77,7 +78,7 @@ public sealed partial class BoardWindow
             source.FinishDotAnimations();
             var (png, bounds) = await BoardPreview.RenderContentAsync(_board, _board.CurrentIndex);
             if (!IsCurrent()) return;
-            if (png is null) { await ShowMessageAsync("板中板当前页没有可以贴回的内容。"); return; }
+            if (png is null) { await ShowMessageAsync(Loc.T("board.sideBoard.empty")); return; }
             if (!await ImageImport.WaitForCanvasAsync(target, IsCurrent, default) || !IsCurrent()) return;
             var image = BoardPasteLayout.CreateImageAsset("板中板.png", png, bounds.Width, bounds.Height,
                 (float)main._surface.ActualWidth, (float)main._surface.ActualHeight, target.ViewTransform);
@@ -85,7 +86,7 @@ public sealed partial class BoardWindow
         }
         catch (Exception ex)
         {
-            if (IsCurrent()) await ShowMessageAsync($"贴到主白板失败：{ex.Message}");
+            if (IsCurrent()) await ShowMessageAsync(Loc.T("board.sideBoard.pasteFailed", ex.Message));
         }
         finally { _pastingSideBoard = false; }
     }

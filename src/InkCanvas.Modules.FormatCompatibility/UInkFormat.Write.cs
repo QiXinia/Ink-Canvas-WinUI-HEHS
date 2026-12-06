@@ -2,6 +2,7 @@ using System.Buffers;
 using System.Numerics;
 using System.Security.Cryptography;
 using InkCanvas.Core.Ink;
+using InkCanvas.Core.Localization;
 using InkCanvas.Features.Board;
 using InkCanvas.Host.Contracts;
 using MessagePack;
@@ -12,7 +13,7 @@ internal sealed partial class UInkFormat
 {
     private static void Write(string path, IReadOnlyList<BoardFormatPage> pages, CancellationToken token)
     {
-        if (pages.Count is 0 or > MaxPages) throw new InvalidDataException("UInk 画板页数超出支持范围。");
+        if (pages.Count is 0 or > MaxPages) throw new InvalidDataException(Loc.T("modules.other.formatCompatibility.errors.pageCount"));
         string temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         var resources = new Dictionary<string, byte[]>(StringComparer.Ordinal);
         var pageIds = new HashSet<Guid>();
@@ -65,7 +66,7 @@ internal sealed partial class UInkFormat
                             {
                                 pointCount += stroke.Count;
                                 if (stroke.Count > MaxStrokePoints || pointCount > MaxPoints)
-                                    throw new InvalidDataException("UInk 笔迹点数超出支持范围。");
+                                    throw new InvalidDataException(Loc.T("modules.other.formatCompatibility.errors.writeStrokePoints"));
                                 if (IsShape(stroke))
                                 {
                                     if (elementIndex >= nextGroup)
@@ -94,7 +95,7 @@ internal sealed partial class UInkFormat
                                 {
                                     resourceBytes += image.Data.Length;
                                     if (resourceBytes > MaxBytes || resources.Count > MaxResources)
-                                        throw new InvalidDataException("UInk 图片资源超出支持范围。");
+                                        throw new InvalidDataException(Loc.T("modules.other.formatCompatibility.errors.imageResource"));
                                 }
                                 WriteImage(ref writer, id++, undo++, name, image);
                             }
@@ -112,7 +113,7 @@ internal sealed partial class UInkFormat
         void CheckBlock()
         {
             token.ThrowIfCancellationRequested();
-            if (++blockCount > MaxBlocks) throw new InvalidDataException("UInk 内容超出支持范围。");
+            if (++blockCount > MaxBlocks) throw new InvalidDataException(Loc.T("modules.other.formatCompatibility.errors.contentBudget"));
         }
     }
 
@@ -138,7 +139,7 @@ internal sealed partial class UInkFormat
     private static void FlushBlock(ref MessagePackWriter writer, ArrayBufferWriter<byte> buffer, Stream output)
     {
         writer.Flush();
-        if (output.Position + buffer.WrittenCount > MaxBytes) throw new InvalidDataException("UInk 文件大小超出支持范围。");
+        if (output.Position + buffer.WrittenCount > MaxBytes) throw new InvalidDataException(Loc.T("modules.other.formatCompatibility.errors.writeFileSize"));
         output.Write(buffer.WrittenSpan);
         buffer.Clear();
         writer = new MessagePackWriter(buffer);
@@ -231,7 +232,7 @@ internal sealed partial class UInkFormat
         var ranges = stroke.FillContours().Take(257).ToArray();
         if (ranges.Length <= 1) return null;
         if (ranges.Length > 256 || stroke.Count + ranges.Length * 2 > MaxStrokePoints)
-            throw new InvalidDataException("UInk 多轮廓图形超出支持范围。");
+            throw new InvalidDataException(Loc.T("modules.other.formatCompatibility.errors.multiContour"));
         var vertices = new List<Vector2>(stroke.Count + ranges.Length * 2);
         var rings = ranges.Select(range =>
         {

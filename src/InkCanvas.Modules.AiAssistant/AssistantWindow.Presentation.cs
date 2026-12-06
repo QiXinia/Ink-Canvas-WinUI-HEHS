@@ -1,6 +1,8 @@
 using System.Runtime.InteropServices;
 using InkCanvas.Controls.Animation;
 using InkCanvas.Controls.Controls;
+using InkCanvas.Controls.Lifecycle;
+using InkCanvas.Core.Localization;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -104,8 +106,8 @@ public sealed partial class AssistantWindow
         _pinned = !_pinned;
         if (AppWindow.Presenter is OverlappedPresenter presenter) presenter.IsAlwaysOnTop = _pinned;
         _pinButton.Opacity = _pinned ? 1 : .55;
-        AutomationProperties.SetName(_pinButton, _pinned ? "取消窗口置顶" : "窗口置顶");
-        ToolTipService.SetToolTip(_pinButton, _pinned ? "取消窗口置顶" : "窗口置顶");
+        AutomationProperties.SetName(_pinButton, _pinned ? Loc.T("modules.ai.presentation.unpin") : Loc.T("modules.ai.presentation.pin"));
+        ToolTipService.SetToolTip(_pinButton, _pinned ? Loc.T("modules.ai.presentation.unpin") : Loc.T("modules.ai.presentation.pin"));
     }
 
     public void DockPanel(bool right)
@@ -130,11 +132,11 @@ public sealed partial class AssistantWindow
         if (_collapsed || _closed) return;
         var expandedBounds = WindowBounds;
         _collapsed = true;
-        var handle = new Window { Title = "展开 AI 助手", SystemBackdrop = new DesktopAcrylicBackdrop() };
+        var handle = new Window { Title = Loc.T("modules.ai.presentation.expand"), SystemBackdrop = new DesktopAcrylicBackdrop() };
         _edgeHandle = handle;
         var button = new TouchIconButton { Width = 44, Height = 64, Content = AiGlyph.CreateFramed(24, 24),
             CornerRadius = new CornerRadius(12), Padding = new Thickness(0), BorderThickness = new Thickness(0) };
-        AutomationProperties.SetName(button, "展开 AI 助手"); ToolTipService.SetToolTip(button, "展开 AI 助手");
+        AutomationProperties.SetName(button, Loc.T("modules.ai.presentation.expand")); ToolTipService.SetToolTip(button, Loc.T("modules.ai.presentation.expand"));
         button.Click += (_, _) => ShowPanel();
         handle.Content = new Grid { RequestedTheme = _frame.RequestedTheme, Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent), Children = { button } };
         var presenter = (OverlappedPresenter)handle.AppWindow.Presenter;
@@ -170,7 +172,7 @@ public sealed partial class AssistantWindow
         {
             _collapsed = false; CloseEdgeHandle();
         }
-        Activate();
+        WindowActivation.Show(this);
         foreach (var turn in _turns) turn.Refresh();
         Motion.PlayEntrance(_root, 0);
     }

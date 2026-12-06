@@ -1,5 +1,8 @@
 using InkCanvas.App.Views;
 using InkCanvas.Controls.Controls;
+using InkCanvas.Core.Localization;
+using InkCanvas.Core.Settings;
+using InkCanvas.Controls.Lifecycle;
 using InkCanvas.Features.Ppt;
 using InkCanvas.Features.Persistence;
 using InkCanvas.Features.Tools;
@@ -75,8 +78,9 @@ public sealed partial class ShellController : IShellActions, IDisposable
     private bool _boardSwitching;
     private SettingsWindow _settings;
     private bool _settingsOpening;
-    private readonly HashSet<IntPtr> _normalCanvasToolWindows = new();
+    private readonly Dictionary<nint, Window> _interactiveToolWindows = new();
     private readonly Dictionary<IntPtr, bool> _loweredDrawingSurfaces = new();
+    private bool _drawingWindowOrderQueued;
     private LotteryWindow _settingsRosterSource;
     private string _requestedSettingsCategory;
     internal string RosterDirectory { get; set; } = LotteryWindow.DataDir;
@@ -190,10 +194,22 @@ public sealed partial class ShellController : IShellActions, IDisposable
         w.Activated += (_, _) => RefreshShortcutRegistration();
         if (w.Content is FrameworkElement root)
             root.GotFocus += (_, _) => RefreshShortcutRegistration();
+        if (w is SettingsWindow or CountdownWindow or LotteryWindow or InfoWindow or NoticeWindow or UpdateWindow or ColorEditorWindow)
+            TrackInteractiveToolWindow(w);
         if (w is SettingsWindow or CountdownWindow or LotteryWindow or InfoWindow)
         {
             var owner = _documentWorkspace?.Window ?? (Window)_board ?? _bar;
             if (owner is not null) WindowChrome.CenterOnOwner(w, owner);
+        }
+        if (w is BoardWindow)
+        {
+            var handle = WindowChrome.GetHwnd(w);
+            TrackDrawingWindowOrder(w);
+            w.Closed += (_, _) =>
+            {
+                _loweredDrawingSurfaces.Remove(handle);
+                QueueDrawingWindowOrder();
+            };
         }
         WindowOpened?.Invoke(w);
     }
@@ -224,7 +240,6 @@ public sealed partial class ShellController : IShellActions, IDisposable
     private void CancelWindowDrags()
     {
         WindowChrome.CancelAllDragMoves();
-        _bar?.CancelTap();
     }
 
     private void RefreshDisplays() => RefreshDisplays(ScreenService.All());
@@ -347,34 +362,8 @@ public sealed partial class ShellController : IShellActions, IDisposable
         // window. Re-assert the chrome immediately so close buttons and title bars stay clickable.
         Overlay.Window.InputBegan += OnOverlayInputBegan;
         if (Services.Settings.Startup.IsFoldAtStartup) _bar.SetFolded(true);
-        Overlay.RegisterHotkeys(
-            undo: () => ActiveController.Undo(),
-            redo: () => ActiveController.Redo(),
-            toggleEraser: () => ActiveController.Tool = InkTool.Eraser,
-            clear: () => ClearCanvas(),
-            togglePassThrough: ToggleClickThrough,
-            toggleBoard: ToggleBoard,
-            pptNext: () => HandlePresentationKey(PresentationKeyMap.VkPageDown),
-            pptPrevious: () => HandlePresentationKey(PresentationKeyMap.VkPageUp),
-            pptExit: () => { if (_lastSlideShowState) PptExit(); },
-            screenshot: () => _ = ScreenshotAsync(),
-            fold: ToggleFold,
-            select: () => { if (_board is not null) _board.SelectOrSelectAll(); else ActiveController.Tool = InkTool.Select; },
-            line: () => ActiveController.SelectShape(Core.Shapes.ShapeKind.Line),
-            draw: () =>
-            {
-                bool active = ActiveController.Tool == InkTool.Pen && (DocumentActive || _board is not null || !Overlay.ClickThrough);
-                if (!DocumentActive && _board is null && Overlay.ClickThrough) ToggleClickThrough();
-                ActiveController.Tool = InkTool.Pen;
-                if (active) OpenPenPalette(false);
-            },
-            editingEnabled: () => CanvasShortcutsEnabled,
-            overlayEditingEnabled: () => OverlayShortcutsEnabled,
-            presentationEnabled: () => PresentationShortcutsEnabled);
-
-        Overlay.Hotkeys.Register(HotkeyModifiers.None, 0x78 /* F9 */, ToggleBlackScreen);
-        Overlay.Hotkeys.Register(HotkeyModifiers.None, 0x42 /* B */, ToggleBlackScreen, () => PresentationShortcutsEnabled);
-        Overlay.Hotkeys.Register(HotkeyModifiers.None, 0x1B /* Escape */, CloseBlackScreen, () => _blackScreen is not null);
+        ApplyApplicationShortcuts();
+        Services.SettingsApplied += ApplyApplicationShortcuts;
         StartShortcutTracking();
         _pollTimer.Start();
 
@@ -385,14 +374,8 @@ public sealed partial class ShellController : IShellActions, IDisposable
 
         ApplyEdgeGestureSetting();
 
-        if (Services.Settings.Startup.IsAutoUpdate)
-            _ = Updater.CheckAsync(interactive: false);
     }
 
-    /// <summary>
-    /// The default hotkey set. Extracted so it can be replayed after the Win32 hotkey service
-    /// drops a temporary key (the service only supports unregistering everything).
-    /// </summary>
     private void OnBarLayoutChanged()
     {
         _bar?.Reposition(Services.Settings.Appearance.FloatingBarBottomMargin,
@@ -504,15 +487,14 @@ public sealed partial class ShellController : IShellActions, IDisposable
         if (_disposed || _exiting) return Task.CompletedTask;
         _bar?.ClosePanels();
         var notice = _notices.FirstOrDefault(window => window.Title == title && window.Message == message);
-        if (notice is not null) { notice.Activate(); return notice.Completion; }
+        if (notice is not null) { WindowActivation.Show(notice); return notice.Completion; }
         notice = new NoticeWindow(title, message, EffectiveTheme);
         _notices.Add(notice);
         notice.Closed += (_, _) => _notices.Remove(notice);
         var owner = DocumentActive ? _documentWorkspace.Window : (Window)_board ?? _bar;
         if (owner is not null) WindowChrome.CenterOnOwner(notice, owner);
         NotifyWindowOpened(notice);
-        notice.Activate();
-        WindowChrome.EnsureAbove(notice, Overlay.Window.Handle);
+        WindowActivation.Show(notice);
         return notice.Completion;
     }
 
@@ -526,17 +508,17 @@ public sealed partial class ShellController : IShellActions, IDisposable
         // WPF YesOrNoNotificationWindow parity: exact strings, topmost 450x160 window that also
         // works while the floating bar is folded (the old ContentDialog hung on a hidden XamlRoot).
         var owner = (Window)_board ?? _bar;
-        string resumeHint = notice.ResumeIndexDegraded ? "（按旧页码恢复，页序可能已变化）" : "";
+        string resumeHint = notice.ResumeIndexDegraded ? Loc.T("dialogs.shell.ppt.resumeDegraded") : "";
         if (notice.PreviousSlideIndex is > 0
-            && await YesOrNoWindow.AskAsync(owner, $"上次播放到了第 {notice.PreviousSlideIndex} 页，是否立即跳转？{resumeHint}"))
+            && await YesOrNoWindow.AskAsync(owner, Loc.T("dialogs.shell.ppt.resumeMessage", notice.PreviousSlideIndex, resumeHint)))
             _pptSession.GoToSlide(notice.PreviousSlideIndex.Value);
 
         if (notice.OfferRestoreHiddenSlides
-            && await YesOrNoWindow.AskAsync(owner, "检测到此演示文档中包含隐藏的幻灯片，是否取消隐藏？"))
+            && await YesOrNoWindow.AskAsync(owner, Loc.T("dialogs.shell.ppt.hiddenSlides")))
             _pptSession.RestoreHiddenSlides();
 
         if (notice.OfferDisableTimings
-            && await YesOrNoWindow.AskAsync(owner, "检测到此演示文档中自动播放或排练计时已经启用，可能导致幻灯片自动翻页，是否取消？"))
+            && await YesOrNoWindow.AskAsync(owner, Loc.T("dialogs.shell.ppt.timings")))
             _pptSession.DisableSlideTimings();
 
         if (notice.LegacyInkFilesDetected || notice.ResumeIndexDegraded)
@@ -548,21 +530,21 @@ public sealed partial class ShellController : IShellActions, IDisposable
         try
         {
             if (_bar?.Content is not FrameworkElement root || root.XamlRoot is null) return;
-            string summary = notice.InkMappingSummary ?? "课件页序与墨迹存档不一致。";
+            string summary = notice.InkMappingSummary ?? Loc.T("dialogs.shell.inkRecovery.summary");
             string backupHint = string.IsNullOrWhiteSpace(notice.BackupDirectory)
-                ? "选择清空前会先备份整个墨迹目录。"
-                : $"迁移备份：{notice.BackupDirectory}";
+                ? Loc.T("dialogs.shell.inkRecovery.backupHint")
+                : Loc.T("dialogs.shell.inkRecovery.backupPath", notice.BackupDirectory);
             var dialog = new ContentDialog
             {
-                Title = "课件批注与当前页面不一致",
+                Title = Loc.T("dialogs.shell.inkRecovery.title"),
                 Content = new TextBlock
                 {
-                    Text = $"{summary}\n{backupHint}\n\n保留现有批注不会修改任何数据。",
+                    Text = Loc.T("dialogs.shell.inkRecovery.message", summary, backupHint),
                     TextWrapping = TextWrapping.Wrap,
                 },
-                PrimaryButtonText = "保留现有批注",
-                SecondaryButtonText = "备份并导出",
-                CloseButtonText = "稍后处理",
+                PrimaryButtonText = Loc.T("dialogs.shell.inkRecovery.keep"),
+                SecondaryButtonText = Loc.T("dialogs.shell.inkRecovery.backupExport"),
+                CloseButtonText = Loc.T("dialogs.shell.inkRecovery.later"),
                 DefaultButton = ContentDialogButton.Primary,
                 XamlRoot = root.XamlRoot,
             };
@@ -584,21 +566,21 @@ public sealed partial class ShellController : IShellActions, IDisposable
             string backup = SlideInkMigrator.Backup(directory);
             if (string.IsNullOrWhiteSpace(backup))
             {
-                await NotifyAsync("备份失败", "无法备份该课件的墨迹目录，已取消操作，未删除任何数据。");
+                await NotifyAsync(Loc.T("app.notice.backupFailed.title"), Loc.T("app.notice.backupFailed.message"));
                 Core.Diagnostics.FileLog.WriteLogToFile(
                     "PPT ink recovery: backup failed, nothing cleared", Core.Diagnostics.LogType.Error);
                 return;
             }
             Core.Diagnostics.FileLog.WriteLogToFile(
                 $"PPT ink recovery: backup exported to {backup}", Core.Diagnostics.LogType.Info);
-            if (!await AskAsync("清空该课件的批注？",
-                    $"批注已备份到：\n{backup}\n\n仅在确认后清空此课件的批注，其他数据不受影响。", "清空批注"))
+            if (!await AskAsync(Loc.T("dialogs.shell.inkRecovery.clearTitle"),
+                    Loc.T("dialogs.shell.inkRecovery.clearMessage", backup), Loc.T("dialogs.shell.inkRecovery.clear")))
             {
-                await NotifyAsync("已导出备份", $"未清空任何批注。备份位置：{backup}");
+                await NotifyAsync(Loc.T("app.notice.backupExported.title"), Loc.T("app.notice.backupExported.message", backup));
                 return;
             }
             _pptSession.ClearPresentationInk();
-            await NotifyAsync("批注已清空", $"已备份到 {backup}，随后清空了该课件的批注。");
+            await NotifyAsync(Loc.T("app.notice.inkCleared.title"), Loc.T("app.notice.inkCleared.message", backup));
             Core.Diagnostics.FileLog.WriteLogToFile(
                 $"PPT ink recovery: user cleared ink after backup {backup}", Core.Diagnostics.LogType.Info);
         }
@@ -616,7 +598,7 @@ public sealed partial class ShellController : IShellActions, IDisposable
             Title = title,
             Content = new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap },
             PrimaryButtonText = primary,
-            CloseButtonText = "取消",
+            CloseButtonText = Loc.T("dialogs.common.cancel"),
             DefaultButton = ContentDialogButton.Close,
             XamlRoot = root.XamlRoot,
         };
@@ -1026,7 +1008,7 @@ public sealed partial class ShellController : IShellActions, IDisposable
             BindBoardController(_board.CurrentController);
             BindToolbar(_board.CurrentController);
             _board.RestoreFromAnnotation();
-            _board.Activate();
+            WindowActivation.Show(_board);
             // The board is opaque and full-screen; the screen overlay would draw over it.
             Overlay.Hide();
             // WPF slides the floating bar off-edge in board mode; hide it here (handles stay).
@@ -1086,7 +1068,7 @@ public sealed partial class ShellController : IShellActions, IDisposable
         BindBoardController(null);
         BindToolbar(ActiveController);
         Services.Modules.Invoke<IScreenTrackingService>(tracking => tracking.Refresh());
-        if (_documentWorkspace is not null) { _documentWorkspace.Window.Activate(); OnDocumentPageChanged(); }
+        if (_documentWorkspace is not null) { WindowActivation.Show(_documentWorkspace.Window); OnDocumentPageChanged(); }
         else Overlay.Show();
         if (_bar is not null && !_bar.IsFolded)
         {
@@ -1108,8 +1090,7 @@ public sealed partial class ShellController : IShellActions, IDisposable
             ActivateSettingsWindow(_settings); return;
         }
         if (_settingsOpening || _exiting) return;
-        _settingsOpening = true;
-        _dispatcher.TryEnqueue(() =>
+        _settingsOpening = _dispatcher.TryEnqueue(() =>
         {
             try
             {
@@ -1117,12 +1098,17 @@ public sealed partial class ShellController : IShellActions, IDisposable
                 _bar?.ClosePanels();
                 _palette?.DismissIfUnpinned();
                 _shapePicker?.DismissIfUnpinned();
-                var window = new SettingsWindow(Services, Updater, this, RosterDirectory);
+                var initialCategory = _requestedSettingsCategory;
+                var window = new SettingsWindow(Services, Updater, this, RosterDirectory, initialCategory);
                 _settings = window;
-                ShowRequestedSettingsPage(window);
+                if (_requestedSettingsCategory == initialCategory)
+                {
+                    if (SettingsCategoryCatalog.Resolve(initialCategory) == "lottery") window.RevealRosterEditor();
+                    _requestedSettingsCategory = null;
+                }
+                else ShowRequestedSettingsPage(window);
                 NotifyWindowOpened(window);
                 window.SettingsChanged += OnSettingsChanged;
-                window.Activated += (_, _) => UpdateDrawingWindowOrder();
                 window.Closed += (_, _) =>
                 {
                     window.SettingsChanged -= OnSettingsChanged;
@@ -1140,12 +1126,7 @@ public sealed partial class ShellController : IShellActions, IDisposable
     private void ActivateSettingsWindow(SettingsWindow window)
     {
         _bar?.ClosePanels();
-        if (window.AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter
-            { State: Microsoft.UI.Windowing.OverlappedPresenterState.Minimized } presenter) presenter.Restore();
-        window.Activate();
-        // Settings is opened by an explicit user action from nonactivating tool chrome.
-        // Request native foreground focus as well as XAML activation, then reorder ink.
-        NativeMethods.SetForegroundWindow(WindowChrome.GetHwnd(window));
+        WindowActivation.Show(window);
         UpdateDrawingWindowOrder();
     }
 
@@ -1153,18 +1134,18 @@ public sealed partial class ShellController : IShellActions, IDisposable
     {
         if (_requestedSettingsCategory is null) return;
         window.SelectCategory(_requestedSettingsCategory);
-        if (_requestedSettingsCategory == "抽奖与点名") window.RevealRosterEditor();
+        if (SettingsCategoryCatalog.Resolve(_requestedSettingsCategory) == "lottery") window.RevealRosterEditor();
         _requestedSettingsCategory = null;
     }
 
     private void UpdateDrawingWindowOrder()
     {
-        if (_disposed) return;
-        var settings = _settings is null ? IntPtr.Zero : WindowChrome.GetHwnd(_settings);
+        if (_disposed || _exiting) return;
         var foreground = NativeMethods.GetForegroundWindow();
+        _interactiveToolWindows.TryGetValue(foreground, out var tool);
         var main = IntPtr.Zero;
         var side = IntPtr.Zero;
-        if (foreground != IntPtr.Zero && (foreground == settings || _normalCanvasToolWindows.Contains(foreground)))
+        if (tool is not null && !NativeMethods.HasExStyle(foreground, NativeMethods.WS_EX_TOPMOST))
         {
             if (_board is not null)
             {
@@ -1182,14 +1163,65 @@ public sealed partial class ShellController : IShellActions, IDisposable
         }
         Lower(main);
         Lower(side);
+        KeepAboveDrawingSurfaces(tool);
+        KeepAboveDrawingSurfaces(_assistantWindow);
+        KeepAboveDrawingSurfaces(_assistantEdgeHandle);
 
         void Lower(IntPtr surface)
         {
-            if (surface == IntPtr.Zero) return;
-            _loweredDrawingSurfaces.TryAdd(surface, NativeMethods.HasExStyle(surface, NativeMethods.WS_EX_TOPMOST));
+            if (surface == IntPtr.Zero || !NativeMethods.IsWindowVisible(surface) || !WindowChrome.IsAbove(surface, foreground)) return;
+            bool wasTopmost = NativeMethods.HasExStyle(surface, NativeMethods.WS_EX_TOPMOST);
             // Keep the drawing surface visible and place it behind the active editor without taking focus.
-            NativeMethods.SetWindowPos(surface, foreground, 0, 0, 0, 0, flags);
+            if (NativeMethods.SetWindowPos(surface, foreground, 0, 0, 0, 0, flags))
+                _loweredDrawingSurfaces.TryAdd(surface, wasTopmost);
         }
+    }
+
+    private void KeepAboveDrawingSurfaces(Window window)
+    {
+        if (window?.AppWindow.IsVisible != true) return;
+        var handle = WindowChrome.GetHwnd(window);
+        if (!NativeMethods.HasExStyle(handle, NativeMethods.WS_EX_TOPMOST)) return;
+        if (window.AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter
+            { State: Microsoft.UI.Windowing.OverlappedPresenterState.Minimized }) return;
+        if (_board is not null) WindowChrome.PlaceImmediatelyAbove(window, WindowChrome.GetHwnd(_board));
+        if (_sideBoard is not null) WindowChrome.PlaceImmediatelyAbove(window, WindowChrome.GetHwnd(_sideBoard));
+        WindowChrome.PlaceImmediatelyAbove(window, Overlay.Window.Handle);
+    }
+
+    private void TrackInteractiveToolWindow(Window window)
+    {
+        var handle = WindowChrome.GetHwnd(window);
+        if (!_interactiveToolWindows.TryAdd(handle, window)) return;
+        TrackDrawingWindowOrder(window);
+        window.Closed += (_, _) =>
+        {
+            _interactiveToolWindows.Remove(handle);
+            QueueDrawingWindowOrder();
+        };
+    }
+
+    private void TrackDrawingWindowOrder(Window window)
+    {
+        var appWindow = window.AppWindow;
+        appWindow.Changed += OnWindowChanged;
+        window.Activated += (_, _) => QueueDrawingWindowOrder();
+        window.Closed += (_, _) => appWindow.Changed -= OnWindowChanged;
+
+        void OnWindowChanged(Microsoft.UI.Windowing.AppWindow sender, Microsoft.UI.Windowing.AppWindowChangedEventArgs args)
+        {
+            if (args.DidZOrderChange || args.DidPresenterChange || args.DidVisibilityChange) QueueDrawingWindowOrder();
+        }
+    }
+
+    private void QueueDrawingWindowOrder()
+    {
+        if (_disposed || _exiting || _drawingWindowOrderQueued) return;
+        _drawingWindowOrderQueued = _dispatcher.TryEnqueue(() =>
+        {
+            _drawingWindowOrderQueued = false;
+            UpdateDrawingWindowOrder();
+        });
     }
 
     private void OpenRosterSettings(LotteryWindow source)
@@ -1201,7 +1233,7 @@ public sealed partial class ShellController : IShellActions, IDisposable
             source.Closed += (_, _) => { if (ReferenceEquals(_settingsRosterSource, source)) _settingsRosterSource = null; };
         }
         source.AppWindow.Hide();
-        OpenSettingsPage("抽奖与点名");
+        OpenSettingsPage(Loc.T("settings.nav.lottery"));
     }
 
     private void OnSettingsChanged()
@@ -1242,7 +1274,7 @@ public sealed partial class ShellController : IShellActions, IDisposable
 
     public void OpenTimer()
     {
-        if (_countdown is not null) { _countdown.Activate(); return; }
+        if (_countdown is not null) { WindowActivation.Show(_countdown); return; }
         var window = new CountdownWindow(EffectiveTheme, Services.Settings.Classroom.CountdownMinutes);
         NotifyWindowOpened(window);
         _countdown = window;
@@ -1251,12 +1283,12 @@ public sealed partial class ShellController : IShellActions, IDisposable
         {
             if (ReferenceEquals(_countdown, window)) _countdown = null;
         };
-        window.Activate();
+        WindowActivation.Show(window);
     }
 
     public void OpenLottery()
     {
-        if (_lottery is not null) { _lottery.Activate(); return; }
+        if (_lottery is not null) { WindowActivation.Show(_lottery); return; }
         _lottery = new LotteryWindow(Services.Lottery, autoClose: false, EffectiveTheme, RosterDirectory, OpenRosterSettings);
         _lottery.OptionsChanged += () =>
         {
@@ -1269,8 +1301,7 @@ public sealed partial class ShellController : IShellActions, IDisposable
         NotifyWindowOpened(_lottery);
         WindowChrome.ApplyTheme(_lottery, EffectiveTheme);
         _lottery.Closed += (_, _) => _lottery = null;
-        _lottery.Activate();
-        WindowChrome.EnsureAbove(_lottery);
+        WindowActivation.Show(_lottery);
     }
 
     /// <summary>WPF 单次抽选: quick-pick lottery that auto-rolls and auto-closes after results.</summary>
@@ -1279,8 +1310,7 @@ public sealed partial class ShellController : IShellActions, IDisposable
         var quick = new LotteryWindow(Services.Lottery, autoClose: true, EffectiveTheme, RosterDirectory, OpenRosterSettings);
         NotifyWindowOpened(quick);
         WindowChrome.ApplyTheme(quick, EffectiveTheme);
-        quick.Activate();
-        WindowChrome.EnsureAbove(quick);
+        WindowActivation.Show(quick);
     }
 
     public void OpenSpotlight()
@@ -1348,14 +1378,14 @@ public sealed partial class ShellController : IShellActions, IDisposable
         }
         else
         {
-            await NotifyAsync("聚焦贴图", "请先打开聚光灯或放大镜，调整好聚焦区域后再贴图。");
+            await NotifyAsync(Loc.T("app.notice.focusPaste.title"), Loc.T("app.notice.focusPaste.openFirst"));
             return;
         }
 
         if (rect.Width <= 0 || rect.Height <= 0)
         {
             RestoreFocusWindow(fromSpotlight);
-            await NotifyAsync("聚焦贴图", "聚焦区域尚未确定，请先拖动聚光灯或移动放大镜取景。");
+            await NotifyAsync(Loc.T("app.notice.focusPaste.title"), Loc.T("app.notice.focusPaste.noRegion"));
             return;
         }
 
@@ -1372,11 +1402,11 @@ public sealed partial class ShellController : IShellActions, IDisposable
             byte[] png = await AssistantCapture.CapturePngAsync(rect.X, rect.Y, rect.Width, rect.Height);
             if (png.Length == 0)
             {
-                await NotifyAsync("聚焦贴图", "截图失败，请重试。");
+                await NotifyAsync(Loc.T("app.notice.focusPaste.title"), Loc.T("app.notice.focusPaste.captureFailed"));
                 return;
             }
 
-            await PasteImageCardAsync("聚焦区域", png, 320, 220, "聚光灯/放大镜截图");
+            await PasteImageCardAsync(Loc.T("app.shell.focusRegion"), png, 320, 220, Loc.T("app.shell.focusCaptureMetadata"));
         }
         catch (Exception ex)
         {
@@ -1399,7 +1429,7 @@ public sealed partial class ShellController : IShellActions, IDisposable
     {
         if (rect.Width <= 0 || rect.Height <= 0)
         {
-            _ = NotifyAsync("聚焦区域", "当前聚焦区无效，请先拖动聚光灯。");
+            _ = NotifyAsync(Loc.T("app.notice.focusRegion.title"), Loc.T("app.notice.focusRegion.invalid"));
             return;
         }
 
@@ -1419,19 +1449,19 @@ public sealed partial class ShellController : IShellActions, IDisposable
 
         if (saved is null)
         {
-            _ = NotifyAsync("聚焦区域", "保存失败（最多保存 " + FocusRegionStore.MaximumRegions + " 个区域）。");
+            _ = NotifyAsync(Loc.T("app.notice.focusRegion.title"), Loc.T("app.notice.focusRegion.limit", FocusRegionStore.MaximumRegions));
             return;
         }
 
         PersistFocusRegions();
-        _ = NotifyAsync("聚焦区域", "已保存「" + saved.Name + "」，共 " + _focusRegions.Count + " 个。");
+        _ = NotifyAsync(Loc.T("app.notice.focusRegion.title"), Loc.T("app.notice.focusRegion.saved", saved.Name, _focusRegions.Count));
     }
 
     private void OnCycleFocusRegion(int delta)
     {
         if (_focusRegions.Count == 0)
         {
-            _ = NotifyAsync("聚焦区域", "还没有保存的聚焦区域；点「保存区」先保存当前区域。");
+            _ = NotifyAsync(Loc.T("app.notice.focusRegion.title"), Loc.T("app.notice.focusRegion.none"));
             return;
         }
 
@@ -1445,7 +1475,7 @@ public sealed partial class ShellController : IShellActions, IDisposable
         if (next is null) return;
 
         _spotlight?.SetRegion(new ScreenRect(next.X, next.Y, next.Width, next.Height));
-        _ = NotifyAsync("聚焦区域", "切换到「" + next.Name + "」（" + next.Order + "/" + _focusRegions.Count + "）。");
+        _ = NotifyAsync(Loc.T("app.notice.focusRegion.title"), Loc.T("app.notice.focusRegion.switched", next.Name, next.Order, _focusRegions.Count));
     }
 
     private void PersistFocusRegions()
@@ -1461,12 +1491,12 @@ public sealed partial class ShellController : IShellActions, IDisposable
     {
         string source = "";
         if (_pptSession.Snapshot?.Presentation is not null)
-            source = "课件第 " + (_pptSession.Snapshot?.Slide?.Index ?? 0) + " 页";
+            source = Loc.T("app.shell.coursewarePage", _pptSession.Snapshot?.Slide?.Index ?? 0);
         else if (_board is not null)
-            source = "画板第 " + (Services.Board.CurrentIndex + 1) + " 页";
+            source = Loc.T("app.shell.boardPage", Services.Board.CurrentIndex + 1);
 
         if (!string.IsNullOrEmpty(source))
-            metadataText = (metadataText ?? "") + "\n来源：" + source;
+            metadataText = (metadataText ?? "") + "\n" + Loc.T("app.shell.source", source);
 
         var work = ScreenService.WorkArea;
         double dpi = CurrentDpi() > 0 ? CurrentDpi() : 1.0;
@@ -1507,7 +1537,7 @@ public sealed partial class ShellController : IShellActions, IDisposable
         if (DocumentActive)
         {
             if (_documentWorkspace is IInfiniteBoardWorkspace infiniteBoard) await infiniteBoard.InsertImageAsync();
-            else await NotifyAsync("PDF 批注", "PDF 文档中可使用笔、荧光笔和形状批注。图片可插入画板页。");
+            else await NotifyAsync(Loc.T("app.notice.pdfAnnotation.title"), Loc.T("app.notice.pdfAnnotation.noImage"));
             return;
         }
         if (_imagePicking) return;
@@ -1531,7 +1561,7 @@ public sealed partial class ShellController : IShellActions, IDisposable
             }
         }
         catch (OperationCanceledException) { }
-        catch (Exception ex) { if (!_exiting && !_disposed) await NotifyAsync("插入图片", $"图片插入失败：{ex.Message}"); }
+        catch (Exception ex) { if (!_exiting && !_disposed) await NotifyAsync(Loc.T("app.notice.insertImage.title"), Loc.T("app.notice.insertImage.failed", ex.Message)); }
         finally
         {
             _imagePicking = false;
@@ -1559,7 +1589,7 @@ public sealed partial class ShellController : IShellActions, IDisposable
         {
             if (!Services.Board.InsertPageAfterCurrent())
             {
-                _ = NotifyAsync("衍至画板", "已达到画板页数上限。");
+                _ = NotifyAsync(Loc.T("app.notice.cloneToBoard.title"), Loc.T("app.notice.cloneToBoard.pageLimit"));
                 return;
             }
         }
@@ -1586,8 +1616,8 @@ public sealed partial class ShellController : IShellActions, IDisposable
         if (strokes.Count == 0 && images.Count == 0 || bounds.IsEmpty) return;
         try
         {
-            var picker = new Windows.Storage.Pickers.FileSavePicker { SuggestedFileName = $"选中墨迹 {DateTime.Now:yyyy-MM-dd HH-mm-ss}" };
-            picker.FileTypeChoices.Add("PNG 图片", new List<string> { ".png" });
+            var picker = new Windows.Storage.Pickers.FileSavePicker { SuggestedFileName = Loc.T("app.shell.exportSelectionName", DateTime.Now.ToString("yyyy-MM-dd HH-mm-ss")) };
+            picker.FileTypeChoices.Add(Loc.T("app.shell.pngImage"), new List<string> { ".png" });
             WinRT.Interop.InitializeWithWindow.Initialize(picker, WindowChrome.GetHwnd((Window)_selectionToolbar ?? _bar));
             var file = await picker.PickSaveFileAsync();
             if (file is null) return;
@@ -1611,7 +1641,7 @@ public sealed partial class ShellController : IShellActions, IDisposable
         catch (Exception ex)
         {
             Core.Diagnostics.FileLog.WriteLogToFile($"export selection: {ex}", Core.Diagnostics.LogType.Error);
-            await NotifyAsync("存为图片", $"存为图片失败：{ex.Message}");
+            await NotifyAsync(Loc.T("app.notice.saveImage.title"), Loc.T("app.notice.saveImage.failed", ex.Message));
         }
     }
 
@@ -1624,7 +1654,8 @@ public sealed partial class ShellController : IShellActions, IDisposable
             var owner = (Window)_board ?? _bar;
             bool entireBoard = _board is not null;
             var page = target.Current;
-            string name = Core.Settings.ArchivePolicy.FileName(Services.Settings.Archive, DateTimeOffset.Now, entireBoard ? target.PageCount : 1, entireBoard ? "整板" : "批注");
+            string name = Core.Settings.ArchivePolicy.FileName(Services.Settings.Archive, DateTimeOffset.Now, entireBoard ? target.PageCount : 1,
+                entireBoard ? Loc.T("settings.archive.reason.entireBoard") : Loc.T("settings.archive.reason.annotation"));
             string path = await Services.PickInkSavePathAsync(owner, name);
             if (path is null || _disposed || DocumentActive || owner != ((Window)_board ?? _bar) || page != target.Current) return;
             await Services.SaveInkAsync(target, path, entireBoard);
@@ -1632,7 +1663,7 @@ public sealed partial class ShellController : IShellActions, IDisposable
         catch (Exception ex)
         {
             Core.Diagnostics.FileLog.WriteLogToFile($"save strokes: {ex}", Core.Diagnostics.LogType.Error);
-            if (!_disposed) await NotifyAsync("存档保存失败", ex.GetBaseException().Message);
+            if (!_disposed) await NotifyAsync(Loc.T("app.notice.archiveFailed.title"), ex.GetBaseException().Message);
         }
     }
 
@@ -1661,7 +1692,7 @@ public sealed partial class ShellController : IShellActions, IDisposable
             if (_disposed || owner != ((Window)_board ?? _bar) || page != store.Current) return;
             if (entireBoard ? store.HasContent : store.Current.Document.Count > 0 || store.CurrentImages.Count > 0 || store.CurrentMedia.Count > 0)
             {
-                if (!await YesOrNoWindow.AskAsync(owner, "打开将替换当前墨迹、图片和视频，是否继续？")) return;
+                if (!await YesOrNoWindow.AskAsync(owner, Loc.T("dialogs.shell.openReplaces"))) return;
             }
             if (_disposed || owner != ((Window)_board ?? _bar) || page != store.Current) return;
             apply();
@@ -1670,7 +1701,7 @@ public sealed partial class ShellController : IShellActions, IDisposable
         catch (Exception ex)
         {
             Core.Diagnostics.FileLog.WriteLogToFile($"open strokes: {ex}", Core.Diagnostics.LogType.Error);
-            if (!_disposed) await NotifyAsync("文件打开失败", ex.GetBaseException().Message);
+            if (!_disposed) await NotifyAsync(Loc.T("app.notice.fileOpenFailed.title"), ex.GetBaseException().Message);
         }
     }
 
@@ -1696,7 +1727,7 @@ public sealed partial class ShellController : IShellActions, IDisposable
         WindowChrome.EnsureAbove(_replay);
     }
 
-    public void OpenGuide() => OpenSettingsPage("操作指南");
+    public void OpenGuide() => OpenSettingsPage(Loc.T("settings.about.guide.title"));
 
     public void OpenPenPalette(bool highlighter)
     {
@@ -1800,7 +1831,7 @@ public sealed partial class ShellController : IShellActions, IDisposable
 
     public async Task EditCustomColorAsync(FrameworkElement anchor, InkColor color, Action<InkColor> changed)
     {
-        if (_colorEditor is not null) { _colorEditor.Activate(); return; }
+        if (_colorEditor is not null) { WindowActivation.Show(_colorEditor); return; }
         var candidates = OpenWindows.Concat(_board?.ToolPanels.Cast<Window>() ?? Enumerable.Empty<Window>());
         var owner = candidates.FirstOrDefault(window => window.Content is FrameworkElement root && ReferenceEquals(root.XamlRoot, anchor.XamlRoot));
         if (owner is null) return;
@@ -1809,8 +1840,7 @@ public sealed partial class ShellController : IShellActions, IDisposable
         try
         {
             NotifyWindowOpened(window);
-            window.Activate();
-            WindowChrome.EnsureAbove(window);
+            WindowActivation.Show(window);
             await window.Completion;
         }
         finally { if (ReferenceEquals(_colorEditor, window)) _colorEditor = null; }
@@ -1910,7 +1940,7 @@ public sealed partial class ShellController : IShellActions, IDisposable
     private bool ClearCanvas(bool inkOnly)
     {
         var controller = ActiveController;
-        if (Services.Settings.Archive.ScreenCapture.SaveOnClear) _ = SaveScreenArchiveAsync("清屏前存档");
+        if (Services.Settings.Archive.ScreenCapture.SaveOnClear) _ = SaveScreenArchiveAsync(Loc.T("app.archiveReason.clearBefore"));
         var automation = Services.Settings.Automation;
         if (automation.IsAutoSaveStrokesAtClear && controller.Document.Count > automation.MinimumAutomationStrokeNumber)
         {
@@ -1977,7 +2007,7 @@ public sealed partial class ShellController : IShellActions, IDisposable
 
     private void SaveBeforeMouseMode()
     {
-        if (Services.Settings.Archive.ScreenCapture.SaveOnMouseMode) _ = SaveScreenArchiveAsync("切换鼠标模式");
+        if (Services.Settings.Archive.ScreenCapture.SaveOnMouseMode) _ = SaveScreenArchiveAsync(Loc.T("app.archiveReason.mouseMode"));
         var strokes = ActiveController.Document.Strokes;
         if (strokes.Count <= Services.Settings.Automation.MinimumAutomationStrokeNumber) return;
         if (_lastSlideShowState) _pptSession.RequestScreenshot();
@@ -2014,7 +2044,7 @@ public sealed partial class ShellController : IShellActions, IDisposable
             _pptCaptureGeneration = generation;
 
             if (_board is not null) ToggleBoard();
-            if (_lastSlideShowState) _ = SaveScreenArchiveAsync("PPT 翻页前存档");
+            if (_lastSlideShowState) _ = SaveScreenArchiveAsync(Loc.T("app.archiveReason.pptPage"));
             bool moved = NavigateThroughSources(next);
             QueuePresentationRefresh();
 
@@ -2110,23 +2140,6 @@ public sealed partial class ShellController : IShellActions, IDisposable
             Core.Diagnostics.LogType.Info);
     }
 
-    private void HandlePresentationKey(int virtualKey)
-    {
-        if (!_lastSlideShowState) return;
-        switch (PresentationKeyMap.Map(virtualKey))
-        {
-            case PresentationKeyAction.Next:
-                PptNext();
-                break;
-            case PresentationKeyAction.Previous:
-                PptPrevious();
-                break;
-            case PresentationKeyAction.ToggleBlackScreen:
-                ToggleBlackScreen();
-                break;
-        }
-    }
-
     public void ToggleBlackScreen()
     {
         if (_blackScreen is not null)
@@ -2144,7 +2157,7 @@ public sealed partial class ShellController : IShellActions, IDisposable
         // The window can show without owning focus, so cover that case with a global Esc that
         // only exists while the black screen is up. The window also handles Esc itself.
         RefreshShortcutRegistration();
-        Core.Diagnostics.FileLog.WriteLogToFile("黑屏已开启（F9/B 或点击/Esc 恢复）", Core.Diagnostics.LogType.Info);
+        Core.Diagnostics.FileLog.WriteLogToFile("黑屏已开启", Core.Diagnostics.LogType.Info);
     }
 
     private void CloseBlackScreen()
@@ -2196,7 +2209,7 @@ public sealed partial class ShellController : IShellActions, IDisposable
     {
         if (oneBasedIndex <= 0) return;
         if (_pptSession.GoToSlide(oneBasedIndex)) return;
-        _ = NotifyAsync("无法跳页", "当前放映源不支持直接跳页，请用上一页/下一页；PowerPoint 放映时可正常跳转。");
+        _ = NotifyAsync(Loc.T("app.notice.cannotNavigate.title"), Loc.T("app.notice.cannotNavigate.message"));
     }
 
     private SlideNavigatorWindow CreateSlideNavigator()
@@ -2427,31 +2440,32 @@ public sealed partial class ShellController : IShellActions, IDisposable
         try
         {
             if (Services.Settings.Advanced.IsSecondConfimeWhenShutdownApp && !_installingUpdate
-                && !await ConfirmAsync(restart ? "重启 Ink Canvas" : "退出 Ink Canvas", restart ? "确认保存设置并重启 Ink Canvas？" : "确认关闭 Ink Canvas？")) return;
+                && !await ConfirmAsync(restart ? Loc.T("dialogs.shell.exit.restartTitle") : Loc.T("dialogs.shell.exit.exitTitle"),
+                    restart ? Loc.T("dialogs.shell.exit.restartMessage") : Loc.T("dialogs.shell.exit.exitMessage"))) return;
             if (Services.Settings.Archive.ScreenCapture.SaveOnExit)
             {
-                await SaveScreenArchiveAsync(restart ? "重启前屏幕存档" : "退出前屏幕存档");
+                await SaveScreenArchiveAsync(restart ? Loc.T("app.archiveReason.restartScreen") : Loc.T("app.archiveReason.exitScreen"));
                 await WaitForScreenArchivesAsync();
                 if (Services.ScreenArchives.LastError is { } captureError && Services.ScreenArchives.IsEnabled(_lastSlideShowState)
                     && Services.OverlayInk.Document.Count > 0 && _board is null)
-                { await NotifyAsync("截图白板存档失败", captureError); return; }
+                { await NotifyAsync(Loc.T("app.notice.screenArchiveFailed.title"), captureError); return; }
             }
             if (_documentWorkspace is not null && !await _documentWorkspace.CloseAsync()) return;
             if (!await SaveResumeAsync(force: true))
             {
-                await NotifyAsync("续接进度保存失败", "请检查用户数据目录的可用空间和写入权限后重试。");
+                await NotifyAsync(Loc.T("app.notice.resumeSaveFailed.title"), Loc.T("app.notice.resumeSaveFailed.message"));
                 return;
             }
             if (Services.Settings.Archive.SaveOnExit)
             {
                 try
                 {
-                    if (_board is not null) await _board.SaveArchiveBeforeCloseAsync(restart ? "重启程序" : "退出程序");
-                    else await Services.Archives.SaveAutomaticAsync(restart ? "重启程序" : "退出程序");
+                    if (_board is not null) await _board.SaveArchiveBeforeCloseAsync(restart ? Loc.T("app.archiveReason.restartApp") : Loc.T("app.archiveReason.exitApp"));
+                    else await Services.Archives.SaveAutomaticAsync(restart ? Loc.T("app.archiveReason.restartApp") : Loc.T("app.archiveReason.exitApp"));
                 }
                 catch (Exception ex)
                 {
-                    await NotifyAsync("白板存档失败", "白板内容已保留，请检查保存设置后再退出。\n" + ex.GetBaseException().Message);
+                    await NotifyAsync(Loc.T("app.notice.archiveOnExitFailed.title"), Loc.T("app.notice.archiveOnExitFailed.message", ex.GetBaseException().Message));
                     return;
                 }
             }
@@ -2468,7 +2482,7 @@ public sealed partial class ShellController : IShellActions, IDisposable
         catch (Exception ex)
         {
             Core.Diagnostics.FileLog.WriteLogToFile("退出 Ink Canvas：" + ex, Core.Diagnostics.LogType.Error);
-            if (!_exiting) await NotifyAsync(restart ? "重启失败" : "退出失败", ex.GetBaseException().Message);
+            if (!_exiting) await NotifyAsync(restart ? Loc.T("app.notice.restartFailed.title") : Loc.T("app.notice.exitFailed.title"), ex.GetBaseException().Message);
         }
         finally { _exitPromptOpen = false; }
     }
@@ -2544,6 +2558,7 @@ public sealed partial class ShellController : IShellActions, IDisposable
         Services.Plugins.Changed -= OnExtensionCommandsChanged;
         Services.Modules.Changed -= OnExtensionCommandsChanged;
         Services.SettingsApplied -= ApplyDocumentSettings;
+        Services.SettingsApplied -= ApplyApplicationShortcuts;
         Services.SettingsApplied -= RefreshIconFonts;
         Services.SettingsApplied -= ApplyArchivePaths;
         Services.SettingsApplied -= ApplyDisplaySettings;

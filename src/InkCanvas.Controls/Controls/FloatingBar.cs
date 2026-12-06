@@ -1,5 +1,6 @@
 ﻿using InkCanvas.Controls.Animation;
 using InkCanvas.Controls.Theming;
+using InkCanvas.Core.Localization;
 using InkCanvas.Core.Settings;
 using InkCanvas.Core.Shapes;
 using InkCanvas.Ink;
@@ -103,6 +104,9 @@ public sealed class FloatingBar : UserControl
     private StackPanel _moreRows = new() { Orientation = Orientation.Vertical, Spacing = 0 };
     private ScrollViewer _moreScroll = CreateMoreScroll();
     private InsertFlyout _insertFlyout;
+    private Func<FrameworkElement, Microsoft.UI.Xaml.Controls.Primitives.FlyoutBase> _createDocumentOptions;
+    private TouchIconButton _documentOptionsButton;
+    private Microsoft.UI.Xaml.Controls.Primitives.FlyoutBase _documentOptions;
     private readonly StackPanel _gestureRows = new() { Orientation = Orientation.Vertical, Spacing = GestureRowSpacing };
     private readonly Border _mainHost, _dragHandle, _gestureBorder, _pptExitBorder;
     private readonly FontIcon _dragIcon;
@@ -150,8 +154,8 @@ public sealed class FloatingBar : UserControl
             VerticalAlignment = VerticalAlignment.Center,
         };
         _dragHandle = MakePart(new Grid { Children = { _dragIcon } }, PartH, PartH);
-        ToolTipService.SetToolTip(_dragHandle, "拖动移动工具栏；点击收起/展开主工具栏");
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_dragHandle, "拖动移动工具栏");
+        ToolTipService.SetToolTip(_dragHandle, Loc.T("floatingBar.dragHandle.tooltip"));
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_dragHandle, Loc.T("floatingBar.dragHandle.name"));
 
         _mainHost = MakePart(_primary, double.NaN, PartH);
         _mainHost.Margin = new Thickness(PartGap, 0, 0, 0);
@@ -166,7 +170,7 @@ public sealed class FloatingBar : UserControl
         // so the initial state must be collapsed here or the plate leaks into normal mode.
         _pptExitBorder.Visibility = Visibility.Collapsed;
         _pptExitBorder.CornerRadius = new CornerRadius(4 * S);
-        ToolTipService.SetToolTip(_pptExitBorder, "退出放映");
+        ToolTipService.SetToolTip(_pptExitBorder, Loc.T("floatingBar.pptExit.tooltip"));
 
         _barRow.Children.Add(_dragHandle);
         _barRow.Children.Add(_mainHost);
@@ -249,7 +253,16 @@ public sealed class FloatingBar : UserControl
     public bool ShouldAutoDismissPanel(BarPanelKind kind) => kind == BarPanelKind.More || Cfg.Appearance.AutoDismissAnnotationToolPanels;
 
     /// <summary>The 更多设置 rows, hosted by <see cref="BarPanelKind.More"/> popup window.</summary>
-    public UIElement CreateMorePanelContent() => _moreScroll;
+    public UIElement CreateMorePanelContent()
+    {
+        if (_moreRows.Children.Count == 0)
+        {
+            BuildMorePanel();
+            ApplyThemeBrushes();
+            ApplyMorePanelSettings();
+        }
+        return _moreScroll;
+    }
 
     public void ReleaseMorePanelContent(UIElement content)
     {
@@ -258,9 +271,8 @@ public sealed class FloatingBar : UserControl
         _moreRows = new StackPanel { Orientation = Orientation.Vertical, Spacing = 0 };
         _moreScroll = CreateMoreScroll();
         _moreScroll.Content = _moreRows;
-        BuildMorePanel();
-        ApplyThemeBrushes();
-        RefreshSettingsVisuals();
+        _exitButton = null;
+        _badgeBorders.Clear();
     }
 
     private static ScrollViewer CreateMoreScroll() => new() { MaxHeight = 520,
@@ -310,12 +322,13 @@ public sealed class FloatingBar : UserControl
     {
         if (folded) ClosePanels();
         if (_foldButton is null) return;
-        ToolTipService.SetToolTip(_foldButton, folded ? "展开工具栏" : "收纳工具栏到屏幕侧边");
+        UpdateShortcutTooltip(_foldButton, folded ? Loc.T("floatingBar.fold.expandTooltip") : Loc.T("floatingBar.fold.collapseTooltip"), ShortcutAction.Fold);
         LayoutChanged?.Invoke();
     }
 
     private void ClosePanels()
     {
+        _documentOptions?.Hide();
         _insertFlyout?.Hide();
         _insertFlyout = null;
         _moreOpen = false;
@@ -326,6 +339,41 @@ public sealed class FloatingBar : UserControl
         PanelRequested?.Invoke(BarPanelKind.Eraser, false);
         PanelRequested?.Invoke(BarPanelKind.More, false);
         PanelRequested?.Invoke(BarPanelKind.Gesture, false);
+    }
+
+    public void SetDocumentOptions(string label,
+        Func<FrameworkElement, Microsoft.UI.Xaml.Controls.Primitives.FlyoutBase> createOptions)
+    {
+        if (_createDocumentOptions == createOptions) return;
+        _documentOptions?.Hide();
+        _documentOptions = null;
+        if (_documentOptionsButton is not null)
+        {
+            _primary.Children.Remove(_documentOptionsButton);
+            _captioned.Remove(_documentOptionsButton);
+            _documentOptionsButton = null;
+        }
+        _createDocumentOptions = createOptions;
+        if (createOptions is not null)
+        {
+            string name = Loc.T("floatingBar.documentOptions.nameFormat", label);
+            var button = AddPrimary(Glyphs.Camera, label, name, ShowDocumentOptions);
+            _documentOptionsButton = button;
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, name);
+            _primary.Children.Remove(button);
+            _primary.Children.Insert(_primary.Children.IndexOf(_toolsButton), button);
+            ApplyThemeBrushes();
+        }
+        RefreshSettingsVisuals();
+    }
+
+    private void ShowDocumentOptions()
+    {
+        var anchor = _documentOptionsButton;
+        if (anchor is null) return;
+        ClosePanels();
+        _documentOptions = _createDocumentOptions(anchor);
+        _documentOptions.ShowAt(anchor);
     }
 
     /// <summary>Diagnostics: how many buttons the primary row actually holds.</summary>
@@ -449,28 +497,28 @@ public sealed class FloatingBar : UserControl
         _gestureLabels.Clear();
 
         // ---- primary row, WPF StackPanelFloatingBar order ----
-        _cursorButton = AddPrimary(Glyphs.Cursor, "鼠标", "鼠标模式（点击穿透到下方程序）— 快捷键 Alt+Q", () =>
+        _cursorButton = AddPrimary(Glyphs.Cursor, Loc.T("floatingBar.mouse.label"), Loc.T("floatingBar.mouse.tooltip"), () =>
         {
             if (!ClickThroughActive) Shell?.ToggleClickThrough();
             RefreshSelection();
         });
         _cursorButton.Margin = new Thickness(-PartGap, 0, -PartGap, 0);
 
-        _penButton = AddPrimary(Glyphs.PenWpf, "批注", "批注（选中后再次点击打开选项）— 快捷键 Alt+D", () =>
+        _penButton = AddPrimary(Glyphs.PenWpf, Loc.T("floatingBar.pen.label"), Loc.T("floatingBar.pen.tooltip"), () =>
         {
             bool active = !ClickThroughActive && Controller?.Tool == InkTool.Pen;
             SetTool(InkTool.Pen);
             if (active) Shell?.OpenPenPalette(false);
         });
         // The port splits WPF's unified 墨迹选项 palette, so the highlighter gets its own entry.
-        _highlighterButton = AddPrimary(Glyphs.HighlightWpf, "荧光笔", "荧光笔（选中后再次点击打开选项）", () =>
+        _highlighterButton = AddPrimary(Glyphs.HighlightWpf, Loc.T("floatingBar.highlighter.label"), Loc.T("floatingBar.highlighter.tooltip"), () =>
         {
             bool active = !ClickThroughActive && Controller?.Tool == InkTool.Highlighter;
             SetTool(InkTool.Highlighter);
             if (active) Shell?.OpenPenPalette(true);
         });
         _highlighterButton.IconFont = IconFontStyle.Family;
-        _clearButton = AddPrimary(_primary, Glyphs.Delete, "清空", "单击清屏，长按仅清除手写墨迹 · Ctrl+E", () =>
+        _clearButton = AddPrimary(_primary, Glyphs.Delete, Loc.T("floatingBar.clear.label"), Loc.T("floatingBar.clear.tooltip"), () =>
         {
             if (Shell?.ClearCanvas() != true) Controller?.Clear();
         }, () =>
@@ -478,10 +526,10 @@ public sealed class FloatingBar : UserControl
             if (Shell?.ClearHandwriting() != true) Controller?.ClearHandwriting();
         });
 
-        _aiButton = AddPrimary(Glyphs.Ai, "AI 助手", "打开通用 AI 助手", () => Shell?.OpenAiAssistant());
+        _aiButton = AddPrimary(Glyphs.Ai, Loc.T("floatingBar.ai.label"), Loc.T("floatingBar.ai.tooltip"), () => Shell?.OpenAiAssistant());
         _aiButton.Visibility = Shell?.AiAssistantAvailable == true ? Visibility.Visible : Visibility.Collapsed;
         _primary.Children.Add(_canvasControls);
-        _eraserButton = AddPrimary(_canvasControls, Glyphs.Eraser, "橡皮", "橡皮（选中后再次点击打开选项）— 快捷键 Alt+E", () =>
+        _eraserButton = AddPrimary(_canvasControls, Glyphs.Eraser, Loc.T("floatingBar.eraser.label"), Loc.T("floatingBar.eraser.tooltip"), () =>
         {
             bool active = !ClickThroughActive && Controller?.Tool == InkTool.Eraser;
             SetTool(InkTool.Eraser);
@@ -489,7 +537,7 @@ public sealed class FloatingBar : UserControl
             _eraserOpen = !_eraserOpen;
             PanelRequested?.Invoke(BarPanelKind.Eraser, _eraserOpen);
         });
-        _selectButton = AddPrimary(_canvasControls, Glyphs.SelectWpf, "选择", "选择（选中后再次点击全选并打开选项）— 快捷键 Alt+S", () =>
+        _selectButton = AddPrimary(_canvasControls, Glyphs.SelectWpf, Loc.T("floatingBar.select.label"), Loc.T("floatingBar.select.tooltip"), () =>
         {
             bool active = !ClickThroughActive && Controller?.Tool == InkTool.Select;
             SetTool(InkTool.Select);
@@ -498,49 +546,48 @@ public sealed class FloatingBar : UserControl
             if (_selectionOpen) Controller.SelectAll();
             PanelRequested?.Invoke(BarPanelKind.Selection, _selectionOpen);
         });
-        _shapeButton = AddPrimary(_canvasControls, Glyphs.ShapesWpf, "图形", "图形（选中后再次点击打开选项）", () =>
+        _shapeButton = AddPrimary(_canvasControls, Glyphs.ShapesWpf, Loc.T("floatingBar.shape.label"), Loc.T("floatingBar.shape.tooltip"), () =>
         {
             bool active = !ClickThroughActive && Controller?.Tool == InkTool.Shape;
             SetTool(InkTool.Shape);
             if (active) Shell?.OpenShapePicker();
         });
-        _undoButton = AddPrimary(_canvasControls, Glyphs.Undo, "撤销", "撤销 — 快捷键 Ctrl+Z", () => { if (Controller?.History.CanUndo == true) Controller.Undo(); });
-        _redoButton = AddPrimary(_canvasControls, Glyphs.Redo, "重做", "重做 — 快捷键 Ctrl+Y", () => { if (Controller?.History.CanRedo == true) Controller.Redo(); });
-        _clearMouseButton = AddComposite(_canvasControls, Glyphs.Cursor, Glyphs.Delete, 12 * S, "清并鼠", "清空并进入鼠标模式", () =>
+        _undoButton = AddPrimary(_canvasControls, Glyphs.Undo, Loc.T("floatingBar.undo.label"), Loc.T("floatingBar.undo.label"), () => { if (Controller?.History.CanUndo == true) Controller.Undo(); });
+        _redoButton = AddPrimary(_canvasControls, Glyphs.Redo, Loc.T("floatingBar.redo.label"), Loc.T("floatingBar.redo.label"), () => { if (Controller?.History.CanRedo == true) Controller.Redo(); });
+        _clearMouseButton = AddComposite(_canvasControls, Glyphs.Cursor, Glyphs.Delete, 12 * S, Loc.T("floatingBar.clearMouse.label"), Loc.T("floatingBar.clearMouse.tooltip"), () =>
         {
             ClearOrDeleteSelection();
             if (!ClickThroughActive) Shell?.ToggleClickThrough();
             RefreshSelection();
         });
 
-        _hideControlButton = AddPrimary(Glyphs.HideControl, "隐藏控制", "收起/展开主工具栏", ToggleMainCollapsed);
-        _lrSwitchButton = AddPrimary(Glyphs.LRSwitch, "左右切换", "将工具栏移动到当前屏幕的另一侧", () => SwitchSideRequested?.Invoke());
+        _hideControlButton = AddPrimary(Glyphs.HideControl, Loc.T("floatingBar.hideControl.label"), Loc.T("floatingBar.hideControl.tooltip"), ToggleMainCollapsed);
+        _lrSwitchButton = AddPrimary(Glyphs.LRSwitch, Loc.T("floatingBar.switchSide.label"), Loc.T("floatingBar.switchSide.tooltip"), () => SwitchSideRequested?.Invoke());
 
-        _boardButton = AddPrimary(Glyphs.BoardWpf, "画板", "画板 — 快捷键 Alt+B", () => Shell?.ToggleBoard());
-        _toolsButton = AddPrimary(Glyphs.Tools, "工具", "更多设置", ToggleOverflow);
-        _foldButton = AddPrimary(Glyphs.FoldWpf, "隐藏", "收纳工具栏到屏幕侧边 — 快捷键 Alt+V", () => Shell?.ToggleFold());
+        _boardButton = AddPrimary(Glyphs.BoardWpf, Loc.T("floatingBar.board.label"), Loc.T("floatingBar.board.label"), () => Shell?.ToggleBoard());
+        _toolsButton = AddPrimary(Glyphs.Tools, Loc.T("floatingBar.tools.label"), Loc.T("floatingBar.tools.tooltip"), ToggleOverflow);
+        _foldButton = AddPrimary(Glyphs.FoldWpf, Loc.T("floatingBar.fold.label"), Loc.T("floatingBar.fold.collapseTooltip"), () => Shell?.ToggleFold());
         _foldButton.Margin = new Thickness(-PartGap, 0, -PartGap, 0);
+        RefreshShortcutTooltips();
 
         // ---- 手势 box (part of the bar row, WPF EnableTwoFingerGestureBorder) ----
-        _gestureButton = new TouchIconButton { Glyph = Glyphs.Gesture, Label = "手势" };
+        _gestureButton = new TouchIconButton { Glyph = Glyphs.Gesture, Label = Loc.T("floatingBar.gesture.label") };
         ConfigureBarButton(_gestureButton, more: false);
         _gestureButton.Width = 34 * S;
         _gestureButton.Height = 34 * S;
         _gestureButton.IconSize = 20 * S;
         // WPF gesture caption Margin 0,-2,0,-1 (MainWindow.xaml EnableTwoFingerGestureBorder).
         _gestureButton.LabelMargin = new Thickness(0, -2 * S, 0, -1 * S);
-        ToolTipService.SetToolTip(_gestureButton, "手势选项");
+        ToolTipService.SetToolTip(_gestureButton, Loc.T("floatingBar.gesture.tooltip"));
         _gestureButton.Click += (_, _) => ToggleGesturePanel();
         _gestureBorder.Child = _gestureButton;
         _captioned.Add(_gestureButton);
 
-        BuildMorePanel();
-
         // ---- 手势选项 rows (WPF TwoFingerGestureBorder), hosted in a popup window ----
-        _multiTouchSwitch = AddGestureRow(Glyphs.People, "多指书写", v => Gesture.IsEnableMultiTouchMode = v);
-        _translateSwitch = AddGestureRow(Glyphs.GestureTranslate, "双指移动", v => Gesture.IsEnableTwoFingerTranslate = v);
-        _zoomSwitch = AddGestureRow(Glyphs.GestureZoom, "双指缩放", v => Gesture.IsEnableTwoFingerZoom = v);
-        _rotateSwitch = AddGestureRow(Glyphs.GestureRotate, "双指旋转", v => Gesture.IsEnableTwoFingerRotation = v);
+        _multiTouchSwitch = AddGestureRow(Glyphs.People, Loc.T("floatingBar.gesture.multiTouch"), v => Gesture.IsEnableMultiTouchMode = v);
+        _translateSwitch = AddGestureRow(Glyphs.GestureTranslate, Loc.T("floatingBar.gesture.translate"), v => Gesture.IsEnableTwoFingerTranslate = v);
+        _zoomSwitch = AddGestureRow(Glyphs.GestureZoom, Loc.T("floatingBar.gesture.zoom"), v => Gesture.IsEnableTwoFingerZoom = v);
+        _rotateSwitch = AddGestureRow(Glyphs.GestureRotate, Loc.T("floatingBar.gesture.rotate"), v => Gesture.IsEnableTwoFingerRotation = v);
 
         ApplyThemeBrushes();
         RefreshSettingsVisuals();
@@ -646,8 +693,7 @@ public sealed class FloatingBar : UserControl
         var aiVisibility = Shell?.AiAssistantAvailable == true ? Visibility.Visible : Visibility.Collapsed;
         bool aiChanged = _aiButton.Visibility != aiVisibility;
         _aiButton.Visibility = aiVisibility;
-        BuildMorePanel();
-        ApplyThemeBrushes();
+        if (_moreRows.Children.Count != 0) BuildMorePanel();
         RefreshSettingsVisuals();
         if (aiChanged) LayoutChanged?.Invoke();
     }
@@ -659,27 +705,26 @@ public sealed class FloatingBar : UserControl
         _moreRows.Children.Clear();
         _badgeBorders.Clear();
         StackPanel tools = null;
-        AddTool(Glyphs.TimerWpf, "倒计时", () => Shell?.OpenTimer());
-        AddTool(Glyphs.Rand, "随机抽选", () => Shell?.OpenLottery());
-        AddTool(Glyphs.Rand, "单次抽选", () => Shell?.OpenLotteryQuick(), badge: true);
-        AddTool(Glyphs.ReplayWpf, "播放墨迹", () => Shell?.OpenReplay());
-        AddTool(Glyphs.Pen, "激光笔", () => Shell?.UseLaser());
+        AddTool(Glyphs.TimerWpf, Loc.T("floatingBar.more.timer"), () => Shell?.OpenTimer());
+        AddTool(Glyphs.Rand, Loc.T("floatingBar.more.lottery"), () => Shell?.OpenLottery());
+        AddTool(Glyphs.Rand, Loc.T("floatingBar.more.lotteryQuick"), () => Shell?.OpenLotteryQuick(), badge: true);
+        AddTool(Glyphs.ReplayWpf, Loc.T("floatingBar.more.replay"), () => Shell?.OpenReplay());
+        AddTool(Glyphs.Pen, Loc.T("floatingBar.more.laser"), () => Shell?.UseLaser());
         TouchIconButton insert = null;
-        insert = AddTool(Glyphs.InsertMedia, "插入", () => ShowInsertMenu(insert), closePanel: false);
-        AddTool(Glyphs.Camera, "截屏", async () => { if (Shell is not null) await Shell.ScreenshotAsync(); });
+        insert = AddTool(Glyphs.InsertMedia, Loc.T("floatingBar.more.insert"), () => ShowInsertMenu(insert), closePanel: false);
+        AddTool(Glyphs.Camera, Loc.T("floatingBar.more.screenshot"), async () => { if (Shell is not null) await Shell.ScreenshotAsync(); });
 
         var commands = (Shell?.ExtensionCommands ?? Array.Empty<ExtensionCommand>())
-            .Where(command => command.PluginId is not ("inkcanvas.ai-assistant" or "inkcanvas.library")
-                && !(command.PluginId == "inkcanvas.pdf" && command.CommandId == "import"));
+            .Where(command => command.ShowOnDesktop);
         foreach (var command in commands)
             AddTool(ExtensionCommandIcons.For(command), command.Title, async () => { if (Shell is not null) await Shell.ExecuteExtensionCommandAsync(command); });
 
         var files = MoreRow();
         files.Margin = new Thickness(0, 8, 0, 4);
-        AddMore(files, Glyphs.SaveStrokes, "保存墨迹", () => Shell?.SaveStrokes());
-        AddMore(files, Glyphs.OpenStrokes, "打开文件", () => Shell?.OpenStrokes());
-        AddMore(files, Glyphs.Settings, "设置", () => Shell?.OpenSettings());
-        _exitButton = AddMore(files, Glyphs.ExitWpf, "退出", () => Shell?.Exit());
+        AddMore(files, Glyphs.SaveStrokes, Loc.T("floatingBar.more.saveStrokes"), () => Shell?.SaveStrokes());
+        AddMore(files, Glyphs.OpenStrokes, Loc.T("floatingBar.more.openFile"), () => Shell?.OpenStrokes());
+        AddMore(files, Glyphs.Settings, Loc.T("floatingBar.more.settings"), () => Shell?.OpenSettings());
+        _exitButton = AddMore(files, Glyphs.ExitWpf, Loc.T("floatingBar.more.exit"), () => Shell?.Exit());
         _moreRows.Children.Add(files);
 
         TouchIconButton AddTool(string glyph, string label, Action action, bool badge = false, bool closePanel = true)
@@ -944,7 +989,7 @@ public sealed class FloatingBar : UserControl
         PanelRequested?.Invoke(BarPanelKind.More, open);
         if (open) PanelRequested?.Invoke(BarPanelKind.Gesture, false);
         if (_toolsButton is not null)
-            ToolTipService.SetToolTip(_toolsButton, open ? "收起更多设置" : "更多设置");
+            ToolTipService.SetToolTip(_toolsButton, open ? Loc.T("floatingBar.tools.openTooltip") : Loc.T("floatingBar.tools.tooltip"));
     }
 
     private void ToggleGesturePanel()
@@ -1025,7 +1070,7 @@ public sealed class FloatingBar : UserControl
 
     /// <summary>
     /// Tap routing for the non-button framed parts (smiley handle, PPT exit plate). The window
-    /// calls this on pointer release when the press started on one of them and moved &lt;=10 DIP.
+    /// calls this when a pointer press on one of these surfaces ends without dragging.
     /// </summary>
     public bool TryHandleTap(DependencyObject source)
     {
@@ -1074,8 +1119,7 @@ public sealed class FloatingBar : UserControl
         foreach (var button in _captioned) button.ShowLabel = a.IsEnableDisPlayFloatBarText;
         if (_eraserButton is not null)
             _eraserButton.Visibility = a.IsShowEraserButton ? Visibility.Visible : Visibility.Collapsed;
-        if (_exitButton is not null)
-            _exitButton.Visibility = a.IsShowExitButton ? Visibility.Visible : Visibility.Collapsed;
+        ApplyMorePanelSettings();
         if (_hideControlButton is not null)
             _hideControlButton.Visibility = a.IsShowHideControlButton ? Visibility.Visible : Visibility.Collapsed;
         if (_lrSwitchButton is not null)
@@ -1086,6 +1130,31 @@ public sealed class FloatingBar : UserControl
         SyncGestureSwitches();
         RefreshSelection();
         LayoutChanged?.Invoke();
+    }
+
+    private void ApplyMorePanelSettings()
+    {
+        if (_exitButton is not null)
+            _exitButton.Visibility = Cfg.Appearance.IsShowExitButton ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    public void RefreshShortcutTooltips()
+    {
+        UpdateShortcutTooltip(_cursorButton, Loc.T("floatingBar.mouse.tooltip"), ShortcutAction.Mouse);
+        UpdateShortcutTooltip(_penButton, Loc.T("floatingBar.pen.tooltip"), ShortcutAction.Annotate);
+        UpdateShortcutTooltip(_clearButton, Loc.T("floatingBar.clear.tooltip"), ShortcutAction.Clear);
+        UpdateShortcutTooltip(_eraserButton, Loc.T("floatingBar.eraser.tooltip"), ShortcutAction.Eraser);
+        UpdateShortcutTooltip(_selectButton, Loc.T("floatingBar.select.tooltip"), ShortcutAction.Select);
+        UpdateShortcutTooltip(_undoButton, Loc.T("floatingBar.undo.label"), ShortcutAction.Undo);
+        UpdateShortcutTooltip(_redoButton, Loc.T("floatingBar.redo.label"), ShortcutAction.Redo);
+        UpdateShortcutTooltip(_boardButton, Loc.T("floatingBar.board.label"), ShortcutAction.Board);
+        UpdateShortcutTooltip(_foldButton, Loc.T("floatingBar.fold.toggleTooltip"), ShortcutAction.Fold);
+        UpdateShortcutTooltip(_pptExitBorder, Loc.T("floatingBar.pptExit.tooltip"), ShortcutAction.ExitPresentation);
+    }
+
+    private void UpdateShortcutTooltip(DependencyObject control, string text, ShortcutAction action)
+    {
+        if (control is not null) ToolTipService.SetToolTip(control, $"{text} · {Cfg.Shortcuts.Get(action)}");
     }
 
     private void ApplyThemeBrushes()
@@ -1160,36 +1229,36 @@ public sealed class FloatingBar : UserControl
     /// Tetrahedron are Collapsed in the original menu and stay hidden here. The visual grid
     /// metrics live in <see cref="ShapeMenuCatalog"/>.
     /// </summary>
-    public static readonly (ShapeKind, string)[] ShapeCatalog =
+    public static (ShapeKind, string)[] ShapeCatalog => new (ShapeKind, string)[]
     {
         // Row 1 — lines (long-press sticky row in WPF).
-        (ShapeKind.Line, "直线"),
-        (ShapeKind.DashedLine, "虚线"),
-        (ShapeKind.DotLine, "点线"),
-        (ShapeKind.Arrow, "箭头"),
-        (ShapeKind.ParallelLine, "平行线"),
+        (ShapeKind.Line, Loc.T("controls.shape.line")),
+        (ShapeKind.DashedLine, Loc.T("controls.shape.dashedLine")),
+        (ShapeKind.DotLine, Loc.T("controls.shape.dottedLine")),
+        (ShapeKind.Arrow, Loc.T("controls.shape.arrow")),
+        (ShapeKind.ParallelLine, Loc.T("controls.shape.parallelLine")),
         // Row 2 — coordinate systems.
-        (ShapeKind.CoordinateBoth, "坐标系（双向）"),
-        (ShapeKind.CoordinateXOneWay, "坐标系（x 单向）"),
-        (ShapeKind.CoordinateYOneWay, "坐标系（y 单向）"),
-        (ShapeKind.CoordinateFirstQuadrant, "坐标系（第一象限）"),
-        (ShapeKind.Coordinate3D, "空间坐标系"),
+        (ShapeKind.CoordinateBoth, Loc.T("controls.shape.coordinateBoth")),
+        (ShapeKind.CoordinateXOneWay, Loc.T("controls.shape.coordinateXOneWay")),
+        (ShapeKind.CoordinateYOneWay, Loc.T("controls.shape.coordinateYOneWay")),
+        (ShapeKind.CoordinateFirstQuadrant, Loc.T("controls.shape.coordinateFirstQuadrant")),
+        (ShapeKind.Coordinate3D, Loc.T("controls.shape.coordinate3D")),
         // Row 3 — center rectangle, circles, center ellipses.
-        (ShapeKind.RectangleFromCenter, "中心矩形"),
-        (ShapeKind.Circle, "圆"),
-        (ShapeKind.DashedCircle, "虚线圆"),
-        (ShapeKind.EllipseFromCenter, "中心椭圆"),
-        (ShapeKind.EllipseWithFoci, "椭圆（含焦点）"),
+        (ShapeKind.RectangleFromCenter, Loc.T("controls.shape.centerRectangle")),
+        (ShapeKind.Circle, Loc.T("controls.shape.circle")),
+        (ShapeKind.DashedCircle, Loc.T("controls.shape.dashedCircle")),
+        (ShapeKind.EllipseFromCenter, Loc.T("controls.shape.centerEllipse")),
+        (ShapeKind.EllipseWithFoci, Loc.T("controls.shape.ellipseWithFoci")),
         // Row 4 — conics.
-        (ShapeKind.Hyperbola, "双曲线"),
-        (ShapeKind.HyperbolaWithFoci, "双曲线（含焦点）"),
-        (ShapeKind.ParabolaUp, "抛物线（上开口）"),
-        (ShapeKind.ParabolaWithFoci, "抛物线（含焦点）"),
-        (ShapeKind.ParabolaRight, "抛物线（右开口）"),
+        (ShapeKind.Hyperbola, Loc.T("controls.shape.hyperbola")),
+        (ShapeKind.HyperbolaWithFoci, Loc.T("controls.shape.hyperbolaWithFoci")),
+        (ShapeKind.ParabolaUp, Loc.T("controls.shape.parabolaVertical")),
+        (ShapeKind.ParabolaWithFoci, Loc.T("controls.shape.parabolaHorizontalWithFocus")),
+        (ShapeKind.ParabolaRight, Loc.T("controls.shape.parabolaHorizontal")),
         // Row 5 — rectangle and solids.
-        (ShapeKind.Rectangle, "矩形"),
-        (ShapeKind.Cylinder, "圆柱"),
-        (ShapeKind.Cone, "圆锥"),
-        (ShapeKind.Cuboid, "长方体"),
+        (ShapeKind.Rectangle, Loc.T("controls.shape.rectangle")),
+        (ShapeKind.Cylinder, Loc.T("controls.shape.cylinder")),
+        (ShapeKind.Cone, Loc.T("controls.shape.cone")),
+        (ShapeKind.Cuboid, Loc.T("controls.shape.cuboid")),
     };
 }

@@ -1,4 +1,5 @@
 using InkCanvas.Controls.Theming;
+using InkCanvas.Core.Localization;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
@@ -11,12 +12,12 @@ public sealed class InsertFlyout : Flyout
     public InsertFlyout(int theme, Action image, Action video, Action pdf = null)
     {
         Placement = FlyoutPlacementMode.Top;
-        var title = new PopupHeader("插入", theme, canPin: false);
+        var title = new PopupHeader(Loc.T("controls.insert.title"), theme, canPin: false);
         title.CloseRequested += Hide;
         var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(6) };
-        Add(row, Glyphs.InsertMedia, "插入图片", image, theme);
-        Add(row, Glyphs.Video, "插入视频", video, theme);
-        Add(row, Glyphs.Pdf, "插入 PDF", pdf, theme);
+        Add(row, Glyphs.InsertMedia, Loc.T("controls.insert.image"), image, theme);
+        Add(row, Glyphs.Video, Loc.T("controls.insert.video"), video, theme);
+        Add(row, Glyphs.Pdf, Loc.T("controls.insert.pdf"), pdf, theme);
         var panel = new StackPanel();
         panel.Children.Add(title);
         panel.Children.Add(row);
@@ -42,7 +43,7 @@ public sealed class InsertFlyout : Flyout
             IsEnabled = action is not null, ContentForeground = PopupBrushes.FloatBarForeground(theme),
             HoverBackground = PopupBrushes.FloatBarButtonHover(theme), PressedBackground = PopupBrushes.FloatBarButtonPressed(theme),
         };
-        ToolTipService.SetToolTip(button, action is null ? "启用 PDF 插件后可用" : label);
+        ToolTipService.SetToolTip(button, action is null ? Loc.T("controls.insert.pdfUnavailable") : label);
         button.Click += (_, _) => { Hide(); action?.Invoke(); };
         row.Children.Add(button);
     }

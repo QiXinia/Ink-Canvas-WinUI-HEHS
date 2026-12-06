@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
+using InkCanvas.Core.Localization;
 
 namespace InkCanvas.Modules.AiAssistant.Providers;
 
@@ -39,7 +40,7 @@ public sealed partial class AiProviderClient : IDisposable
                 + (nextToken.Length > 0 ? "pageToken=" + Uri.EscapeDataString(nextToken) : "after_id=" + Uri.EscapeDataString(after));
             next = builder.Uri;
         }
-        if (results.Count == 0) throw new InvalidDataException("接口未返回可用模型，可手动填写模型 ID。");
+        if (results.Count == 0) throw new InvalidDataException(Loc.T("modules.ai.providerClient.noModelsReturned"));
         return results.Values.OrderBy(model => model.Id, StringComparer.OrdinalIgnoreCase).ToArray();
     }
 
@@ -77,7 +78,7 @@ public sealed partial class AiProviderClient : IDisposable
         string json = await ReadBoundedAsync(response, timeout.Token).ConfigureAwait(false);
         using var document = JsonDocument.Parse(json);
         string text = AiProviderResponse.Text(document.RootElement, streaming: false);
-        if (string.IsNullOrWhiteSpace(text)) throw new InvalidDataException("模型未返回文字，请检查模型能力或截图输入设置。");
+        if (string.IsNullOrWhiteSpace(text)) throw new InvalidDataException(Loc.T("modules.ai.providerClient.noTextCheckSettings"));
         return text;
     }
 
@@ -95,7 +96,7 @@ public sealed partial class AiProviderClient : IDisposable
         {
             using var json = JsonDocument.Parse(await ReadBoundedAsync(response, idle.Token).ConfigureAwait(false));
             string text = AiProviderResponse.Text(json.RootElement, streaming: false);
-            if (string.IsNullOrWhiteSpace(text)) throw new InvalidDataException("模型未返回文字。");
+            if (string.IsNullOrWhiteSpace(text)) throw new InvalidDataException(Loc.T("modules.ai.providerClient.noText"));
             yield return text;
             yield break;
         }
@@ -109,7 +110,7 @@ public sealed partial class AiProviderClient : IDisposable
         {
             idle.CancelAfter(TimeSpan.FromSeconds(90));
             string line = await reader.ReadLineAsync(idle.Token).ConfigureAwait(false);
-            if (line is { Length: > 1048576 } || data.Length > 1048576) throw new InvalidDataException("模型流式事件超过大小限制。");
+            if (line is { Length: > 1048576 } || data.Length > 1048576) throw new InvalidDataException(Loc.T("modules.ai.providerClient.streamEventTooLarge"));
             if (line is null || line.Length == 0)
             {
                 if (data.Length > 0)
@@ -122,7 +123,7 @@ public sealed partial class AiProviderClient : IDisposable
                     if (text.Length > 0)
                     {
                         received = true; total += text.Length;
-                        if (total > 4 * 1024 * 1024) throw new InvalidDataException("模型回复超过大小限制。");
+                        if (total > 4 * 1024 * 1024) throw new InvalidDataException(Loc.T("modules.ai.providerClient.replyTooLarge"));
                         yield return text;
                     }
                 }
@@ -134,7 +135,7 @@ public sealed partial class AiProviderClient : IDisposable
                 data.Append(line[5..].TrimStart());
             }
         }
-        if (!received) throw new InvalidDataException("模型未返回文字，请检查模型能力或截图输入设置。");
+        if (!received) throw new InvalidDataException(Loc.T("modules.ai.providerClient.noTextCheckSettings"));
         if (citations.Count > 0) yield return "\n\n参考来源\n" + string.Join("\n", citations.Select((url, index) => $"- [{index + 1}]({url})"));
     }
 
@@ -146,7 +147,7 @@ public sealed partial class AiProviderClient : IDisposable
         int length;
         while ((length = await stream.ReadAsync(buffer, token).ConfigureAwait(false)) > 0)
         {
-            if (result.Length + length > 4 * 1024 * 1024) throw new InvalidDataException("接口响应超过大小限制。");
+            if (result.Length + length > 4 * 1024 * 1024) throw new InvalidDataException(Loc.T("modules.ai.providerClient.responseTooLarge"));
             result.Write(buffer, 0, length);
         }
         return Encoding.UTF8.GetString(result.GetBuffer(), 0, (int)result.Length);
@@ -154,8 +155,8 @@ public sealed partial class AiProviderClient : IDisposable
 
     private static void EnsureSuccess(HttpResponseMessage response)
     {
-        if (!response.IsSuccessStatusCode) throw new HttpRequestException("AI 接口返回 HTTP " + (int)response.StatusCode
-            + ((int)response.StatusCode is 401 or 403 ? "，请检查 API Key、模型权限与服务区域。" : "，请检查端点地址、协议与模型。"), null, response.StatusCode);
+        if (!response.IsSuccessStatusCode) throw new HttpRequestException(Loc.T("modules.ai.providerClient.httpStatusPrefix") + (int)response.StatusCode
+            + ((int)response.StatusCode is 401 or 403 ? Loc.T("modules.ai.providerClient.checkKeyModelRegion") : Loc.T("modules.ai.providerClient.checkEndpointProtocolModel")), null, response.StatusCode);
     }
     internal static string String(JsonElement value, string name) => value.ValueKind == JsonValueKind.Object
         && value.TryGetProperty(name, out var field) && field.ValueKind == JsonValueKind.String ? field.GetString() ?? "" : "";

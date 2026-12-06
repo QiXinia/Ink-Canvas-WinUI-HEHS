@@ -5,6 +5,7 @@ using InkCanvas.Controls.Controls;
 using InkCanvas.Controls.Lifecycle;
 using InkCanvas.Controls.Theming;
 using InkCanvas.Features.Tools;
+using InkCanvas.Core.Localization;
 using InkCanvas.Core.Settings;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -43,7 +44,7 @@ public sealed partial class LotteryWindow : Window
     {
         _lottery = lottery; _autoClose = autoClose;
         _dataDirectory = dataDirectory ?? DataDir; _openRosterSettings = openRosterSettings;
-        Title = "抽奖 / 课堂点名 - Ink Canvas";
+        Title = Loc.T("app.window.lottery");
         BuildUi();
         Content = _root;
         WindowChrome.MakeStandard(this, 1100, 720);
@@ -93,7 +94,7 @@ public sealed partial class LotteryWindow : Window
             _cooldownPeriod.Value = _lottery.CooldownHalfLifeDays;
             _cooldownPeriod.IsEnabled = !_rolling && _lottery.SamplingMode == LotterySamplingMode.SoftCooldown;
             ToolTipService.SetToolTip(_cooldownPeriod, _lottery.SamplingMode == LotterySamplingMode.SoftCooldown
-                ? "每经过设定天数，已有惩罚记忆减半。" : "软冷却点名模式下可调整。" );
+                ? Loc.T("dialogs.lottery.cooldownTooltipSoft") : Loc.T("dialogs.lottery.cooldownTooltipDisabled"));
             _rollButton.IsEnabled = !_rolling && remaining > 0;
             RefreshStartLabel();
             _minusButton.IsEnabled = !_rolling && DrawCount > 1;
@@ -110,7 +111,7 @@ public sealed partial class LotteryWindow : Window
             _copy.Opacity = _copy.IsEnabled ? 1 : .4;
             _progress.IsActive = _rolling; _progress.Visibility = _rolling ? Visibility.Visible : Visibility.Collapsed;
             _history.Text = string.Join("\n", _lottery.History.TakeLast(5).Reverse().Select(draw =>
-                $"{draw.Time.ToLocalTime():HH:mm}　{string.Join("、", draw.Names.Take(6))}" + (draw.Names.Count > 6 ? $" 等 {draw.Names.Count} 人" : "")));
+                $"{draw.Time.ToLocalTime():HH:mm}　{string.Join(Loc.T("dialogs.lottery.historySeparator"), draw.Names.Take(6))}" + (draw.Names.Count > 6 ? Loc.T("dialogs.lottery.historyMore", draw.Names.Count) : "")));
         }
         finally { _syncing = false; }
     }
@@ -121,14 +122,14 @@ public sealed partial class LotteryWindow : Window
         _resultScroll.Visibility = _singleHost.Visibility = Visibility.Collapsed;
         _emptyHost.Visibility = Visibility.Visible;
         _singleName.Text = "";
-        _resultTitle.Text = "抽选结果";
-        _placeholder.Text = "准备抽选";
+        _resultTitle.Text = Loc.T("dialogs.lottery.results");
+        _placeholder.Text = Loc.T("dialogs.lottery.ready");
     }
 
     private void OnNamesChanged()
     {
         _rollCancellation?.Cancel(); ResetResults();
-        _notice.Text = "名单已更新，新一轮抽选已准备好。"; RefreshSummary();
+        _notice.Text = Loc.T("dialogs.lottery.rosterUpdated"); RefreshSummary();
     }
 
     private void OnConfigurationChanged()
@@ -144,7 +145,7 @@ public sealed partial class LotteryWindow : Window
         {
             if (File.Exists(Path.Combine(_dataDirectory, "Names.txt"))) _lottery.LoadNames(ClassroomRoster.Load(_dataDirectory));
         }
-        catch { _notice.Text = "名单读取失败，已保留当前名单。"; }
+        catch { _notice.Text = Loc.T("dialogs.lottery.rosterLoadFailed"); }
         RefreshSummary();
     }
 
@@ -188,7 +189,7 @@ public sealed partial class LotteryWindow : Window
         var candidates = Enumerable.Range(0, _lottery.PoolSize).Where(index => !_lottery.NoRepeat || !used.Contains(index))
             .Select(index => _lottery.Names.Count > 0 ? _lottery.Names[index] : (index + 1).ToString()).ToArray();
         var preview = new string[Math.Min(take, 24)];
-        _resultTitle.Text = $"正在抽选 {take} 人"; _notice.Text = "";
+        _resultTitle.Text = Loc.T("dialogs.lottery.rollingCount", take); _notice.Text = "";
         try
         {
             int previewFrames = Motion.AnimationsEnabled ? 14 : 0;
@@ -205,7 +206,7 @@ public sealed partial class LotteryWindow : Window
             }
             token.ThrowIfCancellationRequested();
             _lastResult = _lottery.Draw(take); ShowNames(_lastResult);
-            _resultTitle.Text = $"本次抽选 {_lastResult.Count} 人";
+            _resultTitle.Text = Loc.T("dialogs.lottery.resultCount", _lastResult.Count);
             if (Motion.AnimationsEnabled) await Task.Yield();
             if (_closed || token.IsCancellationRequested) return;
             if (_lastResult.Count == 1) Motion.Pulse(_singleHost, 1.06f);
@@ -216,7 +217,7 @@ public sealed partial class LotteryWindow : Window
                     if (_resultView.TryGetElement(index) is FrameworkElement card) Motion.PlayEntrance(card, 10, index * 24);
             }
             if (Motion.AnimationsEnabled) await Task.Delay(520, token);
-            _notice.Text = _lottery.RemainingCount == 0 ? "本轮已全部抽完，重置本轮后可继续。" : "";
+            _notice.Text = _lottery.RemainingCount == 0 ? Loc.T("dialogs.lottery.roundExhausted") : "";
             if (_autoClose) { await Task.Delay(1800, token); if (!_closed) Close(); }
         }
         catch (OperationCanceledException) { }
@@ -233,9 +234,9 @@ public sealed partial class LotteryWindow : Window
         try
         {
             var package = new DataPackage(); package.SetText(string.Join(Environment.NewLine, _lastResult));
-            Clipboard.SetContent(package); _notice.Text = "已复制本次抽选结果。";
+            Clipboard.SetContent(package); _notice.Text = Loc.T("dialogs.lottery.copied");
         }
-        catch { _notice.Text = "暂时无法访问剪贴板，请重试。"; }
+        catch { _notice.Text = Loc.T("dialogs.lottery.clipboardFailed"); }
     }
 
     public sealed class ResultItem : INotifyPropertyChanged

@@ -1,4 +1,5 @@
 using InkCanvas.AnalyticGeometry.Algebra;
+using InkCanvas.Core.Localization;
 
 namespace InkCanvas.AnalyticGeometry.Construction;
 
@@ -48,7 +49,7 @@ internal sealed partial class GeometryEvaluator
             if (path.Length > 0 && (path[^1] - mirror.Origin).Length > 1e-8) result.Add(Map(path[^1]));
             if (result.Count > 1) paths.Add(result.ToArray());
         }
-        return new() { Kind = GeometryKind.Curve, Paths = paths, Display = "圆反演 · " + value.Display };
+        return new() { Kind = GeometryKind.Curve, Paths = paths, Display = Loc.T("modules.geometry.coreLabels.inversionPrefix") + value.Display };
     }
     private GeometryValue RigidPolygon(string[] args)
     {

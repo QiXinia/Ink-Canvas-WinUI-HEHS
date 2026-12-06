@@ -208,6 +208,7 @@
   "controls.shapeMenu.library": "图形库 ▾",
   "controls.shapeMenu.libraryWithCategoryFormat": "图形库 · {0} ▾",
   "controls.shapeMenu.chooseLibrary": "选择图形库",
+  "controls.shapeMenu.categoryHelpFormat": "{0}图形",
   "controls.shapeMenu.extensions": "拓展",
   "controls.shapeMenu.polygons": "多边形",
   "controls.shapeMenu.editablePolygon": "可编辑多边形",

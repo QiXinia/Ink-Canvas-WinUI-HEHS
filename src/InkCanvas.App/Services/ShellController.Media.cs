@@ -1,4 +1,5 @@
 using InkCanvas.App.Views;
+using InkCanvas.Core.Localization;
 using InkCanvas.Features.Board;
 using InkCanvas.Ink;
 using InkCanvas.Platform.System;
@@ -17,7 +18,7 @@ public sealed partial class ShellController
 
     internal async Task InsertVideoAsync()
     {
-        if (DocumentActive) { await NotifyAsync("插入视频", "请切换到桌面批注或画板后插入视频。"); return; }
+        if (DocumentActive) { await NotifyAsync(Loc.T("app.notice.insertVideo.title"), Loc.T("app.notice.insertVideo.wrongMode")); return; }
         if (_videoPicking || _disposed) return;
         _videoPicking = true;
         using var cancellation = new CancellationTokenSource();
@@ -38,7 +39,7 @@ public sealed partial class ShellController
             bool IsCurrent() => !_disposed && !_exiting && _board is null && !DocumentActive && ReferenceEquals(page, store.Current);
         }
         catch (OperationCanceledException) { }
-        catch (Exception ex) { if (!_disposed) await NotifyAsync("插入视频", "视频插入失败 · " + ex.Message); }
+        catch (Exception ex) { if (!_disposed) await NotifyAsync(Loc.T("app.notice.insertVideo.title"), Loc.T("app.notice.insertVideo.failed", ex.Message)); }
         finally { _videoPicking = false; if (ReferenceEquals(_videoImportCancellation, cancellation)) _videoImportCancellation = null; }
     }
 

@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Numerics;
 using InkCanvas.Core.Ink;
+using InkCanvas.Core.Localization;
 using MessagePack;
 
 namespace InkCanvas.Modules.FormatCompatibility;
@@ -96,7 +97,7 @@ internal sealed partial class UInkFormat
             if (!geometry.TryGetValue("points", out var data)) return [];
             var reader = new MessagePackReader(data);
             int length = reader.ReadArrayHeader();
-            if (length > Math.Min(MaxStrokePoints, budget)) throw new InvalidDataException("UInk 图形点数超出支持范围。");
+            if (length > Math.Min(MaxStrokePoints, budget)) throw new InvalidDataException(Loc.T("modules.other.formatCompatibility.errors.shapePoints"));
             if (length < (type == 6 ? 3 : 2) || (type == 0 && length != 2)) return [];
             budget -= length;
             var points = new Vector2[length];
@@ -146,7 +147,7 @@ internal sealed partial class UInkFormat
                 }
             }
         }
-        if (outline.Length > budget) throw new InvalidDataException("UInk 图形点数超出支持范围。");
+        if (outline.Length > budget) throw new InvalidDataException(Loc.T("modules.other.formatCompatibility.errors.shapePoints"));
         budget -= outline.Length;
         for (int i = 0; i < outline.Length; i++) outline[i] = Vector2.Transform(outline[i], transform);
         return outline;

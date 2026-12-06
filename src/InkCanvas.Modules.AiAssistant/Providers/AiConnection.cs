@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using InkCanvas.Core.Localization;
 
 namespace InkCanvas.Modules.AiAssistant.Providers;
 
@@ -8,7 +9,7 @@ public enum AiApiFormat { ChatCompletions, Responses, Anthropic, Google }
 public sealed record AiConnection
 {
     public string Id { get; init; } = Guid.NewGuid().ToString("N");
-    public string Name { get; init; } = "自定义连接";
+    public string Name { get; init; } = Loc.T("modules.ai.connection.custom");
     public string Provider { get; init; } = "custom";
     public string BaseUrl { get; init; } = "";
     public string ModelsUrl { get; init; } = "";
@@ -45,7 +46,7 @@ public sealed record AiProviderPreset(string Id, string Name, string Icon, strin
 
 public static class AiProviderCatalog
 {
-    public static IReadOnlyList<AiProviderPreset> Presets { get; } = new AiProviderPreset[]
+    public static IReadOnlyList<AiProviderPreset> Presets => new AiProviderPreset[]
     {
         new("openai", "OpenAI · Chat", "openai", "https://api.openai.com/v1", AiApiFormat.ChatCompletions,
             Documentation: "https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create"),
@@ -57,21 +58,21 @@ public static class AiProviderCatalog
             Documentation: "https://ai.google.dev/api/generate-content"),
         new("deepseek", "DeepSeek", "deepseek", "https://api.deepseek.com/v1", AiApiFormat.ChatCompletions,
             Documentation: "https://api-docs.deepseek.com/guides/web_tools/"),
-        new("glm", "GLM · 智谱", "zhipu", "https://open.bigmodel.cn/api/paas/v4", AiApiFormat.ChatCompletions,
+        new("glm", Loc.T("modules.ai.connection.glm"), "zhipu", "https://open.bigmodel.cn/api/paas/v4", AiApiFormat.ChatCompletions,
             Documentation: "https://docs.bigmodel.cn/"),
         new("tokenhub", "Tencent Token Hub", "tencent", "https://tokenhub.tencentmaas.com/v1", AiApiFormat.ChatCompletions,
             Documentation: "https://cloud.tencent.com/document/product/1823/130078"),
-        new("qwen", "阿里云百炼 · Qwen", "qwen", "https://dashscope.aliyuncs.com/compatible-mode/v1", AiApiFormat.ChatCompletions,
+        new("qwen", Loc.T("modules.ai.connection.qwen"), "qwen", "https://dashscope.aliyuncs.com/compatible-mode/v1", AiApiFormat.ChatCompletions,
             Documentation: "https://help.aliyun.com/zh/model-studio/web-search"),
-        new("volcengine", "火山引擎 · 方舟", "doubao", "https://ark.cn-beijing.volces.com/api/v3", AiApiFormat.ChatCompletions,
+        new("volcengine", Loc.T("modules.ai.connection.volcengine"), "doubao", "https://ark.cn-beijing.volces.com/api/v3", AiApiFormat.ChatCompletions,
             Documentation: "https://www.volcengine.com/docs/82379/1298454"),
-        new("stepfun", "StepFun · 阶跃星辰", "stepfun", "https://api.stepfun.com/v1", AiApiFormat.ChatCompletions,
+        new("stepfun", Loc.T("modules.ai.connection.stepfun"), "stepfun", "https://api.stepfun.com/v1", AiApiFormat.ChatCompletions,
             Documentation: "https://platform.stepfun.com/"),
-        new("mimo", "MiMo · 小米", "xiaomimimo", "https://api.xiaomimimo.com/v1", AiApiFormat.ChatCompletions,
+        new("mimo", Loc.T("modules.ai.connection.mimo"), "xiaomimimo", "https://api.xiaomimimo.com/v1", AiApiFormat.ChatCompletions,
             Documentation: "https://mimo.mi.com/docs/zh-CN/quick-start/summary/first-api-call"),
         new("minimax", "MiniMax", "minimax", "https://api.minimax.cn/v1", AiApiFormat.ChatCompletions,
             Documentation: "https://platform.minimax.cn/docs/api-reference/text-openai-api"),
-        new("kimi", "Kimi · 开放平台", "kimi", "https://api.moonshot.cn/v1", AiApiFormat.ChatCompletions,
+        new("kimi", Loc.T("modules.ai.connection.kimi"), "kimi", "https://api.moonshot.cn/v1", AiApiFormat.ChatCompletions,
             Documentation: "https://platform.moonshot.cn/docs/intro"),
         new("kimi-code", "Kimi.com · Kimi Code", "kimi", "https://api.kimi.com/coding/v1", AiApiFormat.ChatCompletions,
             Documentation: "https://www.kimi.com/code/docs/en/"),
@@ -79,7 +80,7 @@ public static class AiProviderCatalog
             "https://opencode.ai/inference/v1/models", "https://opencode.ai/docs/console/api/inference/"),
         new("packycode", "PackyCode", "packycode", "https://codex-api.packycode.com/v1", AiApiFormat.Responses,
             Documentation: "https://codex.packycode.com/docs"),
-        new("custom", "自定义 / API Gateway", "newapi", "", AiApiFormat.ChatCompletions),
+        new("custom", Loc.T("modules.ai.connection.gateway"), "newapi", "", AiApiFormat.ChatCompletions),
     };
 
     public static string FormatName(AiApiFormat format) => format switch

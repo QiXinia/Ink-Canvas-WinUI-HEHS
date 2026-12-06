@@ -1,5 +1,6 @@
 ﻿using InkCanvas.Controls.Theming;
 using InkCanvas.Controls.Lifecycle;
+using InkCanvas.Core.Localization;
 using InkCanvas.Core.Settings;
 using InkCanvas.Ink;
 using Microsoft.UI.Xaml;
@@ -23,7 +24,7 @@ public sealed class EraserPalette : UserControl
     {
         StrokeThickness = 1.5, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
     };
-    private readonly TextBlock _sizeLabel = new() { Text = "直径", FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
+    private readonly TextBlock _sizeLabel = new() { Text = "", FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
     private readonly Border _previewBorder = new()
     {
         Height = PenStrokePreview.StandardHeight, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6),
@@ -52,10 +53,10 @@ public sealed class EraserPalette : UserControl
         var modes = new Grid { ColumnSpacing = 4 };
         foreach (var (mode, label, badge) in new[]
         {
-            (InkEraserMode.Area, "面积擦", Glyphs.EraserOverlayCircle),
-            (InkEraserMode.WholeStroke, "墨迹擦", Glyphs.EraserOverlayStroke),
-            (InkEraserMode.Lasso, "套索擦", Glyphs.Select),
-            (InkEraserMode.Smart, "智能橡皮", Glyphs.SelectOverlay),
+            (InkEraserMode.Area, Loc.T("controls.eraserPalette.area"), Glyphs.EraserOverlayCircle),
+            (InkEraserMode.WholeStroke, Loc.T("controls.eraserPalette.wholeStroke"), Glyphs.EraserOverlayStroke),
+            (InkEraserMode.Lasso, Loc.T("controls.eraserPalette.lasso"), Glyphs.Select),
+            (InkEraserMode.Smart, Loc.T("controls.eraserPalette.smart"), Glyphs.SelectOverlay),
         })
         {
             var button = new TouchIconButton
@@ -76,7 +77,7 @@ public sealed class EraserPalette : UserControl
             AutomationProperties.SetName(button, label);
             if (mode == InkEraserMode.Smart)
             {
-                const string help = "靠近相邻笔迹时自动收窄擦除范围，直径滑块设置最大范围";
+                string help = Loc.T("controls.eraserPalette.smartHelp");
                 AutomationProperties.SetHelpText(button, help);
                 ToolTipService.SetToolTip(button, help);
             }
@@ -95,12 +96,12 @@ public sealed class EraserPalette : UserControl
         }
         _size.Value = double.IsFinite(diameter)
             ? Math.Clamp(diameter, _size.Minimum, _size.Maximum) : 90;
-        AutomationProperties.SetName(_size, "面积擦大小");
-        AutomationProperties.SetHelpText(_size, "擦除直径，范围 10 到 200 像素，步长 1 像素");
+        AutomationProperties.SetName(_size, Loc.T("controls.eraserPalette.size"));
+        AutomationProperties.SetHelpText(_size, Loc.T("controls.eraserPalette.sizeHelp"));
         _sizeValue.Foreground = foreground;
         _preview.Stroke = foreground;
         _preview.Fill = PopupBrushes.FloatBarButtonHover(theme);
-        AutomationProperties.SetName(_preview, "面积擦范围预览");
+        AutomationProperties.SetName(_preview, Loc.T("controls.eraserPalette.preview"));
         RefreshPreview();
         _size.ValueChanged += (_, args) =>
         {
@@ -124,7 +125,7 @@ public sealed class EraserPalette : UserControl
         panel.Children.Add(modes); panel.Children.Add(sizeRow);
         if (includeClear)
         {
-            var clear = new Button { Content = "清空画布…", HorizontalAlignment = HorizontalAlignment.Stretch, Foreground = foreground };
+            var clear = new Button { Content = Loc.T("controls.eraserPalette.clearCanvas"), HorizontalAlignment = HorizontalAlignment.Stretch, Foreground = foreground };
             clear.Click += (_, _) => { FlushSizeChanges(); ClearRequested?.Invoke(); };
             panel.Children.Add(clear);
         }
@@ -165,7 +166,7 @@ public sealed class EraserPalette : UserControl
     private void RefreshPreview()
     {
         bool smart = _mode == InkEraserMode.Smart;
-        _sizeLabel.Text = smart ? "最大直径" : "直径";
+        _sizeLabel.Text = smart ? Loc.T("controls.eraserPalette.maxDiameter") : Loc.T("controls.eraserPalette.diameter");
         // Use one display scale for the full slider range, leaving the actual diameter unchanged.
         _preview.Width = _preview.Height = (_previewBorder.Height - 8) * _size.Value / _size.Maximum;
         _sizeValue.Text = _size.Value.ToString("0.#") + " px";

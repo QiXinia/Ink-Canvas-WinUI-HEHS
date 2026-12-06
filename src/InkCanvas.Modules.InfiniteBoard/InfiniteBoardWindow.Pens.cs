@@ -1,5 +1,6 @@
 using InkCanvas.Controls.Controls;
 using InkCanvas.Core.Ink;
+using InkCanvas.Core.Localization;
 using InkCanvas.Core.Settings;
 using InkCanvas.Ink;
 using Microsoft.UI.Xaml;
@@ -78,14 +79,14 @@ internal sealed partial class InfiniteBoardWindow
                 menu.Items.Add(item);
             }
             if (options.Pens.Length > 0) menu.Items.Add(new MenuFlyoutSeparator());
-            menu.Items.Add(MenuItem("编辑当前笔", () => _ = EditPenAsync(save: false)));
-            var save = MenuItem("保存当前笔为常用笔", () => _ = EditPenAsync(save: true));
+            menu.Items.Add(MenuItem(Loc.T("modules.infinite.pens.editCurrent"), () => _ = EditPenAsync(save: false)));
+            var save = MenuItem(Loc.T("modules.infinite.pens.saveCurrent"), () => _ = EditPenAsync(save: true));
             save.IsEnabled = options.Pens.Length < InfiniteBoardPreferences.MaxPens;
             menu.Items.Add(save);
-            var manage = MenuItem("管理常用笔", () => _ = ManagePensAsync());
+            var manage = MenuItem(Loc.T("modules.infinite.pens.manage"), () => _ = ManagePensAsync());
             manage.IsEnabled = options.Pens.Length > 0;
             menu.Items.Add(manage);
-            var reset = MenuItem("恢复全局笔设置", () => ChangeDocument(() =>
+            var reset = MenuItem(Loc.T("modules.infinite.pens.restoreGlobal"), () => ChangeDocument(() =>
             {
                 _pen = _highlighter = null;
                 ApplyBrushConfiguration();
@@ -94,7 +95,7 @@ internal sealed partial class InfiniteBoardWindow
             reset.IsEnabled = _pen.HasValue || _highlighter.HasValue;
             menu.Items.Add(reset);
         };
-        return new AppBarButton { Label = "常用笔", Icon = Icon(Glyphs.Pen), Flyout = menu };
+        return new AppBarButton { Label = Loc.T("modules.infinite.pens.label"), Icon = Icon(Glyphs.Pen), Flyout = menu };
     }
 
     private async Task ManagePensAsync()
@@ -102,11 +103,11 @@ internal sealed partial class InfiniteBoardWindow
         if (!CanChangeCanvas || _preferences.Options.Pens is not { Length: > 0 } pens) return;
         var options = _preferences.Options;
         var list = new ListView { SelectionMode = ListViewSelectionMode.Single, MaxHeight = 320 };
-        AutomationProperties.SetName(list, "常用笔列表");
+        AutomationProperties.SetName(list, Loc.T("modules.infinite.pens.listAccessibility"));
         foreach (var pen in pens)
         {
-            var description = $"{pen.Name} · {(pen.Highlighter ? "荧光笔" : "画笔")}"
-                + (options.StartupPen == pen.Id ? " · 启动时使用" : "");
+            var description = $"{pen.Name} · {(pen.Highlighter ? Loc.T("modules.infinite.pens.highlighter") : Loc.T("modules.infinite.pens.pen"))}"
+                + (options.StartupPen == pen.Id ? Loc.T("modules.infinite.pens.startupSuffix") : "");
             var swatch = new InkColorBadge { Color = InkColor.FromPackedArgb(pen.Brush.Color ?? 0xff000000),
                 VerticalAlignment = VerticalAlignment.Center };
             list.Items.Add(new ListViewItem
@@ -117,10 +118,10 @@ internal sealed partial class InfiniteBoardWindow
             });
         }
         list.SelectedIndex = 0;
-        var dialog = CreateEditor("管理常用笔", list);
-        dialog.PrimaryButtonText = "编辑";
-        dialog.SecondaryButtonText = "删除";
-        dialog.CloseButtonText = "关闭";
+        var dialog = CreateEditor(Loc.T("modules.infinite.pens.manage"), list);
+        dialog.PrimaryButtonText = Loc.T("modules.infinite.pens.edit");
+        dialog.SecondaryButtonText = Loc.T("modules.infinite.pens.delete");
+        dialog.CloseButtonText = Loc.T("modules.infinite.pens.close");
         list.SelectionChanged += (_, _) => dialog.IsPrimaryButtonEnabled = dialog.IsSecondaryButtonEnabled = list.SelectedIndex >= 0;
         bool delete = false;
         dialog.SecondaryButtonClick += (_, _) => delete = true;
@@ -143,22 +144,22 @@ internal sealed partial class InfiniteBoardWindow
             attributes.EffectiveTaper, attributes.HighlighterAlpha, attributes.NibRotation, attributes.InkWash).Normalize(highlighter);
         var panel = new StackPanel { Spacing = 8 };
         var name = new TextBox { MaxLength = InfiniteBoardPreferences.MaxPenName, Text = existing?.Name ?? "" };
-        if (save) Row("名称", name, 210);
-        var color = new ColorSetting("笔迹颜色", brush.Color ?? DefaultDrawingColor.PackedArgb);
+        if (save) Row(Loc.T("modules.infinite.pens.name"), name, 210);
+        var color = new ColorSetting(Loc.T("modules.infinite.pens.inkColor"), brush.Color ?? DefaultDrawingColor.PackedArgb);
         var nib = new ComboBox { ItemsSource = OriginalMenuCatalog.PenNibs, SelectedIndex = (int)brush.Nib };
         var style = new ComboBox { ItemsSource = OriginalMenuCatalog.PenStyles, SelectedIndex = OriginalMenuCatalog.ToPenStyle(brush.Taper) };
         var width = Numeric(brush.Width, .5, CanvasBrush.MaxWidth(highlighter, brush.Taper), .5);
         double opacityPercent = Math.Max(1, Math.Round(brush.Opacity * 100d / 255));
         var opacity = Numeric(opacityPercent, 1, 100);
-        Row("笔迹颜色", color.Visual);
-        Row("笔尖", nib, 174);
-        if (!highlighter) Row("笔锋", style, 174);
-        Row("笔宽（DIP）", width, 112);
-        if (highlighter) Row("不透明度（%）", opacity, 112);
+        Row(Loc.T("modules.infinite.pens.inkColor"), color.Visual);
+        Row(Loc.T("modules.infinite.pens.nib"), nib, 174);
+        if (!highlighter) Row(Loc.T("modules.infinite.pens.taper"), style, 174);
+        Row(Loc.T("modules.infinite.pens.width"), width, 112);
+        if (highlighter) Row(Loc.T("modules.infinite.pens.opacity"), opacity, 112);
         var preview = new PenStrokePreview { PreviewHeight = 68 };
         preview.ApplyTheme(DialogTheme);
         panel.Children.Add(preview);
-        var startup = new CheckBox { Content = "启动无边画布时使用这支笔",
+        var startup = new CheckBox { Content = Loc.T("modules.infinite.pens.startup"),
             IsChecked = existing is not null && existing.Id == options.StartupPen };
         if (save) panel.Children.Add(startup);
 
@@ -189,13 +190,15 @@ internal sealed partial class InfiniteBoardWindow
 
         bool UniqueName() => name.Text.Trim() is { Length: > 0 } label
             && !options.Pens.Any(pen => pen.Id != existing?.Id && string.Equals(pen.Name, label, StringComparison.OrdinalIgnoreCase));
-        string kind = highlighter ? "荧光笔" : "画笔";
-        var dialog = CreateEditor((save ? existing is null ? "保存" : "编辑常用" : "编辑当前") + kind, SettingsScroll(panel));
-        dialog.PrimaryButtonText = save ? "保存" : "应用";
+        string kind = highlighter ? Loc.T("modules.infinite.pens.highlighter") : Loc.T("modules.infinite.pens.pen");
+        var dialog = CreateEditor(save
+            ? existing is null ? Loc.T("modules.infinite.pens.titleSave", kind) : Loc.T("modules.infinite.pens.titleEditFavorite", kind)
+            : Loc.T("modules.infinite.pens.titleEditCurrent", kind), SettingsScroll(panel));
+        dialog.PrimaryButtonText = save ? Loc.T("modules.infinite.pens.save") : Loc.T("modules.infinite.pens.apply");
         dialog.IsPrimaryButtonEnabled = !save || UniqueName();
         if (save)
         {
-            var validation = new TextBlock { Text = "这个名称已用于另一支常用笔。", TextWrapping = TextWrapping.Wrap,
+            var validation = new TextBlock { Text = Loc.T("modules.infinite.pens.duplicateName"), TextWrapping = TextWrapping.Wrap,
                 Visibility = Visibility.Collapsed };
             panel.Children.Insert(1, validation);
             name.TextChanged += (_, _) =>

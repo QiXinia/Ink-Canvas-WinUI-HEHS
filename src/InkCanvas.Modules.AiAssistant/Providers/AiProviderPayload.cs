@@ -2,6 +2,7 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using InkCanvas.Core.Localization;
 
 namespace InkCanvas.Modules.AiAssistant.Providers;
 
@@ -18,7 +19,7 @@ public static class AiProviderPayload
             || connection.Model.Contains("gemini-3", StringComparison.OrdinalIgnoreCase));
     public static HttpRequestMessage Create(AiConnection connection, string key, AiProviderRequest input, bool stream)
     {
-        if (string.IsNullOrWhiteSpace(connection.Model)) throw new InvalidOperationException("请先选择或填写模型。");
+        if (string.IsNullOrWhiteSpace(connection.Model)) throw new InvalidOperationException(Loc.T("modules.ai.providerPayload.selectModelFirst"));
         var request = new HttpRequestMessage(HttpMethod.Post, AiEndpoint.Completion(connection, stream));
         Authenticate(request, connection, key);
         var body = new JsonObject { ["model"] = connection.Model, ["stream"] = stream };
@@ -65,7 +66,7 @@ public static class AiProviderPayload
         ConfigureTools(body, connection, input);
         if (connection.Search)
         {
-            if (!AiProviderCatalog.SupportsSearch(connection)) throw new InvalidOperationException("当前供应商与协议尚未配置联网搜索，请关闭此选项。");
+            if (!AiProviderCatalog.SupportsSearch(connection)) throw new InvalidOperationException(Loc.T("modules.ai.providerPayload.webSearchNotConfigured"));
             if (connection.Provider == "qwen")
             {
                 if (connection.Format == AiApiFormat.ChatCompletions) body["enable_search"] = true;
@@ -145,7 +146,7 @@ public static class AiProviderPayload
         if (image.StartsWith("data:", StringComparison.Ordinal))
         {
             int separator = image.IndexOf(";base64,", StringComparison.Ordinal);
-            if (separator < 0) throw new InvalidDataException("图片需要使用 Base64 编码。");
+            if (separator < 0) throw new InvalidDataException(Loc.T("modules.ai.providerPayload.imageNeedsBase64"));
             return (image[5..separator], image[(separator + 8)..]);
         }
         return ("image/png", image);

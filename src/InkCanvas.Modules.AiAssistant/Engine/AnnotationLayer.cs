@@ -1,3 +1,5 @@
+using InkCanvas.Core.Localization;
+
 namespace InkCanvas.Core.AiAssistant;
 
 /// <summary>解释步骤与图形标注的对应项；步骤序号从 1 开始。</summary>
@@ -35,9 +37,9 @@ public sealed class AnnotationLayer
 
 public static class AnnotationLayerPolicy
 {
-    public const string NoAnchorReason = "原图位置未知，已只显示文字解释，不生成标注。";
+    public static string NoAnchorReason => Loc.T("modules.ai.annotation.locationUnknown");
 
-    public const string NoAnnotationReason = "本次解释没有可定位的图形对象，仅显示文字。";
+    public static string NoAnnotationReason => Loc.T("modules.ai.annotation.noLocatableObjects");
 
     public static AnnotationLayer Build(AssistantSession session, AssistantRect anchor)
     {

@@ -1,6 +1,7 @@
+using InkCanvas.Controls.Lifecycle;
+using InkCanvas.Core.Localization;
 using InkCanvas.Extensibility;
 using InkCanvas.Host.Contracts;
-using Microsoft.UI.Windowing;
 
 namespace InkCanvas.Modules.InfiniteBoard;
 
@@ -11,6 +12,13 @@ public sealed class InfiniteBoardModule : IApplicationModule
         var workspace = new InfiniteBoardService(context.GetService<IDocumentWorkspaceHost>());
         context.RegisterCleanup(workspace.Dispose);
         context.Export<IInfiniteBoardService>(workspace);
+        var host = context.GetService<IDocumentWorkspaceHost>();
+        context.RegisterCommand(new("open", Loc.T("modules.infinite.module.name"), Loc.T("modules.infinite.command.open.description"), "\uF160", CommandPlacement.CanvasView), async () =>
+        {
+            if (!await host.CloseActiveBoardAsync()) return;
+            if (workspace.ActivateExisting()) return;
+            if (await host.CloseActiveDocumentAsync()) workspace.Open();
+        });
         workspace.RegisterAssistantTools(context);
     }
 
@@ -25,9 +33,7 @@ internal sealed partial class InfiniteBoardService(IDocumentWorkspaceHost host) 
     public bool ActivateExisting()
     {
         if (_window is not { } window) return false;
-        if (window.AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized } presenter)
-            presenter.Restore();
-        window.Activate();
+        WindowActivation.Show(window);
         return true;
     }
 
@@ -42,7 +48,7 @@ internal sealed partial class InfiniteBoardService(IDocumentWorkspaceHost host) 
             host.ConfigureWindow(window, 1180, 810, topmost: false);
             window.ConfigureFrame();
             host.Attach(window);
-            window.Activate();
+            WindowActivation.Show(window);
         }
         catch
         {

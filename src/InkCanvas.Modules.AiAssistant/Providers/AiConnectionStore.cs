@@ -1,4 +1,5 @@
 using System.Text.Json;
+using InkCanvas.Core.Localization;
 using Windows.Security.Credentials;
 
 namespace InkCanvas.Modules.AiAssistant.Providers;
@@ -50,13 +51,13 @@ public sealed class AiConnectionStore
 
     public void Save(AiConnection connection, string key, bool activate = true)
     {
-        if (!Guid.TryParseExact(connection.Id, "N", out _) || string.IsNullOrWhiteSpace(connection.Name)) throw new ArgumentException("连接名称无效。");
-        if (activate && string.IsNullOrWhiteSpace(connection.Model)) throw new ArgumentException("请先获取或填写模型 ID，再保存并使用。");
+        if (!Guid.TryParseExact(connection.Id, "N", out _) || string.IsNullOrWhiteSpace(connection.Name)) throw new ArgumentException(Loc.T("modules.ai.connectionStore.invalidConnectionName"));
+        if (activate && string.IsNullOrWhiteSpace(connection.Model)) throw new ArgumentException(Loc.T("modules.ai.connectionStore.modelIdRequired"));
         if (connection.Model?.Length > 512 || connection.SavedModels?.Any(model => model is null
-            || string.IsNullOrWhiteSpace(model.Id) || model.Id.Length > 512) == true) throw new ArgumentException("模型 ID 无效。");
+            || string.IsNullOrWhiteSpace(model.Id) || model.Id.Length > 512) == true) throw new ArgumentException(Loc.T("modules.ai.connectionStore.invalidModelId"));
         AiEndpoint.Validate(connection.BaseUrl);
         if (!string.IsNullOrWhiteSpace(connection.ModelsUrl)) AiEndpoint.Validate(connection.ModelsUrl);
-        if (!Enum.IsDefined(connection.Format) || connection.MaxOutputTokens is < 256 or > 131072) throw new ArgumentException("连接参数无效。");
+        if (!Enum.IsDefined(connection.Format) || connection.MaxOutputTokens is < 256 or > 131072) throw new ArgumentException(Loc.T("modules.ai.connectionStore.invalidConnectionParameters"));
         lock (_gate)
         {
             string original = _credentials.Read(connection.Id);
@@ -80,8 +81,8 @@ public sealed class AiConnectionStore
             var connections = _state.Connections;
             if (id.Length > 0)
             {
-                var connection = connections.FirstOrDefault(item => item.Id == id) ?? throw new ArgumentException("连接不存在。");
-                if (model is not null && !connection.ModelChoices().Any(item => item.Id == model)) throw new ArgumentException("此模型已移除。");
+                var connection = connections.FirstOrDefault(item => item.Id == id) ?? throw new ArgumentException(Loc.T("modules.ai.connectionStore.connectionNotFound"));
+                if (model is not null && !connection.ModelChoices().Any(item => item.Id == model)) throw new ArgumentException(Loc.T("modules.ai.connectionStore.modelRemoved"));
                 if (model is not null && connection.Model != model)
                     connections = connections.Select(item => item.Id == id
                         ? item with { Model = model, SavedModels = item.ModelChoices().ToArray() } : item).ToArray();

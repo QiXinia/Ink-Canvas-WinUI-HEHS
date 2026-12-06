@@ -2,6 +2,7 @@ using InkCanvas.App.Services;
 using InkCanvas.Controls.Controls;
 using InkCanvas.Controls.Theming;
 using InkCanvas.Core.Ink;
+using InkCanvas.Core.Localization;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -23,7 +24,7 @@ internal sealed class ColorEditorWindow : Window
 
     public ColorEditorWindow(Window owner, RectInt32 anchor, InkColor color, int theme, Action<InkColor> changed)
     {
-        Title = "自定义颜色 - Ink Canvas";
+        Title = Loc.T("dialogs.color.title");
         _changed = changed;
         _picker = new ColorPicker
         {
@@ -32,8 +33,8 @@ internal sealed class ColorEditorWindow : Window
             IsHexInputVisible = true, IsColorChannelTextInputVisible = true, IsMoreButtonVisible = false,
             HorizontalAlignment = HorizontalAlignment.Center, Width = 288,
         };
-        AutomationProperties.SetName(_picker, "自定义颜色取色器");
-        var header = new PopupHeader("自定义颜色", theme, canPin: false);
+        AutomationProperties.SetName(_picker, Loc.T("dialogs.color.accessible"));
+        var header = new PopupHeader(Loc.T("dialogs.color.header"), theme, canPin: false);
         header.CloseRequested += Close;
         var scroll = new ScrollViewer
         {

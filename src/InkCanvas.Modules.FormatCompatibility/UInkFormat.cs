@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Numerics;
 using InkCanvas.Core.Ink;
+using InkCanvas.Core.Localization;
 using InkCanvas.Features.Board;
 using InkCanvas.Host.Contracts;
 using MessagePack;
@@ -42,14 +43,14 @@ internal sealed partial class UInkFormat : IBoardFormatExtension
     private static BoardFormatPage[] Read(string path, CancellationToken token)
     {
         using var file = File.OpenRead(path);
-        if (file.Length is <= 0 or > MaxBytes) throw new InvalidDataException("UInk 文件大小超出支持范围。");
+        if (file.Length is <= 0 or > MaxBytes) throw new InvalidDataException(Loc.T("modules.other.formatCompatibility.errors.fileSize"));
         var bytes = new byte[checked((int)file.Length)];
         file.ReadExactly(bytes);
         var reader = new MessagePackReader(bytes);
         if (reader.ReadArrayHeader() != 7 || reader.ReadUInt16() != 0 || reader.ReadUInt16() is < 10 or >= 20 ||
             reader.ReadStringSequence() is not { Length: 36, IsSingleSegment: true } fileIdBytes ||
             !Guid.TryParse(System.Text.Encoding.ASCII.GetString(fileIdBytes.FirstSpan), out var fileId) || fileId == Guid.Empty)
-            throw new InvalidDataException("UInk 文件头无效或版本不受支持。");
+            throw new InvalidDataException(Loc.T("modules.other.formatCompatibility.errors.header"));
         _ = reader.ReadUInt32();
         _ = reader.ReadUInt32();
         _ = reader.ReadUInt32();
@@ -62,7 +63,7 @@ internal sealed partial class UInkFormat : IBoardFormatExtension
         while (!reader.End)
         {
             token.ThrowIfCancellationRequested();
-            if (++blocks > MaxBlocks) throw new InvalidDataException("UInk 文件包含过多的数据块。");
+            if (++blocks > MaxBlocks) throw new InvalidDataException(Loc.T("modules.other.formatCompatibility.errors.tooManyBlocks"));
             var next = reader;
             try { SkipValue(ref next, 0); }
             catch (Exception ex) when (ex is EndOfStreamException or MessagePackSerializationException or OverflowException) { break; }
@@ -125,13 +126,13 @@ internal sealed partial class UInkFormat : IBoardFormatExtension
                     ordered[^1].Key.Layer + 1, ordered.SelectMany(layer => layer.Strokes).ToArray(),
                     ordered.SelectMany(layer => layer.Images).ToArray());
             }).ToArray();
-        if (pages.Length is 0 or > MaxPages) throw new InvalidDataException("UInk 文件没有可打开的页面，或页数超出支持范围。");
+        if (pages.Length is 0 or > MaxPages) throw new InvalidDataException(Loc.T("modules.other.formatCompatibility.errors.noPages"));
         return pages;
     }
 
     private static void SkipValue(ref MessagePackReader reader, int depth)
     {
-        if (depth >= 24) throw new MessagePackSerializationException("UInk 数据嵌套过深。");
+        if (depth >= 24) throw new MessagePackSerializationException(Loc.T("modules.other.formatCompatibility.errors.nested"));
         int children = reader.NextMessagePackType switch
         {
             MessagePackType.Array => reader.ReadArrayHeader(),
@@ -145,7 +146,7 @@ internal sealed partial class UInkFormat : IBoardFormatExtension
     private static Dictionary<string, ReadOnlySequence<byte>> ReadMap(ref MessagePackReader reader)
     {
         int count = reader.ReadMapHeader();
-        if (count > 256) throw new MessagePackSerializationException("UInk 数据块字段过多。");
+        if (count > 256) throw new MessagePackSerializationException(Loc.T("modules.other.formatCompatibility.errors.tooManyFields"));
         var fields = new Dictionary<string, ReadOnlySequence<byte>>(count, StringComparer.Ordinal);
         for (int i = 0; i < count; i++)
         {
@@ -155,7 +156,7 @@ internal sealed partial class UInkFormat : IBoardFormatExtension
             {
                 string decoded = name.IsSingleSegment ? System.Text.Encoding.UTF8.GetString(name.FirstSpan) :
                     System.Text.Encoding.UTF8.GetString(name.ToArray());
-                if (!fields.TryAdd(decoded, value)) throw new MessagePackSerializationException("UInk 数据块包含重复字段。");
+                if (!fields.TryAdd(decoded, value)) throw new MessagePackSerializationException(Loc.T("modules.other.formatCompatibility.errors.duplicateField"));
             }
         }
         return fields;
@@ -214,7 +215,7 @@ internal sealed partial class UInkFormat : IBoardFormatExtension
         if (type <= 0 || !fields.TryGetValue("points", out var data)) return null;
         var reader = new MessagePackReader(data);
         int length = reader.ReadArrayHeader();
-        if (length <= 0 || length > MaxStrokePoints || length > budget) throw new InvalidDataException("UInk 笔迹点数超出支持范围。");
+        if (length <= 0 || length > MaxStrokePoints || length > budget) throw new InvalidDataException(Loc.T("modules.other.formatCompatibility.errors.strokePoints"));
         budget -= length;
         var points = new InkPoint[length];
         double x = 0, y = 0;
@@ -233,7 +234,7 @@ internal sealed partial class UInkFormat : IBoardFormatExtension
     private static InkPoint ReadPoint(ref MessagePackReader reader, bool readWidth)
     {
         int count = reader.ReadMapHeader();
-        if (count > 32) throw new MessagePackSerializationException("UInk 坐标数据无效。");
+        if (count > 32) throw new MessagePackSerializationException(Loc.T("modules.other.formatCompatibility.errors.invalidCoordinates"));
         float x = float.NaN, y = float.NaN, width = readWidth ? float.NaN : 1;
         for (int i = 0; i < count; i++)
         {
@@ -246,7 +247,7 @@ internal sealed partial class UInkFormat : IBoardFormatExtension
         }
         if (!float.IsFinite(x) || !float.IsFinite(y) || !float.IsFinite(width) || MathF.Abs(x) > 1e8f ||
             MathF.Abs(y) > 1e8f || width is <= 0 or > 100000)
-            throw new MessagePackSerializationException("UInk 坐标或笔宽无效。");
+            throw new MessagePackSerializationException(Loc.T("modules.other.formatCompatibility.errors.invalidWidth"));
         return new(x, y, .5f, width, 0);
     }
 
