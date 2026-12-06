@@ -1,0 +1,16 @@
+{
+  "settings.appearance.language.title": "Interface language",
+  "settings.appearance.language.note": "Takes effect after restarting Ink Canvas.",
+  "settings.appearance.language.auto": "Follow system",
+  "settings.appearance.language.builtIn": "Built in",
+  "settings.appearance.language.import": "Import language pack…",
+  "settings.appearance.language.openFolder": "Open language pack folder",
+  "settings.appearance.language.restartTitle": "Restart required",
+  "settings.appearance.language.restartMessage": "Restart Ink Canvas to apply the new language.",
+  "settings.appearance.language.restartNow": "Restart now",
+  "settings.appearance.language.later": "Later",
+  "settings.appearance.language.importSuccess": "Language pack imported.",
+  "settings.appearance.language.importFailed": "Could not import the language pack: {0}",
+  "settings.appearance.language.unavailable": "Language pack not found; using English.",
+  "settings.appearance.language.optionFormat": "{0} ({1})"
+}

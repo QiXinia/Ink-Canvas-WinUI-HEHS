@@ -1,0 +1,8 @@
+{
+  "Id": "inkcanvas.lang.zh-hans",
+  "Name": "简体中文",
+  "Locale": "zh-Hans",
+  "Version": "1.0.0",
+  "ApiVersion": 1,
+  "Strings": "strings.json"
+}
