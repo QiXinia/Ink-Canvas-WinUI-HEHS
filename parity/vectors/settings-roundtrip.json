@@ -1135,7 +1135,7 @@
       "id": "settings-6",
       "fn": "settingsRoundtrip",
       "input": [
-        "{\"appearance\":{\"language\":\"ja-JP\"}}"
+        "{\"appearance\":{\"language\":\"ja-JP\",\"isIconRegularStyle\":false}}"
       ],
       "expected": {
         "advanced": {
@@ -1323,7 +1323,7 @@
       "id": "settings-7",
       "fn": "settingsRoundtrip",
       "input": [
-        "{\"appearance\":{\"language\":\"\"}}"
+        "{\"appearance\":{\"language\":\"\",\"isIconRegularStyle\":false}}"
       ],
       "expected": {
         "advanced": {
