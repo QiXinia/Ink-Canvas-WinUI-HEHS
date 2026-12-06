@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "parity/schemas/langpack.schema.json",
+  "title": "langpack",
+  "description": "Windows 语言包清单 langpack.json；字符串表为同目录下的相对文件名。",
+  "type": "object",
+  "properties": {
+    "Id": {
+      "type": "string",
+      "description": "语言包唯一 ID，小写点分，例如 inkcanvas.lang.zh-hans。",
+      "pattern": "^(?=.*\\.)[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*$",
+      "minLength": 3,
+      "maxLength": 160
+    },
+    "Name": {
+      "type": "string",
+      "description": "语言包的显示名称（通常为本地语言写法）。",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "Locale": {
+      "type": "string",
+      "description": "语言标签，必须是 parity/i18n/locales.json 中登记的 tag。",
+      "enum": [
+        "en-US",
+        "en-GB",
+        "zh-Hans",
+        "es-ES",
+        "es-419",
+        "fr-FR",
+        "de-DE",
+        "ru-RU",
+        "pt-BR",
+        "tr-TR",
+        "hi-IN",
+        "vi-VN",
+        "ja-JP",
+        "it-IT",
+        "th-TH",
+        "ko-KR",
+        "id-ID",
+        "ar",
+        "zh-Hant-HK",
+        "zh-Hant-TW",
+        "da-DK",
+        "sv-SE",
+        "nl-NL"
+      ]
+    },
+    "Version": {
+      "type": "string",
+      "description": "语言包版本，semver。",
+      "pattern": "^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?$"
+    },
+    "ApiVersion": {
+      "type": "integer",
+      "description": "宿主加载协议版本，当前固定为 1。",
+      "const": 1
+    },
+    "Strings": {
+      "type": "string",
+      "description": "字符串表的相对文件名，必须位于语言包目录内且不得包含路径分隔符。",
+      "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._-]*\\.json$",
+      "maxLength": 128
+    }
+  },
+  "required": [
+    "Id",
+    "Name",
+    "Locale",
+    "Version",
+    "ApiVersion",
+    "Strings"
+  ],
+  "additionalProperties": false
+}

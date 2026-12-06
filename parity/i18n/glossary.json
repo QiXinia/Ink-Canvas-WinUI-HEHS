@@ -1,0 +1,23 @@
+{
+  "_note": "统一术语表：zh-Hans 为源语言，en-US 为回退基线；生成器与人工审校共用，翻译时优先采用本表。",
+  "terms": [
+    { "zh-Hans": "浮条", "en-US": "Floating bar", "note": "顶部/底部的悬浮工具栏，不是通用 toolbar" },
+    { "zh-Hans": "白板", "en-US": "Whiteboard", "note": "空白绘图板模式" },
+    { "zh-Hans": "黑板", "en-US": "Blackboard", "note": "深色背景绘图板模式" },
+    { "zh-Hans": "批注", "en-US": "Annotation", "note": "在课件/屏幕上的标注动作与结果" },
+    { "zh-Hans": "墨迹", "en-US": "Ink", "note": "手写笔迹数据整体；.icink 存档" },
+    { "zh-Hans": "笔迹", "en-US": "Stroke", "note": "单条笔画" },
+    { "zh-Hans": "荧光笔", "en-US": "Highlighter", "note": "半透明高亮笔" },
+    { "zh-Hans": "橡皮", "en-US": "Eraser", "note": "整笔或局部擦除工具" },
+    { "zh-Hans": "笔尖", "en-US": "Pen tip", "note": "笔的绘制点/压感位置" },
+    { "zh-Hans": "图层", "en-US": "Layer", "note": "墨迹分层" },
+    { "zh-Hans": "页面", "en-US": "Page", "note": "白板/黑板中的一页" },
+    { "zh-Hans": "文稿库", "en-US": "Board library", "note": "已保存白板文稿的浏览入口" },
+    { "zh-Hans": "视频展台", "en-US": "Visualizer", "note": "实物展台/摄像头模块显示名" },
+    { "zh-Hans": "助教", "en-US": "Assistant", "note": "AI 助教模块显示名" },
+    { "zh-Hans": "几何画板", "en-US": "Geometry board", "note": "解析几何绘图模块显示名" },
+    { "zh-Hans": "设置", "en-US": "Settings", "note": "设置窗口标题与入口" },
+    { "zh-Hans": "外观", "en-US": "Appearance", "note": "主题与界面语言所在设置分类" },
+    { "zh-Hans": "快捷键", "en-US": "Shortcut", "note": "键盘快捷键" }
+  ]
+}

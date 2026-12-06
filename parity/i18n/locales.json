@@ -1,0 +1,237 @@
+{
+  "schemaVersion": 1,
+  "fallback": "en-US",
+  "source": "zh-Hans",
+  "locales": [
+    {
+      "tag": "en-US",
+      "displayName": "English (United States)",
+      "nativeName": "English (United States)",
+      "platforms": ["windows", "harmony"],
+      "builtIn": { "windows": true, "harmony": true },
+      "rtl": false,
+      "fonts": { "windows": "Segoe UI", "harmony": "HarmonyOS Sans" },
+      "packId": null
+    },
+    {
+      "tag": "en-GB",
+      "displayName": "English (United Kingdom)",
+      "nativeName": "English (United Kingdom)",
+      "platforms": ["windows", "harmony"],
+      "builtIn": { "windows": false, "harmony": true },
+      "rtl": false,
+      "fonts": { "windows": "Segoe UI", "harmony": "HarmonyOS Sans" },
+      "packId": "inkcanvas.lang.en-gb"
+    },
+    {
+      "tag": "zh-Hans",
+      "displayName": "Chinese (Simplified)",
+      "nativeName": "简体中文",
+      "platforms": ["windows", "harmony"],
+      "builtIn": { "windows": false, "harmony": true },
+      "rtl": false,
+      "fonts": { "windows": "Microsoft YaHei UI", "harmony": "HarmonyOS Sans SC" },
+      "packId": "inkcanvas.lang.zh-hans"
+    },
+    {
+      "tag": "es-ES",
+      "displayName": "Spanish (Spain)",
+      "nativeName": "Español (España)",
+      "platforms": ["windows"],
+      "builtIn": { "windows": false, "harmony": false },
+      "rtl": false,
+      "fonts": { "windows": "Segoe UI", "harmony": "HarmonyOS Sans" },
+      "packId": "inkcanvas.lang.es-es"
+    },
+    {
+      "tag": "es-419",
+      "displayName": "Spanish (Latin America)",
+      "nativeName": "Español (Latinoamérica)",
+      "platforms": ["windows"],
+      "builtIn": { "windows": false, "harmony": false },
+      "rtl": false,
+      "fonts": { "windows": "Segoe UI", "harmony": "HarmonyOS Sans" },
+      "packId": "inkcanvas.lang.es-419"
+    },
+    {
+      "tag": "fr-FR",
+      "displayName": "French (France)",
+      "nativeName": "Français (France)",
+      "platforms": ["windows"],
+      "builtIn": { "windows": false, "harmony": false },
+      "rtl": false,
+      "fonts": { "windows": "Segoe UI", "harmony": "HarmonyOS Sans" },
+      "packId": "inkcanvas.lang.fr-fr"
+    },
+    {
+      "tag": "de-DE",
+      "displayName": "German (Germany)",
+      "nativeName": "Deutsch (Deutschland)",
+      "platforms": ["windows"],
+      "builtIn": { "windows": false, "harmony": false },
+      "rtl": false,
+      "fonts": { "windows": "Segoe UI", "harmony": "HarmonyOS Sans" },
+      "packId": "inkcanvas.lang.de-de"
+    },
+    {
+      "tag": "ru-RU",
+      "displayName": "Russian (Russia)",
+      "nativeName": "Русский (Россия)",
+      "platforms": ["windows"],
+      "builtIn": { "windows": false, "harmony": false },
+      "rtl": false,
+      "fonts": { "windows": "Segoe UI", "harmony": "HarmonyOS Sans" },
+      "packId": "inkcanvas.lang.ru-ru"
+    },
+    {
+      "tag": "pt-BR",
+      "displayName": "Portuguese (Brazil)",
+      "nativeName": "Português (Brasil)",
+      "platforms": ["windows"],
+      "builtIn": { "windows": false, "harmony": false },
+      "rtl": false,
+      "fonts": { "windows": "Segoe UI", "harmony": "HarmonyOS Sans" },
+      "packId": "inkcanvas.lang.pt-br"
+    },
+    {
+      "tag": "tr-TR",
+      "displayName": "Turkish (Türkiye)",
+      "nativeName": "Türkçe (Türkiye)",
+      "platforms": ["windows"],
+      "builtIn": { "windows": false, "harmony": false },
+      "rtl": false,
+      "fonts": { "windows": "Segoe UI", "harmony": "HarmonyOS Sans" },
+      "packId": "inkcanvas.lang.tr-tr"
+    },
+    {
+      "tag": "hi-IN",
+      "displayName": "Hindi (India)",
+      "nativeName": "हिन्दी (भारत)",
+      "platforms": ["windows"],
+      "builtIn": { "windows": false, "harmony": false },
+      "rtl": false,
+      "fonts": { "windows": "Nirmala UI", "harmony": "HarmonyOS Sans" },
+      "packId": "inkcanvas.lang.hi-in"
+    },
+    {
+      "tag": "vi-VN",
+      "displayName": "Vietnamese (Vietnam)",
+      "nativeName": "Tiếng Việt (Việt Nam)",
+      "platforms": ["windows"],
+      "builtIn": { "windows": false, "harmony": false },
+      "rtl": false,
+      "fonts": { "windows": "Segoe UI", "harmony": "HarmonyOS Sans" },
+      "packId": "inkcanvas.lang.vi-vn"
+    },
+    {
+      "tag": "ja-JP",
+      "displayName": "Japanese (Japan)",
+      "nativeName": "日本語 (日本)",
+      "platforms": ["windows"],
+      "builtIn": { "windows": false, "harmony": false },
+      "rtl": false,
+      "fonts": { "windows": "Yu Gothic UI", "harmony": "HarmonyOS Sans" },
+      "packId": "inkcanvas.lang.ja-jp"
+    },
+    {
+      "tag": "it-IT",
+      "displayName": "Italian (Italy)",
+      "nativeName": "Italiano (Italia)",
+      "platforms": ["windows"],
+      "builtIn": { "windows": false, "harmony": false },
+      "rtl": false,
+      "fonts": { "windows": "Segoe UI", "harmony": "HarmonyOS Sans" },
+      "packId": "inkcanvas.lang.it-it"
+    },
+    {
+      "tag": "th-TH",
+      "displayName": "Thai (Thailand)",
+      "nativeName": "ไทย (ประเทศไทย)",
+      "platforms": ["windows"],
+      "builtIn": { "windows": false, "harmony": false },
+      "rtl": false,
+      "fonts": { "windows": "Leelawadee UI", "harmony": "HarmonyOS Sans" },
+      "packId": "inkcanvas.lang.th-th"
+    },
+    {
+      "tag": "ko-KR",
+      "displayName": "Korean (Korea)",
+      "nativeName": "한국어 (대한민국)",
+      "platforms": ["windows"],
+      "builtIn": { "windows": false, "harmony": false },
+      "rtl": false,
+      "fonts": { "windows": "Malgun Gothic", "harmony": "HarmonyOS Sans" },
+      "packId": "inkcanvas.lang.ko-kr"
+    },
+    {
+      "tag": "id-ID",
+      "displayName": "Indonesian (Indonesia)",
+      "nativeName": "Bahasa Indonesia (Indonesia)",
+      "platforms": ["windows"],
+      "builtIn": { "windows": false, "harmony": false },
+      "rtl": false,
+      "fonts": { "windows": "Segoe UI", "harmony": "HarmonyOS Sans" },
+      "packId": "inkcanvas.lang.id-id"
+    },
+    {
+      "tag": "ar",
+      "displayName": "Arabic",
+      "nativeName": "العربية",
+      "platforms": ["windows"],
+      "builtIn": { "windows": false, "harmony": false },
+      "rtl": true,
+      "fonts": { "windows": "Segoe UI", "harmony": "HarmonyOS Sans" },
+      "packId": "inkcanvas.lang.ar"
+    },
+    {
+      "tag": "zh-Hant-HK",
+      "displayName": "Chinese (Traditional, Hong Kong)",
+      "nativeName": "繁體中文（香港）",
+      "platforms": ["windows", "harmony"],
+      "builtIn": { "windows": false, "harmony": true },
+      "rtl": false,
+      "fonts": { "windows": "Microsoft JhengHei UI", "harmony": "HarmonyOS Sans TC" },
+      "packId": "inkcanvas.lang.zh-hant-hk"
+    },
+    {
+      "tag": "zh-Hant-TW",
+      "displayName": "Chinese (Traditional, Taiwan)",
+      "nativeName": "繁體中文（台灣）",
+      "platforms": ["windows", "harmony"],
+      "builtIn": { "windows": false, "harmony": true },
+      "rtl": false,
+      "fonts": { "windows": "Microsoft JhengHei UI", "harmony": "HarmonyOS Sans TC" },
+      "packId": "inkcanvas.lang.zh-hant-tw"
+    },
+    {
+      "tag": "da-DK",
+      "displayName": "Danish (Denmark)",
+      "nativeName": "Dansk (Danmark)",
+      "platforms": ["windows"],
+      "builtIn": { "windows": false, "harmony": false },
+      "rtl": false,
+      "fonts": { "windows": "Segoe UI", "harmony": "HarmonyOS Sans" },
+      "packId": "inkcanvas.lang.da-dk"
+    },
+    {
+      "tag": "sv-SE",
+      "displayName": "Swedish (Sweden)",
+      "nativeName": "Svenska (Sverige)",
+      "platforms": ["windows"],
+      "builtIn": { "windows": false, "harmony": false },
+      "rtl": false,
+      "fonts": { "windows": "Segoe UI", "harmony": "HarmonyOS Sans" },
+      "packId": "inkcanvas.lang.sv-se"
+    },
+    {
+      "tag": "nl-NL",
+      "displayName": "Dutch (Netherlands)",
+      "nativeName": "Nederlands (Nederland)",
+      "platforms": ["windows"],
+      "builtIn": { "windows": false, "harmony": false },
+      "rtl": false,
+      "fonts": { "windows": "Segoe UI", "harmony": "HarmonyOS Sans" },
+      "packId": "inkcanvas.lang.nl-nl"
+    }
+  ]
+}

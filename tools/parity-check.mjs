@@ -9,7 +9,7 @@ import { extractGlyphs, SRC_PATH } from './extract-glyphs.mjs';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const STATUS = new Set(['planned', 'ported', 'adapted', 'not-ported']);
 const PHASES = new Set(['A', 'B', 'C', 'D', 'E', 'F', 'G']);
-const SCHEMAS = ['settings', 'icink', 'board-pack', 'ppt-manifest'];
+const SCHEMAS = ['settings', 'icink', 'board-pack', 'ppt-manifest', 'langpack'];
 
 export function validateManifest(manifest, root, opts, errors) {
   const scopePhase = opts.phase || null;
