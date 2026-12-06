@@ -29,32 +29,12 @@ public static class BuiltinStrings
     private static readonly IReadOnlyDictionary<string, string> EmptyTable =
         new Dictionary<string, string>(StringComparer.Ordinal);
 
-    private static readonly IReadOnlyDictionary<string, string> Zh_Hans =
-        new Dictionary<string, string>(StringComparer.Ordinal)
-        {
-            ["settings.appearance.language.auto"] = "跟随系统",
-            ["settings.appearance.language.builtIn"] = "内置",
-            ["settings.appearance.language.import"] = "导入语言包…",
-            ["settings.appearance.language.importFailed"] = "无法导入语言包：{0}",
-            ["settings.appearance.language.importSuccess"] = "语言包已导入。",
-            ["settings.appearance.language.later"] = "稍后",
-            ["settings.appearance.language.note"] = "重启 Ink Canvas 后生效。",
-            ["settings.appearance.language.openFolder"] = "打开语言包文件夹",
-            ["settings.appearance.language.optionFormat"] = "{0}（{1}）",
-            ["settings.appearance.language.restartMessage"] = "重启 Ink Canvas 以应用新语言。",
-            ["settings.appearance.language.restartNow"] = "立即重启",
-            ["settings.appearance.language.restartTitle"] = "需要重启",
-            ["settings.appearance.language.title"] = "界面语言",
-            ["settings.appearance.language.unavailable"] = "未找到语言包，已回退英文。",
-        };
-
     /// <summary>Returns the built-in table for <paramref name="tag"/>, or an empty table.</summary>
     public static IReadOnlyDictionary<string, string> For(string tag)
     {
         return tag switch
         {
             "en-US" => EnUs,
-            "zh-Hans" => Zh_Hans,
             _ => EmptyTable,
         };
     }
