@@ -14,6 +14,7 @@ export interface AdvancedSettings {
   fingerModeBoundsWidthEraserSize: number;
   isEnableEdgeGestureUtil: boolean;
   isLogEnabled: boolean;
+  enableDeveloperOptions: boolean;
   isSecondConfimeWhenShutdownApp: boolean;
 }
 
@@ -252,6 +253,7 @@ export function createDefaultSettings(): AppSettings {
       fingerModeBoundsWidthEraserSize: 0.8,
       isEnableEdgeGestureUtil: false,
       isLogEnabled: true,
+      enableDeveloperOptions: false,
       isSecondConfimeWhenShutdownApp: false
     },
     appearance: {
@@ -435,6 +437,7 @@ export function resetToRecommendation(settings: AppSettings): void {
   settings.advanced.nibModeBoundsWidthEraserSize = 0.8;
   settings.advanced.fingerModeBoundsWidthEraserSize = 0.8;
   settings.advanced.isLogEnabled = true;
+  settings.advanced.enableDeveloperOptions = false;
   settings.advanced.isSecondConfimeWhenShutdownApp = false;
   settings.advanced.isEnableEdgeGestureUtil = false;
 

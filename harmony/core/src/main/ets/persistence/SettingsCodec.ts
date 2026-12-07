@@ -84,6 +84,7 @@ const DEF_ADVANCED = new SectionDef('advanced', [
   new FieldDef('fingerModeBoundsWidthEraserSize', NUM),
   new FieldDef('isEnableEdgeGestureUtil', BOOL),
   new FieldDef('isLogEnabled', BOOL),
+  new FieldDef('enableDeveloperOptions', BOOL),
   new FieldDef('isSecondConfimeWhenShutdownApp', BOOL)
 ]);
 
