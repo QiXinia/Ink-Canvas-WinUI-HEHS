@@ -1,0 +1,22 @@
+{
+  "dataset": "Google MathWriting 2024 excerpt",
+  "symbolSplitSeed": "sha256(label \u002B normalized glyph geometry \u002B math-ink-eval-v1)",
+  "officialSplitCounts": {
+    "symbols": 100,
+    "train": 100,
+    "synthetic": 100,
+    "valid": 100,
+    "test": 100
+  },
+  "symbolTraining": 78,
+  "symbolValidation": 22,
+  "uniqueSymbolGeometryGroups": 100,
+  "symbolReferenceRowsAvailableInExcerptTrainingSplit": 220,
+  "uniqueGlyphTraining": 293,
+  "glyphValidation": 22,
+  "excludedValidationGlyphReferences": 1,
+  "expressionTraining": 200,
+  "expressionValidation": 100,
+  "expressionTest": 100,
+  "sourceArchiveSha256": "cba038def001480a89962b25cb20a60df4c4145e94c86ef9d2af65f192cb82bc"
+}

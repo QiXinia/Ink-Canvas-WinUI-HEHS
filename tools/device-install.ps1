@@ -4,13 +4,16 @@
 #   pwsh -File tools/device-install.ps1 -HapPath <unsigned.hap>   # 自动尝试本地签名（需证书链，推荐 DevEco 自动签名）
 param(
     [string]$HapPath = 'D:\InkCanvas\harmony\entry\build\default\outputs\default\entry-default-unsigned.hap',
-    [string]$BundleName = 'com.inkcanvas.harmony',
+    [string]$BundleName = 'hehs.inkcanvas.qiqi',
     [string]$Ability = 'EntryAbility',
     [string]$OutDir = 'D:\InkCanvas\artifacts\device',
     [switch]$SkipSign
 )
 $ErrorActionPreference = 'Stop'
-$hdc = 'E:\EcoStudioCLI\command-line-tools\sdk\default\openharmony\toolchains\hdc.exe'
+if (-not $env:OHOS_BASE_SDK_HOME) {
+    . (Join-Path $PSScriptRoot 'harmony-env.ps1')
+}
+$hdc = Join-Path $env:OHOS_BASE_SDK_HOME 'default\openharmony\toolchains\hdc.exe'
 if (-not (Test-Path $hdc)) { throw "hdc 不存在：$hdc" }
 New-Item -ItemType Directory -Force $OutDir | Out-Null
 
@@ -24,7 +27,7 @@ $installPath = $HapPath
 if (-not $SkipSign -and $HapPath -match 'unsigned') {
     $signed = $HapPath -replace 'unsigned', 'signed'
     try {
-        & pwsh -NoProfile -File 'D:\InkCanvas\tools\sign-hap.ps1' -HapPath $HapPath -OutPath $signed -BundleName $BundleName
+        & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'sign-hap.ps1') -HapPath $HapPath -OutPath $signed -BundleName $BundleName
         if (Test-Path $signed) { $installPath = $signed }
     } catch {
         Write-Host '本地签名失败（需完整证书链）。请在 DevEco Studio 用华为账号自动签名后，用签名包重试 -SkipSign。'

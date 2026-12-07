@@ -5,17 +5,16 @@ param(
     [string]$OutDir = 'D:\InkCanvas\artifacts\device'
 )
 $ErrorActionPreference = 'Continue'
-$hdc = 'E:\EcoStudioCLI\command-line-tools\sdk\default\openharmony\toolchains\hdc.exe'
 
 Write-Host '=== 自动冒烟 ==='
-& pwsh -NoProfile -File 'D:\InkCanvas\tools\device-install.ps1' -HapPath $HapPath -OutDir $OutDir
+& pwsh -NoProfile -File (Join-Path $PSScriptRoot 'device-install.ps1') -HapPath $HapPath -OutDir $OutDir
 $code = $LASTEXITCODE
 
 Write-Host ''
 Write-Host '=== 崩溃/异常检查 ==='
 $log = Get-ChildItem "$OutDir\hilog-*.txt" | Sort-Object LastWriteTime -Descending | Select-Object -First 1
 if ($log) {
-    $bad = Select-String -Path $log.FullName -Pattern 'JsError|AppFreeze|CppCrash|FATAL|com.inkcanvas.harmony.*crash'
+    $bad = Select-String -Path $log.FullName -Pattern 'JsError|AppFreeze|CppCrash|FATAL|hehs.inkcanvas.qiqi.*crash'
     if ($bad) { Write-Host '发现异常:'; $bad | Select-Object -Last 20 | ForEach-Object { Write-Host $_.Line } }
     else { Write-Host '未发现崩溃/冻屏关键字。' }
 }

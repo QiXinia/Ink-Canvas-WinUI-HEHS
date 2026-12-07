@@ -5,14 +5,29 @@
 param(
     [string]$HapPath = 'D:\InkCanvas\harmony\entry\build\default\outputs\default\entry-default-unsigned.hap',
     [string]$OutPath = 'D:\InkCanvas\harmony\entry\build\default\outputs\default\entry-default-signed.hap',
-    [string]$BundleName = 'com.inkcanvas.harmony'
+    [string]$BundleName = 'hehs.inkcanvas.qiqi',
+    [string]$SigningDirectory = $env:INKCANVAS_HARMONY_SIGNING_DIR
 )
 $ErrorActionPreference = 'Stop'
-$clt = 'E:\EcoStudioCLI\command-line-tools'
-$java = Join-Path $clt 'tool\jre\bin\java.exe'
-$keytool = Join-Path $clt 'tool\jre\bin\keytool.exe'
-$lib = Join-Path $clt 'sdk\default\openharmony\toolchains\lib'
+if (-not $env:OHOS_BASE_SDK_HOME) {
+    . (Join-Path $PSScriptRoot 'harmony-env.ps1')
+}
+$java = (Get-Command java.exe -CommandType Application -ErrorAction Stop).Source
+$keytool = Join-Path (Split-Path -Parent $java) 'keytool.exe'
+$lib = Join-Path $env:OHOS_BASE_SDK_HOME 'default\openharmony\toolchains\lib'
 $signTool = Join-Path $lib 'hap-sign-tool.jar'
+if ($SigningDirectory) {
+    $passwordFile = Join-Path $SigningDirectory 'keystore.dpapi'
+    $secret = Get-Content -LiteralPath $passwordFile | ConvertTo-SecureString
+    $password = [System.Net.NetworkCredential]::new('', $secret).Password
+    & $java -jar $signTool sign-app -mode localSign -keyAlias InkCanvasDebug `
+        -signAlg SHA256withECDSA -appCertFile (Join-Path $SigningDirectory 'InkCanvasDebug.cer') `
+        -profileFile (Join-Path $SigningDirectory 'InkCanvasCloudDebug.p7b') `
+        -keystoreFile (Join-Path $SigningDirectory 'InkCanvasDebug.p12') `
+        -keyPwd $password -keystorePwd $password -inFile $HapPath -outFile $OutPath
+    if ($LASTEXITCODE -ne 0) { throw '华为调试证书签名失败' }
+    return
+}
 $keystore = Join-Path $lib 'OpenHarmony.p12'
 $profileCert = Join-Path $lib 'OpenHarmonyProfileDebug.pem'
 $work = 'D:\dev-cache\harmony\sign'

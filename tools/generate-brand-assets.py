@@ -16,6 +16,8 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parents[1]
 BRAND = ROOT / "Images" / "Brand"
 APP = ROOT / "src" / "InkCanvas.App" / "Assets"
+HARMONY_MEDIA = ROOT / "harmony" / "AppScope" / "resources" / "base" / "media"
+HARMONY_ENTRY_MEDIA = ROOT / "harmony" / "entry" / "src" / "main" / "resources" / "base" / "media"
 PALETTES = {"Light": ("#182F49", "#0067C0"), "Dark": ("#F2F6FC", "#60CDFF")}
 VIEWBOX = "100 20 440 440"
 
@@ -34,9 +36,22 @@ def raster(vector, size=1024):
     return Image.frombytes("RGBA", (pixmap.width, pixmap.height), pixmap.samples)
 
 
+def harmony_icons(paths):
+    foreground = raster(svg(paths, *PALETTES["Light"]), size=2048).resize((1024, 1024), Image.Resampling.LANCZOS)
+    background = Image.new("RGB", (1024, 1024), "#F5F8FF")
+    flat = background.copy()
+    flat.paste(foreground, mask=foreground.getchannel("A"))
+    foreground.save(HARMONY_MEDIA / "app_icon_foreground.png", optimize=True)
+    background.save(HARMONY_MEDIA / "app_icon_background.png", optimize=True)
+    launch_icon = flat.resize((144, 144), Image.Resampling.LANCZOS)
+    for directory in (HARMONY_MEDIA, HARMONY_ENTRY_MEDIA):
+        launch_icon.save(directory / "app_icon.png", optimize=True)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--source", type=Path, default=BRAND / "Logo.Source.svg")
+    parser.add_argument("--harmony-only", action="store_true")
     args = parser.parse_args()
     BRAND.mkdir(parents=True, exist_ok=True)
     APP.mkdir(parents=True, exist_ok=True)
@@ -48,6 +63,10 @@ def main():
         raise ValueError("Expected the supplied background path, board outline and ink mark")
     # The first compound path is a white canvas. The last two are the authored mark.
     paths = paths[1:]
+    if args.harmony_only:
+        harmony_icons(paths)
+        print("Generated 1024px HarmonyOS icon layers and 144px launch icon")
+        return
     for theme, (outline, ink) in PALETTES.items():
         vector = svg(paths, outline, ink)
         (BRAND / f"InkCanvas.{theme}.svg").write_text(vector, encoding="utf-8")

@@ -1,10 +1,12 @@
 # setup-harmony-toolchain.ps1 — 验证 HarmonyOS 命令行工具（内嵌 SDK）并配置 E 盘缓存
-# 实际安装位置：E:\EcoStudioCLI\command-line-tools（用户解压）
-# 构建缓存统一放 E 盘：E:\harmony-cache\{hvigor,ohpm,npm}
+# 使用 -CliRoot 选择已解压的命令行工具，用 -RequireRelease 校验上架工具链。
+# 工具链未附带 JDK 时，可用 -JdkRoot 指定本机 JDK。
 # 不修改系统 PATH / 不写用户级环境变量；构建脚本用绝对路径 + 会话级 env 调用。
 param(
-    [string]$CliRoot = 'E:\EcoStudioCLI',
-    [string]$CacheRoot = 'E:\harmony-cache',
+    [string]$CliRoot = 'D:\dev-cache\harmony\release-26.0.0',
+    [string]$CacheRoot = 'D:\dev-cache\harmony\release-26.0.0',
+    [string]$JdkRoot,
+    [switch]$RequireRelease,
     [switch]$Quiet
 )
 $ErrorActionPreference = 'Stop'
@@ -24,6 +26,30 @@ if ($missing.Count -gt 0) {
     Write-Host ("[未就绪] 缺少目录：{0}（可能解压未完成）" -f ($missing -join ', '))
     Get-ChildItem $clt | Select-Object Name, LastWriteTime | Format-Table | Out-String | Write-Host
     exit 2
+}
+
+$sdkManifest = Join-Path $clt 'sdk\default\openharmony\ets\oh-uni-package.json'
+$sdk = if (Test-Path -LiteralPath $sdkManifest) { Get-Content -LiteralPath $sdkManifest -Raw | ConvertFrom-Json }
+if ($RequireRelease -and $sdk.releaseType -notmatch '^Release\d*$') {
+    throw "应用市场构建需要正式版 SDK，请检查 $sdkManifest（当前 $($sdk.version) $($sdk.releaseType)）"
+}
+if ($sdk) { Write-Host "[SDK] $($sdk.version) $($sdk.releaseType)" }
+
+$pathEntries = @($bin)
+$previewerBin = Join-Path $clt 'sdk\default\openharmony\previewer\common\bin'
+if (Test-Path -LiteralPath $previewerBin) { $pathEntries += $previewerBin }
+$bundledJdk = Join-Path $clt 'tool\jre'
+if (-not $JdkRoot -and (Test-Path -LiteralPath (Join-Path $bundledJdk 'bin\java.exe') -PathType Leaf)) {
+    $JdkRoot = $bundledJdk
+}
+$jdkEnv = ''
+if ($JdkRoot) {
+    $jdkBin = Join-Path $JdkRoot 'bin'
+    if (-not (Test-Path -LiteralPath (Join-Path $jdkBin 'java.exe') -PathType Leaf)) {
+        throw "JDK 目录缺少 bin\java.exe：$JdkRoot"
+    }
+    $pathEntries += $jdkBin
+    $jdkEnv = '$env:JAVA_HOME = ' + "'$($JdkRoot.Replace("'", "''"))'"
 }
 
 if (-not $Quiet) {
@@ -49,7 +75,8 @@ foreach ($sub in @('hvigor', 'ohpm', 'npm')) {
 $envScript = Join-Path $PSScriptRoot 'harmony-env.ps1'
 @"
 # 由 setup-harmony-toolchain.ps1 生成 — 会话级 HarmonyOS 构建环境
-`$env:PATH = "$bin;" + `$env:PATH
+`$env:PATH = "$($pathEntries -join ';');" + `$env:PATH
+$jdkEnv
 `$env:HVIGOR_USER_HOME = "$CacheRoot\hvigor"
 `$env:OHPM_HOME = "$CacheRoot\ohpm"
 `$env:NPM_CONFIG_CACHE = "$CacheRoot\npm"
