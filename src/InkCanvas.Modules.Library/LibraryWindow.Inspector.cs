@@ -21,6 +21,7 @@ internal sealed partial class LibraryWindow
         Padding = new Thickness(12), Visibility = Visibility.Collapsed };
     private readonly TextBox _suggestedTitle = new() { Header = Loc.T("modules.library.inspector.suggestedName"), MaxLength = 100 };
     private readonly ComboBox _suggestedSubject = new() { Header = Loc.T("modules.library.inspector.suggestedSubject"), HorizontalAlignment = HorizontalAlignment.Stretch };
+    private string[] _suggestedSubjectValues = Array.Empty<string>();
     private readonly TextBlock _subjectLabel = new() { TextWrapping = TextWrapping.Wrap };
     private string _suggestionLevel;
     private readonly TextBox _suggestedDescription = new() { Header = Loc.T("modules.library.inspector.summary"), TextWrapping = TextWrapping.Wrap, AcceptsReturn = true, MinHeight = 88, MaxHeight = 180 };
@@ -246,9 +247,13 @@ internal sealed partial class LibraryWindow
             if (request.IsCancellationRequested || _closed || !ReferenceEquals(_files.SelectedItem, entry)) return;
             _aiSuggestion = result; _suggestionPath = entry.Path; _suggestionLength = length; _suggestionWritten = written;
             _suggestedTitle.Text = result.Title; _suggestedDescription.Text = result.Description;
-            _suggestedSubject.ItemsSource = new[] { CategoryUncategorized }.Concat(AcademicSubjects.For(_suggestionLevel)).ToArray();
-            _suggestedSubject.SelectedItem = AcademicSubjects.IsValid(_suggestionLevel, result.Subject) ? result.Subject
-                : AcademicSubjects.IsValid(_suggestionLevel, metadata?.Subject) ? metadata.Subject : CategoryUncategorized;
+            string[] subjectValues = new[] { CategoryUncategorized }.Concat(AcademicSubjects.For(_suggestionLevel)).ToArray();
+            _suggestedSubjectValues = subjectValues;
+            _suggestedSubject.ItemsSource = subjectValues.Select(value => value == CategoryUncategorized ? value : AcademicSubjects.SubjectLabel(value)).ToArray();
+            int subjectIndex = 0;
+            if (AcademicSubjects.IsValid(_suggestionLevel, result.Subject)) subjectIndex = Array.IndexOf(subjectValues, result.Subject);
+            else if (AcademicSubjects.IsValid(_suggestionLevel, metadata?.Subject)) subjectIndex = Array.IndexOf(subjectValues, metadata.Subject);
+            _suggestedSubject.SelectedIndex = subjectIndex >= 0 ? subjectIndex : 0;
             _suggestion.Visibility = Visibility.Visible; _status.Text = Loc.T("modules.library.inspector.suggestionReady");
         }
         finally { if (ReferenceEquals(_aiLoad, request)) _aiLoad = null; _analyzing = false; if (!_closed) UpdateSelection(); }
@@ -262,7 +267,9 @@ internal sealed partial class LibraryWindow
         _applyingSuggestion = true; _applySuggestion.IsEnabled = false;
         try
         {
-            string subject = _suggestedSubject.SelectedItem as string;
+            int subjectIndex = _suggestedSubject.SelectedIndex;
+            string subject = subjectIndex > 0 && subjectIndex < _suggestedSubjectValues.Length
+                ? _suggestedSubjectValues[subjectIndex] : CategoryUncategorized;
             string path = await BoardService.UpdateArchiveDetailsAsync(entry.Path, title, _suggestedDescription.Text.Trim(),
                 _suggestionLength, _suggestionWritten, _suggestionLevel, subject == CategoryUncategorized ? "" : subject, true, _lifetime.Token);
             RelocatePaths(entry.Path, path); await _store.SaveAsync();
@@ -284,23 +291,45 @@ internal sealed partial class LibraryWindow
         DateTime written = stamp.LastWriteTimeUtc;
         var metadata = await _store.ReadMetadataAsync(entry.Path, _lifetime.Token);
         if (_closed) return;
-        var levels = new ComboBox { Header = Loc.T("modules.library.inspector.level"), ItemsSource = AcademicSubjects.Levels, HorizontalAlignment = HorizontalAlignment.Stretch };
+        var levels = new ComboBox { Header = Loc.T("modules.library.inspector.level"),
+            ItemsSource = AcademicSubjects.Levels.Select(AcademicSubjects.LevelLabel).ToArray(), HorizontalAlignment = HorizontalAlignment.Stretch };
         var subjects = new ComboBox { Header = Loc.T("modules.library.inspector.subject"), HorizontalAlignment = HorizontalAlignment.Stretch };
         levels.SelectionChanged += (_, _) =>
         {
-            subjects.ItemsSource = new[] { CategoryUncategorized }.Concat(AcademicSubjects.For(levels.SelectedItem as string)).ToArray();
+            subjects.ItemsSource = SubjectValues(LevelAt(levels.SelectedIndex)).Select(SubjectDisplay).ToArray();
             subjects.SelectedIndex = 0;
         };
-        levels.SelectedItem = AcademicSubjects.Levels.Contains(metadata?.EducationLevel) ? metadata.EducationLevel : _store.State.EducationLevel;
-        if (AcademicSubjects.IsValid(levels.SelectedItem as string, metadata?.Subject)) subjects.SelectedItem = metadata.Subject;
+        int initialLevel = 0;
+        for (int index = 0; index < AcademicSubjects.Levels.Count; index++)
+        {
+            if (AcademicSubjects.Levels[index] == (AcademicSubjects.Levels.Contains(metadata?.EducationLevel) ? metadata.EducationLevel : _store.State.EducationLevel))
+            {
+                initialLevel = index;
+                break;
+            }
+        }
+        levels.SelectedIndex = initialLevel;
+        string initialLevelValue = LevelAt(initialLevel);
+        if (AcademicSubjects.IsValid(initialLevelValue, metadata?.Subject))
+        {
+            int subjectIndex = Array.IndexOf(SubjectValues(initialLevelValue), metadata.Subject);
+            if (subjectIndex >= 0) subjects.SelectedIndex = subjectIndex;
+        }
         var dialog = new ContentDialog { Title = Loc.T("modules.library.inspector.classification"), Content = new StackPanel { Spacing = 12, Children = { levels, subjects } },
             PrimaryButtonText = Loc.T("modules.library.inspector.save"), CloseButtonText = Loc.T("modules.library.window.cancel"), XamlRoot = _root.XamlRoot };
         LocalizedTypography.Apply(dialog);
         if (await dialog.ShowAsync() != ContentDialogResult.Primary || _closed) return;
-        string subject = subjects.SelectedItem as string;
-        await _store.WriteClassificationAsync(entry, levels.SelectedItem as string, subject == CategoryUncategorized ? "" : subject,
+        string level = LevelAt(levels.SelectedIndex);
+        string[] subjectValues = SubjectValues(level);
+        int selectedSubject = subjects.SelectedIndex;
+        string subject = selectedSubject > 0 && selectedSubject < subjectValues.Length ? subjectValues[selectedSubject] : CategoryUncategorized;
+        await _store.WriteClassificationAsync(entry, level, subject == CategoryUncategorized ? "" : subject,
             length, written, _lifetime.Token);
         await RefreshAsync();
+
+        string[] SubjectValues(string value) => new[] { CategoryUncategorized }.Concat(AcademicSubjects.For(value)).ToArray();
+        string SubjectDisplay(string value) => value == CategoryUncategorized ? value : AcademicSubjects.SubjectLabel(value);
+        string LevelAt(int index) => index >= 0 && index < AcademicSubjects.Levels.Count ? AcademicSubjects.Levels[index] : AcademicSubjects.DefaultLevel;
     }
 }
 

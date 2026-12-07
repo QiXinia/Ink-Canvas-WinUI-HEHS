@@ -1,6 +1,7 @@
 using InkCanvas.Extensibility;
 using InkCanvas.Controls.Lifecycle;
 using InkCanvas.Core.Localization;
+using InkCanvas.Features.Board;
 using InkCanvas.Host.Contracts;
 
 namespace InkCanvas.Modules.Library;
@@ -29,21 +30,29 @@ internal sealed partial class LibraryService(IBoardLibraryHost host) : IBoardLib
     {
         var combo = new Microsoft.UI.Xaml.Controls.ComboBox
         {
-            Header = Loc.T("modules.library.settings.defaultLevel"), ItemsSource = InkCanvas.Features.Board.AcademicSubjects.Levels,
+            Header = Loc.T("modules.library.settings.defaultLevel"), ItemsSource = AcademicSubjects.Levels.Select(AcademicSubjects.LevelLabel).ToArray(),
             HorizontalAlignment = Microsoft.UI.Xaml.HorizontalAlignment.Stretch,
         };
         combo.Loaded += async (_, _) =>
         {
             await _store.LoadAsync();
-            combo.SelectedItem = _store.State.EducationLevel;
+            combo.SelectedIndex = LevelIndex(_store.State.EducationLevel);
         };
         combo.SelectionChanged += async (_, _) =>
         {
-            if (combo.SelectedItem is not string level || level == _store.State.EducationLevel) return;
+            if (combo.SelectedIndex < 0 || combo.SelectedIndex >= AcademicSubjects.Levels.Count) return;
+            string level = AcademicSubjects.Levels[combo.SelectedIndex];
+            if (level == _store.State.EducationLevel) return;
             _store.State.EducationLevel = level;
             await _store.SaveAsync();
         };
         return combo;
+    }
+    private static int LevelIndex(string level)
+    {
+        for (int index = 0; index < AcademicSubjects.Levels.Count; index++)
+            if (AcademicSubjects.Levels[index] == level) return index;
+        return 0;
     }
     public void Relocate(string previous, string path) => _ = RelocateAsync(previous, path);
     private async Task RelocateAsync(string previous, string path)

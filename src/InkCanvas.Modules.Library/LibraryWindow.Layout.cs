@@ -177,10 +177,10 @@ internal sealed partial class LibraryWindow
         ((MenuFlyoutItem)classification.Items[0]).Click += async (_, _) => { _subjectFilter = _levelFilter = null; await RunAsync(RefreshAsync); };
         foreach (string level in InkCanvas.Features.Board.AcademicSubjects.Levels)
         {
-            var group = new MenuFlyoutSubItem { Text = level };
+            var group = new MenuFlyoutSubItem { Text = InkCanvas.Features.Board.AcademicSubjects.LevelLabel(level) };
             foreach (string subject in InkCanvas.Features.Board.AcademicSubjects.For(level))
             {
-                var choice = new MenuFlyoutItem { Text = subject };
+                var choice = new MenuFlyoutItem { Text = InkCanvas.Features.Board.AcademicSubjects.SubjectLabel(subject) };
                 choice.Click += async (_, _) => { _levelFilter = level; _subjectFilter = subject; await RunAsync(RefreshAsync); };
                 group.Items.Add(choice);
             }

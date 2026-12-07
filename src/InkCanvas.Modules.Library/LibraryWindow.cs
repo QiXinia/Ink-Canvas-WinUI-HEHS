@@ -1,5 +1,6 @@
 using InkCanvas.Controls.Controls;
 using InkCanvas.Core.Localization;
+using InkCanvas.Features.Board;
 using InkCanvas.Host.Contracts;
 using InkCanvas.Controls.Theming;
 using Microsoft.UI.Xaml;
@@ -239,7 +240,8 @@ internal sealed partial class LibraryWindow : Window
             if (requestedPage is null)
             {
                 _description.Text = metadata?.Description ?? "";
-                _subjectLabel.Text = string.IsNullOrEmpty(metadata?.Subject) ? CategoryUncategorized : $"{metadata.EducationLevel} · {metadata.Subject}";
+                _subjectLabel.Text = string.IsNullOrEmpty(metadata?.Subject) ? CategoryUncategorized
+                    : $"{AcademicSubjects.LevelLabel(metadata.EducationLevel)} · {AcademicSubjects.SubjectLabel(metadata.Subject)}";
                 _description.Visibility = string.IsNullOrWhiteSpace(_description.Text) ? Visibility.Collapsed : Visibility.Visible;
             }
         }

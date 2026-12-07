@@ -42,8 +42,6 @@ public static class ShapeMenuCatalog
     public static string Title => Loc.T("controls.shapeMenu.header");
     private static ShapeMenuItem Item(ShapeKind kind, string labelKey, bool sticky = true, double rotation = 0)
         => new(kind, labelKey, null, kind.ToString(), new Thickness(8, 10, 8, 10), SlotWidth: 30, LongPress: sticky, Rotation: rotation);
-    private static ShapeMenuItem LiteralItem(ShapeKind kind, string label, bool sticky = true, double rotation = 0)
-        => new(kind, null, label, kind.ToString(), new Thickness(8, 10, 8, 10), SlotWidth: 30, LongPress: sticky, Rotation: rotation);
     public static readonly ShapeMenuCategory[] Categories =
     {
         new ShapeMenuCategory("controls.shapeMenu.category.linesAndCoordinates", new[]
@@ -113,7 +111,7 @@ public static class ShapeMenuCatalog
             TeachingDiagramSubject.Engineering => "controls.shapeMenu.subject.universityStem",
             _ => subject.ToString(),
         }, TeachingDiagrams.Kinds.Where(kind => TeachingDiagrams.Subject(kind) == subject)
-            .Select(kind => LiteralItem(kind, TeachingDiagrams.Name(kind))).Chunk(3).ToArray())).ToArray();
+            .Select(kind => Item(kind, TeachingDiagrams.NameKey(kind))).Chunk(3).ToArray())).ToArray();
 
     public static readonly ShapeMenuItem[] ExpansionItems = BasicExpansionItems
         .Concat(TeachingCategories.SelectMany(category => category.Rows).SelectMany(row => row)).ToArray();

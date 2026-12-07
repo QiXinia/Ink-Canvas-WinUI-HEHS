@@ -488,19 +488,25 @@ public static class WindowChrome
     /// </para>
     /// </summary>
     public static void EnableDragMove(Window window, UIElement dragSurface, Action onDragMoved = null, bool fromAnywhere = false,
-        Action onDragCompleted = null)
+        Action onDragCompleted = null, Action<DependencyObject> onTap = null)
     {
         var hwnd = GetHwnd(window);
         var session = new Core.Input.WindowDragSession();
         bool nativePointer = false;
         bool mouseReleased = false;
         IntPtr mouseHook = IntPtr.Zero;
-        Microsoft.UI.Xaml.Input.PointerRoutedEventArgs pressedArgs = null;
+        Microsoft.UI.Xaml.Input.Pointer pointer = null;
+        int mouseButton = 0;
+        long mouseUp = 0, mouseDown = 0;
+        double threshold = 0;
+        DependencyObject tapSource = null;
+        (int X, int Y) lastPosition = default;
+        long releasedAt = 0;
         var timer = window.DispatcherQueue.CreateTimer();
         timer.Interval = TimeSpan.FromMilliseconds(16);
         MouseHookProc observeMouse = (code, message, data) =>
         {
-            if (code >= 0 && message.ToInt64() is NativeMethods.WM_LBUTTONUP or NativeMethods.WM_LBUTTONDOWN)
+            if (code >= 0 && (message.ToInt64() == mouseUp || message.ToInt64() == mouseDown))
                 mouseReleased = true;
             return CallNextHookEx(IntPtr.Zero, code, message, data);
         };
@@ -508,8 +514,9 @@ public static class WindowChrome
         void Finish(bool complete)
         {
             bool moved = session.End();
-            var pointer = pressedArgs?.Pointer;
-            pressedArgs = null;
+            var captured = pointer;
+            pointer = null;
+            tapSource = null;
             timer.Stop();
             if (mouseHook != IntPtr.Zero)
             {
@@ -517,7 +524,7 @@ public static class WindowChrome
                 mouseHook = IntPtr.Zero;
                 GC.KeepAlive(observeMouse);
             }
-            if (pointer is not null) dragSurface.ReleasePointerCapture(pointer);
+            if (captured is not null) dragSurface.ReleasePointerCapture(captured);
             if (moved && complete)
             {
                 KeepVisible(window);
@@ -527,33 +534,31 @@ public static class WindowChrome
 
         // A nonactivating toolbar can receive a press while Windows denies GetAsyncKeyState
         // access to an elevated foreground window. Observe release for this drag only.
-        bool MousePressed() => mouseHook != IntPtr.Zero ? !mouseReleased : NativeMethods.GetAsyncKeyState(
-            NativeMethods.GetSystemMetrics(23 /* SM_SWAPBUTTON */) != 0 ? 0x02 : 0x01) < 0;
+        bool MousePressed() => mouseHook != IntPtr.Zero ? !mouseReleased : NativeMethods.GetAsyncKeyState(mouseButton) < 0;
 
         bool ReadPosition(out NativeMethods.POINT position)
         {
             if (nativePointer)
             {
-                bool contact = NativeMethods.GetPointerInfo(pressedArgs.Pointer.PointerId, out var info)
-                    && (info.pointerFlags & 0x0004 /* POINTER_FLAG_INCONTACT */) != 0;
+                bool found = NativeMethods.GetPointerInfo(pointer.PointerId, out var info);
                 position = info.ptPixelLocation;
-                return contact;
+                return found && (info.pointerFlags & 0x0004 /* POINTER_FLAG_INCONTACT */) != 0;
             }
             return NativeMethods.GetCursorPos(out position);
         }
 
-        // WinUI 3 can stop delivering PointerMoved when the move repositions the island
-        // mid-gesture, so the drag is polled from a dispatcher timer instead: press/release
-        // start/stop it and the native cursor is the position source.
-        timer.Tick += (_, _) =>
+        NativeMethods.POINT RoutedPosition(Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
         {
-            if (!session.IsPressed) { timer.Stop(); return; }
-            if (pressedArgs?.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Mouse
-                && !MousePressed())
-            { Finish(true); return; }
-            if (!ReadPosition(out var cur)) { Finish(true); return; }
+            var point = e.GetCurrentPoint(null).Position;
+            var origin = GetClientPosition(window);
+            double dpi = GetDpiScale(window);
+            return new() { X = origin.X + (int)Math.Round(point.X * dpi), Y = origin.Y + (int)Math.Round(point.Y * dpi) };
+        }
+
+        void Move(NativeMethods.POINT current)
+        {
             bool moved = session.IsDragging;
-            if (!session.TryMove(cur.X, cur.Y, Environment.TickCount64, 8 * GetDpiScale(window), out var position))
+            if (!session.TryMove(current.X, current.Y, Environment.TickCount64, threshold, out var position))
             {
                 if (!session.IsPressed) Finish(false);
                 return;
@@ -561,55 +566,106 @@ public static class WindowChrome
             if (!moved)
             {
                 // Steal capture from a pressed button so its Click is suppressed for this gesture.
-                if (fromAnywhere && pressedArgs is not null) dragSurface.CapturePointer(pressedArgs.Pointer);
+                if (fromAnywhere && pointer is not null) dragSurface.CapturePointer(pointer);
                 onDragMoved?.Invoke();
             }
-            NativeMethods.SetWindowPos(hwnd, IntPtr.Zero, position.X, position.Y, 0, 0,
-                NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOACTIVATE | 0x0004 /* SWP_NOZORDER */);
+            if (position == lastPosition) return;
+            if (NativeMethods.SetWindowPos(hwnd, IntPtr.Zero, position.X, position.Y, 0, 0,
+                NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOACTIVATE | 0x0004 /* SWP_NOZORDER */))
+                lastPosition = position;
+        }
+
+        // Moving the island can interrupt routed events. Keep tracking its native pointer.
+        timer.Tick += (_, _) =>
+        {
+            if (!session.IsPressed) { timer.Stop(); return; }
+            if (pointer.PointerDeviceType != Microsoft.UI.Input.PointerDeviceType.Mouse && !nativePointer) return;
+            if ((pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Mouse && !MousePressed())
+                || !ReadPosition(out var current))
+            {
+                // A captured tap can still have its routed release queued behind this tick.
+                if (tapSource is not null && !session.IsDragging)
+                {
+                    long now = Environment.TickCount64;
+                    if (releasedAt == 0) releasedAt = now;
+                    if (now - releasedAt < 120) return;
+                }
+                Finish(true);
+                return;
+            }
+            releasedAt = 0;
+            Move(current);
         };
 
         void OnPressed(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
         {
             if (session.IsPressed) return;
             bool mouse = e.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Mouse;
-            if (mouse && !e.GetCurrentPoint(dragSurface).Properties.IsLeftButtonPressed) return;
-            if (!fromAnywhere && HasInteractiveAncestor(e.OriginalSource as DependencyObject, dragSurface)) return;
-            pressedArgs = e;
+            var point = e.GetCurrentPoint(dragSurface);
+            if (mouse ? point.Properties.PointerUpdateKind != Microsoft.UI.Input.PointerUpdateKind.LeftButtonPressed
+                : !point.IsInContact) return;
+            bool interactive = HasInteractiveAncestor(e.OriginalSource as DependencyObject, dragSurface);
+            if (!fromAnywhere && interactive) return;
+            pointer = e.Pointer;
             nativePointer = !mouse && NativeMethods.GetPointerInfo(e.Pointer.PointerId, out _);
-            if (!ReadPosition(out var originCursor)) { Finish(false); return; }
-            var originPx = window.AppWindow.Position;
-            session.Begin(originPx.X, originPx.Y, originCursor.X, originCursor.Y, Environment.TickCount64);
+            var originCursor = (mouse || nativePointer) && ReadPosition(out var current) ? current : RoutedPosition(e);
+            if (!GetWindowRect(hwnd, out var origin)) { Finish(false); return; }
+            threshold = 8 * GetDpiScale(window);
+            releasedAt = 0;
+            lastPosition = (origin.Left, origin.Top);
+            if (!interactive && onTap is not null) tapSource = e.OriginalSource as DependencyObject;
+            session.Begin(origin.Left, origin.Top, originCursor.X, originCursor.Y, Environment.TickCount64);
             if (mouse)
             {
+                bool swapped = NativeMethods.GetSystemMetrics(23 /* SM_SWAPBUTTON */) != 0;
+                mouseButton = swapped ? 0x02 : 0x01;
+                mouseUp = swapped ? 0x0205 /* WM_RBUTTONUP */ : NativeMethods.WM_LBUTTONUP;
+                mouseDown = swapped ? 0x0204 /* WM_RBUTTONDOWN */ : NativeMethods.WM_LBUTTONDOWN;
                 mouseReleased = false;
                 mouseHook = SetWindowsHookExW(14 /* WH_MOUSE_LL */, observeMouse, IntPtr.Zero, 0);
             }
-            if (!fromAnywhere) dragSurface.CapturePointer(e.Pointer);
+            if (!interactive) dragSurface.CapturePointer(pointer);
             timer.Start();
+        }
+
+        void OnMoved(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
+        {
+            if (pointer?.PointerId != e.Pointer.PointerId) return;
+            Move((nativePointer || pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Mouse)
+                && ReadPosition(out var current) ? current : RoutedPosition(e));
+            if (session.IsDragging) e.Handled = true;
         }
 
         void OnReleased(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
         {
-            if (!session.IsPressed || pressedArgs.Pointer.PointerId != e.Pointer.PointerId) return;
+            if (!session.IsPressed || pointer?.PointerId != e.Pointer.PointerId) return;
+            if (pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Mouse
+                && e.GetCurrentPoint(dragSurface).Properties.PointerUpdateKind != Microsoft.UI.Input.PointerUpdateKind.LeftButtonReleased) return;
+            Move(RoutedPosition(e));
+            var source = session.IsPressed && !session.IsDragging ? tapSource : null;
             if (session.IsDragging) e.Handled = true;
             Finish(true);
+            if (source is not null) onTap(source);
         }
 
         // handledEventsToo so button-handled presses/releases are seen in fromAnywhere mode.
         dragSurface.AddHandler(UIElement.PointerPressedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler(OnPressed), fromAnywhere);
+        dragSurface.AddHandler(UIElement.PointerMovedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler(OnMoved), true);
         dragSurface.AddHandler(UIElement.PointerReleasedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler(OnReleased), fromAnywhere);
         dragSurface.PointerCanceled += (_, e) =>
         {
-            if (pressedArgs?.Pointer.PointerId == e.Pointer.PointerId) Finish(false);
+            if (pointer?.PointerId == e.Pointer.PointerId) Finish(false);
         };
         dragSurface.PointerCaptureLost += (_, e) =>
         {
-            if (!session.IsPressed || pressedArgs.Pointer.PointerId != e.Pointer.PointerId) return;
+            if (!session.IsPressed || pointer?.PointerId != e.Pointer.PointerId) return;
             // Moving the XAML island can drop capture while the mouse is still dragging.
             // Keep following the native cursor until button-up instead of ending after one step.
-            if (pressedArgs?.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Mouse
+            if (pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Mouse
                 && MousePressed()) return;
             if (nativePointer && ReadPosition(out var contactPosition)) return;
+            if (session.IsDragging && pointer.PointerDeviceType != Microsoft.UI.Input.PointerDeviceType.Mouse
+                && e.GetCurrentPoint(dragSurface).IsInContact) return;
             Finish(true);
         };
         void Cancel() => Finish(false);

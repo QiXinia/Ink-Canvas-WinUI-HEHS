@@ -168,10 +168,6 @@ internal static class MicaWindowRegression
             await Task.Delay(180);
             var surface = Descendants(window.Content).OfType<InkSurface>().Single();
             var ink = surface.Controller;
-            var target = shell.CanvasToolsTestHost.CaptureTarget();
-            checks.Add(new { check = "visualizer routes the main toolbar to the selected pane", passed = ReferenceEquals(target.Controller, ink),
-                target.Kind, workspaceAttached = (bool)window.GetType().GetProperty("IsWorkspaceAttached", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(window),
-                controllerTool = target.Controller.Tool.ToString(), paneTool = ink.Tool.ToString() });
             var frame = surface.Parent as Grid;
             var media = frame.Children.OfType<Canvas>().First();
             var transform = (MatrixTransform)media.RenderTransform;
@@ -181,11 +177,27 @@ internal static class MicaWindowRegression
             var bounds = WindowChrome.GetScreenBounds(window, surface);
             int x = bounds.X + bounds.Width / 2, y = bounds.Y + bounds.Height / 2;
             var floatingBar = shell.OpenWindows.Single(item => item.GetType().Name == "FloatingBarWindow");
+            bool touchReady = NativeMethods.InitializeTouchInjection(2, 3);
+            shell.RefreshDocumentTarget(hwnd);
+            var target = shell.CanvasToolsTestHost.CaptureTarget();
+            Check("visualizer routes the main toolbar to the selected pane", ReferenceEquals(target.Controller, ink));
+            WindowChrome.EnsureAbove(floatingBar);
+            var options = Descendants(floatingBar.Content).OfType<TouchIconButton>().Single(button => button.Label == "视频展台");
+            var optionsBounds = WindowChrome.GetScreenBounds(floatingBar, options);
+            var start = Point(optionsBounds.X + optionsBounds.Width / 2, optionsBounds.Y + optionsBounds.Height / 2);
+            var previousBarPosition = floatingBar.AppWindow.Position;
+            var toolbarHwnd = WindowChrome.GetHwnd(floatingBar);
+            var toolbarHit = GetAncestor(WindowFromPoint(start), 2);
+            bool dragged = await TouchAsync([start], [Point(start.X, start.Y - 60)], toolbarHwnd);
+            checks.Add(new { check = "visualizer options button can drag the shared toolbar",
+                passed = dragged && floatingBar.AppWindow.Position.Y < previousBarPosition.Y - 25,
+                dragged, toolbarHit = toolbarHit.ToInt64(), toolbarHwnd = toolbarHwnd.ToInt64(),
+                initialY = previousBarPosition.Y, finalY = floatingBar.AppWindow.Position.Y });
+            shell.RefreshDocumentTarget(hwnd);
             var pen = Descendants(floatingBar.Content).OfType<TouchIconButton>().Single(button => button.Label == "批注");
             ((IInvokeProvider)new ButtonAutomationPeer(pen).GetPattern(PatternInterface.Invoke)).Invoke();
             await Task.Delay(80);
 
-            bool touchReady = NativeMethods.InitializeTouchInjection(2, 3);
             int inputCount = 0;
             surface.InputStarted += _ => inputCount++;
             bool wrote = await TouchAsync([Point(x - 32, y)], [Point(x + 32, y + 22)]);
@@ -224,6 +236,31 @@ internal static class MicaWindowRegression
             using var imageWithInk = await CanvasBitmap.LoadAsync(CanvasDevice.GetSharedDevice(), stream);
             var pixel = imageWithInk.GetPixelColors((int)mapped.Points[mapped.Count / 2].X, (int)mapped.Points[mapped.Count / 2].Y, 1, 1).Single();
             Check("visualizer includes the rendered annotation in its PNG", pixel.R > pixel.G + 70 && pixel.R > pixel.B + 70);
+            var outside = new Core.Ink.InkStroke(mapped.Attributes.Clone());
+            outside.AddPoint(-42, 24);
+            outside.AddPoint(-26, 24);
+            outside.Complete();
+            ink.Document.Add(outside);
+            try
+            {
+                var expanded = await services.AssistantTools.ExecuteAsync("visualizer_scan_read",
+                    JsonSerializer.SerializeToElement(new { preview = true }), default);
+                using var expandedStream = new Windows.Storage.Streams.InMemoryRandomAccessStream();
+                using (var writer = new Windows.Storage.Streams.DataWriter(expandedStream))
+                {
+                    writer.WriteBytes(expanded.Image);
+                    await writer.StoreAsync();
+                    writer.DetachStream();
+                }
+                expandedStream.Seek(0);
+                using var expandedImage = await CanvasBitmap.LoadAsync(CanvasDevice.GetSharedDevice(), expandedStream);
+                int outsideX = -34 - (int)MathF.Floor(outside.Bounds.Left);
+                var outsidePixel = expandedImage.GetPixelColors(outsideX, 24, 1, 1).Single();
+                Check("visualizer permits margin ink and expands PNG to preserve it", surface.ContentBounds is null
+                    && expandedImage.SizeInPixels.Width > imageWithInk.SizeInPixels.Width
+                    && outsidePixel.R > outsidePixel.G + 70 && outsidePixel.R > outsidePixel.B + 70);
+            }
+            finally { ink.Document.Remove(outside); }
             var correctedState = await services.AssistantTools.ExecuteAsync("visualizer_scan_read", JsonSerializer.SerializeToElement(new { }), default);
             using var correctedJson = JsonDocument.Parse(correctedState.Text);
             Guid correctedScanId = correctedJson.RootElement.GetProperty("scanId").GetGuid();
@@ -236,9 +273,10 @@ internal static class MicaWindowRegression
 
             static NativeMethods.POINT Point(int x, int y) => new() { X = x, Y = y };
 
-            async Task<bool> TouchAsync(NativeMethods.POINT[] start, NativeMethods.POINT[] finish)
+            async Task<bool> TouchAsync(NativeMethods.POINT[] start, NativeMethods.POINT[] finish, nint targetWindow = 0)
             {
-                if (!touchReady || start.Any(point => GetAncestor(WindowFromPoint(point), 2) != hwnd)) return false;
+                if (targetWindow == 0) targetWindow = hwnd;
+                if (!touchReady || start.Any(point => GetAncestor(WindowFromPoint(point), 2) != targetWindow)) return false;
                 var contacts = new NativeMethods.POINTER_TOUCH_INFO[start.Length];
                 SetContacts(0, 0x10006);
                 uint length = (uint)contacts.Length;
