@@ -5,7 +5,7 @@
 [Rr]elease/
 artifacts/
 publish/
-deliverables/product-demo/
+deliverables/
 *.user
 *.suo
 .vs/
@@ -41,6 +41,9 @@ harmony/.sign/
 harmony/entry/src/main/resources/rawfile/fonts/SegoeFluentIcons.ttf
 harmony/entry/src/main/resources/rawfile/fonts/SegoeMDL2Assets.ttf
 src/InkCanvas.App/Assets/SegoeMDL2Assets.ttf
+
+# Local math-ink experiment outputs
+tools/math-ink-eval/runs/
 
 # Local service environments, credentials and Python caches
 .env
