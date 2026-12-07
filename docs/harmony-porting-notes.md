@@ -148,11 +148,20 @@
 - **G17**：RecommendedPollInterval 纯函数（200/1000ms，2 向量；PDF 课件无轮询宿主，仅对齐语义）。
 - 撤销失效次数对齐：DeleteSelection 委托内部不失效（外层统一一次），controller.json selection-delete Inv 序列与 C# 逐位一致。
 
+## 书写性能同步（WinUI 3.21.0）
+
+- 主画布与桌面批注层读取 ArkUI 同一帧内的历史触点，合并绘制请求。活动笔画复用已稳定的轮廓，按变化范围更新；底层 Canvas 保留已提交墨迹，追加笔画时直接绘制新增部分。
+- 手写笔优先采用 Pen Kit 报点，系统未给出可用结果时采用 WinUI 的短距离预测。预测仅用于显示，保存与撤销使用实际输入点。
+- 手势设置提供并行掌擦、独占掌擦、拒绝掌触和关闭掌触识别。画布设置支持速度变径橡皮和抬笔折钩修正，手势设置支持短时同向断触续接。「工具 → 激光笔」使用临时渐隐的轨迹，白板与分离工具栏也提供激光笔入口。
+- 电脑主画布和白板接收 ArkUI 触控板轴事件，支持双指平移和以指针为中心的捏合缩放。实体压感笔、触控板和数位板的输入回归仍需连接硬件验证。
+
 ## 与 WinUI3 基线的已知差异（设计决定）
 
 
-- 跨应用全屏批注不可行（`TYPE_FLOAT` 需 system_basic）→ 应用内批注 + 课件/图片/截图导入。
-- PPT/WPS COM 不可行 → PDF 课件模式（逐页渲染 + 自绘墨迹）。
+- 电脑可用分离工具栏在其他应用上透明批注、切换点击穿透，并对获准截取的外部窗口尝试滚动与缩放跟随。平板提供应用自由多窗工具栏、课件批注和截图导入。[鸿蒙插件适配](HARMONY-PLUGIN-INTEROP.md)
+- 鸿蒙在「工具 → 打开课件」打开 PDF、DOC、DOCX、PPT、PPTX、PPS 和 PPSX。PDF 可切换单页、单页连续和双页连续，可使用独立封面、分栏留白、跨页墨迹、共用撤销和可见项缩略图。页面面板支持跳页、排序、旋转、移除和导出副本。
+- PowerPoint 放映保留逐页墨迹和课件助手，提供演讲者备注、点击入场步骤、淡入及方向转场、内嵌音视频播放。电脑可选择外部放映窗口，从画面识别当前页并加载对应批注。组合动画、路径动画、变体效果和外部播放器命令需由对应办公应用处理。
+- Word 可编辑普通段落中的文本，包括表格内的段落。DOCX 写回到用户选择的副本，原有部件和未编辑的文本运行样式随文件保留。旧版 DOC 在端上转为 DOCX 后编辑及导出。域、修订、嵌入对象与复杂段落由办公应用编辑。
 - 全局热键 → 应用内快捷键；静默截图 → 应用内快照；自更新 → 应用市场提示（Deferred）。
 - 开机自启无三方 API → 唯一 not-ported。
 - Segoe 图标不可分发 → Symbol 映射/自绘（Phase D 完成映射表）。
@@ -178,7 +187,7 @@ AppGallery loadProduct/appdetail/checkAppUpdate 真机表现（需已上架+签�
 
 ## 工具链
 
-- Command Line Tools：`E:\EcoStudioCLI\command-line-tools`（26.0.1.290 beta，SDK 26.0.1 Beta1）。
-- 构建缓存：`E:\harmony-cache`；会话环境：`tools/harmony-env.ps1`。
+- Windows 发布构建使用 Command Line Tools `26.0.0.865` 和 HarmonyOS SDK `26.0.0.105 Release`。本机工具及缓存位于 `D:\dev-cache\harmony\release-26.0.0`。
+- 在项目根目录运行 `tools/setup-harmony-toolchain.ps1 -RequireRelease` 生成会话环境，再用 `. .\tools\harmony-env.ps1` 加载。上传前检查 APP 内各 HAP 的 `module.json`，其中 `app.apiReleaseType` 应为 `Release` 或 `ReleaseN`。
 - 提交配置：省略 `compileSdkVersion`；`compatibleSdkVersion 6.1.1(24)`；`targetSdkVersion 26.0.0`；`modelVersion 26.0.0`（两处一致）。
 - **上架限制**：Beta 工具链产物不可上架；发布前须换 26.0.0 Release 工具链重编译。

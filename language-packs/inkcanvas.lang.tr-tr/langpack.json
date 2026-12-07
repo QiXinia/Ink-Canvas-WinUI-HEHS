@@ -1,0 +1,8 @@
+{
+  "Id": "inkcanvas.lang.tr-tr",
+  "Name": "Türkçe (Türkiye)",
+  "Locale": "tr-TR",
+  "Version": "1.0.0",
+  "ApiVersion": 1,
+  "Strings": "strings.json"
+}

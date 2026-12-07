@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "denominator": 57,
+  "denominator": 58,
   "features": [
     {
       "id": "ink-erase",
@@ -1054,13 +1054,46 @@
       ],
       "tests": [],
       "notes": "鸿蒙侧新增：自由曲线套索入口（Q/长按）、选区截图与墨迹矢量双路采集、SSE 流式助教浮窗（吸附翻转/缩放跟随/单例）、LaTeX/Markdown 渐进渲染与半成公式兜底、贴回画板对象与单撤销。C#/WinUI3 未回移，状态 adapted；真机与真实模型行为未验证。"
+    },
+    {
+      "id": "system-localization",
+      "name": "多语言与语言包",
+      "phase": "A",
+      "status": "ported",
+      "csharp": [
+        "src/InkCanvas.Core/Localization/LocalizationService.cs",
+        "src/InkCanvas.Core/Localization/LocaleResolver.cs",
+        "src/InkCanvas.Core/Localization/MessageFormatter.cs",
+        "src/InkCanvas.Core/Localization/LanguagePackValidator.cs",
+        "src/InkCanvas.Core/Localization/LanguagePackStore.cs",
+        "src/InkCanvas.Core/Settings/AppSettings.cs",
+        "src/InkCanvas.Features/Persistence/Stores.cs",
+        "src/InkCanvas.App/Services/AppServices.cs"
+      ],
+      "arkts": [
+        "harmony/core/src/main/ets/i18n/I18n.ts",
+        "harmony/core/src/main/ets/i18n/LocaleResolver.ts",
+        "harmony/core/src/main/ets/i18n/MessageFormatter.ts",
+        "harmony/core/src/main/ets/settings/AppSettings.ts",
+        "harmony/core/src/main/ets/persistence/SettingsCodec.ts"
+      ],
+      "vectors": [
+        "parity/vectors/i18n-resolve.json",
+        "parity/vectors/i18n-format.json",
+        "parity/vectors/settings-roundtrip.json"
+      ],
+      "tests": [
+        "tests/InkCanvas.Core.Tests/LocalizationTests.cs",
+        "tests/InkCanvas.Core.Tests/LanguagePackTests.cs"
+      ],
+      "notes": "Windows 内置 en-US + 22 个数据型语言包；HarmonyOS 内置 5 语言；共享 parity/i18n 目录生成两侧表；语言存 appearance.language，重启生效；字体系统映射与阿拉伯语 RTL。"
     }
   ],
   "coverage": {
-    "total": 57,
-    "ported": 32,
+    "total": 58,
+    "ported": 33,
     "adapted": 22,
     "not-ported": 3,
-    "percent": 94.74
+    "percent": 94.83
   }
 }

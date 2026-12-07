@@ -61,6 +61,10 @@ Plugins/
 
 模块与插件的偏好保存在独立的 `Extensions.json`。插件数据按 ID 分别保存在配置目录下的 `PluginData/plugin-<id>`，主体 `Settings.json` 与 `.icink` 格式保持兼容。
 
+## 语言包
+
+界面语言使用独立的数据型语言包：`LanguagePacks/<id>/langpack.json` + `strings.json`，不加载 DLL，也不启动独立进程。Windows 主程序内置 `en-US`，其余 22 个语言包随安装包分发、可单独删除；用户目录的 `LanguagePacks` 优先。语言包导入、校验、目录结构与翻译制作见 [语言包](LANGUAGE-PACKS.md)。
+
 ## 在线下载安装与更新
 
 在“设置 → 模块与插件 → 仓库插件”查看项目 GitHub Release 中的插件，点击“安装”或“更新”。“一键更新全部”会逐个处理已有插件的新版本，单个包失败后继续处理其余插件。下载期间可查看来源、进度、速度并取消。插件需要较新的宿主时，安装按钮禁用并显示所需主程序版本。
@@ -93,7 +97,7 @@ Plugins/
 
 ## 编写插件
 
-插件项目引用 `InkCanvas.Extensibility`，目标 `net10.0`，启用 `EnableDynamicLoading`，将 SDK 引用设为 `Private="false"`。完整的可构建示例位于 `samples/InkCanvas.SamplePlugin`。
+插件项目引用 `InkCanvas.Extensibility`，目标 `net11.0`，启用 `EnableDynamicLoading`，将 SDK 引用设为 `Private="false"`。完整的可构建示例位于 `samples/InkCanvas.SamplePlugin`。
 
 ```json
 {

@@ -11,10 +11,26 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Setup .NET 10
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Check localization catalog
+        run: |
+          node tools/gen-i18n.mjs --check
+          node tools/check-i18n-quality.mjs
+          node tools/parity-check.mjs --final
+        shell: bash
+
+      - name: Run golden vectors
+        run: node --experimental-transform-types --experimental-loader ./parity/ts-resolve-loader.mjs parity/run-vectors.mjs
+        shell: bash
+
+      - name: Setup .NET 11
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '10.0.x'
+          dotnet-version: '11.0.x'
 
       # The solution declares only x64; omitting the platform fails with MSB4126.
       - name: Restore

@@ -1,0 +1,8 @@
+{
+  "Id": "inkcanvas.lang.vi-vn",
+  "Name": "Tiếng Việt (Việt Nam)",
+  "Locale": "vi-VN",
+  "Version": "1.0.0",
+  "ApiVersion": 1,
+  "Strings": "strings.json"
+}

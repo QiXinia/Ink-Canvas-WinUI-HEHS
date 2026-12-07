@@ -1,0 +1,8 @@
+{
+  "Id": "inkcanvas.lang.hi-in",
+  "Name": "हिन्दी (भारत)",
+  "Locale": "hi-IN",
+  "Version": "1.0.0",
+  "ApiVersion": 1,
+  "Strings": "strings.json"
+}

@@ -19,12 +19,18 @@
 把原来的 WPF / .NET Framework 4.7.2 应用整体迁移到 **WinUI 3（Windows App SDK）**，
 界面按 Fluent 重做并完整适配触摸与动画，同时修掉了**笔锋闪烁**。
 
-- **目标框架**：`net10.0-windows10.0.26100.0`，x64 与 ARM64，**非打包**部署（无需 MSIX、无需 VS UWP 工作负载）。
+- **目标框架**：`net11.0-windows10.0.26100.0`，x64 与 ARM64，**非打包**部署（无需 MSIX、无需 VS UWP 工作负载）。
 - **墨迹引擎重写**：WinUI 3 没有 `InkCanvas` / `System.Windows.Ink`，改用 Win2D 自绘可变宽度笔画。
 - **图形识别自研**：以托管几何拟合替换 Tablet PC `InkAnalyzer`，因此不再被锁在 x86。
 - **PPT / WPS**：COM `dynamic` 后期绑定，不再依赖 Office PIA。
 - 构建与最小环境说明见 **[BUILDING.md](./BUILDING.md)**；架构与取舍见
   **[设计文档](./docs/superpowers/specs/2026-11-13-winui3-migration-design.md)**。
+
+## 多语言
+
+Windows 版内置英语（美国），并提供 22 个独立语言包：英语（英国）、简体中文、繁体中文（香港/台湾）、西班牙语（西班牙/拉丁美洲）、法语、德语、俄语、葡萄牙语（巴西）、土耳其语、印地语、越南语、日语、意大利语、泰语、韩语、印度尼西亚语、阿拉伯语、丹麦语、瑞典语、荷兰语。在「设置 → 外观 → 界面语言」切换，重启生效。HarmonyOS 版内置英语（美国/英国）、简体中文与繁体中文（香港/台湾）。
+
+语言包是数据型插件，可单独删除；格式、导入与制作见 [docs/LANGUAGE-PACKS.md](docs/LANGUAGE-PACKS.md)。
 
 ## 笔锋闪烁是怎么修的
 

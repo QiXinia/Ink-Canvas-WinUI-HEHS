@@ -2,6 +2,14 @@
   "note": "ArkTS→C# 锚点登记；C# 反向锚点延后（见 notes）。",
   "pairs": [
     {
+      "arkts": "harmony/core/src/main/ets/persistence/BoardArchive.ts",
+      "csharp": "src/InkCanvas.Features/Board/BoardService.Persistence.cs"
+    },
+    {
+      "arkts": "harmony/core/src/main/ets/persistence/BoardZip.ts",
+      "csharp": "src/InkCanvas.Features/Board/BoardService.Persistence.cs"
+    },
+    {
       "arkts": "harmony/core/src/main/ets/ai/AiAssistant.ts",
       "csharp": "src/InkCanvas.Core/Recognition/ShapeRecognizer.cs"
     },
@@ -72,6 +80,10 @@
     {
       "arkts": "harmony/core/src/main/ets/ink/InkPoint.ts",
       "csharp": "src/InkCanvas.Core/Ink/InkPoint.cs"
+    },
+    {
+      "arkts": "harmony/core/src/main/ets/ink/InkPrediction.ts",
+      "csharp": "src/InkCanvas.Core/Ink/InkPrediction.cs"
     },
     {
       "arkts": "harmony/core/src/main/ets/ink/InkStroke.ts",
@@ -420,6 +432,26 @@
     {
       "arkts": "harmony/controls/src/main/ets/StreamMessage.ets",
       "csharp": "src/InkCanvas.App/Views/InfoWindow.cs"
+    },
+    {
+      "arkts": "harmony/core/src/main/ets/i18n/GeneratedKeys.ts",
+      "csharp": "src/InkCanvas.Core/Localization/LocKeys.cs"
+    },
+    {
+      "arkts": "harmony/core/src/main/ets/i18n/GeneratedStrings.ts",
+      "csharp": "src/InkCanvas.Core/Localization/BuiltinStrings.cs"
+    },
+    {
+      "arkts": "harmony/core/src/main/ets/i18n/I18n.ts",
+      "csharp": "src/InkCanvas.Core/Localization/LocalizationService.cs"
+    },
+    {
+      "arkts": "harmony/core/src/main/ets/i18n/LocaleResolver.ts",
+      "csharp": "src/InkCanvas.Core/Localization/LocaleResolver.cs"
+    },
+    {
+      "arkts": "harmony/core/src/main/ets/i18n/MessageFormatter.ts",
+      "csharp": "src/InkCanvas.Core/Localization/MessageFormatter.cs"
     }
   ]
 }
