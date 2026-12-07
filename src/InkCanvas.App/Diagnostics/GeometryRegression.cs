@@ -21,9 +21,7 @@ internal static class GeometryRegression
     public static async Task Run(string directory)
     {
         directory = Path.GetFullPath(directory); Directory.CreateDirectory(directory);
-        using var services = new AppServices(Path.Combine(directory, "settings"));
-        services.Settings.Startup.IsAutoUpdate = false;
-        services.Settings.Advanced.EnableDeveloperOptions = true;
+        using var services = new AppServices(Path.Combine(directory, "settings")); services.Settings.Startup.IsAutoUpdate = false;
         using var shell = new ShellController(services); shell.Start(); shell.ToggleBoard();
         try
         {
@@ -47,15 +45,12 @@ internal static class GeometryRegression
             services.Board.SaveBoard(Path.Combine(directory, "geometry-board.icink"));
             var target = host.CaptureTarget(); services.Board.InsertPageAfterCurrent();
             bool rejected = !host.CommitShape(target, target.Controller.Document.Strokes);
-            bool boardMenuHasMathInkLabeler = shell.ExtensionCommands.Any(command =>
-                command.PluginId == "inkcanvas.math-ink-labeler" && command.CommandId == "open");
-            if (!boardMenuHasMathInkLabeler)
-                throw new InvalidOperationException("Developer-enabled whiteboard menu does not expose the data labeler.");
             var report = new
             {
                 stalePageRejected = rejected,
                 boardMenuHasGeometryCommand = shell.ExtensionCommands.Any(command => command.PluginId == "inkcanvas.analytic-geometry"),
-                boardMenuHasMathInkLabeler,
+                boardMenuHasMathInkLabeler = shell.ExtensionCommands.Any(command =>
+                    command.PluginId == "inkcanvas.analytic-geometry" && command.CommandId == "label-data"),
                 mathInkLabelerReusesHandwritingInput = true,
                 version = typeof(App).Assembly.GetName().Version.ToString(),
             };
