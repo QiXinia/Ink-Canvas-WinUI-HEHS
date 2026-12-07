@@ -1,0 +1,95 @@
+# 鸿蒙插件适配与 Windows 文件互通
+
+鸿蒙端沿用 ArkUI 和 ArkTS。平板面板保留触控按钮和限高滚动，电脑端使用较宽的面板。设备类型由系统返回的 `pc` 或 `2in1` 判断，平板接上键鼠后仍按平板能力运行。
+
+鸿蒙电脑的“工具 → 分离桌面工具栏”会置顶独立工具栏并最小化白板。点“屏幕笔”会在当前屏幕上打开透明墨迹层，可直接在其他应用的实时画面上书写。点“鼠标模式”后，底层应用接收点击，屏幕上的笔迹继续显示。工具栏独立接收操作，可拖动、擦除、撤销、重做和清屏。点“收回工具栏”会结束本次批注并恢复白板。“屏幕取景”完成选区后打开白板。
+
+从“工具 → 跟随外部窗口”选择目标，或点分离工具栏的“跟”。首次使用时需要授权屏幕截取。应用在本机比较目标窗口的连续快照。全局匹配不足时，使用最新一笔旁边的文字或图像重新估算缩放和位移。窗口隐藏、画面跳变或局部匹配不确定时会暂停跟随，隐藏该窗口的笔迹并恢复点击穿透。再次点“跟”结束会话，恢复普通的屏幕坐标批注。
+
+电脑端用独立 `UIAbility` 配合 `ohos.permission.WINDOW_TOPMOST` 承载透明墨迹子窗和更高层的工具栏子窗。墨迹窗通过 `setWindowTouchable` 切换穿透。工具栏使用项目的 `IconGlyph` 组件和 Windows 版本共用的 Fluent 图标。书写复用现有墨迹控制器和 Canvas 渲染器，支持手写笔压感与倾角。在系统支持 Pen Kit 报点预测时，预测轨迹用于渲染当前笔画的预览。实机笔到屏时延待测。[华为电脑多 UIAbility 悬浮方案](https://developer.huawei.com/consumer/cn/doc/harmonyos-faqs/faqs-arkui-995/) · [窗口接口](https://developer.huawei.com/consumer/cn/doc/harmonyos-references/arkts-apis-window-window) · [Pen Kit 报点预测](https://developer.huawei.com/consumer/cn/doc/harmonyos-guides/pen-point-prediction)
+
+API 26 及以上的平板可从控制中心打开“自由多窗”，再选择“工具 → 分离悬浮工具栏”。工具栏单独占用一个系统子窗，层级和桌面切换时的显示由系统管理。退出自由多窗或点“收回”会恢复窗口内工具栏。若切换应用后子窗没有显示，返回画布可在右下角点“收回工具栏”。平板使用更高的触控按钮，并隐藏屏幕跟随和 MCP 入口。[华为独立子窗开发指南](https://developer.huawei.com/consumer/cn/doc/harmonyOS-guides/subwindow-guide/)
+
+| Windows 模块 | 鸿蒙入口与范围 |
+| --- | --- |
+| 书写图层 | 画板底栏创建和切换图层。书写、选择与擦除使用当前层，渲染与保存使用整页图层 |
+| 文稿库 | 工具菜单和画板底栏打开本机文稿库，可搜索、保存副本和打开文件 |
+| 时光机 | 文稿库的历史快照，手动创建检查点，恢复前另存当前状态 |
+| 云同步 | 使用 Windows 插件对应的自托管服务，支持登录、手动上传和恢复副本，校验下载的大小与 SHA-256 |
+| 解析几何 | 公式绘图和交互几何写入有来源、可撤销的白板笔迹；点、线段、直线、射线、圆、多边形、折线、平行线、垂线及中点可编辑。可导入 GGB 的二维点和这些命令。超出映射子集的命令会跳过并报告，GeoGebra 脚本不执行 |
+| 白板漫游 | 白板在可变世界坐标中平移、缩放，漫游缩略图可定位视口。板中板支持编辑，并随 ZIP 文稿读写；Windows 和鸿蒙回读已覆盖板中新增笔迹 |
+| 图形拓展 | 形状选择面板加入圆角矩形、超圆角矩形和圆角矩形环 |
+| AI 助手 | 保留圈选识别、课堂纪要和本页讲解。鸿蒙助教工作区支持多 HTTPS 网关/模型、文本附件和本机会话归档；已连接的鸿蒙电脑 MCP 工具可选择后自动调用。可将回答插入白板原生文字或 LaTeX，编辑 Word 段落并导出包含可编辑文本框的 PPTX。尚无 Windows 的凭据库、多供应商协议和附件类型全覆盖 |
+| PDF | 连续单页/双页阅读、跨页笔迹、缩略图整理和 PDF Kit 写回已接通。未加密 PDF 的 Ink Canvas 批注可以双端读写，保留图层、笔压、倾角、笔刷属性和填充轮廓。其他 PDF 标准批注保持原样。PDF Kit 页级编辑写回、加密 PDF 内嵌墨迹及复杂外观的实机往返仍待覆盖 |
+| 视频展台 | 可拍摄或导入照片，拖动四角做透视校正，预览彩色/黑白增强并插入白板。尚未移植 Windows 的相机实时预览、自动持续追踪、畸变校准和扫描仪色彩配置 |
+| 其他工具插件 | 工具方案切换、书写提示和 Canvas 同步绘制耗时浮窗已接入。白板边缘空间不足及桌面批注连续误点会显示可操作提醒。耗时数字不代表 GPU 呈现时延；没有迁移 Windows 的跨进程窗口拦截器 |
+| 手写笔和数位板 | 沿用 ArkUI 手写笔输入及设置。文件保存真实压感、倾角和笔尖参数。外接数位板仍需实机覆盖 |
+| 屏幕跟随 | 电脑的“跟随外部窗口”使用窗口快照对齐。在“网页跟随批注”中，墨迹按网页坐标保存，可跟随整页或用“选取滚动区”点选独立滚动区，并导出当前笔迹为 `.icink`。浏览模式可滚动页面和使用加减按钮缩放。[ArkWeb 事件文档](https://developer.huawei.com/consumer/en/doc/harmonyos-references/arkts-basic-components-web-events/) |
+| MCP | 鸿蒙电脑可连接 HTTPS Streamable HTTP 服务，刷新工具/资源/提示词目录并由助教自动调用。还提供本机回环 Streamable HTTP 服务及白板状态/原生文字工具，授权令牌按次启动生成。stdio 客户端及局域网/公网监听未实现。平板与手机不显示 MCP 入口 |
+| 旧版墨迹导入 | 兼容旧版 JSON 白板、单表面 `.icink` 和最多 64 个 UInk 图层。UInk 1.1 图片及同名 `.uink.extra` 可在鸿蒙端成对导入和导出，保留透明度、排列顺序及变换。Windows PowerShell 可用 `tools/convert-legacy-isf.ps1` 把 WPF ISF 转成 `.icink`；压力、笔尖、角度映射为当前格式近似值 |
+| Windows 窗口拦截器 | Windows 插件仅能按特定课堂软件窗口规则隐藏和恢复窗口。HarmonyOS 应用没有对应的跨进程窗口改写入口，此项未移植 |
+
+## 互通范围
+
+- 两端可读当前 ZIP 白板和旧版 JSON。鸿蒙保存 ZIP 白板，并保留图像、视频、顺序、缩放矩阵、笔迹图层和空层。Windows 的扩展数据和侧板随档回写，侧板目前作为保留数据随文件传输。
+- 单表面 `.icink` 使用相同的字段命名，支持旧版短点行和带倾角、压感标记的点行。水墨参数随文件保留。
+- PDF 内嵌墨迹的 ICK1 至 ICK4 二进制格式有对应读取分支。发布包的 PDF 路径同时写标准 INK 外观与可恢复的 Ink Canvas 数据、图层和填充轮廓流。PDF Kit 不支持这些私有字典；鸿蒙使用随包的 PDF 处理库改写无加密 PDF。错误或不支持的自定义批注保留可见原外观。
+- UInk 1.1 会保留单文件墨迹、64 个图层和支持的几何。图片资源使用同目录同文件名的 `.uink.extra` ZIP；鸿蒙打开时通过文件选择器配对，保存时分别选择文稿与资源文件路径。Windows 写出、鸿蒙读取并调整图片位置、Windows 回读已覆盖图片内容、旋转变换、透明度、图层和笔迹。渐变、纹理笔刷及 ISF 专属绘图属性按基础笔迹近似。
+- 本机 MCP 服务只监听 `127.0.0.1:18765`，要求随机 Bearer 令牌，并拒绝带 Origin 的请求；其两个工具由单元测试覆盖。它不接受局域网连接。标准 stdio 需要单独的受支持子进程和标准输入输出通道。
+
+## 双向测试
+
+在项目根目录执行。
+
+```powershell
+$interopDir = Join-Path $env:TEMP 'InkCanvas-CrossPlatform-Verification'
+dotnet run --project tools/InkCanvas.VectorGen -c Release -p:Platform=x64 -- --file-interop write $interopDir
+node --experimental-transform-types --experimental-loader ./parity/ts-resolve-loader.mjs parity/board-interop.mjs $interopDir
+dotnet run --no-build --project tools/InkCanvas.VectorGen -c Release -p:Platform=x64 -- --file-interop read $interopDir
+```
+
+Windows 端直接调用生产 `BoardService`、`InkFileStore`、`PdfInkCodec` 和 PDF 注释存储。鸿蒙侧通过 Node 运行生产 ArkTS 文件模型与编解码器，替换系统 zlib 与 Base64 调用。测试覆盖 Windows 白板/板中板、单笔画、旋转裁切 PDF 与填充轮廓的写出、鸿蒙读取编辑、Windows 重读。云机上的 PDF Kit、实际文件选择器、扫描相机和第三方阅读器渲染仍需实机专项覆盖。
+
+## 云真机与构建验证
+
+在华为开发者中心的「质量和运维」菜单使用对应入口。
+
+| 场景 | 平台操作 | 完成记录 |
+| --- | --- | --- |
+| 真机自动化复测 | 「云测试 → 创建测试任务」，上传发布证书签名的 Release APP 或 HAP。选「自定义测试」，按变更选择兼容性、UX 等专项，确认目标机型、系统版本和赠送时长。提交后可继续开发。 | 记录任务名、应用版本码、设备、专项和报告结果。测试还在排队或运行时，记录当前状态。 |
+| 真机操作调试 | 「云调试 → 单机调试」，按电脑、平板等形态选空闲机型，安装对应签名包。用远程投屏操作界面，按需运行 HDC 命令、查看 HiLog 或截屏。连接失败时按约定重试同形态列表第一台。 | 记录机型、系统版本和实际复现步骤。采集完证据后在「停止测试」中释放设备。 |
+
+云测试的设备和专项组合以当前任务的设备选择页为准。需要电脑的自动化用例按实际设备覆盖记录。手动调试记录可以作为对应交互的实机证据。[云测试自定义测试](https://developer.huawei.com/consumer/cn/doc/App/agc-help-cloudtest-customizetest-0000002255036404/) · [云调试申请设备](https://developer.huawei.com/consumer/cn/doc/App/agc-help-clouddebug-applyequip-0000002254916518/)
+
+2026-11-29 用已声明 `2in1` 的签名 Release 包 3.4.0（3040003）配置电脑云测试。已查完「自定义兼容性」「自定义 UX」和「上架测试」的设备列表，各有 33 条设备记录，设备形态均为手机、平板或折叠屏。兼容性任务配置停在选机步骤，因无 PC/2in1 设备未提交。软件包管理的「启动自检」由平台分配设备，测试版本列表中已有 3040002 的上架自检记录。后续电脑云测试应以新报告实际列出的电脑机型和版本码为准。[华为云测试能力说明](https://developer.huawei.com/consumer/cn/doc/guidebook/hoetwp-capability-cloudexptest1-0000002625362033/) · [软件包上架自检](https://developer.huawei.com/consumer/cn/doc/app/agc-help-release-app-upload-pkg-0000002277983368/)
+
+### 实机记录
+
+- 2026-11-29 云测试使用 Ink Canvas 3.4.0（3040003）的签名 Release APP 提交 `InkCanvas_3040003_平板兼容性`。MatePad Pro（WEB-W00，HarmonyOS 6.1.1.120，API 24）通过全部 18 项兼容性用例，告警和失败各 0 项。报告耗时 3 分 49 秒，平台计入 3 分钟赠送时长。覆盖范围为一台平板的兼容性。[云测试报告 1333903820576338494](https://developer.huawei.com/consumer/cn/service/josp/agc/cloud-testing/cn/index.html#/newTestReports/agAppStoreReport/1333903820576338494?productId=101653523865870582&ScenesType=28)
+- 2026-11-29 云调试在项目控制台连接 MateBook Pro（HAD-W24，HarmonyOS 7.0.0.105，API 26），验证 HiLog 实时采集和设备释放。平台提示隐私限制，投屏未返回画面。本次未验证画面交互。同日较早会话已用这款电脑验证 3040003 安装、启动、桌面图标和墨迹选项切换。
+- MatePad Air Z（API 26）验证自由多窗分离工具栏、返回桌面后重新打开 Ink Canvas、最右侧收回按钮完整显示并可用。
+- MateBook Fold S（API 26）用最新签名包验证在最大化的系统文件管理器上写出红色笔迹。切回鼠标模式后打开另一个目录，笔迹留在原处。另验证书写模式下拖动工具栏、擦除、撤销恢复、重做擦除、清屏及收回工具栏。电脑端先前也验证了唤回主窗口和打开 MCP 面板。
+- MateBook Fold S 复测从文件管理器切到系统浏览器时工具栏仍可操作。窗口跟随通过文件管理器移动、系统浏览器正文纵向滚动和滚动回位。外部缩放使用云机保留的浏览器前后画面验证局部匹配。外部 Word、PPT 的滚动和缩放待单独验收。
+- MateBook Fold S 的 ArkWeb 通过 HTTPS 网页落笔、正文滚动往返、放大和缩小后的对齐验证。在 MDN 示例中也验证了点选独立滚动区后，笔迹随区域滚动并裁剪在区域边界内。[ArkWeb 网页缩放指南](https://developer.huawei.com/consumer/en/doc/HarmonyOS-Guides/web-scale-zoom/)
+- 电脑实测连接 DeepWiki，加载工具列表并接收服务端参数校验响应。模拟服务验证了 MCP 会话头、目录分页、读取资源、获取提示词及工具调用的 SSE 响应。
+- 本机通过 Node 执行同一份鸿蒙 MCP 客户端代码，以 `fetch` 替代系统 HTTP 接口。向 DeepWiki 发送有效参数并取得 `microsoft/TypeScript` 的文档目录，验证成功响应可以完整解码。[DeepWiki MCP 文档](https://docs.devin.ai/work-with-devin/deepwiki-mcp)
+- 使用 HarmonyOS SDK 26.0.0.105 Release 构建并验签，鸿蒙对齐向量 636 项和墨迹回归 19 项通过。课件渲染器在 Edge 中读取有备注、入场动画、淡入转场和音频的 PPTX，并完成 DOCX 段落编辑与样式检查。此前 Windows 核心测试通过 1,334 项，ZIP 白板、`.icink` 和 PDF 内嵌墨迹流完成编解码双向测试。
+- MateBook Fold S 执行了安装、打开 DOCX、进入正文编辑器和选择段落。云调试连接中断，未完成终端另存、PDF 连续阅读及外部放映联动的端到端验收。
+- 2026-11-30 云调试在 MateBook Fold S 上传签名 Release HAP 3040008，平台「安装状态」显示安装成功。设备投屏只返回系统动态壁纸，未能取得可交互的应用画面，所以这次没有据此声称几何构造或 MCP 面板通过实机操作。
+- 2026-11-30 重新构建并验签 Release API 26 包 3040009。云调试按电脑列表第一台连接 MateBook Fold S（SPN-W52，HarmonyOS 7.0.0.109，API 26），上传 HAP 后平台显示「安装成功」，启动应用后取得 720×1080 的云端画面和 Ink Canvas 窗口。使用 Shell 脚本执行 `pwd`、`aa start -a EntryAbility -b hehs.inkcanvas.qiqi` 和目录查询均返回结果。设备随后已释放。该会话没有完成文件选择器的端到端课件打开，因此没有把 Office 页面的云端画面结果记为通过。
+- 同日使用 MatePad Air Z（ASTN-W10，HarmonyOS 7.0.0.111，API 26）重试，云调试报告「系统后台异常」和可用时长或套餐余额不足，未建立平板会话。云测试分别尝试上传 3040009 的签名 APP 与 HAP，HAP 重试在解析时报告上传失败，兼容性任务未提交。
+- 本地 Office 专项样本覆盖 `pptx`、`ppsx`、`ppt`、`pps`、`docx` 和 `doc`。兼容渲染器完成旧格式转换、PPT 页序/备注/动画元数据读取和 Word 段落编辑写回。原生 ArkTS 预览路径覆盖常见 PPTX/PPSX 的显式文本框、矩形、椭圆和 PNG/JPEG 图片，并与缩放、触控板平移和墨迹变换共用坐标。复杂母版、主题色、组合对象、媒体或动画保留兼容渲染回退。
+
+### 平板 Office 实机缺陷与复测
+
+2026-11-30，MatePad Air Z（ASTN-W10，HarmonyOS 7.0.0.111，API 26）。先用内置本地样本的临时签名包复现，再用签名 Release 包 3040016 通过系统文件选择器打开 PPTX 和 DOCX。
+
+| 缺陷与复现步骤 | 修复及复测 |
+| --- | --- |
+| 自由多窗中打开 PPTX，点击「放映」。放映工具条出现后仍能看到应用标题栏和桌面。 | 由主窗口进入沉浸式全屏。若进入前已最大化，退出时恢复最大化。临时签名包 3040012 已复测全屏占满屏幕，并在退出后还原浮窗大小和位置。 [华为自由多窗适配指南](https://developer.huawei.com/consumer/en/doc/HarmonyOS-Guides/application-adaptation-freeform-window/) |
+| 在自由多窗里以默认比例打开标题靠近顶部的静态 PPTX，预览工具条遮住标题部分文字。 | 普通 Office 预览为顶部工具预留空间，页面图像和墨迹使用同一视口。3040012 上验证标题完整显示，并验证 PPT 文字面板和 DOCX 正文面板可读。 |
+| 全屏放映后同时显示普通阅读与全屏翻页控件。 | 全屏统一使用底部翻页控件并保留课件助手。返回键优先关闭文字或缩略图面板。3040016 上验证进入放映后只显示一套翻页控件，翻到第 2 页并退出放映。 |
+| 竖屏点开紧凑工具栏，按钮组超出窗口，右端按钮被裁切。 | 按实际按钮数计算可用宽度，主按钮组横向滚动，拖动把手、手势和课件退出按钮留在可见区域。3040016 上验证展开后左右边距存在，横向滑动能显示右端按钮，打开课件后手势和退出按钮可见。 |
+
+3040015 实机验证竖屏紧凑工具栏、横屏完整工具栏、横屏书写与撤销，以及切回竖屏。3040016 通过 HDC 核对安装版本号，从系统文件选择器导入公开 PPTX 和 DOCX 样本，验证 PPTX 放映、翻页和退出，以及 DOCX 版式和正文面板。Word 另存已打开系统保存对话框，云调试到期前未确认文件写入。分离工具栏本轮未做专项复测。本地回归通过 636 个鸿蒙对齐向量和 24 项墨迹与 MCP 测试。 [PPTX 样本](https://github.com/apache/poi/blob/trunk/test-data/slideshow/sample.pptx) · [DOCX 样本](https://github.com/apache/poi/blob/trunk/test-data/document/sample.docx)
+- 2026-11-30 Release API 26 构建、签名和验签通过。`parity-check --final` 的 108 个锚点、墨迹与 MCP 回归 24 项通过。Windows 写出 UInk 1.1 文稿及 `.extra` 图片，鸿蒙读取、变换图片并写回，Windows 回读图片、透明度、旋转矩阵、多图层和笔迹通过；现有白板/板中板、`.icink` 与可编辑 PDF 双端回读也通过。

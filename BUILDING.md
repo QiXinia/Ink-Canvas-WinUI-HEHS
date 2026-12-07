@@ -8,7 +8,7 @@
 
 | 组件 | 版本（实测） | 说明 |
 |---|---|---|
-| .NET SDK | 10.0 或更新版本 | 目标框架 `net10.0-windows10.0.26100.0` |
+| .NET SDK | 11.0.100 | 目标框架 `net11.0-windows10.0.26100.0`，C# 15 |
 | Windows SDK | 10.0.26100.0 | 提供 `makepri` / `signtool` 等 |
 | VS Build Tools 2022 | 17.14（含 MSBuild + VC 14.44） | 只需 MSBuild，不需要 IDE |
 
@@ -19,7 +19,7 @@ NuGet 包（首次还原自动下载）：`Microsoft.WindowsAppSDK.WinUI` 2.7.0�
 
 - **VS「通用 Windows 平台开发」工作负载**（数 GB）。应用采用**非打包**部署
   （`WindowsPackageType=None`），因此不需要 MSIX / `AppxPackage` MSBuild targets。
-- **.NET 8 / 9 运行时**。直接目标 `net10.0`。
+- **.NET 8 / 9 / 10 运行时**。直接目标 `net11.0`。
 - **Windows App SDK monolith 包**。改为引用子包，跳过 AI / ML / Widgets / Search，
   实测少拉约 200 MB。
 - **Office PIA**。PPT 交互改用 COM `dynamic` 后期绑定。
@@ -36,12 +36,12 @@ NuGet 缓存约 **1.28 GB**（含 monolith 试装阶段的残留；仅子包时�
 
 | 方式 | 体积 | 前提 |
 |---|---|---|
-| 默认：Windows App SDK 自包含 + 裁剪 | 以当前发布附件为准 | 目标机需先装 .NET 10 x64 Runtime |
-| `-FrameworkDependent` | 按所选模块与运行时载荷变化 | 目标机需先装 .NET 10 x64 Runtime 和匹配的 Windows App SDK 运行时 |
+| 默认：Windows App SDK 自包含 + 裁剪 | 以当前发布附件为准 | 目标机需先装 .NET 11 x64 Runtime |
+| `-FrameworkDependent` | 按所选模块与运行时载荷变化 | 目标机需先装 .NET 11 x64 Runtime 和匹配的 Windows App SDK 运行时 |
 | 未裁剪的自包含（对照） | 约 140 MB | — |
 
 ```powershell
-.\build.ps1 publish                      # 携带 Windows App SDK，仍需 .NET 10 x64 Runtime
+.\build.ps1 publish                      # 携带 Windows App SDK，仍需 .NET 11 x64 Runtime
 .\build.ps1 publish -FrameworkDependent   # 另需匹配的 Windows App SDK 运行时
 ```
 
@@ -62,6 +62,8 @@ NuGet 缓存约 **1.28 GB**（含 monolith 试装阶段的残留；仅子包时�
    不带 `-p:Platform=x64` 会报 `MSB4126`。用 `build.ps1` 可避免。
 
 Windows App Development CLI（WinApp CLI）用于 WinUI 代码搜索和交互诊断。安装后可运行 `winapp find-ui --help`、`winapp find-api --help` 查看当前预览版用法。安装命令为 `winget install Microsoft.winappcli --source winget`。本项目的构建、MSI/ZIP 发布仍由仓库脚本负责。
+
+安装 .NET 11 SDK 11.0.100 可运行 `winget install --id Microsoft.DotNet.SDK.11 --exact --source winget`。仓库根目录的 `global.json` 选择该 SDK；更新 SDK 时使用 11.0 的后续 feature band。
 
 ## 命令
 

@@ -33,8 +33,6 @@
 - 「视图与网格选项 → 图形视图排列」可选择自动、左右并排或上下排列。自动布局在视区宽度不足、高度充足时切换为上下排列。[工作区布局](https://geogebra.github.io/docs/manual/en/Perspectives/)
 - 选中对象后打开「属性 → 线型、点和标签」。标签标题可输入 `中点 %n %v`，对象移动时更新名称和值。[对象样式](https://geogebra.github.io/docs/manual/en/Style_Bar/) [标签与标题](https://geogebra.github.io/docs/manual/en/Labels_and_Captions/)
 
-公式手写区的“手写模型”菜单支持导入 [Professor Euler m6](https://github.com/dawei7/professor-euler-math-recognition/releases/tag/m6) 发布页的原始模型 ZIP。导入后，矢量笔画经过本地渲染和单线程 CPU 推理，结果可预览并插入公式编辑器。“移除本地模型”可恢复默认识别。“更正”模式继续支持逐个符号调整。模型权重由上游提供，适用 CC BY-NC-SA 4.0。
-
 ## 对象联动与操作
 
 输入 `A=(1,2); B=(4,3); s=Segment(A,B); M=Midpoint(A,B)` 创建依赖构造。修改 A 的定义或拖动 A，会更新线段与中点。相同名称重新赋值会更新已有对象。自由点仅包含常量坐标，`P=(a,a^2)` 这样的依赖点通过其参数 a 驱动。
@@ -144,7 +142,7 @@ dotnet test tests/InkCanvas.Core.Tests/InkCanvas.Core.Tests.csproj -c Release -p
 
 `IncludeAnalyticGeometryModule=false` 可构建不携带模块的主体。自动验证覆盖依赖重算、循环、精确计算、几何关系、凹多边形、三维截面、展开图、自定义工具、脚本事务与执行预算、文件恢复、画布元数据、原生键盘、CAS、旧版迁移、导出和窗口生命周期。红外屏接触噪声与端到端延迟还需在目标触摸设备上验收。
 
-在「模块与插件」启用开发者选项，重启后安装解析几何 2.6.4 和手写公式数据标注器 1.1.0。白板工具栏「更多 → 手写数据标注」打开公式样本采集窗口。填写公式标注后选择「保存标注并继续」，矢量笔画会保存在当前存档目录的 MathInkLabeler 子目录。InkML 保留坐标、时间、压力、笔宽、倾斜、笔画属性和 MathML，expressions-train.jsonl 可作为训练清单。
+白板工具栏「更多 → 手写数据标注」打开独立的公式样本采集窗口，并复用公式手写区。人工填写 LaTeX 标注后选择「保存标注并继续」，矢量笔画会自动保存在文档/InkCanvas/Archives/MathInkLabeler 目录，InkML 保留坐标、时间、压力、笔宽、倾斜与笔画属性。expressions-train.jsonl 可作为 train 清单直接用于训练。
 
 采集窗口支持导出样本与训练清单 ZIP，以及将协作者的 ZIP 合并导入。文件内容相同的记录会跳过，样本 ID 冲突但笔画不同的记录会保留并重新分配 ID。
 

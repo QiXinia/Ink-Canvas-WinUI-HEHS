@@ -1,10 +1,10 @@
 # 安装与文件打开方式
 
-GitHub Release 提供 MSI 安装版和 ZIP 便携版。根据 Windows 设备选择 `win-x64` 或 `win-arm64` 附件。主程序包含对应架构的 Windows App SDK，首次运行需要同架构的 .NET 10 运行时。MSI 会检查运行时，缺少时显示下载地址。
+GitHub Release 提供 MSI 安装版和 ZIP 便携版。根据 Windows 设备选择 `win-x64` 或 `win-arm64` 附件。主程序包含对应架构的 Windows App SDK，首次运行需要同架构的 .NET 11 运行时。MSI 会检查运行时，缺少时显示下载地址。
 
 主程序发行包默认只带应用主体和扩展宿主。PDF 阅读与批注、AI 助手、解析几何、无边画布等可选功能以独立 ZIP 发布，可在「设置 → 模块与插件」下载，重启后生效。
 
-可先执行 `tools/install-runtime.ps1` 检查并补装 .NET 10 Runtime，使用 `-CheckOnly` 仅检查环境。传入 `-MsiPath` 可在环境就绪后继续安装应用。脚本从 MSI 文件名或便携包识别架构，也支持 `-Architecture arm64` 和 `-Architecture x64`。发布包中的脚本路径为 `Tools/install-runtime.ps1`。ARM64 的可选模块、插件与资源管理器扩展使用带 `-win-arm64.zip` 后缀的附件。 [模块与插件](EXTENSIONS.md)
+可先执行 `tools/install-runtime.ps1` 检查并补装 .NET 11 Runtime，使用 `-CheckOnly` 仅检查环境。传入 `-MsiPath` 可在环境就绪后继续安装应用。脚本从 MSI 文件名或便携包识别架构，也支持 `-Architecture arm64` 和 `-Architecture x64`。发布包中的脚本路径为 `Tools/install-runtime.ps1`。ARM64 的可选模块、插件与资源管理器扩展使用带 `-win-arm64.zip` 后缀的附件。 [模块与插件](EXTENSIONS.md)
 
 ## MSI 安装版
 
