@@ -482,6 +482,7 @@
   "app.update.status.failed": "Pembaruan gagal · {0}",
   "app.update.failed.title": "Pembaruan gagal",
   "app.extensionStatus.idle": "Ambil plugin repositori untuk melihat versi yang dapat dipasang dan diperbarui",
+  "app.extensionStatus.developerOnlyRequired": "Aktifkan opsi pengembang di Pengaturan sebelum mengimpor modul ini.",
   "app.extensionStatus.incompatible": "Ekstensi ini tidak cocok dengan arsitektur Windows atau Ink Canvas saat ini.",
   "app.extensionStatus.hostUpdateRequired": "Perbarui aplikasi utama ke {0} atau versi lebih baru terlebih dahulu.",
   "app.extensionStatus.missingChecksum": "Berkas rilis ini tidak memiliki informasi verifikasi SHA256.",

@@ -482,6 +482,7 @@
   "app.update.status.failed": "Cập nhật thất bại · {0}",
   "app.update.failed.title": "Cập nhật thất bại",
   "app.extensionStatus.idle": "Tải plugin từ kho lưu trữ để xem các phiên bản có thể cài đặt và cập nhật",
+  "app.extensionStatus.developerOnlyRequired": "Bật tùy chọn nhà phát triển trong Cài đặt trước khi nhập mô-đun này.",
   "app.extensionStatus.incompatible": "Tiện ích mở rộng này không tương thích với kiến trúc Windows hoặc Ink Canvas hiện tại.",
   "app.extensionStatus.hostUpdateRequired": "Hãy cập nhật ứng dụng chính lên {0} hoặc mới hơn trước.",
   "app.extensionStatus.missingChecksum": "Tệp phát hành này thiếu thông tin xác minh SHA256.",

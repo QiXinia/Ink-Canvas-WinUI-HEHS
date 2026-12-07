@@ -4,6 +4,7 @@ using InkCanvas.AnalyticGeometry.Algebra;
 using InkCanvas.AnalyticGeometry.Handwriting;
 using InkCanvas.Controls.Controls;
 using InkCanvas.Core.Ink;
+using InkCanvas.Core.Latex;
 using InkCanvas.Core.Localization;
 using InkCanvas.Core.Selection;
 using InkCanvas.Ink;
@@ -40,7 +41,7 @@ public sealed class HandwritingInput : UserControl, IDisposable
     private readonly TouchIconButton _writeBtn, _eraseBtn, _correctBtn;
     private readonly Button _recognize = new() { Content = Loc.T("modules.geometry.handwriting.recognize"), MinHeight = 40, MinWidth = 64 };
     private readonly DispatcherQueueTimer _autoRecognize;
-    internal Func<nint> PickerOwner { get; set; }
+    public Func<nint> PickerOwner { get; set; }
     private readonly Dictionary<Guid, (Guid[] Strokes, string Symbol)> _symbolOverrides = new();
     private readonly CancellationTokenSource _lifetime = new();
 
@@ -171,17 +172,17 @@ public sealed class HandwritingInput : UserControl, IDisposable
             VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
         };
         Grid.SetColumn(candidateScroll, 1); footer.Children.Add(candidateScroll);
-        var modelSettings = ToolButton(Glyphs.Settings, "手写模型");
+        var modelSettings = ToolButton(Glyphs.Settings, Loc.T("modules.geometry.handwriting.modelMenu"));
         var modelMenu = new MenuFlyout();
-        var importModel = new MenuFlyoutItem { Text = "导入 m6 模型…" };
+        var importModel = new MenuFlyoutItem { Text = Loc.T("modules.geometry.handwriting.importModel") };
         importModel.Click += async (_, _) => await ImportModelAsync();
-        var modelSource = new MenuFlyoutItem { Text = "打开模型下载页" };
+        var modelSource = new MenuFlyoutItem { Text = Loc.T("modules.geometry.handwriting.openModelDownloadPage") };
         modelSource.Click += async (_, _) => await Windows.System.Launcher.LaunchUriAsync(
             new Uri("https://github.com/dawei7/professor-euler-math-recognition/releases/tag/m6"));
         modelMenu.Items.Add(importModel);
         modelMenu.Items.Add(modelSource);
-        var removeModel = new MenuFlyoutItem { Text = "移除本地模型" };
-        removeModel.Click += async (_, _) => await ChangeModelAsync(LocalMathInkModel.Uninstall, "本地模型已移除");
+        var removeModel = new MenuFlyoutItem { Text = Loc.T("modules.geometry.handwriting.removeLocalModel") };
+        removeModel.Click += async (_, _) => await ChangeModelAsync(LocalMathInkModel.Uninstall, Loc.T("modules.geometry.handwriting.modelRemoved"));
         modelMenu.Items.Add(removeModel);
         modelMenu.Opening += (_, _) => removeModel.IsEnabled = LocalMathInkModel.IsInstalled;
         modelSettings.Flyout = modelMenu;
@@ -341,11 +342,11 @@ public sealed class HandwritingInput : UserControl, IDisposable
             WinRT.Interop.InitializeWithWindow.Initialize(picker, owner);
             var file = await picker.PickSingleFileAsync();
             if (file is null || _disposed) return;
-            await ChangeModelAsync(() => LocalMathInkModel.Install(file.Path), "m6 模型已导入");
+            await ChangeModelAsync(() => LocalMathInkModel.Install(file.Path), Loc.T("modules.geometry.handwriting.modelImported"));
         }
         catch (Exception ex)
         {
-            if (!_disposed) _status.Text = "无法打开模型文件 · " + ex.GetBaseException().Message;
+            if (!_disposed) _status.Text = Loc.T("modules.geometry.handwriting.modelOpenFailed") + ex.GetBaseException().Message;
         }
     }
 
@@ -361,7 +362,7 @@ public sealed class HandwritingInput : UserControl, IDisposable
         }
         catch (Exception ex)
         {
-            if (!_disposed) _status.Text = "无法更新本地模型 · " + ex.GetBaseException().Message;
+            if (!_disposed) _status.Text = Loc.T("modules.geometry.handwriting.modelUpdateFailed") + ex.GetBaseException().Message;
         }
     }
 

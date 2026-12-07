@@ -23,14 +23,19 @@ public sealed partial class ExtensionUpdateCoordinator : IDisposable
     private readonly string _catalogPath;
     public event Action Changed;
     public event Action ProgressChanged;
-    public IReadOnlyList<ExtensionRelease> Catalog { get; private set; } = Array.Empty<ExtensionRelease>();
+    private ExtensionRelease[] _catalog = Array.Empty<ExtensionRelease>();
+    public IReadOnlyList<ExtensionRelease> Catalog => _catalog
+        .Where(item => !ExtensionFeed.IsDeveloperOnly(item.Id) || _services.Settings.Advanced.EnableDeveloperOptions)
+        .ToArray();
     public string Status { get; private set; } = Loc.T("app.extensionStatus.idle");
     public UpdateProgress Progress { get; private set; } = new(UpdateStage.Idle);
     public bool IsBusy { get; private set; }
     public bool HasChecked { get; private set; }
     public string ActiveId { get; private set; }
     public AppVersion HostVersion => _update.CurrentVersion;
-    public IReadOnlyList<PendingExtension> Pending => _services.ExtensionInstalls.Pending;
+    public IReadOnlyList<PendingExtension> Pending => _services.ExtensionInstalls.Pending
+        .Where(item => !ExtensionFeed.IsDeveloperOnly(item.Id) || _services.Settings.Advanced.EnableDeveloperOptions)
+        .ToArray();
     public bool HasReadyInstall => Pending.Any(item => item.CanApplyOn(HostVersion));
 
     internal bool HasInstalledRepositoryPlugins =>
@@ -63,8 +68,10 @@ public sealed partial class ExtensionUpdateCoordinator : IDisposable
     public bool FailedInstall(string id) => _services.ExtensionInstalls.Results.Any(item => item.Id == id && !item.Success);
     public string UnavailableReason(ExtensionRelease release) => UnavailableReason(release, HostVersion);
 
-    private static string UnavailableReason(ExtensionRelease release, AppVersion hostVersion)
+    private string UnavailableReason(ExtensionRelease release, AppVersion hostVersion)
     {
+        if (ExtensionFeed.IsDeveloperOnly(release.Id) && !_services.Settings.Advanced.EnableDeveloperOptions)
+            return Loc.T("app.extensionStatus.developerOnlyRequired");
         if (!IsCompatible(release)) return Loc.T("app.extensionStatus.incompatible");
         if (release.Kind == RepositoryExtensionKind.Module && release.HostVersion > hostVersion) return Loc.T("app.extensionStatus.hostUpdateRequired", release.HostVersion);
         if (string.IsNullOrWhiteSpace(release.Asset.Sha256) && string.IsNullOrWhiteSpace(release.Asset.ChecksumsUrl)) return Loc.T("app.extensionStatus.missingChecksum");
@@ -94,7 +101,7 @@ public sealed partial class ExtensionUpdateCoordinator : IDisposable
             File.Move(path, _catalogPath, true);
         }
         finally { if (File.Exists(path)) File.Delete(path); }
-        SetStatus(Loc.T("app.extensionStatus.catalogFetched", catalog.Count, _update.LastSource), UpdateStage.Idle);
+        SetStatus(Loc.T("app.extensionStatus.catalogFetched", Catalog.Count, _update.LastSource), UpdateStage.Idle);
     });
 
     public Task InstallAsync(ExtensionRelease release) => RunAsync(async token =>
@@ -160,7 +167,8 @@ public sealed partial class ExtensionUpdateCoordinator : IDisposable
         else
         {
             AppVersion? minimumHostVersion = automatic || release.Kind == RepositoryExtensionKind.Module ? release.HostVersion : null;
-            await Task.Run(() => _services.ExtensionInstalls.StageAsync(archive, release, token, minimumHostVersion), token);
+            await Task.Run(() => _services.ExtensionInstalls.StageAsync(archive, release, token, minimumHostVersion,
+                _services.Settings.Advanced.EnableDeveloperOptions), token);
         }
         _services.ExtensionInstalls.Results.RemoveAll(result => result.Id == release.Id);
         _update.ReleaseCache();

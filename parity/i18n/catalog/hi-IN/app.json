@@ -482,6 +482,7 @@
   "app.update.status.failed": "अपडेट विफल · {0}",
   "app.update.failed.title": "अपडेट विफल",
   "app.extensionStatus.idle": "इंस्टॉल और अपडेट योग्य संस्करण देखने के लिए रिपॉज़िटरी प्लगइन प्राप्त करें",
+  "app.extensionStatus.developerOnlyRequired": "इस मॉड्यूल को आयात करने से पहले सेटिंग्स में डेवलपर विकल्प सक्षम करें।",
   "app.extensionStatus.incompatible": "यह एक्सटेंशन वर्तमान Windows या Ink Canvas आर्किटेक्चर से मेल नहीं खाता।",
   "app.extensionStatus.hostUpdateRequired": "पहले मुख्य ऐप को {0} या बाद के संस्करण में अपडेट करें।",
   "app.extensionStatus.missingChecksum": "इस रिलीज़ फ़ाइल में SHA256 सत्यापन जानकारी नहीं है।",

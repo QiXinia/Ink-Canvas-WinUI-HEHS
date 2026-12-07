@@ -482,6 +482,7 @@
   "app.update.status.failed": "更新失敗 · {0}",
   "app.update.failed.title": "更新失敗",
   "app.extensionStatus.idle": "取得儲存庫外掛，查看可安裝與可更新的版本",
+  "app.extensionStatus.developerOnlyRequired": "請先在設定中開啟開發者選項，再匯入此外掛。",
   "app.extensionStatus.incompatible": "此外掛與目前 Windows 或 Ink Canvas 的架構不相符。",
   "app.extensionStatus.hostUpdateRequired": "請先將主程式更新至 {0} 或更新版本。",
   "app.extensionStatus.missingChecksum": "此發行檔案缺少 SHA256 驗證資訊。",

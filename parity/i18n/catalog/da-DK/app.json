@@ -482,6 +482,7 @@
   "app.update.status.failed": "Opdatering mislykkedes · {0}",
   "app.update.failed.title": "Opdatering mislykkedes",
   "app.extensionStatus.idle": "Hent repository-plugins for at se installerbare og opdaterbare versioner",
+  "app.extensionStatus.developerOnlyRequired": "Aktivér udviklerindstillinger i Indstillinger, før du importerer dette modul.",
   "app.extensionStatus.incompatible": "Denne udvidelse matcher ikke den aktuelle Windows- eller Ink Canvas-arkitektur.",
   "app.extensionStatus.hostUpdateRequired": "Opdater først hovedappen til {0} eller nyere.",
   "app.extensionStatus.missingChecksum": "Denne udgivelsesfil mangler SHA256-verifikationsoplysninger.",

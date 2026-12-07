@@ -482,6 +482,7 @@
   "app.update.status.failed": "Güncelleme başarısız · {0}",
   "app.update.failed.title": "Güncelleme başarısız",
   "app.extensionStatus.idle": "Yüklenebilir ve güncellenebilir sürümleri görmek için depo eklentilerini alın",
+  "app.extensionStatus.developerOnlyRequired": "Bu modülü içe aktarmadan önce Ayarlar'da geliştirici seçeneklerini etkinleştirin.",
   "app.extensionStatus.incompatible": "Bu eklenti geçerli Windows veya Ink Canvas mimarisiyle uyumlu değil.",
   "app.extensionStatus.hostUpdateRequired": "Önce ana uygulamayı {0} veya daha yeni bir sürüme güncelleyin.",
   "app.extensionStatus.missingChecksum": "Bu sürüm dosyasında SHA256 doğrulama bilgisi eksik.",

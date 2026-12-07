@@ -480,6 +480,7 @@
   "app.update.status.failed": "Échec de la mise à jour · {0}",
   "app.update.failed.title": "Échec de la mise à jour",
   "app.extensionStatus.idle": "Récupérez les plugins du dépôt pour voir les versions installables et actualisables",
+  "app.extensionStatus.developerOnlyRequired": "Activez les options de développement dans Paramètres avant d'importer ce module.",
   "app.extensionStatus.incompatible": "Cette extension ne correspond pas à l'architecture Windows ou Ink Canvas actuelle.",
   "app.extensionStatus.hostUpdateRequired": "Mettez d'abord à jour l'application principale vers {0} ou une version ultérieure.",
   "app.extensionStatus.missingChecksum": "Ce fichier de version ne contient pas les informations de vérification SHA256.",

@@ -482,6 +482,7 @@
   "app.update.status.failed": "Update failed · {0}",
   "app.update.failed.title": "Update failed",
   "app.extensionStatus.idle": "Fetch repository plugins to see installable and updatable versions",
+  "app.extensionStatus.developerOnlyRequired": "Enable developer options in Settings before importing this module.",
   "app.extensionStatus.incompatible": "This extension does not match the current Windows or Ink Canvas architecture.",
   "app.extensionStatus.hostUpdateRequired": "Update the main app to {0} or later first.",
   "app.extensionStatus.missingChecksum": "This release file is missing SHA256 verification information.",

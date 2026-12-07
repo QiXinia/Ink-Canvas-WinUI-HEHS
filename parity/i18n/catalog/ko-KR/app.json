@@ -482,6 +482,7 @@
   "app.update.status.failed": "업데이트 실패 · {0}",
   "app.update.failed.title": "업데이트 실패",
   "app.extensionStatus.idle": "저장소 플러그인을 가져와 설치 및 업데이트 가능한 버전을 확인하세요",
+  "app.extensionStatus.developerOnlyRequired": "이 모듈을 가져오기 전에 설정에서 개발자 옵션을 켜세요.",
   "app.extensionStatus.incompatible": "이 확장 프로그램은 현재 Windows 또는 Ink Canvas 아키텍처와 일치하지 않습니다.",
   "app.extensionStatus.hostUpdateRequired": "먼저 메인 앱을 {0} 이상으로 업데이트하세요.",
   "app.extensionStatus.missingChecksum": "이 배포 파일에 SHA256 검증 정보가 없습니다.",

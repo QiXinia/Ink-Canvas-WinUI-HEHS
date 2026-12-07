@@ -60,7 +60,7 @@ public sealed partial class GeometryWorkbenchWindow
             var frame = _editing[0].ObjectFrame;
             return Matrix3x2.CreateScale(frame.Bounds.Width / 1000, frame.Bounds.Height / 750) * frame.Transform;
         }
-        if (!Matrix3x2.Invert(_target.Controller.ViewTransform, out var inverse)) throw new InvalidOperationException(Loc.T("modules.geometry.files.invalidCanvasScale"));
+        if (!Matrix3x2.Invert(_target.Controller.ViewTransform, out var inverse)) throw new InvalidOperationException("画布缩放无效。");
         var center = _target.Controller.ViewCenter;
         float scale = Math.Clamp(Math.Min(center.X * 1.5f / 1000, center.Y * 1.4f / 750), .1f, 1);
         return Matrix3x2.CreateScale(scale) * Matrix3x2.CreateTranslation(center.X - 500 * scale, center.Y - 375 * scale) * inverse;
@@ -116,14 +116,14 @@ public sealed partial class GeometryWorkbenchWindow
 
     private async Task InsertConstructionImageAsync()
     {
-        if (ActiveGraphics.ThreeDimensional) throw new InvalidOperationException(Loc.T("modules.geometry.files.switchTo2D"));
+        if (ActiveGraphics.ThreeDimensional) throw new InvalidOperationException("请切换到二维图形视图插入图片。");
         var picker = new FileOpenPicker();
         foreach (string extension in new[] { ".png", ".jpg", ".jpeg" }) picker.FileTypeFilter.Add(extension);
         InitializePicker(picker);
         var file = await picker.PickSingleFileAsync();
         if (file is null || _closed || ActiveGraphics.ThreeDimensional) return;
         await using var input = File.OpenRead(file.Path);
-        if (input.Length > ConstructionImage.MaximumBytes) throw new FormatException(Loc.T("modules.geometry.files.imageTooLarge"));
+        if (input.Length > ConstructionImage.MaximumBytes) throw new FormatException("图片超过 4 MiB。");
         var bytes = new byte[(int)input.Length];
         await input.ReadExactlyAsync(bytes, _lifetime.Token);
         var image = ConstructionImage.Read(bytes);
@@ -210,7 +210,7 @@ public sealed partial class GeometryWorkbenchWindow
     private async Task SaveAsync()
     {
         var state = Document.State;
-        var picker = new FileSavePicker { SuggestedFileName = Loc.T("modules.geometry.files.constructionTitle") };
+        var picker = new FileSavePicker { SuggestedFileName = "数学构造" };
         picker.FileTypeChoices.Add(Loc.T("modules.geometry.files.constructionTitleInkCanvas"), new[] { ".icgeo" });
         picker.FileTypeChoices.Add(Loc.T("modules.geometry.files.constructionTitleGeoGebra"), new[] { ".ggb" });
         InitializePicker(picker);
@@ -246,7 +246,7 @@ public sealed partial class GeometryWorkbenchWindow
         if (_closed || Evaluation is null || _renderedRevision != Document.EvaluationRevision) return;
         var snapshot = Document.State;
         var evaluation = Evaluation;
-        var picker = new FileSavePicker { SuggestedFileName = Loc.T("modules.geometry.files.constructionSteps") };
+        var picker = new FileSavePicker { SuggestedFileName = "构造步骤" };
         picker.FileTypeChoices.Add(Loc.T("modules.geometry.files.htmlPage"), new[] { ".html" });
         InitializePicker(picker);
         var file = await picker.PickSaveFileAsync();
@@ -273,48 +273,6 @@ public sealed partial class GeometryWorkbenchWindow
         SetStatus(Loc.T("modules.geometry.files.stepsExported"));
     }
 
-    internal Task<IReadOnlyList<string>> SaveGeoGebraAsync(string path, ConstructionSnapshot state)
-        => Task.Run(() =>
-        {
-            using var request = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
-            request.CancelAfter(TimeSpan.FromSeconds(8));
-            var evaluation = new ConstructionKernel().Evaluate(SamplingGraphics(state), request.Token);
-            return GeoGebraExport.Save(path, state, evaluation, request.Token);
-        }, _lifetime.Token);
-
-    private async Task ExportProtocolAsync()
-    {
-        await CalculateAsync();
-        if (_closed || Evaluation is null || _renderedRevision != Document.EvaluationRevision) return;
-        var snapshot = Document.State;
-        var evaluation = Evaluation;
-        var picker = new FileSavePicker { SuggestedFileName = "构造步骤" };
-        picker.FileTypeChoices.Add("HTML 网页", new[] { ".html" });
-        InitializePicker(picker);
-        var file = await picker.PickSaveFileAsync();
-        if (file is null || _closed) return;
-        await Task.Run(async () =>
-        {
-            static string Escape(string value) => System.Net.WebUtility.HtmlEncode(value);
-            var html = new System.Text.StringBuilder("""
-                <!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>构造步骤</title>
-                <style>body{font:1rem system-ui;margin:2rem}table{border-collapse:collapse;width:100%}td,th{border:1px solid #999;padding:.5rem;text-align:left;overflow-wrap:anywhere}</style>
-                <h1>构造步骤</h1><table><thead><tr><th>步骤</th><th>对象</th><th>定义</th><th>值</th><th>断点</th></tr></thead><tbody>
-                """);
-            foreach (var (item, index) in snapshot.Objects.Select((item, index) => (item, index)))
-            {
-                _lifetime.Token.ThrowIfCancellationRequested();
-                evaluation.Values.TryGetValue(item.Label, out var value);
-                html.Append($"<tr><td>{index + 1}</td><td>{Escape(item.Label)}</td><td>{Escape(item.Definition)}</td>"
-                    + $"<td>{Escape(value?.Error ?? value?.Display ?? "")}</td><td>{(item.ProtocolBreakpoint ? "●" : "")}</td></tr>");
-            }
-            html.Append("</tbody></table></html>");
-            await File.WriteAllTextAsync(file.Path, html.ToString(), _lifetime.Token);
-        }, _lifetime.Token);
-        DispatchExportStarted("HTML");
-        SetStatus("已导出构造步骤。");
-    }
-
     private static async IAsyncEnumerable<InkCanvas.Host.Contracts.AiDocumentImage> ExportAiGeometryAsync(ConstructionSnapshot state, ConstructionTypography typography, string directory,
         [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken token)
     {
@@ -336,7 +294,7 @@ public sealed partial class GeometryWorkbenchWindow
         var state = GraphicsForExport();
         var evaluation = Evaluation;
         string extension = format is "TikZ" or "PSTricks" ? ".tex" : "." + format.ToLowerInvariant();
-        var picker = new FileSavePicker { SuggestedFileName = Loc.T("modules.geometry.files.constructionTitle") };
+        var picker = new FileSavePicker { SuggestedFileName = "数学构造" };
         picker.FileTypeChoices.Add(format, new[] { extension }); InitializePicker(picker);
         DispatchEvent("", "OnOpenDialog", "export");
         var file = await picker.PickSaveFileAsync();
@@ -370,9 +328,9 @@ public sealed partial class GeometryWorkbenchWindow
         if (_closed || Evaluation is null || _renderedRevision != Document.EvaluationRevision) return;
 
         var state = GraphicsForExport();
-        if (!state.Objects.Any(IsAnimatedNumber)) throw new InvalidOperationException(Loc.T("modules.geometry.files.enableAnimationFirst"));
+        if (!state.Objects.Any(IsAnimatedNumber)) throw new InvalidOperationException("请先在数值对象属性中启用动画，再导出动态 GIF。");
 
-        var picker = new FileSavePicker { SuggestedFileName = Loc.T("modules.geometry.files.constructionAnimation") };
+        var picker = new FileSavePicker { SuggestedFileName = "数学构造动画" };
         picker.FileTypeChoices.Add(Loc.T("modules.geometry.files.animatedGif"), new[] { ".gif" });
         InitializePicker(picker);
         DispatchEvent("", "OnOpenDialog", "export");

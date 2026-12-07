@@ -482,6 +482,7 @@
   "app.update.status.failed": "アップデートに失敗しました · {0}",
   "app.update.failed.title": "アップデートに失敗しました",
   "app.extensionStatus.idle": "リポジトリのプラグインを取得して、インストール可能なバージョンと更新可能なバージョンを確認します",
+  "app.extensionStatus.developerOnlyRequired": "このモジュールをインポートする前に、設定で開発者向けオプションを有効にしてください。",
   "app.extensionStatus.incompatible": "この拡張機能は現在の Windows または Ink Canvas のアーキテクチャと一致しません。",
   "app.extensionStatus.hostUpdateRequired": "先にメイン アプリを {0} 以降に更新してください。",
   "app.extensionStatus.missingChecksum": "このリリース ファイルには SHA256 検証情報がありません。",

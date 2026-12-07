@@ -482,6 +482,7 @@
   "app.update.status.failed": "อัปเดตไม่สำเร็จ · {0}",
   "app.update.failed.title": "อัปเดตไม่สำเร็จ",
   "app.extensionStatus.idle": "ดึงปลั๊กอินจากคลังเพื่อดูเวอร์ชันที่ติดตั้งและอัปเดตได้",
+  "app.extensionStatus.developerOnlyRequired": "เปิดใช้งานตัวเลือกนักพัฒนาในการตั้งค่าก่อนนำเข้าโมดูลนี้",
   "app.extensionStatus.incompatible": "ส่วนขยายนี้ไม่ตรงกับสถาปัตยกรรม Windows หรือ Ink Canvas ปัจจุบัน",
   "app.extensionStatus.hostUpdateRequired": "อัปเดตแอปหลักเป็น {0} หรือใหม่กว่าก่อน",
   "app.extensionStatus.missingChecksum": "ไฟล์เวอร์ชันนี้ไม่มีข้อมูลตรวจสอบ SHA256",

@@ -482,6 +482,7 @@
   "app.update.status.failed": "Сбой обновления · {0}",
   "app.update.failed.title": "Сбой обновления",
   "app.extensionStatus.idle": "Получите плагины из репозитория, чтобы увидеть версии для установки и обновления",
+  "app.extensionStatus.developerOnlyRequired": "Включите параметры разработчика в настройках, прежде чем импортировать этот модуль.",
   "app.extensionStatus.incompatible": "Это расширение несовместимо с текущей архитектурой Windows или Ink Canvas.",
   "app.extensionStatus.hostUpdateRequired": "Сначала обновите основное приложение до версии {0} или новее.",
   "app.extensionStatus.missingChecksum": "В этом файле выпуска отсутствует информация для проверки SHA256.",

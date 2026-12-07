@@ -39,7 +39,7 @@ internal sealed partial class VisualizerWindow
     {
         var decoder = await BitmapDecoder.CreateAsync(stream).AsTask(token);
         uint maximum = Math.Max(decoder.PixelWidth, decoder.PixelHeight);
-        if (maximum == 0 || maximum > 30000) throw new InvalidDataException(Loc.T("modules.other.visualizer.export.resolutionUnsupported"));
+        if (maximum == 0 || maximum > 30000) throw new InvalidDataException("图片分辨率超出支持范围。");
         double ratio = Math.Min(1, 2800d / maximum);
         using var bitmap = await decoder.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Ignore,
             new BitmapTransform
@@ -136,7 +136,7 @@ internal sealed partial class VisualizerWindow
         {
             var session = _correction;
             var item = session.Item;
-            if (!PaperScan.IsValid(item.Corners)) throw new InvalidOperationException(Loc.T("modules.other.visualizer.export.cornerInvalid"));
+            if (!PaperScan.IsValid(item.Corners)) throw new InvalidOperationException("请按顺序调整四角，形成凸四边形。");
             var source = item.Original;
             var corners = (Vector2[])item.Corners.Clone();
             var output = await Task.Run(() => PaperScan.Render(source, corners, item.Look, 2400, _lifetime.Token), _lifetime.Token);
@@ -203,6 +203,13 @@ internal sealed partial class VisualizerWindow
         RefreshCorrectionCorners();
     }
 
+    private async Task<ScanImage> RenderAnnotatedAsync(FrameItem item, ScanImage image, CancellationToken token)
+    {
+        if (image is null) return null;
+        var marked = await DrawInkAsync(image, item.Ink.Document.Strokes.ToArray(), token);
+        return await OrientAsync(marked, item, token);
+    }
+
     private async Task<ScanImage> EnsureStaticLiveAsync(FrameItem item)
     {
         if (!ReferenceEquals(item, _live) || item.Rendered is not null) return item.Rendered;
@@ -234,9 +241,9 @@ internal sealed partial class VisualizerWindow
                 item.Bitmap = await ToBitmapSourceAsync(frame, token);
             }
             if (image is null) continue;
-            images.Add((item, RenderAnnotated(item, image, token)));
+            images.Add((item, await RenderAnnotatedAsync(item, image, token)));
         }
-        if (images.Count < 2) throw new InvalidOperationException(Loc.T("modules.other.visualizer.export.needTwoFrames"));
+        if (images.Count < 2) throw new InvalidOperationException("请选择至少两个静态画面进行对比。");
         const int width = 1920, height = 1080, gap = 8;
         var result = new ScanImage(width, height, new byte[checked(width * height * 4)]);
         Array.Fill<byte>(result.Pixels, 22);
@@ -264,7 +271,7 @@ internal sealed partial class VisualizerWindow
         InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
         var file = await picker.PickSaveFileAsync();
         if (file is null || _closed) return;
-        var rendered = RenderAnnotated(Active, image, _lifetime.Token);
+        var rendered = await RenderAnnotatedAsync(Active, image, _lifetime.Token);
         if (Path.GetExtension(file.Name).Equals(".pdf", StringComparison.OrdinalIgnoreCase))
             await WritePdfAsync(file, [rendered], _lifetime.Token);
         else
@@ -277,7 +284,7 @@ internal sealed partial class VisualizerWindow
         ScanImage image;
         try { image = await BuildComparisonAsync(_lifetime.Token); }
         catch (InvalidOperationException error) { Toast(error.Message); return; }
-        var picker = new FileSavePicker { SuggestedFileName = Loc.T("modules.other.visualizer.export.comparisonName") };
+        var picker = new FileSavePicker { SuggestedFileName = "视频展台对比" };
         picker.FileTypeChoices.Add(Loc.T("modules.other.visualizer.export.pngType"), new List<string> { ".png" });
         InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
         var file = await picker.PickSaveFileAsync();
@@ -294,7 +301,7 @@ internal sealed partial class VisualizerWindow
         { Toast(Loc.T("modules.other.visualizer.export.boardBusy")); return false; }
         var output = _count > 1
             ? await BuildComparisonAsync(_lifetime.Token)
-            : RenderAnnotated(Active, Active.Rendered ?? await EnsureStaticLiveAsync(Active), _lifetime.Token);
+            : await RenderAnnotatedAsync(Active, Active.Rendered ?? await EnsureStaticLiveAsync(Active), _lifetime.Token);
         if (output is null) { Toast(Loc.T("modules.other.visualizer.export.noStillImage")); return false; }
         if (!ReferenceEquals(target, _host.Board.Current) || target.HasActiveInteraction || target.Playback is not null)
         { Toast(Loc.T("modules.other.visualizer.export.boardChanged")); return false; }
@@ -306,7 +313,7 @@ internal sealed partial class VisualizerWindow
         var encoded = await EncodeAsync(output, _lifetime.Token);
         if (!_host.Board.AddImage(new BoardImageAsset
         {
-            Data = encoded, Name = _count > 1 ? Loc.T("modules.other.visualizer.export.comparisonFile") : Loc.T("modules.other.visualizer.export.imageFile"),
+            Data = encoded, Name = _count > 1 ? "展台对比.png" : "展台图片.png",
             ContentType = "image/png", Width = width, Height = height,
             Left = center.X - width / 2, Top = center.Y - height / 2
         }))
@@ -323,10 +330,10 @@ internal sealed partial class VisualizerWindow
         {
             var image = item.Rendered;
             if (image is null) continue;
-            pages.Add(RenderAnnotated(item, image, _lifetime.Token));
+            pages.Add(await RenderAnnotatedAsync(item, image, _lifetime.Token));
         }
         if (pages.Count == 0) { Toast(Loc.T("modules.other.visualizer.export.galleryEmpty")); return; }
-        var picker = new FileSavePicker { SuggestedFileName = Loc.T("modules.other.visualizer.export.galleryPdfName") };
+        var picker = new FileSavePicker { SuggestedFileName = "课堂展台照片" };
         picker.FileTypeChoices.Add(Loc.T("modules.other.visualizer.export.pdfType"), new List<string> { ".pdf" });
         InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
         var file = await picker.PickSaveFileAsync();
@@ -347,9 +354,9 @@ internal object AssistantScanState()
     {
         if (_closed || _busy || Interacting || _correction is not null
             || Active is null && action != "open_image")
-            throw new InvalidOperationException(Loc.T("modules.other.visualizer.export.noActiveFrame"));
+            throw new InvalidOperationException("视频展台当前没有可操作的画面。");
         if (scanId is { } id && Active?.Id != id)
-            throw new InvalidOperationException(Loc.T("modules.other.visualizer.export.scanChanged"));
+            throw new InvalidOperationException("图像已变更，请重新读取扫描状态。");
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, _lifetime.Token);
         _busy = true;
         Refresh();
@@ -365,8 +372,8 @@ internal object AssistantScanState()
                     break;
                 case "preview":
                     var image = Active.Rendered ?? await EnsureStaticLiveAsync(Active);
-                    if (image is null) throw new InvalidOperationException(Loc.T("modules.other.visualizer.export.stillRequired"));
-                    preview = await EncodeAsync(RenderAnnotated(Active, image, linked.Token), linked.Token);
+                    if (image is null) throw new InvalidOperationException("请先准备一张静态图片。");
+                    preview = await EncodeAsync(await RenderAnnotatedAsync(Active, image, linked.Token), linked.Token);
                     break;
                 case "correct":
                     if (option is not null)
@@ -375,7 +382,7 @@ internal object AssistantScanState()
                             "original" => ScanLook.Original,
                             "color" => ScanLook.Color,
                             "mono" => ScanLook.Monochrome,
-                            _ => throw new ArgumentException(Loc.T("modules.other.visualizer.export.invalidStyle"))
+                            _ => throw new ArgumentException("扫描样式无效。")
                         });
                     await StartCorrection();
                     await ApplyCorrectionAsync();
@@ -384,7 +391,7 @@ internal object AssistantScanState()
                     inserted = await InsertAsync();
                     break;
                 default:
-                    throw new ArgumentException(Loc.T("modules.other.visualizer.assistant.invalidAction"));
+                    throw new ArgumentException("扫描操作无效。");
             }
         }
         finally

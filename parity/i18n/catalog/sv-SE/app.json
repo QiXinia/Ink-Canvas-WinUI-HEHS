@@ -482,6 +482,7 @@
   "app.update.status.failed": "Uppdateringen misslyckades · {0}",
   "app.update.failed.title": "Uppdateringen misslyckades",
   "app.extensionStatus.idle": "Hämta plugin från repositoryt för att se installererbara och uppdateringsbara versioner",
+  "app.extensionStatus.developerOnlyRequired": "Aktivera utvecklaralternativ i Inställningar innan du importerar den här modulen.",
   "app.extensionStatus.incompatible": "Det här tillägget matchar inte aktuell Windows- eller Ink Canvas-arkitektur.",
   "app.extensionStatus.hostUpdateRequired": "Uppdatera huvudappen till {0} eller senare först.",
   "app.extensionStatus.missingChecksum": "Den här utgåvefilen saknar SHA256-verifieringsinformation.",

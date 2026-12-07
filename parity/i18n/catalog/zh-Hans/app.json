@@ -482,6 +482,7 @@
   "app.update.status.failed": "更新失败 · {0}",
   "app.update.failed.title": "更新失败",
   "app.extensionStatus.idle": "获取仓库插件，查看可安装和可更新的版本",
+  "app.extensionStatus.developerOnlyRequired": "请先在设置中开启开发者选项，再导入此模块。",
   "app.extensionStatus.incompatible": "该扩展与当前 Windows 或 Ink Canvas 的架构不匹配。",
   "app.extensionStatus.hostUpdateRequired": "需要先将主程序更新至 {0} 或更新版本。",
   "app.extensionStatus.missingChecksum": "该发布文件缺少 SHA256 校验信息。",

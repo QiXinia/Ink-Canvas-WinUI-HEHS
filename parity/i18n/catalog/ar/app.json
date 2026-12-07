@@ -482,6 +482,7 @@
   "app.update.status.failed": "فشل التحديث · {0}",
   "app.update.failed.title": "فشل التحديث",
   "app.extensionStatus.idle": "اجلب إضافات المستودع لرؤية الإصدارات القابلة للتثبيت والتحديث",
+  "app.extensionStatus.developerOnlyRequired": "فعّل خيارات المطوّر في الإعدادات قبل استيراد هذه الوحدة.",
   "app.extensionStatus.incompatible": "هذه الإضافة لا تطابق بنية Windows أو Ink Canvas الحالية.",
   "app.extensionStatus.hostUpdateRequired": "حدِّث التطبيق الرئيسي إلى {0} أو أحدث أولًا.",
   "app.extensionStatus.missingChecksum": "يفتقد ملف الإصدار هذا معلومات التحقق من SHA256.",

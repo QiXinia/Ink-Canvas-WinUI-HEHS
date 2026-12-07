@@ -482,6 +482,7 @@
   "app.update.status.failed": "Update mislukt · {0}",
   "app.update.failed.title": "Update mislukt",
   "app.extensionStatus.idle": "Haal repositoryplug-ins op om installeerbare en bijwerkbare versies te zien",
+  "app.extensionStatus.developerOnlyRequired": "Schakel ontwikkelaarsopties in bij Instellingen voordat u deze module importeert.",
   "app.extensionStatus.incompatible": "Deze extensie past niet bij de huidige Windows- of Ink Canvas-architectuur.",
   "app.extensionStatus.hostUpdateRequired": "Werk eerst de hoofdapp bij naar {0} of nieuwer.",
   "app.extensionStatus.missingChecksum": "Dit releasebestand mist SHA256-verificatiegegevens.",
