@@ -563,5 +563,10 @@
   "controls.teachingDiagram.endothermicEnergy": "Energidiagram för endoterm reaktion",
   "controls.teachingDiagram.concentrationTime": "Koncentration-tid-kurva",
   "controls.teachingDiagram.solubilityCurve": "Löslighetskurva",
-  "controls.teachingDiagram.titrationCurve": "Titreringskurva"
+  "controls.teachingDiagram.titrationCurve": "Titreringskurva",
+  "controls.teachingDiagram.measurement.controlPoint": "Kontrollpunkt",
+  "controls.teachingDiagram.measurement.dataPoint": "Datapunkt {0}",
+  "controls.teachingDiagram.measurement.startTerminal": "Startändpunkt",
+  "controls.teachingDiagram.measurement.endTerminal": "Slutändpunkt",
+  "controls.boardNavigator.resetView": "Återställ vy"
 }

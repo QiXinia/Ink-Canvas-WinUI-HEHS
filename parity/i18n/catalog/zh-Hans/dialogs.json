@@ -30,6 +30,8 @@
   "dialogs.picker.highlighterTitle": "荧光笔",
   "dialogs.picker.inkOptionsTitle": "墨迹选项",
   "dialogs.picker.shapeTitle": "图形",
+  "dialogs.picker.insertVideo": "插入视频",
+  "dialogs.picker.videoFiles": "视频文件",
   "dialogs.color.title": "自定义颜色 - Ink Canvas",
   "dialogs.color.accessible": "自定义颜色取色器",
   "dialogs.color.header": "自定义颜色",

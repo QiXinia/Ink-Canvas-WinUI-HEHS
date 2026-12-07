@@ -1,4 +1,4 @@
-import { t } from '@inkcanvas/core';
+import { currentLanguage, t } from '@inkcanvas/core';
 import { panelBackground } from './PanelStyle';
 
 @Component
@@ -39,7 +39,7 @@ export struct BoardLibraryPanel {
         Column({ space: 6 }) {
           if (this.history) {
             ForEach(this.snapshots, (name: string) => {
-              Button(t('controls.boardLibrary.restoreCopy', new Date(Number(name.split('-')[0])).toLocaleString('zh-CN')))
+              Button(t('controls.boardLibrary.restoreCopy', new Date(Number(name.split('-')[0])).toLocaleString(currentLanguage())))
                 .width('100%').enabled(!this.busy).onClick(() => this.onRestore(name))
             }, (name: string) => name)
             if (this.snapshots.length === 0) {

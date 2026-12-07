@@ -30,6 +30,8 @@
   "dialogs.picker.highlighterTitle": "Highlighter",
   "dialogs.picker.inkOptionsTitle": "Ink options",
   "dialogs.picker.shapeTitle": "Shapes",
+  "dialogs.picker.insertVideo": "Insert video",
+  "dialogs.picker.videoFiles": "Video files",
   "dialogs.color.title": "Custom color - Ink Canvas",
   "dialogs.color.accessible": "Custom color picker",
   "dialogs.color.header": "Custom color",

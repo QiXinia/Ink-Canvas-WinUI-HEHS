@@ -30,6 +30,8 @@
   "dialogs.picker.highlighterTitle": "Fosforlu kalem",
   "dialogs.picker.inkOptionsTitle": "Mürekkep seçenekleri",
   "dialogs.picker.shapeTitle": "Şekiller",
+  "dialogs.picker.insertVideo": "Video ekle",
+  "dialogs.picker.videoFiles": "Video dosyaları",
   "dialogs.color.title": "Özel renk - Ink Canvas",
   "dialogs.color.accessible": "Özel renk seçici",
   "dialogs.color.header": "Özel renk",

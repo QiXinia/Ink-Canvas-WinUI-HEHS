@@ -283,5 +283,7 @@
   "dialogs.toast.bodyEditFailed": "Não foi possível aplicar a edição do corpo",
   "dialogs.toast.wordCopySaved": "Cópia do Word salva",
   "dialogs.toast.wordCopySaveFailed": "Não foi possível salvar uma cópia do Word",
-  "dialogs.picker.coursewareFilter": "Material didático|.pdf,.ppt,.pptx,.pps,.ppsx,.doc,.docx"
+  "dialogs.picker.coursewareFilter": "Material didático|.pdf,.ppt,.pptx,.pps,.ppsx,.doc,.docx",
+  "dialogs.picker.insertVideo": "Inserir vídeo",
+  "dialogs.picker.videoFiles": "Arquivos de vídeo"
 }

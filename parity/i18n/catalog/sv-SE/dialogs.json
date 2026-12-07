@@ -30,6 +30,8 @@
   "dialogs.picker.highlighterTitle": "Överstrykningspenna",
   "dialogs.picker.inkOptionsTitle": "Bläckalternativ",
   "dialogs.picker.shapeTitle": "Former",
+  "dialogs.picker.insertVideo": "Infoga video",
+  "dialogs.picker.videoFiles": "Videofiler",
   "dialogs.color.title": "Anpassad färg - Ink Canvas",
   "dialogs.color.accessible": "Anpassad färgväljare",
   "dialogs.color.header": "Anpassad färg",

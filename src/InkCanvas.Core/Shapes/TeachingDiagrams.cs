@@ -10,7 +10,7 @@ public static partial class TeachingDiagrams
     internal enum FrameKind { Bounds, Square, Terminals }
     internal enum Motion { Both, Horizontal, Vertical }
 
-    internal sealed record Handle(string Label, Vector2 Position, Motion Motion);
+    internal sealed record Handle(string Label, Vector2 Position, Motion Motion, int DataPoint = 0);
     internal sealed record Preset(ShapeKind Kind, TeachingDiagramSubject Subject, string Name, FrameKind Frame, Handle[] Handles);
     private static Handle H(string name, float x, float y, Motion motion = Motion.Both) => new(name, new(x, y), motion);
 
@@ -162,17 +162,39 @@ public static partial class TeachingDiagrams
         string text = Loc.T(key);
         return string.Equals(text, key, StringComparison.Ordinal) ? fallback : text;
     }
+    private static string Localize(string key, string fallback, int argument)
+    {
+        string text = Loc.T(key, argument);
+        return string.Equals(text, key, StringComparison.Ordinal) ? fallback : text;
+    }
     internal static Preset Get(ShapeKind kind) => Lookup[kind];
     public static string ControlLabel(ShapeKind kind, int index)
     {
-        if (index is 0 or 1 && HasTerminals(kind)) return index == 0 ? "起始端子" : "结束端子";
-        return Lookup.TryGetValue(kind, out var preset) && (uint)(index - 2) < (uint)preset.Handles.Length
-            ? preset.Handles[index - 2].Label : "";
+        if (index is 0 or 1 && HasTerminals(kind))
+            return index == 0
+                ? Localize("controls.teachingDiagram.measurement.startTerminal", "起始端子")
+                : Localize("controls.teachingDiagram.measurement.endTerminal", "结束端子");
+        if (!Lookup.TryGetValue(kind, out var preset) || (uint)(index - 2) >= (uint)preset.Handles.Length) return "";
+        Handle handle = preset.Handles[index - 2];
+        return handle.DataPoint > 0
+            ? Localize("controls.teachingDiagram.measurement.dataPoint", $"数据点 {handle.DataPoint}", handle.DataPoint)
+            : ControlPointLabel(handle.Label);
     }
+
+    /// <summary>
+    /// Per-handle names stay descriptive Chinese for Chinese locales; the rest of the UI uses
+    /// the generic measurement label so no Chinese leaks into other languages. Per-handle keys
+    /// can replace this fallback when the catalog gains them.
+    /// </summary>
+    private static string ControlPointLabel(string fallback) =>
+        Loc.CurrentTag.StartsWith("zh", StringComparison.OrdinalIgnoreCase)
+            ? fallback
+            : Localize("controls.teachingDiagram.measurement.controlPoint", fallback);
 
     private static Handle[] Samples(bool free = false)
     {
         float[] y = [.66f, .43f, .55f, .26f, .35f];
-        return y.Select((height, i) => H($"数据点 {i + 1}", .22f + i * .15f, height, free ? Motion.Both : Motion.Vertical)).ToArray();
+        return y.Select((height, i) => new Handle("", new(.22f + i * .15f, height),
+            free ? Motion.Both : Motion.Vertical, DataPoint: i + 1)).ToArray();
     }
 }

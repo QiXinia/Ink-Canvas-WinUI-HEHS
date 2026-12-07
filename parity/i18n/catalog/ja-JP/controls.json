@@ -563,5 +563,10 @@
   "controls.teachingDiagram.endothermicEnergy": "吸熱反応のエネルギー図",
   "controls.teachingDiagram.concentrationTime": "濃度-時間曲線",
   "controls.teachingDiagram.solubilityCurve": "溶解度曲線",
-  "controls.teachingDiagram.titrationCurve": "滴定曲線"
+  "controls.teachingDiagram.titrationCurve": "滴定曲線",
+  "controls.teachingDiagram.measurement.controlPoint": "制御点",
+  "controls.teachingDiagram.measurement.dataPoint": "データ ポイント {0}",
+  "controls.teachingDiagram.measurement.startTerminal": "始点端子",
+  "controls.teachingDiagram.measurement.endTerminal": "終点端子",
+  "controls.boardNavigator.resetView": "ビューをリセット"
 }

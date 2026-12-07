@@ -563,5 +563,10 @@
   "controls.teachingDiagram.endothermicEnergy": "Endotherm energiediagram",
   "controls.teachingDiagram.concentrationTime": "Concentratie-tijdcurve",
   "controls.teachingDiagram.solubilityCurve": "Oplosbaarheidscurve",
-  "controls.teachingDiagram.titrationCurve": "Titratiecurve"
+  "controls.teachingDiagram.titrationCurve": "Titratiecurve",
+  "controls.teachingDiagram.measurement.controlPoint": "Besturingspunt",
+  "controls.teachingDiagram.measurement.dataPoint": "Gegevenspunt {0}",
+  "controls.teachingDiagram.measurement.startTerminal": "Beginpunt",
+  "controls.teachingDiagram.measurement.endTerminal": "Eindpunt",
+  "controls.boardNavigator.resetView": "Weergave herstellen"
 }

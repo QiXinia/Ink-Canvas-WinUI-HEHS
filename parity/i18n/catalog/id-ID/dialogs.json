@@ -30,6 +30,8 @@
   "dialogs.picker.highlighterTitle": "Penyorot",
   "dialogs.picker.inkOptionsTitle": "Opsi tinta",
   "dialogs.picker.shapeTitle": "Bentuk",
+  "dialogs.picker.insertVideo": "Sisipkan video",
+  "dialogs.picker.videoFiles": "Berkas video",
   "dialogs.color.title": "Warna kustom - Ink Canvas",
   "dialogs.color.accessible": "Pemilih warna kustom",
   "dialogs.color.header": "Warna kustom",

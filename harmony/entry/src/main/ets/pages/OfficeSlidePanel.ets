@@ -1,4 +1,5 @@
 import { image } from '@kit.ImageKit';
+import { t } from '@inkcanvas/core';
 
 export interface OfficeSlideThumbnail {
   index: number;
@@ -22,10 +23,10 @@ export struct OfficeSlidePanel {
       Row() {}.width('100%').height('100%').backgroundColor('#66000000').hitTestBehavior(HitTestMode.Block)
       Column({ space: 12 }) {
         Row({ space: 8 }) {
-          Text('幻灯片').fontSize(18).fontWeight(FontWeight.Medium)
+          Text(t('app.office.slidePanel.title')).fontSize(18).fontWeight(FontWeight.Medium)
           Text((this.current + 1) + ' / ' + this.count).fontSize(12)
           Blank()
-          Button('关闭').onClick(() => this.onClose())
+          Button(t('dialogs.common.close')).onClick(() => this.onClose())
         }.width('100%')
         Scroll() {
           Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.Start, alignItems: ItemAlign.Start }) {
@@ -41,12 +42,12 @@ export struct OfficeSlidePanel {
           }.width('100%')
         }.width('100%').layoutWeight(1)
         Row({ space: 8 }) {
-          Button('上一组').enabled(!this.busy && this.start > 0)
+          Button(t('app.office.previousGroup')).enabled(!this.busy && this.start > 0)
             .onClick(() => this.onPage(Math.max(0, this.start - 16)))
-          Button(this.busy ? '正在生成…' : (Math.min(this.count, this.start + 16) + ' / ' + this.count))
+          Button(this.busy ? t('app.office.slidePanel.generating') : (Math.min(this.count, this.start + 16) + ' / ' + this.count))
             .enabled(!this.busy && this.start + 16 < this.count)
             .onClick(() => this.onPage(this.start + 16))
-          Button('下一组').enabled(!this.busy && this.start + 16 < this.count)
+          Button(t('app.office.nextGroup')).enabled(!this.busy && this.start + 16 < this.count)
             .onClick(() => this.onPage(this.start + 16))
         }.width('100%').justifyContent(FlexAlign.End)
       }

@@ -563,5 +563,10 @@
   "controls.teachingDiagram.endothermicEnergy": "ऊष्माशोषी ऊर्जा आरेख",
   "controls.teachingDiagram.concentrationTime": "सांद्रता-समय वक्र",
   "controls.teachingDiagram.solubilityCurve": "विलेयता वक्र",
-  "controls.teachingDiagram.titrationCurve": "अनुमापन वक्र"
+  "controls.teachingDiagram.titrationCurve": "अनुमापन वक्र",
+  "controls.teachingDiagram.measurement.controlPoint": "नियंत्रण बिंदु",
+  "controls.teachingDiagram.measurement.dataPoint": "डेटा बिंदु {0}",
+  "controls.teachingDiagram.measurement.startTerminal": "प्रारंभ टर्मिनल",
+  "controls.teachingDiagram.measurement.endTerminal": "अंत टर्मिनल",
+  "controls.boardNavigator.resetView": "दृश्य रीसेट करें"
 }

@@ -1,3 +1,4 @@
+import { t } from '@inkcanvas/core';
 import { panelBackground } from './PanelStyle';
 
 export interface BoardNavigatorModel {
@@ -50,10 +51,10 @@ export struct BoardNavigator {
   build() {
     Column({ space: 4 }) {
       Row({ space: 8 }) {
-        Text('漫游缩略图').fontSize(12).fontColor(this.dark ? Color.White : Color.Black)
+        Text(t('app.menu.boardNavigator')).fontSize(12).fontColor(this.dark ? Color.White : Color.Black)
         Blank()
-        Button('复位').fontSize(12).onClick(() => this.onResetView())
-        Button('关闭').fontSize(12).onClick(() => this.onClose())
+        Button(t('controls.boardNavigator.resetView')).fontSize(12).onClick(() => this.onResetView())
+        Button(t('dialogs.common.close')).fontSize(12).onClick(() => this.onClose())
       }.width(MAP_WIDTH)
       Canvas(this.context).width(MAP_WIDTH).height(MAP_HEIGHT)
         .onReady(() => this.draw())

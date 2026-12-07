@@ -1,4 +1,5 @@
 using System.Numerics;
+using InkCanvas.Core.Localization;
 using InkCanvas.Features.Board;
 using Windows.Storage;
 using Windows.Storage.FileProperties;
@@ -13,7 +14,8 @@ internal static class MediaImport
     public static async Task<BoardMediaAsset> PickAsync(Window owner, Vector2 viewport, Matrix3x2 view, CancellationToken token)
     {
         var work = WindowChrome.GetWorkArea(owner);
-        string path = await ImageFilePicker.PickAsync(new(work.X, work.Y, work.Width, work.Height), Extensions, "插入视频", "视频文件", token);
+        string path = await ImageFilePicker.PickAsync(new(work.X, work.Y, work.Width, work.Height), Extensions,
+            Loc.T("dialogs.picker.insertVideo"), Loc.T("dialogs.picker.videoFiles"), video: true, token);
         if (path is null) return null;
         var file = await StorageFile.GetFileFromPathAsync(path).AsTask(token);
         return await LoadAsync(file, viewport, view, token);
@@ -25,8 +27,8 @@ internal static class MediaImport
     private static async Task<BoardMediaAsset> LoadCoreAsync(StorageFile file, Vector2 viewport, Matrix3x2 view, CancellationToken token)
     {
         var basic = await file.GetBasicPropertiesAsync().AsTask(token);
-        if (basic.Size > 512 * 1024 * 1024) throw new InvalidOperationException("视频文件超过 512 MiB。");
-        if (basic.Size == 0) throw new InvalidOperationException("视频文件为空。");
+        if (basic.Size > 512 * 1024 * 1024) throw new InvalidOperationException(Loc.T("app.media.videoTooLarge"));
+        if (basic.Size == 0) throw new InvalidOperationException(Loc.T("app.media.videoEmpty"));
         var properties = await file.Properties.GetVideoPropertiesAsync().AsTask(token);
         uint naturalWidth = properties.Width, naturalHeight = properties.Height;
         if (properties.Orientation is VideoOrientation.Rotate90 or VideoOrientation.Rotate270)

@@ -13,11 +13,11 @@
 | L1 逻辑互认 | C# 生成黄金向量 + Node 运行 ArkTS | **682 用例 / 78 个向量文件全部通过（含 i18n 解析/格式化与 Settings 语言字段）** |
 | L2 编译 | `hvigorw assembleHap`（26.0.1 Beta1 SDK） | 通过（未签名 debug HAP，2026-12-07 多语言迁移后重编译成功） |
 | L3 运行/UI | 真机 | **未实机验证**（本机无设备；模拟器不可用） |
-| L4 基线回归 | `dotnet test` | Windows 2,031/2,031 通过；`--languagecheck` ok；`parity-check --final` ok（113 锚点） |
+| L4 基线回归 | `dotnet test` | Windows 2,032/2,032 通过；`--languagecheck` ok；`parity-check --final` ok（113 锚点） |
 
 ## 多语言（2026-12-07）
 
-- 翻译源：`parity/i18n/catalog/`，23 个语言 × 4,500 键；生成器 `tools/gen-i18n.mjs`，质量门禁 `tools/check-i18n-quality.mjs`。
+- 翻译源：`parity/i18n/catalog/`，23 个语言 × 4,537 键；生成器 `tools/gen-i18n.mjs`，质量门禁 `tools/check-i18n-quality.mjs`。
 - Windows：内置 `en-US`；其余 22 个语言为 `LanguagePacks/` 数据型语言包，随安装包分发、可单独删除；设置 → 外观 → 界面语言；重启生效；支持导入 `.iclang`/`.zip`；阿拉伯语启用 RTL；中日韩按语言映射系统字体（YaHei/JhengHei/Yu Gothic/Malgun/Nirmala/Leelawadee）。
 - HarmonyOS：内置 `en-US`、`en-GB`、`zh-Hans`、`zh-Hant-HK`、`zh-Hant-TW`；`I18n.ts` 装载生成表，主要页面/控件/浮条/桌面工具栏/次级面板改用 `t()`；语言存 `appearance.language`，重启生效。
 - 覆盖补齐：教学图形 106 项、学段/学科、聚光灯、回放、课件导航、页面导航、媒体加载、放大镜、图片选择、更新与插件状态，以及 Harmony 六个次级面板与剩余 toast 均已迁移；诊断在非中文宿主上固定以 `zh-Hans` 运行，保证回归可复现。

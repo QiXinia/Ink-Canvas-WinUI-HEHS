@@ -30,6 +30,8 @@
   "dialogs.picker.highlighterTitle": "Markeerstift",
   "dialogs.picker.inkOptionsTitle": "Inktopties",
   "dialogs.picker.shapeTitle": "Vormen",
+  "dialogs.picker.insertVideo": "Video invoegen",
+  "dialogs.picker.videoFiles": "Videobestanden",
   "dialogs.color.title": "Aangepaste kleur - Ink Canvas",
   "dialogs.color.accessible": "Kleurkiezer voor aangepaste kleuren",
   "dialogs.color.header": "Aangepaste kleur",

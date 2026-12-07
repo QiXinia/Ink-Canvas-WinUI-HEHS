@@ -30,6 +30,8 @@
   "dialogs.picker.highlighterTitle": "螢光筆",
   "dialogs.picker.inkOptionsTitle": "墨跡選項",
   "dialogs.picker.shapeTitle": "圖形",
+  "dialogs.picker.insertVideo": "插入影片",
+  "dialogs.picker.videoFiles": "影片檔案",
   "dialogs.color.title": "自訂色彩 - Ink Canvas",
   "dialogs.color.accessible": "自訂色彩選擇器",
   "dialogs.color.header": "自訂色彩",

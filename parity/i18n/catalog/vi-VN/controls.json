@@ -563,5 +563,10 @@
   "controls.teachingDiagram.endothermicEnergy": "Giản đồ năng lượng phản ứng thu nhiệt",
   "controls.teachingDiagram.concentrationTime": "Đường cong nồng độ-thời gian",
   "controls.teachingDiagram.solubilityCurve": "Đường cong độ tan",
-  "controls.teachingDiagram.titrationCurve": "Đường cong chuẩn độ"
+  "controls.teachingDiagram.titrationCurve": "Đường cong chuẩn độ",
+  "controls.teachingDiagram.measurement.controlPoint": "Điểm điều khiển",
+  "controls.teachingDiagram.measurement.dataPoint": "Điểm dữ liệu {0}",
+  "controls.teachingDiagram.measurement.startTerminal": "Đầu mút bắt đầu",
+  "controls.teachingDiagram.measurement.endTerminal": "Đầu mút kết thúc",
+  "controls.boardNavigator.resetView": "Đặt lại chế độ xem"
 }

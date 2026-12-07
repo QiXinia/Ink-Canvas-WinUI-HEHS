@@ -563,5 +563,10 @@
   "controls.teachingDiagram.endothermicEnergy": "Energiediagramm einer endothermen Reaktion",
   "controls.teachingDiagram.concentrationTime": "Konzentrations-Zeit-Kurve",
   "controls.teachingDiagram.solubilityCurve": "Löslichkeitskurve",
-  "controls.teachingDiagram.titrationCurve": "Titrationskurve"
+  "controls.teachingDiagram.titrationCurve": "Titrationskurve",
+  "controls.teachingDiagram.measurement.controlPoint": "Kontrollpunkt",
+  "controls.teachingDiagram.measurement.dataPoint": "Datenpunkt {0}",
+  "controls.teachingDiagram.measurement.startTerminal": "Startpunkt",
+  "controls.teachingDiagram.measurement.endTerminal": "Endpunkt",
+  "controls.boardNavigator.resetView": "Ansicht zurücksetzen"
 }

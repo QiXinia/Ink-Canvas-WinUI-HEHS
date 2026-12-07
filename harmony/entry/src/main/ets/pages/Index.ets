@@ -7664,10 +7664,10 @@ struct Index {
         const client = this.mcpClient;
         const tool = this.mcpTools.find((item: McpTool) => item.kind === 'tools' && item.name === call.name);
         if (!is2in1() || !this.mcpAssistantEnabled || client === null || tool === undefined) {
-          throw new Error('此工具当前未向助教开放');
+          throw new Error(t('app.assistant.toolUnavailable'));
         }
         const json = JSON.stringify(call.arguments);
-        if (json.length > 128 * 1024) throw new Error('工具参数过大');
+        if (json.length > 128 * 1024) throw new Error(t('app.assistant.toolArgumentsTooLarge'));
         result = await client.invoke(tool, json);
         failed = (JSON.parse(result) as Record<string, Object>)['isError'] === true;
       } catch (error) {
@@ -8199,7 +8199,7 @@ struct Index {
       this.renderHudAt = Date.now();
       this.renderHudTime = 0;
       this.renderHudFrames = 0;
-      this.renderHudText = 'ArkUI Canvas · 书写时采集渲染数据';
+      this.renderHudText = t('app.renderHud.sampling');
       if (this.renderHudOpen) this.refreshScene();
       return;
     }
@@ -8491,8 +8491,8 @@ struct Index {
     this.renderHudFrames++;
     this.renderHudTime += now - start;
     if (now - this.renderHudAt < 500) return;
-    this.renderHudText = 'ArkUI Canvas · ' + strokes + ' 笔 · ' + commands + ' 项 · 平均 ' +
-      (this.renderHudTime / Math.max(1, this.renderHudFrames)).toFixed(1) + ' ms';
+    this.renderHudText = t('app.renderHud.stats', strokes, commands,
+      (this.renderHudTime / Math.max(1, this.renderHudFrames)).toFixed(1));
     this.renderHudAt = now;
     this.renderHudFrames = 0;
     this.renderHudTime = 0;

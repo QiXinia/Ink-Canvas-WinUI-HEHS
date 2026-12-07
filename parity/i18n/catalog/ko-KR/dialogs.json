@@ -34,6 +34,8 @@
   "dialogs.picker.highlighterTitle": "형광펜",
   "dialogs.picker.inkOptionsTitle": "잉크 옵션",
   "dialogs.picker.shapeTitle": "도형",
+  "dialogs.picker.insertVideo": "동영상 삽입",
+  "dialogs.picker.videoFiles": "동영상 파일",
 
   "dialogs.color.title": "사용자 지정 색 - Ink Canvas",
   "dialogs.color.accessible": "사용자 지정 색 선택기",

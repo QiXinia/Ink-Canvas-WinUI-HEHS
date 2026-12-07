@@ -27,6 +27,22 @@ public sealed partial class ExtensionUpdateCoordinator
 
     private async Task InstallExplorerAsync(string archive, ExtensionRelease release, CancellationToken token)
     {
+        try
+        {
+            await InstallExplorerCoreAsync(archive, release, token);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            // The core messages below are Chinese implementation detail. Keep them out of the
+            // user-facing status line (app.extensionStatus.failed / preparedWithErrors) by
+            // surfacing one localized reason and retaining the detail in the log and inner exception.
+            Core.Diagnostics.FileLog.WriteLogToFile("资源管理器扩展安装失败：" + exception, Core.Diagnostics.LogType.Error);
+            throw new InvalidOperationException(Loc.T("app.extensionStatus.explorerInstallFailed"), exception);
+        }
+    }
+
+    private async Task InstallExplorerCoreAsync(string archive, ExtensionRelease release, CancellationToken token)
+    {
         string root = Path.Combine(_services.Store.Directory, "ExtensionUpdates", "explorer-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
         try

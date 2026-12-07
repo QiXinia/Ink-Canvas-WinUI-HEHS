@@ -21,6 +21,13 @@ internal static class DiagnosticLocalization
     private const string ChineseTag = "zh-Hans";
 
     /// <summary>
+    /// The service bound to <see cref="Loc"/> for diagnostics, or <c>null</c> when no
+    /// diagnostic pack was installed. <see cref="AppServices"/> honors this instead of
+    /// resolving the saved/system locale so the pin survives composition.
+    /// </summary>
+    internal static LocalizationService ForcedService { get; private set; }
+
+    /// <summary>
     /// When <paramref name="args"/> contains a diagnostic <c>--*check=</c> switch, loads the
     /// bundled zh-Hans pack over <see cref="BuiltinStrings.EnUs"/> and binds <see cref="Loc"/>
     /// to it. No-op (including when the pack is absent) otherwise.
@@ -56,7 +63,9 @@ internal static class DiagnosticLocalization
                 strings[pair.Key] = pair.Value;
             }
 
-            Loc.Initialize(new LocalizationService(ChineseTag, strings, isRightToLeft: false));
+            var service = new LocalizationService(ChineseTag, strings, isRightToLeft: false);
+            ForcedService = service;
+            Loc.Initialize(service);
         }
         catch (Exception exception) when (exception is IOException
             or UnauthorizedAccessException

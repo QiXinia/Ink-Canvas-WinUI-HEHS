@@ -30,6 +30,8 @@
   "dialogs.picker.highlighterTitle": "قلم التظليل",
   "dialogs.picker.inkOptionsTitle": "خيارات الحبر",
   "dialogs.picker.shapeTitle": "الأشكال",
+  "dialogs.picker.insertVideo": "إدراج فيديو",
+  "dialogs.picker.videoFiles": "ملفات الفيديو",
   "dialogs.color.title": "لون مخصص - Ink Canvas",
   "dialogs.color.accessible": "منتقي الألوان المخصص",
   "dialogs.color.header": "لون مخصص",

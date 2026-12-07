@@ -563,5 +563,10 @@
   "controls.teachingDiagram.endothermicEnergy": "흡열 반응 에너지 도표",
   "controls.teachingDiagram.concentrationTime": "농도-시간 곡선",
   "controls.teachingDiagram.solubilityCurve": "용해도 곡선",
-  "controls.teachingDiagram.titrationCurve": "적정 곡선"
+  "controls.teachingDiagram.titrationCurve": "적정 곡선",
+  "controls.teachingDiagram.measurement.controlPoint": "제어점",
+  "controls.teachingDiagram.measurement.dataPoint": "데이터 포인트 {0}",
+  "controls.teachingDiagram.measurement.startTerminal": "시작 단자",
+  "controls.teachingDiagram.measurement.endTerminal": "종료 단자",
+  "controls.boardNavigator.resetView": "보기 초기화"
 }

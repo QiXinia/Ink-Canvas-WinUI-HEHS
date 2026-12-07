@@ -563,5 +563,10 @@
   "controls.teachingDiagram.endothermicEnergy": "Diagramma energetico endotermico",
   "controls.teachingDiagram.concentrationTime": "Curva concentrazione-tempo",
   "controls.teachingDiagram.solubilityCurve": "Curva di solubilità",
-  "controls.teachingDiagram.titrationCurve": "Curva di titolazione"
+  "controls.teachingDiagram.titrationCurve": "Curva di titolazione",
+  "controls.teachingDiagram.measurement.controlPoint": "Punto di controllo",
+  "controls.teachingDiagram.measurement.dataPoint": "Punto dati {0}",
+  "controls.teachingDiagram.measurement.startTerminal": "Terminale iniziale",
+  "controls.teachingDiagram.measurement.endTerminal": "Terminale finale",
+  "controls.boardNavigator.resetView": "Reimposta vista"
 }

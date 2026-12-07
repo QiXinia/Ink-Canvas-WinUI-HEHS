@@ -1,4 +1,5 @@
 using System.Globalization;
+using InkCanvas.App.Diagnostics;
 using InkCanvas.Core.Ink;
 using InkCanvas.Core.Localization;
 using InkCanvas.Core.Settings;
@@ -49,46 +50,31 @@ public sealed class AppServices : IDisposable
             supportedLocales,
             BuiltinStrings.EnUs);
         var discoveredPacks = LanguagePacks.Discover();
-        string systemLanguage = CultureInfo.CurrentUICulture.Name;
-        if (string.IsNullOrWhiteSpace(systemLanguage))
+        if (DiagnosticLocalization.ForcedService is { } forcedLocalization)
         {
-            try { systemLanguage = Windows.Globalization.ApplicationLanguages.Languages.FirstOrDefault() ?? string.Empty; }
-            catch { systemLanguage = string.Empty; }
+            // Diagnostics pin Loc to the bundled zh-Hans pack before AppServices runs (see
+            // DiagnosticLocalization). Honor that pin instead of resolving the saved/system
+            // locale over it. Pack discovery above still runs so LanguagePacks reflects the
+            // shipped set; --languagecheck is excluded from pinning, so its path is unchanged.
+            Localization = forcedLocalization;
+            Loc.Initialize(Localization);
         }
-        string languageTag = LocaleResolver.Resolve(
-            Settings.Appearance.Language,
-            AvailableLanguages.Select(locale => locale.Tag).ToArray(),
-            systemLanguage);
-        var languagePack = discoveredPacks.FirstOrDefault(pack =>
-            string.Equals(pack.Locale, languageTag, StringComparison.OrdinalIgnoreCase));
-        if (!string.Equals(languageTag, "en-US", StringComparison.OrdinalIgnoreCase) && languagePack is null)
+        else
         {
-            languageTag = "en-US";
-            if (!string.Equals(Settings.Appearance.Language, "en-US", StringComparison.OrdinalIgnoreCase))
+            string systemLanguage = CultureInfo.CurrentUICulture.Name;
+            if (string.IsNullOrWhiteSpace(systemLanguage))
             {
-                Settings.Appearance.Language = "en-US";
-                Store.Save(Settings);
+                try { systemLanguage = Windows.Globalization.ApplicationLanguages.Languages.FirstOrDefault() ?? string.Empty; }
+                catch { systemLanguage = string.Empty; }
             }
-        }
-        // Effective table: en-US baseline overlaid per key by the active pack (design §4.3).
-        // A pack that passes discovery can still fail to load (corrupt or deleted strings.json);
-        // startup must never throw for bad translation data, so degrade to en-US instead.
-        var languageStrings = new Dictionary<string, string>(BuiltinStrings.EnUs, StringComparer.Ordinal);
-        if (languagePack is not null)
-        {
-            try
+            string languageTag = LocaleResolver.Resolve(
+                Settings.Appearance.Language,
+                AvailableLanguages.Select(locale => locale.Tag).ToArray(),
+                systemLanguage);
+            var languagePack = discoveredPacks.FirstOrDefault(pack =>
+                string.Equals(pack.Locale, languageTag, StringComparison.OrdinalIgnoreCase));
+            if (!string.Equals(languageTag, "en-US", StringComparison.OrdinalIgnoreCase) && languagePack is null)
             {
-                foreach (var pair in LanguagePacks.LoadStrings(languagePack))
-                {
-                    languageStrings[pair.Key] = pair.Value;
-                }
-            }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
-                or System.Text.Json.JsonException or InvalidDataException)
-            {
-                Core.Diagnostics.FileLog.WriteLogToFile(
-                    $"语言包 {languagePack.Locale} 加载失败，回退 en-US：{exception.Message}", Core.Diagnostics.LogType.Error);
-                languageStrings = new Dictionary<string, string>(BuiltinStrings.EnUs, StringComparer.Ordinal);
                 languageTag = "en-US";
                 if (!string.Equals(Settings.Appearance.Language, "en-US", StringComparison.OrdinalIgnoreCase))
                 {
@@ -96,11 +82,38 @@ public sealed class AppServices : IDisposable
                     Store.Save(Settings);
                 }
             }
+            // Effective table: en-US baseline overlaid per key by the active pack (design §4.3).
+            // A pack that passes discovery can still fail to load (corrupt or deleted strings.json);
+            // startup must never throw for bad translation data, so degrade to en-US instead.
+            var languageStrings = new Dictionary<string, string>(BuiltinStrings.EnUs, StringComparer.Ordinal);
+            if (languagePack is not null)
+            {
+                try
+                {
+                    foreach (var pair in LanguagePacks.LoadStrings(languagePack))
+                    {
+                        languageStrings[pair.Key] = pair.Value;
+                    }
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
+                    or System.Text.Json.JsonException or InvalidDataException)
+                {
+                    Core.Diagnostics.FileLog.WriteLogToFile(
+                        $"语言包 {languagePack.Locale} 加载失败，回退 en-US：{exception.Message}", Core.Diagnostics.LogType.Error);
+                    languageStrings = new Dictionary<string, string>(BuiltinStrings.EnUs, StringComparer.Ordinal);
+                    languageTag = "en-US";
+                    if (!string.Equals(Settings.Appearance.Language, "en-US", StringComparison.OrdinalIgnoreCase))
+                    {
+                        Settings.Appearance.Language = "en-US";
+                        Store.Save(Settings);
+                    }
+                }
+            }
+            bool rightToLeft = BuiltinLocales.All.FirstOrDefault(locale =>
+                string.Equals(locale.Tag, languageTag, StringComparison.OrdinalIgnoreCase))?.Rtl == true;
+            Localization = new LocalizationService(languageTag, languageStrings, rightToLeft);
+            Loc.Initialize(Localization);
         }
-        bool rightToLeft = BuiltinLocales.All.FirstOrDefault(locale =>
-            string.Equals(locale.Tag, languageTag, StringComparison.OrdinalIgnoreCase))?.Rtl == true;
-        Localization = new LocalizationService(languageTag, languageStrings, rightToLeft);
-        Loc.Initialize(Localization);
         ScreenTrackingStatus = Loc.T("app.screenTracking.disabled");
         // 图标风格（Fluent Filled/Regular，与鸿蒙端同一 MIT 字体集）注入字体族解析。
         Controls.Controls.IconFontStyle.BindStyleSource(() => Settings.Appearance.IsIconRegularStyle);

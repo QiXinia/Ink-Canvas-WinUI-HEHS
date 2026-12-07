@@ -563,5 +563,10 @@
   "controls.teachingDiagram.endothermicEnergy": "แผนภาพพลังงานการดูดความร้อน",
   "controls.teachingDiagram.concentrationTime": "กราฟความเข้มข้น-เวลา",
   "controls.teachingDiagram.solubilityCurve": "กราฟการละลาย",
-  "controls.teachingDiagram.titrationCurve": "กราฟการไทเทรต"
+  "controls.teachingDiagram.titrationCurve": "กราฟการไทเทรต",
+  "controls.teachingDiagram.measurement.controlPoint": "จุดควบคุม",
+  "controls.teachingDiagram.measurement.dataPoint": "จุดข้อมูล {0}",
+  "controls.teachingDiagram.measurement.startTerminal": "จุดปลายเริ่มต้น",
+  "controls.teachingDiagram.measurement.endTerminal": "จุดปลายสิ้นสุด",
+  "controls.boardNavigator.resetView": "รีเซ็ตมุมมอง"
 }

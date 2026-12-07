@@ -30,6 +30,8 @@
   "dialogs.picker.highlighterTitle": "Bút dạ quang",
   "dialogs.picker.inkOptionsTitle": "Tùy chọn mực",
   "dialogs.picker.shapeTitle": "Hình",
+  "dialogs.picker.insertVideo": "Chèn video",
+  "dialogs.picker.videoFiles": "Tệp video",
   "dialogs.color.title": "Màu tùy chỉnh - Ink Canvas",
   "dialogs.color.accessible": "Bộ chọn màu tùy chỉnh",
   "dialogs.color.header": "Màu tùy chỉnh",

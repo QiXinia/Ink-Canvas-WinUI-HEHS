@@ -563,5 +563,10 @@
   "controls.teachingDiagram.endothermicEnergy": "Diagram energi reaksi endoterm",
   "controls.teachingDiagram.concentrationTime": "Kurva konsentrasi-waktu",
   "controls.teachingDiagram.solubilityCurve": "Kurva kelarutan",
-  "controls.teachingDiagram.titrationCurve": "Kurva titrasi"
+  "controls.teachingDiagram.titrationCurve": "Kurva titrasi",
+  "controls.teachingDiagram.measurement.controlPoint": "Titik kontrol",
+  "controls.teachingDiagram.measurement.dataPoint": "Titik data {0}",
+  "controls.teachingDiagram.measurement.startTerminal": "Ujung awal",
+  "controls.teachingDiagram.measurement.endTerminal": "Ujung akhir",
+  "controls.boardNavigator.resetView": "Atur ulang tampilan"
 }

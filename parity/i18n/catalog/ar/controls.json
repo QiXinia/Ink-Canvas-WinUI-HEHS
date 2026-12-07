@@ -563,5 +563,10 @@
   "controls.teachingDiagram.endothermicEnergy": "مخطط طاقة تفاعل ماص للحرارة",
   "controls.teachingDiagram.concentrationTime": "منحنى التركيز والزمن",
   "controls.teachingDiagram.solubilityCurve": "منحنى الذوبانية",
-  "controls.teachingDiagram.titrationCurve": "منحنى المعايرة"
+  "controls.teachingDiagram.titrationCurve": "منحنى المعايرة",
+  "controls.teachingDiagram.measurement.controlPoint": "نقطة تحكم",
+  "controls.teachingDiagram.measurement.dataPoint": "نقطة بيانات {0}",
+  "controls.teachingDiagram.measurement.startTerminal": "طرف البداية",
+  "controls.teachingDiagram.measurement.endTerminal": "طرف النهاية",
+  "controls.boardNavigator.resetView": "إعادة تعيين العرض"
 }

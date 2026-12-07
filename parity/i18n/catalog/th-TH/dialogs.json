@@ -30,6 +30,8 @@
   "dialogs.picker.highlighterTitle": "ปากกาเน้นข้อความ",
   "dialogs.picker.inkOptionsTitle": "ตัวเลือกหมึก",
   "dialogs.picker.shapeTitle": "รูปร่าง",
+  "dialogs.picker.insertVideo": "แทรกวิดีโอ",
+  "dialogs.picker.videoFiles": "ไฟล์วิดีโอ",
   "dialogs.color.title": "สีกำหนดเอง - Ink Canvas",
   "dialogs.color.accessible": "ตัวเลือกสีกำหนดเอง",
   "dialogs.color.header": "สีกำหนดเอง",

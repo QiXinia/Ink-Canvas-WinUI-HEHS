@@ -6,6 +6,7 @@ using System.Text.Json;
 using InkCanvas.App.Services;
 using InkCanvas.App.Views;
 using InkCanvas.Controls.Controls;
+using InkCanvas.Core.Localization;
 using InkCanvas.Features.Board;
 using InkCanvas.Ink;
 using InkCanvas.Ink.Rendering;
@@ -28,6 +29,10 @@ internal static class ImageImportRegression
         Directory.CreateDirectory(directory);
         var checks = new List<object>();
         using var services = new AppServices(Path.Combine(directory, "settings"));
+        // DiagnosticLocalization pins Loc before composition; AppServices must honor the pin
+        // instead of resolving the saved/system locale over it.
+        checks.Add(new { check = "diagnostic Loc stays pinned to zh-Hans after AppServices startup",
+            passed = Loc.CurrentTag == "zh-Hans", tag = Loc.CurrentTag });
         services.Settings.Startup.IsAutoUpdate = false;
         services.Settings.PowerPoint.PowerPointSupport = false;
         services.Settings.Automation.MinimumAutomationStrokeNumber = int.MaxValue;

@@ -283,5 +283,7 @@
   "dialogs.toast.bodyEditFailed": "Die Textänderung konnte nicht angewendet werden",
   "dialogs.toast.wordCopySaved": "Word-Kopie gespeichert",
   "dialogs.toast.wordCopySaveFailed": "Eine Word-Kopie konnte nicht gespeichert werden",
-  "dialogs.picker.coursewareFilter": "Unterrichtsmaterial|.pdf,.ppt,.pptx,.pps,.ppsx,.doc,.docx"
+  "dialogs.picker.coursewareFilter": "Unterrichtsmaterial|.pdf,.ppt,.pptx,.pps,.ppsx,.doc,.docx",
+  "dialogs.picker.insertVideo": "Video einfügen",
+  "dialogs.picker.videoFiles": "Videodateien"
 }

@@ -30,6 +30,8 @@
   "dialogs.picker.highlighterTitle": "हाइलाइटर",
   "dialogs.picker.inkOptionsTitle": "स्याही विकल्प",
   "dialogs.picker.shapeTitle": "आकृतियाँ",
+  "dialogs.picker.insertVideo": "वीडियो सम्मिलित करें",
+  "dialogs.picker.videoFiles": "वीडियो फ़ाइलें",
   "dialogs.color.title": "कस्टम रंग - Ink Canvas",
   "dialogs.color.accessible": "कस्टम रंग पिकर",
   "dialogs.color.header": "कस्टम रंग",

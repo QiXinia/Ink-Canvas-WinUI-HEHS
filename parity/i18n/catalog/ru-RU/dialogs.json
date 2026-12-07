@@ -30,6 +30,8 @@
   "dialogs.picker.highlighterTitle": "Маркер",
   "dialogs.picker.inkOptionsTitle": "Параметры чернил",
   "dialogs.picker.shapeTitle": "Фигуры",
+  "dialogs.picker.insertVideo": "Вставить видео",
+  "dialogs.picker.videoFiles": "Видеофайлы",
   "dialogs.color.title": "Пользовательский цвет — Ink Canvas",
   "dialogs.color.accessible": "Выбор пользовательского цвета",
   "dialogs.color.header": "Пользовательский цвет",

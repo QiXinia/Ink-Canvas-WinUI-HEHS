@@ -30,6 +30,8 @@
   "dialogs.picker.highlighterTitle": "Highlighter",
   "dialogs.picker.inkOptionsTitle": "Blækvalg",
   "dialogs.picker.shapeTitle": "Figurer",
+  "dialogs.picker.insertVideo": "Indsæt video",
+  "dialogs.picker.videoFiles": "Videofiler",
   "dialogs.color.title": "Brugerdefineret farve - Ink Canvas",
   "dialogs.color.accessible": "Vælger til brugerdefineret farve",
   "dialogs.color.header": "Brugerdefineret farve",

@@ -4,13 +4,12 @@ import { url } from '@kit.ArkTS';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { picker, fileIo } from '@kit.CoreFileKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
-import { Matrix3x2, matrixToArray, stringifyIcink } from '@inkcanvas/core';
+import { Matrix3x2, matrixToArray, stringifyIcink, t } from '@inkcanvas/core';
 import { InkCanvasSurface, CanvasInkRenderer, PointerKind, pointerKind } from '@inkcanvas/platform';
 import { InkController, InkTool, InkEraserMode, PointerSample, buildSceneFromCommands,
   LiveStrokeCommands, Invalidation, CommittedStrokeCommands } from '@inkcanvas/ink';
 
 const MOUSE_POINTER_ID = -1;
-const VIEWPORT_UNAVAILABLE = '暂时无法读取网页位置';
 const READ_VIEWPORT = `(() => {
   const viewport = window.visualViewport;
   const pageLeft = viewport?.pageLeft ?? window.scrollX;
@@ -91,7 +90,7 @@ export struct WebAnnotationPanel {
   private openPage(): void {
     const next = secureAddress(this.address);
     if (next.length === 0) {
-      this.status = '请输入有效的 HTTPS 网页地址';
+      this.status = t('app.webAnnotation.invalidAddress');
       return;
     }
     this.status = '';
@@ -105,13 +104,13 @@ export struct WebAnnotationPanel {
       const data = await pasteboard.getSystemPasteboard().getData();
       const address = secureAddress(data.getPrimaryText());
       if (address.length === 0) {
-        this.status = '剪贴板中没有有效的 HTTPS 网页地址';
+        this.status = t('app.webAnnotation.clipboardInvalid');
         return;
       }
       this.address = address;
       this.status = '';
     } catch {
-      this.status = '无法读取剪贴板';
+      this.status = t('app.webAnnotation.clipboardUnavailable');
     }
   }
 
@@ -163,7 +162,7 @@ export struct WebAnnotationPanel {
     } else {
       this.setMode(0);
       this.selectingPane = !this.selectingPane;
-      this.status = this.selectingPane ? '点按要跟随的网页滚动区' : '';
+      this.status = this.selectingPane ? t('app.webAnnotation.pickScrollArea') : '';
       return;
     }
     this.setMode(0);
@@ -182,7 +181,7 @@ export struct WebAnnotationPanel {
       const id = Number(await this.web.runJavaScript(`${FIND_SCROLL_PANE}(${x / this.widthVp},${y / this.heightVp})`));
       if (navigation !== this.navigation) return;
       if (!Number.isInteger(id) || id <= 0) {
-        this.status = '此处没有独立滚动区';
+        this.status = t('app.webAnnotation.noScrollArea');
         return;
       }
       let pane = this.paneDocuments.get(id);
@@ -199,7 +198,7 @@ export struct WebAnnotationPanel {
       this.redraw();
       this.follow();
     } catch {
-      if (navigation === this.navigation) this.status = '无法切换网页跟随区域';
+      if (navigation === this.navigation) this.status = t('app.webAnnotation.switchFollowAreaFailed');
     }
   }
 
@@ -251,7 +250,7 @@ export struct WebAnnotationPanel {
       ink.ViewTransform = new Matrix3x2(scale, 0, 0, scale, x, y);
       this.paneClip = clip;
       this.viewportReady = true;
-      if (this.status === VIEWPORT_UNAVAILABLE) this.status = '';
+      if (this.status === t('app.webAnnotation.viewportUnavailable')) this.status = '';
       this.redraw();
     } catch (error) {
       if (this.navigation === navigation && this.ready) {
@@ -259,7 +258,7 @@ export struct WebAnnotationPanel {
         this.viewportReady = false;
         this.setMode(0);
         if (this.status.length === 0) {
-          this.status = VIEWPORT_UNAVAILABLE;
+          this.status = t('app.webAnnotation.viewportUnavailable');
           hilog.warn(0, 'InkWeb', 'Viewport read failed: %{public}s', (error as Error).message);
         }
         this.redraw();
@@ -277,7 +276,7 @@ export struct WebAnnotationPanel {
       this.status = '';
       this.follow();
     } catch {
-      this.status = '当前网页无法继续缩放';
+      this.status = t('app.webAnnotation.zoomUnavailable');
     }
   }
 
@@ -356,7 +355,7 @@ export struct WebAnnotationPanel {
     this.saving = true;
     const data = stringifyIcink(ink.Document.Strokes);
     try {
-      const targets = await new picker.DocumentViewPicker().save({ newFileNames: ['网页批注.icink'] });
+      const targets = await new picker.DocumentViewPicker().save({ newFileNames: [t('app.webAnnotation.exportFileName') + '.icink'] });
       if (targets.length === 0) return;
       const file = await fileIo.open(targets[0], fileIo.OpenMode.CREATE | fileIo.OpenMode.WRITE_ONLY | fileIo.OpenMode.TRUNC);
       try {
@@ -364,9 +363,9 @@ export struct WebAnnotationPanel {
       } finally {
         await fileIo.close(file);
       }
-      promptAction.showToast({ message: '已导出当前网页的笔迹' });
+      promptAction.showToast({ message: t('app.webAnnotation.exported') });
     } catch {
-      this.status = '导出批注失败';
+      this.status = t('app.webAnnotation.exportFailed');
     } finally {
       this.saving = false;
     }
@@ -386,26 +385,26 @@ export struct WebAnnotationPanel {
   build() {
     Column({ space: 8 }) {
       Row({ space: 8 }) {
-        TextInput({ text: this.address, placeholder: '输入 HTTPS 网页地址' }).layoutWeight(1)
+        TextInput({ text: this.address, placeholder: t('app.webAnnotation.addressPlaceholder') }).layoutWeight(1)
           .onChange((value: string) => { this.address = value; })
           .onSubmit(() => this.openPage())
         PasteButton().onClick((_, result: PasteButtonOnClickResult) => this.pasteAddress(result))
-        Button('打开').onClick(() => this.openPage())
-        Button('关闭').onClick(() => this.onClose())
+        Button(t('dialogs.common.open')).onClick(() => this.openPage())
+        Button(t('dialogs.common.close')).onClick(() => this.onClose())
       }.padding({ top: 8, left: 10, right: 10 }).width('100%')
       Flex({ wrap: FlexWrap.Wrap, space: { main: LengthMetrics.vp(6), cross: LengthMetrics.vp(6) } }) {
-        Button('浏览').enabled(this.ready).backgroundColor(this.mode === 0 ? '#0067C0' : '#505D73')
+        Button(t('controls.pdfOrganizer.browse')).enabled(this.ready).backgroundColor(this.mode === 0 ? '#0067C0' : '#505D73')
           .onClick(() => this.setMode(0))
-        Button('批注').enabled(this.viewportReady && !this.selectingPane).backgroundColor(this.mode === 1 ? '#0067C0' : '#505D73')
+        Button(t('app.webAnnotation.annotate')).enabled(this.viewportReady && !this.selectingPane).backgroundColor(this.mode === 1 ? '#0067C0' : '#505D73')
           .onClick(() => this.setMode(1))
-        Button('擦除').enabled(this.viewportReady && !this.selectingPane).backgroundColor(this.mode === 2 ? '#0067C0' : '#505D73')
+        Button(t('app.webAnnotation.erase')).enabled(this.viewportReady && !this.selectingPane).backgroundColor(this.mode === 2 ? '#0067C0' : '#505D73')
           .onClick(() => this.setMode(2))
-        Button('撤销').enabled(this.ready).onClick(() => this.ink?.Undo())
-        Button('导出笔迹').enabled(this.ready).onClick(() => this.exportInk())
-        Button(this.followingPane ? '跟随整页' : this.selectingPane ? '取消选取' : '选取滚动区').enabled(this.ready)
-          .onClick(() => { void this.toggleFollowingPane().catch(() => { this.status = '无法切换网页跟随区域'; }); })
-        Button('−').accessibilityText('缩小网页').enabled(this.ready).onClick(() => this.zoom(0.8))
-        Button('+').accessibilityText('放大网页').enabled(this.ready).onClick(() => this.zoom(1.25))
+        Button(t('board.toolbar.undo')).enabled(this.ready).onClick(() => this.ink?.Undo())
+        Button(t('app.webAnnotation.exportInk')).enabled(this.ready).onClick(() => this.exportInk())
+        Button(this.followingPane ? t('app.webAnnotation.followWholePage') : this.selectingPane ? t('app.webAnnotation.cancelSelection') : t('app.webAnnotation.selectScrollArea')).enabled(this.ready)
+          .onClick(() => { void this.toggleFollowingPane().catch(() => { this.status = t('app.webAnnotation.switchFollowAreaFailed'); }); })
+        Button('−').accessibilityText(t('app.webAnnotation.zoomOut')).enabled(this.ready).onClick(() => this.zoom(0.8))
+        Button('+').accessibilityText(t('app.webAnnotation.zoomIn')).enabled(this.ready).onClick(() => this.zoom(1.25))
       }.padding({ left: 10, right: 10 }).width('100%')
       if (this.status.length > 0) {
         Text(this.status).fontSize(13).fontColor('#A3291C').padding({ left: 10 }).width('100%')
@@ -431,7 +430,7 @@ export struct WebAnnotationPanel {
                 this.loadFailed = true;
                 this.ready = false;
                 this.viewportReady = false;
-                this.status = '网页加载失败';
+                this.status = t('app.webAnnotation.loadFailed');
                 this.redraw();
               }
             })

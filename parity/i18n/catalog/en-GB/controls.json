@@ -563,5 +563,10 @@
   "controls.teachingDiagram.endothermicEnergy": "Endothermic energy diagram",
   "controls.teachingDiagram.concentrationTime": "Concentration-time curve",
   "controls.teachingDiagram.solubilityCurve": "Solubility curve",
-  "controls.teachingDiagram.titrationCurve": "Titration curve"
+  "controls.teachingDiagram.titrationCurve": "Titration curve",
+  "controls.teachingDiagram.measurement.controlPoint": "Control point",
+  "controls.teachingDiagram.measurement.dataPoint": "Data point {0}",
+  "controls.teachingDiagram.measurement.startTerminal": "Start terminal",
+  "controls.teachingDiagram.measurement.endTerminal": "End terminal",
+  "controls.boardNavigator.resetView": "Reset view"
 }

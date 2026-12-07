@@ -16,27 +16,31 @@ internal static class ImageFilePicker
     private delegate IntPtr SubclassProc(IntPtr window, uint message, IntPtr wParam, IntPtr lParam, nuint id, nuint data);
 
     public static Task<string> PickAsync(ScreenRect workArea, CancellationToken token)
-        => PickAsync(workArea, ImageImport.SupportedExtensions, Loc.T("board.toolbar.insertImage"), Loc.T("app.picker.imageFiles"), token);
+        => PickAsync(workArea, ImageImport.SupportedExtensions, Loc.T("board.toolbar.insertImage"), Loc.T("app.picker.imageFiles"), video: false, token);
 
-    public static Task<string> PickAsync(ScreenRect workArea, IReadOnlyList<string> extensions, string title, string filterName, CancellationToken token)
-        => StartPicker(workArea, extensions, title, filterName, token);
+    public static Task<string> PickAsync(ScreenRect workArea, IReadOnlyList<string> extensions, string title, string filterName,
+        bool video, CancellationToken token)
+        => StartPicker(workArea, extensions, title, filterName, video, token);
 
     public static Task<string> SaveArchiveAsync(Windows.Graphics.RectInt32 workArea, string directory, string name,
         IReadOnlyList<BoardFileType> fileTypes, CancellationToken token = default)
-        => StartPicker(new(workArea.X, workArea.Y, workArea.Width, workArea.Height), [], Loc.T("app.picker.saveArchive"), "", token, directory, name, saveTypes: fileTypes);
+        => StartPicker(new(workArea.X, workArea.Y, workArea.Width, workArea.Height), [], Loc.T("app.picker.saveArchive"), "", video: false,
+            token, directory, name, saveTypes: fileTypes);
 
     public static Task<string> PickFolderAsync(Windows.Graphics.RectInt32 workArea, string directory, CancellationToken token = default)
-        => StartPicker(new(workArea.X, workArea.Y, workArea.Width, workArea.Height), Array.Empty<string>(), Loc.T("app.picker.chooseArchiveFolder"), "", token, directory, folder: true);
+        => StartPicker(new(workArea.X, workArea.Y, workArea.Width, workArea.Height), Array.Empty<string>(), Loc.T("app.picker.chooseArchiveFolder"), "", video: false,
+            token, directory, folder: true);
 
     public static Task<string> OpenArchiveAsync(Windows.Graphics.RectInt32 workArea, string directory, IReadOnlyList<string> extensions, CancellationToken token = default)
-        => StartPicker(new(workArea.X, workArea.Y, workArea.Width, workArea.Height), extensions, Loc.T("app.picker.openArchive"), Loc.T("app.picker.boardAndImportFiles"), token, directory);
+        => StartPicker(new(workArea.X, workArea.Y, workArea.Width, workArea.Height), extensions, Loc.T("app.picker.openArchive"), Loc.T("app.picker.boardAndImportFiles"), video: false,
+            token, directory);
 
-    private static Task<string> StartPicker(ScreenRect workArea, IReadOnlyList<string> extensions, string title, string filterName,
+    private static Task<string> StartPicker(ScreenRect workArea, IReadOnlyList<string> extensions, string title, string filterName, bool video,
         CancellationToken token, string directory = null, string name = null, bool folder = false, IReadOnlyList<BoardFileType> saveTypes = null)
     {
         if (Interlocked.CompareExchange(ref _active, 1, 0) != 0) return Task.FromResult<string>(null);
         var completion = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var thread = new Thread(() => Run(workArea, extensions, title, filterName, token, completion, directory, name, folder, saveTypes)) { IsBackground = true, Name = "InkCanvas file picker" };
+        var thread = new Thread(() => Run(workArea, extensions, title, filterName, video, token, completion, directory, name, folder, saveTypes)) { IsBackground = true, Name = "InkCanvas file picker" };
         thread.SetApartmentState(ApartmentState.STA);
         try { thread.Start(); }
         catch (Exception ex) { Interlocked.Exchange(ref _active, 0); completion.TrySetException(ex); }
@@ -58,8 +62,8 @@ internal static class ImageFilePicker
         }
     }
 
-    private static void Run(ScreenRect work, IReadOnlyList<string> extensions, string title, string filterName, CancellationToken token,
-        TaskCompletionSource<string> completion, string directory, string name, bool folder, IReadOnlyList<BoardFileType> saveTypes)
+    private static void Run(ScreenRect work, IReadOnlyList<string> extensions, string title, string filterName, bool video,
+        CancellationToken token, TaskCompletionSource<string> completion, string directory, string name, bool folder, IReadOnlyList<BoardFileType> saveTypes)
     {
         bool save = saveTypes is not null;
         IntPtr owner = IntPtr.Zero;
@@ -106,7 +110,6 @@ internal static class ImageFilePicker
             }
             else if (!folder)
                 dialog.SetFileTypes(1, [new FilterSpec { Name = filterName, Pattern = string.Join(';', extensions.Select(extension => "*" + extension)) }]);
-            bool video = filterName == "视频文件";
             var clientId = new Guid(directory is not null
                 ? "71ED3AE4-9253-4CBC-8925-CDE0744013E1"
                 : video ? "B21DB3DB-7994-4752-9124-132F0A3B659B" : "0C64EAE6-C610-4F23-974F-290DD5B6F12D");

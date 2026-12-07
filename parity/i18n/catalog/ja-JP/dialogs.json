@@ -30,6 +30,8 @@
   "dialogs.picker.highlighterTitle": "蛍光ペン",
   "dialogs.picker.inkOptionsTitle": "インク オプション",
   "dialogs.picker.shapeTitle": "図形",
+  "dialogs.picker.insertVideo": "動画を挿入",
+  "dialogs.picker.videoFiles": "動画ファイル",
   "dialogs.color.title": "カスタム色 - Ink Canvas",
   "dialogs.color.accessible": "カスタム色ピッカー",
   "dialogs.color.header": "カスタム色",

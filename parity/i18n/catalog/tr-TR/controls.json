@@ -563,5 +563,10 @@
   "controls.teachingDiagram.endothermicEnergy": "Endotermik enerji diyagramı",
   "controls.teachingDiagram.concentrationTime": "Derişim-zaman eğrisi",
   "controls.teachingDiagram.solubilityCurve": "Çözünürlük eğrisi",
-  "controls.teachingDiagram.titrationCurve": "Titrasyon eğrisi"
+  "controls.teachingDiagram.titrationCurve": "Titrasyon eğrisi",
+  "controls.teachingDiagram.measurement.controlPoint": "Kontrol noktası",
+  "controls.teachingDiagram.measurement.dataPoint": "Veri noktası {0}",
+  "controls.teachingDiagram.measurement.startTerminal": "Başlangıç ucu",
+  "controls.teachingDiagram.measurement.endTerminal": "Bitiş ucu",
+  "controls.boardNavigator.resetView": "Görünümü sıfırla"
 }

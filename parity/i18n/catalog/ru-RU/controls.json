@@ -563,5 +563,10 @@
   "controls.teachingDiagram.endothermicEnergy": "Энергетическая диаграмма эндотермической реакции",
   "controls.teachingDiagram.concentrationTime": "Кривая концентрация — время",
   "controls.teachingDiagram.solubilityCurve": "Кривая растворимости",
-  "controls.teachingDiagram.titrationCurve": "Кривая титрования"
+  "controls.teachingDiagram.titrationCurve": "Кривая титрования",
+  "controls.teachingDiagram.measurement.controlPoint": "Контрольная точка",
+  "controls.teachingDiagram.measurement.dataPoint": "Точка данных {0}",
+  "controls.teachingDiagram.measurement.startTerminal": "Начальная точка",
+  "controls.teachingDiagram.measurement.endTerminal": "Конечная точка",
+  "controls.boardNavigator.resetView": "Сбросить вид"
 }
