@@ -32,6 +32,13 @@ public sealed class LocalizationTests : IDisposable
     }
 
     [Fact]
+    public void EmptyOrWhitespaceRequestedUsesSystemLanguage()
+    {
+        Assert.Equal("zh-Hans", LocaleResolver.Resolve("", Available, "zh-CN"));
+        Assert.Equal("zh-Hans", LocaleResolver.Resolve("   ", Available, "zh-CN"));
+    }
+
+    [Fact]
     public void ExplicitAvailableLocaleIsHonored()
     {
         Assert.Equal("de-DE", LocaleResolver.Resolve("de-DE", Available, "en-US"));

@@ -117,6 +117,12 @@
       "expected": "en-US"
     },
     {
+      "id": "resolve-whitespace-target-uses-system",
+      "fn": "resolveLocale",
+      "input": ["   ", ["en-US", "zh-Hans"], "zh-Hans"],
+      "expected": "zh-Hans"
+    },
+    {
       "id": "resolve-es-419-exact",
       "fn": "resolveLocale",
       "input": ["es-419", ["en-US", "es-ES", "es-419"], "en-US"],

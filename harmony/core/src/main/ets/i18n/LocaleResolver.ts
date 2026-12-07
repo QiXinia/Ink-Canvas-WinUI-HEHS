@@ -77,7 +77,8 @@ function findPrimary(available: string[], tag: string): string {
 
 export function resolveLocale(requested: string, available: string[], systemLanguage: string,
   fallback: string = 'en-US'): string {
-  const wanted = normalizeTag(requested) === 'auto' ? systemLanguage : requested;
+  const request = normalizeTag(requested);
+  const wanted = request.length === 0 || request === 'auto' ? systemLanguage : requested;
   const lowerWanted = normalizeTag(wanted);
   if (lowerWanted.length === 0) {
     return fallback;
