@@ -1,5 +1,4 @@
 using System.Text.RegularExpressions;
-using InkCanvas.Core.Localization;
 using AngouriMath;
 using InkCanvas.AnalyticGeometry.Algebra;
 
@@ -350,7 +349,7 @@ internal sealed partial class GeometryEvaluator
             case "polyline":
                 var polyline = args.Length == 1 ? RequireList(G(0)).Select(Point).ToArray() : Points(args);
                 if (polyline.Length < 2) throw new FormatException("折线需要至少两个点。");
-                return new() { Kind = GeometryKind.Curve, Paths = [polyline], Display = Loc.T("modules.geometry.coreLabels.polyline") };
+                return new() { Kind = GeometryKind.Curve, Paths = [polyline], Display = "折线" };
             case "rigidpolygon": return RigidPolygon(args);
             case "vectorpolygon": return VectorPolygon(args);
             case "fitline": return FitLine(G(0));
@@ -658,7 +657,7 @@ internal sealed partial class GeometryEvaluator
                     || values.TryGetValue(args[1], out var bound) && bound.Kind == GeometryKind.Scalar))
                 {
                     var integral = IntegralRegion(G(0), null, D(1), D(2));
-                    return args.Length == 4 && !Condition(args[3]) ? integral with { Number = double.NaN, Display = Loc.T("modules.geometry.coreLabels.integralRegion") } : integral;
+                    return args.Length == 4 && !Condition(args[3]) ? integral with { Number = double.NaN, Display = "积分区域" } : integral;
                 }
                 return null;
             case "normal" when args.Length == 2:
@@ -1033,12 +1032,12 @@ internal sealed partial class GeometryEvaluator
         var components = coordinates.Select(CompileExpanded).ToArray();
         double Coordinate(int index, double t) => components[index](0, 0, 0, t, 0, 0);
         var paths = SampleCurve(t => new(Coordinate(0, t), Coordinate(1, t), components.Length == 3 ? Coordinate(2, t) : 0), min, max);
-        return new() { Kind = GeometryKind.Curve, Display = Loc.T("modules.geometry.coreLabels.parametricCurve"), Paths = paths, ParametricCurve = (coordinates, min, max) };
+        return new() { Kind = GeometryKind.Curve, Display = "参数曲线", Paths = paths, ParametricCurve = (coordinates, min, max) };
     }
     private GeometryValue PolarCurve(string[] args)
     {
         var r = CompileBound(args[0], ("t","t")); double min = args.Length > 1 ? N(args[1]) : 0, max = args.Length > 2 ? N(args[2]) : Math.Tau;
-        return new() { Kind = GeometryKind.Curve, Display = Loc.T("modules.geometry.coreLabels.polarCurve"), Paths = SampleCurve(t => { double radius = r(0, 0, 0, t, 0, 0); return new(radius * Math.Cos(t), radius * Math.Sin(t)); }, min, max) };
+        return new() { Kind = GeometryKind.Curve, Display = "极坐标曲线", Paths = SampleCurve(t => { double radius = r(0, 0, 0, t, 0, 0); return new(radius * Math.Cos(t), radius * Math.Sin(t)); }, min, max) };
     }
     private List<GeoVector[]> SampleCurve(Func<double, GeoVector> evaluate, double min, double max)
     {
@@ -1127,7 +1126,7 @@ internal sealed partial class GeometryEvaluator
             Paths = new[] { points.Append(points[0]).ToArray() },
             Faces = faces,
             FaceLoops = new[] { points },
-            Display = Loc.T("modules.geometry.coreLabels.polygonSuffix", points.Length).TrimStart()
+            Display = points.Length + " 边形"
         };
     }
     private static GeometryValue Arc(GeoVector center, double radius, double start, double end, bool sector)
@@ -1136,39 +1135,7 @@ internal sealed partial class GeometryEvaluator
         if (sector) { path.Add(center); path.Add(path[0]); }
         return new() { Kind = sector ? GeometryKind.Region : GeometryKind.Curve, Origin = center, Radius = radius,
             Number = sector ? Math.Abs(end - start) * radius * radius / 2 : Math.Abs(end - start) * radius,
-            Paths = new[] { path.ToArray() }, Display = sector ? Loc.T("modules.geometry.coreLabels.sector") : Loc.T("modules.geometry.coreLabels.arc") };
-    }
-
-    private static GeometryValue ConicArc(GeometryValue source, GeometryValue first, GeometryValue last, bool sector)
-    {
-        bool circle = source.Kind == GeometryKind.Circle;
-        if (!circle && source.Expression != "ellipse") throw new FormatException("请使用圆或椭圆。");
-        var (u, v) = circle ? CircleBasis(source.Normal) : (source.Direction, source.Normal);
-        double a = source.Radius, b = circle ? a : source.Number;
-        double Parameter(GeometryValue endpoint)
-        {
-            if (endpoint.Kind == GeometryKind.Scalar) return ScalarNumber(endpoint);
-            var offset = Point(endpoint) - source.Origin;
-            return Math.Atan2(offset.Dot(v) / b, offset.Dot(u) / a);
-        }
-        double start = Parameter(first), end = Parameter(last);
-        double span = end - start;
-        double sweep = span % Math.Tau;
-        if (sweep < 0) sweep += Math.Tau;
-        if (sweep == 0 && span != 0) sweep = Math.Tau;
-        var path = new List<GeoVector>(99);
-        for (int index = 0; index <= 96; index++)
-        {
-            double t = start + sweep * index / 96;
-            path.Add(source.Origin + u * (a * Math.Cos(t)) + v * (b * Math.Sin(t)));
-        }
-        double length = circle ? sweep * a : path.Zip(path.Skip(1)).Sum(pair => (pair.First - pair.Second).Length);
-        if (sector) { path.Add(source.Origin); path.Add(path[0]); }
-        return new()
-        {
-            Kind = sector ? GeometryKind.Region : GeometryKind.Curve, Origin = source.Origin,
-            Number = sector ? a * b * sweep / 2 : length, Paths = [path.ToArray()], Display = sector ? Loc.T("modules.geometry.coreLabels.sector") : Loc.T("modules.geometry.coreLabels.conicArc"),
-        };
+            Paths = new[] { path.ToArray() }, Display = sector ? "扇形" : "圆弧" };
     }
 
     private static GeometryValue ConicArc(GeometryValue source, GeometryValue first, GeometryValue last, bool sector)
@@ -1215,7 +1182,7 @@ internal sealed partial class GeometryEvaluator
         if (sector) { path.Add(circle.Origin); path.Add(path[0]); }
         return new() { Kind = sector ? GeometryKind.Region : GeometryKind.Curve, Origin = circle.Origin, Normal = circle.Normal,
             Radius = circle.Radius, Number = sector ? Math.Abs(sweep) * circle.Radius * circle.Radius / 2 : 0,
-            Paths = new[] { path.ToArray() }, Display = sector ? Loc.T("modules.geometry.coreLabels.circumscribedSector") : Loc.T("modules.geometry.coreLabels.circumscribedArc") };
+            Paths = new[] { path.ToArray() }, Display = sector ? "外接扇形" : "外接圆弧" };
     }
     private static GeometryValue Circumcircle(GeoVector a, GeoVector b, GeoVector c)
     {
@@ -1268,7 +1235,7 @@ internal sealed partial class GeometryEvaluator
             Paths = value.Paths.Select(path => path.Select(transform).ToArray()).ToArray(),
             FaceLoops = value.FaceLoops.Select(path => path.Select(transform).ToArray()).ToArray(),
             Faces = value.Faces.Select(face => new GeoTriangle(transform(face.A), transform(face.B), transform(face.C))).ToArray(),
-            Display = Loc.T("modules.geometry.coreLabels.transformPrefix") + value.Display
+            Display = "变换 · " + value.Display
         };
     }
     private static (string[], double, double)? TransformCurve(

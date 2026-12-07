@@ -1,5 +1,4 @@
 using AngouriMath;
-using InkCanvas.Core.Localization;
 using InkCanvas.AnalyticGeometry.Algebra;
 
 namespace InkCanvas.AnalyticGeometry.Construction;
@@ -36,7 +35,7 @@ internal sealed partial class GeometryEvaluator
         if (value.Kind != GeometryKind.Scalar || sources.Kind != GeometryKind.List || sources.Items.Count == 0)
             throw new FormatException("度量需要数值和定位对象。");
         var items = sources.Items;
-        var anchor = items.Count == 3 && name == Loc.T("modules.geometry.toolInteraction.angle") ? items[1].Origin
+        var anchor = items.Count == 3 && name == "角度" ? items[1].Origin
             : items.Aggregate(default(GeoVector), (sum, item) => sum + (item.Kind switch
             {
                 GeometryKind.Segment => Midpoint(item),
@@ -45,7 +44,7 @@ internal sealed partial class GeometryEvaluator
                     => item.Points.Aggregate(default(GeoVector), (total, point) => total + point) / item.Points.Count,
                 _ => item.Origin,
             })) / items.Count;
-        string label = name == Loc.T("modules.geometry.toolInteraction.angle") ? $"{value.Number * 180 / Math.PI:G6}°" : value.Display;
+        string label = name == "角度" ? $"{value.Number * 180 / Math.PI:G6}°" : value.Display;
         return value with { TextAnchor = anchor, Display = $"{name} = {label}" };
     }
 
@@ -371,59 +370,7 @@ internal sealed partial class GeometryEvaluator
                 || Math.Abs((a.Origin - b.Origin).Length - Math.Abs(a.Radius - b.Radius)) < 1e-8,
             _ => throw new FormatException("关系支持 parallel、perpendicular、equal、tangent。"),
         };
-        return new() { Kind = GeometryKind.Boolean, Number = answer ? 1 : 0, Display = (answer ? Loc.T("modules.geometry.coreLabels.holds") : Loc.T("modules.geometry.coreLabels.doesNotHold")) + Loc.T("modules.geometry.coreLabels.numericalCheck") };
-    }
-
-    private GeometryValue DescribeRelations(IReadOnlyList<GeometryValue> objects)
-    {
-        var descriptions = new List<GeometryValue>();
-        void Describe(string name, bool result) => descriptions.Add(new GeometryValue
-            { Kind = GeometryKind.Boolean, Number = result ? 1 : 0, Display = name + (result ? Loc.T("modules.geometry.coreLabels.holdsSuffix") : Loc.T("modules.geometry.coreLabels.doesNotHoldSuffix")) });
-        if (objects.Count == 2)
-        {
-            var a = objects[0]; var b = objects[1];
-            if (IsLinear(a) && IsLinear(b))
-            {
-                Describe(Loc.T("modules.geometry.coreLabels.parallel"), Relation(a, b, "parallel").Number != 0);
-                Describe(Loc.T("modules.geometry.coreLabels.perpendicular"), Relation(a, b, "perpendicular").Number != 0);
-            }
-            else if (a.Kind == GeometryKind.Point || b.Kind == GeometryKind.Point)
-            {
-                var point = a.Kind == GeometryKind.Point ? a : b;
-                var path = a.Kind == GeometryKind.Point ? b : a;
-                if (path.Kind == GeometryKind.Point) Describe(Loc.T("modules.geometry.coreLabels.coincident"), (point.Origin - path.Origin).Length < 1e-8);
-                else Describe(Loc.T("modules.geometry.coreLabels.pointOnObject"), (ClosestPoint(path, point) - point.Origin).Length < 1e-8);
-            }
-            else if (IsLinear(a) && PlanarConic.FromGeometry(b) is not null) Describe(Loc.T("modules.geometry.coreLabels.tangent"), IsTangent(a, b));
-            else if (IsLinear(b) && PlanarConic.FromGeometry(a) is not null) Describe(Loc.T("modules.geometry.coreLabels.tangent"), IsTangent(b, a));
-            else if (a.Kind == GeometryKind.Scalar && b.Kind == GeometryKind.Scalar)
-                Describe(Loc.T("modules.geometry.coreLabels.equal"), Math.Abs(a.Number - b.Number) < 1e-8);
-        }
-        else if (objects.Count == 3 && objects.All(value => value.Kind == GeometryKind.Point))
-        {
-            var ab = objects[1].Origin - objects[0].Origin;
-            var ac = objects[2].Origin - objects[0].Origin;
-            Describe(Loc.T("modules.geometry.coreLabels.collinear"), ab.Cross(ac).Length <= 1e-8 * Math.Max(1, ab.Length * ac.Length));
-        }
-        else if (objects.Count == 3 && objects.All(IsLinear))
-        {
-            var intersection = Intersect(objects[0], objects[1]);
-            Describe(Loc.T("modules.geometry.coreLabels.concurrent"), intersection.Kind == GeometryKind.Point && Distance(intersection, objects[2]) < 1e-8);
-        }
-        else if (objects.Count == 4 && objects.All(value => value.Kind == GeometryKind.Point))
-        {
-            var a = objects[0].Origin; var b = objects[1].Origin; var c = objects[2].Origin; var d = objects[3].Origin;
-            var normal = (b - a).Cross(c - a);
-            if (normal.Length > 1e-8)
-            {
-                var circle = Circumcircle(a, b, c);
-                Describe(Loc.T("modules.geometry.coreLabels.concyclic"), Math.Abs((d - circle.Origin).Length - circle.Radius) < 1e-8
-                    && Math.Abs((d - circle.Origin).Dot(circle.Normal)) < 1e-8);
-            }
-            else Describe(Loc.T("modules.geometry.coreLabels.collinear"), (b - a).Cross(d - a).Length < 1e-8);
-        }
-        if (descriptions.Count == 0) throw new FormatException("未找到适用于这些对象的关系检验。");
-        return Collection(descriptions);
+        return new() { Kind = GeometryKind.Boolean, Number = answer ? 1 : 0, Display = (answer ? "成立" : "不成立") + " · 数值检验" };
     }
 
     private GeometryValue DescribeRelations(IReadOnlyList<GeometryValue> objects)
@@ -567,7 +514,7 @@ internal sealed partial class GeometryEvaluator
         path.Add(path[0]);
         area *= (max - min) / (3 * sampleCount);
         return new() { Kind = GeometryKind.Region, Number = area, Paths = new[] { path.ToArray() },
-            Expression = double.IsFinite(area) ? ComputerAlgebra.Number(area) : "", Display = Loc.T("modules.geometry.coreLabels.integralAreaApprox") + area.ToString("G8") };
+            Expression = double.IsFinite(area) ? ComputerAlgebra.Number(area) : "", Display = "积分面积 ≈ " + area.ToString("G8") };
     }
     private GeometryValue ArcLength(GeometryValue function, double min, double max)
     {
@@ -598,7 +545,7 @@ internal sealed partial class GeometryEvaluator
             var d = new GeoVector(1, slope).Unit() * length;
             paths.Add(new[] { new GeoVector(px, py) - d, new GeoVector(px, py) + d });
         }
-        return new() { Kind = GeometryKind.Curve, Paths = paths, Display = Loc.T("modules.geometry.coreLabels.slopeField") };
+        return new() { Kind = GeometryKind.Curve, Paths = paths, Display = "方向场" };
     }
     private GeometryValue SolveOde(string[] args)
     {
@@ -613,7 +560,7 @@ internal sealed partial class GeometryEvaluator
             if (!double.IsFinite(y) || Math.Abs(y) > 1e6) break;
             points.Add(new(x, y));
         }
-        return new() { Kind = GeometryKind.Curve, Paths = new[] { points.ToArray() }, Display = Loc.T("modules.geometry.coreLabels.odeRK4") };
+        return new() { Kind = GeometryKind.Curve, Paths = new[] { points.ToArray() }, Display = "常微分方程数值解 · RK4" };
     }
     private GeometryValue Sequence(string[] args)
     {
@@ -650,7 +597,7 @@ internal sealed partial class GeometryEvaluator
             var vertex = (first + foot) / 2; var axis = (first - foot).Unit(); double p = (first - foot).Length / 2;
             var paths = SampleCurve(t => vertex + axis * (t * t / (4 * p)) + new GeoVector(-axis.Y, axis.X) * t, -15, 15);
             return new() { Kind = GeometryKind.Conic, Origin = vertex, Direction = axis, Normal = new(-axis.Y, axis.X),
-                Radius = p, Points = new[] { first }, Paths = paths, Expression = command, Display = Loc.T("modules.geometry.coreLabels.parabola") };
+                Radius = p, Points = new[] { first }, Paths = paths, Expression = command, Display = "抛物线" };
         }
         var second = Point(Evaluate(args[1])); var third = Evaluate(args[2]);
         double a = third.Kind == GeometryKind.Scalar ? third.Number : command == "hyperbola"
@@ -673,7 +620,7 @@ internal sealed partial class GeometryEvaluator
             Points = new[] { first, second },
             Paths = contours,
             Expression = command,
-            Display = command == "ellipse" ? Loc.T("modules.geometry.coreLabels.ellipse") : Loc.T("modules.geometry.coreLabels.hyperbola")
+            Display = command == "ellipse" ? "椭圆" : "双曲线"
         };
     }
     private static GeometryValue ConicProperty(GeometryValue value, string command)
