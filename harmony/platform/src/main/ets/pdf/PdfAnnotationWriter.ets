@@ -15,6 +15,8 @@ export interface AnnotatedPdfResult {
   Ok: boolean;
   Annotations: number;
   Limited: boolean;
+  MarginLimited?: boolean;
+  AnnotationKeys?: Map<number, string[]>;
 }
 
 /** 世界坐标墨迹 → PDF 用户空间点的换算上下文（页面 contain-fit 放置）。 */
@@ -50,7 +52,11 @@ export async function writeAnnotatedPdf(
   targetPath: string,
   pages: Map<number, InkStroke[]>,
   geometries: PdfPageGeometry[],
-  placements: Map<number, PagePlacement>
+  placements: Map<number, PagePlacement>,
+  pageOrder: number[] | null = null,
+  password: string = '',
+  rotations: number[] = [],
+  editablePrefix: string = ''
 ): Promise<AnnotatedPdfResult> {
   if (!canIUse('SystemCapability.OfficeService.PDFService.Core')) {
     logWarn('PDF Kit unavailable (mainland-only capability); sidecar-only mode');
@@ -60,72 +66,113 @@ export async function writeAnnotatedPdf(
   try {
     // 官方过渡模式：源 → 临时副本 → 加载临时 → 保存到目标。
     temporary = targetPath + '.tmp-src.pdf';
-    const source = fileIo.openSync(sourcePath, fileIo.OpenMode.READ_ONLY);
-    const stat = fileIo.statSync(source.fd);
-    const buffer = new ArrayBuffer(stat.size);
-    fileIo.readSync(source.fd, buffer);
-    fileIo.closeSync(source);
-    const sink = fileIo.openSync(temporary, fileIo.OpenMode.READ_WRITE | fileIo.OpenMode.CREATE | fileIo.OpenMode.TRUNC);
-    fileIo.writeSync(sink.fd, buffer);
-    fileIo.closeSync(sink);
+    await fileIo.copyFile(sourcePath, temporary);
 
     const doc = new pdfService.PdfDocument();
-    if (doc.loadDocument(temporary) !== pdfService.ParseResult.PARSE_SUCCESS) {
+    try {
+      if (doc.loadDocument(temporary, password) !== pdfService.ParseResult.PARSE_SUCCESS) {
+        return { Ok: false, Annotations: 0, Limited: false };
+      }
+      let annotations = 0;
+      let limited = false;
+      let marginLimited = false;
+      const annotationKeys = new Map<number, string[]>();
+      const pageCount = doc.getPageCount();
+      pages.forEach((strokes: InkStroke[], pageIndex: number): void => {
+        if (pageIndex < 0 || pageIndex >= pageCount || strokes.length === 0) {
+          return;
+        }
+        const geometry = geometries[pageIndex];
+        const placement = placements.get(pageIndex);
+        if (geometry === undefined || placement === undefined) {
+          limited = true;
+          return;
+        }
+        const page = doc.getPage(pageIndex);
+        const keys: string[] = [];
+        annotationKeys.set(pageIndex, keys);
+        try {
+          const bounds = new pdfService.PdfRect();
+          bounds.left = geometry.Left;
+          bounds.right = geometry.Right;
+          bounds.top = geometry.Top;
+          bounds.bottom = geometry.Bottom;
+          for (let s = 0; s < strokes.length; s++) {
+            const stroke = strokes[s];
+            if (stroke.Count === 0) {
+              continue;
+            }
+            const info = new pdfService.InkAnnotationInfo();
+            const inkPoints: pdfService.PdfPoint[] = [];
+            for (let j = 0; j < stroke.Count; j++) {
+              const world = stroke.Points[j];
+              // 世界 → 页 DIP → PDF 用户空间（几何含旋转）。
+              const dip: LayoutPoint = {
+                X: (world.X - placement.OffsetX) / placement.Scale,
+                Y: (world.Y - placement.OffsetY) / placement.Scale
+              };
+              const pdf = geometry.ToPdf(dip);
+              const padding = Math.max(world.Width, stroke.Attributes.BaseWidth) * 72 / 96 / placement.Scale / 2 + 3;
+              bounds.left = Math.min(bounds.left, pdf.X - padding);
+              bounds.right = Math.max(bounds.right, pdf.X + padding);
+              bounds.top = Math.max(bounds.top, pdf.Y + padding);
+              bounds.bottom = Math.min(bounds.bottom, pdf.Y - padding);
+              const mapped = new pdfService.PdfPoint();
+              mapped.x = pdf.X;
+              mapped.y = pdf.Y;
+              inkPoints.push(mapped);
+            }
+            info.inkPoints = inkPoints;
+            // lineColor：ARGB 数值；透明度按荧光笔 alpha 映射 opacity。
+            info.lineColor = stroke.Attributes.Color.packedArgb();
+            info.opacity = stroke.Attributes.IsHighlighter
+              ? Math.min(1, Math.max(0.08, stroke.Attributes.HighlighterAlpha / 255))
+              : 1;
+            const border = new pdfService.PdfBorder();
+            border.borderWidth = stroke.Attributes.BaseWidth * 72 / 96 / placement.Scale;
+            border.borderColor = stroke.Attributes.Color.packedArgb();
+            info.border = border;
+            const key = editablePrefix + '-' + pageIndex + '-' + s;
+            info.content = editablePrefix.length > 0 ? 'Ink Canvas ink ' + key : 'Ink Canvas 批注';
+            page.addAnnotation(info);
+            keys.push(key);
+            annotations += 1;
+          }
+          if (bounds.left < geometry.Left || bounds.right > geometry.Right || bounds.top > geometry.Top ||
+            bounds.bottom < geometry.Bottom) {
+            const media = page.getBox(pdfService.BoxType.BOX_MEDIA);
+            if (Math.abs(media.left - geometry.Left) > 0.1 || Math.abs(media.right - geometry.Right) > 0.1 ||
+              Math.abs(media.top - geometry.Top) > 0.1 || Math.abs(media.bottom - geometry.Bottom) > 0.1) {
+              marginLimited = true;
+            } else {
+              media.left = Math.min(media.left, bounds.left);
+              media.right = Math.max(media.right, bounds.right);
+              media.top = Math.max(media.top, bounds.top);
+              media.bottom = Math.min(media.bottom, bounds.bottom);
+              page.setBox(pdfService.BoxType.BOX_MEDIA, media);
+              page.setBox(pdfService.BoxType.BOX_CROP, bounds);
+            }
+          }
+        } finally {
+          page.release();
+        }
+      });
+      for (let index = 0; index < Math.min(pageCount, rotations.length); index++) {
+        if (!rotations[index]) continue;
+        const page = doc.getPage(index);
+        try {
+          page.setRotation(((page.getRotation() + rotations[index]) % 360) as pdfService.RotationAngle);
+        } finally { page.release(); }
+      }
+      if (pageOrder !== null) {
+        applyPageOrder(doc, pageOrder);
+      }
+      const saved = doc.saveDocument(targetPath);
+      return { Ok: saved, Annotations: annotations, Limited: limited, MarginLimited: marginLimited,
+        AnnotationKeys: annotationKeys };
+    } finally {
       doc.releaseDocument();
-      return { Ok: false, Annotations: 0, Limited: false };
     }
-    let annotations = 0;
-    let limited = false;
-    const pageCount = doc.getPageCount();
-    pages.forEach((strokes: InkStroke[], pageIndex: number): void => {
-      if (pageIndex < 0 || pageIndex >= pageCount || strokes.length === 0) {
-        return;
-      }
-      const geometry = geometries[pageIndex];
-      const placement = placements.get(pageIndex);
-      if (geometry === undefined || placement === undefined) {
-        limited = true;
-        return;
-      }
-      const page = doc.getPage(pageIndex);
-      for (let s = 0; s < strokes.length; s++) {
-        const stroke = strokes[s];
-        if (stroke.Count === 0) {
-          continue;
-        }
-        const info = new pdfService.InkAnnotationInfo();
-        const inkPoints: pdfService.PdfPoint[] = [];
-        for (let j = 0; j < stroke.Count; j++) {
-          const world = stroke.Points[j];
-          // 世界 → 页 DIP → PDF 用户空间（几何含旋转）。
-          const dip: LayoutPoint = {
-            X: (world.X - placement.OffsetX) / placement.Scale,
-            Y: (world.Y - placement.OffsetY) / placement.Scale
-          };
-          const pdf = geometry.ToPdf(dip);
-          const mapped = new pdfService.PdfPoint();
-          mapped.x = pdf.X;
-          mapped.y = pdf.Y;
-          inkPoints.push(mapped);
-        }
-        info.inkPoints = inkPoints;
-        // lineColor：ARGB 数值；透明度按荧光笔 alpha 映射 opacity。
-        info.lineColor = stroke.Attributes.Color.packedArgb();
-        info.opacity = stroke.Attributes.IsHighlighter
-          ? Math.min(1, Math.max(0.08, stroke.Attributes.HighlighterAlpha / 255))
-          : 1;
-        const border = new pdfService.PdfBorder();
-        border.borderWidth = stroke.Attributes.BaseWidth * 72 / 96 / placement.Scale;
-        border.borderColor = stroke.Attributes.Color.packedArgb();
-        info.border = border;
-        info.content = 'Ink Canvas 批注';
-        page.addAnnotation(info);
-        annotations += 1;
-      }
-    });
-    const saved = doc.saveDocument(targetPath);
-    doc.releaseDocument();
-    return { Ok: saved, Annotations: annotations, Limited: limited };
   } catch (e) {
     logWarn('annotated pdf write failed: ' + String(e));
     return { Ok: false, Annotations: 0, Limited: true };
@@ -140,38 +187,60 @@ export async function writeAnnotatedPdf(
   }
 }
 
+function applyPageOrder(doc: pdfService.PdfDocument, order: number[]): void {
+  const count = doc.getPageCount();
+  const requested = new Set<number>(order);
+  if (order.length === 0 || requested.size !== order.length ||
+    order.some((index: number) => !Number.isInteger(index) || index < 0 || index >= count)) {
+    throw new Error('无效的 PDF 页顺序');
+  }
+  const current: number[] = [];
+  for (let index = 0; index < count; index++) current.push(index);
+  for (let index = 0; index < order.length; index++) {
+    const from = current.indexOf(order[index]);
+    if (from === index) continue;
+    if (!doc.movePage(from, index)) throw new Error('PDF 调整页序失败');
+    current.splice(from, 1);
+    current.splice(index, 0, order[index]);
+  }
+  if (order.length < count) doc.deletePage(order.length, count - order.length);
+}
+
 /** 页几何枚举（PDF pt + 旋转；HarmonyOS 无 UserUnit——按 1）。 */
-export function readPdfGeometries(path: string): PdfPageGeometry[] | null {
+export function readPdfGeometries(path: string, password: string = ''): PdfPageGeometry[] | null {
   if (!canIUse('SystemCapability.OfficeService.PDFService.Core')) {
     return null;
   }
   const doc = new pdfService.PdfDocument();
-  if (doc.loadDocument(path) !== pdfService.ParseResult.PARSE_SUCCESS) {
-    doc.releaseDocument();
-    return null;
-  }
-  const geometries: PdfPageGeometry[] = [];
-  const count = doc.getPageCount();
-  for (let i = 0; i < count; i++) {
-    const page = doc.getPage(i);
-    let left = 0;
-    let bottom = 0;
-    let width = page.getWidth();
-    let height = page.getHeight();
-    try {
-      const crop = page.getBox(pdfService.BoxType.BOX_CROP);
-      left = crop.left;
-      bottom = crop.bottom;
-      width = crop.right - crop.left;
-      height = crop.top - crop.bottom;
-    } catch (e) {
-      // 回退整页尺寸。
-      void e;
+  try {
+    if (doc.loadDocument(path, password) !== pdfService.ParseResult.PARSE_SUCCESS) return null;
+    const geometries: PdfPageGeometry[] = [];
+    const count = doc.getPageCount();
+    for (let i = 0; i < count; i++) {
+      const page = doc.getPage(i);
+      try {
+        let left = 0;
+        let bottom = 0;
+        let width = page.getWidth();
+        let height = page.getHeight();
+        try {
+          const crop = page.getBox(pdfService.BoxType.BOX_CROP);
+          if (crop.right > crop.left && crop.top > crop.bottom) {
+            left = crop.left;
+            bottom = crop.bottom;
+            width = crop.right - crop.left;
+            height = crop.top - crop.bottom;
+          }
+        } catch {}
+        geometries.push(new PdfPageGeometry(left, bottom, left + width, bottom + height, page.getRotation(), 1));
+      } finally {
+        page.release();
+      }
     }
-    // RotationAngle 枚举值即度数（0/90/180/270）。
-    const rotation = page.getRotation() as number;
-    geometries.push(new PdfPageGeometry(left, bottom, left + width, bottom + height, rotation, 1));
+    return geometries;
+  } catch {
+    return null;
+  } finally {
+    doc.releaseDocument();
   }
-  doc.releaseDocument();
-  return geometries;
 }

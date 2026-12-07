@@ -14,7 +14,8 @@ export enum TaperKind {
   SmoothPen = 3,
   SoftPen = 4,
   Natural = 5,
-  Calligraphy = 6
+  Calligraphy = 6,
+  InkWash = 7
 }
 
 export class StrokeAttributes {

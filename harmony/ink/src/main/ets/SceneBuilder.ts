@@ -7,12 +7,16 @@ import {
   matrixToArray,
   InkPoint,
   InkColor,
+  PenNib,
   StrokeAttributes,
   buildUnionContours,
+  invertMatrix,
   transformPointByMatrix
 } from '@inkcanvas/core';
 import { InkScene } from './Renderer';
-import type { DrawCommand, HandlePoint, SelectionOverlay } from './Renderer';
+import type { DrawCommand, HandlePoint, LiveInkChunk, LiveInkFrame, SelectionOverlay } from './Renderer';
+
+const LIVE_CHUNK_SEGMENTS = 32;
 
 export interface SceneStrokeInput {
   BaseWidth: number;
@@ -55,32 +59,39 @@ function buildStroke(input: SceneStrokeInput): InkStroke {
 }
 
 function commandFor(stroke: InkStroke, smooth: boolean = false): DrawCommand {
-  const contours = buildUnionContours(smooth ? smoothRenderPoints(stroke.Points) : stroke.Points);
-  const nib = stroke.Attributes.nibTransform();
-  const transformed: number[][] = [];
-  for (let i = 0; i < contours.length; i++) {
-    const contour = contours[i];
-    const out: number[] = [];
-    for (let k = 0; k + 1 < contour.length; k += 2) {
-      const point = transformPointByMatrix(nib, contour[k], contour[k + 1]);
-      out.push(point.X);
-      out.push(point.Y);
-    }
-    transformed.push(out);
-  }
   return {
-    Contours: transformed,
+    Contours: strokeContours(stroke, smooth ? smoothRenderPoints(stroke.Points) : stroke.Points),
     Color: stroke.Attributes.effectiveColor().packedArgb()
   };
 }
 
+function strokeContours(stroke: InkStroke, points: InkPoint[]): number[][] {
+  if (stroke.Attributes.Nib === PenNib.Round) return buildUnionContours(points);
+  const nib = stroke.Attributes.nibTransform();
+  const inverse = invertMatrix(nib);
+  const contours = buildUnionContours(points.map((point: InkPoint) => {
+    const local = transformPointByMatrix(inverse, point.X, point.Y);
+    return new InkPoint(local.X, local.Y, point.Pressure, point.Width);
+  }));
+  for (const contour of contours) {
+    for (let k = 0; k + 1 < contour.length; k += 2) {
+      const point = transformPointByMatrix(nib, contour[k], contour[k + 1]);
+      contour[k] = point.X;
+      contour[k + 1] = point.Y;
+    }
+  }
+  return contours;
+}
+
 // Interpolation belongs to rendering. The controller keeps the sampled points and their original widths.
 export function smoothRenderPoints(points: InkPoint[]): InkPoint[] {
-  if (points.length < 3) {
-    return points;
-  }
-  const result: InkPoint[] = [points[0]];
-  for (let i = 0; i + 1 < points.length; i++) {
+  if (points.length < 3) return points;
+  return smoothRange(points, 0, points.length - 1);
+}
+
+function smoothRange(points: InkPoint[], first: number, end: number): InkPoint[] {
+  const result: InkPoint[] = [points[first]];
+  for (let i = first; i < end; i++) {
     const a = points[i];
     const b = points[i + 1];
     const before = points[Math.max(0, i - 1)];
@@ -111,25 +122,81 @@ export function smoothRenderPoints(points: InkPoint[]): InkPoint[] {
 
 export function sceneCommandForStroke(stroke: InkStroke, smooth: boolean = false,
   preview: Matrix3x2 | null = null): DrawCommand {
-  const attributes = stroke.Attributes;
-  const points: ScenePointInput[] = [];
-  for (const point of stroke.Points) {
-    if (preview === null) {
-      points.push({ X: point.X, Y: point.Y, Width: point.Width });
-    } else {
+  let points = stroke.Points;
+  if (preview !== null) {
+    points = points.map((point: InkPoint) => {
       const position = transformPointByMatrix(preview, point.X, point.Y);
-      points.push({ X: position.X, Y: position.Y, Width: point.Width });
-    }
+      return new InkPoint(position.X, position.Y, point.Pressure, point.Width);
+    });
   }
-  const input: SceneStrokeInput = {
-    BaseWidth: attributes.BaseWidth,
-    ColorPacked: attributes.Color.packedArgb(),
-    IsHighlighter: attributes.IsHighlighter,
-    HighlighterAlpha: attributes.HighlighterAlpha,
-    TaperKind: attributes.TaperKind,
-    Points: points
-  };
-  return commandFor(buildStroke(input), smooth && !stroke.IsRecognizedShape && stroke.ShapeSource === null);
+  if (smooth && !stroke.IsRecognizedShape && stroke.ShapeSource === null) points = smoothRenderPoints(points);
+  return { Contours: strokeContours(stroke, points), Color: stroke.Attributes.effectiveColor().packedArgb() };
+}
+
+export class LiveStrokeCommands {
+  private stroke: InkStroke | null = null;
+  private version: number = -1;
+  private count: number = 0;
+  private points: InkPoint[] | null = null;
+  private brush: string = '';
+  private stable: LiveInkChunk[] = [];
+  private frame: LiveInkFrame | null = null;
+
+  get(stroke: InkStroke | null, smooth: boolean): LiveInkFrame | null {
+    if (stroke === null || stroke.Count === 0) {
+      this.stroke = null;
+      this.points = null;
+      this.stable = [];
+      this.frame = null;
+      return null;
+    }
+    smooth = smooth && !stroke.IsRecognizedShape && stroke.ShapeSource === null;
+    const attributes = stroke.Attributes;
+    const brush = attributes.Nib + '|' + attributes.NibRotation + '|' + attributes.BaseWidth + '|' +
+      stroke.TaperKind + '|' + smooth + '|' + stroke.IsCompleted;
+    const color = attributes.effectiveColor().packedArgb();
+    if (this.stroke !== stroke || this.points !== stroke.Points || this.brush !== brush ||
+      stroke.GeometryVersion - this.version !== stroke.Count - this.count || stroke.Count < this.count) {
+      this.stable = [];
+      this.frame = null;
+    }
+    if (this.frame !== null && this.version === stroke.GeometryVersion && this.frame.Color === color) {
+      return this.frame;
+    }
+    const last = stroke.Count - 1;
+    // Catmull–Rom uses one additional point beyond the end of each segment.
+    const stableEnd = Math.min(stroke.StablePointCount - 1, last - (smooth ? 1 : 0));
+    let start = this.stable.length * LIVE_CHUNK_SEGMENTS;
+    while (start + LIVE_CHUNK_SEGMENTS <= stableEnd) {
+      this.stable.push(this.chunk(stroke, smooth, start, start + LIVE_CHUNK_SEGMENTS));
+      start += LIVE_CHUNK_SEGMENTS;
+    }
+    const chunks = this.stable.slice();
+    if (last === 0 || start < last) chunks.push(this.chunk(stroke, smooth, start, last));
+    this.stroke = stroke;
+    this.points = stroke.Points;
+    this.version = stroke.GeometryVersion;
+    this.count = stroke.Count;
+    this.brush = brush;
+    this.frame = { Chunks: chunks, Color: color };
+    return this.frame;
+  }
+
+  private chunk(stroke: InkStroke, smooth: boolean, first: number, end: number): LiveInkChunk {
+    const points = smooth && stroke.Count >= 3
+      ? smoothRange(stroke.Points, first, end) : stroke.Points.slice(first, end + 1);
+    const contours = strokeContours(stroke, points);
+    const bounds = [Infinity, Infinity, -Infinity, -Infinity];
+    for (const contour of contours) {
+      for (let i = 0; i + 1 < contour.length; i += 2) {
+        bounds[0] = Math.min(bounds[0], contour[i]);
+        bounds[1] = Math.min(bounds[1], contour[i + 1]);
+        bounds[2] = Math.max(bounds[2], contour[i]);
+        bounds[3] = Math.max(bounds[3], contour[i + 1]);
+      }
+    }
+    return { Contours: contours, Bounds: bounds };
+  }
 }
 
 interface CachedStrokeCommand {
@@ -141,6 +208,27 @@ export class CommittedStrokeCommands {
   private entries: Map<InkStroke, CachedStrokeCommand> = new Map<InkStroke, CachedStrokeCommand>();
   private document: InkDocument | null = null;
   private version: number = -1;
+  private layerVersion: number = -1;
+  private orderedLayerCount: number = 0;
+  private orderedSmooth: boolean = false;
+  private ordered: DrawCommand[] | null = null;
+
+  forDocument(document: InkDocument, smooth: boolean, layerVersion: number): DrawCommand[] {
+    this.updateDocument(document);
+    if (this.ordered !== null && this.orderedSmooth === smooth && this.layerVersion === layerVersion &&
+      this.orderedLayerCount === document.InkLayerCount) return this.ordered;
+    let strokes = document.Strokes;
+    if (document.InkLayerCount > 1) {
+      strokes = strokes.slice().sort((a: InkStroke, b: InkStroke) =>
+        a.InkLayerIndex - b.InkLayerIndex || (a.LayerOrder ?? Number.MAX_SAFE_INTEGER) -
+        (b.LayerOrder ?? Number.MAX_SAFE_INTEGER));
+    }
+    this.ordered = strokes.map((stroke: InkStroke) => this.get(stroke, smooth));
+    this.orderedLayerCount = document.InkLayerCount;
+    this.orderedSmooth = smooth;
+    this.layerVersion = layerVersion;
+    return this.ordered;
+  }
 
   updateDocument(document: InkDocument): void {
     if (document !== this.document) {
@@ -156,13 +244,14 @@ export class CommittedStrokeCommands {
         }
       });
     }
+    this.ordered = null;
     this.version = document.Version;
   }
 
   get(stroke: InkStroke, smooth: boolean, preview: Matrix3x2 | null = null): DrawCommand {
     const attr = stroke.Attributes;
     const key = stroke.GeometryVersion + '|' + attr.BaseWidth + '|' + attr.Color.packedArgb() + '|'
-      + attr.IsHighlighter + '|' + attr.HighlighterAlpha + '|' + attr.TaperKind + '|'
+      + attr.IsHighlighter + '|' + attr.HighlighterAlpha + '|' + attr.TaperKind + '|' + attr.Nib + '|' + attr.NibRotation + '|'
       + smooth + '|' + stroke.IsRecognizedShape + '|' + (stroke.ShapeSource !== null) + '|'
       + (preview === null ? '' : matrixToArray(preview).join(','));
     const existing = this.entries.get(stroke);

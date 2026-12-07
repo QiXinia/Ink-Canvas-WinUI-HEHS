@@ -3,6 +3,7 @@ export { themeTokens } from './src/main/ets/ThemeTokens';
 export type { ThemeTokens } from './src/main/ets/ThemeTokens';
 export { FLOATING_BAR_BUTTONS, catalogSummary } from './src/main/ets/FloatingBarCatalog';
 export type { FloatingBarButton, FloatingBarCatalogSummary } from './src/main/ets/FloatingBarCatalog';
+export { WindowsGlyph } from './src/main/ets/WindowsGlyphs';
 export { FloatingBar } from './src/main/ets/FloatingBar';
 export { BoardDock } from './src/main/ets/BoardDock';
 export {
@@ -16,7 +17,7 @@ export {
   HIGHLIGHTER_ALPHA_MAX,
   HIGHLIGHTER_ALPHA_STEP,
   HIGHLIGHTER_ALPHA_DEFAULT,
-  TAPER_LABELS,
+  TAPER_LABEL_KEYS,
   toStoredPenWidth,
   toMenuPenWidth,
   snap,
@@ -55,15 +56,26 @@ export {
   symbolForCodepoint,
   symbolForButton,
   symbolForTool,
+  fluentCodepointForTool,
   fluentCpForSymbol,
   fluentCpForCodepoint,
   fluentCharFor,
   fluentGlyph,
   setIconStyleRegular,
   iconStyleIsRegular,
+  INK_ICON_REGULAR,
   IconGlyph
 } from './src/main/ets/IconGlyph';
 export type { GlyphSymbolEntry, IconGlyphOptions, SymbolFluentEntry, FluentGlyphResult } from './src/main/ets/IconGlyph';
 export { MagicLassoEntry, LASSO_ENTRY_WIDTH, LASSO_ENTRY_HEIGHT } from './src/main/ets/MagicLassoEntry';
 export { AssistantCard, AI_CARD_WIDTH, AI_CARD_CORNER } from './src/main/ets/AssistantCard';
 export { StreamMessage } from './src/main/ets/StreamMessage';
+export { FormulaPlotPanel } from './src/main/ets/FormulaPlotPanel';
+export { DesktopMcpPanel } from './src/main/ets/DesktopMcpPanel';
+export { BoardLibraryPanel } from './src/main/ets/BoardLibraryPanel';
+export { BoardCloudPanel } from './src/main/ets/BoardCloudPanel';
+export { PdfOrganizerPanel } from './src/main/ets/PdfOrganizerPanel';
+export { SettingsNavigation, SettingsPage, settingsPageTitle } from './src/main/ets/SettingsNavigation';
+export { AssistantLibraryPanel } from './src/main/ets/AssistantLibraryPanel';
+export { BoardNavigator } from './src/main/ets/BoardNavigator';
+export type { BoardNavigatorModel } from './src/main/ets/BoardNavigator';

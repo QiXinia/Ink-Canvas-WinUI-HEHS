@@ -90,6 +90,10 @@ export class InkStroke {
   IsRecognizedShape: boolean = false;
   // 基线演进：图层序（null = 未分层，按文档序）与形状来源（可选中形状共享的公式数据）。
   LayerOrder: number | null = null;
+  InkLayerIndex: number = 0;
+  FileId: string | null = null;
+  InkWash: Object | null = null;
+  InkWashSeed: number = 0;
   ShapeSource: ShapeSourceData | null = null;
   private points: InkPoint[] = [];
   private cachedBounds: Rect | null = null;
@@ -303,10 +307,15 @@ export class InkStroke {
     copy.IsRecognizedShape = this.IsRecognizedShape;
     copy.IsCompleted = this.IsCompleted;
     copy.LayerOrder = this.LayerOrder;
+    copy.InkLayerIndex = this.InkLayerIndex;
+    copy.FileId = this.FileId;
+    copy.InkWash = this.InkWash;
+    copy.InkWashSeed = this.InkWashSeed;
     copy.ShapeSource = this.ShapeSource === null ? null : {
       GroupId: this.ShapeSource.GroupId,
       Provider: this.ShapeSource.Provider,
-      Definition: this.ShapeSource.Definition
+      Definition: this.ShapeSource.Definition,
+      FilledContourLengths: this.ShapeSource.FilledContourLengths?.slice()
     };
     copy.restorePoints(this.points);
     if (this.objectFrame !== null) {
@@ -321,6 +330,7 @@ export interface ShapeSourceData {
   GroupId: string;
   Provider: string;
   Definition: string;
+  FilledContourLengths?: number[];
 }
 
 export interface StrokePointInput {

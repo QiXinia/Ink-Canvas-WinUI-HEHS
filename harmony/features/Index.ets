@@ -13,6 +13,8 @@ export {
   BoardBackground,
   BoardPage,
   BoardDocument,
+  backgroundName,
+  boardPaper,
   boardDocumentSummary,
   boardRoundtrip,
   boardSavePageProbe,
@@ -51,3 +53,6 @@ export {
   lotteryDrawUnique,
   lotterySplitGroups
 } from './src/main/ets/tools/LotteryRoll';
+export { plotInk } from './src/main/ets/analytic/PlotInk';
+export { boardNativeText } from './src/main/ets/board/BoardNativeText';
+export type { BoardNativeText } from './src/main/ets/board/BoardNativeText';

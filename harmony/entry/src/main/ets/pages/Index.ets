@@ -4,6 +4,9 @@ import {
   CanvasInkRenderer,
   pointerKind,
   PdfPageSource,
+  PdfOpenResult,
+  coursewareFileName,
+  importCoursewareFile,
   StorageService,
   AutoSaveService,
   captureComponentToPng,
@@ -20,7 +23,9 @@ import {
   writeAnnotatedPdf,
   readPdfGeometries,
   containPlacement,
-  openInWps,
+  openPresentation,
+  previewPresentation,
+  openInOfficeApp,
   openAppGalleryDetail,
   checkForUpdate,
   ownBundleName,
@@ -32,11 +37,17 @@ import {
   isFullLayout,
   InkCastClient,
   StrokePredictor,
+  TouchInkHistory,
+  CanvasAxisInput,
   StylusBinding,
   AiClient,
+  AiConfig,
   readAiConfig,
   captureRegionBase64,
-  describeAiConfig
+  describeAiConfig,
+  readBoardArchive,
+  writeBoardArchive,
+  saveLibraryBoard
 } from '@inkcanvas/platform';
 import type { AssistantStream } from '@inkcanvas/platform';
 import {
@@ -45,6 +56,7 @@ import {
   ShapePicker,
   IconGlyph,
   symbolForTool,
+  fluentCodepointForTool,
   overlayTransition,
   panelTransition,
   animateMotion,
@@ -53,6 +65,7 @@ import {
   panelBackground,
   panelBlurStyle,
   AssistantCard,
+  AssistantLibraryPanel,
   MagicLassoEntry,
   AiCaptureOverlay,
   AiGeneratingOverlay,
@@ -60,21 +73,28 @@ import {
   AiNotesPanel,
   ShapeSnapPanel,
   BoardDock,
+  BoardNavigator,
+  SettingsNavigation,
+  SettingsPage,
+  settingsPageTitle,
   setIconStyleRegular
 } from '@inkcanvas/controls';
 import {
   InkController,
+  PointerKind,
   PointerSample,
   InkTool,
   InkEraserMode,
   buildSceneFromCommands,
   CommittedStrokeCommands,
+  LiveStrokeCommands,
+  PalmTouchMode,
   sceneCommandForStroke,
   Invalidation
 } from '@inkcanvas/ink';
 import type { DrawCommand, SceneSelectionInput, ISelectionElement } from '@inkcanvas/ink';
 import type { PagePlacement } from '@inkcanvas/platform';
-import { InkStroke, InkColor, InkDocument, parseSettings, stringifySettings, createDefaultSettings, matrixToArray, transformPointByMatrix, PenNib, calibrationMultiplier, normalizePenOffset, PEN_OFFSET_LIMIT, toTaperKind, toPenStyle, toEraserRadius, resetToRecommendation, TaperKind, placeToolbar, summarizeInk, recognizeFromText, buildLectureNotes, shapeSnapOptions } from '@inkcanvas/core';
+import { InkStroke, InkColor, InkDocument, parseSettings, stringifySettings, createDefaultSettings, matrixToArray, transformPointByMatrix, PenNib, calibrationMultiplier, normalizePenOffset, PEN_OFFSET_LIMIT, toTaperKind, toPenStyle, toEraserRadius, resetToRecommendation, TaperKind, placeToolbar, summarizeInk, recognizeFromText, buildLectureNotes, shapeSnapOptions, t, setLanguage } from '@inkcanvas/core';
 import {
   AssistantState,
   AssistantMode,
@@ -94,36 +114,118 @@ import {
   strokeHitByLasso,
   placeCard,
   clampPlacement,
-  pasteResult,
   latexToPlain,
-  PasteKind,
   AI_CARD_CONTENT_TYPE
 } from '@inkcanvas/core';
 import type {
   AssistantEvent,
   AssistantSession,
   AssistantRequest,
+  AssistantAttachment,
+  AssistantToolCall,
+  AssistantToolDefinition,
+  AssistantToolResult,
   AssistantViewport,
   InkStrokePayload,
   InkPointPayload,
   SelectionRect,
-  LassoPoint,
-  PasteInput
+  LassoPoint
 } from '@inkcanvas/core';
 import type { ShapeKind, AppSettings, AdvancedTouchInput } from '@inkcanvas/core';
 import type { AiRegion, AiInkSummary, AiRecognizeResult, LectureNotes, LectureNoteCard, ShapeSnapOption } from '@inkcanvas/core';
 import { CoursewareSession, CountdownEngine, LotteryEngine, BoardDocument, BoardBackground, renderMatrix4Values, applyReplaceRules, lotteryDisplayName, lotteryFlicker, lotteryDrawUnique, lotterySplitGroups, appendTransform, transformedBounds, snapshotGeometry, recordTransform, BoardSelectionElement, parseRoster } from '@inkcanvas/features';
-import type { CoursewarePageFile } from '@inkcanvas/features';
+import type { CoursewareBundle } from '@inkcanvas/features';
 import type { BoardAsset, ElementGeometry } from '@inkcanvas/features';
 import { ReplayClock } from '@inkcanvas/core';
-import { picker, fileIo } from '@kit.CoreFileKit';
+import { BoardArchive, identityMatrix, matrixFromArray, Matrix3x2, multiplyMatrix, invertMatrix } from '@inkcanvas/core';
+import { backgroundName, boardPaper, createDefaultPlotDefinition, plotInk, PLOT_WIDTH, PLOT_HEIGHT } from '@inkcanvas/features';
+import { boardNativeText } from '@inkcanvas/features';
+import type { BoardNativeText } from '@inkcanvas/features';
+import { FormulaPlotPanel, DesktopMcpPanel, BoardLibraryPanel, BoardCloudPanel, PdfOrganizerPanel } from '@inkcanvas/controls';
+import { BoardCloud, decodeBoardArchive } from '@inkcanvas/platform';
+import type { CloudBoardEntry } from '@inkcanvas/platform';
+import { DesktopMcp } from '@inkcanvas/platform';
+import { desktopToolbar, DESKTOP_TOOLBAR_TOOL, supportsTabletToolbar } from '../entryability/DesktopToolbar';
+import { FollowPresentation, listFollowWindows } from '../entryability/DesktopWindowFollow';
+import { WebAnnotationPanel } from './WebAnnotationPanel';
+import type { McpTool } from '@inkcanvas/platform';
+import type { BoardNavigatorModel } from '@inkcanvas/controls';
+import { picker, fileIo, fileUri } from '@kit.CoreFileKit';
 import { KeyCode } from '@kit.InputKit';
-import { promptAction, matrix4, componentSnapshot, font, window } from '@kit.ArkUI';
+import { promptAction, matrix4, componentSnapshot, window, screenshot } from '@kit.ArkUI';
+import { registerInkIconFonts } from './InkIconFonts';
+import { OfficeMedia, OfficePage, OfficePageSource, ScanPreview, OFFICE_RENDERER_URL, officeRendererResource } from './OfficePageSource';
+import { PdfInkWriteRecord, pdfInkTransform, restorePdfInk, transformPdfInk } from './PdfEditableInk';
+import { encodePdfInk } from '@inkcanvas/core';
+import { DesktopMcpServer, DESKTOP_MCP_ENDPOINT } from '@inkcanvas/platform';
+import {
+  ConstructionPoint, GeometryConstruction, GEOMETRY_PROVIDER, constructionPlacement, constructionStrokes, newConstruction
+} from './GeometryConstruction';
+import { PdfReadingLayout, PdfStrokePart } from './PdfReadingLayout';
+import { OfficeTextPanel } from './OfficeTextPanel';
+import { OfficeSlidePanel, OfficeSlideThumbnail } from './OfficeSlidePanel';
+import { OfficeTextBlock, readPresentationText, readWordText } from './OfficeTextReader';
+import { UndoStack } from '@inkcanvas/core';
 import { textRecognition } from '@kit.CoreVisionKit';
 import { pasteboard, BusinessError } from '@kit.BasicServicesKit';
 import { common, ConfigurationConstant } from '@kit.AbilityKit';
 import { util } from '@kit.ArkTS';
+import { url as arkUrl } from '@kit.ArkTS';
 import { image } from '@kit.ImageKit';
+import { media } from '@kit.MediaKit';
+import { camera, cameraPicker } from '@kit.CameraKit';
+
+const SETTINGS_WIDE_MIN_WIDTH = 720;
+
+interface SavedCourseware {
+  count: number;
+  bundle: CoursewareBundle;
+}
+
+interface AssistantModelProfile {
+  name: string;
+  endpoint: string;
+  model: string;
+}
+
+interface AssistantArchive {
+  time: number;
+  session: AssistantSession;
+  attachments: AssistantAttachment[];
+}
+
+interface AssistantPreferences {
+  active: number;
+  profiles: AssistantModelProfile[];
+}
+
+interface ToolPreset {
+  name: string;
+  settings: string;
+}
+
+interface AssistantBoardObject {
+  Id: string;
+  FontSize: number;
+  Left: number;
+  Top: number;
+  Width: number;
+  Height: number;
+  Source: string;
+  CreatedAt: number;
+  Latex?: string;
+  Type?: string;
+  Content?: string;
+}
+
+interface PdfReadingImage {
+  index: number;
+  bitmap: image.PixelMap;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
 
 // 应用内 UI 偏好（减少动效开关）。独立于 Settings.json，避免分叉跨端设置格式。
 interface UiPrefs {
@@ -179,48 +281,58 @@ interface AiCardPayload {
   Latex: string;
 }
 
-const CHANGELOG_ENTRIES: ChangelogEntry[] = [
-  {
-    version: '3.4.0',
-    title: 'WPF 1:1 还原轮 + 平台级缺陷修复',
-    items: [
-      '浮动栏四卡布局（笑脸/主栏/手势/PPT 退出牌），按钮顺序与选中态逐一对上游。',
-      '笔/荧光笔独立菜单，图形菜单 24 项所见即所得预览；形状绘制语义 1:1（中心圆/两步长方体/克隆拖拽等）。',
-      '440DIP 设置面板分组还原；计时/抽奖/指南/更新日志/是否窗按上游重建。',
-      '画板三浮条 + 图片/视频元素手势（旋转/翻转/双指，单撤销单元）。',
-      '平台级修复：辅助窗口 Z 序、窗口拖动、非 100% DPI 裁切、亚克力回退。',
-      'HarmonyOS 移植：ArkTS 同构分层，API 26 主基线 + API 24 兼容，逻辑黄金向量互认。'
-    ]
-  },
-  {
-    version: '3.3.0',
-    title: 'WPF 菜单、白板与 PPT 适配补齐',
-    items: [
-      '画笔/荧光笔/图形选择改为独立窗口，避免 Flyout 裁切。',
-      '鼠标模式使用独立鼠标指针图标；菜单选笔后回到标注模式。',
-      'Segoe Fluent Icons 字体随应用打包（HarmonyOS 侧改为 sys.symbol 映射）。'
-    ]
-  },
-  {
-    version: '3.1.0',
-    title: '选区变换、回放与自动更新',
-    items: [
-      '选区拖动/缩放/旋转，整段拖动记为一次撤销；双指手势可只作用于选区。',
-      '墨迹回放：按绘制顺序重放，0.5–4 倍速与进度拖动。',
-      '自动更新与静默时间窗策略；操作指南与更新日志窗口。',
-      '透明覆盖层 GPU 回读优化；因果笔锋修复抬笔闪烁。'
-    ]
-  },
-  {
-    version: '3.0.0',
-    title: 'WinUI 3 迁移',
-    items: [
-      '从 WPF / .NET Framework 4.7.2 迁移到 WinUI 3（Windows App SDK）。',
-      '墨迹引擎以 Win2D 重写；图形识别改为托管几何拟合。',
-      'PPT / WPS 改用 COM 后期绑定；界面按 Fluent 重做，适配触摸与动画。'
-    ]
-  }
-];
+// PPT 内嵌音频播放状态（稳定标识符，仅渲染时翻译）。
+const PPT_AUDIO_LOADING: string = 'loading';
+const PPT_AUDIO_PLAYING: string = 'playing';
+const PPT_AUDIO_PAUSED: string = 'paused';
+const PPT_AUDIO_COMPLETED: string = 'completed';
+const PPT_AUDIO_ERROR: string = 'error';
+
+// 更新日志条目：原文保留在语言目录，构建 UI 时按当前语言取值。
+function changelogEntries(): ChangelogEntry[] {
+  return [
+    {
+      version: '3.4.0',
+      title: t('app.changelog.v340.title'),
+      items: [
+        t('app.changelog.v340.item0'),
+        t('app.changelog.v340.item1'),
+        t('app.changelog.v340.item2'),
+        t('app.changelog.v340.item3'),
+        t('app.changelog.v340.item4'),
+        t('app.changelog.v340.item5')
+      ]
+    },
+    {
+      version: '3.3.0',
+      title: t('app.changelog.v330.title'),
+      items: [
+        t('app.changelog.v330.item0'),
+        t('app.changelog.v330.item1'),
+        t('app.changelog.v330.item2')
+      ]
+    },
+    {
+      version: '3.1.0',
+      title: t('app.changelog.v310.title'),
+      items: [
+        t('app.changelog.v310.item0'),
+        t('app.changelog.v310.item1'),
+        t('app.changelog.v310.item2'),
+        t('app.changelog.v310.item3')
+      ]
+    },
+    {
+      version: '3.0.0',
+      title: t('app.changelog.v300.title'),
+      items: [
+        t('app.changelog.v300.item0'),
+        t('app.changelog.v300.item1'),
+        t('app.changelog.v300.item2')
+      ]
+    }
+  ];
+}
 
 @Entry
 @Component
@@ -242,6 +354,56 @@ struct Index {
   @State coursewarePage: image.PixelMap | null = null;
   @State coursewareIndex: number = 0;
   @State coursewareCount: number = 0;
+  @State coursewareName: string = '';
+  @State coursewareKind: string = '';
+  @State coursewareBusy: boolean = false;
+  @State officeRendererMounted: boolean = false;
+  @State officeNotesOpen: boolean = false;
+  @State officeNotes: string = '';
+  @State pptStages: number = 0;
+  @State pptStage: number = 0;
+  @State pptMedia: OfficeMedia[] = [];
+  @State pptMediaListOpen: boolean = false;
+  @State pptMediaPath: string = '';
+  @State pptMediaName: string = '';
+  @State pptAudioState: string = '';
+  @State presentationFullscreen: boolean = false;
+  @State coursewareZoom: number = 1;
+  @State coursewareImageRect: number[] = [0, 0, 0, 0];
+  private coursewarePanX: number = 0;
+  private coursewarePanY: number = 0;
+  private coursewarePinchScale: number = 1;
+  @State officeTextOpen: boolean = false;
+  @State officeTextTitle: string = '';
+  @State officeTextBlocks: OfficeTextBlock[] = [];
+  @State officeSlidesOpen: boolean = false;
+  @State officeSlidesBusy: boolean = false;
+  @State officeSlideStart: number = 0;
+  @State officeSlideThumbnails: OfficeSlideThumbnail[] = [];
+  private officeSlideGeneration: number = 0;
+  private presentationWindow: window.Window | null = null;
+  private presentationWasMaximized: boolean = false;
+  private presentationWindowChanging: boolean = false;
+  @State pptTransitionOpacity: number = 1;
+  @State pptTransitionX: number = 0;
+  @State pptTransitionY: number = 0;
+  @State wordEditorOpen: boolean = false;
+  @State wordRows: string[] = [];
+  @State wordParagraphCount: number = 0;
+  @State wordOffset: number = 0;
+  @State wordIndex: number = -1;
+  @State wordText: string = '';
+  @State wordDirty: boolean = false;
+  private wordContentEdited: boolean = false;
+  private pptTransitionEpoch: number = 0;
+  private pptMediaRelative: string = '';
+  private pptAudioPlayer: media.AVPlayer | null = null;
+  private pptAudioFile: fileIo.File | null = null;
+  @State coursewarePasswordOpen: boolean = false;
+  @State coursewarePassword: string = '';
+  @State coursewarePasswordError: boolean = false;
+  @State windowFollowOpen: boolean = false;
+  @State windowFollowTargets: window.MainWindowInfo[] = [];
   @State countdownOpen: boolean = false;
   @State countdownDisplay: number = 60;
   @State countdownRing: number = 1;
@@ -270,6 +432,14 @@ struct Index {
   @State replayProgress: number = 0;
   @State guideOpen: boolean = false;
   @State settingsOpen: boolean = false;
+  @State settingsPage: SettingsPage = SettingsPage.General;
+  @State settingsQuery: string = '';
+  @State settingsCategoryOpen: boolean = false;
+  @State settingsFileBusy: boolean = false;
+  @State storedBoardCount: number = 0;
+  @State storedHistoryCount: number = 0;
+  @State storedInkCount: number = 0;
+  private settingsScroller: Scroller = new Scroller();
   @State boardOpen: boolean = false;
   @State boardIndex: number = 0;
   @State boardPageCount: number = 1;
@@ -279,7 +449,6 @@ struct Index {
   @State yesNoMessage: string = '';
   @State updateOpen: boolean = false;
   @State changelogOpen: boolean = false;
-  @State settingsVersion: number = 0;
   @State reduceMotion: boolean = false;
   @State glassEnabled: boolean = true;
   @State glassIntensity: number = 55;
@@ -306,12 +475,25 @@ struct Index {
   private symbolIcons: boolean = true;
   private renderer: CanvasInkRenderer | null = null;
   private readonly committedCommands: CommittedStrokeCommands = new CommittedStrokeCommands();
+  private readonly liveCommands: LiveStrokeCommands = new LiveStrokeCommands();
+  private readonly touchInkHistory: TouchInkHistory = new TouchInkHistory();
+  private readonly axisInput: CanvasAxisInput = new CanvasAxisInput();
   private deferInkRefresh: boolean = false;
+  private inkRefreshPending: boolean = false;
+  private inkEffectsVisible: boolean = false;
   private strokePredictor: StrokePredictor = new StrokePredictor();
   private controller: InkController = new InkController();
   private annotateDocument: InkDocument = new InkDocument();
   private pdfSource: PdfPageSource = new PdfPageSource();
+  private officeSource: OfficePageSource = new OfficePageSource();
   private courseware: CoursewareSession = new CoursewareSession();
+  private coursewareKey: string = '';
+  private coursewareSize: number[] = [0, 0];
+  private pendingPdfPath: string = '';
+  private pendingPdfKey: string = '';
+  private pendingPdfName: string = '';
+  private openedPdfPassword: string = '';
+  private annotateView: Matrix3x2 = identityMatrix();
   // D8：课件源 PDF 沙箱路径（保存批注 PDF 用）。
   private coursewareSourcePath: string = '';
   private storage: StorageService | null = null;
@@ -324,11 +506,99 @@ struct Index {
   private replayClock: ReplayClock | null = null;
   // G6 落点成形动画驱动（16ms 帧步进；动画清空后自停）。
   private dotTimer: number = -1;
-  private settings: AppSettings = createDefaultSettings();
+  @State private settings: AppSettings = createDefaultSettings();
   private autoSave: AutoSaveService | null = null;
   // 手写笔手势订阅句柄（双击/轻捏轮转工具）；页面销毁时成对释放。
   private stylusBinding: StylusBinding | null = null;
   private board: BoardDocument = new BoardDocument();
+  private mainBoard: BoardDocument = this.board;
+  private sideBoard: BoardDocument | null = null;
+  @State sideBoardOpen: boolean = false;
+  @State boardNavigatorOpen: boolean = false;
+  @State toolPresetOpen: boolean = false;
+  @State toolPresetName: string = '';
+  @State toolPresets: ToolPreset[] = [];
+  @State renderHudOpen: boolean = false;
+  @State renderHudText: string = '';
+  @State scanOpen: boolean = false;
+  @State scanBusy: boolean = false;
+  @State scanSource: ScanPreview | null = null;
+  @State scanOutput: ScanPreview | null = null;
+  @State scanCorners: number[] = [];
+  @State scanCorner: number = -1;
+  @State scanFilter: number = 1;
+  @State interactionHints: boolean = false;
+  @State boardEdgeHint: boolean = false;
+  private edgeHintDocument: InkDocument | null = null;
+  private edgeHintX: number = 0;
+  private edgeHintY: number = 0;
+  private edgeHintTimer: number = -1;
+  private lastEdgeHint: number = 0;
+  private renderHudAt: number = 0;
+  private renderHudFrames: number = 0;
+  private renderHudTime: number = 0;
+  @State boardNavigator: BoardNavigatorModel = { bounds: [0, 0, 1, 1], viewport: [], items: [] };
+  private boardNavigatorTimer: number = -1;
+  private boardArchive: BoardArchive | null = null;
+  private boardFileBusy: boolean = false;
+  @State activeInkLayer: number = 0;
+  @State inkLayerCount: number = 1;
+  @State plotOpen: boolean = false;
+  @State plotError: string = '';
+  @State constructionOpen: boolean = false;
+  @State construction: GeometryConstruction = newConstruction();
+  @State constructionError: string = '';
+  private constructionGroup: string = '';
+  @State mcpOpen: boolean = false;
+  @State mcpBusy: boolean = false;
+  private readonly mcpServer: DesktopMcpServer = new DesktopMcpServer();
+  @State mcpServerToken: string = '';
+  @State mcpServerBusy: boolean = false;
+  @State mcpConnected: boolean = false;
+  @State mcpAssistantEnabled: boolean = false;
+  @State mcpNames: string[] = [];
+  @State mcpResult: string = '';
+  @State mcpToolDetail: string = '';
+  @State mcpSelectedKind: string = '';
+  @State mcpTemplateUri: string = '';
+  @State mcpSelection: number = -1;
+  private mcpClient: DesktopMcp | null = null;
+  private mcpTools: McpTool[] = [];
+  @State screenPickBusy: boolean = false;
+  @State libraryOpen: boolean = false;
+  @State libraryBusy: boolean = false;
+  @State libraryFiles: string[] = [];
+  @State librarySnapshots: string[] = [];
+  @State cloudOpen: boolean = false;
+  @State cloudBusy: boolean = false;
+  @State cloudConnected: boolean = false;
+  @State cloudStatus: string = '';
+  @State cloudNames: string[] = [];
+  @State pdfOrganizerOpen: boolean = false;
+  @State pdfReadingMode: number = 0;
+  @State pdfSingleCover: boolean = true;
+  @State pdfWideGutter: boolean = false;
+  @State pdfReadingImages: PdfReadingImage[] = [];
+  private pdfReading: PdfReadingLayout | null = null;
+  private pdfPageSizes: number[][] = [];
+  private pdfView: Matrix3x2 = identityMatrix();
+  private pdfZoom: number = 1;
+  private pdfPinchScale: number = 1;
+  private pdfPanPoints: Map<number, PointerSample> = new Map<number, PointerSample>();
+  private pdfHistory: UndoStack = new UndoStack();
+  private pdfBitmaps: Map<number, image.PixelMap> = new Map<number, image.PixelMap>();
+  private pdfRenderTimer: number = -1;
+  @State pdfExportBusy: boolean = false;
+  @State desktopToolbarOpen: boolean = false;
+  @State webAnnotationOpen: boolean = false;
+  @State desktopToolbarStarting: boolean = false;
+  private pendingFollowTarget: window.MainWindowInfo | null = null;
+  private windowFollowPresentation: FollowPresentation | null = null;
+  private desktopToolbarTimer: number = -1;
+  private cloud: BoardCloud | null = null;
+  private cloudFiles: CloudBoardEntry[] = [];
+  @State boardNativeObjects: BoardNativeText[] = [];
+  @State boardView: number[] = [1, 0, 0, 1, 0, 0];
   private boardGridSettings: RenderingContextSettings = new RenderingContextSettings(true);
   private boardGridContext: CanvasRenderingContext2D = new CanvasRenderingContext2D(this.boardGridSettings);
   // G1 套索擦覆盖层：闭合虚线多边形 + 35α 填充（视图 DIP）。
@@ -371,6 +641,18 @@ struct Index {
   @State lassoArmed: boolean = false;
   @State lassoActive: boolean = false;
   @State assistantOpen: boolean = false;
+  @State assistantAnswerReady: boolean = false;
+  private latestAssistantAnswer: string = '';
+  @State assistantLibraryOpen: boolean = false;
+  @State assistantModelNames: string[] = [];
+  @State assistantModelIndex: number = 0;
+  @State assistantAttachmentNames: string[] = [];
+  @State assistantArchiveNames: string[] = [];
+  @State assistantAttachBusy: boolean = false;
+  @State assistantDemoMode: boolean = true;
+  private assistantProfiles: AssistantModelProfile[] = [];
+  private assistantAttachments: AssistantAttachment[] = [];
+  private assistantArchives: AssistantArchive[] = [];
   @State assistantState: number = AssistantState.Idle;
   @State assistantMode: number = AssistantMode.Auto;
   @State assistantText: string = '';
@@ -389,15 +671,16 @@ struct Index {
   private assistantSession: AssistantSession = createSession(AssistantMode.Auto, '');
   private assistantClient: AiClient | null = null;
   private assistantStream: AssistantStream | null = null;
+  private assistantRun: number = 0;
+  private assistantToolCalls: AssistantToolCall[] = [];
+  private assistantToolResults: AssistantToolResult[] = [];
   private assistantAnchorWorld: SelectionRect | null = null;
   private assistantAnchorView: SelectionRect | null = null;
   private assistantLastHits: InkStroke[] = [];
   private assistantLastMode: number = AssistantMode.Auto;
   private assistantCardDragX: number = 0;
   private assistantCardDragY: number = 0;
-  private assistantSeq: number = 0;
   private assistantTimeoutTimer: number = -1;
-  private lastPastedAiId: string = '';
   private ctrlHeld: boolean = false;
 
   // ---- AI 教学助手（鸿蒙端增强；内容来自端侧确定性演示引擎） ----
@@ -430,6 +713,21 @@ struct Index {
   @State aiSnapOptions: ShapeSnapOption[] = [];
 
   aboutToDisappear(): void {
+    void this.restorePresentationWindow().catch(() => {});
+    this.releaseOfficeSlideThumbnails();
+    this.dismissBoardEdgeHint();
+    this.controller.FlushTouchLift();
+    this.controller.ClearLaser(false);
+    if (this.mode === 'courseware') this.exitCourseware(false);
+    this.cancelCoursewarePassword();
+    if (is2in1() || supportsTabletToolbar()) {
+      desktopToolbar.releaseHost();
+      if (this.desktopToolbarTimer >= 0) clearTimeout(this.desktopToolbarTimer);
+    }
+    this.mcpClient?.disconnect();
+    void this.mcpServer.stop();
+    if (this.boardNavigatorTimer >= 0) clearTimeout(this.boardNavigatorTimer);
+    this.cloud?.close();
     this.stopCountdownTimer();
     this.stopLotteryTimer();
     this.stopReplayTimer();
@@ -439,32 +737,41 @@ struct Index {
   }
 
   aboutToAppear(): void {
-    // 注册 MIT 开源图标字体双风格（microsoft/fluentui-system-icons）：
-    // Filled（InkFluentIcons）/ Regular（InkFluentIconsRegular），设置 appearance.isIconRegularStyle 切换。
-    // 图标码点经 parity/icon-map.json 映射，与 Windows 端共用同一字体同码点，跨 Win10/11 与鸿蒙一致。
-    try {
-      font.registerFont({
-        familyName: 'InkFluentIcons',
-        familySrc: $rawfile('fonts/FluentSystemIcons.ttf')
+    if (is2in1() || supportsTabletToolbar()) {
+      desktopToolbar.bind((action: string) => this.handleDesktopToolbar(action), (visible: boolean) => {
+        if (!visible && this.desktopToolbarStarting) {
+          promptAction.showToast({ message: t('dialogs.toast.toolbarDetachFailed') });
+        }
+        this.desktopToolbarOpen = visible;
+        this.desktopToolbarStarting = false;
+        if (this.desktopToolbarTimer >= 0) clearTimeout(this.desktopToolbarTimer);
+        this.desktopToolbarTimer = -1;
+        const followTarget = this.pendingFollowTarget;
+        this.pendingFollowTarget = null;
+        if (visible && followTarget !== null) void this.chooseFollowWindow(followTarget);
+        else if (followTarget !== null) this.windowFollowPresentation = null;
       });
-      font.registerFont({
-        familyName: 'InkFluentIconsRegular',
-        familySrc: $rawfile('fonts/FluentSystemIcons-Regular.ttf')
-      });
-      setTimeout(() => {
-        this.iconFontReady = true;
-      }, 150);
-    } catch (error) {
-      void error;
     }
+    this.iconFontReady = registerInkIconFonts(this.getUIContext());
     this.storage = new StorageService(getContext(this).filesDir);
+    // 语言必须在其后任何 t() 之前装载：先读 Settings.json，再初始化助手库等文本。
+    const settingsText = this.storage.readText('Settings.json');
+    if (settingsText !== null) {
+      this.settings = parseSettings(settingsText);
+    }
+    setLanguage(this.settings.appearance.language);
+    this.loadAssistantLibrary();
+    this.loadToolPresets();
     this.controller.Document = this.annotateDocument;
     this.controller.Invalidated = () => {
-      if (!this.deferInkRefresh) {
-        this.refreshScene();
-      }
+      this.refreshScene();
+    };
+    this.controller.PointerStrokeCommitted = () => {
+      this.castLastStroke();
+      this.checkBoardEdge();
     };
     this.controller.ToolChanged = () => {
+      if (this.interactionHints) this.showInkToolHint();
       this.refreshScene();
     };
     // G2 元素选区桥：画板模式注入当前页图片/视频为可选元素。
@@ -495,10 +802,6 @@ struct Index {
       this.refreshScene();
     };
     this.controller.CurrentAttributes.BaseWidth = 2.5;
-    const settingsText = this.storage.readText('Settings.json');
-    if (settingsText !== null) {
-      this.settings = parseSettings(settingsText);
-    }
     // 能力探测：系统材质 / Symbol 图标 / 系统减少动效（失败均回退保守值）。
     try {
       this.blurEnabled = supportsSystemMaterial();
@@ -672,6 +975,7 @@ struct Index {
   }
 
   private applySettings(): void {
+    desktopToolbar.inkSettings = this.settings;
     this.dark = this.resolveDark();
     // 图标风格（Fluent Filled/Regular）注入 controls 渲染层。
     setIconStyleRegular(this.settings.appearance.isIconRegularStyle);
@@ -683,12 +987,8 @@ struct Index {
     // inkStyle 持久化为菜单索引（OriginalMenuCatalog.ToTaperKind 映射，含 4 种模拟压感笔锋）。
     this.controller.CurrentAttributes.TaperKind = toTaperKind(this.settings.canvas.inkStyle);
     // 笔/荧光笔独立宽度（highlighterWidth 缺省 = 跟随笔宽），切工具互换 BaseWidth。
-    this.controller.ConfigurePenWidths(
-      this.settings.canvas.inkWidth,
-      typeof this.settings.canvas.highlighterWidth === 'number' ? this.settings.canvas.highlighterWidth : this.settings.canvas.inkWidth
-    );
+    this.applyPenWidths();
     this.applyGestures();
-    this.controller.MultiTouchEnabled = this.settings.gesture.isEnableMultiTouchMode;
     this.controller.GesturesTargetSelection = this.settings.gesture.isEnableTwoFingerRotationOnSelection;
     this.controller.TransformCenterOption = this.settings.gesture.matrixTransformCenterPoint;
     const advanced: AdvancedTouchInput = {
@@ -704,16 +1004,32 @@ struct Index {
     };
     this.controller.Palm.Advanced = advanced;
     this.controller.Palm.NibMode = this.settings.startup.isEnableNibMode;
+    this.controller.Palm.PenHasPriority = this.settings.gesture.PenHasPriority;
+    this.controller.PalmErases = this.settings.gesture.PalmErases;
+    this.controller.PalmMode = this.settings.gesture.PalmTouchMode ?? null;
+    this.controller.ReconnectTouchEnabled = this.settings.gesture.ReconnectTouch === true;
+    this.controller.SpeedEraserEnabled = this.settings.canvas.SpeedEraser === true;
+    this.controller.RepairLiftHook = this.settings.canvas.RepairLiftHook === true;
     this.controller.CurrentAttributes.Nib = this.settings.canvas.penNib;
     // 画布/识别/日志/抽奖接线（C# AppServices.ApplySettings 对应项）。
     this.controller.EraserRadius = this.eraserRadiusForSize(this.settings.canvas.eraserSize);
-    this.controller.RecognizeShapes = this.settings.inkToShape.isInkToShapeEnabled;
+    this.applyRecognitionSettings();
     setLogEnabled(this.settings.advanced.isLogEnabled);
     this.lottery.PeopleCount = this.settings.randSettings.peopleCount;
     this.lotteryNoRepeat = this.settings.randSettings.isNotRepeatName;
     if (this.controller.Tool === InkTool.Eraser) {
       this.applyEraserType();
     }
+  }
+
+  private applyPenWidths(): void {
+    const penWidth = this.widthMenu / 2;
+    const highlighterWidth = this.settings.canvas.highlighterWidth;
+    this.controller.ConfigurePenWidths(penWidth, typeof highlighterWidth === 'number' ? highlighterWidth : penWidth);
+  }
+
+  private applyRecognitionSettings(): void {
+    this.controller.ConfigureShapeRecognition(this.settings.inkToShape);
   }
 
   // C# OriginalMenuCatalog.ToEraserRadius：45 * {0.5, 0.8, 1, 1.25, 1.8}[clamp(size,0,4)]。
@@ -748,20 +1064,21 @@ struct Index {
     }
   }
 
-  // 设置变更统一入口：持久化 + 版本号驱动面板重渲染（settings 为私有对象，非 @State）。
   private touchSettings(): void {
-    this.settingsVersion++;
-    this.persistSettings();
+    if (!this.persistSettings()) {
+      promptAction.showToast({ message: t('dialogs.toast.couldNotSaveSettings'), duration: 2000 });
+    }
   }
 
-  private persistSettings(): void {
-    if (this.storage === null) {
-      return;
-    }
+  private persistSettings(): boolean {
     this.settings.canvas.inkWidth = this.widthMenu / 2;
     this.settings.canvas.inkAlpha = this.alpha;
     this.settings.canvas.inkStyle = this.taperIndex;
-    this.storage.writeTextAtomic('Settings.json', stringifySettings(this.settings));
+    const settingsJson = stringifySettings(this.settings);
+    // Replace the top-level reactive value after nested settings change.
+    this.settings = parseSettings(settingsJson);
+    desktopToolbar.inkSettings = this.settings;
+    return this.storage?.writeTextAtomic('Settings.json', settingsJson) ?? false;
   }
 
   private async takeScreenshot(): Promise<void> {
@@ -783,7 +1100,7 @@ struct Index {
         this.autoSave.saveSnapshot(strokes, 'screenshot');
       }
     }
-    promptAction.showToast({ message: ok ? '截图已保存' : '截图失败', duration: 2000 });
+    promptAction.showToast({ message: ok ? t('dialogs.toast.screenshotSaved') : t('dialogs.toast.screenshotFailed'), duration: 2000 });
   }
 
   build() {
@@ -793,7 +1110,7 @@ struct Index {
         .height('100%')
         .backgroundColor(this.boardOpen ? this.boardBackgroundColor() : (this.transparentAnnotate ? Color.Transparent : (this.dark ? '#FF1B1B1B' : '#FFFAFAFA')))
 
-      if (this.boardOpen && (this.boardBackground === 2 || this.boardBackground === 3)) {
+      if (this.boardOpen && this.hasBoardGrid()) {
         Canvas(this.boardGridContext)
           .width('100%')
           .height('100%')
@@ -808,34 +1125,280 @@ struct Index {
             this.BoardImage(asset)
           }
         }, (asset: BoardAsset) => asset.Id + ':' + this.boardImagesVersion)
+        ForEach(this.boardNativeObjects, (object: BoardNativeText) => {
+          Text(object.Content).fontSize(object.FontSize)
+            .fontColor(object.Color.length > 0 ? object.Color : (this.dark ? Color.White : Color.Black))
+            .position({ x: object.Left, y: object.Top }).width(object.Width).height(object.Height)
+            .align(Alignment.TopStart).clip(true)
+            .transform(this.boardObjectMatrix(object.Left, object.Top, object.Width, object.Height, object.Transform))
+            .hitTestBehavior(HitTestMode.None)
+        }, (object: BoardNativeText) => object.Key + ':' + this.boardImagesVersion)
       }
 
-      if (this.mode === 'courseware' && this.coursewarePage !== null) {
-        Image(this.coursewarePage)
-          .objectFit(ImageFit.Contain)
-          .width('100%')
-          .height('100%')
+      if (this.officeRendererMounted) {
+        Web({ src: OFFICE_RENDERER_URL, controller: this.officeSource.controller })
+          .width('100%').height('100%').opacity(0)
+          .javaScriptAccess(true)
+          .fileAccess(false)
+          .onLoadIntercept(event => event.data.isMainFrame() && event.data.getRequestUrl() !== OFFICE_RENDERER_URL)
+          .onInterceptRequest(event => officeRendererResource(event.request.getRequestUrl()))
+          .hitTestBehavior(HitTestMode.None)
       }
 
       Stack() {
-        InkCanvasSurface({
-          onRendererReady: (renderer: CanvasInkRenderer) => {
-            this.renderer = renderer;
-            if (this.windowWidth > 0 && this.windowHeight > 0) {
-              this.controller.ViewCenter.X = this.windowWidth / 2;
-              this.controller.ViewCenter.Y = this.windowHeight / 2;
+        if (this.mode === 'courseware' && this.coursewareKind === 'pdf' && this.pdfReadingMode > 0) {
+          ForEach(this.pdfReadingImages, (page: PdfReadingImage) => {
+            Image(page.bitmap).objectFit(ImageFit.Fill)
+              .width(page.width).height(page.height).position({ x: page.x, y: page.y })
+              .hitTestBehavior(HitTestMode.None)
+          }, (page: PdfReadingImage) => page.index.toString())
+        } else if (this.mode === 'courseware' && this.coursewarePage !== null) {
+          Image(this.coursewarePage)
+            .objectFit(ImageFit.Fill)
+            .width(this.coursewareImageRect[2]).height(this.coursewareImageRect[3])
+            .position({ x: this.coursewareImageRect[0], y: this.coursewareImageRect[1] })
+            .opacity(this.pptTransitionOpacity).translate({ x: this.pptTransitionX, y: this.pptTransitionY })
+            .hitTestBehavior(HitTestMode.None)
+        }
+        Stack() {
+          InkCanvasSurface({
+            onRendererReady: (renderer: CanvasInkRenderer) => {
+              this.renderer = renderer;
+              if (this.windowWidth > 0 && this.windowHeight > 0) {
+                this.controller.ViewCenter.X = this.windowWidth / 2;
+                this.controller.ViewCenter.Y = this.windowHeight / 2;
+              }
+              this.renderer.resize(this.windowWidth, this.windowHeight);
+              this.refreshScene();
             }
-            this.renderer.resize(this.windowWidth, this.windowHeight);
-            this.refreshScene();
+          })
+        }
+        .width('100%').height('100%')
+        .onTouch((event: TouchEvent) => { this.handleTouch(event); })
+        .onAxisEvent((event: AxisEvent) => {
+          if (this.pdfReading !== null && !this.overlayBlocksInk() && !this.inFloatingBar(event.x, event.y)) {
+            if (event.hasAxis(AxisType.PINCH_AXIS)) this.zoomPdf(event.action === AxisAction.UPDATE ?
+              event.getPinchAxisScaleValue() / this.pdfPinchScale : 1, event.x, event.y);
+            else if (this.ctrlHeld) this.zoomPdf(Math.exp(-event.getVerticalAxisValue() / 420), event.x, event.y);
+            else this.movePdf(-event.getHorizontalAxisValue(), -event.getVerticalAxisValue());
+            this.pdfPinchScale = event.hasAxis(AxisType.PINCH_AXIS) && event.action !== AxisAction.END ?
+              Math.max(0.01, event.getPinchAxisScaleValue()) : 1;
+            return;
+          }
+          if (this.mode !== 'courseware' && !this.overlayBlocksInk() && !this.inFloatingBar(event.x, event.y)) {
+            this.axisInput.apply(event, this.controller);
+          } else if (this.mode === 'courseware' && this.coursewareKind !== 'pdf' &&
+            !this.overlayBlocksInk() && !this.inFloatingBar(event.x, event.y)) {
+            this.handleOfficeAxis(event);
           }
         })
-}
-      .width('100%')
-      .height('100%')
-      .onTouch((event: TouchEvent) => {
-        this.handleTouch(event);
-      })
-      .id('inkCanvas')
+        .id('inkCanvas')
+      }
+      .width('100%').height('100%')
+      .id('coursewareInk')
+
+      if (this.mode === 'courseware' && this.coursewareKind === 'pdf') {
+        Row({ space: 5 }) {
+          Button(this.pdfReadingMode === 0 ? t('app.courseware.pdfMode.single') : this.pdfReadingMode === 1 ? t('app.courseware.pdfMode.singleContinuous') : t('app.courseware.pdfMode.spreadContinuous'))
+            .onClick(() => this.setPdfReadingMode((this.pdfReadingMode + 1) % 3))
+          Button(t('app.courseware.page')).onClick(() => { this.pdfOrganizerOpen = true; })
+          if (this.pdfReadingMode > 0) {
+            Button('−').onClick(() => this.zoomPdf(0.8, this.windowWidth / 2, this.windowHeight / 2))
+            Button('+').onClick(() => this.zoomPdf(1.25, this.windowWidth / 2, this.windowHeight / 2))
+          }
+          if (this.pdfReadingMode === 2) {
+            Button(this.pdfSingleCover ? t('app.courseware.singleCover') : t('app.courseware.spreadCover')).onClick(() => {
+              this.pdfSingleCover = !this.pdfSingleCover;
+              this.setPdfReadingMode(2);
+            })
+            Button(this.pdfWideGutter ? t('app.courseware.wideGutter') : t('app.courseware.narrowGutter')).onClick(() => {
+              this.pdfWideGutter = !this.pdfWideGutter;
+              this.setPdfReadingMode(2);
+            })
+          }
+        }.position({ x: 10, y: 42 }).constraintSize({ maxWidth: '98%' })
+      }
+
+      if (this.mode === 'courseware' && this.isPresentation() && !this.presentationFullscreen) {
+        Scroll() {
+          Row({ space: 6 }) {
+          Button(t('app.courseware.page')).onClick(() => { void this.openOfficeSlides(); })
+          Button(t('app.courseware.text')).onClick(() => { void this.openOfficeText(); })
+          Button(t('app.courseware.zoomOut')).enabled(this.coursewareZoom > 0.5).onClick(() => this.zoomCourseware(0.8))
+          Button(t('app.courseware.zoomIn')).enabled(this.coursewareZoom < 3).onClick(() => this.zoomCourseware(1.25))
+          Button(t('app.courseware.fit')).onClick(() => this.fitCourseware())
+          Button(t('app.courseware.notes')).onClick(() => { this.officeNotesOpen = true; })
+          Button(t('app.courseware.present')).onClick(() => { void this.togglePresentationFullscreen(); })
+          if (is2in1()) {
+            Button(t('app.courseware.syncExternal')).enabled(!this.coursewareBusy).onClick(() => { void this.prepareExternalPresentation(); })
+          }
+          if (this.pptStages > 0) {
+            Button(t('app.courseware.animation', this.pptStage + '/' + this.pptStages)).enabled(this.pptStage < this.pptStages && !this.coursewareBusy)
+              .onClick(() => { void this.advancePresentation(); })
+          }
+          if (this.pptMedia.length > 0) {
+            Button(t('app.courseware.embeddedMedia')).enabled(!this.coursewareBusy).onClick(() => { this.pptMediaListOpen = true; })
+          }
+          }
+        }.scrollable(ScrollDirection.Horizontal).position({ x: 12, y: 42 }).constraintSize({ maxWidth: '96%' })
+      }
+
+      if (this.mode === 'courseware' && this.isWord() && !this.presentationFullscreen) {
+        Scroll() {
+          Row({ space: 6 }) {
+          Button(t('app.courseware.textPreview')).enabled(!this.coursewareBusy).onClick(() => { void this.openOfficeText(); })
+          Button(t('app.courseware.systemPreview')).enabled(!this.coursewareBusy).onClick(() => { void this.openWordOriginal(); })
+          Button(t('app.courseware.zoomOut')).enabled(this.coursewareZoom > 0.5).onClick(() => this.zoomCourseware(0.8))
+          Button(t('app.courseware.zoomIn')).enabled(this.coursewareZoom < 3).onClick(() => this.zoomCourseware(1.25))
+          Button(t('app.courseware.fullScreenReading')).onClick(() => { void this.togglePresentationFullscreen(); })
+          Button(t('app.courseware.editBody')).enabled(!this.coursewareBusy).onClick(() => { void this.loadWordRows(0); })
+          Button(t('app.courseware.saveAsDocx')).enabled(!this.coursewareBusy).onClick(() => { void this.saveWordCopy(); })
+          }
+        }.scrollable(ScrollDirection.Horizontal).position({ x: 12, y: 42 }).constraintSize({ maxWidth: '96%' })
+      }
+
+      if (this.mode === 'courseware' && this.presentationFullscreen) {
+        Stack({ alignContent: Alignment.Bottom }) {
+          Scroll() {
+            Row({ space: 8 }) {
+              Button(t('app.courseware.exitPresentation')).onClick(() => { void this.togglePresentationFullscreen(); })
+              if (this.isPresentation()) {
+                Button(t('app.courseware.page')).onClick(() => { void this.openOfficeSlides(); })
+                Button(t('app.courseware.text')).onClick(() => { void this.openOfficeText(); })
+                Button(t('app.courseware.notesShort')).onClick(() => { this.officeNotesOpen = true; })
+              } else {
+                Button(t('app.courseware.body')).onClick(() => { void this.openOfficeText(); })
+                Button(t('app.courseware.edit')).onClick(() => { void this.loadWordRows(0); })
+              }
+              Button(t('app.courseware.fitPage')).onClick(() => this.fitCourseware())
+              Button('−').enabled(this.coursewareZoom > 0.5).onClick(() => this.zoomCourseware(0.8))
+              Text(Math.round(this.coursewareZoom * 100) + '%').fontSize(12).fontColor(Color.White)
+              Button('+').enabled(this.coursewareZoom < 3).onClick(() => this.zoomCourseware(1.25))
+              Button(t('app.courseware.previousPage')).enabled(this.coursewareIndex > 0)
+                .onClick(() => { void this.showCoursewarePage(this.coursewareIndex - 1); })
+              Text((this.coursewareIndex + 1) + ' / ' + this.coursewareCount).fontSize(12).fontColor(Color.White)
+              Button(this.pptStage < this.pptStages ? t('app.courseware.nextAnimation') : t('app.courseware.nextPage'))
+                .enabled(!this.coursewareBusy &&
+                  (this.pptStage < this.pptStages || this.coursewareIndex + 1 < this.coursewareCount))
+                .onClick(() => { void this.advancePresentation(); })
+              Button(t('app.courseware.assistant')).enabled(!this.coursewareBusy).onClick(() => this.explainCoursewarePage())
+            }.padding(8).margin(12).borderRadius(8).backgroundColor('#E6242833')
+          }.scrollable(ScrollDirection.Horizontal)
+        }.width('100%').height('100%').hitTestBehavior(HitTestMode.Transparent).zIndex(22)
+      }
+
+      if (this.officeNotesOpen || this.pptMediaListOpen || this.pptMediaPath.length > 0) {
+        Stack({ alignContent: Alignment.Center }) {
+          Row() {}.width('100%').height('100%').backgroundColor('#66000000').hitTestBehavior(HitTestMode.Block)
+          Column({ space: 12 }) {
+            Row() {
+              Text(this.officeNotesOpen ? t('app.courseware.notes') : this.pptMediaListOpen ? t('app.courseware.embeddedMedia') : this.pptMediaName)
+                .fontSize(18).maxLines(1).layoutWeight(1)
+              Button(t('dialogs.common.close')).enabled(!this.coursewareBusy).onClick(() => {
+                this.officeNotesOpen = false;
+                this.pptMediaListOpen = false;
+                this.closePresentationMedia();
+              })
+            }.width('100%')
+            if (this.officeNotesOpen) {
+              Scroll() { Text(this.officeNotes || t('app.courseware.noNotes')).width('100%').fontSize(16) }
+                .width('100%').constraintSize({ maxHeight: 420 })
+            } else if (this.pptMediaListOpen) {
+              Scroll() {
+                Column({ space: 6 }) {
+                  ForEach(this.pptMedia, (item: OfficeMedia, index: number) => {
+                    Button(item.audio ? t('app.courseware.audioMedia', item.label) : t('app.courseware.videoMedia', item.label))
+                      .enabled(!this.coursewareBusy).width('100%')
+                      .onClick(() => { void this.playPresentationMedia(index); })
+                  }, (item: OfficeMedia, index: number) => item.label + index)
+                }.width('100%')
+              }.constraintSize({ maxHeight: 360 }).width('100%')
+            } else if (this.pptAudioState.length > 0) {
+              Row({ space: 10 }) {
+                Text(this.pptAudioStateText()).layoutWeight(1)
+                Button(this.pptAudioState === PPT_AUDIO_PLAYING ? t('app.courseware.audioPause') : t('app.courseware.audioPlay'))
+                  .enabled([PPT_AUDIO_PLAYING, PPT_AUDIO_PAUSED, PPT_AUDIO_COMPLETED].includes(this.pptAudioState))
+                  .onClick(() => { void this.togglePresentationAudio(); })
+              }.width('100%')
+            } else {
+              Video({ src: this.pptMediaPath }).width('100%').aspectRatio(16 / 9).autoPlay(true).controls(true)
+                .onError(() => { promptAction.showToast({ message: t('dialogs.toast.embeddedMediaUnplayable') }); })
+            }
+          }.padding(18).width('88%').constraintSize({ maxWidth: 740 }).borderRadius(12)
+            .backgroundColor(panelBackground(this.dark, false))
+        }.width('100%').height('100%').zIndex(25)
+      }
+
+      if (this.officeTextOpen) {
+        OfficeTextPanel({
+          dark: this.dark, title: this.officeTextTitle, blocks: this.officeTextBlocks,
+          onClose: () => { this.officeTextOpen = false; },
+          onInsert: (text: string) => this.insertOfficeText(text)
+        })
+      }
+
+      if (this.officeSlidesOpen) {
+        OfficeSlidePanel({
+          dark: this.dark, current: this.coursewareIndex, count: this.coursewareCount,
+          start: this.officeSlideStart, thumbnails: this.officeSlideThumbnails, busy: this.officeSlidesBusy,
+          onNavigate: (index: number) => {
+            this.officeSlidesOpen = false;
+            this.releaseOfficeSlideThumbnails();
+            void this.showCoursewarePage(index);
+          },
+          onPage: (start: number) => { void this.loadOfficeSlideThumbnails(start); },
+          onClose: () => {
+            this.officeSlidesOpen = false;
+            this.releaseOfficeSlideThumbnails();
+          }
+        })
+      }
+
+      if (this.wordEditorOpen) {
+        Stack({ alignContent: Alignment.Center }) {
+          Row() {}.width('100%').height('100%').backgroundColor('#66000000').hitTestBehavior(HitTestMode.Block)
+          Column({ space: 8 }) {
+            Row() {
+              Text(t('app.office.wordBody')).fontSize(19).layoutWeight(1)
+              Button(t('dialogs.common.close')).enabled(!this.coursewareBusy).onClick(() => { this.wordEditorOpen = false; })
+            }.width('100%')
+            if (this.wordIndex < 0) {
+              List() {
+                ForEach(this.wordRows, (row: string, index: number) => {
+                  ListItem() {
+                    Text(row || t('app.office.emptyParagraph')).maxLines(3).textOverflow({ overflow: TextOverflow.Ellipsis })
+                      .width('100%').padding(9).onClick(() => {
+                        this.wordIndex = this.wordOffset + index;
+                        this.wordText = row;
+                      })
+                  }
+                }, (_: string, index: number) => (this.wordOffset + index).toString())
+              }.width('100%').layoutWeight(1)
+              Row({ space: 8 }) {
+                Button(t('app.office.previousGroup')).enabled(this.wordOffset > 0 && !this.coursewareBusy)
+                  .onClick(() => { void this.loadWordRows(this.wordOffset - 24); })
+                Text(this.wordParagraphCount > 0 ?
+                  (this.wordOffset + 1) + '–' + Math.min(this.wordOffset + 24, this.wordParagraphCount) + ' / ' + this.wordParagraphCount :
+                  t('app.office.noEditableParagraphs')).layoutWeight(1).textAlign(TextAlign.Center)
+                Button(t('app.office.nextGroup')).enabled(this.wordOffset + 24 < this.wordParagraphCount && !this.coursewareBusy)
+                  .onClick(() => { void this.loadWordRows(this.wordOffset + 24); })
+              }.width('100%')
+            } else {
+              TextArea({ text: this.wordText }).layoutWeight(1).width('100%').maxLength(24000)
+                .onChange((value: string) => { this.wordText = value; })
+              Row({ space: 8 }) {
+                Button(t('dialogs.common.cancel')).enabled(!this.coursewareBusy).onClick(() => { this.wordIndex = -1; })
+                if (this.assistantAnswerReady) {
+                  Button(t('app.office.useAssistantBody')).enabled(!this.coursewareBusy)
+                    .onClick(() => { this.wordText = this.latestAssistantAnswer.replace(/[\u0000-\u001f]+/g, ' ').slice(0, 24000); })
+                }
+                Button(t('app.office.applyChanges')).enabled(!this.coursewareBusy).onClick(() => { void this.applyWordParagraph(); })
+              }
+            }
+          }.padding(18).width('92%').height('76%').constraintSize({ maxWidth: 650 }).borderRadius(12)
+            .backgroundColor(panelBackground(this.dark, false))
+        }.width('100%').height('100%').zIndex(25)
+      }
 
       // 常驻覆盖层画布（套索路径 / 落点动画预览；不参与命中测试）。
       Canvas(this.lassoContext)
@@ -846,12 +1409,12 @@ struct Index {
       // G3 选区工具条（ArkTS 差异化紧凑形态；位置走 placeToolbar 候选评分）。
       if (this.selectionToolbarOpen) {
         Row({ space: 6 }) {
-          Text('AI 识题')
+          Text(t('app.ai.recognizeQuestion'))
             .fontSize(12).fontColor('#FF05070C').padding(6)
             .linearGradient({ angle: 135, colors: [['#FF38E1FF', 0.0], ['#FF2E7BFF', 1.0]] })
             .borderRadius(4)
             .onClick(() => { this.selectionToolbarOpen = false; this.openAiCapture(0); })
-          Text(this.controller.CloneMode ? '克隆开' : '克隆')
+          Text(this.controller.CloneMode ? t('app.selection.cloneOn') : t('app.selection.clone'))
             .fontSize(12).fontColor(Color.White).padding(6)
             .backgroundColor(this.controller.CloneMode ? '#FF0067C0' : '#99000000').borderRadius(4)
             .onClick(() => {
@@ -870,21 +1433,21 @@ struct Index {
             .onClick(() => { this.controller.ScaleSelectionWidth(1.25); })
           Text('B-').fontSize(12).fontColor(Color.White).padding(6).backgroundColor('#99000000').borderRadius(4)
             .onClick(() => { this.controller.ScaleSelectionWidth(0.8); })
-          Text('恢复').fontSize(12).fontColor(Color.White).padding(6).backgroundColor('#99000000').borderRadius(4)
+          Text(t('dialogs.common.restore')).fontSize(12).fontColor(Color.White).padding(6).backgroundColor('#99000000').borderRadius(4)
             .onClick(() => { this.controller.RestoreSelectionWidth(); })
-          Text('顶层').fontSize(12).fontColor(Color.White).padding(6)
+          Text(t('app.selection.bringToFront')).fontSize(12).fontColor(Color.White).padding(6)
             .backgroundColor(this.controller.CanArrangeSelection(0) ? '#99000000' : '#4D000000').borderRadius(4)
             .onClick(() => { this.controller.ArrangeSelection(0); })
-          Text('上移').fontSize(12).fontColor(Color.White).padding(6)
+          Text(t('app.selection.moveForward')).fontSize(12).fontColor(Color.White).padding(6)
             .backgroundColor(this.controller.CanArrangeSelection(1) ? '#99000000' : '#4D000000').borderRadius(4)
             .onClick(() => { this.controller.ArrangeSelection(1); })
-          Text('下移').fontSize(12).fontColor(Color.White).padding(6)
+          Text(t('app.selection.moveBackward')).fontSize(12).fontColor(Color.White).padding(6)
             .backgroundColor(this.controller.CanArrangeSelection(2) ? '#99000000' : '#4D000000').borderRadius(4)
             .onClick(() => { this.controller.ArrangeSelection(2); })
-          Text('底层').fontSize(12).fontColor(Color.White).padding(6)
+          Text(t('app.selection.sendToBack')).fontSize(12).fontColor(Color.White).padding(6)
             .backgroundColor(this.controller.CanArrangeSelection(3) ? '#99000000' : '#4D000000').borderRadius(4)
             .onClick(() => { this.controller.ArrangeSelection(3); })
-          Text('删除').fontSize(12).fontColor(Color.White).padding(6).backgroundColor('#FFC0392B').borderRadius(4)
+          Text(t('dialogs.common.delete')).fontSize(12).fontColor(Color.White).padding(6).backgroundColor('#FFC0392B').borderRadius(4)
             .onClick(() => { this.controller.DeleteSelection(); })
           Text('✕').fontSize(12).fontColor(Color.White).padding(6).backgroundColor('#99000000').borderRadius(4)
             .onClick(() => { this.controller.ClearSelection(); })
@@ -912,8 +1475,8 @@ struct Index {
         Stack({ alignContent: Alignment.Center }) {
           Scroll() {
             Column({ space: 12 }) {
-              Text('触摸与笔尖校准').fontSize(18).fontColor(this.dark ? Color.White : Color.Black)
-              Text('用手指在下方区域多次触摸，采集接触宽度后应用乘数。').fontSize(12).fontColor(this.dark ? '#A8FFFFFF' : '#9E000000')
+              Text(t('app.calibration.title')).fontSize(18).fontColor(this.dark ? Color.White : Color.Black)
+              Text(t('app.calibration.instruction')).fontSize(12).fontColor(this.dark ? '#A8FFFFFF' : '#9E000000')
               Stack()
                 .width(240).height(150)
                 .backgroundColor('#220067C0')
@@ -928,16 +1491,16 @@ struct Index {
                     }
                   }
                 })
-              Text('已采集 ' + this.calibrationSamples.length + ' 次').fontSize(13).fontColor(this.dark ? Color.White : Color.Black)
-              this.PenOffsetRow('横向笔尖偏移', this.penOffsetX, (value: number) => {
+              Text(t('app.calibration.collected', this.calibrationSamples.length)).fontSize(13).fontColor(this.dark ? Color.White : Color.Black)
+              this.PenOffsetRow(t('app.calibration.horizontalOffset'), this.penOffsetX, (value: number) => {
                 this.penOffsetX = normalizePenOffset(value);
                 this.persistUiPrefs();
               })
-              this.PenOffsetRow('纵向笔尖偏移', this.penOffsetY, (value: number) => {
+              this.PenOffsetRow(t('app.calibration.verticalOffset'), this.penOffsetY, (value: number) => {
                 this.penOffsetY = normalizePenOffset(value);
                 this.persistUiPrefs();
               })
-              Button('重置笔尖偏移', { type: ButtonType.Normal })
+              Button(t('app.calibration.resetOffset'), { type: ButtonType.Normal })
                 .height(40)
                 .enabled(this.penOffsetX !== 0 || this.penOffsetY !== 0)
                 .onClick(() => {
@@ -946,11 +1509,11 @@ struct Index {
                   this.persistUiPrefs();
                 })
               Row({ space: 10 }) {
-                Text('应用校准').fontSize(14).fontColor(Color.White).padding({ left: 16, right: 16, top: 8, bottom: 8 }).backgroundColor('#FF0067C0').borderRadius(6)
+                Text(t('app.calibration.apply')).fontSize(14).fontColor(Color.White).padding({ left: 16, right: 16, top: 8, bottom: 8 }).backgroundColor('#FF0067C0').borderRadius(6)
                   .onClick(() => { this.applyCalibration(); })
-                Text('重置').fontSize(14).fontColor(Color.White).padding(8).backgroundColor('#FF888888').borderRadius(6)
+                Text(t('dialogs.common.reset')).fontSize(14).fontColor(Color.White).padding(8).backgroundColor('#FF888888').borderRadius(6)
                   .onClick(() => { this.calibrationSamples = []; })
-                Text('关闭').fontSize(14).fontColor(Color.White).padding(8).backgroundColor('#FF666666').borderRadius(6)
+                Text(t('dialogs.common.close')).fontSize(14).fontColor(Color.White).padding(8).backgroundColor('#FF666666').borderRadius(6)
                   .onClick(() => { this.calibrationOpen = false; this.calibrationSamples = []; })
               }
             }
@@ -966,10 +1529,10 @@ struct Index {
         .hitTestBehavior(HitTestMode.Transparent)
       }
 
-      if (this.mode === 'courseware' && this.settings.behavior.isShowBottomPPTNavigationPanel) {
+      if (this.mode === 'courseware' && !this.presentationFullscreen && this.settings.behavior.isShowBottomPPTNavigationPanel) {
         Stack({ alignContent: Alignment.Bottom }) {
           Row({ space: 12 }) {
-            Text('上一页')
+            Text(t('app.courseware.previousPage'))
               .fontSize(14)
               .fontColor(Color.White)
               .padding(8)
@@ -986,15 +1549,19 @@ struct Index {
                 .backgroundColor('#99000000')
                 .borderRadius(6)
             }
-            Text('下一页')
+            Text(t('app.courseware.nextPage'))
               .fontSize(14)
               .fontColor(Color.White)
               .padding(8)
               .backgroundColor('#99000000')
               .borderRadius(6)
               .onClick(() => {
-                this.showCoursewarePage(this.coursewareIndex + 1);
+                void this.advancePresentation();
               })
+            Button(t('app.courseware.assistant'), { type: ButtonType.Normal })
+              .fontSize(14)
+              .backgroundColor('#E6242833')
+              .onClick(() => this.explainCoursewarePage())
           }
           .margin({ bottom: 170 })
         }
@@ -1003,7 +1570,63 @@ struct Index {
         .hitTestBehavior(HitTestMode.Transparent)
       }
 
-      if (this.mode === 'courseware' && this.settings.behavior.isShowSidePPTNavigationPanel) {
+      if (this.mode === 'courseware' && !this.presentationFullscreen && is2in1()) {
+        Text(this.coursewareName)
+          .position({ x: 12, y: this.settings.behavior.isShowBottomPPTNavigationPanel ? 12 : 52 })
+          .constraintSize({ maxWidth: '50%' })
+          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+          .fontSize(12).fontColor(Color.White).padding({ left: 10, right: 10, top: 6, bottom: 6 })
+          .backgroundColor('#99000000').borderRadius(6)
+          .hitTestBehavior(HitTestMode.None)
+      }
+
+      if (this.mode === 'courseware' && !this.presentationFullscreen && !this.settings.behavior.isShowBottomPPTNavigationPanel) {
+        Button(t('app.courseware.assistant'), { type: ButtonType.Normal })
+          .position({ x: 12, y: 12 }).backgroundColor('#E6242833')
+          .onClick(() => this.explainCoursewarePage())
+      }
+
+      if (this.coursewarePasswordOpen) {
+        Stack({ alignContent: Alignment.Center }) {
+          Row() {}.width('100%').height('100%').backgroundColor('#66000000').hitTestBehavior(HitTestMode.Block)
+          Column({ space: 12 }) {
+            Text(t('app.pdf.openEncrypted')).fontSize(20).fontWeight(FontWeight.Medium)
+            TextInput({ placeholder: t('app.pdf.password'), text: this.coursewarePassword })
+              .type(InputType.Password)
+              .onChange((value: string) => { this.coursewarePassword = value; })
+            if (this.coursewarePasswordError) Text(t('app.pdf.passwordIncorrect')).fontColor('#FFD13A3A')
+            Row({ space: 10 }) {
+              Button(t('dialogs.common.cancel')).onClick(() => this.cancelCoursewarePassword())
+              Button(t('dialogs.common.open')).onClick(() => { void this.unlockCoursewarePdf(); })
+            }
+          }
+          .width('90%').constraintSize({ maxWidth: 360 }).padding(20)
+          .backgroundColor(panelBackground(this.dark, false)).borderRadius(12)
+        }.width('100%').height('100%').zIndex(24)
+      }
+
+      if (this.windowFollowOpen) {
+        Stack({ alignContent: Alignment.Center }) {
+          Row() {}.width('100%').height('100%').backgroundColor('#66000000').hitTestBehavior(HitTestMode.Block)
+          Column({ space: 12 }) {
+            Text(this.windowFollowPresentation === null ? t('app.menu.followWindow') : t('app.follow.selectPresentationWindow'))
+              .fontSize(20).fontWeight(FontWeight.Medium)
+            Text(this.windowFollowPresentation === null ? t('app.follow.windowHint') :
+              t('app.follow.presentationHint')).fontSize(13)
+            Scroll() {
+              Column({ space: 6 }) {
+                ForEach(this.windowFollowTargets, (target: window.MainWindowInfo) => {
+                  Button(target.label).width('100%').onClick(() => { void this.chooseFollowWindow(target); })
+                }, (target: window.MainWindowInfo) => target.windowId.toString())
+              }.width('100%')
+            }.constraintSize({ maxHeight: 320 }).width('100%')
+            Button(t('dialogs.common.cancel')).onClick(() => { this.windowFollowOpen = false; this.windowFollowPresentation = null; })
+          }.width('88%').constraintSize({ maxWidth: 420 }).padding(20)
+            .backgroundColor(panelBackground(this.dark, false)).borderRadius(12)
+        }.width('100%').height('100%').zIndex(26)
+      }
+
+      if (this.mode === 'courseware' && !this.presentationFullscreen && this.settings.behavior.isShowSidePPTNavigationPanel) {
         Stack({ alignContent: Alignment.Start }) {
           Column({ space: 8 }) {
             Text('▲')
@@ -1015,7 +1638,7 @@ struct Index {
             }
             Text('▼')
               .fontSize(20).fontColor(Color.White).padding(10).backgroundColor('#99000000').borderRadius(6)
-              .onClick(() => { this.showCoursewarePage(this.coursewareIndex + 1); })
+              .onClick(() => { void this.advancePresentation(); })
           }
           .margin({ left: 12 })
         }
@@ -1126,7 +1749,7 @@ struct Index {
                 .fontWeight(FontWeight.Bold)
                 .fontColor(this.countdownFinished ? '#FFE64545' : (this.countdownFullscreen ? Color.White : (this.dark ? Color.White : Color.Black)))
                 .onClick(() => { this.countdownCompact = false; })
-              Text('点击退出紧凑').fontSize(12).fontColor('#999999')
+              Text(t('app.countdown.exitCompactHint')).fontSize(12).fontColor('#999999')
             } else {
               Stack({ alignContent: Alignment.Center }) {
                 Progress({ value: this.countdownRing * 100, total: 100, type: ProgressType.Ring })
@@ -1141,18 +1764,18 @@ struct Index {
                     .fontWeight(FontWeight.Bold)
                     .fontColor(this.countdownFinished ? '#FFE64545' : (this.countdownFullscreen ? Color.White : (this.dark ? Color.White : Color.Black)))
                   if (this.countdownFinished) {
-                    Text('时间到').fontSize(16).fontColor('#FFE64545')
+                    Text(t('dialogs.countdown.state.finished')).fontSize(16).fontColor('#FFE64545')
                   }
                 }
               }
             }
             if (!this.countdownCompact) {
               Row({ space: 10 }) {
-                Text(this.countdownRunning ? '暂停' : '开始')
+                Text(this.countdownRunning ? t('dialogs.common.pause') : t('dialogs.countdown.action.start'))
                   .fontSize(16).fontColor(Color.White).padding({ left: 16, right: 16, top: 10, bottom: 10 })
                   .backgroundColor('#FF0067C0').borderRadius(8)
                   .onClick(() => { this.toggleCountdownPause(); })
-                Text('重置')
+                Text(t('dialogs.common.reset'))
                   .fontSize(16).fontColor(Color.White).padding({ left: 16, right: 16, top: 10, bottom: 10 })
                   .backgroundColor('#FF666666').borderRadius(8)
                   .onClick(() => {
@@ -1162,19 +1785,19 @@ struct Index {
                     this.countdownRunning = this.countdown.IsRunning && !this.countdown.IsPaused;
                     this.countdownFinished = false;
                   })
-                Text('-1分').fontSize(14).fontColor(this.countdownFullscreen ? Color.White : (this.dark ? Color.White : Color.Black))
+                Text(t('app.countdown.minusOneMinute')).fontSize(14).fontColor(this.countdownFullscreen ? Color.White : (this.dark ? Color.White : Color.Black))
                   .onClick(() => { this.countdown.configure(0, Math.max(0, Math.floor(this.countdown.ConfigSeconds / 60) - 1), this.countdown.ConfigSeconds % 60); this.countdownDisplay = this.countdown.ConfigSeconds; this.countdownFinished = false; })
-                Text('+1分').fontSize(14).fontColor(this.countdownFullscreen ? Color.White : (this.dark ? Color.White : Color.Black))
+                Text(t('app.countdown.plusOneMinute')).fontSize(14).fontColor(this.countdownFullscreen ? Color.White : (this.dark ? Color.White : Color.Black))
                   .onClick(() => { this.countdown.configure(0, Math.floor(this.countdown.ConfigSeconds / 60) + 1, this.countdown.ConfigSeconds % 60); this.countdownDisplay = this.countdown.ConfigSeconds; this.countdownFinished = false; })
               }
               Row({ space: 10 }) {
-                Text('紧凑').fontSize(13).fontColor(Color.White).padding(8).backgroundColor('#FF888888').borderRadius(6)
+                Text(t('app.countdown.compact')).fontSize(13).fontColor(Color.White).padding(8).backgroundColor('#FF888888').borderRadius(6)
                   .onClick(() => { this.countdownCompact = true; })
-                Text(this.countdownFullscreen ? '退出全屏' : '全屏').fontSize(13).fontColor(Color.White).padding(8).backgroundColor('#FF888888').borderRadius(6)
+                Text(this.countdownFullscreen ? t('dialogs.countdown.exitFullScreen') : t('app.countdown.fullScreen')).fontSize(13).fontColor(Color.White).padding(8).backgroundColor('#FF888888').borderRadius(6)
                   .onClick(() => { this.countdownFullscreen = !this.countdownFullscreen; })
-                Text(this.countdownPiPActive ? '退出悬浮' : '悬浮窗').fontSize(13).fontColor(Color.White).padding(8).backgroundColor('#FF0067C0').borderRadius(6)
+                Text(this.countdownPiPActive ? t('app.countdown.exitFloating') : t('app.countdown.floatingWindow')).fontSize(13).fontColor(Color.White).padding(8).backgroundColor('#FF0067C0').borderRadius(6)
                   .onClick(() => { this.startCountdownPiP(); })
-                Text('关闭').fontSize(13).fontColor(Color.White).padding(8).backgroundColor('#FF666666').borderRadius(6)
+                Text(t('dialogs.common.close')).fontSize(13).fontColor(Color.White).padding(8).backgroundColor('#FF666666').borderRadius(6)
                   .onClick(() => { this.countdownOpen = false; this.countdownFullscreen = false; this.stopCountdownTimer(); })
               }
             }
@@ -1194,18 +1817,18 @@ struct Index {
       if (this.lotteryOpen) {
         Stack({ alignContent: Alignment.Center }) {
           Column({ space: 12 }) {
-            Text('抽奖').fontSize(20).fontWeight(FontWeight.Medium).fontColor(this.dark ? Color.White : Color.Black)
+            Text(t('app.lottery.title')).fontSize(20).fontWeight(FontWeight.Medium).fontColor(this.dark ? Color.White : Color.Black)
             if (this.lotteryGroups.length === 0) {
-              TextArea({ text: this.lotteryNames, placeholder: '每行一个名字（留空按人数抽号）' })
+              TextArea({ text: this.lotteryNames, placeholder: t('app.lottery.namesPlaceholder') })
                 .width(280).height(110)
                 .onChange((value: string) => { this.lotteryNames = value; })
               if (this.lotteryReplaceOpen) {
-                TextArea({ text: this.lotteryReplace, placeholder: '替换规则：每行 旧名-->新名（整行精确匹配）' })
+                TextArea({ text: this.lotteryReplace, placeholder: t('app.lottery.replacePlaceholder') })
                   .width(280).height(70)
                   .onChange((value: string) => { this.lotteryReplace = value; })
               }
               Row({ space: 8 }) {
-                Text('人数').fontSize(13).fontColor(this.dark ? Color.White : Color.Black)
+                Text(t('app.lottery.peopleCount')).fontSize(13).fontColor(this.dark ? Color.White : Color.Black)
                 Text('-').fontSize(16).fontColor(Color.White).padding({ left: 10, right: 10, top: 4, bottom: 4 }).backgroundColor('#FF888888').borderRadius(4)
                   .onClick(() => { this.lotteryCount = Math.max(1, this.lotteryCount - 1); })
                 Text(this.lotteryCount.toString()).fontSize(15).fontColor(this.dark ? Color.White : Color.Black)
@@ -1213,17 +1836,17 @@ struct Index {
                   .onClick(() => { this.lotteryCount = Math.min(99, this.lotteryCount + 1); })
               }
               Row({ space: 8 }) {
-                Text(this.lotteryNoRepeat ? '不重复：开' : '不重复：关').fontSize(13).fontColor(this.dark ? Color.White : Color.Black)
+                Text(this.lotteryNoRepeat ? t('app.lottery.noRepeatOn') : t('app.lottery.noRepeatOff')).fontSize(13).fontColor(this.dark ? Color.White : Color.Black)
                   .onClick(() => {
                     this.lotteryNoRepeat = !this.lotteryNoRepeat;
                     this.settings.randSettings.isNotRepeatName = this.lotteryNoRepeat;
                     this.persistSettings();
                   })
-                Text(this.lotterySingle ? '单次：开' : '单次：关').fontSize(13).fontColor(this.dark ? Color.White : Color.Black)
+                Text(this.lotterySingle ? t('app.lottery.singleOn') : t('app.lottery.singleOff')).fontSize(13).fontColor(this.dark ? Color.White : Color.Black)
                   .onClick(() => { this.lotterySingle = !this.lotterySingle; })
-                Text(this.lotteryReplaceOpen ? '收起替换' : '替换名单').fontSize(13).fontColor(this.dark ? Color.White : Color.Black)
+                Text(this.lotteryReplaceOpen ? t('app.lottery.hideReplacements') : t('app.lottery.replacements')).fontSize(13).fontColor(this.dark ? Color.White : Color.Black)
                   .onClick(() => { this.lotteryReplaceOpen = !this.lotteryReplaceOpen; })
-                Text('导入名单').fontSize(13).fontColor(Color.White).padding(6).backgroundColor('#FF0067C0').borderRadius(4)
+                Text(t('dialogs.lottery.importAccessible')).fontSize(13).fontColor(Color.White).padding(6).backgroundColor('#FF0067C0').borderRadius(4)
                   .onClick(() => { this.importRoster(); })
               }
             }
@@ -1240,15 +1863,15 @@ struct Index {
               Text(this.lotteryResult).fontSize(32).fontColor('#FF0067C0')
             }
             Row({ space: 10 }) {
-              Text(this.lotteryRolling ? '抽选中…' : '抽选')
+              Text(this.lotteryRolling ? t('app.lottery.rolling') : t('app.lottery.draw'))
                 .fontSize(16).fontColor(Color.White).padding({ left: 20, right: 20, top: 10, bottom: 10 })
                 .backgroundColor(this.lotteryRolling ? '#FF999999' : '#FF0067C0').borderRadius(8)
                 .onClick(() => { this.rollLottery(); })
               if (this.lotteryGroups.length > 0) {
-                Text('再抽').fontSize(14).fontColor(Color.White).padding(8).backgroundColor('#FF888888').borderRadius(6)
+                Text(t('app.lottery.drawAgain')).fontSize(14).fontColor(Color.White).padding(8).backgroundColor('#FF888888').borderRadius(6)
                   .onClick(() => { this.lotteryGroups = []; this.lotteryResult = ''; })
               }
-              Text('关闭').fontSize(14).fontColor(Color.White).padding(8).backgroundColor('#FF666666').borderRadius(6)
+              Text(t('dialogs.common.close')).fontSize(14).fontColor(Color.White).padding(8).backgroundColor('#FF666666').borderRadius(6)
                 .onClick(() => { this.lotteryOpen = false; this.stopLotteryTimer(); this.lotteryRolling = false; })
             }
           }
@@ -1266,7 +1889,7 @@ struct Index {
       if (this.replayOpen) {
         Stack({ alignContent: Alignment.Bottom }) {
           Row({ space: 10 }) {
-            Text(this.replayPlaying ? '暂停' : '播放')
+            Text(this.replayPlaying ? t('dialogs.common.pause') : t('dialogs.common.play'))
               .fontSize(14).fontColor(Color.White).padding(8)
               .backgroundColor('#FF0067C0').borderRadius(6)
               .onClick(() => { this.toggleReplay(); })
@@ -1278,7 +1901,7 @@ struct Index {
                 .padding(6).borderRadius(4)
                 .onClick(() => { this.replaySpeed = speed; if (this.replayClock !== null) { this.replayClock.Speed = speed; } })
             }, (speed: number) => speed.toString())
-            Text('关闭').fontSize(14).fontColor(Color.White).padding(8)
+            Text(t('dialogs.common.close')).fontSize(14).fontColor(Color.White).padding(8)
               .backgroundColor('#666666').borderRadius(6)
               .onClick(() => { this.closeReplay(); })
           }
@@ -1295,13 +1918,13 @@ struct Index {
       if (this.guideOpen) {
         Stack({ alignContent: Alignment.Center }) {
           Column({ space: 6 }) {
-            Text('操作指南').fontSize(20).fontColor(this.dark ? Color.White : Color.Black)
-            Text('Alt+D 批注 / Alt+E 橡皮 / Alt+S 选择').fontSize(13).fontColor(this.dark ? Color.White : Color.Black)
-            Text('Alt+B 画板 / Alt+V 收纳 / Alt+Q 鼠标').fontSize(13).fontColor(this.dark ? Color.White : Color.Black)
-            Text('Ctrl+Z 撤销 / Ctrl+Y 重做 / Ctrl+E 清空').fontSize(13).fontColor(this.dark ? Color.White : Color.Black)
-            Text('双指：平移/缩放/旋转（手势面板配置）').fontSize(13).fontColor(this.dark ? Color.White : Color.Black)
-            Text('课件：工具 → 课件（PDF），PPT 请先导出 PDF').fontSize(13).fontColor(this.dark ? Color.White : Color.Black)
-            Text('关闭').fontSize(14).fontColor(this.dark ? Color.White : Color.Black)
+            Text(t('settings.about.guide.title')).fontSize(20).fontColor(this.dark ? Color.White : Color.Black)
+            Text(t('app.guide.shortcutAnnotate')).fontSize(13).fontColor(this.dark ? Color.White : Color.Black)
+            Text(t('app.guide.shortcutBoard')).fontSize(13).fontColor(this.dark ? Color.White : Color.Black)
+            Text(t('app.guide.shortcutEdit')).fontSize(13).fontColor(this.dark ? Color.White : Color.Black)
+            Text(t('app.guide.twoFinger')).fontSize(13).fontColor(this.dark ? Color.White : Color.Black)
+            Text(t('app.guide.courseware')).fontSize(13).fontColor(this.dark ? Color.White : Color.Black)
+            Text(t('dialogs.common.close')).fontSize(14).fontColor(this.dark ? Color.White : Color.Black)
               .onClick(() => { this.guideOpen = false; })
           }
           .padding(24)
@@ -1316,39 +1939,14 @@ struct Index {
 
       if (this.settingsOpen) {
         Stack({ alignContent: Alignment.Center }) {
-          Scroll() {
-            Column({ space: 10 }) {
-              Text('设置').fontSize(20).fontColor(this.dark ? Color.White : Color.Black)
-              this.SettingsStartup()
-              this.SettingsCanvas()
-              this.SettingsGesture()
-              this.SettingsInkToShape()
-              this.SettingsAppearance()
-              this.SettingsBehavior()
-              this.SettingsAdvanced()
-              this.SettingsAutomation()
-              this.SettingsRand()
-              this.SettingsAbout()
-              Text('关闭').fontSize(14).fontColor(this.dark ? Color.White : Color.Black)
-                .onClick(() => { this.settingsOpen = false; })
-            }
-            .padding(20)
-            .alignItems(HorizontalAlign.Start)
-          }
-          .width('92%')
-          .constraintSize({ maxWidth: this.fullLayout() ? 440 : 360 })
-          .height('82%')
-          .constraintSize({ maxHeight: 620 })
-          .backgroundColor(panelBackground(this.dark, this.blurEnabled))
-          .backgroundBlurStyle(panelBlurStyle(this.blurEnabled))
-          .borderRadius(12)
-          // settings 为私有对象（非 @State）：读取版本号建立渲染依赖，
-          // touchSettings() 递增后整面板以最新设置值重渲染。
-          .opacity(this.settingsVersion >= 0 ? 1 : 0)
-          .transition(panelTransition(this.isMotionReduced()))
+          Row() {}
+            .width('100%').height('100%')
+            .backgroundColor('#55000000')
+            .hitTestBehavior(HitTestMode.Block)
+          this.SettingsWorkspace()
         }
         .width('100%').height('100%')
-        .hitTestBehavior(HitTestMode.Transparent)
+        .zIndex(10)
       }
 
       if (this.boardOpen) {
@@ -1357,44 +1955,44 @@ struct Index {
           Column({ space: 8 }) {
             // 页面浮条
             Row({ space: 6 }) {
-              Text('画板 ' + (this.boardIndex + 1) + '/' + this.boardPageCount).fontSize(13).fontColor(Color.White)
-              Text('上一页').fontSize(12).fontColor(Color.White).padding(6).backgroundColor('#99000000').borderRadius(4)
+              Text(t('app.board.pageLabel', (this.boardIndex + 1) + '/' + this.boardPageCount)).fontSize(13).fontColor(Color.White)
+              Text(t('app.courseware.previousPage')).fontSize(12).fontColor(Color.White).padding(6).backgroundColor('#99000000').borderRadius(4)
                 .onClick(() => { this.boardNavigate(-1); })
-              Text('下一页').fontSize(12).fontColor(Color.White).padding(6).backgroundColor('#99000000').borderRadius(4)
+              Text(t('app.courseware.nextPage')).fontSize(12).fontColor(Color.White).padding(6).backgroundColor('#99000000').borderRadius(4)
                 .onClick(() => { this.boardNavigate(1); })
-              Text('新增').fontSize(12).fontColor(Color.White).padding(6).backgroundColor('#99000000').borderRadius(4)
+              Text(t('app.board.addPage')).fontSize(12).fontColor(Color.White).padding(6).backgroundColor('#99000000').borderRadius(4)
                 .onClick(() => { this.board.addPage(); this.syncBoard(); })
-              Text('删除').fontSize(12).fontColor(Color.White).padding(6).backgroundColor('#99000000').borderRadius(4)
+              Text(t('dialogs.common.delete')).fontSize(12).fontColor(Color.White).padding(6).backgroundColor('#99000000').borderRadius(4)
                 .onClick(() => { this.board.removePage(this.boardIndex); this.syncBoard(); })
-              Text('清页').fontSize(12).fontColor(Color.White).padding(6).backgroundColor('#99000000').borderRadius(4)
+              Text(t('app.board.clearPage')).fontSize(12).fontColor(Color.White).padding(6).backgroundColor('#99000000').borderRadius(4)
                 .onClick(() => { this.clearBoardPage(); })
-              Text('衍至新页').fontSize(12).fontColor(Color.White).padding(6).backgroundColor('#99000000').borderRadius(4)
+              Text(t('app.board.cloneToNewPage')).fontSize(12).fontColor(Color.White).padding(6).backgroundColor('#99000000').borderRadius(4)
                 .onClick(() => { this.cloneSelectionToNewPage(); })
             }
             .padding(8).backgroundColor('#CC1A1A1A').borderRadius(8)
             // 背景浮条
             Row({ space: 6 }) {
-              Text('黑').fontSize(12).fontColor(Color.White).padding(6).backgroundColor('#99000000').borderRadius(4)
-                .onClick(() => { this.board.Background = BoardBackground.Black; this.boardBackground = 0; })
-              Text('白').fontSize(12).fontColor(Color.White).padding(6).backgroundColor('#99000000').borderRadius(4)
-                .onClick(() => { this.board.Background = BoardBackground.White; this.boardBackground = 1; })
-              Text('网格').fontSize(12).fontColor(Color.White).padding(6).backgroundColor('#99000000').borderRadius(4)
-                .onClick(() => { this.board.Background = BoardBackground.Grid; this.boardBackground = 2; this.drawBoardGrid(); })
-              Text('横线').fontSize(12).fontColor(Color.White).padding(6).backgroundColor('#99000000').borderRadius(4)
-                .onClick(() => { this.board.Background = BoardBackground.Lined; this.boardBackground = 3; this.drawBoardGrid(); })
+              Text(t('app.board.paperBlack')).fontSize(12).fontColor(Color.White).padding(6).backgroundColor('#99000000').borderRadius(4)
+                .onClick(() => { this.setBoardPaper(BoardBackground.Black); })
+              Text(t('app.board.paperWhite')).fontSize(12).fontColor(Color.White).padding(6).backgroundColor('#99000000').borderRadius(4)
+                .onClick(() => { this.setBoardPaper(BoardBackground.White); })
+              Text(t('app.board.paperGrid')).fontSize(12).fontColor(Color.White).padding(6).backgroundColor('#99000000').borderRadius(4)
+                .onClick(() => { this.setBoardPaper(BoardBackground.Grid); })
+              Text(t('app.board.paperLined')).fontSize(12).fontColor(Color.White).padding(6).backgroundColor('#99000000').borderRadius(4)
+                .onClick(() => { this.setBoardPaper(BoardBackground.Lined); })
             }
             .padding(8).backgroundColor('#CC1A1A1A').borderRadius(8)
             // 文件浮条
             Row({ space: 6 }) {
-              Text('插图').fontSize(12).fontColor(Color.White).padding(6).backgroundColor('#99000000').borderRadius(4)
+              Text(t('app.board.insertImage')).fontSize(12).fontColor(Color.White).padding(6).backgroundColor('#99000000').borderRadius(4)
                 .onClick(() => { this.insertBoardImage(); })
-              Text('视频').fontSize(12).fontColor(Color.White).padding(6).backgroundColor('#99000000').borderRadius(4)
+              Text(t('app.board.insertVideo')).fontSize(12).fontColor(Color.White).padding(6).backgroundColor('#99000000').borderRadius(4)
                 .onClick(() => { this.insertBoardVideo(); })
-              Text('保存').fontSize(12).fontColor(Color.White).padding(6).backgroundColor('#99000000').borderRadius(4)
+              Text(t('dialogs.common.save')).fontSize(12).fontColor(Color.White).padding(6).backgroundColor('#99000000').borderRadius(4)
                 .onClick(() => { this.saveBoard(); })
-              Text('打开').fontSize(12).fontColor(Color.White).padding(6).backgroundColor('#99000000').borderRadius(4)
+              Text(t('dialogs.common.open')).fontSize(12).fontColor(Color.White).padding(6).backgroundColor('#99000000').borderRadius(4)
                 .onClick(() => { this.loadBoard(); })
-              Text('退出画板').fontSize(12).fontColor(Color.White).padding(6).backgroundColor('#99000000').borderRadius(4)
+              Text(t('app.board.exit')).fontSize(12).fontColor(Color.White).padding(6).backgroundColor('#99000000').borderRadius(4)
                 .onClick(() => { this.exitBoard(); })
             }
             .padding(8).backgroundColor('#CC1A1A1A').borderRadius(8)
@@ -1413,10 +2011,10 @@ struct Index {
           Column({ space: 12 }) {
             Text(this.yesNoMessage).fontSize(16).fontColor(this.dark ? Color.White : Color.Black)
             Row({ space: 12 }) {
-              Text('是').fontSize(14).fontColor(Color.White).padding(10)
+              Text(t('dialogs.confirm.yes')).fontSize(14).fontColor(Color.White).padding(10)
                 .backgroundColor('#FF0067C0').borderRadius(6)
                 .onClick(() => { this.yesNoOpen = false; this.handleAction(this.pendingYesNo); })
-              Text('否').fontSize(14).fontColor(Color.White).padding(10)
+              Text(t('dialogs.confirm.no')).fontSize(14).fontColor(Color.White).padding(10)
                 .backgroundColor('#666666').borderRadius(6)
                 .onClick(() => { this.yesNoOpen = false; this.pendingYesNo = ''; })
             }
@@ -1434,18 +2032,18 @@ struct Index {
       if (this.updateOpen) {
         Stack({ alignContent: Alignment.Center }) {
           Column({ space: 10 }) {
-            Text('检查更新').fontSize(18).fontColor(this.dark ? Color.White : Color.Black)
-            Text('当前版本 3.4.0（HarmonyOS 移植）').fontSize(13).fontColor(this.dark ? Color.White : Color.Black)
-            Text('HarmonyOS 应用经应用市场更新；自更新通道不可用。').fontSize(12).fontColor(this.dark ? '#A8FFFFFF' : '#9E000000')
+            Text(t('settings.common.checkUpdate')).fontSize(18).fontColor(this.dark ? Color.White : Color.Black)
+            Text(t('app.update.currentVersion')).fontSize(13).fontColor(this.dark ? Color.White : Color.Black)
+            Text(t('app.update.marketNotice')).fontSize(12).fontColor(this.dark ? '#A8FFFFFF' : '#9E000000')
             Row({ space: 10 }) {
-              Text('检查更新').fontSize(14).fontColor(Color.White).padding({ left: 16, right: 16, top: 8, bottom: 8 })
+              Text(t('settings.common.checkUpdate')).fontSize(14).fontColor(Color.White).padding({ left: 16, right: 16, top: 8, bottom: 8 })
                 .backgroundColor('#FF0067C0').borderRadius(6)
                 .onClick(() => { this.doCheckUpdate(); })
-              Text('前往应用市场').fontSize(14).fontColor(Color.White).padding({ left: 16, right: 16, top: 8, bottom: 8 })
+              Text(t('app.update.openMarket')).fontSize(14).fontColor(Color.White).padding({ left: 16, right: 16, top: 8, bottom: 8 })
                 .backgroundColor('#FF888888').borderRadius(6)
                 .onClick(() => { this.openMarket(); })
             }
-            Text('关闭').fontSize(14).fontColor(this.dark ? Color.White : Color.Black)
+            Text(t('dialogs.common.close')).fontSize(14).fontColor(this.dark ? Color.White : Color.Black)
               .onClick(() => { this.updateOpen = false; })
           }
           .padding(24)
@@ -1462,10 +2060,10 @@ struct Index {
         Stack({ alignContent: Alignment.Center }) {
           Scroll() {
             Column({ space: 12 }) {
-              Text('更新日志').fontSize(20).fontColor(this.dark ? Color.White : Color.Black)
-              Text('Ink Canvas Artistry · HarmonyOS 移植（摘要自 CHANGELOG.md）')
+              Text(t('settings.about.changelog.title')).fontSize(20).fontColor(this.dark ? Color.White : Color.Black)
+              Text(t('app.changelog.subtitle'))
                 .fontSize(12).fontColor(this.dark ? '#A8FFFFFF' : '#9E000000')
-              ForEach(CHANGELOG_ENTRIES, (entry: ChangelogEntry) => {
+              ForEach(changelogEntries(), (entry: ChangelogEntry) => {
                 Column({ space: 6 }) {
                   Text(entry.version + ' — ' + entry.title)
                     .fontSize(15)
@@ -1481,7 +2079,7 @@ struct Index {
                 .alignItems(HorizontalAlign.Start)
                 .width('100%')
               }, (entry: ChangelogEntry) => entry.version)
-              Text('关闭').fontSize(14).fontColor(this.dark ? Color.White : Color.Black)
+              Text(t('dialogs.common.close')).fontSize(14).fontColor(this.dark ? Color.White : Color.Black)
                 .onClick(() => { this.changelogOpen = false; })
             }
             .padding(20)
@@ -1502,37 +2100,197 @@ struct Index {
 
       if (this.toolsOpen) {
         Stack({ alignContent: Alignment.Bottom }) {
-          Column({ space: 6 }) {
-            this.ToolEntry('课件（PDF）', 'courseware')
-            this.ToolEntry('PPT（WPS）', 'pptWps')
-this.ToolEntry('AI 圈选识题', 'aiCapture')
-            this.ToolEntry('AI 圈选识别公式', 'aiCaptureFormula')
-            this.ToolEntry('AI 课堂纪要', 'aiNotes')
-            this.ToolEntry('智能图形规整', 'aiSnap')
-            if (this.mode === 'courseware') {
-              this.ToolEntry('保存批注 PDF', 'saveAnnotatedPdf')
+          Scroll() {
+            Column({ space: 8 }) {
+              this.ToolSection(t('app.menu.section.courseware'))
+              this.ToolEntry(t('app.menu.openCourseware'), 'courseware')
+              this.ToolEntry(t('app.menu.openInOffice'), 'pptWps')
+              this.ToolEntry(t('app.module.library'), 'boardLibrary')
+              if (this.boardOpen) {
+                this.ToolSection(t('app.menu.section.boardFiles'))
+                this.ToolEntry(t('app.menu.openPage'), 'openBoardPage')
+                this.ToolEntry(t('app.board.openBoard.title'), 'openBoard')
+                this.ToolEntry(t('app.menu.savePage'), 'saveBoardPage')
+                this.ToolEntry(t('app.menu.saveBoard'), 'saveBoard')
+              }
+              if (this.mode === 'courseware' && this.coursewareKind === 'pdf') {
+                this.ToolEntry(t('app.menu.saveAnnotatedPdf'), 'saveAnnotatedPdf')
+                this.ToolEntry(t('app.menu.pdfOrganizer'), 'pdfOrganizer')
+              }
+              this.ToolSection(t('app.menu.section.ai'))
+              this.ToolEntry(t('app.menu.aiCapture'), 'aiCapture')
+              this.ToolEntry(t('app.menu.aiCaptureFormula'), 'aiCaptureFormula')
+              this.ToolEntry(t('app.menu.aiNotes'), 'aiNotes')
+              this.ToolEntry(t('app.menu.aiLibrary'), 'aiLibrary')
+              this.ToolEntry(t('app.menu.aiSnap'), 'aiSnap')
+              this.ToolEntry(t('app.menu.formulaPlot'), 'formulaPlot')
+              this.ToolSection(t('app.menu.section.board'))
+              this.ToolEntry(t('app.menu.laser'), 'laser')
+              if (this.boardOpen) {
+                this.ToolEntry(this.sideBoardOpen ? t('app.menu.backToMainBoard') : t('app.menu.editSideBoard'), 'boardSide')
+                this.ToolEntry(t('app.menu.boardNavigator'), 'boardNavigator')
+                this.ToolEntry(t('app.construction.title'), 'geometryConstruction')
+                this.ToolEntry(t('app.menu.saveUink'), 'saveUink')
+              }
+              this.ToolEntry(t('app.module.cloudSync'), 'boardCloud')
+              this.ToolEntry(t('app.menu.paperScan'), 'paperScan')
+              this.ToolSection(t('app.menu.section.desktop'))
+              if (is2in1()) {
+                this.ToolEntry(t('app.menu.detachDesktopToolbar'), 'detachDesktopToolbar')
+                this.ToolEntry(t('app.menu.desktopScreenCapture'), 'desktopScreenCapture')
+                this.ToolEntry(t('app.menu.followWindow'), 'follow')
+                this.ToolEntry(t('settings.classroom.webAnnotation.title'), 'desktopWebAnnotation')
+                this.ToolEntry(t('app.module.mcp'), 'desktopMcp')
+              } else if (supportsTabletToolbar()) {
+                this.ToolEntry(t('app.menu.detachFloatingToolbar'), 'detachDesktopToolbar')
+              } else {
+                this.ToolHint(t('app.menu.desktopOnly'))
+              }
+              this.ToolSection(t('app.menu.section.tools'))
+              this.ToolEntry(t('app.module.toolProfiles'), 'toolPresets')
+              this.ToolEntry(this.renderHudOpen ? t('app.menu.closeRenderDiagnostics') : t('app.menu.renderDiagnostics'), 'renderHud')
+              this.ToolEntry(t('app.menu.screenshot'), 'screenshot')
+              this.ToolEntry('Desmos', 'desmos')
+              this.ToolEntry(t('app.menu.countdown'), 'countdown')
+              this.ToolEntry(t('app.lottery.title'), 'lottery')
+              this.ToolEntry(t('app.menu.replay'), 'replay')
+              this.ToolSection(t('app.menu.section.app'))
+              this.ToolEntry(t('settings.common.checkUpdate'), 'update')
+              this.ToolEntry(t('settings.about.changelog.title'), 'changelog')
+              this.ToolEntry(t('settings.extensions.settings'), 'settings')
+              this.ToolEntry(t('app.menu.guide'), 'guide')
+              this.ToolEntry(t('app.menu.close'), 'closeTools')
             }
-            this.ToolEntry('截图', 'screenshot')
-            this.ToolEntry('Desmos', 'desmos')
-            this.ToolEntry('检查更新', 'update')
-            this.ToolEntry('计时器', 'countdown')
-            this.ToolEntry('抽奖', 'lottery')
-            this.ToolEntry('回放', 'replay')
-            this.ToolEntry('更新日志', 'changelog')
-            this.ToolEntry('设置', 'settings')
-            this.ToolEntry('指南', 'guide')
-            this.ToolEntry('关闭', 'closeTools')
+            .padding({ left: 10, right: 10, top: 10, bottom: 12 })
           }
-          .padding(12)
+          .width(this.fullLayout() ? 300 : 286)
+          .constraintSize({ maxHeight: Math.max(48, this.windowHeight - this.toolsBottomInset() - 12) })
           .backgroundColor(panelBackground(this.dark, this.blurEnabled))
           .backgroundBlurStyle(panelBlurStyle(this.blurEnabled))
           .borderRadius(8)
-          .margin({ bottom: 170 })
+          .margin({ bottom: this.toolsBottomInset() })
           .transition(overlayTransition(this.isMotionReduced()))
         }
         .width('100%')
         .height('100%')
         .hitTestBehavior(HitTestMode.Transparent)
+      }
+
+      if (this.pdfOrganizerOpen && this.mode === 'courseware') {
+        Stack({ alignContent: Alignment.Center }) {
+          PdfOrganizerPanel({
+            dark: this.dark, desktop: is2in1(), count: this.coursewareCount, busy: this.pdfExportBusy,
+            current: this.coursewareIndex,
+            loadThumbnail: (index: number) => this.loadPdfThumbnail(index),
+            onNavigate: (index: number) => { this.pdfOrganizerOpen = false; void this.showCoursewarePage(index); },
+            onExport: (order: number[], rotations: number[]) => this.saveAnnotatedCoursewarePdf(order, rotations),
+            onClose: () => { this.pdfOrganizerOpen = false; }
+          })
+        }.width('100%').height('100%').backgroundColor('#33000000').zIndex(20).onClick(() => {})
+      }
+
+      if (this.cloudOpen) {
+        Stack({ alignContent: Alignment.Center }) {
+          BoardCloudPanel({
+            dark: this.dark, desktop: is2in1(), connected: this.cloudConnected, busy: this.cloudBusy,
+            files: this.cloudNames, status: this.cloudStatus,
+            onLogin: (url: string, email: string, password: string) => this.loginBoardCloud(url, email, password),
+            onUpload: (name: string) => this.uploadBoardCloud(name),
+            onDownload: (index: number) => this.downloadBoardCloud(index),
+            onClose: () => this.closeBoardCloud()
+          })
+        }.width('100%').height('100%').backgroundColor('#33000000').zIndex(20).onClick(() => {})
+      }
+
+      if (this.libraryOpen) {
+        Stack({ alignContent: Alignment.Center }) {
+          BoardLibraryPanel({
+            dark: this.dark, desktop: is2in1(), busy: this.libraryBusy, files: this.libraryFiles,
+            snapshots: this.librarySnapshots,
+            onClose: () => { this.libraryOpen = false; },
+            onOpen: (name: string) => this.openLibraryBoard(name),
+            onRestore: (name: string) => this.restoreBoardSnapshot(name),
+            onCheckpoint: () => this.checkpointBoard(),
+            onSave: (name: string) => this.addLibraryBoard(name),
+            onImport: () => { this.libraryOpen = false; this.loadBoard(); }
+          })
+        }.width('100%').height('100%').backgroundColor('#33000000').zIndex(20).onClick(() => {})
+      }
+
+      if (is2in1() && this.mcpOpen) {
+        Stack({ alignContent: Alignment.Center }) {
+          Column({ space: 8 }) {
+          DesktopMcpPanel({
+            dark: this.dark, busy: this.mcpBusy, toolNames: this.mcpNames, output: this.mcpResult,
+            connected: this.mcpConnected, assistantEnabled: this.mcpAssistantEnabled,
+            toolDetail: this.mcpToolDetail, selectedKind: this.mcpSelectedKind,
+            selectedIndex: this.mcpSelection, templateUri: this.mcpTemplateUri,
+            onConnect: (url: string, token: string) => this.connectMcp(url, token),
+            onSelect: (index: number) => this.selectMcpTool(index),
+            onInvoke: (json: string) => this.invokeMcp(json),
+            onClose: () => { this.mcpOpen = false; },
+            onDisconnect: () => this.closeMcp(),
+            onAssistantToggle: (enabled: boolean) => { this.mcpAssistantEnabled = enabled; }
+          })
+          Row({ space: 8 }) {
+            Button(this.mcpServerToken ? t('app.mcp.stopServer') : t('app.mcp.startServer'))
+              .enabled(!this.mcpServerBusy).onClick(() => { void this.toggleMcpServer(); })
+            if (this.mcpServerToken) {
+              Button(t('app.mcp.copyConfig')).onClick(() => { void this.copyMcpServerConfig(); })
+            }
+          }.padding(6).borderRadius(12).backgroundColor(panelBackground(this.dark, false))
+          }
+        }.width('100%').height('100%').backgroundColor('#33000000').zIndex(20).onClick(() => {})
+      }
+
+      if (this.plotOpen) {
+        Stack({ alignContent: Alignment.Center }) {
+          FormulaPlotPanel({
+            dark: this.dark, desktop: is2in1(), error: this.plotError,
+            onClose: () => { this.plotOpen = false; },
+            onInsert: (kind: number, formula: string, second: string) => this.insertFormulaPlot(kind, formula, second)
+          })
+        }.width('100%').height('100%').backgroundColor('#33000000').zIndex(20).onClick(() => {})
+      }
+
+      if (this.constructionOpen) {
+        Stack({ alignContent: Alignment.Center }) {
+          Column({ space: 10 }) {
+            Row({ space: 8 }) {
+              Text(t('app.construction.title')).layoutWeight(1).fontSize(18).fontColor(this.dark ? Color.White : Color.Black)
+              Button(t('app.construction.importGgb')).enabled(!this.coursewareBusy).onClick(() => { void this.chooseConstruction(); })
+              Button(t('dialogs.common.close')).onClick(() => { this.constructionOpen = false; })
+            }.width('100%')
+            Scroll() {
+              Column({ space: 8 }) {
+                ForEach(this.construction.points, (point: ConstructionPoint, index: number) => {
+                  Row({ space: 8 }) {
+                    Text(point.label).width(72).fontColor(this.dark ? Color.White : Color.Black)
+                    if (point.inputs.length === 0) {
+                      TextInput({ text: point.x.toString() }).layoutWeight(1).accessibilityText(t('app.construction.xAxisPoint', point.label))
+                        .onChange((value: string) => { this.setConstructionPoint(index, true, value); })
+                      TextInput({ text: point.y.toString() }).layoutWeight(1).accessibilityText(t('app.construction.yAxisPoint', point.label))
+                        .onChange((value: string) => { this.setConstructionPoint(index, false, value); })
+                    } else {
+                      Text(t('app.construction.dependsOn', point.inputs.join('、'))).fontColor(this.dark ? Color.White : Color.Black)
+                    }
+                  }.width('100%')
+                }, (point: ConstructionPoint, index: number) => point.label + ':' + index)
+              }.width('100%')
+            }.constraintSize({ maxHeight: 340 }).width('100%')
+            if (this.constructionError.length > 0) {
+              Text(this.constructionError).fontColor(this.dark ? '#FFFFB4AB' : '#FF9C251F')
+            }
+            Button(this.constructionGroup ? t('app.construction.applyPoints') : t('app.construction.insertBoard')).enabled(!this.coursewareBusy)
+              .onClick(() => { this.applyConstruction(); })
+          }.width('94%').constraintSize({ maxWidth: 560 }).padding(16).borderRadius(14)
+            .backgroundColor(panelBackground(this.dark, false))
+        }.width('100%').height('100%').backgroundColor('#55000000').zIndex(24).onClick(() => {})
+      }
+
+      if (is2in1() && this.webAnnotationOpen) {
+        WebAnnotationPanel({ onClose: () => { this.webAnnotationOpen = false; } })
+          .zIndex(30).hitTestBehavior(HitTestMode.Default)
       }
 
       if (this.selectedId === 'select' && !this.boardOpen) {
@@ -1551,7 +2309,19 @@ this.ToolEntry('AI 圈选识题', 'aiCapture')
           .position({ x: this.lassoEntryX(), y: this.lassoEntryY() })
       }
 
-      if (!this.boardOpen) {
+      if (supportsTabletToolbar() && this.desktopToolbarOpen) {
+        Stack({ alignContent: Alignment.BottomEnd }) {
+          Button(t('app.desktopToolbar.fold'))
+            .height(40)
+            .margin({ right: 16, bottom: 16 })
+            .onClick(() => desktopToolbar.close())
+        }
+        .width('100%')
+        .height('100%')
+        .hitTestBehavior(HitTestMode.Transparent)
+      }
+
+      if (!this.boardOpen && !this.desktopToolbarOpen) {
         Stack({ alignContent: Alignment.Bottom }) {
           FloatingBar({
           dark: this.dark,
@@ -1605,9 +2375,120 @@ this.ToolEntry('AI 圈选识题', 'aiCapture')
       }
 
 
+      if (this.assistantLibraryOpen) {
+        Stack({ alignContent: Alignment.Center }) {
+          AssistantLibraryPanel({
+            dark: this.dark, busy: this.assistantAttachBusy,
+            models: this.assistantModelNames, active: this.assistantModelIndex,
+            attachments: this.assistantAttachmentNames, sessions: this.assistantArchiveNames,
+            onClose: () => { this.assistantLibraryOpen = false; },
+            onSelectModel: (index: number) => this.saveAssistantProfiles(this.assistantProfiles, index),
+            onSaveModel: (name: string, endpoint: string, model: string) => this.addAssistantModel(name, endpoint, model),
+            onDeleteModel: (index: number) => this.removeAssistantModel(index),
+            onAddAttachment: () => { void this.attachAssistantText(); },
+            onRemoveAttachment: (index: number) => this.removeAssistantAttachment(index),
+            onRestore: (index: number) => this.restoreAssistantArchive(index),
+            onDeleteSession: (index: number) => this.deleteAssistantArchive(index)
+          })
+        }.width('100%').height('100%').backgroundColor('#33000000').zIndex(35).onClick(() => {})
+      }
+
+      if (this.toolPresetOpen) {
+        Stack({ alignContent: Alignment.Center }) {
+          Scroll() {
+            Column({ space: 10 }) {
+              Row() {
+                Text(t('app.module.toolProfiles')).fontSize(20).fontColor(this.dark ? Color.White : Color.Black)
+                Blank()
+                Button(t('dialogs.common.close')).onClick(() => { this.toolPresetOpen = false; })
+              }.width('100%')
+              TextInput({ text: this.toolPresetName, placeholder: t('app.toolPreset.namePlaceholder') })
+                .onChange((name: string) => { this.toolPresetName = name; })
+              Button(t('app.toolPreset.saveCurrent')).onClick(() => this.addToolPreset())
+              ForEach(this.toolPresets, (preset: ToolPreset, index: number) => {
+                Row({ space: 8 }) {
+                  Button(preset.name).layoutWeight(1).onClick(() => this.applyToolPreset(preset))
+                  Button(t('dialogs.common.delete')).onClick(() => this.removeToolPreset(index))
+                }.width('100%')
+              }, (preset: ToolPreset) => preset.name)
+            }.padding(18).width('100%')
+          }.width('90%').constraintSize({ maxWidth: 430, maxHeight: '82%' })
+            .backgroundColor(panelBackground(this.dark, false)).borderRadius(14)
+        }.width('100%').height('100%').backgroundColor('#33000000').zIndex(35).onClick(() => {})
+      }
+
+      if (this.renderHudOpen) {
+        Stack({ alignContent: Alignment.TopStart }) {
+          Row({ space: 12 }) {
+            Text(this.renderHudText).fontSize(13).fontColor(this.dark ? Color.White : Color.Black)
+            Button(t('dialogs.common.close')).fontSize(12).onClick(() => { this.renderHudOpen = false; })
+          }.padding(8).margin(10).borderRadius(8).backgroundColor(panelBackground(this.dark, false))
+        }.width('100%').height('100%').hitTestBehavior(HitTestMode.Transparent).zIndex(18)
+      }
+
+      if (this.boardEdgeHint && this.boardOpen && this.edgeHintDocument === this.controller.Document) {
+        Stack({ alignContent: Alignment.TopEnd }) {
+          Column({ space: 6 }) {
+            Text(t('app.board.edgeHint.title')).fontSize(14).fontColor(this.dark ? Color.White : Color.Black)
+            Row({ space: 6 }) {
+              Button(t('app.board.edgeHint.makeSpace')).fontSize(13).onClick(() => this.makeBoardSpace())
+              Button(t('dialogs.shell.resume.ignore')).fontSize(13).onClick(() => this.dismissBoardEdgeHint())
+            }
+          }.padding(10).margin(12).borderRadius(8).backgroundColor(panelBackground(this.dark, false))
+        }.width('100%').height('100%').hitTestBehavior(HitTestMode.Transparent).zIndex(19)
+      }
+
+      if (this.scanOpen) {
+        Stack({ alignContent: Alignment.Center }) {
+          Column({ space: 9 }) {
+            Row({ space: 8 }) {
+              Text(t('app.scan.title')).fontSize(18).fontColor(this.dark ? Color.White : Color.Black).layoutWeight(1)
+              Button(t('dialogs.common.close')).enabled(!this.scanBusy).onClick(() => { void this.closePaperScan(); })
+            }.width('100%')
+            Row({ space: 8 }) {
+              Button(t('app.scan.capture')).enabled(!this.scanBusy).onClick(() => { void this.choosePaperScan(true); })
+              Button(t('app.scan.importPhoto')).enabled(!this.scanBusy).onClick(() => { void this.choosePaperScan(false); })
+            }
+            if (this.scanSource !== null) {
+              if (this.scanOutput === null) {
+                Stack() {
+                  Image('data:image/jpeg;base64,' + this.scanSource.encoded)
+                    .width(this.scanPreviewWidth()).height(this.scanPreviewHeight()).objectFit(ImageFit.Fill)
+                  ForEach([0, 1, 2, 3], (index: number) => {
+                    Text((index + 1).toString()).fontSize(12).fontColor(Color.White)
+                      .backgroundColor('#FF0067C0').width(22).height(22).textAlign(TextAlign.Center).borderRadius(11)
+                      .position({ x: this.scanCorners[2 * index] * this.scanPreviewWidth() - 11,
+                        y: this.scanCorners[2 * index + 1] * this.scanPreviewHeight() - 11 })
+                      .hitTestBehavior(HitTestMode.None)
+                  }, (index: number) => index.toString())
+                }.width(this.scanPreviewWidth()).height(this.scanPreviewHeight()).onTouch((event: TouchEvent) => {
+                  if (event.type === TouchType.Up && event.changedTouches.length > 0 && this.scanCorner >= 0) {
+                    this.setScanCorner(event.changedTouches[0].x, event.changedTouches[0].y);
+                  }
+                })
+              } else {
+                Image('data:image/jpeg;base64,' + this.scanOutput.encoded)
+                  .width(this.scanPreviewWidth()).height(this.scanPreviewHeight()).objectFit(ImageFit.Contain)
+              }
+              Row({ space: 8 }) {
+                Button(this.scanCorner >= 0 ? t('app.scan.markCorner', this.scanCorner + 1) : t('app.scan.remarkCorners'))
+                  .enabled(!this.scanBusy).onClick(() => { this.scanOutput = null; this.scanCorner = 0; })
+                Select([{ value: t('app.scan.filter.original') }, { value: t('app.scan.filter.color') }, { value: t('app.scan.filter.mono') }]).selected(this.scanFilter)
+                  .onSelect((index: number) => { this.scanFilter = index; this.scanOutput = null; })
+                Button(t('app.scan.correctPreview')).enabled(!this.scanBusy && this.scanCorner < 0).onClick(() => { void this.correctPaperScan(); })
+              }
+              if (this.scanOutput !== null) {
+                Button(t('app.construction.insertBoard')).enabled(!this.scanBusy).onClick(() => { void this.insertPaperScan(); })
+              }
+            }
+          }.padding(16).width('94%').constraintSize({ maxWidth: 650 })
+            .backgroundColor(panelBackground(this.dark, false)).borderRadius(14)
+        }.width('100%').height('100%').backgroundColor('#55000000').zIndex(36).onClick(() => {})
+      }
+
       if (this.assistantOpen) {
         AssistantCard({
-          demoMode: readAiConfig().Endpoint.length === 0,
+          demoMode: this.assistantDemoMode,
           dark: this.dark,
           state: this.assistantState,
           mode: this.assistantMode,
@@ -1621,6 +2502,8 @@ this.ToolEntry('AI 圈选识题', 'aiCapture')
           cardWidth: this.assistantCardW,
           cardMaxHeight: this.assistantCardMaxH,
           canPaste: this.assistantCanPaste,
+          canExportSlides: this.assistantCanPaste && !this.coursewareBusy,
+          onExportSlides: () => { void this.exportAssistantSlides(); },
           modeEnabled: this.assistantState === AssistantState.Done || this.assistantState === AssistantState.Error,
           onClose: () => {
             this.closeAssistant();
@@ -1657,6 +2540,7 @@ this.ToolEntry('AI 圈选识题', 'aiCapture')
         Stack({ alignContent: Alignment.Bottom }) {
           BoardDock({
             dark: this.dark,
+            useIconFont: this.iconFontReady,
             uiScale: this.settings.appearance.enableViewboxBlackBoardScaleTransform / 100,
             pageIndex: this.boardIndex,
             pageCount: this.boardPageCount,
@@ -1669,10 +2553,22 @@ this.ToolEntry('AI 圈选识题', 'aiCapture')
             }
           })
             .margin({ bottom: 16 })
+          this.BoardLayerSwitcher()
         }
         .width('100%')
         .height('100%')
         .hitTestBehavior(HitTestMode.Transparent)
+      }
+
+      if (this.boardOpen && this.boardNavigatorOpen) {
+        Stack({ alignContent: Alignment.TopEnd }) {
+          BoardNavigator({
+            dark: this.dark, model: this.boardNavigator,
+            onNavigate: (x: number, y: number) => this.navigateBoardTo(x, y),
+            onResetView: () => { this.controller.ViewTransform = identityMatrix(); this.refreshScene(); },
+            onClose: () => { this.boardNavigatorOpen = false; }
+          }).margin(12)
+        }.width('100%').height('100%').hitTestBehavior(HitTestMode.Transparent).zIndex(18)
       }
 
       // ---- AI 教学助手（鸿蒙端增强层） ----
@@ -1681,8 +2577,8 @@ this.ToolEntry('AI 圈选识题', 'aiCapture')
           dark: this.dark,
           reduceMotion: this.isMotionReduced(),
           scanning: this.aiScanning,
-          hint: this.aiCaptureKind === 1 ? '横向圈出公式区域' : '圈出要识别的题目或公式',
-          scanLabel: this.aiCaptureKind === 1 ? '正在识别公式' : '正在识别题目',
+          hint: this.aiCaptureKind === 1 ? t('app.ai.captureHint.formula') : t('app.ai.captureHint.question'),
+          scanLabel: this.aiCaptureKind === 1 ? t('app.ai.scanning.formula') : t('app.ai.scanning.question'),
           onCapture: (region: AiRegion) => {
             this.handleAiCapture(region);
           },
@@ -1699,8 +2595,8 @@ this.ToolEntry('AI 圈选识题', 'aiCapture')
           dark: this.dark,
           reduceMotion: this.isMotionReduced(),
           progress: this.aiNotesProgress,
-          title: 'AI 正在梳理本页板书',
-          subtitle: '提取知识点 · 关联公式 · 生成课堂纪要'
+          title: t('app.ai.notes.title'),
+          subtitle: t('app.ai.notes.subtitle')
         })
       }
 
@@ -1750,7 +2646,7 @@ this.ToolEntry('AI 圈选识题', 'aiCapture')
             onReplayCard: (card: LectureNoteCard) => {
               this.aiNotesOpen = false;
               promptAction.showToast({
-                message: '已定位到「' + card.Title + '」对应板书区',
+                message: t('app.ai.located', card.Title),
                 duration: 1800
               });
             }
@@ -1797,6 +2693,7 @@ this.ToolEntry('AI 圈选识题', 'aiCapture')
       const sizeChanged = nextWidth !== this.windowWidth || nextHeight !== this.windowHeight;
       this.windowWidth = nextWidth;
       this.windowHeight = nextHeight;
+      this.updateCoursewareTransform();
       // F3：对齐 C# InkSurface.OnDraw 的 ViewCenter 语义，在视口尺寸变化（onAreaChange）时按半尺寸刷新
       // （vp，与触摸手势同单位）；C# 为每帧刷新，此处事件驱动在默认 1920×1080vp 视口下与旧值逐位相等。
       // 布局尚未给出有效尺寸时保留控制器默认 960×540。
@@ -1809,7 +2706,7 @@ this.ToolEntry('AI 圈选识题', 'aiCapture')
         this.renderer.resize(this.windowWidth, this.windowHeight);
         this.refreshScene();
       }
-      if (this.boardOpen && (this.boardBackground === 2 || this.boardBackground === 3)) {
+      if (this.boardOpen && this.hasBoardGrid()) {
         this.drawBoardGrid();
       }
       // 旋转 / 折叠屏 / 自由多窗改变尺寸后，让拖动过的工具栏回到默认位置，
@@ -1871,7 +2768,7 @@ this.ToolEntry('AI 圈选识题', 'aiCapture')
   BoardAiCard(asset: BoardAsset) {
     Column({ space: 4 }) {
       Row() {
-        Text('AI 助教')
+        Text(t('app.board.aiCard'))
           .fontSize(11)
           .fontColor('#FF0067C0')
         Blank()
@@ -1895,8 +2792,8 @@ this.ToolEntry('AI 圈选识题', 'aiCapture')
     .backgroundColor(this.dark ? '#E6202124' : '#F2FFFFFF')
     .borderRadius(8)
     .border({
-      width: asset.Id === this.lastPastedAiId ? 2 : 1,
-      color: asset.Id === this.lastPastedAiId ? '#FF0067C0' : (this.dark ? '#33FFFFFF' : '#33000000')
+      width: 1,
+      color: this.dark ? '#33FFFFFF' : '#33000000'
     })
     .shadow({ radius: 12, color: '#26000000', offsetY: 4 })
     .animation({ duration: 300, curve: Curve.EaseInOut })
@@ -1915,6 +2812,11 @@ this.ToolEntry('AI 圈选识题', 'aiCapture')
     }
   }
 
+  private toolsBottomInset(): number {
+    const barInset = this.settings.appearance.floatingBarBottomMargin + this.barFrameH - this.barDragY + 8;
+    return Math.max(8, Math.min(barInset, this.windowHeight * 0.5));
+  }
+
   @Builder
   ToolEntry(label: string, id: string) {
     Row({ space: 8 }) {
@@ -1923,7 +2825,10 @@ this.ToolEntry('AI 圈选识题', 'aiCapture')
         fallback: label.substring(0, 1),
         size: 16,
         color: this.dark ? Color.White : Color.Black,
-        enabled: this.symbolIcons
+        enabled: this.symbolIcons,
+        fluentCodepoint: fluentCodepointForTool(id),
+        regular: this.settings.appearance.isIconRegularStyle,
+        useIconFont: this.iconFontReady
       })
       Text(label)
         .fontSize(14)
@@ -1931,37 +2836,227 @@ this.ToolEntry('AI 圈选识题', 'aiCapture')
         .layoutWeight(1)
         .textAlign(TextAlign.Center)
     }
-    .width(160)
-    .padding(8)
+    .width('100%')
+    .height(44)
+    .padding({ left: 10, right: 10, top: 8, bottom: 8 })
+    .borderRadius(8)
+    .backgroundColor(this.dark ? '#12FFFFFF' : '#08000000')
+    .hoverEffect(HoverEffect.Highlight)
     .onClick(() => {
       this.handleAction(id);
     })
   }
 
-  // ---- 设置面板：通用行构建器 ------------------------------------------
+  @Builder
+  ToolSection(title: string) {
+    Row() {
+      Text(title)
+        .fontSize(12)
+        .fontWeight(FontWeight.Medium)
+        .fontColor(this.dark ? '#B8FFFFFF' : '#99000000')
+        .layoutWeight(1)
+      Divider()
+        .layoutWeight(1)
+        .strokeWidth(1)
+        .color(this.dark ? '#24FFFFFF' : '#18000000')
+    }
+    .width('100%')
+    .padding({ left: 8, right: 8, top: 8, bottom: 1 })
+  }
+
+  @Builder
+  ToolHint(text: string) {
+    Text(text)
+      .fontSize(12)
+      .fontColor(this.dark ? '#88FFFFFF' : '#77000000')
+      .padding({ left: 10, right: 10, top: 4, bottom: 4 })
+  }
+
+  private selectSettingsPage(page: SettingsPage): void {
+    if (this.settingsCategoryOpen || this.windowWidth >= SETTINGS_WIDE_MIN_WIDTH) {
+      this.settingsScroller.scrollEdge(Edge.Top);
+    }
+    if (page === SettingsPage.Storage) this.refreshStorageCounts();
+    this.settingsPage = page;
+    this.settingsCategoryOpen = true;
+    this.settingsQuery = '';
+  }
+
+  private closeSettingsPage(): void {
+    if (this.windowWidth < SETTINGS_WIDE_MIN_WIDTH && this.settingsCategoryOpen) {
+      this.settingsCategoryOpen = false;
+    } else {
+      this.settingsOpen = false;
+    }
+  }
+
+  onBackPress(): boolean {
+    if (this.officeTextOpen || this.officeSlidesOpen) {
+      this.officeTextOpen = false;
+      this.officeSlidesOpen = false;
+      this.releaseOfficeSlideThumbnails();
+      return true;
+    }
+    if (this.presentationFullscreen) {
+      void this.togglePresentationFullscreen();
+      return true;
+    }
+    if (!this.settingsOpen) return false;
+    this.closeSettingsPage();
+    return true;
+  }
+
+  @Builder
+  SettingsSidebar() {
+    Column({ space: 6 }) {
+      TextInput({ placeholder: t('settings.search.placeholder'), text: this.settingsQuery })
+        .fontSize(14)
+        .height(40)
+        .fontColor(this.dark ? Color.White : '#1B1B1B')
+        .placeholderColor(this.dark ? '#BFFFFFFF' : '#99000000')
+        .backgroundColor(this.dark ? '#20FFFFFF' : '#FFFFFFFF')
+        .borderRadius(6)
+        .accessibilityText(t('settings.search.placeholder'))
+        .onChange((value: string) => { this.settingsQuery = value; })
+      Column() {
+        SettingsNavigation({ page: this.settingsPage, query: this.settingsQuery, dark: this.dark,
+          useIconFont: this.iconFontReady, regular: this.settings.appearance.isIconRegularStyle,
+          onSelect: (page: SettingsPage) => this.selectSettingsPage(page) })
+      }
+      .layoutWeight(1)
+    }
+    .height('100%')
+    .padding({ left: 10, right: 10, top: 10 })
+  }
+
+  @Builder
+  SettingsContent() {
+    Scroll(this.settingsScroller) {
+      Column({ space: 5 }) {
+        Text(settingsPageTitle(this.settingsPage))
+          .fontSize(24)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.dark ? Color.White : '#1B1B1B')
+          .margin({ bottom: 6 })
+        if (this.settingsPage === SettingsPage.General) {
+          this.SettingsStartup()
+        } else if (this.settingsPage === SettingsPage.Writing) {
+          this.SettingsWriting()
+        } else if (this.settingsPage === SettingsPage.Canvas) {
+          this.SettingsCanvas()
+          this.SettingsInkToShape()
+        } else if (this.settingsPage === SettingsPage.Touch) {
+          this.SettingsGesture()
+          this.SettingsAdvanced()
+        } else if (this.settingsPage === SettingsPage.Appearance) {
+          this.SettingsAppearance()
+        } else if (this.settingsPage === SettingsPage.Presentation) {
+          this.SettingsBehavior()
+        } else if (this.settingsPage === SettingsPage.Lottery) {
+          this.SettingsRand()
+        } else if (this.settingsPage === SettingsPage.Extensions) {
+          this.SettingsExtensions()
+        } else if (this.settingsPage === SettingsPage.Backup) {
+          this.SettingsAutomation()
+        } else if (this.settingsPage === SettingsPage.Storage) {
+          this.SettingsStorage()
+        } else {
+          this.SettingsAbout()
+        }
+      }
+      .width('100%')
+      .constraintSize({ maxWidth: 780 })
+      .padding({ left: 18, right: 18, top: 16, bottom: 20 })
+      .alignItems(HorizontalAlign.Start)
+    }
+    .width('100%')
+    .height('100%')
+    .align(Alignment.Top)
+    .scrollBar(BarState.Auto)
+  }
+
+  @Builder
+  SettingsWorkspace() {
+    Column() {
+      Row({ space: 8 }) {
+        if (this.windowWidth < SETTINGS_WIDE_MIN_WIDTH && this.settingsCategoryOpen) {
+          Button('‹', { type: ButtonType.Normal })
+            .width(42).height(42).padding(0).fontSize(24)
+            .fontColor(this.dark ? Color.White : '#1B1B1B')
+            .backgroundColor(Color.Transparent)
+            .accessibilityText(t('app.settings.backToCategories'))
+            .onClick(() => this.closeSettingsPage())
+        }
+        Text(t('settings.window.title'))
+          .fontSize(16)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.dark ? Color.White : '#1B1B1B')
+          .layoutWeight(1)
+          .accessibilityText(t('settings.window.title'))
+        Button('×', { type: ButtonType.Normal })
+          .width(42).height(42).padding(0).fontSize(23)
+          .fontColor(this.dark ? Color.White : '#1B1B1B')
+          .backgroundColor(Color.Transparent)
+          .accessibilityText(t('app.settings.close'))
+          .onClick(() => { this.settingsOpen = false; })
+      }
+      .width('100%')
+      .padding({ left: 12, right: 8, top: 4, bottom: 4 })
+      Divider().color(this.dark ? '#22FFFFFF' : '#18000000')
+      Row() {
+        if (this.windowWidth >= SETTINGS_WIDE_MIN_WIDTH) {
+          Column() { this.SettingsSidebar() }
+            .width(224)
+            .height('100%')
+            .backgroundColor(this.dark ? '#FF20242A' : '#FFE8EDF5')
+          Column() { this.SettingsContent() }.layoutWeight(1).height('100%')
+        } else if (this.settingsCategoryOpen) {
+          this.SettingsContent()
+        } else {
+          this.SettingsSidebar()
+        }
+      }
+      .width('100%')
+      .layoutWeight(1)
+    }
+    .width(this.windowWidth >= SETTINGS_WIDE_MIN_WIDTH ? '94%' : '100%')
+    .height(this.windowWidth >= SETTINGS_WIDE_MIN_WIDTH ? '88%' : '100%')
+    .constraintSize({ maxWidth: 1080, maxHeight: this.windowWidth >= SETTINGS_WIDE_MIN_WIDTH ? 780 : '100%' })
+    .backgroundColor(this.dark ? '#FF272A31' : '#FFF4F6FA')
+    .borderRadius(this.windowWidth >= SETTINGS_WIDE_MIN_WIDTH ? 14 : 0)
+    .clip(true)
+    .transition(panelTransition(this.isMotionReduced()))
+  }
+
+  // ---- Settings rows ---------------------------------------------------
 
   @Builder
   SettingSection(title: string) {
     Text(title)
-      .fontSize(15)
-      .fontColor('#FF0067C0')
-      .margin({ top: 6 })
+      .fontSize(14)
+      .fontWeight(FontWeight.Medium)
+      .fontColor(this.dark ? '#FFDCE8FA' : '#FF25344B')
+      .margin({ top: 12, bottom: 3 })
   }
 
   @Builder
   SettingToggle(label: string, isOn: boolean, onChanged: (value: boolean) => void) {
-    Row() {
+    Row({ space: 12 }) {
       Text(label)
         .fontSize(14)
         .fontColor(this.dark ? Color.White : Color.Black)
         .layoutWeight(1)
       Toggle({ type: ToggleType.Switch, isOn: isOn })
+        .accessibilityText(label)
         .onChange((value: boolean) => {
           onChanged(value);
         })
     }
     .width('100%')
-    .constraintSize({ minHeight: 40 })
+    .constraintSize({ minHeight: 50 })
+    .padding({ left: 12, right: 12, top: 4, bottom: 4 })
+    .borderRadius(6)
+    .backgroundColor(this.dark ? '#FF30343C' : '#FFFFFFFF')
   }
 
   @Builder
@@ -1973,7 +3068,7 @@ this.ToolEntry('AI 圈选识题', 'aiCapture')
         .layoutWeight(1)
       Button('−', { type: ButtonType.Normal })
         .width(44).height(44)
-        .accessibilityText('减小' + label)
+        .accessibilityText(t('app.settings.decrease', label))
         .enabled(value > -PEN_OFFSET_LIMIT)
         .onClick(() => { onChanged(value - 0.5); })
       Text(value.toFixed(1))
@@ -1983,7 +3078,7 @@ this.ToolEntry('AI 圈选识题', 'aiCapture')
         .textAlign(TextAlign.Center)
       Button('+', { type: ButtonType.Normal })
         .width(44).height(44)
-        .accessibilityText('增大' + label)
+        .accessibilityText(t('app.settings.increase', label))
         .enabled(value < PEN_OFFSET_LIMIT)
         .onClick(() => { onChanged(value + 0.5); })
     }
@@ -1999,12 +3094,16 @@ this.ToolEntry('AI 圈选识题', 'aiCapture')
         .fontColor(this.dark ? Color.White : Color.Black)
       Slider({ value: value, min: min, max: max, step: step })
         .width('100%')
-        .onChange((v: number) => {
-          onChanged(v);
+        .accessibilityText(label)
+        .onChange((v: number, mode: SliderChangeMode) => {
+          if (mode === SliderChangeMode.End || mode === SliderChangeMode.Click) onChanged(v);
         })
     }
     .width('100%')
     .alignItems(HorizontalAlign.Start)
+    .padding({ left: 12, right: 12, top: 8 })
+    .borderRadius(6)
+    .backgroundColor(this.dark ? '#FF30343C' : '#FFFFFFFF')
   }
 
   @Builder
@@ -2034,41 +3133,30 @@ this.ToolEntry('AI 圈选识题', 'aiCapture')
     .alignItems(HorizontalAlign.Start)
   }
 
-  // 不可用项：显示说明而非假开关（值仍保留在 Settings.json 供跨端互读）。
   @Builder
-  SettingDeferred(label: string, note: string) {
-    Column({ space: 2 }) {
-      Text(label + '（不可用）')
-        .fontSize(13)
-        .fontColor(this.dark ? '#A8FFFFFF' : '#9E000000')
-      Text(note)
-        .fontSize(11)
-        .fontColor(this.dark ? '#66FFFFFF' : '#66000000')
-        .width('100%')
-    }
-    .width('100%')
-    .alignItems(HorizontalAlign.Start)
-  }
-
-  @Builder
-  SettingButton(label: string, buttonLabel: string, onTap: () => void) {
-    Row() {
+  SettingButton(label: string, buttonLabel: string, onTap: () => void, enabled: boolean = true) {
+    Row({ space: 12 }) {
       Text(label)
         .fontSize(13)
         .fontColor(this.dark ? Color.White : Color.Black)
         .layoutWeight(1)
-      Text(buttonLabel)
+      Button(buttonLabel, { type: ButtonType.Normal })
         .fontSize(13)
-        .fontColor(Color.White)
-        .padding({ left: 12, right: 12, top: 6, bottom: 6 })
-        .backgroundColor('#FF0067C0')
-        .borderRadius(4)
+        .fontColor(this.dark ? Color.White : '#002E59')
+        .padding({ left: 10, right: 10 })
+        .backgroundColor(this.dark ? '#FF42566D' : '#FFE4EDF9')
+        .borderRadius(5)
+        .enabled(enabled)
+        .constraintSize({ minHeight: 36 })
         .onClick(() => {
           onTap();
         })
     }
     .width('100%')
-    .constraintSize({ minHeight: 40 })
+    .constraintSize({ minHeight: 50 })
+    .padding({ left: 12, right: 12, top: 4, bottom: 4 })
+    .borderRadius(6)
+    .backgroundColor(this.dark ? '#FF30343C' : '#FFFFFFFF')
   }
 
   @Builder
@@ -2079,72 +3167,126 @@ this.ToolEntry('AI 圈选识题', 'aiCapture')
       .width('100%')
   }
 
-  // ---- 设置面板：分组（名称与顺序对 C# SettingsWindow.BuildSections） ----
-
   @Builder
   SettingsStartup() {
-    this.SettingSection('启动选项')
-    this.SettingInfo('更新经应用市场（工具面板「检查更新」）；内置升级/静默安装/开机自启已按决策禁用（平台限制，不再迁移）。')
-    this.SettingToggle('开机运行后收纳到侧边栏', this.settings.startup.isFoldAtStartup, (v: boolean) => {
+    this.SettingSection(t('settings.general.section.startup'))
+    this.SettingToggle(t('settings.general.foldAtStartup.title'), this.settings.startup.isFoldAtStartup, (v: boolean) => {
       this.settings.startup.isFoldAtStartup = v;
       this.touchSettings();
     })
-    this.SettingToggle('启用笔尖模式', this.settings.startup.isEnableNibMode, (v: boolean) => {
-      this.settings.startup.isEnableNibMode = v;
-      this.controller.Palm.NibMode = v;
+    this.SettingToggle(t('settings.general.confirmExit.title'), this.settings.advanced.isSecondConfimeWhenShutdownApp, (v: boolean) => {
+      this.settings.advanced.isSecondConfimeWhenShutdownApp = v;
       this.touchSettings();
+    })
+    this.SettingSection(t('settings.general.section.appManagement'))
+    this.SettingButton(t('settings.general.resetRecommended.title'), t('dialogs.common.reset'), () => { void this.resetSettingsFromPanel(); })
+    this.SettingButton(t('settings.general.endSession.title'), t('settings.general.exitSession.action'), () => {
+      this.settingsOpen = false;
+      this.requestExit();
     })
   }
 
   @Builder
   SettingsCanvas() {
-    this.SettingSection('画板选项')
-    this.SettingToggle('上传图片压缩至 1080P', this.settings.canvas.isCompressPicturesUploaded, (v: boolean) => {
+    this.SettingSection(t('settings.canvas.section.board'))
+    this.SettingToggle(t('settings.canvas.compress.title'), this.settings.canvas.isCompressPicturesUploaded, (v: boolean) => {
       this.settings.canvas.isCompressPicturesUploaded = v;
       this.touchSettings();
     })
-    this.SettingToggle('显示画笔光标', this.settings.canvas.isShowCursor, (v: boolean) => {
+    this.SettingToggle(t('settings.writing.cursor.title'), this.settings.canvas.isShowCursor, (v: boolean) => {
       this.settings.canvas.isShowCursor = v;
       if (!v) {
         this.cursorVisible = false;
       }
       this.touchSettings();
     })
-    this.SettingOptions('橡皮大小', ['小', '较小', '中（默认）', '较大', '大'],
-      this.settings.canvas.eraserSize, (i: number) => {
-        this.settings.canvas.eraserSize = i;
-        this.controller.EraserRadius = this.eraserRadiusForSize(i);
-        this.touchSettings();
-      })
-    this.SettingToggle('退出画板模式后隐藏墨迹', this.settings.canvas.hideStrokeWhenSelecting, (v: boolean) => {
+    this.SettingToggle(t('settings.canvas.hideInk.title'), this.settings.canvas.hideStrokeWhenSelecting, (v: boolean) => {
       this.settings.canvas.hideStrokeWhenSelecting = v;
       this.touchSettings();
       this.refreshScene();
     })
-    this.SettingToggle('平滑显示手绘墨迹', this.inkSmoothEnabled, (value: boolean) => {
+    this.SettingToggle(t('settings.canvas.smoothInk.title'), this.inkSmoothEnabled, (value: boolean) => {
       this.inkSmoothEnabled = value;
       this.persistUiPrefs();
       this.refreshScene();
     })
-    this.SettingOptions('笔迹风格', ['点集笔锋', '速率笔锋', '关闭笔锋', '平滑硬笔', '柔和压感', '自然笔锋', '书法笔锋'],
+    this.SettingToggle(t('settings.canvas.whiteboard.title'), this.settings.canvas.usingWhiteboard, (v: boolean) => {
+      this.settings.canvas.usingWhiteboard = v;
+      this.board.Background = v ? BoardBackground.White : BoardBackground.Black;
+      if (this.boardOpen) this.boardBackground = this.board.Background;
+      this.touchSettings();
+    })
+    this.SettingToggle(t('settings.canvas.autoClear.title'), this.settings.automation.isAutoClearWhenExitingWritingMode, (v: boolean) => {
+      this.settings.automation.isAutoClearWhenExitingWritingMode = v;
+      this.touchSettings();
+    })
+  }
+
+  @Builder
+  SettingsWriting() {
+    this.SettingSection(t('settings.writing.section.pen'))
+    this.SettingOptions(t('settings.writing.inkStyle.title'), [t('settings.inkOptions.style.tail'), t('settings.inkOptions.style.velocity'), t('settings.inkOptions.style.none'), t('settings.inkOptions.style.smooth'), t('settings.inkOptions.style.soft'), t('settings.inkOptions.style.natural'), t('settings.inkOptions.style.calligraphy')],
       this.settings.canvas.inkStyle, (i: number) => {
         this.settings.canvas.inkStyle = i;
         this.taperIndex = i;
         this.controller.CurrentAttributes.TaperKind = toTaperKind(i);
         this.touchSettings();
       })
-    this.SettingOptions('笔尖', ['圆形', '椭圆 · 右斜 45°'],
+    this.SettingOptions(t('settings.writing.penNib.title'), [t('settings.inkOptions.nib.round'), t('settings.inkOptions.nib.ellipse')],
       this.settings.canvas.penNib, (i: number) => {
         this.settings.canvas.penNib = i;
         this.controller.CurrentAttributes.Nib = i;
         this.touchSettings();
       })
-    this.SettingSlider('画笔粗细（菜单 1–30，存储为半值）', this.widthMenu, 1, 30, 1, (v: number) => {
+    this.SettingSlider(t('settings.writing.penWidth.title'), this.widthMenu, 1, 30, 1, (v: number) => {
       this.widthMenu = v;
-      this.controller.CurrentAttributes.BaseWidth = v / 2;
+      this.applyPenWidths();
       this.touchSettings();
     })
-    this.SettingOptions('橡皮模式', ['图标切换', '面积擦', '线条擦'],
+    this.SettingToggle(t('settings.writing.hardwarePressure.title'), this.settings.canvas.UseHardwarePressure, (v: boolean) => {
+      this.settings.canvas.UseHardwarePressure = v;
+      this.touchSettings();
+    })
+    this.SettingToggle(t('settings.writing.penTilt.title'), this.settings.canvas.UsePenTilt, (v: boolean) => {
+      this.settings.canvas.UsePenTilt = v;
+      this.touchSettings();
+    })
+    this.SettingSection(t('settings.writing.section.highlighter'))
+    this.SettingToggle(t('settings.writing.highlighterFollow.title'), typeof this.settings.canvas.highlighterWidth !== 'number', (v: boolean) => {
+      this.settings.canvas.highlighterWidth = v ? null : this.widthMenu / 2;
+      this.applyPenWidths();
+      this.touchSettings();
+    })
+    if (typeof this.settings.canvas.highlighterWidth === 'number') {
+      this.SettingSlider(t('settings.writing.highlighterWidth.title'), this.settings.canvas.highlighterWidth * 2, 1, 120, 1, (v: number) => {
+        this.settings.canvas.highlighterWidth = v / 2;
+        this.applyPenWidths();
+        this.touchSettings();
+      })
+    }
+    this.SettingSlider(t('settings.writing.highlighterOpacity.title'), this.alpha, 20, 240, 20, (v: number) => {
+      this.alpha = v;
+      this.controller.CurrentAttributes.HighlighterAlpha = v;
+      this.touchSettings();
+    })
+    this.SettingSection(t('settings.writing.section.eraser'))
+    this.SettingToggle(t('settings.writing.speedEraser.title'), this.settings.canvas.SpeedEraser === true, (v: boolean) => {
+      this.settings.canvas.SpeedEraser = v;
+      this.controller.SpeedEraserEnabled = v;
+      this.touchSettings();
+    })
+    this.SettingToggle(t('settings.writing.repairLift.title'), this.settings.canvas.RepairLiftHook === true, (v: boolean) => {
+      this.settings.canvas.RepairLiftHook = v;
+      this.controller.RepairLiftHook = v;
+      this.touchSettings();
+    })
+    this.SettingOptions(t('settings.writing.eraserSize.title'), [t('settings.inkOptions.eraserSize.small'), t('settings.inkOptions.eraserSize.smaller'), t('settings.inkOptions.eraserSize.medium'), t('settings.inkOptions.eraserSize.larger'), t('settings.inkOptions.eraserSize.large')],
+      this.settings.canvas.eraserSize, (i: number) => {
+        this.settings.canvas.eraserSize = i;
+        this.controller.EraserRadius = this.eraserRadiusForSize(i);
+        this.touchSettings();
+      })
+    this.SettingOptions(t('settings.writing.eraserMode.title'), [t('settings.inkOptions.eraserMode.icon'), t('settings.inkOptions.eraserMode.area'), t('settings.inkOptions.eraserMode.stroke')],
       this.settings.canvas.eraserType, (i: number) => {
         this.settings.canvas.eraserType = i;
         if (this.controller.Tool === InkTool.Eraser) {
@@ -2152,61 +3294,70 @@ this.ToolEntry('AI 圈选识题', 'aiCapture')
         }
         this.touchSettings();
       })
-    this.SettingToggle('白板背景配色', this.settings.canvas.usingWhiteboard, (v: boolean) => {
-      this.settings.canvas.usingWhiteboard = v;
-      this.board.Background = v ? BoardBackground.White : BoardBackground.Black;
-      if (this.boardOpen) {
-        this.boardBackground = this.board.Background;
-      }
-      this.touchSettings();
-    })
-    this.SettingSlider('荧光笔透明度', this.alpha, 20, 240, 20, (v: number) => {
-      this.alpha = v;
-      this.controller.CurrentAttributes.HighlighterAlpha = v;
-      this.touchSettings();
-    })
   }
 
   @Builder
   SettingsGesture() {
-    this.SettingSection('手势选项')
-    this.SettingOptions('缩放/旋转变换中心点', ['画布中心点（默认）', '全部内容的中心点', '手势操作的中心点'],
+    this.SettingSection(t('settings.touch.section.transform'))
+    this.SettingToggle(t('settings.touch.penPriority.title'), this.settings.gesture.PenHasPriority, (v: boolean) => {
+      this.settings.gesture.PenHasPriority = v;
+      this.controller.Palm.PenHasPriority = v;
+      this.touchSettings();
+    })
+    this.SettingOptions(t('settings.touch.palm.title'), [t('settings.touch.palm.eraseWhileWriting'), t('settings.touch.palm.globalLock'), t('settings.touch.palm.rejectOnly'), t('settings.touch.palm.off')],
+      this.settings.gesture.PalmTouchMode ?? (this.settings.gesture.PalmErases ? PalmTouchMode.ExclusiveErase : PalmTouchMode.Reject),
+      (i: number) => {
+        this.settings.gesture.PalmTouchMode = i;
+        this.settings.gesture.PalmErases = i === PalmTouchMode.ParallelErase || i === PalmTouchMode.ExclusiveErase;
+        this.controller.PalmMode = i;
+        this.controller.PalmErases = this.settings.gesture.PalmErases;
+        this.touchSettings();
+      })
+    this.SettingToggle(t('settings.touch.reconnect.title'), this.settings.gesture.ReconnectTouch === true, (v: boolean) => {
+      this.controller.FlushTouchLift();
+      this.settings.gesture.ReconnectTouch = v;
+      this.controller.ReconnectTouchEnabled = v;
+      this.touchSettings();
+    })
+    this.SettingOptions(t('settings.touch.transformCenter.title'), [t('settings.touch.transformCenter.canvas'), t('settings.touch.transformCenter.content'), t('settings.touch.transformCenter.gesture')],
       this.settings.gesture.matrixTransformCenterPoint, (i: number) => {
         this.settings.gesture.matrixTransformCenterPoint = i;
         this.controller.TransformCenterOption = i;
         this.touchSettings();
       })
-    this.SettingToggle('自动开关两指缩放功能', this.settings.gesture.AutoSwitchTwoFingerGesture, (v: boolean) => {
+    this.SettingToggle(t('settings.touch.autoTwoFinger.title'), this.settings.gesture.AutoSwitchTwoFingerGesture, (v: boolean) => {
       this.settings.gesture.AutoSwitchTwoFingerGesture = v;
+      this.applyGestures();
       this.touchSettings();
     })
-    this.SettingToggle('允许双指旋转选中的墨迹', this.settings.gesture.isEnableTwoFingerRotationOnSelection, (v: boolean) => {
+    this.SettingToggle(t('settings.touch.twoFingerRotateSelection.title'), this.settings.gesture.isEnableTwoFingerRotationOnSelection, (v: boolean) => {
       this.settings.gesture.isEnableTwoFingerRotationOnSelection = v;
       this.controller.GesturesTargetSelection = v;
       this.touchSettings();
     })
-    this.SettingToggle('启用多点触控模式', this.settings.gesture.isEnableMultiTouchMode, (v: boolean) => {
+    this.SettingToggle(t('settings.touch.multiTouch.title'), this.settings.gesture.isEnableMultiTouchMode, (v: boolean) => {
       this.settings.gesture.isEnableMultiTouchMode = v;
-      this.controller.MultiTouchEnabled = v;
+      this.applyGestures();
       this.touchSettings();
     })
-    this.SettingInfo('true = 多指书写（禁手势）；false = 第二指触发手势（Settings.json 互读语义）。')
-    this.SettingToggle('双指缩放', this.settings.gesture.isEnableTwoFingerZoom, (v: boolean) => {
+    this.SettingInfo(t('settings.touch.multiTouch.note'))
+    this.SettingSection(t('settings.touch.section.twoFinger'))
+    this.SettingToggle(t('settings.touch.twoFingerZoom.title'), this.settings.gesture.isEnableTwoFingerZoom, (v: boolean) => {
       this.settings.gesture.isEnableTwoFingerZoom = v;
       this.applyGestures();
       this.touchSettings();
     })
-    this.SettingToggle('双指平移', this.settings.gesture.isEnableTwoFingerTranslate, (v: boolean) => {
+    this.SettingToggle(t('settings.touch.twoFingerTranslate.title'), this.settings.gesture.isEnableTwoFingerTranslate, (v: boolean) => {
       this.settings.gesture.isEnableTwoFingerTranslate = v;
       this.applyGestures();
       this.touchSettings();
     })
-    this.SettingToggle('双指旋转', this.settings.gesture.isEnableTwoFingerRotation, (v: boolean) => {
+    this.SettingToggle(t('settings.touch.twoFingerRotate.title'), this.settings.gesture.isEnableTwoFingerRotation, (v: boolean) => {
       this.settings.gesture.isEnableTwoFingerRotation = v;
       this.applyGestures();
       this.touchSettings();
     })
-    this.SettingToggle('手写笔手势切换（双击/轻捏轮转工具）', this.settings.gesture.isEnableStylusGesture, (v: boolean) => {
+    this.SettingToggle(t('settings.touch.stylusGesture.title'), this.settings.gesture.isEnableStylusGesture, (v: boolean) => {
       this.settings.gesture.isEnableStylusGesture = v;
       if (v) {
         this.setupStylusGesture();
@@ -2219,18 +3370,81 @@ this.ToolEntry('AI 圈选识题', 'aiCapture')
 
   @Builder
   SettingsInkToShape() {
-    this.SettingSection('墨迹识别选项')
-    this.SettingToggle('启用墨迹识别', this.settings.inkToShape.isInkToShapeEnabled, (v: boolean) => {
+    this.SettingSection(t('settings.canvas.section.recognition'))
+    this.SettingToggle(t('settings.canvas.inkToShape.title'), this.settings.inkToShape.isInkToShapeEnabled, (v: boolean) => {
       this.settings.inkToShape.isInkToShapeEnabled = v;
-      this.controller.RecognizeShapes = v;
+      this.applyRecognitionSettings();
       this.touchSettings();
     })
+    this.SettingSlider(t('settings.canvas.holdDelay.title'), this.settings.inkToShape.HoldMilliseconds, 300, 1500, 50, (v: number) => {
+      this.settings.inkToShape.HoldMilliseconds = v;
+      this.applyRecognitionSettings();
+      this.touchSettings();
+    })
+    this.SettingToggle(t('settings.canvas.roundShapes.title'), this.settings.inkToShape.RecognizeRoundShapes, (v: boolean) => {
+      this.settings.inkToShape.RecognizeRoundShapes = v;
+      this.applyRecognitionSettings();
+      this.touchSettings();
+    })
+    this.SettingToggle(t('settings.canvas.polygons.title'), this.settings.inkToShape.RecognizePolygons, (v: boolean) => {
+      this.settings.inkToShape.RecognizePolygons = v;
+      this.applyRecognitionSettings();
+      this.touchSettings();
+    })
+    this.SettingSection(t('settings.canvas.section.autoAlign'))
+    this.SettingToggle(t('settings.canvas.autoAlign.title'), this.settings.inkToShape.AutoAlign, (v: boolean) => {
+      this.settings.inkToShape.AutoAlign = v;
+      this.applyRecognitionSettings();
+      this.touchSettings();
+    })
+    if (this.settings.inkToShape.AutoAlign) {
+      this.SettingSlider(t('settings.canvas.alignAngle.title'), this.settings.inkToShape.AlignmentAngle, 1, 12, 1, (v: number) => {
+        this.settings.inkToShape.AlignmentAngle = v;
+        this.applyRecognitionSettings();
+        this.touchSettings();
+      })
+    }
+  }
+
+  // ---- 语言选择：内置 5 种 HarmonyOS 语言；语言名称按惯例保留其自身写法。 ----
+  private languageTags(): string[] {
+    return ['auto', 'en-US', 'en-GB', 'zh-Hans', 'zh-Hant-HK', 'zh-Hant-TW'];
+  }
+
+  private languageOptionLabels(): string[] {
+    return [t('settings.appearance.language.auto'), 'English (United States)', 'English (United Kingdom)',
+      '简体中文', '繁體中文（中國香港）', '繁體中文（中國台灣）'];
+  }
+
+  private languageOptionIndex(): number {
+    const index = this.languageTags().indexOf(this.settings.appearance.language);
+    return index < 0 ? 0 : index;
+  }
+
+  private pickLanguage(index: number): void {
+    const tags = this.languageTags();
+    this.settings.appearance.language = index >= 0 && index < tags.length ? tags[index] : 'auto';
+    if (!this.persistSettings()) {
+      promptAction.showToast({ message: t('dialogs.toast.couldNotSaveSettings'), duration: 2000 });
+      return;
+    }
+    promptAction.showToast({ message: t('settings.appearance.language.restartMessage'), duration: 2400 });
   }
 
   @Builder
   SettingsAppearance() {
-    this.SettingSection('外观选项')
-    this.SettingOptions('颜色主题', ['浅色主题', '深色主题', '跟随系统'],
+    this.SettingOptions(t('settings.appearance.language.title'), this.languageOptionLabels(),
+      this.languageOptionIndex(), (i: number) => { this.pickLanguage(i); })
+    this.SettingInfo(t('settings.appearance.language.note'))
+    this.SettingSection(t('settings.appearance.section.theme'))
+    if (is2in1() || supportsTabletToolbar()) {
+      this.SettingButton(is2in1() ? t('settings.appearance.toolbar.desktop') : t('settings.appearance.toolbar.floating'), this.desktopToolbarOpen ? t('settings.appearance.toolbar.fold') : t('settings.appearance.toolbar.detach'), () => {
+        this.settingsOpen = false;
+        if (this.desktopToolbarOpen) desktopToolbar.close();
+        else this.openDesktopToolbar();
+      })
+    }
+    this.SettingOptions(t('settings.appearance.colorTheme.title'), [t('settings.inkOptions.theme.light'), t('settings.inkOptions.theme.dark'), t('settings.inkOptions.theme.system')],
       this.settings.appearance.theme === 1 ? 0 : (this.settings.appearance.theme === 2 ? 1 : 2),
       (i: number) => {
         const values: number[] = [1, 2, 0];
@@ -2238,133 +3452,127 @@ this.ToolEntry('AI 圈选识题', 'aiCapture')
         this.dark = this.resolveDark();
         this.touchSettings();
       })
-    this.SettingToggle('浮动工具栏显示文字注释', this.settings.appearance.isEnableDisPlayFloatBarText, (v: boolean) => {
+    this.SettingToggle(t('settings.appearance.floatBarText.title'), this.settings.appearance.isEnableDisPlayFloatBarText, (v: boolean) => {
       this.settings.appearance.isEnableDisPlayFloatBarText = v;
       this.touchSettings();
     })
-    this.SettingToggle('浮动工具栏背景色（彩色渐变）', this.settings.appearance.isColorfulViewboxFloatingBar, (v: boolean) => {
+    this.SettingToggle(t('settings.appearance.floatBarColor.title'), this.settings.appearance.isColorfulViewboxFloatingBar, (v: boolean) => {
       this.settings.appearance.isColorfulViewboxFloatingBar = v;
       this.touchSettings();
     })
-    this.SettingSlider('浮动工具栏底部边距', this.settings.appearance.floatingBarBottomMargin, 0, 200, 1, (v: number) => {
+    this.SettingSlider(t('settings.appearance.bottomMargin.title'), this.settings.appearance.floatingBarBottomMargin, 0, 200, 1, (v: number) => {
       this.settings.appearance.floatingBarBottomMargin = v;
       this.touchSettings();
     })
-    this.SettingSlider('浮动工具栏 UI 缩放 (%)', this.settings.appearance.enableViewboxFloatingBarScaleTransform, 50, 150, 1, (v: number) => {
+    this.SettingSlider(t('settings.appearance.floatBarScale.title'), this.settings.appearance.enableViewboxFloatingBarScaleTransform, 50, 150, 1, (v: number) => {
       this.settings.appearance.enableViewboxFloatingBarScaleTransform = v;
       this.touchSettings();
     })
-    this.SettingSlider('画板 UI 缩放 (%)', this.settings.appearance.enableViewboxBlackBoardScaleTransform, 50, 200, 5, (v: number) => {
+    this.SettingSlider(t('settings.appearance.boardScale.title'), this.settings.appearance.enableViewboxBlackBoardScaleTransform, 50, 200, 5, (v: number) => {
       this.settings.appearance.enableViewboxBlackBoardScaleTransform = v;
       this.touchSettings();
     })
-    this.SettingToggle('按钮背景透明', this.settings.appearance.isTransparentButtonBackground, (v: boolean) => {
+    this.SettingToggle(t('settings.appearance.transparentBackground.title'), this.settings.appearance.isTransparentButtonBackground, (v: boolean) => {
       this.settings.appearance.isTransparentButtonBackground = v;
       this.touchSettings();
     })
-    this.SettingToggle('图标使用 Regular 线性风格（关闭为 Filled 实心）', this.settings.appearance.isIconRegularStyle, (v: boolean) => {
+    this.SettingToggle(t('settings.appearance.regularIcons.title'), this.settings.appearance.isIconRegularStyle, (v: boolean) => {
       this.settings.appearance.isIconRegularStyle = v;
       setIconStyleRegular(v);
       this.touchSettings();
       this.refreshScene();
     })
-    this.SettingToggle('显示退出按钮', this.settings.appearance.isShowExitButton, (v: boolean) => {
+    this.SettingToggle(t('settings.appearance.exitButton.title'), this.settings.appearance.isShowExitButton, (v: boolean) => {
       this.settings.appearance.isShowExitButton = v;
       this.touchSettings();
     })
-    this.SettingToggle('显示橡皮按钮', this.settings.appearance.isShowEraserButton, (v: boolean) => {
+    this.SettingToggle(t('settings.appearance.eraserButton.title'), this.settings.appearance.isShowEraserButton, (v: boolean) => {
       this.settings.appearance.isShowEraserButton = v;
       this.touchSettings();
     })
-    this.SettingToggle('显示隐藏控制按钮', this.settings.appearance.isShowHideControlButton, (v: boolean) => {
+    this.SettingToggle(t('settings.appearance.hideButton.title'), this.settings.appearance.isShowHideControlButton, (v: boolean) => {
       this.settings.appearance.isShowHideControlButton = v;
       this.touchSettings();
     })
-    this.SettingToggle('显示左右切换按钮', this.settings.appearance.isShowLRSwitchButton, (v: boolean) => {
+    this.SettingToggle(t('settings.appearance.lrSwitch.title'), this.settings.appearance.isShowLRSwitchButton, (v: boolean) => {
       this.settings.appearance.isShowLRSwitchButton = v;
       this.touchSettings();
     })
-    this.SettingToggle('显示手指模式切换按钮', this.settings.appearance.isShowModeFingerToggleSwitch, (v: boolean) => {
+    this.SettingToggle(t('settings.appearance.fingerModeButton.title'), this.settings.appearance.isShowModeFingerToggleSwitch, (v: boolean) => {
       this.settings.appearance.isShowModeFingerToggleSwitch = v;
       this.touchSettings();
     })
-    this.SettingToggle('调色盘显示笔尖模式切换', this.settings.appearance.isEnableDisPlayNibModeToggler, (v: boolean) => {
+    this.SettingToggle(t('settings.appearance.nibModeToggler.title'), this.settings.appearance.isEnableDisPlayNibModeToggler, (v: boolean) => {
       this.settings.appearance.isEnableDisPlayNibModeToggler = v;
       this.touchSettings();
     })
-    this.SettingToggle('减少动效（应用内）', this.reduceMotion, (v: boolean) => {
+    this.SettingToggle(t('settings.appearance.reduceMotion.title'), this.reduceMotion, (v: boolean) => {
       this.reduceMotion = v;
       this.persistUiPrefs();
     })
-    this.SettingSection('浮动工具栏质感')
-    this.SettingToggle('磨砂玻璃效果', this.glassEnabled, (v: boolean) => {
+    this.SettingSection(t('settings.appearance.section.material'))
+    this.SettingToggle(t('settings.appearance.glass.title'), this.glassEnabled, (v: boolean) => {
       this.glassEnabled = v;
       this.persistUiPrefs();
     })
-    this.SettingSlider('玻璃通透度 (%，越高越透明)', this.glassIntensity, 0, 100, 1, (v: number) => {
+    this.SettingSlider(t('settings.appearance.glassIntensity.title'), this.glassIntensity, 0, 100, 1, (v: number) => {
       this.glassIntensity = v;
       this.persistUiPrefs();
     })
     this.SettingInfo(this.blurEnabled
-      ? '磨砂效果使用系统背景模糊；通透度同时调整模糊半径与底色透明度。'
-      : '当前设备未探测到系统材质能力，磨砂将回退为半透明底色。')
+      ? t('settings.appearance.glass.info.system')
+      : t('settings.appearance.glass.info.fallback'))
     this.SettingInfo(this.systemReduceMotion
-      ? '系统动效缩放为 0，已自动减少动效。'
-      : '系统动效缩放未读取到减少信号；可手动开启（探测需真机核对）。')
-    this.SettingSection('局域网同步（InkCast）')
-    this.SettingToggle('启用墨迹同步到 PC 大屏', this.inkCastEnabled, (v: boolean) => {
-      this.inkCastEnabled = v;
-      this.persistUiPrefs();
-      this.syncInkCast();
-    })
-    this.SettingInfo('目标：' + this.inkCastHost + ':' + this.inkCastPort +
-      '（TCP）。大屏打开 http://<PC-IP>:9090/ 查看同步板书与 AI 批注；USB 可用 hdc rport 转发。')
-    this.SettingSection('批注模式')
-    this.SettingToggle('透明批注模式（配合系统悬浮窗）', this.transparentAnnotate, (v: boolean) => {
+      ? t('settings.appearance.motion.info.reduced')
+      : t('settings.appearance.motion.info.manual'))
+    this.SettingSection(t('settings.appearance.section.annotation'))
+    this.SettingToggle(t('settings.appearance.transparentAnnotate.title'), this.transparentAnnotate, (v: boolean) => {
       this.transparentAnnotate = v;
       this.persistUiPrefs();
       this.applyWindowTransparency();
     })
-    this.SettingInfo('开启后窗口与画布透明；在多任务把本应用切为「悬浮窗」，即可覆盖教材/PPT 批注，工具栏保留。')
+    this.SettingInfo(t('settings.appearance.transparentAnnotate.info'))
   }
 
   @Builder
   SettingsBehavior() {
-    this.SettingSection('PPT 选项（课件模式）')
-    this.SettingInfo('课件批注模式为 PDF；原始 PPT 经「PPT（WPS）」工具跳转 WPS 鸿蒙版查看/放映。COM 级控制不可用。')
-    this.SettingToggle('显示底部翻页面板', this.settings.behavior.isShowBottomPPTNavigationPanel, (v: boolean) => {
+    this.SettingSection(t('settings.presentation.section.navigation'))
+    this.SettingToggle(t('settings.presentation.bottomPanel.title'), this.settings.behavior.isShowBottomPPTNavigationPanel, (v: boolean) => {
       this.settings.behavior.isShowBottomPPTNavigationPanel = v;
       this.touchSettings();
     })
-    this.SettingToggle('显示底部页码', this.settings.behavior.isShowPPTNavigationBottom, (v: boolean) => {
+    this.SettingToggle(t('settings.presentation.bottomPage.title'), this.settings.behavior.isShowPPTNavigationBottom, (v: boolean) => {
       this.settings.behavior.isShowPPTNavigationBottom = v;
       this.touchSettings();
     })
-    this.SettingToggle('侧边翻页面板', this.settings.behavior.isShowSidePPTNavigationPanel, (v: boolean) => {
+    this.SettingToggle(t('settings.presentation.sidePanel.title'), this.settings.behavior.isShowSidePPTNavigationPanel, (v: boolean) => {
       this.settings.behavior.isShowSidePPTNavigationPanel = v;
       this.touchSettings();
     })
-    this.SettingToggle('侧边页码', this.settings.behavior.isShowPPTNavigationSides, (v: boolean) => {
+    this.SettingToggle(t('settings.presentation.sidePage.title'), this.settings.behavior.isShowPPTNavigationSides, (v: boolean) => {
       this.settings.behavior.isShowPPTNavigationSides = v;
       this.touchSettings();
     })
-    this.SettingInfo('WPS 支持：工具面板「PPT（WPS）」拉起 WPS 鸿蒙版（手机/Pad 包自适应）；未安装引导应用市场。')
-    this.SettingInfo('PPT 放映控制（放映状态联动/自动批注/放映手势门控/自动截屏/播放记忆）已按决策禁用（平台限制，不再迁移）。')
-    this.SettingToggle('允许手指手势翻页', this.settings.behavior.isEnableFingerGestureSlideShowControl, (v: boolean) => {
+    this.SettingSection(t('settings.presentation.section.presentation'))
+    this.SettingToggle(t('settings.presentation.wpsSupport.title'), this.settings.behavior.isSupportWPS, (v: boolean) => {
+      this.settings.behavior.isSupportWPS = v;
+      this.touchSettings();
+    })
+    this.SettingToggle(t('settings.presentation.fingerSlideNav.title'), this.settings.behavior.isEnableFingerGestureSlideShowControl, (v: boolean) => {
       this.settings.behavior.isEnableFingerGestureSlideShowControl = v;
       this.touchSettings();
     })
-    this.SettingToggle('自动保存课件墨迹', this.settings.behavior.isAutoSaveStrokesInPowerPoint, (v: boolean) => {
+    this.SettingToggle(t('settings.presentation.saveInk.title'), this.settings.behavior.isAutoSaveStrokesInPowerPoint, (v: boolean) => {
       this.settings.behavior.isAutoSaveStrokesInPowerPoint = v;
       this.touchSettings();
     })
-    this.SettingToggle('选择时不清除墨迹（课件）', this.settings.behavior.isNoClearStrokeOnSelectWhenInPowerPoint, (v: boolean) => {
+    this.SettingToggle(t('settings.presentation.noClearOnSelect.title'), this.settings.behavior.isNoClearStrokeOnSelectWhenInPowerPoint, (v: boolean) => {
       this.settings.behavior.isNoClearStrokeOnSelectWhenInPowerPoint = v;
       this.settings.behavior.isShowStrokeOnSelectInPowerPoint = v;
       this.touchSettings();
       this.refreshScene();
     })
-    this.SettingToggle('鼠标模式时显示课件墨迹', this.settings.behavior.isShowStrokeOnSelectInPowerPoint, (v: boolean) => {
+    this.SettingToggle(t('settings.presentation.showInkOnSelect.title'), this.settings.behavior.isShowStrokeOnSelectInPowerPoint, (v: boolean) => {
       this.settings.behavior.isShowStrokeOnSelectInPowerPoint = v;
       this.touchSettings();
       this.refreshScene();
@@ -2373,184 +3581,293 @@ this.ToolEntry('AI 圈选识题', 'aiCapture')
 
   @Builder
   SettingsAdvanced() {
-    this.SettingSection('高级选项')
-    this.SettingInfo('# 特殊屏幕模式调节触控屏触摸大小倍数；倍数为 0 即禁用手势橡皮。')
-    this.SettingToggle('特殊屏幕模式', this.settings.advanced.isSpecialScreen, (v: boolean) => {
+    this.SettingSection(t('settings.touch.section.adaptation'))
+    this.SettingToggle(t('settings.touch.nibMode.title'), this.settings.startup.isEnableNibMode, (v: boolean) => {
+      this.settings.startup.isEnableNibMode = v;
+      this.controller.Palm.NibMode = v;
+      this.touchSettings();
+    })
+    this.SettingInfo(t('settings.touch.specialScreen.note'))
+    this.SettingToggle(t('settings.touch.specialScreen.title'), this.settings.advanced.isSpecialScreen, (v: boolean) => {
       this.settings.advanced.isSpecialScreen = v;
       this.applySettings();
       this.touchSettings();
     })
-    this.SettingSlider('特殊屏幕触摸大小倍数', this.settings.advanced.touchMultiplier, 0, 5, 0.01, (v: number) => {
+    this.SettingSlider(t('settings.touch.touchMultiplier.title'), this.settings.advanced.touchMultiplier, 0, 5, 0.01, (v: number) => {
       this.settings.advanced.touchMultiplier = v;
       this.applySettings();
       this.touchSettings();
     })
-    this.SettingButton('触摸大小倍数校准', '打开校准垫', () => {
+    this.SettingButton(t('settings.touch.calibrationPanel.title'), t('settings.touch.calibrationPanel.open'), () => {
       this.settingsOpen = false;
       this.calibrationSamples = [];
       this.calibrationOpen = true;
     })
-    this.SettingSlider('笔尖模式 BoundsWidth', this.settings.advanced.nibModeBoundsWidth, 1, 50, 1, (v: number) => {
+    this.SettingSlider(t('settings.touch.nibBounds.title'), this.settings.advanced.nibModeBoundsWidth, 1, 50, 1, (v: number) => {
       this.settings.advanced.nibModeBoundsWidth = v;
       this.applySettings();
       this.touchSettings();
     })
-    this.SettingSlider('手指模式 BoundsWidth', this.settings.advanced.fingerModeBoundsWidth, 1, 50, 1, (v: number) => {
+    this.SettingSlider(t('settings.touch.fingerBounds.title'), this.settings.advanced.fingerModeBoundsWidth, 1, 50, 1, (v: number) => {
       this.settings.advanced.fingerModeBoundsWidth = v;
       this.applySettings();
       this.touchSettings();
     })
-    this.SettingSlider('笔尖模式 ThresholdValue', this.settings.advanced.nibModeBoundsWidthThresholdValue, 0, 10, 0.01, (v: number) => {
+    this.SettingSlider(t('settings.touch.nibThreshold.title'), this.settings.advanced.nibModeBoundsWidthThresholdValue, 0, 10, 0.01, (v: number) => {
       this.settings.advanced.nibModeBoundsWidthThresholdValue = v;
       this.applySettings();
       this.touchSettings();
     })
-    this.SettingSlider('手指模式 ThresholdValue', this.settings.advanced.fingerModeBoundsWidthThresholdValue, 0, 10, 0.01, (v: number) => {
+    this.SettingSlider(t('settings.touch.fingerThreshold.title'), this.settings.advanced.fingerModeBoundsWidthThresholdValue, 0, 10, 0.01, (v: number) => {
       this.settings.advanced.fingerModeBoundsWidthThresholdValue = v;
       this.applySettings();
       this.touchSettings();
     })
-    this.SettingSlider('笔尖模式 EraserSize', this.settings.advanced.nibModeBoundsWidthEraserSize, 0.01, 10, 0.01, (v: number) => {
+    this.SettingSlider(t('settings.touch.nibEraserSize.title'), this.settings.advanced.nibModeBoundsWidthEraserSize, 0.01, 10, 0.01, (v: number) => {
       this.settings.advanced.nibModeBoundsWidthEraserSize = v;
       this.applySettings();
       this.touchSettings();
     })
-    this.SettingSlider('手指模式 EraserSize', this.settings.advanced.fingerModeBoundsWidthEraserSize, 0.01, 10, 0.01, (v: number) => {
+    this.SettingSlider(t('settings.touch.fingerEraserSize.title'), this.settings.advanced.fingerModeBoundsWidthEraserSize, 0.01, 10, 0.01, (v: number) => {
       this.settings.advanced.fingerModeBoundsWidthEraserSize = v;
       this.applySettings();
       this.touchSettings();
     })
-    this.SettingToggle('四边红外模式', this.settings.advanced.isQuadIR, (v: boolean) => {
+    this.SettingToggle(t('settings.touch.quadIr.title'), this.settings.advanced.isQuadIR, (v: boolean) => {
       this.settings.advanced.isQuadIR = v;
       this.applySettings();
       this.touchSettings();
     })
-    this.SettingToggle('记录日志', this.settings.advanced.isLogEnabled, (v: boolean) => {
-      this.settings.advanced.isLogEnabled = v;
-      setLogEnabled(v);
-      this.touchSettings();
-    })
-    this.SettingToggle('关闭软件时二次弹窗确认', this.settings.advanced.isSecondConfimeWhenShutdownApp, (v: boolean) => {
-      this.settings.advanced.isSecondConfimeWhenShutdownApp = v;
-      this.touchSettings();
-    })
-    this.SettingInfo('边缘手势抑制已按决策禁用（平台限制）；沉浸式全屏下系统手势由系统管理。')
-    this.SettingInfo('特殊屏幕与触摸参数按原 WPF 算法移植；请在实际触控屏与压感笔上复核（需真机验证）。')
   }
 
   @Builder
   SettingsAutomation() {
-    this.SettingSection('自动选项')
-    this.SettingInfo('无法获取其他应用前台状态：自动收纳/进程查杀类设置仅保留值。')
-    this.SettingInfo('自动收纳（前台识别）与进程查杀已按决策禁用（平台限制，不再迁移）；手动收纳可用（Alt+V 或浮条「隐藏」）。')
-    this.SettingToggle('清屏时自动保存墨迹', this.settings.automation.isAutoSaveStrokesAtClear, (v: boolean) => {
+    this.SettingSection(t('settings.archive.section.inkScreenshots'))
+    this.SettingToggle(t('settings.archive.clearSaveInk.title'), this.settings.automation.isAutoSaveStrokesAtClear, (v: boolean) => {
       this.settings.automation.isAutoSaveStrokesAtClear = v;
       this.touchSettings();
       this.rebuildAutoSave();
     })
-    this.SettingToggle('截图分日期文件夹保存', this.settings.automation.isSaveScreenshotsInDateFolders, (v: boolean) => {
+    this.SettingToggle(t('settings.archive.shotDateFolders.title'), this.settings.automation.isSaveScreenshotsInDateFolders, (v: boolean) => {
       this.settings.automation.isSaveScreenshotsInDateFolders = v;
       this.touchSettings();
     })
-    this.SettingToggle('截图时自动保存墨迹', this.settings.automation.isAutoSaveStrokesAtScreenshot, (v: boolean) => {
+    this.SettingToggle(t('settings.archive.shotSaveInk.title'), this.settings.automation.isAutoSaveStrokesAtScreenshot, (v: boolean) => {
       this.settings.automation.isAutoSaveStrokesAtScreenshot = v;
       this.touchSettings();
     })
-    this.SettingToggle('切换到鼠标模式后自动清屏', this.settings.automation.isAutoClearWhenExitingWritingMode, (v: boolean) => {
-      this.settings.automation.isAutoClearWhenExitingWritingMode = v;
-      this.touchSettings();
-    })
-    this.SettingSlider('自动保存所需最少墨迹数（0 不限制）', this.settings.automation.minimumAutomationStrokeNumber, 0, 10, 1, (v: number) => {
+    this.SettingSlider(t('settings.archive.minStrokes.title'), this.settings.automation.minimumAutomationStrokeNumber, 0, 10, 1, (v: number) => {
       this.settings.automation.minimumAutomationStrokeNumber = Math.round(v);
       this.touchSettings();
     })
-    Column({ space: 4 }) {
-      Text('墨迹、截图自动保存位置')
-        .fontSize(14)
-        .fontColor(this.dark ? Color.White : Color.Black)
-      TextInput({ text: this.settings.automation.autoSavedStrokesLocation })
-        .width('100%')
-        .onChange((v: string) => {
-          this.settings.automation.autoSavedStrokesLocation = v;
-          this.touchSettings();
-        })
-      Text('HarmonyOS 版实际保存于应用沙箱（Auto Saved - Strokes）；此值用于跨端设置互读。')
-        .fontSize(11)
-        .fontColor(this.dark ? '#66FFFFFF' : '#66000000')
-        .width('100%')
-    }
-    .width('100%')
-    .alignItems(HorizontalAlign.Start)
-    this.SettingToggle('定期自动删除过期文件', this.settings.automation.autoDelSavedFiles, (v: boolean) => {
+    this.SettingInfo(t('settings.archive.strokesLocation.info'))
+    this.SettingSection(t('settings.archive.section.retention'))
+    this.SettingToggle(t('settings.archive.autoDelete.title'), this.settings.automation.autoDelSavedFiles, (v: boolean) => {
       this.settings.automation.autoDelSavedFiles = v;
       this.touchSettings();
       this.rebuildAutoSave();
     })
-    this.SettingOptions('保存时间设置（天）：当前 ' + this.settings.automation.autoDelSavedFilesDaysThreshold,
+    this.SettingOptions(t('settings.archive.retentionDays.title', this.settings.automation.autoDelSavedFilesDaysThreshold),
       ['1', '3', '5', '7', '15', '30', '60', '100', '365'],
       [1, 3, 5, 7, 15, 30, 60, 100, 365].indexOf(this.settings.automation.autoDelSavedFilesDaysThreshold),
       (i: number) => {
         const days: number[] = [1, 3, 5, 7, 15, 30, 60, 100, 365];
         this.settings.automation.autoDelSavedFilesDaysThreshold = days[i];
         this.touchSettings();
-this.rebuildAutoSave();
-    this.assistantClient = new AiClient(readAiConfig());
+        this.rebuildAutoSave();
       })
   }
 
   @Builder
   SettingsRand() {
-    this.SettingSection('抽奖（移植附加）')
-    this.SettingSlider('抽取人数', this.settings.randSettings.peopleCount, 1, 200, 1, (v: number) => {
+    this.SettingSection(t('settings.lottery.section.sampling'))
+    this.SettingSlider(t('settings.lottery.drawCount.title'), this.settings.randSettings.peopleCount, 1, 200, 1, (v: number) => {
       this.settings.randSettings.peopleCount = Math.round(v);
       this.lottery.PeopleCount = Math.round(v);
       this.touchSettings();
     })
-    this.SettingToggle('不重复抽取', this.settings.randSettings.isNotRepeatName, (v: boolean) => {
+    this.SettingToggle(t('settings.lottery.noRepeat.title'), this.settings.randSettings.isNotRepeatName, (v: boolean) => {
       this.settings.randSettings.isNotRepeatName = v;
       this.lotteryNoRepeat = v;
       this.touchSettings();
     })
+    this.SettingSection(t('settings.lottery.section.roster'))
+    this.SettingButton(t('settings.lottery.openPanel.title'), t('dialogs.common.open'), () => {
+      this.settingsOpen = false;
+      this.handleAction('lottery');
+    })
+  }
+
+  @Builder
+  SettingsExtensions() {
+    this.SettingSection(t('settings.classroom.section.tools'))
+    this.SettingToggle(t('app.module.interactionHints'), this.interactionHints, (enabled: boolean) => {
+      if (this.storage?.writeTextAtomic('interaction-hints.json', JSON.stringify(enabled))) {
+        this.interactionHints = enabled;
+        desktopToolbar.interactionHints = enabled;
+        if (!enabled) this.dismissBoardEdgeHint();
+      }
+    })
+    this.SettingButton(t('app.module.geometry'), t('dialogs.common.open'), () => {
+      this.settingsOpen = false;
+      this.handleAction('formulaPlot');
+    })
+    this.SettingButton(t('settings.classroom.cloudBoard.title'), t('dialogs.common.open'), () => {
+      this.settingsOpen = false;
+      this.handleAction('boardCloud');
+    })
+    if (is2in1()) {
+      this.SettingSection(t('settings.classroom.desktop.section'))
+      this.SettingButton(t('settings.classroom.webAnnotation.title'), t('dialogs.common.open'), () => {
+        this.settingsOpen = false;
+        this.handleAction('desktopWebAnnotation');
+      })
+      this.SettingButton(t('app.module.mcp'), t('dialogs.common.open'), () => {
+        this.settingsOpen = false;
+        this.handleAction('desktopMcp');
+      })
+    }
+    this.SettingSection(t('settings.classroom.inkCast.section'))
+    this.SettingToggle(t('settings.classroom.inkCast.enabled.title'), this.inkCastEnabled, (v: boolean) => {
+      this.inkCastEnabled = v;
+      this.persistUiPrefs();
+      this.syncInkCast();
+    })
+    if (this.inkCastEnabled) this.SettingInfo(t('settings.classroom.inkCast.target.info', this.inkCastHost, this.inkCastPort))
+  }
+
+  @Builder
+  SettingsStorage() {
+    this.SettingSection(t('settings.storage.section.application'))
+    this.SettingButton(t('settings.storage.library.title', this.storedBoardCount, this.storedHistoryCount), t('dialogs.common.open'), () => {
+      this.settingsOpen = false;
+      this.openLibrary();
+    })
+    this.SettingInfo(t('settings.storage.autoSaved.title', this.storedInkCount))
+    this.SettingSection(t('settings.storage.section.backup'))
+    this.SettingInfo(t('settings.storage.backup.info'))
+    this.SettingButton(t('settings.storage.backup.save.title'), t('dialogs.common.export'), () => { void this.exportSettingsFile(); }, !this.settingsFileBusy)
+    this.SettingButton(t('settings.storage.backup.restore.title'), t('dialogs.common.import'), () => { void this.importSettingsFile(); }, !this.settingsFileBusy)
   }
 
   @Builder
   SettingsAbout() {
-    this.SettingSection('关于 Ink Canvas Artistry')
-    this.SettingInfo('当前版本：3.4.0（HarmonyOS 移植）· 开源协议 GPL-3.0')
-    this.SettingInfo('上游：InkCanvas/Ink-Canvas-Artistry ← WXRIW/Ink-Canvas。')
-    this.SettingButton('重置设置（恢复推荐默认）', '重置', () => {
-      // C# ResetToRecommendation：就地改写并保留自动删除配置；随后重新应用并保存。
-      resetToRecommendation(this.settings);
-      this.applySettings();
+    this.SettingSection(t('settings.about.section.version'))
+    this.SettingInfo('Ink Canvas 3.4.0 · HarmonyOS · GPL-3.0')
+    this.SettingButton(t('settings.about.marketUpdate.title'), t('settings.common.checkUpdate'), () => { void this.doCheckUpdate(); })
+    this.SettingButton(t('settings.about.viewChanges.title'), t('settings.about.changelog.title'), () => { this.settingsOpen = false; this.changelogOpen = true; })
+    this.SettingSection(t('settings.about.section.diagnosticsHelp'))
+    this.SettingToggle(t('settings.about.log.title'), this.settings.advanced.isLogEnabled, (v: boolean) => {
+      this.settings.advanced.isLogEnabled = v;
+      setLogEnabled(v);
       this.touchSettings();
-      this.refreshScene();
-      promptAction.showToast({ message: '已恢复推荐设置', duration: 2000 });
     })
-    Row({ space: 8 }) {
-      Text('检查更新')
-        .fontSize(13).fontColor(Color.White).padding(10)
-        .backgroundColor('#FF0067C0').borderRadius(6)
-        .onClick(() => { this.settingsOpen = false; this.updateOpen = true; })
-      Text('操作指南')
-        .fontSize(13).fontColor(Color.White).padding(10)
-        .backgroundColor('#FF0067C0').borderRadius(6)
-        .onClick(() => { this.settingsOpen = false; this.guideOpen = true; })
-      Text('更新日志')
-        .fontSize(13).fontColor(Color.White).padding(10)
-        .backgroundColor('#FF0067C0').borderRadius(6)
-        .onClick(() => { this.settingsOpen = false; this.changelogOpen = true; })
+    this.SettingButton(t('settings.about.guide.shortcuts.title'), t('settings.about.guide.title'), () => {
+      this.settingsOpen = false;
+      this.guideOpen = true;
+    })
+  }
+
+  private refreshStorageCounts(): void {
+    this.storedBoardCount = this.storage?.list('board-library').filter((name: string) => name.endsWith('.icink')).length ?? 0;
+    this.storedHistoryCount = this.storage?.list('board-history').filter((name: string) => name.endsWith('.icink')).length ?? 0;
+    this.storedInkCount = this.storage?.list('Auto Saved - Strokes').filter((name: string) => name.endsWith('.icink')).length ?? 0;
+  }
+
+  private async resetSettingsFromPanel(): Promise<void> {
+    try {
+      const result = await this.getUIContext().getPromptAction().showDialog({ title: t('settings.general.resetRecommended.title'),
+        message: t('settings.about.resetRecommended.message'), buttons: [{ text: t('dialogs.common.cancel'), color: '#0067C0' }, { text: t('dialogs.common.reset'), color: '#0067C0' }] });
+      if (result.index !== 1) return;
+      const next = parseSettings(stringifySettings(this.settings));
+      resetToRecommendation(next);
+      this.replaceSettings(next, t('settings.notice.resetRecommended'));
+    } catch {
+      promptAction.showToast({ message: t('settings.notice.resetFailed'), duration: 2000 });
+    }
+  }
+
+  private replaceSettings(next: AppSettings, successMessage: string): void {
+    if (!this.storage?.writeTextAtomic('Settings.json', stringifySettings(next))) {
+      promptAction.showToast({ message: t('dialogs.toast.couldNotSaveSettings'), duration: 2000 });
+      return;
+    }
+    this.settings = next;
+    this.applySettings();
+    this.rebuildAutoSave();
+    this.releaseStylusGesture();
+    this.setupStylusGesture();
+    this.refreshScene();
+    promptAction.showToast({ message: successMessage, duration: 2000 });
+  }
+
+  private async exportSettingsFile(): Promise<void> {
+    if (this.settingsFileBusy) return;
+    this.settingsFileBusy = true;
+    try {
+      const paths = await new picker.DocumentViewPicker().save({ newFileNames: ['InkCanvas-Settings.json'] });
+      if (paths.length === 0) return;
+      const file = await fileIo.open(paths[0], fileIo.OpenMode.WRITE_ONLY | fileIo.OpenMode.CREATE | fileIo.OpenMode.TRUNC);
+      try {
+        const bytes = util.TextEncoder.create('utf-8').encodeInto(stringifySettings(this.settings));
+        const written = await fileIo.write(file.fd, bytes.buffer as ArrayBuffer);
+        if (written !== bytes.length) throw new Error('写入不完整');
+      } finally {
+        await fileIo.close(file);
+      }
+      promptAction.showToast({ message: t('settings.notice.exported'), duration: 2000 });
+    } catch {
+      promptAction.showToast({ message: t('settings.notice.exportFailed'), duration: 2000 });
+    } finally {
+      this.settingsFileBusy = false;
+    }
+  }
+
+  private async importSettingsFile(): Promise<void> {
+    if (this.settingsFileBusy) return;
+    this.settingsFileBusy = true;
+    try {
+      const paths = await new picker.DocumentViewPicker().select({ maxSelectNumber: 1, fileSuffixFilters: ['.json'] });
+      if (paths.length === 0) return;
+      const file = await fileIo.open(paths[0], fileIo.OpenMode.READ_ONLY);
+      let text = '';
+      try {
+        const size = (await fileIo.stat(file.fd)).size;
+        if (size < 2 || size > 1024 * 1024) throw new Error('文件大小无效');
+        const buffer = new ArrayBuffer(size);
+        if (await fileIo.read(file.fd, buffer) !== size) throw new Error('读取不完整');
+        text = new util.TextDecoder('utf-8').decodeToString(new Uint8Array(buffer)).replace(/^\uFEFF/, '');
+      } finally {
+        await fileIo.close(file);
+      }
+      const root = JSON.parse(text) as Record<string, Object>;
+      if (root === null || typeof root !== 'object' || Array.isArray(root) ||
+        !['advanced', 'appearance', 'canvas', 'gesture'].every((key: string) =>
+          root[key] && typeof root[key] === 'object' && !Array.isArray(root[key]))) {
+        throw new Error('设置文件格式无效');
+      }
+      const result = await this.getUIContext().getPromptAction().showDialog({ title: t('settings.backup.import.title'),
+        message: t('settings.backup.import.message'),
+        buttons: [{ text: t('dialogs.common.cancel'), color: '#0067C0' }, { text: t('dialogs.common.import'), color: '#0067C0' }] });
+      if (result.index === 1) this.replaceSettings(parseSettings(text), t('settings.notice.imported'));
+    } catch {
+      promptAction.showToast({ message: t('settings.notice.importFailed'), duration: 2000 });
+    } finally {
+      this.settingsFileBusy = false;
     }
   }
 
   // D8：保存批注 PDF——当前会话各页墨迹写为标准 INK 批注的 PDF 副本（沙箱）+ sidecar .icink（权威层）。
-  private async saveAnnotatedCoursewarePdf(): Promise<void> {
-    if (this.storage === null || this.coursewareSourcePath.length === 0) {
-      promptAction.showToast({ message: '请先打开课件 PDF', duration: 2000 });
+  private async saveAnnotatedCoursewarePdf(order: number[] | null = null, rotations: number[] = []): Promise<void> {
+    if (this.pdfExportBusy || this.coursewareBusy) return;
+    const storage = this.storage;
+    if (storage === null || this.coursewareSourcePath.length === 0) {
+      promptAction.showToast({ message: t('dialogs.toast.openPdfFirst'), duration: 2000 });
       return;
     }
-    const geometries = readPdfGeometries(this.coursewareSourcePath);
+    const geometries = readPdfGeometries(this.coursewareSourcePath, this.openedPdfPassword);
     if (geometries === null) {
-      promptAction.showToast({ message: 'PDF Kit 不可用（仅中国大陆设备），已保留 .icink 批注层', duration: 2500 });
+      promptAction.showToast({ message: t('dialogs.toast.pdfKitUnavailable'), duration: 2500 });
       this.saveCoursewareBundle();
       return;
     }
@@ -2559,60 +3876,100 @@ this.rebuildAutoSave();
     for (let i = 0; i < this.courseware.PageCount; i++) {
       const doc = this.courseware.pageDocument(i);
       if (doc.Strokes.length > 0) {
-        pages.set(i, doc.Strokes);
-        const size = this.pdfSource.pageSize(i);
-        const dipWidth = size[0] * 96 / 72;
-        const dipHeight = size[1] * 96 / 72;
-        placements.set(i, containPlacement(this.windowWidth, this.windowHeight, dipWidth, dipHeight));
+        pages.set(i, doc.Strokes.filter((stroke: InkStroke): boolean => stroke.Count > 0));
+        const geometry = geometries[i];
+        if (geometry !== undefined && geometry.DipWidth > 0 && geometry.DipHeight > 0) {
+          const scale = 1000 / geometry.DipWidth;
+          placements.set(i, containPlacement(1000, geometry.DipHeight * scale, geometry.DipWidth, geometry.DipHeight));
+        }
       }
     }
-    const stamp = Date.now();
-    const target = this.storage.fullPathPublic('annotated-' + stamp + '.pdf');
-    const result = await writeAnnotatedPdf(this.coursewareSourcePath, target, pages, geometries, placements);
-    // sidecar：会话级 .icink 清单照常保存（权威可编辑层）。
     this.saveCoursewareBundle();
-    if (result.Ok) {
-      promptAction.showToast({
-        message: '批注 PDF 已保存（' + result.Annotations + ' 条墨迹' + (result.Limited ? '，部分页跳过' : '') + '）',
-        duration: 2500
+    const relative = 'annotated-' + util.generateRandomUUID() + '.pdf';
+    const target = storage.fullPathPublic(relative);
+    const editable = this.openedPdfPassword.length === 0;
+    const annotationPrefix = editable ? util.generateRandomUUID() : '';
+    this.pdfExportBusy = true;
+    try {
+      const result = await writeAnnotatedPdf(this.coursewareSourcePath, target, pages, geometries, placements,
+        order, this.openedPdfPassword, rotations, annotationPrefix);
+      if (!result.Ok || result.Limited) throw new Error('PDF 导出失败');
+      if (editable && result.Annotations > 0) {
+        const output = readPdfGeometries(target);
+        if (output === null) throw new Error('无法读取导出的 PDF 页面几何');
+        const metadata: PdfInkWriteRecord[] = [];
+        const base64 = new util.Base64Helper();
+        const keys = result.AnnotationKeys;
+        pages.forEach((strokes: InkStroke[], index: number): void => {
+          const outputIndex = order === null ? index : order.indexOf(index);
+          if (outputIndex < 0 || strokes.length === 0) return;
+          const sourceGeometry = geometries[index];
+          const transform = pdfInkTransform(sourceGeometry, output[outputIndex], sourceGeometry.DipWidth / 1000);
+          const pageKeys = keys?.get(index) ?? [];
+          for (let i = 0; i < strokes.length; i++) {
+            const stroke = transformPdfInk(strokes[i], transform);
+            metadata.push({
+              key: pageKeys[i], data: base64.encodeToStringSync(encodePdfInk([stroke])), layer: stroke.InkLayerIndex,
+              contours: stroke.ShapeSource?.FilledContourLengths
+            });
+          }
+        });
+        this.officeRendererMounted = true;
+        const bytes = await this.officeSource.writePdfInk(target, JSON.stringify(metadata));
+        this.writePdfBytes(target, bytes);
+      }
+      const context = getContext(this) as common.UIAbilityContext;
+      const base = this.coursewareName.replace(/\.pdf$/i, '').slice(0, 100);
+      const uris = await new picker.DocumentViewPicker(context).save({
+        newFileNames: [base + (order === null ? '-批注.pdf' : '-整理.pdf')]
       });
-    } else if (result.Annotations > 0) {
-      promptAction.showToast({ message: '批注写入失败，.icink 批注层已保存', duration: 2500 });
-    } else {
-      promptAction.showToast({ message: '无可写墨迹，.icink 批注层已保存', duration: 2000 });
+      if (uris.length === 0) return;
+      const file = await fileIo.open(uris[0], fileIo.OpenMode.CREATE | fileIo.OpenMode.WRITE_ONLY | fileIo.OpenMode.TRUNC);
+      try { await fileIo.copyFile(target, file.fd); } finally { await fileIo.close(file); }
+      this.pdfOrganizerOpen = false;
+      promptAction.showToast({ message: !editable && result.Annotations > 0 ? t('dialogs.toast.pdfExportedEditable') :
+        (result.MarginLimited ? t('dialogs.toast.pdfExportedMargin') :
+          t('dialogs.toast.pdfExportedCount', result.Annotations)) });
+    } catch (error) {
+      promptAction.showToast({ message: (error as Error).message || t('dialogs.toast.pdfExportFailed') });
+    } finally {
+      this.pdfExportBusy = false;
+      storage.delete(relative);
+    }
+  }
+
+  private writePdfBytes(path: string, bytes: Uint8Array): void {
+    const file = fileIo.openSync(path, fileIo.OpenMode.CREATE | fileIo.OpenMode.WRITE_ONLY | fileIo.OpenMode.TRUNC);
+    try {
+      const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+      if (fileIo.writeSync(file.fd, buffer) !== bytes.byteLength) throw new Error('PDF 写入不完整');
+    } finally {
+      fileIo.closeSync(file);
     }
   }
 
   private saveCoursewareBundle(): void {
-    if (this.storage === null || this.courseware.PageCount === 0) {
-      return;
-    }
-    const bundle = this.courseware.saveBundle();
-    this.storage.writeTextAtomic('courseware/manifest.json', bundle.Manifest);
-    for (let i = 0; i < bundle.Pages.length; i++) {
-      this.storage.writeTextAtomic('courseware/' + bundle.Pages[i].File, bundle.Pages[i].Content);
+    this.controller.FlushTouchLift();
+    if (this.storage === null || this.courseware.PageCount === 0 || !this.coursewareKey) return;
+    if (!this.storage.writeTextAtomic('courseware/' + this.coursewareKey + '.json', JSON.stringify({
+      count: this.courseware.PageCount, bundle: this.courseware.saveBundle()
+    } as SavedCourseware))) {
+      promptAction.showToast({ message: t('dialogs.toast.coursewareSaveFailed') });
     }
   }
 
-  private loadCoursewareBundle(): void {
-    if (this.storage === null) {
-      return;
-    }
-    const manifest = this.storage.readText('courseware/manifest.json');
-    if (manifest === null) {
-      return;
-    }
-    const files = this.storage.list('courseware');
-    const pages: CoursewarePageFile[] = [];
-    for (let i = 0; i < files.length; i++) {
-      if (files[i].endsWith('.icink')) {
-        const content = this.storage.readText('courseware/' + files[i]);
-        if (content !== null) {
-          pages.push({ File: files[i], Content: content });
-        }
+  private restoreCoursewareBundle(fingerprint: string): CoursewareSession {
+    const session = new CoursewareSession();
+    try {
+      const saved = this.storage?.readText('courseware/' + fingerprint + '.json');
+      if (saved) {
+        const courseware = JSON.parse(saved) as SavedCourseware;
+        session.loadBundle(courseware.bundle, courseware.count);
       }
+    } catch {
+      session.open(0);
     }
-    this.courseware.loadBundle({ Manifest: manifest, Pages: pages }, this.courseware.PageCount);
+    return session;
   }
 
   private handleKey(event: KeyEvent): void {
@@ -2631,6 +3988,58 @@ this.rebuildAutoSave();
       return;
     }
     const code = event.keyCode;
+    if (this.settingsOpen) {
+      if (code === KeyCode.KEYCODE_ESCAPE) this.closeSettingsPage();
+      return;
+    }
+    if (this.coursewarePasswordOpen) {
+      if (code === KeyCode.KEYCODE_ESCAPE) this.cancelCoursewarePassword();
+      return;
+    }
+    if (this.wordEditorOpen || this.officeTextOpen || this.officeSlidesOpen || this.officeNotesOpen ||
+      this.pptMediaListOpen || this.pptMediaPath.length > 0 || this.pdfOrganizerOpen) {
+      if (code === KeyCode.KEYCODE_ESCAPE && !this.coursewareBusy && !this.pdfExportBusy) {
+        if (this.wordIndex >= 0 && this.wordEditorOpen) this.wordIndex = -1;
+        else this.wordEditorOpen = false;
+        this.officeNotesOpen = false;
+        this.officeTextOpen = false;
+        this.officeSlidesOpen = false;
+        this.releaseOfficeSlideThumbnails();
+        this.pptMediaListOpen = false;
+        this.closePresentationMedia();
+        this.pdfOrganizerOpen = false;
+      }
+      return;
+    }
+    if (this.presentationFullscreen) {
+      if (code === KeyCode.KEYCODE_ESCAPE) void this.togglePresentationFullscreen();
+      else if (code === KeyCode.KEYCODE_DPAD_LEFT || code === KeyCode.KEYCODE_PAGE_UP) {
+        void this.showCoursewarePage(this.coursewareIndex - 1);
+      } else if (code === KeyCode.KEYCODE_DPAD_RIGHT || code === KeyCode.KEYCODE_PAGE_DOWN ||
+        code === KeyCode.KEYCODE_SPACE) {
+        void this.advancePresentation();
+      }
+      return;
+    }
+    if (this.mode === 'courseware' && ctrl && code === KeyCode.KEYCODE_S) {
+      if (this.isWord()) void this.saveWordCopy();
+      else if (this.coursewareKind === 'pdf') void this.saveAnnotatedCoursewarePdf();
+      return;
+    }
+    if (this.mode === 'courseware' && !alt && !ctrl && !this.overlayBlocksInk()) {
+      switch (code) {
+        case KeyCode.KEYCODE_DPAD_LEFT:
+        case KeyCode.KEYCODE_DPAD_UP:
+        case KeyCode.KEYCODE_PAGE_UP: void this.showCoursewarePage(this.coursewareIndex - 1); return;
+        case KeyCode.KEYCODE_DPAD_RIGHT:
+        case KeyCode.KEYCODE_DPAD_DOWN:
+        case KeyCode.KEYCODE_PAGE_DOWN:
+        case KeyCode.KEYCODE_SPACE: void this.advancePresentation(); return;
+        case KeyCode.KEYCODE_MOVE_HOME: void this.showCoursewarePage(0); return;
+        case KeyCode.KEYCODE_MOVE_END: void this.showCoursewarePage(this.coursewareCount - 1); return;
+        case KeyCode.KEYCODE_ESCAPE: this.exitCourseware(); return;
+      }
+    }
     if (ctrl && code === KeyCode.KEYCODE_Z) {
       this.undoAction();
     } else if (ctrl && code === KeyCode.KEYCODE_Y) {
@@ -2711,7 +4120,12 @@ this.rebuildAutoSave();
   // BoardAsset.Transform（行向量 3x2）→ Matrix4：经 renderMatrix4Values 共轭到
   // ArkUI .transform() 的组件中心锚点，精确复刻 C# RenderTransformOrigin(0,0)。
   private boardAssetMatrix(asset: BoardAsset): matrix4.Matrix4Transit {
-    const v = renderMatrix4Values(asset.Left, asset.Top, asset.Width, asset.Height, asset.Transform);
+    return this.boardObjectMatrix(asset.Left, asset.Top, asset.Width, asset.Height, asset.Transform);
+  }
+
+  private boardObjectMatrix(left: number, top: number, width: number, height: number,
+    transform: number[] | null): matrix4.Matrix4Transit {
+    const v = renderMatrix4Values(left, top, width, height, appendTransform(transform, this.boardView));
     return matrix4.init([
       v[0], v[1], v[2], v[3],
       v[4], v[5], v[6], v[7],
@@ -2749,6 +4163,86 @@ this.rebuildAutoSave();
     }
   }
 
+  private async choosePaperScan(capture: boolean): Promise<void> {
+    this.scanBusy = true;
+    try {
+      let uri = '';
+      if (capture) {
+        const result = await cameraPicker.pick(getContext(this) as common.UIAbilityContext,
+          [cameraPicker.PickerMediaType.PHOTO], { cameraPosition: camera.CameraPosition.CAMERA_POSITION_UNSPECIFIED });
+        if (result.resultCode === 0) uri = result.resultUri;
+      } else {
+        const result = await new picker.PhotoViewPicker().select({
+          MIMEType: picker.PhotoViewMIMETypes.IMAGE_TYPE, maxSelectNumber: 1
+        });
+        uri = result.photoUris[0] ?? '';
+      }
+      if (!uri) return;
+      this.officeRendererMounted = true;
+      const preview = await this.officeSource.openScan(uri);
+      this.scanCorners = preview.corners;
+      this.scanSource = preview;
+      this.scanOutput = null;
+      this.scanCorner = -1;
+    } catch (error) {
+      promptAction.showToast({ message: (error as Error).message || t('dialogs.toast.readPaperPhotoFailed'), duration: 2400 });
+    } finally {
+      this.scanBusy = false;
+    }
+  }
+
+  private scanPreviewWidth(): number {
+    const preview = this.scanOutput ?? this.scanSource;
+    if (preview === null) return 1;
+    return Math.max(1, Math.min(610, this.windowWidth * 0.85,
+      this.windowHeight * 0.56 * preview.width / preview.height));
+  }
+
+  private scanPreviewHeight(): number {
+    const preview = this.scanOutput ?? this.scanSource;
+    return preview === null ? 1 : this.scanPreviewWidth() * preview.height / preview.width;
+  }
+
+  private setScanCorner(x: number, y: number): void {
+    const corners = this.scanCorners.slice();
+    corners[this.scanCorner * 2] = Math.max(0, Math.min(1, x / this.scanPreviewWidth()));
+    corners[this.scanCorner * 2 + 1] = Math.max(0, Math.min(1, y / this.scanPreviewHeight()));
+    this.scanCorners = corners;
+    this.scanCorner = this.scanCorner === 3 ? -1 : this.scanCorner + 1;
+  }
+
+  private async correctPaperScan(): Promise<void> {
+    this.scanBusy = true;
+    try {
+      this.scanOutput = await this.officeSource.renderScan(this.scanCorners, this.scanFilter);
+    } catch (error) {
+      promptAction.showToast({ message: (error as Error).message || t('dialogs.toast.paperCorrectionFailed'), duration: 2400 });
+    } finally {
+      this.scanBusy = false;
+    }
+  }
+
+  private async closePaperScan(): Promise<void> {
+    const hadPhoto = this.scanSource !== null;
+    this.scanOpen = false;
+    this.scanSource = null;
+    this.scanOutput = null;
+    this.scanCorners = [];
+    this.scanCorner = -1;
+    if (hadPhoto) {
+      try { await this.officeSource.closeScan(); } catch {}
+    }
+  }
+
+  private async insertPaperScan(): Promise<void> {
+    const preview = this.scanOutput;
+    if (preview === null) return;
+    const scale = Math.min(this.windowWidth * 0.7 / preview.width, this.windowHeight * 0.7 / preview.height, 1);
+    this.addBoardImage('scan-' + util.generateRandomUUID() + '.jpg', preview.encoded, 'image/jpeg',
+      Math.max(1, preview.width * scale), Math.max(1, preview.height * scale));
+    await this.closePaperScan();
+  }
+
   private async insertBoardImage(): Promise<void> {
     if (this.storage === null) {
       return;
@@ -2782,15 +4276,19 @@ this.rebuildAutoSave();
     for (let i = 0; i < encoded.length; i++) {
       data += String.fromCharCode(encoded[i]);
     }
+    this.addBoardImage(id + '.png', data, 'image/png', 320, 240);
+  }
+
+  private addBoardImage(name: string, data: string, contentType: string, width: number, height: number): void {
     this.board.Current.Images.push({
-      Id: id,
-      Name: id + '.png',
+      Id: name,
+      Name: name,
       Data: data,
-      ContentType: 'image/png',
-      Left: Math.max(0, (this.windowWidth - 320) / 2),
-      Top: Math.max(0, (this.windowHeight - 240) / 2),
-      Width: 320,
-      Height: 240,
+      ContentType: contentType,
+      Left: Math.max(0, (this.windowWidth - width) / 2),
+      Top: Math.max(0, (this.windowHeight - height) / 2),
+      Width: width,
+      Height: height,
       LayerOrder: null,
       Opacity: 1,
       Transform: null
@@ -2833,7 +4331,7 @@ this.rebuildAutoSave();
     const id = 'vid-' + Date.now();
     const path = this.storage.importUriToSandbox(result.photoUris[0], id + '.mp4');
     if (path === null) {
-      promptAction.showToast({ message: '视频导入失败', duration: 2000 });
+      promptAction.showToast({ message: t('dialogs.toast.videoImportFailed'), duration: 2000 });
       return;
     }
     const file = fileIo.openSync(path, fileIo.OpenMode.READ_ONLY);
@@ -2883,10 +4381,12 @@ this.rebuildAutoSave();
   }
 
   private applyGestures(): void {
+    const useBoardGestures = this.boardOpen && this.settings.gesture.AutoSwitchTwoFingerGesture;
+    this.controller.MultiTouchEnabled = this.mode !== 'courseware' && !useBoardGestures && this.settings.gesture.isEnableMultiTouchMode;
     this.controller.ConfigureGestures(
-      this.settings.gesture.isEnableTwoFingerZoom,
-      this.settings.gesture.isEnableTwoFingerTranslate,
-      this.settings.gesture.isEnableTwoFingerRotation
+      this.mode !== 'courseware' && (useBoardGestures || this.settings.gesture.isEnableTwoFingerZoom),
+      this.mode !== 'courseware' && (useBoardGestures || this.settings.gesture.isEnableTwoFingerTranslate),
+      this.mode !== 'courseware' && this.settings.gesture.isEnableTwoFingerRotation
     );
     // 缩放阻尼：吸收 88% 的对数缩放增量，死区 2 vp。
     this.controller.ZoomDamping = 0.88;
@@ -2942,23 +4442,34 @@ this.rebuildAutoSave();
   }
 
   private boardBackgroundColor(): string {
-    if (this.boardBackground === 1) {
+    if (this.boardBackground === BoardBackground.White || this.boardBackground === BoardBackground.Coordinate) {
       return '#FFFAFAFA';
     }
+    if (this.boardBackground === BoardBackground.Cream) return '#FFF4ECD9';
     return '#FF1F3B2C';
+  }
+
+  private hasBoardGrid(): boolean {
+    return this.boardBackground === BoardBackground.Grid || this.boardBackground === BoardBackground.Lined ||
+      this.boardBackground === BoardBackground.Coordinate;
+  }
+
+  private setBoardPaper(background: BoardBackground): void {
+    this.board.Current.Paper = backgroundName(background);
+    this.boardBackground = background;
+    if (this.hasBoardGrid()) this.drawBoardGrid();
   }
 
   // G1 套索擦覆盖层：闭合路径 + 虚线描边 + 35α 填充（视图 DIP，与控制器 LassoPath 同坐标）。
   private drawLassoOverlay(): void {
+    const lasso = this.controller.IsLassoErasing && this.controller.LassoPath.length >= 2;
+    const effectsVisible = lasso || this.controller.DotAnimations.length > 0;
+    if (!this.inkEffectsVisible && !effectsVisible) return;
+    this.inkEffectsVisible = effectsVisible;
     const context = this.lassoContext;
     context.clearRect(0, 0, this.windowWidth, this.windowHeight);
-    if (!this.controller.IsLassoErasing) {
-      return;
-    }
+    if (!lasso) return;
     const path = this.controller.LassoPath;
-    if (path.length < 2) {
-      return;
-    }
     context.beginPath();
     context.moveTo(path[0].X, path[0].Y);
     for (let i = 1; i < path.length; i++) {
@@ -3014,13 +4525,13 @@ this.rebuildAutoSave();
   }
 
   private drawBoardGrid(): void {
-    const spacing = this.board.GridSpacing;
+    const spacing = this.board.Current.GridSpacing ?? this.board.GridSpacing;
     const width = this.windowWidth;
     const height = this.windowHeight;
     this.boardGridContext.clearRect(0, 0, width, height);
-    this.boardGridContext.strokeStyle = this.boardBackground === 3 ? '#33000000' : '#22FFFFFF';
+    this.boardGridContext.strokeStyle = this.boardBackground === BoardBackground.Grid ? '#22FFFFFF' : '#33000000';
     this.boardGridContext.lineWidth = 1;
-    if (this.boardBackground === 2) {
+    if (this.boardBackground !== BoardBackground.Lined) {
       for (let x = spacing; x < width; x += spacing) {
         this.boardGridContext.beginPath();
         this.boardGridContext.moveTo(x, 0);
@@ -3041,22 +4552,21 @@ this.rebuildAutoSave();
     this.controller.BindDocument(this.board.Current.Document);
     this.boardOpen = true;
     this.mode = 'board';
-    // 自动开关两指缩放：进入画板临时启用两指缩放（离开恢复设置值）。
-    if (this.settings.gesture.AutoSwitchTwoFingerGesture) {
-      this.controller.ConfigureGestures(true, this.settings.gesture.isEnableTwoFingerTranslate, this.settings.gesture.isEnableTwoFingerRotation);
-    }
+    this.applyGestures();
     this.syncBoard();
     this.refreshScene();
   }
 
   private exitBoard(): void {
+    this.rememberBoardPage();
+    this.board = this.mainBoard;
+    this.sideBoardOpen = false;
     this.releaseBoardPixelMaps();
     this.boardOpen = false;
     this.mode = 'annotate';
     this.controller.BindDocument(this.annotateDocument);
-    if (this.settings.gesture.AutoSwitchTwoFingerGesture) {
-      this.applyGestures();
-    }
+    this.controller.ViewTransform = identityMatrix();
+    this.applyGestures();
     this.refreshScene();
   }
 
@@ -3083,13 +4593,13 @@ this.rebuildAutoSave();
     this.settings.startup.isEnableNibMode = next;
     this.controller.Palm.NibMode = next;
     this.persistSettings();
-    promptAction.showToast({ message: next ? '笔尖模式' : '手指模式', duration: 1200 });
+    promptAction.showToast({ message: next ? t('app.shell.nibMode') : t('app.shell.fingerMode'), duration: 1200 });
   }
 
   // 退出应用：二次确认（advanced.isSecondConfimeWhenShutdownApp）后 terminateSelf。
   private requestExit(): void {
     if (this.settings.advanced.isSecondConfimeWhenShutdownApp && this.pendingYesNo !== 'exit') {
-      this.yesNoMessage = '退出 InkCanvas？';
+      this.yesNoMessage = t('app.shell.exitConfirm');
       this.pendingYesNo = 'exit';
       this.yesNoOpen = true;
       return;
@@ -3108,7 +4618,7 @@ this.rebuildAutoSave();
   // 画笔光标直径：橡皮按擦除半径，书写按笔宽。
   private cursorDiameter(): number {
     if (this.controller.Tool === InkTool.Eraser) {
-      return Math.max(8, this.eraserRadiusForSize(this.settings.canvas.eraserSize) * 2);
+      return Math.max(8, this.controller.effectiveEraserRadius * 2 * this.viewScale());
     }
     return Math.max(8, this.controller.CurrentAttributes.BaseWidth * 2);
   }
@@ -3198,7 +4708,7 @@ this.rebuildAutoSave();
     this.persistSettings();
     this.calibrationOpen = false;
     this.calibrationSamples = [];
-    promptAction.showToast({ message: '校准乘数 ' + m.toFixed(2), duration: 2000 });
+    promptAction.showToast({ message: t('app.calibration.multiplier', m.toFixed(2)), duration: 2000 });
   }
 
   private syncBoard(): void {
@@ -3206,14 +4716,367 @@ this.rebuildAutoSave();
     this.boardImagesVersion++;
     this.boardIndex = this.board.CurrentIndex;
     this.boardPageCount = this.board.PageCount;
-    this.boardBackground = this.board.Background;
+    this.boardBackground = boardPaper(this.board.Current.Paper, this.board.Background);
     this.controller.BindDocument(this.board.Current.Document);
+    this.controller.ViewTransform = this.board.Current.ViewTransform === undefined ?
+      identityMatrix() : matrixFromArray(this.board.Current.ViewTransform);
+    this.controller.SetActiveInkLayer(this.board.Current.ActiveInkLayer);
+    this.refreshNativeBoardObjects();
+    this.activeInkLayer = this.controller.ActiveInkLayer;
+    this.inkLayerCount = this.controller.Document.InkLayerCount;
     this.refreshScene();
   }
 
+  private refreshNativeBoardObjects(): void {
+    this.boardNativeObjects = boardNativeText(this.board.Current.TextObjects, false)
+      .concat(boardNativeText(this.board.Current.FormulaObjects, true));
+    this.boardImagesVersion++;
+  }
+
+  private rememberBoardPage(): void {
+    const page = this.board.Current;
+    if (this.controller.Document !== page.Document) return;
+    page.ViewTransform = matrixToArray(this.controller.ViewTransform);
+    page.Viewport = [this.windowWidth, this.windowHeight];
+    page.ActiveInkLayer = this.controller.ActiveInkLayer;
+  }
+
+  @Builder
+  BoardLayerSwitcher() {
+    Row({ space: 8 }) {
+      Button('‹').enabled(this.activeInkLayer > 0)
+        .onClick(() => this.switchBoardLayer(this.activeInkLayer - 1))
+      Text(t('app.board.layerLabel', (this.activeInkLayer + 1) + ' / ' + this.inkLayerCount))
+        .fontSize(13).fontColor(this.dark ? Color.White : Color.Black)
+      Button('›').enabled(this.activeInkLayer + 1 < this.inkLayerCount)
+        .onClick(() => this.switchBoardLayer(this.activeInkLayer + 1))
+      Button('+').accessibilityText(t('app.board.newLayer')).enabled(this.inkLayerCount < 64)
+        .onClick(() => this.addBoardLayer())
+      Button(t('app.module.library')).onClick(() => this.openLibrary())
+    }
+    .padding(6)
+    .backgroundColor(panelBackground(this.dark, this.blurEnabled))
+    .borderRadius(12)
+    .margin({ bottom: is2in1() ? 76 : 88 })
+  }
+
+  private switchBoardLayer(layer: number): void {
+    if (this.controller.SetActiveInkLayer(layer)) {
+      this.activeInkLayer = layer;
+      this.board.Current.ActiveInkLayer = layer;
+    }
+  }
+
+  private addBoardLayer(): void {
+    const doc = this.board.Current.Document;
+    const count = doc.InkLayerCount;
+    if (count >= 64) return;
+    doc.restoreInkLayers(count + 1);
+    this.switchBoardLayer(count);
+    if (this.activeInkLayer !== count) doc.restoreInkLayers(count);
+    this.inkLayerCount = doc.InkLayerCount;
+  }
+
+  private openConstruction(): void {
+    if (!this.boardOpen) return;
+    this.constructionGroup = '';
+    this.construction = newConstruction();
+    this.constructionError = '';
+    const source = this.controller.Selection[0]?.ShapeSource;
+    if (source?.Provider === GEOMETRY_PROVIDER) {
+      try {
+        this.construction = JSON.parse(source.Definition) as GeometryConstruction;
+        this.constructionGroup = source.GroupId;
+      } catch {}
+    }
+    this.constructionOpen = true;
+  }
+
+  private async chooseConstruction(): Promise<void> {
+    if (this.coursewareBusy) return;
+    this.coursewareBusy = true;
+    try {
+      const selected = await new picker.DocumentViewPicker().select({ maxSelectNumber: 1, fileSuffixFilters: ['.ggb'] });
+      if (selected.length === 0) return;
+      this.officeRendererMounted = true;
+      const model = JSON.parse(await this.officeSource.readGgb(selected[0])) as GeometryConstruction;
+      this.construction = model;
+      this.constructionGroup = '';
+      this.constructionError = model.skipped > 0 ? t('app.construction.skipped', model.skipped) : '';
+    } catch (error) {
+      this.constructionError = (error as Error).message || t('app.construction.importFailed');
+    } finally {
+      this.coursewareBusy = false;
+    }
+  }
+
+  private setConstructionPoint(index: number, xAxis: boolean, text: string): void {
+    const number = Number(text);
+    if (text.trim().length === 0 || !Number.isFinite(number) || Math.abs(number) > 1e6) return;
+    const point = this.construction.points[index];
+    if (xAxis) point.x = number;
+    else point.y = number;
+  }
+
+  private applyConstruction(): void {
+    try {
+      const model = this.construction;
+      const frame = model.placement;
+      const placement = frame?.length === 6 ? new Matrix3x2(frame[0], frame[1], frame[2], frame[3], frame[4], frame[5]) :
+        multiplyMatrix(constructionPlacement(model, this.windowWidth, this.windowHeight), invertMatrix(this.controller.ViewTransform));
+      const existing = this.controller.Document.Strokes.find((stroke: InkStroke): boolean =>
+        stroke.ShapeSource?.GroupId === this.constructionGroup);
+      const group = this.constructionGroup || util.generateRandomUUID();
+      const strokes = constructionStrokes(model, placement, existing?.Attributes ?? this.controller.CurrentAttributes, group);
+      const applied = this.constructionGroup ? this.controller.ReplaceShapeGroup(group, strokes, t('app.construction.undoEdit')) :
+        this.controller.InsertStrokes(strokes, t('app.construction.undoInsert'));
+      if (!applied) throw new Error('没有可插入的图形，或当前画布正在书写');
+      this.constructionOpen = false;
+    } catch (error) {
+      this.constructionError = (error as Error).message;
+    }
+  }
+
+  private insertFormulaPlot(kind: number, formula: string, second: string): void {
+    try {
+      const definition = createDefaultPlotDefinition();
+      definition.Kind = kind;
+      definition.Formula = formula;
+      definition.SecondFormula = second;
+      const scale = Math.min(this.windowWidth * 0.65 / PLOT_WIDTH, this.windowHeight * 0.65 / PLOT_HEIGHT);
+      const view = new Matrix3x2(scale, 0, 0, scale, (this.windowWidth - PLOT_WIDTH * scale) / 2,
+        (this.windowHeight - PLOT_HEIGHT * scale) / 2);
+      const placement = multiplyMatrix(view, invertMatrix(this.controller.ViewTransform));
+      const strokes = plotInk(definition, this.controller.CurrentAttributes, placement);
+      if (this.controller.InsertStrokes(strokes, t('app.menu.formulaPlot'))) this.plotOpen = false;
+    } catch (error) {
+      this.plotError = (error as Error).message;
+    }
+  }
+
+  private closeMcp(): void {
+    this.mcpClient?.disconnect();
+    this.mcpClient = null;
+    this.mcpOpen = false;
+    this.mcpBusy = false;
+    this.mcpConnected = false;
+    this.mcpAssistantEnabled = false;
+    this.mcpNames = [];
+    this.mcpTools = [];
+    this.mcpResult = '';
+    this.mcpToolDetail = '';
+    this.mcpSelectedKind = '';
+    this.mcpTemplateUri = '';
+    this.mcpSelection = -1;
+  }
+
+  private async toggleMcpServer(): Promise<void> {
+    this.mcpServerBusy = true;
+    try {
+      if (this.mcpServerToken) {
+        await this.mcpServer.stop();
+        this.mcpServerToken = '';
+      } else {
+        this.mcpServerToken = await this.mcpServer.start({
+          status: (): string => JSON.stringify({
+            surface: this.mode, whiteboard: this.boardOpen,
+            page: this.boardOpen ? this.boardIndex + 1 : this.coursewareIndex + 1,
+            strokes: this.controller.Document.Count
+          }),
+          addText: (value: string): boolean => {
+            if (!this.boardOpen || this.boardFileBusy) return false;
+            const point = transformPointByMatrix(invertMatrix(this.controller.ViewTransform), this.windowWidth * 0.22,
+              this.windowHeight * 0.23);
+            this.addNativeBoardObject(value.trim(), '', point.X, point.Y);
+            return true;
+          }
+        });
+      }
+    } catch (error) {
+      promptAction.showToast({ message: (error as Error).message || t('dialogs.toast.mcpServerStartFailed') });
+    } finally {
+      this.mcpServerBusy = false;
+    }
+  }
+
+  private async copyMcpServerConfig(): Promise<void> {
+    try {
+      const text = '{\n  "type": "streamable-http",\n  "url": "' + DESKTOP_MCP_ENDPOINT +
+        '",\n  "headers": { "Authorization": "Bearer ' + this.mcpServerToken + '" }\n}';
+      await pasteboard.getSystemPasteboard().setData(pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, text));
+      promptAction.showToast({ message: t('dialogs.toast.mcpConfigCopied') });
+    } catch {
+      promptAction.showToast({ message: t('dialogs.toast.mcpConfigCopyFailed') });
+    }
+  }
+
+  private async connectMcp(url: string, token: string): Promise<void> {
+    if (!is2in1() || this.mcpBusy) return;
+    this.mcpClient?.disconnect();
+    const client = new DesktopMcp();
+    this.mcpClient = client;
+    this.mcpConnected = false;
+    this.mcpAssistantEnabled = false;
+    this.mcpBusy = true;
+    this.mcpNames = [];
+    this.mcpTools = [];
+    this.mcpResult = '';
+    this.mcpToolDetail = '';
+    this.mcpSelectedKind = '';
+    this.mcpTemplateUri = '';
+    this.mcpSelection = -1;
+    try {
+      const tools = await client.connect(url, token, (updated: McpTool[]) => {
+        if (this.mcpClient === client) this.applyMcpCatalog(updated);
+      });
+      if (this.mcpClient !== client) return;
+      this.applyMcpCatalog(tools);
+      this.mcpConnected = true;
+      this.mcpResult = tools.length === 0 ? t('app.mcp.connectedEmpty') : t('app.mcp.loaded', tools.length);
+    } catch (error) {
+      if (this.mcpClient === client) this.mcpResult = (error as Error).message;
+    } finally {
+      if (this.mcpClient === client) this.mcpBusy = false;
+    }
+  }
+
+  private applyMcpCatalog(tools: McpTool[]): void {
+    const previous = this.mcpTools[this.mcpSelection];
+    this.mcpTools = tools;
+    this.mcpNames = tools.map((tool: McpTool): string => {
+      if (tool.kind === 'resources') return t('app.mcp.resourceName', tool.name);
+      if (tool.kind === 'resourceTemplates') return t('app.mcp.resourceTemplateName', tool.name);
+      if (tool.kind === 'prompts') return t('app.mcp.promptName', tool.name);
+      return t('app.mcp.toolName', tool.name);
+    });
+    this.mcpSelection = previous === undefined ? -1 : tools.findIndex((item: McpTool): boolean =>
+      item.kind === previous.kind && item.name === previous.name && item.uri === previous.uri &&
+      item.uriTemplate === previous.uriTemplate);
+    this.describeMcpSelection();
+  }
+
+  private selectMcpTool(index: number): void {
+    if (!is2in1() || index < 0 || index >= this.mcpTools.length) return;
+    this.mcpSelection = index;
+    this.describeMcpSelection();
+    this.mcpResult = '';
+  }
+
+  private describeMcpSelection(): void {
+    const tool = this.mcpTools[this.mcpSelection];
+    if (tool === undefined) {
+      this.mcpSelectedKind = '';
+      this.mcpToolDetail = '';
+      this.mcpTemplateUri = '';
+      return;
+    }
+    this.mcpSelectedKind = tool.kind;
+    this.mcpTemplateUri = tool.uriTemplate ?? '';
+    this.mcpToolDetail = tool.name + '\n' + (tool.description ?? '') + '\n' +
+      (tool.uri ?? tool.uriTemplate ?? (tool.inputSchema === undefined ? '' : JSON.stringify(tool.inputSchema, null, 2)));
+  }
+
+  private async invokeMcp(json: string): Promise<void> {
+    const client = this.mcpClient;
+    const tool = this.mcpTools[this.mcpSelection];
+    if (!is2in1() || this.mcpBusy || client === null || tool === undefined) return;
+    this.mcpBusy = true;
+    try {
+      const response = await client.invoke(tool, json);
+      if (this.mcpClient === client) this.mcpResult = response.slice(0, 16000);
+    } catch (error) {
+      if (this.mcpClient === client) this.mcpResult = (error as Error).message;
+    } finally {
+      if (this.mcpClient === client) this.mcpBusy = false;
+    }
+  }
+
+  private async captureDesktopRegion(revealCanvas: boolean = false): Promise<void> {
+    if (!is2in1() || this.screenPickBusy) return;
+    this.screenPickBusy = true;
+    try {
+      const capture = await screenshot.pick();
+      const pixel = capture.pixelMap;
+      try {
+        const packer = image.createImagePacker();
+        try {
+          const data = await packer.packing(pixel, { format: 'image/jpeg', quality: 88 });
+          const rect = capture.pickRect;
+          if (rect.width <= 0 || rect.height <= 0) return;
+          if (revealCanvas) await desktopToolbar.showMain();
+          if (!this.boardOpen) this.openBoard();
+          this.rememberBoardPage();
+          if (!this.board.addPage()) throw new Error(t('app.board.pageLimit'));
+          const scale = Math.min(this.windowWidth * 0.9 / rect.width, this.windowHeight * 0.82 / rect.height);
+          const width = rect.width * scale;
+          const height = rect.height * scale;
+          this.board.Current.Images.push({
+            Id: util.generateRandomUUID(), Name: '屏幕取景.jpg',
+            Data: new util.Base64Helper().encodeToStringSync(new Uint8Array(data)), ContentType: 'image/jpeg',
+            Left: (this.windowWidth - width) / 2, Top: (this.windowHeight - height) / 2,
+            Width: width, Height: height, LayerOrder: null, Transform: null
+          });
+          this.syncBoard();
+        } finally {
+          await packer.release();
+        }
+      } finally {
+        await pixel.release();
+      }
+    } catch (error) {
+      promptAction.showToast({ message: t('app.board.captureIncomplete', (error as Error).message) });
+    } finally {
+      this.screenPickBusy = false;
+    }
+  }
+
   private boardNavigate(delta: number): void {
+    this.rememberBoardPage();
     this.board.navigate(delta);
     this.syncBoard();
+  }
+
+  private updateBoardNavigator(): void {
+    const inverse = invertMatrix(this.controller.ViewTransform);
+    const corners: number[] = [];
+    const bounds = [Infinity, Infinity, -Infinity, -Infinity];
+    const items: number[][] = [];
+    for (const coordinate of [[0, 0], [this.windowWidth, 0],
+      [this.windowWidth, this.windowHeight], [0, this.windowHeight]]) {
+      const point = transformPointByMatrix(inverse, coordinate[0], coordinate[1]);
+      corners.push(point.X, point.Y);
+      this.expandNavigatorBounds(bounds, [point.X, point.Y, point.X, point.Y]);
+    }
+    const page = this.board.Current;
+    const strokes = page.Document.Strokes;
+    const stride = Math.max(1, Math.ceil(strokes.length / 1500));
+    for (let i = 0; i < strokes.length; i++) {
+      const box = strokes[i].bounds();
+      if (box.isEmpty()) continue;
+      const rectangle = [box.Left, box.Top, box.Right, box.Bottom];
+      this.expandNavigatorBounds(bounds, rectangle);
+      if (i % stride === 0) items.push(rectangle);
+    }
+    for (const asset of page.Images.concat(page.Media)) {
+      const box = transformedBounds(asset.Left, asset.Top, asset.Width, asset.Height, asset.Transform);
+      this.expandNavigatorBounds(bounds, box);
+      items.push(box);
+    }
+    this.boardNavigator = { bounds: bounds, viewport: corners, items: items };
+  }
+
+  private expandNavigatorBounds(bounds: number[], box: number[]): void {
+    bounds[0] = Math.min(bounds[0], box[0]);
+    bounds[1] = Math.min(bounds[1], box[1]);
+    bounds[2] = Math.max(bounds[2], box[2]);
+    bounds[3] = Math.max(bounds[3], box[3]);
+  }
+
+  private navigateBoardTo(x: number, y: number): void {
+    const view = this.controller.ViewTransform;
+    const point = transformPointByMatrix(view, x, y);
+    this.controller.adjustViewport(this.windowWidth / 2, this.windowHeight / 2,
+      this.windowWidth / 2 - point.X, this.windowHeight / 2 - point.Y, 1);
   }
 
   // 原子清空当前画板页（墨迹+图片+视频，单页内撤销单元整体恢复）。
@@ -3228,7 +5091,7 @@ this.rebuildAutoSave();
   // 衍至新页：选中墨迹克隆到新页（单撤销单元在新页）。元素选区桥（G2）未建，图片/视频暂不随行。
   private cloneSelectionToNewPage(): void {
     if (this.controller.Selection.length === 0) {
-      promptAction.showToast({ message: '请先框选墨迹', duration: 1500 });
+      promptAction.showToast({ message: t('app.board.selectInkFirst'), duration: 1500 });
       return;
     }
     if (this.board.cloneSelectionToNewPage(this.controller.Selection.slice(), [], [], 'c' + Date.now())) {
@@ -3236,48 +5099,339 @@ this.rebuildAutoSave();
     }
   }
 
-  private async saveBoard(): Promise<void> {
-    if (this.storage === null) {
+  private async saveBoard(entireBoard: boolean = true): Promise<void> {
+    if (this.boardFileBusy) {
       return;
     }
+    this.boardFileBusy = true;
     try {
+      this.controller.FlushTouchLift();
+      this.rememberBoardPage();
+      const bytes = entireBoard
+        ? this.captureBoardArchive()
+        : util.TextEncoder.create('utf-8').encodeInto(this.board.savePageJson(this.boardIndex));
       const docPicker = new picker.DocumentViewPicker();
-      const uris = await docPicker.save({ newFileNames: ['board.icink'] });
+      const uris = await docPicker.save({ newFileNames: [entireBoard ? 'board.icink' : 'page.icink'] });
       if (uris.length === 0) {
         return;
       }
-      const file = fileIo.openSync(uris[0], fileIo.OpenMode.CREATE | fileIo.OpenMode.READ_WRITE | fileIo.OpenMode.TRUNC);
-      fileIo.writeSync(file.fd, this.board.saveBoardJson());
-      fileIo.closeSync(file);
-      promptAction.showToast({ message: '画板已保存', duration: 2000 });
+      await writeBoardArchive(uris[0], bytes);
+      promptAction.showToast({ message: entireBoard ? t('app.board.saved') : t('app.board.pageSaved'), duration: 2000 });
     } catch (e) {
-      promptAction.showToast({ message: '保存失败', duration: 2000 });
+      promptAction.showToast({ message: t('dialogs.toast.saveFailed'), duration: 2000 });
+    } finally {
+      this.boardFileBusy = false;
     }
   }
 
-  private async loadBoard(): Promise<void> {
-    if (this.storage === null) {
+  private async loadBoard(entireBoard: boolean = true): Promise<void> {
+    if (this.boardFileBusy) {
       return;
     }
+    this.boardFileBusy = true;
     try {
       const docPicker = new picker.DocumentViewPicker();
-      const uris = await docPicker.select({ maxSelectNumber: 1, fileSuffixFilters: ['.icink'] });
+      const uris = await docPicker.select({ maxSelectNumber: 1, fileSuffixFilters: ['.icink', '.icboard', '.uink'] });
       if (uris.length === 0) {
         return;
       }
-      const path = this.storage.importUriToSandbox(uris[0], 'board-load.icink');
-      if (path === null) {
-        return;
-      }
-      const text = this.storage.readText('board-load.icink');
-      if (text !== null) {
-        this.board.loadJson(text);
+      if (coursewareFileName(uris[0]).toLowerCase().endsWith('.uink')) {
+        await this.openUink(uris[0]);
+      } else if (entireBoard) {
+        const hasContent = this.mainBoard.Pages.some((page) =>
+          page.Document.Count > 0 || page.Images.length > 0 || page.Media.length > 0);
+        if (hasContent) {
+          const result = await this.getUIContext().getPromptAction().showDialog({
+            title: t('app.board.openBoard.title'),
+            message: t('app.board.openBoard.message'),
+            buttons: [{ text: t('dialogs.common.cancel'), color: '#666666' }, { text: t('dialogs.common.replace'), color: '#0067C0' }]
+          });
+          if (result.index !== 1) return;
+        }
+        await this.applyBoardFile(uris[0]);
+      } else {
+        const result = await readBoardArchive(uris[0]);
+        const incoming = new BoardDocument();
+        incoming.loadJson(result.Json);
+        const current = this.board.Current;
+        if (current.Document.Count > 0 || current.Images.length > 0 || current.Media.length > 0) {
+          const confirm = await this.getUIContext().getPromptAction().showDialog({
+            title: t('app.board.openPage.title'),
+            message: t('app.board.openPage.message'),
+            buttons: [{ text: t('dialogs.common.cancel'), color: '#666666' }, { text: t('dialogs.common.replace'), color: '#0067C0' }]
+          });
+          if (confirm.index !== 1) return;
+        }
+        this.board.Pages[this.board.CurrentIndex] = incoming.Current;
         this.releaseBoardPixelMaps();
-        this.boardImagesVersion++;
         this.syncBoard();
       }
     } catch (e) {
-      promptAction.showToast({ message: '画板文件无效或打开失败', duration: 2000 });
+      promptAction.showToast({ message: (e as Error).message || t('dialogs.toast.boardOpenFailed'), duration: 2000 });
+    } finally {
+      this.boardFileBusy = false;
+    }
+  }
+
+  private captureBoardArchive(): Uint8Array {
+    this.controller.FlushTouchLift();
+    this.rememberBoardPage();
+    const indices = this.mainBoard.Pages.map((_, index: number) => index);
+    const side = this.sideBoard;
+    const sidePack = side?.toPack(side.Pages.map((_, index: number) => index));
+    return BoardArchive.save(this.mainBoard.toPack(indices), this.boardArchive, sidePack, side?.CurrentIndex ?? 0);
+  }
+
+  private async openUink(path: string): Promise<void> {
+    if (this.coursewareBusy) return;
+    const mounted = this.officeRendererMounted;
+    this.coursewareBusy = true;
+    try {
+      this.officeRendererMounted = true;
+      let text = '';
+      try {
+        text = await this.officeSource.readUink(path);
+      } catch (error) {
+        if ((error as Error).message !== '此 UInk 文稿需要 .extra 图片资源') throw new Error((error as Error).message);
+        promptAction.showToast({ message: t('app.board.chooseExtraResource') });
+        const document = new fileUri.FileUri(path);
+        const resources = await new picker.DocumentViewPicker().select({
+          maxSelectNumber: 1, fileSuffixFilters: ['.extra'], defaultFilePathUri: document.getFullDirectoryUri()
+        });
+        if (resources.length === 0) return;
+        const resource = new fileUri.FileUri(resources[0]);
+        if (resource.name.toLowerCase() !== (document.name + '.extra').toLowerCase()) {
+          throw new Error('请选择与 UInk 文稿同名的 .extra 图片资源');
+        }
+        text = await this.officeSource.readUink(path, resources[0]);
+      }
+      const archive = await decodeBoardArchive(util.TextEncoder.create('utf-8').encodeInto(text));
+      if (this.mode === 'courseware') this.exitCourseware(false);
+      this.applyBoardArchive(archive);
+    } finally {
+      this.officeRendererMounted = mounted && this.mode === 'courseware';
+      this.coursewareBusy = false;
+    }
+  }
+
+  private async saveUink(): Promise<void> {
+    if (this.boardFileBusy || this.coursewareBusy || !this.boardOpen) return;
+    this.boardFileBusy = true;
+    this.coursewareBusy = true;
+    const mounted = this.officeRendererMounted;
+    try {
+      if (this.sideBoard !== null || this.boardArchive?.SideJson) throw new Error('板中板请随 Ink Canvas 文稿保存');
+      this.controller.FlushTouchLift();
+      this.rememberBoardPage();
+      const indices = this.board.Pages.map((_, index: number) => index);
+      this.officeRendererMounted = true;
+      const files = await this.officeSource.writeUink(JSON.stringify(this.board.toPack(indices)));
+      const paths = await new picker.DocumentViewPicker().save({ newFileNames: ['InkCanvas.uink'] });
+      if (paths.length === 0) return;
+      if (files.length > 1) {
+        const document = new fileUri.FileUri(paths[0]);
+        const name = document.name + '.extra';
+        const directory = document.getFullDirectoryUri();
+        const resources = await new picker.DocumentViewPicker().save({ newFileNames: [name], defaultFilePathUri: directory });
+        if (resources.length === 0) return;
+        const resource = new fileUri.FileUri(resources[0]);
+        if (resource.name !== name || resource.getFullDirectoryUri() !== directory) {
+          throw new Error('图片资源须保存为同目录下的 ' + name);
+        }
+        await writeBoardArchive(resources[0], files[1]);
+      }
+      await writeBoardArchive(paths[0], files[0]);
+      promptAction.showToast({ message: t('app.board.uinkSaved') });
+    } catch (error) {
+      promptAction.showToast({ message: (error as Error).message || t('app.board.uinkSaveFailed') });
+    } finally {
+      this.officeRendererMounted = mounted;
+      this.coursewareBusy = false;
+      this.boardFileBusy = false;
+    }
+  }
+
+  private async applyBoardFile(uri: string): Promise<void> {
+    this.applyBoardArchive(await readBoardArchive(uri));
+  }
+
+  private applyBoardArchive(archive: BoardArchive): void {
+    const main = new BoardDocument();
+    main.loadJson(archive.Json);
+    this.mainBoard = main;
+    this.board = main;
+    this.sideBoard = null;
+    this.sideBoardOpen = false;
+    this.boardArchive = archive;
+    if (this.boardOpen) this.syncBoard();
+    else this.openBoard();
+  }
+
+  private toggleSideBoard(): void {
+    if (!this.boardOpen) return;
+    this.controller.FlushTouchLift();
+    this.rememberBoardPage();
+    const open = !this.sideBoardOpen;
+    if (open && this.sideBoard === null) {
+      const side = new BoardDocument();
+      side.Background = this.mainBoard.Background;
+      const json = this.boardArchive?.SideJson;
+      try {
+        if (json) {
+          side.loadJson(json);
+          side.navigate(this.boardArchive?.SidePage ?? 0);
+        }
+      } catch (error) {
+        promptAction.showToast({ message: t('app.board.sideBoardOpenFailed', (error as Error).message) });
+        return;
+      }
+      this.sideBoard = side;
+    }
+    this.releaseBoardPixelMaps();
+    this.board = open ? this.sideBoard ?? this.mainBoard : this.mainBoard;
+    this.sideBoardOpen = open;
+    this.syncBoard();
+  }
+
+  private openLibrary(): void {
+    this.libraryFiles = (this.storage?.list('board-library') ?? [])
+      .filter((name: string) => name.endsWith('.icink')).sort();
+    this.librarySnapshots = (this.storage?.list('board-history') ?? [])
+      .filter((name: string) => /^\d+-[a-f\d]{8}\.icink$/.test(name)).sort().reverse();
+    this.libraryOpen = true;
+  }
+
+  private async addLibraryBoard(title: string): Promise<void> {
+    if (this.libraryBusy || this.storage === null) return;
+    const name = title.trim() + '.icink';
+    if (/[/\\\x00-\x1f]/.test(name) || title.trim().length === 0 || title.trim().startsWith('.')) {
+      promptAction.showToast({ message: t('app.board.enterValidName') });
+      return;
+    }
+    this.libraryBusy = true;
+    try {
+      await saveLibraryBoard(this.storage.fullPathPublic('board-library'), name, this.captureBoardArchive());
+      if (this.libraryOpen) this.openLibrary();
+    } catch (error) {
+      promptAction.showToast({ message: t('app.board.saveNameExists') });
+    } finally {
+      this.libraryBusy = false;
+    }
+  }
+
+  private async openLibraryBoard(name: string): Promise<void> {
+    if (this.libraryBusy || this.storage === null || this.libraryFiles.indexOf(name) < 0) return;
+    this.libraryBusy = true;
+    try {
+      await this.applyBoardFile(this.storage.fullPathPublic('board-library/' + name));
+      this.libraryOpen = false;
+    } catch (error) {
+      promptAction.showToast({ message: t('app.board.openFailed') });
+    } finally {
+      this.libraryBusy = false;
+    }
+  }
+
+  private async checkpointBoard(): Promise<void> {
+    if (this.libraryBusy || this.storage === null) return;
+    this.libraryBusy = true;
+    try {
+      const name = Date.now().toString() + '-' + util.generateRandomUUID().slice(0, 8) + '.icink';
+      const path = this.storage.fullPathPublic('board-history');
+      await saveLibraryBoard(path, name, this.captureBoardArchive());
+      if (this.libraryOpen) this.openLibrary();
+    } catch (error) {
+      promptAction.showToast({ message: t('app.board.snapshotFailed') });
+    } finally {
+      this.libraryBusy = false;
+    }
+  }
+
+  private async restoreBoardSnapshot(name: string): Promise<void> {
+    if (this.libraryBusy || this.storage === null || this.librarySnapshots.indexOf(name) < 0) return;
+    this.libraryBusy = true;
+    try {
+      const archive = await readBoardArchive(this.storage.fullPathPublic('board-history/' + name));
+      // Restore into the editor while keeping an independent copy of the state being replaced.
+      const backupName = Date.now().toString() + '-' + util.generateRandomUUID().slice(0, 8) + '.icink';
+      await saveLibraryBoard(this.storage.fullPathPublic('board-history'), backupName, this.captureBoardArchive());
+      this.applyBoardArchive(archive);
+      this.libraryOpen = false;
+    } catch (error) {
+      promptAction.showToast({ message: t('app.board.restoreSnapshotFailed') });
+    } finally {
+      this.libraryBusy = false;
+    }
+  }
+
+  private closeBoardCloud(): void {
+    this.cloud?.close();
+    this.cloud = null;
+    this.cloudOpen = false;
+    this.cloudBusy = false;
+    this.cloudConnected = false;
+    this.cloudStatus = '';
+    this.cloudNames = [];
+    this.cloudFiles = [];
+  }
+
+  private async loginBoardCloud(url: string, email: string, password: string): Promise<void> {
+    if (this.cloudBusy) return;
+    this.cloud?.close();
+    const client = new BoardCloud();
+    this.cloud = client;
+    await this.performBoardCloud(client, async (): Promise<void> => {
+      const files = await client.login(url, email, password);
+      if (this.cloud !== client) return;
+      this.setCloudFiles(files);
+      this.cloudConnected = true;
+    });
+  }
+
+  private async uploadBoardCloud(title: string): Promise<void> {
+    const client = this.cloud;
+    const name = title.trim();
+    if (client === null || this.cloudBusy || name.length === 0 || /[/\\\x00-\x1f]/.test(name)) return;
+    await this.performBoardCloud(client, async (): Promise<void> => {
+      const files = await client.upload(name + '.icink', this.captureBoardArchive());
+      if (this.cloud !== client) return;
+      this.setCloudFiles(files);
+      this.cloudStatus = t('app.board.cloudBackedUp');
+    });
+  }
+
+  private async downloadBoardCloud(index: number): Promise<void> {
+    const client = this.cloud;
+    const file = this.cloudFiles[index];
+    if (client === null || file === undefined || this.cloudBusy || this.storage === null) return;
+    const directory = this.storage.fullPathPublic('board-library');
+    await this.performBoardCloud(client, async (): Promise<void> => {
+      const bytes = await client.download(file);
+      const archive = await decodeBoardArchive(bytes);
+      if (this.cloud !== client) return;
+      const filename = file.name.slice(0, -6).replace(/[/\\\x00-\x1f]/g, '_').slice(0, 48);
+      await saveLibraryBoard(directory, '云端-' + filename + '-' + util.generateRandomUUID().slice(0, 8) + '.icink', bytes);
+      if (this.cloud !== client) return;
+      this.applyBoardArchive(archive);
+      this.closeBoardCloud();
+    });
+  }
+
+  private setCloudFiles(files: CloudBoardEntry[]): void {
+    this.cloudFiles = files;
+    this.cloudNames = files.map((file: CloudBoardEntry) => file.name);
+    this.cloudStatus = files.length === 0 ? t('app.board.cloudEmpty') : '';
+  }
+
+  private async performBoardCloud(client: BoardCloud, work: () => Promise<void>): Promise<void> {
+    this.cloudBusy = true;
+    this.cloudStatus = '';
+    try {
+      await work();
+    } catch (error) {
+      if (this.cloud === client) this.cloudStatus = (error as Error).message;
+    } finally {
+      if (this.cloud === client) this.cloudBusy = false;
     }
   }
 
@@ -3348,7 +5502,7 @@ this.rebuildAutoSave();
       return;
     }
     if (!CountdownPiPService.isSupported()) {
-      promptAction.showToast({ message: '此设备不支持画中画悬浮窗', duration: 2000 });
+      promptAction.showToast({ message: t('app.countdown.pipUnsupported'), duration: 2000 });
       return;
     }
     const ok = await this.countdownPiP.start(
@@ -3359,7 +5513,7 @@ this.rebuildAutoSave();
     );
     this.countdownPiPActive = ok;
     if (!ok) {
-      promptAction.showToast({ message: '悬浮窗启动失败', duration: 2000 });
+      promptAction.showToast({ message: t('app.countdown.pipFailed'), duration: 2000 });
     }
   }
 
@@ -3408,7 +5562,7 @@ this.rebuildAutoSave();
     // D5：多次抽取走引擎 draw（部分 Fisher-Yates：抽取内唯一 + 不重复池 + 历史封顶 20）。
     const outputs = this.lottery.draw(count);
     this.lotteryGroups = lotterySplitGroups(outputs);
-    this.lotteryResult = outputs.length === 0 ? '已抽完' : this.lotteryGroups[0];
+    this.lotteryResult = outputs.length === 0 ? t('dialogs.lottery.done') : this.lotteryGroups[0];
     this.lotteryRolling = false;
     if (this.lotterySingle) {
       this.lotteryTimer = setTimeout(() => {
@@ -3432,7 +5586,7 @@ this.rebuildAutoSave();
     }
     const path = this.storage === null ? null : this.storage.importUriToSandbox(uris[0], 'roster.txt');
     if (path === null) {
-      promptAction.showToast({ message: '名单导入失败', duration: 2000 });
+      promptAction.showToast({ message: t('app.lottery.importFailed'), duration: 2000 });
       return;
     }
     let text = '';
@@ -3449,18 +5603,18 @@ this.rebuildAutoSave();
         text = new util.TextDecoder('gbk').decodeToString(bytes);
       }
     } catch (e) {
-      promptAction.showToast({ message: '名单读取失败', duration: 2000 });
+      promptAction.showToast({ message: t('app.lottery.readFailed'), duration: 2000 });
       return;
     }
     const names = parseRoster(text);
     if (names.length === 0) {
-      promptAction.showToast({ message: '未解析到名字（支持每行一名或带姓名列的 CSV）', duration: 2500 });
+      promptAction.showToast({ message: t('app.lottery.noNamesParsed'), duration: 2500 });
       return;
     }
     this.lotteryNames = names.join('\n');
     this.lotteryGroups = [];
     this.lotteryResult = '';
-    promptAction.showToast({ message: '已导入 ' + names.length + ' 个名字', duration: 2000 });
+    promptAction.showToast({ message: t('app.lottery.imported', names.length), duration: 2000 });
   }
 
   private openReplay(): void {
@@ -3551,6 +5705,10 @@ this.rebuildAutoSave();
   // 画板模式（boardOpen）、PPT 模式、浮条折叠等非模态状态不在此列，画布照常可写。
   private overlayBlocksInk(): boolean {
     return this.toolsOpen
+      || this.windowFollowOpen
+      || this.coursewarePasswordOpen
+      || this.coursewareBusy || this.wordEditorOpen || this.officeTextOpen || this.officeSlidesOpen ||
+      this.officeNotesOpen || this.pptMediaListOpen || this.pptMediaPath.length > 0
       || this.paletteOpen
       || this.shapeOpen
       || this.countdownOpen
@@ -3559,6 +5717,7 @@ this.rebuildAutoSave();
       || this.replayOpen
       || this.guideOpen
       || this.settingsOpen
+      || this.webAnnotationOpen
       || this.yesNoOpen
       || this.updateOpen
       || this.changelogOpen
@@ -3585,6 +5744,16 @@ this.rebuildAutoSave();
   }
 
   private handleTouch(event: TouchEvent): void {
+    this.deferInkRefresh = true;
+    try {
+      this.processTouch(event);
+    } finally {
+      this.deferInkRefresh = false;
+      if (this.inkRefreshPending) this.refreshScene();
+    }
+  }
+
+  private processTouch(event: TouchEvent): void {
     // 任何模态弹窗/面板打开时，画布一律拒绝书写：这些面板的外层多为 Transparent 命中，
     // 触摸会同时到达画布层，导致在弹窗上点按或拖动时落墨。
     if (this.overlayBlocksInk()) {
@@ -3597,19 +5766,22 @@ this.rebuildAutoSave();
     // 压感：优先触点级采样（TouchObject.pressure 为 [0,65535)，与 event.pressure [0,1] 量纲不同），
     // 回退事件级，均无则 0.5；hasPressure 仅手写笔通道为真（笔宽调制/报点预测按笔门控，融合两线语义）。
     const isStylus = event.sourceTool === 2;
-    const tiltX = event.tiltX;
-    const tiltY = event.tiltY;
+    const usePressure = isStylus && this.settings.canvas.UseHardwarePressure;
+    const useTilt = isStylus && this.settings.canvas.UsePenTilt;
+    const tiltX = useTilt ? event.tiltX : 0;
+    const tiltY = useTilt ? event.tiltY : 0;
     for (let i = 0; i < touches.length; i++) {
       const touch = touches[i];
+      if (event.type === TouchType.Up || event.type === TouchType.Cancel) this.touchInkHistory.end(touch.id);
       const touchPressure = touch.pressure === undefined ? 0 : touch.pressure;
       let pressure = 0.5;
       let hasPressure = false;
-      if (touchPressure > 0) {
+      if (usePressure && touchPressure > 0) {
         pressure = Math.min(Math.max(touchPressure / 65535, 0), 1);
-        hasPressure = isStylus;
-      } else if (event.pressure > 0) {
+        hasPressure = true;
+      } else if (usePressure && event.pressure > 0) {
         pressure = event.pressure;
-        hasPressure = isStylus;
+        hasPressure = true;
       }
       const width = touch.width === undefined ? 0 : touch.width;
       const height = touch.height === undefined ? 0 : touch.height;
@@ -3671,7 +5843,7 @@ this.rebuildAutoSave();
         tiltY,
         hasPressure
       );
-      if (this.settings.canvas.isShowCursor) {
+      if (this.settings.canvas.isShowCursor || this.controller.Tool === InkTool.Eraser) {
         this.cursorX = inkX;
         this.cursorY = inkY;
         this.cursorVisible = event.type === TouchType.Down || event.type === TouchType.Move;
@@ -3685,6 +5857,7 @@ this.rebuildAutoSave();
       if (this.handleLassoTouch(event.type, touch.id, touch.x, touch.y)) {
         continue;
       }
+      if (this.routePdfReading(event.type, sample)) continue;
       // Down/Up/Cancel 在派发给控制器之前清空预测段：Invalidated 是同步回调，
       // 若先派发，提交帧会把上一帧残留的预测段又画回活动层且之后无帧清除。
       if (event.type === TouchType.Down) {
@@ -3692,26 +5865,20 @@ this.rebuildAutoSave();
           this.renderer.clearPrediction();
         }
         this.controller.onPointerDown(sample);
+        if (this.controller.liveStrokeFor(sample.Id) !== null) this.touchInkHistory.begin(sample);
       } else if (event.type === TouchType.Move) {
+        this.touchInkHistory.move(event, sample, this.controller, inkX - px, inkY - py,
+          maxX - 1, maxY - 1, usePressure);
         if (!penInk) {
           this.renderer?.clearPrediction();
-          this.controller.onPointerMove(sample);
-        } else {
-          this.deferInkRefresh = true;
-          try {
-            this.controller.onPointerMove(sample);
-            this.updateStrokePrediction(event);
-          } finally {
-            this.deferInkRefresh = false;
-          }
-          this.refreshScene();
+        } else if (this.controller.ActiveStroke === this.controller.liveStrokeFor(sample.Id)) {
+          this.updateStrokePrediction(event);
         }
       } else if (event.type === TouchType.Up) {
         if (this.renderer !== null) {
           this.renderer.clearPrediction();
         }
         this.controller.onPointerUp(sample);
-        this.castLastStroke();
       } else if (event.type === TouchType.Cancel) {
         if (this.renderer !== null) {
           this.renderer.clearPrediction();
@@ -3729,26 +5896,26 @@ this.rebuildAutoSave();
     return this.penOffsetY === 0 ? y : y + this.penOffsetY;
   }
 
-  // Pen Kit 报点预测：仅手写笔在铅笔/荧光笔书写时，把“最后真实点 → 预测点”的临时段
-  // 交给活动层渲染，用于抵消触控采样到上屏的链路延迟。预测点永远不进入 InkDocument、
-  // 活体笔画、离屏缓存与持久化；其余工具/通道一律立即清空，保证手指与鼠标路径零变化。
-  // Move 在预测段更新后统一出帧。Down/Up/Cancel 在派发到控制器前清空预测。
+  // 手写笔预测段只用于活动层。系统预测缺失时使用近期真实采样计算短尾。
   private updateStrokePrediction(event: TouchEvent): void {
     if (this.renderer === null) {
       return;
     }
-    const predicted = this.strokePredictor.predict(event);
     const active = this.controller.ActiveStroke;
-    if (predicted === null || active === null || active.Count === 0) {
+    if (active === null || active.Count === 0) {
+      this.renderer.clearPrediction();
+      return;
+    }
+    const world = this.strokePredictor.tail(event, active, this.viewScale(),
+      (x: number, y: number) => this.controller.toWorld(this.penTipX(x), this.penTipY(y)));
+    if (world === null) {
       this.renderer.clearPrediction();
       return;
     }
     const last = active.Points[active.Count - 1];
-    const world = this.controller.toWorld(this.penTipX(predicted.X), this.penTipY(predicted.Y));
     const width = last.Width > 0 ? last.Width : active.Attributes.BaseWidth;
     this.renderer.setPrediction(
       [last.X, last.Y, world.X, world.Y],
-      // 与本体同管线：荧光笔经 effectiveColor 套 HighlighterAlpha，避免预测段比落墨更浓。
       active.Attributes.effectiveColor().packedArgb(),
       width
     );
@@ -3833,48 +6000,51 @@ this.rebuildAutoSave();
   }
 
   private refreshScene(): void {
+    if (this.deferInkRefresh) {
+      this.inkRefreshPending = true;
+      return;
+    }
+    this.inkRefreshPending = false;
+    if (this.boardNavigatorOpen && this.boardOpen && this.boardNavigatorTimer < 0) {
+      this.boardNavigatorTimer = setTimeout(() => {
+        this.boardNavigatorTimer = -1;
+        if (this.boardNavigatorOpen && this.boardOpen) this.updateBoardNavigator();
+      }, 120);
+    }
+    if (this.boardOpen) {
+      const view = matrixToArray(this.controller.ViewTransform);
+      if (view.some((value: number, index: number) => value !== this.boardView[index])) this.boardView = view;
+    }
     if (this.renderer === null) {
       return;
     }
     const document = this.controller.Document;
-    this.committedCommands.updateDocument(document);
-    const committed: DrawCommand[] = [];
-    let strokes = document.Strokes;
-    const playback = this.replayOpen && this.controller.Playback !== null;
-    // G9：画布内回放期间只画 Playback 可见前缀（源笔画隐藏、历史不动）。
-    if (this.replayOpen && this.controller.Playback !== null) {
-      strokes = this.controller.Playback.VisibleStrokes;
-    } else if (this.controller.DotAnimations.length > 0) {
-      // G6：成形动画期间跳过已提交圆点，由覆盖层画过渡预览。
-      const visible: InkStroke[] = [];
-      for (let i = 0; i < strokes.length; i++) {
-        if (!this.controller.IsAnimatingDot(strokes[i])) {
-          visible.push(strokes[i]);
-        }
-      }
-      strokes = visible;
-    }
-    // 鼠标模式墨迹可见性（C# ShellController.ToggleClickThrough 语义）：
-    // 课件内看 behavior.isShowStrokeOnSelectInPowerPoint，否则看 canvas.hideStrokeWhenSelecting。
-    if (this.controller.Tool === InkTool.Pan && !this.replayOpen) {
-      const inkVisible = this.mode === 'courseware'
-        ? this.settings.behavior.isShowStrokeOnSelectInPowerPoint
-        : !this.settings.canvas.hideStrokeWhenSelecting;
-      if (!inkVisible) {
-        strokes = [];
-      }
-    }
+    const hiddenInk = this.controller.Tool === InkTool.Pan && !this.replayOpen &&
+      (this.mode === 'courseware' ? this.coursewareKind !== 'pdf' && !this.settings.behavior.isShowStrokeOnSelectInPowerPoint :
+        this.settings.canvas.hideStrokeWhenSelecting);
+    const playback = this.replayOpen ? this.controller.Playback : null;
     const previewActive = this.controller.PreviewStrokes !== null;
-    const previewMatrix = this.controller.SelectionPreviewTransform;
-    for (let i = 0; i < strokes.length; i++) {
-      const usePreview = previewActive && this.controller.IsPreviewStroke(strokes[i]);
-      const transform = usePreview ? previewMatrix : null;
-      committed.push(playback
-        ? sceneCommandForStroke(strokes[i], this.inkSmoothEnabled, transform)
-        : this.committedCommands.get(strokes[i], this.inkSmoothEnabled, transform));
+    let committed: DrawCommand[] = [];
+    if (!hiddenInk) {
+      if (playback === null && !previewActive && this.controller.DotAnimations.length === 0) {
+        committed = this.committedCommands.forDocument(document, this.inkSmoothEnabled, this.controller.LayerVersion);
+      } else {
+        this.committedCommands.updateDocument(document);
+        let strokes = playback !== null ? playback.VisibleStrokes :
+          document.Strokes.filter((stroke: InkStroke) => !this.controller.IsAnimatingDot(stroke));
+        if (document.InkLayerCount > 1) {
+          strokes = strokes.slice().sort((a: InkStroke, b: InkStroke) =>
+            a.InkLayerIndex - b.InkLayerIndex || (a.LayerOrder ?? Number.MAX_SAFE_INTEGER) -
+            (b.LayerOrder ?? Number.MAX_SAFE_INTEGER));
+        }
+        const previewMatrix = this.controller.SelectionPreviewTransform;
+        committed = strokes.map((stroke: InkStroke) => {
+          const transform = previewActive && this.controller.IsPreviewStroke(stroke) ? previewMatrix : null;
+          return playback !== null ? sceneCommandForStroke(stroke, this.inkSmoothEnabled, transform) :
+            this.committedCommands.get(stroke, this.inkSmoothEnabled, transform);
+        });
+      }
     }
-    const activeStroke = this.controller.ActiveStroke;
-    const active = activeStroke === null ? null : sceneCommandForStroke(activeStroke, this.inkSmoothEnabled);
     // F3：形状拖动预览（控制器每 move 已算好，此处只做场景透传，不改识别/生成算法）。
     const previews = this.controller.ShapePreview;
     const previewCommands = previews.map((stroke: InkStroke) => sceneCommandForStroke(stroke));
@@ -3890,78 +6060,281 @@ this.rebuildAutoSave();
         RotationRadians: Math.atan2(m[1], m[0])
       };
     }
-    this.renderer.render(buildSceneFromCommands(
-      committed, active, selection, matrixToArray(this.controller.ViewTransform),
+    if (!hiddenInk && this.pdfReading !== null) {
+      committed = committed.slice();
+      const active = this.pdfReading.pages[this.coursewareIndex];
+      for (const page of this.pdfReadingImages) {
+        if (page.index === this.coursewareIndex) continue;
+        const bounds = this.pdfReading.pages[page.index];
+        const offset = new Matrix3x2(1, 0, 0, 1, bounds.Left - active.Left, bounds.Top - active.Top);
+        for (const stroke of this.courseware.pageDocument(page.index).Strokes) {
+          committed.push(sceneCommandForStroke(stroke, this.inkSmoothEnabled, offset));
+        }
+      }
+    }
+    const scene = buildSceneFromCommands(
+      committed, null, selection, matrixToArray(this.controller.ViewTransform),
       previewCommands, marquee
-    ), Invalidation.full());
+    );
+    scene.LiveInk = this.liveCommands.get(this.controller.ActiveStroke, this.inkSmoothEnabled);
+    scene.Laser = this.controller.LaserTrail;
+    const renderStart = this.renderHudOpen ? Date.now() : 0;
+    this.renderer.render(scene, Invalidation.full());
+    if (this.renderHudOpen) this.sampleRenderHud(renderStart, document.Count, committed.length);
     this.drawLassoOverlay();
     this.drawDotAnimations();
     this.ensureDotTimer();
     this.updateAssistantCardPosition();
   }
 
-  private async openCourseware(): Promise<void> {
-    if (this.storage === null) {
-      return;
-    }
-    let uris: string[] = [];
-    try {
-      const docPicker = new picker.DocumentViewPicker();
-      uris = await docPicker.select({ maxSelectNumber: 1, fileSuffixFilters: ['.pdf'] });
-    } catch (e) {
-      return;
-    }
-    if (uris.length === 0) {
-      return;
-    }
-    const path = this.storage.importUriToSandbox(uris[0], 'courseware.pdf');
-    if (path === null || !this.pdfSource.open(path)) {
-      promptAction.showToast({ message: 'PDF 打开失败', duration: 2000 });
-      return;
-    }
-    this.coursewareSourcePath = path;
-    if (this.mode !== 'courseware') {
-      this.annotateDocument = this.controller.Document;
-    }
-    this.courseware.open(this.pdfSource.PageCount);
-    this.loadCoursewareBundle();
-    this.mode = 'courseware';
-    this.pptActive = true;
+  private async openCourseware(external: boolean = false): Promise<void> {
+    this.controller.FlushTouchLift();
+    const storage = this.storage;
+    if (storage === null || this.coursewareBusy || this.presentationWindowChanging ||
+      this.coursewarePasswordOpen || this.pdfExportBusy) return;
+    this.coursewareBusy = true;
     this.toolsOpen = false;
-    this.showCoursewarePage(this.courseware.CurrentIndex);
+    let relative = '';
+    let keepFile = false;
+    try {
+      await this.officeSource.waitForSlideRender();
+      if (!external && this.wordDirty && !await this.discardWordChanges()) return;
+      const context = getContext(this) as common.UIAbilityContext;
+      const uris = await new picker.DocumentViewPicker(context).select({
+        maxSelectNumber: 1,
+        fileSuffixFilters: [t('dialogs.picker.coursewareFilter')]
+      });
+      if (uris.length === 0) return;
+      const name = coursewareFileName(uris[0]);
+      const ext = name.split('.').pop()?.toLowerCase() ?? '';
+      if (['pdf', 'ppt', 'pptx', 'pps', 'ppsx', 'doc', 'docx'].indexOf(ext) < 0) {
+        throw new Error(t('dialogs.toast.chooseCoursewareType'));
+      }
+      if (external) {
+        await this.openExternalCourseware(uris[0], name, ext);
+        return;
+      }
+
+      relative = 'courseware-' + util.generateRandomUUID() + '.' + ext;
+      const path = storage.fullPathPublic(relative);
+      const fingerprint = await importCoursewareFile(uris[0], path, true);
+      if (this.mode === 'courseware' && fingerprint === this.coursewareKey) return;
+      if (ext === 'pdf') {
+        keepFile = await this.openPdfCourseware(path, fingerprint, name, '');
+      } else {
+        this.officeRendererMounted = true;
+        const session = this.restoreCoursewareBundle(fingerprint);
+        try {
+          const first = await this.officeSource.open(path, ext, session.CurrentIndex);
+          await this.officeSource.commit();
+          this.startCourseware(session, first.count, first.index, name, ext, fingerprint, first.page.bitmap);
+          this.coursewareSourcePath = path;
+          keepFile = true;
+          this.applyOfficePage(first.page, 0, false);
+        } catch (e) {
+          await this.officeSource.discard();
+          throw new Error('无法在应用内渲染 ' + name + '。' + ((e as Error).message ?? ''));
+        }
+      }
+    } catch (e) {
+      promptAction.showToast({ message: (e as Error).message || t('dialogs.toast.coursewareOpenFailed'), duration: 2800 });
+    } finally {
+      if (!keepFile && relative) storage.delete(relative);
+      this.coursewareBusy = false;
+    }
   }
 
-  // PPT 放映对接 WPS 鸿蒙版：选 .ppt/.pptx/.ppsx → 导入沙箱 → 文件打开 Want 拉起 WPS。
-  // 无公开放映 intent（调研 14），由 WPS 内放映；未安装则引导应用市场。需真机核对 WPS 响应。
-  private async openPptInWps(): Promise<void> {
-    if (this.storage === null) {
-      return;
-    }
-    let uris: string[] = [];
-    try {
-      const docPicker = new picker.DocumentViewPicker();
-      uris = await docPicker.select({ maxSelectNumber: 1, fileSuffixFilters: ['.ppt', '.pptx', '.ppsx'] });
-    } catch (e) {
-      return;
-    }
-    if (uris.length === 0) {
-      return;
-    }
-    const uri = uris[0];
-    const dot = uri.lastIndexOf('.');
-    const ext = dot >= 0 ? uri.substring(dot + 1) : 'pptx';
-    const path = this.storage.importUriToSandbox(uri, 'lesson.' + ext);
-    if (path === null) {
-      promptAction.showToast({ message: '文件导入失败', duration: 2000 });
-      return;
-    }
+  private async openExternalCourseware(uri: string, name: string, ext: string): Promise<void> {
+    const storage = this.storage;
+    if (storage === null) return;
     const context = getContext(this) as common.UIAbilityContext;
-    const ok = await openInWps(context, path, ext);
-    if (!ok) {
-      promptAction.showToast({ message: '未检测到 WPS，前往应用市场安装', duration: 2500 });
-      const bundle = (isTablet() || is2in1()) ? WPS_PAD_BUNDLE : WPS_PHONE_BUNDLE;
-      await openAppGalleryDetail(context, bundle);
+    const presentation = ext === 'ppt' || ext === 'pptx' || ext === 'pps' || ext === 'ppsx';
+    const fileName = 'office-handoff-' + ext + '.' + ext;
+    const path = storage.fullPathPublic(fileName);
+    await importCoursewareFile(uri, path, false);
+    if (presentation && this.settings.behavior.isSupportWPS) {
+      const result = await openPresentation(context, path, ext);
+      if (result === 'wps' || result === 'chooser') return;
+    } else if (!presentation) {
+      if (await openInOfficeApp(context, path, undefined, null) === 0) return;
     }
+    if (await previewPresentation(context, path, name)) return;
+    if (presentation && this.settings.behavior.isSupportWPS) {
+      const bundle = (isTablet() || is2in1()) ? WPS_PAD_BUNDLE : WPS_PHONE_BUNDLE;
+      const action = await this.getUIContext().getPromptAction().showDialog({
+        title: t('app.courseware.needOfficeApp.title'),
+        message: t('app.courseware.needOfficeApp.message'),
+        buttons: [{ text: t('dialogs.common.cancel'), color: '#0067C0' }, { text: t('app.courseware.needOfficeApp.viewWps'), color: '#0067C0' }]
+      });
+      if (action.index === 1) await openAppGalleryDetail(context, bundle);
+    } else {
+      promptAction.showToast({ message: t('dialogs.toast.previewUnavailable'), duration: 2600 });
+    }
+  }
+
+  private async openPdfCourseware(path: string, fingerprint: string, name: string, password: string): Promise<boolean> {
+    const source = new PdfPageSource();
+    const status = source.open(path, password);
+    if (status === PdfOpenResult.PasswordRequired) {
+      this.pendingPdfPath = path;
+      this.pendingPdfKey = fingerprint;
+      this.pendingPdfName = name;
+      this.coursewarePasswordError = this.coursewarePasswordOpen;
+      this.coursewarePasswordOpen = true;
+      return true;
+    }
+    if (status !== PdfOpenResult.Opened) {
+      throw new Error(status === PdfOpenResult.Unavailable ? '此设备无法使用系统 PDF 渲染服务' : '无法打开 PDF，请检查文件是否完整');
+    }
+    this.coursewarePasswordError = false;
+    const session = this.restoreCoursewareBundle(fingerprint);
+    let sourcePath = path;
+    if (!password) {
+      sourcePath = await this.loadEditablePdfInk(path, source, session);
+    }
+    const index = Math.min(session.CurrentIndex, source.PageCount - 1);
+    const imageMap = source.renderPage(index);
+    if (imageMap === null) {
+      source.close();
+      if (sourcePath !== path) this.deleteImportedPdf(sourcePath);
+      throw new Error('无法渲染 PDF 页面');
+    }
+    this.startCourseware(session, source.PageCount, index, name, 'pdf', fingerprint, imageMap);
+    this.pdfSource = source;
+    this.coursewareSourcePath = sourcePath;
+    if (sourcePath !== path) this.deleteImportedPdf(path);
+    this.openedPdfPassword = password;
+    this.pdfHistory = new UndoStack();
+    this.controller.BindDocument(session.Current, this.pdfHistory);
+    this.pdfPageSizes = [];
+    for (let page = 0; page < source.PageCount; page++) {
+      const size = source.pageSize(page);
+      this.pdfPageSizes.push([1000, size[0] > 0 ? 1000 * size[1] / size[0] : 1414]);
+    }
+    if (this.officeRendererMounted) await this.officeSource.close();
+    return true;
+  }
+
+  private async loadEditablePdfInk(path: string, source: PdfPageSource, session: CoursewareSession): Promise<string> {
+    let cleanPath = '';
+    try {
+      this.officeRendererMounted = true;
+      const records = await this.officeSource.readPdfInk(path);
+      if (records.length === 0) return path;
+      const geometry = readPdfGeometries(path);
+      if (geometry === null) return path;
+      const base64 = new util.Base64Helper();
+      const pages = new Map<number, Map<string, InkStroke>>();
+      const indices: number[] = [];
+      for (let index = 0; index < records.length; index++) {
+        const record = records[index];
+        const pageGeometry = geometry[record.page];
+        if (pageGeometry === undefined) continue;
+        try {
+          const strokes = restorePdfInk(base64.decodeSync(record.data), base64.decodeSync(record.layers),
+            base64.decodeSync(record.contours));
+          if (strokes.length === 0) continue;
+          const scale = 1000 / pageGeometry.DipWidth;
+          const transform = new Matrix3x2(scale, 0, 0, scale, 0, 0);
+          const page = pages.get(record.page) ?? new Map<string, InkStroke>();
+          for (const stroke of strokes) page.set(stroke.FileId ?? stroke.Id, transformPdfInk(stroke, transform));
+          pages.set(record.page, page);
+          indices.push(index);
+        } catch {
+          // Leave unsupported annotation data visible in the rendered PDF.
+        }
+      }
+      if (indices.length === 0) return path;
+      cleanPath = path + '.editable.pdf';
+      this.writePdfBytes(cleanPath, await this.officeSource.stripPdfInk(indices));
+      const count = source.PageCount;
+      if (source.open(cleanPath) !== PdfOpenResult.Opened || source.PageCount !== count) {
+        throw new Error('无法加载去除墨迹外观后的 PDF');
+      }
+      if (session.PageCount === 0) {
+        session.open(count);
+        pages.forEach((page: Map<string, InkStroke>, index: number): void => {
+          const strokes = Array.from(page.values());
+          strokes.reverse();
+          strokes.sort((a: InkStroke, b: InkStroke): number => (a.LayerOrder ?? 0) - (b.LayerOrder ?? 0));
+          session.pageDocument(index).addRange(strokes);
+        });
+      }
+      return cleanPath;
+    } catch {
+      if (cleanPath.length > 0) {
+        source.open(path);
+        this.deleteImportedPdf(cleanPath);
+      }
+      return path;
+    }
+  }
+
+  private async unlockCoursewarePdf(): Promise<void> {
+    if (!this.coursewarePasswordOpen || this.coursewareBusy) return;
+    this.coursewareBusy = true;
+    try {
+      await this.openPdfCourseware(this.pendingPdfPath, this.pendingPdfKey, this.pendingPdfName, this.coursewarePassword);
+      if (!this.coursewarePasswordError) {
+        this.pendingPdfPath = '';
+        this.cancelCoursewarePassword();
+      }
+    } catch (e) {
+      this.cancelCoursewarePassword();
+      promptAction.showToast({ message: (e as Error).message || t('dialogs.toast.pdfOpenFailed') });
+    } finally {
+      this.coursewarePassword = '';
+      this.coursewareBusy = false;
+    }
+  }
+
+  private cancelCoursewarePassword(): void {
+    this.deleteImportedPdf(this.pendingPdfPath);
+    this.pendingPdfPath = '';
+    this.pendingPdfKey = '';
+    this.pendingPdfName = '';
+    this.coursewarePassword = '';
+    this.coursewarePasswordOpen = false;
+    this.coursewarePasswordError = false;
+  }
+
+  private deleteImportedPdf(path: string): void {
+    if (path) this.storage?.delete(path.substring(path.lastIndexOf('/') + 1));
+  }
+
+  private startCourseware(session: CoursewareSession, count: number, index: number,
+    name: string, kind: string, fingerprint: string, bitmap: image.PixelMap): void {
+    this.resetOfficePage();
+    this.clearPdfReading();
+    if (this.mode === 'courseware') {
+      if (this.settings.behavior.isAutoSaveStrokesInPowerPoint) this.saveCoursewareBundle();
+      this.pdfSource.close();
+      this.deleteImportedPdf(this.coursewareSourcePath);
+      this.coursewareSourcePath = '';
+      this.openedPdfPassword = '';
+      this.closeAssistant();
+    } else {
+      if (this.boardOpen) this.exitBoard();
+      this.annotateDocument = this.controller.Document;
+      this.annotateView = this.controller.ViewTransform;
+    }
+    if (session.PageCount !== count) {
+      const bundle = session.saveBundle();
+      session.loadBundle(bundle, count);
+    }
+    session.goto(index);
+    this.courseware = session;
+    this.coursewareIndex = index;
+    this.coursewareCount = count;
+    this.coursewareKind = kind;
+    this.coursewareKey = fingerprint;
+    this.coursewareName = name;
+    this.mode = 'courseware';
+    this.pptActive = true;
+    this.controller.BindDocument(session.Current);
+    this.controller.Palm.PptGestureEligible = this.settings.behavior.isEnableFingerGestureSlideShowControl;
+    this.applyGestures();
+    this.replaceCoursewareBitmap(bitmap);
   }
 
   // 自更新 → 市场更新：前台 checkAppUpdate + showUpdateDialog（需已上架/真机/中国境内）。
@@ -3974,37 +6347,786 @@ this.rebuildAutoSave();
     const context = getContext(this) as common.UIAbilityContext;
     const ok = await openAppGalleryDetail(context, ownBundleName(context));
     if (!ok) {
-      promptAction.showToast({ message: '无法打开应用市场', duration: 2000 });
+      promptAction.showToast({ message: t('dialogs.toast.marketOpenFailed'), duration: 2000 });
     }
   }
 
-  private showCoursewarePage(index: number): void {
-    if (!this.courseware.goto(index)) {
+  private async showCoursewarePage(index: number): Promise<void> {
+    if (this.mode !== 'courseware' || this.coursewareBusy || this.pdfExportBusy ||
+      index === this.coursewareIndex || index < 0 || index >= this.coursewareCount) return;
+    this.controller.FlushTouchLift();
+    if (this.pdfReading !== null) {
+      this.jumpPdfPage(index);
       return;
     }
-    this.coursewareIndex = index;
-    this.coursewareCount = this.courseware.PageCount;
-    if (this.coursewarePage !== null) {
-      this.coursewarePage.release();
+    this.coursewareBusy = true;
+    try {
+      const page = this.coursewareKind === 'pdf' ? null : await this.officeSource.render(index);
+      const bitmap = page?.bitmap ?? this.pdfSource.renderPage(index);
+      if (bitmap === null) throw new Error('无法渲染课件页面');
+      this.closeAssistant();
+      this.courseware.goto(index);
+      this.coursewareIndex = index;
+      this.resetCoursewareViewport();
+      this.controller.BindDocument(this.courseware.Current, this.coursewareKind === 'pdf' ? this.pdfHistory : null);
+      if (page === null) this.replaceCoursewareBitmap(bitmap);
+      else this.applyOfficePage(page, 0, true);
+    } catch {
+      promptAction.showToast({ message: t('dialogs.toast.pageSwitchFailed') });
+    } finally {
+      this.coursewareBusy = false;
     }
-    this.coursewarePage = this.pdfSource.renderPage(index);
-    this.controller.BindDocument(this.courseware.Current);
+  }
+
+  private replaceCoursewareBitmap(bitmap: image.PixelMap | null): void {
+    const previous = this.coursewarePage;
+    if (bitmap === previous) return;
+    this.coursewarePage = bitmap;
+    if (previous !== null) setTimeout(() => { void previous.release(); }, 100);
+    if (bitmap === null) return;
+    try {
+      const info = bitmap.getImageInfoSync();
+      if (info.size.width <= 0 || info.size.height <= 0) return;
+      this.coursewareSize = [1000, 1000 * info.size.height / info.size.width];
+      this.updateCoursewareTransform();
+      this.refreshScene();
+    } catch {
+      // Keep the current image visible if the device could not report its dimensions.
+    }
+  }
+
+  private updateCoursewareTransform(): void {
+    if (this.pdfReading !== null) {
+      this.updatePdfReading(false);
+      return;
+    }
+    if (this.mode !== 'courseware' || this.coursewareSize[0] <= 0 || this.windowWidth <= 0 || this.windowHeight <= 0) return;
+    const inset = this.coursewareTopInset();
+    const viewportHeight = this.windowHeight - inset;
+    const place = containPlacement(this.windowWidth, viewportHeight, this.coursewareSize[0], this.coursewareSize[1]);
+    const zoom = Math.max(0.5, Math.min(3, this.coursewareZoom));
+    const centerX = this.windowWidth / 2;
+    const centerY = inset + viewportHeight / 2;
+    const scale = place.Scale * zoom;
+    const width = this.coursewareSize[0] * scale;
+    const height = this.coursewareSize[1] * scale;
+    const maxX = Math.max(0, (width - this.windowWidth) / 2);
+    const maxY = Math.max(0, (height - viewportHeight) / 2);
+    this.coursewarePanX = Math.max(-maxX, Math.min(maxX, this.coursewarePanX));
+    this.coursewarePanY = Math.max(-maxY, Math.min(maxY, this.coursewarePanY));
+    const x = centerX - width / 2 + this.coursewarePanX;
+    const y = centerY - height / 2 + this.coursewarePanY;
+    this.coursewareImageRect = [x, y, width, height];
+    this.controller.ViewTransform = matrixFromArray([scale, 0, 0, scale, x, y]);
+  }
+
+  private coursewareTopInset(): number {
+    if (this.coursewareKind === 'pdf' || this.presentationFullscreen) return 0;
+    return Math.min(92, this.windowHeight / 3);
+  }
+
+  private zoomCourseware(factor: number, x: number = this.windowWidth / 2,
+    y: number = (this.windowHeight + this.coursewareTopInset()) / 2): void {
+    if (this.mode !== 'courseware' || this.coursewareKind === 'pdf' || !Number.isFinite(factor) || factor <= 0) return;
+    const next = Math.max(0.5, Math.min(3, this.coursewareZoom * factor));
+    if (next === this.coursewareZoom) return;
+    this.controller.FlushTouchLift();
+    const ratio = next / this.coursewareZoom;
+    this.coursewarePanX = this.coursewarePanX * ratio + (x - this.windowWidth / 2) * (1 - ratio);
+    this.coursewarePanY = this.coursewarePanY * ratio +
+      (y - (this.windowHeight + this.coursewareTopInset()) / 2) * (1 - ratio);
+    this.coursewareZoom = next;
+    this.updateCoursewareTransform();
     this.refreshScene();
   }
 
-  private exitCourseware(): void {
-    if (this.settings.behavior.isAutoSaveStrokesInPowerPoint) {
-      this.saveCoursewareBundle();
+  private handleOfficeAxis(event: AxisEvent): void {
+    if (event.action === AxisAction.BEGIN || event.action === AxisAction.END || event.action === AxisAction.CANCEL) {
+      this.coursewarePinchScale = 1;
     }
+    if (event.action === AxisAction.END || event.action === AxisAction.CANCEL) return;
+    if (event.hasAxis(AxisType.PINCH_AXIS)) {
+      const scale = event.getPinchAxisScaleValue();
+      if (Number.isFinite(scale) && scale > 0) {
+        this.zoomCourseware(scale / this.coursewarePinchScale, event.x, event.y);
+        this.coursewarePinchScale = scale;
+      }
+    } else if (this.ctrlHeld) {
+      this.zoomCourseware(Math.exp(Math.max(-0.3, Math.min(0.3, -event.getVerticalAxisValue() / 420))), event.x, event.y);
+    } else if (this.coursewareZoom > 1) {
+      this.controller.FlushTouchLift();
+      this.coursewarePanX -= event.getHorizontalAxisValue();
+      this.coursewarePanY -= event.getVerticalAxisValue();
+      this.updateCoursewareTransform();
+      this.refreshScene();
+    }
+  }
+
+  private resetCoursewareViewport(): void {
+    this.coursewareZoom = 1;
+    this.coursewarePanX = 0;
+    this.coursewarePanY = 0;
+    this.coursewarePinchScale = 1;
+  }
+
+  private fitCourseware(): void {
+    this.controller.FlushTouchLift();
+    this.resetCoursewareViewport();
+    this.updateCoursewareTransform();
+    this.refreshScene();
+  }
+
+  private async togglePresentationFullscreen(): Promise<void> {
+    if (this.mode !== 'courseware' || this.presentationWindowChanging || this.coursewareBusy ||
+      (!this.isPresentation() && !this.isWord())) return;
+    this.presentationWindowChanging = true;
+    try {
+      if (this.presentationFullscreen) {
+        await this.restorePresentationWindow();
+        this.presentationFullscreen = false;
+        this.fitCourseware();
+        return;
+      }
+      if (is2in1() || isTablet()) {
+        const ability = getContext(this) as common.UIAbilityContext;
+        const main = ability.windowStage.getMainWindowSync();
+        const status = main.getWindowStatus();
+        if (status !== window.WindowStatusType.FULL_SCREEN && main.isInFreeWindowMode()) {
+          await main.maximize(window.MaximizePresentation.ENTER_IMMERSIVE_DISABLE_TITLE_AND_DOCK_HOVER);
+          this.presentationWindow = main;
+          this.presentationWasMaximized = status === window.WindowStatusType.MAXIMIZE;
+        }
+      }
+      this.presentationFullscreen = true;
+      this.fitCourseware();
+    } catch (error) {
+      promptAction.showToast({ message: (error as Error).message || t('dialogs.toast.presentationFullscreenFailed') });
+    } finally {
+      this.presentationWindowChanging = false;
+    }
+  }
+
+  private async restorePresentationWindow(): Promise<void> {
+    const main = this.presentationWindow;
+    if (main === null) return;
+    if (this.presentationWasMaximized) await main.maximize(window.MaximizePresentation.EXIT_IMMERSIVE);
+    else await main.recover();
+    this.presentationWindow = null;
+  }
+
+  private async openOfficeText(): Promise<void> {
+    if (this.mode !== 'courseware' || this.coursewareBusy || this.coursewareSourcePath.length === 0) return;
+    this.coursewareBusy = true;
+    const blocks: OfficeTextBlock[] = [];
+    try {
+      await this.officeSource.waitForSlideRender();
+      if (this.isPresentation()) {
+        let extracted: OfficeTextBlock[] = [];
+        if (this.coursewareKind === 'pptx' || this.coursewareKind === 'ppsx') {
+          try { extracted = await readPresentationText(this.coursewareSourcePath, this.coursewareIndex); } catch {}
+        }
+        if (extracted.length === 0) extracted = await this.officeSource.presentationText(this.coursewareIndex);
+        for (const block of extracted) blocks.push(block);
+      } else {
+        let extracted: OfficeTextBlock[] = [];
+        if (this.coursewareKind === 'docx' && !this.wordContentEdited) {
+          try { extracted = await readWordText(this.coursewareSourcePath); } catch {}
+        }
+        if (extracted.length === 0) extracted = await this.officeSource.wordText();
+        for (const block of extracted) blocks.push(block);
+      }
+      if (blocks.length === 0) throw new Error('文件中没有可选取的文字');
+      this.officeTextTitle = this.isWord() ? t('app.office.wordBody') : t('app.office.pageText', this.coursewareIndex + 1);
+      this.officeTextBlocks = blocks;
+      this.officeTextOpen = true;
+    } catch (error) {
+      promptAction.showToast({ message: (error as Error).message || t('dialogs.toast.officeTextReadFailed') });
+    } finally {
+      this.coursewareBusy = false;
+    }
+  }
+
+  private async openWordOriginal(): Promise<void> {
+    if (!this.isWord() || this.coursewareBusy || this.coursewareSourcePath.length === 0) return;
+    this.coursewareBusy = true;
+    try {
+      const context = getContext(this) as common.UIAbilityContext;
+      if (!await previewPresentation(context, this.coursewareSourcePath, this.coursewareName)) {
+        promptAction.showToast({ message: t('dialogs.toast.systemPreviewUnavailable') });
+      }
+    } finally {
+      this.coursewareBusy = false;
+    }
+  }
+
+  private insertOfficeText(text: string): void {
+    const content = text.trim().slice(0, 20000);
+    if (content.length === 0) return;
+    this.officeTextOpen = false;
+    if (this.mode === 'courseware') this.exitCourseware(false);
+    if (!this.boardOpen) this.openBoard();
+    const location = transformPointByMatrix(invertMatrix(this.controller.ViewTransform),
+      this.windowWidth * 0.22, this.windowHeight * 0.22);
+    this.addNativeBoardObject(content, '', location.X, location.Y);
+  }
+
+  private releaseOfficeSlideThumbnails(): void {
+    this.officeSlideGeneration++;
+    this.officeSlidesBusy = false;
+    const thumbnails = this.officeSlideThumbnails;
+    this.officeSlideThumbnails = [];
+    thumbnails.forEach((item: OfficeSlideThumbnail) => { void item.bitmap.release(); });
+  }
+
+  private async openOfficeSlides(): Promise<void> {
+    if (!this.isPresentation() || this.coursewareBusy) return;
+    this.officeSlidesOpen = true;
+    await this.loadOfficeSlideThumbnails(Math.floor(this.coursewareIndex / 16) * 16);
+  }
+
+  private async loadOfficeSlideThumbnails(start: number): Promise<void> {
+    if (!this.officeSlidesOpen || this.officeSlidesBusy || start < 0 || start >= this.coursewareCount) return;
+    this.releaseOfficeSlideThumbnails();
+    this.officeSlidesBusy = true;
+    const generation = this.officeSlideGeneration;
+    this.officeSlideStart = start;
+    const thumbnails: OfficeSlideThumbnail[] = [];
+    try {
+      const end = Math.min(this.coursewareCount, start + 16);
+      for (let index = start; index < end; index++) {
+        if (this.coursewareBusy || generation !== this.officeSlideGeneration) return;
+        const page = await this.officeSource.thumbnail(index);
+        let published = false;
+        try {
+          if (generation !== this.officeSlideGeneration || !this.officeSlidesOpen) return;
+          const size = page.bitmap.getImageInfoSync().size;
+          const scale = Math.min(1, 240 / size.width, 180 / size.height);
+          if (scale < 1) await page.bitmap.scale(scale, scale, image.AntiAliasingLevel.MEDIUM);
+          if (generation !== this.officeSlideGeneration || !this.officeSlidesOpen) return;
+          thumbnails.push({ index: index, bitmap: page.bitmap });
+          this.officeSlideThumbnails = thumbnails.slice();
+          published = true;
+        } finally {
+          if (!published) void page.bitmap.release();
+        }
+      }
+    } catch (error) {
+      if (generation !== this.officeSlideGeneration) return;
+      thumbnails.forEach((item: OfficeSlideThumbnail) => { void item.bitmap.release(); });
+      this.officeSlideThumbnails = [];
+      promptAction.showToast({ message: (error as Error).message || t('dialogs.toast.thumbnailFailed') });
+    } finally {
+      if (generation === this.officeSlideGeneration) this.officeSlidesBusy = false;
+    }
+  }
+
+  private explainCoursewarePage(): void {
+    if (this.coursewareBusy || this.coursewarePage === null || this.coursewareSize[0] <= 0) return;
+    const page = this.pdfReading?.pages[this.coursewareIndex];
+    const view = this.controller.ViewTransform;
+    const place: PagePlacement = { DipWidth: page?.width() ?? this.coursewareSize[0],
+      DipHeight: page?.height() ?? this.coursewareSize[1], Scale: view.M11, OffsetX: view.M31, OffsetY: view.M32 };
+    const area: SelectionRect = {
+      Left: Math.max(0, place.OffsetX),
+      Top: Math.max(0, place.OffsetY),
+      Right: Math.min(this.windowWidth, place.OffsetX + place.DipWidth * place.Scale),
+      Bottom: Math.min(this.windowHeight, place.OffsetY + place.DipHeight * place.Scale)
+    };
+    this.toolsOpen = false;
+    this.beginAssistant(AssistantMode.Chat, area, this.controller.Document.Strokes, t('app.assistant.coursewarePrompt'), false,
+      'coursewareInk');
+  }
+
+  private exitCourseware(confirmEdits: boolean = true): void {
+    if (this.mode !== 'courseware' || this.coursewareBusy || this.presentationWindowChanging || this.pdfExportBusy) return;
+    if (confirmEdits && this.wordDirty) {
+      void this.discardWordChanges().then(discard => {
+        if (discard) {
+          this.wordDirty = false;
+          this.exitCourseware();
+        }
+      });
+      return;
+    }
+    this.controller.FlushTouchLift();
+    if (this.settings.behavior.isAutoSaveStrokesInPowerPoint) this.saveCoursewareBundle();
+    this.clearPdfReading();
+    this.resetOfficePage();
     this.mode = 'annotate';
     this.pptActive = false;
-    if (this.coursewarePage !== null) {
-      this.coursewarePage.release();
-      this.coursewarePage = null;
-    }
+    this.closeAssistant();
+    this.replaceCoursewareBitmap(null);
     this.pdfSource.close();
+    this.deleteImportedPdf(this.coursewareSourcePath);
+    this.coursewareSourcePath = '';
+    this.openedPdfPassword = '';
+    this.coursewareName = '';
+    this.coursewareKind = '';
+    this.coursewareSize = [0, 0];
+    if (this.officeRendererMounted) void this.officeSource.close();
+    this.controller.Palm.PptGestureEligible = false;
     this.controller.BindDocument(this.annotateDocument);
+    this.controller.ViewTransform = this.annotateView;
+    this.applyGestures();
     this.refreshScene();
+  }
+
+  private resetOfficePage(): void {
+    void this.restorePresentationWindow().catch(() => {});
+    this.presentationFullscreen = false;
+    this.resetCoursewareViewport();
+    this.officeTextOpen = false;
+    this.officeTextBlocks = [];
+    this.officeSlidesOpen = false;
+    this.releaseOfficeSlideThumbnails();
+    this.officeNotesOpen = false;
+    this.officeNotes = '';
+    this.pptStages = 0;
+    this.pptStage = 0;
+    this.pptMedia = [];
+    this.pptMediaListOpen = false;
+    this.pptTransitionEpoch++;
+    this.pptTransitionOpacity = 1;
+    this.pptTransitionX = 0;
+    this.pptTransitionY = 0;
+    this.closePresentationMedia();
+    this.wordEditorOpen = false;
+    this.wordIndex = -1;
+    this.wordRows = [];
+    this.wordDirty = false;
+    this.wordContentEdited = false;
+  }
+
+  private isPresentation(): boolean {
+    return ['ppt', 'pptx', 'pps', 'ppsx'].includes(this.coursewareKind);
+  }
+
+  private isWord(): boolean {
+    return this.coursewareKind === 'docx' || this.coursewareKind === 'doc';
+  }
+
+  private applyOfficePage(page: OfficePage, stage: number, transition: boolean): void {
+    this.closePresentationMedia();
+    this.officeNotes = page.notes;
+    this.pptStage = stage;
+    this.pptStages = page.stages;
+    this.pptMedia = page.media;
+    const epoch = ++this.pptTransitionEpoch;
+    const animated = this.isPresentation() && transition && page.transition.length > 0 && !this.isMotionReduced();
+    this.pptTransitionOpacity = animated ? 0 : 1;
+    this.pptTransitionX = animated && ['push', 'wipe', 'cover'].includes(page.transition) &&
+      (page.direction === 'l' || page.direction === 'r') ? (page.direction === 'l' ? 1 : -1) * this.windowWidth * 0.18 : 0;
+    this.pptTransitionY = animated && ['push', 'wipe', 'cover'].includes(page.transition) &&
+      (page.direction === 'u' || page.direction === 'd') ? (page.direction === 'u' ? 1 : -1) * this.windowHeight * 0.18 : 0;
+    this.replaceCoursewareBitmap(page.bitmap);
+    if (animated) {
+      setTimeout(() => {
+        if (this.pptTransitionEpoch !== epoch) return;
+        this.getUIContext().animateTo({ duration: page.duration, curve: Curve.EaseOut }, () => {
+          this.pptTransitionOpacity = 1;
+          this.pptTransitionX = 0;
+          this.pptTransitionY = 0;
+        });
+      }, 32);
+    }
+  }
+
+  private async advancePresentation(): Promise<void> {
+    if (this.coursewareBusy) return;
+    if (!this.isPresentation() || this.pptStage >= this.pptStages) {
+      await this.showCoursewarePage(this.coursewareIndex + 1);
+      return;
+    }
+    this.coursewareBusy = true;
+    try {
+      const stage = this.pptStage + 1;
+      this.applyOfficePage(await this.officeSource.render(this.coursewareIndex, stage), stage, false);
+    } catch {
+      promptAction.showToast({ message: t('dialogs.toast.animationPlayFailed') });
+    } finally {
+      this.coursewareBusy = false;
+    }
+  }
+
+  private async prepareExternalPresentation(): Promise<void> {
+    if (!is2in1() || !this.isPresentation() || this.coursewareBusy || this.coursewareSize[1] <= 0) return;
+    if (this.coursewareCount > 160) {
+      promptAction.showToast({ message: t('dialogs.toast.externalSyncLimit') });
+      return;
+    }
+    this.coursewareBusy = true;
+    try {
+      await this.officeSource.waitForSlideRender();
+      const slides = await this.officeSource.fingerprints(this.coursewareCount);
+      const session = this.courseware;
+      await this.openWindowFollow({
+        slides, ratio: this.coursewareSize[0] / this.coursewareSize[1],
+        documentAt: (index: number) => session.pageDocument(index)
+      });
+    } catch {
+      promptAction.showToast({ message: t('dialogs.toast.externalSyncFailed') });
+    } finally { this.coursewareBusy = false; }
+  }
+
+  private async playPresentationMedia(index: number): Promise<void> {
+    const item = this.pptMedia[index];
+    const storage = this.storage;
+    if (!item || storage === null || this.coursewareBusy) return;
+    this.pptMediaListOpen = false;
+    this.coursewareBusy = true;
+    this.closePresentationMedia();
+    try {
+      await this.officeSource.waitForSlideRender();
+      const payload = await this.officeSource.media(this.coursewareIndex, index);
+      const relative = 'ppt-media-' + util.generateRandomUUID() + '.' + item.extension;
+      this.pptMediaRelative = relative;
+      const path = storage.fullPathPublic(relative);
+      const file = await fileIo.open(path, fileIo.OpenMode.CREATE | fileIo.OpenMode.WRITE_ONLY | fileIo.OpenMode.TRUNC);
+      try {
+        if (await fileIo.write(file.fd, payload.buffer as ArrayBuffer, { offset: 0, length: payload.byteLength }) !==
+          payload.byteLength) throw new Error('媒体写入不完整');
+      } finally { await fileIo.close(file); }
+      this.pptMediaName = item.label;
+      this.pptMediaPath = path;
+      if (item.audio) await this.startPresentationAudio(path, payload.byteLength);
+    } catch {
+      this.closePresentationMedia();
+      promptAction.showToast({ message: t('dialogs.toast.embeddedMediaOpenFailed') });
+    } finally { this.coursewareBusy = false; }
+  }
+
+  private closePresentationMedia(): void {
+    this.pptMediaPath = '';
+    this.pptMediaName = '';
+    this.pptAudioState = '';
+    const player = this.pptAudioPlayer;
+    const file = this.pptAudioFile;
+    this.pptAudioPlayer = null;
+    this.pptAudioFile = null;
+    if (player !== null) {
+      void player.release().catch(() => {}).then(() => {
+        if (file !== null) void fileIo.close(file);
+      });
+    } else if (file !== null) void fileIo.close(file);
+    const relative = this.pptMediaRelative;
+    this.pptMediaRelative = '';
+    if (relative) setTimeout(() => { this.storage?.delete(relative); }, 120);
+  }
+
+  private pptAudioStateText(): string {
+    if (this.pptAudioState === PPT_AUDIO_LOADING) return t('app.courseware.audioLoading');
+    if (this.pptAudioState === PPT_AUDIO_PLAYING) return t('app.courseware.audioPlaying');
+    if (this.pptAudioState === PPT_AUDIO_PAUSED) return t('app.courseware.audioPaused');
+    if (this.pptAudioState === PPT_AUDIO_COMPLETED) return t('app.courseware.audioCompleted');
+    if (this.pptAudioState === PPT_AUDIO_ERROR) return t('app.courseware.audioError');
+    return '';
+  }
+
+  private async startPresentationAudio(path: string, length: number): Promise<void> {
+    this.pptAudioState = PPT_AUDIO_LOADING;
+    const file = await fileIo.open(path, fileIo.OpenMode.READ_ONLY);
+    this.pptAudioFile = file;
+    const player = await media.createAVPlayer();
+    this.pptAudioPlayer = player;
+    const showError = (): void => {
+      if (this.pptAudioPlayer === player) this.pptAudioState = PPT_AUDIO_ERROR;
+    };
+    player.on('error', showError);
+    player.on('stateChange', (state: media.AVPlayerState) => {
+      if (this.pptAudioPlayer !== player) return;
+      if (state === 'initialized') void player.prepare().catch(showError);
+      else if (state === 'prepared') void player.play().catch(showError);
+      else if (state === 'playing') this.pptAudioState = PPT_AUDIO_PLAYING;
+      else if (state === 'paused') this.pptAudioState = PPT_AUDIO_PAUSED;
+      else if (state === 'completed') this.pptAudioState = PPT_AUDIO_COMPLETED;
+    });
+    player.fdSrc = { fd: file.fd, offset: 0, length };
+  }
+
+  private async togglePresentationAudio(): Promise<void> {
+    const player = this.pptAudioPlayer;
+    if (player === null) return;
+    try {
+      if (this.pptAudioState === PPT_AUDIO_PLAYING) await player.pause();
+      else await player.play();
+    } catch {
+      if (this.pptAudioPlayer === player) this.pptAudioState = PPT_AUDIO_ERROR;
+    }
+  }
+
+  private async loadWordRows(offset: number): Promise<void> {
+    if (this.coursewareBusy || !this.isWord()) return;
+    this.coursewareBusy = true;
+    try {
+      const result = await this.officeSource.paragraphs(offset);
+      this.wordOffset = offset;
+      this.wordParagraphCount = result.count;
+      this.wordRows = result.paragraphs;
+      this.wordIndex = -1;
+      this.wordEditorOpen = true;
+    } catch {
+      promptAction.showToast({ message: t('dialogs.toast.wordReadFailed') });
+    } finally { this.coursewareBusy = false; }
+  }
+
+  private async applyWordParagraph(): Promise<void> {
+    if (this.wordIndex < 0 || this.coursewareBusy) return;
+    this.coursewareBusy = true;
+    try {
+      const first = await this.officeSource.editParagraph(this.wordIndex, this.wordText, this.coursewareIndex);
+      const rows = this.wordRows.slice();
+      rows[this.wordIndex - this.wordOffset] = this.wordText;
+      this.wordRows = rows;
+      this.wordDirty = true;
+      this.wordContentEdited = true;
+      this.wordIndex = -1;
+      this.coursewareCount = first.count;
+      this.courseware.PageCount = first.count;
+      if (first.index !== this.coursewareIndex) {
+        this.coursewareIndex = first.index;
+        this.courseware.goto(first.index);
+        this.controller.BindDocument(this.courseware.Current);
+      }
+      this.applyOfficePage(first.page, 0, false);
+    } catch (error) {
+      promptAction.showToast({ message: (error as Error).message || t('dialogs.toast.bodyEditFailed') });
+    } finally { this.coursewareBusy = false; }
+  }
+
+  private async discardWordChanges(): Promise<boolean> {
+    try {
+      const result = await this.getUIContext().getPromptAction().showDialog({
+        title: t('app.office.unsavedChanges.title'),
+        buttons: [{ text: t('dialogs.common.back'), color: '#0067C0' }, { text: t('dialogs.common.discardChanges'), color: '#AC2C21' }]
+      });
+      return result.index === 1;
+    } catch { return false; }
+  }
+
+  private async saveWordCopy(): Promise<void> {
+    if (!this.isWord() || this.coursewareBusy) return;
+    this.coursewareBusy = true;
+    try {
+      const payload = await this.officeSource.wordFile();
+      const base = this.coursewareName.replace(/\.docx?$/i, '').slice(0, 100);
+      const uris = await new picker.DocumentViewPicker(getContext(this) as common.UIAbilityContext).save({
+        newFileNames: [base + '-编辑.docx']
+      });
+      if (uris.length === 0) return;
+      const file = await fileIo.open(uris[0], fileIo.OpenMode.CREATE | fileIo.OpenMode.WRITE_ONLY | fileIo.OpenMode.TRUNC);
+      try {
+        if (await fileIo.write(file.fd, payload.buffer as ArrayBuffer, { offset: 0, length: payload.length }) !==
+          payload.length) throw new Error('Word 写入不完整');
+      } finally { await fileIo.close(file); }
+      this.wordDirty = false;
+      promptAction.showToast({ message: t('dialogs.toast.wordCopySaved') });
+    } catch {
+      promptAction.showToast({ message: t('dialogs.toast.wordCopySaveFailed') });
+    } finally { this.coursewareBusy = false; }
+  }
+
+  private clearPdfReading(): void {
+    this.pdfReading = null;
+    this.pdfReadingMode = 0;
+    this.controller.CommitAcrossPages = null;
+    this.pdfPanPoints.clear();
+    if (this.pdfRenderTimer >= 0) clearTimeout(this.pdfRenderTimer);
+    this.pdfRenderTimer = -1;
+    const released = Array.from(this.pdfBitmaps.values());
+    this.pdfBitmaps.clear();
+    this.pdfReadingImages = [];
+    setTimeout(() => released.forEach(bitmap => { void bitmap.release(); }), 100);
+  }
+
+  private setPdfReadingMode(mode: number): void {
+    if (this.coursewareKind !== 'pdf' || this.coursewareBusy || this.pdfExportBusy || this.pdfPageSizes.length === 0) return;
+    this.controller.FlushTouchLift();
+    if (this.controller.ActiveStroke !== null) return;
+    this.clearPdfReading();
+    this.pdfReadingMode = mode;
+    if (mode === 0) {
+      this.controller.Palm.PptGestureEligible = this.settings.behavior.isEnableFingerGestureSlideShowControl;
+      const bitmap = this.pdfSource.renderPage(this.coursewareIndex);
+      if (bitmap !== null) this.replaceCoursewareBitmap(bitmap);
+      else this.updateCoursewareTransform();
+      return;
+    }
+    this.pdfReading = new PdfReadingLayout(this.pdfPageSizes, mode, mode === 2 && this.pdfSingleCover,
+      this.pdfWideGutter ? 160 : 36);
+    this.controller.Palm.PptGestureEligible = false;
+    this.pdfZoom = Math.min(1, Math.max(0.05, (this.windowWidth - 12) / this.pdfReading.width));
+    this.controller.CommitAcrossPages = (strokes: InkStroke[]) => this.commitPdfStroke(strokes);
+    this.jumpPdfPage(this.coursewareIndex);
+  }
+
+  private jumpPdfPage(index: number): void {
+    const layout = this.pdfReading;
+    if (layout === null) return;
+    const page = layout.pages[index];
+    this.setPdfActivePage(index);
+    this.closeAssistant();
+    const x = (this.windowWidth - layout.width * this.pdfZoom) / 2;
+    this.pdfView = new Matrix3x2(this.pdfZoom, 0, 0, this.pdfZoom, x, 58 - page.Top * this.pdfZoom);
+    this.updatePdfReading(false);
+  }
+
+  private setPdfActivePage(index: number): void {
+    if (index === this.coursewareIndex) return;
+    this.controller.FlushTouchLift();
+    this.courseware.goto(index);
+    this.coursewareIndex = index;
+    this.controller.BindDocument(this.courseware.Current, this.pdfHistory);
+  }
+
+  private movePdf(dx: number, dy: number): void {
+    if (this.pdfReading === null || this.controller.ActiveStroke !== null) return;
+    this.pdfView.M31 += dx;
+    this.pdfView.M32 += dy;
+    this.updatePdfReading(true);
+  }
+
+  private zoomPdf(factor: number, x: number, y: number): void {
+    if (this.pdfReading === null || this.controller.ActiveStroke !== null || !Number.isFinite(factor) || factor <= 0) return;
+    const next = Math.max(0.07, Math.min(2.5, this.pdfZoom * factor));
+    const change = next / this.pdfZoom;
+    this.pdfZoom = next;
+    this.pdfView = new Matrix3x2(next, 0, 0, next, x + (this.pdfView.M31 - x) * change,
+      y + (this.pdfView.M32 - y) * change);
+    this.updatePdfReading(true);
+  }
+
+  private updatePdfReading(choosePage: boolean): void {
+    const layout = this.pdfReading;
+    if (layout === null || this.windowHeight <= 0 || this.windowWidth <= 0) return;
+    const view = this.pdfView;
+    const zoom = this.pdfZoom;
+    const viewWidth = layout.width * zoom;
+    view.M31 = viewWidth <= this.windowWidth ? (this.windowWidth - viewWidth) / 2 :
+      Math.max(this.windowWidth - viewWidth, Math.min(0, view.M31));
+    view.M32 = Math.max(Math.min(58, this.windowHeight - layout.height * zoom - 100), Math.min(58, view.M32));
+    if (choosePage) this.setPdfActivePage(layout.nearest((this.windowWidth / 2 - view.M31) / zoom,
+      (this.windowHeight * 0.45 - view.M32) / zoom));
+    const active = layout.pages[this.coursewareIndex];
+    this.controller.ViewTransform = new Matrix3x2(zoom, 0, 0, zoom, view.M31 + active.Left * zoom, view.M32 + active.Top * zoom);
+    const visible = layout.visible(-view.M32 / zoom, (this.windowHeight - view.M32) / zoom);
+    const bitmaps: PdfReadingImage[] = [];
+    for (const index of visible) {
+      const bitmap = this.pdfBitmaps.get(index);
+      if (bitmap === undefined) continue;
+      const page = layout.pages[index];
+      bitmaps.push({ index, bitmap, x: page.Left * zoom + view.M31, y: page.Top * zoom + view.M32,
+        width: page.width() * zoom, height: page.height() * zoom });
+    }
+    this.pdfReadingImages = bitmaps;
+    this.refreshScene();
+    if (this.pdfRenderTimer < 0) {
+      this.pdfRenderTimer = setTimeout(() => this.renderPdfReading(), 16);
+    }
+  }
+
+  private renderPdfReading(): void {
+    this.pdfRenderTimer = -1;
+    const layout = this.pdfReading;
+    if (layout === null) return;
+    const visible = layout.visible(-this.pdfView.M32 / this.pdfZoom,
+      (this.windowHeight - this.pdfView.M32) / this.pdfZoom);
+    const visibleSet = new Set<number>(visible);
+    this.pdfBitmaps.forEach((bitmap: image.PixelMap, index: number) => {
+      if (!visibleSet.has(index)) {
+        this.pdfBitmaps.delete(index);
+        setTimeout(() => { void bitmap.release(); }, 100);
+      }
+    });
+    let changed = false;
+    for (const index of visible) {
+      if (this.pdfBitmaps.has(index)) continue;
+      const bitmap = this.pdfSource.renderPage(index);
+      if (bitmap !== null) {
+        this.pdfBitmaps.set(index, bitmap);
+        changed = true;
+      }
+    }
+    if (changed) this.updatePdfReading(false);
+  }
+
+  private async loadPdfThumbnail(index: number): Promise<image.PixelMap | null> {
+    const bitmap = this.pdfSource.renderPage(index);
+    if (bitmap === null) return null;
+    let release = false;
+    try {
+      const size = bitmap.getImageInfoSync().size;
+      const strokes = this.courseware.pageDocument(index).Strokes;
+      const scale = Math.min(1, 100 / Math.max(size.width, size.height));
+      if (strokes.length === 0) {
+        if (scale < 1) await bitmap.scale(scale, scale, image.AntiAliasingLevel.MEDIUM);
+        return bitmap;
+      }
+      const width = Math.max(1, Math.round(size.width * scale));
+      const height = Math.max(1, Math.round(size.height * scale));
+      const context = new OffscreenCanvas(width, height).getContext('2d');
+      context.drawImage(bitmap, 0, 0, width, height);
+      context.scale(width / 1000, width / 1000);
+      CanvasInkRenderer.drawCommands(context, strokes.map(stroke => sceneCommandForStroke(stroke, this.inkSmoothEnabled)));
+      const thumbnail = context.getPixelMap(0, 0, width, height);
+      release = true;
+      return thumbnail;
+    } catch {
+      return bitmap;
+    } finally {
+      if (release) await bitmap.release();
+    }
+  }
+
+  private routePdfReading(type: TouchType, sample: PointerSample): boolean {
+    const layout = this.pdfReading;
+    if (layout === null) return false;
+    if (this.controller.Tool === InkTool.Pan) {
+      const points = this.pdfPanPoints;
+      if (type === TouchType.Down && points.size < 2) {
+        points.set(sample.Id, sample);
+      } else if (type === TouchType.Move) {
+        const previous = points.get(sample.Id);
+        if (previous === undefined) return true;
+        const second = Array.from(points.values()).find(pointer => pointer.Id !== sample.Id);
+        points.set(sample.Id, sample);
+        if (second !== undefined) {
+          const distance = Math.hypot(previous.X - second.X, previous.Y - second.Y);
+          const next = Math.hypot(sample.X - second.X, sample.Y - second.Y);
+          if (distance > 6) this.zoomPdf(next / distance, (previous.X + second.X) / 2, (previous.Y + second.Y) / 2);
+          this.movePdf((sample.X - previous.X) / 2, (sample.Y - previous.Y) / 2);
+        } else this.movePdf(sample.X - previous.X, sample.Y - previous.Y);
+      } else {
+        points.delete(sample.Id);
+      }
+      return true;
+    }
+    if (type === TouchType.Down && this.controller.ActiveStroke === null) {
+      this.setPdfActivePage(layout.nearest((sample.X - this.pdfView.M31) / this.pdfZoom,
+        (sample.Y - this.pdfView.M32) / this.pdfZoom));
+      const page = layout.pages[this.coursewareIndex];
+      this.controller.ViewTransform = new Matrix3x2(this.pdfZoom, 0, 0, this.pdfZoom,
+        this.pdfView.M31 + page.Left * this.pdfZoom, this.pdfView.M32 + page.Top * this.pdfZoom);
+    }
+    return false;
+  }
+
+  private commitPdfStroke(strokes: InkStroke[]): boolean {
+    const layout = this.pdfReading;
+    if (layout === null || strokes.length !== 1) return false;
+    const parts: PdfStrokePart[] = layout.split(strokes[0], this.coursewareIndex);
+    if (parts.length === 0) return false;
+    for (const part of parts) this.courseware.pageDocument(part.index).add(part.stroke);
+    const session = this.courseware;
+    this.pdfHistory.push({
+      Name: t('app.pdf.crossPageInkUndo'),
+      Apply: (): void => {
+        for (const part of parts) session.pageDocument(part.index).add(part.stroke);
+      },
+      Revert: (): void => {
+        for (const part of parts) session.pageDocument(part.index).removeAll([part.stroke]);
+      }
+    });
+    return true;
   }
 
   // ---- AI 魔法套索：入口与采集 -------------------------------------------
@@ -4027,7 +7149,7 @@ this.rebuildAutoSave();
     this.lassoArmed = true;
     this.lassoPoints = [];
     this.lassoActive = false;
-    promptAction.showToast({ message: '请手绘圈选区域，松手后自动识别（可点 Q）', duration: 2000 });
+    promptAction.showToast({ message: t('app.ai.lassoHint'), duration: 2000 });
   }
 
   // 已存在矩形选区时直接识别；否则进入手绘套索等待下一次拖动。
@@ -4041,7 +7163,7 @@ this.rebuildAutoSave();
     if (this.controller.HasSelection) {
       const worldBounds = this.controller.SelectionBounds;
       if (worldBounds.isEmpty()) {
-        promptAction.showToast({ message: '请框选有效内容（最小 32×32）', duration: 1600 });
+        promptAction.showToast({ message: t('app.ai.invalidSelection'), duration: 1600 });
         return;
       }
       const worldRect: SelectionRect = {
@@ -4052,7 +7174,7 @@ this.rebuildAutoSave();
       };
       const viewRect = this.worldRectToView(worldRect);
       if (!usableSelection(viewRect)) {
-        promptAction.showToast({ message: '请框选有效内容（最小 32×32）', duration: 1600 });
+        promptAction.showToast({ message: t('app.ai.invalidSelection'), duration: 1600 });
         return;
       }
       this.beginAssistant(AssistantMode.Auto, viewRect, this.controller.Selection.slice(), '', false);
@@ -4116,12 +7238,12 @@ this.rebuildAutoSave();
     this.lassoPoints = [];
     this.lassoArmed = false;
     if (points.length < 4 || !isClosedPath(points)) {
-      promptAction.showToast({ message: '请画出闭合区域', duration: 1600 });
+      promptAction.showToast({ message: t('app.ai.closedRegionRequired'), duration: 1600 });
       return;
     }
     const bounds = lassoBounds(points);
     if (!usableSelection(bounds)) {
-      promptAction.showToast({ message: '请框选有效内容（最小 32×32）', duration: 1600 });
+      promptAction.showToast({ message: t('app.ai.invalidSelection'), duration: 1600 });
       return;
     }
     const polygon = closePath(points);
@@ -4135,7 +7257,7 @@ this.rebuildAutoSave();
       }
     }
     if (hits.length === 0) {
-      promptAction.showToast({ message: '未框选到墨迹，可换个区域重试', duration: 1600 });
+      promptAction.showToast({ message: t('app.ai.noInkInSelection'), duration: 1600 });
       return;
     }
     const viewRect: SelectionRect = {
@@ -4188,25 +7310,205 @@ this.rebuildAutoSave();
   }
 
   private viewScale(): number {
-    const matrix = matrixToArray(this.controller.ViewTransform);
-    const determinant = matrix[0] * matrix[3] - matrix[1] * matrix[2];
+    const view = this.controller.ViewTransform;
+    const determinant = view.M11 * view.M22 - view.M12 * view.M21;
     const scale = Math.sqrt(Math.abs(determinant));
     return scale > 0.01 ? scale : 1;
   }
 
   // ---- AI 魔法套索：会话与请求 -------------------------------------------
 
+  private assistantConfig(): AiConfig {
+    const config = readAiConfig();
+    const profile = this.assistantProfiles[this.assistantModelIndex - 1];
+    if (profile !== undefined) {
+      config.Endpoint = profile.endpoint;
+      config.Model = profile.model;
+    }
+    return config;
+  }
+
+  private loadAssistantLibrary(): void {
+    this.assistantModelNames = [t('app.assistant.environmentDefault')];
+    try {
+      const raw = this.storage?.readText('assistant-models.json');
+      if (raw !== null && raw !== undefined) {
+        const preferences = JSON.parse(raw) as AssistantPreferences;
+        this.assistantProfiles = preferences.profiles;
+        this.assistantModelIndex = Math.min(Math.max(0, preferences.active), preferences.profiles.length);
+        this.assistantModelNames = [t('app.assistant.environmentDefault'),
+          ...preferences.profiles.map((profile: AssistantModelProfile) => profile.name)];
+      }
+    } catch (error) {
+      this.assistantProfiles = [];
+      this.assistantModelIndex = 0;
+    }
+    this.assistantDemoMode = this.assistantConfig().Endpoint.length === 0;
+    try {
+      const raw = this.storage?.readText('assistant-archive.json');
+      if (raw !== null && raw !== undefined) {
+        this.assistantArchives = JSON.parse(raw) as AssistantArchive[];
+        this.syncAssistantArchiveNames();
+      }
+    } catch (error) {
+      this.assistantArchives = [];
+      this.assistantArchiveNames = [];
+    }
+  }
+
+  private saveAssistantProfiles(profiles: AssistantModelProfile[], active: number): boolean {
+    const preferences: AssistantPreferences = { active: active, profiles: profiles };
+    if (!this.storage?.writeTextAtomic('assistant-models.json', JSON.stringify(preferences))) {
+      promptAction.showToast({ message: t('dialogs.toast.modelSaveFailed') });
+      return false;
+    }
+    this.assistantProfiles = profiles;
+    this.assistantModelIndex = active;
+    this.assistantModelNames = [t('app.assistant.environmentDefault'),
+      ...profiles.map((profile: AssistantModelProfile) => profile.name)];
+    return true;
+  }
+
+  private addAssistantModel(name: string, endpoint: string, model: string): boolean {
+    name = name.trim();
+    model = model.trim();
+    try {
+      const parsed = arkUrl.URL.parseURL(endpoint.trim());
+      if (parsed.protocol !== 'https:' || !parsed.hostname || parsed.username || parsed.password || parsed.hash ||
+        !name || !model || name.length > 80 || model.length > 256) throw new Error('模型配置无效');
+      const profiles = this.assistantProfiles.slice();
+      const existing = profiles.findIndex((profile: AssistantModelProfile) => profile.name === name);
+      const index = existing < 0 ? profiles.length : existing;
+      if (index >= 24) throw new Error('已达模型数量上限');
+      profiles[index] = { name: name, endpoint: parsed.href, model: model };
+      return this.saveAssistantProfiles(profiles, index + 1);
+    } catch (error) {
+      promptAction.showToast({ message: t('dialogs.toast.invalidModelConfig') });
+      return false;
+    }
+  }
+
+  private removeAssistantModel(index: number): void {
+    if (index <= 0 || index > this.assistantProfiles.length) return;
+    const profiles = this.assistantProfiles.slice();
+    profiles.splice(index - 1, 1);
+    this.saveAssistantProfiles(profiles, 0);
+  }
+
+  private async attachAssistantText(): Promise<void> {
+    if (this.assistantAttachBusy) return;
+    if (this.assistantAttachments.length >= 6) {
+      promptAction.showToast({ message: t('dialogs.toast.attachmentLimit') });
+      return;
+    }
+    this.assistantAttachBusy = true;
+    try {
+      const paths = await new picker.DocumentViewPicker().select({
+        maxSelectNumber: 1, fileSuffixFilters: ['.txt', '.md', '.csv', '.json']
+      });
+      if (paths.length === 0) return;
+      const file = await fileIo.open(paths[0], fileIo.OpenMode.READ_ONLY);
+      try {
+        const size = (await fileIo.stat(file.fd)).size;
+        if (size < 1 || size > 128 * 1024) throw new Error('附件须为 128 KiB 以内的 UTF-8 文本');
+        const buffer = new ArrayBuffer(size);
+        const count = await fileIo.read(file.fd, buffer);
+        if (count !== size) throw new Error('附件读取不完整');
+        const decoder = util.TextDecoder.create('utf-8', { fatal: true });
+        const text = decoder.decodeToString(new Uint8Array(buffer));
+        this.assistantAttachments.push({ Name: coursewareFileName(paths[0]), Text: text });
+        this.syncAssistantAttachments();
+      } finally {
+        await fileIo.close(file);
+      }
+    } catch (error) {
+      promptAction.showToast({ message: (error as Error).message || t('dialogs.toast.attachmentReadFailed') });
+    } finally {
+      this.assistantAttachBusy = false;
+    }
+  }
+
+  private removeAssistantAttachment(index: number): void {
+    if (index < 0 || index >= this.assistantAttachments.length) return;
+    this.assistantAttachments.splice(index, 1);
+    this.syncAssistantAttachments();
+  }
+
+  private syncAssistantAttachments(): void {
+    this.assistantAttachmentNames = this.assistantAttachments.map((file: AssistantAttachment) => file.Name);
+  }
+
+  private archiveAssistantSession(): void {
+    const session = this.assistantSession;
+    if (!session.SessionId || (session.State !== AssistantState.Done && session.State !== AssistantState.Error) ||
+      (!session.Text && !session.Formula && session.Messages.length === 0)) return;
+    const latest: AssistantArchive = { time: Date.now(), session: session, attachments: this.assistantAttachments.slice() };
+    const entries = this.assistantArchives.filter((item: AssistantArchive) => item.session.SessionId !== session.SessionId);
+    this.saveAssistantArchives([latest, ...entries].slice(0, 12));
+  }
+
+  private saveAssistantArchives(entries: AssistantArchive[]): void {
+    if (!this.storage?.writeTextAtomic('assistant-archive.json', JSON.stringify(entries))) {
+      promptAction.showToast({ message: t('dialogs.toast.archiveSaveFailed') });
+      return;
+    }
+    this.assistantArchives = entries;
+    this.syncAssistantArchiveNames();
+  }
+
+  private syncAssistantArchiveNames(): void {
+    this.assistantArchiveNames = this.assistantArchives.map((entry: AssistantArchive) => {
+      const label = entry.session.Messages[0]?.Text || entry.session.Formula || entry.session.Text || t('app.assistant.sessionFallback');
+      return label.replace(/\s+/g, ' ').slice(0, 46) + ' · ' + new Date(entry.time).toLocaleDateString();
+    });
+  }
+
+  private deleteAssistantArchive(index: number): void {
+    if (index < 0 || index >= this.assistantArchives.length) return;
+    const entries = this.assistantArchives.slice();
+    entries.splice(index, 1);
+    this.saveAssistantArchives(entries);
+  }
+
+  private restoreAssistantArchive(index: number): void {
+    const archive = this.assistantArchives[index];
+    if (archive === undefined) return;
+    this.closeAssistant();
+    const config = this.assistantConfig();
+    this.assistantClient = new AiClient(config);
+    this.assistantDemoMode = config.Endpoint.length === 0;
+    this.assistantAttachments = archive.attachments.slice();
+    this.syncAssistantAttachments();
+    this.assistantSession = archive.session;
+    this.assistantMode = archive.session.Mode;
+    this.assistantLastMode = archive.session.Mode;
+    this.assistantState = archive.session.State;
+    this.assistantFormula = archive.session.Formula;
+    this.assistantError = archive.session.Error;
+    this.assistantCanPaste = archive.session.Text.length > 0 || archive.session.Formula.length > 0;
+    const anchor: SelectionRect = { Left: this.windowWidth / 2, Top: this.windowHeight / 2,
+      Right: this.windowWidth / 2 + 1, Bottom: this.windowHeight / 2 + 1 };
+    this.assistantAnchorView = anchor;
+    this.assistantAnchorWorld = this.viewRectToWorld(anchor);
+    this.layoutAssistantCard(anchor);
+    this.rebuildAssistantContent();
+    this.assistantLibraryOpen = false;
+    this.assistantOpen = true;
+  }
+
   private beginAssistant(
     mode: number,
     viewRect: SelectionRect,
     hits: InkStroke[],
     question: string,
-    keepThumb: boolean
+    keepThumb: boolean,
+    captureId: string = 'inkRoot'
   ): void {
-    if (this.assistantClient === null) {
-      this.assistantClient = new AiClient(readAiConfig());
-    }
+    this.archiveAssistantSession();
     this.abortAssistantStream();
+    const config = this.assistantConfig();
+    this.assistantClient = new AiClient(config);
+    this.assistantDemoMode = config.Endpoint.length === 0;
     this.clearAssistantTimer();
     this.assistantOpen = true;
     this.assistantMode = mode;
@@ -4224,7 +7526,7 @@ this.rebuildAutoSave();
     this.assistantError = '';
     this.assistantCanPaste = false;
     this.assistantStatus = this.statusTextFor(mode);
-    this.assistantSession = beginRecognize(createSession(mode, 'ai-' + Date.now()));
+    this.assistantSession = beginRecognize(createSession(mode, util.generateRandomUUID()));
     if (question.length > 0) {
       this.assistantSession = beginFollowUp(this.assistantSession, question, Date.now());
     } else {
@@ -4232,16 +7534,18 @@ this.rebuildAutoSave();
     }
     this.rebuildAssistantContent();
     this.startAssistantTimer();
-    this.captureAndRequest(mode, viewRect, keepThumb);
+    this.captureAndRequest(mode, viewRect, keepThumb, captureId);
   }
 
-  private async captureAndRequest(mode: number, viewRect: SelectionRect, keepThumb: boolean): Promise<void> {
+  private async captureAndRequest(mode: number, viewRect: SelectionRect, keepThumb: boolean,
+    captureId: string): Promise<void> {
     if (!this.assistantOpen) {
       return;
     }
     if (!keepThumb) {
-      const thumb = await captureRegionBase64('inkRoot', viewRect.Left, viewRect.Top, viewRect.Right, viewRect.Bottom);
-      if (!this.assistantOpen) {
+      const sessionId = this.assistantSession.SessionId;
+      const thumb = await captureRegionBase64(captureId, viewRect.Left, viewRect.Top, viewRect.Right, viewRect.Bottom);
+      if (!this.assistantOpen || sessionId !== this.assistantSession.SessionId) {
         return;
       }
       this.assistantThumb = thumb;
@@ -4253,25 +7557,38 @@ this.rebuildAutoSave();
     if (this.assistantClient === null || this.assistantAnchorView === null) {
       return;
     }
+    const tools: AssistantToolDefinition[] = is2in1() && this.mcpAssistantEnabled ?
+      this.mcpTools.filter((item: McpTool) => item.kind === 'tools').slice(0, 80)
+        .map((item: McpTool): AssistantToolDefinition => ({
+          name: item.name, description: item.description, inputSchema: item.inputSchema
+        })) : [];
+    const run = this.assistantRun;
     const request: AssistantRequest = {
       ImageBase64: this.assistantThumb,
       InkStrokes: this.toInkPayload(this.assistantLastHits),
       Viewport: { Scale: this.viewScale(), Rect: this.assistantAnchorView },
       Mode: mode,
-      SessionId: this.assistantSession.SessionId
+      SessionId: this.assistantSession.SessionId,
+      Messages: this.assistantSession.Messages,
+      Attachments: this.assistantAttachments.length > 0 ? this.assistantAttachments.slice() : undefined,
+      Tools: tools.length > 0 ? tools : undefined,
+      ToolResults: this.assistantToolResults.length > 0 ? this.assistantToolResults.slice() : undefined
     };
     this.assistantState = AssistantState.Recognizing;
     this.assistantStatus = this.statusTextFor(mode);
     this.assistantStream = this.assistantClient.start(
       request,
       (event: AssistantEvent) => {
-        this.applyAssistantEvent(event);
+        if (run === this.assistantRun) this.applyAssistantEvent(event);
       },
       (message: string) => {
-        this.handleAssistantError(message);
+        if (run === this.assistantRun) this.handleAssistantError(message);
       },
       () => {
-        this.handleAssistantDone();
+        if (run === this.assistantRun && this.assistantState !== AssistantState.Error) {
+          if (this.assistantToolCalls.length > 0) void this.completeAssistantTools(run, mode);
+          else this.handleAssistantDone();
+        }
       }
     );
   }
@@ -4300,11 +7617,22 @@ this.rebuildAutoSave();
       this.handleAssistantError(event.Text);
       return;
     }
+    if (event.Type === AssistantEventType.Done) return;
+    if (event.Type === AssistantEventType.ToolCall && event.ToolCall !== undefined) {
+      this.clearAssistantTimer();
+      if (this.assistantToolCalls.length + this.assistantToolResults.length >= 8) {
+        this.abortAssistantStream();
+        this.handleAssistantError(t('app.assistant.toolCallLimit'));
+      } else {
+        this.assistantToolCalls.push(event.ToolCall);
+      }
+      return;
+    }
     this.assistantSession = applyEvent(this.assistantSession, event, Date.now());
     if (event.Type === AssistantEventType.Token) {
       this.clearAssistantTimer();
       this.assistantState = AssistantState.Streaming;
-      this.assistantStatus = '生成解答中…';
+      this.assistantStatus = t('app.assistant.generating');
       this.rebuildAssistantContent();
     } else if (event.Type === AssistantEventType.Formula) {
       this.clearAssistantTimer();
@@ -4315,9 +7643,41 @@ this.rebuildAutoSave();
       this.clearAssistantTimer();
       this.assistantState = AssistantState.Streaming;
       this.rebuildAssistantContent();
-    } else if (event.Type === AssistantEventType.Done) {
-      this.handleAssistantDone();
     }
+  }
+
+  private async completeAssistantTools(run: number, mode: number): Promise<void> {
+    this.assistantStream = null;
+    const calls = this.assistantToolCalls.splice(0);
+    this.assistantState = AssistantState.Streaming;
+    this.assistantStatus = t('app.assistant.callingTools');
+    for (const call of calls) {
+      if (run !== this.assistantRun) return;
+      const previous = this.assistantToolResults.find((result: AssistantToolResult) => result.id === call.id);
+      if (previous !== undefined) {
+        this.handleAssistantError(t('app.assistant.duplicateToolCall'));
+        return;
+      }
+      let result = '';
+      let failed = false;
+      try {
+        const client = this.mcpClient;
+        const tool = this.mcpTools.find((item: McpTool) => item.kind === 'tools' && item.name === call.name);
+        if (!is2in1() || !this.mcpAssistantEnabled || client === null || tool === undefined) {
+          throw new Error('此工具当前未向助教开放');
+        }
+        const json = JSON.stringify(call.arguments);
+        if (json.length > 128 * 1024) throw new Error('工具参数过大');
+        result = await client.invoke(tool, json);
+        failed = (JSON.parse(result) as Record<string, Object>)['isError'] === true;
+      } catch (error) {
+        result = (error as Error).message;
+        failed = true;
+      }
+      if (run !== this.assistantRun) return;
+      this.assistantToolResults.push({ id: call.id, name: call.name, result: result.slice(0, 24000), error: failed });
+    }
+    if (run === this.assistantRun) this.launchAssistantRequest(mode);
   }
 
   private rebuildAssistantContent(): void {
@@ -4333,32 +7693,37 @@ this.rebuildAutoSave();
     for (let i = 0; i < steps.length; i++) {
       text += '\n\n' + (i + 1) + '. ' + steps[i].Text;
       if (steps[i].Latex.length > 0) {
-        text += '\n   公式：$' + steps[i].Latex + '$';
+        text += '\n   ' + t('app.assistant.formulaLabel') + ':$' + steps[i].Latex + '$';
       }
     }
     if (this.assistantSession.Annotations.length > 0) {
-      text += '\n\n> 已在原图上叠加图形标注';
+      text += '\n\n> ' + t('app.assistant.shapeAnnotationNote');
     }
     this.assistantText = text;
   }
 
   private statusTextFor(mode: number): string {
     if (mode === AssistantMode.Shape) {
-      return '理解图形中…';
+      return t('app.assistant.understandingShape');
     }
     if (mode === AssistantMode.Solve) {
-      return '正在识别算式…';
+      return t('app.assistant.recognizingFormula');
     }
-    return '正在识别墨迹…';
+    return t('app.assistant.recognizingInk');
   }
 
   private handleAssistantDone(): void {
     this.clearAssistantTimer();
     this.assistantSession = finish(this.assistantSession);
     this.assistantState = AssistantState.Done;
+    if (this.assistantSession.Text.trim()) {
+      this.latestAssistantAnswer = this.assistantSession.Text;
+      this.assistantAnswerReady = true;
+    }
     this.assistantCanPaste = this.assistantText.length > 0 || this.assistantFormula.length > 0;
     this.rebuildAssistantContent();
     this.assistantStream = null;
+    this.archiveAssistantSession();
   }
 
   private handleAssistantError(message: string): void {
@@ -4376,7 +7741,7 @@ this.rebuildAutoSave();
       if (this.assistantOpen &&
         (this.assistantState === AssistantState.Recognizing || this.assistantState === AssistantState.Capturing)) {
         this.abortAssistantStream();
-        this.handleAssistantError('首 token 超时（' + timeout + 'ms）');
+        this.handleAssistantError(t('app.assistant.firstTokenTimeout', timeout));
       }
     }, timeout);
   }
@@ -4389,6 +7754,9 @@ this.rebuildAutoSave();
   }
 
   private abortAssistantStream(): void {
+    this.assistantRun++;
+    this.assistantToolCalls = [];
+    this.assistantToolResults = [];
     if (this.assistantStream !== null) {
       this.assistantStream.Abort();
       this.assistantStream = null;
@@ -4408,6 +7776,7 @@ this.rebuildAutoSave();
 
   private closeAssistant(): void {
     this.abortAssistantStream();
+    this.archiveAssistantSession();
     this.clearAssistantTimer();
     this.assistantOpen = false;
     this.assistantState = AssistantState.Idle;
@@ -4438,7 +7807,7 @@ this.rebuildAutoSave();
       return;
     }
     this.switchAssistantMode(AssistantMode.Chat);
-    promptAction.showToast({ message: '已切换到问答，可在下方输入追问', duration: 1600 });
+    promptAction.showToast({ message: t('app.assistant.switchedToChat'), duration: 1600 });
   }
 
   private switchAssistantMode(mode: number): void {
@@ -4459,7 +7828,7 @@ this.rebuildAutoSave();
     this.assistantState = AssistantState.Recognizing;
     this.assistantError = '';
     this.assistantFormula = '';
-    this.assistantStatus = '理解追问中…';
+    this.assistantStatus = t('app.assistant.understandingFollowUp');
     this.rebuildAssistantContent();
     this.startAssistantTimer();
     this.launchAssistantRequest(AssistantMode.Chat);
@@ -4522,62 +7891,62 @@ this.rebuildAutoSave();
 
   private pasteAssistant(): void {
     const anchor = this.assistantAnchorView;
-    if (anchor === null) {
-      return;
-    }
-    if (!this.boardOpen) {
-      this.openBoard();
-    }
-    const kind = this.assistantFormula.length > 0
-      ? PasteKind.Formula
-      : (this.assistantSession.Steps.length > 0 ? PasteKind.Steps : PasteKind.Shape);
-    const input: PasteInput = {
-      Kind: kind,
-      Text: this.assistantText,
-      Latex: this.assistantFormula,
-      Anchor: anchor,
-      Scale: 1
-    };
-    const result = pasteResult(input, this.assistantSeq, this.windowWidth, this.windowHeight);
-    this.assistantSeq += 1;
-    const asset: BoardAsset = {
-      Id: 'ai-card-' + this.assistantSeq,
-      LayerOrder: null,
-      Name: 'AI 助教',
-      Data: result.Data,
-      ContentType: result.ContentType,
-      Left: result.Left,
-      Top: result.Top,
-      Width: result.Width,
-      Height: result.Height,
-      Transform: null
-    };
-    const images = this.board.Current.Images;
-    const history = this.board.Current.History;
-    images.push(asset);
-    this.lastPastedAiId = asset.Id;
-    history.push({
-      name: 'insert ai card',
-      redo: () => {
-        if (images.indexOf(asset) < 0) {
-          images.push(asset);
-        }
-        this.boardImagesVersion++;
-      },
-      undo: () => {
-        const index = images.indexOf(asset);
-        if (index >= 0) {
-          images.splice(index, 1);
-        }
-        this.boardImagesVersion++;
-      }
-    });
-    this.boardImagesVersion++;
+    const source = this.assistantSession.Text.trim().slice(0, 20000);
+    const latex = this.assistantFormula.trim().slice(0, 20000);
+    if (anchor === null || (!source && !latex)) return;
+    if (this.mode === 'courseware') this.exitCourseware(false);
+    if (!this.boardOpen) this.openBoard();
+    const location = transformPointByMatrix(invertMatrix(this.controller.ViewTransform), anchor.Left, anchor.Bottom + 12);
+    this.addNativeBoardObject(source, latex, location.X, location.Y);
     this.assistantPasteFlash = true;
-    setTimeout(() => {
-      this.assistantPasteFlash = false;
-    }, 900);
-    promptAction.showToast({ message: '已贴回白板，可 Ctrl+Z 撤回', duration: 2000 });
+    setTimeout(() => { this.assistantPasteFlash = false; }, 900);
+    promptAction.showToast({ message: latex ? t('app.assistant.insertedFormula') : t('app.assistant.insertedText'), duration: 2000 });
+  }
+
+  private addNativeBoardObject(source: string, latex: string, x: number, y: number): void {
+    const page = this.board.Current;
+    const formula = latex.length > 0;
+    const before = formula ? page.FormulaObjects : page.TextObjects;
+    const native: AssistantBoardObject = {
+      Id: util.generateRandomUUID(), FontSize: 22, Left: x, Top: y,
+      Width: Math.min(440, Math.max(180, this.windowWidth * 0.65)) / this.viewScale(),
+      Height: formula ? 80 : Math.min(520, Math.max(90, source.split('\n').length * 27 + 55)),
+      Source: 'ai', CreatedAt: Date.now()
+    };
+    if (formula) native.Latex = latex;
+    else {
+      native.Type = 'text';
+      native.Content = source;
+    }
+    const after = [...(before ?? []), native];
+    const update = (objects: Object[] | undefined): void => {
+      if (formula) page.FormulaObjects = objects;
+      else page.TextObjects = objects;
+      if (this.board.Current === page) this.refreshNativeBoardObjects();
+    };
+    update(after);
+    page.History.push({ name: t('app.assistant.undoInsert'), redo: () => update(after), undo: () => update(before) });
+  }
+
+  private async exportAssistantSlides(): Promise<void> {
+    if (this.coursewareBusy) return;
+    const source = (this.assistantSession.Text.trim() || this.assistantFormula.trim()).slice(0, 24000);
+    if (!source) return;
+    this.coursewareBusy = true;
+    const mounted = this.officeRendererMounted;
+    try {
+      this.officeRendererMounted = true;
+      const deck = await this.officeSource.createSlides(source);
+      const paths = await new picker.DocumentViewPicker().save({ newFileNames: ['InkCanvas-课堂讲义.pptx'] });
+      if (paths.length === 0) return;
+      await writeBoardArchive(paths[0], deck);
+      promptAction.showToast({ message: t('dialogs.toast.slidesSaved') });
+    } catch (error) {
+      promptAction.showToast({ message: t('app.assistant.exportSlidesFailed', (error as Error).message) });
+    } finally {
+      this.officeRendererMounted = mounted;
+      this.coursewareBusy = false;
+    }
   }
 
   private copyAssistant(): void {
@@ -4588,40 +7957,36 @@ this.rebuildAutoSave();
     try {
       const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, text);
       pasteboard.getSystemPasteboard().setData(data).then(() => {
-        promptAction.showToast({ message: '已复制', duration: 1200 });
+        promptAction.showToast({ message: t('dialogs.toast.copied'), duration: 1200 });
       }).catch(() => {
-        promptAction.showToast({ message: '复制失败', duration: 1200 });
+        promptAction.showToast({ message: t('dialogs.toast.copyFailed'), duration: 1200 });
       });
     } catch (e) {
-      promptAction.showToast({ message: '复制失败', duration: 1200 });
+      promptAction.showToast({ message: t('dialogs.toast.copyFailed'), duration: 1200 });
     }
   }
 
   // ---- AI 教学助手：端侧确定性引擎 + 演示交互（真实服务接入时只替换 core 实现） ----
   // ---- 画板三栏底栏命令 ----
   private cycleBoardBackground(): void {
-    const next = (this.boardBackground + 1) % 4;
-    if (next === 0) {
-      this.board.Background = BoardBackground.Black;
-    } else if (next === 1) {
-      this.board.Background = BoardBackground.White;
-    } else if (next === 2) {
-      this.board.Background = BoardBackground.Grid;
-    } else {
-      this.board.Background = BoardBackground.Lined;
-    }
-    this.boardBackground = next;
-    if (next === 2 || next === 3) {
-      this.drawBoardGrid();
-    }
+    this.setBoardPaper(((this.boardBackground + 1) % 7) as BoardBackground);
   }
 
   private handleBoardCommand(id: string): void {
+    if (id === 'boardTools') {
+      this.toolsOpen = !this.toolsOpen;
+      return;
+    }
+    if (id === 'boardSelect') {
+      this.handleAction('select');
+      return;
+    }
     if (id === 'pagePrev') {
       this.boardNavigate(-1);
     } else if (id === 'pageNext') {
       this.boardNavigate(1);
     } else if (id === 'pageAdd') {
+      this.rememberBoardPage();
       this.board.addPage();
       this.syncBoard();
     } else if (id === 'pageRemove') {
@@ -4728,13 +8093,13 @@ this.rebuildAutoSave();
     const result = this.aiResult;
     let text = result.Title + '\n' + result.Question;
     if (result.Formula !== '') {
-      text += '\n公式：' + result.Formula;
+      text += '\n' + t('app.assistant.formulaLine', result.Formula);
     }
     for (let i = 0; i < result.Steps.length; i++) {
       text += '\n' + (i + 1) + '. ' + result.Steps[i];
     }
-    text += '\n（' + result.Engine + '）';
-    this.copyText(text, '识别结果已复制');
+    text += '\n(' + result.Engine + ')';
+    this.copyText(text, t('dialogs.toast.aiResultCopied'));
   }
 
   private openAiNotes(): void {
@@ -4765,7 +8130,7 @@ this.rebuildAutoSave();
   }
 
   private copyAiNotes(): void {
-    this.copyText(this.aiNotes.Markdown, '纪要已复制为 Markdown');
+    this.copyText(this.aiNotes.Markdown, t('dialogs.toast.notesCopied'));
   }
 
   private openAiSnap(): void {
@@ -4778,16 +8143,16 @@ this.rebuildAutoSave();
 
   private applyAiSnap(kind: number): void {
     this.aiSnapOpen = false;
-    let label = '圆';
+    let label = t('app.snap.circle');
     if (kind === 5) {
-      label = '矩形';
+      label = t('app.snap.rectangle');
     } else if (kind === 4) {
-      label = '三角形';
+      label = t('app.snap.triangle');
     } else if (kind === 1) {
-      label = '直线';
+      label = t('app.snap.line');
     }
     promptAction.showToast({
-      message: '已按「' + label + '」生成规整预览（演示：未写回画布墨迹）',
+      message: t('app.ai.snapPreview', label),
       duration: 2200
     });
   }
@@ -4799,21 +8164,128 @@ this.rebuildAutoSave();
         promptAction.showToast({ message: okMessage, duration: 1800 });
       }).catch((err: Error) => {
         void err;
-        promptAction.showToast({ message: '复制失败：剪贴板不可用', duration: 1800 });
+        promptAction.showToast({ message: t('dialogs.toast.clipboardUnavailable'), duration: 1800 });
       });
     } catch (error) {
       void error;
-      promptAction.showToast({ message: '复制失败', duration: 1800 });
+      promptAction.showToast({ message: t('dialogs.toast.copyFailed'), duration: 1800 });
     }
   }
 
   private handleAction(id: string): void {
+    if (id === 'geometryConstruction') {
+      this.toolsOpen = false;
+      this.openConstruction();
+      return;
+    }
+    if (id === 'paperScan') {
+      this.toolsOpen = false;
+      this.scanOpen = true;
+      return;
+    }
+    if (id === 'saveUink') {
+      this.toolsOpen = false;
+      void this.saveUink();
+      return;
+    }
+    if (id === 'toolPresets') {
+      this.toolsOpen = false;
+      this.toolPresetOpen = true;
+      return;
+    }
+    if (id === 'renderHud') {
+      this.toolsOpen = false;
+      this.renderHudOpen = !this.renderHudOpen;
+      this.renderHudAt = Date.now();
+      this.renderHudTime = 0;
+      this.renderHudFrames = 0;
+      this.renderHudText = 'ArkUI Canvas · 书写时采集渲染数据';
+      if (this.renderHudOpen) this.refreshScene();
+      return;
+    }
+    if (id === 'boardNavigator') {
+      this.toolsOpen = false;
+      this.boardNavigatorOpen = !this.boardNavigatorOpen;
+      if (this.boardNavigatorOpen) this.updateBoardNavigator();
+      return;
+    }
+    if (id === 'boardSide') {
+      this.toolsOpen = false;
+      this.toggleSideBoard();
+      return;
+    }
+    if (id === 'aiLibrary') {
+      this.toolsOpen = false;
+      this.assistantLibraryOpen = true;
+      return;
+    }
+    if (id === 'follow') {
+      this.toolsOpen = false;
+      void this.openWindowFollow();
+      return;
+    }
+    if (id === 'desktopWebAnnotation') {
+      if (!is2in1()) return;
+      this.toolsOpen = false;
+      this.webAnnotationOpen = true;
+      return;
+    }
+    if (id === 'detachDesktopToolbar') {
+      this.toolsOpen = false;
+      this.openDesktopToolbar();
+      return;
+    }
+    if (id === 'pdfOrganizer') {
+      if (this.mode !== 'courseware') return;
+      this.toolsOpen = false;
+      this.pdfOrganizerOpen = true;
+      return;
+    }
+    if (id === 'boardCloud') {
+      this.toolsOpen = false;
+      this.cloudOpen = true;
+      return;
+    }
+    if (id === 'boardLibrary') {
+      this.toolsOpen = false;
+      this.openLibrary();
+      return;
+    }
+    if (id === 'openBoardPage' || id === 'openBoard') {
+      this.toolsOpen = false;
+      void this.loadBoard(id === 'openBoard');
+      return;
+    }
+    if (id === 'saveBoardPage' || id === 'saveBoard') {
+      this.toolsOpen = false;
+      void this.saveBoard(id === 'saveBoard');
+      return;
+    }
+    if (id === 'desktopMcp' || id === 'desktopScreenCapture') {
+      if (!is2in1()) return;
+      this.toolsOpen = false;
+      if (id === 'desktopMcp') this.mcpOpen = true;
+      else this.captureDesktopRegion();
+      return;
+    }
+    if (id === 'formulaPlot') {
+      this.toolsOpen = false;
+      this.plotError = '';
+      this.plotOpen = true;
+      return;
+    }
     if (id === 'pen') {
       this.controller.Tool = InkTool.Pen;
       this.controller.CurrentAttributes.IsHighlighter = false;
       this.paletteHighlighter = false;
       this.paletteOpen = true;
       this.selectedId = 'pen';
+    } else if (id === 'laser') {
+      this.controller.Tool = InkTool.Laser;
+      this.toolsOpen = false;
+      this.paletteOpen = false;
+      this.shapeOpen = false;
+      this.selectedId = 'laser';
     } else if (id === 'highlighter') {
       this.controller.Tool = InkTool.Highlighter;
       this.controller.CurrentAttributes.IsHighlighter = true;
@@ -4858,7 +8330,7 @@ this.rebuildAutoSave();
       this.requestExit();
     } else if (id === 'clear' || id === 'clearAndMouse') {
       if (this.controller.Document.Count > 0 && this.pendingYesNo !== id) {
-        this.yesNoMessage = '清空当前墨迹？';
+        this.yesNoMessage = t('app.shell.clearInkConfirm');
         this.pendingYesNo = id;
         this.yesNoOpen = true;
         return;
@@ -4926,6 +8398,9 @@ this.rebuildAutoSave();
       this.openReplay();
     } else if (id === 'settings') {
       this.toolsOpen = false;
+      this.settingsPage = SettingsPage.General;
+      this.settingsQuery = '';
+      this.settingsCategoryOpen = false;
       this.settingsOpen = true;
     } else if (id === 'guide') {
       this.toolsOpen = false;
@@ -4940,7 +8415,7 @@ this.rebuildAutoSave();
       this.saveAnnotatedCoursewarePdf();
     } else if (id === 'pptWps') {
       this.toolsOpen = false;
-      this.openPptInWps();
+      void this.openCourseware(true);
     } else if (id === 'pptExit') {
       this.exitCourseware();
     } else if (id === 'board') {
@@ -4948,6 +8423,238 @@ this.rebuildAutoSave();
       this.paletteOpen = false;
       this.shapeOpen = false;
       if (this.boardOpen) { this.exitBoard(); } else { this.openBoard(); }
+    }
+  }
+
+  private loadToolPresets(): void {
+    this.interactionHints = this.storage?.readText('interaction-hints.json') === 'true';
+    desktopToolbar.interactionHints = this.interactionHints;
+    try {
+      const raw = this.storage?.readText('tool-presets.json');
+      if (raw) this.toolPresets = JSON.parse(raw) as ToolPreset[];
+    } catch (error) {
+      this.toolPresets = [];
+    }
+  }
+
+  private saveToolPresets(presets: ToolPreset[]): boolean {
+    if (!this.storage?.writeTextAtomic('tool-presets.json', JSON.stringify(presets))) {
+      promptAction.showToast({ message: t('dialogs.toast.toolPresetSaveFailed') });
+      return false;
+    }
+    this.toolPresets = presets;
+    return true;
+  }
+
+  private addToolPreset(): void {
+    const name = this.toolPresetName.trim();
+    if (!name || name.length > 48) {
+      promptAction.showToast({ message: t('dialogs.toast.toolPresetNameInvalid') });
+      return;
+    }
+    const entries = this.toolPresets.filter((preset: ToolPreset) => preset.name !== name);
+    if (entries.length >= 24) {
+      promptAction.showToast({ message: t('dialogs.toast.toolPresetLimit') });
+      return;
+    }
+    if (this.saveToolPresets([...entries, { name: name, settings: stringifySettings(this.settings) }])) {
+      this.toolPresetName = '';
+    }
+  }
+
+  private removeToolPreset(index: number): void {
+    const entries = this.toolPresets.slice();
+    entries.splice(index, 1);
+    this.saveToolPresets(entries);
+  }
+
+  private applyToolPreset(preset: ToolPreset): void {
+    const profile = parseSettings(preset.settings);
+    const previous = this.settings;
+    const updated = parseSettings(stringifySettings(previous));
+    updated.canvas = profile.canvas;
+    updated.gesture = profile.gesture;
+    updated.inkToShape = profile.inkToShape;
+    this.settings = updated;
+    if (!this.persistSettings()) {
+      this.settings = previous;
+      promptAction.showToast({ message: t('dialogs.toast.toolPresetApplyFailed') });
+      return;
+    }
+    this.applySettings();
+    this.refreshScene();
+    this.toolPresetOpen = false;
+  }
+
+  private sampleRenderHud(start: number, strokes: number, commands: number): void {
+    const now = Date.now();
+    this.renderHudFrames++;
+    this.renderHudTime += now - start;
+    if (now - this.renderHudAt < 500) return;
+    this.renderHudText = 'ArkUI Canvas · ' + strokes + ' 笔 · ' + commands + ' 项 · 平均 ' +
+      (this.renderHudTime / Math.max(1, this.renderHudFrames)).toFixed(1) + ' ms';
+    this.renderHudAt = now;
+    this.renderHudFrames = 0;
+    this.renderHudTime = 0;
+  }
+
+  private showInkToolHint(): void {
+    const tool = this.controller.Tool;
+    const label = tool === InkTool.Pen ? t('app.toolHint.pen') : tool === InkTool.Highlighter ? t('settings.writing.section.highlighter') :
+      tool === InkTool.Pan ? t('app.toolHint.pan') : tool === InkTool.Select ? t('settings.canvas.section.selection') : tool === InkTool.Laser ? t('app.menu.laser') : '';
+    if (label) promptAction.showToast({ message: label, duration: 1200 });
+  }
+
+  private checkBoardEdge(): void {
+    const now = Date.now();
+    const width = this.windowWidth;
+    const height = this.windowHeight;
+    if (!this.interactionHints || !this.boardOpen || this.controller.Tool !== InkTool.Pen ||
+      now - this.lastEdgeHint < 10000 || width < 400 || height < 300) return;
+    const document = this.controller.Document;
+    const stroke = document.Strokes[document.Count - 1];
+    if (stroke === undefined || stroke.Count < 2 || stroke.ShapeSource !== null || stroke.IsRecognizedShape) return;
+    const points = stroke.Points;
+    const last = points[points.length - 1];
+    const view = this.controller.ViewTransform;
+    const endpoint = transformPointByMatrix(view, last.X, last.Y);
+    const x = endpoint.X;
+    const y = endpoint.Y;
+    if (x < 0 || x > width || y < 0 || y > height - 68) return;
+    const dx = x < 34 ? width * 0.23 : x > width - 34 ? -width * 0.23 : 0;
+    const dy = y < 34 ? height * 0.23 : y > height - 100 ? -height * 0.23 : 0;
+    if (dx === 0 && dy === 0) return;
+    let length = 0;
+    const scale = this.viewScale();
+    for (let index = 1; index < points.length && length * scale < 35; index++) {
+      length += Math.hypot(points[index].X - points[index - 1].X, points[index].Y - points[index - 1].Y);
+    }
+    if (length * scale < 35) return;
+    this.dismissBoardEdgeHint();
+    this.lastEdgeHint = now;
+    this.edgeHintDocument = document;
+    this.edgeHintX = dx;
+    this.edgeHintY = dy;
+    this.boardEdgeHint = true;
+    this.edgeHintTimer = setTimeout(() => this.dismissBoardEdgeHint(), 5000);
+  }
+
+  private dismissBoardEdgeHint(): void {
+    if (this.edgeHintTimer >= 0) clearTimeout(this.edgeHintTimer);
+    this.edgeHintTimer = -1;
+    this.boardEdgeHint = false;
+    this.edgeHintDocument = null;
+  }
+
+  private makeBoardSpace(): void {
+    if (this.boardOpen && this.edgeHintDocument === this.controller.Document &&
+      this.controller.ActiveStroke === null && !this.controller.IsViewManipulating) {
+      const translation = new Matrix3x2(1, 0, 0, 1, this.edgeHintX, this.edgeHintY);
+      this.controller.ViewTransform = multiplyMatrix(this.controller.ViewTransform, translation);
+      this.rememberBoardPage();
+      this.refreshScene();
+    }
+    this.dismissBoardEdgeHint();
+  }
+
+  private async openDesktopToolbar(followTarget: window.MainWindowInfo | null = null): Promise<void> {
+    if ((!is2in1() && !supportsTabletToolbar()) || this.desktopToolbarOpen || this.desktopToolbarStarting) return;
+    this.desktopToolbarStarting = true;
+    this.pendingFollowTarget = followTarget;
+    AppStorage.setOrCreate(DESKTOP_TOOLBAR_TOOL, this.selectedId);
+    if (supportsTabletToolbar()) {
+      try {
+        await desktopToolbar.openTablet();
+      } catch (error) {
+        const message = (error as Error).message;
+        promptAction.showToast({ message: message || t('dialogs.toast.toolbarDetachUnsupported') });
+      } finally {
+        this.desktopToolbarStarting = false;
+      }
+      return;
+    }
+    this.desktopToolbarTimer = setTimeout(() => {
+      this.desktopToolbarTimer = -1;
+      if (!this.desktopToolbarOpen) desktopToolbar.close();
+    }, 5000);
+    const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
+    try {
+      await context.startAbility({ bundleName: context.abilityInfo.bundleName, abilityName: 'DesktopToolbarAbility',
+        parameters: { keepMainVisible: followTarget !== null } });
+    } catch (error) {
+      if (this.desktopToolbarTimer >= 0) clearTimeout(this.desktopToolbarTimer);
+      this.desktopToolbarTimer = -1;
+      this.desktopToolbarStarting = false;
+      this.pendingFollowTarget = null;
+      promptAction.showToast({ message: t('dialogs.toast.desktopToolbarFailed') });
+    }
+  }
+
+  private async openWindowFollow(presentation: FollowPresentation | null = null): Promise<void> {
+    if (!is2in1() || this.desktopToolbarStarting) return;
+    this.windowFollowPresentation = presentation;
+    try {
+      const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
+      const targets = await listFollowWindows(context, desktopToolbar.ownWindowIds());
+      if (targets.length === 0) {
+        this.windowFollowPresentation = null;
+        promptAction.showToast({ message: t('dialogs.toast.noExternalWindow') });
+        return;
+      }
+      this.windowFollowTargets = targets;
+      this.windowFollowOpen = true;
+    } catch (error) {
+      this.windowFollowPresentation = null;
+      if ((error as BusinessError).code !== 100001) {
+        promptAction.showToast({ message: (error as Error).message || t('dialogs.toast.followWindowFailed') });
+      }
+    }
+  }
+
+  private async chooseFollowWindow(target: window.MainWindowInfo): Promise<void> {
+    this.windowFollowOpen = false;
+    if (!this.desktopToolbarOpen || !desktopToolbar.desktopDetached) {
+      await this.openDesktopToolbar(target);
+      return;
+    }
+    const presentation = this.windowFollowPresentation;
+    this.windowFollowPresentation = null;
+    try {
+      await desktopToolbar.followWindow(target, presentation);
+    } catch (error) {
+      promptAction.showToast({ message: (error as Error).message || t('dialogs.toast.followWindowFailed') });
+    }
+  }
+
+  private handleDesktopToolbar(action: string): void {
+    switch (action) {
+      case 'screen':
+        this.toolsOpen = false;
+        this.captureDesktopRegion(true);
+        break;
+      case 'follow':
+        this.toolsOpen = false;
+        void this.openWindowFollow();
+        break;
+      case 'mcp': this.handleAction('desktopMcp'); break;
+      case 'library': this.handleAction('boardLibrary'); break;
+      case 'tools':
+        this.toolsOpen = !this.toolsOpen;
+        break;
+      case 'eraser':
+        this.handleAction('eraserCircle');
+        AppStorage.setOrCreate(DESKTOP_TOOLBAR_TOOL, 'eraser');
+        break;
+      case 'laser':
+        this.handleAction('laser');
+        AppStorage.setOrCreate(DESKTOP_TOOLBAR_TOOL, 'laser');
+        break;
+      case 'pen':
+        this.handleAction('pen');
+        this.paletteOpen = false;
+        AppStorage.setOrCreate(DESKTOP_TOOLBAR_TOOL, 'pen');
+        break;
+      default: this.handleAction(action); break;
     }
   }
 }

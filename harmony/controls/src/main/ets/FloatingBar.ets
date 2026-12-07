@@ -1,12 +1,15 @@
 // @parity src/InkCanvas.Controls/Controls/FloatingBar.cs
 // 四卡布局：拖动把手 / 主栏 / 手势 / PPT 退出牌。平板与 2in1 使用同一组件。
+import { t } from '@inkcanvas/core';
 import { FLOATING_BAR_BUTTONS, FloatingBarButton } from './FloatingBarCatalog';
 import { ThemeTokens, themeTokens } from './ThemeTokens';
-import { IconGlyph, symbolForButton } from './IconGlyph';
+import { IconGlyph, INK_ICON_REGULAR, symbolForButton } from './IconGlyph';
 import { barCollapseTransition } from './Motion';
+import { WindowsGlyph } from './WindowsGlyphs';
 
 @Component
 export struct FloatingBar {
+  @StorageProp(INK_ICON_REGULAR) regularIcons: boolean = true;
   @Prop dark: boolean = false;
   @Prop showLabels: boolean = false;
   @Prop uiScale: number = 1;
@@ -19,7 +22,7 @@ export struct FloatingBar {
   // 能力门控由 entry 探测后传入（controls 不直接依赖 platform）。
   @Prop materialBlur: boolean = false;
   @Prop symbolIcons: boolean = true;
-  // true = 优先用内置 Segoe Fluent Icons 字体渲染（与 Windows 端一致）；
+  // true = 优先用内置 Fluent System Icons 字体渲染（与 Windows 端一致）；
   // false = 回退系统 SymbolGlyph。
   @Prop useIconFont: boolean = false;
   @Prop reduceMotion: boolean = false;
@@ -75,52 +78,28 @@ export struct FloatingBar {
   }
 
   private iconText(button: FloatingBarButton): string {
-    return this.textIconFallback ? button.Label.substring(0, 1) : button.Glyph;
+    return this.textIconFallback ? t(button.LabelKey).substring(0, 1) : button.Glyph;
   }
 
-  // 内置字体模式下的码点：对目录中重复的字形按 id 纠正，避免“两个一模一样图案”。
-  private glyphForId(id: string, glyph: string): string {
-    if (id === 'clearAndMouse') {
-      return '\uE72C';
-    }
-    if (id === 'tools') {
-      // 齿轮比原先的“命令/扳手”字形更容易一眼认出是「更多设置」。
-      return '\uE713';
-    }
-    if (id === 'insertVideo') {
-      return '\uE714';
-    }
-    if (id === 'eraserStroke') {
-      return '\uE75C';
-    }
-    if (id === 'eraserCircle') {
-      return '\uE75B';
-    }
-    return glyph;
+  private selectedButton(): FloatingBarButton {
+    return FLOATING_BAR_BUTTONS.find(button => button.Id === this.selectedId) ?? FLOATING_BAR_BUTTONS[1];
   }
 
-  private glyphForButton(button: FloatingBarButton): string {
-    return this.glyphForId(button.Id, button.Glyph);
-  }
-
-  private glyphForSelected(): string {
-    for (let i = 0; i < FLOATING_BAR_BUTTONS.length; i++) {
-      if (FLOATING_BAR_BUTTONS[i].Id === this.selectedId) {
-        return this.glyphForButton(FLOATING_BAR_BUTTONS[i]);
+  @Builder
+  BarGlyph(button: FloatingBarButton) {
+    Stack({ alignContent: Alignment.BottomEnd }) {
+      IconGlyph({ symbol: symbolForButton(button.Id, button.Glyph), fallback: this.iconText(button),
+        size: 22 * this.uiScale, color: this.winIcon(), enabled: this.symbolIcons,
+        fluentCodepoint: button.FluentCodepoint, regular: this.regularIcons, useIconFont: this.useIconFont })
+      if (this.useIconFont && (button.Id === 'eraserCircle' || button.Id === 'eraserStroke')) {
+        Stack() {
+          IconGlyph({ symbol: '', fallback: '', size: 11 * this.uiScale, color: this.winIcon(), enabled: false,
+            fluentCodepoint: button.Id === 'eraserCircle' ? WindowsGlyph.EraserOverlayCircle : WindowsGlyph.EraserOverlayStroke,
+            regular: this.regularIcons, useIconFont: true })
+        }
+        .offset({ x: 4 * this.uiScale, y: 2 * this.uiScale })
       }
     }
-    return '';
-  }
-
-  // 字体中缺少直观字形的按钮改走系统 Symbol（白板 / 收起），其余保持 Windows 字形。
-  private useFontFor(id: string): boolean {
-    if (!this.useIconFont) {
-      return false;
-    }
-    if (id === 'board' || id === 'fold') {
-      return false;
-    }
-    return true;
   }
 
   private buttonVisible(button: FloatingBarButton): boolean {
@@ -186,27 +165,45 @@ export struct FloatingBar {
     return { angle: 135, colors: [[tint, 0.0], [tint, 1.0]] };
   }
 
-  // 窄屏自动折叠：19 按钮主栏 + 拖动把手 + 手势卡的实际宽度估算。
+  private primaryWidth(): number {
+    const count = FLOATING_BAR_BUTTONS.filter(button => this.buttonVisible(button)).length +
+      Number(this.showFingerToggle) + Number(this.showExitButton);
+    return count * Math.max(44, this.tokens().buttonWidth * this.uiScale) + 12;
+  }
+
+  private primaryViewportWidth(): number {
+    if (this.availableWidth <= 0) return this.primaryWidth();
+    const padding = this.tokens().barPadding;
+    const cards = 44 * this.uiScale + Math.max(44, 44 * this.uiScale) +
+      (this.pptActive ? Math.max(44, 41.667 * this.uiScale) : 0);
+    const spacing = (this.pptActive ? 3 : 2) * 2.778 * this.uiScale;
+    const available = this.availableWidth - cards - spacing - (padding[0] + padding[2]) * this.uiScale - 18;
+    return Math.max(1, Math.min(this.primaryWidth(), available));
+  }
+
+  private expandedOverflow(): boolean {
+    return this.primaryViewportWidth() < this.primaryWidth();
+  }
+
   private compactMode(): boolean {
-    if (this.folded) {
-      return true;
-    }
-    if (this.forceExpanded) {
-      return false;
-    }
-    if (this.availableWidth <= 0) {
-      return false;
-    }
-    const extras = (this.showEraserButton ? 46 : 0) + (this.showFingerToggle ? 46 : 0) + (this.showExitButton ? 46 : 0);
-    const estimated = (50 + 18 * 46 + 47 + extras) * Math.max(0.5, this.uiScale);
-    return estimated > this.availableWidth - 16;
+    return this.folded || (!this.forceExpanded && this.expandedOverflow());
   }
 
   build() {
     Row({ space: 2.778 * this.uiScale }) {
       this.DragHandleCard()
       if (!this.compactMode()) {
-        this.PrimaryCard()
+        if (this.expandedOverflow()) {
+          Scroll() {
+            this.PrimaryCard()
+          }
+          .width(this.primaryViewportWidth())
+          .scrollable(ScrollDirection.Horizontal)
+          .scrollBar(BarState.Auto)
+          .align(Alignment.Start)
+        } else {
+          this.PrimaryCard()
+        }
         this.GestureCard()
       } else {
         this.CollapsedCapsule()
@@ -227,7 +224,7 @@ export struct FloatingBar {
     .borderRadius(16)
     .border({ width: 1, color: this.winBorder() })
     .gesture(
-      PanGesture()
+      PanGesture({ direction: !this.compactMode() && this.expandedOverflow() ? PanDirection.Vertical : PanDirection.All })
         .onActionStart(() => {
           this.onBarDragStart();
         })
@@ -275,6 +272,15 @@ export struct FloatingBar {
     .onClick(() => {
       this.onAction('toggleCollapse');
     })
+    .gesture(
+      PanGesture({ direction: PanDirection.Horizontal })
+        .onActionStart(() => this.onBarDragStart())
+        .onActionUpdate((event: GestureEvent) => this.onDrag(event.offsetX, event.offsetY))
+        .onActionEnd((event: GestureEvent) => {
+          this.onDrag(event.offsetX, event.offsetY);
+          this.onDragFinished();
+        })
+    )
   }
 
   // 折叠胶囊：当前工具 + 展开箭头；用 Button 承载点击（真机触摸下 onClick/gesture 易被父级手势拦截）。
@@ -283,15 +289,7 @@ export struct FloatingBar {
     Button({ type: ButtonType.Normal, stateEffect: false }) {
       Row({ space: 2 }) {
         Column() {
-          IconGlyph({
-            symbol: symbolForButton(this.selectedId, 'pen'),
-            fallback: this.textIconFallback ? '笔' : '',
-            size: 22 * this.uiScale,
-            color: this.winIcon(),
-            enabled: this.symbolIcons,
-            glyph: this.glyphForSelected(),
-            useIconFont: this.useFontFor(this.selectedId)
-          })
+          this.BarGlyph(this.selectedButton())
         }
         .width(Math.max(44, 44 * this.uiScale))
         .height(Math.max(44, 44 * this.uiScale))
@@ -299,9 +297,9 @@ export struct FloatingBar {
 
 
         Column() {
-          Text('⌄')
-            .fontSize(15 * this.uiScale)
-            .fontColor(this.winIcon())
+          IconGlyph({ symbol: 'chevron_down', fallback: '⌄', size: 15 * this.uiScale,
+            color: this.winIcon(), enabled: this.symbolIcons, fluentCodepoint: WindowsGlyph.ChevronDown,
+            regular: this.regularIcons, useIconFont: this.useIconFont })
         }
         .width(Math.max(44, 34 * this.uiScale))
         .height(Math.max(44, 44 * this.uiScale))
@@ -343,10 +341,10 @@ export struct FloatingBar {
         }
       }, (button: FloatingBarButton) => button.Id)
       if (this.showFingerToggle) {
-        this.ExtraCell('fingerMode', '手指', 'person_2', '\uE716')
+        this.ExtraCell('fingerMode', t('floatingBar.fingerMode.label'), 'person_2', '\uE716')
       }
       if (this.showExitButton) {
-        this.ExtraCell('exit', '退出', 'xmark', '\uE711')
+        this.ExtraCell('exit', t('floatingBar.more.exit'), 'xmark', '\uE711')
       }
     }
     .padding({ left: 6, right: 6, top: 2, bottom: 2 })
@@ -366,7 +364,8 @@ export struct FloatingBar {
         color: this.winIcon(),
         enabled: this.symbolIcons,
         glyph: glyph,
-        useIconFont: this.useFontFor(id)
+        regular: this.regularIcons,
+        useIconFont: this.useIconFont
       })
       if (this.showLabels) {
         Text(label)
@@ -388,17 +387,9 @@ export struct FloatingBar {
   @Builder
   ButtonCell(button: FloatingBarButton) {
     Column() {
-      IconGlyph({
-        symbol: symbolForButton(button.Id, button.Glyph),
-        fallback: this.iconText(button),
-        size: 22 * this.uiScale,
-        color: this.winIcon(),
-        enabled: this.symbolIcons,
-        glyph: this.glyphForButton(button),
-        useIconFont: this.useFontFor(button.Id)
-      })
+      this.BarGlyph(button)
       if (this.showLabels) {
-        Text(button.Label)
+        Text(t(button.LabelKey))
           .fontSize(this.tokens().labelSize * this.uiScale)
           .fontColor(this.winIcon())
           .margin({ top: -1.389 * this.uiScale })
@@ -422,15 +413,16 @@ export struct FloatingBar {
     Column() {
       IconGlyph({
         symbol: 'hand_tap',
-        fallback: this.textIconFallback ? '手' : '',
+        fallback: this.textIconFallback ? t('floatingBar.gesture.label').substring(0, 1) : '',
         size: 22 * this.uiScale,
         color: this.winIcon(),
         enabled: this.symbolIcons,
-        glyph: '\uF271',
-        useIconFont: this.useFontFor('gesture')
+        fluentCodepoint: WindowsGlyph.Gesture,
+        regular: this.regularIcons,
+        useIconFont: this.useIconFont
       })
       if (this.showLabels) {
-        Text('手势')
+        Text(t('floatingBar.gesture.label'))
           .fontSize(this.tokens().labelSize * this.uiScale)
           .fontColor(this.winIcon())
       }
@@ -449,7 +441,7 @@ export struct FloatingBar {
   @Builder
   PptExitCard() {
     Column() {
-      Text('退出')
+      Text(t('floatingBar.more.exit'))
         .fontSize(11 * this.uiScale)
         .fontColor(this.winIcon())
     }

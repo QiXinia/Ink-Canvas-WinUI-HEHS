@@ -57,5 +57,14 @@
   "floatingBar.more.openFile": "打开文件",
   "floatingBar.more.settings": "设置",
   "floatingBar.more.exit": "退出",
-  "floatingBar.documentOptions.nameFormat": "{0}选项"
+  "floatingBar.documentOptions.nameFormat": "{0}选项",
+  "floatingBar.image.label": "图片",
+  "floatingBar.video.label": "视频",
+  "floatingBar.image.unavailableTooltip": "插入图片：暂未接入",
+  "floatingBar.video.unavailableTooltip": "插入视频：暂未接入",
+  "floatingBar.eraserCircle.label": "圆形擦",
+  "floatingBar.eraserCircle.tooltip": "圆形擦（按面积擦除）",
+  "floatingBar.eraserStroke.label": "墨迹擦",
+  "floatingBar.eraserStroke.tooltip": "墨迹擦",
+  "floatingBar.fingerMode.label": "手指"
 }

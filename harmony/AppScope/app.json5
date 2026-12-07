@@ -1,10 +1,10 @@
 {
   "app": {
-    "bundleName": "com.inkcanvas.harmony",
+    "bundleName": "hehs.inkcanvas.qiqi",
     "vendor": "inkcanvas",
-    "versionCode": 3040000,
+    "versionCode": 3040016,
     "versionName": "3.4.0",
-    "icon": "$media:app_icon",
+    "icon": "$media:app_icon_layers",
     "label": "$string:app_name"
   }
 }

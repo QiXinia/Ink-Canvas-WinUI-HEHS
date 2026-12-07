@@ -1,35 +1,38 @@
 // @parity src/InkCanvas.Controls/Controls/FloatingBar.cs（主栏 19 按钮顺序与默认显隐）
+import { WindowsGlyph } from './WindowsGlyphs';
+
 export interface FloatingBarButton {
   Id: string;
-  Label: string;
+  LabelKey: string;
   Glyph: string;
-  Tooltip: string;
+  FluentCodepoint: WindowsGlyph;
+  TooltipKey: string;
+  Shortcut: string;
   DefaultVisible: boolean;
   DefaultEnabled: boolean;
 }
 
-// 顺序与 05-controls §4.2 一致（左→右）。Glyph 为 Segoe 码点；HarmonyOS 侧
-// 图标映射在 parity/glyphs.json 中维护，未映射前使用文字标签兜底。
+// Glyph 为系统符号回退使用的 Segoe ID。FluentCodepoint 与 Windows 工具栏共用。
 export const FLOATING_BAR_BUTTONS: FloatingBarButton[] = [
-  { Id: 'mouse', Label: '鼠标', Glyph: '', Tooltip: '鼠标模式 — Alt+Q', DefaultVisible: true, DefaultEnabled: true },
-  { Id: 'pen', Label: '批注', Glyph: '', Tooltip: '批注 — Alt+D', DefaultVisible: true, DefaultEnabled: true },
-  { Id: 'highlighter', Label: '荧光笔', Glyph: '', Tooltip: '荧光笔', DefaultVisible: true, DefaultEnabled: true },
-  { Id: 'clear', Label: '清空', Glyph: '', Tooltip: '清空 — Ctrl+E', DefaultVisible: true, DefaultEnabled: true },
-  { Id: 'eraserCircle', Label: '圆形擦', Glyph: '', Tooltip: '圆形擦 — Alt+E', DefaultVisible: true, DefaultEnabled: true },
-  { Id: 'eraserStroke', Label: '墨迹擦', Glyph: '', Tooltip: '墨迹擦', DefaultVisible: true, DefaultEnabled: true },
-  { Id: 'select', Label: '选择', Glyph: '', Tooltip: '选择 — Alt+S', DefaultVisible: true, DefaultEnabled: true },
-  { Id: 'shapes', Label: '图形', Glyph: '', Tooltip: '图形', DefaultVisible: true, DefaultEnabled: true },
-  { Id: 'insertImage', Label: '图片', Glyph: '', Tooltip: '插入图片：暂未接入', DefaultVisible: true, DefaultEnabled: false },
-  { Id: 'insertVideo', Label: '视频', Glyph: '', Tooltip: '插入视频：暂未接入', DefaultVisible: true, DefaultEnabled: false },
-  { Id: 'undo', Label: '撤销', Glyph: '', Tooltip: '撤销 — Ctrl+Z', DefaultVisible: true, DefaultEnabled: true },
-  { Id: 'redo', Label: '重做', Glyph: '', Tooltip: '重做 — Ctrl+Y', DefaultVisible: true, DefaultEnabled: true },
-  { Id: 'clearAndMouse', Label: '清并鼠', Glyph: '', Tooltip: '清空并进入鼠标模式', DefaultVisible: true, DefaultEnabled: true },
-  { Id: 'hideControl', Label: '隐藏控制', Glyph: '', Tooltip: '收起/展开主工具栏', DefaultVisible: false, DefaultEnabled: true },
-  { Id: 'lrSwitch', Label: '左右切换', Glyph: '', Tooltip: '左右切换：暂未接入', DefaultVisible: false, DefaultEnabled: false },
-  { Id: 'board', Label: '画板', Glyph: '', Tooltip: '画板 — Alt+B', DefaultVisible: true, DefaultEnabled: true },
-  { Id: 'tools', Label: '工具', Glyph: '', Tooltip: '更多设置', DefaultVisible: true, DefaultEnabled: true },
-  { Id: 'fold', Label: '隐藏', Glyph: '', Tooltip: '收纳工具栏到屏幕侧边 — Alt+V', DefaultVisible: true, DefaultEnabled: true },
-  { Id: 'gesture', Label: '手势', Glyph: '', Tooltip: '手势选项', DefaultVisible: true, DefaultEnabled: true }
+  { Id: 'mouse', LabelKey: 'floatingBar.mouse.label', Glyph: '', FluentCodepoint: WindowsGlyph.Cursor, TooltipKey: 'floatingBar.mouse.tooltip', Shortcut: 'Alt+Q', DefaultVisible: true, DefaultEnabled: true },
+  { Id: 'pen', LabelKey: 'floatingBar.pen.label', Glyph: '', FluentCodepoint: WindowsGlyph.PenWpf, TooltipKey: 'floatingBar.pen.tooltip', Shortcut: 'Alt+D', DefaultVisible: true, DefaultEnabled: true },
+  { Id: 'highlighter', LabelKey: 'floatingBar.highlighter.label', Glyph: '', FluentCodepoint: WindowsGlyph.HighlightWpf, TooltipKey: 'floatingBar.highlighter.tooltip', Shortcut: '', DefaultVisible: true, DefaultEnabled: true },
+  { Id: 'clear', LabelKey: 'floatingBar.clear.label', Glyph: '', FluentCodepoint: WindowsGlyph.Delete, TooltipKey: 'floatingBar.clear.tooltip', Shortcut: 'Ctrl+E', DefaultVisible: true, DefaultEnabled: true },
+  { Id: 'eraserCircle', LabelKey: 'floatingBar.eraserCircle.label', Glyph: '', FluentCodepoint: WindowsGlyph.Eraser, TooltipKey: 'floatingBar.eraserCircle.tooltip', Shortcut: 'Alt+E', DefaultVisible: true, DefaultEnabled: true },
+  { Id: 'eraserStroke', LabelKey: 'floatingBar.eraserStroke.label', Glyph: '', FluentCodepoint: WindowsGlyph.Eraser, TooltipKey: 'floatingBar.eraserStroke.tooltip', Shortcut: '', DefaultVisible: true, DefaultEnabled: true },
+  { Id: 'select', LabelKey: 'floatingBar.select.label', Glyph: '', FluentCodepoint: WindowsGlyph.SelectWpf, TooltipKey: 'floatingBar.select.tooltip', Shortcut: 'Alt+S', DefaultVisible: true, DefaultEnabled: true },
+  { Id: 'shapes', LabelKey: 'floatingBar.shape.label', Glyph: '', FluentCodepoint: WindowsGlyph.ShapesWpf, TooltipKey: 'floatingBar.shape.tooltip', Shortcut: '', DefaultVisible: true, DefaultEnabled: true },
+  { Id: 'insertImage', LabelKey: 'floatingBar.image.label', Glyph: '', FluentCodepoint: WindowsGlyph.InsertMedia, TooltipKey: 'floatingBar.image.unavailableTooltip', Shortcut: '', DefaultVisible: true, DefaultEnabled: false },
+  { Id: 'insertVideo', LabelKey: 'floatingBar.video.label', Glyph: '', FluentCodepoint: WindowsGlyph.Video, TooltipKey: 'floatingBar.video.unavailableTooltip', Shortcut: '', DefaultVisible: true, DefaultEnabled: false },
+  { Id: 'undo', LabelKey: 'floatingBar.undo.label', Glyph: '', FluentCodepoint: WindowsGlyph.Undo, TooltipKey: 'floatingBar.undo.label', Shortcut: 'Ctrl+Z', DefaultVisible: true, DefaultEnabled: true },
+  { Id: 'redo', LabelKey: 'floatingBar.redo.label', Glyph: '', FluentCodepoint: WindowsGlyph.Redo, TooltipKey: 'floatingBar.redo.label', Shortcut: 'Ctrl+Y', DefaultVisible: true, DefaultEnabled: true },
+  { Id: 'clearAndMouse', LabelKey: 'floatingBar.clearMouse.label', Glyph: '', FluentCodepoint: WindowsGlyph.Cursor, TooltipKey: 'floatingBar.clearMouse.tooltip', Shortcut: '', DefaultVisible: true, DefaultEnabled: true },
+  { Id: 'hideControl', LabelKey: 'floatingBar.hideControl.label', Glyph: '', FluentCodepoint: WindowsGlyph.HideControl, TooltipKey: 'floatingBar.hideControl.tooltip', Shortcut: '', DefaultVisible: false, DefaultEnabled: true },
+  { Id: 'lrSwitch', LabelKey: 'floatingBar.switchSide.label', Glyph: '', FluentCodepoint: WindowsGlyph.LRSwitch, TooltipKey: 'floatingBar.switchSide.tooltip', Shortcut: '', DefaultVisible: false, DefaultEnabled: false },
+  { Id: 'board', LabelKey: 'floatingBar.board.label', Glyph: '', FluentCodepoint: WindowsGlyph.BoardWpf, TooltipKey: 'floatingBar.board.label', Shortcut: 'Alt+B', DefaultVisible: true, DefaultEnabled: true },
+  { Id: 'tools', LabelKey: 'floatingBar.tools.label', Glyph: '', FluentCodepoint: WindowsGlyph.Tools, TooltipKey: 'floatingBar.tools.tooltip', Shortcut: '', DefaultVisible: true, DefaultEnabled: true },
+  { Id: 'fold', LabelKey: 'floatingBar.fold.label', Glyph: '', FluentCodepoint: WindowsGlyph.FoldWpf, TooltipKey: 'floatingBar.fold.collapseTooltip', Shortcut: 'Alt+V', DefaultVisible: true, DefaultEnabled: true },
+  { Id: 'gesture', LabelKey: 'floatingBar.gesture.label', Glyph: '', FluentCodepoint: WindowsGlyph.Gesture, TooltipKey: 'floatingBar.gesture.tooltip', Shortcut: '', DefaultVisible: true, DefaultEnabled: true }
 ];
 
 export interface FloatingBarCatalogSummary {

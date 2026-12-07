@@ -2,7 +2,7 @@
 // Server-Sent Events 增量解析：兼容 OpenAI Chat Completions 的 delta 与自定义事件协议。
 // 纯文本输入、纯事件输出，不含网络代码；platform 层负责把网络分块喂进来。
 import { AssistantEventType, emptyEvent } from './AssistantTypes';
-import type { AssistantEvent } from './AssistantTypes';
+import type { AssistantEvent, AssistantToolCall } from './AssistantTypes';
 
 export interface SseParseResult {
   Events: AssistantEvent[];
@@ -34,6 +34,9 @@ interface AssistantEnvelope {
   index?: number;
   title?: string;
   points?: number[][];
+  id?: string;
+  name?: string;
+  arguments?: Object;
 }
 
 function parseJson(text: string): Object | null {
@@ -79,6 +82,7 @@ export function sseEventFrom(name: string, data: string): AssistantEvent {
         return typed;
       }
     }
+    if (name === 'tool_call') return toolCallEvent(envelope);
     if (name === 'formula' && envelope.latex !== undefined) {
       const formulaEvent = emptyEvent(AssistantEventType.Formula);
       formulaEvent.Latex = envelope.latex;
@@ -159,6 +163,7 @@ function envelopeToEvent(envelope: AssistantEnvelope): AssistantEvent | null {
     tokenEvent.Text = envelope.text !== undefined ? envelope.text : '';
     return tokenEvent;
   }
+  if (envelope.type === 'tool_call') return toolCallEvent(envelope);
   if (envelope.type === 'formula') {
     const formulaEvent = emptyEvent(AssistantEventType.Formula);
     formulaEvent.Latex = envelope.latex !== undefined ? envelope.latex : '';
@@ -186,6 +191,23 @@ function envelopeToEvent(envelope: AssistantEnvelope): AssistantEvent | null {
     return errorEvent;
   }
   return null;
+}
+
+function toolCallEvent(envelope: AssistantEnvelope): AssistantEvent {
+  const id = envelope.id;
+  const name = envelope.name;
+  const args = envelope.arguments;
+  if (typeof id !== 'string' || id.length < 1 || id.length > 160 ||
+    typeof name !== 'string' || !name || name.length > 160 ||
+    args === undefined || args === null || typeof args !== 'object' || Array.isArray(args)) {
+    const error = emptyEvent(AssistantEventType.Error);
+    error.Text = '助教网关返回了无效的工具调用';
+    return error;
+  }
+  const event = emptyEvent(AssistantEventType.ToolCall);
+  const call: AssistantToolCall = { id: id, name: name, arguments: args };
+  event.ToolCall = call;
+  return event;
 }
 
 export class SseParser {

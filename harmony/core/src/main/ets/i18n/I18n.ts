@@ -1,8 +1,9 @@
 // @parity src/InkCanvas.Core/Localization/LocalizationService.cs
-// 运行门面：解析当前语言并按键取值。语言表由生成器注入（Task 7/12）；
-// 本任务注册表为空，t() 依次回退 en-US、最后返回 key。
+// 运行门面：解析当前语言并按键取值。模块加载时装载生成的 BUILTIN_TABLES；
+// installTables 可在启动引导阶段覆盖。未命中时依次回退 en-US、最后返回 key。
 // 注意：本文件依赖 @kit.LocalizationKit，只用于 HAP 运行时；Node 向量不加载它。
 import { i18n } from '@kit.LocalizationKit';
+import { BUILTIN_TABLES } from './GeneratedStrings';
 import { resolveLocale } from './LocaleResolver';
 import { formatMessage } from './MessageFormatter';
 
@@ -11,8 +12,9 @@ const HARMONY_BUILTINS: string[] = ['en-US', 'en-GB', 'zh-Hans', 'zh-Hant-HK', '
 const FALLBACK_TAG: string = 'en-US';
 const RTL_LANGUAGES: string[] = ['ar', 'he', 'fa', 'ur', 'yi', 'dv', 'ps', 'ckb', 'ku'];
 
-// localeTag -> (locKey -> 文本)。Task 7/12 通过 installTables 注入生成结果。
-let TABLES: Record<string, Record<string, string>> = {};
+// localeTag -> (locKey -> 文本)。模块加载时装载生成的语言表；installTables 可在
+// 启动引导阶段覆盖（例如后续导入运行时语言包）。
+let TABLES: Record<string, Record<string, string>> = BUILTIN_TABLES;
 let current: string = FALLBACK_TAG;
 
 export function installTables(tables: Record<string, Record<string, string>>): void {

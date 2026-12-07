@@ -160,6 +160,8 @@ const DEF_CANVAS = new SectionDef('canvas', [
   new FieldDef('InkWash', NESTED, INK_WASH_SUB),
   new FieldDef('UseHardwarePressure', BOOL),
   new FieldDef('UsePenTilt', BOOL),
+  new FieldDef('SpeedEraser', BOOL),
+  new FieldDef('RepairLiftHook', BOOL),
   new FieldDef('penColor', NUM_NULL),
   new FieldDef('highlighterColor', NUM_NULL),
   new FieldDef('shapeKind', NUM_NULL),
@@ -179,6 +181,8 @@ const DEF_CANVAS = new SectionDef('canvas', [
 const DEF_GESTURE = new SectionDef('gesture', [
   new FieldDef('PenHasPriority', BOOL),
   new FieldDef('PalmErases', BOOL),
+  new FieldDef('PalmTouchMode', NUM_NULL),
+  new FieldDef('ReconnectTouch', BOOL),
   new FieldDef('isEnableMultiTouchMode', BOOL),
   new FieldDef('isEnableTwoFingerZoom', BOOL),
   new FieldDef('isEnableTwoFingerTranslate', BOOL),

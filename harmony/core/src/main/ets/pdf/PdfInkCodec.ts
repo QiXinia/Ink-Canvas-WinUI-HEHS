@@ -9,7 +9,9 @@ import { InkPoint } from '../ink/InkPoint';
 import { InkColor } from '../ink/InkColor';
 import { StrokeAttributes, TaperKind, PenNib } from '../ink/StrokeAttributes';
 
-const MAGIC = 0x324b4349; // "ICK2" 小端读入值（C# int Magic = 0x324B4349）
+const SHAPE_MAGIC = 0x324b4349;
+const PRESSURE_MAGIC = 0x334b4349;
+const MAGIC = 0x344b4349;
 const LEGACY_MAGIC = 0x314b4349;
 export const PDF_INK_MAXIMUM_POINTS = 2000000;
 
@@ -172,10 +174,14 @@ function utf8Decode(values: Uint8Array): string {
 // GUID：C# 写 Guid.ToByteArray()（16 字节，.NET 混合序）；两侧按 16 不透明字节往返，
 // ArkTS 侧用 'g' + hex 表示（跨端语义为不透明 id）。
 function guidBytes(id: string): number[] {
-  const hex = (id.length >= 34 ? id.substring(2) : id).replace(/-/g, '');
+  let hex = id.startsWith('g') ? id.slice(1) : id.replace(/-/g, '');
+  if (id.includes('-') && hex.length === 32) {
+    hex = hex.slice(6, 8) + hex.slice(4, 6) + hex.slice(2, 4) + hex.slice(0, 2) +
+      hex.slice(10, 12) + hex.slice(8, 10) + hex.slice(14, 16) + hex.slice(12, 14) + hex.slice(16);
+  }
   const out: number[] = [];
   for (let i = 0; i < 16; i++) {
-    out.push(parseInt(hex.length >= 32 ? hex.substring(i * 2, i * 2 + 2) : '00', 16));
+    out.push(hex.length === 32 ? parseInt(hex.substring(i * 2, i * 2 + 2), 16) : NaN);
   }
   return out;
 }
@@ -205,6 +211,9 @@ function encodeId(writer: Writer, id: string): void {
 }
 
 export interface PdfInkSummary {
+  InkWash?: Record<string, number>;
+  InkWashSeed?: number;
+  PenSamples?: number[][];
   Id: string;
   LayerOrder: number | null;
   IsRecognizedShape: boolean;
@@ -219,6 +228,7 @@ export interface PdfInkSummary {
   ShapeSourceGroup: string | null;
   ShapeSourceProvider: string | null;
   ShapeSourceDefinition: string | null;
+  FilledContourLengths?: number[];
   Points: number[][];
 }
 
@@ -244,7 +254,7 @@ export function encodePdfInk(strokes: InkStroke[]): Uint8Array {
   for (let i = 0; i < strokes.length; i++) {
     const stroke = strokes[i];
     const a = stroke.Attributes;
-    encodeId(writer, stroke.Id);
+    encodeId(writer, stroke.FileId ?? stroke.Id);
     writer.byte(stroke.LayerOrder !== null ? 1 : 0);
     if (stroke.LayerOrder !== null) {
       writer.int64(stroke.LayerOrder);
@@ -257,6 +267,11 @@ export function encodePdfInk(strokes: InkStroke[]): Uint8Array {
     writer.int32(a.TaperKind);
     writer.int32(a.Nib);
     writer.float(a.NibRotation);
+    const wash = stroke.InkWash as Record<string, number> | null;
+    writer.float(wash?.['Dryness'] ?? 0.42);
+    writer.float(wash?.['Angle'] ?? 44);
+    writer.float(wash?.['Flatness'] ?? 0.44);
+    writer.int32(stroke.InkWashSeed);
     const frame = stroke.exportObjectFrame();
     writer.byte(frame !== null ? 1 : 0);
     if (frame !== null) {
@@ -278,6 +293,9 @@ export function encodePdfInk(strokes: InkStroke[]): Uint8Array {
       writer.float(p.Pressure);
       writer.float(p.Width);
       writer.float(p.TimeMs);
+      writer.byte(p.HasPressure ? 1 : 0);
+      writer.float(p.TiltX);
+      writer.float(p.TiltY);
     }
   }
   return writer.toBytes();
@@ -286,7 +304,7 @@ export function encodePdfInk(strokes: InkStroke[]): Uint8Array {
 export function decodePdfInkSummary(data: Uint8Array): PdfInkSummary[] {
   const reader = new Reader(data);
   const magic = reader.int32();
-  if (magic !== MAGIC && magic !== LEGACY_MAGIC) {
+  if (magic !== MAGIC && magic !== PRESSURE_MAGIC && magic !== SHAPE_MAGIC && magic !== LEGACY_MAGIC) {
     throw new RangeError('Unsupported PDF ink metadata.');
   }
   const count = reader.int32();
@@ -311,8 +329,20 @@ export function decodePdfInkSummary(data: Uint8Array): PdfInkSummary[] {
     const taperKind = reader.int32();
     const nib = reader.int32();
     const nibRotation = reader.float();
-    if (!Number.isFinite(nibRotation) || taperKind < 0 || taperKind > 6 || nib < 0 || nib > 1) {
+    if (!Number.isFinite(nibRotation) || taperKind < 0 || taperKind > 7 || nib < 0 || nib > 1) {
       throw new RangeError('Invalid PDF brush metadata.');
+    }
+    let inkWash: Record<string, number> | undefined = undefined;
+    let inkWashSeed: number | undefined = undefined;
+    if (magic === MAGIC) {
+      const dryness = reader.float();
+      const angle = reader.float();
+      const flatness = reader.float();
+      if (!Number.isFinite(dryness) || !Number.isFinite(angle) || !Number.isFinite(flatness)) {
+        throw new RangeError('Invalid water-ink brush metadata.');
+      }
+      inkWash = { Dryness: dryness, Angle: angle, Flatness: flatness };
+      inkWashSeed = reader.int32();
     }
     let frame: number[] | null = null;
     if (reader.boolean()) {
@@ -328,7 +358,7 @@ export function decodePdfInkSummary(data: Uint8Array): PdfInkSummary[] {
     let group: string | null = null;
     let provider: string | null = null;
     let definition: string | null = null;
-    if (magic === MAGIC && reader.boolean()) {
+    if (magic !== LEGACY_MAGIC && reader.boolean()) {
       group = guidFromBytes(reader.bytes(16));
       provider = reader.text(128, sourceBytes);
       definition = reader.text(16384, sourceBytes);
@@ -338,6 +368,7 @@ export function decodePdfInkSummary(data: Uint8Array): PdfInkSummary[] {
       throw new RangeError('PDF ink point limit exceeded.');
     }
     const points: number[][] = [];
+    const penSamples: number[][] = [];
     for (let j = 0; j < pointCount; j++) {
       const x = reader.float();
       const y = reader.float();
@@ -350,13 +381,23 @@ export function decodePdfInkSummary(data: Uint8Array): PdfInkSummary[] {
         throw new RangeError('Invalid PDF ink point.');
       }
       points.push([x, y, pressure, width, time]);
+      if (magic === MAGIC || magic === PRESSURE_MAGIC) {
+        const pressurePresent = reader.boolean();
+        const tiltX = reader.float();
+        const tiltY = reader.float();
+        if (!Number.isFinite(tiltX) || !Number.isFinite(tiltY) || Math.abs(tiltX) > 180 || Math.abs(tiltY) > 180) {
+          throw new RangeError('Invalid pen tilt.');
+        }
+        penSamples.push([pressurePresent ? 1 : 0, tiltX, tiltY]);
+      }
     }
     result.push({
       Id: id, LayerOrder: layer, IsRecognizedShape: shape,
       Color: color, BaseWidth: baseWidth, IsHighlighter: isHighlighter,
       HighlighterAlpha: highlighterAlpha, TaperKind: taperKind, Nib: nib, NibRotation: nibRotation,
       ObjectFrame: frame, ShapeSourceGroup: group, ShapeSourceProvider: provider,
-      ShapeSourceDefinition: definition, Points: points
+      ShapeSourceDefinition: definition, Points: points, InkWash: inkWash, InkWashSeed: inkWashSeed,
+      PenSamples: penSamples.length > 0 ? penSamples : undefined
     });
   }
   if (!reader.atEnd()) {

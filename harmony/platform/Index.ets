@@ -22,6 +22,8 @@ export { logInfo, logWarn, logError, setLogEnabled } from './src/main/ets/diagno
 export { PointerKind, normalizePointer, pointerKind, isMouseEvent } from './src/main/ets/input/InputAdapter';
 export type { RawTouchEvent, NormalizedPointer } from './src/main/ets/input/InputAdapter';
 export { StrokePredictor } from './src/main/ets/input/StrokePredictor';
+export { TouchInkHistory } from './src/main/ets/input/TouchInkHistory';
+export { CanvasAxisInput } from './src/main/ets/input/CanvasAxisInput';
 export type { PredictedPoint } from './src/main/ets/input/StrokePredictor';
 export { StylusBinding } from './src/main/ets/input/StylusBinding';
 export type { StylusDoubleTapEvent, StylusSqueezeEvent, StylusDoubleTapCallback, StylusSqueezeCallback, StylusGestureType } from './src/main/ets/input/StylusBinding';
@@ -30,6 +32,8 @@ export type { PointResult } from './src/main/ets/layout/WindowLayout';
 export { CanvasInkRenderer } from './src/main/ets/rendering/CanvasInkRenderer';
 export { InkCanvasSurface } from './src/main/ets/rendering/InkCanvasSurface';
 export { PdfPageSource } from './src/main/ets/pdf/PdfPageSource';
+export { PdfOpenResult } from './src/main/ets/pdf/PdfPageSource';
+export { coursewareFileName, coursewareFingerprint, importCoursewareFile } from './src/main/ets/storage/CoursewareFiles';
 export {
   writeAnnotatedPdf,
   readPdfGeometries,
@@ -47,8 +51,8 @@ export {
   WPS_PAD_BUNDLE,
   presentationUtd,
   openInOfficeApp,
-  openInWps,
-  openWithChooser
+  openPresentation,
+  previewPresentation
 } from './src/main/ets/system/WpsInterop';
 export { ownBundleName, openAppGalleryDetail, checkForUpdate } from './src/main/ets/system/MarketUpdate';
 export type { UpdateCheckOutcome } from './src/main/ets/system/MarketUpdate';
@@ -74,3 +78,10 @@ export { CAPTURE_MAX_EDGE, captureRegionBase64 } from './src/main/ets/assistant/
 
 export { InkCastClient } from './src/main/ets/net/InkCastClient';
 export type { InkCastEvent } from './src/main/ets/net/InkCastClient';
+export { decodeBoardArchive, readBoardArchive, writeBoardArchive, saveLibraryBoard, readOfficePackage } from './src/main/ets/storage/BoardFiles';
+export { BoardCloud } from './src/main/ets/net/BoardCloud';
+export type { CloudBoardEntry } from './src/main/ets/net/BoardCloud';
+export { DesktopMcp } from './src/main/ets/net/DesktopMcp';
+export { DesktopMcpServer, DESKTOP_MCP_ENDPOINT } from './src/main/ets/net/DesktopMcpServer';
+export { dispatchMcpJson } from './src/main/ets/net/McpProtocol';
+export type { McpTool } from './src/main/ets/net/DesktopMcp';

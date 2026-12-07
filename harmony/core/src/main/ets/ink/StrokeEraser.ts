@@ -128,6 +128,10 @@ export function eraseDisc(stroke: InkStroke, centerX: number, centerY: number, r
       continue;
     }
     const copy = new InkStroke(stroke.Attributes.clone());
+    copy.InkLayerIndex = stroke.InkLayerIndex;
+    copy.LayerOrder = stroke.LayerOrder;
+    copy.InkWash = stroke.InkWash;
+    copy.InkWashSeed = stroke.InkWashSeed;
     copy.IsRecognizedShape = stroke.IsRecognizedShape;
     copy.restorePoints(fragment);
     copy.complete();

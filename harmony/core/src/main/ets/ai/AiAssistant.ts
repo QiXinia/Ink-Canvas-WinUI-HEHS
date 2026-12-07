@@ -8,6 +8,7 @@
 // 不是真实模型推理；界面上必须标注引擎来源，测试记录里同样标注「未接真实服务」。
 
 import { InkStroke } from '../ink/InkStroke';
+import { t } from '../i18n/I18n';
 
 export enum AiCaptureKind {
   Question = 0,
@@ -69,7 +70,9 @@ export interface ShapeSnapOption {
   Confidence: number;
 }
 
-export const AI_ENGINE_LABEL: string = '端侧演示引擎 · 规则生成';
+export function aiEngineLabel(): string {
+  return t('controls.ai.engineLabel');
+}
 
 export const AI_NOTE_ACCENTS: string[] = ['#FF38E1FF', '#FF7C4DFF', '#FF22C55E', '#FFF59E0B'];
 
@@ -193,40 +196,44 @@ export function recognizeCapture(input: AiCaptureInput): AiRecognizeResult {
   if (kind === AiCaptureKind.Formula) {
     return {
       Kind: AiCaptureKind.Formula,
-      Title: '公式识别完成',
-      Badge: '公式 · LaTeX 可复制',
-      Question: '已在圈选区域内识别到 1 个数学表达式。',
+      Title: t('controls.ai.result.formulaTitle'),
+      Badge: t('controls.ai.result.formulaBadge'),
+      Question: t('controls.ai.result.formulaDetected'),
       Formula: FORMULA_TEMPLATES[seed],
       Steps: FORMULA_STEPS[seed],
       Tags: FORMULA_TAGS[seed],
       Confidence: confidence,
-      Engine: AI_ENGINE_LABEL
+      Engine: aiEngineLabel()
     };
   }
   return {
     Kind: AiCaptureKind.Question,
-    Title: '题目识别完成',
-    Badge: '题目 · 含解题思路',
+    Title: t('controls.ai.result.questionTitle'),
+    Badge: t('controls.ai.result.questionBadge'),
     Question: QUESTION_TEMPLATES[seed],
     Formula: kind === AiCaptureKind.Question ? 'f(x) = a(x − h)² + k' : '',
     Steps: QUESTION_STEPS[seed],
     Tags: QUESTION_TAGS[seed],
     Confidence: confidence,
-    Engine: AI_ENGINE_LABEL
+    Engine: aiEngineLabel()
   };
 }
 
 export function buildLectureNotes(ink: AiInkSummary, pageIndex: number, clockLabel: string): LectureNotes {
   const page = pageIndex + 1;
-  const strokeText = ink.StrokeCount + ' 笔板书';
-  const shapeText = ink.ShapeCount > 0 ? ink.ShapeCount + ' 个已识别图形' : '以自由笔迹为主';
-  const colorText = ink.ColorCount > 1 ? ink.ColorCount + ' 种颜色标注' : '单色板书';
+  const strokeText = t('controls.ai.notes.strokeCountFormat', ink.StrokeCount);
+  const shapeText = ink.ShapeCount > 0
+    ? t('controls.ai.notes.shapeCountFormat', ink.ShapeCount)
+    : t('controls.ai.notes.freeStrokes');
+  const colorText = ink.ColorCount > 1
+    ? t('controls.ai.notes.colorCountFormat', ink.ColorCount)
+    : t('controls.ai.notes.singleColor');
   const coverage = clamp(58 + ink.StrokeCount * 2 + ink.ShapeCount * 3, 58, 98);
   const cards: LectureNoteCard[] = [
     {
       Id: 'note-core',
       Index: 0,
-      Title: '本页核心',
+      Title: t('controls.ai.notes.cardCore'),
       Bullets: [
         '板书记录：' + strokeText + '，' + colorText,
         '视觉结构：' + shapeText,
@@ -238,7 +245,7 @@ export function buildLectureNotes(ink: AiInkSummary, pageIndex: number, clockLab
     {
       Id: 'note-formula',
       Index: 1,
-      Title: '关键公式',
+      Title: t('controls.ai.notes.cardFormula'),
       Bullets: [
         'f(x) = a(x − h)² + k（顶点式）',
         'sin²θ + cos²θ = 1（同角关系）',
@@ -250,7 +257,7 @@ export function buildLectureNotes(ink: AiInkSummary, pageIndex: number, clockLab
     {
       Id: 'note-path',
       Index: 2,
-      Title: '推导脉络',
+      Title: t('controls.ai.notes.cardPath'),
       Bullets: [
         '从具体例子归纳出通式，再回到题目验证',
         '重点步骤：配方 → 定顶点 → 比较端点',
@@ -262,7 +269,7 @@ export function buildLectureNotes(ink: AiInkSummary, pageIndex: number, clockLab
     {
       Id: 'note-warn',
       Index: 3,
-      Title: '易错提醒',
+      Title: t('controls.ai.notes.cardWarn'),
       Bullets: [
         '闭区间最值必须同时比较顶点与两个端点',
         '注意判别式 Δ 的符号对根的影响',
@@ -273,8 +280,8 @@ export function buildLectureNotes(ink: AiInkSummary, pageIndex: number, clockLab
     }
   ];
   const notes: LectureNotes = {
-    Title: '第 ' + page + ' 页 · 课堂纪要',
-    Subtitle: clockLabel + ' · ' + strokeText + ' · 覆盖度 ' + coverage + '%',
+    Title: t('controls.ai.notes.pageTitleFormat', page),
+    Subtitle: t('controls.ai.notes.subtitleFormat', clockLabel, strokeText, coverage),
     Cards: cards,
     Markdown: '',
     Coverage: coverage
@@ -296,17 +303,17 @@ export function toMarkdown(notes: LectureNotes): string {
     }
     text += '\n';
   }
-  text += '_由 ' + AI_ENGINE_LABEL + ' 生成，仅供课堂复盘参考_\n';
+  text += t('controls.ai.notes.markdownFooterFormat', aiEngineLabel()) + '\n';
   return text;
 }
 
 export function shapeSnapOptions(ink: AiInkSummary): ShapeSnapOption[] {
   const bonus = ink.ShapeCount > 0 ? 0 : 0.02;
   return [
-    { Kind: 2, Label: '圆', Confidence: round2(clamp(0.95 + bonus, 0.8, 0.99)) },
-    { Kind: 5, Label: '矩形', Confidence: round2(clamp(0.93 + bonus, 0.8, 0.99)) },
-    { Kind: 4, Label: '三角形', Confidence: round2(clamp(0.87 + bonus, 0.8, 0.99)) },
-    { Kind: 1, Label: '直线', Confidence: round2(clamp(0.9 + bonus, 0.8, 0.99)) }
+    { Kind: 2, Label: t('controls.ai.snap.circle'), Confidence: round2(clamp(0.95 + bonus, 0.8, 0.99)) },
+    { Kind: 5, Label: t('controls.ai.snap.rectangle'), Confidence: round2(clamp(0.93 + bonus, 0.8, 0.99)) },
+    { Kind: 4, Label: t('controls.ai.snap.triangle'), Confidence: round2(clamp(0.87 + bonus, 0.8, 0.99)) },
+    { Kind: 1, Label: t('controls.ai.snap.line'), Confidence: round2(clamp(0.9 + bonus, 0.8, 0.99)) }
   ];
 }
 
@@ -479,26 +486,26 @@ export function recognizeFromText(input: AiTextInput): AiRecognizeResult {
     if (!input.Available) {
       return {
         Kind: kind,
-        Title: '设备不支持端侧识别',
-        Badge: '当前设备缺少 OCR 能力',
-        Question: '这台设备（常见于模拟器）没有端侧文字识别引擎，无法读取圈选内容。请在 HarmonyOS 真机上重试；板书不会上传到任何服务器。',
+        Title: t('controls.ai.ocr.unsupportedTitle'),
+        Badge: t('controls.ai.ocr.unsupportedBadge'),
+        Question: t('controls.ai.ocr.unsupportedQuestion'),
         Formula: '',
         Steps: [],
         Tags: [],
         Confidence: 0.2,
-        Engine: '端侧 OCR · 不可用'
+        Engine: t('controls.ai.ocr.engineUnavailable')
       };
     }
     return {
       Kind: kind,
-      Title: '未识别到文字',
-      Badge: 'OCR 未返回内容',
-      Question: '圈选区域内没有识别到可读内容。请放大板书、提高对比度，或重新圈选后再试。',
+      Title: t('controls.ai.ocr.noTextTitle'),
+      Badge: t('controls.ai.ocr.noTextBadge'),
+      Question: t('controls.ai.ocr.noTextQuestion'),
       Formula: '',
       Steps: [],
       Tags: [],
       Confidence: 0.3,
-      Engine: '端侧 OCR · 未识别'
+      Engine: t('controls.ai.ocr.engineNoText')
     };
   }
   const lines = splitLines(text);
@@ -526,25 +533,25 @@ export function recognizeFromText(input: AiTextInput): AiRecognizeResult {
       : '未检测到常见数学符号，请确认圈选是否覆盖完整公式');
     return {
       Kind: AiCaptureKind.Formula,
-      Title: '公式识别完成',
-      Badge: 'OCR · 公式直读',
+      Title: t('controls.ai.result.formulaTitle'),
+      Badge: t('controls.ai.ocr.formulaBadge'),
       Question: '识别到的内容：' + compact,
       Formula: formulaText,
       Steps: steps,
       Tags: topics,
       Confidence: ocrConfidence(text, AiCaptureKind.Formula),
-      Engine: '端侧 OCR · 文本直读'
+      Engine: t('controls.ai.ocr.engineFormula')
     };
   }
   return {
     Kind: AiCaptureKind.Question,
-    Title: '题目识别完成',
-    Badge: 'OCR · 题目直读',
+    Title: t('controls.ai.result.questionTitle'),
+    Badge: t('controls.ai.ocr.questionBadge'),
     Question: compact,
     Formula: formula,
     Steps: stepsForTopics(topics),
     Tags: topics,
     Confidence: ocrConfidence(text, AiCaptureKind.Question),
-    Engine: '端侧 OCR + 题型提示'
+    Engine: t('controls.ai.ocr.engineQuestion')
   };
 }

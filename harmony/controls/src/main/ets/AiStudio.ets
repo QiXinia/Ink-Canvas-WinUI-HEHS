@@ -4,7 +4,7 @@
 // 诚实边界：识别与纪要内容来自 core 的本地确定性引擎（端侧演示），不是真实模型推理；
 // 卡片底部固定展示引擎来源，避免把演示结果误当成真实识别。
 import type { AiRegion, AiRecognizeResult, LectureNotes, LectureNoteCard, ShapeSnapOption } from '@inkcanvas/core';
-import { confidencePercent, recommendedSnapIndex } from '@inkcanvas/core';
+import { confidencePercent, recommendedSnapIndex, t } from '@inkcanvas/core';
 import { ThemeTokens, themeTokens } from './ThemeTokens';
 import { panelBackground, panelBlurStyle } from './PanelStyle';
 import { animateMotion, MOTION_FAST, MOTION_STANDARD, MOTION_SLOW, motionDuration } from './Motion';
@@ -17,10 +17,10 @@ const AI_AMBER: string = '#FFF59E0B';
 const AI_TRACK: string = '#3322D3EE';
 
 // 圈选阶段文案（0.4s 一档）。
-const SCAN_STAGES: string[] = [
-  '定位圈选区域…',
-  '提取笔迹与公式结构…',
-  '生成识别结果…'
+const SCAN_STAGE_KEYS: string[] = [
+  'controls.ai.capture.stageLocate',
+  'controls.ai.capture.stageExtract',
+  'controls.ai.capture.stageGenerate'
 ];
 
 // 图形规整预览路径（原手绘轮廓 + 四种规整形态）。
@@ -58,8 +58,8 @@ export struct AiCaptureOverlay {
   @Prop dark: boolean = false;
   @Prop reduceMotion: boolean = false;
   @Prop scanning: boolean = false;
-  @Prop hint: string = '圈出要识别的题目或公式';
-  @Prop scanLabel: string = '正在识别选区';
+  @Prop hint: string = '';
+  @Prop scanLabel: string = '';
   onCapture: (region: AiRegion) => void = (region: AiRegion) => {
     void region;
   };
@@ -124,7 +124,15 @@ export struct AiCaptureOverlay {
   }
 
   private stageText(): string {
-    return SCAN_STAGES[this.scanStage];
+    return t(SCAN_STAGE_KEYS[this.scanStage]);
+  }
+
+  private hintText(): string {
+    return this.hint.length > 0 ? this.hint : t('controls.ai.capture.hint');
+  }
+
+  private scanLabelText(): string {
+    return this.scanLabel.length > 0 ? this.scanLabel : t('controls.ai.capture.scanning');
   }
 
   build() {
@@ -168,16 +176,16 @@ export struct AiCaptureOverlay {
             .fontWeight(FontWeight.Bold)
         }
         Column({ space: 2 }) {
-          Text(this.scanning ? this.scanLabel : this.hint)
+          Text(this.scanning ? this.scanLabelText() : this.hintText())
             .fontSize(15)
             .fontColor('#F2FFFFFF')
             .fontWeight(FontWeight.Medium)
-          Text(this.scanning ? this.stageText() : '拖拽框选区域 · 松手后自动识别')
+          Text(this.scanning ? this.stageText() : t('controls.ai.capture.dragHint'))
             .fontSize(11)
             .fontColor('#A8FFFFFF')
         }
         Blank()
-        Text('取消')
+        Text(t('controls.ai.capture.cancel'))
           .fontSize(12)
           .fontColor('#D8FFFFFF')
           .padding({ left: 12, right: 12, top: 7, bottom: 7 })
@@ -270,7 +278,7 @@ export struct AiCaptureOverlay {
             .height(14)
             .color(AI_CYAN)
         } else {
-          Text('提示：公式可横向圈选，题目尽量包含完整题干与选项')
+          Text(t('controls.ai.capture.tip'))
             .fontSize(11)
             .fontColor('#8CFFFFFF')
         }
@@ -323,8 +331,8 @@ export struct AiCaptureOverlay {
 export struct AiGeneratingOverlay {
   @Prop dark: boolean = false;
   @Prop reduceMotion: boolean = false;
-  @Prop title: string = 'AI 正在梳理板书';
-  @Prop subtitle: string = '提取要点 · 关联公式 · 生成课堂纪要';
+  @Prop title: string = '';
+  @Prop subtitle: string = '';
   @Prop progress: number = 0;
 
   @State spin: number = 0;
@@ -341,6 +349,14 @@ export struct AiGeneratingOverlay {
       clearInterval(this.spinTimer);
       this.spinTimer = -1;
     }
+  }
+
+  private titleText(): string {
+    return this.title.length > 0 ? this.title : t('controls.ai.generating.title');
+  }
+
+  private subtitleText(): string {
+    return this.subtitle.length > 0 ? this.subtitle : t('controls.ai.generating.subtitle');
   }
 
   build() {
@@ -382,11 +398,11 @@ export struct AiGeneratingOverlay {
             .fontColor('#F2FFFFFF')
             .fontWeight(FontWeight.Bold)
         }
-        Text(this.title)
+        Text(this.titleText())
           .fontSize(18)
           .fontColor('#F2FFFFFF')
           .fontWeight(FontWeight.Medium)
-        Text(this.subtitle)
+        Text(this.subtitleText())
           .fontSize(12)
           .fontColor('#A8FFFFFF')
         Row()
@@ -399,7 +415,7 @@ export struct AiGeneratingOverlay {
             colors: [[AI_CYAN, 0.0], [AI_BLUE, 0.5], [AI_VIOLET, 1.0]]
           })
           .opacity(this.progress > 0.02 ? 1 : 0)
-        Text('端侧演示引擎 · 不上传任何板书内容')
+        Text(t('controls.ai.generating.privacy'))
           .fontSize(10)
           .fontColor('#7338E1FF')
       }
@@ -423,7 +439,7 @@ export struct AiResultCard {
   @Prop reduceMotion: boolean = false;
   @Prop result: AiRecognizeResult = {
     Kind: 0,
-    Title: '识别完成',
+    Title: '',
     Badge: '',
     Question: '',
     Formula: '',
@@ -479,6 +495,10 @@ export struct AiResultCard {
     return this.result.Kind === 1 ? AI_VIOLET : AI_CYAN;
   }
 
+  private resultTitle(): string {
+    return this.result.Title.length > 0 ? this.result.Title : t('controls.ai.result.recognized');
+  }
+
   @Builder
   TagChip(label: string) {
     Text(label)
@@ -515,7 +535,7 @@ export struct AiResultCard {
               .fontWeight(FontWeight.Bold)
           }
           Column({ space: 3 }) {
-            Text(this.result.Title)
+            Text(this.resultTitle())
               .fontSize(17)
               .fontColor(this.tokens().textPrimary)
               .fontWeight(FontWeight.Medium)
@@ -541,11 +561,11 @@ export struct AiResultCard {
               .height(12)
               .fill(this.accent())
               .borderRadius(2)
-            Text(this.result.Kind === 1 ? '识别到的公式' : '识别到的题目')
+            Text(this.result.Kind === 1 ? t('controls.ai.result.formulaLabel') : t('controls.ai.result.questionLabel'))
               .fontSize(10)
               .fontColor(this.tokens().textSecondary)
             Blank()
-            Text('可复制')
+            Text(t('controls.ai.result.copyable'))
               .fontSize(10)
               .fontColor(this.accent())
           }
@@ -564,7 +584,7 @@ export struct AiResultCard {
         // 公式
         if (this.result.Formula !== '') {
           Column({ space: 4 }) {
-            Text('关键式')
+            Text(t('controls.ai.result.keyFormula'))
               .fontSize(9)
               .fontColor(this.tokens().textSecondary)
             Text(this.result.Formula)
@@ -584,7 +604,7 @@ export struct AiResultCard {
         // 解题步骤（错峰出现）
         if (this.result.Steps.length > 0) {
           Column({ space: 8 }) {
-            Text(this.result.Kind === 1 ? '推导步骤' : '解题思路')
+            Text(this.result.Kind === 1 ? t('controls.ai.result.derivationSteps') : t('controls.ai.result.solutionSteps'))
               .fontSize(10)
               .fontColor(this.tokens().textSecondary)
             ForEach(this.result.Steps, (step: string, index: number) => {
@@ -642,7 +662,7 @@ export struct AiResultCard {
               .fontWeight(FontWeight.Medium)
           }
           Column({ space: 2 }) {
-            Text('识别置信度')
+            Text(t('controls.ai.result.confidence'))
               .fontSize(9)
               .fontColor(this.tokens().textSecondary)
             Text(this.result.Engine)
@@ -654,7 +674,7 @@ export struct AiResultCard {
           .alignItems(HorizontalAlign.Start)
           .layoutWeight(1)
 
-          Text('重选')
+          Text(t('controls.ai.result.recapture'))
             .fontSize(12)
             .fontColor(this.tokens().textPrimary)
             .padding({ left: 10, right: 10, top: 7, bottom: 7 })
@@ -663,7 +683,7 @@ export struct AiResultCard {
             .onClick(() => {
               this.onRecapture();
             })
-          Text('复制')
+          Text(t('controls.ai.result.copy'))
             .fontSize(12)
             .fontColor(this.tokens().textPrimary)
             .padding({ left: 10, right: 10, top: 7, bottom: 7 })
@@ -672,7 +692,7 @@ export struct AiResultCard {
             .onClick(() => {
               this.onCopy();
             })
-          Text('转纪要')
+          Text(t('controls.ai.result.toNotes'))
             .fontSize(12)
             .fontColor('#FF05070C')
             .fontWeight(FontWeight.Medium)
@@ -712,7 +732,7 @@ export struct AiNotesPanel {
   @Prop dark: boolean = false;
   @Prop reduceMotion: boolean = false;
   @Prop notes: LectureNotes = {
-    Title: '课堂纪要',
+    Title: '',
     Subtitle: '',
     Cards: [],
     Markdown: '',
@@ -753,6 +773,10 @@ export struct AiNotesPanel {
     return themeTokens(this.dark);
   }
 
+  private notesTitle(): string {
+    return this.notes.Title.length > 0 ? this.notes.Title : t('controls.ai.notes.title');
+  }
+
   @Builder
   NoteCard(card: LectureNoteCard, index: number) {
     Row({ space: 12 }) {
@@ -774,7 +798,7 @@ export struct AiNotesPanel {
             .fontColor(this.tokens().textPrimary)
             .fontWeight(FontWeight.Medium)
           Blank()
-          Text('回看')
+          Text(t('controls.ai.notes.replay'))
             .fontSize(10)
             .fontColor(this.tokens().textSecondary)
             .padding({ left: 6, right: 6, top: 3, bottom: 3 })
@@ -846,7 +870,7 @@ export struct AiNotesPanel {
               .padding({ left: 6, right: 6, top: 2, bottom: 2 })
               .border({ width: 1, color: '#6638E1FF' })
               .borderRadius(4)
-            Text('课堂纪要 · 一键生成')
+            Text(t('controls.ai.notes.header'))
               .fontSize(10)
               .fontColor('#C6FFFFFF')
             Blank()
@@ -859,7 +883,7 @@ export struct AiNotesPanel {
               })
           }
           .width('100%')
-          Text(this.notes.Title)
+          Text(this.notesTitle())
             .fontSize(20)
             .fontColor('#FFFFFFFF')
             .fontWeight(FontWeight.Medium)
@@ -875,7 +899,7 @@ export struct AiNotesPanel {
 
       // 覆盖度
       Row({ space: 10 }) {
-        Text('知识覆盖')
+        Text(t('controls.ai.notes.coverage'))
           .fontSize(10)
           .fontColor(this.tokens().textSecondary)
         Stack({ alignContent: Alignment.Start }) {
@@ -904,7 +928,7 @@ export struct AiNotesPanel {
           ForEach(this.notes.Cards, (card: LectureNoteCard, index: number) => {
             this.NoteCard(card, index)
           }, (card: LectureNoteCard) => card.Id)
-          Text('内容由 ' + (this.notes.Cards.length > 0 ? '端侧演示引擎' : 'AI') + ' 依据本页板书生成，仅供课堂复盘参考。')
+          Text(t('controls.ai.notes.footer', this.notes.Cards.length > 0 ? t('controls.ai.engineLabel') : 'AI'))
             .fontSize(9)
             .fontColor(this.tokens().textSecondary)
             .width('100%')
@@ -917,7 +941,7 @@ export struct AiNotesPanel {
       .scrollBar(BarState.Off)
 
       Row({ space: 10 }) {
-        Text('复制 Markdown')
+        Text(t('controls.ai.notes.copyMarkdown'))
           .fontSize(12)
           .fontColor(this.tokens().textPrimary)
           .padding({ left: 12, right: 12, top: 8, bottom: 8 })
@@ -927,7 +951,7 @@ export struct AiNotesPanel {
             this.onCopy();
           })
         Blank()
-        Text('完成')
+        Text(t('controls.ai.notes.done'))
           .fontSize(12)
           .fontColor('#FF05070C')
           .fontWeight(FontWeight.Medium)
@@ -1042,11 +1066,11 @@ export struct ShapeSnapPanel {
             .fontColor(AI_CYAN)
         }
         Column({ space: 2 }) {
-          Text('智能图形规整')
+          Text(t('controls.ai.snap.title'))
             .fontSize(15)
             .fontColor(this.tokens().textPrimary)
             .fontWeight(FontWeight.Medium)
-          Text('识别手绘轮廓，吸附为规整几何图形')
+          Text(t('controls.ai.snap.subtitle'))
             .fontSize(10)
             .fontColor(this.tokens().textSecondary)
         }
@@ -1113,7 +1137,7 @@ export struct ShapeSnapPanel {
             .width(6)
             .height(6)
             .fill(AI_MINT)
-          Text('吸附完成 · 可撤销')
+          Text(t('controls.ai.snap.applied'))
             .fontSize(10)
             .fontColor('#C6FFFFFF')
         }
@@ -1122,11 +1146,11 @@ export struct ShapeSnapPanel {
         .borderRadius(10)
         .position({ x: 14, y: 14 })
 
-        Text('原轮廓')
+        Text(t('controls.ai.snap.original'))
           .fontSize(9)
           .fontColor('#8038E1FF')
           .position({ x: 14, y: 160 })
-        Text('规整预览')
+        Text(t('controls.ai.snap.preview'))
           .fontSize(9)
           .fontColor(AI_CYAN)
           .position({ x: 200, y: 160 })
@@ -1135,7 +1159,7 @@ export struct ShapeSnapPanel {
 
       // 候选
       Column({ space: 8 }) {
-        Text('候选形态')
+        Text(t('controls.ai.snap.candidates'))
           .fontSize(10)
           .fontColor(this.tokens().textSecondary)
           .width('100%')
@@ -1149,7 +1173,7 @@ export struct ShapeSnapPanel {
       .alignItems(HorizontalAlign.Start)
 
       Row({ space: 10 }) {
-        Text('保持手绘')
+        Text(t('controls.ai.snap.keep'))
           .fontSize(12)
           .fontColor(this.tokens().textPrimary)
           .padding({ left: 12, right: 12, top: 8, bottom: 8 })
@@ -1159,7 +1183,7 @@ export struct ShapeSnapPanel {
             this.onClose();
           })
         Blank()
-        Text('应用规整')
+        Text(t('controls.ai.snap.apply'))
           .fontSize(12)
           .fontColor('#FF05070C')
           .fontWeight(FontWeight.Medium)

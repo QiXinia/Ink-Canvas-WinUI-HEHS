@@ -7,7 +7,6 @@ export class InkPoint {
   Width: number;
   TimeMs: number;
   // 手写笔硬件倾角（度，ArkUI TouchObject.tiltX/tiltY 原值）；无硬件数据时为 0。
-  // 运行期字段：不进 PdfInkCodec/IcinkCodec 持久化行，跨端存档格式保持 5 元素不变。
   TiltX: number;
   TiltY: number;
   // true 表示 Pressure 来自手写笔真实压感（sourceTool=Pen 且 pressure>0）；
@@ -51,6 +50,15 @@ export class InkPoint {
     if (row.length < 4) {
       throw new Error('InkPoint row needs at least 4 values');
     }
-    return new InkPoint(row[0], row[1], row[2], row[3], row.length > 4 ? row[4] : 0);
+    return new InkPoint(row[0], row[1], row[2], row[3], row[4] ?? 0,
+      row[5] ?? 0, row[6] ?? 0, (row[7] ?? 0) > 0);
+  }
+
+  toArray(): number[] {
+    const row = [this.X, this.Y, this.Pressure, this.Width, this.TimeMs];
+    if (this.HasPressure || this.TiltX !== 0 || this.TiltY !== 0) {
+      row.push(this.TiltX, this.TiltY, this.HasPressure ? 1 : 0);
+    }
+    return row;
   }
 }

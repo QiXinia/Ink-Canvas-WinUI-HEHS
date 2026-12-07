@@ -7,10 +7,12 @@
 import { common, Want, wantConstant } from '@kit.AbilityKit';
 import { fileUri } from '@kit.CoreFileKit';
 import { BusinessError } from '@kit.BasicServicesKit';
+import { filePreview } from '@kit.PreviewKit';
 import { is2in1, isTablet } from '../device/DeviceService';
 
 export const WPS_PHONE_BUNDLE: string = 'cn.wps.mobileoffice.hap';
 export const WPS_PAD_BUNDLE: string = 'cn.wps.office.hap';
+export type PresentationOpenResult = 'wps' | 'chooser' | 'unavailable' | 'failed';
 
 // PPT 相关 UTD（上游 uniform-data-type-list 预置列表）。
 export function presentationUtd(ext: string): string {
@@ -21,6 +23,7 @@ export function presentationUtd(ext: string): string {
   if (e === 'ppsx') {
     return 'org.openxmlformats.presentationml.slideshow';
   }
+  if (e === 'pps') return 'com.microsoft.powerpoint.pps';
   if (e === 'dps') {
     return 'com.kingsoft.office.presentation.dps';
   }
@@ -32,7 +35,7 @@ export function presentationUtd(ext: string): string {
 export async function openInOfficeApp(
   context: common.UIAbilityContext,
   filePath: string,
-  utd: string,
+  utd: string | undefined,
   bundleName: string | null
 ): Promise<number> {
   try {
@@ -40,11 +43,13 @@ export async function openInOfficeApp(
     const want: Want = {
       action: 'ohos.want.action.viewData',
       uri: uri,
-      type: utd,
       flags: wantConstant.Flags.FLAG_AUTH_READ_URI_PERMISSION
     };
+    if (utd !== undefined) want.type = utd;
     if (bundleName !== null) {
       want.bundleName = bundleName;
+    } else {
+      want.parameters = { 'ohos.ability.params.showDefaultPicker': true };
     }
     await context.startAbility(want);
     return 0;
@@ -53,36 +58,43 @@ export async function openInOfficeApp(
   }
 }
 
-// 定向 WPS：按设备类型优先 Pad/PC 包或手机包，16000019/16000001 时回退另一包。
-// 返回 true 已拉起；false 无可用 WPS（调用方引导安装）。其他错误码也返回 false。
-export async function openInWps(
+export async function openPresentation(
   context: common.UIAbilityContext,
   filePath: string,
   ext: string
-): Promise<boolean> {
-  const utd = presentationUtd(ext);
+): Promise<PresentationOpenResult> {
   const padFirst = is2in1() || isTablet();
   const order: string[] = padFirst
     ? [WPS_PAD_BUNDLE, WPS_PHONE_BUNDLE]
     : [WPS_PHONE_BUNDLE, WPS_PAD_BUNDLE];
   for (let i = 0; i < order.length; i++) {
-    const code = await openInOfficeApp(context, filePath, utd, order[i]);
-    if (code === 0) {
-      return true;
-    }
-    if (code !== 16000019 && code !== 16000001) {
-      return false;
-    }
+    const code = await openInOfficeApp(context, filePath, presentationUtd(ext), order[i]);
+    if (code === 0) return 'wps';
+    if (!noMatchingAbility(code)) return 'failed';
   }
-  return false;
+  // Let the system select the matching type from the actual filename and available apps.
+  const fallback = await openInOfficeApp(context, filePath, undefined, null);
+  if (fallback === 0) return 'chooser';
+  return noMatchingAbility(fallback) ? 'unavailable' : 'failed';
 }
 
-// 不指定应用的系统选择框打开（用户可选任意办公应用）。
-export async function openWithChooser(
-  context: common.UIAbilityContext,
-  filePath: string,
-  ext: string
-): Promise<boolean> {
-  const code = await openInOfficeApp(context, filePath, presentationUtd(ext), null);
-  return code === 0;
+function noMatchingAbility(code: number): boolean {
+  return code === 16000019 || code === 16000001 || code === 16000004;
+}
+
+export async function previewPresentation(context: common.UIAbilityContext, path: string, name: string): Promise<boolean> {
+  try {
+    const uri = fileUri.getUriFromPath(path);
+    const ext = name.split('.').pop()?.toLowerCase();
+    let mimeType = 'application/vnd.ms-powerpoint';
+    if (ext === 'pdf') mimeType = 'application/pdf';
+    if (ext === 'doc') mimeType = 'application/msword';
+    if (ext === 'docx') mimeType = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+    if (ext === 'pptx') mimeType = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
+    if (ext === 'ppsx') mimeType = 'application/vnd.openxmlformats-officedocument.presentationml.slideshow';
+    await filePreview.openPreview(context, { uri: uri, title: name, mimeType: mimeType });
+    return true;
+  } catch {
+    return false;
+  }
 }

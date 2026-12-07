@@ -4,8 +4,9 @@
 import { http } from '@kit.NetworkKit';
 import { util } from '@kit.ArkTS';
 import { BusinessError } from '@kit.BasicServicesKit';
-import { AssistantMode, AssistantEventType, SseParser, emptyEvent } from '@inkcanvas/core';
-import type { AssistantEvent, AssistantRequest, AssistantViewport, InkStrokePayload } from '@inkcanvas/core';
+import { AssistantMode, AssistantRole, AssistantEventType, SseParser, emptyEvent } from '@inkcanvas/core';
+import type { AssistantAttachment, AssistantEvent, AssistantRequest, AssistantToolDefinition, AssistantToolResult,
+  AssistantViewport, InkStrokePayload } from '@inkcanvas/core';
 import { AiConfig, AI_DEFAULT_TIMEOUT_MS } from './AiConfig';
 
 export type AssistantEventSink = (event: AssistantEvent) => void;
@@ -29,6 +30,9 @@ export interface AssistantPayload {
   inkStrokes: InkStrokePayload[];
   viewport: AssistantViewport;
   messages: ChatMessage[];
+  attachments?: AssistantAttachment[];
+  tools?: AssistantToolDefinition[];
+  toolResults?: AssistantToolResult[];
 }
 
 export function buildPrompt(mode: number): string {
@@ -49,9 +53,12 @@ export function buildPrompt(mode: number): string {
 
 export function buildPayload(request: AssistantRequest, model: string): string {
   const messages: ChatMessage[] = [
-    { role: 'system', content: '你是课堂白板 AI 助教，回答使用简体中文，公式使用 LaTeX（行内 $...$，块级 $$...$$）。' },
-    { role: 'user', content: buildPrompt(request.Mode) }
+    { role: 'system', content: '你是课堂白板 AI 助教，回答使用简体中文，公式使用 LaTeX（行内 $...$，块级 $$...$$）。' }
   ];
+  for (const message of request.Messages ?? []) {
+    messages.push({ role: message.Role === AssistantRole.User ? 'user' : 'assistant', content: message.Text });
+  }
+  if (messages.length === 1) messages.push({ role: 'user', content: buildPrompt(request.Mode) });
   const payload: AssistantPayload = {
     model: model,
     mode: request.Mode === AssistantMode.Formula ? 'formula'
@@ -62,7 +69,10 @@ export function buildPayload(request: AssistantRequest, model: string): string {
     imageBase64: request.ImageBase64,
     inkStrokes: request.InkStrokes,
     viewport: request.Viewport,
-    messages: messages
+    messages: messages,
+    attachments: request.Attachments,
+    tools: request.Tools,
+    toolResults: request.ToolResults
   };
   return JSON.stringify(payload);
 }
@@ -225,7 +235,7 @@ class HttpStream implements AssistantStream {
         const text = this.decoder.decodeWithStream(new Uint8Array(data), { stream: true });
         const events = this.parser.push(text);
         for (let i = 0; i < events.length; i++) {
-          if (events[i].Type === AssistantEventType.Token) {
+          if (events[i].Type === AssistantEventType.Token || events[i].Type === AssistantEventType.ToolCall) {
             this.gotToken = true;
           }
           this.onEvent(events[i]);
@@ -250,7 +260,7 @@ class HttpStream implements AssistantStream {
       this.clearTimer();
       const rest = this.parser.flush();
       for (let i = 0; i < rest.length; i++) {
-        if (rest[i].Type === AssistantEventType.Token) {
+        if (rest[i].Type === AssistantEventType.Token || rest[i].Type === AssistantEventType.ToolCall) {
           this.gotToken = true;
         }
         this.onEvent(rest[i]);

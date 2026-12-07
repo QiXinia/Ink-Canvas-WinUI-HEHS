@@ -5,6 +5,23 @@ export interface DrawCommand {
   Color: number;
 }
 
+export interface LiveInkChunk {
+  Contours: number[][];
+  Bounds: number[];
+}
+
+export interface LiveInkFrame {
+  Chunks: LiveInkChunk[];
+  Color: number;
+}
+
+export interface LaserPoint {
+  X: number;
+  Y: number;
+  Time: number;
+  Start: boolean;
+}
+
 export class Invalidation {
   Full: boolean = true;
   Left: number = 0;
@@ -55,6 +72,9 @@ export interface SelectionOverlay {
 export class InkScene {
   Committed: DrawCommand[] = [];
   Active: DrawCommand | null = null;
+  LiveInk: LiveInkFrame | null = null;
+  Laser: LaserPoint[] = [];
+  Clip: number[] | null = null;
   Selection: SelectionOverlay | null = null;
   // F3：形状拖动预览（世界坐标，与 Active 同款描边，叠在 Live 之后）；默认空数组，存量调用方不受影响。
   Preview: DrawCommand[] = [];

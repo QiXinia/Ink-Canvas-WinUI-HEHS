@@ -43,6 +43,7 @@ import {
   PalmRejector,
   TwoFingerManipulator,
   eraseDisc,
+  isUnconfirmedLiftHook,
   EraseOutcome,
   generate,
   generateCuboid,
@@ -71,7 +72,7 @@ import {
   Point2,
   Matrix3x2
 } from '@inkcanvas/core';
-import type { UndoAction, StrokeSummary, TwoFingerUpdate, BoundsInput, LassoPoint } from '@inkcanvas/core';
+import type { UndoAction, StrokeSummary, TwoFingerUpdate, BoundsInput, LassoPoint, InkToShapeSettings } from '@inkcanvas/core';
 import {
   InkTool,
   InkEraserMode,
@@ -79,11 +80,13 @@ import {
   PointerKind,
   TransformCenterOption,
   PointerSample,
+  PalmTouchMode,
   ControllerOptions
 } from './ControllerTypes';
 import type { ISelectionElement, ElementSnapshot } from './ControllerTypes';
 import { InkDotAnimation } from './InkDotAnimation';
 import { InkPlayback } from './InkPlayback';
+import type { LaserPoint } from './Renderer';
 import { DrawingObject, LayerAction, sortDrawingObjects, nextLayerOrder, arrangeObjects } from './DrawingObject';
 import type {
   ShapeAttributesInput,
@@ -466,6 +469,7 @@ function dragMatrixRectValues(
 export class InkController {
   Document: InkDocument;
   History: UndoStack;
+  private documentHistory: UndoStack | null = null;
   CurrentAttributes: StrokeAttributes;
   Palm: PalmRejector;
 
@@ -478,9 +482,85 @@ export class InkController {
   EraserRadius: number = 16;
   private _eraserMode: InkEraserMode = InkEraserMode.Area;
   PalmErases: boolean = true;
+  PalmMode: number | null = null;
+  SpeedEraserEnabled: boolean = false;
+  RepairLiftHook: boolean = false;
+  ReconnectTouchEnabled: boolean = false;
+  private pendingTouchLift: PointerSample | null = null;
+  private reconnectTimer: number = -1;
+  private parallelPalm: boolean = false;
+  private eraserSample: PointerSample | null = null;
+  private eraserSpeed: number = 0;
+  private laserPointer: number | null = null;
+  private laserTrail: LaserPoint[] = [];
+  private laserTimer: number = -1;
+
+  get LaserTrail(): LaserPoint[] { return this.laserTrail; }
   RecognizeShapes: boolean = true;
+  RecognizeRoundShapes: boolean = true;
+  RecognizePolygons: boolean = true;
+  RecognitionHoldMs: number = LINE_HOLD_MS;
+  AlignRecognizedLines: boolean = false;
+  LineAlignmentAngle: number = 5;
   MultiTouchEnabled: boolean = true;
   ViewTransform: Matrix3x2 = identityMatrix();
+  ActiveInkLayer: number = 0;
+
+  ConfigureShapeRecognition(settings: InkToShapeSettings): void {
+    this.RecognizeShapes = settings.isInkToShapeEnabled;
+    this.RecognitionHoldMs = Math.max(300, Math.min(1500, settings.HoldMilliseconds));
+    this.RecognizeRoundShapes = settings.RecognizeRoundShapes;
+    this.RecognizePolygons = settings.RecognizePolygons;
+    this.AlignRecognizedLines = settings.AutoAlign;
+    this.LineAlignmentAngle = Math.max(1, Math.min(12, settings.AlignmentAngle));
+    this._recentForRecognition = [];
+  }
+
+  SetActiveInkLayer(layer: number): boolean {
+    if (!Number.isInteger(layer) || layer < 0 || layer >= this.Document.InkLayerCount ||
+      this._liveIds.length > 0 || this._touches.size > 0 || this._erasing || this._lassoErasing) {
+      return false;
+    }
+    if (this.ActiveInkLayer === layer) return true;
+    this.ActiveInkLayer = layer;
+    this.ClearSelection();
+    this._recentForRecognition = [];
+    this._shapePreview = [];
+    this._stepPending = [];
+    this.invalidate();
+    return true;
+  }
+
+  InsertStrokes(strokes: InkStroke[], description: string): boolean {
+    if (strokes.length === 0 || this._liveIds.length > 0 || this._touches.size > 0 || this._erasing ||
+      this._lassoErasing || this.Playback !== null) return false;
+    this.commitStrokes(strokes, description);
+    return true;
+  }
+
+  ReplaceShapeGroup(group: string, strokes: InkStroke[], description: string): boolean {
+    if (strokes.length === 0 || this._liveIds.length > 0 || this._touches.size > 0 || this._erasing ||
+      this._lassoErasing || this.Playback !== null) return false;
+    const original = this.Document.Strokes.filter((stroke: InkStroke): boolean => stroke.ShapeSource?.GroupId === group);
+    if (original.length === 0) return false;
+    const document = this.Document;
+    for (const stroke of strokes) {
+      stroke.LayerOrder = original[0].LayerOrder;
+      stroke.InkLayerIndex = original[0].InkLayerIndex;
+      stroke.complete();
+    }
+    const replace = (remove: InkStroke[], add: InkStroke[]): void => {
+      this.ClearSelection();
+      document.removeAll(remove);
+      document.addRange(add);
+      this.MarkLayerOrderDirty();
+      this.invalidate();
+    };
+    replace(original, strokes);
+    this.recordAction(new ControllerAction(description, (): void => replace(original, strokes),
+      (): void => replace(strokes, original)));
+    return true;
+  }
   ViewCenter: Point2 = new Point2(960, 540);
   TransformCenterOption: number = TransformCenterOption.CanvasCenterPoint;
   Selection: InkStroke[] = [];
@@ -499,6 +579,8 @@ export class InkController {
   SelectionChanged: VoidCallback | null = null;
   ToolChanged: VoidCallback | null = null;
   SlideFlipRequested: SlideFlipCallback | null = null;
+  PointerStrokeCommitted: VoidCallback | null = null;
+  CommitAcrossPages: ((strokes: InkStroke[]) => boolean) | null = null;
 
   InvalidationCount: number = 0;
   SelectionChangedCount: number = 0;
@@ -608,8 +690,10 @@ export class InkController {
     if (this._tool === value) {
       return;
     }
+    this.FlushTouchLift();
     const previous = this._tool;
     this._tool = value;
+    if (previous === InkTool.Laser) this.ClearLaser();
     // 笔/荧光笔独立宽度：配置过 ConfigurePenWidths 后，切工具换 BaseWidth（C# Tool setter）。
     if (this.configuredPenWidth !== null) {
       this.CurrentAttributes.BaseWidth = value === InkTool.Highlighter
@@ -618,7 +702,7 @@ export class InkController {
     }
     this._panPointerId = null;
     this.CancelLassoErase();
-    if (previous === InkTool.Eraser && this._erasing) {
+    if (this._erasing) {
       this.endErase();
     }
     if (previous === InkTool.Select) {
@@ -726,11 +810,23 @@ export class InkController {
   }
 
   /** 切换目标文档（画板页/课件页/批注）：清空历史与活动状态，避免跨文档撤销污染。 */
-  BindDocument(doc: InkDocument): void {
+  BindDocument(doc: InkDocument, sharedHistory: UndoStack | null = null): void {
+    this.ClearLaser();
+    this.FlushTouchLift();
+    if (this._erasing) this.endErase();
     this.EndPlayback();
     this.FinishDotAnimations();
     this.Document = doc;
-    this.History.clear();
+    this.ActiveInkLayer = 0;
+    this._drawingOrderDirty = true;
+    if (sharedHistory !== null) {
+      if (this.documentHistory === null) this.documentHistory = this.History;
+      this.History = sharedHistory;
+    } else {
+      if (this.documentHistory !== null) this.History = this.documentHistory;
+      this.documentHistory = null;
+      this.History.clear();
+    }
     this.ClearSelection();
     this._live.clear();
     this._liveIds = [];
@@ -743,6 +839,8 @@ export class InkController {
     this._dragTargets = null;
     this._erasedThisGesture = [];
     this._touches.clear();
+    this._touchOrder = [];
+    this.Palm.reset();
   }
 
   /** 供渲染层读取当前正在书写的笔画（单指/首指）。 */
@@ -754,6 +852,10 @@ export class InkController {
       }
     });
     return result;
+  }
+
+  liveStrokeFor(pointerId: number): InkStroke | null {
+    return this._live.get(pointerId) ?? null;
   }
 
   get HasSelection(): boolean {
@@ -866,6 +968,18 @@ export class InkController {
     this._selectionManipulator.AllowTranslate = translate;
   }
 
+  adjustViewport(x: number, y: number, dx: number, dy: number, requestedScale: number): void {
+    if (this._liveIds.length > 0 || this._touches.size > 0 || this._erasing || this._lassoErasing ||
+      this.Playback !== null || !Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(dx) ||
+      !Number.isFinite(dy) || !Number.isFinite(requestedScale) || requestedScale <= 0) return;
+    const currentScale = this.viewScale();
+    const scale = Math.max(0.125, Math.min(12, requestedScale * currentScale)) / currentScale;
+    if (Math.abs(scale - 1) < 0.0001 && dx === 0 && dy === 0) return;
+    const delta = new Matrix3x2(scale, 0, 0, scale, x * (1 - scale) + dx, y * (1 - scale) + dy);
+    this.ViewTransform = multiplyMatrix(this.ViewTransform, delta);
+    this.invalidate();
+  }
+
   /** 测试版缩放阻尼：1 = 旧行为，0.85–0.9 有轻微回弹感。 */
   get ZoomDamping(): number {
     return this._manipulator.ZoomDamping;
@@ -893,7 +1007,19 @@ export class InkController {
     if (this.Playback !== null) {
       return;
     }
+    if (this.continueTouch(p)) return;
+    const palmMode = this.PalmMode ?? (this.PalmErases ? PalmTouchMode.ExclusiveErase : PalmTouchMode.Reject);
+    if (p.Kind === PointerKind.Touch && this.Palm.PenHasPriority && this.Palm.IsPenActive &&
+      !(palmMode === PalmTouchMode.ParallelErase && this.Palm.isPalmContact(p.ContactWidth, p.ContactHeight))) return;
     this.Palm.onDown(p.Id, p.Kind, p.ContactWidth, p.ContactHeight);
+
+    if (this._tool === InkTool.Laser) {
+      if (this.laserPointer === null && !this.Palm.shouldErase(p.Id, p.Kind)) {
+        this.laserPointer = p.Id;
+        this.appendLaser(p, true);
+      }
+      return;
+    }
 
     if (this._tool === InkTool.Pan) {
       if (this._panPointerId === null) {
@@ -939,11 +1065,25 @@ export class InkController {
     }
 
     if (p.Kind === PointerKind.Touch) {
+      if (this._tool === InkTool.Pen || this._tool === InkTool.Highlighter) {
+        const palm = palmMode !== PalmTouchMode.Off && this.Palm.shouldErase(p.Id, p.Kind);
+        if (palm && palmMode === PalmTouchMode.Reject && (this.PalmMode !== null || this.Palm.Advanced === null)) return;
+        if (palm && (palmMode === PalmTouchMode.ParallelErase ||
+          palmMode === PalmTouchMode.ExclusiveErase && this.PalmMode !== null)) {
+          if (!this._erasing) {
+            this.parallelPalm = palmMode === PalmTouchMode.ParallelErase;
+            this._gestureEraserRadius = Math.max(8, p.ContactWidth / 2, p.ContactHeight / 2) / this.viewScale();
+            this.beginErase(p.Id, world, true);
+          }
+          return;
+        }
+      }
       this.touchDown(p);
 
       // 显式选择的橡皮保持模式/尺寸，不被当成隐含手掌擦或放映翻页。
       if (this._tool === InkTool.Eraser) {
         if (!this._erasing) {
+          this.eraserSample = p;
           this.beginErase(p.Id, world, this._eraserMode === InkEraserMode.Area);
         }
         return;
@@ -961,13 +1101,13 @@ export class InkController {
         return;
       }
 
-      if (this.PalmErases && this.Palm.shouldErase(p.Id, p.Kind)) {
+      if (palmMode === PalmTouchMode.ExclusiveErase && this.Palm.shouldErase(p.Id, p.Kind)) {
         this.beginErase(p.Id, world, true);
         return;
       }
 
       // 特殊屏分档（QuadIR / TouchMultiplier / nib-vs-finger bounds）。
-      if (this.Palm.Advanced !== null) {
+      if (this.Palm.Advanced !== null && palmMode !== PalmTouchMode.Off) {
         const decision = this.Palm.classifyContact(p.Id, p.Kind, p.ContactWidth, p.ContactHeight);
         const intent = decision.intent;
         if (intent === TouchIntent.Ignore) {
@@ -978,25 +1118,37 @@ export class InkController {
           this._slideGestureActive = true;
           return;
         }
-        if (intent === TouchIntent.EraseByPoint && this.PalmErases) {
-          this._gestureEraserRadius = decision.eraserDiameter / 2;
-          this.beginErase(p.Id, world, true);
+        if (intent === TouchIntent.EraseByPoint) {
+          if (palmMode === PalmTouchMode.ExclusiveErase || palmMode === PalmTouchMode.ParallelErase) {
+            if (this._erasing) return;
+            this.parallelPalm = palmMode === PalmTouchMode.ParallelErase;
+            this.removeTouchId(p.Id);
+            this._gestureEraserRadius = decision.eraserDiameter / 2;
+            this.beginErase(p.Id, world, true);
+          }
           return;
         }
-        if (intent === TouchIntent.EraseByStroke && this.PalmErases) {
-          this._gestureEraserRadius = 2.5;
-          this.beginErase(p.Id, world, false);
+        if (intent === TouchIntent.EraseByStroke) {
+          if (palmMode === PalmTouchMode.ExclusiveErase || palmMode === PalmTouchMode.ParallelErase) {
+            if (this._erasing) return;
+            this.parallelPalm = palmMode === PalmTouchMode.ParallelErase;
+            this.removeTouchId(p.Id);
+            this._gestureEraserRadius = 2.5;
+            this.beginErase(p.Id, world, false);
+          }
           return;
         }
       }
 
-      if (!this.Palm.shouldDraw(p.Id, p.Kind) && (this._tool === InkTool.Pen || this._tool === InkTool.Highlighter)) {
+      if (palmMode !== PalmTouchMode.Off && !this.Palm.shouldDraw(p.Id, p.Kind) &&
+        (this._tool === InkTool.Pen || this._tool === InkTool.Highlighter)) {
         return;
       }
     }
 
     if (this._tool === InkTool.Eraser) {
       if (!this._erasing) {
+        this.eraserSample = p;
         this.beginErase(p.Id, world, this._eraserMode === InkEraserMode.Area);
       }
       return;
@@ -1015,6 +1167,11 @@ export class InkController {
   }
 
   onPointerMove(p: PointerSample): void {
+    if (this.pendingTouchLift?.Id === p.Id) return;
+    if (this._tool === InkTool.Laser) {
+      this.appendLaser(p, false);
+      return;
+    }
     if (this._tool === InkTool.Pan) {
       if (this._panPointerId === p.Id) {
         this.ViewTransform = multiplyMatrix(
@@ -1033,6 +1190,7 @@ export class InkController {
     }
 
     const world = this.toWorld(p.X, p.Y);
+    if (this.promotePalm(p, world)) return;
 
     if (this._selectionGesture) {
       if (!this._touches.has(p.Id)) {
@@ -1116,10 +1274,9 @@ export class InkController {
       return;
     }
 
-    if (this._erasing) {
-      if (p.Id !== this._eraserPointerId) {
-        return;
-      }
+    if (this._erasing && (p.Id === this._eraserPointerId || !this.parallelPalm)) {
+      if (p.Id !== this._eraserPointerId) return;
+      this.updateEraserSpeed(p);
       this.eraseAlong(this._lastEraserPoint, world);
       this._lastEraserPoint = world;
       return;
@@ -1154,6 +1311,17 @@ export class InkController {
 
   /** 抬笔；canceled=true 时输入被取消（不做落点收拢，但已写墨迹仍提交，与 C# 一致）。 */
   onPointerUp(p: PointerSample, canceled: boolean = false): void {
+    if (!canceled && this.deferTouchLift(p)) return;
+    this.finishPointer(p, canceled);
+  }
+
+  private finishPointer(p: PointerSample, canceled: boolean): void {
+    if (this._tool === InkTool.Laser) {
+      if (!canceled) this.appendLaser(p, false);
+      if (this.laserPointer === p.Id) this.laserPointer = null;
+      this.Palm.onUp(p.Id);
+      return;
+    }
     if (this._tool === InkTool.Pan) {
       this.onPointerMove(p);
       if (this._panPointerId === p.Id) {
@@ -1233,12 +1401,12 @@ export class InkController {
       return;
     }
 
-    if (this._erasing) {
-      if (p.Id !== this._eraserPointerId) {
-        return;
-      }
+    if (this._erasing && p.Id === this._eraserPointerId) {
       // 抬笔可能带来新位置（即使没有 move 包）。
-      this.eraseAlong(this._lastEraserPoint, world);
+      if (!canceled) {
+        this.updateEraserSpeed(p);
+        this.eraseAlong(this._lastEraserPoint, world);
+      }
       this.endErase();
       return;
     }
@@ -1254,21 +1422,31 @@ export class InkController {
 
     const stroke = this._live.get(p.Id);
     if (stroke !== undefined) {
-      this.removeLive(p.Id);
-      // 直线识别门控：抬笔位置在端点 3px 内且距端点时刻 ≥450ms。
+      // Straightening uses the configured hold time within 3 vp of the endpoint.
       const endpoint = this._lineEndpoints.get(p.Id);
-      this._lineEndpoints.delete(p.Id);
       const held = endpoint !== undefined
         && (p.X - endpoint.X) * (p.X - endpoint.X) + (p.Y - endpoint.Y) * (p.Y - endpoint.Y)
           <= LINE_HOLD_RADIUS * LINE_HOLD_RADIUS
-        && p.TimeMs - endpoint.Since >= LINE_HOLD_MS;
+        && p.TimeMs - endpoint.Since >= this.RecognitionHoldMs;
+      if (!canceled && p.Kind === PointerKind.Pen && stroke.Count > 0) {
+        const last = stroke.Points[stroke.Count - 1];
+        if ((p.HasPressure || last.HasPressure) && Math.hypot(world.X - last.X, world.Y - last.Y) > 0.1 &&
+          (!this.RepairLiftHook || !isUnconfirmedLiftHook(stroke, world, this.ViewTransform))) {
+          const start = this._strokeStartTimes.get(p.Id);
+          const time = start === undefined ? this.pointerTime(p) : p.TimeMs - start;
+          stroke.addPoint(world.X, world.Y, p.HasPressure ? p.Pressure : last.Pressure,
+            time, p.TiltX, p.TiltY, p.HasPressure || last.HasPressure);
+        }
+      }
+      this.removeLive(p.Id);
       let final = stroke;
       if (!canceled) {
         final = this.confirmTap(stroke, world, p.Kind);
       }
       if (final.Count >= 1) {
         const strokes: InkStroke[] = [final];
-        this.commitStrokes(strokes, 'ink', held);
+        this.commitStrokes(strokes, 'ink', held && !canceled);
+        if (!canceled) this.PointerStrokeCommitted?.();
       }
       this.invalidate();
     }
@@ -1276,7 +1454,144 @@ export class InkController {
 
   /** 取消的输入不做落点收拢；已写墨迹仍按 C# 语义提交。 */
   onPointerCanceled(p: PointerSample): void {
+    if (this.pendingTouchLift?.Id === p.Id) {
+      this.FlushTouchLift();
+      return;
+    }
     this.onPointerUp(p, true);
+  }
+
+  private viewScale(): number {
+    return Math.max(0.01, Math.sqrt(Math.abs(determinant(this.ViewTransform))));
+  }
+
+  private promotePalm(p: PointerSample, world: Point2): boolean {
+    const mode = this.PalmMode;
+    if (mode === null || mode === PalmTouchMode.Off || p.Kind !== PointerKind.Touch ||
+      !this.Palm.isPalmContact(p.ContactWidth, p.ContactHeight)) return false;
+    const stroke = this._live.get(p.Id);
+    if (stroke === undefined || stroke.Count === 0) return false;
+    const start = this._strokeStartTimes.get(p.Id) ?? stroke.Points[0].TimeMs;
+    const dt = p.TimeMs - start;
+    const origin = transformPointByMatrix(this.ViewTransform, stroke.Points[0].X, stroke.Points[0].Y);
+    if (dt < 0 || dt > 110 || Math.hypot(p.X - origin.X, p.Y - origin.Y) > 20) return false;
+    this.Palm.onDown(p.Id, p.Kind, p.ContactWidth, p.ContactHeight);
+    this.removeLive(p.Id);
+    this.removeTouchId(p.Id);
+    if (mode !== PalmTouchMode.Reject && !this._erasing) {
+      this.parallelPalm = mode === PalmTouchMode.ParallelErase;
+      this._gestureEraserRadius = Math.max(8, p.ContactWidth / 2, p.ContactHeight / 2) / this.viewScale();
+      this.beginErase(p.Id, world, true);
+    }
+    this.invalidate();
+    return true;
+  }
+
+  private recentTouchMotion(id: number): Point2 | null {
+    const stroke = this._live.get(id);
+    if (stroke === undefined || stroke.Count < 3) return null;
+    const last = stroke.Points[stroke.Count - 1];
+    const first = stroke.Points[stroke.Count - 3];
+    const elapsed = last.TimeMs - first.TimeMs;
+    const x = last.X - first.X;
+    const y = last.Y - first.Y;
+    const view = this.ViewTransform;
+    const dx = x * view.M11 + y * view.M21;
+    const dy = x * view.M12 + y * view.M22;
+    if (elapsed <= 0 || elapsed > 80 || Math.hypot(dx, dy) < 4) return null;
+    return new Point2(dx / elapsed, dy / elapsed);
+  }
+
+  private deferTouchLift(p: PointerSample): boolean {
+    if (!this.ReconnectTouchEnabled || p.Kind !== PointerKind.Touch ||
+      (this._tool !== InkTool.Pen && this._tool !== InkTool.Highlighter) ||
+      this.pendingTouchLift !== null || this._erasing || this._touches.size !== 1 ||
+      this.recentTouchMotion(p.Id) === null) return false;
+    this.pendingTouchLift = p;
+    this.removeTouchId(p.Id);
+    this.Palm.onUp(p.Id);
+    this.reconnectTimer = setTimeout(() => this.FlushTouchLift(), 100);
+    return true;
+  }
+
+  private continueTouch(p: PointerSample): boolean {
+    const previous = this.pendingTouchLift;
+    if (previous === null) return false;
+    const motion = this.recentTouchMotion(previous.Id);
+    const gap = p.TimeMs - previous.TimeMs;
+    const dx = p.X - previous.X;
+    const dy = p.Y - previous.Y;
+    const distance = Math.hypot(dx, dy);
+    const speed = motion === null ? 0 : Math.hypot(motion.X, motion.Y);
+    const expected = speed * Math.max(12, gap);
+    if (p.Kind !== PointerKind.Touch || motion === null || gap < 0 || gap > 100 ||
+      this.Palm.isPalmContact(p.ContactWidth, p.ContactHeight) ||
+      (this.Palm.PenHasPriority && this.Palm.IsPenActive) ||
+      !Number.isFinite(distance) || (distance > 4 && (distance > Math.min(44, Math.max(8, expected * 2.5)) ||
+        distance < expected * 0.25 || motion.X * dx + motion.Y * dy < 0.82 * speed * distance))) {
+      this.FlushTouchLift();
+      return false;
+    }
+    const stroke = this._live.get(previous.Id);
+    if (stroke === undefined) {
+      this.FlushTouchLift();
+      return false;
+    }
+    this.clearTouchLift();
+    const start = this._strokeStartTimes.get(previous.Id);
+    this.removeLive(previous.Id);
+    this._live.set(p.Id, stroke);
+    this._liveIds.push(p.Id);
+    if (start !== undefined) this._strokeStartTimes.set(p.Id, start);
+    this.touchDown(p);
+    this.onPointerMove(p);
+    return true;
+  }
+
+  FlushTouchLift(): void {
+    const sample = this.pendingTouchLift;
+    if (sample === null) return;
+    this.clearTouchLift();
+    this.finishPointer(sample, false);
+  }
+
+  private clearTouchLift(): void {
+    this.pendingTouchLift = null;
+    if (this.reconnectTimer >= 0) clearTimeout(this.reconnectTimer);
+    this.reconnectTimer = -1;
+  }
+
+  private appendLaser(p: PointerSample, start: boolean): void {
+    if (p.Id !== this.laserPointer) return;
+    const world = this.toWorld(p.X, p.Y);
+    if (!Number.isFinite(world.X) || !Number.isFinite(world.Y)) return;
+    const time = Date.now();
+    const last = this.laserTrail[this.laserTrail.length - 1];
+    start = start || last === undefined || time - last.Time > 180;
+    if (!start && Math.hypot(world.X - last.X, world.Y - last.Y) * this.viewScale() < 1.25) return;
+    if (this.laserTrail.length === 128) this.laserTrail.shift();
+    this.laserTrail.push({ X: world.X, Y: world.Y, Time: time, Start: start });
+    if (this.laserTimer < 0) this.laserTimer = setInterval(() => this.advanceLaser(), 16);
+    this.invalidate();
+  }
+
+  private advanceLaser(): void {
+    const now = Date.now();
+    while (this.laserTrail.length > 0 && now - this.laserTrail[0].Time >= 940) this.laserTrail.shift();
+    if (this.laserTrail.length === 0) {
+      clearInterval(this.laserTimer);
+      this.laserTimer = -1;
+    }
+    this.invalidate();
+  }
+
+  ClearLaser(notify: boolean = true): void {
+    if (this.laserTimer >= 0) clearInterval(this.laserTimer);
+    this.laserTimer = -1;
+    this.laserPointer = null;
+    const hadTrail = this.laserTrail.length > 0;
+    this.laserTrail = [];
+    if (notify && hadTrail) this.invalidate();
   }
 
   // 基线演进 ConfirmTap：屏幕空间容差内的小幅漂移收拢为单点圆点
@@ -1502,17 +1817,26 @@ export class InkController {
    * 注意：C# OnPointerUp 在 CommitStrokes 之后还会再发一次 Invalidated —— 保留该基线行为。
    */
   private commitStrokes(strokes: InkStroke[], name: string, lineEndpointHeld: boolean = false): void {
+    const splitErase = this._erasing && this.parallelPalm && this._partialEraseGesture;
+    if (splitErase) this.recordPartialErase();
+    if (name === 'ink' && this.CommitAcrossPages?.(strokes)) {
+      if (splitErase) this._eraseBeforeSnapshot = this.Document.Strokes.slice();
+      this.MarkLayerOrderDirty();
+      this.invalidate();
+      return;
+    }
     // D1：提交墨迹领取层号（自后向前递增）。
     let layer = this.NextLayerOrder();
     for (let i = 0; i < strokes.length; i++) {
       strokes[i].LayerOrder = layer;
+      strokes[i].InkLayerIndex = this.ActiveInkLayer;
       layer += 1;
     }
     for (let i = 0; i < strokes.length; i++) {
       strokes[i].complete();
     }
     this.Document.addRange(strokes);
-    this.History.push(new ControllerAction(
+    this.recordAction(new ControllerAction(
       name,
       (): void => {
         this.Document.addRange(strokes);
@@ -1524,6 +1848,7 @@ export class InkController {
     if (this.RecognizeShapes && name === 'ink') {
       this.tryRecognize(strokes, lineEndpointHeld);
     }
+    if (splitErase) this._eraseBeforeSnapshot = this.Document.Strokes.slice();
     this.MarkLayerOrderDirty();
     this.invalidate();
   }
@@ -1565,9 +1890,9 @@ export class InkController {
     const result = single.kind === RecognizedShape.Line
       ? single
       : recognizeStrokes(this.recognitionGroups(this._recentForRecognition));
-    if (result.kind === RecognizedShape.None || result.kind === RecognizedShape.Triangle) {
-      return; // 三角形被刻意忽略（复刻基线）
-    }
+    if (result.kind === RecognizedShape.None) return;
+    if (!this.RecognizeRoundShapes && (result.kind === RecognizedShape.Circle || result.kind === RecognizedShape.Ellipse)) return;
+    if (!this.RecognizePolygons && (result.kind === RecognizedShape.Triangle || result.kind === RecognizedShape.Rectangle)) return;
     // 直线额外门控（C# TryRecognize）：端点按住、单笔、非荧光笔，缺一不认。
     if (result.kind === RecognizedShape.Line && (!lineEndpointHeld || committed.length !== 1
       || single.kind !== RecognizedShape.Line || committed[0].Attributes.IsHighlighter)) {
@@ -1593,19 +1918,34 @@ export class InkController {
       ));
     } else if (result.kind === RecognizedShape.Line) {
       if (result.corners.length >= 2) {
+        const start = result.corners[0];
+        const end = result.corners[1];
+        let endX = end.X;
+        let endY = end.Y;
+        if (this.AlignRecognizedLines) {
+          const dx = end.X - start.X;
+          const dy = end.Y - start.Y;
+          const angle = Math.atan2(dy, dx);
+          const increment = Math.PI / 4;
+          const snapped = Math.round(angle / increment) * increment;
+          if (Math.abs(angle - snapped) <= this.LineAlignmentAngle * Math.PI / 180) {
+            const length = Math.hypot(dx, dy);
+            endX = start.X + length * Math.cos(snapped);
+            endY = start.Y + length * Math.sin(snapped);
+          }
+        }
         replacement = strokesFromSummaries(generate(
-          ShapeKind.Line, result.corners[0].X, result.corners[0].Y,
-          result.corners[1].X, result.corners[1].Y, input
+          ShapeKind.Line, start.X, start.Y, endX, endY, input
         ));
       }
-    } else if (result.kind === RecognizedShape.Rectangle) {
+    } else if (result.kind === RecognizedShape.Rectangle || result.kind === RecognizedShape.Triangle) {
       if (result.corners.length >= 1) {
         const points: Point2[] = [];
         for (let i = 0; i < result.corners.length; i++) {
           points.push(new Point2(result.corners[i].X, result.corners[i].Y));
         }
         points.push(new Point2(result.corners[0].X, result.corners[0].Y));
-        // 复刻基线：矩形替换笔画不 Complete、不标记 IsRecognizedShape。
+        // Preserve the outline representation used by rectangle recognition.
         replacement = [shapeStroke(input, points)];
       }
     } else {
@@ -1622,11 +1962,12 @@ export class InkController {
     let layer = this.NextLayerOrder();
     for (let i = 0; i < replacement.length; i++) {
       replacement[i].LayerOrder = layer;
+      replacement[i].InkLayerIndex = this.ActiveInkLayer;
       layer += 1;
     }
     this.Document.removeAll(removed);
     this.Document.addRange(replacement);
-    this.History.push(new ControllerAction(
+    this.recordAction(new ControllerAction(
       'recognize',
       (): void => {
         this.Document.removeAll(removed);
@@ -1800,11 +2141,33 @@ export class InkController {
     this._lastEraserPoint = new Point2(world.X, world.Y);
     this._erasedThisGesture = [];
     if (partialStroke) {
-      this._eraseBeforeSnapshot = this.cloneStrokes(this.Document.Strokes);
+      this._eraseBeforeSnapshot = this.Document.Strokes.slice();
     } else {
       this._eraseBeforeSnapshot = null;
     }
     this.eraseAlong(world, world);
+  }
+
+  get effectiveEraserRadius(): number {
+    return this._gestureEraserRadius ?? this.EraserRadius;
+  }
+
+  private updateEraserSpeed(p: PointerSample): void {
+    const previous = this.eraserSample;
+    if (!this.SpeedEraserEnabled || this._tool !== InkTool.Eraser || !this._partialEraseGesture ||
+      previous === null || p.TimeMs <= previous.TimeMs) return;
+    this.eraserSample = p;
+    const elapsed = p.TimeMs - previous.TimeMs;
+    const speed = Math.hypot(p.X - previous.X, p.Y - previous.Y) * 1000 / elapsed;
+    if (!Number.isFinite(speed)) return;
+    const dt = Math.min(100, elapsed);
+    this.eraserSpeed += (Math.min(speed, 5000) - this.eraserSpeed) * (1 - Math.exp(-dt / 52));
+    const ramp = Math.max(0, Math.min(1, Math.log2(Math.max(1, this.eraserSpeed / 85)) / 3.8));
+    const scale = this.viewScale();
+    const target = Math.max(Math.min(this.EraserRadius, 8 / scale),
+      Math.min(Math.max(this.EraserRadius, 80 / scale), this.EraserRadius * (0.75 + 1.05 * ramp)));
+    const radius = this.effectiveEraserRadius;
+    this._gestureEraserRadius = radius + (target - radius) * (1 - Math.exp(-dt / (target > radius ? 38 : 96)));
   }
 
   private eraseAlong(from: Point2, to: Point2): void {
@@ -1824,6 +2187,7 @@ export class InkController {
         const currentStrokes = this.Document.Strokes.slice();
         for (let s = 0; s < currentStrokes.length; s++) {
           const stroke = currentStrokes[s];
+          if (stroke.InkLayerIndex !== this.ActiveInkLayer) continue;
           const outcome: EraseOutcome = eraseDisc(stroke, px, py, radius);
           if (!outcome.Touched) {
             continue;
@@ -1832,7 +2196,7 @@ export class InkController {
           any = true;
         }
       } else {
-        const hits = this.Document.eraseAt(px, py, radius);
+        const hits = this.Document.eraseAt(px, py, radius, this.ActiveInkLayer);
         if (hits.length > 0) {
           for (let h = 0; h < hits.length; h++) {
             this._erasedThisGesture.push(hits[h]);
@@ -1848,26 +2212,17 @@ export class InkController {
 
   private endErase(): void {
     this._erasing = false;
+    this.parallelPalm = false;
+    this.eraserSample = null;
+    this.eraserSpeed = 0;
     this._gestureEraserRadius = null;
     if (this._partialEraseGesture) {
-      const before = this._eraseBeforeSnapshot === null ? [] : this._eraseBeforeSnapshot;
-      const after = this.cloneStrokes(this.Document.Strokes);
-      if (before.length !== after.length || !sameStrokeSnapshot(before, after)) {
-        this.History.push(new ControllerAction(
-          'area erase',
-          (): void => {
-            this.restoreDocument(after);
-          },
-          (): void => {
-            this.restoreDocument(before);
-          }
-        ));
-      }
+      this.recordPartialErase();
       this._eraseBeforeSnapshot = null;
       this._partialEraseGesture = false;
     } else if (this._erasedThisGesture.length > 0) {
       const removed = this._erasedThisGesture.slice();
-      this.History.push(new ControllerAction(
+      this.recordAction(new ControllerAction(
         'erase',
         (): void => {
           this.Document.removeAll(removed);
@@ -1881,9 +2236,18 @@ export class InkController {
     this.invalidate();
   }
 
+  private recordPartialErase(): void {
+    const before = this._eraseBeforeSnapshot;
+    if (before === null) return;
+    const after = this.Document.Strokes.slice();
+    if (before.length === after.length && before.every((stroke: InkStroke, index: number) => stroke === after[index])) return;
+    this.recordAction(new ControllerAction('area erase', () => this.restoreDocument(after),
+      () => this.restoreDocument(before)));
+  }
+
   private restoreDocument(strokes: InkStroke[]): void {
     this.Document.clear();
-    this.Document.addRange(this.cloneStrokes(strokes));
+    this.Document.addRange(strokes);
     this.Selection = [];
     this._frameStrokes = [];
     this._frameVersions = [];
@@ -1923,7 +2287,8 @@ export class InkController {
     this.Tool = InkTool.Select;
     this.ClearSelection();
     for (let i = 0; i < this.Document.Strokes.length; i++) {
-      this.Selection.push(this.Document.Strokes[i]);
+      const stroke = this.Document.Strokes[i];
+      if (stroke.InkLayerIndex === this.ActiveInkLayer) this.Selection.push(stroke);
     }
     const elements = this.selectableElements();
     for (let i = 0; i < elements.length; i++) {
@@ -2126,7 +2491,7 @@ export class InkController {
       // 一个撤销单元：撤销移除副本（元素离场），重做放回落点（元素按逆序在场保 z 序）。
       const clones = targets;
       const elementClones = elements;
-      this.History.push(new ControllerAction(
+      this.recordAction(new ControllerAction(
         'clone selection',
         (): void => {
           this.Document.addRange(clones);
@@ -2150,7 +2515,7 @@ export class InkController {
       for (let i = 0; i < elements.length; i++) {
         afterElements.push(elements[i].capture());
       }
-      this.History.push(new ControllerAction(
+      this.recordAction(new ControllerAction(
         'transform selection',
         (): void => {
           this.applySnapshotState(targets, after);
@@ -2191,7 +2556,7 @@ export class InkController {
       const hits = this.Document.hitTestRect(
         this._marqueeBounds.Left, this._marqueeBounds.Top,
         this._marqueeBounds.Right, this._marqueeBounds.Bottom,
-        this.ViewTransform
+        this.ViewTransform, this.ActiveInkLayer
       );
       for (let i = 0; i < hits.length; i++) {
         if (this.Selection.indexOf(hits[i]) < 0) {
@@ -2297,7 +2662,7 @@ export class InkController {
       this.markGeometry(targets[i]);
     }
     const after = this.cloneStrokes(targets);
-    this.History.push(new ControllerAction(
+    this.recordAction(new ControllerAction(
       'gesture selection',
       (): void => {
         this.applySnapshotState(targets, after);
@@ -2328,7 +2693,7 @@ export class InkController {
     for (let i = 0; i < elements.length; i++) {
       elements[i].setPresent(false);
     }
-    this.History.push(new ControllerAction(
+    this.recordAction(new ControllerAction(
       'delete',
       (): void => {
         this.Document.removeAll(removed);
@@ -2346,6 +2711,21 @@ export class InkController {
     ));
     this.MarkLayerOrderDirty();
     this.ClearSelection();
+  }
+
+  RemoveRecentInk(strokes: InkStroke[]): boolean {
+    const document = this.Document;
+    const all = document.Strokes;
+    const first = all.length - strokes.length;
+    if (first < 0 || strokes.length === 0 || this.ActiveStroke !== null ||
+      !strokes.every((stroke: InkStroke, index: number) => all[first + index] === stroke)) return false;
+    document.removeAll(strokes);
+    this.recordAction(new ControllerAction('remove accidental dots',
+      (): void => { document.removeAll(strokes); },
+      (): void => { document.addRange(strokes); }));
+    this.MarkLayerOrderDirty();
+    this.invalidate();
+    return true;
   }
 
   /** 直接变换选区（不记历史，调用方自行管理撤销）。 */
@@ -2451,6 +2831,7 @@ export class InkController {
 
   private cloneStrokeWithNewId(stroke: InkStroke): InkStroke {
     const copy = stroke.clone();
+    copy.FileId = null;
     this._cloneSerial += 1;
     copy.Id = 'clone-' + this._cloneSerial;
     return copy;
@@ -2458,7 +2839,28 @@ export class InkController {
 
   // ---- 命令 --------------------------------------------------------------
 
+  private recordAction(action: UndoAction): void {
+    if (this.documentHistory === null) {
+      this.History.push(action);
+      return;
+    }
+    const document = this.Document;
+    const run = (apply: boolean): void => {
+      const active = this.Document;
+      this.Document = document;
+      try {
+        if (apply) action.Apply();
+        else action.Revert();
+      } finally {
+        this.Document = active;
+      }
+    };
+    this.History.push(new ControllerAction(action.Name, () => run(true), () => run(false)));
+  }
+
   Undo(): void {
+    this.FlushTouchLift();
+    if (this._erasing) this.endErase();
     this.CancelLassoErase();
     if (this.History.undo()) {
       this.pruneSelection();
@@ -2468,6 +2870,8 @@ export class InkController {
   }
 
   Redo(): void {
+    this.FlushTouchLift();
+    if (this._erasing) this.endErase();
     this.CancelLassoErase();
     if (this.History.redo()) {
       this.pruneSelection();
@@ -2574,7 +2978,7 @@ export class InkController {
           return item;
         }
       }
-      if (item.Stroke !== null) {
+      if (item.Stroke !== null && item.Stroke.InkLayerIndex === this.ActiveInkLayer) {
         const stroke = item.Stroke;
         const bounds = stroke.bounds().inflate(radius);
         if (bounds.contains(worldX, worldY)
@@ -2682,7 +3086,7 @@ export class InkController {
       this.invalidate();
     };
     apply(next);
-    this.History.push(new ControllerAction('arrange selection',
+    this.recordAction(new ControllerAction('arrange selection',
       (): void => apply(next),
       (): void => apply(before)));
   }
@@ -2732,7 +3136,7 @@ export class InkController {
       this.notifySelectionChanged();
       this.invalidate();
     };
-    this.History.push(new ControllerAction(name, (): void => restore(after), (): void => restore(before)));
+    this.recordAction(new ControllerAction(name, (): void => restore(after), (): void => restore(before)));
     this.Document.touch();
     this.notifySelectionChanged();
     this.invalidate();
@@ -2775,7 +3179,7 @@ export class InkController {
       this.notifySelectionChanged();
       this.invalidate();
     };
-    this.History.push(new ControllerAction(
+    this.recordAction(new ControllerAction(
       name,
       (): void => restore(after, afterElements, afterFrame),
       (): void => restore(before, beforeElements, beforeFrame)
@@ -2786,6 +3190,9 @@ export class InkController {
   }
 
   Clear(): void {
+    this.FlushTouchLift();
+    if (this._erasing) this.endErase();
+    this.ClearLaser();
     this.CancelLassoErase();
     this.ClearSelection();
     // 清空时一并清除形状预览，避免空文档早退路径残留预览上屏。
@@ -2793,9 +3200,10 @@ export class InkController {
     if (this.Document.Count === 0) {
       return;
     }
-    const removed = this.Document.Strokes.slice();
-    this.Document.clear();
-    this.History.push(new ControllerAction(
+    const removed = this.Document.Strokes.filter((stroke: InkStroke) => stroke.InkLayerIndex === this.ActiveInkLayer);
+    if (removed.length === 0) return;
+    this.Document.removeAll(removed);
+    this.recordAction(new ControllerAction(
       'clear',
       (): void => {
         this.Document.removeAll(removed);
@@ -2872,7 +3280,7 @@ export class InkController {
       const removed: { Index: number; Stroke: InkStroke }[] = [];
       const strokes = this.Document.Strokes;
       for (let i = 0; i < strokes.length; i++) {
-        if (lasso.IntersectsStroke(strokes[i], view)) {
+        if (strokes[i].InkLayerIndex === this.ActiveInkLayer && lasso.IntersectsStroke(strokes[i], view)) {
           removed.push({ Index: i, Stroke: strokes[i] });
         }
       }
@@ -2904,7 +3312,7 @@ export class InkController {
           }
         };
         apply();
-        this.History.push(new ControllerAction('lasso erase', apply, restore));
+        this.recordAction(new ControllerAction('lasso erase', apply, restore));
         this.pruneSelection();
         this.MarkLayerOrderDirty();
       }
@@ -2945,6 +3353,8 @@ export class InkController {
   }
 
   Dispose(): void {
+    this.clearTouchLift();
+    this.ClearLaser(false);
     this._panPointerId = null;
     this._live.clear();
     this._liveIds = [];
@@ -3021,23 +3431,6 @@ export class InkController {
 function matrixEqualsValue(a: Matrix3x2, b: Matrix3x2): boolean {
   return a.M11 === b.M11 && a.M12 === b.M12 && a.M21 === b.M21 &&
     a.M22 === b.M22 && a.M31 === b.M31 && a.M32 === b.M32;
-}
-
-function sameStrokeSnapshot(a: InkStroke[], b: InkStroke[]): boolean {
-  if (a.length !== b.length) {
-    return false;
-  }
-  for (let i = 0; i < a.length; i++) {
-    if (a[i].Count !== b[i].Count) {
-      return false;
-    }
-    for (let p = 0; p < a[i].Count; p++) {
-      if (a[i].Points[p].X !== b[i].Points[p].X || a[i].Points[p].Y !== b[i].Points[p].Y) {
-        return false;
-      }
-    }
-  }
-  return true;
 }
 
 function applySnapshot(targets: InkStroke[], snapshot: InkStroke[]): void {

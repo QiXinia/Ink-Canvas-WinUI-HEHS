@@ -1,9 +1,13 @@
 // @parity src/InkCanvas.Features/Board/BoardService.cs (BoardFile/BoardPageFile 格式)
 // 画板包：Format/Version 严格校验；Background 大小写不敏感；GridSpacing 夹 12..160；
-// 页笔画**无 HighlighterAlpha**（v1 缺陷复刻）；资源 Data 保持 base64 字符串。
+// 资源 Data 在画板模型中使用 base64，ZIP 容器会将其移入独立条目。
 import type { ShapeSourceData } from '../ink/InkStroke';
 
 export interface BoardStrokeSummary {
+  Id?: string;
+  InkLayerIndex?: number;
+  InkWash?: Object;
+  InkWashSeed?: number;
   Color: number;
   Width: number;
   Highlighter: boolean;
@@ -19,6 +23,7 @@ export interface BoardStrokeSummary {
 }
 
 export interface BoardAssetSummary {
+  Metadata?: string;
   Id: string;
   Name: string;
   Data: string;
@@ -36,6 +41,14 @@ export interface BoardAssetSummary {
 }
 
 export interface BoardPageSummary {
+  InkLayerCount?: number;
+  Background?: string;
+  GridSpacing?: number;
+  Name?: string;
+  ViewTransform?: number[];
+  Viewport?: number[];
+  TextObjects?: Object[];
+  FormulaObjects?: Object[];
   Strokes: BoardStrokeSummary[];
   Images: BoardAssetSummary[];
   Media: BoardAssetSummary[];
@@ -83,7 +96,7 @@ class RectShape {
   }
 }
 
-function normalizeBackground(value: string): string {
+export function normalizeBoardBackground(value: string, fallback: string = 'Black'): string {
   const lower = value.toLowerCase();
   if (lower === 'white') {
     return 'White';
@@ -94,7 +107,27 @@ function normalizeBackground(value: string): string {
   if (lower === 'lined') {
     return 'Lined';
   }
-  return 'Black';
+  if (lower === 'black') return 'Black';
+  if (lower === 'green') return 'Green';
+  if (lower === 'cream') return 'Cream';
+  if (lower === 'coordinate') return 'Coordinate';
+  return fallback;
+}
+
+export function readInkLayer(value: number): number {
+  return Number.isInteger(value) ? Math.max(0, Math.min(63, value)) : 0;
+}
+
+export function validFileId(value: string): boolean {
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
+}
+
+function readFiniteArray(value: Object | undefined, length: number): number[] | undefined {
+  if (!Array.isArray(value) || value.length !== length) {
+    return undefined;
+  }
+  const values = value as number[];
+  return values.every((item: number) => Number.isFinite(item)) ? values : undefined;
 }
 
 function parseStroke(raw: object): BoardStrokeSummary | null {
@@ -103,8 +136,7 @@ function parseStroke(raw: object): BoardStrokeSummary | null {
   }
   const dict = asDict(raw);
   let taper = num(dict['Taper'], 0);
-  // TaperKind 0..6（基线演进含 4 种模拟压感笔锋）；越界/非整数回落 0。
-  if (taper < 0 || taper > 6 || !Number.isInteger(taper)) {
+  if (taper < 0 || taper > 7 || !Number.isInteger(taper)) {
     taper = 0;
   }
   const points: number[][] = [];
@@ -115,10 +147,14 @@ function parseStroke(raw: object): BoardStrokeSummary | null {
       const row = rows[i];
       if (Array.isArray(row) && (row as Object[]).length >= 4) {
         const values = row as number[];
-        points.push([
+        const point = [
           num(values[0], 0), num(values[1], 0), num(values[2], 0.5),
           num(values[3], 0), values.length > 4 ? num(values[4], 0) : 0
-        ]);
+        ];
+        if (values.length > 5) {
+          point.push(num(values[5], 0), num(values[6], 0), num(values[7], 0) > 0 ? 1 : 0);
+        }
+        points.push(point);
       }
     }
   }
@@ -143,7 +179,7 @@ function parseStroke(raw: object): BoardStrokeSummary | null {
       }
     }
   }
-  return {
+  const summary: BoardStrokeSummary = {
     Color: num(dict['Color'], 0),
     Width: num(dict['Width'], 0),
     Highlighter: bool(dict['Highlighter'], false),
@@ -159,6 +195,15 @@ function parseStroke(raw: object): BoardStrokeSummary | null {
     ObjectFrame: objectFrame,
     Points: points
   };
+  const layer = readInkLayer(num(dict['InkLayerIndex'], 0));
+  if (layer > 0) summary.InkLayerIndex = layer;
+  const id = str(dict['Id'], '');
+  if (validFileId(id)) summary.Id = id;
+  const wash = dict['InkWash'];
+  if (wash !== undefined && wash !== null && typeof wash === 'object') summary.InkWash = wash;
+  const seed = num(dict['InkWashSeed'], 0);
+  if (seed !== 0) summary.InkWashSeed = seed;
+  return summary;
 }
 
 function readShapeSource(value: Object | undefined): ShapeSourceData | null {
@@ -170,7 +215,9 @@ function readShapeSource(value: Object | undefined): ShapeSourceData | null {
   const provider = dict['Provider'];
   const definition = dict['Definition'];
   if (typeof groupId === 'string' && typeof provider === 'string' && typeof definition === 'string') {
-    return { GroupId: groupId, Provider: provider, Definition: definition };
+    const lengths = dict['FilledContourLengths'];
+    const filledContourLengths = Array.isArray(lengths) ? lengths as number[] : undefined;
+    return { GroupId: groupId, Provider: provider, Definition: definition, FilledContourLengths: filledContourLengths };
   }
   return null;
 }
@@ -211,6 +258,7 @@ function parseAsset(raw: object, isVideo: boolean): BoardAssetSummary | null {
     summary.NaturalHeight = num(dict['NaturalHeight'], 0);
   } else {
     summary.Opacity = num(dict['Opacity'], 1);
+    if (typeof dict['Metadata'] === 'string') summary.Metadata = dict['Metadata'] as string;
   }
   return summary;
 }
@@ -250,7 +298,19 @@ function parsePage(raw: object): BoardPageSummary {
       }
     }
   }
-  return { Strokes: strokes, Images: images, Media: media };
+  const page: BoardPageSummary = { Strokes: strokes, Images: images, Media: media };
+  const layers = Math.trunc(num(dict['InkLayerCount'], 1));
+  if (layers > 1) page.InkLayerCount = Math.min(layers, 64);
+  if (typeof dict['Name'] === 'string') page.Name = dict['Name'] as string;
+  if (typeof dict['Background'] === 'string') page.Background = normalizeBoardBackground(dict['Background'] as string);
+  if (typeof dict['GridSpacing'] === 'number') page.GridSpacing = Math.max(12, Math.min(160, num(dict['GridSpacing'], 40)));
+  const view = readFiniteArray(dict['ViewTransform'], 6);
+  if (view !== undefined && Math.abs(view[0] * view[3] - view[1] * view[2]) > 1e-6) page.ViewTransform = view;
+  const viewport = readFiniteArray(dict['Viewport'], 2);
+  if (viewport !== undefined) page.Viewport = viewport;
+  if (Array.isArray(dict['TextObjects'])) page.TextObjects = dict['TextObjects'] as Object[];
+  if (Array.isArray(dict['FormulaObjects'])) page.FormulaObjects = dict['FormulaObjects'] as Object[];
+  return page;
 }
 
 export function parseBoardPack(text: string): BoardPackSummary {
@@ -263,7 +323,7 @@ export function parseBoardPack(text: string): BoardPackSummary {
     throw new Error('Not a board file.');
   }
   const version = num(dict['Version'], 0);
-  if (version !== 1) {
+  if (!Number.isInteger(version) || version < 1 || version > 4) {
     throw new Error('Unsupported board file version ' + version + '.');
   }
   const pages: BoardPageSummary[] = [];
@@ -290,8 +350,8 @@ export function parseBoardPack(text: string): BoardPackSummary {
   gridSpacing = Math.min(Math.max(gridSpacing, 12), 160);
   return {
     Format: 'inkcanvas-board',
-    Version: 1,
-    Background: normalizeBackground(str(dict['Background'], 'Black')),
+    Version: version,
+    Background: normalizeBoardBackground(str(dict['Background'], 'Black')),
     GridSpacing: gridSpacing,
     Pages: pages
   };

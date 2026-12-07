@@ -5,6 +5,7 @@ import { InkPoint } from '../ink/InkPoint';
 import { InkStroke } from '../ink/InkStroke';
 import { StrokeAttributes, TaperKind, PenNib } from '../ink/StrokeAttributes';
 import type { ShapeSourceData } from '../ink/InkStroke';
+import { readInkLayer, validFileId } from './BoardPackCodec';
 
 export interface IcinkPointRow {
   X: number;
@@ -15,6 +16,10 @@ export interface IcinkPointRow {
 }
 
 export interface IcinkStrokeSummary {
+  Id?: string;
+  InkLayerIndex?: number;
+  InkWash?: Object;
+  InkWashSeed?: number;
   Color: number;
   Width: number;
   Highlighter: boolean;
@@ -49,7 +54,7 @@ export function parseIcink(text: string): InkStroke[] {
   }
   const rawStrokes = asDict(root)['Strokes'];
   if (!Array.isArray(rawStrokes)) {
-    return [];
+    throw new Error('Invalid .icink stroke list');
   }
   const strokes: InkStroke[] = [];
   const list = rawStrokes as Object[];
@@ -71,6 +76,12 @@ export function parseIcink(text: string): InkStroke[] {
     const nibRotationValue = num(dict['NibRotation'], 0);
     attributes.NibRotation = isFinite(nibRotationValue) ? nibRotationValue : 0;
     const stroke = new InkStroke(attributes);
+    stroke.InkLayerIndex = readInkLayer(num(dict['InkLayerIndex'], 0));
+    const id = dict['Id'];
+    if (typeof id === 'string' && validFileId(id)) stroke.FileId = id;
+    const wash = dict['InkWash'];
+    if (wash !== undefined && wash !== null && typeof wash === 'object') stroke.InkWash = wash;
+    stroke.InkWashSeed = num(dict['InkWashSeed'], 0);
     stroke.IsRecognizedShape = bool(dict['Shape'], false);
     // LayerOrder：number 或 null（缺失/null 均为 null——未分层）。
     const layerValue = dict['LayerOrder'];
@@ -83,7 +94,11 @@ export function parseIcink(text: string): InkStroke[] {
       const provider = sourceDict['Provider'];
       const definition = sourceDict['Definition'];
       if (typeof groupId === 'string' && typeof provider === 'string' && typeof definition === 'string') {
-        stroke.ShapeSource = { GroupId: groupId, Provider: provider, Definition: definition };
+        const lengths = sourceDict['FilledContourLengths'];
+        stroke.ShapeSource = {
+          GroupId: groupId, Provider: provider, Definition: definition,
+          FilledContourLengths: Array.isArray(lengths) ? lengths as number[] : undefined
+        };
       }
     }
     const points: InkPoint[] = [];
@@ -96,7 +111,7 @@ export function parseIcink(text: string): InkStroke[] {
           const values = row as number[];
           points.push(new InkPoint(
             num(values[0], 0), num(values[1], 0), num(values[2], 0.5),
-            num(values[3], 0), values.length > 4 ? num(values[4], 0) : 0));
+            num(values[3], 0), num(values[4], 0), num(values[5], 0), num(values[6], 0), num(values[7], 0) > 0));
         }
       }
     }
@@ -118,13 +133,13 @@ export function parseIcink(text: string): InkStroke[] {
   return strokes;
 }
 
-function summaryOf(stroke: InkStroke): IcinkStrokeSummary {
+function summaryOf(stroke: InkStroke, includeFileMetadata: boolean): IcinkStrokeSummary {
   const points: number[][] = [];
   for (let i = 0; i < stroke.Count; i++) {
     const p = stroke.Points[i];
-    points.push([p.X, p.Y, p.Pressure, p.Width, p.TimeMs]);
+    points.push(p.toArray());
   }
-  return {
+  const summary: IcinkStrokeSummary = {
     Color: stroke.Attributes.Color.packedArgb(),
     Width: stroke.Attributes.BaseWidth,
     Highlighter: stroke.Attributes.IsHighlighter,
@@ -136,44 +151,24 @@ function summaryOf(stroke: InkStroke): IcinkStrokeSummary {
     ShapeSource: stroke.ShapeSource === null ? null : {
       GroupId: stroke.ShapeSource.GroupId,
       Provider: stroke.ShapeSource.Provider,
-      Definition: stroke.ShapeSource.Definition
+      Definition: stroke.ShapeSource.Definition,
+      FilledContourLengths: stroke.ShapeSource.FilledContourLengths?.slice()
     },
     Shape: stroke.IsRecognizedShape,
     ObjectFrame: stroke.exportObjectFrame(),
     Points: points
   };
+  if (includeFileMetadata) {
+    if (stroke.FileId !== null) summary.Id = stroke.FileId;
+    if (stroke.InkLayerIndex > 0) summary.InkLayerIndex = stroke.InkLayerIndex;
+    if (stroke.InkWash !== null) summary.InkWash = stroke.InkWash;
+    if (stroke.InkWashSeed !== 0) summary.InkWashSeed = stroke.InkWashSeed;
+  }
+  return summary;
 }
 
 export function stringifyIcink(strokes: InkStroke[]): string {
-  const list: Object[] = [];
-  for (let i = 0; i < strokes.length; i++) {
-    const s = strokes[i];
-    const points: number[][] = [];
-    for (let j = 0; j < s.Count; j++) {
-      const p = s.Points[j];
-      points.push([p.X, p.Y, p.Pressure, p.Width, p.TimeMs]);
-    }
-    list.push({
-      Color: s.Attributes.Color.packedArgb(),
-      Width: s.Attributes.BaseWidth,
-      Highlighter: s.Attributes.IsHighlighter,
-      HighlighterAlpha: s.Attributes.HighlighterAlpha,
-      Taper: s.Attributes.TaperKind,
-      // 以下为鸿蒙端演进字段：必须写出，否则 parse→stringify 往返会丢失
-      // 图层序、形状来源、笔尖与笔尖旋转（Windows 端已同步支持同名 PascalCase 字段）。
-      Nib: s.Attributes.Nib,
-      NibRotation: s.Attributes.NibRotation,
-      LayerOrder: s.LayerOrder,
-      ShapeSource: s.ShapeSource === null ? null : {
-        GroupId: s.ShapeSource.GroupId,
-        Provider: s.ShapeSource.Provider,
-        Definition: s.ShapeSource.Definition
-      },
-      Shape: s.IsRecognizedShape,
-      ObjectFrame: s.exportObjectFrame(),
-      Points: points
-    });
-  }
+  const list = strokes.map((stroke: InkStroke): IcinkStrokeSummary => summaryOf(stroke, true));
   return JSON.stringify({ Version: 1, Strokes: list });
 }
 
@@ -181,7 +176,7 @@ export function icinkRoundtrip(text: string): IcinkStrokeSummary[] {
   const strokes = parseIcink(stringifyIcink(parseIcink(text)));
   const result: IcinkStrokeSummary[] = [];
   for (let i = 0; i < strokes.length; i++) {
-    result.push(summaryOf(strokes[i]));
+    result.push(summaryOf(strokes[i], false));
   }
   return result;
 }

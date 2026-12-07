@@ -143,5 +143,15 @@
   "board.sideBoard.insertImage": "插入图片",
   "board.sideBoard.clearCurrentPage": "清空当前页",
   "board.sideBoard.empty": "板中板当前页没有可以贴回的内容。",
-  "board.sideBoard.pasteFailed": "贴到主白板失败：{0}"
+  "board.sideBoard.pasteFailed": "贴到主白板失败：{0}",
+  "board.dock.pen": "笔",
+  "board.dock.selectObject": "选择板书对象",
+  "board.dock.clearPageInk": "清空当前页笔迹",
+  "board.dock.cycleBackground": "切换画板背景",
+  "board.dock.bgWhite": "白",
+  "board.dock.bgBlack": "黑",
+  "board.dock.bgGrid": "网格",
+  "board.dock.bgLined": "横线",
+  "board.dock.tools": "画板工具",
+  "board.dock.exitBoard": "退出画板"
 }

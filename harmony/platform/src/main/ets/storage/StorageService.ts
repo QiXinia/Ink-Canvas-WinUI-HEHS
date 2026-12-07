@@ -2,6 +2,7 @@
 import { fileIo } from '@kit.CoreFileKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
+import { util } from '@kit.ArkTS';
 
 const DOMAIN = 0x0000;
 const TAG = 'InkStorage';
@@ -54,14 +55,18 @@ export class StorageService {
         fileIo.mkdirSync(dir, true);
       }
       const file = fileIo.openSync(temp, fileIo.OpenMode.CREATE | fileIo.OpenMode.READ_WRITE | fileIo.OpenMode.TRUNC);
-      fileIo.writeSync(file.fd, text);
-      fileIo.closeSync(file);
-      if (fileIo.accessSync(path)) {
-        fileIo.unlinkSync(path);
+      try {
+        const bytes = util.TextEncoder.create('utf-8').encodeInto(text);
+        if (fileIo.writeSync(file.fd, bytes.buffer as ArrayBuffer) !== bytes.length) {
+          throw new Error('Incomplete write');
+        }
+      } finally {
+        fileIo.closeSync(file);
       }
       fileIo.renameSync(temp, path);
       return true;
     } catch (e) {
+      this.delete(relative + '.tmp');
       hilog.error(DOMAIN, TAG, 'writeTextAtomic failed: %{public}s', String(e));
       return false;
     }

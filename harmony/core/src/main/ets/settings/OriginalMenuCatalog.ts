@@ -4,11 +4,11 @@
 // 颜色色板在 controls/PenPaletteCatalog（两侧一致，未变）。
 import { TaperKind } from '../ink/StrokeAttributes';
 
-export const PEN_NIBS: string[] = ['圆形', '椭圆 · 右斜 45°'];
+export const PEN_NIB_KEYS: string[] = ['settings.inkOptions.nib.round', 'settings.inkOptions.nib.ellipse'];
 
-export const PEN_STYLES: string[] = [
-  '点集笔锋', '速率笔锋', '关闭笔锋',
-  '平滑硬笔', '柔和压感', '自然笔锋', '书法笔锋'
+export const PEN_STYLE_KEYS: string[] = [
+  'settings.inkOptions.style.tail', 'settings.inkOptions.style.velocity', 'settings.inkOptions.style.none',
+  'settings.inkOptions.style.smooth', 'settings.inkOptions.style.soft', 'settings.inkOptions.style.natural', 'settings.inkOptions.style.calligraphy'
 ];
 
 // 持久化 inkStyle（菜单索引）→ TaperKind；非法值回落 Tail（与 C# switch 默认一致）。
@@ -64,10 +64,10 @@ export function toEraserRadius(size: number): number {
   return 45 * ERASER_FACTORS[index];
 }
 
-export const ERASER_SIZES: string[] = ['小', '较小', '中（默认）', '较大', '大'];
-export const ERASER_MODES: string[] = ['图标切换', '面积擦', '线条擦'];
+export const ERASER_SIZE_KEYS: string[] = ['settings.inkOptions.eraserSize.small', 'settings.inkOptions.eraserSize.smaller', 'settings.inkOptions.eraserSize.medium', 'settings.inkOptions.eraserSize.larger', 'settings.inkOptions.eraserSize.large'];
+export const ERASER_MODE_KEYS: string[] = ['settings.inkOptions.eraserMode.icon', 'settings.inkOptions.eraserMode.area', 'settings.inkOptions.eraserMode.stroke'];
 export const AUTO_DELETE_DAYS: number[] = [1, 3, 5, 7, 15, 30, 60, 100, 365];
-export const THEME_OPTIONS: string[] = ['浅色主题', '深色主题', '跟随系统'];
+export const THEME_OPTION_KEYS: string[] = ['settings.inkOptions.theme.light', 'settings.inkOptions.theme.dark', 'settings.inkOptions.theme.system'];
 
 export const PEN_WIDTH_MINIMUM: number = 1;
 export const PEN_WIDTH_MAXIMUM: number = 30;

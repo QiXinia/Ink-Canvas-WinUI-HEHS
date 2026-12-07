@@ -1,7 +1,7 @@
 // @parity src/InkCanvas.Controls/Controls/FloatingBar.cs（浮窗材质/圆角/动效 token；AI 卡片为新增）
 // AI 助教浮窗：360vp 宽、最大 60% 高、Acrylic 材质（API26 门控）、头部状态点/模式 Tab/关闭、
 // 流式回答 + 公式卡 + 操作区 + 追问输入；浮窗内部事件不向白板冒泡（entry 按矩形拦截触摸）。
-import { AssistantMode, AssistantState, latexToPlain } from '@inkcanvas/core';
+import { AssistantMode, AssistantState, latexToPlain, t } from '@inkcanvas/core';
 import { ThemeTokens, themeTokens } from './ThemeTokens';
 import { panelBackground, panelBlurStyle } from './PanelStyle';
 import { StreamMessage } from './StreamMessage';
@@ -25,6 +25,7 @@ export struct AssistantCard {
   @Prop cardWidth: number = AI_CARD_WIDTH;
   @Prop cardMaxHeight: number = 480;
   @Prop canPaste: boolean = false;
+  @Prop canExportSlides: boolean = false;
   @Prop modeEnabled: boolean = true;
   @Prop demoMode: boolean = false;
   @State private question: string = '';
@@ -44,6 +45,7 @@ export struct AssistantCard {
   };
   onPaste: () => void = () => {
   };
+  onExportSlides: () => void = () => {};
   onCopy: () => void = () => {
   };
   onDrag: (dx: number, dy: number) => void = (dx: number, dy: number) => {
@@ -67,21 +69,21 @@ export struct AssistantCard {
 
   private statusLabel(): string {
     if (this.state === AssistantState.Capturing) {
-      return '捕获选区';
+      return t('controls.assistant.status.capturing');
     }
     if (this.state === AssistantState.Recognizing) {
-      return this.statusText.length > 0 ? this.statusText : '正在识别墨迹…';
+      return this.statusText.length > 0 ? this.statusText : t('controls.assistant.status.recognizing');
     }
     if (this.state === AssistantState.Streaming) {
-      return '正在生成解答…';
+      return t('controls.assistant.status.streaming');
     }
     if (this.state === AssistantState.Done) {
-      return '已完成';
+      return t('controls.assistant.status.done');
     }
     if (this.state === AssistantState.Error) {
-      return '出错了';
+      return t('controls.assistant.status.error');
     }
-    return '待命';
+    return t('controls.assistant.status.idle');
   }
 
   private entryTransition(): TransitionEffect {
@@ -100,7 +102,7 @@ export struct AssistantCard {
           .width(8)
           .height(8)
           .fill(this.statusColor())
-        Text('AI 助教')
+        Text(t('controls.assistant.title'))
           .fontSize(14)
           .fontWeight(FontWeight.Medium)
           .fontColor(this.tokens().textPrimary)
@@ -135,7 +137,7 @@ export struct AssistantCard {
       }
 
       if (this.demoMode) {
-        Text('演示模式：当前显示固定示例，尚未连接 AI 服务。')
+        Text(t('controls.assistant.demo'))
           .fontSize(12)
           .fontColor(this.tokens().textSecondary)
           .width('100%')
@@ -161,15 +163,15 @@ export struct AssistantCard {
 
       if (this.state === AssistantState.Error) {
         Column({ space: 8 }) {
-          Text(this.errorText.length > 0 ? this.errorText : '请求失败，可重试或换个问法。')
+          Text(this.errorText.length > 0 ? this.errorText : t('controls.assistant.errorFallback'))
             .fontSize(13)
             .fontColor('#FFE81123')
             .width('100%')
           Row({ space: 8 }) {
-            this.SmallButton('重试', true, () => {
+            this.SmallButton(t('controls.assistant.retry'), true, () => {
               this.onRetry();
             })
-            this.SmallButton('换个问法', false, () => {
+            this.SmallButton(t('controls.assistant.rephrase'), false, () => {
               this.onRephrase();
             })
           }
@@ -177,9 +179,14 @@ export struct AssistantCard {
         }
         .width('100%')
         .padding({ left: 12, right: 12, top: 6, bottom: 6 })
-        .accessibilityText(this.errorText.length > 0 ? this.errorText : '请求失败')
+        .accessibilityText(this.errorText.length > 0 ? this.errorText : t('controls.assistant.errorShort'))
       }
 
+      if (this.canExportSlides && this.state === AssistantState.Done) {
+        Row() {
+          this.SmallButton(t('controls.assistant.exportPptx'), false, () => this.onExportSlides())
+        }.padding({ left: 12, right: 12 })
+      }
       Scroll() {
         Column({ space: 8 }) {
           if (this.formula.length > 0) {
@@ -189,7 +196,7 @@ export struct AssistantCard {
                   .fontSize(11)
                   .fontColor(this.tokens().textSecondary)
                 Blank()
-                Text('复制')
+                Text(t('controls.ai.result.copy'))
                   .fontSize(11)
                   .fontColor(this.tokens().accent)
                   .onClick(() => {
@@ -232,20 +239,20 @@ export struct AssistantCard {
 
       Row({ space: 8 }) {
         if (this.state === AssistantState.Streaming) {
-          this.SmallButton('停止生成', true, () => {
+          this.SmallButton(t('controls.assistant.stop'), true, () => {
             this.onStop();
           })
         }
         if (this.state === AssistantState.Done) {
-          this.SmallButton('复制', false, () => {
+          this.SmallButton(t('controls.ai.result.copy'), false, () => {
             this.onCopy();
           })
-          this.SmallButton('贴回白板', true, () => {
+          this.SmallButton(t('controls.assistant.pasteBack'), true, () => {
             this.onPaste();
           })
         }
         Blank()
-        Text(this.canPaste ? '可贴回' : '')
+        Text(this.canPaste ? t('controls.assistant.pasteReady') : '')
           .fontSize(10)
           .fontColor(this.tokens().textSecondary)
       }
@@ -253,7 +260,7 @@ export struct AssistantCard {
       .padding({ left: 12, right: 12, top: 4, bottom: 4 })
 
       Row({ space: 6 }) {
-        TextInput({ placeholder: '基于选区继续追问…', text: this.question })
+        TextInput({ placeholder: t('controls.assistant.followUpPlaceholder'), text: this.question })
           .fontSize(12)
           .fontColor(this.tokens().textPrimary)
           .placeholderColor(this.tokens().textSecondary)
@@ -268,7 +275,7 @@ export struct AssistantCard {
           .onSubmit(() => {
             this.submitQuestion();
           })
-        Text('发送')
+        Text(t('controls.assistant.send'))
           .fontSize(12)
           .fontColor(this.dark ? Color.White : Color.White)
           .padding({ left: 10, right: 10, top: 6, bottom: 6 })
@@ -281,7 +288,7 @@ export struct AssistantCard {
       .width('100%')
       .padding({ left: 12, right: 12, top: 4, bottom: 10 })
 
-      Text('Esc 关闭 · 点击外部不会关闭，避免误触丢内容')
+      Text(t('controls.assistant.escHint'))
         .fontSize(9)
         .fontColor(this.tokens().textSecondary)
         .width('100%')
@@ -297,7 +304,7 @@ export struct AssistantCard {
     .shadow({ radius: 32, color: '#2E000000', offsetY: 8 })
     .transition(this.entryTransition())
     .accessibilityGroup(true)
-    .accessibilityText('AI 助教，' + this.statusLabel());
+    .accessibilityText(t('controls.assistant.a11yFormat', this.statusLabel()));
   }
 
   private submitQuestion(): void {
@@ -312,10 +319,10 @@ export struct AssistantCard {
   @Builder
   ModeTabs() {
     Row({ space: 2 }) {
-      this.ModeTab('公式', AssistantMode.Formula)
-      this.ModeTab('求解', AssistantMode.Solve)
-      this.ModeTab('图形', AssistantMode.Shape)
-      this.ModeTab('问答', AssistantMode.Chat)
+      this.ModeTab(t('controls.assistant.mode.formula'), AssistantMode.Formula)
+      this.ModeTab(t('controls.assistant.mode.solve'), AssistantMode.Solve)
+      this.ModeTab(t('controls.assistant.mode.shape'), AssistantMode.Shape)
+      this.ModeTab(t('controls.assistant.mode.chat'), AssistantMode.Chat)
     }
     .padding(2)
     .borderRadius(6)

@@ -43,6 +43,8 @@ export interface CanvasSettings {
   InkWash: InkWashOptions;
   UseHardwarePressure: boolean;
   UsePenTilt: boolean;
+  SpeedEraser?: boolean;
+  RepairLiftHook?: boolean;
   // 笔/荧光笔颜色与图形种类（可空；null 省略写出，C# JsonIgnore WhenWritingNull）。
   penColor?: number | null;
   highlighterColor?: number | null;
@@ -65,6 +67,8 @@ export interface GestureSettings {
   // 基线演进（PascalCase 键）：笔优先/手掌擦除（PalmRejector 顶层参数）。
   PenHasPriority: boolean;
   PalmErases: boolean;
+  PalmTouchMode?: number | null;
+  ReconnectTouch?: boolean;
   isEnableMultiTouchMode: boolean;
   isEnableTwoFingerZoom: boolean;
   isEnableTwoFingerTranslate: boolean;
@@ -258,7 +262,7 @@ export function createDefaultSettings(): AppSettings {
       enableViewboxBlackBoardScaleTransform: 100.0,
       floatingBarBottomMargin: 100.0,
       isTransparentButtonBackground: true,
-      isIconRegularStyle: false,
+      isIconRegularStyle: true,
       isShowExitButton: true,
       isShowEraserButton: true,
       isShowHideControlButton: false,

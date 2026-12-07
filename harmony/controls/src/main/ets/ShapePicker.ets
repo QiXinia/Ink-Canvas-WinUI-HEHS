@@ -1,6 +1,6 @@
 // @parity src/InkCanvas.Controls/Controls/ShapePreview.cs
 // 24 图形菜单：预览由 core ShapeGenerator 生成轮廓（图形语义与绘制一致）。
-import { generate, buildUnionContours, InkPoint } from '@inkcanvas/core';
+import { generate, buildUnionContours, InkPoint, t } from '@inkcanvas/core';
 import type { StrokeSummary, StrokeAttributesInput } from '@inkcanvas/core';
 import { SHAPE_MENU_ROWS, ShapeMenuEntry } from './ShapePickerCatalog';
 import { ThemeTokens, themeTokens } from './ThemeTokens';
@@ -109,7 +109,7 @@ export struct ShapePicker {
           ForEach(row, (entry: ShapeMenuEntry) => {
             ShapePreviewCell({
               kind: entry.Kind,
-              label: entry.Label,
+              label: t(entry.LabelKey),
               rotation: entry.Rotation,
               selected: this.selectedKind === entry.Kind,
               dark: this.dark,

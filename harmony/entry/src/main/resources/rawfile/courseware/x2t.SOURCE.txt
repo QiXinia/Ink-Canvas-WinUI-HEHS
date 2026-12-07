@@ -1,0 +1,5 @@
+CryptPad x2t WebAssembly v9.3.2+4 (unmodified upstream binaries)
+The bundled x2t.wasm.gz is a gzip-compressed copy of the upstream x2t.wasm.
+License terms and original developer credits are in x2t.LICENSE and x2t.ATTRIBUTION.
+Release assets: https://github.com/cryptpad/onlyoffice-x2t-wasm/releases/tag/v9.3.2%2B4
+Corresponding source, including build scripts: https://github.com/cryptpad/onlyoffice-x2t-wasm/tree/v9.3.2%2B4

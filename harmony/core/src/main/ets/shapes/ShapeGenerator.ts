@@ -48,7 +48,10 @@ export enum ShapeKind {
   RightTriangle = 34,
   Diamond = 35,
   Parallelogram = 36,
-  Trapezoid = 37
+  Trapezoid = 37,
+  RoundedRectangle = 50,
+  SuperRoundedRectangle = 51,
+  RoundedRectangleRing = 52
 }
 
 export interface PointLike {
@@ -429,6 +432,33 @@ export function dashedEllipseArcs(
 
 // ---- total entry --------------------------------------------------------
 
+function roundedOutline(left: number, top: number, right: number, bottom: number, radius: number,
+  superellipse: boolean): PointLike[] {
+  if (radius < 0.001) {
+    return [{ X: left, Y: top }, { X: right, Y: top }, { X: right, Y: bottom },
+      { X: left, Y: bottom }, { X: left, Y: top }];
+  }
+  const centers: PointLike[] = [{ X: right - radius, Y: bottom - radius }, { X: left + radius, Y: bottom - radius },
+    { X: left + radius, Y: top + radius }, { X: right - radius, Y: top + radius }];
+  const directions: PointLike[] = [{ X: 1, Y: 0 }, { X: 0, Y: 1 }, { X: -1, Y: 0 }, { X: 0, Y: -1 }];
+  const outline: PointLike[] = [];
+  for (let corner = 0; corner < 4; corner++) {
+    const center = centers[corner];
+    const from = directions[corner];
+    const to = directions[(corner + 1) % 4];
+    for (let step = 0; step <= 16; step++) {
+      const phase = step * Math.PI / 32;
+      let u = step === 16 ? 0 : Math.cos(phase);
+      let v = Math.sin(phase);
+      if (superellipse) { u = Math.sqrt(u); v = Math.sqrt(v); }
+      outline.push({ X: center.X + radius * (u * from.X + v * to.X),
+        Y: center.Y + radius * (u * from.Y + v * to.Y) });
+    }
+  }
+  outline.push(outline[0]);
+  return outline;
+}
+
 export function generate(
   kind: number,
   startX: number,
@@ -448,6 +478,25 @@ export function generate(
   const ry = Math.abs(h) * 0.5;
 
   switch (kind) {
+    case ShapeKind.RoundedRectangle:
+    case ShapeKind.SuperRoundedRectangle:
+    case ShapeKind.RoundedRectangleRing: {
+      const half = Math.min(rx, ry);
+      if (half < 0.005) break;
+      const superellipse = kind === ShapeKind.SuperRoundedRectangle;
+      const radius = half * (superellipse ? 0.75 : 0.48);
+      const left = center.X - rx;
+      const right = center.X + rx;
+      const top = center.Y - ry;
+      const bottom = center.Y + ry;
+      result.push(strokeInk(a, roundedOutline(left, top, right, bottom, radius, superellipse)));
+      if (kind === ShapeKind.RoundedRectangleRing) {
+        const inset = half * 0.24;
+        result.push(strokeInk(a, roundedOutline(left + inset, top + inset, right - inset, bottom - inset,
+          radius - inset, false).reverse()));
+      }
+      break;
+    }
     case ShapeKind.Line:
       result.push(strokeInk(a, [start, end]));
       break;

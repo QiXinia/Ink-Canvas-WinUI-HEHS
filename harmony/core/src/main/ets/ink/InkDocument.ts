@@ -13,6 +13,22 @@ import {
 export class InkDocument {
   private strokes: InkStroke[] = [];
   private version: number = 0;
+  private layerCount: number = 1;
+
+  get InkLayerCount(): number {
+    return this.layerCount;
+  }
+
+  restoreInkLayers(count: number): void {
+    this.layerCount = Math.min(64, Math.max(1, Math.trunc(count)));
+    for (const stroke of this.strokes) {
+      this.includeLayer(stroke);
+    }
+  }
+
+  private includeLayer(stroke: InkStroke): void {
+    this.layerCount = Math.max(this.layerCount, stroke.InkLayerIndex + 1);
+  }
 
   get Strokes(): InkStroke[] {
     return this.strokes;
@@ -35,6 +51,7 @@ export class InkDocument {
       return;
     }
     this.strokes.push(stroke);
+    this.includeLayer(stroke);
     this.bump();
   }
 
@@ -43,6 +60,7 @@ export class InkDocument {
     for (let i = 0; i < strokes.length; i++) {
       if (strokes[i] !== null) {
         this.strokes.push(strokes[i]);
+        this.includeLayer(strokes[i]);
         any = true;
       }
     }
@@ -79,6 +97,7 @@ export class InkDocument {
   insert(index: number, stroke: InkStroke): void {
     const at = Math.min(Math.max(index, 0), this.strokes.length);
     this.strokes.splice(at, 0, stroke);
+    this.includeLayer(stroke);
     this.bump();
   }
 
@@ -101,6 +120,7 @@ export class InkDocument {
     this.strokes.splice(index, 1);
     for (let i = 0; i < replacement.length; i++) {
       this.strokes.splice(index + i, 0, replacement[i]);
+      this.includeLayer(replacement[i]);
     }
     this.bump();
     return true;
@@ -122,11 +142,11 @@ export class InkDocument {
     return result;
   }
 
-  hitTestPoint(x: number, y: number, radius: number): InkStroke[] {
+  hitTestPoint(x: number, y: number, radius: number, layer: number = -1): InkStroke[] {
     const hits: InkStroke[] = [];
     for (let i = 0; i < this.strokes.length; i++) {
       const stroke = this.strokes[i];
-      if (!stroke.bounds().inflate(radius).contains(x, y)) {
+      if ((layer >= 0 && stroke.InkLayerIndex !== layer) || !stroke.bounds().inflate(radius).contains(x, y)) {
         continue;
       }
       if (stroke.distanceTo(x, y) <= radius + stroke.Attributes.BaseWidth * 0.5) {
@@ -136,11 +156,14 @@ export class InkDocument {
     return hits;
   }
 
-  hitTestRect(left: number, top: number, right: number, bottom: number, worldToView: Matrix3x2): InkStroke[] {
+  hitTestRect(left: number, top: number, right: number, bottom: number, worldToView: Matrix3x2, layer: number = -1): InkStroke[] {
     const rect = new Rect(left, top, right, bottom);
     const hits: InkStroke[] = [];
     for (let i = 0; i < this.strokes.length; i++) {
       const stroke = this.strokes[i];
+      if (layer >= 0 && stroke.InkLayerIndex !== layer) {
+        continue;
+      }
       const b = stroke.bounds();
       const corners: Point2[] = [
         transformPointByMatrix(worldToView, b.Left, b.Top),
@@ -202,8 +225,8 @@ export class InkDocument {
       && clip(dy, rect.Bottom - ay);
   }
 
-  eraseAt(x: number, y: number, radius: number): InkStroke[] {
-    const hits = this.hitTestPoint(x, y, radius);
+  eraseAt(x: number, y: number, radius: number, layer: number = -1): InkStroke[] {
+    const hits = this.hitTestPoint(x, y, radius, layer);
     if (hits.length > 0) {
       this.removeAll(hits);
     }
@@ -216,6 +239,7 @@ export class InkDocument {
 
   clone(): InkDocument {
     const copy = new InkDocument();
+    copy.restoreInkLayers(this.layerCount);
     for (let i = 0; i < this.strokes.length; i++) {
       copy.add(this.strokes[i].clone());
     }

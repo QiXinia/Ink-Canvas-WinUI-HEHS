@@ -4,42 +4,43 @@ import { toTaperKind } from '@inkcanvas/core';
 
 export interface Swatch {
   Name: string;
+  LabelKey: string;
   R: number;
   G: number;
   B: number;
 }
 
 export const PEN_COLORS_DARK: Swatch[] = [
-  { Name: '黑色', R: 0, G: 0, B: 0 },
-  { Name: '白色', R: 255, G: 255, B: 255 },
-  { Name: '红色', R: 220, G: 38, B: 38 },
-  { Name: '粉色', R: 147, G: 51, B: 234 },
-  { Name: '橙色', R: 234, G: 88, B: 12 },
-  { Name: '黄色', R: 234, G: 179, B: 8 },
-  { Name: '绿色', R: 22, G: 163, B: 74 },
-  { Name: '青色', R: 13, G: 148, B: 136 },
-  { Name: '蓝色', R: 37, G: 99, B: 235 }
+  { Name: 'black', LabelKey: 'settings.inkOptions.color.black', R: 0, G: 0, B: 0 },
+  { Name: 'white', LabelKey: 'settings.inkOptions.color.white', R: 255, G: 255, B: 255 },
+  { Name: 'red', LabelKey: 'settings.inkOptions.color.red', R: 220, G: 38, B: 38 },
+  { Name: 'pink', LabelKey: 'settings.inkOptions.color.pink', R: 147, G: 51, B: 234 },
+  { Name: 'orange', LabelKey: 'settings.inkOptions.color.orange', R: 234, G: 88, B: 12 },
+  { Name: 'yellow', LabelKey: 'settings.inkOptions.color.yellow', R: 234, G: 179, B: 8 },
+  { Name: 'green', LabelKey: 'settings.inkOptions.color.green', R: 22, G: 163, B: 74 },
+  { Name: 'cyan', LabelKey: 'settings.inkOptions.color.cyan', R: 13, G: 148, B: 136 },
+  { Name: 'blue', LabelKey: 'settings.inkOptions.color.blue', R: 37, G: 99, B: 235 }
 ];
 
 export const PEN_COLORS_LIGHT: Swatch[] = [
-  { Name: '黑色', R: 0, G: 0, B: 0 },
-  { Name: '白色', R: 255, G: 255, B: 255 },
-  { Name: '红色', R: 239, G: 68, B: 68 },
-  { Name: '粉色', R: 236, G: 72, B: 153 },
-  { Name: '橙色', R: 249, G: 115, B: 22 },
-  { Name: '黄色', R: 250, G: 204, B: 21 },
-  { Name: '绿色', R: 34, G: 197, B: 94 },
-  { Name: '青色', R: 20, G: 184, B: 166 },
-  { Name: '蓝色', R: 59, G: 130, B: 246 }
+  { Name: 'black', LabelKey: 'settings.inkOptions.color.black', R: 0, G: 0, B: 0 },
+  { Name: 'white', LabelKey: 'settings.inkOptions.color.white', R: 255, G: 255, B: 255 },
+  { Name: 'red', LabelKey: 'settings.inkOptions.color.red', R: 239, G: 68, B: 68 },
+  { Name: 'pink', LabelKey: 'settings.inkOptions.color.pink', R: 236, G: 72, B: 153 },
+  { Name: 'orange', LabelKey: 'settings.inkOptions.color.orange', R: 249, G: 115, B: 22 },
+  { Name: 'yellow', LabelKey: 'settings.inkOptions.color.yellow', R: 250, G: 204, B: 21 },
+  { Name: 'green', LabelKey: 'settings.inkOptions.color.green', R: 34, G: 197, B: 94 },
+  { Name: 'cyan', LabelKey: 'settings.inkOptions.color.cyan', R: 20, G: 184, B: 166 },
+  { Name: 'blue', LabelKey: 'settings.inkOptions.color.blue', R: 59, G: 130, B: 246 }
 ];
 
 export const HIGHLIGHTER_COLORS: Swatch[] = [
-  { Name: '荧光笔红色', R: 220, G: 38, B: 38 },
-  { Name: '荧光笔橙色', R: 234, G: 88, B: 12 },
-  { Name: '荧光笔黄色', R: 234, G: 179, B: 8 },
-  { Name: '荧光笔青色', R: 13, G: 148, B: 136 },
-  { Name: '荧光笔蓝色', R: 37, G: 99, B: 235 },
-  { Name: '荧光笔紫色', R: 147, G: 51, B: 234 }
+  { Name: 'highlighterRed', LabelKey: 'settings.inkOptions.highlighterColor.red', R: 220, G: 38, B: 38 },
+  { Name: 'highlighterOrange', LabelKey: 'settings.inkOptions.highlighterColor.orange', R: 234, G: 88, B: 12 },
+  { Name: 'highlighterYellow', LabelKey: 'settings.inkOptions.highlighterColor.yellow', R: 234, G: 179, B: 8 },
+  { Name: 'highlighterCyan', LabelKey: 'settings.inkOptions.highlighterColor.cyan', R: 13, G: 148, B: 136 },
+  { Name: 'highlighterBlue', LabelKey: 'settings.inkOptions.highlighterColor.blue', R: 37, G: 99, B: 235 },
+  { Name: 'highlighterPurple', LabelKey: 'settings.inkOptions.highlighterColor.purple', R: 147, G: 51, B: 234 }
 ];
 
 export const PEN_WIDTH_MIN: number = 1;
@@ -50,9 +51,9 @@ export const HIGHLIGHTER_ALPHA_MAX: number = 240;
 export const HIGHLIGHTER_ALPHA_STEP: number = 20;
 export const HIGHLIGHTER_ALPHA_DEFAULT: number = 140;
 // 基线演进：7 种笔迹风格（含 4 种模拟压感笔锋）；映射统一走 core OriginalMenuCatalog。
-export const TAPER_LABELS: string[] = [
-  '点集笔锋', '速率笔锋', '关闭笔锋',
-  '平滑硬笔', '柔和压感', '自然笔锋', '书法笔锋'
+export const TAPER_LABEL_KEYS: string[] = [
+  'settings.inkOptions.style.tail', 'settings.inkOptions.style.velocity', 'settings.inkOptions.style.none',
+  'settings.inkOptions.style.smooth', 'settings.inkOptions.style.soft', 'settings.inkOptions.style.natural', 'settings.inkOptions.style.calligraphy'
 ];
 // 荧光笔独立宽度菜单上限（存储 60；null = 跟随笔宽）。
 export const HIGHLIGHTER_WIDTH_MAX: number = 120;

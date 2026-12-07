@@ -17,8 +17,11 @@ export enum InkTool {
   Eraser = 2,
   Select = 3,
   Shape = 4,
-  Pan = 5
+  Pan = 5,
+  Laser = 6
 }
+
+export enum PalmTouchMode { ParallelErase, ExclusiveErase, Reject, Off }
 
 /** 与 C# InkEraserMode 同值。Lasso 为保留枚举值，Phase B2/B3 未移植（见 porting notes）。 */
 export enum InkEraserMode {

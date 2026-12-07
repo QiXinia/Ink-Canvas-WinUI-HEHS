@@ -57,5 +57,14 @@
   "floatingBar.more.openFile": "Open file",
   "floatingBar.more.settings": "Settings",
   "floatingBar.more.exit": "Exit",
-  "floatingBar.documentOptions.nameFormat": "{0} options"
+  "floatingBar.documentOptions.nameFormat": "{0} options",
+  "floatingBar.image.label": "Image",
+  "floatingBar.video.label": "Video",
+  "floatingBar.image.unavailableTooltip": "Insert image: not available yet",
+  "floatingBar.video.unavailableTooltip": "Insert video: not available yet",
+  "floatingBar.eraserCircle.label": "Circle eraser",
+  "floatingBar.eraserCircle.tooltip": "Circle eraser (area erase)",
+  "floatingBar.eraserStroke.label": "Stroke eraser",
+  "floatingBar.eraserStroke.tooltip": "Stroke eraser",
+  "floatingBar.fingerMode.label": "Finger"
 }

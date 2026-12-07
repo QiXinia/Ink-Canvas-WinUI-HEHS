@@ -1,8 +1,7 @@
 // Pen Kit 报点预测封装（@kit.Penkit PointPredictor，起始 5.0.0(12)，
 // SystemCapability.Stylus.Handwrite，无需权限）。
-// 职责单一：给定原始 TouchEvent 返回一个预测点（组件坐标 vp，与 TouchObject.x/y 同空间）。
-// 不持有文档状态、不渲染、不写缓存、不做坐标变换；不支持时全部方法空操作返回 null，
-// 调用方可按 null 零开销降级，手指/鼠标路径与不支持该能力的设备行为完全不变。
+// 读取 Pen Kit 的组件坐标预测，校验长度后转换为世界坐标。
+// 系统未返回可用预测时，由近期真实采样估算短尾。
 //
 // 关键实现约束：@kit.Penkit 由 com.huawei.hmos.hwstylusfeature/Penkit 共享 HSP 提供，
 // 未携带该 HSP 的设备（如标准模拟器）在模块实例化阶段静态 import 会直接 LoadJSPandaFile
@@ -13,6 +12,7 @@
 // 不可改标 ESObject——ESObject 上的方法调用返回 any 会触发 arkts-no-any-unknown。
 import type { PointPredictor } from '@kit.Penkit';
 import type { BusinessError } from '@kit.BasicServicesKit';
+import { InkStroke, predictInkTail, TaperKind } from '@inkcanvas/core';
 import { hasSysCap, SYSCAP_STYLUS_HANDWRITE } from '../compat/Capabilities';
 
 export interface PredictedPoint {
@@ -27,6 +27,20 @@ export class StrokePredictor {
 
   constructor() {
     this.ensureLoaded();
+  }
+
+  tail(event: TouchEvent, stroke: InkStroke, scale: number,
+    toWorld: (x: number, y: number) => PredictedPoint): PredictedPoint | null {
+    if (stroke.Count === 0 || stroke.Attributes.IsHighlighter ||
+      stroke.Attributes.effectiveTaper() === TaperKind.InkWash) return null;
+    const predicted = this.predict(event);
+    if (predicted !== null && Number.isFinite(scale) && scale > 0) {
+      const end = toWorld(predicted.X, predicted.Y);
+      const last = stroke.Points[stroke.Count - 1];
+      const distance = Math.hypot(end.X - last.X, end.Y - last.Y) * scale;
+      if (distance > 0.25 && distance <= 14) return end;
+    }
+    return predictInkTail(stroke, scale);
   }
 
   // 异步预热 Pen Kit：能力缺失或 HSP 加载失败时永久标记不可用，之后不再重试。

@@ -23,10 +23,14 @@ export enum BoardBackground {
   Black = 0,
   White = 1,
   Grid = 2,
-  Lined = 3
+  Lined = 3,
+  Green = 4,
+  Cream = 5,
+  Coordinate = 6
 }
 
 export interface BoardAsset {
+  Metadata?: string;
   Id: string;
   Name: string;
   Data: string;
@@ -44,6 +48,14 @@ export interface BoardAsset {
 }
 
 export class BoardPage {
+  Paper: string | undefined = undefined;
+  GridSpacing: number | undefined = undefined;
+  Name: string | undefined = undefined;
+  ViewTransform: number[] | undefined = undefined;
+  Viewport: number[] | undefined = undefined;
+  TextObjects: Object[] | undefined = undefined;
+  FormulaObjects: Object[] | undefined = undefined;
+  ActiveInkLayer: number = 0;
   Document: InkDocument = new InkDocument();
   Images: BoardAsset[] = [];
   Media: BoardAsset[] = [];
@@ -54,6 +66,7 @@ export class BoardPage {
 function assetSummary(asset: BoardAsset): BoardAssetSummary {
   return {
     Id: asset.Id,
+    Metadata: asset.Metadata,
     Name: asset.Name,
     Data: asset.Data,
     ContentType: asset.ContentType,
@@ -73,6 +86,7 @@ function assetSummary(asset: BoardAsset): BoardAssetSummary {
 function assetFromSummary(summary: BoardAssetSummary): BoardAsset {
   return {
     Id: summary.Id,
+    Metadata: summary.Metadata,
     Name: summary.Name,
     Data: summary.Data,
     ContentType: summary.ContentType,
@@ -93,9 +107,13 @@ function strokeSummary(stroke: InkStroke): BoardStrokeSummary {
   const points: number[][] = [];
   for (let i = 0; i < stroke.Count; i++) {
     const p = stroke.Points[i];
-    points.push([p.X, p.Y, p.Pressure, p.Width, p.TimeMs]);
+    points.push(p.toArray());
   }
   return {
+    Id: stroke.FileId ?? undefined,
+    InkLayerIndex: stroke.InkLayerIndex || undefined,
+    InkWash: stroke.InkWash ?? undefined,
+    InkWashSeed: stroke.InkWashSeed || undefined,
     Color: stroke.Attributes.Color.packedArgb(),
     Width: stroke.Attributes.BaseWidth,
     Highlighter: stroke.Attributes.IsHighlighter,
@@ -125,6 +143,10 @@ function strokeFromSummary(summary: BoardStrokeSummary): InkStroke {
   attributes.Nib = summary.Nib === 1 ? PenNib.Ellipse45 : PenNib.Round;
   attributes.NibRotation = summary.NibRotation;
   const stroke = new InkStroke(attributes);
+  stroke.FileId = summary.Id ?? null;
+  stroke.InkLayerIndex = summary.InkLayerIndex ?? 0;
+  stroke.InkWash = summary.InkWash ?? null;
+  stroke.InkWashSeed = summary.InkWashSeed ?? 0;
   stroke.IsRecognizedShape = summary.Shape;
   stroke.LayerOrder = summary.LayerOrder;
   stroke.ShapeSource = summary.ShapeSource === null ? null : {
@@ -136,7 +158,7 @@ function strokeFromSummary(summary: BoardStrokeSummary): InkStroke {
   for (let i = 0; i < summary.Points.length; i++) {
     const row = summary.Points[i];
     if (row.length >= 4) {
-      points.push(new InkPoint(row[0], row[1], row[2], row[3], row.length > 4 ? row[4] : 0));
+      points.push(InkPoint.fromArray(row));
     }
   }
   stroke.restorePoints(points);
@@ -245,7 +267,9 @@ export class BoardDocument {
     }
     const clones: InkStroke[] = [];
     for (let i = 0; i < strokes.length; i++) {
-      clones.push(strokes[i].clone());
+      const clone = strokes[i].clone();
+      clone.FileId = null;
+      clones.push(clone);
     }
     const source = this.Current;
     const images: BoardAsset[] = [];
@@ -293,18 +317,7 @@ export class BoardDocument {
   }
 
   private cloneAsset(asset: BoardAsset, newId: string): BoardAsset {
-    return {
-      Id: newId,
-      Name: asset.Name,
-      Data: asset.Data,
-      ContentType: asset.ContentType,
-      Left: asset.Left,
-      Top: asset.Top,
-      Width: asset.Width,
-      Height: asset.Height,
-      LayerOrder: asset.LayerOrder,
-      Transform: asset.Transform === null ? null : asset.Transform.slice()
-    };
+    return cloneBoardAsset(asset, newId);
   }
 
   toPack(indices: number[]): BoardPackSummary {
@@ -323,7 +336,13 @@ export class BoardDocument {
       for (let a = 0; a < page.Media.length; a++) {
         media.push(assetSummary(page.Media[a]));
       }
-      pages.push({ Strokes: strokes, Images: images, Media: media });
+      pages.push({
+        Strokes: strokes, Images: images, Media: media,
+        InkLayerCount: page.Document.InkLayerCount > 1 ? page.Document.InkLayerCount : undefined,
+        Background: page.Paper, GridSpacing: page.GridSpacing, Name: page.Name,
+        Viewport: page.Viewport, ViewTransform: page.ViewTransform,
+        TextObjects: page.TextObjects, FormulaObjects: page.FormulaObjects
+      });
     }
     return {
       Format: 'inkcanvas-board',
@@ -345,7 +364,8 @@ export class BoardDocument {
   // C# SavePage：无图片时只保存 .icink（视频会丢失——基线缺陷复刻）。
   savePageJson(index: number): string {
     const page = this.Pages[index];
-    if (page.Images.length === 0) {
+    if (page.Images.length === 0 && page.Media.length === 0 && page.Document.InkLayerCount === 1 &&
+      page.TextObjects === undefined && page.FormulaObjects === undefined) {
       return stringifyIcink(page.Document.Strokes);
     }
     return stringifyBoardPack(this.toPack([index]));
@@ -373,6 +393,8 @@ export class BoardDocument {
       page.Document.addRange(strokes);
       this.Pages = [page];
       this.CurrentIndex = 0;
+      this.Background = BoardBackground.Black;
+      this.GridSpacing = 40;
       return;
     }
     const pages: BoardPage[] = [];
@@ -384,6 +406,14 @@ export class BoardDocument {
         strokes.push(strokeFromSummary(source.Strokes[s]));
       }
       page.Document.addRange(strokes);
+      page.Document.restoreInkLayers(source.InkLayerCount ?? 1);
+      page.Paper = source.Background;
+      page.GridSpacing = source.GridSpacing;
+      page.Name = source.Name;
+      page.ViewTransform = source.ViewTransform;
+      page.Viewport = source.Viewport;
+      page.TextObjects = source.TextObjects;
+      page.FormulaObjects = source.FormulaObjects;
       for (let a = 0; a < source.Images.length; a++) {
         page.Images.push(assetFromSummary(source.Images[a]));
       }
@@ -397,12 +427,19 @@ export class BoardDocument {
     }
     this.Pages = pages;
     this.CurrentIndex = 0;
+    this.Background = BoardBackground.Black;
     if (pack.Background === 'White') {
       this.Background = BoardBackground.White;
     } else if (pack.Background === 'Grid') {
       this.Background = BoardBackground.Grid;
     } else if (pack.Background === 'Lined') {
       this.Background = BoardBackground.Lined;
+    } else if (pack.Background === 'Green') {
+      this.Background = BoardBackground.Green;
+    } else if (pack.Background === 'Cream') {
+      this.Background = BoardBackground.Cream;
+    } else if (pack.Background === 'Coordinate') {
+      this.Background = BoardBackground.Coordinate;
     }
     if (pack.GridSpacing > 0) {
       this.GridSpacing = Math.min(Math.max(pack.GridSpacing, 12), 160);
@@ -413,6 +450,7 @@ export class BoardDocument {
 export function cloneBoardAsset(asset: BoardAsset, newId: string): BoardAsset {
   return {
     Id: newId,
+    Metadata: asset.Metadata,
     Name: asset.Name,
     Data: asset.Data,
     ContentType: asset.ContentType,
@@ -439,7 +477,10 @@ export interface BoardDocumentSummary {
   CurrentMedia: number;
 }
 
-function backgroundName(value: BoardBackground): string {
+export function backgroundName(value: BoardBackground): string {
+  if (value === BoardBackground.Green) return 'Green';
+  if (value === BoardBackground.Cream) return 'Cream';
+  if (value === BoardBackground.Coordinate) return 'Coordinate';
   if (value === BoardBackground.White) {
     return 'White';
   }
@@ -450,6 +491,19 @@ function backgroundName(value: BoardBackground): string {
     return 'Lined';
   }
   return 'Black';
+}
+
+export function boardPaper(value: string | undefined, fallback: BoardBackground): BoardBackground {
+  switch (value) {
+    case 'Black': return BoardBackground.Black;
+    case 'White': return BoardBackground.White;
+    case 'Grid': return BoardBackground.Grid;
+    case 'Lined': return BoardBackground.Lined;
+    case 'Green': return BoardBackground.Green;
+    case 'Cream': return BoardBackground.Cream;
+    case 'Coordinate': return BoardBackground.Coordinate;
+    default: return fallback;
+  }
 }
 
 export function boardRoundtrip(text: string): BoardDocumentSummary {

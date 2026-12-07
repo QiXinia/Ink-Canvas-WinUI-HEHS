@@ -24,7 +24,8 @@ export enum AssistantEventType {
   Step = 2,
   ShapeAnnotation = 3,
   Done = 4,
-  Error = 5
+  Error = 5,
+  ToolCall = 6
 }
 
 export enum AssistantRole {
@@ -63,6 +64,34 @@ export interface AssistantRequest {
   Viewport: AssistantViewport;
   Mode: number;
   SessionId: string;
+  Messages?: AssistantMessage[];
+  Attachments?: AssistantAttachment[];
+  Tools?: AssistantToolDefinition[];
+  ToolResults?: AssistantToolResult[];
+}
+
+export interface AssistantAttachment {
+  Name: string;
+  Text: string;
+}
+
+export interface AssistantToolDefinition {
+  name: string;
+  description?: string;
+  inputSchema?: Object;
+}
+
+export interface AssistantToolCall {
+  id: string;
+  name: string;
+  arguments: Object;
+}
+
+export interface AssistantToolResult {
+  id: string;
+  name: string;
+  result: string;
+  error: boolean;
 }
 
 export interface AssistantEvent {
@@ -72,6 +101,7 @@ export interface AssistantEvent {
   Index: number;
   Title: string;
   Points: number[][];
+  ToolCall?: AssistantToolCall;
 }
 
 export interface AssistantStep {

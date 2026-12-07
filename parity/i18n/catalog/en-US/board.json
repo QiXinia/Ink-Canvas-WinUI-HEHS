@@ -143,5 +143,15 @@
   "board.sideBoard.insertImage": "Insert image",
   "board.sideBoard.clearCurrentPage": "Clear current page",
   "board.sideBoard.empty": "Nothing on the current board-in-board page can be pasted back.",
-  "board.sideBoard.pasteFailed": "Could not paste to the main board: {0}"
+  "board.sideBoard.pasteFailed": "Could not paste to the main board: {0}",
+  "board.dock.pen": "Pen",
+  "board.dock.selectObject": "Select board object",
+  "board.dock.clearPageInk": "Clear ink on current page",
+  "board.dock.cycleBackground": "Switch canvas background",
+  "board.dock.bgWhite": "White",
+  "board.dock.bgBlack": "Black",
+  "board.dock.bgGrid": "Grid",
+  "board.dock.bgLined": "Lines",
+  "board.dock.tools": "Board tools",
+  "board.dock.exitBoard": "Exit board"
 }

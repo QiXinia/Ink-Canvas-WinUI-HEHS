@@ -56,7 +56,8 @@ export class DrawingObject {
 /** 稳定排序：SortOrder 升序（ES2019+ sort 稳定——同序保持原相对顺序，墨迹保文档序）。 */
 export function sortDrawingObjects(objects: DrawingObject[]): DrawingObject[] {
   const result = objects.slice();
-  result.sort((a: DrawingObject, b: DrawingObject): number => a.SortOrder - b.SortOrder);
+  result.sort((a: DrawingObject, b: DrawingObject): number =>
+    (a.Stroke?.InkLayerIndex ?? 0) - (b.Stroke?.InkLayerIndex ?? 0) || a.SortOrder - b.SortOrder);
   return result;
 }
 

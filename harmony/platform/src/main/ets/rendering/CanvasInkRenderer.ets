@@ -1,16 +1,6 @@
 // @parity src/InkCanvas.Ink/Rendering/InkSceneRenderer.cs（ArkUI Canvas 实现）
-// 双层渲染 + OffscreenCanvas 离屏缓存：
-// - committed（已提交笔画）绘制在视口尺寸的 OffscreenCanvas 上持久缓存，视图矩阵在离屏内应用，
-//   产出的 ImageBitmap 是屏幕空间位图；内容不变的帧（高频书写中）零路径填充、零位图分配，
-//   仅在缓存发布帧把位图 drawImage 到下层可见 Canvas。
-// - active（活动笔画/选区）留在上层可见 Canvas，按前后帧世界脏盒求并集后局部 clear/clip 重绘；
-//   选区显示、视图变化等复杂场景保守回退全屏重绘。
-// 说明：transferToImageBitmap 后离屏后备位图是否清空在文档中未明确，增量追加前统一先把旧位图
-// drawImage 回离屏画布做语义兜底（复制语义下为同像素覆盖，移交语义下等价于恢复），两种实现均正确。
-// 注意：真实 fillRule/性能需在模拟器与真机核对（见 porting notes）。
-import { DrawCommand, Invalidation, InkRenderer, InkScene } from '@inkcanvas/ink';
-
-type Any2DContext = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
+// 已提交墨迹保留在底层 Canvas，活动层只重画变化笔段及其相交内容。
+import { DrawCommand, Invalidation, InkRenderer, InkScene, LaserPoint, LiveInkFrame } from '@inkcanvas/ink';
 
 const MATRIX_EPSILON: number = 1e-6;
 const WORLD_BOX_PADDING_VP: number = 1;
@@ -23,28 +13,19 @@ export class CanvasInkRenderer implements InkRenderer {
   private widthVp: number = 0;
   private heightVp: number = 0;
 
-  // 离屏缓存状态
-  private offscreen: OffscreenCanvas | null = null;
-  private offCtx: OffscreenCanvasRenderingContext2D | null = null;
-  private cacheBitmap: ImageBitmap | null = null;
-  private cacheDirty: boolean = true;
   private cachedView: number[] | null = null;
+  private cachedClip: number[] | null = null;
   private cachedCommands: DrawCommand[] = [];
-
-  // 活动层脏矩形状态（世界坐标）
-  private prevActiveBox: number[] | null = null;
-  private prevSelectionVisible: boolean = false;
-  // F3 形状预览（世界坐标）脏盒缓存；橡皮筋为视图 DIP，跟踪上一帧屏幕盒用于局部清除。
-  private prevPreviewBox: number[] | null = null;
-  private prevMarqueeBox: number[] | null = null;
+  private previousLive: LiveInkFrame | null = null;
+  private previousOverlay: number[] | null = null;
+  private previousSelection: boolean = false;
+  private previousMarquee: number[] | null = null;
 
   // Pen Kit 报点预测临时段：世界坐标扁平点列 [x0,y0,x1,y1,...]。
-  // 只存在于活动层，每帧由宿主用最新 TouchEvent 整体替换；绝不进入 OffscreenCanvas 离屏缓存、
-  // InkDocument 或任何持久化。抬笔/取消/能力不可用时宿主调用 clearPrediction 清空。
+  // 只存在于活动层。抬笔或取消时由宿主清空。
   private prediction: number[] = [];
   private predictionColor: number = 0;
   private predictionWidth: number = 0;
-  private prevPredictionBox: number[] | null = null;
 
   constructor(committed: CanvasRenderingContext2D, active: CanvasRenderingContext2D) {
     this.committedLayer = committed;
@@ -77,235 +58,160 @@ export class CanvasInkRenderer implements InkRenderer {
   }
 
   resize(widthVp: number, heightVp: number): void {
-    const sizeChanged = this.widthVp !== widthVp || this.heightVp !== heightVp;
+    if (this.widthVp === widthVp && this.heightVp === heightVp) return;
     this.widthVp = widthVp;
     this.heightVp = heightVp;
-    this.committedLayer.setTransform(1, 0, 0, 1, 0, 0);
-    this.committedLayer.clearRect(0, 0, widthVp, heightVp);
-    this.active.setTransform(1, 0, 0, 1, 0, 0);
-    this.active.clearRect(0, 0, widthVp, heightVp);
-    // 活动层位图已被无条件清空，其脏盒/预测段状态必须同步复位（同尺寸回调也会走到这里），
-    // 否则下一局部帧按已失效的旧脏盒清屏，造成盒与位图状态不自洽。
-    this.prevActiveBox = null;
-    this.prevSelectionVisible = false;
-    this.prevPredictionBox = null;
-    this.prevPreviewBox = null;
-    this.prevMarqueeBox = null;
-    this.prediction = [];
-    this.predictionColor = 0;
-    this.predictionWidth = 0;
-    // 尺寸变化必须重建离屏画布（位图尺寸不可变），离屏缓存状态作废。
-    this.cacheDirty = true;
-    if (sizeChanged || this.offscreen === null) {
-      this.destroyOffscreen();
-      this.cachedView = null;
-      this.cachedCommands = [];
-    }
+    this.invalidateSurface();
+  }
+
+  invalidateSurface(): void {
+    this.cachedView = null;
+    this.cachedClip = null;
+    this.cachedCommands = [];
+    this.previousLive = null;
+    this.previousOverlay = null;
+    this.previousSelection = false;
+    this.previousMarquee = null;
   }
 
   render(scene: InkScene, invalidation: Invalidation): void {
-    // 外部当前统一传入 Invalidation.full()；渲染器内部以视图矩阵和提交命令引用判定缓存更新，
-    // 参数保留以兼容未来调用方下发精确脏盒。
     void invalidation;
-    if (this.widthVp <= 0 || this.heightVp <= 0) {
-      return;
-    }
-    this.ensureOffscreen();
-    const offCtx = this.offCtx;
-    if (offCtx === null || this.offscreen === null) {
-      return;
-    }
-    const v = scene.View;
-    const viewChanged = this.cachedView === null || !CanvasInkRenderer.viewsEqual(this.cachedView, v);
-    let mode: number; // 0=full 1=append 2=reuse
-    if (viewChanged || this.cacheDirty) {
-      mode = 0;
-    } else {
-      mode = this.classifyCommands(scene.Committed);
-    }
+    if (this.widthVp <= 0 || this.heightVp <= 0) return;
 
-    let cachePublished = false;
-    if (mode === 0) {
-      this.rebuildOffscreen(offCtx, scene, v);
-      this.publishCache();
-      cachePublished = true;
-    } else if (mode === 1) {
-      // 前缀匹配的纯新增：先恢复旧位图，再在其上按当前视图矩阵追加新命令。
-      offCtx.setTransform(1, 0, 0, 1, 0, 0);
-      if (this.cacheBitmap !== null) {
-        offCtx.drawImage(this.cacheBitmap, 0, 0, this.widthVp, this.heightVp);
+    const view = scene.View;
+    const clip = scene.Clip;
+    const clipChanged = this.cachedClip !== clip && (this.cachedClip === null || clip === null ||
+      this.cachedClip.some((value: number, index: number) => value !== clip[index]));
+    const viewChanged = this.cachedView === null || !CanvasInkRenderer.viewsEqual(this.cachedView, view) || clipChanged;
+    const start = viewChanged ? -1 : this.appendStart(scene.Committed);
+    if (start < scene.Committed.length || start === -1) {
+      const context = this.committedLayer;
+      if (start === -1) {
+        context.setTransform(1, 0, 0, 1, 0, 0);
+        context.clearRect(0, 0, this.widthVp, this.heightVp);
       }
-      offCtx.setTransform(v[0], v[1], v[2], v[3], v[4], v[5]);
-      this.drawCommands(offCtx, scene.Committed.slice(this.cachedCommands.length), false);
-      this.publishCache();
-      cachePublished = true;
+      context.save();
+      context.setTransform(1, 0, 0, 1, 0, 0);
+      if (clip !== null) this.clipBounds(context, clip);
+      context.setTransform(view[0], view[1], view[2], view[3], view[4], view[5]);
+      CanvasInkRenderer.drawCommands(context, scene.Committed, Math.max(0, start));
+      context.restore();
     }
-    this.cachedView = v.slice();
+    if (viewChanged) this.cachedView = view.slice();
+    this.cachedClip = clip;
     this.cachedCommands = scene.Committed;
-    this.cacheDirty = false;
-
-    // 下层可见 Canvas：仅在缓存发布时重贴位图；复用帧保留持久位图，不产生任何绘制调用。
-    if (cachePublished && this.cacheBitmap !== null) {
-      this.committedLayer.setTransform(1, 0, 0, 1, 0, 0);
-      this.committedLayer.clearRect(0, 0, this.widthVp, this.heightVp);
-      this.committedLayer.drawImage(this.cacheBitmap, 0, 0, this.widthVp, this.heightVp);
-    }
-
-    this.renderActiveLayer(scene, v, mode === 0);
+    this.renderActiveLayer(scene, viewChanged);
   }
 
-  // 0=full（数量减少或任一既有命令变化），1=append（前缀全匹配且仅尾部新增），2=reuse（完全一致）
-  private classifyCommands(commands: DrawCommand[]): number {
+  private appendStart(commands: DrawCommand[]): number {
     const previous = this.cachedCommands;
-    if (commands.length < previous.length) {
-      return 0;
-    }
+    if (previous === commands) return previous.length;
+    if (commands.length < previous.length) return -1;
     for (let i = 0; i < previous.length; i++) {
-      if (previous[i] !== commands[i]) {
-        return 0;
-      }
+      if (previous[i] !== commands[i]) return -1;
     }
-    return commands.length === previous.length ? 2 : 1;
+    return previous.length;
   }
 
-  private rebuildOffscreen(
-    offCtx: OffscreenCanvasRenderingContext2D,
-    scene: InkScene,
-    v: number[]
-  ): void {
-    offCtx.setTransform(1, 0, 0, 1, 0, 0);
-    offCtx.clearRect(0, 0, this.widthVp, this.heightVp);
-    offCtx.setTransform(v[0], v[1], v[2], v[3], v[4], v[5]);
-    this.drawCommands(offCtx, scene.Committed, false);
+  private changedLiveBounds(frame: LiveInkFrame | null): number[] | null {
+    const previous = this.previousLive;
+    if (previous === frame) return null;
+    const before = previous?.Chunks ?? [];
+    const after = frame?.Chunks ?? [];
+    let shared = 0;
+    if (previous?.Color === frame?.Color) {
+      while (shared < before.length && shared < after.length && before[shared] === after[shared]) shared++;
+    }
+    let bounds: number[] | null = null;
+    for (let i = shared; i < before.length; i++) bounds = CanvasInkRenderer.unionScreenBox(bounds, before[i].Bounds);
+    for (let i = shared; i < after.length; i++) bounds = CanvasInkRenderer.unionScreenBox(bounds, after[i].Bounds);
+    return bounds;
   }
 
-  private publishCache(): void {
-    if (this.offscreen === null) {
-      return;
+  private renderActiveLayer(scene: InkScene, viewChanged: boolean): void {
+    if (scene.Active === null && scene.LiveInk === null) this.clearPrediction();
+    const view = scene.View;
+    const selection = scene.Selection !== null;
+    const marquee = CanvasInkRenderer.padScreenBox(scene.Marquee, this.widthVp, this.heightVp);
+    let overlay = CanvasInkRenderer.unionScreenBox(this.predictionAabb(),
+      CanvasInkRenderer.commandsBox(scene.Preview, WORLD_BOX_PADDING_VP));
+    const laser = scene.Laser;
+    const laserScale = Math.max(0.01, Math.hypot(view[0], view[1]));
+    const laserPad = 8 / laserScale;
+    for (const point of laser) {
+      overlay = CanvasInkRenderer.unionScreenBox(overlay,
+        [point.X - laserPad, point.Y - laserPad, point.X + laserPad, point.Y + laserPad]);
     }
-    if (this.cacheBitmap !== null) {
-      this.cacheBitmap.close();
-      this.cacheBitmap = null;
+    if (scene.Active !== null) {
+      overlay = CanvasInkRenderer.unionScreenBox(overlay, CanvasInkRenderer.commandBox(scene.Active, WORLD_BOX_PADDING_VP));
     }
-    this.cacheBitmap = this.offscreen.transferToImageBitmap();
+    const full = viewChanged || selection || this.previousSelection;
+    const changed = CanvasInkRenderer.unionScreenBox(this.changedLiveBounds(scene.LiveInk),
+      CanvasInkRenderer.unionScreenBox(overlay, this.previousOverlay));
+    const screenChange = changed === null ? null : this.worldToScreenBox(changed, view);
+    const dirty = full ? [0, 0, this.widthVp, this.heightVp] :
+      CanvasInkRenderer.unionScreenBox(screenChange, CanvasInkRenderer.unionScreenBox(marquee, this.previousMarquee));
+
+    this.previousLive = scene.LiveInk;
+    this.previousOverlay = overlay;
+    this.previousSelection = selection;
+    this.previousMarquee = marquee;
+    if (dirty === null) return;
+
+    const context = this.active;
+    context.setTransform(1, 0, 0, 1, 0, 0);
+    context.clearRect(dirty[0], dirty[1], dirty[2] - dirty[0], dirty[3] - dirty[1]);
+    context.save();
+    if (!full) this.clipBounds(context, dirty);
+    if (scene.Clip !== null) this.clipBounds(context, scene.Clip);
+    context.setTransform(view[0], view[1], view[2], view[3], view[4], view[5]);
+    if (scene.LiveInk !== null) {
+      context.fillStyle = CanvasInkRenderer.cssColor(scene.LiveInk.Color);
+      context.beginPath();
+      for (const chunk of scene.LiveInk.Chunks) {
+        const box = this.worldToScreenBox(chunk.Bounds, view);
+        if (box === null || box[2] < dirty[0] || box[0] > dirty[2] || box[3] < dirty[1] || box[1] > dirty[3]) continue;
+        CanvasInkRenderer.addContours(context, chunk.Contours);
+      }
+      context.fill('nonzero');
+    }
+    if (scene.Active !== null) CanvasInkRenderer.drawCommands(context, [scene.Active]);
+    this.drawPrediction(view);
+    CanvasInkRenderer.drawCommands(context, scene.Preview);
+    if (selection) this.drawSelection(scene);
+    if (scene.Marquee !== null) this.drawMarquee(scene.Marquee);
+    if (laser.length > 0) this.drawLaser(laser, view, laserScale);
+    context.restore();
   }
 
-  private renderActiveLayer(scene: InkScene, v: number[], forceFull: boolean): void {
-    // 自防御：没有活体笔画时预测段不允许存在（切工具/Dispose/切文档等路径宿主可能漏清）。
-    // 清空后上一帧预测盒仍并入下方脏盒，残留像素会被擦除而不会被重画。
-    if (scene.Active === null) {
-      this.clearPrediction();
-    }
-    const selectionVisible = scene.Selection !== null;
-    const selectionToggled = selectionVisible !== this.prevSelectionVisible;
-    const activeBox = scene.Active !== null
-      ? CanvasInkRenderer.commandBox(scene.Active, WORLD_BOX_PADDING_VP)
-      : null;
-    // F3：形状预览与活体笔画同处世界坐标，脏盒一并并入；橡皮筋为视图 DIP，单独并入屏幕脏盒。
-    const previewBox = CanvasInkRenderer.commandsBox(scene.Preview, WORLD_BOX_PADDING_VP);
-    const currMarqueeBox = CanvasInkRenderer.padScreenBox(scene.Marquee, this.widthVp, this.heightVp);
-    const currPredictionBox = this.predictionAabb();
-    // 当前帧活动层世界脏盒 = 活体笔画盒 ∪ 预测段盒 ∪ 预览盒。
-    let currBox = activeBox;
-    if (currPredictionBox !== null) {
-      currBox = currBox === null ? currPredictionBox : CanvasInkRenderer.unionBox(currBox, currPredictionBox);
-    }
-    if (previewBox !== null) {
-      currBox = currBox === null ? previewBox : CanvasInkRenderer.unionBox(currBox, previewBox);
-    }
-    // 性能（M1）：预览/橡皮筋为 transient 覆盖层，改走局部脏盒，不再每帧全屏重绘活动层；
-    // 仅选区在场/切换或宿主强制时才全量重绘（选区涉及内容搬移，保持全量以控风险）。
-    const fullRedraw = forceFull || selectionVisible || selectionToggled;
+  private clipBounds(context: CanvasRenderingContext2D, bounds: number[]): void {
+    context.beginPath();
+    context.rect(bounds[0], bounds[1], bounds[2] - bounds[0], bounds[3] - bounds[1]);
+    context.clip();
+  }
 
-    if (fullRedraw) {
-      this.active.setTransform(1, 0, 0, 1, 0, 0);
-      this.active.clearRect(0, 0, this.widthVp, this.heightVp);
-      this.active.setTransform(v[0], v[1], v[2], v[3], v[4], v[5]);
-      if (scene.Active !== null) {
-        this.drawCommands(this.active, [scene.Active], false);
-      }
-      this.drawPrediction(v);
-      // R1 DrawLive 叠放顺序：live 之后画 shape preview，同款视图变换与描边样式。
-      if (scene.Preview.length > 0) {
-        this.drawCommands(this.active, scene.Preview, false);
-      }
-      if (scene.Selection !== null) {
-        this.drawSelection(scene);
-      }
-      if (scene.Marquee !== null) {
-        this.drawMarquee(scene.Marquee);
-      }
-    } else {
-      let dirtyWorld: number[] | null = null;
-      if (this.prevActiveBox !== null && currBox !== null) {
-        dirtyWorld = CanvasInkRenderer.unionBox(this.prevActiveBox, currBox);
-      } else if (currBox !== null) {
-        dirtyWorld = currBox.slice();
-      } else if (this.prevActiveBox !== null) {
-        dirtyWorld = this.prevActiveBox.slice();
-      }
-      // 上一帧预测段所在区域也必须纳入清除/重绘范围，避免预测线拖影。
-      if (dirtyWorld === null) {
-        if (this.prevPredictionBox !== null) {
-          dirtyWorld = this.prevPredictionBox.slice();
-        }
-      } else if (this.prevPredictionBox !== null) {
-        dirtyWorld = CanvasInkRenderer.unionBox(dirtyWorld, this.prevPredictionBox);
-      }
-      // 上一帧形状预览所在区域一并纳入，避免两步体驻留预览拖影。
-      if (dirtyWorld === null) {
-        if (this.prevPreviewBox !== null) {
-          dirtyWorld = this.prevPreviewBox.slice();
-        }
-      } else if (this.prevPreviewBox !== null) {
-        dirtyWorld = CanvasInkRenderer.unionBox(dirtyWorld, this.prevPreviewBox);
-      }
-      // 屏幕脏盒 = 世界脏盒映射 ∪ 上一帧橡皮筋 ∪ 当前橡皮筋（橡皮筋为视图 DIP，不套视图矩阵）。
-      let dirtyScreen: number[] | null = dirtyWorld !== null ? this.worldToScreenBox(dirtyWorld, v) : null;
-      dirtyScreen = CanvasInkRenderer.unionScreenBox(dirtyScreen, this.prevMarqueeBox);
-      dirtyScreen = CanvasInkRenderer.unionScreenBox(dirtyScreen, currMarqueeBox);
-      if (dirtyScreen === null) {
-        // 前后帧均无活动层内容：上层保持空位图，无需任何绘制。
-        this.prevActiveBox = null;
-        this.prevPredictionBox = null;
-        this.prevPreviewBox = null;
-        this.prevMarqueeBox = currMarqueeBox;
-        this.prevSelectionVisible = selectionVisible;
-        return;
-      }
-      this.active.setTransform(1, 0, 0, 1, 0, 0);
-      this.active.clearRect(dirtyScreen[0], dirtyScreen[1],
-        dirtyScreen[2] - dirtyScreen[0], dirtyScreen[3] - dirtyScreen[1]);
-      // 世界内容（活体 + 预测 + 预览）clip 到世界脏盒，避免越界重绘。
-      this.active.setTransform(v[0], v[1], v[2], v[3], v[4], v[5]);
-      if (scene.Active !== null || scene.Preview.length > 0) {
-        this.active.save();
-        if (dirtyWorld !== null) {
-          this.active.rect(dirtyWorld[0], dirtyWorld[1],
-            dirtyWorld[2] - dirtyWorld[0], dirtyWorld[3] - dirtyWorld[1]);
-          this.active.clip();
-        }
-        if (scene.Active !== null) {
-          this.drawCommands(this.active, [scene.Active], false);
-          this.drawPrediction(v);
-        }
-        if (scene.Preview.length > 0) {
-          this.drawCommands(this.active, scene.Preview, false);
-        }
-        this.active.restore();
-        // Active===null 时入口已 clearPrediction，预测段不再补画，避免无活体笔画的残留重绘。
-      }
-      // 橡皮筋在身份变换下绘制（drawMarquee 内部自设 identity），不套视图矩阵、不受世界 clip 影响。
-      if (scene.Marquee !== null) {
-        this.drawMarquee(scene.Marquee);
+  private drawLaser(points: LaserPoint[], view: number[], scale: number): void {
+    const context = this.active;
+    const now = Date.now();
+    context.setTransform(view[0], view[1], view[2], view[3], view[4], view[5]);
+    context.lineCap = 'round';
+    context.lineWidth = 4 / scale;
+    for (let i = 0; i < points.length; i++) {
+      const point = points[i];
+      const alpha = Math.pow(1 - Math.max(0, Math.min(1, (now - point.Time - 420) / 520)), 2);
+      const color = 'rgba(255,45,62,' + alpha.toFixed(3) + ')';
+      context.beginPath();
+      if (i === 0 || point.Start) {
+        context.arc(point.X, point.Y, 2 / scale, 0, 2 * Math.PI);
+        context.fillStyle = color;
+        context.fill();
+      } else {
+        context.moveTo(points[i - 1].X, points[i - 1].Y);
+        context.lineTo(point.X, point.Y);
+        context.strokeStyle = color;
+        context.stroke();
       }
     }
-
-    this.prevActiveBox = activeBox;
-    this.prevPredictionBox = currPredictionBox;
-    this.prevPreviewBox = previewBox;
-    this.prevMarqueeBox = currMarqueeBox;
-    this.prevSelectionVisible = selectionVisible;
   }
 
   // 预测段世界坐标轴对齐包围盒；点数不足（不足一条线段）时返回 null。
@@ -362,58 +268,22 @@ export class CanvasInkRenderer implements InkRenderer {
     context.restore();
   }
 
-  private ensureOffscreen(): void {
-    if (this.offscreen !== null && this.offCtx !== null) {
-      return;
-    }
-    // OffscreenCanvas 构造默认单位为 vp，与可见 CanvasRenderingContext2D 坐标系一致。
-    const canvas = new OffscreenCanvas(this.widthVp, this.heightVp);
-    const context = canvas.getContext('2d', new RenderingContextSettings(true));
-    this.offscreen = canvas;
-    this.offCtx = context;
-    this.cacheDirty = true;
-  }
-
-  private destroyOffscreen(): void {
-    if (this.cacheBitmap !== null) {
-      this.cacheBitmap.close();
-      this.cacheBitmap = null;
-    }
-    this.offscreen = null;
-    this.offCtx = null;
-  }
-
-  private drawCommands(context: Any2DContext, commands: DrawCommand[], clear: boolean = true): void {
-    if (clear) {
-      context.clearRect(0, 0, this.widthVp, this.heightVp);
-    }
-    for (let i = 0; i < commands.length; i++) {
+  static drawCommands(context: CanvasRenderer, commands: DrawCommand[], start: number = 0): void {
+    for (let i = start; i < commands.length; i++) {
       const command = commands[i];
       context.fillStyle = CanvasInkRenderer.cssColor(command.Color);
-      for (let c = 0; c < command.Contours.length; c++) {
-        const contour = command.Contours[c];
-        if (contour.length < 6) {
-          continue;
-        }
-        // 防御：NaN/Infinity 轮廓在 Canvas 里会被近似成原点，表现为一条连到画布角落的长线。
-        let valid = true;
-        for (let k = 0; k + 1 < contour.length; k += 2) {
-          if (!Number.isFinite(contour[k]) || !Number.isFinite(contour[k + 1])) {
-            valid = false;
-            break;
-          }
-        }
-        if (!valid) {
-          continue;
-        }
-        context.beginPath();
-        context.moveTo(contour[0], contour[1]);
-        for (let p = 2; p + 1 < contour.length; p += 2) {
-          context.lineTo(contour[p], contour[p + 1]);
-        }
-        context.closePath();
-        context.fill('nonzero');
-      }
+      context.beginPath();
+      CanvasInkRenderer.addContours(context, command.Contours);
+      context.fill('nonzero');
+    }
+  }
+
+  private static addContours(context: CanvasRenderer, contours: number[][]): void {
+    for (const contour of contours) {
+      if (contour.length < 6 || !contour.every((value: number) => Number.isFinite(value))) continue;
+      context.moveTo(contour[0], contour[1]);
+      for (let i = 2; i + 1 < contour.length; i += 2) context.lineTo(contour[i], contour[i + 1]);
+      context.closePath();
     }
   }
 
