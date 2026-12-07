@@ -37,15 +37,15 @@
       "tolerance": 0.0001
     },
     {
-      "id": "savepage-video-only-loses-media",
+      "id": "savepage-video-only-keeps-media",
       "fn": "boardSavePageProbe",
       "input": [
         "{\"Format\":\"inkcanvas-board\",\"Version\":1,\"Background\":\"White\",\"GridSpacing\":30,\"Pages\":[{\"Strokes\":[],\"Images\":[],\"Media\":[{\"Id\":\"m1\",\"Name\":\"v.mp4\",\"Data\":\"AAAA\",\"ContentType\":\"video/mp4\",\"Left\":5,\"Top\":6,\"Width\":360,\"Height\":240,\"Transform\":null}]}]}",
         0
       ],
       "expected": {
-        "IsBoardPack": false,
-        "MediaCount": 0
+        "IsBoardPack": true,
+        "MediaCount": 1
       },
       "tolerance": 0
     },

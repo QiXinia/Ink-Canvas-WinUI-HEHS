@@ -24,6 +24,10 @@ class ArkTextDecoder {
 }
 
 export const util = {
+  Base64Helper: class {
+    decodeSync(value) { return new Uint8Array(Buffer.from(value, 'base64')); }
+    encodeToStringSync(bytes) { return Buffer.from(bytes).toString('base64'); }
+  },
   TextEncoder: {
     create: () => new ArkTextEncoder()
   },

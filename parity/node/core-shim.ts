@@ -2,6 +2,7 @@
 // ArkTS 侧使用 harmony/core/Index.ets（oh-package main），本文件不参与 HAP 构建。
 export const MODULE: string = 'core';
 export { InkPoint } from '../../harmony/core/src/main/ets/ink/InkPoint';
+export { isUnconfirmedLiftHook } from '../../harmony/core/src/main/ets/ink/InkPrediction';
 export { InkColor, packArgb, unpackArgb, withAlphaArgb } from '../../harmony/core/src/main/ets/ink/InkColor';
 export { StrokeAttributes, TaperKind, PenNib, strokeAttributesEffective } from '../../harmony/core/src/main/ets/ink/StrokeAttributes';
 export {
@@ -46,3 +47,4 @@ export { parseBoardPack, stringifyBoardPack, boardRoundtrip } from '../../harmon
 export { parsePptManifest, stringifyPptManifest, pptManifestRoundtrip } from '../../harmony/core/src/main/ets/persistence/PptManifestCodec';
 export { ShapeKind, generate, generateCuboidDepth, generateHyperbolaBranches, generateCuboid, isHyperbola, hasHyperbolaFoci, hasHyperbolaAsymptotes, stroke, snapParallelEnd } from '../../harmony/core/src/main/ets/shapes/ShapeGenerator';
 export { RecognizedShape, recognize, recognizeStrokes } from '../../harmony/core/src/main/ets/recognition/ShapeRecognizer';
+export { decodePdfInkSummary } from '../../harmony/core/src/main/ets/pdf/PdfInkCodec';
