@@ -596,7 +596,8 @@ export function generate(options = {}) {
         drift.push(output.path + ' (missing)');
         continue;
       }
-      if (readFileSync(abs, 'utf8') !== output.content) {
+      const normalize = (text) => text.replace(/\r\n/g, '\n');
+      if (normalize(readFileSync(abs, 'utf8')) !== normalize(output.content)) {
         drift.push(output.path + ' (out of date)');
       }
     }
