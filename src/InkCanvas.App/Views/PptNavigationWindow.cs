@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using InkCanvas.App.Services;
 using InkCanvas.Controls.Animation;
@@ -109,6 +109,7 @@ public sealed class PptNavigationWindow : Window
         _scaled = new Viewbox { Child = _layout, Stretch = Stretch.Uniform,
             HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
         Content = _scaled;
+        LocalizedTypography.ApplyToWindow(this);
         _idleTimer = DispatcherQueue.CreateTimer();
         _idleTimer.Interval = TimeSpan.FromSeconds(5);
         _idleTimer.IsRepeating = false;

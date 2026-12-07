@@ -44,6 +44,9 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 [Files]
 ; Unpackaged self-contained Windows App SDK output: everything the app needs is in this folder.
 Source: "{#PublishDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+; Localization data packs (langpack.json + strings.json per locale). Publish output already
+; carries LanguagePacks/; this direct entry keeps packs outside the payload installable too.
+Source: "language-packs\*"; DestDir: "{app}\LanguagePacks"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"

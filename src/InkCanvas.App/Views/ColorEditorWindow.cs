@@ -53,6 +53,7 @@ internal sealed class ColorEditorWindow : Window
             BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Child = panel,
         };
         Content = surface;
+        LocalizedTypography.ApplyToWindow(this);
         WindowChrome.MakeBorderless(this, topmost: true);
         SystemBackdrop = new MicaBackdrop();
         WindowChrome.ApplyTheme(this, theme);

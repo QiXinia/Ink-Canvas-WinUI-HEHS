@@ -8,6 +8,7 @@ using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Shapes;
 using InkCanvas.Platform.Windows;
+using InkCanvas.Controls.Theming;
 
 namespace InkCanvas.App.Views;
 
@@ -185,6 +186,7 @@ public sealed partial class SettingsWindow
         target.PointerCanceled += (_, args) => Finish(args, false);
         target.PointerCaptureLost += (_, args) => Finish(args, false);
 
+        LocalizedTypography.Apply(dialog);
         var result = await dialog.ShowAsync();
         if (result == ContentDialogResult.Primary && threshold > 0)
             S.Advanced.TouchCalibrations = existing.Where(profile => !Matches(profile))
@@ -195,3 +197,4 @@ public sealed partial class SettingsWindow
         Commit();
     }
 }
+

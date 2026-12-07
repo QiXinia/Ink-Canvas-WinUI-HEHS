@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using InkCanvas.Core.Localization;
 using InkCanvas.Platform.Interop;
 using InkCanvas.Platform.System;
+using InkCanvas.Controls.Theming;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -71,6 +72,7 @@ internal sealed class RenderHudWindow : Window
             """);
         surface.CornerRadius = new(CornerRadiusDip);
         Content = surface;
+        LocalizedTypography.ApplyToWindow(this);
         _status = (TextBlock)surface.FindName("Status");
         _fps = (TextBlock)surface.FindName("Fps");
         _average = (TextBlock)surface.FindName("Average");

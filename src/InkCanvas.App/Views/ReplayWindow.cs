@@ -4,6 +4,7 @@ using InkCanvas.Controls.Controls;
 using InkCanvas.Core.Localization;
 using InkCanvas.Core.Replay;
 using InkCanvas.Ink;
+using InkCanvas.Controls.Theming;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -77,6 +78,7 @@ public sealed class ReplayWindow : Window
         scale = Math.Min(scale, Math.Max(1, work.Width - 16) / (card.DesiredSize.Width * dpi));
         var host = new Viewbox { Child = card, Width = card.DesiredSize.Width * scale, Height = card.DesiredSize.Height * scale, Stretch = Stretch.Uniform };
         Content = host;
+        LocalizedTypography.ApplyToWindow(this);
         host.KeyDown += (_, e) => { if (e.Key == Windows.System.VirtualKey.Escape) { Close(); e.Handled = true; } };
         WindowChrome.MakeBorderless(this, topmost: true, noActivate: true);
         FloatingBarWindow.EnableTransparency(this);

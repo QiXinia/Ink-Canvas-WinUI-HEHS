@@ -3,6 +3,7 @@ using Vector2 = System.Numerics.Vector2;
 using InkCanvas.AnalyticGeometry.Algebra;
 using InkCanvas.AnalyticGeometry.Construction;
 using InkCanvas.Core.Localization;
+using InkCanvas.Controls.Theming;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using static InkCanvas.Modules.AnalyticGeometry.GeometryToolInput;
@@ -360,6 +361,7 @@ public sealed partial class GeometryWorkbenchWindow
             UpdateEnabled();
             _toolDialog = dialog;
             int revision = Document.EvaluationRevision;
+            LocalizedTypography.Apply(dialog);
             var result = await dialog.ShowAsync();
             _toolDialog = null;
             if (!_closed && result == ContentDialogResult.Primary && _toolSelections.Count == recipe.Picks.Length
@@ -532,3 +534,4 @@ public sealed partial class GeometryWorkbenchWindow
         RefreshToolBanner();
     }
 }
+

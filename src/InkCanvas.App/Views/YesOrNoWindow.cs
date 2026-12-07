@@ -1,6 +1,7 @@
 using InkCanvas.App.Services;
 using InkCanvas.Controls.Lifecycle;
 using InkCanvas.Core.Localization;
+using InkCanvas.Controls.Theming;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 
@@ -19,6 +20,7 @@ public sealed class YesOrNoWindow : Window
         yes.Click += (_, _) => { yesAction?.Invoke(); Close(); };
         no.Click += (_, _) => { noAction?.Invoke(); Close(); };
         MessageDialogLayout.Attach(this, text, theme, no, yes);
+        LocalizedTypography.ApplyToWindow(this);
 
         // PPT can prompt even when the toolbar is folded and the ink overlay is topmost.
         var keepAbove = DispatcherQueue.CreateTimer();

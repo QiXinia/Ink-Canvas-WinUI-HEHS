@@ -1,5 +1,6 @@
 using InkCanvas.App.Services;
 using InkCanvas.Controls.Controls;
+using InkCanvas.Controls.Theming;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
@@ -35,6 +36,7 @@ internal sealed class ToolOptionsWindow : Window
         var surface = new Border { Child = _host, CornerRadius = new CornerRadius(8),
             Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent) };
         Content = surface;
+        LocalizedTypography.ApplyToWindow(this);
         WindowChrome.MakeBorderless(this, topmost: true, noActivate: true);
         WindowChrome.ApplyTheme(this, theme);
         FloatingBarWindow.EnableTransparency(this);

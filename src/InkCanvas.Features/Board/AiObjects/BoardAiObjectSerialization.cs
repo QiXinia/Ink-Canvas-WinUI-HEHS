@@ -1,6 +1,7 @@
 using System.Numerics;
 using System.Text.Json.Serialization;
 using InkCanvas.Core.Latex;
+using InkCanvas.Core.Localization;
 
 namespace InkCanvas.Features.Board.AiObjects;
 
@@ -190,7 +191,7 @@ internal static class BoardAiObjectSerialization
         text.Author = Limit(text.Author, MaxNameLength);
         text.Dynasty = Limit(text.Dynasty, MaxNameLength);
         text.FontFamily = Limit(text.FontFamily, 64);
-        if (text.FontFamily.Length == 0) text.FontFamily = "Microsoft YaHei UI";
+        if (text.FontFamily.Length == 0) text.FontFamily = InkFontDefaults.TextFontFamily;
         text.FontSize = Clamp(text.FontSize <= 0 ? 32 : text.FontSize, MinFontSize, MaxFontSize);
         text.Color = NormalizeColor(text.Color);
         text.BackgroundColor = text.BackgroundColor?.Trim() is { Length: 7 or 9 } background

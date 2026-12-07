@@ -6,6 +6,7 @@ using InkCanvas.Features.AiAssistant;
 using InkCanvas.Features.Board;
 using InkCanvas.Features.Board.AiObjects;
 using InkCanvas.Ink;
+using InkCanvas.Controls.Theming;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 
@@ -90,6 +91,7 @@ public sealed partial class BoardWindow
             };
             using var registration = cancellationToken.Register(() => DispatcherQueue.TryEnqueue(() => dialog.Hide()));
             Activate();
+            LocalizedTypography.Apply(dialog);
             var decision = await dialog.ShowAsync();
             cancellationToken.ThrowIfCancellationRequested();
             if (decision == ContentDialogResult.None) return Loc.T("board.plan.cancelled");
@@ -196,6 +198,7 @@ public sealed partial class BoardWindow
         _editingAiCard = true;
         try
         {
+            LocalizedTypography.Apply(dialog);
             if (await dialog.ShowAsync() != ContentDialogResult.Primary || _closed || !AppWindow.IsVisible || !ReferenceEquals(page, CurrentController)
                 || documentId != _services.Board.DocumentId || !item.IsPresent) return;
             if (string.IsNullOrWhiteSpace(body.Text)) { await ShowMessageAsync(Loc.T("board.object.empty")); return; }
@@ -214,3 +217,4 @@ public sealed partial class BoardWindow
         finally { _editingAiCard = false; }
     }
 }
+

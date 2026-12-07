@@ -7,6 +7,7 @@ using InkCanvas.Core.Settings;
 using InkCanvas.Features.Board;
 using InkCanvas.Host.Contracts;
 using InkCanvas.Ink;
+using InkCanvas.Controls.Theming;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -60,6 +61,7 @@ internal sealed partial class InfiniteBoardWindow : Window, IInfiniteBoardWorksp
         AddShortcut(VirtualKey.N, VirtualKeyModifiers.Control, async () => await SwitchAsync(open: false));
         AddCanvasShortcuts();
         Content = _root;
+        LocalizedTypography.ApplyToWindow(this);
         Bind(NewBoard(), null);
         SetMinimap(_preferences.Options.ShowMinimap);
         if (_preferences.Options.Pens.FirstOrDefault(pen => pen.Id == _preferences.Options.StartupPen) is { } startup)
@@ -358,6 +360,7 @@ internal sealed partial class InfiniteBoardWindow : Window, IInfiniteBoardWorksp
         var dialog = new ContentDialog { Title = Loc.T("modules.infinite.window.savePrompt"), Content = Loc.T("modules.infinite.window.unsavedMessage"),
             PrimaryButtonText = Loc.T("modules.infinite.command.save"), SecondaryButtonText = Loc.T("modules.infinite.window.dontSave"), CloseButtonText = Loc.T("modules.infinite.objects.cancel"),
             DefaultButton = ContentDialogButton.Primary, XamlRoot = _root.XamlRoot };
+        LocalizedTypography.Apply(dialog);
         var result = await dialog.ShowAsync();
         return !_closed && (result == ContentDialogResult.Secondary || result == ContentDialogResult.Primary && await SaveAsync());
     }
@@ -398,3 +401,4 @@ internal sealed partial class InfiniteBoardWindow : Window, IInfiniteBoardWorksp
         Controller.Dispose();
     }
 }
+

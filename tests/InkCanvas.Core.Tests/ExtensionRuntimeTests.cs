@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Text.Json;
+using InkCanvas.Core.Localization;
 using InkCanvas.Extensibility;
 using InkCanvas.Extensions;
 using Xunit;
@@ -17,10 +18,55 @@ public sealed class ExtensionRuntimeTests
     }
     private static ExtensionManifest Manifest(string id, params string[] dependencies) => new()
     { Id = id, Name = id, Version = "1.0.0", EntryAssembly = "fixture.dll", EntryType = "Fixture.Module", Dependencies = dependencies };
+
+    [Fact]
+    public void ManifestReadsNameKeyAndModuleStatusUsesLocalizedDisplayName()
+    {
+        var manifest = JsonSerializer.Deserialize<ExtensionManifest>(
+            """{"Id":"module.localized","Name":"Legacy name","NameKey":"modules.other.visualizer.module.name","Version":"1.0.0","EntryType":"Fixture.Module"}""",
+            new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+
+        Assert.NotNull(manifest);
+        Assert.Equal("modules.other.visualizer.module.name", manifest.NameKey);
+
+        using var runtime = new ModuleRuntime();
+        runtime.Register(manifest!, () => new Module(_ => { }));
+        var status = Assert.Single(runtime.Status);
+        Assert.Equal(Loc.T("modules.other.visualizer.module.name"), status.Name);
+        Assert.Equal("视频展台", status.Name);
+    }
     private interface ICounter { void Run(); }
     private sealed class Counter(Action action) : ICounter { public void Run() => action(); }
     private sealed class Module(Action<IModuleContext> start, Action stop = null) : IApplicationModule
     { public void Start(IModuleContext context) => start(context); public void Stop() => stop?.Invoke(); }
+
+    [Fact]
+    public async Task ModuleCommandsAreCachedDispatchedAndWithdrawnWithTheirOwner()
+    {
+        using var runtime = new ModuleRuntime();
+        int calls = 0;
+        runtime.Register(Manifest("module.tools"), () => new Module(context =>
+        {
+            context.RegisterCommand(new("open", "Open", null, "icon", CommandPlacement.QuickTool), () => { calls++; return Task.CompletedTask; });
+            context.Export<ICounter>(new Counter(() => throw new InvalidOperationException("failure")));
+        }));
+        runtime.Register(Manifest("module.failed"), () => new Module(context =>
+        {
+            context.RegisterCommand(new("open", "Failed", null, null), () => Task.CompletedTask);
+            throw new InvalidOperationException("startup failure");
+        }));
+        runtime.Start(new HashSet<string>());
+        var snapshot = runtime.Commands;
+        var command = Assert.Single(snapshot);
+        Assert.Same(snapshot, runtime.Commands);
+        Assert.Equal(CommandPlacement.QuickTool, command.Placement);
+        Assert.True(runtime.TryExecuteCommand(command, out var execution));
+        await execution;
+        Assert.Equal(1, calls);
+        Assert.False(runtime.Invoke<ICounter>(counter => counter.Run()));
+        Assert.Empty(runtime.Commands);
+        Assert.False(runtime.TryExecuteCommand(command, out _));
+    }
 
     [Fact]
     public void ModuleDependenciesStartInOrderAndStopInReverseOrder()
@@ -278,7 +324,7 @@ public sealed class ExtensionRuntimeTests
             const string configuration = "Release";
 #endif
             string platform = new DirectoryInfo(AppContext.BaseDirectory).Parent?.Parent?.Parent?.Name == "x64" ? "x64" : "";
-            return Path.Combine(Repository, projectDirectory, "bin", platform, configuration, "net10.0", "win-x64");
+            return Path.Combine(Repository, projectDirectory, "bin", platform, configuration, "net11.0", "win-x64");
         }
 
         public void Add(string id, string type, int api = 1, string folder = null)

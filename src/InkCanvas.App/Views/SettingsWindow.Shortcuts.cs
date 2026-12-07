@@ -3,6 +3,7 @@ using InkCanvas.Controls.Controls;
 using InkCanvas.Core.Localization;
 using InkCanvas.Core.Settings;
 using InkCanvas.Platform.Input;
+using InkCanvas.Controls.Theming;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -84,6 +85,7 @@ public sealed partial class SettingsWindow
         if (registration is not null) registration.IsSuspended = true;
         try
         {
+            LocalizedTypography.Apply(dialog);
             var result = await dialog.ShowAsync();
             if (_closed || result == ContentDialogResult.None) return;
             if (S.Shortcuts.TrySet(command.Action, result == ContentDialogResult.Secondary ? command.Default : candidate)) Commit();
@@ -131,3 +133,4 @@ internal sealed class ShortcutCaptureBox : TextBox
         Recorded?.Invoke(chord);
     }
 }
+

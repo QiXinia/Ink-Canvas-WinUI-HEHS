@@ -1,4 +1,5 @@
 using InkCanvas.Core.Localization;
+using InkCanvas.Controls.Theming;
 using Microsoft.UI.Xaml;
 
 namespace InkCanvas.App.Views;
@@ -16,6 +17,7 @@ internal sealed class NoticeWindow : Window
         var dismiss = MessageDialogLayout.Button(Loc.T("dialogs.notice.dismiss"));
         dismiss.Click += (_, _) => Close();
         MessageDialogLayout.Attach(this, message, theme, dismiss);
+        LocalizedTypography.ApplyToWindow(this);
         Closed += (_, _) => _completion.TrySetResult();
     }
 }

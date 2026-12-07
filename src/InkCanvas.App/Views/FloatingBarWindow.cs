@@ -6,6 +6,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using InkCanvas.Platform.System;
 using InkCanvas.Controls.Lifecycle;
+using InkCanvas.Controls.Theming;
 
 namespace InkCanvas.App.Views;
 
@@ -50,6 +51,7 @@ public sealed class FloatingBarWindow : Window
             Child = _scaledBar,
         };
         Content = _root;
+        LocalizedTypography.ApplyToWindow(this);
 
         WindowChrome.MakeBorderless(this, topmost: true, noActivate: true);
         EnableTransparency(this);

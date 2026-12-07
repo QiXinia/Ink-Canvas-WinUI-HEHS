@@ -7,6 +7,7 @@ using InkCanvas.Features.Board;
 using InkCanvas.Host.Contracts;
 using InkCanvas.Ink;
 using InkCanvas.Pdf;
+using InkCanvas.Controls.Theming;
 using Microsoft.Graphics.Canvas;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -164,6 +165,7 @@ internal sealed partial class PdfWorkspaceService(IDocumentWorkspaceHost host) :
     }
     private async Task<ContentDialogResult> ShowDialogAsync(ContentDialog dialog)
     {
+        LocalizedTypography.Apply(dialog);
         try { return await dialog.ShowAsync().AsTask(_operation.Token); }
         finally { if (_operation.IsCancellationRequested) dialog.Hide(); }
     }
@@ -380,3 +382,4 @@ internal sealed partial class PdfWorkspaceService(IDocumentWorkspaceHost host) :
         _window?.ForceClose(); _window = null;
     }
 }
+

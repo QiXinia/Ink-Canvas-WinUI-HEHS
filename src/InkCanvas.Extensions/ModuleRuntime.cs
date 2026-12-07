@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Runtime.Loader;
+using InkCanvas.Core.Localization;
 using InkCanvas.Extensibility;
 
 namespace InkCanvas.Extensions;
@@ -20,6 +21,8 @@ public sealed class ModuleRuntime : IDisposable
     private readonly Dictionary<Type, object> _services = new();
     private readonly Dictionary<Type, (string Owner, object Service)> _exports = new();
     private readonly List<Module> _started = new();
+    private readonly Dictionary<(string Owner, string Id), (ExtensionCommand Command, Func<Task> Handler)> _commands = new();
+    public IReadOnlyList<ExtensionCommand> Commands { get; private set; } = Array.Empty<ExtensionCommand>();
     private readonly ExtensionFailureHistory _failures;
     private bool _disposed, _starting, _hasStarted;
     public ModuleRuntime(string dataDirectory = null)
@@ -34,7 +37,22 @@ public sealed class ModuleRuntime : IDisposable
     {
         if (CanRetry(id)) _failures.Reset(_modules[id].Manifest);
     }
-    public IReadOnlyList<ExtensionStatus> Status => _modules.Values.Select(m => new ExtensionStatus(m.Manifest.Id, m.Manifest.Name, m.Manifest.Version, m.State, m.Error)).ToArray();
+    public IReadOnlyList<ExtensionStatus> Status => _modules.Values.Select(m => new ExtensionStatus(m.Manifest.Id, DisplayName(m.Manifest), m.Manifest.Version, m.State, m.Error)).ToArray();
+
+    /// <summary>
+    /// Resolves the localized display name when the manifest carries a <c>NameKey</c> that the
+    /// active table knows; otherwise falls back to the plain <c>Name</c> field.
+    /// </summary>
+    private static string DisplayName(ExtensionManifest manifest)
+    {
+        if (string.IsNullOrWhiteSpace(manifest.NameKey))
+        {
+            return manifest.Name;
+        }
+
+        string localized = Loc.T(manifest.NameKey);
+        return string.Equals(localized, manifest.NameKey, StringComparison.Ordinal) ? manifest.Name : localized;
+    }
     public event Action Changed;
     public void AddService<T>(T service) where T : class => _services.Add(typeof(T), service);
     public void Register(ExtensionManifest manifest, Func<IApplicationModule> factory)
@@ -70,6 +88,27 @@ public sealed class ModuleRuntime : IDisposable
         catch (Exception ex)
         {
             _modules.Add(id, new Module { Manifest = new ExtensionManifest { Id = id, Name = name, Version = "0.0.0" }, State = ExtensionState.Failed, Error = ex.Message });
+        }
+    }
+    public void DiscoverPackages(ExtensionInstallStore installs, string appDirectory)
+    {
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        foreach (string root in new[] { installs.UserModules, Path.Combine(appDirectory, "Modules") })
+        {
+            if (!Directory.Exists(root)) continue;
+            foreach (string directory in Directory.EnumerateDirectories(root))
+            {
+                string id = Path.GetFileName(directory);
+                if (_modules.ContainsKey(id) || !ids.Add(id)) continue;
+                if (!File.Exists(Path.Combine(directory, "module.json"))) continue;
+                try
+                {
+                    var manifest = ExtensionPackages.Read(installs.ModuleManifest(appDirectory, id));
+                    if (manifest.Id != id) continue;
+                    RegisterPackage(id, manifest.Name, installs.ModuleManifest(appDirectory, id));
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or System.Text.Json.JsonException) { }
+            }
         }
     }
     public void Start(IReadOnlySet<string> disabled)
@@ -119,6 +158,15 @@ public sealed class ModuleRuntime : IDisposable
     }
     public bool HasExport<T>() where T : class => !_disposed && _exports.ContainsKey(typeof(T));
     public T GetExport<T>() where T : class => !_disposed && _exports.TryGetValue(typeof(T), out var value) ? (T)value.Service : null;
+    public bool TryExecuteCommand(ExtensionCommand command, out Task execution)
+    {
+        execution = Task.CompletedTask;
+        if (_disposed || !_commands.TryGetValue((command.PluginId, command.CommandId), out var entry)
+            || _modules[command.PluginId].State != ExtensionState.Running) return false;
+        execution = ExecuteAsync(entry.Handler);
+        return true;
+    }
+    private static async Task ExecuteAsync(Func<Task> handler) => await handler();
     private void Fail(Module module, Exception error, bool recordFailure = true)
     {
         if (module.State is ExtensionState.Failed or ExtensionState.Stopped) return;
@@ -133,6 +181,7 @@ public sealed class ModuleRuntime : IDisposable
     }
     private void Stop(Module module)
     {
+        foreach (var key in _commands.Keys.Where(key => key.Owner == module.Manifest.Id).ToArray()) _commands.Remove(key);
         foreach (var type in _exports.Where(item => item.Value.Owner == module.Manifest.Id).Select(item => item.Key).ToArray()) _exports.Remove(type);
         try { module.Instance?.Stop(); } catch (Exception ex) { module.Error = ex.Message; }
         module.Context?.Dispose(); module.Instance = null; module.Context = null;
@@ -140,6 +189,8 @@ public sealed class ModuleRuntime : IDisposable
     }
     private void Notify()
     {
+        Commands = Array.AsReadOnly(_commands.Values.Select(entry => entry.Command)
+            .Where(command => _modules[command.PluginId].State == ExtensionState.Running).ToArray());
         foreach (Action observer in Changed?.GetInvocationList() ?? Array.Empty<Delegate>()) try { observer(); } catch { }
     }
     public void Dispose()
@@ -147,6 +198,7 @@ public sealed class ModuleRuntime : IDisposable
         if (_disposed) return; _disposed = true;
         foreach (var module in _started.AsEnumerable().Reverse()) Stop(module);
         _exports.Clear(); _services.Clear(); _started.Clear();
+        _commands.Clear(); Commands = Array.Empty<ExtensionCommand>();
     }
     private sealed class Context(ModuleRuntime runtime, Module owner) : IModuleContext, IDisposable
     {
@@ -159,6 +211,18 @@ public sealed class ModuleRuntime : IDisposable
             runtime._exports.Add(typeof(T), (owner.Manifest.Id, service ?? throw new ArgumentNullException(nameof(service))));
         }
         public void RegisterCleanup(Action cleanup) { if (_disposed) cleanup(); else _cleanup.Push(cleanup); }
+        public void RegisterCommand(ModuleCommand command, Func<Task> handler)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            ArgumentNullException.ThrowIfNull(command);
+            ArgumentNullException.ThrowIfNull(handler);
+            if (owner.State != ExtensionState.Starting) throw new InvalidOperationException("Register module commands during startup.");
+            if (string.IsNullOrWhiteSpace(command.Id) || string.IsNullOrWhiteSpace(command.Title))
+                throw new ArgumentException("Module commands require an ID and title.");
+            var entry = new ExtensionCommand(owner.Manifest.Id, command.Id, command.Title, command.Description)
+            { Glyph = command.Glyph, Placement = command.Placement, ShowOnDesktop = command.ShowOnDesktop };
+            runtime._commands.Add((owner.Manifest.Id, command.Id), (entry, handler));
+        }
         public Action Protect(Action callback) => () =>
         {
             if (owner.State is not (ExtensionState.Running or ExtensionState.Starting)) return;

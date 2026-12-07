@@ -2,6 +2,7 @@ using System.Diagnostics;
 using InkCanvas.Controls.Controls;
 using InkCanvas.Core.Localization;
 using InkCanvas.Modules.AiAssistant.Mermaid;
+using InkCanvas.Controls.Theming;
 using Microsoft.Graphics.Canvas.UI.Xaml;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
@@ -191,6 +192,7 @@ internal sealed class AssistantMermaidView : StackPanel
             if (w > 0 && h > 0) diagram.Invalidate(new Rect(x, y, w, h));
         }) : null;
         dialog.Opened += (_, _) => motion?.Start();
+        LocalizedTypography.Apply(dialog);
         try { await dialog.ShowAsync(); }
         catch (Exception error) when (error is InvalidOperationException or System.Runtime.InteropServices.COMException) { }
         finally { motion?.Stop(); diagram.RemoveFromVisualTree(); }
@@ -226,3 +228,4 @@ internal sealed class AssistantMermaidView : StackPanel
         if (!string.IsNullOrEmpty(scene.Description)) AutomationProperties.SetHelpText(element, scene.Description);
     }
 }
+

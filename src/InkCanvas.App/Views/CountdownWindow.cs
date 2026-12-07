@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using InkCanvas.Core.Localization;
 using InkCanvas.Features.Tools;
+using InkCanvas.Controls.Theming;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 
@@ -36,6 +37,7 @@ public sealed partial class CountdownWindow : Window, IDisposable
         _timer.Tick += TimerTick;
         if (defaultMinutes > 0) _session.SetDuration(Math.Clamp(defaultMinutes, 1, 5999) * 60);
         BuildLayout(theme);
+        LocalizedTypography.ApplyToWindow(this);
         Closed += (_, _) => Dispose();
         RefreshState();
     }

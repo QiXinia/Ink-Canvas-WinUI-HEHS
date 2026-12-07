@@ -1,5 +1,6 @@
 using InkCanvas.Controls.Controls;
 using InkCanvas.Core.Localization;
+using InkCanvas.Controls.Theming;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -49,6 +50,7 @@ public sealed partial class AssistantWindow
             var name = new TextBox { Text = chat.Title, MaxLength = 80 };
             var dialog = new ContentDialog { XamlRoot = _root.XamlRoot, Title = Loc.T("modules.ai.layout.renameTitle"), Content = name,
                 PrimaryButtonText = Loc.T("modules.ai.layout.save"), CloseButtonText = Loc.T("modules.ai.layout.cancel"), DefaultButton = ContentDialogButton.Primary };
+            LocalizedTypography.Apply(dialog);
             if (await dialog.ShowAsync() != ContentDialogResult.Primary || string.IsNullOrWhiteSpace(name.Text)) return;
             chat.Title = name.Text.Trim(); chat.UpdatedAt = DateTimeOffset.Now; RefreshChat(chat); Changed?.Invoke();
         };
@@ -59,6 +61,7 @@ public sealed partial class AssistantWindow
             var workspace = _workspace;
             var dialog = new ContentDialog { XamlRoot = _root.XamlRoot, Title = Loc.T("modules.ai.layout.deleteTitle"), Content = Loc.T("modules.ai.layout.deleteMessage", chat.Title),
                 PrimaryButtonText = Loc.T("modules.ai.layout.delete"), CloseButtonText = Loc.T("modules.ai.layout.cancel"), DefaultButton = ContentDialogButton.Close };
+            LocalizedTypography.Apply(dialog);
             if (await dialog.ShowAsync() != ContentDialogResult.Primary || !ReferenceEquals(workspace, _workspace)) return;
             ConversationChanging?.Invoke();
             if (!ReferenceEquals(workspace, _workspace)) return;
@@ -151,3 +154,4 @@ public sealed partial class AssistantWindow
         AutomationProperties.SetName(button, name); ToolTipService.SetToolTip(button, name); return button;
     }
 }
+

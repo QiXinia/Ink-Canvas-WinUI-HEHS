@@ -5,6 +5,7 @@ using InkCanvas.Core.Localization;
 using InkCanvas.Features.Board;
 using InkCanvas.Platform.Interop;
 using InkCanvas.Platform.System;
+using InkCanvas.Controls.Theming;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
@@ -32,6 +33,7 @@ internal sealed class DesktopVideoWindow : Window
         _asset = asset;
         Title = Loc.T("app.window.media", asset.Name);
         Content = new Grid { Background = new SolidColorBrush(Microsoft.UI.Colors.Black), Children = { _media } };
+        LocalizedTypography.ApplyToWindow(this);
         WindowChrome.MakeBorderless(this, noActivate: true);
         _media.SetPage(board, asset.Id);
         _data = asset.Data;

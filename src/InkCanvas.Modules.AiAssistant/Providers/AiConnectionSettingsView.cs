@@ -1,5 +1,6 @@
 using InkCanvas.Controls.Controls;
 using InkCanvas.Core.Localization;
+using InkCanvas.Controls.Theming;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -220,6 +221,7 @@ internal sealed class AiConnectionSettingsView : Grid
             var dialog = new ContentDialog { XamlRoot = XamlRoot, Title = Loc.T("modules.ai.connectionSettings.deleteAiConnection"),
                 Content = Loc.T("modules.ai.connectionSettings.deleteConfirm"), PrimaryButtonText = Loc.T("modules.ai.connectionSettings.delete"), CloseButtonText = Loc.T("modules.ai.connectionSettings.cancel"),
                 DefaultButton = ContentDialogButton.Close };
+            LocalizedTypography.Apply(dialog);
             if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
             Execute(() =>
             {
@@ -443,3 +445,4 @@ internal sealed class AiConnectionSettingsView : Grid
             (_delete, Loc.T("modules.ai.connectionSettings.deleteConnection")), (_images, Loc.T("modules.ai.connectionSettings.sendScreenshots")), (_search, Loc.T("modules.ai.connectionSettings.webSearch")) }) AutomationProperties.SetName(control, name);
     }
 }
+

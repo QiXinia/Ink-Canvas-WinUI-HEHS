@@ -1,4 +1,5 @@
 using InkCanvas.Core.AiAssistant;
+using InkCanvas.Core.Localization;
 using InkCanvas.Ink;
 using InkCanvas.Features.Board.AiObjects;
 
@@ -29,7 +30,7 @@ public sealed class BoardPlanNativeResult
 /// </summary>
 public static class BoardPlanWriter
 {
-    private const string TextFontFamily = "Microsoft YaHei UI";
+    private static string TextFontFamily => InkFontDefaults.TextFontFamily;
     private const string FormulaFontFamily = "Cambria Math";
     private const string TextColor = "#FF202024";
     private const double MinFontSize = 12;

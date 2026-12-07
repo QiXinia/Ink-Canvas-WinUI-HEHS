@@ -1,5 +1,6 @@
 using System.Numerics;
 using InkCanvas.Core.Ink;
+using InkCanvas.Core.Localization;
 using InkCanvas.Core.Selection;
 using InkCanvas.Ink;
 
@@ -30,7 +31,7 @@ public sealed class BoardTextObject : ISelectionElement, IGroupedSelectionElemen
 
     public string Dynasty { get; set; } = "";
 
-    public string FontFamily { get; set; } = "Microsoft YaHei UI";
+    public string FontFamily { get; set; } = InkFontDefaults.TextFontFamily;
 
     public double FontSize { get; set; } = 32;
 

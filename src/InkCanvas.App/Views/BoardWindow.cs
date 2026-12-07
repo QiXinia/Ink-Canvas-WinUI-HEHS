@@ -1,4 +1,4 @@
-﻿using InkCanvas.App.Services;
+using InkCanvas.App.Services;
 using InkCanvas.Controls.Animation;
 using InkCanvas.Controls.Lifecycle;
 using InkCanvas.Controls.Controls;
@@ -309,6 +309,7 @@ public sealed partial class BoardWindow : Window
             if (owner is not null) PlaceSideBoard(owner);
         }
         else SetFullscreen(true);
+        LocalizedTypography.ApplyToWindow(this);
     }
 
     // ---- strip construction -------------------------------------------------
@@ -1640,6 +1641,7 @@ public sealed partial class BoardWindow : Window
             Title = Loc.T("board.page.renameTitle"), Content = input, PrimaryButtonText = Loc.T("board.common.save"), CloseButtonText = Loc.T("board.common.cancel"),
             DefaultButton = ContentDialogButton.Primary, XamlRoot = _contentRoot.XamlRoot,
         };
+        LocalizedTypography.Apply(dialog);
         if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
         int index = _board.Pages.ToList().IndexOf(page);
         _board.RenamePage(index, input.Text);
@@ -1912,6 +1914,7 @@ public sealed partial class BoardWindow : Window
         _editingAiCard = true;
         try
         {
+            LocalizedTypography.Apply(dialog);
             if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
 
             string text = editor.Text ?? "";
@@ -2301,6 +2304,7 @@ public sealed partial class BoardWindow : Window
             CloseButtonText = Loc.T("board.common.gotIt"),
             XamlRoot = root.XamlRoot,
         };
+        LocalizedTypography.Apply(dialog);
         await dialog.ShowAsync();
     }
 
@@ -2316,6 +2320,7 @@ public sealed partial class BoardWindow : Window
             DefaultButton = ContentDialogButton.Close,
             XamlRoot = root.XamlRoot,
         };
+        LocalizedTypography.Apply(dialog);
         return await dialog.ShowAsync() == ContentDialogResult.Primary;
     }
 
@@ -2343,3 +2348,4 @@ public sealed partial class BoardWindow : Window
         public InkColorBadge ColorBadge { get; set; }
     }
 }
+

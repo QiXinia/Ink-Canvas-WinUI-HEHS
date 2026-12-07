@@ -53,6 +53,19 @@ public static class LocalizedTypography
     }
 
     /// <summary>
+    /// Applies localized typography and reading direction to a window's content when it has
+    /// already been built. Top-level windows call this at the end of construction; the content
+    /// root then propagates both properties to descendants through WinUI inheritance.
+    /// </summary>
+    public static void ApplyToWindow(Window window)
+    {
+        if (window?.Content is FrameworkElement root)
+        {
+            Apply(root);
+        }
+    }
+
+    /// <summary>
     /// Applies the locale's reading direction to <paramref name="root"/> and its visual subtree,
     /// and the locale font family to every text-bearing element found in it. Runs at most
     /// <see cref="MaxDepth"/> levels deep and visits each element once, so a template or a

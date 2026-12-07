@@ -5,6 +5,7 @@ using InkCanvas.Core.Diagnostics;
 using InkCanvas.Core.Localization;
 using InkCanvas.Features.Tools;
 using InkCanvas.Platform.System;
+using InkCanvas.Controls.Theming;
 using Microsoft.Graphics.Canvas;
 using Microsoft.Graphics.Canvas.Geometry;
 using Microsoft.Graphics.Canvas.UI.Xaml;
@@ -121,6 +122,7 @@ public sealed class MagnifierWindow : Window
         outer.KeyboardAccelerators.Add(escape);
 
         Content = outer;
+        LocalizedTypography.ApplyToWindow(this);
 
         WindowChrome.MakeBorderless(this, topmost: true, resizable: false);
         LayoutLens();

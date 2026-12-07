@@ -1,8 +1,9 @@
-﻿using InkCanvas.App.Services;
+using InkCanvas.App.Services;
 using InkCanvas.Controls.Controls;
 using InkCanvas.Core.Localization;
 using InkCanvas.Core.Update;
 using InkCanvas.Core.Versioning;
+using InkCanvas.Controls.Theming;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -113,6 +114,7 @@ internal sealed class UpdateWindow : Window
         root.Children.Add(footerBorder);
         root.KeyDown += (_, args) => { if (args.Key == Windows.System.VirtualKey.Escape) { args.Handled = true; Close(); } };
         Content = root;
+        LocalizedTypography.ApplyToWindow(this);
         WindowChrome.MakeStandard(this, 640, notice ? 390 : 660);
         if (AppWindow.Presenter is OverlappedPresenter presenter) { presenter.IsMaximizable = false; presenter.IsMinimizable = false; }
         WindowFrame.Attach(this, root).UseMica();

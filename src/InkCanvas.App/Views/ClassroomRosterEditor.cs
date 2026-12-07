@@ -1,6 +1,7 @@
-﻿using InkCanvas.App.Services;
+using InkCanvas.App.Services;
 using InkCanvas.Core.Localization;
 using InkCanvas.Features.Tools;
+using InkCanvas.Controls.Theming;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -158,9 +159,11 @@ internal sealed class ClassroomRosterEditor : Grid
         var dialog = new ContentDialog { Title = Loc.T("dialogs.roster.confirmClose.title"), Content = Loc.T("dialogs.roster.confirmClose.message"),
             PrimaryButtonText = Loc.T("dialogs.roster.confirmClose.save"), SecondaryButtonText = Loc.T("dialogs.roster.confirmClose.discard"), CloseButtonText = Loc.T("dialogs.roster.confirmClose.cancel"),
             DefaultButton = ContentDialogButton.Primary, XamlRoot = XamlRoot };
+        LocalizedTypography.Apply(dialog);
         var result = await dialog.ShowAsync();
         return result == ContentDialogResult.Secondary || result == ContentDialogResult.Primary && await SaveAsync();
     }
 
     internal void Close() => _closed = true;
 }
+

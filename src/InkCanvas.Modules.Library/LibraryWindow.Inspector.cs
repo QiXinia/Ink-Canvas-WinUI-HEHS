@@ -2,6 +2,7 @@ using InkCanvas.Controls.Controls;
 using InkCanvas.Core.Localization;
 using InkCanvas.Features.Board;
 using InkCanvas.Host.Contracts;
+using InkCanvas.Controls.Theming;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -294,6 +295,7 @@ internal sealed partial class LibraryWindow
         if (AcademicSubjects.IsValid(levels.SelectedItem as string, metadata?.Subject)) subjects.SelectedItem = metadata.Subject;
         var dialog = new ContentDialog { Title = Loc.T("modules.library.inspector.classification"), Content = new StackPanel { Spacing = 12, Children = { levels, subjects } },
             PrimaryButtonText = Loc.T("modules.library.inspector.save"), CloseButtonText = Loc.T("modules.library.window.cancel"), XamlRoot = _root.XamlRoot };
+        LocalizedTypography.Apply(dialog);
         if (await dialog.ShowAsync() != ContentDialogResult.Primary || _closed) return;
         string subject = subjects.SelectedItem as string;
         await _store.WriteClassificationAsync(entry, levels.SelectedItem as string, subject == CategoryUncategorized ? "" : subject,
@@ -301,3 +303,4 @@ internal sealed partial class LibraryWindow
         await RefreshAsync();
     }
 }
+

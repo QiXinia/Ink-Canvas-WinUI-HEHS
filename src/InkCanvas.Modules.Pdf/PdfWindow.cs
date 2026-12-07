@@ -1,4 +1,4 @@
-﻿using System.Numerics;
+using System.Numerics;
 using InkCanvas.Controls.Controls;
 using InkCanvas.Controls.Lifecycle;
 using InkCanvas.Core.Ink;
@@ -12,6 +12,7 @@ using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Microsoft.UI.Windowing;
 using InkCanvas.Pdf;
+using InkCanvas.Controls.Theming;
 using Microsoft.Graphics.Canvas;
 using Microsoft.Graphics.Canvas.UI.Xaml;
 using Microsoft.UI.Dispatching;
@@ -90,6 +91,7 @@ public sealed partial class PdfWindow : Window, IDocumentWorkspace
         _host = host;
         Title = "Ink Canvas PDF";
         Content = _windowBody;
+        LocalizedTypography.ApplyToWindow(this);
         _host.ConfigureWindow(this, 1120, 820, topmost: false);
         _frame = WindowFrame.Attach(this, _windowBody).UseMica();
         _frame.Header.IconSource = new SymbolIconSource { Symbol = Symbol.Page };
@@ -681,6 +683,7 @@ public sealed partial class PdfWindow : Window, IDocumentWorkspace
     private Task<ContentDialogResult> MessageAsync(string title, string message)
     {
         var dialog = new ContentDialog { Title = title, Content = new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap }, CloseButtonText = Loc.T("modules.pdf.close.close"), XamlRoot = _root.XamlRoot };
+        LocalizedTypography.Apply(dialog);
         return dialog.ShowAsync().AsTask();
     }
     public async Task<bool> CloseAsync()
@@ -699,6 +702,7 @@ public sealed partial class PdfWindow : Window, IDocumentWorkspace
                 var dialog = new ContentDialog { Title = Loc.T("modules.pdf.close.confirmTitle"), Content = Path.GetFileName(_targetPath) + Loc.T("modules.pdf.close.unsavedSuffix"),
                     PrimaryButtonText = Loc.T("modules.pdf.close.save"), SecondaryButtonText = Loc.T("modules.pdf.close.dontSave"), CloseButtonText = Loc.T("modules.pdf.close.cancel"), DefaultButton = ContentDialogButton.Primary, XamlRoot = _root.XamlRoot };
                 Activate();
+                LocalizedTypography.Apply(dialog);
                 var answer = await dialog.ShowAsync();
                 if (answer == ContentDialogResult.None) return false;
                 if (answer == ContentDialogResult.Primary && !await SaveAsync()) return false;
@@ -722,3 +726,4 @@ public sealed partial class PdfWindow : Window, IDocumentWorkspace
         _renderCancellation?.Dispose(); _detailCancellation?.Dispose(); _searchCancellation?.Dispose(); _thumbnailCancellation.Dispose(); _lifetime.Dispose();
     }
 }
+

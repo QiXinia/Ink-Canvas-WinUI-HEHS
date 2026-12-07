@@ -7,6 +7,7 @@ using InkCanvas.Controls.Lifecycle;
 using InkCanvas.Core.Ink;
 using InkCanvas.Core.Localization;
 using InkCanvas.Host.Contracts;
+using InkCanvas.Controls.Theming;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -124,6 +125,7 @@ public sealed partial class GeometryWorkbenchWindow : Window
         _casRefresh.Tick += (_, _) => _ = RefreshCasWorksheetAsync();
         BuildInterface();
         Content = _root;
+        LocalizedTypography.ApplyToWindow(this);
         host.ConfigureNormalWindow(this, 1380, 940);
         WindowFrame.Attach(this, _root).UseMica();
         Document.EvaluationChanged += QueueCalculation;
@@ -716,6 +718,7 @@ public sealed partial class GeometryWorkbenchWindow : Window
         var dialog = new ContentDialog { XamlRoot = _root.XamlRoot, Title = Loc.T("modules.geometry.workbench.setWorkPlaneOffsetTitle"), Content = box,
             PrimaryButtonText = Loc.T("modules.geometry.workbench.apply"), CloseButtonText = Loc.T("modules.geometry.workbench.cancel"), DefaultButton = ContentDialogButton.Primary };
         dialog.PrimaryButtonClick += (_, args) => args.Cancel = !double.IsFinite(box.Value) || Math.Abs(box.Value) > 1e6;
+        LocalizedTypography.Apply(dialog);
         if (await dialog.ShowAsync() == ContentDialogResult.Primary && !_closed && ReferenceEquals(graphics, _view))
         {
             SaveGraphics(ActiveGraphics with { WorkPlaneOffset = box.Value });
@@ -1680,3 +1683,4 @@ public sealed partial class GeometryWorkbenchWindow : Window
         _primaryView.Dispose(); _secondaryView?.Dispose(); _spatialView?.Dispose(); Handwriting.Dispose();
     }
 }
+

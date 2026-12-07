@@ -1,4 +1,4 @@
-﻿using System.ComponentModel;
+using System.ComponentModel;
 using InkCanvas.App.Services;
 using InkCanvas.Controls.Animation;
 using InkCanvas.Controls.Controls;
@@ -47,6 +47,7 @@ public sealed partial class LotteryWindow : Window
         Title = Loc.T("app.window.lottery");
         BuildUi();
         Content = _root;
+        LocalizedTypography.ApplyToWindow(this);
         WindowChrome.MakeStandard(this, 1100, 720);
         WindowFrame.Attach(this, _root).UseMica();
         WindowChrome.ApplyTheme(this, theme);

@@ -3,6 +3,7 @@ using InkCanvas.Controls.Controls;
 using InkCanvas.Core.Localization;
 using InkCanvas.Features.Ppt;
 using InkCanvas.Platform.System;
+using InkCanvas.Controls.Theming;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
@@ -131,6 +132,7 @@ public sealed class SlideNavigatorWindow : Window
             Child = layout,
         };
         Content = _root;
+        LocalizedTypography.ApplyToWindow(this);
 
         WindowChrome.MakeBorderless(this, topmost: true, resizable: false);
         WindowChrome.ApplyTheme(this, theme);

@@ -84,6 +84,7 @@ internal sealed class BarPanelWindow : Window
             VerticalAlignment = VerticalAlignment.Top,
         };
         Content = _scaledHost;
+        LocalizedTypography.ApplyToWindow(this);
 
         WindowChrome.MakeBorderless(this, topmost: true, noActivate: true);
         FloatingBarWindow.EnableTransparency(this);

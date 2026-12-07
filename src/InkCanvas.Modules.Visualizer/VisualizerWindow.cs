@@ -1,6 +1,7 @@
 using System.Numerics;
 using InkCanvas.Core.Localization;
 using InkCanvas.Host.Contracts;
+using InkCanvas.Controls.Theming;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
@@ -39,6 +40,7 @@ internal sealed partial class VisualizerWindow : Window, IDocumentWorkspace, IDo
         _toastTimer.Tick += (_, _) => _toast.Visibility = Visibility.Collapsed;
         BuildLayout();
         Content = _root;
+        LocalizedTypography.ApplyToWindow(this);
         SetLayout(1);
         Refresh();
         Closed += (_, _) =>

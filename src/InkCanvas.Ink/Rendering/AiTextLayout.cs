@@ -1,3 +1,4 @@
+using InkCanvas.Core.Localization;
 using InkCanvas.Ink;
 using Microsoft.Graphics.Canvas;
 using Microsoft.Graphics.Canvas.Text;
@@ -14,7 +15,7 @@ public sealed class AiTextRenderSpec
     public string Title { get; init; } = "";
     public string Author { get; init; } = "";
     public string Dynasty { get; init; } = "";
-    public string FontFamily { get; init; } = "Microsoft YaHei UI";
+    public string FontFamily { get; init; } = InkFontDefaults.TextFontFamily;
     public float FontSize { get; init; } = 32;
     public float LineHeight { get; init; } = 1.4f;
     public string Align { get; init; } = "left";
@@ -28,7 +29,7 @@ public sealed class AiTextRenderSpec
         Title = text.Title ?? "",
         Author = text.Author ?? "",
         Dynasty = text.Dynasty ?? "",
-        FontFamily = string.IsNullOrWhiteSpace(text.FontFamily) ? "Microsoft YaHei UI" : text.FontFamily,
+        FontFamily = string.IsNullOrWhiteSpace(text.FontFamily) ? InkFontDefaults.TextFontFamily : text.FontFamily,
         FontSize = text.FontSize > 0 ? (float)text.FontSize : 32f,
         LineHeight = text.LineHeight > 0 ? (float)text.LineHeight : 1.4f,
         Align = text.Align ?? "left",
@@ -102,7 +103,7 @@ public static class AiTextLayoutBuilder
         float availableWidth = MathF.Max(1f, width);
         float fontSize = float.IsFinite(spec.FontSize) && spec.FontSize > 0 ? Math.Clamp(spec.FontSize, 6f, 400f) : 32f;
         float lineHeight = float.IsFinite(spec.LineHeight) && spec.LineHeight > 0 ? Math.Clamp(spec.LineHeight, 0.8f, 3f) : 1.4f;
-        string family = string.IsNullOrWhiteSpace(spec.FontFamily) ? "Microsoft YaHei UI" : spec.FontFamily;
+        string family = string.IsNullOrWhiteSpace(spec.FontFamily) ? InkFontDefaults.TextFontFamily : spec.FontFamily;
         CanvasHorizontalAlignment alignment = ParseAlignment(spec.Align);
 
         var plan = new AiTextLayoutPlan { Alignment = alignment };

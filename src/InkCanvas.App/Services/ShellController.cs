@@ -22,6 +22,7 @@ using InkCanvas.Features.AiAssistant;
 using InkCanvas.Features.Classroom;
 using InkCanvas.Platform.Input;
 using InkCanvas.Platform.Windows;
+using InkCanvas.Controls.Theming;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -548,6 +549,7 @@ public sealed partial class ShellController : IShellActions, IDisposable
                 DefaultButton = ContentDialogButton.Primary,
                 XamlRoot = root.XamlRoot,
             };
+            LocalizedTypography.Apply(dialog);
             ContentDialogResult result = await dialog.ShowAsync();
             if (result == ContentDialogResult.Primary)
             {
@@ -602,6 +604,7 @@ public sealed partial class ShellController : IShellActions, IDisposable
             DefaultButton = ContentDialogButton.Close,
             XamlRoot = root.XamlRoot,
         };
+        LocalizedTypography.Apply(dialog);
         return await dialog.ShowAsync() == ContentDialogResult.Primary;
     }
 
@@ -2598,3 +2601,4 @@ public sealed partial class ShellController : IShellActions, IDisposable
         Services.Dispose();
     }
 }
+

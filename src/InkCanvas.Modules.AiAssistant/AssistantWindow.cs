@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using InkCanvas.Controls.Controls;
 using InkCanvas.Core.Localization;
+using InkCanvas.Controls.Theming;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Markup;
@@ -71,6 +72,7 @@ public sealed partial class AssistantWindow : Window
             ScrollToEnd();
         };
         BuildLayout(); Content = _root;
+        LocalizedTypography.ApplyToWindow(this);
         _root.ActualThemeChanged += (_, _) => RefreshTheme();
         _root.Loaded += (_, _) => RefreshTheme();
         base.Closed += (_, _) => { _closed = true; _mermaid.Dispose(); CloseEdgeHandle(); Closed?.Invoke(); };

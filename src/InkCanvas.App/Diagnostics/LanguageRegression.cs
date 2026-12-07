@@ -77,6 +77,15 @@ internal static class LanguageRegression
             string arabicFont = LocalizedTypography.ResolveFontFamily("ar");
             Check("ar font is Segoe UI", arabicFont == "Segoe UI", arabicFont);
 
+            // The ink-text defaults mirror the UI font table; keep both in sync so new board
+            // text objects use the same family the rest of the UI shows.
+            string japaneseInk = InkFontDefaults.ForTag("ja-JP");
+            Check("ja-JP ink font is Yu Gothic UI", japaneseInk == "Yu Gothic UI", japaneseInk);
+            string traditionalInk = InkFontDefaults.ForTag("zh-Hant-TW");
+            Check("zh-Hant-TW ink font is Microsoft JhengHei UI", traditionalInk == "Microsoft JhengHei UI", traditionalInk);
+            string defaultInk = InkFontDefaults.ForTag("en-US");
+            Check("default ink font is Microsoft YaHei UI", defaultInk == "Microsoft YaHei UI", defaultInk);
+
             BuiltinLocale arabic = BuiltinLocales.All.FirstOrDefault(locale => locale.Tag == "ar");
             Check("ar is right-to-left", arabic?.Rtl == true);
             BuiltinLocale english = BuiltinLocales.All.FirstOrDefault(locale => locale.Tag == "en-US");

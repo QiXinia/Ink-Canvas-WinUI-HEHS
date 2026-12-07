@@ -1,9 +1,10 @@
-﻿using InkCanvas.App.Services;
+using InkCanvas.App.Services;
 using InkCanvas.Core.Localization;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using InkCanvas.Controls.Controls;
+using InkCanvas.Controls.Theming;
 
 namespace InkCanvas.App.Views;
 
@@ -54,6 +55,7 @@ internal sealed class FoldedBarHandleWindow : Window
         // reapplies the previous manual=true state and immediately hides the restored bar.
         hit.Click += (_, _) => _owner.Bar.Shell?.ToggleFold();
         Content = hit;
+        LocalizedTypography.ApplyToWindow(this);
         WindowChrome.MakeBorderless(this, topmost: true, noActivate: true);
         FloatingBarWindow.EnableTransparency(this);
         WindowChrome.ClipToSurfaces(this, () => new[] { root });

@@ -1,5 +1,6 @@
 using InkCanvas.App.Services;
 using InkCanvas.Core.Localization;
+using InkCanvas.Controls.Theming;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -28,6 +29,7 @@ internal sealed class ResumeReminderWindow : Window
                 new TextBlock { Text = title, FontSize = 16, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Foreground = foreground },
                 new TextBlock { Text = description, TextWrapping = TextWrapping.Wrap, Foreground = foreground }, actions } } };
         WindowChrome.MakeBorderless(this, topmost: true, noActivate: true);
+        LocalizedTypography.ApplyToWindow(this);
         WindowChrome.ApplyTheme(this, theme);
         WindowChrome.ClipToSurfaces(this, () => new[] { (Border)Content });
         _timer = DispatcherQueue.CreateTimer(); _timer.Interval = TimeSpan.FromSeconds(8); _timer.IsRepeating = false;

@@ -8,6 +8,7 @@ using InkCanvas.Core.Ink;
 using InkCanvas.Core.Localization;
 using InkCanvas.Core.Selection;
 using InkCanvas.Host.Contracts;
+using InkCanvas.Controls.Theming;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -133,6 +134,7 @@ public sealed class GeometryWindow : Window
         var previewFrame = new Border { Child = _preview, Background = new SolidColorBrush(Microsoft.UI.Colors.White), Margin = new Thickness(0, 0, 16, 0), CornerRadius = new CornerRadius(8) };
         Grid.SetColumn(previewFrame, 1); body.Children.Add(previewFrame); Grid.SetRow(_status, 2); _root.Children.Add(_status);
         Content = _root; _host.ConfigureNormalWindow(this);
+        LocalizedTypography.ApplyToWindow(this);
         WindowFrame.Attach(this, _root).UseMica();
         _debounce = DispatcherQueue.CreateTimer(); _debounce.Interval = TimeSpan.FromMilliseconds(110); _debounce.IsRepeating = false;
         _debounce.Tick += (_, _) => _pendingCalculation = CalculateCoreAsync();

@@ -3,6 +3,7 @@ using InkCanvas.Controls.Animation;
 using InkCanvas.Core.Localization;
 using InkCanvas.Features.Classroom;
 using InkCanvas.Platform.System;
+using InkCanvas.Controls.Theming;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
@@ -121,6 +122,7 @@ public sealed class SpotlightWindow : Window
         _root.KeyboardAccelerators.Add(escape);
 
         Content = _root;
+        LocalizedTypography.ApplyToWindow(this);
 
         WindowChrome.MakeBorderless(this, topmost: true, resizable: false);
         var work = ScreenService.WorkArea;

@@ -1,6 +1,7 @@
 using InkCanvas.Controls.Controls;
 using InkCanvas.Core.Localization;
 using InkCanvas.Host.Contracts;
+using InkCanvas.Controls.Theming;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -75,6 +76,7 @@ internal sealed partial class LibraryWindow : Window
         _action.IsEnabled = false;
         Build();
         Content = _root;
+        LocalizedTypography.ApplyToWindow(this);
         host.ConfigureWindow(this);
         var frame = WindowFrame.Attach(this, _root).UseMica();
         _search.MaxWidth = 420;
@@ -318,6 +320,7 @@ internal sealed partial class LibraryWindow : Window
     {
         var input = new TextBox { Text = initial, MinWidth = 260 };
         var dialog = new ContentDialog { Title = title, Content = input, PrimaryButtonText = Loc.T("modules.library.window.ok"), CloseButtonText = Loc.T("modules.library.window.cancel"), XamlRoot = _root.XamlRoot };
+        LocalizedTypography.Apply(dialog);
         return await dialog.ShowAsync() == ContentDialogResult.Primary ? input.Text : null;
     }
     private async Task NewFolderAsync()
@@ -367,8 +370,13 @@ internal sealed partial class LibraryWindow : Window
     {
         RelocatePaths(previous, path); await _store.SaveAsync(); await RefreshAsync();
     });
-    private async Task<bool> ConfirmAsync(string title, string message) => await new ContentDialog
-    { Title = title, Content = message, PrimaryButtonText = Loc.T("modules.library.window.replace"), CloseButtonText = Loc.T("modules.library.window.cancel"), DefaultButton = ContentDialogButton.Close, XamlRoot = _root.XamlRoot }.ShowAsync() == ContentDialogResult.Primary;
+    private async Task<bool> ConfirmAsync(string title, string message)
+    {
+        var dialog = new ContentDialog
+        { Title = title, Content = message, PrimaryButtonText = Loc.T("modules.library.window.replace"), CloseButtonText = Loc.T("modules.library.window.cancel"), DefaultButton = ContentDialogButton.Close, XamlRoot = _root.XamlRoot };
+        LocalizedTypography.Apply(dialog);
+        return await dialog.ShowAsync() == ContentDialogResult.Primary;
+    }
 
     private async Task RunAsync(Func<Task> action)
     {
@@ -377,3 +385,4 @@ internal sealed partial class LibraryWindow : Window
         catch (Exception ex) { if (!_closed) _status.Text = ex.GetBaseException().Message; }
     }
 }
+

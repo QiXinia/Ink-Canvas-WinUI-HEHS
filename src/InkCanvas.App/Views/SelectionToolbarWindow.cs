@@ -37,6 +37,7 @@ public sealed class SelectionToolbarWindow : Window
         _scaled = new Viewbox { Child = _surface, Stretch = Stretch.Uniform,
             HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
         Content = _scaled;
+        LocalizedTypography.ApplyToWindow(this);
         WindowChrome.MakeBorderless(this, noActivate: true);
         FloatingBarWindow.EnableTransparency(this);
         WindowChrome.ClipToSurfaces(this, () => new[] { _surface });

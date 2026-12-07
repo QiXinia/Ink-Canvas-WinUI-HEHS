@@ -2,6 +2,7 @@ using System.Numerics;
 using InkCanvas.AnalyticGeometry.Algebra;
 using InkCanvas.AnalyticGeometry.Construction;
 using InkCanvas.Core.Localization;
+using InkCanvas.Controls.Theming;
 using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -445,6 +446,7 @@ public sealed partial class GeometryWorkbenchWindow
         _renameDialog = dialog;
         try
         {
+            LocalizedTypography.Apply(dialog);
             if (await dialog.ShowAsync() == ContentDialogResult.Primary && !_closed)
             {
                 var current = Document.State.Objects.FirstOrDefault(candidate => candidate.Id == item.Id);
@@ -454,3 +456,4 @@ public sealed partial class GeometryWorkbenchWindow
         finally { _renameDialog = null; }
     }
 }
+

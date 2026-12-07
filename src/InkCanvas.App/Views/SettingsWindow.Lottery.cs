@@ -1,6 +1,7 @@
 using InkCanvas.Features.Tools;
 using InkCanvas.Core.Localization;
 using InkCanvas.Core.Settings;
+using InkCanvas.Controls.Theming;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -31,6 +32,7 @@ public sealed partial class SettingsWindow
         {
             var dialog = new ContentDialog { Title = Loc.T("dialogs.lottery.clearCooldown.title"), Content = Loc.T("dialogs.lottery.clearCooldown.message"),
                 PrimaryButtonText = Loc.T("dialogs.lottery.clearCooldown.confirm"), CloseButtonText = Loc.T("dialogs.common.cancel"), XamlRoot = ((FrameworkElement)Content).XamlRoot };
+            LocalizedTypography.Apply(dialog);
             if (await dialog.ShowAsync() == ContentDialogResult.Primary)
             {
                 try
@@ -118,3 +120,4 @@ public sealed partial class SettingsWindow
         finally { _confirmingRosterClose = false; }
     }
 }
+

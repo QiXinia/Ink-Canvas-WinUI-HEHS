@@ -7,6 +7,7 @@ using InkCanvas.Core.Localization;
 using InkCanvas.Core.Settings;
 using InkCanvas.Host.Contracts;
 using InkCanvas.Platform.Interop;
+using InkCanvas.Controls.Theming;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -145,6 +146,7 @@ internal sealed class MathInkDataLabelerWindow : Window
             Child = layout,
         };
         _status.Text = Loc.T("modules.geometry.dataLabeler.instructions");
+        LocalizedTypography.ApplyToWindow(this);
         Closed += (_, _) => Dispose();
     }
 

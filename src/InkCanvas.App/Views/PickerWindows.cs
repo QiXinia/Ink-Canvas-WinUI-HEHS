@@ -2,6 +2,7 @@ using InkCanvas.App.Services;
 using InkCanvas.Controls.Controls;
 using InkCanvas.Core.Localization;
 using InkCanvas.Ink;
+using InkCanvas.Controls.Theming;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -78,6 +79,7 @@ public sealed class PenPaletteWindow : Window
         };
         AutomationProperties.SetName(scroll, Title);
         Content = scroll;
+        LocalizedTypography.ApplyToWindow(this);
 
         WindowChrome.MakeBorderless(this, topmost: true, noActivate: true);
         // WPF AllowsTransparency: FloatBarBackground is white@0.75 / black@0.6, so the popup
@@ -394,6 +396,7 @@ public sealed class ShapePickerWindow : Window
         };
         AutomationProperties.SetName(scroll, Loc.T("dialogs.picker.shapeTitle"));
         Content = scroll;
+        LocalizedTypography.ApplyToWindow(this);
 
         WindowChrome.MakeBorderless(this, topmost: true, noActivate: true);
         FloatingBarWindow.EnableTransparency(this);

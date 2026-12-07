@@ -1,5 +1,6 @@
 using InkCanvas.AnalyticGeometry.Construction;
 using InkCanvas.Core.Localization;
+using InkCanvas.Controls.Theming;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 
@@ -59,6 +60,7 @@ public sealed partial class GeometryWorkbenchWindow
         try
         {
             _toolDialog = dialog;
+            LocalizedTypography.Apply(dialog);
             await dialog.ShowAsync();
         }
         finally
@@ -68,3 +70,4 @@ public sealed partial class GeometryWorkbenchWindow
         }
     }
 }
+

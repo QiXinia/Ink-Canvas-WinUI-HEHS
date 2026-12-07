@@ -1,4 +1,5 @@
 using System.Globalization;
+using InkCanvas.Controls.Theming;
 using InkCanvas.Core.Localization;
 using Xunit;
 
@@ -252,6 +253,16 @@ public sealed class LocalizationTests : IDisposable
     {
         Loc.Initialize(null);
         Assert.Equal("Microsoft YaHei UI", InkFontDefaults.TextFontFamily);
+    }
+
+    [Theory]
+    [InlineData("ja-JP", "Yu Gothic UI")]
+    [InlineData("zh-Hant-TW", "Microsoft JhengHei UI")]
+    [InlineData("zh-Hans", "Microsoft YaHei UI")]
+    [InlineData("ar", "Segoe UI")]
+    public void LocalizedTypographyResolvesFontFamily(string tag, string expected)
+    {
+        Assert.Equal(expected, LocalizedTypography.ResolveFontFamily(tag));
     }
 
     private static Dictionary<string, string> Merge(

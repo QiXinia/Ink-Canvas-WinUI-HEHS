@@ -1,6 +1,7 @@
 using InkCanvas.App.Services;
 using InkCanvas.Controls.Controls;
 using InkCanvas.Core.Localization;
+using InkCanvas.Controls.Theming;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 
@@ -18,6 +19,7 @@ internal sealed class NamesInputWindow : Window
         _editor = new ClassroomRosterEditor(this, dataDirectory ?? LotteryWindow.DataDir)
             { Padding = new Thickness(24) };
         Content = _editor;
+        LocalizedTypography.ApplyToWindow(this);
         WindowChrome.MakeStandard(this, 680, 720);
         WindowFrame.Attach(this, _editor).UseMica();
         WindowChrome.ApplyTheme(this, theme);

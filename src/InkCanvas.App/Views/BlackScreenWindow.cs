@@ -2,6 +2,7 @@ using InkCanvas.App.Services;
 using InkCanvas.Core.Diagnostics;
 using InkCanvas.Core.Localization;
 using InkCanvas.Platform.System;
+using InkCanvas.Controls.Theming;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -63,6 +64,7 @@ public sealed class BlackScreenWindow : Window
         escape.Invoked += (_, e) => { e.Handled = true; CloseOnce(); };
         root.KeyboardAccelerators.Add(escape);
         Content = root;
+        LocalizedTypography.ApplyToWindow(this);
 
         _focusSink.Loaded += (_, _) => FocusSink();
         Activated += (_, e) =>

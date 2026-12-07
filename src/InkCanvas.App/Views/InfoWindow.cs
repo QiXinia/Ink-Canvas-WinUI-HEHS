@@ -1,8 +1,9 @@
-﻿using InkCanvas.App.Services;
+using InkCanvas.App.Services;
 using InkCanvas.Controls.Animation;
 using InkCanvas.Controls.Controls;
 using InkCanvas.Core.Localization;
 using InkCanvas.Features.Update;
+using InkCanvas.Controls.Theming;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
@@ -29,6 +30,7 @@ public sealed class InfoWindow : Window
         workspace.AddPage(Loc.T("dialogs.info.page"), "", () => body);
         workspace.SelectPage(Loc.T("dialogs.info.page"));
         FinishChrome(workspace, theme, 980, 680);
+        LocalizedTypography.ApplyToWindow(this);
     }
 
     private void FinishChrome(FrameworkElement content, int theme, int widthDip, int heightDip)
