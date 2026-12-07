@@ -2,8 +2,15 @@
   "generatorVersion": 1,
   "locales": [
     "en-US",
-    "zh-Hans"
+    "zh-Hans",
+    "es-ES",
+    "fr-FR",
+    "de-DE",
+    "ja-JP",
+    "ko-KR",
+    "zh-Hant-HK",
+    "zh-Hant-TW"
   ],
-  "keys": 3627,
-  "hash": "1e2687ad2ef561623ec2d6501eb678c0477b615573b85b89d26d7729a01855f5"
+  "keys": 4191,
+  "hash": "06998f4198ea5f3db42f87911ef96b2c1e5c43ef0b2d188bc9c39f50cbaa882c"
 }

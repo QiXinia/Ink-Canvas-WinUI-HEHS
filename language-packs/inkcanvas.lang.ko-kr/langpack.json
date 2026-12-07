@@ -1,0 +1,8 @@
+{
+  "Id": "inkcanvas.lang.ko-kr",
+  "Name": "한국어 (대한민국)",
+  "Locale": "ko-KR",
+  "Version": "1.0.0",
+  "ApiVersion": 1,
+  "Strings": "strings.json"
+}

@@ -1,0 +1,8 @@
+{
+  "Id": "inkcanvas.lang.ja-jp",
+  "Name": "日本語 (日本)",
+  "Locale": "ja-JP",
+  "Version": "1.0.0",
+  "ApiVersion": 1,
+  "Strings": "strings.json"
+}

@@ -1,0 +1,8 @@
+{
+  "Id": "inkcanvas.lang.fr-fr",
+  "Name": "Français (France)",
+  "Locale": "fr-FR",
+  "Version": "1.0.0",
+  "ApiVersion": 1,
+  "Strings": "strings.json"
+}
