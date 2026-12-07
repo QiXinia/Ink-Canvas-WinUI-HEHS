@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using InkCanvas.Extensibility;
 
 namespace InkCanvas.Host.Contracts;
@@ -8,6 +9,7 @@ public sealed record AssistantToolDefinition(string Name, string Description, st
     public string Owner { get; init; } = "host";
     public bool ReadOnly { get; init; }
     public bool ChangesTarget { get; init; }
+    public bool OpensBoardDocument { get; init; }
     public bool ExposeViaMcp { get; init; } = true;
     public bool RequiresImageInput { get; init; }
 }
@@ -16,6 +18,7 @@ public sealed record AssistantToolResult(string Text, byte[] Image = null)
     public bool IsError { get; init; }
     public JsonElement? StructuredContent { get; init; }
     public IReadOnlyList<AssistantToolImage> Images { get; init; } = Array.Empty<AssistantToolImage>();
+    [JsonIgnore] public Guid? OpenedBoardDocumentId { get; init; }
 }
 public sealed record AssistantToolImage(byte[] Data, string MimeType = "image/png");
 public sealed record AssistantContextSection(string Owner, string Text);

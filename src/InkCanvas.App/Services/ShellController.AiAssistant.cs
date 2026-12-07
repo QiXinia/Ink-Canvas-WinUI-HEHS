@@ -11,6 +11,8 @@ namespace InkCanvas.App.Services;
 
 public sealed partial class ShellController
 {
+    private Window _assistantWindow;
+    private Window _assistantEdgeHandle;
     private IAiAssistantService Assistant => Services.Modules.GetExport<IAiAssistantService>();
     public bool AiAssistantAvailable => Assistant is not null;
     public void OpenAiAssistant()
@@ -84,20 +86,24 @@ public sealed partial class ShellController
         public SlideContext GetSlideContext(int slideId, int slideIndex) => shell.BuildSlideContext(slideId, slideIndex);
         public void ConfigureWindow(Window window)
         {
+            shell._assistantWindow = window;
+            window.Closed += (_, _) =>
+            {
+                if (ReferenceEquals(shell._assistantWindow, window)) shell._assistantWindow = null;
+            };
             new CanvasToolsHost(shell).ConfigureWindow(window, 380, 760);
             TrackTheme(window);
             if (shell.ActiveBoardWindow is { } board)
-            {
                 WindowChrome.CenterOnOwner(window, board);
-                window.Activated += (_, args) =>
-                {
-                    if (args.WindowActivationState != WindowActivationState.Deactivated && shell.ActiveBoardWindow is { } active)
-                        WindowChrome.EnsureAbove(window, WindowChrome.GetHwnd(active));
-                };
-            }
         }
         public void ConfigureEdgeHandle(Window window, bool topmost)
         {
+            shell._assistantEdgeHandle = window;
+            shell.TrackDrawingWindowOrder(window);
+            window.Closed += (_, _) =>
+            {
+                if (ReferenceEquals(shell._assistantEdgeHandle, window)) shell._assistantEdgeHandle = null;
+            };
             WindowChrome.MakeBorderless(window, topmost: topmost, noActivate: true);
             TrackTheme(window);
             WindowChrome.ShowWithoutActivation(window);

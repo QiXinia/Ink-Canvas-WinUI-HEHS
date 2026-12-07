@@ -12,9 +12,14 @@ public sealed record AiDocumentRequest(string Path, string SourcePluginId = "ink
 {
     public Func<string, CancellationToken, IAsyncEnumerable<AiDocumentImage>> ExportImages { get; init; }
     public bool PreviewOnly { get; init; }
+    public string EducationLevel { get; init; }
 }
 
-public sealed record AiDocumentResult(string OriginalPath, string Path, string Title, string Description, int Images, DateTimeOffset CompletedAtUtc);
+public sealed record AiDocumentResult(string OriginalPath, string Path, string Title, string Description, int Images, DateTimeOffset CompletedAtUtc)
+{
+    public string EducationLevel { get; init; }
+    public string Subject { get; init; }
+}
 
 /// <summary>Implemented and exported by the AI plugin. Calling plugins have no dependency on its implementation.</summary>
 public interface IAiDocumentService

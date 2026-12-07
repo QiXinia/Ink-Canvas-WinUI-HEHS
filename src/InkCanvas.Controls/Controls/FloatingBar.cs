@@ -1,4 +1,4 @@
-﻿using InkCanvas.Controls.Animation;
+using InkCanvas.Controls.Animation;
 using InkCanvas.Controls.Theming;
 using InkCanvas.Core.Localization;
 using InkCanvas.Core.Settings;

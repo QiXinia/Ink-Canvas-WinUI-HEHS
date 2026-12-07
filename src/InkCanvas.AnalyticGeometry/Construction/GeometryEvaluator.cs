@@ -1170,6 +1170,38 @@ internal sealed partial class GeometryEvaluator
             Number = sector ? a * b * sweep / 2 : length, Paths = [path.ToArray()], Display = sector ? Loc.T("modules.geometry.coreLabels.sector") : Loc.T("modules.geometry.coreLabels.conicArc"),
         };
     }
+
+    private static GeometryValue ConicArc(GeometryValue source, GeometryValue first, GeometryValue last, bool sector)
+    {
+        bool circle = source.Kind == GeometryKind.Circle;
+        if (!circle && source.Expression != "ellipse") throw new FormatException("请使用圆或椭圆。");
+        var (u, v) = circle ? CircleBasis(source.Normal) : (source.Direction, source.Normal);
+        double a = source.Radius, b = circle ? a : source.Number;
+        double Parameter(GeometryValue endpoint)
+        {
+            if (endpoint.Kind == GeometryKind.Scalar) return ScalarNumber(endpoint);
+            var offset = Point(endpoint) - source.Origin;
+            return Math.Atan2(offset.Dot(v) / b, offset.Dot(u) / a);
+        }
+        double start = Parameter(first), end = Parameter(last);
+        double span = end - start;
+        double sweep = span % Math.Tau;
+        if (sweep < 0) sweep += Math.Tau;
+        if (sweep == 0 && span != 0) sweep = Math.Tau;
+        var path = new List<GeoVector>(99);
+        for (int index = 0; index <= 96; index++)
+        {
+            double t = start + sweep * index / 96;
+            path.Add(source.Origin + u * (a * Math.Cos(t)) + v * (b * Math.Sin(t)));
+        }
+        double length = circle ? sweep * a : path.Zip(path.Skip(1)).Sum(pair => (pair.First - pair.Second).Length);
+        if (sector) { path.Add(source.Origin); path.Add(path[0]); }
+        return new()
+        {
+            Kind = sector ? GeometryKind.Region : GeometryKind.Curve, Origin = source.Origin,
+            Number = sector ? a * b * sweep / 2 : length, Paths = [path.ToArray()], Display = sector ? "扇形" : "圆锥曲线弧",
+        };
+    }
     private static GeometryValue CircumArc(GeometryValue circle, GeoVector first, GeoVector middle, GeoVector last, bool sector)
     {
         var basis = CircleBasis(circle.Normal);

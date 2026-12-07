@@ -700,18 +700,29 @@ public static class WindowChrome
             if (!NativeMethods.IsWindowVisible(overlay)) return;
             // Preserve popups (especially IME candidates) above our chrome. Only repair Z
             // order when the overlay actually covers this window, never raise it every poll.
-            bool belowOverlay = false;
-            for (var above = NativeMethods.GetWindow(hwnd, 3 /* GW_HWNDPREV */);
-                 above != IntPtr.Zero; above = NativeMethods.GetWindow(above, 3))
-            {
-                if (above != overlay) continue;
-                belowOverlay = true;
-                break;
-            }
-            if (!belowOverlay) return;
+            if (!IsAbove(overlay, hwnd)) return;
         }
         NativeMethods.SetWindowPos(hwnd, NativeMethods.HWND_TOPMOST, 0, 0, 0, 0,
             NativeMethods.SWP_NOMOVE | NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOACTIVATE);
+    }
+
+    internal static void PlaceImmediatelyAbove(Window window, nint surface)
+    {
+        var handle = GetHwnd(window);
+        if (surface == 0 || !NativeMethods.IsWindowVisible(surface) || !IsAbove(surface, handle)) return;
+
+        // Insert just above the surface so an already-visible dialog or IME stays in front.
+        var previous = NativeMethods.GetWindow(surface, 3 /* GW_HWNDPREV */);
+        NativeMethods.SetWindowPos(handle, previous == 0 ? NativeMethods.HWND_TOPMOST : previous, 0, 0, 0, 0,
+            NativeMethods.SWP_NOMOVE | NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOACTIVATE);
+    }
+
+    internal static bool IsAbove(nint window, nint reference)
+    {
+        for (var above = NativeMethods.GetWindow(reference, 3 /* GW_HWNDPREV */);
+             above != 0; above = NativeMethods.GetWindow(above, 3))
+            if (above == window) return true;
+        return false;
     }
 
     public static void CenterOnPrimary(Window window, int widthDip, int heightDip)

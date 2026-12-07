@@ -104,6 +104,11 @@ internal static class LibraryRegression
                 && crumbs.Cast<object>().Count() >= 2);
             Invoke(FindButton(window, "列表视图")); await Task.Delay(150);
             Check("list view retains selection and preview", files.ItemsPanelRoot is ItemsStackPanel && ReferenceEquals(files.SelectedItem, selectedEntry) && preview.Source is not null);
+            Invoke(FindButton(window, "紧凑列表")); await Task.Delay(150);
+            Check("compact view retains selection without thumbnail loads", files.ItemsPanelRoot is ItemsStackPanel
+                && ReferenceEquals(files.SelectedItem, selectedEntry) && preview.Source is not null
+                && Field<System.Collections.IDictionary>(window, "_thumbnailLoads").Count == 0
+                && files.Items.Cast<object>().All(item => item.GetType().GetProperty("Preview").GetValue(item) is null));
             Invoke(FindButton(window, "缩略图视图")); await Task.Delay(150);
             foreach (int theme in new[] { 1, 2 })
             {
@@ -151,6 +156,11 @@ internal static class LibraryRegression
             var locations = Descendants(window.Content).OfType<ListView>().Single(list => AutomationProperties.GetName(list) == "常用文稿位置"); locations.SelectedItem = locations.Items.Cast<object>().Single(item => Value(item, "Title") == "收藏");
             await Until(() => files.Items.Count == 1);
             Check("favorites filter uses persisted file paths", Value(files.Items[0], "Path") == fixture);
+            var favoriteEntry = files.Items[0];
+            var openLocation = window.GetType().GetMethod("OpenContainingFolderAsync", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+            await (Task)openLocation.Invoke(window, new[] { favoriteEntry });
+            Check("favorite location opens its folder and selects the document", files.Items.Count == 2
+                && files.SelectedItem is not null && Value(files.SelectedItem, "Path") == fixture && locations.SelectedItem is null);
             var folders = Descendants(window.Content).OfType<ListView>().Single(list => AutomationProperties.GetName(list) == "文稿文件夹");
             folders.SelectedItem = folders.Items.Cast<object>().Single(item => Value(item, "Path") == services.Settings.Archive.DefaultDirectory);
             await Until(() => files.Items.Count == 2);
@@ -179,6 +189,9 @@ internal static class LibraryRegression
             shell.SaveStrokes(); window = await LibraryWindowAsync();
             var saveButton = FindButton(window, "保存文稿");
             await Until(() => saveButton.IsEnabled);
+            Check("save picker only offers folder locations", Field<ListView>(window, "_locations").Items.Count == 0
+                && !Descendants(window.Content).OfType<ListView>().Any(list => AutomationProperties.GetName(list) == "常用文稿位置")
+                && Field<ListView>(window, "_folders").Items.Count > 0);
             var name = Descendants(window.Content).OfType<TextBox>().Single(input => input.Header?.ToString() == "文稿名称"); name.Text = "课堂另存";
             Invoke(saveButton);
             string saved = Path.Combine(services.Settings.Archive.DefaultDirectory, "课堂另存.icink");
@@ -302,7 +315,7 @@ internal static class LibraryRegression
                 await Until(() => File.Exists(path));
                 var first = await services.PreviewInkAsync(path, 0, default);
                 var second = await services.PreviewInkAsync(path, 1, default);
-                Check("normal save flow produces a multipage PDF with distinct page images", first.PageCount == 2 && second.PageCount == 2
+                Check("normal save flow produces a multipage PDF with distinct rendered previews", first.PageCount == 2 && second.PageCount == 2
                     && first.Png.Length > 100 && second.Png.Length > 100 && !first.Png.SequenceEqual(second.Png));
 
                 string singlePage = Path.Combine(directory, "当前页.PDF");
@@ -317,6 +330,11 @@ internal static class LibraryRegression
                 Invoke(FindButton(window, "预览下一页"));
                 await Until(() => preview.Source is not null && Field<TextBlock>(window, "_pageText").Text == "2 / 2");
                 Check("library lists and previews exported PDF pages", true);
+                await Until(() => FindButton(window, "预览上一页").IsEnabled);
+                Invoke(FindButton(window, "预览上一页"));
+                await Until(() => Field<TextBlock>(window, "_pageText").Text == "1 / 2"
+                    && FindButton(window, "预览下一页").IsEnabled);
+                Check("PDF preview can return to the first page", true);
                 var boardId = services.Board.DocumentId;
                 await Until(() => FindButton(window, "打开文稿").IsEnabled);
                 Invoke(FindButton(window, "打开文稿"));
@@ -324,6 +342,20 @@ internal static class LibraryRegression
                     && !shell.OpenWindows.Any(win => ReferenceEquals(win, window)));
                 Check("opening PDF from the library enters the PDF editor and retains the source board", services.Board.DocumentId == boardId
                     && services.Board.PageCount == 2 && services.Board.Pages[0].Document.Count == 1000);
+                var workspace = shell.OpenWindows.OfType<IDocumentWorkspace>().Single();
+                var original = services.Board.Pages[0].Document.Strokes[0];
+                var ink = workspace.Controller.Document.Strokes.SingleOrDefault(stroke => stroke.Id == original.Id);
+                Check("whiteboard PDF opens with its original editable strokes", workspace.CanEdit
+                    && workspace.Controller.Document.Count == 1000 && ink?.Points.SequenceEqual(original.Points) == true);
+                if (ink is null) return;
+                workspace.Controller.Selection.Add(ink);
+                workspace.Controller.DeleteSelection();
+                Check("PDF editor removes a selected exported stroke and saves the file", workspace.Controller.Document.Count == 999
+                    && await workspace.SaveAsync());
+                await workspace.CloseAsync();
+                Check("reopened PDF preserves the edited ink without changing the original board", await shell.OpenPdfAsync(path)
+                    && shell.OpenWindows.OfType<IDocumentWorkspace>().Single().Controller.Document.Count == 999
+                    && services.Board.Pages[0].Document.Count == 1000);
             }
         }
         catch (Exception ex) { checks.Add(new { check = "library regression exception", passed = false, detail = ex.ToString() }); }

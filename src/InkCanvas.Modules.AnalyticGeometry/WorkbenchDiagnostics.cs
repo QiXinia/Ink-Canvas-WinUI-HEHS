@@ -3,6 +3,7 @@ using System.IO.Compression;
 using System.Text.Json;
 using InkCanvas.AnalyticGeometry.Algebra;
 using InkCanvas.AnalyticGeometry.Construction;
+using InkCanvas.Controls.Controls;
 using InkCanvas.Core.Ink;
 using InkCanvas.Features.Persistence;
 using InkCanvas.Host.Contracts;
@@ -228,6 +229,23 @@ public static class WorkbenchDiagnostics
             await Task.Delay(80);
             Check("CAS input resolves geometry function definitions", window.LastCasResult?.Exact == "9"
                 && Descendants(window.Content).OfType<TextBox>().Any(box => box.IsReadOnly && box.Text == "9"), window.LastCasResult);
+            window.FormulaInput.Text = "$1+1";
+            await window.CalculateCasAsync();
+            Check("native CAS worksheet persists and evaluates dynamic row references",
+                window.LastCasResult?.Exact == "10" && window.Document.State.CasRows.Count == 2 && window.Document.State.CasRows[1].Input == "$1+1",
+                window.LastCasResult);
+            window.FormulaInput.Text = "casCurve(t):=a*t^3";
+            await window.CalculateCasAsync();
+            await window.CalculateAsync();
+            Check("native CAS shares an assigned function with the construction",
+                window.Evaluation?.Values.GetValueOrDefault("casCurve")?.Kind == GeometryKind.Function);
+            for (int attempt = 0; attempt < 20 && !Descendants(window.Content).OfType<ToggleButton>()
+                .Any(toggle => AutomationProperties.GetName(toggle) == "在图形区显示 casCurve"); attempt++)
+                await Task.Delay(50);
+            var casVisibility = Descendants(window.Content).OfType<ToggleButton>()
+                .FirstOrDefault(toggle => AutomationProperties.GetName(toggle) == "在图形区显示 casCurve");
+            Check("native CAS function row has graphics visibility control", casVisibility?.IsChecked == true);
+            window.Document.SetCasRows(CasWorksheet.Remove(window.Document.State.CasRows, 2));
             tabs.SelectedIndex = 0;
             window.Document.BeginGesture(); window.Execute("A=(-5,2)"); window.Execute("A=(-7,4)"); window.Document.EndGesture();
             await window.CalculateAsync();
@@ -619,6 +637,236 @@ public static class WorkbenchDiagnostics
             Check("spatial tool selection clears when returning to 2D", !view.ConstructionToolActive);
             tabs.SelectedIndex = 0;
 
+            window.Document.Load(new());
+            window.Execute("A=(1,1);B=(4,2);M=Midpoint(A,B)");
+            await window.CalculateAsync();
+            tabs.SelectedIndex = 4;
+            await Task.Delay(100);
+            var spreadsheet = Descendants(window.Content).OfType<GeometrySpreadsheetView>().Single();
+            var cellEntry = Descendants(spreadsheet).OfType<TextBox>()
+                .Single(box => AutomationProperties.GetName(box) == "单元格定义");
+            var applyCell = Descendants(spreadsheet).OfType<Button>().Single(button => Equals(button.Content, "应用"));
+            cellEntry.Text = "=2+3";
+            ((IInvokeProvider)new ButtonAutomationPeer(applyCell).GetPattern(PatternInterface.Invoke)).Invoke();
+            await Task.Delay(100);
+            window.Execute("total=Sum(A1:A2)");
+            await window.CalculateAsync();
+            Check("native spreadsheet commits a formula and feeds the construction dependency graph",
+                window.Evaluation.Values.GetValueOrDefault("A1")?.Number == 5
+                && window.Evaluation.Values.GetValueOrDefault("total")?.Number == 5,
+                new { input = cellEntry.Text, cell = window.Evaluation.Values.GetValueOrDefault("A1")?.Display,
+                    sum = window.Evaluation.Values.GetValueOrDefault("total")?.Display, window.StatusText });
+            await ScreenshotAsync(window, Path.Combine(directory, "geometry-spreadsheet.png"));
+
+            tabs.SelectedIndex = 5;
+            var protocol = Descendants(window.Content).OfType<GeometryProtocolView>().Single();
+            var timeline = Descendants(protocol).OfType<ListView>().Single();
+            timeline.SelectedIndex = 0;
+            Check("construction protocol filters later objects from the drawing and hit testing",
+                view.ProtocolStep == 1 && view.PickObjectsAt(view.Project(new(4, 2))).All(pick => pick.Label != "B"));
+            timeline.SelectedIndex = timeline.Items.Count - 1;
+
+            tabs.SelectedIndex = 6;
+            await Task.Delay(100);
+            var probability = Descendants(window.Content).OfType<GeometryProbabilityView>().Single();
+            var insertDistribution = Descendants(probability).OfType<Button>()
+                .Single(button => Equals(button.Content, "将分布图插入构造"));
+            ((IInvokeProvider)new ButtonAutomationPeer(insertDistribution).GetPattern(PatternInterface.Invoke)).Invoke();
+            await window.CalculateAsync();
+            Check("probability panel creates a plot through the workbench",
+                window.Evaluation.Values.Values.Any(value => value.Display == "正态" && value.Paths.Count > 0));
+            tabs.SelectedIndex = 6;
+            var probabilityTabs = Descendants(probability).OfType<Controls.Controls.SegmentedSelector>().First();
+            probabilityTabs.SelectedIndex = 1;
+            await Task.Delay(100);
+            var statistics = Descendants(probability).OfType<GeometryStatisticsView>().Single();
+            var samples = Descendants(statistics).OfType<TextBox>()
+                .Where(box => box.Header is "样本均值" or "标准差" or "样本量" or "原假设均值").ToArray();
+            var sampleInputs = new Dictionary<string, string> { ["样本均值"] = "4", ["标准差"] = "1", ["样本量"] = "12", ["原假设均值"] = "4" };
+            foreach (var sample in samples) sample.Text = sampleInputs[(string)sample.Header];
+            await Task.Delay(250);
+            Check("native statistics shows the test statistic and p-value",
+                samples.Length == 4 && Descendants(statistics).OfType<TextBlock>()
+                    .Any(block => AutomationProperties.GetName(block) == "统计结果" && block.Text.Contains("p = 1")));
+            await ScreenshotAsync(window, Path.Combine(directory, "geometry-statistics.png"));
+            tabs.SelectedIndex = 0;
+
+            window.SetSecondaryGraphicsOpen(true);
+            await window.CalculateAsync();
+            await Task.Delay(150);
+            var secondary = Descendants(window.Content).OfType<ConstructionView>().Single(graph => graph.IsSecondary);
+            var secondaryFrame = (Border)((Grid)secondary.Parent).Parent;
+            window.SetGraphicsLayout(GeometryGraphicsLayout.Stacked);
+            bool stacked = Grid.GetRow(secondaryFrame) == 1 && Grid.GetColumn(secondaryFrame) == 0;
+            var layoutRoundTrip = ConstructionExport.Decode(ConstructionExport.Encode(window.Document.State)).GraphicsLayout;
+            window.SetGraphicsLayout(GeometryGraphicsLayout.SideBySide);
+            Check("native graphics panes stack or arrange side by side and save the layout",
+                stacked && Grid.GetRow(secondaryFrame) == 0 && Grid.GetColumn(secondaryFrame) == 1
+                && layoutRoundTrip == GeometryGraphicsLayout.Stacked);
+            var activateSecond = Descendants(window.Content).OfType<Button>().Single(button => AutomationProperties.GetName(button) == "激活图形 2");
+            ((IInvokeProvider)new ButtonAutomationPeer(activateSecond).GetPattern(PatternInterface.Invoke)).Invoke();
+            window.Execute("V=(2,3)");
+            await window.CalculateAsync();
+            var added = window.Document.State.Objects.Single(item => item.Label == "V");
+            var firstBounds = (window.Document.State.XMin, window.Document.State.XMax);
+            secondary.ZoomIn();
+            Check("secondary graphics creates objects in the active view and keeps independent zoom",
+                added.HideInPrimaryGraphics && added.ShowInSecondaryGraphics
+                && firstBounds == (window.Document.State.XMin, window.Document.State.XMax)
+                && window.Document.State.SecondaryGraphics.XMax < 10);
+            Check("secondary graphics visibility applies to drawing and hit testing",
+                secondary.PickObjectsAt(secondary.Project(new(2, 3))).Any(pick => pick.Label == "V")
+                && view.PickObjectsAt(view.Project(new(2, 3))).All(pick => pick.Label != "V"));
+            var secondViewport = window.Document.State.SecondaryGraphics;
+            window.Document.SetView(window.Document.State with
+                { SecondaryGraphics = secondViewport with { PointCapture = GeometryPointCapture.FixedToGrid, Axes = false, Grid = false } });
+            var snapped = secondary.CapturePoint(new(.13, .27));
+            Check("fixed grid capture stays active with axes and grid hidden", (snapped - new GeoVector(.2, .2)).Length < 1e-8,
+                new { snapped, secondViewport });
+            await ScreenshotAsync(window, Path.Combine(directory, "geometry-two-graphics.png"));
+            window.SetSecondaryGraphicsOpen(false);
+
+            window.SetSpatialGraphicsOpen(true);
+            await window.CalculateAsync();
+            var spatial = Descendants(window.Content).OfType<ConstructionView>().Single(graph => graph.IsSpatial);
+            await Task.Delay(120);
+            var primaryBounds = (window.Document.State.XMin, window.Document.State.XMax);
+            double spatialRight = window.Document.State.SpatialGraphics.Bounds.XMax;
+            spatial.ZoomIn();
+            Check("independent 3D viewport stays in the workbench and zooms without changing planar bounds",
+                spatial.Visibility == Visibility.Visible && window.Document.State.SpatialGraphics is { Bounds.Open: true } spatialState
+                && spatialState.Bounds.XMax < spatialRight && !window.Document.State.ThreeDimensional
+                && primaryBounds == (window.Document.State.XMin, window.Document.State.XMax),
+                new { spatial.ActualWidth, spatial.ActualHeight, spatialRight, after = window.Document.State.SpatialGraphics, primaryBounds });
+            await ScreenshotAsync(window, Path.Combine(directory, "geometry-spatial-view.png"));
+            window.SetSpatialGraphicsOpen(false);
+            window.SelectPerspective(3, spatial: false);
+            bool toolPerspective = tabs.SelectedIndex == 3 && !window.Document.State.Axes && !window.Document.State.Grid;
+            window.SelectPerspective(2, spatial: false);
+            Check("native perspectives open the geometry tools or CAS with the expected viewport", toolPerspective
+                && tabs.SelectedIndex == 2 && !window.Document.State.ThreeDimensional);
+            var divider = Descendants(window.Content).OfType<ContentControl>()
+                .Single(control => AutomationProperties.GetName(control) == "调整侧栏宽度");
+            window.SetSidebarLayout(right: true, width: 370);
+            var layoutState = ConstructionExport.Decode(ConstructionExport.Encode(window.Document.State));
+            Check("WinUI sidebar can dock to the right and remembers its chosen width",
+                Grid.GetColumn(divider) == 1 && layoutState.SidebarOnRight && layoutState.SidebarWidth == 370);
+            window.SetSidebarLayout(right: false, width: 0);
+
+            window.Execute("f(x)=x^2");
+            await window.CalculateAsync();
+            tabs.SelectedIndex = 7;
+            await Task.Delay(350);
+            var functionTable = Descendants(window.Content).OfType<GeometryFunctionTable>().Single();
+            var functionRows = Descendants(functionTable).OfType<ListView>().Single();
+            Check("function table computes current function values in a native virtualized list",
+                functionRows.Items.Count == 11 && functionRows.Items[0].ToString() == "-5\t25");
+            await ScreenshotAsync(window, Path.Combine(directory, "geometry-function-table.png"));
+            var inspectionModes = Descendants(functionTable).OfType<SegmentedSelector>().Single();
+            inspectionModes.SelectedIndex = 1;
+            functionTable.SetProbe(2);
+            await Task.Delay(350);
+            Check("function probe displays nine samples centered at the selected x without adding objects",
+                functionRows.Items.Count == 9 && functionRows.SelectedIndex == 4 && functionRows.Items[4].ToString() == "2    4"
+                && window.Document.State.Objects.Count(item => item.Definition.StartsWith("Function(", StringComparison.Ordinal)) == 1);
+            inspectionModes.SelectedIndex = 2;
+            await Task.Delay(350);
+            Check("function inspector reports seven interval measurements in WinUI",
+                functionRows.Items.Count == 7 && functionRows.Items[0].ToString().Contains("x=0, y=0", StringComparison.Ordinal),
+                functionRows.Items.Select(item => item.ToString()).ToArray());
+            tabs.SelectedIndex = 0;
+
+            var imageFile = Path.Combine(directory, "geometry-sample.png");
+            var sampleColor = Microsoft.UI.Colors.MediumVioletRed;
+            using (var sample = new CanvasRenderTarget(CanvasDevice.GetSharedDevice(), 16, 16, 96))
+            {
+                using (var drawing = sample.CreateDrawingSession()) drawing.Clear(sampleColor);
+                await sample.SaveAsync(imageFile, CanvasBitmapFileFormat.Png);
+            }
+            var embedded = ConstructionImage.Read(await File.ReadAllBytesAsync(imageFile));
+            var exchange = new ConstructionDocument();
+            exchange.Execute("M=Midpoint(A,B);A=(0,0);B=(4,2);C=(0,2);s=Segment(A,B);p=Polygon(A,B,C);"
+                + "c=Circle(A,B);a=2;f(x)=a*x^2;g=LineEquation(x+y=2);v=Vector(A,B);h=ConvexHull({A,B,C})");
+            exchange.Update("M", item => item with { PointStyle = GeometryPointStyle.Diamond, PointSize = 8,
+                LabelMode = GeometryLabelMode.Caption, Caption = "中点 %n %v" });
+            exchange.Update("s", item => item with { LineStyle = GeometryLineStyle.DashDot });
+            exchange.Execute("photo=ImageCorners(A,B,C,1,4)", item => item with { Image = embedded, ShowLabel = false, Opacity = 1 });
+            exchange.SetCasRows([new("Factor(x^2-1)")]);
+            var ggbPath = Path.Combine(directory, "geometry-exchange.ggb");
+            var exchangeWarnings = await window.SaveGeoGebraAsync(ggbPath, exchange.State);
+            var importedExchange = GeoGebraImport.Load(ggbPath);
+            Check("GeoGebra archive saves through the workbench and restores editable Ink Canvas definitions",
+                exchangeWarnings.Count == 0 && importedExchange.RestoredNative
+                && importedExchange.Snapshot.Objects.Select(item => item.Definition)
+                    .SequenceEqual(exchange.State.Objects.Select(item => item.Definition)), exchangeWarnings);
+            using (var exchangeArchive = System.IO.Compression.ZipFile.Open(ggbPath, System.IO.Compression.ZipArchiveMode.Update))
+            {
+                var entry = exchangeArchive.GetEntry("geogebra.xml");
+                using var xml = entry.Open();
+                xml.Seek(0, SeekOrigin.End);
+                xml.WriteByte((byte)'\n');
+            }
+            var editedExchange = GeoGebraImport.Load(ggbPath);
+            var reloaded = new ConstructionDocument();
+            reloaded.Load(editedExchange.Snapshot);
+            reloaded.Execute("B=(6,4)");
+            var editedValues = new ConstructionKernel().Evaluate(reloaded.State).Values;
+            Check("GeoGebra XML remains editable when it differs from the Ink Canvas snapshot",
+                !editedExchange.RestoredNative && editedExchange.Warnings.Count == 0
+                && editedValues["M"].Origin == new GeoVector(3, 2) && editedValues["photo"].ImageCorners?.BottomRight == new GeoVector(6, 4)
+                && editedExchange.Snapshot.CasRows.SingleOrDefault()?.Input == "Factor(x^2-1)", editedExchange.Warnings);
+            var restoredPoint = reloaded.State.Objects.Single(item => item.Label == "M");
+            var styledEvaluation = new ConstructionKernel().Evaluate(reloaded.State);
+            var styledSvg = ConstructionExport.Svg(reloaded.State, styledEvaluation);
+            var styledPdf = Path.Combine(directory, "geometry-styles.pdf");
+            GeometryWorkbenchWindow.ExportPdf(styledPdf, reloaded.State, styledEvaluation);
+            Check("GeoGebra styles survive XML import and export to SVG and PDF",
+                restoredPoint.PointSize == 8 && restoredPoint.PointStyle == GeometryPointStyle.Diamond
+                && styledSvg.Contains("stroke-dasharray=", StringComparison.Ordinal)
+                && styledSvg.Contains("中点 M (3, 2)", StringComparison.Ordinal) && new FileInfo(styledPdf).Length > 300);
+            window.Document.Update("V", item => item with { PointStyle = GeometryPointStyle.TriangleDown, PointSize = 8 });
+            window.Document.Execute("photo=ImageCorners((-2,-2),(2,-2),(-2,2),1,4)", item =>
+                item with { Image = embedded, Opacity = 1, ShowLabel = false });
+            await window.CalculateAsync();
+            await Task.Delay(150);
+            Check("native image can be selected inside its evaluated corners",
+                view.PickObjectsAt(view.Project(new(1, 1.5))).Any(pick => pick.Label == "photo" && pick.Inside));
+            var pictureState = window.Document.State;
+            using (var pictureSvg = CanvasSvgDocument.LoadFromXml(CanvasDevice.GetSharedDevice(), ConstructionExport.Svg(pictureState, window.Evaluation)))
+            using (var raster = new CanvasRenderTarget(CanvasDevice.GetSharedDevice(), 1000, 750, 96))
+            {
+                using (var drawing = raster.CreateDrawingSession())
+                {
+                    drawing.Clear(Microsoft.UI.Colors.White);
+                    drawing.DrawSvg(pictureSvg, new Windows.Foundation.Size(1000, 750));
+                }
+                var center = raster.GetPixelColors(500, 375, 1, 1)[0];
+                Check("Win2D renders embedded image in the exported SVG", center == sampleColor, center);
+            }
+            string imagePdf = Path.Combine(directory, "geometry-image.pdf");
+            GeometryWorkbenchWindow.ExportPdf(imagePdf, pictureState, window.Evaluation);
+            Check("PDF embeds the source image as an image resource",
+                System.Text.Encoding.Latin1.GetString(await File.ReadAllBytesAsync(imagePdf)).Contains("/Subtype/Image", StringComparison.Ordinal));
+            window.Document.DeleteWithDependents("photo");
+            await window.CalculateAsync();
+
+            window.FormulaInput.Text = "";
+            window.FormulaInput.FocusInput();
+            nativeFormula.TextDocument.Selection.TypeText("Midp");
+            await Task.Delay(240);
+            var completion = VisualTreeHelper.GetOpenPopupsForXamlRoot(window.FormulaInput.XamlRoot).SelectMany(popup => Descendants(popup.Child))
+                .OfType<Button>().FirstOrDefault(button => AutomationProperties.GetName(button) == "Midpoint 指令");
+            if (completion is not null)
+            {
+                ((IInvokeProvider)new ButtonAutomationPeer(completion).GetPattern(PatternInterface.Invoke)).Invoke();
+                await Task.Delay(100);
+            }
+            Check("command completion accepts a touch-sized candidate and selects its first placeholder",
+                completion?.MinHeight >= 44 && window.FormulaInput.Text == "Midpoint(□,□)"
+                && nativeFormula.TextDocument.Selection.Text == "□",
+                new { candidate = completion is not null, window.FormulaInput.Text });
+            window.FormulaInput.Text = "";
+
             window.Document.Load(new() { Objects = Enumerable.Range(1, 1000).Select(index => new ConstructionObject
                 { Label = "P" + index, Definition = $"({index % 20},{index % 10})" }).ToList() });
             await window.CalculateAsync();
@@ -658,18 +906,18 @@ public static class WorkbenchDiagnostics
             && window.FormulaMathML?.Contains("mfrac", StringComparison.Ordinal) == true,
             new { window.FormulaInput.Text, window.FormulaMathML });
 
-        Invoke(Descendants(pad).OfType<Button>().Single(button => AutomationProperties.GetName(button) == "手写画板 更正"));
+        Invoke(Descendants(pad).OfType<Button>().Single(button => AutomationProperties.GetName(button) == "手写画板 套索更正"));
+        var lasso = new InkCanvas.Platform.Windows.OverlayPointer(772, 100, 52, .5f, 0, 0,
+            InkCanvas.Platform.Windows.OverlayPointerKind.Mouse, 100);
+        pad.Controller.OnPointerDown(lasso);
+        pad.Controller.OnPointerMove(lasso with { X = 121, TimeMs = 110 });
+        pad.Controller.OnPointerMove(lasso with { X = 121, Y = 86, TimeMs = 120 });
+        pad.Controller.OnPointerMove(lasso with { Y = 86, TimeMs = 130 });
+        pad.Controller.OnPointerUp(lasso with { TimeMs = 140 });
         await Task.Delay(100);
-        var correction = Descendants(pad).OfType<Button>().Where(button => AutomationProperties.GetName(button) == "更正符号 1")
-            .OrderBy(Canvas.GetTop).LastOrDefault();
-        if (correction is not null)
-        {
-            Invoke(correction);
-            await Task.Delay(100);
-            var choice = VisualTreeHelper.GetOpenPopupsForXamlRoot(pad.XamlRoot).SelectMany(popup => Descendants(popup.Child))
-                .OfType<MenuFlyoutItem>().FirstOrDefault(item => item.Text == "l");
-            if (choice is not null) ((IInvokeProvider)new MenuFlyoutItemAutomationPeer(choice).GetPattern(PatternInterface.Invoke)).Invoke();
-        }
+        var choice = VisualTreeHelper.GetOpenPopupsForXamlRoot(pad.XamlRoot).SelectMany(popup => Descendants(popup.Child))
+            .OfType<MenuFlyoutItem>().FirstOrDefault(item => item.Text == "l");
+        if (choice is not null) ((IInvokeProvider)new MenuFlyoutItemAutomationPeer(choice).GetPattern(PatternInterface.Invoke)).Invoke();
         for (int attempt = 0; attempt < 25 && pad.LastRecognition?.Expression != "(1)/(l)"; attempt++) await Task.Delay(50);
         check("correcting handwritten denominator preserves the fraction", pad.LastRecognition?.Expression == "(1)/(l)", pad.LastRecognition?.Expression);
         pad.Controller.Document.Remove(numerator);

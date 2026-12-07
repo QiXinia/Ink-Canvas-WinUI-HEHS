@@ -25,6 +25,13 @@ public sealed class AppSettings
     [JsonPropertyName("storage")] public StorageSettings Storage { get; set; } = new();
     [JsonPropertyName("archive")] public ArchiveSettings Archive { get; set; } = new();
     [JsonPropertyName("resume")] public ResumeSettings Resume { get; set; } = new();
+    [JsonIgnore] public ShortcutSettings Shortcuts { get; } = new();
+    [JsonPropertyName("shortcuts"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<ShortcutAction, ShortcutChord> ShortcutOverrides
+    {
+        get => Shortcuts.GetOverrides();
+        set => Shortcuts.RestoreOverrides(value);
+    }
 
     private AiSettings _ai = new();
 
@@ -59,6 +66,7 @@ public sealed class AppSettings
     /// </summary>
     public void ResetToRecommendation()
     {
+        Shortcuts.Reset();
         bool autoDelSavedFiles = Automation.AutoDelSavedFiles;
         int autoDelDaysThreshold = Automation.AutoDelSavedFilesDaysThreshold;
 
@@ -166,6 +174,7 @@ public sealed class AppSettings
 
         Startup.IsEnableNibMode = false;
         Startup.IsAutoUpdate = true;
+        Startup.IsAutoUpdateExtensions = true;
         Startup.IsAutoUpdateWithSilence = true;
         Startup.AutoUpdateWithSilenceStartTime = "18:20";
         Startup.AutoUpdateWithSilenceEndTime = "07:40";
@@ -321,6 +330,7 @@ public sealed class GestureSettings
 public sealed class StartupSettings
 {
     [JsonPropertyName("isAutoUpdate")] public bool IsAutoUpdate { get; set; } = true;
+    [JsonPropertyName("isAutoUpdateExtensions")] public bool IsAutoUpdateExtensions { get; set; } = true;
     [JsonPropertyName("isAutoUpdateWithSilence")] public bool IsAutoUpdateWithSilence { get; set; }
     [JsonPropertyName("isAutoUpdateWithSilenceStartTime")] public string AutoUpdateWithSilenceStartTime { get; set; } = "00:00";
     [JsonPropertyName("isAutoUpdateWithSilenceEndTime")] public string AutoUpdateWithSilenceEndTime { get; set; } = "00:00";
@@ -442,6 +452,7 @@ public sealed class AdvancedSettings
     [JsonPropertyName("fingerModeBoundsWidthEraserSize")] public double FingerModeBoundsWidthEraserSize { get; set; } = 0.8;
     [JsonPropertyName("isEnableEdgeGestureUtil")] public bool IsEnableEdgeGestureUtil { get; set; }
     [JsonPropertyName("isLogEnabled")] public bool IsLogEnabled { get; set; } = true;
+    [JsonPropertyName("enableDeveloperOptions")] public bool EnableDeveloperOptions { get; set; }
     [JsonPropertyName("isSecondConfimeWhenShutdownApp")] public bool IsSecondConfimeWhenShutdownApp { get; set; }
 }
 

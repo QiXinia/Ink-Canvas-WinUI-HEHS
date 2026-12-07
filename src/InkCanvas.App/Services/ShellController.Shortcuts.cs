@@ -1,6 +1,8 @@
 using InkCanvas.App.Views;
 using InkCanvas.Controls.Controls;
+using InkCanvas.Core.Settings;
 using InkCanvas.Ink;
+using InkCanvas.Platform.Input;
 using InkCanvas.Platform.Interop;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
@@ -13,6 +15,58 @@ public sealed partial class ShellController
     private ForegroundCallback _shortcutCallback;
     private bool _shortcutRefreshQueued;
     private bool _foregroundHookInstalled;
+    private ShortcutChord[] _appliedShortcuts;
+
+    internal HotkeyService ShortcutRegistration => Overlay.Hotkeys;
+
+    private void ApplyApplicationShortcuts()
+    {
+        var settings = Services.Settings.Shortcuts;
+        var chords = ShortcutSettings.Commands.Select(command => settings.Get(command.Action)).ToArray();
+        if (_appliedShortcuts is not null && _appliedShortcuts.AsSpan().SequenceEqual(chords)) return;
+        _appliedShortcuts = chords;
+        var hotkeys = ShortcutRegistration;
+        hotkeys.UnregisterAll();
+        Register(ShortcutAction.Undo, () => ActiveController.Undo(), EditingOverlay);
+        Register(ShortcutAction.Redo, () => ActiveController.Redo(), EditingOverlay);
+        Register(ShortcutAction.Clear, () => ClearCanvas(), EditingOverlay);
+        Register(ShortcutAction.Eraser, () => ActiveController.Tool = InkTool.Eraser, EditingCanvas);
+        Register(ShortcutAction.Select, () =>
+        {
+            if (ActiveBoardWindow is { } board) board.SelectOrSelectAll();
+            else ActiveController.Tool = InkTool.Select;
+        }, EditingCanvas);
+        Register(ShortcutAction.Line, () => ActiveController.SelectShape(Core.Shapes.ShapeKind.Line), EditingCanvas);
+        Register(ShortcutAction.Annotate, Annotate);
+        Register(ShortcutAction.Mouse, ToggleClickThrough);
+        Register(ShortcutAction.Board, ToggleBoard);
+        Register(ShortcutAction.Fold, ToggleFold);
+        Register(ShortcutAction.Screenshot, () => _ = ScreenshotAsync());
+        Register(ShortcutAction.BlackScreen, ToggleBlackScreen);
+        Register(ShortcutAction.NextSlide, PptNext, Presenting);
+        Register(ShortcutAction.PreviousSlide, PptPrevious, Presenting);
+        Register(ShortcutAction.ExitPresentation, PptExit, Presenting);
+        Register(ShortcutAction.PresentationBlackScreen, ToggleBlackScreen, Presenting);
+        hotkeys.Register(HotkeyModifiers.None, 0x1B, CloseBlackScreen, () => _blackScreen is not null);
+        _bar?.Bar.RefreshShortcutTooltips();
+
+        bool EditingOverlay() => OverlayShortcutsEnabled;
+        bool EditingCanvas() => CanvasShortcutsEnabled;
+        bool Presenting() => PresentationShortcutsEnabled;
+        void Register(ShortcutAction command, Action action, Func<bool> enabled = null)
+        {
+            var chord = settings.Get(command);
+            hotkeys.Register((HotkeyModifiers)chord.Modifiers, chord.Key, action, enabled);
+        }
+    }
+
+    private void Annotate()
+    {
+        bool active = ActiveController.Tool == InkTool.Pen && (DocumentActive || _board is not null || !Overlay.ClickThrough);
+        if (!DocumentActive && _board is null && Overlay.ClickThrough) ToggleClickThrough();
+        ActiveController.Tool = InkTool.Pen;
+        if (active) OpenPenPalette(false);
+    }
 
     internal bool CanvasShortcutsEnabled => IsCanvasShortcutContext(NativeMethods.GetForegroundWindow());
 

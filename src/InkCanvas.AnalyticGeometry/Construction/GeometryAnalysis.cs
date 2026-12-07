@@ -426,6 +426,58 @@ internal sealed partial class GeometryEvaluator
         return Collection(descriptions);
     }
 
+    private GeometryValue DescribeRelations(IReadOnlyList<GeometryValue> objects)
+    {
+        var descriptions = new List<GeometryValue>();
+        void Describe(string name, bool result) => descriptions.Add(new GeometryValue
+            { Kind = GeometryKind.Boolean, Number = result ? 1 : 0, Display = name + (result ? " · 成立" : " · 不成立") });
+        if (objects.Count == 2)
+        {
+            var a = objects[0]; var b = objects[1];
+            if (IsLinear(a) && IsLinear(b))
+            {
+                Describe("平行", Relation(a, b, "parallel").Number != 0);
+                Describe("垂直", Relation(a, b, "perpendicular").Number != 0);
+            }
+            else if (a.Kind == GeometryKind.Point || b.Kind == GeometryKind.Point)
+            {
+                var point = a.Kind == GeometryKind.Point ? a : b;
+                var path = a.Kind == GeometryKind.Point ? b : a;
+                if (path.Kind == GeometryKind.Point) Describe("重合", (point.Origin - path.Origin).Length < 1e-8);
+                else Describe("点在对象上", (ClosestPoint(path, point) - point.Origin).Length < 1e-8);
+            }
+            else if (IsLinear(a) && PlanarConic.FromGeometry(b) is not null) Describe("相切", IsTangent(a, b));
+            else if (IsLinear(b) && PlanarConic.FromGeometry(a) is not null) Describe("相切", IsTangent(b, a));
+            else if (a.Kind == GeometryKind.Scalar && b.Kind == GeometryKind.Scalar)
+                Describe("相等", Math.Abs(a.Number - b.Number) < 1e-8);
+        }
+        else if (objects.Count == 3 && objects.All(value => value.Kind == GeometryKind.Point))
+        {
+            var ab = objects[1].Origin - objects[0].Origin;
+            var ac = objects[2].Origin - objects[0].Origin;
+            Describe("共线", ab.Cross(ac).Length <= 1e-8 * Math.Max(1, ab.Length * ac.Length));
+        }
+        else if (objects.Count == 3 && objects.All(IsLinear))
+        {
+            var intersection = Intersect(objects[0], objects[1]);
+            Describe("共点", intersection.Kind == GeometryKind.Point && Distance(intersection, objects[2]) < 1e-8);
+        }
+        else if (objects.Count == 4 && objects.All(value => value.Kind == GeometryKind.Point))
+        {
+            var a = objects[0].Origin; var b = objects[1].Origin; var c = objects[2].Origin; var d = objects[3].Origin;
+            var normal = (b - a).Cross(c - a);
+            if (normal.Length > 1e-8)
+            {
+                var circle = Circumcircle(a, b, c);
+                Describe("共圆", Math.Abs((d - circle.Origin).Length - circle.Radius) < 1e-8
+                    && Math.Abs((d - circle.Origin).Dot(circle.Normal)) < 1e-8);
+            }
+            else Describe("共线", (b - a).Cross(d - a).Length < 1e-8);
+        }
+        if (descriptions.Count == 0) throw new FormatException("未找到适用于这些对象的关系检验。");
+        return Collection(descriptions);
+    }
+
     private GeometryValue RootNear(GeometryValue function, double start)
     {
         if (function.Kind != GeometryKind.Function) throw new FormatException("求根需要函数对象。");

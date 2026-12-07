@@ -47,7 +47,7 @@ public sealed partial class ExtensionUpdateCoordinator : IDisposable
         ReadExplorerVersion();
         try
         {
-            if (File.Exists(_catalogPath)) Catalog = (JsonSerializer.Deserialize<ExtensionRelease[]>(File.ReadAllText(_catalogPath)) ?? Array.Empty<ExtensionRelease>())
+            if (File.Exists(_catalogPath)) _catalog = (JsonSerializer.Deserialize<ExtensionRelease[]>(File.ReadAllText(_catalogPath)) ?? Array.Empty<ExtensionRelease>())
                 .Where(item => item?.Asset is not null && ExtensionFeed.Known.TryGetValue(item.Id ?? "", out var metadata)
                     && metadata.Kind == item.Kind && Version.TryParse(item.Version, out _) && ExtensionFeed.Trusted(item.Asset.Url, _update.Repository)
                     && IsCompatible(item)).ToArray();
@@ -85,12 +85,12 @@ public sealed partial class ExtensionUpdateCoordinator : IDisposable
         HasChecked = true;
         SetStatus(Loc.T("app.extensionStatus.fetchingCatalog"), UpdateStage.Checking);
         var catalog = await _update.GetExtensionsAsync(token);
-        Catalog = catalog;
+        _catalog = catalog.ToArray();
         string path = _catalogPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
         Directory.CreateDirectory(Path.GetDirectoryName(path));
         try
         {
-            await File.WriteAllTextAsync(path, JsonSerializer.Serialize(Catalog), token);
+            await File.WriteAllTextAsync(path, JsonSerializer.Serialize(_catalog), token);
             File.Move(path, _catalogPath, true);
         }
         finally { if (File.Exists(path)) File.Delete(path); }

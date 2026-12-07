@@ -168,13 +168,11 @@ internal static class BoardWindowRegression
         checks.Add(new { check = "floating playback controls reuse board and restore original ink", inPlace, replayRestored });
         var moreButton = Descendants(root).OfType<Button>().First(b => Descendants(b).OfType<TextBlock>().Any(t => t.Text == "更多"));
         Invoke(moreButton); await Task.Delay(100);
-        var popup = VisualTreeHelper.GetOpenPopupsForXamlRoot(root.XamlRoot)
-            .Single(p => Descendants(p.Child).OfType<TextBlock>().Any(t => t.Text == "更多功能"));
-        bool launchArtwork = Descendants(popup.Child).OfType<Image>().Count() == 2;
+        var morePanel = window.ToolPanels.Single(panel => Descendants(panel.Content).OfType<TextBlock>().Any(t => t.Text == "更多功能"));
+        bool launchArtwork = Descendants(morePanel.Content).OfType<Image>().Count() == 2;
         passed &= launchArtwork;
         checks.Add(new { check = "board more menu retains original WPF launcher artwork", launchArtwork });
-        var moreContent = Descendants(popup.Child).OfType<Viewbox>().First(v => v.Child is Border);
-        bool previewAvailable = await SaveVisual((FrameworkElement)moreContent.Child, Path.Combine(directory, "board-more.png"));
+        bool previewAvailable = await SaveVisual((FrameworkElement)morePanel.Content, Path.Combine(directory, "board-more.png"));
         checks.Add(new { check = "board more menu preview", previewAvailable });
         Invoke(moreButton); await Task.Delay(50);
         controller.ClearSelection(); services.Board.RemoveImage(red); services.Board.RemoveImage(blue); controller.History.Clear();

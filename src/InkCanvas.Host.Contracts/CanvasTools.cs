@@ -10,6 +10,7 @@ public interface ICanvasToolsHost
 {
     IAiDocumentBridge DocumentAi => null;
     string DataDirectory => null;
+    string ArchiveDirectory => InkCanvas.Core.Settings.ArchivePolicy.DefaultDirectory;
     CanvasToolTarget CaptureTarget();
     bool IsCurrent(CanvasToolTarget target);
     void ConfigureWindow(Window window, int width = 1180, int height = 880);

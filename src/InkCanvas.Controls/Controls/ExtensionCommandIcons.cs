@@ -5,7 +5,7 @@ namespace InkCanvas.Controls.Controls;
 /// <summary>Shared module icons for the screen and board toolbars.</summary>
 public static class ExtensionCommandIcons
 {
-    public static string For(ExtensionCommand command) => (command.PluginId, command.CommandId) switch
+    public static string For(ExtensionCommand command) => command.Glyph ?? ((command.PluginId, command.CommandId) switch
     {
         ("inkcanvas.pdf", "open") => Glyphs.Pdf,
         ("inkcanvas.pdf", "import") => Glyphs.Import,
@@ -14,5 +14,5 @@ public static class ExtensionCommandIcons
         ("inkcanvas.library", "open") => Glyphs.SlideList,
         ("inkcanvas.infinite-board", "open") => Glyphs.Board,
         _ => Glyphs.Tools,
-    };
+    });
 }

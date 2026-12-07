@@ -89,13 +89,13 @@ public sealed class OverlayHost : IDisposable
 
     public void SetInteractionMode(bool clickThrough, bool inkVisible)
     {
-        if (inkVisible && !clickThrough) { _idleResourcesReleased = false; _idleSince = 0; }
         if (clickThrough || !inkVisible) Controller.CancelLassoErase();
         if (clickThrough || !inkVisible) Controller.ClearLaser();
         if (clickThrough || !inkVisible) Window.SetInputExclusions([]);
         if (clickThrough || !inkVisible) Controller.HideEraserPreview();
         Window.ClickThrough = clickThrough;
         Presenter.InkVisible = inkVisible;
+        UpdateIdleClock();
         InteractionChanged?.Invoke();
     }
 
@@ -105,63 +105,41 @@ public sealed class OverlayHost : IDisposable
         _idleSince = 0;
         Window.Show();
         Presenter.Attach();
+        UpdateIdleClock();
         InteractionChanged?.Invoke();
     }
 
     public void Hide()
     {
+        Window.CancelInput();
         Controller.CancelLassoErase();
         Presenter.Suspend();
         Window.Hide();
+        UpdateIdleClock();
         InteractionChanged?.Invoke();
+    }
+
+    private bool CanReleaseBuffers => !Window.IsVisible || Window.ClickThrough && !Presenter.InkVisible;
+
+    private void UpdateIdleClock()
+    {
+        if (!CanReleaseBuffers)
+        {
+            _idleSince = 0;
+            _idleResourcesReleased = false;
+        }
+        else if (_idleSince == 0) _idleSince = Environment.TickCount64;
     }
 
     internal bool TrimIdleResources(bool force = false)
     {
-        if (Window.IsVisible && Presenter.InkVisible)
-        {
-            _idleSince = 0;
-            _idleResourcesReleased = false;
-            return false;
-        }
-        if (_idleResourcesReleased || Controller.HasActiveInteraction) return false;
-        if (_idleSince == 0) _idleSince = Environment.TickCount64;
+        UpdateIdleClock();
+        if (!CanReleaseBuffers || _idleResourcesReleased || Controller.HasActiveInteraction) return false;
         if (!force && Environment.TickCount64 - _idleSince < 15_000) return false;
         Presenter.ReleaseIdleResources();
         Window.ReleasePixelBuffer();
         _idleResourcesReleased = true;
         return true;
-    }
-
-    /// <summary>
-    /// Register the WPF guide's hotkey set (OperatingGuideWindow rows): Ctrl+Z/Y undo/redo,
-    /// Ctrl+E clear, Alt+C screenshot, Alt+V fold, Alt+D draw/palette, Alt+Q mouse mode,
-    /// Alt+B board, Alt+S select, Alt+E eraser, Alt+L line, Shift+Esc exit slideshow.
-    /// PageUp/PageDown remain as slideshow conveniences (documented in ppt-porting-notes).
-    /// Failures are non-fatal (key may be taken).
-    /// </summary>
-    public void RegisterHotkeys(Action undo, Action redo, Action toggleEraser, Action clear,
-        Action togglePassThrough = null, Action toggleBoard = null,
-        Action pptNext = null, Action pptPrevious = null, Action pptExit = null,
-        Action screenshot = null, Action fold = null, Action select = null, Action line = null, Action draw = null,
-        Func<bool> editingEnabled = null, Func<bool> overlayEditingEnabled = null, Func<bool> presentationEnabled = null)
-    {
-        Hotkeys.Register(HotkeyModifiers.Control, 0x5A /* Z */, undo, overlayEditingEnabled);
-        Hotkeys.Register(HotkeyModifiers.Control, 0x59 /* Y */, redo, overlayEditingEnabled);
-        Hotkeys.Register(HotkeyModifiers.Control, 0x45 /* E */, clear, overlayEditingEnabled);
-        Hotkeys.Register(HotkeyModifiers.Alt, 0x45 /* E */, toggleEraser, editingEnabled);
-        if (select is not null) Hotkeys.Register(HotkeyModifiers.Alt, 0x53 /* S */, select, editingEnabled);
-        if (line is not null) Hotkeys.Register(HotkeyModifiers.Alt, 0x4C /* L */, line, editingEnabled);
-        if (toggleBoard is not null) Hotkeys.Register(HotkeyModifiers.Alt, 0x42 /* B */, toggleBoard);
-        if (fold is not null) Hotkeys.Register(HotkeyModifiers.Alt, 0x56 /* V */, fold);
-        if (screenshot is not null) Hotkeys.Register(HotkeyModifiers.Alt, 0x43 /* C */, screenshot);
-        if (draw is not null) Hotkeys.Register(HotkeyModifiers.Alt, 0x44 /* D */, draw);
-        // Escape hatch: the overlay captures the whole screen while writing, so mouse mode must
-        // work even if the bar is unreachable.
-        if (togglePassThrough is not null) Hotkeys.Register(HotkeyModifiers.Alt, 0x51 /* Q */, togglePassThrough);
-        if (pptNext is not null) Hotkeys.Register(HotkeyModifiers.None, 0x22 /* PageDown */, pptNext, presentationEnabled);
-        if (pptPrevious is not null) Hotkeys.Register(HotkeyModifiers.None, 0x21 /* PageUp */, pptPrevious, presentationEnabled);
-        if (pptExit is not null) Hotkeys.Register(HotkeyModifiers.Shift, 0x1B /* Escape */, pptExit, presentationEnabled);
     }
 
     public void Dispose()

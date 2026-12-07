@@ -21,13 +21,24 @@ internal static class GeometryRegression
     public static async Task Run(string directory)
     {
         directory = Path.GetFullPath(directory); Directory.CreateDirectory(directory);
-        using var services = new AppServices(Path.Combine(directory, "settings")); services.Settings.Startup.IsAutoUpdate = false;
+        using var services = new AppServices(Path.Combine(directory, "settings"));
+        services.Settings.Startup.IsAutoUpdate = false;
+        services.Settings.Advanced.EnableDeveloperOptions = true;
         using var shell = new ShellController(services); shell.Start(); shell.ToggleBoard();
         try
         {
             await Task.Delay(300);
             var service = services.Modules.GetExport<IAnalyticGeometryService>() ?? throw new InvalidOperationException("Geometry module not available " + JsonSerializer.Serialize(services.Modules.Status));
             CheckOpen(service, shell, directory);
+            var labeler = services.Modules.GetExport<IMathInkLabelerService>()
+                ?? throw new InvalidOperationException("Math ink labeler service is unavailable.");
+            labeler.Open();
+            var labelerWindow = shell.OpenWindows.Single(window => window.GetType().Name == "MathInkDataLabelerWindow");
+            var handwritingPad = labelerWindow.GetType().GetField("_handwriting", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(labelerWindow);
+            if (handwritingPad?.GetType().FullName != "InkCanvas.Modules.AnalyticGeometry.HandwritingInput")
+                throw new InvalidOperationException("Math ink labeler did not reuse the analytic geometry handwriting input.");
+            labelerWindow.Close();
+            await CheckLabelerAsync(shell, services, directory);
             var host = shell.CanvasToolsTestHost;
             var type = service.GetType().Assembly.GetType("InkCanvas.Modules.AnalyticGeometry.GeometryDiagnostics", true)!;
             await (Task)type.GetMethod("RunAsync", BindingFlags.Public | BindingFlags.Static)!.Invoke(null, new object[] { host, directory });
@@ -36,12 +47,111 @@ internal static class GeometryRegression
             services.Board.SaveBoard(Path.Combine(directory, "geometry-board.icink"));
             var target = host.CaptureTarget(); services.Board.InsertPageAfterCurrent();
             bool rejected = !host.CommitShape(target, target.Controller.Document.Strokes);
-            var report = new { stalePageRejected = rejected, boardMenuHasGeometryCommand = shell.ExtensionCommands.Any(command => command.PluginId == "inkcanvas.analytic-geometry"), version = typeof(App).Assembly.GetName().Version.ToString() };
+            bool boardMenuHasMathInkLabeler = shell.ExtensionCommands.Any(command =>
+                command.PluginId == "inkcanvas.math-ink-labeler" && command.CommandId == "open");
+            if (!boardMenuHasMathInkLabeler)
+                throw new InvalidOperationException("Developer-enabled whiteboard menu does not expose the data labeler.");
+            var report = new
+            {
+                stalePageRejected = rejected,
+                boardMenuHasGeometryCommand = shell.ExtensionCommands.Any(command => command.PluginId == "inkcanvas.analytic-geometry"),
+                boardMenuHasMathInkLabeler,
+                mathInkLabelerReusesHandwritingInput = true,
+                version = typeof(App).Assembly.GetName().Version.ToString(),
+            };
             await File.WriteAllTextAsync(Path.Combine(directory, "geometry-integration.json"), JsonSerializer.Serialize(report, new JsonSerializerOptions { WriteIndented = true }));
             await CheckDisplaySettingsAsync(shell, services, service, directory);
         }
         catch (Exception ex) { await File.WriteAllTextAsync(Path.Combine(directory, "geometry-error.txt"), ex.ToString()); }
         finally { foreach (var board in shell.OpenWindows.OfType<BoardWindow>().ToArray()) board.Close(); shell.Dispose(); Application.Current.Exit(); }
+    }
+
+    private static async Task CheckLabelerAsync(ShellController shell, AppServices services, string directory)
+    {
+        services.Modules.GetExport<IMathInkLabelerService>().Open();
+        var window = shell.OpenWindows.Single(item => item.GetType().Name == "MathInkDataLabelerWindow");
+        try
+        {
+            var handwriting = window.GetType().GetField("_handwriting", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(window);
+            var pad = (FrameworkElement)handwriting;
+            await WaitAsync(() => pad.IsLoaded);
+            var controller = (InkCanvas.Ink.InkController)pad.GetType().GetProperty("Controller").GetValue(pad);
+            controller.Document.AddRange(new[] { Stroke(110, 15, 110, 39), Stroke(96, 47, 125, 48), Stroke(110, 55, 110, 80) });
+            var insert = Descendants(pad).OfType<Button>().Single(item => Equals(item.Content, "填入标注"));
+            await WaitAsync(() => insert.IsEnabled);
+            var annotation = window.GetType().GetField("_label", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(window);
+            var annotationView = (Panel)annotation.GetType().GetProperty("View").GetValue(annotation);
+            var elements = annotationView.Children;
+            var source = elements.OfType<Expander>().Single(item => Equals(item.Header, "MathML"));
+            source.IsExpanded = true;
+            var label = (TextBox)source.Content;
+            var keyboardPanel = elements.OfType<Expander>().Single(item => Equals(item.Header, "数学键盘"));
+            var keyboard = keyboardPanel.Content;
+            var sendKey = keyboard.GetType().GetMethod("SendKey");
+            void Key(string key) => sendKey.Invoke(keyboard, new object[] { key });
+            var getAnnotation = annotation.GetType().GetMethod("GetAnnotation");
+            (string Latex, string MathMl) GetAnnotation() => ((string, string))getAnnotation.Invoke(annotation, null);
+            var candidate = Descendants(pad).OfType<Button>().Single(item => Equals(item.Content, "(1)/(1)"));
+            Invoke(candidate);
+            if (GetAnnotation().Latex != @"\frac{1}{1}" || !label.Text.Contains("mfrac"))
+                throw new InvalidOperationException("The recognition candidate did not fill the visual formula and MathML.");
+
+            Invoke(Descendants(pad).OfType<Button>().Single(item => AutomationProperties.GetName(item) == "手写画板 套索更正"));
+            var point = new InkCanvas.Platform.Windows.OverlayPointer(773, 100, 52, .5f, 0, 0,
+                InkCanvas.Platform.Windows.OverlayPointerKind.Mouse, 100);
+            controller.OnPointerDown(point);
+            controller.OnPointerMove(point with { X = 121, TimeMs = 110 });
+            controller.OnPointerMove(point with { X = 121, Y = 86, TimeMs = 120 });
+            controller.OnPointerMove(point with { Y = 86, TimeMs = 130 });
+            controller.OnPointerUp(point with { TimeMs = 140 });
+            MenuFlyoutItem choice = null;
+            await WaitAsync(() => (choice = VisualTreeHelper.GetOpenPopupsForXamlRoot(pad.XamlRoot)
+                .Where(popup => popup.Child is not null).SelectMany(popup => Descendants(popup.Child))
+                .OfType<MenuFlyoutItem>().FirstOrDefault(item => item.Text == "l")) is not null);
+            ((IInvokeProvider)new MenuFlyoutItemAutomationPeer(choice).GetPattern(PatternInterface.Invoke)).Invoke();
+            await WaitAsync(() => insert.IsEnabled);
+            Invoke(insert);
+            if (GetAnnotation().Latex != @"\frac{1}{l}" || controller.Document.Count != 3)
+                throw new InvalidOperationException("The lasso correction changed the ink or did not fill the corrected label.");
+
+            annotation.GetType().GetMethod("SetFormula").Invoke(annotation, new object[] { "", null, null });
+            keyboardPanel.IsExpanded = true;
+            Key("分数"); Key("x"); Key("x²"); Key("⇥"); Key("2");
+            await WaitAsync(() => label.Text.Contains("mfrac") && label.Text.Contains("msup") && !label.Text.Contains('□'));
+            var manual = GetAnnotation();
+            if (manual.Latex != @"\frac{x^{2}}{2}" || manual.MathMl != label.Text)
+                throw new InvalidOperationException("The math keyboard did not produce the edited annotation: " + JsonSerializer.Serialize(new { manual.Latex, manual.MathMl, displayed = label.Text }));
+            Key("↵");
+            if (keyboardPanel.IsExpanded || controller.Document.Count != 3)
+                throw new InvalidOperationException("Confirm should collapse the keyboard without saving the sample.");
+            Invoke(Descendants(window.Content).OfType<Button>().Single(item => Equals(item.Content, "填入识别建议")));
+            var (latex, mathMl) = GetAnnotation();
+            if (latex != @"\frac{1}{l}" || label.Text != mathMl)
+                throw new InvalidOperationException("The label suggestion did not use the corrected result.");
+            File.WriteAllText(Path.Combine(directory, "labeler-result.json"), JsonSerializer.Serialize(new { latex, mathMl, keyboard = manual.Latex, strokes = controller.Document.Count }));
+        }
+        finally { window.Close(); }
+
+        static void Invoke(Button button) => ((IInvokeProvider)new ButtonAutomationPeer(button).GetPattern(PatternInterface.Invoke)).Invoke();
+
+        static InkCanvas.Core.Ink.InkStroke Stroke(float x0, float y0, float x1, float y1)
+        {
+            var stroke = new InkCanvas.Core.Ink.InkStroke(new InkCanvas.Core.Ink.StrokeAttributes { BaseWidth = 3 });
+            stroke.AddPoint(x0, y0);
+            stroke.AddPoint(x1, y1);
+            stroke.Complete();
+            return stroke;
+        }
+
+        static async Task WaitAsync(Func<bool> condition)
+        {
+            for (int attempt = 0; attempt < 60; attempt++)
+            {
+                if (condition()) return;
+                await Task.Delay(50);
+            }
+            throw new TimeoutException("The handwriting labeler did not reach the expected state.");
+        }
     }
 
     private static void CheckOpen(IAnalyticGeometryService service, ShellController shell, string directory)

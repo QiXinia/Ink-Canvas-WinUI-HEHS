@@ -204,7 +204,13 @@ public sealed class ModuleRuntime : IDisposable
     {
         private readonly Stack<Action> _cleanup = new();
         private bool _disposed;
-        public T GetService<T>() where T : class => runtime._services.TryGetValue(typeof(T), out var value) ? (T)value : throw new InvalidOperationException($"Host service unavailable: {typeof(T).Name}");
+        public T GetService<T>() where T : class
+        {
+            if (runtime._services.TryGetValue(typeof(T), out var service)) return (T)service;
+            if (runtime._exports.TryGetValue(typeof(T), out var export) && owner.Manifest.Dependencies.Contains(export.Owner))
+                return (T)export.Service;
+            throw new InvalidOperationException($"Service unavailable: {typeof(T).Name}");
+        }
         public void Export<T>(T service) where T : class
         {
             ObjectDisposedException.ThrowIf(_disposed, this);

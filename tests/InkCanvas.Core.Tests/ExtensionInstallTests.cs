@@ -1,5 +1,6 @@
 using System.IO.Compression;
 using System.Net;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -26,6 +27,33 @@ public sealed class ExtensionInstallTests : IDisposable
         Assert.Empty(ExtensionFeed.Parse(feed, Repo));
     }
 
+    [Fact]
+    public async Task DeveloperOnlyLabelerRequiresTheSettingForImportAndStartupApply()
+    {
+        const string id = "inkcanvas.math-ink-labeler";
+        Assert.True(ExtensionFeed.IsDeveloperOnly(id));
+        var store = new ExtensionInstallStore(_directory);
+        string package = Archive(id: id, developerOnly: true);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            store.StageAsync(package, Release(id: id), CancellationToken.None));
+        Assert.Empty(store.Pending);
+
+        string incorrectlyMarkedPackage = Archive(id: id, developerOnly: false);
+        await Assert.ThrowsAsync<InvalidDataException>(() =>
+            store.StageAsync(incorrectlyMarkedPackage, Release(id: id), CancellationToken.None, allowDeveloperOnly: true));
+
+        await store.StageAsync(package, Release(id: id), CancellationToken.None, allowDeveloperOnly: true);
+        Assert.Single(store.Pending);
+        store.ApplyPending();
+        Assert.Single(store.Pending);
+        Assert.False(Directory.Exists(Path.Combine(store.UserModules, id)));
+
+        store.ApplyPending(allowDeveloperOnly: true);
+        Assert.Empty(store.Pending);
+        Assert.True(File.Exists(Path.Combine(store.UserModules, id, "Module.dll")));
+    }
+
     private readonly string _directory = Path.Combine(Path.GetTempPath(), "InkCanvas-extension-test-" + Guid.NewGuid().ToString("N"));
     private const string Repo = "QiXinia/Ink-Canvas-WinUI-HEHS";
     private const string Id = "inkcanvas.pdf";
@@ -35,11 +63,16 @@ public sealed class ExtensionInstallTests : IDisposable
     private static ExtensionRelease Release(string version = "1.0.0", string id = Id) => new(id, "PDF", "PDF", version,
         RepositoryExtensionKind.Module, new AppVersion(3, 8, 0, 0), "v3.8.0", new(id + "-" + version + ".zip",
             $"https://github.com/{Repo}/releases/download/v3.8.0/{id}-{version}.zip", 0, null, null));
-    private string Archive(string version = "1.0.0", string id = Id, string extra = null, int api = 1)
+    private string Archive(string version = "1.0.0", string id = Id, string extra = null, int api = 1,
+        bool developerOnly = false)
     {
         string path = Path.Combine(_directory, Guid.NewGuid().ToString("N") + ".zip");
         using var archive = ZipFile.Open(path, ZipArchiveMode.Create);
-        Write(id + "/module.json", JsonSerializer.Serialize(new { Id = id, Name = "PDF", Version = version, ApiVersion = api, EntryAssembly = "Module.dll", EntryType = "Example.Module" }));
+        Write(id + "/module.json", JsonSerializer.Serialize(new
+        {
+            Id = id, Name = "PDF", Version = version, ApiVersion = api, DeveloperOnly = developerOnly,
+            EntryAssembly = "Module.dll", EntryType = "Example.Module",
+        }));
         Write(id + "/Module.dll", "module-" + version);
         if (extra is not null) Write(extra, "invalid");
         return path;
@@ -143,6 +176,39 @@ public sealed class ExtensionInstallTests : IDisposable
     }
 
     [Fact]
+    public async Task PendingExtensionWaitsForItsRequiredApplicationVersion()
+    {
+        var current = new AppVersion(3, 23, 0, 0);
+        var required = new AppVersion(3, 24, 0, 0);
+        var store = new ExtensionInstallStore(_directory);
+        await store.StageAsync(Archive(), Release(), CancellationToken.None);
+        store.ApplyPending(current);
+        await store.StageAsync(Archive("1.1.0"), Release("1.1.0"), CancellationToken.None, required);
+        var restarted = new ExtensionInstallStore(_directory);
+        restarted.ApplyPending(current);
+        Assert.Empty(restarted.Results);
+        Assert.Equal(required, Assert.Single(restarted.Pending).MinimumHostVersion);
+        string installed = Path.Combine(restarted.UserModules, Id, "Module.dll");
+        Assert.Equal("module-1.0.0", File.ReadAllText(installed));
+        restarted.ApplyPending(required);
+        Assert.Empty(restarted.Pending);
+        Assert.True(Assert.Single(restarted.Results).Success);
+        Assert.Equal("module-1.1.0", File.ReadAllText(installed));
+    }
+
+    [Fact]
+    public void PluginAutoUpdateDefaultsOnAndCanBeDisabledIndependently()
+    {
+        var settings = JsonSerializer.Deserialize<InkCanvas.Core.Settings.AppSettings>("""{"startup":{"isAutoUpdate":false}}""")!;
+        Assert.True(settings.Startup.IsAutoUpdateExtensions);
+        settings.Startup.IsAutoUpdate = true;
+        settings.Startup.IsAutoUpdateExtensions = false;
+        var saved = settings.Clone().Startup;
+        Assert.True(saved.IsAutoUpdate);
+        Assert.False(saved.IsAutoUpdateExtensions);
+    }
+
+    [Fact]
     public async Task PendingStateSurvivesACompletedDirectoryMoveBeforeIntentCleanup()
     {
         var store = new ExtensionInstallStore(_directory);
@@ -213,6 +279,29 @@ public sealed class ExtensionInstallTests : IDisposable
         using var service = new UpdateService(transport: new UpdateTransport(handler, Array.Empty<string>()), cache: new UpdateCache(Path.Combine(_directory, "updates")));
         var release = Assert.Single(await service.GetExtensionsAsync());
         Assert.Equal(Id, release.Id); Assert.Equal(new string('a', 64), release.Asset.Sha256);
+    }
+
+    [Fact]
+    public async Task SharedCatalogIncludesPluginsWhenOnlyTheLatestChecksumFileIsAvailable()
+    {
+        var architecture = RuntimeInformation.ProcessArchitecture;
+        bool arm = architecture == Architecture.Arm64;
+        string app = arm ? "InkCanvas-WinUI3-3.23.0-win-arm64.zip" : "InkCanvas-WinUI3-3.23.0-win-x64.zip";
+        string plugin = Id + (arm ? "-1.2.0-win-arm64.zip" : "-1.2.0.zip");
+        string other = Id + (arm ? "-1.3.0.zip" : "-1.3.0-win-arm64.zip");
+        string sums = new string('a', 64) + "  " + app + "\n" + new string('b', 64) + "  " + plugin
+            + "\n" + new string('c', 64) + "  " + other;
+        var handler = new Handler(request => request.RequestUri!.AbsolutePath.EndsWith(ReleaseFeed.ChecksumsFileName(architecture), StringComparison.Ordinal)
+            ? new(HttpStatusCode.OK) { Content = new StringContent(sums) } : new(HttpStatusCode.Forbidden));
+        using var service = new UpdateService(transport: new UpdateTransport(handler, Array.Empty<string>()),
+            cache: new UpdateCache(Path.Combine(_directory, "updates")), preferMsi: false);
+        var (releases, extensions) = await service.GetReleaseCatalogAsync(includeExtensions: true);
+        var release = Assert.Single(releases);
+        var extension = Assert.Single(extensions);
+        Assert.Equal(release.Version, extension.HostVersion);
+        Assert.Equal(plugin, extension.Asset.Name);
+        Assert.EndsWith("/releases/latest/download/" + plugin, extension.Asset.Url);
+        Assert.Equal(new string('b', 64), extension.Asset.Sha256);
     }
 
     [Fact]

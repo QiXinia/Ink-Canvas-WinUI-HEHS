@@ -265,6 +265,44 @@ internal sealed partial class GeometryEvaluator
             Expression = command, Display = cone ? Loc.T("modules.geometry.coreLabels.infiniteCone") : Loc.T("modules.geometry.coreLabels.infiniteCylinder") };
     }
 
+    private GeometryValue RoundSide(GeoVector center, GeoVector axis, double radius, bool cone)
+    {
+        var basis = CircleBasis(axis);
+        return ParametricSurface((u, v) => center + axis * v
+            + (basis.U * Math.Cos(u) + basis.V * Math.Sin(u)) * (radius * (cone ? 1 - v : 1)), 0, Math.Tau, 0, 1, 48, 8);
+    }
+
+    private GeometryValue InfiniteQuadric(string command, string[] args)
+    {
+        bool cone = command == "infinitecone";
+        if (args.Length is < 2 or > 3 || cone && args.Length != 3)
+            throw new FormatException("需要轴或轴上的两个点，以及半径或半顶角。");
+        var first = Evaluate(args[0]);
+        GeoVector center, axis;
+        if (args.Length == 2 && IsLinear(first)) (center, axis) = (first.Origin, first.Direction.Unit());
+        else
+        {
+            if (args.Length != 3) throw new FormatException("需要一条直线作为轴。");
+            center = Point(first);
+            var second = Evaluate(args[1]);
+            axis = (second.Kind == GeometryKind.Point ? second.Origin - center : Direction(second)).Unit();
+        }
+        double parameter = N(args[^1]);
+        if (!(parameter > 0) || cone && parameter >= Math.PI / 2)
+            throw new FormatException("半径须为正数，圆锥半顶角须小于 90°。");
+        var basis = CircleBasis(axis);
+        double span = Math.Max(view.XMax - view.XMin, view.YMax - view.YMin) * 1.4;
+        double target = (new GeoVector((view.XMin + view.XMax) / 2, (view.YMin + view.YMax) / 2) - center).Dot(axis);
+        double firstEnd = target - span, lastEnd = target + span;
+        var cylinder = ParametricSurface((u, t) =>
+        {
+            double radius = cone ? Math.Abs(t) * Math.Tan(parameter) : parameter;
+            return center + axis * t + (basis.U * Math.Cos(u) + basis.V * Math.Sin(u)) * radius;
+        }, 0, Math.Tau, firstEnd, lastEnd, 32, 20);
+        return cylinder with { Origin = center, Direction = axis, Radius = cone ? 0 : parameter,
+            Expression = command, Display = cone ? "无限圆锥" : "无限圆柱" };
+    }
+
     private GeometryValue Cube(string[] args)
     {
         if (args.Length > 3) throw new FormatException("立方体需要一个正方形、起点和边长，或一条边和方向。");

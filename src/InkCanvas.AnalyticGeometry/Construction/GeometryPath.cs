@@ -78,6 +78,23 @@ public static class GeometryPath
             v /= ellipse ? region.Number : region.Radius;
             double length = Math.Sqrt(u * u + v * v);
             if (!project) return length <= 1 + 1e-8;
+            if (ellipse && length > 1)
+            {
+                // The Euclidean projection satisfies (u / (1 + t/a²))² + (v / (1 + t/b²))² = 1.
+                double major = region.Radius, minor = region.Number;
+                double ratio = minor / major;
+                double minorSquared = ratio * ratio;
+                double low = 0, high = length;
+                for (int iteration = 0; iteration < 64; iteration++)
+                {
+                    double middle = low + (high - low) / 2;
+                    double x = u / (1 + middle), y = v * minorSquared / (minorSquared + middle);
+                    if (x * x + y * y > 1) low = middle; else high = middle;
+                }
+                u /= 1 + high;
+                v *= minorSquared / (minorSquared + high);
+                return true;
+            }
             double scale = Math.Max(1, length);
             u /= scale;
             v /= scale;

@@ -9,6 +9,7 @@ namespace InkCanvas.Features.Update;
 public sealed class UpdateTransport : IDisposable
 {
     private const int SourceBatchSize = 3;
+    private const int ProgressReportIntervalMs = 250;
     private readonly HttpClient _http;
     private readonly string[] _mirrors;
     public TimeSpan HeaderTimeout { get; set; } = TimeSpan.FromSeconds(8);
@@ -79,11 +80,12 @@ public sealed class UpdateTransport : IDisposable
                 if (result is null) break;
                 string partial = path + ".partial";
                 using var response = result.Value;
+                long expected = size > 0 ? size : response.Content.Headers.ContentLength ?? 0;
+                double? startingFraction = expected > 0 ? 0 : null;
                 try
                 {
                     StatusChanged?.Invoke("正在下载 · " + result.Candidate.Source);
-                    ProgressChanged?.Invoke(new(UpdateStage.Downloading, Source: result.Candidate.Source));
-                    long expected = size > 0 ? size : response.Content.Headers.ContentLength ?? 0;
+                    ProgressChanged?.Invoke(new(UpdateStage.Downloading, startingFraction, TotalBytes: expected, Source: result.Candidate.Source));
                     await using (var input = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false))
                     await using (var output = new FileStream(partial, FileMode.Create, FileAccess.ReadWrite, FileShare.None, 81920, true))
                     {
@@ -92,15 +94,16 @@ public sealed class UpdateTransport : IDisposable
                         long count = await CopyAsync(input, output, expected > 0 ? expected : 1024L * 1024 * 1024,
                             read =>
                             {
-                                if (watch.ElapsedMilliseconds - lastReport < 100 && read != expected) return;
-                                lastReport = watch.ElapsedMilliseconds;
+                                long elapsed = watch.ElapsedMilliseconds;
+                                if (elapsed - lastReport < ProgressReportIntervalMs && read != expected) return;
+                                lastReport = elapsed;
                                 double? fraction = expected > 0 ? (double)read / expected : null;
                                 if (fraction.HasValue) progress?.Report(fraction.Value);
                                 ProgressChanged?.Invoke(new(UpdateStage.Downloading, fraction, read, expected,
                                     read / Math.Max(.001, watch.Elapsed.TotalSeconds), result.Candidate.Source));
                             }, token).ConfigureAwait(false);
                         if (expected > 0 && count != expected) throw new InvalidDataException("安装包下载不完整。");
-                        ProgressChanged?.Invoke(new(UpdateStage.Verifying, DownloadedBytes: count, TotalBytes: expected, Source: result.Candidate.Source));
+                        ProgressChanged?.Invoke(new(UpdateStage.Verifying, expected > 0 ? 1 : null, count, expected, Source: result.Candidate.Source));
                         output.Position = 0;
                         string actual = Convert.ToHexStringLower(await SHA256.HashDataAsync(output, token).ConfigureAwait(false));
                         if (!actual.Equals(sha256, StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("安装包 SHA256 校验失败。");
@@ -109,7 +112,11 @@ public sealed class UpdateTransport : IDisposable
                     LastSource = result.Candidate.Source; LastError = null;
                     return;
                 }
-                catch (Exception ex) when (Retryable(ex, token)) { Failed(result.Candidate.Source, ex); }
+                catch (Exception ex) when (Retryable(ex, token))
+                {
+                    Failed(result.Candidate.Source, ex);
+                    ProgressChanged?.Invoke(new(UpdateStage.SwitchingSource, startingFraction));
+                }
                 finally { if (File.Exists(partial)) File.Delete(partial); }
             }
         }

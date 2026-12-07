@@ -91,6 +91,9 @@ internal static class SettingsRegression
             ((FrameworkElement)window.Content).UpdateLayout();
             Check("release list and update status are visible in settings", Descendants(window.Content).OfType<TextBlock>().Any(text => text.Text == "版本列表")
                 && Descendants(window.Content).OfType<TextBlock>().Any(text => text.Text == updater.Status));
+            var resetHit = window.SearchSettings("重置设置").Single(hit => hit.Category == "关于与更新" && hit.Title == "重置设置");
+            Check("about reset is searchable and exposes its action", window.NavigateToSetting(resetHit)
+                && Descendants(window.Content).OfType<Button>().Any(button => AutomationProperties.GetName(button) == "重置设置" && button.IsEnabled));
             var searchBox = Descendants(window.Content).OfType<AutoSuggestBox>().Single();
             searchBox.Text = "双指缩放";
             ((FrameworkElement)window.Content).UpdateLayout();
@@ -263,17 +266,72 @@ internal static class SettingsRegression
             Find<Slider>("浮动工具栏底部边距 (像素)").Value = 40;
             CheckShortcut("底部边距快捷值 重置为 100", "浮动工具栏底部边距 (像素)", 100, () => services.Settings.Appearance.FloatingBarBottomMargin);
 
-            Find<Slider>("荧光笔粗细").Value = 120;
+            int applications = 0;
+            void RecordApply() => applications++;
+            services.SettingsApplied += RecordApply;
+            var highlighterWidth = Find<Slider>("荧光笔粗细");
+            for (int step = 1; step <= 120; step++) highlighterWidth.Value = step;
+            Check("slider burst avoids synchronous global settings work", applications == 0);
+            await Task.Delay(180);
+            Check("slider burst applies and persists the final value once", applications == 1
+                && services.Store.Load().Canvas.HighlighterWidth == 60);
+            services.SettingsApplied -= RecordApply;
             services.OverlayInk.Tool = InkTool.Highlighter;
             Check("extended highlighter width applies", services.OverlayInk.CurrentAttributes.BaseWidth == 60);
             services.OverlayInk.Tool = InkTool.Pen;
             Check("highlighter width does not change pen", services.OverlayInk.CurrentAttributes.BaseWidth == services.Settings.Canvas.InkWidth);
             var alpha = Find<Slider>("荧光笔不透明度");
             alpha.Value = 80;
+            await Task.Delay(150);
             Check("highlighter alpha applies", services.OverlayInk.CurrentAttributes.HighlighterAlpha == 204);
             window.SelectCategory("书写与擦除");
+            var penPreview = Find<PenStrokePreview>("画笔预览");
+            var highlighterPreview = Find<PenStrokePreview>("荧光笔预览");
+            var washPreview = Find<PenStrokePreview>("水墨笔刷预览");
+            Check("highlighter preview reflects configured width and opacity", highlighterPreview.Stroke.Attributes is
+                { IsHighlighter: true, BaseWidth: 60, HighlighterAlpha: 204 });
+            await Task.Delay(120);
+            long highlighterGeometry = highlighterPreview.GeometryBuildCount;
+            var previewOpacity = Find<Slider>("荧光笔不透明度");
+            previewOpacity.Value = 40;
+            await Task.Delay(100);
+            Check("highlighter opacity redraws without rebuilding stroke geometry", highlighterGeometry > 0
+                && highlighterPreview.GeometryBuildCount == highlighterGeometry
+                && Descendants(highlighterPreview).OfType<Microsoft.UI.Xaml.Shapes.Path>()
+                    .Any(shape => shape.Data is not null && shape.Fill is SolidColorBrush { Color.A: 102 }));
+            previewOpacity.Value = 80;
+
+            var nib = Find<ComboBox>("笔尖");
+            nib.SelectedIndex = 1;
+            var pressure = Find<ToggleSwitch>("使用硬件压感");
+            var tilt = Find<ToggleSwitch>("倾斜笔尖与水墨阴影");
+            pressure.IsOn = true;
+            tilt.IsOn = true;
+            Check("pen preview uses the selected nib with pressure and tilt samples", penPreview.Stroke.UsesHardwarePressure
+                && penPreview.Stroke.Attributes.Nib == InkCanvas.Core.Ink.PenNib.Ellipse45
+                && penPreview.Stroke.Points[0].TiltX != 0);
+            pressure.IsOn = false;
+            tilt.IsOn = false;
+            Check("pen preview follows disabled pressure and tilt", !penPreview.Stroke.UsesHardwarePressure
+                && penPreview.Stroke.Points[0].TiltX == 0);
+            pressure.IsOn = true;
+            tilt.IsOn = true;
+            nib.SelectedIndex = 0;
+
+            var washWidth = Find<Slider>("水墨笔锋粗细（px）");
+            var washDryness = Find<Slider>("水墨枯笔飞白（%）");
+            double originalWashWidth = washWidth.Value, originalWashDryness = washDryness.Value;
+            washWidth.Value = 75;
+            washDryness.Value = 65;
+            Check("water ink preview reflects brush settings independently of the current pen style", washPreview.Stroke.Attributes is
+                { TaperKind: InkCanvas.Core.Ink.TaperKind.InkWash, BaseWidth: 75, InkWash.Dryness: .65f });
+            washWidth.Value = originalWashWidth;
+            washDryness.Value = originalWashDryness;
+
             var penStyles = Find<ComboBox>("笔迹风格");
             penStyles.SelectedIndex = 7;
+            Check("pen preview updates to the selected brush style", penPreview.Stroke.TaperKind == InkCanvas.Core.Ink.TaperKind.InkWash
+                && penPreview.Stroke.Attributes.BaseWidth == washPreview.Stroke.Attributes.BaseWidth);
             penStyles.IsDropDownOpen = true;
             await Task.Delay(100);
             bool inkWashIconVisible = VisualTreeHelper.GetOpenPopupsForXamlRoot(((FrameworkElement)window.Content).XamlRoot)
@@ -304,10 +362,13 @@ internal static class SettingsRegression
             }
 
             string lastPath = Path.Combine(directory, "close-before-debounce");
+            var margin = Find<Slider>("浮动工具栏底部边距 (像素)");
+            margin.Value = 48;
             Find<TextBox>("墨迹、截图自动保存位置").Text = lastPath;
             window.Close();
             window = null;
             Check("closing flushes pending text", services.Store.Load().Automation.AutoSavedStrokesLocation == lastPath);
+            Check("closing flushes the last slider edit", services.Store.Load().Appearance.FloatingBarBottomMargin == 48);
             string persisted = JsonSerializer.Serialize(services.Store.Load());
             Check("all edited values persist", persisted == JsonSerializer.Serialize(services.Settings));
             Open();
@@ -341,6 +402,18 @@ internal static class SettingsRegression
                         })).Select(row => row.Title).ToArray();
                         checks.Add(new { check = "settings rows fit responsive page", themeIndex, width, category,
                             passed = invalid.Length == 0, invalid, rows = rows.Length, stacked = rows.Count(row => row.IsStacked) });
+                        if (category == "常规")
+                        {
+                            var actions = new[] { "重启软件", "重置设置", "关闭软件" }
+                                .Select(label => Find<Button>(label)).ToArray();
+                            var grid = (Grid)actions[0].Parent;
+                            double columnWidth = (grid.ActualWidth - 2 * grid.ColumnSpacing) / 3;
+                            bool fillsColumns = actions.Select((button, index) => button.ActualHeight >= 40
+                                && Math.Abs(button.ActualWidth - columnWidth) <= 1
+                                && Math.Abs(button.TransformToVisual(grid).TransformPoint(default).X
+                                    - index * (columnWidth + grid.ColumnSpacing)) <= 1).All(fills => fills);
+                            Check($"application management buttons fill equal columns {themeIndex} {width}", fillsColumns);
+                        }
                         if (category == "外观与工具栏")
                         {
                             Check("scale presets share the slider card " + themeIndex + " " + width, rows

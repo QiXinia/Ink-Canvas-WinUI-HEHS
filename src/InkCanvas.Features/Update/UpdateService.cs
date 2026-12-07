@@ -35,7 +35,8 @@ public sealed partial class UpdateService : IDisposable
     public string Repository { get; }
     public string LastSource => _transport.LastSource;
     public event Action<string> StatusChanged { add => _transport.StatusChanged += value; remove => _transport.StatusChanged -= value; }
-    public AppVersion CurrentVersion
+    public AppVersion CurrentVersion => CurrentApplicationVersion;
+    public static AppVersion CurrentApplicationVersion
     {
         get
         {
@@ -45,11 +46,36 @@ public sealed partial class UpdateService : IDisposable
     }
 
     public async Task<IReadOnlyList<ReleaseInfo>> GetReleasesAsync(CancellationToken cancellation = default)
+        => (await GetReleaseCatalogAsync(includeExtensions: false, cancellation).ConfigureAwait(false)).Releases;
+
+    public async Task<(IReadOnlyList<ReleaseInfo> Releases, IReadOnlyList<ExtensionRelease> Extensions)> GetReleaseCatalogAsync(
+        bool includeExtensions, CancellationToken cancellation = default)
     {
         string json;
+        try { json = await GetReleaseFeedAsync(cancellation).ConfigureAwait(false); }
+        catch (HttpRequestException) when (!cancellation.IsCancellationRequested)
+        {
+            Core.Diagnostics.FileLog.WriteLogToFile("Update: 发布页不可用，尝试最新稳定版的校验清单。");
+            string name = ReleaseFeed.ChecksumsFileName(PackageArchitecture);
+            string sums = await _transport.GetTextAsync($"https://github.com/{Repository}/releases/latest/download/{name}",
+                text => ReleaseFeed.ParseLatestChecksums(text, Repository, PreferMsi, PackageArchitecture) is not null, cancellation).ConfigureAwait(false);
+            var latest = ReleaseFeed.ParseLatestChecksums(sums, Repository, PreferMsi, PackageArchitecture);
+            return (new[] { latest }, includeExtensions
+                ? ExtensionFeed.ParseLatestChecksums(sums, Repository, PackageArchitecture, latest)
+                : null);
+        }
+        var releases = ReleaseFeed.ParseStableList(json, PreferMsi, PackageArchitecture)
+            .Where(release => (release.IsPortable || release.IsMsi) && TrustedAsset(release.InstallerUrl)).ToArray();
+        return (releases, includeExtensions
+            ? ExtensionFeed.ParseCandidates(json, Repository, PackageArchitecture, RuntimeInformation.OSArchitecture)
+            : null);
+    }
+
+    private async Task<string> GetReleaseFeedAsync(CancellationToken cancellation)
+    {
         try
         {
-            json = await _transport.GetTextAsync($"https://api.github.com/repos/{Repository}/releases?per_page=100", text =>
+            return await _transport.GetTextAsync($"https://api.github.com/repos/{Repository}/releases?per_page=100", text =>
             {
                 try { using var document = JsonDocument.Parse(text); return document.RootElement.ValueKind == JsonValueKind.Array; }
                 catch (JsonException) { return false; }
@@ -58,33 +84,22 @@ public sealed partial class UpdateService : IDisposable
         catch (HttpRequestException) when (!cancellation.IsCancellationRequested)
         {
             Core.Diagnostics.FileLog.WriteLogToFile("Update: 版本 API 不可用，尝试公开发布页。");
-            try { return await GetWebReleasesAsync(cancellation).ConfigureAwait(false); }
-            catch (HttpRequestException) when (!cancellation.IsCancellationRequested)
-            {
-                Core.Diagnostics.FileLog.WriteLogToFile("Update: 发布页不可用，尝试最新稳定版的校验清单。");
-                string name = ReleaseFeed.ChecksumsFileName(PackageArchitecture);
-                string sums = await _transport.GetTextAsync($"https://github.com/{Repository}/releases/latest/download/{name}",
-                    text => ReleaseFeed.ParseLatestChecksums(text, Repository, PreferMsi, PackageArchitecture) is not null, cancellation).ConfigureAwait(false);
-                return new[] { ReleaseFeed.ParseLatestChecksums(sums, Repository, PreferMsi, PackageArchitecture) };
-            }
+            return await GetWebReleaseFeedAsync(cancellation).ConfigureAwait(false);
         }
-        return ReleaseFeed.ParseStableList(json, PreferMsi, PackageArchitecture)
-            .Where(release => (release.IsPortable || release.IsMsi) && TrustedAsset(release.InstallerUrl)).ToArray();
     }
 
-    private async Task<IReadOnlyList<ReleaseInfo>> GetWebReleasesAsync(CancellationToken token)
+    private async Task<string> GetWebReleaseFeedAsync(CancellationToken token)
     {
         string page = await _transport.GetTextAsync($"https://github.com/{Repository}/releases",
             text => ReleaseWebFeed.ReadEntries(text, Repository).Count > 0, token).ConfigureAwait(false);
-        var releases = new List<ReleaseInfo>();
+        var releases = new List<string>();
         foreach (var entry in ReleaseWebFeed.ReadEntries(page, Repository))
         {
             string assets = await _transport.GetTextAsync($"https://github.com/{Repository}/releases/expanded_assets/{Uri.EscapeDataString(entry.Tag)}",
                 text => ReleaseWebFeed.IsAssetsPage(text, Repository, entry), token).ConfigureAwait(false);
-            var release = ReleaseWebFeed.ReadAssets(assets, Repository, entry, PreferMsi, PackageArchitecture);
-            if (release is not null && (release.IsPortable || release.IsMsi) && TrustedAsset(release.InstallerUrl)) releases.Add(release);
+            releases.Add(ReleaseWebFeed.ReadAssetsJson(assets, Repository, entry));
         }
-        return releases;
+        return "[" + string.Join(",", releases) + "]";
     }
 
     public async Task<ReleaseInfo> CheckAsync(CancellationToken cancellation = default)

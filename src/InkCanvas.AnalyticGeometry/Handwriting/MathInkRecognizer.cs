@@ -29,6 +29,32 @@ public static class MathInkRecognizer
     public static MathInkRecognitionResult Recognize(
         IReadOnlyList<MathInkStroke> strokes,
         IReadOnlyDictionary<int, string> symbolOverrides = null)
+        => RecognizeCore(strokes, symbolOverrides, null, 1.0, null);
+
+    public static MathInkRecognitionResult RecognizeWithPrototypes(
+        IReadOnlyList<MathInkStroke> strokes,
+        IReadOnlyList<MathInkSymbolPrototype> prototypes,
+        IReadOnlyDictionary<int, string> symbolOverrides = null,
+        double maximumLegacyConfidenceForPrototypes = 1.0)
+        => RecognizeCore(strokes, symbolOverrides, prototypes, maximumLegacyConfidenceForPrototypes, null);
+
+    public static MathInkRecognitionResult RecognizeWithLearnedModel(
+        IReadOnlyList<MathInkStroke> strokes,
+        MathInkLearnedSymbolModel model,
+        IReadOnlyDictionary<int, string> symbolOverrides = null,
+        double maximumLegacyConfidence = 1.0,
+        double learnedModelWeight = 1.0)
+        => RecognizeCore(strokes, symbolOverrides, null, 1.0, model,
+            maximumLegacyConfidence, learnedModelWeight);
+
+    private static MathInkRecognitionResult RecognizeCore(
+        IReadOnlyList<MathInkStroke> strokes,
+        IReadOnlyDictionary<int, string> symbolOverrides,
+        IReadOnlyList<MathInkSymbolPrototype> prototypes,
+        double maximumLegacyConfidenceForPrototypes,
+        MathInkLearnedSymbolModel learnedModel,
+        double maximumLegacyConfidenceForLearnedModel = 1.0,
+        double learnedModelWeight = 1.0)
     {
         if (strokes is null || strokes.Count == 0)
             return new MathInkRecognitionResult("", null, Array.Empty<RecognizedSymbol>(), Array.Empty<string>());
@@ -48,9 +74,16 @@ public static class MathInkRecognizer
         var recognized = new List<RecognizedSymbol>(groups.Count);
         foreach (var group in groups)
         {
-            var ranked = group.Count == 1 && IsComma(group[0], typicalHeight)
-                ? new (string Symbol, double Score)[] { (",", .92), (".", .66) }
-                : MathSymbolClassifier.Classify(group);
+            IReadOnlyList<(string Symbol, double Score)> ranked;
+            if (group.Count == 1 && IsComma(group[0], typicalHeight))
+                ranked = new (string Symbol, double Score)[] { (",", .92), (".", .66) };
+            else if (learnedModel is not null)
+                ranked = MathSymbolClassifier.Classify(group, learnedModel,
+                    maximumLegacyConfidenceForLearnedModel, learnedModelWeight);
+            else if (prototypes is not null)
+                ranked = MathSymbolClassifier.Classify(group, prototypes, maximumLegacyConfidenceForPrototypes);
+            else
+                ranked = MathSymbolClassifier.Classify(group);
             var bounds = InkBounds.Empty;
             var ids = new int[group.Count];
             for (int i = 0; i < group.Count; i++) { bounds = bounds.Union(group[i].Bounds); ids[i] = group[i].Id; }

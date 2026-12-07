@@ -1,4 +1,4 @@
-﻿using InkCanvas.App.Services;
+using InkCanvas.App.Services;
 using InkCanvas.Controls.Controls;
 using InkCanvas.Core.Ink;
 using InkCanvas.Core.Localization;

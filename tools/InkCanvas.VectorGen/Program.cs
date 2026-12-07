@@ -1,5 +1,11 @@
 using System.Text.Json;
 
+if (args is ["--file-interop", "write" or "read", var fixtureDirectory])
+{
+    await FileInterop.RunAsync(args[1], fixtureDirectory);
+    return;
+}
+
 var outDir = "parity/vectors";
 for (var i = 0; i < args.Length - 1; i++)
 {

@@ -64,12 +64,12 @@ function Find-Runtime {
     if (-not (Test-Path -LiteralPath $runtimeHost)) { return }
     $runtimeLines = & $runtimeHost --list-runtimes
     if ($LASTEXITCODE -ne 0) { throw 'The installed dotnet host could not list its runtimes.' }
-    $runtimeLines | Where-Object { $_ -match '^Microsoft\.NETCore\.App 10\.0\.\d+\s' } | Select-Object -Last 1
+    $runtimeLines | Where-Object { $_ -match '^Microsoft\.NETCore\.App 11\.0\.\d+\s' } | Select-Object -Last 1
 }
 
 $installedRuntime = Find-Runtime
 if ($CheckOnly) {
-    if (-not $installedRuntime) { throw ".NET 10 $Architecture runtime is missing. Run this script without -CheckOnly to install it." }
+    if (-not $installedRuntime) { throw ".NET 11 $Architecture runtime is missing. Run this script without -CheckOnly to install it." }
     Write-Output ('Runtime ready: ' + $installedRuntime)
     return
 }
@@ -87,9 +87,9 @@ if (-not $installedRuntime) {
     else {
         $runtimeWinget = Get-Command winget.exe -ErrorAction SilentlyContinue
         if (-not $runtimeWinget) {
-            throw "WinGet is unavailable. Install Microsoft App Installer, or pass the official .NET 10 $Architecture installer using -RuntimeInstallerPath. https://dotnet.microsoft.com/download/dotnet/10.0"
+            throw "WinGet is unavailable. Install Microsoft App Installer, or pass the official .NET 11 $Architecture installer using -RuntimeInstallerPath. https://dotnet.microsoft.com/download/dotnet/11.0"
         }
-        & $runtimeWinget.Source install --id Microsoft.DotNet.Runtime.10 --exact --architecture $Architecture --source winget --accept-package-agreements --accept-source-agreements --silent --disable-interactivity
+        & $runtimeWinget.Source install --id Microsoft.DotNet.Runtime.11 --exact --architecture $Architecture --source winget --accept-package-agreements --accept-source-agreements --silent --disable-interactivity
         if ($LASTEXITCODE -ne 0) { throw ('WinGet runtime installation failed with code ' + $LASTEXITCODE) }
     }
     $installedRuntime = Find-Runtime

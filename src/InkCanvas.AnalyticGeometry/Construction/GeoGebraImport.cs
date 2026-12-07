@@ -7,7 +7,7 @@ using InkCanvas.AnalyticGeometry.Algebra;
 
 namespace InkCanvas.AnalyticGeometry.Construction;
 
-public sealed record GeoGebraImportResult(ConstructionSnapshot Snapshot, IReadOnlyList<string> Warnings);
+public sealed record GeoGebraImportResult(ConstructionSnapshot Snapshot, IReadOnlyList<string> Warnings, bool RestoredNative = false);
 
 /// <summary>Imports the public XML construction stored inside a GeoGebra .ggb archive.</summary>
 public static partial class GeoGebraImport
@@ -20,21 +20,47 @@ public static partial class GeoGebraImport
     {
         "Point", "PointIn", "PointOnObject", "IsInRegion", "Midpoint", "Center", "Line", "Segment", "Ray", "Vector", "VectorFromPoint",
         "UnitVector", "PerpendicularVector", "UnitPerpendicularVector", "Dot", "Cross",
-        "Polygon", "Polyline", "RegularPolygon", "Centroid", "Circle", "Radius", "Compass", "Circumcircle", "Semicircle", "CellRange",
-        "Arc", "Sector", "Circumarc", "Circumsector", "Intersect", "IntersectPath", "Element", "Tangent", "IsTangent", "Polar", "Diameter", "FitLine",
+        "Polygon", "Polyline", "RegularPolygon", "Centroid", "Circle", "Radius", "Compass", "Circumcircle", "Semicircle", "CellRange", "Cell", "ColumnName",
+        "Arc", "Sector", "CircularArc", "CircularSector", "Circumarc", "Circumsector", "CircumcircularArc", "CircumcircularSector",
+        "Intersect", "IntersectPath", "Intersection", "Union", "Difference", "ConvexHull", "MinimumSpanningTree", "ShortestDistance",
+        "DelaunayTriangulation", "Voronoi", "TravelingSalesman", "Element", "Normalize", "Tangent", "IsTangent", "Polar", "Diameter", "FitLine",
         "Parallel", "ParallelLine", "Perpendicular", "PerpendicularLine", "OrthogonalLine", "PerpendicularBisector",
         "AngleBisector", "Translate", "Rotate", "Dilate", "Enlarge", "Homothety", "Reflect", "CommonTangents", "Distance", "Length",
-        "Area", "Circumference", "Perimeter", "Slope", "Angle", "Relation", "Sum", "Mean", "Function", "Curve", "PolarCurve", "ParametricDerivative", "Derivative", "Diff", "Integral",
-        "Integrate", "Limit", "Root", "Extremum", "InflectionPoint", "Ellipse", "Hyperbola", "Parabola", "Conic",
-        "Focus", "Directrix", "Eccentricity", "Asymptote", "Vertex", "If", "Sequence", "Zip", "Locus", "Envelope",
+        "Area", "Circumference", "Perimeter", "Slope", "Angle", "Relation", "IsOnPath", "Sum", "Mean", "Function", "Curve", "PolarCurve", "ParametricDerivative", "Derivative", "Diff", "Integral",
+        "Integrate", "Limit", "LimitAbove", "LimitBelow", "LeftSide", "RightSide", "Root", "Roots", "Extremum", "InflectionPoint", "Ellipse", "Hyperbola", "Parabola", "Conic",
+        "Focus", "Directrix", "Eccentricity", "Asymptote", "Vertex", "If", "Sequence", "Zip", "Locus", "LocusEquation", "Envelope",
         "Plane", "ParallelPlane", "PerpendicularPlane", "Surface", "Sphere", "Cylinder", "Cone", "Prism", "Pyramid", "Cube", "Tetrahedron", "Octahedron",
         "Icosahedron", "Dodecahedron", "Volume", "SurfaceArea", "Net",
-        "First", "Last", "Take", "Reverse", "Append", "Join", "Flatten", "Sort", "Unique",
+        "First", "Last", "Take", "Reverse", "Append", "Join", "Flatten", "Sort", "Unique", "IndexOf", "Insert", "PointList",
+        "OrdinalRank", "TiedRank", "Classes", "SelectedElement", "SelectedIndex",
         "Variance", "SD", "SampleVariance", "SampleSD", "Median", "Product", "RigidPolygon", "VectorPolygon",
-        "Curvature", "OsculatingCircle", "Normal", "IntegralBetween", "SlopeField",
+        "Curvature", "CurvatureVector", "OsculatingCircle", "Normal", "IntegralBetween", "SlopeField",
+        "Spline", "DataFunction", "LeftSum", "RectangleSum", "UpperSum", "LowerSum", "TrapezoidalSum", "ImplicitDerivative",
         "Checkbox", "Button", "InputBox", "Dropdown", "Text", "Name", "Simplify", "Expand", "Factor",
         "Prove", "ProveDetails", "AreParallel", "ArePerpendicular", "AreCollinear", "AreCoplanar", "AreConcyclic", "AreConcurrent", "AreCongruent", "AreEqual",
-        "Factorize", "Solve", "Solutions", "Substitute", "Determinant", "Inverse", "Transpose", "Rank", "Real", "Imaginary"
+        "Factorize", "Solve", "Solutions", "Substitute", "Determinant", "Inverse", "Transpose", "Rank", "ReducedRowEchelonForm", "Real", "Imaginary",
+        "Identity", "MatrixRank", "TaylorPolynomial", "Polynomial", "Coefficients", "Degree", "CompleteSquare",
+        "CharacteristicPolynomial", "MinimalPolynomial", "Eigenvalues", "Eigenvectors", "LUDecomposition", "QRDecomposition", "SVD",
+        "Normal", "TDistribution", "ChiSquared", "FDistribution", "Exponential", "Gamma", "Erlang", "BetaDist", "Weibull", "Triangular",
+        "Cauchy", "LogNormal", "Logistic", "Laplace", "Uniform", "BinomialDist", "Poisson", "Pascal", "HyperGeometric",
+        "Zipf", "Bernoulli", "InverseNormal", "InverseTDistribution", "InverseGamma", "InverseBeta", "InverseBinomial",
+        "InversePoisson", "InverseCauchy", "InverseExponential", "InverseLaplace", "InverseLogistic", "InverseLogNormal", "InverseWeibull", "InverseZipf",
+        "AffineRatio", "CrossRatio", "Barycenter", "ClosestPoint", "ClosestPointRegion", "Direction", "Incircle", "InteriorAngles", "Dimension",
+        "ApplyMatrix", "Shear", "Stretch", "TriangleCenter", "Trilinear", "TriangleCurve",
+        "RootList", "Iteration", "IterationList", "RemoveUndefined", "Split", "ReplaceAll", "StickGraph", "LineGraph", "StepGraph",
+        "Ends", "Top", "Bottom", "Side", "InfiniteCone", "InfiniteCylinder", "TTest", "TTest2", "TTestPaired", "TMeanEstimate", "TMean2Estimate",
+        "ZMeanTest", "ZMean2Test", "ZMeanEstimate", "ZMean2Estimate", "ZProportionTest", "ZProportion2Test",
+        "ZProportionEstimate", "ZProportion2Estimate", "ChiSquaredTest", "ANOVA",
+        "InversePascal", "InverseHyperGeometric", "InverseChiSquared", "InverseFDistribution", "InverseBinomialMinimumTrials",
+        "Histogram", "HistogramRight", "FrequencyPolygon", "BarChart", "BoxPlot", "DotPlot", "FitPoly", "FitLineX",
+        "GeometricMean", "HarmonicMean", "RootMeanSquare", "Quartile1", "Quartile3", "CountIf", "KeepIf", "Frequency",
+        "Covariance", "CorrelationCoefficient", "Spearman", "Sxx", "Syy", "Sxy", "SigmaXX", "SigmaYY", "SigmaXY", "MeanX", "MeanY",
+        "SDX", "SDY", "SampleSDX", "SampleSDY", "MAD", "Mode", "Percentile",
+        "FitExp", "FitGrowth", "FitLog", "FitPow", "ResidualPlot", "RSquare", "SumSquaredErrors",
+        "DynamicCoordinates", "IsDefined", "IsInteger", "Div", "Mod", "Division", "GCD", "HCF", "LCM", "ExtendedGCD",
+        "IsPrime", "NextPrime", "PreviousPrime", "PrimeFactors", "Divisors", "DivisorsList", "DivisorsSum", "ModularExponent",
+        "ToBase", "FromBase", "Numerator", "Denominator", "Axes", "MajorAxis", "MinorAxis", "LinearEccentricity",
+        "SemiMajorAxisLength", "SemiMinorAxisLength", "Parameter", "AxisStepX", "AxisStepY", "PlaneBisector", "ConjugateDiameter"
     };
 
     public static GeoGebraImportResult Load(string path, CancellationToken cancellationToken = default)
@@ -51,10 +77,16 @@ public static partial class GeoGebraImport
             throw new FormatException("GeoGebra 构造 XML 超过 32 MiB。 ");
 
         cancellationToken.ThrowIfCancellationRequested();
+        if (GeoGebraExport.ReadNative(archive, entry) is { } native) return new(native, [], RestoredNative: true);
         var xml = ReadXml(entry);
         var construction = xml.Root?.Elements().FirstOrDefault(element => element.Name.LocalName == "construction")
             ?? throw new FormatException("GeoGebra XML 不包含 construction 节点。");
         var warnings = new List<string>();
+        var importedView = ReadView(xml.Root);
+        var casLabels = construction.Elements().Where(element => element.Name.LocalName == "cascell"
+                && element.Elements().Any(pair => pair.Name.LocalName == "cellPair" && pair.Element("useAsText") is null
+                    && pair.Element("inputCell")?.Element("expression")?.Attribute("value")?.Value.Contains(":=", StringComparison.Ordinal) == true))
+            .Select(element => Attribute(element, "caslabel")).Where(label => label.Length > 0).ToHashSet(StringComparer.Ordinal);
         var expressions = construction.Elements().Where(element => element.Name.LocalName == "expression")
             .Select(element => (Label: Attribute(element, "label"), Definition: Attribute(element, "exp")))
             .Where(item => item.Label.Length > 0 && item.Definition.Length > 0)
@@ -91,6 +123,8 @@ public static partial class GeoGebraImport
         var pointLabels = elements.Where(pair => Attribute(pair.Value, "type") is "point" or "point3d")
             .Select(pair => labelMap[pair.Key]).ToHashSet(StringComparer.Ordinal);
         var objects = new List<ConstructionObject>(labels.Count);
+        var imageAssets = new Dictionary<string, ConstructionImage>(StringComparer.Ordinal);
+        int imageBytes = 0;
         foreach (string sourceLabel in labels)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -98,7 +132,52 @@ public static partial class GeoGebraImport
             var style = elements.GetValueOrDefault(sourceLabel);
             string type = style is null ? "" : Attribute(style, "type");
             string definition;
-            if (expressions.TryGetValue(sourceLabel, out var expression) && !commands.ContainsKey(sourceLabel))
+            ConstructionImage image = null;
+            if (type == "image")
+            {
+                try
+                {
+                    string filename = style.Elements().FirstOrDefault(child => child.Name.LocalName == "file")?.Attribute("name")?.Value;
+                    if (string.IsNullOrEmpty(filename)) throw new FormatException("图片没有文件名。");
+                    if (!imageAssets.TryGetValue(filename, out image))
+                    {
+                        var embedded = archive.GetEntry(filename);
+                        if (embedded is null) throw new FormatException("归档内找不到该图片。");
+                        if (embedded.Length <= 0 || embedded.Length > ConstructionImage.MaximumBytes - imageBytes)
+                            throw new FormatException("构造图片总大小超过 4 MiB。");
+                        using var stream = embedded.Open();
+                        var data = new byte[(int)embedded.Length];
+                        stream.ReadExactly(data);
+                        imageAssets.Add(filename, image = ConstructionImage.Read(data));
+                    }
+                    if (image.Data.Length > ConstructionImage.MaximumBytes - imageBytes)
+                        throw new FormatException("构造图片总大小超过 4 MiB。");
+                    definition = ReadImageDefinition(style, image, importedView, RewriteLabels);
+                    var background = style.Elements().FirstOrDefault(child => child.Name.LocalName == "inBackground");
+                    var absolute = style.Elements().FirstOrDefault(child => child.Name.LocalName == "absoluteScreenLocation")
+                        ?? style.Elements().FirstOrDefault(child => child.Name.LocalName == "startPoint" && BooleanAttribute(child, "absolute", false));
+                    if (absolute is not null && NumberAttribute(absolute, "x", out double screenX) && NumberAttribute(absolute, "y", out double screenY))
+                        image = image with { ScreenX = screenX, ScreenY = screenY };
+                    var crop = style.Elements().FirstOrDefault(child => child.Name.LocalName == "cropBox" && BooleanAttribute(child, "cropped", false));
+                    if (crop is not null && NumberAttribute(crop, "x", out double cropX) && NumberAttribute(crop, "y", out double cropY)
+                        && NumberAttribute(crop, "width", out double cropWidth) && NumberAttribute(crop, "height", out double cropHeight))
+                    {
+                        double left = Math.Clamp(cropX, 0, image.Width), right = Math.Clamp(cropX + cropWidth, 0, image.Width);
+                        double top = Math.Clamp(cropY, 0, image.Height), bottom = Math.Clamp(cropY + cropHeight, 0, image.Height);
+                        if (left < right && top < bottom)
+                            image = image with { Crop = new(left / image.Width, top / image.Height, (right - left) / image.Width, (bottom - top) / image.Height) };
+                    }
+                    image = image with { Background = background is not null && BooleanAttribute(background, "val", false) };
+                    imageBytes += image.Data.Length;
+                }
+                catch (Exception error) when (error is IOException or FormatException)
+                {
+                    warnings.Add($"{sourceLabel}：{error.Message}");
+                    definition = $"GeoGebraUnsupported(\"{label}\")";
+                    image = null;
+                }
+            }
+            else if (expressions.TryGetValue(sourceLabel, out var expression) && !commands.ContainsKey(sourceLabel))
             {
                 definition = RewriteLabels(expression);
                 if (type is "function" or "functionNVar" or "")
@@ -138,13 +217,19 @@ public static partial class GeoGebraImport
                     definition = fallback;
                 }
             }
+            else if (casLabels.Contains(sourceLabel)) definition = $"GeoGebraUnsupported(\"{label}\")";
             else definition = ElementFallback(sourceLabel, elements, warnings);
 
+            if (type == "list" && style.Element("comboBox") is { } combo && BooleanAttribute(combo, "val", false))
+            {
+                int index = int.TryParse(style.Element("selectedIndex")?.Attribute("val")?.Value, out int storedIndex) ? storedIndex : 0;
+                definition = $"Dropdown({definition},{Math.Clamp((long)index + 1, 1L, 10000L)})";
+            }
             if (definition.Length == 0) definition = "GeoGebraUnsupported(\"" + sourceLabel.Replace("\"", "") + "\")";
-            objects.Add(ReadStyle(label, definition, style, RewriteLabels, warnings));
+            var item = ReadStyle(label, definition, style, RewriteLabels, warnings);
+            objects.Add(item with { Image = image });
         }
 
-        var view = ReadView(xml.Root);
         var listeners = new List<ConstructionListener>();
         for (int index = 0; index < objects.Count; index++)
         {
@@ -166,28 +251,32 @@ public static partial class GeoGebraImport
                     warnings.Add("Applet 监听器超过可导入的数量。");
             }
         }
-        var snapshot = view with { Objects = objects, Tools = tools, AppletScript = ReadAppletScript(archive, warnings), AppletListeners = listeners };
+        var rows = ReadCasRows(construction, RewriteLabels, objects, warnings);
+        var snapshot = importedView with { Objects = objects, Tools = tools, AppletScript = ReadAppletScript(archive, warnings), AppletListeners = listeners,
+            CasRows = rows };
+        if (rows.Any(row => CasWorksheet.TryReadAssignment(row, out _, out _, out _)))
+            snapshot = ConstructionDocument.WithCasRows(snapshot, rows);
         ConstructionDocument.Validate(snapshot);
-        if (objects.Any(item => item.Definition.Contains(",PathParameter(", StringComparison.Ordinal)
+        if (snapshot.Objects.Any(item => item.Definition.Contains(",PathParameter(", StringComparison.Ordinal)
             || ConstructionDocument.IsRegionPoint(item)))
         {
             var evaluated = new ConstructionKernel().Evaluate(snapshot, cancellationToken);
-            for (int index = 0; index < objects.Count; index++)
+            for (int index = 0; index < labels.Count; index++)
             {
-                var item = objects[index];
+                var item = snapshot.Objects[index];
                 if (item.Definition.Contains(",PathParameter(", StringComparison.Ordinal)
                     && evaluated.Values[item.Label].PathParameter is double parameter
                     && ConstructionDocument.AttachedPath(item, evaluated.Values[item.Label]) is string target)
-                    objects[index] = item with { Definition = $"PointOnObject({target},{N(parameter)})" };
+                    snapshot.Objects[index] = item with { Definition = $"PointOnObject({target},{N(parameter)})" };
                 if (!ConstructionDocument.IsRegionPoint(item) || !MathSyntax.Call(item.Definition, out _, out var arguments)
                     || arguments.Length != 2) continue;
                 var point = evaluated.Values[item.Label];
                 if (point.RegionPosition is { } region)
-                    objects[index] = item with { Definition = GeometryPath.RegionDefinition(arguments[0], region.Face, region.U, region.V) };
+                    snapshot.Objects[index] = item with { Definition = GeometryPath.RegionDefinition(arguments[0], region.Face, region.U, region.V) };
                 else if (elements.TryGetValue(labels[index], out var element) && TryStoredPoint(element, out string stored))
                 {
                     warnings.Add($"{labels[index]}：区域类型尚未映射，已从 XML 坐标静态导入。");
-                    objects[index] = item with { Definition = stored };
+                    snapshot.Objects[index] = item with { Definition = stored };
                 }
             }
         }
@@ -265,8 +354,9 @@ public static partial class GeoGebraImport
                 inputs = [CheckboxValue(elements.GetValueOrDefault(outputs[0]))];
             if (mapped.Equals("Function", StringComparison.OrdinalIgnoreCase) && inputs.Length == 3)
                 inputs = [inputs[0], "x", inputs[1], inputs[2]];
-            if (mapped.Equals("Polygon", StringComparison.OrdinalIgnoreCase) && inputs.Length == 3
-                && (outputs.Length > 4 || double.TryParse(inputs[2], NumberStyles.Float, CultureInfo.InvariantCulture, out _)
+            if (mapped.Equals("Polygon", StringComparison.OrdinalIgnoreCase) && inputs.Length is 3 or 4
+                && (inputs.Length == 3 && outputs.Length > 4
+                    || double.TryParse(inputs[2], NumberStyles.Float, CultureInfo.InvariantCulture, out _)
                     || elements.TryGetValue(inputs[2], out var count) && Attribute(count, "type") == "numeric"))
                 mapped = "RegularPolygon";
             if (GeometryEvaluator.FindRegularSolid(mapped) is { } regularSolid && inputs.Length > 0)
@@ -282,7 +372,17 @@ public static partial class GeoGebraImport
             bool prism = mapped.Equals("Prism", StringComparison.OrdinalIgnoreCase);
             bool pyramid = mapped.Equals("Pyramid", StringComparison.OrdinalIgnoreCase);
             bool regularPolygon = mapped.Equals("RegularPolygon", StringComparison.OrdinalIgnoreCase);
-            int pointOutput = 0, faceOutput = 0, edgeOutput = 0;
+            bool polygonOperation = mapped.Equals("Difference", StringComparison.OrdinalIgnoreCase)
+                || (mapped.Equals("Union", StringComparison.OrdinalIgnoreCase) || mapped.Equals("IntersectPath", StringComparison.OrdinalIgnoreCase))
+                && inputs.Length == 2 && inputs.All(input => elements.TryGetValue(input, out var polygon)
+                    && Attribute(polygon, "type") is "polygon" or "polygon3d");
+            bool roundSolid = mapped.Equals("Cylinder", StringComparison.OrdinalIgnoreCase) || mapped.Equals("Cone", StringComparison.OrdinalIgnoreCase);
+            if (mapped.Equals("Corner", StringComparison.OrdinalIgnoreCase) && inputs.Length == 2
+                && elements.TryGetValue(inputs[0], out var imageCornerSource) && Attribute(imageCornerSource, "type") == "image")
+                supported = true;
+            bool roundSolidFromBase = roundSolid && inputs.Length == 2;
+            int pointOutput = 0, faceOutput = 0, edgeOutput = 0, capOutput = 0;
+            int[] polygonOutputCounts = new int[3];
             int baseVertexCount = inputs.Length >= 4 ? inputs.Length - 1 : 0;
             bool topPointIsInput = baseVertexCount > 0 || inputs.Length == 2 &&
                 elements.TryGetValue(inputs[1], out var top) && Attribute(top, "type") is "point" or "point3d";
@@ -291,7 +391,19 @@ public static partial class GeoGebraImport
             {
                 string definition = call;
                 bool mappedOutput = supported;
-                if (index > 0 && (prism || pyramid || regularPolygon))
+                if (roundSolid && index > 0)
+                {
+                    string type = elements.TryGetValue(outputs[index], out var element) ? Attribute(element, "type") : "";
+                    string part = type.ToLowerInvariant() switch
+                    {
+                        "conic" or "conic3d" => roundSolidFromBase || capOutput++ > 0 ? "Top" : "Bottom",
+                        "point" or "point3d" => "Top",
+                        "quadricpart" or "quadricpart3d" or "quadric" => "Side",
+                        _ => index == 1 ? roundSolidFromBase ? "Top" : "Bottom" : index == outputs.Length - 1 ? "Side" : "Top",
+                    };
+                    definition = $"{part}({outputs[0]})";
+                }
+                else if (index > 0 && (prism || pyramid || regularPolygon))
                 {
                     string type = elements.TryGetValue(outputs[index], out var element) ? Attribute(element, "type") : "";
                     string parent = outputs[0];
@@ -310,9 +422,20 @@ public static partial class GeoGebraImport
                     mappedOutput &= definition is not null;
                     definition ??= call;
                 }
+                else if (polygonOperation && outputs.Length > 1)
+                {
+                    string type = elements.TryGetValue(outputs[index], out var element) ? Attribute(element, "type") : "";
+                    int kind = type switch
+                    {
+                        "point" or "point3d" => 1,
+                        "segment" or "segment3d" => 2,
+                        _ => 0,
+                    };
+                    definition = $"PolygonOperationOutput({call},{kind},{++polygonOutputCounts[kind]})";
+                }
                 else if (mapped.Equals("Polygon", StringComparison.OrdinalIgnoreCase) && index > 0)
                     definition = $"PolygonSide({outputs[0]},{index})";
-                else if (outputs.Length > 1 && !prism && !pyramid && !regularPolygon)
+                else if (outputs.Length > 1 && !prism && !pyramid && !regularPolygon && !roundSolid)
                     definition = $"ConstructionOutput({call},{index + 1})";
                 if ((mapped.Equals("Point", StringComparison.OrdinalIgnoreCase) || mapped.Equals("PointOnObject", StringComparison.OrdinalIgnoreCase)
                     || mapped.Equals("PointIn", StringComparison.OrdinalIgnoreCase))
@@ -434,7 +557,8 @@ public static partial class GeoGebraImport
         "linebisector" => "PerpendicularBisector",
         "angularbisector" => "AngleBisector",
         "enlarge" => "Dilate",
-        "intersection" or "intersections" or "intersectconic" => "Intersect",
+        "mirror" => "Reflect",
+        "intersections" or "intersectconic" => "Intersect",
         "circlearc" or "circulararc" => "Arc",
         "circularsector" => "Sector",
         "circumcirculararc" => "Circumarc",
@@ -573,6 +697,28 @@ public static partial class GeoGebraImport
         return $"Text({definition},({N(x / weight)},{N(y / weight)}))";
     }
 
+    private static string ReadImageDefinition(XElement element, ConstructionImage image, ConstructionSnapshot view, Func<string, string> rewriteLabels)
+    {
+        bool centered = element.Elements().Any(node => node.Name.LocalName == "centered" && BooleanAttribute(node, "val", false));
+        string[] corners = ["(0,0)", "false", "false"];
+        foreach (var point in element.Elements().Where(node => node.Name.LocalName == "startPoint"))
+        {
+            if (!int.TryParse(Attribute(point, "number"), out int index) || index is < 0 or > 3) continue;
+            if (centered && index == 3) index = 0;
+            else if (index == 3 || centered && index != 0) continue;
+            string expression = Attribute(point, "exp");
+            if (expression.Length != 0) corners[index] = rewriteLabels(expression);
+            else if (NumberAttribute(point, "x", out double x) && NumberAttribute(point, "y", out double y))
+            {
+                double weight = NumberAttribute(point, "z", out double z) && z != 0 ? z : 1;
+                corners[index] = $"({N(x / weight)},{N(y / weight)})";
+            }
+        }
+        double width = Math.Max(1e-9, (view.XMax - view.XMin) * image.Width / 1000);
+        return $"ImageCorners({string.Join(',', corners)},{N((double)image.Width / image.Height)},{N(width)}"
+            + (centered ? ",true)" : ")");
+    }
+
     private static string ButtonCaption(XElement element, string label)
     {
         string caption = element?.Elements().FirstOrDefault(child => child.Name.LocalName == "caption")?.Attribute("val")?.Value;
@@ -591,6 +737,9 @@ public static partial class GeoGebraImport
         if (element is null) return new() { Label = label, Definition = definition };
         var scripts = element.Elements().Where(child => child.Name.LocalName is "ggbscript" or "javascript").ToArray();
         var show = element.Elements().FirstOrDefault(child => child.Name.LocalName == "show");
+        int viewFlags = show is not null && int.TryParse(Attribute(show, "ev"), NumberStyles.Integer, CultureInfo.InvariantCulture,
+            out int parsedFlags) ? parsedFlags : 0;
+        var breakpoint = element.Elements().FirstOrDefault(child => child.Name.LocalName == "breakpoint");
         var condition = element.Elements().FirstOrDefault(child => child.Name.LocalName == "condition");
         string visibilityCondition = condition is null ? "" : rewriteLabels(Attribute(condition, "showObject")).Trim();
         if (visibilityCondition.Length > 4096)
@@ -600,6 +749,11 @@ public static partial class GeoGebraImport
         }
         var color = element.Elements().FirstOrDefault(child => child.Name.LocalName is "objColor" or "objectColor");
         var line = element.Elements().FirstOrDefault(child => child.Name.LocalName == "lineStyle");
+        var pointStyle = element.Element("pointStyle");
+        var pointSize = element.Element("pointSize");
+        var labelMode = element.Element("labelMode");
+        var captionNode = element.Element("caption");
+        string caption = captionNode is null ? null : Attribute(captionNode, "val");
         var fixedNode = element.Elements().FirstOrDefault(child => child.Name.LocalName == "fixed");
         var trace = element.Elements().FirstOrDefault(child => child.Name.LocalName == "trace");
         var slider = element.Elements().FirstOrDefault(child => child.Name.LocalName == "slider");
@@ -624,12 +778,22 @@ public static partial class GeoGebraImport
             Label = label,
             Definition = definition,
             Visible = show is null || BooleanAttribute(show, "object", true),
+            HideInPrimaryGraphics = (viewFlags & 1) != 0,
+            ShowInSecondaryGraphics = (viewFlags & 2) != 0,
+            HideInSpatialGraphics = (viewFlags & 8) != 0,
+            ProtocolBreakpoint = breakpoint is not null && BooleanAttribute(breakpoint, "val", false),
             VisibilityCondition = visibilityCondition,
             ShowLabel = show is not null && BooleanAttribute(show, "label", false),
             Fixed = fixedNode is not null && BooleanAttribute(fixedNode, "val", false),
             Trace = trace is not null && BooleanAttribute(trace, "val", false),
             Color = packed | 0xFF000000,
             LineWidth = width,
+            LineStyle = line is not null && int.TryParse(Attribute(line, "type"), out int lineType)
+                ? GeometryObjectStyle.LineStyleFromXml(lineType) : GeometryLineStyle.Solid,
+            PointStyle = ReadStyleEnum<GeometryPointStyle>(pointStyle),
+            PointSize = pointSize is not null && NumberAttribute(pointSize, "val", out double radius) ? Math.Clamp(radius, 0, 24) : 0,
+            LabelMode = ReadStyleEnum<GeometryLabelMode>(labelMode),
+            Caption = caption is { Length: > 1024 } ? caption[..1024] : caption,
             Opacity = (packed >> 24) / 255d,
             SliderMin = sliderMin,
             SliderMax = sliderMax,
@@ -644,6 +808,9 @@ public static partial class GeoGebraImport
             OnDragEnd = ReadScript("onDragEnd"),
             OnChange = ReadScript("onChange"),
         };
+
+        static T ReadStyleEnum<T>(XElement child) where T : struct, Enum
+            => child is not null && Enum.TryParse<T>(Attribute(child, "val"), out var result) && Enum.IsDefined(result) ? result : default;
 
         string ReadScript(string attribute)
         {
@@ -660,8 +827,14 @@ public static partial class GeoGebraImport
 
     private static ConstructionSnapshot ReadView(XElement root)
     {
-        var view = root.Elements().FirstOrDefault(element => element.Name.LocalName == "euclidianView");
-        var coordinates = view?.Elements().FirstOrDefault(element => element.Name.LocalName == "coordSystem");
+        var views = root.Elements().Where(element => element.Name.LocalName == "euclidianView").ToArray();
+        bool IsSecond(XElement element) => element.Elements().Any(child => child.Name.LocalName == "viewNumber" && Attribute(child, "viewNo") == "2");
+        var view = views.FirstOrDefault(element => !IsSecond(element));
+        var second = views.FirstOrDefault(IsSecond);
+        var secondary = second is not null ? ReadPlanarView(second) : null;
+        GraphicsViewport secondViewport = secondary is null ? null
+            : new(secondary.XMin, secondary.XMax, secondary.YMin, secondary.YMax, secondary.Axes, secondary.Grid, secondary.PolarGrid,
+                PointCapture: secondary.PointCapture);
         var spatialView = root.Elements().FirstOrDefault(element => element.Name.LocalName == "euclidianView3D");
         var spatialCamera = spatialView?.Elements().FirstOrDefault(element => element.Name.LocalName == "coordSystem");
         if (spatialCamera is not null && NumberAttribute(spatialCamera, "scale", out double spatialScale) && spatialScale > 0)
@@ -670,14 +843,60 @@ public static partial class GeoGebraImport
             NumberAttribute(spatialCamera, "zAngle", out double yaw);
             double span = 500 / spatialScale;
             var spatialGrid = spatialView.Elements().FirstOrDefault(element => element.Name.LocalName == "grid");
-            return new()
+            var spatial = new ConstructionSnapshot
             {
                 ThreeDimensional = true, Yaw = yaw * Math.PI / 180, Pitch = pitch * Math.PI / 180,
                 XMin = -span, XMax = span, YMin = -.75 * span, YMax = .75 * span,
                 Axes = spatialView.Elements().Where(element => element.Name.LocalName == "axis").Any(axis => BooleanAttribute(axis, "show", true)),
                 Grid = spatialGrid is not null && BooleanAttribute(spatialGrid, "show", false),
+                SecondaryGraphics = secondViewport,
             };
+            if (view is null) return spatial;
+            var spatialVisibility = root.Descendants().FirstOrDefault(element => element.Name.LocalName == "view" && Attribute(element, "id") == "512");
+            var viewport = SpatialGraphicsViewport.From(spatial);
+            if (spatialVisibility is not null && !BooleanAttribute(spatialVisibility, "visible", true))
+                viewport = viewport with { Bounds = viewport.Bounds with { Open = false } };
+            return ReadPlanarView(view) with { SecondaryGraphics = secondViewport, SpatialGraphics = viewport };
         }
+        return ReadPlanarView(view) with { SecondaryGraphics = secondViewport };
+    }
+
+    private static List<CasWorksheetRow> ReadCasRows(XElement construction, Func<string, string> map,
+        IReadOnlyList<ConstructionObject> objects, List<string> warnings)
+    {
+        var rows = new List<CasWorksheetRow>();
+        var objectIds = objects.ToDictionary(item => item.Label, item => item.Id, StringComparer.Ordinal);
+        foreach (var cell in construction.Elements().Where(node => node.Name.LocalName == "cascell"))
+        {
+            if (rows.Count == CasWorksheet.MaximumRows)
+            {
+                warnings.Add("CAS 工作表只导入前 100 行。");
+                break;
+            }
+            var pair = cell.Elements().FirstOrDefault(node => node.Name.LocalName == "cellPair");
+            if (pair is null) continue;
+            bool isText = pair.Elements().Any(node => node.Name.LocalName == "useAsText");
+            var expression = pair.Elements().FirstOrDefault(node => node.Name.LocalName == "inputCell")?
+                .Elements().FirstOrDefault(node => node.Name.LocalName == "expression");
+            string input = expression is null ? "" : Attribute(expression, "value");
+            if (!isText) input = map(input).Trim();
+            bool hide = !isText && input.EndsWith(';');
+            if (hide) input = input[..^1].TrimEnd();
+            if (input.Length > 4096)
+            {
+                warnings.Add($"CAS 第 {rows.Count + 1} 行的表达式过长。");
+                input = "";
+            }
+            string label = map(Attribute(cell, "caslabel"));
+            Guid? objectId = !isText && objectIds.TryGetValue(label, out Guid id) ? id : null;
+            rows.Add(new(input, hide, objectId, isText));
+        }
+        return rows;
+    }
+
+    private static ConstructionSnapshot ReadPlanarView(XElement view)
+    {
+        var coordinates = view?.Elements().FirstOrDefault(element => element.Name.LocalName == "coordSystem");
         if (coordinates is null) return new();
         NumberAttribute(coordinates, "xZero", out double xZero);
         NumberAttribute(coordinates, "yZero", out double yZero);
@@ -689,7 +908,14 @@ public static partial class GeoGebraImport
         var settings = view.Elements().FirstOrDefault(element => element.Name.LocalName == "evSettings");
         var grid = settings is not null && BooleanAttribute(settings, "grid", false);
         var axes = settings is null || BooleanAttribute(settings, "axes", true);
-        var polar = settings is not null && Attribute(settings, "gridType").Equals("polar", StringComparison.OrdinalIgnoreCase);
+        var polar = settings is not null && Attribute(settings, "gridType").ToLowerInvariant() is "polar" or "2";
+        var capture = (settings is null ? "" : Attribute(settings, "pointCapturing")) switch
+        {
+            "0" or "false" => GeometryPointCapture.Off,
+            "1" or "true" => GeometryPointCapture.NearGrid,
+            "2" => GeometryPointCapture.FixedToGrid,
+            _ => GeometryPointCapture.Automatic,
+        };
         return new()
         {
             XMin = -xZero / scale,
@@ -699,6 +925,7 @@ public static partial class GeoGebraImport
             Axes = axes,
             Grid = grid,
             PolarGrid = polar,
+            PointCapture = capture,
         };
     }
 

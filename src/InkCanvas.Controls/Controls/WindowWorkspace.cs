@@ -89,6 +89,20 @@ public sealed class WindowWorkspace : UserControl
         set => _navigation.IsTitleBarAutoPaddingEnabled = value;
     }
 
+    public double OpenPaneWidth
+    {
+        get => _navigation.OpenPaneLength;
+        set => _navigation.OpenPaneLength = value;
+    }
+
+    public double ExpandedPaneThreshold
+    {
+        get => _navigation.ExpandedModeThresholdWidth;
+        set => _navigation.ExpandedModeThresholdWidth = value;
+    }
+
+    public double NavigationItemMinHeight { get; init; }
+
     public WindowWorkspace()
     {
         _navigation.Content = _scroll;
@@ -117,7 +131,7 @@ public sealed class WindowWorkspace : UserControl
     {
         int index = _pages.Count;
         _pages.Add(new(name, build, parent));
-        var item = new NavigationViewItem { Content = name, Tag = index,
+        var item = new NavigationViewItem { Content = name, Tag = index, MinHeight = NavigationItemMinHeight,
             Icon = new FontIcon { Glyph = glyph, FontFamily = IconFontStyle.Font, IsTextScaleFactorEnabled = false } };
         _pageItems.Add(item);
         if (parent is { } parentIndex) _pageItems[parentIndex].MenuItems.Add(item);

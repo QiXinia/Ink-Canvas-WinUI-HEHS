@@ -8,8 +8,8 @@
     <SummaryInformation Description="Ink Canvas WinUI 3 安装程序" />
     <Property Id="WINDOWSBUILDNUMBER"><RegistrySearch Id="WindowsBuild" Root="HKLM" Key="SOFTWARE\Microsoft\Windows NT\CurrentVersion" Name="CurrentBuildNumber" Type="raw" Bitness="always64" /></Property>
     <Launch Condition="Installed OR (VersionNT64 AND WINDOWSBUILDNUMBER &gt;= 17763)" Message="Ink Canvas 需要 64 位 Windows 10 1809 或更新版本。" />
-    <netfx:DotNetCompatibilityCheck Property="INKCANVAS_DOTNET" RuntimeType="core" Platform="$(var.Architecture)" Version="10.0.0" RollForward="latestMinor" />
-    <Launch Condition="Installed OR INKCANVAS_DOTNET = 0" Message="请先安装 Microsoft .NET 10 $(var.Architecture) 运行时，然后重新运行 Ink Canvas 安装程序。https://dotnet.microsoft.com/download/dotnet/10.0" />
+    <netfx:DotNetCompatibilityCheck Property="INKCANVAS_DOTNET" RuntimeType="core" Platform="$(var.Architecture)" Version="11.0.0" RollForward="latestMinor" />
+    <Launch Condition="Installed OR INKCANVAS_DOTNET = 0" Message="请先安装 Microsoft .NET 11 $(var.Architecture) 运行时，然后重新运行 Ink Canvas 安装程序。https://dotnet.microsoft.com/download/dotnet/11.0" />
     <Icon Id="InkCanvasIcon" SourceFile="$(var.PayloadDir)\Assets\InkCanvas.ico" />
     <Property Id="ARPPRODUCTICON" Value="InkCanvasIcon" />
     <Property Id="ARPURLINFOABOUT" Value="https://github.com/QiXinia/Ink-Canvas-WinUI-HEHS" />

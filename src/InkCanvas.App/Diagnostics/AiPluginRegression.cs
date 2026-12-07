@@ -54,7 +54,7 @@ internal static class AiPluginRegression
             var material = window.SystemBackdrop;
             Check("native assistant frame uses Mica", window.Title == "AI 助手" && material is MicaBackdrop { Kind: MicaKind.Base });
             Check("empty chat makes no inference request", server.Posts == 0);
-            Check("virtual list is the scroll owner", Descendants(frame).OfType<ListView>().Count() == 1);
+            Check("virtual list is the scroll owner", Conversation(frame).ItemsPanelRoot is ItemsStackPanel);
             Check("removed solve controls and notices", !Descendants(frame).OfType<Button>().Any(button => new[] { "贴回白板", "讲解方式", "Agent 能力" }.Contains(AutomationProperties.GetName(button)))
                 && !Descendants(frame).OfType<InfoBar>().Any());
             var input = Descendants(frame).OfType<TextBox>().Single(text => AutomationProperties.GetName(text) == "消息内容");
@@ -76,6 +76,29 @@ internal static class AiPluginRegression
             Check("context retry reuses the write when the provider repeats its call ID", server.ContextRejections == 1 && server.ReplayedWrite && services.Board.PageCount == 2);
             Check("model receives teacher prompt and history", server.TeacherPrompt);
             Check("copy is available without paste", Descendants(frame).OfType<Button>().Any(button => AutomationProperties.GetName(button) == "复制回答"));
+            await Wait(() => ToolHistory(frame) is not null);
+            var tools = ToolHistory(frame);
+            var completedTurn = LastTurn(window);
+            var historyExpansion = completedTurn.GetType().GetProperty("ToolHistoryExpanded", BindingFlags.Instance | BindingFlags.NonPublic);
+            tools.IsExpanded = true;
+            await Wait(() => Equals(historyExpansion.GetValue(completedTurn), true)
+                && Descendants(tools).OfType<TextBlock>().Any(text => text.Text.StartsWith("完成 · 管理白板页面", StringComparison.Ordinal)));
+            // Switch through the normal conversation binding to release and realize the virtual card again.
+            var originalWorkspace = window.GetType().GetField("_workspace", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(window);
+            var bindWorkspace = window.GetType().GetMethod("SetWorkspace");
+            bindWorkspace.Invoke(window, [Activator.CreateInstance(originalWorkspace.GetType())]);
+            await Wait(() => Conversation(frame).Items.Count == 0);
+            bool savedWhileHidden = Equals(historyExpansion.GetValue(completedTurn), true);
+            bindWorkspace.Invoke(window, [originalWorkspace]);
+            var conversation = Conversation(frame);
+            await Wait(() => conversation.ContainerFromItem(completedTurn) is ListViewItem);
+            await Task.Delay(120);
+            var container = conversation.ContainerFromItem(completedTurn);
+            var restoredTools = Descendants(container).OfType<Expander>().Single();
+            checks.Add(new { check = "completed tool log stays expanded when its conversation card is realized again",
+                passed = restoredTools.IsExpanded && Equals(restoredTools.Header, "工具记录 · 完成 1 项"),
+                savedWhileHidden, restoredTools.IsExpanded, restoredTools.Header,
+                modelExpanded = historyExpansion.GetValue(completedTurn), reused = ReferenceEquals(restoredTools, tools) });
             string textPath = Path.Combine(directory, "lesson.txt"); await File.WriteAllTextAsync(textPath, "七年级课堂材料——分组讨论与形成性评价");
             var assembly = window.GetType().Assembly;
             var attachmentType = assembly.GetType("InkCanvas.Modules.AiAssistant.AssistantAttachment");
@@ -94,13 +117,74 @@ internal static class AiPluginRegression
             Invoke(FindButton(frame, "发送 (Enter)"));
             await Wait(() => State(window) == "done");
             Check("follow-up keeps attachment references without resending old media", !server.LastHadImage && !server.LastHadFileText);
+            var compactBounds = WindowBounds(window);
+            double dpi = WindowChrome.GetDpiScale(window);
+            window.AppWindow.ResizeClient(new((int)(1100 * dpi), (int)(700 * dpi)));
+            await Wait(() => HistoryPane(frame)?.Visibility == Visibility.Visible);
+            var history = Descendants(frame).OfType<ListView>().Single(view => AutomationProperties.GetName(view) == "侧栏对话列表");
+            var search = Descendants(frame).OfType<TextBox>().Single(box => AutomationProperties.GetName(box) == "搜索对话标题");
+            input.Text = "保留的会话草稿";
             Invoke(FindButton(frame, "新建对话")); await Task.Delay(70);
-            Check("new chat has independent empty history", Descendants(frame).OfType<ListView>().Single().Items.Count == 0);
+            Check("new chat from wide sidebar has independent empty history", Conversation(frame).Items.Count == 0);
             input.Text = "请生成本周教学计划"; Invoke(FindButton(frame, "发送 (Enter)")); await Wait(() => State(window) == "done");
             var chats = Descendants(frame).OfType<ComboBox>().Single(combo => AutomationProperties.GetName(combo) == "对话历史");
-            Check("history includes multiple chats", chats.Items.Count == 2);
+            Check("history includes multiple chats", chats.Items.Count == 2 && history.Items.Count == 2);
+            Check("wide sidebar shares selection with compact history", chats.Visibility == Visibility.Collapsed
+                && history.SelectedItem?.ToString() == chats.SelectedItem?.ToString()
+                && history.ItemsPanelRoot is ItemsStackPanel);
+            search.Text = "没有匹配的标题";
+            await Wait(() => history.Items.Count == 0);
+            Check("title search keeps active chat when there are no matches", history.Items.Count == 0 && Conversation(frame).Items.Count == 1);
+            search.Text = "备课建议";
+            await Wait(() => history.Items.Count == 1);
+            history.SelectedIndex = 0;
+            await Wait(() => Conversation(frame).Items.Count == 3);
+            Check("choosing a search result restores its history and draft", Conversation(frame).Items.Count == 3
+                && input.Text == "保留的会话草稿");
+            search.Text = "";
+            Invoke(FindButton(frame, "收起对话侧栏")); await Task.Delay(50);
+            Check("wide sidebar hides independently of the assistant window", window.AppWindow.IsVisible
+                && HistoryPane(frame).Visibility == Visibility.Collapsed && input.Text == "保留的会话草稿");
+            Invoke(FindButton(frame, "展开对话侧栏")); await Task.Delay(50);
+            Check("reopening sidebar highlights the active chat", HistoryPane(frame).Visibility == Visibility.Visible
+                && history.SelectedItem?.ToString() == chats.SelectedItem?.ToString());
+            var wideSidebar = HistoryPane(frame);
+            var initialColor = ((SolidColorBrush)wideSidebar.Background).Color;
+            int initialTheme = services.Settings.Appearance.Theme;
+            try
+            {
+                await SaveWidePreview(frame.ActualTheme == ElementTheme.Dark, "assistant-wide.png");
+                bool initialDark = frame.ActualTheme == ElementTheme.Dark;
+                services.Settings.Appearance.Theme = initialDark ? 1 : 2;
+                services.ApplySettings();
+                var expected = initialDark ? ElementTheme.Light : ElementTheme.Dark;
+                await Wait(() => wideSidebar.ActualTheme == expected);
+                Check("wide sidebar follows the theme without replacing Mica", ReferenceEquals(window.SystemBackdrop, material)
+                    && wideSidebar.Background is SolidColorBrush sidebarFill && sidebarFill.Color != initialColor);
+                await SaveWidePreview(expected == ElementTheme.Dark, "assistant-wide-other-theme.png");
+            }
+            finally
+            {
+                services.Settings.Appearance.Theme = initialTheme;
+                services.ApplySettings();
+            }
+            window.AppWindow.MoveAndResize(new(compactBounds.X, compactBounds.Y, compactBounds.Width, compactBounds.Height));
+            await Wait(() => chats.Visibility == Visibility.Visible);
+            Check("compact layout preserves active chat, history and draft", HistoryPane(frame).Visibility == Visibility.Collapsed
+                && Conversation(frame).Items.Count == 3 && input.Text == "保留的会话草稿");
+            chats.SelectedIndex = 0; await Task.Delay(60);
+            Check("compact history switches to the recent chat", Conversation(frame).Items.Count == 1);
             chats.SelectedIndex = 1; await Task.Delay(60);
-            Check("switching restores earlier chat", Descendants(frame).OfType<ListView>().Single().Items.Count == 3);
+            Check("switching restores earlier chat", Conversation(frame).Items.Count == 3);
+
+            async Task SaveWidePreview(bool dark, string name)
+            {
+                await Task.Delay(120);
+                var previous = frame.Background;
+                frame.Background = new SolidColorBrush(dark ? Windows.UI.Color.FromArgb(255, 32, 32, 32) : Microsoft.UI.Colors.WhiteSmoke);
+                try { await BoardWindowRegression.SaveVisual(frame, Path.Combine(directory, name)); }
+                finally { frame.Background = previous; }
+            }
             var composer = (Border)((FrameworkElement)input.Parent).Parent;
             var modelPicker = Descendants(frame).OfType<DropDownButton>().Single(button => AutomationProperties.GetName(button) == "选择 AI 模型");
             var model = (TextBlock)modelPicker.Content;
@@ -115,7 +199,7 @@ internal static class AiPluginRegression
                     && frame.Header.ActualTheme == expectedTheme && input.ActualTheme == expectedTheme);
                 Check("title and conversation expose Mica " + theme, IsTransparent(frame.Background)
                     && IsTransparent(frame.Header.Background) && IsTransparent(frame.Children.OfType<Grid>().Single().Background)
-                    && IsTransparent(Descendants(frame).OfType<ListView>().Single().Background));
+                    && IsTransparent(Conversation(frame).Background));
                 var fill = (composer.Background as SolidColorBrush)?.Color;
                 if (theme == 1) lightComposer = fill;
                 Check("composer uses the theme card layer over Mica " + theme,
@@ -181,7 +265,7 @@ internal static class AiPluginRegression
                 turnType.GetProperty("Answer").SetValue(turn, string.Concat(Enumerable.Repeat("围绕目标设计活动，并记录课堂反馈。", 36))); turnType.GetProperty("State").SetValue(turn, "done"); turns.Add(turn);
             }
             window.GetType().GetMethod("SetWorkspace").Invoke(window, new[] { workspace }); await Task.Delay(250);
-            var list = Descendants(frame).OfType<ListView>().Single();
+            var list = Conversation(frame);
             Check("long history realizes a bounded number of cards", list.Items.Count > 300 && Descendants(list).Count(item => item.GetType().Name == "AssistantChatCard") < 50);
             list.ScrollIntoView(list.Items[0]); await Task.Delay(100); list.ScrollIntoView(list.Items[^1]); await Task.Delay(100);
             Check("recycled cards display the latest record", Descendants(list).OfType<TextBlock>().Any(text => text.Text == "课堂讨论 299"));
@@ -204,6 +288,7 @@ internal static class AiPluginRegression
             }
             await CheckRichAnswer(window, frame, input);
             await CheckVisualContext(assistant, window, frame, input);
+            await CheckOpenedBoardToolHistory(window, frame, input, boardPath);
             window.Close();
             services.Modules.Invoke<IAiAssistantService>(_ => throw new InvalidOperationException("diagnostic stop"));
             var withoutPlugin = new Features.Board.BoardService();
@@ -278,14 +363,14 @@ internal static class AiPluginRegression
             async Task NewChat()
             {
                 Invoke(FindButton(frame, "新建对话"));
-                await Wait(() => Descendants(frame).OfType<ListView>().Single().Items.Count == 0);
+                await Wait(() => Conversation(frame).Items.Count == 0);
             }
         }
 
         async Task CheckRichAnswer(Window window, WindowFrame frame, TextBox input)
         {
             Invoke(FindButton(frame, "新建对话"));
-            await Wait(() => Descendants(frame).OfType<ListView>().Single().Items.Count == 0);
+            await Wait(() => Conversation(frame).Items.Count == 0);
             string partial = """
                 课件正文的 **行内公式$\frac{a}{b}$** 和 \(x_1^2\)。
 
@@ -438,15 +523,17 @@ internal static class AiPluginRegression
                 && Math.Abs(maximized.Width - monitor.WorkArea.Width) <= 2 && Math.Abs(maximized.Height - monitor.WorkArea.Height) <= 2);
             await SelectWindowAction(frame, "全屏 (F11)");
             var exit = FindButton(frame, "退出全屏 (Esc)");
-            var body = frame.Children.OfType<Grid>().Single();
-            var bodyBounds = body.TransformToVisual(frame).TransformBounds(new(0, 0, body.ActualWidth, body.ActualHeight));
+            var transcript = Conversation(frame);
+            var transcriptBounds = transcript.TransformToVisual(frame).TransformBounds(new(0, 0, transcript.ActualWidth, transcript.ActualHeight));
             var composerBounds = input.TransformToVisual(frame).TransformBounds(new(0, 0, input.ActualWidth, input.ActualHeight));
             Check("assistant fills the display in full screen", window.AppWindow.Presenter.Kind == AppWindowPresenterKind.FullScreen
                 && WindowBounds(window) == monitor.Bounds && frame.Header.Visibility == Visibility.Collapsed && exit.Visibility == Visibility.Visible);
-            Check("wide assistant keeps chat centered and composer visible", body.ActualWidth <= 1081
-                && Math.Abs(bodyBounds.Left - (frame.ActualWidth - bodyBounds.Right)) <= 2
+            var sidebar = HistoryPane(frame);
+            Check("wide assistant keeps the transcript readable and composer visible", transcript.ActualWidth <= 921
+                && (frame.ActualWidth < 880 || sidebar?.Visibility == Visibility.Visible
+                    && sidebar.TransformToVisual(frame).TransformBounds(new(0, 0, sidebar.ActualWidth, sidebar.ActualHeight)).Right < transcriptBounds.Left)
                 && composerBounds.Bottom <= frame.ActualHeight && input.Text == "全屏切换测试草稿");
-            await SelectWindowAction(frame, "收起侧栏");
+            await SelectWindowAction(frame, "将助手收起到屏幕边缘");
             var handle = (Window)window.GetType().GetField("_edgeHandle", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(window);
             var edge = WindowBounds(handle);
             bool hidden = !window.AppWindow.IsVisible;
@@ -483,6 +570,57 @@ internal static class AiPluginRegression
 
         static ScreenRect WindowBounds(Window window)
             => new(window.AppWindow.Position.X, window.AppWindow.Position.Y, window.AppWindow.Size.Width, window.AppWindow.Size.Height);
+
+        async Task CheckOpenedBoardToolHistory(Window window, WindowFrame frame, TextBox input, string destination)
+        {
+            const string tool = "diagnostic_open_board";
+            const string question = "使用 diagnostic_open_board 打开验收文稿";
+            const string result = "已打开验收文稿并保留本轮工具记录。";
+            bool matchingDocument = true;
+            using var registration = services.AssistantTools.Register(new(tool, "打开本机验收白板文稿", AssistantPlugin.EmptyParameters)
+                { ChangesTarget = true, OpensBoardDocument = true }, async (_, token) =>
+                {
+                    await services.Board.LoadBoardAsync(destination, token);
+                    return new(result) { OpenedBoardDocumentId = matchingDocument ? services.Board.DocumentId : Guid.NewGuid() };
+                });
+            int before = server.ToolResults;
+            var originalDocument = services.Board.DocumentId;
+            server.NextTool = tool;
+            input.Text = question;
+            Invoke(FindButton(frame, "发送 (Enter)"));
+            await Wait(() => services.Board.DocumentId != originalDocument && State(window) == "done");
+            Check("assistant continues the operation in the document opened by its tool",
+                server.ToolResults == before + 1 && Answer(window).Contains("备课建议"));
+            using (var history = JsonDocument.Parse(services.Board.ReadExtension("inkcanvas.ai-assistant")))
+            {
+                var root = history.RootElement;
+                var active = root.GetProperty("ActiveId").GetGuid();
+                var chats = root.GetProperty("Chats");
+                var task = chats.EnumerateArray().Single(chat => chat.GetProperty("Id").GetGuid() == active);
+                var turn = task.GetProperty("Turns")[0];
+                Check("the destination keeps its history and saves only the transferred turn and complete tool result",
+                    chats.GetArrayLength() == 3 && task.GetProperty("Turns").GetArrayLength() == 1
+                    && turn.GetProperty("Question").GetString() == question && turn.GetProperty("Tools")[0].GetProperty("Result").GetString() == result
+                    && turn.GetProperty("State").GetString() == "done");
+            }
+            string saved = Path.Combine(directory, "assistant-tool-history.icink");
+            await services.Board.SaveBoardAsync(saved);
+            await services.Board.LoadBoardAsync(saved);
+            await Wait(() => ToolHistory(frame) is not null);
+            Check("completed tool history survives saving and reopening the whiteboard", ToolHistory(frame).Header is string header
+                && header == "工具记录 · 完成 1 项" && Answer(window).Contains("备课建议"));
+
+            matchingDocument = false;
+            originalDocument = services.Board.DocumentId;
+            before = server.ToolResults;
+            server.NextTool = tool;
+            input.Text = "使用 diagnostic_open_board 核对文稿切换";
+            Invoke(FindButton(frame, "发送 (Enter)"));
+            await Wait(() => services.Board.DocumentId != originalDocument && FindButton(frame, "停止生成").Visibility == Visibility.Collapsed);
+            using var untouched = JsonDocument.Parse(services.Board.ReadExtension("inkcanvas.ai-assistant"));
+            Check("unexpected document changes keep their own history and stop the old task",
+                untouched.RootElement.GetProperty("Chats").GetArrayLength() == 2 && server.ToolResults == before);
+        }
     }
 
     private static object LastTurn(Window window)
@@ -499,7 +637,25 @@ internal static class AiPluginRegression
         for (int index = 0; index < attempts; index++) { if (condition()) return; await Task.Delay(20); }
         throw new TimeoutException("Assistant integration timed out.");
     }
-    private static Button FindButton(DependencyObject root, string name) => Descendants(root).OfType<Button>().Single(button => AutomationProperties.GetName(button) == name);
+    private static ListView Conversation(DependencyObject root) => Descendants(root).OfType<ListView>()
+        .Single(view => AutomationProperties.GetName(view) == "助手对话");
+    private static Expander ToolHistory(DependencyObject root) => Descendants(Conversation(root)).OfType<Expander>()
+        .FirstOrDefault(expander => expander.Visibility == Visibility.Visible && expander.Header is string header
+            && header.StartsWith("工具记录", StringComparison.Ordinal));
+    private static Border HistoryPane(DependencyObject root) => Descendants(root).OfType<Border>()
+        .SingleOrDefault(border => AutomationProperties.GetName(border) == "对话侧栏");
+    private static Button FindButton(DependencyObject root, string name)
+    {
+        var matches = Descendants(root).OfType<Button>().Where(button => AutomationProperties.GetName(button) == name).ToArray();
+        return matches.Length == 1 ? matches[0] : matches.Single(button => button.ActualWidth > 0 && Visible(button));
+
+        static bool Visible(DependencyObject element)
+        {
+            for (var current = element; current is not null; current = VisualTreeHelper.GetParent(current))
+                if (current is UIElement { Visibility: Visibility.Collapsed }) return false;
+            return true;
+        }
+    }
     private static void Invoke(Button button) => ((IInvokeProvider)new ButtonAutomationPeer(button).GetPattern(PatternInterface.Invoke)).Invoke();
     private static bool IsTransparent(Brush brush) => brush is null or SolidColorBrush { Color.A: 0 };
     private static IEnumerable<DependencyObject> Descendants(DependencyObject root)
@@ -516,6 +672,7 @@ internal static class AiPluginRegression
         public int Posts, ToolResults, Fallbacks, Compactions, ToolLoopRemaining;
         public int ContextRejections;
         public string NextAnswer;
+        public string NextTool;
         public int VisualRound;
         public List<(bool HasImage, bool HasReferenceTool, bool HasNativeText)> VisualRequests { get; } = new();
         public bool TeacherPrompt, ImageReceived, FileTextReceived, RejectExtendedNext, DelayNext, LastHadTools, LastHadImage, LastHadFileText, ReplayedWrite;
@@ -573,6 +730,12 @@ internal static class AiPluginRegression
                     {
                         NextAnswer = null;
                         packet = JsonSerializer.Serialize(new { choices = new[] { new { delta = new { content = answer } } } });
+                    }
+                    if (NextTool is { } nameOfTool)
+                    {
+                        NextTool = null;
+                        packet = JsonSerializer.Serialize(new { choices = new[] { new { delta = new { tool_calls = new[] { new
+                        { index = 0, id = "open_test_board", type = "function", function = new { name = nameOfTool, arguments = "{}" } } } } } } });
                     }
                     if (VisualRound > 0)
                     {

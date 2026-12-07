@@ -25,6 +25,7 @@ public sealed class PluginManager : IDisposable
     private readonly TimeSpan _timeout;
     private readonly ExtensionFailureHistory _failures;
     private bool _disposed;
+    private IReadOnlyList<ExtensionCommand> _commands;
     public PluginManager(string workerExecutable, string dataRoot, TimeSpan? timeout = null)
     {
         _worker = workerExecutable; _dataRoot = dataRoot; _timeout = timeout ?? TimeSpan.FromSeconds(5);
@@ -38,7 +39,7 @@ public sealed class PluginManager : IDisposable
     public IReadOnlyList<ExtensionStatus> Status { get { lock (_plugins) return _plugins.Values.Select(p => new ExtensionStatus(p.Manifest.Id, p.Manifest.Name, p.Manifest.Version, p.State, p.Error)).ToArray(); } }
     public IReadOnlyList<ExtensionCommand> Commands
     {
-        get { lock (_plugins) return _plugins.Values.Where(p => p.State == ExtensionState.Running).SelectMany(p => p.Commands.Select(c => new ExtensionCommand(p.Manifest.Id, c.Id, c.Title, c.Description))).ToArray(); }
+        get { lock (_plugins) return _disposed ? Array.Empty<ExtensionCommand>() : _commands ??= Array.AsReadOnly(_plugins.Values.Where(p => p.State == ExtensionState.Running).SelectMany(p => p.Commands.Select(c => new ExtensionCommand(p.Manifest.Id, c.Id, c.Title, c.Description))).ToArray()); }
     }
     public void Discover(params string[] roots) => DiscoverCore(roots, null);
 
@@ -119,7 +120,7 @@ public sealed class PluginManager : IDisposable
             if (!enabled)
             {
                 PluginClient client;
-                lock (_plugins) { client = plugin.Client; plugin.Client = null; plugin.Commands = Array.Empty<PluginCommand>(); plugin.State = ExtensionState.Disabled; }
+                lock (_plugins) { client = plugin.Client; plugin.Client = null; plugin.Commands = Array.Empty<PluginCommand>(); plugin.State = ExtensionState.Disabled; _commands = null; }
                 if (client is not null) { await client.ShutdownAsync(); client.Dispose(); }
                 Notify(); return;
             }
@@ -149,7 +150,7 @@ public sealed class PluginManager : IDisposable
                 {
                     if (_disposed) throw new ObjectDisposedException(nameof(PluginManager));
                     if (!_desired.GetValueOrDefault(id)) { next.Dispose(); plugin.State = ExtensionState.Disabled; return; }
-                    plugin.Client = next; plugin.Commands = response.Commands; plugin.State = ExtensionState.Running;
+                    plugin.Client = next; plugin.Commands = response.Commands; plugin.State = ExtensionState.Running; _commands = null;
                 }
                 next.Exited += () => Fault(plugin, next, "Plugin worker exited.");
                 if (next.HasExited) Fault(plugin, next, "Plugin worker exited during initialization.");
@@ -253,6 +254,7 @@ public sealed class PluginManager : IDisposable
         {
             if (plugin.Client != client || _disposed) return;
             plugin.Client = null; plugin.Commands = Array.Empty<PluginCommand>();
+            _commands = null;
             bool enabled = _desired.GetValueOrDefault(plugin.Manifest.Id);
             plugin.State = enabled ? ExtensionState.Failed : ExtensionState.Disabled;
             plugin.Error = enabled ? RecordFailure(plugin, error) : null;
@@ -261,7 +263,11 @@ public sealed class PluginManager : IDisposable
     }
     private string RecordFailure(Plugin plugin, string error) => _failures.Record(plugin.Manifest)
         ? ExtensionFailureHistory.PauseMessage + " " + error : error;
-    private void Notify() { foreach (Action observer in Changed?.GetInvocationList() ?? Array.Empty<Delegate>()) try { observer(); } catch { } }
+    private void Notify()
+    {
+        lock (_plugins) _commands = null;
+        foreach (Action observer in Changed?.GetInvocationList() ?? Array.Empty<Delegate>()) try { observer(); } catch { }
+    }
     public async Task StopAsync()
     {
         Dispose();

@@ -409,7 +409,7 @@ public sealed class OverlayInkPresenter : IDisposable
         if (fullRefresh)
         {
             // Document/selection/view changed: rebuild the whole frame from the committed cache.
-            _committedPixels.AsSpan().CopyTo(Frame);
+            RestoreCommittedPixels(Frame, 0);
             _liveW = 0; _liveH = 0;
             _committedChanged = false;
             _liveDamage.Clear();
@@ -489,25 +489,31 @@ public sealed class OverlayInkPresenter : IDisposable
             && _lastDotAnimationVersion == _controller.DotAnimationVersion
             && _lastRecognitionVersion == _controller.RecognitionSourcesVersion) return;
 
-        _committedTarget ??= CreateTarget(_window.Width, _window.Height);
-        if (_committedPixels is null)
+        var objects = _controller.DrawingObjects;
+        if (objects.Count == 0)
         {
-            _committedPixels = new byte[checked(_window.Width * _window.Height * 4)];
-            _committedPixelsBuffer = _committedPixels.AsBuffer();
+            _historyTiles.Dispose();
+            ReleaseCommittedPixels();
         }
-
-        using (var session = _committedTarget.CreateDrawingSession())
+        else
         {
-            // Alpha 1 (premultiplied RGB 1): keep the layered window hit-testable while
-            // remaining visually transparent. Stroke coordinates are DIPs; the target buffer
-            // is physical pixels, so scale the view transform by the monitor DPI.
-            session.Clear(Windows.UI.Color.FromArgb(1, 1, 1, 1));
-            _historyTiles.Draw(session, Scene, _controller, _window.Width, _window.Height, transformOverride: view,
-                reuseRaster: _trackingTransition.IsActive);
+            _committedTarget ??= CreateTarget(_window.Width, _window.Height);
+            if (_committedPixels is null)
+            {
+                _committedPixels = new byte[checked(_window.Width * _window.Height * 4)];
+                _committedPixelsBuffer = _committedPixels.AsBuffer();
+            }
+            using (var session = _committedTarget.CreateDrawingSession())
+            {
+                // Alpha 1 keeps the transparent hit-test plane active.
+                session.Clear(Windows.UI.Color.FromArgb(1, 1, 1, 1));
+                _historyTiles.Draw(session, Scene, _controller, _window.Width, _window.Height, transformOverride: view,
+                    objectsOverride: objects, reuseRaster: _trackingTransition.IsActive);
+            }
+            _committedTarget.GetPixelBytes(_committedPixelsBuffer);
+            _trackingClip?.Apply(_committedPixels, _window.Width, _window.Height);
+            GpuReadbackBytes += _committedPixels.Length;
         }
-        _committedTarget.GetPixelBytes(_committedPixelsBuffer);
-        _trackingClip?.Apply(_committedPixels, _window.Width, _window.Height);
-        GpuReadbackBytes += _committedPixels.Length;
 
         _committedValid = true;
         _committedChanged = true;
@@ -639,15 +645,21 @@ public sealed class OverlayInkPresenter : IDisposable
         int stride = _window.Width * 4;
         if (left == 0 && width == _window.Width)
         {
-            _committedPixels.AsSpan(top * stride, height * stride).CopyTo(Frame.Slice(top * stride));
+            RestoreCommittedPixels(Frame.Slice(top * stride, height * stride), top * stride);
             return;
         }
         int rowBytes = width * 4;
         for (int y = 0; y < height; y++)
         {
             int off = (top + y) * stride + left * 4;
-            _committedPixels.AsSpan(off, rowBytes).CopyTo(Frame.Slice(off));
+            RestoreCommittedPixels(Frame.Slice(off, rowBytes), off);
         }
+    }
+
+    private void RestoreCommittedPixels(Span<byte> destination, int offset)
+    {
+        if (_committedPixels is null) destination.Fill(1);
+        else _committedPixels.AsSpan(offset, destination.Length).CopyTo(destination);
     }
 
     private void CompositeLiveRegion((int X, int Y, int Width, int Height) region, bool layeredLive)
@@ -734,17 +746,23 @@ public sealed class OverlayInkPresenter : IDisposable
         _liveDamage.Clear(); _nextLiveDamage.Clear();
         _historyTiles.Dispose();
         Scene.Strokes.RetainLive(Array.Empty<InkStroke>());
-        _committedTarget?.Dispose();
-        _committedTarget = null;
-        _committedPixelsBuffer = null;
-        _committedPixels = null;
+        ReleaseCommittedPixels();
         _committedValid = false;
         _committedChanged = false;
+        _lastPreviewStrokes = null;
         _liveTarget?.Dispose();
         _liveTarget = null;
         _livePixelsBuffer = null;
         _livePixels = null;
         _liveCapacityWidth = _liveCapacityHeight = 0;
+    }
+
+    private void ReleaseCommittedPixels()
+    {
+        _committedTarget?.Dispose();
+        _committedTarget = null;
+        _committedPixelsBuffer = null;
+        _committedPixels = null;
     }
 
     public void Suspend()

@@ -14,9 +14,42 @@ public sealed record ConstructionTypography
     {
         if (value.TextAnchor is { } anchor && !string.IsNullOrWhiteSpace(value.Display))
             return (value.Display, projection.Project(anchor) + new Vector2(8, -TextSize), TextSize);
-        if (item.ShowLabel && value.Points.Count > 0)
-            return (item.Label, projection.Project(value.Points[0]) + new Vector2(9, -LabelSize - 5), LabelSize);
-        return null;
+        if (!item.ShowLabel) return null;
+        GeoVector? location = value.Kind switch
+        {
+            GeometryKind.Point or GeometryKind.Line or GeometryKind.Ray => value.Origin,
+            GeometryKind.Segment => value.Origin + value.Direction / 2,
+            GeometryKind.Vector when value.Paths.Count > 0 => value.Paths[0][0] + value.Direction / 2,
+            GeometryKind.Circle => value.Origin + new GeoVector(value.Radius, 0),
+            _ when value.Points.Count > 0 => value.Points[0],
+            _ => null,
+        };
+        if (location is null) return null;
+        string text = item.LabelMode switch
+        {
+            GeometryLabelMode.NameAndValue => $"{item.Label} = {value.Display}",
+            GeometryLabelMode.Value => value.Display,
+            GeometryLabelMode.Caption => ReadCaption(item, value),
+            GeometryLabelMode.CaptionAndValue => $"{ReadCaption(item, value)} = {value.Display}",
+            _ => item.Label,
+        };
+        float offset = value.Kind == GeometryKind.Point ? GeometryObjectStyle.Radius(item) : 5;
+        return (text, projection.Project(location.Value) + new Vector2(offset + 4, -LabelSize - offset), LabelSize);
+    }
+
+    private static string ReadCaption(ConstructionObject item, GeometryValue value)
+    {
+        if (string.IsNullOrWhiteSpace(item.Caption)) return item.Label;
+        var coordinates = value.Origin;
+        if (value.Kind == GeometryKind.Line && value.Direction.Z == 0)
+            coordinates = new(-value.Direction.Y, value.Direction.X,
+                value.Direction.Y * value.Origin.X - value.Direction.X * value.Origin.Y);
+        return System.Text.RegularExpressions.Regex.Replace(item.Caption, "%[nvdfxyz]", match => match.Value switch
+        {
+            "%n" => item.Label, "%v" => value.Display, "%d" or "%f" => item.Definition,
+            "%x" => coordinates.X.ToString("G6"), "%y" => coordinates.Y.ToString("G6"),
+            "%z" => coordinates.Z.ToString("G6"), _ => match.Value,
+        });
     }
 
     public static double TickStep(double span)

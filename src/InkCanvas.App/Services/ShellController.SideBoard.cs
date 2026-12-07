@@ -1,4 +1,5 @@
 using InkCanvas.App.Views;
+using InkCanvas.Controls.Lifecycle;
 using Microsoft.UI.Xaml;
 
 namespace InkCanvas.App.Services;
@@ -10,6 +11,7 @@ public sealed partial class ShellController
     private bool _assistantHiddenWithSideBoard;
     private BoardWindow ActiveBoardWindow => _sideBoardTarget ? _sideBoard ?? _board : _board;
     internal BoardWindow MainBoardWindow => _board;
+    internal bool IsSideBoardVisible => _sideBoard?.AppWindow.IsVisible == true;
 
     public void ToggleSideBoard()
     {
@@ -36,7 +38,7 @@ public sealed partial class ShellController
         }
         WindowChrome.KeepVisible(_sideBoard);
         _sideBoard.RestoreFromAnnotation();
-        _sideBoard.Activate();
+        WindowActivation.Show(_sideBoard);
         SetSideBoardTarget(true);
         if (_assistantHiddenWithSideBoard)
         {

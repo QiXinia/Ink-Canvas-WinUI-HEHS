@@ -70,9 +70,8 @@ public static class BoardPreview
         return (await RenderPageAsync(board, page, area, width, height, false, token), area);
     }
 
-    internal static async Task<(byte[] Png, float Width, float Height)> RenderDocumentPageAsync(BoardService board, float[] viewport, CancellationToken token)
+    internal static Rect DocumentPageBounds(BoardPageInfo page, float[] viewport)
     {
-        var page = board.GetPageInfo(0);
         var bounds = ContentBounds(page);
         float width = viewport is [> 0, > 0] && viewport.All(float.IsFinite) ? viewport[0] : 1920;
         float height = viewport is [> 0, > 0] && viewport.All(float.IsFinite) ? viewport[1] : 1080;
@@ -84,12 +83,18 @@ public static class BoardPreview
             var center = bounds.Center;
             area = new(center.X - width / 2, center.Y - height / 2, center.X + width / 2, center.Y + height / 2);
         }
-        float scale = Math.Min(2, 2048 / Math.Max(width, height));
-        int pixelsX = Math.Clamp((int)Math.Ceiling(width * scale), 1, 2048);
-        int pixelsY = Math.Clamp((int)Math.Ceiling(height * scale), 1, 2048);
-        var png = await RenderPageAsync(board, page, area, pixelsX, pixelsY, cover: false, token,
+        return area;
+    }
+
+    internal static async Task<(byte[] Png, float Width, float Height)> RenderDocumentPageAsync(BoardService board, Rect area, CancellationToken token)
+    {
+        var page = board.GetPageInfo(0);
+        float scale = Math.Min(2, 2048 / Math.Max(area.Width, area.Height));
+        int width = Math.Clamp((int)Math.Ceiling(area.Width * scale), 1, 2048);
+        int height = Math.Clamp((int)Math.Ceiling(area.Height * scale), 1, 2048);
+        var png = await RenderPageAsync(board, page, area, width, height, cover: false, token,
             background: PaperColor(page.Background), drawPaperPattern: true).ConfigureAwait(false);
-        return (png, width, height);
+        return (png, area.Width, area.Height);
     }
 
     private static Rect ContentBounds(BoardPageInfo page)
@@ -172,7 +177,7 @@ public static class BoardPreview
         return png;
     }
 
-    private static Windows.UI.Color PaperColor(BoardBackground background) => background switch
+    public static Windows.UI.Color PaperColor(BoardBackground background) => background switch
     {
         BoardBackground.Black => Windows.UI.Color.FromArgb(255, 31, 31, 31),
         BoardBackground.Green => Windows.UI.Color.FromArgb(255, 30, 59, 47),

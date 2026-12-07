@@ -8,7 +8,7 @@ namespace InkCanvas.AnalyticGeometry.Algebra;
 public sealed record AlgebraResult(string Input, string Exact, string Latex, string Numeric, bool Evaluated);
 
 /// <summary>Local symbolic computation. Call on a worker with the caller's cancellation budget.</summary>
-public static class ComputerAlgebra
+public static partial class ComputerAlgebra
 {
     public static Entity Parse(string text)
     {
@@ -50,7 +50,8 @@ public static class ComputerAlgebra
         Entity E(int index) => index < args.Length ? Evaluate(args[index], token) : throw new FormatException("指令缺少参数。");
         Entity.Variable V(int index, string fallback = "x") => args.Length > index ? MathS.Var(args[index].Trim()) : MathS.Var(fallback);
         Entity result;
-        switch (command.ToLowerInvariant())
+        string name = command.ToLowerInvariant();
+        switch (name)
         {
             case "simplify": case "化简": result = E(0).Simplify(); break;
             case "expand": case "展开": result = E(0).Expand(); break;
@@ -74,7 +75,15 @@ public static class ComputerAlgebra
                     : args.Length >= 4 ? (primitive.Substitute(integrationVariable, E(3)) - primitive.Substitute(integrationVariable, E(2))).Simplify()
                     : primitive.Simplify();
                 break;
-            case "limit": case "极限": result = E(0).Limit(V(1), E(2)).Simplify(); break;
+            case "limit": case "极限": case "limitabove": case "limitbelow":
+                if (args.Length is not (2 or 3)) throw new FormatException("极限需要表达式、可选变量和趋近值。");
+                var limitSource = E(0);
+                var limitVariable = args.Length == 2 ? MainVariable(limitSource) : V(1);
+                var approach = name == "limitabove" ? ApproachFrom.Right : name == "limitbelow" ? ApproachFrom.Left : ApproachFrom.BothSides;
+                result = limitSource.Limit(limitVariable, E(args.Length - 1), approach).Simplify();
+                break;
+            case "leftside": case "rightside":
+                result = EquationSide(args, name == "leftside", token); break;
             case "solve": case "solutions": case "解方程":
                 if (args[0].TrimStart().StartsWith('{'))
                 {
@@ -86,11 +95,58 @@ public static class ComputerAlgebra
                 else result = args[0].Contains('<') || args[0].Contains('>') || args[0].Contains('≤') || args[0].Contains('≥')
                     ? Parse(args[0]).Solve(V(1)) : Parse(MathSyntax.EquationDifference(args[0])).SolveEquation(V(1));
                 break;
+            case "csolve": case "csolutions":
+                result = ComplexSolutions(args, name == "csolve", token);
+                break;
+            case "nsolve": case "nsolutions":
+                result = NumericSolutions(args, name == "nsolve", token);
+                break;
             case "substitute": case "代入": result = E(0).Substitute(Parse(args[1]), E(2)).Simplify(); break;
-            case "determinant": case "det": result = Matrix(E(0)).Determinant ?? throw new FormatException("需为方阵。"); break;
-            case "inverse": result = Matrix(E(0)).Inverse ?? throw new FormatException("矩阵不可逆。"); break;
-            case "transpose": result = Matrix(E(0)).T; break;
-            case "rank": result = Matrix(E(0)).Rank; break;
+            case "determinant": case "det": result = MatrixArgument().Determinant ?? throw new FormatException("需为方阵。"); break;
+            case "inverse": case "invert": result = MatrixArgument().Inverse ?? throw new FormatException("矩阵不可逆。"); break;
+            case "transpose": result = MatrixArgument().T; break;
+            case "rank": case "matrixrank": result = MatrixArgument().Rank; break;
+            case "reducedrowechelonform": result = MatrixArgument().ReducedRowEchelonForm; break;
+            case "characteristicpolynomial": case "minimalpolynomial": case "eigenvalues": case "eigenvectors":
+            case "ludecomposition": case "qrdecomposition": case "svd":
+                if (args.Length != 1) throw new FormatException("此指令需要一个矩阵。");
+                result = MatrixAlgebra.Calculate(name, MatrixArgument(), token);
+                break;
+            case "groebnerlex": case "groebnerlexdeg": case "groebnerdegrevlex":
+            case "eliminate":
+                result = CalculateGroebner(name, args, token);
+                break;
+            case "implicitderivative":
+                if (args.Length is not (1 or 3)) throw new FormatException("隐式导数需要表达式，或表达式、因变量和自变量。");
+                var equation = Parse(MathSyntax.EquationDifference(args[0]));
+                var dependent = args.Length == 1 ? MathS.Var("y") : V(1);
+                var independent = args.Length == 1 ? MathS.Var("x") : V(2);
+                if (dependent == independent) throw new FormatException("自变量与因变量必须不同。");
+                var partial = equation.Differentiate(dependent).Simplify();
+                if (partial.Equals((Entity)0)) throw new FormatException("方程对因变量的偏导恒为零。");
+                result = (-equation.Differentiate(independent) / partial).Simplify();
+                break;
+            case "identity":
+                int size = BoundedInteger(E(0), 1, 64, "单位矩阵阶数");
+                result = MathS.Matrix(size, size, (row, column) => row == column ? (Entity)1 : 0);
+                break;
+            case "taylorpolynomial":
+                if (args.Length is not (3 or 4)) throw new FormatException("泰勒多项式需要函数、可选变量、展开点与阶数。");
+                var source = E(0);
+                var variable = args.Length == 4 ? V(1) : MainVariable(source);
+                var center = E(args.Length - 2);
+                int degree = BoundedInteger(E(args.Length - 1), 0, 24, "泰勒多项式阶数");
+                Entity factorial = 1, sum = 0;
+                for (int index = 0; index <= degree; index++)
+                {
+                    token.ThrowIfCancellationRequested();
+                    sum += source.Substitute(variable, center) * (variable - center).Pow(index) / factorial;
+                    if (index == degree) break;
+                    source = source.Differentiate(variable).Simplify();
+                    factorial *= index + 1;
+                }
+                result = sum.Simplify();
+                break;
             case "real": result = E(0).EvalNumerical().RealPart; break;
             case "imaginary": result = E(0).EvalNumerical().ImaginaryPart; break;
             case "abs": case "arg": case "sin": case "cos": case "tan": case "sqrt": case "ln": case "exp":
@@ -99,9 +155,78 @@ public static class ComputerAlgebra
         }
         token.ThrowIfCancellationRequested();
         return result;
+
+        Entity.Matrix MatrixArgument()
+        {
+            string argument = args[0].Trim();
+            return Matrix(argument.StartsWith('{') && argument.EndsWith('}')
+                ? Evaluate(argument.Replace('{', '[').Replace('}', ']'), token) : E(0));
+        }
+    }
+
+    private static int BoundedInteger(Entity value, int min, int max, string description)
+    {
+        double number = Real(value);
+        if (number < min || number > max || number != Math.Truncate(number))
+            throw new FormatException($"{description}须为 {min} 至 {max} 的整数。");
+        return (int)number;
     }
 
     private static Entity.Matrix Matrix(Entity value) => value as Entity.Matrix ?? throw new FormatException("请输入矩阵，例如 [[1,2],[3,4]]。");
+
+    private static Entity CalculateGroebner(string command, string[] arguments, CancellationToken token)
+    {
+        if (arguments.Length is not (1 or 2)) throw new FormatException("Gröbner 基需要多项式列表和可选变量列表。");
+        var polynomials = List(arguments[0]).Select(value => Parse(MathSyntax.EquationDifference(value))).ToArray();
+        var inferredVariables = polynomials.SelectMany(value => value.Vars)
+            .Select(variable => variable.ToString()).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+        var variableNames = arguments.Length == 2 ? List(arguments[1]) : inferredVariables;
+        if (variableNames.Any(name => !MathSyntax.Identifier(name))) throw new FormatException("Gröbner 基变量名称无效。");
+        string[] eliminated = command == "eliminate" ? variableNames : [];
+        if (command == "eliminate")
+        {
+            if (arguments.Length != 2) throw new FormatException("消元需要多项式列表和要消去的变量列表。");
+            variableNames = [.. eliminated, .. inferredVariables.Except(eliminated, StringComparer.Ordinal)];
+        }
+        var order = command switch
+        {
+            "groebnerlexdeg" => MonomialOrder.GradedLexicographic,
+            "groebnerdegrevlex" => MonomialOrder.GradedReverseLexicographic,
+            _ => MonomialOrder.Lexicographic,
+        };
+        var basis = new GroebnerBasis(polynomials, variableNames.Select(MathS.Var).ToArray(), order, token).ReducedBasis();
+        var excluded = eliminated.Select(MathS.Var).ToHashSet();
+        return new Entity.Set.FiniteSet(basis.Where(polynomial => !polynomial.Vars.Any(excluded.Contains)));
+
+        static string[] List(string text)
+        {
+            text = text.Trim();
+            if (text.Length < 3 || text[0] != '{' || text[^1] != '}') throw new FormatException("请在花括号中输入列表。");
+            return MathSyntax.Split(text[1..^1]);
+        }
+    }
+
+    private static Entity EquationSide(string[] args, bool left, CancellationToken token)
+    {
+        Entity Side(string input)
+        {
+            var halves = MathSyntax.Split(input, '=');
+            if (halves.Length != 2) throw new FormatException("需要一个等式。");
+            return Evaluate(halves[left ? 0 : 1], token);
+        }
+        string source = args[0].Trim();
+        if (source.StartsWith('{') && source.EndsWith('}'))
+        {
+            var equations = MathSyntax.Split(source[1..^1]);
+            if (args.Length == 1) return new Entity.Set.FiniteSet(equations.Select(Side));
+            if (args.Length != 2) throw new FormatException("需要等式列表和可选序号。");
+            double index = Real(args[1]);
+            if (index != Math.Truncate(index) || index < 1 || index > equations.Length) throw new FormatException("等式序号超出范围。");
+            return Side(equations[(int)index - 1]);
+        }
+        if (args.Length != 1) throw new FormatException("需要一个等式。");
+        return Side(source);
+    }
     private static Entity.Variable MainVariable(Entity expression)
         => expression.Vars.Count == 1 ? expression.Vars.Single() : MathS.Var("x");
 

@@ -8,21 +8,37 @@ public sealed partial class BoardService
 {
     public IAsyncEnumerable<(byte[] Png, float Width, float Height)> CaptureVisualPages(bool entireBoard, CancellationToken token = default)
     {
-        var pages = CapturePages(entireBoard ? Enumerable.Range(0, PageCount) : [CurrentIndex]);
-        if (entireBoard && SideBoard is { HasContent: true } side)
-            pages.AddRange(side.CapturePages(Enumerable.Range(0, side.PageCount)));
+        // Previously installed PDF modules use this bitmap export API.
+        var pages = CaptureDocumentPages(entireBoard, token);
         return RenderAsync(token);
 
         async IAsyncEnumerable<(byte[] Png, float Width, float Height)> RenderAsync([EnumeratorCancellation] CancellationToken cancellation)
         {
-            foreach (var page in pages)
+            foreach (var (board, area) in pages)
             {
                 cancellation.ThrowIfCancellationRequested();
+                yield return await BoardPreview.RenderDocumentPageAsync(board, area, cancellation).ConfigureAwait(false);
+            }
+        }
+    }
+
+    public IEnumerable<(BoardService Board, Core.Ink.Rect Area)> CaptureDocumentPages(bool entireBoard, CancellationToken token = default)
+    {
+        var pages = CapturePages(entireBoard ? Enumerable.Range(0, PageCount) : [CurrentIndex]);
+        if (entireBoard && SideBoard is { HasContent: true } side)
+            pages.AddRange(side.CapturePages(Enumerable.Range(0, side.PageCount)));
+        return Snapshots();
+
+        IEnumerable<(BoardService Board, Core.Ink.Rect Area)> Snapshots()
+        {
+            foreach (var page in pages)
+            {
+                token.ThrowIfCancellationRequested();
                 var snapshot = new BoardService();
                 try
                 {
                     snapshot.ReplacePage(0, page);
-                    yield return await BoardPreview.RenderDocumentPageAsync(snapshot, page.Viewport, cancellation).ConfigureAwait(false);
+                    yield return (snapshot, BoardPreview.DocumentPageBounds(snapshot.GetPageInfo(0), page.Viewport));
                 }
                 finally { snapshot.Current.Dispose(); }
             }
@@ -71,7 +87,11 @@ public sealed partial class BoardService
     }
 
     public static Task<string> DescribeArchiveAsync(string path, string title, string description, long expectedLength,
-        DateTime expectedWriteUtc, CancellationToken token = default) => Task.Run(async () =>
+        DateTime expectedWriteUtc, CancellationToken token = default) =>
+        UpdateArchiveDetailsAsync(path, title, description, expectedLength, expectedWriteUtc, null, null, true, token);
+
+    public static Task<string> UpdateArchiveDetailsAsync(string path, string title, string description, long expectedLength,
+        DateTime expectedWriteUtc, string educationLevel, string subject, bool rename, CancellationToken token = default) => Task.Run(async () =>
     {
         string converted = await PrepareDescriptionSourceAsync(path, token).ConfigureAwait(false);
         bool locked = false;
@@ -79,8 +99,10 @@ public sealed partial class BoardService
         try
         {
             await PackageCommitGate.WaitAsync(token).ConfigureAwait(false); locked = true;
-            if (string.IsNullOrWhiteSpace(title) || title.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || title is "." or ".." || title.Length > 100)
+            if (rename && (string.IsNullOrWhiteSpace(title) || title.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || title is "." or ".." || title.Length > 100))
                 throw new ArgumentException("文稿标题不是有效的文件名。", nameof(title));
+            if (!string.IsNullOrEmpty(subject) && !AcademicSubjects.IsValid(educationLevel, subject))
+                throw new ArgumentException("学科与学段不匹配。");
             var original = new FileInfo(path);
             if (!original.Exists || original.Length != expectedLength || original.LastWriteTimeUtc != expectedWriteUtc)
                 throw new IOException("存档已被修改，此次 AI 结果已跳过，可针对最新文件重试。");
@@ -104,15 +126,18 @@ public sealed partial class BoardService
                         var summary = await JsonSerializer.DeserializeAsync<BoardPreviewInfo>(details, cancellationToken: token).ConfigureAwait(false);
                         pages = summary?.PageCount ?? pages;
                     }
-                    var updated = (metadata ?? new BoardArchiveMetadata { PageCount = pages }) with { Title = title, Description = description };
+                    var previous = metadata ?? new BoardArchiveMetadata { PageCount = pages };
+                    var updated = previous with { Title = title ?? previous.Title, Description = description ?? previous.Description,
+                        EducationLevel = educationLevel ?? previous.EducationLevel, Subject = subject ?? previous.Subject };
                     using (var details = target.CreateEntry("archive.json").Open()) await JsonSerializer.SerializeAsync(details, updated, cancellationToken: token).ConfigureAwait(false);
                     using (var details = target.CreateEntry("preview/info.json").Open())
-                        await JsonSerializer.SerializeAsync(details, new BoardPreviewInfo(1, pages, title), cancellationToken: token).ConfigureAwait(false);
+                        await JsonSerializer.SerializeAsync(details, new BoardPreviewInfo(1, pages, updated.Title), cancellationToken: token).ConfigureAwait(false);
                 }
                 await output.FlushAsync(token).ConfigureAwait(false); output.Flush(true);
             }
             token.ThrowIfCancellationRequested();
             File.Move(temporary, path, true);
+            if (!rename) return path;
             string directory = Path.GetDirectoryName(Path.GetFullPath(path));
             for (int suffix = 0; ; suffix++)
             {

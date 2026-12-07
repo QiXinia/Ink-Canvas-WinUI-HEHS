@@ -69,7 +69,11 @@ public sealed partial class BoardService
     {
         FlushExtensions();
         return new(
-        CapturePages(indices), metadata ?? ArchiveMetadata,
+        CapturePages(indices), metadata is null ? ArchiveMetadata : metadata with
+        {
+            EducationLevel = string.IsNullOrEmpty(metadata.EducationLevel) ? ArchiveMetadata?.EducationLevel ?? "" : metadata.EducationLevel,
+            Subject = string.IsNullOrEmpty(metadata.EducationLevel) ? ArchiveMetadata?.Subject ?? "" : metadata.Subject,
+        },
             new Dictionary<string, byte[]>(_extensions, StringComparer.Ordinal),
             includeSideBoard && SideBoard is { } side
                 ? new SideBoardSnapshot(side.CurrentIndex, side.CapturePages(Enumerable.Range(0, side.PageCount))) : null);

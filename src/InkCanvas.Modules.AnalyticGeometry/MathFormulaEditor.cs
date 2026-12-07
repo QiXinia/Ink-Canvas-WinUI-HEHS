@@ -20,6 +20,8 @@ internal sealed class MathFormulaEditor : UserControl
 
     public bool UsesRichEdit => _editor is not null;
     public event Action Submitted;
+    internal event Action TextEdited;
+    internal Func<VirtualKey, bool> HandleCompletionKey { get; set; }
 
     public MathFormulaEditor(string placeholder, string name)
     {
@@ -33,7 +35,12 @@ internal sealed class MathFormulaEditor : UserControl
                 IsTextPredictionEnabled = false, PreventKeyboardDisplayOnProgrammaticFocus = true,
             };
             editor.TextDocument.SetMathMode(RichEditMathMode.MathOnly);
-            editor.TextChanged += (_, _) => { if (!_writing) _reading = true; };
+            editor.TextChanged += (_, _) =>
+            {
+                if (_writing) return;
+                _reading = true;
+                TextEdited?.Invoke();
+            };
             editor.AddHandler(KeyDownEvent, new KeyEventHandler(EditorKeyDown), true);
             AutomationProperties.SetName(editor, name);
             Content = _editor = editor;
@@ -43,6 +50,7 @@ internal sealed class MathFormulaEditor : UserControl
         {
             _fallback = new TextBox { PlaceholderText = placeholder, MinHeight = 48, MaxLength = 4096, TextWrapping = TextWrapping.Wrap };
             _fallback.KeyDown += EditorKeyDown;
+            _fallback.TextChanged += (_, _) => { if (!_writing) TextEdited?.Invoke(); };
             AutomationProperties.SetName(_fallback, name);
             Content = _fallback;
         }
@@ -65,14 +73,35 @@ internal sealed class MathFormulaEditor : UserControl
     }
 
     public bool FocusInput() => ((Control)_editor ?? _fallback).Focus(FocusState.Programmatic);
+    internal bool IsCaretAtEnd
+    {
+        get
+        {
+            if (_fallback is not null) return _fallback.SelectionLength == 0 && _fallback.SelectionStart == _fallback.Text.Length;
+            var document = _editor.TextDocument;
+            var selection = document.Selection;
+            var end = document.GetRange(0, 0);
+            end.EndOf(TextRangeUnit.Story, false);
+            return selection.StartPosition == selection.EndPosition && selection.EndPosition >= end.EndPosition - 1;
+        }
+    }
+
+    internal void ApplyCompletion(string expression)
+    {
+        SetExpression(expression);
+        FocusInput();
+        if (_fallback is null) SelectPlaceholder();
+        else if (expression.IndexOf('□') is int index && index >= 0) _fallback.Select(index, 1);
+    }
 
     public void SetExpression(string value, string markup = null)
     {
         value ??= "";
         if (_fallback is not null)
         {
-            _fallback.Text = value;
-            _fallback.SelectionStart = value.Length;
+            _writing = true;
+            try { _fallback.Text = value; _fallback.SelectionStart = value.Length; }
+            finally { _writing = false; }
             return;
         }
         _writing = true;
@@ -94,6 +123,7 @@ internal sealed class MathFormulaEditor : UserControl
         FocusInput();
         if (key == FormulaKeyboard.ConfirmKey)
         {
+            if (HandleCompletionKey?.Invoke(VirtualKey.Enter) == true) return;
             Submitted?.Invoke();
             return;
         }
@@ -203,6 +233,7 @@ internal sealed class MathFormulaEditor : UserControl
 
     private void EditorKeyDown(object sender, KeyRoutedEventArgs args)
     {
+        if (HandleCompletionKey?.Invoke(args.Key) == true) { args.Handled = true; return; }
         if (args.Key == VirtualKey.Tab && UsesRichEdit && SelectPlaceholder()) args.Handled = true;
         if (args.Key != VirtualKey.Enter) return;
         Submitted?.Invoke();

@@ -32,10 +32,17 @@ public static partial class ExtensionFeed
             ["inkcanvas.visualizer"] = ("视频展台", "摄像头预览与讲义扫描", RepositoryExtensionKind.Module),
             ["inkcanvas.shape-expansion"] = ("图形拓展包", "数学与物理教学图形、网格、多边形识别和高级选区变换", RepositoryExtensionKind.Module),
             ["inkcanvas.infinite-board"] = ("无边画布", "在连续白板上书写、平移和缩放，保存可继续编辑的画布", RepositoryExtensionKind.Module),
+            ["inkcanvas.math-ink-labeler"] = ("手写公式数据标注器", "采集、标注、合并和导出数学公式矢量手写样本", RepositoryExtensionKind.Module),
             ["inkcanvas.legacy-import"] = ("旧版文稿导入", "导入历史版本的笔迹文件", RepositoryExtensionKind.Plugin),
             ["sample.guide-lines"] = ("参考线示例", "在画布中插入参考线", RepositoryExtensionKind.Plugin),
             ["inkcanvas.shell-preview"] = ("资源管理器预览", "白板文件缩略图与资源管理器预览", RepositoryExtensionKind.Explorer),
         };
+    private static readonly HashSet<string> DeveloperOnlyIds = new(StringComparer.Ordinal)
+    {
+        "inkcanvas.math-ink-labeler",
+    };
+
+    public static bool IsDeveloperOnly(string id) => DeveloperOnlyIds.Contains(id ?? "");
 
     [GeneratedRegex(@"\A(?<id>[a-z0-9][a-z0-9.-]{2,63})-(?<version>[0-9]+\.[0-9]+(?:\.[0-9]+){0,2})(?:-win-(?<architecture>x64|arm64))?\.zip\z", RegexOptions.CultureInvariant)]
     private static partial Regex PackageName();
@@ -50,6 +57,10 @@ public static partial class ExtensionFeed
         match.Groups["architecture"].Value == "arm64" ? Architecture.Arm64 : Architecture.X64;
 
     public static IReadOnlyList<ExtensionRelease> Parse(string json, string repository, Architecture architecture = Architecture.X64,
+        Architecture? explorerArchitecture = null)
+        => LatestById(ParseCandidates(json, repository, architecture, explorerArchitecture));
+
+    public static IReadOnlyList<ExtensionRelease> ParseCandidates(string json, string repository, Architecture architecture,
         Architecture? explorerArchitecture = null)
     {
         using var document = JsonDocument.Parse(json);
@@ -80,8 +91,31 @@ public static partial class ExtensionFeed
                     metadata.Kind, host, Text(release, "tag_name"), new(name, url, size, hash, Trusted(sums, repository) ? sums : null)));
             }
         }
-        return releases.GroupBy(item => item.Id).Select(group => group.OrderByDescending(item => Version.Parse(item.Version))
+        return releases;
+    }
+
+    public static IReadOnlyList<ExtensionRelease> LatestById(IEnumerable<ExtensionRelease> releases)
+        => releases.GroupBy(item => item.Id).Select(group => group.OrderByDescending(item => Version.Parse(item.Version))
             .ThenByDescending(item => item.HostVersion).First()).OrderBy(item => item.Name, StringComparer.Ordinal).ToArray();
+
+    public static IReadOnlyList<ExtensionRelease> ParseLatestChecksums(string text, string repository,
+        Architecture architecture, ReleaseInfo latest)
+    {
+        var releases = new List<ExtensionRelease>();
+        foreach (string line in text.Split('\n'))
+        {
+            var parts = line.Trim().Split((char[])null, 2, StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length != 2 || parts[0].Length != 64 || !parts[0].All(Uri.IsHexDigit)) continue;
+            string name = parts[1].TrimStart('*', ' ');
+            var match = PackageName().Match(name);
+            string id = match.Groups["id"].Value, version = match.Groups["version"].Value;
+            if (!match.Success || PackageArchitecture(match) != architecture || !Version.TryParse(version, out _)
+                || !Known.TryGetValue(id, out var metadata) || metadata.Kind == RepositoryExtensionKind.Explorer) continue;
+            string url = $"https://github.com/{repository}/releases/latest/download/{Uri.EscapeDataString(name)}";
+            releases.Add(new(id, metadata.Name, metadata.Description, version, metadata.Kind, latest.Version,
+                latest.Tag, new(name, url, 0, parts[0].ToLowerInvariant(), latest.ChecksumsUrl)));
+        }
+        return releases;
     }
 
     public static bool Trusted(string url, string repository) => Uri.TryCreate(url, UriKind.Absolute, out var uri)

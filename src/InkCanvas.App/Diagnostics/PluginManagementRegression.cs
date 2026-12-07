@@ -45,12 +45,46 @@ internal static class PluginManagementRegression
             var format = services.Modules.GetExport<IBoardFormatExtension>();
             Check("UInk is available from the shared open picker", format?.Extension == ".uink" && services.InkOpenExtensions().Contains(".uink"));
             var visualizerCommand = shell.ExtensionCommands.Single(command => command.PluginId == "inkcanvas.visualizer");
+            var toolbar = shell.OpenWindows.OfType<FloatingBarWindow>().Single().Bar;
+            int normalCount = toolbar.PrimaryChildCount;
             await shell.ExecuteExtensionCommandAsync(visualizerCommand);
-            await Task.Delay(250);
             var visualizer = shell.OpenWindows.SingleOrDefault(window => window.GetType().Name == "VisualizerWindow");
-            Check("video visualizer opens from the More menu", visualizer is not null &&
-                Descendants(visualizer.Content).OfType<Button>().Any(button => Equals(button.Content, "打开图片")));
+            var options = await OpenVisualizerOptions(visualizer);
+            Check("visualizer tools occupy one main toolbar position", toolbar.PrimaryChildCount == normalCount + 1
+                && options.OfType<MenuFlyoutSubItem>().Count() == 4);
+            Check("annotation launch omits Return to Board", options.OfType<MenuFlyoutItem>().All(item => item.Text != "返回白板"));
+            Check("visualizer window has no local toolbar", Buttons(visualizer.Content).All(button =>
+                AutomationProperties.GetName(button) is not ("拍照" or "全屏" or "返回白板")));
             visualizer?.Close();
+            Check("closing visualizer removes its toolbar entry", toolbar.PrimaryChildCount == normalCount);
+
+            shell.ToggleBoard();
+            await shell.ExecuteExtensionCommandAsync(visualizerCommand);
+            visualizer = shell.OpenWindows.Single(window => window.GetType().Name == "VisualizerWindow");
+            options = await OpenVisualizerOptions(visualizer);
+            var back = options.OfType<MenuFlyoutItem>().Single(item => item.Text == "返回白板");
+            ((IInvokeProvider)new MenuFlyoutItemAutomationPeer(back).GetPattern(PatternInterface.Invoke)).Invoke();
+            await Task.Delay(100);
+            var returnedBoard = shell.OpenWindows.OfType<BoardWindow>().SingleOrDefault();
+            Check("board launch can return to the board and releases visualizer tools", returnedBoard is not null
+                && !shell.OpenWindows.Contains(visualizer) && toolbar.PrimaryChildCount == normalCount);
+            if (returnedBoard is not null) await returnedBoard.CloseWithArchiveAsync();
+
+            async Task<IReadOnlyList<MenuFlyoutItemBase>> OpenVisualizerOptions(Window window)
+            {
+                var initialization = (Task)window.GetType().GetProperty("Initialization", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(window);
+                await initialization.WaitAsync(TimeSpan.FromSeconds(10));
+                await Task.Delay(180);
+                var hwnd = WindowChrome.GetHwnd(window);
+                InkCanvas.Platform.Interop.NativeMethods.SetForegroundWindow(hwnd);
+                await Task.Delay(80);
+                shell.RefreshDocumentTarget(hwnd);
+                var button = Buttons(toolbar).Single(item => AutomationProperties.GetName(item) == "视频展台选项");
+                typeof(FloatingBar).GetMethod("ShowDocumentOptions", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(toolbar, null);
+                var flyout = (MenuFlyout)typeof(FloatingBar).GetField("_documentOptions", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(toolbar);
+                Check("visualizer main toolbar entry hosts an options popup", flyout is not null && button.XamlRoot is not null);
+                return flyout.Items.ToArray();
+            }
             await CheckCanvasIntegrationAsync();
             var updates = services.ExtensionUpdates;
             var releases = services.Modules.Status.Concat(services.Plugins.Status)

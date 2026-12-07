@@ -273,6 +273,48 @@ public sealed partial class GeometryWorkbenchWindow
         SetStatus(Loc.T("modules.geometry.files.stepsExported"));
     }
 
+    internal Task<IReadOnlyList<string>> SaveGeoGebraAsync(string path, ConstructionSnapshot state)
+        => Task.Run(() =>
+        {
+            using var request = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+            request.CancelAfter(TimeSpan.FromSeconds(8));
+            var evaluation = new ConstructionKernel().Evaluate(SamplingGraphics(state), request.Token);
+            return GeoGebraExport.Save(path, state, evaluation, request.Token);
+        }, _lifetime.Token);
+
+    private async Task ExportProtocolAsync()
+    {
+        await CalculateAsync();
+        if (_closed || Evaluation is null || _renderedRevision != Document.EvaluationRevision) return;
+        var snapshot = Document.State;
+        var evaluation = Evaluation;
+        var picker = new FileSavePicker { SuggestedFileName = "构造步骤" };
+        picker.FileTypeChoices.Add("HTML 网页", new[] { ".html" });
+        InitializePicker(picker);
+        var file = await picker.PickSaveFileAsync();
+        if (file is null || _closed) return;
+        await Task.Run(async () =>
+        {
+            static string Escape(string value) => System.Net.WebUtility.HtmlEncode(value);
+            var html = new System.Text.StringBuilder("""
+                <!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>构造步骤</title>
+                <style>body{font:1rem system-ui;margin:2rem}table{border-collapse:collapse;width:100%}td,th{border:1px solid #999;padding:.5rem;text-align:left;overflow-wrap:anywhere}</style>
+                <h1>构造步骤</h1><table><thead><tr><th>步骤</th><th>对象</th><th>定义</th><th>值</th><th>断点</th></tr></thead><tbody>
+                """);
+            foreach (var (item, index) in snapshot.Objects.Select((item, index) => (item, index)))
+            {
+                _lifetime.Token.ThrowIfCancellationRequested();
+                evaluation.Values.TryGetValue(item.Label, out var value);
+                html.Append($"<tr><td>{index + 1}</td><td>{Escape(item.Label)}</td><td>{Escape(item.Definition)}</td>"
+                    + $"<td>{Escape(value?.Error ?? value?.Display ?? "")}</td><td>{(item.ProtocolBreakpoint ? "●" : "")}</td></tr>");
+            }
+            html.Append("</tbody></table></html>");
+            await File.WriteAllTextAsync(file.Path, html.ToString(), _lifetime.Token);
+        }, _lifetime.Token);
+        DispatchExportStarted("HTML");
+        SetStatus("已导出构造步骤。");
+    }
+
     private static async IAsyncEnumerable<InkCanvas.Host.Contracts.AiDocumentImage> ExportAiGeometryAsync(ConstructionSnapshot state, ConstructionTypography typography, string directory,
         [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken token)
     {

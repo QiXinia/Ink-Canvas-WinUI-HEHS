@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text.RegularExpressions;
 
 namespace InkCanvas.AnalyticGeometry.Construction;
@@ -8,6 +7,33 @@ internal static partial class SpreadsheetReferences
     private const string Cell = @"\$?[A-Z]{1,6}\$?[1-9][0-9]{0,8}";
     private const string CellBoundary = @"[\p{L}\d_$]";
     private const string Quoted = @"""(?:\\.|[^""\\])*""";
+
+    [GeneratedRegex(Quoted + @"|(?<![\p{L}\d_])(?<cell>(?i:Cell)\s*[([]\s*(?:(?<column>[1-9]\d{0,8})\s*,\s*(?<row>[1-9]\d{0,8})\s*[)\]])?)",
+        RegexOptions.CultureInvariant)]
+    private static partial Regex CellCalls();
+
+    public static bool UsesCellLookup(string expression) => expression.Contains("cell", StringComparison.OrdinalIgnoreCase)
+        && CellCalls().Matches(expression).Any(match => match.Groups["cell"].Success);
+
+    public static IEnumerable<string> LookupDependencies(string expression, ConstructionSnapshot snapshot, string label)
+    {
+        if (!expression.Contains("cell", StringComparison.OrdinalIgnoreCase)) yield break;
+        foreach (Match match in CellCalls().Matches(expression))
+        {
+            if (!match.Groups["cell"].Success) continue;
+            if (match.Groups["column"].Success)
+            {
+                int column = int.Parse(match.Groups["column"].ValueSpan, System.Globalization.CultureInfo.InvariantCulture);
+                int row = int.Parse(match.Groups["row"].ValueSpan, System.Globalization.CultureInfo.InvariantCulture);
+                if (column <= SpreadsheetCell.MaximumColumn)
+                    yield return new SpreadsheetCell(column, row).Label;
+                continue;
+            }
+            foreach (var preceding in snapshot.Objects.TakeWhile(item => item.Label != label))
+                if (SpreadsheetCell.TryParse(preceding.Label, out _)) yield return preceding.Label;
+            yield break;
+        }
+    }
 
     [GeneratedRegex(Quoted
         + @"|(?<!" + CellBoundary + @")(?i:CellRange)\s*[([]\s*(?<first>" + Cell + @")\s*,\s*(?<last>" + Cell
@@ -28,9 +54,9 @@ internal static partial class SpreadsheetReferences
                 return absolute.Value.Replace("$", "", StringComparison.Ordinal);
             if (!match.Groups["first"].Success) return match.Value;
 
-            TryAddress(match.Groups["first"].Value.Replace("$", "", StringComparison.Ordinal), out var first);
-            TryAddress(match.Groups["last"].Value.Replace("$", "", StringComparison.Ordinal), out var last);
-            cells ??= labels.Select(label => (Label: label, IsCell: TryAddress(label, out var location), Location: location))
+            SpreadsheetCell.TryParse(match.Groups["first"].Value, out var first);
+            SpreadsheetCell.TryParse(match.Groups["last"].Value, out var last);
+            cells ??= labels.Select(label => (Label: label, IsCell: SpreadsheetCell.TryParse(label, out var location), Location: location))
                 .Where(item => item.IsCell).OrderBy(item => item.Location.Column).ThenBy(item => item.Location.Row)
                 .Select(item => (item.Label, item.Location.Column, item.Location.Row)).ToArray();
 
@@ -42,19 +68,4 @@ internal static partial class SpreadsheetReferences
         });
     }
 
-    private static bool TryAddress(string label, out (int Column, int Row) location)
-    {
-        location = default;
-        int column = 0, separator = 0;
-        for (; separator < label.Length && label[separator] is >= 'A' and <= 'Z'; separator++)
-        {
-            if (separator == 6) return false;
-            column = column * 26 + label[separator] - 'A' + 1;
-        }
-        if (separator == 0 || separator == label.Length || label[separator] == '0'
-            || !int.TryParse(label.AsSpan(separator), NumberStyles.None, CultureInfo.InvariantCulture, out int row) || row <= 0)
-            return false;
-        location = (column, row);
-        return true;
-    }
 }

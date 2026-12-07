@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
+    <TargetFramework>net11.0-windows10.0.26100.0</TargetFramework>
     <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
     <EnableDynamicLoading>true</EnableDynamicLoading>
   </PropertyGroup>
@@ -12,7 +12,7 @@
   </ItemGroup>
   <Target Name="CopyMcpHost" AfterTargets="Build;Publish">
     <ItemGroup>
-      <_McpHostFiles Include="..\InkCanvas.McpHost\bin\$(Platform)\$(Configuration)\net10.0\$(RuntimeIdentifier)\InkCanvas.McpHost.*" Exclude="..\InkCanvas.McpHost\bin\$(Platform)\$(Configuration)\net10.0\$(RuntimeIdentifier)\*.pdb" />
+      <_McpHostFiles Include="..\InkCanvas.McpHost\bin\$(Platform)\$(Configuration)\net11.0\$(RuntimeIdentifier)\InkCanvas.McpHost.*" Exclude="..\InkCanvas.McpHost\bin\$(Platform)\$(Configuration)\net11.0\$(RuntimeIdentifier)\*.pdb" />
     </ItemGroup>
     <Copy SourceFiles="@(_McpHostFiles)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
     <Copy SourceFiles="@(_McpHostFiles)" DestinationFolder="$(PublishDir)" SkipUnchangedFiles="true" Condition="'$(PublishDir)' != ''" />

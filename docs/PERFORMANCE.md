@@ -36,7 +36,7 @@
 
 ```powershell
 .\build.ps1 build -Configuration Release
-.\src\InkCanvas.App\bin\x64\Release\net10.0-windows10.0.26100.0\win-x64\InkCanvas.exe --popupperfcheck=D:\InkCanvas\artifacts\popup-performance-check
+.\src\InkCanvas.App\bin\x64\Release\net11.0-windows10.0.26100.0\win-x64\InkCanvas.exe --popupperfcheck=D:\InkCanvas\artifacts\popup-performance-check
 ```
 
 ## 硬件压感笔刷（2026-11-20）
