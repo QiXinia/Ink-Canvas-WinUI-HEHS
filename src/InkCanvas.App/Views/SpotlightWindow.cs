@@ -134,36 +134,36 @@ public sealed class SpotlightWindow : Window
 
     private FrameworkElement BuildToolbar()
     {
-        var circle = new Button { Content = "圆形", MinHeight = 32, MinWidth = 56, Margin = new Thickness(2) };
+        var circle = new Button { Content = Loc.T("app.spotlight.circle"), MinHeight = 32, MinWidth = 56, Margin = new Thickness(2) };
         circle.Click += (_, _) => { _shape = SpotlightShape.Circle; UpdateGeometry(); };
 
-        var rect = new Button { Content = "矩形", MinHeight = 32, MinWidth = 56, Margin = new Thickness(2) };
+        var rect = new Button { Content = Loc.T("app.spotlight.rectangle"), MinHeight = 32, MinWidth = 56, Margin = new Thickness(2) };
         rect.Click += (_, _) => { _shape = SpotlightShape.Rect; UpdateGeometry(); };
 
-        var dimmer = new Button { Content = "更暗", MinHeight = 32, MinWidth = 56, Margin = new Thickness(2) };
+        var dimmer = new Button { Content = Loc.T("app.spotlight.darker"), MinHeight = 32, MinWidth = 56, Margin = new Thickness(2) };
         dimmer.Click += (_, _) => AdjustMask(24);
 
-        var lighter = new Button { Content = "更亮", MinHeight = 32, MinWidth = 56, Margin = new Thickness(2) };
+        var lighter = new Button { Content = Loc.T("app.spotlight.brighter"), MinHeight = 32, MinWidth = 56, Margin = new Thickness(2) };
         lighter.Click += (_, _) => AdjustMask(-24);
 
-        var exit = new Button { Content = "退出", MinHeight = 32, MinWidth = 56, Margin = new Thickness(2) };
+        var exit = new Button { Content = Loc.T("board.toolbar.exit"), MinHeight = 32, MinWidth = 56, Margin = new Thickness(2) };
         exit.Click += (_, _) => Close();
 
-        var paste = new Button { Content = "贴图", MinHeight = 32, MinWidth = 56, Margin = new Thickness(2) };
+        var paste = new Button { Content = Loc.T("app.focusCapture.paste"), MinHeight = 32, MinWidth = 56, Margin = new Thickness(2) };
         paste.Click += (_, _) => CaptureRequested?.Invoke(false);
 
-        var ask = new Button { Content = "问 AI", MinHeight = 32, MinWidth = 56, Margin = new Thickness(2) };
+        var ask = new Button { Content = Loc.T("app.focusCapture.askAi"), MinHeight = 32, MinWidth = 56, Margin = new Thickness(2) };
         _askAi = ask;
         SetAiAvailable(_aiAvailable);
         ask.Click += (_, _) => CaptureRequested?.Invoke(true);
 
-        var save = new Button { Content = "保存区", MinHeight = 32, MinWidth = 60, Margin = new Thickness(2) };
+        var save = new Button { Content = Loc.T("app.spotlight.saveRegion"), MinHeight = 32, MinWidth = 60, Margin = new Thickness(2) };
         save.Click += (_, _) => SaveRegionRequested?.Invoke(CurrentScreenRect);
 
-        var previous = new Button { Content = "◀ 区", MinHeight = 32, MinWidth = 52, Margin = new Thickness(2) };
+        var previous = new Button { Content = Loc.T("app.spotlight.previousRegion"), MinHeight = 32, MinWidth = 52, Margin = new Thickness(2) };
         previous.Click += (_, _) => CycleRegionRequested?.Invoke(-1);
 
-        var next = new Button { Content = "区 ▶", MinHeight = 32, MinWidth = 52, Margin = new Thickness(2) };
+        var next = new Button { Content = Loc.T("app.spotlight.nextRegion"), MinHeight = 32, MinWidth = 52, Margin = new Thickness(2) };
         next.Click += (_, _) => CycleRegionRequested?.Invoke(1);
 
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2 };
@@ -195,15 +195,15 @@ public sealed class SpotlightWindow : Window
     private MenuFlyout BuildContextMenu()
     {
         var menu = new MenuFlyout();
-        var circle = new MenuFlyoutItem { Text = "圆形亮区" };
+        var circle = new MenuFlyoutItem { Text = Loc.T("app.spotlight.circleRegion") };
         circle.Click += (_, _) => { _shape = SpotlightShape.Circle; UpdateGeometry(); };
-        var rect = new MenuFlyoutItem { Text = "矩形亮区" };
+        var rect = new MenuFlyoutItem { Text = Loc.T("app.spotlight.rectangleRegion") };
         rect.Click += (_, _) => { _shape = SpotlightShape.Rect; UpdateGeometry(); };
-        var darker = new MenuFlyoutItem { Text = "遮罩更暗" };
+        var darker = new MenuFlyoutItem { Text = Loc.T("app.spotlight.maskDarker") };
         darker.Click += (_, _) => AdjustMask(24);
-        var brighter = new MenuFlyoutItem { Text = "遮罩更亮" };
+        var brighter = new MenuFlyoutItem { Text = Loc.T("app.spotlight.maskBrighter") };
         brighter.Click += (_, _) => AdjustMask(-24);
-        var exit = new MenuFlyoutItem { Text = "退出聚光灯" };
+        var exit = new MenuFlyoutItem { Text = Loc.T("app.spotlight.exitSpotlight") };
         exit.Click += (_, _) => Close();
         menu.Items.Add(circle);
         menu.Items.Add(rect);

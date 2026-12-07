@@ -153,5 +153,15 @@
   "board.dock.bgGrid": "Izgara",
   "board.dock.bgLined": "Çizgiler",
   "board.dock.tools": "Pano araçları",
-  "board.dock.exitBoard": "Panodan çık"
+  "board.dock.exitBoard": "Panodan çık",
+  "board.pageNavigator.overview": "Genel bakış",
+  "board.pageNavigator.backToList": "Listeye dön",
+  "board.pageNavigator.undoPage": "Sayfa işlemini geri al",
+  "board.pageNavigator.redoPage": "Sayfa işlemini yinele",
+  "board.pageNavigator.duplicate": "Çoğalt",
+  "board.pageNavigator.go": "Git",
+  "board.pageNavigator.goToPage": "Sayfaya git",
+  "board.pageNavigator.pageHint": "Bir sayfa numarası girin, ardından Enter'a basın veya Git'e tıklayın",
+  "board.pageNavigator.duplicatePage": "Sayfayı çoğalt",
+  "board.pageNavigator.pageCount": "{0} sayfa"
 }

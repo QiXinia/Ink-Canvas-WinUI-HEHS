@@ -153,5 +153,15 @@
   "board.dock.bgGrid": "Kariert",
   "board.dock.bgLined": "Liniert",
   "board.dock.tools": "Leinwandwerkzeuge",
-  "board.dock.exitBoard": "Leinwand verlassen"
+  "board.dock.exitBoard": "Leinwand verlassen",
+  "board.pageNavigator.overview": "Übersicht",
+  "board.pageNavigator.backToList": "Zurück zur Liste",
+  "board.pageNavigator.undoPage": "Seitenvorgang rückgängig machen",
+  "board.pageNavigator.redoPage": "Seitenvorgang wiederholen",
+  "board.pageNavigator.duplicate": "Duplizieren",
+  "board.pageNavigator.go": "Springen",
+  "board.pageNavigator.goToPage": "Zu Seite springen",
+  "board.pageNavigator.pageHint": "Geben Sie eine Seitenzahl ein und drücken Sie die Eingabetaste oder klicken Sie auf „Springen“.",
+  "board.pageNavigator.duplicatePage": "Seite duplizieren",
+  "board.pageNavigator.pageCount": "{0} Seiten"
 }

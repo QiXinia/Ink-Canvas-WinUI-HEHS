@@ -1,3 +1,4 @@
+import { t } from '@inkcanvas/core';
 import { panelBackground } from './PanelStyle';
 
 @Component
@@ -26,38 +27,38 @@ export struct DesktopMcpPanel {
     Scroll() {
       Column({ space: 12 }) {
         Row() {
-          Text('MCP 工具连接').fontSize(20).fontColor(this.dark ? Color.White : Color.Black)
+          Text(t('app.module.mcp')).fontSize(20).fontColor(this.dark ? Color.White : Color.Black)
           Blank()
-          Button('关闭').onClick(() => this.onClose())
+          Button(t('dialogs.common.close')).onClick(() => this.onClose())
         }.width('100%')
-        TextInput({ text: this.url, placeholder: 'HTTPS MCP 服务地址' })
+        TextInput({ text: this.url, placeholder: t('controls.desktopMcp.servicePlaceholder') })
           .onChange((value: string) => { this.url = value; })
-        TextInput({ text: this.token, placeholder: 'Bearer 令牌（可选）' }).type(InputType.Password)
+        TextInput({ text: this.token, placeholder: t('controls.desktopMcp.tokenPlaceholder') }).type(InputType.Password)
           .onChange((value: string) => { this.token = value; })
-        Button(this.busy ? '处理中…' : '连接并加载目录').enabled(!this.busy)
+        Button(this.busy ? t('controls.desktopMcp.processing') : t('controls.desktopMcp.connect')).enabled(!this.busy)
           .onClick(() => this.onConnect(this.url, this.token))
         if (this.connected) {
           Row({ space: 8 }) {
-            Text('允许助教调用此连接').fontSize(14).fontColor(this.dark ? Color.White : Color.Black).layoutWeight(1)
+            Text(t('controls.desktopMcp.allowAssistant')).fontSize(14).fontColor(this.dark ? Color.White : Color.Black).layoutWeight(1)
             Toggle({ type: ToggleType.Switch, isOn: this.assistantEnabled })
               .onChange((enabled: boolean) => this.onAssistantToggle(enabled))
-            Button('断开').onClick(() => this.onDisconnect())
+            Button(t('controls.desktopMcp.disconnect')).onClick(() => this.onDisconnect())
           }.width('100%')
         }
         if (this.toolNames.length > 0) {
           Select(this.toolNames.map((name: string): SelectOption => { return { value: name }; }))
-            .value(this.toolNames[this.selectedIndex] ?? '选择工具、资源或提示词').enabled(!this.busy)
+            .value(this.toolNames[this.selectedIndex] ?? t('controls.desktopMcp.selectPlaceholder')).enabled(!this.busy)
             .onSelect((index: number) => { this.argumentsJson = ''; this.onSelect(index); })
           Text(this.toolDetail).fontSize(13).fontColor(this.dark ? Color.White : Color.Black)
           if (this.selectedKind === 'tools' || this.selectedKind === 'prompts') {
-            TextArea({ text: this.argumentsJson, placeholder: 'JSON 参数（默认 {}）' }).height(96)
+            TextArea({ text: this.argumentsJson, placeholder: t('controls.desktopMcp.argumentsPlaceholder') }).height(96)
               .onChange((value: string) => { this.argumentsJson = value; })
           } else if (this.selectedKind === 'resourceTemplates') {
-            TextInput({ text: this.argumentsJson, placeholder: '展开后的 URI，例如 ' + this.templateUri })
+            TextInput({ text: this.argumentsJson, placeholder: t('controls.desktopMcp.expandedUriPlaceholder', this.templateUri) })
               .onChange((value: string) => { this.argumentsJson = value; })
           }
-          Button(this.selectedKind === 'resources' || this.selectedKind === 'resourceTemplates' ? '读取资源' :
-            (this.selectedKind === 'prompts' ? '获取提示词' : '调用所选工具'))
+          Button(this.selectedKind === 'resources' || this.selectedKind === 'resourceTemplates' ? t('controls.desktopMcp.readResource') :
+            (this.selectedKind === 'prompts' ? t('controls.desktopMcp.getPrompt') : t('controls.desktopMcp.callTool')))
             .enabled(!this.busy && this.selectedKind.length > 0 &&
               (this.selectedKind !== 'resourceTemplates' || this.argumentsJson.trim().length > 0))
             .onClick(() => this.onInvoke(this.argumentsJson.trim() || '{}'))

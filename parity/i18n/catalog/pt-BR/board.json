@@ -153,5 +153,15 @@
   "board.dock.bgGrid": "Grade",
   "board.dock.bgLined": "Linhas",
   "board.dock.tools": "Ferramentas da lousa",
-  "board.dock.exitBoard": "Sair da lousa"
+  "board.dock.exitBoard": "Sair da lousa",
+  "board.pageNavigator.overview": "Visão geral",
+  "board.pageNavigator.backToList": "Voltar à lista",
+  "board.pageNavigator.undoPage": "Desfazer operação de página",
+  "board.pageNavigator.redoPage": "Refazer operação de página",
+  "board.pageNavigator.duplicate": "Duplicar",
+  "board.pageNavigator.go": "Ir",
+  "board.pageNavigator.goToPage": "Ir para a página",
+  "board.pageNavigator.pageHint": "Digite um número de página e pressione Enter ou clique em Ir",
+  "board.pageNavigator.duplicatePage": "Duplicar página",
+  "board.pageNavigator.pageCount": "{0} páginas"
 }

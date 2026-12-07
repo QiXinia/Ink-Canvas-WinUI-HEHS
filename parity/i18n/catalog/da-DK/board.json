@@ -153,5 +153,15 @@
   "board.dock.bgGrid": "Gitter",
   "board.dock.bgLined": "Linjer",
   "board.dock.tools": "Tavleværktøjer",
-  "board.dock.exitBoard": "Afslut tavle"
+  "board.dock.exitBoard": "Afslut tavle",
+  "board.pageNavigator.overview": "Oversigt",
+  "board.pageNavigator.backToList": "Tilbage til listen",
+  "board.pageNavigator.undoPage": "Fortryd sidehandling",
+  "board.pageNavigator.redoPage": "Gentag sidehandling",
+  "board.pageNavigator.duplicate": "Dupliker",
+  "board.pageNavigator.go": "Gå",
+  "board.pageNavigator.goToPage": "Gå til side",
+  "board.pageNavigator.pageHint": "Indtast et sidenummer, og tryk på Enter eller klik på Gå",
+  "board.pageNavigator.duplicatePage": "Dupliker side",
+  "board.pageNavigator.pageCount": "{0} sider"
 }

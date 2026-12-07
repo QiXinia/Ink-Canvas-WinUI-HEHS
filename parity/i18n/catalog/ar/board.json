@@ -153,5 +153,15 @@
   "board.dock.bgGrid": "شبكة",
   "board.dock.bgLined": "مسطّر",
   "board.dock.tools": "أدوات اللوحة",
-  "board.dock.exitBoard": "الخروج من اللوحة"
+  "board.dock.exitBoard": "الخروج من اللوحة",
+  "board.pageNavigator.overview": "نظرة عامة",
+  "board.pageNavigator.backToList": "العودة إلى القائمة",
+  "board.pageNavigator.undoPage": "تراجع عن عملية الصفحة",
+  "board.pageNavigator.redoPage": "إعادة عملية الصفحة",
+  "board.pageNavigator.duplicate": "تكرار",
+  "board.pageNavigator.go": "انتقال",
+  "board.pageNavigator.goToPage": "الانتقال إلى صفحة",
+  "board.pageNavigator.pageHint": "أدخل رقم الصفحة ثم اضغط Enter أو انقر على انتقال",
+  "board.pageNavigator.duplicatePage": "تكرار الصفحة",
+  "board.pageNavigator.pageCount": "{0} صفحة"
 }

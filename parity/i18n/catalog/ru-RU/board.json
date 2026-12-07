@@ -153,5 +153,15 @@
   "board.dock.bgGrid": "Сетка",
   "board.dock.bgLined": "Линии",
   "board.dock.tools": "Инструменты доски",
-  "board.dock.exitBoard": "Выйти с доски"
+  "board.dock.exitBoard": "Выйти с доски",
+  "board.pageNavigator.overview": "Обзор",
+  "board.pageNavigator.backToList": "Назад к списку",
+  "board.pageNavigator.undoPage": "Отменить операцию со страницей",
+  "board.pageNavigator.redoPage": "Повторить операцию со страницей",
+  "board.pageNavigator.duplicate": "Дублировать",
+  "board.pageNavigator.go": "Перейти",
+  "board.pageNavigator.goToPage": "Перейти к странице",
+  "board.pageNavigator.pageHint": "Введите номер страницы и нажмите Enter или «Перейти»",
+  "board.pageNavigator.duplicatePage": "Дублировать страницу",
+  "board.pageNavigator.pageCount": "Страниц: {0}"
 }

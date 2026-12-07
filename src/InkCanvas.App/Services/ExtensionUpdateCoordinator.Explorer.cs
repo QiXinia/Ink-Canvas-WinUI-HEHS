@@ -3,6 +3,7 @@ using System.IO.Compression;
 using System.Reflection.PortableExecutable;
 using System.Runtime.InteropServices;
 using System.Text.Json;
+using InkCanvas.Core.Localization;
 using InkCanvas.Core.Update;
 using InkCanvas.Features.Update;
 
@@ -53,7 +54,7 @@ public sealed partial class ExtensionUpdateCoordinator
             if (!IsNativeExplorerBinary(Path.Combine(root, "InkCanvas.ShellExtension.dll")))
                 throw new InvalidDataException("资源管理器扩展与 Windows 架构不匹配。");
             token.ThrowIfCancellationRequested();
-            SetStatus("正在为当前用户安装资源管理器预览…", UpdateStage.Installing);
+            SetStatus(Loc.T("app.extensionStatus.installingExplorer"), UpdateStage.Installing);
             var start = new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "WindowsPowerShell", "v1.0", "powershell.exe"))
             { UseShellExecute = false, CreateNoWindow = true, WindowStyle = ProcessWindowStyle.Hidden, RedirectStandardError = true, RedirectStandardOutput = true };
             start.ArgumentList.Add("-NoProfile"); start.ArgumentList.Add("-NonInteractive");

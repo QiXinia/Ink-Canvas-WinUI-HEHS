@@ -153,5 +153,15 @@
   "board.dock.bgGrid": "Quadrillage",
   "board.dock.bgLined": "Lignes",
   "board.dock.tools": "Outils du tableau",
-  "board.dock.exitBoard": "Quitter le tableau"
+  "board.dock.exitBoard": "Quitter le tableau",
+  "board.pageNavigator.overview": "Vue d'ensemble",
+  "board.pageNavigator.backToList": "Retour à la liste",
+  "board.pageNavigator.undoPage": "Annuler l'opération de page",
+  "board.pageNavigator.redoPage": "Rétablir l'opération de page",
+  "board.pageNavigator.duplicate": "Dupliquer",
+  "board.pageNavigator.go": "Aller",
+  "board.pageNavigator.goToPage": "Aller à la page",
+  "board.pageNavigator.pageHint": "Saisissez un numéro de page, puis appuyez sur Entrée ou cliquez sur Aller",
+  "board.pageNavigator.duplicatePage": "Dupliquer la page",
+  "board.pageNavigator.pageCount": "{0} pages"
 }

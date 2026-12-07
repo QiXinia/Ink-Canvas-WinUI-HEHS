@@ -153,5 +153,15 @@
   "board.dock.bgGrid": "Raster",
   "board.dock.bgLined": "Lijnen",
   "board.dock.tools": "Bordhulpmiddelen",
-  "board.dock.exitBoard": "Bord verlaten"
+  "board.dock.exitBoard": "Bord verlaten",
+  "board.pageNavigator.overview": "Overzicht",
+  "board.pageNavigator.backToList": "Terug naar lijst",
+  "board.pageNavigator.undoPage": "Pagina-actie ongedaan maken",
+  "board.pageNavigator.redoPage": "Pagina-actie opnieuw uitvoeren",
+  "board.pageNavigator.duplicate": "Dupliceren",
+  "board.pageNavigator.go": "Ga",
+  "board.pageNavigator.goToPage": "Naar pagina gaan",
+  "board.pageNavigator.pageHint": "Voer een paginanummer in en druk op Enter of klik op Ga",
+  "board.pageNavigator.duplicatePage": "Pagina dupliceren",
+  "board.pageNavigator.pageCount": "{0} pagina's"
 }

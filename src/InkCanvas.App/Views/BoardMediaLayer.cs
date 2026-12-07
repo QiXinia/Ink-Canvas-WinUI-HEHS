@@ -1,5 +1,6 @@
 ﻿using System.Numerics;
 using InkCanvas.Controls.Controls;
+using InkCanvas.Core.Localization;
 using InkCanvas.Features.Board;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -163,9 +164,9 @@ internal sealed class BoardMediaLayer : Canvas, IDisposable
             },
             View = new Grid { Background = new SolidColorBrush(Microsoft.UI.Colors.Black), Tag = asset },
             Progress = new ProgressRing { Width = 28, Height = 28, IsActive = true, IsHitTestVisible = false },
-            Message = new TextBlock { Text = "正在载入视频…", Foreground = new SolidColorBrush(Microsoft.UI.Colors.White),
+            Message = new TextBlock { Text = Loc.T("app.media.loadingVideo"), Foreground = new SolidColorBrush(Microsoft.UI.Colors.White),
                 FontSize = 12, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center, MaxWidth = 280 },
-            Retry = new TouchIconButton { Glyph = "\uF1A0", Label = "重试", Width = 48, Height = 48,
+            Retry = new TouchIconButton { Glyph = "\uF1A0", Label = Loc.T("app.media.retry"), Width = 48, Height = 48,
                 ContentForeground = new SolidColorBrush(Microsoft.UI.Colors.White), Visibility = Visibility.Collapsed },
             Status = new Grid { Background = new SolidColorBrush(Windows.UI.Color.FromArgb(140, 0, 0, 0)) },
         };
@@ -192,7 +193,7 @@ internal sealed class BoardMediaLayer : Canvas, IDisposable
         entry.Status.Visibility = Visibility.Visible;
         entry.Progress.IsActive = true;
         entry.Progress.Visibility = Visibility.Visible;
-        entry.Message.Text = "正在载入视频…";
+        entry.Message.Text = Loc.T("app.media.loadingVideo");
         entry.Retry.Visibility = Visibility.Collapsed;
         entry.Opened = (_, _) => DispatcherQueue.TryEnqueue(() =>
         {
@@ -219,7 +220,7 @@ internal sealed class BoardMediaLayer : Canvas, IDisposable
     {
         entry.Progress.IsActive = false;
         entry.Progress.Visibility = Visibility.Collapsed;
-        entry.Message.Text = "无法播放此视频，可重试或换用其他视频文件。";
+        entry.Message.Text = Loc.T("app.media.playbackFailed");
         entry.Retry.Visibility = Visibility.Visible;
         entry.Status.Visibility = Visibility.Visible;
     }

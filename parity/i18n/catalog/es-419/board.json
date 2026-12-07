@@ -153,5 +153,15 @@
   "board.dock.bgGrid": "Cuadrícula",
   "board.dock.bgLined": "Líneas",
   "board.dock.tools": "Herramientas de la pizarra",
-  "board.dock.exitBoard": "Salir de la pizarra"
+  "board.dock.exitBoard": "Salir de la pizarra",
+  "board.pageNavigator.overview": "Vista general",
+  "board.pageNavigator.backToList": "Volver a la lista",
+  "board.pageNavigator.undoPage": "Deshacer operación de página",
+  "board.pageNavigator.redoPage": "Rehacer operación de página",
+  "board.pageNavigator.duplicate": "Duplicar",
+  "board.pageNavigator.go": "Ir",
+  "board.pageNavigator.goToPage": "Ir a la página",
+  "board.pageNavigator.pageHint": "Ingresa un número de página y presiona Enter o haz clic en Ir",
+  "board.pageNavigator.duplicatePage": "Duplicar página",
+  "board.pageNavigator.pageCount": "{0} páginas"
 }

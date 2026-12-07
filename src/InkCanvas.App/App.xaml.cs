@@ -24,6 +24,9 @@ public partial class App : Application
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
         if (PptPreviewWorker.TryStart(Environment.GetCommandLineArgs())) return;
+        // Diagnostics assert against Chinese UI text; pin them to the bundled zh-Hans pack so
+        // those assertions stay valid on an en-US host (--languagecheck is excluded).
+        Diagnostics.DiagnosticLocalization.UseChineseForDiagnostics(Environment.GetCommandLineArgs());
         var shutdownCheck = Environment.GetCommandLineArgs().FirstOrDefault(arg => arg.StartsWith("--shutdowncheck=", StringComparison.Ordinal));
         if (shutdownCheck is not null) { _ = Diagnostics.ShutdownRegression.Run(shutdownCheck["--shutdowncheck=".Length..]); return; }
         var infiniteBoardCheck = Environment.GetCommandLineArgs().FirstOrDefault(arg => arg.StartsWith("--infiniteboardcheck=", StringComparison.Ordinal));
@@ -48,6 +51,18 @@ public partial class App : Application
         {
             try { Platform.System.FileAssociationService.Register(Environment.ProcessPath); }
             catch (Exception error) { Core.Diagnostics.FileLog.WriteLogToFile("文件关联注册失败 " + error.Message, Core.Diagnostics.LogType.Error); }
+            Exit(); return;
+        }
+        if (Environment.GetCommandLineArgs().Contains("--register-pen-menu", StringComparer.OrdinalIgnoreCase))
+        {
+            try { Platform.System.PenMenuShortcutService.RegisterPortableApp(Environment.ProcessPath); }
+            catch (Exception error) { Core.Diagnostics.FileLog.WriteLogToFile("笔菜单快捷方式注册失败 " + error.Message, Core.Diagnostics.LogType.Error); }
+            Exit(); return;
+        }
+        if (Environment.GetCommandLineArgs().Contains("--unregister-pen-menu", StringComparer.OrdinalIgnoreCase))
+        {
+            try { Platform.System.PenMenuShortcutService.UnregisterPortableApp(); }
+            catch (Exception error) { Core.Diagnostics.FileLog.WriteLogToFile("笔菜单快捷方式移除失败 " + error.Message, Core.Diagnostics.LogType.Error); }
             Exit(); return;
         }
         var moreMenuCheck = Environment.GetCommandLineArgs().FirstOrDefault(arg => arg.StartsWith("--moremenucheck=", StringComparison.OrdinalIgnoreCase));

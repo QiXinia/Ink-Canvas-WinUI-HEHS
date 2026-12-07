@@ -153,5 +153,15 @@
   "board.dock.bgGrid": "Rutnät",
   "board.dock.bgLined": "Linjer",
   "board.dock.tools": "Tavelverktyg",
-  "board.dock.exitBoard": "Lämna tavlan"
+  "board.dock.exitBoard": "Lämna tavlan",
+  "board.pageNavigator.overview": "Översikt",
+  "board.pageNavigator.backToList": "Tillbaka till listan",
+  "board.pageNavigator.undoPage": "Ångra sidåtgärd",
+  "board.pageNavigator.redoPage": "Gör om sidåtgärd",
+  "board.pageNavigator.duplicate": "Duplicera",
+  "board.pageNavigator.go": "Gå",
+  "board.pageNavigator.goToPage": "Gå till sida",
+  "board.pageNavigator.pageHint": "Ange ett sidnummer och tryck sedan på Enter eller klicka på Gå",
+  "board.pageNavigator.duplicatePage": "Duplicera sida",
+  "board.pageNavigator.pageCount": "{0} sidor"
 }

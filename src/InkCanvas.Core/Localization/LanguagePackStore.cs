@@ -77,13 +77,31 @@ public sealed class LanguagePackStore
 
             foreach (string directory in directories)
             {
-                if (IsReparsePoint(directory))
+                if (ShouldSkipDirectory(directory) || IsReparsePoint(directory))
                 {
                     continue;
                 }
 
                 LanguagePack pack = TryReadPack(directory);
-                if (pack is null || LanguagePackValidator.ValidateManifest(pack, _supportedLocales) is not null)
+                if (pack is null)
+                {
+                    continue;
+                }
+
+                string manifestError;
+                try
+                {
+                    manifestError = LanguagePackValidator.ValidateManifest(pack, _supportedLocales);
+                }
+                catch (Exception ex) when (IsExpected(ex))
+                {
+                    // The manifest may disappear or become unreadable between the first read
+                    // in TryReadPack and the validation re-read. A single unreadable pack must
+                    // not abort discovery (or startup), so treat it as absent and keep scanning.
+                    continue;
+                }
+
+                if (manifestError is not null)
                 {
                     continue;
                 }
@@ -482,6 +500,18 @@ public sealed class LanguagePackStore
         }
 
         return string.CompareOrdinal(left, right);
+    }
+
+    /// <summary>
+    /// Leftover staging and backup directories (and any dot-prefixed directory) can hold a
+    /// partial or duplicate pack after a crashed import; never surface them as installed packs.
+    /// </summary>
+    private static bool ShouldSkipDirectory(string path)
+    {
+        string name = Path.GetFileName(path);
+        return name.StartsWith('.')
+            || name.StartsWith("staging-", StringComparison.OrdinalIgnoreCase)
+            || name.StartsWith("backup-", StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool IsReparsePoint(string path)

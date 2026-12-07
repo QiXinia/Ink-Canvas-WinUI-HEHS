@@ -233,8 +233,8 @@ public sealed class LocalizationTests : IDisposable
     [InlineData("ko-KR", "Malgun Gothic")]
     [InlineData("hi-IN", "Nirmala UI")]
     [InlineData("th-TH", "Leelawadee UI")]
-    [InlineData("en-US", "Microsoft YaHei UI")]
-    [InlineData("ar", "Microsoft YaHei UI")]
+    [InlineData("en-US", "Segoe UI")]
+    [InlineData("ar", "Segoe UI")]
     public void InkFontDefaultsFollowsCurrentTag(string tag, string expected)
     {
         try
@@ -249,10 +249,10 @@ public sealed class LocalizationTests : IDisposable
     }
 
     [Fact]
-    public void InkFontDefaultsUsesYaHeiWhenUninitialized()
+    public void InkFontDefaultsUsesSegoeUiWhenUninitialized()
     {
         Loc.Initialize(null);
-        Assert.Equal("Microsoft YaHei UI", InkFontDefaults.TextFontFamily);
+        Assert.Equal("Segoe UI", InkFontDefaults.TextFontFamily);
     }
 
     [Theory]

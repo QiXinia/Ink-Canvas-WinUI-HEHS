@@ -153,5 +153,15 @@
   "board.dock.bgGrid": "Lưới",
   "board.dock.bgLined": "Dòng kẻ",
   "board.dock.tools": "Công cụ bảng",
-  "board.dock.exitBoard": "Thoát bảng"
+  "board.dock.exitBoard": "Thoát bảng",
+  "board.pageNavigator.overview": "Tổng quan",
+  "board.pageNavigator.backToList": "Quay lại danh sách",
+  "board.pageNavigator.undoPage": "Hoàn tác thao tác trang",
+  "board.pageNavigator.redoPage": "Làm lại thao tác trang",
+  "board.pageNavigator.duplicate": "Nhân bản",
+  "board.pageNavigator.go": "Chuyển",
+  "board.pageNavigator.goToPage": "Chuyển đến trang",
+  "board.pageNavigator.pageHint": "Nhập số trang rồi nhấn Enter hoặc nhấp Chuyển",
+  "board.pageNavigator.duplicatePage": "Nhân bản trang",
+  "board.pageNavigator.pageCount": "{0} trang"
 }

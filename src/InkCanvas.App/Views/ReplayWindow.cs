@@ -45,18 +45,18 @@ public sealed class ReplayWindow : Window
         _clock = new ReplayClock(controller.Playback?.Duration ?? TimeSpan.Zero);
         var foreground = new SolidColorBrush(theme == 2 ? Microsoft.UI.Colors.White : Microsoft.UI.Colors.Black);
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5, Padding = new Thickness(8, 5, 8, 5) };
-        var grip = new TextBlock { Text = "⠿  墨迹回放", FontSize = 12, Foreground = foreground,
+        var grip = new TextBlock { Text = Loc.T("app.replay.handle"), FontSize = 12, Foreground = foreground,
             VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(2, 0, 8, 0) };
         row.Children.Add(grip);
-        _play = Button(Glyphs.Pause, "播放 / 暂停", () =>
+        _play = Button(Glyphs.Pause, Loc.T("app.replay.playPause"), () =>
         {
             _clock.Toggle(); _previousMs = _elapsed.Elapsed.TotalMilliseconds;
             if (_clock.IsPlaying) _timer.Start(); else _timer.Stop();
             Sync();
         });
-        Button(Glyphs.Restart, "从头播放", () => { _clock.Seek(0); _clock.Play(); _previousMs = _elapsed.Elapsed.TotalMilliseconds; _timer.Start(); Present(); });
+        Button(Glyphs.Restart, Loc.T("app.replay.restart"), () => { _clock.Seek(0); _clock.Play(); _previousMs = _elapsed.Elapsed.TotalMilliseconds; _timer.Start(); Present(); });
         _progress = new Slider { Width = 220, Minimum = 0, Maximum = 1000, VerticalAlignment = VerticalAlignment.Center };
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_progress, "回放进度");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_progress, Loc.T("app.replay.progress"));
         _progress.ValueChanged += (_, e) => { if (!_seeking) Seek((float)(e.NewValue * _clock.DurationMs / 1000)); };
         row.Children.Add(_progress);
         _time = new TextBlock { Foreground = foreground, FontSize = 12, MinWidth = 85, VerticalAlignment = VerticalAlignment.Center };
@@ -64,10 +64,10 @@ public sealed class ReplayWindow : Window
         var speed = new ComboBox { Width = 75, MinWidth = 0, VerticalAlignment = VerticalAlignment.Center };
         foreach (var label in new[] { "0.5×", "1×", "2×", "4×" }) speed.Items.Add(label);
         speed.SelectedIndex = 1;
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(speed, "回放速度");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(speed, Loc.T("app.replay.speed"));
         speed.SelectionChanged += (_, _) => _clock.Speed = speed.SelectedIndex switch { 0 => .5f, 2 => 2, 3 => 4, _ => 1 };
         row.Children.Add(speed);
-        Button(Glyphs.Close, "结束回放，恢复原稿", Close);
+        Button(Glyphs.Close, Loc.T("app.replay.close"), Close);
         var card = new Border { CornerRadius = new CornerRadius(7), BorderThickness = new Thickness(1),
             BorderBrush = new SolidColorBrush(theme == 2 ? Windows.UI.Color.FromArgb(160, 255, 255, 255) : Windows.UI.Color.FromArgb(160, 0, 0, 0)),
             Background = new SolidColorBrush(theme == 2 ? Windows.UI.Color.FromArgb(235, 25, 25, 25) : Windows.UI.Color.FromArgb(235, 255, 255, 255)), Child = row };

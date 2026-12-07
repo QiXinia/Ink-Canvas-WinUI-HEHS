@@ -1,3 +1,4 @@
+import { t } from '@inkcanvas/core';
 import { panelBackground } from './PanelStyle';
 import { image } from '@kit.ImageKit';
 
@@ -84,10 +85,10 @@ export struct PdfOrganizerPanel {
   build() {
     Column({ space: 12 }) {
       Row() {
-        Text('PDF 页面整理').fontSize(20).fontColor(this.dark ? Color.White : Color.Black)
+        Text(t('app.menu.pdfOrganizer')).fontSize(20).fontColor(this.dark ? Color.White : Color.Black)
         Blank()
-        Button(this.editing ? '浏览' : '整理').enabled(!this.busy).onClick(() => { this.editing = !this.editing; })
-        Button('关闭').onClick(() => this.onClose())
+        Button(this.editing ? t('controls.pdfOrganizer.browse') : t('controls.pdfOrganizer.organize')).enabled(!this.busy).onClick(() => { this.editing = !this.editing; })
+        Button(t('dialogs.common.close')).onClick(() => this.onClose())
       }.width('100%')
       List({ space: 8 }) {
         ForEach(this.order, (page: number, index: number) => {
@@ -95,13 +96,13 @@ export struct PdfOrganizerPanel {
             Row({ space: 8 }) {
               Row({ space: 6 }) {
                 PdfThumbnail({ page, rotation: this.rotations[page], load: this.loadThumbnail })
-                Text('第 ' + (page + 1) + ' 页').fontColor(this.dark ? Color.White : Color.Black)
+                Text(t('modules.pdf.view.pageLabel', page + 1)).fontColor(this.dark ? Color.White : Color.Black)
               }.layoutWeight(1).onClick(() => this.onNavigate(page))
               if (this.editing) {
-                Button('上移').enabled(index > 0 && !this.busy).onClick(() => this.move(index, -1))
-                Button('下移').enabled(index + 1 < this.order.length && !this.busy).onClick(() => this.move(index, 1))
-                Button('旋转').enabled(!this.busy).onClick(() => this.rotatePage(page))
-                Button('移除').enabled(this.order.length > 1 && !this.busy)
+                Button(t('controls.pdfOrganizer.moveUp')).enabled(index > 0 && !this.busy).onClick(() => this.move(index, -1))
+                Button(t('controls.pdfOrganizer.moveDown')).enabled(index + 1 < this.order.length && !this.busy).onClick(() => this.move(index, 1))
+                Button(t('controls.pdfOrganizer.rotate')).enabled(!this.busy).onClick(() => this.rotatePage(page))
+                Button(t('controls.panel.remove')).enabled(this.order.length > 1 && !this.busy)
                   .onClick(() => { this.order = this.order.filter((item: number) => item !== page); })
               }
             }.width('100%').backgroundColor(page === this.current ? '#248093B5' : Color.Transparent)
@@ -110,8 +111,8 @@ export struct PdfOrganizerPanel {
       }.layoutWeight(1).width('100%')
       if (this.editing) {
         Row({ space: 8 }) {
-          Button('恢复原页序').enabled(!this.busy).onClick(() => this.reset())
-          Button('另存 PDF 副本').enabled(!this.busy && this.order.length > 0)
+          Button(t('controls.pdfOrganizer.resetOrder')).enabled(!this.busy).onClick(() => this.reset())
+          Button(t('controls.pdfOrganizer.saveCopy')).enabled(!this.busy && this.order.length > 0)
             .onClick(() => this.onExport(this.order.slice(), this.rotations.slice()))
         }.width('100%')
       }

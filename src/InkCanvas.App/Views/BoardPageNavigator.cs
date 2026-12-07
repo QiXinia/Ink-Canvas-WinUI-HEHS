@@ -4,6 +4,7 @@ using System.Numerics;
 using InkCanvas.Controls.Controls;
 using InkCanvas.Controls.Theming;
 using InkCanvas.Core.Ink;
+using InkCanvas.Core.Localization;
 using InkCanvas.Features.Board;
 using InkCanvas.Ink;
 using InkCanvas.Ink.Rendering;
@@ -29,7 +30,8 @@ public sealed class BoardPageThumbnail : INotifyPropertyChanged
     public int Number { get => _number; set { if (_number == value) return; _number = value; Notify(nameof(Title)); } }
     private string _name;
     public string Name { get => _name; set { if (_name == value) return; _name = value; Notify(nameof(Title)); } }
-    public string Title => string.IsNullOrEmpty(Name) || Name == $"页面 {Number}" ? $"第 {Number} 页" : $"{Number}. {Name}";
+    public string Title => string.IsNullOrEmpty(Name) || Name == $"页面 {Number}"
+        ? Loc.T("modules.pdf.view.pageLabel", Number) : $"{Number}. {Name}";
     public ImageSource Preview { get => _preview; set { if (ReferenceEquals(_preview, value)) return; _preview = value; Notify(nameof(Preview)); } }
     public bool Dirty { get; set; } = true;
     public int Revision { get; set; }
@@ -55,6 +57,7 @@ internal sealed class BoardPageNavigator : UserControl, IDisposable
         Width = 80, MinHeight = 44, IsWrapEnabled = false };
     private readonly PopupHeader _header;
     private readonly TouchIconButton _overviewButton, _undoPageButton, _redoPageButton;
+    private TouchIconButton _addPageButton, _duplicatePageButton;
     private readonly Dictionary<SelectorItem, BoardPageThumbnail> _containers = new();
     private readonly Dictionary<InkController, Action> _documentHandlers = new();
     private readonly HashSet<ScrollViewer> _scrollHosts = new();
@@ -79,20 +82,22 @@ internal sealed class BoardPageNavigator : UserControl, IDisposable
         _root.RowDefinitions.Add(new() { Height = GridLength.Auto });
         _root.RowDefinitions.Add(new() { Height = new GridLength(1, GridUnitType.Star) });
         _root.RowDefinitions.Add(new() { Height = GridLength.Auto });
-        _header = new PopupHeader("页面管理", 1, canPin: false);
+        _header = new PopupHeader(Loc.T("board.more.pageManagement"), 1, canPin: false);
         _header.CloseRequested += () => CloseRequested?.Invoke();
         _root.Children.Add(_header);
-        _overviewButton = Command("总览", Glyphs.Tools, () => SetOverview(!_overview));
-        _undoPageButton = Command("撤销", Glyphs.Undo, () => _board.UndoPage());
-        _redoPageButton = Command("重做", Glyphs.Redo, () => _board.RedoPage());
-        ToolTipService.SetToolTip(_undoPageButton, "撤销页面操作");
-        ToolTipService.SetToolTip(_redoPageButton, "重做页面操作");
-        AutomationProperties.SetName(_undoPageButton, "撤销页面操作");
-        AutomationProperties.SetName(_redoPageButton, "重做页面操作");
+        _overviewButton = Command(Loc.T("board.pageNavigator.overview"), Glyphs.Tools, () => SetOverview(!_overview));
+        _undoPageButton = Command(Loc.T("board.toolbar.undo"), Glyphs.Undo, () => _board.UndoPage());
+        _redoPageButton = Command(Loc.T("board.toolbar.redo"), Glyphs.Redo, () => _board.RedoPage());
+        ToolTipService.SetToolTip(_undoPageButton, Loc.T("board.pageNavigator.undoPage"));
+        ToolTipService.SetToolTip(_redoPageButton, Loc.T("board.pageNavigator.redoPage"));
+        AutomationProperties.SetName(_undoPageButton, Loc.T("board.pageNavigator.undoPage"));
+        AutomationProperties.SetName(_redoPageButton, Loc.T("board.pageNavigator.redoPage"));
+        _addPageButton = Command(Loc.T("board.toolbar.addPage"), Glyphs.Add, _add);
+        _duplicatePageButton = Command(Loc.T("board.pageNavigator.duplicate"), "\uF32C", _duplicate);
         var commands = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center,
             Margin = new Thickness(8, 0, 8, 8), Children =
         {
-            Command("加页", Glyphs.Add, _add), Command("复制", "\uF32C", _duplicate),
+            _addPageButton, _duplicatePageButton,
             _overviewButton, _undoPageButton, _redoPageButton,
         } };
         Grid.SetRow(commands, 1); _root.Children.Add(commands);
@@ -105,10 +110,10 @@ internal sealed class BoardPageNavigator : UserControl, IDisposable
         footer.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         footer.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         footer.Children.Add(_count); Grid.SetColumn(_page, 1); footer.Children.Add(_page);
-        var go = Command("跳转", Glyphs.ChevronRight, JumpToPage); go.Width = go.Height = 44;
+        var go = Command(Loc.T("board.pageNavigator.go"), Glyphs.ChevronRight, JumpToPage); go.Width = go.Height = 44;
         Grid.SetColumn(go, 2); footer.Children.Add(go);
-        AutomationProperties.SetName(_page, "跳转到页面");
-        ToolTipService.SetToolTip(_page, "输入页码后按 Enter 或点击跳转");
+        AutomationProperties.SetName(_page, Loc.T("board.pageNavigator.goToPage"));
+        ToolTipService.SetToolTip(_page, Loc.T("board.pageNavigator.pageHint"));
         _page.AddHandler(UIElement.KeyDownEvent, new Microsoft.UI.Xaml.Input.KeyEventHandler((_, args) =>
         {
             if (args.Key != Windows.System.VirtualKey.Enter) return;
@@ -225,10 +230,10 @@ internal sealed class BoardPageNavigator : UserControl, IDisposable
     private MenuFlyout CreatePageMenu(SelectorItem container)
     {
         var menu = new MenuFlyout();
-        Add("重命名", _rename);
-        Add("复制页面", _duplicate);
+        Add(Loc.T("modules.library.window.rename"), _rename);
+        Add(Loc.T("board.pageNavigator.duplicatePage"), _duplicate);
         menu.Items.Add(new MenuFlyoutSeparator());
-        Add("删除", _delete);
+        Add(Loc.T("dialogs.common.delete"), _delete);
         return menu;
 
         void Add(string text, Action action)
@@ -283,7 +288,7 @@ internal sealed class BoardPageNavigator : UserControl, IDisposable
         _list.Visibility = overview ? Visibility.Collapsed : Visibility.Visible;
         _grid.Visibility = overview ? Visibility.Visible : Visibility.Collapsed;
         _overviewButton.IsSelected = overview;
-        _overviewButton.Label = overview ? "返回列表" : "总览";
+        _overviewButton.Label = overview ? Loc.T("board.pageNavigator.backToList") : Loc.T("board.pageNavigator.overview");
         _overviewButton.Glyph = overview ? Glyphs.SlideList : Glyphs.Tools;
         AutomationProperties.SetName(_overviewButton, _overviewButton.Label);
         ToolTipService.SetToolTip(_overviewButton, _overviewButton.Label);
@@ -330,9 +335,9 @@ internal sealed class BoardPageNavigator : UserControl, IDisposable
                 _structure = _board.PageStructureVersion;
             }
             _list.SelectedItem = _grid.SelectedItem = _items.FirstOrDefault(item => ReferenceEquals(item.Controller, _board.Current));
-            _count.Text = $"共 {_board.PageCount} 页";
+            _count.Text = Loc.T("board.pageNavigator.pageCount", _board.PageCount);
             _page.Maximum = _board.PageCount; _page.Value = _board.CurrentIndex + 1;
-            foreach (var button in _buttons.Where(button => button.Label is "加页" or "复制")) button.IsEnabled = _board.CanAddPages();
+            foreach (var button in new[] { _addPageButton, _duplicatePageButton }) button.IsEnabled = _board.CanAddPages();
             _undoPageButton.IsEnabled = _board.CanUndoPage;
             _redoPageButton.IsEnabled = _board.CanRedoPage;
             if (ActiveView.SelectedItem is not null) ActiveView.ScrollIntoView(ActiveView.SelectedItem);

@@ -84,7 +84,7 @@ internal static class LanguageRegression
             string traditionalInk = InkFontDefaults.ForTag("zh-Hant-TW");
             Check("zh-Hant-TW ink font is Microsoft JhengHei UI", traditionalInk == "Microsoft JhengHei UI", traditionalInk);
             string defaultInk = InkFontDefaults.ForTag("en-US");
-            Check("default ink font is Microsoft YaHei UI", defaultInk == "Microsoft YaHei UI", defaultInk);
+            Check("default ink font is Segoe UI", defaultInk == "Segoe UI", defaultInk);
 
             BuiltinLocale arabic = BuiltinLocales.All.FirstOrDefault(locale => locale.Tag == "ar");
             Check("ar is right-to-left", arabic?.Rtl == true);
@@ -98,6 +98,12 @@ internal static class LanguageRegression
             Check("Apply sets RTL for ar", arabicRoot.FlowDirection == FlowDirection.RightToLeft,
                 arabicRoot.FlowDirection.ToString());
             Check("Apply sets ar font", arabicRoot.FontFamily?.Source == "Segoe UI", arabicRoot.FontFamily?.Source);
+
+            // RTL text also right-aligns real text elements, not just the inherited direction.
+            var arabicText = new TextBlock();
+            LocalizedTypography.Apply(arabicText);
+            Check("Apply sets RTL text alignment", arabicText.TextAlignment == TextAlignment.Right,
+                arabicText.TextAlignment.ToString());
 
             CheckAppliedFont("ja-JP", "Yu Gothic UI");
             CheckAppliedFont("zh-Hans", "Microsoft YaHei UI");

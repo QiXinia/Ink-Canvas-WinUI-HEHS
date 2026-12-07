@@ -153,5 +153,15 @@
   "board.dock.bgGrid": "Grid",
   "board.dock.bgLined": "Lines",
   "board.dock.tools": "Board tools",
-  "board.dock.exitBoard": "Exit board"
+  "board.dock.exitBoard": "Exit board",
+  "board.pageNavigator.overview": "Overview",
+  "board.pageNavigator.backToList": "Back to list",
+  "board.pageNavigator.undoPage": "Undo page operation",
+  "board.pageNavigator.redoPage": "Redo page operation",
+  "board.pageNavigator.duplicate": "Duplicate",
+  "board.pageNavigator.go": "Go",
+  "board.pageNavigator.goToPage": "Go to page",
+  "board.pageNavigator.pageHint": "Enter a page number, then press Enter or click Go",
+  "board.pageNavigator.duplicatePage": "Duplicate page",
+  "board.pageNavigator.pageCount": "{0} pages"
 }

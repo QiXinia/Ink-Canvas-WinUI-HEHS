@@ -168,20 +168,20 @@ public sealed class MagnifierWindow : Window
         var bigger = SmallButton("＋");
         bigger.Click += (_, _) => ResizeLens(40);
 
-        var follow = SmallButton("固定");
+        var follow = SmallButton(Loc.T("app.magnifier.fixed"));
         follow.Click += (_, _) =>
         {
             _follow = !_follow;
-            follow.Content = _follow ? "固定" : "跟随";
+            follow.Content = _follow ? Loc.T("app.magnifier.fixed") : Loc.T("app.magnifier.follow");
         };
 
         var close = SmallButton("✕");
         close.Click += (_, _) => Close();
 
-        var paste = SmallButton("贴图");
+        var paste = SmallButton(Loc.T("app.focusCapture.paste"));
         paste.Click += (_, _) => CaptureRequested?.Invoke(false);
 
-        var ask = SmallButton("问 AI");
+        var ask = SmallButton(Loc.T("app.focusCapture.askAi"));
         _askAi = ask;
         SetAiAvailable(_aiAvailable);
         ask.Click += (_, _) => CaptureRequested?.Invoke(true);

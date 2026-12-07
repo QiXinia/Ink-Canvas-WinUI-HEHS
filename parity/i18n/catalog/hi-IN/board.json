@@ -153,5 +153,15 @@
   "board.dock.bgGrid": "ग्रिड",
   "board.dock.bgLined": "रेखाएँ",
   "board.dock.tools": "बोर्ड टूल",
-  "board.dock.exitBoard": "बोर्ड से बाहर निकलें"
+  "board.dock.exitBoard": "बोर्ड से बाहर निकलें",
+  "board.pageNavigator.overview": "अवलोकन",
+  "board.pageNavigator.backToList": "सूची पर वापस जाएँ",
+  "board.pageNavigator.undoPage": "पृष्ठ कार्रवाई पूर्ववत करें",
+  "board.pageNavigator.redoPage": "पृष्ठ कार्रवाई फिर से करें",
+  "board.pageNavigator.duplicate": "डुप्लिकेट करें",
+  "board.pageNavigator.go": "जाएँ",
+  "board.pageNavigator.goToPage": "पृष्ठ पर जाएँ",
+  "board.pageNavigator.pageHint": "पृष्ठ संख्या दर्ज करें, फिर Enter दबाएँ या जाएँ पर क्लिक करें",
+  "board.pageNavigator.duplicatePage": "पृष्ठ डुप्लिकेट करें",
+  "board.pageNavigator.pageCount": "{0} पृष्ठ"
 }

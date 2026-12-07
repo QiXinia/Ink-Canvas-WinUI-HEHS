@@ -153,5 +153,15 @@
   "board.dock.bgGrid": "グリッド",
   "board.dock.bgLined": "罫線",
   "board.dock.tools": "ボード ツール",
-  "board.dock.exitBoard": "ボードを終了"
+  "board.dock.exitBoard": "ボードを終了",
+  "board.pageNavigator.overview": "概要",
+  "board.pageNavigator.backToList": "一覧に戻る",
+  "board.pageNavigator.undoPage": "ページ操作を元に戻す",
+  "board.pageNavigator.redoPage": "ページ操作をやり直す",
+  "board.pageNavigator.duplicate": "複製",
+  "board.pageNavigator.go": "移動",
+  "board.pageNavigator.goToPage": "ページに移動",
+  "board.pageNavigator.pageHint": "ページ番号を入力して Enter を押すか、移動をクリックしてください",
+  "board.pageNavigator.duplicatePage": "ページを複製",
+  "board.pageNavigator.pageCount": "全 {0} ページ"
 }

@@ -1,3 +1,4 @@
+import { t } from '@inkcanvas/core';
 import { panelBackground } from './PanelStyle';
 
 @Component
@@ -11,16 +12,20 @@ export struct FormulaPlotPanel {
   @State formula: string = 'y=x^2';
   @State second: string = '3*sin(t)';
 
+  private plotModes(): string[] {
+    return [t('controls.formulaPlot.cartesian'), t('controls.formulaPlot.parametric'), t('controls.formulaPlot.polar')];
+  }
+
   build() {
     Scroll() {
       Column({ space: 12 }) {
         Row() {
-          Text('公式绘图').fontSize(20).fontWeight(FontWeight.Medium)
+          Text(t('app.menu.formulaPlot')).fontSize(20).fontWeight(FontWeight.Medium)
           Blank()
-          Button('关闭').onClick(() => this.onClose())
+          Button(t('dialogs.common.close')).onClick(() => this.onClose())
         }.width('100%')
         Row({ space: 6 }) {
-          ForEach(['直角坐标', '参数方程', '极坐标'], (name: string, index: number) => {
+          ForEach(this.plotModes(), (name: string, index: number) => {
             Button(name)
               .backgroundColor(this.kind === index ? '#0067C0' : '#58677B')
               .onClick(() => {
@@ -30,7 +35,7 @@ export struct FormulaPlotPanel {
               })
           }, (name: string) => name)
         }.width('100%')
-        TextInput({ text: this.formula, placeholder: this.kind === 1 ? 'x(t)' : '公式' })
+        TextInput({ text: this.formula, placeholder: this.kind === 1 ? 'x(t)' : t('modules.geometry.plotWindow.formula') })
           .onChange((value: string) => { this.formula = value; }).maxLength(2048)
         if (this.kind === 1) {
           TextInput({ text: this.second, placeholder: 'y(t)' })
@@ -39,7 +44,7 @@ export struct FormulaPlotPanel {
         if (this.error.length > 0) {
           Text(this.error).fontSize(14).fontColor(this.dark ? '#FFABA0' : '#9B2119').width('100%')
         }
-        Button('插入到画布').width('100%')
+        Button(t('modules.geometry.workbench.insertIntoCanvas')).width('100%')
           .onClick(() => this.onInsert(this.kind, this.formula, this.second))
       }.padding(16).alignItems(HorizontalAlign.Start)
     }

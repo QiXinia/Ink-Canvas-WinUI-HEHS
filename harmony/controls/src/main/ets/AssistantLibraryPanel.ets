@@ -1,3 +1,4 @@
+import { t } from '@inkcanvas/core';
 import { panelBackground } from './PanelStyle';
 
 @Component
@@ -24,42 +25,42 @@ export struct AssistantLibraryPanel {
     Scroll() {
       Column({ space: 12 }) {
         Row() {
-          Text('AI 助教工作区').fontSize(20).fontColor(this.dark ? Color.White : Color.Black)
+          Text(t('app.menu.aiLibrary')).fontSize(20).fontColor(this.dark ? Color.White : Color.Black)
           Blank()
-          Button('关闭').onClick(() => this.onClose())
+          Button(t('dialogs.common.close')).onClick(() => this.onClose())
         }.width('100%')
-        Text('模型').fontSize(16).fontColor(this.dark ? Color.White : Color.Black)
+        Text(t('modules.ai.connectionSettings.model')).fontSize(16).fontColor(this.dark ? Color.White : Color.Black)
         Row({ space: 8 }) {
           Select(this.models.map((name: string): SelectOption => ({ value: name })))
-            .selected(this.active).value(this.models[this.active] ?? '环境默认')
+            .selected(this.active).value(this.models[this.active] ?? t('app.assistant.environmentDefault'))
             .onSelect((index: number) => this.onSelectModel(index)).layoutWeight(1)
-          Button('移除').enabled(this.active > 0).onClick(() => this.onDeleteModel(this.active))
+          Button(t('controls.panel.remove')).enabled(this.active > 0).onClick(() => this.onDeleteModel(this.active))
         }.width('100%')
-        TextInput({ text: this.name, placeholder: '模型名称' }).onChange((text: string) => { this.name = text; })
-        TextInput({ text: this.endpoint, placeholder: 'HTTPS 助教网关地址' })
+        TextInput({ text: this.name, placeholder: t('controls.assistantLibrary.modelName') }).onChange((text: string) => { this.name = text; })
+        TextInput({ text: this.endpoint, placeholder: t('controls.assistantLibrary.endpointPlaceholder') })
           .onChange((text: string) => { this.endpoint = text; })
-        TextInput({ text: this.model, placeholder: '模型 ID' }).onChange((text: string) => { this.model = text; })
-        Button('保存模型').onClick(() => {
+        TextInput({ text: this.model, placeholder: t('controls.assistantLibrary.modelId') }).onChange((text: string) => { this.model = text; })
+        Button(t('controls.assistantLibrary.saveModel')).onClick(() => {
           if (this.onSaveModel(this.name, this.endpoint, this.model)) {
             this.name = '';
             this.endpoint = '';
             this.model = '';
           }
         })
-        Text('附件').fontSize(16).fontColor(this.dark ? Color.White : Color.Black)
+        Text(t('controls.assistantLibrary.attachments')).fontSize(16).fontColor(this.dark ? Color.White : Color.Black)
         ForEach(this.attachments, (name: string, index: number) => {
           Row({ space: 8 }) {
             Text(name).fontSize(14).fontColor(this.dark ? Color.White : Color.Black).layoutWeight(1)
-            Button('移除').onClick(() => this.onRemoveAttachment(index))
+            Button(t('controls.panel.remove')).onClick(() => this.onRemoveAttachment(index))
           }.width('100%')
         }, (name: string, index: number) => index + ':' + name)
-        Button('添加文本附件').enabled(!this.busy).onClick(() => this.onAddAttachment())
+        Button(t('controls.assistantLibrary.addTextAttachment')).enabled(!this.busy).onClick(() => this.onAddAttachment())
         if (this.sessions.length > 0) {
-          Text('会话归档').fontSize(16).fontColor(this.dark ? Color.White : Color.Black)
+          Text(t('controls.assistantLibrary.sessionArchive')).fontSize(16).fontColor(this.dark ? Color.White : Color.Black)
           ForEach(this.sessions, (title: string, index: number) => {
             Row({ space: 8 }) {
               Button(title).layoutWeight(1).onClick(() => this.onRestore(index))
-              Button('删除').onClick(() => this.onDeleteSession(index))
+              Button(t('dialogs.common.delete')).onClick(() => this.onDeleteSession(index))
             }.width('100%')
           }, (title: string, index: number) => index + ':' + title)
         }

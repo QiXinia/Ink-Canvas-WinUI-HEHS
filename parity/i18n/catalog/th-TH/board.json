@@ -153,5 +153,15 @@
   "board.dock.bgGrid": "กริด",
   "board.dock.bgLined": "เส้น",
   "board.dock.tools": "เครื่องมือบอร์ด",
-  "board.dock.exitBoard": "ออกจากบอร์ด"
+  "board.dock.exitBoard": "ออกจากบอร์ด",
+  "board.pageNavigator.overview": "ภาพรวม",
+  "board.pageNavigator.backToList": "กลับไปที่รายการ",
+  "board.pageNavigator.undoPage": "เลิกทำการดำเนินการกับหน้า",
+  "board.pageNavigator.redoPage": "ทำซ้ำการดำเนินการกับหน้า",
+  "board.pageNavigator.duplicate": "ทำสำเนา",
+  "board.pageNavigator.go": "ไป",
+  "board.pageNavigator.goToPage": "ไปยังหน้า",
+  "board.pageNavigator.pageHint": "ป้อนหมายเลขหน้า แล้วกด Enter หรือคลิก ไป",
+  "board.pageNavigator.duplicatePage": "ทำสำเนาหน้า",
+  "board.pageNavigator.pageCount": "{0} หน้า"
 }

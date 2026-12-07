@@ -274,6 +274,44 @@ public sealed class LanguagePackTests : IDisposable
         Assert.Empty(store.Discover());
     }
 
+    [Fact]
+    public void DiscoverSkipsLeftoverStagingAndBackupDirectories()
+    {
+        // These are exactly the names Import creates; a crashed import can leave a complete
+        // or partial pack behind. None of them may surface as an installed pack.
+        WritePack(Path.Combine(_user, ".staging-" + Guid.NewGuid().ToString("N")), strings: GoodStrings());
+        WritePack(Path.Combine(_user, "staging-leftover"), strings: GoodStrings());
+        WritePack(Path.Combine(_user, "backup-leftover"), strings: GoodStrings());
+
+        var store = new LanguagePackStore(_app, _user, Supported, Baseline);
+
+        Assert.Empty(store.Discover());
+    }
+
+    [Fact]
+    public void DiscoverSkipsUnreadablePackAndContinuesWithOthers()
+    {
+        WritePack(
+            Path.Combine(_app, "en-US"),
+            id: "inkcanvas.lang.en-us",
+            locale: "en-US",
+            strings: GoodStrings());
+
+        string broken = Path.Combine(_user, "de-DE");
+        WritePack(broken, strings: GoodStrings());
+
+        // Replace langpack.json with a directory: the manifest now exists as a name but cannot
+        // be read as a file. This is the same class of failure as a manifest that disappears or
+        // is locked between discovery's first read and validation's re-read.
+        File.Delete(Path.Combine(broken, "langpack.json"));
+        Directory.CreateDirectory(Path.Combine(broken, "langpack.json"));
+
+        var store = new LanguagePackStore(_app, _user, Supported, Baseline);
+
+        LanguagePack pack = Assert.Single(store.Discover());
+        Assert.Equal("en-US", pack.Locale);
+    }
+
     private static Dictionary<string, string> GoodStrings() => new()
     {
         ["greeting"] = "Hallo, {0}!",

@@ -153,5 +153,15 @@
   "board.dock.bgGrid": "Kisi",
   "board.dock.bgLined": "Garis",
   "board.dock.tools": "Alat papan",
-  "board.dock.exitBoard": "Keluar dari papan"
+  "board.dock.exitBoard": "Keluar dari papan",
+  "board.pageNavigator.overview": "Ringkasan",
+  "board.pageNavigator.backToList": "Kembali ke daftar",
+  "board.pageNavigator.undoPage": "Urungkan operasi halaman",
+  "board.pageNavigator.redoPage": "Ulangi operasi halaman",
+  "board.pageNavigator.duplicate": "Duplikat",
+  "board.pageNavigator.go": "Lompat",
+  "board.pageNavigator.goToPage": "Lompat ke halaman",
+  "board.pageNavigator.pageHint": "Masukkan nomor halaman, lalu tekan Enter atau klik Lompat",
+  "board.pageNavigator.duplicatePage": "Duplikat halaman",
+  "board.pageNavigator.pageCount": "{0} halaman"
 }

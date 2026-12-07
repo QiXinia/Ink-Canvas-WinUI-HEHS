@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using InkCanvas.Core.Localization;
 using InkCanvas.Host.Contracts;
 using InkCanvas.Platform.Interop;
 using InkCanvas.Platform.System;
@@ -15,20 +16,20 @@ internal static class ImageFilePicker
     private delegate IntPtr SubclassProc(IntPtr window, uint message, IntPtr wParam, IntPtr lParam, nuint id, nuint data);
 
     public static Task<string> PickAsync(ScreenRect workArea, CancellationToken token)
-        => PickAsync(workArea, ImageImport.SupportedExtensions, "插入图片", "图片文件", token);
+        => PickAsync(workArea, ImageImport.SupportedExtensions, Loc.T("board.toolbar.insertImage"), Loc.T("app.picker.imageFiles"), token);
 
     public static Task<string> PickAsync(ScreenRect workArea, IReadOnlyList<string> extensions, string title, string filterName, CancellationToken token)
         => StartPicker(workArea, extensions, title, filterName, token);
 
     public static Task<string> SaveArchiveAsync(Windows.Graphics.RectInt32 workArea, string directory, string name,
         IReadOnlyList<BoardFileType> fileTypes, CancellationToken token = default)
-        => StartPicker(new(workArea.X, workArea.Y, workArea.Width, workArea.Height), [], "保存 Ink Canvas 存档", "", token, directory, name, saveTypes: fileTypes);
+        => StartPicker(new(workArea.X, workArea.Y, workArea.Width, workArea.Height), [], Loc.T("app.picker.saveArchive"), "", token, directory, name, saveTypes: fileTypes);
 
     public static Task<string> PickFolderAsync(Windows.Graphics.RectInt32 workArea, string directory, CancellationToken token = default)
-        => StartPicker(new(workArea.X, workArea.Y, workArea.Width, workArea.Height), Array.Empty<string>(), "选择存档目录", "", token, directory, folder: true);
+        => StartPicker(new(workArea.X, workArea.Y, workArea.Width, workArea.Height), Array.Empty<string>(), Loc.T("app.picker.chooseArchiveFolder"), "", token, directory, folder: true);
 
     public static Task<string> OpenArchiveAsync(Windows.Graphics.RectInt32 workArea, string directory, IReadOnlyList<string> extensions, CancellationToken token = default)
-        => StartPicker(new(workArea.X, workArea.Y, workArea.Width, workArea.Height), extensions, "打开 Ink Canvas 存档", "画板与导入文件", token, directory);
+        => StartPicker(new(workArea.X, workArea.Y, workArea.Width, workArea.Height), extensions, Loc.T("app.picker.openArchive"), Loc.T("app.picker.boardAndImportFiles"), token, directory);
 
     private static Task<string> StartPicker(ScreenRect workArea, IReadOnlyList<string> extensions, string title, string filterName,
         CancellationToken token, string directory = null, string name = null, bool folder = false, IReadOnlyList<BoardFileType> saveTypes = null)

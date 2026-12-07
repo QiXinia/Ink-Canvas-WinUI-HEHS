@@ -207,12 +207,12 @@ public sealed partial class BoardWindow
                 {
                     edit.Content = body.Text; edit.FontFamily = font.Text; edit.FontSize = size.Value;
                     edit.Align = aligns[Math.Max(0, align.SelectedIndex)];
-                }, "编辑文字");
+                }, Loc.T("board.object.editText"));
             else if (item is BoardFormulaObject currentFormula)
                 _board.UpdateAiObject(currentFormula, edit =>
                 {
                     edit.Latex = body.Text; edit.FontFamily = font.Text; edit.FontSize = size.Value;
-                }, "编辑公式");
+                }, Loc.T("board.object.editFormula"));
         }
         finally { _editingAiCard = false; }
     }

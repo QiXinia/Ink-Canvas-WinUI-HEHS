@@ -74,7 +74,7 @@ public sealed class PptNavigationWindow : Window
         _counterText = new TextBlock { Text = "0/0", FontSize = 12, IsTextScaleFactorEnabled = false,
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         var row = new StackPanel { Orientation = IsVertical ? Orientation.Vertical : Orientation.Horizontal };
-        row.Children.Add(Cell(_previousIcon, "上一页", shell.PptPrevious));
+        row.Children.Add(Cell(_previousIcon, Loc.T("board.toolbar.previousPage"), shell.PptPrevious));
         var count = new Grid();
         _separator1 = new Rectangle { Width = IsVertical ? 26 : 1, Height = IsVertical ? 1 : 26, Opacity = .35 };
         _separator2 = new Rectangle { Width = _separator1.Width, Height = _separator1.Height, Opacity = _separator1.Opacity };
@@ -93,14 +93,14 @@ public sealed class PptNavigationWindow : Window
             Grid.SetColumn(_counterText, 1); Grid.SetColumn(_separator2, 2);
         }
         count.Children.Add(_separator1); count.Children.Add(_counterText); count.Children.Add(_separator2);
-        _counter = Cell(count, "幻灯片页码", () =>
+        _counter = Cell(count, Loc.T("app.pptNavigation.slidePageNumber"), () =>
         {
             if (_previewContext is null) shell.PptOpenNavigation();
             else SetPreviewOpen(!PreviewOpen);
         });
         _counter.Width = IsVertical ? CellSize : CellSize + 12;
         row.Children.Add(_counter);
-        row.Children.Add(Cell(_nextIcon, "下一页", shell.PptNext));
+        row.Children.Add(Cell(_nextIcon, Loc.T("board.toolbar.nextPage"), shell.PptNext));
         _card = new Border { Child = row, BorderThickness = new(FloatingBar.ChromeBorderThickness), CornerRadius = new(FloatingBar.ChromeCornerRadius) };
         _cardHost = new Viewbox { Child = _card, Stretch = Stretch.Uniform };
         _previewSurface = new Border { BorderThickness = new(1), CornerRadius = new(12), Visibility = Visibility.Collapsed,

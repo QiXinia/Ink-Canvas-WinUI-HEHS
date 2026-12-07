@@ -153,5 +153,15 @@
   "board.dock.bgGrid": "网格",
   "board.dock.bgLined": "横线",
   "board.dock.tools": "画板工具",
-  "board.dock.exitBoard": "退出画板"
+  "board.dock.exitBoard": "退出画板",
+  "board.pageNavigator.overview": "总览",
+  "board.pageNavigator.backToList": "返回列表",
+  "board.pageNavigator.undoPage": "撤销页面操作",
+  "board.pageNavigator.redoPage": "重做页面操作",
+  "board.pageNavigator.duplicate": "复制",
+  "board.pageNavigator.go": "跳转",
+  "board.pageNavigator.goToPage": "跳转到页面",
+  "board.pageNavigator.pageHint": "输入页码后按 Enter 或点击跳转",
+  "board.pageNavigator.duplicatePage": "复制页面",
+  "board.pageNavigator.pageCount": "共 {0} 页"
 }

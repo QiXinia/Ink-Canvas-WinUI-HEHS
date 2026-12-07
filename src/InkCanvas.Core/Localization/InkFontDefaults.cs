@@ -7,6 +7,7 @@ namespace InkCanvas.Core.Localization;
 /// </summary>
 public static class InkFontDefaults
 {
+    private const string DefaultFont = "Segoe UI";
     private const string SimplifiedChineseFont = "Microsoft YaHei UI";
     private const string TraditionalChineseFont = "Microsoft JhengHei UI";
     private const string JapaneseFont = "Yu Gothic UI";
@@ -17,12 +18,12 @@ public static class InkFontDefaults
     /// <summary>Font family for <see cref="Loc.CurrentTag"/>.</summary>
     public static string TextFontFamily => ForTag(Loc.CurrentTag);
 
-    /// <summary>Font family for an explicit tag; unknown or empty tags use Simplified Chinese.</summary>
+    /// <summary>Font family for an explicit tag; unknown or empty tags use Segoe UI.</summary>
     public static string ForTag(string tag)
     {
         if (string.IsNullOrWhiteSpace(tag))
         {
-            return SimplifiedChineseFont;
+            return DefaultFont;
         }
 
         tag = tag.Trim();
@@ -48,7 +49,7 @@ public static class InkFontDefaults
         if (TagEquals(tag, "hi-IN")) return HindiFont;
         if (TagEquals(tag, "th-TH")) return ThaiFont;
 
-        return SimplifiedChineseFont;
+        return DefaultFont;
     }
 
     private static bool TagEquals(string tag, string value)

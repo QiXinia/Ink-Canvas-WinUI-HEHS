@@ -153,5 +153,15 @@
   "board.dock.bgGrid": "Griglia",
   "board.dock.bgLined": "Righe",
   "board.dock.tools": "Strumenti lavagna",
-  "board.dock.exitBoard": "Esci dalla lavagna"
+  "board.dock.exitBoard": "Esci dalla lavagna",
+  "board.pageNavigator.overview": "Panoramica",
+  "board.pageNavigator.backToList": "Torna all'elenco",
+  "board.pageNavigator.undoPage": "Annulla operazione sulla pagina",
+  "board.pageNavigator.redoPage": "Ripeti operazione sulla pagina",
+  "board.pageNavigator.duplicate": "Duplica",
+  "board.pageNavigator.go": "Vai",
+  "board.pageNavigator.goToPage": "Vai alla pagina",
+  "board.pageNavigator.pageHint": "Inserisci un numero di pagina, quindi premi Invio o fai clic su Vai",
+  "board.pageNavigator.duplicatePage": "Duplica pagina",
+  "board.pageNavigator.pageCount": "{0} pagine"
 }

@@ -78,14 +78,15 @@ public static class LocalizedTypography
             return;
         }
 
-        root.FlowDirection = Loc.IsRightToLeft ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
+        bool rightToLeft = Loc.IsRightToLeft;
+        root.FlowDirection = rightToLeft ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
         var family = new FontFamily(ResolveFontFamily(Loc.CurrentTag));
-        ApplyFonts(root, family, new HashSet<DependencyObject>(), depth: 0);
+        ApplyFonts(root, family, rightToLeft, new HashSet<DependencyObject>(), depth: 0);
     }
 
     private const int MaxDepth = 64;
 
-    private static void ApplyFonts(DependencyObject node, FontFamily family,
+    private static void ApplyFonts(DependencyObject node, FontFamily family, bool rightToLeft,
         HashSet<DependencyObject> visited, int depth)
     {
         if (node is null || depth > MaxDepth || !visited.Add(node))
@@ -100,9 +101,11 @@ public static class LocalizedTypography
                 break;
             case TextBlock text:
                 text.FontFamily = family;
+                if (rightToLeft) text.TextAlignment = TextAlignment.Right;
                 break;
             case RichTextBlock rich:
                 rich.FontFamily = family;
+                if (rightToLeft) rich.TextAlignment = TextAlignment.Right;
                 break;
             case ContentPresenter presenter:
                 presenter.FontFamily = family;
@@ -115,7 +118,7 @@ public static class LocalizedTypography
 
         for (int index = 0; index < count; index++)
         {
-            ApplyFonts(VisualTreeHelper.GetChild(node, index), family, visited, depth + 1);
+            ApplyFonts(VisualTreeHelper.GetChild(node, index), family, rightToLeft, visited, depth + 1);
         }
     }
 

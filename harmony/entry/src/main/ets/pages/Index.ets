@@ -3893,10 +3893,10 @@ struct Index {
     try {
       const result = await writeAnnotatedPdf(this.coursewareSourcePath, target, pages, geometries, placements,
         order, this.openedPdfPassword, rotations, annotationPrefix);
-      if (!result.Ok || result.Limited) throw new Error('PDF 导出失败');
+      if (!result.Ok || result.Limited) throw new Error(t('dialogs.toast.pdfExportFailed'));
       if (editable && result.Annotations > 0) {
         const output = readPdfGeometries(target);
-        if (output === null) throw new Error('无法读取导出的 PDF 页面几何');
+        if (output === null) throw new Error(t('app.pdf.outputGeometryUnreadable'));
         const metadata: PdfInkWriteRecord[] = [];
         const base64 = new util.Base64Helper();
         const keys = result.AnnotationKeys;
@@ -3942,7 +3942,7 @@ struct Index {
     const file = fileIo.openSync(path, fileIo.OpenMode.CREATE | fileIo.OpenMode.WRITE_ONLY | fileIo.OpenMode.TRUNC);
     try {
       const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
-      if (fileIo.writeSync(file.fd, buffer) !== bytes.byteLength) throw new Error('PDF 写入不完整');
+      if (fileIo.writeSync(file.fd, buffer) !== bytes.byteLength) throw new Error(t('app.pdf.writeIncomplete'));
     } finally {
       fileIo.closeSync(file);
     }
@@ -4830,7 +4830,7 @@ struct Index {
       const strokes = constructionStrokes(model, placement, existing?.Attributes ?? this.controller.CurrentAttributes, group);
       const applied = this.constructionGroup ? this.controller.ReplaceShapeGroup(group, strokes, t('app.construction.undoEdit')) :
         this.controller.InsertStrokes(strokes, t('app.construction.undoInsert'));
-      if (!applied) throw new Error('没有可插入的图形，或当前画布正在书写');
+      if (!applied) throw new Error(t('app.construction.nothingToInsert'));
       this.constructionOpen = false;
     } catch (error) {
       this.constructionError = (error as Error).message;
@@ -5201,7 +5201,7 @@ struct Index {
         if (resources.length === 0) return;
         const resource = new fileUri.FileUri(resources[0]);
         if (resource.name.toLowerCase() !== (document.name + '.extra').toLowerCase()) {
-          throw new Error('请选择与 UInk 文稿同名的 .extra 图片资源');
+          throw new Error(t('app.board.extraResourceMismatch'));
         }
         text = await this.officeSource.readUink(path, resources[0]);
       }
@@ -5220,7 +5220,7 @@ struct Index {
     this.coursewareBusy = true;
     const mounted = this.officeRendererMounted;
     try {
-      if (this.sideBoard !== null || this.boardArchive?.SideJson) throw new Error('板中板请随 Ink Canvas 文稿保存');
+      if (this.sideBoard !== null || this.boardArchive?.SideJson) throw new Error(t('app.board.sideBoardSaveUnsupported'));
       this.controller.FlushTouchLift();
       this.rememberBoardPage();
       const indices = this.board.Pages.map((_, index: number) => index);
@@ -5236,7 +5236,7 @@ struct Index {
         if (resources.length === 0) return;
         const resource = new fileUri.FileUri(resources[0]);
         if (resource.name !== name || resource.getFullDirectoryUri() !== directory) {
-          throw new Error('图片资源须保存为同目录下的 ' + name);
+          throw new Error(t('app.board.imageResourceNameFormat', name));
         }
         await writeBoardArchive(resources[0], files[1]);
       }
@@ -6133,7 +6133,7 @@ struct Index {
           this.applyOfficePage(first.page, 0, false);
         } catch (e) {
           await this.officeSource.discard();
-          throw new Error('无法在应用内渲染 ' + name + '。' + ((e as Error).message ?? ''));
+          throw new Error(t('app.courseware.renderFailedFormat', name, (e as Error).message ?? ''));
         }
       }
     } catch (e) {
@@ -6184,7 +6184,7 @@ struct Index {
       return true;
     }
     if (status !== PdfOpenResult.Opened) {
-      throw new Error(status === PdfOpenResult.Unavailable ? '此设备无法使用系统 PDF 渲染服务' : '无法打开 PDF，请检查文件是否完整');
+      throw new Error(status === PdfOpenResult.Unavailable ? t('app.pdf.renderServiceUnavailable') : t('app.pdf.openInvalid'));
     }
     this.coursewarePasswordError = false;
     const session = this.restoreCoursewareBundle(fingerprint);
@@ -6197,7 +6197,7 @@ struct Index {
     if (imageMap === null) {
       source.close();
       if (sourcePath !== path) this.deleteImportedPdf(sourcePath);
-      throw new Error('无法渲染 PDF 页面');
+      throw new Error(t('app.pdf.renderPageFailed'));
     }
     this.startCourseware(session, source.PageCount, index, name, 'pdf', fingerprint, imageMap);
     this.pdfSource = source;
@@ -6535,7 +6535,7 @@ struct Index {
         if (extracted.length === 0) extracted = await this.officeSource.wordText();
         for (const block of extracted) blocks.push(block);
       }
-      if (blocks.length === 0) throw new Error('文件中没有可选取的文字');
+      if (blocks.length === 0) throw new Error(t('app.office.noSelectableText'));
       this.officeTextTitle = this.isWord() ? t('app.office.wordBody') : t('app.office.pageText', this.coursewareIndex + 1);
       this.officeTextBlocks = blocks;
       this.officeTextOpen = true;
@@ -7410,10 +7410,10 @@ struct Index {
       const file = await fileIo.open(paths[0], fileIo.OpenMode.READ_ONLY);
       try {
         const size = (await fileIo.stat(file.fd)).size;
-        if (size < 1 || size > 128 * 1024) throw new Error('附件须为 128 KiB 以内的 UTF-8 文本');
+        if (size < 1 || size > 128 * 1024) throw new Error(t('app.assistant.attachmentTooLarge'));
         const buffer = new ArrayBuffer(size);
         const count = await fileIo.read(file.fd, buffer);
-        if (count !== size) throw new Error('附件读取不完整');
+        if (count !== size) throw new Error(t('app.assistant.attachmentIncomplete'));
         const decoder = util.TextDecoder.create('utf-8', { fatal: true });
         const text = decoder.decodeToString(new Uint8Array(buffer));
         this.assistantAttachments.push({ Name: coursewareFileName(paths[0]), Text: text });

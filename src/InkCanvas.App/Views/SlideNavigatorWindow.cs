@@ -46,7 +46,7 @@ public sealed class SlideNavigatorWindow : Window
 
     private readonly TextBlock _titleText = new()
     {
-        Text = "课件页导航",
+        Text = Loc.T("app.slideNavigator.title"),
         FontSize = 14,
         FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
         VerticalAlignment = VerticalAlignment.Center,
@@ -57,9 +57,9 @@ public sealed class SlideNavigatorWindow : Window
     {
         Title = Loc.T("app.window.slideNavigator");
 
-        _allFilter = FilterButton("全部", SlideFilter.All);
-        _annotatedFilter = FilterButton("仅批注", SlideFilter.Annotated);
-        _favoriteFilter = FilterButton("收藏", SlideFilter.Favorite);
+        _allFilter = FilterButton(Loc.T("app.slideNavigator.filterAll"), SlideFilter.All);
+        _annotatedFilter = FilterButton(Loc.T("app.slideNavigator.filterAnnotated"), SlideFilter.Annotated);
+        _favoriteFilter = FilterButton(Loc.T("app.slideNavigator.filterFavorite"), SlideFilter.Favorite);
         var filters = new StackPanel
         {
             Orientation = Orientation.Horizontal,
@@ -72,7 +72,7 @@ public sealed class SlideNavigatorWindow : Window
 
         _emptyText = new TextBlock
         {
-            Text = "当前筛选下没有课件页",
+            Text = Loc.T("app.slideNavigator.empty"),
             FontSize = 12,
             Foreground = Resolve("IcTextSecondaryBrush"),
             HorizontalAlignment = HorizontalAlignment.Center,
@@ -105,7 +105,7 @@ public sealed class SlideNavigatorWindow : Window
         close.Click += (_, _) => HidePanel();
 
         var title = _titleText;
-        ToolTipService.SetToolTip(close, "关闭（Esc）");
+        ToolTipService.SetToolTip(close, Loc.T("app.slideNavigator.closeTooltip"));
 
         var header = new Grid { Height = 40, Margin = new Thickness(12, 0, 8, 0) };
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -164,8 +164,8 @@ public sealed class SlideNavigatorWindow : Window
             }
 
             _titleText.Text = currentIndex > 0
-                ? "课件页导航 · 第 " + currentIndex + " / " + _index.Count + " 页 · 放映中"
-                : "课件页导航 · 共 " + _index.Count + " 页 · 放映中";
+                ? Loc.T("app.slideNavigator.statusCurrent", currentIndex, _index.Count)
+                : Loc.T("app.slideNavigator.statusAll", _index.Count);
         }
 
         if (IsVisible) Rebuild();
@@ -257,7 +257,7 @@ public sealed class SlideNavigatorWindow : Window
         var info = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
         info.Children.Add(new TextBlock
         {
-            Text = "第 " + entry.Index + " 页",
+            Text = Loc.T("modules.pdf.view.pageLabel", entry.Index),
             FontSize = 12,
             FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
 
@@ -306,7 +306,7 @@ public sealed class SlideNavigatorWindow : Window
             Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
             BorderThickness = new Thickness(0),
         };
-        ToolTipService.SetToolTip(star, entry.Favorite ? "取消收藏" : "收藏本页");
+        ToolTipService.SetToolTip(star, entry.Favorite ? Loc.T("app.slideNavigator.removeFavorite") : Loc.T("app.slideNavigator.addFavorite"));
         star.Click += (_, _) => FavoriteToggled?.Invoke(entry.SlideId);
 
         var grid = new Grid { ColumnSpacing = 8 };
