@@ -6,11 +6,13 @@
 
 [![LICENSE](https://img.shields.io/badge/License-GPL--3.0-red.svg)](./LICENSE)
 
-面向 Windows 的 WinUI 3 开源白板、屏幕批注与课堂工具。
+面向课堂的开源白板与批注工具。Windows 版使用 WinUI 3，鸿蒙与 Android 版提供手机和平板预览。
 
 项目源自 Ink Canvas Artistry 和 Ink Canvas，现于本仓库独立维护。 [Ink Canvas Artistry](https://github.com/InkCanvas/Ink-Canvas-Artistry) · [Ink Canvas](https://github.com/WXRIW/Ink-Canvas)
 
-[下载 Windows 版本](https://github.com/QiXinia/Ink-Canvas-WinUI-HEHS/releases/latest) · [x64 与 ARM64 安装说明](./docs/INSTALLATION.md) · [提交与贡献历史](https://github.com/QiXinia/Ink-Canvas-WinUI-HEHS/commits/feat/winui3-migration/)
+[官网试写与三端演示](https://inkcanvas-hehs.pages.dev/) · [GitHub Pages 镜像](https://qixinia.github.io/Ink-Canvas-WinUI-HEHS/site/) · [下载最新版本](https://github.com/QiXinia/Ink-Canvas-WinUI-HEHS/releases/latest)
+
+[x64 与 ARM64 安装说明](./docs/INSTALLATION.md) · [提交与贡献历史](https://github.com/QiXinia/Ink-Canvas-WinUI-HEHS/commits/feat/winui3-migration/)
 
 </div>
 
