@@ -23,7 +23,7 @@ internal sealed class PenHapticFeedback : IDisposable
             if (_active.Remove(key, out var previous)) Stop(previous);
             return;
         }
-        if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 18362) || !_available || !enabled
+        if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000) || !_available || !enabled
             || input.Phase != InkPointerPhase.Down || input.Pointer.Kind != OverlayPointerKind.Pen) return;
         var controller = input.Controller;
         ushort waveform = controller.Tool switch
@@ -40,8 +40,9 @@ internal sealed class PenHapticFeedback : IDisposable
         {
             var haptics = (input.Pointer.PenDevice ?? PenDevice.GetFromPointerId(input.Pointer.Id))?.SimpleHapticsController;
             if (haptics is null) return;
+            ushort defaultWaveform = KnownSimpleHapticsControllerWaveforms.InkContinuous;
             var supported = haptics.SupportedFeedback.FirstOrDefault(item => item.Waveform == waveform)
-                ?? haptics.SupportedFeedback.FirstOrDefault(item => item.Waveform == KnownSimpleHapticsControllerWaveforms.InkContinuous);
+                ?? haptics.SupportedFeedback.FirstOrDefault(item => item.Waveform == defaultWaveform);
             if (supported is null) return;
             if (_active.Remove(key, out var previous)) Stop(previous);
             haptics.SendHapticFeedback(supported);

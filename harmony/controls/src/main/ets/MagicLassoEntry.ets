@@ -1,6 +1,7 @@
 // @parity src/InkCanvas.Controls/Controls/FloatingBar.cs（入口按钮样式；AI 入口为新增）
 // 魔法套索入口：选择工具下浮在光标/选区附近的 pill 按钮，也可用 Q 触发。
 import { ThemeTokens, themeTokens } from './ThemeTokens';
+import { t } from '@inkcanvas/core';
 
 export const LASSO_ENTRY_WIDTH: number = 148;
 export const LASSO_ENTRY_HEIGHT: number = 40;
@@ -35,7 +36,7 @@ export struct MagicLassoEntry {
       Text('✦')
         .fontSize(16)
         .fontColor(this.entryEnabled ? this.tokens().accent : this.tokens().textSecondary)
-      Text(this.armed ? '手绘圈选' : 'AI 魔法识别')
+      Text(t('app.ai.recognizeQuestion'))
         .fontSize(12)
         .fontColor(this.entryEnabled ? this.tokens().textPrimary : this.tokens().textSecondary)
         .maxLines(1)
@@ -68,7 +69,7 @@ export struct MagicLassoEntry {
           }
         })
     )
-    .accessibilityText(this.armed ? 'AI 魔法识别已就绪，请手绘圈选' : 'AI 魔法识别')
+    .accessibilityText(this.armed ? t('app.ai.lassoHint') : t('app.ai.recognizeQuestion'))
     .accessibilityLevel('auto');
   }
 }

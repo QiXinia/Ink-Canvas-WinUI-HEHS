@@ -18,7 +18,7 @@
 - 设置键固定为 `appearance.language`，默认 `"auto"`；语言标签大小写按上表。
 - 回退顺序：当前语言 → en-US → 返回 key。
 - `.icink`、`Settings.json`、自动保存文件名与所有日志/文件名格式保持 invariant，不随语言变化。
-- 翻译键为扁平点分；占位符仅 `{0}`…`{9}`；所有语言键集合必须与 en-US 完全一致。
+- 翻译键为扁平点分；占位符使用非负十进制索引（如 `{0}`、`{10}`）；所有语言键集合必须与 en-US 完全一致。
 - `parity-check`、`run-vectors`、`build.ps1 build/test` 必须通过；Harmony 真机/模拟器无法验证时明确标注「未验证」。
 - 工作区已有大量未提交改动：只 `git add` 本任务文件，禁止 `git add -A`。
 

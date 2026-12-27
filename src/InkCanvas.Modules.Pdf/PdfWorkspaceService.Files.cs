@@ -188,7 +188,7 @@ internal sealed partial class PdfWorkspaceService
             * Matrix3x2.CreateScale(width / bounds.Width, height / bounds.Height);
         var device = CanvasDevice.GetSharedDevice();
         using var scene = new ImageSceneRenderer { MaximumDecodeDimension = maximumSide };
-        await scene.PrepareAsync(device, [element]).WaitAsync(token).ConfigureAwait(false);
+        await scene.PrepareAsync(device, new[] { element }).WaitAsync(token).ConfigureAwait(false);
         using var target = new CanvasRenderTarget(device, width, height, 96);
         using (var session = target.CreateDrawingSession())
         {

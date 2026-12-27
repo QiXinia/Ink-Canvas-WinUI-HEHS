@@ -63,6 +63,7 @@ export interface AssistantRequest {
   InkStrokes: InkStrokePayload[];
   Viewport: AssistantViewport;
   Mode: number;
+  InitialMode?: number;
   SessionId: string;
   Messages?: AssistantMessage[];
   Attachments?: AssistantAttachment[];
@@ -73,6 +74,8 @@ export interface AssistantRequest {
 export interface AssistantAttachment {
   Name: string;
   Text: string;
+  // JPEG only, re-encoded locally without the source file metadata.
+  ImageBase64?: string;
 }
 
 export interface AssistantToolDefinition {

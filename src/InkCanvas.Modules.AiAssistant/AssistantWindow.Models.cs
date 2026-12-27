@@ -96,7 +96,8 @@ public sealed partial class AssistantWindow
         string label = active is null ? choices.Length == 0 ? Loc.T("modules.ai.models.addModel") : Loc.T("modules.ai.models.selectModel") : active.Title + " · " + active.ConnectionName;
         _modelName.Text = label;
         AutomationProperties.SetItemStatus(_modelPicker, label);
-        ToolTipService.SetToolTip(_modelPicker, active is null ? Loc.T("modules.ai.models.addOrSelect") : active.Model.Id + Loc.T("modules.ai.models.switchNote"));
+        SetToolTip(_modelPicker, active is null ? Loc.T("modules.ai.models.addOrSelect") : active.Model.Id + Loc.T("modules.ai.models.switchNote"),
+            Microsoft.UI.Xaml.Controls.Primitives.PlacementMode.Top);
         var visible = choices.Where(item => item.Title.Contains(query, StringComparison.OrdinalIgnoreCase)
             || item.Subtitle.Contains(query, StringComparison.OrdinalIgnoreCase)).ToArray();
         _modelList.ItemsSource = visible;

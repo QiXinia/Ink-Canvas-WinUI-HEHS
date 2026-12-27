@@ -3,6 +3,7 @@
 import {
   InkStroke,
   InkDocument,
+  WASH_CHUNK, usesInkWash, washKey, extendWashArcs, buildWashChunk,
   Matrix3x2,
   matrixToArray,
   InkPoint,
@@ -13,6 +14,7 @@ import {
   invertMatrix,
   transformPointByMatrix
 } from '@inkcanvas/core';
+import type { InkWashChunk } from '@inkcanvas/core';
 import { InkScene } from './Renderer';
 import type { DrawCommand, HandlePoint, LiveInkChunk, LiveInkFrame, SelectionOverlay } from './Renderer';
 
@@ -120,8 +122,51 @@ function smoothRange(points: InkPoint[], first: number, end: number): InkPoint[]
   return result;
 }
 
+// Limit the additional paper-grain geometry for unusually large imported strokes.
+// The standard pressure outline remains available when the detail budget is exceeded.
+function washFits(arcs: number[]): boolean {
+  return arcs.length > 1 && arcs[arcs.length - 1] > 0.0001 &&
+    arcs.length + arcs[arcs.length - 1] / 3 <= 18000;
+}
+
+function washCommand(stroke: InkStroke, preview: Matrix3x2 | null): DrawCommand | null {
+  const arcs: number[] = [];
+  extendWashArcs(stroke.Points, arcs);
+  if (!washFits(arcs)) return null;
+  const parts: InkWashChunk[] = [];
+  const contours: number[][] = [];
+  for (let first = 0; first < stroke.Count - 1; first += WASH_CHUNK) {
+    const chunk = buildWashChunk(stroke, stroke.Points, arcs, first, Math.min(stroke.Count - 1, first + WASH_CHUNK));
+    if (preview !== null) {
+      chunk.bounds = [Infinity, Infinity, -Infinity, -Infinity];
+      for (const layer of chunk.layers.concat([chunk.cutouts])) {
+        for (const path of layer) {
+          for (let i = 0; i < path.length; i += 2) {
+            const p = transformPointByMatrix(preview, path[i], path[i + 1]);
+            path[i] = p.X;
+            path[i + 1] = p.Y;
+            chunk.bounds[0] = Math.min(chunk.bounds[0], p.X);
+            chunk.bounds[1] = Math.min(chunk.bounds[1], p.Y);
+            chunk.bounds[2] = Math.max(chunk.bounds[2], p.X);
+            chunk.bounds[3] = Math.max(chunk.bounds[3], p.Y);
+          }
+        }
+      }
+    }
+    parts.push(chunk);
+    for (const layer of chunk.layers) {
+      for (const contour of layer) contours.push(contour);
+    }
+  }
+  return { Contours: contours, Color: stroke.Attributes.effectiveColor().packedArgb(), Wash: parts };
+}
+
 export function sceneCommandForStroke(stroke: InkStroke, smooth: boolean = false,
   preview: Matrix3x2 | null = null): DrawCommand {
+  if (usesInkWash(stroke)) {
+    const wash = washCommand(stroke, preview);
+    if (wash !== null) return wash;
+  }
   let points = stroke.Points;
   if (preview !== null) {
     points = points.map((point: InkPoint) => {
@@ -140,12 +185,14 @@ export class LiveStrokeCommands {
   private points: InkPoint[] | null = null;
   private brush: string = '';
   private stable: LiveInkChunk[] = [];
+  private arcs: number[] = [];
   private frame: LiveInkFrame | null = null;
 
   get(stroke: InkStroke | null, smooth: boolean): LiveInkFrame | null {
     if (stroke === null || stroke.Count === 0) {
       this.stroke = null;
       this.points = null;
+      this.arcs = [];
       this.stable = [];
       this.frame = null;
       return null;
@@ -153,26 +200,37 @@ export class LiveStrokeCommands {
     smooth = smooth && !stroke.IsRecognizedShape && stroke.ShapeSource === null;
     const attributes = stroke.Attributes;
     const brush = attributes.Nib + '|' + attributes.NibRotation + '|' + attributes.BaseWidth + '|' +
-      stroke.TaperKind + '|' + smooth + '|' + stroke.IsCompleted;
+      stroke.TaperKind + '|' + smooth + '|' + stroke.IsCompleted + '|' + washKey(stroke);
     const color = attributes.effectiveColor().packedArgb();
     if (this.stroke !== stroke || this.points !== stroke.Points || this.brush !== brush ||
       stroke.GeometryVersion - this.version !== stroke.Count - this.count || stroke.Count < this.count) {
       this.stable = [];
+      this.arcs = [];
       this.frame = null;
     }
     if (this.frame !== null && this.version === stroke.GeometryVersion && this.frame.Color === color) {
       return this.frame;
     }
     const last = stroke.Count - 1;
-    // Catmull–Rom uses one additional point beyond the end of each segment.
-    const stableEnd = Math.min(stroke.StablePointCount - 1, last - (smooth ? 1 : 0));
-    let start = this.stable.length * LIVE_CHUNK_SEGMENTS;
-    while (start + LIVE_CHUNK_SEGMENTS <= stableEnd) {
-      this.stable.push(this.chunk(stroke, smooth, start, start + LIVE_CHUNK_SEGMENTS));
-      start += LIVE_CHUNK_SEGMENTS;
+    if (usesInkWash(stroke)) extendWashArcs(stroke.Points, this.arcs);
+    const wash = usesInkWash(stroke) && washFits(this.arcs);
+    if (this.stable.length && (this.stable[0].Wash !== undefined) !== wash) this.stable = [];
+    // Leave both the variable exit taper and the spline's final tangent in the moving tail.
+    const stableEnd = Math.min(stroke.StablePointCount - 1, last - (wash ? 2 : (smooth ? 1 : 0)));
+    const stableArc = wash ? this.arcs[last] - Math.max(24, attributes.BaseWidth * 1.6) : 0;
+    const step = wash ? WASH_CHUNK : LIVE_CHUNK_SEGMENTS;
+    let start = this.stable.length * step;
+    while (start + step <= stableEnd && (!wash || this.arcs[start + step] <= stableArc)) {
+      this.stable.push(this.chunk(stroke, smooth, start, start + step, wash));
+      start += step;
     }
     const chunks = this.stable.slice();
-    if (last === 0 || start < last) chunks.push(this.chunk(stroke, smooth, start, last));
+    if (last === 0) chunks.push(this.chunk(stroke, smooth, 0, 0, false));
+    while (start < last) {
+      const end = wash ? Math.min(last, start + step) : last;
+      chunks.push(this.chunk(stroke, smooth, start, end, wash));
+      start = end;
+    }
     this.stroke = stroke;
     this.points = stroke.Points;
     this.version = stroke.GeometryVersion;
@@ -182,7 +240,11 @@ export class LiveStrokeCommands {
     return this.frame;
   }
 
-  private chunk(stroke: InkStroke, smooth: boolean, first: number, end: number): LiveInkChunk {
+  private chunk(stroke: InkStroke, smooth: boolean, first: number, end: number, wash: boolean): LiveInkChunk {
+    if (wash) {
+      const part = buildWashChunk(stroke, stroke.Points, this.arcs, first, end);
+      return { Contours: part.layers[0], Bounds: part.bounds, Wash: part };
+    }
     const points = smooth && stroke.Count >= 3
       ? smoothRange(stroke.Points, first, end) : stroke.Points.slice(first, end + 1);
     const contours = strokeContours(stroke, points);
@@ -252,7 +314,7 @@ export class CommittedStrokeCommands {
     const attr = stroke.Attributes;
     const key = stroke.GeometryVersion + '|' + attr.BaseWidth + '|' + attr.Color.packedArgb() + '|'
       + attr.IsHighlighter + '|' + attr.HighlighterAlpha + '|' + attr.TaperKind + '|' + attr.Nib + '|' + attr.NibRotation + '|'
-      + smooth + '|' + stroke.IsRecognizedShape + '|' + (stroke.ShapeSource !== null) + '|'
+      + washKey(stroke) + '|' + smooth + '|' + stroke.IsRecognizedShape + '|' + (stroke.ShapeSource !== null) + '|'
       + (preview === null ? '' : matrixToArray(preview).join(','));
     const existing = this.entries.get(stroke);
     if (existing !== undefined && existing.key === key) {

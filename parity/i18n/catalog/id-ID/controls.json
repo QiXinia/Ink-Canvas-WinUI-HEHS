@@ -436,6 +436,8 @@
   "controls.boardCloud.uploadCurrent": "Unggah papan saat ini",
   "controls.boardCloud.openCopy": "Buka salinan cloud · {0}",
   "controls.boardCloud.processing": "Memproses…",
+  "controls.boardCloud.mobileNotice": "Sesi berakhir saat panel ini ditutup. Unggah seluruh papan secara manual. Unduhan disimpan sebagai salinan di pustaka.",
+  "controls.boardCloud.transferLimit": "Batas tiap papan di perangkat ini adalah {0} MiB.",
   "controls.pdfOrganizer.browse": "Telusuri",
   "controls.pdfOrganizer.organize": "Atur",
   "controls.pdfOrganizer.moveUp": "Naikkan",

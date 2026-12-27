@@ -1,0 +1,3577 @@
+{
+  "catalogs": {
+    "saga": "https://jsite.mhlw.go.jp/saga-roudoukyoku/hourei_seido_tetsuzuki/hourei_youshikishu/youshikishu_zenkoku.html",
+    "moj": "https://houmukyoku.moj.go.jp/homu/COMMERCE_11-1.html",
+    "mit-net": "https://ocw.mit.edu/courses/15-082j-network-optimization-fall-2010/resources/lecture-notes/",
+    "mit-air": "https://ocw.mit.edu/courses/1-206j-airline-schedule-planning-spring-2003/resources/lecture-notes/",
+    "mit-em": "https://ocw.mit.edu/courses/6-007-electromagnetic-energy-from-motors-to-lasers-spring-2011/resources/lecture-notes/",
+    "mit-cms": "https://ocw.mit.edu/courses/cms-595-learning-media-and-technology-spring-2024/lists/lecture-slides/",
+    "mit-toc": "https://ocw.mit.edu/courses/18-404j-theory-of-computation-fall-2020/resources/lecture-notes/",
+    "caa-guide": "https://www.caa.go.jp/policies/future/project/project_003/contents_001/",
+    "caa-digital": "https://www.caa.go.jp/policies/future/project/project_003/demonstration/materials/materials_001",
+    "vic-kinders": "https://www.vic.gov.au/kindergarten-culturally-and-linguistically-diverse-children",
+    "wawd": "https://www.wawd.uscourts.gov/node/200",
+    "nasa-au": "https://imagine.gsfc.nasa.gov/educators/programs/au/resources/presentations.html",
+    "crisis": "https://timesofcrisis.org/course-materials/",
+    "fsa-federal06": "https://fsapartners.ed.gov/knowledge-center/library/historical-legacy-archived-content/2006-01-31/general-session-federal-update",
+    "fsa-general05": "https://fsapartners.ed.gov/knowledge-center/library/historical-legacy-archived-content/2005-03-30/general-session-getting-it-right-together",
+    "fsa-federal04": "https://fsapartners.ed.gov/knowledge-center/library/historical-legacy-archived-content/2004-04-22/general-session-federal-update",
+    "fsa-nclb": "https://fsapartners.ed.gov/knowledge-center/library/historical-legacy-archived-content/2004-04-28/general-session-no-child-left-behind-act-2001",
+    "fsa-federal03": "https://fsapartners.ed.gov/knowledge-center/library/historical-legacy-archived-content/2003-12-09/general-session-federal-update",
+    "fsa-xml": "https://fsapartners.ed.gov/knowledge-center/library/historical-legacy-archived-content/2006-01-17/interest-session-xml-101",
+    "fsa-requests": "https://fsapartners.ed.gov/knowledge-center/library/historical-legacy-archived-content/2005-12-28/interest-session-1-800-4fedaid-top-10-reasons-students-call",
+    "fsa-portal": "https://fsapartners.ed.gov/knowledge-center/library/historical-legacy-archived-content/2006-01-04/interest-session-knowledge-power-fsa-schools-portal-and-ifap",
+    "fsa-forum": "https://fsapartners.ed.gov/knowledge-center/library/historical-legacy-archived-content/2006-01-04/interest-session-nontraditional-programs-open-forum",
+    "fsa-efc1": "https://fsapartners.ed.gov/knowledge-center/library/historical-legacy-archived-content/2006-01-04/interest-session-fundamentals-efc-calculations-part-1",
+    "fsa-conference": "https://fsapartners.ed.gov/knowledge-center/library/historical-legacy-archived-content/2006-01-20/interest-session-so-your-first-eac",
+    "fsa-withdrawals": "https://fsapartners.ed.gov/knowledge-center/library/historical-legacy-archived-content/2006-01-11/interest-session-withdrawals-return-title-iv-funds-policy",
+    "fsa-efc2": "https://fsapartners.ed.gov/knowledge-center/library/historical-legacy-archived-content/2006-01-04/interest-session-fundamentals-efc-calculations-part-2",
+    "fsa-schools": "https://fsapartners.ed.gov/knowledge-center/library/historical-legacy-archived-content/2003-03-21/session-22-tools-schools",
+    "fsa-loan-management": "https://fsapartners.ed.gov/knowledge-center/library/historical-legacy-archived-content/2006-01-20/interest-session-student-loan-delinquency-management",
+    "fsa-web": "https://fsapartners.ed.gov/knowledge-center/library/historical-legacy-archived-content/2005-01-28/session-12-whats-web",
+    "fsa-repayment": "https://fsapartners.ed.gov/knowledge-center/library/historical-legacy-archived-content/2003-12-09/general-session-loan-repayment",
+    "fsa-consolidation": "https://fsapartners.ed.gov/knowledge-center/library/historical-legacy-archived-content/2004-04-22/session-16-consolidation-what-it-and-how-does-it-work",
+    "fsa-assessments": "https://fsapartners.ed.gov/knowledge-center/library/historical-legacy-archived-content/2003-03-21/session-21-fsa-assessments-key-compliance-and-improvement",
+    "fsa-assessments-doc": "https://fsapartners.ed.gov/knowledge-center/library/historical-legacy-archived-content/2003-12-15/session-02-fsa-assessments-getting-it-right-keeping-it-right",
+    "fsa-review": "https://fsapartners.ed.gov/knowledge-center/library/historical-legacy-archived-content/2003-01-07/session-13-fsa-assessments-your-key-compliance",
+    "fsa-eligibility": "https://fsapartners.ed.gov/knowledge-center/library/historical-legacy-archived-content/2003-12-12/session-32-resolving-conflicts-determining-student-eligibility",
+    "fsa-regulation": "https://fsapartners.ed.gov/knowledge-center/library/historical-legacy-archived-content/2003-03-13/general-session-federal-regulatory-and-reauthorization-update",
+    "fsa-quality": "https://fsapartners.ed.gov/knowledge-center/library/historical-legacy-archived-content/2003-03-26/session-1-quality-assurance-program-requirements",
+    "fsa-standards": "https://fsapartners.ed.gov/knowledge-center/library/historical-legacy-archived-content/2003-01-16/session-50-standards-and-open-systems",
+    "hci-intro": "https://hci-lecture.org/introduction/",
+    "hci-model": "https://hci-lecture.org/models-for-hci/",
+    "hci-basic": "https://hci-lecture.org/basics-and-principles/",
+    "hci-learn": "https://hci-studies.org/hci-lecture-and-exercises/",
+    "iui": "https://iui-lecture.org/",
+    "umbc": "https://courses.cs.umbc.edu/undergraduate/341/spring11/341-spring11-lectures.shtml",
+    "hci-design": "https://hci-lecture.org/design/",
+    "hci-eval": "https://hci-lecture.org/evaluation-experiments/",
+    "hci-input": "https://hci-lecture.org/input-and-output/",
+    "hci-human": "https://hci-lecture.org/human/",
+    "saga-cs": "https://www.cs.is.saga-u.ac.jp/lecture/automaton/04F/",
+    "kyushu": "https://robotics.ait.kyushu-u.ac.jp/kurazume/lecture",
+    "nthu": "https://www.cs.nthu.edu.tw/~cherung/teaching/2009cs1356/index.html",
+    "uva-150": "https://www.cs.virginia.edu/~evans/cs150-fall2005/lectures/",
+    "uva-205": "https://www.cs.virginia.edu/~evans/cs205/classes/",
+    "cornell-15": "https://www.cs.cornell.edu/courses/cs2110/2015sp/lecturenotes.html",
+    "cornell-os": "https://www.cs.cornell.edu/courses/cs4410/2009sp/lectures.html",
+    "moeb11": "https://www.moeb.uscourts.gov/chapter-11-local-forms",
+    "moeb13": "https://www.moeb.uscourts.gov/chapter-13-local-forms",
+    "uva-216": "https://www.cs.virginia.edu/~evans/cs216/classes/",
+    "pr-cos116": "https://www.cs.princeton.edu/courses/archive/spring11/cos116/lectures.php",
+    "columbia": "https://www.cs.columbia.edu/~gmw/teaching/1001-s04/",
+    "ohio": "https://www.astronomy.ohio-state.edu/stanek.32/A161/",
+    "stan-106": "https://web.stanford.edu/class/archive/cs/cs106ax/cs106ax.1252/lectures.html",
+    "waterloo": "https://ece.uwaterloo.ca/~dwharder/aads/Lecture_materials/",
+    "waterloo341": "https://cs.uwaterloo.ca/~lapchi/cs341-2021/notes.html",
+    "wpi-os": "https://web.cs.wpi.edu/~claypool/courses/os-nz-17/",
+    "ucsd140": "https://cseweb.ucsd.edu/classes/wi16/cse140-a/slides/",
+    "cornell1110": "https://www.cs.cornell.edu/courses/cs1110/2009fa/handouts/courseOutline.html",
+    "cornell514": "https://www.cs.cornell.edu/courses/cs514/2007sp/Slide%20Sets.htm",
+    "berkstat": "https://www.stat.berkeley.edu/~mossel/teach/134f05/index.htm",
+    "purdue180": "https://web.ics.purdue.edu/~cs180/Fall2005Web/lecture_notes/",
+    "berksched": "https://people.eecs.berkeley.edu/~pattrsn/61CS99/schedule.html",
+    "mit-arch": "https://groups.csail.mit.edu/cag/pub/6.893-f2000/schedule.html",
+    "vic-transition": "https://www.vic.gov.au/transition-school-resources-families",
+    "vic-privacy": "https://www.vic.gov.au/schools-privacy-policy-information-parents",
+    "nz-dia": "https://www.dia.govt.nz/KiaTutahi"
+  },
+  "languages": {
+    "saga": "ja",
+    "moj": "ja",
+    "mit-net": "en",
+    "mit-air": "en",
+    "mit-em": "en",
+    "mit-cms": "en",
+    "mit-toc": "en",
+    "caa-guide": "ja",
+    "caa-digital": "ja",
+    "vic-kinders": "en",
+    "wawd": "en",
+    "nasa-au": "en",
+    "crisis": "en",
+    "fsa-federal06": "en",
+    "fsa-general05": "en",
+    "fsa-federal04": "en",
+    "fsa-nclb": "en",
+    "fsa-federal03": "en",
+    "fsa-xml": "en",
+    "fsa-requests": "en",
+    "fsa-portal": "en",
+    "fsa-forum": "en",
+    "fsa-efc1": "en",
+    "fsa-conference": "en",
+    "fsa-withdrawals": "en",
+    "fsa-efc2": "en",
+    "fsa-schools": "en",
+    "fsa-loan-management": "en",
+    "fsa-web": "en",
+    "fsa-repayment": "en",
+    "fsa-consolidation": "en",
+    "fsa-assessments": "en",
+    "fsa-assessments-doc": "en",
+    "fsa-review": "en",
+    "fsa-eligibility": "en",
+    "fsa-regulation": "en",
+    "fsa-quality": "en",
+    "fsa-standards": "en",
+    "hci-intro": "en",
+    "hci-model": "en",
+    "hci-basic": "en",
+    "hci-learn": "en",
+    "iui": "en",
+    "umbc": "en",
+    "hci-design": "en",
+    "hci-eval": "en",
+    "hci-input": "en",
+    "hci-human": "en",
+    "saga-cs": "ja",
+    "kyushu": "ja",
+    "nthu": "zh-Hant",
+    "uva-150": "en",
+    "uva-205": "en",
+    "cornell-15": "en",
+    "cornell-os": "en",
+    "moeb11": "en",
+    "moeb13": "en",
+    "uva-216": "en",
+    "pr-cos116": "en",
+    "columbia": "en",
+    "ohio": "en",
+    "stan-106": "en",
+    "waterloo": "en",
+    "waterloo341": "en",
+    "wpi-os": "en",
+    "ucsd140": "en",
+    "cornell1110": "en",
+    "cornell514": "en",
+    "berkstat": "en",
+    "purdue180": "en",
+    "berksched": "en",
+    "mit-arch": "en",
+    "vic-transition": "zh-Hans",
+    "vic-privacy": "zh-Hans",
+    "nz-dia": "zh-Hans"
+  },
+  "candidates": [
+    {
+      "name": "saga-01.doc",
+      "catalog": "saga",
+      "office": "https://jsite.mhlw.go.jp/saga-roudoukyoku/library/tokyo-roudoukyoku/standard/employment/14.doc",
+      "pdf": "https://jsite.mhlw.go.jp/saga-roudoukyoku/library/tokyo-roudoukyoku/standard/employment/14.pdf",
+      "pages": null
+    },
+    {
+      "name": "saga-02.doc",
+      "catalog": "saga",
+      "office": "https://jsite.mhlw.go.jp/saga-roudoukyoku/library/tokyo-roudoukyoku/standard/employment/16.doc",
+      "pdf": "https://jsite.mhlw.go.jp/saga-roudoukyoku/library/tokyo-roudoukyoku/standard/employment/16.pdf",
+      "pages": null
+    },
+    {
+      "name": "saga-03.doc",
+      "catalog": "saga",
+      "office": "https://jsite.mhlw.go.jp/saga-roudoukyoku/library/tokyo-roudoukyoku/standard/employment/17.doc",
+      "pdf": "https://jsite.mhlw.go.jp/saga-roudoukyoku/library/tokyo-roudoukyoku/standard/employment/17.pdf",
+      "pages": null
+    },
+    {
+      "name": "saga-04.doc",
+      "catalog": "saga",
+      "office": "https://jsite.mhlw.go.jp/saga-roudoukyoku/var/rev0/0112/0962/2017310214134.doc",
+      "pdf": "https://jsite.mhlw.go.jp/saga-roudoukyoku/var/rev0/0112/0963/2017310214640.pdf",
+      "pages": null
+    },
+    {
+      "name": "saga-05.doc",
+      "catalog": "saga",
+      "office": "https://jsite.mhlw.go.jp/saga-roudoukyoku/var/rev0/0112/0964/2017310214655.doc",
+      "pdf": "https://jsite.mhlw.go.jp/saga-roudoukyoku/var/rev0/0112/0965/2017310214711.pdf",
+      "pages": null
+    },
+    {
+      "name": "saga-06.docx",
+      "catalog": "saga",
+      "office": "https://jsite.mhlw.go.jp/saga-roudoukyoku/var/rev0/0112/0966/2017310214728.docx",
+      "pdf": "https://jsite.mhlw.go.jp/saga-roudoukyoku/var/rev0/0112/0967/2017310214824.pdf",
+      "pages": null
+    },
+    {
+      "name": "saga-07.doc",
+      "catalog": "saga",
+      "office": "https://jsite.mhlw.go.jp/saga-roudoukyoku/var/rev0/0112/0968/2017310214846.doc",
+      "pdf": "https://jsite.mhlw.go.jp/saga-roudoukyoku/var/rev0/0112/0969/201731021491.pdf",
+      "pages": null
+    },
+    {
+      "name": "saga-09.doc",
+      "catalog": "saga",
+      "office": "https://jsite.mhlw.go.jp/saga-roudoukyoku/var/rev0/0112/0972/201731021504.doc",
+      "pdf": "https://jsite.mhlw.go.jp/saga-roudoukyoku/var/rev0/0112/0973/2017310215018.pdf",
+      "pages": null
+    },
+    {
+      "name": "saga-11.doc",
+      "catalog": "saga",
+      "office": "https://jsite.mhlw.go.jp/saga-roudoukyoku/var/rev0/0112/0976/2017310215220.doc",
+      "pdf": "https://jsite.mhlw.go.jp/saga-roudoukyoku/var/rev0/0112/0977/2017310215236.pdf",
+      "pages": null
+    },
+    {
+      "name": "saga-13.doc",
+      "catalog": "saga",
+      "office": "https://jsite.mhlw.go.jp/saga-roudoukyoku/var/rev0/0112/0980/2017310215254.doc",
+      "pdf": "https://jsite.mhlw.go.jp/saga-roudoukyoku/var/rev0/0112/0981/2017310215318.pdf",
+      "pages": null
+    },
+    {
+      "name": "saga-15.doc",
+      "catalog": "saga",
+      "office": "https://jsite.mhlw.go.jp/saga-roudoukyoku/var/rev0/0112/0984/201731021546.doc",
+      "pdf": "https://jsite.mhlw.go.jp/saga-roudoukyoku/var/rev0/0112/0985/2017310215427.pdf",
+      "pages": null
+    },
+    {
+      "name": "saga-17.doc",
+      "catalog": "saga",
+      "office": "https://jsite.mhlw.go.jp/saga-roudoukyoku/var/rev0/0112/0988/2017310215826.doc",
+      "pdf": "https://jsite.mhlw.go.jp/saga-roudoukyoku/var/rev0/0112/0989/2017310215842.pdf",
+      "pages": null
+    },
+    {
+      "name": "saga-19.doc",
+      "catalog": "saga",
+      "office": "https://jsite.mhlw.go.jp/saga-roudoukyoku/var/rev0/0112/0992/2017310215947.doc",
+      "pdf": "https://jsite.mhlw.go.jp/saga-roudoukyoku/var/rev0/0112/0993/2017310215959.pdf",
+      "pages": null
+    },
+    {
+      "name": "saga-21.doc",
+      "catalog": "saga",
+      "office": "https://jsite.mhlw.go.jp/saga-roudoukyoku/library/tokyo-roudoukyoku/seido/kintou/image/jisedai_img/yoshiki1.doc",
+      "pdf": "https://jsite.mhlw.go.jp/saga-roudoukyoku/library/tokyo-roudoukyoku/seido/kintou/image/jisedai_img/yoshiki1.pdf",
+      "pages": null
+    },
+    {
+      "name": "saga-22.doc",
+      "catalog": "saga",
+      "office": "https://jsite.mhlw.go.jp/saga-roudoukyoku/library/tokyo-roudoukyoku/seido/kintou/image/jisedai_img/yoshiki2.doc",
+      "pdf": "https://jsite.mhlw.go.jp/saga-roudoukyoku/library/tokyo-roudoukyoku/seido/kintou/image/jisedai_img/yoshiki2.pdf",
+      "pages": null
+    },
+    {
+      "name": "saga-23.doc",
+      "catalog": "saga",
+      "office": "https://jsite.mhlw.go.jp/saga-roudoukyoku/library/tokyo-roudoukyoku/seido/kintou/image/jisedai_img/yoshiki3.doc",
+      "pdf": "https://jsite.mhlw.go.jp/saga-roudoukyoku/library/tokyo-roudoukyoku/seido/kintou/image/jisedai_img/yoshiki3.pdf",
+      "pages": null
+    },
+    {
+      "name": "saga-24.doc",
+      "catalog": "saga",
+      "office": "https://jsite.mhlw.go.jp/saga-roudoukyoku/library/tokyo-roudoukyoku/seido/kintou/image/jisedai_img/yoshiki3bessi.doc",
+      "pdf": "https://jsite.mhlw.go.jp/saga-roudoukyoku/library/tokyo-roudoukyoku/seido/kintou/image/jisedai_img/yoshiki3bessi.pdf",
+      "pages": null
+    },
+    {
+      "name": "saga-26.doc",
+      "catalog": "saga",
+      "office": "https://jsite.mhlw.go.jp/saga-roudoukyoku/library/tokyo-roudoukyoku/standard/parttime/34.doc",
+      "pdf": "https://jsite.mhlw.go.jp/saga-roudoukyoku/library/tokyo-roudoukyoku/standard/parttime/34.pdf",
+      "pages": null
+    },
+    {
+      "name": "saga-27.doc",
+      "catalog": "saga",
+      "office": "https://jsite.mhlw.go.jp/saga-roudoukyoku/library/tokyo-roudoukyoku/standard/trouble/35.doc",
+      "pdf": "https://jsite.mhlw.go.jp/saga-roudoukyoku/library/tokyo-roudoukyoku/standard/trouble/35.pdf",
+      "pages": null
+    },
+    {
+      "name": "moj-001249250.docx",
+      "catalog": "moj",
+      "office": "https://houmukyoku.moj.go.jp/homu/content/001249250.docx",
+      "pdf": "https://houmukyoku.moj.go.jp/homu/content/001249314.pdf",
+      "pages": null
+    },
+    {
+      "name": "moj-001249258.docx",
+      "catalog": "moj",
+      "office": "https://houmukyoku.moj.go.jp/homu/content/001249258.docx",
+      "pdf": "https://houmukyoku.moj.go.jp/homu/content/001249322.pdf",
+      "pages": null
+    },
+    {
+      "name": "moj-001249275.docx",
+      "catalog": "moj",
+      "office": "https://houmukyoku.moj.go.jp/homu/content/001249275.docx",
+      "pdf": "https://houmukyoku.moj.go.jp/homu/content/001249331.pdf",
+      "pages": null
+    },
+    {
+      "name": "moj-001249283.docx",
+      "catalog": "moj",
+      "office": "https://houmukyoku.moj.go.jp/homu/content/001249283.docx",
+      "pdf": "https://houmukyoku.moj.go.jp/homu/content/001249339.pdf",
+      "pages": null
+    },
+    {
+      "name": "moj-001249290.docx",
+      "catalog": "moj",
+      "office": "https://houmukyoku.moj.go.jp/homu/content/001249290.docx",
+      "pdf": "https://houmukyoku.moj.go.jp/homu/content/001249346.pdf",
+      "pages": null
+    },
+    {
+      "name": "moj-001330269.docx",
+      "catalog": "moj",
+      "office": "https://houmukyoku.moj.go.jp/homu/content/001330269.docx",
+      "pdf": "https://houmukyoku.moj.go.jp/homu/content/001330495.pdf",
+      "pages": null
+    },
+    {
+      "name": "moj-001365422.docx",
+      "catalog": "moj",
+      "office": "https://houmukyoku.moj.go.jp/homu/content/001365422.docx",
+      "pdf": "https://houmukyoku.moj.go.jp/homu/content/001365423.pdf",
+      "pages": null
+    },
+    {
+      "name": "moj-001365427.docx",
+      "catalog": "moj",
+      "office": "https://houmukyoku.moj.go.jp/homu/content/001365427.docx",
+      "pdf": "https://houmukyoku.moj.go.jp/homu/content/001365428.pdf",
+      "pages": null
+    },
+    {
+      "name": "moj-001250338.docx",
+      "catalog": "moj",
+      "office": "https://houmukyoku.moj.go.jp/homu/content/001250338.docx",
+      "pdf": "https://houmukyoku.moj.go.jp/homu/content/001250359.pdf",
+      "pages": null
+    },
+    {
+      "name": "moj-001459998.docx",
+      "catalog": "moj",
+      "office": "https://houmukyoku.moj.go.jp/homu/content/001459998.docx",
+      "pdf": "https://houmukyoku.moj.go.jp/homu/content/001459999.pdf",
+      "pages": null
+    },
+    {
+      "name": "moj-001250585.docx",
+      "catalog": "moj",
+      "office": "https://houmukyoku.moj.go.jp/homu/content/001250585.docx",
+      "pdf": "https://houmukyoku.moj.go.jp/homu/content/001250609.pdf",
+      "pages": null
+    },
+    {
+      "name": "moj-001365052.docx",
+      "catalog": "moj",
+      "office": "https://houmukyoku.moj.go.jp/homu/content/001365052.docx",
+      "pdf": "https://houmukyoku.moj.go.jp/homu/content/001365045.pdf",
+      "pages": null
+    },
+    {
+      "name": "moj-001250658.docx",
+      "catalog": "moj",
+      "office": "https://houmukyoku.moj.go.jp/homu/content/001250658.docx",
+      "pdf": "https://houmukyoku.moj.go.jp/homu/content/001250686.pdf",
+      "pages": null
+    },
+    {
+      "name": "moj-001250670.docx",
+      "catalog": "moj",
+      "office": "https://houmukyoku.moj.go.jp/homu/content/001250670.docx",
+      "pdf": "https://houmukyoku.moj.go.jp/homu/content/001250694.pdf",
+      "pages": null
+    },
+    {
+      "name": "moj-001250678.docx",
+      "catalog": "moj",
+      "office": "https://houmukyoku.moj.go.jp/homu/content/001250678.docx",
+      "pdf": "https://houmukyoku.moj.go.jp/homu/content/001250706.pdf",
+      "pages": null
+    },
+    {
+      "name": "mit-net-lec01.ppt",
+      "catalog": "mit-net",
+      "office": "https://ocw.mit.edu/courses/15-082j-network-optimization-fall-2010/ec15e9b253a8b4f13d950249432a092e_MIT15_082JF10_lec01.ppt",
+      "pdf": "https://ocw.mit.edu/courses/15-082j-network-optimization-fall-2010/084aaba151e144f852e66099c7ea1213_MIT15_082JF10_lec01.pdf",
+      "pages": null
+    },
+    {
+      "name": "mit-net-lec02.ppt",
+      "catalog": "mit-net",
+      "office": "https://ocw.mit.edu/courses/15-082j-network-optimization-fall-2010/0cb97d32963a86562ebc6f88ceae7319_MIT15_082JF10_lec02.ppt",
+      "pdf": "https://ocw.mit.edu/courses/15-082j-network-optimization-fall-2010/7bea14a27536e04897f2338cb1938144_MIT15_082JF10_lec02.pdf",
+      "pages": null
+    },
+    {
+      "name": "mit-net-lec03.ppt",
+      "catalog": "mit-net",
+      "office": "https://ocw.mit.edu/courses/15-082j-network-optimization-fall-2010/cf7d00560c766dae742fc63b6979fdfc_MIT15_082JF10_lec03.ppt",
+      "pdf": "https://ocw.mit.edu/courses/15-082j-network-optimization-fall-2010/487a2b4c96b8a42c4c3e6372b71b7be6_MIT15_082JF10_lec03.pdf",
+      "pages": null
+    },
+    {
+      "name": "mit-net-lec04.ppt",
+      "catalog": "mit-net",
+      "office": "https://ocw.mit.edu/courses/15-082j-network-optimization-fall-2010/865cbba041c80ae94a9133a2fdaf06d4_MIT15_082JF10_lec04.ppt",
+      "pdf": "https://ocw.mit.edu/courses/15-082j-network-optimization-fall-2010/0911d1fe02b68af5127a53657f25b5a8_MIT15_082JF10_lec04.pdf",
+      "pages": null
+    },
+    {
+      "name": "mit-net-lec05.ppt",
+      "catalog": "mit-net",
+      "office": "https://ocw.mit.edu/courses/15-082j-network-optimization-fall-2010/2eb831f85e01c25c93e237ad0648f0c1_MIT15_082JF10_lec05.ppt",
+      "pdf": "https://ocw.mit.edu/courses/15-082j-network-optimization-fall-2010/d0d0157f8aad0ea926accdd22f863d85_MIT15_082JF10_lec05.pdf",
+      "pages": null
+    },
+    {
+      "name": "mit-net-lec06.ppt",
+      "catalog": "mit-net",
+      "office": "https://ocw.mit.edu/courses/15-082j-network-optimization-fall-2010/9e96896791da5925cee2ae11228751fa_MIT15_082JF10_lec06.ppt",
+      "pdf": "https://ocw.mit.edu/courses/15-082j-network-optimization-fall-2010/6852db65d4a72816ee86a35e0e546669_MIT15_082JF10_lec06.pdf",
+      "pages": null
+    },
+    {
+      "name": "mit-net-lec07.ppt",
+      "catalog": "mit-net",
+      "office": "https://ocw.mit.edu/courses/15-082j-network-optimization-fall-2010/f63b3dada273693df4f44f20cd238019_MIT15_082JF10_lec07.ppt",
+      "pdf": "https://ocw.mit.edu/courses/15-082j-network-optimization-fall-2010/614add9c5fbbca47c0ad5fa410ae985c_MIT15_082JF10_lec07.pdf",
+      "pages": null
+    },
+    {
+      "name": "mit-net-lec08.ppt",
+      "catalog": "mit-net",
+      "office": "https://ocw.mit.edu/courses/15-082j-network-optimization-fall-2010/89a4f890ee77f2d7651695cc609aeed7_MIT15_082JF10_lec08.ppt",
+      "pdf": "https://ocw.mit.edu/courses/15-082j-network-optimization-fall-2010/037acef4ee17c444a2cdbe9ef873a11b_MIT15_082JF10_lec08.pdf",
+      "pages": null
+    },
+    {
+      "name": "mit-net-lec09.ppt",
+      "catalog": "mit-net",
+      "office": "https://ocw.mit.edu/courses/15-082j-network-optimization-fall-2010/4a685a6bc6f742dfe614d303635fa62f_MIT15_082JF10_lec09.ppt",
+      "pdf": "https://ocw.mit.edu/courses/15-082j-network-optimization-fall-2010/f04ed4c62068421e1184f3114721713c_MIT15_082JF10_lec09.pdf",
+      "pages": null
+    },
+    {
+      "name": "mit-net-lec10.ppt",
+      "catalog": "mit-net",
+      "office": "https://ocw.mit.edu/courses/15-082j-network-optimization-fall-2010/c5ce6adf28bb9698b5c72c7d5d22316b_MIT15_082JF10_lec10.ppt",
+      "pdf": "https://ocw.mit.edu/courses/15-082j-network-optimization-fall-2010/a0613ed5a295ad7976afe33a7f888819_MIT15_082JF10_lec10.pdf",
+      "pages": null
+    },
+    {
+      "name": "mit-net-lec11.ppt",
+      "catalog": "mit-net",
+      "office": "https://ocw.mit.edu/courses/15-082j-network-optimization-fall-2010/0ec5aafb912522fa3f539bc17f5a94f8_MIT15_082JF10_lec11.ppt",
+      "pdf": "https://ocw.mit.edu/courses/15-082j-network-optimization-fall-2010/26a659cf280acd0fdd7f1e049779ddb7_MIT15_082JF10_lec11.pdf",
+      "pages": null
+    },
+    {
+      "name": "mit-net-lec12.ppt",
+      "catalog": "mit-net",
+      "office": "https://ocw.mit.edu/courses/15-082j-network-optimization-fall-2010/ac8e7ad3ac3e01eddcc22dab7b0e0d5b_MIT15_082JF10_lec12.ppt",
+      "pdf": "https://ocw.mit.edu/courses/15-082j-network-optimization-fall-2010/29f38b733da9df1d7618f2e784a62be1_MIT15_082JF10_lec12.pdf",
+      "pages": null
+    },
+    {
+      "name": "mit-net-lec13.ppt",
+      "catalog": "mit-net",
+      "office": "https://ocw.mit.edu/courses/15-082j-network-optimization-fall-2010/8334eaa479f1d7841a57e3138bdd319d_MIT15_082JF10_lec13.ppt",
+      "pdf": "https://ocw.mit.edu/courses/15-082j-network-optimization-fall-2010/f4c38d706cbd5b88d880b47e3d3d7c77_MIT15_082JF10_lec13.pdf",
+      "pages": null
+    },
+    {
+      "name": "mit-net-lec14.ppt",
+      "catalog": "mit-net",
+      "office": "https://ocw.mit.edu/courses/15-082j-network-optimization-fall-2010/35734f3a96983e590c207a6d7be54eb9_MIT15_082JF10_lec14.ppt",
+      "pdf": "https://ocw.mit.edu/courses/15-082j-network-optimization-fall-2010/65522276ac3b45b8f317cb423f6e9187_MIT15_082JF10_lec14.pdf",
+      "pages": null
+    },
+    {
+      "name": "mit-net-lec15.ppt",
+      "catalog": "mit-net",
+      "office": "https://ocw.mit.edu/courses/15-082j-network-optimization-fall-2010/56433055049c206d3f80eb96aac98107_MIT15_082JF10_lec15.ppt",
+      "pdf": "https://ocw.mit.edu/courses/15-082j-network-optimization-fall-2010/87ee338a701dcd52784c86daef642113_MIT15_082JF10_lec15.pdf",
+      "pages": null
+    },
+    {
+      "name": "mit-net-lec16.ppt",
+      "catalog": "mit-net",
+      "office": "https://ocw.mit.edu/courses/15-082j-network-optimization-fall-2010/e048b527dca76980222bf258a30545f8_MIT15_082JF10_lec16.ppt",
+      "pdf": "https://ocw.mit.edu/courses/15-082j-network-optimization-fall-2010/4f20b0870aa42b4272f8a7b33f27f5ab_MIT15_082JF10_lec16.pdf",
+      "pages": null
+    },
+    {
+      "name": "mit-net-lec19.ppt",
+      "catalog": "mit-net",
+      "office": "https://ocw.mit.edu/courses/15-082j-network-optimization-fall-2010/fd6408f56d25e4af4d8b364b4da3b4a3_MIT15_082JF10_lec19.ppt",
+      "pdf": "https://ocw.mit.edu/courses/15-082j-network-optimization-fall-2010/20a632644cf3d882d4406294d4548f97_MIT15_082JF10_lec19.pdf",
+      "pages": null
+    },
+    {
+      "name": "mit-net-lec20.ppt",
+      "catalog": "mit-net",
+      "office": "https://ocw.mit.edu/courses/15-082j-network-optimization-fall-2010/940e3bddc40d3e40f849b12dc3d5aec1_MIT15_082JF10_lec20.ppt",
+      "pdf": "https://ocw.mit.edu/courses/15-082j-network-optimization-fall-2010/3e3ce04fd199c68fefef5fd980112774_MIT15_082JF10_lec20.pdf",
+      "pages": null
+    },
+    {
+      "name": "mit-net-lec21.ppt",
+      "catalog": "mit-net",
+      "office": "https://ocw.mit.edu/courses/15-082j-network-optimization-fall-2010/03d56b3894bd6223d0a9a879ecd869c4_MIT15_082JF10_lec21.ppt",
+      "pdf": "https://ocw.mit.edu/courses/15-082j-network-optimization-fall-2010/672666a612a42d5d828c9ff3b56130e2_MIT15_082JF10_lec21.pdf",
+      "pages": null
+    },
+    {
+      "name": "mit-net-lec22.ppt",
+      "catalog": "mit-net",
+      "office": "https://ocw.mit.edu/courses/15-082j-network-optimization-fall-2010/6969633224e4619bcf967f3ff4d3d9ad_MIT15_082JF10_lec22.ppt",
+      "pdf": "https://ocw.mit.edu/courses/15-082j-network-optimization-fall-2010/8dfb047185c50dce4de39d02c375e020_MIT15_082JF10_lec22.pdf",
+      "pages": null
+    },
+    {
+      "name": "mit-air-lec1.ppt",
+      "catalog": "mit-air",
+      "office": "https://ocw.mit.edu/courses/1-206j-airline-schedule-planning-spring-2003/lec1_rev_2003_schedule_planning_and_networks.ppt",
+      "pdf": "https://ocw.mit.edu/courses/1-206j-airline-schedule-planning-spring-2003/lec1_rev_2003_schedule_planning_and_networks.pdf",
+      "pages": null
+    },
+    {
+      "name": "mit-air-lec2.ppt",
+      "catalog": "mit-air",
+      "office": "https://ocw.mit.edu/courses/1-206j-airline-schedule-planning-spring-2003/lec2_2003_mcfs1.ppt",
+      "pdf": "https://ocw.mit.edu/courses/1-206j-airline-schedule-planning-spring-2003/lec2_2003_mcfs1.pdf",
+      "pages": null
+    },
+    {
+      "name": "mit-air-lec3.ppt",
+      "catalog": "mit-air",
+      "office": "https://ocw.mit.edu/courses/1-206j-airline-schedule-planning-spring-2003/lec3_mcf_keypaths_col_and_row_generation_2003.ppt",
+      "pdf": "https://ocw.mit.edu/courses/1-206j-airline-schedule-planning-spring-2003/lec3_mcf_keypaths_col_and_row_generation_2003.pdf",
+      "pages": null
+    },
+    {
+      "name": "mit-air-lec4.ppt",
+      "catalog": "mit-air",
+      "office": "https://ocw.mit.edu/courses/1-206j-airline-schedule-planning-spring-2003/lec4_mcfs_linear_and_integer_2003.ppt",
+      "pdf": "https://ocw.mit.edu/courses/1-206j-airline-schedule-planning-spring-2003/lec4_mcfs_linear_and_integer_2003.pdf",
+      "pages": null
+    },
+    {
+      "name": "mit-air-lec5.ppt",
+      "catalog": "mit-air",
+      "office": "https://ocw.mit.edu/courses/1-206j-airline-schedule-planning-spring-2003/lec5_passenger_mix_2003.ppt",
+      "pdf": "https://ocw.mit.edu/courses/1-206j-airline-schedule-planning-spring-2003/lec5_passenger_mix_2003.pdf",
+      "pages": null
+    },
+    {
+      "name": "mit-air-lec7.ppt",
+      "catalog": "mit-air",
+      "office": "https://ocw.mit.edu/courses/1-206j-airline-schedule-planning-spring-2003/lec7_crew_scheduling_2003.ppt",
+      "pdf": "https://ocw.mit.edu/courses/1-206j-airline-schedule-planning-spring-2003/lec7_crew_scheduling_2003.pdf",
+      "pages": null
+    },
+    {
+      "name": "mit-air-lec8.ppt",
+      "catalog": "mit-air",
+      "office": "https://ocw.mit.edu/courses/1-206j-airline-schedule-planning-spring-2003/lec8_aircraft_maintenance_routing_2003.ppt",
+      "pdf": "https://ocw.mit.edu/courses/1-206j-airline-schedule-planning-spring-2003/lec8_aircraft_maintenance_routing_2003.pdf",
+      "pages": null
+    },
+    {
+      "name": "mit-air-lec9.ppt",
+      "catalog": "mit-air",
+      "office": "https://ocw.mit.edu/courses/1-206j-airline-schedule-planning-spring-2003/lec9_crew_pairing_and_aircraft_routing_2003.ppt",
+      "pdf": "https://ocw.mit.edu/courses/1-206j-airline-schedule-planning-spring-2003/lec9_crew_pairing_and_aircraft_ance_routing_2003.pdf",
+      "pages": null
+    },
+    {
+      "name": "mit-air-lec10.ppt",
+      "catalog": "mit-air",
+      "office": "https://ocw.mit.edu/courses/1-206j-airline-schedule-planning-spring-2003/lec10_schedule_design_2003.ppt",
+      "pdf": "https://ocw.mit.edu/courses/1-206j-airline-schedule-planning-spring-2003/lec10_schedule_design_2003.pdf",
+      "pages": null
+    },
+    {
+      "name": "mit-em-lec02.pptx",
+      "catalog": "mit-em",
+      "office": "https://ocw.mit.edu/courses/6-007-electromagnetic-energy-from-motors-to-lasers-spring-2011/6d4e39200f5210848bd1b534e4a369ff_MIT6_007S11_lec02.pptx",
+      "pdf": "https://ocw.mit.edu/courses/6-007-electromagnetic-energy-from-motors-to-lasers-spring-2011/fc7661afdacb9f6a9127cc07a0d9171c_MIT6_007S11_lec02.pdf",
+      "pages": null
+    },
+    {
+      "name": "mit-em-lec04.pptx",
+      "catalog": "mit-em",
+      "office": "https://ocw.mit.edu/courses/6-007-electromagnetic-energy-from-motors-to-lasers-spring-2011/c883d389100aff9b097b2537c016355d_MIT6_007S11_lec04.pptx",
+      "pdf": "https://ocw.mit.edu/courses/6-007-electromagnetic-energy-from-motors-to-lasers-spring-2011/3fda3d7e1c0026e060c5ce2c7963014d_MIT6_007S11_lec04.pdf",
+      "pages": null
+    },
+    {
+      "name": "mit-em-lec07.pptx",
+      "catalog": "mit-em",
+      "office": "https://ocw.mit.edu/courses/6-007-electromagnetic-energy-from-motors-to-lasers-spring-2011/efa9e0aea200398e65fe85ad41d52754_MIT6_007S11_lec07.pptx",
+      "pdf": "https://ocw.mit.edu/courses/6-007-electromagnetic-energy-from-motors-to-lasers-spring-2011/d78ededaad8826c9d781cde01270882a_MIT6_007S11_lec07.pdf",
+      "pages": null
+    },
+    {
+      "name": "mit-em-lec08.pptx",
+      "catalog": "mit-em",
+      "office": "https://ocw.mit.edu/courses/6-007-electromagnetic-energy-from-motors-to-lasers-spring-2011/df4d50401a5e4f786ed2ca683ecf9338_MIT6_007S11_lec08.pptx",
+      "pdf": "https://ocw.mit.edu/courses/6-007-electromagnetic-energy-from-motors-to-lasers-spring-2011/862955b88e1dd2c7d97ee1c11fea5ef8_MIT6_007S11_lec08.pdf",
+      "pages": null
+    },
+    {
+      "name": "mit-em-lec47.ppt",
+      "catalog": "mit-em",
+      "office": "https://ocw.mit.edu/courses/6-007-electromagnetic-energy-from-motors-to-lasers-spring-2011/48a4ad8f1906d5ab0c1cfb7b75d46db8_MIT6_007S11_lec47.ppt",
+      "pdf": "https://ocw.mit.edu/courses/6-007-electromagnetic-energy-from-motors-to-lasers-spring-2011/c50da9f5e3a6ec30186a239a249a76b7_MIT6_007S11_lec47.pdf",
+      "pages": null
+    },
+    {
+      "name": "mit-cms-ses14.pptx",
+      "catalog": "mit-cms",
+      "office": "https://ocw.mit.edu/courses/cms-595-learning-media-and-technology-spring-2024/mitcms_595_s24_ses14.pptx",
+      "pdf": "https://ocw.mit.edu/courses/cms-595-learning-media-and-technology-spring-2024/mitcms_595_s24_ses14.pdf",
+      "pages": null
+    },
+    {
+      "name": "mit-toc-lec1.pptx",
+      "catalog": "mit-toc",
+      "office": "https://ocw.mit.edu/courses/18-404j-theory-of-computation-fall-2020/718d6bf035bdb16d34fe551033bc886d_MIT18_404f20_lec1.pptx",
+      "pdf": "https://ocw.mit.edu/courses/18-404j-theory-of-computation-fall-2020/b4d9bf1573dccea21bee82cfba4224d4_MIT18_404f20_lec1.pdf",
+      "pages": null
+    },
+    {
+      "name": "mit-toc-lec2.pptx",
+      "catalog": "mit-toc",
+      "office": "https://ocw.mit.edu/courses/18-404j-theory-of-computation-fall-2020/9e009b7847f74482e93f90da396bb338_MIT18_404f20_lec2.pptx",
+      "pdf": "https://ocw.mit.edu/courses/18-404j-theory-of-computation-fall-2020/d741901d23b4522588e267177c77d10d_MIT18_404f20_lec2.pdf",
+      "pages": null
+    },
+    {
+      "name": "mit-toc-lec3.pptx",
+      "catalog": "mit-toc",
+      "office": "https://ocw.mit.edu/courses/18-404j-theory-of-computation-fall-2020/5fa3b759dccf7ba708e0484427f2b968_MIT18_404f20_lec3.pptx",
+      "pdf": "https://ocw.mit.edu/courses/18-404j-theory-of-computation-fall-2020/a77711ed3d212bf472f3485883a121e0_MIT18_404f20_lec3.pdf",
+      "pages": null
+    },
+    {
+      "name": "mit-toc-lec4.pptx",
+      "catalog": "mit-toc",
+      "office": "https://ocw.mit.edu/courses/18-404j-theory-of-computation-fall-2020/a7f0bc7785844884c4de624f61ce5978_MIT18_404f20_lec4.pptx",
+      "pdf": "https://ocw.mit.edu/courses/18-404j-theory-of-computation-fall-2020/a22fce6f6824c53dbb79a0da786966a6_MIT18_404f20_lec4.pdf",
+      "pages": null
+    },
+    {
+      "name": "mit-toc-lec5.pptx",
+      "catalog": "mit-toc",
+      "office": "https://ocw.mit.edu/courses/18-404j-theory-of-computation-fall-2020/ecd24a20214ee4a516aeec53a72eadb5_MIT18_404f20_lec5.pptx",
+      "pdf": "https://ocw.mit.edu/courses/18-404j-theory-of-computation-fall-2020/18c8cd00b14d48dc5865f3bdc41abd76_MIT18_404f20_lec5.pdf",
+      "pages": null
+    },
+    {
+      "name": "mit-toc-lec6.pptx",
+      "catalog": "mit-toc",
+      "office": "https://ocw.mit.edu/courses/18-404j-theory-of-computation-fall-2020/a812b18254abe48682d5bc7143f7976c_MIT18_404f20_lec6.pptx",
+      "pdf": "https://ocw.mit.edu/courses/18-404j-theory-of-computation-fall-2020/7405f6112c8ca7242e1edd9a021c1e63_MIT18_404f20_lec6.pdf",
+      "pages": null
+    },
+    {
+      "name": "mit-toc-lec7.pptx",
+      "catalog": "mit-toc",
+      "office": "https://ocw.mit.edu/courses/18-404j-theory-of-computation-fall-2020/9efb55ddf4470669a9416c3276f04ef5_MIT18_404f20_lec7.pptx",
+      "pdf": "https://ocw.mit.edu/courses/18-404j-theory-of-computation-fall-2020/78c0346bd81b6abcb2b1dde899adfc88_MIT18_404f20_lec7.pdf",
+      "pages": null
+    },
+    {
+      "name": "mit-toc-lec8.pptx",
+      "catalog": "mit-toc",
+      "office": "https://ocw.mit.edu/courses/18-404j-theory-of-computation-fall-2020/b9814c0b1940abd1cd6ff580e627e444_MIT18_404f20_lec8.pptx",
+      "pdf": "https://ocw.mit.edu/courses/18-404j-theory-of-computation-fall-2020/3ab8452b4b29eb28a1416e4a1575323c_MIT18_404f20_lec8.pdf",
+      "pages": null
+    },
+    {
+      "name": "mit-toc-lec9.pptx",
+      "catalog": "mit-toc",
+      "office": "https://ocw.mit.edu/courses/18-404j-theory-of-computation-fall-2020/057203435eb7ecb77ccaafde892dbacf_MIT18_404f20_lec9.pptx",
+      "pdf": "https://ocw.mit.edu/courses/18-404j-theory-of-computation-fall-2020/dae35894f6f5d5d09bb9fc225c664fff_MIT18_404f20_lec9.pdf",
+      "pages": null
+    },
+    {
+      "name": "mit-toc-lec10.pptx",
+      "catalog": "mit-toc",
+      "office": "https://ocw.mit.edu/courses/18-404j-theory-of-computation-fall-2020/fff5e7202faea41807d6de9a0a6fab1f_MIT18_404f20_lec10.pptx",
+      "pdf": "https://ocw.mit.edu/courses/18-404j-theory-of-computation-fall-2020/a48f01c5374e72ee4f68a70bc0e38583_MIT18_404f20_lec10.pdf",
+      "pages": null
+    },
+    {
+      "name": "mit-toc-lec11.pptx",
+      "catalog": "mit-toc",
+      "office": "https://ocw.mit.edu/courses/18-404j-theory-of-computation-fall-2020/ea1e8e2c272ce9188892d4d0fb1a7f35_MIT18_404f20_lec11.pptx",
+      "pdf": "https://ocw.mit.edu/courses/18-404j-theory-of-computation-fall-2020/779043ea724131d008eae652d703938f_MIT18_404f20_lec11.pdf",
+      "pages": null
+    },
+    {
+      "name": "mit-toc-lec12.pptx",
+      "catalog": "mit-toc",
+      "office": "https://ocw.mit.edu/courses/18-404j-theory-of-computation-fall-2020/442502c498a57f5448a7958c758e02d9_MIT18_404f20_lec12.pptx",
+      "pdf": "https://ocw.mit.edu/courses/18-404j-theory-of-computation-fall-2020/7278be637b3ba371d16c9dd574705e23_MIT18_404f20_lec12.pdf",
+      "pages": null
+    },
+    {
+      "name": "caa-guide-intro.pptx",
+      "catalog": "caa-guide",
+      "office": "https://www.caa.go.jp/policies/future/project/project_003/contents_001/assets/future_caa_cms201_210420_07.pptx",
+      "pdf": "https://www.caa.go.jp/policies/future/project/project_003/contents_001/assets/future_caa_cms201_210420_05.pdf",
+      "pages": null
+    },
+    {
+      "name": "caa-guide-lesson.pptx",
+      "catalog": "caa-guide",
+      "office": "https://www.caa.go.jp/policies/future/project/project_003/contents_001/assets/future_caa_cms201_210420_28.pptx",
+      "pdf": "https://www.caa.go.jp/policies/future/project/project_003/contents_001/assets/future_caa_cms201_210420_26.pdf",
+      "pages": null
+    },
+    {
+      "name": "caa-digital-1-1.pptx",
+      "catalog": "caa-digital",
+      "office": "https://www.caa.go.jp/policies/future/project/project_003/demonstration/materials/materials_001/assets/future_caa_cms201_220330_ppt1-1.pptx",
+      "pdf": "https://www.caa.go.jp/policies/future/project/project_003/demonstration/materials/materials_001/assets/future_caa_cms201_220330_pdf1-1.pdf",
+      "pages": null
+    },
+    {
+      "name": "caa-digital-3-1.pptx",
+      "catalog": "caa-digital",
+      "office": "https://www.caa.go.jp/policies/future/project/project_003/demonstration/materials/materials_001/assets/future_caa_cms201_220330_ppt3-1.pptx",
+      "pdf": "https://www.caa.go.jp/policies/future/project/project_003/demonstration/materials/materials_001/assets/future_caa_cms201_220330_pdf3-1.pdf",
+      "pages": null
+    },
+    {
+      "name": "caa-digital-4-2.pptx",
+      "catalog": "caa-digital",
+      "office": "https://www.caa.go.jp/policies/future/project/project_003/demonstration/materials/materials_001/assets/future_caa_cms201_220330_ppt4-2.pptx",
+      "pdf": "https://www.caa.go.jp/policies/future/project/project_003/demonstration/materials/materials_001/assets/future_caa_cms201_220330_pdf4-2.pdf",
+      "pages": null
+    },
+    {
+      "name": "caa-digital-5-1.pptx",
+      "catalog": "caa-digital",
+      "office": "https://www.caa.go.jp/policies/future/project/project_003/demonstration/materials/materials_001/assets/future_caa_cms201_220330_ppt5-1.pptx",
+      "pdf": "https://www.caa.go.jp/policies/future/project/project_003/demonstration/materials/materials_001/assets/future_caa_cms201_220330_pdf5-1.pdf",
+      "pages": null
+    },
+    {
+      "name": "vic-kinders-arabic.docx",
+      "catalog": "vic-kinders",
+      "office": "https://content.vic.gov.au/sites/default/files/2026-02/103063-Arabic_Kindergarten_Brochure_English-fact-sheet_ECE.docx",
+      "pdf": "https://content.vic.gov.au/sites/default/files/2026-02/103063-Arabic_Kindergarten_Brochure_English-fact-sheet_ECE.pdf",
+      "pages": null,
+      "lang": "ar"
+    },
+    {
+      "name": "vic-kinders-english.docx",
+      "catalog": "vic-kinders",
+      "office": "https://content.vic.gov.au/sites/default/files/2026-10/Kindergarten-Brochure-English-Fact-Sheet.docx",
+      "pdf": "https://content.vic.gov.au/sites/default/files/2026-10/Kindergarten-Brochure-English-Fact-Sheet.pdf",
+      "pages": null
+    },
+    {
+      "name": "vic-kinders-hindi.docx",
+      "catalog": "vic-kinders",
+      "office": "https://content.vic.gov.au/sites/default/files/2026-02/103063-Hindi_Kindergarten_Brochure_English-fact-sheet_ECE.docx",
+      "pdf": "https://content.vic.gov.au/sites/default/files/2026-02/103063-Hindi_Kindergarten_Brochure_English-fact-sheet_ECE.pdf",
+      "pages": null,
+      "lang": "hi"
+    },
+    {
+      "name": "vic-kinders-korean.docx",
+      "catalog": "vic-kinders",
+      "office": "https://content.vic.gov.au/sites/default/files/2026-02/103063-Korean_Kindergarten_Brochure_English-fact-sheet_ECE.docx",
+      "pdf": "https://content.vic.gov.au/sites/default/files/2026-02/103063-Korean_Kindergarten_Brochure_English-fact-sheet_ECE.pdf",
+      "pages": null,
+      "lang": "ko"
+    },
+    {
+      "name": "vic-kinders-macedonian.docx",
+      "catalog": "vic-kinders",
+      "office": "https://content.vic.gov.au/sites/default/files/2026-02/103063-Macedonian_Kindergarten_Brochure_English-fact-sheet_ECE.docx",
+      "pdf": "https://content.vic.gov.au/sites/default/files/2026-02/103063-Macedonian_Kindergarten_Brochure_English-fact-sheet_ECE.pdf",
+      "pages": null,
+      "lang": "mk"
+    },
+    {
+      "name": "vic-kinders-simplified.docx",
+      "catalog": "vic-kinders",
+      "office": "https://content.vic.gov.au/sites/default/files/2026-02/103063-Simplified-Chinese_Kindergarten_Brochure_English-fact-sheet_ECE.docx",
+      "pdf": "https://content.vic.gov.au/sites/default/files/2026-02/103063-Simplified-Chinese_Kindergarten_Brochure_English-fact-sheet_ECE.pdf",
+      "pages": null,
+      "lang": "zh-Hans"
+    },
+    {
+      "name": "vic-kinders-traditional.docx",
+      "catalog": "vic-kinders",
+      "office": "https://content.vic.gov.au/sites/default/files/2026-02/103063-Traditional-Chinese_Kindergarten_Brochure_English-fact-sheet_ECE.docx",
+      "pdf": "https://content.vic.gov.au/sites/default/files/2026-02/103063-Traditional-Chinese_Kindergarten_Brochure_English-fact-sheet_ECE.pdf",
+      "pages": null,
+      "lang": "zh-Hant"
+    },
+    {
+      "name": "vic-kinders-vietnamese.docx",
+      "catalog": "vic-kinders",
+      "office": "https://content.vic.gov.au/sites/default/files/2026-02/103063-Vietnamese_Kindergarten_Brochure_English-fact-sheet_ECE.docx",
+      "pdf": "https://content.vic.gov.au/sites/default/files/2026-02/103063-Vietnamese_Kindergarten_Brochure_English-fact-sheet_ECE.pdf",
+      "pages": null,
+      "lang": "vi"
+    },
+    {
+      "name": "wawd-protective.docx",
+      "catalog": "wawd",
+      "office": "https://www.wawd.uscourts.gov/sites/wawd/files/ModelStipulatedProtectiveOrder%20CLEAN_2.1.23.docx",
+      "pdf": "https://www.wawd.uscourts.gov/sites/wawd/files/ModelStipulatedProtectiveOrder%20CLEAN_2.1.23.pdf",
+      "pages": null
+    },
+    {
+      "name": "wawd-trial.docx",
+      "catalog": "wawd",
+      "office": "https://www.wawd.uscourts.gov/sites/wawd/files/ModelIndividualizedTrialAgreement_Nov30.docx",
+      "pdf": "https://www.wawd.uscourts.gov/sites/wawd/files/ModelIndividualizedTrialAgreement_Nov30.pdf",
+      "pages": null
+    },
+    {
+      "name": "wawd-esi.docx",
+      "catalog": "wawd",
+      "office": "https://www.wawd.uscourts.gov/sites/wawd/files/ModelESIAgreement_CLEAN_2.1.23.docx",
+      "pdf": "https://www.wawd.uscourts.gov/sites/wawd/files/ModelESIAgreement_CLEAN_2.1.23.pdf",
+      "pages": null
+    },
+    {
+      "name": "wawd-scheduling.docx",
+      "catalog": "wawd",
+      "office": "https://www.wawd.uscourts.gov/sites/wawd/files/Appendix%20C%20-%20Example%20Case%20Scheduling%20Order.docx",
+      "pdf": "https://www.wawd.uscourts.gov/sites/wawd/files/Appendix%20C%20-%20Example%20Case%20Scheduling%20Order.pdf",
+      "pages": null
+    },
+    {
+      "name": "wawd-complex.docx",
+      "catalog": "wawd",
+      "office": "https://www.wawd.uscourts.gov/sites/wawd/files/Appendix%20D%20-%20Example%20Complex%20Case%20Scheduling%20Order.docx",
+      "pdf": "https://www.wawd.uscourts.gov/sites/wawd/files/Appendix%20D%20-%20Example%20Complex%20Case%20Scheduling%20Order.pdf",
+      "pages": null
+    },
+    {
+      "name": "nasa-au-06.ppt",
+      "catalog": "nasa-au",
+      "office": "https://imagine.gsfc.nasa.gov/educators/programs/au/docs/presentations/Session_6.ppt",
+      "pdf": "https://imagine.gsfc.nasa.gov/educators/programs/au/docs/presentations/Session_6_slides.pdf",
+      "pages": null
+    },
+    {
+      "name": "nasa-au-07.ppt",
+      "catalog": "nasa-au",
+      "office": "https://imagine.gsfc.nasa.gov/educators/programs/au/docs/presentations/Session_7.ppt",
+      "pdf": "https://imagine.gsfc.nasa.gov/educators/programs/au/docs/presentations/Session_7_slides.pdf",
+      "pages": null
+    },
+    {
+      "name": "nasa-au-09.ppt",
+      "catalog": "nasa-au",
+      "office": "https://imagine.gsfc.nasa.gov/educators/programs/au/docs/presentations/Session_9.ppt",
+      "pdf": "https://imagine.gsfc.nasa.gov/educators/programs/au/docs/presentations/Session_9_slides.pdf",
+      "pages": null
+    },
+    {
+      "name": "nasa-au-10.ppt",
+      "catalog": "nasa-au",
+      "office": "https://imagine.gsfc.nasa.gov/educators/programs/au/docs/presentations/Session_10.ppt",
+      "pdf": "https://imagine.gsfc.nasa.gov/educators/programs/au/docs/presentations/Session_10_slides.pdf",
+      "pages": null
+    },
+    {
+      "name": "crisis-c1.pptx",
+      "catalog": "crisis",
+      "office": "https://timesofcrisis.org/wp-content/uploads/2020/04/class1-schuessler-orgdecisionmaking.pptx",
+      "pdf": "https://timesofcrisis.org/wp-content/uploads/2020/04/class1-schuessler-orgdecisionmaking.pdf",
+      "pages": null
+    },
+    {
+      "name": "crisis-c2.pptx",
+      "catalog": "crisis",
+      "office": "https://timesofcrisis.org/wp-content/uploads/2020/04/class2-geiger-orgunexpected.pptx",
+      "pdf": "https://timesofcrisis.org/wp-content/uploads/2020/04/class2-geiger-orgunexpected.pdf",
+      "pages": null
+    },
+    {
+      "name": "crisis-c3.pptx",
+      "catalog": "crisis",
+      "office": "https://timesofcrisis.org/wp-content/uploads/2020/04/class3-dobusch-bureaucracy.pptx",
+      "pdf": "https://timesofcrisis.org/wp-content/uploads/2020/04/class3-dobusch-bureaucracy.pdf",
+      "pages": null
+    },
+    {
+      "name": "crisis-c4.pptx",
+      "catalog": "crisis",
+      "office": "https://timesofcrisis.org/wp-content/uploads/2020/04/class4-sydow-networks.pptx",
+      "pdf": "https://timesofcrisis.org/wp-content/uploads/2020/04/class4-sydow-networks.pdf",
+      "pages": null
+    },
+    {
+      "name": "crisis-c5.pptx",
+      "catalog": "crisis",
+      "office": "https://timesofcrisis.org/wp-content/uploads/2020/04/class5-koch-leadership.pptx",
+      "pdf": "https://timesofcrisis.org/wp-content/uploads/2020/04/class5-koch-leadership.pdf",
+      "pages": null
+    },
+    {
+      "name": "crisis-c6.pptx",
+      "catalog": "crisis",
+      "office": "https://timesofcrisis.org/wp-content/uploads/2020/04/class6-trittinulbrich-crisissocialmedia.pptx",
+      "pdf": "https://timesofcrisis.org/wp-content/uploads/2020/04/class6-trittinulbrich-crisissocialmedia.pdf",
+      "pages": null
+    },
+    {
+      "name": "crisis-c7.pptx",
+      "catalog": "crisis",
+      "office": "https://timesofcrisis.org/wp-content/uploads/2020/04/class7-gegenhuber-neworganizationalforms.pptx",
+      "pdf": "https://timesofcrisis.org/wp-content/uploads/2020/04/class7-gegenhuber-neworganizationalforms.pdf",
+      "pages": null
+    },
+    {
+      "name": "crisis-c8.pptx",
+      "catalog": "crisis",
+      "office": "https://timesofcrisis.org/wp-content/uploads/2020/04/class8-dobusch-openscience.pptx",
+      "pdf": "https://timesofcrisis.org/wp-content/uploads/2020/04/class8-dobusch-openscience.pdf",
+      "pages": null
+    },
+    {
+      "name": "crisis-c10.pptx",
+      "catalog": "crisis",
+      "office": "https://timesofcrisis.org/wp-content/uploads/2020/04/class10-schuessler-supplychains.pptx",
+      "pdf": "https://timesofcrisis.org/wp-content/uploads/2020/04/class10-schuessler-supplychains.pdf",
+      "pages": null
+    },
+    {
+      "name": "crisis-c11.pptx",
+      "catalog": "crisis",
+      "office": "https://timesofcrisis.org/wp-content/uploads/2020/04/class11-trittinulbrich-inequality.pptx",
+      "pdf": "https://timesofcrisis.org/wp-content/uploads/2020/04/class11-trittinulbrich-inequality.pdf",
+      "pages": null
+    },
+    {
+      "name": "crisis-c12.pptx",
+      "catalog": "crisis",
+      "office": "https://timesofcrisis.org/wp-content/uploads/2020/04/class12-guemuesay-grandchallenges.pptx",
+      "pdf": "https://timesofcrisis.org/wp-content/uploads/2020/04/class12-guemuesay-grandchallenges.pdf",
+      "pages": null
+    },
+    {
+      "name": "crisis-essay.pptx",
+      "catalog": "crisis",
+      "office": "https://timesofcrisis.org/wp-content/uploads/2020/04/dobusch-slides-how2essay-en-orgintimesofcrisis-ppt-version.pptx",
+      "pdf": "https://timesofcrisis.org/wp-content/uploads/2020/04/dobusch-slides-how2essay-en-orgintimesofcrisis-pdf-version.pdf",
+      "pages": null
+    },
+    {
+      "name": "fsa-federal06-session.ppt",
+      "catalog": "fsa-federal06",
+      "office": "https://fsapartners.ed.gov/sites/default/files/attachments/presentations/05EACGENFedUpdt.ppt",
+      "pdf": "https://fsapartners.ed.gov/sites/default/files/attachments/presentations/05EACGENFedUpdt.pdf",
+      "pages": null
+    },
+    {
+      "name": "fsa-general05-session.ppt",
+      "catalog": "fsa-general05",
+      "office": "https://fsapartners.ed.gov/sites/default/files/attachments/presentations/GeneralSessionFINAL.ppt",
+      "pdf": "https://fsapartners.ed.gov/sites/default/files/attachments/presentations/GeneralSessionFINAL.pdf",
+      "pages": null
+    },
+    {
+      "name": "fsa-federal04-session.ppt",
+      "catalog": "fsa-federal04",
+      "office": "https://fsapartners.ed.gov/sites/default/files/attachments/presentations/04SpringGSFederalUpdate.ppt",
+      "pdf": "https://fsapartners.ed.gov/sites/default/files/attachments/presentations/04SpringGSFederalUpdate.pdf",
+      "pages": null
+    },
+    {
+      "name": "fsa-nclb-session.ppt",
+      "catalog": "fsa-nclb",
+      "office": "https://fsapartners.ed.gov/sites/default/files/attachments/presentations/04SpringMinorityRoundtableNCLB.ppt",
+      "pdf": "https://fsapartners.ed.gov/sites/default/files/attachments/presentations/04SpringMinorityRoundtableNCLB.pdf",
+      "pages": null
+    },
+    {
+      "name": "fsa-federal03-session.ppt",
+      "catalog": "fsa-federal03",
+      "office": "https://fsapartners.ed.gov/sites/default/files/attachments/presentations/03GeneralSessionFederalUpdate.ppt",
+      "pdf": "https://fsapartners.ed.gov/sites/default/files/attachments/presentations/03GeneralSessionFederalUpdate.pdf",
+      "pages": null
+    },
+    {
+      "name": "fsa-xml-session.ppt",
+      "catalog": "fsa-xml",
+      "office": "https://fsapartners.ed.gov/sites/default/files/attachments/presentations/05EACIntSessXML101.ppt",
+      "pdf": "https://fsapartners.ed.gov/sites/default/files/attachments/presentations/05EACIntSessXML101.pdf",
+      "pages": null
+    },
+    {
+      "name": "fsa-requests-session.ppt",
+      "catalog": "fsa-requests",
+      "office": "https://fsapartners.ed.gov/sites/default/files/attachments/presentations/05EACIntSess1800FEDAID.ppt",
+      "pdf": "https://fsapartners.ed.gov/sites/default/files/attachments/presentations/05EACIntSess1800FEDAID.pdf",
+      "pages": null
+    },
+    {
+      "name": "fsa-portal-session.ppt",
+      "catalog": "fsa-portal",
+      "office": "https://fsapartners.ed.gov/sites/default/files/attachments/presentations/05EACIntSessKnowledgeisPowerSchoolsPortalIFAP.ppt",
+      "pdf": "https://fsapartners.ed.gov/sites/default/files/attachments/presentations/05EACIntSessKnowledgeisPowerSchoolsPortalIFAP.pdf",
+      "pages": null
+    },
+    {
+      "name": "fsa-forum-session.ppt",
+      "catalog": "fsa-forum",
+      "office": "https://fsapartners.ed.gov/sites/default/files/attachments/presentations/05EACIntSessNontraditionalPrograms.ppt",
+      "pdf": "https://fsapartners.ed.gov/sites/default/files/attachments/presentations/05EACIntSessNontraditionalPrograms.pdf",
+      "pages": null
+    },
+    {
+      "name": "fsa-efc1-session.ppt",
+      "catalog": "fsa-efc1",
+      "office": "https://fsapartners.ed.gov/sites/default/files/attachments/presentations/05EACIntSessFundEFCCalcuPt1.ppt",
+      "pdf": "https://fsapartners.ed.gov/sites/default/files/attachments/presentations/05EACIntSessFundEFCCalcuPt1.pdf",
+      "pages": null
+    },
+    {
+      "name": "fsa-conference-session.ppt",
+      "catalog": "fsa-conference",
+      "office": "https://fsapartners.ed.gov/sites/default/files/attachments/presentations/05EACIntSoThisIsYourFirstEAC.ppt",
+      "pdf": "https://fsapartners.ed.gov/sites/default/files/attachments/presentations/05EACIntSoThisIsYourFirstEAC.pdf",
+      "pages": null
+    },
+    {
+      "name": "fsa-withdrawals-session.ppt",
+      "catalog": "fsa-withdrawals",
+      "office": "https://fsapartners.ed.gov/sites/default/files/attachments/presentations/05EACIntSessWithdrawalsReturnsTitleIVFunds.ppt",
+      "pdf": "https://fsapartners.ed.gov/sites/default/files/attachments/presentations/05EACIntSessWithdrawalsReturnsTitleIVFunds.pdf",
+      "pages": null
+    },
+    {
+      "name": "fsa-efc2-session.ppt",
+      "catalog": "fsa-efc2",
+      "office": "https://fsapartners.ed.gov/sites/default/files/attachments/presentations/05EACIntSessFundEFCCalcuPt2.ppt",
+      "pdf": "https://fsapartners.ed.gov/sites/default/files/attachments/presentations/05EACIntSessFundEFCCalcuPt2.pdf",
+      "pages": null
+    },
+    {
+      "name": "fsa-schools-session.ppt",
+      "catalog": "fsa-schools",
+      "office": "https://fsapartners.ed.gov/sites/default/files/attachments/presentations/03SpringSession22.ppt",
+      "pdf": "https://fsapartners.ed.gov/sites/default/files/attachments/presentations/03SpringSession22.pdf",
+      "pages": null
+    },
+    {
+      "name": "fsa-loan-management-session.ppt",
+      "catalog": "fsa-loan-management",
+      "office": "https://fsapartners.ed.gov/sites/default/files/attachments/presentations/05EACIntSessStudentLoanDeliqMgmt.ppt",
+      "pdf": "https://fsapartners.ed.gov/sites/default/files/attachments/presentations/05EACIntSessStudentLoanDeliqMgmt.pdf",
+      "pages": null
+    },
+    {
+      "name": "fsa-web-session.ppt",
+      "catalog": "fsa-web",
+      "office": "https://fsapartners.ed.gov/sites/default/files/attachments/presentations/04EACSession12.ppt",
+      "pdf": "https://fsapartners.ed.gov/sites/default/files/attachments/presentations/04EACSession12.pdf",
+      "pages": null
+    },
+    {
+      "name": "fsa-repayment-session.ppt",
+      "catalog": "fsa-repayment",
+      "office": "https://fsapartners.ed.gov/sites/default/files/attachments/presentations/03GeneralSessionLoanRepayment.ppt",
+      "pdf": "https://fsapartners.ed.gov/sites/default/files/attachments/presentations/03GeneralSessionLoanRepayment.pdf",
+      "pages": null
+    },
+    {
+      "name": "fsa-consolidation-session.ppt",
+      "catalog": "fsa-consolidation",
+      "office": "https://fsapartners.ed.gov/sites/default/files/attachments/presentations/04SpringSession16.ppt",
+      "pdf": "https://fsapartners.ed.gov/sites/default/files/attachments/presentations/04SpringSession16.pdf",
+      "pages": null
+    },
+    {
+      "name": "fsa-assessments-session.ppt",
+      "catalog": "fsa-assessments",
+      "office": "https://fsapartners.ed.gov/sites/default/files/attachments/presentations/03SpringSession21.ppt",
+      "pdf": "https://fsapartners.ed.gov/sites/default/files/attachments/presentations/03SpringSession21.pdf",
+      "pages": null
+    },
+    {
+      "name": "fsa-assessments-doc-session.doc",
+      "catalog": "fsa-assessments-doc",
+      "office": "https://fsapartners.ed.gov/sites/default/files/attachments/presentations/03Session2.doc",
+      "pdf": "https://fsapartners.ed.gov/sites/default/files/attachments/presentations/03Session2.pdf",
+      "pages": null
+    },
+    {
+      "name": "fsa-review-session.ppt",
+      "catalog": "fsa-review",
+      "office": "https://fsapartners.ed.gov/sites/default/files/attachments/presentations/Session13.ppt",
+      "pdf": "https://fsapartners.ed.gov/sites/default/files/attachments/presentations/Session13.pdf",
+      "pages": null
+    },
+    {
+      "name": "fsa-eligibility-session.ppt",
+      "catalog": "fsa-eligibility",
+      "office": "https://fsapartners.ed.gov/sites/default/files/attachments/presentations/03Session32.ppt",
+      "pdf": "https://fsapartners.ed.gov/sites/default/files/attachments/presentations/03Session32ResCon.pdf",
+      "pages": null
+    },
+    {
+      "name": "fsa-regulation-session.ppt",
+      "catalog": "fsa-regulation",
+      "office": "https://fsapartners.ed.gov/sites/default/files/attachments/presentations/FederalRegUpdate.ppt",
+      "pdf": "https://fsapartners.ed.gov/sites/default/files/attachments/presentations/FederalRegUpdate.pdf",
+      "pages": null
+    },
+    {
+      "name": "fsa-quality-session.ppt",
+      "catalog": "fsa-quality",
+      "office": "https://fsapartners.ed.gov/sites/default/files/attachments/presentations/03SpringQAPreconfsession1.ppt",
+      "pdf": "https://fsapartners.ed.gov/sites/default/files/attachments/presentations/03SpringQAPreconfsession1.pdf",
+      "pages": null
+    },
+    {
+      "name": "fsa-standards-session.ppt",
+      "catalog": "fsa-standards",
+      "office": "https://fsapartners.ed.gov/sites/default/files/attachments/presentations/Session50.ppt",
+      "pdf": "https://fsapartners.ed.gov/sites/default/files/attachments/presentations/2002EACses50.pdf",
+      "pages": null
+    },
+    {
+      "name": "hci-intro-01.pptx",
+      "catalog": "hci-intro",
+      "office": "https://hci-lecture.de/HCI/topics/intro/01-Motivation/Motivation20200413.pptx",
+      "pdf": "https://hci-lecture.de/HCI/topics/intro/01-Motivation/Motivation20200413.pdf",
+      "pages": null
+    },
+    {
+      "name": "hci-intro-03.pptx",
+      "catalog": "hci-intro",
+      "office": "https://hci-lecture.de/HCI/topics/intro/02-TermiBasics/termiBasics20200413.pptx",
+      "pdf": "https://hci-lecture.de/HCI/topics/intro/02-TermiBasics/termiBasics20200413.pdf",
+      "pages": null
+    },
+    {
+      "name": "hci-intro-05.pptx",
+      "catalog": "hci-intro",
+      "office": "https://hci-lecture.de/HCI/topics/intro/03-TermiUX/TermiUX20200413.pptx",
+      "pdf": "https://hci-lecture.de/HCI/topics/intro/03-TermiUX/TermiUX20200413.pdf",
+      "pages": null
+    },
+    {
+      "name": "hci-intro-07.pptx",
+      "catalog": "hci-intro",
+      "office": "https://hci-lecture.de/HCI/topics/intro/04-UserNeeds/userNeed20200413.pptx",
+      "pdf": "https://hci-lecture.de/HCI/topics/intro/04-UserNeeds/userNeed20200413.pdf",
+      "pages": null
+    },
+    {
+      "name": "hci-intro-09.pptx",
+      "catalog": "hci-intro",
+      "office": "https://hci-lecture.de/HCI/topics/intro/05-UbicompHCI/UbiquitousHCI04a.pptx",
+      "pdf": "https://hci-lecture.de/HCI/topics/intro/05-UbicompHCI/UbiquitousHCI04a.pdf",
+      "pages": null
+    },
+    {
+      "name": "hci-intro-10.docx",
+      "catalog": "hci-intro",
+      "office": "https://hci-lecture.de/HCI/topics/intro/assignment/01_2020-05-04-assignment-intro-v02_en.docx",
+      "pdf": "https://hci-lecture.de/HCI/topics/intro/assignment/01_2020-05-04-assignment-intro-v02_en.pdf",
+      "pages": null
+    },
+    {
+      "name": "hci-intro-12.docx",
+      "catalog": "hci-intro",
+      "office": "https://hci-lecture.de/HCI/topics/intro/assignment/01_2020-05-04-assignment-intro-v02_de.docx",
+      "pdf": "https://hci-lecture.de/HCI/topics/intro/assignment/01_2020-05-04-assignment-intro-v02_de.pdf",
+      "pages": null,
+      "lang": "de"
+    },
+    {
+      "name": "hci-model-01.pptx",
+      "catalog": "hci-model",
+      "office": "https://hci-lecture.de/HCI/topics/models/01-Introduction.pptx",
+      "pdf": "https://hci-lecture.de/HCI/topics/models/01-Introduction.pdf",
+      "pages": null
+    },
+    {
+      "name": "hci-model-03.pptx",
+      "catalog": "hci-model",
+      "office": "https://hci-lecture.de/HCI/topics/models/06-KLM.pptx",
+      "pdf": "https://hci-lecture.de/HCI/topics/models/06-KLM.pdf",
+      "pages": null
+    },
+    {
+      "name": "hci-model-05.pptx",
+      "catalog": "hci-model",
+      "office": "https://hci-lecture.de/HCI/topics/models/07-GOMS.pptx",
+      "pdf": "https://hci-lecture.de/HCI/topics/models/07-GOMS.pdf",
+      "pages": null
+    },
+    {
+      "name": "hci-model-08.docx",
+      "catalog": "hci-model",
+      "office": "https://hci-lecture.de/HCI/topics/models/assignment/assignment-models_de.docx",
+      "pdf": "https://hci-lecture.de/HCI/topics/models/assignment/assignment-models_de.pdf",
+      "pages": null,
+      "lang": "de"
+    },
+    {
+      "name": "hci-basic-01.pptx",
+      "catalog": "hci-basic",
+      "office": "https://hci-lecture.de/HCI/topics/basics/01UserIllusion/UserIllusion20200416.pptx",
+      "pdf": "https://hci-lecture.de/HCI/topics/basics/01UserIllusion/UserIllusion20200416.pdf",
+      "pages": null
+    },
+    {
+      "name": "hci-basic-03.pptx",
+      "catalog": "hci-basic",
+      "office": "https://hci-lecture.de/HCI/topics/basics/02FocusOnHumans/FocusOnHumans20200416.pptx",
+      "pdf": "https://hci-lecture.de/HCI/topics/basics/02FocusOnHumans/FocusOnHumans20200416.pdf",
+      "pages": null
+    },
+    {
+      "name": "hci-basic-05.pptx",
+      "catalog": "hci-basic",
+      "office": "https://hci-lecture.de/HCI/topics/basics/03MentalModelsMetaphors/MentalModelsMetaphors20200416.pptx",
+      "pdf": "https://hci-lecture.de/HCI/topics/basics/03MentalModelsMetaphors/MentalModelsMetaphors20200416.pdf",
+      "pages": null
+    },
+    {
+      "name": "hci-basic-07.pptx",
+      "catalog": "hci-basic",
+      "office": "https://hci-lecture.de/HCI/topics/basics/04HumanCentredISO9241/HumanCentredISO9241-20200423.pptx",
+      "pdf": "https://hci-lecture.de/HCI/topics/basics/04HumanCentredISO9241/HumanCentredISO9241-20200423.pdf",
+      "pages": null
+    },
+    {
+      "name": "hci-basic-09.pptx",
+      "catalog": "hci-basic",
+      "office": "https://hci-lecture.de/HCI/topics/basics/05PrinciplesDix/Principles-AlanDix-web.pptx",
+      "pdf": "https://hci-lecture.de/HCI/topics/basics/05PrinciplesDix/Principles-AlanDix-web.pdf",
+      "pages": null
+    },
+    {
+      "name": "hci-basic-11.pptx",
+      "catalog": "hci-basic",
+      "office": "https://hci-lecture.de/HCI/topics/basics/06KnowTheUser/knowTheUser20200425.pptx",
+      "pdf": "https://hci-lecture.de/HCI/topics/basics/06KnowTheUser/knowTheUser20200425.pdf",
+      "pages": null
+    },
+    {
+      "name": "hci-basic-13.pptx",
+      "catalog": "hci-basic",
+      "office": "https://hci-lecture.de/HCI/topics/basics/07Shneiderman/Principles-Shneiderman20200425.pptx",
+      "pdf": "https://hci-lecture.de/HCI/topics/basics/07Shneiderman/Principles-Shneiderman20200425.pdf",
+      "pages": null
+    },
+    {
+      "name": "hci-basic-15.pptx",
+      "catalog": "hci-basic",
+      "office": "https://hci-lecture.de/HCI/topics/basics/08HumanError/Errors0200426.pptx",
+      "pdf": "https://hci-lecture.de/HCI/topics/basics/08HumanError/Errors0200426.pdf",
+      "pages": null
+    },
+    {
+      "name": "hci-basic-17.pptx",
+      "catalog": "hci-basic",
+      "office": "https://hci-lecture.de/HCI/topics/basics/09guidelines/Guidelines20200430.pptx",
+      "pdf": "https://hci-lecture.de/HCI/topics/basics/09guidelines/Guidelines20200430.pdf",
+      "pages": null
+    },
+    {
+      "name": "hci-basic-19.pptx",
+      "catalog": "hci-basic",
+      "office": "https://hci-lecture.de/HCI/topics/basics/10mappings/constraints20200501.pptx",
+      "pdf": "https://hci-lecture.de/HCI/topics/basics/10mappings/constraints20200501.pdf",
+      "pages": null
+    },
+    {
+      "name": "hci-basic-22.docx",
+      "catalog": "hci-basic",
+      "office": "https://hci-lecture.de/HCI/topics/basics/assignment/assignment-basics_de.docx",
+      "pdf": "https://hci-lecture.de/HCI/topics/basics/assignment/assignment-basics_de.pdf",
+      "pages": null,
+      "lang": "de"
+    },
+    {
+      "name": "hci-learn-01.pptx",
+      "catalog": "hci-learn",
+      "office": "https://hci-studies.org/hci-lecture-and-exercises/lecture/00%20-%20Introduction.pptx",
+      "pdf": "https://hci-studies.org/hci-lecture-and-exercises/lecture/00%20-%20Introduction.pdf",
+      "pages": null
+    },
+    {
+      "name": "hci-learn-03.pptx",
+      "catalog": "hci-learn",
+      "office": "https://hci-studies.org/hci-lecture-and-exercises/lecture/01%20-%20Basics.pptx",
+      "pdf": "https://hci-studies.org/hci-lecture-and-exercises/lecture/01%20-%20Basics.pdf",
+      "pages": null
+    },
+    {
+      "name": "hci-learn-05.pptx",
+      "catalog": "hci-learn",
+      "office": "https://hci-studies.org/hci-lecture-and-exercises/lecture/02%20-%20Users.pptx",
+      "pdf": "https://hci-studies.org/hci-lecture-and-exercises/lecture/02%20-%20Users.pdf",
+      "pages": null
+    },
+    {
+      "name": "hci-learn-07.pptx",
+      "catalog": "hci-learn",
+      "office": "https://hci-studies.org/hci-lecture-and-exercises/lecture/03%20-%20Prototyping.pptx",
+      "pdf": "https://hci-studies.org/hci-lecture-and-exercises/lecture/03%20-%20Prototyping.pdf",
+      "pages": null
+    },
+    {
+      "name": "hci-learn-09.pptx",
+      "catalog": "hci-learn",
+      "office": "https://hci-studies.org/hci-lecture-and-exercises/lecture/04%20-%20In-%20and%20Output.pptx",
+      "pdf": "https://hci-studies.org/hci-lecture-and-exercises/lecture/04%20-%20In-%20and%20Output.pdf",
+      "pages": null
+    },
+    {
+      "name": "hci-learn-11.pptx",
+      "catalog": "hci-learn",
+      "office": "https://hci-studies.org/hci-lecture-and-exercises/lecture/05%20-%20Models.pptx",
+      "pdf": "https://hci-studies.org/hci-lecture-and-exercises/lecture/05%20-%20Models.pdf",
+      "pages": null
+    },
+    {
+      "name": "hci-learn-28.pptx",
+      "catalog": "hci-learn",
+      "office": "https://hci-studies.org/hci-lecture-and-exercises/exercises/01%20-%20Research%20%26%20Evaluations%20in%20HCI.pptx",
+      "pdf": "https://hci-studies.org/hci-lecture-and-exercises/exercises/01%20-%20Research%20%26%20Evaluations%20in%20HCI.pdf",
+      "pages": null
+    },
+    {
+      "name": "hci-learn-30.pptx",
+      "catalog": "hci-learn",
+      "office": "https://hci-studies.org/hci-lecture-and-exercises/exercises/02%20-%20Empirical%20Research.pptx",
+      "pdf": "https://hci-studies.org/hci-lecture-and-exercises/exercises/02%20-%20Empirical%20Research.pdf",
+      "pages": null
+    },
+    {
+      "name": "hci-learn-32.pptx",
+      "catalog": "hci-learn",
+      "office": "https://hci-studies.org/hci-lecture-and-exercises/exercises/03%20-%20How%20to%20Read%20a%20Paper.pptx",
+      "pdf": "https://hci-studies.org/hci-lecture-and-exercises/exercises/03%20-%20How%20to%20Read%20a%20Paper.pdf",
+      "pages": null
+    },
+    {
+      "name": "hci-learn-34.pptx",
+      "catalog": "hci-learn",
+      "office": "https://hci-studies.org/hci-lecture-and-exercises/exercises/04%20-%20How%20to%20Review%20Literature.pptx",
+      "pdf": "https://hci-studies.org/hci-lecture-and-exercises/exercises/04%20-%20How%20to%20Review%20Literature.pdf",
+      "pages": null
+    },
+    {
+      "name": "hci-learn-36.pptx",
+      "catalog": "hci-learn",
+      "office": "https://hci-studies.org/hci-lecture-and-exercises/exercises/05%20-%20How%20to%20Conduct%20a%20User%20Study.pptx",
+      "pdf": "https://hci-studies.org/hci-lecture-and-exercises/exercises/05%20-%20How%20to%20Conduct%20a%20User%20Study.pdf",
+      "pages": null
+    },
+    {
+      "name": "hci-learn-38.pptx",
+      "catalog": "hci-learn",
+      "office": "https://hci-studies.org/hci-lecture-and-exercises/exercises/06%20-%20How%20to%20Evaluate%20Results.pptx",
+      "pdf": "https://hci-studies.org/hci-lecture-and-exercises/exercises/06%20-%20How%20to%20Evaluate%20Results.pdf",
+      "pages": null
+    },
+    {
+      "name": "hci-learn-40.pptx",
+      "catalog": "hci-learn",
+      "office": "https://hci-studies.org/hci-lecture-and-exercises/exercises/07%20-%20How%20to%20Write%20a%20Paper.pptx",
+      "pdf": "https://hci-studies.org/hci-lecture-and-exercises/exercises/07%20-%20How%20to%20Write%20a%20Paper.pdf",
+      "pages": null
+    },
+    {
+      "name": "hci-learn-42.pptx",
+      "catalog": "hci-learn",
+      "office": "https://hci-studies.org/hci-lecture-and-exercises/exercises/10%20-%20How%20to%20Give%20a%20Good%20Scientific%20Presentations.pptx",
+      "pdf": "https://hci-studies.org/hci-lecture-and-exercises/exercises/10%20-%20How%20to%20Give%20a%20Good%20Scientific%20Presentations.pdf",
+      "pages": null
+    },
+    {
+      "name": "iui-00.pptx",
+      "catalog": "iui",
+      "office": "https://iui-lecture.org/files/IUI-2021-10-21/2021-10-21_slides_introduction.pptx",
+      "pdf": "https://iui-lecture.org/files/IUI-2021-10-21/2021-10-21_slides_introduction.pdf",
+      "pages": null
+    },
+    {
+      "name": "iui-02.pptx",
+      "catalog": "iui",
+      "office": "https://iui-lecture.org/files//IUI-2020-11-12-slides-ipynb/2020-11-12_slides_Artificial-Intelligence-An-Overview-for-HCI-pub.pptx",
+      "pdf": "https://iui-lecture.org/files//IUI-2020-11-12-slides-ipynb/2020-11-12_slides_Artificial-Intelligence-An-Overview-for-HCI-pub.pdf",
+      "pages": null
+    },
+    {
+      "name": "iui-07.pptx",
+      "catalog": "iui",
+      "office": "https://iui-lecture.org/files/IUI-2020-12-10-pub/slides_keyboard_adaptation.pptx",
+      "pdf": "https://iui-lecture.org/files/IUI-2020-12-10-pub/slides_keyboard_adaptation.pdf",
+      "pages": null
+    },
+    {
+      "name": "iui-09.pptx",
+      "catalog": "iui",
+      "office": "https://iui-lecture.org/files/IUI-2020-12-10-pub/slides_keyboard_optimization.pptx",
+      "pdf": "https://iui-lecture.org/files/IUI-2020-12-10-pub/slides_keyboard_optimization.pdf",
+      "pages": null
+    },
+    {
+      "name": "iui-11.pptx",
+      "catalog": "iui",
+      "office": "https://iui-lecture.org/files/IUI-2020-12-03-slides-ipynb/2020-12-03_NLP1.pptx",
+      "pdf": "https://iui-lecture.org/files/IUI-2020-12-03-slides-ipynb/2020-12-03_NLP1.pdf",
+      "pages": null
+    },
+    {
+      "name": "iui-13.pptx",
+      "catalog": "iui",
+      "office": "https://iui-lecture.org/files/IUI-2021-01-07-slides/2021-01-07_NLP2.pptx",
+      "pdf": "https://iui-lecture.org/files/IUI-2021-01-07-slides/2021-01-07_NLP2.pdf",
+      "pages": null
+    },
+    {
+      "name": "iui-15.pptx",
+      "catalog": "iui",
+      "office": "https://iui-lecture.org/files/IUI-2021-01-14-pub/2021-01-14_slides_Context-of-User-in-Smart-Environments-part1.pptx",
+      "pdf": "https://iui-lecture.org/files/IUI-2021-01-14-pub/2021-01-14_slides_Context-of-User-in-Smart-Environments-part1.pdf",
+      "pages": null
+    },
+    {
+      "name": "iui-17.pptx",
+      "catalog": "iui",
+      "office": "https://iui-lecture.org/files/IUI-2021-01-14-pub/2021-01-14_slides_Context-of-User-in-Smart-Environments-part2.pptx",
+      "pdf": "https://iui-lecture.org/files/IUI-2021-01-14-pub/2021-01-14_slides_Context-of-User-in-Smart-Environments-part2.pdf",
+      "pages": null
+    },
+    {
+      "name": "iui-20.pptx",
+      "catalog": "iui",
+      "office": "https://iui-lecture.org/files/IUI-2020-11-19-slides-ipynb/2020-11-19_RecomenderSys-03.pptx",
+      "pdf": "https://iui-lecture.org/files/IUI-2020-11-19-slides-ipynb/2020-11-19_RecomenderSys-03.pdf",
+      "pages": null
+    },
+    {
+      "name": "iui-22.pptx",
+      "catalog": "iui",
+      "office": "https://iui-lecture.org/files/IUI-2021-01-21-slides/IUI_Explainable_AI.pptx",
+      "pdf": "https://iui-lecture.org/files/IUI-2021-01-21-slides/IUI_Explainable_AI.pdf",
+      "pages": null
+    },
+    {
+      "name": "iui-24.pptx",
+      "catalog": "iui",
+      "office": "https://iui-lecture.org/files/IUI-2024-01-11/Human-Robot-Interaction.pptx",
+      "pdf": "https://iui-lecture.org/files/IUI-2024-01-11/Human-Robot-Interaction.pdf",
+      "pages": null
+    },
+    {
+      "name": "umbc-00.ppt",
+      "catalog": "umbc",
+      "office": "https://courses.cs.umbc.edu/undergraduate/341/Lectures/Introduction/Intro.ppt",
+      "pdf": "https://courses.cs.umbc.edu/undergraduate/341/Lectures/Introduction/Intro.pdf",
+      "pages": null
+    },
+    {
+      "name": "umbc-02.ppt",
+      "catalog": "umbc",
+      "office": "https://courses.cs.umbc.edu/undergraduate/341/Lectures/Ant/intro-to-ant.ppt",
+      "pdf": "https://courses.cs.umbc.edu/undergraduate/341/Lectures/Ant/intro-to-ant.pdf",
+      "pages": null
+    },
+    {
+      "name": "umbc-04.ppt",
+      "catalog": "umbc",
+      "office": "https://courses.cs.umbc.edu/undergraduate/341/Lectures/Eclipse/intro-to-eclipse.ppt",
+      "pdf": "https://courses.cs.umbc.edu/undergraduate/341/Lectures/Eclipse/intro-to-eclipse.pdf",
+      "pages": null
+    },
+    {
+      "name": "umbc-06.ppt",
+      "catalog": "umbc",
+      "office": "https://courses.cs.umbc.edu/undergraduate/341/Lectures/CVS/intro-to-cvs.ppt",
+      "pdf": "https://courses.cs.umbc.edu/undergraduate/341/Lectures/CVS/intro-to-cvs.pdf",
+      "pages": null
+    },
+    {
+      "name": "umbc-10.ppt",
+      "catalog": "umbc",
+      "office": "https://courses.cs.umbc.edu/undergraduate/341/Lectures/Java/Java1.ppt",
+      "pdf": "https://courses.cs.umbc.edu/undergraduate/341/Lectures/Java/Java1.pdf",
+      "pages": null
+    },
+    {
+      "name": "umbc-12.ppt",
+      "catalog": "umbc",
+      "office": "https://courses.cs.umbc.edu/undergraduate/341/Lectures/Java/Java2.ppt",
+      "pdf": "https://courses.cs.umbc.edu/undergraduate/341/Lectures/Java/Java2.pdf",
+      "pages": null
+    },
+    {
+      "name": "umbc-14.ppt",
+      "catalog": "umbc",
+      "office": "https://courses.cs.umbc.edu/undergraduate/341/Lectures/Java/Java3.ppt",
+      "pdf": "https://courses.cs.umbc.edu/undergraduate/341/Lectures/Java/Java3.pdf",
+      "pages": null
+    },
+    {
+      "name": "umbc-17.ppt",
+      "catalog": "umbc",
+      "office": "https://courses.cs.umbc.edu/undergraduate/341/Lectures/Lists/Lists1.ppt",
+      "pdf": "https://courses.cs.umbc.edu/undergraduate/341/Lectures/Lists/Lists1.pdf",
+      "pages": null
+    },
+    {
+      "name": "umbc-19.ppt",
+      "catalog": "umbc",
+      "office": "https://courses.cs.umbc.edu/undergraduate/341/Lectures/Lists/LSQ.ppt",
+      "pdf": "https://courses.cs.umbc.edu/undergraduate/341/Lectures/Lists/LSQ.pdf",
+      "pages": null
+    },
+    {
+      "name": "umbc-21.ppt",
+      "catalog": "umbc",
+      "office": "https://courses.cs.umbc.edu/undergraduate/341/Lectures/Java/GUI.ppt",
+      "pdf": "https://courses.cs.umbc.edu/undergraduate/341/Lectures/Java/GUI.pdf",
+      "pages": null
+    },
+    {
+      "name": "umbc-23.ppt",
+      "catalog": "umbc",
+      "office": "https://courses.cs.umbc.edu/undergraduate/341/Lectures/Java/Events.ppt",
+      "pdf": "https://courses.cs.umbc.edu/undergraduate/341/Lectures/Java/Events.pdf",
+      "pages": null
+    },
+    {
+      "name": "umbc-25.ppt",
+      "catalog": "umbc",
+      "office": "https://courses.cs.umbc.edu/undergraduate/341/Lectures/Trees/TreeIntro.ppt",
+      "pdf": "https://courses.cs.umbc.edu/undergraduate/341/Lectures/Trees/TreeIntro.pdf",
+      "pages": null
+    },
+    {
+      "name": "umbc-27.ppt",
+      "catalog": "umbc",
+      "office": "https://courses.cs.umbc.edu/undergraduate/341/Lectures/Trees/BST.ppt",
+      "pdf": "https://courses.cs.umbc.edu/undergraduate/341/Lectures/Trees/BST.pdf",
+      "pages": null
+    },
+    {
+      "name": "umbc-29.ppt",
+      "catalog": "umbc",
+      "office": "https://courses.cs.umbc.edu/undergraduate/341/Lectures/KDTree/KDTrees.ppt",
+      "pdf": "https://courses.cs.umbc.edu/undergraduate/341/Lectures/KDTree/KDTrees.pdf",
+      "pages": null
+    },
+    {
+      "name": "umbc-32.ppt",
+      "catalog": "umbc",
+      "office": "https://courses.cs.umbc.edu/undergraduate/341/Lectures/Splay/SplayTrees.ppt",
+      "pdf": "https://courses.cs.umbc.edu/undergraduate/341/Lectures/Splay/SplayTrees.pdf",
+      "pages": null
+    },
+    {
+      "name": "umbc-34.ppt",
+      "catalog": "umbc",
+      "office": "https://courses.cs.umbc.edu/undergraduate/341/Lectures/Splay/SplayDiagrams.ppt",
+      "pdf": "https://courses.cs.umbc.edu/undergraduate/341/Lectures/Splay/SplayDiagrams.pdf",
+      "pages": null
+    },
+    {
+      "name": "umbc-36.ppt",
+      "catalog": "umbc",
+      "office": "https://courses.cs.umbc.edu/undergraduate/341/Lectures/AmortizedAnalysis.ppt",
+      "pdf": "https://courses.cs.umbc.edu/undergraduate/341/Lectures/AmortizedAnalysis.pdf",
+      "pages": null
+    },
+    {
+      "name": "umbc-39.ppt",
+      "catalog": "umbc",
+      "office": "https://courses.cs.umbc.edu/undergraduate/341/Lectures/RedBlack/Red-Black-Trees-1.ppt",
+      "pdf": "https://courses.cs.umbc.edu/undergraduate/341/Lectures/RedBlack/Red-Black-Trees-1.pdf",
+      "pages": null
+    },
+    {
+      "name": "umbc-41.ppt",
+      "catalog": "umbc",
+      "office": "https://courses.cs.umbc.edu/undergraduate/341/Lectures/RedBlack/Red-Black-Trees-2.ppt",
+      "pdf": "https://courses.cs.umbc.edu/undergraduate/341/Lectures/RedBlack/Red-Black-Trees-2.pdf",
+      "pages": null
+    },
+    {
+      "name": "umbc-44.ppt",
+      "catalog": "umbc",
+      "office": "https://courses.cs.umbc.edu/undergraduate/341/Lectures/RedBlack/RBTDiagrams.ppt",
+      "pdf": "https://courses.cs.umbc.edu/undergraduate/341/Lectures/RedBlack/RBTDiagrams.pdf",
+      "pages": null
+    },
+    {
+      "name": "umbc-49.ppt",
+      "catalog": "umbc",
+      "office": "https://courses.cs.umbc.edu/undergraduate/341/Lectures/PQueue/PQueue.ppt",
+      "pdf": "https://courses.cs.umbc.edu/undergraduate/341/Lectures/PQueue/PQueue.pdf",
+      "pages": null
+    },
+    {
+      "name": "umbc-51.ppt",
+      "catalog": "umbc",
+      "office": "https://courses.cs.umbc.edu/undergraduate/341/Lectures/SkipLists/SkipList.ppt",
+      "pdf": "https://courses.cs.umbc.edu/undergraduate/341/Lectures/SkipLists/SkipList.pdf",
+      "pages": null
+    },
+    {
+      "name": "umbc-54.ppt",
+      "catalog": "umbc",
+      "office": "https://courses.cs.umbc.edu/undergraduate/341/Lectures/DisjSets/DisjointSets.ppt",
+      "pdf": "https://courses.cs.umbc.edu/undergraduate/341/Lectures/DisjSets/DisjointSets.pdf",
+      "pages": null
+    },
+    {
+      "name": "umbc-56.ppt",
+      "catalog": "umbc",
+      "office": "https://courses.cs.umbc.edu/undergraduate/341/Lectures/Graphs/Graphs.ppt",
+      "pdf": "https://courses.cs.umbc.edu/undergraduate/341/Lectures/Graphs/Graphs.pdf",
+      "pages": null
+    },
+    {
+      "name": "hci-design-01.pptx",
+      "catalog": "hci-design",
+      "office": "https://hci-lecture.de/HCI/topics/design/Design_1_Intro/Design_1_Intro.pptx",
+      "pdf": "https://hci-lecture.de/HCI/topics/design/Design_1_Intro/Design_1_Intro.pdf",
+      "pages": null
+    },
+    {
+      "name": "hci-design-03.pptx",
+      "catalog": "hci-design",
+      "office": "https://hci-lecture.de/HCI/topics/design/Design_2_Methods/Design_2_Methods.pptx",
+      "pdf": "https://hci-lecture.de/HCI/topics/design/Design_2_Methods/Design_2_Methods.pdf",
+      "pages": null
+    },
+    {
+      "name": "hci-design-05.pptx",
+      "catalog": "hci-design",
+      "office": "https://hci-lecture.de/HCI/topics/design/Design_3_Methods2_Smart/Design_3_Methods_2.pptx",
+      "pdf": "https://hci-lecture.de/HCI/topics/design/Design_3_Methods2_Smart/Design_3_Methods_2.pdf",
+      "pages": null
+    },
+    {
+      "name": "hci-design-07.pptx",
+      "catalog": "hci-design",
+      "office": "https://hci-lecture.de/HCI/topics/design/Design_4_Color_Smart/Design_4_Color.pptx",
+      "pdf": "https://hci-lecture.de/HCI/topics/design/Design_4_Color_Smart/Design_4_Color.pdf",
+      "pages": null
+    },
+    {
+      "name": "hci-design-09.pptx",
+      "catalog": "hci-design",
+      "office": "https://hci-lecture.de/HCI/topics/design/Design_5_Composition_Smart/Design_5_Composition.pptx",
+      "pdf": "https://hci-lecture.de/HCI/topics/design/Design_5_Composition_Smart/Design_5_Composition.pdf",
+      "pages": null
+    },
+    {
+      "name": "hci-design-11.pptx",
+      "catalog": "hci-design",
+      "office": "https://hci-lecture.de/HCI/topics/design/Design_6_Form_Smart/Design_6_Form.pptx",
+      "pdf": "https://hci-lecture.de/HCI/topics/design/Design_6_Form_Smart/Design_6_Form.pdf",
+      "pages": null
+    },
+    {
+      "name": "hci-design-13.pptx",
+      "catalog": "hci-design",
+      "office": "https://hci-lecture.de/HCI/topics/design/Design_7_Interaction_Smart/Design_7_Interaction.pptx",
+      "pdf": "https://hci-lecture.de/HCI/topics/design/Design_7_Interaction_Smart/Design_7_Interaction.pdf",
+      "pages": null
+    },
+    {
+      "name": "hci-design-15.docx",
+      "catalog": "hci-design",
+      "office": "https://hci-lecture.de/HCI/topics/design/Design_7_Interaction_Smart/07_assignment_design_de.docx",
+      "pdf": "https://hci-lecture.de/HCI/topics/design/Design_7_Interaction_Smart/07_assignment_design_de.pdf",
+      "pages": null,
+      "lang": "de"
+    },
+    {
+      "name": "hci-eval-01.pptx",
+      "catalog": "hci-eval",
+      "office": "https://hci-lecture.de/HCI/topics/evaluation/01-Evaluation-Introduction.pptx",
+      "pdf": "https://hci-lecture.de/HCI/topics/evaluation/01-Evaluation-Introduction.pdf",
+      "pages": null
+    },
+    {
+      "name": "hci-eval-03.pptx",
+      "catalog": "hci-eval",
+      "office": "https://hci-lecture.org/HCI/topics/evaluation/02-CognitiveWalkthrough.pptx",
+      "pdf": "https://hci-lecture.org/HCI/topics/evaluation/02-CognitiveWalkthrough.pdf",
+      "pages": null
+    },
+    {
+      "name": "hci-eval-05.pptx",
+      "catalog": "hci-eval",
+      "office": "https://hci-lecture.org/HCI/topics/evaluation/03-HeuristicEvaluation.pptx",
+      "pdf": "https://hci-lecture.org/HCI/topics/evaluation/03-HeuristicEvaluation.pdf",
+      "pages": null
+    },
+    {
+      "name": "hci-eval-07.pptx",
+      "catalog": "hci-eval",
+      "office": "https://hci-lecture.org/HCI/topics/evaluation/04-UsabilityTesting.pptx",
+      "pdf": "https://hci-lecture.org/HCI/topics/evaluation/04-UsabilityTesting.pdf",
+      "pages": null
+    },
+    {
+      "name": "hci-eval-09.pptx",
+      "catalog": "hci-eval",
+      "office": "https://hci-lecture.org/HCI/topics/evaluation/05-GroundedTheory.pptx",
+      "pdf": "https://hci-lecture.org/HCI/topics/evaluation/05-GroundedTheory.pdf",
+      "pages": null
+    },
+    {
+      "name": "hci-eval-11.pptx",
+      "catalog": "hci-eval",
+      "office": "https://hci-lecture.org/HCI/topics/evaluation/06-EmpiricalResearch.pptx",
+      "pdf": "https://hci-lecture.org/HCI/topics/evaluation/06-EmpiricalResearch.pdf",
+      "pages": null
+    },
+    {
+      "name": "hci-eval-13.pptx",
+      "catalog": "hci-eval",
+      "office": "https://hci-lecture.org/HCI/topics/evaluation/07-HypothesisTesting.pptx",
+      "pdf": "https://hci-lecture.org/HCI/topics/evaluation/07-HypothesisTesting.pdf",
+      "pages": null
+    },
+    {
+      "name": "hci-input-01.pptx",
+      "catalog": "hci-input",
+      "office": "https://hci-lecture.de/HCI/topics/iotech/01ultimateUI/01-UltimateUI20200504.pptx",
+      "pdf": "https://hci-lecture.de/HCI/topics/iotech/01ultimateUI/01-UltimateUI20200504.pdf",
+      "pages": null
+    },
+    {
+      "name": "hci-input-03.pptx",
+      "catalog": "hci-input",
+      "office": "https://hci-lecture.de/HCI/topics/iotech/02designSpace/02-Taxonomy20200513.pptx",
+      "pdf": "https://hci-lecture.de/HCI/topics/iotech/02designSpace/02-Taxonomy20200513.pdf",
+      "pages": null
+    },
+    {
+      "name": "hci-input-05.pptx",
+      "catalog": "hci-input",
+      "office": "https://hci-lecture.de/HCI/topics/iotech/03pointing/03-PointingDevices20200513.pptx",
+      "pdf": "https://hci-lecture.de/HCI/topics/iotech/03pointing/03-PointingDevices20200513.pdf",
+      "pages": null
+    },
+    {
+      "name": "hci-input-07.pptx",
+      "catalog": "hci-input",
+      "office": "https://hci-lecture.de/HCI/topics/iotech/04isualOutput/04-Visual20200520.pptx",
+      "pdf": "https://hci-lecture.de/HCI/topics/iotech/04isualOutput/04-Visual20200520.pdf",
+      "pages": null
+    },
+    {
+      "name": "hci-input-11.pptx",
+      "catalog": "hci-input",
+      "office": "https://hci-lecture.de/HCI/topics/iotech/06PhysicalOutput/06-PhysicalOutput-2020-06-02.pptx",
+      "pdf": "https://hci-lecture.de/HCI/topics/iotech/06PhysicalOutput/06-PhysicalOutput-2020-06-02.pdf",
+      "pages": null
+    },
+    {
+      "name": "hci-input-13.pptx",
+      "catalog": "hci-input",
+      "office": "https://hci-lecture.de/HCI/topics/iotech/07OlfactoryTasteOutput/07-OlfactoryTasteOutput-2020-06-06.pptx",
+      "pdf": "https://hci-lecture.de/HCI/topics/iotech/07OlfactoryTasteOutput/07-OlfactoryTasteOutput-2020-06-06.pdf",
+      "pages": null
+    },
+    {
+      "name": "hci-input-15.pptx",
+      "catalog": "hci-input",
+      "office": "https://hci-lecture.de/HCI/topics/iotech/08GazeInteraction/08-GazeInteraction-2020-06-02.pptx",
+      "pdf": "https://hci-lecture.de/HCI/topics/iotech/08GazeInteraction/08-GazeInteraction-2020-06-02.pdf",
+      "pages": null
+    },
+    {
+      "name": "hci-human-01.pptx",
+      "catalog": "hci-human",
+      "office": "https://hci-lecture.de/HCI/topics/human/Human_1_Intro_Smart/Human_1_Intro.pptx",
+      "pdf": "https://hci-lecture.de/HCI/topics/human/Human_1_Intro_Smart/Human_1_Intro.pdf",
+      "pages": null
+    },
+    {
+      "name": "hci-human-03.pptx",
+      "catalog": "hci-human",
+      "office": "https://hci-lecture.de/HCI/topics/human/Human_2_VisualPerception-Smart/Human_2_VisualPerception.pptx",
+      "pdf": "https://hci-lecture.de/HCI/topics/human/Human_2_VisualPerception-Smart/Human_2_VisualPerception.pdf",
+      "pages": null
+    },
+    {
+      "name": "hci-human-05.pptx",
+      "catalog": "hci-human",
+      "office": "https://hci-lecture.de/HCI/topics/human/Human_3_Cognition/Human_3_Cognition/Human_3_Cognition.pptx",
+      "pdf": "https://hci-lecture.de/HCI/topics/human/Human_3_Cognition/Human_3_Cognition/Human_3_Cognition.pdf",
+      "pages": null
+    },
+    {
+      "name": "hci-human-07.pptx",
+      "catalog": "hci-human",
+      "office": "https://hci-lecture.de/HCI/topics/human/Human_4_Gestalt_Laws/Human_4_Gestalt_Law/Human_4_Gestalt_Law.pptx",
+      "pdf": "https://hci-lecture.de/HCI/topics/human/Human_4_Gestalt_Laws/Human_4_Gestalt_Law/Human_4_Gestalt_Law.pdf",
+      "pages": null
+    },
+    {
+      "name": "hci-human-11.pptx",
+      "catalog": "hci-human",
+      "office": "https://hci-lecture.de/HCI/topics/human/Human_6_Haptics_Smart/Human_6_Haptics.pptx",
+      "pdf": "https://hci-lecture.de/HCI/topics/human/Human_6_Haptics_Smart/Human_6_Haptics.pdf",
+      "pages": null
+    },
+    {
+      "name": "hci-human-13.pptx",
+      "catalog": "hci-human",
+      "office": "https://hci-lecture.de/HCI/topics/human/Human_7_Attention_and_Memory_Smart/Human_7_Attention+Memory.pptx",
+      "pdf": "https://hci-lecture.de/HCI/topics/human/Human_7_Attention_and_Memory_Smart/Human_7_Attention+Memory.pdf",
+      "pages": null
+    },
+    {
+      "name": "hci-human-15.pptx",
+      "catalog": "hci-human",
+      "office": "https://hci-lecture.de/HCI/topics/human/Human_8_CognitiveModels_Smart/Human_8_CognitiveModels.pptx",
+      "pdf": "https://hci-lecture.de/HCI/topics/human/Human_8_CognitiveModels_Smart/Human_8_CognitiveModels.pdf",
+      "pages": null
+    },
+    {
+      "name": "hci-human-17.pptx",
+      "catalog": "hci-human",
+      "office": "https://hci-lecture.de/HCI/topics/human/Human_9_Emotions_Smart/Human_9_Emotions.pptx",
+      "pdf": "https://hci-lecture.de/HCI/topics/human/Human_9_Emotions_Smart/Human_9_Emotions.pdf",
+      "pages": null
+    },
+    {
+      "name": "hci-human-19.pptx",
+      "catalog": "hci-human",
+      "office": "https://hci-lecture.de/HCI/topics/human/Human_10_MotorSystem_Smart/Human_10_MotorSystem.pptx",
+      "pdf": "https://hci-lecture.de/HCI/topics/human/Human_10_MotorSystem_Smart/Human_10_MotorSystem.pdf",
+      "pages": null
+    },
+    {
+      "name": "saga-cs-00.ppt",
+      "catalog": "saga-cs",
+      "office": "https://www.cs.is.saga-u.ac.jp/lecture/automaton/04F/Lect00.ppt",
+      "pdf": "https://www.cs.is.saga-u.ac.jp/lecture/automaton/04F/Lect00.pdf",
+      "pages": null
+    },
+    {
+      "name": "saga-cs-04.ppt",
+      "catalog": "saga-cs",
+      "office": "https://www.cs.is.saga-u.ac.jp/lecture/automaton/04F/Lect01.ppt",
+      "pdf": "https://www.cs.is.saga-u.ac.jp/lecture/automaton/04F/Lect01.pdf",
+      "pages": null
+    },
+    {
+      "name": "saga-cs-07.ppt",
+      "catalog": "saga-cs",
+      "office": "https://www.cs.is.saga-u.ac.jp/lecture/automaton/04F/Lect02.ppt",
+      "pdf": "https://www.cs.is.saga-u.ac.jp/lecture/automaton/04F/Lect02.pdf",
+      "pages": null
+    },
+    {
+      "name": "saga-cs-11.ppt",
+      "catalog": "saga-cs",
+      "office": "https://www.cs.is.saga-u.ac.jp/lecture/automaton/04F/Lect03.ppt",
+      "pdf": "https://www.cs.is.saga-u.ac.jp/lecture/automaton/04F/Lect03.pdf",
+      "pages": null
+    },
+    {
+      "name": "saga-cs-14.ppt",
+      "catalog": "saga-cs",
+      "office": "https://www.cs.is.saga-u.ac.jp/lecture/automaton/04F/Lect04.ppt",
+      "pdf": "https://www.cs.is.saga-u.ac.jp/lecture/automaton/04F/Lect04.pdf",
+      "pages": null
+    },
+    {
+      "name": "saga-cs-17.ppt",
+      "catalog": "saga-cs",
+      "office": "https://www.cs.is.saga-u.ac.jp/lecture/automaton/04F/Lect05.ppt",
+      "pdf": "https://www.cs.is.saga-u.ac.jp/lecture/automaton/04F/Lect05.pdf",
+      "pages": null
+    },
+    {
+      "name": "saga-cs-20.ppt",
+      "catalog": "saga-cs",
+      "office": "https://www.cs.is.saga-u.ac.jp/lecture/automaton/04F/Lect06.ppt",
+      "pdf": "https://www.cs.is.saga-u.ac.jp/lecture/automaton/04F/Lect06.pdf",
+      "pages": null
+    },
+    {
+      "name": "saga-cs-23.ppt",
+      "catalog": "saga-cs",
+      "office": "https://www.cs.is.saga-u.ac.jp/lecture/automaton/04F/Lect07.ppt",
+      "pdf": "https://www.cs.is.saga-u.ac.jp/lecture/automaton/04F/Lect07.pdf",
+      "pages": null
+    },
+    {
+      "name": "kyushu-30.ppt",
+      "catalog": "kyushu",
+      "office": "https://robotics.ait.kyushu-u.ac.jp/kurazume/private/jk/lec1.ppt",
+      "pdf": "https://robotics.ait.kyushu-u.ac.jp/kurazume/private/jk/lec1.pdf",
+      "pages": null
+    },
+    {
+      "name": "kyushu-32.ppt",
+      "catalog": "kyushu",
+      "office": "https://robotics.ait.kyushu-u.ac.jp/kurazume/private/jk/mistake.ppt",
+      "pdf": "https://robotics.ait.kyushu-u.ac.jp/kurazume/private/jk/mistake.pdf",
+      "pages": null
+    },
+    {
+      "name": "kyushu-34.ppt",
+      "catalog": "kyushu",
+      "office": "https://robotics.ait.kyushu-u.ac.jp/kurazume/private/jk/lec2.ppt",
+      "pdf": "https://robotics.ait.kyushu-u.ac.jp/kurazume/private/jk/lec2.pdf",
+      "pages": null
+    },
+    {
+      "name": "kyushu-36.ppt",
+      "catalog": "kyushu",
+      "office": "https://robotics.ait.kyushu-u.ac.jp/kurazume/private/jk/Cbasic.ppt",
+      "pdf": "https://robotics.ait.kyushu-u.ac.jp/kurazume/private/jk/Cbasic.pdf",
+      "pages": null
+    },
+    {
+      "name": "kyushu-38.ppt",
+      "catalog": "kyushu",
+      "office": "https://robotics.ait.kyushu-u.ac.jp/kurazume/private/jk/lec3.ppt",
+      "pdf": "https://robotics.ait.kyushu-u.ac.jp/kurazume/private/jk/lec3.pdf",
+      "pages": null
+    },
+    {
+      "name": "kyushu-40.ppt",
+      "catalog": "kyushu",
+      "office": "https://robotics.ait.kyushu-u.ac.jp/kurazume/private/jk/if.ppt",
+      "pdf": "https://robotics.ait.kyushu-u.ac.jp/kurazume/private/jk/if.pdf",
+      "pages": null
+    },
+    {
+      "name": "kyushu-44.ppt",
+      "catalog": "kyushu",
+      "office": "https://robotics.ait.kyushu-u.ac.jp/kurazume/private/jk/while.ppt",
+      "pdf": "https://robotics.ait.kyushu-u.ac.jp/kurazume/private/jk/while.pdf",
+      "pages": null
+    },
+    {
+      "name": "kyushu-46.ppt",
+      "catalog": "kyushu",
+      "office": "https://robotics.ait.kyushu-u.ac.jp/kurazume/private/jk/int.ppt",
+      "pdf": "https://robotics.ait.kyushu-u.ac.jp/kurazume/private/jk/int.pdf",
+      "pages": null
+    },
+    {
+      "name": "kyushu-52.ppt",
+      "catalog": "kyushu",
+      "office": "https://robotics.ait.kyushu-u.ac.jp/kurazume/private/jk/array.ppt",
+      "pdf": "https://robotics.ait.kyushu-u.ac.jp/kurazume/private/jk/array.pdf",
+      "pages": null
+    },
+    {
+      "name": "kyushu-56.ppt",
+      "catalog": "kyushu",
+      "office": "https://robotics.ait.kyushu-u.ac.jp/kurazume/private/jk/function.ppt",
+      "pdf": "https://robotics.ait.kyushu-u.ac.jp/kurazume/private/jk/function.pdf",
+      "pages": null
+    },
+    {
+      "name": "kyushu-62.ppt",
+      "catalog": "kyushu",
+      "office": "https://robotics.ait.kyushu-u.ac.jp/kurazume/private/jk/local.ppt",
+      "pdf": "https://robotics.ait.kyushu-u.ac.jp/kurazume/private/jk/local.pdf",
+      "pages": null
+    },
+    {
+      "name": "kyushu-70.ppt",
+      "catalog": "kyushu",
+      "office": "https://robotics.ait.kyushu-u.ac.jp/kurazume/private/jk/struct.ppt",
+      "pdf": "https://robotics.ait.kyushu-u.ac.jp/kurazume/private/jk/struct.pdf",
+      "pages": null
+    },
+    {
+      "name": "nthu-00.ppt",
+      "catalog": "nthu",
+      "office": "https://www.cs.nthu.edu.tw/~cherung/teaching/2009cs1356/00.ppt",
+      "pdf": "https://www.cs.nthu.edu.tw/~cherung/teaching/2009cs1356/00_4.pdf",
+      "pages": null
+    },
+    {
+      "name": "nthu-01.ppt",
+      "catalog": "nthu",
+      "office": "https://www.cs.nthu.edu.tw/~cherung/teaching/2009cs1356/01.ppt",
+      "pdf": "https://www.cs.nthu.edu.tw/~cherung/teaching/2009cs1356/01_4.pdf",
+      "pages": null
+    },
+    {
+      "name": "nthu-02.ppt",
+      "catalog": "nthu",
+      "office": "https://www.cs.nthu.edu.tw/~cherung/teaching/2009cs1356/02.ppt",
+      "pdf": "https://www.cs.nthu.edu.tw/~cherung/teaching/2009cs1356/02_4.pdf",
+      "pages": null
+    },
+    {
+      "name": "nthu-03.ppt",
+      "catalog": "nthu",
+      "office": "https://www.cs.nthu.edu.tw/~cherung/teaching/2009cs1356/03.ppt",
+      "pdf": "https://www.cs.nthu.edu.tw/~cherung/teaching/2009cs1356/03_4.pdf",
+      "pages": null
+    },
+    {
+      "name": "uva-150-00.ppt",
+      "catalog": "uva-150",
+      "office": "https://www.cs.virginia.edu/~evans/cs150-fall2005/lectures/lecture1.ppt",
+      "pdf": "https://www.cs.virginia.edu/~evans/cs150-fall2005/lectures/lecture1.pdf",
+      "pages": null
+    },
+    {
+      "name": "uva-150-02.ppt",
+      "catalog": "uva-150",
+      "office": "https://www.cs.virginia.edu/~evans/cs150-fall2005/lectures/lecture2.ppt",
+      "pdf": "https://www.cs.virginia.edu/~evans/cs150-fall2005/lectures/lecture2.pdf",
+      "pages": null
+    },
+    {
+      "name": "uva-150-04.ppt",
+      "catalog": "uva-150",
+      "office": "https://www.cs.virginia.edu/~evans/cs150-fall2005/lectures/lecture3.ppt",
+      "pdf": "https://www.cs.virginia.edu/~evans/cs150-fall2005/lectures/lecture3.pdf",
+      "pages": null
+    },
+    {
+      "name": "uva-150-06.ppt",
+      "catalog": "uva-150",
+      "office": "https://www.cs.virginia.edu/~evans/cs150-fall2005/lectures/lecture4.ppt",
+      "pdf": "https://www.cs.virginia.edu/~evans/cs150-fall2005/lectures/lecture4.pdf",
+      "pages": null
+    },
+    {
+      "name": "uva-150-08.ppt",
+      "catalog": "uva-150",
+      "office": "https://www.cs.virginia.edu/~evans/cs150-fall2005/lectures/lecture5.ppt",
+      "pdf": "https://www.cs.virginia.edu/~evans/cs150-fall2005/lectures/lecture5.pdf",
+      "pages": null
+    },
+    {
+      "name": "uva-150-10.ppt",
+      "catalog": "uva-150",
+      "office": "https://www.cs.virginia.edu/~evans/cs150-fall2005/lectures/lecture8.ppt",
+      "pdf": "https://www.cs.virginia.edu/~evans/cs150-fall2005/lectures/lecture8.pdf",
+      "pages": null
+    },
+    {
+      "name": "uva-150-12.ppt",
+      "catalog": "uva-150",
+      "office": "https://www.cs.virginia.edu/~evans/cs150-fall2005/lectures/lecture9.ppt",
+      "pdf": "https://www.cs.virginia.edu/~evans/cs150-fall2005/lectures/lecture9.pdf",
+      "pages": null
+    },
+    {
+      "name": "uva-150-14.ppt",
+      "catalog": "uva-150",
+      "office": "https://www.cs.virginia.edu/~evans/cs150-fall2005/lectures/lecture10.ppt",
+      "pdf": "https://www.cs.virginia.edu/~evans/cs150-fall2005/lectures/lecture10.pdf",
+      "pages": null
+    },
+    {
+      "name": "uva-205-00.ppt",
+      "catalog": "uva-205",
+      "office": "https://www.cs.virginia.edu/~evans/cs205/classes/class2/lecture2.ppt",
+      "pdf": "https://www.cs.virginia.edu/~evans/cs205/classes/class2/lecture2.pdf",
+      "pages": null
+    },
+    {
+      "name": "uva-205-02.ppt",
+      "catalog": "uva-205",
+      "office": "https://www.cs.virginia.edu/~evans/cs205/classes/class3/lecture3.ppt",
+      "pdf": "https://www.cs.virginia.edu/~evans/cs205/classes/class3/lecture3.pdf",
+      "pages": null
+    },
+    {
+      "name": "uva-205-04.ppt",
+      "catalog": "uva-205",
+      "office": "https://www.cs.virginia.edu/~evans/cs205/classes/class5/lecture5.ppt",
+      "pdf": "https://www.cs.virginia.edu/~evans/cs205/classes/class5/lecture5.pdf",
+      "pages": null
+    },
+    {
+      "name": "uva-205-06.ppt",
+      "catalog": "uva-205",
+      "office": "https://www.cs.virginia.edu/~evans/cs205/classes/class6/lecture6.ppt",
+      "pdf": "https://www.cs.virginia.edu/~evans/cs205/classes/class6/lecture6.pdf",
+      "pages": null
+    },
+    {
+      "name": "uva-205-08.ppt",
+      "catalog": "uva-205",
+      "office": "https://www.cs.virginia.edu/~evans/cs205/classes/class7/lecture7.ppt",
+      "pdf": "https://www.cs.virginia.edu/~evans/cs205/classes/class7/lecture7.pdf",
+      "pages": null
+    },
+    {
+      "name": "uva-205-10.ppt",
+      "catalog": "uva-205",
+      "office": "https://www.cs.virginia.edu/~evans/cs205/classes/class8/lecture8.ppt",
+      "pdf": "https://www.cs.virginia.edu/~evans/cs205/classes/class8/lecture8.pdf",
+      "pages": null
+    },
+    {
+      "name": "cornell-15-00.pptx",
+      "catalog": "cornell-15",
+      "office": "https://www.cs.cornell.edu/courses/cs2110/2015sp/L01-Introduction/cs2110Intro.pptx",
+      "pdf": "https://www.cs.cornell.edu/courses/cs2110/2015sp/L01-Introduction/cs2110Intro.pdf",
+      "pages": null
+    },
+    {
+      "name": "cornell-15-05.pptx",
+      "catalog": "cornell-15",
+      "office": "https://www.cs.cornell.edu/courses/cs2110/2015sp/L02-Objects-and-classes/cs2110Classes.pptx",
+      "pdf": "https://www.cs.cornell.edu/courses/cs2110/2015sp/L02-Objects-and-classes/cs2110Classes.pdf",
+      "pages": null
+    },
+    {
+      "name": "cornell-15-11.pptx",
+      "catalog": "cornell-15",
+      "office": "https://www.cs.cornell.edu/courses/cs2110/2015sp/L03-Fields/cs2110Fields.pptx",
+      "pdf": "https://www.cs.cornell.edu/courses/cs2110/2015sp/L03-Fields/cs2110Fields.pdf",
+      "pages": null
+    },
+    {
+      "name": "cornell-15-14.pptx",
+      "catalog": "cornell-15",
+      "office": "https://www.cs.cornell.edu/courses/cs2110/2015sp/L04-Hierarchy_static/cs2110Hierarchy.pptx",
+      "pdf": "https://www.cs.cornell.edu/courses/cs2110/2015sp/L04-Hierarchy_static/cs2110Hierarchy.pdf",
+      "pages": null
+    },
+    {
+      "name": "cornell-15-19.pptx",
+      "catalog": "cornell-15",
+      "office": "https://www.cs.cornell.edu/courses/cs2110/2015sp/L05-Inside-out_constructors/cs2110Constructor.pptx",
+      "pdf": "https://www.cs.cornell.edu/courses/cs2110/2015sp/L05-Inside-out_constructors/cs2110Constructor.pdf",
+      "pages": null
+    },
+    {
+      "name": "cornell-15-22.pptx",
+      "catalog": "cornell-15",
+      "office": "https://www.cs.cornell.edu/courses/cs2110/2015sp/L06-casting_equals/cs2110CastingEquals.pptx",
+      "pdf": "https://www.cs.cornell.edu/courses/cs2110/2015sp/L06-casting_equals/cs2110CastingEquals.pdf",
+      "pages": null
+    },
+    {
+      "name": "cornell-15-26.pptx",
+      "catalog": "cornell-15",
+      "office": "https://www.cs.cornell.edu/courses/cs2110/2015sp/L07-Recursion/cs2110Recursion.pptx",
+      "pdf": "https://www.cs.cornell.edu/courses/cs2110/2015sp/L07-Recursion/cs2110Recursion.pdf",
+      "pages": null
+    },
+    {
+      "name": "cornell-15-29.ppt",
+      "catalog": "cornell-15",
+      "office": "https://www.cs.cornell.edu/courses/cs2110/2015sp/L08-invariants/cs2110LoopInvariants.ppt",
+      "pdf": "https://www.cs.cornell.edu/courses/cs2110/2015sp/L08-invariants/cs2110LoopInvariants.pdf",
+      "pages": null
+    },
+    {
+      "name": "cornell-15-32.pptx",
+      "catalog": "cornell-15",
+      "office": "https://www.cs.cornell.edu/courses/cs2110/2015sp/L09-searchsort/cs2110searchSort.pptx",
+      "pdf": "https://www.cs.cornell.edu/courses/cs2110/2015sp/L09-searchsort/cs2110searchSort.pdf",
+      "pages": null
+    },
+    {
+      "name": "cornell-15-37.pptx",
+      "catalog": "cornell-15",
+      "office": "https://www.cs.cornell.edu/courses/cs2110/2015sp/L10-Searching_AsymptoticComplexity/cs2110Complexity.pptx",
+      "pdf": "https://www.cs.cornell.edu/courses/cs2110/2015sp/L10-Searching_AsymptoticComplexity/cs2110Complexity.pdf",
+      "pages": null
+    },
+    {
+      "name": "cornell-os-01.pptx",
+      "catalog": "cornell-os",
+      "office": "https://www.cs.cornell.edu/courses/cs4410/2009sp/lectures/01-intro.pptx",
+      "pdf": "https://www.cs.cornell.edu/courses/cs4410/2009sp/lectures/01-intro.pdf",
+      "pages": null
+    },
+    {
+      "name": "cornell-os-03.pptx",
+      "catalog": "cornell-os",
+      "office": "https://www.cs.cornell.edu/courses/cs4410/2009sp/lectures/02-design.pptx",
+      "pdf": "https://www.cs.cornell.edu/courses/cs4410/2009sp/lectures/02-design.pdf",
+      "pages": null
+    },
+    {
+      "name": "cornell-os-05.pptx",
+      "catalog": "cornell-os",
+      "office": "https://www.cs.cornell.edu/courses/cs4410/2009sp/lectures/03-procs.pptx",
+      "pdf": "https://www.cs.cornell.edu/courses/cs4410/2009sp/lectures/03-procs.pdf",
+      "pages": null
+    },
+    {
+      "name": "cornell-os-07.pptx",
+      "catalog": "cornell-os",
+      "office": "https://www.cs.cornell.edu/courses/cs4410/2009sp/lectures/04-threads.pptx",
+      "pdf": "https://www.cs.cornell.edu/courses/cs4410/2009sp/lectures/04-threads.pdf",
+      "pages": null
+    },
+    {
+      "name": "cornell-os-09.pptx",
+      "catalog": "cornell-os",
+      "office": "https://www.cs.cornell.edu/courses/cs4410/2009sp/lectures/05-sync.pptx",
+      "pdf": "https://www.cs.cornell.edu/courses/cs4410/2009sp/lectures/05-sync.pdf",
+      "pages": null
+    },
+    {
+      "name": "cornell-os-11.pptx",
+      "catalog": "cornell-os",
+      "office": "https://www.cs.cornell.edu/courses/cs4410/2009sp/lectures/06-monitors.pptx",
+      "pdf": "https://www.cs.cornell.edu/courses/cs4410/2009sp/lectures/06-monitors.pdf",
+      "pages": null
+    },
+    {
+      "name": "cornell-os-13.pptx",
+      "catalog": "cornell-os",
+      "office": "https://www.cs.cornell.edu/courses/cs4410/2009sp/lectures/07-scheduling.pptx",
+      "pdf": "https://www.cs.cornell.edu/courses/cs4410/2009sp/lectures/07-scheduling.pdf",
+      "pages": null
+    },
+    {
+      "name": "cornell-os-15.pptx",
+      "catalog": "cornell-os",
+      "office": "https://www.cs.cornell.edu/courses/cs4410/2009sp/lectures/08-deadlocks%20I.pptx",
+      "pdf": "https://www.cs.cornell.edu/courses/cs4410/2009sp/lectures/08-deadlocks%20I.pdf",
+      "pages": null
+    },
+    {
+      "name": "cornell-os-17.pptx",
+      "catalog": "cornell-os",
+      "office": "https://www.cs.cornell.edu/courses/cs4410/2009sp/lectures/09-deadlocks%20II.pptx",
+      "pdf": "https://www.cs.cornell.edu/courses/cs4410/2009sp/lectures/09-deadlocks%20II.pdf",
+      "pages": null
+    },
+    {
+      "name": "moeb11-26.doc",
+      "catalog": "moeb11",
+      "office": "https://www.moeb.uscourts.gov/sites/moeb/files/Objection_to_Claim_Form.doc",
+      "pdf": "https://www.moeb.uscourts.gov/sites/moeb/files/Objection_to_Claim_Form.pdf",
+      "pages": null
+    },
+    {
+      "name": "moeb11-29.doc",
+      "catalog": "moeb11",
+      "office": "https://www.moeb.uscourts.gov/sites/moeb/files/Domestic_Support_Certification.doc",
+      "pdf": "https://www.moeb.uscourts.gov/sites/moeb/files/Domestic_Support_Certification.pdf",
+      "pages": null
+    },
+    {
+      "name": "moeb11-35.doc",
+      "catalog": "moeb11",
+      "office": "https://www.moeb.uscourts.gov/sites/moeb/files/Form%2015%20Order%20And%20Notice%20Appr%20Ch%2011%20Discl%20State%20And%20Set%20ConfHrg%20revised%209-19.doc",
+      "pdf": "https://www.moeb.uscourts.gov/sites/moeb/files/Form%2015%20Order%20And%20Notice%20Appr%20Ch%2011%20Discl%20State%20And%20Set%20ConfHrg%20revised%209-19.pdf",
+      "pages": null
+    },
+    {
+      "name": "moeb11-37.doc",
+      "catalog": "moeb11",
+      "office": "https://www.moeb.uscourts.gov/sites/moeb/files/Form%2014%20Notice%20of%20Ch%2011%20Discl%20State%20Hearing%20revised%2012-09.doc",
+      "pdf": "https://www.moeb.uscourts.gov/sites/moeb/files/Form%2014%20Notice%20of%20Ch%2011%20Discl%20State%20Hearing%20revised%2012-09.pdf",
+      "pages": null
+    },
+    {
+      "name": "moeb11-45.doc",
+      "catalog": "moeb11",
+      "office": "https://www.moeb.uscourts.gov/sites/moeb/files/Notice_of_Withdrawal_of_Counsel.doc",
+      "pdf": "https://www.moeb.uscourts.gov/sites/moeb/files/Notice_of_Withdrawal_of_Counsel.pdf",
+      "pages": null
+    },
+    {
+      "name": "moeb11-49.doc",
+      "catalog": "moeb11",
+      "office": "https://www.moeb.uscourts.gov/sites/moeb/files/Omnibus%20Obj%20to%20Claim.doc",
+      "pdf": "https://www.moeb.uscourts.gov/sites/moeb/files/Omnibus%20Obj%20to%20Claim.pdf",
+      "pages": null
+    },
+    {
+      "name": "moeb11-53.doc",
+      "catalog": "moeb11",
+      "office": "https://www.moeb.uscourts.gov/sites/moeb/files/Form%2016%20Order%20of%20Conf%20Ch%2011%2012-09.doc",
+      "pdf": "https://www.moeb.uscourts.gov/sites/moeb/files/Form%2016%20Order%20of%20Conf%20Ch%2011%2012-09.pdf",
+      "pages": null
+    },
+    {
+      "name": "moeb11-58.doc",
+      "catalog": "moeb11",
+      "office": "https://www.moeb.uscourts.gov/sites/moeb/files/Sample%20Caption.doc",
+      "pdf": "https://www.moeb.uscourts.gov/sites/moeb/files/Sample%20Caption.pdf",
+      "pages": null
+    },
+    {
+      "name": "moeb11-62.doc",
+      "catalog": "moeb11",
+      "office": "https://www.moeb.uscourts.gov/sites/moeb/files/Settlement%20Conference%20Report.doc",
+      "pdf": "https://www.moeb.uscourts.gov/sites/moeb/files/Settlement%20Conference%20Report.pdf",
+      "pages": null
+    },
+    {
+      "name": "moeb13-16.doc",
+      "catalog": "moeb13",
+      "office": "https://www.moeb.uscourts.gov/sites/moeb/files/Application_Pay_Filing_Fees_Installments.doc",
+      "pdf": "https://www.moeb.uscourts.gov/sites/moeb/files/Application_Pay_Filing_Fees_Installments.pdf",
+      "pages": null
+    },
+    {
+      "name": "moeb13-28.doc",
+      "catalog": "moeb13",
+      "office": "https://www.moeb.uscourts.gov/sites/moeb/files/Ch_13_Consent_Order_Stip.doc",
+      "pdf": "https://www.moeb.uscourts.gov/sites/moeb/files/Ch_13_Consent_Order_Stip.pdf",
+      "pages": null
+    },
+    {
+      "name": "moeb13-30.doc",
+      "catalog": "moeb13",
+      "office": "https://www.moeb.uscourts.gov/sites/moeb/files/Ch_13_Atty_Fee_App_-_Short_Form_12-2018.doc",
+      "pdf": "https://www.moeb.uscourts.gov/sites/moeb/files/Ch_13_Atty_Fee_App_-_Short_Form_12-2018.pdf",
+      "pages": null
+    },
+    {
+      "name": "moeb13-38.doc",
+      "catalog": "moeb13",
+      "office": "https://www.moeb.uscourts.gov/sites/moeb/files/Form13_Ch_13_Plan_revised_20181201.doc",
+      "pdf": "https://www.moeb.uscourts.gov/sites/moeb/files/Form13_Ch_13_Plan_revised_20181201.pdf",
+      "pages": null
+    },
+    {
+      "name": "moeb13-44.doc",
+      "catalog": "moeb13",
+      "office": "https://www.moeb.uscourts.gov/sites/moeb/files/Debtor_notice_transfer_claim%20-%20misc%20form%204-7-2010.doc",
+      "pdf": "https://www.moeb.uscourts.gov/sites/moeb/files/Debtor_notice_transfer_claim%20-%20misc%20form%204-7-2010.pdf",
+      "pages": null
+    },
+    {
+      "name": "moeb13-46.doc",
+      "catalog": "moeb13",
+      "office": "https://www.moeb.uscourts.gov/sites/moeb/files/Ch_13_Debtor_Certification_and_Order_for_Home_Mortgagee_Claim.doc",
+      "pdf": "https://www.moeb.uscourts.gov/sites/moeb/files/Ch_13_Debtor_Certification_and_Order_for_Home_Mortgagee_Claim.pdf",
+      "pages": null
+    },
+    {
+      "name": "moeb13-72.doc",
+      "catalog": "moeb13",
+      "office": "https://www.moeb.uscourts.gov/sites/moeb/files/Objection_to_Postpetition_Fees_Revised_20180731.doc",
+      "pdf": "https://www.moeb.uscourts.gov/sites/moeb/files/Objection_to_Postpetition_Fees_Revised_20180731.pdf",
+      "pages": null
+    },
+    {
+      "name": "saga-cs-26.ppt",
+      "catalog": "saga-cs",
+      "office": "https://www.cs.is.saga-u.ac.jp/lecture/automaton/04F/Lect08.ppt",
+      "pdf": "https://www.cs.is.saga-u.ac.jp/lecture/automaton/04F/Lect08.pdf",
+      "pages": null
+    },
+    {
+      "name": "saga-cs-29.ppt",
+      "catalog": "saga-cs",
+      "office": "https://www.cs.is.saga-u.ac.jp/lecture/automaton/04F/Lect09.ppt",
+      "pdf": "https://www.cs.is.saga-u.ac.jp/lecture/automaton/04F/Lect09.pdf",
+      "pages": null
+    },
+    {
+      "name": "saga-cs-34.ppt",
+      "catalog": "saga-cs",
+      "office": "https://www.cs.is.saga-u.ac.jp/lecture/automaton/04F/Lect10.ppt",
+      "pdf": "https://www.cs.is.saga-u.ac.jp/lecture/automaton/04F/Lect10.pdf",
+      "pages": null
+    },
+    {
+      "name": "saga-cs-37.ppt",
+      "catalog": "saga-cs",
+      "office": "https://www.cs.is.saga-u.ac.jp/lecture/automaton/04F/Lect11.ppt",
+      "pdf": "https://www.cs.is.saga-u.ac.jp/lecture/automaton/04F/Lect11.pdf",
+      "pages": null
+    },
+    {
+      "name": "saga-cs-40.ppt",
+      "catalog": "saga-cs",
+      "office": "https://www.cs.is.saga-u.ac.jp/lecture/automaton/04F/Lect12.ppt",
+      "pdf": "https://www.cs.is.saga-u.ac.jp/lecture/automaton/04F/Lect12.pdf",
+      "pages": null
+    },
+    {
+      "name": "saga-cs-42.ppt",
+      "catalog": "saga-cs",
+      "office": "https://www.cs.is.saga-u.ac.jp/lecture/automaton/04F/Lect13.ppt",
+      "pdf": "https://www.cs.is.saga-u.ac.jp/lecture/automaton/04F/Lect13.pdf",
+      "pages": null
+    },
+    {
+      "name": "cornell-15-40.ppt",
+      "catalog": "cornell-15",
+      "office": "https://www.cs.cornell.edu/courses/cs2110/2015sp/L11-Trees/L10cs2110sp13.ppt",
+      "pdf": "https://www.cs.cornell.edu/courses/cs2110/2015sp/L11-Trees/L10cs2110sp13.pdf",
+      "pages": null
+    },
+    {
+      "name": "cornell-15-46.pptx",
+      "catalog": "cornell-15",
+      "office": "https://www.cs.cornell.edu/courses/cs2110/2015sp/L12-ParsingTrees/cs2110Parsing.pptx",
+      "pdf": "https://www.cs.cornell.edu/courses/cs2110/2015sp/L12-ParsingTrees/cs2110Parsing.pdf",
+      "pages": null
+    },
+    {
+      "name": "cornell-15-49.pptx",
+      "catalog": "cornell-15",
+      "office": "https://www.cs.cornell.edu/courses/cs2110/2015sp/L13-GUIS_Layout/cs2110GUILayout.pptx",
+      "pdf": "https://www.cs.cornell.edu/courses/cs2110/2015sp/L13-GUIS_Layout/cs2110GUILayout.pdf",
+      "pages": null
+    },
+    {
+      "name": "cornell-15-57.ppt",
+      "catalog": "cornell-15",
+      "office": "https://www.cs.cornell.edu/courses/cs2110/2015sp/L15-GenericsCollections/cs2110Generics.ppt",
+      "pdf": "https://www.cs.cornell.edu/courses/cs2110/2015sp/L15-GenericsCollections/cs2110Generics.pdf",
+      "pages": null
+    },
+    {
+      "name": "cornell-15-73.ppt",
+      "catalog": "cornell-15",
+      "office": "https://www.cs.cornell.edu/courses/cs2110/2015sp/L19-GraphsIII/cs2110ShortestPath.ppt",
+      "pdf": "https://www.cs.cornell.edu/courses/cs2110/2015sp/L19-GraphsIII/cs2110ShortestPath.pdf",
+      "pages": null
+    },
+    {
+      "name": "cornell-15-78.ppt",
+      "catalog": "cornell-15",
+      "office": "https://www.cs.cornell.edu/courses/cs2110/2015sp/L20-GraphsIV/cs2110Graphs4gries.ppt",
+      "pdf": "https://www.cs.cornell.edu/courses/cs2110/2015sp/L20-GraphsIV/cs2110Graphs4gries.pdf",
+      "pages": null
+    },
+    {
+      "name": "cornell-15-89.ppt",
+      "catalog": "cornell-15",
+      "office": "https://www.cs.cornell.edu/courses/cs2110/2015sp/L23-Induction/cs2110Induction.ppt",
+      "pdf": "https://www.cs.cornell.edu/courses/cs2110/2015sp/L23-Induction/cs2110Induction.pdf",
+      "pages": null
+    },
+    {
+      "name": "cornell-15-92.ppt",
+      "catalog": "cornell-15",
+      "office": "https://www.cs.cornell.edu/courses/cs2110/2015sp/L23-Induction/cs2110DevelopingPrograms.ppt",
+      "pdf": "https://www.cs.cornell.edu/courses/cs2110/2015sp/L23-Induction/cs2110DevelopingPrograms.pdf",
+      "pages": null
+    },
+    {
+      "name": "cornell-15-101.ppt",
+      "catalog": "cornell-15",
+      "office": "https://www.cs.cornell.edu/courses/cs2110/2015sp/L24-Recurrences/cs2110Fibonacci.ppt",
+      "pdf": "https://www.cs.cornell.edu/courses/cs2110/2015sp/L24-Recurrences/cs2110Fibonacci.pdf",
+      "pages": null
+    },
+    {
+      "name": "uva-216-00.ppt",
+      "catalog": "uva-216",
+      "office": "https://www.cs.virginia.edu/~evans/cs216/classes/lecture1.ppt",
+      "pdf": "https://www.cs.virginia.edu/~evans/cs216/classes/lecture1.pdf",
+      "pages": null
+    },
+    {
+      "name": "uva-216-02.ppt",
+      "catalog": "uva-216",
+      "office": "https://www.cs.virginia.edu/~evans/cs216/classes/lecture2.ppt",
+      "pdf": "https://www.cs.virginia.edu/~evans/cs216/classes/lecture2.pdf",
+      "pages": null
+    },
+    {
+      "name": "uva-216-05.ppt",
+      "catalog": "uva-216",
+      "office": "https://www.cs.virginia.edu/~evans/cs216/classes/lecture3.ppt",
+      "pdf": "https://www.cs.virginia.edu/~evans/cs216/classes/lecture3.pdf",
+      "pages": null
+    },
+    {
+      "name": "uva-216-07.ppt",
+      "catalog": "uva-216",
+      "office": "https://www.cs.virginia.edu/~evans/cs216/classes/lecture4.ppt",
+      "pdf": "https://www.cs.virginia.edu/~evans/cs216/classes/lecture4.pdf",
+      "pages": null
+    },
+    {
+      "name": "uva-216-09.ppt",
+      "catalog": "uva-216",
+      "office": "https://www.cs.virginia.edu/~evans/cs216/classes/lecture5.ppt",
+      "pdf": "https://www.cs.virginia.edu/~evans/cs216/classes/lecture5.pdf",
+      "pages": null
+    },
+    {
+      "name": "uva-216-11.ppt",
+      "catalog": "uva-216",
+      "office": "https://www.cs.virginia.edu/~evans/cs216/classes/lecture6.ppt",
+      "pdf": "https://www.cs.virginia.edu/~evans/cs216/classes/lecture6.pdf",
+      "pages": null
+    },
+    {
+      "name": "uva-216-13.ppt",
+      "catalog": "uva-216",
+      "office": "https://www.cs.virginia.edu/~evans/cs216/classes/lecture7.ppt",
+      "pdf": "https://www.cs.virginia.edu/~evans/cs216/classes/lecture7.pdf",
+      "pages": null
+    },
+    {
+      "name": "uva-216-15.ppt",
+      "catalog": "uva-216",
+      "office": "https://www.cs.virginia.edu/~evans/cs216/classes/lecture8.ppt",
+      "pdf": "https://www.cs.virginia.edu/~evans/cs216/classes/lecture8.pdf",
+      "pages": null
+    },
+    {
+      "name": "pr-cos116-01.ppt",
+      "catalog": "pr-cos116",
+      "office": "https://www.cs.princeton.edu/courses/archive/spring11/cos116/lectures/cos116lec01.ppt",
+      "pdf": "https://www.cs.princeton.edu/courses/archive/spring11/cos116/lectures/cos116lec01.pdf",
+      "pages": null
+    },
+    {
+      "name": "pr-cos116-03.ppt",
+      "catalog": "pr-cos116",
+      "office": "https://www.cs.princeton.edu/courses/archive/spring11/cos116/lectures/cos116lec02.ppt",
+      "pdf": "https://www.cs.princeton.edu/courses/archive/spring11/cos116/lectures/cos116lec02.pdf",
+      "pages": null
+    },
+    {
+      "name": "pr-cos116-05.ppt",
+      "catalog": "pr-cos116",
+      "office": "https://www.cs.princeton.edu/courses/archive/spring11/cos116/lectures/cos116lec03.ppt",
+      "pdf": "https://www.cs.princeton.edu/courses/archive/spring11/cos116/lectures/cos116lec03.pdf",
+      "pages": null
+    },
+    {
+      "name": "pr-cos116-07.ppt",
+      "catalog": "pr-cos116",
+      "office": "https://www.cs.princeton.edu/courses/archive/spring11/cos116/lectures/cos116lec04.ppt",
+      "pdf": "https://www.cs.princeton.edu/courses/archive/spring11/cos116/lectures/cos116lec04.pdf",
+      "pages": null
+    },
+    {
+      "name": "pr-cos116-09.ppt",
+      "catalog": "pr-cos116",
+      "office": "https://www.cs.princeton.edu/courses/archive/spring11/cos116/lectures/cos116lec05.ppt",
+      "pdf": "https://www.cs.princeton.edu/courses/archive/spring11/cos116/lectures/cos116lec05.pdf",
+      "pages": null
+    },
+    {
+      "name": "pr-cos116-11.ppt",
+      "catalog": "pr-cos116",
+      "office": "https://www.cs.princeton.edu/courses/archive/spring11/cos116/lectures/cos116lec06.ppt",
+      "pdf": "https://www.cs.princeton.edu/courses/archive/spring11/cos116/lectures/cos116lec06.pdf",
+      "pages": null
+    },
+    {
+      "name": "pr-cos116-15.ppt",
+      "catalog": "pr-cos116",
+      "office": "https://www.cs.princeton.edu/courses/archive/spring11/cos116/lectures/cos116lec08.ppt",
+      "pdf": "https://www.cs.princeton.edu/courses/archive/spring11/cos116/lectures/cos116lec08.pdf",
+      "pages": null
+    },
+    {
+      "name": "pr-cos116-17.ppt",
+      "catalog": "pr-cos116",
+      "office": "https://www.cs.princeton.edu/courses/archive/spring11/cos116/lectures/cos116lec09.ppt",
+      "pdf": "https://www.cs.princeton.edu/courses/archive/spring11/cos116/lectures/cos116lec09.pdf",
+      "pages": null
+    },
+    {
+      "name": "columbia-01.ppt",
+      "catalog": "columbia",
+      "office": "https://www.cs.columbia.edu/~gmw/teaching/1001-s04/Lec2.ppt",
+      "pdf": "https://www.cs.columbia.edu/~gmw/teaching/1001-s04/Lec2.pdf",
+      "pages": null
+    },
+    {
+      "name": "columbia-03.ppt",
+      "catalog": "columbia",
+      "office": "https://www.cs.columbia.edu/~gmw/teaching/1001-s04/Lec3.ppt",
+      "pdf": "https://www.cs.columbia.edu/~gmw/teaching/1001-s04/Lec3.pdf",
+      "pages": null
+    },
+    {
+      "name": "columbia-05.ppt",
+      "catalog": "columbia",
+      "office": "https://www.cs.columbia.edu/~gmw/teaching/1001-s04/Lec4.ppt",
+      "pdf": "https://www.cs.columbia.edu/~gmw/teaching/1001-s04/Lec4.pdf",
+      "pages": null
+    },
+    {
+      "name": "columbia-07.ppt",
+      "catalog": "columbia",
+      "office": "https://www.cs.columbia.edu/~gmw/teaching/1001-s04/Lec5.ppt",
+      "pdf": "https://www.cs.columbia.edu/~gmw/teaching/1001-s04/Lec5.pdf",
+      "pages": null
+    },
+    {
+      "name": "columbia-09.ppt",
+      "catalog": "columbia",
+      "office": "https://www.cs.columbia.edu/~gmw/teaching/1001-s04/Lec6.ppt",
+      "pdf": "https://www.cs.columbia.edu/~gmw/teaching/1001-s04/Lec6.pdf",
+      "pages": null
+    },
+    {
+      "name": "columbia-11.ppt",
+      "catalog": "columbia",
+      "office": "https://www.cs.columbia.edu/~gmw/teaching/1001-s04/Lec7.ppt",
+      "pdf": "https://www.cs.columbia.edu/~gmw/teaching/1001-s04/Lec7.pdf",
+      "pages": null
+    },
+    {
+      "name": "columbia-13.ppt",
+      "catalog": "columbia",
+      "office": "https://www.cs.columbia.edu/~gmw/teaching/1001-s04/Lec8.ppt",
+      "pdf": "https://www.cs.columbia.edu/~gmw/teaching/1001-s04/Lec8.pdf",
+      "pages": null
+    },
+    {
+      "name": "columbia-15.ppt",
+      "catalog": "columbia",
+      "office": "https://www.cs.columbia.edu/~gmw/teaching/1001-s04/Lec9.ppt",
+      "pdf": "https://www.cs.columbia.edu/~gmw/teaching/1001-s04/Lec9.pdf",
+      "pages": null
+    },
+    {
+      "name": "ohio-01.ppt",
+      "catalog": "ohio",
+      "office": "https://www.astronomy.ohio-state.edu/stanek.32/A161/Notes/class1.ppt",
+      "pdf": "https://www.astronomy.ohio-state.edu/stanek.32/A161/Notes/class1.pdf",
+      "pages": null
+    },
+    {
+      "name": "ohio-03.ppt",
+      "catalog": "ohio",
+      "office": "https://www.astronomy.ohio-state.edu/stanek.32/A161/Notes/class2.ppt",
+      "pdf": "https://www.astronomy.ohio-state.edu/stanek.32/A161/Notes/class2.pdf",
+      "pages": null
+    },
+    {
+      "name": "ohio-05.ppt",
+      "catalog": "ohio",
+      "office": "https://www.astronomy.ohio-state.edu/stanek.32/A161/Notes/class3.ppt",
+      "pdf": "https://www.astronomy.ohio-state.edu/stanek.32/A161/Notes/class3.pdf",
+      "pages": null
+    },
+    {
+      "name": "ohio-07.ppt",
+      "catalog": "ohio",
+      "office": "https://www.astronomy.ohio-state.edu/stanek.32/A161/Notes/class4.ppt",
+      "pdf": "https://www.astronomy.ohio-state.edu/stanek.32/A161/Notes/class4.pdf",
+      "pages": null
+    },
+    {
+      "name": "ohio-09.ppt",
+      "catalog": "ohio",
+      "office": "https://www.astronomy.ohio-state.edu/stanek.32/A161/Notes/class5.ppt",
+      "pdf": "https://www.astronomy.ohio-state.edu/stanek.32/A161/Notes/class5.pdf",
+      "pages": null
+    },
+    {
+      "name": "ohio-11.ppt",
+      "catalog": "ohio",
+      "office": "https://www.astronomy.ohio-state.edu/stanek.32/A161/Notes/class6.ppt",
+      "pdf": "https://www.astronomy.ohio-state.edu/stanek.32/A161/Notes/class6.pdf",
+      "pages": null
+    },
+    {
+      "name": "stan-106-03.pptx",
+      "catalog": "stan-106",
+      "office": "https://web.stanford.edu/class/archive/cs/cs106ax/cs106ax.1252/res/lectures/01-Introduction.pptx",
+      "pdf": "https://web.stanford.edu/class/archive/cs/cs106ax/cs106ax.1252/res/lectures/01-Introduction.pdf",
+      "pages": null
+    },
+    {
+      "name": "stan-106-05.pptx",
+      "catalog": "stan-106",
+      "office": "https://web.stanford.edu/class/archive/cs/cs106ax/cs106ax.1252/res/lectures/02-JavaScript-Basics.pptx",
+      "pdf": "https://web.stanford.edu/class/archive/cs/cs106ax/cs106ax.1252/res/lectures/02-JavaScript-Basics.pdf",
+      "pages": null
+    },
+    {
+      "name": "stan-106-07.pptx",
+      "catalog": "stan-106",
+      "office": "https://web.stanford.edu/class/archive/cs/cs106ax/cs106ax.1252/res/lectures/03-JavaScript-Graphics.pptx",
+      "pdf": "https://web.stanford.edu/class/archive/cs/cs106ax/cs106ax.1252/res/lectures/03-JavaScript-Graphics.pdf",
+      "pages": null
+    },
+    {
+      "name": "stan-106-09.pptx",
+      "catalog": "stan-106",
+      "office": "https://web.stanford.edu/class/archive/cs/cs106ax/cs106ax.1252/res/lectures/04-Interactive-Graphics.pptx",
+      "pdf": "https://web.stanford.edu/class/archive/cs/cs106ax/cs106ax.1252/res/lectures/04-Interactive-Graphics.pdf",
+      "pages": null
+    },
+    {
+      "name": "stan-106-15.pptx",
+      "catalog": "stan-106",
+      "office": "https://web.stanford.edu/class/archive/cs/cs106ax/cs106ax.1252/res/lectures/07-Strings-In-JavaScript.pptx",
+      "pdf": "https://web.stanford.edu/class/archive/cs/cs106ax/cs106ax.1252/res/lectures/07-Strings-In-JavaScript.pdf",
+      "pages": null
+    },
+    {
+      "name": "stan-106-17.pptx",
+      "catalog": "stan-106",
+      "office": "https://web.stanford.edu/class/archive/cs/cs106ax/cs106ax.1252/res/lectures/08-Arrays-In-JavaScript.pptx",
+      "pdf": "https://web.stanford.edu/class/archive/cs/cs106ax/cs106ax.1252/res/lectures/08-Arrays-In-JavaScript.pdf",
+      "pages": null
+    },
+    {
+      "name": "stan-106-19.pptx",
+      "catalog": "stan-106",
+      "office": "https://web.stanford.edu/class/archive/cs/cs106ax/cs106ax.1252/res/lectures/09-Objects-In-JavaScript.pptx",
+      "pdf": "https://web.stanford.edu/class/archive/cs/cs106ax/cs106ax.1252/res/lectures/09-Objects-In-JavaScript.pdf",
+      "pages": null
+    },
+    {
+      "name": "waterloo-12.pptx",
+      "catalog": "waterloo",
+      "office": "https://ece.uwaterloo.ca/~dwharder/aads/Lecture_materials/2.01.Containers_relations_ADTs.pptx",
+      "pdf": "https://ece.uwaterloo.ca/~dwharder/aads/Lecture_materials/2.01.Containers_relations_ADTs.pdf",
+      "pages": null
+    },
+    {
+      "name": "waterloo-16.pptx",
+      "catalog": "waterloo",
+      "office": "https://ece.uwaterloo.ca/~dwharder/aads/Lecture_materials/2.02.Data_structures_and_algorithms.pptx",
+      "pdf": "https://ece.uwaterloo.ca/~dwharder/aads/Lecture_materials/2.02.Data_structures_and_algorithms.pdf",
+      "pages": null
+    },
+    {
+      "name": "waterloo-18.pptx",
+      "catalog": "waterloo",
+      "office": "https://ece.uwaterloo.ca/~dwharder/aads/Lecture_materials/2.03.Asymptotic_analysis.pptx",
+      "pdf": "https://ece.uwaterloo.ca/~dwharder/aads/Lecture_materials/2.03.Asymptotic_analysis.pdf",
+      "pages": null
+    },
+    {
+      "name": "waterloo-22.pptx",
+      "catalog": "waterloo",
+      "office": "https://ece.uwaterloo.ca/~dwharder/aads/Lecture_materials/2.04.Algorithm_analysis.pptx",
+      "pdf": "https://ece.uwaterloo.ca/~dwharder/aads/Lecture_materials/2.04.Algorithm_analysis.pdf",
+      "pages": null
+    },
+    {
+      "name": "waterloo-26.pptx",
+      "catalog": "waterloo",
+      "office": "https://ece.uwaterloo.ca/~dwharder/aads/Lecture_materials/3.02.Stacks.pptx",
+      "pdf": "https://ece.uwaterloo.ca/~dwharder/aads/Lecture_materials/3.02.Stacks.pdf",
+      "pages": null
+    },
+    {
+      "name": "waterloo-30.pptx",
+      "catalog": "waterloo",
+      "office": "https://ece.uwaterloo.ca/~dwharder/aads/Lecture_materials/3.03.Queues.pptx",
+      "pdf": "https://ece.uwaterloo.ca/~dwharder/aads/Lecture_materials/3.03.Queues.pdf",
+      "pages": null
+    },
+    {
+      "name": "waterloo-34.pptx",
+      "catalog": "waterloo",
+      "office": "https://ece.uwaterloo.ca/~dwharder/aads/Lecture_materials/3.04.Deques.pptx",
+      "pdf": "https://ece.uwaterloo.ca/~dwharder/aads/Lecture_materials/3.04.Deques.pdf",
+      "pages": null
+    },
+    {
+      "name": "waterloo-39.pptx",
+      "catalog": "waterloo",
+      "office": "https://ece.uwaterloo.ca/~dwharder/aads/Lecture_materials/4.01.Trees.pptx",
+      "pdf": "https://ece.uwaterloo.ca/~dwharder/aads/Lecture_materials/4.01.Trees.pdf",
+      "pages": null
+    },
+    {
+      "name": "waterloo-42.pptx",
+      "catalog": "waterloo",
+      "office": "https://ece.uwaterloo.ca/~dwharder/aads/Lecture_materials/4.02.Abstract_trees.pptx",
+      "pdf": "https://ece.uwaterloo.ca/~dwharder/aads/Lecture_materials/4.02.Abstract_trees.pdf",
+      "pages": null
+    },
+    {
+      "name": "waterloo-45.pptx",
+      "catalog": "waterloo",
+      "office": "https://ece.uwaterloo.ca/~dwharder/aads/Lecture_materials/4.03.Tree_traversals.pptx",
+      "pdf": "https://ece.uwaterloo.ca/~dwharder/aads/Lecture_materials/4.03.Tree_traversals.pdf",
+      "pages": null
+    },
+    {
+      "name": "waterloo341-l1.pptx",
+      "catalog": "waterloo341",
+      "office": "https://cs.uwaterloo.ca/~lapchi/cs341-2021/notes/L01.pptx",
+      "pdf": "https://cs.uwaterloo.ca/~lapchi/cs341-2021/notes/L01s.pdf",
+      "pages": null
+    },
+    {
+      "name": "waterloo341-l2.pptx",
+      "catalog": "waterloo341",
+      "office": "https://cs.uwaterloo.ca/~lapchi/cs341-2021/notes/L02.pptx",
+      "pdf": "https://cs.uwaterloo.ca/~lapchi/cs341-2021/notes/L02s.pdf",
+      "pages": null
+    },
+    {
+      "name": "waterloo341-l3.pptx",
+      "catalog": "waterloo341",
+      "office": "https://cs.uwaterloo.ca/~lapchi/cs341-2021/notes/L03.pptx",
+      "pdf": "https://cs.uwaterloo.ca/~lapchi/cs341-2021/notes/L03s.pdf",
+      "pages": null
+    },
+    {
+      "name": "waterloo341-l4.pptx",
+      "catalog": "waterloo341",
+      "office": "https://cs.uwaterloo.ca/~lapchi/cs341-2021/notes/L04.pptx",
+      "pdf": "https://cs.uwaterloo.ca/~lapchi/cs341-2021/notes/L04s.pdf",
+      "pages": null
+    },
+    {
+      "name": "waterloo341-l5.pptx",
+      "catalog": "waterloo341",
+      "office": "https://cs.uwaterloo.ca/~lapchi/cs341-2021/notes/L05.pptx",
+      "pdf": "https://cs.uwaterloo.ca/~lapchi/cs341-2021/notes/L05s.pdf",
+      "pages": null
+    },
+    {
+      "name": "waterloo341-l6.pptx",
+      "catalog": "waterloo341",
+      "office": "https://cs.uwaterloo.ca/~lapchi/cs341-2021/notes/L06.pptx",
+      "pdf": "https://cs.uwaterloo.ca/~lapchi/cs341-2021/notes/L06s.pdf",
+      "pages": null
+    },
+    {
+      "name": "wpi-os-01.pptx",
+      "catalog": "wpi-os",
+      "office": "https://web.cs.wpi.edu/~claypool/courses/os-nz-17/slides/L1-Introduction.pptx",
+      "pdf": "https://web.cs.wpi.edu/~claypool/courses/os-nz-17/slides/L1-Introduction.pdf",
+      "pages": null
+    },
+    {
+      "name": "wpi-os-03.pptx",
+      "catalog": "wpi-os",
+      "office": "https://web.cs.wpi.edu/~claypool/courses/os-nz-17/slides/L2-Processes.pptx",
+      "pdf": "https://web.cs.wpi.edu/~claypool/courses/os-nz-17/slides/L2-Processes.pdf",
+      "pages": null
+    },
+    {
+      "name": "wpi-os-05.pptx",
+      "catalog": "wpi-os",
+      "office": "https://web.cs.wpi.edu/~claypool/courses/os-nz-17/slides/L3-Threads.pptx",
+      "pdf": "https://web.cs.wpi.edu/~claypool/courses/os-nz-17/slides/L3-Threads.pdf",
+      "pages": null
+    },
+    {
+      "name": "wpi-os-07.pptx",
+      "catalog": "wpi-os",
+      "office": "https://web.cs.wpi.edu/~claypool/courses/os-nz-17/slides/L4-IPC.pptx",
+      "pdf": "https://web.cs.wpi.edu/~claypool/courses/os-nz-17/slides/L4-IPC.pdf",
+      "pages": null
+    },
+    {
+      "name": "wpi-os-12.pptx",
+      "catalog": "wpi-os",
+      "office": "https://web.cs.wpi.edu/~claypool/courses/os-nz-17/slides/L7-Concurrency.pptx",
+      "pdf": "https://web.cs.wpi.edu/~claypool/courses/os-nz-17/slides/L7-Concurrency.pdf",
+      "pages": null
+    },
+    {
+      "name": "wpi-os-14.pptx",
+      "catalog": "wpi-os",
+      "office": "https://web.cs.wpi.edu/~claypool/courses/os-nz-17/slides/L8-IO.pptx",
+      "pdf": "https://web.cs.wpi.edu/~claypool/courses/os-nz-17/slides/L8-IO.pdf",
+      "pages": null
+    },
+    {
+      "name": "ucsd140-01.pptx",
+      "catalog": "ucsd140",
+      "office": "https://cseweb.ucsd.edu/classes/wi16/cse140-a/slides/lec1.pptx",
+      "pdf": "https://cseweb.ucsd.edu/classes/wi16/cse140-a/slides/lec1.pdf",
+      "pages": null
+    },
+    {
+      "name": "ucsd140-03.pptx",
+      "catalog": "ucsd140",
+      "office": "https://cseweb.ucsd.edu/classes/wi16/cse140-a/slides/lec2.pptx",
+      "pdf": "https://cseweb.ucsd.edu/classes/wi16/cse140-a/slides/lec2.pdf",
+      "pages": null
+    },
+    {
+      "name": "ucsd140-06.pptx",
+      "catalog": "ucsd140",
+      "office": "https://cseweb.ucsd.edu/classes/wi16/cse140-a/slides/lec3.pptx",
+      "pdf": "https://cseweb.ucsd.edu/classes/wi16/cse140-a/slides/lec3.pdf",
+      "pages": null
+    },
+    {
+      "name": "ucsd140-09.pptx",
+      "catalog": "ucsd140",
+      "office": "https://cseweb.ucsd.edu/classes/wi16/cse140-a/slides/lec4.pptx",
+      "pdf": "https://cseweb.ucsd.edu/classes/wi16/cse140-a/slides/lec4.pdf",
+      "pages": null
+    },
+    {
+      "name": "ucsd140-12.pptx",
+      "catalog": "ucsd140",
+      "office": "https://cseweb.ucsd.edu/classes/wi16/cse140-a/slides/lec5.pptx",
+      "pdf": "https://cseweb.ucsd.edu/classes/wi16/cse140-a/slides/lec5.pdf",
+      "pages": null
+    },
+    {
+      "name": "ucsd140-15.pptx",
+      "catalog": "ucsd140",
+      "office": "https://cseweb.ucsd.edu/classes/wi16/cse140-a/slides/lec6.pptx",
+      "pdf": "https://cseweb.ucsd.edu/classes/wi16/cse140-a/slides/lec6.pdf",
+      "pages": null
+    },
+    {
+      "name": "cornell1110-07.doc",
+      "catalog": "cornell1110",
+      "office": "https://www.cs.cornell.edu/courses/cs1110/2009fa/handouts/labs/lab12exception.doc",
+      "pdf": "https://www.cs.cornell.edu/courses/cs1110/2009fa/handouts/labs/lab12exception.pdf",
+      "pages": null
+    },
+    {
+      "name": "cornell1110-15.doc",
+      "catalog": "cornell1110",
+      "office": "https://www.cs.cornell.edu/courses/cs1110/2009fa/handouts/labs/lab11timing.doc",
+      "pdf": "https://www.cs.cornell.edu/courses/cs1110/2009fa/handouts/labs/lab11timing.pdf",
+      "pages": null
+    },
+    {
+      "name": "cornell1110-21.doc",
+      "catalog": "cornell1110",
+      "office": "https://www.cs.cornell.edu/courses/cs1110/2009fa/handouts/labs/lab10loops.doc",
+      "pdf": "https://www.cs.cornell.edu/courses/cs1110/2009fa/handouts/labs/lab10loops.pdf",
+      "pages": null
+    },
+    {
+      "name": "cornell1110-32.doc",
+      "catalog": "cornell1110",
+      "office": "https://www.cs.cornell.edu/courses/cs1110/2009fa/handouts/labs/lab08loops.doc",
+      "pdf": "https://www.cs.cornell.edu/courses/cs1110/2009fa/handouts/labs/lab08loops.pdf",
+      "pages": null
+    },
+    {
+      "name": "cornell1110-09.ppt",
+      "catalog": "cornell1110",
+      "office": "https://www.cs.cornell.edu/courses/cs1110/2009fa/handouts/lectures/25-09dec01appls.ppt",
+      "pdf": "https://www.cs.cornell.edu/courses/cs1110/2009fa/handouts/lectures/25-09dec01appls.pdf",
+      "pages": null
+    },
+    {
+      "name": "cornell1110-11.ppt",
+      "catalog": "cornell1110",
+      "office": "https://www.cs.cornell.edu/courses/cs1110/2009fa/handouts/lectures/24-09nov24arrays.ppt",
+      "pdf": "https://www.cs.cornell.edu/courses/cs1110/2009fa/handouts/lectures/24-09nov24arrays.pdf",
+      "pages": null
+    },
+    {
+      "name": "cornell1110-13.ppt",
+      "catalog": "cornell1110",
+      "office": "https://www.cs.cornell.edu/courses/cs1110/2009fa/handouts/lectures/23-09nov19exceptions.ppt",
+      "pdf": "https://www.cs.cornell.edu/courses/cs1110/2009fa/handouts/lectures/23-09nov19exceptions.pdf",
+      "pages": null
+    },
+    {
+      "name": "cornell1110-17.ppt",
+      "catalog": "cornell1110",
+      "office": "https://www.cs.cornell.edu/courses/cs1110/2009fa/handouts/lectures/22-09nov17GUIlistening.ppt",
+      "pdf": "https://www.cs.cornell.edu/courses/cs1110/2009fa/handouts/lectures/22-09nov17GUIlistening.pdf",
+      "pages": null
+    },
+    {
+      "name": "cornell1110-19.ppt",
+      "catalog": "cornell1110",
+      "office": "https://www.cs.cornell.edu/courses/cs1110/2009fa/handouts/lectures/21-09nov12GUIs.ppt",
+      "pdf": "https://www.cs.cornell.edu/courses/cs1110/2009fa/handouts/lectures/21-09nov12GUIs.pdf",
+      "pages": null
+    },
+    {
+      "name": "cornell1110-23.ppt",
+      "catalog": "cornell1110",
+      "office": "https://www.cs.cornell.edu/courses/cs1110/2009fa/handouts/lectures/20-09nov10sorting.ppt",
+      "pdf": "https://www.cs.cornell.edu/courses/cs1110/2009fa/handouts/lectures/20-09nov10sorting.pdf",
+      "pages": null
+    },
+    {
+      "name": "cornell1110-25.ppt",
+      "catalog": "cornell1110",
+      "office": "https://www.cs.cornell.edu/courses/cs1110/2009fa/handouts/lectures/19-09nov05ArrayAlgs.ppt",
+      "pdf": "https://www.cs.cornell.edu/courses/cs1110/2009fa/handouts/lectures/19-09nov05ArrayAlgs.pdf",
+      "pages": null
+    },
+    {
+      "name": "cornell1110-28.ppt",
+      "catalog": "cornell1110",
+      "office": "https://www.cs.cornell.edu/courses/cs1110/2009fa/handouts/lectures/18-09nov03debugging.ppt",
+      "pdf": "https://www.cs.cornell.edu/courses/cs1110/2009fa/handouts/lectures/18-09nov03debugging.pdf",
+      "pages": null
+    },
+    {
+      "name": "cornell1110-30.ppt",
+      "catalog": "cornell1110",
+      "office": "https://www.cs.cornell.edu/courses/cs1110/2009fa/handouts/lectures/17-09oct29arrays.ppt",
+      "pdf": "https://www.cs.cornell.edu/courses/cs1110/2009fa/handouts/lectures/17-09oct29arrays.pdf",
+      "pages": null
+    },
+    {
+      "name": "cornell1110-34.ppt",
+      "catalog": "cornell1110",
+      "office": "https://www.cs.cornell.edu/courses/cs1110/2009fa/handouts/lectures/16-09oct27while.ppt",
+      "pdf": "https://www.cs.cornell.edu/courses/cs1110/2009fa/handouts/lectures/16-09oct27while.pdf",
+      "pages": null
+    },
+    {
+      "name": "cornell1110-36.ppt",
+      "catalog": "cornell1110",
+      "office": "https://www.cs.cornell.edu/courses/cs1110/2009fa/handouts/lectures/15-09oct22loopsagain.ppt",
+      "pdf": "https://www.cs.cornell.edu/courses/cs1110/2009fa/handouts/lectures/15-09oct22loopsagain.pdf",
+      "pages": null
+    },
+    {
+      "name": "cornell1110-39.ppt",
+      "catalog": "cornell1110",
+      "office": "https://www.cs.cornell.edu/courses/cs1110/2009fa/handouts/lectures/14-09oct20loops.ppt",
+      "pdf": "https://www.cs.cornell.edu/courses/cs1110/2009fa/handouts/lectures/14-09oct20loops.pdf",
+      "pages": null
+    },
+    {
+      "name": "cornell1110-41.ppt",
+      "catalog": "cornell1110",
+      "office": "https://www.cs.cornell.edu/courses/cs1110/2009fa/handouts/lectures/13-09oct15casting.ppt",
+      "pdf": "https://www.cs.cornell.edu/courses/cs1110/2009fa/handouts/lectures/13-09oct15casting.pdf",
+      "pages": null
+    },
+    {
+      "name": "cornell1110-45.ppt",
+      "catalog": "cornell1110",
+      "office": "https://www.cs.cornell.edu/courses/cs1110/2009fa/handouts/lectures/11-09oct06recursion.ppt",
+      "pdf": "https://www.cs.cornell.edu/courses/cs1110/2009fa/handouts/lectures/11-09oct06recursion.pdf",
+      "pages": null
+    },
+    {
+      "name": "cornell1110-47.ppt",
+      "catalog": "cornell1110",
+      "office": "https://www.cs.cornell.edu/courses/cs1110/2009fa/handouts/lectures/10-09oct01recursion.ppt",
+      "pdf": "https://www.cs.cornell.edu/courses/cs1110/2009fa/handouts/lectures/10-09oct01recursion.pdf",
+      "pages": null
+    },
+    {
+      "name": "cornell1110-50.pptx",
+      "catalog": "cornell1110",
+      "office": "https://www.cs.cornell.edu/courses/cs1110/2009fa/handouts/lectures/09-09sep29refinement.pptx",
+      "pdf": "https://www.cs.cornell.edu/courses/cs1110/2009fa/handouts/lectures/09-09sep29refinement.pdf",
+      "pages": null
+    },
+    {
+      "name": "cornell1110-52.ppt",
+      "catalog": "cornell1110",
+      "office": "https://www.cs.cornell.edu/courses/cs1110/2009fa/handouts/lectures/08-09sep24classstuff.ppt",
+      "pdf": "https://www.cs.cornell.edu/courses/cs1110/2009fa/handouts/lectures/08-09sep24classstuff.pdf",
+      "pages": null
+    },
+    {
+      "name": "cornell1110-55.ppt",
+      "catalog": "cornell1110",
+      "office": "https://www.cs.cornell.edu/courses/cs1110/2009fa/handouts/lectures/07-09sep22stepwiseRefinement.ppt",
+      "pdf": "https://www.cs.cornell.edu/courses/cs1110/2009fa/handouts/lectures/07-09sep22stepwiseRefinement.pdf",
+      "pages": null
+    },
+    {
+      "name": "cornell1110-60.ppt",
+      "catalog": "cornell1110",
+      "office": "https://www.cs.cornell.edu/courses/cs1110/2009fa/handouts/lectures/05-09sep15static.ppt",
+      "pdf": "https://www.cs.cornell.edu/courses/cs1110/2009fa/handouts/lectures/05-09sep15static.pdf",
+      "pages": null
+    },
+    {
+      "name": "cornell1110-62.ppt",
+      "catalog": "cornell1110",
+      "office": "https://www.cs.cornell.edu/courses/cs1110/2009fa/handouts/lectures/04-09sep10customizing.ppt",
+      "pdf": "https://www.cs.cornell.edu/courses/cs1110/2009fa/handouts/lectures/04-09sep10customizing.pdf",
+      "pages": null
+    },
+    {
+      "name": "cornell1110-65.ppt",
+      "catalog": "cornell1110",
+      "office": "https://www.cs.cornell.edu/courses/cs1110/2009fa/handouts/lectures/03-09sep08customizing.ppt",
+      "pdf": "https://www.cs.cornell.edu/courses/cs1110/2009fa/handouts/lectures/03-09sep08customizing.pdf",
+      "pages": null
+    },
+    {
+      "name": "cornell1110-67.ppt",
+      "catalog": "cornell1110",
+      "office": "https://www.cs.cornell.edu/courses/cs1110/2009fa/handouts/lectures/02-09sep03objects.ppt",
+      "pdf": "https://www.cs.cornell.edu/courses/cs1110/2009fa/handouts/lectures/02-09sep03objects.pdf",
+      "pages": null
+    },
+    {
+      "name": "cornell1110-70.ppt",
+      "catalog": "cornell1110",
+      "office": "https://www.cs.cornell.edu/courses/cs1110/2009fa/handouts/lectures/01-09sep01intro.ppt",
+      "pdf": "https://www.cs.cornell.edu/courses/cs1110/2009fa/handouts/lectures/01-09sep01intro.pdf",
+      "pages": null
+    },
+    {
+      "name": "cornell514-01.ppt",
+      "catalog": "cornell514",
+      "office": "https://www.cs.cornell.edu/courses/cs514/2007sp/lec-01.ppt",
+      "pdf": "https://www.cs.cornell.edu/courses/cs514/2007sp/lec-01.pdf",
+      "pages": null
+    },
+    {
+      "name": "cornell514-03.ppt",
+      "catalog": "cornell514",
+      "office": "https://www.cs.cornell.edu/courses/cs514/2007sp/lec-02.ppt",
+      "pdf": "https://www.cs.cornell.edu/courses/cs514/2007sp/lec-02.pdf",
+      "pages": null
+    },
+    {
+      "name": "cornell514-05.ppt",
+      "catalog": "cornell514",
+      "office": "https://www.cs.cornell.edu/courses/cs514/2007sp/lec-03.ppt",
+      "pdf": "https://www.cs.cornell.edu/courses/cs514/2007sp/lec-03.pdf",
+      "pages": null
+    },
+    {
+      "name": "cornell514-07.ppt",
+      "catalog": "cornell514",
+      "office": "https://www.cs.cornell.edu/courses/cs514/2007sp/lec-04.ppt",
+      "pdf": "https://www.cs.cornell.edu/courses/cs514/2007sp/lec-04.pdf",
+      "pages": null
+    },
+    {
+      "name": "cornell514-09.ppt",
+      "catalog": "cornell514",
+      "office": "https://www.cs.cornell.edu/courses/cs514/2007sp/lec-05.ppt",
+      "pdf": "https://www.cs.cornell.edu/courses/cs514/2007sp/lec-05.pdf",
+      "pages": null
+    },
+    {
+      "name": "cornell514-11.ppt",
+      "catalog": "cornell514",
+      "office": "https://www.cs.cornell.edu/courses/cs514/2007sp/lec-06.ppt",
+      "pdf": "https://www.cs.cornell.edu/courses/cs514/2007sp/lec-06.pdf",
+      "pages": null
+    },
+    {
+      "name": "cornell514-13.ppt",
+      "catalog": "cornell514",
+      "office": "https://www.cs.cornell.edu/courses/cs514/2007sp/lec-07.ppt",
+      "pdf": "https://www.cs.cornell.edu/courses/cs514/2007sp/lec-07.pdf",
+      "pages": null
+    },
+    {
+      "name": "berkstat-03.ppt",
+      "catalog": "berkstat",
+      "office": "https://www.stat.berkeley.edu/~mossel/teach/134f05/lectures/Chapter1%5B1-3%5D.ppt",
+      "pdf": "https://www.stat.berkeley.edu/~mossel/teach/134f05/lectures/Chapter1%5B1-3%5D.pdf",
+      "pages": null
+    },
+    {
+      "name": "berkstat-05.ppt",
+      "catalog": "berkstat",
+      "office": "https://www.stat.berkeley.edu/~mossel/teach/134f05/lectures/Chapter1%5B4-5%5D.ppt",
+      "pdf": "https://www.stat.berkeley.edu/~mossel/teach/134f05/lectures/Chapter1%5B4-5%5D.pdf",
+      "pages": null
+    },
+    {
+      "name": "berkstat-07.ppt",
+      "catalog": "berkstat",
+      "office": "https://www.stat.berkeley.edu/~mossel/teach/134f05/lectures/Chapter1%5B6%5D.ppt",
+      "pdf": "https://www.stat.berkeley.edu/~mossel/teach/134f05/lectures/Chapter1%5B6%5D.pdf",
+      "pages": null
+    },
+    {
+      "name": "berkstat-09.ppt",
+      "catalog": "berkstat",
+      "office": "https://www.stat.berkeley.edu/~mossel/teach/134f05/lectures/Chapter2%5B1%5D.ppt",
+      "pdf": "https://www.stat.berkeley.edu/~mossel/teach/134f05/lectures/Chapter2%5B1%5D.pdf",
+      "pages": null
+    },
+    {
+      "name": "berkstat-11.ppt",
+      "catalog": "berkstat",
+      "office": "https://www.stat.berkeley.edu/~mossel/teach/134f05/lectures/Chapter2%5B2%5D.ppt",
+      "pdf": "https://www.stat.berkeley.edu/~mossel/teach/134f05/lectures/Chapter2%5B2%5D.pdf",
+      "pages": null
+    },
+    {
+      "name": "berkstat-13.ppt",
+      "catalog": "berkstat",
+      "office": "https://www.stat.berkeley.edu/~mossel/teach/134f05/lectures/Chapter2%5B4%5D.ppt",
+      "pdf": "https://www.stat.berkeley.edu/~mossel/teach/134f05/lectures/Chapter2%5B4%5D.pdf",
+      "pages": null
+    },
+    {
+      "name": "berkstat-15.ppt",
+      "catalog": "berkstat",
+      "office": "https://www.stat.berkeley.edu/~mossel/teach/134f05/lectures/Chapter2%5B5%5D.ppt",
+      "pdf": "https://www.stat.berkeley.edu/~mossel/teach/134f05/lectures/Chapter2%5B5%5D.pdf",
+      "pages": null
+    },
+    {
+      "name": "berkstat-17.ppt",
+      "catalog": "berkstat",
+      "office": "https://www.stat.berkeley.edu/~mossel/teach/134f05/lectures/Chapter3%5B1%5D.ppt",
+      "pdf": "https://www.stat.berkeley.edu/~mossel/teach/134f05/lectures/Chapter3%5B1%5D.pdf",
+      "pages": null
+    },
+    {
+      "name": "berkstat-19.ppt",
+      "catalog": "berkstat",
+      "office": "https://www.stat.berkeley.edu/~mossel/teach/134f05/lectures/Chapter3%5B2%5D.ppt",
+      "pdf": "https://www.stat.berkeley.edu/~mossel/teach/134f05/lectures/Chapter3%5B2%5D.pdf",
+      "pages": null
+    },
+    {
+      "name": "berkstat-21.ppt",
+      "catalog": "berkstat",
+      "office": "https://www.stat.berkeley.edu/~mossel/teach/134f05/lectures/Chapter3%5B3%5D.ppt",
+      "pdf": "https://www.stat.berkeley.edu/~mossel/teach/134f05/lectures/Chapter3%5B3%5D.pdf",
+      "pages": null
+    },
+    {
+      "name": "berkstat-23.ppt",
+      "catalog": "berkstat",
+      "office": "https://www.stat.berkeley.edu/~mossel/teach/134f05/lectures/Chapter3%5B4%5D.ppt",
+      "pdf": "https://www.stat.berkeley.edu/~mossel/teach/134f05/lectures/Chapter3%5B4%5D.pdf",
+      "pages": null
+    },
+    {
+      "name": "berkstat-25.ppt",
+      "catalog": "berkstat",
+      "office": "https://www.stat.berkeley.edu/~mossel/teach/134f05/lectures/Chapter3%5B5%5D.ppt",
+      "pdf": "https://www.stat.berkeley.edu/~mossel/teach/134f05/lectures/Chapter3%5B5%5D.pdf",
+      "pages": null
+    },
+    {
+      "name": "purdue180-00.ppt",
+      "catalog": "purdue180",
+      "office": "https://web.ics.purdue.edu/~cs180/Fall2005Web/lecture_notes/CH01.PPT",
+      "pdf": "https://web.ics.purdue.edu/~cs180/Fall2005Web/lecture_notes/CH01.pdf",
+      "pages": null
+    },
+    {
+      "name": "purdue180-02.ppt",
+      "catalog": "purdue180",
+      "office": "https://web.ics.purdue.edu/~cs180/Fall2005Web/lecture_notes/CH02.PPT",
+      "pdf": "https://web.ics.purdue.edu/~cs180/Fall2005Web/lecture_notes/CH02.pdf",
+      "pages": null
+    },
+    {
+      "name": "purdue180-04.ppt",
+      "catalog": "purdue180",
+      "office": "https://web.ics.purdue.edu/~cs180/Fall2005Web/lecture_notes/CH03.PPT",
+      "pdf": "https://web.ics.purdue.edu/~cs180/Fall2005Web/lecture_notes/CH03.pdf",
+      "pages": null
+    },
+    {
+      "name": "purdue180-06.ppt",
+      "catalog": "purdue180",
+      "office": "https://web.ics.purdue.edu/~cs180/Fall2005Web/lecture_notes/CH04.PPT",
+      "pdf": "https://web.ics.purdue.edu/~cs180/Fall2005Web/lecture_notes/CH04.pdf",
+      "pages": null
+    },
+    {
+      "name": "purdue180-08.ppt",
+      "catalog": "purdue180",
+      "office": "https://web.ics.purdue.edu/~cs180/Fall2005Web/lecture_notes/CH05.PPT",
+      "pdf": "https://web.ics.purdue.edu/~cs180/Fall2005Web/lecture_notes/CH05.pdf",
+      "pages": null
+    },
+    {
+      "name": "purdue180-10.ppt",
+      "catalog": "purdue180",
+      "office": "https://web.ics.purdue.edu/~cs180/Fall2005Web/lecture_notes/CH06.PPT",
+      "pdf": "https://web.ics.purdue.edu/~cs180/Fall2005Web/lecture_notes/CH06.pdf",
+      "pages": null
+    },
+    {
+      "name": "purdue180-12.ppt",
+      "catalog": "purdue180",
+      "office": "https://web.ics.purdue.edu/~cs180/Fall2005Web/lecture_notes/CH07.PPT",
+      "pdf": "https://web.ics.purdue.edu/~cs180/Fall2005Web/lecture_notes/CH07.pdf",
+      "pages": null
+    },
+    {
+      "name": "purdue180-14.ppt",
+      "catalog": "purdue180",
+      "office": "https://web.ics.purdue.edu/~cs180/Fall2005Web/lecture_notes/CH08.PPT",
+      "pdf": "https://web.ics.purdue.edu/~cs180/Fall2005Web/lecture_notes/CH08.pdf",
+      "pages": null
+    },
+    {
+      "name": "berksched-06.ppt",
+      "catalog": "berksched",
+      "office": "https://people.eecs.berkeley.edu/~pattrsn/61CS99/lectures/lec03-decisions.ppt",
+      "pdf": "https://people.eecs.berkeley.edu/~pattrsn/61CS99/lectures/lec03-decisions.pdf",
+      "pages": null
+    },
+    {
+      "name": "berksched-09.ppt",
+      "catalog": "berksched",
+      "office": "https://people.eecs.berkeley.edu/~pattrsn/61CS99/lectures/lec04-proc1.ppt",
+      "pdf": "https://people.eecs.berkeley.edu/~pattrsn/61CS99/lectures/lec04-proc1.pdf",
+      "pages": null
+    },
+    {
+      "name": "berksched-12.ppt",
+      "catalog": "berksched",
+      "office": "https://people.eecs.berkeley.edu/~pattrsn/61CS99/lectures/lec05-machine.ppt",
+      "pdf": "https://people.eecs.berkeley.edu/~pattrsn/61CS99/lectures/lec05-machine.pdf",
+      "pages": null
+    },
+    {
+      "name": "berksched-15.ppt",
+      "catalog": "berksched",
+      "office": "https://people.eecs.berkeley.edu/~pattrsn/61CS99/lectures/lec06-machine2.ppt",
+      "pdf": "https://people.eecs.berkeley.edu/~pattrsn/61CS99/lectures/lec06-machine2.pdf",
+      "pages": null
+    },
+    {
+      "name": "berksched-18.ppt",
+      "catalog": "berksched",
+      "office": "https://people.eecs.berkeley.edu/~pattrsn/61CS99/lectures/lec07-number.ppt",
+      "pdf": "https://people.eecs.berkeley.edu/~pattrsn/61CS99/lectures/lec07-number.pdf",
+      "pages": null
+    },
+    {
+      "name": "berksched-21.ppt",
+      "catalog": "berksched",
+      "office": "https://people.eecs.berkeley.edu/~pattrsn/61CS99/lectures/lec08-char.ppt",
+      "pdf": "https://people.eecs.berkeley.edu/~pattrsn/61CS99/lectures/lec08-char.pdf",
+      "pages": null
+    },
+    {
+      "name": "berksched-24.ppt",
+      "catalog": "berksched",
+      "office": "https://people.eecs.berkeley.edu/~pattrsn/61CS99/lectures/lec09-fp.ppt",
+      "pdf": "https://people.eecs.berkeley.edu/~pattrsn/61CS99/lectures/lec09-fp.pdf",
+      "pages": null
+    },
+    {
+      "name": "berksched-27.ppt",
+      "catalog": "berksched",
+      "office": "https://people.eecs.berkeley.edu/~pattrsn/61CS99/lectures/lec10-start.ppt",
+      "pdf": "https://people.eecs.berkeley.edu/~pattrsn/61CS99/lectures/lec10-start.pdf",
+      "pages": null
+    },
+    {
+      "name": "berksched-30.ppt",
+      "catalog": "berksched",
+      "office": "https://people.eecs.berkeley.edu/~pattrsn/61CS99/lectures/lec11-ptr.ppt",
+      "pdf": "https://people.eecs.berkeley.edu/~pattrsn/61CS99/lectures/lec11-ptr.pdf",
+      "pages": null
+    },
+    {
+      "name": "berksched-33.ppt",
+      "catalog": "berksched",
+      "office": "https://people.eecs.berkeley.edu/~pattrsn/61CS99/lectures/lec12-io.ppt",
+      "pdf": "https://people.eecs.berkeley.edu/~pattrsn/61CS99/lectures/lec12-io.pdf",
+      "pages": null
+    },
+    {
+      "name": "berksched-36.ppt",
+      "catalog": "berksched",
+      "office": "https://people.eecs.berkeley.edu/~pattrsn/61CS99/lectures/lec13-interrupt.ppt",
+      "pdf": "https://people.eecs.berkeley.edu/~pattrsn/61CS99/lectures/lec13-interrupt.pdf",
+      "pages": null
+    },
+    {
+      "name": "mit-arch-00.ppt",
+      "catalog": "mit-arch",
+      "office": "https://groups.csail.mit.edu/cag/pub/6.893-f2000/lectures/l01-introduction.ppt",
+      "pdf": "https://groups.csail.mit.edu/cag/pub/6.893-f2000/lectures/l01-introduction.pdf",
+      "pages": null
+    },
+    {
+      "name": "mit-arch-02.ppt",
+      "catalog": "mit-arch",
+      "office": "https://groups.csail.mit.edu/cag/pub/6.893-f2000/lectures/l02-vlsi-for-archs.ppt",
+      "pdf": "https://groups.csail.mit.edu/cag/pub/6.893-f2000/lectures/l02-vlsi-for-archs.pdf",
+      "pages": null
+    },
+    {
+      "name": "mit-arch-19.ppt",
+      "catalog": "mit-arch",
+      "office": "https://groups.csail.mit.edu/cag/pub/6.893-f2000/lectures/l04-lowpower.ppt",
+      "pdf": "https://groups.csail.mit.edu/cag/pub/6.893-f2000/lectures/l04-lowpower.pdf",
+      "pages": null
+    },
+    {
+      "name": "mit-arch-21.ppt",
+      "catalog": "mit-arch",
+      "office": "https://groups.csail.mit.edu/cag/pub/6.893-f2000/lectures/l05-parallel.ppt",
+      "pdf": "https://groups.csail.mit.edu/cag/pub/6.893-f2000/lectures/l05-parallel.pdf",
+      "pages": null
+    },
+    {
+      "name": "mit-arch-32.ppt",
+      "catalog": "mit-arch",
+      "office": "https://groups.csail.mit.edu/cag/pub/6.893-f2000/lectures/l06-tera.ppt",
+      "pdf": "https://groups.csail.mit.edu/cag/pub/6.893-f2000/lectures/l06-tera.pdf",
+      "pages": null
+    },
+    {
+      "name": "mit-arch-36.ppt",
+      "catalog": "mit-arch",
+      "office": "https://groups.csail.mit.edu/cag/pub/6.893-f2000/lectures/l07-occam.ppt",
+      "pdf": "https://groups.csail.mit.edu/cag/pub/6.893-f2000/lectures/l07-occam.pdf",
+      "pages": null
+    },
+    {
+      "name": "vic-transition-intro-cn.docx",
+      "catalog": "vic-transition",
+      "office": "https://content.vic.gov.au/sites/default/files/2026-06/Simplified-Chinese-information-sheet-transition-to-school.docx",
+      "pdf": "https://content.vic.gov.au/sites/default/files/2026-06/Simplified-Chinese-information-sheet-transition-to-school.pdf",
+      "pages": null
+    },
+    {
+      "name": "vic-transition-intro-tc.docx",
+      "catalog": "vic-transition",
+      "office": "https://content.vic.gov.au/sites/default/files/2026-06/Traditional-Chinese-information-sheet-transition-to-school.docx",
+      "pdf": "https://content.vic.gov.au/sites/default/files/2026-06/Traditional-Chinese-information-sheet-transition-to-school.pdf",
+      "pages": null,
+      "lang": "zh-Hant"
+    },
+    {
+      "name": "vic-transition-fact-cn.docx",
+      "catalog": "vic-transition",
+      "office": "https://content.vic.gov.au/sites/default/files/2026-06/Simplified-Chinese_Transition_to_School_Factsheet.docx",
+      "pdf": "https://content.vic.gov.au/sites/default/files/2026-06/Simplified-Chinese_Transition_to_School_Factsheet.pdf",
+      "pages": null
+    },
+    {
+      "name": "vic-transition-fact-tc.docx",
+      "catalog": "vic-transition",
+      "office": "https://content.vic.gov.au/sites/default/files/2026-06/Traditional-Chinese_Transition_to_School_Factsheet.docx",
+      "pdf": "https://content.vic.gov.au/sites/default/files/2026-06/Traditional-Chinese_Transition_to_School_Factsheet.pdf",
+      "pages": null,
+      "lang": "zh-Hant"
+    },
+    {
+      "name": "vic-transition-guide-cn.docx",
+      "catalog": "vic-transition",
+      "office": "https://www.vic.gov.au/sites/default/files/2023-10/Chinese-simplified-guidelines-to-help-families-complete-TLD-Statement.docx",
+      "pdf": "https://www.vic.gov.au/sites/default/files/2023-10/Chinese-simplified-guidelines-to-help-families-complete-TLD-Statement.pdf",
+      "pages": null
+    },
+    {
+      "name": "vic-transition-letter-cn.docx",
+      "catalog": "vic-transition",
+      "office": "https://content.vic.gov.au/sites/default/files/2026-06/Simplified-Chinese-Letter-Transition-Statement.docx",
+      "pdf": "https://content.vic.gov.au/sites/default/files/2026-06/Simplified-Chinese-Letter-Transition-Statement.pdf",
+      "pages": null
+    },
+    {
+      "name": "vic-transition-letter-tc.docx",
+      "catalog": "vic-transition",
+      "office": "https://content.vic.gov.au/sites/default/files/2026-06/Traditional-Chinese-Letter-Transition-Statement.docx",
+      "pdf": "https://content.vic.gov.au/sites/default/files/2026-06/Traditional-Chinese-Letter-Transition-Statement.pdf",
+      "pages": null,
+      "lang": "zh-Hant"
+    },
+    {
+      "name": "vic-privacy-cn.docx",
+      "catalog": "vic-privacy",
+      "office": "https://content.vic.gov.au/sites/default/files/2026-02/SchoolsPrivacyPolicy-ForParents-Simplified_Chinese.docx",
+      "pdf": "https://content.vic.gov.au/sites/default/files/2026-02/SchoolsPrivacyPolicy-ForParents-Simplified_Chinese.pdf",
+      "pages": null
+    },
+    {
+      "name": "vic-privacy-mandarin.docx",
+      "catalog": "vic-privacy",
+      "office": "https://content.vic.gov.au/sites/default/files/2026-02/SchoolsPrivacyPolicy-ForParents-Mandarin.docx",
+      "pdf": "https://content.vic.gov.au/sites/default/files/2026-02/SchoolsPrivacyPolicy-ForParents-Mandarin.pdf",
+      "pages": null,
+      "lang": "zh"
+    },
+    {
+      "name": "nz-dia-cn.doc",
+      "catalog": "nz-dia",
+      "office": "https://www.dia.govt.nz/Pubforms.nsf/URL/Kia_Tutahi_Simplified_Chinese.doc/$file/Kia_Tutahi_Simplified_Chinese.doc",
+      "pdf": "https://www.dia.govt.nz/Pubforms.nsf/URL/Kia_Tutahi_Simplified_Chinese.pdf/$file/Kia_Tutahi_Simplified_Chinese.pdf",
+      "pages": null,
+      "listedOffice": "http://www.dia.govt.nz/Pubforms.nsf/URL/Kia_Tutahi_Simplified_Chinese.doc/$file/Kia_Tutahi_Simplified_Chinese.doc",
+      "listedPdf": "http://www.dia.govt.nz/Pubforms.nsf/URL/Kia_Tutahi_Simplified_Chinese.pdf/$file/Kia_Tutahi_Simplified_Chinese.pdf"
+    },
+    {
+      "name": "nz-dia-tc.doc",
+      "catalog": "nz-dia",
+      "office": "https://www.dia.govt.nz/Pubforms.nsf/URL/Kia_Tutahi_Traditional_Chinese.doc/$file/Kia_Tutahi_Traditional_Chinese.doc",
+      "pdf": "https://www.dia.govt.nz/Pubforms.nsf/URL/Kia_Tutahi_Traditional_Chinese.pdf/$file/Kia_Tutahi_Traditional_Chinese.pdf",
+      "pages": null,
+      "lang": "zh-Hant",
+      "listedOffice": "http://www.dia.govt.nz/Pubforms.nsf/URL/Kia_Tutahi_Traditional_Chinese.doc/$file/Kia_Tutahi_Traditional_Chinese.doc",
+      "listedPdf": "http://www.dia.govt.nz/Pubforms.nsf/URL/Kia_Tutahi_Traditional_Chinese.pdf/$file/Kia_Tutahi_Traditional_Chinese.pdf"
+    },
+    {
+      "name": "nz-dia-ko.doc",
+      "catalog": "nz-dia",
+      "office": "https://www.dia.govt.nz/Pubforms.nsf/URL/Kia_Tutahi_Korean.doc/$file/Kia_Tutahi_Korean.doc",
+      "pdf": "https://www.dia.govt.nz/Pubforms.nsf/URL/Kia_Tutahi_Korean.pdf/$file/Kia_Tutahi_Korean.pdf",
+      "pages": null,
+      "lang": "ko",
+      "listedOffice": "http://www.dia.govt.nz/Pubforms.nsf/URL/Kia_Tutahi_Korean.doc/$file/Kia_Tutahi_Korean.doc",
+      "listedPdf": "http://www.dia.govt.nz/Pubforms.nsf/URL/Kia_Tutahi_Korean.pdf/$file/Kia_Tutahi_Korean.pdf"
+    },
+    {
+      "name": "nz-dia-mi.doc",
+      "catalog": "nz-dia",
+      "office": "https://www.dia.govt.nz/Pubforms.nsf/URL/Kia_Tutahi_Maori.doc/$file/Kia_Tutahi_Maori.doc",
+      "pdf": "https://www.dia.govt.nz/Pubforms.nsf/URL/Kia_Tutahi_Maori.pdf/$file/Kia_Tutahi_Maori.pdf",
+      "pages": null,
+      "lang": "mi",
+      "listedOffice": "http://www.dia.govt.nz/Pubforms.nsf/URL/Kia_Tutahi_Maori.doc/$file/Kia_Tutahi_Maori.doc",
+      "listedPdf": "http://www.dia.govt.nz/Pubforms.nsf/URL/Kia_Tutahi_Maori.pdf/$file/Kia_Tutahi_Maori.pdf"
+    }
+  ],
+  "passive": [
+    "vic-kinders-arabic.docx",
+    "vic-kinders-english.docx",
+    "vic-kinders-hindi.docx",
+    "vic-kinders-korean.docx",
+    "vic-kinders-macedonian.docx",
+    "vic-kinders-simplified.docx",
+    "vic-kinders-traditional.docx",
+    "vic-kinders-vietnamese.docx",
+    "hci-eval-05.pptx"
+  ],
+  "hosts": {
+    "vic-kinders": [
+      "www.education.vic.gov.au"
+    ],
+    "hci-eval": [
+      "www.nngroup.com"
+    ]
+  },
+  "accessDenied": [
+    "kyushu-30.ppt",
+    "kyushu-32.ppt",
+    "kyushu-34.ppt",
+    "kyushu-36.ppt",
+    "kyushu-38.ppt",
+    "kyushu-40.ppt",
+    "kyushu-44.ppt",
+    "kyushu-46.ppt",
+    "kyushu-52.ppt",
+    "kyushu-56.ppt",
+    "kyushu-62.ppt",
+    "kyushu-70.ppt"
+  ]
+}

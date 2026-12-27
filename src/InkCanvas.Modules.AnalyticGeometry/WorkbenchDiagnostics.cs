@@ -71,11 +71,15 @@ public static class WorkbenchDiagnostics
             window.Execute(window.FormulaInput.Text); await window.CalculateAsync();
             Check("template expression uses the normal construction and algebra pipeline", window.Evaluation.Values.GetValueOrDefault("h")?.Defined == true);
             window.FormulaInput.Text = "k(x)=(x)/(7)";
+            window.FormulaInput.FocusInput();
+            await Task.Delay(70);
+            int denominatorLength = 0;
             if (nativeFormula is not null)
             {
                 var document = nativeFormula.TextDocument;
                 var denominator = document.GetRange(0, 0);
-                if (denominator.FindText("7", int.MaxValue, FindOptions.None) > 0)
+                denominatorLength = denominator.FindText("7", int.MaxValue, FindOptions.None);
+                if (denominatorLength > 0)
                 {
                     document.Selection.SetRange(denominator.StartPosition, denominator.EndPosition);
                     document.Selection.TypeText("4");
@@ -84,7 +88,8 @@ public static class WorkbenchDiagnostics
             }
             Check("native text selection edits a denominator without rebuilding the fraction",
                 window.FormulaInput.Text == "k(x)=(x)/(4)" && window.FormulaMathML?.Contains("mfrac") == true,
-                new { window.FormulaInput.Text, window.FormulaMathML });
+                new { window.FormulaInput.Text, window.FormulaMathML, denominatorLength,
+                    documentText = nativeFormula?.TextDocument.GetRange(0, int.MaxValue).Text });
             var workbench = (Controls.Controls.WindowFrame)window.Content;
             var backdrop = workbench.Background;
             workbench.Background = new SolidColorBrush(workbench.ActualTheme == ElementTheme.Dark
@@ -155,7 +160,7 @@ public static class WorkbenchDiagnostics
             window.Keyboard.MaxWidth = keyboardMaxWidth;
 
             ButtonBase Key(string key) => Descendants(window.Keyboard).OfType<ButtonBase>()
-                .Single(button => AutomationProperties.GetName(button) == "公式键 " + key);
+                .Single(button => AutomationProperties.GetAutomationId(button) == "FormulaKey:" + key);
             void InvokeKey(string key) => ((IInvokeProvider)FrameworkElementAutomationPeer.CreatePeerForElement(Key(key))
                 .GetPattern(PatternInterface.Invoke)).Invoke();
 
@@ -468,20 +473,24 @@ public static class WorkbenchDiagnostics
                 }
                 throw new InvalidOperationException($"Radius dialog did not open. {window.StatusText}");
             }
-            void InvokeDialogButton(ContentDialog dialog, string name)
+            async Task InvokeDialogButtonAsync(string name)
             {
+                var dialog = await WaitForRadiusDialog();
                 var buttons = Descendants(dialog).OfType<Button>().ToArray();
                 var button = buttons.FirstOrDefault(candidate => candidate.Name == name)
                     ?? throw new InvalidOperationException($"Missing {name}. Buttons: {string.Join(", ", buttons.Select(candidate => candidate.Name))}");
                 ((IInvokeProvider)new ButtonAutomationPeer(button).GetPattern(PatternInterface.Invoke)).Invoke();
+                for (int attempt = 0; attempt < 60; attempt++)
+                {
+                    await Task.Delay(50);
+                    if (!window.HasOpenToolDialog && RadiusDialog() is null) return;
+                }
+                throw new InvalidOperationException($"Tool dialog did not close after {name}. {window.StatusText}");
             }
-            InvokeDialogButton(await WaitForRadiusDialog(), "CloseButton");
-            for (int attempt = 0; attempt < 20 && RadiusDialog() is not null; attempt++) await Task.Delay(50);
-            await Task.Delay(350);
+            await InvokeDialogButtonAsync("CloseButton");
             Check("cancelling radius input leaves no extra center point", window.Document.State.Objects.Count == beforeDialog);
             Pick(0, -4);
-            InvokeDialogButton(await WaitForRadiusDialog(), "PrimaryButton");
-            await Task.Delay(200);
+            await InvokeDialogButtonAsync("PrimaryButton");
             await window.CalculateAsync();
             Check("confirming radius input creates the center and circle", window.Document.State.Objects.Count == beforeDialog + 2
                 && LastValue().Radius == 3);
@@ -589,8 +598,7 @@ public static class WorkbenchDiagnostics
             await SelectDrawingTool("定长线段");
             int beforeFixedSegment = window.Document.State.Objects.Count;
             Pick(-5, -3);
-            InvokeDialogButton(await WaitForRadiusDialog(), "PrimaryButton");
-            await Task.Delay(220);
+            await InvokeDialogButtonAsync("PrimaryButton");
             await window.CalculateAsync();
             var fixedObjects = window.Document.State.Objects.Skip(beforeFixedSegment).ToArray();
             bool createdFixedSegment = fixedObjects.Length == 2 && LastValue().Kind == GeometryKind.Segment
@@ -627,8 +635,7 @@ public static class WorkbenchDiagnostics
 
             await SelectDrawingTool("按高度拉伸");
             view.PickConstructionAt(view.Project(new(4, -1, 0)));
-            InvokeDialogButton(await WaitForRadiusDialog(), "PrimaryButton");
-            await Task.Delay(200);
+            await InvokeDialogButtonAsync("PrimaryButton");
             await window.CalculateAsync();
             Check("3D prism extrusion accepts the filled polygon and defaults to height three",
                 LastValue().Kind == GeometryKind.Solid && Math.Abs(LastValue().Number - 24) < 1e-8);
@@ -885,7 +892,11 @@ public static class WorkbenchDiagnostics
             window?.Close();
             await File.WriteAllTextAsync(Path.Combine(directory, "workbench.json"), JsonSerializer.Serialize(checks, new JsonSerializerOptions { WriteIndented = true }));
         }
-        void Check(string check, bool pass, object detail = null) => checks.Add(new { check, pass, detail });
+        void Check(string check, bool pass, object detail = null)
+        {
+            if (!pass) Environment.ExitCode = 1;
+            checks.Add(new { check, pass, detail });
+        }
     }
 
     private static async Task CheckHandwritingAsync(GeometryWorkbenchWindow window, Expander dock, Action<string, bool, object> check)
@@ -896,7 +907,7 @@ public static class WorkbenchDiagnostics
         var numerator = Stroke(110, 15, 110, 39);
         var bar = Stroke(96, 47, 125, 48);
         var denominator = Stroke(110, 55, 110, 80);
-        pad.Controller.Document.AddRange([numerator, bar, denominator]);
+        pad.Controller.Document.AddRange(new[] { numerator, bar, denominator });
         await WaitForPreview();
         check("workbench automatically recognizes a handwritten fraction", pad.LastRecognition?.Expression == "(1)/(1)"
             && pad.LastRecognition.MathML?.Contains("<mfrac>") == true, pad.LastRecognition?.Expression);

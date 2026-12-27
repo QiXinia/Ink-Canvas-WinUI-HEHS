@@ -1,4 +1,5 @@
 using InkCanvas.Controls.Controls;
+using InkCanvas.Core.Localization;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 
@@ -6,8 +7,29 @@ namespace InkCanvas.Modules.Stylus;
 
 internal sealed class StylusSettingsView : UserControl
 {
-    private static readonly string[] Actions = { "不处理", "画笔", "荧光笔", "面积橡皮", "整笔橡皮", "选择", "形状工具", "拖动画布", "撤销", "重做", "增大笔宽", "减小笔宽" };
-    private static readonly string[] Modes = { "按住临时切换", "固定切换", "再次按下还原" };
+    // Order must match StylusAction / StylusSwitchMode.
+    private static string[] Actions() => new[]
+    {
+        Loc.T("modules.stylus.settings.action.none"),
+        Loc.T("app.toolHint.pen"),
+        Loc.T("floatingBar.highlighter.label"),
+        Loc.T("settings.inkOptions.eraserMode.area"),
+        Loc.T("settings.inkOptions.eraserMode.stroke"),
+        Loc.T("floatingBar.select.label"),
+        Loc.T("floatingBar.shape.label"),
+        Loc.T("app.toolHint.pan"),
+        Loc.T("floatingBar.undo.label"),
+        Loc.T("floatingBar.redo.label"),
+        Loc.T("controls.selectionToolbar.increaseWidth"),
+        Loc.T("controls.selectionToolbar.decreaseWidth"),
+    };
+
+    private static string[] Modes() => new[]
+    {
+        Loc.T("modules.stylus.settings.mode.hold"),
+        Loc.T("modules.stylus.settings.mode.permanent"),
+        Loc.T("modules.stylus.settings.mode.toggleBack"),
+    };
     private readonly StylusService _service;
     private readonly StackPanel _rows = new() { Spacing = 16 };
     private readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap, FontSize = 13 };
@@ -52,7 +74,7 @@ internal sealed class StylusSettingsView : UserControl
             if (!binding.Input.StartsWith("pen:", StringComparison.Ordinal))
             {
                 var delete = new TouchIconButton { Glyph = Glyphs.Delete, Width = 40, Height = 40 };
-                ToolTipService.SetToolTip(delete, "删除按钮映射");
+                ToolTipService.SetToolTip(delete, Loc.T("modules.stylus.settings.removeBinding"));
                 delete.Click += (_, _) =>
                 {
                     _service.Settings.Bindings.RemoveAll(item => item.Input == binding.Input);
@@ -64,11 +86,13 @@ internal sealed class StylusSettingsView : UserControl
             var editors = new Grid { ColumnSpacing = 12 };
             editors.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
             editors.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
-            var action = new ComboBox { ItemsSource = Actions, SelectedIndex = (int)binding.Action, HorizontalAlignment = HorizontalAlignment.Stretch, MinWidth = 0 };
-            var mode = new ComboBox { ItemsSource = Modes, SelectedIndex = (int)binding.Mode, HorizontalAlignment = HorizontalAlignment.Stretch, MinWidth = 0,
+            var action = new ComboBox { ItemsSource = Actions(), SelectedIndex = (int)binding.Action, HorizontalAlignment = HorizontalAlignment.Stretch, MinWidth = 0 };
+            var mode = new ComboBox { ItemsSource = Modes(), SelectedIndex = (int)binding.Mode, HorizontalAlignment = HorizontalAlignment.Stretch, MinWidth = 0,
                 IsEnabled = binding.Action is >= StylusAction.Pen and <= StylusAction.Pan };
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(action, binding.Name + "操作");
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(mode, binding.Name + "切换方式");
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(action,
+                Loc.T("modules.stylus.settings.actionNameFormat", binding.Name));
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(mode,
+                Loc.T("modules.stylus.settings.modeNameFormat", binding.Name));
             void Save()
             {
                 int index = _service.Settings.Bindings.FindIndex(item => item.Input == binding.Input);
@@ -88,8 +112,12 @@ internal sealed class StylusSettingsView : UserControl
 
     private void Refresh()
     {
-        _learn.Content = _service.IsLearning ? "取消学习" : "学习数位板 / 驱动按钮";
-        _status.Text = _service.IsLearning ? "请在 15 秒内按下按钮或组合键，Esc 取消。" : "可学习键盘键、组合键、鼠标右键 / 中键 / 扩展键及标准 HID 按钮。";
+        _learn.Content = _service.IsLearning
+            ? Loc.T("modules.stylus.settings.stopLearning")
+            : Loc.T("modules.stylus.settings.startLearning");
+        _status.Text = _service.IsLearning
+            ? Loc.T("modules.stylus.settings.learningHint")
+            : Loc.T("modules.stylus.settings.idleHint");
         _learn.IsEnabled = _service.Settings.Enabled;
     }
 }

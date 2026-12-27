@@ -436,6 +436,8 @@
   "controls.boardCloud.uploadCurrent": "رفع اللوحة الحالية",
   "controls.boardCloud.openCopy": "فتح النسخة السحابية · {0}",
   "controls.boardCloud.processing": "جارٍ المعالجة…",
+  "controls.boardCloud.mobileNotice": "تنتهي الجلسة عند إغلاق اللوحة. تُرفع السبورة كاملة يدويًا وتُحفظ التنزيلات كنسخ في المكتبة.",
+  "controls.boardCloud.transferLimit": "الحد الأقصى لكل سبورة على هذا الجهاز هو {0} MiB.",
   "controls.pdfOrganizer.browse": "استعراض",
   "controls.pdfOrganizer.organize": "تنظيم",
   "controls.pdfOrganizer.moveUp": "نقل لأعلى",

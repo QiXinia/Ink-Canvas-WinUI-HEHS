@@ -3,13 +3,70 @@ import test from 'node:test';
 import { InkDocument, InkPoint, InkStroke, PenNib, StrokeAttributes, TaperKind, UndoStack, matrixFromArray } from '@inkcanvas/core';
 import { normalizePenOffset } from '../harmony/core/src/main/ets/input/TouchCalibration.ts';
 import { predictInkTail } from '../harmony/core/src/main/ets/ink/InkPrediction.ts';
-import { stringifyIcink } from '../harmony/core/src/main/ets/persistence/IcinkCodec.ts';
+import { parseIcink, stringifyIcink } from '../harmony/core/src/main/ets/persistence/IcinkCodec.ts';
 import { InkController } from '../harmony/ink/src/main/ets/InkController.ts';
 import { InkTool, PalmTouchMode, PointerKind, PointerSample } from '../harmony/ink/src/main/ets/ControllerTypes.ts';
 import { FOLLOW_WIDTH, FOLLOW_HEIGHT, matchWindowAnchor, matchWindowFrame } from '../harmony/entry/src/main/ets/entryability/WindowFrameMatch.ts';
 import { matchPresentation } from '../harmony/entry/src/main/ets/entryability/PresentationFrameMatch.ts';
 import { PdfReadingLayout } from '../harmony/entry/src/main/ets/pages/PdfReadingLayout.ts';
 import { CommittedStrokeCommands, LiveStrokeCommands, sceneCommandForStroke } from '../harmony/ink/src/main/ets/SceneBuilder.ts';
+
+test('editing selection width preserves pressure, tilt and undo state and updates the rendered and saved line', () => {
+  const controller = new InkController();
+  const stroke = new InkStroke(new StrokeAttributes());
+  stroke.Attributes.BaseWidth = 4;
+  stroke.restorePoints([new InkPoint(12, 45, 0.16, 0.73, 0, 5, -7, true),
+    new InkPoint(60, 45, 0.87, 6.2, 22, 12, -14, true)]);
+  stroke.complete();
+  const before = stroke.clone();
+  const width = stroke.bounds().height();
+  controller.Document.add(stroke);
+  controller.Tool = InkTool.Select;
+  controller.SelectAll();
+  const oldScene = sceneCommandForStroke(stroke, false);
+  controller.ScaleSelectionWidth(1.25);
+  assert.deepEqual(stroke.Points.map(p => p.Width), [0.73 * 1.25, 6.2 * 1.25]);
+  assert.ok(stroke.bounds().height() > width);
+  assert.notDeepEqual(sceneCommandForStroke(stroke, false), oldScene);
+  const adjusted = stroke.clone();
+  assert.deepEqual(parseIcink(stringifyIcink([stroke]))[0].Points, stroke.Points);
+  controller.CurrentAttributes.BaseWidth = 2;
+  controller.RestoreSelectionWidth();
+  assert.deepEqual(stroke.Points.map(p => p.Width), [0.365, 3.1]);
+  controller.Undo();
+  assert.deepEqual(stroke.Points, adjusted.Points);
+  controller.Undo();
+  assert.deepEqual(stroke.Points, before.Points);
+  controller.Redo();
+  assert.deepEqual(stroke.Points, adjusted.Points);
+});
+
+test('mixed ink wash and fill selection scales only the painted outline and restores brush width', () => {
+  const controller = new InkController();
+  controller.InkWashWidth = 32;
+  const brush = new InkStroke(new StrokeAttributes());
+  brush.Attributes.BaseWidth = 100;
+  brush.Attributes.TaperKind = TaperKind.InkWash;
+  brush.restorePoints([new InkPoint(5, 10, 0.5, 50), new InkPoint(30, 10, 0.5, 70)]);
+  brush.complete();
+  const fill = new InkStroke(new StrokeAttributes());
+  fill.Attributes.BaseWidth = 4;
+  fill.ShapeSource = { GroupId: 'fill', Provider: 'drawing', Definition: '', FilledContourLengths: [3] };
+  fill.restorePoints([new InkPoint(2, 5, 0.5, 4), new InkPoint(6, 5, 0.5, 4), new InkPoint(5, 9, 0.5, 4)]);
+  fill.complete();
+  controller.Document.add(brush);
+  controller.Document.add(fill);
+  controller.Tool = InkTool.Select;
+  controller.SelectAll();
+  controller.ScaleSelectionWidth(2);
+  assert.equal(brush.Attributes.BaseWidth, 120);
+  assert.equal(brush.Points[0].Width, 60);
+  assert.equal(fill.Attributes.BaseWidth, 4);
+  controller.RestoreSelectionWidth();
+  assert.equal(brush.Attributes.BaseWidth, 32);
+  assert.equal(brush.Points[0].Width, 16);
+  assert.equal(fill.Points[0].Width, 4);
+});
 
 test('display smoothing preserves pointer samples, undo and exported ink', () => {
   function write(smooth) {

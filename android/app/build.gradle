@@ -1,0 +1,117 @@
+plugins {
+    id 'com.android.application'
+    id 'org.jetbrains.kotlin.android'
+}
+
+def officeDeviceSuite = providers.gradleProperty('officeDeviceSuite').orNull
+if (officeDeviceSuite != null && !(officeDeviceSuite in ['smoke', 'full'])) {
+    throw new GradleException("Expected officeDeviceSuite=smoke or full")
+}
+
+android {
+    namespace 'hehs.inkcanvas.qiqi'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'hehs.inkcanvas.qiqi'
+        minSdk 26
+        targetSdk 35
+        versionCode 1
+        versionName '0.1.0'
+    }
+
+    // The instrumented host is a distinct, launcher-free package, never a user's whiteboard.
+    if (officeDeviceSuite != null) {
+        buildTypes {
+            officeProbe {
+                initWith debug
+                applicationIdSuffix '.officeprobe'
+                matchingFallbacks = ['debug']
+            }
+        }
+        testBuildType 'officeProbe'
+        defaultConfig.testInstrumentationRunner 'hehs.inkcanvas.qiqi.OfficeDeviceRunner'
+    }
+    sourceSets.test.java.srcDir 'src/androidTest/metrics'
+    sourceSets.androidTest.java.srcDir 'src/androidTest/metrics'
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    kotlinOptions { jvmTarget = '17' }
+    testOptions { unitTests.includeAndroidResources = true }
+    androidResources { noCompress += 'wav' }
+    sourceSets.main.assets.srcDir layout.buildDirectory.dir('generated/inkAssets')
+}
+
+def projectRoot = rootProject.file('..')
+if (officeDeviceSuite != null) {
+    def corpus = layout.buildDirectory.file("officeDevice/${officeDeviceSuite}/inputs.zip")
+    def generated = layout.buildDirectory.dir('generated/officeDeviceAssets')
+    def prepareOfficeCases = tasks.register('prepareOfficeCases', Exec) {
+        workingDir projectRoot
+        commandLine providers.gradleProperty('officePython').getOrElse('python'), '-B',
+            'tools/android-office-cases.py', officeDeviceSuite
+        outputs.file corpus
+        // Always validate the local synthetic corpus before packaging it, even on incremental builds.
+        outputs.upToDateWhen { false }
+    }
+    def syncOfficeCases = tasks.register('syncOfficeCases', Sync) {
+        dependsOn prepareOfficeCases
+        from(zipTree(corpus)) { into 'office-device' }
+        into generated
+    }
+    android.sourceSets.androidTest.assets.srcDir generated
+    // The instrumentation lint model and asset merger both read this generated directory.
+    tasks.named('preBuild').configure { dependsOn syncOfficeCases }
+}
+
+def syncInkAssets = tasks.register('syncInkAssets', Sync) {
+    into layout.buildDirectory.dir('generated/inkAssets')
+    from(new File(projectRoot, 'harmony/entry/src/main/resources/rawfile/courseware')) {
+        // Android's asset merger transparently unpacks .gz files. The web renderer consumes gzip bytes.
+        rename { name -> name == 'x2t.wasm.gz' ? 'x2t.wasm.gzip' : name }
+    }
+    from(new File(projectRoot, 'harmony/entry/src/main/resources/rawfile/TimerDownNotice.wav'))
+    from(new File(projectRoot, 'parity/i18n/locales.json'))
+    from(new File(projectRoot, 'parity/icon-map.json'))
+    from(new File(projectRoot, 'parity/glyphs.json'))
+    from(new File(projectRoot, 'parity/i18n/catalog/en-US')) {
+        include '*.json'
+        into 'en-US'
+    }
+    from(new File(projectRoot, 'language-packs')) {
+        include 'inkcanvas.lang.*/strings.json'
+    }
+    from(new File(projectRoot, 'harmony/entry/src/main/resources/rawfile/fonts')) {
+        include 'FluentSystemIcons*.ttf'
+    }
+    from(new File(projectRoot, 'src/InkCanvas.App/Assets/Licenses/FluentSystemIcons.txt')) {
+        into 'licenses'
+    }
+    from(new File(projectRoot, 'LICENSE')) { into 'licenses' }
+}
+tasks.named('preBuild').configure { dependsOn syncInkAssets }
+
+// A pre-fetched SDK keeps device-independent tests reproducible on offline machines.
+tasks.withType(Test).configureEach {
+    if (project.hasProperty('robolectricSdkDir')) {
+        systemProperty 'robolectric.dependency.dir', project.file(project.property('robolectricSdkDir')).absolutePath
+    }
+    if (project.hasProperty('androidEvidenceDir')) {
+        def evidence = project.file(project.property('androidEvidenceDir'))
+        systemProperty 'ink.evidence', evidence.absolutePath
+        outputs.dir evidence
+    }
+    systemProperty 'robolectric.dependency.repo.url', 'https://repo.maven.apache.org/maven2'
+    maxHeapSize = '1536m'
+}
+
+dependencies {
+    implementation 'com.google.zxing:core:3.5.4'
+    implementation 'androidx.exifinterface:exifinterface:1.4.1'
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.json:json:20240303'
+    testImplementation 'org.robolectric:robolectric:4.14.1'
+}

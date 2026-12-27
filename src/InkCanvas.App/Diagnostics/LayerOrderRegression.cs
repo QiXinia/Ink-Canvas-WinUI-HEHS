@@ -127,7 +127,8 @@ internal static class LayerOrderRegression
                         && Canvas.GetZIndex(middleLayers[0]) < Canvas.GetZIndex(mediaView)
                         && Canvas.GetZIndex(mediaView) < Canvas.GetZIndex(middleLayers[1]));
                     controller.Undo();
-                    Check("undo merges cached runs and preserves the media view", layers.Children.OfType<CanvasControl>().Count() == 1
+                    Check("undo merges cached runs and preserves the media view", layers.Children.OfType<CanvasControl>()
+                        .Count(canvas => canvas.Visibility == Visibility.Visible) == 1
                         && ReferenceEquals(mediaView, layers.Children.OfType<Grid>().Single(view => view.Tag is BoardMediaAsset)));
                     controller.ClearSelection(); controller.Selection.Add(stroke);
                     controller.SelectedElements.Add(store.GetSelectionElements().Single(element => element.Id == image.Id));

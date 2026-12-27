@@ -24,7 +24,11 @@ public sealed partial class SettingsWindow
             RefreshRepositoryStatus();
             foreach (var refresh in _repositoryRefreshers) refresh();
             RefreshUpdateControls();
-            if (_workspace?.SelectedPage == Loc.T("settings.nav.modules") && (!ReferenceEquals(_displayedCatalog, updates.Catalog) || _displayedPending != updates.Pending.Count))
+            // Catalog is filtered for developer mode and materialized on every read.
+            // Changing progress must leave the focused card and scroll position intact.
+            if (_workspace?.SelectedPage == Loc.T("settings.nav.modules") &&
+                (_displayedCatalog is null || !_displayedCatalog.SequenceEqual(updates.Catalog)
+                    || _displayedPending != updates.Pending.Count))
                 QueueRebuild();
         });
     }

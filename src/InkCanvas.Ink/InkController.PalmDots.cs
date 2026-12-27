@@ -36,7 +36,7 @@ public sealed partial class InkController
                 continue;
             }
             TrackParallelEraseReplacement(dot.Stroke, []);
-            Document.RemoveAll([dot.Stroke]);
+            Document.RemoveAll(new[] { dot.Stroke });
             removedAnimation |= _dotAnimations.RemoveAll(animation => ReferenceEquals(animation.Source, dot.Stroke)) > 0;
             changed = true;
         }

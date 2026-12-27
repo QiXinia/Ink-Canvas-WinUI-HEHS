@@ -436,6 +436,8 @@
   "controls.boardCloud.uploadCurrent": "Geçerli panoyu karşıya yükle",
   "controls.boardCloud.openCopy": "Bulut kopyasını aç · {0}",
   "controls.boardCloud.processing": "İşleniyor…",
+  "controls.boardCloud.mobileNotice": "Bu paneli kapattığınızda oturum sona erer. Tahtanın tamamını elle yükleyin. İndirilen tahtalar kitaplığa kopya olarak kaydedilir.",
+  "controls.boardCloud.transferLimit": "Bu cihazda her tahta için sınır {0} MiB.",
   "controls.pdfOrganizer.browse": "Gözat",
   "controls.pdfOrganizer.organize": "Düzenle",
   "controls.pdfOrganizer.moveUp": "Yukarı taşı",

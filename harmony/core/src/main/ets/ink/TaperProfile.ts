@@ -1,7 +1,7 @@
 // @parity src/InkCanvas.Core/Ink/TaperProfile.cs（含 SimulatedPressureTaper.cs 新增笔锋）
 // 因果增量笔锋：只读写 tipIndex 及之前的点；宽度只增不减；抬笔不重算。
 // 基线演进同步（2026-11-19）：类化 TaperProfile（有状态实例，InkStroke 持有）；
-// 新增 SmoothPen/SoftPen/Natural/Calligraphy（SimulatedPressureTaper：时间戳虚拟压感 +
+// SmoothPen/SoftPen/Natural/Calligraphy/InkWash（SimulatedPressureTaper：时间戳虚拟压感 +
 // 距离三次笔尾）与 StablePointCount（前缀已冻结点数，供撤销/回放前缀复用）。
 import { InkPoint } from './InkPoint';
 import { TaperKind } from './StrokeAttributes';
@@ -12,12 +12,10 @@ export interface TaperOptionsInput {
   TipRatio?: number;
 }
 
-// 真实手写笔压感到宽度的调制因子（鸿蒙 M-Pencil 平台增强，C# 端暂无对应能力）。
-// 设计约束：p=0.5（常规按压力度/中立点）必须返回 1.0，使硬件路径在中立按压下与速度笔锋
-// 完全重合；轻压收细、重压加粗，硬截断防止极端采样产生毛刺。仅在 InkPoint.HasPressure
-// 为 true 时由 settlePoint 施加，黄金向量与手指/鼠标路径逐位不变。
+// Standalone taper operations use the same pressure scale as the Windows profiles.
+// Live stylus strokes use HardwarePressureProfile instead.
 export function pressureWidthFactor(pressure: number): number {
-  return clamp(0.5 + pressure, 0.35, 1.4);
+  return 0.25 + 1.5 * clamp(pressure, 0, 1);
 }
 
 export function settlePoint(points: InkPoint[], index: number, candidate: number): void {
@@ -43,12 +41,13 @@ function smoothStep(value: number): number {
   return value * value * (3 - 2 * value);
 }
 
-// 设备真实压感因子：p=0.5（无压感设备/手指）为中性 1.0，因此上游黄金向量不变。
-// 0 -> 0.45x，0.5 -> 1.0x，1 -> 1.35x。
-function devicePressureScale(pressure: number): number {
-  if (pressure <= 0.5) {
-    return 0.45 + 0.55 * clamp(pressure / 0.5, 0, 1);
-  }
+// Earlier imported samples can carry normalized pressure without a HasPressure
+// flag. Keep their established simulated-taper scale. New stylus packets use
+// HardwarePressureProfile and bypass the simulated taper from the first report.
+function legacyPressureScale(point: InkPoint): number {
+  if (point.HasPressure !== undefined) return 1;
+  const pressure = point.Pressure;
+  if (pressure <= 0.5) return 0.45 + 0.55 * clamp(pressure / 0.5, 0, 1);
   return 1 + 0.35 * clamp((pressure - 0.5) / 0.5, 0, 1);
 }
 
@@ -161,7 +160,7 @@ export class SimulatedPressureTaperProfile extends TaperProfile {
   }
 
   StablePointCount(count: number): number {
-    return this.kindValue === TaperKind.Natural || this.kindValue === TaperKind.Calligraphy
+    return this.kindValue === TaperKind.Natural || this.kindValue === TaperKind.Calligraphy || this.kindValue === TaperKind.InkWash
       ? this.stable
       : count;
   }
@@ -194,10 +193,13 @@ export class SimulatedPressureTaperProfile extends TaperProfile {
       ratio = 0.42 + 0.66 * Math.pow(pressure, 0.85);
     } else if (this.kindValue === TaperKind.Calligraphy) {
       ratio = 0.24 + 1.05 * Math.pow(pressure, 1.25);
+    } else if (this.kindValue === TaperKind.InkWash) {
+      ratio = 0.45 + 0.75 * Math.pow(pressure, 0.85);
     } else {
       ratio = 0.38 + 0.72 * pressure;
     }
-    if (this.kindValue === TaperKind.Calligraphy && tipIndex > 1) {
+    const inkWash = this.kindValue === TaperKind.InkWash;
+    if ((this.kindValue === TaperKind.Calligraphy || inkWash) && tipIndex > 1) {
       const ax = points[tipIndex - 1].X - points[tipIndex - 2].X;
       const ay = points[tipIndex - 1].Y - points[tipIndex - 2].Y;
       const bx = current.X - points[tipIndex - 1].X;
@@ -216,12 +218,12 @@ export class SimulatedPressureTaperProfile extends TaperProfile {
     this.ratio = tipIndex === 0 ? ratio : this.ratio + response * (ratio - this.ratio);
 
     if (this.kindValue === TaperKind.SmoothPen || this.kindValue === TaperKind.SoftPen) {
-      settlePoint(points, tipIndex, baseWidth * this.ratio * devicePressureScale(current.Pressure));
+      settlePoint(points, tipIndex, baseWidth * this.ratio);
       return;
     }
 
-    const tipRatio = this.kindValue === TaperKind.Calligraphy ? 0.09 : 0.18;
-    const headLength = Math.max(5, baseWidth * 1.6);
+    const tipRatio = this.kindValue === TaperKind.Calligraphy || inkWash ? 0.09 : 0.18;
+    const headLength = inkWash ? 6 : Math.max(5, baseWidth * 1.6);
     // 起笔接触内的停顿/抖动不得抬高笔头：按到首点的实际距离增长。
     if (this.headDistance < headLength) {
       this.headDistance = Math.max(this.headDistance, distance(current, points[0]));
@@ -230,12 +232,12 @@ export class SimulatedPressureTaperProfile extends TaperProfile {
     const slot = tipIndex % this.widths.length;
     this.widths[slot] = baseWidth * this.ratio * head;
     this.distances[slot] = this.distanceAcc;
-    const tailLength = Math.max(10, baseWidth * (this.kindValue === TaperKind.Calligraphy ? 4 : 2.5));
+    const tailLength = inkWash ? 12 : Math.max(10, baseWidth * (this.kindValue === TaperKind.Calligraphy ? 4 : 2.5));
     const first = Math.max(this.stable, tipIndex - this.widths.length + 1);
     for (let index = first; index <= tipIndex; index++) {
       const progress = clamp((this.distanceAcc - this.distances[index % this.distances.length]) / tailLength, 0, 1);
       const cubic = 1 - Math.pow(1 - progress, 3);
-      settlePoint(points, index, this.widths[index % this.widths.length] * (tipRatio + (1 - tipRatio) * cubic) * devicePressureScale(points[index].Pressure));
+      settlePoint(points, index, this.widths[index % this.widths.length] * (tipRatio + (1 - tipRatio) * cubic));
       if (progress >= 1) {
         this.stable = index + 1;
       }
@@ -252,13 +254,13 @@ export function createTaperProfile(kind: TaperKind, options?: TaperOptionsInput)
     return new VelocityTaperProfile();
   }
   if (kind === TaperKind.SmoothPen || kind === TaperKind.SoftPen
-    || kind === TaperKind.Natural || kind === TaperKind.Calligraphy) {
+    || kind === TaperKind.Natural || kind === TaperKind.Calligraphy || kind === TaperKind.InkWash) {
     return new SimulatedPressureTaperProfile(kind);
   }
   return new TailTaperProfile(options);
 }
 
-// 兼容入口：无状态 kind（None/Tail/Velocity）单点应用；4 种模拟压感笔锋有跨点状态，
+// 兼容入口：无状态 kind（None/Tail/Velocity）单点应用；模拟压感笔锋有跨点状态，
 // 必须持有 profile 实例（InkStroke/effectiveWidths），此处显式抛错防止静默错值。
 export function applyTaperAt(
   points: InkPoint[],
@@ -268,7 +270,7 @@ export function applyTaperAt(
   options?: TaperOptionsInput
 ): void {
   if (kind === TaperKind.SmoothPen || kind === TaperKind.SoftPen
-    || kind === TaperKind.Natural || kind === TaperKind.Calligraphy) {
+    || kind === TaperKind.Natural || kind === TaperKind.Calligraphy || kind === TaperKind.InkWash) {
     throw new Error('simulated-pressure taper requires a per-stroke TaperProfile instance');
   }
   createTaperProfile(kind, kind === TaperKind.Tail ? options : undefined).Apply(points, tipIndex, baseWidth);
@@ -284,7 +286,7 @@ export function effectiveWidths(
   const points: InkPoint[] = [];
   for (let i = 0; i < inputPoints.length; i++) {
     const p = inputPoints[i];
-    points.push(new InkPoint(p.X, p.Y, p.Pressure, 0, p.TimeMs));
+    points.push(new InkPoint(p.X, p.Y, p.Pressure, 0, p.TimeMs, 0, 0, p.HasPressure === true));
   }
   const profile = createTaperProfile(kind, kind === TaperKind.Tail ? options : undefined);
   for (let tip = 0; tip < points.length; tip++) {
@@ -292,7 +294,9 @@ export function effectiveWidths(
   }
   const widths: number[] = [];
   for (let i = 0; i < points.length; i++) {
-    widths.push(points[i].Width);
+    const legacyScale = kind >= TaperKind.SmoothPen && kind <= TaperKind.Calligraphy ?
+      legacyPressureScale(inputPoints[i]) : 1;
+    widths.push(points[i].Width * legacyScale);
   }
   return widths;
 }

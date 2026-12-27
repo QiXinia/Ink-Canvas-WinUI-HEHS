@@ -1682,6 +1682,23 @@ public sealed class ConstructionTests
         Assert.DoesNotContain(state.Objects, item => item.Label == "temporary");
     }
 
+    [Theory]
+    [InlineData("ggbApplet.setValue('n', 9); while (true) {}")]
+    [InlineData("function ggbOnInit() { ggbApplet.setValue('n', 9); while (true) {} }")]
+    public void InterruptedAppletInitializationNeverCommitsPartialChanges(string script)
+    {
+        var document = new ConstructionDocument();
+        document.Execute("n=1");
+        document.Load(document.State with { AppletScript = script });
+        var original = document.State;
+
+        Assert.ThrowsAny<Exception>(document.InitializeApplet);
+
+        Assert.Same(original, document.State);
+        Assert.Empty(document.State.AppletListeners);
+        Assert.Contains(document.State.Objects, item => item.Label == "n" && item.Definition == "1");
+    }
+
     [Fact]
     public void GeoGebraClientReceivesHistoryAndExportWithoutConsumingRedo()
     {

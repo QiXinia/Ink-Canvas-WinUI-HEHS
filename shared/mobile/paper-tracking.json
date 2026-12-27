@@ -1,0 +1,10 @@
+[
+  {"name":"padded","w":101,"h":101,"stride":220,"step":2,"bg":32,"fg":230,"rect":[10,5,80,70],"rotation":0,"front":false,"expected":[0.1,0.05,0.8,0.05,0.8,0.7,0.1,0.7]},
+  {"name":"front","w":101,"h":101,"stride":108,"step":1,"bg":32,"fg":210,"rect":[10,5,80,70],"rotation":90,"front":true,"expected":[0.05,0.1,0.7,0.1,0.7,0.8,0.05,0.8]},
+  {"name":"landscape","w":101,"h":101,"stride":108,"step":1,"bg":32,"fg":210,"rect":[10,5,80,70],"rotation":180,"front":false,"expected":[0.2,0.3,0.9,0.3,0.9,0.95,0.2,0.95]},
+  {"name":"inverted","w":101,"h":101,"stride":108,"step":1,"bg":32,"fg":210,"rect":[10,5,80,70],"rotation":270,"front":true,"expected":[0.3,0.2,0.95,0.2,0.95,0.9,0.3,0.9]},
+  {"name":"downsampled","w":640,"h":480,"stride":672,"step":1,"bg":15,"fg":230,"rect":[130,51,555,318],"rotation":90,"front":false,"expected":[0.3356643357,0.2041884817,0.8881118881,0.2041884817,0.8881118881,0.8691099476,0.3356643357,0.8691099476]},
+  {"name":"dim","w":96,"h":80,"stride":200,"step":2,"bg":60,"fg":85,"rect":[10,20,76,59],"rotation":0,"front":false,"expected":[]},
+  {"name":"tiny","w":128,"h":100,"stride":160,"step":1,"bg":29,"fg":205,"rect":[13,9,24,26],"rotation":0,"front":false,"expected":[]},
+  {"name":"overfill","w":128,"h":100,"stride":160,"step":1,"bg":12,"fg":203,"rect":[1,0,126,99],"rotation":0,"front":false,"expected":[]}
+]

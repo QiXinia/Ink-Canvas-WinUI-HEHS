@@ -1,0 +1,172 @@
+{
+  "files": [
+    {
+      "source": "nihon6",
+      "input": "nihon6-mit21g_s56_kanji08-fdf90.docx",
+      "inputHash": "039f36752922f9beea0f749138039d4fc8849712c32162c71b83f9c2d65ecce1",
+      "name": "teaching-nihon6-mit21g_s56_kanji08-fdf90.docx",
+      "size": 79810,
+      "links": 2,
+      "sha256": "98ebff5d990cdf0da516ff8f568a4d4f246c2bf0dd15773676e36839324313ce",
+      "status": "selected"
+    },
+    {
+      "source": "nihon5",
+      "input": "nihon5-mit21g_s55_grammar02-ba151.pptx",
+      "inputHash": "7bf14ce3609539228f79e63be1c670d87602487fac3d2e84b316d931671b9ac7",
+      "name": "teaching-nihon5-mit21g_s55_grammar02-ba151.pptx",
+      "size": 850741,
+      "links": 2,
+      "sha256": "651c207fb815fbb21f5acaa4a9bae69dd4eb396f8dd9cacc936fb64180993866",
+      "status": "selected"
+    },
+    {
+      "source": "nihon5",
+      "input": "nihon5-mit21g_s55_grammar02s2-03bbd.docx",
+      "inputHash": "7b7c5576bb23a5bae3ff7e1da3a91d286e07e902818db3f9e74814f7bc6cc4bc",
+      "name": "teaching-nihon5-mit21g_s55_grammar02s2-03bbd.docx",
+      "size": 194495,
+      "links": 2,
+      "sha256": "1dcff1d7951afafa13a6b29e9a4e6774ad46060ee33ca03ad9d0efdc8d53f9a9",
+      "status": "selected"
+    },
+    {
+      "source": "nihon5",
+      "input": "nihon5-mit21g_s55_grammar03-72fe4.pptx",
+      "inputHash": "fa2504f2fe0b46655216798984cd36f067e90571656aea88e9580f961ca052f1",
+      "name": "teaching-nihon5-mit21g_s55_grammar03-72fe4.pptx",
+      "size": 1682995,
+      "links": 4,
+      "sha256": "0b8026a7214d6b859074053a0f5ac1f6a1c3c9a234c629c9b60977449ce10908",
+      "status": "selected"
+    },
+    {
+      "source": "comp",
+      "input": "comp-mit12_010_f24_lec10-e02c3.pptx",
+      "inputHash": "b5a9a110b0f2cdb1286280fb33a132c78cd5b6bde26a2c8877d64cf41b813f88",
+      "name": "teaching-comp-mit12_010_f24_lec10-e02c3.pptx",
+      "size": 1787290,
+      "links": 5,
+      "sha256": "30637a0595062498c3ea188ec5607bd7cfef4299d3fbcd6751ce4bd72f54f17b",
+      "status": "selected"
+    },
+    {
+      "source": "nihon5",
+      "input": "nihon5-mit21g_s55_ksg01-e7a7b.docx",
+      "inputHash": "be52970df2b1477e81f49eb41161316ddce2a81891eccab9c797b817f31e9501",
+      "name": "teaching-nihon5-mit21g_s55_ksg01-e7a7b.docx",
+      "size": 113153,
+      "links": 3,
+      "sha256": "3ead8ec4567c2e87b8f1e8c8798b7de93cf816c4c5c943e8b1cfe66b9f34223c",
+      "status": "selected"
+    },
+    {
+      "source": "nihon5",
+      "input": "nihon5-mit21g_s55_ksg04-da9d0.docx",
+      "inputHash": "b7be6e0815c8ac5ac4825b6aa44850fe7ebf29c5d31e2ac7920215c3e419de18",
+      "name": "teaching-nihon5-mit21g_s55_ksg04-da9d0.docx",
+      "size": 75583,
+      "links": 2,
+      "sha256": "cf90c1308a902ee91f4bca5b480229397fa43e176b252468fbaf565211887718",
+      "status": "selected"
+    },
+    {
+      "source": "nihon5",
+      "input": "nihon5-mit21g_s55_grammar04-dc4bf.pptx",
+      "inputHash": "8fe03c330ee956f53c873cbb64cede3c6e497c02234c9b0817f81385f57f512a",
+      "name": "teaching-nihon5-mit21g_s55_grammar04-dc4bf.pptx",
+      "size": 1540220,
+      "links": 5,
+      "sha256": "f124caa613b0fbb9ddb6c481b7da713bb87f6aa9f4441c7f1f9b078147ad1586",
+      "status": "selected"
+    },
+    {
+      "source": "comp",
+      "input": "comp-mit12_010_f24_lec04-fa3c7.pptx",
+      "inputHash": "260112dd2788882e8086820556fd7dae47041bda023fbb7a9121e808ccebc372",
+      "status": "non-web-link"
+    },
+    {
+      "source": "comp",
+      "input": "comp-mit12_010_f24_lec05-ab43c.pptx",
+      "inputHash": "36037fcc4ff6ba57eb71092b92dbd12339bb0f21939ff0fa70440161a7b82138",
+      "status": "embedded-or-media"
+    },
+    {
+      "source": "comp",
+      "input": "comp-mit12_010_f24_lec03-2f080.pptx",
+      "inputHash": "86bb5011af3258ffda346fbf90e4af5d6b2e839546506eb2008954c1aebabecb",
+      "status": "non-web-link"
+    },
+    {
+      "source": "nihon5",
+      "input": "nihon5-mit21g_s55_ksg03-ee329.docx",
+      "inputHash": "2d855a39d9d259049446b256828009dc42649edf3070c3c10d499fd4818733cd",
+      "name": "teaching-nihon5-mit21g_s55_ksg03-ee329.docx",
+      "size": 95033,
+      "links": 4,
+      "sha256": "ac483e8f41793dcdd5b1cf836d7e40ad7f08730672c9e0cacd266630eedc137f",
+      "status": "selected"
+    },
+    {
+      "source": "nihon6",
+      "input": "nihon6-mit21g_s56_kanji06-fca59.docx",
+      "inputHash": "a64d2a7577e2bb1b9bc64b3173feae61f98b8a90f78ad91b64d55701ebf612e9",
+      "name": "teaching-nihon6-mit21g_s56_kanji06-fca59.docx",
+      "size": 82054,
+      "links": 2,
+      "sha256": "a01b8e454f7d127f77fc817e261ee735262c623976e7086e6f29b1fec947c23c",
+      "status": "selected"
+    },
+    {
+      "source": "nihon6",
+      "input": "nihon6-mit21g_s56_kanji09-78505.docx",
+      "inputHash": "aa98b419cfa5b29de851eb30fdcb940ccb903db3dea3281320b2aeddd2ccb15a",
+      "name": "teaching-nihon6-mit21g_s56_kanji09-78505.docx",
+      "size": 80575,
+      "links": 2,
+      "sha256": "7861fbecc495ca01eef0316c04be37f0df487758095c0334c2a60c4710616f17",
+      "status": "selected"
+    },
+    {
+      "source": "nihon6",
+      "input": "nihon6-mit21g_s56_kanji07-fc5f3.docx",
+      "inputHash": "c10ece7b8be0588eb310d8bda55abaed8c1a32b11cd12162a11ca114723895f9",
+      "name": "teaching-nihon6-mit21g_s56_kanji07-fc5f3.docx",
+      "size": 80483,
+      "links": 2,
+      "sha256": "c269cff736794047439ce9fbfe67414d092a206cf6f91536eed23f7ed266d47e",
+      "status": "selected"
+    },
+    {
+      "source": "comp",
+      "input": "comp-mit12_010_f24_lec09-c8413.pptx",
+      "inputHash": "95e5db531e4dd10c276cca4dde1e95a5bf13fe42abaa26f67d28043f15c8b9db",
+      "name": "teaching-comp-mit12_010_f24_lec09-c8413.pptx",
+      "size": 1461560,
+      "links": 2,
+      "sha256": "a0e46f6f043fe5457e83c842e8542fc761459e05c34172e121872f85f40ccb71",
+      "status": "selected"
+    },
+    {
+      "source": "nihon5",
+      "input": "nihon5-mit21g_s55_ksg02-1b72b.docx",
+      "inputHash": "a494d397395708f9ceba20e0a3b83000ce5c7a6e7e35eba1368d71f4cba9b6e6",
+      "name": "teaching-nihon5-mit21g_s55_ksg02-1b72b.docx",
+      "size": 96064,
+      "links": 3,
+      "sha256": "3099e4cc851a86e00d2f97b5aefe1b78a0fc3ec1fb3b19f8d2cae397525ec89b",
+      "status": "selected"
+    },
+    {
+      "source": "nihon5",
+      "input": "nihon5-mit21g_s55_grammar02s1-23bb2.pptx",
+      "inputHash": "e311848cb47fe44f8ac172afb5afe04cf78733c2573d0d7443acf258a8d597e9",
+      "name": "teaching-nihon5-mit21g_s55_grammar02s1-23bb2.pptx",
+      "size": 752628,
+      "links": 4,
+      "sha256": "7d2fa2784801fb76939e66e4388aec34e4cd817f902f9ba5549d09334742e030",
+      "status": "selected"
+    }
+  ]
+}

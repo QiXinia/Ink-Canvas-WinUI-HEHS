@@ -33,7 +33,9 @@ public sealed class WindowFrame : Grid
         RefreshTitle();
     }
 
-    public static WindowFrame Attach(Window window, FrameworkElement body)
+    public static WindowFrame Attach(Window window, FrameworkElement body) => Attach(window, body, showTitleBar: true);
+
+    public static WindowFrame Attach(Window window, FrameworkElement body, bool showTitleBar)
     {
         var current = window.Content as WindowFrame;
         var frame = current ?? new WindowFrame(window);
@@ -41,7 +43,8 @@ public sealed class WindowFrame : Grid
         if (current is null)
         {
             window.Content = frame;
-            frame.ShowTitleBar(true);
+            if (showTitleBar) frame.ShowTitleBar(true);
+            else frame.Header.Visibility = Visibility.Collapsed;
         }
         return frame;
     }

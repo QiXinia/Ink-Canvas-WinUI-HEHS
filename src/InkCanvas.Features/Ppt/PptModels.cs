@@ -5,7 +5,7 @@ namespace InkCanvas.Features.Ppt;
 public enum PptConnectionState { Detached, Editing, SlideShow }
 public enum PptSlideShowStart { PresentationSettings, FromBeginning, FromCurrentSlide }
 
-/// <summary>Identity is connection-local COM identity, NOT a filename or slide count.</summary>
+/// <summary>Identity is local to an Office connection and expires on Save As.</summary>
 public sealed record PptPresentationInfo(
     string Identity, string Name, string FullName, bool HasSavedPath, int SlideCount,
     double SlideWidth, double SlideHeight, string ApplicationProgId)
@@ -69,7 +69,12 @@ public sealed record PptPresentationNotice(
     PptPresentationDetails Details, int? PreviousSlideIndex,
     bool OfferRestoreHiddenSlides, bool OfferDisableTimings, bool LegacyInkFilesDetected,
     bool ResumeIndexDegraded = false, bool OfferInkMappingReview = false,
-    string InkMappingSummary = null, string BackupDirectory = null);
+    string InkMappingSummary = null, string BackupDirectory = null)
+{
+    /// <summary>Flat archives with no recorded source path require an explicit choice before import.</summary>
+    public IReadOnlyList<string> LegacyDirectories { get; init; } = Array.Empty<string>();
+    public bool NeedsInkRecovery => LegacyInkFilesDetected || ResumeIndexDegraded || OfferInkMappingReview;
+}
 
 public sealed record PptStoredSlide(int SlideId, int SlideIndex, IReadOnlyList<InkStroke> Strokes,
     bool IsDeferred = false, int? StoredStrokeCount = null);
@@ -83,7 +88,11 @@ public sealed record PptStoredSlide(int SlideId, int SlideIndex, IReadOnlyList<I
 public sealed record PptInkArchive(
     PptPresentationInfo Presentation, int? LastSlideIndex, int? LastShowPosition,
     IReadOnlyList<PptStoredSlide> Slides, bool LegacyInkFilesDetected = false,
-    int? LastSlideId = null, int ManifestVersion = 1);
+    int? LastSlideId = null, int ManifestVersion = 1)
+{
+    /// <summary>Original deck size before a count-based restore. Presentation remains the live save target.</summary>
+    public int? StoredSlideCount { get; init; }
+}
 
 public interface IPptInkStore
 {

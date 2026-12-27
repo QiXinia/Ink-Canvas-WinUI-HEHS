@@ -104,7 +104,14 @@ public static class PdfDiagnostics
             var workspaceFile = await PdfAnnotationFile.OpenAsync(source);
             var rasterizer = await PdfRasterizer.OpenAsync(workspaceFile, CancellationToken.None);
             window = new PdfWindow(host, workspaceFile, rasterizer, () => Task.CompletedTask, () => Task.CompletedTask);
-            host.Attach(window); window.Activate(); await Task.Delay(900);
+            host.Attach(window); window.Activate();
+            // Both the native page cache and thumbnail worker finish asynchronously.
+            // Wait for initial rendering before sending any navigation input.
+            var startup = System.Diagnostics.Stopwatch.StartNew();
+            while (startup.Elapsed < TimeSpan.FromSeconds(5) &&
+                (!window.CachedPages.Contains(1) || window.BitmapRenderCount <= window.VisiblePageCount ||
+                 window.RealizedThumbnailCount == 0))
+                await Task.Delay(50);
             Check("adjacent PDF pages are prefetched before scrolling", window.CachedPages.Contains(1)
                 && window.BitmapRenderCount > window.VisiblePageCount, new { window.BitmapRenderCount, pages = window.CachedPages.ToArray() });
             Check("native document workspace exposes its active controller and window", window.Controller is not null && ReferenceEquals(window.Window, window) && window.AppWindow.IsVisible);
@@ -299,8 +306,17 @@ public static class PdfDiagnostics
                 && Math.Abs(DocumentPosition().X - (window.ViewportSize.X - navigationLayout.Width * MathF.Sqrt(window.Controller.ViewTransform.GetDeterminant()) - 16)) < 1);
 
             window.Controller.Tool = InkTool.Pen;
-            await CheckTouchScrollbar(vertical, verticalAxis: true);
-            await CheckTouchScrollbar(horizontal, verticalAxis: false);
+            // Keep both rails above the shell's transparent ink window during native input.
+            var railPresenter = (Microsoft.UI.Windowing.OverlappedPresenter)window.AppWindow.Presenter;
+            bool wasTopmost = railPresenter.IsAlwaysOnTop;
+            railPresenter.IsAlwaysOnTop = true;
+            try
+            {
+                window.Activate();
+                await CheckTouchScrollbar(vertical, verticalAxis: true);
+                await CheckTouchScrollbar(horizontal, verticalAxis: false);
+            }
+            finally { railPresenter.IsAlwaysOnTop = wasTopmost; }
 
             async Task CheckTouchScrollbar(TouchScrollBar bar, bool verticalAxis)
             {
@@ -381,10 +397,18 @@ public static class PdfDiagnostics
             presenter.IsAlwaysOnTop = true;
             try
             {
-                await CheckNativeReaderTouchAsync();
+                bool sampled = InputDesktopDenied;
+                if (sampled)
+                {
+                    foreach (string test in new[] { "native reader touch drag", "native reader release inertia", "native reader settled rendering",
+                        "native reader pinch zoom", "native stationary crop press", "native touch crop auto-scroll",
+                        "native wheel during crop", "native mouse marquee auto-scroll" })
+                        checks.Add(new { check = test, available = false, detail = "GetCursorPos returned ERROR_ACCESS_DENIED. Testing application gesture logic separately." });
+                }
+                else await CheckNativeReaderTouchAsync();
                 int pageBeforeDragChecks = window.PageIndex;
                 var viewBeforeDragChecks = window.Controller.ViewTransform;
-                try { await CheckDragSelectionScrollAsync(); }
+                try { await CheckDragSelectionScrollAsync(sampled); }
                 finally
                 {
                     window.GoToPage(pageBeforeDragChecks);
@@ -512,10 +536,14 @@ public static class PdfDiagnostics
             window.NextSearchResult(1); window.NextSearchResult(-1);
             Check("search previous next wraps around results", window.PageIndex == 5);
             await Task.Delay(250); await ScreenshotAsync(window, Path.Combine(directory, "pdf-search.png"));
-            await window.SearchAsync("missing classroom phrase");
+            var replaced = window.SearchAsync("classroom");
+            var replacement = window.SearchAsync("missing classroom phrase");
+            await Task.WhenAll(replaced, replacement);
             Check("search clears stale highlights when no match", window.SearchResultCount == 0);
             Check("empty search result disables navigation buttons", !searchPrevious.IsEnabled && !searchNext.IsEnabled);
+            var interruptedSearch = window.SearchAsync("classroom");
             await window.SearchAsync("");
+            await interruptedSearch;
             Check("clearing search resets transient status and keeps input available", window.SearchResultCount == 0 && !window.StatusText.StartsWith("找到", StringComparison.Ordinal)
                 && ReferenceEquals(navigation.SelectedItem, navigation.Items[2]));
             var closeSearch = FindVisual<Controls.Controls.TouchIconButton>(window.Content, "关闭 PDF 搜索");
@@ -597,8 +625,9 @@ public static class PdfDiagnostics
 
         Vector2 DocumentPosition() => window.PageLayout.DocumentView(window.PageLayout.PageAt(window.PageIndex), window.Controller.ViewTransform).Translation;
 
-        async Task CheckDragSelectionScrollAsync()
+        async Task CheckDragSelectionScrollAsync(bool sampled)
         {
+            string source = sampled ? "programmatic pointer samples: " : "native pointer: ";
             var surface = window.AnnotationSurface;
             var more = FindVisual<Button>(window.Content, "更多 PDF 操作");
             var menu = (MenuFlyout)more.Flyout;
@@ -610,24 +639,26 @@ public static class PdfDiagnostics
             var cancel = FindVisual<Button>(window.Content, "取消框选");
             var cancelPeer = (IInvokeProvider)new ButtonAutomationPeer(cancel).GetPattern(PatternInterface.Invoke);
             float before = DocumentPosition().Y;
-            bool tap = await TryViewportDrag(window, edge, edge, surface, touch: true, whileHeld: () => Task.Delay(430));
-            Check("holding a stationary touch at the edge does not start PDF auto-scroll", tap && Math.Abs(before - DocumentPosition().Y) < 1,
+            bool tap = await DragAsync(edge, edge, touch: true, whileHeld: () => Task.Delay(430));
+            Check(source + "holding a stationary touch at the edge does not start PDF auto-scroll", tap && Math.Abs(before - DocumentPosition().Y) < 1,
                 new { tap, before, after = DocumentPosition().Y });
-            bool touch = await TryViewportDrag(window, start, edge, surface, touch: true, whileHeld: () => Task.Delay(650));
+            bool touch = await DragAsync(start, edge, touch: true, whileHeld: () => Task.Delay(650));
             float release = DocumentPosition().Y;
             await Task.Delay(250);
-            Check("held touch extends a PDF crop while scrolling and stops on release", touch && confirm.IsEnabled && release < before - 60
+            Check(source + "held touch extends a PDF crop while scrolling and stops on release", touch && confirm.IsEnabled && release < before - 60
                 && Math.Abs(release - DocumentPosition().Y) < 1, new { touch, before, release, confirm.IsEnabled });
             cancelPeer.Invoke();
 
             await OpenRegionToolAsync();
             before = DocumentPosition().Y;
-            bool wheel = await TryViewportDrag(window, start, center, surface, whileHeld: async () =>
+            bool wheelHandled = true;
+            bool wheel = await DragAsync(start, center, touch: false, whileHeld: async () =>
             {
-                InjectMouseWheel(-120);
+                if (sampled) wheelHandled = window.ScrollDragWithWheel(new(0, -70));
+                else InjectMouseWheel(-120);
                 await Task.Delay(160);
             });
-            Check("mouse wheel scrolls a captured PDF crop without dropping the selection", wheel && confirm.IsEnabled
+            Check(source + "mouse wheel scrolls a captured PDF crop without dropping the selection", wheel && wheelHandled && confirm.IsEnabled
                 && Math.Abs(DocumentPosition().Y - before + 70) < 2);
             cancelPeer.Invoke();
 
@@ -636,18 +667,66 @@ public static class PdfDiagnostics
             var controller = window.Controller;
             float top = float.NaN;
             float bottom = float.NaN;
-            bool mouse = await TryViewportDrag(window, start, edge, surface, whileHeld: async () =>
+            float heldTravel = float.NaN;
+            bool mouse = await DragAsync(start, edge, touch: false, whileHeld: async () =>
             {
                 await Task.Delay(520);
                 if (controller.IsMarqueeSelecting)
                 {
                     top = controller.MarqueeBounds.Top;
                     bottom = controller.MarqueeBounds.Bottom;
+                    // The edge timer can advance again before the injected release arrives.
+                    // Compare both values from the same held frame.
+                    heldTravel = DocumentPosition().Y - before;
                 }
-            });
-            float travel = DocumentPosition().Y - before;
-            Check("mouse edge auto-scrolls a PDF ink marquee with a document-anchored corner", mouse && travel < -60
-                && Math.Abs(top - start.Y - travel) < 3 && !controller.IsRegionSelecting, new { mouse, travel, top, bottom, edgeY = edge.Y });
+            }, marquee: true);
+            float releasePosition = DocumentPosition().Y;
+            await Task.Delay(150);
+            Check(source + "mouse edge auto-scrolls a PDF ink marquee with a document-anchored corner", mouse && heldTravel < -60
+                && Math.Abs(top - start.Y - heldTravel) < 3 && !controller.IsRegionSelecting
+                && Math.Abs(DocumentPosition().Y - releasePosition) < 1,
+                new { mouse, heldTravel, top, bottom, edgeY = edge.Y, releasePosition, finalPosition = DocumentPosition().Y });
+
+            async Task<bool> DragAsync(Vector2 from, Vector2 to, bool touch, Func<Task> whileHeld, bool marquee = false)
+            {
+                if (!sampled) return await TryViewportDrag(window, from, to, surface, touch: touch, whileHeld: whileHeld);
+
+                // Run the window's normal selection, drag timer and composition frame callbacks.
+                // Only the OS contacts and pointer capture are substituted on a locked input desktop.
+                const uint pointer = 9721;
+                if (!marquee)
+                {
+                    if (!window.BeginRegionDrag(pointer, new(from.X, from.Y), touch, () => true)) return false;
+                    bool moved = false, released;
+                    try
+                    {
+                        moved = window.MoveRegionDrag(pointer, new(to.X, to.Y));
+                        await whileHeld();
+                    }
+                    finally { released = window.FinishRegionDrag(pointer, new(to.X, to.Y)); }
+                    return moved && released;
+                }
+
+                var ink = window.Controller;
+                var down = new OverlayPointer(pointer, from.X, from.Y, .5f, 0, 0, OverlayPointerKind.Mouse, 1000);
+                window.NavigationInputStarting(down);
+                ink.OnPointerDown(down);
+                window.BeginInkSelectionScroll(down);
+                var movedPointer = down with { X = to.X, Y = to.Y, TimeMs = 1080 };
+                try
+                {
+                    ink.OnPointerMove(movedPointer);
+                    window.MoveInkSelectionScroll(movedPointer);
+                    await whileHeld();
+                    return ink.IsMarqueeSelecting;
+                }
+                finally
+                {
+                    window.FinishInkSelectionScroll(pointer, canceled: false);
+                    ink.OnPointerUp(movedPointer with { TimeMs = 1720 });
+                    window.NavigationInputEnded();
+                }
+            }
 
             async Task OpenRegionToolAsync()
             {
@@ -830,6 +909,7 @@ public static class PdfDiagnostics
             controller.MultiTouchEnabled = false;
             controller.TouchGesturesEnabled = true;
             controller.ConfigureGestures(true, true, false);
+            float initialScale = MathF.Sqrt(Math.Abs(controller.ViewTransform.GetDeterminant()));
             var first = new OverlayPointer(950, 160, 300, .5f, 4, 4, OverlayPointerKind.Touch, 2000);
             var second = first with { Id = 951, X = 310 };
             window.NavigationInputStarting(first); controller.OnPointerDown(first);
@@ -843,6 +923,11 @@ public static class PdfDiagnostics
             }
             controller.OnPointerUp(second); controller.OnPointerUp(first);
             window.NavigationInputEnded();
+            if (pinch)
+            {
+                float finalScale = MathF.Sqrt(Math.Abs(controller.ViewTransform.GetDeterminant()));
+                Check("programmatic touch samples expand the PDF at a pinch", finalScale > initialScale * 1.2f, new { initialScale, finalScale });
+            }
         }
 
         async Task CheckBoardExportAsync()
@@ -865,10 +950,10 @@ public static class PdfDiagnostics
                 filled.RestorePoints(new Vector2[] { new(10, 85), new(60, 85), new(60, 125), new(10, 125),
                     new(25, 95), new(25, 115), new(45, 115), new(45, 95) }.Select(point => new InkPoint(point.X, point.Y, .5f, 3, 0)));
                 filled.Complete();
-                board.Current.Document.AddRange([pen, shape, filled]);
+                board.Current.Document.AddRange(new[] { pen, shape, filled });
                 board.AddNativeBoardObjects(
-                    [new BoardTextObject { Content = "板书 AB", Left = 65, Top = 135, Width = 180, Height = 60, BackgroundColor = "#FFF0E0" }],
-                    [new BoardFormulaObject { Latex = @"\frac{x^2}{\sqrt{y}}", Left = 270, Top = 145, Width = 90, Height = 65 }], "export fixture");
+                    new[] { new BoardTextObject { Content = "板书 AB", Left = 65, Top = 135, Width = 180, Height = 60, BackgroundColor = "#FFF0E0" } },
+                    new[] { new BoardFormulaObject { Latex = @"\frac{x^2}{\sqrt{y}}", Left = 270, Top = 145, Width = 90, Height = 65 } }, "export fixture");
 
                 board.InsertPageAfterCurrent();
                 board.Current.ViewCenter = new(200, 120);
@@ -996,6 +1081,9 @@ public static class PdfDiagnostics
         }
     }
 
+    // A disconnected Remote Desktop session can still render WinUI, but Windows denies desktop input.
+    internal static bool InputDesktopDenied => !GetCursorPos(out _) && Marshal.GetLastWin32Error() == 5;
+
     internal static async Task<bool> TryViewportDrag(PdfWindow window, Vector2 start, Vector2 end, FrameworkElement surface = null,
         bool rightButton = false, bool touch = false, Func<Task> whileHeld = null)
     {
@@ -1007,13 +1095,15 @@ public static class PdfDiagnostics
         double dpi = surface.XamlRoot.RasterizationScale;
         var a = ScreenPoint(start);
         var b = ScreenPoint(end);
+        if (GetAncestor(WindowFromPoint(a), 2) != hwnd || !GetCursorPos(out var original)) return false;
         if (touch) return await TryTouchAsync();
-        if (!GetCursorPos(out var original)) return false;
         uint down = rightButton ? 8u : 2u, up = rightButton ? 16u : 4u;
         bool pressed = false;
         try
         {
-            if (!SetCursorPos(a.X, a.Y) || GetAncestor(WindowFromPoint(a), 2) != hwnd) return false;
+            if (!SetCursorPos(a.X, a.Y)) return false;
+            await Task.Delay(40);
+            if (!GetCursorPos(out var current) || current.X != a.X || current.Y != a.Y || GetAncestor(WindowFromPoint(a), 2) != hwnd) return false;
             MouseEvent(down, 0, 0, 0, UIntPtr.Zero);
             pressed = true;
             await Task.Delay(45);
@@ -1096,7 +1186,7 @@ public static class PdfDiagnostics
     [DllImport("user32.dll")] private static extern bool ClientToScreen(nint window, ref Platform.Interop.NativeMethods.POINT point);
     [DllImport("user32.dll")] private static extern nint WindowFromPoint(Platform.Interop.NativeMethods.POINT point);
     [DllImport("user32.dll")] private static extern nint GetAncestor(nint window, uint flags);
-    [DllImport("user32.dll")] private static extern bool GetCursorPos(out Platform.Interop.NativeMethods.POINT point);
+    [DllImport("user32.dll", SetLastError = true)] private static extern bool GetCursorPos(out Platform.Interop.NativeMethods.POINT point);
     [DllImport("user32.dll")] private static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll", EntryPoint = "mouse_event")] private static extern void MouseEvent(uint flags, uint x, uint y, uint data, UIntPtr extra);
 

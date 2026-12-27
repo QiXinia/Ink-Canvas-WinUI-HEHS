@@ -24,7 +24,7 @@ public sealed partial class BoardService
 
     public IEnumerable<(BoardService Board, Core.Ink.Rect Area)> CaptureDocumentPages(bool entireBoard, CancellationToken token = default)
     {
-        var pages = CapturePages(entireBoard ? Enumerable.Range(0, PageCount) : [CurrentIndex]);
+        var pages = CapturePages(entireBoard ? Enumerable.Range(0, PageCount) : new[] { CurrentIndex });
         if (entireBoard && SideBoard is { HasContent: true } side)
             pages.AddRange(side.CapturePages(Enumerable.Range(0, side.PageCount)));
         return Snapshots();

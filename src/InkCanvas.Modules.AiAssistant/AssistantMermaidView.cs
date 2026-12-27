@@ -3,12 +3,14 @@ using InkCanvas.Controls.Controls;
 using InkCanvas.Core.Localization;
 using InkCanvas.Modules.AiAssistant.Mermaid;
 using InkCanvas.Controls.Theming;
+using Microsoft.Graphics.Canvas;
 using Microsoft.Graphics.Canvas.UI.Xaml;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.Foundation;
 using Windows.UI.ViewManagement;
 
@@ -18,7 +20,8 @@ internal sealed class AssistantMermaidView : StackPanel
 {
     private readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap, FontSize = 13 };
     private readonly Border _preview = new() { CornerRadius = new CornerRadius(8), Visibility = Visibility.Collapsed };
-    private CanvasControl _diagram;
+    private CanvasRenderTarget _previewTarget;
+    private Action _redrawPreview;
     private MermaidScene _scene;
     private readonly Button _zoom = AssistantWindow.IconButton(Loc.T("modules.ai.mermaidView.zoomInChart"), Symbol.ZoomIn);
     private readonly AssistantMermaidRenderer _renderer;
@@ -58,11 +61,7 @@ internal sealed class AssistantMermaidView : StackPanel
         Unloaded += (_, _) =>
         {
             _loading?.Cancel();
-            _previewMotion?.Stop();
-            _previewMotion = null;
-            _diagram?.RemoveFromVisualTree();
-            _diagram = null;
-            _preview.Child = null;
+            ReleasePreview();
             _scene = null;
         };
         ActualThemeChanged += (_, _) => RefreshTheme();
@@ -82,15 +81,30 @@ internal sealed class AssistantMermaidView : StackPanel
             if (loading.IsCancellationRequested || !IsLoaded) return;
             _scene = scene;
             float scale = Math.Min(1, Math.Min(740 / scene.Width, 370 / scene.Height));
-            var diagram = new CanvasControl { Width = scene.Width * scale, Height = scene.Height * scale };
+            float width = Math.Max(1, scene.Width * scale), height = Math.Max(1, scene.Height * scale);
+            float dpi = 96 * (float)Math.Clamp(XamlRoot?.RasterizationScale ?? 1, 1, 2);
             var time = scene.HasMotion ? Stopwatch.StartNew() : null;
-            diagram.Draw += (_, args) => MermaidPainter.Draw(args.DrawingSession, scene, ActualTheme == ElementTheme.Dark, scale,
-                seconds: MotionTime(time));
+            // The virtual list can unload a thumbnail during XAML teardown.
+            // Paint into a standalone target and let WinUI own the bitmap shown by the card.
+            ReleasePreview();
+            var target = new CanvasRenderTarget(CanvasDevice.GetSharedDevice(), width, height, dpi);
+            _previewTarget = target;
+            var size = target.SizeInPixels;
+            var bitmap = new WriteableBitmap((int)size.Width, (int)size.Height);
+            var diagram = new Image { Width = width, Height = height, Source = bitmap };
             Describe(diagram, scene);
-            _diagram?.RemoveFromVisualTree();
-            _diagram = diagram;
-            _previewMotion?.Stop();
-            _previewMotion = scene.HasMotion ? CreateMotionTimer(diagram.Invalidate) : null;
+            _redrawPreview = () =>
+            {
+                bool dark = ActualTheme == ElementTheme.Dark;
+                using (var draw = target.CreateDrawingSession())
+                {
+                    draw.Clear(MermaidPainter.ColorOf(Mark.Surface, dark, scene.Settings));
+                    MermaidPainter.Draw(draw, scene, dark, scale, seconds: MotionTime(time));
+                }
+                target.GetPixelBytes(bitmap.PixelBuffer);
+                bitmap.Invalidate();
+            };
+            _previewMotion = scene.HasMotion ? CreateMotionTimer(RefreshTheme) : null;
             if (_previewMotion is { } motion)
                 diagram.EffectiveViewportChanged += (_, args) =>
                 {
@@ -105,7 +119,7 @@ internal sealed class AssistantMermaidView : StackPanel
                 StretchDirection = StretchDirection.DownOnly, HorizontalAlignment = HorizontalAlignment.Left, Child = diagram,
             };
             _preview.Visibility = Visibility.Visible;
-            RefreshTheme();
+            _redrawPreview();
             _zoom.Visibility = Visibility.Visible;
             _status.Visibility = Visibility.Collapsed;
             SizeReady?.Invoke();
@@ -114,6 +128,7 @@ internal sealed class AssistantMermaidView : StackPanel
         catch (Exception error)
         {
             if (loading.IsCancellationRequested || !IsLoaded) return;
+            ReleasePreview();
             if (error is not FormatException)
                 Core.Diagnostics.FileLog.WriteLogToFile("Mermaid 图表预览失败。" + error.GetBaseException().Message, Core.Diagnostics.LogType.Info);
             _preview.Visibility = Visibility.Collapsed;
@@ -124,6 +139,15 @@ internal sealed class AssistantMermaidView : StackPanel
             SizeReady?.Invoke();
         }
         finally { if (ReferenceEquals(_loading, loading)) _loading = null; }
+    }
+
+    private void ReleasePreview()
+    {
+        _previewMotion?.Stop();
+        _previewMotion = null;
+        _redrawPreview = null;
+        _previewTarget?.Dispose();
+        _previewTarget = null;
     }
 
     private async Task ZoomAsync()
@@ -195,7 +219,15 @@ internal sealed class AssistantMermaidView : StackPanel
         LocalizedTypography.Apply(dialog);
         try { await dialog.ShowAsync(); }
         catch (Exception error) when (error is InvalidOperationException or System.Runtime.InteropServices.COMException) { }
-        finally { motion?.Stop(); diagram.RemoveFromVisualTree(); }
+        finally
+        {
+            motion?.Stop();
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                scroll.Content = null;
+                diagram.RemoveFromVisualTree();
+            });
+        }
     }
 
     private DispatcherQueueTimer CreateMotionTimer(Action invalidate)
@@ -216,10 +248,14 @@ internal sealed class AssistantMermaidView : StackPanel
 
     private void RefreshTheme()
     {
-        if (_diagram is null) return;
-        bool dark = ActualTheme == ElementTheme.Dark;
-        _diagram.ClearColor = MermaidPainter.ColorOf(Mark.Surface, dark, _scene?.Settings);
-        _diagram.Invalidate();
+        try { _redrawPreview?.Invoke(); }
+        catch (System.Runtime.InteropServices.COMException)
+        {
+            // A device reset can invalidate the target while the workbook is open.
+            // Keep the last frame visible until the refreshed target is ready.
+            ReleasePreview();
+            if (IsLoaded && _loading is null) _ = RefreshAsync();
+        }
     }
 
     private static void Describe(FrameworkElement element, MermaidScene scene)

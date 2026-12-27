@@ -24,6 +24,24 @@ public sealed class ImportTests : IDisposable
         _manager.Discover(Path.Combine(AppContext.BaseDirectory, "Packages"));
     }
 
+    [Fact]
+    public async Task ColdStartOpensEnabledImporterBeforeWorkerHandshakeCompletes()
+    {
+        string source = Path.Combine(_dir, "启动文稿.ICSTK"), output = Path.Combine(_dir, "opened.icink");
+        OnSta(() => { using var file = File.Create(source); MakeInk().Save(file); });
+        var original = File.ReadAllBytes(source);
+        Assert.Empty(_manager.GetImportExtensions(includeStarting: true));
+        var startup = _manager.StartEnabledAsync(new HashSet<string> { Id });
+        Assert.Equal(new[] { ".icart", ".icstk", ".isf" }, _manager.GetImportExtensions(includeStarting: true).Order());
+        await _manager.ConvertFileAsync(source, output);
+        await startup;
+        using var doc = JsonDocument.Parse(File.ReadAllBytes(output));
+        Assert.Single(doc.RootElement.GetProperty("Pages")[0].GetProperty("Strokes").EnumerateArray());
+        Assert.Equal(original, File.ReadAllBytes(source));
+        await _manager.SetEnabledAsync(Id, false);
+        Assert.Empty(_manager.GetImportExtensions(includeStarting: true));
+    }
+
     [Theory]
     [InlineData(".isf")]
     [InlineData(".icstk")]
@@ -45,6 +63,8 @@ public sealed class ImportTests : IDisposable
         var point = stroke.GetProperty("Points")[1];
         Assert.InRange(point[0].GetDouble(), 39.95, 40.05);
         Assert.InRange(point[2].GetDouble(), .7, .8);
+        Assert.Equal(8, point.GetArrayLength());
+        Assert.Equal(1, point[7].GetInt32());
         await _manager.SetEnabledAsync(Id, false);
         Assert.Empty(_manager.ImportExtensions);
     }
@@ -98,6 +118,101 @@ public sealed class ImportTests : IDisposable
         string failed = Path.Combine(_dir, "missing.icink");
         await Assert.ThrowsAsync<InvalidDataException>(() => _manager.ConvertFileAsync(path, failed));
         Assert.False(File.Exists(failed));
+    }
+
+    [Fact]
+    public async Task ImportsRotatedChiselTipPressurePolicyAndTiltFromRealIsf()
+    {
+        string path = Path.Combine(_dir, "笔尖.isf"), output = Path.Combine(_dir, "nib.icink");
+        OnSta(() =>
+        {
+            var description = new StylusPointDescription(new[]
+            {
+                new StylusPointPropertyInfo(StylusPointProperties.X), new StylusPointPropertyInfo(StylusPointProperties.Y),
+                new StylusPointPropertyInfo(StylusPointProperties.NormalPressure),
+                new StylusPointPropertyInfo(StylusPointProperties.XTiltOrientation),
+                new StylusPointPropertyInfo(StylusPointProperties.YTiltOrientation)
+            });
+            var points = new StylusPointCollection(description)
+            {
+                new StylusPoint(1, 2, .3f, description, new[] { 150, 3300 }),
+                new StylusPoint(5, 10, .8f, description, new[] { 200, 3500 })
+            };
+            var transform = Matrix.Identity;
+            transform.Rotate(30);
+            var stroke = new Stroke(points) { DrawingAttributes = new DrawingAttributes
+                { Width = 3, Height = 12, StylusTipTransform = transform, IgnorePressure = true } };
+            using var stream = File.Create(path);
+            new StrokeCollection { stroke }.Save(stream);
+        });
+        await _manager.SetEnabledAsync(Id, true);
+        await _manager.ConvertFileAsync(path, output);
+        using var doc = JsonDocument.Parse(File.ReadAllBytes(output));
+        var ink = doc.RootElement.GetProperty("Pages")[0].GetProperty("Strokes")[0];
+        Assert.Equal(1, ink.GetProperty("Nib").GetInt32());
+        Assert.InRange(ink.GetProperty("Width").GetDouble(), 11.95, 12.05);
+        Assert.InRange(ink.GetProperty("NibRotation").GetDouble(), 2.87, 2.89);
+        var point = ink.GetProperty("Points")[0];
+        Assert.InRange(point[3].GetDouble(), 11.95, 12.05);
+        Assert.Equal(15, point[5].GetDouble());
+        Assert.Equal(-30, point[6].GetDouble());
+        Assert.Equal(0, point[7].GetInt32());
+    }
+
+    [Fact]
+    public async Task ImportsBundledWpfTextAndRunsAsEditableObjectsBesideHandwriting()
+    {
+        string path = Path.Combine(_dir, "课堂.icart"), output = Path.Combine(_dir, "text.icink");
+        OnSta(() =>
+        {
+            var board = new WpfCanvas { Strokes = MakeInk() };
+            var block = new TextBlock
+            {
+                Foreground = Brushes.Navy, Background = Brushes.AliceBlue, FontSize = 24,
+                Width = 300, Height = 110, TextAlignment = System.Windows.TextAlignment.Center,
+                RenderTransform = new TranslateTransform(5, 8)
+            };
+            block.Inlines.Add(new System.Windows.Documents.Run("第一行 & 例题"));
+            block.Inlines.Add(new System.Windows.Documents.LineBreak());
+            block.Inlines.Add(new System.Windows.Documents.Bold(new System.Windows.Documents.Run("<第二行>")));
+            WpfCanvas.SetLeft(block, 40);
+            WpfCanvas.SetTop(block, 60);
+            board.Children.Add(block);
+            board.Children.Add(new TextBox { Text = "可编辑的教案", Width = 240, Height = 60 });
+            using var archive = ZipFile.Open(path, ZipArchiveMode.Create);
+            using (var file = archive.CreateEntry("strokes.icstk").Open()) board.Strokes.Save(file);
+            using (var file = archive.CreateEntry("elements.xaml").Open()) XamlWriter.Save(board, file);
+        });
+        await _manager.SetEnabledAsync(Id, true);
+        await _manager.ConvertFileAsync(path, output);
+        using var doc = JsonDocument.Parse(File.ReadAllBytes(output));
+        var page = doc.RootElement.GetProperty("Pages")[0];
+        var texts = page.GetProperty("TextObjects");
+        Assert.Equal(2, texts.GetArrayLength());
+        var block = texts[0];
+        Assert.Equal("第一行 & 例题\n<第二行>", block.GetProperty("Content").GetString());
+        Assert.Equal("center", block.GetProperty("Align").GetString());
+        Assert.Equal("#FF000080", block.GetProperty("Color").GetString());
+        Assert.Equal("#FFF0F8FF", block.GetProperty("BackgroundColor").GetString());
+        Assert.Equal(40, block.GetProperty("Left").GetDouble());
+        Assert.Equal(24, block.GetProperty("FontSize").GetDouble());
+        Assert.Equal(5, block.GetProperty("Transform")[4].GetDouble());
+        Assert.Equal("可编辑的教案", texts[1].GetProperty("Content").GetString());
+        Assert.True(page.GetProperty("Strokes")[0].GetProperty("LayerOrder").GetInt32() > texts[1].GetProperty("LayerOrder").GetInt32());
+    }
+
+    [Theory]
+    [InlineData("<TextBlock><InlineUIContainer><Image Source='file:///unused.png'/></InlineUIContainer></TextBlock>")]
+    [InlineData("<TextBox Text='1' Width='Infinity'/>")]
+    public async Task DoesNotMaterializeArbitraryXamlOrInvalidTextLayouts(string fragment)
+    {
+        string path = Path.Combine(_dir, "unsupported.icart"), output = Path.Combine(_dir, "unsupported.icink");
+        using (var archive = ZipFile.Open(path, ZipArchiveMode.Create))
+        using (var writer = new StreamWriter(archive.CreateEntry("elements.xaml").Open()))
+            writer.Write($"<InkCanvas xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'>{fragment}</InkCanvas>");
+        await _manager.SetEnabledAsync(Id, true);
+        await Assert.ThrowsAsync<InvalidDataException>(() => _manager.ConvertFileAsync(path, output));
+        Assert.False(File.Exists(output));
     }
 
     private static StrokeCollection MakeInk()

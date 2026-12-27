@@ -14,7 +14,10 @@ internal sealed partial class AssistantService
     private static readonly JsonElement WorkspaceTextArguments = JsonSerializer.SerializeToElement(new { sourceText = true });
     private int _toolImagesAvailable;
 
-    public async Task OpenRegionAsync(ScreenRect rect)
+    public Task OpenRegionAsync(ScreenRect rect) =>
+        OpenCapturedRegionAsync(() => AssistantCapture.CapturePngAsync(rect.X, rect.Y, rect.Width, rect.Height));
+
+    private async Task OpenCapturedRegionAsync(Func<Task<byte[]>> capture)
     {
         if (_disposed) return;
         EnsureWorkspace();
@@ -22,7 +25,7 @@ internal sealed partial class AssistantService
         var chat = workspace.Active;
         int generation = _generation;
         // Freeze the exact pixels the teacher selected before the assistant window is shown.
-        var png = await AssistantCapture.CapturePngAsync(rect.X, rect.Y, rect.Width, rect.Height);
+        var png = await capture();
         if (_disposed || generation != _generation || !ReferenceEquals(workspace, _workspace)
             || !ReferenceEquals(chat, workspace.Active)) return;
         Open();
@@ -31,6 +34,7 @@ internal sealed partial class AssistantService
             _window?.ReportError(Loc.T("modules.ai.visualContext.screenshotFailed"));
             return;
         }
+        _window?.ReportError("");
         _window?.AddAttachment(new()
         {
             Label = Loc.T("modules.ai.visualContext.selection"), VisualKind = "screen-region",

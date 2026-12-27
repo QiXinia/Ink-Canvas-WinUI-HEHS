@@ -11,7 +11,8 @@ public interface IBoardLibraryHost
         => Task.FromException(new NotSupportedException());
     string DefaultDirectory { get; }
     string DataDirectory { get; }
-    IReadOnlyList<BoardFileType> BoardFileTypes => [BoardFileType.Native];
+    IReadOnlyList<BoardFileType> BoardFileTypes => new[] { BoardFileType.Native };
+    IReadOnlyList<BoardFileType> OpenFileTypes => BoardFileTypes;
     void ConfigureWindow(Window window);
     Task<bool> OpenBoardAsync(string path);
     async Task<(bool Opened, Guid? BoardDocumentId)> OpenBoardForAssistantAsync(string path, CancellationToken token)

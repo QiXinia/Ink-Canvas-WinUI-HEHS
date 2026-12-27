@@ -316,10 +316,12 @@ public sealed partial class PdfWindow
         UpdateSidebarView();
     }
 
-    private void ClearSearch()
+    private void ClearSearch(bool pending = false)
     {
+        _searchDebounce?.Stop();
         _searchCancellation?.Cancel();
-        _searching = false;
+        _searchCancellation = null;
+        _searching = pending;
         _hits = Array.Empty<PdfSearchHit>(); _searchIndex = -1;
         _navigationPictureDirty = true;
         _searchResults.ItemsSource = null;
@@ -330,7 +332,7 @@ public sealed partial class PdfWindow
 
     public void NextSearchResult(int direction)
     {
-        if (_hits.Count == 0) return;
+        if (_searching || _hits.Count == 0 || _organizerOpen || Controller.HasActiveInteraction) return;
         _searchIndex = (_searchIndex + direction + _hits.Count) % _hits.Count;
         if (_searchResults.SelectedIndex == _searchIndex) ShowSearchHit(_hits[_searchIndex]);
         else _searchResults.SelectedIndex = _searchIndex;
@@ -340,7 +342,7 @@ public sealed partial class PdfWindow
     private void ShowSearchHit(PdfSearchHit hit)
     {
         if (Controller.HasActiveInteraction) return;
-        _searchIndex = _hits.ToList().IndexOf(hit);
+        _searchIndex = _searchResults.SelectedIndex;
         if (_layout.PositionOf(hit.PageIndex) < 0 || _organizerOpen) return;
         OpenSourcePage(hit.PageIndex);
         if (hit.Bounds is { Count: > 0 })

@@ -436,6 +436,8 @@
   "controls.boardCloud.uploadCurrent": "Ladda upp aktuell tavla",
   "controls.boardCloud.openCopy": "Öppna molnkopia · {0}",
   "controls.boardCloud.processing": "Bearbetar…",
+  "controls.boardCloud.mobileNotice": "Sessionen avslutas när du stänger panelen. Ladda upp hela tavlan manuellt. Hämtade tavlor sparas som kopior i biblioteket.",
+  "controls.boardCloud.transferLimit": "Gränsen per tavla på den här enheten är {0} MiB.",
   "controls.pdfOrganizer.browse": "Bläddra",
   "controls.pdfOrganizer.organize": "Ordna",
   "controls.pdfOrganizer.moveUp": "Flytta upp",

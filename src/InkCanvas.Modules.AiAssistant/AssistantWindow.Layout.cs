@@ -94,14 +94,48 @@ public sealed partial class AssistantWindow
         var input = new StackPanel { Spacing = 4 }; input.Children.Add(_input);
         var row = new Grid(); row.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) }); row.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         var buttons = new StackPanel { Orientation = Orientation.Horizontal };
-        var add = IconButton(Loc.T("modules.ai.layout.addImageOrFile"), Symbol.Attach); add.Click += async (_, _) => await PickAttachmentsAsync();
-        var capture = IconButton(Loc.T("modules.ai.layout.referenceWorkspace"), Symbol.Link); capture.Click += (_, _) => CaptureRequested?.Invoke();
+        var add = IconButton(Loc.T("modules.ai.layout.addImageOrFile"), Symbol.Attach, Microsoft.UI.Xaml.Controls.Primitives.PlacementMode.Top);
+        add.Click += async (_, _) => await PickAttachmentsAsync();
+        var capture = IconButton(Loc.T("modules.ai.layout.referenceWorkspace"), Symbol.Link, Microsoft.UI.Xaml.Controls.Primitives.PlacementMode.Top);
+        capture.Click += (_, _) => CaptureRequested?.Invoke();
         _attachmentButtons.Add(add); _attachmentButtons.Add(capture);
-        var reason = IconButton(Loc.T("modules.ai.layout.thinkingSettings"), Symbol.Emoji2);
+        var reason = IconButton(Loc.T("modules.ai.layout.thinkingSettings"), Symbol.Emoji2,
+            Microsoft.UI.Xaml.Controls.Primitives.PlacementMode.Top);
         reason.Content = new FontIcon { Glyph = Glyphs.Hint, FontFamily = IconFontStyle.Font, FontSize = 20 };
-        var settings = new StackPanel { Spacing = 12, Width = 200 }; settings.Children.Add(_thinking);
+        var settings = new StackPanel { Width = 320, Spacing = 8 };
+        var thinkingOption = new Grid { ColumnSpacing = 8 };
+        thinkingOption.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(100) });
+        thinkingOption.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        var thinkingLabel = new TextBlock
+        {
+            Text = Loc.T("modules.ai.window.thinking"),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        thinkingOption.Children.Add(thinkingLabel);
+        _thinking.Header = null;
+        _thinking.HorizontalAlignment = HorizontalAlignment.Stretch;
+        _thinking.MinWidth = 0;
+        Grid.SetColumn(_thinking, 1);
+        thinkingOption.Children.Add(_thinking);
+        settings.Children.Add(thinkingOption);
+
+        var effortOption = new Grid { ColumnSpacing = 8 };
+        effortOption.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(100) });
+        effortOption.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        var effortLabel = new TextBlock
+        {
+            Text = Loc.T("modules.ai.window.thinkingEffort"),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        effortOption.Children.Add(effortLabel);
         foreach (string label in new[] { Loc.T("modules.ai.layout.effortLow"), Loc.T("modules.ai.layout.effortHigh"), Loc.T("modules.ai.layout.effortMax") }) _effort.Items.Add(label);
-        settings.Children.Add(_effort); reason.Flyout = new Flyout { Content = settings };
+        _effort.Header = null;
+        _effort.HorizontalAlignment = HorizontalAlignment.Stretch;
+        _effort.MinWidth = 0;
+        Grid.SetColumn(_effort, 1);
+        effortOption.Children.Add(_effort);
+        settings.Children.Add(effortOption);
+        reason.Flyout = new Flyout { Content = settings };
         _thinking.Toggled += (_, _) =>
         {
             _effort.IsEnabled = _thinking.IsOn;
@@ -133,25 +167,51 @@ public sealed partial class AssistantWindow
             if (args.Key != VirtualKey.Enter || shift || _composing) return;
             Send(); args.Handled = true;
         };
-        var fullScreen = new KeyboardAccelerator { Key = VirtualKey.F11 };
-        fullScreen.Invoked += (_, args) => { ToggleFullScreen(); args.Handled = true; };
-        var escape = new KeyboardAccelerator { Key = VirtualKey.Escape };
-        escape.Invoked += (_, args) =>
+        _root.KeyDown += (_, args) =>
         {
-            if (!IsFullScreen || _composing || VisualTreeHelper.GetOpenPopupsForXamlRoot(_root.XamlRoot).Count > 0) return;
-            ExitFullScreen();
-            args.Handled = true;
+            if (args.Key == VirtualKey.F11)
+            {
+                if (!_composing) ToggleFullScreen();
+                args.Handled = true;
+                return;
+            }
+            if (args.Key == VirtualKey.Escape && IsFullScreen && !_composing
+                && VisualTreeHelper.GetOpenPopupsForXamlRoot(_root.XamlRoot).Count == 0)
+            {
+                ExitFullScreen();
+                args.Handled = true;
+            }
         };
-        _root.KeyboardAccelerators.Add(fullScreen);
-        _root.KeyboardAccelerators.Add(escape);
         _root.SizeChanged += (_, args) => UpdateResponsiveLayout(args.NewSize.Width);
     }
 
-    internal static TouchIconButton IconButton(string name, Symbol symbol)
+    internal static TouchIconButton IconButton(string name, Symbol symbol,
+        Microsoft.UI.Xaml.Controls.Primitives.PlacementMode placement = Microsoft.UI.Xaml.Controls.Primitives.PlacementMode.Bottom)
     {
         var button = new TouchIconButton { Width = 40, Height = 40, MinWidth = 40, MinHeight = 40,
             CornerRadius = new CornerRadius(8), Padding = new Thickness(8), BorderThickness = new Thickness(0), Content = new SymbolIcon(symbol) };
-        AutomationProperties.SetName(button, name); ToolTipService.SetToolTip(button, name); return button;
+        AutomationProperties.SetName(button, name); SetToolTip(button, name, placement); return button;
+    }
+
+    internal static void SetToolTip(DependencyObject target, string text,
+        Microsoft.UI.Xaml.Controls.Primitives.PlacementMode placement = Microsoft.UI.Xaml.Controls.Primitives.PlacementMode.Bottom)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            ToolTipService.SetToolTip(target, null);
+            return;
+        }
+
+        var content = new TextBlock
+        {
+            Text = text,
+            MaxWidth = 320,
+            MaxHeight = 96,
+            TextWrapping = TextWrapping.Wrap,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+        };
+        ToolTipService.SetPlacement(target, placement);
+        ToolTipService.SetToolTip(target, new ToolTip { Content = content, MaxWidth = 340, MaxHeight = 112 });
     }
 }
 

@@ -15,6 +15,7 @@ namespace InkCanvas.Modules.Library;
 internal sealed partial class LibraryWindow
 {
     private readonly Grid _selectedDetails = new();
+    private readonly StackPanel _previewSection = new() { Spacing = 16 };
     private readonly StackPanel _noSelection = new() { Spacing = 12, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock _description = new() { TextWrapping = TextWrapping.Wrap, FontSize = 13, Visibility = Visibility.Collapsed };
     private readonly Border _suggestion = new() { CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1),
@@ -50,10 +51,11 @@ internal sealed partial class LibraryWindow
         _surfaces.Add((previewCard, "IcSurfaceAltBrush"));
         var previewArea = new Grid(); previewCard.Child = previewArea; previewArea.Children.Add(_preview);
         _inspector.SizeChanged += (_, _) => previewArea.Height = Math.Clamp(_inspector.ActualHeight * .56, 160, 560);
-        details.Children.Add(previewCard);
+        details.Children.Add(_previewSection);
+        _previewSection.Children.Add(previewCard);
         var pages = new Grid(); pages.ColumnDefinitions.Add(new() { Width = GridLength.Auto }); pages.ColumnDefinitions.Add(new()); pages.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         pages.Children.Add(_previousPage); Grid.SetColumn(_pageText, 1); pages.Children.Add(_pageText); _pageText.HorizontalAlignment = HorizontalAlignment.Center;
-        Grid.SetColumn(_nextPage, 2); pages.Children.Add(_nextPage); details.Children.Add(pages);
+        Grid.SetColumn(_nextPage, 2); pages.Children.Add(_nextPage); _previewSection.Children.Add(pages);
         _previousPage.Click += async (_, _) => await RunAsync(() => _page > 0 ? LoadPageAsync(_page - 1) : Task.CompletedTask);
         _nextPage.Click += async (_, _) => await RunAsync(() => _page + 1 < _pageCount ? LoadPageAsync(_page + 1) : Task.CompletedTask);
         details.Children.Add(_previewTitle); details.Children.Add(_previewDetails); details.Children.Add(_description);
@@ -108,6 +110,7 @@ internal sealed partial class LibraryWindow
         _noSelection.Visibility = document ? Visibility.Collapsed : Visibility.Visible;
         _previewTitle.Text = document ? entry.Name : "";
         _previewDetails.Text = document ? entry.Details : "";
+        _previewSection.Visibility = entry?.FileType?.CanPreview == true ? Visibility.Visible : Visibility.Collapsed;
         if (Mode != LibraryMode.Save) _action.Visibility = document ? Visibility.Visible : Visibility.Collapsed;
         _action.IsEnabled = _compactAction.IsEnabled = _ready && !_committing && (Mode == LibraryMode.Save || document);
         bool compact = _root.ActualWidth < 880;

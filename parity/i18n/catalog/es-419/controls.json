@@ -436,6 +436,8 @@
   "controls.boardCloud.uploadCurrent": "Cargar la pizarra actual",
   "controls.boardCloud.openCopy": "Abrir copia en la nube · {0}",
   "controls.boardCloud.processing": "Procesando…",
+  "controls.boardCloud.mobileNotice": "Al cerrar este panel se cierra la sesión. Sube la pizarra completa de forma manual. Las descargas se guardan como copias en la biblioteca.",
+  "controls.boardCloud.transferLimit": "El límite por pizarra en este dispositivo es de {0} MiB.",
   "controls.pdfOrganizer.browse": "Examinar",
   "controls.pdfOrganizer.organize": "Organizar",
   "controls.pdfOrganizer.moveUp": "Subir",

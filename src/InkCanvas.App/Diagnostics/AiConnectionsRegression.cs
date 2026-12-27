@@ -24,7 +24,7 @@ internal static class AiConnectionsRegression
     {
         Directory.CreateDirectory(directory);
         var checks = new List<object>();
-        using var services = new AppServices(Path.Combine(directory, "settings"));
+        using var services = new AppServices(Path.Combine(directory, "settings-" + Guid.NewGuid().ToString("N")));
         services.Settings.Startup.IsAutoUpdate = false;
         services.Settings.PowerPoint.PowerPointSupport = false;
         using var shell = new ShellController(services); shell.Start(); shell.StartInClickThrough();
@@ -84,13 +84,16 @@ internal static class AiConnectionsRegression
                     new { count = (model.ItemsSource as System.Collections.ICollection)?.Count });
                 if (format == 0)
                 {
-                    var suggestions = VisualTreeHelper.GetOpenPopupsForXamlRoot(model.XamlRoot)
-                        .SelectMany(popup => Descendants(popup.Child)).OfType<ListView>().FirstOrDefault(list => list.Items.Count == 2);
-                    var choice = suggestions?.ContainerFromIndex(0) as ListViewItem;
+                    ListViewItem FirstSuggestion() => VisualTreeHelper.GetOpenPopupsForXamlRoot(model.XamlRoot)
+                        .Where(popup => popup.IsOpen).SelectMany(popup => Descendants(popup.Child))
+                        .OfType<ListView>().FirstOrDefault(list => list.Items.Count == 2)?.ContainerFromIndex(0) as ListViewItem;
+                    for (int poll = 0; poll < 80 && FirstSuggestion() is null; poll++) await Task.Delay(25);
+                    var choice = FirstSuggestion();
                     var invoke = choice is not null ? new ListViewItemAutomationPeer(choice).GetPattern(PatternInterface.Invoke) as IInvokeProvider : null;
                     invoke?.Invoke();
-                    await Task.Delay(80);
-                    Check("selecting a discovered model fills the full model ID", invoke is not null && model.Text == "another-model", model.Text);
+                    for (int poll = 0; poll < 40 && model.Text != "another-model"; poll++) await Task.Delay(25);
+                    Check("selecting a discovered model fills the full model ID", invoke is not null && model.Text == "another-model",
+                        new { listOpen = model.IsSuggestionListOpen, realized = choice is not null, invoked = invoke is not null, model.Text });
                 }
                 model.IsSuggestionListOpen = false;
                 model.Text = "another-model";
@@ -178,7 +181,11 @@ internal static class AiConnectionsRegression
             await File.WriteAllTextAsync(Path.Combine(directory, "ai-connections.json"), JsonSerializer.Serialize(checks, new JsonSerializerOptions { WriteIndented = true }));
             shell.Dispose(); Application.Current.Exit();
         }
-        void Check(string check, bool passed, object detail = null) => checks.Add(new { check, passed, detail });
+        void Check(string check, bool passed, object detail = null)
+        {
+            if (!passed) Environment.ExitCode = 1;
+            checks.Add(new { check, passed, detail });
+        }
 
         async Task CheckAssistantModelSwitch()
         {

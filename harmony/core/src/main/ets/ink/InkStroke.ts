@@ -3,6 +3,7 @@ import { InkPoint } from './InkPoint';
 import { StrokeAttributes, TaperKind } from './StrokeAttributes';
 import { TaperProfile, createTaperProfile } from './TaperProfile';
 import { OneEuroFilter } from './OneEuroFilter';
+import { HardwarePressureProfile } from './HardwarePressureProfile';
 import { Matrix3x2, matrixFromArray } from '../math/Matrix3x2';
 
 // Rect：LTRB，与 C# 语义一致（IsEmpty 包含退化矩形）。
@@ -98,7 +99,7 @@ export class InkStroke {
   private points: InkPoint[] = [];
   private cachedBounds: Rect | null = null;
   private objectFrame: SelectionFrameState | null = null;
-  // 基线演进：有状态笔锋实例 + 模拟压感笔锋（SmoothPen..Calligraphy）的 OneEuroFilter。
+  private hardware: HardwarePressureProfile | null = null;
   private taper: TaperProfile;
   private filter: OneEuroFilter | null = null;
   private geometryVersion: number = 0;
@@ -115,7 +116,7 @@ export class InkStroke {
 
   private isSimulatedPressureKind(kind: TaperKind): boolean {
     return kind === TaperKind.SmoothPen || kind === TaperKind.SoftPen
-      || kind === TaperKind.Natural || kind === TaperKind.Calligraphy;
+      || kind === TaperKind.Natural || kind === TaperKind.Calligraphy || kind === TaperKind.InkWash;
   }
 
   get Points(): InkPoint[] {
@@ -128,7 +129,7 @@ export class InkStroke {
 
   // 宽度不会再被后续采样改变的前缀点数（撤销/回放可安全复用的前缀）。
   get StablePointCount(): number {
-    return this.IsCompleted ? this.Count : this.taper.StablePointCount(this.Count);
+    return this.IsCompleted || this.hardware !== null ? this.Count : this.taper.StablePointCount(this.Count);
   }
 
   // 仅当点位置或宽度变化时递增；渲染缓存可据此保留未触碰的墨迹。
@@ -146,8 +147,10 @@ export class InkStroke {
     }
     // 与 C# 一致：替换笔锋实例（重建用全新状态）；同步 Attributes 以保持存档格式一致。
     this.Attributes.TaperKind = value;
-    this.taper = createTaperProfile(value);
-    this.filter = this.isSimulatedPressureKind(value) ? new OneEuroFilter() : null;
+    this.hardware = null;
+    const effective = this.Attributes.effectiveTaper();
+    this.taper = createTaperProfile(effective);
+    this.filter = this.isSimulatedPressureKind(effective) ? new OneEuroFilter() : null;
     // 仅对已完成笔画从头重算（如设置变更作用于历史）；书写中的笔画不走此路径。
     if (this.IsCompleted) {
       this.rebuildWidths();
@@ -168,9 +171,12 @@ export class InkStroke {
       x = filtered.X;
       y = filtered.Y;
     }
-    // 宽度从 0 开始，让笔锋的单调 settle 规则可以抬升。
-    this.points.push(new InkPoint(x, y, pressure, 0, timeMs, tiltX, tiltY, hasPressure));
-    this.taper.Apply(this.points, this.points.length - 1, this.Attributes.BaseWidth);
+    const valid = hasPressure && Number.isFinite(pressure);
+    pressure = Number.isFinite(pressure) ? Math.min(1, Math.max(0, pressure)) : 0.5;
+    tiltX = Number.isFinite(tiltX) ? Math.min(89, Math.max(-89, tiltX)) : 0;
+    tiltY = Number.isFinite(tiltY) ? Math.min(89, Math.max(-89, tiltY)) : 0;
+    this.points.push(new InkPoint(x, y, pressure, 0, timeMs, tiltX, tiltY, valid));
+    this.applyWidth(this.points.length - 1);
     this.cachedBounds = null;
     this.objectFrame = null;
     this.geometryVersion++;
@@ -180,13 +186,37 @@ export class InkStroke {
     this.IsCompleted = true;
   }
 
+  private applyWidth(index: number): void {
+    const point = this.points[index];
+    if (point.HasPressure && this.hardware === null) {
+      this.hardware = new HardwarePressureProfile(this.Attributes.effectiveTaper(), this.Attributes.IsHighlighter);
+    }
+    if (this.hardware !== null) this.hardware.apply(point, this.Attributes.BaseWidth);
+    else this.taper.Apply(this.points, index, this.Attributes.BaseWidth);
+  }
+
   private rebuildWidths(): void {
     for (let i = 0; i < this.points.length; i++) {
       this.points[i].Width = 0;
     }
     for (let tip = 0; tip < this.points.length; tip++) {
-      this.taper.Apply(this.points, tip, this.Attributes.BaseWidth);
+      this.applyWidth(tip);
     }
+    this.cachedBounds = null;
+    this.geometryVersion++;
+  }
+
+  // Existing samples can be pressure-sensitive, imported or partially erased. Replaying
+  // the taper would change those profiles. Keep positions, object frames and pressure intact.
+  setBaseWidth(width: number, original: number[] | null = null): void {
+    const previous = this.Attributes.BaseWidth;
+    if (!Number.isFinite(width) || width <= 0 || previous === width) return;
+    const ratio = previous > 0 ? width / previous : 1;
+    const restore = original !== null && original.length === this.points.length;
+    for (let i = 0; i < this.points.length; i++) {
+      this.points[i].Width = restore && original !== null ? original[i] : this.points[i].Width * ratio;
+    }
+    this.Attributes.BaseWidth = width;
     this.cachedBounds = null;
     this.geometryVersion++;
   }
@@ -371,6 +401,35 @@ export interface StrokeTaperSampleInput {
   X: number;
   Y: number;
   TimeMs: number;
+}
+
+interface HardwarePressureSample extends StrokeTaperSampleInput {
+  Pressure: number;
+  HasPressure: boolean;
+}
+
+interface HardwarePressureResult {
+  widths: number[];
+  stable: number[];
+  final: number[];
+}
+
+export function hardwarePressureProbe(baseWidth: number, samples: HardwarePressureSample[],
+  kind: number, highlighter: boolean): HardwarePressureResult {
+  const attributes = new StrokeAttributes();
+  attributes.BaseWidth = baseWidth;
+  attributes.TaperKind = kind as TaperKind;
+  attributes.IsHighlighter = highlighter;
+  const stroke = new InkStroke(attributes);
+  const widths: number[] = [];
+  const stable: number[] = [];
+  for (const sample of samples) {
+    stroke.addPoint(sample.X, sample.Y, sample.Pressure, sample.TimeMs, 0, 0, sample.HasPressure);
+    widths.push(stroke.Points[stroke.Count - 1].Width);
+    stable.push(stroke.StablePointCount);
+  }
+  stroke.complete();
+  return { widths, stable, final: stroke.Points.map((point: InkPoint) => point.Width) };
 }
 
 export interface StrokeTaperProbeResult {

@@ -1,6 +1,5 @@
 using System.Numerics;
 using Microsoft.UI.Dispatching;
-using Microsoft.UI.Input;
 using Microsoft.UI.Xaml.Media;
 using Windows.Foundation;
 
@@ -40,9 +39,6 @@ public sealed partial class PdfWindow
             RequestDragScrollFrame();
         };
     }
-
-    private void BeginDragScroll(DragScrollTool tool, PointerPoint point, int page)
-        => _dragScroll = new(tool, point.PointerId, page, point.Position, point.PointerDeviceType == PointerDeviceType.Touch);
 
     private bool CanScrollDrag(DragScrollSession drag) => drag.Tool switch
     {
@@ -87,7 +83,7 @@ public sealed partial class PdfWindow
 
     private double DragScrollBand(DragScrollSession drag) => Math.Min(drag.Touch ? 56 : 40, ViewportSize.Y / 4d);
 
-    private bool ScrollDragWithWheel(Vector2 movement)
+    internal bool ScrollDragWithWheel(Vector2 movement)
     {
         if (_dragScroll is not { } drag || !CanScrollDrag(drag)) return false;
         drag.WheelDelta += movement;

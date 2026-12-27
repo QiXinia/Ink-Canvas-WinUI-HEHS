@@ -1,0 +1,5 @@
+{
+  "settings.extensions.developer.title": "Options de développement",
+  "settings.extensions.developer.enabled": "Activer les options de développement",
+  "settings.extensions.developer.note": "Les modules réservés au développement sont importés et affichés uniquement lorsque cette option est activée. Redémarrez Ink Canvas après toute modification."
+}

@@ -1,5 +1,4 @@
 using InkCanvas.App.Services;
-using InkCanvas.Host.Contracts;
 using Microsoft.UI.Xaml;
 
 namespace InkCanvas.App;
@@ -27,6 +26,8 @@ public partial class App : Application
         // Diagnostics assert against Chinese UI text; pin them to the bundled zh-Hans pack so
         // those assertions stay valid on an en-US host (--languagecheck is excluded).
         Diagnostics.DiagnosticLocalization.UseChineseForDiagnostics(Environment.GetCommandLineArgs());
+        var selfCheck = Environment.GetCommandLineArgs().FirstOrDefault(arg => arg.StartsWith("--selftestcheck=", StringComparison.Ordinal));
+        if (selfCheck is not null) { _ = Diagnostics.SelfTest.RunIsolatedAsync(selfCheck["--selftestcheck=".Length..]); return; }
         var shutdownCheck = Environment.GetCommandLineArgs().FirstOrDefault(arg => arg.StartsWith("--shutdowncheck=", StringComparison.Ordinal));
         if (shutdownCheck is not null) { _ = Diagnostics.ShutdownRegression.Run(shutdownCheck["--shutdowncheck=".Length..]); return; }
         var infiniteBoardCheck = Environment.GetCommandLineArgs().FirstOrDefault(arg => arg.StartsWith("--infiniteboardcheck=", StringComparison.Ordinal));
@@ -37,6 +38,8 @@ public partial class App : Application
         if (eraserOptionsCheck is not null) { _ = Diagnostics.EraserOptionsRegression.Run(eraserOptionsCheck["--eraseroptionscheck=".Length..]); return; }
         var brushAdjustmentCheck = Environment.GetCommandLineArgs().FirstOrDefault(arg => arg.StartsWith("--brushadjustmentcheck=", StringComparison.Ordinal));
         if (brushAdjustmentCheck is not null) { _ = Diagnostics.BrushAdjustmentRegression.Run(brushAdjustmentCheck["--brushadjustmentcheck=".Length..]); return; }
+        var inkCastCheck = Environment.GetCommandLineArgs().FirstOrDefault(arg => arg.StartsWith("--inkcastcheck=", StringComparison.Ordinal));
+        if (inkCastCheck is not null) { _ = Diagnostics.InkCastRegression.Run(inkCastCheck["--inkcastcheck=".Length..]); return; }
         var resumeCheck = Environment.GetCommandLineArgs().FirstOrDefault(arg => arg.StartsWith("--resumecheck=", StringComparison.Ordinal));
         if (resumeCheck is not null) { _ = Diagnostics.ResumeRegression.Run(resumeCheck["--resumecheck=".Length..]); return; }
         var selectionPaletteCheck = Environment.GetCommandLineArgs().FirstOrDefault(arg => arg.StartsWith("--selectionpalettecheck=", StringComparison.Ordinal));
@@ -262,9 +265,7 @@ public partial class App : Application
         var services = new AppServices();
         _shell = new ShellController(services);
         _shell.Start();
-        var boardTypes = services.BoardFileTypes;
-        var boardArgument = Environment.GetCommandLineArgs().Skip(1).FirstOrDefault(a => !a.StartsWith("--")
-            && boardTypes.Any(type => type != BoardFileType.Pdf && type.Matches(a)));
+        var boardArgument = services.FindStartupBoardArgument(Environment.GetCommandLineArgs().Skip(1));
         if (boardArgument is not null) _ = _shell.OpenLibraryDocumentAsync(boardArgument);
         var pdfArgument = Environment.GetCommandLineArgs().Skip(1).FirstOrDefault(a => a.StartsWith("--pdf=", StringComparison.OrdinalIgnoreCase)
             || !a.StartsWith("--") && Path.GetExtension(a).Equals(".pdf", StringComparison.OrdinalIgnoreCase));

@@ -1,0 +1,26 @@
+// Local, opt-in test source set. No browser dependency or synthetic samples enter the app.
+gradle.beforeProject { p ->
+    if (p.path != ':app') return
+    def root = p.rootProject.file('..')
+    def output = new File(root, 'artifacts/current-android-office-bridge')
+    p.layout.buildDirectory.set(new File(output, 'build'))
+    p.pluginManager.withPlugin('com.android.application') {
+        p.android.sourceSets.test.java.srcDir new File(root, 'tools/office-android-bridge/kotlin')
+    }
+    p.tasks.withType(Test).configureEach {
+        def scratch = new File(output, 'build/tmp/robolectric')
+        doFirst { scratch.mkdirs() }
+        systemProperty 'java.io.tmpdir', scratch.absolutePath
+        systemProperty 'ink.bridgeRoot', root.absolutePath
+        systemProperty 'ink.bridgeSuite', p.property('inkBridgeSuite')
+        systemProperty 'ink.bridgeNode', p.property('inkBridgeNode')
+        systemProperty 'ink.bridgeAdapter', p.property('inkBridgeAdapter')
+        systemProperty 'ink.bridgeSamples', p.property('inkBridgeSamples')
+        outputs.upToDateWhen { false }
+        outputs.doNotCacheIf('Run this invocation against the local browser') { true }
+        testLogging {
+            exceptionFormat = 'full'
+            showStandardStreams = true
+        }
+    }
+}

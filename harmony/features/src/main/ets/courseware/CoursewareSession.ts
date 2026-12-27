@@ -21,13 +21,94 @@ export interface CoursewareBundle {
   Pages: CoursewarePageFile[];
 }
 
+interface CachedInkPage {
+  version: number;
+  content: string;
+}
+
 export class CoursewareSession {
+  private checkpointPages = new Map<number, CachedInkPage>();
   PageCount: number = 0;
   CurrentIndex: number = 0;
   private pages: Map<number, InkDocument> = new Map<number, InkDocument>();
+  private savedVersions: Map<number, number> = new Map<number, number>();
+
+  // Merely visiting a lazy page must not prompt to save. Erasing the last annotation must.
+  get InkChanged(): boolean {
+    return this.changedOutside([]);
+  }
+
+  get ChangedPages(): number[] {
+    const changed: number[] = [];
+    this.pages.forEach((doc: InkDocument, page: number) => {
+      if (doc.Count > 0 ? this.savedVersions.get(page) !== doc.Version : this.savedVersions.has(page)) {
+        changed.push(page);
+      }
+    });
+    return changed;
+  }
+
+  // Recovered edits still need saving, including a page whose very last stroke was erased.
+  markRecovered(changed: number[]): void {
+    for (const page of changed) {
+      this.pageDocument(page);
+      this.savedVersions.set(page, -1);
+    }
+  }
+
+  matchesVersions(versions: Map<number, number>): boolean {
+    let count = 0;
+    let matches = true;
+    this.pages.forEach((doc: InkDocument, page: number) => {
+      if (doc.Count > 0) {
+        count++;
+        if (versions.get(page) !== doc.Version) matches = false;
+      }
+    });
+    return matches && count === versions.size;
+  }
+
+  changedOutside(included: number[]): boolean {
+    const covered = new Set<number>(included);
+    let changed = false;
+    this.pages.forEach((doc: InkDocument, page: number) => {
+      if (!covered.has(page) && (doc.Count > 0 ? this.savedVersions.get(page) !== doc.Version : this.savedVersions.has(page))) {
+        changed = true;
+      }
+    });
+    return changed;
+  }
+
+  captureVersions(): Map<number, number> {
+    const versions = new Map<number, number>();
+    this.pages.forEach((doc: InkDocument, page: number) => {
+      if (doc.Count > 0) versions.set(page, doc.Version);
+    });
+    return versions;
+  }
+
+  markSaved(versions: Map<number, number> = this.captureVersions()): void {
+    this.savedVersions = versions;
+  }
+
+  // A copy may exclude or reorder pages. Acknowledge only the versions actually written.
+  // A missing entry in the snapshot means that page was exported without any remaining ink.
+  markExported(versions: Map<number, number>, included: number[] | null): void {
+    if (included === null) {
+      this.markSaved(versions);
+      return;
+    }
+    for (const page of included) {
+      const version = versions.get(page);
+      if (version === undefined) this.savedVersions.delete(page);
+      else this.savedVersions.set(page, version);
+    }
+  }
 
   open(pageCount: number): void {
     this.pages = new Map<number, InkDocument>();
+    this.savedVersions.clear();
+    this.checkpointPages.clear();
     this.PageCount = Math.max(0, pageCount);
     this.CurrentIndex = 0;
   }
@@ -97,32 +178,44 @@ export class CoursewareSession {
     };
   }
 
-  saveBundle(): CoursewareBundle {
+  saveBundle(checkpoint: boolean = false): CoursewareBundle {
+    // Repeated checkpoints serialize only changed pages within a bounded cache.
+    // Durable saves rebuild everything, including edits from older controllers.
+    const cache = new Map<number, CachedInkPage>();
+    let remaining = 8 * 1024 * 1024;
     const pages: CoursewarePageFile[] = [];
     const manifest = this.manifest();
     for (let i = 0; i < manifest.Slides.length; i++) {
       const slide = manifest.Slides[i];
       const doc = this.pages.get(slide.SlideIndex - 1);
       if (doc !== undefined) {
-        pages.push({ File: slide.File, Content: stringifyIcink(doc.Strokes) });
+        const old = checkpoint ? this.checkpointPages.get(slide.SlideIndex) : undefined;
+        const content = old !== undefined && old.version === doc.Version ? old.content : stringifyIcink(doc.Strokes);
+        if (checkpoint && content.length <= remaining) {
+          cache.set(slide.SlideIndex, { version: doc.Version, content });
+          remaining -= content.length;
+        }
+        pages.push({ File: slide.File, Content: content });
       }
     }
+    this.checkpointPages = cache;
     return { Manifest: stringifyPptManifest(manifest), Pages: pages };
   }
 
   loadBundle(bundle: CoursewareBundle, pageCount: number): void {
     this.open(pageCount);
     const manifest = parsePptManifest(bundle.Manifest);
-    for (let i = 0; i < manifest.Slides.length; i++) {
-      const slide = manifest.Slides[i];
-      for (let p = 0; p < bundle.Pages.length; p++) {
-        if (bundle.Pages[p].File === slide.File) {
-          const doc = new InkDocument();
-          doc.addRange(parseIcink(bundle.Pages[p].Content));
-          this.pages.set(slide.SlideIndex - 1, doc);
-        }
-      }
+    const files = new Map<string, string>();
+    for (const file of bundle.Pages) files.set(file.File, file.Content);
+    for (const slide of manifest.Slides) {
+      if (!Number.isInteger(slide.SlideIndex) || slide.SlideIndex < 1 || slide.SlideIndex > pageCount) continue;
+      const file = files.get(slide.File);
+      if (file === undefined) continue;
+      const doc = new InkDocument();
+      doc.addRange(parseIcink(file));
+      this.pages.set(slide.SlideIndex - 1, doc);
     }
+    this.markSaved();
     if (manifest.LastSlideIndex !== null && manifest.LastSlideIndex >= 1 && manifest.LastSlideIndex <= pageCount) {
       this.CurrentIndex = manifest.LastSlideIndex - 1;
     }

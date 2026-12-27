@@ -89,11 +89,21 @@ headless 自检钩子：`--shot=<dir>`（各窗激活后自渲染 RenderTargetBi
 | `Helpers/InkRecognizeHelper.cs`（InkAnalyzer） | `Core/Recognition/ShapeRecognizer.cs` | **重写**：托管几何拟合，判定边界与 InkAnalyzer 不一致 |
 | `Resources/Settings.cs` | `Core/Settings/AppSettings.cs` | 已验证 JSON 键名兼容旧文件 |
 
-## 仍未移植
+## 元素和旧版文稿
+
+当前白板已支持图片插入、选择、移动、变换和导出。Windows 安装 LegacyImport 插件后可导入 `.isf`、`.icstk` 和 `.icart`，另存为 `.icink` 后可在移动端继续编辑。旧版的笔尖和压力属性按当前格式可表达的范围映射。
+
+## 移植初期记录的其他差异
 
 | 项 | 原因 |
 |---|---|
-| `MW_ElementsControls.cs` / `Helpers/InkCanvasElementsHelper.cs`（图片等元素插入与变换） | 需要独立的元素层与命中模型，尚未实现 |
 | `MW_Notification.cs` / `Windows/YesOrNoNotificationWindow.xaml` | 通知条 UI 未移植；当前用 `ContentDialog` 承担确认 |
 | `Windows/CycleProcessBar.xaml`、`Helpers/SoftwareLauncher.cs`、`Helpers/WindowMemoryHelper.cs` | 辅助 UI / 启动器 / 窗口位置记忆，未移植 |
-| 旧 `.isf` 墨迹存档读取 | 依赖 `System.Windows.Ink`，WinUI 3 无此栈；已改用 `.icink` |
+
+## 2026-12-27 Windows x64 本地验收
+
+助手全屏复用当前对话界面，在独立窗口中预先配置全屏。退出后恢复原窗口布局和焦点。白板换页、载入文稿和关闭时清理已退出的绘图控件。Mermaid 缩略图由 Win2D 绘制到独立位图，保留动画、主题变化和放大。PDF 工具栏在模板或标签宽度变化后重新排布，在 360 至 1440 DIP 的测试窗口中逐档检查三组控件的位置。
+
+`dotnet test InkCanvas.slnx -c Release -p:Platform=x64` 通过 2,142 项测试。各项 WinUI 自检合计 1,248 项通过，系统未提供 PDF 水平滚动条所需的触摸注入，另行记录。助手的窗口切换、图层和文稿工具专项重复运行 8 次未复现原来的进程崩溃。外部放映软件和实际手写笔仍需对应环境复测。
+
+本地 MSI、便携包和插件位于 `artifacts/release-3.25.0-local`。已读取 MSI 数据库核对版本 3.25.0，核对同目录 `SHA256SUMS.txt` 中的 25 个附件，并直接用便携包通过了 82 项白板交互自检。

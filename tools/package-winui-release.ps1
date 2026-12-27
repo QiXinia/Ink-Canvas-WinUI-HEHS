@@ -31,7 +31,7 @@ $bundledExtensions = Get-ChildItem -LiteralPath $app -Recurse -File | Where-Obje
     $_.Name -like 'InkCanvas.Modules.*.dll' -or $_.Name -like 'InkCanvas.Plugins.*.dll' -or $_.Name -in @('module.json', 'plugin.json')
 } | Select-Object -First 1
 if ($bundledExtensions) { throw ('The main package must ship without optional extensions. Found ' + $bundledExtensions.FullName) }
-$modules = @('InkCanvas.Modules.Library', 'InkCanvas.Modules.AiAssistant', 'InkCanvas.Modules.AnalyticGeometry', 'InkCanvas.Modules.MathInkLabeler', 'InkCanvas.Modules.Pdf', 'InkCanvas.Modules.ScreenTracking', 'InkCanvas.Modules.CloudSync', 'InkCanvas.Modules.Stylus', 'InkCanvas.Modules.InkLayers', 'InkCanvas.Modules.ShapeExpansion', 'InkCanvas.Modules.InfiniteBoard', 'InkCanvas.Modules.Mcp', 'InkCanvas.Modules.FloatingWindowInterceptor', 'InkCanvas.Modules.InteractionHints', 'InkCanvas.Modules.RenderHud', 'InkCanvas.Modules.ToolProfiles', 'InkCanvas.Modules.FormatCompatibility', 'InkCanvas.Modules.Visualizer')
+$modules = @('InkCanvas.Modules.Library', 'InkCanvas.Modules.AiAssistant', 'InkCanvas.Modules.AnalyticGeometry', 'InkCanvas.Modules.MathInkLabeler', 'InkCanvas.Modules.Pdf', 'InkCanvas.Modules.ScreenTracking', 'InkCanvas.Modules.CloudSync', 'InkCanvas.Modules.Stylus', 'InkCanvas.Modules.InkLayers', 'InkCanvas.Modules.ShapeExpansion', 'InkCanvas.Modules.InfiniteBoard', 'InkCanvas.Modules.Mcp', 'InkCanvas.Modules.FloatingWindowInterceptor', 'InkCanvas.Modules.InteractionHints', 'InkCanvas.Modules.RenderHud', 'InkCanvas.Modules.ToolProfiles', 'InkCanvas.Modules.InkCast', 'InkCanvas.Modules.FormatCompatibility', 'InkCanvas.Modules.Visualizer')
 foreach ($module in $modules) {
     & (Join-Path $PSScriptRoot 'pack-extension.ps1') -Project (Join-Path $repoRoot ('src\' + $module + '\' + $module + '.csproj')) -Kind Module -OutputDirectory $outputRoot -Architecture $Architecture
     if ($LASTEXITCODE -ne 0) { throw ('Module publish failed ' + $module) }
@@ -43,11 +43,14 @@ foreach ($plugin in @('src\InkCanvas.Plugins.LegacyImport\InkCanvas.Plugins.Lega
 }
 $docs = Join-Path $app 'Docs'
 New-Item -ItemType Directory -Path $docs -Force | Out-Null
-foreach ($name in @('BOARD-LIBRARY.md', 'AI-ASSISTANT.md', 'ANALYTIC-GEOMETRY.md', 'PDF.md', 'EXTENSIONS.md', 'SCREEN-TRACKING.md', 'UPDATES.md', 'CLOUD-SYNC.md', 'INSTALLATION.md', 'MCP.md', 'code-reference\ai-assisted-development.md', 'ai-magic-lasso.md')) {
+foreach ($name in @('BOARD-LIBRARY.md', 'AI-ASSISTANT.md', 'ANALYTIC-GEOMETRY.md', 'PDF.md', 'EXTENSIONS.md', 'SCREEN-TRACKING.md', 'UPDATES.md', 'CLOUD-SYNC.md', 'INSTALLATION.md', 'MCP.md', 'INKCAST.md', 'code-reference\ai-assisted-development.md', 'ai-magic-lasso.md')) {
     $destination = Join-Path $docs $name
     New-Item -ItemType Directory -Path (Split-Path -Parent $destination) -Force | Out-Null
     Copy-Item -LiteralPath (Join-Path $repoRoot ('docs\' + $name)) -Destination $destination
 }
+$inkCastSamples = Join-Path $app 'samples\InkCast'
+New-Item -ItemType Directory -Path $inkCastSamples -Force | Out-Null
+Copy-Item -LiteralPath (Join-Path $repoRoot 'samples\InkCast\lesson.inkaction.json') -Destination $inkCastSamples
 $runtimeTools = Join-Path $app 'Tools'
 New-Item -ItemType Directory -Path $runtimeTools -Force | Out-Null
 Copy-Item -LiteralPath (Join-Path $repoRoot 'tools\install-runtime.ps1') -Destination $runtimeTools

@@ -4,12 +4,12 @@ namespace InkCanvas.Core.Localization;
 
 /// <summary>
 /// Minimal placeholder formatter shared with the HarmonyOS port.
-/// Only <c>{0}</c>…<c>{9}</c> are replaced; out-of-range indices stay literal.
+/// Numeric placeholders are replaced when their index is in range; out-of-range indices stay literal.
 /// Double braces are not special-cased. Use the invariant culture for arguments.
 /// </summary>
 public static class MessageFormatter
 {
-    /// <summary>Replaces <c>{n}</c> (n = 0…9) with the corresponding argument.</summary>
+    /// <summary>Replaces numeric <c>{n}</c> placeholders with the corresponding argument.</summary>
     public static string Format(string template, IReadOnlyList<string> args)
     {
         if (string.IsNullOrEmpty(template))
@@ -25,14 +25,20 @@ public static class MessageFormatter
             char current = template[index];
             if (current == '{' && index + 2 < template.Length)
             {
-                char digit = template[index + 1];
-                if (digit >= '0' && digit <= '9' && template[index + 2] == '}')
+                int digitStart = index + 1;
+                int digitEnd = digitStart;
+                while (digitEnd < template.Length && template[digitEnd] >= '0' && template[digitEnd] <= '9')
                 {
-                    int argument = digit - '0';
-                    if (argument < argCount)
+                    digitEnd++;
+                }
+
+                if (digitEnd > digitStart && digitEnd < template.Length && template[digitEnd] == '}'
+                    && int.TryParse(template.AsSpan(digitStart, digitEnd - digitStart), out int argument))
+                {
+                    if (argument >= 0 && argument < argCount)
                     {
                         result.Append(args[argument] ?? string.Empty);
-                        index += 2;
+                        index = digitEnd;
                         continue;
                     }
                 }

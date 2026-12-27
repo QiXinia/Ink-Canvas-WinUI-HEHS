@@ -20,7 +20,7 @@ internal static class SelectionWindowRegression
 {
     public static async Task<bool?> Run(List<object> checks, string outputDirectory)
     {
-        using var services = new AppServices();
+        using var services = new AppServices(Path.Combine(outputDirectory, "board-settings"));
         services.Settings.Automation.IsAutoSaveStrokesAtClear = false;
         var window = new BoardWindow(services);
         NativeMethods.GetCursorPos(out var originalCursor);
@@ -38,7 +38,7 @@ internal static class SelectionWindowRegression
             var surface = Descendants(root).OfType<InkSurface>().Single();
             bool boardUiWorks = await BoardWindowRegression.Run(window, services, checks, outputDirectory);
             window.ShowEraserPalette(); await Task.Delay(80);
-            var eraserMenu = VisualTreeHelper.GetOpenPopupsForXamlRoot(root.XamlRoot).SelectMany(p => Descendants(p.Child)).OfType<EraserPalette>().Single();
+            var eraserMenu = window.ToolPanels.SelectMany(panel => Descendants(panel.Content)).OfType<EraserPalette>().Single();
             var lassoButton = Descendants(eraserMenu).OfType<TouchIconButton>().Single(button => button.Label == "套索擦");
             ((IInvokeProvider)new ButtonAutomationPeer(lassoButton).GetPattern(PatternInterface.Invoke)).Invoke();
             bool lassoButtonWorks = controller.Tool == InkTool.Eraser && controller.EraserMode == InkEraserMode.Lasso

@@ -1,0 +1,5 @@
+{
+  "settings.extensions.developer.title": "Параметры разработчика",
+  "settings.extensions.developer.enabled": "Включить параметры разработчика",
+  "settings.extensions.developer.note": "Модули для разработчиков импортируются и отображаются только при включении этой настройки. После изменения перезапустите Ink Canvas."
+}

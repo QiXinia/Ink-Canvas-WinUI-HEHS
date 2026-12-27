@@ -12,6 +12,7 @@ public static class Glyphs
 {
     public const string Pen = "\uF3DD";
     public const string Highlight = "\uF481";
+    public const string Laser = "\uEF1F";
     public const string Eraser = "\uE5F2";
     public const string Select = "\uF6A1";
     public const string Spotlight = "\uF7A4";
@@ -34,6 +35,7 @@ public static class Glyphs
 
     public const string Settings = "\uF6B3";
     public const string Camera = "\uF255";
+    public const string Share = "\uF6B9";
     public const string Video = "\uF865";
     public const string Stopwatch = "\uF840";
     public const string People = "\uF5B3";

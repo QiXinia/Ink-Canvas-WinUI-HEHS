@@ -28,6 +28,18 @@ export function appendTransform(existing: number[] | null, m: number[]): number[
   return matrixToArray(multiplyMatrix(readTransform(existing), matrixFromArray(m)));
 }
 
+// Ink, images and formulas use world coordinates. Invert the same combined
+// matrix as the visual layer so empty corners of a rotated box remain tappable.
+export function hitBoardFrame(left: number, top: number, width: number, height: number,
+  transform: number[] | null, view: number[], x: number, y: number): boolean {
+  const m = appendTransform(transform, view);
+  const det = m[0] * m[3] - m[1] * m[2];
+  if (!Number.isFinite(det) || Math.abs(det) < 1e-8) return false;
+  const localX = ((x - m[4]) * m[3] - (y - m[5]) * m[2]) / det - left;
+  const localY = ((y - m[5]) * m[0] - (x - m[4]) * m[1]) / det - top;
+  return localX >= 0 && localX <= width && localY >= 0 && localY <= height;
+}
+
 export function sameTransform(a: number[] | null, b: number[] | null): boolean {
   if (a === null || b === null) {
     return a === null && b === null;
@@ -87,8 +99,10 @@ export function renderMatrix4Values(
   transform: number[] | null
 ): number[] {
   const m6 = renderMatrix(left, top, transform);
-  const cx = left + width / 2;
-  const cy = top + height / 2;
+  // renderMatrix 已经把世界坐标中的 left/top 换算为局部平移。
+  // 此处应使用组件内部的中心点，否则缩放或旋转后会再次叠加 left/top。
+  const cx = width / 2;
+  const cy = height / 2;
   const tc = transformPointByMatrix(matrixFromArray(m6), cx, cy);
   const dx = tc.X - cx;
   const dy = tc.Y - cy;

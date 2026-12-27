@@ -12,6 +12,7 @@ export interface ThemeTokens {
   boardWhite: string;
   floatBarBackground: string;
   floatBarBorder: string;
+  toolPanelBorder: string;
   floatBarSelected: string;
   boardBarDark: string;
   badgeBackground: string;
@@ -40,6 +41,7 @@ const LIGHT: ThemeTokens = {
   boardWhite: '#FFFAFAFA',
   floatBarBackground: '#BFFFFFFF',
   floatBarBorder: '#CC0066BF',
+  toolPanelBorder: '#20000000',
   floatBarSelected: '#801296DB',
   boardBarDark: '#BF000000',
   badgeBackground: '#E60066BF',
@@ -68,6 +70,7 @@ const DARK: ThemeTokens = {
   boardWhite: '#FF1B1B1B',
   floatBarBackground: '#99000000',
   floatBarBorder: '#E6FFFFFF',
+  toolPanelBorder: '#28FFFFFF',
   floatBarSelected: '#801296DB',
   boardBarDark: '#BF000000',
   badgeBackground: '#E61E3A8A',

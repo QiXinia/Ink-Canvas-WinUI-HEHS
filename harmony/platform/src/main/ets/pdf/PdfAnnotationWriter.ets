@@ -5,6 +5,7 @@
 // 无损可编辑往返由课件会话的 sidecar .icink（既有权威层）承担，PDF 内批注为「任何阅读器可见」层。
 // API 全部 ≤12（基线 24 安全）；PDF Kit 仅中国大陆——canIUse 特性探测 + 失败降级（仅 sidecar）。
 import { pdfService } from '@kit.PDFKit';
+import { pdfKitGeometry } from './PdfKitGeometry';
 import { fileIo } from '@kit.CoreFileKit';
 import { logWarn } from '../diagnostics/LogService';
 import { InkStroke } from '@inkcanvas/core';
@@ -219,20 +220,7 @@ export function readPdfGeometries(path: string, password: string = ''): PdfPageG
     for (let i = 0; i < count; i++) {
       const page = doc.getPage(i);
       try {
-        let left = 0;
-        let bottom = 0;
-        let width = page.getWidth();
-        let height = page.getHeight();
-        try {
-          const crop = page.getBox(pdfService.BoxType.BOX_CROP);
-          if (crop.right > crop.left && crop.top > crop.bottom) {
-            left = crop.left;
-            bottom = crop.bottom;
-            width = crop.right - crop.left;
-            height = crop.top - crop.bottom;
-          }
-        } catch {}
-        geometries.push(new PdfPageGeometry(left, bottom, left + width, bottom + height, page.getRotation(), 1));
+        geometries.push(pdfKitGeometry(page));
       } finally {
         page.release();
       }

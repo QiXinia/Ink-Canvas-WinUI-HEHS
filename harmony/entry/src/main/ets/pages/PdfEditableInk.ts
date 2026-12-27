@@ -4,6 +4,59 @@ import {
 } from '@inkcanvas/core';
 import type { PdfPageGeometry } from '@inkcanvas/core';
 
+export interface PdfInkRecord {
+  page: number;
+  width: number;
+  data: string;
+  layers: string;
+  contours: string;
+}
+
+export interface RestoredPdfPages {
+  indices: number[];
+  pages: Map<number, InkStroke[]>;
+}
+
+// The bridge visits annotations from the end so stripPdfInk can remove them in place.
+// Reverse groups only. The strokes within one stamp are already in their paint order.
+export function restorePdfPages(records: PdfInkRecord[], count: number,
+  decode: (text: string) => Uint8Array): RestoredPdfPages {
+  const groups = new Map<number, InkStroke[][]>();
+  const indices: number[] = [];
+  const pages = new Map<number, InkStroke[]>();
+  for (let i = 0; i < records.length; i++) {
+    const row = records[i];
+    if (!Number.isInteger(row.page) || row.page < 0 || row.page >= count ||
+      !Number.isFinite(row.width) || row.width < 1 || row.width > 1000000) continue;
+    try {
+      const layers = decode(row.layers);
+      const strokes = restorePdfInk(decode(row.data), layers, decode(row.contours));
+      if (strokes.length === 0 || (layers.length > 0 && layers.length !== strokes.length) ||
+        layers.some((value: number): boolean => value >= 64)) continue;
+      // The bridge reports the displayed, rotated CropBox width in points, including UserUnit.
+      const k = 750 / row.width;
+      const transform = new Matrix3x2(k, 0, 0, k, 0, 0);
+      const list = groups.get(row.page) ?? [];
+      list.push(strokes.map((stroke: InkStroke): InkStroke => transformPdfInk(stroke, transform)));
+      groups.set(row.page, list);
+      indices.push(i);
+    } catch {
+      // Strip only fully decoded annotations. Keep an unsupported original visible in the PDF.
+    }
+  }
+  groups.forEach((list: InkStroke[][], page: number): void => {
+    const unique = new Map<string, InkStroke>();
+    for (let i = list.length - 1; i >= 0; i--) {
+      for (const stroke of list[i]) unique.set(stroke.FileId ?? stroke.Id, stroke);
+    }
+    const strokes = Array.from(unique.values());
+    strokes.sort((a: InkStroke, b: InkStroke): number =>
+      a.InkLayerIndex - b.InkLayerIndex || (a.LayerOrder ?? 0) - (b.LayerOrder ?? 0));
+    pages.set(page, strokes);
+  });
+  return { indices, pages };
+}
+
 export interface PdfInkWriteRecord {
   key: string;
   data: string;

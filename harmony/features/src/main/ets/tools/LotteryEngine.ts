@@ -1,41 +1,57 @@
-// @parity src/InkCanvas.Features/Tools/Tools.cs (LotteryService)
+// @parity src/InkCanvas.Features/Tools/LotteryService.cs
 export class LotteryEngine {
   Names: string[] = [];
-  PeopleCount: number = 60;
-  NoRepeat: boolean = false;
-  private used: number[] = [];
+  private numberedCount: number = 60;
+  private withoutReplacement: boolean = false;
+  private used: Set<number> = new Set<number>();
 
+  get PeopleCount(): number {
+    return this.numberedCount;
+  }
+
+  set PeopleCount(value: number) {
+    const next = Number.isFinite(value) ? Math.max(1, Math.floor(value)) : 1;
+    if (next !== this.numberedCount && this.Names.length === 0) this.reset();
+    this.numberedCount = next;
+  }
+
+  get NoRepeat(): boolean {
+    return this.withoutReplacement;
+  }
+
+  set NoRepeat(value: boolean) {
+    if (this.withoutReplacement !== value) this.reset();
+    this.withoutReplacement = value;
+  }
+
+  // The editor passes its text on each draw. Whitespace edits must preserve the current round.
   loadNames(text: string): void {
-    this.Names = [];
+    const names: string[] = [];
     const lines = text.split('\n');
     for (let i = 0; i < lines.length; i++) {
       const trimmed = lines[i].trim();
-      if (trimmed.length > 0) {
-        this.Names.push(trimmed);
-      }
+      if (trimmed.length > 0) names.push(trimmed);
     }
-    this.used = [];
+    if (names.length === this.Names.length && names.every((name: string, index: number) => name === this.Names[index])) return;
+    this.Names = names;
+    this.reset();
   }
 
   reset(): void {
-    this.used = [];
+    this.used.clear();
   }
 
   pickWith(random: () => number): string | null {
-    const poolSize = this.Names.length > 0 ? this.Names.length : Math.max(1, this.PeopleCount);
-    if (this.NoRepeat && this.used.length >= poolSize) {
-      return null;
+    const remaining = this.RemainingCount;
+    if (remaining === 0) return null;
+    let rank = Math.min(remaining - 1, Math.max(0, Math.floor(random() * remaining)));
+    for (let index = 0; index < this.PoolSize; index++) {
+      if (this.NoRepeat && this.used.has(index)) continue;
+      if (rank-- > 0) continue;
+      if (this.NoRepeat) this.used.add(index);
+      return this.Names.length > 0 ? this.Names[index] : (index + 1).toString();
     }
-    let index = 0;
-    let guard = 0;
-    do {
-      index = Math.min(poolSize - 1, Math.floor(random() * poolSize));
-      guard++;
-    } while (this.NoRepeat && this.used.indexOf(index) >= 0 && guard < poolSize * 8);
-    if (this.NoRepeat) {
-      this.used.push(index);
-    }
-    return this.Names.length > 0 ? this.Names[index] : (index + 1).toString();
+    return null;
   }
 
   pick(): string | null {
@@ -55,16 +71,7 @@ export class LotteryEngine {
   }
 
   get RemainingCount(): number {
-    if (!this.NoRepeat) {
-      return this.PoolSize;
-    }
-    let remaining = 0;
-    for (let index = 0; index < this.PoolSize; index++) {
-      if (this.used.indexOf(index) < 0) {
-        remaining += 1;
-      }
-    }
-    return remaining;
+    return this.PoolSize - (this.NoRepeat ? this.used.size : 0);
   }
 
   draw(count: number): string[] {
@@ -78,7 +85,7 @@ export class LotteryEngine {
     }
     const available: number[] = [];
     for (let index = 0; index < this.PoolSize; index++) {
-      if (!this.NoRepeat || this.used.indexOf(index) < 0) {
+      if (!this.NoRepeat || !this.used.has(index)) {
         available.push(index);
       }
     }
@@ -92,7 +99,7 @@ export class LotteryEngine {
       available[next] = temp;
       const picked = available[index];
       if (this.NoRepeat) {
-        this.used.push(picked);
+        this.used.add(picked);
       }
       result.push(this.Names.length > 0 ? this.Names[picked] : (picked + 1).toString());
     }

@@ -6,11 +6,10 @@ using System.Text.Json;
 namespace InkCanvas.Features.Ppt;
 
 /// <summary>
-/// File-backed per-presentation ink archive. The directory shape mirrors the old WPF layout
-/// (&lt;root&gt;/Auto Saved - Presentations/&lt;name&gt;_&lt;slide-count&gt;), but stroke data is stored as
-/// the current app's .icink plus a manifest, never as legacy WPF .icstk/.icart ISF.
+/// File-backed per-presentation archive. The old name/count leaf is kept inside a location
+/// scope so same-named decks never share a manifest, slide files, or presentation history.
 /// </summary>
-public sealed class PptInkFileStore : IPptInkStore
+public sealed partial class PptInkFileStore : IPptInkStore
 {
     public const int CurrentManifestVersion = 2;
     private const string ManifestName = "InkCanvas-Ppt.json";
@@ -49,11 +48,26 @@ public sealed class PptInkFileStore : IPptInkStore
     {
         ArgumentNullException.ThrowIfNull(presentation);
         diagnostic = null;
-        string directory = GetPresentationDirectory(presentation);
-        bool directoryExists = Directory.Exists(directory);
+        string directory;
+        bool needsLegacyRestore;
+        try
+        {
+            directory = GetPresentationDirectory(presentation);
+            if (Directory.Exists(directory))
+            {
+                PptArchiveFiles.CheckEntry(Path.Combine(directory, ManifestName));
+                PptArchiveFiles.CheckEntry(Path.Combine(directory, PositionName));
+            }
+            needsLegacyRestore = !Directory.Exists(directory) || !HasArchivePayload(directory);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            diagnostic = $"课件存档不可用：{ex.Message}";
+            FileLog.WriteLogToFile(diagnostic, LogType.Info);
+            return new PptInkArchive(presentation, null, null, Array.Empty<PptStoredSlide>());
+        }
         // 目录名含页数：插页/删页后按新页数算出的目录可能尚不存在，或存在但还没有任何墨迹文件。
         // 先按原有逻辑读取一次，作为回填失败时的兜底结果。
-        bool needsLegacyRestore = !directoryExists || !HasArchivePayload(directory);
         // 当前目录已有 manifest 时不做整目录回填（会覆盖现有布局），但旧目录可能仍持有
         // 目标 manifest 未登记的页（放映时先写入当前页 manifest 的竞态），需要补齐条目。
         string manifestPath = Path.Combine(directory, ManifestName);
@@ -86,7 +100,7 @@ public sealed class PptInkFileStore : IPptInkStore
         }
 
         return new PptInkArchive(presentation, read.LastIndex, read.LastPosition, read.Slides,
-            read.LegacyInkFilesDetected, read.LastSlideId, read.ManifestVersion);
+            read.LegacyInkFilesDetected, read.LastSlideId, read.ManifestVersion) { StoredSlideCount = read.SlideCount };
     }
 
     /// <summary>
@@ -100,6 +114,7 @@ public sealed class PptInkFileStore : IPptInkStore
         int? lastIndex = null;
         int? lastSlideId = null;
         int? lastPosition = null;
+        int? slideCount = null;
         int manifestVersion = 1;
         bool manifestRead = false;
         bool hasLegacy = directoryExists && (Directory.EnumerateFiles(directory, "*.icstk", SearchOption.TopDirectoryOnly).Any() ||
@@ -114,15 +129,18 @@ public sealed class PptInkFileStore : IPptInkStore
                 {
                     manifestRead = true;
                     manifestVersion = manifest.Version;
+                    slideCount = manifest.SlideCount;
                     lastIndex = manifest.LastSlideIndex;
                     lastSlideId = manifest.LastSlideId;
                     lastPosition = manifest.LastShowPosition;
                     foreach (var entry in manifest.Slides)
                     {
+                        if (entry is null) continue;
                         string file = SafeManifestFile(directory, entry.File);
                         if (file is null || !File.Exists(file)) continue;
                         try
                         {
+                            PptArchiveFiles.CheckEntry(file);
                             bool deferred = metadataOnly && manifest.Version >= CurrentManifestVersion;
                             slides.Add(new PptStoredSlide(entry.SlideId, entry.SlideIndex,
                                 deferred ? Array.Empty<InkStroke>() : InkFileStore.Load(file), deferred, entry.StrokeCount));
@@ -143,7 +161,7 @@ public sealed class PptInkFileStore : IPptInkStore
             lastIndex = legacyPosition;
             lastPosition = legacyPosition;
         }
-        return new ArchiveReadResult(slides, lastIndex, lastPosition, hasLegacy, lastSlideId, manifestVersion);
+        return new ArchiveReadResult(slides, lastIndex, lastPosition, hasLegacy, lastSlideId, manifestVersion, slideCount);
     }
 
     /// <summary>
@@ -173,19 +191,19 @@ public sealed class PptInkFileStore : IPptInkStore
                 return false;
             }
 
-            string prefix = SafeFilePart(presentation.Name) + "_";
+            string leafName = Path.GetFileName(directory);
+            string prefix = leafName[..(leafName.LastIndexOf('_') + 1)];
             string current = Path.GetFullPath(directory);
             var candidates = new List<LegacyDirectoryCandidate>();
             foreach (string candidate in Directory.EnumerateDirectories(parent, "*", SearchOption.TopDirectoryOnly))
             {
                 if (string.Equals(Path.GetFullPath(candidate), current, StringComparison.OrdinalIgnoreCase)) continue;
-                string leaf = Path.GetFileName(candidate);
-                if (!leaf.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) continue;
                 // 只认「课件名_页数」中完整的页数后缀，避免误选课件名相近的其它目录。
-                if (!int.TryParse(leaf.AsSpan(prefix.Length), out int legacySlideCount) || legacySlideCount < 0) continue;
-                if (!HasArchivePayload(candidate)) continue;
+                if (!TryParseSlideCount(candidate, prefix, out _)) continue;
                 try
                 {
+                    PptArchiveFiles.CheckEntry(candidate);
+                    if (!HasArchivePayload(candidate)) continue;
                     candidates.Add(new LegacyDirectoryCandidate(candidate,
                         File.Exists(Path.Combine(candidate, ManifestName)),
                         Directory.GetLastWriteTimeUtc(candidate)));
@@ -251,13 +269,27 @@ public sealed class PptInkFileStore : IPptInkStore
         error = null;
         try
         {
-            Directory.CreateDirectory(target);
-            foreach (string file in Directory.EnumerateFiles(source, "*" + InkFileStore.Extension,
-                         SearchOption.TopDirectoryOnly))
+            PptArchiveFiles.CheckPath(source);
+            PptArchiveFiles.CheckPath(target);
+            string[] files = ArchiveFiles(source);
+            if (!Directory.Exists(target))
             {
+                // Do not expose a partial file set as a pre-manifest archive if the old
+                // directory is locked, a cloud copy disappears, or the disk fills up.
+                PptArchiveFiles.PublishNewDirectory(target, staging =>
+                {
+                    foreach (string file in files) CopyArchiveFile(file, staging, target);
+                });
+                copied = files.Length;
+                return true;
+            }
+            foreach (string file in files)
+            {
+                if (Path.GetFileName(file).Equals(ManifestName, StringComparison.OrdinalIgnoreCase)) continue;
                 string destination = Path.Combine(target, Path.GetFileName(file));
+                PptArchiveFiles.CheckEntry(destination);
                 if (File.Exists(destination)) continue;
-                File.Copy(file, destination, overwrite: false);
+                CopyArchiveFile(file, target, target);
                 copied++;
             }
 
@@ -268,7 +300,7 @@ public sealed class PptInkFileStore : IPptInkStore
                 if (!File.Exists(manifestTarget))
                 {
                     // 目标没有 manifest：直接沿用旧 manifest。
-                    File.Copy(manifest, manifestTarget, overwrite: false);
+                    CopyArchiveFile(manifest, target, target);
                     copied++;
                 }
                 else
@@ -293,25 +325,19 @@ public sealed class PptInkFileStore : IPptInkStore
     /// SlideIndex/File，若该 SlideIndex 与已用索引冲突（例如旧 258@3 与目标 259@3），
     /// 则按补入顺序把补入条目改为「当前已用最大索引 + 1」并依次递增，保证合并后索引唯一；
     /// 目标条目的 SlideIndex 始终保持不变。合并结果按 SlideIndex 升序原子写回（tmp + move）。
-    /// 目标 manifest 无法解析时按「目标不存在」处理，直接用旧 manifest 覆盖。
+    /// 目标 manifest 无法解析时保留原文件，避免用旧页序覆盖。
     /// </para>
     /// </summary>
     /// <returns>补入的条目数；0 表示未改动目标 manifest。</returns>
     private static int MergeManifest(string manifestTarget, string legacyManifest, string directory)
     {
         int added = 0;
-        string temp = null;
         try
         {
             Manifest targetManifest;
             try { targetManifest = JsonSerializer.Deserialize<Manifest>(File.ReadAllText(manifestTarget), JsonOptions); }
             catch { targetManifest = null; }
-            if (targetManifest is null)
-            {
-                // 目标 manifest 不可解析：视为不存在，直接用旧 manifest（旧条目优先保全）。
-                File.Copy(legacyManifest, manifestTarget, overwrite: true);
-                return 0;
-            }
+            if (targetManifest is null) return 0;
 
             Manifest legacy;
             try { legacy = JsonSerializer.Deserialize<Manifest>(File.ReadAllText(legacyManifest), JsonOptions); }
@@ -322,6 +348,7 @@ public sealed class PptInkFileStore : IPptInkStore
             {
                 // 顶层字段保留目标值；目标缺失时 Manifest 的默认值即为旧布局的等价语义。
                 Version = targetManifest.Version,
+                SlideCount = targetManifest.SlideCount,
                 LastSlideIndex = targetManifest.LastSlideIndex,
                 LastSlideId = targetManifest.LastSlideId,
                 LastShowPosition = targetManifest.LastShowPosition,
@@ -387,10 +414,7 @@ public sealed class PptInkFileStore : IPptInkStore
             // OrderBy 是稳定排序：目标条目先入列表，同一 SlideIndex 冲突时目标条目在前。
             merged.Slides = merged.Slides.OrderBy(s => s.SlideIndex).ToList();
 
-            temp = manifestTarget + ".tmp";
-            File.WriteAllText(temp, JsonSerializer.Serialize(merged, JsonOptions));
-            File.Move(temp, manifestTarget, overwrite: true);
-            temp = null;
+            PptArchiveFiles.WriteText(manifestTarget, JsonSerializer.Serialize(merged, JsonOptions));
             return added;
         }
         catch (Exception ex)
@@ -398,14 +422,6 @@ public sealed class PptInkFileStore : IPptInkStore
             // 合并失败不影响已复制的 .icink，也不向调用方抛异常。
             FileLog.WriteLogToFile($"PPT ink legacy manifest merge failed: {ex}", LogType.Info);
             return 0;
-        }
-        finally
-        {
-            if (temp is not null)
-            {
-                try { File.Delete(temp); }
-                catch { /* 临时文件清理失败不影响回填结果。 */ }
-            }
         }
     }
 
@@ -415,22 +431,29 @@ public sealed class PptInkFileStore : IPptInkStore
         string directory = GetPresentationDirectory(archive.Presentation);
         Directory.CreateDirectory(directory);
         string manifestPath = Path.Combine(directory, ManifestName);
-        Manifest previous = null;
-        try { if (File.Exists(manifestPath)) previous = JsonSerializer.Deserialize<Manifest>(File.ReadAllText(manifestPath), JsonOptions); }
-        catch { /* The new manifest may replace an unreadable one; old data files stay untouched. */ }
+        PptArchiveFiles.CheckEntry(manifestPath, writingFile: true);
+        string positionPath = Path.Combine(directory, PositionName);
+        if (archive.LastSlideIndex is > 0) PptArchiveFiles.CheckEntry(positionPath, writingFile: true);
+        Manifest previous = File.Exists(manifestPath)
+            ? JsonSerializer.Deserialize<Manifest>(File.ReadAllText(manifestPath), JsonOptions) : null;
 
         var manifest = new Manifest
         {
             Version = CurrentManifestVersion,
+            SlideCount = archive.Presentation.SlideCount,
             LastSlideIndex = archive.LastSlideIndex,
             LastSlideId = archive.LastSlideId is > 0 ? archive.LastSlideId : null,
             LastShowPosition = archive.LastShowPosition,
             Slides = new List<ManifestSlide>(),
         };
-        foreach (PptStoredSlide item in archive.Slides ?? Array.Empty<PptStoredSlide>())
+        var updates = (archive.Slides ?? Array.Empty<PptStoredSlide>())
+            .Where(item => item is { IsDeferred: false, SlideId: > 0, SlideIndex: > 0, Strokes: not null }).ToList();
+        // Check every target before writing the first slide. In particular a read-only
+        // later slide or manifest must not leave the first half of a deck cleared.
+        foreach (var item in updates)
+            PptArchiveFiles.CheckEntry(Path.Combine(directory, $"slide-{item.SlideId}.icink"), writingFile: true);
+        foreach (PptStoredSlide item in updates)
         {
-            if (item is null || item.IsDeferred || item.SlideId <= 0 || item.SlideIndex <= 0 || item.Strokes is null)
-                continue;
             // An explicitly empty slide is a saved erase, not a missing partial update.
             // Retain its manifest entry so a later merge cannot resurrect the previous ink.
             string fileName = $"slide-{item.SlideId}.icink";
@@ -446,11 +469,9 @@ public sealed class PptInkFileStore : IPptInkStore
         // 因此同一索引冲突时本次条目排在 previous 条目前面（本次优先）。
         manifest.Slides = manifest.Slides.OrderBy(s => s.SlideIndex).ToList();
 
-        string temp = manifestPath + ".tmp";
-        File.WriteAllText(temp, JsonSerializer.Serialize(manifest, JsonOptions));
-        File.Move(temp, manifestPath, overwrite: true);
+        PptArchiveFiles.WriteText(manifestPath, JsonSerializer.Serialize(manifest, JsonOptions));
         if (archive.LastSlideIndex is > 0)
-            File.WriteAllText(Path.Combine(directory, PositionName), archive.LastSlideIndex.Value.ToString());
+            PptArchiveFiles.WriteText(positionPath, archive.LastSlideIndex.Value.ToString());
 
         // 注意：这里不再按 manifest 差集删除 .icink。
         // 旧实现会把「previous 有、本次没有」的文件删掉，正是第 4 页批注丢失的直接原因；
@@ -502,9 +523,11 @@ public sealed class PptInkFileStore : IPptInkStore
         try
         {
             string directory = GetPresentationDirectory(presentation);
+            PptArchiveFiles.CheckEntry(Path.Combine(directory, ManifestName));
             string file = FindSlideFile(directory, slideId);
             if (file is null) return null;
             if (!File.Exists(file)) return null;
+            PptArchiveFiles.CheckEntry(file);
             List<InkStroke> strokes = InkFileStore.Load(file);
             return strokes;
         }
@@ -537,11 +560,6 @@ public sealed class PptInkFileStore : IPptInkStore
         }
     }
 
-    /// <summary>Public so callers can back up or migrate exactly the directory Load reads.</summary>
-    public string GetPresentationDirectory(PptPresentationInfo presentation) =>
-        Path.Combine(_root, "Auto Saved - Presentations",
-            $"{SafeFilePart(presentation.Name)}_{Math.Max(0, presentation.SlideCount)}");
-
     /// <summary>
     /// Legacy archives stored one file per page number (<c>slide-3.icink</c>) with no manifest.
     /// Returns them with SlideId 0 and the page number as SlideIndex so the migrator can map
@@ -556,7 +574,7 @@ public sealed class PptInkFileStore : IPptInkStore
             if (!name.StartsWith(SlideFilePrefix, StringComparison.OrdinalIgnoreCase)) continue;
             if (!int.TryParse(name.AsSpan(SlideFilePrefix.Length), out int index) || index <= 0) continue;
             List<InkStroke> strokes;
-            try { strokes = InkFileStore.Load(file); }
+            try { PptArchiveFiles.CheckEntry(file); strokes = InkFileStore.Load(file); }
             catch { continue; }
             if (strokes.Count == 0) continue;
             yield return new PptStoredSlide(0, index, strokes);
@@ -565,7 +583,8 @@ public sealed class PptInkFileStore : IPptInkStore
 
     private static string SafeManifestFile(string directory, string fileName)
     {
-        if (string.IsNullOrWhiteSpace(fileName) || Path.GetFileName(fileName) != fileName ||
+        if (string.IsNullOrWhiteSpace(fileName) || fileName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 ||
+            Path.GetFileName(fileName) != fileName ||
             !fileName.EndsWith(InkFileStore.Extension, StringComparison.OrdinalIgnoreCase)) return null;
         string full = Path.GetFullPath(Path.Combine(directory, fileName));
         return full.StartsWith(Path.GetFullPath(directory) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
@@ -589,7 +608,8 @@ public sealed class PptInkFileStore : IPptInkStore
         int? LastPosition,
         bool LegacyInkFilesDetected,
         int? LastSlideId,
-        int ManifestVersion)
+        int ManifestVersion,
+        int? SlideCount = null)
     {
         public static ArchiveReadResult Empty { get; } = new(
             new List<PptStoredSlide>(), null, null, false, null, 1);
@@ -598,6 +618,7 @@ public sealed class PptInkFileStore : IPptInkStore
     private sealed class Manifest
     {
         public int Version { get; set; } = 1;
+        public int? SlideCount { get; set; }
         public int? LastSlideIndex { get; set; }
         public int? LastSlideId { get; set; }
         public int? LastShowPosition { get; set; }

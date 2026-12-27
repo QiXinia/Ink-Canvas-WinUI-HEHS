@@ -171,33 +171,73 @@ public sealed partial class InkSceneRenderer : IDisposable
         }
     }
 
+    internal const float LaserDamagePadding = 9;
+
     private static void DrawLaser(CanvasDrawingSession session, InkController controller, Matrix3x2 view)
     {
         var trail = controller.LaserTrail;
         if (trail.Count == 0) return;
-        long now = Environment.TickCount64;
+        float opacity = controller.GetLaserOpacity(Environment.TickCount64);
+        if (opacity <= 0) return;
         float dpi = MathF.Sqrt(MathF.Abs(view.GetDeterminant() / controller.ViewTransform.GetDeterminant()));
         if (!float.IsFinite(dpi) || dpi <= 0) return;
-        Vector2 previous = default;
-        for (int i = 0; i < trail.Count; i++)
+
+        using var fade = opacity < 1 ? session.CreateLayer(opacity) : null;
+        using var path = new CanvasPathBuilder(session);
+        var outerGlow = Windows.UI.Color.FromArgb(42, 255, 28, 46);
+        var innerGlow = Windows.UI.Color.FromArgb(90, 255, 27, 46);
+        var beam = Windows.UI.Color.FromArgb(230, 255, 55, 68);
+        var core = Windows.UI.Color.FromArgb(248, 255, 225, 218);
+        bool hasPath = false;
+        for (int start = 0; start < trail.Count;)
         {
-            var point = trail[i];
-            var position = Vector2.Transform(point.Position, view);
-            float opacity = InkController.LaserOpacity(point, now);
-            var glow = Windows.UI.Color.FromArgb((byte)(115 * opacity), 255, 32, 62);
-            var core = Windows.UI.Color.FromArgb((byte)(236 * opacity), 255, 225, 225);
-            if (i > 0 && !point.StartsSegment)
+            int end = start + 1;
+            var first = Vector2.Transform(trail[start].Position, view);
+            if (end == trail.Count || trail[end].StartsSegment)
             {
-                session.DrawLine(previous, position, glow, 8 * dpi);
-                session.DrawLine(previous, position, core, 2.6f * dpi);
+                session.FillCircle(first, 5.5f * dpi, outerGlow);
+                session.FillCircle(first, 3.5f * dpi, innerGlow);
+                session.FillCircle(first, 1.85f * dpi, beam);
+                session.FillCircle(first, .8f * dpi, core);
             }
             else
             {
-                session.FillCircle(position, 4.5f * dpi, glow);
-                session.FillCircle(position, 1.8f * dpi, core);
+                // Midpoints give adjacent quadratics the same tangent and keep the tip under the pointer.
+                path.BeginFigure(first);
+                var point = Vector2.Transform(trail[end++].Position, view);
+                while (end < trail.Count && !trail[end].StartsSegment)
+                {
+                    var next = Vector2.Transform(trail[end++].Position, view);
+                    path.AddQuadraticBezier(point, (point + next) * .5f);
+                    point = next;
+                }
+                path.AddLine(point);
+                path.EndFigure(CanvasFigureLoop.Open);
+                hasPath = true;
             }
-            previous = position;
+            start = end;
         }
+
+        if (hasPath)
+        {
+            using var geometry = CanvasGeometry.CreatePath(path);
+            using var rounded = new CanvasStrokeStyle
+            {
+                StartCap = CanvasCapStyle.Round,
+                EndCap = CanvasCapStyle.Round,
+                LineJoin = CanvasLineJoin.Round,
+            };
+            session.DrawGeometry(geometry, outerGlow, 11 * dpi, rounded);
+            session.DrawGeometry(geometry, innerGlow, 7 * dpi, rounded);
+            session.DrawGeometry(geometry, beam, 3.7f * dpi, rounded);
+            session.DrawGeometry(geometry, core, 1.6f * dpi, rounded);
+        }
+
+        var tip = Vector2.Transform(trail[^1].Position, view);
+        session.FillCircle(tip, 7.5f * dpi, outerGlow);
+        session.FillCircle(tip, 4.5f * dpi, innerGlow);
+        session.FillCircle(tip, 2.9f * dpi, beam);
+        session.FillCircle(tip, 1.65f * dpi, core);
     }
 
     /// <summary>Allows page hosts to show selection handles outside the clipped paper extent.</summary>

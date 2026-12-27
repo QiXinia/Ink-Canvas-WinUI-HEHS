@@ -1,0 +1,3061 @@
+{
+  "catalogs": {
+    "nlpi": "https://www.nlpi.edu.tw/StaticPage/class-workshops",
+    "ntu-assembly": "https://www.csie.ntu.edu.tw/~cyy/courses/assembly/05fall/lectures/",
+    "ntu-signals": "https://speech.ee.ntu.edu.tw/SS2023Spring/",
+    "ibaraki": "https://fm.ee.ibaraki.ac.jp/Kougi/CompArc19/Memo/index.html",
+    "akita": "https://www.akita-pu.ac.jp/system/elect/ins/kusakari/japanese/teaching/InfoTheo/2007/index.html",
+    "kyoto": "https://stat.sys.i.kyoto-u.ac.jp/titech/class/gakubu200603.html",
+    "jica": "https://www.jica.go.jp/cooperation/learn/material/world.html",
+    "economicsnet": "https://www.economicsnetwork.ac.uk/archive/maths_worksheets/welcome",
+    "uw-geometry": "https://sites.math.washington.edu/~king/sst/docs/index.html",
+    "comm01": "https://web.stanford.edu/class/comm01s/Lecture.html",
+    "wisc101": "https://users.ssc.wisc.edu/~ekelly/econ101/homeworkpagefall2009.html",
+    "nitech-os": "https://www.matlab.nitech.ac.jp/~matsuo/OS/pdf.html",
+    "utokyo-reg": "https://web.iss.u-tokyo.ac.jp/~matsumur/PUBR2015.html",
+    "ntu-algebra": "https://speech.ee.ntu.edu.tw/~tlkagk/courses_LA19.html",
+    "ucb-econ": "https://eml.berkeley.edu/~saez/econ2/econ2.html",
+    "pitt-ml": "https://people.cs.pitt.edu/~kovashka/cs2750_sp17/",
+    "cam-cloud": "https://www.cl.cam.ac.uk/teaching/1819/CloudComp/materials.html",
+    "mlit-river": "https://www.qsr.mlit.go.jp/sendai/bousai_info/kyouzai/program/index.html",
+    "serc-ocean": "https://serc.carleton.edu/integrate/teaching_materials/sustain_ocean/assessment.html",
+    "serc-ree": "https://serc.carleton.edu/integrate/teaching_materials/mineral_resources/activity2-2.html",
+    "serc-mineral": "https://serc.carleton.edu/integrate/teaching_materials/mineral_resources/student_materials/index.html",
+    "vt3204": "https://courses.cs.vt.edu/~cs3204/spring2006/gback/lectures.html",
+    "uff-ai": "https://profs.ic.uff.br/~bianca/ia/",
+    "ufpe-num": "https://cin.ufpe.br/~if215/slides/2014-1/",
+    "ibaraki-net": "https://fm.ee.ibaraki.ac.jp/Kougi/Network17/Memo/index.html",
+    "freiburg": "https://archive.cone.informatik.uni-freiburg.de/teaching/vorlesung/peer-to-peer-s06/folien.html",
+    "ulm": "https://www.uni-ulm.de/in/es/lehre/semesterarchiv/sommer-2014/gdbs/",
+    "udel106": "https://www.eecis.udel.edu/~yarringt/106/",
+    "ucb140": "https://people.eecs.berkeley.edu/~pister/140sp17/hw/",
+    "ucb147": "https://people.eecs.berkeley.edu/~pister/147fa21/Homework/",
+    "caa-class": "https://www.kportal.caa.go.jp/shohisha-ryoku/teaching_materials.html",
+    "mlit-upper": "https://www.qsr.mlit.go.jp/sendai/program/0rikashafukuindex.html",
+    "nara": "https://denki.nara-edu.ac.jp/~yabu/edu/index.html",
+    "serc-battery": "https://serc.carleton.edu/integrate/teaching_materials/mineral_resources/activity2-1.html",
+    "serc-geology": "https://serc.carleton.edu/integrate/teaching_materials/mineral_resources/unit5.html",
+    "serc-salt": "https://serc.carleton.edu/integrate/teaching_materials/mineral_resources/unit4.3.html",
+    "uto-eco": "https://www.economics.utoronto.ca/munro5/Eco301YWeb.htm",
+    "uto-medieval": "https://www.economics.utoronto.ca/munro5/301LectSummaries.htm",
+    "ubc-earth": "https://www.eoas.ubc.ca/courses/eosc112/S07/Lec/",
+    "sfu165": "https://www2.cs.sfu.ca/CourseCentral/165/sbrown1/lectures.html",
+    "uto-learning": "https://www.cs.utoronto.ca/~hinton/csc2535/lectures.html",
+    "unice": "https://users.polytech.unice.fr/~blay/ENSEIGNEMENT/AppRep/",
+    "unimi": "https://homes.di.unimi.it/~alberti/Prog05/",
+    "rhul": "https://www.pp.rhul.ac.uk/~cowan/stat_yeti.html",
+    "utah1030": "https://www.math.utah.edu/lectures/math1030.php",
+    "utah1050": "https://www.math.utah.edu/lectures/math1050New/",
+    "cuny": "https://fsw01.bcc.cuny.edu/mathdepartment/Courses/Math/MTH01/math01.htm",
+    "nao-jvo": "https://jvo.nao.ac.jp/vos2015a/",
+    "akita09": "https://www.akita-pu.ac.jp/system/elect/ins/kusakari/japanese/teaching/InfoTheo/2009/index.html",
+    "issp-cms": "https://okazaki.issp.u-tokyo.ac.jp/lecture/CMS.html",
+    "ntu-dsp": "https://speech.ee.ntu.edu.tw/DSP2021Autumn/",
+    "uw466": "https://cs.uwaterloo.ca/~lapchi/cs466-2020/notes.html",
+    "uto454": "https://www.eecg.utoronto.ca/~steffan/teaching/ece454/",
+    "uto263": "https://www.cs.utoronto.ca/~tabrown/csc263/",
+    "az581": "https://sandiway.arizona.edu/ling581-26/",
+    "az388": "https://sandiway.arizona.edu/ling388-24/",
+    "mannheim": "https://ls.wim.uni-mannheim.de/de/pi4/teaching/archive/courses-2013-hws/praktische-informatik-i/",
+    "auckland230": "https://www.cs.auckland.ac.nz/courses/compsci230s1c/lectures/",
+    "anu2120": "https://comp.anu.edu.au/pages/2022-S2/courses/comp2120/lectures/",
+    "uiuc241": "https://courses.grainger.illinois.edu/cs241/sp2009/",
+    "umass-hse": "https://people.umass.edu/partee/HSE_Web_14/materials/index.html",
+    "cksh": "https://www.cksh.tp.edu.tw/teaching/english/%E8%8B%B1%E6%96%87%E7%A7%91%E7%99%BE%E5%AF%B6%E7%AE%B1/",
+    "serc-margin": "https://serc.carleton.edu/margins/minilessons/32959.html",
+    "serc-agro": "https://serc.carleton.edu/integrate/teaching_materials/sustain_agriculture/assessment.html",
+    "serc-rocks": "https://serc.carleton.edu/integrate/teaching_materials/mineral_resources/unit4.html",
+    "shibaura": "https://www.cs.ise.shibaura-it.ac.jp/~sasano/lecture/lecture.html",
+    "ubc-w13": "https://www.cs.ubc.ca/~nickhar/W13/",
+    "york4421": "https://www.eecs.yorku.ca/course_archive/2017-18/W/4421/",
+    "uwo3350": "https://www.csd.uwo.ca/~mmorenom/cs3350_moreno.Winter-2015/htmls/lecture_notes.html",
+    "lmu-ie": "https://www.cis.uni-muenchen.de/~fraser/information_extraction_2023_lecture/",
+    "cam-net": "https://www.cl.cam.ac.uk/teaching/1617/CompNet/materials.html",
+    "umich203": "https://www.eecs.umich.edu/courses/eecs203/refs.html",
+    "wpi2905": "https://web.cs.wpi.edu/~imgd2905/d18/index.html",
+    "umich583": "https://web.eecs.umich.edu/~mahlke/courses/583f22/lectures.html",
+    "ucsd20": "https://cseweb.ucsd.edu/classes/fa20/cse20-a/",
+    "tamu667": "https://overbye.engr.tamu.edu/course-2/ecen667fa2019/lecture-notes/",
+    "ntu-tree": "https://www.csie.ntu.edu.tw/~kmchao/tree21spr/"
+  },
+  "languages": {
+    "nlpi": "zh-Hant",
+    "ntu-assembly": "und",
+    "ntu-signals": "und",
+    "ibaraki": "ja",
+    "akita": "ja",
+    "kyoto": "ja",
+    "jica": "ja",
+    "economicsnet": "en",
+    "uw-geometry": "en",
+    "comm01": "en",
+    "wisc101": "en",
+    "nitech-os": "ja",
+    "utokyo-reg": "ja",
+    "ntu-algebra": "und",
+    "ucb-econ": "en",
+    "pitt-ml": "en",
+    "cam-cloud": "en",
+    "mlit-river": "ja",
+    "serc-ocean": "en",
+    "serc-ree": "en",
+    "serc-mineral": "en",
+    "vt3204": "en",
+    "uff-ai": "pt",
+    "ufpe-num": "pt",
+    "ibaraki-net": "ja",
+    "freiburg": "und",
+    "ulm": "de",
+    "udel106": "en",
+    "ucb140": "en",
+    "ucb147": "en",
+    "caa-class": "ja",
+    "mlit-upper": "ja",
+    "nara": "ja",
+    "serc-battery": "en",
+    "serc-geology": "en",
+    "serc-salt": "en",
+    "uto-eco": "en",
+    "uto-medieval": "en",
+    "ubc-earth": "en",
+    "sfu165": "en",
+    "uto-learning": "en",
+    "unice": "fr",
+    "unimi": "it",
+    "rhul": "en",
+    "utah1030": "en",
+    "utah1050": "en",
+    "cuny": "en",
+    "nao-jvo": "ja",
+    "akita09": "ja",
+    "issp-cms": "ja",
+    "ntu-dsp": "und",
+    "uw466": "en",
+    "uto454": "en",
+    "uto263": "en",
+    "az581": "en",
+    "az388": "en",
+    "mannheim": "de",
+    "auckland230": "en",
+    "anu2120": "en",
+    "uiuc241": "en",
+    "umass-hse": "en",
+    "cksh": "zh-Hant",
+    "serc-margin": "en",
+    "serc-agro": "en",
+    "serc-rocks": "en",
+    "shibaura": "ja",
+    "ubc-w13": "en",
+    "york4421": "en",
+    "uwo3350": "en",
+    "lmu-ie": "en",
+    "cam-net": "en",
+    "umich203": "en",
+    "wpi2905": "en",
+    "umich583": "en",
+    "ucsd20": "en",
+    "tamu667": "en",
+    "ntu-tree": "en"
+  },
+  "candidates": [
+    {
+      "name": "nlpi-37.pptx",
+      "catalog": "nlpi",
+      "office": "https://www.nlpi.edu.tw/media/Data/%E5%B9%AB%E6%9B%B8%E6%89%BE%E5%80%8B%E5%AE%B6.pptx",
+      "pdf": "https://www.nlpi.edu.tw/media/Data/%E5%B9%AB%E6%9B%B8%E6%89%BE%E5%80%8B%E5%AE%B6.pdf",
+      "pages": null
+    },
+    {
+      "name": "nlpi-117.docx",
+      "catalog": "nlpi",
+      "office": "https://www.nlpi.edu.tw/media/Data/%E5%86%8D%E7%94%9F%E8%83%BD%E6%BA%90%E5%80%A1%E8%AD%B0%E5%9C%98%E9%AB%94.docx",
+      "pdf": "https://www.nlpi.edu.tw/media/Data/%E5%86%8D%E7%94%9F%E8%83%BD%E6%BA%90%E5%80%A1%E8%AD%B0%E5%9C%98%E9%AB%94.pdf",
+      "pages": null
+    },
+    {
+      "name": "nlpi-119.docx",
+      "catalog": "nlpi",
+      "office": "https://www.nlpi.edu.tw/media/Data/%E8%87%AA%E7%84%B6%E7%94%9F%E6%85%8B%E4%BF%9D%E8%AD%B7%E5%9C%98%E9%AB%94.docx",
+      "pdf": "https://www.nlpi.edu.tw/media/Data/%E8%87%AA%E7%84%B6%E7%94%9F%E6%85%8B%E4%BF%9D%E8%AD%B7%E5%9C%98%E9%AB%94.pdf",
+      "pages": null
+    },
+    {
+      "name": "nlpi-121.docx",
+      "catalog": "nlpi",
+      "office": "https://www.nlpi.edu.tw/media/Data/%E9%A2%A8%E5%8A%9B%E7%99%BC%E9%9B%BB%E6%A9%9F%E8%A3%BD%E9%80%A0%E5%95%86.docx",
+      "pdf": "https://www.nlpi.edu.tw/media/Data/%E9%A2%A8%E5%8A%9B%E7%99%BC%E9%9B%BB%E6%A9%9F%E8%A3%BD%E9%80%A0%E5%95%86.pdf",
+      "pages": null
+    },
+    {
+      "name": "nlpi-123.docx",
+      "catalog": "nlpi",
+      "office": "https://www.nlpi.edu.tw/media/Data/%E7%92%B0%E4%BF%9D%E7%BD%B2%E4%BA%BA%E5%93%A1.docx",
+      "pdf": "https://www.nlpi.edu.tw/media/Data/%E7%92%B0%E4%BF%9D%E7%BD%B2%E4%BA%BA%E5%93%A1.pdf",
+      "pages": null
+    },
+    {
+      "name": "nlpi-125.docx",
+      "catalog": "nlpi",
+      "office": "https://www.nlpi.edu.tw/media/Data/%E7%95%B6%E5%9C%B0%E5%B1%85%E6%B0%91.docx",
+      "pdf": "https://www.nlpi.edu.tw/media/Data/%E7%95%B6%E5%9C%B0%E5%B1%85%E6%B0%91.pdf",
+      "pages": null
+    },
+    {
+      "name": "ntu-assembly-00.ppt",
+      "catalog": "ntu-assembly",
+      "office": "https://www.csie.ntu.edu.tw/~cyy/courses/assembly/05fall/lectures/handouts/lec01_intro.ppt",
+      "pdf": "https://www.csie.ntu.edu.tw/~cyy/courses/assembly/05fall/lectures/handouts/lec01_intro.pdf",
+      "pages": null
+    },
+    {
+      "name": "ntu-assembly-03.ppt",
+      "catalog": "ntu-assembly",
+      "office": "https://www.csie.ntu.edu.tw/~cyy/courses/assembly/05fall/lectures/handouts/lec02_architecture.ppt",
+      "pdf": "https://www.csie.ntu.edu.tw/~cyy/courses/assembly/05fall/lectures/handouts/lec02_architecture.pdf",
+      "pages": null
+    },
+    {
+      "name": "ntu-assembly-07.ppt",
+      "catalog": "ntu-assembly",
+      "office": "https://www.csie.ntu.edu.tw/~cyy/courses/assembly/05fall/lectures/handouts/lec03_architecture2.ppt",
+      "pdf": "https://www.csie.ntu.edu.tw/~cyy/courses/assembly/05fall/lectures/handouts/lec03_architecture2.pdf",
+      "pages": null
+    },
+    {
+      "name": "ntu-assembly-11.ppt",
+      "catalog": "ntu-assembly",
+      "office": "https://www.csie.ntu.edu.tw/~cyy/courses/assembly/05fall/lectures/handouts/lec04_basics.ppt",
+      "pdf": "https://www.csie.ntu.edu.tw/~cyy/courses/assembly/05fall/lectures/handouts/lec04_basics.pdf",
+      "pages": null
+    },
+    {
+      "name": "ntu-assembly-14.ppt",
+      "catalog": "ntu-assembly",
+      "office": "https://www.csie.ntu.edu.tw/~cyy/courses/assembly/05fall/lectures/handouts/lec05_TransferArithmetic.ppt",
+      "pdf": "https://www.csie.ntu.edu.tw/~cyy/courses/assembly/05fall/lectures/handouts/lec05_TransferArithmetic.pdf",
+      "pages": null
+    },
+    {
+      "name": "ntu-signals-00.pptx",
+      "catalog": "ntu-signals",
+      "office": "https://speech.ee.ntu.edu.tw/SS2023Spring/Slides/course1.0.pptx",
+      "pdf": "https://speech.ee.ntu.edu.tw/SS2023Spring/Slides/course1.0.pdf",
+      "pages": null
+    },
+    {
+      "name": "ntu-signals-02.pptx",
+      "catalog": "ntu-signals",
+      "office": "https://speech.ee.ntu.edu.tw/SS2023Spring/Slides/course2.0.pptx",
+      "pdf": "https://speech.ee.ntu.edu.tw/SS2023Spring/Slides/course2.0.pdf",
+      "pages": null
+    },
+    {
+      "name": "ntu-signals-20.ppt",
+      "catalog": "ntu-signals",
+      "office": "https://speech.ee.ntu.edu.tw/SS2023Spring/Slides/course11.0.ppt",
+      "pdf": "https://speech.ee.ntu.edu.tw/SS2023Spring/Slides/course11.0.pdf",
+      "pages": null
+    },
+    {
+      "name": "ibaraki-00.ppt",
+      "catalog": "ibaraki",
+      "office": "https://fm.ee.ibaraki.ac.jp/Kougi/CompArc19/Memo/01/memo01.ppt",
+      "pdf": "https://fm.ee.ibaraki.ac.jp/Kougi/CompArc19/Memo/01/memo01.pdf",
+      "pages": null
+    },
+    {
+      "name": "ibaraki-02.ppt",
+      "catalog": "ibaraki",
+      "office": "https://fm.ee.ibaraki.ac.jp/Kougi/CompArc19/Memo/02/memo02.ppt",
+      "pdf": "https://fm.ee.ibaraki.ac.jp/Kougi/CompArc19/Memo/02/memo02.pdf",
+      "pages": null
+    },
+    {
+      "name": "ibaraki-04.ppt",
+      "catalog": "ibaraki",
+      "office": "https://fm.ee.ibaraki.ac.jp/Kougi/CompArc19/Memo/03/memo03.ppt",
+      "pdf": "https://fm.ee.ibaraki.ac.jp/Kougi/CompArc19/Memo/03/memo03.pdf",
+      "pages": null
+    },
+    {
+      "name": "ibaraki-06.ppt",
+      "catalog": "ibaraki",
+      "office": "https://fm.ee.ibaraki.ac.jp/Kougi/CompArc19/Memo/04/memo04.ppt",
+      "pdf": "https://fm.ee.ibaraki.ac.jp/Kougi/CompArc19/Memo/04/memo04.pdf",
+      "pages": null
+    },
+    {
+      "name": "ibaraki-08.ppt",
+      "catalog": "ibaraki",
+      "office": "https://fm.ee.ibaraki.ac.jp/Kougi/CompArc19/Memo/05/memo05.ppt",
+      "pdf": "https://fm.ee.ibaraki.ac.jp/Kougi/CompArc19/Memo/05/memo05.pdf",
+      "pages": null
+    },
+    {
+      "name": "akita-00.ppt",
+      "catalog": "akita",
+      "office": "https://www.akita-pu.ac.jp/system/elect/ins/kusakari/japanese/teaching/InfoTheo/2007/note/1.ppt",
+      "pdf": "https://www.akita-pu.ac.jp/system/elect/ins/kusakari/japanese/teaching/InfoTheo/2007/note/1.pdf",
+      "pages": null
+    },
+    {
+      "name": "akita-03.ppt",
+      "catalog": "akita",
+      "office": "https://www.akita-pu.ac.jp/system/elect/ins/kusakari/japanese/teaching/InfoTheo/2007/note/2.ppt",
+      "pdf": "https://www.akita-pu.ac.jp/system/elect/ins/kusakari/japanese/teaching/InfoTheo/2007/note/2.pdf",
+      "pages": null
+    },
+    {
+      "name": "akita-06.ppt",
+      "catalog": "akita",
+      "office": "https://www.akita-pu.ac.jp/system/elect/ins/kusakari/japanese/teaching/InfoTheo/2007/note/3.ppt",
+      "pdf": "https://www.akita-pu.ac.jp/system/elect/ins/kusakari/japanese/teaching/InfoTheo/2007/note/3.pdf",
+      "pages": null
+    },
+    {
+      "name": "akita-09.ppt",
+      "catalog": "akita",
+      "office": "https://www.akita-pu.ac.jp/system/elect/ins/kusakari/japanese/teaching/InfoTheo/2007/note/4.ppt",
+      "pdf": "https://www.akita-pu.ac.jp/system/elect/ins/kusakari/japanese/teaching/InfoTheo/2007/note/4.pdf",
+      "pages": null
+    },
+    {
+      "name": "akita-12.ppt",
+      "catalog": "akita",
+      "office": "https://www.akita-pu.ac.jp/system/elect/ins/kusakari/japanese/teaching/InfoTheo/2007/note/5.ppt",
+      "pdf": "https://www.akita-pu.ac.jp/system/elect/ins/kusakari/japanese/teaching/InfoTheo/2007/note/5.pdf",
+      "pages": null
+    },
+    {
+      "name": "kyoto-04.ppt",
+      "catalog": "kyoto",
+      "office": "https://stat.sys.i.kyoto-u.ac.jp/titech/class/dk2005/boxcox20060501.ppt",
+      "pdf": "https://stat.sys.i.kyoto-u.ac.jp/titech/class/dk2005/boxcox20060501.pdf",
+      "pages": null
+    },
+    {
+      "name": "jica-00.pptx",
+      "catalog": "jica",
+      "office": "https://www.jica.go.jp/hiroba/teacher/material/orcekc000000172l-att/water_01.pptx",
+      "pdf": "https://www.jica.go.jp/hiroba/teacher/material/orcekc000000172l-att/water_01.pdf",
+      "pages": null
+    },
+    {
+      "name": "jica-02.pptx",
+      "catalog": "jica",
+      "office": "https://www.jica.go.jp/hiroba/teacher/material/orcekc000000172l-att/nutrition_01.pptx",
+      "pdf": "https://www.jica.go.jp/hiroba/teacher/material/orcekc000000172l-att/nutrition_01.pdf",
+      "pages": null
+    },
+    {
+      "name": "jica-04.pptx",
+      "catalog": "jica",
+      "office": "https://www.jica.go.jp/hiroba/teacher/material/orcekc000000172l-att/dx_01.pptx",
+      "pdf": "https://www.jica.go.jp/hiroba/teacher/material/orcekc000000172l-att/dx_01.pdf",
+      "pages": null
+    },
+    {
+      "name": "economicsnet-01.doc",
+      "catalog": "economicsnet",
+      "office": "https://www.economicsnetwork.ac.uk/archive/maths_worksheets/spending_on_plastic.doc",
+      "pdf": "https://www.economicsnetwork.ac.uk/archive/maths_worksheets/spending_on_plastic.pdf",
+      "pages": null
+    },
+    {
+      "name": "economicsnet-07.doc",
+      "catalog": "economicsnet",
+      "office": "https://www.economicsnetwork.ac.uk/archive/maths_worksheets/household_spending.doc",
+      "pdf": "https://www.economicsnetwork.ac.uk/archive/maths_worksheets/household_spending.pdf",
+      "pages": null
+    },
+    {
+      "name": "economicsnet-11.doc",
+      "catalog": "economicsnet",
+      "office": "https://www.economicsnetwork.ac.uk/archive/maths_worksheets/gdp_a_question_of_volume.doc",
+      "pdf": "https://www.economicsnetwork.ac.uk/archive/maths_worksheets/gdp_a_question_of_volume.pdf",
+      "pages": null
+    },
+    {
+      "name": "economicsnet-15.doc",
+      "catalog": "economicsnet",
+      "office": "https://www.economicsnetwork.ac.uk/archive/maths_worksheets/long_run_economic_growth.doc",
+      "pdf": "https://www.economicsnetwork.ac.uk/archive/maths_worksheets/long_run_economic_growth.pdf",
+      "pages": null
+    },
+    {
+      "name": "economicsnet-17.doc",
+      "catalog": "economicsnet",
+      "office": "https://www.economicsnetwork.ac.uk/archive/maths_worksheets/environmental_goods.doc",
+      "pdf": "https://www.economicsnetwork.ac.uk/archive/maths_worksheets/environmental_goods.pdf",
+      "pages": null
+    },
+    {
+      "name": "economicsnet-23.doc",
+      "catalog": "economicsnet",
+      "office": "https://www.economicsnetwork.ac.uk/archive/maths_worksheets/measuring_inequality.doc",
+      "pdf": "https://www.economicsnetwork.ac.uk/archive/maths_worksheets/measuring_inequality.pdf",
+      "pages": null
+    },
+    {
+      "name": "uw-geometry-01.doc",
+      "catalog": "uw-geometry",
+      "office": "https://sites.math.washington.edu/~king/sst/docs/Summer_Math_Syllabus.doc",
+      "pdf": "https://sites.math.washington.edu/~king/sst/docs/Summer_Math_Syllabus.pdf",
+      "pages": null
+    },
+    {
+      "name": "uw-geometry-03.doc",
+      "catalog": "uw-geometry",
+      "office": "https://sites.math.washington.edu/~king/sst/docs/as01v2.doc",
+      "pdf": "https://sites.math.washington.edu/~king/sst/docs/as01v2.pdf",
+      "pages": null
+    },
+    {
+      "name": "comm01-01.doc",
+      "catalog": "comm01",
+      "office": "https://web.stanford.edu/class/comm01s/Lecture1_transparency.doc",
+      "pdf": "https://web.stanford.edu/class/comm01s/Lecture1.pdf",
+      "pages": null
+    },
+    {
+      "name": "comm01-03.doc",
+      "catalog": "comm01",
+      "office": "https://web.stanford.edu/class/comm01s/Lecture2_transparency.doc",
+      "pdf": "https://web.stanford.edu/class/comm01s/Lecture2.pdf",
+      "pages": null
+    },
+    {
+      "name": "comm01-05.doc",
+      "catalog": "comm01",
+      "office": "https://web.stanford.edu/class/comm01s/Lecture3_transparency.doc",
+      "pdf": "https://web.stanford.edu/class/comm01s/Lecture3.pdf",
+      "pages": null
+    },
+    {
+      "name": "comm01-07.doc",
+      "catalog": "comm01",
+      "office": "https://web.stanford.edu/class/comm01s/Lecture4_transparency.doc",
+      "pdf": "https://web.stanford.edu/class/comm01s/Lecture4.pdf",
+      "pages": null
+    },
+    {
+      "name": "comm01-09.doc",
+      "catalog": "comm01",
+      "office": "https://web.stanford.edu/class/comm01s/Leture5_transparency.doc",
+      "pdf": "https://web.stanford.edu/class/comm01s/Lecture5.pdf",
+      "pages": null
+    },
+    {
+      "name": "comm01-11.doc",
+      "catalog": "comm01",
+      "office": "https://web.stanford.edu/class/comm01s/Lecture6_transparency.doc",
+      "pdf": "https://web.stanford.edu/class/comm01s/Lecture6.pdf",
+      "pages": null
+    },
+    {
+      "name": "wisc101-01.doc",
+      "catalog": "wisc101",
+      "office": "https://users.ssc.wisc.edu/~ekelly/econ101/homework1fall2009.doc",
+      "pdf": "https://users.ssc.wisc.edu/~ekelly/econ101/homework1fall2009.pdf",
+      "pages": null
+    },
+    {
+      "name": "wisc101-04.doc",
+      "catalog": "wisc101",
+      "office": "https://users.ssc.wisc.edu/~ekelly/econ101/answerstohomework2fall2009.doc",
+      "pdf": "https://users.ssc.wisc.edu/~ekelly/econ101/answerstohomework2fall2009.pdf",
+      "pages": null
+    },
+    {
+      "name": "wisc101-06.doc",
+      "catalog": "wisc101",
+      "office": "https://users.ssc.wisc.edu/~ekelly/econ101/homework3fall2009.doc",
+      "pdf": "https://users.ssc.wisc.edu/~ekelly/econ101/homework3fall2009.pdf",
+      "pages": null
+    },
+    {
+      "name": "wisc101-08.doc",
+      "catalog": "wisc101",
+      "office": "https://users.ssc.wisc.edu/~ekelly/econ101/answerstohomework3fall2009.doc",
+      "pdf": "https://users.ssc.wisc.edu/~ekelly/econ101/answerstohomework3fall2009.pdf",
+      "pages": null
+    },
+    {
+      "name": "wisc101-10.doc",
+      "catalog": "wisc101",
+      "office": "https://users.ssc.wisc.edu/~ekelly/econ101/homework4fall2009.doc",
+      "pdf": "https://users.ssc.wisc.edu/~ekelly/econ101/homework4fall2009.pdf",
+      "pages": null
+    },
+    {
+      "name": "wisc101-13.doc",
+      "catalog": "wisc101",
+      "office": "https://users.ssc.wisc.edu/~ekelly/econ101/homework5fall2009.doc",
+      "pdf": "https://users.ssc.wisc.edu/~ekelly/econ101/homework5fall2009.pdf",
+      "pages": null
+    },
+    {
+      "name": "wisc101-15.doc",
+      "catalog": "wisc101",
+      "office": "https://users.ssc.wisc.edu/~ekelly/econ101/answerstohomework5fall2009.doc",
+      "pdf": "https://users.ssc.wisc.edu/~ekelly/econ101/answerstohomework5fall2009.pdf",
+      "pages": null
+    },
+    {
+      "name": "nitech-os-00.pptx",
+      "catalog": "nitech-os",
+      "office": "https://www.matlab.nitech.ac.jp/~matsuo/OS/OS01.pptx",
+      "pdf": "https://www.matlab.nitech.ac.jp/~matsuo/OS/OS01.pdf",
+      "pages": null
+    },
+    {
+      "name": "nitech-os-02.pptx",
+      "catalog": "nitech-os",
+      "office": "https://www.matlab.nitech.ac.jp/~matsuo/OS/OS02.pptx",
+      "pdf": "https://www.matlab.nitech.ac.jp/~matsuo/OS/OS02.pdf",
+      "pages": null
+    },
+    {
+      "name": "nitech-os-04.pptx",
+      "catalog": "nitech-os",
+      "office": "https://www.matlab.nitech.ac.jp/~matsuo/OS/OS03.pptx",
+      "pdf": "https://www.matlab.nitech.ac.jp/~matsuo/OS/OS03.pdf",
+      "pages": null
+    },
+    {
+      "name": "nitech-os-06.pptx",
+      "catalog": "nitech-os",
+      "office": "https://www.matlab.nitech.ac.jp/~matsuo/OS/OS04.pptx",
+      "pdf": "https://www.matlab.nitech.ac.jp/~matsuo/OS/OS04.pdf",
+      "pages": null
+    },
+    {
+      "name": "nitech-os-08.pptx",
+      "catalog": "nitech-os",
+      "office": "https://www.matlab.nitech.ac.jp/~matsuo/OS/OS05.pptx",
+      "pdf": "https://www.matlab.nitech.ac.jp/~matsuo/OS/OS05.pdf",
+      "pages": null
+    },
+    {
+      "name": "nitech-os-10.pptx",
+      "catalog": "nitech-os",
+      "office": "https://www.matlab.nitech.ac.jp/~matsuo/OS/OS06.pptx",
+      "pdf": "https://www.matlab.nitech.ac.jp/~matsuo/OS/OS06.pdf",
+      "pages": null
+    },
+    {
+      "name": "utokyo-reg-00.ppt",
+      "catalog": "utokyo-reg",
+      "office": "https://web.iss.u-tokyo.ac.jp/~matsumur/REG1CD.ppt",
+      "pdf": "https://web.iss.u-tokyo.ac.jp/~matsumur/REG1CD.pdf",
+      "pages": null
+    },
+    {
+      "name": "utokyo-reg-02.ppt",
+      "catalog": "utokyo-reg",
+      "office": "https://web.iss.u-tokyo.ac.jp/~matsumur/REG2DCBA.ppt",
+      "pdf": "https://web.iss.u-tokyo.ac.jp/~matsumur/REG2DCBA.pdf",
+      "pages": null
+    },
+    {
+      "name": "utokyo-reg-04.ppt",
+      "catalog": "utokyo-reg",
+      "office": "https://web.iss.u-tokyo.ac.jp/~matsumur/REG3DBTO.ppt",
+      "pdf": "https://web.iss.u-tokyo.ac.jp/~matsumur/REG3DBTO.pdf",
+      "pages": null
+    },
+    {
+      "name": "utokyo-reg-06.ppt",
+      "catalog": "utokyo-reg",
+      "office": "https://web.iss.u-tokyo.ac.jp/~matsumur/REG4DHHI.ppt",
+      "pdf": "https://web.iss.u-tokyo.ac.jp/~matsumur/REG4DHHI.pdf",
+      "pages": null
+    },
+    {
+      "name": "utokyo-reg-08.ppt",
+      "catalog": "utokyo-reg",
+      "office": "https://web.iss.u-tokyo.ac.jp/~matsumur/REG5Dregulation.ppt",
+      "pdf": "https://web.iss.u-tokyo.ac.jp/~matsumur/REG5Dregulation.pdf",
+      "pages": null
+    },
+    {
+      "name": "utokyo-reg-10.ppt",
+      "catalog": "utokyo-reg",
+      "office": "https://web.iss.u-tokyo.ac.jp/~matsumur/REG6Dnm.ppt",
+      "pdf": "https://web.iss.u-tokyo.ac.jp/~matsumur/REG6Dnm.pdf",
+      "pages": null
+    },
+    {
+      "name": "ntu-algebra-01.pptx",
+      "catalog": "ntu-algebra",
+      "office": "https://speech.ee.ntu.edu.tw/~tlkagk/courses/LA_2019/Lecture/vector.pptx",
+      "pdf": "https://speech.ee.ntu.edu.tw/~tlkagk/courses/LA_2019/Lecture/vector.pdf",
+      "pages": null
+    },
+    {
+      "name": "ntu-algebra-03.pptx",
+      "catalog": "ntu-algebra",
+      "office": "https://speech.ee.ntu.edu.tw/~tlkagk/courses/LA_2019/Lecture/product.pptx",
+      "pdf": "https://speech.ee.ntu.edu.tw/~tlkagk/courses/LA_2019/Lecture/product.pdf",
+      "pages": null
+    },
+    {
+      "name": "ntu-algebra-05.pptx",
+      "catalog": "ntu-algebra",
+      "office": "https://speech.ee.ntu.edu.tw/~tlkagk/courses/LA_2019/Lecture/span.pptx",
+      "pdf": "https://speech.ee.ntu.edu.tw/~tlkagk/courses/LA_2019/Lecture/span.pdf",
+      "pages": null
+    },
+    {
+      "name": "ntu-algebra-07.pptx",
+      "catalog": "ntu-algebra",
+      "office": "https://speech.ee.ntu.edu.tw/~tlkagk/courses/LA_2019/Lecture/independent.pptx",
+      "pdf": "https://speech.ee.ntu.edu.tw/~tlkagk/courses/LA_2019/Lecture/independent.pdf",
+      "pages": null
+    },
+    {
+      "name": "ntu-algebra-09.pptx",
+      "catalog": "ntu-algebra",
+      "office": "https://speech.ee.ntu.edu.tw/~tlkagk/courses/LA_2019/Lecture/rref.pptx",
+      "pdf": "https://speech.ee.ntu.edu.tw/~tlkagk/courses/LA_2019/Lecture/rref.pdf",
+      "pages": null
+    },
+    {
+      "name": "ntu-algebra-11.pptx",
+      "catalog": "ntu-algebra",
+      "office": "https://speech.ee.ntu.edu.tw/~tlkagk/courses/LA_2019/Lecture/MM.pptx",
+      "pdf": "https://speech.ee.ntu.edu.tw/~tlkagk/courses/LA_2019/Lecture/MM.pdf",
+      "pages": null
+    },
+    {
+      "name": "ucb-econ-02.pptx",
+      "catalog": "ucb-econ",
+      "office": "https://eml.berkeley.edu/~saez/econ2/introduction.pptx",
+      "pdf": "https://eml.berkeley.edu/~saez/econ2/introduction.pdf",
+      "pages": null
+    },
+    {
+      "name": "ucb-econ-04.pptx",
+      "catalog": "ucb-econ",
+      "office": "https://eml.berkeley.edu/~saez/econ2/scarcity-choice.pptx",
+      "pdf": "https://eml.berkeley.edu/~saez/econ2/scarcity-choice.pdf",
+      "pages": null
+    },
+    {
+      "name": "ucb-econ-06.pptx",
+      "catalog": "ucb-econ",
+      "office": "https://eml.berkeley.edu/~saez/econ2/supply-demand.pptx",
+      "pdf": "https://eml.berkeley.edu/~saez/econ2/supply-demand.pdf",
+      "pages": null
+    },
+    {
+      "name": "ucb-econ-08.pptx",
+      "catalog": "ucb-econ",
+      "office": "https://eml.berkeley.edu/~saez/econ2/welfare.pptx",
+      "pdf": "https://eml.berkeley.edu/~saez/econ2/welfare.pdf",
+      "pages": null
+    },
+    {
+      "name": "ucb-econ-10.pptx",
+      "catalog": "ucb-econ",
+      "office": "https://eml.berkeley.edu/~saez/econ2/supplydemandextensions.pptx",
+      "pdf": "https://eml.berkeley.edu/~saez/econ2/supplydemandextensions.pdf",
+      "pages": null
+    },
+    {
+      "name": "ucb-econ-12.pptx",
+      "catalog": "ucb-econ",
+      "office": "https://eml.berkeley.edu/~saez/econ2/consumers.pptx",
+      "pdf": "https://eml.berkeley.edu/~saez/econ2/consumers.pdf",
+      "pages": null
+    },
+    {
+      "name": "pitt-ml-00.pptx",
+      "catalog": "pitt-ml",
+      "office": "https://people.cs.pitt.edu/~kovashka/cs2750_sp17/ml_01_intro.pptx",
+      "pdf": "https://people.cs.pitt.edu/~kovashka/cs2750_sp17/ml_01_intro.pdf",
+      "pages": null
+    },
+    {
+      "name": "pitt-ml-02.pptx",
+      "catalog": "pitt-ml",
+      "office": "https://people.cs.pitt.edu/~kovashka/cs2750_sp17/ml_02_linalg_matlab.pptx",
+      "pdf": "https://people.cs.pitt.edu/~kovashka/cs2750_sp17/ml_02_linalg_matlab.pdf",
+      "pages": null
+    },
+    {
+      "name": "pitt-ml-04.pptx",
+      "catalog": "pitt-ml",
+      "office": "https://people.cs.pitt.edu/~kovashka/cs2750_sp17/ml_03_clustering.pptx",
+      "pdf": "https://people.cs.pitt.edu/~kovashka/cs2750_sp17/ml_03_clustering.pdf",
+      "pages": null
+    },
+    {
+      "name": "pitt-ml-06.pptx",
+      "catalog": "pitt-ml",
+      "office": "https://people.cs.pitt.edu/~kovashka/cs2750_sp17/ml_04_pca.pptx",
+      "pdf": "https://people.cs.pitt.edu/~kovashka/cs2750_sp17/ml_04_pca.pdf",
+      "pages": null
+    },
+    {
+      "name": "pitt-ml-09.pptx",
+      "catalog": "pitt-ml",
+      "office": "https://people.cs.pitt.edu/~kovashka/cs2750_sp17/ml_05_line_overfitting.pptx",
+      "pdf": "https://people.cs.pitt.edu/~kovashka/cs2750_sp17/ml_05_line_overfitting.pdf",
+      "pages": null
+    },
+    {
+      "name": "pitt-ml-11.pptx",
+      "catalog": "pitt-ml",
+      "office": "https://people.cs.pitt.edu/~kovashka/cs2750_sp17/ml_06_linear_regression.pptx",
+      "pdf": "https://people.cs.pitt.edu/~kovashka/cs2750_sp17/ml_06_linear_regression.pdf",
+      "pages": null
+    },
+    {
+      "name": "cam-cloud-00.ppt",
+      "catalog": "cam-cloud",
+      "office": "https://www.cl.cam.ac.uk/teaching/1819/CloudComp/lectures/Introduction.ppt",
+      "pdf": "https://www.cl.cam.ac.uk/teaching/1819/CloudComp/lectures/Introduction.pdf",
+      "pages": null
+    },
+    {
+      "name": "cam-cloud-02.pptx",
+      "catalog": "cam-cloud",
+      "office": "https://www.cl.cam.ac.uk/teaching/1819/CloudComp/lectures/virtualization.pptx",
+      "pdf": "https://www.cl.cam.ac.uk/teaching/1819/CloudComp/lectures/virtualization.pdf",
+      "pages": null
+    },
+    {
+      "name": "cam-cloud-04.pptx",
+      "catalog": "cam-cloud",
+      "office": "https://www.cl.cam.ac.uk/teaching/1819/CloudComp/lectures/mapreduce.pptx",
+      "pdf": "https://www.cl.cam.ac.uk/teaching/1819/CloudComp/lectures/mapreduce.pdf",
+      "pages": null
+    },
+    {
+      "name": "cam-cloud-06.pptx",
+      "catalog": "cam-cloud",
+      "office": "https://www.cl.cam.ac.uk/teaching/1819/CloudComp/lectures/mapreduce-advanced.pptx",
+      "pdf": "https://www.cl.cam.ac.uk/teaching/1819/CloudComp/lectures/mapreduce-advanced.pdf",
+      "pages": null
+    },
+    {
+      "name": "cam-cloud-08.pptx",
+      "catalog": "cam-cloud",
+      "office": "https://www.cl.cam.ac.uk/teaching/1819/CloudComp/lectures/mesos-omega.pptx",
+      "pdf": "https://www.cl.cam.ac.uk/teaching/1819/CloudComp/lectures/mesos-omega.pdf",
+      "pages": null
+    },
+    {
+      "name": "cam-cloud-10.pptx",
+      "catalog": "cam-cloud",
+      "office": "https://www.cl.cam.ac.uk/teaching/1819/CloudComp/lectures/resource-management.pptx",
+      "pdf": "https://www.cl.cam.ac.uk/teaching/1819/CloudComp/lectures/resource-management.pdf",
+      "pages": null
+    },
+    {
+      "name": "mlit-river-23.doc",
+      "catalog": "mlit-river",
+      "office": "https://www.qsr.mlit.go.jp/sendai/site_files/file/bousai_info/kyouzai/1-se-natsu.doc",
+      "pdf": "https://www.qsr.mlit.go.jp/sendai/site_files/file/bousai_info/kyouzai/1-se-natsu.pdf",
+      "pages": null
+    },
+    {
+      "name": "mlit-river-30.doc",
+      "catalog": "mlit-river",
+      "office": "https://www.qsr.mlit.go.jp/sendai/site_files/file/bousai_info/kyouzai/1-toku-anzen.doc",
+      "pdf": "https://www.qsr.mlit.go.jp/sendai/site_files/file/bousai_info/kyouzai/1-toku-anzen.pdf",
+      "pages": null
+    },
+    {
+      "name": "mlit-river-35.doc",
+      "catalog": "mlit-river",
+      "office": "https://www.qsr.mlit.go.jp/sendai/site_files/file/bousai_info/kyouzai/2-se-machi.doc",
+      "pdf": "https://www.qsr.mlit.go.jp/sendai/site_files/file/bousai_info/kyouzai/2-se-machi.pdf",
+      "pages": null
+    },
+    {
+      "name": "mlit-river-38.doc",
+      "catalog": "mlit-river",
+      "office": "https://www.qsr.mlit.go.jp/sendai/site_files/file/bousai_info/kyouzai/2-toku-anzen.doc",
+      "pdf": "https://www.qsr.mlit.go.jp/sendai/site_files/file/bousai_info/kyouzai/2-toku-anzen.pdf",
+      "pages": null
+    },
+    {
+      "name": "mlit-river-40.doc",
+      "catalog": "mlit-river",
+      "office": "https://www.qsr.mlit.go.jp/sendai/site_files/file/bousai_info/kyouzai/3-so-machi.doc",
+      "pdf": "https://www.qsr.mlit.go.jp/sendai/site_files/file/bousai_info/kyouzai/3-so-machi.pdf",
+      "pages": null
+    },
+    {
+      "name": "mlit-river-45.doc",
+      "catalog": "mlit-river",
+      "office": "https://www.qsr.mlit.go.jp/sendai/site_files/file/bousai_info/kyouzai/3-toku-kaihi.doc",
+      "pdf": "https://www.qsr.mlit.go.jp/sendai/site_files/file/bousai_info/kyouzai/3-toku-kaihi.pdf",
+      "pages": null
+    },
+    {
+      "name": "mlit-river-48.doc",
+      "catalog": "mlit-river",
+      "office": "https://www.qsr.mlit.go.jp/sendai/site_files/file/bousai_info/kyouzai/4-so-kurashi.doc",
+      "pdf": "https://www.qsr.mlit.go.jp/sendai/site_files/file/bousai_info/kyouzai/4-so-kurashi.pdf",
+      "pages": null
+    },
+    {
+      "name": "mlit-river-54.doc",
+      "catalog": "mlit-river",
+      "office": "https://www.qsr.mlit.go.jp/sendai/site_files/file/bousai_info/kyouzai/4-toku-kaihi.doc",
+      "pdf": "https://www.qsr.mlit.go.jp/sendai/site_files/file/bousai_info/kyouzai/4-toku-kaihi.pdf",
+      "pages": null
+    },
+    {
+      "name": "mlit-river-56.doc",
+      "catalog": "mlit-river",
+      "office": "https://www.qsr.mlit.go.jp/sendai/site_files/file/bousai_info/kyouzai/5-katei-kata.doc",
+      "pdf": "https://www.qsr.mlit.go.jp/sendai/site_files/file/bousai_info/kyouzai/5-katei-kata.pdf",
+      "pages": null
+    },
+    {
+      "name": "mlit-river-58.doc",
+      "catalog": "mlit-river",
+      "office": "https://www.qsr.mlit.go.jp/sendai/site_files/file/bousai_info/kyouzai/5-toku-kaihi.doc",
+      "pdf": "https://www.qsr.mlit.go.jp/sendai/site_files/file/bousai_info/kyouzai/5-toku-kaihi.pdf",
+      "pages": null
+    },
+    {
+      "name": "mlit-river-65.doc",
+      "catalog": "mlit-river",
+      "office": "https://www.qsr.mlit.go.jp/sendai/site_files/file/bousai_info/kyouzai/6-katei-a.doc",
+      "pdf": "https://www.qsr.mlit.go.jp/sendai/site_files/file/bousai_info/kyouzai/6-katei-a.pdf",
+      "pages": null
+    },
+    {
+      "name": "mlit-river-67.doc",
+      "catalog": "mlit-river",
+      "office": "https://www.qsr.mlit.go.jp/sendai/site_files/file/bousai_info/kyouzai/6-toku-kaihi.doc",
+      "pdf": "https://www.qsr.mlit.go.jp/sendai/site_files/file/bousai_info/kyouzai/6-toku-kaihi.pdf",
+      "pages": null
+    },
+    {
+      "name": "mlit-river-69.doc",
+      "catalog": "mlit-river",
+      "office": "https://www.qsr.mlit.go.jp/sendai/site_files/file/bousai_info/kyouzai/6-toku-f.doc",
+      "pdf": "https://www.qsr.mlit.go.jp/sendai/site_files/file/bousai_info/kyouzai/6-toku-f.pdf",
+      "pages": null
+    },
+    {
+      "name": "serc-ocean-00.docx",
+      "catalog": "serc-ocean",
+      "office": "https://cdn.serc.carleton.edu/files/integrate/teaching_materials/sustain_ocean/fact_sheet_student_instructions_14704290481857534051.docx",
+      "pdf": "https://cdn.serc.carleton.edu/files/integrate/teaching_materials/sustain_ocean/fact_sheet_student_instructions.pdf",
+      "pages": null
+    },
+    {
+      "name": "serc-ocean-06.docx",
+      "catalog": "serc-ocean",
+      "office": "https://cdn.serc.carleton.edu/files/integrate/teaching_materials/sustain_ocean/activities_1.1-1.v5.docx",
+      "pdf": "https://cdn.serc.carleton.edu/files/integrate/teaching_materials/sustain_ocean/activities_1.1-1.v5.pdf",
+      "pages": null
+    },
+    {
+      "name": "serc-ocean-08.pptx",
+      "catalog": "serc-ocean",
+      "office": "https://cdn.serc.carleton.edu/files/integrate/teaching_materials/sustain_ocean/activity_1.2_maps_.v4.pptx",
+      "pdf": "https://cdn.serc.carleton.edu/files/integrate/teaching_materials/sustain_ocean/activity_1.2_maps_.v4.pdf",
+      "pages": null
+    },
+    {
+      "name": "serc-ocean-10.docx",
+      "catalog": "serc-ocean",
+      "office": "https://cdn.serc.carleton.edu/files/integrate/teaching_materials/sustain_ocean/unit_1_homework_.v3.docx",
+      "pdf": "https://cdn.serc.carleton.edu/files/integrate/teaching_materials/sustain_ocean/unit_1_homework_.v3.pdf",
+      "pages": null
+    },
+    {
+      "name": "serc-ocean-18.pptx",
+      "catalog": "serc-ocean",
+      "office": "https://cdn.serc.carleton.edu/files/integrate/teaching_materials/sustain_ocean/unit_2_data_.v2.pptx",
+      "pdf": "https://cdn.serc.carleton.edu/files/integrate/teaching_materials/sustain_ocean/unit_2_data_.v2.pdf",
+      "pages": null
+    },
+    {
+      "name": "serc-ocean-23.docx",
+      "catalog": "serc-ocean",
+      "office": "https://cdn.serc.carleton.edu/files/integrate/teaching_materials/sustain_ocean/homework_assignment_word_version.v2.docx",
+      "pdf": "https://cdn.serc.carleton.edu/files/integrate/teaching_materials/sustain_ocean/homework_assignment_pdf_version.v2.pdf",
+      "pages": null
+    },
+    {
+      "name": "serc-ocean-24.docx",
+      "catalog": "serc-ocean",
+      "office": "https://cdn.serc.carleton.edu/files/integrate/teaching_materials/sustain_ocean/unit_4_assessment.v3.docx",
+      "pdf": "https://cdn.serc.carleton.edu/files/integrate/teaching_materials/sustain_ocean/assessment_pdf_version.v3.pdf",
+      "pages": null
+    },
+    {
+      "name": "serc-ocean-26.docx",
+      "catalog": "serc-ocean",
+      "office": "https://cdn.serc.carleton.edu/files/integrate/teaching_materials/sustain_ocean/unit_4_assessment_rubric.docx",
+      "pdf": "https://cdn.serc.carleton.edu/files/integrate/teaching_materials/sustain_ocean/unit_4_assessment_rubric.pdf",
+      "pages": null
+    },
+    {
+      "name": "serc-ocean-31.docx",
+      "catalog": "serc-ocean",
+      "office": "https://cdn.serc.carleton.edu/files/integrate/teaching_materials/sustain_ocean/unit_5_class_activity.docx",
+      "pdf": "https://cdn.serc.carleton.edu/files/integrate/teaching_materials/sustain_ocean/unit_5_class_activity_14734776481109765274.pdf",
+      "pages": null
+    },
+    {
+      "name": "serc-ree-00.docx",
+      "catalog": "serc-ree",
+      "office": "https://cdn.serc.carleton.edu/files/integrate/teaching_materials/mineral_resources/student_pre-class_reading_ree.v2.docx",
+      "pdf": "https://cdn.serc.carleton.edu/files/integrate/teaching_materials/mineral_resources/student_pre-class_reading_ree.v2.pdf",
+      "pages": null
+    },
+    {
+      "name": "serc-ree-02.doc",
+      "catalog": "serc-ree",
+      "office": "https://cdn.serc.carleton.edu/files/integrate/teaching_materials/mineral_resources/activities/ree_glossary_terms.v3.doc",
+      "pdf": "https://cdn.serc.carleton.edu/files/integrate/teaching_materials/mineral_resources/activities/ree_glossary_terms_pdf.v4.pdf",
+      "pages": null
+    },
+    {
+      "name": "serc-ree-04.doc",
+      "catalog": "serc-ree",
+      "office": "https://cdn.serc.carleton.edu/files/integrate/teaching_materials/mineral_resources/activities/ree_in-class_activity.v7.doc",
+      "pdf": "https://cdn.serc.carleton.edu/files/integrate/teaching_materials/mineral_resources/activities/ree_class_activity_pdf.v4.pdf",
+      "pages": null
+    },
+    {
+      "name": "serc-ree-08.docx",
+      "catalog": "serc-ree",
+      "office": "https://cdn.serc.carleton.edu/files/integrate/teaching_materials/mineral_resources/activities/example_concept_map.v2.docx",
+      "pdf": "https://cdn.serc.carleton.edu/files/integrate/teaching_materials/mineral_resources/activities/example_ree_concept_map.v2.pdf",
+      "pages": null
+    },
+    {
+      "name": "serc-mineral-04.docx",
+      "catalog": "serc-mineral",
+      "office": "https://cdn.serc.carleton.edu/files/integrate/teaching_materials/mineral_resources/rock_cycle_concept_map.docx",
+      "pdf": "https://cdn.serc.carleton.edu/files/integrate/teaching_materials/mineral_resources/rock_cycle_concept_map.pdf",
+      "pages": null
+    },
+    {
+      "name": "serc-mineral-18.docx",
+      "catalog": "serc-mineral",
+      "office": "https://cdn.serc.carleton.edu/files/integrate/teaching_materials/mineral_resources/concept_map_sedimentary_rocks.docx",
+      "pdf": "https://cdn.serc.carleton.edu/files/integrate/teaching_materials/mineral_resources/concept_map_sedimentary_rocks.pdf",
+      "pages": null
+    },
+    {
+      "name": "serc-mineral-20.doc",
+      "catalog": "serc-mineral",
+      "office": "https://cdn.serc.carleton.edu/files/integrate/teaching_materials/mineral_resources/igneous_metamorphic_general_re.v7.doc",
+      "pdf": "https://cdn.serc.carleton.edu/files/integrate/teaching_materials/mineral_resources/activities/igneous_metamorphic_general_re.v9.pdf",
+      "pages": null
+    },
+    {
+      "name": "vt3204-03.ppt",
+      "catalog": "vt3204",
+      "office": "https://courses.cs.vt.edu/~cs3204/spring2006/gback/lectures/Lecture2.ppt",
+      "pdf": "https://courses.cs.vt.edu/~cs3204/spring2006/gback/lectures/Lecture2.pdf",
+      "pages": null
+    },
+    {
+      "name": "vt3204-05.ppt",
+      "catalog": "vt3204",
+      "office": "https://courses.cs.vt.edu/~cs3204/spring2006/gback/lectures/Lecture3.ppt",
+      "pdf": "https://courses.cs.vt.edu/~cs3204/spring2006/gback/lectures/Lecture3.pdf",
+      "pages": null
+    },
+    {
+      "name": "vt3204-07.ppt",
+      "catalog": "vt3204",
+      "office": "https://courses.cs.vt.edu/~cs3204/spring2006/gback/lectures/Lecture4.ppt",
+      "pdf": "https://courses.cs.vt.edu/~cs3204/spring2006/gback/lectures/Lecture4.pdf",
+      "pages": null
+    },
+    {
+      "name": "vt3204-09.ppt",
+      "catalog": "vt3204",
+      "office": "https://courses.cs.vt.edu/~cs3204/spring2006/gback/lectures/Lecture5.ppt",
+      "pdf": "https://courses.cs.vt.edu/~cs3204/spring2006/gback/lectures/Lecture5.pdf",
+      "pages": null
+    },
+    {
+      "name": "vt3204-11.ppt",
+      "catalog": "vt3204",
+      "office": "https://courses.cs.vt.edu/~cs3204/spring2006/gback/lectures/Lecture6.ppt",
+      "pdf": "https://courses.cs.vt.edu/~cs3204/spring2006/gback/lectures/Lecture6.pdf",
+      "pages": null
+    },
+    {
+      "name": "vt3204-13.ppt",
+      "catalog": "vt3204",
+      "office": "https://courses.cs.vt.edu/~cs3204/spring2006/gback/lectures/Lecture7.ppt",
+      "pdf": "https://courses.cs.vt.edu/~cs3204/spring2006/gback/lectures/Lecture7.pdf",
+      "pages": null
+    },
+    {
+      "name": "vt3204-15.ppt",
+      "catalog": "vt3204",
+      "office": "https://courses.cs.vt.edu/~cs3204/spring2006/gback/lectures/Lecture8.ppt",
+      "pdf": "https://courses.cs.vt.edu/~cs3204/spring2006/gback/lectures/Lecture8.pdf",
+      "pages": null
+    },
+    {
+      "name": "vt3204-17.ppt",
+      "catalog": "vt3204",
+      "office": "https://courses.cs.vt.edu/~cs3204/spring2006/gback/lectures/Lecture9.ppt",
+      "pdf": "https://courses.cs.vt.edu/~cs3204/spring2006/gback/lectures/Lecture9.pdf",
+      "pages": null
+    },
+    {
+      "name": "vt3204-19.ppt",
+      "catalog": "vt3204",
+      "office": "https://courses.cs.vt.edu/~cs3204/spring2006/gback/lectures/Lecture10.ppt",
+      "pdf": "https://courses.cs.vt.edu/~cs3204/spring2006/gback/lectures/Lecture10.pdf",
+      "pages": null
+    },
+    {
+      "name": "vt3204-21.ppt",
+      "catalog": "vt3204",
+      "office": "https://courses.cs.vt.edu/~cs3204/spring2006/gback/lectures/Lecture11.ppt",
+      "pdf": "https://courses.cs.vt.edu/~cs3204/spring2006/gback/lectures/Lecture11.pdf",
+      "pages": null
+    },
+    {
+      "name": "uff-ai-01.ppt",
+      "catalog": "uff-ai",
+      "office": "https://profs.ic.uff.br/~bianca/ia/aulas/IA-Aula1.ppt",
+      "pdf": "https://profs.ic.uff.br/~bianca/ia/aulas/IA-Aula1.pdf",
+      "pages": null
+    },
+    {
+      "name": "uff-ai-03.ppt",
+      "catalog": "uff-ai",
+      "office": "https://profs.ic.uff.br/~bianca/ia/aulas/IA-Aula2.ppt",
+      "pdf": "https://profs.ic.uff.br/~bianca/ia/aulas/IA-Aula2.pdf",
+      "pages": null
+    },
+    {
+      "name": "uff-ai-05.ppt",
+      "catalog": "uff-ai",
+      "office": "https://profs.ic.uff.br/~bianca/ia/aulas/IA-Aula3.ppt",
+      "pdf": "https://profs.ic.uff.br/~bianca/ia/aulas/IA-Aula3.pdf",
+      "pages": null
+    },
+    {
+      "name": "uff-ai-07.ppt",
+      "catalog": "uff-ai",
+      "office": "https://profs.ic.uff.br/~bianca/ia/aulas/IA-Aula4.ppt",
+      "pdf": "https://profs.ic.uff.br/~bianca/ia/aulas/IA-Aula4.pdf",
+      "pages": null
+    },
+    {
+      "name": "uff-ai-09.ppt",
+      "catalog": "uff-ai",
+      "office": "https://profs.ic.uff.br/~bianca/ia/aulas/IA-Aula5.ppt",
+      "pdf": "https://profs.ic.uff.br/~bianca/ia/aulas/IA-Aula5.pdf",
+      "pages": null
+    },
+    {
+      "name": "uff-ai-11.ppt",
+      "catalog": "uff-ai",
+      "office": "https://profs.ic.uff.br/~bianca/ia/aulas/IA-Aula6.ppt",
+      "pdf": "https://profs.ic.uff.br/~bianca/ia/aulas/IA-Aula6.pdf",
+      "pages": null
+    },
+    {
+      "name": "uff-ai-13.ppt",
+      "catalog": "uff-ai",
+      "office": "https://profs.ic.uff.br/~bianca/ia/aulas/IA-Aula7.ppt",
+      "pdf": "https://profs.ic.uff.br/~bianca/ia/aulas/IA-Aula7.pdf",
+      "pages": null
+    },
+    {
+      "name": "uff-ai-15.ppt",
+      "catalog": "uff-ai",
+      "office": "https://profs.ic.uff.br/~bianca/ia/aulas/IA-Aula8.ppt",
+      "pdf": "https://profs.ic.uff.br/~bianca/ia/aulas/IA-Aula8.pdf",
+      "pages": null
+    },
+    {
+      "name": "ufpe-num-00.pptx",
+      "catalog": "ufpe-num",
+      "office": "https://cin.ufpe.br/~if215/slides/2014-1/Aula_2_-_Calculo_Numerico_-_Cap-1_-_Erros_-_Aritmetica_de_PF.pptx",
+      "pdf": "https://cin.ufpe.br/~if215/slides/2014-1/Aula_2_-_Calculo_Numerico_-_Cap-1_-_Erros_-_Aritmetica_de_PF.pdf",
+      "pages": null
+    },
+    {
+      "name": "ufpe-num-02.pptx",
+      "catalog": "ufpe-num",
+      "office": "https://cin.ufpe.br/~if215/slides/2014-1/Aula_13_-_Calculo_Numerico_-_Cap_4_-_Ajustamento.pptx",
+      "pdf": "https://cin.ufpe.br/~if215/slides/2014-1/Aula_13_-_Calculo_Numerico_-_Cap_4_-_Ajustamento.pdf",
+      "pages": null
+    },
+    {
+      "name": "ufpe-num-04.pptx",
+      "catalog": "ufpe-num",
+      "office": "https://cin.ufpe.br/~if215/slides/2014-1/Aula_18_-_Calculo_Numerico_-_Cap_5_-_Interpolacao_parte_1.pptx",
+      "pdf": "https://cin.ufpe.br/~if215/slides/2014-1/Aula_18_-_Calculo_Numerico_-_Cap_5_-_Interpolacao_parte_1.pdf",
+      "pages": null
+    },
+    {
+      "name": "ufpe-num-06.pptx",
+      "catalog": "ufpe-num",
+      "office": "https://cin.ufpe.br/~if215/slides/2014-1/Aula_20_-_Calculo_Numerico_-_Cap_5_-_Interpolacao-parte-3.pptx",
+      "pdf": "https://cin.ufpe.br/~if215/slides/2014-1/Aula_20_-_Calculo_Numerico_-_Cap_5_-_Interpolacao-parte-3.pdf",
+      "pages": null
+    },
+    {
+      "name": "ufpe-num-08.pptx",
+      "catalog": "ufpe-num",
+      "office": "https://cin.ufpe.br/~if215/slides/2014-1/Aula_21_-_Calculo_Numerico_-_Cap_6_-_NewtonCotes_Trapezios_Simpson.pptx",
+      "pdf": "https://cin.ufpe.br/~if215/slides/2014-1/Aula_21_-_Calculo_Numerico_-_Cap_6_-_NewtonCotes_Trapezios_Simpson.pdf",
+      "pages": null
+    },
+    {
+      "name": "ufpe-num-10.pptx",
+      "catalog": "ufpe-num",
+      "office": "https://cin.ufpe.br/~if215/slides/2014-1/Aula_22-1_-_Calculo_Numerico_-_Cap_6_-_Integracao_Numerica_-_Erros.pptx",
+      "pdf": "https://cin.ufpe.br/~if215/slides/2014-1/Aula_22-1_-_Calculo_Numerico_-_Cap_6_-_Integracao_Numerica_-_Erros.pdf",
+      "pages": null
+    },
+    {
+      "name": "ufpe-num-12.pptx",
+      "catalog": "ufpe-num",
+      "office": "https://cin.ufpe.br/~if215/slides/2014-1/Aula_22-2_-_Calculo_Numerico_-_Cap_5e6_-_Exercicios.pptx",
+      "pdf": "https://cin.ufpe.br/~if215/slides/2014-1/Aula_22-2_-_Calculo_Numerico_-_Cap_5e6_-_Exercicios.pdf",
+      "pages": null
+    },
+    {
+      "name": "ufpe-num-14.pptx",
+      "catalog": "ufpe-num",
+      "office": "https://cin.ufpe.br/~if215/slides/2014-1/Aula_22-3_-_Calculo_Numerico_-_Cap_5e6_-_Exercicios.pptx",
+      "pdf": "https://cin.ufpe.br/~if215/slides/2014-1/Aula_22-3_-_Calculo_Numerico_-_Cap_5e6_-_Exercicios.pdf",
+      "pages": null
+    },
+    {
+      "name": "ibaraki-net-02.ppt",
+      "catalog": "ibaraki-net",
+      "office": "https://fm.ee.ibaraki.ac.jp/Kougi/Network17/Memo/02/memo02.ppt",
+      "pdf": "https://fm.ee.ibaraki.ac.jp/Kougi/Network17/Memo/02/memo02.pdf",
+      "pages": null
+    },
+    {
+      "name": "ibaraki-net-05.ppt",
+      "catalog": "ibaraki-net",
+      "office": "https://fm.ee.ibaraki.ac.jp/Kougi/Network17/Memo/03/memo03.ppt",
+      "pdf": "https://fm.ee.ibaraki.ac.jp/Kougi/Network17/Memo/03/memo03.pdf",
+      "pages": null
+    },
+    {
+      "name": "ibaraki-net-08.ppt",
+      "catalog": "ibaraki-net",
+      "office": "https://fm.ee.ibaraki.ac.jp/Kougi/Network17/Memo/04/memo04.ppt",
+      "pdf": "https://fm.ee.ibaraki.ac.jp/Kougi/Network17/Memo/04/memo04.pdf",
+      "pages": null
+    },
+    {
+      "name": "ibaraki-net-11.ppt",
+      "catalog": "ibaraki-net",
+      "office": "https://fm.ee.ibaraki.ac.jp/Kougi/Network17/Memo/05/memo05.ppt",
+      "pdf": "https://fm.ee.ibaraki.ac.jp/Kougi/Network17/Memo/05/memo05.pdf",
+      "pages": null
+    },
+    {
+      "name": "ibaraki-net-14.ppt",
+      "catalog": "ibaraki-net",
+      "office": "https://fm.ee.ibaraki.ac.jp/Kougi/Network17/Memo/06/memo06.ppt",
+      "pdf": "https://fm.ee.ibaraki.ac.jp/Kougi/Network17/Memo/06/memo06.pdf",
+      "pages": null
+    },
+    {
+      "name": "ibaraki-net-17.ppt",
+      "catalog": "ibaraki-net",
+      "office": "https://fm.ee.ibaraki.ac.jp/Kougi/Network17/Memo/07/memo07.ppt",
+      "pdf": "https://fm.ee.ibaraki.ac.jp/Kougi/Network17/Memo/07/memo07.pdf",
+      "pages": null
+    },
+    {
+      "name": "freiburg-00.ppt",
+      "catalog": "freiburg",
+      "office": "https://archive.cone.informatik.uni-freiburg.de/teaching/vorlesung/peer-to-peer-s06/folien/p2p-01.ppt",
+      "pdf": "https://archive.cone.informatik.uni-freiburg.de/teaching/vorlesung/peer-to-peer-s06/folien/p2p-01.pdf",
+      "pages": null
+    },
+    {
+      "name": "freiburg-02.ppt",
+      "catalog": "freiburg",
+      "office": "https://archive.cone.informatik.uni-freiburg.de/teaching/vorlesung/peer-to-peer-s06/folien/p2p-02.ppt",
+      "pdf": "https://archive.cone.informatik.uni-freiburg.de/teaching/vorlesung/peer-to-peer-s06/folien/p2p-02.pdf",
+      "pages": null
+    },
+    {
+      "name": "freiburg-04.ppt",
+      "catalog": "freiburg",
+      "office": "https://archive.cone.informatik.uni-freiburg.de/teaching/vorlesung/peer-to-peer-s06/folien/p2p-03.ppt",
+      "pdf": "https://archive.cone.informatik.uni-freiburg.de/teaching/vorlesung/peer-to-peer-s06/folien/p2p-03.pdf",
+      "pages": null
+    },
+    {
+      "name": "freiburg-06.ppt",
+      "catalog": "freiburg",
+      "office": "https://archive.cone.informatik.uni-freiburg.de/teaching/vorlesung/peer-to-peer-s06/folien/p2p-04.ppt",
+      "pdf": "https://archive.cone.informatik.uni-freiburg.de/teaching/vorlesung/peer-to-peer-s06/folien/p2p-04.pdf",
+      "pages": null
+    },
+    {
+      "name": "freiburg-08.ppt",
+      "catalog": "freiburg",
+      "office": "https://archive.cone.informatik.uni-freiburg.de/teaching/vorlesung/peer-to-peer-s06/folien/p2p-05.ppt",
+      "pdf": "https://archive.cone.informatik.uni-freiburg.de/teaching/vorlesung/peer-to-peer-s06/folien/p2p-05.pdf",
+      "pages": null
+    },
+    {
+      "name": "freiburg-10.ppt",
+      "catalog": "freiburg",
+      "office": "https://archive.cone.informatik.uni-freiburg.de/teaching/vorlesung/peer-to-peer-s06/folien/p2p-06.ppt",
+      "pdf": "https://archive.cone.informatik.uni-freiburg.de/teaching/vorlesung/peer-to-peer-s06/folien/p2p-06.pdf",
+      "pages": null
+    },
+    {
+      "name": "freiburg-12.ppt",
+      "catalog": "freiburg",
+      "office": "https://archive.cone.informatik.uni-freiburg.de/teaching/vorlesung/peer-to-peer-s06/folien/p2p-07.ppt",
+      "pdf": "https://archive.cone.informatik.uni-freiburg.de/teaching/vorlesung/peer-to-peer-s06/folien/p2p-07.pdf",
+      "pages": null
+    },
+    {
+      "name": "freiburg-14.ppt",
+      "catalog": "freiburg",
+      "office": "https://archive.cone.informatik.uni-freiburg.de/teaching/vorlesung/peer-to-peer-s06/folien/p2p-08.ppt",
+      "pdf": "https://archive.cone.informatik.uni-freiburg.de/teaching/vorlesung/peer-to-peer-s06/folien/p2p-08.pdf",
+      "pages": null
+    },
+    {
+      "name": "ulm-05.pptx",
+      "catalog": "ulm",
+      "office": "https://www.uni-ulm.de/fileadmin/website_uni_ulm/iui.inst.050/vorlesungen/sose14/gdbs/GdBS-falk-SS14-1_Einfuehrung.pptx",
+      "pdf": "https://www.uni-ulm.de/fileadmin/website_uni_ulm/iui.inst.050/vorlesungen/sose14/gdbs/GdBS-falk-SS14-1_Einfuehrung.pdf",
+      "pages": null
+    },
+    {
+      "name": "ulm-07.pptx",
+      "catalog": "ulm",
+      "office": "https://www.uni-ulm.de/fileadmin/website_uni_ulm/iui.inst.050/vorlesungen/sose14/gdbs/GdBS-falk-SS14-2_Zahlendarstellung.pptx",
+      "pdf": "https://www.uni-ulm.de/fileadmin/website_uni_ulm/iui.inst.050/vorlesungen/sose14/gdbs/GdBS-falk-SS14-2_Zahlendarstellung.pdf",
+      "pages": null
+    },
+    {
+      "name": "ulm-09.pptx",
+      "catalog": "ulm",
+      "office": "https://www.uni-ulm.de/fileadmin/website_uni_ulm/iui.inst.050/vorlesungen/sose14/gdbs/GdBS-falk-SS14-3_Einfuehrung_OS.pptx",
+      "pdf": "https://www.uni-ulm.de/fileadmin/website_uni_ulm/iui.inst.050/vorlesungen/sose14/gdbs/GdBS-falk-SS14-3_Einfuehrung_OS.pdf",
+      "pages": null
+    },
+    {
+      "name": "ulm-11.pptx",
+      "catalog": "ulm",
+      "office": "https://www.uni-ulm.de/fileadmin/website_uni_ulm/iui.inst.050/vorlesungen/sose14/gdbs/GdBS-falk-SS14-4_Prozesse.pptx",
+      "pdf": "https://www.uni-ulm.de/fileadmin/website_uni_ulm/iui.inst.050/vorlesungen/sose14/gdbs/GdBS-falk-SS14-4_Prozesse.pdf",
+      "pages": null
+    },
+    {
+      "name": "ulm-13.pptx",
+      "catalog": "ulm",
+      "office": "https://www.uni-ulm.de/fileadmin/website_uni_ulm/iui.inst.050/vorlesungen/sose14/gdbs/GdBS-falk-SS14-5_Filesysteme.pptx",
+      "pdf": "https://www.uni-ulm.de/fileadmin/website_uni_ulm/iui.inst.050/vorlesungen/sose14/gdbs/GdBS-falk-SS14-5_Filesysteme.pdf",
+      "pages": null
+    },
+    {
+      "name": "ulm-15.pptx",
+      "catalog": "ulm",
+      "office": "https://www.uni-ulm.de/fileadmin/website_uni_ulm/iui.inst.050/vorlesungen/sose14/gdbs/GdBS-falk-SS14-6_Speicherverwaltung.pptx",
+      "pdf": "https://www.uni-ulm.de/fileadmin/website_uni_ulm/iui.inst.050/vorlesungen/sose14/gdbs/GdBS-falk-SS14-6_Speicherverwaltung.pdf",
+      "pages": null
+    },
+    {
+      "name": "udel106-02.docx",
+      "catalog": "udel106",
+      "office": "https://www.eecis.udel.edu/~yarringt/106/Spr20H/CISC106Lab1-S20.docx",
+      "pdf": "https://www.eecis.udel.edu/~yarringt/106/Spr20H/CISC106Lab1-S20.pdf",
+      "pages": null
+    },
+    {
+      "name": "udel106-04.docx",
+      "catalog": "udel106",
+      "office": "https://www.eecis.udel.edu/~yarringt/106/Spr20H/Lab2106H.docx",
+      "pdf": "https://www.eecis.udel.edu/~yarringt/106/Spr20H/Lab2106H.pdf",
+      "pages": null
+    },
+    {
+      "name": "udel106-06.docx",
+      "catalog": "udel106",
+      "office": "https://www.eecis.udel.edu/~yarringt/106/Spr20H/Lab3.docx",
+      "pdf": "https://www.eecis.udel.edu/~yarringt/106/Spr20H/Lab3.pdf",
+      "pages": null
+    },
+    {
+      "name": "ucb140-00.docx",
+      "catalog": "ucb140",
+      "office": "https://people.eecs.berkeley.edu/~pister/140sp17/hw/hw1.docx",
+      "pdf": "https://people.eecs.berkeley.edu/~pister/140sp17/hw/hw1.pdf",
+      "pages": null
+    },
+    {
+      "name": "ucb140-03.docx",
+      "catalog": "ucb140",
+      "office": "https://people.eecs.berkeley.edu/~pister/140sp17/hw/hw2.docx",
+      "pdf": "https://people.eecs.berkeley.edu/~pister/140sp17/hw/hw2.pdf",
+      "pages": null
+    },
+    {
+      "name": "ucb140-06.docx",
+      "catalog": "ucb140",
+      "office": "https://people.eecs.berkeley.edu/~pister/140sp17/hw/hw3.docx",
+      "pdf": "https://people.eecs.berkeley.edu/~pister/140sp17/hw/hw3.pdf",
+      "pages": null
+    },
+    {
+      "name": "ucb140-10.docx",
+      "catalog": "ucb140",
+      "office": "https://people.eecs.berkeley.edu/~pister/140sp17/hw/hw4.docx",
+      "pdf": "https://people.eecs.berkeley.edu/~pister/140sp17/hw/hw4.pdf",
+      "pages": null
+    },
+    {
+      "name": "ucb140-13.docx",
+      "catalog": "ucb140",
+      "office": "https://people.eecs.berkeley.edu/~pister/140sp17/hw/hw5.docx",
+      "pdf": "https://people.eecs.berkeley.edu/~pister/140sp17/hw/hw5.pdf",
+      "pages": null
+    },
+    {
+      "name": "ucb147-00.docx",
+      "catalog": "ucb147",
+      "office": "https://people.eecs.berkeley.edu/~pister/147fa21/Homework/hw1.docx",
+      "pdf": "https://people.eecs.berkeley.edu/~pister/147fa21/Homework/hw1.pdf",
+      "pages": null
+    },
+    {
+      "name": "ucb147-06.docx",
+      "catalog": "ucb147",
+      "office": "https://people.eecs.berkeley.edu/~pister/147fa21/Homework/hw2.docx",
+      "pdf": "https://people.eecs.berkeley.edu/~pister/147fa21/Homework/hw2.pdf",
+      "pages": null
+    },
+    {
+      "name": "ucb147-18.docx",
+      "catalog": "ucb147",
+      "office": "https://people.eecs.berkeley.edu/~pister/147fa21/Homework/hw4V2.docx",
+      "pdf": "https://people.eecs.berkeley.edu/~pister/147fa21/Homework/hw4V2.pdf",
+      "pages": null
+    },
+    {
+      "name": "ucb147-23.docx",
+      "catalog": "ucb147",
+      "office": "https://people.eecs.berkeley.edu/~pister/147fa21/Homework/hw5.docx",
+      "pdf": "https://people.eecs.berkeley.edu/~pister/147fa21/Homework/hw5.pdf",
+      "pages": null
+    },
+    {
+      "name": "ucb147-29.docx",
+      "catalog": "ucb147",
+      "office": "https://people.eecs.berkeley.edu/~pister/147fa21/Homework/hw6.docx",
+      "pdf": "https://people.eecs.berkeley.edu/~pister/147fa21/Homework/hw6.pdf",
+      "pages": null
+    },
+    {
+      "name": "caa-class-10.docx",
+      "catalog": "caa-class",
+      "office": "https://www.kportal.caa.go.jp/shohisha-ryoku/upload-assets/case01_worksheet.docx",
+      "pdf": "https://www.kportal.caa.go.jp/shohisha-ryoku/upload-assets/case01_worksheet.pdf",
+      "pages": null
+    },
+    {
+      "name": "caa-class-12.pptx",
+      "catalog": "caa-class",
+      "office": "https://www.kportal.caa.go.jp/shohisha-ryoku/upload-assets/case04_slides.pptx",
+      "pdf": "https://www.kportal.caa.go.jp/shohisha-ryoku/upload-assets/case04_slides.pdf",
+      "pages": null
+    },
+    {
+      "name": "caa-class-15.docx",
+      "catalog": "caa-class",
+      "office": "https://www.kportal.caa.go.jp/shohisha-ryoku/upload-assets/case04_worksheet.docx",
+      "pdf": "https://www.kportal.caa.go.jp/shohisha-ryoku/upload-assets/case04_worksheet.pdf",
+      "pages": null
+    },
+    {
+      "name": "caa-class-18.docx",
+      "catalog": "caa-class",
+      "office": "https://www.kportal.caa.go.jp/shohisha-ryoku/upload-assets/case02_worksheet.docx",
+      "pdf": "https://www.kportal.caa.go.jp/shohisha-ryoku/upload-assets/case02_worksheet.pdf",
+      "pages": null
+    },
+    {
+      "name": "caa-class-20.pptx",
+      "catalog": "caa-class",
+      "office": "https://www.kportal.caa.go.jp/shohisha-ryoku/upload-assets/case05_slides.pptx",
+      "pdf": "https://www.kportal.caa.go.jp/shohisha-ryoku/upload-assets/case05_slides.pdf",
+      "pages": null
+    },
+    {
+      "name": "caa-class-23.docx",
+      "catalog": "caa-class",
+      "office": "https://www.kportal.caa.go.jp/shohisha-ryoku/upload-assets/case05_worksheet.docx",
+      "pdf": "https://www.kportal.caa.go.jp/shohisha-ryoku/upload-assets/case05_worksheet.pdf",
+      "pages": null
+    },
+    {
+      "name": "caa-class-25.pptx",
+      "catalog": "caa-class",
+      "office": "https://www.kportal.caa.go.jp/shohisha-ryoku/upload-assets/case06_slides.pptx",
+      "pdf": "https://www.kportal.caa.go.jp/shohisha-ryoku/upload-assets/case06_slides.pdf",
+      "pages": null
+    },
+    {
+      "name": "caa-class-28.docx",
+      "catalog": "caa-class",
+      "office": "https://www.kportal.caa.go.jp/shohisha-ryoku/upload-assets/case06_worksheet.docx",
+      "pdf": "https://www.kportal.caa.go.jp/shohisha-ryoku/upload-assets/case06_worksheet.pdf",
+      "pages": null
+    },
+    {
+      "name": "caa-class-31.docx",
+      "catalog": "caa-class",
+      "office": "https://www.kportal.caa.go.jp/shohisha-ryoku/upload-assets/case03_worksheet.docx",
+      "pdf": "https://www.kportal.caa.go.jp/shohisha-ryoku/upload-assets/case03_worksheet.pdf",
+      "pages": null
+    },
+    {
+      "name": "caa-class-33.pptx",
+      "catalog": "caa-class",
+      "office": "https://www.kportal.caa.go.jp/shohisha-ryoku/upload-assets/case07_slides.pptx",
+      "pdf": "https://www.kportal.caa.go.jp/shohisha-ryoku/upload-assets/case07_slides.pdf",
+      "pages": null
+    },
+    {
+      "name": "caa-class-36.docx",
+      "catalog": "caa-class",
+      "office": "https://www.kportal.caa.go.jp/shohisha-ryoku/upload-assets/case07_worksheet.docx",
+      "pdf": "https://www.kportal.caa.go.jp/shohisha-ryoku/upload-assets/case07_worksheet.pdf",
+      "pages": null
+    },
+    {
+      "name": "caa-class-38.pptx",
+      "catalog": "caa-class",
+      "office": "https://www.kportal.caa.go.jp/shohisha-ryoku/upload-assets/consumertrouble_slides.pptx",
+      "pdf": "https://www.kportal.caa.go.jp/shohisha-ryoku/upload-assets/consumertrouble_slides.pdf",
+      "pages": null
+    },
+    {
+      "name": "caa-class-40.pptx",
+      "catalog": "caa-class",
+      "office": "https://www.kportal.caa.go.jp/shohisha-ryoku/upload-assets/selfcheck.pptx",
+      "pdf": "https://www.kportal.caa.go.jp/shohisha-ryoku/upload-assets/selfcheck.pdf",
+      "pages": null
+    },
+    {
+      "name": "caa-class-42.pptx",
+      "catalog": "caa-class",
+      "office": "https://www.kportal.caa.go.jp/shohisha-ryoku/upload-assets/case_slides.pptx",
+      "pdf": "https://www.kportal.caa.go.jp/shohisha-ryoku/upload-assets/case_slides.pdf",
+      "pages": null
+    },
+    {
+      "name": "mlit-upper-01.doc",
+      "catalog": "mlit-upper",
+      "office": "https://www.qsr.mlit.go.jp/sendai/program/fuse.doc",
+      "pdf": "https://www.qsr.mlit.go.jp/sendai/program/fuse.pdf",
+      "pages": null
+    },
+    {
+      "name": "mlit-upper-03.doc",
+      "catalog": "mlit-upper",
+      "office": "https://www.qsr.mlit.go.jp/sendai/program/kyo2.doc",
+      "pdf": "https://www.qsr.mlit.go.jp/sendai/program/kyo2.pdf",
+      "pages": null
+    },
+    {
+      "name": "mlit-upper-05.doc",
+      "catalog": "mlit-upper",
+      "office": "https://www.qsr.mlit.go.jp/sendai/program/jido2.doc",
+      "pdf": "https://www.qsr.mlit.go.jp/sendai/program/jido2.pdf",
+      "pages": null
+    },
+    {
+      "name": "nara-01.doc",
+      "catalog": "nara",
+      "office": "https://denki.nara-edu.ac.jp/~yabu/edu/graph/graph-common.doc",
+      "pdf": "https://denki.nara-edu.ac.jp/~yabu/edu/graph/graph-common.pdf",
+      "pages": null
+    },
+    {
+      "name": "nara-03.doc",
+      "catalog": "nara",
+      "office": "https://denki.nara-edu.ac.jp/~yabu/edu/graph/excel2007-graph.doc",
+      "pdf": "https://denki.nara-edu.ac.jp/~yabu/edu/graph/excel2007-graph.pdf",
+      "pages": null
+    },
+    {
+      "name": "serc-battery-00.doc",
+      "catalog": "serc-battery",
+      "office": "https://cdn.serc.carleton.edu/files/integrate/teaching_materials/mineral_resources/activities/homework_battery_activity.v5.doc",
+      "pdf": "https://cdn.serc.carleton.edu/files/integrate/teaching_materials/mineral_resources/activities/homework_unit_2_battery.v3.pdf",
+      "pages": null
+    },
+    {
+      "name": "serc-battery-02.doc",
+      "catalog": "serc-battery",
+      "office": "https://cdn.serc.carleton.edu/files/integrate/teaching_materials/mineral_resources/activities/student_handout_battery_activi.v9.doc",
+      "pdf": "https://cdn.serc.carleton.edu/files/integrate/teaching_materials/mineral_resources/activities/unit_2_battery_activity.v4.pdf",
+      "pages": null
+    },
+    {
+      "name": "serc-battery-05.doc",
+      "catalog": "serc-battery",
+      "office": "https://cdn.serc.carleton.edu/files/integrate/teaching_materials/mineral_resources/activities/student_self-assessment_unit_2.v3.doc",
+      "pdf": "https://cdn.serc.carleton.edu/files/integrate/teaching_materials/mineral_resources/activities/student_self_assessment_unit.v3.pdf",
+      "pages": null
+    },
+    {
+      "name": "serc-battery-07.doc",
+      "catalog": "serc-battery",
+      "office": "https://cdn.serc.carleton.edu/files/integrate/teaching_materials/mineral_resources/activities/answer_key_student_self-assess.v3.doc",
+      "pdf": "https://cdn.serc.carleton.edu/files/integrate/teaching_materials/mineral_resources/activities/answers_student_self_assessmen.v3.pdf",
+      "pages": null
+    },
+    {
+      "name": "serc-geology-02.doc",
+      "catalog": "serc-geology",
+      "office": "https://cdn.serc.carleton.edu/files/integrate/teaching_materials/mineral_resources/igneous_glossary-_word_version.v2.doc",
+      "pdf": "https://cdn.serc.carleton.edu/files/integrate/teaching_materials/mineral_resources/activities/igneous_rock_glossary.v3.pdf",
+      "pages": null
+    },
+    {
+      "name": "serc-geology-04.docx",
+      "catalog": "serc-geology",
+      "office": "https://cdn.serc.carleton.edu/files/integrate/teaching_materials/mineral_resources/yellowstone_student_reading_wo.v4.docx",
+      "pdf": "https://cdn.serc.carleton.edu/files/integrate/teaching_materials/mineral_resources/activities/background_reading_-igneous_me.v7.pdf",
+      "pages": null
+    },
+    {
+      "name": "serc-geology-06.doc",
+      "catalog": "serc-geology",
+      "office": "https://cdn.serc.carleton.edu/files/integrate/teaching_materials/mineral_resources/activities/student_activity_metallic_ore.v14.doc",
+      "pdf": "https://cdn.serc.carleton.edu/files/integrate/teaching_materials/mineral_resources/activities/student_activity_igneous_proce.v10.pdf",
+      "pages": null
+    },
+    {
+      "name": "serc-salt-00.docx",
+      "catalog": "serc-salt",
+      "office": "https://cdn.serc.carleton.edu/files/integrate/teaching_materials/mineral_resources/student_handout_mining_salt.v4.docx",
+      "pdf": "https://cdn.serc.carleton.edu/files/integrate/teaching_materials/mineral_resources/student_handout_mining_salt.v4.pdf",
+      "pages": null
+    },
+    {
+      "name": "uto-eco-01.doc",
+      "catalog": "uto-eco",
+      "office": "https://www.economics.utoronto.ca/munro5/IntroductionEcoHistory.doc",
+      "pdf": "https://www.economics.utoronto.ca/munro5/IntroductionEcoHistory.pdf",
+      "pages": null
+    },
+    {
+      "name": "uto-eco-09.doc",
+      "catalog": "uto-eco",
+      "office": "https://www.economics.utoronto.ca/munro5/301bib.doc",
+      "pdf": "https://www.economics.utoronto.ca/munro5/301bib.pdf",
+      "pages": null
+    },
+    {
+      "name": "uto-eco-13.doc",
+      "catalog": "uto-eco",
+      "office": "https://www.economics.utoronto.ca/munro5/301read13F.doc",
+      "pdf": "https://www.economics.utoronto.ca/munro5/301read13F.pdf",
+      "pages": null
+    },
+    {
+      "name": "uto-eco-16.doc",
+      "catalog": "uto-eco",
+      "office": "https://www.economics.utoronto.ca/munro5/301read14W.doc",
+      "pdf": "https://www.economics.utoronto.ca/munro5/301read14W.pdf",
+      "pages": null
+    },
+    {
+      "name": "uto-medieval-02.ppt",
+      "catalog": "uto-medieval",
+      "office": "https://www.economics.utoronto.ca/munro5/L02MedievalPopulationA.ppt",
+      "pdf": "https://www.economics.utoronto.ca/munro5/L02MedievalPopulationA.pdf",
+      "pages": null
+    },
+    {
+      "name": "uto-medieval-04.ppt",
+      "catalog": "uto-medieval",
+      "office": "https://www.economics.utoronto.ca/munro5/L02MedievalPopulationB.ppt",
+      "pdf": "https://www.economics.utoronto.ca/munro5/L02MedievalPopulationB.pdf",
+      "pages": null
+    },
+    {
+      "name": "uto-medieval-06.ppt",
+      "catalog": "uto-medieval",
+      "office": "https://www.economics.utoronto.ca/munro5/L02MedievalPopulationC.ppt",
+      "pdf": "https://www.economics.utoronto.ca/munro5/L02MedievalPopulationC.pdf",
+      "pages": null
+    },
+    {
+      "name": "uto-medieval-08.ppt",
+      "catalog": "uto-medieval",
+      "office": "https://www.economics.utoronto.ca/munro5/L03AMedievalMoney.ppt",
+      "pdf": "https://www.economics.utoronto.ca/munro5/L03AMedievalMoney.pdf",
+      "pages": null
+    },
+    {
+      "name": "uto-medieval-10.ppt",
+      "catalog": "uto-medieval",
+      "office": "https://www.economics.utoronto.ca/munro5/L03BMedievalMoney.ppt",
+      "pdf": "https://www.economics.utoronto.ca/munro5/L03BMedievalMoney.pdf",
+      "pages": null
+    },
+    {
+      "name": "uto-medieval-12.ppt",
+      "catalog": "uto-medieval",
+      "office": "https://www.economics.utoronto.ca/munro5/L04AMedPricesPopulationMoney.ppt",
+      "pdf": "https://www.economics.utoronto.ca/munro5/L04AMedPricesPopulationMoney.pdf",
+      "pages": null
+    },
+    {
+      "name": "ubc-earth-02.ppt",
+      "catalog": "ubc-earth",
+      "office": "https://www.eoas.ubc.ca/courses/eosc112/S07/Lec/Intro2.ppt",
+      "pdf": "https://www.eoas.ubc.ca/courses/eosc112/S07/Lec/Intro2.pdf",
+      "pages": null
+    },
+    {
+      "name": "ubc-earth-04.ppt",
+      "catalog": "ubc-earth",
+      "office": "https://www.eoas.ubc.ca/courses/eosc112/S07/Lec/Sys12.ppt",
+      "pdf": "https://www.eoas.ubc.ca/courses/eosc112/S07/Lec/Sys12.pdf",
+      "pages": null
+    },
+    {
+      "name": "ubc-earth-06.ppt",
+      "catalog": "ubc-earth",
+      "office": "https://www.eoas.ubc.ca/courses/eosc112/S07/Lec/E12.ppt",
+      "pdf": "https://www.eoas.ubc.ca/courses/eosc112/S07/Lec/E12.pdf",
+      "pages": null
+    },
+    {
+      "name": "ubc-earth-08.ppt",
+      "catalog": "ubc-earth",
+      "office": "https://www.eoas.ubc.ca/courses/eosc112/S07/Lec/E3.ppt",
+      "pdf": "https://www.eoas.ubc.ca/courses/eosc112/S07/Lec/E3.pdf",
+      "pages": null
+    },
+    {
+      "name": "ubc-earth-10.ppt",
+      "catalog": "ubc-earth",
+      "office": "https://www.eoas.ubc.ca/courses/eosc112/S07/Lec/Atm12.ppt",
+      "pdf": "https://www.eoas.ubc.ca/courses/eosc112/S07/Lec/Atm12.pdf",
+      "pages": null
+    },
+    {
+      "name": "ubc-earth-15.ppt",
+      "catalog": "ubc-earth",
+      "office": "https://www.eoas.ubc.ca/courses/eosc112/S07/Lec/Atm3.ppt",
+      "pdf": "https://www.eoas.ubc.ca/courses/eosc112/S07/Lec/Atm3.pdf",
+      "pages": null
+    },
+    {
+      "name": "sfu165-00.ppt",
+      "catalog": "sfu165",
+      "office": "https://www2.cs.sfu.ca/CourseCentral/165/sbrown1/lectures/intro.ppt",
+      "pdf": "https://www2.cs.sfu.ca/CourseCentral/165/sbrown1/lectures/intro.pdf",
+      "pages": null
+    },
+    {
+      "name": "sfu165-02.ppt",
+      "catalog": "sfu165",
+      "office": "https://www2.cs.sfu.ca/CourseCentral/165/sbrown1/lectures/sept7.ppt",
+      "pdf": "https://www2.cs.sfu.ca/CourseCentral/165/sbrown1/lectures/sept7.pdf",
+      "pages": null
+    },
+    {
+      "name": "uto-learning-00.ppt",
+      "catalog": "uto-learning",
+      "office": "https://www.cs.utoronto.ca/~hinton/csc2535/notes/lec1new.ppt",
+      "pdf": "https://www.cs.utoronto.ca/~hinton/csc2535/notes/lec1new.pdf",
+      "pages": null
+    },
+    {
+      "name": "uto-learning-02.ppt",
+      "catalog": "uto-learning",
+      "office": "https://www.cs.utoronto.ca/~hinton/csc2535/notes/lec2a.ppt",
+      "pdf": "https://www.cs.utoronto.ca/~hinton/csc2535/notes/lec2a.pdf",
+      "pages": null
+    },
+    {
+      "name": "uto-learning-04.ppt",
+      "catalog": "uto-learning",
+      "office": "https://www.cs.utoronto.ca/~hinton/csc2535/notes/lec2b.ppt",
+      "pdf": "https://www.cs.utoronto.ca/~hinton/csc2535/notes/lec2b.pdf",
+      "pages": null
+    },
+    {
+      "name": "uto-learning-08.ppt",
+      "catalog": "uto-learning",
+      "office": "https://www.cs.utoronto.ca/~hinton/csc2535/notes/lec3a.ppt",
+      "pdf": "https://www.cs.utoronto.ca/~hinton/csc2535/notes/lec3a.pdf",
+      "pages": null
+    },
+    {
+      "name": "uto-learning-10.ppt",
+      "catalog": "uto-learning",
+      "office": "https://www.cs.utoronto.ca/~hinton/csc2535/notes/lec3bnew.ppt",
+      "pdf": "https://www.cs.utoronto.ca/~hinton/csc2535/notes/lec3bnew.pdf",
+      "pages": null
+    },
+    {
+      "name": "uto-learning-14.ppt",
+      "catalog": "uto-learning",
+      "office": "https://www.cs.utoronto.ca/~hinton/csc2535/notes/lec4new.ppt",
+      "pdf": "https://www.cs.utoronto.ca/~hinton/csc2535/notes/lec4new.pdf",
+      "pages": null
+    },
+    {
+      "name": "unice-00.ppt",
+      "catalog": "unice",
+      "office": "https://users.polytech.unice.fr/~blay/ENSEIGNEMENT/AppRep/IntroAppliReparties.ppt",
+      "pdf": "https://users.polytech.unice.fr/~blay/ENSEIGNEMENT/AppRep/IntroAppliReparties.pdf",
+      "pages": null
+    },
+    {
+      "name": "unice-05.ppt",
+      "catalog": "unice",
+      "office": "https://users.polytech.unice.fr/~blay/ENSEIGNEMENT/AppRep/Corba.ppt",
+      "pdf": "https://users.polytech.unice.fr/~blay/ENSEIGNEMENT/AppRep/Corba.pdf",
+      "pages": null
+    },
+    {
+      "name": "unimi-02.ppt",
+      "catalog": "unimi",
+      "office": "https://homes.di.unimi.it/~alberti/Prog05/Lucidi/00_corso.ppt",
+      "pdf": "https://homes.di.unimi.it/~alberti/Prog05/Lucidi/00_corso.pdf",
+      "pages": null
+    },
+    {
+      "name": "unimi-04.ppt",
+      "catalog": "unimi",
+      "office": "https://homes.di.unimi.it/~alberti/Prog05/Lucidi/01_evoluzione.ppt",
+      "pdf": "https://homes.di.unimi.it/~alberti/Prog05/Lucidi/01_evoluzione.pdf",
+      "pages": null
+    },
+    {
+      "name": "unimi-06.ppt",
+      "catalog": "unimi",
+      "office": "https://homes.di.unimi.it/~alberti/Prog05/Lucidi/02_algoritmi.ppt",
+      "pdf": "https://homes.di.unimi.it/~alberti/Prog05/Lucidi/02_algoritmi.pdf",
+      "pages": null
+    },
+    {
+      "name": "rhul-00.ppt",
+      "catalog": "rhul",
+      "office": "https://www.pp.rhul.ac.uk/~cowan/stat/yeti/yeti_stat_1.ppt",
+      "pdf": "https://www.pp.rhul.ac.uk/~cowan/stat/yeti/yeti_stat_1.pdf",
+      "pages": null
+    },
+    {
+      "name": "rhul-02.ppt",
+      "catalog": "rhul",
+      "office": "https://www.pp.rhul.ac.uk/~cowan/stat/yeti/yeti_stat_2.ppt",
+      "pdf": "https://www.pp.rhul.ac.uk/~cowan/stat/yeti/yeti_stat_2.pdf",
+      "pages": null
+    },
+    {
+      "name": "rhul-04.ppt",
+      "catalog": "rhul",
+      "office": "https://www.pp.rhul.ac.uk/~cowan/stat/yeti/yeti_stat_3.ppt",
+      "pdf": "https://www.pp.rhul.ac.uk/~cowan/stat/yeti/yeti_stat_3.pdf",
+      "pages": null
+    },
+    {
+      "name": "rhul-06.ppt",
+      "catalog": "rhul",
+      "office": "https://www.pp.rhul.ac.uk/~cowan/stat/yeti/yeti_stat_4.ppt",
+      "pdf": "https://www.pp.rhul.ac.uk/~cowan/stat/yeti/yeti_stat_4.pdf",
+      "pages": null
+    },
+    {
+      "name": "rhul-08.ppt",
+      "catalog": "rhul",
+      "office": "https://www.pp.rhul.ac.uk/~cowan/stat/yeti/yeti_stat_5.ppt",
+      "pdf": "https://www.pp.rhul.ac.uk/~cowan/stat/yeti/yeti_stat_5.pdf",
+      "pages": null
+    },
+    {
+      "name": "utah1030-04.docx",
+      "catalog": "utah1030",
+      "office": "https://www.math.utah.edu/lectures/math1030/REV_Pwer10PreNotesV2.docx",
+      "pdf": "https://www.math.utah.edu/lectures/math1030/REV_Pwer10PreNotesV2.pdf",
+      "pages": null
+    },
+    {
+      "name": "utah1030-08.docx",
+      "catalog": "utah1030",
+      "office": "https://www.math.utah.edu/lectures/math1030/REV_DecFracPreNotesV2.docx",
+      "pdf": "https://www.math.utah.edu/lectures/math1030/REV_DecFracPreNotesV2.pdf",
+      "pages": null
+    },
+    {
+      "name": "utah1030-12.docx",
+      "catalog": "utah1030",
+      "office": "https://www.math.utah.edu/lectures/math1030/REV_FractionsPreNotesV2.docx",
+      "pdf": "https://www.math.utah.edu/lectures/math1030/REV_FractionsPreNotesV2.pdf",
+      "pages": null
+    },
+    {
+      "name": "utah1030-16.docx",
+      "catalog": "utah1030",
+      "office": "https://www.math.utah.edu/lectures/math1030/REV_SciNotPreNotesV2.docx",
+      "pdf": "https://www.math.utah.edu/lectures/math1030/REV_SciNotPreNotesV2.pdf",
+      "pages": null
+    },
+    {
+      "name": "utah1030-20.docx",
+      "catalog": "utah1030",
+      "office": "https://www.math.utah.edu/lectures/math1030/REV_MetricPreNotesV2.docx",
+      "pdf": "https://www.math.utah.edu/lectures/math1030/REV_MetricPreNotesV2.pdf",
+      "pages": null
+    },
+    {
+      "name": "utah1030-24.docx",
+      "catalog": "utah1030",
+      "office": "https://www.math.utah.edu/lectures/math1030/REV_ExponentsPreNotesV2.docx",
+      "pdf": "https://www.math.utah.edu/lectures/math1030/REV_ExponentsPreNotesV2.pdf",
+      "pages": null
+    },
+    {
+      "name": "utah1050-02.docx",
+      "catalog": "utah1050",
+      "office": "https://www.math.utah.edu/lectures/math1050New/1PreNotesV2.docx",
+      "pdf": "https://www.math.utah.edu/lectures/math1050New/1PreNotesV2.pdf",
+      "pages": null
+    },
+    {
+      "name": "utah1050-06.docx",
+      "catalog": "utah1050",
+      "office": "https://www.math.utah.edu/lectures/math1050New/2PreNotesV2.docx",
+      "pdf": "https://www.math.utah.edu/lectures/math1050New/2PreNotesV2.pdf",
+      "pages": null
+    },
+    {
+      "name": "utah1050-10.docx",
+      "catalog": "utah1050",
+      "office": "https://www.math.utah.edu/lectures/math1050New/3PreNotesV2.docx",
+      "pdf": "https://www.math.utah.edu/lectures/math1050New/3PreNotesV2.pdf",
+      "pages": null
+    },
+    {
+      "name": "utah1050-14.docx",
+      "catalog": "utah1050",
+      "office": "https://www.math.utah.edu/lectures/math1050New/4PreNotesV2.docx",
+      "pdf": "https://www.math.utah.edu/lectures/math1050New/4PreNotesV2.pdf",
+      "pages": null
+    },
+    {
+      "name": "cuny-05.docx",
+      "catalog": "cuny",
+      "office": "https://fsw01.bcc.cuny.edu/mathdepartment/Courses/Math/MTH01/math01syllabus_spring2019.docx",
+      "pdf": "https://fsw01.bcc.cuny.edu/mathdepartment/Courses/Math/MTH01/math01syllabus_spring2019.pdf",
+      "pages": null
+    },
+    {
+      "name": "cuny-08.docx",
+      "catalog": "cuny",
+      "office": "https://fsw01.bcc.cuny.edu/mathdepartment/Courses/Math/MTH01/01reviewsheetOct2014.docx",
+      "pdf": "https://fsw01.bcc.cuny.edu/mathdepartment/Courses/Math/MTH01/01reviewsheetOct2014.pdf",
+      "pages": null
+    },
+    {
+      "name": "cuny-14.doc",
+      "catalog": "cuny",
+      "office": "https://fsw01.bcc.cuny.edu/mathdepartment/Courses/Math/MTH01/math01syllabusSp11.doc",
+      "pdf": "https://fsw01.bcc.cuny.edu/mathdepartment/Courses/Math/MTH01/math01syllabusSp11.pdf",
+      "pages": null
+    },
+    {
+      "name": "nitech-os-12.pptx",
+      "catalog": "nitech-os",
+      "office": "https://www.matlab.nitech.ac.jp/~matsuo/OS/OS07.pptx",
+      "pdf": "https://www.matlab.nitech.ac.jp/~matsuo/OS/OS07.pdf",
+      "pages": null
+    },
+    {
+      "name": "nitech-os-14.pptx",
+      "catalog": "nitech-os",
+      "office": "https://www.matlab.nitech.ac.jp/~matsuo/OS/OS08.pptx",
+      "pdf": "https://www.matlab.nitech.ac.jp/~matsuo/OS/OS08.pdf",
+      "pages": null
+    },
+    {
+      "name": "nitech-os-16.pptx",
+      "catalog": "nitech-os",
+      "office": "https://www.matlab.nitech.ac.jp/~matsuo/OS/OS09.pptx",
+      "pdf": "https://www.matlab.nitech.ac.jp/~matsuo/OS/OS09.pdf",
+      "pages": null
+    },
+    {
+      "name": "nitech-os-18.pptx",
+      "catalog": "nitech-os",
+      "office": "https://www.matlab.nitech.ac.jp/~matsuo/OS/OS10.pptx",
+      "pdf": "https://www.matlab.nitech.ac.jp/~matsuo/OS/OS10.pdf",
+      "pages": null
+    },
+    {
+      "name": "nitech-os-20.pptx",
+      "catalog": "nitech-os",
+      "office": "https://www.matlab.nitech.ac.jp/~matsuo/OS/OS11.pptx",
+      "pdf": "https://www.matlab.nitech.ac.jp/~matsuo/OS/OS11.pdf",
+      "pages": null
+    },
+    {
+      "name": "nitech-os-22.pptx",
+      "catalog": "nitech-os",
+      "office": "https://www.matlab.nitech.ac.jp/~matsuo/OS/OS12.pptx",
+      "pdf": "https://www.matlab.nitech.ac.jp/~matsuo/OS/OS12.pdf",
+      "pages": null
+    },
+    {
+      "name": "nitech-os-24.pptx",
+      "catalog": "nitech-os",
+      "office": "https://www.matlab.nitech.ac.jp/~matsuo/OS/OS13.pptx",
+      "pdf": "https://www.matlab.nitech.ac.jp/~matsuo/OS/OS13.pdf",
+      "pages": null
+    },
+    {
+      "name": "nitech-os-26.pptx",
+      "catalog": "nitech-os",
+      "office": "https://www.matlab.nitech.ac.jp/~matsuo/OS/OS14.pptx",
+      "pdf": "https://www.matlab.nitech.ac.jp/~matsuo/OS/OS14.pdf",
+      "pages": null
+    },
+    {
+      "name": "nao-jvo-00.pptx",
+      "catalog": "nao-jvo",
+      "office": "https://jvo.nao.ac.jp/vos2015a/VO/VO-Lecture-2015a.pptx",
+      "pdf": "https://jvo.nao.ac.jp/vos2015a/VO/VO-Lecture-2015a.pdf",
+      "pages": null
+    },
+    {
+      "name": "nao-jvo-02.pptx",
+      "catalog": "nao-jvo",
+      "office": "https://jvo.nao.ac.jp/vos2015a/portal/LectureJVOPortal-2015a.pptx",
+      "pdf": "https://jvo.nao.ac.jp/vos2015a/portal/LectureJVOPortal-2015a.pdf",
+      "pages": null
+    },
+    {
+      "name": "nao-jvo-04.ppt",
+      "catalog": "nao-jvo",
+      "office": "https://jvo.nao.ac.jp/vos2015a/vissage/Vissage-2015a.ppt",
+      "pdf": "https://jvo.nao.ac.jp/vos2015a/vissage/Vissage-2015a.pdf",
+      "pages": null
+    },
+    {
+      "name": "nao-jvo-06.pptx",
+      "catalog": "nao-jvo",
+      "office": "https://jvo.nao.ac.jp/vos2015a/topcat/topcat-Lecture-2015a.pptx",
+      "pdf": "https://jvo.nao.ac.jp/vos2015a/topcat/topcat-Lecture-2015a.pdf",
+      "pages": null
+    },
+    {
+      "name": "nao-jvo-08.pptx",
+      "catalog": "nao-jvo",
+      "office": "https://jvo.nao.ac.jp/vos2015a/specview/specview-Lecture-2015a.pptx",
+      "pdf": "https://jvo.nao.ac.jp/vos2015a/specview/specview-Lecture-2015a.pdf",
+      "pages": null
+    },
+    {
+      "name": "nao-jvo-10.pptx",
+      "catalog": "nao-jvo",
+      "office": "https://jvo.nao.ac.jp/vos2015a/A/A.pptx",
+      "pdf": "https://jvo.nao.ac.jp/vos2015a/A/A.pdf",
+      "pages": null
+    },
+    {
+      "name": "nao-jvo-12.pptx",
+      "catalog": "nao-jvo",
+      "office": "https://jvo.nao.ac.jp/vos2015a/B/B.pptx",
+      "pdf": "https://jvo.nao.ac.jp/vos2015a/B/B.pdf",
+      "pages": null
+    },
+    {
+      "name": "akita09-00.pptx",
+      "catalog": "akita09",
+      "office": "https://www.akita-pu.ac.jp/system/elect/ins/kusakari/japanese/teaching/InfoTheo/2009/note/1.pptx",
+      "pdf": "https://www.akita-pu.ac.jp/system/elect/ins/kusakari/japanese/teaching/InfoTheo/2009/note/1.pdf",
+      "pages": null
+    },
+    {
+      "name": "akita09-03.pptx",
+      "catalog": "akita09",
+      "office": "https://www.akita-pu.ac.jp/system/elect/ins/kusakari/japanese/teaching/InfoTheo/2009/note/2.pptx",
+      "pdf": "https://www.akita-pu.ac.jp/system/elect/ins/kusakari/japanese/teaching/InfoTheo/2009/note/2.pdf",
+      "pages": null
+    },
+    {
+      "name": "akita09-06.pptx",
+      "catalog": "akita09",
+      "office": "https://www.akita-pu.ac.jp/system/elect/ins/kusakari/japanese/teaching/InfoTheo/2009/note/3.pptx",
+      "pdf": "https://www.akita-pu.ac.jp/system/elect/ins/kusakari/japanese/teaching/InfoTheo/2009/note/3.pdf",
+      "pages": null
+    },
+    {
+      "name": "akita09-09.pptx",
+      "catalog": "akita09",
+      "office": "https://www.akita-pu.ac.jp/system/elect/ins/kusakari/japanese/teaching/InfoTheo/2009/note/4.pptx",
+      "pdf": "https://www.akita-pu.ac.jp/system/elect/ins/kusakari/japanese/teaching/InfoTheo/2009/note/4.pdf",
+      "pages": null
+    },
+    {
+      "name": "akita09-12.pptx",
+      "catalog": "akita09",
+      "office": "https://www.akita-pu.ac.jp/system/elect/ins/kusakari/japanese/teaching/InfoTheo/2009/note/5.pptx",
+      "pdf": "https://www.akita-pu.ac.jp/system/elect/ins/kusakari/japanese/teaching/InfoTheo/2009/note/5.pdf",
+      "pages": null
+    },
+    {
+      "name": "akita09-15.pptx",
+      "catalog": "akita09",
+      "office": "https://www.akita-pu.ac.jp/system/elect/ins/kusakari/japanese/teaching/InfoTheo/2009/note/6.pptx",
+      "pdf": "https://www.akita-pu.ac.jp/system/elect/ins/kusakari/japanese/teaching/InfoTheo/2009/note/6.pdf",
+      "pages": null
+    },
+    {
+      "name": "akita09-18.pptx",
+      "catalog": "akita09",
+      "office": "https://www.akita-pu.ac.jp/system/elect/ins/kusakari/japanese/teaching/InfoTheo/2009/note/7.pptx",
+      "pdf": "https://www.akita-pu.ac.jp/system/elect/ins/kusakari/japanese/teaching/InfoTheo/2009/note/7.pdf",
+      "pages": null
+    },
+    {
+      "name": "akita09-21.pptx",
+      "catalog": "akita09",
+      "office": "https://www.akita-pu.ac.jp/system/elect/ins/kusakari/japanese/teaching/InfoTheo/2009/note/8.pptx",
+      "pdf": "https://www.akita-pu.ac.jp/system/elect/ins/kusakari/japanese/teaching/InfoTheo/2009/note/8.pdf",
+      "pages": null
+    },
+    {
+      "name": "akita09-24.pptx",
+      "catalog": "akita09",
+      "office": "https://www.akita-pu.ac.jp/system/elect/ins/kusakari/japanese/teaching/InfoTheo/2009/note/9.pptx",
+      "pdf": "https://www.akita-pu.ac.jp/system/elect/ins/kusakari/japanese/teaching/InfoTheo/2009/note/9.pdf",
+      "pages": null
+    },
+    {
+      "name": "akita09-27.pptx",
+      "catalog": "akita09",
+      "office": "https://www.akita-pu.ac.jp/system/elect/ins/kusakari/japanese/teaching/InfoTheo/2009/note/10.pptx",
+      "pdf": "https://www.akita-pu.ac.jp/system/elect/ins/kusakari/japanese/teaching/InfoTheo/2009/note/10.pdf",
+      "pages": null
+    },
+    {
+      "name": "akita09-30.pptx",
+      "catalog": "akita09",
+      "office": "https://www.akita-pu.ac.jp/system/elect/ins/kusakari/japanese/teaching/InfoTheo/2009/note/11.pptx",
+      "pdf": "https://www.akita-pu.ac.jp/system/elect/ins/kusakari/japanese/teaching/InfoTheo/2009/note/11.pdf",
+      "pages": null
+    },
+    {
+      "name": "issp-cms-00.pptx",
+      "catalog": "issp-cms",
+      "office": "https://okazaki.issp.u-tokyo.ac.jp/lecture/CMS2019/CMS2019_1.pptx",
+      "pdf": "https://okazaki.issp.u-tokyo.ac.jp/lecture/CMS2019/CMS2019_1.pdf",
+      "pages": null
+    },
+    {
+      "name": "ntu-dsp-00.pptx",
+      "catalog": "ntu-dsp",
+      "office": "https://speech.ee.ntu.edu.tw/DSP2021Autumn/Slides/1.0.pptx",
+      "pdf": "https://speech.ee.ntu.edu.tw/DSP2021Autumn/Pdfs/1.0.pdf",
+      "pages": null
+    },
+    {
+      "name": "ntu-dsp-02.pptx",
+      "catalog": "ntu-dsp",
+      "office": "https://speech.ee.ntu.edu.tw/DSP2021Autumn/Slides/2.0.pptx",
+      "pdf": "https://speech.ee.ntu.edu.tw/DSP2021Autumn/Pdfs/2.0.pdf",
+      "pages": null
+    },
+    {
+      "name": "ntu-dsp-04.ppt",
+      "catalog": "ntu-dsp",
+      "office": "https://speech.ee.ntu.edu.tw/DSP2021Autumn/Slides/3.0.ppt",
+      "pdf": "https://speech.ee.ntu.edu.tw/DSP2021Autumn/Pdfs/3.0.pdf",
+      "pages": null,
+      "lang": "en"
+    },
+    {
+      "name": "ntu-dsp-06.pptx",
+      "catalog": "ntu-dsp",
+      "office": "https://speech.ee.ntu.edu.tw/DSP2021Autumn/Slides/4.0.pptx",
+      "pdf": "https://speech.ee.ntu.edu.tw/DSP2021Autumn/Pdfs/4.0.pdf",
+      "pages": null
+    },
+    {
+      "name": "ntu-dsp-08.pptx",
+      "catalog": "ntu-dsp",
+      "office": "https://speech.ee.ntu.edu.tw/DSP2021Autumn/Slides/5.0.pptx",
+      "pdf": "https://speech.ee.ntu.edu.tw/DSP2021Autumn/Pdfs/5.0.pdf",
+      "pages": null
+    },
+    {
+      "name": "ntu-dsp-10.pptx",
+      "catalog": "ntu-dsp",
+      "office": "https://speech.ee.ntu.edu.tw/DSP2021Autumn/Slides/6.0.pptx",
+      "pdf": "https://speech.ee.ntu.edu.tw/DSP2021Autumn/Pdfs/6.0.pdf",
+      "pages": null
+    },
+    {
+      "name": "uw466-02.pptx",
+      "catalog": "uw466",
+      "office": "https://cs.uwaterloo.ca/~lapchi/cs466-2020/notes/L01.pptx",
+      "pdf": "https://cs.uwaterloo.ca/~lapchi/cs466-2020/notes/L01.pdf",
+      "pages": null
+    },
+    {
+      "name": "uw466-04.pptx",
+      "catalog": "uw466",
+      "office": "https://cs.uwaterloo.ca/~lapchi/cs466-2020/notes/L02.pptx",
+      "pdf": "https://cs.uwaterloo.ca/~lapchi/cs466-2020/notes/L02.pdf",
+      "pages": null
+    },
+    {
+      "name": "uw466-06.pptx",
+      "catalog": "uw466",
+      "office": "https://cs.uwaterloo.ca/~lapchi/cs466-2020/notes/L03.pptx",
+      "pdf": "https://cs.uwaterloo.ca/~lapchi/cs466-2020/notes/L03.pdf",
+      "pages": null
+    },
+    {
+      "name": "uw466-08.pptx",
+      "catalog": "uw466",
+      "office": "https://cs.uwaterloo.ca/~lapchi/cs466-2020/notes/L04.pptx",
+      "pdf": "https://cs.uwaterloo.ca/~lapchi/cs466-2020/notes/L04.pdf",
+      "pages": null
+    },
+    {
+      "name": "uw466-10.pptx",
+      "catalog": "uw466",
+      "office": "https://cs.uwaterloo.ca/~lapchi/cs466-2020/notes/L05.pptx",
+      "pdf": "https://cs.uwaterloo.ca/~lapchi/cs466-2020/notes/L05.pdf",
+      "pages": null
+    },
+    {
+      "name": "uw466-12.pptx",
+      "catalog": "uw466",
+      "office": "https://cs.uwaterloo.ca/~lapchi/cs466-2020/notes/L06.pptx",
+      "pdf": "https://cs.uwaterloo.ca/~lapchi/cs466-2020/notes/L06.pdf",
+      "pages": null
+    },
+    {
+      "name": "uto454-03.pptx",
+      "catalog": "uto454",
+      "office": "https://www.eecg.utoronto.ca/~steffan/teaching/ece454/02_cpu_architecture.pptx",
+      "pdf": "https://www.eecg.utoronto.ca/~steffan/teaching/ece454/02_cpu_architecture.pdf",
+      "pages": null
+    },
+    {
+      "name": "uto454-06.pptx",
+      "catalog": "uto454",
+      "office": "https://www.eecg.utoronto.ca/~steffan/teaching/ece454/03_profiling.pptx",
+      "pdf": "https://www.eecg.utoronto.ca/~steffan/teaching/ece454/03_profiling.pdf",
+      "pages": null
+    },
+    {
+      "name": "uto454-09.pptx",
+      "catalog": "uto454",
+      "office": "https://www.eecg.utoronto.ca/~steffan/teaching/ece454/04_compilers_and_optimization.pptx",
+      "pdf": "https://www.eecg.utoronto.ca/~steffan/teaching/ece454/04_compilers_and_optimization.pdf",
+      "pages": null
+    },
+    {
+      "name": "uto454-12.pptx",
+      "catalog": "uto454",
+      "office": "https://www.eecg.utoronto.ca/~steffan/teaching/ece454/05_static_memory.pptx",
+      "pdf": "https://www.eecg.utoronto.ca/~steffan/teaching/ece454/05_static_memory.pdf",
+      "pages": null
+    },
+    {
+      "name": "uto454-15.pptx",
+      "catalog": "uto454",
+      "office": "https://www.eecg.utoronto.ca/~steffan/teaching/ece454/06_memory_performance.pptx",
+      "pdf": "https://www.eecg.utoronto.ca/~steffan/teaching/ece454/06_memory_performance.pdf",
+      "pages": null
+    },
+    {
+      "name": "uto454-18.pptx",
+      "catalog": "uto454",
+      "office": "https://www.eecg.utoronto.ca/~steffan/teaching/ece454/07_dynamic_memory.pptx",
+      "pdf": "https://www.eecg.utoronto.ca/~steffan/teaching/ece454/07_dynamic_memory.pdf",
+      "pages": null
+    },
+    {
+      "name": "uto263-01.pptx",
+      "catalog": "uto263",
+      "office": "https://www.cs.utoronto.ca/~tabrown/csc263/2014W/week1.pptx",
+      "pdf": "https://www.cs.utoronto.ca/~tabrown/csc263/2014W/week1.pdf",
+      "pages": null
+    },
+    {
+      "name": "uto263-07.pptx",
+      "catalog": "uto263",
+      "office": "https://www.cs.utoronto.ca/~tabrown/csc263/2014W/week3.pptx",
+      "pdf": "https://www.cs.utoronto.ca/~tabrown/csc263/2014W/week3.pdf",
+      "pages": null
+    },
+    {
+      "name": "uto263-10.pptx",
+      "catalog": "uto263",
+      "office": "https://www.cs.utoronto.ca/~tabrown/csc263/2014W/week4.interval.pptx",
+      "pdf": "https://www.cs.utoronto.ca/~tabrown/csc263/2014W/week4.interval.pdf",
+      "pages": null
+    },
+    {
+      "name": "uto263-13.pptx",
+      "catalog": "uto263",
+      "office": "https://www.cs.utoronto.ca/~tabrown/csc263/2014W/week5.pptx",
+      "pdf": "https://www.cs.utoronto.ca/~tabrown/csc263/2014W/week5.pdf",
+      "pages": null
+    },
+    {
+      "name": "uto263-16.pptx",
+      "catalog": "uto263",
+      "office": "https://www.cs.utoronto.ca/~tabrown/csc263/2014W/week6.pptx",
+      "pdf": "https://www.cs.utoronto.ca/~tabrown/csc263/2014W/week6.pdf",
+      "pages": null
+    },
+    {
+      "name": "uto263-18.pptx",
+      "catalog": "uto263",
+      "office": "https://www.cs.utoronto.ca/~tabrown/csc263/2014W/week8.pptx",
+      "pdf": "https://www.cs.utoronto.ca/~tabrown/csc263/2014W/week8.pdf",
+      "pages": null
+    },
+    {
+      "name": "az581-04.pptx",
+      "catalog": "az581",
+      "office": "https://sandiway.arizona.edu/ling581-26/lecture2.pptx",
+      "pdf": "https://sandiway.arizona.edu/ling581-26/lecture2.pdf",
+      "pages": null
+    },
+    {
+      "name": "az581-06.pptx",
+      "catalog": "az581",
+      "office": "https://sandiway.arizona.edu/ling581-26/lecture3.pptx",
+      "pdf": "https://sandiway.arizona.edu/ling581-26/lecture3.pdf",
+      "pages": null
+    },
+    {
+      "name": "az581-08.pptx",
+      "catalog": "az581",
+      "office": "https://sandiway.arizona.edu/ling581-26/lecture4.pptx",
+      "pdf": "https://sandiway.arizona.edu/ling581-26/lecture4.pdf",
+      "pages": null
+    },
+    {
+      "name": "az581-10.pptx",
+      "catalog": "az581",
+      "office": "https://sandiway.arizona.edu/ling581-26/lecture5.pptx",
+      "pdf": "https://sandiway.arizona.edu/ling581-26/lecture5.pdf",
+      "pages": null
+    },
+    {
+      "name": "az581-12.pptx",
+      "catalog": "az581",
+      "office": "https://sandiway.arizona.edu/ling581-26/lecture6.pptx",
+      "pdf": "https://sandiway.arizona.edu/ling581-26/lecture6.pdf",
+      "pages": null
+    },
+    {
+      "name": "az581-14.pptx",
+      "catalog": "az581",
+      "office": "https://sandiway.arizona.edu/ling581-26/lecture7.pptx",
+      "pdf": "https://sandiway.arizona.edu/ling581-26/lecture7.pdf",
+      "pages": null
+    },
+    {
+      "name": "az388-04.pptx",
+      "catalog": "az388",
+      "office": "https://sandiway.arizona.edu/ling388-24/lecture2.pptx",
+      "pdf": "https://sandiway.arizona.edu/ling388-24/lecture2.pdf",
+      "pages": null
+    },
+    {
+      "name": "az388-06.pptx",
+      "catalog": "az388",
+      "office": "https://sandiway.arizona.edu/ling388-24/lecture3.pptx",
+      "pdf": "https://sandiway.arizona.edu/ling388-24/lecture3.pdf",
+      "pages": null
+    },
+    {
+      "name": "az388-08.pptx",
+      "catalog": "az388",
+      "office": "https://sandiway.arizona.edu/ling388-24/lecture4.pptx",
+      "pdf": "https://sandiway.arizona.edu/ling388-24/lecture4.pdf",
+      "pages": null
+    },
+    {
+      "name": "az388-10.pptx",
+      "catalog": "az388",
+      "office": "https://sandiway.arizona.edu/ling388-24/lecture5.pptx",
+      "pdf": "https://sandiway.arizona.edu/ling388-24/lecture5.pdf",
+      "pages": null
+    },
+    {
+      "name": "az388-12.pptx",
+      "catalog": "az388",
+      "office": "https://sandiway.arizona.edu/ling388-24/lecture6.pptx",
+      "pdf": "https://sandiway.arizona.edu/ling388-24/lecture6.pdf",
+      "pages": null
+    },
+    {
+      "name": "az388-14.pptx",
+      "catalog": "az388",
+      "office": "https://sandiway.arizona.edu/ling388-24/lecture7.pptx",
+      "pdf": "https://sandiway.arizona.edu/ling388-24/lecture7.pdf",
+      "pages": null
+    },
+    {
+      "name": "mannheim-01.pptx",
+      "catalog": "mannheim",
+      "office": "https://ls.wim.uni-mannheim.de/fileadmin/_migrated/content_uploads/pi1-1_03.pptx",
+      "pdf": "https://ls.wim.uni-mannheim.de/fileadmin/_migrated/content_uploads/pi1-1_03.pdf",
+      "pages": null
+    },
+    {
+      "name": "mannheim-02.pptx",
+      "catalog": "mannheim",
+      "office": "https://ls.wim.uni-mannheim.de/fileadmin/_migrated/content_uploads/pi1-2_05.pptx",
+      "pdf": "https://ls.wim.uni-mannheim.de/fileadmin/_migrated/content_uploads/pi1-2_05.pdf",
+      "pages": null
+    },
+    {
+      "name": "mannheim-03.pptx",
+      "catalog": "mannheim",
+      "office": "https://ls.wim.uni-mannheim.de/fileadmin/_migrated/content_uploads/pi1-3.1_02.pptx",
+      "pdf": "https://ls.wim.uni-mannheim.de/fileadmin/_migrated/content_uploads/pi1-3.1_02.pdf",
+      "pages": null
+    },
+    {
+      "name": "mannheim-04.pptx",
+      "catalog": "mannheim",
+      "office": "https://ls.wim.uni-mannheim.de/fileadmin/_migrated/content_uploads/pi1-3.2_02.pptx",
+      "pdf": "https://ls.wim.uni-mannheim.de/fileadmin/_migrated/content_uploads/pi1-3.2_02.pdf",
+      "pages": null
+    },
+    {
+      "name": "mannheim-05.pptx",
+      "catalog": "mannheim",
+      "office": "https://ls.wim.uni-mannheim.de/fileadmin/_migrated/content_uploads/pi1-3.3_02.pptx",
+      "pdf": "https://ls.wim.uni-mannheim.de/fileadmin/_migrated/content_uploads/pi1-3.3_02.pdf",
+      "pages": null
+    },
+    {
+      "name": "mannheim-06.pptx",
+      "catalog": "mannheim",
+      "office": "https://ls.wim.uni-mannheim.de/fileadmin/_migrated/content_uploads/pi1-3.4_02.pptx",
+      "pdf": "https://ls.wim.uni-mannheim.de/fileadmin/_migrated/content_uploads/pi1-3.4_02.pdf",
+      "pages": null
+    },
+    {
+      "name": "mannheim-07.pptx",
+      "catalog": "mannheim",
+      "office": "https://ls.wim.uni-mannheim.de/fileadmin/_migrated/content_uploads/pi1-3.5_02.pptx",
+      "pdf": "https://ls.wim.uni-mannheim.de/fileadmin/_migrated/content_uploads/pi1-3.5_02.pdf",
+      "pages": null
+    },
+    {
+      "name": "mannheim-08.pptx",
+      "catalog": "mannheim",
+      "office": "https://ls.wim.uni-mannheim.de/fileadmin/_migrated/content_uploads/pi1-3.6_02.pptx",
+      "pdf": "https://ls.wim.uni-mannheim.de/fileadmin/_migrated/content_uploads/pi1-3.6_02.pdf",
+      "pages": null
+    },
+    {
+      "name": "auckland230-02.pptx",
+      "catalog": "auckland230",
+      "office": "https://www.cs.auckland.ac.nz/courses/compsci230s1c/lectures/01IntroToJava.pptx",
+      "pdf": "https://www.cs.auckland.ac.nz/courses/compsci230s1c/lectures/01IntroToJava.pdf",
+      "pages": null
+    },
+    {
+      "name": "auckland230-04.pptx",
+      "catalog": "auckland230",
+      "office": "https://www.cs.auckland.ac.nz/courses/compsci230s1c/lectures/02HelloWorld.pptx",
+      "pdf": "https://www.cs.auckland.ac.nz/courses/compsci230s1c/lectures/02HelloWorld.pdf",
+      "pages": null
+    },
+    {
+      "name": "auckland230-06.pptx",
+      "catalog": "auckland230",
+      "office": "https://www.cs.auckland.ac.nz/courses/compsci230s1c/lectures/03IntroOOD.pptx",
+      "pdf": "https://www.cs.auckland.ac.nz/courses/compsci230s1c/lectures/03IntroOOD.pdf",
+      "pages": null
+    },
+    {
+      "name": "auckland230-08.pptx",
+      "catalog": "auckland230",
+      "office": "https://www.cs.auckland.ac.nz/courses/compsci230s1c/lectures/04UseCases.pptx",
+      "pdf": "https://www.cs.auckland.ac.nz/courses/compsci230s1c/lectures/04UseCases.pdf",
+      "pages": null
+    },
+    {
+      "name": "auckland230-10.pptx",
+      "catalog": "auckland230",
+      "office": "https://www.cs.auckland.ac.nz/courses/compsci230s1c/lectures/05OOD2.pptx",
+      "pdf": "https://www.cs.auckland.ac.nz/courses/compsci230s1c/lectures/05OOD2.pdf",
+      "pages": null
+    },
+    {
+      "name": "auckland230-12.pptx",
+      "catalog": "auckland230",
+      "office": "https://www.cs.auckland.ac.nz/courses/compsci230s1c/lectures/06JavaImplementation1.pptx",
+      "pdf": "https://www.cs.auckland.ac.nz/courses/compsci230s1c/lectures/06JavaImplementation1.pdf",
+      "pages": null
+    },
+    {
+      "name": "anu2120-00.pptx",
+      "catalog": "anu2120",
+      "office": "https://comp.anu.edu.au/courses/comp2120/ext_assets/2022/lectures/week01-agile.pptx",
+      "pdf": "https://comp.anu.edu.au/courses/comp2120/ext_assets/2022/lectures/week01-agile.pdf",
+      "pages": null
+    },
+    {
+      "name": "anu2120-02.pptx",
+      "catalog": "anu2120",
+      "office": "https://comp.anu.edu.au/courses/comp2120/ext_assets/2022/lectures/week02-requirements.pptx",
+      "pdf": "https://comp.anu.edu.au/courses/comp2120/ext_assets/2022/lectures/week02-requirements.pdf",
+      "pages": null
+    },
+    {
+      "name": "anu2120-04.pptx",
+      "catalog": "anu2120",
+      "office": "https://comp.anu.edu.au/courses/comp2120/ext_assets/2022/lectures/week03-metrics.pptx",
+      "pdf": "https://comp.anu.edu.au/courses/comp2120/ext_assets/2022/lectures/week03-metrics.pdf",
+      "pages": null
+    },
+    {
+      "name": "anu2120-06.pptx",
+      "catalog": "anu2120",
+      "office": "https://comp.anu.edu.au/courses/comp2120/ext_assets/2022/lectures/week04-inspection.pptx",
+      "pdf": "https://comp.anu.edu.au/courses/comp2120/ext_assets/2022/lectures/week04-inspection.pdf",
+      "pages": null
+    },
+    {
+      "name": "anu2120-08.pptx",
+      "catalog": "anu2120",
+      "office": "https://comp.anu.edu.au/courses/comp2120/ext_assets/2022/lectures/week05-microservices.pptx",
+      "pdf": "https://comp.anu.edu.au/courses/comp2120/ext_assets/2022/lectures/week05-microservices.pdf",
+      "pages": null
+    },
+    {
+      "name": "anu2120-10.pptx",
+      "catalog": "anu2120",
+      "office": "https://comp.anu.edu.au/courses/comp2120/ext_assets/2022/lectures/week06-devops.pptx",
+      "pdf": "https://comp.anu.edu.au/courses/comp2120/ext_assets/2022/lectures/week06-devops.pdf",
+      "pages": null
+    },
+    {
+      "name": "uiuc241-08.doc",
+      "catalog": "uiuc241",
+      "office": "https://courses.grainger.illinois.edu/cs241/sp2009/mps/HW1.doc",
+      "pdf": "https://courses.grainger.illinois.edu/cs241/sp2009/mps/HW1.pdf",
+      "pages": null
+    },
+    {
+      "name": "umass-hse-17.doc",
+      "catalog": "umass-hse",
+      "office": "https://people.umass.edu/partee/HSE_Web_14/materials/HSE14Homework2.doc",
+      "pdf": "https://people.umass.edu/partee/HSE_Web_14/materials/HSE14Homework2.pdf",
+      "pages": null
+    },
+    {
+      "name": "umass-hse-23.doc",
+      "catalog": "umass-hse",
+      "office": "https://people.umass.edu/partee/HSE_Web_14/materials/HSE14Homework3.doc",
+      "pdf": "https://people.umass.edu/partee/HSE_Web_14/materials/HSE14Homework3.pdf",
+      "pages": null
+    },
+    {
+      "name": "umass-hse-33.doc",
+      "catalog": "umass-hse",
+      "office": "https://people.umass.edu/partee/HSE_Web_14/materials/HSE14Homework4.doc",
+      "pdf": "https://people.umass.edu/partee/HSE_Web_14/materials/HSE14Homework4.pdf",
+      "pages": null
+    },
+    {
+      "name": "cksh-51.doc",
+      "catalog": "cksh",
+      "office": "https://www.cksh.tp.edu.tw/wp-content/uploads/doc/cg255/%E5%8A%A9%E5%8B%95%E8%A9%9E%E5%8F%A5%E5%9E%8B%E8%AC%9B%E7%BE%A9(%E9%82%B1%E9%A6%A8%E5%AD%84)..doc",
+      "pdf": "https://www.cksh.tp.edu.tw/wp-content/uploads/doc/cg255/%E5%8A%A9%E5%8B%95%E8%A9%9E%E5%8F%A5%E5%9E%8B%E8%AC%9B%E7%BE%A9(%E9%82%B1%E9%A6%A8%E5%AD%84)..pdf",
+      "pages": null
+    },
+    {
+      "name": "serc-margin-00.doc",
+      "catalog": "serc-margin",
+      "office": "https://cdn.serc.carleton.edu/files/margins/minilessons/student_handout_continental_ma.v3.doc",
+      "pdf": "https://cdn.serc.carleton.edu/files/margins/minilessons/student_handout_continental_ma.v2.pdf",
+      "pages": null
+    },
+    {
+      "name": "serc-agro-00.doc",
+      "catalog": "serc-agro",
+      "office": "https://cdn.serc.carleton.edu/files/integrate/teaching_materials/sustain_agriculture/course_overview_activity_track.v5.doc",
+      "pdf": "https://cdn.serc.carleton.edu/files/integrate/teaching_materials/sustain_agriculture/course_overview_activity_track.v3.pdf",
+      "pages": null
+    },
+    {
+      "name": "serc-rocks-01.doc",
+      "catalog": "serc-rocks",
+      "office": "https://cdn.serc.carleton.edu/files/integrate/teaching_materials/mineral_resources/background_reading_sedimentary.v7.doc",
+      "pdf": "https://cdn.serc.carleton.edu/files/integrate/teaching_materials/mineral_resources/activities/background_information_sedimen.v18.pdf",
+      "pages": null
+    },
+    {
+      "name": "serc-rocks-03.doc",
+      "catalog": "serc-rocks",
+      "office": "https://cdn.serc.carleton.edu/files/integrate/teaching_materials/mineral_resources/sedimentary_rock_glossary_word.v5.doc",
+      "pdf": "https://cdn.serc.carleton.edu/files/integrate/teaching_materials/mineral_resources/activities/glossary_sedimentary_processes.v7.pdf",
+      "pages": null
+    },
+    {
+      "name": "serc-rocks-07.doc",
+      "catalog": "serc-rocks",
+      "office": "https://cdn.serc.carleton.edu/files/integrate/teaching_materials/mineral_resources/questions_student_self_assessm.v5.doc",
+      "pdf": "https://cdn.serc.carleton.edu/files/integrate/teaching_materials/mineral_resources/pdf_version_questions_student.v5.pdf",
+      "pages": null
+    },
+    {
+      "name": "shibaura-00.pptx",
+      "catalog": "shibaura",
+      "office": "https://www.cs.ise.shibaura-it.ac.jp/~sasano/lecture/pn2/26/P01.pptx",
+      "pdf": "https://www.cs.ise.shibaura-it.ac.jp/~sasano/lecture/pn2/26/P01.pdf",
+      "pages": null
+    },
+    {
+      "name": "shibaura-02.pptx",
+      "catalog": "shibaura",
+      "office": "https://www.cs.ise.shibaura-it.ac.jp/~sasano/lecture/pn2/26/P02.pptx",
+      "pdf": "https://www.cs.ise.shibaura-it.ac.jp/~sasano/lecture/pn2/26/P02.pdf",
+      "pages": null
+    },
+    {
+      "name": "shibaura-04.pptx",
+      "catalog": "shibaura",
+      "office": "https://www.cs.ise.shibaura-it.ac.jp/~sasano/lecture/pn2/26/P03.pptx",
+      "pdf": "https://www.cs.ise.shibaura-it.ac.jp/~sasano/lecture/pn2/26/P03.pdf",
+      "pages": null
+    },
+    {
+      "name": "shibaura-06.pptx",
+      "catalog": "shibaura",
+      "office": "https://www.cs.ise.shibaura-it.ac.jp/~sasano/lecture/pn2/26/P04.pptx",
+      "pdf": "https://www.cs.ise.shibaura-it.ac.jp/~sasano/lecture/pn2/26/P04.pdf",
+      "pages": null
+    },
+    {
+      "name": "shibaura-08.pptx",
+      "catalog": "shibaura",
+      "office": "https://www.cs.ise.shibaura-it.ac.jp/~sasano/lecture/pn2/26/P05.pptx",
+      "pdf": "https://www.cs.ise.shibaura-it.ac.jp/~sasano/lecture/pn2/26/P05.pdf",
+      "pages": null
+    },
+    {
+      "name": "shibaura-10.pptx",
+      "catalog": "shibaura",
+      "office": "https://www.cs.ise.shibaura-it.ac.jp/~sasano/lecture/pn2/26/P06.pptx",
+      "pdf": "https://www.cs.ise.shibaura-it.ac.jp/~sasano/lecture/pn2/26/P06.pdf",
+      "pages": null
+    },
+    {
+      "name": "shibaura-14.pptx",
+      "catalog": "shibaura",
+      "office": "https://www.cs.ise.shibaura-it.ac.jp/~sasano/lecture/pn2/26/P08.pptx",
+      "pdf": "https://www.cs.ise.shibaura-it.ac.jp/~sasano/lecture/pn2/26/P08.pdf",
+      "pages": null
+    },
+    {
+      "name": "shibaura-16.pptx",
+      "catalog": "shibaura",
+      "office": "https://www.cs.ise.shibaura-it.ac.jp/~sasano/lecture/pn2/26/P09.pptx",
+      "pdf": "https://www.cs.ise.shibaura-it.ac.jp/~sasano/lecture/pn2/26/P09.pdf",
+      "pages": null
+    },
+    {
+      "name": "shibaura-18.pptx",
+      "catalog": "shibaura",
+      "office": "https://www.cs.ise.shibaura-it.ac.jp/~sasano/lecture/pn2/26/P10.pptx",
+      "pdf": "https://www.cs.ise.shibaura-it.ac.jp/~sasano/lecture/pn2/26/P10.pdf",
+      "pages": null
+    },
+    {
+      "name": "shibaura-20.pptx",
+      "catalog": "shibaura",
+      "office": "https://www.cs.ise.shibaura-it.ac.jp/~sasano/lecture/pn2/26/P11.pptx",
+      "pdf": "https://www.cs.ise.shibaura-it.ac.jp/~sasano/lecture/pn2/26/P11.pdf",
+      "pages": null
+    },
+    {
+      "name": "ubc-w13-01.pptx",
+      "catalog": "ubc-w13",
+      "office": "https://www.cs.ubc.ca/~nickhar/W13/Lecture1.pptx",
+      "pdf": "https://www.cs.ubc.ca/~nickhar/W13/Lecture1.pdf",
+      "pages": null
+    },
+    {
+      "name": "ubc-w13-04.pptx",
+      "catalog": "ubc-w13",
+      "office": "https://www.cs.ubc.ca/~nickhar/W13/Lecture2.pptx",
+      "pdf": "https://www.cs.ubc.ca/~nickhar/W13/Lecture2.pdf",
+      "pages": null
+    },
+    {
+      "name": "ubc-w13-07.pptx",
+      "catalog": "ubc-w13",
+      "office": "https://www.cs.ubc.ca/~nickhar/W13/Lecture3.pptx",
+      "pdf": "https://www.cs.ubc.ca/~nickhar/W13/Lecture3.pdf",
+      "pages": null
+    },
+    {
+      "name": "ubc-w13-10.pptx",
+      "catalog": "ubc-w13",
+      "office": "https://www.cs.ubc.ca/~nickhar/W13/Lecture4.pptx",
+      "pdf": "https://www.cs.ubc.ca/~nickhar/W13/Lecture4.pdf",
+      "pages": null
+    },
+    {
+      "name": "ubc-w13-14.pptx",
+      "catalog": "ubc-w13",
+      "office": "https://www.cs.ubc.ca/~nickhar/W13/Lecture5.pptx",
+      "pdf": "https://www.cs.ubc.ca/~nickhar/W13/Lecture5.pdf",
+      "pages": null
+    },
+    {
+      "name": "york4421-03.pptx",
+      "catalog": "york4421",
+      "office": "https://www.eecs.yorku.ca/course_archive/2017-18/W/4421/lectures/Probability.pptx",
+      "pdf": "https://www.eecs.yorku.ca/course_archive/2017-18/W/4421/lectures/Probability.pdf",
+      "pages": null
+    },
+    {
+      "name": "york4421-05.pptx",
+      "catalog": "york4421",
+      "office": "https://www.eecs.yorku.ca/course_archive/2017-18/W/4421/lectures/SLAM.pptx",
+      "pdf": "https://www.eecs.yorku.ca/course_archive/2017-18/W/4421/lectures/SLAM.pdf",
+      "pages": null
+    },
+    {
+      "name": "york4421-07.pptx",
+      "catalog": "york4421",
+      "office": "https://www.eecs.yorku.ca/course_archive/2017-18/W/4421/lectures/Junior.pptx",
+      "pdf": "https://www.eecs.yorku.ca/course_archive/2017-18/W/4421/lectures/Junior.pdf",
+      "pages": null
+    },
+    {
+      "name": "uwo3350-06.pptx",
+      "catalog": "uwo3350",
+      "office": "https://www.csd.uwo.ca/~mmorenom/cs3350_moreno.Winter-2015/notes/L3-mem-1.pptx",
+      "pdf": "https://www.csd.uwo.ca/~mmorenom/cs3350_moreno.Winter-2015/notes/L3-mem-1.pdf",
+      "pages": null
+    },
+    {
+      "name": "uwo3350-08.pptx",
+      "catalog": "uwo3350",
+      "office": "https://www.csd.uwo.ca/~mmorenom/cs3350_moreno.Winter-2015/notes/L3-mem-2.pptx",
+      "pdf": "https://www.csd.uwo.ca/~mmorenom/cs3350_moreno.Winter-2015/notes/L3-mem-2.pdf",
+      "pages": null
+    },
+    {
+      "name": "uwo3350-17.pptx",
+      "catalog": "uwo3350",
+      "office": "https://www.csd.uwo.ca/~mmorenom/cs3350_moreno.Winter-2015/notes/L5.1-SDS.pptx",
+      "pdf": "https://www.csd.uwo.ca/~mmorenom/cs3350_moreno.Winter-2015/notes/L5.1-SDS.pdf",
+      "pages": null
+    },
+    {
+      "name": "uwo3350-19.pptx",
+      "catalog": "uwo3350",
+      "office": "https://www.csd.uwo.ca/~mmorenom/cs3350_moreno.Winter-2015/notes/L5.2-STATE.pptx",
+      "pdf": "https://www.csd.uwo.ca/~mmorenom/cs3350_moreno.Winter-2015/notes/L5.2-STATE.pdf",
+      "pages": null
+    },
+    {
+      "name": "uwo3350-25.pptx",
+      "catalog": "uwo3350",
+      "office": "https://www.csd.uwo.ca/~mmorenom/cs3350_moreno.Winter-2015/notes/L5.5-CPU.pptx",
+      "pdf": "https://www.csd.uwo.ca/~mmorenom/cs3350_moreno.Winter-2015/notes/L5.5-CPU.pdf",
+      "pages": null
+    },
+    {
+      "name": "uwo3350-27.pptx",
+      "catalog": "uwo3350",
+      "office": "https://www.csd.uwo.ca/~mmorenom/cs3350_moreno.Winter-2015/notes/L5.6-Control-1.pptx",
+      "pdf": "https://www.csd.uwo.ca/~mmorenom/cs3350_moreno.Winter-2015/notes/L5.6-Control-1.pdf",
+      "pages": null
+    },
+    {
+      "name": "lmu-ie-00.pptx",
+      "catalog": "lmu-ie",
+      "office": "https://www.cis.uni-muenchen.de/~fraser/information_extraction_2023_lecture/01_introduction_motivation.pptx",
+      "pdf": "https://www.cis.uni-muenchen.de/~fraser/information_extraction_2023_lecture/01_introduction_motivation.pdf",
+      "pages": null
+    },
+    {
+      "name": "lmu-ie-02.pptx",
+      "catalog": "lmu-ie",
+      "office": "https://www.cis.uni-muenchen.de/~fraser/information_extraction_2023_lecture/02_IE_scenario_source_regular_classes.pptx",
+      "pdf": "https://www.cis.uni-muenchen.de/~fraser/information_extraction_2023_lecture/02_IE_scenario_source_regular_classes.pdf",
+      "pages": null
+    },
+    {
+      "name": "lmu-ie-04.pptx",
+      "catalog": "lmu-ie",
+      "office": "https://www.cis.uni-muenchen.de/~fraser/information_extraction_2023_lecture/03_rule_based_NER.pptx",
+      "pdf": "https://www.cis.uni-muenchen.de/~fraser/information_extraction_2023_lecture/03_rule_based_NER.pdf",
+      "pages": null
+    },
+    {
+      "name": "lmu-ie-06.pptx",
+      "catalog": "lmu-ie",
+      "office": "https://www.cis.uni-muenchen.de/~fraser/information_extraction_2023_lecture/04_NER_lecture_2.pptx",
+      "pdf": "https://www.cis.uni-muenchen.de/~fraser/information_extraction_2023_lecture/04_NER_lecture_2.pdf",
+      "pages": null
+    },
+    {
+      "name": "lmu-ie-08.pptx",
+      "catalog": "lmu-ie",
+      "office": "https://www.cis.uni-muenchen.de/~fraser/information_extraction_2023_lecture/05_decision_trees.pptx",
+      "pdf": "https://www.cis.uni-muenchen.de/~fraser/information_extraction_2023_lecture/05_decision_trees.pdf",
+      "pages": null
+    },
+    {
+      "name": "lmu-ie-10.pptx",
+      "catalog": "lmu-ie",
+      "office": "https://www.cis.uni-muenchen.de/~fraser/information_extraction_2023_lecture/06_linear_models.pptx",
+      "pdf": "https://www.cis.uni-muenchen.de/~fraser/information_extraction_2023_lecture/06_linear_models.pdf",
+      "pages": null
+    },
+    {
+      "name": "cam-net-01.pptx",
+      "catalog": "cam-net",
+      "office": "https://www.cl.cam.ac.uk/teaching/1617/CompNet/files/Topic01-Foundation.pptx",
+      "pdf": "https://www.cl.cam.ac.uk/teaching/1617/CompNet/files/Topic01-Foundation.pdf",
+      "pages": null
+    },
+    {
+      "name": "cam-net-03.pptx",
+      "catalog": "cam-net",
+      "office": "https://www.cl.cam.ac.uk/teaching/1617/CompNet/files/Topic02-Architecture.pptx",
+      "pdf": "https://www.cl.cam.ac.uk/teaching/1617/CompNet/files/Topic02-Architecture.pdf",
+      "pages": null
+    },
+    {
+      "name": "cam-net-05.pptx",
+      "catalog": "cam-net",
+      "office": "https://www.cl.cam.ac.uk/teaching/1617/CompNet/files/Topic03-Physical-DLL.pptx",
+      "pdf": "https://www.cl.cam.ac.uk/teaching/1617/CompNet/files/Topic03-Physical-DLL.pdf",
+      "pages": null
+    },
+    {
+      "name": "cam-net-07.pptx",
+      "catalog": "cam-net",
+      "office": "https://www.cl.cam.ac.uk/teaching/1617/CompNet/files/Topic04-Network.pptx",
+      "pdf": "https://www.cl.cam.ac.uk/teaching/1617/CompNet/files/Topic04-Network.pdf",
+      "pages": null
+    },
+    {
+      "name": "cam-net-09.pptx",
+      "catalog": "cam-net",
+      "office": "https://www.cl.cam.ac.uk/teaching/1617/CompNet/files/Topic05-Transport.pptx",
+      "pdf": "https://www.cl.cam.ac.uk/teaching/1617/CompNet/files/Topic05-Transport.pdf",
+      "pages": null
+    },
+    {
+      "name": "cam-net-11.pptx",
+      "catalog": "cam-net",
+      "office": "https://www.cl.cam.ac.uk/teaching/1617/CompNet/files/Topic06-NetApps.pptx",
+      "pdf": "https://www.cl.cam.ac.uk/teaching/1617/CompNet/files/Topic06-NetApps.pdf",
+      "pages": null
+    },
+    {
+      "name": "umich203-21.pptx",
+      "catalog": "umich203",
+      "office": "https://www.eecs.umich.edu/courses/eecs203/Lec/203L11S16.pptx",
+      "pdf": "https://www.eecs.umich.edu/courses/eecs203/Lec/203L11S16.pdf",
+      "pages": null
+    },
+    {
+      "name": "umich203-27.pptx",
+      "catalog": "umich203",
+      "office": "https://www.eecs.umich.edu/courses/eecs203/Lec/203L14S16.pptx",
+      "pdf": "https://www.eecs.umich.edu/courses/eecs203/Lec/203L14S16.pdf",
+      "pages": null
+    },
+    {
+      "name": "umich203-31.pptx",
+      "catalog": "umich203",
+      "office": "https://www.eecs.umich.edu/courses/eecs203/Lec/Strong_induction.pptx",
+      "pdf": "https://www.eecs.umich.edu/courses/eecs203/Lec/Strong_induction.pdf",
+      "pages": null
+    },
+    {
+      "name": "umich203-39.pptx",
+      "catalog": "umich203",
+      "office": "https://www.eecs.umich.edu/courses/eecs203/Lec/203L19S16.pptx",
+      "pdf": "https://www.eecs.umich.edu/courses/eecs203/Lec/203L19S16.pdf",
+      "pages": null
+    },
+    {
+      "name": "umich203-41.pptx",
+      "catalog": "umich203",
+      "office": "https://www.eecs.umich.edu/courses/eecs203/Lec/203L20S16.pptx",
+      "pdf": "https://www.eecs.umich.edu/courses/eecs203/Lec/203L20S16.pdf",
+      "pages": null
+    },
+    {
+      "name": "wpi2905-03.pptx",
+      "catalog": "wpi2905",
+      "office": "https://web.cs.wpi.edu/~imgd2905/d18/slides/intro.pptx",
+      "pdf": "https://web.cs.wpi.edu/~imgd2905/d18/slides/intro.pdf",
+      "pages": null
+    },
+    {
+      "name": "wpi2905-05.pptx",
+      "catalog": "wpi2905",
+      "office": "https://web.cs.wpi.edu/~imgd2905/d18/slides/fundamentals.pptx",
+      "pdf": "https://web.cs.wpi.edu/~imgd2905/d18/slides/fundamentals.pdf",
+      "pages": null
+    },
+    {
+      "name": "wpi2905-07.pptx",
+      "catalog": "wpi2905",
+      "office": "https://web.cs.wpi.edu/~imgd2905/d18/slides/present-data.pptx",
+      "pdf": "https://web.cs.wpi.edu/~imgd2905/d18/slides/present-data.pdf",
+      "pages": null
+    },
+    {
+      "name": "wpi2905-09.pptx",
+      "catalog": "wpi2905",
+      "office": "https://web.cs.wpi.edu/~imgd2905/d18/slides/statistics.pptx",
+      "pdf": "https://web.cs.wpi.edu/~imgd2905/d18/slides/statistics.pdf",
+      "pages": null
+    },
+    {
+      "name": "wpi2905-11.pptx",
+      "catalog": "wpi2905",
+      "office": "https://web.cs.wpi.edu/~imgd2905/d18/slides/probability.pptx",
+      "pdf": "https://web.cs.wpi.edu/~imgd2905/d18/slides/probability.pdf",
+      "pages": null
+    },
+    {
+      "name": "wpi2905-13.pptx",
+      "catalog": "wpi2905",
+      "office": "https://web.cs.wpi.edu/~imgd2905/d18/slides/inference.pptx",
+      "pdf": "https://web.cs.wpi.edu/~imgd2905/d18/slides/inference.pdf",
+      "pages": null
+    },
+    {
+      "name": "umich583-02.pptx",
+      "catalog": "umich583",
+      "office": "https://web.eecs.umich.edu/~mahlke/courses/583f22/lectures/583L1.pptx",
+      "pdf": "https://web.eecs.umich.edu/~mahlke/courses/583f22/lectures/583L1.pdf",
+      "pages": null
+    },
+    {
+      "name": "umich583-04.pptx",
+      "catalog": "umich583",
+      "office": "https://web.eecs.umich.edu/~mahlke/courses/583f22/lectures/583L2.pptx",
+      "pdf": "https://web.eecs.umich.edu/~mahlke/courses/583f22/lectures/583L2.pdf",
+      "pages": null
+    },
+    {
+      "name": "umich583-07.pptx",
+      "catalog": "umich583",
+      "office": "https://web.eecs.umich.edu/~mahlke/courses/583f22/lectures/583L3.pptx",
+      "pdf": "https://web.eecs.umich.edu/~mahlke/courses/583f22/lectures/583L3.pdf",
+      "pages": null
+    },
+    {
+      "name": "umich583-10.pptx",
+      "catalog": "umich583",
+      "office": "https://web.eecs.umich.edu/~mahlke/courses/583f22/lectures/583L4.pptx",
+      "pdf": "https://web.eecs.umich.edu/~mahlke/courses/583f22/lectures/583L4.pdf",
+      "pages": null
+    },
+    {
+      "name": "umich583-13.pptx",
+      "catalog": "umich583",
+      "office": "https://web.eecs.umich.edu/~mahlke/courses/583f22/lectures/583L5.pptx",
+      "pdf": "https://web.eecs.umich.edu/~mahlke/courses/583f22/lectures/583L5.pdf",
+      "pages": null
+    },
+    {
+      "name": "umich583-16.pptx",
+      "catalog": "umich583",
+      "office": "https://web.eecs.umich.edu/~mahlke/courses/583f22/lectures/583L6.pptx",
+      "pdf": "https://web.eecs.umich.edu/~mahlke/courses/583f22/lectures/583L6.pdf",
+      "pages": null
+    },
+    {
+      "name": "ucsd20-16.pptx",
+      "catalog": "ucsd20",
+      "office": "https://cseweb.ucsd.edu/classes/fa20/cse20-a/discussion/CSE_DI_W1.pptx",
+      "pdf": "https://cseweb.ucsd.edu/classes/fa20/cse20-a/discussion/CSE_DI_W1.pdf",
+      "pages": null
+    },
+    {
+      "name": "ucsd20-18.pptx",
+      "catalog": "ucsd20",
+      "office": "https://cseweb.ucsd.edu/classes/fa20/cse20-a/discussion/CSE_DI_W2.pptx",
+      "pdf": "https://cseweb.ucsd.edu/classes/fa20/cse20-a/discussion/CSE_DI_W2.pdf",
+      "pages": null
+    },
+    {
+      "name": "ucsd20-20.pptx",
+      "catalog": "ucsd20",
+      "office": "https://cseweb.ucsd.edu/classes/fa20/cse20-a/discussion/CSE_DI_W3_Wed.pptx",
+      "pdf": "https://cseweb.ucsd.edu/classes/fa20/cse20-a/discussion/CSE_DI_W3_Wed.pdf",
+      "pages": null
+    },
+    {
+      "name": "ucsd20-22.pptx",
+      "catalog": "ucsd20",
+      "office": "https://cseweb.ucsd.edu/classes/fa20/cse20-a/discussion/CSE_DI_W3.pptx",
+      "pdf": "https://cseweb.ucsd.edu/classes/fa20/cse20-a/discussion/CSE_DI_W3.pdf",
+      "pages": null
+    },
+    {
+      "name": "ucsd20-24.pptx",
+      "catalog": "ucsd20",
+      "office": "https://cseweb.ucsd.edu/classes/fa20/cse20-a/discussion/CSE_DI_W4.pptx",
+      "pdf": "https://cseweb.ucsd.edu/classes/fa20/cse20-a/discussion/CSE_DI_W4.pdf",
+      "pages": null
+    },
+    {
+      "name": "ucsd20-26.pptx",
+      "catalog": "ucsd20",
+      "office": "https://cseweb.ucsd.edu/classes/fa20/cse20-a/discussion/CSE_DI_W5.pptx",
+      "pdf": "https://cseweb.ucsd.edu/classes/fa20/cse20-a/discussion/CSE_DI_W5.pdf",
+      "pages": null
+    },
+    {
+      "name": "tamu667-01.pptx",
+      "catalog": "tamu667",
+      "office": "https://overbye.engr.tamu.edu/wp-content/uploads/sites/146/2019/11/ECEN667_2019_Lect1.pptx",
+      "pdf": "https://overbye.engr.tamu.edu/wp-content/uploads/sites/146/2019/11/ECEN667_2019_Lect1.pdf",
+      "pages": null
+    },
+    {
+      "name": "tamu667-03.pptx",
+      "catalog": "tamu667",
+      "office": "https://overbye.engr.tamu.edu/wp-content/uploads/sites/146/2019/11/ECEN667_2019_Lect2.pptx",
+      "pdf": "https://overbye.engr.tamu.edu/wp-content/uploads/sites/146/2019/11/ECEN667_2019_Lect2.pdf",
+      "pages": null
+    },
+    {
+      "name": "tamu667-15.pptx",
+      "catalog": "tamu667",
+      "office": "https://overbye.engr.tamu.edu/wp-content/uploads/sites/146/2019/11/ECEN667_2019_Lect8.pptx",
+      "pdf": "https://overbye.engr.tamu.edu/wp-content/uploads/sites/146/2019/11/ECEN667_2019_Lect8.pdf",
+      "pages": null
+    },
+    {
+      "name": "tamu667-17.pptx",
+      "catalog": "tamu667",
+      "office": "https://overbye.engr.tamu.edu/wp-content/uploads/sites/146/2019/11/ECEN667_2019_Lect9.pptx",
+      "pdf": "https://overbye.engr.tamu.edu/wp-content/uploads/sites/146/2019/11/ECEN667_2019_Lect9.pdf",
+      "pages": null
+    },
+    {
+      "name": "tamu667-19.pptx",
+      "catalog": "tamu667",
+      "office": "https://overbye.engr.tamu.edu/wp-content/uploads/sites/146/2019/11/ECEN667_2019_Lect10.pptx",
+      "pdf": "https://overbye.engr.tamu.edu/wp-content/uploads/sites/146/2019/11/ECEN667_2019_Lect10.pdf",
+      "pages": null
+    },
+    {
+      "name": "tamu667-21.pptx",
+      "catalog": "tamu667",
+      "office": "https://overbye.engr.tamu.edu/wp-content/uploads/sites/146/2019/11/ECEN667_2019_Lect11.pptx",
+      "pdf": "https://overbye.engr.tamu.edu/wp-content/uploads/sites/146/2019/11/ECEN667_2019_Lect11.pdf",
+      "pages": null
+    },
+    {
+      "name": "ntu-tree-03.ppt",
+      "catalog": "ntu-tree",
+      "office": "https://www.csie.ntu.edu.tw/~kmchao/tree21spr/counting.ppt",
+      "pdf": "https://www.csie.ntu.edu.tw/~kmchao/tree21spr/counting.pdf",
+      "pages": null
+    },
+    {
+      "name": "ntu-tree-08.ppt",
+      "catalog": "ntu-tree",
+      "office": "https://www.csie.ntu.edu.tw/~kmchao/tree21spr/mst.ppt",
+      "pdf": "https://www.csie.ntu.edu.tw/~kmchao/tree21spr/mst.pdf",
+      "pages": null
+    },
+    {
+      "name": "ntu-tree-11.ppt",
+      "catalog": "ntu-tree",
+      "office": "https://www.csie.ntu.edu.tw/~kmchao/tree21spr/spt.ppt",
+      "pdf": "https://www.csie.ntu.edu.tw/~kmchao/tree21spr/spt.pdf",
+      "pages": null
+    }
+  ],
+  "passive": [
+    "ntu-algebra-03.pptx",
+    "ucb-econ-04.pptx",
+    "ucb-econ-08.pptx",
+    "serc-ocean-00.docx",
+    "serc-ocean-31.docx",
+    "serc-ree-00.docx",
+    "ulm-07.pptx",
+    "auckland230-10.pptx",
+    "auckland230-12.pptx"
+  ],
+  "hosts": {
+    "ntu-algebra": [
+      "betterexplained.com"
+    ],
+    "ucb-econ": [
+      "core-econ.org",
+      "slate.com",
+      "prospect.org"
+    ],
+    "serc-ocean": [
+      "pubs.usgs.gov",
+      "www.dfg.ca.gov"
+    ],
+    "serc-ree": [
+      "energy.gov",
+      "pubs.usgs.gov"
+    ],
+    "ulm": [
+      "www.unicode.org"
+    ],
+    "auckland230": [
+      "docs.oracle.com",
+      "en.wikipedia.org"
+    ]
+  },
+  "accessDenied": [
+    "issp-cms-00.pptx"
+  ],
+  "restricted": {
+    "caa-class": "usage-education-only"
+  }
+}

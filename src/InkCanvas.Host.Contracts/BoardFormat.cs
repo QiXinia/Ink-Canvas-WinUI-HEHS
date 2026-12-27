@@ -8,6 +8,7 @@ public sealed record BoardFileType(string Label, string Extension, string Compan
 {
     public static BoardFileType Native { get; } = new("Ink Canvas 白板", ".icink");
     public static BoardFileType Pdf { get; } = new("PDF 文档", ".pdf");
+    public bool CanPreview { get; init; } = true;
     public string DisplayName => $"{Label} (*{Extension})";
     public bool Matches(string path) => Extension.Equals(Path.GetExtension(path), StringComparison.OrdinalIgnoreCase);
 }

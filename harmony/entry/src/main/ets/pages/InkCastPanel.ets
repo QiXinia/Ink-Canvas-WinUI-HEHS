@@ -1,0 +1,382 @@
+import { picker, fileIo } from '@kit.CoreFileKit';
+import { BusinessError } from '@kit.BasicServicesKit';
+import { util } from '@kit.ArkTS';
+import { common } from '@kit.AbilityKit';
+import { scanBarcode, scanCore } from '@kit.ScanKit';
+import { InkDocument, InkStroke, identityMatrix, t } from '@inkcanvas/core';
+import { InkController, sceneCommandForStroke } from '@inkcanvas/ink';
+import { CanvasInkRenderer, readDocumentBuffer, writeDocumentBytes } from '@inkcanvas/platform';
+import { INK_ACTION_LIMIT, InkAction, parseInkAction, captureInkAction, encodeInkAction, placeInkAction, pointCount } from './InkCastAction';
+import { parseInkCastInvitation } from './InkCastWire';
+import type { InkCastPageState } from './InkCastWire';
+import { INKCAST_STOP, InkCastForeground } from './InkCastPages';
+import { InkCastTransport } from './InkCastTransport';
+
+@Component
+export struct InkCastPanel {
+  @Prop dark: boolean = false;
+  @Prop viewWidth: number = 0;
+  @Prop viewHeight: number = 0;
+  controller: InkController = new InkController();
+  foreground: InkCastForeground = new InkCastForeground();
+  onClose: () => void = () => {};
+  @State private status: string = '';
+  @State private busy: boolean = false;
+  @State private summary: string = '';
+  @State private pairing: boolean = false;
+  @State private pairText: string = '';
+  @State private peer: string = '';
+  @State private sends: boolean = false;
+  @State private number: string = '';
+  @State private transferring: boolean = false;
+  @State private pageMode: boolean = false;
+  @State private pageIndex: number = 0;
+  @State private pageCount: number = 0;
+  @State private pageBusy: boolean = false;
+  @State private pageReady: boolean = false;
+  private pagesOnly: boolean = false;
+  private transport: InkCastTransport | null = null;
+  private expiresTimer: number = -1;
+  private target: InkDocument | null = null;
+  private layer: number = -1;
+  private context: CanvasRenderingContext2D = new CanvasRenderingContext2D(new RenderingContextSettings(true));
+  private pending: InkAction | null = null;
+  private dismissed: boolean = false;
+  private ability: common.Context | undefined = undefined;
+  private stopForAbility: () => void = () => this.foreground.stop();
+  private stopOnHide: () => void = () => {
+    const pages = this.pageMode;
+    this.stopPairing();
+    if (pages && !this.dismissed) this.status = t('app.inkCast.pageEnded');
+  };
+
+  aboutToAppear(): void {
+    this.ability = this.getUIContext().getHostContext() as common.Context;
+    this.ability?.eventHub.on(INKCAST_STOP, this.stopForAbility);
+  }
+
+  aboutToDisappear(): void {
+    this.dismissed = true;
+    this.pending = null;
+    this.stopPairing();
+    this.ability?.eventHub.off(INKCAST_STOP, this.stopForAbility);
+    this.ability = undefined;
+  }
+
+  private stage(action: InkAction): void {
+    this.pending = action;
+    this.target = this.controller.Document;
+    this.layer = this.controller.ActiveInkLayer;
+    this.summary = t('app.inkCast.summary', action.Strokes.length, pointCount(action));
+  }
+
+  private preview(): void {
+    const w = this.context.width;
+    const h = this.context.height;
+    if (this.pending === null || w < 1 || h < 1) return;
+    const strokes = placeInkAction(this.pending, w, h, identityMatrix());
+    this.context.clearRect(0, 0, w, h);
+    CanvasInkRenderer.drawCommands(this.context, strokes.map((stroke: InkStroke) => sceneCommandForStroke(stroke)));
+  }
+
+  private clearPreview(): void {
+    this.pending = null;
+    this.target = null;
+    this.summary = '';
+    this.status = '';
+  }
+
+  private async chooseTemplate(): Promise<void> {
+    if (this.busy) return;
+    this.busy = true;
+    this.clearPreview();
+    try {
+      const paths = await new picker.DocumentViewPicker().select({ maxSelectNumber: 1, fileSuffixFilters: ['.json'] });
+      if (this.dismissed || paths.length === 0) return;
+      const file = await fileIo.open(paths[0], fileIo.OpenMode.READ_ONLY);
+      let text = '';
+      try {
+        const size = (await fileIo.stat(file.fd)).size;
+        if (size > INK_ACTION_LIMIT || size <= 0) throw new Error('InkCast');
+        const data = await readDocumentBuffer(file.fd, size, 'InkCast');
+        text = util.TextDecoder.create('utf-8', { fatal: true }).decodeToString(new Uint8Array(data));
+      } finally {
+        await fileIo.close(file);
+      }
+      if (this.dismissed) return;
+      this.stage(parseInkAction(text));
+    } catch {
+      if (!this.dismissed) this.status = t('app.inkCast.invalid');
+    } finally {
+      if (!this.dismissed) this.busy = false;
+    }
+  }
+
+  private exportText(): string | null {
+    const source = this.controller.HasSelection ? this.controller.Selection :
+      this.controller.Document.Strokes.filter((s: InkStroke): boolean => s.InkLayerIndex === this.controller.ActiveInkLayer);
+    if (source.length === 0) {
+      this.status = t('app.inkCast.empty');
+      return null;
+    }
+    try {
+      return encodeInkAction(captureInkAction(source));
+    } catch {
+      this.status = t('app.inkCast.invalid');
+      return null;
+    }
+  }
+
+  private async exportTemplate(): Promise<void> {
+    if (this.busy) return;
+    this.clearPreview();
+    const text = this.exportText();
+    if (text === null) return;
+    this.busy = true;
+    try {
+      const paths = await new picker.DocumentViewPicker().save({ newFileNames: ['InkCanvas.inkaction.json'] });
+      if (this.dismissed || paths.length === 0) return;
+      await writeDocumentBytes(paths[0], util.TextEncoder.create('utf-8').encodeInto(text));
+      if (!this.dismissed) this.status = t('app.inkCast.file') + t('dialogs.roster.savedSuffix');
+    } catch {
+      if (!this.dismissed) this.status = t('dialogs.toast.saveFailed');
+    } finally {
+      if (!this.dismissed) this.busy = false;
+    }
+  }
+
+  private insertTemplate(): void {
+    if (this.busy || this.pending === null) return;
+    if (this.target !== this.controller.Document || this.layer !== this.controller.ActiveInkLayer) {
+      this.status = t('app.construction.nothingToInsert');
+      return;
+    }
+    try {
+      const strokes = placeInkAction(this.pending, this.viewWidth, this.viewHeight, this.controller.ViewTransform);
+      if (this.controller.InsertStrokes(strokes, t('app.inkCast.file'))) {
+        this.clearPreview();
+        this.onClose();
+      } else {
+        this.status = t('app.construction.nothingToInsert');
+      }
+    } catch {
+      this.status = t('app.inkCast.invalid');
+    }
+  }
+
+  private clearTicket(): void {
+    if (this.expiresTimer >= 0) clearTimeout(this.expiresTimer);
+    this.expiresTimer = -1;
+    this.pairText = '';
+  }
+
+  private stopPairing(): void {
+    this.foreground.release(this.stopOnHide);
+    this.clearTicket();
+    this.pairing = false;
+    this.transferring = false;
+    this.number = '';
+    this.peer = '';
+    this.pageMode = false;
+    this.pagesOnly = false;
+    this.pageIndex = 0;
+    this.pageCount = 0;
+    this.pageBusy = false;
+    this.pageReady = false;
+    this.transport?.close();
+    this.transport = null;
+    this.busy = false;
+    this.status = '';
+  }
+
+  private openPairing(pages: boolean): void {
+    this.clearPreview();
+    this.pagesOnly = pages;
+    this.pageMode = pages;
+    this.pairing = true;
+  }
+
+  private updatePairing(value: string): void {
+    this.clearTicket();
+    this.status = '';
+    this.pairText = value.length <= 2048 ? value : '';
+    this.peer = '';
+    this.pageMode = this.pagesOnly;
+    if (value.length === 0) return;
+    try {
+      const peer = parseInkCastInvitation(value);
+      if (this.pagesOnly && !peer.pages) throw new Error('Expected a page ticket');
+      this.peer = peer.address + ':' + peer.port.toString();
+      this.sends = peer.sends;
+      this.pageMode = peer.pages;
+      this.expiresTimer = setTimeout(() => {
+        this.clearTicket();
+        this.peer = '';
+        this.status = t('app.inkCast.expired');
+      }, Math.max(1, peer.expires - Date.now()));
+    } catch {
+      this.status = t('app.inkCast.failed');
+    }
+  }
+
+  private async scan(): Promise<void> {
+    if (this.busy) return;
+    this.updatePairing('');
+    this.busy = true;
+    try {
+      const context = this.getUIContext().getHostContext() as common.Context;
+      const result = await scanBarcode.startScanForResult(context, {
+        scanTypes: [scanCore.ScanType.QR_CODE], enableMultiMode: false, enableAlbum: false
+      });
+      if (!this.dismissed && this.pairing) this.updatePairing(result.originalValue);
+    } catch (error) {
+      if (!this.dismissed && (error as BusinessError).code !== 1000500002) this.status = t('app.inkCast.failed');
+    } finally {
+      if (!this.dismissed) this.busy = false;
+    }
+  }
+
+  private transfer(): void {
+    if (this.busy || this.pairText.length === 0) return;
+    this.status = '';
+    try {
+      const invitation = parseInkCastInvitation(this.pairText);
+      if (invitation.pages !== this.pageMode) throw new Error('Invalid InkCast mode');
+      const outgoing = invitation.sends ? this.exportText() : '';
+      if (outgoing === null) return;
+      // ScanKit may hide the host while reading a code. Bind the foreground
+      // stop hook only once the user actually starts the authenticated session.
+      this.foreground.bind(this.stopOnHide);
+      this.transferring = true;
+      this.busy = true;
+      this.clearTicket();
+      const client = new InkCastTransport(invitation, outgoing,
+        (number: string) => { if (!this.dismissed && this.transferring) this.number = number; },
+        (ok: boolean, action: InkAction | null) => {
+          if (this.dismissed || !this.transferring) return;
+          const controlled = this.pageIndex > 0;
+          this.transport = null;
+          this.stopPairing();
+          if (controlled) this.status = t('app.inkCast.pageEnded');
+          else if (!ok) this.status = t('app.inkCast.failed');
+          else if (action === null) this.status = t('app.inkCast.sent');
+          else this.stage(action);
+        },
+        (state: InkCastPageState, enabled: boolean) => {
+          if (this.dismissed || !this.transferring || !this.pageMode) return;
+          this.number = '';
+          this.pageIndex = state.index;
+          this.pageCount = state.count;
+          this.pageBusy = state.busy;
+          this.pageReady = enabled;
+        });
+      this.transport = client;
+      void client.connect();
+    } catch {
+      this.stopPairing();
+      this.status = t('app.inkCast.failed');
+    }
+  }
+
+  @Builder
+  private PairingControls() {
+    Text(this.pageMode ? t('app.inkCast.pageHint') : t('app.inkCast.pairHint')).width('100%')
+      .fontSize(14).fontColor(this.dark ? '#CBD5E1' : '#475569')
+    if (!this.transferring) {
+      if (canIUse('SystemCapability.Multimedia.Scan.ScanBarcode')) {
+        Button(t('app.inkCast.scan')).width('100%').enabled(!this.busy)
+          .onClick(() => { void this.scan(); })
+      }
+      TextInput({ text: this.pairText, placeholder: t('app.inkCast.pastePair') })
+        .type(InputType.Password).enableAutoFill(false).maxLength(2048).width('100%').enabled(!this.busy)
+        .onChange((value: string) => { this.updatePairing(value); })
+    }
+    if (this.peer.length > 0) {
+      Text(this.peer).width('100%').fontColor(this.dark ? Color.White : Color.Black)
+      if (!this.transferring) {
+        Button(this.pageMode ? t('app.inkCast.pageConnect') :
+          this.sends ? t('controls.assistant.send') : t('app.inkCast.receive'))
+          .width('100%').enabled(!this.busy).onClick(() => { this.transfer(); })
+      }
+    }
+    if (this.number.length > 0) {
+      Text(this.number).fontSize(34).fontWeight(FontWeight.Medium).fontColor(this.dark ? Color.White : Color.Black)
+      Text(this.pageMode ? t('app.inkCast.pageVerify') : t('app.inkCast.verify'))
+        .width('100%').fontColor(this.dark ? '#CBD5E1' : '#475569')
+    }
+    Button(t('app.inkCast.stop')).width('100%').onClick(() => { this.stopPairing(); })
+  }
+
+  @Builder
+  private TurnButton(step: number, label: string) {
+    Button({ type: ButtonType.Normal }) {
+      Text(label).fontWeight(FontWeight.Medium).fontColor(step > 0 || this.dark ? Color.White : '#17365E')
+        .minFontSize(13).maxFontSize(21).maxLines(2).textAlign(TextAlign.Center).padding(8)
+    }.borderRadius(16).layoutWeight(1).height(this.viewHeight < 440 ? 62 : this.viewWidth < 600 ? 96 : 80)
+      .backgroundColor(step > 0 ? '#195FCA' : this.dark ? '#35435B' : '#E4EEFD')
+      .enabled(this.pageReady && !this.pageBusy && (step < 0 ? this.pageIndex > 1 : this.pageIndex < this.pageCount))
+      .accessibilityText(label)
+      .onClick(() => { this.transport?.move(step); })
+  }
+
+  @Builder
+  private PageControls() {
+    Text(this.pageIndex.toString() + ' / ' + this.pageCount.toString()).fontWeight(FontWeight.Medium)
+      .width('100%').minFontSize(20).maxFontSize(this.viewHeight < 440 ? 34 : 66).maxLines(1)
+      .textAlign(TextAlign.Center).fontColor(this.dark ? Color.White : '#172033')
+    Row({ space: 12 }) {
+      this.TurnButton(-1, t('board.toolbar.previousPage'))
+      this.TurnButton(1, t('board.toolbar.nextPage'))
+    }.width('100%')
+    if (this.pageBusy) {
+      Row({ space: 8 }) {
+        Text(t('app.inkCast.pageBusy')).fontSize(15).fontColor(this.dark ? '#FED7AA' : '#9A3412').layoutWeight(1)
+        Button(t('modules.library.window.refresh')).enabled(this.pageReady)
+          .onClick(() => { this.transport?.move(0); })
+      }.width('100%')
+    }
+    Text(this.peer).fontSize(13).fontColor(this.dark ? '#CBD5E1' : '#475569')
+  }
+
+  build() {
+    Column({ space: 12 }) {
+      Row({ space: 8 }) {
+        Text(this.pageMode ? t('app.inkCast.pages') : t('app.inkCast.title')).fontSize(18).fontWeight(FontWeight.Medium)
+          .fontColor(this.dark ? Color.White : Color.Black).layoutWeight(1)
+        Button(this.pageIndex ? t('controls.desktopMcp.disconnect') : t('dialogs.common.close'))
+          .constraintSize({ minHeight: 44 }).onClick(() => { this.stopPairing(); this.onClose(); })
+      }.width('100%')
+      Scroll() {
+        Column({ space: 10 }) {
+          if (this.pageIndex > 0) {
+            this.PageControls()
+          } else if (this.pairing) {
+            this.PairingControls()
+          } else if (this.summary.length > 0) {
+            Text(this.summary).width('100%').fontColor(this.dark ? Color.White : Color.Black)
+            Canvas(this.context).width('100%').height(Math.max(100, Math.min(190, this.viewHeight * 0.24)))
+              .backgroundColor('#FFFDFCF9').borderRadius(10)
+              .onReady(() => this.preview()).onAreaChange(() => this.preview())
+            Button(t('app.construction.insertBoard')).width('100%').enabled(!this.busy)
+              .onClick(() => { this.insertTemplate(); })
+            Button(t('dialogs.common.cancel')).width('100%').onClick(() => { this.clearPreview(); })
+          } else {
+            Button(t('app.inkCast.pages')).width('100%').height(50).enabled(!this.busy)
+              .onClick(() => { this.openPairing(true); })
+            Text(t('app.inkCast.notice')).width('100%').fontSize(14).fontColor(this.dark ? '#CBD5E1' : '#475569')
+            Button(t('app.inkCast.pair')).width('100%').enabled(!this.busy)
+              .onClick(() => { this.openPairing(false); })
+            Button(t('dialogs.common.import') + ' · .inkaction.json').width('100%')
+              .enabled(!this.busy).onClick(() => { void this.chooseTemplate(); })
+            Button(t('app.inkCast.export')).width('100%').enabled(!this.busy)
+              .onClick(() => { void this.exportTemplate(); })
+          }
+          if (this.status.length > 0) {
+            Text(this.status).width('100%').fontColor(this.dark ? '#CBD5E1' : '#475569')
+          }
+        }.width('100%')
+      }.constraintSize({ maxHeight: Math.max(100, this.viewHeight * 0.84 - 80) })
+    }.width('92%').constraintSize({ maxWidth: 500 }).padding(16).borderRadius(18)
+      .backgroundColor(this.dark ? '#20242D' : '#FFFFFF')
+  }
+}

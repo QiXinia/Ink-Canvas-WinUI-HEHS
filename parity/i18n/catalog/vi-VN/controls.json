@@ -436,6 +436,8 @@
   "controls.boardCloud.uploadCurrent": "Tải bảng hiện tại lên",
   "controls.boardCloud.openCopy": "Mở bản sao trên đám mây · {0}",
   "controls.boardCloud.processing": "Đang xử lý…",
+  "controls.boardCloud.mobileNotice": "Phiên đăng nhập kết thúc khi đóng bảng điều khiển này. Tải lên toàn bộ bảng theo cách thủ công. Bảng tải xuống được lưu thành bản sao trong thư viện.",
+  "controls.boardCloud.transferLimit": "Giới hạn cho mỗi bảng trên thiết bị này là {0} MiB.",
   "controls.pdfOrganizer.browse": "Duyệt",
   "controls.pdfOrganizer.organize": "Sắp xếp",
   "controls.pdfOrganizer.moveUp": "Di chuyển lên",

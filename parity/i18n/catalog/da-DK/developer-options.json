@@ -1,0 +1,5 @@
+{
+  "settings.extensions.developer.title": "Udviklerindstillinger",
+  "settings.extensions.developer.enabled": "Aktivér udviklerindstillinger",
+  "settings.extensions.developer.note": "Udviklermoduler indlæses og vises kun, når denne indstilling er slået til. Genstart Ink Canvas efter ændringen."
+}

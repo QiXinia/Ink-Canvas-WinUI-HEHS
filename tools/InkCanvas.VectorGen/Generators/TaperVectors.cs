@@ -22,6 +22,20 @@ internal static class TaperVectors
             entry = "harmony/core/src/main/ets/ink/TaperProfile.ts",
             cases = SimulatedCases()
         });
+        JsonWriter.Write(dir, "taper-hardware.json", new
+        {
+            id = "taper-hardware",
+            entry = "harmony/core/src/main/ets/ink/InkStroke.ts",
+            cases = new[]
+            {
+                PressureCase("pen-tail", TaperKind.Tail),
+                PressureCase("pen-highlighter", TaperKind.None, highlighter: true),
+                PressureCase("pen-soft", TaperKind.SoftPen),
+                PressureCase("pen-calligraphy", TaperKind.Calligraphy),
+                PressureCase("pen-ink-wash", TaperKind.InkWash),
+                PressureCase("pen-late-pressure", TaperKind.Natural, start: 3)
+            }
+        });
         JsonWriter.Write(dir, "taper-stroke.json", new
         {
             id = "taper-stroke",
@@ -30,7 +44,37 @@ internal static class TaperVectors
         });
     }
 
-    // 基线演进：4 种模拟压感笔锋（SmoothPen/SoftPen/Natural/Calligraphy）宽度序列。
+    private static object PressureCase(string id, TaperKind kind, bool highlighter = false, int start = 0)
+    {
+        var attributes = new StrokeAttributes { BaseWidth = 10, TaperKind = kind, IsHighlighter = highlighter };
+        var stroke = new InkStroke(attributes);
+        float[] pressure = [0, .1f, .65f, .55f, 1, .5f, .12f, 1, 1, .25f, 0, 1.1f];
+        float[] time = [0, 4, 8, 8, 9, 16, 20, 30, 150, 158, 166, 170];
+        var samples = pressure.Select((value, index) => new
+        {
+            X = index * 4, Y = index % 3, Pressure = value, TimeMs = time[index],
+            HasPressure = index >= start && index != 5 && index != 6
+        }).ToArray();
+        var stable = new List<int>();
+        var widths = new List<double>();
+        foreach (var sample in samples)
+        {
+            stroke.AddPoint(sample.X, sample.Y, sample.Pressure, sample.TimeMs, sample.HasPressure);
+            stable.Add(stroke.StablePointCount);
+            widths.Add(stroke.Points[^1].Width);
+        }
+        stroke.Complete();
+        return new
+        {
+            id,
+            fn = "hardwarePressureProbe",
+            input = new object[] { attributes.BaseWidth, samples, (int)kind, highlighter },
+            expected = new { widths, stable, final = stroke.Points.Select(p => p.Width).ToArray() },
+            tolerance = 1e-4
+        };
+    }
+
+    // 与各端手指和鼠标输入的模拟压感笔锋对照。
     private static List<object> SimulatedCases()
     {
         return new List<object>
@@ -39,6 +83,7 @@ internal static class TaperVectors
             Case("sim-softpen-line", 10, Line(12, 10f), TaperKind.SoftPen),
             Case("sim-natural-line", 10, Line(12, 10f), TaperKind.Natural),
             Case("sim-calligraphy-line", 10, Line(12, 10f), TaperKind.Calligraphy),
+            Case("sim-ink-wash-line", 30, Line(30, 2f), TaperKind.InkWash),
             Case("sim-natural-accelerate", 8, new[]
             {
                 (0f, 0f, 0f), (3f, 0f, 10f), (7f, 0f, 20f), (15f, 0f, 30f),
@@ -69,6 +114,7 @@ internal static class TaperVectors
                 (18f, 0f, 40f), (23f, -0.7f, 50f), (27f, 0.6f, 60f), (32f, 0f, 70f)
             }, TaperKind.Natural),
             StrokeCase("stroke-calligraphy-line", 10, Line(14, 10f), TaperKind.Calligraphy),
+            StrokeCase("stroke-ink-wash-short", 30, Line(25, 2.5f), TaperKind.InkWash),
             StrokeCase("stroke-smoothpen-line", 10, Line(14, 10f), TaperKind.SmoothPen),
             StrokeCase("stroke-tail-stable", 10, Line(24, 10f), TaperKind.Tail),
             StrokeCase("stroke-natural-stable", 10, Line(60, 8f), TaperKind.Natural)

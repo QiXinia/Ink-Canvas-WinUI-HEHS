@@ -24,6 +24,7 @@ public sealed partial class ShellController
         public string DefaultDirectory => ArchivePolicy.ResolveDirectory(shell.Services.Settings.Archive.DefaultDirectory);
         public string DataDirectory => Path.Combine(shell.Services.Store.Directory, "PluginData", "inkcanvas.library");
         public IReadOnlyList<BoardFileType> BoardFileTypes => shell.Services.BoardFileTypes;
+        public IReadOnlyList<BoardFileType> OpenFileTypes => shell.Services.OpenFileTypes;
         public Task<(int PageCount, byte[] Png)> PreviewBoardAsync(string path, int page, CancellationToken token) =>
             shell.Services.PreviewInkAsync(path, page, token);
         public void ConfigureWindow(Window window)

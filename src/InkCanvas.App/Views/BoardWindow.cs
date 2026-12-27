@@ -42,22 +42,22 @@ namespace InkCanvas.App.Views;
 public sealed partial class BoardWindow : Window
 {
     // WPF board glyph codes (Segoe Fluent Icons / MDL2), MainWindow.xaml board regions.
-    private const string GlyphPrev = "";
-    private const string GlyphNext = "";
+    private const string GlyphPrev = Glyphs.ChevronLeft;
+    private const string GlyphNext = Glyphs.ChevronRight;
     private const string GlyphAddPage = Glyphs.AddPage;
     private const string GlyphExit = Glyphs.ExitBoard;
-    private const string GlyphGesture = "";
-    private const string GlyphCanvas = "";
+    private const string GlyphGesture = Glyphs.Gesture;
+    private const string GlyphCanvas = "\uF2F8";
     private const string GlyphSelect = Glyphs.Select;
-    private const string GlyphPen = "";
-    private const string GlyphHighlighter = "";
-    private const string GlyphEraser = "";
-    private const string GlyphShape = "";
-    private const string GlyphImage = "";
-    private const string GlyphUndo = "";
-    private const string GlyphRedo = "";
-    private const string GlyphMore = "";
-    private const string GlyphClear = "";
+    private const string GlyphPen = Glyphs.Pen;
+    private const string GlyphHighlighter = Glyphs.Highlight;
+    private const string GlyphEraser = Glyphs.Eraser;
+    private const string GlyphShape = Glyphs.ShapesWpf;
+    private const string GlyphImage = Glyphs.InsertMedia;
+    private const string GlyphUndo = Glyphs.Undo;
+    private const string GlyphRedo = Glyphs.Redo;
+    private const string GlyphMore = Glyphs.Tools;
+    private const string GlyphClear = Glyphs.Delete;
 
     private static FontFamily IconFont => IconFontStyle.Font;
 
@@ -81,8 +81,10 @@ public sealed partial class BoardWindow : Window
     private (RectInt32 Bounds, bool Maximized)? _windowedPlacement;
     private readonly Border _selectionPanel;
     private readonly Border _pagePane;
+    private readonly Border _sideBoardBar;
     private readonly Grid _pageOverlay;
     private bool _pagePaneOpen, _pagePaneRight;
+    private bool _pagePaneVisualInitialized;
     private int _pagePaneAnimation;
     private Microsoft.UI.Composition.CompositionPathGeometry _pageClipGeometry;
     private Microsoft.UI.Composition.CompositionGeometricClip _pageClip;
@@ -90,6 +92,8 @@ public sealed partial class BoardWindow : Window
     internal BoardPageNavigator PageNavigator { get; }
     internal bool PagePaneOpen => _pagePaneOpen;
     internal FrameworkElement PagePaneSurface => _pagePane;
+    internal FrameworkElement SideBoardBar => _sideBoardBar;
+    internal Visibility BoardDockVisibility => _dock.Visibility;
 
     private readonly StackPanel _leftHost;
     private readonly StackPanel _centerHost;
@@ -108,8 +112,13 @@ public sealed partial class BoardWindow : Window
     private readonly List<TextBlock> _indicatorTexts = new();
 
     private ToolCell _prevL, _nextL, _prevR, _nextR, _addR;
-    private ToolCell _gestureCell, _selectCell, _penCell, _eraserCell, _shapeCell;
+    private ToolCell _gestureCell, _selectCell, _penCell, _laserCell, _eraserCell, _shapeCell;
     private ToolCell _undoCell, _redoCell, _moreCell;
+    private ToolCell _sideNextCell;
+    private TextBlock _sidePageText;
+    private BoardWindow SharedToolbarTarget => !_isSideBoard && _shell is ShellController shell && shell.IsSideBoardTarget
+        ? shell.ActiveBoardWindowForToolbar ?? this
+        : this;
     private readonly TextBlock _pageTextL = new() { FontSize = 15, TextAlignment = TextAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
     private readonly TextBlock _pageTextR = new() { FontSize = 15, TextAlignment = TextAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
 
@@ -223,11 +232,17 @@ public sealed partial class BoardWindow : Window
         _centerDock = DockStrip(_centerHost, HorizontalAlignment.Center);
         _rightDock = DockStrip(_rightHost, HorizontalAlignment.Right);
         _dock.Children.Add(_leftDock); _dock.Children.Add(_centerDock); _dock.Children.Add(_rightDock);
+        if (_isSideBoard)
+        {
+            _dock.Visibility = Visibility.Collapsed;
+            _sideBoardBar = BuildSideBoardBar();
+        }
 
         _contentRoot = new Grid { Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent) };
         _contentRoot.KeyDown += OnBoardKeyDown;
         _contentRoot.Children.Add(_surfaceHost);
         _contentRoot.Children.Add(_dock);
+        if (_sideBoardBar is not null) _contentRoot.Children.Add(_sideBoardBar);
         _contentRoot.Children.Add(_selectionPanel);
         _contentRoot.SizeChanged += (_, _) =>
         {
@@ -238,10 +253,20 @@ public sealed partial class BoardWindow : Window
         };
 
         _windowedPresenter = OverlappedPresenter.Create();
-        _windowedPresenter.SetBorderAndTitleBar(true, true);
+        _windowedPresenter.SetBorderAndTitleBar(!_isSideBoard, !_isSideBoard);
         _windowedPresenter.IsAlwaysOnTop = true;
         _windowedPresenter.IsMaximizable = _windowedPresenter.IsMinimizable = !_isSideBoard;
-        AppWindow.SetPresenter(_windowedPresenter);
+        // Create the full-screen frame before attaching WinUI's custom
+        // title bar or the drawing surface. Keep the windowed presenter for
+        // the transition out of the classroom view.
+        if (owner is not null)
+            WindowChrome.MoveToMonitor(this, Platform.System.ScreenService.FromWindow(WindowChrome.GetHwnd(owner)));
+        if (_isSideBoard) AppWindow.SetPresenter(_windowedPresenter);
+        else
+        {
+            AppWindow.SetPresenter(AppWindowPresenterKind.FullScreen);
+            _isFullscreen = true;
+        }
         _idleResources = new WindowIdleResources(this, () =>
         {
             _surface.SuspendRendering();
@@ -258,7 +283,8 @@ public sealed partial class BoardWindow : Window
         });
         // No contact rings / press-and-hold dots while touch-writing on the board (same set as the overlay).
         WindowChrome.SuppressTouchFeedback(this);
-        _frame = WindowFrame.Attach(this, _contentRoot).UseMica(Microsoft.UI.Composition.SystemBackdrops.MicaKind.BaseAlt);
+        _frame = WindowFrame.Attach(this, _contentRoot, showTitleBar: false)
+            .UseMica(Microsoft.UI.Composition.SystemBackdrops.MicaKind.BaseAlt);
 
         PageNavigator = new BoardPageNavigator(_board,
             () => new Vector2(Math.Max(1, (float)_surfaceHost.ActualWidth), Math.Max(1, (float)_surfaceHost.ActualHeight)),
@@ -300,15 +326,12 @@ public sealed partial class BoardWindow : Window
         RefreshBackground();
         UpdatePageNavigation();
         ApplyBoardScale();
-        // WPF board mode is the maximized borderless main window covering the monitor.
-        if (owner is not null)
-            WindowChrome.MoveToMonitor(this, Platform.System.ScreenService.FromWindow(WindowChrome.GetHwnd(owner)));
         if (_isSideBoard)
         {
             WindowChrome.SetOwner(this, owner);
             if (owner is not null) PlaceSideBoard(owner);
         }
-        else SetFullscreen(true);
+        else WindowChrome.ApplyTheme(this, _boardTheme);
         LocalizedTypography.ApplyToWindow(this);
     }
 
@@ -348,38 +371,45 @@ public sealed partial class BoardWindow : Window
         };
         _gestureCell = MakeCell(GlyphGesture, Loc.T("board.toolbar.gesture"), ShowGestureFlyout, 60, 28, firstBorder, firstCorner);
         var canvas = MakeCell(GlyphCanvas, Loc.T("board.toolbar.canvas"), null, 60, 22, midBorder);
-        AttachClickAndHold(canvas.Button, ToggleBoardColor, BuildCanvasFlyout);
+        AttachClickAndHold(canvas.Button, () => SharedToolbarTarget.ToggleBoardColor(), BuildCanvasFlyout);
         ToolTipService.SetToolTip(canvas.Button, Loc.T("board.toolbar.canvasTooltip"));
-        _selectCell = MakeCell(GlyphSelect, Loc.T("board.toolbar.select"), SelectOrSelectAll, 60, 22, midBorder);
-        _penCell = MakeCell(GlyphPen, Loc.T("board.toolbar.ink"), () => ActivateToolOptions(InkTool.Pen, ShowPenPalette), 60, 22, midBorder);
-        _eraserCell = MakeCell(GlyphEraser, Loc.T("board.toolbar.eraser"), () => ActivateToolOptions(InkTool.Eraser, ShowEraserPalette), 60, 22, midBorder);
+        _selectCell = MakeCell(GlyphSelect, Loc.T("board.toolbar.select"), () => SharedToolbarTarget.SelectOrSelectAll(), 60, 22, midBorder);
+        _penCell = MakeCell(GlyphPen, Loc.T("board.toolbar.ink"), () => SharedToolbarTarget.ActivateToolOptions(InkTool.Pen, SharedToolbarTarget.ShowPenPalette), 60, 22, midBorder);
+        _laserCell = MakeCell(Glyphs.Laser, Loc.T("board.more.laser"), () =>
+        {
+            if (_activeBoardHeader?.IsPinned != true) DismissBoardFlyout();
+            var target = SharedToolbarTarget;
+            target.SetTool(target.CurrentController.Tool == InkTool.Laser ? InkTool.Pen : InkTool.Laser);
+        }, 60, 22, midBorder);
+        _eraserCell = MakeCell(GlyphEraser, Loc.T("board.toolbar.eraser"), () => SharedToolbarTarget.ActivateToolOptions(InkTool.Eraser, SharedToolbarTarget.ShowEraserPalette), 60, 22, midBorder);
         ToolTipService.SetToolTip(_eraserCell.Button, Loc.T("board.toolbar.eraserTooltip"));
         var clear = MakeCell(GlyphClear, Loc.T("board.toolbar.clear"), null, 60, 22, midBorder);
         ButtonHoldAction.Attach(clear.Button, () =>
         {
             DismissBoardFlyout();
-            ClearCurrentPage();
-        }, () => { DismissBoardFlyout(); ClearCurrentPage(inkOnly: true); });
+            SharedToolbarTarget.ClearCurrentPage();
+        }, () => { DismissBoardFlyout(); SharedToolbarTarget.ClearCurrentPage(inkOnly: true); });
         ToolTipService.SetToolTip(clear.Button, Loc.T("board.toolbar.clearTooltip"));
-        _shapeCell = MakeCell(GlyphShape, Loc.T("board.toolbar.shape"), () => ActivateToolOptions(InkTool.Shape, () => _shell?.OpenShapePicker()), 60, 22, midBorder);
-        var image = MakeCell(GlyphImage, Loc.T("board.toolbar.insertImage"), async () => await InsertImageAsync(), 60, 22, midBorder);
-        _undoCell = MakeCell(GlyphUndo, Loc.T("board.toolbar.undo"), () => _board.Current.Undo(), 60, 22, midBorder);
-        _redoCell = MakeCell(GlyphRedo, Loc.T("board.toolbar.redo"), () => _board.Current.Redo(), 60, 22, midBorder);
+        _shapeCell = MakeCell(GlyphShape, Loc.T("board.toolbar.shape"), () => SharedToolbarTarget.ActivateToolOptions(InkTool.Shape, () => _shell?.OpenShapePicker()), 60, 22, midBorder);
+        var image = MakeCell(GlyphImage, Loc.T("board.toolbar.insertImage"), async () => await SharedToolbarTarget.InsertImageAsync(), 60, 22, midBorder);
+        _undoCell = MakeCell(GlyphUndo, Loc.T("board.toolbar.undo"), () => SharedToolbarTarget.CurrentController.Undo(), 60, 22, midBorder);
+        _redoCell = MakeCell(GlyphRedo, Loc.T("board.toolbar.redo"), () => SharedToolbarTarget.CurrentController.Redo(), 60, 22, midBorder);
         _moreCell = MakeCell(GlyphMore, Loc.T("board.toolbar.more"), ShowMoreFlyout, 60, 24, midBorder);
         var exitC = MakeCell(GlyphExit, _isSideBoard ? Loc.T("board.toolbar.collapse") : Loc.T("board.toolbar.exit"), ExitBoard, 60, 24, lastBorder, lastCorner);
         var centerCells = _isSideBoard
-            ? new[] { _gestureCell, _selectCell, _penCell, _eraserCell, _shapeCell, _undoCell, _redoCell, _moreCell }
-            : new[] { _gestureCell, canvas, _selectCell, _penCell, _eraserCell, clear, _shapeCell, image, _undoCell, _redoCell, _moreCell, exitC };
+            ? new[] { _gestureCell, _selectCell, _penCell, _laserCell, _eraserCell, _shapeCell, _undoCell, _redoCell, _moreCell }
+            : new[] { _gestureCell, canvas, _selectCell, _penCell, _laserCell, _eraserCell, clear, _shapeCell, image, _undoCell, _redoCell, _moreCell, exitC };
         foreach (var cell in centerCells)
             center.Children.Add(cell.Button);
 
-        _toolCells.Add((_selectCell, () => _board.Current.Tool == InkTool.Select));
-        _toolCells.Add((_penCell, () => _board.Current.Tool is InkTool.Pen or InkTool.Highlighter));
-        _toolCells.Add((_eraserCell, () => _board.Current.Tool == InkTool.Eraser));
-        _toolCells.Add((_shapeCell, () => _board.Current.Tool == InkTool.Shape));
+        _toolCells.Add((_selectCell, () => SharedToolbarTarget.CurrentController.Tool == InkTool.Select));
+        _toolCells.Add((_penCell, () => SharedToolbarTarget.CurrentController.Tool is InkTool.Pen or InkTool.Highlighter));
+        _toolCells.Add((_laserCell, () => SharedToolbarTarget.CurrentController.Tool == InkTool.Laser));
+        _toolCells.Add((_eraserCell, () => SharedToolbarTarget.CurrentController.Tool == InkTool.Eraser));
+        _toolCells.Add((_shapeCell, () => SharedToolbarTarget.CurrentController.Tool == InkTool.Shape));
         foreach (var cell in new[] { _penCell, _shapeCell })
         {
-            cell.ColorBadge = new InkColorBadge { VerticalAlignment = VerticalAlignment.Top, Visibility = Visibility.Collapsed };
+            cell.ColorBadge = new InkColorBadge { VerticalAlignment = VerticalAlignment.Bottom, Visibility = Visibility.Collapsed };
             cell.IconHost.Children.Add(cell.ColorBadge);
         }
 
@@ -403,6 +433,70 @@ public sealed partial class BoardWindow : Window
         return (left, center, right);
     }
 
+    private Border BuildSideBoardBar()
+    {
+        var row = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 2,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+
+        ToolCell Mini(string glyph, string label, Action action)
+        {
+            var cell = MakeCell(glyph, label, action, 48, 19, new Thickness(1), new CornerRadius(5));
+            cell.Button.Height = 42;
+            cell.Button.Padding = new Thickness(0);
+            cell.IconHost.Width = 24;
+            cell.IconHost.Height = 22;
+            cell.Icon.FontSize = 18;
+            cell.Label.FontSize = 9;
+            cell.Label.Margin = new Thickness(0, -1, 0, 0);
+            return cell;
+        }
+
+        var previous = Mini(GlyphPrev, Loc.T("board.toolbar.previousPage"), NavigatePrevious);
+        _sideNextCell = Mini(GlyphNext, Loc.T("board.toolbar.nextPage"), NavigateNext);
+        _sidePageText = new TextBlock
+        {
+            MinWidth = 52,
+            Margin = new Thickness(3, 0, 3, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            TextAlignment = TextAlignment.Center,
+            Foreground = _barFg,
+            FontSize = 12,
+        };
+        row.Children.Add(previous.Button);
+        row.Children.Add(_sidePageText);
+        row.Children.Add(_sideNextCell.Button);
+        row.Children.Add(Mini(GlyphAddPage, Loc.T("board.toolbar.addPage"), InsertPage).Button);
+        row.Children.Add(Mini(Glyphs.Pages, Loc.T("board.sideBoard.pageManagement"), () => SetPagePaneOpen(true)).Button);
+        row.Children.Add(Mini(Glyphs.SaveCopy, Loc.T("board.file.saveBoard"), () => _ = SaveBoardAsync()).Button);
+        row.Children.Add(Mini(GlyphExit, Loc.T("board.toolbar.collapse"), ExitBoard).Button);
+
+        var bar = new Border
+        {
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Top,
+            Margin = new Thickness(0, 12, 0, 0),
+            Padding = new Thickness(5, 4, 5, 4),
+            Background = _barBg,
+            BorderBrush = _barBorder,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(8),
+            Child = row,
+        };
+        return bar;
+    }
+
+    private void TogglePagePane(bool right)
+    {
+        bool open = !PagePaneOpen || _pagePaneRight != right;
+        _pagePaneRight = right;
+        SetPagePaneOpen(open);
+    }
+
     private Border MakeIndicator(TextBlock indexText, Thickness border)
     {
         indexText.Margin = new Thickness(0, 4, 0, 2);
@@ -419,13 +513,7 @@ public sealed partial class BoardWindow : Window
         stack.Children.Add(caption);
         var openPages = new Button { Content = stack, MinWidth = 0, MinHeight = 0, Padding = new Thickness(0),
             BorderThickness = new Thickness(0), Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent) };
-        openPages.Click += (_, _) =>
-        {
-            bool right = ReferenceEquals(indexText, _pageTextR);
-            bool open = !PagePaneOpen || _pagePaneRight != right;
-            _pagePaneRight = right;
-            SetPagePaneOpen(open);
-        };
+        openPages.Click += (_, _) => TogglePagePane(ReferenceEquals(indexText, _pageTextR));
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(openPages, Loc.T("board.toolbar.pageOverview"));
         var indicator = new Border { Width = 58, Height = 55, BorderThickness = border, Child = openPages };
         ToolTipService.SetToolTip(indicator, Loc.T("board.toolbar.pageOverview"));
@@ -440,8 +528,9 @@ public sealed partial class BoardWindow : Window
     private ToolCell MakeCell(string glyph, string label, Action onClick, double width, double glyphSize,
         Thickness border, CornerRadius corner = default, string badge = null, double badgeSize = 14)
     {
-        var icon = new FontIcon { Glyph = glyph, FontFamily = IconFont, FontSize = glyphSize, IsTextScaleFactorEnabled = false };
-        FontIcon badgeIcon = null;
+        var icon = new TextBlock { Text = glyph, FontFamily = IconFont, FontSize = glyphSize,
+            IsTextScaleFactorEnabled = false, TextAlignment = TextAlignment.Center };
+        TextBlock badgeIcon = null;
         UIElement iconHost;
         if (badge is null)
         {
@@ -458,9 +547,9 @@ public sealed partial class BoardWindow : Window
             icon.Height = 28;
             icon.HorizontalAlignment = HorizontalAlignment.Left;
             icon.VerticalAlignment = VerticalAlignment.Top;
-            badgeIcon = new FontIcon
+            badgeIcon = new TextBlock
             {
-                Glyph = badge,
+                Text = badge,
                 FontFamily = IconFont,
                 FontSize = badgeSize,
                 IsTextScaleFactorEnabled = false,
@@ -662,7 +751,7 @@ public sealed partial class BoardWindow : Window
             if (!palette.IsEditingColor) HideBoardFlyout(flyout);
         };
         _inkOptionsFlyout = flyout;
-        ShowBoardFlyout(_inkOptionsFlyout, _penCell.Button);
+        ShowBoardFlyout(_inkOptionsFlyout, _isSideBoard ? _sideBoardBar : _penCell.Button);
     }
 
     internal Windows.Graphics.RectInt32 GetToolbarBounds() => WindowChrome.GetScreenBounds(this, _dock);
@@ -806,8 +895,13 @@ public sealed partial class BoardWindow : Window
         return true;
     }
 
-    private void ActivateToolOptions(InkTool tool, Action open)
+    internal void ActivateToolOptions(InkTool tool, Action open)
     {
+        if (!_isSideBoard && SharedToolbarTarget is { } target && !ReferenceEquals(target, this))
+        {
+            target.ActivateToolOptions(tool, open);
+            return;
+        }
         bool active = CurrentController.Tool == tool || tool == InkTool.Pen && CurrentController.Tool == InkTool.Highlighter;
         if (active) open();
         else SetTool(tool);
@@ -881,6 +975,7 @@ public sealed partial class BoardWindow : Window
         }
         UpdateToolHighlight();
         UpdateSelectionActions();
+        if (_isSideBoard) (_shell as ShellController)?.RefreshMainBoardToolbar();
     }
 
     private void UpdateToolHighlight()
@@ -892,7 +987,7 @@ public sealed partial class BoardWindow : Window
             RefreshCellFace(cell);
             if (cell.ColorBadge is not null)
             {
-                cell.ColorBadge.Color = CurrentController.CurrentAttributes.Color;
+                cell.ColorBadge.Color = SharedToolbarTarget.CurrentController.CurrentAttributes.Color;
                 cell.ColorBadge.Visibility = cell.Selected ? Visibility.Visible : Visibility.Collapsed;
             }
         }
@@ -933,7 +1028,7 @@ public sealed partial class BoardWindow : Window
         flyout.Content = new Border { Background = _barBg, BorderBrush = InkCanvas.Controls.Theming.PopupBrushes.ToolPanelBorder(_boardTheme), BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(8), Child = new StackPanel { Children = { header, palette } } };
         _eraserFlyout = flyout;
-        ShowBoardFlyout(_eraserFlyout, _eraserCell.Button);
+        ShowBoardFlyout(_eraserFlyout, _isSideBoard ? _sideBoardBar : _eraserCell.Button);
     }
 
     private void ApplyEraserSize()
@@ -1309,7 +1404,7 @@ public sealed partial class BoardWindow : Window
         try
         {
             await _services.BoardResume.SaveAsync();
-            await SaveArchiveBeforeCloseAsync("退出白板");
+            await SaveArchiveBeforeCloseAsync(Loc.T("settings.archive.reason.exitBoard"));
             if (_closed) return false;
             CurrentController.EndPlayback();
             CurrentController.HideEraserPreview();
@@ -1328,7 +1423,13 @@ public sealed partial class BoardWindow : Window
         }
     }
 
-    internal void CloseForShutdown() { _boardPenPalette?.FlushSliderChanges(); _archiveCloseApproved = true; base.Close(); }
+    internal void CloseForShutdown()
+    {
+        if (_closed) return;
+        _boardPenPalette?.FlushSliderChanges();
+        _archiveCloseApproved = true;
+        CloseNative();
+    }
 
     private void RefreshBackground()
     {
@@ -1360,6 +1461,12 @@ public sealed partial class BoardWindow : Window
             border.BorderBrush = _barBorder;
         }
         foreach (var text in _indicatorTexts) text.Foreground = _barFg;
+        if (_sideBoardBar is not null)
+        {
+            _sideBoardBar.Background = _barBg;
+            _sideBoardBar.BorderBrush = _barBorder;
+            _sidePageText.Foreground = _barFg;
+        }
         _selectionPanel.Background = _barBg;
         _selectionPanel.BorderBrush = _barBorder;
         _selectionPanel.Child = BuildSelectionPanelContent();
@@ -1495,35 +1602,46 @@ public sealed partial class BoardWindow : Window
 
     private void UpdatePageNavigation()
     {
-        string index = $"{_board.CurrentIndex + 1} / {_board.PageCount}";
+        var target = _board;
+        string index = $"{target.CurrentIndex + 1} / {target.PageCount}";
         _pageTextL.Text = index;
         _pageTextR.Text = index;
+        if (_sidePageText is not null) _sidePageText.Text = index;
         // WPF UpdateIndexInfoDisplay: Next becomes 加页 on the last page, in both strips.
-        bool atLast = _board.CurrentIndex == _board.PageCount - 1;
+        bool atLast = target.CurrentIndex == target.PageCount - 1;
         string nextGlyph = atLast ? GlyphAddPage : GlyphNext;
         string nextLabel = atLast ? Loc.T("board.toolbar.addPage") : Loc.T("board.toolbar.nextPage");
-        _nextL.Icon.Glyph = nextGlyph;
+        _nextL.Icon.Text = nextGlyph;
         _nextL.Label.Text = nextLabel;
-        _nextR.Icon.Glyph = nextGlyph;
+        _nextR.Icon.Text = nextGlyph;
         _nextR.Label.Text = nextLabel;
         ToolTipService.SetToolTip(_nextL.Button, nextLabel);
         ToolTipService.SetToolTip(_nextR.Button, nextLabel);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_nextL.Button, nextLabel);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_nextR.Button, nextLabel);
-        bool canNext = !atLast || _board.CanAddPages();
-        SetCellEnabled(_prevL, _board.CurrentIndex > 0);
-        SetCellEnabled(_prevR, _board.CurrentIndex > 0);
+        bool canNext = !atLast || target.CanAddPages();
+        SetCellEnabled(_prevL, target.CurrentIndex > 0);
+        SetCellEnabled(_prevR, target.CurrentIndex > 0);
         SetCellEnabled(_nextL, canNext);
         SetCellEnabled(_nextR, canNext);
-        SetCellEnabled(_addR, _board.CanAddPages());
+        SetCellEnabled(_addR, target.CanAddPages());
+        if (_sideNextCell is not null)
+        {
+            _sideNextCell.Icon.Text = nextGlyph;
+            _sideNextCell.Label.Text = nextLabel;
+            ToolTipService.SetToolTip(_sideNextCell.Button, nextLabel);
+            SetCellEnabled(_sideNextCell, canNext);
+        }
     }
 
     internal void SetPagePaneOpen(bool open)
     {
         if (_closed) return;
+        if (open == _pagePaneOpen && (open || _pageOverlay.Visibility == Visibility.Collapsed)) return;
         DismissBoardFlyout();
         _pagePaneOpen = open;
         _pagePane.IsHitTestVisible = open;
+        _pageOverlay.IsHitTestVisible = open;
         int generation = ++_pagePaneAnimation;
         if (open) _pageOverlay.Visibility = Visibility.Visible;
         PageNavigator.SetOpen(open);
@@ -1556,11 +1674,11 @@ public sealed partial class BoardWindow : Window
             _pageClip?.Dispose(); _pageClip = null;
             _pageClipGeometry?.Dispose(); _pageClipGeometry = null;
             _pageClipSource?.Dispose(); _pageClipSource = null;
-            _dock.Visibility = Visibility.Visible;
+            _dock.Visibility = _isSideBoard ? Visibility.Collapsed : Visibility.Visible;
             return;
         }
         bool overview = PageNavigator.IsOverview;
-        _dock.Visibility = overview ? Visibility.Collapsed : Visibility.Visible;
+        _dock.Visibility = _isSideBoard || overview ? Visibility.Collapsed : Visibility.Visible;
         float width = (float)_contentRoot.ActualWidth, height = (float)_contentRoot.ActualHeight;
         if (width <= 0 || height <= 0) return;
         // Expose the window's native Mica only beneath the page surface.
@@ -1591,31 +1709,59 @@ public sealed partial class BoardWindow : Window
         if (Motion.AnimationsEnabled)
         {
             float distance = PageNavigator.IsOverview ? 0 : (float)(_pagePane.Width + 16) * (_pagePaneRight ? 1 : -1);
+            float startingOffset = _pagePaneVisualInitialized ? _pagePane.Translation.X : open ? distance : 0;
+            float startingOpacity = _pagePaneVisualInitialized ? visual.Opacity : open ? 0 : 1;
             var slide = visual.Compositor.CreateVector3KeyFrameAnimation();
-            slide.InsertKeyFrame(0, new Vector3(open ? distance : 0, 0, 0));
+            slide.InsertKeyFrame(0, new Vector3(startingOffset, 0, 0));
             slide.InsertKeyFrame(1, new Vector3(open ? 0 : distance, 0, 0),
                 visual.Compositor.CreateCubicBezierEasingFunction(new(.16f, 1), new(.3f, 1)));
             slide.Duration = Motion.Normal;
             var fade = visual.Compositor.CreateScalarKeyFrameAnimation();
-            fade.InsertKeyFrame(0, open ? 0 : 1);
+            fade.InsertKeyFrame(0, startingOpacity);
             fade.InsertKeyFrame(1, open ? 1 : 0);
-            fade.Duration = Motion.Fast;
+            fade.Duration = Motion.Normal;
             visual.StartAnimation("Translation", slide);
             visual.StartAnimation("Opacity", fade);
+            _pagePaneVisualInitialized = true;
             await Task.Delay(Motion.Normal);
         }
         if (_closed || generation != _pagePaneAnimation) return;
         visual.StopAnimation("Translation");
         visual.StopAnimation("Opacity");
-        visual.Properties.InsertVector3("Translation", Vector3.Zero);
-        visual.Opacity = 1;
-        if (!open)
+        if (open)
         {
+            visual.Properties.InsertVector3("Translation", Vector3.Zero);
+            visual.Opacity = 1;
+            _pagePaneVisualInitialized = true;
+        }
+        else
+        {
+            visual.Properties.InsertVector3("Translation", new Vector3(
+                PageNavigator.IsOverview ? 0 : (float)(_pagePane.Width + 16) * (_pagePaneRight ? 1 : -1), 0, 0));
+            visual.Opacity = 0;
+            _pagePaneVisualInitialized = false;
             _pageOverlay.Visibility = Visibility.Collapsed;
             PageNavigator.SetOverview(false);
             UpdatePageMaterialClip();
         }
     }
+
+    internal bool AvailableForPageControl => !_closed && !_archiveClosing && AppWindow.IsVisible;
+    internal bool BusyForPageControl
+    {
+        get
+        {
+            var root = _contentRoot.XamlRoot;
+            return root is null || _imagePicking || _mediaPicking || _editingAiCard || _imageImportCancellation is not null ||
+                _pagePaneOpen || CurrentController.HasActiveInteraction || CurrentController.Playback is not null ||
+                CurrentController.IsRegionSelecting || CurrentController.IsRotatingSelection ||
+                AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized } ||
+                KeyboardShortcutScope.HasTextInputFocus(_contentRoot) ||
+                VisualTreeHelper.GetOpenPopupsForXamlRoot(root).Any(popup => popup.IsOpen && popup.Child is not ToolTip);
+        }
+    }
+
+    internal void NavigateExistingPage(int index) => NavigateToPage(index);
 
     private void NavigateToPage(int index)
     {
@@ -1649,12 +1795,29 @@ public sealed partial class BoardWindow : Window
 
     private void UpdateUndoRedo()
     {
-        var history = _board.Current.History;
+        var history = SharedToolbarTarget.CurrentController.History;
         SetCellEnabled(_undoCell, history.CanUndo);
         SetCellEnabled(_redoCell, history.CanRedo);
     }
 
-    private void OnHistoryChanged() => UpdateUndoRedo();
+    private void OnHistoryChanged()
+    {
+        UpdateUndoRedo();
+        if (_isSideBoard) (_shell as ShellController)?.RefreshMainBoardToolbar();
+    }
+
+    internal void RefreshSharedToolbar()
+    {
+        if (_isSideBoard || _closed) return;
+        UpdateToolHighlight();
+        UpdatePageNavigation();
+        UpdateUndoRedo();
+    }
+
+    internal void PlaySideBoardEntrance()
+    {
+        if (_isSideBoard) Motion.PlayEntrance(_contentRoot, -(float)Math.Max(48, _contentRoot.ActualHeight * .28));
+    }
 
     // ---- page binding ---------------------------------------------------------
 
@@ -2063,9 +2226,12 @@ public sealed partial class BoardWindow : Window
         if (!_entrancePlayed)
         {
             _entrancePlayed = true;
-            Motion.PlayEntrance(_leftHost, 20f);
-            Motion.PlayEntrance(_centerHost, 20f);
-            Motion.PlayEntrance(_rightHost, 20f);
+            if (!_isSideBoard)
+            {
+                Motion.PlayEntrance(_leftHost, 20f);
+                Motion.PlayEntrance(_centerHost, 20f);
+                Motion.PlayEntrance(_rightHost, 20f);
+            }
         }
     }
 
@@ -2138,10 +2304,11 @@ public sealed partial class BoardWindow : Window
         _images.SelectionChanged -= OnImageSelectionChanged;
         _media.SelectionChanged -= OnMediaSelectionChanged;
         _media.Dispose();
-        _drawingLayers.Dispose();
-        _surface.Dispose();
         _paper.Draw -= OnDrawPaper;
-        _paper.RemoveFromVisualTree();
+        // WinUI is dismantling the window's XAML tree during Closed.
+        // Remove Win2D controls after native dispatch finishes, when no
+        // children can still be visited by the close/unload callback.
+        DispatcherQueue.TryEnqueue(ReleaseVisualResources);
         if (_boundController is not null)
         {
             _boundController.SelectionChanged -= OnStrokeSelectionChanged;
@@ -2153,6 +2320,23 @@ public sealed partial class BoardWindow : Window
             _boundController.LayersChanged -= OnDrawingOrderChanged;
             _boundController.ActiveInkLayerChanged -= OnDrawingOrderChanged;
         }
+    }
+
+    private bool _visualResourcesReleased;
+
+    private void CloseNative()
+    {
+        base.Close();
+        ReleaseVisualResources();
+    }
+
+    private void ReleaseVisualResources()
+    {
+        if (_visualResourcesReleased) return;
+        _visualResourcesReleased = true;
+        _drawingLayers.Dispose();
+        _surface.Dispose();
+        _paper.RemoveFromVisualTree();
     }
 
     // ---- insert / save / open -------------------------------------------------------
@@ -2234,7 +2418,10 @@ public sealed partial class BoardWindow : Window
         try
         {
             string name = ArchivePolicy.FileName(_services.Settings.Archive, DateTimeOffset.Now,
-                entireBoard ? _board.PageCount : 1, entireBoard ? "整板" : "当前页");
+                entireBoard ? _board.PageCount : 1,
+                entireBoard
+                    ? Loc.T("settings.archive.reason.entireBoard")
+                    : Loc.T("modules.pdf.view.pageLabel", _board.CurrentIndex + 1));
             string path = await _services.PickInkSavePathAsync(this, name);
             if (path is null || _closed || page != CurrentController) return;
             await _services.SaveInkAsync(_board, path, entireBoard);
@@ -2328,6 +2515,7 @@ public sealed partial class BoardWindow : Window
         => WindowChrome.GetScreenBounds(this, (tool switch
         {
             InkTool.Highlighter => _penCell,
+            InkTool.Laser => _laserCell,
             InkTool.Eraser => _eraserCell,
             InkTool.Select => _selectCell,
             InkTool.Shape => _shapeCell,
@@ -2340,8 +2528,8 @@ public sealed partial class BoardWindow : Window
         public Border Face { get; init; }
         public SelectionIndicator Selection { get; init; }
         public bool Selected, Hovered, Pressed;
-        public FontIcon Icon { get; init; }
-        public FontIcon BadgeIcon { get; init; }
+        public TextBlock Icon { get; init; }
+        public TextBlock BadgeIcon { get; init; }
         public TextBlock Label { get; init; }
         public Grid Content { get; init; }
         public Grid IconHost { get; init; }

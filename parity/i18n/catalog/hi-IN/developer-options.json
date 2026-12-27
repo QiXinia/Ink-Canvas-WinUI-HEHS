@@ -1,0 +1,5 @@
+{
+  "settings.extensions.developer.title": "डेवलपर विकल्प",
+  "settings.extensions.developer.enabled": "डेवलपर विकल्प सक्षम करें",
+  "settings.extensions.developer.note": "डेवलपर-विशेष मॉड्यूल केवल इस विकल्प के सक्षम होने पर लोड और दिखाए जाते हैं। बदलाव के बाद Ink Canvas पुनः आरंभ करें।"
+}

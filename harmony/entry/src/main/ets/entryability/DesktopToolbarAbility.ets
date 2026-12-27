@@ -1,24 +1,9 @@
 import { AbilityConstant, UIAbility, Want } from '@kit.AbilityKit';
 import { display, window } from '@kit.ArkUI';
-import { fileIo } from '@kit.CoreFileKit';
-import { parseSettings, setLanguage } from '@inkcanvas/core';
+import { applySavedLanguage } from './AppLanguage';
 import { is2in1 } from '@inkcanvas/platform';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { desktopToolbar, DESKTOP_TOOLBAR_WIDTH, DESKTOP_TOOLBAR_HEIGHT } from './DesktopToolbar';
-
-// 工具栏页面独立 Ability：构建前装载与主页面一致的语言设置。
-function applySavedLanguage(filesDir: string): void {
-  let language = 'auto';
-  try {
-    const path = filesDir + '/Settings.json';
-    if (fileIo.accessSync(path)) {
-      language = parseSettings(fileIo.readTextSync(path)).appearance.language;
-    }
-  } catch (e) {
-    hilog.warn(0, 'InkToolbar', 'language settings unavailable: %{public}s', String(e));
-  }
-  setLanguage(language);
-}
 
 export default class DesktopToolbarAbility extends UIAbility {
   private win: window.Window | null = null;
@@ -42,7 +27,7 @@ export default class DesktopToolbarAbility extends UIAbility {
       this.win = win;
       desktopToolbar.attach(win, () => { this.context.terminateSelf(); }, () =>
         this.context.startAbility({ bundleName: this.context.abilityInfo.bundleName, abilityName: 'EntryAbility' }), stage);
-      applySavedLanguage(this.context.filesDir);
+      applySavedLanguage(this.context);
       await new Promise<void>((resolve, reject) => {
         stage.loadContent('pages/DesktopToolbarPage', error => {
           if (error.code) reject(error);

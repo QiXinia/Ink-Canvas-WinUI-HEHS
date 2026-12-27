@@ -1,6 +1,6 @@
 using System.Numerics;
+using System.Text.Json;
 using System.Text.Json.Serialization;
-using InkCanvas.Core.Latex;
 using InkCanvas.Core.Localization;
 
 namespace InkCanvas.Features.Board.AiObjects;
@@ -37,6 +37,8 @@ internal sealed class BoardTextObjectFile
 /// <summary>JSON DTO for a native formula object; LaTeX remains the editable source of truth.</summary>
 internal sealed class BoardFormulaObjectFile
 {
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement> Extra { get; set; }
     public Guid? Id { get; set; }
     public string Latex { get; set; }
     public string FontFamily { get; set; }
@@ -141,6 +143,7 @@ internal static class BoardAiObjectSerialization
     {
         Id = formula.Id,
         Latex = formula.Latex,
+        Extra = formula.Extra,
         FontFamily = formula.FontFamily,
         FontSize = formula.FontSize,
         Color = formula.Color,
@@ -162,6 +165,7 @@ internal static class BoardAiObjectSerialization
         {
             Id = file?.Id is { } id && id != Guid.Empty ? id : Guid.NewGuid(),
             Latex = file?.Latex,
+            Extra = file?.Extra,
             FontFamily = file?.FontFamily,
             FontSize = file?.FontSize ?? 0,
             Color = file?.Color,
@@ -215,7 +219,9 @@ internal static class BoardAiObjectSerialization
     public static void Normalize(BoardFormulaObject formula)
     {
         if (formula is null) return;
-        formula.Latex = Limit(formula.Latex, LatexToMathML.MaxLatexLength);
+        // An imported expression can exceed the interactive or rendering limits.
+        // Keep its source while the object is moved, copied and saved again.
+        formula.Latex ??= "";
         formula.FontFamily = Limit(formula.FontFamily, 64);
         if (formula.FontFamily.Length == 0) formula.FontFamily = "Cambria Math";
         formula.FontSize = Clamp(formula.FontSize <= 0 ? 30 : formula.FontSize, MinFontSize, MaxFontSize);
@@ -268,7 +274,9 @@ internal static class BoardAiObjectSerialization
     private static string Limit(string value, int maxLength)
     {
         if (string.IsNullOrEmpty(value)) return "";
-        return value.Length <= maxLength ? value : value[..maxLength];
+        if (value.Length <= maxLength) return value;
+        if (maxLength > 0 && char.IsSurrogatePair(value, maxLength - 1)) maxLength--;
+        return value[..maxLength];
     }
 
     private static string NormalizeType(string type) => (type ?? "").Trim().ToLowerInvariant() switch

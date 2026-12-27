@@ -8,15 +8,21 @@ import {
   coursewareFileName,
   importCoursewareFile,
   StorageService,
+  CoursewareVault,
+  allowsOfficeRecovery,
   AutoSaveService,
   captureComponentToPng,
+  shareVisibleCanvas,
   openExternalUrl,
   supportsSystemMaterial,
   supportsSymbolGlyph,
   systemMotionReduced,
   setLogEnabled,
   playCountdownFinish,
-  compressImageBuffer,
+  fitBoardMedia,
+  readBoardPhoto,
+  readBoardMovie,
+  videoExtension,
   COMPRESS_MAX_DIM,
   CountdownPiPService,
   CountdownPiPParams,
@@ -41,12 +47,19 @@ import {
   CanvasAxisInput,
   StylusBinding,
   AiClient,
+  storeAssistantKey,
+  removeAssistantKey,
   AiConfig,
   readAiConfig,
   captureRegionBase64,
+  buildPrompt,
+  CAPTURE_MAX_EDGE,
   describeAiConfig,
   readBoardArchive,
   writeBoardArchive,
+  readDocumentBuffer,
+  writeDocumentBytes,
+  copyDocumentFile,
   saveLibraryBoard
 } from '@inkcanvas/platform';
 import type { AssistantStream } from '@inkcanvas/platform';
@@ -66,6 +79,7 @@ import {
   panelBlurStyle,
   AssistantCard,
   AssistantLibraryPanel,
+  PdfSearchBar,
   MagicLassoEntry,
   AiCaptureOverlay,
   AiGeneratingOverlay,
@@ -73,6 +87,13 @@ import {
   AiNotesPanel,
   ShapeSnapPanel,
   BoardDock,
+  PhoneWorkspace,
+  themeTokens,
+  SelectionBar,
+  selectionSpace,
+  mobileLayout,
+  documentViewport,
+  DocumentViewport,
   BoardNavigator,
   SettingsNavigation,
   SettingsPage,
@@ -93,9 +114,11 @@ import {
   Invalidation
 } from '@inkcanvas/ink';
 import type { DrawCommand, SceneSelectionInput, ISelectionElement } from '@inkcanvas/ink';
-import type { PagePlacement } from '@inkcanvas/platform';
-import { InkStroke, InkColor, InkDocument, parseSettings, stringifySettings, createDefaultSettings, matrixToArray, transformPointByMatrix, PenNib, calibrationMultiplier, normalizePenOffset, PEN_OFFSET_LIMIT, toTaperKind, toPenStyle, toEraserRadius, resetToRecommendation, TaperKind, placeToolbar, summarizeInk, recognizeFromText, buildLectureNotes, shapeSnapOptions, t, setLanguage } from '@inkcanvas/core';
+import type { AnnotatedPdfResult, PagePlacement } from '@inkcanvas/platform';
+import { InkStroke, InkColor, InkDocument, parseSettings, stringifySettings, createDefaultSettings, matrixToArray, transformPointByMatrix, PenNib, calibrationMultiplier, normalizePenOffset, PEN_OFFSET_LIMIT, toTaperKind, toPenStyle, toEraserRadius, resetToRecommendation, TaperKind, placeToolbar, summarizeInk, recognizeFromText, buildLectureNotes, shapeSnapOptions, t, languageTags, languageNativeName } from '@inkcanvas/core';
 import {
+  pdfSearchIndex,
+  AssistantProtocol,
   AssistantState,
   AssistantMode,
   AssistantEventType,
@@ -104,6 +127,11 @@ import {
   beginRecognize,
   applyEvent,
   beginFollowUp,
+  assistantAnswerText,
+  assistantTranscript,
+  retryAssistantTurn,
+  reviseAssistantTurn,
+  AssistantRole,
   finish,
   fail,
   lassoProbe,
@@ -113,11 +141,19 @@ import {
   usableSelection,
   strokeHitByLasso,
   placeCard,
+  assistantCardSize,
   clampPlacement,
-  latexToPlain,
+  assistantFormulaSource,
+  assistantFormulaCandidates,
+  formulaPreview,
+  FORMULA_MAX_EDITABLE,
+  layoutFormula,
   AI_CARD_CONTENT_TYPE
 } from '@inkcanvas/core';
 import type {
+  PdfSearchHit,
+  PdfHighlight,
+  AssistantModelProfile,
   AssistantEvent,
   AssistantSession,
   AssistantRequest,
@@ -126,26 +162,31 @@ import type {
   AssistantToolDefinition,
   AssistantToolResult,
   AssistantViewport,
-  InkStrokePayload,
-  InkPointPayload,
   SelectionRect,
   LassoPoint
 } from '@inkcanvas/core';
 import type { ShapeKind, AppSettings, AdvancedTouchInput } from '@inkcanvas/core';
 import type { AiRegion, AiInkSummary, AiRecognizeResult, LectureNotes, LectureNoteCard, ShapeSnapOption } from '@inkcanvas/core';
-import { CoursewareSession, CountdownEngine, LotteryEngine, BoardDocument, BoardBackground, renderMatrix4Values, applyReplaceRules, lotteryDisplayName, lotteryFlicker, lotteryDrawUnique, lotterySplitGroups, appendTransform, transformedBounds, snapshotGeometry, recordTransform, BoardSelectionElement, parseRoster } from '@inkcanvas/features';
-import type { CoursewareBundle } from '@inkcanvas/features';
-import type { BoardAsset, ElementGeometry } from '@inkcanvas/features';
+import { CoursewareSession, CountdownEngine, LotteryEngine, BoardDocument, BoardBackground, renderMatrix4Values, applyReplaceRules, lotteryDisplayName, lotteryFlicker, lotterySplitGroups, appendTransform, transformedBounds, snapshotGeometry, recordTransform, BoardSelectionElement, parseRoster } from '@inkcanvas/features';
+import { CoursewareRecovery } from '@inkcanvas/features';
+import type { BoardAsset, BoardPageInput, ElementGeometry } from '@inkcanvas/features';
 import { ReplayClock } from '@inkcanvas/core';
 import { BoardArchive, identityMatrix, matrixFromArray, Matrix3x2, multiplyMatrix, invertMatrix } from '@inkcanvas/core';
 import { backgroundName, boardPaper, createDefaultPlotDefinition, plotInk, PLOT_WIDTH, PLOT_HEIGHT } from '@inkcanvas/features';
-import { boardNativeText } from '@inkcanvas/features';
-import type { BoardNativeText } from '@inkcanvas/features';
+import {
+  boardNativeText, insertBoardFormula, editBoardFormula, moveBoardFormula, deleteBoardFormula, hitBoardFormula
+} from '@inkcanvas/features';
+import type { BoardNativeText, BoardFormula } from '@inkcanvas/features';
+import { hitBoardFrame, planBoardCapture } from '@inkcanvas/features';
+import type { BoardCapturePlan } from '@inkcanvas/features';
+import { FormulaView, FormulaEditorPanel } from '@inkcanvas/controls';
 import { FormulaPlotPanel, DesktopMcpPanel, BoardLibraryPanel, BoardCloudPanel, PdfOrganizerPanel } from '@inkcanvas/controls';
 import { BoardCloud, decodeBoardArchive } from '@inkcanvas/platform';
 import type { CloudBoardEntry } from '@inkcanvas/platform';
 import { DesktopMcp } from '@inkcanvas/platform';
-import { desktopToolbar, DESKTOP_TOOLBAR_TOOL, supportsTabletToolbar } from '../entryability/DesktopToolbar';
+import { desktopToolbar, DESKTOP_TOOLBAR_MAIN_VISIBLE, DESKTOP_TOOLBAR_TOOL,
+  supportsTabletToolbar } from '../entryability/DesktopToolbar';
+import { applySavedLanguage } from '../entryability/AppLanguage';
 import { FollowPresentation, listFollowWindows } from '../entryability/DesktopWindowFollow';
 import { WebAnnotationPanel } from './WebAnnotationPanel';
 import type { McpTool } from '@inkcanvas/platform';
@@ -154,16 +195,33 @@ import { picker, fileIo, fileUri } from '@kit.CoreFileKit';
 import { KeyCode } from '@kit.InputKit';
 import { promptAction, matrix4, componentSnapshot, window, screenshot } from '@kit.ArkUI';
 import { registerInkIconFonts } from './InkIconFonts';
-import { OfficeMedia, OfficePage, OfficePageSource, ScanPreview, OFFICE_RENDERER_URL, officeRendererResource } from './OfficePageSource';
-import { PdfInkWriteRecord, pdfInkTransform, restorePdfInk, transformPdfInk } from './PdfEditableInk';
-import { encodePdfInk } from '@inkcanvas/core';
+import { OfficeMedia, OfficePage, OfficePageSource, OFFICE_RENDERER_URL, officeRendererResource } from './OfficePageSource';
+import type { SourceDocument } from '@inkcanvas/platform';
+import { MAX_DOCUMENT, OFFICE_TYPES } from './OfficeContract';
+import { IncomingCourseware, incomingDialogSize, incomingFileLabel, pendingDocument } from './IncomingCourseware';
+import { CoursewareReturn } from './CoursewareReturn';
+import { organizePdf, writeOfficePdf } from './OfficeOutput';
+import { coursewareDataFingerprint } from '@inkcanvas/platform';
+import { PdfInkWriteRecord, pdfInkTransform, restorePdfPages, transformPdfInk } from './PdfEditableInk';
+import { encodePdfInk, MAX_BOARD_BYTES } from '@inkcanvas/core';
+import { pdfBoardPage, pdfBoardTransform } from './PdfBoardImport';
 import { DesktopMcpServer, DESKTOP_MCP_ENDPOINT } from '@inkcanvas/platform';
 import {
-  ConstructionPoint, GeometryConstruction, GEOMETRY_PROVIDER, constructionPlacement, constructionStrokes, newConstruction
+  GeometryConstruction, GEOMETRY_PROVIDER, constructionPlacement, constructionStrokes, newConstruction, parseConstruction
 } from './GeometryConstruction';
+import { ConstructionPanel } from './ConstructionPanel';
+import { ClassroomPanel } from './ClassroomPanel';
+import { ClassroomScores } from './ClassroomMath';
+import { LotteryPanel } from './LotteryPanel';
+import { InkCastPanel } from './InkCastPanel';
+import { InkCastForeground } from './InkCastPages';
 import { PdfReadingLayout, PdfStrokePart } from './PdfReadingLayout';
+import { WordEditorPanel } from './WordEditorPanel';
 import { OfficeTextPanel } from './OfficeTextPanel';
+import type { OfficeMatch } from './OfficeSearch';
 import { OfficeSlidePanel, OfficeSlideThumbnail } from './OfficeSlidePanel';
+import { ASSISTANT_SUFFIXES, readAssistantFile } from './AssistantFiles';
+import { captureSelection } from './AssistantSelection';
 import { OfficeTextBlock, readPresentationText, readWordText } from './OfficeTextReader';
 import { UndoStack } from '@inkcanvas/core';
 import { textRecognition } from '@kit.CoreVisionKit';
@@ -173,20 +231,12 @@ import { util } from '@kit.ArkTS';
 import { url as arkUrl } from '@kit.ArkTS';
 import { image } from '@kit.ImageKit';
 import { media } from '@kit.MediaKit';
-import { camera, cameraPicker } from '@kit.CameraKit';
+import { PaperScanPanel } from './PaperScanPanel';
+import { InkWashPreview } from './InkWashPreview';
+import { washOptions } from '@inkcanvas/core';
+import { ScanPreview } from './PaperScanModel';
 
 const SETTINGS_WIDE_MIN_WIDTH = 720;
-
-interface SavedCourseware {
-  count: number;
-  bundle: CoursewareBundle;
-}
-
-interface AssistantModelProfile {
-  name: string;
-  endpoint: string;
-  model: string;
-}
 
 interface AssistantArchive {
   time: number;
@@ -234,6 +284,7 @@ interface UiPrefs {
   glassIntensity: number;
   // InkCast 局域网墨迹同步（默认关闭，地址可经 hdc rport 指向 127.0.0.1）
   inkCastEnabled: boolean;
+  inkCastConsentVersion?: number;
   inkCastHost: string;
   inkCastPort: number;
   // 透明批注模式：窗口与画布透明，配合系统悬浮窗覆盖教材批注
@@ -248,24 +299,6 @@ interface OcrOutcome {
   Text: string;
   Available: boolean;
 }
-
-// G3 选区工具条重染色板（9 色，与笔板深色套一致）。
-interface SelectionColor {
-  packed: number;
-  hex: string;
-}
-
-const SELECTION_COLORS: SelectionColor[] = [
-  { packed: 0xFF000000, hex: '#FF000000' },
-  { packed: 0xFFFFFFFF, hex: '#FFFFFFFF' },
-  { packed: 0xFFDC2626, hex: '#FFDC2626' },
-  { packed: 0xFF9333CE, hex: '#FF9333CE' },
-  { packed: 0xFFEA580C, hex: '#FFEA580C' },
-  { packed: 0xFFEAB308, hex: '#FFEAB308' },
-  { packed: 0xFF16A34A, hex: '#FF16A34A' },
-  { packed: 0xFF0D9488, hex: '#FF0D9488' },
-  { packed: 0xFF2563EB, hex: '#FF2563EB' }
-];
 
 // 更新日志静态条目（摘要自 CHANGELOG.md；HarmonyOS 移植版随 HAP 分发，不读外部文件）。
 interface ChangelogEntry {
@@ -377,13 +410,14 @@ struct Index {
   @State officeTextTitle: string = '';
   @State officeTextBlocks: OfficeTextBlock[] = [];
   @State officeSlidesOpen: boolean = false;
+  @State officeFocusSearch: boolean = false;
   @State officeSlidesBusy: boolean = false;
   @State officeSlideStart: number = 0;
   @State officeSlideThumbnails: OfficeSlideThumbnail[] = [];
   private officeSlideGeneration: number = 0;
   private presentationWindow: window.Window | null = null;
   private presentationWasMaximized: boolean = false;
-  private presentationWindowChanging: boolean = false;
+  @State presentationWindowChanging: boolean = false;
   @State pptTransitionOpacity: number = 1;
   @State pptTransitionX: number = 0;
   @State pptTransitionY: number = 0;
@@ -398,6 +432,7 @@ struct Index {
   private pptTransitionEpoch: number = 0;
   private pptMediaRelative: string = '';
   private pptAudioPlayer: media.AVPlayer | null = null;
+  private pptVideo: VideoController = new VideoController();
   private pptAudioFile: fileIo.File | null = null;
   @State coursewarePasswordOpen: boolean = false;
   @State coursewarePassword: string = '';
@@ -414,8 +449,15 @@ struct Index {
   @State countdownPiPActive: boolean = false;
   // G3 选区工具条：随选区放置（FloatingToolbarLayout 候选评分，差异化紧凑形态）。
   @State selectionToolbarOpen: boolean = false;
+  @State selectionToolbarWidth: number = 344;
+  @State cloneMode: boolean = false;
+  @State canRaiseSelection: boolean = false;
+  @State canLowerSelection: boolean = false;
+  @State hasInkSelection: boolean = false;
   @State selectionToolbarX: number = 0;
   @State selectionToolbarY: number = 0;
+  private classroomScores: ClassroomScores = new ClassroomScores();
+  @State classroomPanel: string = '';
   @State lotteryOpen: boolean = false;
   @State lotteryNames: string = '';
   @State lotteryResult: string = '';
@@ -425,7 +467,7 @@ struct Index {
   @State lotteryCount: number = 1;
   @State lotterySingle: boolean = false;
   @State lotteryReplace: string = '';
-  @State lotteryReplaceOpen: boolean = false;
+  @State lotteryRemaining: number = -1;
   @State replayOpen: boolean = false;
   @State replayPlaying: boolean = false;
   @State replaySpeed: number = 1;
@@ -441,6 +483,13 @@ struct Index {
   @State storedInkCount: number = 0;
   private settingsScroller: Scroller = new Scroller();
   @State boardOpen: boolean = false;
+  @State shareBusy: boolean = false;
+  @State inkCastPanelOpen: boolean = false;
+  private inkCastForeground: InkCastForeground = new InkCastForeground();
+  @State mobileSheet: string = '';
+  private coursewareFromBoard: boolean = false;
+  private coursewareFromSideBoard: boolean = false;
+  private coursewareReturn: CoursewareReturn | null = null;
   @State boardIndex: number = 0;
   @State boardPageCount: number = 1;
   @State boardBackground: number = 0;
@@ -452,7 +501,7 @@ struct Index {
   @State reduceMotion: boolean = false;
   @State glassEnabled: boolean = true;
   @State glassIntensity: number = 55;
-  @State inkCastEnabled: boolean = true;
+  @State inkCastEnabled: boolean = false;
   @State inkCastHost: string = '127.0.0.1';
   @State inkCastPort: number = 9091;
   @State transparentAnnotate: boolean = false;
@@ -487,16 +536,28 @@ struct Index {
   private pdfSource: PdfPageSource = new PdfPageSource();
   private officeSource: OfficePageSource = new OfficePageSource();
   private courseware: CoursewareSession = new CoursewareSession();
+  private coursewareRecovery: CoursewareRecovery | null = null;
+  private coursewareCheckpointTimer: number = -1;
+  private coursewareRecoveryWarning: boolean = false;
+  private checkpointNoticePending: boolean = false;
+  private coursewarePrivate: boolean = false;
+  private replacingSession: CoursewareSession | null = null;
+  private replacingVersions: Map<number, number> = new Map<number, number>();
+  private wordLayoutDigest: string = '';
+  private lastCoursewarePointers: Map<number, PointerSample> = new Map<number, PointerSample>();
   private coursewareKey: string = '';
   private coursewareSize: number[] = [0, 0];
   private pendingPdfPath: string = '';
   private pendingPdfKey: string = '';
   private pendingPdfName: string = '';
+  private pendingPdfOriginal: SourceDocument | null = null;
   private openedPdfPassword: string = '';
   private annotateView: Matrix3x2 = identityMatrix();
   // D8：课件源 PDF 沙箱路径（保存批注 PDF 用）。
   private coursewareSourcePath: string = '';
+  private originalDocument: SourceDocument | null = null;
   private storage: StorageService | null = null;
+  private mediaCache: StorageService | null = null;
   private countdown: CountdownEngine = new CountdownEngine();
   private countdownPiP: CountdownPiPService = new CountdownPiPService();
   private lottery: LotteryEngine = new LotteryEngine();
@@ -521,12 +582,10 @@ struct Index {
   @State renderHudOpen: boolean = false;
   @State renderHudText: string = '';
   @State scanOpen: boolean = false;
-  @State scanBusy: boolean = false;
-  @State scanSource: ScanPreview | null = null;
-  @State scanOutput: ScanPreview | null = null;
-  @State scanCorners: number[] = [];
-  @State scanCorner: number = -1;
-  @State scanFilter: number = 1;
+  @State scanBack: number = 0;
+  @State scanBackground: boolean = false;
+  @StorageLink('incomingCourseware') @Watch('incomingChanged') incomingCourseware: string = '';
+  @State scanGallery: ScanPreview[] = [];
   @State interactionHints: boolean = false;
   @State boardEdgeHint: boolean = false;
   private edgeHintDocument: InkDocument | null = null;
@@ -537,18 +596,33 @@ struct Index {
   private renderHudAt: number = 0;
   private renderHudFrames: number = 0;
   private renderHudTime: number = 0;
-  @State boardNavigator: BoardNavigatorModel = { bounds: [0, 0, 1, 1], viewport: [], items: [] };
+  @State boardNavigator: BoardNavigatorModel = {
+    bounds: [0, 0, 1, 1], viewport: [], items: [], strokes: [], zoom: 1
+  };
   private boardNavigatorTimer: number = -1;
+  private boardNavigatorContentKey: string = '';
+  private boardNavigatorContentBounds: number[] = [Infinity, Infinity, -Infinity, -Infinity];
+  private boardNavigatorContentItems: number[][] = [];
+  private boardNavigatorContentStrokes: number[][] = [];
   private boardArchive: BoardArchive | null = null;
-  private boardFileBusy: boolean = false;
+  @State boardFileBusy: boolean = false;
   @State activeInkLayer: number = 0;
   @State inkLayerCount: number = 1;
   @State plotOpen: boolean = false;
+  @State formulaOpen: boolean = false;
+  @State formulaInitial: string = '';
+  @State formulaIndex: number = -1;
+  @State formulaDragIndex: number = -1;
+  @State formulaDx: number = 0;
+  @State formulaDy: number = 0;
+  private formulaPointer: number = -1;
+  private formulaStartX: number = 0;
+  private formulaStartY: number = 0;
   @State plotError: string = '';
   @State constructionOpen: boolean = false;
   @State construction: GeometryConstruction = newConstruction();
   @State constructionError: string = '';
-  private constructionGroup: string = '';
+  @State constructionGroup: string = '';
   @State mcpOpen: boolean = false;
   @State mcpBusy: boolean = false;
   private readonly mcpServer: DesktopMcpServer = new DesktopMcpServer();
@@ -575,6 +649,15 @@ struct Index {
   @State cloudStatus: string = '';
   @State cloudNames: string[] = [];
   @State pdfOrganizerOpen: boolean = false;
+  @State pdfSearchOpen: boolean = false;
+  @State pdfQuery: string = '';
+  @State pdfSearchBusy: boolean = false;
+  @State pdfSearchError: string = '';
+  @State pdfHits: PdfSearchHit[] = [];
+  @State pdfHitIndex: number = -1;
+  @State pdfHighlights: PdfHighlight[] = [];
+  private pdfSearchTimer: number = -1;
+  private pdfSearchRun: number = 0;
   @State pdfReadingMode: number = 0;
   @State pdfSingleCover: boolean = true;
   @State pdfWideGutter: boolean = false;
@@ -589,7 +672,10 @@ struct Index {
   private pdfBitmaps: Map<number, image.PixelMap> = new Map<number, image.PixelMap>();
   private pdfRenderTimer: number = -1;
   @State pdfExportBusy: boolean = false;
+  @State pdfImportProgress: string = '';
+  private pdfImportCancelled: boolean = false;
   @State desktopToolbarOpen: boolean = false;
+  @StorageProp(DESKTOP_TOOLBAR_MAIN_VISIBLE) desktopMainVisible: boolean = true;
   @State webAnnotationOpen: boolean = false;
   @State desktopToolbarStarting: boolean = false;
   private pendingFollowTarget: window.MainWindowInfo | null = null;
@@ -598,6 +684,7 @@ struct Index {
   private cloud: BoardCloud | null = null;
   private cloudFiles: CloudBoardEntry[] = [];
   @State boardNativeObjects: BoardNativeText[] = [];
+  @State private boardNativeVersion: number = 0;
   @State boardView: number[] = [1, 0, 0, 1, 0, 0];
   private boardGridSettings: RenderingContextSettings = new RenderingContextSettings(true);
   private boardGridContext: CanvasRenderingContext2D = new CanvasRenderingContext2D(this.boardGridSettings);
@@ -647,8 +734,14 @@ struct Index {
   @State assistantModelNames: string[] = [];
   @State assistantModelIndex: number = 0;
   @State assistantAttachmentNames: string[] = [];
+  @State private assistantAttachmentImages: string[] = [];
+  @State private assistantPicture: string = '';
+  @State private assistantPictureIndex: number = -2;
+  @State private assistantPreviewPending: boolean = false;
+  @State private assistantPendingQuestion: string = '';
   @State assistantArchiveNames: string[] = [];
   @State assistantAttachBusy: boolean = false;
+  @State assistantProfileBusy: boolean = false;
   @State assistantDemoMode: boolean = true;
   private assistantProfiles: AssistantModelProfile[] = [];
   private assistantAttachments: AssistantAttachment[] = [];
@@ -656,6 +749,7 @@ struct Index {
   @State assistantState: number = AssistantState.Idle;
   @State assistantMode: number = AssistantMode.Auto;
   @State assistantText: string = '';
+  @State private assistantFormulaChoices: string[] = [];
   @State assistantFormula: string = '';
   @State assistantStatus: string = '';
   @State assistantError: string = '';
@@ -676,7 +770,6 @@ struct Index {
   private assistantToolResults: AssistantToolResult[] = [];
   private assistantAnchorWorld: SelectionRect | null = null;
   private assistantAnchorView: SelectionRect | null = null;
-  private assistantLastHits: InkStroke[] = [];
   private assistantLastMode: number = AssistantMode.Auto;
   private assistantCardDragX: number = 0;
   private assistantCardDragY: number = 0;
@@ -713,12 +806,24 @@ struct Index {
   @State aiSnapOptions: ShapeSnapOption[] = [];
 
   aboutToDisappear(): void {
+    this.inkCastForeground.setVisible(false);
+    this.inkCast?.close();
+    this.inkCast = null;
+    if (this.pdfImportProgress.length > 0) {
+      this.pdfImportCancelled = true;
+      this.pdfExportBusy = false;
+    }
     void this.restorePresentationWindow().catch(() => {});
     this.releaseOfficeSlideThumbnails();
+    this.releaseBoardPixelMaps();
     this.dismissBoardEdgeHint();
     this.controller.FlushTouchLift();
     this.controller.ClearLaser(false);
-    if (this.mode === 'courseware') this.exitCourseware(false);
+    if (this.mode === 'courseware') {
+      this.flushCoursewareCheckpoint();
+      this.detachCoursewareRecovery(false);
+      this.exitCourseware(false, true);
+    }
     this.cancelCoursewarePassword();
     if (is2in1() || supportsTabletToolbar()) {
       desktopToolbar.releaseHost();
@@ -750,16 +855,26 @@ struct Index {
         this.pendingFollowTarget = null;
         if (visible && followTarget !== null) void this.chooseFollowWindow(followTarget);
         else if (followTarget !== null) this.windowFollowPresentation = null;
+        if (visible && is2in1() && this.transparentAnnotate && followTarget === null) {
+          setTimeout(() => {
+            if (this.desktopToolbarOpen && this.transparentAnnotate) {
+              void desktopToolbar.activate('pen').catch(() => promptAction.showToast({
+                message: t('dialogs.toast.desktopToolbarFailed')
+              }));
+            }
+          }, 300);
+        }
       });
     }
     this.iconFontReady = registerInkIconFonts(this.getUIContext());
     this.storage = new StorageService(getContext(this).filesDir);
+    this.mediaCache = new StorageService(getContext(this).cacheDir);
     // 语言必须在其后任何 t() 之前装载：先读 Settings.json，再初始化助手库等文本。
     const settingsText = this.storage.readText('Settings.json');
     if (settingsText !== null) {
       this.settings = parseSettings(settingsText);
     }
-    setLanguage(this.settings.appearance.language);
+    applySavedLanguage(getContext(this) as common.Context, this.settings.appearance.language);
     this.loadAssistantLibrary();
     this.loadToolPresets();
     this.controller.Document = this.annotateDocument;
@@ -771,6 +886,7 @@ struct Index {
       this.checkBoardEdge();
     };
     this.controller.ToolChanged = () => {
+      this.applyInkColor();
       if (this.interactionHints) this.showInkToolHint();
       this.refreshScene();
     };
@@ -797,6 +913,10 @@ struct Index {
       this.boardImagesVersion++;
       this.selectionToolbarOpen = this.controller.HasSelection;
       if (this.selectionToolbarOpen) {
+        this.cloneMode = this.controller.CloneMode;
+        this.hasInkSelection = this.controller.Selection.length > 0;
+        this.canRaiseSelection = this.controller.CanArrangeSelection(0);
+        this.canLowerSelection = this.controller.CanArrangeSelection(3);
         this.updateSelectionToolbarPosition();
       }
       this.refreshScene();
@@ -838,6 +958,14 @@ struct Index {
       }
     };
     this.setupStylusGesture();
+    this.incomingChanged();
+    if (is2in1() && this.transparentAnnotate && launchMode === 'annotate') {
+      setTimeout(() => {
+        if (!this.desktopToolbarOpen && !this.desktopToolbarStarting && this.transparentAnnotate) {
+          void this.openDesktopToolbar();
+        }
+      }, 600);
+    }
   }
 
   private loadUiPrefs(): void {
@@ -846,6 +974,9 @@ struct Index {
     }
     const text = this.storage.readText('UiPrefs.json');
     if (text === null) {
+      // 电脑端首次运行默认进入独立透明屏幕批注模式。用户可在设置中
+      // 关闭该模式，选择会保存在 UiPrefs.json。
+      this.transparentAnnotate = is2in1();
       return;
     }
     try {
@@ -854,12 +985,16 @@ struct Index {
       this.glassEnabled = prefs.glassEnabled !== false;
       const intensity = prefs.glassIntensity;
       this.glassIntensity = (typeof intensity === 'number' && intensity >= 0 && intensity <= 100) ? intensity : 55;
-      this.inkCastEnabled = prefs.inkCastEnabled !== false;
+      // Old builds persisted true even when the user had never opened the sync setting.
+      this.inkCastEnabled = prefs.inkCastConsentVersion === 1 && prefs.inkCastEnabled === true;
       const castHost = prefs.inkCastHost;
       this.inkCastHost = (typeof castHost === 'string' && castHost.length > 0) ? castHost : '127.0.0.1';
       const castPort = prefs.inkCastPort;
       this.inkCastPort = (typeof castPort === 'number' && castPort > 0 && castPort < 65536) ? castPort : 9091;
-      this.transparentAnnotate = prefs.transparentAnnotate === true;
+      // 兼容旧版 UiPrefs：缺少该字段时按电脑端透明批注处理；
+      // 字段存在时严格尊重用户的开关状态。
+      this.transparentAnnotate = typeof prefs.transparentAnnotate === 'boolean'
+        ? prefs.transparentAnnotate : is2in1();
       this.inkSmoothEnabled = prefs.inkSmoothEnabled === true;
       this.penOffsetX = normalizePenOffset(prefs.penOffsetX);
       this.penOffsetY = normalizePenOffset(prefs.penOffsetY);
@@ -877,6 +1012,7 @@ struct Index {
       glassEnabled: this.glassEnabled,
       glassIntensity: this.glassIntensity,
       inkCastEnabled: this.inkCastEnabled,
+      inkCastConsentVersion: 1,
       inkCastHost: this.inkCastHost,
       inkCastPort: this.inkCastPort,
       transparentAnnotate: this.transparentAnnotate,
@@ -889,6 +1025,7 @@ struct Index {
 
   // 透明批注模式：窗口与画布透明，配合系统悬浮窗覆盖在教材/PPT 上批注。
   private applyWindowTransparency(): void {
+    if (is2in1()) return;
     try {
       window.getLastWindow(getContext(this) as common.UIAbilityContext).then((win: window.Window) => {
         win.setWindowBackgroundColor(this.transparentAnnotate ? '#00000000' : '#FFFFFFFF');
@@ -900,16 +1037,15 @@ struct Index {
     }
   }
 
-  // ---- InkCast 局域网同步：提交后的笔画 / 清屏 / AI 批注推送到 PC 大屏 ----
+  // ---- InkCast 局域网同步：仅推送用户同意同步的笔画与清屏 ----
   private syncInkCast(): void {
-    if (this.inkCast === null) {
-      this.inkCast = new InkCastClient();
+    if (!this.inkCastEnabled) {
+      this.inkCast?.close();
+      this.inkCast = null;
+      return;
     }
-    if (this.inkCastEnabled) {
-      this.inkCast.connect(this.inkCastHost, this.inkCastPort);
-    } else {
-      this.inkCast.close();
-    }
+    if (this.inkCast === null) this.inkCast = new InkCastClient();
+    this.inkCast.connect(this.inkCastHost, this.inkCastPort);
   }
 
   private castLastStroke(): void {
@@ -943,21 +1079,22 @@ struct Index {
     }
   }
 
-  private castAi(result: AiRecognizeResult): void {
-    if (!this.inkCastEnabled || this.inkCast === null) {
-      return;
-    }
-    this.inkCast.sendAi(
-      result.Title,
-      result.Question + (result.Formula !== '' ? ' ' + result.Formula : ''),
-      result.Tags);
-  }
-
   private isMotionReduced(): boolean {
     return this.reduceMotion || this.systemReduceMotion;
   }
 
-  // 断点布局：平板/2in1（md+）走完整布局，手机初步适配（更窄面板）。
+  @Builder
+  private OfficeOutputActions() {
+    Button(t('app.menu.saveAnnotatedPdf')).enabled(!this.coursewareBusy && !this.pdfExportBusy)
+      .onClick(() => { void this.saveAnnotatedCoursewarePdf(); })
+    Button(t('modules.pdf.toolbar.importToBoard')).enabled(!this.coursewareBusy && !this.pdfExportBusy)
+      .onClick(() => { this.pdfOrganizerOpen = true; })
+  }
+
+  private mobileWorkspace(): boolean {
+    return mobileLayout(this.windowWidth, this.windowHeight, this.mode, this.coursewareKind === 'pdf').compact;
+  }
+
   private fullLayout(): boolean {
     return isFullLayout(breakpointForWidth(this.windowWidth));
   }
@@ -984,7 +1121,8 @@ struct Index {
     this.taperIndex = this.settings.canvas.inkStyle;
     this.controller.CurrentAttributes.BaseWidth = this.settings.canvas.inkWidth;
     this.controller.CurrentAttributes.HighlighterAlpha = this.settings.canvas.inkAlpha;
-    // inkStyle 持久化为菜单索引（OriginalMenuCatalog.ToTaperKind 映射，含 4 种模拟压感笔锋）。
+    this.applyInkColor();
+    // inkStyle 使用 Windows 菜单顺序，水墨与普通笔各自保留宽度。
     this.controller.CurrentAttributes.TaperKind = toTaperKind(this.settings.canvas.inkStyle);
     // 笔/荧光笔独立宽度（highlighterWidth 缺省 = 跟随笔宽），切工具互换 BaseWidth。
     this.applyPenWidths();
@@ -1022,9 +1160,21 @@ struct Index {
     }
   }
 
+  private applyInkColor(): void {
+    const highlighter = this.controller.Tool === InkTool.Highlighter;
+    this.currentPacked = highlighter ? (this.settings.canvas.highlighterColor ?? 0xFFEAB308) :
+      (this.settings.canvas.penColor ?? 0xFF000000);
+    this.controller.CurrentAttributes.Color = InkColor.fromPackedArgb(this.currentPacked);
+    this.controller.CurrentAttributes.IsHighlighter = highlighter;
+  }
+
   private applyPenWidths(): void {
     const penWidth = this.widthMenu / 2;
     const highlighterWidth = this.settings.canvas.highlighterWidth;
+    this.settings.canvas.InkWashWidth = Math.max(1, Math.min(120, this.settings.canvas.InkWashWidth));
+    this.settings.canvas.InkWash = washOptions(this.settings.canvas.InkWash);
+    this.controller.InkWashWidth = this.settings.canvas.InkWashWidth;
+    this.controller.InkWash = this.settings.canvas.InkWash;
     this.controller.ConfigurePenWidths(penWidth, typeof highlighterWidth === 'number' ? highlighterWidth : penWidth);
   }
 
@@ -1081,6 +1231,19 @@ struct Index {
     return this.storage?.writeTextAtomic('Settings.json', settingsJson) ?? false;
   }
 
+  private async shareCanvas(): Promise<void> {
+    if (this.shareBusy) return;
+    this.shareBusy = true;
+    try {
+      const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
+      if (!await shareVisibleCanvas(context, 'visibleCanvas')) {
+        promptAction.showToast({ message: t('app.mobile.shareFailed') });
+      }
+    } finally {
+      this.shareBusy = false;
+    }
+  }
+
   private async takeScreenshot(): Promise<void> {
     if (this.storage === null) {
       return;
@@ -1094,7 +1257,7 @@ struct Index {
     }
     const path = this.storage.fullPathPublic(relative);
     const ok = await captureComponentToPng('inkRoot', path);
-    if (ok && this.settings.automation.isAutoSaveStrokesAtScreenshot && this.autoSave !== null) {
+    if (ok && this.canSnapshotInk() && this.settings.automation.isAutoSaveStrokesAtScreenshot && this.autoSave !== null) {
       const strokes = this.controller.Document.Strokes;
       if (strokes.length >= this.settings.automation.minimumAutomationStrokeNumber) {
         this.autoSave.saveSnapshot(strokes, 'screenshot');
@@ -1105,36 +1268,6 @@ struct Index {
 
   build() {
     Stack({ alignContent: Alignment.TopStart }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor(this.boardOpen ? this.boardBackgroundColor() : (this.transparentAnnotate ? Color.Transparent : (this.dark ? '#FF1B1B1B' : '#FFFAFAFA')))
-
-      if (this.boardOpen && this.hasBoardGrid()) {
-        Canvas(this.boardGridContext)
-          .width('100%')
-          .height('100%')
-          .onReady(() => { this.drawBoardGrid(); })
-      }
-
-      if (this.boardOpen) {
-        ForEach(this.orderedBoardAssets(), (asset: BoardAsset) => {
-          if (this.board.Current.Media.indexOf(asset) >= 0) {
-            this.BoardVideo(asset)
-          } else {
-            this.BoardImage(asset)
-          }
-        }, (asset: BoardAsset) => asset.Id + ':' + this.boardImagesVersion)
-        ForEach(this.boardNativeObjects, (object: BoardNativeText) => {
-          Text(object.Content).fontSize(object.FontSize)
-            .fontColor(object.Color.length > 0 ? object.Color : (this.dark ? Color.White : Color.Black))
-            .position({ x: object.Left, y: object.Top }).width(object.Width).height(object.Height)
-            .align(Alignment.TopStart).clip(true)
-            .transform(this.boardObjectMatrix(object.Left, object.Top, object.Width, object.Height, object.Transform))
-            .hitTestBehavior(HitTestMode.None)
-        }, (object: BoardNativeText) => object.Key + ':' + this.boardImagesVersion)
-      }
-
       if (this.officeRendererMounted) {
         Web({ src: OFFICE_RENDERER_URL, controller: this.officeSource.controller })
           .width('100%').height('100%').opacity(0)
@@ -1145,85 +1278,172 @@ struct Index {
           .hitTestBehavior(HitTestMode.None)
       }
 
-      Stack() {
-        if (this.mode === 'courseware' && this.coursewareKind === 'pdf' && this.pdfReadingMode > 0) {
-          ForEach(this.pdfReadingImages, (page: PdfReadingImage) => {
-            Image(page.bitmap).objectFit(ImageFit.Fill)
-              .width(page.width).height(page.height).position({ x: page.x, y: page.y })
-              .hitTestBehavior(HitTestMode.None)
-          }, (page: PdfReadingImage) => page.index.toString())
-        } else if (this.mode === 'courseware' && this.coursewarePage !== null) {
-          Image(this.coursewarePage)
-            .objectFit(ImageFit.Fill)
-            .width(this.coursewareImageRect[2]).height(this.coursewareImageRect[3])
-            .position({ x: this.coursewareImageRect[0], y: this.coursewareImageRect[1] })
-            .opacity(this.pptTransitionOpacity).translate({ x: this.pptTransitionX, y: this.pptTransitionY })
-            .hitTestBehavior(HitTestMode.None)
+      if (this.incomingCourseware && this.incomingCourseware !== 'null' && this.canReceiveDocument()) {
+        Stack({ alignContent: Alignment.Center }) {
+          Row() {}.width('100%').height('100%').backgroundColor('#55000000').hitTestBehavior(HitTestMode.Block)
+          Column({ space: 8 }) {
+            Text(t('app.menu.openCourseware')).fontSize(16).fontWeight(FontWeight.Medium)
+              .fontColor(Color.White).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+            Scroll() {
+              Text(incomingFileLabel(this.incomingCourseware)).fontSize(14).fontColor('#FFB7DEFF')
+                .width('100%').textAlign(TextAlign.Center).wordBreak(WordBreak.BREAK_ALL)
+            }.width('100%').constraintSize({ maxHeight: incomingDialogSize(this.windowWidth, this.windowHeight).labelHeight })
+            Row({ space: 8 }) {
+              Button(t('dialogs.common.cancel')).layoutWeight(1).height(44).backgroundColor('#FF374F69')
+                .onClick(() => { this.incomingCourseware = ''; })
+              Button(t('dialogs.common.open')).layoutWeight(1).height(44)
+                .onClick(() => this.receiveDocument(true))
+            }.width('100%')
+          }.width(incomingDialogSize(this.windowWidth, this.windowHeight).width).padding(14)
+            .backgroundColor('#FF172B44').borderRadius(16).shadow(ShadowStyle.OUTER_DEFAULT_SM)
+        }.width('100%').height('100%').zIndex(42)
+      }
+
+      // Keep the share/export surface free of toolbars, overlays and the off-screen Office WebView.
+      Stack({ alignContent: Alignment.TopStart }) {
+        Column()
+          .width('100%')
+          .height('100%')
+          .backgroundColor(this.boardOpen ? this.boardBackgroundColor() :
+            (this.transparentAnnotate && !is2in1() ? Color.Transparent : (this.dark ? '#FF1B1B1B' : '#FFFAFAFA')))
+
+        if (this.boardOpen && this.hasBoardGrid()) {
+          Canvas(this.boardGridContext)
+            .width('100%')
+            .height('100%')
+            .onReady(() => { this.drawBoardGrid(); })
         }
+
+        if (this.boardOpen) {
+          ForEach(this.orderedBoardAssets(), (asset: BoardAsset) => {
+            if (this.board.Current.Media.indexOf(asset) >= 0) {
+              this.BoardVideo(asset)
+            } else {
+              this.BoardImage(asset)
+            }
+          }, (asset: BoardAsset) => asset.Id + ':' + this.boardImagesVersion)
+          ForEach(this.boardNativeObjects, (object: BoardNativeText) => {
+            if (object.Latex.length > 0) {
+              FormulaView({ latex: object.Latex, fontSize: object.FontSize, ink: this.nativeObjectColor(object),
+                paper: this.board.Current.Images.length || this.board.Current.Media.length ? '' : this.boardBackgroundColor() })
+                .width(object.Width).height(object.Height).position({ x: object.Left, y: object.Top })
+                .transform(this.formulaMatrix(object)).hitTestBehavior(HitTestMode.None)
+            } else {
+              Text(object.Content).fontSize(object.FontSize)
+                .fontColor(this.nativeObjectColor(object))
+                .position({ x: object.Left, y: object.Top }).width(object.Width).height(object.Height)
+                .align(Alignment.TopStart).clip(true)
+                .transform(this.boardObjectMatrix(object.Left, object.Top, object.Width, object.Height, object.Transform))
+                .hitTestBehavior(HitTestMode.None)
+            }
+          }, (object: BoardNativeText) => object.Key + ':' + this.boardNativeVersion)
+        }
+
         Stack() {
-          InkCanvasSurface({
-            onRendererReady: (renderer: CanvasInkRenderer) => {
-              this.renderer = renderer;
-              if (this.windowWidth > 0 && this.windowHeight > 0) {
-                this.controller.ViewCenter.X = this.windowWidth / 2;
-                this.controller.ViewCenter.Y = this.windowHeight / 2;
+          if (this.mode === 'courseware' && this.coursewareKind === 'pdf' && this.pdfReadingMode > 0) {
+            ForEach(this.pdfReadingImages, (page: PdfReadingImage, slot: number) => {
+              Image(page.bitmap).objectFit(ImageFit.Fill)
+                .width(this.pdfReadingImages[slot]?.width ?? 0).height(this.pdfReadingImages[slot]?.height ?? 0)
+                .position({ x: this.pdfReadingImages[slot]?.x ?? 0, y: this.pdfReadingImages[slot]?.y ?? 0 })
+                .hitTestBehavior(HitTestMode.None)
+            }, (page: PdfReadingImage, slot: number) => page.index + ':' + slot)
+          } else if (this.mode === 'courseware' && this.coursewarePage !== null) {
+            Image(this.coursewarePage)
+              .objectFit(ImageFit.Fill)
+              .width(this.coursewareImageRect[2]).height(this.coursewareImageRect[3])
+              .position({ x: this.coursewareImageRect[0], y: this.coursewareImageRect[1] })
+              .opacity(this.pptTransitionOpacity).translate({ x: this.pptTransitionX, y: this.pptTransitionY })
+              .hitTestBehavior(HitTestMode.None)
+          }
+          if (this.pdfSearchOpen) {
+            ForEach(this.pdfHighlights, (box: PdfHighlight, index: number) => {
+              Row().width(this.pdfHighlights[index]?.width ?? 0).height(this.pdfHighlights[index]?.height ?? 0)
+                .position({ x: this.pdfHighlights[index]?.x ?? 0, y: this.pdfHighlights[index]?.y ?? 0 })
+                .backgroundColor('#75FFAD19').hitTestBehavior(HitTestMode.None)
+            }, (box: PdfHighlight, index: number) => index.toString())
+          }
+          Stack() {
+            InkCanvasSurface({
+              onRendererReady: (renderer: CanvasInkRenderer) => {
+                this.renderer = renderer;
+                if (this.windowWidth > 0 && this.windowHeight > 0) {
+                  this.controller.ViewCenter.X = this.windowWidth / 2;
+                  this.controller.ViewCenter.Y = this.windowHeight / 2;
+                }
+                this.renderer.resize(this.windowWidth, this.windowHeight);
+                this.refreshScene();
               }
-              this.renderer.resize(this.windowWidth, this.windowHeight);
-              this.refreshScene();
+            })
+          }
+          .width('100%').height('100%')
+          .onTouch((event: TouchEvent) => { this.handleTouch(event); })
+          .onAxisEvent((event: AxisEvent) => {
+            if (this.pdfReading !== null && !this.overlayBlocksInk() && !this.inFloatingBar(event.x, event.y)) {
+              if (event.hasAxis(AxisType.PINCH_AXIS)) this.zoomPdf(event.action === AxisAction.UPDATE ?
+                event.getPinchAxisScaleValue() / this.pdfPinchScale : 1, event.x, event.y);
+              else if (this.ctrlHeld) this.zoomPdf(Math.exp(-event.getVerticalAxisValue() / 420), event.x, event.y);
+              else this.movePdf(-event.getHorizontalAxisValue(), -event.getVerticalAxisValue());
+              this.pdfPinchScale = event.hasAxis(AxisType.PINCH_AXIS) && event.action !== AxisAction.END ?
+                Math.max(0.01, event.getPinchAxisScaleValue()) : 1;
+              return;
+            }
+            if (this.mode !== 'courseware' && !this.overlayBlocksInk() && !this.inFloatingBar(event.x, event.y)) {
+              this.axisInput.apply(event, this.controller);
+            } else if (this.mode === 'courseware' && this.coursewareKind !== 'pdf' &&
+              !this.overlayBlocksInk() && !this.inFloatingBar(event.x, event.y)) {
+              this.handleOfficeAxis(event);
             }
           })
+          .id('inkCanvas')
         }
         .width('100%').height('100%')
-        .onTouch((event: TouchEvent) => { this.handleTouch(event); })
-        .onAxisEvent((event: AxisEvent) => {
-          if (this.pdfReading !== null && !this.overlayBlocksInk() && !this.inFloatingBar(event.x, event.y)) {
-            if (event.hasAxis(AxisType.PINCH_AXIS)) this.zoomPdf(event.action === AxisAction.UPDATE ?
-              event.getPinchAxisScaleValue() / this.pdfPinchScale : 1, event.x, event.y);
-            else if (this.ctrlHeld) this.zoomPdf(Math.exp(-event.getVerticalAxisValue() / 420), event.x, event.y);
-            else this.movePdf(-event.getHorizontalAxisValue(), -event.getVerticalAxisValue());
-            this.pdfPinchScale = event.hasAxis(AxisType.PINCH_AXIS) && event.action !== AxisAction.END ?
-              Math.max(0.01, event.getPinchAxisScaleValue()) : 1;
-            return;
-          }
-          if (this.mode !== 'courseware' && !this.overlayBlocksInk() && !this.inFloatingBar(event.x, event.y)) {
-            this.axisInput.apply(event, this.controller);
-          } else if (this.mode === 'courseware' && this.coursewareKind !== 'pdf' &&
-            !this.overlayBlocksInk() && !this.inFloatingBar(event.x, event.y)) {
-            this.handleOfficeAxis(event);
-          }
-        })
-        .id('inkCanvas')
-      }
-      .width('100%').height('100%')
-      .id('coursewareInk')
+        .id('coursewareInk')
+      }.width('100%').height('100%').id('visibleCanvas')
 
-      if (this.mode === 'courseware' && this.coursewareKind === 'pdf') {
-        Row({ space: 5 }) {
-          Button(this.pdfReadingMode === 0 ? t('app.courseware.pdfMode.single') : this.pdfReadingMode === 1 ? t('app.courseware.pdfMode.singleContinuous') : t('app.courseware.pdfMode.spreadContinuous'))
-            .onClick(() => this.setPdfReadingMode((this.pdfReadingMode + 1) % 3))
-          Button(t('app.courseware.page')).onClick(() => { this.pdfOrganizerOpen = true; })
-          if (this.pdfReadingMode > 0) {
-            Button('−').onClick(() => this.zoomPdf(0.8, this.windowWidth / 2, this.windowHeight / 2))
-            Button('+').onClick(() => this.zoomPdf(1.25, this.windowWidth / 2, this.windowHeight / 2))
-          }
-          if (this.pdfReadingMode === 2) {
-            Button(this.pdfSingleCover ? t('app.courseware.singleCover') : t('app.courseware.spreadCover')).onClick(() => {
-              this.pdfSingleCover = !this.pdfSingleCover;
-              this.setPdfReadingMode(2);
-            })
-            Button(this.pdfWideGutter ? t('app.courseware.wideGutter') : t('app.courseware.narrowGutter')).onClick(() => {
-              this.pdfWideGutter = !this.pdfWideGutter;
-              this.setPdfReadingMode(2);
-            })
-          }
-        }.position({ x: 10, y: 42 }).constraintSize({ maxWidth: '98%' })
+      if (this.mode === 'courseware' && this.coursewareKind === 'pdf' && (!this.mobileWorkspace() || this.pdfSearchOpen)) {
+        if (this.pdfSearchOpen) {
+          PdfSearchBar({
+            dark: this.dark, busy: this.pdfSearchBusy, query: this.pdfQuery, error: this.pdfSearchError,
+            hits: this.pdfHits, selected: this.pdfHitIndex,
+            onQuery: (query: string) => this.queuePdfSearch(query),
+            onSubmit: () => this.submitPdfSearch(),
+            onStep: (direction: number) => this.stepPdfSearch(direction),
+            onSelect: (index: number) => this.selectPdfHit(index),
+            onClose: () => this.closePdfSearch()
+          }).width(Math.min(500, Math.max(0, this.windowWidth - (this.mobileWorkspace() && this.windowHeight < 480 ? 94 : 24))))
+            .position({ x: 12, y: this.mobileWorkspace() ? 8 : 42 })
+        } else {
+          Scroll() {
+            Row({ space: 5 }) {
+              Button(this.pdfReadingMode === 0 ? t('app.courseware.pdfMode.single') : this.pdfReadingMode === 1 ? t('app.courseware.pdfMode.singleContinuous') : t('app.courseware.pdfMode.spreadContinuous'))
+                .onClick(() => this.setPdfReadingMode((this.pdfReadingMode + 1) % 3))
+              Button(t('app.courseware.page')).onClick(() => { this.pdfOrganizerOpen = true; })
+              Button(t('modules.pdf.sidebar.tabSearch')).onClick(() => this.openPdfSearch())
+              if (this.pdfReadingMode > 0) {
+                Button('−').onClick(() => this.zoomPdf(0.8, this.windowWidth / 2, this.windowHeight / 2))
+                Button('+').onClick(() => this.zoomPdf(1.25, this.windowWidth / 2, this.windowHeight / 2))
+              }
+              if (this.pdfReadingMode === 2) {
+                Button(this.pdfSingleCover ? t('app.courseware.singleCover') : t('app.courseware.spreadCover')).onClick(() => {
+                  this.pdfSingleCover = !this.pdfSingleCover;
+                  this.setPdfReadingMode(2);
+                })
+                Button(this.pdfWideGutter ? t('app.courseware.wideGutter') : t('app.courseware.narrowGutter')).onClick(() => {
+                  this.pdfWideGutter = !this.pdfWideGutter;
+                  this.setPdfReadingMode(2);
+                })
+              }
+            }
+          }.scrollable(ScrollDirection.Horizontal).position({ x: 12, y: 42 }).constraintSize({ maxWidth: '96%' })
+        }
       }
 
-      if (this.mode === 'courseware' && this.isPresentation() && !this.presentationFullscreen) {
+      if (!this.mobileWorkspace() && this.mode === 'courseware' && this.isPresentation() && !this.presentationFullscreen) {
         Scroll() {
           Row({ space: 6 }) {
           Button(t('app.courseware.page')).onClick(() => { void this.openOfficeSlides(); })
           Button(t('app.courseware.text')).onClick(() => { void this.openOfficeText(); })
+          this.OfficeOutputActions()
           Button(t('app.courseware.zoomOut')).enabled(this.coursewareZoom > 0.5).onClick(() => this.zoomCourseware(0.8))
           Button(t('app.courseware.zoomIn')).enabled(this.coursewareZoom < 3).onClick(() => this.zoomCourseware(1.25))
           Button(t('app.courseware.fit')).onClick(() => this.fitCourseware())
@@ -1243,10 +1463,12 @@ struct Index {
         }.scrollable(ScrollDirection.Horizontal).position({ x: 12, y: 42 }).constraintSize({ maxWidth: '96%' })
       }
 
-      if (this.mode === 'courseware' && this.isWord() && !this.presentationFullscreen) {
+      if (!this.mobileWorkspace() && this.mode === 'courseware' && this.isWord() && !this.presentationFullscreen) {
         Scroll() {
           Row({ space: 6 }) {
+          Button(t('app.courseware.page')).enabled(!this.coursewareBusy).onClick(() => { void this.openOfficeSlides(); })
           Button(t('app.courseware.textPreview')).enabled(!this.coursewareBusy).onClick(() => { void this.openOfficeText(); })
+          this.OfficeOutputActions()
           Button(t('app.courseware.systemPreview')).enabled(!this.coursewareBusy).onClick(() => { void this.openWordOriginal(); })
           Button(t('app.courseware.zoomOut')).enabled(this.coursewareZoom > 0.5).onClick(() => this.zoomCourseware(0.8))
           Button(t('app.courseware.zoomIn')).enabled(this.coursewareZoom < 3).onClick(() => this.zoomCourseware(1.25))
@@ -1262,14 +1484,15 @@ struct Index {
           Scroll() {
             Row({ space: 8 }) {
               Button(t('app.courseware.exitPresentation')).onClick(() => { void this.togglePresentationFullscreen(); })
+              Button(t('app.courseware.page')).onClick(() => { void this.openOfficeSlides(); })
               if (this.isPresentation()) {
-                Button(t('app.courseware.page')).onClick(() => { void this.openOfficeSlides(); })
                 Button(t('app.courseware.text')).onClick(() => { void this.openOfficeText(); })
                 Button(t('app.courseware.notesShort')).onClick(() => { this.officeNotesOpen = true; })
               } else {
                 Button(t('app.courseware.body')).onClick(() => { void this.openOfficeText(); })
                 Button(t('app.courseware.edit')).onClick(() => { void this.loadWordRows(0); })
               }
+              this.OfficeOutputActions()
               Button(t('app.courseware.fitPage')).onClick(() => this.fitCourseware())
               Button('−').enabled(this.coursewareZoom > 0.5).onClick(() => this.zoomCourseware(0.8))
               Text(Math.round(this.coursewareZoom * 100) + '%').fontSize(12).fontColor(Color.White)
@@ -1290,41 +1513,50 @@ struct Index {
       if (this.officeNotesOpen || this.pptMediaListOpen || this.pptMediaPath.length > 0) {
         Stack({ alignContent: Alignment.Center }) {
           Row() {}.width('100%').height('100%').backgroundColor('#66000000').hitTestBehavior(HitTestMode.Block)
-          Column({ space: 12 }) {
+          Column({ space: 8 }) {
             Row() {
               Text(this.officeNotesOpen ? t('app.courseware.notes') : this.pptMediaListOpen ? t('app.courseware.embeddedMedia') : this.pptMediaName)
-                .fontSize(18).maxLines(1).layoutWeight(1)
-              Button(t('dialogs.common.close')).enabled(!this.coursewareBusy).onClick(() => {
+                .fontSize(18).maxLines(1).layoutWeight(1).fontColor(themeTokens(this.dark).textPrimary)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+              Button(t('dialogs.common.close')).height(48).constraintSize({ maxWidth: '42%' })
+                .enabled(!this.coursewareBusy).onClick(() => {
                 this.officeNotesOpen = false;
                 this.pptMediaListOpen = false;
                 this.closePresentationMedia();
               })
             }.width('100%')
             if (this.officeNotesOpen) {
-              Scroll() { Text(this.officeNotes || t('app.courseware.noNotes')).width('100%').fontSize(16) }
-                .width('100%').constraintSize({ maxHeight: 420 })
+              Scroll() {
+                Text(this.officeNotes || t('app.courseware.noNotes')).width('100%').fontSize(16).lineHeight(24)
+                  .fontColor(themeTokens(this.dark).textPrimary)
+                  .textSelectable(TextSelectableMode.SELECTABLE_FOCUSABLE).copyOption(CopyOptions.LocalDevice)
+              }.width('100%').constraintSize({ maxHeight: this.mediaViewport() })
             } else if (this.pptMediaListOpen) {
               Scroll() {
                 Column({ space: 6 }) {
                   ForEach(this.pptMedia, (item: OfficeMedia, index: number) => {
                     Button(item.audio ? t('app.courseware.audioMedia', item.label) : t('app.courseware.videoMedia', item.label))
-                      .enabled(!this.coursewareBusy).width('100%')
+                      .enabled(!this.coursewareBusy).width('100%').height(48)
                       .onClick(() => { void this.playPresentationMedia(index); })
                   }, (item: OfficeMedia, index: number) => item.label + index)
                 }.width('100%')
-              }.constraintSize({ maxHeight: 360 }).width('100%')
+              }.constraintSize({ maxHeight: this.mediaViewport() }).width('100%')
             } else if (this.pptAudioState.length > 0) {
               Row({ space: 10 }) {
-                Text(this.pptAudioStateText()).layoutWeight(1)
+                Text(this.pptAudioStateText()).layoutWeight(1).maxLines(2).fontColor(themeTokens(this.dark).textPrimary)
                 Button(this.pptAudioState === PPT_AUDIO_PLAYING ? t('app.courseware.audioPause') : t('app.courseware.audioPlay'))
+                  .height(48).constraintSize({ maxWidth: '50%' })
                   .enabled([PPT_AUDIO_PLAYING, PPT_AUDIO_PAUSED, PPT_AUDIO_COMPLETED].includes(this.pptAudioState))
                   .onClick(() => { void this.togglePresentationAudio(); })
               }.width('100%')
             } else {
-              Video({ src: this.pptMediaPath }).width('100%').aspectRatio(16 / 9).autoPlay(true).controls(true)
+              Video({ src: this.pptMediaPath, controller: this.pptVideo }).width('100%')
+                .height(Math.min(this.mediaViewport(), Math.max(120, this.windowWidth * 0.50)))
+                .objectFit(ImageFit.Contain).autoPlay(!this.scanBackground).controls(true)
+                .onStart(() => { if (this.scanBackground) this.pptVideo.pause(); })
                 .onError(() => { promptAction.showToast({ message: t('dialogs.toast.embeddedMediaUnplayable') }); })
             }
-          }.padding(18).width('88%').constraintSize({ maxWidth: 740 }).borderRadius(12)
+          }.padding(this.mobileWorkspace() ? 10 : 18).width('94%').constraintSize({ maxWidth: 780 }).borderRadius(12)
             .backgroundColor(panelBackground(this.dark, false))
         }.width('100%').height('100%').zIndex(25)
       }
@@ -1332,15 +1564,20 @@ struct Index {
       if (this.officeTextOpen) {
         OfficeTextPanel({
           dark: this.dark, title: this.officeTextTitle, blocks: this.officeTextBlocks,
+          useIconFont: this.iconFontReady, viewWidth: this.windowWidth, viewHeight: this.windowHeight,
           onClose: () => { this.officeTextOpen = false; },
-          onInsert: (text: string) => this.insertOfficeText(text)
+          onInsert: (text: string) => { this.officeTextOpen = false; this.insertBoardText(text); }
         })
       }
 
       if (this.officeSlidesOpen) {
         OfficeSlidePanel({
-          dark: this.dark, current: this.coursewareIndex, count: this.coursewareCount,
+          dark: this.dark, useIconFont: this.iconFontReady, current: this.coursewareIndex, count: this.coursewareCount,
           start: this.officeSlideStart, thumbnails: this.officeSlideThumbnails, busy: this.officeSlidesBusy,
+          wordPages: this.isWord(), focusSearch: this.officeFocusSearch, viewWidth: this.windowWidth, viewHeight: this.windowHeight,
+          cancelThumbnails: () => { this.releaseOfficeSlideThumbnails(); },
+          onFind: (query: string, start: number, size: number): Promise<OfficeMatch[]> =>
+            this.officeSource.findText(query, start, size),
           onNavigate: (index: number) => {
             this.officeSlidesOpen = false;
             this.releaseOfficeSlideThumbnails();
@@ -1355,49 +1592,21 @@ struct Index {
       }
 
       if (this.wordEditorOpen) {
-        Stack({ alignContent: Alignment.Center }) {
-          Row() {}.width('100%').height('100%').backgroundColor('#66000000').hitTestBehavior(HitTestMode.Block)
-          Column({ space: 8 }) {
-            Row() {
-              Text(t('app.office.wordBody')).fontSize(19).layoutWeight(1)
-              Button(t('dialogs.common.close')).enabled(!this.coursewareBusy).onClick(() => { this.wordEditorOpen = false; })
-            }.width('100%')
-            if (this.wordIndex < 0) {
-              List() {
-                ForEach(this.wordRows, (row: string, index: number) => {
-                  ListItem() {
-                    Text(row || t('app.office.emptyParagraph')).maxLines(3).textOverflow({ overflow: TextOverflow.Ellipsis })
-                      .width('100%').padding(9).onClick(() => {
-                        this.wordIndex = this.wordOffset + index;
-                        this.wordText = row;
-                      })
-                  }
-                }, (_: string, index: number) => (this.wordOffset + index).toString())
-              }.width('100%').layoutWeight(1)
-              Row({ space: 8 }) {
-                Button(t('app.office.previousGroup')).enabled(this.wordOffset > 0 && !this.coursewareBusy)
-                  .onClick(() => { void this.loadWordRows(this.wordOffset - 24); })
-                Text(this.wordParagraphCount > 0 ?
-                  (this.wordOffset + 1) + '–' + Math.min(this.wordOffset + 24, this.wordParagraphCount) + ' / ' + this.wordParagraphCount :
-                  t('app.office.noEditableParagraphs')).layoutWeight(1).textAlign(TextAlign.Center)
-                Button(t('app.office.nextGroup')).enabled(this.wordOffset + 24 < this.wordParagraphCount && !this.coursewareBusy)
-                  .onClick(() => { void this.loadWordRows(this.wordOffset + 24); })
-              }.width('100%')
-            } else {
-              TextArea({ text: this.wordText }).layoutWeight(1).width('100%').maxLength(24000)
-                .onChange((value: string) => { this.wordText = value; })
-              Row({ space: 8 }) {
-                Button(t('dialogs.common.cancel')).enabled(!this.coursewareBusy).onClick(() => { this.wordIndex = -1; })
-                if (this.assistantAnswerReady) {
-                  Button(t('app.office.useAssistantBody')).enabled(!this.coursewareBusy)
-                    .onClick(() => { this.wordText = this.latestAssistantAnswer.replace(/[\u0000-\u001f]+/g, ' ').slice(0, 24000); })
-                }
-                Button(t('app.office.applyChanges')).enabled(!this.coursewareBusy).onClick(() => { void this.applyWordParagraph(); })
-              }
-            }
-          }.padding(18).width('92%').height('76%').constraintSize({ maxWidth: 650 }).borderRadius(12)
-            .backgroundColor(panelBackground(this.dark, false))
-        }.width('100%').height('100%').zIndex(25)
+        WordEditorPanel({
+          dark: this.dark, useIconFont: this.iconFontReady, viewWidth: this.windowWidth, viewHeight: this.windowHeight,
+          rows: this.wordRows, total: this.wordParagraphCount, first: this.wordOffset, index: this.wordIndex,
+          draft: $wordText, busy: this.coursewareBusy, dirty: this.wordDirty || this.wordDraftChanged(),
+          hasAnswer: this.assistantAnswerReady,
+          onEdit: (index: number) => {
+            this.wordIndex = index;
+            this.wordText = this.wordRows[index - this.wordOffset];
+          },
+          onLoad: (offset: number) => { void this.loadWordRows(offset); },
+          onSave: () => { void this.saveWordCopy(); },
+          onApply: () => { void this.applyWordParagraph(); },
+          onUseAnswer: () => { this.wordText = this.latestAssistantAnswer.replace(/[\u0000-\u001f]+/g, ' ').slice(0, 24000); },
+          onClose: (leave: boolean) => { void this.leaveWordEditor(leave); }
+        })
       }
 
       // 常驻覆盖层画布（套索路径 / 落点动画预览；不参与命中测试）。
@@ -1406,58 +1615,16 @@ struct Index {
         .height('100%')
         .hitTestBehavior(HitTestMode.None)
         .onReady(() => { this.drawLassoOverlay(); })
-      // G3 选区工具条（ArkTS 差异化紧凑形态；位置走 placeToolbar 候选评分）。
-      if (this.selectionToolbarOpen) {
-        Row({ space: 6 }) {
-          Text(t('app.ai.recognizeQuestion'))
-            .fontSize(12).fontColor('#FF05070C').padding(6)
-            .linearGradient({ angle: 135, colors: [['#FF38E1FF', 0.0], ['#FF2E7BFF', 1.0]] })
-            .borderRadius(4)
-            .onClick(() => { this.selectionToolbarOpen = false; this.openAiCapture(0); })
-          Text(this.controller.CloneMode ? t('app.selection.cloneOn') : t('app.selection.clone'))
-            .fontSize(12).fontColor(Color.White).padding(6)
-            .backgroundColor(this.controller.CloneMode ? '#FF0067C0' : '#99000000').borderRadius(4)
-            .onClick(() => {
-              this.controller.CloneMode = !this.controller.CloneMode;
-              this.refreshScene();
-            })
-          ForEach(SELECTION_COLORS, (color: SelectionColor) => {
-            Circle()
-              .width(20).height(20)
-              .fill(color.hex)
-              .stroke('#66FFFFFF')
-              .strokeWidth(1)
-              .onClick(() => { this.recolorSelection(color.packed); })
-          }, (color: SelectionColor) => color.hex)
-          Text('B+').fontSize(12).fontColor(Color.White).padding(6).backgroundColor('#99000000').borderRadius(4)
-            .onClick(() => { this.controller.ScaleSelectionWidth(1.25); })
-          Text('B-').fontSize(12).fontColor(Color.White).padding(6).backgroundColor('#99000000').borderRadius(4)
-            .onClick(() => { this.controller.ScaleSelectionWidth(0.8); })
-          Text(t('dialogs.common.restore')).fontSize(12).fontColor(Color.White).padding(6).backgroundColor('#99000000').borderRadius(4)
-            .onClick(() => { this.controller.RestoreSelectionWidth(); })
-          Text(t('app.selection.bringToFront')).fontSize(12).fontColor(Color.White).padding(6)
-            .backgroundColor(this.controller.CanArrangeSelection(0) ? '#99000000' : '#4D000000').borderRadius(4)
-            .onClick(() => { this.controller.ArrangeSelection(0); })
-          Text(t('app.selection.moveForward')).fontSize(12).fontColor(Color.White).padding(6)
-            .backgroundColor(this.controller.CanArrangeSelection(1) ? '#99000000' : '#4D000000').borderRadius(4)
-            .onClick(() => { this.controller.ArrangeSelection(1); })
-          Text(t('app.selection.moveBackward')).fontSize(12).fontColor(Color.White).padding(6)
-            .backgroundColor(this.controller.CanArrangeSelection(2) ? '#99000000' : '#4D000000').borderRadius(4)
-            .onClick(() => { this.controller.ArrangeSelection(2); })
-          Text(t('app.selection.sendToBack')).fontSize(12).fontColor(Color.White).padding(6)
-            .backgroundColor(this.controller.CanArrangeSelection(3) ? '#99000000' : '#4D000000').borderRadius(4)
-            .onClick(() => { this.controller.ArrangeSelection(3); })
-          Text(t('dialogs.common.delete')).fontSize(12).fontColor(Color.White).padding(6).backgroundColor('#FFC0392B').borderRadius(4)
-            .onClick(() => { this.controller.DeleteSelection(); })
-          Text('✕').fontSize(12).fontColor(Color.White).padding(6).backgroundColor('#99000000').borderRadius(4)
-            .onClick(() => { this.controller.ClearSelection(); })
-        }
-        .padding(6)
-        .backgroundColor(panelBackground(this.dark, this.blurEnabled))
-        .backgroundBlurStyle(panelBlurStyle(this.blurEnabled))
-        .borderRadius(10)
-        .position({ x: this.selectionToolbarX, y: this.selectionToolbarY })
-        .transition(overlayTransition(this.isMotionReduced()))
+      if (this.selectionToolbarOpen && !this.mobileSheet && !this.presentationFullscreen && !this.assistantOpen) {
+        SelectionBar({
+          dark: this.dark, enableBlur: this.blurEnabled, useIconFont: this.iconFontReady,
+          widthVp: this.selectionToolbarWidth, cloneMode: this.cloneMode, hasInk: this.hasInkSelection,
+          canRaise: this.canRaiseSelection, canLower: this.canLowerSelection,
+          onCommand: (key: string) => this.handleSelectionCommand(key),
+          onColor: (packed: number) => this.recolorSelection(packed),
+          onArrange: (layer: number) => this.controller.ArrangeSelection(layer)
+        }).position({ x: this.selectionToolbarX, y: this.selectionToolbarY })
+          .transition(overlayTransition(this.isMotionReduced()))
       }
 
       if (this.cursorVisible && (this.settings.canvas.isShowCursor || this.controller.Tool === InkTool.Eraser)) {
@@ -1529,7 +1696,7 @@ struct Index {
         .hitTestBehavior(HitTestMode.Transparent)
       }
 
-      if (this.mode === 'courseware' && !this.presentationFullscreen && this.settings.behavior.isShowBottomPPTNavigationPanel) {
+      if (!this.mobileWorkspace() && this.mode === 'courseware' && !this.presentationFullscreen && this.settings.behavior.isShowBottomPPTNavigationPanel) {
         Stack({ alignContent: Alignment.Bottom }) {
           Row({ space: 12 }) {
             Text(t('app.courseware.previousPage'))
@@ -1570,7 +1737,7 @@ struct Index {
         .hitTestBehavior(HitTestMode.Transparent)
       }
 
-      if (this.mode === 'courseware' && !this.presentationFullscreen && is2in1()) {
+      if (!this.mobileWorkspace() && this.mode === 'courseware' && !this.presentationFullscreen && is2in1()) {
         Text(this.coursewareName)
           .position({ x: 12, y: this.settings.behavior.isShowBottomPPTNavigationPanel ? 12 : 52 })
           .constraintSize({ maxWidth: '50%' })
@@ -1580,7 +1747,7 @@ struct Index {
           .hitTestBehavior(HitTestMode.None)
       }
 
-      if (this.mode === 'courseware' && !this.presentationFullscreen && !this.settings.behavior.isShowBottomPPTNavigationPanel) {
+      if (!this.mobileWorkspace() && this.mode === 'courseware' && !this.presentationFullscreen && !this.settings.behavior.isShowBottomPPTNavigationPanel) {
         Button(t('app.courseware.assistant'), { type: ButtonType.Normal })
           .position({ x: 12, y: 12 }).backgroundColor('#E6242833')
           .onClick(() => this.explainCoursewarePage())
@@ -1626,7 +1793,7 @@ struct Index {
         }.width('100%').height('100%').zIndex(26)
       }
 
-      if (this.mode === 'courseware' && !this.presentationFullscreen && this.settings.behavior.isShowSidePPTNavigationPanel) {
+      if (!this.mobileWorkspace() && this.mode === 'courseware' && !this.presentationFullscreen && this.settings.behavior.isShowSidePPTNavigationPanel) {
         Stack({ alignContent: Alignment.Start }) {
           Column({ space: 8 }) {
             Text('▲')
@@ -1653,9 +1820,10 @@ struct Index {
             highlighter: this.paletteHighlighter,
             dark: this.dark,
             lightColorScheme: !this.dark,
+            availableHeight: this.windowHeight - this.floatingBarMenuBottomInset() - 12,
             widthMenu: this.paletteHighlighter && typeof this.settings.canvas.highlighterWidth === 'number'
               ? this.settings.canvas.highlighterWidth * 2
-              : this.widthMenu,
+              : (!this.paletteHighlighter && this.taperIndex === 7 ? this.settings.canvas.InkWashWidth : this.widthMenu),
             alpha: this.alpha,
             taperIndex: this.taperIndex,
             currentPacked: this.currentPacked,
@@ -1664,24 +1832,23 @@ struct Index {
             showNibToggler: this.settings.appearance.isEnableDisPlayNibModeToggler,
             penNib: this.settings.canvas.penNib,
             onColor: (packed: number) => {
-              this.currentPacked = packed;
-              this.controller.CurrentAttributes.Color = InkColor.fromPackedArgb(packed);
+              if (this.paletteHighlighter) this.settings.canvas.highlighterColor = packed;
+              else this.settings.canvas.penColor = packed;
+              this.applyInkColor();
+              this.touchSettings();
               this.paletteOpen = false;
             },
             onWidth: (stored: number) => {
               if (this.paletteHighlighter) {
                 // 荧光笔独立宽度（canvas.highlighterWidth，null=跟随笔宽；菜单上限 120）。
                 this.settings.canvas.highlighterWidth = Math.min(stored, 60);
-                this.controller.ConfigurePenWidths(this.settings.canvas.inkWidth, this.settings.canvas.highlighterWidth);
+              } else if (this.taperIndex === 7) {
+                this.settings.canvas.InkWashWidth = stored;
               } else {
                 this.widthMenu = stored * 2;
-                const highlighter = typeof this.settings.canvas.highlighterWidth === 'number'
-                  ? this.settings.canvas.highlighterWidth
-                  : stored;
-                this.controller.ConfigurePenWidths(stored, highlighter);
               }
-              this.controller.CurrentAttributes.BaseWidth = stored;
-              this.persistSettings();
+              this.applyPenWidths();
+              this.touchSettings();
             },
             onAlpha: (value: number) => {
               this.alpha = value;
@@ -1708,7 +1875,7 @@ struct Index {
               this.paletteOpen = false;
             }
           })
-            .margin({ bottom: 170 })
+            .margin({ bottom: this.floatingBarMenuBottomInset() })
             .transition(overlayTransition(this.isMotionReduced()))
         }
         .width('100%')
@@ -1723,6 +1890,7 @@ struct Index {
             selectedKind: this.selectedShape,
             uiScale: this.settings.appearance.enableViewboxFloatingBarScaleTransform / 100,
             materialBlur: this.blurEnabled,
+            onClose: () => { this.shapeOpen = false; },
             onSelect: (kind: number, longPress: boolean) => {
               this.selectedShape = kind;
               this.controller.SelectShape(kind as ShapeKind, longPress);
@@ -1732,7 +1900,7 @@ struct Index {
               }
             }
           })
-            .margin({ bottom: 170 })
+            .margin({ bottom: this.floatingBarMenuBottomInset() })
             .transition(overlayTransition(this.isMotionReduced()))
         }
         .width('100%')
@@ -1814,76 +1982,40 @@ struct Index {
         .hitTestBehavior(this.countdownFullscreen ? HitTestMode.Default : HitTestMode.Transparent)
       }
 
+      if (this.classroomPanel.length > 0) {
+        ClassroomPanel({
+          dark: this.dark, viewWidth: this.windowWidth, viewHeight: this.windowHeight,
+          scoring: this.classroomPanel === 'scoreboard', board: this.classroomScores,
+          onInsert: (text: string) => { this.classroomPanel = ''; this.insertBoardText(text); },
+          onClose: () => { this.classroomPanel = ''; }
+        })
+      }
+
       if (this.lotteryOpen) {
-        Stack({ alignContent: Alignment.Center }) {
-          Column({ space: 12 }) {
-            Text(t('app.lottery.title')).fontSize(20).fontWeight(FontWeight.Medium).fontColor(this.dark ? Color.White : Color.Black)
-            if (this.lotteryGroups.length === 0) {
-              TextArea({ text: this.lotteryNames, placeholder: t('app.lottery.namesPlaceholder') })
-                .width(280).height(110)
-                .onChange((value: string) => { this.lotteryNames = value; })
-              if (this.lotteryReplaceOpen) {
-                TextArea({ text: this.lotteryReplace, placeholder: t('app.lottery.replacePlaceholder') })
-                  .width(280).height(70)
-                  .onChange((value: string) => { this.lotteryReplace = value; })
-              }
-              Row({ space: 8 }) {
-                Text(t('app.lottery.peopleCount')).fontSize(13).fontColor(this.dark ? Color.White : Color.Black)
-                Text('-').fontSize(16).fontColor(Color.White).padding({ left: 10, right: 10, top: 4, bottom: 4 }).backgroundColor('#FF888888').borderRadius(4)
-                  .onClick(() => { this.lotteryCount = Math.max(1, this.lotteryCount - 1); })
-                Text(this.lotteryCount.toString()).fontSize(15).fontColor(this.dark ? Color.White : Color.Black)
-                Text('+').fontSize(16).fontColor(Color.White).padding({ left: 10, right: 10, top: 4, bottom: 4 }).backgroundColor('#FF888888').borderRadius(4)
-                  .onClick(() => { this.lotteryCount = Math.min(99, this.lotteryCount + 1); })
-              }
-              Row({ space: 8 }) {
-                Text(this.lotteryNoRepeat ? t('app.lottery.noRepeatOn') : t('app.lottery.noRepeatOff')).fontSize(13).fontColor(this.dark ? Color.White : Color.Black)
-                  .onClick(() => {
-                    this.lotteryNoRepeat = !this.lotteryNoRepeat;
-                    this.settings.randSettings.isNotRepeatName = this.lotteryNoRepeat;
-                    this.persistSettings();
-                  })
-                Text(this.lotterySingle ? t('app.lottery.singleOn') : t('app.lottery.singleOff')).fontSize(13).fontColor(this.dark ? Color.White : Color.Black)
-                  .onClick(() => { this.lotterySingle = !this.lotterySingle; })
-                Text(this.lotteryReplaceOpen ? t('app.lottery.hideReplacements') : t('app.lottery.replacements')).fontSize(13).fontColor(this.dark ? Color.White : Color.Black)
-                  .onClick(() => { this.lotteryReplaceOpen = !this.lotteryReplaceOpen; })
-                Text(t('dialogs.lottery.importAccessible')).fontSize(13).fontColor(Color.White).padding(6).backgroundColor('#FF0067C0').borderRadius(4)
-                  .onClick(() => { this.importRoster(); })
-              }
-            }
-            if (this.lotteryGroups.length > 0) {
-              Row({ space: 16 }) {
-                ForEach(this.lotteryGroups, (group: string, idx: number) => {
-                  Text(group)
-                    .fontSize(this.lotteryGroups.length > 1 ? 22 : 32)
-                    .fontColor('#FF0067C0')
-                    .textAlign(TextAlign.Center)
-                }, (group: string, idx: number) => idx.toString() + ':' + group)
-              }
-            } else {
-              Text(this.lotteryResult).fontSize(32).fontColor('#FF0067C0')
-            }
-            Row({ space: 10 }) {
-              Text(this.lotteryRolling ? t('app.lottery.rolling') : t('app.lottery.draw'))
-                .fontSize(16).fontColor(Color.White).padding({ left: 20, right: 20, top: 10, bottom: 10 })
-                .backgroundColor(this.lotteryRolling ? '#FF999999' : '#FF0067C0').borderRadius(8)
-                .onClick(() => { this.rollLottery(); })
-              if (this.lotteryGroups.length > 0) {
-                Text(t('app.lottery.drawAgain')).fontSize(14).fontColor(Color.White).padding(8).backgroundColor('#FF888888').borderRadius(6)
-                  .onClick(() => { this.lotteryGroups = []; this.lotteryResult = ''; })
-              }
-              Text(t('dialogs.common.close')).fontSize(14).fontColor(Color.White).padding(8).backgroundColor('#FF666666').borderRadius(6)
-                .onClick(() => { this.lotteryOpen = false; this.stopLotteryTimer(); this.lotteryRolling = false; })
-            }
-          }
-          .padding(24)
-          .backgroundColor(panelBackground(this.dark, this.blurEnabled))
-          .backgroundBlurStyle(panelBlurStyle(this.blurEnabled))
-          .borderRadius(16)
-          .geometryTransition(sharedId('lottery', this.isMotionReduced()))
-          .transition(panelTransition(this.isMotionReduced()))
-        }
-        .width('100%').height('100%')
-        .hitTestBehavior(HitTestMode.Transparent)
+        LotteryPanel({
+          dark: this.dark, blurEnabled: this.blurEnabled, reduced: this.isMotionReduced(),
+          viewWidth: this.windowWidth, viewHeight: this.windowHeight,
+          names: $lotteryNames, replacements: $lotteryReplace, count: $lotteryCount, single: $lotterySingle,
+          noRepeat: this.lotteryNoRepeat, busy: this.lotteryRolling, groups: this.lotteryGroups,
+          result: this.lotteryResult, remaining: this.lotteryRemaining,
+          onToggle: () => {
+            this.lotteryNoRepeat = !this.lotteryNoRepeat;
+            this.lottery.NoRepeat = this.lotteryNoRepeat;
+            this.lotteryRemaining = -1;
+            this.settings.randSettings.isNotRepeatName = this.lotteryNoRepeat;
+            this.persistSettings();
+          },
+          onImport: () => { this.importRoster(); },
+          onDraw: () => { this.rollLottery(); },
+          onReset: () => {
+            this.lottery.reset();
+            this.lotteryRemaining = this.lottery.RemainingCount;
+            this.editLottery();
+          },
+          onEdit: () => { this.editLottery(); },
+          onRosterEdited: () => { this.lotteryRemaining = -1; this.lotteryResult = ''; },
+          onClose: () => { this.closeLottery(); }
+        })
       }
 
       if (this.replayOpen) {
@@ -1947,63 +2079,6 @@ struct Index {
         }
         .width('100%').height('100%')
         .zIndex(10)
-      }
-
-      if (this.boardOpen) {
-        Stack({ alignContent: Alignment.TopStart }) {
-          if (!this.fullLayout()) {
-          Column({ space: 8 }) {
-            // 页面浮条
-            Row({ space: 6 }) {
-              Text(t('app.board.pageLabel', (this.boardIndex + 1) + '/' + this.boardPageCount)).fontSize(13).fontColor(Color.White)
-              Text(t('app.courseware.previousPage')).fontSize(12).fontColor(Color.White).padding(6).backgroundColor('#99000000').borderRadius(4)
-                .onClick(() => { this.boardNavigate(-1); })
-              Text(t('app.courseware.nextPage')).fontSize(12).fontColor(Color.White).padding(6).backgroundColor('#99000000').borderRadius(4)
-                .onClick(() => { this.boardNavigate(1); })
-              Text(t('app.board.addPage')).fontSize(12).fontColor(Color.White).padding(6).backgroundColor('#99000000').borderRadius(4)
-                .onClick(() => { this.board.addPage(); this.syncBoard(); })
-              Text(t('dialogs.common.delete')).fontSize(12).fontColor(Color.White).padding(6).backgroundColor('#99000000').borderRadius(4)
-                .onClick(() => { this.board.removePage(this.boardIndex); this.syncBoard(); })
-              Text(t('app.board.clearPage')).fontSize(12).fontColor(Color.White).padding(6).backgroundColor('#99000000').borderRadius(4)
-                .onClick(() => { this.clearBoardPage(); })
-              Text(t('app.board.cloneToNewPage')).fontSize(12).fontColor(Color.White).padding(6).backgroundColor('#99000000').borderRadius(4)
-                .onClick(() => { this.cloneSelectionToNewPage(); })
-            }
-            .padding(8).backgroundColor('#CC1A1A1A').borderRadius(8)
-            // 背景浮条
-            Row({ space: 6 }) {
-              Text(t('app.board.paperBlack')).fontSize(12).fontColor(Color.White).padding(6).backgroundColor('#99000000').borderRadius(4)
-                .onClick(() => { this.setBoardPaper(BoardBackground.Black); })
-              Text(t('app.board.paperWhite')).fontSize(12).fontColor(Color.White).padding(6).backgroundColor('#99000000').borderRadius(4)
-                .onClick(() => { this.setBoardPaper(BoardBackground.White); })
-              Text(t('app.board.paperGrid')).fontSize(12).fontColor(Color.White).padding(6).backgroundColor('#99000000').borderRadius(4)
-                .onClick(() => { this.setBoardPaper(BoardBackground.Grid); })
-              Text(t('app.board.paperLined')).fontSize(12).fontColor(Color.White).padding(6).backgroundColor('#99000000').borderRadius(4)
-                .onClick(() => { this.setBoardPaper(BoardBackground.Lined); })
-            }
-            .padding(8).backgroundColor('#CC1A1A1A').borderRadius(8)
-            // 文件浮条
-            Row({ space: 6 }) {
-              Text(t('app.board.insertImage')).fontSize(12).fontColor(Color.White).padding(6).backgroundColor('#99000000').borderRadius(4)
-                .onClick(() => { this.insertBoardImage(); })
-              Text(t('app.board.insertVideo')).fontSize(12).fontColor(Color.White).padding(6).backgroundColor('#99000000').borderRadius(4)
-                .onClick(() => { this.insertBoardVideo(); })
-              Text(t('dialogs.common.save')).fontSize(12).fontColor(Color.White).padding(6).backgroundColor('#99000000').borderRadius(4)
-                .onClick(() => { this.saveBoard(); })
-              Text(t('dialogs.common.open')).fontSize(12).fontColor(Color.White).padding(6).backgroundColor('#99000000').borderRadius(4)
-                .onClick(() => { this.loadBoard(); })
-              Text(t('app.board.exit')).fontSize(12).fontColor(Color.White).padding(6).backgroundColor('#99000000').borderRadius(4)
-                .onClick(() => { this.exitBoard(); })
-            }
-            .padding(8).backgroundColor('#CC1A1A1A').borderRadius(8)
-          }
-          .margin({ left: 12, top: 12 })
-          .alignItems(HorizontalAlign.Start)
-          .scale({ x: this.settings.appearance.enableViewboxBlackBoardScaleTransform / 100, y: this.settings.appearance.enableViewboxBlackBoardScaleTransform / 100 })
-          }
-        }
-        .width('100%').height('100%')
-        .hitTestBehavior(HitTestMode.Transparent)
       }
 
       if (this.yesNoOpen) {
@@ -2113,9 +2188,10 @@ struct Index {
                 this.ToolEntry(t('app.menu.savePage'), 'saveBoardPage')
                 this.ToolEntry(t('app.menu.saveBoard'), 'saveBoard')
               }
-              if (this.mode === 'courseware' && this.coursewareKind === 'pdf') {
+              if (this.mode === 'courseware') {
                 this.ToolEntry(t('app.menu.saveAnnotatedPdf'), 'saveAnnotatedPdf')
-                this.ToolEntry(t('app.menu.pdfOrganizer'), 'pdfOrganizer')
+                this.ToolEntry(this.coursewareKind === 'pdf' ? t('app.menu.pdfOrganizer') :
+                  t('modules.pdf.toolbar.importToBoard'), 'pdfOrganizer')
               }
               this.ToolSection(t('app.menu.section.ai'))
               this.ToolEntry(t('app.menu.aiCapture'), 'aiCapture')
@@ -2129,7 +2205,9 @@ struct Index {
               if (this.boardOpen) {
                 this.ToolEntry(this.sideBoardOpen ? t('app.menu.backToMainBoard') : t('app.menu.editSideBoard'), 'boardSide')
                 this.ToolEntry(t('app.menu.boardNavigator'), 'boardNavigator')
+                this.ToolEntry(t('board.aiCard.latexLabel'), 'boardFormula')
                 this.ToolEntry(t('app.construction.title'), 'geometryConstruction')
+                this.ToolEntry(t('app.inkCast.title'), 'inkCast')
                 this.ToolEntry(t('app.menu.saveUink'), 'saveUink')
               }
               this.ToolEntry(t('app.module.cloudSync'), 'boardCloud')
@@ -2149,10 +2227,13 @@ struct Index {
               this.ToolSection(t('app.menu.section.tools'))
               this.ToolEntry(t('app.module.toolProfiles'), 'toolPresets')
               this.ToolEntry(this.renderHudOpen ? t('app.menu.closeRenderDiagnostics') : t('app.menu.renderDiagnostics'), 'renderHud')
+              this.ToolEntry(t('app.mobile.shareImage'), 'shareCanvas')
               this.ToolEntry(t('app.menu.screenshot'), 'screenshot')
               this.ToolEntry('Desmos', 'desmos')
               this.ToolEntry(t('app.menu.countdown'), 'countdown')
               this.ToolEntry(t('app.lottery.title'), 'lottery')
+              this.ToolEntry(t('app.classroom.scoreboard'), 'scoreboard')
+              this.ToolEntry(t('app.classroom.calculator'), 'calculator')
               this.ToolEntry(t('app.menu.replay'), 'replay')
               this.ToolSection(t('app.menu.section.app'))
               this.ToolEntry(t('settings.common.checkUpdate'), 'update')
@@ -2164,11 +2245,11 @@ struct Index {
             .padding({ left: 10, right: 10, top: 10, bottom: 12 })
           }
           .width(this.fullLayout() ? 300 : 286)
-          .constraintSize({ maxHeight: Math.max(48, this.windowHeight - this.toolsBottomInset() - 12) })
+          .constraintSize({ maxHeight: Math.max(48, this.windowHeight - this.floatingBarMenuBottomInset() - 12) })
           .backgroundColor(panelBackground(this.dark, this.blurEnabled))
           .backgroundBlurStyle(panelBlurStyle(this.blurEnabled))
           .borderRadius(8)
-          .margin({ bottom: this.toolsBottomInset() })
+          .margin({ bottom: this.floatingBarMenuBottomInset() })
           .transition(overlayTransition(this.isMotionReduced()))
         }
         .width('100%')
@@ -2176,12 +2257,28 @@ struct Index {
         .hitTestBehavior(HitTestMode.Transparent)
       }
 
+      if (!this.pdfOrganizerOpen && this.pdfImportProgress.length > 0 && this.mode === 'courseware') {
+        Stack({ alignContent: Alignment.Center }) {
+          Row({ space: 8 }) {
+            LoadingProgress().width(24).height(24)
+            Text(this.pdfImportProgress).layoutWeight(1).fontColor(this.dark ? Color.White : Color.Black)
+            Button(t('dialogs.common.cancel')).onClick(() => { this.pdfImportCancelled = true; })
+          }.padding(12).width('92%').constraintSize({ maxWidth: 420 }).borderRadius(12)
+            .backgroundColor(panelBackground(this.dark, false))
+        }.width('100%').height('100%').backgroundColor('#33000000').zIndex(40).onClick(() => {})
+      }
+
       if (this.pdfOrganizerOpen && this.mode === 'courseware') {
         Stack({ alignContent: Alignment.Center }) {
           PdfOrganizerPanel({
-            dark: this.dark, desktop: is2in1(), count: this.coursewareCount, busy: this.pdfExportBusy,
-            current: this.coursewareIndex,
+            dark: this.dark, useIconFont: this.iconFontReady, desktop: is2in1(),
+            count: this.coursewareCount, busy: this.pdfExportBusy,
+            office: this.coursewareKind !== 'pdf', shortWindow: this.windowHeight < 480,
+            current: this.coursewareIndex, progress: this.pdfImportProgress,
+            onImport: (pages: number[], rotations: number[]) => { void this.importPdfPages(pages, rotations); },
+            onCancelImport: () => { this.pdfImportCancelled = true; },
             loadThumbnail: (index: number) => this.loadPdfThumbnail(index),
+            loadOutline: () => this.pdfSource.outline(),
             onNavigate: (index: number) => { this.pdfOrganizerOpen = false; void this.showCoursewarePage(index); },
             onExport: (order: number[], rotations: number[]) => this.saveAnnotatedCoursewarePdf(order, rotations),
             onClose: () => { this.pdfOrganizerOpen = false; }
@@ -2243,6 +2340,18 @@ struct Index {
         }.width('100%').height('100%').backgroundColor('#33000000').zIndex(20).onClick(() => {})
       }
 
+      if (this.formulaOpen) {
+        Stack({ alignContent: Alignment.Center }) {
+          FormulaEditorPanel({
+            dark: this.dark, editing: this.formulaIndex >= 0, initial: this.formulaInitial,
+            availableHeight: this.windowHeight,
+            onClose: () => this.closeFormulaEditor(),
+            onSave: (value: string) => this.saveBoardFormula(value),
+            onDelete: () => this.removeBoardFormula()
+          })
+        }.width('100%').height('100%').backgroundColor('#55000000').zIndex(24).onClick(() => {})
+      }
+
       if (this.plotOpen) {
         Stack({ alignContent: Alignment.Center }) {
           FormulaPlotPanel({
@@ -2253,38 +2362,25 @@ struct Index {
         }.width('100%').height('100%').backgroundColor('#33000000').zIndex(20).onClick(() => {})
       }
 
+      if (this.inkCastPanelOpen) {
+        Stack({ alignContent: Alignment.Center }) {
+          InkCastPanel({ dark: this.dark, controller: this.controller, viewWidth: this.windowWidth,
+            viewHeight: this.windowHeight, foreground: this.inkCastForeground,
+            onClose: () => { this.inkCastPanelOpen = false; } })
+        }.width('100%').height('100%').backgroundColor('#55000000').zIndex(24).onClick(() => {})
+      }
+
       if (this.constructionOpen) {
         Stack({ alignContent: Alignment.Center }) {
-          Column({ space: 10 }) {
-            Row({ space: 8 }) {
-              Text(t('app.construction.title')).layoutWeight(1).fontSize(18).fontColor(this.dark ? Color.White : Color.Black)
-              Button(t('app.construction.importGgb')).enabled(!this.coursewareBusy).onClick(() => { void this.chooseConstruction(); })
-              Button(t('dialogs.common.close')).onClick(() => { this.constructionOpen = false; })
-            }.width('100%')
-            Scroll() {
-              Column({ space: 8 }) {
-                ForEach(this.construction.points, (point: ConstructionPoint, index: number) => {
-                  Row({ space: 8 }) {
-                    Text(point.label).width(72).fontColor(this.dark ? Color.White : Color.Black)
-                    if (point.inputs.length === 0) {
-                      TextInput({ text: point.x.toString() }).layoutWeight(1).accessibilityText(t('app.construction.xAxisPoint', point.label))
-                        .onChange((value: string) => { this.setConstructionPoint(index, true, value); })
-                      TextInput({ text: point.y.toString() }).layoutWeight(1).accessibilityText(t('app.construction.yAxisPoint', point.label))
-                        .onChange((value: string) => { this.setConstructionPoint(index, false, value); })
-                    } else {
-                      Text(t('app.construction.dependsOn', point.inputs.join('、'))).fontColor(this.dark ? Color.White : Color.Black)
-                    }
-                  }.width('100%')
-                }, (point: ConstructionPoint, index: number) => point.label + ':' + index)
-              }.width('100%')
-            }.constraintSize({ maxHeight: 340 }).width('100%')
-            if (this.constructionError.length > 0) {
-              Text(this.constructionError).fontColor(this.dark ? '#FFFFB4AB' : '#FF9C251F')
-            }
-            Button(this.constructionGroup ? t('app.construction.applyPoints') : t('app.construction.insertBoard')).enabled(!this.coursewareBusy)
-              .onClick(() => { this.applyConstruction(); })
-          }.width('94%').constraintSize({ maxWidth: 560 }).padding(16).borderRadius(14)
-            .backgroundColor(panelBackground(this.dark, false))
+          ConstructionPanel({
+            original: this.construction, editing: this.constructionGroup.length > 0,
+            dark: this.dark, busy: this.coursewareBusy, error: this.constructionError,
+            viewWidth: this.windowWidth, viewHeight: this.windowHeight,
+            onImport: () => { void this.chooseConstruction(); },
+            onExport: (model: GeometryConstruction) => { void this.exportConstruction(model); },
+            onClose: () => { this.constructionOpen = false; },
+            onApply: (model: GeometryConstruction) => this.applyConstruction(model)
+          })
         }.width('100%').height('100%').backgroundColor('#55000000').zIndex(24).onClick(() => {})
       }
 
@@ -2321,7 +2417,7 @@ struct Index {
         .hitTestBehavior(HitTestMode.Transparent)
       }
 
-      if (!this.boardOpen && !this.desktopToolbarOpen) {
+      if (!this.mobileWorkspace() && !this.boardOpen && (!this.desktopToolbarOpen || (is2in1() && this.desktopMainVisible))) {
         Stack({ alignContent: Alignment.Bottom }) {
           FloatingBar({
           dark: this.dark,
@@ -2378,19 +2474,43 @@ struct Index {
       if (this.assistantLibraryOpen) {
         Stack({ alignContent: Alignment.Center }) {
           AssistantLibraryPanel({
-            dark: this.dark, busy: this.assistantAttachBusy,
+            dark: this.dark, busy: this.assistantAttachBusy || this.assistantProfileBusy ||
+              this.assistantState === AssistantState.Recognizing || this.assistantState === AssistantState.Streaming,
             models: this.assistantModelNames, active: this.assistantModelIndex,
             attachments: this.assistantAttachmentNames, sessions: this.assistantArchiveNames,
-            onClose: () => { this.assistantLibraryOpen = false; },
-            onSelectModel: (index: number) => this.saveAssistantProfiles(this.assistantProfiles, index),
-            onSaveModel: (name: string, endpoint: string, model: string) => this.addAssistantModel(name, endpoint, model),
+            hasSelection: this.selectionToolbarOpen, attachmentImages: this.assistantAttachmentImages,
+            onClose: () => { if (!this.assistantAttachBusy && !this.assistantProfileBusy) this.assistantLibraryOpen = false; },
+            onNewChat: () => this.newAssistantChat(),
+            onSelectModel: (index: number) => this.selectAssistantModel(index),
+            getProfile: (index: number) => this.assistantProfiles[index - 1],
+            onSaveModel: (profile: AssistantModelProfile, key: string, forget: boolean) =>
+              this.addAssistantModel(profile, key, forget),
             onDeleteModel: (index: number) => this.removeAssistantModel(index),
-            onAddAttachment: () => { void this.attachAssistantText(); },
+            onAddAttachment: () => { void this.attachAssistantFile(); },
+            onCaptureSelection: () => this.captureSelectedObjects(true),
+            onPreviewAttachment: (index: number) => this.inspectAssistantPicture(index),
             onRemoveAttachment: (index: number) => this.removeAssistantAttachment(index),
             onRestore: (index: number) => this.restoreAssistantArchive(index),
             onDeleteSession: (index: number) => this.deleteAssistantArchive(index)
           })
         }.width('100%').height('100%').backgroundColor('#33000000').zIndex(35).onClick(() => {})
+      }
+
+      if (this.assistantPicture.length > 0) {
+        Column({ space: 10 }) {
+          Row({ space: 8 }) {
+            Button(t('dialogs.common.close')).height(44).layoutWeight(1)
+              .onClick(() => this.dismissAssistantPicture(false))
+            Button(t('controls.panel.remove')).height(44).layoutWeight(1)
+              .enabled(!this.assistantAttachBusy && this.assistantState !== AssistantState.Recognizing &&
+                this.assistantState !== AssistantState.Streaming)
+              .onClick(() => this.dismissAssistantPicture(true))
+          }.width('100%')
+          Image('data:image/jpeg;base64,' + this.assistantPicture)
+            .width('100%').layoutWeight(1).objectFit(ImageFit.Contain)
+            .accessibilityText(t('controls.assistantLibrary.attachments'))
+            .onClick(() => this.dismissAssistantPicture(false))
+        }.width('100%').height('100%').padding(12).backgroundColor('#F5101828').zIndex(48).onClick(() => {})
       }
 
       if (this.toolPresetOpen) {
@@ -2439,72 +2559,45 @@ struct Index {
       }
 
       if (this.scanOpen) {
-        Stack({ alignContent: Alignment.Center }) {
-          Column({ space: 9 }) {
-            Row({ space: 8 }) {
-              Text(t('app.scan.title')).fontSize(18).fontColor(this.dark ? Color.White : Color.Black).layoutWeight(1)
-              Button(t('dialogs.common.close')).enabled(!this.scanBusy).onClick(() => { void this.closePaperScan(); })
-            }.width('100%')
-            Row({ space: 8 }) {
-              Button(t('app.scan.capture')).enabled(!this.scanBusy).onClick(() => { void this.choosePaperScan(true); })
-              Button(t('app.scan.importPhoto')).enabled(!this.scanBusy).onClick(() => { void this.choosePaperScan(false); })
-            }
-            if (this.scanSource !== null) {
-              if (this.scanOutput === null) {
-                Stack() {
-                  Image('data:image/jpeg;base64,' + this.scanSource.encoded)
-                    .width(this.scanPreviewWidth()).height(this.scanPreviewHeight()).objectFit(ImageFit.Fill)
-                  ForEach([0, 1, 2, 3], (index: number) => {
-                    Text((index + 1).toString()).fontSize(12).fontColor(Color.White)
-                      .backgroundColor('#FF0067C0').width(22).height(22).textAlign(TextAlign.Center).borderRadius(11)
-                      .position({ x: this.scanCorners[2 * index] * this.scanPreviewWidth() - 11,
-                        y: this.scanCorners[2 * index + 1] * this.scanPreviewHeight() - 11 })
-                      .hitTestBehavior(HitTestMode.None)
-                  }, (index: number) => index.toString())
-                }.width(this.scanPreviewWidth()).height(this.scanPreviewHeight()).onTouch((event: TouchEvent) => {
-                  if (event.type === TouchType.Up && event.changedTouches.length > 0 && this.scanCorner >= 0) {
-                    this.setScanCorner(event.changedTouches[0].x, event.changedTouches[0].y);
-                  }
-                })
-              } else {
-                Image('data:image/jpeg;base64,' + this.scanOutput.encoded)
-                  .width(this.scanPreviewWidth()).height(this.scanPreviewHeight()).objectFit(ImageFit.Contain)
-              }
-              Row({ space: 8 }) {
-                Button(this.scanCorner >= 0 ? t('app.scan.markCorner', this.scanCorner + 1) : t('app.scan.remarkCorners'))
-                  .enabled(!this.scanBusy).onClick(() => { this.scanOutput = null; this.scanCorner = 0; })
-                Select([{ value: t('app.scan.filter.original') }, { value: t('app.scan.filter.color') }, { value: t('app.scan.filter.mono') }]).selected(this.scanFilter)
-                  .onSelect((index: number) => { this.scanFilter = index; this.scanOutput = null; })
-                Button(t('app.scan.correctPreview')).enabled(!this.scanBusy && this.scanCorner < 0).onClick(() => { void this.correctPaperScan(); })
-              }
-              if (this.scanOutput !== null) {
-                Button(t('app.construction.insertBoard')).enabled(!this.scanBusy).onClick(() => { void this.insertPaperScan(); })
-              }
-            }
-          }.padding(16).width('94%').constraintSize({ maxWidth: 650 })
-            .backgroundColor(panelBackground(this.dark, false)).borderRadius(14)
-        }.width('100%').height('100%').backgroundColor('#55000000').zIndex(36).onClick(() => {})
+        PaperScanPanel({
+          dark: this.dark, viewportWidth: this.windowWidth, viewportHeight: this.windowHeight,
+          renderer: this.officeSource, gallery: $scanGallery, back: this.scanBack, inBackground: this.scanBackground,
+          allowAutomatic: !this.desktopToolbarOpen && !this.desktopToolbarStarting && !this.countdownPiPActive,
+          onClose: () => { this.scanOpen = false; },
+          onInsert: (pages: ScanPreview[], asPages: boolean) => this.insertPaperScans(pages, asPages)
+        }).zIndex(1000)
       }
 
       if (this.assistantOpen) {
         AssistantCard({
+          sessionId: this.assistantSession.SessionId,
           demoMode: this.assistantDemoMode,
+          modelName: this.assistantModelNames[this.assistantModelIndex] ?? '',
+          attachmentCount: this.assistantAttachmentNames.length,
+          onLibrary: () => { this.assistantLibraryOpen = true; },
           dark: this.dark,
           state: this.assistantState,
           mode: this.assistantMode,
           content: this.assistantText,
           formula: this.assistantFormula,
+          choices: this.assistantFormulaChoices,
           statusText: this.assistantStatus,
           errorText: this.assistantError,
           reduceMotion: this.isMotionReduced(),
           materialBlur: this.blurEnabled,
           thumbnailBase64: this.assistantThumb,
+          attachmentImages: this.assistantAttachmentImages,
+          pendingImage: this.assistantPreviewPending, pendingQuestion: this.assistantPendingQuestion,
+          onPreviewImage: (index: number) => this.inspectAssistantPicture(index),
+          onRemoveImage: (index: number) => this.removeAssistantAttachment(index),
           cardWidth: this.assistantCardW,
           cardMaxHeight: this.assistantCardMaxH,
           canPaste: this.assistantCanPaste,
           canExportSlides: this.assistantCanPaste && !this.coursewareBusy,
           onExportSlides: () => { void this.exportAssistantSlides(); },
-          modeEnabled: this.assistantState === AssistantState.Done || this.assistantState === AssistantState.Error,
+          modeEnabled: !this.assistantAttachBusy && !this.assistantProfileBusy &&
+            (this.assistantState === AssistantState.Idle || this.assistantState === AssistantState.Done ||
+              this.assistantState === AssistantState.Error),
           onClose: () => {
             this.closeAssistant();
           },
@@ -2514,9 +2607,7 @@ struct Index {
           onRetry: () => {
             this.retryAssistant();
           },
-          onRephrase: () => {
-            this.rephraseAssistant();
-          },
+          onRephrase: () => this.rephraseAssistant(),
           onMode: (mode: number) => {
             this.switchAssistantMode(mode);
           },
@@ -2524,8 +2615,9 @@ struct Index {
             this.followUpAssistant(text);
           },
           onPaste: () => {
-            this.pasteAssistant();
+            void this.pasteAssistant();
           },
+          onPasteFormula: (value: string) => { void this.pasteAssistant(value); },
           onCopy: () => {
             this.copyAssistant();
           },
@@ -2536,12 +2628,31 @@ struct Index {
           .position({ x: this.assistantCardX, y: this.assistantCardY })
       }
 
-      if (this.boardOpen) {
+      if (this.mobileWorkspace() && !this.presentationFullscreen && !this.desktopToolbarOpen && !this.yesNoOpen &&
+        !this.assistantOpen && !this.assistantLibraryOpen && !this.assistantPicture.length) {
+        PhoneWorkspace({
+          dark: this.dark, useIconFont: this.iconFontReady, widthVp: this.windowWidth, heightVp: this.windowHeight,
+          folded: this.collapsed, selected: this.selectedId, mode: this.mode, kind: this.coursewareKind,
+          singleCover: this.pdfSingleCover, wideGutter: this.pdfWideGutter,
+          sheet: this.mobileSheet, searchOpen: this.pdfSearchOpen, reading: this.pdfReadingMode,
+          busy: this.coursewareBusy || this.pdfExportBusy || this.shareBusy, sideBoard: this.sideBoardOpen,
+          page: this.boardOpen ? this.boardIndex : this.coursewareIndex,
+          count: this.boardOpen ? this.boardPageCount : this.coursewareCount,
+          layer: this.activeInkLayer, layerCount: this.inkLayerCount,
+          nextAnimation: this.pptStage < this.pptStages, hasNotes: this.officeNotes.length > 0,
+          hasMedia: this.pptMedia.length > 0, selectedInk: '#' + (this.currentPacked >>> 0).toString(16).padStart(8, '0'),
+          hasSelection: this.selectionToolbarOpen,
+          onCommand: (id: string) => this.handleMobileCommand(id)
+        }).zIndex(this.mobileSheet ? 19 : 0)
+      } else if (this.boardOpen && !this.mobileWorkspace()) {
         Stack({ alignContent: Alignment.Bottom }) {
           BoardDock({
             dark: this.dark,
             useIconFont: this.iconFontReady,
+            tablet: isTablet() || this.windowWidth < 960,
+            desktop: is2in1() && this.windowWidth >= 960,
             uiScale: this.settings.appearance.enableViewboxBlackBoardScaleTransform / 100,
+            zoom: this.boardZoom(),
             pageIndex: this.boardIndex,
             pageCount: this.boardPageCount,
             boardBackground: this.boardBackground,
@@ -2563,9 +2674,14 @@ struct Index {
       if (this.boardOpen && this.boardNavigatorOpen) {
         Stack({ alignContent: Alignment.TopEnd }) {
           BoardNavigator({
-            dark: this.dark, model: this.boardNavigator,
+            dark: this.dark,
+            mapWidth: Math.min(isTablet() ? 292 : 268, Math.max(220, this.windowWidth - 24)),
+            mapHeight: Math.min(isTablet() ? 170 : 156, Math.max(120, this.windowHeight * 0.3)),
+            model: this.boardNavigator,
             onNavigate: (x: number, y: number) => this.navigateBoardTo(x, y),
-            onResetView: () => { this.controller.ViewTransform = identityMatrix(); this.refreshScene(); },
+            onZoom: (factor: number) => this.zoomBoard(factor),
+            onFitContent: () => this.fitBoardContent(),
+            onResetView: () => this.resetBoardView(),
             onClose: () => { this.boardNavigatorOpen = false; }
           }).margin(12)
         }.width('100%').height('100%').hitTestBehavior(HitTestMode.Transparent).zIndex(18)
@@ -2606,6 +2722,7 @@ struct Index {
             dark: this.dark,
             reduceMotion: this.isMotionReduced(),
             result: this.aiResult,
+            onPasteFormula: (latex: string) => { void this.pasteRecognizedFormula(latex); },
             onClose: () => {
               this.aiResultOpen = false;
             },
@@ -2693,7 +2810,9 @@ struct Index {
       const sizeChanged = nextWidth !== this.windowWidth || nextHeight !== this.windowHeight;
       this.windowWidth = nextWidth;
       this.windowHeight = nextHeight;
+      if (!this.mobileWorkspace()) this.mobileSheet = '';
       this.updateCoursewareTransform();
+      if (sizeChanged && this.selectionToolbarOpen) this.updateSelectionToolbarPosition();
       // F3：对齐 C# InkSurface.OnDraw 的 ViewCenter 语义，在视口尺寸变化（onAreaChange）时按半尺寸刷新
       // （vp，与触摸手势同单位）；C# 为每帧刷新，此处事件驱动在默认 1920×1080vp 视口下与旧值逐位相等。
       // 布局尚未给出有效尺寸时保留控制器默认 960×540。
@@ -2738,7 +2857,8 @@ struct Index {
           this.videoPositions.set(asset.Id, info.time);
         })
         .onStart(() => {
-          this.videoPlaying.set(asset.Id, true);
+          this.videoPlaying.set(asset.Id, !this.scanBackground);
+          if (this.scanBackground) this.videoControllers.get(asset.Id)?.pause();
         })
         .onPause(() => {
           this.videoPlaying.set(asset.Id, false);
@@ -2752,7 +2872,7 @@ struct Index {
   @Builder
   BoardImage(asset: BoardAsset) {
     if (asset.ContentType === AI_CARD_CONTENT_TYPE) {
-      this.BoardAiCard(asset)
+      this.BoardAiCard(asset, this.aiCardBody(asset))
     } else if (this.decodeBoardAsset(asset) !== null) {
       Image(this.decodeBoardAsset(asset))
         .objectFit(ImageFit.Fill)
@@ -2765,7 +2885,7 @@ struct Index {
   }
 
   @Builder
-  BoardAiCard(asset: BoardAsset) {
+  BoardAiCard(asset: BoardAsset, payload: AiCardPayload) {
     Column({ space: 4 }) {
       Row() {
         Text(t('app.board.aiCard'))
@@ -2777,12 +2897,17 @@ struct Index {
           .fontColor('#FF0067C0')
       }
       .width('100%')
-      Text(this.aiCardBody(asset))
-        .fontSize(13)
-        .fontColor(this.dark ? '#F2FFFFFF' : '#E4000000')
-        .maxLines(6)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
-        .width('100%')
+      if (payload.Latex) {
+        FormulaView({ latex: payload.Latex, fontSize: 20, ink: this.dark ? '#FFF8FAFF' : '#FF14263F' })
+          .width('100%').layoutWeight(1)
+      } else {
+        Text(payload.Text)
+          .fontSize(13)
+          .fontColor(this.dark ? '#F2FFFFFF' : '#E4000000')
+          .maxLines(6)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .width('100%')
+      }
     }
     .position({ x: asset.Left, y: asset.Top })
     .width(asset.Width)
@@ -2800,19 +2925,21 @@ struct Index {
     .transform(this.boardAssetMatrix(asset))
   }
 
-  private aiCardBody(asset: BoardAsset): string {
+  private aiCardBody(asset: BoardAsset): AiCardPayload {
     try {
       const payload = JSON.parse(asset.Data) as AiCardPayload;
-      if (payload.Latex.length > 0) {
-        return latexToPlain(payload.Latex);
-      }
-      return payload.Text;
+      return {
+        Kind: payload.Kind,
+        Latex: typeof payload.Latex === 'string' ? payload.Latex : '',
+        Text: typeof payload.Text === 'string' ? payload.Text : ''
+      };
     } catch (e) {
-      return '';
+      return { Kind: 0, Latex: '', Text: '' };
     }
   }
 
-  private toolsBottomInset(): number {
+  private floatingBarMenuBottomInset(): number {
+    if (this.mobileWorkspace()) return this.windowHeight < 480 && this.windowWidth > this.windowHeight ? 8 : 80;
     const barInset = this.settings.appearance.floatingBarBottomMargin + this.barFrameH - this.barDragY + 8;
     return Math.max(8, Math.min(barInset, this.windowHeight * 0.5));
   }
@@ -2890,7 +3017,144 @@ struct Index {
     }
   }
 
+  onPageHide(): void {
+    this.inkCastForeground.setVisible(false);
+    this.scanBackground = true;
+    this.flushCoursewareCheckpoint();
+    const player = this.pptAudioPlayer;
+    if (player !== null && this.pptAudioState === PPT_AUDIO_PLAYING) void player.pause().catch(() => {});
+    if (this.pptMediaPath && !this.pptAudioState) {
+      try { this.pptVideo.pause(); } catch {}
+    }
+    this.videoControllers.forEach((controller: VideoController, key: string) => {
+      if (this.videoPlaying.get(key) === true) {
+        this.videoPlaying.set(key, false);
+        try { controller.pause(); } catch {}
+      }
+    });
+  }
+
+  onPageShow(): void {
+    this.inkCastForeground.setVisible(true);
+    this.scanBackground = false;
+    if (this.checkpointNoticePending) {
+      this.checkpointNoticePending = false;
+      this.coursewareRecoveryWarning = false;
+      this.notifyRecoveryFailure();
+    }
+    this.scheduleCoursewareCheckpoint();
+    this.incomingChanged();
+  }
+
+  private canReceiveDocument(): boolean {
+    return this.storage !== null && !this.scanBackground && !this.coursewareBusy && !this.presentationWindowChanging &&
+      !this.coursewarePasswordOpen && !this.pdfExportBusy && !this.pdfOrganizerOpen && !this.shareBusy &&
+      !this.scanOpen && !this.assistantOpen && !this.assistantAttachBusy && !this.libraryOpen && !this.cloudOpen &&
+      !this.boardFileBusy && !this.desktopToolbarStarting && !this.presentationFullscreen && !this.boardNavigatorOpen &&
+      !this.pdfSearchOpen && !this.overlayBlocksInk();
+  }
+
+  private workspaceHasContent(): boolean {
+    if (this.mode === 'courseware' || this.desktopToolbarOpen || this.controller.HasSelection ||
+      this.controller.History.CanUndo || this.controller.History.CanRedo || this.annotateDocument.Count > 0 ||
+      this.controller.Document.Count > 0 || (this.sideBoard === null && this.boardArchive?.SideJson)) return true;
+    const boards: BoardDocument[] = [this.mainBoard];
+    if (this.sideBoard !== null) boards.push(this.sideBoard);
+    for (const board of boards) {
+      if (board.PageCount > 1 || board.Current.HasContent || board.Current.History.CanUndo ||
+        board.Current.History.CanRedo) return true;
+    }
+    return false;
+  }
+
+  private writingInProgress(): boolean {
+    return this.controller.ActiveStroke !== null || this.controller.IsViewManipulating || this.controller.IsLassoErasing ||
+      this.controller.PreviewStrokes !== null || this.controller.MarqueeBounds !== null ||
+      this.lassoActive || this.dragAsset !== null || this.formulaPointer >= 0 || this.barPointerId >= 0;
+  }
+
+  private incomingChanged(): void {
+    // AppStorage may have been populated before the UI and WebView were attached.
+    if (this.incomingCourseware) setTimeout(() => this.receiveDocument(false), 0);
+  }
+
+  private receiveDocument(explicit: boolean): void {
+    if (!this.incomingCourseware || this.scanBackground || this.storage === null) return;
+    const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
+    if (!context) return;
+    const incoming = pendingDocument(this.incomingCourseware, context.abilityInfo.bundleName);
+    if (incoming === null) {
+      this.incomingCourseware = '';
+      promptAction.showToast({ message: t('dialogs.toast.chooseCoursewareType') });
+      return;
+    }
+    if (!this.canReceiveDocument() || this.writingInProgress() || (!explicit && this.workspaceHasContent())) return;
+    this.incomingCourseware = '';
+    if (this.desktopToolbarOpen) desktopToolbar.close();
+    this.mobileSheet = '';
+    this.boardNavigatorOpen = false;
+    void this.openCourseware(false, incoming);
+  }
+
   onBackPress(): boolean {
+    if (this.incomingCourseware && this.canReceiveDocument()) { this.incomingCourseware = ''; return true; }
+    if (this.assistantPicture) { this.dismissAssistantPicture(false); return true; }
+    if (this.assistantAttachBusy) { this.abortAssistantStream(); return true; }
+    if (this.pdfImportProgress.length > 0) {
+      this.pdfImportCancelled = true;
+      return true;
+    }
+    if (this.mobileSheet) { this.mobileSheet = ''; return true; }
+    if (this.inkCastPanelOpen) {
+      this.inkCastForeground.stop();
+      this.inkCastPanelOpen = false;
+      return true;
+    }
+    if (this.classroomPanel.length > 0) { this.classroomPanel = ''; return true; }
+    if (this.lotteryOpen) { this.closeLottery(); return true; }
+    if (this.constructionOpen) { if (!this.coursewareBusy) this.constructionOpen = false; return true; }
+    if (this.formulaOpen) { this.closeFormulaEditor(); return true; }
+    if (this.plotOpen) { this.plotOpen = false; return true; }
+    if (this.yesNoOpen) { this.yesNoOpen = false; this.pendingYesNo = ''; return true; }
+    if (this.toolsOpen) { this.toolsOpen = false; return true; }
+    if (this.paletteOpen || this.shapeOpen) { this.paletteOpen = false; this.shapeOpen = false; return true; }
+    if (this.boardNavigatorOpen) { this.boardNavigatorOpen = false; return true; }
+    if (this.pptMediaListOpen) { this.pptMediaListOpen = false; return true; }
+    if (this.pptMediaPath.length) { this.closePresentationMedia(); return true; }
+    if (this.officeNotesOpen) { this.officeNotesOpen = false; return true; }
+    if (this.coursewarePasswordOpen) {
+      if (!this.coursewareBusy) this.cancelCoursewarePassword();
+      return true;
+    }
+    if (this.scanOpen) {
+      this.scanBack++;
+      return true;
+    }
+    if (this.assistantLibraryOpen) {
+      if (!this.assistantAttachBusy && !this.assistantProfileBusy) this.assistantLibraryOpen = false;
+      return true;
+    }
+    if (this.settingsOpen) {
+      this.closeSettingsPage();
+      return true;
+    }
+    if (this.assistantOpen) {
+      this.closeAssistant();
+      return true;
+    }
+    if (this.wordEditorOpen) {
+      void this.leaveWordEditor(this.wordIndex < 0);
+      return true;
+    }
+    if (this.pdfOrganizerOpen) {
+      if (this.pdfImportProgress) this.pdfImportCancelled = true;
+      else if (!this.pdfExportBusy) this.pdfOrganizerOpen = false;
+      return true;
+    }
+    if (this.pdfSearchOpen) {
+      this.closePdfSearch();
+      return true;
+    }
     if (this.officeTextOpen || this.officeSlidesOpen) {
       this.officeTextOpen = false;
       this.officeSlidesOpen = false;
@@ -2901,8 +3165,8 @@ struct Index {
       void this.togglePresentationFullscreen();
       return true;
     }
-    if (!this.settingsOpen) return false;
-    this.closeSettingsPage();
+    if (this.mode !== 'courseware') return false;
+    this.exitCourseware();
     return true;
   }
 
@@ -3225,7 +3489,7 @@ struct Index {
   @Builder
   SettingsWriting() {
     this.SettingSection(t('settings.writing.section.pen'))
-    this.SettingOptions(t('settings.writing.inkStyle.title'), [t('settings.inkOptions.style.tail'), t('settings.inkOptions.style.velocity'), t('settings.inkOptions.style.none'), t('settings.inkOptions.style.smooth'), t('settings.inkOptions.style.soft'), t('settings.inkOptions.style.natural'), t('settings.inkOptions.style.calligraphy')],
+    this.SettingOptions(t('settings.writing.inkStyle.title'), [t('settings.inkOptions.style.tail'), t('settings.inkOptions.style.velocity'), t('settings.inkOptions.style.none'), t('settings.inkOptions.style.smooth'), t('settings.inkOptions.style.soft'), t('settings.inkOptions.style.natural'), t('settings.inkOptions.style.calligraphy'), t('settings.inkOptions.style.inkWash')],
       this.settings.canvas.inkStyle, (i: number) => {
         this.settings.canvas.inkStyle = i;
         this.taperIndex = i;
@@ -3249,6 +3513,29 @@ struct Index {
     })
     this.SettingToggle(t('settings.writing.penTilt.title'), this.settings.canvas.UsePenTilt, (v: boolean) => {
       this.settings.canvas.UsePenTilt = v;
+      this.touchSettings();
+    })
+    this.SettingSection(t('settings.writing.section.inkWash'))
+    InkWashPreview({ brushWidth: this.settings.canvas.InkWashWidth, dryness: this.settings.canvas.InkWash.Dryness,
+      angle: this.settings.canvas.InkWash.Angle, flatness: this.settings.canvas.InkWash.Flatness, dark: this.dark })
+    this.SettingSlider(t('settings.writing.inkWashWidth.title'), this.settings.canvas.InkWashWidth, 1, 120, 1, (v: number) => {
+      this.settings.canvas.InkWashWidth = v;
+      this.applyPenWidths();
+      this.touchSettings();
+    })
+    this.SettingSlider(t('settings.writing.inkWashDryness.title'), this.settings.canvas.InkWash.Dryness * 100, 0, 100, 1, (v: number) => {
+      this.settings.canvas.InkWash.Dryness = v / 100;
+      this.applyPenWidths();
+      this.touchSettings();
+    })
+    this.SettingSlider(t('settings.writing.inkWashAngle.title'), this.settings.canvas.InkWash.Angle, -180, 180, 1, (v: number) => {
+      this.settings.canvas.InkWash.Angle = v;
+      this.applyPenWidths();
+      this.touchSettings();
+    })
+    this.SettingSlider(t('settings.writing.inkWashFlatness.title'), this.settings.canvas.InkWash.Flatness * 100, 0, 90, 1, (v: number) => {
+      this.settings.canvas.InkWash.Flatness = v / 100;
+      this.applyPenWidths();
       this.touchSettings();
     })
     this.SettingSection(t('settings.writing.section.highlighter'))
@@ -3406,14 +3693,12 @@ struct Index {
     }
   }
 
-  // ---- 语言选择：内置 5 种 HarmonyOS 语言；语言名称按惯例保留其自身写法。 ----
   private languageTags(): string[] {
-    return ['auto', 'en-US', 'en-GB', 'zh-Hans', 'zh-Hant-HK', 'zh-Hant-TW'];
+    return ['auto'].concat(languageTags());
   }
 
   private languageOptionLabels(): string[] {
-    return [t('settings.appearance.language.auto'), 'English (United States)', 'English (United Kingdom)',
-      '简体中文', '繁體中文（中國香港）', '繁體中文（中國台灣）'];
+    return [t('settings.appearance.language.auto')].concat(languageTags().map((tag: string) => languageNativeName(tag)));
   }
 
   private languageOptionIndex(): number {
@@ -3423,8 +3708,10 @@ struct Index {
 
   private pickLanguage(index: number): void {
     const tags = this.languageTags();
+    const previous = this.settings.appearance.language;
     this.settings.appearance.language = index >= 0 && index < tags.length ? tags[index] : 'auto';
     if (!this.persistSettings()) {
+      this.settings.appearance.language = previous;
       promptAction.showToast({ message: t('dialogs.toast.couldNotSaveSettings'), duration: 2000 });
       return;
     }
@@ -3530,6 +3817,21 @@ struct Index {
       this.transparentAnnotate = v;
       this.persistUiPrefs();
       this.applyWindowTransparency();
+      if (is2in1()) {
+        if (v) {
+          if (this.desktopToolbarOpen) {
+            void desktopToolbar.activate('pen').catch(() => promptAction.showToast({
+              message: t('dialogs.toast.desktopToolbarFailed')
+            }));
+          } else {
+            void this.openDesktopToolbar();
+          }
+        } else if (this.desktopToolbarOpen) {
+          void desktopToolbar.rejoin().catch(() => promptAction.showToast({
+            message: t('dialogs.toast.desktopToolbarFailed')
+          }));
+        }
+      }
     })
     this.SettingInfo(t('settings.appearance.transparentAnnotate.info'))
   }
@@ -3564,6 +3866,11 @@ struct Index {
     })
     this.SettingToggle(t('settings.presentation.saveInk.title'), this.settings.behavior.isAutoSaveStrokesInPowerPoint, (v: boolean) => {
       this.settings.behavior.isAutoSaveStrokesInPowerPoint = v;
+      if (v) this.scheduleCoursewareCheckpoint();
+      else {
+        this.cancelCheckpointTimer();
+        this.coursewareRecovery?.cancelCheckpoint();
+      }
       this.touchSettings();
     })
     this.SettingToggle(t('settings.presentation.noClearOnSelect.title'), this.settings.behavior.isNoClearStrokeOnSelectWhenInPowerPoint, (v: boolean) => {
@@ -3684,11 +3991,14 @@ struct Index {
     this.SettingSlider(t('settings.lottery.drawCount.title'), this.settings.randSettings.peopleCount, 1, 200, 1, (v: number) => {
       this.settings.randSettings.peopleCount = Math.round(v);
       this.lottery.PeopleCount = Math.round(v);
+      this.lotteryRemaining = -1;
       this.touchSettings();
     })
     this.SettingToggle(t('settings.lottery.noRepeat.title'), this.settings.randSettings.isNotRepeatName, (v: boolean) => {
       this.settings.randSettings.isNotRepeatName = v;
       this.lotteryNoRepeat = v;
+      this.lottery.NoRepeat = v;
+      this.lotteryRemaining = -1;
       this.touchSettings();
     })
     this.SettingSection(t('settings.lottery.section.roster'))
@@ -3807,14 +4117,8 @@ struct Index {
     try {
       const paths = await new picker.DocumentViewPicker().save({ newFileNames: ['InkCanvas-Settings.json'] });
       if (paths.length === 0) return;
-      const file = await fileIo.open(paths[0], fileIo.OpenMode.WRITE_ONLY | fileIo.OpenMode.CREATE | fileIo.OpenMode.TRUNC);
-      try {
-        const bytes = util.TextEncoder.create('utf-8').encodeInto(stringifySettings(this.settings));
-        const written = await fileIo.write(file.fd, bytes.buffer as ArrayBuffer);
-        if (written !== bytes.length) throw new Error('写入不完整');
-      } finally {
-        await fileIo.close(file);
-      }
+      const bytes = util.TextEncoder.create('utf-8').encodeInto(stringifySettings(this.settings));
+      await writeDocumentBytes(paths[0], bytes);
       promptAction.showToast({ message: t('settings.notice.exported'), duration: 2000 });
     } catch {
       promptAction.showToast({ message: t('settings.notice.exportFailed'), duration: 2000 });
@@ -3834,8 +4138,7 @@ struct Index {
       try {
         const size = (await fileIo.stat(file.fd)).size;
         if (size < 2 || size > 1024 * 1024) throw new Error('文件大小无效');
-        const buffer = new ArrayBuffer(size);
-        if (await fileIo.read(file.fd, buffer) !== size) throw new Error('读取不完整');
+        const buffer = await readDocumentBuffer(file.fd, size, '读取不完整');
         text = new util.TextDecoder('utf-8').decodeToString(new Uint8Array(buffer)).replace(/^\uFEFF/, '');
       } finally {
         await fileIo.close(file);
@@ -3857,23 +4160,179 @@ struct Index {
     }
   }
 
+  private async renderBoardPdfImage(index: number): Promise<ArrayBuffer> {
+    const bitmap = this.pdfSource.renderPage(index);
+    if (bitmap === null) throw new Error(t('app.pdf.renderPageFailed'));
+    try {
+      const size = (await bitmap.getImageInfo()).size;
+      const ratio = Math.min(1, 2400 / Math.max(size.width, size.height));
+      if (ratio < 1) await bitmap.scale(ratio, ratio);
+      const packer = image.createImagePacker();
+      try {
+        return await packer.packToData(bitmap, { format: 'image/jpeg', quality: 94 });
+      } finally { await packer.release(); }
+    } finally { await bitmap.release(); }
+  }
+
+  private async importPdfPages(selected: number[], rotations: number[]): Promise<void> {
+    if (this.mode !== 'courseware' || this.coursewareBusy || this.pdfExportBusy ||
+      this.presentationWindowChanging || this.controller.ActiveStroke !== null) return;
+    const office = this.isWord() || this.isPresentation();
+    if (!office && this.coursewareKind !== 'pdf') return;
+    const remaining = BoardDocument.MAX_PAGES - this.board.PageCount;
+    if (remaining <= 0 || selected.length > remaining) {
+      promptAction.showToast({ message: t(remaining <= 0 ? 'modules.pdf.module.boardFull' : 'modules.pdf.pageRange.exceedsCapacity') });
+      return;
+    }
+    if (!selected.length || new Set<number>(selected).size !== selected.length ||
+      selected.some((page: number) => !Number.isInteger(page) || page < 0 || page >= this.coursewareCount)) {
+      promptAction.showToast({ message: t('modules.pdf.pageRange.invalid') });
+      return;
+    }
+    this.controller.FlushTouchLift();
+    const autoSave = this.autoSaveCourseware();
+    if (this.wordDirty || (!autoSave && this.courseware.changedOutside(selected))) {
+      this.coursewareBusy = true;
+      try { if (!await this.confirmLeavingCourseware()) return; }
+      finally { this.coursewareBusy = false; }
+    }
+    this.pdfExportBusy = true;
+    this.pdfImportCancelled = false;
+    this.pdfImportProgress = t('modules.pdf.module.preparingPages');
+    let inserted = false;
+    try {
+      this.controller.FlushTouchLift();
+      const width = this.windowWidth;
+      const height = this.windowHeight;
+      const prepared: BoardPageInput[] = [];
+      let budget = this.remainingBoardBytes();
+      const encoder = new util.Base64Helper();
+      for (const page of selected) {
+        if (this.pdfImportCancelled) return;
+        const frame = office ? await this.officeSource.jpeg(page) : null;
+        const size = frame === null ? this.pdfPageSizes[page] : [1000, 1000 * frame.height / frame.width];
+        const transform = pdfBoardTransform(size[0], size[1], rotations[page] ?? 0, width, height);
+        const bytes = frame === null ? new Uint8Array(await this.renderBoardPdfImage(page)) : frame.data;
+        if (this.pdfImportCancelled) return;
+        budget -= bytes.byteLength;
+        if (budget < 0) throw new Error(t('modules.pdf.module.importTooLarge'));
+        if (bytes.byteLength === 0) throw new Error(t('app.pdf.renderPageFailed'));
+        const title = t('modules.pdf.module.pageTitle', this.coursewareName, page + 1);
+        prepared.push(pdfBoardPage(this.courseware.pageDocument(page), size, transform,
+          encoder.encodeToStringSync(bytes), title, () => util.generateRandomUUID()));
+        this.pdfImportProgress = t('modules.pdf.module.preparedProgress', prepared.length, selected.length);
+        await new Promise<void>(resolve => setTimeout(resolve, 0));
+      }
+      if (this.pdfImportCancelled || (autoSave && !this.saveCoursewareBundle())) return;
+      inserted = this.board.insertPagesAfterCurrent(prepared);
+      if (!inserted) throw new Error(t('modules.pdf.module.importFailed'));
+    } catch (error) {
+      if (!this.pdfImportCancelled) promptAction.showToast({ message: (error as Error).message || t('modules.pdf.module.importFailed') });
+    } finally {
+      this.pdfImportProgress = '';
+      this.pdfExportBusy = false;
+    }
+    if (inserted) {
+      this.exitCourseware(false, true);
+      this.openBoard();
+    }
+  }
+
+  // The Word edit prompt also calls this while it owns coursewareBusy. A cancelled
+  // export never gives that caller permission to discard ink or repaginate text.
+  private async saveOfficePdf(order: number[] | null = null, rotations: number[] = []): Promise<boolean> {
+    const storage = this.storage;
+    if (storage === null || this.mode !== 'courseware' || this.pdfExportBusy ||
+      (!this.isWord() && !this.isPresentation()) || this.presentationWindowChanging) return false;
+    this.controller.FlushTouchLift();
+    if (this.controller.ActiveStroke !== null) return false;
+    const pages: number[] = order === null ? [] : order.slice();
+    if (order === null) {
+      for (let page = 0; page < this.coursewareCount; page++) pages.push(page);
+    }
+    const versions = this.courseware.captureVersions();
+    const relative = 'office-export-' + util.generateRandomUUID() + '.pdf';
+    const target = storage.fullPathPublic(relative);
+    this.pdfExportBusy = true;
+    this.pdfImportCancelled = false;
+    this.pdfImportProgress = t('modules.pdf.module.preparingPages');
+    try {
+      const complete = await writeOfficePdf(target, this.officeSource, this.courseware, pages, rotations,
+        this.inkSmoothEnabled, (done: number): boolean => {
+          if (this.pdfImportCancelled) return false;
+          this.pdfImportProgress = t('modules.pdf.module.preparedProgress', done, pages.length);
+          return true;
+        });
+      if (!complete || this.pdfImportCancelled) return false;
+      this.pdfImportProgress = '';
+      const context = getContext(this) as common.UIAbilityContext;
+      const base = this.coursewareName.replace(/\.(docx?|pptx?|ppsx?)$/i, '').slice(0, 100) || 'InkCanvas';
+      const targets = await new picker.DocumentViewPicker(context).save({
+        newFileNames: [base + '-InkCanvas.pdf']
+      });
+      if (targets.length === 0) return false;
+      await copyDocumentFile(target, targets[0], this.originalDocument);
+      this.pdfOrganizerOpen = false;
+      this.finishPageExport(versions, pages, t('modules.other.visualizer.export.pdfExported', pages.length));
+      return true;
+    } catch (err) {
+      const same = t('app.office.chooseDifferentTarget');
+      if (!this.pdfImportCancelled) promptAction.showToast({ message:
+        (err as Error).message === same ? same : t('modules.pdf.save.failedTitle') });
+      return false;
+    } finally {
+      this.pdfImportProgress = '';
+      this.pdfExportBusy = false;
+      storage.delete(relative);
+    }
+  }
+
   // D8：保存批注 PDF——当前会话各页墨迹写为标准 INK 批注的 PDF 副本（沙箱）+ sidecar .icink（权威层）。
   private async saveAnnotatedCoursewarePdf(order: number[] | null = null, rotations: number[] = []): Promise<void> {
     if (this.pdfExportBusy || this.coursewareBusy) return;
+    if (this.isWord() || this.isPresentation()) {
+      await this.saveOfficePdf(order, rotations);
+      return;
+    }
+    await this.writeDocumentPdf(order, rotations);
+  }
+
+  private async writeOrganizedPdf(target: string, order: number[], rotations: number[],
+    ink: Map<number, InkStroke[]>): Promise<AnnotatedPdfResult> {
+    this.officeRendererMounted = true;
+    try {
+      const copy = await organizePdf(this.officeSource, this.coursewareSourcePath, target + '.json',
+        this.courseware.PageCount, order, rotations, ink, this.inkSmoothEnabled);
+      this.writePdfBytes(target, copy.bytes);
+      const output = readPdfGeometries(target);
+      if (output === null || output.length !== order.length) throw new Error('Invalid output');
+      return { Ok: true, Limited: false, Annotations: copy.result.strokes, MarginLimited: copy.result.limited };
+    } catch {
+      throw new Error(t('app.pdf.organizerUnsafe'));
+    }
+  }
+
+  private async writeDocumentPdf(order: number[] | null = null, rotations: number[] = []): Promise<boolean> {
+    if (this.pdfExportBusy || this.coursewareKind !== 'pdf') return false;
+    this.controller.FlushTouchLift();
+    if (this.controller.ActiveStroke !== null) return false;
+    const versions = this.courseware.captureVersions();
     const storage = this.storage;
     if (storage === null || this.coursewareSourcePath.length === 0) {
       promptAction.showToast({ message: t('dialogs.toast.openPdfFirst'), duration: 2000 });
-      return;
+      return false;
     }
     const geometries = readPdfGeometries(this.coursewareSourcePath, this.openedPdfPassword);
     if (geometries === null) {
       promptAction.showToast({ message: t('dialogs.toast.pdfKitUnavailable'), duration: 2500 });
-      this.saveCoursewareBundle();
-      return;
+      return false;
     }
+    const outputIndices = new Map<number, number>();
+    if (order !== null) order.forEach((page: number, i: number) => { outputIndices.set(page, i); });
     const pages = new Map<number, InkStroke[]>();
     const placements = new Map<number, PagePlacement>();
     for (let i = 0; i < this.courseware.PageCount; i++) {
+      if (order !== null && !outputIndices.has(i)) continue;
       const doc = this.courseware.pageDocument(i);
       if (doc.Strokes.length > 0) {
         pages.set(i, doc.Strokes.filter((stroke: InkStroke): boolean => stroke.Count > 0));
@@ -3884,24 +4343,28 @@ struct Index {
         }
       }
     }
-    this.saveCoursewareBundle();
     const relative = 'annotated-' + util.generateRandomUUID() + '.pdf';
     const target = storage.fullPathPublic(relative);
-    const editable = this.openedPdfPassword.length === 0;
+    const editable = this.openedPdfPassword.length === 0 && !this.coursewarePrivate;
     const annotationPrefix = editable ? util.generateRandomUUID() : '';
     this.pdfExportBusy = true;
     try {
-      const result = await writeAnnotatedPdf(this.coursewareSourcePath, target, pages, geometries, placements,
-        order, this.openedPdfPassword, rotations, annotationPrefix);
+      // Keep the PDF Kit path for ordinary INK annotations, encrypted documents and large files.
+      // Never bypass the shared plan's reference checks after a failed attempt.
+      const planned = order !== null && editable && fileIo.statSync(this.coursewareSourcePath).size <= MAX_DOCUMENT;
+      const result: AnnotatedPdfResult = planned && order !== null ?
+        await this.writeOrganizedPdf(target, order, rotations, pages) :
+        await writeAnnotatedPdf(this.coursewareSourcePath, target, pages, geometries, placements,
+          order, this.openedPdfPassword, rotations, annotationPrefix);
       if (!result.Ok || result.Limited) throw new Error(t('dialogs.toast.pdfExportFailed'));
-      if (editable && result.Annotations > 0) {
+      if (!planned && editable && result.Annotations > 0) {
         const output = readPdfGeometries(target);
         if (output === null) throw new Error(t('app.pdf.outputGeometryUnreadable'));
         const metadata: PdfInkWriteRecord[] = [];
         const base64 = new util.Base64Helper();
         const keys = result.AnnotationKeys;
         pages.forEach((strokes: InkStroke[], index: number): void => {
-          const outputIndex = order === null ? index : order.indexOf(index);
+          const outputIndex = order === null ? index : (outputIndices.get(index) ?? -1);
           if (outputIndex < 0 || strokes.length === 0) return;
           const sourceGeometry = geometries[index];
           const transform = pdfInkTransform(sourceGeometry, output[outputIndex], sourceGeometry.DipWidth / 1000);
@@ -3921,21 +4384,38 @@ struct Index {
       const context = getContext(this) as common.UIAbilityContext;
       const base = this.coursewareName.replace(/\.pdf$/i, '').slice(0, 100);
       const uris = await new picker.DocumentViewPicker(context).save({
-        newFileNames: [base + (order === null ? '-批注.pdf' : '-整理.pdf')]
+        newFileNames: [base + (order === null ? t('modules.pdf.document.annotationSuffix') : '-InkCanvas') + '.pdf']
       });
-      if (uris.length === 0) return;
-      const file = await fileIo.open(uris[0], fileIo.OpenMode.CREATE | fileIo.OpenMode.WRITE_ONLY | fileIo.OpenMode.TRUNC);
-      try { await fileIo.copyFile(target, file.fd); } finally { await fileIo.close(file); }
+      if (uris.length === 0) return false;
+      await copyDocumentFile(target, uris[0], this.originalDocument);
       this.pdfOrganizerOpen = false;
-      promptAction.showToast({ message: !editable && result.Annotations > 0 ? t('dialogs.toast.pdfExportedEditable') :
+      this.finishPageExport(versions, order, !editable && result.Annotations > 0 ? t('dialogs.toast.pdfExportedEditable') :
         (result.MarginLimited ? t('dialogs.toast.pdfExportedMargin') :
-          t('dialogs.toast.pdfExportedCount', result.Annotations)) });
+          t('dialogs.toast.pdfExportedCount', result.Annotations)));
+      return true;
     } catch (error) {
       promptAction.showToast({ message: (error as Error).message || t('dialogs.toast.pdfExportFailed') });
+      return false;
     } finally {
       this.pdfExportBusy = false;
       storage.delete(relative);
+      if (order !== null) storage.delete(relative + '.json');
     }
+  }
+
+  private finishPageExport(versions: Map<number, number>, pages: number[] | null, message: string): void {
+    const local = this.autoSaveCourseware();
+    if (!local || !this.saveCoursewareBundle()) {
+      // The external copy was written successfully even if local persistence failed.
+      this.courseware.markExported(versions, pages);
+      if (pages !== null && this.courseware.changedOutside(pages)) {
+        promptAction.showToast({ message: t('app.pdf.organizerOmittedInk') });
+        return;
+      }
+      if (!this.courseware.InkChanged) this.coursewareRecovery?.discard();
+      if (local) return;
+    }
+    promptAction.showToast({ message: message });
   }
 
   private writePdfBytes(path: string, bytes: Uint8Array): void {
@@ -3948,37 +4428,131 @@ struct Index {
     }
   }
 
-  private saveCoursewareBundle(): void {
-    this.controller.FlushTouchLift();
-    if (this.storage === null || this.courseware.PageCount === 0 || !this.coursewareKey) return;
-    if (!this.storage.writeTextAtomic('courseware/' + this.coursewareKey + '.json', JSON.stringify({
-      count: this.courseware.PageCount, bundle: this.courseware.saveBundle()
-    } as SavedCourseware))) {
-      promptAction.showToast({ message: t('dialogs.toast.coursewareSaveFailed') });
-    }
+  private autoSaveCourseware(): boolean {
+    return this.mode === 'courseware' && this.settings.behavior.isAutoSaveStrokesInPowerPoint &&
+      this.coursewareRecovery?.writable === true && !this.wordDirty && !this.coursewarePrivate;
   }
 
-  private restoreCoursewareBundle(fingerprint: string): CoursewareSession {
-    const session = new CoursewareSession();
-    try {
-      const saved = this.storage?.readText('courseware/' + fingerprint + '.json');
-      if (saved) {
-        const courseware = JSON.parse(saved) as SavedCourseware;
-        session.loadBundle(courseware.bundle, courseware.count);
+  private canSnapshotInk(): boolean {
+    return this.mode !== 'courseware' || (!this.coursewarePrivate && this.coursewareRecovery?.writable === true);
+  }
+
+  private notifyRecoveryFailure(): void {
+    if (this.coursewareRecoveryWarning) return;
+    this.coursewareRecoveryWarning = true;
+    if (this.scanBackground) this.checkpointNoticePending = true;
+    else promptAction.showToast({ message: t('app.office.inkRecoveryUnavailable'), duration: 3200 });
+  }
+
+  private cancelCheckpointTimer(): void {
+    if (this.coursewareCheckpointTimer >= 0) clearTimeout(this.coursewareCheckpointTimer);
+    this.coursewareCheckpointTimer = -1;
+  }
+
+  private scheduleCoursewareCheckpoint(): void {
+    if (this.scanBackground || this.coursewareCheckpointTimer >= 0 || !this.autoSaveCourseware()) return;
+    const archive = this.coursewareRecovery;
+    if (archive === null) return;
+    this.coursewareCheckpointTimer = setTimeout((): void => {
+      this.coursewareCheckpointTimer = -1;
+      if (!this.autoSaveCourseware() || archive !== this.coursewareRecovery || this.scanBackground) return;
+      void archive.checkpoint().then((saved: boolean): void => {
+        if (archive !== this.coursewareRecovery) return;
+        if (!saved) this.notifyRecoveryFailure();
+        else if (archive.needsCheckpoint) this.scheduleCoursewareCheckpoint();
+      });
+    }, 400);
+  }
+
+  private flushCoursewareCheckpoint(): void {
+    if (this.mode !== 'courseware') return;
+    this.cancelCheckpointTimer();
+    // A background transition may be the last event before the OS reclaims the window.
+    // Finish only active ink at its last physical sample. Never commit a prediction or
+    // synthesize a tap on an erase, selection, camera or navigation control.
+    this.lastCoursewarePointers.forEach((sample: PointerSample, id: number) => {
+      if (this.controller.liveStrokeFor(id) !== null) {
+        this.touchInkHistory.end(id);
+        this.controller.onPointerUp(sample);
       }
-    } catch {
-      session.open(0);
+    });
+    this.lastCoursewarePointers.clear();
+    this.renderer?.clearPrediction();
+    this.controller.FlushTouchLift();
+    if (this.autoSaveCourseware() && this.coursewareRecovery?.flush() === false) this.notifyRecoveryFailure();
+  }
+
+  private detachCoursewareRecovery(discard: boolean): void {
+    this.cancelCheckpointTimer();
+    this.lastCoursewarePointers.clear();
+    if (discard && this.coursewareRecovery?.discard() === false) this.notifyRecoveryFailure();
+    this.coursewareRecovery?.stop();
+    this.coursewareRecovery = null;
+    this.wordLayoutDigest = '';
+  }
+
+  private saveCoursewareBundle(): boolean {
+    this.controller.FlushTouchLift();
+    if (this.controller.ActiveStroke !== null || !this.coursewareRecovery?.writable || this.wordDirty) return false;
+    this.cancelCheckpointTimer();
+    if (!this.coursewareRecovery.save()) {
+      promptAction.showToast({ message: t('dialogs.toast.coursewareSaveFailed') });
+      return false;
     }
-    return session;
+    this.coursewareRecoveryWarning = false;
+    return true;
+  }
+
+  private async restoreCoursewareBundle(fingerprint: string, kind: string, allow: boolean): Promise<CoursewareRecovery | null> {
+    if (this.storage === null) return null;
+    const archive = new CoursewareRecovery(fingerprint, kind, new CoursewareVault(this.storage), allow);
+    archive.read();
+    let recover = false;
+    let acceptLegacy = false;
+    try {
+      if (archive.pendingPages > 0) {
+        const choice = await this.getUIContext().getPromptAction().showDialog({
+          title: t('app.office.inkRecoveryTitle'),
+          message: t('app.office.inkRecoveryMessage', archive.pendingPages),
+          buttons: [{ text: t('dialogs.common.cancel'), color: '#0067C0' },
+            { text: t('app.office.restoreInk'), color: '#0067C0' },
+            { text: t('dialogs.common.discardChanges'), color: '#AC2C21' }]
+        });
+        if (choice.index !== 1 && choice.index !== 2) return null;
+        recover = choice.index === 1;
+      }
+      if (!recover && (archive.legacyWord || archive.privateLegacy)) {
+        const choice = await this.getUIContext().getPromptAction().showDialog({
+          title: t('app.office.restoreInk'),
+          message: t(archive.privateLegacy ? 'app.office.legacyPrivateInk' : 'app.office.legacyInkLayout'),
+          buttons: [{ text: t('dialogs.common.cancel'), color: '#0067C0' },
+            { text: t('app.office.restoreInk'), color: '#0067C0' },
+            { text: t('dialogs.common.open'), color: '#0067C0' }]
+        });
+        if (choice.index !== 1 && choice.index !== 2) return null;
+        acceptLegacy = choice.index === 1;
+      }
+    } catch { return null; }
+    archive.select(recover, acceptLegacy);
+    return archive;
+  }
+
+  private async verifyWordLayout(archive: CoursewareRecovery, index: number, digest: string): Promise<void> {
+    await archive.verifyWord(index, digest, async (page: number): Promise<string> => {
+      const frame = await this.officeSource.jpeg(page);
+      return await coursewareDataFingerprint(frame.data);
+    });
   }
 
   private handleKey(event: KeyEvent): void {
     let alt = false;
     let ctrl = false;
+    let shift = false;
     try {
       if (event.getModifierKeyState !== undefined) {
         alt = event.getModifierKeyState(['Alt']);
         ctrl = event.getModifierKeyState(['Ctrl']);
+        shift = event.getModifierKeyState(['Shift']);
       }
     } catch (e) {
       return;
@@ -3988,6 +4562,14 @@ struct Index {
       return;
     }
     const code = event.keyCode;
+    if (this.incomingCourseware && this.canReceiveDocument()) {
+      if (code === KeyCode.KEYCODE_ESCAPE) this.incomingCourseware = '';
+      return;
+    }
+    if (this.assistantLibraryOpen || this.scanOpen || this.assistantOpen || this.pdfImportProgress.length > 0) {
+      if (code === KeyCode.KEYCODE_ESCAPE) this.onBackPress();
+      return;
+    }
     if (this.settingsOpen) {
       if (code === KeyCode.KEYCODE_ESCAPE) this.closeSettingsPage();
       return;
@@ -3996,11 +4578,15 @@ struct Index {
       if (code === KeyCode.KEYCODE_ESCAPE) this.cancelCoursewarePassword();
       return;
     }
-    if (this.wordEditorOpen || this.officeTextOpen || this.officeSlidesOpen || this.officeNotesOpen ||
+    if (this.mode === 'courseware' && (this.coursewareBusy || this.pdfExportBusy)) return;
+    if (this.wordEditorOpen) {
+      if (code === KeyCode.KEYCODE_ESCAPE) void this.leaveWordEditor(this.wordIndex < 0);
+      else if (ctrl && code === KeyCode.KEYCODE_S) void this.saveWordCopy();
+      return;
+    }
+    if (this.officeTextOpen || this.officeSlidesOpen || this.officeNotesOpen ||
       this.pptMediaListOpen || this.pptMediaPath.length > 0 || this.pdfOrganizerOpen) {
       if (code === KeyCode.KEYCODE_ESCAPE && !this.coursewareBusy && !this.pdfExportBusy) {
-        if (this.wordIndex >= 0 && this.wordEditorOpen) this.wordIndex = -1;
-        else this.wordEditorOpen = false;
         this.officeNotesOpen = false;
         this.officeTextOpen = false;
         this.officeSlidesOpen = false;
@@ -4010,6 +4596,22 @@ struct Index {
         this.pdfOrganizerOpen = false;
       }
       return;
+    }
+    if (this.mode === 'courseware' && (this.isWord() || this.isPresentation()) && !this.overlayBlocksInk() &&
+      ctrl && (code === KeyCode.KEYCODE_F || code === KeyCode.KEYCODE_G)) {
+      void this.openOfficeSlides(code === KeyCode.KEYCODE_F);
+      return;
+    }
+    if (this.mode === 'courseware' && this.coursewareKind === 'pdf' && !this.overlayBlocksInk()) {
+      if (ctrl && code === KeyCode.KEYCODE_F) {
+        this.openPdfSearch();
+        return;
+      }
+      if (this.pdfSearchOpen && !(ctrl && code === KeyCode.KEYCODE_S)) {
+        if (code === KeyCode.KEYCODE_ESCAPE) this.closePdfSearch();
+        if (code === KeyCode.KEYCODE_F3) this.stepPdfSearch(shift ? -1 : 1);
+        return;
+      }
     }
     if (this.presentationFullscreen) {
       if (code === KeyCode.KEYCODE_ESCAPE) void this.togglePresentationFullscreen();
@@ -4022,8 +4624,9 @@ struct Index {
       return;
     }
     if (this.mode === 'courseware' && ctrl && code === KeyCode.KEYCODE_S) {
-      if (this.isWord()) void this.saveWordCopy();
-      else if (this.coursewareKind === 'pdf') void this.saveAnnotatedCoursewarePdf();
+      if (this.isWord() && (shift || this.wordEditorOpen || this.courseware.manifest().Slides.length === 0)) {
+        void this.saveWordCopy();
+      } else void this.saveAnnotatedCoursewarePdf();
       return;
     }
     if (this.mode === 'courseware' && !alt && !ctrl && !this.overlayBlocksInk()) {
@@ -4040,7 +4643,9 @@ struct Index {
         case KeyCode.KEYCODE_ESCAPE: this.exitCourseware(); return;
       }
     }
-    if (ctrl && code === KeyCode.KEYCODE_Z) {
+    if (this.boardOpen && ctrl && code === KeyCode.KEYCODE_0) {
+      this.resetBoardView();
+    } else if (ctrl && code === KeyCode.KEYCODE_Z) {
       this.undoAction();
     } else if (ctrl && code === KeyCode.KEYCODE_Y) {
       this.redoAction();
@@ -4062,8 +4667,6 @@ struct Index {
       if (this.selectedId === 'select' && !this.boardOpen) {
         this.triggerMagicLasso();
       }
-    } else if (code === KeyCode.KEYCODE_ESCAPE && this.assistantOpen) {
-      this.closeAssistant();
     } else if (alt && code === KeyCode.KEYCODE_A) {
       this.openAiCapture(0);
     }
@@ -4072,19 +4675,19 @@ struct Index {
   private boardMediaPath(asset: BoardAsset): string {
     const cached = this.mediaPaths.get(asset.Id);
     if (cached !== undefined) {
-      return cached;
+      return this.mediaCache?.fullPathPublic(cached) ?? '';
     }
-    if (this.storage === null) {
+    if (this.mediaCache === null) {
       return '';
     }
     try {
       const helper = new util.Base64Helper();
       const bytes = helper.decodeSync(asset.Data);
-      const relative = 'board-media-' + asset.Id + '.mp4';
-      if (this.storage.writeBytes(relative, bytes.buffer as ArrayBuffer)) {
-        const path = this.storage.fullPathPublic(relative);
-        this.mediaPaths.set(asset.Id, path);
-        return path;
+      const relative = 'board-media-' + util.generateRandomUUID() + '.' + (videoExtension(asset.ContentType) || 'mp4');
+      const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+      if (this.mediaCache.writeBytes(relative, buffer)) {
+        this.mediaPaths.set(asset.Id, relative);
+        return this.mediaCache.fullPathPublic(relative);
       }
     } catch (e) {
       return '';
@@ -4100,11 +4703,12 @@ struct Index {
     try {
       const helper = new util.Base64Helper();
       const bytes = helper.decodeSync(asset.Data);
-      const source = image.createImageSource(bytes.buffer as ArrayBuffer);
-      const pixelMap = source.createPixelMapSync();
-      source.release();
-      this.boardPixelMaps.set(asset.Id, pixelMap);
-      return pixelMap;
+      const source = image.createImageSource(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer);
+      try {
+        const pixelMap = source.createPixelMapSync();
+        this.boardPixelMaps.set(asset.Id, pixelMap);
+        return pixelMap;
+      } finally { void source.release(); }
     } catch (e) {
       return null;
     }
@@ -4115,6 +4719,9 @@ struct Index {
       try { pixelMap.release(); } catch (e) { void e; }
     });
     this.boardPixelMaps.clear();
+    this.videoControllers.clear();
+    this.mediaPaths.forEach((relative: string) => { this.mediaCache?.delete(relative); });
+    this.mediaPaths.clear();
   }
 
   // BoardAsset.Transform（行向量 3x2）→ Matrix4：经 renderMatrix4Values 共轭到
@@ -4155,7 +4762,7 @@ struct Index {
       if (position !== undefined && position > 0) {
         controller.setCurrentTime(position);
       }
-      if (this.videoPlaying.get(asset.Id) === true) {
+      if (!this.scanBackground && this.videoPlaying.get(asset.Id) === true) {
         controller.start();
       }
     } catch (e) {
@@ -4163,221 +4770,134 @@ struct Index {
     }
   }
 
-  private async choosePaperScan(capture: boolean): Promise<void> {
-    this.scanBusy = true;
-    try {
-      let uri = '';
-      if (capture) {
-        const result = await cameraPicker.pick(getContext(this) as common.UIAbilityContext,
-          [cameraPicker.PickerMediaType.PHOTO], { cameraPosition: camera.CameraPosition.CAMERA_POSITION_UNSPECIFIED });
-        if (result.resultCode === 0) uri = result.resultUri;
-      } else {
-        const result = await new picker.PhotoViewPicker().select({
-          MIMEType: picker.PhotoViewMIMETypes.IMAGE_TYPE, maxSelectNumber: 1
-        });
-        uri = result.photoUris[0] ?? '';
+  private remainingBoardBytes(): number {
+    let budget = MAX_BOARD_BYTES;
+    const documents: BoardDocument[] = [this.mainBoard];
+    if (this.sideBoard !== null) documents.push(this.sideBoard);
+    for (const document of documents) {
+      for (const page of document.Pages) {
+        for (const asset of page.Images.concat(page.Media)) {
+          budget -= Math.floor(asset.Data.length * 0.75) + Math.floor((asset.PosterData ?? '').length * 0.75);
+        }
       }
-      if (!uri) return;
-      this.officeRendererMounted = true;
-      const preview = await this.officeSource.openScan(uri);
-      this.scanCorners = preview.corners;
-      this.scanSource = preview;
-      this.scanOutput = null;
-      this.scanCorner = -1;
-    } catch (error) {
-      promptAction.showToast({ message: (error as Error).message || t('dialogs.toast.readPaperPhotoFailed'), duration: 2400 });
-    } finally {
-      this.scanBusy = false;
     }
+    return budget;
   }
 
-  private scanPreviewWidth(): number {
-    const preview = this.scanOutput ?? this.scanSource;
-    if (preview === null) return 1;
-    return Math.max(1, Math.min(610, this.windowWidth * 0.85,
-      this.windowHeight * 0.56 * preview.width / preview.height));
-  }
-
-  private scanPreviewHeight(): number {
-    const preview = this.scanOutput ?? this.scanSource;
-    return preview === null ? 1 : this.scanPreviewWidth() * preview.height / preview.width;
-  }
-
-  private setScanCorner(x: number, y: number): void {
-    const corners = this.scanCorners.slice();
-    corners[this.scanCorner * 2] = Math.max(0, Math.min(1, x / this.scanPreviewWidth()));
-    corners[this.scanCorner * 2 + 1] = Math.max(0, Math.min(1, y / this.scanPreviewHeight()));
-    this.scanCorners = corners;
-    this.scanCorner = this.scanCorner === 3 ? -1 : this.scanCorner + 1;
-  }
-
-  private async correctPaperScan(): Promise<void> {
-    this.scanBusy = true;
-    try {
-      this.scanOutput = await this.officeSource.renderScan(this.scanCorners, this.scanFilter);
-    } catch (error) {
-      promptAction.showToast({ message: (error as Error).message || t('dialogs.toast.paperCorrectionFailed'), duration: 2400 });
-    } finally {
-      this.scanBusy = false;
+  // Respect the same Word save prompt when moving from a document to the board
+  // via scan/assistant actions as when closing that document explicitly.
+  private async prepareBoardInsertion(): Promise<boolean> {
+    if (this.mode === 'courseware') {
+      if (this.coursewareBusy || this.presentationWindowChanging || this.pdfExportBusy) return false;
+      this.coursewareBusy = true;
+      try {
+        if (!await this.confirmLeavingCourseware()) return false;
+      } finally { this.coursewareBusy = false; }
+      this.exitCourseware(false, true, true);
+      if (this.mode === 'courseware') return false;
     }
+    if (!this.boardOpen) this.openBoard();
+    return this.mode === 'board';
   }
 
-  private async closePaperScan(): Promise<void> {
-    const hadPhoto = this.scanSource !== null;
-    this.scanOpen = false;
-    this.scanSource = null;
-    this.scanOutput = null;
-    this.scanCorners = [];
-    this.scanCorner = -1;
-    if (hadPhoto) {
-      try { await this.officeSource.closeScan(); } catch {}
+  private async insertPaperScans(pages: ScanPreview[], asPages: boolean): Promise<boolean> {
+    if (!pages.length || this.boardFileBusy || this.controller.ActiveStroke !== null) {
+      throw new Error(t('modules.other.visualizer.export.boardBusy'));
     }
-  }
-
-  private async insertPaperScan(): Promise<void> {
-    const preview = this.scanOutput;
-    if (preview === null) return;
-    const scale = Math.min(this.windowWidth * 0.7 / preview.width, this.windowHeight * 0.7 / preview.height, 1);
-    this.addBoardImage('scan-' + util.generateRandomUUID() + '.jpg', preview.encoded, 'image/jpeg',
-      Math.max(1, preview.width * scale), Math.max(1, preview.height * scale));
-    await this.closePaperScan();
+    if (asPages && this.board.PageCount + pages.length > BoardDocument.MAX_PAGES) {
+      throw new Error(t('modules.pdf.pageRange.exceedsCapacity'));
+    }
+    let bytes = 0;
+    for (const page of pages) bytes += Math.floor(page.encoded.length * 0.75);
+    if (bytes > this.remainingBoardBytes()) throw new Error(t('modules.pdf.module.importTooLarge'));
+    if (!await this.prepareBoardInsertion()) return false;
+    if (!asPages) {
+      const page = pages[0];
+      this.addBoardMedia('scan-' + util.generateRandomUUID(), 'jpg', page.encoded, 'image/jpeg',
+        page.width, page.height, false);
+      return true;
+    }
+    const prepared: BoardPageInput[] = [];
+    const visibleHeight = Math.max(120, this.windowHeight - 112);
+    for (const page of pages) {
+      const scale = Math.min(this.windowWidth * 0.94 / page.width, visibleHeight * 0.94 / page.height);
+      const width = page.width * scale;
+      const height = page.height * scale;
+      const id = 'scan-' + util.generateRandomUUID();
+      const asset: BoardAsset = {
+        Id: id, Name: id + '.jpg', Data: page.encoded, ContentType: 'image/jpeg',
+        Left: (this.windowWidth - width) / 2, Top: (visibleHeight - height) / 2,
+        Width: width, Height: height, LayerOrder: null, Opacity: 1, Transform: null
+      };
+      prepared.push({ Name: t('modules.other.visualizer.window.photoName', prepared.length + 1),
+        Strokes: [], Images: [asset] });
+    }
+    this.rememberBoardPage();
+    if (!this.board.insertPagesAfterCurrent(prepared)) throw new Error(t('modules.other.visualizer.export.boardRejected'));
+    this.syncBoard();
+    return true;
   }
 
   private async insertBoardImage(): Promise<void> {
-    if (this.storage === null) {
-      return;
-    }
-    let result: picker.PhotoSelectResult;
-    try {
-      const photoPicker = new picker.PhotoViewPicker();
-      result = await photoPicker.select({ MIMEType: picker.PhotoViewMIMETypes.IMAGE_TYPE, maxSelectNumber: 1 });
-    } catch (e) {
-      return;
-    }
-    if (result.photoUris.length === 0) {
-      return;
-    }
-    const id = 'img-' + Date.now();
-    const path = this.storage.importUriToSandbox(result.photoUris[0], id + '.png');
-    if (path === null) {
-      return;
-    }
-    const file = fileIo.openSync(path, fileIo.OpenMode.READ_ONLY);
-    const stat = fileIo.statSync(file.fd);
-    let buffer = new ArrayBuffer(stat.size);
-    fileIo.readSync(file.fd, buffer);
-    fileIo.closeSync(file);
-    if (this.settings.canvas.isCompressPicturesUploaded) {
-      buffer = await compressImageBuffer(buffer, COMPRESS_MAX_DIM);
-    }
-    const helper = new util.Base64Helper();
-    const encoded = helper.encodeSync(new Uint8Array(buffer));
-    let data = '';
-    for (let i = 0; i < encoded.length; i++) {
-      data += String.fromCharCode(encoded[i]);
-    }
-    this.addBoardImage(id + '.png', data, 'image/png', 320, 240);
+    await this.chooseBoardMedia(false);
   }
 
-  private addBoardImage(name: string, data: string, contentType: string, width: number, height: number): void {
-    this.board.Current.Images.push({
-      Id: name,
-      Name: name,
-      Data: data,
-      ContentType: contentType,
-      Left: Math.max(0, (this.windowWidth - width) / 2),
-      Top: Math.max(0, (this.windowHeight - height) / 2),
-      Width: width,
-      Height: height,
-      LayerOrder: null,
-      Opacity: 1,
-      Transform: null
-    });
-    // G11：插图记为页内可撤销单元（撤销移除、重做放回）。
-    const page = this.board.Current;
-    const inserted = page.Images[page.Images.length - 1];
-    page.History.push({
-      name: 'insert image',
-      redo: (): void => {
-        if (page.Images.indexOf(inserted) < 0) {
-          page.Images.push(inserted);
-        }
-      },
-      undo: (): void => {
-        const index = page.Images.indexOf(inserted);
-        if (index >= 0) {
-          page.Images.splice(index, 1);
-        }
-      }
-    });
-    this.boardImagesVersion++;
-  }
-
-  // 插入画板视频（G12）：选视频 → base64 → Media 资产；BoardVideo 渲染 + 进度保持已有。
   private async insertBoardVideo(): Promise<void> {
-    if (this.storage === null) {
-      return;
-    }
-    let result: picker.PhotoSelectResult;
-    try {
-      const videoPicker = new picker.PhotoViewPicker();
-      result = await videoPicker.select({ MIMEType: picker.PhotoViewMIMETypes.VIDEO_TYPE, maxSelectNumber: 1 });
-    } catch (e) {
-      return;
-    }
-    if (result.photoUris.length === 0) {
-      return;
-    }
-    const id = 'vid-' + Date.now();
-    const path = this.storage.importUriToSandbox(result.photoUris[0], id + '.mp4');
-    if (path === null) {
-      promptAction.showToast({ message: t('dialogs.toast.videoImportFailed'), duration: 2000 });
-      return;
-    }
-    const file = fileIo.openSync(path, fileIo.OpenMode.READ_ONLY);
-    const stat = fileIo.statSync(file.fd);
-    const buffer = new ArrayBuffer(stat.size);
-    fileIo.readSync(file.fd, buffer);
-    fileIo.closeSync(file);
-    const helper = new util.Base64Helper();
-    const encoded = helper.encodeSync(new Uint8Array(buffer));
-    let data = '';
-    for (let i = 0; i < encoded.length; i++) {
-      data += String.fromCharCode(encoded[i]);
-    }
-    this.board.Current.Media.push({
-      Id: id,
-      Name: id + '.mp4',
-      Data: data,
-      ContentType: 'video/mp4',
-      Left: Math.max(0, (this.windowWidth - 360) / 2),
-      Top: Math.max(0, (this.windowHeight - 240) / 2),
-      Width: 360,
-      Height: 240,
-      LayerOrder: null,
-      PosterData: '',
-      NaturalWidth: 0,
-      NaturalHeight: 0,
-      Transform: null
-    });
-    // G11：插视频记为页内可撤销单元。
+    await this.chooseBoardMedia(true);
+  }
+
+  private async chooseBoardMedia(video: boolean): Promise<void> {
+    if (this.boardFileBusy || this.storage === null) return;
+    this.boardFileBusy = true;
     const page = this.board.Current;
-    const inserted = page.Media[page.Media.length - 1];
+    try {
+      let picked: picker.PhotoSelectResult;
+      try {
+        picked = await new picker.PhotoViewPicker().select({
+          MIMEType: video ? picker.PhotoViewMIMETypes.VIDEO_TYPE : picker.PhotoViewMIMETypes.IMAGE_TYPE,
+          maxSelectNumber: 1
+        });
+      } catch { return; }
+      if (!picked.photoUris.length || page !== this.board.Current) return;
+      const uri = picked.photoUris[0];
+      const budget = this.remainingBoardBytes();
+      const selected = video ? await readBoardMovie(uri, budget) :
+        await readBoardPhoto(uri, this.settings.canvas.isCompressPicturesUploaded ? COMPRESS_MAX_DIM : 0, budget);
+      if (page !== this.board.Current || !await this.prepareBoardInsertion()) return;
+      if (selected.bytes > this.remainingBoardBytes()) throw new Error(t('modules.pdf.module.importTooLarge'));
+      this.addBoardMedia((video ? 'vid-' : 'img-') + util.generateRandomUUID(), selected.extension,
+        selected.data, selected.type, selected.width, selected.height, video);
+    } catch (error) {
+      promptAction.showToast({ message: (error as Error).message ||
+        t(video ? 'dialogs.toast.videoImportFailed' : 'modules.infinite.window.insertImageFailed'), duration: 2200 });
+    } finally { this.boardFileBusy = false; }
+  }
+
+  private addBoardMedia(id: string, extension: string, data: string, type: string, width: number, height: number,
+    video: boolean): void {
+    const page = this.board.Current;
+    const visibleHeight = Math.max(120, this.windowHeight - 112);
+    const center = transformPointByMatrix(invertMatrix(this.controller.ViewTransform), this.windowWidth / 2, visibleHeight / 2);
+    const box = fitBoardMedia(width, height, center.X, center.Y, this.windowWidth, visibleHeight, this.viewScale());
+    const inserted: BoardAsset = {
+      Id: id, Name: id + '.' + extension, Data: data, ContentType: type,
+      Left: box.left, Top: box.top, Width: box.width, Height: box.height, LayerOrder: null,
+      NaturalWidth: width, NaturalHeight: height, Opacity: 1, Transform: null
+    };
+    const assets = (): BoardAsset[] => video ? page.Media : page.Images;
+    assets().push(inserted);
     page.History.push({
-      name: 'insert video',
+      name: video ? 'insert video' : 'insert image',
       redo: (): void => {
-        if (page.Media.indexOf(inserted) < 0) {
-          page.Media.push(inserted);
-        }
+        if (assets().indexOf(inserted) < 0) assets().push(inserted);
       },
       undo: (): void => {
-        const index = page.Media.indexOf(inserted);
-        if (index >= 0) {
-          page.Media.splice(index, 1);
-        }
+        const index = assets().indexOf(inserted);
+        if (index >= 0) assets().splice(index, 1);
       }
     });
     this.boardImagesVersion++;
+    this.refreshScene();
   }
 
   private applyGestures(): void {
@@ -4525,26 +5045,70 @@ struct Index {
   }
 
   private drawBoardGrid(): void {
-    const spacing = this.board.Current.GridSpacing ?? this.board.GridSpacing;
     const width = this.windowWidth;
     const height = this.windowHeight;
+    if (width <= 0 || height <= 0) return;
+    const spacing = Math.max(12, this.board.Current.GridSpacing ?? this.board.GridSpacing);
+    const view = this.controller.ViewTransform;
+    const inverse = invertMatrix(view);
+    const corners = [
+      transformPointByMatrix(inverse, 0, 0),
+      transformPointByMatrix(inverse, width, 0),
+      transformPointByMatrix(inverse, width, height),
+      transformPointByMatrix(inverse, 0, height)
+    ];
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const point of corners) {
+      minX = Math.min(minX, point.X);
+      minY = Math.min(minY, point.Y);
+      maxX = Math.max(maxX, point.X);
+      maxY = Math.max(maxY, point.Y);
+    }
     this.boardGridContext.clearRect(0, 0, width, height);
     this.boardGridContext.strokeStyle = this.boardBackground === BoardBackground.Grid ? '#22FFFFFF' : '#33000000';
     this.boardGridContext.lineWidth = 1;
+    const xScale = Math.hypot(view.M11, view.M12);
+    const yScale = Math.hypot(view.M21, view.M22);
+    const xStep = spacing * Math.max(
+      1,
+      Math.ceil(8 / Math.max(0.001, spacing * xScale)),
+      Math.ceil((maxX - minX) / (spacing * 180))
+    );
+    const yStep = spacing * Math.max(
+      1,
+      Math.ceil(8 / Math.max(0.001, spacing * yScale)),
+      Math.ceil((maxY - minY) / (spacing * 180))
+    );
     if (this.boardBackground !== BoardBackground.Lined) {
-      for (let x = spacing; x < width; x += spacing) {
-        this.boardGridContext.beginPath();
-        this.boardGridContext.moveTo(x, 0);
-        this.boardGridContext.lineTo(x, height);
-        this.boardGridContext.stroke();
+      let count = 0;
+      for (let x = Math.ceil(minX / xStep) * xStep; x <= maxX && count < 180; x += xStep) {
+        this.strokeBoardGridLine(view, x, minY, x, maxY);
+        count++;
       }
     }
-    for (let y = spacing; y < height; y += spacing) {
-      this.boardGridContext.beginPath();
-      this.boardGridContext.moveTo(0, y);
-      this.boardGridContext.lineTo(width, y);
-      this.boardGridContext.stroke();
+    let horizontalCount = 0;
+    for (let y = Math.ceil(minY / yStep) * yStep; y <= maxY && horizontalCount < 180; y += yStep) {
+      this.strokeBoardGridLine(view, minX, y, maxX, y);
+      horizontalCount++;
     }
+    if (this.boardBackground === BoardBackground.Coordinate) {
+      this.boardGridContext.strokeStyle = '#886781A0';
+      this.boardGridContext.lineWidth = 1.5;
+      if (minX <= 0 && maxX >= 0) this.strokeBoardGridLine(view, 0, minY, 0, maxY);
+      if (minY <= 0 && maxY >= 0) this.strokeBoardGridLine(view, minX, 0, maxX, 0);
+    }
+  }
+
+  private strokeBoardGridLine(view: Matrix3x2, x1: number, y1: number, x2: number, y2: number): void {
+    const start = transformPointByMatrix(view, x1, y1);
+    const end = transformPointByMatrix(view, x2, y2);
+    this.boardGridContext.beginPath();
+    this.boardGridContext.moveTo(start.X, start.Y);
+    this.boardGridContext.lineTo(end.X, end.Y);
+    this.boardGridContext.stroke();
   }
 
   private openBoard(): void {
@@ -4558,6 +5122,9 @@ struct Index {
   }
 
   private exitBoard(): void {
+    this.closeFormulaEditor();
+    this.finishFormulaDrag();
+    this.finishImageDrag(false);
     this.rememberBoardPage();
     this.board = this.mainBoard;
     this.sideBoardOpen = false;
@@ -4574,7 +5141,7 @@ struct Index {
   private enterMouseMode(): void {
     const wasWriting = this.controller.Tool === InkTool.Pen || this.controller.Tool === InkTool.Highlighter;
     if (this.settings.automation.isAutoClearWhenExitingWritingMode && wasWriting && this.controller.Document.Count > 0) {
-      if (this.autoSave !== null &&
+      if (this.canSnapshotInk() && this.autoSave !== null &&
         this.controller.Document.Strokes.length >= this.settings.automation.minimumAutomationStrokeNumber) {
         this.autoSave.saveSnapshot(this.controller.Document.Strokes, 'clear');
       }
@@ -4605,6 +5172,17 @@ struct Index {
       return;
     }
     this.pendingYesNo = '';
+    if (this.mode === 'courseware') {
+      if (this.coursewareBusy || this.presentationWindowChanging || this.pdfExportBusy || this.coursewarePasswordOpen) return;
+      this.coursewareBusy = true;
+      void this.confirmLeavingCourseware().then((confirmed: boolean) => {
+        this.coursewareBusy = false;
+        if (!confirmed) return;
+        this.exitCourseware(false, true);
+        if (this.mode !== 'courseware') this.terminateApp();
+      }).catch(() => { this.coursewareBusy = false; });
+      return;
+    }
     this.terminateApp();
   }
 
@@ -4646,15 +5224,31 @@ struct Index {
       right = Math.max(right, p.X);
       bottom = Math.max(bottom, p.Y);
     }
-    const placed = placeToolbar(
-      [0, 0, this.windowWidth, this.windowHeight],
-      [left, top, right, bottom],
-      [0, 0, 0, 0], 320, 44, 10);
+    const space = selectionSpace(this.windowWidth, this.windowHeight, this.presentationFullscreen,
+      this.collapsed, this.coursewareKind === 'pdf' && this.pdfSearchOpen);
+    const placed = placeToolbar(space.work, [left, top, right, bottom], [0, 0, 0, 0], space.width, space.height, 10);
+    this.selectionToolbarWidth = space.width;
     this.selectionToolbarX = placed[0];
     this.selectionToolbarY = placed[1];
   }
 
   // 选区工具条动作（G3：Recolor/ScaleWidth/RestoreWidth/Delete/克隆开关/取消）。
+  private handleSelectionCommand(key: string): void {
+    switch (key) {
+      case 'assistantSelection': this.triggerMagicLasso(); break;
+      case 'clone': this.controller.CloneMode = !this.controller.CloneMode; break;
+      case 'thicker': this.controller.ScaleSelectionWidth(1.25); break;
+      case 'thinner': this.controller.ScaleSelectionWidth(0.8); break;
+      case 'restore': this.controller.RestoreSelectionWidth(); break;
+      case 'delete': this.controller.DeleteSelection(); break;
+      case 'clear': this.controller.ClearSelection(); break;
+      case 'recognize':
+        this.selectionToolbarOpen = false;
+        this.openAiCapture(0);
+        break;
+    }
+  }
+
   private recolorSelection(packed: number): void {
     this.controller.RecolorSelection(InkColor.fromPackedArgb(packed));
   }
@@ -4712,6 +5306,9 @@ struct Index {
   }
 
   private syncBoard(): void {
+    this.closeFormulaEditor();
+    this.finishFormulaDrag();
+    this.finishImageDrag(false);
     this.releaseBoardPixelMaps();
     this.boardImagesVersion++;
     this.boardIndex = this.board.CurrentIndex;
@@ -4727,10 +5324,162 @@ struct Index {
     this.refreshScene();
   }
 
-  private refreshNativeBoardObjects(): void {
+  private refreshNativeBoardObjects(refreshMedia: boolean = false): void {
     this.boardNativeObjects = boardNativeText(this.board.Current.TextObjects, false)
       .concat(boardNativeText(this.board.Current.FormulaObjects, true));
-    this.boardImagesVersion++;
+    // Moving a formula must not recreate the video player or decode board images.
+    this.boardNativeVersion++;
+    if (refreshMedia) this.boardImagesVersion++;
+  }
+
+  private nativeObjectColor(object: BoardNativeText): string {
+    return object.Color || this.defaultObjectColor();
+  }
+
+  private defaultObjectColor(): string {
+    return this.boardBackground === BoardBackground.White || this.boardBackground === BoardBackground.Cream ||
+      this.boardBackground === BoardBackground.Coordinate ? '#FF14263F' : '#FFF8FAFF';
+  }
+
+  private formulaMatrix(item: BoardNativeText): matrix4.Matrix4Transit {
+    const transform = this.formulaDragIndex === item.Index ?
+      appendTransform(item.Transform, [1, 0, 0, 1, this.formulaDx, this.formulaDy]) : item.Transform;
+    return this.boardObjectMatrix(item.Left, item.Top, item.Width, item.Height, transform);
+  }
+
+  private openFormulaEditor(item: BoardNativeText | null): void {
+    if (!this.boardOpen || this.boardFileBusy || this.controller.ActiveStroke !== null) return;
+    this.toolsOpen = false;
+    this.selectionToolbarOpen = false;
+    this.paletteOpen = false;
+    this.shapeOpen = false;
+    this.formulaIndex = item?.Index ?? -1;
+    this.formulaInitial = item?.Latex ?? '';
+    this.formulaOpen = true;
+  }
+
+  private closeFormulaEditor(): void {
+    this.formulaOpen = false;
+    this.formulaInitial = '';
+    this.formulaIndex = -1;
+  }
+
+  private formulaSize(latex: string, font: number): number[] {
+    const box = layoutFormula(latex);
+    const scale = this.viewScale();
+    const width = Math.min(Math.max(80, this.windowWidth - 40) / scale,
+      Math.max(64 / scale, box.Width * font + 18 / scale));
+    const lines = box.Mode === 'layout' ? box.Height : Math.min(5, Math.ceil(box.Width * font / width)) * 1.25;
+    const height = Math.min(Math.max(86, this.windowHeight * 0.5) / scale,
+      Math.max(44 / scale, lines * font + 14 / scale));
+    return [width, height];
+  }
+
+  private placeBoardFormula(latex: string, origin: string, x: number = -1, y: number = -1): boolean {
+    if (!this.boardOpen || this.boardFileBusy) return false;
+    const scale = this.viewScale();
+    const font = Math.min(400, Math.max(8, 24 / scale));
+    const size = this.formulaSize(latex, font);
+    const freeX = Math.max(0, this.windowWidth - size[0] * scale);
+    const inset = this.mobileWorkspace() ? this.floatingBarMenuBottomInset() : 148;
+    const freeY = Math.max(0, this.windowHeight - inset - size[1] * scale);
+    const left = x < 0 ? freeX / 2 : Math.max(0, Math.min(freeX - 12, x));
+    const top = y < 0 ? freeY / 2 : Math.max(0, Math.min(freeY - 12, y));
+    const world = this.controller.toWorld(left, top);
+    const item: BoardFormula = {
+      Id: util.generateRandomUUID(), Latex: latex, FontSize: font, Left: world.X, Top: world.Y,
+      Width: size[0], Height: size[1], Source: origin, Color: this.defaultObjectColor(), CreatedAt: Date.now()
+    };
+    if (!insertBoardFormula(this.board.Current, item, t('app.assistant.undoInsert'))) return false;
+    this.refreshNativeBoardObjects();
+    this.refreshScene();
+    return true;
+  }
+
+  private saveBoardFormula(latex: string): void {
+    if (!this.boardOpen || this.boardFileBusy || latex.length > FORMULA_MAX_EDITABLE || !latex.trim()) return;
+    if (this.formulaIndex < 0) {
+      if (!this.placeBoardFormula(latex, 'manual')) return;
+      this.handleAction('select');
+    } else {
+      const index = this.formulaIndex;
+      const item = this.boardNativeObjects.find((entry: BoardNativeText): boolean =>
+        entry.Latex.length > 0 && entry.Index === index);
+      if (item === undefined || item.Latex !== this.formulaInitial) return;
+      const size = this.formulaSize(latex, item.FontSize);
+      if (editBoardFormula(this.board.Current, index, latex, t('board.object.editFormula'), size[0], size[1])) {
+        this.refreshNativeBoardObjects();
+        this.refreshScene();
+      }
+    }
+    this.closeFormulaEditor();
+  }
+
+  private removeBoardFormula(): void {
+    if (!this.boardOpen || this.boardFileBusy || this.formulaIndex < 0) return;
+    const item = this.boardNativeObjects.find((entry: BoardNativeText): boolean =>
+      entry.Latex.length > 0 && entry.Index === this.formulaIndex);
+    if (item === undefined || item.Latex !== this.formulaInitial) return;
+    if (deleteBoardFormula(this.board.Current, this.formulaIndex, t('dialogs.common.delete'))) {
+      this.refreshNativeBoardObjects();
+      this.refreshScene();
+    }
+    this.closeFormulaEditor();
+  }
+
+  private async pasteRecognizedFormula(latex: string): Promise<void> {
+    if (!latex.trim() || this.boardFileBusy) return;
+    if (latex.length > FORMULA_MAX_EDITABLE) {
+      this.assistantNotice(t('modules.ai.archive.responseTooLong'));
+      return;
+    }
+    if (!await this.prepareBoardInsertion()) return;
+    if (this.placeBoardFormula(latex, 'ai')) {
+      this.aiResultOpen = false;
+      this.assistantNotice(t('app.assistant.insertedFormula'));
+    }
+  }
+
+  private finishFormulaDrag(): void {
+    this.formulaPointer = -1;
+    this.formulaDragIndex = -1;
+    this.formulaDx = 0;
+    this.formulaDy = 0;
+  }
+
+  private routeFormulaDrag(type: TouchType, id: number, x: number, y: number): boolean {
+    if (type === TouchType.Down) {
+      if (!this.boardOpen || this.controller.Tool !== InkTool.Select || this.boardFileBusy ||
+        this.dragAsset !== null || this.formulaPointer >= 0 ||
+        (this.assistantOpen && this.pointInAssistantCard(x, y))) return false;
+      const hit = hitBoardFormula(this.boardNativeObjects, this.boardView, x, y);
+      if (hit === null) return false;
+      this.formulaPointer = id;
+      this.formulaDragIndex = hit.Index;
+      this.formulaStartX = x;
+      this.formulaStartY = y;
+      return true;
+    }
+    if (this.formulaPointer !== id || this.formulaDragIndex < 0) return false;
+    const drag = Math.hypot(this.formulaStartX - x, this.formulaStartY - y) >= 5;
+    const start = this.controller.toWorld(this.formulaStartX, this.formulaStartY);
+    const end = this.controller.toWorld(x, y);
+    this.formulaDx = drag ? end.X - start.X : 0;
+    this.formulaDy = drag ? end.Y - start.Y : 0;
+    if (type === TouchType.Up || type === TouchType.Cancel) {
+      const index = this.formulaDragIndex;
+      const item = this.boardNativeObjects.find((entry: BoardNativeText): boolean =>
+        entry.Latex.length > 0 && entry.Index === index);
+      if (type === TouchType.Up && item !== undefined && !this.boardFileBusy) {
+        if (!drag) this.openFormulaEditor(item);
+        else if (moveBoardFormula(this.board.Current, item, this.formulaDx, this.formulaDy, t('board.object.editFormula'))) {
+          this.refreshNativeBoardObjects();
+          this.refreshScene();
+        }
+      }
+      this.finishFormulaDrag();
+    }
+    return true;
   }
 
   private rememberBoardPage(): void {
@@ -4746,7 +5495,7 @@ struct Index {
     Row({ space: 8 }) {
       Button('‹').enabled(this.activeInkLayer > 0)
         .onClick(() => this.switchBoardLayer(this.activeInkLayer - 1))
-      Text(t('app.board.layerLabel', (this.activeInkLayer + 1) + ' / ' + this.inkLayerCount))
+      Text(t('app.board.layerLabel', this.activeInkLayer + 1, this.inkLayerCount))
         .fontSize(13).fontColor(this.dark ? Color.White : Color.Black)
       Button('›').enabled(this.activeInkLayer + 1 < this.inkLayerCount)
         .onClick(() => this.switchBoardLayer(this.activeInkLayer + 1))
@@ -4757,7 +5506,7 @@ struct Index {
     .padding(6)
     .backgroundColor(panelBackground(this.dark, this.blurEnabled))
     .borderRadius(12)
-    .margin({ bottom: is2in1() ? 76 : 88 })
+    .margin({ bottom: is2in1() || isTablet() || this.windowWidth < 960 ? 148 : 88 })
   }
 
   private switchBoardLayer(layer: number): void {
@@ -4785,9 +5534,11 @@ struct Index {
     const source = this.controller.Selection[0]?.ShapeSource;
     if (source?.Provider === GEOMETRY_PROVIDER) {
       try {
-        this.construction = JSON.parse(source.Definition) as GeometryConstruction;
+        this.construction = parseConstruction(source.Definition, this.controller.Selection[0].exportObjectFrame());
         this.constructionGroup = source.GroupId;
-      } catch {}
+      } catch {
+        this.constructionError = t('app.construction.importFailed');
+      }
     }
     this.constructionOpen = true;
   }
@@ -4795,32 +5546,45 @@ struct Index {
   private async chooseConstruction(): Promise<void> {
     if (this.coursewareBusy) return;
     this.coursewareBusy = true;
+    const mounted = this.officeRendererMounted;
     try {
       const selected = await new picker.DocumentViewPicker().select({ maxSelectNumber: 1, fileSuffixFilters: ['.ggb'] });
       if (selected.length === 0) return;
       this.officeRendererMounted = true;
-      const model = JSON.parse(await this.officeSource.readGgb(selected[0])) as GeometryConstruction;
+      const model = parseConstruction(await this.officeSource.readGgb(selected[0]));
       this.construction = model;
       this.constructionGroup = '';
-      this.constructionError = model.skipped > 0 ? t('app.construction.skipped', model.skipped) : '';
+      this.constructionError = '';
     } catch (error) {
       this.constructionError = (error as Error).message || t('app.construction.importFailed');
     } finally {
+      this.officeRendererMounted = mounted;
       this.coursewareBusy = false;
     }
   }
 
-  private setConstructionPoint(index: number, xAxis: boolean, text: string): void {
-    const number = Number(text);
-    if (text.trim().length === 0 || !Number.isFinite(number) || Math.abs(number) > 1e6) return;
-    const point = this.construction.points[index];
-    if (xAxis) point.x = number;
-    else point.y = number;
+  private async exportConstruction(model: GeometryConstruction): Promise<void> {
+    if (this.coursewareBusy) return;
+    this.coursewareBusy = true;
+    const mounted = this.officeRendererMounted;
+    try {
+      this.constructionError = '';
+      this.officeRendererMounted = true;
+      const bytes = await this.officeSource.writeGgb(JSON.stringify(model));
+      const paths = await new picker.DocumentViewPicker().save({ newFileNames: ['InkCanvas.ggb'] });
+      if (paths.length === 0) return;
+      await writeDocumentBytes(paths[0], bytes);
+      promptAction.showToast({ message: t('modules.pdf.status.saved') });
+    } catch {
+      this.constructionError = t('dialogs.toast.saveFailed');
+    } finally {
+      this.officeRendererMounted = mounted;
+      this.coursewareBusy = false;
+    }
   }
 
-  private applyConstruction(): void {
+  private applyConstruction(model: GeometryConstruction): void {
     try {
-      const model = this.construction;
       const frame = model.placement;
       const placement = frame?.length === 6 ? new Matrix3x2(frame[0], frame[1], frame[2], frame[3], frame[4], frame[5]) :
         multiplyMatrix(constructionPlacement(model, this.windowWidth, this.windowHeight), invertMatrix(this.controller.ViewTransform));
@@ -5004,7 +5768,7 @@ struct Index {
           const rect = capture.pickRect;
           if (rect.width <= 0 || rect.height <= 0) return;
           if (revealCanvas) await desktopToolbar.showMain();
-          if (!this.boardOpen) this.openBoard();
+          if (!await this.prepareBoardInsertion()) return;
           this.rememberBoardPage();
           if (!this.board.addPage()) throw new Error(t('app.board.pageLimit'));
           const scale = Math.min(this.windowWidth * 0.9 / rect.width, this.windowHeight * 0.82 / rect.height);
@@ -5037,32 +5801,80 @@ struct Index {
   }
 
   private updateBoardNavigator(): void {
+    this.refreshBoardNavigatorContent();
     const inverse = invertMatrix(this.controller.ViewTransform);
     const corners: number[] = [];
-    const bounds = [Infinity, Infinity, -Infinity, -Infinity];
-    const items: number[][] = [];
+    const bounds = this.boardNavigatorContentBounds.slice();
+    const paths: number[][] = [];
     for (const coordinate of [[0, 0], [this.windowWidth, 0],
       [this.windowWidth, this.windowHeight], [0, this.windowHeight]]) {
       const point = transformPointByMatrix(inverse, coordinate[0], coordinate[1]);
       corners.push(point.X, point.Y);
       this.expandNavigatorBounds(bounds, [point.X, point.Y, point.X, point.Y]);
     }
+    for (const path of this.boardNavigatorContentStrokes) paths.push(path);
+    const activeStroke = this.controller.ActiveStroke;
+    if (activeStroke !== null && this.board.Current.Document.Strokes.indexOf(activeStroke) < 0) {
+      const box = activeStroke.bounds();
+      if (!box.isEmpty()) {
+        this.expandNavigatorBounds(bounds, [box.Left, box.Top, box.Right, box.Bottom]);
+        paths.push(this.navigatorStrokePath(activeStroke));
+      }
+    }
+    this.boardNavigator = {
+      bounds: bounds,
+      viewport: corners,
+      items: this.boardNavigatorContentItems,
+      strokes: paths.filter((path: number[]) => path.length >= 2),
+      zoom: this.boardZoom()
+    };
+  }
+
+  private refreshBoardNavigatorContent(): void {
     const page = this.board.Current;
+    const key = [this.boardIndex, this.boardImagesVersion, this.boardNativeVersion,
+      this.controller.LayerVersion, page.Document.Count].join(':');
+    if (key === this.boardNavigatorContentKey) return;
+    this.boardNavigatorContentKey = key;
+    const bounds = [Infinity, Infinity, -Infinity, -Infinity];
+    const items: number[][] = [];
+    const paths: number[][] = [];
     const strokes = page.Document.Strokes;
-    const stride = Math.max(1, Math.ceil(strokes.length / 1500));
+    const stride = Math.max(1, Math.ceil(strokes.length / 180));
     for (let i = 0; i < strokes.length; i++) {
       const box = strokes[i].bounds();
       if (box.isEmpty()) continue;
-      const rectangle = [box.Left, box.Top, box.Right, box.Bottom];
-      this.expandNavigatorBounds(bounds, rectangle);
-      if (i % stride === 0) items.push(rectangle);
+      this.expandNavigatorBounds(bounds, [box.Left, box.Top, box.Right, box.Bottom]);
+      if (i % stride === 0) paths.push(this.navigatorStrokePath(strokes[i]));
     }
     for (const asset of page.Images.concat(page.Media)) {
       const box = transformedBounds(asset.Left, asset.Top, asset.Width, asset.Height, asset.Transform);
       this.expandNavigatorBounds(bounds, box);
       items.push(box);
     }
-    this.boardNavigator = { bounds: bounds, viewport: corners, items: items };
+    for (const object of this.boardNativeObjects) {
+      const box = transformedBounds(object.Left, object.Top, object.Width, object.Height, object.Transform);
+      this.expandNavigatorBounds(bounds, box);
+      items.push(box);
+    }
+    this.boardNavigatorContentBounds = bounds;
+    this.boardNavigatorContentItems = items;
+    this.boardNavigatorContentStrokes = paths.filter((path: number[]) => path.length >= 2);
+  }
+
+  private navigatorStrokePath(stroke: InkStroke): number[] {
+    const path: number[] = [];
+    const count = stroke.Count;
+    if (count === 0) return path;
+    const stride = Math.max(1, Math.ceil(count / 36));
+    for (let i = 0; i < count; i += stride) {
+      path.push(stroke.Points[i].X, stroke.Points[i].Y);
+    }
+    const last = stroke.Points[count - 1];
+    if (path.length < 2 || path[path.length - 2] !== last.X || path[path.length - 1] !== last.Y) {
+      path.push(last.X, last.Y);
+    }
+    return path;
   }
 
   private expandNavigatorBounds(bounds: number[], box: number[]): void {
@@ -5073,17 +5885,83 @@ struct Index {
   }
 
   private navigateBoardTo(x: number, y: number): void {
+    if (!this.boardOpen) return;
     const view = this.controller.ViewTransform;
     const point = transformPointByMatrix(view, x, y);
     this.controller.adjustViewport(this.windowWidth / 2, this.windowHeight / 2,
       this.windowWidth / 2 - point.X, this.windowHeight / 2 - point.Y, 1);
+    this.rememberBoardPage();
+    this.refreshScene();
   }
 
-  // 原子清空当前画板页（墨迹+图片+视频，单页内撤销单元整体恢复）。
+  private boardZoom(): number {
+    const view = this.controller.ViewTransform;
+    const scale = Math.sqrt(Math.abs(view.M11 * view.M22 - view.M12 * view.M21));
+    return Number.isFinite(scale) && scale > 0 ? scale : 1;
+  }
+
+  private zoomBoard(factor: number): void {
+    if (!this.boardOpen || !Number.isFinite(factor) || factor <= 0) return;
+    this.controller.FlushTouchLift();
+    this.controller.adjustViewport(this.windowWidth / 2, this.windowHeight / 2, 0, 0, factor);
+    this.rememberBoardPage();
+    this.refreshScene();
+  }
+
+  private resetBoardView(): void {
+    if (!this.boardOpen) return;
+    this.controller.FlushTouchLift();
+    this.controller.ViewTransform = identityMatrix();
+    this.rememberBoardPage();
+    this.refreshScene();
+  }
+
+  private fitBoardContent(): void {
+    if (!this.boardOpen || this.windowWidth <= 0 || this.windowHeight <= 0) return;
+    this.controller.FlushTouchLift();
+    const bounds = [Infinity, Infinity, -Infinity, -Infinity];
+    for (const stroke of this.board.Current.Document.Strokes) {
+      const box = stroke.bounds();
+      if (!box.isEmpty()) this.expandNavigatorBounds(bounds, [box.Left, box.Top, box.Right, box.Bottom]);
+    }
+    for (const asset of this.board.Current.Images.concat(this.board.Current.Media)) {
+      this.expandNavigatorBounds(bounds,
+        transformedBounds(asset.Left, asset.Top, asset.Width, asset.Height, asset.Transform));
+    }
+    for (const object of this.boardNativeObjects) {
+      this.expandNavigatorBounds(bounds,
+        transformedBounds(object.Left, object.Top, object.Width, object.Height, object.Transform));
+    }
+    if (!Number.isFinite(bounds[0]) || !Number.isFinite(bounds[1]) ||
+      !Number.isFinite(bounds[2]) || !Number.isFinite(bounds[3])) {
+      this.resetBoardView();
+      return;
+    }
+
+    const contentWidth = Math.max(1, bounds[2] - bounds[0]);
+    const contentHeight = Math.max(1, bounds[3] - bounds[1]);
+    const visibleHeight = Math.max(120, this.windowHeight - 152);
+    const scale = Math.max(0.125, Math.min(1,
+      (this.windowWidth - 64) / contentWidth,
+      (visibleHeight - 64) / contentHeight));
+    const centerX = this.windowWidth / 2;
+    const centerY = visibleHeight / 2;
+    const contentCenterX = (bounds[0] + bounds[2]) / 2;
+    const contentCenterY = (bounds[1] + bounds[3]) / 2;
+    this.controller.ViewTransform = new Matrix3x2(
+      scale, 0, 0, scale,
+      centerX - contentCenterX * scale,
+      centerY - contentCenterY * scale
+    );
+    this.rememberBoardPage();
+    this.refreshScene();
+  }
+
+  // 原子清空当前画板页，单次撤销恢复墨迹、媒体、文本和公式。
   private clearBoardPage(): void {
     if (this.board.clearCurrentPage()) {
       this.releaseBoardPixelMaps();
-      this.boardImagesVersion++;
+      this.refreshNativeBoardObjects(true);
       this.refreshScene();
     }
   }
@@ -5138,8 +6016,9 @@ struct Index {
       if (coursewareFileName(uris[0]).toLowerCase().endsWith('.uink')) {
         await this.openUink(uris[0]);
       } else if (entireBoard) {
-        const hasContent = this.mainBoard.Pages.some((page) =>
-          page.Document.Count > 0 || page.Images.length > 0 || page.Media.length > 0);
+        const hasContent = this.mainBoard.Pages.some((page) => page.HasContent) ||
+          (this.sideBoard?.Pages.some((page) => page.HasContent) ?? false) ||
+          (this.sideBoard === null && this.boardArchive?.SideJson != null);
         if (hasContent) {
           const result = await this.getUIContext().getPromptAction().showDialog({
             title: t('app.board.openBoard.title'),
@@ -5154,7 +6033,7 @@ struct Index {
         const incoming = new BoardDocument();
         incoming.loadJson(result.Json);
         const current = this.board.Current;
-        if (current.Document.Count > 0 || current.Images.length > 0 || current.Media.length > 0) {
+        if (current.HasContent) {
           const confirm = await this.getUIContext().getPromptAction().showDialog({
             title: t('app.board.openPage.title'),
             message: t('app.board.openPage.message'),
@@ -5162,6 +6041,7 @@ struct Index {
           });
           if (confirm.index !== 1) return;
         }
+        if (!await this.prepareBoardInsertion()) return;
         this.board.Pages[this.board.CurrentIndex] = incoming.Current;
         this.releaseBoardPixelMaps();
         this.syncBoard();
@@ -5186,6 +6066,7 @@ struct Index {
     if (this.coursewareBusy) return;
     const mounted = this.officeRendererMounted;
     this.coursewareBusy = true;
+    let archive: BoardArchive | null = null;
     try {
       this.officeRendererMounted = true;
       let text = '';
@@ -5205,13 +6086,12 @@ struct Index {
         }
         text = await this.officeSource.readUink(path, resources[0]);
       }
-      const archive = await decodeBoardArchive(util.TextEncoder.create('utf-8').encodeInto(text));
-      if (this.mode === 'courseware') this.exitCourseware(false);
-      this.applyBoardArchive(archive);
+      archive = await decodeBoardArchive(util.TextEncoder.create('utf-8').encodeInto(text));
     } finally {
       this.officeRendererMounted = mounted && this.mode === 'courseware';
       this.coursewareBusy = false;
     }
+    if (archive !== null) await this.applyBoardArchive(archive);
   }
 
   private async saveUink(): Promise<void> {
@@ -5251,20 +6131,23 @@ struct Index {
     }
   }
 
-  private async applyBoardFile(uri: string): Promise<void> {
-    this.applyBoardArchive(await readBoardArchive(uri));
+  private async applyBoardFile(uri: string): Promise<boolean> {
+    return await this.applyBoardArchive(await readBoardArchive(uri));
   }
 
-  private applyBoardArchive(archive: BoardArchive): void {
+  private async applyBoardArchive(archive: BoardArchive): Promise<boolean> {
     const main = new BoardDocument();
     main.loadJson(archive.Json);
+    // Parse the incoming archive first. Cancelling an export leaves both current documents untouched.
+    if (!await this.prepareBoardInsertion()) return false;
+    this.releaseBoardPixelMaps();
     this.mainBoard = main;
     this.board = main;
     this.sideBoard = null;
     this.sideBoardOpen = false;
     this.boardArchive = archive;
-    if (this.boardOpen) this.syncBoard();
-    else this.openBoard();
+    this.syncBoard();
+    return true;
   }
 
   private toggleSideBoard(): void {
@@ -5323,8 +6206,7 @@ struct Index {
     if (this.libraryBusy || this.storage === null || this.libraryFiles.indexOf(name) < 0) return;
     this.libraryBusy = true;
     try {
-      await this.applyBoardFile(this.storage.fullPathPublic('board-library/' + name));
-      this.libraryOpen = false;
+      if (await this.applyBoardFile(this.storage.fullPathPublic('board-library/' + name))) this.libraryOpen = false;
     } catch (error) {
       promptAction.showToast({ message: t('app.board.openFailed') });
     } finally {
@@ -5355,8 +6237,7 @@ struct Index {
       // Restore into the editor while keeping an independent copy of the state being replaced.
       const backupName = Date.now().toString() + '-' + util.generateRandomUUID().slice(0, 8) + '.icink';
       await saveLibraryBoard(this.storage.fullPathPublic('board-history'), backupName, this.captureBoardArchive());
-      this.applyBoardArchive(archive);
-      this.libraryOpen = false;
+      if (await this.applyBoardArchive(archive)) this.libraryOpen = false;
     } catch (error) {
       promptAction.showToast({ message: t('app.board.restoreSnapshotFailed') });
     } finally {
@@ -5412,8 +6293,7 @@ struct Index {
       const filename = file.name.slice(0, -6).replace(/[/\\\x00-\x1f]/g, '_').slice(0, 48);
       await saveLibraryBoard(directory, '云端-' + filename + '-' + util.generateRandomUUID().slice(0, 8) + '.icink', bytes);
       if (this.cloud !== client) return;
-      this.applyBoardArchive(archive);
-      this.closeBoardCloud();
+      if (await this.applyBoardArchive(archive)) this.closeBoardCloud();
     });
   }
 
@@ -5517,6 +6397,18 @@ struct Index {
     }
   }
 
+  private editLottery(): void {
+    this.stopLotteryTimer();
+    this.lotteryRolling = false;
+    this.lotteryGroups = [];
+    this.lotteryResult = '';
+  }
+
+  private closeLottery(): void {
+    this.editLottery();
+    this.lotteryOpen = false;
+  }
+
   private stopLotteryTimer(): void {
     if (this.lotteryTimer >= 0) {
       clearTimeout(this.lotteryTimer);
@@ -5530,16 +6422,26 @@ struct Index {
     if (this.lotteryRolling) {
       return;
     }
+    this.stopLotteryTimer();
     const names = applyReplaceRules(this.lotteryNames, this.lotteryReplace);
     this.lottery.loadNames(names.join('\n'));
-    this.lottery.PeopleCount = names.length > 0 ? names.length : Math.max(1, this.settings.randSettings.peopleCount);
+    this.lottery.PeopleCount = this.settings.randSettings.peopleCount;
     this.lottery.NoRepeat = this.lotteryNoRepeat;
-    const pool = names.length > 0 ? names.length : Math.max(1, this.lottery.PeopleCount);
+    const pool = this.lottery.PoolSize;
+    if (this.lottery.RemainingCount === 0) {
+      this.lotteryRemaining = 0;
+      this.lotteryResult = t('dialogs.lottery.roundExhausted');
+      return;
+    }
     const count = Math.min(Math.max(1, this.lotteryCount), pool);
     this.lotteryRolling = true;
     this.lotteryGroups = [];
     this.lotteryResult = '';
 
+    if (this.isMotionReduced()) {
+      this.finishLotteryDraw(count);
+      return;
+    }
     const flickerRandoms: number[] = [];
     for (let i = 0; i < 64; i++) {
       flickerRandoms.push(Math.random());
@@ -5553,22 +6455,20 @@ struct Index {
         this.lotteryTimer = setTimeout(flickerStep, 150);
         return;
       }
-      this.finishLotteryDraw(names, pool, count);
+      this.finishLotteryDraw(count);
     };
     flickerStep();
   }
 
-  private finishLotteryDraw(names: string[], pool: number, count: number): void {
+  private finishLotteryDraw(count: number): void {
     // D5：多次抽取走引擎 draw（部分 Fisher-Yates：抽取内唯一 + 不重复池 + 历史封顶 20）。
     const outputs = this.lottery.draw(count);
+    this.lotteryRemaining = this.lottery.RemainingCount;
     this.lotteryGroups = lotterySplitGroups(outputs);
     this.lotteryResult = outputs.length === 0 ? t('dialogs.lottery.done') : this.lotteryGroups[0];
     this.lotteryRolling = false;
     if (this.lotterySingle) {
-      this.lotteryTimer = setTimeout(() => {
-        this.lotteryOpen = false;
-        this.stopLotteryTimer();
-      }, 1500);
+      this.lotteryTimer = setTimeout(() => { this.closeLottery(); }, 1500);
     }
   }
 
@@ -5584,21 +6484,17 @@ struct Index {
     if (uris.length === 0) {
       return;
     }
-    const path = this.storage === null ? null : this.storage.importUriToSandbox(uris[0], 'roster.txt');
-    if (path === null) {
-      promptAction.showToast({ message: t('app.lottery.importFailed'), duration: 2000 });
-      return;
-    }
     let text = '';
     try {
-      const file = fileIo.openSync(path, fileIo.OpenMode.READ_ONLY);
-      const stat = fileIo.statSync(file.fd);
-      const buffer = new ArrayBuffer(stat.size);
-      fileIo.readSync(file.fd, buffer);
-      fileIo.closeSync(file);
-      const bytes = new Uint8Array(buffer);
+      const file = await fileIo.open(uris[0], fileIo.OpenMode.READ_ONLY);
+      let bytes: Uint8Array;
       try {
-        text = new util.TextDecoder('utf-8').decodeToString(bytes);
+        const size = (await fileIo.stat(file.fd)).size;
+        if (size > 8 * 1024 * 1024) throw new Error(t('app.lottery.readFailed'));
+        bytes = new Uint8Array(await readDocumentBuffer(file.fd, size, t('app.lottery.readFailed')));
+      } finally { await fileIo.close(file); }
+      try {
+        text = util.TextDecoder.create('utf-8', { fatal: true }).decodeToString(bytes);
       } catch (e) {
         text = new util.TextDecoder('gbk').decodeToString(bytes);
       }
@@ -5611,6 +6507,8 @@ struct Index {
       promptAction.showToast({ message: t('app.lottery.noNamesParsed'), duration: 2500 });
       return;
     }
+    if (!this.lotteryOpen || this.lotteryRolling) return;
+    this.lotteryRemaining = -1;
     this.lotteryNames = names.join('\n');
     this.lotteryGroups = [];
     this.lotteryResult = '';
@@ -5704,7 +6602,10 @@ struct Index {
   // 当前是否有会遮挡画布的模态弹窗/面板；为 true 时画布不接收任何触摸。
   // 画板模式（boardOpen）、PPT 模式、浮条折叠等非模态状态不在此列，画布照常可写。
   private overlayBlocksInk(): boolean {
-    return this.toolsOpen
+    return this.toolsOpen || this.mobileSheet.length > 0 || this.inkCastPanelOpen || this.constructionOpen
+      || this.scanOpen || this.plotOpen || this.formulaOpen || this.assistantLibraryOpen || this.assistantPicture.length > 0
+      || this.assistantAttachBusy || this.cloudOpen || this.toolPresetOpen
+      || this.pdfOrganizerOpen || this.pdfExportBusy
       || this.windowFollowOpen
       || this.coursewarePasswordOpen
       || this.coursewareBusy || this.wordEditorOpen || this.officeTextOpen || this.officeSlidesOpen ||
@@ -5712,8 +6613,7 @@ struct Index {
       || this.paletteOpen
       || this.shapeOpen
       || this.countdownOpen
-      || this.lotteryOpen
-      || this.lotteryReplaceOpen
+      || this.lotteryOpen || this.classroomPanel.length > 0
       || this.replayOpen
       || this.guideOpen
       || this.settingsOpen
@@ -5730,6 +6630,7 @@ struct Index {
   }
 
   private inFloatingBar(x: number, y: number): boolean {
+    if (this.mobileWorkspace()) return false;
     if (this.boardOpen) {
       return false;
     }
@@ -5757,6 +6658,8 @@ struct Index {
     // 任何模态弹窗/面板打开时，画布一律拒绝书写：这些面板的外层多为 Transparent 命中，
     // 触摸会同时到达画布层，导致在弹窗上点按或拖动时落墨。
     if (this.overlayBlocksInk()) {
+      if (this.formulaPointer >= 0) this.finishFormulaDrag();
+      this.finishImageDrag(false);
       return;
     }
     const timeMs = event.timestamp / 1000000;
@@ -5848,7 +6751,9 @@ struct Index {
         this.cursorY = inkY;
         this.cursorVisible = event.type === TouchType.Down || event.type === TouchType.Move;
       }
-      if (this.routeBoardImageDrag(event.type, touch.id, px, py)) {
+      if ((this.lassoArmed || this.ctrlHeld) && !this.assistantOpen &&
+        this.handleLassoTouch(event.type, touch.id, px, py)) continue;
+      if (this.routeFormulaDrag(event.type, touch.id, px, py) || this.routeBoardImageDrag(event.type, touch.id, px, py)) {
         continue;
       }
       if (this.assistantOpen && this.pointInAssistantCard(touch.x, touch.y)) {
@@ -5884,6 +6789,13 @@ struct Index {
           this.renderer.clearPrediction();
         }
         this.controller.onPointerCanceled(sample);
+      }
+      if (this.mode === 'courseware') {
+        if ((event.type === TouchType.Down || event.type === TouchType.Move) && this.controller.liveStrokeFor(sample.Id) !== null) {
+          this.lastCoursewarePointers.set(sample.Id, sample);
+        } else {
+          this.lastCoursewarePointers.delete(sample.Id);
+        }
       }
     }
   }
@@ -5921,18 +6833,15 @@ struct Index {
     );
   }
 
-  // 画板元素拖拽路由：Select/Pan 工具下，Down 命中图片则接管该指针；Move 平移；Up/Cancel 记撤销。
-  // 命中检测用 transformedBounds（屏幕空间，与 BoardImage 渲染坐标一致）。返回 true 表示已接管。
+  // 图片及旧版助教卡与原生公式共用屏幕到世界坐标的转换。取消拖动时恢复原几何。
   private routeBoardImageDrag(type: TouchType, id: number, x: number, y: number): boolean {
     if (!this.boardOpen) {
       return false;
     }
     const tool = this.controller.Tool;
-    if (tool !== InkTool.Select && tool !== InkTool.Pan) {
-      return false;
-    }
     if (type === TouchType.Down) {
-      if (this.dragAsset !== null) {
+      if (this.dragAsset !== null || this.formulaPointer >= 0 || this.boardFileBusy ||
+        (tool !== InkTool.Select && tool !== InkTool.Pan) || (this.assistantOpen && this.pointInAssistantCard(x, y))) {
         return false;
       }
       const hit = this.hitBoardImage(x, y);
@@ -5949,30 +6858,41 @@ struct Index {
     if (this.dragAsset === null || id !== this.dragPointerId || this.dragBefore === null) {
       return false;
     }
-    if (type === TouchType.Move) {
-      const dx = x - this.dragStartX;
-      const dy = y - this.dragStartY;
-      this.dragAsset.Transform = appendTransform(this.dragBefore.Transform, [1, 0, 0, 1, dx, dy]);
-      this.boardImagesVersion++;
-      return true;
+    if (type === TouchType.Move || type === TouchType.Up) {
+      const start = this.controller.toWorld(this.dragStartX, this.dragStartY);
+      const end = this.controller.toWorld(x, y);
+      const dx = end.X - start.X;
+      const dy = end.Y - start.Y;
+      this.dragAsset.Transform = dx === 0 && dy === 0 ? this.dragBefore.Transform :
+        appendTransform(this.dragBefore.Transform, [1, 0, 0, 1, dx, dy]);
+      if (type === TouchType.Move) {
+        this.boardImagesVersion++;
+        return true;
+      }
     }
     if (type === TouchType.Up || type === TouchType.Cancel) {
-      recordTransform(this.board.Current.History, this.dragAsset, this.dragBefore, snapshotGeometry(this.dragAsset), 'move image');
-      this.boardImagesVersion++;
-      this.dragAsset = null;
-      this.dragBefore = null;
-      this.dragPointerId = -1;
+      this.finishImageDrag(type === TouchType.Up);
       return true;
     }
     return false;
+  }
+
+  private finishImageDrag(commit: boolean): void {
+    if (this.dragAsset === null || this.dragBefore === null) return;
+    if (commit) {
+      recordTransform(this.board.Current.History, this.dragAsset, this.dragBefore, snapshotGeometry(this.dragAsset), 'move image');
+    } else this.dragAsset.Transform = this.dragBefore.Transform;
+    this.boardImagesVersion++;
+    this.dragAsset = null;
+    this.dragBefore = null;
+    this.dragPointerId = -1;
   }
 
   private hitBoardImage(x: number, y: number): BoardAsset | null {
     const images = this.board.Current.Images;
     for (let i = images.length - 1; i >= 0; i--) {
       const asset = images[i];
-      const bounds = transformedBounds(asset.Left, asset.Top, asset.Width, asset.Height, asset.Transform);
-      if (x >= bounds[0] && x <= bounds[2] && y >= bounds[1] && y <= bounds[3]) {
+      if (hitBoardFrame(asset.Left, asset.Top, asset.Width, asset.Height, asset.Transform, this.boardView, x, y)) {
         return asset;
       }
     }
@@ -5984,7 +6904,8 @@ struct Index {
   private undoAction(): void {
     if (this.boardOpen && this.board.Current.History.CanUndo) {
       this.board.Current.History.undo();
-      this.boardImagesVersion++;
+      this.refreshNativeBoardObjects(true);
+      this.refreshScene();
       return;
     }
     this.controller.Undo();
@@ -5993,7 +6914,8 @@ struct Index {
   private redoAction(): void {
     if (this.boardOpen && this.board.Current.History.CanRedo) {
       this.board.Current.History.redo();
-      this.boardImagesVersion++;
+      this.refreshNativeBoardObjects(true);
+      this.refreshScene();
       return;
     }
     this.controller.Redo();
@@ -6005,6 +6927,7 @@ struct Index {
       return;
     }
     this.inkRefreshPending = false;
+    if (this.mode === 'courseware') this.scheduleCoursewareCheckpoint();
     if (this.boardNavigatorOpen && this.boardOpen && this.boardNavigatorTimer < 0) {
       this.boardNavigatorTimer = setTimeout(() => {
         this.boardNavigatorTimer = -1;
@@ -6013,13 +6936,16 @@ struct Index {
     }
     if (this.boardOpen) {
       const view = matrixToArray(this.controller.ViewTransform);
-      if (view.some((value: number, index: number) => value !== this.boardView[index])) this.boardView = view;
+      if (view.some((value: number, index: number) => value !== this.boardView[index])) {
+        this.boardView = view;
+        if (this.hasBoardGrid()) this.drawBoardGrid();
+      }
     }
     if (this.renderer === null) {
       return;
     }
     const document = this.controller.Document;
-    const hiddenInk = this.controller.Tool === InkTool.Pan && !this.replayOpen &&
+    const hiddenInk = !this.boardOpen && this.controller.Tool === InkTool.Pan && !this.replayOpen &&
       (this.mode === 'courseware' ? this.coursewareKind !== 'pdf' && !this.settings.behavior.isShowStrokeOnSelectInPowerPoint :
         this.settings.canvas.hideStrokeWhenSelecting);
     const playback = this.replayOpen ? this.controller.Playback : null;
@@ -6087,27 +7013,48 @@ struct Index {
     this.updateAssistantCardPosition();
   }
 
-  private async openCourseware(external: boolean = false): Promise<void> {
+  private canReplaceCourseware(): boolean {
+    if (this.mode !== 'courseware') {
+      if (!this.writingInProgress() && !this.boardFileBusy) return true;
+      promptAction.showToast({ message: t('modules.other.visualizer.export.boardBusy') });
+      return false;
+    }
+    const unchanged = this.replacingSession === this.courseware && this.courseware.matchesVersions(this.replacingVersions)
+      && this.controller.ActiveStroke === null && !this.wordDraftChanged();
+    if (!unchanged) promptAction.showToast({ message: t('app.office.unsavedInk') });
+    return unchanged;
+  }
+
+  private async openCourseware(external: boolean = false, incoming: IncomingCourseware | null = null): Promise<void> {
     this.controller.FlushTouchLift();
     const storage = this.storage;
     if (storage === null || this.coursewareBusy || this.presentationWindowChanging ||
       this.coursewarePasswordOpen || this.pdfExportBusy) return;
+    if (!external && (this.writingInProgress() || this.boardFileBusy)) {
+      promptAction.showToast({ message: t('modules.other.visualizer.export.boardBusy') });
+      return;
+    }
     this.coursewareBusy = true;
     this.toolsOpen = false;
     let relative = '';
     let keepFile = false;
     try {
       await this.officeSource.waitForSlideRender();
-      if (!external && this.wordDirty && !await this.discardWordChanges()) return;
+      if (!external && this.mode === 'courseware') {
+        if (!await this.confirmLeavingCourseware()) return;
+        this.replacingSession = this.courseware;
+        this.replacingVersions = this.courseware.captureVersions();
+      }
       const context = getContext(this) as common.UIAbilityContext;
-      const uris = await new picker.DocumentViewPicker(context).select({
+      const uris = incoming !== null ? [incoming.uri] : await new picker.DocumentViewPicker(context).select({
         maxSelectNumber: 1,
         fileSuffixFilters: [t('dialogs.picker.coursewareFilter')]
       });
       if (uris.length === 0) return;
-      const name = coursewareFileName(uris[0]);
-      const ext = name.split('.').pop()?.toLowerCase() ?? '';
-      if (['pdf', 'ppt', 'pptx', 'pps', 'ppsx', 'doc', 'docx'].indexOf(ext) < 0) {
+      let name = incoming === null ? coursewareFileName(uris[0]) : incomingFileLabel(JSON.stringify(incoming));
+      const ext = incoming?.format ?? name.split('.').pop()?.toLowerCase() ?? '';
+      if (incoming !== null && !name.toLowerCase().endsWith('.' + ext)) name += '.' + ext;
+      if (ext !== 'pdf' && !OFFICE_TYPES.includes(ext)) {
         throw new Error(t('dialogs.toast.chooseCoursewareType'));
       }
       if (external) {
@@ -6117,29 +7064,47 @@ struct Index {
 
       relative = 'courseware-' + util.generateRandomUUID() + '.' + ext;
       const path = storage.fullPathPublic(relative);
-      const fingerprint = await importCoursewareFile(uris[0], path, true);
+      const original: SourceDocument = { uri: uris[0], fileId: '' };
+      const fingerprint = await importCoursewareFile(uris[0], path, true, ext === 'pdf' ? 0 : MAX_DOCUMENT, original);
       if (this.mode === 'courseware' && fingerprint === this.coursewareKey) return;
       if (ext === 'pdf') {
-        keepFile = await this.openPdfCourseware(path, fingerprint, name, '');
+        keepFile = await this.openPdfCourseware(path, fingerprint, name, '', original);
       } else {
         this.officeRendererMounted = true;
-        const session = this.restoreCoursewareBundle(fingerprint);
+        const allow = await allowsOfficeRecovery(path, ext);
+        const archive = await this.restoreCoursewareBundle(fingerprint, ext, allow);
+        if (archive === null) return;
+        let candidate: image.PixelMap | null = null;
         try {
-          const first = await this.officeSource.open(path, ext, session.CurrentIndex);
+          const first = await this.officeSource.open(path, ext, archive.session.CurrentIndex);
+          candidate = first.page.bitmap;
+          archive.requireCount(first.count);
+          if (!this.canReplaceCourseware()) {
+            await this.officeSource.discard();
+            return;
+          }
           await this.officeSource.commit();
-          this.startCourseware(session, first.count, first.index, name, ext, fingerprint, first.page.bitmap);
+          await this.verifyWordLayout(archive, first.index, first.page.layoutDigest ?? '');
+          this.startCourseware(archive, first.count, first.index, name, ext, !allow, first.page.bitmap);
+          candidate = null;
           this.coursewareSourcePath = path;
+          this.originalDocument = original;
           keepFile = true;
           this.applyOfficePage(first.page, 0, false);
         } catch (e) {
           await this.officeSource.discard();
           throw new Error(t('app.courseware.renderFailedFormat', name, (e as Error).message ?? ''));
+        } finally {
+          if (candidate !== null) await candidate.release();
         }
       }
     } catch (e) {
-      promptAction.showToast({ message: (e as Error).message || t('dialogs.toast.coursewareOpenFailed'), duration: 2800 });
+      const message = e instanceof RangeError ? t('app.office.fileTooLarge') :
+        ((e as Error).message || t('dialogs.toast.coursewareOpenFailed'));
+      promptAction.showToast({ message: message, duration: 2800 });
     } finally {
       if (!keepFile && relative) storage.delete(relative);
+      if (!this.coursewarePasswordOpen) this.replacingSession = null;
       this.coursewareBusy = false;
     }
   }
@@ -6172,13 +7137,15 @@ struct Index {
     }
   }
 
-  private async openPdfCourseware(path: string, fingerprint: string, name: string, password: string): Promise<boolean> {
+  private async openPdfCourseware(path: string, fingerprint: string, name: string, password: string,
+    original: SourceDocument | null): Promise<boolean> {
     const source = new PdfPageSource();
     const status = source.open(path, password);
     if (status === PdfOpenResult.PasswordRequired) {
       this.pendingPdfPath = path;
       this.pendingPdfKey = fingerprint;
       this.pendingPdfName = name;
+      this.pendingPdfOriginal = original;
       this.coursewarePasswordError = this.coursewarePasswordOpen;
       this.coursewarePasswordOpen = true;
       return true;
@@ -6187,63 +7154,74 @@ struct Index {
       throw new Error(status === PdfOpenResult.Unavailable ? t('app.pdf.renderServiceUnavailable') : t('app.pdf.openInvalid'));
     }
     this.coursewarePasswordError = false;
-    const session = this.restoreCoursewareBundle(fingerprint);
     let sourcePath = path;
-    if (!password) {
-      sourcePath = await this.loadEditablePdfInk(path, source, session);
+    let imageMap: image.PixelMap | null = null;
+    let accepted = false;
+    try {
+      const count = source.PageCount;
+      const allow = password.length === 0 && source.allowsRecovery(path);
+      const archive = await this.restoreCoursewareBundle(fingerprint, 'pdf', allow);
+      if (archive === null) return false;
+      archive.requireCount(count);
+      if (allow) sourcePath = await this.loadEditablePdfInk(path, source, archive);
+      if (source.PageCount !== count) throw new Error(t('app.pdf.openInvalid'));
+
+      // PDF Kit can load a damaged document and still fail getPage() on a later page.
+      // Stage all metadata before replacing the previous reader or its editable ink.
+      const sizes: number[][] = [];
+      for (let page = 0; page < count; page++) {
+        const size = source.pageSize(page);
+        sizes.push([1000, size[0] > 0 ? 1000 * size[1] / size[0] : 1414]);
+      }
+      const session = archive.session;
+      const index = Math.min(session.CurrentIndex, count - 1);
+      imageMap = source.renderPage(index);
+      if (imageMap === null) throw new Error(t('app.pdf.renderPageFailed'));
+      if (!this.canReplaceCourseware()) return false;
+
+      this.startCourseware(archive, count, index, name, 'pdf', !allow, imageMap);
+      accepted = true;
+      this.pdfSource = source;
+      this.coursewareSourcePath = sourcePath;
+      this.originalDocument = original;
+      if (sourcePath !== path) this.deleteImportedPdf(path);
+      this.openedPdfPassword = password;
+      this.pdfHistory = new UndoStack();
+      this.controller.BindDocument(session.Current, this.pdfHistory);
+      this.pdfPageSizes = sizes;
+      if (this.officeRendererMounted) await this.officeSource.close();
+      return true;
+    } finally {
+      if (!accepted) {
+        source.close();
+        if (sourcePath !== path) this.deleteImportedPdf(sourcePath);
+        if (imageMap !== null) await imageMap.release();
+      }
     }
-    const index = Math.min(session.CurrentIndex, source.PageCount - 1);
-    const imageMap = source.renderPage(index);
-    if (imageMap === null) {
-      source.close();
-      if (sourcePath !== path) this.deleteImportedPdf(sourcePath);
-      throw new Error(t('app.pdf.renderPageFailed'));
-    }
-    this.startCourseware(session, source.PageCount, index, name, 'pdf', fingerprint, imageMap);
-    this.pdfSource = source;
-    this.coursewareSourcePath = sourcePath;
-    if (sourcePath !== path) this.deleteImportedPdf(path);
-    this.openedPdfPassword = password;
-    this.pdfHistory = new UndoStack();
-    this.controller.BindDocument(session.Current, this.pdfHistory);
-    this.pdfPageSizes = [];
-    for (let page = 0; page < source.PageCount; page++) {
-      const size = source.pageSize(page);
-      this.pdfPageSizes.push([1000, size[0] > 0 ? 1000 * size[1] / size[0] : 1414]);
-    }
-    if (this.officeRendererMounted) await this.officeSource.close();
-    return true;
   }
 
-  private async loadEditablePdfInk(path: string, source: PdfPageSource, session: CoursewareSession): Promise<string> {
+  private async loadEditablePdfInk(path: string, source: PdfPageSource, archive: CoursewareRecovery): Promise<string> {
     let cleanPath = '';
     try {
+      if (fileIo.statSync(path).size > MAX_DOCUMENT) {
+        archive.requirePdfInk(['pdf-kit']);
+        return path;
+      }
       this.officeRendererMounted = true;
       const records = await this.officeSource.readPdfInk(path);
-      if (records.length === 0) return path;
-      const geometry = readPdfGeometries(path);
-      if (geometry === null) return path;
-      const base64 = new util.Base64Helper();
-      const pages = new Map<number, Map<string, InkStroke>>();
-      const indices: number[] = [];
-      for (let index = 0; index < records.length; index++) {
-        const record = records[index];
-        const pageGeometry = geometry[record.page];
-        if (pageGeometry === undefined) continue;
-        try {
-          const strokes = restorePdfInk(base64.decodeSync(record.data), base64.decodeSync(record.layers),
-            base64.decodeSync(record.contours));
-          if (strokes.length === 0) continue;
-          const scale = 1000 / pageGeometry.DipWidth;
-          const transform = new Matrix3x2(scale, 0, 0, scale, 0, 0);
-          const page = pages.get(record.page) ?? new Map<string, InkStroke>();
-          for (const stroke of strokes) page.set(stroke.FileId ?? stroke.Id, transformPdfInk(stroke, transform));
-          pages.set(record.page, page);
-          indices.push(index);
-        } catch {
-          // Leave unsupported annotation data visible in the rendered PDF.
-        }
+      if (records.length === 0) {
+        archive.requirePdfInk([]);
+        return path;
       }
+      const base64 = new util.Base64Helper();
+      const restored = restorePdfPages(records, source.PageCount, (text: string): Uint8Array =>
+        text.length ? base64.decodeSync(text) : new Uint8Array(0));
+      const indices = restored.indices;
+      const identities: string[] = [];
+      restored.pages.forEach((strokes: InkStroke[], index: number) => {
+        for (const stroke of strokes) identities.push(index + '/' + (stroke.FileId ?? ''));
+      });
+      archive.requirePdfInk(indices.length === records.length ? identities : null);
       if (indices.length === 0) return path;
       cleanPath = path + '.editable.pdf';
       this.writePdfBytes(cleanPath, await this.officeSource.stripPdfInk(indices));
@@ -6251,17 +7229,16 @@ struct Index {
       if (source.open(cleanPath) !== PdfOpenResult.Opened || source.PageCount !== count) {
         throw new Error('无法加载去除墨迹外观后的 PDF');
       }
+      const session = archive.session;
       if (session.PageCount === 0) {
         session.open(count);
-        pages.forEach((page: Map<string, InkStroke>, index: number): void => {
-          const strokes = Array.from(page.values());
-          strokes.reverse();
-          strokes.sort((a: InkStroke, b: InkStroke): number => (a.LayerOrder ?? 0) - (b.LayerOrder ?? 0));
+        restored.pages.forEach((strokes: InkStroke[], index: number): void => {
           session.pageDocument(index).addRange(strokes);
         });
       }
       return cleanPath;
     } catch {
+      archive.requirePdfInk(null);
       if (cleanPath.length > 0) {
         source.open(path);
         this.deleteImportedPdf(cleanPath);
@@ -6274,9 +7251,10 @@ struct Index {
     if (!this.coursewarePasswordOpen || this.coursewareBusy) return;
     this.coursewareBusy = true;
     try {
-      await this.openPdfCourseware(this.pendingPdfPath, this.pendingPdfKey, this.pendingPdfName, this.coursewarePassword);
+      const accepted = await this.openPdfCourseware(this.pendingPdfPath, this.pendingPdfKey, this.pendingPdfName,
+        this.coursewarePassword, this.pendingPdfOriginal);
       if (!this.coursewarePasswordError) {
-        this.pendingPdfPath = '';
+        if (accepted) this.pendingPdfPath = '';
         this.cancelCoursewarePassword();
       }
     } catch (e) {
@@ -6289,10 +7267,12 @@ struct Index {
   }
 
   private cancelCoursewarePassword(): void {
+    this.replacingSession = null;
     this.deleteImportedPdf(this.pendingPdfPath);
     this.pendingPdfPath = '';
     this.pendingPdfKey = '';
     this.pendingPdfName = '';
+    this.pendingPdfOriginal = null;
     this.coursewarePassword = '';
     this.coursewarePasswordOpen = false;
     this.coursewarePasswordError = false;
@@ -6302,35 +7282,44 @@ struct Index {
     if (path) this.storage?.delete(path.substring(path.lastIndexOf('/') + 1));
   }
 
-  private startCourseware(session: CoursewareSession, count: number, index: number,
-    name: string, kind: string, fingerprint: string, bitmap: image.PixelMap): void {
+  private startCourseware(archive: CoursewareRecovery, count: number, index: number,
+    name: string, kind: string, protectedSource: boolean, bitmap: image.PixelMap): void {
     this.resetOfficePage();
+    this.closePdfSearch();
+    this.pdfOrganizerOpen = false;
     this.clearPdfReading();
     if (this.mode === 'courseware') {
-      if (this.settings.behavior.isAutoSaveStrokesInPowerPoint) this.saveCoursewareBundle();
+      this.detachCoursewareRecovery(true);
       this.pdfSource.close();
       this.deleteImportedPdf(this.coursewareSourcePath);
       this.coursewareSourcePath = '';
       this.openedPdfPassword = '';
       this.closeAssistant();
     } else {
+      this.coursewareFromBoard = this.boardOpen;
+      this.coursewareFromSideBoard = this.boardOpen && this.sideBoardOpen;
+      this.coursewareReturn = new CoursewareReturn(this.controller, this.selectedId);
       if (this.boardOpen) this.exitBoard();
       this.annotateDocument = this.controller.Document;
       this.annotateView = this.controller.ViewTransform;
     }
-    if (session.PageCount !== count) {
-      const bundle = session.saveBundle();
-      session.loadBundle(bundle, count);
-    }
+    const session = archive.session;
+    if (session.PageCount === 0) session.open(count);
     session.goto(index);
+    archive.activate();
+    this.coursewareRecovery = archive;
+    this.coursewareRecoveryWarning = false;
+    this.checkpointNoticePending = false;
+    this.coursewarePrivate = protectedSource;
     this.courseware = session;
     this.coursewareIndex = index;
     this.coursewareCount = count;
     this.coursewareKind = kind;
-    this.coursewareKey = fingerprint;
+    this.coursewareKey = archive.key;
     this.coursewareName = name;
     this.mode = 'courseware';
     this.pptActive = true;
+    if (archive.unavailable || !archive.writable) this.notifyRecoveryFailure();
     this.controller.BindDocument(session.Current);
     this.controller.Palm.PptGestureEligible = this.settings.behavior.isEnableFingerGestureSlideShowControl;
     this.applyGestures();
@@ -6401,40 +7390,40 @@ struct Index {
       return;
     }
     if (this.mode !== 'courseware' || this.coursewareSize[0] <= 0 || this.windowWidth <= 0 || this.windowHeight <= 0) return;
-    const inset = this.coursewareTopInset();
-    const viewportHeight = this.windowHeight - inset;
-    const place = containPlacement(this.windowWidth, viewportHeight, this.coursewareSize[0], this.coursewareSize[1]);
+    const viewport = this.documentViewport();
+    const place = containPlacement(viewport.width, viewport.height, this.coursewareSize[0], this.coursewareSize[1]);
     const zoom = Math.max(0.5, Math.min(3, this.coursewareZoom));
-    const centerX = this.windowWidth / 2;
-    const centerY = inset + viewportHeight / 2;
+    const centerX = viewport.centerX;
+    const centerY = viewport.centerY;
     const scale = place.Scale * zoom;
     const width = this.coursewareSize[0] * scale;
     const height = this.coursewareSize[1] * scale;
-    const maxX = Math.max(0, (width - this.windowWidth) / 2);
-    const maxY = Math.max(0, (height - viewportHeight) / 2);
+    const maxX = Math.max(0, (width - viewport.width) / 2);
+    const maxY = Math.max(0, (height - viewport.height) / 2);
     this.coursewarePanX = Math.max(-maxX, Math.min(maxX, this.coursewarePanX));
     this.coursewarePanY = Math.max(-maxY, Math.min(maxY, this.coursewarePanY));
     const x = centerX - width / 2 + this.coursewarePanX;
     const y = centerY - height / 2 + this.coursewarePanY;
     this.coursewareImageRect = [x, y, width, height];
+    this.updatePdfHighlights();
     this.controller.ViewTransform = matrixFromArray([scale, 0, 0, scale, x, y]);
   }
 
-  private coursewareTopInset(): number {
-    if (this.coursewareKind === 'pdf' || this.presentationFullscreen) return 0;
-    return Math.min(92, this.windowHeight / 3);
+  private documentViewport(): DocumentViewport {
+    return documentViewport(this.windowWidth, this.windowHeight, this.presentationFullscreen, this.collapsed,
+      this.coursewareKind === 'pdf' && this.pdfSearchOpen);
   }
 
-  private zoomCourseware(factor: number, x: number = this.windowWidth / 2,
-    y: number = (this.windowHeight + this.coursewareTopInset()) / 2): void {
+  private zoomCourseware(factor: number, x: number = this.documentViewport().centerX,
+    y: number = this.documentViewport().centerY): void {
     if (this.mode !== 'courseware' || this.coursewareKind === 'pdf' || !Number.isFinite(factor) || factor <= 0) return;
     const next = Math.max(0.5, Math.min(3, this.coursewareZoom * factor));
     if (next === this.coursewareZoom) return;
     this.controller.FlushTouchLift();
     const ratio = next / this.coursewareZoom;
-    this.coursewarePanX = this.coursewarePanX * ratio + (x - this.windowWidth / 2) * (1 - ratio);
-    this.coursewarePanY = this.coursewarePanY * ratio +
-      (y - (this.windowHeight + this.coursewareTopInset()) / 2) * (1 - ratio);
+    const viewport = this.documentViewport();
+    this.coursewarePanX = this.coursewarePanX * ratio + (x - viewport.centerX) * (1 - ratio);
+    this.coursewarePanY = this.coursewarePanY * ratio + (y - viewport.centerY) * (1 - ratio);
     this.coursewareZoom = next;
     this.updateCoursewareTransform();
     this.refreshScene();
@@ -6522,17 +7511,17 @@ struct Index {
       await this.officeSource.waitForSlideRender();
       if (this.isPresentation()) {
         let extracted: OfficeTextBlock[] = [];
-        if (this.coursewareKind === 'pptx' || this.coursewareKind === 'ppsx') {
-          try { extracted = await readPresentationText(this.coursewareSourcePath, this.coursewareIndex); } catch {}
+        try { extracted = await this.officeSource.presentationText(this.coursewareIndex); } catch {}
+        if (extracted.length === 0 && (this.coursewareKind === 'pptx' || this.coursewareKind === 'ppsx')) {
+          extracted = await readPresentationText(this.coursewareSourcePath, this.coursewareIndex);
         }
-        if (extracted.length === 0) extracted = await this.officeSource.presentationText(this.coursewareIndex);
         for (const block of extracted) blocks.push(block);
       } else {
         let extracted: OfficeTextBlock[] = [];
-        if (this.coursewareKind === 'docx' && !this.wordContentEdited) {
-          try { extracted = await readWordText(this.coursewareSourcePath); } catch {}
+        try { extracted = await this.officeSource.wordText(); } catch {}
+        if (extracted.length === 0 && this.coursewareKind === 'docx' && !this.wordContentEdited) {
+          extracted = await readWordText(this.coursewareSourcePath);
         }
-        if (extracted.length === 0) extracted = await this.officeSource.wordText();
         for (const block of extracted) blocks.push(block);
       }
       if (blocks.length === 0) throw new Error(t('app.office.noSelectableText'));
@@ -6559,12 +7548,9 @@ struct Index {
     }
   }
 
-  private insertOfficeText(text: string): void {
+  private async insertBoardText(text: string): Promise<void> {
     const content = text.trim().slice(0, 20000);
-    if (content.length === 0) return;
-    this.officeTextOpen = false;
-    if (this.mode === 'courseware') this.exitCourseware(false);
-    if (!this.boardOpen) this.openBoard();
+    if (content.length === 0 || !await this.prepareBoardInsertion()) return;
     const location = transformPointByMatrix(invertMatrix(this.controller.ViewTransform),
       this.windowWidth * 0.22, this.windowHeight * 0.22);
     this.addNativeBoardObject(content, '', location.X, location.Y);
@@ -6578,8 +7564,9 @@ struct Index {
     thumbnails.forEach((item: OfficeSlideThumbnail) => { void item.bitmap.release(); });
   }
 
-  private async openOfficeSlides(): Promise<void> {
-    if (!this.isPresentation() || this.coursewareBusy) return;
+  private async openOfficeSlides(focusSearch: boolean = false): Promise<void> {
+    if ((!this.isWord() && !this.isPresentation()) || this.coursewareBusy) return;
+    this.officeFocusSearch = focusSearch;
     this.officeSlidesOpen = true;
     await this.loadOfficeSlideThumbnails(Math.floor(this.coursewareIndex / 16) * 16);
   }
@@ -6633,23 +7620,28 @@ struct Index {
       Bottom: Math.min(this.windowHeight, place.OffsetY + place.DipHeight * place.Scale)
     };
     this.toolsOpen = false;
-    this.beginAssistant(AssistantMode.Chat, area, this.controller.Document.Strokes, t('app.assistant.coursewarePrompt'), false,
-      'coursewareInk');
+    void this.prepareAssistantCapture(area, null, false);
   }
 
-  private exitCourseware(confirmEdits: boolean = true): void {
+  private exitCourseware(confirmEdits: boolean = true, sessionSaved: boolean = false, resumeBoard: boolean = confirmEdits): void {
     if (this.mode !== 'courseware' || this.coursewareBusy || this.presentationWindowChanging || this.pdfExportBusy) return;
-    if (confirmEdits && this.wordDirty) {
-      void this.discardWordChanges().then(discard => {
-        if (discard) {
-          this.wordDirty = false;
-          this.exitCourseware();
-        }
-      });
+    this.controller.FlushTouchLift();
+    if (this.controller.ActiveStroke !== null) return;
+    if (confirmEdits) {
+      this.coursewareBusy = true;
+      void this.confirmLeavingCourseware().then((confirmed: boolean) => {
+        this.coursewareBusy = false;
+        if (confirmed) this.exitCourseware(false, true, resumeBoard);
+      }).catch(() => { this.coursewareBusy = false; });
       return;
     }
-    this.controller.FlushTouchLift();
-    if (this.settings.behavior.isAutoSaveStrokesInPowerPoint) this.saveCoursewareBundle();
+    if (!sessionSaved && this.autoSaveCourseware() && !this.saveCoursewareBundle()) return;
+    this.detachCoursewareRecovery(true);
+    this.replacingSession = null;
+    this.coursewareKey = '';
+    this.coursewarePrivate = false;
+    this.closePdfSearch();
+    this.pdfOrganizerOpen = false;
     this.clearPdfReading();
     this.resetOfficePage();
     this.mode = 'annotate';
@@ -6659,6 +7651,7 @@ struct Index {
     this.pdfSource.close();
     this.deleteImportedPdf(this.coursewareSourcePath);
     this.coursewareSourcePath = '';
+    this.originalDocument = null;
     this.openedPdfPassword = '';
     this.coursewareName = '';
     this.coursewareKind = '';
@@ -6667,8 +7660,18 @@ struct Index {
     this.controller.Palm.PptGestureEligible = false;
     this.controller.BindDocument(this.annotateDocument);
     this.controller.ViewTransform = this.annotateView;
+    this.courseware = new CoursewareSession();
     this.applyGestures();
+    if (resumeBoard && this.coursewareFromBoard) {
+      this.openBoard();
+      if (this.coursewareFromSideBoard && this.sideBoard !== null) this.toggleSideBoard();
+    }
+    const previous = this.coursewareReturn;
+    this.coursewareReturn = null;
+    if (previous !== null && previous.restore(this.controller)) this.selectedId = previous.selectedId;
     this.refreshScene();
+    this.coursewareFromBoard = false;
+    this.coursewareFromSideBoard = false;
   }
 
   private resetOfficePage(): void {
@@ -6706,6 +7709,11 @@ struct Index {
   }
 
   private applyOfficePage(page: OfficePage, stage: number, transition: boolean): void {
+    if (this.isWord()) {
+      this.wordLayoutDigest = page.layoutDigest ?? '';
+      this.coursewareRecovery?.recordLayout(this.coursewareIndex, this.wordLayoutDigest);
+      if (this.coursewareRecovery?.unavailable) this.notifyRecoveryFailure();
+    }
     this.closePresentationMedia();
     this.officeNotes = page.notes;
     this.pptStage = stage;
@@ -6768,6 +7776,10 @@ struct Index {
     } finally { this.coursewareBusy = false; }
   }
 
+  private mediaViewport(): number {
+    return Math.max(64, Math.min(420, this.windowHeight - (this.mobileWorkspace() ? 88 : 112)));
+  }
+
   private async playPresentationMedia(index: number): Promise<void> {
     const item = this.pptMedia[index];
     const storage = this.storage;
@@ -6781,11 +7793,7 @@ struct Index {
       const relative = 'ppt-media-' + util.generateRandomUUID() + '.' + item.extension;
       this.pptMediaRelative = relative;
       const path = storage.fullPathPublic(relative);
-      const file = await fileIo.open(path, fileIo.OpenMode.CREATE | fileIo.OpenMode.WRITE_ONLY | fileIo.OpenMode.TRUNC);
-      try {
-        if (await fileIo.write(file.fd, payload.buffer as ArrayBuffer, { offset: 0, length: payload.byteLength }) !==
-          payload.byteLength) throw new Error('媒体写入不完整');
-      } finally { await fileIo.close(file); }
+      await writeDocumentBytes(path, payload);
       this.pptMediaName = item.label;
       this.pptMediaPath = path;
       if (item.audio) await this.startPresentationAudio(path, payload.byteLength);
@@ -6825,8 +7833,16 @@ struct Index {
   private async startPresentationAudio(path: string, length: number): Promise<void> {
     this.pptAudioState = PPT_AUDIO_LOADING;
     const file = await fileIo.open(path, fileIo.OpenMode.READ_ONLY);
+    if (this.pptMediaPath !== path) {
+      await fileIo.close(file);
+      return;
+    }
     this.pptAudioFile = file;
     const player = await media.createAVPlayer();
+    if (this.pptAudioFile !== file || this.pptMediaPath !== path) {
+      await player.release();
+      return;
+    }
     this.pptAudioPlayer = player;
     const showError = (): void => {
       if (this.pptAudioPlayer === player) this.pptAudioState = PPT_AUDIO_ERROR;
@@ -6835,8 +7851,13 @@ struct Index {
     player.on('stateChange', (state: media.AVPlayerState) => {
       if (this.pptAudioPlayer !== player) return;
       if (state === 'initialized') void player.prepare().catch(showError);
-      else if (state === 'prepared') void player.play().catch(showError);
-      else if (state === 'playing') this.pptAudioState = PPT_AUDIO_PLAYING;
+      else if (state === 'prepared') {
+        if (this.scanBackground) this.pptAudioState = PPT_AUDIO_PAUSED;
+        else void player.play().catch(showError);
+      } else if (state === 'playing') {
+        this.pptAudioState = PPT_AUDIO_PLAYING;
+        if (this.scanBackground) void player.pause().catch(showError);
+      }
       else if (state === 'paused') this.pptAudioState = PPT_AUDIO_PAUSED;
       else if (state === 'completed') this.pptAudioState = PPT_AUDIO_COMPLETED;
     });
@@ -6870,10 +7891,16 @@ struct Index {
   }
 
   private async applyWordParagraph(): Promise<void> {
-    if (this.wordIndex < 0 || this.coursewareBusy) return;
+    if (this.wordIndex < 0 || this.coursewareBusy || this.pdfExportBusy) return;
+    if (!this.wordDraftChanged()) { this.wordIndex = -1; return; }
     this.coursewareBusy = true;
     try {
+      this.controller.FlushTouchLift();
+      if (this.courseware.manifest().Slides.length > 0) {
+        if (!await this.confirmOfficeInk(true)) return;
+      } else if (this.courseware.InkChanged && !await this.confirmInkDeparture()) return;
       const first = await this.officeSource.editParagraph(this.wordIndex, this.wordText, this.coursewareIndex);
+      this.detachCoursewareRecovery(true);
       const rows = this.wordRows.slice();
       rows[this.wordIndex - this.wordOffset] = this.wordText;
       this.wordRows = rows;
@@ -6881,48 +7908,235 @@ struct Index {
       this.wordContentEdited = true;
       this.wordIndex = -1;
       this.coursewareCount = first.count;
-      this.courseware.PageCount = first.count;
-      if (first.index !== this.coursewareIndex) {
-        this.coursewareIndex = first.index;
-        this.courseware.goto(first.index);
-        this.controller.BindDocument(this.courseware.Current);
-      }
+      this.coursewareKey = '';
+      this.courseware.open(first.count);
+      this.coursewareIndex = first.index;
+      this.courseware.goto(first.index);
+      this.controller.BindDocument(this.courseware.Current);
       this.applyOfficePage(first.page, 0, false);
     } catch (error) {
       promptAction.showToast({ message: (error as Error).message || t('dialogs.toast.bodyEditFailed') });
     } finally { this.coursewareBusy = false; }
   }
 
-  private async discardWordChanges(): Promise<boolean> {
+  private wordDraftChanged(): boolean {
+    return this.wordIndex >= 0 && this.wordText !== this.wordRows[this.wordIndex - this.wordOffset];
+  }
+
+  private async leaveWordEditor(close: boolean): Promise<void> {
+    if (this.coursewareBusy) return;
+    if (this.wordDraftChanged()) {
+      this.coursewareBusy = true;
+      let choice = 0;
+      try {
+        const result = await this.getUIContext().getPromptAction().showDialog({
+          title: t('app.office.unsavedChanges.title'),
+          buttons: [{ text: t('dialogs.common.back'), color: '#0067C0' },
+            { text: t('app.office.applyChanges'), color: '#0067C0' },
+            { text: t('dialogs.common.discardChanges'), color: '#AC2C21' }]
+        });
+        choice = result.index;
+      } catch { return; }
+      finally { this.coursewareBusy = false; }
+      if (choice === 1) {
+        await this.applyWordParagraph();
+        if (this.wordIndex >= 0) return;
+      } else if (choice !== 2) return;
+    }
+    this.wordIndex = -1;
+    if (close) this.wordEditorOpen = false;
+  }
+
+  private async confirmOfficeInk(reflow: boolean): Promise<boolean> {
+    try {
+      const result = await this.getUIContext().getPromptAction().showDialog({
+        title: t('app.menu.saveAnnotatedPdf'),
+        message: t(reflow ? 'app.office.reflowClearsInk' : 'app.office.unsavedInk'),
+        buttons: [{ text: t('dialogs.common.back'), color: '#0067C0' },
+          { text: t('app.menu.saveAnnotatedPdf'), color: '#0067C0' },
+          { text: t('dialogs.common.discardChanges'), color: '#AC2C21' }]
+      });
+      if (result.index === 1) {
+        const written = this.coursewareKind === 'pdf' ? await this.writeDocumentPdf() : await this.saveOfficePdf();
+        return written && !this.courseware.InkChanged;
+      }
+      return result.index === 2;
+    } catch { return false; }
+  }
+
+  private async confirmLeavingCourseware(): Promise<boolean> {
+    this.controller.FlushTouchLift();
+    if (this.controller.ActiveStroke !== null || this.wordDraftChanged()) return false;
+    if (this.wordDirty) return await this.confirmWordReplacement();
+    return await this.confirmInkDeparture();
+  }
+
+  private async confirmInkDeparture(): Promise<boolean> {
+    if (this.autoSaveCourseware()) {
+      if (this.saveCoursewareBundle()) return true;
+      // A failed local write must leave the document open unless a PDF was successfully
+      // written or the user explicitly chose to leave without those edits.
+    }
+    return !this.courseware.InkChanged || await this.confirmOfficeInk(false);
+  }
+
+  // The open/exit operation owns coursewareBusy while the prompt and save picker are active.
+  private async confirmWordReplacement(): Promise<boolean> {
     try {
       const result = await this.getUIContext().getPromptAction().showDialog({
         title: t('app.office.unsavedChanges.title'),
-        buttons: [{ text: t('dialogs.common.back'), color: '#0067C0' }, { text: t('dialogs.common.discardChanges'), color: '#AC2C21' }]
+        buttons: [{ text: t('dialogs.common.back'), color: '#0067C0' },
+          { text: t('app.courseware.saveAsDocx'), color: '#0067C0' },
+          { text: t('dialogs.common.discardChanges'), color: '#AC2C21' }]
       });
-      return result.index === 1;
+      if (result.index === 1) return await this.writeWordCopy();
+      if (result.index !== 2) return false;
+      return !this.courseware.InkChanged || await this.confirmOfficeInk(false);
     } catch { return false; }
   }
 
   private async saveWordCopy(): Promise<void> {
     if (!this.isWord() || this.coursewareBusy) return;
+    if (this.wordDraftChanged()) {
+      await this.applyWordParagraph();
+      if (this.wordIndex >= 0) return;
+    }
     this.coursewareBusy = true;
+    try { await this.writeWordCopy(); }
+    finally { this.coursewareBusy = false; }
+  }
+
+  private async writeWordCopy(): Promise<boolean> {
     try {
       const payload = await this.officeSource.wordFile();
       const base = this.coursewareName.replace(/\.docx?$/i, '').slice(0, 100);
       const uris = await new picker.DocumentViewPicker(getContext(this) as common.UIAbilityContext).save({
         newFileNames: [base + '-编辑.docx']
       });
-      if (uris.length === 0) return;
-      const file = await fileIo.open(uris[0], fileIo.OpenMode.CREATE | fileIo.OpenMode.WRITE_ONLY | fileIo.OpenMode.TRUNC);
-      try {
-        if (await fileIo.write(file.fd, payload.buffer as ArrayBuffer, { offset: 0, length: payload.length }) !==
-          payload.length) throw new Error('Word 写入不完整');
-      } finally { await fileIo.close(file); }
+      if (uris.length === 0) return false;
+      const key = await coursewareDataFingerprint(payload);
+      await writeDocumentBytes(uris[0], payload, this.originalDocument);
       this.wordDirty = false;
+      if (key !== this.coursewareKey && this.storage !== null) {
+        const previous = this.coursewareRecovery;
+        const archive = new CoursewareRecovery(key, 'docx', new CoursewareVault(this.storage), true);
+        archive.read();
+        const fresh = archive.attachCopy(this.courseware);
+        if (fresh) await this.verifyWordLayout(archive, this.coursewareIndex, this.wordLayoutDigest);
+        this.cancelCheckpointTimer();
+        this.coursewareRecovery = fresh && archive.writable ? archive : null;
+        this.coursewarePrivate = false;
+        this.coursewareKey = key;
+        if (this.coursewareRecovery && this.saveCoursewareBundle()) previous?.discard();
+        else if (this.courseware.InkChanged) this.notifyRecoveryFailure();
+        previous?.stop();
+      } else if (this.coursewareRecovery?.writable) this.saveCoursewareBundle();
+      if (this.courseware.InkChanged) return false;
       promptAction.showToast({ message: t('dialogs.toast.wordCopySaved') });
-    } catch {
-      promptAction.showToast({ message: t('dialogs.toast.wordCopySaveFailed') });
-    } finally { this.coursewareBusy = false; }
+      return true;
+    } catch (error) {
+      const same = t('app.office.chooseDifferentTarget');
+      promptAction.showToast({ message: (error as Error).message === same ? same : t('dialogs.toast.wordCopySaveFailed') });
+      return false;
+    }
+  }
+
+  private openPdfSearch(): void {
+    if (this.pdfSearchOpen) {
+      this.getUIContext().getFocusController().requestFocus('pdfSearchInput');
+      return;
+    }
+    if (this.controller.ActiveStroke !== null || this.coursewareBusy || this.pdfExportBusy) return;
+    this.pdfSearchOpen = true;
+    this.updateCoursewareTransform();
+    if (this.selectionToolbarOpen) this.updateSelectionToolbarPosition();
+  }
+
+  private closePdfSearch(): void {
+    if (!this.pdfSearchOpen) return;
+    this.pdfSearchOpen = false;
+    this.queuePdfSearch('');
+    this.updateCoursewareTransform();
+    if (this.selectionToolbarOpen) this.updateSelectionToolbarPosition();
+  }
+
+  private queuePdfSearch(query: string): void {
+    this.pdfSearchRun++;
+    this.pdfSource.cancelSearch();
+    if (this.pdfSearchTimer >= 0) clearTimeout(this.pdfSearchTimer);
+    this.pdfSearchTimer = -1;
+    this.pdfQuery = query;
+    this.pdfHitIndex = -1;
+    this.pdfHits = [];
+    this.pdfHighlights = [];
+    this.pdfSearchError = '';
+    this.pdfSearchBusy = query.trim().length > 0;
+    if (this.pdfSearchBusy) this.pdfSearchTimer = setTimeout(() => this.submitPdfSearch(), 300);
+  }
+
+  private submitPdfSearch(): void {
+    if (!this.pdfSearchOpen || !this.pdfQuery.trim()) return;
+    if (this.pdfHits.length > 0) {
+      this.stepPdfSearch(1);
+      return;
+    }
+    if (this.pdfSearchTimer < 0 && this.pdfSearchBusy) return;
+    if (this.pdfSearchTimer >= 0) clearTimeout(this.pdfSearchTimer);
+    this.pdfSearchTimer = -1;
+    const run = ++this.pdfSearchRun;
+    this.pdfSearchBusy = true;
+    this.pdfSearchError = '';
+    void this.pdfSource.search(this.pdfQuery).then((hits: PdfSearchHit[]) => {
+      if (run !== this.pdfSearchRun) return;
+      this.pdfSearchBusy = false;
+      this.pdfHits = hits;
+      if (hits.length > 0) this.selectPdfHit(0);
+    }).catch((error: Error) => {
+      if (run !== this.pdfSearchRun) return;
+      this.pdfSearchBusy = false;
+      this.pdfSearchError = t('modules.pdf.view.searchFailed') + error.message;
+    });
+  }
+
+  private stepPdfSearch(direction: number): void {
+    this.selectPdfHit(pdfSearchIndex(this.pdfHitIndex, this.pdfHits.length, direction));
+  }
+
+  private selectPdfHit(index: number): void {
+    const hit = this.pdfHits[index];
+    if (hit === undefined || this.controller.ActiveStroke !== null || this.coursewareBusy || this.pdfExportBusy) return;
+    this.pdfHitIndex = index;
+    const layout = this.pdfReading;
+    if (layout === null) {
+      if (hit.page !== this.coursewareIndex) void this.showCoursewarePage(hit.page);
+      this.updatePdfHighlights();
+      return;
+    }
+    this.jumpPdfPage(hit.page);
+    const box = hit.boxes[0];
+    if (box === undefined) return;
+    const page = layout.pages[hit.page];
+    this.pdfView.M31 = this.documentViewport().centerX - (page.Left + (box.x + box.width / 2) * page.width()) * this.pdfZoom;
+    this.pdfView.M32 = this.documentViewport().centerY - (page.Top + (box.y + box.height / 2) * page.height()) * this.pdfZoom;
+    this.updatePdfReading(false);
+  }
+
+  private updatePdfHighlights(): void {
+    const hit = this.pdfHits[this.pdfHitIndex];
+    if (hit === undefined) return;
+    const layout = this.pdfReading;
+    if (layout === null && hit.page !== this.coursewareIndex) {
+      this.pdfHighlights = [];
+      return;
+    }
+    const page = layout?.pages[hit.page];
+    const left = page ? page.Left * this.pdfZoom + this.pdfView.M31 : this.coursewareImageRect[0];
+    const top = page ? page.Top * this.pdfZoom + this.pdfView.M32 : this.coursewareImageRect[1];
+    const width = page ? page.width() * this.pdfZoom : this.coursewareImageRect[2];
+    const height = page ? page.height() * this.pdfZoom : this.coursewareImageRect[3];
+    this.pdfHighlights = hit.boxes.map((box: PdfHighlight): PdfHighlight => ({
+      x: left + box.x * width, y: top + box.y * height, width: box.width * width, height: box.height * height
+    }));
   }
 
   private clearPdfReading(): void {
@@ -6954,7 +8168,7 @@ struct Index {
     this.pdfReading = new PdfReadingLayout(this.pdfPageSizes, mode, mode === 2 && this.pdfSingleCover,
       this.pdfWideGutter ? 160 : 36);
     this.controller.Palm.PptGestureEligible = false;
-    this.pdfZoom = Math.min(1, Math.max(0.05, (this.windowWidth - 12) / this.pdfReading.width));
+    this.pdfZoom = Math.min(1, Math.max(0.05, (this.documentViewport().width - 12) / this.pdfReading.width));
     this.controller.CommitAcrossPages = (strokes: InkStroke[]) => this.commitPdfStroke(strokes);
     this.jumpPdfPage(this.coursewareIndex);
   }
@@ -6965,8 +8179,9 @@ struct Index {
     const page = layout.pages[index];
     this.setPdfActivePage(index);
     this.closeAssistant();
-    const x = (this.windowWidth - layout.width * this.pdfZoom) / 2;
-    this.pdfView = new Matrix3x2(this.pdfZoom, 0, 0, this.pdfZoom, x, 58 - page.Top * this.pdfZoom);
+    const viewport = this.documentViewport();
+    const x = (viewport.width - layout.width * this.pdfZoom) / 2;
+    this.pdfView = new Matrix3x2(this.pdfZoom, 0, 0, this.pdfZoom, x, viewport.top - page.Top * this.pdfZoom);
     this.updatePdfReading(false);
   }
 
@@ -7001,11 +8216,13 @@ struct Index {
     const view = this.pdfView;
     const zoom = this.pdfZoom;
     const viewWidth = layout.width * zoom;
-    view.M31 = viewWidth <= this.windowWidth ? (this.windowWidth - viewWidth) / 2 :
-      Math.max(this.windowWidth - viewWidth, Math.min(0, view.M31));
-    view.M32 = Math.max(Math.min(58, this.windowHeight - layout.height * zoom - 100), Math.min(58, view.M32));
-    if (choosePage) this.setPdfActivePage(layout.nearest((this.windowWidth / 2 - view.M31) / zoom,
-      (this.windowHeight * 0.45 - view.M32) / zoom));
+    const viewport = this.documentViewport();
+    view.M31 = viewWidth <= viewport.width ? (viewport.width - viewWidth) / 2 :
+      Math.max(viewport.width - viewWidth, Math.min(0, view.M31));
+    const bottom = viewport.top + viewport.height - (this.mobileWorkspace() ? 8 : 100);
+    view.M32 = Math.max(Math.min(viewport.top, bottom - layout.height * zoom), Math.min(viewport.top, view.M32));
+    if (choosePage) this.setPdfActivePage(layout.nearest((viewport.centerX - view.M31) / zoom,
+      (viewport.centerY - view.M32) / zoom));
     const active = layout.pages[this.coursewareIndex];
     this.controller.ViewTransform = new Matrix3x2(zoom, 0, 0, zoom, view.M31 + active.Left * zoom, view.M32 + active.Top * zoom);
     const visible = layout.visible(-view.M32 / zoom, (this.windowHeight - view.M32) / zoom);
@@ -7018,6 +8235,7 @@ struct Index {
         width: page.width() * zoom, height: page.height() * zoom });
     }
     this.pdfReadingImages = bitmaps;
+    this.updatePdfHighlights();
     this.refreshScene();
     if (this.pdfRenderTimer < 0) {
       this.pdfRenderTimer = setTimeout(() => this.renderPdfReading(), 16);
@@ -7050,7 +8268,8 @@ struct Index {
   }
 
   private async loadPdfThumbnail(index: number): Promise<image.PixelMap | null> {
-    const bitmap = this.pdfSource.renderPage(index);
+    const bitmap = this.coursewareKind === 'pdf' ? this.pdfSource.renderPage(index) :
+      (await this.officeSource.thumbnail(index)).bitmap;
     if (bitmap === null) return null;
     let release = false;
     try {
@@ -7152,35 +8371,38 @@ struct Index {
     promptAction.showToast({ message: t('app.ai.lassoHint'), duration: 2000 });
   }
 
-  // 已存在矩形选区时直接识别；否则进入手绘套索等待下一次拖动。
+  // A normal selection can include images. A freehand magic lasso passes only
+  // the matching strokes and never inherits the previous object selection.
   private triggerMagicLasso(): void {
-    if (this.controller.Tool !== InkTool.Select) {
-      return;
-    }
-    if (this.assistantOpen) {
-      this.closeAssistant();
-    }
     if (this.controller.HasSelection) {
-      const worldBounds = this.controller.SelectionBounds;
-      if (worldBounds.isEmpty()) {
-        promptAction.showToast({ message: t('app.ai.invalidSelection'), duration: 1600 });
+      this.captureSelectedObjects(false);
+    } else if (this.controller.Tool === InkTool.Select) {
+      this.armMagicLasso();
+    }
+  }
+
+  private captureSelectedObjects(attachment: boolean): void {
+    const selected: BoardAsset[] = [];
+    for (const item of this.controller.SelectedElements) {
+      const asset = item instanceof BoardSelectionElement ? item.selectedAsset() : null;
+      if (asset === null) {
+        this.assistantNotice(t('app.ai.invalidSelection'));
         return;
       }
-      const worldRect: SelectionRect = {
-        Left: worldBounds.Left,
-        Top: worldBounds.Top,
-        Right: worldBounds.Right,
-        Bottom: worldBounds.Bottom
-      };
-      const viewRect = this.worldRectToView(worldRect);
-      if (!usableSelection(viewRect)) {
-        promptAction.showToast({ message: t('app.ai.invalidSelection'), duration: 1600 });
-        return;
-      }
-      this.beginAssistant(AssistantMode.Auto, viewRect, this.controller.Selection.slice(), '', false);
+      selected.push(asset);
+    }
+    this.stageSelectedItems(this.controller.Selection.slice(), selected, attachment);
+  }
+
+  private stageSelectedItems(hits: InkStroke[], selected: BoardAsset[], attachment: boolean): void {
+    const assets = this.boardOpen ? this.board.Current.Images.concat(this.board.Current.Media) : [];
+    const plan = planBoardCapture(this.controller.Document.Strokes, hits, assets, selected, CAPTURE_MAX_EDGE);
+    if (plan === null) {
+      this.assistantNotice(t('app.ai.invalidSelection'));
       return;
     }
-    this.armMagicLasso();
+    const area: SelectionRect = { Left: plan.Left, Top: plan.Top, Right: plan.Right, Bottom: plan.Bottom };
+    void this.prepareAssistantCapture(this.worldRectToView(area), plan, attachment);
   }
 
   private handleLassoTouch(type: TouchType, id: number, x: number, y: number): boolean {
@@ -7260,13 +8482,7 @@ struct Index {
       promptAction.showToast({ message: t('app.ai.noInkInSelection'), duration: 1600 });
       return;
     }
-    const viewRect: SelectionRect = {
-      Left: bounds.Left,
-      Top: bounds.Top,
-      Right: bounds.Right,
-      Bottom: bounds.Bottom
-    };
-    this.beginAssistant(AssistantMode.Auto, viewRect, hits, '', false);
+    this.stageSelectedItems(hits, [], false);
   }
 
   private strokeAsLassoPoints(stroke: InkStroke): LassoPoint[] {
@@ -7324,6 +8540,8 @@ struct Index {
     if (profile !== undefined) {
       config.Endpoint = profile.endpoint;
       config.Model = profile.model;
+      config.Protocol = profile.protocol ?? AssistantProtocol.Gateway;
+      config.CredentialId = profile.credentialId ?? '';
     }
     return config;
   }
@@ -7356,71 +8574,155 @@ struct Index {
     }
   }
 
-  private saveAssistantProfiles(profiles: AssistantModelProfile[], active: number): boolean {
+  private async saveAssistantProfiles(profiles: AssistantModelProfile[], active: number): Promise<boolean> {
+    if (active < 0 || active > profiles.length) return false;
+    const current = this.assistantConfig();
+    const target = profiles[active - 1];
+    const next = readAiConfig();
+    const differentService = (target?.endpoint ?? next.Endpoint) !== current.Endpoint ||
+      (target?.protocol ?? AssistantProtocol.Gateway) !== current.Protocol;
+    const endChat = differentService && this.assistantOpen;
+    if (endChat) {
+      const files = this.assistantAttachmentNames;
+      const message = this.assistantModelNames[this.assistantModelIndex] + ' → ' +
+        (target?.name ?? t('app.assistant.environmentDefault')) + (files.length ?
+        '\n' + t('controls.panel.remove') + ' · ' + t('controls.assistantLibrary.attachments') + ' (' + files.length + ')' : '');
+      if (!await this.confirmAssistantChange(t('dialogs.common.close') + ' · ' + t('controls.assistant.title'),
+        message, t('dialogs.common.close'))) return false;
+    }
     const preferences: AssistantPreferences = { active: active, profiles: profiles };
     if (!this.storage?.writeTextAtomic('assistant-models.json', JSON.stringify(preferences))) {
       promptAction.showToast({ message: t('dialogs.toast.modelSaveFailed') });
       return false;
     }
+    // A new service must never receive a previous service's selection, image or transcript automatically.
+    if (endChat) this.closeAssistant();
     this.assistantProfiles = profiles;
     this.assistantModelIndex = active;
+    const config = this.assistantConfig();
+    this.assistantDemoMode = config.Endpoint.length === 0;
     this.assistantModelNames = [t('app.assistant.environmentDefault'),
       ...profiles.map((profile: AssistantModelProfile) => profile.name)];
+    if (this.assistantOpen) this.assistantClient = new AiClient(config);
     return true;
   }
 
-  private addAssistantModel(name: string, endpoint: string, model: string): boolean {
-    name = name.trim();
-    model = model.trim();
+  private async confirmAssistantChange(title: string, message: string, action: string): Promise<boolean> {
     try {
-      const parsed = arkUrl.URL.parseURL(endpoint.trim());
-      if (parsed.protocol !== 'https:' || !parsed.hostname || parsed.username || parsed.password || parsed.hash ||
-        !name || !model || name.length > 80 || model.length > 256) throw new Error('模型配置无效');
+      const choice = await this.getUIContext().getPromptAction().showDialog({ title, message, buttons: [
+        { text: t('dialogs.common.cancel'), color: '#0067C0' }, { text: action, color: '#C42B1C' }
+      ] });
+      return choice.index === 1;
+    } catch { return false; }
+  }
+
+  private async selectAssistantModel(index: number): Promise<boolean> {
+    if (this.assistantProfileBusy) return false;
+    if (index === this.assistantModelIndex) return true;
+    this.assistantProfileBusy = true;
+    try {
+      return await this.saveAssistantProfiles(this.assistantProfiles, index);
+    } finally {
+      this.assistantProfileBusy = false;
+    }
+  }
+
+  private async addAssistantModel(input: AssistantModelProfile, key: string, forget: boolean): Promise<number> {
+    if (this.assistantProfileBusy) return -1;
+    this.assistantProfileBusy = true;
+    const name = input.name.trim();
+    const model = input.model.trim();
+    const protocol = input.protocol ?? AssistantProtocol.Gateway;
+    let created = '';
+    try {
+      const parsed = arkUrl.URL.parseURL(input.endpoint.trim());
       const profiles = this.assistantProfiles.slice();
       const existing = profiles.findIndex((profile: AssistantModelProfile) => profile.name === name);
       const index = existing < 0 ? profiles.length : existing;
-      if (index >= 24) throw new Error('已达模型数量上限');
-      profiles[index] = { name: name, endpoint: parsed.href, model: model };
-      return this.saveAssistantProfiles(profiles, index + 1);
-    } catch (error) {
-      promptAction.showToast({ message: t('dialogs.toast.invalidModelConfig') });
-      return false;
+      if (parsed.protocol !== 'https:' || !parsed.hostname || parsed.username || parsed.password || parsed.hash ||
+        parsed.search || !name || !model || name.length > 80 || model.length > 256 || index >= 24 ||
+        name === this.assistantModelNames[0] || (existing >= 0 && existing + 1 !== this.assistantModelIndex)) {
+        promptAction.showToast({ message: t('dialogs.toast.invalidModelConfig') });
+        return -1;
+      }
+      const previous = profiles[index];
+      const oldId = previous?.credentialId ?? '';
+      const keep = !forget && previous?.endpoint === parsed.href &&
+        (previous?.protocol ?? AssistantProtocol.Gateway) === protocol;
+      if (oldId && !keep && !key.trim() && !await this.confirmAssistantChange(
+        t('modules.ai.archive.apiKeyLabel'), name + ' · ' + t('controls.panel.remove') + ' · ' +
+        t('modules.ai.archive.apiKeyLabel'), t('controls.panel.remove'))) return -1;
+      if (key.trim()) created = await storeAssistantKey(parsed.href, protocol, key.trim());
+      const credentialId = created || (keep ? oldId : '');
+      profiles[index] = { name, endpoint: parsed.href, model, protocol, credentialId };
+      if (!await this.saveAssistantProfiles(profiles, index + 1)) return -1;
+      created = '';
+      if (oldId && oldId !== credentialId) await this.discardAssistantKey(oldId);
+      promptAction.showToast({ message: t('modules.ai.connectionSettings.savedNextMessage') });
+      return index + 1;
+    } catch {
+      promptAction.showToast({ message: t('dialogs.toast.modelSaveFailed') });
+      return -1;
+    } finally {
+      if (created) await this.discardAssistantKey(created);
+      this.assistantProfileBusy = false;
     }
   }
 
-  private removeAssistantModel(index: number): void {
-    if (index <= 0 || index > this.assistantProfiles.length) return;
-    const profiles = this.assistantProfiles.slice();
-    profiles.splice(index - 1, 1);
-    this.saveAssistantProfiles(profiles, 0);
+  private async discardAssistantKey(id: string): Promise<void> {
+    try {
+      await removeAssistantKey(id);
+    } catch {
+      promptAction.showToast({ message: t('modules.ai.connectionSettings.credentialsUnreadable') });
+    }
   }
 
-  private async attachAssistantText(): Promise<void> {
-    if (this.assistantAttachBusy) return;
+  private async removeAssistantModel(index: number): Promise<boolean> {
+    if (this.assistantProfileBusy || index <= 0 || index > this.assistantProfiles.length) return false;
+    this.assistantProfileBusy = true;
+    try {
+      const profiles = this.assistantProfiles.slice();
+      const removed = profiles.splice(index - 1, 1)[0];
+      if (!await this.confirmAssistantChange(t('modules.ai.connectionSettings.deleteAiConnection'),
+        removed.name + '\n' + t('modules.ai.connectionSettings.deleteConfirm'), t('dialogs.common.delete'))) return false;
+      if (!await this.saveAssistantProfiles(profiles, 0)) return false;
+      if (removed.credentialId) await this.discardAssistantKey(removed.credentialId);
+      return true;
+    } finally {
+      this.assistantProfileBusy = false;
+    }
+  }
+
+  private async readAssistantOffice(path: string, kind: string): Promise<string> {
+    if (this.coursewareBusy || this.scanOpen) throw new Error(t('dialogs.toast.attachmentReadFailed'));
+    this.coursewareBusy = true;
+    const mounted = this.officeRendererMounted;
+    try {
+      this.officeRendererMounted = true;
+      return await this.officeSource.attachmentText(path, kind);
+    } finally {
+      this.officeRendererMounted = mounted;
+      this.coursewareBusy = false;
+    }
+  }
+
+  private async attachAssistantFile(): Promise<void> {
+    if (this.assistantAttachBusy || this.coursewareBusy) return;
     if (this.assistantAttachments.length >= 6) {
-      promptAction.showToast({ message: t('dialogs.toast.attachmentLimit') });
+      promptAction.showToast({ message: t('controls.assistantLibrary.attachments') + ' 6 / 6' });
       return;
     }
+    const run = this.assistantRun;
     this.assistantAttachBusy = true;
     try {
-      const paths = await new picker.DocumentViewPicker().select({
-        maxSelectNumber: 1, fileSuffixFilters: ['.txt', '.md', '.csv', '.json']
+      const context = getContext(this) as common.UIAbilityContext;
+      const paths = await new picker.DocumentViewPicker(context).select({
+        maxSelectNumber: 1, fileSuffixFilters: [t('controls.assistantLibrary.attachments') + '|' + ASSISTANT_SUFFIXES]
       });
-      if (paths.length === 0) return;
-      const file = await fileIo.open(paths[0], fileIo.OpenMode.READ_ONLY);
-      try {
-        const size = (await fileIo.stat(file.fd)).size;
-        if (size < 1 || size > 128 * 1024) throw new Error(t('app.assistant.attachmentTooLarge'));
-        const buffer = new ArrayBuffer(size);
-        const count = await fileIo.read(file.fd, buffer);
-        if (count !== size) throw new Error(t('app.assistant.attachmentIncomplete'));
-        const decoder = util.TextDecoder.create('utf-8', { fatal: true });
-        const text = decoder.decodeToString(new Uint8Array(buffer));
-        this.assistantAttachments.push({ Name: coursewareFileName(paths[0]), Text: text });
-        this.syncAssistantAttachments();
-      } finally {
-        await fileIo.close(file);
-      }
+      if (paths.length === 0 || run !== this.assistantRun) return;
+      const attachment = await readAssistantFile(paths[0], context.cacheDir,
+        (path: string, kind: string): Promise<string> => this.readAssistantOffice(path, kind));
+      if (run === this.assistantRun) this.appendAssistantAttachment(attachment);
     } catch (error) {
       promptAction.showToast({ message: (error as Error).message || t('dialogs.toast.attachmentReadFailed') });
     } finally {
@@ -7428,21 +8730,67 @@ struct Index {
     }
   }
 
+  private appendAssistantAttachment(attachment: AssistantAttachment): void {
+    if (this.assistantAttachments.length >= 6) {
+      this.assistantNotice(t('controls.assistantLibrary.attachments') + ' 6 / 6');
+      return;
+    }
+    const files = this.assistantAttachments.concat([attachment]);
+    let length = 0;
+    for (const file of files) length += file.Text.length + (file.ImageBase64?.length ?? 0);
+    if (length > 6 * 1024 * 1024) {
+      this.assistantNotice(t('modules.ai.agent.materialOverBudget'));
+      return;
+    }
+    this.assistantAttachments = files;
+    this.syncAssistantAttachments();
+  }
+
   private removeAssistantAttachment(index: number): void {
+    if (index === -1) {
+      this.assistantThumb = '';
+      this.assistantPreviewPending = false;
+      this.assistantPendingQuestion = '';
+      this.assistantMode = AssistantMode.Chat;
+      return;
+    }
     if (index < 0 || index >= this.assistantAttachments.length) return;
     this.assistantAttachments.splice(index, 1);
     this.syncAssistantAttachments();
+    if (!this.assistantThumb && !this.assistantAttachmentImages.some((item: string): boolean => item.length > 0)) {
+      this.assistantMode = AssistantMode.Chat;
+    }
   }
 
   private syncAssistantAttachments(): void {
     this.assistantAttachmentNames = this.assistantAttachments.map((file: AssistantAttachment) => file.Name);
+    this.assistantAttachmentImages = this.assistantAttachments.map((file: AssistantAttachment) => file.ImageBase64 ?? '');
+  }
+
+  private inspectAssistantPicture(index: number): void {
+    const picture = index === -1 ? this.assistantThumb : this.assistantAttachmentImages[index];
+    if (!picture) return;
+    this.assistantPictureIndex = index;
+    this.assistantPicture = picture;
+  }
+
+  private dismissAssistantPicture(remove: boolean): void {
+    const index = this.assistantPictureIndex;
+    if (remove && this.assistantPicture && this.assistantPicture ===
+      (index === -1 ? this.assistantThumb : this.assistantAttachmentImages[index])) {
+      this.removeAssistantAttachment(index);
+    }
+    this.assistantPictureIndex = -2;
+    this.assistantPicture = '';
   }
 
   private archiveAssistantSession(): void {
     const session = this.assistantSession;
     if (!session.SessionId || (session.State !== AssistantState.Done && session.State !== AssistantState.Error) ||
       (!session.Text && !session.Formula && session.Messages.length === 0)) return;
-    const latest: AssistantArchive = { time: Date.now(), session: session, attachments: this.assistantAttachments.slice() };
+    // Keep image bytes out of the synchronous JSON history. They are only used by the current chat.
+    const latest: AssistantArchive = { time: Date.now(), session, attachments:
+      this.assistantAttachments.filter((file: AssistantAttachment) => !file.ImageBase64) };
     const entries = this.assistantArchives.filter((item: AssistantArchive) => item.session.SessionId !== session.SessionId);
     this.saveAssistantArchives([latest, ...entries].slice(0, 12));
   }
@@ -7470,22 +8818,32 @@ struct Index {
     this.saveAssistantArchives(entries);
   }
 
+  private newAssistantChat(): void {
+    this.closeAssistant();
+    this.showAssistantChat(createSession(AssistantMode.Chat, util.generateRandomUUID()));
+  }
+
   private restoreAssistantArchive(index: number): void {
     const archive = this.assistantArchives[index];
     if (archive === undefined) return;
     this.closeAssistant();
+    this.assistantAttachments = (archive.attachments ?? []).slice();
+    this.syncAssistantAttachments();
+    this.showAssistantChat(archive.session);
+  }
+
+  // Opening an empty conversation must not capture the screen or start a request.
+  private showAssistantChat(session: AssistantSession): void {
     const config = this.assistantConfig();
     this.assistantClient = new AiClient(config);
     this.assistantDemoMode = config.Endpoint.length === 0;
-    this.assistantAttachments = archive.attachments.slice();
-    this.syncAssistantAttachments();
-    this.assistantSession = archive.session;
-    this.assistantMode = archive.session.Mode;
-    this.assistantLastMode = archive.session.Mode;
-    this.assistantState = archive.session.State;
-    this.assistantFormula = archive.session.Formula;
-    this.assistantError = archive.session.Error;
-    this.assistantCanPaste = archive.session.Text.length > 0 || archive.session.Formula.length > 0;
+    this.assistantSession = session;
+    this.assistantMode = session.Mode;
+    this.assistantLastMode = session.Messages.length ? AssistantMode.Chat : session.Mode;
+    this.assistantState = session.State;
+    this.assistantFormula = session.Formula;
+    this.assistantError = session.Error;
+    this.assistantCanPaste = assistantAnswerText(session).length > 0 || session.Formula.length > 0;
     const anchor: SelectionRect = { Left: this.windowWidth / 2, Top: this.windowHeight / 2,
       Right: this.windowWidth / 2 + 1, Bottom: this.windowHeight / 2 + 1 };
     this.assistantAnchorView = anchor;
@@ -7496,68 +8854,72 @@ struct Index {
     this.assistantOpen = true;
   }
 
-  private beginAssistant(
-    mode: number,
-    viewRect: SelectionRect,
-    hits: InkStroke[],
-    question: string,
-    keepThumb: boolean,
-    captureId: string = 'inkRoot'
-  ): void {
-    this.archiveAssistantSession();
-    this.abortAssistantStream();
-    const config = this.assistantConfig();
-    this.assistantClient = new AiClient(config);
-    this.assistantDemoMode = config.Endpoint.length === 0;
-    this.clearAssistantTimer();
-    this.assistantOpen = true;
-    this.assistantMode = mode;
-    this.assistantLastMode = mode;
-    this.assistantLastHits = hits.slice();
-    this.assistantAnchorView = viewRect;
-    this.assistantAnchorWorld = this.viewRectToWorld(viewRect);
-    this.assistantCardDragX = 0;
-    this.assistantCardDragY = 0;
-    this.layoutAssistantCard(viewRect);
-    if (!keepThumb) {
-      this.assistantThumb = '';
-    }
-    this.assistantFormula = '';
-    this.assistantError = '';
-    this.assistantCanPaste = false;
-    this.assistantStatus = this.statusTextFor(mode);
-    this.assistantSession = beginRecognize(createSession(mode, util.generateRandomUUID()));
-    if (question.length > 0) {
-      this.assistantSession = beginFollowUp(this.assistantSession, question, Date.now());
-    } else {
-      this.assistantState = AssistantState.Recognizing;
-    }
-    this.rebuildAssistantContent();
-    this.startAssistantTimer();
-    this.captureAndRequest(mode, viewRect, keepThumb, captureId);
+  private assistantNotice(message: string): void {
+    try { this.getUIContext().getPromptAction().showToast({ message: message, duration: 2000 }); } catch {}
   }
 
-  private async captureAndRequest(mode: number, viewRect: SelectionRect, keepThumb: boolean,
-    captureId: string): Promise<void> {
-    if (!this.assistantOpen) {
-      return;
-    }
-    if (!keepThumb) {
-      const sessionId = this.assistantSession.SessionId;
-      const thumb = await captureRegionBase64(captureId, viewRect.Left, viewRect.Top, viewRect.Right, viewRect.Bottom);
-      if (!this.assistantOpen || sessionId !== this.assistantSession.SessionId) {
-        return;
+  // A null plan is reserved for the explicit "explain this courseware page"
+  // action. Selection failures never fall back to a rectangle or the full page.
+  private async prepareAssistantCapture(area: SelectionRect, plan: BoardCapturePlan | null,
+    attachment: boolean): Promise<void> {
+    if (this.assistantAttachBusy || this.assistantProfileBusy || this.boardFileBusy ||
+      this.assistantState === AssistantState.Recognizing || this.assistantState === AssistantState.Streaming) return;
+    if (plan === null && (attachment || this.mode !== 'courseware')) return;
+    const run = this.assistantRun;
+    this.assistantAttachBusy = true;
+    try {
+      const jpeg = plan === null ?
+        await captureRegionBase64('coursewareInk', area.Left, area.Top, area.Right, area.Bottom) :
+        await captureSelection(plan, this.boardOpen ? this.board.Current.Media : [],
+          this.boardOpen ? this.boardBackgroundColor() : (this.mode === 'courseware' || !this.dark ? '#FFFFFF' : '#1B1B1B'),
+          this.inkSmoothEnabled);
+      if (run !== this.assistantRun) return;
+      if (!jpeg) throw new Error('capture');
+      if (attachment) {
+        const file: AssistantAttachment = { Name: t('controls.assistant.status.capturing') + '.jpg',
+          Text: '', ImageBase64: jpeg };
+        this.appendAssistantAttachment(file);
+      } else {
+        this.closeAssistant();
+        const mode = plan === null ? AssistantMode.Chat : AssistantMode.Auto;
+        this.showAssistantChat(createSession(mode, util.generateRandomUUID()));
+        this.assistantAnchorView = area;
+        this.assistantAnchorWorld = this.viewRectToWorld(area);
+        this.layoutAssistantCard(area);
+        this.assistantThumb = jpeg;
+        this.assistantPendingQuestion = plan === null ? t('app.assistant.coursewarePrompt') : '';
+        this.assistantPreviewPending = true;
       }
-      this.assistantThumb = thumb;
+    } catch {
+      if (run === this.assistantRun) this.assistantNotice(t('modules.ai.visualContext.screenshotFailed'));
+    } finally {
+      this.assistantAttachBusy = false;
     }
+  }
+
+  private confirmAssistantPreview(question: string): void {
+    if (!this.assistantOpen || !this.assistantPreviewPending || !this.assistantThumb || this.assistantAttachBusy) return;
+    const mode = this.assistantMode;
+    const prompt = question.trim() || this.assistantPendingQuestion;
+    this.assistantPreviewPending = false;
+    this.assistantPendingQuestion = '';
+    this.assistantLastMode = mode;
+    this.assistantState = AssistantState.Recognizing;
+    this.assistantStatus = this.statusTextFor(mode);
+    this.assistantSession = beginRecognize(beginCapture(createSession(mode, this.assistantSession.SessionId), Date.now()));
+    if (prompt.length) this.assistantSession = beginFollowUp(this.assistantSession, prompt, Date.now());
+    this.rebuildAssistantContent();
+    this.startAssistantTimer();
     this.launchAssistantRequest(mode);
   }
 
   private launchAssistantRequest(mode: number): void {
-    if (this.assistantClient === null || this.assistantAnchorView === null) {
+    if (this.assistantClient === null || this.assistantAnchorView === null || this.assistantPreviewPending ||
+      this.assistantAttachBusy || !this.assistantOpen) {
       return;
     }
-    const tools: AssistantToolDefinition[] = is2in1() && this.mcpAssistantEnabled ?
+    const tools: AssistantToolDefinition[] = this.assistantClient.Config().Protocol === AssistantProtocol.Gateway &&
+      is2in1() && this.mcpAssistantEnabled ?
       this.mcpTools.filter((item: McpTool) => item.kind === 'tools').slice(0, 80)
         .map((item: McpTool): AssistantToolDefinition => ({
           name: item.name, description: item.description, inputSchema: item.inputSchema
@@ -7565,9 +8927,12 @@ struct Index {
     const run = this.assistantRun;
     const request: AssistantRequest = {
       ImageBase64: this.assistantThumb,
-      InkStrokes: this.toInkPayload(this.assistantLastHits),
+      // Send the reviewed JPEG only. Raw strokes may contain off-screen points,
+      // timestamps or later edits not present in the approved snapshot.
+      InkStrokes: [],
       Viewport: { Scale: this.viewScale(), Rect: this.assistantAnchorView },
       Mode: mode,
+      InitialMode: this.assistantSession.Mode,
       SessionId: this.assistantSession.SessionId,
       Messages: this.assistantSession.Messages,
       Attachments: this.assistantAttachments.length > 0 ? this.assistantAttachments.slice() : undefined,
@@ -7593,24 +8958,6 @@ struct Index {
     );
   }
 
-  private toInkPayload(hits: InkStroke[]): InkStrokePayload[] {
-    const payload: InkStrokePayload[] = [];
-    for (let i = 0; i < hits.length; i++) {
-      const stroke = hits[i];
-      const points: InkPointPayload[] = [];
-      for (let p = 0; p < stroke.Count; p++) {
-        const point = stroke.Points[p];
-        const view = transformPointByMatrix(this.controller.ViewTransform, point.X, point.Y);
-        points.push({ X: view.X, Y: view.Y, Pressure: point.Pressure, TimeMs: point.TimeMs });
-      }
-      payload.push({
-        BaseWidth: stroke.Attributes.BaseWidth,
-        ColorPacked: stroke.Attributes.Color.packedArgb(),
-        Points: points
-      });
-    }
-    return payload;
-  }
 
   private applyAssistantEvent(event: AssistantEvent): void {
     if (event.Type === AssistantEventType.Error) {
@@ -7681,25 +9028,18 @@ struct Index {
   }
 
   private rebuildAssistantContent(): void {
-    let text = '';
-    const messages = this.assistantSession.Messages;
-    for (let i = 0; i < messages.length; i++) {
-      if (messages[i].Role === 0) {
-        text += '> ' + messages[i].Text + '\n\n';
-      }
-    }
-    text += this.assistantSession.Text;
-    const steps = this.assistantSession.Steps;
-    for (let i = 0; i < steps.length; i++) {
-      text += '\n\n' + (i + 1) + '. ' + steps[i].Text;
-      if (steps[i].Latex.length > 0) {
-        text += '\n   ' + t('app.assistant.formulaLabel') + ':$' + steps[i].Latex + '$';
-      }
-    }
+    let text = assistantTranscript(this.assistantSession);
     if (this.assistantSession.Annotations.length > 0) {
       text += '\n\n> ' + t('app.assistant.shapeAnnotationNote');
     }
     this.assistantText = text;
+    if (this.assistantState === AssistantState.Done && this.assistantCanPaste) {
+      const answer = assistantAnswerText(this.assistantSession);
+      const direct = assistantFormulaSource(this.assistantFormula, answer, this.assistantMode === AssistantMode.Formula);
+      this.assistantFormulaChoices = assistantFormulaCandidates(answer).filter((item: string): boolean => item !== direct);
+    } else if (this.assistantFormulaChoices.length) {
+      this.assistantFormulaChoices = [];
+    }
   }
 
   private statusTextFor(mode: number): string {
@@ -7716,11 +9056,12 @@ struct Index {
     this.clearAssistantTimer();
     this.assistantSession = finish(this.assistantSession);
     this.assistantState = AssistantState.Done;
-    if (this.assistantSession.Text.trim()) {
-      this.latestAssistantAnswer = this.assistantSession.Text;
+    const answer = assistantAnswerText(this.assistantSession);
+    if (answer.trim()) {
+      this.latestAssistantAnswer = answer;
       this.assistantAnswerReady = true;
     }
-    this.assistantCanPaste = this.assistantText.length > 0 || this.assistantFormula.length > 0;
+    this.assistantCanPaste = assistantAnswerText(this.assistantSession).length > 0 || this.assistantFormula.length > 0;
     this.rebuildAssistantContent();
     this.assistantStream = null;
     this.archiveAssistantSession();
@@ -7769,16 +9110,23 @@ struct Index {
     if (this.assistantState === AssistantState.Recognizing || this.assistantState === AssistantState.Streaming) {
       this.assistantSession = finish(this.assistantSession);
       this.assistantState = AssistantState.Done;
-      this.assistantCanPaste = this.assistantText.length > 0 || this.assistantFormula.length > 0;
+      this.assistantCanPaste = assistantAnswerText(this.assistantSession).length > 0 || this.assistantFormula.length > 0;
       this.rebuildAssistantContent();
     }
   }
 
   private closeAssistant(): void {
+    this.dismissAssistantPicture(false);
+    const hadSession = this.assistantOpen;
     this.abortAssistantStream();
     this.archiveAssistantSession();
+    if (hadSession) {
+      this.assistantAttachments = [];
+      this.syncAssistantAttachments();
+    }
     this.clearAssistantTimer();
     this.assistantOpen = false;
+    this.assistantClient = null;
     this.assistantState = AssistantState.Idle;
     this.assistantText = '';
     this.assistantFormula = '';
@@ -7788,62 +9136,96 @@ struct Index {
     this.assistantCanPaste = false;
     this.assistantAnchorView = null;
     this.assistantAnchorWorld = null;
-    this.assistantLastHits = [];
+    this.assistantPreviewPending = false;
+    this.assistantPendingQuestion = '';
     this.assistantCardDragX = 0;
     this.assistantCardDragY = 0;
     this.assistantSession = createSession(AssistantMode.Auto, '');
   }
 
   private retryAssistant(): void {
-    if (this.assistantAnchorView === null) {
-      return;
-    }
-    const anchor = this.assistantAnchorView;
-    this.beginAssistant(this.assistantLastMode, anchor, this.assistantLastHits, '', true);
+    if (!this.assistantOpen || this.assistantState !== AssistantState.Error || this.assistantAnchorView === null) return;
+    this.abortAssistantStream();
+    this.assistantSession = retryAssistantTurn(this.assistantSession, Date.now());
+    this.assistantState = AssistantState.Recognizing;
+    this.assistantError = '';
+    this.assistantFormula = '';
+    this.assistantCanPaste = false;
+    this.rebuildAssistantContent();
+    this.startAssistantTimer();
+    this.launchAssistantRequest(this.assistantLastMode);
   }
 
-  private rephraseAssistant(): void {
-    if (this.assistantAnchorView === null) {
-      return;
-    }
-    this.switchAssistantMode(AssistantMode.Chat);
-    promptAction.showToast({ message: t('app.assistant.switchedToChat'), duration: 1600 });
+  private rephraseAssistant(): string {
+    if (this.assistantAnchorView === null) return '';
+    const messages = this.assistantSession.Messages;
+    const last = messages[messages.length - 1];
+    this.abortAssistantStream();
+    this.assistantSession = reviseAssistantTurn(this.assistantSession);
+    this.assistantMode = AssistantMode.Chat;
+    this.assistantState = AssistantState.Idle;
+    this.assistantCanPaste = false;
+    this.assistantError = '';
+    this.assistantFormula = '';
+    this.rebuildAssistantContent();
+    return last?.Role === AssistantRole.User ? last.Text : '';
   }
 
   private switchAssistantMode(mode: number): void {
-    if (this.assistantAnchorView === null) {
+    if (this.assistantAnchorView === null || this.assistantAttachBusy || this.assistantProfileBusy ||
+      this.assistantState === AssistantState.Recognizing || this.assistantState === AssistantState.Streaming) return;
+    if (!this.assistantThumb) {
+      if (this.assistantAttachmentImages.some((item: string): boolean => item.length > 0)) this.assistantMode = mode;
       return;
     }
-    const anchor = this.assistantAnchorView;
-    this.beginAssistant(mode, anchor, this.assistantLastHits, '', true);
+    if (!this.assistantPreviewPending) {
+      this.archiveAssistantSession();
+      this.abortAssistantStream();
+      this.clearAssistantTimer();
+      this.assistantSession = createSession(mode, util.generateRandomUUID());
+      this.assistantState = AssistantState.Idle;
+      this.assistantCanPaste = false;
+      this.assistantError = '';
+      this.assistantFormula = '';
+      this.rebuildAssistantContent();
+    }
+    this.assistantMode = mode;
+    this.assistantPreviewPending = true;
   }
 
   private followUpAssistant(question: string): void {
-    if (this.assistantAnchorView === null) {
+    if (this.assistantAnchorView === null || this.assistantAttachBusy || this.assistantProfileBusy ||
+      this.assistantState === AssistantState.Recognizing || this.assistantState === AssistantState.Streaming) return;
+    if (this.assistantPreviewPending) {
+      this.confirmAssistantPreview(question);
       return;
     }
+    const pictures = this.assistantAttachmentImages.some((item: string): boolean => item.length > 0);
+    if (!question.trim() && !pictures) return;
+    const mode = pictures ? this.assistantMode : AssistantMode.Chat;
+    const prompt = question.trim() || buildPrompt(mode === AssistantMode.Chat ? AssistantMode.Auto : mode);
     this.abortAssistantStream();
     this.clearAssistantTimer();
-    this.assistantSession = beginFollowUp(this.assistantSession, question, Date.now());
+    this.assistantSession = beginFollowUp(this.assistantSession, prompt, Date.now());
+    this.assistantLastMode = mode;
+    this.assistantCanPaste = false;
     this.assistantState = AssistantState.Recognizing;
     this.assistantError = '';
     this.assistantFormula = '';
     this.assistantStatus = t('app.assistant.understandingFollowUp');
     this.rebuildAssistantContent();
     this.startAssistantTimer();
-    this.launchAssistantRequest(AssistantMode.Chat);
+    this.launchAssistantRequest(mode);
   }
 
   // ---- AI 魔法套索：浮窗定位与拖拽 ---------------------------------------
 
   private layoutAssistantCard(viewRect: SelectionRect): void {
-    const cardWidth = Math.min(360, Math.max(240, this.windowWidth - 24));
-    const cardHeight = Math.min(360, Math.max(200, this.windowHeight * 0.6));
-    this.assistantCardW = cardWidth;
-    this.assistantCardMaxH = this.windowHeight * 0.6;
+    const size = assistantCardSize(this.windowWidth, this.windowHeight);
+    this.assistantCardW = size.Width;
+    this.assistantCardMaxH = size.Height;
     const placement = placeCard(
-      viewRect,
-      { Width: cardWidth, Height: cardHeight },
+      viewRect, size,
       { Width: this.windowWidth, Height: this.windowHeight }
     );
     this.assistantCardX = placement.X;
@@ -7855,16 +9237,17 @@ struct Index {
       return;
     }
     const viewRect = this.worldRectToView(this.assistantAnchorWorld);
-    const cardHeight = Math.min(360, Math.max(200, this.windowHeight * 0.6));
+    const size = assistantCardSize(this.windowWidth, this.windowHeight);
+    this.assistantCardMaxH = size.Height;
+    this.assistantCardW = size.Width;
     const placement = placeCard(
-      viewRect,
-      { Width: this.assistantCardW, Height: cardHeight },
+      viewRect, size,
       { Width: this.windowWidth, Height: this.windowHeight }
     );
     const clamped = clampPlacement(
       placement.X + this.assistantCardDragX,
       placement.Y + this.assistantCardDragY,
-      { Width: this.assistantCardW, Height: cardHeight },
+      size,
       { Width: this.windowWidth, Height: this.windowHeight }
     );
     if (Math.abs(this.assistantCardX - clamped[0]) > 0.5) {
@@ -7876,7 +9259,7 @@ struct Index {
   }
 
   private pointInAssistantCard(x: number, y: number): boolean {
-    const height = Math.min(360, this.assistantCardMaxH);
+    const height = this.assistantCardMaxH;
     return x >= this.assistantCardX && x <= this.assistantCardX + this.assistantCardW &&
       y >= this.assistantCardY && y <= this.assistantCardY + height;
   }
@@ -7889,48 +9272,52 @@ struct Index {
 
   // ---- AI 魔法套索：贴回与复制 -------------------------------------------
 
-  private pasteAssistant(): void {
+  private async pasteAssistant(chosen: string = ''): Promise<void> {
     const anchor = this.assistantAnchorView;
-    const source = this.assistantSession.Text.trim().slice(0, 20000);
-    const latex = this.assistantFormula.trim().slice(0, 20000);
-    if (anchor === null || (!source && !latex)) return;
-    if (this.mode === 'courseware') this.exitCourseware(false);
-    if (!this.boardOpen) this.openBoard();
+    const answer = assistantAnswerText(this.assistantSession);
+    const source = formulaPreview(answer.trim(), 20000);
+    const latex = chosen || assistantFormulaSource(this.assistantFormula, answer, this.assistantMode === AssistantMode.Formula);
+    if (anchor === null || (!source && !latex) || this.boardFileBusy) return;
+    if (latex.length > FORMULA_MAX_EDITABLE) {
+      this.assistantNotice(t('modules.ai.archive.responseTooLong'));
+      return;
+    }
+    if (!await this.prepareBoardInsertion()) return;
     const location = transformPointByMatrix(invertMatrix(this.controller.ViewTransform), anchor.Left, anchor.Bottom + 12);
-    this.addNativeBoardObject(source, latex, location.X, location.Y);
+    if (!this.addNativeBoardObject(source, latex, location.X, location.Y)) return;
     this.assistantPasteFlash = true;
     setTimeout(() => { this.assistantPasteFlash = false; }, 900);
-    promptAction.showToast({ message: latex ? t('app.assistant.insertedFormula') : t('app.assistant.insertedText'), duration: 2000 });
+    this.assistantNotice(latex ? t('app.assistant.insertedFormula') : t('app.assistant.insertedText'));
   }
 
-  private addNativeBoardObject(source: string, latex: string, x: number, y: number): void {
+  private addNativeBoardObject(source: string, latex: string, x: number, y: number): boolean {
+    if (latex.length > 0) {
+      const point = transformPointByMatrix(this.controller.ViewTransform, x, y);
+      return this.placeBoardFormula(latex, 'ai', point.X, point.Y);
+    }
     const page = this.board.Current;
-    const formula = latex.length > 0;
-    const before = formula ? page.FormulaObjects : page.TextObjects;
+    const before = page.TextObjects;
     const native: AssistantBoardObject = {
       Id: util.generateRandomUUID(), FontSize: 22, Left: x, Top: y,
       Width: Math.min(440, Math.max(180, this.windowWidth * 0.65)) / this.viewScale(),
-      Height: formula ? 80 : Math.min(520, Math.max(90, source.split('\n').length * 27 + 55)),
+      Height: Math.min(520, Math.max(90, source.split('\n').length * 27 + 55)),
       Source: 'ai', CreatedAt: Date.now()
     };
-    if (formula) native.Latex = latex;
-    else {
-      native.Type = 'text';
-      native.Content = source;
-    }
+    native.Type = 'text';
+    native.Content = source;
     const after = [...(before ?? []), native];
     const update = (objects: Object[] | undefined): void => {
-      if (formula) page.FormulaObjects = objects;
-      else page.TextObjects = objects;
+      page.TextObjects = objects;
       if (this.board.Current === page) this.refreshNativeBoardObjects();
     };
     update(after);
     page.History.push({ name: t('app.assistant.undoInsert'), redo: () => update(after), undo: () => update(before) });
+    return true;
   }
 
   private async exportAssistantSlides(): Promise<void> {
     if (this.coursewareBusy) return;
-    const source = (this.assistantSession.Text.trim() || this.assistantFormula.trim()).slice(0, 24000);
+    const source = (assistantAnswerText(this.assistantSession).trim() || this.assistantFormula.trim()).slice(0, 24000);
     if (!source) return;
     this.coursewareBusy = true;
     const mounted = this.officeRendererMounted;
@@ -7939,7 +9326,7 @@ struct Index {
       const deck = await this.officeSource.createSlides(source);
       const paths = await new picker.DocumentViewPicker().save({ newFileNames: ['InkCanvas-课堂讲义.pptx'] });
       if (paths.length === 0) return;
-      await writeBoardArchive(paths[0], deck);
+      await writeDocumentBytes(paths[0], deck);
       promptAction.showToast({ message: t('dialogs.toast.slidesSaved') });
     } catch (error) {
       promptAction.showToast({ message: t('app.assistant.exportSlidesFailed', (error as Error).message) });
@@ -7950,7 +9337,7 @@ struct Index {
   }
 
   private copyAssistant(): void {
-    const text = this.assistantFormula.length > 0 ? this.assistantFormula : this.assistantText;
+    const text = this.assistantFormula.length > 0 ? this.assistantFormula : assistantAnswerText(this.assistantSession);
     if (text.length === 0) {
       return;
     }
@@ -7972,6 +9359,94 @@ struct Index {
     this.setBoardPaper(((this.boardBackground + 1) % 7) as BoardBackground);
   }
 
+  private async confirmPageRemoval(): Promise<void> {
+    if (!this.boardOpen || this.board.PageCount <= 1) return;
+    const target = this.board.Current;
+    try {
+      const answer = await this.getUIContext().getPromptAction().showDialog({
+        title: t('board.page.deleteTitle'), message: t('board.page.deleteMessage'),
+        buttons: [{ text: t('dialogs.common.cancel'), color: '#0067C0' }, { text: t('dialogs.common.delete'), color: '#B42318' }]
+      });
+      if (answer.index === 1 && this.boardOpen && this.board.Current === target &&
+        this.board.removePage(this.boardIndex)) this.syncBoard();
+    } catch {}
+  }
+
+  private handleMobileCommand(id: string): void {
+    const previous = this.mobileSheet;
+    this.mobileSheet = '';
+    this.toolsOpen = false;
+    if (id === 'dismiss') return;
+    const paletteWasOpen = this.paletteOpen;
+    this.paletteOpen = false;
+    if (id !== 'shapes') this.shapeOpen = false;
+    if (id === 'pen' || id === 'highlighter') {
+      const alreadySelected = this.selectedId === id;
+      this.handleAction(id);
+      this.paletteOpen = alreadySelected && !paletteWasOpen;
+    } else if (id === 'eraser' || id === 'eraserOptions') {
+      if (id === 'eraserOptions' || this.selectedId.startsWith('eraser')) this.mobileSheet = 'eraser';
+      else this.handleAction(this.settings.canvas.eraserType === 2 ? 'eraserStroke' : 'eraserCircle');
+    } else if (id === 'more') {
+      this.mobileSheet = 'more';
+    } else if (id === 'pages') {
+      if (this.boardOpen) this.mobileSheet = 'pages';
+      else if (this.coursewareKind === 'pdf') this.pdfOrganizerOpen = true;
+      else if (this.isPresentation() || this.isWord()) void this.openOfficeSlides();
+      else this.mobileSheet = 'documentPages';
+    } else if (id.startsWith('jump:')) {
+      const index = Number(id.slice(5));
+      if (this.boardOpen && index >= 0 && index < this.board.PageCount) this.boardNavigate(index - this.boardIndex);
+      else if (this.mode === 'courseware') void this.showCoursewarePage(index);
+    } else if (id === 'layerPrev' || id === 'layerNext' || id === 'layerAdd') {
+      if (id === 'layerAdd') this.addBoardLayer();
+      else this.switchBoardLayer(this.activeInkLayer + (id === 'layerNext' ? 1 : -1));
+      this.mobileSheet = previous;
+    } else if (id === 'clonePage') {
+      this.cloneSelectionToNewPage();
+    } else if (id === 'mouse') {
+      this.controller.Tool = InkTool.Pan;
+      this.selectedId = 'mouse';
+    } else if (id === 'pagePrev' && this.mode === 'courseware') {
+      void this.showCoursewarePage(this.coursewareIndex - 1);
+    } else if (id === 'pageNext' && this.mode === 'courseware') {
+      void this.advancePresentation();
+    } else if (id === 'text') {
+      void this.openOfficeText();
+    } else if (id === 'slides') {
+      void this.openOfficeSlides();
+    } else if (id === 'fullscreen') {
+      void this.togglePresentationFullscreen();
+    } else if (id === 'notes') {
+      this.officeNotesOpen = true;
+    } else if (id === 'media') {
+      this.pptMediaListOpen = true;
+    } else if (id === 'wordOriginal') {
+      void this.openWordOriginal();
+    } else if (id === 'editWord') {
+      void this.loadWordRows(0);
+    } else if (id === 'saveWord') {
+      void this.saveWordCopy();
+    } else if (id === 'fitPage') {
+      this.fitCourseware();
+    } else if (id === 'search') {
+      if (this.pdfSearchOpen) this.closePdfSearch();
+      else this.openPdfSearch();
+    } else if (id === 'reading') {
+      this.setPdfReadingMode((this.pdfReadingMode + 1) % 3);
+    } else if (id === 'cover' || id === 'gutter') {
+      if (id === 'cover') this.pdfSingleCover = !this.pdfSingleCover;
+      else this.pdfWideGutter = !this.pdfWideGutter;
+      this.setPdfReadingMode(2);
+    } else if (id === 'explain') {
+      this.explainCoursewarePage();
+    } else if (this.boardOpen) {
+      this.handleBoardCommand(id);
+    } else {
+      this.handleAction(id);
+    }
+  }
+
   private handleBoardCommand(id: string): void {
     if (id === 'boardTools') {
       this.toolsOpen = !this.toolsOpen;
@@ -7983,6 +9458,17 @@ struct Index {
     }
     if (id === 'pagePrev') {
       this.boardNavigate(-1);
+    } else if (id === 'mouse') {
+      this.controller.Tool = InkTool.Pan;
+      this.selectedId = 'mouse';
+      this.paletteOpen = false;
+      this.shapeOpen = false;
+    } else if (id === 'boardZoomOut') {
+      this.zoomBoard(0.8);
+    } else if (id === 'boardZoomIn') {
+      this.zoomBoard(1.25);
+    } else if (id === 'fitContent') {
+      this.fitBoardContent();
     } else if (id === 'pageNext') {
       this.boardNavigate(1);
     } else if (id === 'pageAdd') {
@@ -7990,8 +9476,7 @@ struct Index {
       this.board.addPage();
       this.syncBoard();
     } else if (id === 'pageRemove') {
-      this.board.removePage(this.boardIndex);
-      this.syncBoard();
+      void this.confirmPageRemoval();
     } else if (id === 'clearPage') {
       this.clearBoardPage();
     } else if (id === 'bgCycle') {
@@ -8085,7 +9570,6 @@ struct Index {
       this.aiScanning = false;
       this.aiResult = result;
       this.aiResultOpen = true;
-      this.castAi(result);
     }, remaining);
   }
 
@@ -8173,6 +9657,17 @@ struct Index {
   }
 
   private handleAction(id: string): void {
+    if (this.mode === 'courseware' && (this.coursewareBusy || this.coursewarePasswordOpen || this.pdfExportBusy)) return;
+    if (id === 'inkCast') {
+      this.toolsOpen = false;
+      this.inkCastPanelOpen = this.boardOpen;
+      return;
+    }
+    if (id === 'shareCanvas') {
+      this.toolsOpen = false;
+      void this.shareCanvas();
+      return;
+    }
     if (id === 'geometryConstruction') {
       this.toolsOpen = false;
       this.openConstruction();
@@ -8180,6 +9675,7 @@ struct Index {
     }
     if (id === 'paperScan') {
       this.toolsOpen = false;
+      this.officeRendererMounted = true;
       this.scanOpen = true;
       return;
     }
@@ -8212,6 +9708,11 @@ struct Index {
     if (id === 'boardSide') {
       this.toolsOpen = false;
       this.toggleSideBoard();
+      return;
+    }
+    if (id === 'assistantSelection') {
+      this.toolsOpen = false;
+      this.captureSelectedObjects(false);
       return;
     }
     if (id === 'aiLibrary') {
@@ -8266,6 +9767,11 @@ struct Index {
       this.toolsOpen = false;
       if (id === 'desktopMcp') this.mcpOpen = true;
       else this.captureDesktopRegion();
+      return;
+    }
+    if (id === 'boardFormula') {
+      this.toolsOpen = false;
+      this.openFormulaEditor(null);
       return;
     }
     if (id === 'formulaPlot') {
@@ -8336,7 +9842,7 @@ struct Index {
         return;
       }
       this.pendingYesNo = '';
-      if (this.autoSave !== null &&
+      if (this.canSnapshotInk() && this.autoSave !== null &&
         this.controller.Document.Strokes.length >= this.settings.automation.minimumAutomationStrokeNumber) {
         this.autoSave.saveSnapshot(this.controller.Document.Strokes, 'clear');
       }
@@ -8356,6 +9862,8 @@ struct Index {
     } else if (id === 'toggleCollapse') {
       animateMotion(this.getUIContext(), this.isMotionReduced(), MOTION_STANDARD, () => {
         this.collapsed = !this.collapsed;
+        if (this.mobileWorkspace()) this.updateCoursewareTransform();
+        if (this.selectionToolbarOpen) this.updateSelectionToolbarPosition();
       });
     } else if (id === 'fold') {
       animateMotion(this.getUIContext(), this.isMotionReduced(), MOTION_STANDARD, () => {
@@ -8390,6 +9898,9 @@ struct Index {
     } else if (id === 'countdown') {
       this.toolsOpen = false;
       this.countdownOpen = true;
+    } else if (id === 'calculator' || id === 'scoreboard') {
+      this.toolsOpen = false;
+      this.classroomPanel = id;
     } else if (id === 'lottery') {
       this.toolsOpen = false;
       this.lotteryOpen = true;
@@ -8422,7 +9933,7 @@ struct Index {
       this.selectedId = id;
       this.paletteOpen = false;
       this.shapeOpen = false;
-      if (this.boardOpen) { this.exitBoard(); } else { this.openBoard(); }
+      if (this.boardOpen) { this.exitBoard(); } else { void this.prepareBoardInsertion(); }
     }
   }
 

@@ -534,7 +534,7 @@ public sealed class OverlayInkPresenter : IDisposable
         float viewScale = MathF.Sqrt(MathF.Abs(_controller.ViewTransform.GetDeterminant()));
         if (viewScale > 0)
         {
-            float padding = 6 / viewScale;
+            float padding = InkSceneRenderer.LaserDamagePadding / viewScale;
             if (_controller.GeometrySnap is { } snap)
             {
                 var other = snap.Guide ?? snap.Position;

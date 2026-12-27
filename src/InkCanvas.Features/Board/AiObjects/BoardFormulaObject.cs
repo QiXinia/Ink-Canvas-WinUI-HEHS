@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Text.Json;
 using InkCanvas.Core.Ink;
 using InkCanvas.Core.Selection;
 using InkCanvas.Ink;
@@ -19,7 +20,13 @@ public sealed class BoardFormulaObject : ISelectionElement, IGroupedSelectionEle
 
     public string Type { get; } = "formula";
 
+    /// <summary>Editable UTF-16 input. Independent of the parser budget and an imported archive's original text.</summary>
+    public const int MaxEditableLength = 20_000;
+
     public string Latex { get; set; } = "";
+
+    // Opaque extensions from other clients. Never interpreted or sent to the assistant.
+    internal Dictionary<string, JsonElement> Extra { get; set; }
 
     public string FontFamily { get; set; } = "Cambria Math";
 
@@ -68,6 +75,7 @@ public sealed class BoardFormulaObject : ISelectionElement, IGroupedSelectionEle
     {
         Id = preserveId ? Id : Guid.NewGuid(),
         Latex = Latex,
+        Extra = Extra,
         FontFamily = FontFamily,
         FontSize = FontSize,
         Color = Color,
@@ -130,6 +138,7 @@ public sealed class BoardFormulaObject : ISelectionElement, IGroupedSelectionEle
     internal void CopyStateFrom(BoardFormulaObject snapshot)
     {
         Latex = snapshot.Latex;
+        Extra = snapshot.Extra;
         FontFamily = snapshot.FontFamily;
         FontSize = snapshot.FontSize;
         Color = snapshot.Color;

@@ -1,9 +1,12 @@
 export const MODULE: string = 'features';
+export { planBoardCapture } from './src/main/ets/board/BoardCapture';
+export type { BoardCapturePlan } from './src/main/ets/board/BoardCapture';
 export {
   readTransform,
   readTransformArray,
   writeTransform,
   appendTransform,
+  hitBoardFrame,
   sameTransform,
   transformedBounds,
   renderMatrix,
@@ -20,7 +23,7 @@ export {
   boardSavePageProbe,
   boardPageOpsProbe
 } from './src/main/ets/board/BoardDocument';
-export type { BoardAsset, BoardDocumentSummary, BoardSavePageProbe, BoardPageCounts } from './src/main/ets/board/BoardDocument';
+export type { BoardAsset, BoardPageInput, BoardDocumentSummary, BoardSavePageProbe, BoardPageCounts } from './src/main/ets/board/BoardDocument';
 export {
   BoardElementHistory,
   snapshotGeometry,
@@ -33,6 +36,7 @@ export type { ElementGeometry, ElementAssetLike, ElementUndoEntry } from './src/
 export { BoardSelectionElement, boardElementSelectionProbe } from './src/main/ets/board/BoardSelectionElement';
 export { CoursewareSession, coursewareNavigate, coursewareManifestSummary, recommendedPollIntervalMs } from './src/main/ets/courseware/CoursewareSession';
 export type { CoursewareBundle, CoursewarePageFile, CoursewareSummary } from './src/main/ets/courseware/CoursewareSession';
+export { CoursewareRecovery } from './src/main/ets/courseware/CoursewareRecovery';
 export { CountdownEngine, countdownInterval, countdownDisplay, countdownTick } from './src/main/ets/tools/CountdownEngine';
 export type { CountdownTickResult } from './src/main/ets/tools/CountdownEngine';
 export { LotteryEngine, lotterySequence } from './src/main/ets/tools/LotteryEngine';
@@ -54,5 +58,7 @@ export {
   lotterySplitGroups
 } from './src/main/ets/tools/LotteryRoll';
 export { plotInk } from './src/main/ets/analytic/PlotInk';
-export { boardNativeText } from './src/main/ets/board/BoardNativeText';
-export type { BoardNativeText } from './src/main/ets/board/BoardNativeText';
+export {
+  boardNativeText, insertBoardFormula, editBoardFormula, moveBoardFormula, deleteBoardFormula, hitBoardFormula
+} from './src/main/ets/board/BoardNativeText';
+export type { BoardNativeText, BoardFormula } from './src/main/ets/board/BoardNativeText';

@@ -6,6 +6,10 @@ export type { FloatingBarButton, FloatingBarCatalogSummary } from './src/main/et
 export { WindowsGlyph } from './src/main/ets/WindowsGlyphs';
 export { FloatingBar } from './src/main/ets/FloatingBar';
 export { BoardDock } from './src/main/ets/BoardDock';
+export { PhoneWorkspace } from './src/main/ets/PhoneWorkspace';
+export { SelectionBar } from './src/main/ets/SelectionBar';
+export { mobileLayout, documentViewport, selectionSpace } from './src/main/ets/MobileLayout';
+export type { DocumentViewport } from './src/main/ets/MobileLayout';
 export {
   PEN_COLORS_DARK,
   PEN_COLORS_LIGHT,
@@ -71,9 +75,13 @@ export { MagicLassoEntry, LASSO_ENTRY_WIDTH, LASSO_ENTRY_HEIGHT } from './src/ma
 export { AssistantCard, AI_CARD_WIDTH, AI_CARD_CORNER } from './src/main/ets/AssistantCard';
 export { StreamMessage } from './src/main/ets/StreamMessage';
 export { FormulaPlotPanel } from './src/main/ets/FormulaPlotPanel';
+export { FormulaView } from './src/main/ets/FormulaView';
+export { paintFormulaBox } from './src/main/ets/FormulaPainter';
+export { FormulaEditorPanel } from './src/main/ets/FormulaEditorPanel';
 export { DesktopMcpPanel } from './src/main/ets/DesktopMcpPanel';
 export { BoardLibraryPanel } from './src/main/ets/BoardLibraryPanel';
 export { BoardCloudPanel } from './src/main/ets/BoardCloudPanel';
+export { PdfSearchBar } from './src/main/ets/PdfSearchBar';
 export { PdfOrganizerPanel } from './src/main/ets/PdfOrganizerPanel';
 export { SettingsNavigation, SettingsPage, settingsPageTitle } from './src/main/ets/SettingsNavigation';
 export { AssistantLibraryPanel } from './src/main/ets/AssistantLibraryPanel';

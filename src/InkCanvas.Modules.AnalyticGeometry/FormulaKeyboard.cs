@@ -164,7 +164,7 @@ public sealed class FormulaKeyboard : UserControl
         var grid = KeyGrid(columns, symbols == 0 ? 5 : 4);
         int numberStart = symbols == 0 ? 1 : 0;
         if (symbols == 0)
-            AddRow(grid, ["x", "分数", "平方根", "x²"], 0);
+            AddRow(grid, new[] { "x", "分数", "平方根", "x²" }, 0);
         for (int row = 0; row < NumberPad.Length; row++)
         {
             if (symbols > 0)
@@ -267,8 +267,11 @@ public sealed class FormulaKeyboard : UserControl
     private static Style ResourceStyle(string key) =>
         Application.Current?.Resources.TryGetValue(key, out var value) == true ? value as Style : null;
 
-    private static void NameKey(ButtonBase button, string key) =>
+    private static void NameKey(ButtonBase button, string key)
+    {
+        AutomationProperties.SetAutomationId(button, "FormulaKey:" + key);
         AutomationProperties.SetName(button, Loc.T("modules.geometry.formulaKeyboard.keyName", KeyLabel(key)));
+    }
 
     private static string KeyLabel(string key) => key switch
     {

@@ -47,6 +47,13 @@ export interface BoardAsset {
   Transform: number[] | null;
 }
 
+export interface BoardPageInput {
+  Strokes: InkStroke[];
+  Images: BoardAsset[];
+  Name?: string;
+  InkLayers?: number;
+}
+
 export class BoardPage {
   Paper: string | undefined = undefined;
   GridSpacing: number | undefined = undefined;
@@ -61,6 +68,11 @@ export class BoardPage {
   Media: BoardAsset[] = [];
   // 页内元素变换撤销历史（镜像 C# Current.History）；与墨迹撤销协调见 entry 撤销接线。
   History: BoardElementHistory = new BoardElementHistory();
+
+  get HasContent(): boolean {
+    return this.Document.Count > 0 || this.Images.length > 0 || this.Media.length > 0 ||
+      (this.TextObjects?.length ?? 0) > 0 || (this.FormulaObjects?.length ?? 0) > 0;
+  }
 }
 
 function assetSummary(asset: BoardAsset): BoardAssetSummary {
@@ -208,39 +220,54 @@ export class BoardDocument {
 
   // D6（C# InsertPagesAfterCurrent）：当前页后批量插入独立页（各自墨迹+图片，无媒体），
   // 导航到第一插入页；不记撤销（导入语义）。页数超上限/重复引用拒绝。
-  insertPagesAfterCurrent(pages: { Strokes: InkStroke[]; Images: BoardAsset[] }[]): boolean {
+  insertPagesAfterCurrent(pages: BoardPageInput[]): boolean {
     if (pages.length === 0 || this.Pages.length + pages.length > BoardDocument.MAX_PAGES) {
       return false;
     }
     const insertion = this.CurrentIndex + 1;
-    for (let i = 0; i < pages.length; i++) {
+    const prepared: BoardPage[] = [];
+    const seen = new Set<Object>();
+    for (const input of pages) {
       const page = new BoardPage();
-      page.Document.addRange(pages[i].Strokes);
-      for (let j = 0; j < pages[i].Images.length; j++) {
-        page.Images.push(pages[i].Images[j]);
+      for (const stroke of input.Strokes) {
+        if (seen.has(stroke)) return false;
+        seen.add(stroke);
       }
-      this.Pages.splice(insertion + i, 0, page);
+      for (const asset of input.Images) {
+        if (seen.has(asset)) return false;
+        seen.add(asset);
+        page.Images.push(asset);
+      }
+      page.Name = input.Name;
+      page.Document.addRange(input.Strokes);
+      page.Document.restoreInkLayers(input.InkLayers ?? 1);
+      prepared.push(page);
     }
+    this.Pages.splice(insertion, 0, ...prepared);
     this.CurrentIndex = insertion;
     return true;
   }
 
-  // 原子清空当前页（C# ClearCurrentPage）：墨迹+图片+视频一并清空，一个页内撤销单元整体恢复。
+  // 原子清空当前页（C# ClearCurrentPage），单次撤销恢复墨迹、媒体、文本和公式。
   // 注：单控制器架构下墨迹撤销栈在翻页时清空（BindDocument），此页内单元走 BoardPage.History。
   clearCurrentPage(): boolean {
     const page = this.Current;
+    if (!page.HasContent) return false;
     const strokes = page.Document.Strokes.slice();
     const images = page.Images.slice();
     const media = page.Media.slice();
-    if (strokes.length + images.length + media.length === 0) {
-      return false;
-    }
+    const text = page.TextObjects;
+    const formulas = page.FormulaObjects;
     const apply = (): void => {
       page.Document.clear();
+      page.TextObjects = undefined;
+      page.FormulaObjects = undefined;
       page.Images.length = 0;
       page.Media.length = 0;
     };
     const revert = (): void => {
+      page.TextObjects = text;
+      page.FormulaObjects = formulas;
       page.Document.addRange(strokes);
       page.Images.length = 0;
       for (let i = 0; i < images.length; i++) {
@@ -346,7 +373,8 @@ export class BoardDocument {
     }
     return {
       Format: 'inkcanvas-board',
-      Version: 1,
+      Version: pages.some((page: BoardPageSummary): boolean =>
+        (page.FormulaObjects?.length ?? 0) + (page.TextObjects?.length ?? 0) > 0) ? 4 : 1,
       Background: backgroundName(this.Background),
       GridSpacing: this.GridSpacing,
       Pages: pages

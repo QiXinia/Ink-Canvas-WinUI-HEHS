@@ -1,0 +1,5 @@
+{
+  "settings.extensions.developer.title": "Tùy chọn nhà phát triển",
+  "settings.extensions.developer.enabled": "Bật tùy chọn nhà phát triển",
+  "settings.extensions.developer.note": "Các mô-đun dành riêng cho nhà phát triển chỉ được tải và hiển thị khi bật tùy chọn này. Hãy khởi động lại Ink Canvas sau khi thay đổi."
+}

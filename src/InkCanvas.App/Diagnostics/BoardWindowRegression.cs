@@ -3,6 +3,7 @@ using InkCanvas.App.Services;
 using InkCanvas.App.Views;
 using InkCanvas.Controls.Controls;
 using InkCanvas.Core.Ink;
+using InkCanvas.Core.Settings;
 using InkCanvas.Features.Board;
 using InkCanvas.Ink;
 using InkCanvas.Platform.Windows;
@@ -61,10 +62,14 @@ internal static class BoardWindowRegression
             WindowChrome.MakeBorderless(settingsWindow); WindowChrome.CenterOnPrimary(settingsWindow, 314, 400);
             WindowChrome.ApplyTheme(settingsWindow, theme); settingsWindow.Activate(); await Task.Delay(100);
             var toggles = Descendants(panel).OfType<ToggleSwitch>().ToArray();
-            bool disabledDuringWriting = toggles.Skip(1).All(t => !t.IsEnabled);
-            toggles[0].IsOn = false;
-            bool enableGestures = !settings.IsEnableMultiTouchMode && toggles.Skip(1).All(t => t.IsEnabled);
-            toggles[3].IsOn = true;
+            var canvasGestures = toggles.Where(t => t.Tag is "translate" or "zoom" or "rotate").ToArray();
+            var selectionRotation = toggles.Single(t => t.Tag is "rotateSelection");
+            selectionRotation.IsOn = !selectionRotation.IsOn;
+            bool disabledDuringWriting = canvasGestures.Length == 3 && canvasGestures.All(t => !t.IsEnabled)
+                && selectionRotation.IsEnabled && selectionRotation.IsOn == settings.IsEnableTwoFingerRotationOnSelection;
+            toggles.Single(t => t.Tag is "multiTouch").IsOn = false;
+            bool enableGestures = !settings.IsEnableMultiTouchMode && toggles.All(t => t.IsEnabled);
+            canvasGestures.Single(t => t.Tag is "rotate").IsOn = true;
             var center = Descendants(panel).OfType<ComboBox>().Single(); center.SelectedIndex = 2;
             bool optionsWork = settings.IsEnableTwoFingerRotation && (int)settings.MatrixTransformCenterPoint == 2;
             bool fits = toggles.All(t =>
@@ -79,12 +84,12 @@ internal static class BoardWindowRegression
         foreach (var (mode, label) in new[] { (InkEraserMode.Area, "面积擦"), (InkEraserMode.WholeStroke, "墨迹擦"), (InkEraserMode.Lasso, "套索擦") })
         {
             window.ShowEraserPalette(); await Task.Delay(80);
-            var erasers = VisualTreeHelper.GetOpenPopupsForXamlRoot(root.XamlRoot).SelectMany(p => Descendants(p.Child)).OfType<EraserPalette>().Single();
+            var erasers = window.ToolPanels.SelectMany(panel => Descendants(panel.Content)).OfType<EraserPalette>().Single();
             var option = Descendants(erasers).OfType<TouchIconButton>().Single(button => button.Label == label);
             if (mode == InkEraserMode.Lasso) await SaveVisual((FrameworkElement)erasers.Parent, Path.Combine(directory, "board-eraser-menu.png"));
             Invoke(option); await Task.Delay(30);
             bool activated = controller.Tool == InkTool.Eraser && controller.EraserMode == mode;
-            bool menuClosed = !VisualTreeHelper.GetOpenPopupsForXamlRoot(root.XamlRoot).SelectMany(p => Descendants(p.Child)).OfType<EraserPalette>().Any();
+            bool menuClosed = !window.ToolPanels.SelectMany(panel => Descendants(panel.Content)).OfType<EraserPalette>().Any();
             passed &= activated && menuClosed;
             checks.Add(new { check = "board eraser submenu chooses mode", mode = mode.ToString(), activated, menuClosed });
         }
@@ -92,9 +97,11 @@ internal static class BoardWindowRegression
         {
             services.Board.SetBackground(background);
             window.ShowPenPalette(); await Task.Delay(100);
-            var palette = VisualTreeHelper.GetOpenPopupsForXamlRoot(root.XamlRoot).SelectMany(p => Descendants(p.Child)).OfType<BoardPenPalette>().Single();
-            var swatches = Descendants(palette).OfType<Button>().Where(b => !string.IsNullOrEmpty(AutomationProperties.GetName(b))).ToArray();
-            bool structure = swatches.Length == 16 && Descendants(palette).OfType<ToggleSwitch>().Count() == 2
+            var palette = window.ToolPanels.SelectMany(panel => Descendants(panel.Content)).OfType<BoardPenPalette>().Single();
+            var expected = OriginalMenuCatalog.PenColors.Concat(OriginalMenuCatalog.HighlighterColors).Select(s => s.Name).ToArray();
+            var swatches = Descendants(palette).OfType<InkColorPalette>().SelectMany(Descendants).OfType<Button>()
+                .Where(b => expected.Contains(AutomationProperties.GetName(b))).ToArray();
+            bool structure = swatches.Select(b => AutomationProperties.GetName(b)).Order().SequenceEqual(expected.Order()) && Descendants(palette).OfType<ToggleSwitch>().Count() == 2
                 && Descendants(palette).OfType<Slider>().Count() == 3;
             bool fit = Descendants(palette).OfType<Button>().All(b =>
             {
@@ -119,7 +126,7 @@ internal static class BoardWindowRegression
             passed &= previewUpdates && previewFits;
             checks.Add(new { check = "board pen and highlighter previews follow independent widths", background = background.ToString(), previewUpdates, previewFits });
             await SaveVisual(palette, Path.Combine(directory, $"board-ink-options-{background}.png"));
-            var highlighter = swatches.Single(b => AutomationProperties.GetName(b) == "荧光笔红色");
+            var highlighter = swatches.Single(b => AutomationProperties.GetName(b) == OriginalMenuCatalog.HighlighterColors[0].Name);
             Invoke(highlighter); await Task.Delay(40);
             bool colorPick = controller.Tool == InkTool.Highlighter;
             passed &= structure && fit && colorPick;
@@ -187,7 +194,7 @@ internal static class BoardWindowRegression
     }
 
     private static void Invoke(Button button) => ((IInvokeProvider)new ButtonAutomationPeer(button).GetPattern(PatternInterface.Invoke)).Invoke();
-    private static IEnumerable<DependencyObject> Descendants(DependencyObject parent)
+    internal static IEnumerable<DependencyObject> Descendants(DependencyObject parent)
     {
         yield return parent;
         for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)

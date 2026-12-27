@@ -325,7 +325,7 @@ internal sealed class AiConnectionSettingsView : Grid
         bool available = AiProviderCatalog.SupportsSearch(Read());
         _search.IsEnabled = available;
         if (!available) _search.IsOn = false;
-        ToolTipService.SetToolTip(_search, available ? Loc.T("modules.ai.connectionSettings.webSearchProviderInfo") : Loc.T("modules.ai.connectionSettings.webSearchUnsupported"));
+        AssistantWindow.SetToolTip(_search, available ? Loc.T("modules.ai.connectionSettings.webSearchProviderInfo") : Loc.T("modules.ai.connectionSettings.webSearchUnsupported"));
     }
 
     private void RefreshConnections()

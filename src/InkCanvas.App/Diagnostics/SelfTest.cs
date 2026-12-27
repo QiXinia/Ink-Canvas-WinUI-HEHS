@@ -26,7 +26,34 @@ namespace InkCanvas.App.Diagnostics;
 /// </summary>
 public static class SelfTest
 {
-    public static async Task Run(ShellController shell, string outputDirectory)
+    // The interactive --selftest mode leaves a selection on screen for inspection. This entry
+    // point runs the same cases without loading the user's last board, preferences or Office session.
+    internal static async Task RunIsolatedAsync(string outputDirectory)
+    {
+        try
+        {
+            Directory.CreateDirectory(outputDirectory);
+            using var services = new AppServices(Path.Combine(outputDirectory, "settings"));
+            services.Settings.Startup.IsAutoUpdate = false;
+            services.Settings.PowerPoint.PowerPointSupport = false;
+            services.Settings.Automation.MinimumAutomationStrokeNumber = int.MaxValue;
+            using var shell = new ShellController(services);
+            shell.Start();
+            await Task.Delay(1200);
+            if (!await Run(shell, outputDirectory)) Environment.ExitCode = 1;
+        }
+        catch (Exception error)
+        {
+            Environment.ExitCode = 1;
+            if (Directory.Exists(outputDirectory))
+                await File.WriteAllTextAsync(Path.Combine(outputDirectory, "selftest.json"),
+                    JsonSerializer.Serialize(new { allCriticalChecksPassed = false, error = error.ToString() },
+                        new JsonSerializerOptions { WriteIndented = true }));
+        }
+        finally { Application.Current.Exit(); }
+    }
+
+    public static async Task<bool> Run(ShellController shell, string outputDirectory)
     {
         Directory.CreateDirectory(outputDirectory);
         var controller = shell.Services.OverlayInk;
@@ -258,6 +285,7 @@ public static class SelfTest
         };
         File.WriteAllText(Path.Combine(outputDirectory, "selftest.json"),
             JsonSerializer.Serialize(report, new JsonSerializerOptions { WriteIndented = true }));
+        return allPassed;
     }
 
     private static bool CheckTapInk(List<object> checks)
@@ -634,14 +662,20 @@ public static class SelfTest
         {
             if (originalMouseMode) shell.ToggleClickThrough();
             await Task.Delay(50);
-            var button = Descendants(window.Bar).OfType<TouchIconButton>().Single(b => b.Label == "橡皮");
+            var button = (TouchIconButton)window.Bar.GetToolButton(InkTool.Eraser);
+            var invoke = (IInvokeProvider)new ButtonAutomationPeer(button).GetPattern(PatternInterface.Invoke);
+            controller.Tool = InkTool.Pen;
+            invoke.Invoke();
             var origin = WindowChrome.GetClientPosition(window);
-            bool passed = true;
-            foreach (var (mode, label) in new[] { (InkEraserMode.Area, "面积擦"), (InkEraserMode.WholeStroke, "墨迹擦"), (InkEraserMode.Lasso, "套索擦") })
+            bool passed = controller.Tool == InkTool.Eraser && window.GetOpenPanel(BarPanelKind.Eraser) is null;
+            checks.Add(new { check = "first eraser tap selects without opening its menu", passed });
+            foreach (var (mode, label) in new[] { (InkEraserMode.Area, "面积擦"), (InkEraserMode.WholeStroke, "墨迹擦"),
+                (InkEraserMode.Lasso, "套索擦"), (InkEraserMode.Smart, "智能橡皮") })
             {
-                ((IInvokeProvider)new ButtonAutomationPeer(button).GetPattern(PatternInterface.Invoke)).Invoke();
+                invoke.Invoke();
                 await Task.Delay(80);
-                var menu = window.GetOpenPanel(BarPanelKind.Eraser);
+                var menu = window.GetOpenPanel(BarPanelKind.Eraser)
+                    ?? throw new InvalidOperationException($"Eraser options did not open for {mode}");
                 var option = Descendants(menu.Content).OfType<TouchIconButton>().Single(b => b.Label == label);
                 if (mode == InkEraserMode.Lasso)
                     await BoardWindowRegression.SaveVisual((FrameworkElement)menu.Content, Path.Combine(directory, "desktop-eraser-menu.png"));
@@ -652,8 +686,11 @@ public static class SelfTest
                     && button.IsSelected && !shell.Overlay.ClickThrough;
                 bool menuClosed = window.GetOpenPanel(BarPanelKind.Eraser) is null;
                 bool stable = position.X == origin.X && position.Y == origin.Y;
-                passed &= activated && menuClosed && stable;
-                checks.Add(new { check = "floating bar eraser menu chooses mode without shifting toolbar", mode = mode.ToString(), activated, menuClosed, stable });
+                bool dismissMatches = menuClosed == shell.Services.Settings.Appearance.AutoDismissAnnotationToolPanels;
+                passed &= activated && dismissMatches && stable;
+                checks.Add(new { check = "floating bar eraser menu chooses mode without shifting toolbar", mode = mode.ToString(),
+                    activated, menuClosed, dismissMatches, stable });
+                window.ClosePanels();
             }
             return passed;
         }

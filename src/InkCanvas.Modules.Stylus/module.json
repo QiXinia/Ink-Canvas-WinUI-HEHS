@@ -1,7 +1,8 @@
 {
   "Id": "inkcanvas.stylus",
   "Name": "手写笔与数位板",
-  "Version": "1.1.1",
+  "NameKey": "app.module.stylus",
+  "Version": "1.1.2",
   "ApiVersion": 1,
   "EntryAssembly": "InkCanvas.Modules.Stylus.dll",
   "EntryType": "InkCanvas.Modules.Stylus.StylusModule",

@@ -1,0 +1,320 @@
+{
+  "renderer": "fe6f46fea59eea28639b0ee1131d686f949ad4b467a6f1005063f17dbc0c1b2d",
+  "references": "581ab1f1a838dec8b152ce20a21b5ced68f7becea6558cad5793b536a8ed5fbf",
+  "browser": "Edg/159.0.0.0",
+  "report": "b0ec6e2419f7efb740a3baa06942500f654414523d2136e6993715f6a80ff17c",
+  "documents": [
+    {
+      "name": "jisedai-36.doc",
+      "expected": 4,
+      "actual": 6,
+      "compared": 4,
+      "recall": 1,
+      "precision": 1,
+      "text": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "layout": [
+        1,
+        3,
+        4
+      ],
+      "passed": false,
+      "ink": true
+    },
+    {
+      "name": "jisedai-45.doc",
+      "expected": 10,
+      "actual": 9,
+      "compared": 9,
+      "recall": 0.99476,
+      "precision": 0.9988,
+      "text": [
+        1,
+        3,
+        6,
+        7,
+        8,
+        9
+      ],
+      "layout": [
+        1,
+        2,
+        3,
+        5,
+        6,
+        7,
+        8,
+        9
+      ],
+      "passed": false,
+      "ink": true
+    },
+    {
+      "name": "jisedai-49.doc",
+      "expected": 11,
+      "actual": 9,
+      "compared": 9,
+      "recall": 0.98885,
+      "precision": 0.9988,
+      "text": [
+        1,
+        3,
+        6,
+        7,
+        8,
+        9
+      ],
+      "layout": [
+        1,
+        2,
+        3,
+        5,
+        6,
+        7,
+        9
+      ],
+      "passed": false,
+      "ink": true
+    },
+    {
+      "name": "jisedai-53.doc",
+      "expected": 10,
+      "actual": 8,
+      "compared": 8,
+      "recall": 0.99423,
+      "precision": 0.99862,
+      "text": [
+        1,
+        3,
+        4,
+        6,
+        7,
+        8
+      ],
+      "layout": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        8
+      ],
+      "passed": false,
+      "ink": true
+    },
+    {
+      "name": "form-en.docx",
+      "expected": 4,
+      "actual": 5,
+      "compared": 4,
+      "recall": 0.99846,
+      "precision": 0.99385,
+      "text": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "layout": [],
+      "passed": false,
+      "ink": true
+    },
+    {
+      "name": "form-zh.docx",
+      "expected": 4,
+      "actual": 5,
+      "compared": 4,
+      "recall": 0.99678,
+      "precision": 0.97811,
+      "text": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "layout": [
+        1,
+        4
+      ],
+      "passed": false,
+      "ink": true
+    },
+    {
+      "name": "form-ko.docx",
+      "expected": 4,
+      "actual": 4,
+      "compared": 4,
+      "recall": 0.99732,
+      "precision": 0.98452,
+      "text": [
+        1,
+        2,
+        3
+      ],
+      "layout": [
+        4
+      ],
+      "passed": false,
+      "ink": true
+    },
+    {
+      "name": "form-vi.docx",
+      "expected": 4,
+      "actual": 6,
+      "compared": 4,
+      "recall": 0.99872,
+      "precision": 0.98613,
+      "text": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "layout": [],
+      "passed": false,
+      "ink": true
+    },
+    {
+      "name": "form-th.docx",
+      "expected": 4,
+      "actual": 5,
+      "compared": 4,
+      "recall": 0.99849,
+      "precision": 0.98606,
+      "text": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "layout": [
+        4
+      ],
+      "passed": false,
+      "ink": true
+    },
+    {
+      "name": "mext-1.docx",
+      "expected": 1,
+      "actual": 1,
+      "compared": 1,
+      "recall": 0.68136,
+      "precision": 0.69072,
+      "text": [
+        1
+      ],
+      "layout": [],
+      "passed": false,
+      "ink": true
+    },
+    {
+      "name": "mext-23.docx",
+      "expected": 2,
+      "actual": 2,
+      "compared": 2,
+      "recall": 0.79835,
+      "precision": 0.80075,
+      "text": [
+        1,
+        2
+      ],
+      "layout": [
+        1
+      ],
+      "passed": false,
+      "ink": true
+    },
+    {
+      "name": "planning-04.ppt",
+      "expected": 22,
+      "actual": 22,
+      "compared": 22,
+      "recall": 0.98846,
+      "precision": 0.99522,
+      "text": [],
+      "layout": [],
+      "passed": true,
+      "ink": true
+    },
+    {
+      "name": "planning-05.ppt",
+      "expected": 21,
+      "actual": 21,
+      "compared": 21,
+      "recall": 0.9885,
+      "precision": 0.99494,
+      "text": [],
+      "layout": [],
+      "passed": true,
+      "ink": true
+    },
+    {
+      "name": "planning-06.ppt",
+      "expected": 19,
+      "actual": 19,
+      "compared": 19,
+      "recall": 0.99059,
+      "precision": 0.99596,
+      "text": [],
+      "layout": [],
+      "passed": true,
+      "ink": true
+    },
+    {
+      "name": "planning-07.ppt",
+      "expected": 21,
+      "actual": 21,
+      "compared": 21,
+      "recall": 0.98285,
+      "precision": 0.99315,
+      "text": [],
+      "layout": [],
+      "passed": true,
+      "ink": true
+    },
+    {
+      "name": "planning-09.ppt",
+      "expected": 23,
+      "actual": 23,
+      "compared": 23,
+      "recall": 0.99019,
+      "precision": 0.99667,
+      "text": [],
+      "layout": [],
+      "passed": true,
+      "ink": true
+    },
+    {
+      "name": "spring518-5.pptx",
+      "expected": 35,
+      "actual": 35,
+      "compared": 35,
+      "recall": 0.99676,
+      "precision": 0.99838,
+      "text": [],
+      "layout": [],
+      "passed": true,
+      "ink": true
+    },
+    {
+      "name": "spring518-7.pptx",
+      "expected": 13,
+      "actual": 13,
+      "compared": 13,
+      "recall": 0.99752,
+      "precision": 0.95372,
+      "text": [],
+      "layout": [
+        1,
+        12
+      ],
+      "passed": false,
+      "ink": true
+    }
+  ]
+}

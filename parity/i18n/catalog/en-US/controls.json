@@ -436,6 +436,8 @@
   "controls.boardCloud.uploadCurrent": "Upload current board",
   "controls.boardCloud.openCopy": "Open cloud copy · {0}",
   "controls.boardCloud.processing": "Processing…",
+  "controls.boardCloud.mobileNotice": "Closing this panel ends your session. Upload the entire board manually. Downloads are saved as copies in the library.",
+  "controls.boardCloud.transferLimit": "On this device, each board can be up to {0} MiB.",
   "controls.pdfOrganizer.browse": "Browse",
   "controls.pdfOrganizer.organize": "Organize",
   "controls.pdfOrganizer.moveUp": "Move up",

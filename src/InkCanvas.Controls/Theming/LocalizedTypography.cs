@@ -96,8 +96,15 @@ public static class LocalizedTypography
 
         switch (node)
         {
+            case Microsoft.UI.Xaml.Controls.FontIcon icon:
+                // FontIcon's local FontFamily and Glyph belong to its icon contract.
+                // Localization must not replace a caller's bundled or system icon face.
+                break;
             case Control control:
                 control.FontFamily = family;
+                break;
+            case TextBlock text when text.FontFamily?.Source.Contains("FluentSystemIcons", StringComparison.OrdinalIgnoreCase) == true:
+                if (rightToLeft) text.TextAlignment = TextAlignment.Right;
                 break;
             case TextBlock text:
                 text.FontFamily = family;

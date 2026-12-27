@@ -1,0 +1,5 @@
+{
+  "settings.extensions.developer.title": "Opsi pengembang",
+  "settings.extensions.developer.enabled": "Aktifkan opsi pengembang",
+  "settings.extensions.developer.note": "Modul khusus pengembang hanya dimuat dan ditampilkan jika opsi ini diaktifkan. Mulai ulang Ink Canvas setelah mengubahnya."
+}

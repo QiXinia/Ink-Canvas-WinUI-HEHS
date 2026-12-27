@@ -1,0 +1,35 @@
+import java.time.Duration
+// Offline developer check. The applications never load these libraries or examples.
+plugins { id 'java' }
+repositories { mavenCentral() }
+
+dependencies {
+    implementation 'org.apache.poi:poi-scratchpad:6.0.1'
+    implementation 'org.apache.poi:poi-ooxml:6.0.1'
+}
+
+def workspace = layout.projectDirectory.dir(project.hasProperty('teaching')
+    ? '../../artifacts/current-office-teaching' : '../../artifacts/current-office-external')
+layout.buildDirectory = workspace.dir('reference-build')
+sourceSets.main.java.srcDirs = ['src', '../office-public/src']
+tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
+
+tasks.register('reference', JavaExec) {
+    dependsOn classes
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'ExternalReference'
+    maxHeapSize = '384m'
+    timeout = Duration.ofMinutes(3)
+    systemProperty 'java.awt.headless', 'true'
+    args workspace.asFile.absolutePath
+}
+
+tasks.register('inspectSlides', JavaExec) {
+    dependsOn classes
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'LegacySlides'
+    maxHeapSize = '256m'
+    timeout = Duration.ofMinutes(1)
+    systemProperty 'java.awt.headless', 'true'
+    args workspace.asFile.absolutePath
+}

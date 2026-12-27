@@ -1,15 +1,17 @@
 // @parity src/InkCanvas.App/Views/InfoWindow.cs（Markdown 子集渲染；渐进流式与公式为新增）
-// 流式消息：Markdown 渐进解析 + LaTeX 子集转纯文本排版（不引入第三方 KaTeX），
+// 流式消息：Markdown 渐进解析 + 原生 LaTeX 子集排版，
 // 未闭合公式按纯文本兜底；末尾闪烁光标仅在 streaming 时显示。
 import {
   FormulaKind,
   MdBlock,
   MdBlockKind,
   FormulaSegment,
+  formulaPreview,
   parseMarkdownProgressive,
   splitFormulas
 } from '@inkcanvas/core';
 import { ThemeTokens, themeTokens } from './ThemeTokens';
+import { FormulaView } from './FormulaView';
 
 @Component
 export struct StreamMessage {
@@ -40,7 +42,7 @@ export struct StreamMessage {
     Column({ space: 6 }) {
       ForEach(parseMarkdownProgressive(this.text), (block: MdBlock, index: number) => {
         this.BlockView(block)
-      }, (block: MdBlock, index: number) => String(index) + '-' + block.Kind)
+      }, (block: MdBlock, index: number) => String(index) + '-' + block.Kind + '-' + block.Text)
       if (this.streaming) {
         Text('▍')
           .fontSize(14)
@@ -112,7 +114,7 @@ export struct StreamMessage {
     }
   }
 
-  // 行内/块级公式统一按 plain 显示；未闭合片段用强调色虚框提示“正在生成”。
+  // Keep partially streamed formulas as text until both delimiters and groups close.
   @Builder
   InlineText(text: string) {
     Flex({ wrap: FlexWrap.Wrap }) {
@@ -122,8 +124,13 @@ export struct StreamMessage {
             .fontSize(13)
             .fontColor(this.tokens().textPrimary)
             .lineHeight(20)
+        } else if (segment.Complete && index < 64) {
+          FormulaView({ latex: segment.Raw, fontSize: 14, ink: this.tokens().accent })
+            .width(segment.Kind === FormulaKind.Block ? '100%' : Math.min(230, (segment.Width ?? 1) * 15 + 5))
+            .height(Math.max(20, Math.min(96, (segment.Height ?? 1) * 15 + 4)))
+            .backgroundColor(this.dark ? '#1A4CC2FF' : '#0F0067C0').borderRadius(4)
         } else {
-          Text(segment.Text)
+          Text(formulaPreview(segment.Text))
             .fontSize(13)
             .fontColor(this.tokens().accent)
             .lineHeight(20)
@@ -131,7 +138,7 @@ export struct StreamMessage {
             .backgroundColor(segment.Complete ? (this.dark ? '#1A4CC2FF' : '#0F0067C0') : Color.Transparent)
             .border({ width: segment.Complete ? 0 : 1, color: this.tokens().accent })
         }
-      }, (segment: FormulaSegment, index: number) => String(index) + '-' + segment.Kind)
+      }, (segment: FormulaSegment, index: number) => String(index) + '-' + segment.Kind + '-' + segment.Text)
     }
     .width('100%')
 

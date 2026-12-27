@@ -1,4 +1,5 @@
 import { fileIo } from '@kit.CoreFileKit';
+import { readDocumentBuffer, writeDocumentBytes } from './DocumentIO';
 import { zlib } from '@kit.BasicServicesKit';
 import { util } from '@kit.ArkTS';
 import { BoardArchive, MAX_BOARD_BYTES, readBoardZip } from '@inkcanvas/core';
@@ -33,8 +34,7 @@ export async function readOfficePackage(path: string, requiredPart: string): Pro
   try {
     const size = (await fileIo.stat(file.fd)).size;
     if (size <= 0 || size > 48 * 1024 * 1024) throw new Error('课件文件大小无效');
-    const buffer = new ArrayBuffer(size);
-    if (await fileIo.read(file.fd, buffer) !== size) throw new Error('课件读取不完整');
+    const buffer = await readDocumentBuffer(file.fd, size, '课件读取不完整');
     return await readBoardZip(new Uint8Array(buffer), inflateEntry, requiredPart, 64 * 1024 * 1024);
   } finally {
     await fileIo.close(file);
@@ -46,9 +46,7 @@ export async function readBoardArchive(uri: string): Promise<BoardArchive> {
   try {
     const size = (await fileIo.stat(file.fd)).size;
     if (size <= 0 || size > MAX_BOARD_BYTES) throw new Error('画板文件大小超出支持范围');
-    const bytes = new ArrayBuffer(size);
-    const read = await fileIo.read(file.fd, bytes);
-    if (read !== size) throw new Error('未能读完整个画板');
+    const bytes = await readDocumentBuffer(file.fd, size, '未能读完整个画板');
     return await decodeBoardArchive(new Uint8Array(bytes));
   } finally {
     await fileIo.close(file);
@@ -56,14 +54,7 @@ export async function readBoardArchive(uri: string): Promise<BoardArchive> {
 }
 
 export async function writeBoardArchive(uri: string, bytes: Uint8Array): Promise<void> {
-  const file = await fileIo.open(uri, fileIo.OpenMode.CREATE | fileIo.OpenMode.READ_WRITE | fileIo.OpenMode.TRUNC);
-  try {
-    if (await fileIo.write(file.fd, bytes.buffer) !== bytes.byteLength) {
-      throw new Error('未能写完整个画板');
-    }
-  } finally {
-    await fileIo.close(file);
-  }
+  await writeDocumentBytes(uri, bytes);
 }
 
 export async function saveLibraryBoard(directory: string, name: string, bytes: Uint8Array): Promise<void> {

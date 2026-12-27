@@ -436,6 +436,8 @@
   "controls.boardCloud.uploadCurrent": "Carica la lavagna corrente",
   "controls.boardCloud.openCopy": "Apri copia cloud · {0}",
   "controls.boardCloud.processing": "Elaborazione in corso…",
+  "controls.boardCloud.mobileNotice": "La sessione termina alla chiusura di questo pannello. Carica manualmente la lavagna intera. I download vengono salvati come copie nella raccolta.",
+  "controls.boardCloud.transferLimit": "Su questo dispositivo il limite per lavagna è di {0} MiB.",
   "controls.pdfOrganizer.browse": "Sfoglia",
   "controls.pdfOrganizer.organize": "Organizza",
   "controls.pdfOrganizer.moveUp": "Sposta su",

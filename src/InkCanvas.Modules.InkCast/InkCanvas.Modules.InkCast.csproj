@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0-windows10.0.26100.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\InkCanvas.Host.Contracts\InkCanvas.Host.Contracts.csproj" />
+    <ProjectReference Include="..\InkCanvas.Controls\InkCanvas.Controls.csproj" />
+    <PackageReference Include="QRCoder" Version="1.10.0" GeneratePathProperty="true" />
+    <!-- Pin QRCoder's runtime dependencies so the separately installable module carries their notices. -->
+    <PackageReference Include="System.Drawing.Common" Version="8.0.34" GeneratePathProperty="true" />
+    <PackageReference Include="Microsoft.Win32.SystemEvents" Version="8.0.0" GeneratePathProperty="true" />
+    <Content Include="$(PkgQRCoder)\LICENSE.txt" Link="Licenses\QRCoder.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="$(PkgSystem_Drawing_Common)\LICENSE.TXT" Link="Licenses\System.Drawing.Common.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="$(PkgSystem_Drawing_Common)\THIRD-PARTY-NOTICES.TXT" Link="Licenses\System.Drawing.Common.notices.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="$(PkgMicrosoft_Win32_SystemEvents)\LICENSE.TXT" Link="Licenses\Microsoft.Win32.SystemEvents.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="$(PkgMicrosoft_Win32_SystemEvents)\THIRD-PARTY-NOTICES.TXT" Link="Licenses\Microsoft.Win32.SystemEvents.notices.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="module.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <InternalsVisibleTo Include="InkCanvas.Core.Tests" />
+  </ItemGroup>
+</Project>

@@ -436,6 +436,8 @@
   "controls.boardCloud.uploadCurrent": "Aktuelle Leinwand hochladen",
   "controls.boardCloud.openCopy": "Cloud-Kopie öffnen · {0}",
   "controls.boardCloud.processing": "Wird verarbeitet…",
+  "controls.boardCloud.mobileNotice": "Die Anmeldung gilt nur bei geöffnetem Fenster. Laden Sie die gesamte Tafel manuell hoch. Downloads werden als Kopien in der Bibliothek gespeichert.",
+  "controls.boardCloud.transferLimit": "Auf diesem Gerät sind pro Tafel bis zu {0} MiB zulässig.",
   "controls.pdfOrganizer.browse": "Durchsuchen",
   "controls.pdfOrganizer.organize": "Organisieren",
   "controls.pdfOrganizer.moveUp": "Nach oben",

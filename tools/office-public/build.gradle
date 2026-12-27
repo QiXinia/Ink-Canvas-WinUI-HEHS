@@ -1,0 +1,22 @@
+// Standalone developer tool. No POI dependency, example or derived text is shipped with either client.
+plugins { id 'java' }
+
+repositories { mavenCentral() }
+
+dependencies {
+    implementation 'org.apache.poi:poi-scratchpad:6.0.1'
+    implementation 'org.apache.poi:poi-ooxml:6.0.1'
+}
+
+layout.buildDirectory = layout.projectDirectory.dir('../../artifacts/current-office-public/reference-build')
+sourceSets.main.java.srcDirs = ['src']
+tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
+
+tasks.register('reference', JavaExec) {
+    dependsOn classes
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'PublicOfficeReference'
+    systemProperty 'java.awt.headless', 'true'
+    maxHeapSize = '512m'
+    args layout.projectDirectory.dir('../../artifacts/current-office-public').asFile.absolutePath
+}

@@ -436,6 +436,8 @@
   "controls.boardCloud.uploadCurrent": "อัปโหลดบอร์ดปัจจุบัน",
   "controls.boardCloud.openCopy": "เปิดสำเนาคลาวด์ · {0}",
   "controls.boardCloud.processing": "กำลังประมวลผล…",
+  "controls.boardCloud.mobileNotice": "เซสชันจะสิ้นสุดเมื่อปิดแผงนี้ อัปโหลดกระดานทั้งชุดด้วยตนเอง กระดานที่ดาวน์โหลดจะบันทึกเป็นสำเนาในคลัง",
+  "controls.boardCloud.transferLimit": "อุปกรณ์นี้จำกัดขนาดกระดานไว้ที่ {0} MiB ต่อกระดาน",
   "controls.pdfOrganizer.browse": "เรียกดู",
   "controls.pdfOrganizer.organize": "จัดเรียง",
   "controls.pdfOrganizer.moveUp": "เลื่อนขึ้น",

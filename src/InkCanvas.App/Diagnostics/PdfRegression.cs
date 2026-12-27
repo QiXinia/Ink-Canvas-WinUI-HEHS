@@ -55,14 +55,24 @@ internal static class PdfRegression
             await Task.Delay(120);
             foreach (var palette in shell.OpenWindows.OfType<PenPaletteWindow>().ToArray()) palette.Close();
             await CheckDesktopRouting(workspace, bar);
-            shell.ToggleBoard(); await Task.Delay(150);
+            var beforeBoard = workspace.Controller;
+            var previousView = beforeBoard.ViewTransform;
+            shell.ToggleBoard();
             var board = shell.OpenWindows.OfType<BoardWindow>().Single();
             Check("board suspends PDF without replacing its ink", ReferenceEquals(bar.Bar.Controller, services.Board.Current));
-            board.Close(); await Task.Delay(100);
+            // Closing writes the recovery data before the shell restores the
+            // document. A fixed delay can observe the board during that write.
+            bool leftBoard = await board.CloseWithArchiveAsync().WaitAsync(TimeSpan.FromSeconds(20));
             bool boardReturnContextSupplied = NativeMethods.GetForegroundWindow() != WindowChrome.GetHwnd(workspace.Window);
             if (boardReturnContextSupplied) shell.RefreshDocumentTarget(WindowChrome.GetHwnd(workspace.Window));
-            Check("closing board restores PDF toolbar and viewport", ReferenceEquals(bar.Bar.Controller, workspace.Controller) && !shell.Overlay.Window.IsVisible,
-                new { foregroundContextSuppliedByTest = boardReturnContextSupplied });
+            bool pageRestored = ReferenceEquals(beforeBoard, workspace.Controller);
+            bool viewRestored = beforeBoard.ViewTransform == previousView;
+            bool toolbarRestored = ReferenceEquals(bar.Bar.Controller, workspace.Controller);
+            bool overlayHidden = !shell.Overlay.Window.IsVisible;
+            Check("closing board restores PDF toolbar and viewport", leftBoard && shell.MainBoardWindow is null &&
+                pageRestored && viewRestored && toolbarRestored && overlayHidden,
+                new { foregroundContextSuppliedByTest = boardReturnContextSupplied, leftBoard, pageRestored,
+                    viewRestored, toolbarRestored, overlayHidden });
             var previousPage = services.Board.Current;
             var pdfControllerBeforeImport = workspace.Controller;
             var import = module.ImportToBoardAsync(source);
@@ -89,13 +99,21 @@ internal static class PdfRegression
             Check("closing PDF restores desktop controller", boardClosed && pdfClosed && ReferenceEquals(bar.Bar.Controller, services.OverlayInk),
                 new { boardClosed, pdfClosed });
         }
-        catch (Exception ex) { await File.WriteAllTextAsync(Path.Combine(directory, "pdf-error.txt"), ex.ToString()); }
+        catch (Exception ex)
+        {
+            Environment.ExitCode = 1;
+            await File.WriteAllTextAsync(Path.Combine(directory, "pdf-error.txt"), ex.ToString());
+        }
         finally
         {
             await File.WriteAllTextAsync(Path.Combine(directory, "pdf-integration.json"), JsonSerializer.Serialize(checks, new JsonSerializerOptions { WriteIndented = true }));
             shell.Dispose(); Application.Current.Exit();
         }
-        void Check(string check, bool pass, object detail = null) => checks.Add(new { check, pass, detail });
+        void Check(string check, bool pass, object detail = null)
+        {
+            if (!pass) Environment.ExitCode = 1;
+            checks.Add(new { check, pass, detail });
+        }
 
         async Task CheckDesktopRouting(IDocumentWorkspace workspace, FloatingBarWindow bar)
         {

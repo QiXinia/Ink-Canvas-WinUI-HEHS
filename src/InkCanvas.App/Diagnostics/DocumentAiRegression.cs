@@ -147,9 +147,10 @@ internal static class DocumentAiRegression
             string geometryPath = Path.Combine(directory, "geometry-adapter.icgeo");
             var saveGeometry = document.GetType().GetMethod("SaveAsync", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static);
             await (Task)saveGeometry.Invoke(null, new object[] { geometryPath, snapshot, CancellationToken.None });
-            var export = geometryWindow.GetType().GetMethod("ExportAiGeometryAsync", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
-            var geometryResult = await ai.DescribeAsync(new(geometryPath, "inkcanvas.analytic-geometry")
-            { ExportImages = (folder, token) => (IAsyncEnumerable<AiDocumentImage>)export.Invoke(null, new object[] { snapshot, folder, token }) });
+            var request = (AiDocumentRequest)geometryWindow.GetType()
+                .GetMethod("CreateAiGeometryRequest", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
+                .Invoke(geometryWindow, new object[] { geometryPath, snapshot });
+            var geometryResult = await ai.DescribeAsync(request);
             Check("geometry plugin uses its native vector renderer through the AI adapter", geometryResult.Images == 1 && File.Exists(geometryPath + ".ai.json"));
             geometryWindow.Close();
             checks.Add(new { check = "local fixture transport metrics", passed = true, requests = model.Calls, images = model.ImageCount });
@@ -168,7 +169,11 @@ internal static class DocumentAiRegression
                 finally { foreach (var page in screen.Pages) page.Dispose(); }
             }
         }
-        catch (Exception ex) { checks.Add(new { check = "AI document regression exception", passed = false, detail = ex.ToString() }); }
+        catch (Exception ex)
+        {
+            Environment.ExitCode = 1;
+            checks.Add(new { check = "AI document regression exception", passed = false, detail = ex.ToString() });
+        }
         finally
         {
             settings?.Close();
@@ -177,7 +182,11 @@ internal static class DocumentAiRegression
             await File.WriteAllTextAsync(Path.Combine(directory, "document-ai.json"), JsonSerializer.Serialize(checks, new JsonSerializerOptions { WriteIndented = true }));
             shell.Dispose(); Application.Current.Exit();
         }
-        void Check(string check, bool passed) => checks.Add(new { check, passed });
+        void Check(string check, bool passed)
+        {
+            if (!passed) Environment.ExitCode = 1;
+            checks.Add(new { check, passed });
+        }
     }
 
 

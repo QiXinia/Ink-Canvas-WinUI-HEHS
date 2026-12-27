@@ -128,7 +128,7 @@ public static class PdfRasterizerDiagnostics
             ink.AddPoint(70, 90);
             ink.AddPoint(110, 130);
             ink.Complete();
-            await file.SaveAsync(annotated, new Dictionary<int, IReadOnlyList<InkStroke>> { [0] = [ink], [3] = [ink.Clone(preserveId: false)] });
+            await file.SaveAsync(annotated, new Dictionary<int, IReadOnlyList<InkStroke>> { [0] = new[] { ink }, [3] = new[] { ink.Clone(preserveId: false) } });
             using var windowFile = await PdfAnnotationFile.OpenAsync(annotated);
             var stored = windowFile.GetInk(0).Single();
             var windowRenderer = await PdfRasterizer.OpenAsync(windowFile, CancellationToken.None);

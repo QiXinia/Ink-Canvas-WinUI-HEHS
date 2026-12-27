@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="QRCoder" Version="1.10.0" />
+    <!-- Exercise the same production codec without starting Windows App SDK or a GUI. -->
+    <ProjectReference Include="..\..\src\InkCanvas.Core\InkCanvas.Core.csproj" />
+    <Compile Include="..\..\src\InkCanvas.Modules.InkCast\InkAction.cs" Link="InkAction.cs" />
+    <Compile Include="..\..\src\InkCanvas.Modules.InkCast\InkCastSession.cs" Link="InkCastSession.cs" />
+  </ItemGroup>
+</Project>

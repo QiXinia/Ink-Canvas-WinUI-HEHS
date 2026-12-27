@@ -82,59 +82,74 @@ public sealed partial class PdfWindow
         _spacingInput.PointerPressed += (_, args) =>
         {
             var sample = args.GetCurrentPoint(_spacingInput);
-            if (_spacingDrag is not null || Controller.HasActiveInteraction
-                || (sample.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Mouse
-                    ? sample.Properties.PointerUpdateKind != Microsoft.UI.Input.PointerUpdateKind.LeftButtonPressed : !sample.IsInContact)) return;
-            StopScrollMotion();
-            if (!TryPagePoint(sample.Position, out int page, out var point)) return;
-            if (_pageRotations[page] != 0)
-            {
-                SetStatus(Loc.T("modules.pdf.spacing.rotateFirstWarning"));
-                return;
-            }
-            var geometry = _file.Pages[page];
-            float zoom = MathF.Sqrt(MathF.Abs(DocumentView.GetDeterminant()));
-            float bottomTolerance = _spacingTool == SpacingTool.Insert ? 14 / zoom : 0;
-            if (point.X < 0 || point.X > geometry.DipWidth || point.Y < 0 || point.Y > DisplayGeometry(page).DipHeight + bottomTolerance) return;
-            ReleaseNavigationPicture();
-            ActivatePage(page, preserveView: true);
-            _ink.Focus(FocusState.Programmatic);
-            if (!_spacingInput.CapturePointer(args.Pointer)) return;
-            _spacingDrag = new(page, point, args.Pointer.PointerId, Guid.NewGuid());
-            if (_spacingTool == SpacingTool.Insert) BeginDragScroll(DragScrollTool.Spacing, sample, page);
-            UpdateSpacingDrag(_spacingDrag, sample.Position);
-            InputBegan?.Invoke();
-            args.Handled = true;
+            if (sample.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Mouse
+                ? sample.Properties.PointerUpdateKind != Microsoft.UI.Input.PointerUpdateKind.LeftButtonPressed : !sample.IsInContact) return;
+            if (BeginSpacingDrag(sample.PointerId, sample.Position, sample.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Touch,
+                () => _spacingInput.CapturePointer(args.Pointer))) args.Handled = true;
         };
         _spacingInput.PointerMoved += (_, args) =>
         {
-            if (_spacingDrag is not { } drag || drag.Pointer != args.Pointer.PointerId) return;
-            var position = args.GetCurrentPoint(_spacingInput).Position;
-            UpdateSpacingDrag(drag, position);
-            TrackDragScroll(drag.Pointer, position);
-            args.Handled = true;
+            if (MoveSpacingDrag(args.Pointer.PointerId, args.GetCurrentPoint(_spacingInput).Position)) args.Handled = true;
         };
         _spacingInput.PointerReleased += (_, args) =>
         {
-            if (_spacingDrag is not { } drag || drag.Pointer != args.Pointer.PointerId) return;
-            EndDragScroll(drag.Pointer, applyWheel: true);
-            UpdateSpacingDrag(drag, args.GetCurrentPoint(_spacingInput).Position);
-            bool placingGuide = _spacingTool == SpacingTool.Guide;
-            var next = _spacingPreview;
-            if (placingGuide && _columnGuidePreviewX is { } x)
-            {
-                var spacing = PageSpacing(drag.Page);
-                next = spacing with { Guides = [..spacing.Guides, new(drag.Id, x)] };
-            }
-            CancelSpacingDrag(restoreView: next is null);
-            if (next is not null) ChangeSpacing(drag.Page, next, placingGuide ? Loc.T("modules.pdf.spacing.addGuide") : Loc.T("modules.pdf.spacing.insertVerticalSpace"));
-            else if (placingGuide) SetStatus(PageSpacing(drag.Page).Guides.Length >= PdfPageSpacing.MaximumGuides
-                ? Loc.T("modules.pdf.spacing.guideLimit") : Loc.T("modules.pdf.spacing.guideSpacingWarning"));
-            args.Handled = true;
+            if (FinishSpacingDrag(args.Pointer.PointerId, args.GetCurrentPoint(_spacingInput).Position)) args.Handled = true;
         };
         _spacingInput.PointerCanceled += CancelSpacingPointer;
         _spacingInput.PointerCaptureLost += CancelSpacingPointer;
         _spacingInput.PointerWheelChanged += Wheel;
+    }
+
+    internal bool BeginSpacingDrag(uint pointer, Windows.Foundation.Point position, bool touch, Func<bool> capture)
+    {
+        if (_spacingTool == SpacingTool.None || _spacingDrag is not null || Controller.HasActiveInteraction) return false;
+        StopScrollMotion();
+        if (!TryPagePoint(position, out int page, out var point)) return false;
+        if (_pageRotations[page] != 0)
+        {
+            SetStatus(Loc.T("modules.pdf.spacing.rotateFirstWarning"));
+            return false;
+        }
+        var geometry = _file.Pages[page];
+        float zoom = MathF.Sqrt(MathF.Abs(DocumentView.GetDeterminant()));
+        float bottomTolerance = _spacingTool == SpacingTool.Insert ? 14 / zoom : 0;
+        if (point.X < 0 || point.X > geometry.DipWidth || point.Y < 0 || point.Y > DisplayGeometry(page).DipHeight + bottomTolerance) return false;
+        ReleaseNavigationPicture();
+        ActivatePage(page, preserveView: true);
+        _ink.Focus(FocusState.Programmatic);
+        if (!capture()) return false;
+        _spacingDrag = new(page, point, pointer, Guid.NewGuid());
+        if (_spacingTool == SpacingTool.Insert) _dragScroll = new(DragScrollTool.Spacing, pointer, page, position, touch);
+        UpdateSpacingDrag(_spacingDrag, position);
+        InputBegan?.Invoke();
+        return true;
+    }
+
+    internal bool MoveSpacingDrag(uint pointer, Windows.Foundation.Point position)
+    {
+        if (_spacingDrag is not { } drag || drag.Pointer != pointer) return false;
+        UpdateSpacingDrag(drag, position);
+        TrackDragScroll(pointer, position);
+        return true;
+    }
+
+    internal bool FinishSpacingDrag(uint pointer, Windows.Foundation.Point position)
+    {
+        if (_spacingDrag is not { } drag || drag.Pointer != pointer) return false;
+        EndDragScroll(drag.Pointer, applyWheel: true);
+        UpdateSpacingDrag(drag, position);
+        bool placingGuide = _spacingTool == SpacingTool.Guide;
+        var next = _spacingPreview;
+        if (placingGuide && _columnGuidePreviewX is { } x)
+        {
+            var spacing = PageSpacing(drag.Page);
+            next = spacing with { Guides = [..spacing.Guides, new(drag.Id, x)] };
+        }
+        CancelSpacingDrag(restoreView: next is null);
+        if (next is not null) ChangeSpacing(drag.Page, next, placingGuide ? Loc.T("modules.pdf.spacing.addGuide") : Loc.T("modules.pdf.spacing.insertVerticalSpace"));
+        else if (placingGuide) SetStatus(PageSpacing(drag.Page).Guides.Length >= PdfPageSpacing.MaximumGuides
+            ? Loc.T("modules.pdf.spacing.guideLimit") : Loc.T("modules.pdf.spacing.guideSpacingWarning"));
+        return true;
     }
 
     private void CancelSpacingPointer(object sender, PointerRoutedEventArgs args)

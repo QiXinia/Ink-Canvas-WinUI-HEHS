@@ -1,60 +1,88 @@
 using System.Numerics;
-using InkCanvas.Core.Ink;
 using InkCanvas.Platform.Windows;
 
 namespace InkCanvas.Ink;
 
 public sealed partial class InkController
 {
-    public readonly record struct LaserSample(Vector2 Position, long Time, bool StartsSegment);
+    public readonly record struct LaserSample(Vector2 Position, bool StartsSegment);
 
-    private const int LaserHoldMs = 420;
-    private const int LaserFadeMs = 520;
+    private const int LaserHoldMs = 900;
+    private const int LaserFadeMs = 450;
     private readonly List<LaserSample> _laser = new(128);
     private uint? _laserPointer;
+    private long? _laserReleasedAt;
     public event Action LaserChanged;
     public IReadOnlyList<LaserSample> LaserTrail => _laser;
+    internal bool HasPendingLaserFade => _laserReleasedAt.HasValue;
 
-    public static float LaserOpacity(LaserSample sample, long now)
+    internal float GetLaserOpacity(long now)
     {
-        float progress = Math.Clamp((now - sample.Time - LaserHoldMs) / (float)LaserFadeMs, 0, 1);
-        return (1 - progress) * (1 - progress);
+        if (_laserReleasedAt is not { } releasedAt) return 1;
+        float progress = Math.Clamp((now - releasedAt - LaserHoldMs) / (float)LaserFadeMs, 0, 1);
+        return 1 - progress * progress * (3 - 2 * progress);
     }
 
     private void BeginLaser(in OverlayPointer pointer)
     {
         if (_laserPointer.HasValue || pointer.Kind == OverlayPointerKind.Touch && (_palm.SuppressesTouch(pointer) || _palm.IsPalmContact(pointer))) return;
-        _laserPointer = pointer.Id;
-        AppendLaser(pointer, startsSegment: true);
-    }
-
-    private void AppendLaser(in OverlayPointer pointer, bool startsSegment = false)
-    {
-        if (_laserPointer != pointer.Id) return;
         var position = ToWorld(pointer);
         if (!float.IsFinite(position.X) || !float.IsFinite(position.Y)) return;
-        long now = Environment.TickCount64;
-        if (_laser.Count > 0 && now - _laser[^1].Time > 180) startsSegment = true;
-        if (!startsSegment && _laser.Count > 0
-            && Vector2.DistanceSquared(Vector2.Transform(_laser[^1].Position, ViewTransform), new(pointer.X, pointer.Y)) < 1.5f) return;
-        if (_laser.Count == 128) _laser.RemoveAt(0);
-        _laser.Add(new(position, now, startsSegment));
+        if (GetLaserOpacity(Environment.TickCount64) <= 0) _laser.Clear();
+        _laserReleasedAt = null;
+        _laserPointer = pointer.Id;
+        _laser.Add(new(position, StartsSegment: true));
         LaserChanged?.Invoke();
     }
 
-    public void AdvanceLaser()
+    private void AppendLaser(in OverlayPointer pointer)
     {
-        if (_laser.Count == 0) return;
-        long now = Environment.TickCount64;
-        int expired = 0;
-        while (expired < _laser.Count && now - _laser[expired].Time >= LaserHoldMs + LaserFadeMs) expired++;
-        if (expired > 0) _laser.RemoveRange(0, expired);
+        if (_laserPointer == pointer.Id && AddLaserSample(pointer))
+            LaserChanged?.Invoke();
+    }
+
+    private bool AddLaserSample(in OverlayPointer pointer, float minDistanceSquared = 1.5f)
+    {
+        var position = ToWorld(pointer);
+        if (!float.IsFinite(position.X) || !float.IsFinite(position.Y)) return false;
+        if (Vector2.DistanceSquared(Vector2.Transform(_laser[^1].Position, ViewTransform),
+            new(pointer.X, pointer.Y)) < minDistanceSquared) return false;
+        _laser.Add(new(position, StartsSegment: false));
+        return true;
+    }
+
+    private void EndLaser(in OverlayPointer pointer, bool canceled)
+    {
+        if (_laserPointer != pointer.Id) return;
+        if (!canceled) AddLaserSample(pointer, minDistanceSquared: .01f);
+        FinishLaserContact();
+    }
+
+    private void FinishLaserContact()
+    {
+        if (!_laserPointer.HasValue) return;
+        _laserPointer = null;
+        _laserReleasedAt = Environment.TickCount64;
+        LaserChanged?.Invoke();
+    }
+
+    internal void AdvanceLaser()
+    {
+        if (_laserReleasedAt is not { } releasedAt) return;
+        long elapsed = Environment.TickCount64 - releasedAt;
+        if (elapsed < LaserHoldMs) return;
+        if (elapsed >= LaserHoldMs + LaserFadeMs)
+        {
+            ClearLaser();
+            return;
+        }
         LaserChanged?.Invoke();
     }
 
     public void ClearLaser()
     {
         _laserPointer = null;
+        _laserReleasedAt = null;
         if (_laser.Count == 0) return;
         _laser.Clear();
         LaserChanged?.Invoke();

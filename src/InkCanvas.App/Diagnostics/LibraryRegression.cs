@@ -21,9 +21,10 @@ internal static class LibraryRegression
         directory = Path.GetFullPath(directory);
         Directory.CreateDirectory(directory);
         var checks = new List<object>();
-        using var services = new AppServices(Path.Combine(directory, "settings"));
+        using var data = new DiagnosticWorkspace();
+        using var services = new AppServices(data.Settings);
         services.Settings.Startup.IsAutoUpdate = false; services.Settings.PowerPoint.PowerPointSupport = false;
-        services.Settings.Archive.DefaultDirectory = Path.Combine(directory, "文稿");
+        services.Settings.Archive.DefaultDirectory = data.Documents;
         services.Settings.Automation.MinimumAutomationStrokeNumber = int.MaxValue;
         Directory.CreateDirectory(services.Settings.Archive.DefaultDirectory);
         bool disabled = Environment.GetCommandLineArgs().Contains("--library-disabled");
@@ -32,6 +33,9 @@ internal static class LibraryRegression
         if (formatDisabled) services.ExtensionPreferences.DisabledModules.Add("inkcanvas.format-compatibility");
         bool pdfDisabled = Environment.GetCommandLineArgs().Contains("--library-pdf-disabled");
         if (pdfDisabled) services.ExtensionPreferences.DisabledModules.Add("inkcanvas.pdf");
+        const string importer = "inkcanvas.legacy-import";
+        bool legacy = Environment.GetCommandLineArgs().Contains("--library-legacy");
+        if (legacy) services.ExtensionPreferences.EnabledPlugins.Add(importer);
         using var shell = new ShellController(services); shell.Start(); shell.StartInClickThrough();
         try
         {
@@ -65,6 +69,7 @@ internal static class LibraryRegression
             }
             Check("native library module loaded", library is not null);
             if (library is null) throw new InvalidOperationException(string.Join("\n", services.Modules.Status));
+            if (legacy) { await CheckLegacyAsync(); return; }
             shell.ToggleBoard();
             services.Board.Background = BoardBackground.White;
             for (int n = 0; n < 1000; n++)
@@ -209,6 +214,81 @@ internal static class LibraryRegression
             await CheckUInkAsync();
             await CheckPdfAsync();
 
+            async Task CheckLegacyAsync()
+            {
+                // This run uses the staged plugin in settings/Plugins/inkcanvas.legacy-import.
+                string folder = services.Settings.Archive.DefaultDirectory;
+                string isf = Path.Combine(folder, "旧墨迹.ISF");
+                string icstk = Path.Combine(folder, "旧墨迹.icstk");
+                string icart = Path.Combine(folder, "旧白板.icart");
+                // One WPF StrokeCollection.Save stroke, from (3,5) to (100,41).
+                var stroke = Convert.FromBase64String("ACQDBkgQRTVGNREAAIA/HwkRAAAAAAAA8D8KCgINAnqVgAwIRD0=");
+                File.WriteAllBytes(isf, stroke);
+                File.WriteAllBytes(icstk, stroke);
+                using (var archive = System.IO.Compression.ZipFile.Open(icart, System.IO.Compression.ZipArchiveMode.Create))
+                using (var ink = archive.CreateEntry("strokes.icstk").Open()) ink.Write(stroke);
+                var originalArchive = File.ReadAllBytes(icart);
+                var sources = new[] { isf, icstk, icart };
+                var supported = services.OpenFileTypes;
+                Check("cold start resolves all importer extensions once", sources.All(source =>
+                    supported.Count(type => type.Matches(source) && !type.CanPreview) == 1));
+                string relative = Path.GetRelativePath(Environment.CurrentDirectory, isf);
+                var arguments = Environment.GetCommandLineArgs().Skip(1).Concat(new[] {
+                    "--board", "--pdf=explicit.pdf", "other.PDF", "--ignored=other.icstk", relative, "later.icink" });
+                string startup = services.FindStartupBoardArgument(arguments);
+                if (startup != relative) throw new InvalidOperationException("Unexpected startup board argument.");
+                await shell.OpenLibraryDocumentAsync(startup).WaitAsync(TimeSpan.FromSeconds(15));
+                Check("startup accepts a relative ISF alongside flags and PDF arguments",
+                    services.Board.Current.Document.Count == 1);
+                services.Board.ClearCurrentPage();
+                library.Open();
+                var browse = await LibraryWindowAsync();
+                var items = Field<GridView>(browse, "_files");
+                await Until(() => Field<bool>(browse, "_ready"));
+                Check("browse includes all legacy formats", sources.All(source => items.Items.Cast<object>()
+                    .Any(item => Value(item, "Path") == source)));
+                items.SelectedItem = items.Items.Cast<object>().Single(item => Value(item, "Path") == icart);
+                var action = Field<Button>(browse, "_action");
+                await Until(() => action.IsEnabled);
+                Check("selection avoids automatic conversion and hides page controls",
+                    Field<StackPanel>(browse, "_previewSection").Visibility == Visibility.Collapsed
+                    && Field<Image>(browse, "_preview").Source is null && !services.Board.HasContent);
+                Invoke(action);
+                await Until(() => !shell.OpenWindows.Contains(browse));
+                Check("explicit open imports editable ink", services.Board.Current.Document.Count == 1);
+                var pick = library.PickOpenAsync(new[] { ".ISF" });
+                var picker = await LibraryWindowAsync();
+                await Until(() => Field<bool>(picker, "_ready"));
+                items = Field<GridView>(picker, "_files");
+                items.SelectedItem = items.Items.Cast<object>().Single();
+                Invoke(Field<Button>(picker, "_action"));
+                Check("extension filter is case insensitive", await pick.WaitAsync(TimeSpan.FromSeconds(5)) == isf);
+                var save = library.PickSaveAsync("转换.icink");
+                var saveWindow = await LibraryWindowAsync();
+                await Until(() => Field<bool>(saveWindow, "_ready"));
+                Check("importers are absent from save choices and file list",
+                    !Field<ComboBox>(saveWindow, "_format").Items.OfType<BoardFileType>().Any(type => sources.Any(type.Matches))
+                    && Field<GridView>(saveWindow, "_files").Items.Count == 0);
+                Invoke(Field<Button>(saveWindow, "_action"));
+                string destination = await save.WaitAsync(TimeSpan.FromSeconds(5));
+                var annotation = new InkStroke(new StrokeAttributes { BaseWidth = 4 });
+                annotation.AddPoint(56, 90);
+                annotation.AddPoint(70, 120);
+                annotation.Complete();
+                services.Board.Current.Document.Add(annotation);
+                await services.SaveInkAsync(services.Board, destination, entireBoard: true);
+                Check("saving to a new native file preserves the legacy sources", BoardFileType.Native.Matches(destination)
+                    && File.ReadAllBytes(isf).SequenceEqual(stroke) && File.ReadAllBytes(icart).SequenceEqual(originalArchive));
+                await services.Plugins.SetEnabledAsync(importer, false);
+                Check("disabling the plugin immediately removes open choices",
+                    !services.OpenFileTypes.Any(type => sources.Any(type.Matches))
+                    && services.FindStartupBoardArgument(new[] { isf, "other.pdf", destination }) == destination);
+                services.Board.ClearCurrentPage();
+                await shell.OpenLibraryDocumentAsync(destination).WaitAsync(TimeSpan.FromSeconds(15));
+                Check("reopening without the importer restores original and added ink as editable strokes",
+                    services.Board.Current.Document.Count == 2);
+            }
+
             async Task CheckUInkAsync()
             {
                 Check("format module has no separate open or export command",
@@ -283,8 +363,8 @@ internal static class LibraryRegression
                     && services.Board.Pages[0].Document.Count == 1000 && services.Board.GetPageInfo(1).Images.Count == 1);
 
                 var transfer = store.GetType().GetMethod("TransferAsync", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
-                string copy = Path.Combine(directory, "文稿副本.uink");
-                string moved = Path.Combine(directory, "文稿重命名.uink");
+                string copy = Path.Combine(data.Scratch, "文稿副本.uink");
+                string moved = Path.Combine(data.Scratch, "文稿重命名.uink");
                 await (Task)transfer.Invoke(store, [entry, copy, true, CancellationToken.None]);
                 await (Task)transfer.Invoke(store, [entry, moved, false, CancellationToken.None]);
                 Check("copy and rename keep UInk image resources with the document", !File.Exists(path) && !File.Exists(path + type.CompanionSuffix)
@@ -358,7 +438,7 @@ internal static class LibraryRegression
                     && services.Board.Pages[0].Document.Count == 1000);
             }
         }
-        catch (Exception ex) { checks.Add(new { check = "library regression exception", passed = false, detail = ex.ToString() }); }
+        catch (Exception ex) { Environment.ExitCode = 1; checks.Add(new { check = "library regression exception", passed = false, detail = ex.ToString() }); }
         finally
         {
             foreach (var window in shell.OpenWindows.Where(window => window.GetType().Name == "LibraryWindow").ToArray()) window.Close();
@@ -367,7 +447,11 @@ internal static class LibraryRegression
             await File.WriteAllTextAsync(Path.Combine(directory, "library-check.json"), JsonSerializer.Serialize(checks, new JsonSerializerOptions { WriteIndented = true }));
             shell.Dispose(); Application.Current.Exit();
         }
-        void Check(string name, bool passed, object detail = null) => checks.Add(new { check = name, passed, detail });
+        void Check(string name, bool passed, object detail = null)
+        {
+            if (!passed) Environment.ExitCode = 1;
+            checks.Add(new { check = name, passed, detail });
+        }
         async Task<Window> LibraryWindowAsync()
         {
             await Until(() => shell.OpenWindows.Any(window => window.GetType().Name == "LibraryWindow"));

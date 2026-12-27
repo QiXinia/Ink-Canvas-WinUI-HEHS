@@ -1,0 +1,5 @@
+{
+  "settings.extensions.developer.title": "Geliştirici seçenekleri",
+  "settings.extensions.developer.enabled": "Geliştirici seçeneklerini etkinleştir",
+  "settings.extensions.developer.note": "Geliştiriciye özel modüller yalnızca bu seçenek etkinleştirildiğinde yüklenir ve gösterilir. Değişiklikten sonra Ink Canvas uygulamasını yeniden başlatın."
+}

@@ -61,7 +61,11 @@ public sealed partial class PdfWindow
         _searchDebounce.Tick += async (_, _) => await SearchAsync(_search.Text);
         foreach (var input in new[] { _search, _sidebarSearch })
         {
-            input.QuerySubmitted += async (_, _) => { _searchDebounce.Stop(); await SearchAsync(input.Text); };
+            input.QuerySubmitted += async (_, _) =>
+            {
+                if (!_searching && _hits.Count > 0) NextSearchResult(1);
+                else await SearchAsync(input.Text);
+            };
             input.TextChanged += (_, args) =>
             {
                 if (_synchronizingSearch) return;
@@ -71,9 +75,13 @@ public sealed partial class PdfWindow
                     string text = input.Text;
                     if (_search.Text != text) _search.Text = text;
                     if (_sidebarSearch.Text != text) _sidebarSearch.Text = text;
-                    if (string.IsNullOrEmpty(text)) { _searchDebounce.Stop(); ClearSearch(); }
+                    if (string.IsNullOrWhiteSpace(text)) ClearSearch();
                     else if (args.Reason == AutoSuggestionBoxTextChangeReason.UserInput)
-                    { _searchDebounce.Stop(); _searchDebounce.Start(); }
+                    {
+                        // Invalidate immediately so an older task cannot turn the page during debounce.
+                        ClearSearch(pending: true);
+                        _searchDebounce.Start();
+                    }
                 }
                 finally { _synchronizingSearch = false; }
             };

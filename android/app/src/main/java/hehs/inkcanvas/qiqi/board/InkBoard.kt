@@ -1,0 +1,324 @@
+package hehs.inkcanvas.qiqi.board
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.util.AttributeSet
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.View
+import org.json.JSONObject
+import java.io.InputStream
+import java.io.OutputStream
+import kotlin.math.ceil
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+import kotlin.random.Random
+
+/** The same native canvas hosts quick notes on phones and the desktop-style tablet workbench. */
+class InkBoard @JvmOverloads constructor(context: Context, attrs: AttributeSet? = null) : View(context, attrs) {
+    internal val editor = BoardEngine()
+    private val renderer = BoardRenderer()
+    private val input = BoardInput(this, editor, renderer)
+    internal val density get() = resources.displayMetrics.density.coerceAtLeast(.5f)
+    private val fallback get() = if (width > 0 && height > 0) Vec(width / density, height / density) else Vec(1280f, 720f)
+    private val display get() = Box(0f, 0f, max(1f, width.toFloat()), max(1f, height.toFloat()))
+    internal val fit get() = Affine.fit(editor.page.frame(fallback), display)
+    internal val worldToScreen get() = editor.page.view.then(fit)
+    private val visible get() = display.transformed(worldToScreen.inverse())
+
+    var onChanged: (() -> Unit)? = null
+    var onDrawingStarted: (() -> Unit)? = null
+    var onLimitReached: (() -> Unit)? = null
+    var onVideoRequested: ((ByteArray, String) -> Unit)? = null
+    var tool: InkTool = InkTool.PEN
+        set(value) {
+            if (field == value) return
+            input.cancel()
+            field = value
+            if (value != InkTool.SELECT && value != InkTool.LASSO) editor.deselect()
+            changed()
+        }
+    var fingerDraw = true
+    var inkColor: Int = 0xff101828.toInt()
+    var penWidth: Float = 3f
+        set(value) { if (value.isFinite()) field = value.coerceIn(.1f, 120f) }
+    var penTaper = InkTaper.TAIL
+    var ellipticalNib = false
+    var highlighterAlpha = 96
+        set(value) { field = value.coerceIn(0, 255) }
+    var washDryness = .42f
+        set(value) { if (value.isFinite()) field = value.coerceIn(0f, 1f) }
+    var washAngle = 44f
+        set(value) { if (value.isFinite()) field = normalizeAngle(value) }
+    var washFlatness = .44f
+        set(value) { if (value.isFinite()) field = value.coerceIn(0f, .9f) }
+    var eraserWidth = 32f
+        set(value) { if (value.isFinite()) field = value.coerceIn(4f, 240f) }
+    var eraseWholeStroke = true
+    var backgroundStyle: BoardBackground
+        get() = editor.page.paper
+        set(value) = editor.setPaper(value)
+    var gridSpacing: Float
+        get() = editor.page.spacing
+        set(value) = editor.setSpacing(value)
+    var pageName: String
+        get() = editor.page.name
+        set(value) = editor.rename(value)
+    val canUndo get() = editor.canUndo
+    val canRedo get() = editor.canRedo
+    val dirty get() = editor.dirty
+    val revision get() = editor.revision
+    val hasSelection get() = editor.selection.isNotEmpty()
+    val selectedText get() = editor.selectedText
+    internal val selectedFormula get() = editor.selectedFormula
+    val pageCount get() = editor.file.deck.pages.size
+    val pageIndex get() = editor.file.deck.index
+    val layerCount get() = editor.page.layers
+    val layerIndex get() = editor.page.layer
+    val zoom get() = editor.page.view.scale
+    val isSideBoard get() = editor.file.inSide
+    val availableBackgroundPages get() = MAX_PAGES - pageCount +
+        if (editor.page.elements.isEmpty() && layerCount == 1 && pageName.isEmpty()) 1 else 0
+
+    init {
+        isFocusable = true
+        isFocusableInTouchMode = true
+        isClickable = true
+        setWillNotDraw(false)
+        editor.onChanged = ::changed
+        editor.onLimitReached = { onLimitReached?.invoke() }
+    }
+
+    private fun changed() {
+        if (width > 0 && height > 0) editor.setViewport(fallback)
+        postInvalidateOnAnimation()
+        onChanged?.invoke()
+    }
+
+    internal fun style(tool: InkTool): InkStyle {
+        val taper = when (tool) {
+            InkTool.PENCIL -> InkTaper.NATURAL
+            InkTool.INK_WASH -> InkTaper.INK_WASH
+            InkTool.PEN -> penTaper
+            else -> InkTaper.NONE
+        }
+        val wash = taper == InkTaper.INK_WASH
+        return InkStyle(inkColor, penWidth, taper, tool == InkTool.HIGHLIGHTER, highlighterAlpha,
+            elliptical = ellipticalNib && !wash && !tool.isShape,
+            wash = if (wash) InkWash(washDryness, washAngle, washFlatness) else null,
+            seed = if (wash) Random.nextInt(1, Int.MAX_VALUE) else 0)
+    }
+
+    fun markSaved() = editor.markSaved()
+    fun undo() { input.cancel(); editor.undo() }
+    fun redo() { input.cancel(); editor.redo() }
+    fun clearPage() { input.cancel(); editor.clear(false) }
+    fun clearLayer() { input.cancel(); editor.clear(true) }
+    fun addPage() { input.cancel(); editor.addPage() }
+    fun duplicatePage() { input.cancel(); editor.addPage(duplicate = true) }
+    fun deletePage() { input.cancel(); editor.deletePage() }
+    fun movePage(to: Int) { input.cancel(); editor.movePage(to) }
+    fun goToPage(index: Int) { input.cancel(); editor.goTo(index) }
+    fun toggleSideBoard() { input.cancel(); editor.toggleSideBoard() }
+    fun addLayer() { input.cancel(); editor.addLayer() }
+    fun selectLayer(index: Int) { input.cancel(); editor.selectLayer(index) }
+    fun deleteLayer() { input.cancel(); editor.deleteLayer() }
+    fun selectAll() { tool = InkTool.SELECT; editor.selectAll() }
+    fun deselect() = editor.deselect()
+    fun deleteSelection() = editor.deleteSelection()
+    fun duplicateSelection() = editor.duplicateSelection()
+    fun bringSelectionToFront() = editor.arrangeSelection(true)
+    fun sendSelectionToBack() = editor.arrangeSelection(false)
+    fun replaceSelectedText(text: String) = editor.replaceText(text)
+    fun recolorSelection(color: Int) = editor.recolorSelection(color)
+    fun adjustSelectionWidth(factor: Float) = editor.setWidth(factor)
+
+    fun rotateSelection(degrees: Float) {
+        val pivot = editor.selectionBounds?.center ?: return
+        editor.transformSelection(Affine.about(pivot, Affine.rotate(Math.toRadians(degrees.toDouble()).toFloat())))
+    }
+
+    fun scaleSelection(factor: Float) {
+        val pivot = editor.selectionBounds?.center ?: return
+        if (factor > 0 && factor.isFinite()) editor.transformSelection(Affine.about(pivot, Affine.scale(factor)))
+    }
+
+    fun resetView() = editor.setView(Affine.IDENTITY)
+    fun fitAll() {
+        val bounds = editor.page.elements.map { it.bounds }.reduceOrNull(Box::union)
+        if (bounds == null) resetView() else {
+            val target = editor.page.frame(fallback)
+            val scale = Affine.fit(bounds, target, .88f).scale.coerceIn(.05f, 32f)
+            editor.setView(Affine.translate(bounds.center * -1f).then(Affine.scale(scale)).then(Affine.translate(target.center)))
+        }
+    }
+    fun zoomBy(factor: Float) = zoomAround(factor, display.center)
+    internal fun zoomAround(factor: Float, screen: Vec) {
+        if (!factor.isFinite() || factor <= 0f) return
+        val ratio = (zoom * factor).coerceIn(.05f, 32f) / zoom
+        editor.setView(editor.page.view.then(Affine.about(fit.inverse()(screen), Affine.scale(ratio))))
+    }
+
+    fun newDocument() {
+        input.cancel()
+        renderer.clear()
+        editor.load(BoardFile())
+    }
+    fun save(output: OutputStream) = snapshot().save(output)
+    fun load(input: InputStream) = load(BoardSnapshot.load(input))
+    fun load(snapshot: BoardSnapshot) {
+        input.cancel()
+        renderer.clear()
+        editor.load(snapshot.document)
+    }
+    fun snapshot() = BoardSnapshot(editor.file, revision, fallback)
+
+    /** Isolate selected elements, including their affine transforms, before sharing a cropped attachment. */
+    internal fun selectionSnapshot(): BoardSnapshot? {
+        val ids = editor.selection
+        if (ids.isEmpty()) return null
+        val items = editor.page.elements.filter { it.id in ids }
+        if (items.size != ids.size || items.mapTo(mutableSetOf()) { it.id } != ids) return null
+        val bounds = items.map { it.bounds }.reduce(Box::union)
+        val region = bounds.inflated(max(6f, max(bounds.width, bounds.height) * .05f))
+        val viewport = Vec(region.width, region.height)
+        val isolated = BoardPage(items, layers = editor.page.layers, paper = editor.page.paper,
+            spacing = editor.page.spacing, viewport = viewport, view = Affine.translate(Vec(-region.left, -region.top)))
+        return BoardSnapshot(BoardFile(Deck(listOf(isolated))), revision, viewport)
+    }
+
+    fun addImage(bytes: ByteArray): Boolean {
+        val info = BoardImages.inspect(bytes)
+        val area = visible
+        val scale = min(area.width / info.size.x, area.height / info.size.y) * .65f
+        val half = info.size * (scale / 2)
+        val item = BoardObject(ObjectKind.IMAGE, Box.between(area.center - half, area.center + half),
+            data = bytes.copyOf(), contentType = info.mime, name = "Image")
+        return insert(item)
+    }
+
+    fun addVideo(bytes: ByteArray, poster: ByteArray?, mime: String = "video/mp4", name: String = "Video"): Boolean {
+        require(bytes.size in 1..MAX_MEDIA && mime.startsWith("video/"))
+        val size = poster?.let { BoardImages.inspect(it).size } ?: Vec(16f, 9f)
+        val area = visible
+        val half = size * (min(area.width / size.x, area.height / size.y) * .32f)
+        return insert(BoardObject(ObjectKind.VIDEO, Box.between(area.center - half, area.center + half),
+            data = bytes.copyOf(), poster = poster?.copyOf(), contentType = mime, name = name))
+    }
+
+    private fun insert(item: BoardObject): Boolean {
+        input.cancel()
+        val inserted = editor.insertObject(item)
+        if (inserted) tool = InkTool.SELECT
+        return inserted
+    }
+
+    fun insertText(text: String, size: Float = 24f): Boolean {
+        if (text.isBlank() || !size.isFinite()) return false
+        val value = text.take(20_000)
+        val area = visible
+        val font = size.coerceIn(8f, 400f)
+        val width = min(area.width * .8f, max(5f * font, value.lineSequence().maxOf { it.length } * font + font))
+        val lines = value.lineSequence().sumOf { max(1, ceil(it.length * font / max(width, 1f)).toInt()) }
+        val half = Vec(width * .5f, min(10_000f, max(1f, lines * .9f) * font))
+        return insert(BoardObject(ObjectKind.TEXT, Box.between(area.center - half, area.center + half),
+            text = value, textSize = font, color = inkColor))
+    }
+
+    internal fun putFormula(latex: String, size: Float = 32f, editing: BoardObject? = null,
+                            fromAssistant: Boolean = false): Boolean {
+        if (latex.length > FormulaSource.MAX_EDITABLE || latex.isBlank() || size !in 8f..400f) return false
+        val area = visible
+        val color = editing?.color ?: inkColor
+        val drawing = FormulaDrawing(latex, size, color)
+        val frame = drawing.frame(editing?.rect?.center ?: area.center,
+            max(editing?.rect?.width ?: 0f, area.width * .88f).coerceAtMost(20_000f),
+            max(editing?.rect?.height ?: 0f, area.height * .72f).coerceAtMost(20_000f))
+        if (!frame.corners().all(Vec::valid)) return false
+        if (editing != null) {
+            input.cancel()
+            return editor.replaceFormula(editing, latex, size, frame)
+        }
+        val attributes = JSONObject().put("Source", if (fromAssistant) "ai" else "manual")
+            .put("CreatedAt", System.currentTimeMillis()).toString()
+        return insert(BoardObject(ObjectKind.FORMULA, frame, text = latex, textSize = size,
+            color = color, attributes = attributes))
+    }
+
+    fun addBackgroundPage(bytes: ByteArray) = addBackgroundPages(listOf(bytes))
+    fun addBackgroundPages(images: List<ByteArray>, ink: List<String> = emptyList()): Boolean {
+        if (images.isEmpty() || images.size > availableBackgroundPages) return false
+        return addBackgroundPages(BackgroundPages.prepare(images, ink))
+    }
+    fun addBackgroundPages(prepared: BackgroundPages): Boolean {
+        input.cancel()
+        return editor.insertPages(prepared.pages, reuseBlank = true)
+    }
+
+    internal fun exportStrokes(activeLayerOnly: Boolean = false) = editor.exportStrokes(activeLayerOnly)
+    internal fun insertStrokes(strokes: List<Stroke>): Boolean {
+        input.cancel()
+        val inserted = editor.insertStrokes(strokes, visible)
+        if (inserted) tool = InkTool.SELECT
+        return inserted
+    }
+
+    fun exportBitmap(): Bitmap = exportPageBitmap(pageIndex)
+    fun exportPageBitmap(index: Int): Bitmap {
+        val snap = snapshot()
+        val ratio = snap.pageRatio(index)
+        val longEdge = max(1600, max(width, height)).coerceAtMost(3840)
+        val w = if (ratio >= 1f) longEdge else (longEdge * ratio).roundToInt().coerceAtLeast(1)
+        val h = if (ratio <= 1f) longEdge else (longEdge / ratio).roundToInt().coerceAtLeast(1)
+        return snap.exportPageBitmap(index, w, h)
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        input.cancel()
+        if (w > 0 && h > 0) editor.setViewport(fallback)
+    }
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        input.draw(canvas)
+    }
+    override fun onDetachedFromWindow() {
+        input.cancel()
+        renderer.clear()
+        super.onDetachedFromWindow()
+    }
+    // BoardInput.finish invokes performClick only for taps, excluding drags and pinch gestures.
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(event: MotionEvent) = if (isEnabled) input.touch(event) else false
+    override fun performClick(): Boolean {
+        super.performClick()
+        return true
+    }
+    override fun onGenericMotionEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_SCROLL) {
+            val steps = event.getAxisValue(MotionEvent.AXIS_VSCROLL)
+            if (steps != 0f) {
+                zoomAround(Math.pow(1.12, steps.toDouble()).toFloat(), Vec(event.x, event.y))
+                return true
+            }
+        }
+        return super.onGenericMotionEvent(event)
+    }
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        when {
+            event.isCtrlPressed && keyCode == KeyEvent.KEYCODE_Z -> if (event.isShiftPressed) redo() else undo()
+            event.isCtrlPressed && keyCode == KeyEvent.KEYCODE_Y -> redo()
+            event.isCtrlPressed && keyCode == KeyEvent.KEYCODE_A -> selectAll()
+            event.isCtrlPressed && keyCode == KeyEvent.KEYCODE_D -> duplicateSelection()
+            event.isCtrlPressed && keyCode == KeyEvent.KEYCODE_0 -> resetView()
+            keyCode == KeyEvent.KEYCODE_ESCAPE -> { input.cancel(); deselect() }
+            keyCode == KeyEvent.KEYCODE_FORWARD_DEL || keyCode == KeyEvent.KEYCODE_DEL -> deleteSelection()
+            keyCode == KeyEvent.KEYCODE_PAGE_DOWN -> goToPage(pageIndex + 1)
+            keyCode == KeyEvent.KEYCODE_PAGE_UP -> goToPage(pageIndex - 1)
+            else -> return super.onKeyDown(keyCode, event)
+        }
+        return true
+    }
+}

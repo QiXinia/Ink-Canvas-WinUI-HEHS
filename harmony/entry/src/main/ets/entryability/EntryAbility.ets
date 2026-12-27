@@ -2,32 +2,66 @@
 import { AbilityConstant, UIAbility, Want } from '@kit.AbilityKit';
 import { window } from '@kit.ArkUI';
 import { hilog } from '@kit.PerformanceAnalysisKit';
-import { fileIo } from '@kit.CoreFileKit';
-import { parseSettings, setLanguage } from '@inkcanvas/core';
-import { is2in1 } from '@inkcanvas/platform';
+import { systemShare } from '@kit.ShareKit';
+import { applySavedLanguage } from './AppLanguage';
+import { is2in1, isPhone } from '@inkcanvas/platform';
+import { IncomingCourseware, parseIncomingFile, parseSharedFile, VIEW_DOCUMENT, SHARE_DOCUMENT } from '../pages/IncomingCourseware';
+import { INKCAST_STOP } from '../pages/InkCastPages';
 import { desktopToolbar, supportsTabletToolbar } from './DesktopToolbar';
 
-// 在页面构建前装载语言：读取 Settings.json 的 appearance.language。
-// 读取失败（首次启动 / 文件损坏）时回退 auto，由系统语言决定。
-function applySavedLanguage(filesDir: string): void {
-  let language = 'auto';
-  try {
-    const path = filesDir + '/Settings.json';
-    if (fileIo.accessSync(path)) {
-      language = parseSettings(fileIo.readTextSync(path)).appearance.language;
-    }
-  } catch (e) {
-    hilog.warn(0x0000, 'InkCanvas', 'language settings unavailable: %{public}s', String(e));
-  }
-  setLanguage(language);
-}
-
 export default class EntryAbility extends UIAbility {
+  private documentRequest: number = 0;
+  private acceptedRequest: number = 0;
+
   onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
     hilog.info(0x0000, 'InkCanvas', 'onCreate');
-    applySavedLanguage(this.context.filesDir);
+    applySavedLanguage(this.context);
+    if (this.receiveDocument(want)) {
+      AppStorage.setOrCreate('launchMode', isPhone() ? 'board' : 'document');
+      return;
+    }
     const mode = want.parameters !== undefined ? want.parameters['mode'] : undefined;
-    AppStorage.setOrCreate('launchMode', typeof mode === 'string' ? mode : 'annotate');
+    AppStorage.setOrCreate('launchMode', typeof mode === 'string' ? mode : (isPhone() ? 'board' : 'annotate'));
+  }
+
+  onNewWant(want: Want, launchParam: AbilityConstant.LaunchParam): void {
+    this.receiveDocument(want);
+  }
+
+  private receiveDocument(want: Want): boolean {
+    if (want.action !== VIEW_DOCUMENT && want.action !== SHARE_DOCUMENT) return false;
+    const request = ++this.documentRequest;
+    const own = this.context.abilityInfo.bundleName;
+    if (want.action === SHARE_DOCUMENT) {
+      void this.receiveShare(want, request, own);
+    } else {
+      this.queueDocument(request, parseIncomingFile(want.action, want.uri ?? '', want.type ?? '', want.flags ?? 0, own));
+    }
+    return true;
+  }
+
+  private async receiveShare(want: Want, request: number, own: string): Promise<void> {
+    let file: IncomingCourseware | null = null;
+    try {
+      if (canIUse('SystemCapability.Collaboration.SystemShare')) {
+        const records = (await systemShare.getSharedData(want)).getRecords();
+        if (records.length === 1) {
+          file = parseSharedFile(records[0].uri ?? '', records[0].utd, want.flags ?? 0, own);
+        }
+      }
+    } catch {
+      // A sender can revoke the grant or supply an invalid record. Nothing to log.
+    }
+    this.queueDocument(request, file);
+  }
+
+  private queueDocument(request: number, file: IncomingCourseware | null): void {
+    // Keep one grant in memory. An earlier async share cannot replace a newer file,
+    // even after the page consumed it. An invalid request never drops a pending file.
+    if (request <= this.acceptedRequest) return;
+    if (file !== null) this.acceptedRequest = request;
+    else if (request !== this.documentRequest || AppStorage.get<string>('incomingCourseware')) return;
+    AppStorage.setOrCreate('incomingCourseware', JSON.stringify(file));
   }
 
   onWindowStageCreate(windowStage: window.WindowStage): void {
@@ -37,9 +71,9 @@ export default class EntryAbility extends UIAbility {
         hilog.error(0x0000, 'InkCanvas', 'loadContent failed: %{public}s', JSON.stringify(err));
       }
     });
-    // 电脑/平板的主页面仍需先完成全屏布局初始化。电脑悬浮工具栏使用独立
-    // Ability，主窗口随后可由工具栏最小化；直接启动时不能让主页面停留在
-    // 一个未完成布局的小型自由窗中，否则 ArkUI 内容会被裁剪成空白区域。
+    // 电脑悬浮窗与平板自由多窗需保留系统窗口布局和手势区域；沉浸式全屏
+    // 仅用于手机主窗口，避免改变自由窗的内容尺寸和初次绘制区域。
+    if (is2in1() || supportsTabletToolbar()) return;
     try {
       const main = windowStage.getMainWindowSync();
       main.setWindowLayoutFullScreen(true);
@@ -49,7 +83,14 @@ export default class EntryAbility extends UIAbility {
     }
   }
 
+  onBackground(): void {
+    this.context.eventHub.emit(INKCAST_STOP);
+  }
+
   onWindowStageDestroy(): void {
+    this.acceptedRequest = ++this.documentRequest;
+    AppStorage.setOrCreate('incomingCourseware', '');
+    this.context.eventHub.emit(INKCAST_STOP);
     if (is2in1() || supportsTabletToolbar()) desktopToolbar.releaseStage();
   }
 }

@@ -1,0 +1,180 @@
+import { t } from '@inkcanvas/core';
+import { IconGlyph, INK_ICON_REGULAR } from './IconGlyph';
+import { WindowsGlyph } from './WindowsGlyphs';
+import { selectionActions } from './MobileLayout';
+import { themeTokens } from './ThemeTokens';
+import { panelBackground, panelBlurStyle } from './PanelStyle';
+import { packedSwatch, PEN_COLORS_DARK, Swatch } from './PenPaletteCatalog';
+
+@Component
+export struct SelectionBar {
+  @StorageProp(INK_ICON_REGULAR) regular: boolean = true;
+  @Prop dark: boolean = false;
+  @Prop enableBlur: boolean = false;
+  @Prop useIconFont: boolean = false;
+  @Prop widthVp: number = 344;
+  @Prop cloneMode: boolean = false;
+  @Prop hasInk: boolean = true;
+  @Prop canRaise: boolean = false;
+  @Prop canLower: boolean = false;
+  @State private group: string = '';
+  onCommand: (key: string) => void = () => {};
+  onArrange: (layer: number) => void = () => {};
+  onColor: (packed: number) => void = () => {};
+
+  private foreground(key: string): string {
+    if (key === 'delete') return this.dark ? '#FFFFB4AB' : '#FFB42318';
+    if (key === 'clone' && this.cloneMode) return '#FFFFFFFF';
+    return themeTokens(this.dark).textPrimary;
+  }
+
+  private activate(key: string): void {
+    if (key === 'colors' || key === 'more' || key === '') this.group = key;
+    else this.onCommand(key);
+  }
+
+  @Builder
+  private Item(key: string, label: string, glyph: number, fallback: string) {
+    Row({ space: 6 }) {
+      if (key === 'clone') {
+        Stack() {
+          Row().width(15).height(15).border({ color: this.foreground(key), width: 1.6, radius: 3 })
+            .offset({ x: -3, y: -3 })
+          Row().width(15).height(15).border({ color: this.foreground(key), width: 1.6, radius: 3 })
+            .backgroundColor(this.cloneMode ? '#FF0067C0' : themeTokens(this.dark).surface).offset({ x: 3, y: 3 })
+        }.width(24).height(24)
+      } else if (key === 'thicker' || key === 'thinner') {
+        Column({ space: 3 }) {
+          Row().width(22).height(key === 'thicker' ? 5 : 2).backgroundColor(this.foreground(key)).borderRadius(3)
+          Text(fallback).fontSize(16).lineHeight(16).fontWeight(FontWeight.Medium).fontColor(this.foreground(key))
+        }
+      } else if (key === 'colors') {
+        Row({ space: 2 }) {
+          ForEach(['#FFEA580C', '#FF16A34A', '#FF2563EB'], (hex: string) => {
+            Row().height(20).width(6).backgroundColor(hex).borderRadius(3)
+          }, (hex: string) => hex)
+        }.rotate({ angle: 18 })
+      } else {
+        IconGlyph({ symbol: '', fallback: fallback, size: 21, color: this.foreground(key), enabled: false,
+          fluentCodepoint: glyph, regular: this.regular, useIconFont: this.useIconFont })
+      }
+      if (this.widthVp >= 590 && ['clone', 'delete', 'colors', 'more'].includes(key)) {
+        Text(label).fontSize(13).fontColor(this.foreground(key)).maxLines(1)
+          .constraintSize({ maxWidth: 54 }).textOverflow({ overflow: TextOverflow.Ellipsis })
+      }
+    }.height(48).padding({ left: 10, right: 10 }).constraintSize({ minWidth: 48 }).justifyContent(FlexAlign.Center)
+      .backgroundColor(key === 'clone' && this.cloneMode ? '#FF0067C0' : Color.Transparent).borderRadius(10)
+      .accessibilityText(label).bindTips(label).focusable(true).onClick(() => this.activate(key))
+  }
+
+  @Builder
+  private CloneButton() {
+    this.Item('clone', this.cloneMode ? t('app.selection.cloneOn') : t('controls.selectionToolbar.clone'), 0, '⧉')
+  }
+
+  @Builder
+  private ColorsButton() {
+    this.Item('colors', t('modules.infinite.pens.inkColor'), 0, '')
+  }
+
+  @Builder
+  private WidthButtons() {
+    this.Item('thicker', t('controls.selectionToolbar.thicker'), 0, '+')
+    this.Item('thinner', t('controls.selectionToolbar.thinner'), 0, '−')
+  }
+
+  @Builder
+  private DeleteButton() {
+    this.Item('delete', t('controls.selectionToolbar.delete'), WindowsGlyph.Delete, '×')
+  }
+
+  @Builder
+  private Arrange(layer: number, label: string, available: boolean) {
+    Text(label).fontSize(14).fontColor(themeTokens(this.dark).textPrimary).textAlign(TextAlign.Center)
+      .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
+      .height(48).padding({ left: 10, right: 10 }).constraintSize({ minWidth: 48, maxWidth: 126 })
+      .enabled(available).focusable(available).opacity(available ? 1 : 0.38)
+      .accessibilityText(label).bindTips(label).onClick(() => this.onArrange(layer))
+  }
+
+  @Builder
+  private Palette() {
+    Scroll() {
+      Row() {
+        ForEach(PEN_COLORS_DARK, (swatch: Swatch) => {
+          Row() {
+            Circle().width(26).height(26).fill('rgb(' + swatch.R + ',' + swatch.G + ',' + swatch.B + ')')
+              .stroke(themeTokens(this.dark).stroke).strokeWidth(1)
+          }.width(48).height(48).justifyContent(FlexAlign.Center).accessibilityText(t(swatch.LabelKey))
+            .focusable(true).bindTips(t(swatch.LabelKey))
+            .onClick(() => { this.onColor(packedSwatch(swatch)); this.group = ''; })
+        }, (swatch: Swatch) => swatch.Name)
+      }
+    }.scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Auto).layoutWeight(1)
+  }
+
+  @Builder
+  private More() {
+    Scroll() {
+      Row() {
+        Button(t('controls.assistant.status.capturing')).height(44).fontSize(14)
+          .constraintSize({ minWidth: 92, maxWidth: 146 }).margin({ left: 3, right: 3 })
+          .onClick(() => { this.group = ''; this.onCommand('assistantSelection'); })
+        if (!selectionActions(this.widthVp).clone) {
+          this.CloneButton()
+        }
+        if (this.hasInk && !selectionActions(this.widthVp).colors) {
+          this.ColorsButton()
+        }
+        if (!selectionActions(this.widthVp).remove) {
+          this.DeleteButton()
+        }
+        if (this.hasInk) {
+          if (!selectionActions(this.widthVp).widths) {
+            this.WidthButtons()
+          }
+          this.Item('restore', t('controls.selectionToolbar.resetThickness'), WindowsGlyph.Undo, '↶')
+        }
+        this.Item('recognize', t('app.ai.recognizeQuestion'), WindowsGlyph.Agent, 'AI')
+        this.Arrange(0, t('controls.selectionToolbar.bringToFront'), this.canRaise)
+        this.Arrange(1, t('controls.selectionToolbar.moveForward'), this.canRaise)
+        this.Arrange(2, t('controls.selectionToolbar.moveBackward'), this.canLower)
+        this.Arrange(3, t('controls.selectionToolbar.sendToBack'), this.canLower)
+      }
+    }.scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Auto).layoutWeight(1)
+  }
+
+  build() {
+    Row() {
+      if (this.group.length) {
+        this.Item('', t('controls.selectionToolbar.collapse'), WindowsGlyph.PageLeft, '‹')
+        if (this.group === 'colors' && this.hasInk) {
+          this.Palette()
+        } else {
+          this.More()
+        }
+      } else {
+        if (selectionActions(this.widthVp).clone) {
+          this.CloneButton()
+        }
+        if (this.hasInk) {
+          if (selectionActions(this.widthVp).colors) {
+            this.ColorsButton()
+          }
+          if (selectionActions(this.widthVp).widths) {
+            this.WidthButtons()
+          }
+        }
+        if (selectionActions(this.widthVp).remove) {
+          this.DeleteButton()
+        }
+        this.Item('more', t('modules.library.inspector.more'), WindowsGlyph.Tools, '…')
+      }
+      if (!this.group.length || selectionActions(this.widthVp).clone) {
+        this.Item('clear', t('controls.selectionToolbar.cancel'), WindowsGlyph.Close, '×')
+      }
+    }.padding(4).justifyContent(FlexAlign.SpaceEvenly).width(this.widthVp).height(56)
+      .backgroundColor(panelBackground(this.dark, this.enableBlur)).backgroundBlurStyle(panelBlurStyle(this.enableBlur))
+      .borderRadius(16).shadow(ShadowStyle.OUTER_DEFAULT_SM)
+  }
+}

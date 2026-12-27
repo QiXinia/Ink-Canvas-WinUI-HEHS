@@ -54,7 +54,14 @@ public sealed partial class BoardWindow
         foreach (var command in commands.Where(command => command.Placement == CommandPlacement.QuickTool))
             Add(tools, Tile(ExtensionCommandIcons.For(command), command.Title, () => Launch(command)));
         Add(tools, Tile(Glyphs.Replay, Loc.T("board.more.replay"), () => Run(() => _shell?.OpenReplay())));
-        Add(tools, Tile(Glyphs.Pen, Loc.T("board.more.laser"), () => Run(() => _shell?.UseLaser())));
+
+        var insertCommands = commands.Where(command => command.Placement == CommandPlacement.Insert).ToArray();
+        if (insertCommands.Length > 0)
+        {
+            var insert = Section(Loc.T("controls.insert.title"), 2);
+            foreach (var command in insertCommands)
+                Add(insert, Card(ExtensionCommandIcons.For(command), command.Title, () => Launch(command)));
+        }
 
         var canvas = Section(Loc.T("board.more.canvasAndView"), 4);
         Add(canvas, Tile("\uE692", Loc.T("board.more.fullscreen"), () => SetFullscreen(!_isFullscreen), () => _isFullscreen));

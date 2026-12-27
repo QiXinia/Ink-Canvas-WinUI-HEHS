@@ -48,8 +48,8 @@ public static class SlideMappingInspector
             orderChanged = !IsAscending(matched.Select(m => m.CurrentIndex));
         }
 
-        bool countChanged = archive.Presentation is not null
-            && archive.Presentation.SlideCount != current.Count;
+        bool countChanged = (archive.StoredSlideCount ?? archive.Presentation?.SlideCount) is int storedCount
+            && storedCount != current.Count;
 
         return new SlideMappingIssue(countChanged, orderChanged, missing);
     }

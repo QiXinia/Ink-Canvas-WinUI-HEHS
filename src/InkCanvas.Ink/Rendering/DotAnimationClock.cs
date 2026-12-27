@@ -3,7 +3,7 @@ using Microsoft.UI.Dispatching;
 
 namespace InkCanvas.Ink.Rendering;
 
-/// <summary>Requests frames only while confirmed taps are settling to their final diameter.</summary>
+/// <summary>Advances transient ink animations and input holds on the UI thread.</summary>
 public sealed class DotAnimationClock : IDisposable
 {
     private readonly InkController _controller;
@@ -42,7 +42,7 @@ public sealed class DotAnimationClock : IDisposable
     private void UpdateTimer()
     {
         if (_controller.DotAnimations.Count == 0 && !_controller.HasPendingShapeHold
-            && _controller.LaserTrail.Count == 0 && !_controller.HasPendingTouchLift) _timer.Stop();
+            && !_controller.HasPendingLaserFade && !_controller.HasPendingTouchLift) _timer.Stop();
         else if (!_timer.IsRunning)
         {
             _lastTick = Stopwatch.GetTimestamp();

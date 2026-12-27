@@ -1,0 +1,5 @@
+{
+  "settings.extensions.developer.title": "Entwickleroptionen",
+  "settings.extensions.developer.enabled": "Entwickleroptionen aktivieren",
+  "settings.extensions.developer.note": "Nur bei aktivierter Option werden Entwicklermodule importiert und angezeigt. Starten Sie Ink Canvas nach einer Änderung neu."
+}

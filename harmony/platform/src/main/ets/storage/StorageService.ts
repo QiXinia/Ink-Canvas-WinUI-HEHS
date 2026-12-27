@@ -46,7 +46,7 @@ export class StorageService {
     }
   }
 
-  writeTextAtomic(relative: string, text: string): boolean {
+  writeTextAtomic(relative: string, text: string, durable: boolean = false): boolean {
     const path = this.fullPath(relative);
     const temp = path + '.tmp';
     try {
@@ -60,6 +60,7 @@ export class StorageService {
         if (fileIo.writeSync(file.fd, bytes.buffer as ArrayBuffer) !== bytes.length) {
           throw new Error('Incomplete write');
         }
+        if (durable) fileIo.fsyncSync(file.fd);
       } finally {
         fileIo.closeSync(file);
       }
@@ -85,36 +86,29 @@ export class StorageService {
     }
   }
 
-  importUriToSandbox(uri: string, name: string): string | null {
-    try {
-      const src = fileIo.openSync(uri, fileIo.OpenMode.READ_ONLY);
-      const stat = fileIo.statSync(src.fd);
-      const buffer = new ArrayBuffer(stat.size);
-      fileIo.readSync(src.fd, buffer);
-      fileIo.closeSync(src);
-      const destPath = this.fullPath(name);
-      const dest = fileIo.openSync(destPath, fileIo.OpenMode.CREATE | fileIo.OpenMode.READ_WRITE | fileIo.OpenMode.TRUNC);
-      fileIo.writeSync(dest.fd, buffer);
-      fileIo.closeSync(dest);
-      return destPath;
-    } catch (e) {
-      hilog.error(DOMAIN, TAG, 'importUri failed: %{public}s', String(e));
-      return null;
-    }
-  }
-
+  // Video needs a local path while the page is visible. Only publish a file after
+  // every part has been written and the final length is known to match.
   writeBytes(relative: string, buffer: ArrayBuffer): boolean {
     const path = this.fullPath(relative);
+    const temp = path + '.tmp';
     try {
       const dir = path.substring(0, path.lastIndexOf('/'));
-      if (dir.length > 0 && !fileIo.accessSync(dir)) {
-        fileIo.mkdirSync(dir, true);
-      }
-      const file = fileIo.openSync(path, fileIo.OpenMode.CREATE | fileIo.OpenMode.READ_WRITE | fileIo.OpenMode.TRUNC);
-      fileIo.writeSync(file.fd, buffer);
-      fileIo.closeSync(file);
+      if (dir.length > 0 && !fileIo.accessSync(dir)) fileIo.mkdirSync(dir, true);
+      const file = fileIo.openSync(temp, fileIo.OpenMode.CREATE | fileIo.OpenMode.WRITE_ONLY | fileIo.OpenMode.TRUNC);
+      try {
+        let offset = 0;
+        while (offset < buffer.byteLength) {
+          const part = buffer.slice(offset, Math.min(buffer.byteLength, offset + 1024 * 1024));
+          const written = fileIo.writeSync(file.fd, part);
+          if (written <= 0 || written > part.byteLength) throw new Error('incomplete write');
+          offset += written;
+        }
+        if (!offset || fileIo.statSync(file.fd).size !== offset) throw new Error('incomplete file');
+      } finally { fileIo.closeSync(file); }
+      fileIo.renameSync(temp, path);
       return true;
     } catch (e) {
+      this.delete(relative + '.tmp');
       return false;
     }
   }

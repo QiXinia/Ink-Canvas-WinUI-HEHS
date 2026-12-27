@@ -30,7 +30,7 @@ internal static class InfiniteBoardRegression
     {
         Directory.CreateDirectory(directory);
         var checks = new List<object>();
-        using var services = new AppServices(Path.Combine(directory, "settings"));
+        using var services = new AppServices(Path.Combine(directory, "settings-" + Guid.NewGuid().ToString("N")));
         services.Settings.Startup.IsAutoUpdate = false;
         services.Settings.PowerPoint.PowerPointSupport = false;
         using var shell = new ShellController(services);
@@ -131,7 +131,7 @@ internal static class InfiniteBoardRegression
             await artboard.WaitAsync(TimeSpan.FromSeconds(3));
             var list = Descendants(nav.Pane).OfType<ListView>().Single();
             Check("navigator shows named bookmarks and artboards", list.Items.Cast<ListViewItem>()
-                .Select(item => ((TextBlock)item.Content).Text).SequenceEqual(["书签 · 章节一", "区域 · 课堂任务"]));
+                .Select(item => ((TextBlock)item.Content).Text).SequenceEqual(new[] { "书签 · 章节一", "区域 · 课堂任务" }));
 
             var jump = type.GetMethod("JumpTo", binding);
             ink.SetView(Matrix3x2.Identity);
@@ -315,7 +315,7 @@ internal static class InfiniteBoardRegression
 
             void OpenMore() => Invoke(Find(bar.Bar, "工具"));
         }
-        catch (Exception error) { checks.Add(new { check = "infinite board exception", passed = false, error = error.ToString() }); }
+        catch (Exception error) { Environment.ExitCode = 1; checks.Add(new { check = "infinite board exception", passed = false, error = error.ToString() }); }
         finally
         {
             shell.Dispose();
@@ -323,7 +323,11 @@ internal static class InfiniteBoardRegression
             Application.Current.Exit();
         }
 
-        void Check(string check, bool passed) => checks.Add(new { check, passed });
+        void Check(string check, bool passed)
+        {
+            if (!passed) Environment.ExitCode = 1;
+            checks.Add(new { check, passed });
+        }
     }
 
     private static bool HasSavedBrush(InkController ink) => ink.Tool == InkTool.Highlighter
@@ -373,8 +377,8 @@ internal static class InfiniteBoardRegression
         ink.Document.Changed += cache.Invalidate;
         var cut = AddLine(32, 32, 0);
         AddLine(240, 32, 1);
-        board.AddNativeBoardObjects([new BoardTextObject { Content = "便签", Left = 230, Top = 24,
-            Width = 120, Height = 64, BackgroundColor = "#FFFFE6A0" }], [], "便签");
+        board.AddNativeBoardObjects(new[] { new BoardTextObject { Content = "便签", Left = 230, Top = 24,
+            Width = 120, Height = 64, BackgroundColor = "#FFFFE6A0" } }, Array.Empty<BoardFormulaObject>(), "便签");
         AddLine(248, 54, 3);
         AddLine(400, 70, 4);
         var distant = AddLine(1300, 32, 5);

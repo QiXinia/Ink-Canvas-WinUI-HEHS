@@ -10,6 +10,9 @@ public sealed partial class ShellController
     private bool _sideBoardTarget;
     private bool _assistantHiddenWithSideBoard;
     private BoardWindow ActiveBoardWindow => _sideBoardTarget ? _sideBoard ?? _board : _board;
+    internal BoardWindow ActiveBoardWindowForToolbar => ActiveBoardWindow;
+    internal bool IsSideBoardTarget => _sideBoardTarget && _sideBoard?.AppWindow.IsVisible == true;
+    internal void RefreshMainBoardToolbar() => _board?.RefreshSharedToolbar();
     internal BoardWindow MainBoardWindow => _board;
     internal bool IsSideBoardVisible => _sideBoard?.AppWindow.IsVisible == true;
 
@@ -40,6 +43,7 @@ public sealed partial class ShellController
         _sideBoard.RestoreFromAnnotation();
         WindowActivation.Show(_sideBoard);
         SetSideBoardTarget(true);
+        _sideBoard.PlaySideBoardEntrance();
         if (_assistantHiddenWithSideBoard)
         {
             _assistantHiddenWithSideBoard = false;
@@ -74,9 +78,11 @@ public sealed partial class ShellController
     private void SetSideBoardTarget(bool side)
     {
         if (_sideBoardTarget == side) return;
+        _boardControlGeneration++;
         _sideBoardTarget = side;
         _shapePicker?.Close();
         _palette?.Close();
+        _board?.RefreshSharedToolbar();
         CanvasToolTargetChanged?.Invoke();
         Assistant?.NotifyBoardChanged();
     }
@@ -87,6 +93,7 @@ public sealed partial class ShellController
         _shapePicker?.Close();
         _palette?.Close();
         CanvasToolTargetChanged?.Invoke();
+        _board?.RefreshSharedToolbar();
         Assistant?.NotifyBoardChanged();
     }
 }

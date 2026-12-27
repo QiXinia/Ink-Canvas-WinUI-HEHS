@@ -57,10 +57,10 @@
       "expected": "tail z"
     },
     {
-      "id": "format-two-digit-stays-literal",
+      "id": "format-two-digit-placeholder",
       "fn": "formatMessage",
       "input": ["{10}", ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k"]],
-      "expected": "{10}"
+      "expected": "k"
     },
     {
       "id": "format-non-digit-brace-stays-literal",

@@ -21,7 +21,7 @@ internal sealed class GeometryFunctionTable : UserControl
     private readonly ComboBox _function = new() { Header = Loc.T("modules.geometry.functionTable.function"), MinHeight = 40, HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly NumberBox _minimum = Box(Loc.T("modules.geometry.functionTable.start"), -5), _maximum = Box(Loc.T("modules.geometry.functionTable.end"), 5), _step = Box(Loc.T("modules.geometry.functionTable.step"), 1);
     private readonly NumberBox _probe = Box(Loc.T("modules.geometry.functionTable.probeX"), 0);
-    private readonly SegmentedSelector _mode = new([Loc.T("modules.geometry.functionTable.valueTable"), Loc.T("modules.geometry.functionTable.pointProbe"), Loc.T("modules.geometry.functionTable.interval")], columns: 3);
+    private readonly SegmentedSelector _mode = new(new[] { Loc.T("modules.geometry.functionTable.valueTable"), Loc.T("modules.geometry.functionTable.pointProbe"), Loc.T("modules.geometry.functionTable.interval") }, columns: 3);
     private readonly CheckBox _columns = new() { Content = Loc.T("modules.geometry.functionTable.derivativeCurvatureDifference") };
     private readonly CheckBox _projections = new() { Content = Loc.T("modules.geometry.functionTable.coordinateProjection") };
     private readonly CheckBox _tangent = new() { Content = Loc.T("modules.geometry.functionTable.tangent") };

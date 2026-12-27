@@ -24,6 +24,15 @@ export interface CardPlacement {
 export const SAFE_MARGIN: number = 12;
 export const CARD_GAP: number = 12;
 
+// Keyboard, split-screen and landscape layouts can be shorter than the old
+// minimum card height. Keep the composer on screen and scroll the body instead.
+export function assistantCardSize(width: number, height: number): CardSize {
+  return {
+    Width: Math.max(1, Math.min(360, width - SAFE_MARGIN * 2)),
+    Height: Math.max(1, Math.min(520, height - SAFE_MARGIN * 2))
+  };
+}
+
 export enum CardSide {
   Below = 0,
   Above = 1,

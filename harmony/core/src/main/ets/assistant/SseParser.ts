@@ -1,6 +1,7 @@
 // @parity src/InkCanvas.Features/Update/UpdateService.cs（HTTP 流读取；SSE 解析为新增）
 // Server-Sent Events 增量解析：兼容 OpenAI Chat Completions 的 delta 与自定义事件协议。
 // 纯文本输入、纯事件输出，不含网络代码；platform 层负责把网络分块喂进来。
+import { AssistantProtocol } from './AssistantWire';
 import { AssistantEventType, emptyEvent } from './AssistantTypes';
 import type { AssistantEvent, AssistantToolCall } from './AssistantTypes';
 
@@ -210,7 +211,66 @@ function toolCallEvent(envelope: AssistantEnvelope): AssistantEvent {
   return event;
 }
 
+interface StreamDelta {
+  type?: string;
+  text?: string;
+}
+interface StreamPart {
+  text?: string;
+  thought?: boolean;
+}
+interface StreamContent {
+  parts?: StreamPart[];
+}
+interface StreamCandidate {
+  content?: StreamContent;
+}
+interface ProviderFrame {
+  type?: string;
+  delta?: string | StreamDelta;
+  choices?: OpenAiChoice[];
+  candidates?: StreamCandidate[];
+  error?: Object;
+}
+
+// Direct providers send metadata and reasoning frames alongside text. Do not show raw
+// protocol JSON, treat it as a gateway tool call, or copy provider errors into archives.
+function providerEvent(protocol: AssistantProtocol, name: string, data: string): AssistantEvent | null {
+  if (data.trim() === '[DONE]') return emptyEvent(AssistantEventType.Done);
+  const frame = parseJson(data) as ProviderFrame | null;
+  if (!frame) return null;
+  const kind = frame.type ?? name;
+  if (frame.error || kind === 'error' || kind === 'response.failed' || kind === 'response.incomplete') {
+    return emptyEvent(AssistantEventType.Error);
+  }
+  let text = '';
+  if (protocol === AssistantProtocol.Chat) {
+    const choice = frame.choices?.[0];
+    text = choice?.delta?.content ?? choice?.text ?? '';
+  } else if (protocol === AssistantProtocol.Responses) {
+    if (kind === 'response.output_text.delta' && typeof frame.delta === 'string') text = frame.delta;
+  } else if (protocol === AssistantProtocol.Anthropic) {
+    const delta = frame.delta;
+    if (kind === 'content_block_delta' && delta && typeof delta !== 'string' && delta.type === 'text_delta') {
+      text = delta.text ?? '';
+    }
+  } else if (protocol === AssistantProtocol.Google) {
+    const parts = frame.candidates?.[0]?.content?.parts ?? [];
+    for (const part of parts) if (!part.thought && typeof part.text === 'string') text += part.text;
+  }
+  if (typeof text !== 'string' || !text.length) return null;
+  const event = emptyEvent(AssistantEventType.Token);
+  event.Text = text;
+  return event;
+}
+
 export class SseParser {
+  private protocol: AssistantProtocol;
+
+  constructor(protocol: AssistantProtocol = AssistantProtocol.Gateway) {
+    this.protocol = protocol;
+  }
+
   private carry: string = '';
   private eventName: string = '';
   private dataLines: string[] = [];
@@ -276,6 +336,11 @@ export class SseParser {
     this.dataLines = [];
     this.eventName = '';
     if (data.length === 0 && name.length === 0) {
+      return;
+    }
+    if (this.protocol !== AssistantProtocol.Gateway) {
+      const event = providerEvent(this.protocol, name, data);
+      if (event !== null) events.push(event);
       return;
     }
     events.push(sseEventFrom(name, data));

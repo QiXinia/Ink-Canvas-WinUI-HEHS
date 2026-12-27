@@ -1,5 +1,6 @@
 using System.Numerics;
 using InkCanvas.Core.Localization;
+using InkCanvas.Core.Latex;
 using InkCanvas.Core.Selection;
 using InkCanvas.Ink;
 using Microsoft.Graphics.Canvas;
@@ -38,11 +39,12 @@ public sealed class FormulaSceneRenderer : IDisposable
         if (frame.Bounds.Width <= 0.5f || frame.Bounds.Height <= 0.5f) return;
 
         var color = AiRenderColor.Parse(formula.Color);
-        Entry entry = GetLayout(session.Device, formula);
+        // Oversized imports must not allocate a full copy in the cache key on each frame.
+        Entry entry = formula.Latex?.Length > LatexToMathML.MaxLatexLength ? null : GetLayout(session.Device, formula);
         var previous = session.Transform;
         try
         {
-            if (entry.Layout is null)
+            if (entry?.Layout is null)
             {
                 DrawLatexFallback(session, formula, frame, view, color);
                 return;
@@ -75,14 +77,14 @@ public sealed class FormulaSceneRenderer : IDisposable
             FontSize = (float)Math.Clamp(formula.FontSize, 8, 400),
             WordWrapping = CanvasWordWrapping.Wrap,
         };
-        string text = (formula.Latex ?? "").Trim();
+        string text = FormulaLayout.SourcePreview(formula.Latex).Trim();
         if (text.Length == 0) return;
         using var layout = new CanvasTextLayout(session.Device, text, format,
             (float)MathF.Max(1f, frame.Bounds.Width), (float)MathF.Max(1f, frame.Bounds.Height));
 
         float scale = MathF.Min(frame.Bounds.Width / MathF.Max(1f, (float)layout.LayoutBounds.Width),
             frame.Bounds.Height / MathF.Max(1f, (float)layout.LayoutBounds.Height));
-        scale = MathF.Max(0.1f, scale);
+        if (!float.IsFinite(scale) || scale <= 0) return;
         session.Transform = Matrix3x2.CreateScale(scale)
             * Matrix3x2.CreateTranslation(frame.Bounds.Left, frame.Bounds.Top)
             * frame.Transform * view;
@@ -261,7 +263,8 @@ public sealed class FormulaSceneRenderer : IDisposable
             Clear();
             return;
         }
-        var present = formulas.Select(CacheKey).ToHashSet(StringComparer.Ordinal);
+        var present = formulas.Where(f => f.Latex?.Length <= LatexToMathML.MaxLatexLength)
+            .Select(CacheKey).ToHashSet(StringComparer.Ordinal);
         foreach (string key in _cache.Keys.Where(key => !present.Contains(key)).ToArray())
             _cache.Remove(key);
     }

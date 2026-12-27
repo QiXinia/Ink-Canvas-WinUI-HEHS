@@ -81,11 +81,11 @@ public sealed partial class PdfWindow
         saveMenu.Items.Add(MenuCommand(Loc.T("modules.pdf.toolbar.saveAsShortcut"), Symbol.SaveLocal, async () => await SaveAsync(true)));
         _saveButton = new SplitButton
         {
-            Content = NativeIcon(Symbol.Save), Flyout = saveMenu, MinHeight = 40, Padding = new Thickness(8, 4, 8, 4),
-            IsEnabled = !_file.ReadOnly, Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent), BorderThickness = new Thickness(0),
+            Content = NativeIcon(Symbol.Save), Flyout = saveMenu, MinWidth = 72, MinHeight = 40, Padding = new Thickness(8, 4, 8, 4),
+            IsEnabled = true, Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent), BorderThickness = new Thickness(0),
         };
         AutomationProperties.SetName(_saveButton, Loc.T("modules.pdf.toolbar.save"));
-        ToolTipService.SetToolTip(_saveButton, _file.ReadOnly ? Loc.T("modules.pdf.toolbar.viewOnly") : Loc.T("modules.pdf.toolbar.saveTooltip"));
+        ToolTipService.SetToolTip(_saveButton, _file.ReadOnly ? Loc.T("modules.pdf.toolbar.saveAsShortcut") : Loc.T("modules.pdf.toolbar.saveTooltip"));
         _saveButton.Click += async (_, _) => await SaveAsync();
         _fileCommands.Children.Add(_sidebarToggle); _fileCommands.Children.Add(_organizerToggle);
         _fileCommands.Children.Add(_openButton); _fileCommands.Children.Add(_saveButton);
@@ -138,6 +138,10 @@ public sealed partial class PdfWindow
             _documentCommands.Children.Add(control);
         ConfigureOverflow(layout, importButton, open, import);
         DeferredLayout.Observe(_commandHost, UpdateToolbarLayout);
+        // Templates and the zoom label can finish measuring after the host
+        // resize. Refit when a group's actual width changes as well.
+        foreach (var group in new[] { _fileCommands, _readingCommands, _documentCommands })
+            DeferredLayout.Observe(group, UpdateToolbarLayout);
     }
 
     private void AddZoomCommands(IList<MenuFlyoutItemBase> items)
@@ -275,12 +279,17 @@ public sealed partial class PdfWindow
 
     private double WidthOf(FrameworkElement control, StackPanel group)
     {
-        if (control.Visibility == Visibility.Visible)
-        {
-            control.Measure(new Windows.Foundation.Size(double.PositiveInfinity, _commandHost.Height));
-            _commandWidths[control] = Math.Max(control.DesiredSize.Width, control.MinWidth);
-        }
-        return _commandWidths.GetValueOrDefault(control) + group.Spacing;
+        double margin = control.Margin.Left + control.Margin.Right;
+        double minimum = (double.IsNaN(control.Width) ? control.MinWidth : Math.Max(control.Width, control.MinWidth)) + margin;
+        if (control.Visibility != Visibility.Visible)
+            return Math.Max(_commandWidths.GetValueOrDefault(control), minimum) + group.Spacing;
+
+        control.Measure(new Windows.Foundation.Size(double.PositiveInfinity, _commandHost.Height));
+        // A constrained measure can understate the width of an applied
+        // template. Keep room for the width actually arranged by WinUI.
+        double width = Math.Max(minimum, Math.Max(control.DesiredSize.Width, control.ActualWidth + margin));
+        _commandWidths[control] = width;
+        return width + group.Spacing;
     }
 
     private void CommitPageNumber()
@@ -300,7 +309,7 @@ public sealed partial class PdfWindow
         if (Controller is null) return;
         if (IsRegionSelecting) { CancelRegionSelection(); return; }
         if (_spacingTool != SpacingTool.None) { SetSpacingTool(SpacingTool.None); return; }
-        Controller.Tool = Controller.Tool == InkTool.Pan && !_file.ReadOnly ? _writingTool : InkTool.Pan;
+        Controller.Tool = Controller.Tool == InkTool.Pan ? _writingTool : InkTool.Pan;
         UpdateReadingControls();
     }
 

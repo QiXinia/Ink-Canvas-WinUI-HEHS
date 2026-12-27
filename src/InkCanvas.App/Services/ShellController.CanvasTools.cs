@@ -11,7 +11,10 @@ public sealed partial class ShellController
 {
     internal ICanvasToolsHost CanvasToolsTestHost => new CanvasToolsHost(this);
     private event Action CanvasToolTargetChanged;
-    private sealed class CanvasToolsHost(ShellController shell) : ICanvasToolsHost, IInteractionHintsHost
+    // Returning from annotation can restore the very same BoardWindow. Revoke
+    // the old handle even when the window and all page instances are reused.
+    private long _boardControlGeneration;
+    private sealed class CanvasToolsHost(ShellController shell) : ICanvasToolsHost, IInteractionHintsHost, IBoardPageControlHost
     {
         public IAiDocumentBridge DocumentAi => shell._documentAi;
         public string DataDirectory => shell.Services.Store.Directory;
@@ -28,6 +31,28 @@ public sealed partial class ShellController
             if (!IsCurrent(target) || target.Kind != "screen") return;
             shell.Overlay.SetInteractionMode(clickThrough: false, inkVisible: true);
             shell.OnControllerToolChanged();
+        }
+
+        public Func<int, BoardPageStatus> CaptureBoardNavigation()
+        {
+            var window = shell._board;
+            if (window is null || shell._sideBoardTarget || shell._boardSwitching || shell._disposed || shell._exiting)
+                return null;
+            var board = shell.Services.Board;
+            long generation = shell._boardControlGeneration;
+            long structure = board.PageStructureVersion;
+            bool Current() => !shell._disposed && !shell._exiting && !shell._boardSwitching &&
+                !shell._sideBoardTarget && shell._boardControlGeneration == generation &&
+                ReferenceEquals(shell._board, window) && ReferenceEquals(shell.Services.Board, board) &&
+                board.PageStructureVersion == structure && window.AvailableForPageControl;
+            if (!Current()) return null;
+            return step =>
+            {
+                if (step < -1 || step > 1 || !Current()) return null;
+                bool busy = window.BusyForPageControl;
+                if (step != 0 && !busy) window.NavigateExistingPage(board.CurrentIndex + step);
+                return Current() ? new BoardPageStatus(board.CurrentIndex + 1, board.PageCount, busy) : null;
+            };
         }
 
         public bool SwitchToMouse(CanvasToolTarget target, IReadOnlyList<InkStroke> dots)

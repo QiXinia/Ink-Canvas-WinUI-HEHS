@@ -436,6 +436,8 @@
   "controls.boardCloud.uploadCurrent": "Téléverser le tableau actuel",
   "controls.boardCloud.openCopy": "Ouvrir la copie cloud · {0}",
   "controls.boardCloud.processing": "Traitement…",
+  "controls.boardCloud.mobileNotice": "La session prend fin à la fermeture de ce panneau. Envoyez le tableau entier manuellement. Les téléchargements sont enregistrés sous forme de copies dans la bibliothèque.",
+  "controls.boardCloud.transferLimit": "Sur cet appareil, la taille limite par tableau est de {0} Mio.",
   "controls.pdfOrganizer.browse": "Parcourir",
   "controls.pdfOrganizer.organize": "Organiser",
   "controls.pdfOrganizer.moveUp": "Monter",

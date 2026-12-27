@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.IO.Compression;
+using System.Text;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using System.Text.Json;
@@ -10,6 +12,7 @@ using InkCanvas.Features.Board;
 using InkCanvas.Ink;
 using InkCanvas.Ink.Rendering;
 using Microsoft.Graphics.Canvas;
+using PhotoSauce.MagicScaler;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Automation.Provider;
@@ -32,13 +35,16 @@ internal static class MediaFormatsRegression
         var checks = new List<object>();
         using var services = new AppServices(Path.Combine(directory, "settings"));
         services.Settings.Startup.IsAutoUpdate = false;
+        services.Settings.PowerPoint.PowerPointSupport = false;
         services.Settings.Automation.MinimumAutomationStrokeNumber = int.MaxValue;
         using var shell = new ShellController(services);
         shell.Start(); shell.StartInClickThrough();
         try
         {
             var device = CanvasDevice.GetSharedDevice();
-            var fixtures = Path.GetFullPath(Path.Combine(directory, "..", "media-format-fixtures"));
+            var fixtures = Path.GetFullPath(Path.Combine(directory, "fixtures"));
+            Directory.CreateDirectory(fixtures);
+            await CreateFixtures(device, fixtures);
             await CreateJpegXrFixture(fixtures);
             await File.WriteAllTextAsync(Path.Combine(fixtures, "sample-namespace-free.svg"),
                 "<svg viewBox='0 0 320 180'><rect width='320' height='180' fill='#147d64'/></svg>");
@@ -46,9 +52,12 @@ internal static class MediaFormatsRegression
             checks.Add(new { check = "registered image formats", extensions });
             Check("picker includes native vector and additional raster formats", new[] { ".svg", ".svgz", ".webp", ".ico", ".jxr", ".wdp", ".hdp" }
                 .All(extensions.Contains));
-            foreach (string path in Directory.GetFiles(fixtures).Where(path => !Path.GetFileName(path).StartsWith("invalid")))
+            var extra = Path.GetFullPath(Path.Combine(directory, "..", "media-format-fixtures"));
+            var files = Directory.GetFiles(fixtures).Concat(Directory.Exists(extra) ? Directory.GetFiles(extra) : Array.Empty<string>());
+            foreach (string path in files.Where(path => !Path.GetFileName(path).StartsWith("invalid"))
+                .DistinctBy(Path.GetFileName, StringComparer.OrdinalIgnoreCase))
             {
-                string extension = Path.GetExtension(path);
+                string extension = Path.GetExtension(path).ToLowerInvariant();
                 if (!extensions.Contains(extension)) continue;
                 var file = await StorageFile.GetFileFromPathAsync(path);
                 try
@@ -103,7 +112,7 @@ internal static class MediaFormatsRegression
                     checks.Add(new { check = "optional system codec " + file.Name, available = false, message = ex.Message });
                     Check("unavailable system codec provides an actionable message", ex.Message.Contains("图像扩展"));
                 }
-                catch (Exception ex) { checks.Add(new { check = "format exception " + file.Name, passed = false, error = ex.ToString() }); }
+                catch (Exception ex) { Check("format exception " + file.Name, false, ex.ToString()); }
             }
             try
             {
@@ -174,22 +183,87 @@ internal static class MediaFormatsRegression
             await WaitUntil(() => !mediaLayer.IsLoading(video), 5000);
             Check("returning to page restores embedded video", mediaLayer.PlayerCount == 1);
             shell.ToggleBoard();
-            Check("board closes cleanly after video playback", !shell.OpenWindows.OfType<BoardWindow>().Any());
+            await WaitUntil(() => shell.MainBoardWindow is null, 3000);
+            Check("board hides cleanly after video playback", shell.MainBoardWindow is null && !window.AppWindow.IsVisible);
         }
-        catch (Exception ex) { checks.Add(new { check = "media formats exception", passed = false, error = ex.ToString() }); }
+        catch (Exception ex) { Check("media formats exception", false, ex.ToString()); }
         finally
         {
             File.WriteAllText(Path.Combine(directory, "media-formats.json"), JsonSerializer.Serialize(checks, new JsonSerializerOptions { WriteIndented = true }));
             foreach (var window in shell.OpenWindows.ToArray()) window.Close();
             Application.Current.Exit();
         }
-        void Check(string name, bool passed) => checks.Add(new { check = name, passed });
+        void Check(string name, bool passed, string error = null)
+        {
+            if (!passed) Environment.ExitCode = 1;
+            checks.Add(new { check = name, passed, error });
+        }
     }
 
     private static async Task WaitUntil(Func<bool> completed, int milliseconds)
     {
         var timer = Stopwatch.StartNew();
         while (!completed() && timer.ElapsedMilliseconds < milliseconds) await Task.Delay(50);
+    }
+
+    // All required inputs are generated inside the requested test directory. Optional
+    // platform codec samples can still be supplied in the sibling media-format-fixtures folder.
+    private static async Task CreateFixtures(CanvasDevice device, string fixtures)
+    {
+        string Sample(string name) => Path.Combine(fixtures, name);
+        using var image = new CanvasRenderTarget(device, 320, 180, 96);
+        using (var draw = image.CreateDrawingSession())
+        {
+            draw.Clear(Microsoft.UI.Colors.White);
+            draw.FillRectangle(26, 16, 264, 148, Microsoft.UI.Colors.Teal);
+            draw.FillCircle(92, 90, 36, Microsoft.UI.Colors.Gold);
+            draw.DrawLine(158, 58, 252, 118, Microsoft.UI.Colors.White, 7);
+        }
+        await image.SaveAsync(Sample("sample.png"), CanvasBitmapFileFormat.Png);
+        await image.SaveAsync(Sample("sample.jpg"), CanvasBitmapFileFormat.Jpeg);
+        await image.SaveAsync(Sample("sample.bmp"), CanvasBitmapFileFormat.Bmp);
+        await image.SaveAsync(Sample("sample.gif"), CanvasBitmapFileFormat.Gif);
+        await image.SaveAsync(Sample("sample.tiff"), CanvasBitmapFileFormat.Tiff);
+        // A single EXIF orientation tag (6) rotates the landscape pixels 90 degrees clockwise.
+        byte[] jpg = await File.ReadAllBytesAsync(Sample("sample.jpg"));
+        byte[] exif = [0xFF, 0xE1, 0, 34, 69, 120, 105, 102, 0, 0, 73, 73, 42, 0, 8, 0, 0, 0,
+            1, 0, 0x12, 1, 3, 0, 1, 0, 0, 0, 6, 0, 0, 0, 0, 0, 0, 0];
+        await File.WriteAllBytesAsync(Sample("rotated.jpg"), [.. jpg[..2], .. exif, .. jpg[2..]]);
+        await Task.Run(() =>
+        {
+            ImageImport.EnsureWebpCodec();
+            var settings = new ProcessImageSettings();
+            if (!settings.TrySetEncoderFormat("image/webp")) throw new InvalidOperationException("Missing WebP encoder.");
+            using (var input = File.OpenRead(Sample("sample.png")))
+            using (var output = File.Create(Sample("sample.webp")))
+                MagicImageProcessor.ProcessImage(input, output, settings);
+        });
+
+        using (var icon = new BinaryWriter(File.Create(Sample("sample.ico"))))
+        {
+            using var square = new CanvasRenderTarget(device, 64, 64, 96);
+            using (var draw = square.CreateDrawingSession())
+            {
+                draw.Clear(Microsoft.UI.Colors.Transparent);
+                draw.FillCircle(32, 32, 30, Microsoft.UI.Colors.Teal);
+            }
+            using var stream = new Windows.Storage.Streams.InMemoryRandomAccessStream();
+            await square.SaveAsync(stream, CanvasBitmapFileFormat.Png);
+            stream.Seek(0);
+            byte[] data = new byte[stream.Size];
+            await stream.AsStreamForRead().ReadExactlyAsync(data);
+            icon.Write(new byte[] { 0, 0, 1, 0, 1, 0, 64, 64, 0, 0, 1, 0, 32, 0 });
+            icon.Write(data.Length);
+            icon.Write(22);
+            icon.Write(data);
+        }
+
+        const string svg = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 320 180'>" +
+            "<rect width='320' height='180' fill='#147d64'/><circle cx='90' cy='90' r='30' fill='#f0b500'/></svg>";
+        await File.WriteAllTextAsync(Sample("sample.svg"), svg);
+        await using (var gzip = new GZipStream(File.Create(Sample("sample.svgz")), CompressionLevel.Fastest))
+            await gzip.WriteAsync(Encoding.UTF8.GetBytes(svg));
+        await File.WriteAllTextAsync(Sample("invalid.svg"), "<document/>");
     }
 
     private static async Task CreateJpegXrFixture(string fixtures)

@@ -83,41 +83,57 @@ public sealed partial class PdfWindow
     private void RegionPressed(object sender, PointerRoutedEventArgs args)
     {
         var point = args.GetCurrentPoint(_regionInput);
-        if (_regionDrag is not null || _regionImportTask is not null || Controller.HasActiveInteraction
-            || (point.PointerDeviceType == PointerDeviceType.Mouse
-                ? point.Properties.PointerUpdateKind != PointerUpdateKind.LeftButtonPressed : !point.IsInContact)) return;
+        if (point.PointerDeviceType == PointerDeviceType.Mouse
+            ? point.Properties.PointerUpdateKind != PointerUpdateKind.LeftButtonPressed : !point.IsInContact) return;
+        if (BeginRegionDrag(point.PointerId, point.Position, point.PointerDeviceType == PointerDeviceType.Touch,
+            () => _regionInput.CapturePointer(args.Pointer))) args.Handled = true;
+    }
+
+    internal bool BeginRegionDrag(uint pointer, Windows.Foundation.Point position, bool touch, Func<bool> capture)
+    {
+        if (!IsRegionSelecting || _regionDrag is not null || _regionImportTask is not null || Controller.HasActiveInteraction) return false;
         StopScrollMotion();
-        if (!Matrix3x2.Invert(DocumentView, out var inverse)) return;
-        var start = Vector2.Transform(new((float)point.Position.X, (float)point.Position.Y), inverse);
+        if (!Matrix3x2.Invert(DocumentView, out var inverse)) return false;
+        var start = Vector2.Transform(new((float)position.X, (float)position.Y), inverse);
         int page = _layout.HitTest(start);
-        if (page < 0 || !_regionInput.CapturePointer(args.Pointer)) return;
+        if (page < 0 || !capture()) return false;
         var pageBounds = _layout[page];
-        _regionDrag = new(args.Pointer.PointerId, page, start - new Vector2(pageBounds.Left, pageBounds.Top));
-        BeginDragScroll(DragScrollTool.RegionImport, point, page);
+        _regionDrag = new(pointer, page, start - new Vector2(pageBounds.Left, pageBounds.Top));
+        _dragScroll = new(DragScrollTool.RegionImport, pointer, page, position, touch);
         _regionSelection = null;
         UpdateRegionOutline();
         _ink.Focus(FocusState.Programmatic);
-        args.Handled = true;
+        return true;
     }
 
     private void RegionMoved(object sender, PointerRoutedEventArgs args)
     {
-        if (_regionDrag is not { } drag || drag.PointerId != args.Pointer.PointerId) return;
-        var position = args.GetCurrentPoint(_regionInput).Position;
+        if (MoveRegionDrag(args.Pointer.PointerId, args.GetCurrentPoint(_regionInput).Position)) args.Handled = true;
+    }
+
+    internal bool MoveRegionDrag(uint pointer, Windows.Foundation.Point position)
+    {
+        if (_regionDrag is not { } drag || drag.PointerId != pointer) return false;
         UpdateRegionSelection(drag, position);
         TrackDragScroll(drag.PointerId, position);
-        args.Handled = true;
+        return true;
     }
 
     private void RegionReleased(object sender, PointerRoutedEventArgs args)
     {
-        if (_regionDrag is not { } drag || drag.PointerId != args.Pointer.PointerId) return;
-        EndDragScroll(drag.PointerId, applyWheel: true);
-        UpdateRegionSelection(drag, args.GetCurrentPoint(_regionInput).Position);
-        _regionDrag = null;
+        if (!FinishRegionDrag(args.Pointer.PointerId, args.GetCurrentPoint(_regionInput).Position)) return;
         _regionInput.ReleasePointerCapture(args.Pointer);
-        UpdateRegionOutline();
         args.Handled = true;
+    }
+
+    internal bool FinishRegionDrag(uint pointer, Windows.Foundation.Point position)
+    {
+        if (_regionDrag is not { } drag || drag.PointerId != pointer) return false;
+        EndDragScroll(pointer, applyWheel: true);
+        UpdateRegionSelection(drag, position);
+        _regionDrag = null;
+        UpdateRegionOutline();
+        return true;
     }
 
     private void RegionPointerLost(object sender, PointerRoutedEventArgs args)
@@ -218,7 +234,7 @@ public sealed partial class PdfWindow
         byte[] png = await PdfWorkspaceService.RenderImportPageAsync(_rasterizer, page, source, expanded, display, spacing, scale, token, crop);
         token.ThrowIfCancellationRequested();
         PdfWorkspaceService.InsertBoardPages(_host, this,
-            [(new BoardImageAsset { Name = name, Data = png, Width = crop.Width, Height = crop.Height }, ink)]);
+            new[] { (new BoardImageAsset { Name = name, Data = png, Width = crop.Width, Height = crop.Height }, ink) });
         CancelRegionSelection(cancelImport: false);
         _host.ShowBoard();
     }

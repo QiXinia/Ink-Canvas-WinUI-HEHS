@@ -19,8 +19,8 @@ internal sealed class GeometryProbabilityView : UserControl, IDisposable
         HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = ProbabilityDistribution.Definitions };
     private readonly StackPanel _parameters = new() { Spacing = 5 };
     private readonly List<NumberBox> _inputs = new();
-    private readonly SegmentedSelector _plotType = new([Loc.T("modules.geometry.probabilityView.densityMass"), Loc.T("modules.geometry.probabilityView.cumulativeProbability")]);
-    private readonly SegmentedSelector _interval = new([Loc.T("modules.geometry.probabilityView.leftTail"), Loc.T("modules.geometry.probabilityView.interval"), Loc.T("modules.geometry.probabilityView.rightTail")]);
+    private readonly SegmentedSelector _plotType = new(new[] { Loc.T("modules.geometry.probabilityView.densityMass"), Loc.T("modules.geometry.probabilityView.cumulativeProbability") });
+    private readonly SegmentedSelector _interval = new(new[] { Loc.T("modules.geometry.probabilityView.leftTail"), Loc.T("modules.geometry.probabilityView.interval"), Loc.T("modules.geometry.probabilityView.rightTail") });
     private readonly NumberBox _lower = new() { Header = Loc.T("modules.geometry.probabilityView.lowerBound"), Value = -1, MinHeight = 40 };
     private readonly NumberBox _upper = new() { Header = Loc.T("modules.geometry.probabilityView.upperBound"), Value = 1, MinHeight = 40 };
     private readonly TextBlock _answer = new() { TextWrapping = TextWrapping.Wrap };
@@ -51,7 +51,7 @@ internal sealed class GeometryProbabilityView : UserControl, IDisposable
         var plot = new StackPanel { Spacing = 8, Children = { _distributions, _parameters, _plotType, _graph, _interval, _lower, _upper, _answer, _insert } };
         var distributions = new ScrollViewer { Content = plot, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         _statistics = new GeometryStatisticsView(evaluate, insert) { Visibility = Visibility.Collapsed };
-        var tabs = new SegmentedSelector([Loc.T("modules.geometry.probabilityView.distribution"), Loc.T("modules.geometry.probabilityView.statisticalTests")]);
+        var tabs = new SegmentedSelector(new[] { Loc.T("modules.geometry.probabilityView.distribution"), Loc.T("modules.geometry.probabilityView.statisticalTests") });
         tabs.SelectionChanged += () =>
         {
             distributions.Visibility = tabs.SelectedIndex == 0 ? Visibility.Visible : Visibility.Collapsed;

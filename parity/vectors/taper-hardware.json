@@ -1,0 +1,846 @@
+{
+  "id": "taper-hardware",
+  "entry": "harmony/core/src/main/ets/ink/InkStroke.ts",
+  "cases": [
+    {
+      "id": "pen-tail",
+      "fn": "hardwarePressureProbe",
+      "input": [
+        10,
+        [
+          {
+            "X": 0,
+            "Y": 0,
+            "Pressure": 0,
+            "TimeMs": 0,
+            "HasPressure": true
+          },
+          {
+            "X": 4,
+            "Y": 1,
+            "Pressure": 0.1,
+            "TimeMs": 4,
+            "HasPressure": true
+          },
+          {
+            "X": 8,
+            "Y": 2,
+            "Pressure": 0.65,
+            "TimeMs": 8,
+            "HasPressure": true
+          },
+          {
+            "X": 12,
+            "Y": 0,
+            "Pressure": 0.55,
+            "TimeMs": 8,
+            "HasPressure": true
+          },
+          {
+            "X": 16,
+            "Y": 1,
+            "Pressure": 1,
+            "TimeMs": 9,
+            "HasPressure": true
+          },
+          {
+            "X": 20,
+            "Y": 2,
+            "Pressure": 0.5,
+            "TimeMs": 16,
+            "HasPressure": false
+          },
+          {
+            "X": 24,
+            "Y": 0,
+            "Pressure": 0.12,
+            "TimeMs": 20,
+            "HasPressure": false
+          },
+          {
+            "X": 28,
+            "Y": 1,
+            "Pressure": 1,
+            "TimeMs": 30,
+            "HasPressure": true
+          },
+          {
+            "X": 32,
+            "Y": 2,
+            "Pressure": 1,
+            "TimeMs": 150,
+            "HasPressure": true
+          },
+          {
+            "X": 36,
+            "Y": 0,
+            "Pressure": 0.25,
+            "TimeMs": 158,
+            "HasPressure": true
+          },
+          {
+            "X": 40,
+            "Y": 1,
+            "Pressure": 0,
+            "TimeMs": 166,
+            "HasPressure": true
+          },
+          {
+            "X": 44,
+            "Y": 2,
+            "Pressure": 1.1,
+            "TimeMs": 170,
+            "HasPressure": true
+          }
+        ],
+        1,
+        false
+      ],
+      "expected": {
+        "widths": [
+          1.1999999284744263,
+          1.728576421737671,
+          6.457952499389648,
+          8.668975830078125,
+          9.950369834899902,
+          14.36367130279541,
+          15.37083625793457,
+          16.65185546875,
+          17.5,
+          9.079483032226562,
+          4.246413230895996,
+          11.598846435546875
+        ],
+        "stable": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12
+        ],
+        "final": [
+          1.1999999,
+          1.7285764,
+          6.4579525,
+          8.668976,
+          9.95037,
+          14.363671,
+          15.370836,
+          16.651855,
+          17.5,
+          9.079483,
+          4.246413,
+          11.598846
+        ]
+      },
+      "tolerance": 0.0001
+    },
+    {
+      "id": "pen-highlighter",
+      "fn": "hardwarePressureProbe",
+      "input": [
+        10,
+        [
+          {
+            "X": 0,
+            "Y": 0,
+            "Pressure": 0,
+            "TimeMs": 0,
+            "HasPressure": true
+          },
+          {
+            "X": 4,
+            "Y": 1,
+            "Pressure": 0.1,
+            "TimeMs": 4,
+            "HasPressure": true
+          },
+          {
+            "X": 8,
+            "Y": 2,
+            "Pressure": 0.65,
+            "TimeMs": 8,
+            "HasPressure": true
+          },
+          {
+            "X": 12,
+            "Y": 0,
+            "Pressure": 0.55,
+            "TimeMs": 8,
+            "HasPressure": true
+          },
+          {
+            "X": 16,
+            "Y": 1,
+            "Pressure": 1,
+            "TimeMs": 9,
+            "HasPressure": true
+          },
+          {
+            "X": 20,
+            "Y": 2,
+            "Pressure": 0.5,
+            "TimeMs": 16,
+            "HasPressure": false
+          },
+          {
+            "X": 24,
+            "Y": 0,
+            "Pressure": 0.12,
+            "TimeMs": 20,
+            "HasPressure": false
+          },
+          {
+            "X": 28,
+            "Y": 1,
+            "Pressure": 1,
+            "TimeMs": 30,
+            "HasPressure": true
+          },
+          {
+            "X": 32,
+            "Y": 2,
+            "Pressure": 1,
+            "TimeMs": 150,
+            "HasPressure": true
+          },
+          {
+            "X": 36,
+            "Y": 0,
+            "Pressure": 0.25,
+            "TimeMs": 158,
+            "HasPressure": true
+          },
+          {
+            "X": 40,
+            "Y": 1,
+            "Pressure": 0,
+            "TimeMs": 166,
+            "HasPressure": true
+          },
+          {
+            "X": 44,
+            "Y": 2,
+            "Pressure": 1.1,
+            "TimeMs": 170,
+            "HasPressure": true
+          }
+        ],
+        0,
+        true
+      ],
+      "expected": {
+        "widths": [
+          3,
+          3.4204583168029785,
+          7.182462215423584,
+          8.941230773925781,
+          9.96052074432373,
+          12.327291488647461,
+          12.864445686340332,
+          13.547657012939453,
+          14,
+          9.267769813537598,
+          5.423283100128174,
+          10.852718353271484
+        ],
+        "stable": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12
+        ],
+        "final": [
+          3,
+          3.4204583,
+          7.182462,
+          8.941231,
+          9.960521,
+          12.3272915,
+          12.864446,
+          13.547657,
+          14,
+          9.26777,
+          5.423283,
+          10.852718
+        ]
+      },
+      "tolerance": 0.0001
+    },
+    {
+      "id": "pen-soft",
+      "fn": "hardwarePressureProbe",
+      "input": [
+        10,
+        [
+          {
+            "X": 0,
+            "Y": 0,
+            "Pressure": 0,
+            "TimeMs": 0,
+            "HasPressure": true
+          },
+          {
+            "X": 4,
+            "Y": 1,
+            "Pressure": 0.1,
+            "TimeMs": 4,
+            "HasPressure": true
+          },
+          {
+            "X": 8,
+            "Y": 2,
+            "Pressure": 0.65,
+            "TimeMs": 8,
+            "HasPressure": true
+          },
+          {
+            "X": 12,
+            "Y": 0,
+            "Pressure": 0.55,
+            "TimeMs": 8,
+            "HasPressure": true
+          },
+          {
+            "X": 16,
+            "Y": 1,
+            "Pressure": 1,
+            "TimeMs": 9,
+            "HasPressure": true
+          },
+          {
+            "X": 20,
+            "Y": 2,
+            "Pressure": 0.5,
+            "TimeMs": 16,
+            "HasPressure": false
+          },
+          {
+            "X": 24,
+            "Y": 0,
+            "Pressure": 0.12,
+            "TimeMs": 20,
+            "HasPressure": false
+          },
+          {
+            "X": 28,
+            "Y": 1,
+            "Pressure": 1,
+            "TimeMs": 30,
+            "HasPressure": true
+          },
+          {
+            "X": 32,
+            "Y": 2,
+            "Pressure": 1,
+            "TimeMs": 150,
+            "HasPressure": true
+          },
+          {
+            "X": 36,
+            "Y": 0,
+            "Pressure": 0.25,
+            "TimeMs": 158,
+            "HasPressure": true
+          },
+          {
+            "X": 40,
+            "Y": 1,
+            "Pressure": 0,
+            "TimeMs": 166,
+            "HasPressure": true
+          },
+          {
+            "X": 44,
+            "Y": 2,
+            "Pressure": 1.1,
+            "TimeMs": 170,
+            "HasPressure": true
+          }
+        ],
+        4,
+        false
+      ],
+      "expected": {
+        "widths": [
+          0.3999999761581421,
+          0.4346354603767395,
+          3.827197313308716,
+          7.315569877624512,
+          9.892020225524902,
+          15.818228721618652,
+          17.161113739013672,
+          18.869140625,
+          20,
+          8.096641540527344,
+          1.5504915714263916,
+          12.131795883178711
+        ],
+        "stable": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12
+        ],
+        "final": [
+          0.39999998,
+          0.43463546,
+          3.8271973,
+          7.31557,
+          9.89202,
+          15.818229,
+          17.161114,
+          18.86914,
+          20,
+          8.096642,
+          1.5504916,
+          12.131796
+        ]
+      },
+      "tolerance": 0.0001
+    },
+    {
+      "id": "pen-calligraphy",
+      "fn": "hardwarePressureProbe",
+      "input": [
+        10,
+        [
+          {
+            "X": 0,
+            "Y": 0,
+            "Pressure": 0,
+            "TimeMs": 0,
+            "HasPressure": true
+          },
+          {
+            "X": 4,
+            "Y": 1,
+            "Pressure": 0.1,
+            "TimeMs": 4,
+            "HasPressure": true
+          },
+          {
+            "X": 8,
+            "Y": 2,
+            "Pressure": 0.65,
+            "TimeMs": 8,
+            "HasPressure": true
+          },
+          {
+            "X": 12,
+            "Y": 0,
+            "Pressure": 0.55,
+            "TimeMs": 8,
+            "HasPressure": true
+          },
+          {
+            "X": 16,
+            "Y": 1,
+            "Pressure": 1,
+            "TimeMs": 9,
+            "HasPressure": true
+          },
+          {
+            "X": 20,
+            "Y": 2,
+            "Pressure": 0.5,
+            "TimeMs": 16,
+            "HasPressure": false
+          },
+          {
+            "X": 24,
+            "Y": 0,
+            "Pressure": 0.12,
+            "TimeMs": 20,
+            "HasPressure": false
+          },
+          {
+            "X": 28,
+            "Y": 1,
+            "Pressure": 1,
+            "TimeMs": 30,
+            "HasPressure": true
+          },
+          {
+            "X": 32,
+            "Y": 2,
+            "Pressure": 1,
+            "TimeMs": 150,
+            "HasPressure": true
+          },
+          {
+            "X": 36,
+            "Y": 0,
+            "Pressure": 0.25,
+            "TimeMs": 158,
+            "HasPressure": true
+          },
+          {
+            "X": 40,
+            "Y": 1,
+            "Pressure": 0,
+            "TimeMs": 166,
+            "HasPressure": true
+          },
+          {
+            "X": 44,
+            "Y": 2,
+            "Pressure": 1.1,
+            "TimeMs": 170,
+            "HasPressure": true
+          }
+        ],
+        6,
+        false
+      ],
+      "expected": {
+        "widths": [
+          0.3999999761581421,
+          0.4346354603767395,
+          3.827197313308716,
+          7.315569877624512,
+          9.892020225524902,
+          15.818228721618652,
+          17.161113739013672,
+          18.869140625,
+          20,
+          8.096641540527344,
+          1.5504915714263916,
+          12.131795883178711
+        ],
+        "stable": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12
+        ],
+        "final": [
+          0.39999998,
+          0.43463546,
+          3.8271973,
+          7.31557,
+          9.89202,
+          15.818229,
+          17.161114,
+          18.86914,
+          20,
+          8.096642,
+          1.5504916,
+          12.131796
+        ]
+      },
+      "tolerance": 0.0001
+    },
+    {
+      "id": "pen-ink-wash",
+      "fn": "hardwarePressureProbe",
+      "input": [
+        10,
+        [
+          {
+            "X": 0,
+            "Y": 0,
+            "Pressure": 0,
+            "TimeMs": 0,
+            "HasPressure": true
+          },
+          {
+            "X": 4,
+            "Y": 1,
+            "Pressure": 0.1,
+            "TimeMs": 4,
+            "HasPressure": true
+          },
+          {
+            "X": 8,
+            "Y": 2,
+            "Pressure": 0.65,
+            "TimeMs": 8,
+            "HasPressure": true
+          },
+          {
+            "X": 12,
+            "Y": 0,
+            "Pressure": 0.55,
+            "TimeMs": 8,
+            "HasPressure": true
+          },
+          {
+            "X": 16,
+            "Y": 1,
+            "Pressure": 1,
+            "TimeMs": 9,
+            "HasPressure": true
+          },
+          {
+            "X": 20,
+            "Y": 2,
+            "Pressure": 0.5,
+            "TimeMs": 16,
+            "HasPressure": false
+          },
+          {
+            "X": 24,
+            "Y": 0,
+            "Pressure": 0.12,
+            "TimeMs": 20,
+            "HasPressure": false
+          },
+          {
+            "X": 28,
+            "Y": 1,
+            "Pressure": 1,
+            "TimeMs": 30,
+            "HasPressure": true
+          },
+          {
+            "X": 32,
+            "Y": 2,
+            "Pressure": 1,
+            "TimeMs": 150,
+            "HasPressure": true
+          },
+          {
+            "X": 36,
+            "Y": 0,
+            "Pressure": 0.25,
+            "TimeMs": 158,
+            "HasPressure": true
+          },
+          {
+            "X": 40,
+            "Y": 1,
+            "Pressure": 0,
+            "TimeMs": 166,
+            "HasPressure": true
+          },
+          {
+            "X": 44,
+            "Y": 2,
+            "Pressure": 1.1,
+            "TimeMs": 170,
+            "HasPressure": true
+          }
+        ],
+        7,
+        false
+      ],
+      "expected": {
+        "widths": [
+          0.3999999761581421,
+          0.4346354603767395,
+          3.827197313308716,
+          7.315569877624512,
+          9.892020225524902,
+          15.818228721618652,
+          17.161113739013672,
+          18.869140625,
+          20,
+          8.096641540527344,
+          1.5504915714263916,
+          12.131795883178711
+        ],
+        "stable": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12
+        ],
+        "final": [
+          0.39999998,
+          0.43463546,
+          3.8271973,
+          7.31557,
+          9.89202,
+          15.818229,
+          17.161114,
+          18.86914,
+          20,
+          8.096642,
+          1.5504916,
+          12.131796
+        ]
+      },
+      "tolerance": 0.0001
+    },
+    {
+      "id": "pen-late-pressure",
+      "fn": "hardwarePressureProbe",
+      "input": [
+        10,
+        [
+          {
+            "X": 0,
+            "Y": 0,
+            "Pressure": 0,
+            "TimeMs": 0,
+            "HasPressure": false
+          },
+          {
+            "X": 4,
+            "Y": 1,
+            "Pressure": 0.1,
+            "TimeMs": 4,
+            "HasPressure": false
+          },
+          {
+            "X": 8,
+            "Y": 2,
+            "Pressure": 0.65,
+            "TimeMs": 8,
+            "HasPressure": false
+          },
+          {
+            "X": 12,
+            "Y": 0,
+            "Pressure": 0.55,
+            "TimeMs": 8,
+            "HasPressure": true
+          },
+          {
+            "X": 16,
+            "Y": 1,
+            "Pressure": 1,
+            "TimeMs": 9,
+            "HasPressure": true
+          },
+          {
+            "X": 20,
+            "Y": 2,
+            "Pressure": 0.5,
+            "TimeMs": 16,
+            "HasPressure": false
+          },
+          {
+            "X": 24,
+            "Y": 0,
+            "Pressure": 0.12,
+            "TimeMs": 20,
+            "HasPressure": false
+          },
+          {
+            "X": 28,
+            "Y": 1,
+            "Pressure": 1,
+            "TimeMs": 30,
+            "HasPressure": true
+          },
+          {
+            "X": 32,
+            "Y": 2,
+            "Pressure": 1,
+            "TimeMs": 150,
+            "HasPressure": true
+          },
+          {
+            "X": 36,
+            "Y": 0,
+            "Pressure": 0.25,
+            "TimeMs": 158,
+            "HasPressure": true
+          },
+          {
+            "X": 40,
+            "Y": 1,
+            "Pressure": 0,
+            "TimeMs": 166,
+            "HasPressure": true
+          },
+          {
+            "X": 44,
+            "Y": 2,
+            "Pressure": 1.1,
+            "TimeMs": 170,
+            "HasPressure": true
+          }
+        ],
+        5,
+        false
+      ],
+      "expected": {
+        "widths": [
+          0.2906733751296997,
+          0.3377470374107361,
+          0.7118353247642517,
+          10.75,
+          11.507582664489746,
+          14.794178009033203,
+          15.647555351257324,
+          16.752925872802734,
+          17.5,
+          9.079483032226562,
+          4.246413230895996,
+          11.598846435546875
+        ],
+        "stable": [
+          0,
+          0,
+          0,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12
+        ],
+        "final": [
+          1.0099639,
+          0.98036706,
+          0.7118353,
+          10.75,
+          11.507583,
+          14.794178,
+          15.647555,
+          16.752926,
+          17.5,
+          9.079483,
+          4.246413,
+          11.598846
+        ]
+      },
+      "tolerance": 0.0001
+    }
+  ]
+}

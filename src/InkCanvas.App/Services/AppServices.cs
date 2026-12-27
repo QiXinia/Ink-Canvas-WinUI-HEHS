@@ -177,11 +177,28 @@ public sealed class AppServices : IDisposable
         }
     }
 
-    internal IEnumerable<string> InkOpenExtensions()
+    internal IReadOnlyList<BoardFileType> OpenFileTypes
     {
-        foreach (var type in BoardFileTypes) yield return type.Extension;
-        if (!Modules.HasExport<IPdfFileService>() && Modules.HasExport<IPdfWorkspaceService>()) yield return BoardFileType.Pdf.Extension;
-        foreach (string extension in Plugins.ImportExtensions) yield return extension;
+        get
+        {
+            var types = BoardFileTypes.ToList();
+            if (!Modules.HasExport<IPdfFileService>() && Modules.HasExport<IPdfWorkspaceService>())
+                types.Add(BoardFileType.Pdf with { CanPreview = false });
+            // Only an explicit open should hand a selected file to an external importer.
+            foreach (string extension in Plugins.GetImportExtensions(includeStarting: true))
+                if (!types.Any(type => type.Extension.Equals(extension, StringComparison.OrdinalIgnoreCase)))
+                    types.Add(new(extension[1..].ToUpperInvariant(), extension) { CanPreview = false });
+            return types;
+        }
+    }
+
+    internal IEnumerable<string> InkOpenExtensions() => OpenFileTypes.Select(type => type.Extension);
+
+    internal string FindStartupBoardArgument(IEnumerable<string> arguments)
+    {
+        var types = OpenFileTypes;
+        return arguments.FirstOrDefault(path => !path.StartsWith("--", StringComparison.Ordinal)
+            && !BoardFileType.Pdf.Matches(path) && types.Any(type => type.Matches(path)));
     }
 
     internal Task<string> PickInkSavePathAsync(Window owner, string name) => Modules.GetExport<IBoardLibraryService>() is { } library
@@ -197,11 +214,11 @@ public sealed class AppServices : IDisposable
         }
         if (BoardFileType.Pdf.Matches(path))
         {
-            var pdf = Modules.GetExport<IPdfFileService>() ?? throw new InvalidOperationException("请启用支持导出的 PDF 插件。");
+            var pdf = Modules.GetExport<IPdfFileService>() ?? throw new InvalidOperationException(Loc.T("app.pdf.exportPluginRequired"));
             await pdf.ExportAsync(target, path, entireBoard);
             return;
         }
-        var format = BoardFormatFor(path) ?? throw new InvalidOperationException("当前文件格式不可用，请检查格式兼容插件。");
+        var format = BoardFormatFor(path) ?? throw new InvalidOperationException(Loc.T("app.format.pluginRequired"));
         var indices = entireBoard ? Enumerable.Range(0, target.PageCount) : new[] { target.CurrentIndex };
         var pages = indices.Select(index =>
         {
@@ -229,9 +246,9 @@ public sealed class AppServices : IDisposable
         string output = Path.Combine(directory, "page.icink");
         try
         {
-            await Plugins.ConvertFileAsync(path, output);
+            await Plugins.ConvertFileAsync(Path.GetFullPath(path), output);
             if (new FileInfo(output).Length > 192L * 1024 * 1024)
-                throw new InvalidDataException("插件返回的画板超过 192 MiB。");
+                throw new InvalidDataException(Loc.T("app.plugin.boardTooLarge"));
             return await target.PrepareImportedPageAsync(output, entireBoard);
         }
         finally { Directory.Delete(directory, recursive: true); }
@@ -243,15 +260,15 @@ public sealed class AppServices : IDisposable
             return BoardService.ReadPagePreviewAsync(path, index, token);
         if (BoardFileType.Pdf.Matches(path) && Modules.GetExport<IPdfFileService>() is { } pdf)
             return pdf.PreviewAsync(path, index, token);
-        var format = BoardFormatFor(path) ?? throw new InvalidOperationException("当前文件格式不可用，请检查格式兼容插件。");
+        var format = BoardFormatFor(path) ?? throw new InvalidOperationException(Loc.T("app.format.pluginRequired"));
         return Task.Run(async () =>
         {
             var pages = await format.ReadAsync(path, token).ConfigureAwait(false);
-            if ((uint)index >= (uint)pages.Count) throw new ArgumentOutOfRangeException(nameof(index), "文稿页码不存在。");
+            if ((uint)index >= (uint)pages.Count) throw new ArgumentOutOfRangeException(nameof(index), Loc.T("app.board.pageMissing"));
             var preview = new BoardService();
             try
             {
-                preview.PrepareInterchangePages([InterchangePage(pages[index])], entireBoard: false)();
+                preview.PrepareInterchangePages(new[] { InterchangePage(pages[index]) }, entireBoard: false)();
                 return (pages.Count, await BoardPreview.RenderAsync(preview, token: token).ConfigureAwait(false));
             }
             finally { foreach (var page in preview.Pages) page.Dispose(); }

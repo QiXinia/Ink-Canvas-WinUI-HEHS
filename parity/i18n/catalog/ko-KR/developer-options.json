@@ -1,0 +1,5 @@
+{
+  "settings.extensions.developer.title": "개발자 옵션",
+  "settings.extensions.developer.enabled": "개발자 옵션 사용",
+  "settings.extensions.developer.note": "개발자 전용 모듈은 이 옵션을 켠 경우에만 가져오고 표시합니다. 변경 후 Ink Canvas를 다시 시작하세요."
+}

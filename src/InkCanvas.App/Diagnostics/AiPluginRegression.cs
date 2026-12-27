@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Sockets;
 using System.Reflection;
+using System.Runtime.InteropServices.WindowsRuntime;
 using System.Text;
 using System.Text.Json;
 using InkCanvas.App.Services;
@@ -25,8 +26,10 @@ internal static class AiPluginRegression
     {
         Directory.CreateDirectory(directory);
         var checks = new List<object>();
+        using var trace = new StreamWriter(Path.Combine(directory, "ai-plugin-progress.log")) { AutoFlush = true };
         using var server = new FixtureServer();
-        string settingsDirectory = Path.Combine(directory, "settings");
+        using var scratch = new DiagnosticWorkspace();
+        string settingsDirectory = scratch.Settings;
         string connectionDirectory = Path.Combine(settingsDirectory, "PluginData", "inkcanvas.ai-assistant", "Documents", "Connections");
         Directory.CreateDirectory(connectionDirectory);
         string id = Guid.NewGuid().ToString("N");
@@ -54,6 +57,7 @@ internal static class AiPluginRegression
             var material = window.SystemBackdrop;
             Check("native assistant frame uses Mica", window.Title == "AI 助手" && material is MicaBackdrop { Kind: MicaKind.Base });
             Check("empty chat makes no inference request", server.Posts == 0);
+            await Wait(() => Conversation(frame).ItemsPanelRoot is not null);
             Check("virtual list is the scroll owner", Conversation(frame).ItemsPanelRoot is ItemsStackPanel);
             Check("removed solve controls and notices", !Descendants(frame).OfType<Button>().Any(button => new[] { "贴回白板", "讲解方式", "Agent 能力" }.Contains(AutomationProperties.GetName(button)))
                 && !Descendants(frame).OfType<InfoBar>().Any());
@@ -298,9 +302,17 @@ internal static class AiPluginRegression
                 Check("board round-trips with AI plugin stopped", withoutPlugin.PageCount == 2 && withoutPlugin.ReadExtension("inkcanvas.ai-assistant") is { Length: > 0 });
             }
             finally { foreach (var page in withoutPlugin.Pages) page.Dispose(); }
+
+            // Exercise the same archive and whiteboard teardown as a teacher
+            // returning to annotation after the optional module has stopped.
+            bool closed = await boardWindow.CloseWithArchiveAsync().WaitAsync(TimeSpan.FromSeconds(20));
+            await services.AutoSave.WaitForPendingAsync().WaitAsync(TimeSpan.FromSeconds(20));
+            Check("closing the whiteboard after stopping the assistant drains pending ink",
+                closed && shell.MainBoardWindow is null && !shell.OpenWindows.Contains(boardWindow));
         }
         catch (Exception exception)
         {
+            Environment.ExitCode = 1;
             var failedWindow = shell.OpenWindows.FirstOrDefault(window => window.GetType().Name == "AssistantWindow");
             var turn = failedWindow is null ? null : LastTurn(failedWindow);
             checks.Add(new { check = "AI assistant integration", passed = false, detail = exception.ToString(), posts = server.Posts,
@@ -311,15 +323,20 @@ internal static class AiPluginRegression
             await File.WriteAllTextAsync(Path.Combine(directory, "ai-plugin.json"), JsonSerializer.Serialize(checks, new JsonSerializerOptions { WriteIndented = true }));
             shell.Dispose(); Application.Current.Exit();
         }
-        void Check(string name, bool passed) => checks.Add(new { check = name, passed });
+        void Check(string name, bool passed)
+        {
+            trace.WriteLine(passed ? name : "FAIL " + name);
+            if (!passed) Environment.ExitCode = 1;
+            checks.Add(new { check = name, passed });
+        }
 
         async Task CheckVisualContext(IAiAssistantService assistant, Window window, WindowFrame frame, TextBox input)
         {
             await NewChat();
-            services.Board.AddNativeBoardObjects([new Features.Board.AiObjects.BoardTextObject
+            services.Board.AddNativeBoardObjects(new[] { new Features.Board.AiObjects.BoardTextObject
             {
                 Content = "NativeTeachingTextFixture", Width = 280, Height = 48, Left = 120, Top = 100,
-            }], [], "材料读取验收");
+            } }, Array.Empty<Features.Board.AiObjects.BoardFormulaObject>(), "材料读取验收");
             Invoke(FindButton(frame, "引用当前工作区"));
             await Wait(() => Descendants(frame).OfType<TextBlock>().Any(text => text.Text.StartsWith("引用 · 白板", StringComparison.Ordinal)));
             server.VisualRound = 1;
@@ -337,8 +354,30 @@ internal static class AiPluginRegression
                 && (bool)boardAttachments[1].GetType().GetProperty("IsImage").GetValue(boardAttachments[1]));
 
             await NewChat();
-            var area = WindowChrome.GetClientBounds(WindowChrome.GetHwnd(shell.MainBoardWindow));
-            await assistant.OpenRegionAsync(new ScreenRect(area.X + 12, area.Y + 12, 72, 72));
+            // Exercise the public failure path even on desktops where screen capture is unavailable.
+            await assistant.OpenRegionAsync(new ScreenRect(0, 0, 0, 0));
+            bool HasReference() => Descendants(frame).OfType<TextBlock>()
+                .Any(label => label.Text.StartsWith("引用 · ", StringComparison.Ordinal));
+            var captureError = Core.Localization.Loc.T("modules.ai.visualContext.screenshotFailed");
+            Check("an empty capture warns the teacher without adding a visual reference", !HasReference()
+                && Descendants(frame).OfType<TextBlock>().Any(label => label.Text == captureError && label.Visibility == Visibility.Visible));
+
+            // Freeze a known board image instead of reading other windows on the test desktop.
+            // Use the plugin's normal capture completion, chat identity and tool request paths.
+            var openCaptured = assistant.GetType().GetMethod("OpenCapturedRegionAsync", BindingFlags.Instance | BindingFlags.NonPublic);
+            Task OpenFrozen(Func<Task<byte[]>> capture) => (Task)openCaptured.Invoke(assistant, new object[] { capture });
+            var frozen = await Features.Board.BoardPreview.RenderAsync(services.Board);
+            var pending = new TaskCompletionSource<byte[]>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var captureTask = OpenFrozen(() => pending.Task);
+            await NewChat();
+            pending.SetResult(frozen);
+            await captureTask;
+            Check("a capture finishing after a chat switch is discarded", !HasReference());
+
+            await assistant.OpenRegionAsync(new ScreenRect(0, 0, 0, 0));
+            await OpenFrozen(() => Task.FromResult(frozen));
+            Check("successful capture replaces the earlier error with a reference", HasReference()
+                && !Descendants(frame).OfType<TextBlock>().Any(label => label.Text == captureError && label.Visibility == Visibility.Visible));
             server.NextAnswer = "根据教师问题给出文字回答";
             input.Text = "请先谈谈教学目标，无需查看选区";
             Invoke(FindButton(frame, "发送 (Enter)"));
@@ -350,7 +389,7 @@ internal static class AiPluginRegression
                 && !(bool)regionAttachments[0].GetType().GetProperty("IsImage").GetValue(regionAttachments[0]));
 
             await NewChat();
-            await assistant.OpenRegionAsync(new ScreenRect(area.X + 12, area.Y + 12, 72, 72));
+            await OpenFrozen(() => Task.FromResult(frozen));
             server.VisualRequests.Clear();
             server.VisualRound = 2;
             input.Text = "解读我选定的屏幕区域";
@@ -444,26 +483,36 @@ internal static class AiPluginRegression
             Check("later streaming blocks preserve the earlier WinUI layout", ReferenceEquals(first, markdown.Children[0]));
             var diagrams = markdown.Children.Where(child => child.GetType().Name == "AssistantMermaidView").ToArray();
             Check("closed Mermaid fences create diagram previews", diagrams.Length == 4);
-            await Wait(() => diagrams.All(diagram => Descendants(diagram).OfType<Microsoft.Graphics.Canvas.UI.Xaml.CanvasControl>().Any(canvas => canvas.ReadyToDraw)
+            await Wait(() => diagrams.All(diagram => Descendants(diagram).OfType<Image>().Any(image => image.ActualWidth > 0)
                 || Descendants(diagram).OfType<Expander>().Any(expander => expander.IsExpanded)), attempts: 1500);
-            var canvases = diagrams.SelectMany(Descendants).OfType<Microsoft.Graphics.Canvas.UI.Xaml.CanvasControl>().ToArray();
-            Check("advanced flow, sequence and Gantt diagrams render on native Win2D surfaces", canvases.Length == 3
-                && canvases.All(canvas => canvas is { ReadyToDraw: true, Width: > 80, Height: > 65 })
+            var previews = diagrams.SelectMany(Descendants).OfType<Image>().ToArray();
+            Check("advanced flow, sequence and Gantt diagrams display their Win2D renderings", previews.Length == 3
+                && previews.All(image => image.Source is Microsoft.UI.Xaml.Media.Imaging.WriteableBitmap && image is { Width: > 80, Height: > 65 })
                 && !Descendants(frame).OfType<WebView2>().Any());
             Check("invalid Mermaid shows its source", Descendants(diagrams[^1]).OfType<Expander>().Single().IsExpanded);
-            if (canvases.FirstOrDefault() is { } flowCanvas)
+            if (previews.FirstOrDefault() is { } flowImage)
             {
-                await BoardWindowRegression.SaveVisual(flowCanvas, Path.Combine(directory, "assistant-mermaid-native.png"));
+                await BoardWindowRegression.SaveVisual(flowImage, Path.Combine(directory, "assistant-mermaid-native.png"));
+                var bitmap = (Microsoft.UI.Xaml.Media.Imaging.WriteableBitmap)flowImage.Source;
+                using var pixels = bitmap.PixelBuffer.AsStream();
+                var frameBytes = new byte[bitmap.PixelWidth * bitmap.PixelHeight * 4];
+                ReadOnlySpan<byte> ReadFrame()
+                {
+                    pixels.Position = 0;
+                    pixels.ReadExactly(frameBytes);
+                    return frameBytes;
+                }
                 var scene = diagrams[0].GetType().GetField("_scene", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(diagrams[0]);
                 var drawScene = scene.GetType().Assembly.GetType("InkCanvas.Modules.AiAssistant.Mermaid.MermaidPainter")
                     .GetMethod("Draw", BindingFlags.Static | BindingFlags.NonPublic);
-                using (var target = new Microsoft.Graphics.Canvas.CanvasRenderTarget(flowCanvas, (float)flowCanvas.Width, (float)flowCanvas.Height))
+                using (var target = new Microsoft.Graphics.Canvas.CanvasRenderTarget(Microsoft.Graphics.Canvas.CanvasDevice.GetSharedDevice(),
+                    (float)flowImage.Width, (float)flowImage.Height, 96))
                 {
                     byte[] Frame(double seconds)
                     {
                         using (var draw = target.CreateDrawingSession())
                         {
-                            draw.Clear(flowCanvas.ClearColor);
+                            draw.Clear(Microsoft.UI.Colors.Transparent);
                             drawScene.Invoke(null, [draw, scene, false, 1f, null, seconds]);
                         }
                         return target.GetPixelBytes();
@@ -472,21 +521,15 @@ internal static class AiPluginRegression
                 }
                 if (new Windows.UI.ViewManagement.UISettings().AnimationsEnabled)
                 {
-                    flowCanvas.StartBringIntoView();
-                    int draws = 0;
-                    void CountDraw(Microsoft.Graphics.Canvas.UI.Xaml.CanvasControl _, Microsoft.Graphics.Canvas.UI.Xaml.CanvasDrawEventArgs __) => draws++;
-                    flowCanvas.Draw += CountDraw;
-                    try
-                    {
-                        await Wait(() => draws >= 3, attempts: 60);
-                        Check("visible Mermaid animation requests successive native frames", true);
-                    }
-                    finally { flowCanvas.Draw -= CountDraw; }
+                    flowImage.StartBringIntoView();
+                    var initialFrame = ReadFrame().ToArray();
+                    await Wait(() => !ReadFrame().SequenceEqual(initialFrame), attempts: 60);
+                    Check("visible Mermaid animation requests successive native frames", true);
                 }
-                var background = flowCanvas.ClearColor;
+                var background = ReadFrame()[0..4].ToArray();
                 services.Settings.Appearance.Theme = frame.ActualTheme == ElementTheme.Dark ? 1 : 2;
                 services.ApplySettings();
-                await Wait(() => flowCanvas.ClearColor != background);
+                await Wait(() => !ReadFrame()[0..4].SequenceEqual(background));
                 Check("Mermaid redraws for a theme change", true);
                 Invoke(FindButton(diagrams[0], "放大图表"));
                 DependencyObject ZoomPopup() => VisualTreeHelper.GetOpenPopupsForXamlRoot(frame.XamlRoot).Select(popup => popup.Child)
@@ -522,30 +565,33 @@ internal static class AiPluginRegression
             Check("assistant maximizes to the native work area", presenter.State == OverlappedPresenterState.Maximized
                 && Math.Abs(maximized.Width - monitor.WorkArea.Width) <= 2 && Math.Abs(maximized.Height - monitor.WorkArea.Height) <= 2);
             await SelectWindowAction(frame, "全屏 (F11)");
-            var exit = FindButton(frame, "退出全屏 (Esc)");
-            var transcript = Conversation(frame);
-            var transcriptBounds = transcript.TransformToVisual(frame).TransformBounds(new(0, 0, transcript.ActualWidth, transcript.ActualHeight));
-            var composerBounds = input.TransformToVisual(frame).TransformBounds(new(0, 0, input.ActualWidth, input.ActualHeight));
-            Check("assistant fills the display in full screen", window.AppWindow.Presenter.Kind == AppWindowPresenterKind.FullScreen
-                && WindowBounds(window) == monitor.Bounds && frame.Header.Visibility == Visibility.Collapsed && exit.Visibility == Visibility.Visible);
-            var sidebar = HistoryPane(frame);
+            var host = (Window)window.GetType()
+                .GetField("_fullScreenWindow", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(window);
+            var content = (FrameworkElement)host.Content;
+            var exit = FindButton(content, "退出全屏 (Esc)");
+            var transcript = Conversation(content);
+            var transcriptBounds = transcript.TransformToVisual(content).TransformBounds(new(0, 0, transcript.ActualWidth, transcript.ActualHeight));
+            var composerBounds = input.TransformToVisual(content).TransformBounds(new(0, 0, input.ActualWidth, input.ActualHeight));
+            Check("assistant fills the display in full screen", host.AppWindow.Presenter.Kind == AppWindowPresenterKind.FullScreen
+                && WindowBounds(host) == monitor.Bounds && !window.AppWindow.IsVisible && exit.Visibility == Visibility.Visible);
+            var sidebar = HistoryPane(content);
             Check("wide assistant keeps the transcript readable and composer visible", transcript.ActualWidth <= 921
-                && (frame.ActualWidth < 880 || sidebar?.Visibility == Visibility.Visible
-                    && sidebar.TransformToVisual(frame).TransformBounds(new(0, 0, sidebar.ActualWidth, sidebar.ActualHeight)).Right < transcriptBounds.Left)
-                && composerBounds.Bottom <= frame.ActualHeight && input.Text == "全屏切换测试草稿");
-            await SelectWindowAction(frame, "将助手收起到屏幕边缘");
+                && (content.ActualWidth < 880 || sidebar?.Visibility == Visibility.Visible
+                    && sidebar.TransformToVisual(content).TransformBounds(new(0, 0, sidebar.ActualWidth, sidebar.ActualHeight)).Right < transcriptBounds.Left)
+                && composerBounds.Bottom <= content.ActualHeight && input.Text == "全屏切换测试草稿");
+            await SelectWindowAction(content, "将助手收起到屏幕边缘");
             var handle = (Window)window.GetType().GetField("_edgeHandle", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(window);
             var edge = WindowBounds(handle);
-            bool hidden = !window.AppWindow.IsVisible;
-            bool fullScreen = window.AppWindow.Presenter.Kind == AppWindowPresenterKind.FullScreen;
+            bool hidden = !host.AppWindow.IsVisible && !window.AppWindow.IsVisible;
+            bool fullScreen = host.AppWindow.Presenter.Kind == AppWindowPresenterKind.FullScreen;
             checks.Add(new { check = "collapsing full screen positions only the edge handle",
                 passed = hidden && fullScreen && edge.X + edge.Width == monitor.WorkArea.X + monitor.WorkArea.Width
                     && edge.Width <= Math.Ceiling(52 * monitor.DpiScale),
                 hidden, fullScreen, edge, monitor.WorkArea, monitor.DpiScale });
             Invoke(FindButton(handle.Content, "展开 AI 助手"));
             await Task.Delay(100);
-            Check("expanding the assistant resumes full screen", window.AppWindow.IsVisible
-                && window.AppWindow.Presenter.Kind == AppWindowPresenterKind.FullScreen && WindowBounds(window) == monitor.Bounds);
+            Check("expanding the assistant resumes full screen", host.AppWindow.IsVisible
+                && host.AppWindow.Presenter.Kind == AppWindowPresenterKind.FullScreen && WindowBounds(host) == monitor.Bounds);
             Invoke(exit);
             await Task.Delay(150);
             Check("exiting full screen restores the maximized Mica frame", window.AppWindow.Presenter == presenter
@@ -557,7 +603,7 @@ internal static class AiPluginRegression
                 && input.Text == "全屏切换测试草稿");
         }
 
-        static async Task SelectWindowAction(WindowFrame frame, string text)
+        static async Task SelectWindowAction(FrameworkElement frame, string text)
         {
             var button = FindButton(frame, "对话管理");
             var menu = (MenuFlyout)button.Flyout;
@@ -588,7 +634,17 @@ internal static class AiPluginRegression
             server.NextTool = tool;
             input.Text = question;
             Invoke(FindButton(frame, "发送 (Enter)"));
-            await Wait(() => services.Board.DocumentId != originalDocument && State(window) == "done");
+            try { await Wait(() => services.Board.DocumentId != originalDocument && State(window) == "done"); }
+            catch (TimeoutException)
+            {
+                trace.WriteLine($"Board tool result. Changes document: {services.Board.DocumentId != originalDocument}. " +
+                    $"State: {State(window)}. Tool result count: {server.ToolResults - before}.");
+                var turn = LastTurn(window);
+                if (turn?.GetType().GetProperty("Tools")?.GetValue(turn) is System.Collections.IEnumerable activity)
+                    foreach (var item in activity)
+                        trace.WriteLine($"{item.GetType().GetProperty("Name")?.GetValue(item)}: {item.GetType().GetProperty("Result")?.GetValue(item)}");
+                throw;
+            }
             Check("assistant continues the operation in the document opened by its tool",
                 server.ToolResults == before + 1 && Answer(window).Contains("备课建议"));
             using (var history = JsonDocument.Parse(services.Board.ReadExtension("inkcanvas.ai-assistant")))

@@ -11,7 +11,11 @@
   async function read(zip, path) {
     const part = zip.file(path);
     if (!part) return null;
-    const doc = xml.parseFromString(await part.async('string'), 'application/xml');
+    return parseXml(await part.async('string'));
+  }
+  function parseXml(text) {
+    if (/<!\s*(?:DOCTYPE|ENTITY)\b/i.test(text)) throw new Error('Office XML 中不支持文档类型或实体声明');
+    const doc = xml.parseFromString(text, 'application/xml');
     if (elements(doc, 'parsererror').length) throw new Error('Office XML 损坏');
     return doc;
   }
@@ -26,7 +30,7 @@
     const doc = await read(zip, part.slice(0, split + 1) + '_rels/' + part.slice(split + 1) + '.rels');
     const table = new Map();
     for (const node of doc ? elements(doc, 'Relationship') : []) {
-      if (node.getAttribute('TargetMode') === 'External') continue;
+      if (/^external$/i.test(node.getAttribute('TargetMode')?.trim())) continue;
       const target = targetPath(part, node.getAttribute('Target'));
       if (target) table.set(node.getAttribute('Id'), { target, type: node.getAttribute('Type') });
     }
@@ -38,7 +42,17 @@
     const doc = await read(zip, part);
     if (!doc) throw new Error('找不到演示文稿');
     const links = await relations(zip, part);
-    return elements(doc, 'sldId').map(slide => links.get(relationId(slide))?.target ?? '');
+    // p14:sectionLst also has sldIdLst/sldId children. They reference numeric IDs, not
+    // additional pages or relationships. Only the direct main list defines presentation order.
+    const root = doc.documentElement;
+    const list = [...root.children].find(node => node.localName === 'sldIdLst' && node.namespaceURI === root.namespaceURI);
+    const pages = [...(list?.children ?? [])].filter(node =>
+      node.localName === 'sldId' && node.namespaceURI === root.namespaceURI);
+    return pages.map(slide => {
+      const entry = links.get(relationId(slide));
+      if (!entry?.target || !entry.type?.endsWith('/slide')) throw new Error('幻灯片关系不完整');
+      return entry.target;
+    });
   }
 
   async function slideData(zip, part) {
@@ -86,16 +100,89 @@
     return { notes, transition: effect?.localName ?? '', direction: effect?.getAttribute('dir') ?? '', duration, steps, media };
   }
 
-  async function slideText(zip, part) {
-    const doc = await read(zip, part);
-    if (!doc) throw new Error('找不到当前幻灯片');
-    let total = 0;
-    return elements(doc, 'sp').map(shape => elements(shape, 'p')
-      .map(paragraph => elements(paragraph, 't').map(node => node.textContent).join(''))
-      .filter(text => text.length > 0).join('\n')).filter(text => {
-        total += text.length;
-        return text.length > 0 && total <= 4 * 1024 * 1024;
-      }).slice(0, 2000);
+  // JSZip entries are immutable when read. Copy their directory and replace only edited parts;
+  // the active document remains usable until a complete candidate has been rendered.
+  function fork(zip) {
+    const copy = new JSZip();
+    Object.assign(copy.files, zip.files);
+    copy.comment = zip.comment;
+    return copy;
+  }
+
+  // Word can wrap whole rows or cells in a structured document tag.
+  // The preview table parser only visits direct tr/tc children. Expose
+  // the cached values in the preview copy and leave controls and bindings
+  // intact in the document used for edits. Never resolve a data binding.
+  function exposeTableControls(text) {
+    if (!text.includes('sdtContent')) return;
+    const doc = parseXml(text);
+    let changed = false;
+    for (const tag of elements(doc, 'sdt').reverse()) {
+      const parent = tag.parentElement?.localName;
+      const type = parent === 'tbl' ? 'tr' : parent === 'tr' ? 'tc' : '';
+      if (!type || ![wordNamespace, 'http://purl.oclc.org/ooxml/wordprocessingml/main'].includes(tag.namespaceURI)) continue;
+      const cached = child(tag, 'sdtContent');
+      if (!cached) continue;
+      const nodes = [...cached.children].filter(node => node.localName === type && node.namespaceURI === tag.namespaceURI);
+      if (!nodes.length) continue;
+      const fragment = doc.createDocumentFragment();
+      for (const item of nodes) fragment.append(item);
+      tag.replaceWith(fragment);
+      changed = true;
+    }
+    if (changed) return serialize.serializeToString(doc);
+  }
+
+  // Only local package relationships are visible to third-party renderers. Keep the original
+  // Word package separately so a saved paragraph edit does not erase links from the source.
+  async function localView(zip, current = () => true) {
+    const types = await read(zip, '[Content_Types].xml');
+    if (types?.documentElement.localName !== 'Types') throw new Error('Office 内容类型无效');
+    let view = zip;
+    const vectors = officeVector.preview(zip, types, current);
+    for (const [path, entry] of Object.entries(zip.files)) {
+      if (entry.dir) continue;
+      if (/^word\/(?:document|(?:header|footer)\d*|(?:foot|end)notes)\.xml$/.test(path)) {
+        if (!current()) throw new Error('请求已取消');
+        const preview = exposeTableControls(await entry.async('string'));
+        if (preview) {
+          if (view === zip) view = fork(zip);
+          view.file(path, preview);
+        }
+        continue;
+      }
+      if (!path.endsWith('.rels')) continue;
+      if (!current()) throw new Error('请求已取消');
+      const doc = await read(zip, path);
+      if (doc?.documentElement.localName !== 'Relationships') throw new Error('Office 部件关系无效');
+      let changed = false;
+      const part = path.replace(/(^|\/)_rels\/([^/]+)\.rels$/, '$1$2');
+      for (const node of elements(doc, 'Relationship')) {
+        const mode = node.getAttribute('TargetMode')?.trim();
+        const target = node.getAttribute('Target')?.trim();
+        if ((!mode || /^internal$/i.test(mode)) && target && !/[:?#\\\x00-\x1f]|^\/\//.test(target)) {
+          if (node.getAttribute('Type')?.endsWith('/image')) {
+            const source = targetPath(part, target);
+            if (!vectors.supports(source)) continue;
+            const name = await vectors.png(source);
+            if (!current()) throw new Error('请求已取消');
+            if (name) {
+              node.setAttribute('Target', target.slice(0, target.lastIndexOf('/') + 1) + name);
+              changed = true;
+            }
+          }
+          continue;
+        }
+        node.remove();
+        changed = true;
+      }
+      if (changed) {
+        if (view === zip) view = fork(zip);
+        view.file(path, serialize.serializeToString(doc));
+      }
+    }
+    if (view !== zip) vectors.write(view);
+    return view;
   }
 
   async function hideEntranceObjects(zip, part, groups, stage) {
@@ -108,15 +195,42 @@
       const properties = [...shape.children].find(node => /^nv.+Pr$/.test(node.localName));
       if (hidden.has(child(properties, 'cNvPr')?.getAttribute('id'))) shape.remove();
     }
-    const original = await zip.file(part).async('string');
-    zip.file(part, serialize.serializeToString(doc));
-    try { return await zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' }); }
-    finally { zip.file(part, original); }
+    const variant = fork(zip);
+    variant.file(part, serialize.serializeToString(doc));
+    return await variant.generateAsync({ type: 'uint8array', compression: 'DEFLATE' });
+  }
+
+  function numeral(number, format = 'decimal') {
+    if (!Number.isInteger(number) || number < 0 || number > 1e7) return '';
+    if (format === 'decimal') return String(number);
+    if (format === 'decimalZero') return String(number).padStart(2, '0');
+    if (format === 'decimalEnclosedCircle') {
+      if (number === 0) return '\u24ea';
+      if (number <= 20) return String.fromCharCode(0x245f + number);
+      if (number <= 35) return String.fromCharCode(0x3251 + number - 21);
+      if (number <= 50) return String.fromCharCode(0x32b1 + number - 36);
+      return String(number);
+    }
+    if (!number) return '';
+    if (format === 'upperLetter' || format === 'lowerLetter') {
+      let result = '';
+      for (let n = number; n > 0; n = Math.floor((n - 1) / 26)) {
+        result = String.fromCharCode(65 + (n - 1) % 26) + result;
+      }
+      return format === 'upperLetter' ? result : result.toLowerCase();
+    }
+    if (number >= 4000 || !['upperRoman', 'lowerRoman'].includes(format)) return '';
+    let result = '';
+    for (const [size, symbol] of [[1000, 'M'], [900, 'CM'], [500, 'D'], [400, 'CD'], [100, 'C'],
+      [90, 'XC'], [50, 'L'], [40, 'XL'], [10, 'X'], [9, 'IX'], [5, 'V'], [4, 'IV'], [1, 'I']]) {
+      while (number >= size) { result += symbol; number -= size; }
+    }
+    return format === 'upperRoman' ? result : result.toLowerCase();
   }
 
   function editableParagraphs(doc) {
     return elements(doc, 'p').filter(p => p.namespaceURI === wordNamespace).filter(paragraph =>
-      !['instrText', 'fldChar', 'fldSimple', 'del', 'ins', 'drawing', 'object', 'tab', 'br'].some(tag => elements(paragraph, tag).length)
+      !['instrText', 'fldChar', 'fldSimple', 'del', 'ins', 'drawing', 'object', 'tab', 'br', 'ruby', 'oMath', 'oMathPara'].some(tag => elements(paragraph, tag).length)
       && elements(paragraph, 't').some(node => node.namespaceURI === wordNamespace));
   }
 
@@ -150,6 +264,6 @@
     }
   }
 
-  window.officeContent = { read, slides, slideData, slideText, hideEntranceObjects, editableParagraphs, editParagraph,
+  window.officeContent = { read, fork, localView, numeral, slides, relations, slideData, slideText: officeSlides.textPage, hideEntranceObjects, editableParagraphs, editParagraph,
     serialize: document => serialize.serializeToString(document) };
 })();

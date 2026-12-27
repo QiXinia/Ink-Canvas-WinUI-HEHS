@@ -1,0 +1,396 @@
+package hehs.inkcanvas.qiqi.board
+
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.DashPathEffect
+import android.graphics.Paint
+import android.graphics.Path
+import android.os.Build
+import android.os.SystemClock
+import android.view.MotionEvent
+import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.max
+import kotlin.math.sin
+
+internal fun MotionEvent.pen(i: Int = actionIndex) =
+    getToolType(i) == MotionEvent.TOOL_TYPE_STYLUS || getToolType(i) == MotionEvent.TOOL_TYPE_ERASER
+
+/** Share pressure, stylus tilt and historical packet timing between the board and reader overlays. */
+internal fun MotionEvent.inkSample(index: Int, history: Int, position: Vec, stylus: Boolean, startedAt: Long): Sample {
+    val current = history == historySize
+    val time = if (current) eventTime else getHistoricalEventTime(history)
+    if (!stylus) return Sample(position, time = time - startedAt)
+    fun axis(key: Int): Float = if (current) getAxisValue(key, index)
+        else getHistoricalAxisValue(key, index, history)
+    val pressure = axis(MotionEvent.AXIS_PRESSURE)
+    val tilt = Math.toDegrees(axis(MotionEvent.AXIS_TILT).toDouble()).toFloat().coerceIn(0f, 90f)
+    val direction = axis(MotionEvent.AXIS_ORIENTATION)
+    return Sample(position, pressure, time = time - startedAt, tiltX = sin(direction) * tilt,
+        tiltY = -cos(direction) * tilt, hasPressure = pressure.isFinite())
+}
+
+/** One in-flight transaction. Down/move never publish partially drawn or erased content. */
+internal class BoardInput(
+    private val board: InkBoard,
+    private val editor: BoardEngine,
+    private val renderer: BoardRenderer
+) {
+    private enum class Mode { IDLE, PEN, SHAPE, ERASE, MOVE, SCALE, ROTATE, BOX, LASSO, PAN, PINCH, RESIZE, LASER }
+
+    private var mode = Mode.IDLE
+    private var primary = -1
+    private var secondary = -1
+    private var stylus = false
+    private var startedAt = 0L
+    private var tool = InkTool.PEN
+    private var style = InkStyle()
+    private var brush: BrushDynamics? = null
+    private var from = Vec(0f, 0f)
+    private var last = from
+    private var origin = from
+    private var pivot = from
+    private var pinchSpan = from
+    private var startView = Affine.IDENTITY
+    private var delta = Affine.IDENTITY
+    private var erasing: BoardPage? = null
+    private val lasso = ArrayList<Vec>()
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val laser = ArrayList<Vec>()
+    private var releasedAt: Long? = null
+    private val dp get() = board.density
+    private val screen get() = board.worldToScreen
+    private val selectionArea get() = editor.selectionBounds?.transformed(screen)?.inflated(5f * dp)
+    private fun rotateHandle(rect: Box) = Vec(rect.center.x, rect.top - 28f * dp)
+
+    fun cancel() {
+        reset()
+        laser.clear()
+        releasedAt = null
+        board.invalidate()
+    }
+
+    private fun reset() {
+        mode = Mode.IDLE
+        primary = -1
+        secondary = -1
+        stylus = false
+        brush = null
+        erasing = null
+        delta = Affine.IDENTITY
+        lasso.clear()
+        renderer.ink.endLive()
+        board.parent?.requestDisallowInterceptTouchEvent(false)
+    }
+
+    fun touch(event: MotionEvent): Boolean {
+        val index = event.actionIndex
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> begin(event, index)
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                if (!stylus && event.pen(index)) begin(event, index)
+                else if (!stylus && secondary < 0 && primary >= 0) pinchStart(event, index)
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (secondary >= 0) pinchMove(event)
+                else {
+                    val id = event.findPointerIndex(primary)
+                    if (id >= 0) for (i in 0..event.historySize) move(event, id, i)
+                }
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
+                val pointer = event.getPointerId(index)
+                if (pointer != primary && pointer != secondary) return true
+                if (Build.VERSION.SDK_INT >= 33 && event.flags and MotionEvent.FLAG_CANCELED != 0) cancel()
+                else {
+                    if (secondary >= 0) pinchMove(event) else move(event, index, event.historySize)
+                    finish(event, index)
+                }
+            }
+            MotionEvent.ACTION_CANCEL -> cancel()
+            else -> return false
+        }
+        board.postInvalidateOnAnimation()
+        return true
+    }
+
+    private fun MotionEvent.position(i: Int) = Vec(getX(i), getY(i))
+
+    private fun begin(event: MotionEvent, index: Int) {
+        cancel()
+        board.requestFocus()
+        board.parent?.requestDisallowInterceptTouchEvent(true)
+        primary = event.getPointerId(index)
+        stylus = event.pen(index)
+        val mouse = event.getToolType(index) == MotionEvent.TOOL_TYPE_MOUSE
+        origin = event.position(index)
+        from = screen.inverse()(origin)
+        last = from
+        startedAt = event.eventTime
+        startView = editor.page.view
+        tool = when {
+            event.getToolType(index) == MotionEvent.TOOL_TYPE_ERASER ||
+                (stylus && event.buttonState and MotionEvent.BUTTON_STYLUS_PRIMARY != 0) -> InkTool.ERASER
+            mouse && event.buttonState and MotionEvent.BUTTON_SECONDARY != 0 -> InkTool.HAND
+            !mouse && !stylus && !board.fingerDraw && board.tool !in listOf(InkTool.SELECT, InkTool.LASSO) -> InkTool.HAND
+            else -> board.tool
+        }
+        style = board.style(tool)
+        when (tool) {
+            InkTool.HAND -> mode = Mode.PAN
+            InkTool.SELECT, InkTool.LASSO -> selectStart()
+            InkTool.LASER -> {
+                mode = Mode.LASER
+                laser += from
+            }
+            InkTool.ERASER -> {
+                mode = Mode.ERASE
+                board.onDrawingStarted?.invoke()
+                erase(from)
+            }
+            else -> {
+                board.onDrawingStarted?.invoke()
+                if (tool.isShape) mode = Mode.SHAPE else {
+                    mode = Mode.PEN
+                    brush = BrushDynamics(style).also { it.add(packet(event, index, event.historySize, from)) }
+                }
+            }
+        }
+    }
+
+    private fun selectStart() {
+        val box = selectionArea
+        if (box != null) {
+            pivot = screen.inverse()(box.center)
+            if (origin.distance(rotateHandle(box)) <= 15f * dp) {
+                mode = Mode.ROTATE
+                return
+            }
+            val corners = box.corners()
+            val i = corners.indices.minBy { corners[it].distance(origin) }
+            if (corners[i].distance(origin) <= 15f * dp) {
+                pivot = screen.inverse()(corners[(i + 2) % 4])
+                mode = Mode.SCALE
+                return
+            }
+            if (origin in box) {
+                mode = Mode.MOVE
+                return
+            }
+        }
+        if (tool == InkTool.SELECT && editor.selectPoint(from, 8f * dp / screen.scale)) {
+            mode = Mode.MOVE
+        } else {
+            editor.deselect()
+            mode = if (tool == InkTool.LASSO) Mode.LASSO else Mode.BOX
+            lasso += from
+        }
+    }
+
+    private fun packet(event: MotionEvent, index: Int, history: Int, position: Vec) =
+        event.inkSample(index, history, position, stylus, startedAt)
+
+    private fun move(event: MotionEvent, index: Int, history: Int) {
+        val pixel = if (history == event.historySize) event.position(index) else
+            Vec(event.getHistoricalX(index, history), event.getHistoricalY(index, history))
+        val point = screen.inverse()(pixel)
+        if (!point.valid()) return
+        val distance = point.distance(last) * screen.scale
+        when (mode) {
+            Mode.PEN -> {
+                val active = brush ?: return
+                val packet = packet(event, index, history, point)
+                if (distance > .15f || (stylus && event.actionMasked == MotionEvent.ACTION_MOVE &&
+                    abs(active.samples.last().pressure - packet.pressure) > .025f)) active.add(packet)
+                else return
+            }
+            Mode.ERASE -> if (distance > .01f) erase(point)
+            Mode.PAN -> editor.setView(startView.then(Affine.translate((pixel - origin) * (1f / board.fit.scale))))
+            Mode.MOVE -> if (pixel.distance(origin) > 2f * dp) delta = Affine.translate(point - from)
+            Mode.SCALE -> {
+                val factor = (point.distance(pivot) / max(.01f, from.distance(pivot))).coerceIn(.05f, 20f)
+                delta = Affine.about(pivot, Affine.scale(factor))
+            }
+            Mode.ROTATE -> delta = Affine.about(pivot, Affine.rotate(angle(point - pivot) - angle(from - pivot)))
+            Mode.LASSO -> if (distance > 3f * dp) {
+                if (lasso.size >= 400) {
+                    val reduced = lasso.filterIndexed { i, _ -> i % 2 == 0 }
+                    lasso.clear()
+                    lasso.addAll(reduced)
+                }
+                lasso += point
+            } else return
+            Mode.LASER -> {
+                if (laser.size >= 42) laser.removeAt(0)
+                laser += point
+            }
+            else -> Unit
+        }
+        last = point
+    }
+
+    private fun erase(point: Vec) {
+        val radius = board.eraserWidth * dp / (2 * screen.scale)
+        erasing = editor.erase(erasing ?: editor.page, EraserSweep(last, point, radius), board.eraseWholeStroke)
+    }
+
+    private fun pinchStart(event: MotionEvent, index: Int) {
+        val first = event.findPointerIndex(primary)
+        if (first < 0) return
+        secondary = event.getPointerId(index)
+        brush = null
+        erasing = null
+        laser.clear()
+        lasso.clear()
+        delta = Affine.IDENTITY
+        val a = event.position(first)
+        val b = event.position(index)
+        origin = (a + b) * .5f
+        pinchSpan = b - a
+        startView = editor.page.view
+        mode = if (selectionArea?.contains(origin) == true) Mode.RESIZE else Mode.PINCH
+    }
+
+    private fun angle(span: Vec) = atan2(span.y, span.x)
+
+    private fun pinchMove(event: MotionEvent) {
+        val i = event.findPointerIndex(primary)
+        val j = event.findPointerIndex(secondary)
+        if (i < 0 || j < 0) return
+        val a = event.position(i)
+        val b = event.position(j)
+        val center = (a + b) * .5f
+        val scale = a.distance(b) / max(2f * dp, pinchSpan.length())
+        if (mode == Mode.RESIZE) {
+            val rotation = angle(b - a) - angle(pinchSpan)
+            val movement = Affine.translate(origin * -1f).then(Affine.scale(scale.coerceIn(.05f, 20f)))
+                .then(Affine.rotate(rotation)).then(Affine.translate(center))
+            delta = screen.then(movement).then(screen.inverse())
+        } else {
+            val ratio = (scale * startView.scale).coerceIn(.05f, 32f) / startView.scale
+            val inverse = board.fit.inverse()
+            editor.setView(startView.then(Affine.translate(inverse(origin) * -1f))
+                .then(Affine.scale(ratio)).then(Affine.translate(inverse(center))))
+        }
+    }
+
+    private fun finish(event: MotionEvent, index: Int) {
+        val tap = secondary < 0 && origin.distance(event.position(index)) <= 4f * dp
+        when (mode) {
+            Mode.PEN -> brush?.let { editor.append(Stroke(it.samples.toList(), style)) }
+            Mode.SHAPE -> if (!tap) {
+                editor.append(Stroke(shapePoints(tool, from, last, style.width), style, shape = true))
+            }
+            Mode.ERASE -> erasing?.let(editor::commitErase)
+            Mode.LASSO, Mode.BOX -> if (tap) editor.selectPoint(from, 8f * dp / screen.scale)
+                else editor.selectLasso(if (mode == Mode.BOX) Box.between(from, last).corners() else lasso)
+            Mode.MOVE, Mode.SCALE, Mode.ROTATE, Mode.RESIZE -> {
+                if (mode == Mode.MOVE && tap && delta == Affine.IDENTITY) playSelectedVideo()
+                else editor.transformSelection(delta)
+            }
+            Mode.LASER -> releasedAt = SystemClock.uptimeMillis()
+            else -> Unit
+        }
+        reset()
+        if (tap) board.performClick()
+    }
+
+    private fun playSelectedVideo() {
+        val item = editor.page.elements.singleOrNull { it.id in editor.selection } as? BoardObject ?: return
+        if (item.kind == ObjectKind.VIDEO && item.data != null && item.bounds.center.distance(from) <=
+            minOf(item.bounds.width, item.bounds.height) * .2f) {
+            board.onVideoRequested?.invoke(item.data.copyOf(), item.contentType)
+        }
+    }
+
+    fun draw(canvas: Canvas) {
+        renderer.draw(canvas, erasing ?: editor.page, screen, selected = editor.selection, delta = delta)
+        val depth = canvas.save()
+        canvas.concat(screen.androidMatrix())
+        when (mode) {
+            Mode.PEN -> brush?.let { renderer.ink.drawLive(canvas, it) }
+            Mode.SHAPE -> renderer.ink.drawPreview(canvas, style, shapePoints(tool, from, last, style.width))
+            else -> Unit
+        }
+        canvas.restoreToCount(depth)
+        drawLaser(canvas)
+        drawSelection(canvas)
+        if (mode == Mode.ERASE) {
+            val p = screen(last)
+            val r = board.eraserWidth * dp / 2
+            paint.color = 0x66ffffff
+            paint.style = Paint.Style.FILL
+            canvas.drawCircle(p.x, p.y, r, paint)
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = 1.5f * dp
+            paint.color = 0xff236ed5.toInt()
+            canvas.drawCircle(p.x, p.y, r, paint)
+        }
+    }
+
+    private fun drawSelection(canvas: Canvas) {
+        if (mode == Mode.LASSO || mode == Mode.BOX) {
+            val values = if (mode == Mode.BOX) Box.between(from, last).corners() else lasso
+            if (values.isEmpty()) return
+            val path = Path()
+            for ((i, point) in values.withIndex()) {
+                val p = screen(point)
+                if (i == 0) path.moveTo(p.x, p.y) else path.lineTo(p.x, p.y)
+            }
+            path.close()
+            paint.style = Paint.Style.FILL
+            paint.color = 0x222563eb
+            canvas.drawPath(path, paint)
+            paint.style = Paint.Style.STROKE
+            paint.color = 0xff2563eb.toInt()
+            paint.strokeWidth = 1.5f * dp
+            paint.pathEffect = DashPathEffect(floatArrayOf(5f * dp, 4f * dp), 0f)
+            canvas.drawPath(path, paint)
+            paint.pathEffect = null
+            return
+        }
+        val rect = editor.selectionBounds?.transformed(delta.then(screen))?.inflated(5f * dp) ?: return
+        val handle = rotateHandle(rect)
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 1.5f * dp
+        paint.color = 0xff2563eb.toInt()
+        canvas.drawRect(rect.rectF(), paint)
+        canvas.drawLine(handle.x, rect.top, handle.x, handle.y, paint)
+        for (p in rect.corners() + handle) {
+            paint.color = Color.WHITE
+            paint.style = Paint.Style.FILL
+            canvas.drawCircle(p.x, p.y, 5.5f * dp, paint)
+            paint.color = 0xff2563eb.toInt()
+            paint.style = Paint.Style.STROKE
+            canvas.drawCircle(p.x, p.y, 5.5f * dp, paint)
+        }
+    }
+
+    private fun drawLaser(canvas: Canvas) {
+        if (laser.isEmpty()) return
+        val fade = releasedAt?.let { 1 - (SystemClock.uptimeMillis() - it) / 650f } ?: 1f
+        if (fade <= 0f) {
+            laser.clear()
+            releasedAt = null
+            return
+        }
+        paint.color = 0xffff382a.toInt()
+        paint.strokeCap = Paint.Cap.ROUND
+        for (i in 1 until laser.size) {
+            val a = screen(laser[i - 1])
+            val b = screen(laser[i])
+            paint.alpha = (180 * fade * i / laser.size).toInt()
+            paint.strokeWidth = (1f + i * 4f / laser.size) * dp
+            canvas.drawLine(a.x, a.y, b.x, b.y, paint)
+        }
+        val tip = screen(laser.last())
+        paint.style = Paint.Style.FILL
+        paint.alpha = (fade * 55).toInt()
+        canvas.drawCircle(tip.x, tip.y, 13f * dp, paint)
+        paint.alpha = (fade * 255).toInt()
+        canvas.drawCircle(tip.x, tip.y, 5f * dp, paint)
+        paint.alpha = 255
+        if (releasedAt != null) board.postInvalidateOnAnimation()
+    }
+}

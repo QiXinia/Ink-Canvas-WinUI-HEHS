@@ -67,7 +67,7 @@ internal sealed partial class InfiniteBoardWindow
                 draft.Top = -draft.Height / 2;
                 draft.TransformMatrix = [1, 0, 0, 1, center.X, center.Y];
                 Controller.Tool = InkTool.Select;
-                _board.AddNativeBoardObjects([draft], [], Loc.T("modules.infinite.objects.insertTitle", name));
+                _board.AddNativeBoardObjects(new[] { draft }, Array.Empty<BoardFormulaObject>(), Loc.T("modules.infinite.objects.insertTitle", name));
             }
             else _board.UpdateAiObject(existing, next =>
             {
@@ -81,15 +81,17 @@ internal sealed partial class InfiniteBoardWindow
     private async Task EditFormulaAsync(BoardFormulaObject existing = null)
     {
         if (!CanChangeCanvas) return;
+        bool preview = existing?.Latex?.Length > BoardFormulaObject.MaxEditableLength;
         var latex = new TextBox
         {
-            Header = "LaTeX", Text = existing?.Latex ?? "", PlaceholderText = @"\frac{a}{b}",
-            AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 100, MaxLength = Core.Latex.LatexToMathML.MaxLatexLength,
+            Header = "LaTeX", IsReadOnly = preview, MaxLength = BoardFormulaObject.MaxEditableLength,
+            Text = preview ? FormulaLayout.SourcePreview(existing.Latex) : existing?.Latex ?? "", PlaceholderText = @"\frac{a}{b}",
+            AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 100, MaxHeight = 260,
         };
         var error = new InfoBar { Severity = InfoBarSeverity.Error, IsClosable = false };
         var dialog = CreateEditor(existing is null ? Loc.T("modules.infinite.objects.insertFormula") : Loc.T("modules.infinite.objects.editFormula"),
             new StackPanel { Spacing = 8, Children = { latex, error } });
-        dialog.IsPrimaryButtonEnabled = !string.IsNullOrWhiteSpace(latex.Text);
+        dialog.IsPrimaryButtonEnabled = !preview && !string.IsNullOrWhiteSpace(latex.Text);
         latex.TextChanged += (_, _) =>
         {
             error.IsOpen = false;
@@ -97,7 +99,8 @@ internal sealed partial class InfiniteBoardWindow
         };
         dialog.PrimaryButtonClick += (sender, args) =>
         {
-            if (Core.Latex.LatexToMathML.TryConvert(latex.Text, out _, out string problem)) return;
+            if (latex.Text.Length > Core.Latex.LatexToMathML.MaxLatexLength ||
+                Core.Latex.LatexToMathML.TryConvert(latex.Text, out _, out string problem)) return;
             args.Cancel = true;
             error.Message = problem;
             error.IsOpen = true;
@@ -110,11 +113,11 @@ internal sealed partial class InfiniteBoardWindow
         }
         if (!TryObjectCenter(out var center)) return;
         Controller.Tool = InkTool.Select;
-        _board.AddNativeBoardObjects([], [new BoardFormulaObject
+        _board.AddNativeBoardObjects(Array.Empty<BoardTextObject>(), new[] { new BoardFormulaObject
         {
             Latex = latex.Text.Trim(), Source = "manual", Left = -144, Top = -50, TransformMatrix = [1, 0, 0, 1, center.X, center.Y],
             Width = 288, Height = 100, Color = IsDarkPaper ? "#FFF5F6FA" : "#FF202024",
-        }], Loc.T("modules.infinite.objects.insertFormula"));
+        } }, Loc.T("modules.infinite.objects.insertFormula"));
     }
 
     private bool TryObjectCenter(out Vector2 center)

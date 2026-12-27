@@ -1,0 +1,275 @@
+using System.Buffers.Text;
+using System.Net;
+using System.Net.Security;
+using System.Net.Sockets;
+using System.Security.Authentication;
+using System.Security.Cryptography.X509Certificates;
+using System.Text;
+using InkCanvas.Modules.InkCast;
+using Xunit;
+
+namespace InkCanvas.Core.Tests;
+
+public sealed class InkCastSessionTests
+{
+    private static readonly TimeSpan Bound = TimeSpan.FromSeconds(10);
+
+    [Fact]
+    public void HostDoesNotExposeWildcardPublicOrUnexpectedLoopbackAddresses()
+    {
+        Assert.False(InkCastSession.IsPrivate(IPAddress.Any));
+        Assert.False(InkCastSession.IsPrivate(IPAddress.IPv6Any));
+        Assert.False(InkCastSession.IsPrivate(IPAddress.Parse("192.0.2.8")));
+        Assert.False(InkCastSession.IsPrivate(IPAddress.Parse("172.32.0.8")));
+        Assert.True(InkCastSession.IsPrivate(IPAddress.Parse("172.16.5.10")));
+        Assert.False(InkCastSession.AllowedPeer(IPAddress.Loopback, IPAddress.Parse("127.0.0.2")));
+        Assert.False(InkCastSession.AllowedPeer(IPAddress.Parse("192.168.0.20"), IPAddress.Parse("203.0.113.4")));
+        Assert.False(InkCastSession.AllowedPeer(IPAddress.Parse("10.0.0.21"), IPAddress.Parse("10.0.0.21")));
+        Assert.True(InkCastSession.AllowedPeer(IPAddress.Loopback, IPAddress.Loopback));
+    }
+
+    [Fact]
+    public async Task UnusedSessionExpiresAndReleasesItsListener()
+    {
+        using var session = new InkCastSession(IPAddress.Loopback, lifetime: TimeSpan.FromMilliseconds(180));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            session.ExchangeAsync((_, _) => throw new InvalidOperationException()).WaitAsync(Bound));
+        Assert.Null(session.Ticket);
+        await AssertClosed(session.Endpoint);
+    }
+
+    [Fact]
+    public async Task CertificateMustBeFromThisSession()
+    {
+        using var session = new InkCastSession(IPAddress.Loopback);
+        using var other = new InkCastSession(IPAddress.Loopback);
+        using var stop = new CancellationTokenSource(Bound);
+        var wait = session.ExchangeAsync((_, _) => throw new InvalidOperationException(), stop.Token);
+        await Assert.ThrowsAnyAsync<AuthenticationException>(() => Connect(session.Endpoint, other.Ticket, stop.Token));
+        stop.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => wait.WaitAsync(Bound));
+        await AssertClosed(session.Endpoint);
+    }
+
+    [Fact]
+    public async Task WrongTokenOrDirectionCannotTriggerApprovalOrReceiveInk()
+    {
+        using var session = new InkCastSession(IPAddress.Loopback, Sample());
+        using var stop = new CancellationTokenSource(Bound);
+        int approvals = 0;
+        var wait = session.ExchangeAsync((_, _) => { approvals++; return Task.FromResult(false); }, stop.Token);
+        var ticket = session.Ticket;
+        for (int attempt = 0; attempt < 5; attempt++)
+        {
+            using var stream = await Connect(session.Endpoint, ticket, stop.Token);
+            var hello = attempt % 2 == 0 ? Greeting(ticket, "push") : Greeting(ticket, "pull", new string('!', 32));
+            await stream.WriteAsync(hello, stop.Token);
+            await NoData(stream, stop.Token);
+        }
+        await Assert.ThrowsAsync<AuthenticationException>(() => wait.WaitAsync(Bound));
+        Assert.Equal(0, approvals);
+        Assert.Null(session.Ticket);
+        await AssertClosed(session.Endpoint);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DenyOrCancelAfterPairingRevokesTicketBeforeAnyPayload(bool cancel)
+    {
+        using var session = new InkCastSession(IPAddress.Loopback, Sample());
+        using var stop = new CancellationTokenSource(Bound);
+        var approval = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var wait = session.ExchangeAsync((_, _) => approval.Task, stop.Token);
+        var ticket = session.Ticket;
+        using var stream = await Connect(session.Endpoint, ticket, stop.Token);
+        await stream.WriteAsync(Greeting(ticket, "pull"), stop.Token);
+        var answer = await Line(stream, stop.Token);
+        Assert.Contains("\"Type\":\"check\"", answer);
+        Assert.Null(session.Ticket);
+        await AssertClosed(session.Endpoint);
+        if (cancel) stop.Cancel();
+        else approval.SetResult(false);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => wait.WaitAsync(Bound));
+        using var readBound = new CancellationTokenSource(Bound);
+        await NoData(stream, readBound.Token);
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            session.ExchangeAsync((_, _) => Task.FromResult(true)));
+    }
+
+    [Theory]
+    [InlineData("{\"Version\":1,\"Action\":\"clear\",\"Strokes\":[]}\n")]
+    [InlineData("{\"Version\":1,\"Action\":\"ink.insert\",\"Strokes\":[]}\n")]
+    public async Task UnacceptedPayloadNeverReceivesDeliveryReceipt(string bad)
+    {
+        using var session = new InkCastSession(IPAddress.Loopback);
+        using var stop = new CancellationTokenSource(Bound);
+        var wait = session.ExchangeAsync((_, _) => Task.FromResult(true), stop.Token);
+        var ticket = session.Ticket;
+        using var stream = await Connect(session.Endpoint, ticket, stop.Token);
+        await stream.WriteAsync(Greeting(ticket, "push"), stop.Token);
+        Assert.Contains("\"Type\":\"check\"", await Line(stream, stop.Token));
+        Assert.Contains("\"Type\":\"ready\"", await Line(stream, stop.Token));
+        await stream.WriteAsync(Encoding.ASCII.GetBytes(bad), stop.Token);
+        await Assert.ThrowsAsync<InvalidDataException>(() => wait.WaitAsync(Bound));
+        await NoData(stream, stop.Token);
+    }
+
+    private static byte[] Query(int step) =>
+        Encoding.ASCII.GetBytes($"{{\"Version\":2,\"Type\":\"page\",\"Step\":{step}}}\n");
+
+    [Fact]
+    public async Task PageControlRequiresApprovalThenAllowsStepsUntilTheBoardExpires()
+    {
+        var visited = new List<int>();
+        int page = 2;
+        using var session = new InkCastSession(IPAddress.Loopback, pages: (step, token) =>
+        {
+            token.ThrowIfCancellationRequested();
+            visited.Add(step);
+            bool busy = visited.Count == 3;
+            if (!busy) page = Math.Clamp(page + step, 1, 3);
+            return Task.FromResult(visited.Count > 4 ? null : new InkCastPageState(page, 3, busy));
+        });
+        using var stop = new CancellationTokenSource(Bound);
+        var approval = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var wait = session.ExchangeAsync((_, _) => approval.Task, stop.Token);
+        var ticket = session.Ticket;
+        Assert.Equal("pages", ticket.Split('|')[1]);
+        using var stream = await Connect(session.Endpoint, ticket, stop.Token);
+        await stream.WriteAsync(Greeting(ticket, "pages"), stop.Token);
+        Assert.Contains("\"Type\":\"check\"", await Line(stream, stop.Token));
+        Assert.Null(session.Ticket);
+        await AssertClosed(session.Endpoint);
+        Assert.Empty(visited);
+        approval.SetResult(true);
+        Assert.Contains("\"Type\":\"ready\"", await Line(stream, stop.Token));
+        foreach (var (step, expected) in new[]
+        {
+            (0, "\"Index\":2,\"Count\":3,\"Busy\":false"),
+            (1, "\"Index\":3,\"Count\":3,\"Busy\":false"),
+            (-1, "\"Index\":3,\"Count\":3,\"Busy\":true"),
+            (-1, "\"Index\":2,\"Count\":3,\"Busy\":false")
+        })
+        {
+            await stream.WriteAsync(Query(step), stop.Token);
+            Assert.Equal("{\"Version\":2,\"Type\":\"pages\"," + expected + "}", await Line(stream, stop.Token));
+        }
+        await stream.WriteAsync(Query(0), stop.Token);
+        Assert.Null(await wait.WaitAsync(Bound));
+        await NoData(stream, stop.Token);
+        Assert.Equal(new[] { 0, 1, -1, -1, 0 }, visited);
+    }
+
+    [Theory]
+    [InlineData("{\"Version\":2,\"Type\":\"page\",\"Step\":1}\n")]
+    [InlineData("{\"Version\":2,\"Type\":\"page\",\"Step\":0,\"Step\":1}\n")]
+    [InlineData("{\"Version\":2,\"Type\":\"page\",\"Step\":0,\"Path\":\"ignored\"}\n")]
+    [InlineData("{\"Version\":1,\"Action\":\"ink.insert\",\"Strokes\":[]}\n")]
+    public async Task PageControlRejectsAnythingExceptAnInitialStatusQuery(string invalid)
+    {
+        using var session = new InkCastSession(IPAddress.Loopback, pages: (_, _) => throw new InvalidOperationException());
+        using var stop = new CancellationTokenSource(Bound);
+        var wait = session.ExchangeAsync((_, _) => Task.FromResult(true), stop.Token);
+        var ticket = session.Ticket;
+        using var stream = await Connect(session.Endpoint, ticket, stop.Token);
+        await stream.WriteAsync(Greeting(ticket, "pages"), stop.Token);
+        Assert.Contains("\"Type\":\"check\"", await Line(stream, stop.Token));
+        Assert.Contains("\"Type\":\"ready\"", await Line(stream, stop.Token));
+        await stream.WriteAsync(Encoding.ASCII.GetBytes(invalid), stop.Token);
+        await Assert.ThrowsAsync<InvalidDataException>(() => wait.WaitAsync(Bound));
+        await NoData(stream, stop.Token);
+        await AssertClosed(session.Endpoint);
+    }
+
+    [Fact]
+    public async Task StoppingAnActivePageSessionCancelsTheInFlightCallback()
+    {
+        var started = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var session = new InkCastSession(IPAddress.Loopback, pages: async (_, token) =>
+        {
+            started.SetResult(token);
+            await Task.Delay(Timeout.InfiniteTimeSpan, token);
+            return new InkCastPageState(1, 1, false);
+        });
+        using var stop = new CancellationTokenSource(Bound);
+        var wait = session.ExchangeAsync((_, _) => Task.FromResult(true), stop.Token);
+        var ticket = session.Ticket;
+        using var stream = await Connect(session.Endpoint, ticket, stop.Token);
+        await stream.WriteAsync(Greeting(ticket, "pages"), stop.Token);
+        Assert.Contains("\"Type\":\"check\"", await Line(stream, stop.Token));
+        Assert.Contains("\"Type\":\"ready\"", await Line(stream, stop.Token));
+        await stream.WriteAsync(Query(0), stop.Token);
+        var callback = await started.Task.WaitAsync(Bound);
+        stop.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => wait.WaitAsync(Bound));
+        Assert.True(callback.IsCancellationRequested);
+        await AssertClosed(session.Endpoint);
+    }
+
+    [Fact]
+    public void TransferAndPageControlCannotBeCombined()
+    {
+        Assert.Throws<ArgumentException>(() => new InkCastSession(IPAddress.Loopback, Sample(),
+            pages: (_, _) => throw new InvalidOperationException()));
+    }
+
+    private static InkAction Sample() =>
+        InkAction.Parse(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "InkCast", "lesson.inkaction.json")));
+
+    private static byte[] Greeting(string ticket, string mode, string token = null) =>
+        Encoding.ASCII.GetBytes("{\"Version\":2,\"Type\":\"pair\",\"Mode\":\"" + mode +
+            "\",\"Token\":\"" + (token ?? ticket.Split('|')[5]) + "\"}\n");
+
+    private static async Task<SslStream> Connect(IPEndPoint endpoint, string ticket, CancellationToken token)
+    {
+        var socket = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+        try
+        {
+            await socket.ConnectAsync(endpoint, token);
+            var stream = new SslStream(new NetworkStream(socket, ownsSocket: true));
+            using var anchor = X509CertificateLoader.LoadCertificate(Base64Url.DecodeFromChars(ticket.Split('|')[6]));
+            try
+            {
+                await stream.AuthenticateAsClientAsync(new SslClientAuthenticationOptions
+                {
+                    TargetHost = endpoint.Address.ToString(),
+                    CertificateChainPolicy = new X509ChainPolicy
+                    {
+                        TrustMode = X509ChainTrustMode.CustomRootTrust,
+                        CustomTrustStore = { anchor },
+                        DisableCertificateDownloads = true,
+                        RevocationMode = X509RevocationMode.Offline
+                    }
+                }, token);
+                return stream;
+            }
+            catch { stream.Dispose(); throw; }
+        }
+        catch { socket.Dispose(); throw; }
+    }
+
+    private static async Task<string> Line(Stream stream, CancellationToken token)
+    {
+        byte[] buffer = new byte[128];
+        for (int i = 0; i < buffer.Length; i++)
+        {
+            await stream.ReadExactlyAsync(buffer.AsMemory(i, 1), token);
+            if (buffer[i] == '\n') return Encoding.ASCII.GetString(buffer, 0, i);
+        }
+        throw new InvalidDataException();
+    }
+
+    private static async Task NoData(Stream stream, CancellationToken token)
+    {
+        try { Assert.Equal(0, await stream.ReadAsync(new byte[32], token)); }
+        catch (IOException) { /* An authenticated TLS close and an immediate socket reset both deliver no payload. */ }
+    }
+
+    private static async Task AssertClosed(IPEndPoint endpoint)
+    {
+        using var socket = new TcpClient();
+        using var stop = new CancellationTokenSource(Bound);
+        await Assert.ThrowsAnyAsync<SocketException>(() => socket.ConnectAsync(endpoint.Address, endpoint.Port, stop.Token).AsTask());
+    }
+}

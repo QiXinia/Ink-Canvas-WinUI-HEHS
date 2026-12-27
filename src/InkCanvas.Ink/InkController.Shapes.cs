@@ -36,6 +36,7 @@ public sealed partial class InkController
     private bool _hasShapeConnections;
     private IInlineShapeEditor _inlineShapeDrag;
     private long _inlinePreviewAt;
+    private OverlayPointer? _pendingInlineMove;
     private CancellationTokenSource _inlineCalculation;
     private bool _inlineFinishing;
 
@@ -239,6 +240,7 @@ public sealed partial class InkController
         GeometrySnap = null;
         _inlineShapeDrag?.ResetPreview();
         _inlineShapeDrag = null;
+        _pendingInlineMove = null;
         _inlineCalculation?.Cancel();
         _inlineCalculation = null;
         _inlineFinishing = false;
@@ -247,7 +249,7 @@ public sealed partial class InkController
     private void UpdateInlineShapeDrag(in OverlayPointer pointer, bool finish, bool canceled)
     {
         if (canceled) { ClearShapeControlPreview(); Invalidated?.Invoke(); return; }
-        if (_inlineFinishing || (!finish && (_inlineCalculation is not null || Environment.TickCount64 < _inlinePreviewAt))) return;
+        if (_inlineFinishing) return;
         var handles = _inlineShapeDrag.Handles;
         _shapeControlMoved |= _shapeControlIndex < handles.Count &&
             Vector2.DistanceSquared(Vector2.Transform(handles[_shapeControlIndex].Position, ViewTransform), new(pointer.X, pointer.Y)) >= 1;
@@ -256,18 +258,41 @@ public sealed partial class InkController
             if (finish) { ClearShapeControlPreview(); Invalidated?.Invoke(); }
             return;
         }
+        var world = ToWorld(pointer);
+        if (!finish)
+        {
+            // Project only the touched handle synchronously. Keep a single trailing sample when
+            // the kernel is busy, so a held pen cannot leave the construction at a stale point.
+            if (_inlineShapeDrag.ProjectHandle(_shapeControlIndex, world) is { } projected)
+            {
+                _inlineShapeDrag.ShowHandle(_shapeControlIndex, projected);
+                Invalidated?.Invoke();
+            }
+            if (_inlineCalculation is not null)
+            {
+                _pendingInlineMove = pointer;
+                return;
+            }
+        }
+        _pendingInlineMove = null;
         _inlineFinishing = finish;
-        _inlinePreviewAt = Environment.TickCount64 + 26;
+        long now = Environment.TickCount64;
+        int wait = finish ? 0 : (int)Math.Clamp(_inlinePreviewAt - now, 0L, 26L);
+        _inlinePreviewAt = now + wait + 26;
         _inlineCalculation?.Cancel();
         var calculation = new CancellationTokenSource();
         _inlineCalculation = calculation;
         var queue = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
-        _ = ComputeAsync(_inlineShapeDrag, _shapeControlIndex, ToWorld(pointer), _shapeEditSource, _shapeEditBefore);
+        _ = ComputeAsync(_inlineShapeDrag, _shapeControlIndex, world, _shapeEditSource, _shapeEditBefore);
 
         async Task ComputeAsync(IInlineShapeEditor editor, int index, Vector2 position, ShapeSource source, List<InkStroke> before)
         {
             InlineShapeUpdate update = null;
-            try { update = await editor.MoveAsync(index, position, !finish, calculation.Token).ConfigureAwait(false); }
+            try
+            {
+                if (wait > 0) await Task.Delay(wait, calculation.Token);
+                update = await editor.MoveAsync(index, position, !finish, calculation.Token).ConfigureAwait(false);
+            }
             catch (OperationCanceledException) { }
             catch (Exception error)
             {
@@ -289,7 +314,7 @@ public sealed partial class InkController
                         foreach (var stroke in update.Strokes) { stroke.InkLayerIndex = layer; stroke.LayerOrder = order; }
                         if (!finish)
                         {
-                            editor.ShowHandle(index, update.Handle);
+                            if (_pendingInlineMove is null) editor.ShowHandle(index, update.Handle);
                             _shapeEditPreview = update.Strokes;
                         }
                         else
@@ -305,6 +330,7 @@ public sealed partial class InkController
                         }
                     }
                     if (finish) ClearShapeControlPreview();
+                    else if (_pendingInlineMove is { } next) UpdateInlineShapeDrag(next, finish: false, canceled: false);
                     Invalidated?.Invoke();
                 }
                 finally { calculation.Dispose(); }

@@ -436,6 +436,8 @@
   "controls.boardCloud.uploadCurrent": "Enviar a lousa atual",
   "controls.boardCloud.openCopy": "Abrir cópia na nuvem · {0}",
   "controls.boardCloud.processing": "Processando…",
+  "controls.boardCloud.mobileNotice": "A sessão termina quando você fecha este painel. Envie o quadro inteiro manualmente. Os downloads são salvos como cópias na biblioteca.",
+  "controls.boardCloud.transferLimit": "Neste dispositivo, o limite por quadro é de {0} MiB.",
   "controls.pdfOrganizer.browse": "Procurar",
   "controls.pdfOrganizer.organize": "Organizar",
   "controls.pdfOrganizer.moveUp": "Mover para cima",

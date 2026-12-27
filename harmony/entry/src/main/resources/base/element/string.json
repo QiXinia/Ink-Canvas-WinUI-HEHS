@@ -3,6 +3,7 @@
     { "name": "module_desc", "value": "Ink Canvas HarmonyOS entry module" },
     { "name": "EntryAbility_desc", "value": "Ink Canvas HarmonyOS" },
     { "name": "EntryAbility_label", "value": "Ink Canvas" },
+    { "name": "paper_camera_reason", "value": "用于在视频展台实时预览和拍摄纸质讲义" },
     { "name": "desktop_follow_capture_reason", "value": "读取所选窗口画面，在本机对齐随滚动或缩放移动的批注" }
   ]
 }

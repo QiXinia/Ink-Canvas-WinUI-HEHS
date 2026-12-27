@@ -128,6 +128,7 @@ internal sealed partial class AssistantService : IAiAssistantService, IAiConnect
         var window = new AssistantWindow(_host.Settings.Appearance.Theme); _window = window;
         window.SetPlacementBounds(() => _host.AssistantPlacementBounds);
         window.ConfigureEdgeHandle += (handle, topmost) => _host.ConfigureEdgeHandle(handle, topmost);
+        window.ConfigureFullScreenWindow += _host.ConfigureFullScreenWindow;
         window.SetWorkspace(_workspace);
         window.ConfigureModelPicker(_connections, OpenConnectionManager);
         window.Changed += MarkDirty; window.StopRequested += CancelActive; window.ConversationChanging += CancelActive;

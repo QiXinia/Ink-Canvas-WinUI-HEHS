@@ -14,6 +14,7 @@ internal sealed class BoardDrawingLayers : Canvas, IDisposable
     private sealed class Run
     {
         public CanvasControl Canvas;
+        public Windows.Foundation.TypedEventHandler<CanvasControl, CanvasDrawEventArgs> Draw;
         public DrawingObject[] Objects = Array.Empty<DrawingObject>();
         public readonly CommittedInkLayer Cache = new();
     }
@@ -23,7 +24,7 @@ internal sealed class BoardDrawingLayers : Canvas, IDisposable
     private InkController _controller;
     private InkSceneRenderer _scene = new(4096) { ShowSelectionOutline = false };
     private CanvasControl _liveCanvas;
-    private bool _suspended;
+    private bool _suspended, _disposed;
     public bool DrawsLiveInk => _liveCanvas is not null;
 
     public BoardDrawingLayers()
@@ -60,6 +61,7 @@ internal sealed class BoardDrawingLayers : Canvas, IDisposable
 
     public void UpdateOrder(InkController controller)
     {
+        if (_disposed) return;
         if (!ReferenceEquals(_controller, controller))
         {
             if (_controller is not null) _controller.DotAnimationChanged -= Invalidate;
@@ -107,10 +109,8 @@ internal sealed class BoardDrawingLayers : Canvas, IDisposable
         while (_runs.Count > groups.Count)
         {
             var last = _runs[^1];
-            last.Cache.Dispose();
-            Children.Remove(last.Canvas);
-            last.Canvas.RemoveFromVisualTree();
             _runs.RemoveAt(_runs.Count - 1);
+            Retire(last);
         }
         for (int index = 0; index < groups.Count; index++)
         {
@@ -118,11 +118,12 @@ internal sealed class BoardDrawingLayers : Canvas, IDisposable
             {
                 var run = new Run { Canvas = new CanvasControl { IsHitTestVisible = false,
                     ClearColor = Microsoft.UI.Colors.Transparent, Width = ActualWidth, Height = ActualHeight } };
-                run.Canvas.Draw += (sender, args) =>
+                run.Draw = (sender, args) =>
                 {
-                    if (!_suspended) run.Cache.Draw(args.DrawingSession, _scene, _controller,
+                    if (!_disposed && !_suspended) run.Cache.Draw(args.DrawingSession, _scene, _controller,
                         (float)ActualWidth, (float)ActualHeight, sender.Dpi, objectsOverride: run.Objects);
                 };
+                run.Canvas.Draw += run.Draw;
                 _runs.Add(run);
                 Children.Add(run.Canvas);
             }
@@ -144,28 +145,31 @@ internal sealed class BoardDrawingLayers : Canvas, IDisposable
         if (firstUpper < 0)
         {
             if (_liveCanvas is null) return;
-            Children.Remove(_liveCanvas);
-            _liveCanvas.RemoveFromVisualTree();
+            var obsolete = _liveCanvas;
             _liveCanvas = null;
+            obsolete.Draw -= DrawLiveInk;
+            Retire(obsolete);
             return;
         }
         if (_liveCanvas is null)
         {
             _liveCanvas = new CanvasControl { IsHitTestVisible = false, Width = ActualWidth, Height = ActualHeight,
                 ClearColor = Microsoft.UI.Colors.Transparent };
-            _liveCanvas.Draw += (_, args) =>
-            {
-                if (!_suspended) _scene.DrawLiveInk(args.DrawingSession, _controller, _controller.ViewTransform);
-            };
+            _liveCanvas.Draw += DrawLiveInk;
             Children.Add(_liveCanvas);
         }
         SetZIndex(_liveCanvas, firstUpper * 2 + 1);
         _liveCanvas.Invalidate();
     }
 
+    private void DrawLiveInk(CanvasControl sender, CanvasDrawEventArgs args)
+    {
+        if (!_disposed && !_suspended) _scene.DrawLiveInk(args.DrawingSession, _controller, _controller.ViewTransform);
+    }
+
     public void Invalidate()
     {
-        if (_suspended) return;
+        if (_disposed || _suspended) return;
         foreach (var run in _runs) run.Canvas.Invalidate();
         _liveCanvas?.Invalidate();
     }
@@ -183,21 +187,30 @@ internal sealed class BoardDrawingLayers : Canvas, IDisposable
         Invalidate();
     }
 
-    private void ClearRuns()
+    private void Retire(Run run)
     {
-        foreach (var run in _runs)
-        {
-            run.Cache.Dispose();
-            Children.Remove(run.Canvas);
-            run.Canvas.RemoveFromVisualTree();
-        }
-        _runs.Clear();
+        run.Canvas.Draw -= run.Draw;
+        run.Objects = Array.Empty<DrawingObject>();
+        run.Cache.Dispose();
+        Retire(run.Canvas);
+    }
+
+    private void Retire(CanvasControl canvas)
+    {
+        canvas.Visibility = Visibility.Collapsed;
+        // A file or page change can coincide with WinUI realizing or
+        // unloading a control. Remove an obsolete Win2D surface outside
+        // the current dispatch, once its draw callback has been detached.
+        DispatcherQueue.TryEnqueue(() => canvas.RemoveFromVisualTree());
     }
 
     public void Dispose()
     {
+        if (_disposed) return;
+        _disposed = true;
         if (_controller is not null) _controller.DotAnimationChanged -= Invalidate;
-        ClearRuns();
+        foreach (var run in _runs) Retire(run);
+        _runs.Clear();
         UpdateLiveCanvas(-1);
         _scene.Dispose();
     }

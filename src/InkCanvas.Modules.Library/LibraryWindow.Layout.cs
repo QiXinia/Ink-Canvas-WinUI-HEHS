@@ -224,6 +224,7 @@ internal sealed partial class LibraryWindow
         {
             _pageLoad?.Cancel(); _aiLoad?.Cancel(); _aiSuggestion = null; _suggestion.Visibility = Visibility.Collapsed;
             _page = _pageCount = 0; _preview.Source = null; _description.Text = ""; _description.Visibility = Visibility.Collapsed;
+            _subjectLabel.Text = "";
             UpdateSelection(); await LoadPageAsync();
         });
         _files.AddHandler(UIElement.TappedEvent, new TappedEventHandler(async (_, args) =>

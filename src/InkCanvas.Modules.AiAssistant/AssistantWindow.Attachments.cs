@@ -13,7 +13,7 @@ public sealed partial class AssistantWindow
         try
         {
             var picker = new FileOpenPicker { SuggestedStartLocation = PickerLocationId.DocumentsLibrary };
-            WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(this));
+            WinRT.Interop.InitializeWithWindow.Initialize(picker, Handle);
             picker.FileTypeFilter.Add("*");
             var files = await picker.PickMultipleFilesAsync();
             foreach (var file in files)
@@ -35,9 +35,11 @@ public sealed partial class AssistantWindow
             var row = new Grid(); row.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) }); row.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
             var label = new TextBlock { Text = (attachment.IsVisualReference ? Loc.T("modules.ai.composer.referencePrefix") : attachment.IsImage ? Loc.T("modules.ai.composer.imagePrefix") : Loc.T("modules.ai.composer.filePrefix")) + attachment.Name,
                 TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center, FontSize = 12 };
-            ToolTipService.SetToolTip(label, attachment.IsVisualReference ? Loc.T("modules.ai.composer.readOnDemand") : attachment.IsImage ? attachment.Name : attachment.Path);
+            SetToolTip(label, attachment.IsVisualReference ? Loc.T("modules.ai.composer.readOnDemand") : attachment.IsImage ? attachment.Name : attachment.Path,
+                Microsoft.UI.Xaml.Controls.Primitives.PlacementMode.Top);
             row.Children.Add(label);
-            var remove = IconButton(Loc.T("modules.ai.composer.removeAttachment") + attachment.Name, Symbol.Cancel);
+            var remove = IconButton(Loc.T("modules.ai.composer.removeAttachment") + attachment.Name, Symbol.Cancel,
+                Microsoft.UI.Xaml.Controls.Primitives.PlacementMode.Top);
             remove.Click += (_, _) => { _chat.DraftAttachments.Remove(attachment); RenderAttachments(); Changed?.Invoke(); };
             Grid.SetColumn(remove, 1); row.Children.Add(remove); _attachments.Children.Add(row);
         }

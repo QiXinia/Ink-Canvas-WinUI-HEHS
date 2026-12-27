@@ -1,0 +1,148 @@
+[
+  {
+    "name": "word-mixed.doc",
+    "token": "W02TEST",
+    "pages": [
+      {
+        "image": "word-mixed.doc-0.png",
+        "aspect": 0.7070980333648977,
+        "text": "W02TEST Local document\r\nLesson plan / Class 4 • Sample 2026\r\n课堂讨论 · 第三周 Measurement & units\r\n将 25 cm 换算为米，标注计算依据。 25 cm = 0.25 m"
+      }
+    ],
+    "feature": "mixed"
+  },
+  {
+    "name": "word-mixed.docx",
+    "token": "W02TEST",
+    "pages": [
+      {
+        "image": "word-mixed.docx-0.png",
+        "aspect": 0.7070980333648977,
+        "text": "W02TEST Local document\r\nLesson plan / Class 4 • Sample 2026\r\n课堂讨论 · 第三周 Measurement & units\r\n将 25 cm 换算为米，标注计算依据。 25 cm = 0.25 m"
+      }
+    ],
+    "feature": "mixed"
+  },
+  {
+    "name": "word-breaks.doc",
+    "token": "W04TEST",
+    "pages": [
+      {
+        "image": "word-breaks.doc-0.png",
+        "aspect": 0.7070980333648977,
+        "text": "W04TEST Local document\r\nLesson plan / Class 4 • Sample 2026"
+      },
+      {
+        "image": "word-breaks.doc-1.png",
+        "aspect": 0.7070980333648977,
+        "text": "Part 2\r\nIndependent practice and reflection 2"
+      },
+      {
+        "image": "word-breaks.doc-2.png",
+        "aspect": 0.7070980333648977,
+        "text": "Part 3\r\nIndependent practice and reflection 3"
+      }
+    ],
+    "feature": "breaks"
+  },
+  {
+    "name": "word-breaks.docx",
+    "token": "W04TEST",
+    "pages": [
+      {
+        "image": "word-breaks.docx-0.png",
+        "aspect": 0.7070980333648977,
+        "text": "W04TEST Local document\r\nLesson plan / Class 4 • Sample 2026"
+      },
+      {
+        "image": "word-breaks.docx-1.png",
+        "aspect": 0.7070980333648977,
+        "text": "Part 2\r\nIndependent practice and reflection 2"
+      },
+      {
+        "image": "word-breaks.docx-2.png",
+        "aspect": 0.7070980333648977,
+        "text": "Part 3\r\nIndependent practice and reflection 3"
+      }
+    ],
+    "feature": "breaks"
+  },
+  {
+    "name": "slides-mixed.ppt",
+    "token": "P02TEST",
+    "pages": [
+      {
+        "image": "slides-mixed.ppt-0.png",
+        "aspect": 1.3333333333333333,
+        "text": "P02TEST / Lesson 1\r\n第一章 磁场与电流\r\n第 2 课 Electricity and magnetism"
+      }
+    ],
+    "feature": "mixed"
+  },
+  {
+    "name": "slides-mixed.pptx",
+    "token": "P02TEST",
+    "pages": [
+      {
+        "image": "slides-mixed.pptx-0.png",
+        "aspect": 1.3333333333333333,
+        "text": "P02TEST / Lesson 1\r\n第一章 磁场与电流\r\n第 2 课 Electricity and magnetism"
+      }
+    ],
+    "feature": "mixed"
+  },
+  {
+    "name": "slides-multipage.ppt",
+    "token": "P04TEST",
+    "pages": [
+      {
+        "image": "slides-multipage.ppt-0.png",
+        "aspect": 1.3333333333333333,
+        "text": "P04TEST / Lesson 1\r\nMake a prediction and share your reasoning."
+      },
+      {
+        "image": "slides-multipage.ppt-1.png",
+        "aspect": 1.3333333333333333,
+        "text": "P04TEST / Lesson 2\r\nMake a prediction and share your reasoning."
+      },
+      {
+        "image": "slides-multipage.ppt-2.png",
+        "aspect": 1.3333333333333333,
+        "text": "P04TEST / Lesson 3\r\nMake a prediction and share your reasoning."
+      },
+      {
+        "image": "slides-multipage.ppt-3.png",
+        "aspect": 1.3333333333333333,
+        "text": "P04TEST / Lesson 4\r\nMake a prediction and share your reasoning."
+      }
+    ],
+    "feature": "multipage"
+  },
+  {
+    "name": "slides-multipage.pptx",
+    "token": "P04TEST",
+    "pages": [
+      {
+        "image": "slides-multipage.pptx-0.png",
+        "aspect": 1.3333333333333333,
+        "text": "P04TEST / Lesson 1\r\nMake a prediction and share your reasoning."
+      },
+      {
+        "image": "slides-multipage.pptx-1.png",
+        "aspect": 1.3333333333333333,
+        "text": "P04TEST / Lesson 2\r\nMake a prediction and share your reasoning."
+      },
+      {
+        "image": "slides-multipage.pptx-2.png",
+        "aspect": 1.3333333333333333,
+        "text": "P04TEST / Lesson 3\r\nMake a prediction and share your reasoning."
+      },
+      {
+        "image": "slides-multipage.pptx-3.png",
+        "aspect": 1.3333333333333333,
+        "text": "P04TEST / Lesson 4\r\nMake a prediction and share your reasoning."
+      }
+    ],
+    "feature": "multipage"
+  }
+]

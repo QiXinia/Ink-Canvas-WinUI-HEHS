@@ -1,0 +1,144 @@
+{
+  "sources": {
+    "lo": {
+      "repo": "LibreOffice/core",
+      "revision": "716a26446fbd693b3c87ada3c6aa0a67f26e3d1b"
+    },
+    "words": {
+      "repo": "aspose-words/Aspose.Words-for-.NET",
+      "revision": "7d26beb2225653f3ea6229f9779c74341764546d"
+    },
+    "slides": {
+      "repo": "aspose-slides/Aspose.Slides-for-.NET",
+      "revision": "166d530c4ff758408c0b4e7349b3990c5806113d"
+    },
+    "java": {
+      "repo": "aspose-slides/Aspose.Slides-for-Java",
+      "revision": "35932951278bdec25edf16117215a943addcb8f9"
+    },
+    "sayi": {
+      "repo": "Sayi/poi-tl",
+      "revision": "81edcbd9227a619078c07052830a2cd6a4333bb7"
+    },
+    "net": {
+      "course": "15-082j-network-optimization-fall-2010",
+      "title": "Network Optimization",
+      "attribution": "Prof. James Orlin",
+      "license": "https://creativecommons.org/licenses/by-nc-sa/4.0/"
+    },
+    "fluid": {
+      "course": "12-800-fluid-dynamics-of-the-atmosphere-and-ocean-fall-2004",
+      "title": "Fluid Dynamics of the Atmosphere and Ocean",
+      "attribution": "Prof. James Hansen",
+      "license": "https://creativecommons.org/licenses/by-nc-sa/4.0/"
+    },
+    "nihon5": {
+      "course": "21g-s55-japanese-v-fall-2022",
+      "title": "Japanese V",
+      "attribution": "Dr. Takako Aikawa",
+      "license": "https://creativecommons.org/licenses/by-nc-sa/4.0/"
+    },
+    "nihon6": {
+      "course": "21g-s56-japanese-vi-spring-2023",
+      "title": "Japanese VI",
+      "attribution": "Dr. Takako Aikawa",
+      "license": "https://creativecommons.org/licenses/by-nc-sa/4.0/"
+    },
+    "comp": {
+      "course": "12-010-computational-methods-of-scientific-programming-fall-2024",
+      "title": "Computational Methods of Scientific Programming",
+      "attribution": "Prof. Thomas Herring, Dr. Chris Hill",
+      "license": "https://creativecommons.org/licenses/by-nc-sa/4.0/"
+    }
+  },
+  "excluded": [
+    {"source":"nihon5","path":"mit21g_s55_grammar01.pptx","size":16618581,"reason":"size"},
+    {"source":"comp","path":"mit12_010_f24_lec01.pptx","size":2714557,"reason":"size"},
+    {"source":"comp","path":"mit12_010_f24_lec02.pptx","size":5731985,"reason":"size"},
+    {"source":"comp","path":"mit12_010_f24_lec06.pptx","size":2938776,"reason":"size"},
+    {"source":"comp","path":"mit12_010_f24_lec07.pptx","size":6777204,"reason":"size"},
+    {"source":"comp","path":"mit12_010_f24_lec08.pptx","size":6674584,"reason":"size"}
+  ],
+  "documents": [
+    {"source":"slides","path":"Examples/Data/Presentations/Opening/presentation.ppt","size":61440,"name":"slides-presentation-6a9d2.ppt","blob":"d12a079ec92c363c92d44cece86761d5c0efdacc"},
+    {"source":"sayi","path":"poi-tl/src/test/resources/template/config_chinese.docx","size":13154,"name":"sayi-config_chinese-019ce.docx","blob":"04f9994016429b5d20b548f62ba29f10dcb0f37e"},
+    {"source":"sayi","path":"poi-tl/src/test/resources/story/story.docx","size":13726,"name":"sayi-story-3ab7d.docx","blob":"2ba7a12e7d52935246f6cac4b97754d5b232ba3b"},
+    {"source":"sayi","path":"poi-tl/src/test/resources/template/iterable_numbering.docx","size":44391,"name":"sayi-iterable_numbering-bc436.docx","blob":"67a613b7aac7700a89e42085ecc5606c2bbda8ce"},
+    {"source":"nihon6","path":"mit21g_s56_kanji08.docx","size":18509,"name":"nihon6-mit21g_s56_kanji08-fdf90.docx","resource":"resources/mit21g_s56_kanji08_docx/"},
+    {"source":"slides","path":"Examples/Data/Text/BulletData.pptx","size":32869,"name":"slides-BulletData-54efa.pptx","blob":"a5e87a3fe85619ca82a97cb710bfe637cac6b3fb"},
+    {"source":"nihon5","path":"mit21g_s55_grammar02.pptx","size":661778,"name":"nihon5-mit21g_s55_grammar02-ba151.pptx","resource":"resources/mit21g_s55_grammar02_pptx/"},
+    {"source":"lo","path":"sd/qa/unit/data/ppt/indent_multiple_spacings.ppt","size":138240,"name":"lo-indent_multiple_spacings-16f3c.ppt","blob":"6c450ba29625febc1cc7370a30363c7ffd748ca8"},
+    {"source":"nihon5","path":"mit21g_s55_grammar02s2.docx","size":24894,"name":"nihon5-mit21g_s55_grammar02s2-03bbd.docx","resource":"resources/mit21g_s55_grammar02s2_docx/"},
+    {"source":"words","path":"Examples/Data/German text.docx","size":23793,"name":"words-German_text-66a28.docx","blob":"d412c0b590833714d8f52c51960ad2564f001aa3"},
+    {"source":"lo","path":"sd/qa/unit/data/ppt/loopNoPause.ppt","size":87552,"name":"lo-loopNoPause-3832c.ppt","blob":"d82879a5247e3c5680cfa0dc4649de98aba44054"},
+    {"source":"lo","path":"sd/qa/unit/data/pptx/Bar_List.pptx","size":26878,"name":"lo-Bar_List-ca6ca.pptx","blob":"d52937051ce07f62ffb892fa475034035a9fdbef"},
+    {"source":"slides","path":"Examples/Data/Rendering-Printing/Print.ppt","size":111616,"name":"slides-Print-4e4ac.ppt","blob":"41687ee950271283ac3a8ecb2555d54b1d16a3b1"},
+    {"source":"nihon5","path":"mit21g_s55_grammar03.pptx","size":1461240,"name":"nihon5-mit21g_s55_grammar03-72fe4.pptx","resource":"resources/mit21g_s55_grammar03_pptx/"},
+    {"source":"lo","path":"sw/qa/extras/ww8export/data/btlr-cell.doc","size":26624,"name":"lo-btlr-cell-c0255.doc","blob":"f99e9e67e4e99a98f9c288966ba02df503e6ef05"},
+    {"source":"java","path":"Examples/Data/Presentations/Properties/pres.ppt","size":51712,"name":"java-pres-4ad83.ppt","blob":"96292c96bb21346c15230c90a0223e9566daa2da"},
+    {"source":"lo","path":"sw/qa/extras/ww8export/data/bordercolours.doc","size":29696,"name":"lo-bordercolours-ec4ba.doc","blob":"c442223ead3be50b791f26542051a7b4bdc558af"},
+    {"source":"lo","path":"sw/qa/extras/ww8export/data/shapes-line-ellipse.doc","size":40448,"name":"lo-shapes-line-ellipse-16ded.doc","blob":"184881c00a6dd7303f7c80d2256fc7a3cd32cf81"},
+    {"source":"lo","path":"sw/qa/extras/ww8export/data/gutter-left.doc","size":22528,"name":"lo-gutter-left-015c1.doc","blob":"0d76e8748699b81b4b44d7b147d0c118bd710320"},
+    {"source":"comp","path":"mit12_010_f24_lec10.pptx","size":1582560,"name":"comp-mit12_010_f24_lec10-e02c3.pptx","resource":"resources/mit12_010_f24_lec10_pptx/"},
+    {"source":"nihon5","path":"mit21g_s55_ksg01.docx","size":18540,"name":"nihon5-mit21g_s55_ksg01-e7a7b.docx","resource":"resources/mit21g_s55_ksg01_docx/"},
+    {"source":"words","path":"Examples/Data/Smart tags.doc","size":24064,"name":"words-Smart_tags-59fd9.doc","blob":"db5968a6e4fc10783d1e1708174f39fc9c92e2bb"},
+    {"source":"lo","path":"sd/qa/unit/data/pptx/smartart-vertical-box-list.pptx","size":43018,"name":"lo-smartart-vertical-box-list-b641f.pptx","blob":"b67d99e700c3e74a667df252cbc8230d295f0109"},
+    {"source":"java","path":"Plugins/Aspose-Slides-Java-for-Jython/data/WorkingWithPresentation/PptToPptx/Presentation1.ppt","size":116224,"name":"java-Presentation1-f9271.ppt","blob":"2ea3286195e4ff4a59dfff96ad70dcdf4aea86e0"},
+    {"source":"nihon5","path":"mit21g_s55_ksg04.docx","size":15431,"name":"nihon5-mit21g_s55_ksg04-da9d0.docx","resource":"resources/mit21g_s55_ksg04_docx/"},
+    {"source":"lo","path":"sd/qa/unit/data/ppt/FillPatterns.ppt","size":19968,"name":"lo-FillPatterns-5646a.ppt","blob":"bbd353b52b2b438beb487bf76c459a0e0ede0fde"},
+    {"source":"nihon5","path":"mit21g_s55_grammar04.pptx","size":1329601,"name":"nihon5-mit21g_s55_grammar04-dc4bf.pptx","resource":"resources/mit21g_s55_grammar04_pptx/"},
+    {"source":"slides","path":"Examples/Data/SmartArts/AccessSmartArt.pptx","size":36893,"name":"slides-AccessSmartArt-90e7b.pptx","blob":"a53a2dffc0ce026306ae7154cfc09bd5f8f0bb95"},
+    {"source":"lo","path":"sw/qa/extras/ww8import/data/floating-table-section-columns.doc","size":27648,"name":"lo-floating-table-section-columns-84c77.doc","blob":"6471ded397c60e7640f3cba9cc9f4a5bfedb8e3d"},
+    {"source":"sayi","path":"poi-tl/src/test/resources/template/render_numbering.docx","size":14505,"name":"sayi-render_numbering-89793.docx","blob":"e0c9d6dc842848d543e68bfdb6eb32cbe0ba7de7"},
+    {"source":"net","path":"0cb97d32963a86562ebc6f88ceae7319_MIT15_082JF10_lec02.ppt","size":1564160,"name":"net-MIT15_082JF10_lec02-3c315.ppt","resource":"resources/mit15_082jf10_lec02-1/"},
+    {"source":"slides","path":"Examples/Data/Text/ParagraphsAlignment.pptx","size":30181,"name":"slides-ParagraphsAlignment-1b27e.pptx","blob":"f09f925ca7685adfc0133b5c0ac8df34e5be31d0"},
+    {"source":"comp","path":"mit12_010_f24_lec04.pptx","size":340604,"name":"comp-mit12_010_f24_lec04-fa3c7.pptx","resource":"resources/mit12_010_f24_lec04_pptx/"},
+    {"source":"sayi","path":"poi-tl/src/test/resources/template/render_table.docx","size":14817,"name":"sayi-render_table-b914d.docx","blob":"9ff1912da89a998d482ab6e650e611752790e223"},
+    {"source":"java","path":"Examples/Data/Slides/Layout/presentation.ppt","size":61440,"name":"java-presentation-a0cd9.ppt","blob":"ba947fa35e6863c6f9094f2623422c900a56a34f"},
+    {"source":"lo","path":"sd/qa/unit/data/ppt/crop.ppt","size":147456,"name":"lo-crop-4832e.ppt","blob":"844a4392a1d412e68bf1de9ce3305a364b84f334"},
+    {"source":"words","path":"Examples/Data/Document.doc","size":19968,"name":"words-Document-20bbc.doc","blob":"457231e4af0c64966a3830b1f5f34ef5ca8930e8"},
+    {"source":"words","path":"Examples/Data/Table column bookmark.doc","size":31232,"name":"words-Table_column_bookmark-3c7dd.doc","blob":"e2ffc3615c0a3c31376e7de9bef127d4c00b5b3c"},
+    {"source":"lo","path":"sw/qa/extras/ww8export/data/inlinePageBreakFirstLine.doc","size":26624,"name":"lo-inlinePageBreakFirstLine-2c021.doc","blob":"4f339511d66431cb3e2e5b18badf70673bf82153"},
+    {"source":"comp","path":"mit12_010_f24_lec05.pptx","size":216865,"name":"comp-mit12_010_f24_lec05-ab43c.pptx","resource":"resources/mit12_010_f24_lec05_pptx/"},
+    {"source":"net","path":"cf7d00560c766dae742fc63b6979fdfc_MIT15_082JF10_lec03.ppt","size":600576,"name":"net-MIT15_082JF10_lec03-b91c7.ppt","resource":"resources/mit15_082jf10_lec03-1/"},
+    {"source":"lo","path":"sw/qa/extras/ww8export/data/page-border.doc","size":22016,"name":"lo-page-border-f381a.doc","blob":"c2dec4fede22eba065c8a8392656ea0c129f0e68"},
+    {"source":"slides","path":"Examples/Data/Slides/Layout/presentation.ppt","size":69632,"name":"slides-presentation-a0cd9.ppt","blob":"2f7235762f77fa8156161936e98362debd1d44be"},
+    {"source":"slides","path":"Examples/Data/Presentations/Conversion/PPTtoPPTX.ppt","size":113664,"name":"slides-PPTtoPPTX-a5b56.ppt","blob":"0906c884c9415293a0dd39f668dbaaba7b7c039d"},
+    {"source":"comp","path":"mit12_010_f24_lec03.pptx","size":778721,"name":"comp-mit12_010_f24_lec03-2f080.pptx","resource":"resources/mit12_010_f24_lec03_pptx/"},
+    {"source":"slides","path":"Examples/Data/Text/ColumnsTest.pptx","size":32239,"name":"slides-ColumnsTest-da9fb.pptx","blob":"17e76199d50a25b83a477eecbdfaece62635d645"},
+    {"source":"lo","path":"sw/qa/extras/ww8export/data/transparent-text.doc","size":33792,"name":"lo-transparent-text-c51aa.doc","blob":"b458db29cc09a860ee732994ccc1dc8c4bf421bc"},
+    {"source":"words","path":"Examples/Data/Korean backslash symbol.docx","size":23244,"name":"words-Korean_backslash_symbol-d8730.docx","blob":"2c5f3aa0aaea5dcfcd80b937724910488dd1f1c8"},
+    {"source":"nihon5","path":"mit21g_s55_ksg03.docx","size":17336,"name":"nihon5-mit21g_s55_ksg03-ee329.docx","resource":"resources/mit21g_s55_ksg03_docx/"},
+    {"source":"words","path":"Examples/Data/Table column bookmarks.doc","size":28672,"name":"words-Table_column_bookmarks-73b3a.doc","blob":"a87e9cb4ac98daeea7e3c0ef750ed8318ee971bd"},
+    {"source":"sayi","path":"poi-tl/src/test/resources/template/render_text.docx","size":20200,"name":"sayi-render_text-9bcd9.docx","blob":"988eaab9e4d4f3e9eab0fc19c492245e1a3d7ad1"},
+    {"source":"slides","path":"Examples/Data/Presentations/Properties/pres.ppt","size":55808,"name":"slides-pres-4ad83.ppt","blob":"1828d2234118a7dfd033f27ff5576022245585e6"},
+    {"source":"net","path":"2eb831f85e01c25c93e237ad0648f0c1_MIT15_082JF10_lec05.ppt","size":1099776,"name":"net-MIT15_082JF10_lec05-4039e.ppt","resource":"resources/mit15_082jf10_lec05-1/"},
+    {"source":"lo","path":"sw/qa/extras/ww8export/data/new-page-styles.doc","size":56832,"name":"lo-new-page-styles-203ca.doc","blob":"6e1cf5cbd67ae3583de18010ed7ec563eba89b90"},
+    {"source":"sayi","path":"poi-tl/src/test/resources/template/render_list.docx","size":27634,"name":"sayi-render_list-ffd18.docx","blob":"872a6112102ddb53eac7da9a4d4fa48daaf0b068"},
+    {"source":"nihon6","path":"mit21g_s56_kanji06.docx","size":18672,"name":"nihon6-mit21g_s56_kanji06-fca59.docx","resource":"resources/mit21g_s56_kanji06_docx/"},
+    {"source":"lo","path":"sw/qa/extras/ww8export/data/rtl-gutter.doc","size":22528,"name":"lo-rtl-gutter-a2458.doc","blob":"37cbf8707ce6de25fc898f9bc59ee3aa37ff72cd"},
+    {"source":"lo","path":"sw/qa/extras/ww8export/data/arabic-zero-numbering.doc","size":10752,"name":"lo-arabic-zero-numbering-50850.doc","blob":"c198c4aa44d0456362d2f4152a2a59a947c495c5"},
+    {"source":"nihon6","path":"mit21g_s56_kanji09.docx","size":18741,"name":"nihon6-mit21g_s56_kanji09-78505.docx","resource":"resources/mit21g_s56_kanji09_docx/"},
+    {"source":"nihon6","path":"mit21g_s56_kanji07.docx","size":18305,"name":"nihon6-mit21g_s56_kanji07-fc5f3.docx","resource":"resources/mit21g_s56_kanji07_docx/"},
+    {"source":"words","path":"Examples/Data/Legacy control character.doc","size":19968,"name":"words-Legacy_control_character-8c043.doc","blob":"b72523759a92cb72b3ae68ecbf737aa704b75be8"},
+    {"source":"fluid","path":"005482189b748c0189b7ecdd752103f8_pset9.doc","size":34304,"name":"fluid-pset9-f3291.doc","resource":"resources/pset9-1/"},
+    {"source":"lo","path":"sd/qa/unit/data/pptx/ShapePlusImage.pptx","size":36088,"name":"lo-ShapePlusImage-85f35.pptx","blob":"dd9424d172cede4c1b7584c1789a40a6f7154837"},
+    {"source":"lo","path":"sw/qa/extras/ww8export/data/continuous-sections.doc","size":26624,"name":"lo-continuous-sections-92215.doc","blob":"cf466c9e7286feeb8197b2c15993205a174edcd1"},
+    {"source":"slides","path":"Examples/Data/Text/MultilevelBullet.pptx","size":30928,"name":"slides-MultilevelBullet-97036.pptx","blob":"f2b624619e448f8d69a45ef8fa300da8b61ffed6"},
+    {"source":"words","path":"Examples/Data/Legacy fields.doc","size":30208,"name":"words-Legacy_fields-22cf6.doc","blob":"ef4951c7d6fe47e76b463f5dc1ea8ed9c11d3c56"},
+    {"source":"lo","path":"sd/qa/unit/data/ppt/ppt-indentation-bullets.ppt","size":139264,"name":"lo-ppt-indentation-bullets-e4942.ppt","blob":"581a95032dd851cfe75ef06b8497a57921dd0ef3"},
+    {"source":"java","path":"Plugins/Aspose.Slides Java for Pptx4j/Java/src/asposefeatures/workingwithpresentation/converttopdf/data/presentation.ppt","size":78336,"name":"java-presentation-4a54a.ppt","blob":"1d1c558104adefff028c74cd9d759107c9be6071"},
+    {"source":"net","path":"865cbba041c80ae94a9133a2fdaf06d4_MIT15_082JF10_lec04.ppt","size":517632,"name":"net-MIT15_082JF10_lec04-c1eb3.ppt","resource":"resources/mit15_082jf10_lec04-1/"},
+    {"source":"words","path":"Examples/Data/Asian typography.docx","size":12359,"name":"words-Asian_typography-95da0.docx","blob":"4e670b1197aab378dd3497502ad95ccf6b1cfe0d"},
+    {"source":"net","path":"ec15e9b253a8b4f13d950249432a092e_MIT15_082JF10_lec01.ppt","size":871424,"name":"net-MIT15_082JF10_lec01-dbf3d.ppt","resource":"resources/mit15_082jf10_lec01-1/"},
+    {"source":"comp","path":"mit12_010_f24_lec09.pptx","size":1331445,"name":"comp-mit12_010_f24_lec09-c8413.pptx","resource":"resources/mit12_010_f24_lec09_pptx/"},
+    {"source":"lo","path":"sd/qa/unit/data/ppt/hanging-indent.ppt","size":138240,"name":"lo-hanging-indent-84eac.ppt","blob":"40ee4c6fea3f8fed111c50a9d29fa6718ec66709"},
+    {"source":"nihon5","path":"mit21g_s55_ksg02.docx","size":17143,"name":"nihon5-mit21g_s55_ksg02-1b72b.docx","resource":"resources/mit21g_s55_ksg02_docx/"},
+    {"source":"slides","path":"Plugins/OpenXML/Missing Features/Sample Files/Conversion PPT to PPTX.ppt","size":85504,"name":"slides-Conversion_PPT_to_PPTX-030e0.ppt","blob":"e40b85b81c635829e338839cc06e8c291ba4959e"},
+    {"source":"sayi","path":"poi-tl/src/test/resources/template/render_paragraph.docx","size":13101,"name":"sayi-render_paragraph-859d5.docx","blob":"edb064ac4e481dcd4858887a21883ed8ba29315c"},
+    {"source":"nihon5","path":"mit21g_s55_grammar02s1.pptx","size":632568,"name":"nihon5-mit21g_s55_grammar02s1-23bb2.pptx","resource":"resources/mit21g_s55_grammar02s1_pptx/"},
+    {"source":"slides","path":"Examples/Data/Tables/SomePresentationWithTable.pptx","size":27691,"name":"slides-SomePresentationWithTable-99dda.pptx","blob":"5b481581853ba8d8a3b4b7d8832d8f0627f2c870"},
+    {"source":"lo","path":"sd/qa/unit/data/pptx/NumberedList-12ab-ab-34.pptx","size":32261,"name":"lo-NumberedList-12ab-ab-34-f4812.pptx","blob":"ffb93c7f959341d6f4750a4d2f0eabb643a271b4"},
+    {"source":"lo","path":"sd/qa/unit/data/pptx/Bullet_Timeline_one_Event.pptx","size":22859,"name":"lo-Bullet_Timeline_one_Event-6861d.pptx","blob":"5934f25cb7e2f6fadce0956d2588dc80b4b732c1"}
+  ]
+}

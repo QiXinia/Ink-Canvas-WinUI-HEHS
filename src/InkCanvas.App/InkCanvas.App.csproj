@@ -16,7 +16,7 @@
     <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
     <SelfContained>false</SelfContained>
     <ApplicationIcon>Assets\InkCanvas.ico</ApplicationIcon>
-    <Version>3.25.0</Version>
+    <Version>3.26.0</Version>
     <Product>Ink Canvas (WinUI 3)</Product>
     <IncludeOptionalModules Condition="'$(IncludeOptionalModules)' == ''">false</IncludeOptionalModules>
     <IncludeScreenTrackingModule Condition="'$(IncludeScreenTrackingModule)' == ''">$(IncludeOptionalModules)</IncludeScreenTrackingModule>
@@ -34,6 +34,7 @@
     <IncludeInteractionHintsModule Condition="'$(IncludeInteractionHintsModule)' == ''">$(IncludeOptionalModules)</IncludeInteractionHintsModule>
     <IncludeRenderHudModule Condition="'$(IncludeRenderHudModule)' == ''">$(IncludeOptionalModules)</IncludeRenderHudModule>
     <IncludeToolProfilesModule Condition="'$(IncludeToolProfilesModule)' == ''">$(IncludeOptionalModules)</IncludeToolProfilesModule>
+    <IncludeInkCastModule Condition="'$(IncludeInkCastModule)' == ''">$(IncludeOptionalModules)</IncludeInkCastModule>
     <IncludeFormatCompatibilityModule Condition="'$(IncludeFormatCompatibilityModule)' == ''">$(IncludeOptionalModules)</IncludeFormatCompatibilityModule>
     <IncludeVisualizerModule Condition="'$(IncludeVisualizerModule)' == ''">$(IncludeOptionalModules)</IncludeVisualizerModule>
   </PropertyGroup>
@@ -67,6 +68,7 @@
     <ProjectReference Include="..\InkCanvas.Modules.InteractionHints\InkCanvas.Modules.InteractionHints.csproj" ReferenceOutputAssembly="false" Private="false" Condition="'$(IncludeInteractionHintsModule)' == 'true'" />
     <ProjectReference Include="..\InkCanvas.Modules.RenderHud\InkCanvas.Modules.RenderHud.csproj" ReferenceOutputAssembly="false" Private="false" Condition="'$(IncludeRenderHudModule)' == 'true'" />
     <ProjectReference Include="..\InkCanvas.Modules.ToolProfiles\InkCanvas.Modules.ToolProfiles.csproj" ReferenceOutputAssembly="false" Private="false" Condition="'$(IncludeToolProfilesModule)' == 'true'" />
+    <ProjectReference Include="..\InkCanvas.Modules.InkCast\InkCanvas.Modules.InkCast.csproj" ReferenceOutputAssembly="false" Private="false" Condition="'$(IncludeInkCastModule)' == 'true'" />
     <ProjectReference Include="..\InkCanvas.Modules.FormatCompatibility\InkCanvas.Modules.FormatCompatibility.csproj" ReferenceOutputAssembly="false" Private="false" Condition="'$(IncludeFormatCompatibilityModule)' == 'true'" />
     <ProjectReference Include="..\InkCanvas.Modules.Visualizer\InkCanvas.Modules.Visualizer.csproj" ReferenceOutputAssembly="false" Private="false" Condition="'$(IncludeVisualizerModule)' == 'true'" />
     <ProjectReference Include="..\InkCanvas.Modules.ShapeExpansion\InkCanvas.Modules.ShapeExpansion.csproj" ReferenceOutputAssembly="false" Private="false" Condition="'$(IncludeShapeExpansionModule)' == 'true'" />
@@ -79,13 +81,21 @@
     <Content Include="Assets\**\*.*" Exclude="Assets\FluentSystemIcons*.ttf;Assets\SegoeMDL2Assets.ttf" CopyToOutputDirectory="PreserveNewest" />
     <Content Update="Assets\Board\*.png" CopyToPublishDirectory="PreserveNewest" />
     <!-- tools/compact-windows-icon-fonts.py 保留字形与坐标，压缩 Windows 发布版的图标字体。 -->
-    <Content Include="Assets\FluentSystemIcons.ttf;Assets\FluentSystemIcons-Regular.ttf" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Never" />
-    <Content Include="BuildAssets\CompactIconFonts\FluentSystemIcons.ttf;BuildAssets\CompactIconFonts\FluentSystemIcons-Regular.ttf"
-             Link="Assets\%(Filename)%(Extension)" CopyToOutputDirectory="Never" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="Assets\FluentSystemIcons.ttf;Assets\FluentSystemIcons-Regular.ttf"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="..\..\CHANGELOG.md" Link="CHANGELOG.md" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\InkCanvas.Modules.Pdf\Licenses\Clipper2.txt" Link="Licenses\Clipper2.txt"
              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
+  <!-- Keep local builds readable and replace the publish copies with the compact fonts.
+       Registering both source and linked files as Content produces zero-byte collisions in
+       the output directory on some MSBuild versions. -->
+  <Target Name="CopyCompactIconFontsToPublish" AfterTargets="Publish">
+    <Copy SourceFiles="$(MSBuildProjectDirectory)\BuildAssets\CompactIconFonts\FluentSystemIcons.ttf"
+          DestinationFiles="$(PublishDir)Assets\FluentSystemIcons.ttf" />
+    <Copy SourceFiles="$(MSBuildProjectDirectory)\BuildAssets\CompactIconFonts\FluentSystemIcons-Regular.ttf"
+          DestinationFiles="$(PublishDir)Assets\FluentSystemIcons-Regular.ttf" />
+  </Target>
   <!-- 语言包随程序分发：LanguagePacks/<packId>/{langpack.json,strings.json}，可单独删除。 -->
   <ItemGroup>
     <Content Include="$(MSBuildThisFileDirectory)..\..\language-packs\**\*.*" Link="LanguagePacks\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
@@ -124,18 +134,24 @@
       <_LocalModule Include="InkCanvas.Modules.InteractionHints" Id="inkcanvas.interaction-hints" Condition="'$(IncludeInteractionHintsModule)' == 'true'" />
       <_LocalModule Include="InkCanvas.Modules.RenderHud" Id="inkcanvas.render-hud" Condition="'$(IncludeRenderHudModule)' == 'true'" />
       <_LocalModule Include="InkCanvas.Modules.ToolProfiles" Id="inkcanvas.tool-profiles" Condition="'$(IncludeToolProfilesModule)' == 'true'" />
+      <_LocalModule Include="InkCanvas.Modules.InkCast" Id="inkcanvas.inkcast" Condition="'$(IncludeInkCastModule)' == 'true'" />
       <_LocalModule Include="InkCanvas.Modules.FormatCompatibility" Id="inkcanvas.format-compatibility" Condition="'$(IncludeFormatCompatibilityModule)' == 'true'" />
       <_LocalModule Include="InkCanvas.Modules.Visualizer" Id="inkcanvas.visualizer" Condition="'$(IncludeVisualizerModule)' == 'true'" />
       <_LocalModuleFiles Include="@(_LocalModule->'$(MSBuildProjectDirectory)\..\%(Identity)\bin\$(Platform)\$(Configuration)\$(TargetFramework)\$(RuntimeIdentifier)\%(Identity).dll')" />
       <_LocalModuleFiles Include="@(_LocalModule->'$(MSBuildProjectDirectory)\..\%(Identity)\bin\$(Platform)\$(Configuration)\$(TargetFramework)\$(RuntimeIdentifier)\%(Identity).deps.json')" />
       <_LocalModuleFiles Include="@(_LocalModule->'$(MSBuildProjectDirectory)\..\%(Identity)\bin\$(Platform)\$(Configuration)\$(TargetFramework)\$(RuntimeIdentifier)\module.json')" />
       <_LocalModuleFiles Include="..\InkCanvas.Modules.FormatCompatibility\bin\$(Platform)\$(Configuration)\$(TargetFramework)\$(RuntimeIdentifier)\MessagePack.dll;..\InkCanvas.Modules.FormatCompatibility\bin\$(Platform)\$(Configuration)\$(TargetFramework)\$(RuntimeIdentifier)\MessagePack.Annotations.dll" Id="inkcanvas.format-compatibility" Condition="'$(IncludeFormatCompatibilityModule)' == 'true'" />
+      <_LocalModuleFiles Include="..\InkCanvas.Modules.InkCast\bin\$(Platform)\$(Configuration)\$(TargetFramework)\$(RuntimeIdentifier)\QRCoder.dll;..\InkCanvas.Modules.InkCast\bin\$(Platform)\$(Configuration)\$(TargetFramework)\$(RuntimeIdentifier)\System.Drawing.Common.dll;..\InkCanvas.Modules.InkCast\bin\$(Platform)\$(Configuration)\$(TargetFramework)\$(RuntimeIdentifier)\Microsoft.Win32.SystemEvents.dll" Id="inkcanvas.inkcast" Condition="'$(IncludeInkCastModule)' == 'true'" />
+      <_LocalModuleFiles Include="..\InkCanvas.Modules.InkCast\bin\$(Platform)\$(Configuration)\$(TargetFramework)\$(RuntimeIdentifier)\Licenses\*.txt" Id="inkcanvas.inkcast\Licenses" Condition="'$(IncludeInkCastModule)' == 'true'" />
     </ItemGroup>
     <Copy SourceFiles="@(_LocalModuleFiles)" DestinationFolder="$(OutDir)Modules\%(_LocalModuleFiles.Id)\" SkipUnchangedFiles="true" />
     <Copy SourceFiles="@(_LocalModuleFiles)" DestinationFolder="$(PublishDir)Modules\%(_LocalModuleFiles.Id)\" SkipUnchangedFiles="true" Condition="'$(PublishDir)' != ''" />
     <ItemGroup Condition="'$(IncludeVisualizerModule)' == 'true'">
+      <_VisualizerLicense Include="..\InkCanvas.Modules.Visualizer\bin\$(Platform)\$(Configuration)\$(TargetFramework)\$(RuntimeIdentifier)\Licenses\PDFsharp.txt" />
       <_VisualizerSupportFiles Include="..\InkCanvas.Modules.Visualizer\bin\$(Platform)\$(Configuration)\net11.0-windows10.0.26100.0\$(RuntimeIdentifier)\PdfSharp.dll;..\InkCanvas.Modules.Visualizer\bin\$(Platform)\$(Configuration)\net11.0-windows10.0.26100.0\$(RuntimeIdentifier)\PdfSharp.Shared.dll;..\InkCanvas.Modules.Visualizer\bin\$(Platform)\$(Configuration)\net11.0-windows10.0.26100.0\$(RuntimeIdentifier)\PdfSharp.System.dll;..\InkCanvas.Modules.Visualizer\bin\$(Platform)\$(Configuration)\net11.0-windows10.0.26100.0\$(RuntimeIdentifier)\PdfSharp.Cryptography.dll;..\InkCanvas.Modules.Visualizer\bin\$(Platform)\$(Configuration)\net11.0-windows10.0.26100.0\$(RuntimeIdentifier)\PdfSharp.WPFonts.dll;..\InkCanvas.Modules.Visualizer\bin\$(Platform)\$(Configuration)\net11.0-windows10.0.26100.0\$(RuntimeIdentifier)\System.Security.Cryptography.Pkcs.dll" />
     </ItemGroup>
+    <Copy SourceFiles="@(_VisualizerLicense)" DestinationFolder="$(OutDir)Modules\inkcanvas.visualizer\Licenses\" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(_VisualizerLicense)" DestinationFolder="$(PublishDir)Modules\inkcanvas.visualizer\Licenses\" SkipUnchangedFiles="true" Condition="'$(PublishDir)' != ''" />
     <Copy SourceFiles="@(_VisualizerSupportFiles)" DestinationFolder="$(OutDir)Modules\inkcanvas.visualizer\" SkipUnchangedFiles="true" Condition="'$(IncludeVisualizerModule)' == 'true'" />
     <Copy SourceFiles="@(_VisualizerSupportFiles)" DestinationFolder="$(PublishDir)Modules\inkcanvas.visualizer\" SkipUnchangedFiles="true" Condition="'$(IncludeVisualizerModule)' == 'true' and '$(PublishDir)' != ''" />
     <ItemGroup Condition="'$(IncludeInfiniteBoardModule)' == 'true'">
@@ -159,7 +175,7 @@
     <Copy SourceFiles="@(_ShapeExpansionFiles)" DestinationFolder="$(OutDir)Modules\inkcanvas.shape-expansion\" SkipUnchangedFiles="true" />
     <Copy SourceFiles="@(_ShapeExpansionFiles)" DestinationFolder="$(PublishDir)Modules\inkcanvas.shape-expansion\" SkipUnchangedFiles="true" Condition="'$(PublishDir)' != ''" />
     <ItemGroup Condition="'$(IncludeMcpModule)' == 'true'">
-      <_McpFiles Include="..\InkCanvas.Modules.Mcp\bin\$(Platform)\$(Configuration)\$(TargetFramework)\$(RuntimeIdentifier)\InkCanvas.Modules.Mcp.dll;..\InkCanvas.Modules.Mcp\bin\$(Platform)\$(Configuration)\$(TargetFramework)\$(RuntimeIdentifier)\InkCanvas.Modules.Mcp.deps.json;..\InkCanvas.Modules.Mcp\bin\$(Platform)\$(Configuration)\$(TargetFramework)\$(RuntimeIdentifier)\ModelContextProtocol.Core.dll;..\InkCanvas.Modules.Mcp\bin\$(Platform)\$(Configuration)\$(TargetFramework)\$(RuntimeIdentifier)\Microsoft.Extensions.AI.Abstractions.dll;..\InkCanvas.Modules.Mcp\bin\$(Platform)\$(Configuration)\$(TargetFramework)\$(RuntimeIdentifier)\Microsoft.Extensions.Logging.Abstractions.dll;..\InkCanvas.Modules.Mcp\bin\$(Platform)\$(Configuration)\$(TargetFramework)\$(RuntimeIdentifier)\Microsoft.Extensions.DependencyInjection.Abstractions.dll;..\InkCanvas.Modules.Mcp\module.json" />
+      <_McpFiles Include="..\InkCanvas.Modules.Mcp\bin\$(Platform)\$(Configuration)\$(TargetFramework)\$(RuntimeIdentifier)\InkCanvas.Modules.Mcp.dll;..\InkCanvas.Modules.Mcp\bin\$(Platform)\$(Configuration)\$(TargetFramework)\$(RuntimeIdentifier)\InkCanvas.Modules.Mcp.deps.json;..\InkCanvas.Modules.Mcp\bin\$(Platform)\$(Configuration)\$(TargetFramework)\$(RuntimeIdentifier)\ModelContextProtocol.Core.dll;..\InkCanvas.Modules.Mcp\bin\$(Platform)\$(Configuration)\$(TargetFramework)\$(RuntimeIdentifier)\Microsoft.Extensions.AI.Abstractions.dll;..\InkCanvas.Modules.Mcp\module.json" />
       <_McpFiles Include="..\InkCanvas.McpHost\bin\$(Platform)\$(Configuration)\net11.0\$(RuntimeIdentifier)\InkCanvas.McpHost.*" Exclude="..\InkCanvas.McpHost\bin\$(Platform)\$(Configuration)\net11.0\$(RuntimeIdentifier)\*.pdb" />
     </ItemGroup>
     <Copy SourceFiles="@(_McpFiles)" DestinationFolder="$(OutDir)Modules\inkcanvas.mcp\" SkipUnchangedFiles="true" />
@@ -188,8 +204,8 @@
       <_PdfFiles Include="$(_PdfOutput)InkCanvas.Modules.Pdf.dll;$(_PdfOutput)InkCanvas.Modules.Pdf.deps.json;$(_PdfOutput)InkCanvas.Pdf.dll;$(_PdfOutput)PdfSharp*.dll;$(_PdfOutput)UglyToad.PdfPig*.dll;$(_PdfOutput)Microsoft.Extensions.*.dll;$(_PdfOutput)System.Security.Cryptography.Pkcs.dll;$(_PdfOutput)module.json" Condition="'$(IncludePdfModule)' == 'true'" />
       <_PdfLicenses Include="$(_PdfOutput)Licenses\*.txt" Condition="'$(IncludePdfModule)' == 'true'" />
       <_PdfFiles Include="$(_PdfOutput)Clipper2Lib.dll" Condition="'$(IncludePdfModule)' == 'true'" />
-      <_GeometryFiles Include="$(_GeometryOutput)InkCanvas.Modules.AnalyticGeometry.dll;$(_GeometryOutput)InkCanvas.Modules.AnalyticGeometry.deps.json;$(_GeometryOutput)InkCanvas.AnalyticGeometry.dll;$(_GeometryOutput)module.json" Condition="'$(IncludeAnalyticGeometryModule)' == 'true'" />
-      <_GeometryFiles Include="$(_GeometryOutput)AngouriMath.dll;$(_GeometryOutput)Antlr4.Runtime.Standard.dll;$(_GeometryOutput)GenericTensor.dll;$(_GeometryOutput)HonkSharp.dll;$(_GeometryOutput)Numbers.dll;$(_GeometryOutput)PdfSharp.dll;$(_GeometryOutput)PdfSharp.Shared.dll;$(_GeometryOutput)PdfSharp.System.dll;$(_GeometryOutput)PdfSharp.Cryptography.dll;$(_GeometryOutput)Microsoft.Extensions.Logging.Abstractions.dll;$(_GeometryOutput)Microsoft.Extensions.DependencyInjection.Abstractions.dll;$(_GeometryOutput)System.Security.Cryptography.Pkcs.dll" Condition="'$(IncludeAnalyticGeometryModule)' == 'true'" />
+      <_GeometryFiles Include="$(_GeometryOutput)InkCanvas.Modules.AnalyticGeometry.dll;$(_GeometryOutput)InkCanvas.Modules.AnalyticGeometry.deps.json;$(_GeometryOutput)InkCanvas.AnalyticGeometry.dll;$(_GeometryOutput)InkCanvas.Core.dll;$(_GeometryOutput)module.json" Condition="'$(IncludeAnalyticGeometryModule)' == 'true'" />
+      <_GeometryFiles Include="$(_GeometryOutput)AngouriMath.dll;$(_GeometryOutput)Antlr4.Runtime.Standard.dll;$(_GeometryOutput)GenericTensor.dll;$(_GeometryOutput)HonkSharp.dll;$(_GeometryOutput)Numbers.dll;$(_GeometryOutput)PdfSharp.dll;$(_GeometryOutput)PdfSharp.Shared.dll;$(_GeometryOutput)PdfSharp.System.dll;$(_GeometryOutput)PdfSharp.Cryptography.dll;$(_GeometryOutput)System.Security.Cryptography.Pkcs.dll" Condition="'$(IncludeAnalyticGeometryModule)' == 'true'" />
       <_GeometryLicenses Include="$(_GeometryOutput)Licenses\*.txt" Condition="'$(IncludeAnalyticGeometryModule)' == 'true'" />
       <_GeometryFiles Include="$(_GeometryOutput)Jint.dll;$(_GeometryOutput)Acornima.dll" Condition="'$(IncludeAnalyticGeometryModule)' == 'true'" />
       <_GeometryFiles Include="$(_GeometryOutput)MathNet.Numerics.dll" Condition="'$(IncludeAnalyticGeometryModule)' == 'true'" />

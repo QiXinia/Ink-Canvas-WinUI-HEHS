@@ -1,0 +1,253 @@
+{
+  "catalogs": {
+    "nlpi": "https://www.nlpi.edu.tw/StaticPage/class-workshops",
+    "ntu-assembly": "https://www.csie.ntu.edu.tw/~cyy/courses/assembly/05fall/lectures/",
+    "ntu-signals": "https://speech.ee.ntu.edu.tw/SS2023Spring/",
+    "ibaraki": "https://fm.ee.ibaraki.ac.jp/Kougi/CompArc19/Memo/index.html",
+    "akita": "https://www.akita-pu.ac.jp/system/elect/ins/kusakari/japanese/teaching/InfoTheo/2007/index.html",
+    "kyoto": "https://stat.sys.i.kyoto-u.ac.jp/titech/class/gakubu200603.html",
+    "jica": "https://www.jica.go.jp/cooperation/learn/material/world.html"
+  },
+  "languages": {
+    "nlpi": "zh-Hant",
+    "ntu-assembly": "und",
+    "ntu-signals": "und",
+    "ibaraki": "ja",
+    "akita": "ja",
+    "kyoto": "ja",
+    "jica": "ja"
+  },
+  "candidates": [
+    {
+      "name": "nlpi-37.pptx",
+      "catalog": "nlpi",
+      "office": "https://www.nlpi.edu.tw/media/Data/%E5%B9%AB%E6%9B%B8%E6%89%BE%E5%80%8B%E5%AE%B6.pptx",
+      "pdf": "https://www.nlpi.edu.tw/media/Data/%E5%B9%AB%E6%9B%B8%E6%89%BE%E5%80%8B%E5%AE%B6.pdf",
+      "pages": null
+    },
+    {
+      "name": "nlpi-117.docx",
+      "catalog": "nlpi",
+      "office": "https://www.nlpi.edu.tw/media/Data/%E5%86%8D%E7%94%9F%E8%83%BD%E6%BA%90%E5%80%A1%E8%AD%B0%E5%9C%98%E9%AB%94.docx",
+      "pdf": "https://www.nlpi.edu.tw/media/Data/%E5%86%8D%E7%94%9F%E8%83%BD%E6%BA%90%E5%80%A1%E8%AD%B0%E5%9C%98%E9%AB%94.pdf",
+      "pages": null
+    },
+    {
+      "name": "nlpi-119.docx",
+      "catalog": "nlpi",
+      "office": "https://www.nlpi.edu.tw/media/Data/%E8%87%AA%E7%84%B6%E7%94%9F%E6%85%8B%E4%BF%9D%E8%AD%B7%E5%9C%98%E9%AB%94.docx",
+      "pdf": "https://www.nlpi.edu.tw/media/Data/%E8%87%AA%E7%84%B6%E7%94%9F%E6%85%8B%E4%BF%9D%E8%AD%B7%E5%9C%98%E9%AB%94.pdf",
+      "pages": null
+    },
+    {
+      "name": "nlpi-121.docx",
+      "catalog": "nlpi",
+      "office": "https://www.nlpi.edu.tw/media/Data/%E9%A2%A8%E5%8A%9B%E7%99%BC%E9%9B%BB%E6%A9%9F%E8%A3%BD%E9%80%A0%E5%95%86.docx",
+      "pdf": "https://www.nlpi.edu.tw/media/Data/%E9%A2%A8%E5%8A%9B%E7%99%BC%E9%9B%BB%E6%A9%9F%E8%A3%BD%E9%80%A0%E5%95%86.pdf",
+      "pages": null
+    },
+    {
+      "name": "nlpi-123.docx",
+      "catalog": "nlpi",
+      "office": "https://www.nlpi.edu.tw/media/Data/%E7%92%B0%E4%BF%9D%E7%BD%B2%E4%BA%BA%E5%93%A1.docx",
+      "pdf": "https://www.nlpi.edu.tw/media/Data/%E7%92%B0%E4%BF%9D%E7%BD%B2%E4%BA%BA%E5%93%A1.pdf",
+      "pages": null
+    },
+    {
+      "name": "nlpi-125.docx",
+      "catalog": "nlpi",
+      "office": "https://www.nlpi.edu.tw/media/Data/%E7%95%B6%E5%9C%B0%E5%B1%85%E6%B0%91.docx",
+      "pdf": "https://www.nlpi.edu.tw/media/Data/%E7%95%B6%E5%9C%B0%E5%B1%85%E6%B0%91.pdf",
+      "pages": null
+    },
+    {
+      "name": "ntu-assembly-00.ppt",
+      "catalog": "ntu-assembly",
+      "office": "https://www.csie.ntu.edu.tw/~cyy/courses/assembly/05fall/lectures/handouts/lec01_intro.ppt",
+      "pdf": "https://www.csie.ntu.edu.tw/~cyy/courses/assembly/05fall/lectures/handouts/lec01_intro.pdf",
+      "pages": null
+    },
+    {
+      "name": "ntu-assembly-03.ppt",
+      "catalog": "ntu-assembly",
+      "office": "https://www.csie.ntu.edu.tw/~cyy/courses/assembly/05fall/lectures/handouts/lec02_architecture.ppt",
+      "pdf": "https://www.csie.ntu.edu.tw/~cyy/courses/assembly/05fall/lectures/handouts/lec02_architecture.pdf",
+      "pages": null
+    },
+    {
+      "name": "ntu-assembly-07.ppt",
+      "catalog": "ntu-assembly",
+      "office": "https://www.csie.ntu.edu.tw/~cyy/courses/assembly/05fall/lectures/handouts/lec03_architecture2.ppt",
+      "pdf": "https://www.csie.ntu.edu.tw/~cyy/courses/assembly/05fall/lectures/handouts/lec03_architecture2.pdf",
+      "pages": null
+    },
+    {
+      "name": "ntu-assembly-11.ppt",
+      "catalog": "ntu-assembly",
+      "office": "https://www.csie.ntu.edu.tw/~cyy/courses/assembly/05fall/lectures/handouts/lec04_basics.ppt",
+      "pdf": "https://www.csie.ntu.edu.tw/~cyy/courses/assembly/05fall/lectures/handouts/lec04_basics.pdf",
+      "pages": null
+    },
+    {
+      "name": "ntu-assembly-14.ppt",
+      "catalog": "ntu-assembly",
+      "office": "https://www.csie.ntu.edu.tw/~cyy/courses/assembly/05fall/lectures/handouts/lec05_TransferArithmetic.ppt",
+      "pdf": "https://www.csie.ntu.edu.tw/~cyy/courses/assembly/05fall/lectures/handouts/lec05_TransferArithmetic.pdf",
+      "pages": null
+    },
+    {
+      "name": "ntu-signals-00.pptx",
+      "catalog": "ntu-signals",
+      "office": "https://speech.ee.ntu.edu.tw/SS2023Spring/Slides/course1.0.pptx",
+      "pdf": "https://speech.ee.ntu.edu.tw/SS2023Spring/Slides/course1.0.pdf",
+      "pages": null
+    },
+    {
+      "name": "ntu-signals-02.pptx",
+      "catalog": "ntu-signals",
+      "office": "https://speech.ee.ntu.edu.tw/SS2023Spring/Slides/course2.0.pptx",
+      "pdf": "https://speech.ee.ntu.edu.tw/SS2023Spring/Slides/course2.0.pdf",
+      "pages": null
+    },
+    {
+      "name": "ntu-signals-20.ppt",
+      "catalog": "ntu-signals",
+      "office": "https://speech.ee.ntu.edu.tw/SS2023Spring/Slides/course11.0.ppt",
+      "pdf": "https://speech.ee.ntu.edu.tw/SS2023Spring/Slides/course11.0.pdf",
+      "pages": null
+    },
+    {
+      "name": "ibaraki-00.ppt",
+      "catalog": "ibaraki",
+      "office": "https://fm.ee.ibaraki.ac.jp/Kougi/CompArc19/Memo/01/memo01.ppt",
+      "pdf": "https://fm.ee.ibaraki.ac.jp/Kougi/CompArc19/Memo/01/memo01.pdf",
+      "pages": null
+    },
+    {
+      "name": "ibaraki-02.ppt",
+      "catalog": "ibaraki",
+      "office": "https://fm.ee.ibaraki.ac.jp/Kougi/CompArc19/Memo/02/memo02.ppt",
+      "pdf": "https://fm.ee.ibaraki.ac.jp/Kougi/CompArc19/Memo/02/memo02.pdf",
+      "pages": null
+    },
+    {
+      "name": "ibaraki-04.ppt",
+      "catalog": "ibaraki",
+      "office": "https://fm.ee.ibaraki.ac.jp/Kougi/CompArc19/Memo/03/memo03.ppt",
+      "pdf": "https://fm.ee.ibaraki.ac.jp/Kougi/CompArc19/Memo/03/memo03.pdf",
+      "pages": null
+    },
+    {
+      "name": "ibaraki-06.ppt",
+      "catalog": "ibaraki",
+      "office": "https://fm.ee.ibaraki.ac.jp/Kougi/CompArc19/Memo/04/memo04.ppt",
+      "pdf": "https://fm.ee.ibaraki.ac.jp/Kougi/CompArc19/Memo/04/memo04.pdf",
+      "pages": null
+    },
+    {
+      "name": "ibaraki-08.ppt",
+      "catalog": "ibaraki",
+      "office": "https://fm.ee.ibaraki.ac.jp/Kougi/CompArc19/Memo/05/memo05.ppt",
+      "pdf": "https://fm.ee.ibaraki.ac.jp/Kougi/CompArc19/Memo/05/memo05.pdf",
+      "pages": null
+    },
+    {
+      "name": "akita-00.ppt",
+      "catalog": "akita",
+      "office": "https://www.akita-pu.ac.jp/system/elect/ins/kusakari/japanese/teaching/InfoTheo/2007/note/1.ppt",
+      "pdf": "https://www.akita-pu.ac.jp/system/elect/ins/kusakari/japanese/teaching/InfoTheo/2007/note/1.pdf",
+      "pages": null
+    },
+    {
+      "name": "akita-03.ppt",
+      "catalog": "akita",
+      "office": "https://www.akita-pu.ac.jp/system/elect/ins/kusakari/japanese/teaching/InfoTheo/2007/note/2.ppt",
+      "pdf": "https://www.akita-pu.ac.jp/system/elect/ins/kusakari/japanese/teaching/InfoTheo/2007/note/2.pdf",
+      "pages": null
+    },
+    {
+      "name": "akita-06.ppt",
+      "catalog": "akita",
+      "office": "https://www.akita-pu.ac.jp/system/elect/ins/kusakari/japanese/teaching/InfoTheo/2007/note/3.ppt",
+      "pdf": "https://www.akita-pu.ac.jp/system/elect/ins/kusakari/japanese/teaching/InfoTheo/2007/note/3.pdf",
+      "pages": null
+    },
+    {
+      "name": "akita-09.ppt",
+      "catalog": "akita",
+      "office": "https://www.akita-pu.ac.jp/system/elect/ins/kusakari/japanese/teaching/InfoTheo/2007/note/4.ppt",
+      "pdf": "https://www.akita-pu.ac.jp/system/elect/ins/kusakari/japanese/teaching/InfoTheo/2007/note/4.pdf",
+      "pages": null
+    },
+    {
+      "name": "akita-12.ppt",
+      "catalog": "akita",
+      "office": "https://www.akita-pu.ac.jp/system/elect/ins/kusakari/japanese/teaching/InfoTheo/2007/note/5.ppt",
+      "pdf": "https://www.akita-pu.ac.jp/system/elect/ins/kusakari/japanese/teaching/InfoTheo/2007/note/5.pdf",
+      "pages": null
+    },
+    {
+      "name": "kyoto-04.ppt",
+      "catalog": "kyoto",
+      "office": "https://stat.sys.i.kyoto-u.ac.jp/titech/class/dk2005/boxcox20060501.ppt",
+      "pdf": "https://stat.sys.i.kyoto-u.ac.jp/titech/class/dk2005/boxcox20060501.pdf",
+      "pages": null
+    },
+    {
+      "name": "jica-00.pptx",
+      "catalog": "jica",
+      "office": "https://www.jica.go.jp/hiroba/teacher/material/orcekc000000172l-att/water_01.pptx",
+      "pdf": "https://www.jica.go.jp/hiroba/teacher/material/orcekc000000172l-att/water_01.pdf",
+      "pages": null
+    },
+    {
+      "name": "jica-02.pptx",
+      "catalog": "jica",
+      "office": "https://www.jica.go.jp/hiroba/teacher/material/orcekc000000172l-att/nutrition_01.pptx",
+      "pdf": "https://www.jica.go.jp/hiroba/teacher/material/orcekc000000172l-att/nutrition_01.pdf",
+      "pages": null
+    },
+    {
+      "name": "jica-04.pptx",
+      "catalog": "jica",
+      "office": "https://www.jica.go.jp/hiroba/teacher/material/orcekc000000172l-att/dx_01.pptx",
+      "pdf": "https://www.jica.go.jp/hiroba/teacher/material/orcekc000000172l-att/dx_01.pdf",
+      "pages": null
+    }
+  ],
+  "stage": "publisher-links-only",
+  "terms": {
+    "nlpi": "https://www.nlpi.edu.tw/StaticPage/open-data-statement"
+  },
+  "notSelected": [
+    {
+      "catalog": "https://www.city.funabashi.lg.jp/kodomo/gakkou/005/p011435.html",
+      "reason": "reuse-restricted",
+      "terms": "https://www.city.funabashi.lg.jp/other/0002/p011401.html"
+    },
+    {
+      "catalog": "https://ocw.aca.ntu.edu.tw/courses/105S101/resources",
+      "reason": "course-notes-as-pdf-not-slide-edition"
+    },
+    {
+      "catalog": "https://kwangkeunyi.snu.ac.kr/~kwang/400.002/05/",
+      "reason": "no-matching-slide-pdf"
+    },
+    {
+      "catalog": "https://ropas.snu.ac.kr/~kwang/010.142/06/",
+      "reason": "no-matching-slide-pdf"
+    },
+    {
+      "catalog": "https://xjs.vic.edu.au/form_download/",
+      "reason": "pdf-only"
+    },
+    {
+      "catalog": "https://smdlab.jlu.edu.cn/kcjs.htm",
+      "reason": "student-use-only"
+    },
+    {
+      "catalog": "https://dblab.xmu.edu.cn/post/bigdataintroduction/",
+      "reason": "external-cloud-storage"
+    }
+  ]
+}

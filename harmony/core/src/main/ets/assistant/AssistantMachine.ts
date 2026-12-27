@@ -189,11 +189,55 @@ export function canRetry(session: AssistantSession): boolean {
   return session.State === AssistantState.Error;
 }
 
+// Keep the current answer separate from the transcript. Copy, paste and slide
+// export must never include a question or an earlier turn by accident.
+export function assistantAnswerText(session: AssistantSession): string {
+  let answer = session.Text;
+  for (let i = 0; i < session.Steps.length; i++) {
+    const step = session.Steps[i];
+    answer += (answer ? '\n\n' : '') + (i + 1) + '. ' + step.Text;
+    if (step.Latex) answer += '\n   $' + step.Latex + '$';
+  }
+  return answer;
+}
+
+export function assistantTranscript(session: AssistantSession): string {
+  const turns: string[] = [];
+  for (const message of session.Messages) {
+    if (message.Role === AssistantRole.User) {
+      turns.push('> ' + message.Text.replace(/\n/g, '\n> '));
+    } else if (message.Role === AssistantRole.Assistant) {
+      turns.push(message.Text);
+    }
+  }
+  const answer = assistantAnswerText(session);
+  if (answer) turns.push(answer);
+  return turns.join('\n\n');
+}
+
+export function retryAssistantTurn(session: AssistantSession, nowMs: number): AssistantSession {
+  const next = beginRecognize(session);
+  next.StartedAt = nowMs;
+  return next;
+}
+
+export function reviseAssistantTurn(session: AssistantSession): AssistantSession {
+  const next = beginRecognize(session);
+  if (next.Messages[next.Messages.length - 1]?.Role === AssistantRole.User) next.Messages.pop();
+  next.State = AssistantState.Idle;
+  next.StartedAt = 0;
+  return next;
+}
+
 // 用户追问：把当前回答标记完成，追加一条用户消息并回到 recognizing。
 export function beginFollowUp(session: AssistantSession, question: string, nowMs: number): AssistantSession {
   const next = copySession(session);
-  if (next.Text.length > 0) {
-    next.Messages.push({ Role: AssistantRole.Assistant, Text: next.Text, Complete: true });
+  let answer = assistantAnswerText(session);
+  if (session.Formula && !answer.includes(session.Formula)) {
+    answer = '$' + session.Formula + '$' + (answer ? '\n\n' + answer : '');
+  }
+  if (answer.length > 0) {
+    next.Messages.push({ Role: AssistantRole.Assistant, Text: answer, Complete: true });
   }
   next.Messages.push({ Role: AssistantRole.User, Text: question, Complete: true });
   next.Text = '';

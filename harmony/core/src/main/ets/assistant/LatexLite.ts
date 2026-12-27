@@ -1,6 +1,9 @@
 // @parity src/InkCanvas.App/Views/InfoWindow.cs（Markdown 子集渲染的等价实现，LaTeX 为新增）
 // 渐进式公式解析：容忍未闭合 $ / \frac 等半成输入；不能排版时降级为纯文本，不抛错、不闪烁。
 
+import { layoutFormula } from './FormulaLayout';
+import { FORMULA_MAX_EDITABLE } from './FormulaSymbols';
+
 export enum FormulaKind {
   Text = 0,
   Inline = 1,
@@ -12,6 +15,8 @@ export interface FormulaSegment {
   Text: string;
   Complete: boolean;
   Raw: string;
+  Width?: number;
+  Height?: number;
 }
 
 export interface FormulaProbe {
@@ -20,177 +25,112 @@ export interface FormulaProbe {
   Plain: string;
 }
 
-const GREEK: string[][] = [
-  ['\\alpha', 'α'], ['\\beta', 'β'], ['\\gamma', 'γ'], ['\\delta', 'δ'],
-  ['\\epsilon', 'ε'], ['\\theta', 'θ'], ['\\lambda', 'λ'], ['\\mu', 'μ'],
-  ['\\pi', 'π'], ['\\rho', 'ρ'], ['\\sigma', 'σ'], ['\\phi', 'φ'],
-  ['\\omega', 'ω'], ['\\Delta', 'Δ'], ['\\Sigma', 'Σ'], ['\\Omega', 'Ω']
-];
-
-const OPERATORS: string[][] = [
-  ['\\times', '×'], ['\\cdot', '·'], ['\\div', '÷'], ['\\pm', '±'],
-  ['\\le', '≤'], ['\\leq', '≤'], ['\\ge', '≥'], ['\\geq', '≥'],
-  ['\\neq', '≠'], ['\\approx', '≈'], ['\\infty', '∞'], ['\\degree', '°'],
-  ['\\int', '∫'], ['\\iint', '∬'], ['\\sum', 'Σ'], ['\\prod', '∏'],
-  ['\\rightarrow', '→'], ['\\to', '→'], ['\\left', ''], ['\\right', '']
-];
-
-function replaceAllSimple(text: string, pairs: string[][]): string {
-  let result = text;
-  for (let i = 0; i < pairs.length; i++) {
-    result = result.split(pairs[i][0]).join(pairs[i][1]);
-  }
-  return result;
+export function latexToPlain(latex: string): string {
+  return layoutFormula(latex).Plain;
 }
 
-// 找到与 openIndex 处 '{' 匹配的 '}'；未闭合返回 -1。
-function matchBrace(text: string, openIndex: number): number {
-  let depth = 0;
-  for (let i = openIndex; i < text.length; i++) {
-    const ch = text.charAt(i);
-    if (ch === '{') {
-      depth++;
-    } else if (ch === '}') {
-      depth--;
-      if (depth === 0) {
-        return i;
+export function latexIsRenderable(latex: string): boolean {
+  return layoutFormula(latex).Mode === 'layout';
+}
+
+// Only promote a complete standalone expression. A mixed answer remains editable text.
+export function assistantFormulaSource(explicit: string, answer: string, formulaMode: boolean): string {
+  if (explicit.trim()) return explicit;
+  const text = answer.trim();
+  if (!text) return '';
+  if (formulaMode) return text;
+  if ((text.startsWith('\\(') && findClosing(text, 2, '\\)') === text.length - 2) ||
+    (text.startsWith('\\[') && findClosing(text, 2, '\\]') === text.length - 2)) return text.slice(2, -2);
+  const marker = text.startsWith('$$') ? '$$' : '$';
+  if (text.startsWith(marker) && text.length > marker.length * 2 &&
+    findClosing(text, marker.length, marker) === text.length - marker.length) {
+    return text.slice(marker.length, -marker.length);
+  }
+  return '';
+}
+
+function collectFormula(results: string[], source: string, start: number, end: number): void {
+  if (end <= start || end - start > FORMULA_MAX_EDITABLE) return;
+  const value = source.slice(start, end);
+  if (value.trim() && !results.includes(value)) results.push(value);
+}
+
+// Suggestions use only the latest answer, never the chat transcript. They become
+// board objects only when the user selects one. Mirrors Android AssistantFormulas.
+export function assistantFormulaCandidates(answer: string): string[] {
+  const results: string[] = [];
+  let cursor = 0;
+  while (cursor < answer.length && results.length < 12) {
+    if (answer.startsWith('```', cursor)) {
+      const newline = answer.indexOf('\n', cursor + 3);
+      if (newline < 0) break;
+      const close = answer.indexOf('```', newline + 1);
+      if (close < 0) break;
+      const tag = answer.slice(cursor + 3, newline).trim().toLowerCase();
+      if (tag === 'math' || tag === 'latex' || tag === 'tex') {
+        let end = close;
+        if (answer.charAt(end - 1) === '\n') end--;
+        if (answer.charAt(end - 1) === '\r') end--;
+        collectFormula(results, answer, newline + 1, end);
       }
+      cursor = close + 3;
+      continue;
     }
+    let marker = '';
+    if (answer.charAt(cursor) === '`') marker = '`';
+    else if (answer.startsWith('\\(', cursor)) marker = '\\)';
+    else if (answer.startsWith('\\[', cursor)) marker = '\\]';
+    else if (answer.startsWith('$$', cursor)) marker = '$$';
+    else if (answer.charAt(cursor) === '$') marker = '$';
+    else {
+      cursor += answer.charAt(cursor) === '\\' ? 2 : 1;
+      continue;
+    }
+    const start = cursor + marker.length;
+    const close = findClosing(answer, start, marker);
+    if (close < 0) break;
+    const plausible = marker !== '$' || (answer.charAt(start).trim().length > 0 && answer.charAt(close - 1).trim().length > 0 &&
+      !/[\r\n]/.test(answer.slice(start, close)));
+    if (marker !== '`' && plausible) collectFormula(results, answer, start, close);
+    cursor = close + marker.length;
+  }
+  if (!results.length && answer.length <= FORMULA_MAX_EDITABLE) {
+    const text = answer.trim();
+    if ((text.startsWith('\\') || /[\^_²³=∫∑√≤≥]/.test(text)) && !text.startsWith('\\(') &&
+      !text.startsWith('\\[') && !/[$`:@。！？\r\n\u3400-\u9fff]/.test(text) &&
+      (text.startsWith('\\') || !/(^|\s)[a-zA-Z]{3,}(\s|$)/.test(text))) {
+      collectFormula(results, answer, 0, answer.length);
+    }
+  }
+  return results;
+}
+
+function findClosing(text: string, offset: number, marker: string): number {
+  for (let i = offset; i < text.length; i++) {
+    if (text.startsWith(marker, i)) return i;
+    if (text.charAt(i) === '\\') i++;
   }
   return -1;
 }
 
-function unwrapBraces(text: string): string {
-  const trimmed = text.trim();
-  if (trimmed.length >= 2 && trimmed.charAt(0) === '{' && trimmed.charAt(trimmed.length - 1) === '}') {
-    return trimmed.substring(1, trimmed.length - 1);
-  }
-  return trimmed;
-}
-
-// 把 LaTeX 子集转成可读纯文本；结构完整时保持可辨识的层级（分式加括号、根号用 √）。
-export function latexToPlain(latex: string): string {
-  let text = latex;
-  let guard = 0;
-  while (guard < 32) {
-    const fracIndex = text.indexOf('\\frac');
-    if (fracIndex < 0) {
-      break;
-    }
-    let cursor = fracIndex + 5;
-    while (cursor < text.length && text.charAt(cursor) === ' ') {
-      cursor++;
-    }
-    if (cursor >= text.length || text.charAt(cursor) !== '{') {
-      break;
-    }
-    const numEnd = matchBrace(text, cursor);
-    if (numEnd < 0) {
-      break;
-    }
-    const numerator = text.substring(cursor + 1, numEnd);
-    let denStart = numEnd + 1;
-    while (denStart < text.length && text.charAt(denStart) === ' ') {
-      denStart++;
-    }
-    if (denStart >= text.length || text.charAt(denStart) !== '{') {
-      break;
-    }
-    const denEnd = matchBrace(text, denStart);
-    if (denEnd < 0) {
-      break;
-    }
-    const denominator = text.substring(denStart + 1, denEnd);
-    const plainNum = latexToPlain(unwrapBraces(numerator));
-    const plainDen = latexToPlain(unwrapBraces(denominator));
-    const replacement = '(' + plainNum + ')/(' + plainDen + ')';
-    text = text.substring(0, fracIndex) + replacement + text.substring(denEnd + 1);
-    guard++;
-  }
-
-  let guardSqrt = 0;
-  while (guardSqrt < 32) {
-    const sqrtIndex = text.indexOf('\\sqrt');
-    if (sqrtIndex < 0) {
-      break;
-    }
-    let cursor = sqrtIndex + 5;
-    while (cursor < text.length && text.charAt(cursor) === ' ') {
-      cursor++;
-    }
-    if (cursor >= text.length || text.charAt(cursor) !== '{') {
-      break;
-    }
-    const end = matchBrace(text, cursor);
-    if (end < 0) {
-      break;
-    }
-    const body = latexToPlain(unwrapBraces(text.substring(cursor + 1, end)));
-    text = text.substring(0, sqrtIndex) + '√(' + body + ')' + text.substring(end + 1);
-    guardSqrt++;
-  }
-
-  text = text.split('\\\\').join('\n');
-  text = text.split('&').join(' ');
-  text = replaceAllSimple(text, OPERATORS);
-  text = replaceAllSimple(text, GREEK);
-  text = text.split('^{').join('^');
-  text = text.split('_{').join('_');
-  text = text.split('}').join('');
-  text = text.split('{').join('');
-  text = text.split('\\,').join(' ');
-  text = text.split('\\;').join(' ');
-  text = text.split('\\!').join('');
-  text = text.split('$').join('');
-  return text.trim();
-}
-
-// 公式是否可交给排版层：括号/花括号平衡且没有孤立的排版命令。
-export function latexIsRenderable(latex: string): boolean {
-  if (latex.trim().length === 0) {
-    return false;
-  }
-  let braces = 0;
-  for (let i = 0; i < latex.length; i++) {
-    const ch = latex.charAt(i);
-    if (ch === '{') {
-      braces++;
-    } else if (ch === '}') {
-      braces--;
-      if (braces < 0) {
-        return false;
-      }
-    }
-  }
-  if (braces !== 0) {
-    return false;
-  }
-  const dangling = ['\\frac', '\\sqrt', '\\sum', '\\int'];
-  for (let i = 0; i < dangling.length; i++) {
-    const index = latex.indexOf(dangling[i]);
-    if (index >= 0 && index + dangling[i].length >= latex.length) {
-      return false;
-    }
-  }
-  return true;
-}
-
-// 把整段回答切成文本/行内公式/块级公式；未闭合的公式完整标记为 Complete=false。
+// Recognise both dollar and bracket delimiters without treating an escaped
+// dollar sign in a normal sentence as an unterminated formula.
 export function splitFormulas(text: string): FormulaSegment[] {
   const segments: FormulaSegment[] = [];
   let cursor = 0;
   let textStart = 0;
   while (cursor < text.length) {
     const ch = text.charAt(cursor);
-    if (ch !== '$') {
-      cursor++;
+    const bracket = text.startsWith('\\(', cursor) || text.startsWith('\\[', cursor);
+    if (ch !== '$' && !bracket) {
+      cursor += ch === '\\' ? 2 : 1;
       continue;
     }
-    const isBlock = cursor + 1 < text.length && text.charAt(cursor + 1) === '$';
-    const marker = isBlock ? '$$' : '$';
+    const isBlock = text.startsWith('$$', cursor) || text.startsWith('\\[', cursor);
+    const marker = bracket ? (isBlock ? '\\]' : '\\)') : (isBlock ? '$$' : '$');
     const openAt = cursor;
     const contentStart = cursor + marker.length;
-    const closeAt = text.indexOf(marker, contentStart);
+    const closeAt = findClosing(text, contentStart, marker);
     if (textStart < openAt) {
       segments.push({ Kind: FormulaKind.Text, Text: text.substring(textStart, openAt), Complete: true, Raw: '' });
     }
@@ -206,10 +146,13 @@ export function splitFormulas(text: string): FormulaSegment[] {
       break;
     }
     const raw = text.substring(contentStart, closeAt);
+    const layout = layoutFormula(raw);
     segments.push({
       Kind: isBlock ? FormulaKind.Block : FormulaKind.Inline,
-      Text: latexToPlain(raw),
-      Complete: latexIsRenderable(raw),
+      Text: layout.Plain,
+      Complete: layout.Mode === 'layout',
+      Width: layout.Width,
+      Height: layout.Height,
       Raw: raw
     });
     cursor = closeAt + marker.length;

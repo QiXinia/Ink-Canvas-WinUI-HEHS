@@ -84,11 +84,11 @@ internal sealed partial class InfiniteBoardWindow
         if (action == "add_formula")
         {
             if (!Core.Latex.LatexToMathML.TryConvert(content, out _, out string error)) throw new ArgumentException(error);
-            applied = _board.AddNativeBoardObjects([], [new BoardFormulaObject
+            applied = _board.AddNativeBoardObjects(Array.Empty<BoardTextObject>(), new[] { new BoardFormulaObject
             {
                 Latex = content.Trim(), Source = "assistant", Width = 288, Height = 100, Color = color,
                 Left = -144, Top = -50, TransformMatrix = [1, 0, 0, 1, center.X, center.Y],
-            }], Loc.T("modules.infinite.assistant.insertFormula"));
+            } }, Loc.T("modules.infinite.assistant.insertFormula"));
         }
         else if (action is "add_text" or "add_note")
         {
@@ -104,7 +104,7 @@ internal sealed partial class InfiniteBoardWindow
             text.Height = Math.Max(note ? 124 : 36, (layout?.TotalHeight ?? 0) + padding * 2 + 3);
             text.Left = -text.Width / 2;
             text.Top = -text.Height / 2;
-            applied = _board.AddNativeBoardObjects([text], [], note ? Loc.T("modules.infinite.assistant.insertNote") : Loc.T("modules.infinite.assistant.insertText"));
+            applied = _board.AddNativeBoardObjects(new[] { text }, Array.Empty<BoardFormulaObject>(), note ? Loc.T("modules.infinite.assistant.insertNote") : Loc.T("modules.infinite.assistant.insertText"));
         }
         else throw new ArgumentException(Loc.T("modules.infinite.assistant.invalidAction"));
         if (!applied) throw new InvalidOperationException(Loc.T("modules.infinite.assistant.writeFailed"));

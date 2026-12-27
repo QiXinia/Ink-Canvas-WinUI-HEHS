@@ -27,8 +27,8 @@ public sealed partial class AssistantWindow : Window
     private readonly TextBlock _empty = new() { Text = Loc.T("modules.ai.window.emptyPrompt"), FontSize = 22,
         FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(16, 64, 16, 0) };
     private readonly TextBlock _error = new() { TextWrapping = TextWrapping.Wrap, FontSize = 12, Visibility = Visibility.Collapsed };
-    private readonly Button _send = IconButton(Loc.T("modules.ai.window.send"), Symbol.Send);
-    private readonly Button _stop = IconButton(Loc.T("modules.ai.window.stop"), Symbol.Stop);
+    private readonly Button _send = IconButton(Loc.T("modules.ai.window.send"), Symbol.Send, Microsoft.UI.Xaml.Controls.Primitives.PlacementMode.Top);
+    private readonly Button _stop = IconButton(Loc.T("modules.ai.window.stop"), Symbol.Stop, Microsoft.UI.Xaml.Controls.Primitives.PlacementMode.Top);
     private readonly List<Button> _attachmentButtons = new();
     private AssistantWorkspace _workspace;
     private AssistantChat _chat;
@@ -62,20 +62,31 @@ public sealed partial class AssistantWindow : Window
         _conversation.ContainerContentChanging += BindContainer;
         _conversation.Loaded += (_, _) =>
         {
+            if (_scroll is not null) _scroll.ViewChanged -= OnScrollChanged;
             _scroll = Descendants(_conversation).OfType<ScrollViewer>().FirstOrDefault();
-            if (_scroll is not null) _scroll.ViewChanged += (_, _) =>
-            {
-                if (_autoScrolling || Math.Abs(_scroll.VerticalOffset - _lastScrollOffset) < .5) return;
-                _lastScrollOffset = _scroll.VerticalOffset;
-                _following = _scroll.ScrollableHeight - _scroll.VerticalOffset < 48;
-            };
+            if (_scroll is not null) _scroll.ViewChanged += OnScrollChanged;
             ScrollToEnd();
         };
         BuildLayout(); Content = _root;
         LocalizedTypography.ApplyToWindow(this);
         _root.ActualThemeChanged += (_, _) => RefreshTheme();
         _root.Loaded += (_, _) => RefreshTheme();
-        base.Closed += (_, _) => { _closed = true; _mermaid.Dispose(); CloseEdgeHandle(); Closed?.Invoke(); };
+        base.Closed += (_, _) =>
+        {
+            _closed = true;
+            if (_scroll is not null) _scroll.ViewChanged -= OnScrollChanged;
+            _mermaid.Dispose();
+            CloseEdgeHandle();
+            CloseFullScreen();
+            Closed?.Invoke();
+        };
+    }
+
+    private void OnScrollChanged(object sender, ScrollViewerViewChangedEventArgs args)
+    {
+        if (_scroll is null || _autoScrolling || Math.Abs(_scroll.VerticalOffset - _lastScrollOffset) < .5) return;
+        _lastScrollOffset = _scroll.VerticalOffset;
+        _following = _scroll.ScrollableHeight - _scroll.VerticalOffset < 48;
     }
 
     private void BindContainer(ListViewBase sender, ContainerContentChangingEventArgs args)

@@ -46,6 +46,8 @@ internal sealed partial class LibraryWindow : Window
     private readonly Dictionary<SelectorItem, LibraryEntry> _containers = new();
     private readonly Dictionary<SelectorItem, CancellationTokenSource> _thumbnailLoads = new();
     private readonly IReadOnlyList<string> _extensions;
+    private IEnumerable<BoardFileType> VisibleFileTypes => Mode == LibraryMode.Save ? _host.BoardFileTypes
+        : _host.OpenFileTypes.Where(type => _extensions is null || _extensions.Contains(type.Extension, StringComparer.OrdinalIgnoreCase));
     private string _folder, _category = CategoryFolder;
     private string _subjectFilter, _levelFilter;
     private int _page, _pageCount;
@@ -136,7 +138,7 @@ internal sealed partial class LibraryWindow : Window
         try
         {
             var selected = _category == CategoryFavorites ? _store.State.Favorites : _category == CategoryRecent ? _store.State.Recent : null;
-            var entries = await _store.ListAsync(_folder, selected?.ToArray(), _search.Text, _recursive.IsOn, request.Token, _extensions);
+            var entries = await _store.ListAsync(_folder, selected?.ToArray(), _search.Text, _recursive.IsOn, request.Token, VisibleFileTypes);
             if (_subjectFilter is { } subject)
             {
                 var filtered = new List<LibraryEntry>();
@@ -195,7 +197,7 @@ internal sealed partial class LibraryWindow : Window
         { favorite.Click -= OnCardFavoriteClick; favorite.Click += OnCardFavoriteClick; }
         if (template.FindName("CardPreview") is Border card)
         { card.SizeChanged -= OnThumbnailSizeChanged; card.SizeChanged += OnThumbnailSizeChanged; SizeThumbnail(card); }
-        if (entry.IsFolder || _compactMode) return;
+        if (entry.FileType?.CanPreview != true || _compactMode) return;
         _containers[container] = entry;
         var load = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         _thumbnailLoads[container] = load;
@@ -218,7 +220,7 @@ internal sealed partial class LibraryWindow : Window
     private async Task LoadPageAsync(int? requestedPage = null)
     {
         _pageLoad?.Cancel();
-        if (_files.SelectedItem is not LibraryEntry { IsFolder: false } entry) return;
+        if (_files.SelectedItem is not LibraryEntry { FileType.CanPreview: true } entry) return;
         using var request = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         _pageLoad = request;
         UpdatePageButtons();
@@ -302,7 +304,7 @@ internal sealed partial class LibraryWindow : Window
         else
         {
             var picker = new FileOpenPicker();
-            foreach (string extension in _extensions ?? _host.BoardFileTypes.Select(type => type.Extension).ToArray()) picker.FileTypeFilter.Add(extension);
+            foreach (var type in VisibleFileTypes) picker.FileTypeFilter.Add(type.Extension);
             WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(this));
             path = (await picker.PickSingleFileAsync())?.Path;
         }

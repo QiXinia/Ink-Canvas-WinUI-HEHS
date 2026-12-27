@@ -123,6 +123,30 @@ internal sealed class InlineConstructionEditing(GeometryDisplaySettings display)
             }, token);
         }
 
+        private readonly record struct DragTarget(Vector2 Local, double Value, InlineShapeHandle Handle);
+
+        public InlineShapeHandle? ProjectHandle(int handleIndex, Vector2 position) => Target(handleIndex, position)?.Handle;
+
+        private DragTarget? Target(int handleIndex, Vector2 position)
+        {
+            if ((uint)handleIndex >= (uint)_controls.Length) return null;
+            var control = _controls[handleIndex];
+            var item = _state.Objects[control.Index];
+            var local = Vector2.Transform(position, _inverse);
+            if (!float.IsFinite(local.X) || !float.IsFinite(local.Y)) return null;
+            if (control.SliderY is float y)
+            {
+                double span = item.SliderMax - item.SliderMin;
+                if (!double.IsFinite(span) || span <= 0 || !double.IsFinite(item.SliderStep) || item.SliderStep <= 0) return null;
+                double ratio = Math.Clamp((local.X - SliderLeft) / (SliderRight - SliderLeft), 0, 1);
+                double ticks = Math.Round(ratio * span / item.SliderStep);
+                double value = Math.Clamp(item.SliderMin + ticks * item.SliderStep, item.SliderMin, item.SliderMax);
+                return double.IsFinite(value) ? new DragTarget(local, value, Slider(item, value, y)) : null;
+            }
+            var point = Vector2.Clamp(local, Vector2.Zero, new((float)ConstructionExport.Width, (float)ConstructionExport.Height));
+            return new DragTarget(point, 0, new(Vector2.Transform(point, _placement), item.Label));
+        }
+
         private InlineShapeUpdate Move(int handleIndex, Vector2 position, bool preview, ConstructionTypography typography,
             CancellationToken token)
         {
@@ -130,23 +154,12 @@ internal sealed class InlineConstructionEditing(GeometryDisplaySettings display)
             {
                 var control = _controls[handleIndex];
                 var item = _state.Objects[control.Index];
-                Vector2 local = Vector2.Transform(position, _inverse);
+                if (Target(handleIndex, position) is not { } target) return null;
                 string definition;
-                double newValue = 0;
-                Vector2 newPoint = default;
-                if (control.SliderY is not null)
-                {
-                    double ratio = Math.Clamp((local.X - SliderLeft) / (SliderRight - SliderLeft), 0, 1);
-                    double value = item.SliderMin + ratio * (item.SliderMax - item.SliderMin);
-                    newValue = Math.Clamp(item.SliderMin + Math.Round((value - item.SliderMin) / item.SliderStep)
-                        * item.SliderStep, item.SliderMin, item.SliderMax);
-                    definition = ComputerAlgebra.Number(newValue);
-                }
+                if (control.SliderY is not null) definition = ComputerAlgebra.Number(target.Value);
                 else
                 {
-                    newPoint = new(Math.Clamp(local.X, 0, (float)ConstructionExport.Width),
-                        Math.Clamp(local.Y, 0, (float)ConstructionExport.Height));
-                    var point = _projection.Unproject(newPoint, control.Z);
+                    var point = _projection.Unproject(target.Local, control.Z);
                     definition = _state.ThreeDimensional
                         ? $"({ComputerAlgebra.Number(point.X)},{ComputerAlgebra.Number(point.Y)},{ComputerAlgebra.Number(point.Z)})"
                         : $"({ComputerAlgebra.Number(point.X)},{ComputerAlgebra.Number(point.Y)})";
@@ -160,8 +173,7 @@ internal sealed class InlineConstructionEditing(GeometryDisplaySettings display)
                 var strokes = ConstructionShapes.Create(snapshot, evaluation, _placement, typography, _outlines, _group,
                     encodeDefinition: !preview, token: deadline.Token);
                 _computedOnce = true;
-                return strokes.Count == 0 ? null : new(strokes, control.SliderY is float y ? Slider(item, newValue, y)
-                    : new(Vector2.Transform(newPoint, _placement), item.Label));
+                return strokes.Count == 0 ? null : new(strokes, target.Handle);
             }
             catch (Exception ex) when (ex is FormatException or ArgumentException or InvalidOperationException
                 or OperationCanceledException or System.Runtime.InteropServices.COMException) { return null; }

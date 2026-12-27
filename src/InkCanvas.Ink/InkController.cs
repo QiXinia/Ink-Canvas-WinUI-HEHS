@@ -188,7 +188,7 @@ public sealed partial class InkController : IDisposable
             CommitViewportFrame();
             ResetViewportContacts();
             var previous = _tool;
-            if (previous == InkTool.Laser) ClearLaser();
+            if (previous == InkTool.Laser) FinishLaserContact();
             HideEraserPreview();
             _tool = value;
             ClearShapeHolds();
@@ -1023,11 +1023,7 @@ public sealed partial class InkController : IDisposable
         if (Playback is not null) return;
         if (Tool == InkTool.Laser)
         {
-            if (_laserPointer == p.Id)
-            {
-                if (!canceled) AppendLaser(p);
-                _laserPointer = null;
-            }
+            EndLaser(p, canceled);
             return;
         }
         _palmProbeStart.Remove(p.Id);
@@ -2194,8 +2190,11 @@ public sealed partial class InkController : IDisposable
         => ChangeSelectionAttributes("selection color", attributes => attributes.Color = color);
 
     public void ScaleSelectionWidth(float factor)
-        => ChangeSelectionAttributes("selection width", attributes => attributes.BaseWidth = Math.Clamp(attributes.BaseWidth * factor, .5f,
+    {
+        if (!float.IsFinite(factor) || factor <= 0) return;
+        ChangeSelectionAttributes("selection width", attributes => attributes.BaseWidth = Math.Clamp(attributes.BaseWidth * factor, .5f,
             attributes.EffectiveTaper == TaperKind.InkWash ? 120 : 60));
+    }
 
     public void RestoreSelectionWidth()
         => ChangeSelectionAttributes("selection width restore", attributes => attributes.BaseWidth = attributes.EffectiveTaper == TaperKind.InkWash
@@ -2203,39 +2202,31 @@ public sealed partial class InkController : IDisposable
 
     private void ChangeSelectionAttributes(string name, Action<StrokeAttributes> change)
     {
-        var targets = Selection.Where(s => s.ShapeSource?.IsFill != true).ToArray();
-        if (targets.Length == 0) return;
-        var before = targets.Select(stroke => stroke.Attributes.Clone()).ToArray();
-        foreach (var stroke in targets)
+        var changes = new List<(InkStroke Stroke, InkColor Color, InkColor NewColor, float Width, float NewWidth, float[] Samples)>();
+        foreach (var stroke in Selection)
         {
-            float width = stroke.Attributes.BaseWidth;
-            change(stroke.Attributes);
-            AdjustShapeWidth(stroke, width);
+            if (stroke.ShapeSource?.IsFill == true) continue;
+            var current = stroke.Attributes;
+            var updated = current.Clone();
+            change(updated);
+            if (updated.Color == current.Color && updated.BaseWidth == current.BaseWidth) continue;
+            var widths = updated.BaseWidth != current.BaseWidth ? stroke.Points.Select(p => p.Width).ToArray() : null;
+            changes.Add((stroke, current.Color, updated.Color, current.BaseWidth, updated.BaseWidth, widths));
         }
-        var after = targets.Select(stroke => stroke.Attributes.Clone()).ToArray();
-        History.Push(new DelegateAction(name, () => Restore(after), () => Restore(before)));
-        Document.Touch(); SelectionChanged?.Invoke(); Invalidated?.Invoke();
+        if (changes.Count == 0) return;
+        Apply(false);
+        History.Push(new DelegateAction(name, () => Apply(false), () => Apply(true)));
 
-        void Restore(StrokeAttributes[] attributes)
+        void Apply(bool undo)
         {
-            for (int i = 0; i < targets.Length; i++)
+            foreach (var edit in changes)
             {
-                float width = targets[i].Attributes.BaseWidth;
-                targets[i].Attributes.Color = attributes[i].Color;
-                targets[i].Attributes.BaseWidth = attributes[i].BaseWidth;
-                AdjustShapeWidth(targets[i], width);
+                edit.Stroke.Attributes.Color = undo ? edit.Color : edit.NewColor;
+                if (edit.Samples is not null)
+                    edit.Stroke.SetBaseWidth(undo ? edit.Width : edit.NewWidth, undo ? edit.Samples : default);
             }
             Document.Touch(); SelectionChanged?.Invoke(); Invalidated?.Invoke();
         }
-    }
-
-    private static void AdjustShapeWidth(InkStroke stroke, float oldWidth)
-    {
-        if (stroke.ShapeSource?.Geometry is null || oldWidth <= 0 || oldWidth == stroke.Attributes.BaseWidth) return;
-        float ratio = stroke.Attributes.BaseWidth / oldWidth;
-        var points = stroke.Points.Select(p => { p.Width *= ratio; return p; }).ToArray();
-        var frame = stroke.ObjectFrame;
-        stroke.RestorePoints(points); stroke.ObjectFrame = frame;
     }
 
     public void Undo()

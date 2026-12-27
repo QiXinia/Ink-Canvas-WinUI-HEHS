@@ -436,6 +436,8 @@
   "controls.boardCloud.uploadCurrent": "Huidig bord uploaden",
   "controls.boardCloud.openCopy": "Cloudkopie openen · {0}",
   "controls.boardCloud.processing": "Verwerken…",
+  "controls.boardCloud.mobileNotice": "De sessie eindigt zodra u dit paneel sluit. Upload het hele bord handmatig. Downloads worden als kopieën in de bibliotheek opgeslagen.",
+  "controls.boardCloud.transferLimit": "Op dit apparaat geldt een limiet van {0} MiB per bord.",
   "controls.pdfOrganizer.browse": "Bladeren",
   "controls.pdfOrganizer.organize": "Ordenen",
   "controls.pdfOrganizer.moveUp": "Omhoog",

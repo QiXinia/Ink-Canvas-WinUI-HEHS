@@ -224,10 +224,8 @@ public sealed partial class GeometryWorkbenchWindow
             return;
         }
         await ConstructionDocument.SaveAsync(file.Path, state, _lifetime.Token);
-        var typography = _display.Typography;
         if (_host.DocumentAi?.Available == true)
-            _host.DocumentAi.Saved(new InkCanvas.Host.Contracts.AiDocumentRequest(file.Path, "inkcanvas.analytic-geometry")
-            { ExportImages = (directory, token) => ExportAiGeometryAsync(state, typography, directory, token) });
+            _host.DocumentAi.Saved(CreateAiGeometryRequest(file.Path, state));
         SetStatus(Loc.T("modules.geometry.files.constructionSaved"));
     }
 
@@ -271,6 +269,14 @@ public sealed partial class GeometryWorkbenchWindow
         }, _lifetime.Token);
         DispatchExportStarted("HTML");
         SetStatus(Loc.T("modules.geometry.files.stepsExported"));
+    }
+
+    internal InkCanvas.Host.Contracts.AiDocumentRequest CreateAiGeometryRequest(string path, ConstructionSnapshot state)
+    {
+        // Capture the display settings with the snapshot. Background jobs can outlive this window.
+        var typography = _display.Typography;
+        return new(path, "inkcanvas.analytic-geometry")
+        { ExportImages = (directory, token) => ExportAiGeometryAsync(state, typography, directory, token) };
     }
 
     private static async IAsyncEnumerable<InkCanvas.Host.Contracts.AiDocumentImage> ExportAiGeometryAsync(ConstructionSnapshot state, ConstructionTypography typography, string directory,

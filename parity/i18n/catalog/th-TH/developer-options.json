@@ -1,0 +1,5 @@
+{
+  "settings.extensions.developer.title": "ตัวเลือกสำหรับนักพัฒนา",
+  "settings.extensions.developer.enabled": "เปิดใช้ตัวเลือกสำหรับนักพัฒนา",
+  "settings.extensions.developer.note": "โมดูลสำหรับนักพัฒนาจะโหลดและแสดงเมื่อเปิดใช้ตัวเลือกนี้เท่านั้น โปรดเริ่ม Ink Canvas ใหม่หลังเปลี่ยนการตั้งค่า"
+}

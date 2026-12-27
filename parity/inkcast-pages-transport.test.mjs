@@ -1,0 +1,194 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { loadAdapter } from './node/arkts-adapter.mjs';
+import { InkCastForeground } from '../harmony/entry/src/main/ets/pages/InkCastPages.ts';
+import { inkCastCertificatePem, inkCastGreeting, parseInkCastInvitation }
+  from '../harmony/entry/src/main/ets/pages/InkCastWire.ts';
+
+// Exercise the production ArkTS transport. Substitute only the Kit interfaces.
+// Certificate bytes and the ticket are synthetic and never reach a real socket.
+const { InkCastTransport } = await loadAdapter(
+  new URL('../harmony/entry/src/main/ets/pages/InkCastTransport.ets', import.meta.url), {
+    '@kit.NetworkKit': 'export const socket = { Protocol: { TLSv12: "TLSv1.2", TLSv13: "TLSv1.3" }, ' +
+      'constructTLSSocketInstance: () => globalThis.inkCastTestSocket };',
+    '@kit.ArkTS': 'class Decoder { static create(...args) { return new Decoder(...args) } ' +
+      'constructor(...args) { this.decoder = new TextDecoder(...args) } decodeToString(data) { return this.decoder.decode(data) } } ' +
+      'export const util = { TextDecoder: Decoder, Base64Helper: class { encodeToStringSync(bytes) { return Buffer.from(bytes).toString("base64") } } };'
+  });
+const check = '{"Version":2,"Type":"check","Number":"004567"}\n';
+const ready = '{"Version":2,"Type":"ready"}\n';
+const query = step => JSON.stringify({ Version: 2, Type: 'page', Step: step }) + '\n';
+const state = '{"Version":2,"Type":"pages","Index":2,"Count":3,"Busy":false}\n';
+const certificate = Uint8Array.from({ length: 192 }, (_, i) => i);
+const encoded = Buffer.from(certificate).toString('base64url');
+
+function peer(direction = 'pages') {
+  return parseInkCastInvitation(['INKCAST2', direction, '192.168.1.9', '53100', String(Date.now() + 1250),
+    'x'.repeat(32), encoded].join('|'));
+}
+
+function connection(invitation = peer(), outgoing = '') {
+  const events = new Map();
+  const writes = [], checks = [], updates = [], results = [];
+  const socket = {
+    closed: 0,
+    on(name, listener) { events.set(name, listener); },
+    off(name) { events.delete(name); },
+    async bind() {},
+    async connect(options) { this.options = options; },
+    async getRemoteCertificate() { return { encodingFormat: 0, data: certificate }; },
+    async send(data) { writes.push(data); },
+    async close() { this.closed++; },
+    receive(value) { events.get('message')?.({ message: new TextEncoder().encode(value).buffer }); }
+  };
+  globalThis.inkCastTestSocket = socket;
+  try {
+    const client = new InkCastTransport(invitation, outgoing, n => checks.push(n),
+      (ok, action) => results.push([ok, action]), (page, enabled) => updates.push([page, enabled]));
+    return { client, invitation, socket, events, writes, checks, updates, results };
+  } finally {
+    delete globalThis.inkCastTestSocket;
+  }
+}
+
+test('ArkTS transport checks the selected certificate before greeting and never opens a mixed-mode page session', async () => {
+  assert.throws(() => connection(peer(), 'not ink'));
+  assert.throws(() => connection({ ...peer(), sends: true }, 'ink'));
+  for (const format of [0, 1, 2]) {
+    const { client, socket, writes, results, events, invitation } = connection();
+    const pem = inkCastCertificatePem(invitation);
+    socket.getRemoteCertificate = async () => ({ encodingFormat: format, data: format === 0 ?
+      certificate.slice(1) : new TextEncoder().encode(format === 1 ? pem.replace('AAEC', 'ABEC') : pem) });
+    await client.connect();
+    assert.deepEqual(socket.options.address, { address: invitation.address, port: invitation.port });
+    assert.deepEqual(socket.options.secureOptions, { ca: pem, protocols: ['TLSv1.2', 'TLSv1.3'] });
+    assert.equal(writes.length, 0);
+    assert.deepEqual(results, [[false, null]]);
+    assert.equal(events.size, 0);
+    assert.equal(socket.closed, 1);
+  }
+});
+
+test('A premature handshake, shutdown during validation and cancellation before approval disclose no page action', async () => {
+  for (const stage of ['early', 'cancel', 'checking']) {
+    const { client, socket, writes, results, events } = connection();
+    socket.getRemoteCertificate = async () => {
+      if (stage === 'early') socket.receive(check + ready);
+      if (stage === 'cancel') client.close();
+      return { encodingFormat: 0, data: certificate };
+    };
+    await client.connect();
+    if (stage === 'checking') socket.receive(check);
+    client.move(1);
+    client.close();
+    socket.receive(ready);
+    await client.connect();
+    assert.equal(writes.length, stage === 'checking' ? 1 : 0);
+    assert.equal(events.size, 0);
+    assert.deepEqual(results, [[false, null]]);
+  }
+});
+
+test('A failed initial status write cannot revive the verification panel or leave a timeout behind', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 10_000 });
+  const { client, socket, checks, writes, results, updates } = connection();
+  await client.connect();
+  socket.send = () => { throw new Error('Disconnected during ready'); };
+  socket.receive(check + ready);
+  t.mock.timers.tick(1800000);
+  assert.deepEqual(results, [[false, null]]);
+  assert.equal(socket.closed, 1);
+  assert.equal(checks.length, 0);
+  assert.equal(writes.length, 1);
+  assert.equal(updates.length, 0);
+});
+
+test('Page cadence begins at ready and survives ticket expiry only while the ArkTS panel stays visible', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 10_000 });
+  for (const encoding of [0, 1]) {
+    const { client, socket, writes, checks, results, updates, events, invitation } = connection();
+    const host = new InkCastForeground();
+    host.setVisible(false); // ScanKit can hide the board before transfer.
+    host.setVisible(true);
+    host.bind(() => client.close());
+    if (encoding === 1) socket.getRemoteCertificate = async () => ({ encodingFormat: 1,
+      data: new TextEncoder().encode(inkCastCertificatePem(invitation)) });
+    await client.connect();
+    assert.deepEqual(writes, [inkCastGreeting(invitation)]);
+    socket.receive(check);
+    assert.deepEqual(checks, ['004567']);
+    client.move(1);
+    assert.equal(writes.length, 1);
+    socket.receive(ready);
+    assert.equal(writes.at(-1), query(0));
+    socket.receive(state);
+    t.mock.timers.tick(1500);
+    assert.deepEqual(updates.at(-1), [{ index: 2, count: 3, busy: false }, true]);
+    client.move(1);
+    assert.equal(writes.at(-1), query(1));
+    socket.receive(state);
+    t.mock.timers.tick(12000);
+    assert.equal(writes.at(-1), query(0));
+    host.setVisible(false);
+    host.setVisible(true);
+    socket.receive(state);
+    t.mock.timers.tick(1800000);
+    assert.deepEqual(results, [[false, null]]);
+    assert.equal(writes.length, 4);
+    assert.equal(events.size, 0);
+    assert.equal(socket.closed, 1);
+  }
+});
+
+test('Outstanding page writes terminate on malformed replies, timeouts or socket failure without retries', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 10_000 });
+  for (const failure of ['expired', 'nonAscii', 'bad', 'closed', 'async', 'sync', 'timeout']) {
+    const { client, socket, writes, results, events } = connection();
+    await client.connect();
+    socket.receive(check);
+    if (failure === 'expired') t.mock.timers.tick(1251);
+    socket.receive(ready);
+    if (failure === 'nonAscii') socket.receive('\uFEFF' + state);
+    if (failure === 'bad') socket.receive('x'.repeat(257));
+    if (failure === 'closed') events.get('close')();
+    if (failure === 'async' || failure === 'sync') {
+      socket.receive(state);
+      t.mock.timers.tick(250);
+      socket.send = () => {
+        if (failure === 'sync') throw new Error('Disconnected');
+        return Promise.reject(new Error('Disconnected'));
+      };
+      client.move(1);
+      await Promise.resolve();
+    }
+    if (failure === 'timeout') t.mock.timers.tick(8000);
+    assert.equal(socket.closed, 1, failure);
+    t.mock.timers.tick(1800000);
+    assert.equal(events.size, 0, failure);
+    assert.deepEqual(results, [[false, null]], failure);
+    assert.equal(writes.length, failure === 'expired' ? 1 : 2, failure);
+  }
+});
+
+test('Ordinary ArkTS push and pull still use ink receipts and ignore page requests', async () => {
+  const ink = '{"Version":1,"Action":"ink.insert","Strokes":[{"Color":4278190080,"Width":3,"Points":[[0,0,0.5,3,0]]}]}';
+  const ack = '{"Version":2,"Type":"received"}\n';
+  for (const mode of ['push', 'pull']) {
+    const { client, socket, writes, results, updates } = connection(peer(mode), mode === 'push' ? ink : '');
+    await client.connect();
+    socket.receive(check);
+    client.move(1);
+    assert.equal(writes.length, 1);
+    socket.receive(ready);
+    await Promise.resolve();
+    client.move(-1);
+    socket.receive(mode === 'push' ? ack : ink + '\n');
+    await Promise.resolve();
+    assert.equal(writes.at(-1), mode === 'push' ? ink + '\n' : ack);
+    assert.equal(writes.length, 2);
+    assert.equal(results.length, 1);
+    assert.equal(results[0][0], true);
+    assert.equal(results[0][1]?.Action, mode === 'push' ? undefined : 'ink.insert');
+    assert.equal(updates.length, 0);
+  }
+});

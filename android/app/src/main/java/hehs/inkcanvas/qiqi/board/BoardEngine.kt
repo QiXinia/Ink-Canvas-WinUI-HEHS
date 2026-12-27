@@ -1,0 +1,390 @@
+package hehs.inkcanvas.qiqi.board
+
+import java.util.ArrayDeque
+import kotlin.math.max
+import kotlin.math.min
+
+/** UI-independent editor. Each user command publishes a new immutable page and one undo record. */
+internal class BoardEngine {
+    private data class State(val file: BoardFile, val token: Long)
+    private val undo = ArrayDeque<State>()
+    private val redo = ArrayDeque<State>()
+    private var token = 0L
+    private var savedToken = 0L
+    var revision: Long = 0L
+        private set
+    var file: BoardFile = BoardFile()
+        private set
+    var selection: Set<String> = emptySet()
+        private set
+    var onChanged: (() -> Unit)? = null
+    var onLimitReached: (() -> Unit)? = null
+
+    val canUndo get() = undo.isNotEmpty()
+    val canRedo get() = redo.isNotEmpty()
+    val dirty get() = savedToken != token
+    val page get() = file.page
+    private val selectedObject get() = if (selection.size == 1)
+        page.elements.firstOrNull { it.id in selection } as? BoardObject else null
+    val selectedText get() = selectedObject?.takeIf { it.kind == ObjectKind.TEXT }?.text
+    val selectedFormula get() = selectedObject?.takeIf { it.kind == ObjectKind.FORMULA }
+    val selectionBounds get() = if (selection.isEmpty()) null else
+        page.elements.filter { it.id in selection }.map { it.bounds }.reduceOrNull(Box::union)
+
+    fun load(document: BoardFile) {
+        file = document
+        token = ++revision
+        savedToken = token
+        undo.clear()
+        redo.clear()
+        notify(emptySet())
+    }
+
+    fun markSaved() {
+        savedToken = token
+        onChanged?.invoke()
+    }
+
+    private fun notify(selected: Set<String> = selection) {
+        selection = selected
+        onChanged?.invoke()
+    }
+
+    private fun change(next: BoardFile, selected: Set<String> = emptySet()): Boolean {
+        if (!next.withinLimits()) {
+            onLimitReached?.invoke()
+            return false
+        }
+        undo.addLast(State(file, token))
+        redo.clear()
+        file = next
+        token = ++revision
+        trimHistory()
+        notify(selected)
+        return true
+    }
+
+    private fun trimHistory() {
+        // Snapshots share untouched pages, points and images. A deleted multi-page import
+        // can otherwise retain a full second copy of the media budget after subsequent imports.
+        while (undo.size > 80) undo.removeFirst()
+        if (undo.size < 2) return
+        val live = file.main.pages + file.side?.pages.orEmpty()
+        var media = live.sumOf { it.mediaBytes }
+        var points = live.sumOf { it.pointCount }
+        var keep = 0
+        for (state in undo.descendingIterator()) {
+            val previous = state.file.main.pages + state.file.side?.pages.orEmpty()
+            val previousMedia = previous.sumOf { it.mediaBytes }
+            val previousPoints = previous.sumOf { it.pointCount }
+            if (keep > 0 && (previousMedia > media + MAX_MEDIA / 2 || previousPoints > points + MAX_POINTS / 2)) break
+            keep++
+            media = min(media, previousMedia)
+            points = min(points, previousPoints)
+        }
+        while (undo.size > keep) undo.removeFirst()
+    }
+
+    fun undo() = restore(undo, redo)
+    fun redo() = restore(redo, undo)
+    private fun restore(source: ArrayDeque<State>, destination: ArrayDeque<State>) {
+        val prior = source.pollLast() ?: return
+        destination.addLast(State(file, token))
+        file = prior.file
+        token = prior.token
+        revision++
+        notify(emptySet())
+    }
+
+    fun setViewport(viewport: Vec) {
+        if (page.viewport.x > 0f && page.viewport.y > 0f) return
+        file = file.changing(page.copy(viewport = viewport))
+    }
+
+    fun setView(view: Affine) {
+        if (view == page.view || !view.valid()) return
+        file = file.changing(page.copy(view = view))
+        notify()
+    }
+
+    fun setPaper(background: BoardBackground) {
+        if (background != page.paper) change(file.changing(page.copy(paper = background)), selection)
+    }
+
+    fun setSpacing(value: Float) {
+        if (!value.isFinite()) return
+        val spacing = value.coerceIn(12f, 160f)
+        if (spacing != page.spacing) change(file.changing(page.copy(spacing = spacing)), selection)
+    }
+
+    fun rename(name: String) {
+        val limited = name.trim().take(128)
+        if (limited != page.name) change(file.changing(page.copy(name = limited)), selection)
+    }
+
+    fun goTo(index: Int) {
+        if (index !in file.deck.pages.indices || index == file.deck.index) return
+        file = file.replacing(file.deck.copy(index = index))
+        notify(emptySet())
+    }
+
+    fun toggleSideBoard() {
+        val side = file.side ?: Deck(listOf(BoardPage(paper = page.paper, spacing = page.spacing)))
+        file = file.copy(side = side, inSide = !file.inSide)
+        notify(emptySet())
+    }
+
+    fun addPage(duplicate: Boolean = false) {
+        val added = if (duplicate) page.duplicate() else BoardPage(paper = page.paper, spacing = page.spacing)
+        insertPages(listOf(added))
+    }
+
+    fun insertPages(added: List<BoardPage>, reuseBlank: Boolean = false): Boolean {
+        if (added.isEmpty()) return false
+        val deck = file.deck
+        val replace = reuseBlank && page.elements.isEmpty() && page.layers == 1 && page.name.isEmpty()
+        if (deck.pages.size + added.size - (if (replace) 1 else 0) > MAX_PAGES) {
+            onLimitReached?.invoke()
+            return false
+        }
+        val pages = deck.pages.toMutableList()
+        val index = if (replace) deck.index else deck.index + 1
+        if (replace) pages.removeAt(index)
+        pages.addAll(index, added)
+        return change(file.replacing(Deck(pages, index)))
+    }
+
+    fun deletePage() {
+        val deck = file.deck
+        if (deck.pages.size == 1) {
+            if (page.elements.isEmpty() && page.layers == 1) return
+            change(file.changing(BoardPage(paper = page.paper, spacing = page.spacing)))
+            return
+        }
+        val pages = deck.pages.toMutableList()
+        pages.removeAt(deck.index)
+        change(file.replacing(Deck(pages, min(deck.index, pages.lastIndex))))
+    }
+
+    fun movePage(to: Int) {
+        val deck = file.deck
+        if (to !in deck.pages.indices || to == deck.index) return
+        val pages = deck.pages.toMutableList()
+        pages.add(to, pages.removeAt(deck.index))
+        change(file.replacing(Deck(pages, to)))
+    }
+
+    fun addLayer() {
+        if (page.layers >= MAX_LAYERS) {
+            onLimitReached?.invoke()
+            return
+        }
+        change(file.changing(page.copy(layers = page.layers + 1, layer = page.layers)))
+    }
+
+    fun selectLayer(index: Int) {
+        if (index !in 0 until page.layers || index == page.layer) return
+        file = file.changing(page.copy(layer = index))
+        notify(emptySet())
+    }
+
+    fun deleteLayer() {
+        if (page.layers == 1) return
+        val elements = page.elements.mapNotNull {
+            when {
+                it !is Stroke || it.layer < page.layer -> it
+                it.layer == page.layer -> null
+                else -> it.copy(layer = it.layer - 1)
+            }
+        }
+        change(file.changing(page.copy(elements = elements, layers = page.layers - 1,
+            layer = min(page.layer, page.layers - 2))))
+    }
+
+    fun clear(activeLayerOnly: Boolean) {
+        val kept = page.elements.filter {
+            (it is BoardObject && it.locked) || (activeLayerOnly && !page.active(it))
+        }
+        if (kept.size != page.elements.size) change(file.changing(page.copy(elements = kept)))
+    }
+
+    fun append(stroke: Stroke) = change(file.changing(page.copy(
+        elements = page.elements + stroke.copy(layer = page.layer, order = page.nextOrder))))
+
+    fun insertObject(item: BoardObject) = change(file.changing(page.copy(
+        layer = 0, elements = page.elements + item.copy(order = page.nextOrder))), setOf(item.id))
+
+    fun exportStrokes(activeLayerOnly: Boolean): List<Stroke> = page.ordered.filterIsInstance<Stroke>()
+        .filter { (!activeLayerOnly || it.layer == page.layer) && (selection.isEmpty() || it.id in selection) }
+
+    /** Geometry editors already supply world coordinates. Replace the selected group in one undo step. */
+    fun putShapeGroup(strokes: List<Stroke>, replace: Boolean): Boolean {
+        val source = strokes.firstOrNull()?.source ?: return false
+        if (source.group.isBlank() || source.definition.length > 16_000 || strokes.any {
+            it.source != source || it.samples.isEmpty() || it.samples.any { p -> !p.pos.valid() }
+        }) return false
+        val previous = page.elements.filter { it.group == source.group }
+        if (previous.isNotEmpty() != replace) return false
+        if (previous.any { it !is Stroke || it.source?.provider != source.provider ||
+                !page.active(it) || it.id !in selection }) return false
+        val order = previous.firstOrNull()?.order ?: page.nextOrder
+        val added = strokes.map { it.copy(order = order, layer = page.layer) }
+        val position = if (replace) page.elements.indexOfFirst { it.group == source.group } else page.elements.size
+        val next = page.elements.filterNot { it.group == source.group }.toMutableList()
+        next.addAll(position, added)
+        return change(file.changing(page.copy(elements = next)), added.map { it.id }.toSet())
+    }
+
+    fun insertStrokes(strokes: List<Stroke>, visible: Box): Boolean {
+        if (strokes.isEmpty() || strokes.any { it.samples.isEmpty() }) return false
+        val bounds = strokes.map { it.bounds }.reduce(Box::union)
+        val factor = min(1f, .72f * min(visible.width / max(1f, bounds.width), visible.height / max(1f, bounds.height)))
+        val transform = Affine.translate(bounds.center * -1f)
+            .then(Affine.scale(factor)).then(Affine.translate(visible.center))
+        val groups = mutableMapOf<String, String>()
+        val order = page.nextOrder
+        val added = strokes.mapIndexed { i, stroke ->
+            stroke.duplicated(groups).transformed(transform).copy(layer = page.layer, order = order + i)
+        }
+        return change(file.changing(page.copy(elements = page.elements + added)), added.map { it.id }.toSet())
+    }
+
+    fun selectAll() = select(page.elements.filter(page::active))
+    fun deselect() {
+        if (selection.isNotEmpty()) notify(emptySet())
+    }
+
+    fun selectPoint(point: Vec, tolerance: Float): Boolean {
+        val hit = page.ordered.lastOrNull { page.active(it) && it.hit(point, tolerance) }
+        select(listOfNotNull(hit))
+        return hit != null
+    }
+
+    fun selectLasso(path: List<Vec>) {
+        if (path.size < 3) return
+        val box = path.map(Box::at).reduce(Box::union)
+        select(page.elements.filter { page.active(it) && it.inLasso(path, box) })
+    }
+
+    private fun select(items: List<Element>) {
+        val ids = items.mapTo(mutableSetOf()) { it.id }
+        val groups = items.mapNotNull { it.group }.toSet()
+        if (groups.isNotEmpty()) {
+            for (item in page.elements) if (page.active(item) && item.group in groups) ids += item.id
+        }
+        notify(ids)
+    }
+
+    fun deleteSelection() {
+        if (selection.isEmpty()) return
+        change(file.changing(page.copy(elements = page.elements.filterNot { it.id in selection })))
+    }
+
+    fun duplicateSelection() {
+        if (selection.isEmpty()) return
+        val transform = Affine.translate(Vec(18f, 18f) * (1 / page.view.scale))
+        val groups = mutableMapOf<String, String>()
+        val order = page.nextOrder
+        val copies = page.ordered.filter { it.id in selection }.mapIndexed { i, element ->
+            element.duplicated(groups).transformed(transform).reordered(order + i)
+        }
+        change(file.changing(page.copy(elements = page.elements + copies)), copies.map { it.id }.toSet())
+    }
+
+    private fun updateSelected(edit: (Element) -> Element) {
+        if (selection.isEmpty()) return
+        var changed = false
+        val items = page.elements.map {
+            if (it.id !in selection) it else edit(it).also { updated -> if (updated !== it) changed = true }
+        }
+        if (changed) change(file.changing(page.copy(elements = items)), selection)
+    }
+
+    fun transformSelection(by: Affine) {
+        if (by == Affine.IDENTITY || !by.valid()) return
+        for (item in page.elements) {
+            if (item.id !in selection) continue
+            if (!item.bounds.corners().all { by(it).valid() }) return
+            if (item is BoardObject && !item.transform.then(by).valid()) return
+            if (item is Stroke && item.style.width * by.scale !in .01f..10_000f) return
+        }
+        updateSelected { it.transformed(by) }
+    }
+
+    fun recolorSelection(color: Int) = updateSelected {
+        when (it) {
+            is Stroke -> if (it.style.color != color) it.copy(style = it.style.copy(color = color)) else it
+            is BoardObject -> if ((it.kind == ObjectKind.TEXT || it.kind == ObjectKind.FORMULA) &&
+                it.color != color) it.copy(color = color) else it
+        }
+    }
+
+    fun setWidth(factor: Float) {
+        if (factor <= 0f || factor == 1f || !factor.isFinite()) return
+        updateSelected { item ->
+            if (item !is Stroke || !item.source?.contours.isNullOrEmpty()) return@updateSelected item
+            val width = (item.style.width * factor).coerceIn(.1f, 120f)
+            if (width == item.style.width) return@updateSelected item
+            val scale = width / item.style.width
+            item.copy(style = item.style.copy(width = width), samples = item.samples.map { it.copy(width = it.width * scale) })
+        }
+    }
+
+    fun replaceText(value: String) {
+        if (value.isBlank() || selectedText == null || selectedText == value) return
+        updateSelected { (it as BoardObject).copy(text = value.take(20_000)) }
+    }
+
+    fun replaceFormula(original: BoardObject, source: String, size: Float, frame: Box): Boolean {
+        if (selectedFormula !== original || source.isBlank() || size !in 8f..400f) return false
+        if (original.text == source && original.textSize == size) return true
+        val edited = original.copy(text = source, textSize = size, rect = frame)
+        if (frame.width <= 0f || frame.height <= 0f || !edited.bounds.corners().all(Vec::valid)) return false
+        return change(file.changing(page.copy(elements = page.elements.map {
+            if (it === original) edited else it
+        })), selection)
+    }
+
+    fun arrangeSelection(front: Boolean) {
+        if (selection.isEmpty()) return
+        val selected = page.ordered.filter { it.id in selection }
+        val rest = page.ordered.filterNot { it.id in selection }
+        val result = if (front) rest + selected else selected + rest
+        if (result.indices.all { result[it] === page.ordered[it] }) return
+        val reordered = result.mapIndexed { index, item -> item.reordered(index.toLong()) }
+        change(file.changing(page.copy(elements = reordered)), selection)
+    }
+
+    /** Returns a preview page. A whole drag commits once, and ACTION_CANCEL simply discards it. */
+    fun erase(original: BoardPage, sweep: EraserSweep, whole: Boolean): BoardPage {
+        val removed = HashSet<String>()
+        val groups = HashSet<String>()
+        for (item in original.elements) {
+            if (item !is Stroke || !original.active(item) || (!whole && item.source == null)) continue
+            if (sweep.hits(item)) {
+                removed += item.id
+                item.group?.let { groups += it }
+            }
+        }
+        if (whole && removed.isEmpty()) return original
+        val elements = ArrayList<Element>(original.elements.size)
+        var changed = false
+        for (item in original.elements) {
+            when {
+                item !is Stroke || !original.active(item) -> elements += item
+                item.id in removed || item.group in groups -> changed = true
+                !whole && item.source == null -> {
+                    val keep = sweep.cut(item)
+                    if (keep.singleOrNull() !== item) changed = true
+                    elements.addAll(keep)
+                }
+                else -> elements += item
+            }
+        }
+        return if (changed) original.copy(elements = elements) else original
+    }
+
+    fun commitErase(preview: BoardPage) {
+        if (preview !== page) change(file.changing(preview))
+    }
+}

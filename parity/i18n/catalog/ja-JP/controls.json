@@ -436,6 +436,8 @@
   "controls.boardCloud.uploadCurrent": "現在のボードをアップロード",
   "controls.boardCloud.openCopy": "クラウドのコピーを開く · {0}",
   "controls.boardCloud.processing": "処理中…",
+  "controls.boardCloud.mobileNotice": "このパネルを閉じるとセッションが終了します。ボード全体を手動でアップロードします。ダウンロードしたボードはコピーとしてライブラリに保存されます。",
+  "controls.boardCloud.transferLimit": "この端末ではボード 1 件につき最大 {0} MiB です。",
   "controls.pdfOrganizer.browse": "参照",
   "controls.pdfOrganizer.organize": "整理",
   "controls.pdfOrganizer.moveUp": "上へ移動",

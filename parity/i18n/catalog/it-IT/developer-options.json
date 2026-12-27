@@ -1,0 +1,5 @@
+{
+  "settings.extensions.developer.title": "Opzioni sviluppatore",
+  "settings.extensions.developer.enabled": "Attiva le opzioni sviluppatore",
+  "settings.extensions.developer.note": "I moduli riservati agli sviluppatori vengono caricati e mostrati solo quando questa opzione è attiva. Riavvia Ink Canvas dopo la modifica."
+}

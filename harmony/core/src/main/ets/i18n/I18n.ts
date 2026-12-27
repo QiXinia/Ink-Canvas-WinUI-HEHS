@@ -3,12 +3,18 @@
 // installTables 可在启动引导阶段覆盖。未命中时依次回退 en-US、最后返回 key。
 // 注意：本文件依赖 @kit.LocalizationKit，只用于 HAP 运行时；Node 向量不加载它。
 import { i18n } from '@kit.LocalizationKit';
-import { BUILTIN_TABLES } from './GeneratedStrings';
+import { BUILTIN_TABLES, LANGUAGE_NAMES } from './GeneratedStrings';
 import { resolveLocale } from './LocaleResolver';
 import { formatMessage } from './MessageFormatter';
 
-// HarmonyOS 内置语言（与 parity/i18n/locales.json 一致）。
-const HARMONY_BUILTINS: string[] = ['en-US', 'en-GB', 'zh-Hans', 'zh-Hant-HK', 'zh-Hant-TW'];
+export function languageTags(): string[] {
+  return Object.keys(LANGUAGE_NAMES);
+}
+
+export function languageNativeName(tag: string): string {
+  return LANGUAGE_NAMES[tag] ?? tag;
+}
+
 const FALLBACK_TAG: string = 'en-US';
 const RTL_LANGUAGES: string[] = ['ar', 'he', 'fa', 'ur', 'yi', 'dv', 'ps', 'ckb', 'ku'];
 
@@ -16,9 +22,13 @@ const RTL_LANGUAGES: string[] = ['ar', 'he', 'fa', 'ur', 'yi', 'dv', 'ps', 'ckb'
 // 启动引导阶段覆盖（例如后续导入运行时语言包）。
 let TABLES: Record<string, Record<string, string>> = BUILTIN_TABLES;
 let current: string = FALLBACK_TAG;
+let packTag: string = '';
+let pack: Record<string, string> = {};
 
 export function installTables(tables: Record<string, Record<string, string>>): void {
   TABLES = tables;
+  packTag = '';
+  pack = {};
 }
 
 function systemLocale(): string {
@@ -29,7 +39,7 @@ function systemLocale(): string {
   }
 }
 
-function availableLocales(): string[] {
+function availableLocales(includePacks: boolean): string[] {
   const result: string[] = [];
   const seen: string[] = [];
   const append = (tag: string): void => {
@@ -39,8 +49,11 @@ function availableLocales(): string[] {
       result.push(tag);
     }
   };
-  for (let i = 0; i < HARMONY_BUILTINS.length; i++) {
-    append(HARMONY_BUILTINS[i]);
+  if (includePacks) {
+    const bundled = languageTags();
+    for (let i = 0; i < bundled.length; i++) {
+      append(bundled[i]);
+    }
   }
   const keys = Object.keys(TABLES);
   for (let i = 0; i < keys.length; i++) {
@@ -49,8 +62,41 @@ function availableLocales(): string[] {
   return result;
 }
 
-export function setLanguage(tag: string): void {
-  current = resolveLocale(tag, availableLocales(), systemLocale(), FALLBACK_TAG);
+// Resolve the tag before opening any raw file. Only one non-built-in table lives
+// alongside the compiled tables, shared by the board and its floating toolbar.
+export function setLanguage(tag: string, readPack?: (locale: string) => string): void {
+  const resolved = resolveLocale(tag, availableLocales(readPack !== undefined), systemLocale(), FALLBACK_TAG);
+  if (resolved === packTag) {
+    current = resolved;
+    return;
+  }
+  packTag = '';
+  pack = {};
+  if (TABLES[resolved] !== undefined) {
+    current = resolved;
+    return;
+  }
+  current = FALLBACK_TAG;
+  if (readPack === undefined || LANGUAGE_NAMES[resolved] === undefined) {
+    return;
+  }
+  try {
+    const data = JSON.parse(readPack(resolved)) as Record<string, string>;
+    const keys = Object.keys(data);
+    if (keys.length === 0 || Array.isArray(data) || typeof data !== 'object') {
+      return;
+    }
+    for (let i = 0; i < keys.length; i++) {
+      if (typeof data[keys[i]] !== 'string') {
+        return;
+      }
+    }
+    pack = data;
+    packTag = resolved;
+    current = resolved;
+  } catch (e) {
+    // The compiled English table stays available even if the raw file is damaged.
+  }
 }
 
 export function currentLanguage(): string {
@@ -65,7 +111,7 @@ export function isRightToLeft(): boolean {
 }
 
 function lookup(tag: string, key: string): string {
-  const table: Record<string, string> | undefined = TABLES[tag];
+  const table: Record<string, string> | undefined = tag === packTag ? pack : TABLES[tag];
   if (table === undefined) {
     return '';
   }

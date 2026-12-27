@@ -1,0 +1,40 @@
+plugins {
+    id 'com.android.application'
+    id 'org.jetbrains.kotlin.android'
+}
+
+android {
+    namespace 'hehs.inkcanvas.qiqi.livescan'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'hehs.inkcanvas.qiqi.livescan'
+        minSdk 26
+        targetSdk 35
+        versionCode 1
+        versionName '0.1.0'
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    kotlinOptions { jvmTarget = '17' }
+    // Only this small, auditable IPC contract is shared with the main APK.
+    sourceSets.main.java.srcDir '../app/src/main/java/hehs/inkcanvas/qiqi/plugins/livescan'
+    testOptions { unitTests.includeAndroidResources = true }
+}
+
+tasks.withType(Test).configureEach {
+    if (project.hasProperty('robolectricSdkDir')) {
+        systemProperty 'robolectric.dependency.dir', project.file(project.property('robolectricSdkDir')).absolutePath
+    }
+    if (project.hasProperty('androidEvidenceDir')) {
+        systemProperty 'ink.evidence', project.file(project.property('androidEvidenceDir')).absolutePath
+    }
+}
+
+dependencies {
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.json:json:20240303'
+    testImplementation 'org.robolectric:robolectric:4.14.1'
+}

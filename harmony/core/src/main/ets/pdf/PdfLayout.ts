@@ -82,7 +82,7 @@ export class PdfPageGeometry {
 /** 解析用户输入的 1 基页码范围（"1-5,8"，中文逗号兼容），返回 0 基去重升序；容量有界。 */
 export function parsePdfPageRange(value: string, pageCount: number, maximum: number): number[] {
   const pages = new Set<number>();
-  const entries = (value === null ? '' : value).replace('，', ',')
+  const entries = (value === null ? '' : value).replace(/，/g, ',')
     .split(',').map((entry: string): string => entry.trim()).filter((entry: string): boolean => entry.length > 0);
   for (let i = 0; i < entries.length; i++) {
     const parts = entries[i].split('-').map((part: string): string => part.trim());

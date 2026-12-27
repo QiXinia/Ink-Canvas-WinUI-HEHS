@@ -74,7 +74,7 @@ public sealed partial class PdfWindow : Window, IDocumentWorkspace
     public InkController Controller { get; private set; }
     public Core.Settings.GestureSettings Gestures { get; } = new() { IsEnableMultiTouchMode = false };
     public bool SupportsViewRotation => false;
-    public bool CanEdit => _file is { ReadOnly: false };
+    public bool CanEdit => _file is not null;
     public event Action ControllerChanged;
     public event Action InputBegan;
     public int PageIndex => _layout?.PositionOf(_pageIndex) ?? -1;
@@ -252,7 +252,6 @@ public sealed partial class PdfWindow : Window, IDocumentWorkspace
         controller.ConfigureGestures(Gestures.IsEnableTwoFingerZoom, Gestures.IsEnableTwoFingerTranslate, false);
         controller.ConfigureViewScaleLimits(.02f, 8);
         controller.CurrentAttributes.Color = InkColor.Red;
-        if (_file.ReadOnly) controller.Tool = InkTool.Pan;
     }
     public void ApplySettings()
     {
@@ -356,7 +355,6 @@ public sealed partial class PdfWindow : Window, IDocumentWorkspace
         if (_spacingTool != SpacingTool.None) SetSpacingTool(SpacingTool.None);
         if (Controller.Tool != InkTool.Select) ClearSpacingSelection();
         if (!PageSpacing(_pageIndex).IsEmpty) InvalidateSpacing();
-        if (_file.ReadOnly && Controller.Tool != InkTool.Pan) Controller.Tool = InkTool.Pan;
         UpdateReadingControls();
         QueueSelection();
         QueueViewportUpdate();
@@ -598,14 +596,15 @@ public sealed partial class PdfWindow : Window, IDocumentWorkspace
     }
     public async Task SearchAsync(string query)
     {
-        _searchCancellation?.Cancel(); _searchCancellation?.Dispose();
-        var cancellation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token); _searchCancellation = cancellation;
+        if (_closed) return;
+        query = query?.Trim();
+        if (string.IsNullOrEmpty(query)) { _search.Text = ""; ClearSearch(); return; }
+        ClearSearch(pending: true);
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+        _searchCancellation = cancellation;
         try
         {
-            query = query?.Trim();
-            if (string.IsNullOrEmpty(query)) { _search.Text = ""; ClearSearch(); return; }
             _search.Text = query;
-            _searching = true; UpdateSearchNavigation(); UpdateDocumentStatus();
             var sourceHits = await _file.SearchAsync(query, cancellation.Token, _pageOrder);
             if (_closed || cancellation.IsCancellationRequested) return;
             var hits = sourceHits.Where(hit => _layout.PositionOf(hit.PageIndex) >= 0)
@@ -629,13 +628,13 @@ public sealed partial class PdfWindow : Window, IDocumentWorkspace
         finally
         {
             if (ReferenceEquals(_searchCancellation, cancellation))
-            { _searching = false; UpdateSearchNavigation(); UpdateDocumentStatus(); }
+            { _searchCancellation = null; _searching = false; UpdateSearchNavigation(); UpdateDocumentStatus(); }
         }
     }
 
     public async Task<bool> SaveAsync(bool saveAs = false)
     {
-        if (_closed || _saving || _cancelOperation is not null || _file is not { ReadOnly: false }) return false;
+        if (_closed || _saving || _cancelOperation is not null || _file is null) return false;
         if (_spacingDrag is not null || _controllers.Values.Any(controller => controller.HasActiveInteraction)) { SetStatus(Loc.T("modules.pdf.view.finishStrokeBeforeSaving")); return false; }
         _saving = true;
         UpdateDocumentStatus();
@@ -643,7 +642,7 @@ public sealed partial class PdfWindow : Window, IDocumentWorkspace
         {
             _searchCancellation?.Cancel();
             string path = _targetPath;
-            if (saveAs || _file.HasSignatures && path.Equals(_file.SourcePath, StringComparison.OrdinalIgnoreCase))
+            if (saveAs || (_file.ReadOnly || _file.HasSignatures) && path.Equals(_file.SourcePath, StringComparison.OrdinalIgnoreCase))
             {
                 var picker = new Windows.Storage.Pickers.FileSavePicker { SuggestedFileName = Path.GetFileNameWithoutExtension(path) + Loc.T("modules.pdf.document.annotationSuffix") };
                 picker.FileTypeChoices.Add(Loc.T("modules.pdf.document.untitled"), new List<string> { ".pdf" });

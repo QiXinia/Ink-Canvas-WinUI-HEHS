@@ -1,0 +1,66 @@
+{
+  "sources": {
+    "d4j": {
+      "repo": "plutext/docx4j",
+      "revision": "edd8d90cdde5be8e12c00640ad4a4832d0aa6383"
+    }
+  },
+  "documents": [
+    {
+      "source": "lo",
+      "path": "sw/qa/extras/ooxmlexport/data/cjklist30.docx",
+      "size": 13395,
+      "name": "lo-cjklist30-b4478.docx",
+      "blob": "b2efbb995d5f6dfaae9dabbdc4fc95791372bf11"
+    },
+    {
+      "source": "lo",
+      "path": "sw/qa/extras/ooxmlexport/data/rtl-gutter.docx",
+      "size": 8843,
+      "name": "lo-rtl-gutter-aa5a3.docx",
+      "blob": "d6b28e5cbce2bfca5e038ff3d0b84c838ee0482a"
+    },
+    {
+      "source": "lo",
+      "path": "sw/qa/extras/ooxmlexport/data/table-rtl.docx",
+      "size": 13449,
+      "name": "lo-table-rtl-8fc77.docx",
+      "blob": "90fba0b927c26b1d86c51ed8ce0401bd5ea2a082"
+    },
+    {
+      "source": "d4j",
+      "path": "docs/developer/Eastern Arabic numbering.docx",
+      "size": 37012,
+      "name": "d4j-Eastern_Arabic_numbering-2b185.docx",
+      "blob": "52526728d69e685806ecd6be11cae6d8197b462f"
+    },
+    {
+      "source": "d4j",
+      "path": "docs/developer/Locale-Styles.docx",
+      "size": 31610,
+      "name": "d4j-Locale-Styles-a0736.docx",
+      "blob": "64146943ca5d0de455f4a3fb0dadd992b81a87cd"
+    },
+    {
+      "source": "d4j",
+      "path": "docx4j-core-tests/src/test/resources/multilingual/arabic/arabic_align.docx",
+      "size": 31832,
+      "name": "d4j-arabic_align-5788f.docx",
+      "blob": "eeffb83e54089ab47307f8b091482e7197fba5f0"
+    },
+    {
+      "source": "d4j",
+      "path": "docx4j-core-tests/src/test/resources/multilingual/arabic/arabic_numbering.docx",
+      "size": 16976,
+      "name": "d4j-arabic_numbering-409c8.docx",
+      "blob": "53f9ce48fbf8cf77a7f5e90b5577af6679d17352"
+    },
+    {
+      "source": "d4j",
+      "path": "docx4j-samples-docx4j/sample-docs/ArialUnicodeMS.docx",
+      "size": 25403,
+      "name": "d4j-ArialUnicodeMS-b7145.docx",
+      "blob": "515efcedbd9d70f937899c9d7b1c3c03e8f7d045"
+    }
+  ]
+}

@@ -34,6 +34,7 @@ public sealed partial class PptInteropService : IDisposable
     private PptPresentationDetails _cachedDetails;
     private long _detailsExpireAt;
     private nint _presentationIdentity;
+    private long _locationRevision;
 
     public string[] ProgIds { get; set; } = { "PowerPoint.Application", "KWPP.Application" };
     public bool AllowWps { get; set; } = true;
@@ -667,9 +668,18 @@ public sealed partial class PptInteropService : IDisposable
             if (_presentationIdentity != 0) Marshal.Release(_presentationIdentity);
             _presentationIdentity = punk;
         }
-        string identity = $"{_attachmentId:N}:{_progId}:{punk.ToInt64():X}";
-        // Name stays live (one call) so an in-place Save As invalidates the cached metadata.
-        string name = SafeString(() => (string)presentation.Name) ?? string.Empty;
+        // Save As can keep the same IUnknown, file name and number of slides. Poll FullName
+        // alongside Name so that the cached sidecar, slide details and pending requests expire.
+        // A busy Office call must use Poll's failure path, never invent an unsaved document.
+        string name = (string)presentation.Name ?? string.Empty;
+        string fullName = (string)presentation.FullName ?? string.Empty;
+        string identity = $"{_attachmentId:N}:{_progId}:{punk.ToInt64():X}:{_locationRevision}";
+        if (_cachedInfo?.Identity == identity &&
+            !string.Equals(_cachedInfo.FullName, fullName, StringComparison.Ordinal))
+        {
+            identity = $"{_attachmentId:N}:{_progId}:{punk.ToInt64():X}:{++_locationRevision}";
+            _cachedDetails = null;
+        }
         PptPresentationInfo info;
         if (_cachedInfo is not null && _cachedInfo.Identity == identity && _cachedInfo.SlideCount == count &&
             string.Equals(_cachedInfo.Name, name, StringComparison.Ordinal))
@@ -678,8 +688,7 @@ public sealed partial class PptInteropService : IDisposable
         }
         else
         {
-            string fullName = SafeString(() => (string)presentation.FullName) ?? string.Empty;
-            bool hasPath = !string.IsNullOrWhiteSpace(SafeString(() => (string)presentation.Path));
+            bool hasPath = !string.IsNullOrWhiteSpace((string)presentation.Path);
             dynamic pageSetup = scope.Own((object)presentation.PageSetup);
             double width = SafeDouble(() => (double)pageSetup.SlideWidth) ?? 0;
             double height = SafeDouble(() => (double)pageSetup.SlideHeight) ?? 0;
@@ -878,6 +887,7 @@ public sealed partial class PptInteropService : IDisposable
         if (_presentationIdentity == 0) return;
         Marshal.Release(_presentationIdentity);
         _presentationIdentity = 0;
+        _locationRevision++;
     }
     private void Fail(string operation, string message, int hr)
     {

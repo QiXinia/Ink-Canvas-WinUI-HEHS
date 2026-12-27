@@ -129,6 +129,16 @@ public sealed class FormulaLayout
 
     public float Baseline => Root.Baseline;
 
+    /// <summary>Bound work for a literal preview. Never write it back as the source.</summary>
+    public static string SourcePreview(string latex)
+    {
+        const int max = 240;
+        if (string.IsNullOrEmpty(latex)) return "";
+        if (latex.Length <= max) return latex;
+        int end = char.IsSurrogatePair(latex, max - 1) ? max - 1 : max;
+        return latex[..end] + "…";
+    }
+
     public static FormulaLayout Create(string latex, float fontSize, out string error, FormulaTextMeasurer measurer = null)
     {
         if (!LatexToMathML.TryConvert(latex, out string mathMl, out string latexError))

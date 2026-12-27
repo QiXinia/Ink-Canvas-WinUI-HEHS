@@ -1,0 +1,62 @@
+[
+  {
+    "protocol": "Chat",
+    "suffix": "/chat/completions",
+    "header": "Authorization",
+    "frame": {
+      "choices": [
+        {
+          "delta": {
+            "content": "正文"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "protocol": "Responses",
+    "suffix": "/responses",
+    "header": "Authorization",
+    "frame": {
+      "type": "response.output_text.delta",
+      "delta": "正文"
+    }
+  },
+  {
+    "protocol": "Anthropic",
+    "suffix": "/messages",
+    "header": "x-api-key",
+    "frame": {
+      "type": "content_block_delta",
+      "delta": {
+        "type": "text_delta",
+        "text": "正文"
+      }
+    }
+  },
+  {
+    "protocol": "Google",
+    "suffix": "/models/demo:streamGenerateContent?alt=sse",
+    "header": "x-goog-api-key",
+    "frame": {
+      "candidates": [
+        {
+          "content": {
+            "parts": [
+              {
+                "thought": true,
+                "text": "private"
+              },
+              {
+                "text": "正"
+              },
+              {
+                "text": "文"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  }
+]

@@ -4,6 +4,7 @@ using System.Text.Json;
 using InkCanvas.App.Services;
 using InkCanvas.App.Views;
 using InkCanvas.Controls.Controls;
+using InkCanvas.Core.Localization;
 using InkCanvas.Host.Contracts;
 using InkCanvas.Platform.Interop;
 using Microsoft.UI.Windowing;
@@ -21,7 +22,9 @@ internal static class GeometryRegression
     public static async Task Run(string directory)
     {
         directory = Path.GetFullPath(directory); Directory.CreateDirectory(directory);
-        using var services = new AppServices(Path.Combine(directory, "settings")); services.Settings.Startup.IsAutoUpdate = false;
+        using var services = new AppServices(Path.Combine(directory, "settings"));
+        services.Settings.Startup.IsAutoUpdate = false;
+        services.Settings.PowerPoint.PowerPointSupport = false;
         using var shell = new ShellController(services); shell.Start(); shell.ToggleBoard();
         try
         {
@@ -55,9 +58,16 @@ internal static class GeometryRegression
                 version = typeof(App).Assembly.GetName().Version.ToString(),
             };
             await File.WriteAllTextAsync(Path.Combine(directory, "geometry-integration.json"), JsonSerializer.Serialize(report, new JsonSerializerOptions { WriteIndented = true }));
+            if (!report.stalePageRejected || !report.boardMenuHasGeometryCommand || !report.boardMenuHasMathInkLabeler)
+                Environment.ExitCode = 1;
             await CheckDisplaySettingsAsync(shell, services, service, directory);
         }
-        catch (Exception ex) { await File.WriteAllTextAsync(Path.Combine(directory, "geometry-error.txt"), ex.ToString()); }
+        catch (Exception ex)
+        {
+            Environment.ExitCode = 1;
+            await File.WriteAllTextAsync(Path.Combine(directory, "geometry-integration.json"),
+                JsonSerializer.Serialize(new { pass = false, error = ex.ToString() }));
+        }
         finally { foreach (var board in shell.OpenWindows.OfType<BoardWindow>().ToArray()) board.Close(); shell.Dispose(); Application.Current.Exit(); }
     }
 
@@ -191,8 +201,8 @@ internal static class GeometryRegression
             NativeMethods.SetForegroundWindow(geometryHandle);
             await Task.Delay(100);
             bool foreground = NativeMethods.GetForegroundWindow() == geometryHandle;
-            checks.Add(new { check = "normal geometry window remains accessible above the whiteboard when activated",
-                available = foreground, pass = foreground ? (bool?)Above(geometryHandle, boardHandle) : null });
+            Check("normal geometry window remains accessible above the whiteboard when activated",
+                foreground ? Above(geometryHandle, boardHandle) : null);
             Check("plugin geometry opens without the topmost style", geometry.AppWindow.Presenter is OverlappedPresenter { IsAlwaysOnTop: false }
                 && !NativeMethods.HasExStyle(geometryHandle, NativeMethods.WS_EX_TOPMOST));
 
@@ -200,8 +210,7 @@ internal static class GeometryRegression
             NativeMethods.SetForegroundWindow(WindowChrome.GetHwnd(other));
             await Task.Delay(120);
             bool otherForeground = NativeMethods.GetForegroundWindow() == WindowChrome.GetHwnd(other);
-            checks.Add(new { check = "switching to another window puts it above geometry", available = otherForeground,
-                pass = otherForeground ? (bool?)Above(WindowChrome.GetHwnd(other), geometryHandle) : null });
+            Check("switching to another window puts it above geometry", otherForeground ? Above(WindowChrome.GetHwnd(other), geometryHandle) : null);
             other.Close();
             other = null;
 
@@ -219,12 +228,21 @@ internal static class GeometryRegression
             Check("workbench settings link navigates to the geometry plugin page",
                 Descendants(root).OfType<Controls.Controls.WindowWorkspace>().Single().SelectedPage == "解析几何"
                 && services.ModuleSettings.Pages.Any(page => page.Id == "inkcanvas.analytic-geometry.settings"));
-            var boxes = Descendants(root).OfType<NumberBox>().ToDictionary(box => AutomationProperties.GetName(box));
-            Check("geometry typography defaults are larger", boxes["对象标签字号"].Value == 20
-                && boxes["文字对象字号"].Value == 22 && boxes["坐标轴刻度字号"].Value == 16);
-            boxes["对象标签字号"].Value = 26;
-            boxes["文字对象字号"].Value = 28;
-            boxes["坐标轴刻度字号"].Value = 18;
+            var reset = Descendants(root).OfType<Button>().Single(button =>
+                button.Content as string == Loc.T("modules.geometry.display.resetDefaults"));
+            var boxes = Descendants((DependencyObject)reset.Parent).OfType<NumberBox>()
+                .ToDictionary(box => AutomationProperties.GetName(box));
+            var label = boxes[Loc.T("modules.geometry.display.objectLabelSize")];
+            var text = boxes[Loc.T("modules.geometry.display.textObjectSize")];
+            var axis = boxes[Loc.T("modules.geometry.display.axisTickSize")];
+            // Exercise the reset action even on a fresh test profile, and don't depend on a previous run's settings.
+            label.Value = 19;
+            ((IInvokeProvider)new ButtonAutomationPeer(reset).GetPattern(PatternInterface.Invoke)).Invoke();
+            for (int i = 0; i < 20 && label.Value != 20; i++) await Task.Delay(25);
+            Check("reset restores default geometry typography", label.Value == 20 && text.Value == 22 && axis.Value == 16);
+            label.Value = 26;
+            text.Value = 28;
+            axis.Value = 18;
             await Task.Delay(80);
             var view = Descendants(geometry.Content).Single(element => element.GetType().Name == "ConstructionView");
             var typography = view.GetType().GetProperty("Typography", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(view);
@@ -235,14 +253,18 @@ internal static class GeometryRegression
                 && stored.RootElement.GetProperty("TextSize").GetInt32() == 28 && stored.RootElement.GetProperty("AxisSize").GetInt32() == 18);
             settings.Close();
         }
-        catch (Exception error) { checks.Add(new { check = "geometry display settings exception", pass = false, detail = error.ToString() }); }
+        catch (Exception error) { Check("geometry display settings exception", false, error.ToString()); }
         finally
         {
             other?.Close();
             geometry.Close();
             await File.WriteAllTextAsync(Path.Combine(directory, "geometry-display.json"), JsonSerializer.Serialize(checks, new JsonSerializerOptions { WriteIndented = true }));
         }
-        void Check(string check, bool pass) => checks.Add(new { check, pass });
+        void Check(string check, bool? pass, string detail = null)
+        {
+            if (pass == false) Environment.ExitCode = 1;
+            checks.Add(new { check, available = pass.HasValue, pass, detail });
+        }
 
         static bool Above(IntPtr upper, IntPtr lower)
         {

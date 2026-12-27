@@ -436,6 +436,8 @@
   "controls.boardCloud.uploadCurrent": "上傳目前白板",
   "controls.boardCloud.openCopy": "開啟雲端副本 · {0}",
   "controls.boardCloud.processing": "處理中…",
+  "controls.boardCloud.mobileNotice": "登入只在此面板有效。手動上傳整份白板，下載會另存至文件庫。",
+  "controls.boardCloud.transferLimit": "此裝置每份白板的傳輸上限為 {0} MiB。",
   "controls.pdfOrganizer.browse": "瀏覽",
   "controls.pdfOrganizer.organize": "整理",
   "controls.pdfOrganizer.moveUp": "上移",

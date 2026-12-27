@@ -211,6 +211,12 @@ public static class PdfPageEditingDiagnostics
             var command = (InkCanvas.Controls.Controls.TouchIconButton)Button("页面空白与分栏");
             var menu = (MenuFlyout)command.Flyout;
             var presenter = (Microsoft.UI.Windowing.OverlappedPresenter)window.AppWindow.Presenter;
+            bool inputDenied = PdfDiagnostics.InputDesktopDenied;
+            if (inputDenied)
+            {
+                checks.Add(new { check = "native guide, footer and region gestures", available = false,
+                    detail = "GetCursorPos returned ERROR_ACCESS_DENIED. Running document gesture logic separately." });
+            }
             presenter.IsAlwaysOnTop = true;
             try { await CheckColumnGuideInputAsync(); }
             finally { presenter.IsAlwaysOnTop = false; }
@@ -250,11 +256,11 @@ public static class PdfPageEditingDiagnostics
                 var endAtEdge = new Vector2(lastFoot.X, window.ViewportSize.Y - 9);
                 float lastPageHeight = window.PageLayout[file.Pages.Count - 1].Height;
                 float before = last.ViewTransform.M32;
-                bool touchFooter = await PdfDiagnostics.TryViewportDrag(window, lastFoot, endAtEdge, touch: true, whileHeld: () => Task.Delay(650));
+                bool touchFooter = await SpacingInputAsync(lastFoot, endAtEdge, touch: true, hold: true);
                 float added = window.PageLayout[file.Pages.Count - 1].Height - lastPageHeight;
-                Check("touch auto-scroll extends the footer of the last PDF page beyond its original scroll limit", touchFooter
+                Check(InputLabel("touch auto-scroll extends the footer of the last PDF page beyond its original scroll limit"), touchFooter
                     && last.ViewTransform.M32 < before - 50 && added * Scale() > endAtEdge.Y - lastFoot.Y + 45,
-                    new { touchFooter, lastFoot, endAtEdge, added });
+                    new { touchFooter, startY = lastFoot.Y, endY = endAtEdge.Y, added });
                 if (added > 0) last.Undo();
             }
             finally
@@ -271,11 +277,33 @@ public static class PdfPageEditingDiagnostics
             {
                 var from = source.TransformToVisual(grid).TransformPoint(new(source.ActualWidth / 2, source.ActualHeight / 2));
                 var to = target.TransformToVisual(grid).TransformPoint(new(target.ActualWidth * .8, target.ActualHeight / 2));
-                bool drag = await PdfDiagnostics.TryViewportDrag(window, new((float)from.X, (float)from.Y), new((float)to.X, (float)to.Y), grid);
-                await Task.Delay(100);
+                int draggedItems = 0;
+                string dropResult = null;
+                void Started(object sender, DragItemsStartingEventArgs args) => draggedItems = args.Items.Count;
+                void Completed(ListViewBase sender, DragItemsCompletedEventArgs args) => dropResult = args.DropResult.ToString();
+                grid.DragItemsStarting += Started;
+                grid.DragItemsCompleted += Completed;
+                bool drag;
+                try
+                {
+                    drag = await PdfDiagnostics.TryViewportDrag(window, new((float)from.X, (float)from.Y),
+                        new((float)to.X, (float)to.Y), grid, whileHeld: () => Task.Delay(300));
+                    for (int wait = 0; drag && dropResult is null && wait < 10; wait++) await Task.Delay(50);
+                }
+                finally
+                {
+                    grid.DragItemsStarting -= Started;
+                    grid.DragItemsCompleted -= Completed;
+                }
                 bool reordered = !window.PageOrder.SequenceEqual(Enumerable.Range(0, 6));
-                checks.Add(new { check = "native thumbnail drag reorders PDF pages", available = drag, passed = drag ? (bool?)reordered : null });
-                if (reordered) window.Controller.Undo();
+                checks.Add(new { check = "native thumbnail drag reorders PDF pages", available = drag, passed = drag ? (bool?)reordered : null,
+                    detail = new { draggedItems, dropResult, order = window.PageOrder.ToArray() } });
+                if (reordered)
+                {
+                    window.Controller.Undo();
+                    Check("undo thumbnail drag restores page identities", window.PageOrder.SequenceEqual(Enumerable.Range(0, 6))
+                        && ReferenceEquals(window.Controller, first));
+                }
             }
             grid.SelectedItems.Clear();
             grid.SelectedItems.Add(grid.Items[0]);
@@ -334,6 +362,9 @@ public static class PdfPageEditingDiagnostics
             grid.SelectedItems.Add(grid.Items[0]);
             Invoke(Button("打开选中页"));
             Check("opening a thumbnail returns to its reordered page", !window.OrganizerOpen && window.PageIndex == 0 && ReferenceEquals(window.Controller, second));
+            // A dispatcher turn is needed for the newly visible reading surface to be arranged.
+            await Task.Yield();
+            await WaitUntilAsync(() => window.AnnotationSurface.ActualWidth > 0 && window.AnnotationSurface.ActualHeight > 0);
             foreach (var tool in new[] { InkTool.Pan, InkTool.Pen })
             {
                 window.Controller.Tool = tool;
@@ -341,11 +372,15 @@ public static class PdfPageEditingDiagnostics
                 var surface = window.AnnotationSurface;
                 var clickPoint = new Vector2((float)surface.ActualWidth / 2, (float)surface.ActualHeight / 2);
                 bool rightClick = await PdfDiagnostics.TryViewportDrag(window, clickPoint, clickPoint, surface, rightButton: true);
-                var popup = VisualTreeHelper.GetOpenPopupsForXamlRoot(surface.XamlRoot).FirstOrDefault(p => p.Child is not null
-                    && Descendants(p.Child).OfType<MenuFlyoutSubItem>().Any(item => item.Text == "缩放"));
+                Microsoft.UI.Xaml.Controls.Primitives.Popup FindMenu() =>
+                    VisualTreeHelper.GetOpenPopupsForXamlRoot(surface.XamlRoot).FirstOrDefault(p => p.Child is not null
+                        && Descendants(p.Child).OfType<MenuFlyoutSubItem>().Any(item => item.Text == "缩放"));
+                if (rightClick) await WaitUntilAsync(() => FindMenu() is not null);
+                var popup = FindMenu();
                 checks.Add(new { check = $"viewer context menu opens in {tool}", available = rightClick,
                     passed = rightClick ? (bool?)(popup is not null && window.Controller.Document.Count == strokeCount
-                        && !window.Controller.HasActiveInteraction) : null });
+                        && !window.Controller.HasActiveInteraction) : null,
+                    detail = new { opened = popup is not null, strokeCount, after = window.Controller.Document.Count, window.Controller.HasActiveInteraction } });
                 if (popup is not null) popup.IsOpen = false;
                 await Task.Delay(100);
             }
@@ -408,15 +443,15 @@ public static class PdfPageEditingDiagnostics
                     var notice = Descendants(window.Content).OfType<InfoBar>()
                         .Single(bar => AutomationProperties.GetName(bar) == "PDF 文档通知");
                     Check("region import help leaves the document input available", notice.IsOpen && !notice.IsHitTestVisible);
-                    bool mouse = await PdfDiagnostics.TryViewportDrag(window, start, end, viewer);
+                    bool mouse = await RegionInputAsync(start, end, touch: false);
                     bool mouseSelected = confirm.IsEnabled;
                     Invoke(Descendants(window.Content).OfType<Button>().Single(button => Equals(button.Content, "取消框选")));
                     await Task.Delay(60);
-                    Check("mouse can draw a region and cancel it without inserting a board page", mouse && mouseSelected
+                    Check(InputLabel("mouse can draw a region and cancel it without inserting a board page"), mouse && mouseSelected
                         && !confirm.IsEnabled && host.Board.PageCount == boardCount);
                     await OpenRegionToolAsync();
-                    bool touch = await PdfDiagnostics.TryViewportDrag(window, end, start, viewer, touch: true);
-                    Check("touch can select a region in reverse on a rotated PDF page", touch && confirm.IsEnabled);
+                    bool touch = await RegionInputAsync(end, start, touch: true);
+                    Check(InputLabel("touch can select a region in reverse on a rotated PDF page"), touch && confirm.IsEnabled);
                     if (!confirm.IsEnabled) return;
                     Invoke(confirm);
                     await WaitUntilAsync(() => host.Board.PageCount == boardCount + 1);
@@ -433,6 +468,13 @@ public static class PdfPageEditingDiagnostics
                     Check("selected inserted blank renders white without spilling source page content", pixels.All(pixel => pixel == Microsoft.UI.Colors.White));
                 }
                 finally { presenter.IsAlwaysOnTop = false; }
+
+                async Task<bool> RegionInputAsync(Vector2 from, Vector2 to, bool touch)
+                {
+                    if (!inputDenied) return await PdfDiagnostics.TryViewportDrag(window, from, to, viewer, touch: touch);
+                    return window.BeginRegionDrag(9031, new(from.X, from.Y), touch, () => true)
+                        && window.FinishRegionDrag(9031, new(to.X, to.Y));
+                }
 
                 async Task OpenRegionToolAsync()
                 {
@@ -453,6 +495,18 @@ public static class PdfPageEditingDiagnostics
                 }
             }
 
+            string InputLabel(string check) => inputDenied ? "controller only: " + check : check;
+
+            async Task<bool> SpacingInputAsync(Vector2 from, Vector2 to, bool touch = false, bool hold = false)
+            {
+                if (!inputDenied)
+                    return await PdfDiagnostics.TryViewportDrag(window, from, to, touch: touch, whileHeld: hold ? () => Task.Delay(650) : null);
+                if (!window.BeginSpacingDrag(9030, new(from.X, from.Y), touch, () => true)) return false;
+                window.MoveSpacingDrag(9030, new(to.X, to.Y));
+                if (hold) await Task.Delay(650);
+                return window.FinishSpacingDrag(9030, new(to.X, to.Y));
+            }
+
             async Task CheckColumnGuideInputAsync()
             {
                 window.Activate();
@@ -469,14 +523,16 @@ public static class PdfPageEditingDiagnostics
                 await Task.Delay(100);
                 int previousUndoCount = first.History.UndoCount;
                 var left = AtPage(width / 3, height / 3);
-                bool tap = await PdfDiagnostics.TryViewportDrag(window, left, left, touch: true);
-                Check("touch tap puts down a full-height PDF column guide", tap && command.IsSelected
+                Check("failed capture cannot insert a guide", !window.BeginSpacingDrag(9040, new(left.X, left.Y), true, () => false)
+                    && !window.FinishSpacingDrag(9040, new(left.X, left.Y)) && first.History.UndoCount == previousUndoCount);
+                bool tap = await SpacingInputAsync(left, left, touch: true);
+                Check(InputLabel("touch tap puts down a full-height PDF column guide"), tap && command.IsSelected
                     && first.History.UndoCount == previousUndoCount + 1 && window.IsDirty);
                 var center = AtPage(width / 2, height * .45f);
                 var right = AtPage(width * .7f, height * .45f);
-                bool drag = await PdfDiagnostics.TryViewportDrag(window, center, right);
-                bool duplicate = await PdfDiagnostics.TryViewportDrag(window, right, right);
-                Check("horizontal drag places a guide and a duplicate tap does not add an undo entry",
+                bool drag = await SpacingInputAsync(center, right);
+                bool duplicate = await SpacingInputAsync(right, right);
+                Check(InputLabel("horizontal drag places a guide and a duplicate tap does not add an undo entry"),
                     drag && duplicate && first.History.UndoCount == previousUndoCount + 2);
                 Check("guide-only edits save without growing the page", await window.SaveAsync()
                     && Math.Abs(window.PageLayout[0].Height - height) < .01f);

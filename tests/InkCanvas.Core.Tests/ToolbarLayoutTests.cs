@@ -4,6 +4,7 @@ using InkCanvas.Core.Ink;
 using InkCanvas.Core.Selection;
 using InkCanvas.Core.Settings;
 using InkCanvas.Ink;
+using InkCanvas.Features.Persistence;
 using InkCanvas.Platform.Windows;
 using Xunit;
 
@@ -66,6 +67,73 @@ public sealed class ToolbarLayoutTests
         var settings = JsonSerializer.Deserialize<AppSettings>("{\"canvas\":{\"inkWidth\":7}}");
         Assert.Null(settings.Canvas.HighlighterWidth);
         Assert.Equal(7, settings.Canvas.HighlighterWidth ?? settings.Canvas.InkWidth);
+    }
+
+    [Fact]
+    public void SelectionWidthScalesRenderedSamplesAndRestoresTheirExactPressureProfile()
+    {
+        using var controller = new InkController();
+        var stroke = new InkStroke(new StrokeAttributes { BaseWidth = 4 });
+        stroke.RestorePoints([new InkPoint(12, 45, .16f, .73f, 0, true, 5, -7),
+            new InkPoint(60, 45, .87f, 6.2f, 22, true, 12, -14)]);
+        stroke.Complete();
+        var backup = stroke.Clone();
+        var initial = stroke.Points.ToArray();
+        var beforeBounds = stroke.Bounds;
+        var version = stroke.GeometryVersion;
+        controller.Document.Add(stroke);
+        controller.Tool = InkTool.Select;
+        controller.SelectAll();
+        controller.ScaleSelectionWidth(1.25f);
+        Assert.Equal(initial.Select(p => p.Width * 1.25f), stroke.Points.Select(p => p.Width));
+        Assert.Equal(initial, backup.Points);
+        Assert.True(stroke.GeometryVersion > version);
+        Assert.True(stroke.Bounds.Height > beforeBounds.Height);
+        var adjusted = stroke.Points.ToArray();
+        string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".icink");
+        try
+        {
+            InkFileStore.Save(path, controller.Document.Strokes);
+            var reopened = Assert.Single(InkFileStore.Load(path));
+            Assert.Equal(adjusted, reopened.Points);
+        }
+        finally { File.Delete(path); }
+        controller.CurrentAttributes.BaseWidth = 2;
+        controller.RestoreSelectionWidth();
+        Assert.Equal(initial.Select(p => p.Width * .5f), stroke.Points.Select(p => p.Width));
+        controller.Undo();
+        Assert.Equal(adjusted, stroke.Points);
+        controller.Undo();
+        Assert.Equal(initial, stroke.Points);
+        controller.Redo();
+        Assert.Equal(adjusted, stroke.Points);
+    }
+
+    [Fact]
+    public void SelectionWidthKeepsTheInkWashLimitAndIgnoresFilledPaths()
+    {
+        using var controller = new InkController { InkWashWidth = 32 };
+        var brush = new InkStroke(new StrokeAttributes { BaseWidth = 100, TaperKind = TaperKind.InkWash });
+        brush.RestorePoints([new InkPoint(5, 10, .5f, 50, 0), new InkPoint(30, 10, .5f, 70, 8)]);
+        brush.Complete();
+        var fill = new InkStroke(new StrokeAttributes { BaseWidth = 4 })
+        {
+            ShapeSource = new ShapeSource(Guid.NewGuid(), "drawing", "") { FilledContourLengths = [3] },
+        };
+        fill.RestorePoints([new InkPoint(2, 5, .5f, 4, 0), new InkPoint(6, 5, .5f, 4, 5), new InkPoint(5, 9, .5f, 4, 7)]);
+        fill.Complete();
+        controller.Document.Add(brush);
+        controller.Document.Add(fill);
+        controller.Tool = InkTool.Select;
+        controller.SelectAll();
+        controller.ScaleSelectionWidth(2);
+        Assert.Equal(120, brush.Attributes.BaseWidth);
+        Assert.Equal(60, brush.Points[0].Width, 4);
+        Assert.Equal(4, fill.Attributes.BaseWidth);
+        controller.RestoreSelectionWidth();
+        Assert.Equal(32, brush.Attributes.BaseWidth);
+        Assert.Equal(16, brush.Points[0].Width, 4);
+        Assert.Equal(4, fill.Points[0].Width);
     }
 
     [Fact]

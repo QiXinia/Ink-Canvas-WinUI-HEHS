@@ -25,9 +25,9 @@ public sealed partial class BoardWindow
         try
         {
             await _services.BoardResume.SaveAsync();
-            await SaveArchiveBeforeCloseAsync("退出白板");
+            await SaveArchiveBeforeCloseAsync(Loc.T("settings.archive.reason.exitBoard"));
             _archiveCloseApproved = true;
-            base.Close();
+            CloseNative();
             return true;
         }
         catch (Exception ex)

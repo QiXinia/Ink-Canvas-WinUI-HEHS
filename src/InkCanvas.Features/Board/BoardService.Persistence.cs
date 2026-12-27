@@ -281,7 +281,7 @@ public sealed partial class BoardService
         {
             if (entireBoard)
             {
-                if (SideBoard is { } side) side.ApplyBoard([PreparePage(new(), imported[0].Paper)]);
+                if (SideBoard is { } side) side.ApplyBoard(new[] { PreparePage(new(), imported[0].Paper) });
                 ApplyBoard(imported);
                 ArchiveMetadata = null;
                 ReplaceExtensions(null);

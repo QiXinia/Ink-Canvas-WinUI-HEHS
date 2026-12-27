@@ -1,0 +1,5 @@
+{
+  "settings.extensions.developer.title": "Utvecklaralternativ",
+  "settings.extensions.developer.enabled": "Aktivera utvecklaralternativ",
+  "settings.extensions.developer.note": "Utvecklarmoduler läses in och visas endast när det här alternativet är aktiverat. Starta om Ink Canvas efter ändringen."
+}

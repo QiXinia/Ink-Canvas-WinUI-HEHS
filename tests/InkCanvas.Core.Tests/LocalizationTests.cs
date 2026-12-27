@@ -125,9 +125,9 @@ public sealed class LocalizationTests : IDisposable
     }
 
     [Fact]
-    public void TwoDigitPlaceholderIsNotReplaced()
+    public void TwoDigitPlaceholderUsesFullIndex()
     {
-        Assert.Equal("{10}", MessageFormatter.Format("{10}", ["A"]));
+        Assert.Equal("K", MessageFormatter.Format("{10}", ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K"]));
     }
 
     [Fact]

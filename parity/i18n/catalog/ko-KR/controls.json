@@ -436,6 +436,8 @@
   "controls.boardCloud.uploadCurrent": "현재 보드 업로드",
   "controls.boardCloud.openCopy": "클라우드 복사본 열기 · {0}",
   "controls.boardCloud.processing": "처리 중…",
+  "controls.boardCloud.mobileNotice": "이 패널을 닫으면 세션이 종료됩니다. 보드 전체를 직접 업로드하세요. 다운로드한 보드는 라이브러리에 사본으로 저장됩니다.",
+  "controls.boardCloud.transferLimit": "이 기기에서 보드당 최대 크기는 {0} MiB입니다.",
   "controls.pdfOrganizer.browse": "찾아보기",
   "controls.pdfOrganizer.organize": "정리",
   "controls.pdfOrganizer.moveUp": "위로 이동",

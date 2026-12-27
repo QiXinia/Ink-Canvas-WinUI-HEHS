@@ -111,7 +111,7 @@ public sealed class FloatingBar : UserControl
     private readonly Border _mainHost, _dragHandle, _gestureBorder, _pptExitBorder;
     private readonly FontIcon _dragIcon;
 
-    private TouchIconButton _cursorButton, _penButton, _highlighterButton, _clearButton;
+    private TouchIconButton _cursorButton, _penButton, _highlighterButton, _laserButton, _clearButton;
     private TouchIconButton _eraserButton, _selectButton, _shapeButton;
     private TouchIconButton _undoButton, _redoButton, _clearMouseButton;
     private TouchIconButton _boardButton, _toolsButton, _foldButton, _gestureButton, _hideControlButton, _lrSwitchButton;
@@ -401,6 +401,7 @@ public sealed class FloatingBar : UserControl
     public FrameworkElement GetToolButton(InkTool tool) => tool switch
     {
         InkTool.Highlighter => _highlighterButton,
+        InkTool.Laser => _laserButton,
         InkTool.Shape => _shapeButton,
         InkTool.Select => _selectButton,
         InkTool.Eraser => _eraserButton,
@@ -518,6 +519,8 @@ public sealed class FloatingBar : UserControl
             if (active) Shell?.OpenPenPalette(true);
         });
         _highlighterButton.IconFont = IconFontStyle.Family;
+        var laserLabel = Loc.T("floatingBar.more.laser");
+        _laserButton = AddPrimary(Glyphs.Laser, laserLabel, laserLabel, () => Shell?.UseLaser());
         _clearButton = AddPrimary(_primary, Glyphs.Delete, Loc.T("floatingBar.clear.label"), Loc.T("floatingBar.clear.tooltip"), () =>
         {
             if (Shell?.ClearCanvas() != true) Controller?.Clear();
@@ -554,7 +557,8 @@ public sealed class FloatingBar : UserControl
         });
         _undoButton = AddPrimary(_canvasControls, Glyphs.Undo, Loc.T("floatingBar.undo.label"), Loc.T("floatingBar.undo.label"), () => { if (Controller?.History.CanUndo == true) Controller.Undo(); });
         _redoButton = AddPrimary(_canvasControls, Glyphs.Redo, Loc.T("floatingBar.redo.label"), Loc.T("floatingBar.redo.label"), () => { if (Controller?.History.CanRedo == true) Controller.Redo(); });
-        _clearMouseButton = AddComposite(_canvasControls, Glyphs.Cursor, Glyphs.Delete, 12 * S, Loc.T("floatingBar.clearMouse.label"), Loc.T("floatingBar.clearMouse.tooltip"), () =>
+        _clearMouseButton = AddComposite(_canvasControls, Glyphs.Cursor, Glyphs.Delete, 12 * S,
+            Loc.T("floatingBar.clearMouse.label"), Loc.T("floatingBar.clearMouse.tooltip"), () =>
         {
             ClearOrDeleteSelection();
             if (!ClickThroughActive) Shell?.ToggleClickThrough();
@@ -634,10 +638,11 @@ public sealed class FloatingBar : UserControl
         var baseIcon = NewIcon(baseGlyph, IconSz);
         baseIcon.HorizontalAlignment = HorizontalAlignment.Center;
         baseIcon.VerticalAlignment = VerticalAlignment.Center;
+        baseIcon.RenderTransform = new TranslateTransform { X = -1 * S, Y = -2 * S };
         var overlay = NewIcon(overlayGlyph, overlaySize);
         overlay.HorizontalAlignment = HorizontalAlignment.Right;
         overlay.VerticalAlignment = VerticalAlignment.Bottom;
-        overlay.Margin = new Thickness(0, 0, 2 * S, 0);
+        overlay.Margin = new Thickness(0, 0, 2 * S, -3 * S);
         grid.Children.Add(baseIcon);
         grid.Children.Add(overlay);
         button.SetContent(grid);
@@ -709,7 +714,6 @@ public sealed class FloatingBar : UserControl
         AddTool(Glyphs.Rand, Loc.T("floatingBar.more.lottery"), () => Shell?.OpenLottery());
         AddTool(Glyphs.Rand, Loc.T("floatingBar.more.lotteryQuick"), () => Shell?.OpenLotteryQuick(), badge: true);
         AddTool(Glyphs.ReplayWpf, Loc.T("floatingBar.more.replay"), () => Shell?.OpenReplay());
-        AddTool(Glyphs.Pen, Loc.T("floatingBar.more.laser"), () => Shell?.UseLaser());
         TouchIconButton insert = null;
         insert = AddTool(Glyphs.InsertMedia, Loc.T("floatingBar.more.insert"), () => ShowInsertMenu(insert), closePanel: false);
         AddTool(Glyphs.Camera, Loc.T("floatingBar.more.screenshot"), async () => { if (Shell is not null) await Shell.ScreenshotAsync(); });
@@ -948,7 +952,12 @@ public sealed class FloatingBar : UserControl
         var tool = Controller?.Tool ?? InkTool.Pen;
         bool ink = !ClickThroughActive;
         if (_penButton is not null) _penButton.IsSelected = ink && tool == InkTool.Pen;
-        if (_highlighterButton is not null) _highlighterButton.IsSelected = ink && tool == InkTool.Highlighter;
+        if (_highlighterButton is not null)
+        {
+            _highlighterButton.Visibility = ink ? Visibility.Visible : Visibility.Collapsed;
+            _highlighterButton.IsSelected = ink && tool == InkTool.Highlighter;
+        }
+        if (_laserButton is not null) _laserButton.IsSelected = ink && tool == InkTool.Laser;
         if (_eraserButton is not null) _eraserButton.IsSelected = ink && tool == InkTool.Eraser;
         if (_selectButton is not null) _selectButton.IsSelected = ink && tool == InkTool.Select;
         if (_shapeButton is not null) _shapeButton.IsSelected = ink && tool == InkTool.Shape;

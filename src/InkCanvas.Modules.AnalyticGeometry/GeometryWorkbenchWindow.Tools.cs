@@ -30,7 +30,8 @@ public sealed partial class GeometryWorkbenchWindow
     private static DrawingTool SpatialTool(string category, string name, string command, string help, string icon, int mode,
         params ToolRecipe[] recipes) => new(category, name, command, help, icon, mode, recipes, Spatial: true);
 
-    private static DrawingTool[] DrawingTools =>
+    // Number dialogs validate the selected tool by identity. Keep one localized set per workbench.
+    private DrawingTool[] DrawingTools { get; } =
     [
         new(Loc.T("modules.geometry.tools.groupPointsAndDrawing"), Loc.T("modules.geometry.tools.moveSelect.name"), "", Loc.T("modules.geometry.tools.moveSelect.help"), "move", 0, []),
         PointsTool(Loc.T("modules.geometry.tools.groupPointsAndDrawing"), Loc.T("modules.geometry.tools.point.name"), "Point", Loc.T("modules.geometry.tools.point.help"), "point", 1, 1),

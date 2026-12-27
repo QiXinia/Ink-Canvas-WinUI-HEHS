@@ -15,9 +15,63 @@ ASSETS = ROOT / "src/InkCanvas.App/Assets"
 HARMONY_FONTS = ROOT / "harmony/entry/src/main/resources/rawfile/fonts"
 
 
+CATALOG = ROOT / "parity/icon-map.json"
+ICON_GLYPH = ROOT / "harmony/controls/src/main/ets/IconGlyph.ets"
+
+
+def sync_catalog(catalog, filled, mapping, check):
+    """The bundled faces share IDs. Never copy the upstream Regular charmap into a mobile host."""
+    entries = catalog["segoe"] + catalog["symbols"]
+    for entry in entries:
+        if "fluentName" not in entry:
+            if "fluentCodepoint" in entry or "fluentRegularCodepoint" in entry:
+                raise ValueError(f"Missing Fluent glyph name for {entry['symbol']}")
+            continue
+        name = entry["fluentName"]
+        code = int(entry["fluentCodepoint"][2:], 16)
+        expected = f"ic_fluent_{name}_24"
+        if filled.get(code) != expected + "_filled" or mapping.get(code) != expected + "_regular":
+            raise ValueError(f"Icon {name} at U+{code:04X} maps to {filled.get(code)} / {mapping.get(code)}")
+        if check and entry.get("fluentRegularCodepoint") != entry["fluentCodepoint"]:
+            raise ValueError(f"Stale Regular code for {name}. Run prepare-icon-fonts.py --sync-map.")
+        entry["fluentRegularCodepoint"] = entry["fluentCodepoint"]
+
+    if not check:
+        CATALOG.write_text(json.dumps(catalog, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+    # Preserve hand-written ArkUI fallback and drawing code outside these two tables.
+    text = ICON_GLYPH.read_text(encoding="utf-8")
+    for table, key in (("GLYPH_SYMBOLS", "segoe"), ("SYMBOL_FLUENT", "symbols")):
+        rows = []
+        for entry in catalog[key]:
+            if "fluentCodepoint" not in entry or entry["symbol"].startswith("custom:"):
+                continue
+            if not re.fullmatch(r"\w+", entry["symbol"]):
+                raise ValueError(f"Invalid symbol name {entry['symbol']}")
+            cp = "0x" + entry["fluentCodepoint"][2:]
+            row = "  { "
+            if key == "segoe":
+                row += f"codepoint: '{entry['segoeCodepoint']}', "
+            row += f"symbol: '{entry['symbol']}', fluentCp: {cp} }},"
+            if key == "segoe":
+                row += "  // " + entry["name"] + ("（近似）" if entry.get("approx") else "")
+            rows.append(row)
+        start = text.index("\n", text.index(f"export const {table}:")) + 1
+        end = text.index("];", start)
+        generated = "\n".join(rows) + "\n"
+        if check and text[start:end] != generated:
+            raise ValueError(f"Stale {table}. Run prepare-icon-fonts.py --sync-map.")
+        text = text[:start] + generated + text[end:]
+    if not check:
+        ICON_GLYPH.write_text(text, encoding="utf-8")
+    print(f"Matched {len(entries)} cross-platform entries by glyph name, including aliases.")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--check", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--check", action="store_true")
+    mode.add_argument("--sync-map", action="store_true", help="update JSON and ArkUI tables only, keeping both fonts")
     args = parser.parse_args()
     with TTFont(ASSETS / "FluentSystemIcons.ttf") as filled, TTFont(ASSETS / "FluentSystemIcons-Regular.ttf") as regular:
         names = set(regular.getGlyphOrder())
@@ -26,7 +80,7 @@ def main():
             for code, name in filled.getBestCmap().items()
             if name.endswith("_filled") and name.removesuffix("_filled") + "_regular" in names
         }
-        catalog = json.loads((ROOT / "parity/icon-map.json").read_text(encoding="utf-8"))
+        catalog = json.loads(CATALOG.read_text(encoding="utf-8"))
         required = {int(icon["fluentCodepoint"][2:], 16) for icon in catalog["segoe"] if "fluentCodepoint" in icon}
         required.add(0xF3E0)
         glyphs = (ROOT / "src/InkCanvas.Controls/Controls/Glyphs.cs").read_text(encoding="utf-8-sig")
@@ -34,7 +88,7 @@ def main():
         missing = required - mapping.keys()
         if missing:
             raise ValueError(f"Regular variants missing for application icons: {sorted(missing)}")
-        if args.check:
+        if args.check or args.sync_map:
             actual = regular.getBestCmap()
             if any(actual.get(code) != name for code, name in mapping.items()):
                 raise ValueError("Regular cmap differs from the WinUI icon IDs. Run this script without --check.")
@@ -43,12 +97,13 @@ def main():
                 if table.isUnicode():
                     table.cmap = {code: name for code, name in mapping.items() if table.format not in (4, 6) or code <= 0xFFFF}
             regular.save(ASSETS / "FluentSystemIcons-Regular.ttf")
+        sync_catalog(catalog, filled.getBestCmap(), mapping, args.check)
         print(f"Verified {len(mapping)} matching Filled/Regular icon IDs, including {len(required)} application icons.")
 
     for filename in ("FluentSystemIcons.ttf", "FluentSystemIcons-Regular.ttf"):
         windows_font = (ASSETS / filename).read_bytes()
         harmony_font = HARMONY_FONTS / filename
-        if args.check:
+        if args.check or args.sync_map:
             if harmony_font.read_bytes() != windows_font:
                 raise ValueError(f"HarmonyOS {filename} differs from the Windows asset. Run this script without --check.")
         else:
@@ -58,10 +113,10 @@ def main():
                       re.findall(r'public const string (\w+) = "\\u([0-9A-Fa-f]{4})";', glyphs)}
     board = (ROOT / "src/InkCanvas.App/Views/BoardWindow.cs").read_text(encoding="utf-8-sig")
     for name, constant in (("PageLeft", "GlyphPrev"), ("PageRight", "GlyphNext")):
-        board_icon = re.search(rf'const string {constant} = "(.)";', board)
+        board_icon = re.search(rf'const string {constant} = (?:Glyphs\.(\w+)|"(.)");', board)
         if board_icon is None:
             raise ValueError(f"Windows board icon {constant} is missing")
-        windows_glyphs[name] = ord(board_icon[1])
+        windows_glyphs[name] = windows_glyphs[board_icon[1]] if board_icon[1] else ord(board_icon[2])
     harmony_glyphs = (ROOT / "harmony/controls/src/main/ets/WindowsGlyphs.ts").read_text(encoding="utf-8")
     for name, code in re.findall(r'^\s*(\w+) = 0x([0-9A-Fa-f]+)', harmony_glyphs, re.M):
         if windows_glyphs.get(name) != int(code, 16):

@@ -93,7 +93,7 @@ class DesktopToolbar {
     const main = this.main;
     const stage = this.stage;
     if (!supportsTabletToolbar() || main === null || stage === null || this.toolbar !== null) return;
-    if (!main.isInFreeWindowMode()) throw new Error('请先在控制中心开启自由多窗');
+    if (!main.isInFreeWindowMode()) throw new Error(t('app.desktopToolbar.freeWindowRequired'));
     const screen = display.getDisplayByIdSync(main.getWindowProperties().displayId);
     const density = screen.densityPixels;
     const width = Math.min(Math.round(480 * density), screen.width);
@@ -311,17 +311,17 @@ class DesktopToolbar {
   }
 
   async followWindow(target: window.MainWindowInfo, presentation: FollowPresentation | null = null): Promise<void> {
-    if (this.switchingInk || this.desktopStage === null) throw new Error('请先分离桌面工具栏');
+    if (this.switchingInk || this.desktopStage === null) throw new Error(t('app.desktopToolbar.detachFirst'));
     const toolbar = this.toolbar;
     if (toolbar === null || target.displayId !== toolbar.getWindowProperties().displayId) {
-      throw new Error('请选择工具栏所在屏幕的窗口');
+      throw new Error(t('app.desktopToolbar.chooseWindowOnToolbarScreen'));
     }
     this.switchingInk = true;
     try {
       this.stopFollow(false);
       if (this.inkWindow === null) await this.openInk();
       const ink = this.inkWindow;
-      if (ink === null) throw new Error('无法启动透明批注层');
+      if (ink === null) throw new Error(t('app.desktopToolbar.annotationLayerFailed'));
       await this.minimizeMain();
       await this.setInkTouchable(ink, false);
       if (!ink.isWindowShowing()) await ink.showWindow({ focusOnShow: false });
@@ -400,7 +400,7 @@ class DesktopToolbar {
     const stage = this.desktopStage;
     const toolbar = this.toolbar;
     if (stage === null || toolbar === null) return;
-    if (!toolbar.isInFreeWindowMode()) throw new Error('需要自由窗口模式');
+    if (!toolbar.isInFreeWindowMode()) throw new Error(t('app.desktopToolbar.freeWindowRequired'));
     await this.minimizeMain();
     if (this.toolbar !== toolbar) return;
     const props = toolbar.getWindowProperties();

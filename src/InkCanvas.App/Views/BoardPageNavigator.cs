@@ -30,7 +30,7 @@ public sealed class BoardPageThumbnail : INotifyPropertyChanged
     public int Number { get => _number; set { if (_number == value) return; _number = value; Notify(nameof(Title)); } }
     private string _name;
     public string Name { get => _name; set { if (_name == value) return; _name = value; Notify(nameof(Title)); } }
-    public string Title => string.IsNullOrEmpty(Name) || Name == $"页面 {Number}"
+    public string Title => string.IsNullOrEmpty(Name) || Name == Loc.T("modules.pdf.view.pageLabel", Number)
         ? Loc.T("modules.pdf.view.pageLabel", Number) : $"{Number}. {Name}";
     public ImageSource Preview { get => _preview; set { if (ReferenceEquals(_preview, value)) return; _preview = value; Notify(nameof(Preview)); } }
     public bool Dirty { get; set; } = true;
@@ -268,8 +268,13 @@ internal sealed class BoardPageNavigator : UserControl, IDisposable
         _open = open; _generation++;
         if (open)
         {
-            foreach (var item in _items) { item.Dirty = true; item.Revision++; }
-            Synchronize(); Schedule();
+            int generation = _generation;
+            DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
+            {
+                if (_disposed || !_open || generation != _generation) return;
+                foreach (var item in _items) { item.Dirty = true; item.Revision++; }
+                Synchronize(); Schedule();
+            });
         }
         else { _refresh.Stop(); foreach (var item in _items) item.Preview = null; }
     }
@@ -293,7 +298,15 @@ internal sealed class BoardPageNavigator : UserControl, IDisposable
         AutomationProperties.SetName(_overviewButton, _overviewButton.Label);
         ToolTipService.SetToolTip(_overviewButton, _overviewButton.Label);
         ViewModeChanged?.Invoke(overview);
-        if (_open) { Synchronize(); Schedule(); }
+        if (_open)
+        {
+            int generation = _generation;
+            DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
+            {
+                if (_disposed || !_open || generation != _generation) return;
+                Synchronize(); Schedule();
+            });
+        }
     }
 
     private void OnPageChanged()

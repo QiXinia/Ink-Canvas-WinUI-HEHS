@@ -1,0 +1,15 @@
+{
+  "Id": "inkcanvas.inkcast",
+  "Name": "跨端笔迹插件",
+  "NameKey": "app.inkCast.title",
+  "Version": "1.0.0",
+  "ApiVersion": 1,
+  "EntryAssembly": "InkCanvas.Modules.InkCast.dll",
+  "EntryType": "InkCanvas.Modules.InkCast.InkCastModule",
+  "PackageFiles": [
+    "QRCoder.dll", "System.Drawing.Common.dll", "Microsoft.Win32.SystemEvents.dll",
+    "Licenses/QRCoder.txt",
+    "Licenses/System.Drawing.Common.txt", "Licenses/System.Drawing.Common.notices.txt",
+    "Licenses/Microsoft.Win32.SystemEvents.txt", "Licenses/Microsoft.Win32.SystemEvents.notices.txt"
+  ]
+}

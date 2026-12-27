@@ -3,6 +3,7 @@ using System.ComponentModel;
 using System.Numerics;
 using InkCanvas.App.Services;
 using InkCanvas.Controls.Controls;
+using InkCanvas.Core.Localization;
 using InkCanvas.Features.Ppt;
 using InkCanvas.Ink.Rendering;
 using Microsoft.Graphics.Canvas;
@@ -20,9 +21,9 @@ namespace InkCanvas.App.Views;
 internal sealed class PptPageThumbnail(PptSlideInfo slide) : INotifyPropertyChanged
 {
     public PptSlideInfo Slide { get; set; } = slide;
-    public string Title => $"第 {Slide.Index} 页";
+    public string Title => Loc.T("app.shell.coursewarePage", Slide.Index);
     private ImageSource _preview;
-    private string _status = "正在载入…";
+    private string _status = Loc.T("app.office.slidePanel.generating");
     public ImageSource Preview { get => _preview; set { _preview = value; Notify(nameof(Preview)); } }
     public string Status { get => _status; set { _status = value; Notify(nameof(Status)); } }
     public bool Dirty = true;
@@ -45,7 +46,7 @@ internal sealed class PptPageNavigator : UserControl, IDisposable
     private readonly GridView _grid = new();
     private readonly TouchIconButton _overviewButton = new()
     {
-        Label = "总览",
+        Label = Loc.T("board.pageNavigator.overview"),
         Glyph = Glyphs.Tools,
         Width = 56,
         Height = 48,
@@ -79,7 +80,7 @@ internal sealed class PptPageNavigator : UserControl, IDisposable
     {
         _context = context;
         _images = context.Images();
-        _header = new PopupHeader("幻灯片预览", theme, canPin: false);
+        _header = new PopupHeader(Loc.T("app.slideNavigator.title"), theme, canPin: false);
         _header.CloseRequested += () => CloseRequested?.Invoke();
         var root = new Grid();
         root.RowDefinitions.Add(new() { Height = GridLength.Auto });
@@ -174,7 +175,9 @@ internal sealed class PptPageNavigator : UserControl, IDisposable
     {
         if (IsOverview == overview) return;
         IsOverview = overview;
-        _overviewButton.Label = overview ? "返回列表" : "总览";
+        _overviewButton.Label = overview
+            ? Loc.T("board.pageNavigator.backToList")
+            : Loc.T("board.pageNavigator.overview");
         _overviewButton.Glyph = overview ? Glyphs.SlideList : Glyphs.Tools;
         _list.Visibility = overview ? Visibility.Collapsed : Visibility.Visible;
         _grid.Visibility = overview ? Visibility.Visible : Visibility.Collapsed;
@@ -204,7 +207,7 @@ internal sealed class PptPageNavigator : UserControl, IDisposable
             var slide = snapshot.Slide?.Index == index ? snapshot.Slide : new PptSlideInfo(0, index, "", null, null, null);
             _items.Add(new(slide));
         }
-        _status.Text = $"共 {_items.Count} 页";
+        _status.Text = Loc.T("board.pageNavigator.pageCount", _items.Count);
         SelectCurrent();
         Schedule();
     }
@@ -300,8 +303,16 @@ internal sealed class PptPageNavigator : UserControl, IDisposable
                         expired.Preview = null;
                 }
                 catch (OperationCanceledException) { throw; }
-                catch (TimeoutException) { item.Status = "预览超时，已跳过"; item.Dirty = false; item.Failed = true; }
-                catch { item.Status = "预览暂不可用"; item.Dirty = false; item.Failed = true; }
+                catch (TimeoutException)
+                {
+                    item.Status = Loc.T("app.pptNavigator.previewTimeout");
+                    item.Dirty = false; item.Failed = true;
+                }
+                catch
+                {
+                    item.Status = Loc.T("app.pptNavigator.previewUnavailable");
+                    item.Dirty = false; item.Failed = true;
+                }
                 await Task.Delay(8, token);
             }
         }

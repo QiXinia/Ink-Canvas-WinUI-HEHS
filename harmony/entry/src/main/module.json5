@@ -8,13 +8,21 @@
     "deliveryWithInstall": true,
     "installationFree": false,
     "pages": "$profile:main_pages",
-    // InkCast 局域网墨迹同步（TCP）。
+    // 网络仅用于用户启用的互联、助教和云同步等功能。
     "requestPermissions": [
       {
         "name": "ohos.permission.INTERNET"
       },
       {
         "name": "ohos.permission.WINDOW_TOPMOST"
+      },
+      {
+        "name": "ohos.permission.CAMERA",
+        "reason": "$string:paper_camera_reason",
+        "usedScene": {
+          "abilities": ["EntryAbility"],
+          "when": "inuse"
+        }
       },
       {
         "name": "ohos.permission.CUSTOM_SCREEN_CAPTURE",
@@ -44,6 +52,30 @@
           {
             "entities": ["entity.system.home"],
             "actions": ["ohos.want.action.home"]
+          },
+          {
+            "actions": ["ohos.want.action.viewData"],
+            "uris": [
+              { "scheme": "file", "type": "com.microsoft.word.doc", "linkFeature": "FileOpen" },
+              { "scheme": "file", "type": "org.openxmlformats.wordprocessingml.document", "linkFeature": "FileOpen" },
+              { "scheme": "file", "type": "com.microsoft.powerpoint.ppt", "linkFeature": "FileOpen" },
+              { "scheme": "file", "type": "org.openxmlformats.presentationml.presentation", "linkFeature": "FileOpen" },
+              { "scheme": "file", "type": "com.microsoft.powerpoint.pps", "linkFeature": "FileOpen" },
+              { "scheme": "file", "type": "org.openxmlformats.presentationml.slideshow", "linkFeature": "FileOpen" },
+              { "scheme": "file", "type": "com.adobe.pdf", "linkFeature": "FileOpen" }
+            ]
+          },
+          {
+            "actions": ["ohos.want.action.sendData"],
+            "uris": [
+              { "scheme": "file", "utd": "com.microsoft.word.doc", "maxFileSupported": 1 },
+              { "scheme": "file", "utd": "org.openxmlformats.wordprocessingml.document", "maxFileSupported": 1 },
+              { "scheme": "file", "utd": "com.microsoft.powerpoint.ppt", "maxFileSupported": 1 },
+              { "scheme": "file", "utd": "org.openxmlformats.presentationml.presentation", "maxFileSupported": 1 },
+              { "scheme": "file", "utd": "com.microsoft.powerpoint.pps", "maxFileSupported": 1 },
+              { "scheme": "file", "utd": "org.openxmlformats.presentationml.slideshow", "maxFileSupported": 1 },
+              { "scheme": "file", "utd": "com.adobe.pdf", "maxFileSupported": 1 }
+            ]
           }
         ]
       },

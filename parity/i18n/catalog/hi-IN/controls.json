@@ -436,6 +436,8 @@
   "controls.boardCloud.uploadCurrent": "वर्तमान बोर्ड अपलोड करें",
   "controls.boardCloud.openCopy": "क्लाउड प्रति खोलें · {0}",
   "controls.boardCloud.processing": "प्रोसेस हो रहा है…",
+  "controls.boardCloud.mobileNotice": "इस पैनल को बंद करने पर सत्र समाप्त हो जाता है। पूरा बोर्ड मैन्युअल रूप से अपलोड करें। डाउनलोड लाइब्रेरी में कॉपी के रूप में सहेजे जाते हैं।",
+  "controls.boardCloud.transferLimit": "इस डिवाइस पर हर बोर्ड की सीमा {0} MiB है।",
   "controls.pdfOrganizer.browse": "ब्राउज़ करें",
   "controls.pdfOrganizer.organize": "व्यवस्थित करें",
   "controls.pdfOrganizer.moveUp": "ऊपर ले जाएँ",

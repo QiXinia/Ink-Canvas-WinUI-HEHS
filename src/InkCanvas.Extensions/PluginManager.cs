@@ -24,6 +24,7 @@ public sealed class PluginManager : IDisposable
     private readonly string _worker, _dataRoot;
     private readonly TimeSpan _timeout;
     private readonly ExtensionFailureHistory _failures;
+    private Task _startup = Task.CompletedTask;
     private bool _disposed;
     private IReadOnlyList<ExtensionCommand> _commands;
     public PluginManager(string workerExecutable, string dataRoot, TimeSpan? timeout = null)
@@ -92,7 +93,8 @@ public sealed class PluginManager : IDisposable
             }
         }
     }
-    public async Task StartEnabledAsync(IReadOnlySet<string> enabled)
+    public Task StartEnabledAsync(IReadOnlySet<string> enabled) => _startup = StartEnabledCoreAsync(enabled);
+    private async Task StartEnabledCoreAsync(IReadOnlySet<string> enabled)
     {
         var ids = Status.Where(status => status.State != ExtensionState.Failed).Select(status => status.Id).ToArray();
         lock (_plugins) foreach (string id in ids) _desired.TryAdd(id, enabled.Contains(id));
@@ -212,18 +214,20 @@ public sealed class PluginManager : IDisposable
         if (!response.Success) throw new InvalidOperationException(response.Error);
         return response.Result;
     }
-    public string[] ImportExtensions
+    public string[] ImportExtensions => GetImportExtensions(includeStarting: false);
+
+    // File activation and the first picker can run before the worker handshake finishes.
+    public string[] GetImportExtensions(bool includeStarting)
     {
-        get
-        {
-            lock (_plugins) return _plugins.Values.Where(p => p.State == ExtensionState.Running)
-                .SelectMany(p => p.Manifest.ImportExtensions).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-        }
+        lock (_plugins) return _plugins.Values.Where(p => p.State == ExtensionState.Running ||
+                includeStarting && p.State is ExtensionState.Installed or ExtensionState.Starting && _desired.GetValueOrDefault(p.Manifest.Id))
+            .SelectMany(p => p.Manifest.ImportExtensions).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
     }
 
     // A conversion uses a host-owned temporary file. Large media never travel over the command pipe.
     public async Task ConvertFileAsync(string input, string output)
     {
+        await _startup;
         Plugin plugin;
         PluginClient client;
         lock (_plugins)

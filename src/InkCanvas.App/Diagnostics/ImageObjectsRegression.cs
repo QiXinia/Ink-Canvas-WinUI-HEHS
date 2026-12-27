@@ -30,9 +30,12 @@ internal static class ImageObjectsRegression
         var checks = new List<object>();
         using var services = new AppServices(Path.Combine(directory, "settings"));
         services.Settings.Startup.IsAutoUpdate = false;
+        services.Settings.PowerPoint.PowerPointSupport = false;
         services.Settings.Automation.MinimumAutomationStrokeNumber = int.MaxValue;
         using var shell = new ShellController(services);
         shell.Start(); shell.StartInClickThrough();
+        await Task.Delay(900);
+        foreach (var notice in shell.OpenWindows.OfType<NoticeWindow>().ToArray()) notice.Close();
         bool cursorAvailable = NativeMethods.GetCursorPos(out var originalCursor);
         try
         {
@@ -49,7 +52,8 @@ internal static class ImageObjectsRegression
             }
             foreach (bool board in new[] { false, true })
             {
-                if (board) shell.ToggleBoard();
+                // Transferring the desktop image below has already opened the board.
+                if (board && shell.MainBoardWindow is null) shell.ToggleBoard();
                 await Task.Delay(180);
                 var controller = board ? services.Board.Current : services.OverlayInk;
                 if (!board) shell.Overlay.Presenter.Scene.ShowSelectionOutline = false;
@@ -68,12 +72,15 @@ internal static class ImageObjectsRegression
                 controller.ClearSelection();
                 Drag(controller, center, center);
                 Check("image click selects object " + board, controller.SelectedElements.Count == 1);
-                var imageViews = board ? Descendants(boardWindow.Content).OfType<BoardImageLayer>().Single() : null;
-                if (board) await Task.Delay(160);
+                if (board)
+                {
+                    await Task.Delay(160);
+                    Check("board uses the shared layer cache for an inserted image",
+                        Descendants(boardWindow.Content).OfType<BoardDrawingLayers>().Single().CachedImageCount == 1);
+                }
                 controller.ClearSelection();
                 var native = await NativeClick(center, boardWindow, board, shell);
-                checks.Add(new { check = "native image selection " + board, available = native,
-                    passed = native ? (bool?)(controller.SelectedElements.Count == 1) : null });
+                Check("native image selection " + board, native ? controller.SelectedElements.Count == 1 : null);
                 if (!native) Drag(controller, center, center);
                 var corners = controller.SelectionFrame.Corners(controller.ViewTransform);
                 controller.ClearSelection();
@@ -86,6 +93,12 @@ internal static class ImageObjectsRegression
                 controller.OnPointerUp(Pointer(center + new Vector2(60, 40)));
                 controller.Undo();
                 Check("image move undo restores frame " + board, Vector2.Distance(controller.SelectionFrame.Center(controller.ViewTransform), center) < .01f);
+                for (int wait = 0; wait < 40; wait++)
+                {
+                    if (board ? Descendants(boardWindow.Content).OfType<SelectionToolbar>().Any()
+                        : shell.OpenWindows.OfType<SelectionToolbarWindow>().Any(w => w.IsShown)) break;
+                    await Task.Delay(50);
+                }
                 var toolbar = board ? Descendants(boardWindow.Content).OfType<SelectionToolbar>().Single()
                     : shell.OpenWindows.OfType<SelectionToolbarWindow>().Single().Toolbar;
                 toolbar.Refresh();
@@ -149,8 +162,8 @@ internal static class ImageObjectsRegression
                 if (!board)
                 {
                     shell.CloneDesktopSelectionToBoard();
-                    Check("desktop image transfers to board", services.Board.CurrentImages.Count == 1);
-                    shell.ToggleBoard();
+                    Check("desktop image transfers to board", services.Board.CurrentImages.Count == 1
+                        && shell.MainBoardWindow?.AppWindow.IsVisible == true);
                     services.Board.ClearCurrentPage();
                 }
 
@@ -180,7 +193,7 @@ internal static class ImageObjectsRegression
             services.OverlayInk.Clear(); services.OverlayInk.Undo();
             Check("desktop clear restores image with undo", services.ScreenImages.CurrentImages.Count == 1);
         }
-        catch (Exception ex) { checks.Add(new { check = "image objects exception", passed = false, error = ex.ToString() }); }
+        catch (Exception ex) { Check("image objects exception", false, ex.ToString()); }
         finally
         {
             if (cursorAvailable) SetCursorPos(originalCursor.X, originalCursor.Y);
@@ -188,7 +201,11 @@ internal static class ImageObjectsRegression
             foreach (var window in shell.OpenWindows.ToArray()) window.Close();
             Application.Current.Exit();
         }
-        void Check(string name, bool passed) => checks.Add(new { check = name, passed });
+        void Check(string check, bool? passed, string error = null)
+        {
+            if (passed == false) Environment.ExitCode = 1;
+            checks.Add(new { check, available = passed.HasValue, passed, error });
+        }
     }
 
     private static void Invoke(Button button) => ((IInvokeProvider)new ButtonAutomationPeer(button).GetPattern(PatternInterface.Invoke)).Invoke();

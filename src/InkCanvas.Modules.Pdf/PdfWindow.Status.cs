@@ -72,7 +72,7 @@ public sealed partial class PdfWindow
         }
         string saveState = _saving ? Loc.T("modules.pdf.status.saving") : _file.ReadOnly ? Loc.T("modules.pdf.status.readOnly") : IsDirty ? Loc.T("modules.pdf.status.unsaved") : Loc.T("modules.pdf.status.saved");
         if (_saveState.Text != saveState) _saveState.Text = saveState;
-        _saveButton.IsEnabled = !_saving && !_file.ReadOnly;
+        _saveButton.IsEnabled = !_saving;
         string hint = _file.ReadOnly ? Loc.T("modules.pdf.status.viewOnlyNotice") : _file.HasSignatures ? Loc.T("modules.pdf.status.signedNotice") : Loc.T("modules.pdf.status.vectorInkNotice");
         string status = _statusMessage ?? hint;
         if (_status.Text != status)

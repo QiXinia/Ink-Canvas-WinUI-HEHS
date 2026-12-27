@@ -18,9 +18,9 @@ public sealed partial class BoardWindow
         var screen = Platform.System.ScreenService.FromWindow(WindowChrome.GetHwnd(owner));
         var work = screen.WorkArea;
         int margin = (int)Math.Round(12 * screen.DpiScale);
-        int width = Math.Min(Math.Max(1, work.Width - margin * 2), (int)Math.Round(580 * screen.DpiScale));
-        int height = Math.Min(Math.Max(1, work.Height - margin * 2), (int)Math.Round(700 * screen.DpiScale));
-        WindowChrome.Place(this, work.X + work.Width - width - margin, work.Y + margin, width, height);
+        int width = Math.Min(Math.Max(1, work.Width - margin * 2), (int)Math.Round(work.Width * .92));
+        int height = Math.Min(Math.Max(1, work.Height - margin * 2), (int)Math.Round(work.Height * .60));
+        WindowChrome.Place(this, work.X + (work.Width - width) / 2, work.Y + margin, width, height);
     }
 
     private void OnSideBoardClosing(AppWindow sender, AppWindowClosingEventArgs args)

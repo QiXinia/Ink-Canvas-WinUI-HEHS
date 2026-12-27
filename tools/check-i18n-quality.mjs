@@ -29,7 +29,7 @@ if (!baseline) {
   process.exit(1);
 }
 
-const placeholders = value => [...value.matchAll(/\{(\d)\}/g)].map(m => m[1]).sort().join(',');
+const placeholders = value => [...value.matchAll(/\{(\d+)\}/g)].map(m => m[1]).sort().join(',');
 const errors = [];
 const warnings = [];
 const tags = fs.readdirSync(catalogRoot).filter(tag => fs.statSync(path.join(catalogRoot, tag)).isDirectory()).sort();

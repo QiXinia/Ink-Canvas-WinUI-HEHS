@@ -1,9 +1,12 @@
 // @parity src/InkCanvas.Core/Settings/AppSettings.cs（AI 端点/模型/超时配置；环境变量覆盖为新增）
 // 端点为空时走本地 mock 流，保证无网络也能自测；真实服务由 AI_ENDPOINT 注入。
 import { process } from '@kit.ArkTS';
+import { AssistantProtocol } from '@inkcanvas/core';
 
 export class AiConfig {
   Endpoint: string = '';
+  Protocol: AssistantProtocol = AssistantProtocol.Gateway;
+  CredentialId: string = '';
   Model: string = 'inkcanvas-assistant';
   TimeoutMs: number = 15000;
 }

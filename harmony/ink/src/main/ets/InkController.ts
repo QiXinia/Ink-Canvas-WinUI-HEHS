@@ -29,6 +29,7 @@ interface LineEndpoint {
   Y: number;
   Since: number;
 }
+import type { InkWashOptions } from '@inkcanvas/core';
 import {
   InkDocument,
   InkStroke,
@@ -38,6 +39,8 @@ import {
   InkColor,
   StrokeAttributes,
   SelectionFrameState,
+  PenNib,
+  washOptions,
   TaperKind,
   UndoStack,
   PalmRejector,
@@ -198,7 +201,7 @@ function strokesFromSummaries(summaries: StrokeSummary[]): InkStroke[] {
  * 语义与 C# 一致：按行列式绝对值的平方根缩放点宽与 BaseWidth；ObjectFrame 以变换前包围盒
  * 为基准累积变换。
  */
-function transformStroke(stroke: InkStroke, m: Matrix3x2, scaleWidth: boolean): void {
+export function transformStroke(stroke: InkStroke, m: Matrix3x2, scaleWidth: boolean): void {
   const prior = stroke.exportObjectFrame();
   const currentBounds = stroke.bounds();
   let frameBounds = cloneRect(currentBounds);
@@ -218,16 +221,32 @@ function transformStroke(stroke: InkStroke, m: Matrix3x2, scaleWidth: boolean): 
   for (let i = 0; i < stroke.Points.length; i++) {
     const point = stroke.Points[i];
     const transformed = transformPointByMatrix(m, point.X, point.Y);
+    const tiltX = point.TiltX * m.M11 + point.TiltY * m.M21;
+    const tiltY = point.TiltX * m.M12 + point.TiltY * m.M22;
+    const length = Math.hypot(tiltX, tiltY);
+    const tiltScale = length > 0.01 ? Math.hypot(point.TiltX, point.TiltY) / length : 1;
     nextPoints.push(new InkPoint(
       transformed.X,
       transformed.Y,
       point.Pressure,
       point.Width * widthScale,
       point.TimeMs,
-      point.TiltX,
-      point.TiltY,
+      tiltX * tiltScale,
+      tiltY * tiltScale,
       point.HasPressure
     ));
+  }
+  if (stroke.Attributes.effectiveTaper() === TaperKind.InkWash) {
+    const brush = washOptions(stroke.InkWash);
+    const angle = -brush.Angle * Math.PI / 180;
+    brush.Angle = -Math.atan2(Math.cos(angle) * m.M12 + Math.sin(angle) * m.M22,
+      Math.cos(angle) * m.M11 + Math.sin(angle) * m.M21) * 180 / Math.PI;
+    stroke.InkWash = brush;
+  }
+  if (stroke.Attributes.Nib === PenNib.Ellipse45) {
+    const angle = -Math.PI / 4 + stroke.Attributes.NibRotation;
+    stroke.Attributes.NibRotation = Math.atan2(Math.cos(angle) * m.M12 + Math.sin(angle) * m.M22,
+      Math.cos(angle) * m.M11 + Math.sin(angle) * m.M21) + Math.PI / 4;
   }
   stroke.restorePoints(nextPoints);
   stroke.Attributes.BaseWidth *= widthScale;
@@ -720,6 +739,16 @@ export class InkController {
   // 配置笔/荧光笔独立宽度（null=未配置不换宽）；当前工具立即生效。
   private configuredPenWidth: number | null = null;
   private configuredHighlighterWidth: number = 2.5;
+  InkWash: InkWashOptions = washOptions(null);
+  private configuredInkWashWidth: number | null = null;
+
+  get InkWashWidth(): number {
+    return this.configuredInkWashWidth ?? this.CurrentAttributes.BaseWidth;
+  }
+
+  set InkWashWidth(value: number) {
+    if (Number.isFinite(value)) this.configuredInkWashWidth = Math.min(120, Math.max(0.5, value));
+  }
 
   ConfigurePenWidths(pen: number, highlighter: number): void {
     this.configuredPenWidth = pen;
@@ -1786,11 +1815,16 @@ export class InkController {
   private startStroke(p: PointerSample, world: Point2): void {
     const attributes = this.CurrentAttributes.clone();
     attributes.IsHighlighter = this._tool === InkTool.Highlighter;
+    if (attributes.effectiveTaper() === TaperKind.InkWash) attributes.BaseWidth = this.InkWashWidth;
     const stroke = new InkStroke(attributes);
-    // 模拟压感笔锋（SmoothPen..Calligraphy）用相对时间（首点 0），其余用原始事件时间。
+    if (attributes.effectiveTaper() === TaperKind.InkWash) {
+      stroke.InkWash = washOptions(this.InkWash);
+      stroke.InkWashSeed = 1 + Math.floor(Math.random() * 9999);
+    }
+    // 模拟压感笔锋（SmoothPen..InkWash）用相对时间（首点 0），其余用原始事件时间。
     const taper = attributes.effectiveTaper();
     const relativeTime = taper === TaperKind.SmoothPen || taper === TaperKind.SoftPen
-      || taper === TaperKind.Natural || taper === TaperKind.Calligraphy;
+      || taper === TaperKind.Natural || taper === TaperKind.Calligraphy || taper === TaperKind.InkWash;
     if (relativeTime) {
       this._strokeStartTimes.set(p.Id, p.TimeMs);
     }
@@ -3100,46 +3134,52 @@ export class InkController {
   }
 
   ScaleSelectionWidth(factor: number): void {
+    if (!Number.isFinite(factor) || factor <= 0) return;
     this.changeSelectionAttributes('selection width', (attributes: StrokeAttributes): void => {
-      attributes.BaseWidth = Math.min(Math.max(attributes.BaseWidth * factor, 0.5), 60);
+      const max = attributes.effectiveTaper() === TaperKind.InkWash ? 120 : 60;
+      attributes.BaseWidth = Math.min(Math.max(attributes.BaseWidth * factor, 0.5), max);
     });
   }
 
   RestoreSelectionWidth(): void {
     this.changeSelectionAttributes('selection width restore', (attributes: StrokeAttributes): void => {
-      attributes.BaseWidth = this.CurrentAttributes.BaseWidth;
+      attributes.BaseWidth = attributes.effectiveTaper() === TaperKind.InkWash ?
+        this.InkWashWidth : this.CurrentAttributes.BaseWidth;
     });
   }
 
   private changeSelectionAttributes(name: string, change: (attributes: StrokeAttributes) => void): void {
-    const targets = this.Selection.slice();
-    if (targets.length === 0) {
-      return;
-    }
+    const targets = this.Selection.filter((stroke: InkStroke) => !stroke.ShapeSource?.FilledContourLengths?.length);
+    if (targets.length === 0) return;
     const before: StrokeAttributes[] = [];
-    for (let i = 0; i < targets.length; i++) {
-      before.push(targets[i].Attributes.clone());
-    }
-    for (let i = 0; i < targets.length; i++) {
-      change(targets[i].Attributes);
-    }
     const after: StrokeAttributes[] = [];
-    for (let i = 0; i < targets.length; i++) {
-      after.push(targets[i].Attributes.clone());
+    const widths: number[][] = [];
+    let changed = false;
+    for (const stroke of targets) {
+      const current = stroke.Attributes;
+      const updated = current.clone();
+      change(updated);
+      before.push(current.clone());
+      after.push(updated);
+      const resize = updated.BaseWidth !== current.BaseWidth;
+      widths.push(resize ? stroke.Points.map((p: InkPoint) => p.Width) : []);
+      if (resize || !updated.Color.equals(current.Color)) changed = true;
     }
-    const restore = (attributes: StrokeAttributes[]): void => {
+    if (!changed) return;
+    const apply = (attributes: StrokeAttributes[], undo: boolean): void => {
       for (let i = 0; i < targets.length; i++) {
         targets[i].Attributes.Color = attributes[i].Color;
-        targets[i].Attributes.BaseWidth = attributes[i].BaseWidth;
+        if (before[i].BaseWidth !== after[i].BaseWidth) {
+          targets[i].setBaseWidth(attributes[i].BaseWidth, undo ? widths[i] : null);
+          this.markGeometry(targets[i]);
+        }
       }
       this.Document.touch();
       this.notifySelectionChanged();
       this.invalidate();
     };
-    this.recordAction(new ControllerAction(name, (): void => restore(after), (): void => restore(before)));
-    this.Document.touch();
-    this.notifySelectionChanged();
-    this.invalidate();
+    this.recordAction(new ControllerAction(name, (): void => apply(after, false), (): void => apply(before, true)));
+    apply(after, false);
   }
 
   /** 对选区应用矩阵（可选随缩放改笔宽），一个可撤销单元；元素同步变换。 */
@@ -3437,6 +3477,9 @@ function applySnapshot(targets: InkStroke[], snapshot: InkStroke[]): void {
   for (let i = 0; i < targets.length && i < snapshot.length; i++) {
     targets[i].restorePoints(snapshot[i].Points);
     targets[i].Attributes.BaseWidth = snapshot[i].Attributes.BaseWidth;
+    targets[i].Attributes.NibRotation = snapshot[i].Attributes.NibRotation;
+    targets[i].InkWash = snapshot[i].InkWash;
+    targets[i].InkWashSeed = snapshot[i].InkWashSeed;
     const data = snapshot[i].exportObjectFrame();
     if (data !== null) {
       targets[i].importObjectFrame(data);

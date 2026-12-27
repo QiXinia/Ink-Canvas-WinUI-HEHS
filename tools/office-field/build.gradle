@@ -1,0 +1,23 @@
+import java.time.Duration
+// Developer-only reference reader. Neither the POI library nor the corpus enters an app build.
+plugins { id 'java' }
+repositories { mavenCentral() }
+dependencies {
+    implementation 'org.apache.poi:poi-scratchpad:6.0.1'
+    implementation 'org.apache.poi:poi-ooxml:6.0.1'
+}
+
+def data = layout.projectDirectory.dir('../../artifacts/current-office-field')
+layout.buildDirectory = data.dir('reference-build')
+sourceSets.main.java.srcDirs = ['src', '../office-public/src']
+tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
+
+tasks.register('reference', JavaExec) {
+    dependsOn classes
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'FieldReference'
+    systemProperty 'java.awt.headless', 'true'
+    maxHeapSize = '384m'
+    timeout = Duration.ofMinutes(3)
+    args data.asFile.absolutePath
+}

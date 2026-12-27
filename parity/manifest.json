@@ -644,11 +644,13 @@
       "status": "ported",
       "csharp": [
         "src/InkCanvas.Features/Tools/Tools.cs",
+        "src/InkCanvas.Features/Tools/LotteryService.cs",
         "src/InkCanvas.App/Views/LotteryWindow.cs",
         "src/InkCanvas.App/Services/ShellController.cs"
       ],
       "arkts": [
         "harmony/features/src/main/ets/tools/LotteryEngine.ts",
+        "harmony/entry/src/main/ets/pages/LotteryPanel.ets",
         "harmony/entry/src/main/ets/pages/Index.ets",
         "harmony/features/src/main/ets/tools/LotteryRoll.ts"
       ],

@@ -9,14 +9,15 @@ import {
   HIGHLIGHTER_COLORS,
   PEN_COLORS_DARK,
   PEN_COLORS_LIGHT,
-  PEN_WIDTH_MAX,
+  paletteWidthMaximum,
   PEN_WIDTH_MIN,
   PEN_WIDTH_STEP,
   packedSwatch,
   quickTaperStyleForIndex,
   snap,
   taperKindForIndex,
-  toStoredPenWidth
+  storedBrushWidth,
+  swatchMatches
 } from './PenPaletteCatalog';
 import type { Swatch } from './PenPaletteCatalog';
 import { ThemeTokens, themeTokens } from './ThemeTokens';
@@ -29,6 +30,8 @@ export struct PenPalette {
   @Prop dark: boolean = true;
   @Prop lightColorScheme: boolean = false;
   @Prop widthMenu: number = 5;
+  @Prop availableHeight: number = 620;
+  @State private activeWidth: number = -1;
   @Prop alpha: number = HIGHLIGHTER_ALPHA_DEFAULT;
   @Prop taperIndex: number = 0;
   @Prop currentPacked: number = 0xFF000000;
@@ -77,38 +80,40 @@ export struct PenPalette {
 
   private isSelected(swatch: Swatch): boolean {
     const packed = packedSwatch(swatch);
-    return ((packed >>> 8) & 0xFFFFFF) === ((this.currentPacked >>> 8) & 0xFFFFFF);
+    return swatchMatches(packed, this.currentPacked);
   }
 
   build() {
     Column() {
       this.TitleBand()
-      Column({ space: 10 * this.uiScale }) {
-        if (!this.highlighter) {
-          this.TaperRow()
-          this.WidthRow()
-          if (this.showNibToggler) {
-            this.NibRow()
+      Scroll() {
+        Column({ space: 10 * this.uiScale }) {
+          if (!this.highlighter) {
+            this.TaperRow()
+            this.WidthRow()
+            if (this.showNibToggler) {
+              this.NibRow()
+            }
+            this.ColorGrid()
+          } else {
+            this.AlphaRow()
+            this.ColorGrid()
+            this.WidthRow()
+            Text(t('controls.penPalette.originalRangeHelp'))
+              .fontSize(this.font(12))
+              .fontColor(this.tokens().textSecondary)
+              .width('100%')
           }
-          this.ColorGrid()
-        } else {
-          this.AlphaRow()
-          this.ColorGrid()
-          this.WidthRow()
-          Text(t('controls.penPalette.originalRangeHelp'))
-            .fontSize(this.font(12))
-            .fontColor(this.tokens().textSecondary)
-            .width('100%')
         }
-      }
-      .padding(12 * this.uiScale)
+        .padding(12 * this.uiScale)
+      }.width('100%').constraintSize({ maxHeight: Math.max(64, this.availableHeight - this.targetSize() - 20) })
     }
     .width(this.highlighter ? Math.max(208, 208 * this.uiScale) : Math.max(264, 264 * this.uiScale))
     .constraintSize({ maxWidth: '90%' })
     .backgroundColor(this.tokens().floatBarBackground)
     .backgroundBlurStyle(this.materialBlur ? BlurStyle.Thin : BlurStyle.NONE)
-    .border({ width: 1, color: this.tokens().floatBarBorder })
-    .borderRadius(5 * this.uiScale)
+    .border({ width: 1, color: this.tokens().toolPanelBorder })
+    .borderRadius(8 * this.uiScale)
   }
 
   // 笔尖模式切换（圆/椭圆45°），由设置 isEnableDisPlayNibModeToggler 控制显示。
@@ -143,8 +148,8 @@ export struct PenPalette {
   TitleBand() {
     Row() {
       Text(this.highlighter ? t('controls.penPalette.highlighterTitle') : t('controls.penPalette.inkOptionsTitle'))
-        .fontSize(this.font(12))
-        .fontWeight(FontWeight.Bold)
+        .fontSize(this.font(14))
+        .fontWeight(FontWeight.Medium)
         .fontColor(this.tokens().textPrimary)
         .layoutWeight(1)
       Text('×')
@@ -158,8 +163,8 @@ export struct PenPalette {
     }
     .width('100%')
     .padding({ left: 15 * this.uiScale, right: 15 * this.uiScale, top: 5 * this.uiScale, bottom: 5 * this.uiScale })
-    .backgroundColor(this.tokens().surfaceAlt)
-    .borderRadius({ topLeft: 5 * this.uiScale, topRight: 5 * this.uiScale })
+    .backgroundColor(Color.Transparent)
+    .borderRadius({ topLeft: 8 * this.uiScale, topRight: 8 * this.uiScale })
   }
 
   @Builder
@@ -176,7 +181,8 @@ export struct PenPalette {
         t('controls.penPalette.taper.dot'),
         t('controls.penPalette.taper.velocity'),
         t('controls.penPalette.taper.off'),
-        t('controls.penPalette.taper.natural')
+        t('controls.penPalette.taper.natural'),
+        t('settings.inkOptions.style.inkWash')
       ], (label: string, index: number) => {
         Text(label)
           .fontSize(this.font(13))
@@ -204,15 +210,20 @@ export struct PenPalette {
       Slider({
         value: this.widthMenu,
         min: PEN_WIDTH_MIN,
-        max: PEN_WIDTH_MAX,
+        max: paletteWidthMaximum(this.highlighter, this.taperIndex),
         step: PEN_WIDTH_STEP
       })
         .layoutWeight(1)
-        .onChange((value: number) => {
+        .accessibilityText(this.highlighter ? t('controls.penPalette.highlighterWidthHelp') :
+          this.taperIndex === 7 ? t('controls.penPalette.waterInkWidthHelp') : t('controls.penPalette.penWidthHelp'))
+        .onChange((value: number, mode: SliderChangeMode) => {
           const snapped = snap(value, PEN_WIDTH_MIN, PEN_WIDTH_STEP);
-          this.onWidth(toStoredPenWidth(snapped));
+          if (mode === SliderChangeMode.End || mode === SliderChangeMode.Click) {
+            this.activeWidth = -1;
+            this.onWidth(storedBrushWidth(snapped, this.highlighter, this.taperIndex));
+          } else this.activeWidth = snapped;
         })
-      Text(Math.round(this.widthMenu).toString())
+      Text(Math.round(this.activeWidth >= 0 ? this.activeWidth : this.widthMenu).toString())
         .fontSize(this.font(14))
         .fontColor(this.tokens().textPrimary)
         .width(32 * this.uiScale)

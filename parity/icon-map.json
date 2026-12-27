@@ -1,5 +1,5 @@
 {
-  "note": "Segoe(MDL2/Fluent PUA 码点=跨端稳定 ID) → HarmonyOS sys.symbol + Fluent System Icons(MIT) 三方映射（fluentCodepoint=Filled 默认；fluentRegularCodepoint=Regular 风格切换，设置 appearance.isIconRegularStyle）。字体: microsoft/fluentui-system-icons Filled 24, TTF 内部族名 FluentSystemIcons-Filled。approx=true 为语义近似（需人工核对视觉）。",
+  "note": "Segoe(MDL2/Fluent PUA 码点=跨端稳定 ID) → HarmonyOS sys.symbol + Fluent System Icons(MIT) 三方映射（打包的 Regular 与 Filled 使用相同的 Fluent 码点，fluentRegularCodepoint 为兼容字段，运行 tools/prepare-icon-fonts.py --sync-map 同步）。字体: microsoft/fluentui-system-icons Filled 24, TTF 内部族名 FluentSystemIcons-Filled。approx=true 为语义近似（需人工核对视觉）。",
   "font": {
     "family": "FluentSystemIcons-Filled",
     "source": "https://github.com/microsoft/fluentui-system-icons",
@@ -19,7 +19,7 @@
       "fluentName": "weather_sunny",
       "fluentCodepoint": "U+F8BA",
       "approx": true,
-      "fluentRegularCodepoint": "U+F8A2"
+      "fluentRegularCodepoint": "U+F8BA"
     },
     {
       "segoeCodepoint": "U+E708",
@@ -52,7 +52,7 @@
       "symbol": "pencil_tip",
       "fluentName": "edit",
       "fluentCodepoint": "U+F3DD",
-      "fluentRegularCodepoint": "U+F3DE"
+      "fluentRegularCodepoint": "U+F3DD"
     },
     {
       "segoeCodepoint": "U+E710",
@@ -77,7 +77,7 @@
       "fluentName": "more_horizontal",
       "fluentCodepoint": "U+E833",
       "approx": true,
-      "fluentRegularCodepoint": "U+E825"
+      "fluentRegularCodepoint": "U+E833"
     },
     {
       "segoeCodepoint": "U+E713",
@@ -85,7 +85,7 @@
       "symbol": "gearshape",
       "fluentName": "settings",
       "fluentCodepoint": "U+F6B3",
-      "fluentRegularCodepoint": "U+F6AA"
+      "fluentRegularCodepoint": "U+F6B3"
     },
     {
       "segoeCodepoint": "U+E714",
@@ -93,7 +93,7 @@
       "symbol": "video",
       "fluentName": "video",
       "fluentCodepoint": "U+F865",
-      "fluentRegularCodepoint": "U+F84D"
+      "fluentRegularCodepoint": "U+F865"
     },
     {
       "segoeCodepoint": "U+E716",
@@ -101,7 +101,7 @@
       "symbol": "person_2",
       "fluentName": "people",
       "fluentCodepoint": "U+F5B3",
-      "fluentRegularCodepoint": "U+F5A9"
+      "fluentRegularCodepoint": "U+F5B3"
     },
     {
       "segoeCodepoint": "U+E718",
@@ -109,7 +109,24 @@
       "symbol": "pin",
       "fluentName": "pin",
       "fluentCodepoint": "U+F60C",
-      "fluentRegularCodepoint": "U+F602"
+      "fluentRegularCodepoint": "U+F60C"
+    },
+    {
+      "segoeCodepoint": "U+E71F",
+      "name": "ZoomOut",
+      "symbol": "magnifyingglass",
+      "fluentName": "zoom_out",
+      "fluentCodepoint": "U+F8DF",
+      "approx": true,
+      "fluentRegularCodepoint": "U+F8DF"
+    },
+    {
+      "segoeCodepoint": "U+E721",
+      "name": "Search",
+      "symbol": "magnifyingglass",
+      "fluentName": "search",
+      "fluentCodepoint": "U+F69A",
+      "fluentRegularCodepoint": "U+F69A"
     },
     {
       "segoeCodepoint": "U+E722",
@@ -129,13 +146,21 @@
       "fluentRegularCodepoint": "U+F1A0"
     },
     {
+      "segoeCodepoint": "U+E72D",
+      "name": "Share",
+      "symbol": "square_and_arrow_up",
+      "fluentName": "share",
+      "fluentCodepoint": "U+F6B9",
+      "fluentRegularCodepoint": "U+F6B9"
+    },
+    {
       "segoeCodepoint": "U+E72E",
       "name": "Lock",
       "symbol": "lock",
       "fluentName": "lock_closed",
       "fluentCodepoint": "U+E79E",
       "approx": true,
-      "fluentRegularCodepoint": "U+E790"
+      "fluentRegularCodepoint": "U+E79E"
     },
     {
       "segoeCodepoint": "U+E73E",
@@ -149,10 +174,10 @@
       "segoeCodepoint": "U+E740",
       "name": "FullScreen",
       "symbol": "magnifyingglass",
-      "fluentName": "zoom_in",
-      "fluentCodepoint": "U+F8DD",
+      "fluentName": "full_screen_maximize",
+      "fluentCodepoint": "U+E692",
       "approx": true,
-      "fluentRegularCodepoint": "U+F8C5"
+      "fluentRegularCodepoint": "U+E692"
     },
     {
       "segoeCodepoint": "U+E74D",
@@ -168,7 +193,7 @@
       "symbol": "save",
       "fluentName": "save",
       "fluentCodepoint": "U+F68A",
-      "fluentRegularCodepoint": "U+F680"
+      "fluentRegularCodepoint": "U+F68A"
     },
     {
       "segoeCodepoint": "U+E75C",
@@ -176,7 +201,7 @@
       "symbol": "eraser_line",
       "fluentName": "eraser",
       "fluentCodepoint": "U+E5F2",
-      "fluentRegularCodepoint": "U+E5E5"
+      "fluentRegularCodepoint": "U+E5F2"
     },
     {
       "segoeCodepoint": "U+E760",
@@ -203,7 +228,7 @@
       "fluentName": "keyboard",
       "fluentCodepoint": "U+F4C3",
       "approx": true,
-      "fluentRegularCodepoint": "U+F4B9"
+      "fluentRegularCodepoint": "U+F4C3"
     },
     {
       "segoeCodepoint": "U+E768",
@@ -211,7 +236,7 @@
       "symbol": "play",
       "fluentName": "play",
       "fluentCodepoint": "U+F610",
-      "fluentRegularCodepoint": "U+F606"
+      "fluentRegularCodepoint": "U+F610"
     },
     {
       "segoeCodepoint": "U+E769",
@@ -219,7 +244,7 @@
       "symbol": "pause",
       "fluentName": "pause",
       "fluentCodepoint": "U+F5AC",
-      "fluentRegularCodepoint": "U+F5A2"
+      "fluentRegularCodepoint": "U+F5AC"
     },
     {
       "segoeCodepoint": "U+E76B",
@@ -243,7 +268,7 @@
       "symbol": "custom:text",
       "fluentName": "emoji",
       "fluentCodepoint": "U+F3E0",
-      "fluentRegularCodepoint": "U+F3E1"
+      "fluentRegularCodepoint": "U+F3E0"
     },
     {
       "segoeCodepoint": "U+E77A",
@@ -251,7 +276,7 @@
       "symbol": "pin_off",
       "fluentName": "pin_off",
       "fluentCodepoint": "U+F60E",
-      "fluentRegularCodepoint": "U+F604"
+      "fluentRegularCodepoint": "U+F60E"
     },
     {
       "segoeCodepoint": "U+E77B",
@@ -260,7 +285,7 @@
       "fluentName": "person",
       "fluentCodepoint": "U+F5C8",
       "approx": true,
-      "fluentRegularCodepoint": "U+F5BE"
+      "fluentRegularCodepoint": "U+F5C8"
     },
     {
       "segoeCodepoint": "U+E77C",
@@ -269,7 +294,7 @@
       "fluentName": "note",
       "fluentCodepoint": "U+F576",
       "approx": true,
-      "fluentRegularCodepoint": "U+F56C"
+      "fluentRegularCodepoint": "U+F576"
     },
     {
       "segoeCodepoint": "U+E77F",
@@ -286,7 +311,7 @@
       "fluentName": "lock_open",
       "fluentCodepoint": "U+E7A4",
       "approx": true,
-      "fluentRegularCodepoint": "U+E796"
+      "fluentRegularCodepoint": "U+E7A4"
     },
     {
       "segoeCodepoint": "U+E786",
@@ -295,7 +320,7 @@
       "fluentName": "play_circle",
       "fluentCodepoint": "U+F612",
       "approx": true,
-      "fluentRegularCodepoint": "U+F608"
+      "fluentRegularCodepoint": "U+F612"
     },
     {
       "segoeCodepoint": "U+E790",
@@ -337,7 +362,7 @@
       "fluentName": "eye_off",
       "fluentCodepoint": "U+E603",
       "approx": true,
-      "fluentRegularCodepoint": "U+E5F6"
+      "fluentRegularCodepoint": "U+E603"
     },
     {
       "segoeCodepoint": "U+E7C2",
@@ -353,7 +378,7 @@
       "symbol": "highlighter_tip",
       "fluentName": "highlight",
       "fluentCodepoint": "U+F481",
-      "fluentRegularCodepoint": "U+F47D"
+      "fluentRegularCodepoint": "U+F481"
     },
     {
       "segoeCodepoint": "U+E7E8",
@@ -362,7 +387,7 @@
       "fluentName": "power",
       "fluentCodepoint": "U+F619",
       "approx": true,
-      "fluentRegularCodepoint": "U+F60F"
+      "fluentRegularCodepoint": "U+F619"
     },
     {
       "segoeCodepoint": "U+E7F4",
@@ -389,7 +414,7 @@
       "fluentName": "hand_draw",
       "fluentCodepoint": "U+E6E5",
       "approx": true,
-      "fluentRegularCodepoint": "U+E6D8"
+      "fluentRegularCodepoint": "U+E6E5"
     },
     {
       "segoeCodepoint": "U+E81C",
@@ -397,7 +422,7 @@
       "symbol": "clock",
       "fluentName": "history",
       "fluentCodepoint": "U+F486",
-      "fluentRegularCodepoint": "U+F47F"
+      "fluentRegularCodepoint": "U+F486"
     },
     {
       "segoeCodepoint": "U+E81E",
@@ -406,7 +431,7 @@
       "fluentName": "stack",
       "fluentCodepoint": "U+F7BE",
       "approx": true,
-      "fluentRegularCodepoint": "U+F7A6"
+      "fluentRegularCodepoint": "U+F7BE"
     },
     {
       "segoeCodepoint": "U+E823",
@@ -424,7 +449,7 @@
       "fluentName": "book",
       "fluentCodepoint": "U+E173",
       "approx": true,
-      "fluentRegularCodepoint": "U+F8FE"
+      "fluentRegularCodepoint": "U+E173"
     },
     {
       "segoeCodepoint": "U+E896",
@@ -441,7 +466,7 @@
       "symbol": "questionmark_circle",
       "fluentName": "question_circle",
       "fluentCodepoint": "U+F648",
-      "fluentRegularCodepoint": "U+F63E"
+      "fluentRegularCodepoint": "U+F648"
     },
     {
       "segoeCodepoint": "U+E899",
@@ -459,7 +484,7 @@
       "fluentName": "eye",
       "fluentCodepoint": "U+E600",
       "approx": true,
-      "fluentRegularCodepoint": "U+E5F3"
+      "fluentRegularCodepoint": "U+E600"
     },
     {
       "segoeCodepoint": "U+E8A3",
@@ -468,7 +493,7 @@
       "fluentName": "zoom_in",
       "fluentCodepoint": "U+F8DD",
       "approx": true,
-      "fluentRegularCodepoint": "U+F8C5"
+      "fluentRegularCodepoint": "U+F8DD"
     },
     {
       "segoeCodepoint": "U+E8A5",
@@ -485,7 +510,7 @@
       "fluentName": "grid",
       "fluentCodepoint": "U+F467",
       "approx": true,
-      "fluentRegularCodepoint": "U+F463"
+      "fluentRegularCodepoint": "U+F467"
     },
     {
       "segoeCodepoint": "U+E8AB",
@@ -502,7 +527,7 @@
       "fluentName": "cursor",
       "fluentCodepoint": "U+E450",
       "approx": true,
-      "fluentRegularCodepoint": "U+E444"
+      "fluentRegularCodepoint": "U+E450"
     },
     {
       "segoeCodepoint": "U+E8B1",
@@ -519,7 +544,7 @@
       "fluentName": "video_clip",
       "fluentCodepoint": "U+F868",
       "approx": true,
-      "fluentRegularCodepoint": "U+F850"
+      "fluentRegularCodepoint": "U+F868"
     },
     {
       "segoeCodepoint": "U+E8B3",
@@ -527,7 +552,7 @@
       "symbol": "square_dashed",
       "fluentName": "square_multiple",
       "fluentCodepoint": "U+F7A4",
-      "fluentRegularCodepoint": "U+F78C"
+      "fluentRegularCodepoint": "U+F7A4"
     },
     {
       "segoeCodepoint": "U+E8B5",
@@ -543,7 +568,7 @@
       "symbol": "folder",
       "fluentName": "folder",
       "fluentCodepoint": "U+F41D",
-      "fluentRegularCodepoint": "U+F419"
+      "fluentRegularCodepoint": "U+F41D"
     },
     {
       "segoeCodepoint": "U+E8BB",
@@ -568,7 +593,7 @@
       "fluentName": "people",
       "fluentCodepoint": "U+F5B3",
       "approx": true,
-      "fluentRegularCodepoint": "U+F5A9"
+      "fluentRegularCodepoint": "U+F5B3"
     },
     {
       "segoeCodepoint": "U+E8E5",
@@ -576,7 +601,7 @@
       "symbol": "folder_open",
       "fluentName": "folder_open",
       "fluentCodepoint": "U+F433",
-      "fluentRegularCodepoint": "U+F42F"
+      "fluentRegularCodepoint": "U+F433"
     },
     {
       "segoeCodepoint": "U+E8EF",
@@ -584,7 +609,7 @@
       "symbol": "calculator",
       "fluentName": "calculator",
       "fluentCodepoint": "U+E247",
-      "fluentRegularCodepoint": "U+E233"
+      "fluentRegularCodepoint": "U+E247"
     },
     {
       "segoeCodepoint": "U+E8F1",
@@ -592,7 +617,7 @@
       "symbol": "library",
       "fluentName": "library",
       "fluentCodepoint": "U+F4DD",
-      "fluentRegularCodepoint": "U+F4D3"
+      "fluentRegularCodepoint": "U+F4DD"
     },
     {
       "segoeCodepoint": "U+E8F7",
@@ -609,7 +634,7 @@
       "fluentName": "slide_layout",
       "fluentCodepoint": "U+F6F3",
       "approx": true,
-      "fluentRegularCodepoint": "U+F6EA"
+      "fluentRegularCodepoint": "U+F6F3"
     },
     {
       "segoeCodepoint": "U+E916",
@@ -617,7 +642,7 @@
       "symbol": "timer",
       "fluentName": "timer",
       "fluentCodepoint": "U+F840",
-      "fluentRegularCodepoint": "U+F827"
+      "fluentRegularCodepoint": "U+F840"
     },
     {
       "segoeCodepoint": "U+E921",
@@ -626,7 +651,7 @@
       "fluentName": "subtract",
       "fluentCodepoint": "U+EBCB",
       "approx": true,
-      "fluentRegularCodepoint": "U+EBD1"
+      "fluentRegularCodepoint": "U+EBCB"
     },
     {
       "segoeCodepoint": "U+E922",
@@ -634,7 +659,7 @@
       "symbol": "caption_maximize",
       "fluentName": "maximize",
       "fluentCodepoint": "U+E7FA",
-      "fluentRegularCodepoint": "U+E7EC"
+      "fluentRegularCodepoint": "U+E7FA"
     },
     {
       "segoeCodepoint": "U+E923",
@@ -643,7 +668,7 @@
       "fluentName": "square_multiple",
       "fluentCodepoint": "U+F7A4",
       "approx": true,
-      "fluentRegularCodepoint": "U+F78C"
+      "fluentRegularCodepoint": "U+F7A4"
     },
     {
       "segoeCodepoint": "U+E929",
@@ -669,7 +694,7 @@
       "symbol": "info_circle",
       "fluentName": "info",
       "fluentCodepoint": "U+F4AB",
-      "fluentRegularCodepoint": "U+F4A4"
+      "fluentRegularCodepoint": "U+F4AB"
     },
     {
       "segoeCodepoint": "U+E948",
@@ -685,7 +710,7 @@
       "symbol": "minus",
       "fluentName": "subtract",
       "fluentCodepoint": "U+EBCB",
-      "fluentRegularCodepoint": "U+EBD1"
+      "fluentRegularCodepoint": "U+EBCB"
     },
     {
       "segoeCodepoint": "U+E958",
@@ -694,7 +719,7 @@
       "fluentName": "square_multiple",
       "fluentCodepoint": "U+F7A4",
       "approx": true,
-      "fluentRegularCodepoint": "U+F78C"
+      "fluentRegularCodepoint": "U+F7A4"
     },
     {
       "segoeCodepoint": "U+E9D9",
@@ -703,7 +728,7 @@
       "fluentName": "wrench",
       "fluentCodepoint": "U+F8D9",
       "approx": true,
-      "fluentRegularCodepoint": "U+F8C1"
+      "fluentRegularCodepoint": "U+F8D9"
     },
     {
       "segoeCodepoint": "U+EA8F",
@@ -738,7 +763,7 @@
       "fluentName": "glasses",
       "fluentCodepoint": "U+F45C",
       "approx": true,
-      "fluentRegularCodepoint": "U+F458"
+      "fluentRegularCodepoint": "U+F45C"
     },
     {
       "segoeCodepoint": "U+ED1A",
@@ -755,7 +780,7 @@
       "symbol": "folder",
       "fluentName": "folder_open",
       "fluentCodepoint": "U+F433",
-      "fluentRegularCodepoint": "U+F42F"
+      "fluentRegularCodepoint": "U+F433"
     },
     {
       "segoeCodepoint": "U+EDD5",
@@ -804,7 +829,7 @@
       "symbol": "picture",
       "fluentName": "image",
       "fluentCodepoint": "U+F490",
-      "fluentRegularCodepoint": "U+F489"
+      "fluentRegularCodepoint": "U+F490"
     },
     {
       "segoeCodepoint": "U+EF1F",
@@ -831,7 +856,7 @@
       "fluentName": "subtract",
       "fluentCodepoint": "U+EBCB",
       "approx": true,
-      "fluentRegularCodepoint": "U+EBD1"
+      "fluentRegularCodepoint": "U+EBCB"
     },
     {
       "segoeCodepoint": "U+F158",
@@ -840,7 +865,7 @@
       "fluentName": "shapes",
       "fluentCodepoint": "U+F6B7",
       "approx": true,
-      "fluentRegularCodepoint": "U+F6AE"
+      "fluentRegularCodepoint": "U+F6B7"
     },
     {
       "segoeCodepoint": "U+F271",
@@ -849,7 +874,7 @@
       "fluentName": "hand_draw",
       "fluentCodepoint": "U+E6E5",
       "approx": true,
-      "fluentRegularCodepoint": "U+E6D8"
+      "fluentRegularCodepoint": "U+E6E5"
     },
     {
       "segoeCodepoint": "U+F8AF",
@@ -914,7 +939,7 @@
       "symbol": "arrow_right_to_line",
       "fluentName": "power",
       "fluentCodepoint": "U+F619",
-      "fluentRegularCodepoint": "U+F60F"
+      "fluentRegularCodepoint": "U+F619"
     },
     {
       "symbol": "arrow_sync",
@@ -938,13 +963,13 @@
       "symbol": "badge_stroke",
       "fluentName": "subtract",
       "fluentCodepoint": "U+EBCB",
-      "fluentRegularCodepoint": "U+EBD1"
+      "fluentRegularCodepoint": "U+EBCB"
     },
     {
       "symbol": "calculator",
       "fluentName": "calculator",
       "fluentCodepoint": "U+E247",
-      "fluentRegularCodepoint": "U+E233"
+      "fluentRegularCodepoint": "U+E247"
     },
     {
       "symbol": "camera",
@@ -956,19 +981,19 @@
       "symbol": "caption_maximize",
       "fluentName": "maximize",
       "fluentCodepoint": "U+E7FA",
-      "fluentRegularCodepoint": "U+E7EC"
+      "fluentRegularCodepoint": "U+E7FA"
     },
     {
       "symbol": "caption_minimize",
       "fluentName": "subtract",
       "fluentCodepoint": "U+EBCB",
-      "fluentRegularCodepoint": "U+EBD1"
+      "fluentRegularCodepoint": "U+EBCB"
     },
     {
       "symbol": "caption_restore",
       "fluentName": "square_multiple",
       "fluentCodepoint": "U+F7A4",
-      "fluentRegularCodepoint": "U+F78C"
+      "fluentRegularCodepoint": "U+F7A4"
     },
     {
       "symbol": "checkmark",
@@ -1004,7 +1029,7 @@
       "symbol": "clock",
       "fluentName": "history",
       "fluentCodepoint": "U+F486",
-      "fluentRegularCodepoint": "U+F47F"
+      "fluentRegularCodepoint": "U+F486"
     },
     {
       "symbol": "color",
@@ -1040,61 +1065,61 @@
       "symbol": "doc_text",
       "fluentName": "document_text",
       "fluentCodepoint": "U+E564",
-      "fluentRegularCodepoint": "U+E558"
+      "fluentRegularCodepoint": "U+E564"
     },
     {
       "symbol": "eraser_line",
       "fluentName": "eraser",
       "fluentCodepoint": "U+E5F2",
-      "fluentRegularCodepoint": "U+E5E5"
+      "fluentRegularCodepoint": "U+E5F2"
     },
     {
       "symbol": "eraser_line_fill",
       "fluentName": "eraser_medium",
       "fluentCodepoint": "U+E5F4",
-      "fluentRegularCodepoint": "U+E5E7"
+      "fluentRegularCodepoint": "U+E5F4"
     },
     {
       "symbol": "eye",
       "fluentName": "eye",
       "fluentCodepoint": "U+E600",
-      "fluentRegularCodepoint": "U+E5F3"
+      "fluentRegularCodepoint": "U+E600"
     },
     {
       "symbol": "eye_slash",
       "fluentName": "eye_off",
       "fluentCodepoint": "U+E603",
-      "fluentRegularCodepoint": "U+E5F6"
+      "fluentRegularCodepoint": "U+E603"
     },
     {
       "symbol": "folder",
       "fluentName": "folder_open",
       "fluentCodepoint": "U+F433",
-      "fluentRegularCodepoint": "U+F42F"
+      "fluentRegularCodepoint": "U+F433"
     },
     {
       "symbol": "folder_open",
       "fluentName": "folder_open",
       "fluentCodepoint": "U+F433",
-      "fluentRegularCodepoint": "U+F42F"
+      "fluentRegularCodepoint": "U+F433"
     },
     {
       "symbol": "gearshape",
       "fluentName": "settings",
       "fluentCodepoint": "U+F6B3",
-      "fluentRegularCodepoint": "U+F6AA"
+      "fluentRegularCodepoint": "U+F6B3"
     },
     {
       "symbol": "hand_tap",
       "fluentName": "hand_draw",
       "fluentCodepoint": "U+E6E5",
-      "fluentRegularCodepoint": "U+E6D8"
+      "fluentRegularCodepoint": "U+E6E5"
     },
     {
       "symbol": "highlighter_tip",
       "fluentName": "highlight",
       "fluentCodepoint": "U+F481",
-      "fluentRegularCodepoint": "U+F47D"
+      "fluentRegularCodepoint": "U+F481"
     },
     {
       "symbol": "import",
@@ -1106,55 +1131,55 @@
       "symbol": "info_circle",
       "fluentName": "info",
       "fluentCodepoint": "U+F4AB",
-      "fluentRegularCodepoint": "U+F4A4"
+      "fluentRegularCodepoint": "U+F4AB"
     },
     {
       "symbol": "keyboard",
       "fluentName": "keyboard",
       "fluentCodepoint": "U+F4C3",
-      "fluentRegularCodepoint": "U+F4B9"
+      "fluentRegularCodepoint": "U+F4C3"
     },
     {
       "symbol": "library",
       "fluentName": "library",
       "fluentCodepoint": "U+F4DD",
-      "fluentRegularCodepoint": "U+F4D3"
+      "fluentRegularCodepoint": "U+F4DD"
     },
     {
       "symbol": "lock",
       "fluentName": "lock_closed",
       "fluentCodepoint": "U+E79E",
-      "fluentRegularCodepoint": "U+E790"
+      "fluentRegularCodepoint": "U+E79E"
     },
     {
       "symbol": "lock_open",
       "fluentName": "lock_open",
       "fluentCodepoint": "U+E7A4",
-      "fluentRegularCodepoint": "U+E796"
+      "fluentRegularCodepoint": "U+E7A4"
     },
     {
       "symbol": "magnifyingglass",
       "fluentName": "zoom_in",
       "fluentCodepoint": "U+F8DD",
-      "fluentRegularCodepoint": "U+F8C5"
+      "fluentRegularCodepoint": "U+F8DD"
     },
     {
       "symbol": "minus",
       "fluentName": "subtract",
       "fluentCodepoint": "U+EBCB",
-      "fluentRegularCodepoint": "U+EBD1"
+      "fluentRegularCodepoint": "U+EBCB"
     },
     {
       "symbol": "more",
       "fluentName": "more_horizontal",
       "fluentCodepoint": "U+E833",
-      "fluentRegularCodepoint": "U+E825"
+      "fluentRegularCodepoint": "U+E833"
     },
     {
       "symbol": "mouse",
       "fluentName": "cursor",
       "fluentCodepoint": "U+E450",
-      "fluentRegularCodepoint": "U+E444"
+      "fluentRegularCodepoint": "U+E450"
     },
     {
       "symbol": "move",
@@ -1166,7 +1191,7 @@
       "symbol": "note",
       "fluentName": "note",
       "fluentCodepoint": "U+F576",
-      "fluentRegularCodepoint": "U+F56C"
+      "fluentRegularCodepoint": "U+F576"
     },
     {
       "symbol": "paste",
@@ -1178,61 +1203,61 @@
       "symbol": "pause",
       "fluentName": "pause",
       "fluentCodepoint": "U+F5AC",
-      "fluentRegularCodepoint": "U+F5A2"
+      "fluentRegularCodepoint": "U+F5AC"
     },
     {
       "symbol": "pencil_tip",
       "fluentName": "edit",
       "fluentCodepoint": "U+F3DD",
-      "fluentRegularCodepoint": "U+F3DE"
+      "fluentRegularCodepoint": "U+F3DD"
     },
     {
       "symbol": "people",
       "fluentName": "people",
       "fluentCodepoint": "U+F5B3",
-      "fluentRegularCodepoint": "U+F5A9"
+      "fluentRegularCodepoint": "U+F5B3"
     },
     {
       "symbol": "person",
       "fluentName": "person",
       "fluentCodepoint": "U+F5C8",
-      "fluentRegularCodepoint": "U+F5BE"
+      "fluentRegularCodepoint": "U+F5C8"
     },
     {
       "symbol": "person_2",
       "fluentName": "people",
       "fluentCodepoint": "U+F5B3",
-      "fluentRegularCodepoint": "U+F5A9"
+      "fluentRegularCodepoint": "U+F5B3"
     },
     {
       "symbol": "picture",
       "fluentName": "image",
       "fluentCodepoint": "U+F490",
-      "fluentRegularCodepoint": "U+F489"
+      "fluentRegularCodepoint": "U+F490"
     },
     {
       "symbol": "pin",
       "fluentName": "pin",
       "fluentCodepoint": "U+F60C",
-      "fluentRegularCodepoint": "U+F602"
+      "fluentRegularCodepoint": "U+F60C"
     },
     {
       "symbol": "pin_off",
       "fluentName": "pin_off",
       "fluentCodepoint": "U+F60E",
-      "fluentRegularCodepoint": "U+F604"
+      "fluentRegularCodepoint": "U+F60E"
     },
     {
       "symbol": "play",
       "fluentName": "play",
       "fluentCodepoint": "U+F610",
-      "fluentRegularCodepoint": "U+F606"
+      "fluentRegularCodepoint": "U+F610"
     },
     {
       "symbol": "play_circle",
       "fluentName": "play_circle",
       "fluentCodepoint": "U+F612",
-      "fluentRegularCodepoint": "U+F608"
+      "fluentRegularCodepoint": "U+F612"
     },
     {
       "symbol": "plus",
@@ -1244,13 +1269,13 @@
       "symbol": "questionmark_circle",
       "fluentName": "question_circle",
       "fluentCodepoint": "U+F648",
-      "fluentRegularCodepoint": "U+F63E"
+      "fluentRegularCodepoint": "U+F648"
     },
     {
       "symbol": "rectangle_stack",
       "fluentName": "shapes",
       "fluentCodepoint": "U+F6B7",
-      "fluentRegularCodepoint": "U+F6AE"
+      "fluentRegularCodepoint": "U+F6B7"
     },
     {
       "symbol": "redo",
@@ -1262,7 +1287,7 @@
       "symbol": "save",
       "fluentName": "save",
       "fluentCodepoint": "U+F68A",
-      "fluentRegularCodepoint": "U+F680"
+      "fluentRegularCodepoint": "U+F68A"
     },
     {
       "symbol": "shuffle",
@@ -1280,13 +1305,13 @@
       "symbol": "square_dashed",
       "fluentName": "square_multiple",
       "fluentCodepoint": "U+F7A4",
-      "fluentRegularCodepoint": "U+F78C"
+      "fluentRegularCodepoint": "U+F7A4"
     },
     {
       "symbol": "stack",
       "fluentName": "stack",
       "fluentCodepoint": "U+F7BE",
-      "fluentRegularCodepoint": "U+F7A6"
+      "fluentRegularCodepoint": "U+F7BE"
     },
     {
       "symbol": "theme_dark",
@@ -1298,13 +1323,13 @@
       "symbol": "theme_light",
       "fluentName": "weather_sunny",
       "fluentCodepoint": "U+F8BA",
-      "fluentRegularCodepoint": "U+F8A2"
+      "fluentRegularCodepoint": "U+F8BA"
     },
     {
       "symbol": "timer",
       "fluentName": "timer",
       "fluentCodepoint": "U+F840",
-      "fluentRegularCodepoint": "U+F827"
+      "fluentRegularCodepoint": "U+F840"
     },
     {
       "symbol": "trash",
@@ -1322,7 +1347,7 @@
       "symbol": "video",
       "fluentName": "video",
       "fluentCodepoint": "U+F865",
-      "fluentRegularCodepoint": "U+F84D"
+      "fluentRegularCodepoint": "U+F865"
     },
     {
       "symbol": "window",
@@ -1334,13 +1359,13 @@
       "symbol": "wrench",
       "fluentName": "wrench",
       "fluentCodepoint": "U+F8D9",
-      "fluentRegularCodepoint": "U+F8C1"
+      "fluentRegularCodepoint": "U+F8D9"
     },
     {
       "symbol": "wrench_and_screwdriver",
       "fluentName": "grid",
       "fluentCodepoint": "U+F467",
-      "fluentRegularCodepoint": "U+F463"
+      "fluentRegularCodepoint": "U+F467"
     },
     {
       "symbol": "xmark",

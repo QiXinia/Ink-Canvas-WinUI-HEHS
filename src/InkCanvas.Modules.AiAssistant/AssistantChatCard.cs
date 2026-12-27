@@ -90,7 +90,7 @@ internal sealed class AssistantChatCard : UserControl
             }
             var button = new Button { Content = attachment.Name, HorizontalAlignment = HorizontalAlignment.Stretch,
                 HorizontalContentAlignment = HorizontalAlignment.Left, MinHeight = 40 };
-            ToolTipService.SetToolTip(button, attachment.IsImage ? attachment.Name : attachment.Path);
+            AssistantWindow.SetToolTip(button, attachment.IsImage ? attachment.Name : attachment.Path);
             if (attachment.IsImage)
             {
                 var image = new Image { MaxHeight = 320, MaxWidth = 300, Stretch = Stretch.Uniform };

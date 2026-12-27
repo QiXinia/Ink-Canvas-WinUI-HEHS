@@ -1,0 +1,5 @@
+{
+  "settings.extensions.developer.title": "開発者向けオプション",
+  "settings.extensions.developer.enabled": "開発者向けオプションを有効にする",
+  "settings.extensions.developer.note": "開発者専用モジュールは、このオプションを有効にした場合のみ読み込まれ、表示されます。変更後は Ink Canvas を再起動してください。"
+}

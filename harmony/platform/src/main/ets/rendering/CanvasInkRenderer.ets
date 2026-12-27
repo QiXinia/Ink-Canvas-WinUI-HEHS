@@ -1,5 +1,6 @@
 // @parity src/InkCanvas.Ink/Rendering/InkSceneRenderer.cs（ArkUI Canvas 实现）
 // 已提交墨迹保留在底层 Canvas，活动层只重画变化笔段及其相交内容。
+import { InkWashChunk, WASH_OPACITY } from '@inkcanvas/core';
 import { DrawCommand, Invalidation, InkRenderer, InkScene, LaserPoint, LiveInkFrame } from '@inkcanvas/ink';
 
 const MATRIX_EPSILON: number = 1e-6;
@@ -166,14 +167,17 @@ export class CanvasInkRenderer implements InkRenderer {
     if (scene.Clip !== null) this.clipBounds(context, scene.Clip);
     context.setTransform(view[0], view[1], view[2], view[3], view[4], view[5]);
     if (scene.LiveInk !== null) {
+      const wash: InkWashChunk[] = [];
       context.fillStyle = CanvasInkRenderer.cssColor(scene.LiveInk.Color);
       context.beginPath();
       for (const chunk of scene.LiveInk.Chunks) {
         const box = this.worldToScreenBox(chunk.Bounds, view);
         if (box === null || box[2] < dirty[0] || box[0] > dirty[2] || box[3] < dirty[1] || box[1] > dirty[3]) continue;
-        CanvasInkRenderer.addContours(context, chunk.Contours);
+        if (chunk.Wash) wash.push(chunk.Wash);
+        else CanvasInkRenderer.addContours(context, chunk.Contours);
       }
-      context.fill('nonzero');
+      if (wash.length > 0) CanvasInkRenderer.drawWash(context, wash, scene.LiveInk.Color);
+      else context.fill('nonzero');
     }
     if (scene.Active !== null) CanvasInkRenderer.drawCommands(context, [scene.Active]);
     this.drawPrediction(view);
@@ -271,10 +275,49 @@ export class CanvasInkRenderer implements InkRenderer {
   static drawCommands(context: CanvasRenderer, commands: DrawCommand[], start: number = 0): void {
     for (let i = start; i < commands.length; i++) {
       const command = commands[i];
+      if (command.Wash) {
+        CanvasInkRenderer.drawWash(context, command.Wash, command.Color);
+        continue;
+      }
       context.fillStyle = CanvasInkRenderer.cssColor(command.Color);
       context.beginPath();
       CanvasInkRenderer.addContours(context, command.Contours);
       context.fill('nonzero');
+    }
+  }
+
+  // Clip the three ink layers to the complement of the dry streaks. This never
+  // clears an earlier stroke or the document beneath the transparent ink layer.
+  private static drawWash(context: CanvasRenderer, chunks: InkWashChunk[], color: number): void {
+    let left = Infinity;
+    let top = Infinity;
+    let right = -Infinity;
+    let bottom = -Infinity;
+    let holes = false;
+    for (const chunk of chunks) {
+      left = Math.min(left, chunk.bounds[0]);
+      top = Math.min(top, chunk.bounds[1]);
+      right = Math.max(right, chunk.bounds[2]);
+      bottom = Math.max(bottom, chunk.bounds[3]);
+      if (chunk.cutouts.length) holes = true;
+    }
+    if (!Number.isFinite(left + top + right + bottom)) return;
+    const alpha = color >>> 24;
+    for (let i = 0; i < WASH_OPACITY.length; i++) {
+      const clip = holes && i !== 1;
+      if (clip) {
+        context.save();
+        context.beginPath();
+        context.rect(left - 1, top - 1, right - left + 2, bottom - top + 2);
+        for (const chunk of chunks) CanvasInkRenderer.addContours(context, chunk.cutouts);
+        context.clip('evenodd');
+      }
+      const opacity = Math.round(alpha * WASH_OPACITY[i] / 255);
+      context.fillStyle = CanvasInkRenderer.cssColor((opacity << 24) | (color & 0xFFFFFF));
+      context.beginPath();
+      for (const chunk of chunks) CanvasInkRenderer.addContours(context, chunk.layers[i]);
+      context.fill('nonzero');
+      if (clip) context.restore();
     }
   }
 

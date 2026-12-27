@@ -25,6 +25,8 @@ public sealed class PptInkSession : IDisposable
     private PptInkArchive _mappingArchive;
     private CancellationTokenSource _detailsLoading;
     private string _noticeIdentity;
+    private PptPresentationNotice _activeNotice;
+    private IReadOnlyList<string> _legacyDirectories = Array.Empty<string>();
     private bool _showActive;
     private bool _disposed;
     private int? _lastSlideIndex;
@@ -44,6 +46,7 @@ public sealed class PptInkSession : IDisposable
     }
 
     public Func<IReadOnlyList<InkStroke>> CaptureCurrentInk { get; set; } = () => Array.Empty<InkStroke>();
+    public Func<bool> InkInteractionActive { get; set; } = () => false;
     public Func<bool> InkManagedExternally { get; set; } = () => false;
     public Action<IReadOnlyList<InkStroke>> ApplyCurrentInk { get; set; }
     public Func<int> MinimumScreenshotStrokeCount { get; set; } = () => 0;
@@ -66,6 +69,14 @@ public sealed class PptInkSession : IDisposable
     public SlideInkCache InkCache => _inkCache;
 
     public PptSnapshot Snapshot => _last;
+
+    // A modal can outlive a show, a disconnect or a switch away and back to the same path.
+    // Accept answers only from the specific notice issued for this attachment.
+    public bool IsCurrentNotice(PptPresentationNotice notice) =>
+        !_disposed && notice is not null && ReferenceEquals(notice, _activeNotice) && _last.IsAttached &&
+        _last.Presentation?.SlideCount == notice.Details.Presentation.SlideCount &&
+        SamePresentation(_loadedPresentation, notice.Details.Presentation) &&
+        SamePresentation(_last.Presentation, _loadedPresentation);
     public IReadOnlyList<InkStroke> CurrentStrokes => Clone(CaptureCurrentInk());
 
     /// <summary>Capture one slide for preview without copying the rest of the presentation.</summary>
@@ -172,33 +183,127 @@ public sealed class PptInkSession : IDisposable
         Persist();
     }
 
-    /// <summary>
-    /// Drops the in-memory ink for the loaded presentation and persists the empty archive.
-    /// Callers must back up the presentation directory first; this never runs implicitly.
-    /// </summary>
+    /// <summary>Copy into a staging directory without blocking the presentation. The final
+    /// rename and refresh run on the owning UI thread, after checking both the deck and ink again.</summary>
+    public async Task<bool> TryImportLegacyPresentationAsync(PptPresentationNotice notice, string source)
+    {
+        if (_store is not PptInkFileStore files || !IsCurrentNotice(notice) ||
+            !_legacyDirectories.Contains(source, StringComparer.OrdinalIgnoreCase)) return false;
+        bool CanImport() => IsCurrentNotice(notice) && AutoSavePresentationInk() && !InkManagedExternally() &&
+            _last.Presentation.SlideCount == notice.Details.Presentation.SlideCount &&
+            _deferredSlides.Count == 0 && _slides.Values.All(page => page.Count == 0) &&
+            (!_showActive || !InkInteractionActive() && CaptureCurrentInk()?.Count == 0);
+
+        try
+        {
+            if (!CanImport()) return false;
+            var presentation = _loadedPresentation;
+            bool attached = _interop.IsAttached;
+            using var prepared = await Task.Run(() => files.PrepareLegacyImport(presentation, source));
+            if (prepared is null || !IsCurrentNotice(notice)) return false;
+            if (attached)
+            {
+                Poll();
+                if (_interop.LastFailure is not null) return false;
+            }
+            if (!CanImport() || !prepared.Commit()) return false;
+            LoadPresentation(_last, findLegacy: false);
+            if (_showActive && _last.Slide is { } current)
+            {
+                ApplyCurrentInk?.Invoke(ResolveSlideInk(current));
+                PrefetchNeighbors(current);
+            }
+            OfferPresentationNotice(_last, notice.Details);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Failed?.Invoke(new PptFailure("Import legacy presentation ink", ex.Message, 0));
+            return false;
+        }
+    }
+
+    /// <summary>Keep a separate copy of the current in-memory changes before publishing an empty archive.
+    /// A detached deck or a stale confirmation cannot authorize a clear on a different session.</summary>
+    public bool TryClearPresentationInk(PptPresentationNotice notice, string backupDirectory)
+    {
+        if (!IsCurrentNotice(notice) || !Directory.Exists(backupDirectory) || !AutoSavePresentationInk() ||
+            InkManagedExternally() || (_showActive && InkInteractionActive())) return false;
+        try
+        {
+            if (_store is PptInkFileStore files)
+            {
+                string active = Path.GetFullPath(files.GetPresentationDirectory(_loadedPresentation));
+                string backup = Path.TrimEndingDirectorySeparator(Path.GetFullPath(backupDirectory));
+                if (!backup.StartsWith(active + ".bak-", StringComparison.OrdinalIgnoreCase) ||
+                    !string.Equals(Path.GetDirectoryName(backup), Path.GetDirectoryName(active), StringComparison.OrdinalIgnoreCase))
+                    return false;
+            }
+            if (_showActive && _last.Slide is { SlideId: > 0, Index: > 0 } current)
+            {
+                // This capture must succeed. A best-effort capture could back up stale strokes.
+                var currentInk = Clone(CaptureCurrentInk()).ToList();
+                _slides[current.SlideId] = currentInk;
+                _slideIndexes[current.SlideId] = current.Index;
+            }
+            var pending = BuildArchive(includeDeferred: false);
+            if (pending.Slides.Any(item => item.Strokes.Count > 0))
+            {
+                var live = new PptInkFileStore(Path.Combine(backupDirectory, "Session-" + Guid.NewGuid().ToString("N")));
+                live.Save(pending);
+            }
+            return IsCurrentNotice(notice) && ClearLoadedInk();
+        }
+        catch (Exception ex)
+        {
+            Failed?.Invoke(new PptFailure("Back up current presentation ink", ex.Message, 0));
+            return false;
+        }
+    }
+
+    /// <summary>Callers must back up the presentation directory first.</summary>
     public void ClearPresentationInk()
     {
         ThrowIfDisposed();
-        foreach (int slideId in _slides.Keys.ToArray()) _slides[slideId] = new();
-        foreach (int slideId in _deferredSlides.Keys) _slides[slideId] = new();
-        _deferredSlides.Clear();
+        ClearLoadedInk();
+    }
+
+    private bool ClearLoadedInk()
+    {
+        if (_loadedPresentation is null) return false;
+        var ids = _slides.Keys.Concat(_deferredSlides.Keys).ToHashSet();
         if (_last.IsSlideShowRunning && _last.Slide is { SlideId: > 0, Index: > 0 } slide)
         {
-            _slides[slide.SlideId] = new();
+            ids.Add(slide.SlideId);
             _slideIndexes[slide.SlideId] = slide.Index;
         }
+        var empty = ids.Select(id => new PptStoredSlide(id, _slideIndexes.GetValueOrDefault(id),
+            Array.Empty<InkStroke>())).ToArray();
+        try
+        {
+            _store?.Save(new PptInkArchive(_loadedPresentation, null, null, empty,
+                _legacyFilesDetected, null, PptInkFileStore.CurrentManifestVersion));
+        }
+        catch (Exception ex)
+        {
+            Failed?.Invoke(new PptFailure("Clear presentation ink", ex.Message, 0));
+            return false;
+        }
+
+        // Publish the in-memory change only after the store accepted it. The user may
+        // already be editing a whiteboard while a presentation is merely open in Office.
+        foreach (int id in ids) _slides[id] = new();
+        _deferredSlides.Clear();
         _inkCache.Clear();
         _prefetchGate.BeginSession();
         _lastSlideIndex = null;
         _lastSlideId = null;
+        _lastShowPosition = null;
         _offerInkMappingReview = false;
         _inkMappingSummary = null;
-        if (_store is not null && _loadedPresentation is not null)
-        {
-            try { _store.Save(BuildArchive()); }
-            catch (Exception ex) { Failed?.Invoke(new PptFailure("Clear presentation ink", ex.Message, 0)); }
-        }
-        ApplyCurrentInk?.Invoke(Array.Empty<InkStroke>());
+        _activeNotice = null;
+        if (_showActive && !InkManagedExternally()) ApplyCurrentInk?.Invoke(Array.Empty<InkStroke>());
+        return true;
     }
 
     public bool RunSlideShow(PptSlideShowStart start = PptSlideShowStart.PresentationSettings)
@@ -241,6 +346,14 @@ public sealed class PptInkSession : IDisposable
         bool isShow = current.IsSlideShowRunning;
         bool samePresentation = SamePresentation(_loadedPresentation, current.Presentation);
         bool newPresentation = current.IsAttached && !samePresentation;
+        bool resized = current.IsAttached && samePresentation && _loadedPresentation.SlideCount != current.Presentation.SlideCount;
+
+        if (newPresentation || resized || !current.IsAttached || (wasShow && !isShow))
+        {
+            _activeNotice = null;
+            _noticeIdentity = null;
+            _detailsLoading?.Cancel();
+        }
 
         if (_showActive && (!isShow || newPresentation))
         {
@@ -262,53 +375,8 @@ public sealed class PptInkSession : IDisposable
             }
         }
 
-        if (newPresentation)
-        {
-            _detailsLoading?.Cancel();
-            _mappingArchive = null;
-            _loadedPresentation = current.Presentation;
-            _slides.Clear();
-            _deferredSlides.Clear();
-            _slideIndexes.Clear();
-            _inkCache.Clear();
-            _prefetchGate.BeginSession();
-            _noticeIdentity = null;
-            _lastSlideIndex = null;
-            _lastSlideId = null;
-            _lastShowPosition = null;
-            _legacyFilesDetected = false;
-            _offerInkMappingReview = false;
-            _inkMappingSummary = null;
-            _backupDirectory = null;
-            if (_store is not null)
-            {
-                try
-                {
-                    PptInkArchive archive = _store is PptInkFileStore files ? files.LoadForSession(current.Presentation) : _store.Load(current.Presentation);
-                    archive = MigrateLegacyArchive(archive, current.Presentation);
-                    if (archive is not null)
-                    {
-                        if (AutoSavePresentationInk())
-                        {
-                            foreach (var slide in archive.Slides ?? Array.Empty<PptStoredSlide>())
-                            {
-                                if (slide.IsDeferred) _deferredSlides[slide.SlideId] = slide.StoredStrokeCount;
-                                else _slides[slide.SlideId] = Clone(slide.Strokes).ToList();
-                                if (slide.SlideIndex > 0 && !_slideIndexes.ContainsKey(slide.SlideId))
-                                    _slideIndexes[slide.SlideId] = slide.SlideIndex;
-                            }
-                        }
-                        _lastSlideIndex = archive.LastSlideIndex;
-                        _lastSlideId = archive.LastSlideId;
-                        _lastShowPosition = archive.LastShowPosition;
-                        _legacyFilesDetected = archive.LegacyInkFilesDetected;
-                        if (current.Presentation.SlideCount > 200) _mappingArchive = archive;
-                        else EvaluateMapping(archive);
-                    }
-                }
-                catch (Exception ex) { Failed?.Invoke(new PptFailure("Load presentation ink", ex.Message, 0)); }
-            }
-        }
+        if (newPresentation) LoadPresentation(current, findLegacy: true);
+        else if (resized) RefreshSlideCount(current.Presentation);
 
         if (isShow)
         {
@@ -334,12 +402,101 @@ public sealed class PptInkSession : IDisposable
                 ApplySlide(current, previous, PptInkTransitionKind.Slide);
             }
         }
-        else if (newPresentation && !wasShow)
+        else if ((newPresentation || resized || !previous.IsAttached) && !wasShow)
         {
             OfferPresentationNotice(current);
         }
 
         _last = current;
+    }
+
+    // Live edits can change the destination folder while the COM pointer and current SlideID
+    // stay unchanged. Keep the in-memory edits and let the store copy missing pages first.
+    private void RefreshSlideCount(PptPresentationInfo presentation)
+    {
+        _prefetchGate.BeginSession();
+        _mappingArchive = null;
+        _offerInkMappingReview = false;
+        _inkMappingSummary = null;
+        _legacyDirectories = Array.Empty<string>();
+        if (AutoSavePresentationInk() && !InkManagedExternally() && _store is PptInkFileStore files)
+        {
+            try
+            {
+                var archive = files.LoadForSession(presentation);
+                var pages = archive.Slides.Select(slide => slide.SlideId).ToHashSet();
+                if (_deferredSlides.Keys.Any(id => !_slides.ContainsKey(id) && !pages.Contains(id)))
+                    throw new IOException("The new archive does not include all pending slide files.");
+                foreach (var slide in archive.Slides)
+                {
+                    if (_slides.ContainsKey(slide.SlideId)) continue;
+                    if (slide.IsDeferred) _deferredSlides[slide.SlideId] = slide.StoredStrokeCount;
+                    else _slides[slide.SlideId] = Clone(slide.Strokes).ToList();
+                    if (slide.SlideIndex > 0) _slideIndexes.TryAdd(slide.SlideId, slide.SlideIndex);
+                }
+                _mappingArchive = archive;
+                _legacyDirectories = files.FindLegacyDirectories(presentation);
+            }
+            catch (Exception ex)
+            {
+                // Stay on the previous directory until it is safe to switch. Do not lose the
+                // only location from which a not-yet-decoded slide can be read.
+                Failed?.Invoke(new PptFailure("Update presentation page count", ex.Message, 0));
+                return;
+            }
+        }
+        _loadedPresentation = presentation;
+    }
+
+    private void LoadPresentation(PptSnapshot current, bool findLegacy)
+    {
+        _mappingArchive = null;
+        _activeNotice = null;
+        _legacyDirectories = Array.Empty<string>();
+        _loadedPresentation = current.Presentation;
+        _slides.Clear();
+        _deferredSlides.Clear();
+        _slideIndexes.Clear();
+        _inkCache.Clear();
+        _prefetchGate.BeginSession();
+        _noticeIdentity = null;
+        _lastSlideIndex = null;
+        _lastSlideId = null;
+        _lastShowPosition = null;
+        _legacyFilesDetected = false;
+        _offerInkMappingReview = false;
+        _inkMappingSummary = null;
+        _backupDirectory = null;
+        if (_store is not null)
+        {
+            try
+            {
+                PptInkArchive archive = _store is PptInkFileStore files ? files.LoadForSession(current.Presentation) : _store.Load(current.Presentation);
+                archive = MigrateLegacyArchive(archive, current.Presentation);
+                if (findLegacy && AutoSavePresentationInk() && !InkManagedExternally() && _store is PptInkFileStore storage)
+                    _legacyDirectories = storage.FindLegacyDirectories(current.Presentation);
+                if (archive is not null)
+                {
+                    if (AutoSavePresentationInk())
+                    {
+                        foreach (var slide in archive.Slides ?? Array.Empty<PptStoredSlide>())
+                        {
+                            if (slide.IsDeferred) _deferredSlides[slide.SlideId] = slide.StoredStrokeCount;
+                            else _slides[slide.SlideId] = Clone(slide.Strokes).ToList();
+                            if (slide.SlideIndex > 0 && !_slideIndexes.ContainsKey(slide.SlideId))
+                                _slideIndexes[slide.SlideId] = slide.SlideIndex;
+                        }
+                    }
+                    _lastSlideIndex = archive.LastSlideIndex;
+                    _lastSlideId = archive.LastSlideId;
+                    _lastShowPosition = archive.LastShowPosition;
+                    _legacyFilesDetected = archive.LegacyInkFilesDetected;
+                    if (current.Presentation.SlideCount > 200) _mappingArchive = archive;
+                    else EvaluateMapping(archive);
+                }
+            }
+            catch (Exception ex) { Failed?.Invoke(new PptFailure("Load presentation ink", ex.Message, 0)); }
+        }
     }
 
     private readonly System.Diagnostics.Stopwatch _applyWatch = new();
@@ -352,7 +509,9 @@ public sealed class PptInkSession : IDisposable
         _applyWatch.Restart();
         try
         {
-            CaptureOutgoing(previous);
+            // A direct A → B switch already captured A before loading B. Capturing it
+            // again here would overwrite B's slide with the same numeric SlideId.
+            if (kind == PptInkTransitionKind.Slide) CaptureOutgoing(previous);
             List<InkStroke> incoming = ResolveSlideInk(current.Slide);
             _prefetchGate.NextGeneration();
             if (!InkManagedExternally()) ApplyCurrentInk?.Invoke(incoming);
@@ -503,7 +662,7 @@ public sealed class PptInkSession : IDisposable
     {
         if (!snapshot.IsAttached || details is null && _noticeIdentity == snapshot.Presentation?.Identity) return;
         bool previousEnabled = NotifyPreviousPage();
-        if (!previousEnabled && !NotifyHiddenSlides() && !NotifySlideTimings() && !_legacyFilesDetected && !_offerInkMappingReview
+        if (_legacyDirectories.Count == 0 && !previousEnabled && !NotifyHiddenSlides() && !NotifySlideTimings() && !_legacyFilesDetected && !_offerInkMappingReview
             && _mappingArchive?.Slides.Count is not > 0) return;
         if (details is null && snapshot.Presentation.SlideCount > 200)
         {
@@ -512,7 +671,7 @@ public sealed class PptInkSession : IDisposable
             return;
         }
         details ??= _interop.GetPresentationDetails();
-        if (details is null) return;
+        if (details?.Presentation is null || !SamePresentation(snapshot.Presentation, details.Presentation)) return;
         RefreshSlideIndexes(details);
         if (_mappingArchive is { } archive)
         {
@@ -532,8 +691,12 @@ public sealed class PptInkSession : IDisposable
         }
         bool hidden = NotifyHiddenSlides() && details.HasHiddenSlides;
         bool timings = NotifySlideTimings() && details.HasSlideTimings;
-        PresentationNotice?.Invoke(new PptPresentationNotice(details, resume, hidden, timings, _legacyFilesDetected,
-            degraded, _offerInkMappingReview, _inkMappingSummary, _backupDirectory));
+        _activeNotice = new PptPresentationNotice(details, resume, hidden, timings, _legacyFilesDetected,
+            degraded, _offerInkMappingReview, _inkMappingSummary, _backupDirectory)
+        {
+            LegacyDirectories = _legacyDirectories,
+        };
+        PresentationNotice?.Invoke(_activeNotice);
     }
 
     private async Task LoadLargePresentationDetailsAsync(PptSnapshot snapshot)
@@ -544,7 +707,7 @@ public sealed class PptInkSession : IDisposable
         {
             var details = await _interop.GetPresentationDetailsAsync(loading.Token);
             if (_disposed || loading.IsCancellationRequested || !ReferenceEquals(_detailsLoading, loading)
-                || _last.Presentation?.Identity != snapshot.Presentation.Identity) return;
+                || !SamePresentation(_last.Presentation, snapshot.Presentation)) return;
             if (details is not null) OfferPresentationNotice(snapshot, details);
         }
         catch (OperationCanceledException) { }
@@ -612,6 +775,8 @@ public sealed class PptInkSession : IDisposable
     {
         if (InkManagedExternally()) return;
         if (_store is null || _loadedPresentation is null || !AutoSavePresentationInk()) return;
+        // "Later" keeps the old choice available. An empty manifest would hide it forever.
+        if (_legacyDirectories.Count > 0 && _slides.Values.All(strokes => strokes.Count == 0)) return;
         try { _store.Save(BuildArchive(includeDeferred: false)); }
         catch (Exception ex) { Failed?.Invoke(new PptFailure("Save presentation ink", ex.Message, 0)); }
     }
@@ -681,18 +846,20 @@ public sealed class PptInkSession : IDisposable
         }
     }
 
-    private static bool SamePresentation(PptPresentationInfo a, PptPresentationInfo b)
+    /// <summary>Saved presentations follow their location across COM proxy changes.
+    /// Two unsaved decks require a matching connection identity.</summary>
+    public static bool SamePresentation(PptPresentationInfo a, PptPresentationInfo b)
     {
         if (a is null || b is null) return a is null && b is null;
-        if (string.Equals(a.Identity, b.Identity, StringComparison.Ordinal)) return true;
-        if (a.HasSavedPath && b.HasSavedPath && !string.IsNullOrWhiteSpace(a.FullName) && !string.IsNullOrWhiteSpace(b.FullName))
-            return string.Equals(a.FullName, b.FullName, StringComparison.OrdinalIgnoreCase);
-        return !a.HasSavedPath && !b.HasSavedPath && a.SlideCount == b.SlideCount &&
-            string.Equals(a.Name, b.Name, StringComparison.Ordinal) && a.SlideWidth == b.SlideWidth && a.SlideHeight == b.SlideHeight;
+        if (ReferenceEquals(a, b)) return true;
+        if (a.HasSavedPath != b.HasSavedPath) return false;
+        if (a.HasSavedPath && PptInkFileStore.SameLocation(a, b)) return true;
+        return !string.IsNullOrEmpty(a.Identity) && string.Equals(a.Identity, b.Identity, StringComparison.Ordinal) &&
+            string.Equals(a.FullName, b.FullName, StringComparison.Ordinal) && string.Equals(a.Name, b.Name, StringComparison.Ordinal);
     }
 
     private static bool SameSlideState(PptSnapshot a, PptSnapshot b) =>
-        a.State == b.State && SamePresentation(a.Presentation, b.Presentation) &&
+        a.State == b.State && a.Presentation?.SlideCount == b.Presentation?.SlideCount && SamePresentation(a.Presentation, b.Presentation) &&
         a.Slide?.SlideId == b.Slide?.SlideId && a.Slide?.Index == b.Slide?.Index &&
         a.ShowPosition == b.ShowPosition && a.WindowHandle == b.WindowHandle;
 

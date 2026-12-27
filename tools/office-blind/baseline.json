@@ -1,0 +1,674 @@
+{
+  "renderer": "60b3e0ae2de436a2b572bf95f406ded38b434d7b5eb795436d71c0f778807a36",
+  "lock": "62e97427060f3a626bdbc3d325505cde0073db9ff9c49ec342c99c6801273ced",
+  "references": "0678c79a64e5f815bf0b8278660425f475193571c09fe6f24d060383073c63e8",
+  "browser": "Edg/159.0.0.0",
+  "report": "c0022174f331702f969c119491fffd905db8c3ae1c6707a5900d2369e65cb077",
+  "documents": [
+    {
+      "name": "uk-sm1.doc",
+      "catalog": "uk",
+      "tier": "static",
+      "expected": 2,
+      "actual": 3,
+      "compared": 2,
+      "recall": 0.99854,
+      "precision": 0.99081,
+      "text": [],
+      "layout": [],
+      "passed": false,
+      "ink": true
+    },
+    {
+      "name": "uk-sm2.doc",
+      "catalog": "uk",
+      "tier": "static",
+      "expected": 4,
+      "actual": 4,
+      "compared": 4,
+      "recall": 0.99741,
+      "precision": 0.99741,
+      "text": [
+        2,
+        3
+      ],
+      "layout": [],
+      "passed": false,
+      "ink": true
+    },
+    {
+      "name": "uk-sm4.doc",
+      "catalog": "uk",
+      "tier": "static",
+      "expected": 2,
+      "actual": 2,
+      "compared": 2,
+      "recall": 0.99922,
+      "precision": 0.99922,
+      "text": [],
+      "layout": [],
+      "passed": true,
+      "ink": true
+    },
+    {
+      "name": "uk-sm9.doc",
+      "catalog": "uk",
+      "tier": "static",
+      "expected": 2,
+      "actual": 3,
+      "compared": 2,
+      "recall": 0.99832,
+      "precision": 0.98949,
+      "text": [
+        1
+      ],
+      "layout": [
+        2
+      ],
+      "passed": false,
+      "ink": true
+    },
+    {
+      "name": "uk-sm13.doc",
+      "catalog": "uk",
+      "tier": "static",
+      "expected": 2,
+      "actual": 2,
+      "compared": 2,
+      "recall": 0.9977,
+      "precision": 0.9977,
+      "text": [],
+      "layout": [],
+      "passed": true,
+      "ink": true
+    },
+    {
+      "name": "uk-ho3.doc",
+      "catalog": "uk",
+      "tier": "static",
+      "expected": 2,
+      "actual": 2,
+      "compared": 2,
+      "recall": 1,
+      "precision": 1,
+      "text": [],
+      "layout": [],
+      "passed": true,
+      "ink": true
+    },
+    {
+      "name": "uk-quiz1.docx",
+      "catalog": "uk",
+      "tier": "static",
+      "expected": 3,
+      "actual": 3,
+      "compared": 3,
+      "recall": 0.98609,
+      "precision": 0.93167,
+      "text": [],
+      "layout": [],
+      "passed": true,
+      "ink": true
+    },
+    {
+      "name": "uk-quiz3.docx",
+      "catalog": "uk",
+      "tier": "static",
+      "expected": 3,
+      "actual": 3,
+      "compared": 3,
+      "recall": 0.98893,
+      "precision": 0.94281,
+      "text": [],
+      "layout": [],
+      "passed": true,
+      "ink": true
+    },
+    {
+      "name": "uk-quiz5.docx",
+      "catalog": "uk",
+      "tier": "static",
+      "expected": 9,
+      "actual": 10,
+      "compared": 9,
+      "recall": 0.97933,
+      "precision": 0.9136,
+      "text": [
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8
+      ],
+      "layout": [
+        2,
+        4,
+        5,
+        6,
+        7,
+        8
+      ],
+      "passed": false,
+      "ink": true
+    },
+    {
+      "name": "uk-quiz7.docx",
+      "catalog": "uk",
+      "tier": "static",
+      "expected": 6,
+      "actual": 7,
+      "compared": 6,
+      "recall": 0.98768,
+      "precision": 0.95054,
+      "text": [
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "layout": [
+        3,
+        6
+      ],
+      "passed": false,
+      "ink": true
+    },
+    {
+      "name": "uk-training1.docx",
+      "catalog": "uk",
+      "tier": "static",
+      "expected": 2,
+      "actual": 2,
+      "compared": 2,
+      "recall": 0.99607,
+      "precision": 0.95361,
+      "text": [],
+      "layout": [],
+      "passed": true,
+      "ink": true
+    },
+    {
+      "name": "uk-training3.docx",
+      "catalog": "uk",
+      "tier": "static",
+      "expected": 4,
+      "actual": 4,
+      "compared": 4,
+      "recall": 0.97859,
+      "precision": 0.96564,
+      "text": [
+        2,
+        4
+      ],
+      "layout": [],
+      "passed": false,
+      "ink": true
+    },
+    {
+      "name": "uk-slides1.pptx",
+      "catalog": "uk",
+      "tier": "static",
+      "expected": 7,
+      "actual": 7,
+      "compared": 7,
+      "recall": 0.99493,
+      "precision": 0.82841,
+      "text": [],
+      "layout": [],
+      "passed": true,
+      "ink": true
+    },
+    {
+      "name": "uk-slides2.ppt",
+      "catalog": "uk",
+      "tier": "static",
+      "expected": 8,
+      "actual": 8,
+      "compared": 8,
+      "recall": 0.99111,
+      "precision": 0.99617,
+      "text": [],
+      "layout": [],
+      "passed": true,
+      "ink": true
+    },
+    {
+      "name": "uk-slides3.pptx",
+      "catalog": "uk",
+      "tier": "static",
+      "expected": 15,
+      "actual": 15,
+      "compared": 15,
+      "recall": 0.99567,
+      "precision": 0.86012,
+      "text": [],
+      "layout": [],
+      "passed": true,
+      "ink": true
+    },
+    {
+      "name": "uk-lecturer.pptx",
+      "catalog": "uk",
+      "tier": "static",
+      "expected": 15,
+      "actual": 15,
+      "compared": 15,
+      "recall": 0.99556,
+      "precision": 0.85691,
+      "text": [],
+      "layout": [],
+      "passed": true,
+      "ink": true
+    },
+    {
+      "name": "vic-facts-ar.docx",
+      "catalog": "vic",
+      "tier": "passive",
+      "expected": 2,
+      "actual": 3,
+      "compared": 2,
+      "recall": 0.94093,
+      "precision": 0.94093,
+      "text": [
+        1,
+        2
+      ],
+      "layout": [
+        1,
+        2
+      ],
+      "passed": false,
+      "ink": true
+    },
+    {
+      "name": "vic-facts-en.docx",
+      "catalog": "vic",
+      "tier": "passive",
+      "expected": 2,
+      "actual": 4,
+      "compared": 2,
+      "recall": 0.99952,
+      "precision": 0.99952,
+      "text": [
+        1,
+        2
+      ],
+      "layout": [
+        1,
+        2
+      ],
+      "passed": false,
+      "ink": true
+    },
+    {
+      "name": "vic-facts-zh-hans.docx",
+      "catalog": "vic",
+      "tier": "passive",
+      "expected": 2,
+      "actual": 3,
+      "compared": 2,
+      "recall": 0.99752,
+      "precision": 0.99814,
+      "text": [
+        1,
+        2
+      ],
+      "layout": [
+        1,
+        2
+      ],
+      "passed": false,
+      "ink": true
+    },
+    {
+      "name": "vic-facts-zh-hant.docx",
+      "catalog": "vic",
+      "tier": "passive",
+      "expected": 2,
+      "actual": 3,
+      "compared": 2,
+      "recall": 0.99857,
+      "precision": 0.99857,
+      "text": [
+        2
+      ],
+      "layout": [
+        1,
+        2
+      ],
+      "passed": false,
+      "ink": true
+    },
+    {
+      "name": "vic-guide-en.docx",
+      "catalog": "vic",
+      "tier": "passive",
+      "expected": 2,
+      "actual": 4,
+      "compared": 2,
+      "recall": 0.99912,
+      "precision": 0.99912,
+      "text": [
+        1,
+        2
+      ],
+      "layout": [],
+      "passed": false,
+      "ink": true
+    },
+    {
+      "name": "vic-guide-ar.docx",
+      "catalog": "vic",
+      "tier": "passive",
+      "expected": 2,
+      "actual": 2,
+      "compared": 2,
+      "recall": 0.74546,
+      "precision": 0.74566,
+      "text": [
+        1,
+        2
+      ],
+      "layout": [
+        2
+      ],
+      "passed": false,
+      "ink": true
+    },
+    {
+      "name": "vic-guide-zh-hans.docx",
+      "catalog": "vic",
+      "tier": "passive",
+      "expected": 2,
+      "actual": 2,
+      "compared": 2,
+      "recall": 0.99922,
+      "precision": 1,
+      "text": [],
+      "layout": [
+        2
+      ],
+      "passed": false,
+      "ink": true
+    },
+    {
+      "name": "vic-letter-ar.docx",
+      "catalog": "vic",
+      "tier": "passive",
+      "expected": 2,
+      "actual": 3,
+      "compared": 2,
+      "recall": 0.94575,
+      "precision": 0.94575,
+      "text": [
+        1,
+        2
+      ],
+      "layout": [
+        1,
+        2
+      ],
+      "passed": false,
+      "ink": true
+    },
+    {
+      "name": "vic-letter-zh-hans.docx",
+      "catalog": "vic",
+      "tier": "passive",
+      "expected": 2,
+      "actual": 2,
+      "compared": 2,
+      "recall": 1,
+      "precision": 1,
+      "text": [
+        2
+      ],
+      "layout": [
+        2
+      ],
+      "passed": false,
+      "ink": true
+    },
+    {
+      "name": "vic-letter-zh-hant.docx",
+      "catalog": "vic",
+      "tier": "passive",
+      "expected": 2,
+      "actual": 3,
+      "compared": 2,
+      "recall": 1,
+      "precision": 1,
+      "text": [
+        2
+      ],
+      "layout": [
+        2
+      ],
+      "passed": false,
+      "ink": true
+    },
+    {
+      "name": "py4e-pythonlearn-09-dictionaries.pptx",
+      "catalog": "py4e",
+      "tier": "passive",
+      "expected": 30,
+      "actual": 30,
+      "compared": 30,
+      "recall": 0.9996,
+      "precision": 0.98514,
+      "text": [],
+      "layout": [],
+      "passed": true,
+      "ink": true
+    },
+    {
+      "name": "umd-part3.ppt",
+      "catalog": "umd",
+      "tier": "static",
+      "expected": 12,
+      "actual": 12,
+      "compared": 12,
+      "recall": 0.9885,
+      "precision": 0.99697,
+      "text": [],
+      "layout": [],
+      "passed": true,
+      "ink": true
+    },
+    {
+      "name": "umd-chapter10.ppt",
+      "catalog": "umd",
+      "tier": "static",
+      "expected": 25,
+      "actual": 25,
+      "compared": 25,
+      "recall": 0.99254,
+      "precision": 0.99762,
+      "text": [],
+      "layout": [],
+      "passed": true,
+      "ink": true
+    },
+    {
+      "name": "umd-chapter15.ppt",
+      "catalog": "umd",
+      "tier": "static",
+      "expected": 37,
+      "actual": 37,
+      "compared": 37,
+      "recall": 0.99128,
+      "precision": 0.99714,
+      "text": [],
+      "layout": [],
+      "passed": true,
+      "ink": true
+    },
+    {
+      "name": "umd-chapter20.ppt",
+      "catalog": "umd",
+      "tier": "static",
+      "expected": 26,
+      "actual": 26,
+      "compared": 26,
+      "recall": 0.99194,
+      "precision": 0.99764,
+      "text": [],
+      "layout": [],
+      "passed": true,
+      "ink": true
+    },
+    {
+      "name": "umd-chapter23.ppt",
+      "catalog": "umd",
+      "tier": "static",
+      "expected": 14,
+      "actual": 14,
+      "compared": 14,
+      "recall": 0.97875,
+      "precision": 0.99128,
+      "text": [],
+      "layout": [
+        4
+      ],
+      "passed": false,
+      "ink": true
+    },
+    {
+      "name": "cos518-l8-flash.pptx",
+      "catalog": "cos518",
+      "tier": "static",
+      "expected": 19,
+      "actual": 19,
+      "compared": 19,
+      "recall": 0.99635,
+      "precision": 0.99668,
+      "text": [],
+      "layout": [
+        14
+      ],
+      "passed": false,
+      "ink": true
+    },
+    {
+      "name": "cos518-l10-mapreduce.pptx",
+      "catalog": "cos518",
+      "tier": "static",
+      "expected": 13,
+      "actual": 13,
+      "compared": 13,
+      "recall": 0.99896,
+      "precision": 0.99948,
+      "text": [],
+      "layout": [],
+      "passed": true,
+      "ink": true
+    },
+    {
+      "name": "cos518-l11-streaming.pptx",
+      "catalog": "cos518",
+      "tier": "static",
+      "expected": 12,
+      "actual": 12,
+      "compared": 12,
+      "recall": 1,
+      "precision": 1,
+      "text": [],
+      "layout": [],
+      "passed": true,
+      "ink": true
+    },
+    {
+      "name": "cos518-l13-ml.pptx",
+      "catalog": "cos518",
+      "tier": "static",
+      "expected": 11,
+      "actual": 11,
+      "compared": 11,
+      "recall": 0.99953,
+      "precision": 0.99766,
+      "text": [],
+      "layout": [],
+      "passed": true,
+      "ink": true
+    },
+    {
+      "name": "grs-map.doc",
+      "catalog": "grs",
+      "tier": "static",
+      "expected": 2,
+      "actual": 2,
+      "compared": 2,
+      "recall": 1,
+      "precision": 1,
+      "text": [
+        2
+      ],
+      "layout": [
+        2
+      ],
+      "passed": false,
+      "ink": true
+    },
+    {
+      "name": "grs-photograph.doc",
+      "catalog": "grs",
+      "tier": "static",
+      "expected": 2,
+      "actual": 2,
+      "compared": 2,
+      "recall": 1,
+      "precision": 1,
+      "text": [],
+      "layout": [],
+      "passed": true,
+      "ink": true
+    },
+    {
+      "name": "grs-poster.doc",
+      "catalog": "grs",
+      "tier": "static",
+      "expected": 2,
+      "actual": 2,
+      "compared": 2,
+      "recall": 1,
+      "precision": 1,
+      "text": [
+        2
+      ],
+      "layout": [],
+      "passed": false,
+      "ink": true
+    },
+    {
+      "name": "grs-document.doc",
+      "catalog": "grs",
+      "tier": "static",
+      "expected": 2,
+      "actual": 2,
+      "compared": 2,
+      "recall": 1,
+      "precision": 1,
+      "text": [],
+      "layout": [],
+      "passed": true,
+      "ink": true
+    },
+    {
+      "name": "grs-av-sheet.doc",
+      "catalog": "grs",
+      "tier": "static",
+      "expected": 2,
+      "actual": 2,
+      "compared": 2,
+      "recall": 1,
+      "precision": 1,
+      "text": [],
+      "layout": [],
+      "passed": true,
+      "ink": true
+    }
+  ]
+}

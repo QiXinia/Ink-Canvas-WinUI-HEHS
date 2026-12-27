@@ -436,6 +436,8 @@
   "controls.boardCloud.uploadCurrent": "Загрузить текущую доску",
   "controls.boardCloud.openCopy": "Открыть облачную копию · {0}",
   "controls.boardCloud.processing": "Обработка…",
+  "controls.boardCloud.mobileNotice": "Сеанс завершится при закрытии этой панели. Загрузите всю доску вручную. Скачанные доски сохраняются как копии в библиотеке.",
+  "controls.boardCloud.transferLimit": "Ограничение на одну доску на этом устройстве — {0} МиБ.",
   "controls.pdfOrganizer.browse": "Обзор",
   "controls.pdfOrganizer.organize": "Упорядочить",
   "controls.pdfOrganizer.moveUp": "Вверх",

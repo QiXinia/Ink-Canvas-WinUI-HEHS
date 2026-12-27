@@ -25,6 +25,18 @@ public interface ICanvasToolsHost
     event Action TargetChanged;
 }
 
+/// <summary>A one-based position on the main whiteboard. No document or content is exposed.</summary>
+public sealed record BoardPageStatus(int Index, int Count, bool Busy);
+
+/// <summary>
+/// Optional capability. Capture and call on the UI thread. A step of zero reads
+/// the position. A null handle or result means a new pairing is required.
+/// </summary>
+public interface IBoardPageControlHost
+{
+    Func<int, BoardPageStatus> CaptureBoardNavigation();
+}
+
 public interface IAnalyticGeometryService
 {
     void Open();

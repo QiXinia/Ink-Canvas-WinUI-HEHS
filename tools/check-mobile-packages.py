@@ -1,0 +1,85 @@
+"""Verify that both app packages actually ship the same offline document engine.
+
+Run after building both clients. Pass explicit .apk or .hap paths for single-package checks.
+"""
+import hashlib
+import json
+from pathlib import Path
+import sys
+from zipfile import ZipFile
+
+ROOT = Path(__file__).resolve().parent.parent
+ENGINE = ROOT / "harmony/entry/src/main/resources/rawfile/courseware"
+CONTRACT = json.loads((ROOT / "shared/courseware/contract.json").read_text(encoding="utf-8"))
+LOCALES = json.loads((ROOT / "parity/i18n/locales.json").read_text(encoding="utf-8"))["locales"]
+
+
+def verify(path):
+    android = path.suffix == ".apk"
+    if not android and path.suffix != ".hap":
+        raise ValueError(f"Expected APK or HAP: {path}")
+    base = "assets/" if android else "resources/rawfile/courseware/"
+    assets = {name for files in CONTRACT["resources"].values() for name in files}
+    notices = {p.name for p in ENGINE.iterdir() if p.name.endswith((".LICENSE", ".ATTRIBUTION", ".SOURCE.txt"))}
+    issues = []
+    with ZipFile(path) as package:
+        entries = package.namelist()
+
+        def compare(name, reference, structured=False):
+            if entries.count(name) != 1:
+                issues.append(f"{name} occurs {entries.count(name)} times")
+                return
+            expected = reference.read_bytes()
+            member = package.getinfo(name)
+            if member.file_size > len(expected) * 2 + 1024:
+                issues.append(f"{name} exceeds its expected size")
+                return
+            actual = package.read(member)
+            if structured:
+                if json.loads(actual) != json.loads(expected):
+                    issues.append(f"{name} JSON does not match the source")
+            elif hashlib.sha256(actual).digest() != hashlib.sha256(expected).digest():
+                issues.append(f"{name} is different from {reference.name}")
+
+        for name in sorted(assets | notices):
+            packaged = "x2t.wasm.gzip" if android and name == "x2t.wasm.gz" else name
+            compare(base + packaged, ENGINE / name)
+        if base + "x2t.wasm" in entries:
+            issues.append("Android unpacked the converter. The bridge requires the original gzip bytes.")
+        for font in ("FluentSystemIcons.ttf", "FluentSystemIcons-Regular.ttf"):
+            entry = "assets/" + font if android else "resources/rawfile/fonts/" + font
+            compare(entry, ROOT / "src/InkCanvas.App/Assets" / font)
+        if android:
+            compare("assets/icon-map.json", ROOT / "parity/icon-map.json", True)
+            compare("assets/glyphs.json", ROOT / "parity/glyphs.json", True)
+            compare("assets/mobile-strings.json", ROOT / "android/app/src/main/assets/mobile-strings.json", True)
+            compare("assets/locales.json", ROOT / "parity/i18n/locales.json", True)
+            compare("assets/TimerDownNotice.wav", ENGINE.parent / "TimerDownNotice.wav")
+        language_count = 0
+        for language in LOCALES:
+            if android:
+                if not language["packId"]:
+                    for file in (ROOT / "parity/i18n/catalog" / language["tag"]).glob("*.json"):
+                        compare("assets/en-US/" + file.name, file, True)
+                    language_count += 1
+                    continue
+                entry = "assets/" + language["packId"] + "/strings.json"
+            elif language["builtIn"]["harmony"]:
+                continue  # Those tables are compiled into modules.abc rather than packaged as JSON.
+            else:
+                entry = "resources/rawfile/i18n/" + language["tag"] + ".json"
+            compare(entry, ROOT / "language-packs" / language["packId"] / "strings.json", True)
+            language_count += 1
+    if issues:
+        print(f"FAIL {path.name}", *issues, sep="\n  ")
+        return False
+    print(f"PASS {path.name} - {len(assets)} renderer assets, {len(notices)} notices, both icon fonts, {language_count} JSON locales")
+    return True
+
+
+if __name__ == "__main__":
+    paths = [Path(arg) for arg in sys.argv[1:]] or [
+        ROOT / "android/app/build/outputs/apk/debug/app-debug.apk",
+        ROOT / "harmony/entry/build/default/outputs/default/entry-default-unsigned.hap",
+    ]
+    sys.exit(0 if all([verify(file) for file in paths]) else 1)

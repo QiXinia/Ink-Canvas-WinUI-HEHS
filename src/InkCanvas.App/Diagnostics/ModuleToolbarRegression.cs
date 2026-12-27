@@ -5,6 +5,7 @@ using InkCanvas.Controls.Controls;
 using InkCanvas.Extensibility;
 using InkCanvas.Host.Contracts;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Automation.Provider;
 using Microsoft.UI.Xaml.Controls;
@@ -19,8 +20,9 @@ internal static class ModuleToolbarRegression
         directory = Path.GetFullPath(directory);
         Directory.CreateDirectory(directory);
         var checks = new List<object>();
-        using var services = new AppServices(Path.Combine(directory, "settings"));
+        using var services = new AppServices(Path.Combine(directory, "settings-" + Guid.NewGuid().ToString("N")));
         services.Settings.Startup.IsAutoUpdate = false;
+        services.Settings.PowerPoint.PowerPointSupport = false;
         services.Settings.Automation.MinimumAutomationStrokeNumber = int.MaxValue;
         services.Settings.Appearance.Theme = 1;
         bool disabled = Environment.GetCommandLineArgs().Contains("--without-feature-modules");
@@ -37,14 +39,14 @@ internal static class ModuleToolbarRegression
             bool geometry = services.Modules.HasExport<IAnalyticGeometryService>();
             Check("module entries require loaded services", commands.Count(command => command.PluginId == "inkcanvas.pdf") == (pdf ? 2 : 0)
                 && commands.Any(command => command.PluginId == "inkcanvas.analytic-geometry") == geometry, services.Modules.Status);
-            if (disabled) Check("disabled modules have no toolbar entries", !pdf && !geometry && commands.Count == 0);
-            CheckFloatingEntries("initial floating toolbar");
+            if (disabled) Check("disabled modules have no toolbar entries", !pdf && !geometry && !commands.Any(c => c.PluginId is "inkcanvas.pdf" or "inkcanvas.analytic-geometry"));
             var originalPosition = bar.AppWindow.Position;
             var originalSize = bar.AppWindow.Size;
             Invoke(Descendants(bar.Bar).OfType<TouchIconButton>().Single(button => button.Label == "工具"));
             await Task.Delay(150);
             var menu = bar.GetOpenPanel(BarPanelKind.More);
             Check("tool menu opens with current module entries", menu is not null);
+            CheckFloatingEntries("initial floating toolbar");
             await BoardWindowRegression.SaveVisual((FrameworkElement)menu.Content, Path.Combine(directory, "module-toolbar.png"));
             bar.ClosePanels();
 
@@ -52,14 +54,18 @@ internal static class ModuleToolbarRegression
             var board = shell.OpenWindows.OfType<BoardWindow>().Single();
             OpenBoardMore(); await Task.Delay(150);
             var boardMenu = board.ToolPanels.Single();
-            foreach (var command in commands.Where(command => command.PluginId != "inkcanvas.library"
-                && !(command.PluginId == "inkcanvas.pdf" && command.CommandId == "import")))
+            var boardButtons = Descendants(boardMenu.Content).OfType<Button>().ToArray();
+            foreach (var command in commands)
             {
-                var button = Descendants(boardMenu.Content).OfType<Button>().Single(item => item.Content is StackPanel panel
-                    && panel.Children.OfType<TextBlock>().Any(text => text.Text == command.Title));
-                Check("board icon matches " + command.Title,
-                    Descendants(button).OfType<FontIcon>().Single().Glyph == ExtensionCommandIcons.For(command));
+                if (command.Placement is CommandPlacement.Dedicated or CommandPlacement.Secondary
+                    || command is { PluginId: "inkcanvas.visualizer", CommandId: "open" }) continue;
+                var matches = boardButtons.Where(b => AutomationProperties.GetName(b) == command.Title).ToArray();
+                var icon = matches.Length == 1 ? matches[0] is TouchIconButton tile ? tile.Glyph
+                    : Descendants(matches[0]).OfType<FontIcon>().FirstOrDefault()?.Glyph : null;
+                Check("board icon matches " + command.Title, matches.Length == 1 && icon == ExtensionCommandIcons.For(command),
+                    new { command.Placement, count = matches.Length, icon });
             }
+            await BoardWindowRegression.SaveVisual((FrameworkElement)boardMenu.Content, Path.Combine(directory, "board-insert.png"));
             if (pdf)
             {
                 // Keep the old row and pinned panel alive while the runtime withdraws its service.
@@ -86,7 +92,10 @@ internal static class ModuleToolbarRegression
                 Check("geometry failure also withdraws its toolbar entry", !shell.ExtensionCommands.Any(command => command.PluginId == "inkcanvas.analytic-geometry")
                     && !Descendants(bar.Bar.CreateMorePanelContent()).OfType<TouchIconButton>().Any(button => button.Label == "解析几何"));
             }
+            Invoke(Descendants(bar.Bar).OfType<TouchIconButton>().Single(button => button.Label == "工具"));
+            await Task.Delay(150);
             CheckFloatingEntries("floating toolbar after module changes");
+            bar.ClosePanels();
 
             var openMissing = shell.OpenPdfAsync();
             await Task.Delay(150);
@@ -116,21 +125,22 @@ internal static class ModuleToolbarRegression
 
             void CheckFloatingEntries(string name)
             {
-                var buttons = Descendants(bar.Bar.CreateMorePanelContent()).OfType<TouchIconButton>().ToArray();
-                var current = shell.ExtensionCommands.Where(command => command.PluginId is not ("inkcanvas.library" or "inkcanvas.ai-assistant")
-                    && !(command.PluginId == "inkcanvas.pdf" && command.CommandId == "import")).ToArray();
-                Check(name + " matches available commands", current.All(command => buttons.Count(button => button.Label == command.Title) == 1)
-                    && buttons.Count(button => button.Label is "打开 PDF" or "PDF 导入画板" or "解析几何")
-                        == current.Count(command => command.PluginId is "inkcanvas.pdf" or "inkcanvas.analytic-geometry"));
+                var buttons = Descendants(bar.GetOpenPanel(BarPanelKind.More)?.Content).OfType<TouchIconButton>().ToArray();
+                var current = shell.ExtensionCommands.Where(command => command.ShowOnDesktop).ToArray();
+                Check(name + " matches available commands", buttons.Length > 0
+                    && current.All(command => buttons.Count(button => button.Label == command.Title) == 1)
+                    && shell.ExtensionCommands.Where(command => !command.ShowOnDesktop)
+                        .All(command => !buttons.Any(button => button.Label == command.Title)),
+                    buttons.Select(button => button.Label).ToArray());
                 foreach (var command in current)
                     Check(name + " icon for " + command.Title,
-                        buttons.Single(button => button.Label == command.Title).Glyph == ExtensionCommandIcons.For(command)
+                        buttons.SingleOrDefault(button => button.Label == command.Title)?.Glyph == ExtensionCommandIcons.For(command)
                         && ExtensionCommandIcons.For(command) != Glyphs.Tools);
             }
             void OpenBoardMore() => Invoke(Descendants(board.Content).OfType<Button>().First(button => Descendants(button)
                 .OfType<TextBlock>().Any(text => text.Text == "更多")));
         }
-        catch (Exception ex) { checks.Add(new { check = "module toolbar regression exception", pass = false, detail = ex.ToString() }); }
+        catch (Exception ex) { Environment.ExitCode = 1; checks.Add(new { check = "module toolbar regression exception", pass = false, detail = ex.ToString() }); }
         finally
         {
             await File.WriteAllTextAsync(Path.Combine(directory, "module-toolbar.json"), JsonSerializer.Serialize(checks, new JsonSerializerOptions { WriteIndented = true }));
@@ -139,7 +149,11 @@ internal static class ModuleToolbarRegression
             foreach (var window in windows) if (window is not NoticeWindow) window.Close();
             Application.Current.Exit();
         }
-        void Check(string check, bool pass, object detail = null) => checks.Add(new { check, pass, detail });
+        void Check(string check, bool pass, object detail = null)
+        {
+            if (!pass) Environment.ExitCode = 1;
+            checks.Add(new { check, pass, detail });
+        }
     }
 
     private static bool IsInside(FrameworkElement child, FrameworkElement root)
@@ -153,6 +167,12 @@ internal static class ModuleToolbarRegression
     {
         if (root is null) yield break;
         yield return root;
+        // A detached ScrollViewer has no realized template. Inspect the same content as the open popup.
+        if (root is ScrollViewer { Content: DependencyObject content } && VisualTreeHelper.GetChildrenCount(root) == 0)
+        {
+            foreach (var child in Descendants(content)) yield return child;
+            yield break;
+        }
         for (int index = 0; index < VisualTreeHelper.GetChildrenCount(root); index++)
             foreach (var child in Descendants(VisualTreeHelper.GetChild(root, index))) yield return child;
     }

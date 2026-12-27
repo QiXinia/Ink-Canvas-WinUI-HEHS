@@ -22,7 +22,8 @@ internal static class StylusRegression
     {
         Directory.CreateDirectory(directory);
         var checks = new List<object>();
-        using var services = new AppServices(Path.Combine(directory, "settings"));
+        using var data = new DiagnosticWorkspace();
+        using var services = new AppServices(data.Settings);
         services.Settings.Startup.IsAutoUpdate = false;
         services.Settings.PowerPoint.PowerPointSupport = false;
         services.Settings.Archive.SaveOnExit = false;
@@ -147,7 +148,7 @@ internal static class StylusRegression
             services.Board.Current.OnPointerHover(pen with { BarrelButton = true });
             Check("module disposal detaches its pointer listeners", services.Board.Current.Tool == InkTool.Pen);
         }
-        catch (Exception ex) { checks.Add(new { check = "stylus regression exception", passed = false, error = ex.ToString() }); }
+        catch (Exception ex) { Environment.ExitCode = 1; checks.Add(new { check = "stylus regression exception", passed = false, error = ex.ToString() }); }
         finally
         {
             window?.Close();
@@ -155,7 +156,11 @@ internal static class StylusRegression
             await File.WriteAllTextAsync(Path.Combine(directory, "stylus-check.json"), JsonSerializer.Serialize(checks, new JsonSerializerOptions { WriteIndented = true }));
             shell.Dispose(); Application.Current.Exit();
         }
-        void Check(string name, bool passed) => checks.Add(new { check = name, passed });
+        void Check(string name, bool passed)
+        {
+            if (!passed) Environment.ExitCode = 1;
+            checks.Add(new { check = name, passed });
+        }
     }
     private sealed class InputTestHost(string directory, ICanvasToolsHost canvas) : IStylusInputHost
     {

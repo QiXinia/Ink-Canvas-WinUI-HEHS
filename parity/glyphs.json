@@ -18,6 +18,12 @@
       "segoeCodepoint": "U+E7E6"
     },
     {
+      "name": "Laser",
+      "codepoint": "U+EF1F",
+      "char": "",
+      "target": null
+    },
+    {
       "name": "Eraser",
       "codepoint": "U+E5F2",
       "char": "",
@@ -123,6 +129,14 @@
       "target": "sys.symbol.camera",
       "fluentName": "camera",
       "segoeCodepoint": "U+E722"
+    },
+    {
+      "name": "Share",
+      "codepoint": "U+F6B9",
+      "char": "",
+      "target": "sys.symbol.square_and_arrow_up",
+      "fluentName": "share",
+      "segoeCodepoint": "U+E72D"
     },
     {
       "name": "Video",

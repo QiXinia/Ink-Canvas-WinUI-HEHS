@@ -2,6 +2,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Text.Json;
 using System.Windows.Ink;
+using System.Windows.Input;
 using System.Xml;
 using System.Xml.Linq;
 
@@ -11,7 +12,8 @@ internal sealed class LegacyPage
 {
     internal static readonly XNamespace Wpf = "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
     private const int MiB = 1024 * 1024;
-    private readonly List<object> _strokes = new(), _images = new(), _media = new();
+    private readonly List<object> _strokes = new(), _images = new(), _media = new(), _texts = new();
+    private int _textCharacters;
     private long _nextLayer, _mediaBytes;
 
     internal static LegacyPage Read(string path)
@@ -37,7 +39,7 @@ internal sealed class LegacyPage
     internal void Write(Stream output) => JsonSerializer.Serialize(output, new
     {
         Format = "inkcanvas-board", Version = 1,
-        Pages = new[] { new { Strokes = _strokes, Images = _images, Media = _media } }
+        Pages = new[] { new { Strokes = _strokes, Images = _images, Media = _media, TextObjects = _texts } }
     });
 
     private void ReadStrokes(Stream input)
@@ -50,15 +52,42 @@ internal sealed class LegacyPage
                 throw new InvalidDataException("旧版笔迹超出导入上限。");
             var a = stroke.DrawingAttributes;
             var c = a.Color;
+            // Ellipse45 is the closest supported tip for a flat WPF pen. Its zero angle is -45°.
+            var tip = a.StylusTipTransform;
+            double horizontal = a.Width * Math.Sqrt(tip.M11 * tip.M11 + tip.M12 * tip.M12);
+            double vertical = a.Height * Math.Sqrt(tip.M21 * tip.M21 + tip.M22 * tip.M22);
+            double width = Math.Max(horizontal, vertical);
+            if (!double.IsFinite(width) || width <= 0 || width > float.MaxValue / 2)
+                throw new InvalidDataException("旧版笔尖尺寸无效。");
+            bool ellipse = Math.Min(horizontal, vertical) < width * .8;
+            double rotation = vertical > horizontal ? Math.Atan2(tip.M22, tip.M21) : Math.Atan2(tip.M12, tip.M11);
+            var description = stroke.StylusPoints.Description;
+            var xTilt = TiltProperty(description, StylusPointProperties.XTiltOrientation);
+            var yTilt = TiltProperty(description, StylusPointProperties.YTiltOrientation);
             _strokes.Add(new
             {
                 Color = ((uint)c.A << 24) | ((uint)c.R << 16) | ((uint)c.G << 8) | c.B,
-                Width = a.Width, Highlighter = a.IsHighlighter, HighlighterAlpha = (byte)(c.A == 255 ? 128 : c.A),
+                Width = width, Highlighter = a.IsHighlighter, HighlighterAlpha = (byte)(c.A == 255 ? 128 : c.A),
+                Nib = ellipse ? 1 : 0, NibRotation = ellipse ? rotation + Math.PI / 4 : 0,
                 LayerOrder = _nextLayer++,
                 Points = stroke.StylusPoints.Select(p => new[] { p.X, p.Y, p.PressureFactor,
-                    a.Width * (a.IgnorePressure ? 1 : .25 + 1.5 * p.PressureFactor), 0d }).ToArray()
+                    width * (a.IgnorePressure ? 1 : .25 + 1.5 * p.PressureFactor), 0d,
+                    TiltDegrees(p, xTilt), TiltDegrees(p, yTilt), a.IgnorePressure ? 0d : 1d }).ToArray()
             });
         }
+    }
+
+    private static StylusPointPropertyInfo TiltProperty(StylusPointDescription description, StylusPointProperty property)
+        => description.HasProperty(property) ? description.GetPropertyInfo(property) : null;
+
+    private static double TiltDegrees(StylusPoint point, StylusPointPropertyInfo property)
+    {
+        if (property is null || property.Resolution <= 0 || !float.IsFinite(property.Resolution)) return 0;
+        double value = point.GetPropertyValue(property) / (double)property.Resolution;
+        if (property.Unit == StylusPointPropertyUnit.Radians) value *= 180 / Math.PI;
+        else if (property.Unit != StylusPointPropertyUnit.Degrees) return 0;
+        // Legacy devices sometimes encode a negative tilt as a positive 0..360 degree angle.
+        return Math.Clamp(Math.IEEERemainder(value, 360), -90, 90);
     }
 
     private void ReadArchive(ZipArchive archive)
@@ -96,6 +125,15 @@ internal sealed class LegacyPage
 
     private void ReadElement(XElement element, Dictionary<string, ZipArchiveEntry> entries)
     {
+        if (element.Name == Wpf + "TextBlock" || element.Name == Wpf + "TextBox")
+        {
+            string content = LegacyText.ReadContent(element);
+            if (string.IsNullOrWhiteSpace(content)) return;
+            if (_texts.Count >= 2048 || (_textCharacters += content.Length) > 1024 * 1024)
+                throw new InvalidDataException("白板文字总量超过导入上限。");
+            _texts.Add(LegacyText.ToBoardText(element, content, _nextLayer++));
+            return;
+        }
         bool video = element.Name == Wpf + "MediaElement";
         if (!video && element.Name != Wpf + "Image")
             throw new InvalidDataException($"不支持旧版画布对象 {element.Name.LocalName}。");

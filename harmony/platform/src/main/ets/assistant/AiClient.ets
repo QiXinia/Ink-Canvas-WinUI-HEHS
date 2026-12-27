@@ -3,7 +3,8 @@
 // 用 requestInStream + dataReceive 逐块喂 SseParser，首 token 超时与 Abort 均保留已生成内容。
 import { http } from '@kit.NetworkKit';
 import { util } from '@kit.ArkTS';
-import { BusinessError } from '@kit.BasicServicesKit';
+import { AssistantProtocol, assistantEndpoint, assistantHeaders, assistantProviderBody, t } from '@inkcanvas/core';
+import { readAssistantKey } from './AssistantKeyStore';
 import { AssistantMode, AssistantRole, AssistantEventType, SseParser, emptyEvent } from '@inkcanvas/core';
 import type { AssistantAttachment, AssistantEvent, AssistantRequest, AssistantToolDefinition, AssistantToolResult,
   AssistantViewport, InkStrokePayload } from '@inkcanvas/core';
@@ -51,10 +52,13 @@ export function buildPrompt(mode: number): string {
   return '请自动判断框选内容类型：公式转写、自动求解或图形释义，并给出结论。';
 }
 
+const SYSTEM_PROMPT: string = '你是课堂白板 AI 助教，使用用户提问的语言回答，公式使用 LaTeX（行内 $...$，块级 $$...$$）。';
+
 export function buildPayload(request: AssistantRequest, model: string): string {
-  const messages: ChatMessage[] = [
-    { role: 'system', content: '你是课堂白板 AI 助教，回答使用简体中文，公式使用 LaTeX（行内 $...$，块级 $$...$$）。' }
-  ];
+  const messages: ChatMessage[] = [{ role: 'system', content: SYSTEM_PROMPT }];
+  if (request.Messages?.[0]?.Role === AssistantRole.Assistant) {
+    messages.push({ role: 'user', content: buildPrompt(request.InitialMode ?? request.Mode) });
+  }
   for (const message of request.Messages ?? []) {
     messages.push({ role: message.Role === AssistantRole.User ? 'user' : 'assistant', content: message.Text });
   }
@@ -75,6 +79,22 @@ export function buildPayload(request: AssistantRequest, model: string): string {
     toolResults: request.ToolResults
   };
   return JSON.stringify(payload);
+}
+
+export function buildAssistantBody(request: AssistantRequest, protocol: AssistantProtocol, model: string): string {
+  if (protocol === AssistantProtocol.Gateway) return buildPayload(request, model);
+  const history = request.Messages ?? [];
+  const last = history[history.length - 1];
+  const visual = request.ImageBase64.length > 0 || (request.Attachments ?? []).some(file => !!file.ImageBase64);
+  const selected = request.Mode === AssistantMode.Formula || request.Mode === AssistantMode.Solve ||
+    request.Mode === AssistantMode.Shape;
+  // A typed question replaces the automatic first prompt on direct providers.
+  // Keep the selected visual task in the instructions without rewriting chat history.
+  const hint = buildPrompt(request.Mode);
+  const include = visual && selected && last?.Role === AssistantRole.User && !!last.Text && last.Text !== hint &&
+    !(history[0]?.Role === AssistantRole.Assistant && request.InitialMode === request.Mode);
+  return assistantProviderBody(request, protocol, model, include ? SYSTEM_PROMPT + '\n' + hint : SYSTEM_PROMPT,
+    buildPrompt(request.InitialMode ?? request.Mode));
 }
 
 function tokenEvent(text: string): AssistantEvent {
@@ -201,7 +221,10 @@ class HttpStream implements AssistantStream {
   private request: http.HttpRequest | null = null;
   private timer: number = -1;
   private gotToken: boolean = false;
-  private parser: SseParser = new SseParser();
+  private parser: SseParser;
+  private status: number = 0;
+  private ended: boolean = false;
+  private received: number = 0;
   private decoder: util.TextDecoder = util.TextDecoder.create('utf-8', { ignoreBOM: true });
   private onEvent: AssistantEventSink;
   private onError: AssistantErrorSink;
@@ -217,70 +240,95 @@ class HttpStream implements AssistantStream {
     this.onEvent = onEvent;
     this.onError = onError;
     this.onDone = onDone;
+    this.parser = new SseParser(config.Protocol);
     const timeoutMs = config.TimeoutMs > 0 ? config.TimeoutMs : AI_DEFAULT_TIMEOUT_MS;
-    this.timer = setTimeout(() => {
-      if (!this.aborted && !this.gotToken) {
-        this.Abort();
-        this.onError('首 token 超时（' + timeoutMs + 'ms）');
-      }
-    }, timeoutMs);
+    this.timer = setTimeout(() => this.fail(t('modules.ai.network.firstTokenTimeout', timeoutMs)), timeoutMs);
+    void this.connect(config, request, timeoutMs).catch(() => this.fail(t('modules.ai.providerStream.requestFailed')));
+  }
 
-    const httpRequest = http.createHttp();
-    this.request = httpRequest;
-    httpRequest.on('dataReceive', (data: ArrayBuffer) => {
-      if (this.aborted) {
-        return;
-      }
+  private async connect(config: AiConfig, request: AssistantRequest, timeoutMs: number): Promise<void> {
+    let key: string;
+    try {
+      key = await readAssistantKey(config.CredentialId, config.Endpoint, config.Protocol);
+    } catch {
+      this.fail(t('modules.ai.connectionSettings.credentialsUnreadable'));
+      return;
+    }
+    if (this.aborted) return;
+    const endpoint = assistantEndpoint(config.Endpoint, config.Protocol, config.Model);
+    const body = buildAssistantBody(request, config.Protocol, config.Model);
+    const client = http.createHttp();
+    this.request = client;
+    client.on('dataReceive', (data: ArrayBuffer) => {
+      if (this.aborted || this.ended) return;
       try {
-        const text = this.decoder.decodeWithStream(new Uint8Array(data), { stream: true });
-        const events = this.parser.push(text);
-        for (let i = 0; i < events.length; i++) {
-          if (events[i].Type === AssistantEventType.Token || events[i].Type === AssistantEventType.ToolCall) {
-            this.gotToken = true;
-          }
-          this.onEvent(events[i]);
+        this.received += data.byteLength;
+        if (this.received > 8 * 1024 * 1024) {
+          this.fail(t('modules.ai.providerStream.requestFailed'));
+          return;
         }
-      } catch (decodeError) {
-        void decodeError;
+        this.deliver(this.parser.push(this.decoder.decodeToString(new Uint8Array(data), { stream: true })));
+      } catch {
+        this.fail(t('modules.ai.providerStream.requestFailed'));
       }
     });
+    client.on('dataEnd', () => {
+      if (this.aborted || this.ended) return;
+      this.ended = true;
+      this.finishIfReady();
+    });
+    const code = await client.requestInStream(endpoint, {
+      method: http.RequestMethod.POST, header: assistantHeaders(config.Protocol, key), extraData: body,
+      expectDataType: http.HttpDataType.STRING, maxRedirects: 0, connectTimeout: timeoutMs, readTimeout: timeoutMs * 4
+    });
+    if (this.aborted) return;
+    if (code < 200 || code >= 300) {
+      this.fail('HTTP ' + code);
+      return;
+    }
+    this.status = code;
+    this.finishIfReady();
+  }
 
-    const body = buildPayload(request, config.Model);
-    httpRequest.requestInStream(config.Endpoint, {
-      method: http.RequestMethod.POST,
-      header: { 'Content-Type': 'application/json', 'Accept': 'text/event-stream' },
-      extraData: body,
-      expectDataType: http.HttpDataType.STRING,
-      connectTimeout: timeoutMs,
-      readTimeout: timeoutMs * 4
-    }).then((code: number) => {
-      if (this.aborted) {
+  private deliver(events: AssistantEvent[]): void {
+    for (const event of events) {
+      if (this.aborted) return;
+      if (event.Type === AssistantEventType.Error) {
+        this.fail(t('modules.ai.providerStream.requestFailed'));
         return;
       }
-      this.clearTimer();
-      const rest = this.parser.flush();
-      for (let i = 0; i < rest.length; i++) {
-        if (rest[i].Type === AssistantEventType.Token || rest[i].Type === AssistantEventType.ToolCall) {
-          this.gotToken = true;
-        }
-        this.onEvent(rest[i]);
-      }
-      this.dispose();
-      if (code >= 200 && code < 300) {
-        this.onDone();
-      } else {
+      if (event.Type === AssistantEventType.Done) continue;
+      if (event.Type === AssistantEventType.Token && !event.Text) continue;
+      if (!this.gotToken) {
         this.gotToken = true;
-        this.onError('HTTP ' + code);
+        this.clearTimer();
       }
-    }).catch((error: BusinessError) => {
-      if (this.aborted) {
-        return;
-      }
-      this.clearTimer();
-      this.dispose();
-      this.gotToken = true;
-      this.onError(error.message.length > 0 ? error.message : '网络请求失败');
-    });
+      this.onEvent(event);
+    }
+  }
+
+  private finishIfReady(): void {
+    if (this.aborted || !this.status || !this.ended) return;
+    try {
+      this.deliver(this.parser.push(this.decoder.decodeToString(new Uint8Array(0), { stream: false })));
+      this.deliver(this.parser.flush());
+    } catch {
+      this.fail(t('modules.ai.providerStream.requestFailed'));
+      return;
+    }
+    if (this.aborted) return;
+    if (!this.gotToken) {
+      this.fail(t('modules.ai.providerRound.noContent'));
+      return;
+    }
+    this.Abort();
+    this.onDone();
+  }
+
+  private fail(message: string): void {
+    if (this.aborted) return;
+    this.Abort();
+    this.onError(message);
   }
 
   private clearTimer(): void {

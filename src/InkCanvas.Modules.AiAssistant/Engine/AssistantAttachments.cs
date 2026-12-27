@@ -1,7 +1,5 @@
-using System.IO.Compression;
 using System.Text;
 using System.Runtime.InteropServices.WindowsRuntime;
-using System.Xml.Linq;
 using InkCanvas.Core.Localization;
 using Windows.Graphics.Imaging;
 using Windows.Storage.Streams;
@@ -51,35 +49,8 @@ public static class AssistantAttachments
         if (!file.Exists) throw new FileNotFoundException(Loc.T("modules.ai.attachments.movedOrDeleted"), path);
         if (file.Length > 20 * 1024 * 1024) throw new InvalidDataException(Loc.T("modules.ai.attachments.fileTooLarge"));
         string extension = file.Extension.ToLowerInvariant();
-        if (extension is ".docx" or ".pptx" or ".xlsx" or ".odt")
-        {
-            return await Task.Run(() =>
-            {
-                using var archive = ZipFile.OpenRead(path);
-                var result = new StringBuilder();
-                var entries = archive.Entries.Where(entry => extension switch
-                {
-                    ".docx" => entry.FullName == "word/document.xml",
-                    ".pptx" => entry.FullName.StartsWith("ppt/slides/slide", StringComparison.Ordinal) && entry.FullName.EndsWith(".xml", StringComparison.Ordinal),
-                    ".xlsx" => entry.FullName == "xl/sharedStrings.xml" || entry.FullName.StartsWith("xl/worksheets/sheet", StringComparison.Ordinal) && entry.FullName.EndsWith(".xml", StringComparison.Ordinal),
-                    _ => entry.FullName == "content.xml",
-                }).OrderBy(entry => entry.FullName, StringComparer.Ordinal);
-                foreach (var entry in entries)
-                {
-                    token.ThrowIfCancellationRequested();
-                    if (entry.Length > 4 * 1024 * 1024) throw new InvalidDataException(Loc.T("modules.ai.attachments.textTooLarge"));
-                    using var stream = entry.Open();
-                    var document = XDocument.Load(stream);
-                    result.AppendLine(entry.FullName);
-                    foreach (var paragraph in document.Descendants().Where(node => node.Name.LocalName is "p" or "row"))
-                        result.AppendLine(string.Join(" ", paragraph.Descendants().Where(node => node.Name.LocalName is "t" or "v").Select(node => node.Value)));
-                    if (entry.FullName == "xl/sharedStrings.xml")
-                        result.AppendLine(string.Join("\n", document.Descendants().Where(node => node.Name.LocalName == "t").Select(node => node.Value)));
-                    if (result.Length > 100000) throw new InvalidDataException(Loc.T("modules.ai.attachments.textLong"));
-                }
-                return result.ToString();
-            }, token);
-        }
+        if (extension is ".docx" or ".pptx" or ".ppsx" or ".xlsx" or ".odt")
+            return await Task.Run(() => OfficeAttachmentText.Read(path, extension, token), token);
         if (!new[] { ".txt", ".md", ".csv", ".json", ".xml", ".html", ".htm", ".log", ".cs", ".py", ".js", ".ts", ".yaml", ".yml", ".tex" }.Contains(extension)) return "";
         if (file.Length > 400000) throw new InvalidDataException(Loc.T("modules.ai.attachments.textFileLong"));
         using var reader = new StreamReader(path, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);

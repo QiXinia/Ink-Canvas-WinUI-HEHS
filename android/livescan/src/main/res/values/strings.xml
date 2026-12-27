@@ -1,0 +1,3 @@
+<resources>
+    <string name="camera_values" translatable="false">%1$.1f×    EV %2$+.1f</string>
+</resources>

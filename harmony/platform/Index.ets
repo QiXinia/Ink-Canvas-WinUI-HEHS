@@ -18,6 +18,7 @@ export { breakpointForWidth, isFullLayout } from './src/main/ets/device/Breakpoi
 export type { Breakpoint } from './src/main/ets/device/Breakpoints';
 export { deviceType, is2in1, isTablet, isPhone, isFullDevice } from './src/main/ets/device/DeviceService';
 export { StorageService, describeError } from './src/main/ets/storage/StorageService';
+export { CoursewareVault, allowsOfficeRecovery } from './src/main/ets/storage/CoursewareVault';
 export { logInfo, logWarn, logError, setLogEnabled } from './src/main/ets/diagnostics/LogService';
 export { PointerKind, normalizePointer, pointerKind, isMouseEvent } from './src/main/ets/input/InputAdapter';
 export type { RawTouchEvent, NormalizedPointer } from './src/main/ets/input/InputAdapter';
@@ -33,7 +34,7 @@ export { CanvasInkRenderer } from './src/main/ets/rendering/CanvasInkRenderer';
 export { InkCanvasSurface } from './src/main/ets/rendering/InkCanvasSurface';
 export { PdfPageSource } from './src/main/ets/pdf/PdfPageSource';
 export { PdfOpenResult } from './src/main/ets/pdf/PdfPageSource';
-export { coursewareFileName, coursewareFingerprint, importCoursewareFile } from './src/main/ets/storage/CoursewareFiles';
+export { coursewareFileName, coursewareFingerprint, coursewareDataFingerprint, importCoursewareFile } from './src/main/ets/storage/CoursewareFiles';
 export {
   writeAnnotatedPdf,
   readPdfGeometries,
@@ -41,9 +42,11 @@ export {
 } from './src/main/ets/pdf/PdfAnnotationWriter';
 export type { AnnotatedPdfResult, PagePlacement } from './src/main/ets/pdf/PdfAnnotationWriter';
 export { AutoSaveService } from './src/main/ets/persistence/AutoSaveService';
-export { captureComponentToPng } from './src/main/ets/persistence/SnapshotService';
+export { captureComponentToPng, shareVisibleCanvas } from './src/main/ets/persistence/SnapshotService';
 export { openExternalUrl } from './src/main/ets/system/SystemServices';
 export { playCountdownFinish } from './src/main/ets/media/SoundService';
+export { fitBoardMedia, readBoardPhoto, uprightPhoto, readBoardMovie, videoExtension } from './src/main/ets/media/BoardMedia';
+export type { BoardMediaSource, BoardMediaBox } from './src/main/ets/media/BoardMedia';
 export { compressImageBuffer, COMPRESS_MAX_DIM } from './src/main/ets/media/ImageCompress';
 export { CountdownPiPService, CountdownPiPParams } from './src/main/ets/window/CountdownPiP';
 export {
@@ -65,6 +68,7 @@ export {
   readAiConfig,
   describeAiConfig
 } from './src/main/ets/assistant/AiConfig';
+export { storeAssistantKey, removeAssistantKey } from './src/main/ets/assistant/AssistantKeyStore';
 export { AiClient, buildPrompt, buildPayload, buildMockScript } from './src/main/ets/assistant/AiClient';
 export type {
   AssistantStream,
@@ -74,10 +78,12 @@ export type {
   ChatMessage,
   AssistantPayload
 } from './src/main/ets/assistant/AiClient';
-export { CAPTURE_MAX_EDGE, captureRegionBase64 } from './src/main/ets/assistant/AssistantCapture';
+export { CAPTURE_MAX_EDGE, captureRegionBase64, encodeCaptureBase64 } from './src/main/ets/assistant/AssistantCapture';
 
 export { InkCastClient } from './src/main/ets/net/InkCastClient';
 export type { InkCastEvent } from './src/main/ets/net/InkCastClient';
+export type { SourceDocument } from './src/main/ets/storage/DocumentIO';
+export { readDocumentBuffer, writeDocumentBytes, copyDocumentFile } from './src/main/ets/storage/DocumentIO';
 export { decodeBoardArchive, readBoardArchive, writeBoardArchive, saveLibraryBoard, readOfficePackage } from './src/main/ets/storage/BoardFiles';
 export { BoardCloud } from './src/main/ets/net/BoardCloud';
 export type { CloudBoardEntry } from './src/main/ets/net/BoardCloud';

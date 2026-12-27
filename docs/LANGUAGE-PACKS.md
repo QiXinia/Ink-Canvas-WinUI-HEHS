@@ -5,7 +5,7 @@ Ink Canvas 的界面语言来自以下两处：
 - **内置英语**（`en-US`）：编译进 Windows 主程序，删除所有语言包后仍可运行。
 - **语言包**：数据型插件，放在应用目录或用户目录的 `LanguagePacks/` 下；Windows 随安装包分发 22 个语言包，可单独删除。
 
-HarmonyOS 版本内置 5 个语言：`en-US`、`en-GB`、`zh-Hans`、`zh-Hant-HK`、`zh-Hant-TW`，不使用外部语言包。
+HarmonyOS 在代码中内置 `en-US`、`en-GB`、`zh-Hans`、`zh-Hant-HK`、`zh-Hant-TW`。构建 HAP 时再从仓库同步 18 种语言的 JSON。Android APK 从同一份翻译源打包 23 种语言。两个移动端都可以离线使用这些翻译，Windows 的外部导入流程只用于 Windows。构建后运行 `python.exe -B tools/check-mobile-packages.py`，逐个核对实际安装包中的语言文件。
 
 ## 目录结构
 
@@ -59,7 +59,7 @@ LanguagePacks/
 校验规则：
 
 - 键集合必须与内置 `en-US` 完全一致（缺键、多键都会拒绝导入）。
-- 占位符只允许 `{0}`…`{9}`，同一键的占位符集合必须与 `en-US` 一致。
+- 占位符使用非负十进制索引，例如 `{0}`、`{10}`；运行时只替换已提供的参数索引，越界占位符保留原样。同一键的占位符集合必须与 `en-US` 一致。
 - 单文件总解压大小 ≤4 MiB。
 - 只接受 JSON；拒绝符号链接、路径逃逸、绝对路径。
 

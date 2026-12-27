@@ -27,7 +27,7 @@ internal static class EraserPreviewRegression
         using var shell = new ShellController(services);
         shell.Start();
         var checks = new List<object>();
-        NativeMethods.GetCursorPos(out var original);
+        bool cursorAvailable = NativeMethods.GetCursorPos(out var original);
         try
         {
             using (var controller = new InkController { Tool = InkTool.Eraser, EraserRadius = 25 })
@@ -69,7 +69,7 @@ internal static class EraserPreviewRegression
                     Alpha(pixels, 320, 100, 80) == 0 && Alpha(pixels, 320, 60, 80) == 255 && Alpha(pixels, 320, 100, 20) == 255);
                 await target.SaveAsync(Path.Combine(directory, "area-erased-shape.png"), CanvasBitmapFileFormat.Png);
 
-                controller.Document.ReplaceAll([Line(100), Line(114)]);
+                controller.Document.ReplaceAll(new[] { Line(100), Line(114) });
                 controller.EraserMode = InkEraserMode.Smart;
                 controller.OnPointerHover(Sample(100, 100));
                 Draw();
@@ -138,13 +138,13 @@ internal static class EraserPreviewRegression
                 await BoardWindowRegression.SaveVisual((FrameworkElement)board.Content, Path.Combine(directory, "board-eraser-" + background + ".png"));
                 Check("board area preview state " + background, surface.Controller.IsEraserPreviewVisible && surface.Controller.EraserPreviewRadius == 40);
             }
-            MoveMouse(750, 400);
+            bool movedToBoard = MoveMouse(750, 400);
             await Task.Delay(100);
-            bool boardNative = GetAncestor(WindowFromPoint(new NativeMethods.POINT { X = 750, Y = 400 }), 2) == WindowChrome.GetHwnd(board);
+            bool boardNative = movedToBoard && GetAncestor(WindowFromPoint(new NativeMethods.POINT { X = 750, Y = 400 }), 2) == WindowChrome.GetHwnd(board);
             checks.Add(new { check = "native board hover updates preview", available = boardNative,
                 passed = boardNative ? (bool?)(board.CurrentController.IsEraserPreviewVisible && board.CurrentController.EraserPreviewCenter.X != 400) : null });
             var toolbar = board.GetToolAnchor(InkTool.Pen);
-            MoveMouse(toolbar.X + toolbar.Width / 2, toolbar.Y + toolbar.Height / 2);
+            boardNative &= MoveMouse(toolbar.X + toolbar.Width / 2, toolbar.Y + toolbar.Height / 2);
             await Task.Delay(100);
             checks.Add(new { check = "moving onto board toolbar clears preview", available = boardNative,
                 passed = boardNative ? (bool?)!board.CurrentController.IsEraserPreviewVisible : null });
@@ -152,7 +152,7 @@ internal static class EraserPreviewRegression
             using var stress = new InkController { Tool = InkTool.Eraser, EraserMode = InkEraserMode.Smart, EraserRadius = 40 };
             var protectedLine = Line(114, 900);
             stress.Document.AddRange(Enumerable.Range(0, 10_000).Select(index => Line(250 + index * 8)));
-            stress.Document.AddRange([Line(100, 900), protectedLine]);
+            stress.Document.AddRange(new[] { Line(100, 900), protectedLine });
             stress.OnPointerDown(Sample(100, 100));
             var timer = System.Diagnostics.Stopwatch.StartNew();
             for (int sample = 1; sample <= 240; sample++) stress.OnPointerMove(Sample(100 + sample * 2, 100));
@@ -164,7 +164,7 @@ internal static class EraserPreviewRegression
         catch (Exception exception) { checks.Add(new { check = "eraser preview regression exception", passed = false, error = exception.ToString() }); }
         finally
         {
-            SetCursorPos(original.X, original.Y);
+            if (cursorAvailable) SetCursorPos(original.X, original.Y);
             shell.OpenWindows.OfType<BoardWindow>().FirstOrDefault()?.Close();
             foreach (var window in shell.OpenWindows.ToArray()) window.Close();
             File.WriteAllText(Path.Combine(directory, "eraser-preview.json"), JsonSerializer.Serialize(checks, new JsonSerializerOptions { WriteIndented = true }));

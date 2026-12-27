@@ -97,41 +97,64 @@ export struct ShapePicker {
   @Prop selectedKind: number = -1;
   @Prop uiScale: number = 1;
   @Prop materialBlur: boolean = false;
+  onClose: () => void = () => {
+  };
   onSelect: (kind: number, longPress: boolean) => void = (kind: number, longPress: boolean) => {
     void kind;
     void longPress;
   };
 
   build() {
-    Column({ space: -8 * this.uiScale }) {
-      ForEach(SHAPE_MENU_ROWS, (row: ShapeMenuEntry[], rowIndex: number) => {
-        Row() {
-          ForEach(row, (entry: ShapeMenuEntry) => {
-            ShapePreviewCell({
-              kind: entry.Kind,
-              label: t(entry.LabelKey),
-              rotation: entry.Rotation,
-              selected: this.selectedKind === entry.Kind,
-              dark: this.dark,
-              cellSize: 50 * this.uiScale,
-              onSelect: (kind: number, longPress: boolean) => {
-                this.onSelect(kind, longPress);
-              }
-            })
-              .margin({
-                left: entry.Margin[0] * this.uiScale,
-                top: entry.Margin[1] * this.uiScale,
-                right: entry.Margin[2] * this.uiScale,
-                bottom: entry.Margin[3] * this.uiScale
+    Column() {
+      Row() {
+        Text(t('controls.shapeMenu.header'))
+          .fontSize(Math.max(12, 14 * this.uiScale))
+          .fontWeight(FontWeight.Medium)
+          .fontColor(themeTokens(this.dark).textPrimary)
+          .layoutWeight(1)
+        Text('×')
+          .fontSize(Math.max(12, 14 * this.uiScale))
+          .fontColor(themeTokens(this.dark).textSecondary)
+          .width(36 * this.uiScale)
+          .height(36 * this.uiScale)
+          .textAlign(TextAlign.Center)
+          .accessibilityText(t('controls.popupHeader.close'))
+          .onClick(() => this.onClose())
+      }
+      .width('100%')
+      .height(40 * this.uiScale)
+      .padding({ left: 12 * this.uiScale, right: 4 * this.uiScale, top: 2 * this.uiScale, bottom: 2 * this.uiScale })
+
+      Column({ space: -8 * this.uiScale }) {
+        ForEach(SHAPE_MENU_ROWS, (row: ShapeMenuEntry[], rowIndex: number) => {
+          Row() {
+            ForEach(row, (entry: ShapeMenuEntry) => {
+              ShapePreviewCell({
+                kind: entry.Kind,
+                label: t(entry.LabelKey),
+                rotation: entry.Rotation,
+                selected: this.selectedKind === entry.Kind,
+                dark: this.dark,
+                cellSize: 50 * this.uiScale,
+                onSelect: (kind: number, longPress: boolean) => {
+                  this.onSelect(kind, longPress);
+                }
               })
-          }, (entry: ShapeMenuEntry) => entry.Id)
-        }
-      }, (row: ShapeMenuEntry[], rowIndex: number) => rowIndex.toString())
+                .margin({
+                  left: entry.Margin[0] * this.uiScale,
+                  top: entry.Margin[1] * this.uiScale,
+                  right: entry.Margin[2] * this.uiScale,
+                  bottom: entry.Margin[3] * this.uiScale
+                })
+            }, (entry: ShapeMenuEntry) => entry.Id)
+          }
+        }, (row: ShapeMenuEntry[], rowIndex: number) => rowIndex.toString())
+      }
     }
     .padding(8 * this.uiScale)
     .backgroundColor(themeTokens(this.dark).floatBarBackground)
     .backgroundBlurStyle(this.materialBlur ? BlurStyle.Thin : BlurStyle.NONE)
-    .border({ width: 1, color: themeTokens(this.dark).floatBarBorder })
-    .borderRadius(5 * this.uiScale)
+    .border({ width: 1, color: themeTokens(this.dark).toolPanelBorder })
+    .borderRadius(8 * this.uiScale)
   }
 }

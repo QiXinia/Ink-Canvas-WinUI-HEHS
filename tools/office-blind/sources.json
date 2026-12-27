@@ -1,0 +1,481 @@
+{
+  "catalogs": {
+    "uk": "https://www.gov.uk/government/publications/safer-food-better-business-teaching-resources-for-colleges",
+    "vic": "https://www.vic.gov.au/transition-school-resources-families",
+    "py4e": "https://www.py4e.com/lectures3/",
+    "umd": "https://www.cs.umd.edu/~nau/planning/slides/",
+    "cos518": "https://www.cs.princeton.edu/courses/archive/spring17/cos518/syllabus.html",
+    "grs": "https://www.grs.gov.hk/ws/erp/tc/lessons_and_plans/analysis_ws.html"
+  },
+  "candidates": [
+    {
+      "name": "uk-sm1.doc",
+      "catalog": "uk",
+      "office": "https://assets.publishing.service.gov.uk/media/69cc02c669dd81b3f213c6a7/sm1_0.doc",
+      "pdf": "https://assets.publishing.service.gov.uk/media/69cc02512d120d9d5ec0f379/sm1_1.pdf",
+      "pages": null
+    },
+    {
+      "name": "uk-sm2.doc",
+      "catalog": "uk",
+      "office": "https://assets.publishing.service.gov.uk/media/69cc037b2d120d9d5ec0f37a/sm2_0.doc",
+      "pdf": "https://assets.publishing.service.gov.uk/media/69cc0326b5ac47b0874f3fb6/sm2_1.pdf",
+      "pages": null
+    },
+    {
+      "name": "uk-sm4.doc",
+      "catalog": "uk",
+      "office": "https://assets.publishing.service.gov.uk/media/69cc06d88017673ffec0f38e/sm4_0.doc",
+      "pdf": "https://assets.publishing.service.gov.uk/media/69cc0688b5ac47b0874f3fb7/sm4_1__1_.pdf",
+      "pages": null
+    },
+    {
+      "name": "uk-sm9.doc",
+      "catalog": "uk",
+      "office": "https://assets.publishing.service.gov.uk/media/69cc0a91024cdf09254f3fcb/sm9_0.doc",
+      "pdf": "https://assets.publishing.service.gov.uk/media/69cc0a49024cdf09254f3fca/sm9_2.pdf",
+      "pages": null
+    },
+    {
+      "name": "uk-sm13.doc",
+      "catalog": "uk",
+      "office": "https://assets.publishing.service.gov.uk/media/69cc0cb9b5ac47b0874f3fbc/sm13_0.doc",
+      "pdf": "https://assets.publishing.service.gov.uk/media/69cc0c6ba60a12ca3913c69f/sm13_1.pdf",
+      "pages": null
+    },
+    {
+      "name": "uk-rec1.doc",
+      "catalog": "uk",
+      "office": "https://assets.publishing.service.gov.uk/media/69cc172f8017673ffec0f390/rec1_0.doc",
+      "pdf": "https://assets.publishing.service.gov.uk/media/69cc16ea8017673ffec0f38f/rec1_1.pdf",
+      "pages": null
+    },
+    {
+      "name": "uk-rec2.doc",
+      "catalog": "uk",
+      "office": "https://assets.publishing.service.gov.uk/media/69cc17db2d120d9d5ec0f37e/rec2_0.doc",
+      "pdf": "https://assets.publishing.service.gov.uk/media/69cc17a1b5ac47b0874f3fbd/rec2_1.pdf",
+      "pages": null
+    },
+    {
+      "name": "uk-ho3.doc",
+      "catalog": "uk",
+      "office": "https://assets.publishing.service.gov.uk/media/69ccf831eafd66b876458b50/SFBB_-_HO3.doc",
+      "pdf": "https://assets.publishing.service.gov.uk/media/69ccf7ff5cf899414a0bc5db/SFBB_-_HO3.pdf",
+      "pages": null
+    },
+    {
+      "name": "uk-level1.doc",
+      "catalog": "uk",
+      "office": "https://assets.publishing.service.gov.uk/media/69cd1f905cf899414a0bc63f/lessonlevel1.doc",
+      "pdf": "https://assets.publishing.service.gov.uk/media/69cd1f5b5cf899414a0bc63e/lessonlevel1_0.pdf",
+      "pages": null
+    },
+    {
+      "name": "uk-level3-lesson2.doc",
+      "catalog": "uk",
+      "office": "https://assets.publishing.service.gov.uk/media/69cd2261604bb817c3458bba/lesson2level3.doc",
+      "pdf": "https://assets.publishing.service.gov.uk/media/69cd2223837d4b59e502d09a/lesson2level3_0.pdf",
+      "pages": null
+    },
+    {
+      "name": "uk-casestudy.doc",
+      "catalog": "uk",
+      "office": "https://assets.publishing.service.gov.uk/media/69cd2c175cf899414a0bc667/casestudy.doc",
+      "pdf": "https://assets.publishing.service.gov.uk/media/69cd2bec604bb817c3458bd8/casestudy_0.pdf",
+      "pages": null
+    },
+    {
+      "name": "uk-quiz1.docx",
+      "catalog": "uk",
+      "office": "https://assets.publishing.service.gov.uk/media/69cd1b839b2e6e135502d0a3/quiz1.docx",
+      "pdf": "https://assets.publishing.service.gov.uk/media/69cd1b49eafd66b876458bb0/quiz1_1.pdf",
+      "pages": null
+    },
+    {
+      "name": "uk-quiz3.docx",
+      "catalog": "uk",
+      "office": "https://assets.publishing.service.gov.uk/media/69cd1ca3b5210036050bc646/quiz3.docx",
+      "pdf": "https://assets.publishing.service.gov.uk/media/69cd1c719b2e6e135502d0a7/quiz3_1.pdf",
+      "pages": null
+    },
+    {
+      "name": "uk-quiz5.docx",
+      "catalog": "uk",
+      "office": "https://assets.publishing.service.gov.uk/media/69cd1daf837d4b59e502d097/quiz5.docx",
+      "pdf": "https://assets.publishing.service.gov.uk/media/69cd1d7f604bb817c3458bae/quiz5_1.pdf",
+      "pages": null
+    },
+    {
+      "name": "uk-quiz7.docx",
+      "catalog": "uk",
+      "office": "https://assets.publishing.service.gov.uk/media/69cd1eb3837d4b59e502d098/quiz7.docx",
+      "pdf": "https://assets.publishing.service.gov.uk/media/69cd1e80b5210036050bc64c/quiz7_1.pdf",
+      "pages": null
+    },
+    {
+      "name": "uk-training1.docx",
+      "catalog": "uk",
+      "office": "https://assets.publishing.service.gov.uk/media/69cd246d604bb817c3458bbc/traininglevel1.docx",
+      "pdf": "https://assets.publishing.service.gov.uk/media/69cd241c5cf899414a0bc650/traininglevel1_1.pdf",
+      "pages": null
+    },
+    {
+      "name": "uk-training3.docx",
+      "catalog": "uk",
+      "office": "https://assets.publishing.service.gov.uk/media/69cd265f604bb817c3458bca/traininglevel3safemethods.docx",
+      "pdf": "https://assets.publishing.service.gov.uk/media/69cd26239b2e6e135502d0c4/traininglevel3safemethods.pdf",
+      "pages": null
+    },
+    {
+      "name": "uk-slides1.pptx",
+      "catalog": "uk",
+      "office": "https://assets.publishing.service.gov.uk/media/69cd27519b2e6e135502d0c6/SFBB_-_presentationlevel1.pptx",
+      "pdf": "https://assets.publishing.service.gov.uk/media/69cd26dfeafd66b876458bd0/SFBB_-_presentationlevel1.pdf",
+      "pages": null
+    },
+    {
+      "name": "uk-slides2.ppt",
+      "catalog": "uk",
+      "office": "https://assets.publishing.service.gov.uk/media/69cd27eab5210036050bc670/SFBB_-_presentationlevel2.ppt",
+      "pdf": "https://assets.publishing.service.gov.uk/media/69cd27ba5cf899414a0bc65b/SFBB_-_presentationlevel2.pdf",
+      "pages": null
+    },
+    {
+      "name": "uk-slides3.pptx",
+      "catalog": "uk",
+      "office": "https://assets.publishing.service.gov.uk/media/69cd2889eafd66b876458bd4/SFBB_-_presentationlevel3.pptx",
+      "pdf": "https://assets.publishing.service.gov.uk/media/69cd2850b5210036050bc671/SFBB_-_presentationlevel3.pdf",
+      "pages": null
+    },
+    {
+      "name": "uk-lecturer.pptx",
+      "catalog": "uk",
+      "office": "https://assets.publishing.service.gov.uk/media/69cd293feafd66b876458bd5/SFBB_-_presentationlevel3_0_lecturers.pptx",
+      "pdf": "https://assets.publishing.service.gov.uk/media/69cd28ffb5210036050bc673/SFBB_-_presentationlevel3_0_lecturers.pdf",
+      "pages": null
+    },
+    {
+      "name": "vic-intro-en.docx",
+      "catalog": "vic",
+      "office": "https://content.vic.gov.au/sites/default/files/2026-06/English-information-sheet-transition-to-school.docx",
+      "pdf": "https://content.vic.gov.au/sites/default/files/2026-06/English-information-sheet-transition-to-school.pdf",
+      "pages": null
+    },
+    {
+      "name": "vic-intro-zh-hans.docx",
+      "catalog": "vic",
+      "office": "https://content.vic.gov.au/sites/default/files/2026-06/Simplified-Chinese-information-sheet-transition-to-school.docx",
+      "pdf": "https://content.vic.gov.au/sites/default/files/2026-06/Simplified-Chinese-information-sheet-transition-to-school.pdf",
+      "pages": null
+    },
+    {
+      "name": "vic-intro-zh-hant.docx",
+      "catalog": "vic",
+      "office": "https://content.vic.gov.au/sites/default/files/2026-06/Traditional-Chinese-information-sheet-transition-to-school.docx",
+      "pdf": "https://content.vic.gov.au/sites/default/files/2026-06/Traditional-Chinese-information-sheet-transition-to-school.pdf",
+      "pages": null
+    },
+    {
+      "name": "vic-facts-ar.docx",
+      "catalog": "vic",
+      "office": "https://content.vic.gov.au/sites/default/files/2026-06/Arabic_Transition_to_School_Factsheet.docx",
+      "pdf": "https://content.vic.gov.au/sites/default/files/2026-06/Arabic_Transition_to_School_Factsheet.pdf",
+      "pages": null
+    },
+    {
+      "name": "vic-facts-en.docx",
+      "catalog": "vic",
+      "office": "https://content.vic.gov.au/sites/default/files/2026-06/English_Transition_to_School_Factsheet.docx",
+      "pdf": "https://content.vic.gov.au/sites/default/files/2026-06/English_Transition_to_School_Factsheet.pdf",
+      "pages": null
+    },
+    {
+      "name": "vic-facts-zh-hans.docx",
+      "catalog": "vic",
+      "office": "https://content.vic.gov.au/sites/default/files/2026-06/Simplified-Chinese_Transition_to_School_Factsheet.docx",
+      "pdf": "https://content.vic.gov.au/sites/default/files/2026-06/Simplified-Chinese_Transition_to_School_Factsheet.pdf",
+      "pages": null
+    },
+    {
+      "name": "vic-facts-zh-hant.docx",
+      "catalog": "vic",
+      "office": "https://content.vic.gov.au/sites/default/files/2026-06/Traditional-Chinese_Transition_to_School_Factsheet.docx",
+      "pdf": "https://content.vic.gov.au/sites/default/files/2026-06/Traditional-Chinese_Transition_to_School_Factsheet.pdf",
+      "pages": null
+    },
+    {
+      "name": "vic-guide-en.docx",
+      "catalog": "vic",
+      "office": "https://www.vic.gov.au/sites/default/files/2024-07/July-2024-English-Guidelines-to-help-families-complete-Transition-and-Learning-Development-Statement.docx",
+      "pdf": "https://www.vic.gov.au/sites/default/files/2024-07/July-2024-English-Guidelines-to-help-families-complete-Transition-and-Learning-Development-Statement.pdf",
+      "pages": null
+    },
+    {
+      "name": "vic-guide-ar.docx",
+      "catalog": "vic",
+      "office": "https://www.vic.gov.au/sites/default/files/2023-10/Arabic-guidelines-to-help-families-complete-TLD-Statement.docx",
+      "pdf": "https://www.vic.gov.au/sites/default/files/2023-10/Arabic-guidelines-to-help-families-complete-TLD-Statement.pdf",
+      "pages": null
+    },
+    {
+      "name": "vic-guide-zh-hans.docx",
+      "catalog": "vic",
+      "office": "https://www.vic.gov.au/sites/default/files/2023-10/Chinese-simplified-guidelines-to-help-families-complete-TLD-Statement.docx",
+      "pdf": "https://www.vic.gov.au/sites/default/files/2023-10/Chinese-simplified-guidelines-to-help-families-complete-TLD-Statement.pdf",
+      "pages": null
+    },
+    {
+      "name": "vic-guide-zh-hant.docx",
+      "catalog": "vic",
+      "office": "https://www.vic.gov.au/sites/default/files/2023-10/Chinese-Traditional-guidelines-to-help-families-complete-TLD-Statement.docx",
+      "pdf": "https://www.vic.gov.au/sites/default/files/2023-10/Chinese-simplified-guidelines-to-help-families-complete-TLD-Statement_0.pdf",
+      "pages": null
+    },
+    {
+      "name": "vic-letter-ar.docx",
+      "catalog": "vic",
+      "office": "https://content.vic.gov.au/sites/default/files/2026-06/Arabic-Letter-Transition-Statement.docx",
+      "pdf": "https://content.vic.gov.au/sites/default/files/2026-06/Arabic-Letter-Transition-Statement.pdf",
+      "pages": null
+    },
+    {
+      "name": "vic-letter-zh-hans.docx",
+      "catalog": "vic",
+      "office": "https://content.vic.gov.au/sites/default/files/2026-06/Simplified-Chinese-Letter-Transition-Statement.docx",
+      "pdf": "https://content.vic.gov.au/sites/default/files/2026-06/Simplified-Chinese-Letter-Transition-Statement.pdf",
+      "pages": null
+    },
+    {
+      "name": "vic-letter-zh-hant.docx",
+      "catalog": "vic",
+      "office": "https://content.vic.gov.au/sites/default/files/2026-06/Traditional-Chinese-Letter-Transition-Statement.docx",
+      "pdf": "https://content.vic.gov.au/sites/default/files/2026-06/Traditional-Chinese-Letter-Transition-Statement.pdf",
+      "pages": null
+    },
+    {
+      "name": "py4e-pythonlearn-02-expressions.pptx",
+      "catalog": "py4e",
+      "office": "https://www.py4e.com/lectures3/Pythonlearn-02-Expressions.pptx",
+      "pdf": "https://www.py4e.com/lectures3/Pythonlearn-02-Expressions.pdf",
+      "pages": null
+    },
+    {
+      "name": "py4e-pythonlearn-03-conditional.pptx",
+      "catalog": "py4e",
+      "office": "https://www.py4e.com/lectures3/Pythonlearn-03-Conditional.pptx",
+      "pdf": "https://www.py4e.com/lectures3/Pythonlearn-03-Conditional.pdf",
+      "pages": null
+    },
+    {
+      "name": "py4e-pythonlearn-04-functions.pptx",
+      "catalog": "py4e",
+      "office": "https://www.py4e.com/lectures3/Pythonlearn-04-Functions.pptx",
+      "pdf": "https://www.py4e.com/lectures3/Pythonlearn-04-Functions.pdf",
+      "pages": null
+    },
+    {
+      "name": "py4e-pythonlearn-05-iterations.pptx",
+      "catalog": "py4e",
+      "office": "https://www.py4e.com/lectures3/Pythonlearn-05-Iterations.pptx",
+      "pdf": "https://www.py4e.com/lectures3/Pythonlearn-05-Iterations.pdf",
+      "pages": null
+    },
+    {
+      "name": "py4e-pythonlearn-06-strings.pptx",
+      "catalog": "py4e",
+      "office": "https://www.py4e.com/lectures3/Pythonlearn-06-Strings.pptx",
+      "pdf": "https://www.py4e.com/lectures3/Pythonlearn-06-Strings.pdf",
+      "pages": null
+    },
+    {
+      "name": "py4e-pythonlearn-07-files.pptx",
+      "catalog": "py4e",
+      "office": "https://www.py4e.com/lectures3/Pythonlearn-07-Files.pptx",
+      "pdf": "https://www.py4e.com/lectures3/Pythonlearn-07-Files.pdf",
+      "pages": null
+    },
+    {
+      "name": "py4e-pythonlearn-08-lists.pptx",
+      "catalog": "py4e",
+      "office": "https://www.py4e.com/lectures3/Pythonlearn-08-Lists.pptx",
+      "pdf": "https://www.py4e.com/lectures3/Pythonlearn-08-Lists.pdf",
+      "pages": null
+    },
+    {
+      "name": "py4e-pythonlearn-09-dictionaries.pptx",
+      "catalog": "py4e",
+      "office": "https://www.py4e.com/lectures3/Pythonlearn-09-Dictionaries.pptx",
+      "pdf": "https://www.py4e.com/lectures3/Pythonlearn-09-Dictionaries.pdf",
+      "pages": null
+    },
+    {
+      "name": "py4e-pythonlearn-10-tuples.pptx",
+      "catalog": "py4e",
+      "office": "https://www.py4e.com/lectures3/Pythonlearn-10-Tuples.pptx",
+      "pdf": "https://www.py4e.com/lectures3/Pythonlearn-10-Tuples.pdf",
+      "pages": null
+    },
+    {
+      "name": "umd-part3.ppt",
+      "catalog": "umd",
+      "office": "https://www.cs.umd.edu/~nau/planning/slides/part3.ppt",
+      "pdf": "https://www.cs.umd.edu/~nau/planning/slides/part3.pdf",
+      "pages": null
+    },
+    {
+      "name": "umd-chapter10.ppt",
+      "catalog": "umd",
+      "office": "https://www.cs.umd.edu/~nau/planning/slides/chapter10.ppt",
+      "pdf": "https://www.cs.umd.edu/~nau/planning/slides/chapter10.pdf",
+      "pages": null
+    },
+    {
+      "name": "umd-chapter11.ppt",
+      "catalog": "umd",
+      "office": "https://www.cs.umd.edu/~nau/planning/slides/chapter11.ppt",
+      "pdf": "https://www.cs.umd.edu/~nau/planning/slides/chapter11.pdf",
+      "pages": null
+    },
+    {
+      "name": "umd-chapter14.ppt",
+      "catalog": "umd",
+      "office": "https://www.cs.umd.edu/~nau/planning/slides/chapter14.ppt",
+      "pdf": "https://www.cs.umd.edu/~nau/planning/slides/chapter14.pdf",
+      "pages": null
+    },
+    {
+      "name": "umd-chapter15.ppt",
+      "catalog": "umd",
+      "office": "https://www.cs.umd.edu/~nau/planning/slides/chapter15.ppt",
+      "pdf": "https://www.cs.umd.edu/~nau/planning/slides/chapter15.pdf",
+      "pages": null
+    },
+    {
+      "name": "umd-chapter16.ppt",
+      "catalog": "umd",
+      "office": "https://www.cs.umd.edu/~nau/planning/slides/chapter16.ppt",
+      "pdf": "https://www.cs.umd.edu/~nau/planning/slides/chapter16.pdf",
+      "pages": null
+    },
+    {
+      "name": "umd-chapter17.ppt",
+      "catalog": "umd",
+      "office": "https://www.cs.umd.edu/~nau/planning/slides/chapter17.ppt",
+      "pdf": "https://www.cs.umd.edu/~nau/planning/slides/chapter17.pdf",
+      "pages": null
+    },
+    {
+      "name": "umd-chapter20.ppt",
+      "catalog": "umd",
+      "office": "https://www.cs.umd.edu/~nau/planning/slides/chapter20.ppt",
+      "pdf": "https://www.cs.umd.edu/~nau/planning/slides/chapter20.pdf",
+      "pages": null
+    },
+    {
+      "name": "umd-chapter23.ppt",
+      "catalog": "umd",
+      "office": "https://www.cs.umd.edu/~nau/planning/slides/chapter23.ppt",
+      "pdf": "https://www.cs.umd.edu/~nau/planning/slides/chapter23.pdf",
+      "pages": null
+    },
+    {
+      "name": "cos518-l8-flash.pptx",
+      "catalog": "cos518",
+      "office": "https://www.cs.princeton.edu/courses/archive/spring17/cos518/docs/L8-flash.pptx",
+      "pdf": "https://www.cs.princeton.edu/courses/archive/spring17/cos518/docs/L8-flash.pdf",
+      "pages": null
+    },
+    {
+      "name": "cos518-l9-caching.pptx",
+      "catalog": "cos518",
+      "office": "https://www.cs.princeton.edu/courses/archive/spring17/cos518/docs/L9-caching.pptx",
+      "pdf": "https://www.cs.princeton.edu/courses/archive/spring17/cos518/docs/L9-caching.pdf",
+      "pages": null
+    },
+    {
+      "name": "cos518-l10-mapreduce.pptx",
+      "catalog": "cos518",
+      "office": "https://www.cs.princeton.edu/courses/archive/spring17/cos518/docs/L10-mapreduce.pptx",
+      "pdf": "https://www.cs.princeton.edu/courses/archive/spring17/cos518/docs/L10-mapreduce.pdf",
+      "pages": null
+    },
+    {
+      "name": "cos518-l11-streaming.pptx",
+      "catalog": "cos518",
+      "office": "https://www.cs.princeton.edu/courses/archive/spring17/cos518/docs/L11-streaming.pptx",
+      "pdf": "https://www.cs.princeton.edu/courses/archive/spring17/cos518/docs/L11-streaming.pdf",
+      "pages": null
+    },
+    {
+      "name": "cos518-l12-graph-processing.pptx",
+      "catalog": "cos518",
+      "office": "https://www.cs.princeton.edu/courses/archive/spring17/cos518/docs/L12-graph-processing.pptx",
+      "pdf": "https://www.cs.princeton.edu/courses/archive/spring17/cos518/docs/L12-graph-processing.pdf",
+      "pages": null
+    },
+    {
+      "name": "cos518-l13-ml.pptx",
+      "catalog": "cos518",
+      "office": "https://www.cs.princeton.edu/courses/archive/spring17/cos518/docs/L13-ml.pptx",
+      "pdf": "https://www.cs.princeton.edu/courses/archive/spring17/cos518/docs/L13-ml.pdf",
+      "pages": null
+    },
+    {
+      "name": "cos518-l14-cluster-scheduling.pptx",
+      "catalog": "cos518",
+      "office": "https://www.cs.princeton.edu/courses/archive/spring17/cos518/docs/L14-cluster-scheduling.pptx",
+      "pdf": "https://www.cs.princeton.edu/courses/archive/spring17/cos518/docs/L14-cluster-scheduling.pdf",
+      "pages": null
+    },
+    {
+      "name": "grs-map.doc",
+      "catalog": "grs",
+      "office": "https://www.grs.gov.hk/ws/erp/filemanager/doc/Analysis_Worksheet_Map_chi.doc",
+      "pdf": "https://www.grs.gov.hk/ws/erp/filemanager/doc/Analysis_Worksheet_Map_chi.pdf",
+      "pages": null
+    },
+    {
+      "name": "grs-photograph.doc",
+      "catalog": "grs",
+      "office": "https://www.grs.gov.hk/ws/erp/filemanager/doc/Analysis_Worksheet_Photograph_chi.doc",
+      "pdf": "https://www.grs.gov.hk/ws/erp/filemanager/doc/Analysis_Worksheet_Photograph_chi.pdf",
+      "pages": null
+    },
+    {
+      "name": "grs-poster.doc",
+      "catalog": "grs",
+      "office": "https://www.grs.gov.hk/ws/erp/filemanager/doc/Analysis_Worksheet_Poster_chi.doc",
+      "pdf": "https://www.grs.gov.hk/ws/erp/filemanager/doc/Analysis_Worksheet_Poster_chi.pdf",
+      "pages": null
+    },
+    {
+      "name": "grs-document.doc",
+      "catalog": "grs",
+      "office": "https://www.grs.gov.hk/ws/erp/filemanager/doc/Analysis_Worksheet_Written_Document_chi.doc",
+      "pdf": "https://www.grs.gov.hk/ws/erp/filemanager/doc/Analysis_Worksheet_Written_Document_chi.pdf",
+      "pages": null
+    },
+    {
+      "name": "grs-av-sheet.doc",
+      "catalog": "grs",
+      "office": "https://www.grs.gov.hk/ws/erp/filemanager/doc/Analysis_Worksheet_AV_Chi.doc",
+      "pdf": "https://www.grs.gov.hk/ws/erp/filemanager/doc/Analysis_Worksheet_AV_Chi.pdf",
+      "pages": null
+    }
+  ],
+  "passive": [
+    "vic-facts-ar.docx",
+    "vic-facts-en.docx",
+    "vic-facts-zh-hans.docx",
+    "vic-facts-zh-hant.docx",
+    "vic-guide-en.docx",
+    "vic-guide-ar.docx",
+    "vic-guide-zh-hans.docx",
+    "vic-guide-zh-hant.docx",
+    "vic-letter-ar.docx",
+    "vic-letter-zh-hans.docx",
+    "vic-letter-zh-hant.docx",
+    "py4e-pythonlearn-09-dictionaries.pptx"
+  ]
+}

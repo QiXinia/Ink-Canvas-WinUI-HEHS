@@ -26,6 +26,10 @@ function supported(value: boolean): void {
   if (!value) throw new Error('课件使用了其他版式特性');
 }
 
+function enabled(value: string): boolean {
+  return value === '1' || value === 'true' || value === 'on';
+}
+
 function color(node: OfficeElement): string {
   const hex = node.child('srgbClr')?.attribute('val') ?? '';
   supported(/^[\da-f]{6}$/i.test(hex) && node.child('srgbClr')?.children.length === 0);
@@ -84,6 +88,8 @@ function readShape(shape: OfficeElement): SlideShape {
 
 function readPicture(shape: OfficeElement, targets: Map<string, string>, parts: Map<string, Uint8Array>): SlideShape {
   only(shape, ['nvPicPr', 'blipFill', 'spPr']);
+  // A video poster or an inherited placeholder must never be mistaken for a static image.
+  supported(shape.child('nvPicPr')?.child('nvPr')?.children.length === 0);
   const bounds = shapeBounds(shape);
   const property = shape.child('spPr') as OfficeElement;
   only(property, ['xfrm', 'prstGeom']);
@@ -110,7 +116,7 @@ function validateTextBody(body: OfficeElement): void {
     for (const key of options.attributes.keys()) {
       supported(['wrap', 'anchor', 'lIns', 'tIns', 'rIns', 'bIns', 'rtlCol'].includes(key));
     }
-    supported(!['1', 'true'].includes(options.attribute('rtlCol')));
+    supported(!enabled(options.attribute('rtlCol')));
     for (const key of ['lIns', 'tIns', 'rIns', 'bIns']) supported(number(options, key) >= 0);
   }
   for (const paragraph of body.children) {
@@ -200,11 +206,19 @@ function slideData(parts: Map<string, Uint8Array>, path: string, backgrounds: Ma
     .map((shape: OfficeElement) => officeText(shape).map((block: OfficeTextBlock) => block.text).join('\n')).join('\n');
   const pictures = officeRelationships(parts, path, 'image');
   const shapes: SlideShape[] = [];
+  const text: OfficeTextBlock[] = [];
   for (const node of tree.children) {
-    if (node.name === 'sp') shapes.push(readShape(node));
-    if (node.name === 'pic') shapes.push(readPicture(node, pictures, parts));
+    if (node.name !== 'sp' && node.name !== 'pic') continue;
+    const nv = node.child(node.name === 'sp' ? 'nvSpPr' : 'nvPicPr');
+    if (enabled(nv?.child('cNvPr')?.attribute('hidden') ?? '')) continue;
+    if (node.name === 'sp') {
+      shapes.push(readShape(node));
+      for (const block of officeText(node)) text.push(block);
+    } else {
+      shapes.push(readPicture(node, pictures, parts));
+    }
   }
-  return { background: local ?? inherited, notes: notes, text: officeText(content), shapes };
+  return { background: local ?? inherited, notes: notes, text: text, shapes };
 }
 
 export class NativePresentation {
@@ -317,10 +331,12 @@ export class NativePresentation {
       const value = run?.child('t')?.text ?? '';
       if (style === undefined || fill === undefined || value.length === 0) continue;
       const size = number(style, 'sz') * 127 * scale;
-      const family = style.child('latin')?.attribute('typeface') ?? '';
-      const font = (style.attribute('i') === '1' ? 'italic ' : '') +
-        (style.attribute('b') === '1' ? 'bold ' : '') + size + 'px ' +
-        (/^[\w -]+$/.test(family) ? '"' + family + '", sans-serif' : 'sans-serif');
+      const latin = style.child('latin')?.attribute('typeface') ?? '';
+      const eastAsian = style.child('ea')?.attribute('typeface') ?? '';
+      const family = [latin, eastAsian].filter((name: string) => /^[\w \u3000-\u9fff-]{1,80}$/.test(name))
+        .map((name: string) => '"' + name + '", ').join('');
+      const font = (enabled(style.attribute('i')) ? 'italic ' : '') +
+        (enabled(style.attribute('b')) ? 'bold ' : '') + size + 'px ' + family + 'sans-serif';
       const align = paragraph.child('pPr')?.attribute('algn') ?? '';
       context.font = font;
       const wrap = options?.attribute('wrap') !== 'none';

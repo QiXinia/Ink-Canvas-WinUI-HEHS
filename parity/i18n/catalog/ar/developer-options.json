@@ -1,0 +1,5 @@
+{
+  "settings.extensions.developer.title": "خيارات المطور",
+  "settings.extensions.developer.enabled": "تمكين خيارات المطور",
+  "settings.extensions.developer.note": "لا يتم تحميل وحدات المطورين وعرضها إلا عند تمكين هذا الخيار. أعد تشغيل Ink Canvas بعد تغييره."
+}

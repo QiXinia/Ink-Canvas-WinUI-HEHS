@@ -4,6 +4,8 @@ using InkCanvas.App.Services;
 using InkCanvas.App.Views;
 using InkCanvas.Controls.Controls;
 using InkCanvas.Core.Ink;
+using InkCanvas.Core.Localization;
+using InkCanvas.Features.Ppt;
 using InkCanvas.Core.Settings;
 using InkCanvas.Features.Board;
 using InkCanvas.Features.Persistence;
@@ -34,6 +36,7 @@ internal static class ResumeRegression
             closedWindow.Close();
             WindowChrome.EnsureAbove(closedWindow);
             Check("overlay chrome ignores closed windows", true);
+            await PresentationCase();
             await BoardCase(ResumeBehavior.Automatic, 1);
             await BoardCase(ResumeBehavior.Reminder, 2);
             await BoardCase(ResumeBehavior.Reminder, 1, accept: true);
@@ -48,6 +51,60 @@ internal static class ResumeRegression
         }
 
         void Check(string name, bool passed) => checks.Add(new { check = name, passed });
+
+        async Task PresentationCase()
+        {
+            var presentation = new PptPresentationInfo("prompt", "Lesson.pptx", "", false, 3, 960, 540, "PowerPoint.Application");
+            var details = new PptPresentationDetails(presentation, Array.Empty<PptSlideInfo>(), null);
+            var notice = new PptPresentationNotice(details, null, false, false, false, OfferInkMappingReview: true);
+            string backup = Loc.T("dialogs.shell.inkRecovery.backupExport");
+            string keep = Loc.T("dialogs.shell.inkRecovery.keep");
+            string cancel = Loc.T("dialogs.common.cancel");
+            string clear = Loc.T("dialogs.shell.inkRecovery.clear");
+            string later = Loc.T("dialogs.shell.inkRecovery.later");
+            string title = Loc.T("dialogs.shell.inkRecovery.title");
+            string import = Loc.T("dialogs.common.import");
+            string next = Loc.T("app.inkRecovery.nextArchive");
+            string legacy = Loc.T("app.inkRecovery.legacyPrompt", Path.Combine(directory, "Math", presentation.Name),
+                Path.Combine(directory, "Auto Saved - Presentations", "Lesson.pptx_3"));
+            string summary = Loc.T("dialogs.shell.inkRecovery.message", Loc.T("dialogs.shell.inkRecovery.summary"),
+                Loc.T("dialogs.shell.inkRecovery.backupPath", Path.Combine(directory, "Lesson.bak-20261227")));
+            foreach (var (action, expected) in new[] { (backup, PptAnswer.Alternate), (keep, PptAnswer.Accept),
+                         (later, PptAnswer.Dismiss), (cancel, PptAnswer.Dismiss), (clear, PptAnswer.Accept),
+                         (import, PptAnswer.Accept), (next, PptAnswer.Alternate), (string.Empty, PptAnswer.Dismiss) })
+            {
+                bool confirm = action == cancel || action == clear;
+                var prompt = confirm
+                    ? new PptPromptWindow(notice, 2, Loc.T("dialogs.shell.inkRecovery.clearTitle"),
+                        Loc.T("dialogs.shell.inkRecovery.clearMessage", directory), clear, cancel)
+                    : action == import || action == next
+                        ? new PptPromptWindow(notice, 1, Loc.T("app.inkRecovery.legacyTitle"), legacy, import, later, next)
+                        : new PptPromptWindow(notice, 1, title, summary, keep, later, backup);
+                WindowChrome.ShowWithoutActivation(prompt);
+                try
+                {
+                    await Task.Delay(180);
+                    var buttons = Descendants(prompt.Content).OfType<Button>().Where(b => b.Content is string).ToArray();
+                    Check($"independent recovery controls {action}", buttons.Length == (confirm ? 2 : 3) &&
+                        buttons.All(b => b.ActualHeight >= 40 && b.ActualWidth >= 100));
+                    if (action == import)
+                    {
+                        var message = Descendants(prompt.Content).OfType<TextBlock>().Single(t => t.Text == legacy);
+                        Check("legacy import identifies both locations", message.ActualWidth > 0 && message.ActualHeight > 0 &&
+                            message.Text.Contains("Math") && message.Text.Contains("Lesson.pptx_3"));
+                        await BoardWindowRegression.SaveVisual((FrameworkElement)prompt.Content,
+                            Path.Combine(directory, "ppt-legacy.png"));
+                    }
+                    if (action == backup || action == cancel)
+                        await BoardWindowRegression.SaveVisual((FrameworkElement)prompt.Content,
+                            Path.Combine(directory, confirm ? "ppt-confirm-dark.png" : "ppt-recovery.png"));
+                    if (action.Length == 0) prompt.Close();
+                    else Invoke(buttons.Single(b => Equals(b.Content, action)));
+                    Check($"recovery result {action}", await prompt.Completion.WaitAsync(TimeSpan.FromSeconds(3)) == expected);
+                }
+                finally { if (!prompt.Completion.IsCompleted) prompt.Close(); }
+            }
+        }
 
         async Task BoardCase(ResumeBehavior behavior, int theme, bool accept = false)
         {

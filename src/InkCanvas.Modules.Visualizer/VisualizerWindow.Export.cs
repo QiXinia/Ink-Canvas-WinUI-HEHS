@@ -273,7 +273,7 @@ internal sealed partial class VisualizerWindow
         if (file is null || _closed) return;
         var rendered = await RenderAnnotatedAsync(Active, image, _lifetime.Token);
         if (Path.GetExtension(file.Name).Equals(".pdf", StringComparison.OrdinalIgnoreCase))
-            await WritePdfAsync(file, [rendered], _lifetime.Token);
+            await WritePdfAsync(file, new[] { rendered }, _lifetime.Token);
         else
             await WritePngAsync(file, rendered, _lifetime.Token);
         Toast(Loc.T("modules.other.visualizer.export.saved", file.Name));

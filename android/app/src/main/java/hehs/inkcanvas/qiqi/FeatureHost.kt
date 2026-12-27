@@ -1,0 +1,30 @@
+package hehs.inkcanvas.qiqi
+
+import android.app.Activity
+import android.graphics.Bitmap
+import android.net.Uri
+import java.io.File
+import hehs.inkcanvas.qiqi.board.InkBoard
+
+/** Host services run on the UI thread. A cancelled picker always delivers null. */
+internal interface FeatureHost {
+    val ui: InkUi
+    val layout: BoardLayout
+    val activity: Activity
+    val board: InkBoard
+    fun replaceDocument(action: () -> Unit)
+    fun savedOrReplaced()
+    fun message(text: String)
+    fun str(key: String, vararg args: Any): String
+    /** A successful consumer owns the temporary image and deletes it after use. */
+    fun capturePhoto(result: (File?) -> Unit)
+    /** Optional same-signer capture. Cancellation never starts a second camera. */
+    fun hasLiveScan(): Boolean = false
+    fun captureLiveScan(result: (File?) -> Unit) = result(null)
+    /** Pairing uses the in-memory thumbnail only. Recycle it when decoding completes. */
+    fun scanPairingPhoto(result: (Bitmap?) -> Unit)
+    fun pick(mimes: List<String>, result: (Uri?) -> Unit)
+    fun saveAs(name: String, mime: String, result: (Uri?) -> Unit)
+}
+
+data class FeatureAction(val id: String, val title: String, val run: () -> Unit)

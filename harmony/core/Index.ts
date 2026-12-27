@@ -2,6 +2,9 @@ export const MODULE: string = 'core';
 export { toTaperKind, toPenStyle, toEraserRadius, menuCatalogProbe, PEN_NIB_KEYS, PEN_STYLE_KEYS, ERASER_SIZE_KEYS, ERASER_MODE_KEYS, AUTO_DELETE_DAYS, THEME_OPTION_KEYS, PEN_WIDTH_MINIMUM, PEN_WIDTH_MAXIMUM, HIGHLIGHTER_WIDTH_MAXIMUM, PEN_WIDTH_STEP, HIGHLIGHTER_ALPHA_MINIMUM, HIGHLIGHTER_ALPHA_MAXIMUM, HIGHLIGHTER_ALPHA_STEP } from './src/main/ets/settings/OriginalMenuCatalog';
 export { resetToRecommendation } from './src/main/ets/settings/AppSettings';
 export { InkPoint } from './src/main/ets/ink/InkPoint';
+export { WASH_CHUNK, WASH_OPACITY, washOptions, washKey, usesInkWash, extendWashArcs, buildWashChunk } from './src/main/ets/ink/InkWashGeometry';
+export type { InkWashChunk } from './src/main/ets/ink/InkWashGeometry';
+export type { InkWashOptions } from './src/main/ets/settings/AppSettings';
 export { predictInkTail, isUnconfirmedLiftHook } from './src/main/ets/ink/InkPrediction';
 export { InkColor, packArgb, unpackArgb, withAlphaArgb } from './src/main/ets/ink/InkColor';
 export { StrokeAttributes, TaperKind, PenNib, strokeAttributesEffective } from './src/main/ets/ink/StrokeAttributes';
@@ -74,6 +77,9 @@ export type { ReplayFrameProbeResult } from './src/main/ets/replay/InkReplaySess
 export type { ReplayVisibleResult } from './src/main/ets/replay/InkReplaySession';
 export { blendOver } from './src/main/ets/imaging/PixelCompositing';
 export { compressTargetSize } from './src/main/ets/imaging/CompressMath';
+export { PdfPagePlan } from './src/main/ets/pdf/PdfPagePlan';
+export { pdfHighlight, pdfSearchIndex } from './src/main/ets/pdf/PdfNavigation';
+export type { PdfOutlineItem, PdfHighlight, PdfSearchHit } from './src/main/ets/pdf/PdfNavigation';
 export { PdfPageGeometry, PdfContinuousLayout, parsePdfPageRange, pdfGeometryProbe, pdfRangeProbe, pdfLayoutProbe } from './src/main/ets/pdf/PdfLayout';
 export { encodePdfInk, decodePdfInkSummary, PDF_INK_MAXIMUM_POINTS } from './src/main/ets/pdf/PdfInkCodec';
 export type { PdfPoint } from './src/main/ets/pdf/PdfLayout';
@@ -194,6 +200,10 @@ export {
   firstTokenTimedOut,
   canRetry,
   beginFollowUp,
+  assistantAnswerText,
+  assistantTranscript,
+  retryAssistantTurn,
+  reviseAssistantTurn,
   machineProbe,
   assistantStateName
 } from './src/main/ets/assistant/AssistantMachine';
@@ -220,6 +230,7 @@ export {
 export type { LassoPoint as AssistantLassoPoint, LassoSummary } from './src/main/ets/assistant/LassoGeometry';
 export {
   SAFE_MARGIN,
+  assistantCardSize,
   CARD_GAP,
   CardSide,
   clampPlacement,
@@ -232,12 +243,17 @@ export {
 export type { CardPlacement, CardSize, ViewportSize } from './src/main/ets/assistant/AnchorLayout';
 export {
   FormulaKind,
+  assistantFormulaSource,
+  assistantFormulaCandidates,
   latexToPlain,
   latexIsRenderable,
   splitFormulas,
   formulaProbe
 } from './src/main/ets/assistant/LatexLite';
 export type { FormulaSegment, FormulaProbe } from './src/main/ets/assistant/LatexLite';
+export { FormulaMarkKind, layoutFormula, formulaPreview } from './src/main/ets/assistant/FormulaLayout';
+export { FORMULA_MAX_EDITABLE, FORMULA_MAX_LENGTH } from './src/main/ets/assistant/FormulaSymbols';
+export type { FormulaMark, FormulaLayout } from './src/main/ets/assistant/FormulaLayout';
 export { MdBlockKind, parseMarkdownProgressive, markdownProbe } from './src/main/ets/assistant/MarkdownLite';
 export type { MdBlock, MarkdownProbe } from './src/main/ets/assistant/MarkdownLite';
 export {
@@ -251,6 +267,8 @@ export {
   pasteUndoProbe
 } from './src/main/ets/assistant/PasteBackModel';
 export type { PasteInput, PasteObject, PasteResult } from './src/main/ets/assistant/PasteBackModel';
+export type { AssistantModelProfile } from './src/main/ets/assistant/AssistantWire';
+export { AssistantProtocol, assistantProviderBody, assistantEndpoint, assistantHeaders } from './src/main/ets/assistant/AssistantWire';
 export { SseParser, sseEventFrom, extractOpenAiDelta, parseSseChunk } from './src/main/ets/assistant/SseParser';
 export type { SseParseResult } from './src/main/ets/assistant/SseParser';
 export {
@@ -281,4 +299,4 @@ export type {
 } from './src/main/ets/ai/AiAssistant';
 export { resolveLocale } from './src/main/ets/i18n/LocaleResolver';
 export { formatMessage } from './src/main/ets/i18n/MessageFormatter';
-export { t, setLanguage, currentLanguage, isRightToLeft, installTables } from './src/main/ets/i18n/I18n';
+export { t, setLanguage, languageTags, languageNativeName, currentLanguage, isRightToLeft, installTables } from './src/main/ets/i18n/I18n';

@@ -8,7 +8,8 @@ export const PEN_NIB_KEYS: string[] = ['settings.inkOptions.nib.round', 'setting
 
 export const PEN_STYLE_KEYS: string[] = [
   'settings.inkOptions.style.tail', 'settings.inkOptions.style.velocity', 'settings.inkOptions.style.none',
-  'settings.inkOptions.style.smooth', 'settings.inkOptions.style.soft', 'settings.inkOptions.style.natural', 'settings.inkOptions.style.calligraphy'
+  'settings.inkOptions.style.smooth', 'settings.inkOptions.style.soft', 'settings.inkOptions.style.natural', 'settings.inkOptions.style.calligraphy',
+  'settings.inkOptions.style.inkWash'
 ];
 
 // 持久化 inkStyle（菜单索引）→ TaperKind；非法值回落 Tail（与 C# switch 默认一致）。
@@ -31,6 +32,7 @@ export function toTaperKind(style: number): TaperKind {
   if (style === 6) {
     return TaperKind.Calligraphy;
   }
+  if (style === 7) return TaperKind.InkWash;
   return TaperKind.Tail;
 }
 
@@ -53,6 +55,7 @@ export function toPenStyle(kind: TaperKind): number {
   if (kind === TaperKind.Calligraphy) {
     return 6;
   }
+  if (kind === TaperKind.InkWash) return 7;
   return 0;
 }
 

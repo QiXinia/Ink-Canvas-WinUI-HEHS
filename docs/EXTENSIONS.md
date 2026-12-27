@@ -12,6 +12,7 @@
 | InkCanvas.Extensibility | API v1、模块生命周期、插件命令与 IPC 数据 | .NET 基础库 |
 | InkCanvas.Host.Contracts | 内置模块可使用的明确宿主接口 | 既有领域及渲染层、SDK |
 | InkCanvas.Extensions | 模块依赖图、插件发现、故障状态和进程管理 | SDK |
+| InkCanvas.Modules.InkCast | 笔迹模板、局域网配对和当前白板翻页 | Host.Contracts、SDK，二维码组件随模块分发 |
 | InkCanvas.Modules.ScreenTracking | 首个独立分包的内置模块，包含页面记忆、Office/UIA 观察和跟随协调 | Host.Contracts、SDK，UIA 为包内私有依赖 |
 | InkCanvas.Pdf / InkCanvas.Modules.Pdf | PDF 文件与矢量墨迹持久化、WinUI 3 文档工作区 | Host.Contracts 与共用墨迹控件，PDF 解析依赖随模块分发 |
 | InkCanvas.AnalyticGeometry / InkCanvas.Modules.AnalyticGeometry | 有界公式解析、曲线采样与原生公式编辑器 | Host.Contracts、共用墨迹控件与 Windows 本地手写服务 |
@@ -77,6 +78,12 @@ Plugins/
 在线安装的原生模块位于用户配置目录的 `Modules/<id>`，外部命令插件位于 `Plugins/<id>`。宿主选用用户包与程序随附包中较新的版本。插件开关及 `PluginData` 保持各自原目录，首次安装的外部命令插件在重启后可手动启用。正在运行的原生模块通过重启切换版本。
 
 资源管理器预览扩展使用同一下载与校验流程，随后执行包内的 `Install.ps1` 为当前 Windows 用户安装。安装结果显示在设置中。文件被资源管理器占用或系统执行策略阻止脚本时，会显示安装失败的具体原因，可处理后重试。
+
+## 跨端操作
+
+Windows 主机安装 `inkcanvas.inkcast` 后，从白板的「更多 → 插入 → 跨端笔迹插件」打开。开发时可用 `IncludeInkCastModule=true` 单独加载。Android 与鸿蒙在应用内提供对应入口。三端交换同一份有边界的笔迹数据，手写笔和系统相机都由本机处理。离线示例和连接步骤见[跨端笔迹插件](INKCAST.md)。
+
+笔迹发送、接收和翻页分别授权。翻页由宿主 `IBoardPageControlHost` 限制在当前白板，书写或编辑期间返回忙碌状态。切换白板、改变页面结构或结束会话会使授权失效。要增加动作，请同时维护宿主允许范围、两端的确认界面、协议版本和三端互通用例。现有配对不允许直接调用外部插件、执行脚本或向系统窗口发送按键。
 
 ## 书写图层
 

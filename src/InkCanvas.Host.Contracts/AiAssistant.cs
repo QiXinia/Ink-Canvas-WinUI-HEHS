@@ -30,6 +30,7 @@ public interface IAiAssistantHost
     SlideContext GetSlideContext(int slideId, int slideIndex);
     void ConfigureWindow(Window window);
     void ConfigureEdgeHandle(Window window, bool topmost) { }
+    void ConfigureFullScreenWindow(Window window) { }
     void SaveSettings();
     void ShowBoard();
     Task NotifyAsync(string title, string message);

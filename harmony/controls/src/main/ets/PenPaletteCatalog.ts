@@ -50,10 +50,11 @@ export const HIGHLIGHTER_ALPHA_MIN: number = 20;
 export const HIGHLIGHTER_ALPHA_MAX: number = 240;
 export const HIGHLIGHTER_ALPHA_STEP: number = 20;
 export const HIGHLIGHTER_ALPHA_DEFAULT: number = 140;
-// 基线演进：7 种笔迹风格（含 4 种模拟压感笔锋）；映射统一走 core OriginalMenuCatalog。
+// 八种笔迹风格的持久化索引与 core OriginalMenuCatalog 一致。
 export const TAPER_LABEL_KEYS: string[] = [
   'settings.inkOptions.style.tail', 'settings.inkOptions.style.velocity', 'settings.inkOptions.style.none',
-  'settings.inkOptions.style.smooth', 'settings.inkOptions.style.soft', 'settings.inkOptions.style.natural', 'settings.inkOptions.style.calligraphy'
+  'settings.inkOptions.style.smooth', 'settings.inkOptions.style.soft', 'settings.inkOptions.style.natural', 'settings.inkOptions.style.calligraphy',
+  'settings.inkOptions.style.inkWash'
 ];
 // 荧光笔独立宽度菜单上限（存储 60；null = 跟随笔宽）。
 export const HIGHLIGHTER_WIDTH_MAX: number = 120;
@@ -70,14 +71,27 @@ export function snap(value: number, minimum: number, step: number): number {
   return minimum + Math.round((value - minimum) / step) * step;
 }
 
-// 菜单索引（inkStyle）→ TaperKind：委托 core OriginalMenuCatalog.toTaperKind（0..6）。
+// 菜单索引（inkStyle）→ TaperKind：委托 core OriginalMenuCatalog.toTaperKind（0..7）。
 export function taperKindForIndex(index: number): number {
   return toTaperKind(index);
 }
 
-// The compact palette exposes styles 0/1/2/5; its fourth button is Natural, not SmoothPen.
+// Compact palette order differs from the persisted style order.
 export function quickTaperStyleForIndex(index: number): number {
-  return index === 3 ? 5 : index;
+  return index === 3 ? 5 : (index === 4 ? 7 : index);
+}
+
+export function swatchMatches(packed: number, selected: number): boolean {
+  return (packed & 0xFFFFFF) === (selected & 0xFFFFFF);
+}
+
+export function paletteWidthMaximum(highlighter: boolean, style: number): number {
+  return highlighter || style === 7 ? HIGHLIGHTER_WIDTH_MAX : PEN_WIDTH_MAX;
+}
+
+export function storedBrushWidth(menuValue: number, highlighter: boolean, style: number): number {
+  const width = Math.min(paletteWidthMaximum(highlighter, style), Math.max(PEN_WIDTH_MIN, menuValue));
+  return !highlighter && style === 7 ? width : toStoredPenWidth(width);
 }
 
 export function packedSwatch(swatch: Swatch): number {

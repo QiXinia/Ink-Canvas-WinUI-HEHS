@@ -1,0 +1,5 @@
+{
+  "settings.extensions.developer.title": "Developer options",
+  "settings.extensions.developer.enabled": "Enable developer options",
+  "settings.extensions.developer.note": "Developer-only modules are imported and shown only when enabled. Restart Ink Canvas after changing this setting."
+}

@@ -1,0 +1,1322 @@
+{
+  "source": "dc1e336c0f26442e3283f6206cb3a390b7cc1867ce2b2ecb94a3ae8cb51c6b8a",
+  "files": [
+    {
+      "name": "uk-sm1.doc",
+      "pages": null,
+      "status": "selected",
+      "office": {
+        "size": 89600,
+        "sha256": "03a030beb313faaac4ab31aff80ed4d12a43cf37b5249a05259f8210d52950c0"
+      },
+      "pdf": {
+        "size": 119855,
+        "sha256": "b281dc1a48b141d93e67e15b87cc98cfca11321828dc48ab45811bd19faf46c0"
+      },
+      "catalog": "uk",
+      "tier": "static",
+      "count": 2,
+      "chars": 2053,
+      "overlap": 0.97906,
+      "text": "261b5fa20b8556f590aac60caeb8a7c08b4988ec8714639755bee16a3eb7abcd",
+      "poi": "5a064f0cd1c82bd91c07fd9efab435b42be572dae8858810ab08678b54135491",
+      "reference": "ebd4d27f5dc0371af6a9c04e54994843ed89f64a60e609b0358c0ecac7faeafd"
+    },
+    {
+      "name": "uk-sm2.doc",
+      "pages": null,
+      "status": "selected",
+      "office": {
+        "size": 98304,
+        "sha256": "ea74617fa60d1ce0fac22ea999d79165ec9a0d4e015f99abd5834c1e67faef8e"
+      },
+      "pdf": {
+        "size": 161998,
+        "sha256": "c80bb22840f5da0ad01067bc1ce5550fd56fc37f9f9c7a66a0d85b396482e509"
+      },
+      "catalog": "uk",
+      "tier": "static",
+      "count": 4,
+      "chars": 2705,
+      "overlap": 0.96451,
+      "text": "c08873850a04e33efea8a028efc7a0382c6551f789ffb6229ee73ff1bfc7a27b",
+      "poi": "783124734bfbcf4a7434d1dc29c247e025e3b7aeae82ff2889b62b3ae2cab0b3",
+      "reference": "1784872b372e0651406c49a24d5ac46e1f9b1953c9a1bf5619cce8718ae68638"
+    },
+    {
+      "name": "uk-sm4.doc",
+      "pages": null,
+      "status": "selected",
+      "office": {
+        "size": 88064,
+        "sha256": "2ba13ab5b07ff360bb8dd5e22581cfd7863088297f9a237de02bfe91ad1d5796"
+      },
+      "pdf": {
+        "size": 116887,
+        "sha256": "b567814ce953f85c045f8cc08248319c765da50f4667162bfe89f55339256447"
+      },
+      "catalog": "uk",
+      "tier": "static",
+      "count": 2,
+      "chars": 1288,
+      "overlap": 0.97516,
+      "text": "0f95ea5ff18fdd3942b0f04d955861dcedd1411fef5b1a96d25b9f38b5136c78",
+      "poi": "8b621cd245947cd2ecfc9fdca2d3919abe91c99f5fe99ffa2fbe4bbb7818686e",
+      "reference": "fb804477204d3536e930b0bd3c58ef124aa10b497b9e6cb1a17964d6a07ebf67"
+    },
+    {
+      "name": "uk-sm9.doc",
+      "pages": null,
+      "status": "selected",
+      "office": {
+        "size": 94208,
+        "sha256": "6bab6cc156459b9c3b333065f0b36827a198040a22a57c08465be22dcc91a157"
+      },
+      "pdf": {
+        "size": 139266,
+        "sha256": "644d039cb868fbd4d30a385a3dbddb779541b336b4ba5512e93d914e9677d332"
+      },
+      "catalog": "uk",
+      "tier": "static",
+      "count": 2,
+      "chars": 1792,
+      "overlap": 0.98103,
+      "text": "0a33f708ca98af83beae2550b05137ea0d0dfb723ac54dcc4233775a264bbbef",
+      "poi": "bdcf486002c83e7b8b525909649196f85b3d9c0f4edf8afe4104199bfd36c9e1",
+      "reference": "2d4a06711b23074448e5d296136e29bdefe17bac2b83d5dea96bf9fc2d65188a"
+    },
+    {
+      "name": "uk-sm13.doc",
+      "pages": null,
+      "status": "selected",
+      "office": {
+        "size": 89088,
+        "sha256": "d55dad1b62c96264929fec8186f357d233a8ffa5a98650466a789d39d3acf57d"
+      },
+      "pdf": {
+        "size": 117268,
+        "sha256": "fb09a731796374131a714d1b4014550b86dd315a99911dcf096d55fb67907081"
+      },
+      "catalog": "uk",
+      "tier": "static",
+      "count": 2,
+      "chars": 1304,
+      "overlap": 0.96549,
+      "text": "19824f199af11d6839823078ab337005003dc0ca8957ebac4958f44bfdfac1a1",
+      "poi": "cfe48498b9f2fdd800c3465f11dbca5ddb9cc51fc87ff8ffe60f91908e297236",
+      "reference": "ee80c1362d3c9ba1ee59b96f9bc8364fc5551337925cac4290ec15fdf947cd78"
+    },
+    {
+      "name": "uk-rec1.doc",
+      "pages": null,
+      "status": "linked-field",
+      "office": {
+        "size": 87552,
+        "sha256": "a35aa5ff2080be2ee8b38ac821f7cb70fafdbf4f22515195904f6fd5fb184478"
+      },
+      "pdf": {
+        "size": 111314,
+        "sha256": "f15bb100314e8f5f57b924e14bb9039234eefee14b1c3202b98e3c30ca6c68a1"
+      },
+      "catalog": "uk",
+      "tier": "static"
+    },
+    {
+      "name": "uk-rec2.doc",
+      "pages": null,
+      "status": "linked-field",
+      "office": {
+        "size": 88064,
+        "sha256": "d58d1c544263fbc00231c66aa974a1189c40ed1358bcb51d44ff3e010204ddeb"
+      },
+      "pdf": {
+        "size": 114380,
+        "sha256": "dedd42a6f00bb2ac16993c59d03d936998095342bcb95b514752b8140edd3cab"
+      },
+      "catalog": "uk",
+      "tier": "static"
+    },
+    {
+      "name": "uk-ho3.doc",
+      "pages": null,
+      "status": "selected",
+      "office": {
+        "size": 74752,
+        "sha256": "8938960ba08bfb968e3f7b63d1e629be83a2348344d6c7d42bcd2a154437aa13"
+      },
+      "pdf": {
+        "size": 125469,
+        "sha256": "6f10493ff28c78960bdf713dfc02b32a4af2cf5a4e60928391a6f242ec1aa223"
+      },
+      "catalog": "uk",
+      "tier": "static",
+      "count": 2,
+      "chars": 949,
+      "overlap": 1.0,
+      "text": "1237fb4ea2262da628dedc249bcd526c26b5a36257472621679aad1c0765bb5b",
+      "poi": "c75fb3901e6c6733249886ac7bdf7a69d2d17ccf84eaa07f00bba3f5cdacd047",
+      "reference": "69ece7274ab9138bc3f6c9ccf5b77252b043d70088f51b3535c520ae683fd8de"
+    },
+    {
+      "name": "uk-level1.doc",
+      "pages": null,
+      "status": "linked-field",
+      "office": {
+        "size": 629760,
+        "sha256": "6f0d8f387306c74aed40e9802124a08e6a357f23c87784328dc622bf241507ba"
+      },
+      "pdf": {
+        "size": 396850,
+        "sha256": "555bee6bffaa9cc424bace97c12849d951804e50c27e89c1ee7409abf95079bb"
+      },
+      "catalog": "uk",
+      "tier": "static"
+    },
+    {
+      "name": "uk-level3-lesson2.doc",
+      "pages": null,
+      "status": "linked-field",
+      "office": {
+        "size": 455168,
+        "sha256": "2454f8ee0aa2bcf14b50488cb632fcc6f215b1d1b70b0ca25d35a0a4b213f9c4"
+      },
+      "pdf": {
+        "size": 294664,
+        "sha256": "d9575cdf70689a888b5f3d8ccb6b962820068a3079010ae5208be5fc6d533de0"
+      },
+      "catalog": "uk",
+      "tier": "static"
+    },
+    {
+      "name": "uk-casestudy.doc",
+      "pages": null,
+      "status": "pdf-active",
+      "office": {
+        "size": 576000,
+        "sha256": "6c1786ad1f3143142549fbc58b2825e8f7d84dc2e8c38b0d643d64694f18c45c"
+      },
+      "pdf": {
+        "size": 378207,
+        "sha256": "ad09dc9417bbc413f2f86c43bd8b7abf0b5e86d7124c51e2224fd9dbc56259de"
+      },
+      "catalog": "uk",
+      "tier": "static"
+    },
+    {
+      "name": "uk-quiz1.docx",
+      "pages": null,
+      "status": "selected",
+      "office": {
+        "size": 85444,
+        "sha256": "2df8824ac5ff683125414cb37170bbab42020b954d8829ac4e3fb6a22c91f246"
+      },
+      "pdf": {
+        "size": 119155,
+        "sha256": "732ac249cfb61d2fab4ed24b9b98df05d26318abfbb249164637e5e93026e65b"
+      },
+      "catalog": "uk",
+      "tier": "static",
+      "count": 3,
+      "chars": 1439,
+      "overlap": 0.96247,
+      "text": "49011263249c8672b7be7195445345ad7096672ba7947e1cbb1e6571cd26aadd",
+      "poi": "9f37c4cf6bba7f5a1398b8a7f5324902d08a95678803ce2cce7ab67ed06d6e6b",
+      "reference": "0872acec221e312e984a58d25c9ca6b28e34c121ae8c98098e52a25d179b7603"
+    },
+    {
+      "name": "uk-quiz3.docx",
+      "pages": null,
+      "status": "selected",
+      "office": {
+        "size": 85762,
+        "sha256": "11343bb29e9d12e7d4e8ee04b19d50019a8f37d0f23d9cc5da5c8909db287918"
+      },
+      "pdf": {
+        "size": 120934,
+        "sha256": "851e572dd16a9e98e451d0eb1fe71bc79077b0a83eeec16b053735f454f26c20"
+      },
+      "catalog": "uk",
+      "tier": "static",
+      "count": 3,
+      "chars": 1718,
+      "overlap": 0.96857,
+      "text": "ee691225d14244af515820d6e8d20b9a49ba1cf984e96109656615aab84246e4",
+      "poi": "5f7f1a63027dcc638c7653d46c536f7c3c7ea5ae22eb3e97828e65ab5061addc",
+      "reference": "69c3b56f6a73dca57861f3a4cad116984c64656fae43903bedd5d7a6614aeffa"
+    },
+    {
+      "name": "uk-quiz5.docx",
+      "pages": null,
+      "status": "selected",
+      "office": {
+        "size": 98014,
+        "sha256": "016f49866ef513b61eb67f139fc3dc147a6ddc91dc960ff163dd5185178db40f"
+      },
+      "pdf": {
+        "size": 224251,
+        "sha256": "0f3d8505afa9e924014b2f2ee5dff9a67080cbf75510e6d19662aacb4aa88f83"
+      },
+      "catalog": "uk",
+      "tier": "static",
+      "count": 9,
+      "chars": 3726,
+      "overlap": 0.95652,
+      "text": "1903212000c43270f142c51c375168a2359a919fdc675b84cf2d5e691f0cb4eb",
+      "poi": "fda849f52af6107ffbc9f42d17822b4714ed4df367ed4b0da54fe8c5424cba27",
+      "reference": "6c41252d63dc119576f46daafb71851139e8bfb85f5fdd3c27078a371b8e28ef"
+    },
+    {
+      "name": "uk-quiz7.docx",
+      "pages": null,
+      "status": "selected",
+      "office": {
+        "size": 90946,
+        "sha256": "d5abb7965da3c3c0b9e00f74e42f80a051671bc7e65a95f585e3a69846194630"
+      },
+      "pdf": {
+        "size": 145646,
+        "sha256": "b9d77689d23516efed5238504bae529ed8650272c7985d7b79a07503a21b3cce"
+      },
+      "catalog": "uk",
+      "tier": "static",
+      "count": 6,
+      "chars": 4710,
+      "overlap": 0.97325,
+      "text": "1e497d4315dfef7fdc926a9b9eb9404a9021eb2ced5669831c72e745bd10b927",
+      "poi": "5fe357707be6be7c17db731d82e3a2040bc05077b936052e67c59b359a3285e3",
+      "reference": "de959bc264b6e1934dd3ef5a0b3e19043502d5b900e7924abba1b46145a325b6"
+    },
+    {
+      "name": "uk-training1.docx",
+      "pages": null,
+      "status": "selected",
+      "office": {
+        "size": 86401,
+        "sha256": "f79b02c0d76cfe332e63dd0c7c2ab01f93375120a0b567806c1af7bbc6156ca1"
+      },
+      "pdf": {
+        "size": 147096,
+        "sha256": "0a91c5ca7d9b17b5fd78c321e496c0d9b492da3e9517e31147e6feea2ca3a4cb"
+      },
+      "catalog": "uk",
+      "tier": "static",
+      "count": 2,
+      "chars": 1528,
+      "overlap": 0.90969,
+      "text": "3634bb0fccb77c353ab0e875f0b3287c2aa71eaa89ddce94ff8e3d79ab3ca585",
+      "poi": "ec26aa9a045c6bc1cbc840caca38e7e0a8cdb842acc6a3756a973f8ddbbd2e34",
+      "reference": "ec76886af47e0b0d0a3fb669c50a59a2f62cd7fac1e3c0ff85f24abd56066c03"
+    },
+    {
+      "name": "uk-training3.docx",
+      "pages": null,
+      "status": "selected",
+      "office": {
+        "size": 91143,
+        "sha256": "645cab94f725ad4aa5e63713e83061303f847575f4038527c4831c3cc0ba44ce"
+      },
+      "pdf": {
+        "size": 186080,
+        "sha256": "71b00d035edab832efeac20a22d9c3539fc08e2b0941031ad9a0f2d74d6bfedb"
+      },
+      "catalog": "uk",
+      "tier": "static",
+      "count": 4,
+      "chars": 3878,
+      "overlap": 0.92883,
+      "text": "6e0489ae81285bdc0189c3ddae5a94916d7ba68c486084a37f385d708a6ab058",
+      "poi": "2b69296261fb19743013ef12824cca41ce6ed7b53519ff5036832fcbd69f340c",
+      "reference": "4d2378b9afad63c80b00bf62e1bb56ac8eba0f422d64d9c89a4a2b5bd03e589f"
+    },
+    {
+      "name": "uk-slides1.pptx",
+      "pages": null,
+      "status": "selected",
+      "office": {
+        "size": 145968,
+        "sha256": "9d75683f9bd5f4ed9f0aa9a336c16cc832ab3624c132d3b4813309a3527a165c"
+      },
+      "pdf": {
+        "size": 126355,
+        "sha256": "41ee98899380097d17d0389ded9640d38bf5a4cfcf81dc72323572ec68dbb1f7"
+      },
+      "catalog": "uk",
+      "tier": "static",
+      "count": 7,
+      "chars": 1185,
+      "overlap": 1.0,
+      "slideMin": 1.0,
+      "text": "2041445260fe3c9a20604a5c5b034041770dde49ca23893d0008fc38c7bd467f",
+      "poi": "71d13d7946d68c7f87df36bb08ebffc1b74a2c9d06bb8d202fee1877aedcbc2c",
+      "reference": "79227151de39620bc09db422facf093220be76b5f9abb13c9928fc2190d342ba"
+    },
+    {
+      "name": "uk-slides2.ppt",
+      "pages": null,
+      "status": "selected",
+      "office": {
+        "size": 883200,
+        "sha256": "cc35b864b64e8b66a3518ebe06f4cb70cd0b1aecdccd3e3e75abe9e2b4b4ad9c"
+      },
+      "pdf": {
+        "size": 188415,
+        "sha256": "b71931992cde0445d6ddfdcbcb4b747e8653db2a9fc2f80331cedab004375088"
+      },
+      "catalog": "uk",
+      "tier": "static",
+      "count": 8,
+      "chars": 1575,
+      "overlap": 0.99492,
+      "slideMin": 0.98571,
+      "text": "a71e1185d8addc4ceb1a65d6507e96445602fb15817384127bc30d845ae9fbea",
+      "poi": "505a29794ad91896b0e143a63953e087f2709785c5f431bd83974759b61efe42",
+      "reference": "f64a8625c512e17eb7b15f426a8091faf7ff66b5b185b4ae4f399d78e912d1dd"
+    },
+    {
+      "name": "uk-slides3.pptx",
+      "pages": null,
+      "status": "selected",
+      "office": {
+        "size": 808794,
+        "sha256": "375aa08e345f532884591a6f10c734ec59621c6a35da00c12ebfdf2efc88d8c5"
+      },
+      "pdf": {
+        "size": 210768,
+        "sha256": "ca22cfb74dad6a4eb34cc2a43ea30798d30a2c5f1055181bbbd8976197dd5d41"
+      },
+      "catalog": "uk",
+      "tier": "static",
+      "count": 15,
+      "chars": 3237,
+      "overlap": 1.0,
+      "slideMin": 1.0,
+      "text": "94c07ede222c1c026142fda07652ebe6d57612040ff4c60645752a2ab6d9a034",
+      "poi": "3e602ef1018d70b2a7cea8d74f535d7a6eb9e4bb393397f9c602bcb878ada963",
+      "reference": "c82341cc5ce76b3c8b80a3be7c173f902acbe7a767f6695acd1cbdaa902fe57e"
+    },
+    {
+      "name": "uk-lecturer.pptx",
+      "pages": null,
+      "status": "selected",
+      "office": {
+        "size": 808203,
+        "sha256": "5f7cc36f3bfc9edd2effdfa061392a1de938f6cd1717e7449235a0dd35003605"
+      },
+      "pdf": {
+        "size": 215160,
+        "sha256": "d63f90d35f2c45665dca1b27a81bcdbbbf855fbe41dee8529a0c40a3b196f4b0"
+      },
+      "catalog": "uk",
+      "tier": "static",
+      "count": 15,
+      "chars": 3153,
+      "overlap": 1.0,
+      "slideMin": 1.0,
+      "text": "0807a66fb1f49492aaa63a9ee0b72099cf8e1bfc57579eef740f57877a78bfd7",
+      "poi": "fb227794ca363144490dad62c43be7d0a2c775d406fcb4cd6af2d62a6de318fc",
+      "reference": "52d5133b3ef972883d42d167f054e447f37289a2328c0ffae7a5f6ba0657cd0b"
+    },
+    {
+      "name": "vic-intro-en.docx",
+      "pages": null,
+      "status": "active-or-linked",
+      "office": {
+        "size": 82715,
+        "sha256": "48541d53bff3fa0391b8c6538d66c2587be4694a19ed8a047586ecaaad9189d0"
+      },
+      "pdf": {
+        "size": 95111,
+        "sha256": "2615ac681cc10f0704c025736bd762395a081d9bb3399030c8f32f628fd5664a"
+      },
+      "catalog": "vic",
+      "tier": "static"
+    },
+    {
+      "name": "vic-intro-zh-hans.docx",
+      "pages": null,
+      "status": "active-or-linked",
+      "office": {
+        "size": 105157,
+        "sha256": "837e39679178fa5c1ffbba1534ed63c40284a94ba53a14c09d8649911838419d"
+      },
+      "pdf": {
+        "size": 331322,
+        "sha256": "c2c1774f72d120de85c9f392802209be97210e458e85ead3f14f6888566bca98"
+      },
+      "catalog": "vic",
+      "tier": "static"
+    },
+    {
+      "name": "vic-intro-zh-hant.docx",
+      "pages": null,
+      "status": "active-or-linked",
+      "office": {
+        "size": 105464,
+        "sha256": "d1eb1ca78091ff4250490885407761ce64268aaad782516e210add62803eae75"
+      },
+      "pdf": {
+        "size": 286113,
+        "sha256": "033702886210ee1ddeefaba1865472fc8886180837def3a40e76ff24274a532f"
+      },
+      "catalog": "vic",
+      "tier": "static"
+    },
+    {
+      "name": "vic-facts-ar.docx",
+      "pages": null,
+      "status": "selected",
+      "office": {
+        "size": 357150,
+        "sha256": "42cc435dc5409581e534e65655e3f821038b03cff2707b1fe82710ac7e378a2b"
+      },
+      "pdf": {
+        "size": 346920,
+        "sha256": "d68dd99e9cb51894df69e9aee7e6409207d9bbbcecf3ff16f3dc9cc28d0ff05b"
+      },
+      "catalog": "vic",
+      "tier": "passive",
+      "hyperlinks": {
+        "links": 6,
+        "hosts": [
+          "raisingchildren.net.au",
+          "www.betterhealth.vic.gov.au",
+          "www.education.vic.gov.au"
+        ],
+        "projection": "b15aa4edd9a8dc87e1d56193676486cee3f9ef45656a9d725b34c1dacca8b156",
+        "pdfLinks": 6
+      },
+      "count": 2,
+      "chars": 4047,
+      "overlap": 0.99951,
+      "text": "2392e07d41e4f8b6430352062fa74abbb6a8c52ac151ab5084120d8689ae829f",
+      "poi": "206f8ecdc06566d170475bd81f7bd7ffa3ce0148b3e9b47714f8a6a8c3d382e3",
+      "reference": "a90de343fd859f3b946ac92f99238c93a621e57c2722b916c0235fa63c1f4efe"
+    },
+    {
+      "name": "vic-facts-en.docx",
+      "pages": null,
+      "status": "selected",
+      "office": {
+        "size": 357599,
+        "sha256": "63ac1de9e71a7ce7a24f269e5d1d251a4727b26fee68deb882c674ba22240908"
+      },
+      "pdf": {
+        "size": 162885,
+        "sha256": "b0a2b0ccbd4fc6b2e66a54b5b26d2e5d6f3dcd0a176c2f484bde710df19848ea"
+      },
+      "catalog": "vic",
+      "tier": "passive",
+      "hyperlinks": {
+        "links": 6,
+        "hosts": [
+          "raisingchildren.net.au",
+          "www.betterhealth.vic.gov.au",
+          "www.education.vic.gov.au"
+        ],
+        "projection": "fd3feff063ac79ac24c2cf70c44d7ece890d674361ac2e70705dd144f28f2424",
+        "pdfLinks": 6
+      },
+      "count": 2,
+      "chars": 4161,
+      "overlap": 0.99952,
+      "text": "07f944776110116ceeba36eb6daeb266c3cca1054ea06ea490a53fec7d165fae",
+      "poi": "9237faea3062e5523bd61137cf8cdd9daba0b50eae59f861b22fb2725132c38f",
+      "reference": "ba5ee84167ebc8a931c1f7fbcdc748834859bf51fea62e59763060595306d7dd"
+    },
+    {
+      "name": "vic-facts-zh-hans.docx",
+      "pages": null,
+      "status": "selected",
+      "office": {
+        "size": 356540,
+        "sha256": "a2a0979365b53471b47a5dd432ef7eee8cd8ee6c6b8e106f12dd471a3744dbed"
+      },
+      "pdf": {
+        "size": 444459,
+        "sha256": "fccff4fb2285d16ce154812f108d42f53a621b37ad509de939de36530fa6e33b"
+      },
+      "catalog": "vic",
+      "tier": "passive",
+      "hyperlinks": {
+        "links": 6,
+        "hosts": [
+          "raisingchildren.net.au",
+          "www.betterhealth.vic.gov.au",
+          "www.education.vic.gov.au"
+        ],
+        "projection": "5ec561a7cb736bdd7025a9d604a37c71ef3a70beb4f313154aa3c5484ff3b15e",
+        "pdfLinks": 7
+      },
+      "count": 2,
+      "chars": 1613,
+      "overlap": 0.99876,
+      "text": "b6431d3e3529a9f0a41f2a729cc8ad6b0a5bd4efa02ddf7da86a4dd20ac88264",
+      "poi": "5299658c1f39136b16677e867241005537fc422a7e6826d437d2c41077cb09bd",
+      "reference": "2cd1af298222bc3e99903cb013e4144026714cb15ba7f0c9fa6e364212393c12"
+    },
+    {
+      "name": "vic-facts-zh-hant.docx",
+      "pages": null,
+      "status": "selected",
+      "office": {
+        "size": 356569,
+        "sha256": "420d35f8328665a8c2de17042d2c5289c2eb9cfc0067dc24a6f9d024124df0f4"
+      },
+      "pdf": {
+        "size": 486561,
+        "sha256": "96a7f0b5a4d1db9410b3bcc690bc6af975052493cd4d8850d03ab45c8476becf"
+      },
+      "catalog": "vic",
+      "tier": "passive",
+      "hyperlinks": {
+        "links": 6,
+        "hosts": [
+          "raisingchildren.net.au",
+          "www.betterhealth.vic.gov.au",
+          "www.education.vic.gov.au"
+        ],
+        "projection": "c8c1314af3772ebe907f0ab27a1b154a1d2567da526eabff41cb9838eb0258bb",
+        "pdfLinks": 6
+      },
+      "count": 2,
+      "chars": 1401,
+      "overlap": 0.99857,
+      "text": "f7618f72e198db22cf7e080e693bf4954496cf9ab1d46a65a0b63743b0df8ac0",
+      "poi": "53169ce6268c7e7af68f5d828d84eb1be972fcfa0bc2e2b13fea92f830b50ee6",
+      "reference": "f092128477cb1fca629ab25636dd85033c9135835841ee990c68370f91e9dd2c"
+    },
+    {
+      "name": "vic-guide-en.docx",
+      "pages": null,
+      "status": "selected",
+      "office": {
+        "size": 73028,
+        "sha256": "077f9156f2427c1d60a9e9ec98bbd90bc3251ea969f2f3f64027cd407e3f545c"
+      },
+      "pdf": {
+        "size": 125437,
+        "sha256": "402910d56ea84a478c3246ae919b24ee8a548f9a4df5b5be3235c2cf1372eb90"
+      },
+      "catalog": "vic",
+      "tier": "passive",
+      "hyperlinks": {
+        "links": 4,
+        "hosts": [
+          "www.vic.gov.au"
+        ],
+        "projection": "08351a73b3ce02490b40390cd64ee5306fe1c00b968a06fae9bf64ffa0b3ad97",
+        "pdfLinks": 3
+      },
+      "count": 2,
+      "chars": 4529,
+      "overlap": 0.99956,
+      "text": "dd18bf85d7605f5b5819f6d73800f0e5d1afbb7b73ae84ecac5489624f843c55",
+      "poi": "df75665b36b1027bf776a60379266c2d581a30010fe48aa7eac66b5466e02860",
+      "reference": "a4aceb95f79f146b5e8d7425629a5d3df6eb53c61a7a40c2f7d3d44e3d941710"
+    },
+    {
+      "name": "vic-guide-ar.docx",
+      "pages": null,
+      "status": "selected",
+      "office": {
+        "size": 74729,
+        "sha256": "2ce09e975c52b0416a8fd39be0d18d3c57150aaaffede4f68d4c779a83d59b8c"
+      },
+      "pdf": {
+        "size": 138217,
+        "sha256": "c9abcc14a4da3c38d5b95088d01116f3bb88ab8f3ad35b61c170f62cc9f13ded"
+      },
+      "catalog": "vic",
+      "tier": "passive",
+      "hyperlinks": {
+        "links": 4,
+        "hosts": [
+          "www.vic.gov.au"
+        ],
+        "projection": "eb926f9b83554986cf9aa4bac077d084caf1f4767e29d448d3ce14d239c24175",
+        "pdfLinks": 0
+      },
+      "count": 2,
+      "chars": 3745,
+      "overlap": 0.94232,
+      "text": "c79b95965adeebdd3a8317c7a33eb9fa9748c1fda3d1e45a4a9b4ea72cf457a0",
+      "poi": "30b0aff74bd6f023a8561316881cea71df4a097118c069f0bb16f0230320339f",
+      "reference": "3f6655102eef5dec384d206bd1ce814dd538f107c2ce0a56d5ecc0c0be508860"
+    },
+    {
+      "name": "vic-guide-zh-hans.docx",
+      "pages": null,
+      "status": "selected",
+      "office": {
+        "size": 74243,
+        "sha256": "1f8452415d90afe34db3943176209bad26204ad1d5b9225d420c25fd805850f0"
+      },
+      "pdf": {
+        "size": 148836,
+        "sha256": "f1137469ecb9f45fca1283b8cbbca100c476fad28f689b6d1b38e56b3298d9b6"
+      },
+      "catalog": "vic",
+      "tier": "passive",
+      "hyperlinks": {
+        "links": 4,
+        "hosts": [
+          "www.vic.gov.au"
+        ],
+        "projection": "07cf35584ba500566823a29900a4342e265066fcb3ccdfd52d8d35bfe9970549",
+        "pdfLinks": 5
+      },
+      "count": 2,
+      "chars": 1278,
+      "overlap": 0.99844,
+      "text": "1a4abdc801e77a9f082db8c89e1102b646ea05d76f5ffc07a0fd6853709a70e6",
+      "poi": "103fc152a1c272da9e75ecfd6a06b8e3cadde43c633a56578bb13597aa3b1fcf",
+      "reference": "228d814483c19a0f56516f1d65b0cf49350b572e79b78e098e6e62c493537d6a"
+    },
+    {
+      "name": "vic-guide-zh-hant.docx",
+      "pages": null,
+      "status": "pdf-duplicate",
+      "office": {
+        "size": 74563,
+        "sha256": "dfa21cf00b08629a44b29053180721658b6f60870fac6c4a6f65e32838984e50"
+      },
+      "catalog": "vic",
+      "tier": "passive"
+    },
+    {
+      "name": "vic-letter-ar.docx",
+      "pages": null,
+      "status": "selected",
+      "office": {
+        "size": 39045,
+        "sha256": "72e569765c2863648eb0f00938ec70f1c3abaa91ef34a162d57a53560d478d4e"
+      },
+      "pdf": {
+        "size": 293702,
+        "sha256": "dfbe6a8de22e364a70e5363156b461c6e3e3ebe5487d7091625c674c189d7c82"
+      },
+      "catalog": "vic",
+      "tier": "passive",
+      "hyperlinks": {
+        "links": 2,
+        "hosts": [
+          "www.education.vic.gov.au"
+        ],
+        "projection": "b99003da72770658c1520dd8f02f323f2aaf351daa97812a8c441688a9def950",
+        "pdfLinks": 3
+      },
+      "count": 2,
+      "chars": 2563,
+      "overlap": 1.0,
+      "text": "53b044099cf679d664af6b6452166fd7c95bd37aef455f430ab5b5e13e12aace",
+      "poi": "1bace6bedcfee11fb2e964fc37ce1bc45072445e104aa4279af9a3aea914d6ff",
+      "reference": "c6c818390e7c8b6de8049fdfece9533a8fb64b60522abd96e3197e8991d397a7"
+    },
+    {
+      "name": "vic-letter-zh-hans.docx",
+      "pages": null,
+      "status": "selected",
+      "office": {
+        "size": 38921,
+        "sha256": "3114a764e607ad48f799fa241cdbf0efcc74a403c53825e2226153c359f09267"
+      },
+      "pdf": {
+        "size": 278273,
+        "sha256": "6ff8f946cd839ee8ad86f9156a2c11673c1bb666714a791ca22e702fc52ecf4b"
+      },
+      "catalog": "vic",
+      "tier": "passive",
+      "hyperlinks": {
+        "links": 2,
+        "hosts": [
+          "www.education.vic.gov.au"
+        ],
+        "projection": "73c1181a6ae30e67289664100e85c36176884d0d87a0b87daf1005cfa238855e",
+        "pdfLinks": 3
+      },
+      "count": 2,
+      "chars": 1158,
+      "overlap": 1.0,
+      "text": "d7a22b08dd8c9bd407f0c10c9afd9c8fe3876c93e4e2d46d91ab958e3e50e749",
+      "poi": "2fbf9060eafd5d9041522af27179f388beb89e746226dd21ed77ce7fc6e31cdd",
+      "reference": "4bd8db38e2db068b335158e61e2878f02820ab479da05923b3cd1a5bb15c62cc"
+    },
+    {
+      "name": "vic-letter-zh-hant.docx",
+      "pages": null,
+      "status": "selected",
+      "office": {
+        "size": 38529,
+        "sha256": "7433ae7f2950c4fb70997846397fceb75e7d0bcf961a8ad326dbf4bb973bf821"
+      },
+      "pdf": {
+        "size": 253529,
+        "sha256": "e004396fe8e8d6dd55ebc3cb6640edec72236ae53b84c45f40b70056a4b84948"
+      },
+      "catalog": "vic",
+      "tier": "passive",
+      "hyperlinks": {
+        "links": 2,
+        "hosts": [
+          "www.education.vic.gov.au"
+        ],
+        "projection": "9746f92ee46b2b309d38b4ec8095636792cce0e9d2a45ca20aaeacb5cc16b453",
+        "pdfLinks": 3
+      },
+      "count": 2,
+      "chars": 1189,
+      "overlap": 1.0,
+      "text": "a2c0f9da339e90dba82d5946e0fd36583386fc49c56f75911491041d72ef2ca5",
+      "poi": "2acfa00b23f9f94cbebfa710182f79af87ea66555882bee9a2626e53c51e35e4",
+      "reference": "fe2e3df6633d071e2c30efcc18d89f001f9fc643d3317d2f4c7785e09afab39c"
+    },
+    {
+      "name": "py4e-pythonlearn-02-expressions.pptx",
+      "pages": null,
+      "status": "active-or-linked",
+      "office": {
+        "size": 223688,
+        "sha256": "9ab46af81013f49579ccdbb261f873fb5a6bd88d805a9c64df20ef8cd7fa783d"
+      },
+      "pdf": {
+        "size": 410262,
+        "sha256": "437bbb66d787149924c7330f718434c995a0383a57d5d73c6bb04330bfed0644"
+      },
+      "catalog": "py4e",
+      "tier": "static"
+    },
+    {
+      "name": "py4e-pythonlearn-03-conditional.pptx",
+      "pages": null,
+      "status": "active-or-linked",
+      "office": {
+        "size": 139648,
+        "sha256": "ab7d17609813ee60cb11321a765f104f0d6226a84b984911a8321a55ad410f09"
+      },
+      "pdf": {
+        "size": 425998,
+        "sha256": "7a8e7aa40696506cd669fc780dce111737220b63f57f6880e63796abed9e2787"
+      },
+      "catalog": "py4e",
+      "tier": "static"
+    },
+    {
+      "name": "py4e-pythonlearn-04-functions.pptx",
+      "pages": null,
+      "status": "active-or-linked",
+      "office": {
+        "size": 113296,
+        "sha256": "37d65c59b2a37d2baa4deab745579a22bd78345ed14b757f34482ae3bea7e633"
+      },
+      "pdf": {
+        "size": 294927,
+        "sha256": "420c0d782db823f149e8ab9689dab1731edce10c663b6e601f0f0cc0d190bc52"
+      },
+      "catalog": "py4e",
+      "tier": "static"
+    },
+    {
+      "name": "py4e-pythonlearn-05-iterations.pptx",
+      "pages": null,
+      "status": "active-or-linked",
+      "office": {
+        "size": 361462,
+        "sha256": "cb8a4382b2db450b7636a1d74c67b620f0194b8bf4f35e19fd2c05362deae93d"
+      },
+      "pdf": {
+        "size": 404076,
+        "sha256": "397994d89180e0d467662a71194c350bf77af836925bd03b7fd6c139fba620c8"
+      },
+      "catalog": "py4e",
+      "tier": "static"
+    },
+    {
+      "name": "py4e-pythonlearn-06-strings.pptx",
+      "pages": null,
+      "status": "active-or-linked",
+      "office": {
+        "size": 190527,
+        "sha256": "251196300643861cd13365fb32632d42972b9dcae8d5fe4b7a2424319b64f572"
+      },
+      "pdf": {
+        "size": 444592,
+        "sha256": "83e6978f5cdea904ebf9514435d80bdff4058a3ee5a4989ab261db32bec8f687"
+      },
+      "catalog": "py4e",
+      "tier": "static"
+    },
+    {
+      "name": "py4e-pythonlearn-07-files.pptx",
+      "pages": null,
+      "status": "active-or-linked",
+      "office": {
+        "size": 177010,
+        "sha256": "72b8c7b268b34266eb078bb79917beafcd52189c734fcf048dcab83ac47eb652"
+      },
+      "pdf": {
+        "size": 386886,
+        "sha256": "d58185b0beabdc63682914f178ee3e14344454626c19f2f698f0a3b417c10d98"
+      },
+      "catalog": "py4e",
+      "tier": "static"
+    },
+    {
+      "name": "py4e-pythonlearn-08-lists.pptx",
+      "pages": null,
+      "status": "active-or-linked",
+      "office": {
+        "size": 148921,
+        "sha256": "f14fa817f2c6d5c9bae1795565f0a433372459df4f8c37d840d8e13dadb35aae"
+      },
+      "pdf": {
+        "size": 348137,
+        "sha256": "fac09816676c35a283e4899f07a60b71afed4638e552987f20ca0021a2688afa"
+      },
+      "catalog": "py4e",
+      "tier": "static"
+    },
+    {
+      "name": "py4e-pythonlearn-09-dictionaries.pptx",
+      "pages": null,
+      "status": "selected",
+      "office": {
+        "size": 541165,
+        "sha256": "3454c5e0c3aed2c5ea82e76e39b6e1879de15d783a86e29fde5587c7591b8350"
+      },
+      "pdf": {
+        "size": 592674,
+        "sha256": "4f281a9a92a38470115a94a527b11692a9af15fdd70f4619238610afe7ba2e83"
+      },
+      "catalog": "py4e",
+      "tier": "passive",
+      "hyperlinks": {
+        "links": 2,
+        "hosts": [
+          "open.umich.edu",
+          "www.dr-chuck.com"
+        ],
+        "projection": "c3a5409bd154f714b0eae4e59b9844256bbca9bf4863acc7eaf223bff6469a5e",
+        "pdfLinks": 4
+      },
+      "count": 30,
+      "chars": 7427,
+      "overlap": 0.98554,
+      "slideMin": 0.90909,
+      "text": "87621509526f2d796b2e6de8c88085c5decc0969436d321516e1ad7bcaff60cb",
+      "poi": "b84a3ca2ed458bab7f87bce6de5ab096f7477144fe459676865aa449a1b98c4f",
+      "reference": "3c9173ce6703d35521eeb6d5cbe0c29ee8df9eed9823222e1a2d0d95c6465ce9"
+    },
+    {
+      "name": "py4e-pythonlearn-10-tuples.pptx",
+      "pages": null,
+      "status": "active-or-linked",
+      "office": {
+        "size": 86280,
+        "sha256": "ea49c0bdfa42f09c540ee9238d2df583193e0429bff9b69e1ca26f9f18a1d96f"
+      },
+      "pdf": {
+        "size": 225095,
+        "sha256": "23acef669ced3cddc7022b234e056aa59bdde73786df10d51f73a183d3473491"
+      },
+      "catalog": "py4e",
+      "tier": "static"
+    },
+    {
+      "name": "umd-part3.ppt",
+      "pages": null,
+      "status": "selected",
+      "office": {
+        "size": 120320,
+        "sha256": "64b6f0054b12b5ce167f66baa1815920753fc53045f4576cec0970a830b0d443"
+      },
+      "pdf": {
+        "size": 188161,
+        "sha256": "d668297a5e1d14f11bdb069720e52d2f1a550f8b7ab2305fb163fec7d49a2c83"
+      },
+      "catalog": "umd",
+      "tier": "static",
+      "count": 12,
+      "chars": 4000,
+      "overlap": 0.9915,
+      "slideMin": 0.92982,
+      "text": "93e6e6c0af5ec15c2c1f90c4e7b8e42c6d3b3ecd26503a0d33f117a92b50aca4",
+      "poi": "d48d4be68ec414e2f8cacca16ab940cabb2eb5a3ff27fba29f4c166cd32d7c22",
+      "reference": "017341b39d36f243ca98117797da74f669f8182d851ea4e86a3a692b39ffbb7a"
+    },
+    {
+      "name": "umd-chapter10.ppt",
+      "pages": null,
+      "status": "selected",
+      "office": {
+        "size": 889856,
+        "sha256": "a24d5932ea77b07899cd0e85cdb45b7102cfd3023b909aeadf457b028a1137d1"
+      },
+      "pdf": {
+        "size": 989705,
+        "sha256": "6eb661659dd824255809ff1b1e66a66790a1e5eadcfea8d278eeac0ea0acf2c8"
+      },
+      "catalog": "umd",
+      "tier": "static",
+      "count": 25,
+      "chars": 11805,
+      "overlap": 0.99492,
+      "slideMin": 0.94182,
+      "text": "46fab9891f8c606a4047daf7089820e6a3fff612c186b663ac2e72a3225fc48c",
+      "poi": "a7901d9b3e98ee2b02bb36c43f7458b5bba44266effaa588f6039ab958829b03",
+      "reference": "d6ee9dcc4709e832d7af96e22fcc82820b727895cf75e136eee7ae9deeb89b15"
+    },
+    {
+      "name": "umd-chapter11.ppt",
+      "pages": null,
+      "status": "linked-or-embedded",
+      "office": {
+        "size": 1312256,
+        "sha256": "0c9f6b1fcf319cd90f4262ff16738d904a4dd5373ee88ae5d6089ccecf1032b6"
+      },
+      "pdf": {
+        "size": 1365752,
+        "sha256": "498dbbfffafdf7f65e41cc525ac3e0bf3b18bb1c1fc985b1d71463c157d441d3"
+      },
+      "catalog": "umd",
+      "tier": "static"
+    },
+    {
+      "name": "umd-chapter14.ppt",
+      "pages": null,
+      "status": "edition-slide",
+      "office": {
+        "size": 739840,
+        "sha256": "a70945a62ffa48356d4377d89754e087a2a4fc227b854b5d5ad6f6a08d7da7f5"
+      },
+      "pdf": {
+        "size": 604417,
+        "sha256": "42ce0f27df2d3b71b1f5b18170c9b22a064f5097aa38378ddb81470d3a9b3c24"
+      },
+      "catalog": "umd",
+      "tier": "static",
+      "count": 26,
+      "chars": 11613,
+      "overlap": 0.95763,
+      "slideMin": 0.34783
+    },
+    {
+      "name": "umd-chapter15.ppt",
+      "pages": null,
+      "status": "selected",
+      "office": {
+        "size": 872960,
+        "sha256": "45be0f04c90a5588047192343d4f2dbfdbba0816cdd4d4684933335a9aa904c8"
+      },
+      "pdf": {
+        "size": 862591,
+        "sha256": "ab278f0c96e7b1c75dd1678c60830544001ddcc56f17402b49d56616e06bd7e4"
+      },
+      "catalog": "umd",
+      "tier": "static",
+      "count": 37,
+      "chars": 16856,
+      "overlap": 0.99413,
+      "slideMin": 0.92704,
+      "text": "6342115ec0c99a9281cf29ae57f250e8eb52c7b02eed5d6d99491456d1935712",
+      "poi": "f760adc31c85c7be483d26ed3ab1aa0eabbf616d462483bbeaed73cead819f59",
+      "reference": "fbba8098da5889b978d5dac9c746a6a8d50c66038849ab7002bcc3ab7a84bb4e"
+    },
+    {
+      "name": "umd-chapter16.ppt",
+      "pages": null,
+      "status": "sound-or-objects",
+      "office": {
+        "size": 1267712,
+        "sha256": "dd003571bad694a158e80fc3ca1676e4a4d8f3dae79d336bb558df4fedb29c49"
+      },
+      "pdf": {
+        "size": 2373990,
+        "sha256": "3c1e60c886adce9937e090b98712367c45d9d1c4983f9efb2ccffe7a4128d016"
+      },
+      "catalog": "umd",
+      "tier": "static"
+    },
+    {
+      "name": "umd-chapter17.ppt",
+      "pages": null,
+      "status": "page-count-42",
+      "office": {
+        "size": 711680,
+        "sha256": "2e036fbeb9296af320f3c1a1cb9c301de228dcc20e139bab015a19a337503dd2"
+      },
+      "pdf": {
+        "size": 1364122,
+        "sha256": "185f988f2af1bc5b9bd1ada6807e96847fb8d5d3ee86f889f99d93ff5c08c6d5"
+      },
+      "catalog": "umd",
+      "tier": "static"
+    },
+    {
+      "name": "umd-chapter20.ppt",
+      "pages": null,
+      "status": "selected",
+      "office": {
+        "size": 919040,
+        "sha256": "3a5eceb0453d0fd8837de0e8cd0d9e240757439a85a39cea07f97211f96c077c"
+      },
+      "pdf": {
+        "size": 1127590,
+        "sha256": "7cb676945afaef0b68c774fa3be404fe0ac3a15ad905237a1c138d633ddf9033"
+      },
+      "catalog": "umd",
+      "tier": "static",
+      "count": 26,
+      "chars": 10673,
+      "overlap": 0.99428,
+      "slideMin": 0.93066,
+      "text": "e0fb4b3682d8b7296522e7334177d163c3177f67ef1a512f9b7f35df4f39e2a2",
+      "poi": "7889c6c972c811e9e1ba6491552b4e89abc7bb46c00948bb22a5bb92b0f4ff74",
+      "reference": "1ad44b686b2eeb84cb79a91e160a89807ac7a8b66fe6ef866f3687e2c30d334e"
+    },
+    {
+      "name": "umd-chapter23.ppt",
+      "pages": null,
+      "status": "selected",
+      "office": {
+        "size": 268288,
+        "sha256": "eb83eeb65b44be22b6c819b58e14a996162d172b98929a338f85d8db2f9be7d2"
+      },
+      "pdf": {
+        "size": 267258,
+        "sha256": "6b2a4f89438f1fefa0a2508c2c0dcc7083ed21d820313eaca9c7a2f9626bad67"
+      },
+      "catalog": "umd",
+      "tier": "static",
+      "count": 14,
+      "chars": 7202,
+      "overlap": 0.98736,
+      "slideMin": 0.93238,
+      "text": "589636c78123e9a9d935451ac44c0b35c3b316bf36fecba4e48bef63a39a60b7",
+      "poi": "6be787fe84b71d60248fb7e0b361d897dba542a7a78ea8ab2eec25e80a8895c0",
+      "reference": "b7331eb961c5275b138156332f4902debf10bd7ed8819cbc05272a3bec2ee1c0"
+    },
+    {
+      "name": "cos518-l8-flash.pptx",
+      "pages": null,
+      "status": "selected",
+      "office": {
+        "size": 1587626,
+        "sha256": "1b16a312c20331fcef3ecdbeed05bea934a1f8dba7eb15beecb3f917d331d4ac"
+      },
+      "pdf": {
+        "size": 1406367,
+        "sha256": "3b47bebf715a172de01e0c54e0e506ade1ffd03632930d3ae3a00b4c7ff0eec5"
+      },
+      "catalog": "cos518",
+      "tier": "static",
+      "sheets": 5,
+      "count": 19,
+      "chars": 3014,
+      "overlap": 0.99967,
+      "slideMin": 0.99644,
+      "text": "339c2709d1f2f850cf1a7fc62f8bf94439a76e7321691e4f531bce552f500930",
+      "poi": "d367687c3bee5fb73ece67f2f0f588de1e7841b2d44ce0f5ceaf752f29cef465",
+      "reference": "1df6f6058dd71a336d8621bdd2657a8f6a8afebc0f2076160d7b7b120a9f8adb"
+    },
+    {
+      "name": "cos518-l9-caching.pptx",
+      "pages": null,
+      "status": "office-size-limit",
+      "catalog": "cos518",
+      "tier": "static"
+    },
+    {
+      "name": "cos518-l10-mapreduce.pptx",
+      "pages": null,
+      "status": "selected",
+      "office": {
+        "size": 326433,
+        "sha256": "cd739920e5c303b644e5e4e6f2de9bc464c9ed8f36477e74de1bba113a5ce8f6"
+      },
+      "pdf": {
+        "size": 311089,
+        "sha256": "33e12be4765a3787626f1d2cd9a1bf2aed1cb6d6bceaeb394b217db34a12fbb9"
+      },
+      "catalog": "cos518",
+      "tier": "static",
+      "count": 13,
+      "chars": 1931,
+      "overlap": 0.99637,
+      "slideMin": 0.97521,
+      "text": "7e8903d29ac41d7ae5270bea537dddd61f4514abd48b4cb2e68085f443762bc1",
+      "poi": "9b29cedc109ee02295cd8145a2fe5699b6fe1ffab500f39909e0caae14b89d83",
+      "reference": "81a4eab7f6e3080636d8e82b3554fc4a2c7a59305daabf2383efb67b468de281"
+    },
+    {
+      "name": "cos518-l11-streaming.pptx",
+      "pages": null,
+      "status": "selected",
+      "office": {
+        "size": 926076,
+        "sha256": "5e1e2b39bcc29dc7f19971eb72da6e53ae6762dbe05a6892457c98c08e73a37e"
+      },
+      "pdf": {
+        "size": 782188,
+        "sha256": "6a49d82f971cc86fe48e2cf19eb72751eb9c4b6e36595de9bb32653abd3d1267"
+      },
+      "catalog": "cos518",
+      "tier": "static",
+      "count": 12,
+      "chars": 1304,
+      "overlap": 1.0,
+      "slideMin": 1.0,
+      "text": "598122333022ec3f61a3b440aa66c904c408c6088f7942292c7083baf3db99fb",
+      "poi": "8ed71fe9ee5b711b64d677452da4776f80ba56d9dc413644e7085956c4b7081f",
+      "reference": "019a57de927eae9a9276020b5aca1210c5828ba7a1cc4a1d345962f36857adbe"
+    },
+    {
+      "name": "cos518-l12-graph-processing.pptx",
+      "pages": null,
+      "status": "office-size-limit",
+      "catalog": "cos518",
+      "tier": "static"
+    },
+    {
+      "name": "cos518-l13-ml.pptx",
+      "pages": null,
+      "status": "selected",
+      "office": {
+        "size": 661276,
+        "sha256": "a12d668e2c2d1d85f49f75bd78bda46cb544a8dfdbfc58efcb1920e144008fb5"
+      },
+      "pdf": {
+        "size": 71918,
+        "sha256": "ead9cb17c31d9ccb47726a5b0523ce5930aa57d02fedc6aa3883fda1009c0ada"
+      },
+      "catalog": "cos518",
+      "tier": "static",
+      "count": 11,
+      "chars": 2136,
+      "overlap": 1.0,
+      "slideMin": 1.0,
+      "text": "1bca6076bde54655f0496639695e5bdeea1d80cadea5efcbe622e07e6aa6e767",
+      "poi": "3df20edba7ce936e259385ce563e05c942414aed2611fed1a833dc41faaee362",
+      "reference": "6d0ddd89ebb6983006d3d75dd8172afb3bcc514193fa803d38ee2ab1ef662373"
+    },
+    {
+      "name": "cos518-l14-cluster-scheduling.pptx",
+      "pages": null,
+      "status": "active-or-linked",
+      "office": {
+        "size": 1012694,
+        "sha256": "4e5f262af1b26d373500f22a181df196f5f3d2d0692fb183decd0ae098f964d8"
+      },
+      "pdf": {
+        "size": 861140,
+        "sha256": "e305496fb36fd0794a1f6fa44677da30240c6746677e6803359fce49d74307c3"
+      },
+      "catalog": "cos518",
+      "tier": "static"
+    },
+    {
+      "name": "grs-map.doc",
+      "pages": null,
+      "status": "selected",
+      "office": {
+        "size": 33792,
+        "sha256": "5d32260c8e379b6160f6d450fc93288c7aff10cfa1849cb254a8ce79d4a1f60f"
+      },
+      "pdf": {
+        "size": 55747,
+        "sha256": "b77b5c377f38e62b2d1b5a60163f8135744bab4a400c967427c45b5a20d01171"
+      },
+      "catalog": "grs",
+      "tier": "static",
+      "count": 2,
+      "chars": 272,
+      "overlap": 1.0,
+      "text": "23911a7557928842d500c1a792b5aa608683b951b206fced847d2ca88b7f4ed7",
+      "poi": "b1ad0c134b3719fbb608416763cb2283361fadddec3f25893fc404aebfd83fc6",
+      "reference": "5aaedde90508a2b05ee36766dae279c20e3ba9dc3796b0071b31d5d6dab97096"
+    },
+    {
+      "name": "grs-photograph.doc",
+      "pages": null,
+      "status": "selected",
+      "office": {
+        "size": 25088,
+        "sha256": "950f64743bf0dfd8cf98cc063649fee616b636288dfcd57576dd788a04f49b76"
+      },
+      "pdf": {
+        "size": 54798,
+        "sha256": "f1f2e9db4259297bb3da77dff9d10bf96fb61e3fe2360959c3d52420ddcfcf50"
+      },
+      "catalog": "grs",
+      "tier": "static",
+      "count": 2,
+      "chars": 260,
+      "overlap": 1.0,
+      "text": "f66bd03ac23242ec41043ed59bee13dbe02b6a45e89b77402bbc4e98b490ed3a",
+      "poi": "006496a3b19c46f43ce7f544e8fbed5db78edeac20a46c2aedd92250b4fb2697",
+      "reference": "19dc42da374c0756ae6e1a0d7986ec20f03041fc8d76405c79f0d12bf72e3568"
+    },
+    {
+      "name": "grs-poster.doc",
+      "pages": null,
+      "status": "selected",
+      "office": {
+        "size": 28160,
+        "sha256": "93dcd92db21948f3e6a985207e7d68b4dc4108e63827c1aa3a527ef08778375e"
+      },
+      "pdf": {
+        "size": 55649,
+        "sha256": "8aa64c757fe2a110eb4266120dc0ce475041b0fb5fd30b9d5a0f817d7597d2a4"
+      },
+      "catalog": "grs",
+      "tier": "static",
+      "count": 2,
+      "chars": 288,
+      "overlap": 1.0,
+      "text": "72b048b6dc8103c3bad4c386f51a7fe57f3e26b8fc1bd8232925517589a508fd",
+      "poi": "cd4810258ca5df0f70a2b928234b9230bd8bf5248ecb5b6a083ab598b7ee0170",
+      "reference": "8e53c2019c3ed6c15eb5426edb8fb9513eadc807d46cce22cbc8f4996802278a"
+    },
+    {
+      "name": "grs-document.doc",
+      "pages": null,
+      "status": "selected",
+      "office": {
+        "size": 25088,
+        "sha256": "a2f4704f6b050797c793aac8f596e8cd374dfcf8ac73d300237b2b1f62e46923"
+      },
+      "pdf": {
+        "size": 84770,
+        "sha256": "f31da221b3937dafe1a19c096999be849478cb321bbb2630b544fd3e6f7aab8f"
+      },
+      "catalog": "grs",
+      "tier": "static",
+      "count": 2,
+      "chars": 202,
+      "overlap": 1.0,
+      "text": "eca874404fd77e14d33c1f5cb4a1586025d36e6157466b1f4e8856ad7765ec80",
+      "poi": "4615f78c11a44c3a12f1f4a24f49bf2353c346b7d0d113f77cd8c0b14a6bce6f",
+      "reference": "7f86f151feb4ca867f7f8aef9eed40862d71331e034917d5c647ce1606252888"
+    },
+    {
+      "name": "grs-av-sheet.doc",
+      "pages": null,
+      "status": "selected",
+      "office": {
+        "size": 27648,
+        "sha256": "a09a5697d4d781c3a444a8ca32a6932ba1664cc23659a6ea95078559f3a7f6e0"
+      },
+      "pdf": {
+        "size": 156367,
+        "sha256": "7a3aa92b6213f264a982740f84664c46466afc7210e02b5ed11716e6fcc20180"
+      },
+      "catalog": "grs",
+      "tier": "static",
+      "count": 2,
+      "chars": 355,
+      "overlap": 0.99155,
+      "text": "d1671417b068d0df4a2c7364460889250a9819419addbaac8a6f05c8231c1dd9",
+      "poi": "dbeb6da696d8b3b2213ed7c5de9f59a1bab790d90eb1607922e7851f94ee7c9b",
+      "reference": "1c6623e865549c2312c68cb518706a66cf22b35834624be082fe1940d9ff9f43"
+    }
+  ]
+}

@@ -1,0 +1,5 @@
+{
+  "settings.extensions.developer.title": "Opciones de desarrollador",
+  "settings.extensions.developer.enabled": "Activar opciones de desarrollador",
+  "settings.extensions.developer.note": "Los módulos exclusivos para desarrolladores solo se importan y muestran al activar esta opción. Reinicia Ink Canvas después de cambiarla."
+}

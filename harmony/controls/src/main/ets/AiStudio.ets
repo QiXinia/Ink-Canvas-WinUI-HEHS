@@ -7,6 +7,7 @@ import type { AiRegion, AiRecognizeResult, LectureNotes, LectureNoteCard, ShapeS
 import { confidencePercent, recommendedSnapIndex, t } from '@inkcanvas/core';
 import { ThemeTokens, themeTokens } from './ThemeTokens';
 import { panelBackground, panelBlurStyle } from './PanelStyle';
+import { FormulaView } from './FormulaView';
 import { animateMotion, MOTION_FAST, MOTION_STANDARD, MOTION_SLOW, motionDuration } from './Motion';
 
 const AI_CYAN: string = '#FF38E1FF';
@@ -435,6 +436,7 @@ export struct AiGeneratingOverlay {
 
 @Component
 export struct AiResultCard {
+  onPasteFormula: (latex: string) => void = () => {};
   @Prop dark: boolean = false;
   @Prop reduceMotion: boolean = false;
   @Prop result: AiRecognizeResult = {
@@ -587,11 +589,11 @@ export struct AiResultCard {
             Text(t('controls.ai.result.keyFormula'))
               .fontSize(9)
               .fontColor(this.tokens().textSecondary)
-            Text(this.result.Formula)
-              .fontSize(16)
-              .fontColor(this.dark ? '#FFE6F7FF' : '#FF0B3A66')
-              .fontWeight(FontWeight.Medium)
-              .letterSpacing(0.4)
+            FormulaView({
+              latex: this.result.Formula, fontSize: 19, ink: this.dark ? '#FFE6F7FF' : '#FF0B3A66'
+            }).width('100%').height(68)
+            Button(t('controls.assistant.pasteBack')).width('100%').height(44)
+              .onClick(() => this.onPasteFormula(this.result.Formula))
           }
           .alignItems(HorizontalAlign.Start)
           .padding(12)
@@ -826,11 +828,9 @@ export struct AiNotesPanel {
           .width('100%')
         }, (bullet: string) => card.Id + bullet)
         if (card.Formula !== '') {
-          Text(card.Formula)
-            .fontSize(12)
-            .fontColor(this.dark ? '#D8E6F7FF' : '#FF0B3A66')
+          FormulaView({ latex: card.Formula, fontSize: 16, ink: this.dark ? '#FFE6F7FF' : '#FF0B3A66' })
             .padding({ left: 10, right: 10, top: 6, bottom: 6 })
-            .width('100%')
+            .width('100%').height(62)
             .backgroundColor('#1438E1FF')
             .borderRadius(8)
             .border({ width: 1, color: '#2638E1FF' })

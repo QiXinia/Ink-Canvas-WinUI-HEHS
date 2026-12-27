@@ -9,9 +9,10 @@ public sealed partial class ConstructionDocument
     private void RunJavaScript(string source, string eventName, string target, string previousTarget, bool initializeApplet = false, string argument = null)
     {
         var transaction = new ConstructionDocument(); transaction.Load(State);
-        using var cancellation = new CancellationTokenSource(TimeSpan.FromMilliseconds(500));
+        var scriptTimeout = TimeSpan.FromMilliseconds(500);
+        using var cancellation = new CancellationTokenSource();
         using var engine = new Engine(options => options.MaxStatements(10000).LimitMemory(8 * 1024 * 1024)
-            .LimitRecursion(32).TimeoutInterval(TimeSpan.FromMilliseconds(500)).CancellationToken(cancellation.Token)
+            .LimitRecursion(32).TimeoutInterval(scriptTimeout).CancellationToken(cancellation.Token)
             .RetainFunctionSourceText(true));
         var kernel = new ConstructionKernel();
         ConstructionEvaluation evaluation = null;
@@ -222,9 +223,14 @@ public sealed partial class ConstructionDocument
                 return Object.freeze(api);
             })();
             """);
+        // Host registration and its fixed bootstrap can trigger the first JIT on
+        // this machine. Start one shared document budget immediately before the
+        // applet, including its event callback and all geometry evaluations.
+        cancellation.CancelAfter(scriptTimeout);
         if (transaction.State.AppletScript.Length != 0) engine.Execute(transaction.State.AppletScript);
         replayingApplet = false;
         engine.Execute(source);
+        cancellation.Token.ThrowIfCancellationRequested();
         if (!ReferenceEquals(State, transaction.State)) Commit(transaction.State);
 
         static double NumericValue(GeometryValue value) => value is { Defined: true, Kind: GeometryKind.Scalar or GeometryKind.Boolean }

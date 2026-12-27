@@ -29,16 +29,9 @@ public sealed partial class PdfWindow
         _ink.RedirectTouchInput = RedirectReaderTouch;
         _ink.InputCanceled += () => { _touchNavigating = false; StopScrollMotion(); };
         _ink.InputEnded += NavigationInputEnded;
-        _ink.InputStarted += sample =>
-        {
-            if (Controller.IsRegionSelectionPointer(sample.Id))
-                _dragScroll = new(DragScrollTool.InkSelection, sample.Id, _pageIndex, new(sample.X, sample.Y), sample.Kind == OverlayPointerKind.Touch);
-        };
-        _ink.InputMoved += sample =>
-        {
-            if (_dragScroll?.Tool == DragScrollTool.InkSelection) TrackDragScroll(sample.Id, new(sample.X, sample.Y));
-        };
-        _ink.InputStopped += (pointerId, canceled) => EndDragScroll(pointerId, applyWheel: !canceled);
+        _ink.InputStarted += BeginInkSelectionScroll;
+        _ink.InputMoved += MoveInkSelectionScroll;
+        _ink.InputStopped += FinishInkSelectionScroll;
         AppWindow.Changed += (_, args) =>
         {
             if (!args.DidVisibilityChange || AppWindow.IsVisible) return;
@@ -47,6 +40,19 @@ public sealed partial class PdfWindow
             StopScrollMotion();
         };
     }
+
+    internal void BeginInkSelectionScroll(OverlayPointer sample)
+    {
+        if (Controller.IsRegionSelectionPointer(sample.Id))
+            _dragScroll = new(DragScrollTool.InkSelection, sample.Id, _pageIndex, new(sample.X, sample.Y), sample.Kind == OverlayPointerKind.Touch);
+    }
+
+    internal void MoveInkSelectionScroll(OverlayPointer sample)
+    {
+        if (_dragScroll?.Tool == DragScrollTool.InkSelection) TrackDragScroll(sample.Id, new(sample.X, sample.Y));
+    }
+
+    internal void FinishInkSelectionScroll(uint pointerId, bool canceled) => EndDragScroll(pointerId, applyWheel: !canceled);
 
     internal void NavigationInputStarting(OverlayPointer sample)
     {

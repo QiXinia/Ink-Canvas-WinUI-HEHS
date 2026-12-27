@@ -1,0 +1,5 @@
+{
+  "settings.extensions.developer.title": "開發者選項",
+  "settings.extensions.developer.enabled": "啟用開發者選項",
+  "settings.extensions.developer.note": "僅在啟用後匯入和顯示開發專用模組。變更後請重新啟動 Ink Canvas。"
+}

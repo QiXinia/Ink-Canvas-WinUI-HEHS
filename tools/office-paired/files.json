@@ -1,0 +1,521 @@
+{
+  "source": "75e7c295f6e5908c92935f77a91d0113ab16cdc3ab23b17e5809df9ba08d9011",
+  "files": [
+    {
+      "name": "jisedai-36.doc",
+      "pages": null,
+      "status": "selected",
+      "office": {
+        "size": 109568,
+        "sha256": "6edf30d1e80c5dca591eb99748d7912c65ea416aea235d4ca592ea2cbeca7864"
+      },
+      "pdf": {
+        "size": 245390,
+        "sha256": "4e93ac138ade73441a9fcf2769e02078f4264dd767dbd392bf17097643b6c29b"
+      },
+      "count": 4,
+      "chars": 4923,
+      "overlap": 1.0,
+      "text": "cbd3ce7cb30894921f8120e8493818d3c62d367002783d69676296d570fa3243",
+      "poi": "8de2710f022e5cab518b3c9307ff3e2401e4afc620d543669daa5824158d17e2",
+      "reference": "facb651b361cf81dfa8b71fe371bee5213507313d3e849e20512b71344137c1e"
+    },
+    {
+      "name": "jisedai-45.doc",
+      "pages": null,
+      "status": "selected",
+      "office": {
+        "size": 181760,
+        "sha256": "517de7fe62c04212c9a82a393ecb994895f64c2658c56c458efb59aa2241cbb1"
+      },
+      "pdf": {
+        "size": 249155,
+        "sha256": "ade2202bfded41bffedcea4a80ba76b1fdee197c82da8dc2f6d0973a47e7676f"
+      },
+      "count": 10,
+      "chars": 6681,
+      "overlap": 0.99596,
+      "text": "6d07a446535027bdb88f994366dd7f00d4bf06801bf93e5c473d078eb3972ada",
+      "poi": "9eca4e5003f69141e35e9eaa2001613f6039f08a647d821e6a7c7ba99a151a66",
+      "reference": "df4cf844e9a6da22c58aa2adb461b7e026ef29717f54d4044f82a489c6c97b49"
+    },
+    {
+      "name": "jisedai-49.doc",
+      "pages": null,
+      "status": "selected",
+      "office": {
+        "size": 218112,
+        "sha256": "f3bce0c9610b949892b5e0b19396daf093111c598279ded92cedc381fedbcbc5"
+      },
+      "pdf": {
+        "size": 296605,
+        "sha256": "bf38b98e0788b7aaaac16fc814b955d2793f9c4cd52d62d2dde7d4c98fdf5fff"
+      },
+      "count": 11,
+      "chars": 8433,
+      "overlap": 0.99656,
+      "text": "246e4621cd2d1fc5f312859efceb54e5c0185c9aa08da4ddb531a22565fff075",
+      "poi": "581ce20cb40a2b53012f4a629ac8d9eea251b4cfc982490f83c26a2792c4d76d",
+      "reference": "8ebf17df1f3f614a5812dbbef4fc36a9812ab3720354988128a56f39bc338748"
+    },
+    {
+      "name": "jisedai-53.doc",
+      "pages": null,
+      "status": "selected",
+      "office": {
+        "size": 236032,
+        "sha256": "7cec31d4c57114e1feb415dbf7bdc2037ef971bb3314f7802fe68f91a1c64108"
+      },
+      "pdf": {
+        "size": 292823,
+        "sha256": "f450939fbd6e9e6bba067bdcb5de41fa45cf02d85d92f3deb1ada0383dc0d6e2"
+      },
+      "count": 10,
+      "chars": 7279,
+      "overlap": 0.99588,
+      "text": "e8b93d60ea661ebf75d3528faae98bbdf84abf82ca3fd805e8bd5c2d3fdfff4d",
+      "poi": "3e3fd8d78899d083c1d79c4b9ef76be5c25b4ceaadbc76cc5260d93bbe7fb7a0",
+      "reference": "4fd5daaef096ee7d2164a2cddb54018f6e87d4aad31d540489e8a5fb99022bd9"
+    },
+    {
+      "name": "form-en.docx",
+      "pages": null,
+      "status": "selected",
+      "office": {
+        "size": 48480,
+        "sha256": "cd78f95ab05a13f34c46b4c1712e023e4917fbbdf60537050f6a12a7dd341add"
+      },
+      "pdf": {
+        "size": 317250,
+        "sha256": "f51ce784a6e8a9c7bbc32204ab92b5c59799788e0cfa303a0fb05b52ef1bb718"
+      },
+      "count": 4,
+      "chars": 7768,
+      "overlap": 0.98584,
+      "text": "7989dd7bd146ee4d33f82dc80ceacec5a552ccdbc6344aefdd4b4d17fa0c0df1",
+      "poi": "6fd84b4baa5897e3bc82582d581be2cce7ea1f8b4c40aaf785fe594620fd9085",
+      "reference": "cfd43149477cac166db5db50816d1d4f23aa62cceeac7376ae3f16a4cee59fe1"
+    },
+    {
+      "name": "form-zh.docx",
+      "pages": null,
+      "status": "selected",
+      "office": {
+        "size": 51768,
+        "sha256": "51e2649bb0cf68bf0cf1bb6df08982d2e7cf1e623ffaa620cccb73dabb408d89"
+      },
+      "pdf": {
+        "size": 413282,
+        "sha256": "552e2dbf14dab915ec05c79368bbbd8b27a5f0262f1d19872afadd943bcd867f"
+      },
+      "count": 4,
+      "chars": 4349,
+      "overlap": 0.98689,
+      "text": "8b28f3fc640240afffd8fffe51bb3146762efd1716cef120067948a11618fbef",
+      "poi": "393b62fcc39e53bc98e51359569e9a2655b95af783ed9c92f9742d02ae40c9b8",
+      "reference": "02f42f2d66a48707dc9fbba9fe0623100261b8e8311dca222d7b6b8257d3f871"
+    },
+    {
+      "name": "form-ko.docx",
+      "pages": null,
+      "status": "selected",
+      "office": {
+        "size": 54466,
+        "sha256": "9edeb614e4da8276727b368282574be04f5c80832ad6631ed7fb2750003add4a"
+      },
+      "pdf": {
+        "size": 493740,
+        "sha256": "ecfcdbc9ad007fc4fda79c2f0dbe3cc58298d3f1ed4cecdd42d82034b08392d1"
+      },
+      "count": 4,
+      "chars": 4846,
+      "overlap": 0.98741,
+      "text": "681593e71e4d502afb7b9fbf0b677d5212c92fd909d171b80c02eda99f03c06f",
+      "poi": "e47b618c652592f90696d196ac935235938c08c64430db8972defaac1eb0be57",
+      "reference": "b0f68593fee1bb75d0dff3de0ec65135122494104e220471b86e672ba29d6786"
+    },
+    {
+      "name": "form-vi.docx",
+      "pages": null,
+      "status": "selected",
+      "office": {
+        "size": 53065,
+        "sha256": "7c637da7db47202271593af692b7e4d1890a6bf4ac7d15d2edb2200fb3b3aa6f"
+      },
+      "pdf": {
+        "size": 524378,
+        "sha256": "b4dc7f9a2d3946c1cb0a5dcd12b2e4d3c2282be50d7f32fe2a8c0d27e2aea444"
+      },
+      "count": 4,
+      "chars": 8615,
+      "overlap": 0.98758,
+      "text": "d05eb58b3774b0645f25a735b38242953cf27f92e1d4b9d8dadd72910fe4f1f8",
+      "poi": "8532bd87cb5c73b5ef15253f596404b6e2e0119c3d10cecc6e97e12975d2f9ce",
+      "reference": "2dedbcc7dafe1f8b5d87a724648099e704028ce986d25481e89dbaf34313869e"
+    },
+    {
+      "name": "form-th.docx",
+      "pages": null,
+      "status": "selected",
+      "office": {
+        "size": 52751,
+        "sha256": "1c6a5931fdee34e5836c858bdbe3f7b80e7c4bb81038952583795885b02907a7"
+      },
+      "pdf": {
+        "size": 389203,
+        "sha256": "cdd8f2c097316a6e555632731db8bc449ed49b9aa2e134f3e1a61afa3939e228"
+      },
+      "count": 4,
+      "chars": 7299,
+      "overlap": 0.99178,
+      "text": "7d9ef22c1693d2549c2c5a59970d5053bc9cb002ee81afa192fe04639c032d68",
+      "poi": "1753936748e846f3a20ce8e3a222fd29d6df2c914b72a6d67fe8662ce0100522",
+      "reference": "d424e042c627470f5a81b80064cd7f9c93136a08b3c8c16298fec8ed003a3f2a"
+    },
+    {
+      "name": "mext-1.docx",
+      "pages": [
+        1
+      ],
+      "status": "selected",
+      "office": {
+        "size": 1820153,
+        "sha256": "bec36b4dd08cdffb6f299d52201269b38b7c60fcf8f9e87441675cc0bebd0a9b"
+      },
+      "pdf": {
+        "size": 3433782,
+        "sha256": "f0a276a3519be56bf92f2ba5659ee857c85109cb0bc72e74d2cd826cd8f1916e"
+      },
+      "count": 1,
+      "chars": 296,
+      "overlap": 0.98649,
+      "text": "67258c2a7d49a39e224289bb0e5a3bebe6a52789001249e2c508fdf9130457bc",
+      "poi": "06632ba7de1fce91a89e785c251d52ba35d61c44a32cbd940fe96605023cdc68",
+      "reference": "6e60b84025310964eba539ff50a0bcc9399cc94caf1abf0115f58a74972d6b22"
+    },
+    {
+      "name": "mext-23.docx",
+      "pages": [
+        5,
+        6
+      ],
+      "status": "selected",
+      "office": {
+        "size": 1110948,
+        "sha256": "0987aaf73b6e8ca6a9e26300ef14b391a4f4bd1122f92bab1a485b4d904c16ed"
+      },
+      "pdf": {
+        "size": 4134815,
+        "sha256": "6f378f7afc038f51f1bd7a71981963bd97e81b03e73fb4aa9ed99713d28da29a"
+      },
+      "count": 2,
+      "chars": 1335,
+      "overlap": 0.997,
+      "text": "50a992c8878a7d28391eafa77c728da67332501539127701b2e2ff62ab51cf46",
+      "poi": "41c41111bd1dd3bd0daea6da9efbdb139ec2f5653ea03af9efd58f940804820a",
+      "reference": "ef8451ff3054bfe857003659770b7dd6eec0731e453598038164c5de8eb1d060"
+    },
+    {
+      "name": "planning-01.ppt",
+      "pages": null,
+      "status": "office-size-limit"
+    },
+    {
+      "name": "planning-02.ppt",
+      "pages": null,
+      "status": "edition-slide",
+      "office": {
+        "size": 898048,
+        "sha256": "09d8e7dbd8018116ce7af2d76db2cb3ffe165c507266486ae249f79de323dd0c"
+      },
+      "pdf": {
+        "size": 715935,
+        "sha256": "a59a121c7174dfeff4ffe890981224ea430a006909c342970c8710338477c136"
+      },
+      "count": 30,
+      "chars": 15017,
+      "overlap": 0.9432,
+      "slideMin": 0.2585
+    },
+    {
+      "name": "planning-03.ppt",
+      "pages": null,
+      "status": "sound-or-objects",
+      "office": {
+        "size": 302080,
+        "sha256": "2543eddaa1d9622fd1445334c1272906916d3f63f785082897b8b244ff7a6521"
+      },
+      "pdf": {
+        "size": 357581,
+        "sha256": "75a67c8681c7ee98acbf83069b4a7c54491fb6139231a474b54b5a988fe8263e"
+      }
+    },
+    {
+      "name": "planning-04.ppt",
+      "pages": null,
+      "status": "selected",
+      "office": {
+        "size": 320000,
+        "sha256": "c6d2a180016268b72dac7a5197b95763c040b84181a6efada9d1e80da9ba442b"
+      },
+      "pdf": {
+        "size": 378625,
+        "sha256": "deb1139536986cb1aba7f7c9d2c8601406af8f200f17c25497fb03b8354fb80e"
+      },
+      "count": 22,
+      "chars": 8841,
+      "overlap": 0.99321,
+      "slideMin": 0.9304,
+      "text": "4cc5a579fd5e315aafec3feeca2654bda5110c0532cf4835723b23b7202bc561",
+      "poi": "caaafdc75c7a81920e03670ce911b0fe1c1b1b8875d14c5229707c7f77e6ef7a",
+      "reference": "7cf09d3dfdac213bfc7a71ddf36ce5477ef3524421375db3cf727c04c2f2f253"
+    },
+    {
+      "name": "planning-05.ppt",
+      "pages": null,
+      "status": "selected",
+      "office": {
+        "size": 228352,
+        "sha256": "5f152940e03a96618cc83cc68be45245a08ef3b0ebae5f377319aeee0d9a0ee0"
+      },
+      "pdf": {
+        "size": 2587630,
+        "sha256": "9b1f1edaec2c483d4179f4757281811db378d8d3cc3f3cf69479ff91805f22b5"
+      },
+      "count": 21,
+      "chars": 8954,
+      "overlap": 0.99352,
+      "slideMin": 0.93015,
+      "text": "09aac490194e1163a76948ca8b906d77a5bf775fb51f4514dde5cab4263c2518",
+      "poi": "f6ca7d3b7e4f991282aff722df11ef4bce638b50e5d99531e3abbccadb0a2bd1",
+      "reference": "40fd628293c4dcd43fb9972d3f2f3788251c3dcb74120580fc8b3b2dd8ad18d3"
+    },
+    {
+      "name": "planning-06.ppt",
+      "pages": null,
+      "status": "selected",
+      "office": {
+        "size": 226816,
+        "sha256": "0c2833a098e38e19b2d01c49d2e7fea9b51b7ebaa792f5f8256a320fe658f908"
+      },
+      "pdf": {
+        "size": 257586,
+        "sha256": "aa984ac436de05ef69ad1f2972c98011ace05a96900458646d960d2e6920671c"
+      },
+      "count": 19,
+      "chars": 8716,
+      "overlap": 0.99461,
+      "slideMin": 0.93165,
+      "text": "8af977202232834c6774c4fd5d939fb1b639b97aefe62aeec2cd358ab10131fe",
+      "poi": "836c39570487480826877d75f1aea836dd05d64095a067a5f2230741365145fd",
+      "reference": "2606ef70aac5e977271ef956258d3a564b1add7b249d9ef07f75cbc68007d6f4"
+    },
+    {
+      "name": "planning-07.ppt",
+      "pages": null,
+      "status": "selected",
+      "office": {
+        "size": 189440,
+        "sha256": "4c6e32465e6db9f55bd38041d0be34cf85c2a158d3fff76ba03af64cee1b11f6"
+      },
+      "pdf": {
+        "size": 271285,
+        "sha256": "ecd00f841b6ab7ec1adfebdc471c6bacb445fb520e454a02f2117c14032e8ad9"
+      },
+      "count": 21,
+      "chars": 10033,
+      "overlap": 0.98963,
+      "slideMin": 0.92857,
+      "text": "8e9c8cd5256c279441235e44cc52da70ed0459fcda021b57b187f6af6fe23b44",
+      "poi": "0b9e75fbe400888f22da969fce1cac0001b6cff62bfc5ce970c5c2653041a65d",
+      "reference": "886ee297127f9a405f58307a7f721fd276d50cbdbd570ccd6a7afd2ba3858335"
+    },
+    {
+      "name": "planning-09.ppt",
+      "pages": null,
+      "status": "selected",
+      "office": {
+        "size": 521728,
+        "sha256": "452140f6476aa108446e955cfabe7c313468bbfceee479e2e1948ee6a1afd3ee"
+      },
+      "pdf": {
+        "size": 512207,
+        "sha256": "8d7436733ce5d4c1889c48ad458012a7443e7398a0f5915871b4e7abd30bc066"
+      },
+      "count": 23,
+      "chars": 8458,
+      "overlap": 0.99314,
+      "slideMin": 0.94118,
+      "text": "826b7b3bde29e89452359b2771c9557630f82bde1ac1976002d6a1d52f2818aa",
+      "poi": "9b43a9d5a1fca9ce37b53f7b61086349741e3302d151f1f00a1a33be7bcd4775",
+      "reference": "3bb58730c2de09d838e6ce244ee6dd86adf38d47189a43e74b06cea597943b42"
+    },
+    {
+      "name": "cos418-1.pptx",
+      "pages": null,
+      "status": "office-size-limit"
+    },
+    {
+      "name": "cos418-2.pptx",
+      "pages": null,
+      "status": "office-size-limit"
+    },
+    {
+      "name": "cos418-3.pptx",
+      "pages": null,
+      "status": "office-size-limit"
+    },
+    {
+      "name": "cos418-4.pptx",
+      "pages": null,
+      "status": "office-size-limit"
+    },
+    {
+      "name": "cos418-5.pptx",
+      "pages": null,
+      "status": "office-size-limit"
+    },
+    {
+      "name": "cos418-6.pptx",
+      "pages": null,
+      "status": "office-size-limit"
+    },
+    {
+      "name": "cos418-7.pptx",
+      "pages": null,
+      "status": "office-size-limit"
+    },
+    {
+      "name": "cos418-8.pptx",
+      "pages": null,
+      "status": "office-size-limit"
+    },
+    {
+      "name": "fall418-2.pptx",
+      "pages": null,
+      "status": "page-count-57",
+      "office": {
+        "size": 470624,
+        "sha256": "e9d326b7d00797a28f7ebfea59bab91ef9c46bf1b52c91b99746ddd96a6d4e9c"
+      },
+      "pdf": {
+        "size": 945421,
+        "sha256": "6c0b5249256f1b43a956219ffc6df76afa7e1e6c6a9eb4fab530cab0b57cafdc"
+      }
+    },
+    {
+      "name": "fall418-3.pptx",
+      "pages": null,
+      "status": "edition-slide",
+      "office": {
+        "size": 593399,
+        "sha256": "20ec0a2883e147883e5687210e01f75e869a23ad8881a25bbcc4ac238c5e17b5"
+      },
+      "pdf": {
+        "size": 474100,
+        "sha256": "8869fc4dc9bd7416bc6c7a04208e663c73198be90ff7fd9775ad5700d6cb834f"
+      },
+      "sheets": 8,
+      "count": 32,
+      "chars": 6309,
+      "overlap": 0.98114,
+      "slideMin": 0.37037
+    },
+    {
+      "name": "fall418-4.pptx",
+      "pages": null,
+      "status": "office-size-limit"
+    },
+    {
+      "name": "fall418-5.pptx",
+      "pages": null,
+      "status": "office-size-limit"
+    },
+    {
+      "name": "spring518-2.pptx",
+      "pages": null,
+      "status": "active-or-linked",
+      "office": {
+        "size": 245908,
+        "sha256": "1042c06fe1fa7604d7b0e4823df75dc1a147846c9a23720270e2940958ab65f9"
+      },
+      "pdf": {
+        "size": 467761,
+        "sha256": "aabfba7d83c83befe314441ecbf60d9e40d6ca7792d31d94525fd4d06d3eba21"
+      }
+    },
+    {
+      "name": "spring518-3.pptx",
+      "pages": null,
+      "status": "office-size-limit"
+    },
+    {
+      "name": "spring518-4.pptx",
+      "pages": null,
+      "status": "page-count-47",
+      "office": {
+        "size": 391007,
+        "sha256": "12aacca5ff6c4ac65300595a21fc89933cb9394c6baad1d9c188d1d1d9b948da"
+      },
+      "pdf": {
+        "size": 547883,
+        "sha256": "c3dcb0793e4ff0dbb7bde520268b6d589cd9c85add6094f90ed3277cf97f0174"
+      }
+    },
+    {
+      "name": "spring518-5.pptx",
+      "pages": null,
+      "status": "selected",
+      "office": {
+        "size": 269785,
+        "sha256": "1d621050949f5c25b187a52a6ecb9ce143c96c2550463fdc045b6369f020cd52"
+      },
+      "pdf": {
+        "size": 839171,
+        "sha256": "26ca0e20c5a381f93c7b94b76ff56d780aacfc51cf4dc225e5e88b530f57526c"
+      },
+      "sheets": 9,
+      "count": 35,
+      "chars": 7412,
+      "overlap": 0.99717,
+      "slideMin": 0.97605,
+      "text": "0572fca290fb801f7e191d6cffc6b1e9dd2b67abb68755e2a187b1122527fcc7",
+      "poi": "66774cc7111968754f1732f9ca9e8bb555a283bd4839536b2a0bfdcfa52e934a",
+      "reference": "3997fec7762b76b61b830712702ab28c3591fb3e588128e29cbe6343c3bc638e"
+    },
+    {
+      "name": "spring518-6.pptx",
+      "pages": null,
+      "status": "active-or-linked",
+      "office": {
+        "size": 1364261,
+        "sha256": "e64556658081671637d952740f1bcd49ad5eecebf689299cb294bd183af30cb6"
+      },
+      "pdf": {
+        "size": 1909946,
+        "sha256": "66f9f65c606eb18eaa3c8f646a7a26e65d2e269a5754eb8db06640c53f642d87"
+      }
+    },
+    {
+      "name": "spring518-7.pptx",
+      "pages": null,
+      "status": "selected",
+      "office": {
+        "size": 1219934,
+        "sha256": "5b376945a33c40ddb891efe909ad8c312885936f36d87008fcab9c11be43420a"
+      },
+      "pdf": {
+        "size": 475203,
+        "sha256": "7ef414ce9b81bf793d80d1133585937ac34566e7635cf40fb778ec2ae2f51218"
+      },
+      "sheets": 4,
+      "count": 13,
+      "chars": 2418,
+      "overlap": 0.95611,
+      "slideMin": 0.87719,
+      "text": "f854bb1a50a3963dedf1faeaccaa09df443bb70e13e545381f2a1db461eeeaf1",
+      "poi": "f853e7d82cd923448f6bee6126b7282b76fe64952e3d2c141036308a29b61ae5",
+      "reference": "3759be38706525bb4cd80684213b23c50052ab7df4cf7110e8d5aad6172790ae"
+    }
+  ]
+}

@@ -1,0 +1,5 @@
+{
+  "settings.extensions.developer.title": "Ontwikkelaarsopties",
+  "settings.extensions.developer.enabled": "Ontwikkelaarsopties inschakelen",
+  "settings.extensions.developer.note": "Ontwikkelaarsmodules worden alleen geladen en weergegeven wanneer deze optie is ingeschakeld. Start Ink Canvas opnieuw na een wijziging."
+}

@@ -10,6 +10,6 @@
     <ProjectReference Include="..\InkCanvas.Controls\InkCanvas.Controls.csproj" />
     <PackageReference Include="PDFsharp" Version="6.2.4" />
     <Content Include="module.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <Content Include="..\InkCanvas.Modules.AnalyticGeometry\Licenses\PDFsharp.txt" Link="Licenses\PDFsharp.txt" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="..\InkCanvas.Modules.AnalyticGeometry\Licenses\PDFsharp.txt" Link="Licenses\PDFsharp.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

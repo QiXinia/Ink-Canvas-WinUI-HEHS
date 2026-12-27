@@ -223,6 +223,7 @@ public sealed class ExtensionInstallTests : IDisposable
     [Theory]
     [InlineData(Id, RepositoryExtensionKind.Module)]
     [InlineData("inkcanvas.stylus", RepositoryExtensionKind.Module)]
+    [InlineData("inkcanvas.inkcast", RepositoryExtensionKind.Module)]
     public void CatalogPicksHighestPluginVersionAndSkipsDraftsAndForeignLinks(string id, RepositoryExtensionKind kind)
     {
         object Item(string tag, string version, bool draft = false, string origin = "github.com") => new

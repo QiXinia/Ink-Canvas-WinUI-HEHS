@@ -232,9 +232,11 @@ public sealed class PenPaletteWindow : Window
     private (int W, int H) PhysicalSize()
     {
         var work = _getAnchor is null ? WindowChrome.GetWorkArea(this) : WindowChrome.GetWorkArea(_getAnchor());
-        double dpi = PopupDpiScale;
-        int w = Math.Min((int)Math.Ceiling(_designW * UserScale * dpi), work.Width);
-        int h = Math.Min((int)Math.Ceiling(_designH * UserScale * dpi), work.Height);
+        // The pen card uses a uniform Viewbox. Anchor its painted size even when only
+        // one dimension hits the work area at high magnification or display DPI.
+        double scale = Math.Min(UserScale * PopupDpiScale, Math.Min(work.Width / _designW, work.Height / _designH));
+        int w = Math.Min((int)Math.Ceiling(_designW * scale), work.Width);
+        int h = Math.Min((int)Math.Ceiling(_designH * scale), work.Height);
         return (w, h);
     }
 

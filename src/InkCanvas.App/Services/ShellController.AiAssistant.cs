@@ -96,6 +96,13 @@ public sealed partial class ShellController
             if (shell.ActiveBoardWindow is { } board)
                 WindowChrome.CenterOnOwner(window, board);
         }
+        public void ConfigureFullScreenWindow(Window window)
+        {
+            shell.TrackInteractiveToolWindow(window);
+            shell.NotifyWindowOpened(window);
+            TrackTheme(window);
+        }
+
         public void ConfigureEdgeHandle(Window window, bool topmost)
         {
             shell._assistantEdgeHandle = window;

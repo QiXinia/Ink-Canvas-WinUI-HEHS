@@ -15,24 +15,27 @@ class ArkTextEncoder {
 }
 
 class ArkTextDecoder {
-  constructor() {
-    this.decoder = new NodeDecoder('utf-8');
+  constructor(label, options) {
+    this.decoder = new NodeDecoder(label, options);
   }
-  decodeToString(input) {
-    return this.decoder.decode(input);
+  decodeToString(input, options) {
+    return this.decoder.decode(input, options);
   }
 }
+
+export const process = { getEnvironmentVar: () => undefined };
 
 export const util = {
   Base64Helper: class {
     decodeSync(value) { return new Uint8Array(Buffer.from(value, 'base64')); }
+    async encodeToString(bytes) { return this.encodeToStringSync(bytes); }
     encodeToStringSync(bytes) { return Buffer.from(bytes).toString('base64'); }
   },
   TextEncoder: {
     create: () => new ArkTextEncoder()
   },
   TextDecoder: {
-    create: () => new ArkTextDecoder()
+    create: (label, options) => new ArkTextDecoder(label, options)
   },
   generateRandomUUID: () => webcrypto.randomUUID()
 };

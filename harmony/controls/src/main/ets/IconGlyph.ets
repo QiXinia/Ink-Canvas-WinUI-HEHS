@@ -18,7 +18,7 @@ export interface SymbolFluentEntry {
   fluentCp: number;
 }
 
-// 码点 → symbol 名 + Fluent 码点（数据源：parity/icon-map.json，tools/gen-icon-map.py 生成勿手改）。
+// 码点 → symbol 名 + Fluent 码点（数据源：parity/icon-map.json，tools/prepare-icon-fonts.py --sync-map 生成勿手改）。
 export const GLYPH_SYMBOLS: GlyphSymbolEntry[] = [
   { codepoint: 'U+E706', symbol: 'theme_light', fluentCp: 0xF8BA },  // Brightness（近似）
   { codepoint: 'U+E708', symbol: 'theme_dark', fluentCp: 0xF33C },  // QuietHours（近似）
@@ -32,11 +32,14 @@ export const GLYPH_SYMBOLS: GlyphSymbolEntry[] = [
   { codepoint: 'U+E714', symbol: 'video', fluentCp: 0xF865 },  // Video
   { codepoint: 'U+E716', symbol: 'person_2', fluentCp: 0xF5B3 },  // People
   { codepoint: 'U+E718', symbol: 'pin', fluentCp: 0xF60C },  // Pin
+  { codepoint: 'U+E71F', symbol: 'magnifyingglass', fluentCp: 0xF8DF },  // ZoomOut（近似）
+  { codepoint: 'U+E721', symbol: 'magnifyingglass', fluentCp: 0xF69A },  // Search
   { codepoint: 'U+E722', symbol: 'camera', fluentCp: 0xF255 },  // Camera
   { codepoint: 'U+E72C', symbol: 'arrow_counterclockwise', fluentCp: 0xF1A0 },  // Refresh（近似）
+  { codepoint: 'U+E72D', symbol: 'square_and_arrow_up', fluentCp: 0xF6B9 },  // Share
   { codepoint: 'U+E72E', symbol: 'lock', fluentCp: 0xE79E },  // Lock（近似）
   { codepoint: 'U+E73E', symbol: 'checkmark', fluentCp: 0xF295 },  // CheckMark
-  { codepoint: 'U+E740', symbol: 'magnifyingglass', fluentCp: 0xF8DD },  // FullScreen（近似）
+  { codepoint: 'U+E740', symbol: 'magnifyingglass', fluentCp: 0xE692 },  // FullScreen（近似）
   { codepoint: 'U+E74D', symbol: 'trash', fluentCp: 0xF34D },  // Delete
   { codepoint: 'U+E74E', symbol: 'save', fluentCp: 0xF68A },  // Save
   { codepoint: 'U+E75C', symbol: 'eraser_line', fluentCp: 0xE5F2 },  // EraseTool
@@ -104,6 +107,7 @@ export const GLYPH_SYMBOLS: GlyphSymbolEntry[] = [
   { codepoint: 'U+EA8F', symbol: 'timer', fluentCp: 0xF2E2 },  // Ringer（近似）
   { codepoint: 'U+EA90', symbol: 'doc_text', fluentCp: 0xF3AD },  // PDF
   { codepoint: 'U+EC57', symbol: 'arrow_counterclockwise', fluentCp: 0xF140 },  // PlaybackRate1x（近似）
+  { codepoint: 'U+ECC8', symbol: 'incognito', fluentCp: 0xF45C },  // SystemInPrivate（近似）
   { codepoint: 'U+ED1A', symbol: 'arrow_left_to_line', fluentCp: 0xF166 },  // FoldWpf（近似）
   { codepoint: 'U+ED25', symbol: 'folder', fluentCp: 0xF433 },  // OpenFolderHorizontal
   { codepoint: 'U+EDD5', symbol: 'chevron_left', fluentCp: 0xF2AB },  // CaretLeft8
@@ -352,7 +356,7 @@ export function symbolForTool(id: string): string {
   if (id === 'aiNotes') return 'note';
   if (id === 'aiLibrary') return 'person_2';
   if (id === 'aiSnap') return 'checkmark';
-  if (id === 'formulaPlot') return 'calculator';
+  if (id === 'formulaPlot' || id === 'boardFormula') return 'calculator';
   if (id === 'laser') return 'badge_dot';
   if (id === 'boardSide' || id === 'boardNavigator') return 'stack';
   if (id === 'geometryConstruction') return 'rectangle_stack';

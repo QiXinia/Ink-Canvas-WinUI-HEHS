@@ -25,10 +25,8 @@ public static class SlideInkMigrator
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
 
     /// <summary>
-    /// Migrates <paramref name="archive"/> when it is a legacy archive with data. All failures
-    /// are contained: the method logs, returns a non-migrated report, and leaves the source
-    /// directory byte-for-byte untouched (unless the backup itself succeeded, which only adds
-    /// a sibling directory).
+    /// Migrates a legacy archive with data. Back up before creating any new slide files,
+    /// and publish the new manifest last. Never overwrite an existing slide during migration.
     /// </summary>
     public static SlideInkMigrationReport MigrateIfNeeded(
         PptInkArchive archive, PptPresentationDetails details, string presentationDirectory)
@@ -41,6 +39,7 @@ public static class SlideInkMigrator
                 return Skip("墨迹档案已是新版格式，无需迁移。");
             if (string.IsNullOrWhiteSpace(presentationDirectory) || !Directory.Exists(presentationDirectory))
                 return Skip("课件的墨迹目录不存在，未执行迁移。");
+            PptArchiveFiles.CheckPath(presentationDirectory);
 
             IReadOnlyList<PptSlideInfo> slides = details?.Slides ?? Array.Empty<PptSlideInfo>();
             if (slides.Count == 0) return Skip("当前课件的页面信息不可用，未执行迁移。");
@@ -94,32 +93,31 @@ public static class SlideInkMigrator
 
             string directory = Path.GetFullPath(presentationDirectory);
             Directory.CreateDirectory(directory);
+            string manifestPath = Path.Combine(directory, ManifestName);
+            PptArchiveFiles.CheckEntry(manifestPath, writingFile: true);
             var entries = new List<ManifestSlide>();
             foreach (MappedSlide item in mapped.OrderBy(m => m.SlideIndex))
             {
                 string fileName = $"{SlideFilePrefix}{item.SlideId}{InkFileStore.Extension}";
                 string destination = Path.Combine(directory, fileName);
-                bool copied = false;
-                if (item.Source is not null)
+                // In the old index layout an incoming SlideId may also be another page's
+                // original file number. Never overwrite that source during a remapping.
+                if (item.Source is null || !PathsEqual(item.Source, destination))
                 {
-                    try
+                    if (File.Exists(destination))
                     {
-                        if (!PathsEqual(item.Source, destination))
-                            File.Copy(item.Source, destination, overwrite: true);
-                        copied = true;
+                        fileName = $"{SlideFilePrefix}{item.SlideId}-{Guid.NewGuid():N}{InkFileStore.Extension}";
+                        destination = Path.Combine(directory, fileName);
                     }
-                    catch (Exception ex)
-                    {
-                        FileLog.WriteLogToFile($"PPT ink migration: copy {item.Source}: {ex}",
-                            LogType.Error);
-                    }
+                    if (item.Source is not null) PptArchiveFiles.CopyNew(item.Source, destination);
+                    else InkFileStore.Save(destination, item.Strokes);
                 }
-                if (!copied) InkFileStore.Save(destination, item.Strokes);
                 entries.Add(new ManifestSlide
                 {
                     SlideId = item.SlideId,
                     SlideIndex = item.SlideIndex,
                     File = fileName,
+                    StrokeCount = item.Strokes.Count,
                 });
             }
 
@@ -131,20 +129,19 @@ public static class SlideInkMigrator
             var manifest = new Manifest
             {
                 Version = TargetManifestVersion,
+                SlideCount = archive.StoredSlideCount ?? archive.Presentation?.SlideCount,
                 LastSlideIndex = lastIndex,
                 LastSlideId = lastSlideId,
                 LastShowPosition = archive.LastShowPosition,
                 Slides = entries,
             };
-            string manifestPath = Path.Combine(directory, ManifestName);
-            string temp = manifestPath + ".tmp";
-            File.WriteAllText(temp, JsonSerializer.Serialize(manifest, JsonOptions));
-            File.Move(temp, manifestPath, overwrite: true);
+            PptArchiveFiles.WriteText(manifestPath, JsonSerializer.Serialize(manifest, JsonOptions));
 
             var migratedArchive = new PptInkArchive(archive.Presentation, lastIndex, archive.LastShowPosition,
                 entries.Select(e => new PptStoredSlide(e.SlideId, e.SlideIndex,
                     mapped.First(m => m.SlideId == e.SlideId).Strokes)).ToList(),
-                archive.LegacyInkFilesDetected, lastSlideId, TargetManifestVersion);
+                archive.LegacyInkFilesDetected, lastSlideId, TargetManifestVersion)
+                { StoredSlideCount = manifest.SlideCount };
             SlideMappingIssue issue = SlideMappingInspector.Inspect(migratedArchive, slides);
 
             string message = $"已将 {entries.Count} 页旧版批注按当前页序映射到 SlideId，跳过 {skipped} 页；" +
@@ -158,7 +155,7 @@ public static class SlideInkMigrator
         {
             FileLog.WriteLogToFile($"PPT ink migration failed: {ex}", LogType.Error);
             return new SlideInkMigrationReport(false, backup, 0, 0,
-                backup is null ? $"迁移失败，未修改数据：{ex.Message}" : $"迁移失败，未修改数据；备份在 {backup}：{ex.Message}");
+                backup is null ? $"迁移失败，未修改数据：{ex.Message}" : $"迁移失败，原始备份在 {backup}：{ex.Message}");
         }
     }
 
@@ -172,13 +169,14 @@ public static class SlideInkMigrator
         {
             if (string.IsNullOrWhiteSpace(presentationDirectory) || !Directory.Exists(presentationDirectory))
                 return null;
-            string source = Path.GetFullPath(presentationDirectory)
-                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            string source = Path.TrimEndingDirectorySeparator(Path.GetFullPath(presentationDirectory));
+            if (Path.GetDirectoryName(source) is null) return null;
+            PptArchiveFiles.CheckPath(source);
             string stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss");
             string target = $"{source}.bak-{stamp}";
             for (int suffix = 2; Directory.Exists(target); suffix++)
                 target = $"{source}.bak-{stamp}-{suffix}";
-            CopyDirectory(source, target);
+            PptArchiveFiles.PublishNewDirectory(target, staging => CopyDirectory(source, staging));
             return target;
         }
         catch (Exception ex)
@@ -224,11 +222,20 @@ public static class SlideInkMigrator
 
     private static void CopyDirectory(string source, string target)
     {
-        Directory.CreateDirectory(target);
-        foreach (string file in Directory.EnumerateFiles(source, "*", SearchOption.TopDirectoryOnly))
-            File.Copy(file, Path.Combine(target, Path.GetFileName(file)), overwrite: true);
-        foreach (string directory in Directory.EnumerateDirectories(source, "*", SearchOption.TopDirectoryOnly))
-            CopyDirectory(directory, Path.Combine(target, Path.GetFileName(directory)));
+        var pending = new Stack<(string Source, string Target)>();
+        pending.Push((source, target));
+        while (pending.TryPop(out var pair))
+        {
+            PptArchiveFiles.CheckEntry(pair.Source);
+            foreach (var item in new DirectoryInfo(pair.Source).EnumerateFileSystemInfos())
+            {
+                PptArchiveFiles.CheckEntry(item.FullName);
+                string destination = Path.Combine(pair.Target, item.Name);
+                if (item is DirectoryInfo)
+                    pending.Push((item.FullName, Directory.CreateDirectory(destination).FullName));
+                else PptArchiveFiles.CopyNew(item.FullName, destination);
+            }
+        }
     }
 
     private static SlideInkMigrationReport Skip(string message) =>
@@ -240,6 +247,7 @@ public static class SlideInkMigrator
     private sealed class Manifest
     {
         public int Version { get; set; } = TargetManifestVersion;
+        public int? SlideCount { get; set; }
         public int? LastSlideIndex { get; set; }
         public int? LastSlideId { get; set; }
         public int? LastShowPosition { get; set; }
@@ -251,5 +259,6 @@ public static class SlideInkMigrator
         public int SlideId { get; set; }
         public int SlideIndex { get; set; }
         public string File { get; set; }
+        public int StrokeCount { get; set; }
     }
 }

@@ -231,6 +231,25 @@ public sealed class InkStroke
         return _arcLengths[pointIndex];
     }
 
+    /// <summary>
+    /// Resize a stroke without re-running its pressure profile. Undo can supply the exact original
+    /// widths so repeated edits never accumulate rounding errors in imported or clipped ink.
+    /// </summary>
+    public void SetBaseWidth(float width, ReadOnlySpan<float> originalWidths = default)
+    {
+        float previous = Attributes.BaseWidth;
+        if (!float.IsFinite(width) || width <= 0 || width == previous) return;
+        EnsureWritablePoints();
+        var points = CollectionsMarshal.AsSpan(_points);
+        double scale = previous > 0 ? (double)width / previous : 1;
+        bool restore = originalWidths.Length == points.Length;
+        for (int i = 0; i < points.Length; i++)
+            points[i].Width = restore ? originalWidths[i] : (float)(points[i].Width * scale);
+        Attributes.BaseWidth = width;
+        _boundsDirty = true;
+        GeometryVersion++;
+    }
+
     public void Transform(Matrix3x2 m, bool scaleWidth = true)
     {
         EnsureWritablePoints();

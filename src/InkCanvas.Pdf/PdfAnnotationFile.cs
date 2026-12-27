@@ -88,10 +88,20 @@ public sealed class PdfAnnotationFile : IDisposable
                 token.ThrowIfCancellationRequested();
                 PdfDocument document; bool readOnly = false;
                 try { document = PdfReader.Open(copy, password, PdfDocumentOpenMode.Modify); }
-                catch (PdfReaderException ex) when (ex.Message.Contains("owner", StringComparison.OrdinalIgnoreCase))
-                { document = PdfReader.Open(copy, password, PdfDocumentOpenMode.Import); readOnly = true; }
-                catch (PdfReaderException ex) when (ex.Message.Contains("password", StringComparison.OrdinalIgnoreCase))
-                { throw new PdfPasswordRequiredException(Loc.T("modules.pdf.file.passwordRequired"), ex); }
+                catch (PdfReaderException modifyError)
+                {
+                    // A user password, a restricted permission set, or a signed document can all
+                    // reject Modify mode. Import mode still gives us the complete readable PDF.
+                    try
+                    {
+                        document = PdfReader.Open(copy, password, PdfDocumentOpenMode.Import);
+                        readOnly = true;
+                    }
+                    catch (PdfReaderException importError) when (IsPasswordFailure(importError) || HasEncryptionDictionary(copy))
+                    { throw new PdfPasswordRequiredException(Loc.T("modules.pdf.file.passwordRequired"), importError); }
+                    catch
+                    { throw modifyError; }
+                }
                 try
                 {
                     var session = new PdfAnnotationFile(path, password, directory, document, readOnly, token);
@@ -111,6 +121,36 @@ public sealed class PdfAnnotationFile : IDisposable
             }, token);
         }
         catch { try { Directory.Delete(directory, true); } catch (IOException) { } throw; }
+    }
+
+    private static bool IsPasswordFailure(PdfReaderException exception)
+    {
+        string message = exception.Message;
+        return message.Contains("password", StringComparison.OrdinalIgnoreCase)
+            || message.Contains("encrypted", StringComparison.OrdinalIgnoreCase)
+            || message.Contains("decrypt", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool HasEncryptionDictionary(string path)
+    {
+        const int bufferSize = 64 * 1024;
+        byte[] buffer = new byte[bufferSize];
+        byte[] marker = Encoding.ASCII.GetBytes("/Encrypt");
+        int matched = 0;
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize, FileOptions.SequentialScan);
+        int read;
+        while ((read = stream.Read(buffer, 0, buffer.Length)) > 0)
+        {
+            for (int index = 0; index < read; index++)
+            {
+                if (buffer[index] == marker[matched])
+                {
+                    if (++matched == marker.Length) return true;
+                }
+                else matched = buffer[index] == marker[0] ? 1 : 0;
+            }
+        }
+        return false;
     }
     public IReadOnlyList<InkStroke> GetInk(int pageIndex)
     {
@@ -201,8 +241,9 @@ public sealed class PdfAnnotationFile : IDisposable
         IReadOnlyDictionary<int, int> rotations, IReadOnlyDictionary<int, PdfPageSpacing> spacing, CancellationToken token = default,
         IReadOnlyList<int> pageOrder = null)
     {
-        if (ReadOnly) throw new UnauthorizedAccessException(Loc.T("modules.pdf.file.viewOnly"));
         target = Path.GetFullPath(target);
+        if (ReadOnly && target.Equals(SourcePath, StringComparison.OrdinalIgnoreCase))
+            throw new UnauthorizedAccessException(Loc.T("modules.pdf.file.viewOnly"));
         if (HasSignatures && target.Equals(SourcePath, StringComparison.OrdinalIgnoreCase)) throw new InvalidOperationException(Loc.T("modules.pdf.file.signed"));
         var order = pageOrder?.ToArray();
         if (order is not null && (order.Length == 0 || order.Distinct().Count() != order.Length || order.Any(page => (uint)page >= (uint)Pages.Count)))
@@ -246,7 +287,64 @@ public sealed class PdfAnnotationFile : IDisposable
             if (!current.Exists || current.Length != expected.Length || current.LastWriteTimeUtc != expected.Modified)
                 throw new IOException(Loc.T("modules.pdf.file.changedExternally"));
         }
-        using var document = PdfReader.Open(RenderPath, Password, PdfDocumentOpenMode.Modify);
+        if (ReadOnly)
+        {
+            SaveImportedCopy(target, pages, rotations, spacing, dimensions, pageOrder, token);
+            return;
+        }
+
+        try
+        {
+            using var document = PdfReader.Open(RenderPath, Password, PdfDocumentOpenMode.Modify);
+            ApplyChanges(document, pages, rotations, spacing, dimensions, pageOrder, token);
+            WriteDocument(document, target, token);
+            RememberFile(target);
+        }
+        catch (PdfReaderException) when (!target.Equals(SourcePath, StringComparison.OrdinalIgnoreCase))
+        {
+            // Some signed PDFs can be read in Modify mode but reject serialization.
+            // Rebuild the requested copy from imported pages in that case.
+            SaveImportedCopy(target, pages, rotations, spacing, dimensions, pageOrder, token);
+        }
+    }
+
+    private void SaveImportedCopy(string target, IReadOnlyDictionary<int, IReadOnlyList<InkStroke>> pages,
+        IReadOnlyDictionary<int, int> rotations, IReadOnlyDictionary<int, PdfPageSpacing> spacing,
+        IReadOnlyList<PdfPageGeometry> dimensions, int[] pageOrder, CancellationToken token)
+    {
+        using var source = PdfReader.Open(RenderPath, Password, PdfDocumentOpenMode.Import);
+        using var document = new PdfDocument();
+        document.Info.Title = source.Info.Title;
+        document.Info.Author = source.Info.Author;
+        document.Info.Subject = source.Info.Subject;
+        document.Info.Keywords = source.Info.Keywords;
+        document.Info.Creator = source.Info.Creator;
+        // Keep the supplied password on the annotated copy. A protected PDF opened
+        // without a password has no password to preserve, so its annotation copy can
+        // remain directly readable.
+        if (Password is not null)
+        {
+            string userPassword = Password ?? string.Empty;
+            document.SecuritySettings.UserPassword = userPassword;
+            document.SecuritySettings.OwnerPassword = Password ?? Guid.NewGuid().ToString("N");
+            document.SecuritySettings.PermitModifyDocument = true;
+            document.SecuritySettings.PermitAnnotations = true;
+        }
+        for (int index = 0; index < source.PageCount; index++)
+        {
+            token.ThrowIfCancellationRequested();
+            document.AddPage(source.Pages[index]);
+        }
+
+        ApplyChanges(document, pages, rotations, spacing, dimensions, pageOrder, token);
+        WriteDocument(document, target, token);
+        RememberFile(target);
+    }
+
+    private void ApplyChanges(PdfDocument document, IReadOnlyDictionary<int, IReadOnlyList<InkStroke>> pages,
+        IReadOnlyDictionary<int, int> rotations, IReadOnlyDictionary<int, PdfPageSpacing> spacing,
+        IReadOnlyList<PdfPageGeometry> dimensions, int[] pageOrder, CancellationToken token)
+    {
         foreach (var pair in spacing)
         {
             token.ThrowIfCancellationRequested();
@@ -289,8 +387,6 @@ public sealed class PdfAnnotationFile : IDisposable
             AddEditableInk(document, page, ink, geometry, expanded, token);
         }
         if (pageOrder is not null) ApplyPageOrder(document, pageOrder, token);
-        WriteDocument(document, target, token);
-        RememberFile(target);
     }
 
     public static void WriteDocument(PdfDocument document, string target, CancellationToken token)
@@ -548,7 +644,7 @@ public sealed class PdfAnnotationFile : IDisposable
             ObjectDisposedException.ThrowIf(_disposed, this);
             return await Task.Run<IReadOnlyList<PdfSearchHit>>(() =>
             {
-                query = query?.Trim();
+                query = PdfSearchText.NormalizeQuery(query);
                 if (string.IsNullOrEmpty(query)) return Array.Empty<PdfSearchHit>();
                 using var document = UglyToad.PdfPig.PdfDocument.Open(RenderPath, new UglyToad.PdfPig.ParsingOptions { Password = Password });
                 var results = new List<PdfSearchHit>();
@@ -557,7 +653,8 @@ public sealed class PdfAnnotationFile : IDisposable
                     token.ThrowIfCancellationRequested();
                     var content = document.GetPage(index + 1);
                     var letters = content.Letters;
-                    string text = string.Concat(letters.Select(letter => letter.Value));
+                    var search = PdfSearchText.Read(letters, token);
+                    string text = search.ToString();
                     var geometry = Pages[index];
                     float scaleX = geometry.DipWidth / (float)content.Width;
                     float scaleY = geometry.DipHeight / (float)content.Height;
@@ -566,28 +663,24 @@ public sealed class PdfAnnotationFile : IDisposable
                         token.ThrowIfCancellationRequested();
                         int found = text.IndexOf(query, start, StringComparison.OrdinalIgnoreCase);
                         if (found < 0) break;
-                        int position = 0;
                         var bounds = new List<Rect>();
-                        foreach (var letter in letters)
+                        int last = search.GlyphAt(found + query.Length - 1);
+                        for (int glyph = search.GlyphAt(found); glyph <= last; glyph++)
                         {
-                            int end = position + letter.Value.Length;
-                            if (end > found && position < found + query.Length && !string.IsNullOrWhiteSpace(letter.Value))
-                            {
-                                // PdfPig normalizes CropBox and rotation to a bottom-left visible page.
-                                // Its coordinates omit UserUnit, accounted for by these page-size ratios.
-                                var box = letter.BoundingBox;
-                                double minX = Math.Min(Math.Min(box.BottomLeft.X, box.BottomRight.X), Math.Min(box.TopLeft.X, box.TopRight.X));
-                                double maxX = Math.Max(Math.Max(box.BottomLeft.X, box.BottomRight.X), Math.Max(box.TopLeft.X, box.TopRight.X));
-                                double minY = Math.Min(Math.Min(box.BottomLeft.Y, box.BottomRight.Y), Math.Min(box.TopLeft.Y, box.TopRight.Y));
-                                double maxY = Math.Max(Math.Max(box.BottomLeft.Y, box.BottomRight.Y), Math.Max(box.TopLeft.Y, box.TopRight.Y));
-                                float left = Math.Clamp((float)minX * scaleX, 0, geometry.DipWidth);
-                                float top = Math.Clamp(geometry.DipHeight - (float)maxY * scaleY, 0, geometry.DipHeight);
-                                float right = Math.Clamp((float)maxX * scaleX, left, geometry.DipWidth);
-                                float bottom = Math.Clamp(geometry.DipHeight - (float)minY * scaleY, top, geometry.DipHeight);
-                                if (right > left && bottom > top) bounds.Add(new(left, top, right, bottom));
-                            }
-                            position = end;
-                            if (position >= found + query.Length) break;
+                            var letter = letters[glyph];
+                            if (string.IsNullOrWhiteSpace(letter.Value)) continue;
+                            // PdfPig normalizes CropBox and rotation to a bottom-left visible page.
+                            // Its coordinates omit UserUnit, accounted for by these page-size ratios.
+                            var box = letter.BoundingBox;
+                            double minX = Math.Min(Math.Min(box.BottomLeft.X, box.BottomRight.X), Math.Min(box.TopLeft.X, box.TopRight.X));
+                            double maxX = Math.Max(Math.Max(box.BottomLeft.X, box.BottomRight.X), Math.Max(box.TopLeft.X, box.TopRight.X));
+                            double minY = Math.Min(Math.Min(box.BottomLeft.Y, box.BottomRight.Y), Math.Min(box.TopLeft.Y, box.TopRight.Y));
+                            double maxY = Math.Max(Math.Max(box.BottomLeft.Y, box.BottomRight.Y), Math.Max(box.TopLeft.Y, box.TopRight.Y));
+                            float left = Math.Clamp((float)minX * scaleX, 0, geometry.DipWidth);
+                            float top = Math.Clamp(geometry.DipHeight - (float)maxY * scaleY, 0, geometry.DipHeight);
+                            float right = Math.Clamp((float)maxX * scaleX, left, geometry.DipWidth);
+                            float bottom = Math.Clamp(geometry.DipHeight - (float)minY * scaleY, top, geometry.DipHeight);
+                            if (right > left && bottom > top) bounds.Add(new(left, top, right, bottom));
                         }
                         int previewStart = Math.Max(0, found - 24);
                         results.Add(new PdfSearchHit(index, text.Substring(previewStart, Math.Min(100, text.Length - previewStart)), bounds));

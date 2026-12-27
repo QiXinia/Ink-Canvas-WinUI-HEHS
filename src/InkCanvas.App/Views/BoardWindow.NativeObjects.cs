@@ -6,6 +6,7 @@ using InkCanvas.Features.AiAssistant;
 using InkCanvas.Features.Board;
 using InkCanvas.Features.Board.AiObjects;
 using InkCanvas.Ink;
+using InkCanvas.Ink.Rendering;
 using InkCanvas.Controls.Theming;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -173,9 +174,11 @@ public sealed partial class BoardWindow
         var page = CurrentController;
         var documentId = _services.Board.DocumentId;
         var controls = new StackPanel { Spacing = 10 };
+        bool preview = item is BoardFormulaObject { Latex.Length: > BoardFormulaObject.MaxEditableLength };
         var body = new TextBox { Header = item is BoardFormulaObject ? Loc.T("board.object.latexHeader") : Loc.T("board.object.text"),
-            Text = item is BoardFormulaObject formula ? formula.Latex : ((BoardTextObject)item).Content,
-            AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 96 };
+            IsReadOnly = preview, MaxLength = item is BoardFormulaObject ? BoardFormulaObject.MaxEditableLength : 0,
+            Text = item is BoardFormulaObject formula ? (preview ? FormulaLayout.SourcePreview(formula.Latex) : formula.Latex) : ((BoardTextObject)item).Content,
+            AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 96, MaxHeight = 260 };
         var font = new TextBox { Header = Loc.T("board.object.font"), Text = item is BoardFormulaObject formulaFont ? formulaFont.FontFamily : ((BoardTextObject)item).FontFamily };
         var size = new NumberBox { Header = Loc.T("board.object.fontSize"), Minimum = 8, Maximum = 400, SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Compact,
             Value = item is BoardFormulaObject formulaSize ? formulaSize.FontSize : ((BoardTextObject)item).FontSize };
@@ -211,7 +214,8 @@ public sealed partial class BoardWindow
             else if (item is BoardFormulaObject currentFormula)
                 _board.UpdateAiObject(currentFormula, edit =>
                 {
-                    edit.Latex = body.Text; edit.FontFamily = font.Text; edit.FontSize = size.Value;
+                    if (!preview) edit.Latex = body.Text;
+                    edit.FontFamily = font.Text; edit.FontSize = size.Value;
                 }, Loc.T("board.object.editFormula"));
         }
         finally { _editingAiCard = false; }

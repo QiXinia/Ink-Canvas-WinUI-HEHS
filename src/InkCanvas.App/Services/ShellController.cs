@@ -53,6 +53,7 @@ public sealed partial class ShellController : IShellActions, IDisposable
     private readonly Dictionary<PptNavigationPlacement, PptNavigationWindow> _pptNavigations = new();
     private SlideNavigatorWindow _slideNav;
     private SlideContentIndex _slideIndex;
+    private PptPresentationInfo _slideIndexPresentation;
     private DateTime _lastSlideIndexRefreshUtc = DateTime.MinValue;
     private bool _pptNavCollapsed;
     private bool _manualPptNav;
@@ -91,6 +92,7 @@ public sealed partial class ShellController : IShellActions, IDisposable
     private LotteryWindow _lottery;
     private ReplayWindow _replay;
     private readonly List<NoticeWindow> _notices = new();
+    private PptPromptWindow _pptPrompt;
     private PenPaletteWindow _palette;
     private ColorEditorWindow _colorEditor;
     private readonly List<PenPaletteWindow> _detachedPalettes = new();
@@ -134,6 +136,7 @@ public sealed partial class ShellController : IShellActions, IDisposable
         {
             InkManagedExternally = () => Services.Modules.HasExport<IScreenTrackingService>() && Services.Settings.Experimental.ScreenContentTracking && Services.Settings.Experimental.PowerPoint,
             CaptureCurrentInk = () => Services.OverlayInk.Document.Strokes,
+            InkInteractionActive = () => Services.OverlayInk.HasActiveInteraction,
             ApplyCurrentInk = strokes =>
             {
                 var controller = Services.OverlayInk;
@@ -297,6 +300,7 @@ public sealed partial class ShellController : IShellActions, IDisposable
             if (_replay is not null) yield return _replay;
             if (_updateWindow is not null) yield return _updateWindow;
             foreach (var notice in _notices) yield return notice;
+            if (_pptPrompt is not null) yield return _pptPrompt;
             if (_palette is not null) yield return _palette;
             foreach (var palette in _detachedPalettes) yield return palette;
             if (_shapePicker is not null) yield return _shapePicker;
@@ -501,111 +505,134 @@ public sealed partial class ShellController : IShellActions, IDisposable
 
     private void OnPptPresentationNotice(PptPresentationNotice notice)
     {
-        _dispatcher.TryEnqueue(async () => await ShowPptPresentationNoticeAsync(notice));
+        _dispatcher.TryEnqueue(async () =>
+        {
+            try { await ShowPptPresentationNoticeAsync(notice); }
+            catch (Exception ex)
+            {
+                Core.Diagnostics.FileLog.WriteLogToFile($"PPT presentation prompt: {ex}", Core.Diagnostics.LogType.Error);
+            }
+        });
+    }
+
+    private bool AcceptsAnswer(PptPresentationNotice notice)
+        => !_disposed && !_exiting && _pptSession.IsCurrentNotice(notice);
+
+    private async Task<PptAnswer> PromptPresentationAsync(PptPresentationNotice notice, string message,
+        string title = null, string accept = null, string dismiss = null, string backup = null)
+    {
+        if (!AcceptsAnswer(notice)) return PptAnswer.Dismiss;
+        _pptPrompt?.Close();
+        var window = new PptPromptWindow(notice, EffectiveTheme, title ?? Loc.T("dialogs.confirm.title"), message,
+            accept ?? Loc.T("dialogs.confirm.yes"), dismiss ?? Loc.T("dialogs.confirm.no"), backup);
+        _pptPrompt = window;
+        window.Closed += (_, _) => { if (ReferenceEquals(_pptPrompt, window)) _pptPrompt = null; };
+        var owner = (Window)_board ?? _bar;
+        if (owner?.AppWindow.IsVisible == true) WindowChrome.CenterOnOwner(window, owner);
+        NotifyWindowOpened(window);
+        WindowActivation.Show(window);
+        WindowChrome.EnsureAbove(window);
+        var answer = await window.Completion;
+        if (!AcceptsAnswer(notice) || answer == PptAnswer.Dismiss) return PptAnswer.Dismiss;
+        // A switch may have happened between the last periodic poll and the click.
+        _pptSession.Poll();
+        return Services.Ppt.LastFailure is null && AcceptsAnswer(notice) ? answer : PptAnswer.Dismiss;
     }
 
     private async Task ShowPptPresentationNoticeAsync(PptPresentationNotice notice)
     {
-        // WPF YesOrNoNotificationWindow parity: exact strings, topmost 450x160 window that also
-        // works while the floating bar is folded (the old ContentDialog hung on a hidden XamlRoot).
-        var owner = (Window)_board ?? _bar;
+        if (!AcceptsAnswer(notice)) return;
+        if (notice.LegacyDirectories.Count > 0 && await OfferLegacyImportAsync(notice)) return;
         string resumeHint = notice.ResumeIndexDegraded ? Loc.T("dialogs.shell.ppt.resumeDegraded") : "";
-        if (notice.PreviousSlideIndex is > 0
-            && await YesOrNoWindow.AskAsync(owner, Loc.T("dialogs.shell.ppt.resumeMessage", notice.PreviousSlideIndex, resumeHint)))
+        if (notice.PreviousSlideIndex is > 0 &&
+            await PromptPresentationAsync(notice, Loc.T("dialogs.shell.ppt.resumeMessage", notice.PreviousSlideIndex, resumeHint))
+                == PptAnswer.Accept)
             _pptSession.GoToSlide(notice.PreviousSlideIndex.Value);
 
-        if (notice.OfferRestoreHiddenSlides
-            && await YesOrNoWindow.AskAsync(owner, Loc.T("dialogs.shell.ppt.hiddenSlides")))
+        if (notice.OfferRestoreHiddenSlides &&
+            await PromptPresentationAsync(notice, Loc.T("dialogs.shell.ppt.hiddenSlides")) == PptAnswer.Accept)
             _pptSession.RestoreHiddenSlides();
 
-        if (notice.OfferDisableTimings
-            && await YesOrNoWindow.AskAsync(owner, Loc.T("dialogs.shell.ppt.timings")))
+        if (notice.OfferDisableTimings &&
+            await PromptPresentationAsync(notice, Loc.T("dialogs.shell.ppt.timings")) == PptAnswer.Accept)
             _pptSession.DisableSlideTimings();
 
-        if (notice.LegacyInkFilesDetected || notice.ResumeIndexDegraded)
-            await ShowInkRecoveryWizardAsync(notice);
+        if (notice.NeedsInkRecovery && AcceptsAnswer(notice)) await ShowInkRecoveryWizardAsync(notice);
+    }
+
+    private async Task<bool> OfferLegacyImportAsync(PptPresentationNotice notice)
+    {
+        var presentation = notice.Details.Presentation;
+        string display = presentation.FullName;
+        if (Uri.TryCreate(display, UriKind.Absolute, out var uri) && !uri.IsFile)
+            display = uri.GetComponents(UriComponents.SchemeAndServer | UriComponents.Path, UriFormat.UriEscaped);
+        for (int i = 0; i < notice.LegacyDirectories.Count && AcceptsAnswer(notice); i++)
+        {
+            string source = notice.LegacyDirectories[i];
+            var answer = await PromptPresentationAsync(notice,
+                Loc.T("app.inkRecovery.legacyPrompt", display, source),
+                Loc.T("app.inkRecovery.legacyTitle") + $"  ({i + 1}/{notice.LegacyDirectories.Count})",
+                Loc.T("dialogs.common.import"), Loc.T("dialogs.shell.inkRecovery.later"),
+                i + 1 < notice.LegacyDirectories.Count ? Loc.T("app.inkRecovery.nextArchive") : null);
+            if (answer == PptAnswer.Alternate) continue;
+            if (answer != PptAnswer.Accept) return false;
+            if (await _pptSession.TryImportLegacyPresentationAsync(notice, source))
+            {
+                _slideIndex = null;
+                _lastSlideIndexRefreshUtc = DateTime.MinValue;
+                RefreshSlideIndex(_pptSession.Snapshot);
+                return true;
+            }
+            if (AcceptsAnswer(notice))
+                await NotifyAsync(Loc.T("app.inkRecovery.importFailed"), source);
+            return false;
+        }
+        return false;
     }
 
     private async Task ShowInkRecoveryWizardAsync(PptPresentationNotice notice)
     {
+        string summary = notice.InkMappingSummary ?? Loc.T("dialogs.shell.inkRecovery.summary");
+        string backupHint = string.IsNullOrWhiteSpace(notice.BackupDirectory)
+            ? Loc.T("dialogs.shell.inkRecovery.backupHint")
+            : Loc.T("dialogs.shell.inkRecovery.backupPath", notice.BackupDirectory);
+        var answer = await PromptPresentationAsync(notice, Loc.T("dialogs.shell.inkRecovery.message", summary, backupHint),
+            Loc.T("dialogs.shell.inkRecovery.title"), Loc.T("dialogs.shell.inkRecovery.keep"),
+            Loc.T("dialogs.shell.inkRecovery.later"), Loc.T("dialogs.shell.inkRecovery.backupExport"));
+        if (answer != PptAnswer.Alternate || !AcceptsAnswer(notice)) return;
+
+        string backup = null;
         try
         {
-            if (_bar?.Content is not FrameworkElement root || root.XamlRoot is null) return;
-            string summary = notice.InkMappingSummary ?? Loc.T("dialogs.shell.inkRecovery.summary");
-            string backupHint = string.IsNullOrWhiteSpace(notice.BackupDirectory)
-                ? Loc.T("dialogs.shell.inkRecovery.backupHint")
-                : Loc.T("dialogs.shell.inkRecovery.backupPath", notice.BackupDirectory);
-            var dialog = new ContentDialog
-            {
-                Title = Loc.T("dialogs.shell.inkRecovery.title"),
-                Content = new TextBlock
-                {
-                    Text = Loc.T("dialogs.shell.inkRecovery.message", summary, backupHint),
-                    TextWrapping = TextWrapping.Wrap,
-                },
-                PrimaryButtonText = Loc.T("dialogs.shell.inkRecovery.keep"),
-                SecondaryButtonText = Loc.T("dialogs.shell.inkRecovery.backupExport"),
-                CloseButtonText = Loc.T("dialogs.shell.inkRecovery.later"),
-                DefaultButton = ContentDialogButton.Primary,
-                XamlRoot = root.XamlRoot,
-            };
-            LocalizedTypography.Apply(dialog);
-            ContentDialogResult result = await dialog.ShowAsync();
-            if (result == ContentDialogResult.Primary)
-            {
-                Core.Diagnostics.FileLog.WriteLogToFile(
-                    "PPT ink recovery: user kept existing ink after mapping mismatch", Core.Diagnostics.LogType.Info);
-                return;
-            }
-            if (result != ContentDialogResult.Secondary)
-            {
-                Core.Diagnostics.FileLog.WriteLogToFile(
-                    "PPT ink recovery: user postponed the mapping decision", Core.Diagnostics.LogType.Info);
-                return;
-            }
-
-            string directory = _pptStore.GetPresentationDirectory(notice.Details.Presentation);
-            string backup = SlideInkMigrator.Backup(directory);
-            if (string.IsNullOrWhiteSpace(backup))
-            {
-                await NotifyAsync(Loc.T("app.notice.backupFailed.title"), Loc.T("app.notice.backupFailed.message"));
-                Core.Diagnostics.FileLog.WriteLogToFile(
-                    "PPT ink recovery: backup failed, nothing cleared", Core.Diagnostics.LogType.Error);
-                return;
-            }
-            Core.Diagnostics.FileLog.WriteLogToFile(
-                $"PPT ink recovery: backup exported to {backup}", Core.Diagnostics.LogType.Info);
-            if (!await AskAsync(Loc.T("dialogs.shell.inkRecovery.clearTitle"),
-                    Loc.T("dialogs.shell.inkRecovery.clearMessage", backup), Loc.T("dialogs.shell.inkRecovery.clear")))
-            {
-                await NotifyAsync(Loc.T("app.notice.backupExported.title"), Loc.T("app.notice.backupExported.message", backup));
-                return;
-            }
-            _pptSession.ClearPresentationInk();
-            await NotifyAsync(Loc.T("app.notice.inkCleared.title"), Loc.T("app.notice.inkCleared.message", backup));
-            Core.Diagnostics.FileLog.WriteLogToFile(
-                $"PPT ink recovery: user cleared ink after backup {backup}", Core.Diagnostics.LogType.Info);
+            var presentation = notice.Details.Presentation;
+            backup = await Task.Run(() => SlideInkMigrator.Backup(_pptStore.GetPresentationDirectory(presentation)));
         }
         catch (Exception ex)
         {
-            Core.Diagnostics.FileLog.WriteLogToFile($"PPT ink recovery wizard: {ex}", Core.Diagnostics.LogType.Error);
+            Core.Diagnostics.FileLog.WriteLogToFile($"PPT archive backup: {ex.Message}", Core.Diagnostics.LogType.Error);
         }
-    }
-
-    private async Task<bool> AskAsync(string title, string message, string primary)
-    {
-        if (_bar?.Content is not FrameworkElement root || root.XamlRoot is null) return false;
-        var dialog = new ContentDialog
+        if (!AcceptsAnswer(notice)) return;
+        if (string.IsNullOrWhiteSpace(backup))
         {
-            Title = title,
-            Content = new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap },
-            PrimaryButtonText = primary,
-            CloseButtonText = Loc.T("dialogs.common.cancel"),
-            DefaultButton = ContentDialogButton.Close,
-            XamlRoot = root.XamlRoot,
-        };
-        LocalizedTypography.Apply(dialog);
-        return await dialog.ShowAsync() == ContentDialogResult.Primary;
+            await NotifyAsync(Loc.T("app.notice.backupFailed.title"), Loc.T("app.notice.backupFailed.message"));
+            return;
+        }
+        if (!_pptSession.AutoSavePresentationInk() || _pptSession.InkManagedExternally() ||
+            await PromptPresentationAsync(notice, Loc.T("dialogs.shell.inkRecovery.clearMessage", backup),
+                Loc.T("dialogs.shell.inkRecovery.clearTitle"), Loc.T("dialogs.shell.inkRecovery.clear"),
+                Loc.T("dialogs.common.cancel")) != PptAnswer.Accept)
+        {
+            if (AcceptsAnswer(notice))
+                await NotifyAsync(Loc.T("app.notice.backupExported.title"), Loc.T("app.notice.backupExported.message", backup));
+            return;
+        }
+        if (!AcceptsAnswer(notice)) return;
+        if (!_pptSession.TryClearPresentationInk(notice, backup))
+        {
+            await NotifyAsync(Loc.T("app.notice.archiveFailed.title"), Loc.T("app.notice.backupExported.message", backup));
+            return;
+        }
+        await NotifyAsync(Loc.T("app.notice.inkCleared.title"), Loc.T("app.notice.inkCleared.message", backup));
     }
 
     private void OnPptScreenshotRequested(PptScreenshotRequest request)
@@ -686,6 +713,7 @@ public sealed partial class ShellController : IShellActions, IDisposable
                 _pptCaptureGeneration = _pptGate.NextGeneration();
                 _pptCaptureSession = _pptGate.Session;
                 var current = _pptSession.Poll();
+                if (_pptPrompt is { } prompt && !_pptSession.IsCurrentNotice(prompt.Notice)) prompt.Close();
 
                 // COM unavailable and no show visible through automation: WPS/PowerPoint may still
                 // be running a full-screen viewer. Treat its window as a degraded slideshow so the
@@ -792,6 +820,7 @@ public sealed partial class ShellController : IShellActions, IDisposable
         if (_replay is not null) WindowChrome.EnsureAbove(_replay, Overlay.Window.Handle);
         if (_updateWindow is not null) WindowChrome.EnsureAbove(_updateWindow, Overlay.Window.Handle);
         foreach (var notice in _notices) WindowChrome.EnsureAbove(notice, Overlay.Window.Handle);
+        if (_pptPrompt is not null) WindowChrome.EnsureAbove(_pptPrompt, Overlay.Window.Handle);
         foreach (var navigation in _pptNavigations.Values)
             if (navigation.AppWindow?.IsVisible == true) WindowChrome.EnsureAbove(navigation, Overlay.Window.Handle);
 
@@ -1003,7 +1032,8 @@ public sealed partial class ShellController : IShellActions, IDisposable
                 _board.Closed += (_, _) => OnBoardClosed(boardWindow);
                 _board.Activated += (_, args) =>
                 {
-                    if (args.WindowActivationState != WindowActivationState.Deactivated) SetSideBoardTarget(false);
+                    if (args.WindowActivationState != WindowActivationState.Deactivated
+                        && _sideBoard?.AppWindow.IsVisible != true) SetSideBoardTarget(false);
                 };
             }
             _board.CanvasInputBegan += OnBoardInputBegan;
@@ -1050,6 +1080,7 @@ public sealed partial class ShellController : IShellActions, IDisposable
 
     private void OnBoardInputBegan()
     {
+        SetSideBoardTarget(false);
         if (_board is not null) ImageFilePicker.EnsureAbove(WindowChrome.GetHwnd(_board));
         _palette?.DismissOnOverlayInput();
         _shapePicker?.DismissOnOverlayInput();
@@ -1060,6 +1091,7 @@ public sealed partial class ShellController : IShellActions, IDisposable
         if (board.IsClosed && ReferenceEquals(_cachedBoard, board)) _cachedBoard = null;
         if (!ReferenceEquals(_board, board)) return;
         CloseSideBoard();
+        _boardControlGeneration++;
         _board = null;
         Services.BoardModeActive = false;
         Services.ConfigureController(Services.OverlayInk);
@@ -1710,8 +1742,10 @@ public sealed partial class ShellController : IShellActions, IDisposable
 
     public void UseLaser()
     {
-        if (!DocumentActive && _board is null && Overlay.ClickThrough) ToggleClickThrough();
-        ActiveController.Tool = ActiveController.Tool == InkTool.Laser ? InkTool.Pen : InkTool.Laser;
+        bool mouseMode = !DocumentActive && ActiveBoardWindow is null && Overlay.ClickThrough;
+        if (mouseMode) ToggleClickThrough();
+        var controller = ActiveController;
+        controller.Tool = !mouseMode && controller.Tool == InkTool.Laser ? InkTool.Pen : InkTool.Laser;
     }
 
     public void OpenReplay()
@@ -1735,9 +1769,10 @@ public sealed partial class ShellController : IShellActions, IDisposable
     public void OpenPenPalette(bool highlighter)
     {
         ActiveController.Tool = highlighter ? InkTool.Highlighter : InkTool.Pen;
-        if (_board is not null)
+        var board = ActiveBoardWindow;
+        if (board is not null)
         {
-            _board.ShowPenPalette(); return;
+            board.ShowPenPalette(); return;
         }
         // WPF MW_FloatBarIcons.cs:721-731: clicking the same pen button toggles the palette closed.
         var detachedPalette = _detachedPalettes.FirstOrDefault(window => window.IsHighlighter == highlighter);
@@ -1900,11 +1935,12 @@ public sealed partial class ShellController : IShellActions, IDisposable
             cached.ResumeSelectionTracking();
         }
         var board = ActiveBoardWindow;
+        var toolbar = board is not null && _sideBoardTarget ? _board : board;
         if (board is not null || _bar is not null)
         {
-            _shapePicker.PlaceAboveBar(() => board is not null ? board.GetToolAnchor(InkTool.Shape) : _bar.GetToolAnchor(InkTool.Shape),
-                WindowChrome.GetHwnd((Window)board ?? _bar),
-                () => board is not null ? board.GetToolbarBounds() : WindowChrome.GetScreenBounds(_bar, _bar.Bar));
+            _shapePicker.PlaceAboveBar(() => toolbar is not null ? toolbar.GetToolAnchor(InkTool.Shape) : _bar.GetToolAnchor(InkTool.Shape),
+                WindowChrome.GetHwnd((Window)toolbar ?? _bar),
+                () => toolbar is not null ? toolbar.GetToolbarBounds() : WindowChrome.GetScreenBounds(_bar, _bar.Bar));
         }
         WindowChrome.ShowWithoutActivation(_shapePicker);
     }
@@ -2226,7 +2262,7 @@ public sealed partial class ShellController : IShellActions, IDisposable
 
     private void OnSlideFavoriteToggled(int slideId)
     {
-        if (_slideIndex is null || slideId <= 0) return;
+        if (slideId <= 0 || !HasCurrentSlideIndex(_pptSession.Snapshot?.Presentation)) return;
         if (!_slideIndex.ToggleFavorite(slideId)) return;
 
         SaveSlideIndex();
@@ -2236,17 +2272,24 @@ public sealed partial class ShellController : IShellActions, IDisposable
     /// <summary>翻到有 AI 讲解的页时，从页索引取出已保存讲解并重新显示在浮窗里。</summary>
     private void OnSlideAiReviewRequested(int slideId)
     {
-        var entry = _slideIndex?.Find(slideId);
+        if (!HasCurrentSlideIndex(_pptSession.Snapshot?.Presentation)) return;
+        var entry = _slideIndex.Find(slideId);
         if (entry is not null) Assistant?.Review(slideId, entry.Index, entry.AnimationStep, entry.Text);
     }
+
+    private bool HasCurrentSlideIndex(PptPresentationInfo presentation) => _slideIndex is not null &&
+        presentation is not null && _slideIndexPresentation?.SlideCount == presentation.SlideCount &&
+        PptInkSession.SamePresentation(_slideIndexPresentation, presentation);
 
     /// <summary>Keep the current slide current, reading a full inventory only while the legacy index is visible.</summary>
     private void RefreshSlideIndex(PptSnapshot snapshot)
     {
         if (snapshot?.IsSlideShowRunning != true || snapshot.Presentation is null) return;
 
-        if (_slideIndex?.Identity != snapshot.Presentation.Identity)
+        if (!HasCurrentSlideIndex(snapshot.Presentation))
         {
+            _slideIndexPresentation = snapshot.Presentation;
+            _lastSlideIndexRefreshUtc = DateTime.MinValue;
             _slideIndex = LoadSlideIndexSidecar(snapshot.Presentation) ?? new SlideContentIndex();
             _slideIndex.Identity = snapshot.Presentation.Identity;
             _slideIndex.Name = snapshot.Presentation.Name;
@@ -2275,7 +2318,7 @@ public sealed partial class ShellController : IShellActions, IDisposable
         try
         {
             PptPresentationDetails details = Services.Ppt.GetPresentationDetails();
-            if (details?.Presentation is null) return;
+            if (!HasCurrentSlideIndex(details?.Presentation)) return;
 
             SlideContentIndex sidecar = LoadSlideIndexSidecar(details.Presentation);
             SlideContentIndex previous = sidecar ?? _slideIndex;
@@ -2325,11 +2368,11 @@ public sealed partial class ShellController : IShellActions, IDisposable
         }
     }
 
-    /// <summary>无放映时读取最近一次课件的 SlideIndex.json，并把缺失缩略图按同目录 thumb-{slideId}.png 回填。</summary>
+    /// <summary>Save navigation metadata only for the deck from which the index was loaded.</summary>
     private void SaveSlideIndex()
     {
         PptPresentationInfo presentation = _pptSession.Snapshot?.Presentation;
-        if (_slideIndex is null || presentation is null) return;
+        if (!HasCurrentSlideIndex(presentation)) return;
 
         try
         {
@@ -2367,6 +2410,19 @@ public sealed partial class ShellController : IShellActions, IDisposable
     private void OnPptInkTransition(PptInkTransition transition)
     {
         if (transition is null) return;
+
+        if (transition.Kind == PptInkTransitionKind.End)
+        {
+            // A→B can keep IsSlideShowRunning true and never hit the normal end-of-show branch.
+            _pptGate.BeginSession();
+            _pptCaptureSession = _pptGate.Session;
+            _pptCaptureGeneration = _pptGate.Generation;
+            _pptNavigationRetry?.Stop();
+            _pendingPptNavigation = null;
+            _slideIndex = null;
+            _slideIndexPresentation = null;
+            RememberPptScreenshot(null, 0, 0);
+        }
 
         // A slide change invalidates any selection made on the previous slide.
         if (transition.Kind != PptInkTransitionKind.Slide) return;
@@ -2553,6 +2609,7 @@ public sealed partial class ShellController : IShellActions, IDisposable
         StopShortcutTracking();
         Overlay.InteractionChanged -= RefreshShortcutRegistration;
         StopDocumentForegroundTracking();
+        _pptPrompt?.Close();
         foreach (var notice in _notices.ToArray()) notice.Close();
         _updateWindow?.Close();
         foreach (var palette in _detachedPalettes.ToArray()) palette.Close();

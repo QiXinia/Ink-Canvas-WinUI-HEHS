@@ -1,11 +1,15 @@
 // @parity src/InkCanvas.Ink/Rendering/InkSceneRenderer.cs
 // 渲染接口：将场景（已提交/活动/选区）交给平台实现；本层不依赖 ArkUI。
+import type { InkWashChunk } from '@inkcanvas/core';
+
 export interface DrawCommand {
+  Wash?: InkWashChunk[];
   Contours: number[][];
   Color: number;
 }
 
 export interface LiveInkChunk {
+  Wash?: InkWashChunk;
   Contours: number[][];
   Bounds: number[];
 }

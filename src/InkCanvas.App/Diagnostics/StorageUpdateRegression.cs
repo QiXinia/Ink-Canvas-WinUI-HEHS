@@ -35,7 +35,7 @@ internal static class StorageUpdateRegression
         services.SaveSettings();
         var handler = new DownloadHandler();
         using var coordinator = new UpdateCoordinator(services, new UpdateService(
-            transport: new UpdateTransport(handler, ["https://ghfile.geekertao.top/"]), cache: services.UpdateCache));
+            transport: new UpdateTransport(handler, new[] { "https://ghfile.geekertao.top/" }), cache: services.UpdateCache));
         coordinator.Confirm = (_, _) => Task.FromResult(true);
         coordinator.Notify = (_, _) => Task.CompletedTask;
         SettingsWindow window = null;

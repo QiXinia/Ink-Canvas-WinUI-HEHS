@@ -1,0 +1,101 @@
+{
+  "revision": "6776fd3a34045d7cb1b2f9539b34ef9dccddbc59",
+  "files": [
+    {
+      "path": "document/HeaderFooterUnicode.doc",
+      "sha256": "8bd7fc9552bccb7b71a0dc34ffd801e7d3547d1317fd75d0c35fca3572f6fa4b"
+    },
+    {
+      "path": "document/Headers.docx",
+      "sha256": "bdf91038f9a5454355e6393b7b74fd819a4adc480b4a7011a86e878403952b5b"
+    },
+    {
+      "path": "document/ThreeColHeadFoot.doc",
+      "sha256": "e8c260238b10e20d89f3965f2eb2ee7e024a106833acc79e666c49a1782a637b"
+    },
+    {
+      "path": "document/ThreeColHeadFoot.docx",
+      "sha256": "c2d16e89c23a8c1f7366f3b65ab33c6e14fcf00f916dfecfd8af1a3e7797f73d"
+    },
+    {
+      "path": "document/WithTabs.docx",
+      "sha256": "c6460c33b3343b0656189d5cba344fadafea821f8982ea01619c5324fa87a266"
+    },
+    {
+      "path": "document/Word6.doc",
+      "sha256": "58ea3347378e85e7c8d19ad64e74ad533b2f51b30f047594b434f380712f8b50"
+    },
+    {
+      "path": "document/Word95.doc",
+      "sha256": "a7b9557e917daf29cfee6baaa90226fbfa7900ffa05cc35bdc03aafdefef5789"
+    },
+    {
+      "path": "document/checkboxes.docx",
+      "sha256": "06f1dc1370c772a020c6d5183c8b7c4fe30ad7a9fff108cb2f027128ddf5e209"
+    },
+    {
+      "path": "document/footnote.doc",
+      "sha256": "81a18ac63010789ca08c28de107658a308c758a3cfc667a6edf11ffe888d3e13"
+    },
+    {
+      "path": "document/footnotes.docx",
+      "sha256": "9070094b27ff5201477f4de4b2c027730c66cb889106a1609c5adeed207a59c1"
+    },
+    {
+      "path": "document/sample.docx",
+      "sha256": "be4fc1bf778ad8183f714e09b9df40669de34e9ecbc3adecfc8953f00749036f"
+    },
+    {
+      "path": "document/simple.doc",
+      "sha256": "4876e828e62d490fa188c7c4e47013e2e0dfdf02f5903dfd374bc0d2b2049ca1"
+    },
+    {
+      "path": "slideshow/119877_all type background_save_by_AOO.ppt",
+      "sha256": "f22843d34c8bb8346a1d47a1ae2d69b6dcd5630d19562ed27ca13f8ca9c93dd4"
+    },
+    {
+      "path": "slideshow/WithComments.ppt",
+      "sha256": "7c0bf311e1ca5f8bbdfd1bd8f2b3dd1b279e23f0fad7dccdaf4dd77811619112"
+    },
+    {
+      "path": "slideshow/WithMaster.ppt",
+      "sha256": "307cb62b279b1b1014058f26866d905e1f80ac649ecedeb63604371d807233dd"
+    },
+    {
+      "path": "slideshow/basic_test_ppt_file.ppt",
+      "sha256": "e8fd4c38ad72ce3735acbca0b60dd5870fb60f819c169e3947d166f4f1bcc79d"
+    },
+    {
+      "path": "slideshow/layouts.pptx",
+      "sha256": "9c3d53afa3115de2ba72ec77637a616aeed505a6ff3b30a46db871c4edd32be5"
+    },
+    {
+      "path": "slideshow/master_text.ppt",
+      "sha256": "3bdbec2f6bf97dca00538173196153c8d8138203cadc483be7ccd5c1719a2c68"
+    },
+    {
+      "path": "slideshow/pie-chart.pptx",
+      "sha256": "3b6404b59b24cb79fbb91fc2e92bd8b80cdc340aeed71a1ec1e267db0d8ad444"
+    },
+    {
+      "path": "slideshow/sample.pptx",
+      "sha256": "108d7219130a8460298896f45ff777dfe52b8b5527a4b4628b10731ed01d6a8e"
+    },
+    {
+      "path": "slideshow/sections-replies-saved-by-powerpoint.pptx",
+      "sha256": "a1c644073e43a12500e44fb0c18b1146420d56aea4aae7552ea575620cc31beb"
+    },
+    {
+      "path": "slideshow/shapes.pptx",
+      "sha256": "19fde9b87e33dd1a95fdbba0cf6abc2278bf03874f4665c7f8b88b6afe4a2571"
+    },
+    {
+      "path": "slideshow/smartart-simple.pptx",
+      "sha256": "238ff6433dac00b2722edb9a29d97f56ab4f3c9c37f33a73d6f53baf494916aa"
+    },
+    {
+      "path": "slideshow/with_textbox.ppt",
+      "sha256": "56a900d5784d9cc245c6580ea26b00ec7fd430d39c26ad5b5e2fc071a45a629d"
+    }
+  ]
+}

@@ -33,6 +33,10 @@ export class BoardSelectionElement implements ISelectionElement {
     return this.pageList().indexOf(this.asset) >= 0;
   }
 
+  selectedAsset(): BoardAsset | null {
+    return this.isPresent() ? this.asset : null;
+  }
+
   getFrame(): SelectionFrameState {
     return {
       Bounds: new Rect(

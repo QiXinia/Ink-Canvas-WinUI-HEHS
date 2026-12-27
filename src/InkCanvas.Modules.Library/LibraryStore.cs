@@ -24,7 +24,8 @@ internal sealed class LibraryEntry : INotifyPropertyChanged
     public Microsoft.UI.Xaml.Visibility FileVisibility => IsFolder ? Microsoft.UI.Xaml.Visibility.Collapsed : Microsoft.UI.Xaml.Visibility.Visible;
     private int _pages;
     public int Pages { get => _pages; set { _pages = value; Changed(nameof(PageLabel)); } }
-    public string PageLabel => Pages > 0 ? Loc.T("modules.library.store.pageLabel", Pages) : Loc.T("modules.library.store.boardDocument");
+    public string PageLabel => FileType is { CanPreview: false } ? FileType.Label
+        : Pages > 0 ? Loc.T("modules.library.store.pageLabel", Pages) : Loc.T("modules.library.store.boardDocument");
     private bool _favorite;
     public bool Favorite { get => _favorite; set { _favorite = value; Changed(nameof(FavoriteGlyph)); Changed(nameof(FavoriteHint)); } }
     public string FavoriteGlyph => "\uF719";
@@ -126,10 +127,9 @@ internal sealed class LibraryStore
     }
 
     public Task<List<LibraryEntry>> ListAsync(string folder, IEnumerable<string> selectedPaths, string query, bool recursive, CancellationToken token,
-        IReadOnlyList<string> extensions = null)
+        IEnumerable<BoardFileType> fileTypes = null)
     {
-        var types = _host.BoardFileTypes.Where(type => extensions is null || extensions.Contains(type.Extension, StringComparer.OrdinalIgnoreCase))
-            .ToDictionary(type => type.Extension, StringComparer.OrdinalIgnoreCase);
+        var types = (fileTypes ?? _host.BoardFileTypes).ToDictionary(type => type.Extension, StringComparer.OrdinalIgnoreCase);
         return ListAsync(folder, selectedPaths, query, recursive, types, token);
     }
 

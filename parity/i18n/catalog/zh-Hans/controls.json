@@ -436,6 +436,8 @@
   "controls.boardCloud.uploadCurrent": "上传当前白板",
   "controls.boardCloud.openCopy": "打开云端副本 · {0}",
   "controls.boardCloud.processing": "正在处理…",
+  "controls.boardCloud.mobileNotice": "登录只在此面板有效。手动上传整份白板，下载会另存到文稿库。",
+  "controls.boardCloud.transferLimit": "此设备每份白板的传输上限为 {0} MiB。",
   "controls.pdfOrganizer.browse": "浏览",
   "controls.pdfOrganizer.organize": "整理",
   "controls.pdfOrganizer.moveUp": "上移",

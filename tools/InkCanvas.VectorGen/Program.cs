@@ -1,5 +1,35 @@
 using System.Text.Json;
 
+if (args is ["--read-android-pdf" or "--read-harmony-pdf" or "--read-organized-pdf", var mobilePdf])
+{
+    var platform = args[0] == "--read-harmony-pdf" ? "HarmonyOS" : "Android";
+    try { await FileInterop.CheckMobilePdfAsync(mobilePdf, platform, organized: args[0] == "--read-organized-pdf"); }
+    catch (Exception error)
+    {
+        Console.Error.WriteLine($"FAIL {platform} PDF: {error.Message}");
+        Environment.ExitCode = 1;
+    }
+    return;
+}
+
+if (args is ["--verify-office-ink", var officePdf, var count] &&
+    int.TryParse(count, out var pages) && pages is >= 1 and <= 40)
+{
+    try { await FileInterop.CheckOfficeInkAsync(officePdf, pages); }
+    catch (Exception error)
+    {
+        Console.Error.WriteLine($"FAIL Office PDF: {error.Message}");
+        Environment.ExitCode = 1;
+    }
+    return;
+}
+
+if (args is ["--verify-formula-boards", var folder, var casesFile])
+{
+    await FormulaInterop.RunAsync(folder, casesFile);
+    return;
+}
+
 if (args is ["--file-interop", "write" or "read", var fixtureDirectory])
 {
     await FileInterop.RunAsync(args[1], fixtureDirectory);

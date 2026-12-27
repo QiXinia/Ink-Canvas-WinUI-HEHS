@@ -20,14 +20,14 @@ public sealed partial class SettingsWindow
 
     private void BuildExtensionsCategory()
     {
-        AddSection("开发者选项");
-        _content.Children.Add(ToggleRow("启用开发者选项", () => S.Advanced.EnableDeveloperOptions,
+        AddSection(Loc.T("settings.extensions.developer.title"));
+        _content.Children.Add(ToggleRow(Loc.T("settings.extensions.developer.enabled"), () => S.Advanced.EnableDeveloperOptions,
             value =>
             {
                 S.Advanced.EnableDeveloperOptions = value;
                 RefreshExtensionsPage();
             },
-            note: "仅在启用后导入和显示开发专用模块。更改后请重启 Ink Canvas。"));
+            note: Loc.T("settings.extensions.developer.note")));
         BuildRepositoryExtensions();
         AddSection(Loc.T("settings.extensions.section.native"));
         _content.Children.Add(InfoRow(Loc.T("settings.extensions.native.info")));

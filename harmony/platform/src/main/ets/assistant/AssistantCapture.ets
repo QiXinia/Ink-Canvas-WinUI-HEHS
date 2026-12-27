@@ -20,7 +20,6 @@ export async function captureRegionBase64(
   maxEdge: number = CAPTURE_MAX_EDGE
 ): Promise<string> {
   let pixelMap: image.PixelMap | null = null;
-  let packer: image.ImagePacker | null = null;
   try {
     const density = display.getDefaultDisplaySync().densityPixels;
     const region: componentSnapshot.SnapshotRegion = {
@@ -30,32 +29,37 @@ export async function captureRegionBase64(
       bottom: clampFloor(bottom * density)
     };
     pixelMap = await componentSnapshot.get(componentId, { region: region, waitUntilRenderFinished: true });
+    return await encodeCaptureBase64(pixelMap, maxEdge);
+  } catch (e) {
+    return '';
+  } finally {
+    if (pixelMap !== null) {
+      try {
+        await pixelMap.release();
+      } catch (releaseError) {
+        void releaseError;
+      }
+    }
+  }
+}
+
+// Callers own the source PixelMap. Only freshly encoded pixels enter a chat.
+export async function encodeCaptureBase64(pixelMap: image.PixelMap, maxEdge: number = CAPTURE_MAX_EDGE): Promise<string> {
+  const packer = image.createImagePacker();
+  try {
     const info = await pixelMap.getImageInfo();
+    if (info.size.width < 1 || info.size.height < 1) return '';
     const longEdge = Math.max(info.size.width, info.size.height);
     if (longEdge > maxEdge && longEdge > 0) {
       const ratio = maxEdge / longEdge;
       await pixelMap.scale(ratio, ratio);
     }
-    packer = image.createImagePacker();
-    const data = await packer.packing(pixelMap, { format: 'image/jpeg', quality: 80 });
+    const data = await packer.packToData(pixelMap, { format: 'image/jpeg', quality: 86 });
     const helper = new util.Base64Helper();
     return helper.encodeToStringSync(new Uint8Array(data));
   } catch (e) {
     return '';
   } finally {
-    if (packer !== null) {
-      try {
-        await packer.release();
-      } catch (releaseError) {
-        void releaseError;
-      }
-    }
-    if (pixelMap !== null) {
-      try {
-        pixelMap.release();
-      } catch (releaseError) {
-        void releaseError;
-      }
-    }
+    try { await packer.release(); } catch (releaseError) { void releaseError; }
   }
 }

@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Text;
 using InkCanvas.Core.Ink;
 using InkCanvas.Core.Shapes;
 using InkCanvas.Pdf;
@@ -236,7 +237,8 @@ public sealed class PdfDocumentTests
         for (int p = 0; p < 240; p++) stroke.AddPoint(x + p, 120 + MathF.Sin(p / 25f) * 40, .6f, 1000 + p * 4);
         stroke.Complete(); return stroke;
     }
-    private static void CreateFixture(string path, int pages = 3, int rotation = 0, bool encrypted = false, bool repeated = false)
+    private static void CreateFixture(string path, int pages = 3, int rotation = 0, bool encrypted = false, bool repeated = false,
+        string textOperators = null)
     {
         using var document = new PdfDocument(); document.Info.Title = "PDF annotation fixture";
         for (int i = 0; i < pages; i++)
@@ -246,7 +248,8 @@ public sealed class PdfDocumentTests
             document.Internals.AddObject(font);
             var fonts = new PdfDictionary(document); fonts.Elements["/F1"] = font.Reference;
             var resources = new PdfDictionary(document); resources.Elements["/Font"] = fonts; page.Elements["/Resources"] = resources;
-            var content = new PdfDictionary(document); content.CreateStream(System.Text.Encoding.ASCII.GetBytes($"q 1 1 1 rg 0 0 600 800 re f Q BT /F1 20 Tf 40 720 Td (InkCanvas classroom page {i + 1}{(repeated ? " classroom" : "")}) Tj ET"));
+            string text = textOperators ?? $"(InkCanvas classroom page {i + 1}{(repeated ? " classroom" : "")}) Tj";
+            var content = new PdfDictionary(document); content.CreateStream(System.Text.Encoding.ASCII.GetBytes($"q 1 1 1 rg 0 0 600 800 re f Q BT /F1 20 Tf 40 720 Td {text} ET"));
             document.Internals.AddObject(content); page.Elements["/Contents"] = content.Reference;
         }
         var note = new PdfTextAnnotation { Contents = "Existing annotation", Rectangle = new PdfRectangle(new XRect(20, 20, 30, 30)) };
@@ -255,6 +258,30 @@ public sealed class PdfDocumentTests
         if (encrypted) { document.SecuritySettings.UserPassword = "reader"; document.SecuritySettings.OwnerPassword = "owner"; }
         document.Save(path);
     }
+    [Theory]
+    [InlineData(0)] [InlineData(90)] [InlineData(180)] [InlineData(270)]
+    public async Task SearchMapsSpacedAndWrappedTextBackToOriginalGlyphs(int rotation)
+    {
+        string root = Directory.CreateTempSubdirectory("inkcanvas-pdf-spacing-").FullName;
+        try
+        {
+            string path = Path.Combine(root, "spacing.pdf");
+            CreateFixture(path, pages: 2, rotation: rotation,
+                textOperators: "[(Ink) -30 (Canvas) -310 (classroom)] TJ 0 -26 Td (page   two) Tj");
+            using var file = await PdfAnnotationFile.OpenAsync(path);
+            var hits = await file.SearchAsync("inkcanvas\tclassroom  page\ntwo", pageOrder: new[] { 1, 0 });
+            Assert.Equal(new[] { 1, 0 }, hits.Select(hit => hit.PageIndex));
+            Assert.All(hits, hit =>
+            {
+                Assert.Equal("InkCanvas classroom page two", hit.Preview);
+                Assert.Equal("InkCanvasclassroompagetwo".Length, hit.Bounds.Count);
+                Assert.Contains(hit.Bounds, bounds => bounds.Inflate(1).Contains(file.Pages[hit.PageIndex].FromPdf(new Vector2(42, 699))));
+            });
+            Assert.Empty(await file.SearchAsync("classroompage"));
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
     [Theory]
     [InlineData(0)] [InlineData(90)] [InlineData(180)] [InlineData(270)]
     public async Task SearchFindsEveryOccurrenceAndMapsHighlightsOnCroppedRotatedPages(int rotation)
@@ -466,6 +493,7 @@ public sealed class PdfDocumentTests
         {
             string path = Path.Combine(root, "source.pdf"); CreateFixture(path, encrypted: true); byte[] original = File.ReadAllBytes(path);
             await Assert.ThrowsAsync<PdfPasswordRequiredException>(() => PdfAnnotationFile.OpenAsync(path));
+            await Assert.ThrowsAsync<PdfPasswordRequiredException>(() => PdfAnnotationFile.OpenAsync(path, "wrong"));
             using var session = await PdfAnnotationFile.OpenAsync(path, "owner"); using var cancellation = new CancellationTokenSource(); cancellation.Cancel();
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => session.SaveAsync(path, new Dictionary<int, IReadOnlyList<InkStroke>>(), cancellation.Token));
             Assert.Equal(original, File.ReadAllBytes(path));
@@ -515,5 +543,66 @@ public sealed class PdfDocumentTests
             using var owner = await PdfAnnotationFile.OpenAsync(path, "owner"); Assert.False(owner.ReadOnly);
         }
         finally { File.Delete(path); }
+    }
+
+    [Fact]
+    public async Task UserPasswordCanSaveAnnotatedCopyWhileKeepingEncryption()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "inkcanvas-pdf-protected-copy-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            string source = Path.Combine(root, "source.pdf"), saved = Path.Combine(root, "annotated.pdf");
+            using (var pdf = new PdfDocument())
+            {
+                pdf.AddPage();
+                pdf.SecuritySettings.UserPassword = "reader";
+                pdf.SecuritySettings.OwnerPassword = "owner";
+                pdf.SecuritySettings.PermitModifyDocument = false;
+                pdf.SecuritySettings.PermitAnnotations = false;
+                pdf.Save(source);
+            }
+
+            using (var file = await PdfAnnotationFile.OpenAsync(source, "reader"))
+            {
+                Assert.True(file.ReadOnly);
+                await file.SaveAsync(saved, new Dictionary<int, IReadOnlyList<InkStroke>> { [0] = new[] { Stroke() } });
+            }
+
+            Assert.Contains("/Encrypt", Encoding.ASCII.GetString(File.ReadAllBytes(saved)));
+            using var reopened = await PdfAnnotationFile.OpenAsync(saved, "reader");
+            Assert.Single(reopened.GetInk(0));
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    [Fact]
+    public async Task PasswordlessRestrictedPdfCanSaveAnnotatedCopy()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "inkcanvas-pdf-passwordless-copy-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            string source = Path.Combine(root, "source.pdf"), saved = Path.Combine(root, "annotated.pdf");
+            using (var pdf = new PdfDocument())
+            {
+                pdf.AddPage();
+                pdf.SecuritySettings.UserPassword = string.Empty;
+                pdf.SecuritySettings.OwnerPassword = "owner";
+                pdf.SecuritySettings.PermitModifyDocument = false;
+                pdf.SecuritySettings.PermitAnnotations = false;
+                pdf.Save(source);
+            }
+
+            using (var file = await PdfAnnotationFile.OpenAsync(source))
+            {
+                Assert.True(file.ReadOnly);
+                await file.SaveAsync(saved, new Dictionary<int, IReadOnlyList<InkStroke>> { [0] = new[] { Stroke() } });
+            }
+
+            using var reopened = await PdfAnnotationFile.OpenAsync(saved);
+            Assert.Single(reopened.GetInk(0));
+        }
+        finally { Directory.Delete(root, true); }
     }
 }

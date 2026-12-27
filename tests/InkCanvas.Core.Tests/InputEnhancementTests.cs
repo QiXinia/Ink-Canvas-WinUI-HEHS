@@ -142,7 +142,7 @@ public sealed class InputEnhancementTests
     }
 
     [Fact]
-    public void LaserTrailDoesNotWriteHistoryOrInk()
+    public void LaserTrailDoesNotWriteHistoryOrInkAndSurvivesToolSwitch()
     {
         using var ink = new InkController { Tool = InkTool.Laser };
         var input = Touch(1, 100, 100, 100);
@@ -153,7 +153,7 @@ public sealed class InputEnhancementTests
         Assert.Empty(ink.Document.Strokes);
         Assert.False(ink.History.CanUndo);
         ink.Tool = InkTool.Pen;
-        Assert.Empty(ink.LaserTrail);
+        Assert.Equal(3, ink.LaserTrail.Count);
     }
 
     private static OverlayPointer Touch(uint id, float x, float y, uint time, float width = 5)

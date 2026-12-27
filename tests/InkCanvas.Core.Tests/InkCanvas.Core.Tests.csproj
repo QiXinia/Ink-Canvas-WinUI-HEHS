@@ -18,6 +18,8 @@
     <ProjectReference Include="..\..\src\InkCanvas.Core\InkCanvas.Core.csproj" />
     <ProjectReference Include="..\..\src\InkCanvas.Controls\InkCanvas.Controls.csproj" />
     <ProjectReference Include="..\..\src\InkCanvas.Modules.Stylus\InkCanvas.Modules.Stylus.csproj" />
+    <ProjectReference Include="..\..\src\InkCanvas.Modules.InkCast\InkCanvas.Modules.InkCast.csproj" />
+    <None Include="..\..\samples\InkCast\lesson.inkaction.json" Link="InkCast\lesson.inkaction.json" CopyToOutputDirectory="PreserveNewest" />
     <ProjectReference Include="..\..\src\InkCanvas.Modules.ShapeExpansion\InkCanvas.Modules.ShapeExpansion.csproj" />
     <ProjectReference Include="..\..\src\InkCanvas.Modules.FormatCompatibility\InkCanvas.Modules.FormatCompatibility.csproj" />
     <ProjectReference Include="..\..\src\InkCanvas.Modules.Visualizer\InkCanvas.Modules.Visualizer.csproj" />
@@ -30,5 +32,8 @@
     <ProjectReference Include="..\..\src\InkCanvas.AnalyticGeometry\InkCanvas.AnalyticGeometry.csproj" />
     <ProjectReference Include="..\InkCanvas.PluginFixture\InkCanvas.PluginFixture.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\..\src\InkCanvas.PluginHost\InkCanvas.PluginHost.csproj" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="..\..\shared\formula\cases.json" Link="Shared\formula-cases.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

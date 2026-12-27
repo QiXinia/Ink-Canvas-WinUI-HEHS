@@ -18,7 +18,7 @@ internal static class ProviderIcon
             Background = new SolidColorBrush(Microsoft.UI.Colors.White), Child = image });
         var text = new TextBlock { Text = name, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
         Grid.SetColumn(text, 1); panel.Children.Add(text);
-        ToolTipService.SetToolTip(panel, name);
+        AssistantWindow.SetToolTip(text, name);
         image.Loaded += async (_, _) =>
         {
             using var input = typeof(ProviderIcon).Assembly.GetManifestResourceStream("InkCanvas.AiIcons." + icon + ".svg");

@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "limits": { "length": 4096, "editable": 20000, "depth": 48, "nodes": 512 },
+  "cases": [
+    {"id":"single-variable","latex":"x","mode":"layout","glyphs":["x"],"features":[]},
+    {"id":"power","latex":"x^2+y^2=z^2","mode":"layout","glyphs":["x","y","z","2"],"features":["superscript"]},
+    {"id":"index","latex":"a_{n+1}=a_n+1","mode":"layout","glyphs":["a","n","1"],"features":["subscript"]},
+    {"id":"both-orders","latex":"x_i^2+x^3_j","mode":"layout","glyphs":["x","2","i","3","j"],"features":["subscript","superscript"]},
+    {"id":"ratio","latex":"\\frac{1}{2}","mode":"layout","glyphs":["1","2"],"features":["fraction"]},
+    {"id":"quadratic","latex":"x=\\frac{-b\\pm\\sqrt{b^2-4ac}}{2a}","mode":"layout","glyphs":["x","b","±","4","c","a","2"],"features":["fraction","superscript","root"]},
+    {"id":"stacked","latex":"\\frac{1}{1+\\frac{x}{y}}","mode":"layout","glyphs":["1","x","y"],"features":["fraction"]},
+    {"id":"root","latex":"\\sqrt{x_1^2+x_2^2}","mode":"layout","glyphs":["x","2","1"],"features":["root","subscript","superscript"]},
+    {"id":"cube-root","latex":"\\sqrt[3]{8}=2","mode":"layout","glyphs":["3","8","2"],"features":["root"]},
+    {"id":"braced","latex":"\\left(\\frac{a}{b}\\right)^2","mode":"layout","glyphs":["a","b","2"],"features":["fraction","fence","superscript"]},
+    {"id":"trig","latex":"\\sin^2\\theta+\\cos^2\\theta=1","mode":"layout","glyphs":["sin","cos","θ","1"],"features":["superscript"]},
+    {"id":"limit","latex":"\\lim_{x\\to0}\\frac{\\sin x}{x}=1","mode":"layout","glyphs":["lim","→","sin","x","1"],"features":["subscript","fraction"]},
+    {"id":"sequence","latex":"\\sum_{i=1}^n i","mode":"layout","glyphs":["∑","i","1","n"],"features":["subscript","superscript"]},
+    {"id":"integral","latex":"\\int_0^1 x\\,dx","mode":"layout","glyphs":["∫","0","1","x","d"],"features":["subscript","superscript"]},
+    {"id":"greek","latex":"\\alpha+\\beta=\\gamma,\\Delta\\leq\\pi","mode":"layout","glyphs":["α","β","γ","Δ","≤","π"],"features":[]},
+    {"id":"operators","latex":"\\forall x\\in A,\\quad x\\neq\\infty","mode":"layout","glyphs":["∀","x","∈","A","≠","∞"],"features":[]},
+    {"id":"vector","latex":"\\begin{pmatrix}a\\\\b\\end{pmatrix}","mode":"layout","glyphs":["a","b"],"features":["matrix","fence"]},
+    {"id":"matrix","latex":"\\begin{bmatrix}1&2\\\\3&4\\end{bmatrix}","mode":"layout","glyphs":["1","2","3","4"],"features":["matrix","fence"]},
+    {"id":"mixed","latex":"\\text{面积}=\\pi r^2","mode":"layout","glyphs":["面积","π","r","2"],"features":["superscript"]},
+    {"id":"unknown","latex":"\\unknowncommand{x}","mode":"literal","glyphs":["\\unknowncommand","x"],"features":[]},
+    {"id":"no-execution","latex":"\\input{missing}","mode":"literal","glyphs":["\\input","missing"],"features":[]},
+    {"id":"half-fraction","latex":"\\frac{1}{","mode":"fallback","glyphs":["\\frac","1"],"features":[]},
+    {"id":"half-script","latex":"x^{y","mode":"fallback","glyphs":["x","y"],"features":[]},
+    {"id":"bad-matrix","latex":"\\begin{matrix}1&2\\\\3&","mode":"fallback","glyphs":["1","2","3"],"features":[]}
+  ]
+}

@@ -2,35 +2,18 @@ import { webview } from '@kit.ArkWeb';
 import { fileIo } from '@kit.CoreFileKit';
 import { image } from '@kit.ImageKit';
 import { util } from '@kit.ArkTS';
+import { t } from '@inkcanvas/core';
+import { coursewareDataFingerprint } from '@inkcanvas/platform';
+import { OfficeMatch, OFFICE_SEARCH_BATCH, nativeSlideExcerpt, parseOfficeMatches } from './OfficeSearch';
 import { OfficeTextBlock, readWordXml } from './OfficeTextReader';
 import { NativePresentation } from './NativePresentation';
+import { PdfPlanSize } from './PdfPlanOutput';
+import { PdfInkRecord } from './PdfEditableInk';
+import { CoursewareJpeg, readCoursewareJpeg } from './OfficePdf';
+import { ScanPreview, scanPagesFit } from './PaperScanModel';
 
-const CHUNK = 192 * 1024;
-const MAX_DOCUMENT = 48 * 1024 * 1024;
-const MAX_FRAME = 8 * 1024 * 1024;
-
-const RENDERER_ORIGIN = 'https://courseware.inkcanvas.invalid/';
-export const OFFICE_RENDERER_URL = RENDERER_ORIGIN + 'renderer.html';
-const RENDERER_ASSETS: Map<string, string> = new Map([
-  ['renderer.html', 'text/html'],
-  ['renderer.js', 'text/javascript'],
-  ['legacy-office.js', 'text/javascript'],
-  ['office-content.js', 'text/javascript'],
-  ['jszip.min.js', 'text/javascript'],
-  ['pptxgen.bundle.js', 'text/javascript'],
-  ['msgpack.min.js', 'text/javascript'],
-  ['uink.js', 'text/javascript'],
-  ['paper-scan.js', 'text/javascript'],
-  ['pdf-lib.min.js', 'text/javascript'],
-  ['pdf-editable-ink.js', 'text/javascript'],
-  ['ggb-import.js', 'text/javascript'],
-  ['chart.umd.js', 'text/javascript'],
-  ['pptxviewjs.min.js', 'text/javascript'],
-  ['docx-preview.min.js', 'text/javascript'],
-  ['html2canvas.min.js', 'text/javascript'],
-  ['x2t.js', 'text/javascript'],
-  ['x2t.wasm.gz', 'application/gzip']
-]);
+import { CHUNK, MAX_DOCUMENT, MAX_FRAME, RENDERER_ORIGIN, RENDERER_ASSETS } from './OfficeContract';
+export { OFFICE_RENDERER_URL } from './OfficeContract';
 
 export function officeRendererResource(url: string): WebResourceResponse {
   const response = new WebResourceResponse();
@@ -66,6 +49,7 @@ export interface OfficePage {
   duration: number;
   stages: number;
   media: OfficeMedia[];
+  layoutDigest?: string;
 }
 
 export interface OfficeFirstPage {
@@ -79,18 +63,9 @@ export interface WordParagraphs {
   paragraphs: string[];
 }
 
-export interface ScanPreview {
-  encoded: string;
-  width: number;
-  height: number;
-  corners: number[];
-}
-
-export interface PdfInkRecord {
-  page: number;
-  data: string;
-  layers: string;
-  contours: string;
+// The static decoder is a last resort for an unavailable WebView/viewer only.
+class SlideViewerUnavailable extends Error {
+  constructor(message: string) { super(message); }
 }
 
 export class OfficePageSource {
@@ -99,6 +74,10 @@ export class OfficePageSource {
   private nativeSlides: NativePresentation | null = null;
   private pendingSlides: NativePresentation | null = null;
   private slideRender: Promise<void> = Promise.resolve();
+  private revision: number = 0;
+  private awaitingCommit: boolean = false;
+  private pendingWordPages: number = 0;
+  private wordPages: number = 0;
 
   private async invoke(command: string): Promise<string> {
     return await this.controller.runJavaScript(command);
@@ -114,41 +93,65 @@ export class OfficePageSource {
       }
       await new Promise<void>(resolve => { setTimeout(() => resolve(), 65); });
     }
-    throw new Error('课件渲染组件未就绪');
+    throw new SlideViewerUnavailable(t('app.office.rendererNotReady'));
   }
 
   async open(path: string, kind: string, index: number): Promise<OfficeFirstPage> {
-    await this.slideRender;
-    if (kind === 'pptx' || kind === 'ppsx') {
-      try {
-        const slides = await NativePresentation.open(path);
-        const first = Math.max(0, Math.min(slides.count - 1, index));
-        const page = await slides.render(first, 1800);
-        this.pendingSlides = slides;
-        return { count: slides.count, index: first, page: page };
-      } catch {
-        // The compatibility renderer handles themes, master graphics, media and animation.
-      }
+    const version = ++this.revision;
+    this.awaitingCommit = false;
+    this.pendingSlides = null;
+    this.pendingWordPages = 0;
+    let first: OfficeFirstPage;
+    try {
+      await this.sendFile(path, version);
+      this.requireCurrent(version);
+      const request = await this.invoke('courseware.open(' + JSON.stringify(kind) + ',' + index + ')');
+      // First open may include inflating and initializing the offline x2t WebAssembly runtime.
+      const legacy = kind === 'doc' || kind === 'ppt' || kind === 'pps';
+      first = await this.readFirstPage(request, legacy ? 90000 : 60000, kind === 'doc' || kind === 'docx');
+    } catch (error) {
+      this.requireCurrent(version);
+      if (!(error instanceof SlideViewerUnavailable) || (kind !== 'pptx' && kind !== 'ppsx')) throw error as Error;
+      // NativePresentation uses readOfficePackage, retaining the 48 MiB file limit and stricter
+      // expanded-size checks. Unsupported content, user cancellation and transfer errors never retry.
+      const slides = await NativePresentation.open(path);
+      this.requireCurrent(version);
+      const current = Math.max(0, Math.min(slides.count - 1, index));
+      const page = await slides.render(current, 1800);
+      first = { count: slides.count, index: current, page: page };
+      if (version === this.revision) this.pendingSlides = slides;
     }
-    await this.sendFile(path);
-    const request = await this.invoke('courseware.open(' + JSON.stringify(kind) + ',' + index + ')');
-    return await this.readFirstPage(request);
+    if (version !== this.revision) {
+      await first.page.bitmap.release();
+      throw new Error(t('app.office.requestNotSubmitted'));
+    }
+    this.awaitingCommit = true;
+    this.pendingWordPages = kind === 'doc' || kind === 'docx' ? first.count : 0;
+    return first;
   }
 
-  private async sendFile(path: string): Promise<void> {
+  private requireCurrent(version: number): void {
+    if (version >= 0 && version !== this.revision) throw new Error(t('app.office.requestNotSubmitted'));
+  }
+
+  private async sendFile(path: string, version: number = -1): Promise<void> {
     await this.waitUntilReady();
+    this.requireCurrent(version);
     const file = await fileIo.open(path, fileIo.OpenMode.READ_ONLY);
     try {
       const size = (await fileIo.stat(file.fd)).size;
-      if (size <= 0 || size > MAX_DOCUMENT) throw new Error('应用内课件大小上限为 48 MB');
-      if (await this.invoke('courseware.begin(' + size + ')') !== 'true') throw new Error('无法加载课件');
+      if (size <= 0 || size > MAX_DOCUMENT) throw new Error(t('app.office.fileTooLarge'));
+      this.requireCurrent(version);
+      if (await this.invoke('courseware.begin(' + size + ')') !== 'true') throw new Error(t('dialogs.toast.coursewareOpenFailed'));
       const buffer = new ArrayBuffer(CHUNK);
       for (let offset = 0; offset < size;) {
-        const count = await fileIo.read(file.fd, buffer, { offset: offset, length: Math.min(CHUNK, size - offset) });
-        if (count <= 0) throw new Error('课件读取不完整');
+        const requested = Math.min(CHUNK, size - offset);
+        const count = await fileIo.read(file.fd, buffer, { length: requested });
+        if (count <= 0 || count > requested) throw new Error(t('app.office.readIncomplete'));
+        this.requireCurrent(version);
         const chunk = this.base64.encodeToStringSync(new Uint8Array(buffer, 0, count));
         if (await this.invoke('courseware.append(' + JSON.stringify(chunk) + ')') !== 'true') {
-          throw new Error('课件传输不完整');
+          throw new Error(t('app.office.transferIncomplete'));
         }
         offset += count;
       }
@@ -167,6 +170,30 @@ export class OfficePageSource {
     return await this.receive(request, MAX_DOCUMENT);
   }
 
+  async attachmentText(path: string, kind: string): Promise<string> {
+    const version = this.revision;
+    await this.sendFile(path, version);
+    this.requireCurrent(version);
+    const id = await this.invoke('courseware.attachmentText(' + JSON.stringify(kind) + ')');
+    try {
+      const payload = await this.receive(id, 640000, 90000);
+      this.requireCurrent(version);
+      return JSON.parse(payload) as string;
+    } catch (error) {
+      if ((error as Error).message === 'Attachment text limit') throw new Error(t('modules.ai.attachments.textLong'));
+      throw new Error(t('dialogs.toast.attachmentReadFailed'));
+    }
+  }
+
+  async writeGgb(model: string): Promise<Uint8Array> {
+    await this.waitUntilReady();
+    if (!model || model.length > 16000) throw new Error(t('dialogs.toast.saveFailed'));
+    const id = await this.invoke('courseware.writeGgb(' + JSON.stringify(model) + ')');
+    const bytes = this.base64.decodeSync(JSON.parse(await this.receive(id, 2 * 1024 * 1024)) as string);
+    if (bytes.length < 4 || bytes[0] !== 80 || bytes[1] !== 75) throw new Error(t('dialogs.toast.saveFailed'));
+    return bytes;
+  }
+
   async readGgb(path: string): Promise<string> {
     await this.sendFile(path);
     return await this.receive(await this.invoke('courseware.readGgb()'));
@@ -183,13 +210,25 @@ export class OfficePageSource {
 
   async readPdfInk(path: string): Promise<PdfInkRecord[]> {
     await this.sendFile(path);
-    const request = await this.invoke("courseware.pdfInk('read')");
+    const request = await this.invoke("courseware.pdfInk('readPages')");
     return JSON.parse(await this.receive(request, 66 * 1024 * 1024)) as PdfInkRecord[];
   }
 
   async stripPdfInk(indices: number[]): Promise<Uint8Array> {
     const request = await this.invoke('courseware.stripPdfInk(' + JSON.stringify(indices) + ')');
     return this.base64.decodeSync(JSON.parse(await this.receive(request, 72 * 1024 * 1024)) as string);
+  }
+
+  async preparePdfPlan(path: string, plan: number[]): Promise<PdfPlanSize[]> {
+    await this.sendFile(path);
+    const request = await this.invoke("courseware.pdfInk('preparePlanMargins'," + JSON.stringify(plan) + ')');
+    return JSON.parse(await this.receive(request)) as PdfPlanSize[];
+  }
+
+  async finishPdfPlan(records: string): Promise<Uint8Array> {
+    await this.sendFile(records);
+    const request = await this.invoke("courseware.pdfInk('stamp')");
+    return this.base64.decodeSync(JSON.parse(await this.receive(request, 64 * 1024 * 1024 + 8)) as string);
   }
 
   async writePdfInk(path: string, metadata: string): Promise<Uint8Array> {
@@ -203,10 +242,14 @@ export class OfficePageSource {
   private async sendText(text: string): Promise<void> {
     await this.waitUntilReady();
     const bytes = util.TextEncoder.create('utf-8').encodeInto(text);
-    if (await this.invoke('courseware.begin(' + bytes.length + ')') !== 'true') throw new Error('画板数据过大');
+    await this.sendBytes(bytes);
+  }
+
+  private async sendBytes(bytes: Uint8Array): Promise<void> {
+    if (await this.invoke('courseware.begin(' + bytes.length + ')') !== 'true') throw new Error(t('app.office.boardDataTooLarge'));
     for (let offset = 0; offset < bytes.length; offset += CHUNK) {
       const base64 = this.base64.encodeToStringSync(bytes.subarray(offset, offset + CHUNK));
-      if (await this.invoke('courseware.append(' + JSON.stringify(base64) + ')') !== 'true') throw new Error('画板传输失败');
+      if (await this.invoke('courseware.append(' + JSON.stringify(base64) + ')') !== 'true') throw new Error(t('app.office.boardTransferFailed'));
     }
   }
 
@@ -215,8 +258,37 @@ export class OfficePageSource {
     return await this.readScan(await this.invoke('courseware.openScan()'));
   }
 
-  async renderScan(corners: number[], filter: number): Promise<ScanPreview> {
-    return await this.readScan(await this.invoke('courseware.renderScan(' + JSON.stringify(corners) + ',' + filter + ')'));
+  async openScanBytes(bytes: Uint8Array): Promise<ScanPreview> {
+    await this.waitUntilReady();
+    await this.sendBytes(bytes);
+    return await this.readScan(await this.invoke('courseware.openScan()'));
+  }
+
+  async renderScan(corners: number[], filter: number, turns: number = 0, mirror: boolean = false): Promise<ScanPreview> {
+    const parameters = JSON.stringify(corners) + ',' + filter + ',' + turns + ',' + (mirror ? 'true' : 'false');
+    return await this.readScan(await this.invoke('courseware.renderScan(' + parameters + ')'));
+  }
+
+  private async sendScanPages(pages: ScanPreview[]): Promise<void> {
+    if (!scanPagesFit(pages)) throw new Error(t('modules.other.visualizer.window.imageTooLarge'));
+    await this.sendText(JSON.stringify(pages.map((page: ScanPreview) => page.encoded)));
+  }
+
+  async compareScans(pages: ScanPreview[]): Promise<ScanPreview> {
+    await this.sendScanPages(pages);
+    return await this.readScan(await this.invoke('courseware.scanImage(false)'));
+  }
+
+  async scanPng(pages: ScanPreview[]): Promise<Uint8Array> {
+    await this.sendScanPages(pages);
+    const data = JSON.parse(await this.receive(await this.invoke('courseware.scanImage(true)'), 24 * 1024 * 1024)) as Object[];
+    return this.base64.decodeSync(data[0] as string);
+  }
+
+  async scanPdf(pages: ScanPreview[]): Promise<Uint8Array> {
+    await this.sendScanPages(pages);
+    const payload = await this.receive(await this.invoke('courseware.scanPdf()'), MAX_DOCUMENT);
+    return this.base64.decodeSync(JSON.parse(payload) as string);
   }
 
   async closeScan(): Promise<void> {
@@ -235,7 +307,60 @@ export class OfficePageSource {
   }
 
   async thumbnail(index: number): Promise<OfficePage> {
-    const result = this.slideRender.then(() => this.renderPage(index, 0, 240));
+    const result = this.slideRender.then(() => this.renderPage(index, 2147483647, 240));
+    this.slideRender = result.then(() => {}, () => {});
+    return await result;
+  }
+
+  /** Lock exports to the last animation stage without replacing the slide on screen. */
+  async jpeg(index: number): Promise<CoursewareJpeg> {
+    const version = this.revision;
+    const result = this.slideRender.then(async (): Promise<CoursewareJpeg> => {
+      this.requireCurrent(version);
+      let data: Uint8Array;
+      if (this.nativeSlides === null) {
+        const id = await this.invoke('courseware.page(' + index + ',2147483647,1800)');
+        const frame = JSON.parse(await this.receive(id)) as Object[];
+        data = this.base64.decodeSync(frame[0] as string);
+      } else {
+        const page = await this.nativeSlides.render(index, 1800);
+        const packer = image.createImagePacker();
+        try {
+          data = new Uint8Array(await packer.packToData(page.bitmap, { format: 'image/jpeg', quality: 94 }));
+        } finally {
+          await packer.release();
+          await page.bitmap.release();
+        }
+      }
+      this.requireCurrent(version);
+      return readCoursewareJpeg(data);
+    });
+    this.slideRender = result.then(() => {}, () => {});
+    return await result;
+  }
+
+  async findText(term: string, first: number, count: number): Promise<OfficeMatch[]> {
+    if (!term.trim() || term.length > 512 || first < 0 || count < 1 || count > OFFICE_SEARCH_BATCH) {
+      throw new Error(t('dialogs.toast.officeTextReadFailed'));
+    }
+    const version = this.revision;
+    const result = this.slideRender.then(async (): Promise<OfficeMatch[]> => {
+      this.requireCurrent(version);
+      const slides = this.nativeSlides;
+      if (slides !== null) {
+        const matches: OfficeMatch[] = [];
+        for (let page = first; page < first + count; page++) {
+          const rows = slides.text(page);
+          const excerpt = nativeSlideExcerpt(rows.map((row: OfficeTextBlock) => row.text), term);
+          if (excerpt) matches.push({ page: page, excerpt: excerpt });
+        }
+        return matches;
+      }
+      const id = await this.invoke('courseware.findText(' + JSON.stringify(term) + ',' + first + ',' + count + ')');
+      const payload = await this.receive(id, 48000);
+      this.requireCurrent(version);
+      return parseOfficeMatches(payload, first, count);
+    });
     this.slideRender = result.then(() => {}, () => {});
     return await result;
   }
@@ -244,8 +369,8 @@ export class OfficePageSource {
 
   private async renderPage(index: number, stage: number, resolution: number): Promise<OfficePage> {
     if (this.nativeSlides !== null) return await this.nativeSlides.render(index, resolution);
-    const request = await this.invoke('courseware.page(' + index + ',' + stage + ')');
-    return await this.readPage(JSON.parse(await this.receive(request)) as Object[]);
+    const request = await this.invoke('courseware.page(' + index + ',' + stage + ',' + resolution + ')');
+    return await this.readPage(JSON.parse(await this.receive(request)) as Object[], this.wordPages > 0 && resolution === 1800);
   }
 
   async paragraphs(offset: number): Promise<WordParagraphs> {
@@ -254,22 +379,68 @@ export class OfficePageSource {
     return { count: payload[0] as number, paragraphs: payload[1] as string[] };
   }
 
+  private async renderedText(index: number): Promise<string[]> {
+    const id = await this.invoke('courseware.textPage(' + index + ')');
+    return JSON.parse(await this.receive(id)) as string[];
+  }
+
   async wordText(): Promise<OfficeTextBlock[]> {
-    const id = await this.invoke('courseware.wordXml()');
-    const content = JSON.parse(await this.receive(id, 16 * 1024 * 1024)) as string;
-    return readWordXml(util.TextEncoder.create('utf-8').encodeInto(content));
+    const version = this.revision;
+    const pages = this.wordPages;
+    let body: OfficeTextBlock[] = [];
+    try {
+      const id = await this.invoke('courseware.wordXml()');
+      const content = JSON.parse(await this.receive(id, 16 * 1024 * 1024)) as string;
+      this.requireCurrent(version);
+      body = readWordXml(util.TextEncoder.create('utf-8').encodeInto(content));
+      // Direct body extraction preserves paragraph styles and manual breaks, but the references
+      // to headers, notes and separate drawing parts do not include their displayed text.
+      if (body.length > 0 &&
+        !/:(txbxContent|pict|drawing|oMath|oMathPara|headerReference|footerReference|footnoteReference|endnoteReference)\b/.test(content)) {
+        return body;
+      }
+    } catch {
+      this.requireCurrent(version);
+    }
+    const styles = new Map<string, OfficeTextBlock>();
+    for (const block of body) {
+      if (block.style.length > 0 || block.pageBreakBefore) styles.set(block.text.trim(), block);
+    }
+    const rendered: OfficeTextBlock[] = [];
+    let length = 0;
+    for (let index = 0; index < pages; index++) {
+      let rows: string[] = [];
+      try {
+        rows = await this.renderedText(index);
+      } catch (error) {
+        this.requireCurrent(version);
+        if (body.length > 0) return body;
+        throw error as Error;
+      }
+      this.requireCurrent(version);
+      for (let line = 0; line < rows.length; line++) {
+        const text = rows[line];
+        length += text.length;
+        if (length > 4 * 1024 * 1024 || rendered.length >= 20000) throw new Error('Office 正文超过读取上限');
+        const original = styles.get(text.trim());
+        rendered.push({ text: text, style: original?.style ?? '',
+          pageBreakBefore: (line === 0 && index > 0) || (original?.pageBreakBefore ?? false) });
+      }
+    }
+    return rendered.length > 0 ? rendered : body;
   }
 
   async presentationText(index: number): Promise<OfficeTextBlock[]> {
     if (this.nativeSlides !== null) return this.nativeSlides.text(index);
-    const id = await this.invoke('courseware.textPage(' + index + ')');
-    const rows = JSON.parse(await this.receive(id)) as string[];
+    const rows = await this.renderedText(index);
     return rows.map((text: string): OfficeTextBlock => ({ text: text, style: '', pageBreakBefore: false }));
   }
 
   async editParagraph(index: number, text: string, page: number): Promise<OfficeFirstPage> {
     const id = await this.invoke('courseware.replaceParagraph(' + index + ',' + JSON.stringify(text) + ',' + page + ')');
-    return await this.readFirstPage(id);
+    const edited = await this.readFirstPage(id, 60000, true);
+    this.wordPages = edited.count;
+    return edited;
   }
 
   async media(index: number, choice: number): Promise<Uint8Array> {
@@ -302,31 +473,51 @@ export class OfficePageSource {
     return output;
   }
 
-  private async readFirstPage(id: string): Promise<OfficeFirstPage> {
-    const payload = JSON.parse(await this.receive(id)) as Object[];
-    return { count: payload[0] as number, index: payload[1] as number, page: await this.readPage(payload[2] as Object[]) };
+  private async readFirstPage(id: string, timeoutMs: number, word: boolean): Promise<OfficeFirstPage> {
+    const payload = JSON.parse(await this.receive(id, MAX_FRAME, timeoutMs)) as Object[];
+    return { count: payload[0] as number, index: payload[1] as number, page: await this.readPage(payload[2] as Object[], word) };
   }
 
-  private async readPage(payload: Object[]): Promise<OfficePage> {
+  private async readPage(payload: Object[], word: boolean): Promise<OfficePage> {
     const media = (payload[6] as Object[][]).map((row: Object[]): OfficeMedia =>
       ({ label: row[0] as string, extension: row[1] as string, audio: row[2] as boolean }));
-    return { bitmap: await this.decode(payload[0] as string), notes: payload[1] as string, transition: payload[2] as string,
+    const bytes = this.base64.decodeSync(payload[0] as string);
+    let digest = '';
+    // Hash only the rendered Word page. A renamed font or a different line break can move
+    // the text under a pen stroke without changing either document bytes or total pages.
+    if (word) {
+      try { digest = await coursewareDataFingerprint(bytes); } catch {}
+    }
+    return { bitmap: await this.decode(bytes), layoutDigest: digest, notes: payload[1] as string, transition: payload[2] as string,
       direction: payload[3] as string, duration: payload[4] as number, stages: payload[5] as number, media };
   }
 
   async commit(): Promise<void> {
+    if (!this.awaitingCommit) throw new Error(t('app.office.requestNotSubmitted'));
+    const version = this.revision;
     if (this.pendingSlides === null) await this.invoke('courseware.commit()');
     else if (this.nativeSlides === null) await this.closeWebDocument();
+    this.requireCurrent(version);
     this.nativeSlides = this.pendingSlides;
+    this.wordPages = this.pendingWordPages;
     this.pendingSlides = null;
+    this.pendingWordPages = 0;
+    this.awaitingCommit = false;
   }
 
   async discard(): Promise<void> {
+    this.revision++;
+    this.awaitingCommit = false;
+    this.pendingWordPages = 0;
     this.pendingSlides = null;
     try { await this.invoke('courseware.discard()'); } catch {}
   }
 
   async close(): Promise<void> {
+    this.revision++;
+    this.awaitingCommit = false;
+    this.pendingWordPages = 0;
+    this.wordPages = 0;
     await this.slideRender;
     this.nativeSlides = null;
     this.pendingSlides = null;
@@ -337,31 +528,35 @@ export class OfficePageSource {
     try { await this.invoke('courseware.close()'); } catch {}
   }
 
-  private async receive(request: string, limit: number = MAX_FRAME): Promise<string> {
-    if (!/^\d+$/.test(request)) throw new Error('请求未提交');
-    for (let poll = 0; poll < 240; poll++) {
+  private async receive(request: string, limit: number = MAX_FRAME, timeoutMs: number = 24000): Promise<string> {
+    if (!/^\d+$/.test(request)) throw new Error(t('app.office.requestNotSubmitted'));
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
       const state = JSON.parse(await this.invoke('courseware.status(' + request + ')')) as string;
-      if (state.startsWith('error')) throw new Error(state.slice(6) || '文件损坏或此格式暂不可渲染');
+      if (state.startsWith('error:viewer:')) throw new SlideViewerUnavailable(state.slice(13) || t('app.office.rendererNotReady'));
+      if (state.startsWith('error')) throw new Error(state.slice(6) || t('app.office.corruptOrUnsupported'));
       if (state === 'ok') {
         let payload = '';
         try {
-          for (let offset = 0; offset < limit; offset += CHUNK) {
-            const chunk = JSON.parse(await this.invoke('courseware.take(' + request + ',' + offset + ',' + CHUNK + ')')) as string;
+          for (let offset = 0; offset <= limit; offset += CHUNK) {
+            // One extra character distinguishes an exact-size result from a truncated oversized result.
+            const amount = Math.min(CHUNK, limit + 1 - offset);
+            const chunk = JSON.parse(await this.invoke('courseware.take(' + request + ',' + offset + ',' + amount + ')')) as string;
+            if (offset + chunk.length > limit) throw new Error(t('app.office.pageImageTooLarge'));
             payload += chunk;
-            if (chunk.length < CHUNK) return payload;
+            if (chunk.length < amount) return payload;
           }
-          throw new Error('页面图像超过大小上限');
+          throw new Error(t('app.office.pageImageTooLarge'));
         } finally {
           await this.invoke('courseware.clearResult()');
         }
       }
       await new Promise<void>(resolve => { setTimeout(() => resolve(), 100); });
     }
-    throw new Error('课件渲染超时');
+    throw new Error(t('app.office.renderTimeout'));
   }
 
-  private async decode(encoded: string): Promise<image.PixelMap> {
-    const bytes = this.base64.decodeSync(encoded);
+  private async decode(bytes: Uint8Array): Promise<image.PixelMap> {
     const source = image.createImageSource(bytes.buffer as ArrayBuffer);
     try { return await source.createPixelMap(); } finally { await source.release(); }
   }

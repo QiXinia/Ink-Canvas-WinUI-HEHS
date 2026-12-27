@@ -1,6 +1,8 @@
 // Node 向量运行器专用：把 `@inkcanvas/core` 映射到 core HAR 的纯逻辑导出。
 // ArkTS 侧使用 harmony/core/Index.ets（oh-package main），本文件不参与 HAP 构建。
 export const MODULE: string = 'core';
+export { FORMULA_MAX_EDITABLE, FORMULA_MAX_LENGTH } from '../../harmony/core/src/main/ets/assistant/FormulaSymbols';
+export { compressTargetSize } from '../../harmony/core/src/main/ets/imaging/CompressMath';
 export { InkPoint } from '../../harmony/core/src/main/ets/ink/InkPoint';
 export { isUnconfirmedLiftHook } from '../../harmony/core/src/main/ets/ink/InkPrediction';
 export { InkColor, packArgb, unpackArgb, withAlphaArgb } from '../../harmony/core/src/main/ets/ink/InkColor';
@@ -11,6 +13,9 @@ export {
 } from '../../harmony/core/src/main/ets/ink/TaperProfile';
 export { OneEuroFilter } from '../../harmony/core/src/main/ets/ink/OneEuroFilter';
 export { toTaperKind, toPenStyle, toEraserRadius, menuCatalogProbe } from '../../harmony/core/src/main/ets/settings/OriginalMenuCatalog';
+export { WASH_CHUNK, WASH_OPACITY, washOptions, washKey, usesInkWash, extendWashArcs, buildWashChunk } from '../../harmony/core/src/main/ets/ink/InkWashGeometry';
+export type { InkWashChunk } from '../../harmony/core/src/main/ets/ink/InkWashGeometry';
+export type { InkWashOptions } from '../../harmony/core/src/main/ets/settings/AppSettings';
 export { InkStroke, Rect, SelectionFrameState, strokeBounds, setTaperAndWidths, strokeTaperProbe } from '../../harmony/core/src/main/ets/ink/InkStroke';
 export type { StrokePointInput, StrokeTaperSampleInput, StrokeTaperProbeResult } from '../../harmony/core/src/main/ets/ink/InkStroke';
 export { InkDocument, documentHitTestPoint, documentHitTestRect, documentEraseAt, documentBounds } from '../../harmony/core/src/main/ets/ink/InkDocument';
@@ -47,4 +52,12 @@ export { parseBoardPack, stringifyBoardPack, boardRoundtrip } from '../../harmon
 export { parsePptManifest, stringifyPptManifest, pptManifestRoundtrip } from '../../harmony/core/src/main/ets/persistence/PptManifestCodec';
 export { ShapeKind, generate, generateCuboidDepth, generateHyperbolaBranches, generateCuboid, isHyperbola, hasHyperbolaFoci, hasHyperbolaAsymptotes, stroke, snapParallelEnd } from '../../harmony/core/src/main/ets/shapes/ShapeGenerator';
 export { RecognizedShape, recognize, recognizeStrokes } from '../../harmony/core/src/main/ets/recognition/ShapeRecognizer';
-export { decodePdfInkSummary } from '../../harmony/core/src/main/ets/pdf/PdfInkCodec';
+// Tests compare stable message keys without loading the HarmonyOS system locale.
+export function t(key: string): string { return key; }
+export { AssistantProtocol, assistantProviderBody, assistantEndpoint, assistantHeaders } from '../../harmony/core/src/main/ets/assistant/AssistantWire';
+export { AssistantMode, AssistantRole, AssistantEventType, emptyEvent } from '../../harmony/core/src/main/ets/assistant/AssistantTypes';
+export { SseParser } from '../../harmony/core/src/main/ets/assistant/SseParser';
+export { PdfPageGeometry } from '../../harmony/core/src/main/ets/pdf/PdfLayout';
+export { PdfPagePlan } from '../../harmony/core/src/main/ets/pdf/PdfPagePlan';
+export { pdfHighlight, pdfSearchIndex } from '../../harmony/core/src/main/ets/pdf/PdfNavigation';
+export { decodePdfInkSummary, encodePdfInk } from '../../harmony/core/src/main/ets/pdf/PdfInkCodec';

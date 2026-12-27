@@ -13,6 +13,9 @@ deliverables/
 # Local NuGet cache if someone points it inside the repo
 .packages/
 
+# Persistent local browser profile for Huawei cloud debugging (contains credentials)
+.browser-profile/
+
 # Rider / VS Code
 .idea/
 .vscode/
@@ -34,6 +37,17 @@ tools/toolchain.local.json
 
 # generated per-machine HarmonyOS env
 tools/harmony-env.ps1
+
+# Android device-independent builds, local toolchains and signing material
+.android-cache/
+android/.gradle/
+android/.kotlin/
+android/**/build/
+android/**/.cxx/
+android/local.properties
+android/**/*.jks
+android/**/*.keystore
+android/*.iml
 
 # Local HarmonyOS signing material (never commit)
 harmony/.sign/

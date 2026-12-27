@@ -436,6 +436,8 @@
   "controls.boardCloud.uploadCurrent": "Upload aktuel tavle",
   "controls.boardCloud.openCopy": "Åbn skykopi · {0}",
   "controls.boardCloud.processing": "Behandler…",
+  "controls.boardCloud.mobileNotice": "Du er kun logget ind, mens panelet er åbent. Hele tavlen uploades manuelt. Downloads gemmes som kopier i biblioteket.",
+  "controls.boardCloud.transferLimit": "Grænsen på denne enhed er {0} MiB pr. tavle.",
   "controls.pdfOrganizer.browse": "Gennemse",
   "controls.pdfOrganizer.organize": "Organiser",
   "controls.pdfOrganizer.moveUp": "Flyt op",

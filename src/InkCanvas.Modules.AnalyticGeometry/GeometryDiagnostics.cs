@@ -107,13 +107,17 @@ public static class GeometryDiagnostics
             Check("closing editor clears temporary canvas preview", target.Controller.ExtensionPreview.Count == 0);
             await WorkbenchDiagnostics.RunAsync(host, directory);
         }
-        catch (Exception ex) { checks.Add(new { check = "geometry runtime exception", pass = false, detail = ex.ToString() }); }
+        catch (Exception ex) { Check("geometry runtime exception", false, ex.ToString()); }
         finally
         {
             window?.Close();
             await File.WriteAllTextAsync(Path.Combine(directory, "geometry.json"), JsonSerializer.Serialize(checks, new JsonSerializerOptions { WriteIndented = true }));
         }
-        void Check(string check, bool pass, object detail = null) => checks.Add(new { check, pass, detail });
+        void Check(string check, bool pass, object detail = null)
+        {
+            if (!pass) Environment.ExitCode = 1;
+            checks.Add(new { check, pass, detail });
+        }
     }
     private static IEnumerable<DependencyObject> Descendants(DependencyObject root)
     {

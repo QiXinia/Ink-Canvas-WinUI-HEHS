@@ -23,6 +23,8 @@ internal static class ImageImport
         return true;
     });
 
+    internal static void EnsureWebpCodec() => _ = WebpReady.Value;
+
     private static readonly Lazy<IReadOnlyList<string>> Extensions = new(() => new[]
     {
         ".png", ".jpg", ".jpeg", ".jpe", ".jfif", ".bmp", ".dib", ".gif", ".tif", ".tiff",
@@ -72,7 +74,7 @@ internal static class ImageImport
         if (extension == ".webp")
         {
             using var input = stream.AsStreamForRead();
-            _ = WebpReady.Value;
+            EnsureWebpCodec();
             using var output = new MemoryStream();
             var settings = new ProcessImageSettings
             {

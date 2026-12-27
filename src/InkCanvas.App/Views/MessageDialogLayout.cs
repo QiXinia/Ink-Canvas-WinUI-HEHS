@@ -9,7 +9,7 @@ namespace InkCanvas.App.Views;
 
 internal static class MessageDialogLayout
 {
-    public static void Attach(Window window, string message, int theme, Button dismiss, Button primary = null)
+    public static void Attach(Window window, string message, int theme, Button dismiss, Button primary = null, Button alternate = null)
     {
         var text = new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap, FontSize = 16, IsTextSelectionEnabled = true };
         var body = new Grid { Padding = new Thickness(24, 16, 24, 20), RowSpacing = 20 };
@@ -21,11 +21,22 @@ internal static class MessageDialogLayout
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
         });
-        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Spacing = 8 };
+        var buttons = new StackPanel
+        {
+            Orientation = alternate is null ? Orientation.Horizontal : Orientation.Vertical,
+            HorizontalAlignment = alternate is null ? HorizontalAlignment.Right : HorizontalAlignment.Stretch,
+            Spacing = 8,
+        };
         if (primary is not null)
         {
             primary.Style = (Style)Application.Current.Resources["AccentButtonStyle"];
             buttons.Children.Add(primary);
+        }
+        if (alternate is not null)
+        {
+            buttons.Children.Add(alternate);
+            foreach (var action in new[] { primary, alternate, dismiss })
+                if (action is not null) action.HorizontalAlignment = HorizontalAlignment.Stretch;
         }
         buttons.Children.Add(dismiss);
         Grid.SetRow(buttons, 1);
@@ -35,7 +46,7 @@ internal static class MessageDialogLayout
         body.KeyboardAccelerators.Add(escape);
 
         window.Content = body;
-        WindowChrome.MakeStandard(window, 520, 280, resizable: false);
+        WindowChrome.MakeStandard(window, 520, alternate is null ? 280 : 400, resizable: false);
         if (window.AppWindow.Presenter is OverlappedPresenter presenter) presenter.IsMinimizable = false;
         WindowFrame.Attach(window, body).UseMica();
         WindowChrome.ApplyTheme(window, theme);

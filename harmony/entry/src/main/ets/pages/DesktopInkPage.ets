@@ -163,6 +163,8 @@ struct DesktopInkPage {
     if (settings === null || settings === this.appliedSettings) return;
     this.appliedSettings = settings;
     const canvas = settings.canvas;
+    this.ink.InkWashWidth = canvas.InkWashWidth;
+    this.ink.InkWash = canvas.InkWash;
     this.ink.ConfigurePenWidths(canvas.inkWidth, canvas.highlighterWidth ?? canvas.inkWidth);
     this.ink.CurrentAttributes.TaperKind = toTaperKind(canvas.inkStyle);
     this.ink.CurrentAttributes.Nib = canvas.penNib === 1 ? PenNib.Ellipse45 : PenNib.Round;

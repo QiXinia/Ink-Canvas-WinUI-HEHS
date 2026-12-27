@@ -45,6 +45,7 @@ public sealed partial class GeometryWorkbenchWindow
     private readonly List<ToolSelection> _toolSelections = new();
     private Button _finishTool;
     private ContentDialog _toolDialog;
+    internal bool HasOpenToolDialog => _toolDialog is not null;
     private GeometryToolInput _toolInput;
 
     private static GeometryToolInput GetInputKind(GeometryValue value) => value.Kind switch
@@ -224,7 +225,7 @@ public sealed partial class GeometryWorkbenchWindow
             string command = $"Intersect({a.Reference},{b.Reference})";
             var value = EvaluateToolExpression(command);
             if (value is null) continue;
-            IReadOnlyList<GeometryValue> results = value.Kind == GeometryKind.List ? value.Items : [value];
+            IReadOnlyList<GeometryValue> results = value.Kind == GeometryKind.List ? value.Items : new[] { value };
             for (int result = 0; result < results.Count; result++)
             {
                 var point = results[result];
@@ -282,25 +283,25 @@ public sealed partial class GeometryWorkbenchWindow
                         return first + (plane switch { 0 => new GeoVector(cos, sin), 1 => new(cos, 0, sin), _ => new(0, cos, sin) }) * radius;
                     }).ToArray()).ToArray() };
             case "Cylinder" or "Cone" when points.Length == 2:
-                return new() { Kind = GeometryKind.Curve, Paths = [points] };
+                return new() { Kind = GeometryKind.Curve, Paths = new[] { points } };
             case "Plane" when points.Length <= 3:
-                return new() { Kind = GeometryKind.Curve, Paths = [points.Length == 3 ? points.Append(first).ToArray() : points] };
+                return new() { Kind = GeometryKind.Curve, Paths = new[] { points.Length == 3 ? points.Append(first).ToArray() : points } };
             case "Circle" when points.Length == 2:
-                return new() { Kind = GeometryKind.Circle, Paths = [Enumerable.Range(0, 49).Select(index =>
-                    first + new GeoVector(Math.Cos(index * Math.Tau / 48), Math.Sin(index * Math.Tau / 48)) * direction.Length).ToArray()] };
-            case "Vector": return new() { Kind = GeometryKind.Vector, Paths = [points] };
+                return new() { Kind = GeometryKind.Circle, Paths = new[] { Enumerable.Range(0, 49).Select(index =>
+                    first + new GeoVector(Math.Cos(index * Math.Tau / 48), Math.Sin(index * Math.Tau / 48)) * direction.Length).ToArray() } };
+            case "Vector": return new() { Kind = GeometryKind.Vector, Paths = new[] { points } };
             case "Segment":
             case "PolyLine":
             case "FitLine":
             case "PerpendicularBisector":
             case "Midpoint":
             case "Angle":
-            case "AngleBisector": return new() { Kind = GeometryKind.Curve, Paths = [points] };
+            case "AngleBisector": return new() { Kind = GeometryKind.Curve, Paths = new[] { points } };
             case "Polygon":
             case "RegularPolygon":
             case "RigidPolygon":
             case "VectorPolygon":
-                return new() { Kind = GeometryKind.Curve, Paths = [points.Length >= 3 ? points.Append(first).ToArray() : points] };
+                return new() { Kind = GeometryKind.Curve, Paths = new[] { points.Length >= 3 ? points.Append(first).ToArray() : points } };
             default: return null;
         }
     }
@@ -393,7 +394,7 @@ public sealed partial class GeometryWorkbenchWindow
         if (tool.Command == "Angle" && _toolSelections[0].Object is { Value.Kind: GeometryKind.Polygon } anglePolygon)
         {
             var angles = Enumerable.Range(1, anglePolygon.Value.Points.Count).Select(index => Measurement(
-                $"Angle({anglePolygon.Reference},{index})", [$"PolygonVertex({anglePolygon.Reference},{index})"], Loc.T("modules.geometry.toolInteraction.angle")));
+                $"Angle({anglePolygon.Reference},{index})", new[] { $"PolygonVertex({anglePolygon.Reference},{index})" }, Loc.T("modules.geometry.toolInteraction.angle")));
             ClearToolSelection();
             ExecuteInGraphics(string.Join(';', angles));
             return;
@@ -505,7 +506,7 @@ public sealed partial class GeometryWorkbenchWindow
         string rotated = ConstructionDocument.NextPointLabel(objects);
         string radians = $"({args[2]})*pi/180";
         definitions.Add($"{rotated}=Rotate({args[0]},{radians},{args[1]})");
-        return Measurement(radians, [args[0], args[1], rotated], Loc.T("modules.geometry.toolInteraction.angle"));
+        return Measurement(radians, new[] { args[0], args[1], rotated }, Loc.T("modules.geometry.toolInteraction.angle"));
     }
 
     private static string Measurement(string expression, IEnumerable<string> sources, string kind)

@@ -61,6 +61,24 @@ public sealed class BoardStorageTests : IDisposable
         Assert.Equal(savedSide.CurrentTextObjects[0].GroupId, savedSide.CurrentFormulaObjects[0].GroupId);
     }
 
+    [Theory]
+    [InlineData(4097)]
+    [InlineData(20000)]
+    [InlineData(20002)]
+    public async Task FormulaSourceBeyondLayoutBudgetSurvivesArchiveAndDuplication(int length)
+    {
+        string source = new string('a', length - 2) + "𝔸";
+        var board = Board();
+        var item = new BoardFormulaObject { Latex = source };
+        Assert.True(board.WriteNativeBoardObjects(Array.Empty<BoardTextObject>(), new[] { item }, Array.Empty<InkStroke>()));
+        await board.SaveRecoveryAsync(FilePath());
+        var copy = Board();
+        await copy.LoadBoardAsync(FilePath());
+        Assert.Equal(source, Assert.Single(copy.CurrentFormulaObjects).Latex);
+        Assert.True(copy.DuplicateCurrentPage());
+        Assert.Equal(source, Assert.Single(copy.CurrentFormulaObjects).Latex);
+    }
+
     [Fact]
     public async Task SideBoardSurvivesRecoveryWithSharedMediaAndClearsOnVersionThreeOpen()
     {

@@ -48,7 +48,7 @@ public sealed partial class AssistantWindow
         string label = show ? Loc.T("modules.ai.historyPanel.collapse") : Loc.T("modules.ai.historyPanel.expand");
         _historyToggle.Content = new SymbolIcon(show ? Symbol.ClosePane : Symbol.OpenPane);
         AutomationProperties.SetName(_historyToggle, label);
-        ToolTipService.SetToolTip(_historyToggle, label);
+        SetToolTip(_historyToggle, label);
         if (show) RefreshHistoryList(revealSelection: true);
         ScrollToEnd();
     }
@@ -88,8 +88,14 @@ public sealed partial class AssistantWindow
             ItemTemplate = (DataTemplate)XamlReader.Load("""
                 <DataTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation">
                     <StackPanel Spacing="2" Margin="0,6">
-                        <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis"
-                                   ToolTipService.ToolTip="{Binding Title}" />
+                        <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis">
+                            <ToolTipService.ToolTip>
+                                <ToolTip DataContext="{Binding}" MaxWidth="340" MaxHeight="112">
+                                    <TextBlock Text="{Binding Title}" MaxWidth="320" MaxHeight="96"
+                                               TextWrapping="Wrap" TextTrimming="CharacterEllipsis" />
+                                </ToolTip>
+                            </ToolTipService.ToolTip>
+                        </TextBlock>
                         <TextBlock Text="{Binding Date}" Style="{StaticResource IcModuleCaptionStyle}" />
                     </StackPanel>
                 </DataTemplate>
@@ -119,7 +125,7 @@ public sealed partial class AssistantWindow
         }
         _chats.SelectedItem = _chat;
         _chatTitle.Text = _chat.Title;
-        ToolTipService.SetToolTip(_chatTitle, _chat.Title);
+        SetToolTip(_chatTitle, _chat.Title);
         if (!_wideWindow || _historyHidden) return;
         if (refreshHistory) RefreshHistoryList(revealSelection: true);
         else if (_historyList.ItemsSource is HistoryItem[] items)

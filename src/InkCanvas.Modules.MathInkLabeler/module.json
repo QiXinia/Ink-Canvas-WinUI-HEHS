@@ -1,7 +1,8 @@
 {
   "Id": "inkcanvas.math-ink-labeler",
   "Name": "手写公式数据标注器",
-  "Version": "1.1.1",
+  "NameKey": "app.module.mathInkLabeler",
+  "Version": "1.1.2",
   "ApiVersion": 1,
   "DeveloperOnly": true,
   "Dependencies": [
