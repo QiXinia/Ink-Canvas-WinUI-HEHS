@@ -10,7 +10,7 @@
 
 项目源自 Ink Canvas Artistry 和 Ink Canvas，现于本仓库独立维护。 [Ink Canvas Artistry](https://github.com/InkCanvas/Ink-Canvas-Artistry) · [Ink Canvas](https://github.com/WXRIW/Ink-Canvas)
 
-[官网试写与三端演示](https://inkcanvas-hehs.pages.dev/) · [GitHub Pages 镜像](https://qixinia.github.io/Ink-Canvas-WinUI-HEHS/site/) · [下载最新版本](https://github.com/QiXinia/Ink-Canvas-WinUI-HEHS/releases/latest)
+[官网试写与三端演示](https://inkcanvas.chemwiki.xyz/) · [GitHub Pages 镜像](https://qixinia.github.io/Ink-Canvas-WinUI-HEHS/site/) · [下载最新版本](https://github.com/QiXinia/Ink-Canvas-WinUI-HEHS/releases/latest)
 
 [x64 与 ARM64 安装说明](./docs/INSTALLATION.md) · [提交与贡献历史](https://github.com/QiXinia/Ink-Canvas-WinUI-HEHS/commits/feat/winui3-migration/)
 
