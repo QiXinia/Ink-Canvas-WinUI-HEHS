@@ -27,6 +27,7 @@ internal class FeatureSet(private val host: FeatureHost) : AutoCloseable {
         get() = listOf(
             FeatureAction("courseware", "Word / PowerPoint", ::chooseOffice),
             FeatureAction("scanner", host.str("app.scan.title"), ::scan),
+            FeatureAction("visualizer", host.str("app.module.visualizer"), ::showVisualizer),
             FeatureAction("assistant", host.str("controls.assistant.title"), assistant::open),
             FeatureAction("geometry", host.str("app.construction.title"), geometry::open),
             FeatureAction("classroom", host.str("settings.classroom.section.tools"), classroom::open),
@@ -65,6 +66,10 @@ internal class FeatureSet(private val host: FeatureHost) : AutoCloseable {
             scanner?.close()
             host.message(host.str("app.office.rendererNotReady"))
         }
+    }
+
+    fun showVisualizer() {
+        if (!closed) host.openVisualizer(plugins::openVisualizerShare)
     }
 
     private fun chooseOffice() {

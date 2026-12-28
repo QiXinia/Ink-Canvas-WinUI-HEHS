@@ -21,6 +21,7 @@ internal interface FeatureHost {
     /** Optional same-signer capture. Cancellation never starts a second camera. */
     fun hasLiveScan(): Boolean = false
     fun captureLiveScan(result: (File?) -> Unit) = result(null)
+    fun openVisualizer(share: (File?) -> Unit) {}
     fun hasLivePresentation(): Boolean = false
     fun startLivePresentation(frame: (ByteArray) -> Unit, finished: () -> Unit) = finished()
     fun stopLivePresentation() {}

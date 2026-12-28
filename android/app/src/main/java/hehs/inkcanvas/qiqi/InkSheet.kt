@@ -15,6 +15,7 @@ import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.Window
+import android.view.WindowInsets
 import android.view.WindowManager
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
@@ -84,6 +85,7 @@ internal class InkSheet(
     var anchor = SheetAnchor.CENTER
     var alignWith: View? = null
     var preferredWidth: Int? = null
+    private var keyboardVisible = false
     private var currentBounds = layout
     private var allowSideBySide = false
     private var landscapePanes = false
@@ -179,8 +181,16 @@ internal class InkSheet(
         val window = requireNotNull(dialog.window)
         window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
         @Suppress("DEPRECATION")
-        if (android.os.Build.VERSION.SDK_INT < 30) {
-            window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        if (Build.VERSION.SDK_INT >= 30) {
+            root.setOnApplyWindowInsetsListener { _, insets ->
+                val visible = insets.isVisible(WindowInsets.Type.ime())
+                if (visible != keyboardVisible) {
+                    keyboardVisible = visible
+                    root.post { updateSize() }
+                }
+                insets
+            }
         }
         fit(layout)
         dialog.show()
@@ -238,17 +248,18 @@ internal class InkSheet(
             window.setDimAmount(if (bounds.tablet) 0.16f else 0.26f)
         }
         val width = context.dp(widthDp)
+        val workspace = ui.visibleWorkspace()
         val alignment = if (anchored) alignWith?.takeIf { it.isAttachedToWindow && it.width > 0 }?.let { target ->
             val targetPosition = IntArray(2)
             val rootPosition = IntArray(2)
-            target.getLocationInWindow(targetPosition)
-            target.rootView.getLocationInWindow(rootPosition)
-            val available = context.dp(bounds.width)
-            val center = targetPosition[0] - rootPosition[0] + target.width / 2
+            target.getLocationOnScreen(targetPosition)
+            target.rootView.getLocationOnScreen(rootPosition)
+            val available = workspace?.width() ?: context.dp(bounds.width)
+            val center = targetPosition[0] - (workspace?.left ?: rootPosition[0]) + target.width / 2
             val margin = ((available - width) / 2 - context.dp(bounds.margin)).coerceAtLeast(0)
             (center - available / 2).coerceIn(-margin, margin)
         } else null
-        window.setGravity(when {
+        val gravity = when {
             alignment != null -> Gravity.CENTER_HORIZONTAL or if (position == SheetAnchor.TOOLS) Gravity.BOTTOM else Gravity.TOP
             anchored && position == SheetAnchor.FILE -> Gravity.START or Gravity.TOP
             anchored && position == SheetAnchor.TOOLS -> Gravity.END or Gravity.BOTTOM
@@ -256,16 +267,19 @@ internal class InkSheet(
             bounds.side -> Gravity.END or Gravity.CENTER_VERTICAL
             bounds.tablet -> Gravity.CENTER
             else -> Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-        })
+        }
+        window.setGravity(gravity)
+        val positionOffset = ui.workspaceOffset(gravity)
         window.attributes = window.attributes.apply {
-            x = alignment ?: if (bounds.side || anchored) context.dp(bounds.margin) else 0
-            y = when {
+            x = positionOffset.x + (alignment ?: if (bounds.side || anchored) context.dp(bounds.margin) else 0)
+            y = positionOffset.y + when {
                 anchored -> context.dp(bounds.margin + offset)
                 !bounds.tablet && !bounds.side -> context.dp(bounds.margin)
                 else -> 0
             }
         }
-        val height = context.dp((bounds.panelHeight - offset).coerceAtLeast(1))
+        val visibleHeight = workspace?.height()?.minus(context.dp(bounds.margin * 2 + offset)) ?: Int.MAX_VALUE
+        val height = minOf(context.dp((bounds.panelHeight - offset).coerceAtLeast(1)), visibleHeight.coerceAtLeast(1))
         placeActions(width, height)
         root.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.AT_MOST))

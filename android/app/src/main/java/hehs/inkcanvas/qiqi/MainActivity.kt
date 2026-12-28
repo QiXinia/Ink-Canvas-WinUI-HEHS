@@ -7,6 +7,7 @@ import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.Rect
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -14,13 +15,13 @@ import android.provider.MediaStore
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
-import android.view.WindowInsets
 import android.widget.FrameLayout
 import android.widget.ProgressBar
 import android.widget.Toast
 import android.window.OnBackInvokedDispatcher
 import hehs.inkcanvas.qiqi.board.InkBoard
 import hehs.inkcanvas.qiqi.features.FeatureSet
+import hehs.inkcanvas.qiqi.features.target
 import hehs.inkcanvas.qiqi.plugins.livescan.LiveScanContract
 import java.io.File
 import java.util.concurrent.Executors
@@ -57,7 +58,9 @@ internal class MainActivity : Activity(), FeatureHost {
     private val capturing get() = pickerResult != null || pairingResult != null || galleryOpen
     private var captureUri: Uri? = null
     private var captureForBoard = false
+    private var visualizerCommand: ((Int, File?) -> Unit)? = null
     private var activeSheet: InkSheet? = null
+    private lateinit var workspaceInsets: WorkspaceInsetsController
     private val lastConfiguration = Configuration()
     private val worker = Executors.newSingleThreadExecutor()
     private var working = false
@@ -97,16 +100,7 @@ internal class MainActivity : Activity(), FeatureHost {
             addView(panel, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
         }
         viewport.addView(busy, match())
-        if (Build.VERSION.SDK_INT >= 30) {
-            @Suppress("DEPRECATION")
-            if (Build.VERSION.SDK_INT < 35) window.setDecorFitsSystemWindows(false)
-            container.setOnApplyWindowInsetsListener { _, insets ->
-                val safe = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()
-                    or WindowInsets.Type.ime())
-                container.setPadding(safe.left, safe.top, safe.right, safe.bottom)
-                insets
-            }
-        }
+        workspaceInsets = WorkspaceInsetsController(this, container)
         viewport.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
             updateLayout()
             if (pendingDocument != null) viewport.post { drainDocument() }
@@ -228,6 +222,7 @@ internal class MainActivity : Activity(), FeatureHost {
         if (!::viewport.isInitialized) return
         val appearance = ActivityInfo.CONFIG_UI_MODE or ActivityInfo.CONFIG_LOCALE or ActivityInfo.CONFIG_LAYOUT_DIRECTION or
             ActivityInfo.CONFIG_FONT_SCALE or ActivityInfo.CONFIG_DENSITY
+        workspaceInsets.fit()
         if (changes and appearance != 0) reloadAppearance() else updateLayout(force = true)
     }
 
@@ -235,7 +230,11 @@ internal class MainActivity : Activity(), FeatureHost {
         if (viewport.width == 0 || viewport.height == 0) return
         val density = resources.displayMetrics.density
         val next = BoardLayout.forSize((viewport.width / density).toInt(), (viewport.height / density).toInt())
-        if (!force && next == layout && chrome.childCount > 0) return
+        val origin = IntArray(2)
+        viewport.getLocationOnScreen(origin)
+        val area = Rect(origin[0], origin[1], origin[0] + viewport.width, origin[1] + viewport.height)
+        if (!force && next == layout && area == ui.workspaceFrame && chrome.childCount > 0) return
+        ui.workspaceFrame = area
         layout = next
         activeSheet?.fit(next)
         navigator.arrange()
@@ -384,6 +383,37 @@ internal class MainActivity : Activity(), FeatureHost {
 
     override fun hasLivePresentation() = LiveScanContract.installed(this, presentation = true)
 
+    override fun openVisualizer(share: (File?) -> Unit) {
+        if (closed || working || capturing) return
+        if (!LiveScanContract.installed(this, visualizer = true)) {
+            sheet(str(LiveScanContract.VISUALIZER)) {
+                text(str("app.inkCast.liveScanRequired"))
+                choices(
+                    InkChoice(str(LiveScanContract.CAPTURE), "Camera") { dismiss(); capture() },
+                    InkChoice(str(LiveScanContract.GALLERY), "ImageExport") { dismiss(); gallery() },
+                    InkChoice(str(LiveScanContract.SHARE), "Share") { dismiss(); share(null) }
+                )
+            }
+            return
+        }
+        val target = target()
+        val uri = runCatching { ExchangeProvider.create(this, "jpg") }.getOrElse {
+            message(str("mobile.unavailable"))
+            return
+        }
+        captureForBoard = false
+        visualizerCommand = { result, still ->
+            when (result) {
+                LiveScanContract.REQUEST_SHARE, LiveScanContract.REQUEST_SHARE_STILL -> share(still)
+                LiveScanContract.REQUEST_GALLERY -> gallery()
+            }
+        }
+        launchPicker(LiveScanContract.requestVisualizer(uri, ::str), uri) { source ->
+            visualizerCommand = null
+            files.acceptVisualizer(source, target)
+        }
+    }
+
     override fun startLivePresentation(frame: (ByteArray) -> Unit, finished: () -> Unit) {
         if (closed || working || capturing || livePresentationOpen || !hasLivePresentation()) return finished()
         val uri = runCatching { ExchangeProvider.create(this, "jpg") }.getOrElse { return finished() }
@@ -395,11 +425,16 @@ internal class MainActivity : Activity(), FeatureHost {
                 if (jpeg.size in 1..512 * 1024) frame(jpeg)
             }
         }
+        val target = target()
+        val visualizer = LiveScanContract.installed(this, presentation = true, visualizer = true)
+        val request = if (visualizer) LiveScanContract.requestVisualizer(uri, ::str, receiver)
+            else LiveScanContract.request(uri, ::str, receiver)
         livePresentationOpen = true
-        launchPicker(LiveScanContract.request(uri, { str(it) }, receiver), uri) { result ->
+        launchPicker(request, uri) { result ->
             livePresentationOpen = false
-            result?.let { ExchangeProvider.file(this, it).delete() }
             finished()
+            if (visualizer) files.acceptVisualizer(result, target)
+            else result?.let { ExchangeProvider.file(this, it).delete() }
         }
     }
 
@@ -492,10 +527,21 @@ internal class MainActivity : Activity(), FeatureHost {
             return
         }
         if (requestCode == PICK_REQUEST) {
+            val command = visualizerCommand
+            if (command != null && resultCode == LiveScanContract.REQUEST_SHARE_STILL) {
+                val still = captureUri
+                visualizerCommand = null
+                pickerResult = null
+                deliverResult(still)
+                if (still != null) acceptPhoto(still) { file -> if (file != null) command(resultCode, file) }
+                return
+            }
             val source = if (resultCode != RESULT_OK) null else captureUri ?: data?.data?.takeIf {
                 acceptsDocument(it)
             }
             deliverResult(source)
+            if (command != null && (resultCode == LiveScanContract.REQUEST_SHARE ||
+                    resultCode == LiveScanContract.REQUEST_GALLERY)) command(resultCode, null)
         } else super.onActivityResult(requestCode, resultCode, data)
     }
 
@@ -562,6 +608,11 @@ internal class MainActivity : Activity(), FeatureHost {
         super.onSaveInstanceState(outState)
     }
 
+    override fun onStart() {
+        super.onStart()
+        workspaceInsets.start()
+    }
+
     override fun onResume() {
         super.onResume()
         foreground = true
@@ -580,6 +631,11 @@ internal class MainActivity : Activity(), FeatureHost {
         if (::features.isInitialized) features.pause()
         menus.savePreferences()
         super.onPause()
+    }
+
+    override fun onStop() {
+        workspaceInsets.stop()
+        super.onStop()
     }
 
     override fun onDestroy() {

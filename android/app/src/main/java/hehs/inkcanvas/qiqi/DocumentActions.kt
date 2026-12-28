@@ -8,6 +8,8 @@ import hehs.inkcanvas.qiqi.features.OfficeInput
 import hehs.inkcanvas.qiqi.features.OfficeContract
 import hehs.inkcanvas.qiqi.features.OfficeRoute
 import hehs.inkcanvas.qiqi.features.fileName
+import hehs.inkcanvas.qiqi.features.target
+import hehs.inkcanvas.qiqi.board.BoardImages
 import hehs.inkcanvas.qiqi.board.BoardSnapshot
 import hehs.inkcanvas.qiqi.board.InkTool
 import java.io.File
@@ -93,15 +95,30 @@ internal class DocumentActions(private val host: MainActivity) {
         if (uri != null) importPhoto(uri, true)
     }
 
-    private fun importPhoto(uri: Uri, camera: Boolean) {
+    fun acceptVisualizer(uri: Uri?, target: Triple<Long, Boolean, Int>) {
+        if (uri != null) importPhoto(uri, true, asPage = false, target = target)
+    }
+
+    private fun importPhoto(uri: Uri, camera: Boolean, asPage: Boolean = camera,
+                            target: Triple<Long, Boolean, Int>? = null) {
         host.task("board.image.insertFailed", {
             val file = if (camera) ExchangeProvider.file(host, uri) else stageFile(host, uri, 64 * 1024 * 1024)
             try {
-                if (file.length() > 64 * 1024 * 1024) throw MediaLimitException()
-                readPhoto(file)
+                if (target == null) {
+                    if (file.length() > 64 * 1024 * 1024) throw MediaLimitException()
+                    readPhoto(file)
+                } else {
+                    if (file.length() !in 1L..24 * 1024 * 1024) throw MediaLimitException()
+                    val encoded = file.readBytes()
+                    val info = BoardImages.inspect(encoded)
+                    require(info.mime == "image/jpeg" && maxOf(info.size.x, info.size.y) <= 4096f)
+                    encoded
+                }
             } finally { file.delete() }
         }) { data ->
-            if (camera) {
+            if (target != null && host.target() != target)
+                return@task host.message(host.str("modules.other.visualizer.export.boardChanged"))
+            if (asPage) {
                 if (!board.addBackgroundPages(listOf(data))) throw PageLimitException()
                 board.fitAll()
             } else if (!board.addImage(data)) throw MediaLimitException()

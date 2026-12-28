@@ -4,6 +4,7 @@ import android.app.Dialog
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.os.Build
+import android.view.Gravity
 import android.view.View
 import android.view.Window
 import android.view.WindowInsets
@@ -85,16 +86,22 @@ internal class FeatureWindow(
 
     /** Floating windows receive their own insets. Only pad the overlap left inside this window. */
     fun followKeyboard() {
+        @Suppress("DEPRECATION")
+        window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         if (Build.VERSION.SDK_INT < 30) {
-            @Suppress("DEPRECATION")
-            window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
             return
         }
         panel.setOnApplyWindowInsetsListener { _, insets ->
-            val overlap = insets.getInsets(WindowInsets.Type.ime()).bottom
-            if (overlap != keyboardOverlap) {
-                keyboardOverlap = overlap
-                applyPadding()
+            val keyboard = insets.getInsets(WindowInsets.Type.ime()).bottom
+            panel.post {
+                val origin = IntArray(2).also(panel::getLocationOnScreen)
+                val bottom = host.activity.windowManager.currentWindowMetrics.bounds.bottom
+                val overlap = if (keyboard == 0) 0 else
+                    (origin[1] + panel.height - (bottom - keyboard)).coerceIn(0, keyboard)
+                if (overlap != keyboardOverlap) {
+                    keyboardOverlap = overlap
+                    applyPadding()
+                }
             }
             insets
         }
@@ -116,6 +123,9 @@ internal class FeatureWindow(
             else it.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
             it.setDimAmount(if (document) 0f else .32f)
             host.ui.styleSystemBars(it)
+            it.setGravity(Gravity.CENTER)
+            val offset = host.ui.workspaceOffset(Gravity.CENTER)
+            it.attributes = it.attributes.apply { x = offset.x; y = offset.y }
         }
         applyPadding()
         panel.background = if (document) ColorDrawable(host.ui.surface)

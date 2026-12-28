@@ -20,8 +20,13 @@ internal object LiveScanContract {
     private const val LABELS = "$PLUGIN.LABELS"
     private const val PREVIEW = "$PLUGIN.PREVIEW"
     private const val PRESENTATION_VERSION = "$PLUGIN.presentationV1"
+    private const val VISUALIZER_VERSION = "$PLUGIN.visualizerV2"
+    private const val VISUALIZER_LABELS = "$PLUGIN.VISUALIZER_LABELS"
     const val PREVIEW_FRAME = 1
     const val FRAME_BYTES = "$PLUGIN.FRAME_BYTES"
+    const val REQUEST_SHARE = Activity.RESULT_FIRST_USER + 1
+    const val REQUEST_GALLERY = Activity.RESULT_FIRST_USER + 2
+    const val REQUEST_SHARE_STILL = Activity.RESULT_FIRST_USER + 3
     private val camera = ComponentName(PLUGIN, "$PLUGIN.LiveScanActivity")
     private val host = ComponentName(HOST, "$HOST.MainActivity")
     private val jpeg = Regex("content://hehs[.]inkcanvas[.]qiqi[.]exchange/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}[.]jpg")
@@ -40,15 +45,32 @@ internal object LiveScanContract {
     const val UNAVAILABLE = "modules.other.visualizer.camera.notDetected"
     const val FAILED = "modules.other.visualizer.camera.captureFailed"
     const val NO_FRAME = "modules.other.visualizer.camera.noFrame"
+    const val VISUALIZER = "app.module.visualizer"
+    const val CAMERA_SWITCH = "app.scan.switchCamera"
+    const val TORCH = "app.scan.torch"
+    const val RETRY = "app.scan.cameraRetry"
+    const val TAP_FOCUS = "app.scan.tapFocus"
+    const val FREEZE = "modules.other.visualizer.toolbar.freeze"
+    const val RESUME = "modules.other.visualizer.toolbar.resumeLive"
+    const val ROTATE = "modules.other.visualizer.toolbar.rotate"
+    const val MIRROR = "modules.other.visualizer.toolbar.mirror"
+    const val INSERT = "modules.other.visualizer.toolbar.insertBoard"
+    const val ANNOTATE = "app.webAnnotation.annotate"
+    const val UNDO = "board.toolbar.undo"
+    const val SHARE = "app.inkCast.sendMedia"
+    const val GALLERY = "modules.other.visualizer.layout.openLocalImage"
     private val keys = listOf(LIVE, CAPTURE, SWITCH, CLOSE, FOCUS, EV, ZOOM_IN, ZOOM_OUT, DENIED, UNAVAILABLE, FAILED, NO_FRAME)
+    private val visualizerKeys = listOf(VISUALIZER, CAMERA_SWITCH, TORCH, RETRY, TAP_FOCUS, FREEZE, RESUME,
+        ROTATE, MIRROR, INSERT, ANNOTATE, UNDO, SHARE, GALLERY)
 
     @Suppress("DEPRECATION")
-    fun installed(context: Context, presentation: Boolean = false): Boolean = runCatching {
+    fun installed(context: Context, presentation: Boolean = false, visualizer: Boolean = false): Boolean = runCatching {
         val pm = context.packageManager
         if (context.packageName != HOST || pm.checkSignatures(HOST, PLUGIN) != PackageManager.SIGNATURE_MATCH) return false
-        val info = pm.getActivityInfo(camera, if (presentation) PackageManager.GET_META_DATA else 0)
+        val info = pm.getActivityInfo(camera, if (presentation || visualizer) PackageManager.GET_META_DATA else 0)
         info.enabled && info.applicationInfo.enabled && info.exported &&
-            (!presentation || info.metaData?.getBoolean(PRESENTATION_VERSION) == true)
+            (!presentation || info.metaData?.getBoolean(PRESENTATION_VERSION) == true) &&
+            (!visualizer || info.metaData?.getBoolean(VISUALIZER_VERSION) == true)
     }.getOrDefault(false)
 
     fun request(uri: Uri, label: (String) -> String): Intent = request(uri, label, null)
@@ -63,7 +85,12 @@ internal object LiveScanContract {
         }
     }
 
-    data class Pending(val output: Uri, val labels: Map<String, String>, val preview: ResultReceiver? = null)
+    fun requestVisualizer(uri: Uri, label: (String) -> String, preview: ResultReceiver? = null): Intent =
+        request(uri, label, preview).putStringArrayListExtra(VISUALIZER_LABELS,
+            visualizerKeys.mapTo(ArrayList()) { label(it).take(200) })
+
+    data class Pending(val output: Uri, val labels: Map<String, String>, val preview: ResultReceiver? = null,
+                       val visualizer: Boolean = false)
 
     fun receive(activity: Activity): Pending? {
         if (activity.packageName != PLUGIN || activity.callingActivity != host ||
@@ -85,6 +112,10 @@ internal object LiveScanContract {
         if (item.intent != null || item.text != null || !jpeg.matches(uri.toString()) || !writable(uri)) return null
         val entries = intent.getStringArrayListExtra(LABELS) ?: return null
         if (entries.size != keys.size || entries.any { it.isBlank() || it.length > 200 }) return null
-        return Pending(uri, keys.zip(entries).toMap(), intent.getParcelableExtra<ResultReceiver>(PREVIEW))
+        val visualizer = intent.getStringArrayListExtra(VISUALIZER_LABELS)
+        if (intent.hasExtra(VISUALIZER_LABELS) && (visualizer == null ||
+                visualizer.size != visualizerKeys.size || visualizer.any { it.isBlank() || it.length > 200 })) return null
+        val labels = keys.zip(entries).toMap() + visualizerKeys.zip(visualizer.orEmpty())
+        return Pending(uri, labels, intent.getParcelableExtra<ResultReceiver>(PREVIEW), visualizer != null)
     }
 }

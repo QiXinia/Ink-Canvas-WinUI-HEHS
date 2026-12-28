@@ -18,6 +18,7 @@ import hehs.inkcanvas.qiqi.board.Box
 import hehs.inkcanvas.qiqi.board.InkPainter
 import hehs.inkcanvas.qiqi.board.Stroke
 import hehs.inkcanvas.qiqi.dp
+import java.io.File
 import java.util.concurrent.Executors
 
 /** The activity supplies its adaptive phone/tablet sheet. Each close cancels the pending operation. */
@@ -36,6 +37,9 @@ internal class InkCastPlugin(
     private var takingPhoto = false
     private var showingCamera = false
     private var sendingFrame = false
+    private var cameraShare = false
+    private var frozenMedia: InkCastMedia? = null
+    private var stagedStill: File? = null
     private var closed = false
     private var generation = 0
     private fun s(key: String) = host.str(key)
@@ -57,6 +61,27 @@ internal class InkCastPlugin(
             choices(InkChoice(s("app.inkCast.pair")) { pair(session, pagesOnly = false) }, columns = 1)
             choices(InkChoice(s("dialogs.common.import"), "OpenFile") { pick(session) },
                 InkChoice(s("app.inkCast.export"), "Save") { export(session) }, columns = 1)
+        }
+    }
+
+    fun openVisualizerShare(file: File?) {
+        if (closed) { file?.delete(); return }
+        cancel()
+        cameraShare = true
+        val session = generation
+        if (file == null) pair(session, pagesOnly = false)
+        else loadFrozenMedia(session, file)
+    }
+
+    private fun loadFrozenMedia(session: Int, file: File) {
+        stagedStill = file
+        background(session, "app.inkCast.invalid", {
+            try { file.inputStream().use { InkCastMedia.fromFile("Photo.jpg", it) } }
+            finally { file.delete() }
+        }) { media ->
+            stagedStill = null
+            frozenMedia = media
+            pair(session, pagesOnly = false)
         }
     }
 
@@ -89,6 +114,10 @@ internal class InkCastPlugin(
         if (showingCamera) host.stopLivePresentation()
         showingCamera = false
         sendingFrame = false
+        cameraShare = false
+        frozenMedia = null
+        stagedStill?.delete()
+        stagedStill = null
         remote = null
         closeSheet()
         client?.close()
@@ -254,7 +283,8 @@ internal class InkCastPlugin(
 
     private fun review(session: Int, peer: InkCastInvitation, pagesOnly: Boolean) {
         val pages = peer.mode == InkCastMode.PAGES
-        if (pagesOnly && !pages) {
+        if (pagesOnly && !pages || cameraShare && peer.mode != InkCastMode.MEDIA &&
+            (peer.mode != InkCastMode.LIVE || frozenMedia != null)) {
             cancel()
             host.message(s("app.inkCast.failed"))
             return
@@ -270,10 +300,13 @@ internal class InkCastPlugin(
             InkCastMode.LIVE -> "app.inkCast.liveStart"
         }
         if (peer.mode == InkCastMode.MEDIA) {
+            val still = frozenMedia
             panel(s(action)) {
                 text("Windows · $endpoint")
                 text(s("app.inkCast.mediaHint"))
-                choices(
+                if (still != null) choices(InkChoice(s(action), "Share", selected = true) {
+                    connect(session, peer, endpoint, emptyList(), still)
+                }, columns = 1) else choices(
                     InkChoice(s("app.inkCast.chooseMedia"), "OpenFile", selected = true) { chooseMedia(session, peer, endpoint, false) },
                     InkChoice(s("app.inkCast.takeMedia")) { chooseMedia(session, peer, endpoint, true) },
                     columns = 1

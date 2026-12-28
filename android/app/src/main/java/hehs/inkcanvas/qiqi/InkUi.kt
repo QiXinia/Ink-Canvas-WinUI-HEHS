@@ -1,5 +1,6 @@
 package hehs.inkcanvas.qiqi
 
+import android.app.Activity
 import android.content.Context
 import android.content.res.ColorStateList
 import android.content.res.Configuration
@@ -8,6 +9,8 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.drawable.Icon
 import android.graphics.Paint
+import android.graphics.Point
+import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
@@ -40,9 +43,37 @@ internal class InkUi(val context: Context, val strings: InkStrings, useFilled: B
     // A reader can itself open another feature, such as the PDF page organizer.
     // The panel in front is the one to dim when a sheet opens.
     private val panels = mutableListOf<View>()
+    var workspaceFrame: Rect? = null
     val frontPanel: View? get() = panels.lastOrNull()
     fun showPanel(panel: View) { panels.add(panel) }
     fun hidePanel(panel: View) { panels.remove(panel) }
+
+    /** Dialog gravity is relative to the platform frame. A fold or asymmetric safe area moves our pane within it. */
+    fun workspaceOffset(gravity: Int): Point {
+        val frame = visibleWindowFrame() ?: return Point()
+        val area = visibleWorkspace(frame) ?: return Point()
+        val horizontal = Gravity.getAbsoluteGravity(gravity, strings.direction) and Gravity.HORIZONTAL_GRAVITY_MASK
+        val vertical = gravity and Gravity.VERTICAL_GRAVITY_MASK
+        val x = when (horizontal) {
+            Gravity.LEFT -> area.left - frame.left
+            Gravity.RIGHT -> frame.right - area.right
+            else -> area.centerX() - frame.centerX()
+        }
+        val y = when (vertical) {
+            Gravity.TOP -> area.top - frame.top
+            Gravity.BOTTOM -> frame.bottom - area.bottom
+            else -> area.centerY() - frame.centerY()
+        }
+        return Point(x, y)
+    }
+
+    fun visibleWindowFrame(): Rect? = (context as? Activity)?.window?.decorView?.let { decor ->
+        Rect().apply { decor.getWindowVisibleDisplayFrame(this) }.takeUnless { it.isEmpty }
+    }
+
+    fun visibleWorkspace(frame: Rect? = visibleWindowFrame()): Rect? = workspaceFrame?.let { workspace ->
+        Rect(workspace).apply { if (frame != null && !intersect(frame)) set(frame) }
+    }
 
     private val iconFace = Typeface.createFromAsset(context.assets,
         if (useFilled) "FluentSystemIcons.ttf" else "FluentSystemIcons-Regular.ttf")

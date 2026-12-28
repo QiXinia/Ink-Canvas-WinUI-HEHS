@@ -35,5 +35,15 @@ internal data class CameraFormats(val preview: FrameSize, val jpeg: FrameSize, v
 
         fun rotation(sensor: Int, displayDegrees: Int, front: Boolean) =
             (sensor + (if (front) displayDegrees else -displayDegrees) + 360) % 360
+
+        fun sensorPoint(point: CameraPoint, clockwise: Int, mirrored: Boolean): CameraPoint {
+            val x = if (mirrored) 1f - point.x else point.x
+            return when ((clockwise % 360 + 360) % 360) {
+                90 -> CameraPoint(point.y, 1f - x)
+                180 -> CameraPoint(1f - x, 1f - point.y)
+                270 -> CameraPoint(1f - point.y, x)
+                else -> CameraPoint(x, point.y)
+            }
+        }
     }
 }

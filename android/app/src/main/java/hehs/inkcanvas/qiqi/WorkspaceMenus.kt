@@ -38,6 +38,7 @@ private fun BoardMenus.insertMenu(back: () -> Unit) {
         anchor = SheetAnchor.FILE
         parent(back)
         command(option("modules.other.visualizer.toolbar.capture", "Camera") { host.capture() })
+        command(option("app.module.visualizer", "Video") { host.features.showVisualizer() })
         command(option("board.more.insertImage", "ImageExport") { files.chooseImage() })
         command(option("board.file.insertPdf", "PDF") { files.choosePdf() })
         command(option("board.file.insertVideo", "Video") { files.chooseVideo() })
@@ -80,6 +81,7 @@ private fun BoardMenus.extensionsFor(sheet: InkSheet) {
             "courseware" -> "Document"
             "assistant" -> "Contact"
             "scanner" -> "Camera"
+            "visualizer" -> "Video"
             "geometry" -> "DialShape3"
             "classroom" -> "People"
             "uink" -> "PointerHand"
@@ -110,6 +112,7 @@ internal fun BoardMenus.more(extensions: Boolean = host.layout.tablet) {
                 }
                 choices(
                     option("modules.other.visualizer.toolbar.capture", "Camera") { host.capture() },
+                    option("app.module.visualizer", "Video") { host.features.showVisualizer() },
                     option("board.more.insertImage", "ImageExport") { files.chooseImage() },
                     option("board.file.insertPdf", "PDF") { files.choosePdf() },
                     option("board.file.insertVideo", "Video") { files.chooseVideo() },
@@ -121,7 +124,8 @@ internal fun BoardMenus.more(extensions: Boolean = host.layout.tablet) {
             } else {
                 choices(
                     option("mobile.quickNote", "Edit") { files.newBoard() },
-                    option("board.file.insertPdf", "PDF") { files.choosePdf() }
+                    option("board.file.insertPdf", "PDF") { files.choosePdf() },
+                    option("app.module.visualizer", "Video") { host.features.showVisualizer() }
                 )
                 if (host.layout.barCapacity < 8 || host.layout.compactSelection && board.hasSelection) {
                     choices(
