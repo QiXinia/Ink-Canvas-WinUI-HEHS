@@ -1,7 +1,10 @@
+// @parity src/InkCanvas.Core/Ink/SmartScriptSession.cs
 import { Point2 } from '../math/Matrix3x2';
 import { InkPoint } from './InkPoint';
-import { InkStroke } from './InkStroke';
-import { isHandwritingStroke, refineSmartScriptOnline } from './SmartScriptEngine';
+import { InkStroke, Rect } from './InkStroke';
+import { adjustSmartScriptSpacing, isHandwritingStroke, refineSmartScriptOnline, refineSmartScriptStrokes } from './SmartScriptEngine';
+import { SCRIPT_CONTACT_RADIUS_LIMIT, SCRIPT_CONTACT_SEGMENT_LIMIT, ScriptContactPair, budgetScriptContacts,
+  withinScriptBatchBudget } from './SmartScriptBatchBudget';
 import { clampScript, refineScriptGeometry } from './SmartScriptGeometry';
 import type { SmartScriptOptions } from './SmartScriptLayout';
 
@@ -50,25 +53,26 @@ function touches(a: InkPoint, b: InkPoint, c: InkPoint, d: InkPoint, radius: num
     vertexDistanceSquared(c, a, b) <= squared || vertexDistanceSquared(d, a, b) <= squared;
 }
 
-function contactBetween(a: InkStroke, b: InkStroke): InkContact {
-  let known = CONTACTS.get(a);
+function contactBetween(a: InkStroke, b: InkStroke, cachedOnlyOnline: boolean): InkContact {
+  let known = cachedOnlyOnline ? CONTACTS.get(a) : undefined;
   const cached = known?.get(b);
   if (cached !== undefined) return cached;
-  if (known === undefined) {
+  if (cachedOnlyOnline && known === undefined) {
     known = new WeakMap<InkStroke, InkContact>();
     CONTACTS.set(a, known);
   }
   const result: InkContact = { first: [], second: [] };
-  known.set(b, result);
+  known?.set(b, result);
   const ab = a.bounds();
   const bb = b.bounds();
   const shorter = Math.min(Math.max(ab.width(), ab.height()), Math.max(bb.width(), bb.height()));
-  const radius = Math.min(24, Math.max(2.5, (a.Attributes.BaseWidth + b.Attributes.BaseWidth) * 0.70, Math.min(13, shorter * 0.11)));
+  const radius = Math.min(SCRIPT_CONTACT_RADIUS_LIMIT, Math.max(2.5,
+    (a.Attributes.BaseWidth + b.Attributes.BaseWidth) * 0.70, Math.min(13, shorter * 0.11)));
   if (!ab.inflate(radius).intersects(bb)) return result;
   const first = a.Points;
   const second = b.Points;
-  const strideA = Math.max(1, Math.ceil((first.length - 1) / 56));
-  const strideB = Math.max(1, Math.ceil((second.length - 1) / 56));
+  const strideA = Math.max(1, Math.ceil((first.length - 1) / SCRIPT_CONTACT_SEGMENT_LIMIT));
+  const strideB = Math.max(1, Math.ceil((second.length - 1) / SCRIPT_CONTACT_SEGMENT_LIMIT));
   const lockA = new Set<number>();
   const lockB = new Set<number>();
   for (let i = 0; i < Math.max(1, first.length - 1); i += strideA) {
@@ -94,28 +98,34 @@ function groupOf(parents: number[], start: number): number {
   return index;
 }
 
-function connectStrokes(strokes: RecentHandwriting[]): InkTopology {
+function connectStrokes(strokes: RecentHandwriting[], candidates?: ScriptContactPair[]): InkTopology {
   const locked: Set<number>[] = [];
   const parents: number[] = [];
   const ordered: IndexedHandwriting[] = [];
   for (let i = 0; i < strokes.length; i++) {
     parents.push(i);
     locked.push(new Set<number>());
-    ordered.push({ ink: strokes[i], index: i });
+    if (candidates === undefined) ordered.push({ ink: strokes[i], index: i });
   }
-  ordered.sort((a: IndexedHandwriting, b: IndexedHandwriting) => a.ink.original.bounds().Left - b.ink.original.bounds().Left);
-  for (let i = 0; i < ordered.length; i++) {
-    const a = ordered[i];
-    const right = a.ink.original.bounds().Right;
-    for (let j = i + 1; j < ordered.length; j++) {
-      const b = ordered[j];
-      if (b.ink.original.bounds().Left > right + 24) break;
-      if (a.ink.original.InkLayerIndex !== b.ink.original.InkLayerIndex) continue;
-      const contact = contactBetween(a.ink.original, b.ink.original);
-      if (contact.first.length === 0) continue;
-      for (const index of contact.first) locked[a.index].add(index);
-      for (const index of contact.second) locked[b.index].add(index);
-      parents[groupOf(parents, b.index)] = groupOf(parents, a.index);
+  const connect = (first: number, second: number): void => {
+    const contact = contactBetween(strokes[first].original, strokes[second].original, candidates === undefined);
+    if (contact.first.length === 0) return;
+    for (const index of contact.first) locked[first].add(index);
+    for (const index of contact.second) locked[second].add(index);
+    parents[groupOf(parents, second)] = groupOf(parents, first);
+  };
+  if (candidates !== undefined) {
+    for (const pair of candidates) connect(pair.first, pair.second);
+  } else {
+    ordered.sort((a: IndexedHandwriting, b: IndexedHandwriting) => a.ink.original.bounds().Left - b.ink.original.bounds().Left);
+    for (let i = 0; i < ordered.length; i++) {
+      const a = ordered[i];
+      const right = a.ink.original.bounds().Right;
+      for (let j = i + 1; j < ordered.length; j++) {
+        const b = ordered[j];
+        if (b.ink.original.bounds().Left > right + SCRIPT_CONTACT_RADIUS_LIMIT) break;
+        if (a.ink.original.InkLayerIndex === b.ink.original.InkLayerIndex) connect(a.index, b.index);
+      }
     }
   }
   return { locks: locked, groups: parents.map((_value: number, index: number) => groupOf(parents, index)) };
@@ -193,11 +203,64 @@ export function refineStableSmartScriptOnline(latest: InkStroke, recent: RecentH
 interface GroupMovement {
   x: number[];
   y: number[];
+  bounds: Rect;
+  shift: Point2;
 }
 
-export function preserveSmartScriptContacts(original: InkStroke[], refined: InkStroke[] | null,
-  options: SmartScriptOptions): InkStroke[] | null {
-  if (refined === null) return null;
+function resolveGroupMovement(movement: GroupMovement, bounded: boolean): void {
+  movement.x.sort((a: number, b: number) => a - b);
+  movement.y.sort((a: number, b: number) => a - b);
+  const mid = (movement.x.length - 1) * 0.5;
+  const dx = (movement.x[Math.floor(mid)] + movement.x[Math.ceil(mid)]) * 0.5;
+  const dy = (movement.y[Math.floor(mid)] + movement.y[Math.ceil(mid)]) * 0.5;
+  const distance = Math.sqrt(dx * dx + dy * dy);
+  const cap = clampScript(0.10 * Math.max(movement.bounds.width(), movement.bounds.height()), 2, 12);
+  const weight = bounded && distance > cap ? cap / distance : 1;
+  movement.shift.X = dx * weight;
+  movement.shift.Y = dy * weight;
+}
+
+function spaceBetween(first: GroupMovement, second: GroupMovement, horizontal: boolean): void {
+  const one = first.bounds;
+  const two = second.bounds;
+  const gap = horizontal ? two.Left - one.Right : two.Top - one.Bottom;
+  if (gap < 0 || gap > SCRIPT_CONTACT_RADIUS_LIMIT) return;
+  const perpendicularGap = horizontal ? Math.max(0, one.Top - two.Bottom, two.Top - one.Bottom) :
+    Math.max(0, one.Left - two.Right, two.Left - one.Right);
+  if (perpendicularGap > SCRIPT_CONTACT_RADIUS_LIMIT) return;
+  const a = horizontal ? first.shift.X : first.shift.Y;
+  const b = horizontal ? second.shift.X : second.shift.Y;
+  const approach = Math.max(0, a) + Math.max(0, -b);
+  const allowance = Math.max(0, gap - Math.max(2, gap * 0.45));
+  if (approach <= allowance) return;
+  const weight = allowance / approach;
+  if (horizontal) {
+    if (a > 0) first.shift.X *= weight;
+    if (b < 0) second.shift.X *= weight;
+  } else {
+    if (a > 0) first.shift.Y *= weight;
+    if (b < 0) second.shift.Y *= weight;
+  }
+}
+
+function preserveGroupGaps(movements: Map<number, GroupMovement>, topology: InkTopology, candidates: ScriptContactPair[]): void {
+  for (const pair of candidates) {
+    const a = topology.groups[pair.first];
+    const b = topology.groups[pair.second];
+    if (a === b) continue;
+    const first = movements.get(a);
+    const second = movements.get(b);
+    if (first === undefined || second === undefined) continue;
+    if (first.bounds.Left <= second.bounds.Left) spaceBetween(first, second, true);
+    else spaceBetween(second, first, true);
+    if (first.bounds.Top <= second.bounds.Top) spaceBetween(first, second, false);
+    else spaceBetween(second, first, false);
+  }
+}
+
+export function refineStableSmartScriptBatch(original: InkStroke[], options: SmartScriptOptions,
+  characterSpacing?: number, lineSpacing?: number): InkStroke[] | null {
+  if (!withinScriptBatchBudget(original)) return null;
   const entries: RecentHandwriting[] = [];
   const indexes: number[] = [];
   for (let i = 0; i < original.length; i++) {
@@ -205,36 +268,48 @@ export function preserveSmartScriptContacts(original: InkStroke[], refined: InkS
     entries.push({ original: original[i], current: original[i] });
     indexes.push(i);
   }
-  const topology = connectStrokes(entries);
+  const candidates = budgetScriptContacts(entries.map((entry: RecentHandwriting) => entry.original));
+  if (candidates === null) return null;
+  const refined = characterSpacing !== undefined || lineSpacing !== undefined ?
+    adjustSmartScriptSpacing(original, characterSpacing, lineSpacing, options.optimizeCjk) : refineSmartScriptStrokes(original, options);
+  if (refined === null) return null;
+  const topology = connectStrokes(entries, candidates);
+  const bounded = characterSpacing === undefined && lineSpacing === undefined &&
+    Math.abs(options.characterSpacing - 1) <= 0.01 && Math.abs(options.lineSpacing - 1) <= 0.01;
   const movements = new Map<number, GroupMovement>();
   for (let i = 0; i < entries.length; i++) {
-    if (topology.locks[i].size === 0) continue;
+    if (!bounded && topology.locks[i].size === 0) continue;
     const a = entries[i].original;
     const b = refined[indexes[i]];
     const group = topology.groups[i];
     let movement = movements.get(group);
     if (movement === undefined) {
-      movement = { x: [], y: [] };
+      movement = { x: [], y: [], bounds: Rect.empty(), shift: new Point2() };
       movements.set(group, movement);
     }
     movement.x.push(b.bounds().centerX() - a.bounds().centerX());
     movement.y.push(b.bounds().centerY() - a.bounds().centerY());
+    movement.bounds = movement.bounds.union(a.bounds());
   }
-  movements.forEach((movement: GroupMovement): void => {
-    movement.x.sort((a: number, b: number) => a - b);
-    movement.y.sort((a: number, b: number) => a - b);
-  });
+  movements.forEach((movement: GroupMovement): void => { resolveGroupMovement(movement, bounded); });
+  if (bounded) preserveGroupGaps(movements, topology, candidates);
   const result = refined.slice();
   for (let i = 0; i < entries.length; i++) {
     const originalStroke = entries[i].original;
     const locks = topology.locks[i];
     const movement = movements.get(topology.groups[i]);
-    if (movement === undefined || locks.size === 0) continue;
-    const mid = (movement.x.length - 1) * 0.5;
-    const dx = (movement.x[Math.floor(mid)] + movement.x[Math.ceil(mid)]) * 0.5;
-    const dy = (movement.y[Math.floor(mid)] + movement.y[Math.ceil(mid)]) * 0.5;
+    if (movement === undefined) continue;
     const intendedStroke = refined[indexes[i]];
-    const points = constrainedPoints(entries[i], intendedStroke !== originalStroke ? intendedStroke : undefined, locks, options);
+    let points: InkPoint[];
+    let dx = movement.shift.X;
+    let dy = movement.shift.Y;
+    if (locks.size > 0) {
+      points = constrainedPoints(entries[i], intendedStroke !== originalStroke ? intendedStroke : undefined, locks, options);
+    } else {
+      points = intendedStroke.Points.map((point: InkPoint) => point.clone());
+      dx -= movement.x[0];
+      dy -= movement.y[0];
+    }
     for (const point of points) {
       point.X += dx;
       point.Y += dy;

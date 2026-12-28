@@ -5892,7 +5892,7 @@ struct Index {
   }
 
   private addBoardMedia(id: string, extension: string, data: string, type: string, width: number, height: number,
-    video: boolean, metadata?: string): void {
+    video: boolean, metadata?: string): BoardAsset {
     const page = this.board.Current;
     const area = this.boardArea();
     const center = transformPointByMatrix(invertMatrix(this.controller.ViewTransform), area.centerX, area.centerY);
@@ -5916,6 +5916,7 @@ struct Index {
     });
     this.boardImagesVersion++;
     this.refreshScene();
+    return inserted;
   }
 
   private openPhysicsLab(asset: BoardAsset | null = null): void {
@@ -6026,8 +6027,10 @@ struct Index {
         Math.max(size.width, size.height) > 4096 || size.width * size.height > 8388608 ||
         !this.physicsLabOpen || !await this.prepareBoardInsertion()) return false;
       if (editing === null) {
-        this.addBoardMedia('lab-' + util.generateRandomUUID(), 'png', encoded, 'image/png', size.width, size.height,
+        const chart = this.addBoardMedia('lab-' + util.generateRandomUUID(), 'png', encoded, 'image/png', size.width, size.height,
           false, metadata);
+        this.handleAction('select');
+        this.controller.SelectElement(chart.Id);
       } else {
         const page = this.board.Current;
         if (!page.Images.includes(editing)) return false;

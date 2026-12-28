@@ -48,9 +48,7 @@ import {
   smartScriptOptions,
   isHandwritingStroke,
   refineStableSmartScriptOnline,
-  refineSmartScriptStrokes,
-  adjustSmartScriptSpacing,
-  preserveSmartScriptContacts,
+  refineStableSmartScriptBatch,
   UndoStack,
   PalmRejector,
   TwoFingerManipulator,
@@ -1997,14 +1995,14 @@ export class InkController {
       stroke.InkLayerIndex === this.ActiveInkLayer);
     const mode = this.smartScriptMode === SmartScriptMode.Off ? SmartScriptMode.Balanced : this.smartScriptMode;
     const options = this.scriptOptions(mode);
-    const refined = preserveSmartScriptContacts(strokes, refineSmartScriptStrokes(strokes, options), options);
+    const refined = refineStableSmartScriptBatch(strokes, options);
     return this.replaceSmartScriptStrokes(strokes, refined, 'smart-script');
   }
 
   AdjustSelectionSpacing(characterSpacing?: number, lineSpacing?: number): boolean {
     if (this.smartScriptBusy()) return false;
-    const refined = adjustSmartScriptSpacing(this.Selection, characterSpacing, lineSpacing);
-    const protectedStrokes = preserveSmartScriptContacts(this.Selection, refined, this.scriptOptions(SmartScriptMode.Off));
+    const protectedStrokes = refineStableSmartScriptBatch(this.Selection, this.scriptOptions(SmartScriptMode.Off),
+      characterSpacing, lineSpacing);
     return this.replaceSmartScriptStrokes(this.Selection, protectedStrokes, 'smart-script-spacing');
   }
 
@@ -2508,6 +2506,17 @@ export class InkController {
     }
     this.notifySelectionChanged();
     this.invalidate();
+  }
+
+  SelectElement(id: string): boolean {
+    const element = this.selectableElements().find((option: ISelectionElement) => option.id() === id && option.isPresent());
+    if (element === undefined) return false;
+    this.Tool = InkTool.Select;
+    this.ClearSelection();
+    this.SelectedElements = [element];
+    this.notifySelectionChanged();
+    this.invalidate();
+    return true;
   }
 
   private beginSelectionInteraction(p: PointerSample, world: Point2): void {
@@ -3205,7 +3214,7 @@ export class InkController {
     if (item.Stroke !== null) {
       return this.Selection.indexOf(item.Stroke) >= 0;
     }
-    return item.Element !== null && this.SelectedElements.indexOf(item.Element) >= 0;
+    return item.Element !== null && this.SelectedElements.some((element: ISelectionElement) => element.id() === item.id());
   }
 
   /** 自顶向下 z 序命中：元素框含点，或墨迹带宽内（半径 = 6/缩放 + 半笔宽）。 */

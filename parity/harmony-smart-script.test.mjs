@@ -269,3 +269,89 @@ test('Harmony manual layer, selection and spacing commands preserve joins in 十
     }
   }
 });
+
+test('Harmony spacing-only commands retain every relative position, width, pressure and tilt', () => {
+  const controller = board();
+  continuousStrokes(controller, 0.25);
+  const originals = controller.Document.Strokes.slice();
+  controller.Tool = InkTool.Select;
+  controller.SelectAll();
+  assert.equal(controller.AdjustSelectionSpacing(1.35, 1.2), true);
+  controller.Document.Strokes.forEach((stroke, index) => {
+    const original = originals[index];
+    const dx = stroke.Points[0].X - original.Points[0].X;
+    const dy = stroke.Points[0].Y - original.Points[0].Y;
+    stroke.Points.forEach((point, at) => {
+      const source = original.Points[at];
+      near(point.X - source.X, dx, 'same X offset', 1e-8);
+      near(point.Y - source.Y, dy, 'same Y offset', 1e-8);
+      assert.deepEqual(point.toArray().slice(2), source.toArray().slice(2));
+    });
+  });
+});
+
+test('Harmony default layer refinement limits whole-glyph motion while explicit spacing can move farther', () => {
+  const controller = board();
+  continuousStrokes(controller, 0.5);
+  const originals = controller.Document.Strokes.slice();
+  controller.RefineHandwriting(false);
+  const balanced = controller.Document.Strokes;
+  for (const members of [[0, 1], [2, 3, 4], [5, 6, 7, 8]]) {
+    const bounds = members.map(index => originals[index].bounds()).reduce((a, b) => a.union(b));
+    const maxMove = Math.min(12, Math.max(2, 0.1 * Math.max(bounds.width(), bounds.height())));
+    for (const index of members) {
+      balanced[index].Points.forEach((point, j) => {
+        const raw = originals[index].Points[j];
+        assert.ok(Math.hypot(point.X - raw.X, point.Y - raw.Y) <= maxMove + 0.76);
+      });
+    }
+  }
+  const explicit = board();
+  continuousStrokes(explicit, 0.5);
+  explicit.Tool = InkTool.Select;
+  explicit.SelectAll();
+  assert.equal(explicit.AdjustSelectionSpacing(1.8), true);
+  const furthest = Math.max(...explicit.Document.Strokes.map((stroke, index) =>
+    Math.abs(stroke.Points[0].X - originals[index].Points[0].X)));
+  assert.ok(furthest > 12);
+});
+
+function largeDocument(dense) {
+  const controller = board();
+  const strokes = Array.from({ length: 3000 }, (_, i) => {
+    const x = dense ? 64 : Math.floor(i / 2) % 30 * 30;
+    const y = dense ? 64 : Math.floor(i / 60) * 42;
+    const points = Array.from({ length: 17 }, (_, index) => {
+      const ratio = index / 16;
+      const jitter = index % 2 === 0 ? -0.9 : 0.9;
+      return i % 2 === 0 ? new InkPoint(x + ratio * 16, y + jitter, 0.65, 3, index * 8) :
+        new InkPoint(x + 8 + jitter, y - 10 + ratio * 20, 0.65, 3, index * 8);
+    });
+    const stroke = new InkStroke(new StrokeAttributes());
+    stroke.restorePoints(points);
+    stroke.complete();
+    return stroke;
+  });
+  controller.Document.addRange(strokes);
+  return { controller, strokes };
+}
+
+test('Harmony manual SmartScript processes a regular 3000-stroke page as one undoable action', () => {
+  const { controller, strokes } = largeDocument(false);
+  const start = performance.now();
+  assert.equal(controller.RefineHandwriting(false), true);
+  assert.ok(performance.now() - start < 1800);
+  assert.equal(controller.Document.Count, 3000);
+  assert.equal(controller.History.UndoCount, 1);
+  controller.Undo();
+  assert.deepEqual(controller.Document.Strokes, strokes);
+});
+
+test('Harmony manual SmartScript safely declines 3000 overlapping strokes without an undo item', () => {
+  const { controller, strokes } = largeDocument(true);
+  const start = performance.now();
+  assert.equal(controller.RefineHandwriting(false), false);
+  assert.ok(performance.now() - start < 800);
+  assert.equal(controller.History.UndoCount, 0);
+  assert.deepEqual(controller.Document.Strokes, strokes);
+});

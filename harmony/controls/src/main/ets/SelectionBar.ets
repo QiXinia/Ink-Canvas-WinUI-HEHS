@@ -119,7 +119,7 @@ export struct SelectionBar {
     Scroll() {
       Row() {
         if (this.hasHandwriting) {
-          this.Item('smartScript', t('controls.selectionToolbar.smartScript'), WindowsGlyph.PenWpf, '✎')
+          this.SmartScriptButton()
         }
         Button(t('controls.assistant.status.capturing')).height(44).fontSize(14)
           .constraintSize({ minWidth: 92, maxWidth: 146 }).margin({ left: 3, right: 3 })
@@ -140,12 +140,31 @@ export struct SelectionBar {
           this.Item('restore', t('controls.selectionToolbar.resetThickness'), WindowsGlyph.Undo, '↶')
         }
         this.Item('recognize', t('app.ai.recognizeQuestion'), WindowsGlyph.Agent, 'AI')
-        this.Arrange(0, t('controls.selectionToolbar.bringToFront'), this.canRaise)
-        this.Arrange(1, t('controls.selectionToolbar.moveForward'), this.canRaise)
-        this.Arrange(2, t('controls.selectionToolbar.moveBackward'), this.canLower)
-        this.Arrange(3, t('controls.selectionToolbar.sendToBack'), this.canLower)
+        if (this.canRaise) {
+          this.Arrange(0, t('controls.selectionToolbar.bringToFront'), true)
+          this.Arrange(1, t('controls.selectionToolbar.moveForward'), true)
+        }
+        if (this.canLower) {
+          this.Arrange(2, t('controls.selectionToolbar.moveBackward'), true)
+          this.Arrange(3, t('controls.selectionToolbar.sendToBack'), true)
+        }
       }
     }.scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Auto).layoutWeight(1)
+  }
+
+  @Builder
+  private SmartScriptButton() {
+    Button({ type: ButtonType.Normal }) {
+      Row({ space: 6 }) {
+        IconGlyph({ symbol: 'square_and_pencil', fallback: '✎', size: 20, color: themeTokens(this.dark).accent,
+          enabled: false, fluentCodepoint: WindowsGlyph.PenWpf, regular: this.regular, useIconFont: this.useIconFont })
+        Text(t('controls.selectionToolbar.smartScript')).fontSize(13).maxLines(2)
+          .constraintSize({ maxWidth: 112 }).fontColor(themeTokens(this.dark).accent)
+      }
+    }.height(44).padding({ left: 10, right: 10 }).borderRadius(8)
+      .margin({ right: 4 }).backgroundColor(themeTokens(this.dark).accentSoft)
+      .accessibilityText(t('controls.selectionToolbar.smartScript'))
+      .onClick(() => this.activate('smartScript'))
   }
 
   @Builder
