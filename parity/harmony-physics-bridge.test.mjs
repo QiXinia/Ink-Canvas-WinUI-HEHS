@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { LabSampleBuffer, LabSensorClock } from '../harmony/platform/src/main/ets/device/LabSamples.ts';
+import { labSatellitesUsed, matchLabGnssFix, readLabGnssFix } from '../harmony/platform/src/main/ets/device/LabGnss.ts';
 import { labAudioRate, labTonePcm } from '../harmony/platform/src/main/ets/device/LabAudioSignal.ts';
 import { decodeLabChartMetadata, encodeLabChartMetadata, labBase64Size, labExportName, labImportName, labJavaScriptValue,
   labUtf8Length, readLabRequest, validLabDataset, validLabFrame }
@@ -9,6 +10,7 @@ import { decodeLabChartMetadata, encodeLabChartMetadata, labBase64Size, labExpor
 import { InkCastProjectedFrames, inkCastPresentationPacket, validPresentationJpeg }
   from '../harmony/entry/src/main/ets/pages/InkCastPresentationWire.ts';
 import { inkCastGreeting, parseInkCastInvitation } from '../harmony/entry/src/main/ets/pages/InkCastWire.ts';
+import { loadAdapter } from './node/arkts-adapter.mjs';
 
 const frame = JSON.parse(readFileSync(new URL('../shared/presentation/v1.json', import.meta.url), 'utf8')).example;
 
@@ -60,6 +62,138 @@ test('sensor clocks include active uptime and use monotonic receipt time for vir
   const missing = new LabSensorClock();
   assert.equal(missing.convert(0, 100.021e9, 10.021e9, 100e9), 100.021e9);
   assert.equal(missing.convert(undefined, 100.041e9, 10.041e9, 100e9), 100.041e9);
+});
+
+test('magnetometer details stay aligned with accepted rows after overflow and do not leak across runs', () => {
+  const buffer = new LabSampleBuffer();
+  const boot = 45e9;
+  buffer.start(4, boot, ['magnetic', 'gyro']);
+  for (let i = 1; i <= 516; i++) {
+    buffer.append(4, 'magnetic', boot + i * 1e7, [i, 2, 3], i % 2 === 0 ? { accuracy: 3 } : undefined);
+  }
+  buffer.append(3, 'magnetic', boot + 6e9, [1, 2, 3], { accuracy: 0 });
+  buffer.append(4, 'magnetic', boot + 6e9, [1, NaN, 3], { accuracy: -1 });
+  buffer.append(4, 'gyro', boot + 6e9, [1, 2, 3]);
+  const [magnetic, gyro] = buffer.take();
+  assert.equal(magnetic.rows.length, 512);
+  assert.equal(magnetic.details.length, 512);
+  assert.equal(magnetic.rows[0][1], 5);
+  magnetic.rows.forEach((row, i) => assert.deepEqual(magnetic.details[i], row[1] % 2 === 0 ? { accuracy: 3 } : {}));
+  assert.equal(gyro.details, undefined);
+  buffer.start(5, boot, ['magnetic']);
+  buffer.append(5, 'magnetic', boot + 1e7, [1, 2, 3]);
+  assert.equal(buffer.take()[0].details, undefined);
+});
+
+function labGga(payload) {
+  return '$' + payload + '*' + [...payload].reduce((checksum, char) => checksum ^ char.charCodeAt(0), 0)
+    .toString(16).padStart(2, '0');
+}
+
+const ggaFix = 'GNGGA,120000.25,1220.7000,N,04540.2000,W,1,8,1.2,405.00,M,-24.25,M,,';
+const fixTime = Date.UTC(2030, 0, 1, 12, 0, 0, 250);
+
+test('GGA supplements a matching valid fix with distinct known altitude datums and an actual satellite count', () => {
+  const fix = readLabGnssFix(labGga(ggaFix));
+  assert.deepEqual(fix.details, { z: 405, zwgs84: 380.75, satellites: 8 });
+  assert.equal(matchLabGnssFix(fix, fixTime, 12.345, -45.67), true);
+  assert.equal(matchLabGnssFix(fix, fixTime + 700, 12.345, -45.67), false);
+  assert.equal(matchLabGnssFix(fix, fixTime, 12.345, 45.67), false);
+  assert.equal(readLabGnssFix(labGga(ggaFix).replace('405.00', '405.01')), null);
+  assert.equal(readLabGnssFix(labGga(ggaFix.replace(',W,1,8,', ',W,0,8,'))), null);
+  assert.equal(readLabGnssFix(labGga(ggaFix.replace('1220.7000', '1260.0000'))), null);
+  const missingSeparation = readLabGnssFix(labGga(ggaFix.replace('-24.25,M', ',')));
+  assert.deepEqual(missingSeparation.details, { z: 405, satellites: 8 });
+  assert.equal(labSatellitesUsed(3, [4, 5, 2], 4), 2);
+  assert.equal(labSatellitesUsed(3, [4, 2], 4), undefined);
+  assert.equal(labSatellitesUsed(2, [4, -1], 4), undefined);
+});
+
+test('Harmony GPS subscribes to native detail streams only with precise permission and drops pending samples on stop', async () => {
+  const events = new Map();
+  const preciseFix = { latitude: 12.345, longitude: -45.67, altitude: 512, speed: 3, accuracy: 5,
+    altitudeAccuracy: 9, direction: 360, timeStamp: fixTime, sourceType: 1 };
+  const boot = 45e9;
+  let arrival = boot + 1e9;
+  globalThis.inkLabLocationFake = {
+    dateTime: { TimeType: { STARTUP: 1 }, getUptime: () => arrival },
+    manager: { LocationRequestScenario: { TRAJECTORY_TRACKING: 1 }, LocationSourceType: { GNSS: 1, RTK: 4 },
+      SatelliteAdditionalInfo: { SATELLITES_ADDITIONAL_INFO_USED_IN_FIX: 4 },
+      on(name, ...args) { events.set(name, args.at(-1)); },
+      off(name, callback) { assert.equal(events.get(name), callback); events.delete(name); } }
+  };
+  const { LabLocation } = await loadAdapter(new URL('../harmony/platform/src/main/ets/device/LabLocation.ets', import.meta.url), {
+    '@kit.BasicServicesKit': 'export const systemDateTime = globalThis.inkLabLocationFake.dateTime;',
+    '@kit.LocationKit': 'export const geoLocationManager = globalThis.inkLabLocationFake.manager;'
+  });
+  const receiver = new LabLocation();
+  const sent = [];
+  const publish = batch => sent.push(batch);
+  receiver.start(1, boot, publish, () => assert.fail('unexpected error'), false);
+  assert.deepEqual([...events.keys()], ['locationChange', 'locationError']);
+  events.get('locationChange')(preciseFix);
+  assert.deepEqual(sent[0].details, [{ status: 1 }]);
+  receiver.stop();
+  assert.equal(events.size, 0);
+
+  receiver.start(2, boot, publish, () => assert.fail('unexpected error'), true);
+  events.get('satelliteStatusChange')({ satellitesNumber: 3, satelliteAdditionalInfo: [4, 5, 1] });
+  events.get('locationChange')(preciseFix);
+  assert.equal(sent.length, 1);
+  events.get('nmeaMessage')(labGga(ggaFix));
+  await new Promise(resolve => setTimeout(resolve, 270));
+  assert.deepEqual(sent[1].rows, [[1, preciseFix.latitude, preciseFix.longitude, 512, 3, 5]]);
+  assert.deepEqual(sent[1].details, [{ status: 1, z: 405, zwgs84: 380.75, satellites: 8, dir: 0, zAccuracy: 9 }]);
+  const delayed = events.get('locationChange');
+  arrival += 1e9;
+  delayed({ ...preciseFix, timeStamp: fixTime + 1000 });
+  receiver.stop();
+  delayed({ ...preciseFix, timeStamp: fixTime + 1000 });
+  await new Promise(resolve => setTimeout(resolve, 270));
+  assert.equal(sent.length, 2);
+  assert.equal(events.size, 0);
+});
+
+test('Harmony maps calibrated and raw magnetic readings to the portable accuracy levels', async () => {
+  const ids = { MAGNETIC_FIELD: 5, MAGNETIC_FIELD_UNCALIBRATED: 261 };
+  const timestamps = { STARTUP: 1, ACTIVE: 2 };
+  let available = ids.MAGNETIC_FIELD;
+  let time = 45e9;
+  let receive;
+  globalThis.inkLabMotionFake = {
+    dateTime: { TimeType: timestamps, getUptime: () => time },
+    sensor: {
+      SensorId: ids, SensorAccuracy: { ACCURACY_UNRELIABLE: 0, ACCURACY_LOW: 1, ACCURACY_MEDIUM: 2, ACCURACY_HIGH: 3 },
+      getSensorListSync: () => [{ sensorId: available }],
+      on(id, callback) { if (id !== available) throw new Error('Unavailable'); receive = callback; },
+      off(id, callback) { assert.equal(id, available); assert.equal(callback, receive); receive = null; }
+    }
+  };
+  const { LabMotion } = await loadAdapter(new URL('../harmony/platform/src/main/ets/device/LabMotion.ets', import.meta.url), {
+    '@kit.BasicServicesKit': 'export const systemDateTime = globalThis.inkLabMotionFake.dateTime;',
+    '@kit.SensorServiceKit': 'export const sensor = globalThis.inkLabMotionFake.sensor;'
+  });
+  const sensor = new LabMotion();
+  const sample = accuracy => {
+    time += 1e7;
+    receive({ timestamp: time, x: 1, y: 2, z: 3, accuracy, biasX: 4 });
+  };
+  try {
+    for (const [run, id, accuracies, expected] of [
+      [1, ids.MAGNETIC_FIELD, [0, 1, 2, 3, undefined], [{ accuracy: -1 }, { accuracy: 1 }, { accuracy: 2 }, { accuracy: 3 }, {}]],
+      [2, ids.MAGNETIC_FIELD_UNCALIBRATED, [3], [{ accuracy: 0 }]]
+    ]) {
+      available = id;
+      assert.deepEqual(sensor.available(), ['magnetic']);
+      const batch = new Promise(resolve => sensor.start(run, ['magnetic'], 50, resolve, time));
+      for (const accuracy of accuracies) sample(accuracy);
+      const result = await batch;
+      assert.equal(result.run, run);
+      assert.deepEqual(result.details, expected);
+      result.rows.forEach(row => assert.deepEqual(row.slice(1), [1, 2, 3]));
+      sensor.stop();
+    }
+  } finally { sensor.stop(); }
 });
 
 test('lab contracts reject unexpected frame fields, malformed image payloads, and invalid destinations', () => {

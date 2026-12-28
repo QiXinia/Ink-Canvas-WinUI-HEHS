@@ -2,9 +2,9 @@
 // evaluated, and reading a file cannot start a sensor, a network request or audio.
 (function (host, make) {
   'use strict'
-  if (typeof module === 'object' && module.exports) module.exports = make(require('./signals.js'),require('./analysis.js'))
-  else host.InkExperiments = make(host.InkSignals,host.InkAnalysis)
-})(typeof window !== 'undefined' ? window : this, function (S,A) {
+  if (typeof module === 'object' && module.exports) module.exports = make(require('./signals.js'),require('./analysis.js'),require('./plots.js'))
+  else host.InkExperiments = make(host.InkSignals,host.InkAnalysis,host.InkPlots)
+})(typeof window !== 'undefined' ? window : this, function (S,A,P) {
   'use strict'
   const fail = (reason = 'invalid') => { throw new Error(reason) }
   const unsupported = () => fail('unsupported')
@@ -90,6 +90,29 @@
     const compute = A.compile(kind,inputs.map(i=>i.slot),outputs.map(o=>o.slot),options)
     return {kind,inputs,outputs,compute,active:cycles(attr(node,'cycles'))}
   }
+  // Extra readings are bound to the sample that produced them. A missing
+  // optional reading must leave a hole, never a zero or an old position.
+  function measurementDetail(source,key,detail) {
+    if (!detail || typeof detail!=='object' || Array.isArray(detail) ||
+        !Object.prototype.hasOwnProperty.call(detail,key)) return NaN
+    const v=detail[key]
+    if (!S.finite(v)) return NaN
+    if (source==='magnetic') return key==='accuracy' && Number.isInteger(v) && v>=-1 && v<=3 ? v : NaN
+    if (source!=='location') return NaN
+    switch(key) {
+      case 'z': case 'zwgs84': return v
+      case 'dir': return v>=0 && v<360 ? v : NaN
+      case 'zAccuracy': return v>=0 ? v : NaN
+      case 'status': return Number.isInteger(v) && Math.abs(v)<=1 ? v : NaN
+      case 'satellites': return Number.isInteger(v) && v>=0 && v<=1024 ? v : NaN
+      default: return NaN
+    }
+  }
+  function sensorUnit(source,column) {
+    if (source==='location') return ({lat:'°',lon:'°',dir:'°',z:'m',zwgs84:'m',v:'m/s',accuracy:'m',zAccuracy:'m'})[column.component] || ''
+    if (column.detail) return ''
+    return S.unit(S.lookup(source) || {unit:''},Math.max(0,column.index-1))
+  }
   function parseSensor(node,ref) {
     const audio = node.localName === 'audio', location = node.localName === 'location'
     if (!(audio || location || node.localName === 'sensor')) unsupported()
@@ -103,9 +126,11 @@
     const stride = num(node,'stride',1,1,65536,true)
     const available = audio ? ['out','rate'] : location ? ['t','lat','lon','z','v','accuracy'] :
       S.fields[source] ? ['t','x','y','z','abs'] : ['t','x']
+    const extras = location ? ['z','zwgs84','dir','zAccuracy','status','satellites'] : source==='magnetic' ? ['accuracy'] : []
     const columns = children(node).map(el => {
       if (el.localName !== 'output') unsupported()
-      const component = attr(el,'component',audio ? 'out' : 'x')
+      const component = attr(el,'component',audio ? 'out' : location ? 'lat' : 'x')
+      if (extras.includes(component)) return {id:ref(name(el)),component,detail:true}
       if (!available.includes(component)) unsupported()
       const index = audio ? (component === 'out' ? 1 : -1) : available.indexOf(component)
       return {id:ref(name(el)),component,index,absolute:component === 'abs' && source !== 'rotation'}
@@ -184,11 +209,64 @@
       })
       buttons.push({name:title||writes[0].out,visible,view,dynamic,maps:maps(el,false),writes})
     }
-    function visit(el,group,view) {
+    const layers=[]
+    function transform(el) {
+      const inputs=children(el,'input').map(node=>{
+        const key=attr(node,'as'),kind=attr(node,'type','buffer')
+        if(!['translateX','translateY','rotate','scale','scaleX','scaleY','opacity'].includes(key)||
+          !['buffer','value'].includes(kind))unsupported()
+        const min=num(node,'min',0),max=num(node,'max',1)
+        if(min===max)fail()
+        return {key,min,max,mapMin:num(node,'mapMin',0),mapMax:num(node,'mapMax',1),clamp:bool(node,'clamp'),
+          id:kind==='buffer'?valueRef(node):null,value:kind==='value'?numeric(name(node)):null}
+      })
+      if(inputs.length>7||new Set(inputs.map(input=>input.key)).size!==inputs.length)fail()
+      return {inputs,ox:num(el,'originX',.5,-4,4),oy:num(el,'originY',.5,-4,4)}
+    }
+    function drawing(el,kind,view,visible,transforms){
+      const dial=kind==='scale',shape=attr(el,'shape',dial?'linear':'rectangle')
+      if(!(dial?['linear','circular']:['rectangle','line','circle','arc']).includes(shape))unsupported()
+      if(layers.length>=96)budget()
+      const inputs=children(el).map(i=>{
+        const key=attr(i,'as')
+        if(!dial || i.localName!=='input' || !['min','max'].includes(key))unsupported()
+        return {key,id:valueRef(i)}
+      })
+      if(inputs.length>2 || new Set(inputs.map(i=>i.key)).size!==inputs.length)fail()
+      const coordinate=(key,def)=>num(el,key,def,-4,4)
+      const item={kind,shape,view,inputs,transforms,visible,
+        color:attr(el,'color').slice(0,32),lineColor:attr(el,'lineColor').slice(0,32),
+        lineWidth:num(el,'lineWidth',dial?.005:.01,0,1),cx:coordinate('centerX',.5),cy:coordinate('centerY',.5),
+        startX:coordinate('startX',0),startY:coordinate('startY',.5),endX:coordinate('endX',1),endY:coordinate('endY',.5),
+        radius:num(el,'radius',dial?.4:.5,0,4),startAngle:num(el,'startAngle',dial?-2.3562:0,-1000,1000),
+        sweepAngle:num(el,'sweepAngle',dial?4.7124:6.2832,-1000,1000)}
+      if(!dial) {
+        Object.assign(item,{innerRadius:num(el,'innerRadius',0,0,item.radius),cornerRadius:num(el,'cornerRadius',0,0,4),
+          left:coordinate('left',0),top:coordinate('top',0),right:coordinate('right',1),bottom:coordinate('bottom',1)})
+      } else {
+        const directions={north:'N',south:'S',west:'W',east:'E'}
+        const label=translated(el,48).replace(/^\[\[direction_short_(north|south|west|east)\]\]$/,(_,d)=>directions[d])
+        const orientation=attr(el,'valueOrientation','upright')
+        if(!['upright','tangential','radial'].includes(orientation))unsupported()
+        Object.assign(item,{min:num(el,'min',0),max:num(el,'max',1),label,unit:unit(attr(el,'unit')),
+          size:num(el,'size',1,.05,8),labelX:coordinate('labelPositionX',.5),labelY:coordinate('labelPositionY',.5),
+          step:num(el,'ticStep',0,0),tic:coordinate('ticLength',.03),minor:num(el,'minorTics',0,0,32,true),
+          minorTic:coordinate('minorTicLength',.015),valueEvery:num(el,'valueEvery',1,0,10000,true),
+          precision:num(el,'precision',null,0,8,true),valueDistance:coordinate('valueDistance',.08),orientation})
+      }
+      layers.push(item)
+    }
+    function visit(el,group,view,transforms=[]) {
       const kind=el.localName,title=translated(el)
       const visible=el.hasAttribute('visibility')?ref(attr(el,'visibility')):null
       if(['view','group','grid','stack','horizontal','vertical'].includes(kind)){
-        for(const child of children(el))visit(child,title||group,view)
+        for(const child of children(el))visit(child,title||group,view,transforms)
+      }else if(kind==='transform'){
+        if(transforms.length>=4)budget()
+        const nested=transforms.concat(transform(el))
+        for(const child of children(el))if(child.localName!=='input')visit(child,group,view,nested)
+      }else if(kind==='geometry'||kind==='scale'){
+        drawing(el,kind,view,visible,transforms)
       }else if(kind==='graph'){
         if(bool(el,'logX')||bool(el,'logY')||children(el,'output').length)unsupported()
         const xUnit=unit(attr(el,'unitX')),yUnit=unit(attr(el,'unitY')),byAxis=new Map()
@@ -228,6 +306,16 @@
       if(view.localName!=='view')unsupported()
       const before=graphs.length,start=metrics.length
       visit(view,'',index)
+      const drawing=layers.filter(layer=>layer.view===index)
+      if(drawing.length){
+        const metric=metrics.slice(start).find(m=>m.unit&&!m.maps.length) || metrics[start]
+        const input=drawing.flatMap(d=>d.transforms.flatMap(t=>t.inputs)).find(i=>i.id)
+        const id=metric?.id||input?.id
+        if(!id)unsupported()
+        const title=translated(view)||metric?.name||id
+        graphs.push({view:index,name:title,x:null,xName:'n',xUnit:'',drawing,
+          series:[{id,name:metric?.name||title,unit:metric?.unit||'',factor:metric?.factor??1}]})
+      }
       if(graphs.length===before&&metrics.length>start){
         // No common time axis exists for a dashboard. Use a real buffer as a
         // sample-index plot and keep the other values available as readouts.
@@ -314,7 +402,7 @@
       // Data-only definitions get a chart for their first numeric output.
       const cols = sensors[0]?.columns || [], time = cols.find(col=>col.component === 't')
       const series = cols.filter(col=>!['t','rate'].includes(col.component)).map(col => ({
-        id:col.id,name:col.id,unit:S.unit(S.lookup(sources[0]) || {unit:''},Math.max(0,col.index-1))
+        id:col.id,name:col.id,unit:sensorUnit(sources[0],col)
       }))
       if (!series.length) {
         const id = plan.metrics[0]?.id || last(modules)?.outputs[0].id || buffers.keys().next().value
@@ -426,7 +514,7 @@
       }
       this.analyze(true)
     }
-    measure(source,row) {
+    measure(source,row,buffer,detail) {
       // S.Engine has already validated channel count, time ordering, magnitudes and units.
       this.hadInput = true
       this.time = Math.max(this.time,row[0])
@@ -454,7 +542,8 @@
         }
         if (s.read++ % def.stride) continue
         for (const col of def.columns) {
-          const v = col.absolute ? Math.hypot(value[1],value[2],value[3]) :
+          const v = col.detail ? measurementDetail(source,col.component,detail) :
+            col.absolute ? Math.hypot(value[1],value[2],value[3]) :
             col.index === -1 ? this.rate : value[col.index]
           this.columns.get(col.id).ring.push(v)
         }
@@ -533,10 +622,11 @@
         channels:g.series.map(s=>({name:S.safe(s.name,32,'y'),unit:s.unit,style:s.style,values:[]})),rate:this.rate}
       for (let i = from; i < n; i++) {
         const v = x ? x.ring.at(i) : i
-        if (!S.finite(v) || !ys.every(b=>S.finite(b.ring.at(i)))) continue
+        if (!S.finite(v) || !ys.every((b,j)=>S.finite(b.ring.at(i)*(g.series[j].factor??1)))) continue
         data.x.push(v)
-        ys.forEach((b,j)=>data.channels[j].values.push(b.ring.at(i)))
+        ys.forEach((b,j)=>data.channels[j].values.push(b.ring.at(i)*(g.series[j].factor??1)))
       }
+      if(g.drawing) data.instrument=P.resolve(g.drawing,id=>this.columns.get(id)?.current)
       for (const metric of this.plan.metrics) {
         if (g.view !== undefined && metric.view !== g.view) continue
         if(!this.shows(metric))continue

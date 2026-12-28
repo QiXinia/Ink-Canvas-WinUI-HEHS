@@ -1,15 +1,35 @@
 import { systemDateTime } from '@kit.BasicServicesKit';
 import { sensor } from '@kit.SensorServiceKit';
 import { LabSampleBuffer, LabSensorClock } from './LabSamples';
-import type { LabSamples } from './LabSamples';
+import type { LabSampleDetails, LabSamples } from './LabSamples';
 
-type Sample = (timestamp: number, values: number[]) => void;
+type Sample = (timestamp: number, values: number[], detail?: LabSampleDetails) => void;
 type Unsubscribe = () => void;
 
 interface LabSensor {
   name: string;
   id: sensor.SensorId;
+  fallbackId?: sensor.SensorId;
   subscribe: (options: sensor.Options, sample: Sample) => Unsubscribe;
+}
+
+function subscribeMagnetic(options: sensor.Options, sample: Sample): Unsubscribe {
+  const receive = (data: sensor.MagneticFieldResponse): void => {
+    let detail: LabSampleDetails | undefined;
+    if (data.accuracy === sensor.SensorAccuracy.ACCURACY_UNRELIABLE) detail = { accuracy: -1 };
+    else if (data.accuracy === sensor.SensorAccuracy.ACCURACY_LOW || data.accuracy === sensor.SensorAccuracy.ACCURACY_MEDIUM ||
+      data.accuracy === sensor.SensorAccuracy.ACCURACY_HIGH) detail = { accuracy: data.accuracy };
+    sample(data.timestamp, [data.x, data.y, data.z], detail);
+  };
+  try {
+    sensor.on(sensor.SensorId.MAGNETIC_FIELD, receive, options);
+    return () => sensor.off(sensor.SensorId.MAGNETIC_FIELD, receive);
+  } catch {
+    const raw = (data: sensor.MagneticFieldUncalibratedResponse): void =>
+      sample(data.timestamp, [data.x, data.y, data.z], { accuracy: 0 });
+    sensor.on(sensor.SensorId.MAGNETIC_FIELD_UNCALIBRATED, raw, options);
+    return () => sensor.off(sensor.SensorId.MAGNETIC_FIELD_UNCALIBRATED, raw);
+  }
 }
 
 const MOTION: LabSensor[] = [
@@ -33,11 +53,8 @@ const MOTION: LabSensor[] = [
     sensor.on(sensor.SensorId.GYROSCOPE, receive, options);
     return () => sensor.off(sensor.SensorId.GYROSCOPE, receive);
   } },
-  { name: 'magnetic', id: sensor.SensorId.MAGNETIC_FIELD, subscribe: (options: sensor.Options, sample: Sample): Unsubscribe => {
-    const receive = (data: sensor.MagneticFieldResponse): void => sample(data.timestamp, [data.x, data.y, data.z]);
-    sensor.on(sensor.SensorId.MAGNETIC_FIELD, receive, options);
-    return () => sensor.off(sensor.SensorId.MAGNETIC_FIELD, receive);
-  } },
+  { name: 'magnetic', id: sensor.SensorId.MAGNETIC_FIELD, fallbackId: sensor.SensorId.MAGNETIC_FIELD_UNCALIBRATED,
+    subscribe: subscribeMagnetic },
   { name: 'orientation', id: sensor.SensorId.ORIENTATION, subscribe: (options: sensor.Options, sample: Sample): Unsubscribe => {
     const receive = (data: sensor.OrientationResponse): void => sample(data.timestamp, [data.alpha, data.beta, data.gamma]);
     sensor.on(sensor.SensorId.ORIENTATION, receive, options);
@@ -91,7 +108,8 @@ export class LabMotion {
   available(): string[] {
     try {
       const available = sensor.getSensorListSync().map((entry: sensor.Sensor) => entry.sensorId);
-      return MOTION.filter((entry: LabSensor) => available.includes(entry.id)).map((entry: LabSensor) => entry.name);
+      return MOTION.filter((entry: LabSensor) => available.includes(entry.id) ||
+        (entry.fallbackId !== undefined && available.includes(entry.fallbackId))).map((entry: LabSensor) => entry.name);
     } catch { return []; }
   }
 
@@ -107,11 +125,11 @@ export class LabMotion {
     try {
       for (const source of wanted) {
         const clock = new LabSensorClock();
-        const detach = source.subscribe(options, (timestamp: number, values: number[]) => {
+        const detach = source.subscribe(options, (timestamp: number, values: number[], detail?: LabSampleDetails) => {
           const boot = systemDateTime.getUptime(systemDateTime.TimeType.STARTUP, true);
           const awake = systemDateTime.getUptime(systemDateTime.TimeType.ACTIVE, true);
           if (!firstArrival.has(source.name)) firstArrival.set(source.name, Math.round((boot - started) / 1e6));
-          this.buffer.append(run, source.name, clock.convert(timestamp, boot, awake, started), values);
+          this.buffer.append(run, source.name, clock.convert(timestamp, boot, awake, started), values, detail);
         });
         this.subscriptions.push(detach);
       }

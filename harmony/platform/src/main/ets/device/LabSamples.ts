@@ -1,13 +1,25 @@
+export interface LabSampleDetails {
+  accuracy?: number;
+  zwgs84?: number;
+  z?: number;
+  dir?: number;
+  zAccuracy?: number;
+  status?: number;
+  satellites?: number;
+}
+
 export interface LabSamples {
   type: string;
   run: number;
   source: string;
   rows: number[][];
+  details?: LabSampleDetails[];
 }
 
 interface LabSeries {
   previous: number;
   rows: number[][];
+  details: LabSampleDetails[] | null;
 }
 
 const CLOCK_TOLERANCE = 5e9;
@@ -54,26 +66,37 @@ export class LabSampleBuffer {
     this.clear();
     this.run = run;
     this.started = started;
-    for (const source of sources) this.sources.set(source, { previous: -1, rows: [] });
+    for (const source of sources) this.sources.set(source, { previous: -1, rows: [], details: null });
   }
 
-  append(run: number, source: string, timestamp: number, values: number[]): void {
+  append(run: number, source: string, timestamp: number, values: number[], detail?: LabSampleDetails): void {
     if (this.run !== run || !Number.isFinite(timestamp) || !values.length ||
       values.length > 6 || values.some((number: number) => !Number.isFinite(number))) return;
     const series = this.sources.get(source);
     const seconds = (timestamp - this.started) / 1e9;
     if (series === undefined || seconds < 0 || seconds <= series.previous) return;
     series.previous = seconds;
-    if (series.rows.length === 512) series.rows.shift();
+    if (series.rows.length === 512) {
+      series.rows.shift();
+      series.details?.shift();
+    }
+    if (detail !== undefined && series.details === null) {
+      const empty: LabSampleDetails = {};
+      series.details = new Array<LabSampleDetails>(series.rows.length).fill(empty);
+    }
     series.rows.push([seconds].concat(values));
+    if (series.details !== null) series.details.push(detail ?? {});
   }
 
   take(): LabSamples[] {
     const batches: LabSamples[] = [];
     this.sources.forEach((series: LabSeries, source: string) => {
       if (series.rows.length) {
-        batches.push({ type: 'samples', run: this.run, source, rows: series.rows });
+        const batch: LabSamples = { type: 'samples', run: this.run, source, rows: series.rows };
+        if (series.details !== null) batch.details = series.details;
+        batches.push(batch);
         series.rows = [];
+        series.details = null;
       }
     });
     return batches;

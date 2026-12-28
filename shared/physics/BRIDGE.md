@@ -1,6 +1,6 @@
 # 移动物理实验插件的宿主接口
 
-两个宿主共用 `harmony/entry/src/main/resources/rawfile/physics/{index.html,lab.css,lab.js,signals.js,analysis.js,format.js,experiment.js}`。示例和文件兼容范围见[物理实验室](README.md)。安卓在 syncInkAssets 中复制整个目录到 assets/physics。页面加载自专用的本地地址或受限的资源拦截器，禁止其他导航、外链、网络访问和任意脚本。由宿主承接权限、采样、文件、白板与跨端会话。页面在可用安全区域铺满并自带顶栏和返回，避免嵌套标题栏。入口用 `app.presentation.labTitle`。手机优先，平板左右两栏，大屏中图表优先。
+两个宿主共用 `harmony/entry/src/main/resources/rawfile/physics/{index.html,lab.css,lab.js,signals.js,analysis.js,plots.js,format.js,experiment.js}`。示例和文件兼容范围见[物理实验室](README.md)。安卓在 syncInkAssets 中复制整个目录到 assets/physics。页面加载自专用的本地地址或受限的资源拦截器，禁止其他导航、外链、网络访问和任意脚本。由宿主承接权限、采样、文件、白板与跨端会话。页面在可用安全区域铺满并自带顶栏和返回，避免嵌套标题栏。入口用 `app.presentation.labTitle`。手机优先，平板左右两栏，大屏中图表优先。
 
 ## 消息
 
@@ -58,3 +58,16 @@
 - `location` 纬度、经度、高度 m、速度 m/s、精度 m。仅在用户发起定位实验后申请前台权限。
 - `audio` 使用专用事件。可扩展 `bluetooth`（1–6 路数值，用户选择和授权设备），`camera`（选择区域亮度 0–1），`depth`（m）。硬件不支持时可以导入有效数据，不启动不可用来源。
 - 输出 PNG 由页面渲染。移动应用负责在后台停用采集和按权限分享。实验数据传输只含用户选中的可见曲线，默认不自动连接。
+
+### 可选的测量详情
+
+`samples.details` 是可选对象数组，与 `rows` 逐行对应。它不会增加基础行的列数。整批缺失、长度不一致或单项格式错误时，页面仍使用有效的基础行。没有读数的字段留空，不用 0 填补。导入文件不能自行请求定位、改变传感器校准模式或启动分享。
+
+| 来源 | 可选字段 | 含义 |
+| --- | --- | --- |
+| `magnetic` | `accuracy` | 系统校准状态。-1 为不可靠，0 为原始未校准信号，1、2、3 分别为低、中、高 |
+| `location` | `z`、`zwgs84` | 单位为米。前者是平均海平面以上高度，后者是 WGS84 椭球高度。仅提供已知基准的读数，基础行的设备高度不自动代替任何一个 |
+| `location` | `dir`、`zAccuracy` | 正北为 0°，顺时针增加。垂直定位精度以米为单位 |
+| `location` | `satellites`、`status` | 参与本次定位的卫星数。状态为 -1 不可用、0 搜索中或 1 有效定位 |
+
+字段与 [phyphox 输入定义](https://phyphox.org/docs/file-format/input/) 对应。只在已授权的采集中传递当前来源的标量。不要附带地址、设备标识、位置历史或系统返回的原始对象。

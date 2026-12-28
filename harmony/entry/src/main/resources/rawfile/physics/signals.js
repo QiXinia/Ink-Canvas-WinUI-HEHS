@@ -262,13 +262,15 @@
       this.lastEvent=-Infinity; this.armed=true; this.nextBlock=0; this.rate=0
       this.firstPressure=0; this.angle=0; this.initialStep=null; this.dropped=0
     }
-    ingest(source,rows) {
+    ingest(source,rows,details) {
       if (!this.spec.sources.includes(source) || !Array.isArray(rows)) return 0
       const audio=source==='audio', size=fields[source] || 1
       if(!this.buffers.has(source)) this.buffers.set(source,new Ring(audio?131072:60000))
       const buffer=this.buffers.get(source)
+      const aligned=Array.isArray(details) && details.length===rows.length
       let added=0
-      for (const row of rows) {
+      for (let index=0;index<rows.length;index++) {
+        const row=rows[index]
         if (!Array.isArray(row) || row.length !== size+1 || !row.every(finite) || row[0]<0 ||
             (buffer.length && row[0]<=buffer.at(-1)[0])) { this.dropped++; continue }
         if(source==='pressure' && row[1]<=0) { this.dropped++; continue }
@@ -279,7 +281,7 @@
           const alpha=clamp(this.opts.filter,0.01,1)
           for(let i=1;i<copy.length;i++) copy[i]=buffer.at(-1)[i]*(1-alpha)+copy[i]*alpha
         }
-        this.measure(source,copy,buffer)
+        this.measure(source,copy,buffer,aligned?details[index]:undefined)
         buffer.push(copy);added++
       }
       return added

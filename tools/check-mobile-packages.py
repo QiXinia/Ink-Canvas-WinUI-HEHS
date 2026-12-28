@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parent.parent
 ENGINE = ROOT / "harmony/entry/src/main/resources/rawfile/courseware"
 PDF_ENGINE = ENGINE.parent / "pdf-fallback"
 LAB_ENGINE = ENGINE.parent / "physics"
-LAB_FILES = ("index.html", "lab.css", "lab.js", "signals.js", "analysis.js", "format.js", "experiment.js")
+LAB_FILES = ("index.html", "lab.css", "lab.js", "signals.js", "analysis.js", "plots.js", "format.js", "experiment.js")
 CONTRACT = json.loads((ROOT / "shared/courseware/contract.json").read_text(encoding="utf-8"))
 LOCALES = json.loads((ROOT / "parity/i18n/locales.json").read_text(encoding="utf-8"))["locales"]
 

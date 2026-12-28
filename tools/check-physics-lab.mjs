@@ -14,7 +14,7 @@ const report=fileURLToPath(new URL('../artifacts/current-mobile-ux/physics/',imp
 const browser=process.argv[2] || ['C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
   'C:/Program Files/Google/Chrome/Application/chrome.exe','/usr/bin/chromium'].find(existsSync)
 assert(browser,'Pass an Edge/Chrome executable as the first argument')
-const files=new Set(['index.html','lab.css','lab.js','signals.js','analysis.js','format.js','experiment.js'])
+const files=new Set(['index.html','lab.css','lab.js','signals.js','analysis.js','plots.js','format.js','experiment.js'])
 mkdirSync(report,{recursive:true})
 const server=createServer((req,res)=>{
   const name=req.url.slice(1)
@@ -350,6 +350,8 @@ try {
   })()`)
   assert.deepEqual(timing,[[0,null,0,null],[1.125,1800000000,1.125,1800000000],[1.25,1800000004,5.25,1800000000]])
   console.log('PASS local timers exclude or include pauses without reading wall time on import')
+  const {checkLabViews}=await import('./check-lab-views.mjs')
+  await checkLabViews(js,screenshot,resize)
   if(process.env.INKCANVAS_PHYPHOX_FIXTURES){
     const {checkLocalExperiments}=await import('./check-local-experiments.mjs')
     await checkLocalExperiments(js,process.env.INKCANVAS_PHYPHOX_FIXTURES)

@@ -1,6 +1,6 @@
 (function(){
   'use strict'
-  const S=window.InkSignals,E=window.InkExperiments,F=window.InkFiles,$=name=>document.getElementById(name)
+  const S=window.InkSignals,P=window.InkPlots,E=window.InkExperiments,F=window.InkFiles,$=name=>document.getElementById(name)
   const phone=()=>matchMedia('(max-width:760px)').matches
   const shapes={
     back:'M20 12H4m7-7-7 7 7 7',more:'M5 12h.1M12 12h.1M19 12h.1',
@@ -319,6 +319,11 @@
         g.fillStyle=ink;g.fillText(c.name+(c.unit?' · '+c.unit:''),80+step*i,94,step-42)
       })
     }
+    if(view.instrument){
+      const margin=print?118:0
+      P.instrument(g,view.instrument,0,margin,w,h-margin,ink)
+      return
+    }
     const left=print?108:w<400?51:68,top=print?145:28,right=w-(print?48:21),bottom=h-(print?72:39)
     if(right<=left||bottom<=top)return
     const {x,channels}=view
@@ -466,7 +471,8 @@
   }
   function drawView(){
     const d=visible()
-    if(d&&cursor===null)$('chart').setAttribute('aria-label',d.title)
+    if(d&&cursor===null)$('chart').setAttribute('aria-label',d.instrument?
+      [d.title,...d.metrics.map(row=>row.join(' '))].join(' · '):d.title)
     $('fit').hidden=!zoom&&cursor===null
     const ready=!!(d&&d.x.length)
     $('blank').hidden=ready
@@ -669,8 +675,8 @@
   function accept(e){
     if(!collecting||e.run!==run)return
     if(e.type==='samples' && Array.isArray(e.rows) && e.rows.length<=512){
-      const rows=e.rows.filter(r=>Array.isArray(r)&&Number.isFinite(r[0])).map(r=>[r[0]+baseTime,...r.slice(1)])
-      if(engine.ingest(e.source,rows)){dirty=true;lastActivity=performance.now()}
+      const rows=e.rows.map(r=>Array.isArray(r)&&r.length<=8&&Number.isFinite(r[0])?[r[0]+baseTime,...r.slice(1)]:null)
+      if(engine.ingest(e.source,rows,e.details)){dirty=true;lastActivity=performance.now()}
     }
     if(e.type==='audio'&&engine.audio(e.t+baseTime,e.rate,e.samples)){
       dirty=true;lastActivity=performance.now()

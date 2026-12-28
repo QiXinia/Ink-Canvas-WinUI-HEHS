@@ -22,7 +22,8 @@ const LAB_PROXY_PERMISSION = '{"javascriptProxyPermission":{"urlPermissionList":
 const LAB_ASSETS: Map<string, string> = new Map<string, string>([
   ['index.html', 'text/html'], ['lab.css', 'text/css'], ['lab.js', 'application/javascript'],
   ['signals.js', 'application/javascript'], ['experiment.js', 'application/javascript'],
-  ['format.js', 'application/javascript'], ['analysis.js', 'application/javascript']
+  ['format.js', 'application/javascript'], ['analysis.js', 'application/javascript'],
+  ['plots.js', 'application/javascript']
 ]);
 
 function labResource(url: string, method: string): WebResourceResponse {
@@ -244,6 +245,7 @@ export struct PhysicsLabPanel {
     this.run = run;
     const generation = this.generation;
     const permissions: Permissions[] = [];
+    let precise = false;
     if (sources.includes('steps')) permissions.push('ohos.permission.ACTIVITY_MOTION');
     if (mic) permissions.push('ohos.permission.MICROPHONE');
     if (gps) permissions.push('ohos.permission.APPROXIMATELY_LOCATION', 'ohos.permission.LOCATION');
@@ -257,6 +259,7 @@ export struct PhysicsLabPanel {
         this.error(t('app.presentation.labPermissionDenied'), run);
         return;
       }
+      if (gps) precise = request.authResults[permissions.indexOf('ohos.permission.LOCATION')] === 0;
     }
     if (this.visible && !this.inBackground && this.generation === generation) {
       const started = systemDateTime.getUptime(systemDateTime.TimeType.STARTUP, true);
@@ -270,7 +273,7 @@ export struct PhysicsLabPanel {
       };
       this.motion.onNoSamples = interrupted;
       this.motion.start(run, sources, rate, publishSamples, started);
-      if (gps) this.location.start(run, started, publishSamples, interrupted);
+      if (gps) this.location.start(run, started, publishSamples, interrupted, precise);
       if (mic) await this.audio.startCapture(run, started, rate, (batch: LabAudioSamples) => {
         if (this.run === batch.run && !this.inBackground) this.send(JSON.stringify(batch));
       }, interrupted);

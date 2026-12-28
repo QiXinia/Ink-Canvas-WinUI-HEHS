@@ -24,7 +24,7 @@ internal data class LabAsset(val path: String, val mime: String)
 internal object LabAssetPolicy {
     private const val ORIGIN = "https://inkcanvas-lab.local/"
     const val ENTRY = ORIGIN + "index.html"
-    private val subresources = setOf("lab.css", "lab.js", "signals.js", "experiment.js", "analysis.js", "format.js")
+    private val subresources = setOf("lab.css", "lab.js", "signals.js", "experiment.js", "analysis.js", "format.js", "plots.js")
 
     fun resource(url: String, method: String, mainFrame: Boolean): LabAsset? {
         if (method != "GET") return null
