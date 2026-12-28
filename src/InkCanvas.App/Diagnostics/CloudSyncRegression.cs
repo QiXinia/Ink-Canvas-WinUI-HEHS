@@ -1,8 +1,14 @@
+using System.Net;
+using System.Net.Security;
+using System.Reflection;
+using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 using InkCanvas.App.Services;
 using InkCanvas.App.Views;
 using InkCanvas.Controls.Controls;
 using InkCanvas.Core.Ink;
+using InkCanvas.Core.Localization;
+using InkCanvas.Core.Presentation;
 using InkCanvas.Host.Contracts;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -25,12 +31,44 @@ internal static class CloudSyncRegression
         services.Settings.Archive.DefaultDirectory = Path.Combine(directory, "boards");
         using var shell = new ShellController(services);
         shell.Start(); shell.StartInClickThrough();
-        SettingsWindow window = null;
+        Window window = null;
         try
         {
             Check("cloud module exports its optional service", services.Modules.HasExport<ICloudSyncService>());
+            var presentations = services.Modules.GetExport<ICloudPresentationService>();
+            Check("cloud module exports its same-account presentation service", presentations is not null);
+            Check("presentations require signing in", presentations?.OpenPresentationConnection() is null);
             Check("cloud module contributes its own settings page", services.ModuleSettings.Pages.Any(page => page.Name == "云同步"));
-            window = new SettingsWindow(services, shell: shell); window.Activate(); window.SelectCategory("云同步");
+            string configuration = Environment.GetEnvironmentVariable("INKCANVAS_CLOUD_TEST_CONNECTION");
+            using var testConnection = string.IsNullOrEmpty(configuration) ? null : JsonDocument.Parse(await File.ReadAllTextAsync(configuration));
+            if (testConnection is not null && testConnection.RootElement.TryGetProperty("caFile", out var caPath))
+            {
+                string serviceUrl = testConnection.RootElement.GetProperty("serviceUrl").GetString();
+                using var authority = InstallLoopbackDiagnosticClient(presentations, serviceUrl, caPath.GetString());
+                var view = (FrameworkElement)presentations.GetType().GetMethod("CreateSettingsView")!.Invoke(presentations, null);
+                window = new Window { Content = new ScrollViewer { Content = view } };
+                window.Activate();
+                await Until(() => view.ActualWidth > 0);
+                Descendants(view).OfType<TextBox>().Single(box => Equals(box.Header, Loc.T("modules.other.cloudSync.view.serviceHeader"))).Text = serviceUrl;
+                Descendants(view).OfType<TextBox>().Single(box => Equals(box.Header, Loc.T("modules.other.cloudSync.view.account"))).Text = testConnection.RootElement.GetProperty("email").GetString();
+                Descendants(view).OfType<PasswordBox>().Single(box => Equals(box.Header, Loc.T("modules.other.cloudSync.view.password"))).Password = testConnection.RootElement.GetProperty("password").GetString();
+                Invoke(CloudButton("modules.other.cloudSync.view.signIn"));
+                await Until(() => presentations.OpenPresentationConnection() is not null);
+                Check("the production account view signs in over trusted loopback HTTPS", true);
+                var publisher = presentations.OpenPresentationConnection();
+                var viewer = presentations.OpenPresentationConnection();
+                await CheckPresentationsAsync(publisher, viewer, Check);
+                Invoke(CloudButton("modules.other.cloudSync.view.logout"));
+                await Until(() => Descendants(view).OfType<TextBlock>().Any(block => block.Text == Loc.T("modules.other.cloudSync.view.loggedOut")));
+                Check("logging out revokes both presentation connections", publisher.AccountLifetime.IsCancellationRequested && viewer.AccountLifetime.IsCancellationRequested);
+                return;
+
+                Button CloudButton(string key) => Descendants(view).OfType<Button>()
+                    .Single(button => AutomationProperties.GetName(button) == Loc.T(key));
+            }
+            var settings = new SettingsWindow(services, updater: null, shell, rosterDirectory: null, initialCategory: "云同步");
+            window = settings;
+            window.Activate();
             await Task.Delay(120);
             var root = (FrameworkElement)window.Content;
             var endpoint = Descendants(root).OfType<TextBox>().Single(box => box.Header?.ToString() == "HTTPS 同步服务地址");
@@ -47,10 +85,8 @@ internal static class CloudSyncRegression
                 catch (InvalidDataException) { rejected = true; }
                 Check("import rejects sensitive settings groups", rejected);
             }
-            string configuration = Environment.GetEnvironmentVariable("INKCANVAS_CLOUD_TEST_CONNECTION");
-            if (!string.IsNullOrEmpty(configuration))
+            if (testConnection is not null)
             {
-                using var testConnection = JsonDocument.Parse(await File.ReadAllTextAsync(configuration));
                 endpoint.Text = testConnection.RootElement.GetProperty("serviceUrl").GetString();
                 Descendants(root).OfType<TextBox>().Single(box => box.Header?.ToString() == "账号").Text = testConnection.RootElement.GetProperty("email").GetString();
                 Descendants(root).OfType<PasswordBox>().Single(box => box.Header?.ToString() == "密码").Password = testConnection.RootElement.GetProperty("password").GetString();
@@ -98,6 +134,79 @@ internal static class CloudSyncRegression
             shell.Dispose(); Application.Current.Exit();
         }
         void Check(string check, bool passed) => checks.Add(new { check, passed });
+    }
+
+    private static X509Certificate2 InstallLoopbackDiagnosticClient(ICloudPresentationService module, string serviceUrl, string caFile)
+    {
+        // The loopback fixture supplies a CA that only lives for this test. Production
+        // CloudSync continues to use the operating system's normal HTTPS trust policy.
+        if (!Uri.TryCreate(serviceUrl, UriKind.Absolute, out var address) || address.Scheme != Uri.UriSchemeHttps
+            || !IPAddress.TryParse(address.Host, out var ip) || !ip.Equals(IPAddress.Loopback))
+            throw new InvalidOperationException("The cloud diagnostic CA is restricted to a loopback HTTPS fixture.");
+        var authority = X509Certificate2.CreateFromPem(File.ReadAllText(caFile));
+        try
+        {
+            var handler = new SocketsHttpHandler
+            {
+                AllowAutoRedirect = false, UseProxy = false,
+                SslOptions = new SslClientAuthenticationOptions
+                {
+                    CertificateChainPolicy = new X509ChainPolicy
+                    {
+                        TrustMode = X509ChainTrustMode.CustomRootTrust,
+                        CustomTrustStore = { authority },
+                        DisableCertificateDownloads = true,
+                        RevocationMode = X509RevocationMode.NoCheck,
+                    },
+                },
+            };
+            var field = module.GetType().GetField("_api", BindingFlags.Instance | BindingFlags.NonPublic)
+                ?? throw new InvalidOperationException("Cloud diagnostic could not locate the native client.");
+            using var original = (HttpClient)field.GetValue(module);
+            field.SetValue(module, new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(20) });
+            return authority;
+        }
+        catch { authority.Dispose(); throw; }
+    }
+
+    private static async Task CheckPresentationsAsync(ICloudPresentationConnection publisher, ICloudPresentationConnection viewer,
+        Action<string, bool> check)
+    {
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = limit.Token;
+        var lab = await publisher.StartAsync("lab", "Pendulum", token);
+        var screen = await publisher.StartAsync("screen", "Screen", token);
+        try
+        {
+            var rooms = await viewer.ListAsync(token);
+            check("the second connection can list both presentations", rooms.Any(room => room.Id == lab.Id) && rooms.Any(room => room.Id == screen.Id));
+            var reading = await viewer.ReceiveAsync(lab, 0, token);
+            check("an empty presentation has not captured data", reading is { Revision: 0, Jpeg: null, Experiment: null });
+            var frame = new ExperimentFrame(1, 1, "Pendulum", true, "Time", "s", [0, .25], [new("X", "m/s²", [4, -2])]);
+            await publisher.PublishAsync(lab, new(1, Experiment: frame), token);
+            reading = await viewer.ReceiveAsync(lab, 0, token);
+            check("native cloud viewer decodes experiment metadata and samples", reading?.Experiment?.Channels[0].Unit == "m/s²" &&
+                reading.Experiment.Channels[0].Values[1] == -2);
+            var unchanged = await viewer.ReceiveAsync(lab, 1, token);
+            check("polling an unchanged presentation returns its revision only", unchanged is { Revision: 1, Jpeg: null, Experiment: null });
+            using var target = new Microsoft.Graphics.Canvas.CanvasRenderTarget(Microsoft.Graphics.Canvas.CanvasDevice.GetSharedDevice(), 360, 240, 96);
+            using (var draw = target.CreateDrawingSession()) draw.Clear(Microsoft.UI.Colors.SteelBlue);
+            using var memory = new Windows.Storage.Streams.InMemoryRandomAccessStream();
+            await target.SaveAsync(memory, Microsoft.Graphics.Canvas.CanvasBitmapFileFormat.Jpeg).AsTask(token);
+            using var reader = new Windows.Storage.Streams.DataReader(memory.GetInputStreamAt(0));
+            var jpeg = new byte[checked((int)memory.Size)];
+            await reader.LoadAsync((uint)jpeg.Length).AsTask(token);
+            reader.ReadBytes(jpeg);
+            await publisher.PublishAsync(screen, new(1, Jpeg: jpeg), token);
+            check("native cloud screen preserves the published JPEG", (await viewer.ReceiveAsync(screen, 0, token)).Jpeg.AsSpan().SequenceEqual(jpeg));
+        }
+        finally
+        {
+            await publisher.StopAsync(lab, token);
+            await publisher.StopAsync(screen, token);
+        }
+        check("stopping publication removes both sessions and their frames", (await viewer.ListAsync(token)).All(room => room.Id != lab.Id && room.Id != screen.Id)
+            && await viewer.ReceiveAsync(lab, 1, token) is null && await viewer.ReceiveAsync(screen, 1, token) is null);
     }
     private static async Task Until(Func<bool> condition)
     {

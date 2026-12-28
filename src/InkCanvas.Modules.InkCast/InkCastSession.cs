@@ -41,6 +41,8 @@ internal sealed class InkCastSession : IDisposable
     private readonly string _mode;
     private readonly Func<int, CancellationToken, Task<InkCastPageState>> _pages;
     private readonly Func<InkCastPresentation, CancellationToken, Task> _present;
+    private readonly Func<CancellationToken, Task<byte[]>> _project;
+    private readonly InkCastLiveMode _liveMode;
     private readonly bool _live;
     private int _started;
     private bool _disposed;
@@ -73,11 +75,19 @@ internal sealed class InkCastSession : IDisposable
 
     internal InkCastSession(IPAddress local, InkAction outgoing = null, TimeSpan? lifetime = null,
         Func<int, CancellationToken, Task<InkCastPageState>> pages = null,
-        Func<InkCastPresentation, CancellationToken, Task> present = null, bool live = false)
+        Func<InkCastPresentation, CancellationToken, Task> present = null, bool live = false,
+        InkCastLiveMode liveMode = InkCastLiveMode.None, Func<CancellationToken, Task<byte[]>> project = null)
     {
         if (pages is not null && outgoing is not null) throw new ArgumentException("Pair one operation at a time.", nameof(pages));
         if ((present is not null && (pages is not null || outgoing is not null)) || (live && present is null))
             throw new ArgumentException("Pair one operation at a time.", nameof(present));
+        if (liveMode switch
+            {
+                InkCastLiveMode.None => project is not null,
+                InkCastLiveMode.Lab or InkCastLiveMode.Screen => present is null || live || project is not null,
+                InkCastLiveMode.Project => project is null || present is not null || pages is not null || outgoing is not null,
+                _ => true,
+            }) throw new ArgumentException("Choose one presentation source or destination.", nameof(liveMode));
         var duration = lifetime ?? TimeSpan.FromMinutes(2);
         if (duration <= TimeSpan.Zero || duration > TimeSpan.FromMinutes(2)) throw new ArgumentOutOfRangeException(nameof(lifetime));
         if (!local.Equals(IPAddress.Loopback) && !LocalAddresses().Contains(local))
@@ -86,9 +96,17 @@ internal sealed class InkCastSession : IDisposable
         _outgoing = outgoing?.Encode();
         _pages = pages;
         _present = present;
+        _project = project;
         _live = live;
-        _mode = present is not null ? (live ? "live" : "media") :
-            pages is not null ? "pages" : outgoing is null ? "push" : "pull"; // relative to the mobile client
+        _liveMode = liveMode;
+        _mode = liveMode switch
+        {
+            InkCastLiveMode.Lab => "lab",
+            InkCastLiveMode.Screen => "screen",
+            InkCastLiveMode.Project => "project",
+            _ => present is not null ? (live ? "live" : "media") :
+                pages is not null ? "pages" : outgoing is null ? "push" : "pull",
+        };
         _credential = Encoding.ASCII.GetBytes(Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(24)));
         var now = DateTimeOffset.UtcNow;
         _certificate = SessionCertificate(local, now);
@@ -166,6 +184,16 @@ internal sealed class InkCastSession : IDisposable
                     return null;
                 }
 
+                if (_liveMode != InkCastLiveMode.None)
+                {
+                    life.Token.ThrowIfCancellationRequested();
+                    _timeout.CancelAfter(TimeSpan.FromMinutes(30));
+                    await stream.WriteAsync(Ready, life.Token).ConfigureAwait(false);
+                    if (_project is null) await ReceiveLiveAsync(stream, life.Token).ConfigureAwait(false);
+                    else await ProjectAsync(stream, life.Token).ConfigureAwait(false);
+                    return null;
+                }
+
                 if (_present is not null)
                 {
                     life.Token.ThrowIfCancellationRequested();
@@ -201,6 +229,48 @@ internal sealed class InkCastSession : IDisposable
         {
             _listener.Stop();
             ForgetTicket();
+        }
+    }
+
+    private async Task ReceiveLiveAsync(SslStream stream, CancellationToken token)
+    {
+        int lastSequence = 0;
+        bool received = false;
+        while (true)
+        {
+            using var frameLifetime = CancellationTokenSource.CreateLinkedTokenSource(token);
+            frameLifetime.CancelAfter(TimeSpan.FromSeconds(45));
+            var item = await InkCastPresentation.ReadLiveAsync(stream, _liveMode, frameLifetime.Token).ConfigureAwait(false);
+            if (item is null)
+            {
+                if (received) return;
+                throw new InvalidDataException("No presentation frame was received.");
+            }
+            if (item.Experiment is { } experiment)
+            {
+                if (experiment.Seq <= lastSequence || lastSequence == 0 && experiment.Seq != 1)
+                    throw new InvalidDataException("Unexpected experiment frame sequence.");
+                lastSequence = experiment.Seq;
+            }
+
+            await _present(item, frameLifetime.Token).WaitAsync(frameLifetime.Token).ConfigureAwait(false);
+            await stream.WriteAsync(Received, frameLifetime.Token).ConfigureAwait(false);
+            received = true;
+        }
+    }
+
+    private async Task ProjectAsync(SslStream stream, CancellationToken token)
+    {
+        while (true)
+        {
+            using var frameLifetime = CancellationTokenSource.CreateLinkedTokenSource(token);
+            frameLifetime.CancelAfter(TimeSpan.FromSeconds(45));
+            var frame = await _project(frameLifetime.Token).WaitAsync(frameLifetime.Token).ConfigureAwait(false);
+            if (frame is null) return;
+            await InkCastPresentation.WriteScreenAsync(stream, frame, frameLifetime.Token).ConfigureAwait(false);
+            var reply = await ReadFrameAsync(stream, 128, frameLifetime.Token).ConfigureAwait(false);
+            if (!reply.AsSpan().SequenceEqual(Received.AsSpan(0, Received.Length - 1))) throw new InvalidDataException();
+            await Task.Delay(350, frameLifetime.Token).ConfigureAwait(false);
         }
     }
 

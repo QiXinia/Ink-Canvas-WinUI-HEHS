@@ -6,6 +6,7 @@ using System.Net.Sockets;
 using System.Security.Authentication;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
+using InkCanvas.Core.Presentation;
 using InkCanvas.Modules.InkCast;
 using Xunit;
 
@@ -174,6 +175,82 @@ public sealed class InkCastSessionTests
         if (tooLarge) BinaryPrimitives.WriteInt32BigEndian(wire.AsSpan(1), InkCastPresentation.MaxFrameBytes + 1);
         using var packet = new MemoryStream(wire);
         await Assert.ThrowsAsync<InvalidDataException>(() => InkCastPresentation.ReadAsync(packet, live, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task LabRequiresApprovalAndRejectsDuplicateFramesBeforeAcknowledgment()
+    {
+        using var stop = new CancellationTokenSource(Bound);
+        var sequences = new List<int>();
+        using var session = new InkCastSession(IPAddress.Loopback, liveMode: InkCastLiveMode.Lab, present: (item, _) =>
+        {
+            sequences.Add(item.Experiment.Seq);
+            return Task.CompletedTask;
+        });
+        var approval = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var serve = session.ExchangeAsync((_, _) => approval.Task, stop.Token);
+        var ticket = session.Ticket;
+        Assert.Equal("lab", ticket.Split('|')[1]);
+        using var stream = await Connect(session.Endpoint, ticket, stop.Token);
+        await stream.WriteAsync(Greeting(ticket, "lab"), stop.Token);
+        Assert.Contains("\"Type\":\"check\"", await Line(stream, stop.Token));
+        Assert.Empty(sequences);
+        approval.SetResult(true);
+        Assert.Contains("\"Type\":\"ready\"", await Line(stream, stop.Token));
+
+        var frame = new ExperimentFrame(1, 1, "Motion", true, "Time", "s", [0, .25], [new("X", "m/s²", [2, 4])]);
+        foreach (int sequence in new[] { 1, 4 })
+        {
+            await stream.WriteAsync(PresentationPacket(InkCastContent.Experiment, "", (frame with { Seq = sequence }).Encode()), stop.Token);
+            Assert.Equal("{\"Version\":2,\"Type\":\"received\"}", await Line(stream, stop.Token));
+        }
+        await stream.WriteAsync(PresentationPacket(InkCastContent.Experiment, "", (frame with { Seq = 4 }).Encode()), stop.Token);
+        await Assert.ThrowsAsync<InvalidDataException>(() => serve.WaitAsync(Bound));
+        await NoData(stream, stop.Token);
+        Assert.Equal(new[] { 1, 4 }, sequences);
+    }
+
+    [Fact]
+    public async Task WindowsProjectionWaitsForApprovalAndEachReceipt()
+    {
+        byte[] jpeg = [0xff, 0xd8, 0xff, 0xc0, 0, 8, 8, 0, 16, 0, 32, 0, 0xff, 0xd9];
+        int captures = 0;
+        using var stop = new CancellationTokenSource(Bound);
+        using var session = new InkCastSession(IPAddress.Loopback, liveMode: InkCastLiveMode.Project,
+            project: _ => Task.FromResult(Interlocked.Increment(ref captures) <= 2 ? jpeg : null));
+        var approval = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var serve = session.ExchangeAsync((_, _) => approval.Task, stop.Token);
+        var ticket = session.Ticket;
+        Assert.Equal("project", ticket.Split('|')[1]);
+        using var stream = await Connect(session.Endpoint, ticket, stop.Token);
+        await stream.WriteAsync(Greeting(ticket, "project"), stop.Token);
+        Assert.Contains("\"Type\":\"check\"", await Line(stream, stop.Token));
+        Assert.Equal(0, Volatile.Read(ref captures));
+        approval.SetResult(true);
+        Assert.Contains("\"Type\":\"ready\"", await Line(stream, stop.Token));
+
+        for (int expectedCount = 1; expectedCount <= 2; expectedCount++)
+        {
+            var frame = await InkCastPresentation.ReadLiveAsync(stream, InkCastLiveMode.Project, stop.Token);
+            Assert.Equal(InkCastContent.ScreenJpeg, frame.Kind);
+            Assert.Equal(jpeg, frame.Bytes);
+            Assert.Equal(expectedCount, Volatile.Read(ref captures));
+            await stream.WriteAsync("{\"Version\":2,\"Type\":\"received\"}\n"u8.ToArray(), stop.Token);
+        }
+        await serve.WaitAsync(Bound);
+        await NoData(stream, stop.Token);
+    }
+
+    [Theory]
+    [InlineData((int)InkCastContent.LiveJpeg, "", false)]
+    [InlineData((int)InkCastContent.ScreenJpeg, "photo.jpg", false)]
+    [InlineData((int)InkCastContent.ScreenJpeg, "", true)]
+    public async Task ScreenReceiveRejectsOutOfModeAndTruncatedFrames(int kind, string name, bool truncate)
+    {
+        byte[] jpeg = [0xff, 0xd8, 0xff, 0xc0, 0, 8, 8, 0, 16, 0, 32, 0, 0xff, 0xd9];
+        byte[] wire = PresentationPacket((InkCastContent)kind, name, jpeg);
+        using var packet = new MemoryStream(truncate ? wire[..^1] : wire);
+        await Assert.ThrowsAsync<InvalidDataException>(() => InkCastPresentation.ReadLiveAsync(packet, InkCastLiveMode.Screen, CancellationToken.None));
     }
 
     private static byte[] PresentationPacket(InkCastContent kind, string name, byte[] content)

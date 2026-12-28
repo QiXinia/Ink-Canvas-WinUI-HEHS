@@ -12,7 +12,7 @@ using Windows.Security.Credentials;
 
 namespace InkCanvas.Modules.CloudSync;
 
-internal sealed partial class CloudSyncService : ICloudSyncService, IDisposable
+internal sealed partial class CloudSyncService : ICloudSyncService, ICloudPresentationService, IDisposable
 {
     private static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower, PropertyNameCaseInsensitive = true, WriteIndented = true };
     private readonly ICloudSyncHost _host;
@@ -124,6 +124,7 @@ internal sealed partial class CloudSyncService : ICloudSyncService, IDisposable
     }
     private void AcceptLogin(LoginResult login)
     {
+        if (!string.IsNullOrEmpty(_state.UserId) && _state.UserId != login.User.Id) InvalidatePresentationAccount();
         _accessToken = login.AccessToken;
         _accessUntil = DateTimeOffset.UtcNow.AddSeconds(login.ExpiresIn);
         _state.UserId = login.User.Id;
@@ -272,6 +273,7 @@ internal sealed partial class CloudSyncService : ICloudSyncService, IDisposable
         if (_disposed) return;
         _disposed = true;
         _timer.Stop(); _lifetime.Cancel();
+        _presentationAccount.Cancel(); _presentationAccount.Dispose();
         _host.BoardSaved -= OnBoardSaved;
         _host.PreferencesSaved -= OnPreferencesSaved;
         _api.Dispose(); _objects.Dispose();

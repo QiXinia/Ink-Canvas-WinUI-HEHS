@@ -39,6 +39,8 @@ public interface IBoardPageControlHost
 
 public interface IInkCastPresentationHost
 {
+    ICloudPresentationService CloudPresentations => null;
+    Func<FrameworkElement> CapturePresentationBoard() => null;
     bool InsertPresentationImage(CanvasToolTarget target, string name, byte[] png, int width, int height);
     Task OpenPresentationPdfAsync(string path);
     Task ImportPresentationPdfAsync(string path);

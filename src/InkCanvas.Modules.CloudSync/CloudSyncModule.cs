@@ -12,6 +12,7 @@ public sealed class CloudSyncModule : IApplicationModule
         _service = new CloudSyncService(context.GetService<ICloudSyncHost>());
         context.RegisterCleanup(_service.Dispose);
         context.Export<ICloudSyncService>(_service);
+        context.Export<ICloudPresentationService>(_service);
         _service.RegisterAssistant(context);
         context.RegisterCleanup(context.GetService<IModuleSettingsRegistry>().Register(new(
             "inkcanvas.cloud-sync.settings", Loc.T("modules.other.cloudSync.module.name"), "\uE3C4", Loc.T("modules.other.cloudSync.settings.keywords"),

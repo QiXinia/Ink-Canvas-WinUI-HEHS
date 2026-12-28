@@ -1,5 +1,6 @@
 using System.Buffers.Text;
 using System.Buffers.Binary;
+using System.IO.Pipes;
 using System.Net;
 using System.Net.Security;
 using System.Net.Sockets;
@@ -11,6 +12,7 @@ using InkCanvas.App.Services;
 using InkCanvas.App.Views;
 using InkCanvas.Core.Ink;
 using InkCanvas.Core.Localization;
+using InkCanvas.Core.Presentation;
 using InkCanvas.Host.Contracts;
 using InkCanvas.Ink;
 using InkCanvas.Platform.Windows;
@@ -19,6 +21,7 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Automation.Provider;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
 
 namespace InkCanvas.App.Diagnostics;
 
@@ -55,6 +58,11 @@ internal static class InkCastRegression
             Check(handle?.Invoke(0) is { Index: 2, Count: 2, Busy: false }, "read main board without movement");
             Check(handle(2) is null && board.CurrentIndex == 1, "no arbitrary jumps");
             var command = shell.ExtensionCommands.Single(c => c.PluginId == "inkcanvas.inkcast" && c.CommandId == "open");
+            if (Environment.GetEnvironmentVariable("INKCANVAS_INKCAST_DEVICE_TEST") == "1")
+            {
+                await WaitForDeviceAsync();
+                return;
+            }
             var boardWindow = shell.MainBoardWindow;
             var more = BoardWindowRegression.Descendants(boardWindow.Content).OfType<Button>()
                 .First(button => AutomationProperties.GetName(button) == Loc.T("board.toolbar.more"));
@@ -149,6 +157,73 @@ internal static class InkCastRegression
             station = shell.OpenWindows.Single(w => w.GetType().Name == "InkCastWindow");
             await CheckPresentationAsync(station, shell, directory, Check, live: true);
 
+            checkpoint = "receive a mobile screen";
+            station = await OpenStationAsync();
+            await CheckPresentationAsync(station, shell, directory, Check, live: true, screen: true);
+            checkpoint = "receive and freeze experiment data";
+            station = await OpenStationAsync();
+            await CheckExperimentAsync(station, shell, directory, Check);
+            checkpoint = "project the current whiteboard";
+            station = await OpenStationAsync();
+            await CheckProjectionAsync(station, shell, Check);
+
+            async Task<Window> OpenStationAsync()
+            {
+                Invoke(await ReopenInkCastMenuAsync(shell.MainBoardWindow, command.Title));
+                await Until(() => shell.OpenWindows.Any(w => w.GetType().Name == "InkCastWindow" && ((FrameworkElement)w.Content).ActualWidth > 0));
+                var station = shell.OpenWindows.Single(w => w.GetType().Name == "InkCastWindow");
+                FieldOf<ComboBox>(station, "_addresses").SelectedItem = IPAddress.Loopback.ToString();
+                return station;
+            }
+
+            async Task WaitForDeviceAsync()
+            {
+                var station = await OpenStationAsync();
+                using var lifetime = new CancellationTokenSource(TimeSpan.FromMinutes(30));
+                station.Closed += (_, _) => lifetime.Cancel();
+                string lastTransfer = null;
+                try
+                {
+                    while (true)
+                    {
+                        // Test device automation can pass the current user's one-time ticket in memory.
+                        // Keep the real listener, session verification and approval controls unchanged.
+                        await using var pipe = new NamedPipeServerStream("InkCanvas-device-test-" + Environment.ProcessId,
+                            PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+                        await pipe.WaitForConnectionAsync(lifetime.Token);
+                        using var query = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+                        query.CancelAfter(TimeSpan.FromSeconds(3));
+                        try
+                        {
+                            string request = await ReadLineAsync(pipe, query.Token);
+                            string ticket = FieldOf<TextBlock>(station, "_pairingText").Text;
+                            string[] parts = ticket.Split('|');
+                            string answer = "";
+                            if (parts is ["INKCAST2", _, "127.0.0.1", var port, var expires, _, _])
+                            {
+                                if (request == "port") answer = port;
+                                if (request == "ticket" && lastTransfer != port + expires)
+                                {
+                                    lastTransfer = port + expires;
+                                    answer = ticket;
+                                }
+                            }
+                            else if (request == "number" && FieldOf<Button>(station, "_allow").Visibility == Visibility.Visible)
+                            {
+                                string number = FieldOf<TextBlock>(station, "_number").Text;
+                                if (number.Length == 6 && number.All(char.IsAsciiDigit)) answer = number;
+                            }
+                            Array.Clear(parts);
+                            var response = Encoding.ASCII.GetBytes(answer + '\n');
+                            try { await pipe.WriteAsync(response, query.Token); }
+                            finally { Array.Clear(response); }
+                        }
+                        catch (Exception failure) when (!lifetime.IsCancellationRequested && (failure is IOException or OperationCanceledException)) { }
+                    }
+                }
+                catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
+            }
+
             T Field<T>(string name) =>
                 (T)window.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window);
             async Task Write(string frame) => await stream.WriteAsync(Encoding.ASCII.GetBytes(frame + "\n"), limit.Token);
@@ -200,7 +275,7 @@ internal static class InkCastRegression
     }
 
     private static async Task CheckPresentationAsync(Window station, ShellController shell, string directory,
-        Action<bool, string> check, bool live)
+        Action<bool, string> check, bool live, bool screen = false)
     {
         static T Field<T>(Window window, string name) =>
             (T)window.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window);
@@ -208,10 +283,10 @@ internal static class InkCastRegression
         Field<ComboBox>(station, "_addresses").SelectedItem = IPAddress.Loopback.ToString();
         var code = Field<TextBlock>(station, "_pairingText");
         var commands = Field<List<Button>>(station, "_commands");
-        Invoke(commands.Single(button => Equals(button.Content, Loc.T(live ? "app.inkCast.live" : "app.inkCast.media"))));
+        Invoke(commands.Single(button => Equals(button.Content, Loc.T(screen ? "app.presentation.screenReceive" : live ? "app.inkCast.live" : "app.inkCast.media"))));
         await Until(() => !string.IsNullOrEmpty(code.Text));
         string[] parts = code.Text.Split('|');
-        string mode = live ? "live" : "media";
+        string mode = screen ? "screen" : live ? "live" : "media";
         check(parts[1] == mode, $"{mode} uses a dedicated ticket");
         var board = shell.Services.Board;
         int countBefore = board.GetSelectionElements().Count();
@@ -251,7 +326,7 @@ internal static class InkCastRegression
             byte[] alternate = await MakeImageAsync(live, alternate: true, limit.Token);
             await SendFrameAsync(alternate);
             var frozenFrame = Field<object>(viewer, "_frame");
-            check(!ReferenceEquals(firstFrame, frozenFrame), "the next camera image replaces the live frame");
+            check(!ReferenceEquals(firstFrame, frozenFrame), $"the next {mode} image replaces the live frame");
             Invoke(Field<Button>(viewer, "_freeze"));
             check(insert.IsEnabled && surface.IsHitTestVisible, "freezing enables ink and whiteboard insertion");
             await SendFrameAsync(first);
@@ -264,17 +339,18 @@ internal static class InkCastRegression
         controller.OnPointerMove(pointer with { X = 420, Y = 140 });
         controller.OnPointerUp(pointer with { X = 550, Y = 350 });
         check(controller.Document.Count == 1, "received picture accepts ink annotations");
-        await BoardWindowRegression.SaveVisual((FrameworkElement)viewer.Content, Path.Combine(directory, live ? "live-frozen.png" : "photo.png"));
+        await BoardWindowRegression.SaveVisual((FrameworkElement)viewer.Content, Path.Combine(directory, $"{mode}-preview.png"));
         Invoke(insert);
         await Until(() => board.GetSelectionElements().Count() == countBefore + 1);
         check(board.GetSelectionElements().Count() == countBefore + 1, "annotated picture is inserted in the target board");
         check(board.CurrentImages.Last().ContentType == "image/png" &&
             !board.CurrentImages.Last().Data.AsSpan().SequenceEqual(first), "inserted image contains a rendered copy");
+        if (screen) Invoke(Field<Button>(viewer, "_disconnect"));
         viewer.Close();
         if (live)
         {
-            try { check(await read.ReadLineAsync(limit.Token) is null, "closing the presentation disconnects the live camera"); }
-            catch (IOException) { check(true, "closing the presentation disconnects the live camera"); }
+            try { check(await read.ReadLineAsync(limit.Token) is null, $"disconnect closes the {mode} transport"); }
+            catch (IOException) { check(true, $"disconnect closes the {mode} transport"); }
         }
         station.Close();
 
@@ -282,7 +358,7 @@ internal static class InkCastRegression
         {
             byte[] name = live ? [] : "Photo.png"u8.ToArray();
             byte[] packet = new byte[7 + name.Length + image.Length];
-            packet[0] = live ? (byte)4 : (byte)2;
+            packet[0] = screen ? (byte)5 : live ? (byte)4 : (byte)2;
             BinaryPrimitives.WriteInt32BigEndian(packet.AsSpan(1), image.Length);
             BinaryPrimitives.WriteUInt16BigEndian(packet.AsSpan(5), (ushort)name.Length);
             name.CopyTo(packet, 7);
@@ -290,6 +366,147 @@ internal static class InkCastRegression
             await stream.WriteAsync(packet, limit.Token);
             check(await read.ReadLineAsync(limit.Token) == "{\"Version\":2,\"Type\":\"received\"}", "display acknowledged image");
         }
+    }
+
+    private static async Task CheckExperimentAsync(Window station, ShellController shell, string directory, Action<bool, string> check)
+    {
+        Start(station, "app.presentation.lab");
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        await using var stream = await ApproveAsync(station, "lab", check, limit.Token);
+        var model = new ExperimentFrame(1, 1, "Pendulum", true, "Time", "s", [0, .25, .5], [new("X", "m/s²", [2, -5, 4])]);
+        await SendAsync(model);
+        var viewer = shell.OpenWindows.Single(window => window.GetType().Name == "ExperimentPresentationWindow");
+        check(FieldOf<TextBlock>(viewer, "_heading").Text == "Pendulum", "the experiment label is shown in the native window");
+        var insert = FieldOf<Button>(viewer, "_insert");
+        check(!insert.IsEnabled, "the live curve cannot be inserted before a snapshot is chosen");
+        Invoke(FieldOf<Button>(viewer, "_freeze"));
+        await Until(() => insert.IsEnabled);
+        await SendAsync(model with { Seq = 2, Running = false });
+        check(FieldOf<ExperimentFrame>(viewer, "_shown").Seq == 1, "frozen experiment preserves the selected revision");
+        check(FieldOf<ExperimentFrame>(viewer, "_latest").Seq == 2, "incoming experiment data updates in the background");
+        int countBefore = shell.Services.Board.CurrentImages.Count;
+        await BoardWindowRegression.SaveVisual((FrameworkElement)viewer.Content, Path.Combine(directory, "lab-preview.png"));
+        Invoke(insert);
+        await Until(() => shell.Services.Board.CurrentImages.Count == countBefore + 1);
+        var chart = shell.Services.Board.CurrentImages.Last();
+        check(chart.ContentType == "image/png" && chart.Data.Length > 1024, "frozen curve inserts as a rendered whiteboard image");
+        Invoke(FieldOf<Button>(viewer, "_disconnect"));
+        await Until(() => FieldOf<bool>(viewer, "_ended"));
+        check(FieldOf<TextBlock>(viewer, "_status").Text == Loc.T("app.presentation.ended"), "experiment disconnect keeps the chosen snapshot");
+        viewer.Close(); station.Close();
+
+        async Task SendAsync(ExperimentFrame frame)
+        {
+            byte[] data = frame.Encode();
+            byte[] packet = new byte[7 + data.Length];
+            packet[0] = 6;
+            BinaryPrimitives.WriteInt32BigEndian(packet.AsSpan(1), data.Length);
+            data.CopyTo(packet, 7);
+            await stream.WriteAsync(packet, limit.Token);
+            check(await ReadLineAsync(stream, limit.Token) == "{\"Version\":2,\"Type\":\"received\"}", "native chart acknowledged the frame");
+        }
+    }
+
+    private static async Task CheckProjectionAsync(Window station, ShellController shell, Action<bool, string> check)
+    {
+        Start(station, "app.presentation.project");
+        Button boardChoice = null;
+        await Until(() => (boardChoice = VisualTreeHelper.GetOpenPopupsForXamlRoot(((FrameworkElement)station.Content).XamlRoot)
+            .SelectMany(popup => BoardWindowRegression.Descendants(popup.Child)).OfType<Button>()
+            .FirstOrDefault(button => Equals(button.Content, Loc.T("app.presentation.shareBoard")))) is not null);
+        Invoke(boardChoice);
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        await using var stream = await ApproveAsync(station, "project", check, limit.Token);
+        var board = shell.Services.Board;
+        var window = shell.MainBoardWindow;
+        var first = await ReceiveAsync();
+        var ink = board.Current;
+        byte[] changed = null;
+        var pen = new InkStroke(new StrokeAttributes { Color = new InkColor(255, 215, 64, 47), BaseWidth = 22 });
+        pen.AddPoint(60, 45); pen.AddPoint(325, 245); pen.AddPoint(630, 75); pen.Complete();
+        ink.Document.Add(pen);
+        window.PresentationSurface.InvalidateMeasure();
+        for (int attempt = 0; attempt < 6; attempt++)
+        {
+            changed = await ReceiveAsync();
+            if (!first.AsSpan().SequenceEqual(changed)) break;
+        }
+        check(!first.AsSpan().SequenceEqual(changed), "projected whiteboard includes newly added ink");
+        var pause = FieldOf<Button>(station, "_pauseProjection");
+        Invoke(pause);
+        var held = await ReceiveAsync();
+        var heldAgain = await ReceiveAsync();
+        check(held.AsSpan().SequenceEqual(heldAgain), "pausing retains the last projected frame");
+        check(!changed.AsSpan().SequenceEqual(heldAgain), "the paused JPEG includes a sharing status for the receiving device");
+        check(FieldOf<TextBlock>(station, "_peer").Text == Loc.T("app.presentation.paused"), "projection shows a paused sharing indicator");
+        Invoke(FieldOf<Button>(station, "_stop"));
+        await Until(() => FieldOf<TextBlock>(station, "_status").Text == Loc.T("app.presentation.ended"));
+        station.Close();
+
+        async Task<byte[]> ReceiveAsync()
+        {
+            byte[] header = new byte[7];
+            await stream.ReadExactlyAsync(header, limit.Token);
+            check(header[0] == 5 && header[5] == 0 && header[6] == 0, "native projection sends a screen frame with no file name");
+            byte[] jpeg = new byte[BinaryPrimitives.ReadInt32BigEndian(header.AsSpan(1))];
+            await stream.ReadExactlyAsync(jpeg, limit.Token);
+            PresentationScreen.ValidateJpeg(jpeg);
+            await stream.WriteAsync("{\"Version\":2,\"Type\":\"received\"}\n"u8.ToArray(), limit.Token);
+            return jpeg;
+        }
+    }
+
+    private static void Start(Window station, string key) =>
+        Invoke(FieldOf<List<Button>>(station, "_commands").Single(button => Equals(button.Content, Loc.T(key))));
+
+    private static T FieldOf<T>(Window window, string name) =>
+        (T)window.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window);
+
+    private static async Task<SslStream> ApproveAsync(Window station, string mode, Action<bool, string> check, CancellationToken token)
+    {
+        var code = FieldOf<TextBlock>(station, "_pairingText");
+        await Until(() => code.Text.Length > 0);
+        string[] fields = code.Text.Split('|');
+        check(fields[1] == mode, $"{mode} pairing uses its own mode");
+        var socket = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+        SslStream stream = null;
+        try
+        {
+            await socket.ConnectAsync(IPAddress.Loopback, int.Parse(fields[3]), token);
+            stream = new SslStream(new NetworkStream(socket, ownsSocket: true));
+            using var certificate = X509CertificateLoader.LoadCertificate(Base64Url.DecodeFromChars(fields[6]));
+            await stream.AuthenticateAsClientAsync(new SslClientAuthenticationOptions
+            {
+                TargetHost = IPAddress.Loopback.ToString(),
+                CertificateChainPolicy = new X509ChainPolicy
+                {
+                    TrustMode = X509ChainTrustMode.CustomRootTrust, CustomTrustStore = { certificate },
+                    DisableCertificateDownloads = true, RevocationMode = X509RevocationMode.Offline,
+                },
+            }, token);
+            await stream.WriteAsync(Encoding.ASCII.GetBytes("{\"Version\":2,\"Type\":\"pair\",\"Mode\":\"" + mode + "\",\"Token\":\"" + fields[5] + "\"}\n"), token);
+            check((await ReadLineAsync(stream, token)).Contains("\"Type\":\"check\""), $"{mode} waits for local verification");
+            var approve = FieldOf<Button>(station, "_allow");
+            await Until(() => approve.Visibility == Visibility.Visible);
+            Invoke(approve);
+            check(await ReadLineAsync(stream, token) == "{\"Version\":2,\"Type\":\"ready\"}", $"{mode} desktop approval completed");
+            return stream;
+        }
+        catch { stream?.Dispose(); socket.Dispose(); throw; }
+        finally { Array.Clear(fields); }
+    }
+
+    private static async Task<string> ReadLineAsync(Stream stream, CancellationToken token)
+    {
+        using var data = new MemoryStream();
+        byte[] next = new byte[1];
+        while (data.Length < 128)
+        {
+            if (await stream.ReadAsync(next, token) == 0) return null;
+            if (next[0] == '\n') return Encoding.ASCII.GetString(data.ToArray());
+            data.WriteByte(next[0]);
+        }
+        throw new InvalidDataException();
     }
 
     private static async Task<byte[]> MakeImageAsync(bool live, bool alternate, CancellationToken token)

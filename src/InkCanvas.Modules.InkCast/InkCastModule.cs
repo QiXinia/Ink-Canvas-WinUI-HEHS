@@ -91,6 +91,7 @@ internal sealed partial class InkCastWindow : Window
         {
             foreach (var child in _commands) child.IsEnabled = false;
             try { await run(); }
+            catch (System.Net.Http.HttpRequestException) { if (!_closed) _status.Text = Loc.T("app.inkCast.failed"); }
             catch (OperationCanceledException) { if (!_closed) _status.Text = Loc.T("app.inkCast.expired"); }
             catch (InvalidDataException) { if (!_closed) _status.Text = Loc.T("app.inkCast.invalid"); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException

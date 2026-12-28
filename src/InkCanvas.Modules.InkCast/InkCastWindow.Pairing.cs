@@ -51,6 +51,7 @@ internal sealed partial class InkCastWindow
                 Command(Loc.T("app.inkCast.live"), () => PairAsync(false, presentation: true, live: true))
             }
         });
+        BuildPresentationControls();
         _details.Header = Loc.T("app.inkCast.pair");
         _details.Content = _pairingText;
         AutomationProperties.SetName(_qr, Loc.T("app.inkCast.scan"));
@@ -69,7 +70,8 @@ internal sealed partial class InkCastWindow
             _approval?.TrySetResult(true);
         };
         _stop.Click += (_, _) => StopPairing();
-        var actions = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Center, Spacing = 8, Children = { _allow, _stop } };
+        var actions = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Center, Spacing = 8,
+            Children = { _allow, _pauseProjection, _stop } };
         var verification = new Border
         {
             CornerRadius = new CornerRadius(12), Padding = new Thickness(14),

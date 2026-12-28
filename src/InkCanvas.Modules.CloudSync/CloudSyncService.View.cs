@@ -55,6 +55,8 @@ internal sealed partial class CloudSyncService
             string account = email.Text.Trim().ToLowerInvariant();
             if (password.Password.Length < 12) throw new ArgumentException(Loc.T("modules.other.cloudSync.view.passwordLength"));
             string previousEndpoint = _state.ServiceUrl;
+            if (endpoint != previousEndpoint || account != _state.Email) InvalidatePresentationAccount();
+            _changingPresentationAccount = true;
             _state.ServiceUrl = endpoint;
             LoginResult login;
             try
@@ -64,6 +66,7 @@ internal sealed partial class CloudSyncService
                     : await SendAsync<LoginResult>(HttpMethod.Post, "v1/auth/register", new { email = account, password = password.Password, invitation = invitation.Password }, false);
             }
             catch { _state.ServiceUrl = previousEndpoint; throw; }
+            finally { _changingPresentationAccount = false; }
             if (_state.ServiceUrl != previousEndpoint || login.User.Id != _state.UserId)
             {
                 _state.Pending.Clear(); _state.PreferenceVersion = 0;
@@ -105,9 +108,12 @@ internal sealed partial class CloudSyncService
         var publish = Action(Loc.T("modules.other.cloudSync.view.publishLocal"), () => RestorePreferencesAsync(true));
         var logout = Action(Loc.T("modules.other.cloudSync.view.logout"), async () =>
         {
+            InvalidatePresentationAccount();
+            _changingPresentationAccount = true;
             try { await SendAsync<System.Text.Json.JsonElement>(HttpMethod.Post, "v1/auth/logout"); }
             finally
             {
+                _changingPresentationAccount = false;
                 StoreRefresh(null); _accessToken = null; _state.Enabled = _state.SyncPreferences = false; _state.UserId = "";
                 _state.Pending.Clear(); _state.PreferenceVersion = 0; _state.PreferencesDirty = false;
                 enabled.IsOn = preferences.IsOn = false; Save(); files.Children.Clear(); Status(Loc.T("modules.other.cloudSync.view.loggedOut"));

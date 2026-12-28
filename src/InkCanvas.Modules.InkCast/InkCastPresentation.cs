@@ -1,11 +1,13 @@
 using System.Buffers.Binary;
 using System.Text;
+using InkCanvas.Core.Presentation;
 
 namespace InkCanvas.Modules.InkCast;
 
-internal enum InkCastContent : byte { Jpeg = 1, Png = 2, Pdf = 3, LiveJpeg = 4 }
+internal enum InkCastContent : byte { Jpeg = 1, Png = 2, Pdf = 3, LiveJpeg = 4, ScreenJpeg = 5, Experiment = 6 }
+internal enum InkCastLiveMode { None, Screen, Project, Lab }
 
-internal sealed record InkCastPresentation(InkCastContent Kind, string Name, byte[] Bytes)
+internal sealed record InkCastPresentation(InkCastContent Kind, string Name, byte[] Bytes, ExperimentFrame Experiment = null)
 {
     internal const int MaxFileBytes = 24 * 1024 * 1024;
     internal const int MaxFrameBytes = 512 * 1024;
@@ -44,4 +46,37 @@ internal sealed record InkCastPresentation(InkCastContent Kind, string Name, byt
         InkCastContent.Png => bytes.StartsWith(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }),
         _ => bytes.StartsWith(new byte[] { 255, 216, 255 })
     };
+
+    internal static async Task<InkCastPresentation> ReadLiveAsync(Stream input, InkCastLiveMode mode, CancellationToken token)
+    {
+        byte[] header = new byte[7];
+        if (await input.ReadAsync(header.AsMemory(0, 1), token).ConfigureAwait(false) == 0) return null;
+        try
+        {
+            await input.ReadExactlyAsync(header.AsMemory(1), token).ConfigureAwait(false);
+            var kind = (InkCastContent)header[0];
+            int length = BinaryPrimitives.ReadInt32BigEndian(header.AsSpan(1));
+            var expected = mode == InkCastLiveMode.Lab ? InkCastContent.Experiment : InkCastContent.ScreenJpeg;
+            int maximum = expected == InkCastContent.Experiment ? ExperimentFrame.MaxBytes : PresentationScreen.MaxBytes;
+            if (kind != expected || length <= 0 || length > maximum || header[5] != 0 || header[6] != 0)
+                throw new InvalidDataException("Invalid InkCast presentation header.");
+
+            byte[] bytes = new byte[length];
+            await input.ReadExactlyAsync(bytes, token).ConfigureAwait(false);
+            if (kind == InkCastContent.Experiment) return new(kind, "", bytes, ExperimentFrame.Parse(bytes));
+            PresentationScreen.ValidateJpeg(bytes);
+            return new(kind, "", bytes);
+        }
+        catch (EndOfStreamException error) { throw new InvalidDataException("Incomplete InkCast presentation frame.", error); }
+    }
+
+    internal static async Task WriteScreenAsync(Stream output, byte[] jpeg, CancellationToken token)
+    {
+        PresentationScreen.ValidateJpeg(jpeg);
+        byte[] header = new byte[7];
+        header[0] = (byte)InkCastContent.ScreenJpeg;
+        BinaryPrimitives.WriteInt32BigEndian(header.AsSpan(1), jpeg.Length);
+        await output.WriteAsync(header, token).ConfigureAwait(false);
+        await output.WriteAsync(jpeg, token).ConfigureAwait(false);
+    }
 }

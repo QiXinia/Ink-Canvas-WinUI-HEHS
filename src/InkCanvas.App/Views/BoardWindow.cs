@@ -139,6 +139,7 @@ public sealed partial class BoardWindow : Window
     private bool _closed;
     internal bool IsClosed => _closed;
     internal long CachedBoardRasterBytes => _drawingLayers.RasterBytes;
+    internal FrameworkElement PresentationSurface => _surfaceHost;
     internal int DrawingSurfaceCount => _drawingLayers.SurfaceCount;
     internal bool IdleResourcesReleased => _idleResources.IsReleased;
     private readonly WindowIdleResources _idleResources;

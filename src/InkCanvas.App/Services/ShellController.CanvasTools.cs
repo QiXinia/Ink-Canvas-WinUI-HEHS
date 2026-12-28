@@ -18,6 +18,7 @@ public sealed partial class ShellController
         IBoardPageControlHost, IInkCastPresentationHost
     {
         public IAiDocumentBridge DocumentAi => shell._documentAi;
+        public ICloudPresentationService CloudPresentations => shell.Services.Modules.GetExport<ICloudPresentationService>();
         public string DataDirectory => shell.Services.Store.Directory;
         public string ArchiveDirectory => Core.Settings.ArchivePolicy.ResolveDirectory(shell.Services.Settings.Archive.DefaultDirectory);
         public CanvasToolTarget CaptureTarget() => new(shell.ActiveController, shell.DocumentActive ? "document" : shell._sideBoardTarget ? "sideboard" : shell._board is null ? "screen" : "board", !shell.DocumentActive || shell._documentWorkspace.CanEdit);
@@ -54,6 +55,15 @@ public sealed partial class ShellController
                 if (step != 0 && !busy) window.NavigateExistingPage(board.CurrentIndex + step);
                 return Current() ? new BoardPageStatus(board.CurrentIndex + 1, board.PageCount, busy) : null;
             };
+        }
+
+        public Func<FrameworkElement> CapturePresentationBoard()
+        {
+            if (shell._board is not { AvailableForPageControl: true } board || shell._sideBoardTarget) return null;
+            long generation = shell._boardControlGeneration;
+            return () => !shell._disposed && !shell._exiting && shell._boardControlGeneration == generation
+                && ReferenceEquals(shell._board, board) && board.AvailableForPageControl && !shell._sideBoardTarget
+                ? board.PresentationSurface : null;
         }
 
         public bool InsertPresentationImage(CanvasToolTarget target, string name, byte[] png, int width, int height)

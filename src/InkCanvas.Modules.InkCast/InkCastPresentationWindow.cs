@@ -35,6 +35,8 @@ internal sealed class InkCastPresentationWindow : Window
     private readonly CancellationTokenSource _lifetime = new();
     private readonly TouchIconButton _freeze, _pen, _marker, _eraser, _undo;
     private readonly Button _insert, _openPdf, _insertPdf;
+    private readonly Button _disconnect;
+    private readonly bool _screen;
     private InkCastPresentation _pdf;
     private ImageFrame _frame;
     private string _name;
@@ -42,13 +44,14 @@ internal sealed class InkCastPresentationWindow : Window
 
     private sealed record ImageFrame(byte[] Pixels, int Width, int Height);
 
-    internal InkCastPresentationWindow(ICanvasToolsHost host, CanvasToolTarget target, bool live)
+    internal InkCastPresentationWindow(ICanvasToolsHost host, CanvasToolTarget target, bool live, bool screen = false, Action disconnect = null)
     {
         _host = host;
         _target = target;
         _actions = host as IInkCastPresentationHost;
         _live = live;
-        Title = Loc.T(live ? "app.inkCast.live" : "app.inkCast.media");
+        _screen = screen;
+        Title = Loc.T(screen ? "app.presentation.screenShare" : live ? "app.inkCast.live" : "app.inkCast.media");
         _controller.ConfigurePenColors(new InkColor(255, 237, 53, 48), new InkColor(255, 255, 216, 48));
         _controller.ConfigureGestures(zoom: false, translate: false, rotate: false);
         _controller.CurrentAttributes.BaseWidth = 4;
@@ -63,6 +66,12 @@ internal sealed class InkCastPresentationWindow : Window
         _insert = Add("app.construction.insertBoard", InsertImageAsync);
         _openPdf = Add("app.inkCast.openReceivedPdf", OpenPdfAsync);
         _insertPdf = Add("app.inkCast.insertReceivedPdf", ImportPdfAsync);
+        if (disconnect is not null)
+        {
+            _disconnect = new Button { Content = Loc.T("controls.desktopMcp.disconnect"), MinHeight = 44 };
+            _disconnect.Click += (_, _) => disconnect();
+            _tools.Children.Add(_disconnect);
+        }
         var layout = new Grid { Padding = new Thickness(18), RowSpacing = 12 };
         layout.RowDefinitions.Add(new() { Height = GridLength.Auto });
         layout.RowDefinitions.Add(new() { Height = new GridLength(1, GridUnitType.Star) });
@@ -94,7 +103,7 @@ internal sealed class InkCastPresentationWindow : Window
             _image.Source = null;
             _ink.Dispose();
         };
-        _status.Text = Loc.T("app.inkCast.waitingMedia");
+        _status.Text = Loc.T(_screen ? "app.presentation.noData" : "app.inkCast.waitingMedia");
         Refresh();
     }
 
@@ -151,6 +160,7 @@ internal sealed class InkCastPresentationWindow : Window
         _freeze.Label = Loc.T(_frozen ? "modules.other.visualizer.toolbar.resumeLive" : "modules.other.visualizer.toolbar.freeze");
         AutomationProperties.SetName(_freeze, _freeze.Label);
         _freeze.IsEnabled = _frame is not null && !_busy;
+        if (_disconnect is not null) _disconnect.IsEnabled = _live;
         _pen.IsSelected = annotate && _controller.Tool == InkTool.Pen;
         _marker.IsSelected = annotate && _controller.Tool == InkTool.Highlighter;
         _eraser.IsSelected = annotate && _controller.Tool == InkTool.Eraser;
@@ -183,21 +193,22 @@ internal sealed class InkCastPresentationWindow : Window
             BitmapPixelFormat.Bgra8, frame.Width, frame.Height, BitmapAlphaMode.Premultiplied);
         var source = new SoftwareBitmapSource();
         await source.SetBitmapAsync(bitmap).AsTask(token);
-        if (_closed || _frozen || _busy || (_live && item.Kind != InkCastContent.LiveJpeg)) return;
+        var liveKind = _screen ? InkCastContent.ScreenJpeg : InkCastContent.LiveJpeg;
+        if (_closed || _frozen || _busy || (_live && item.Kind != liveKind)) return;
         _frame = frame;
-        _name = _live ? Loc.T("app.inkCast.live") : Path.GetFileNameWithoutExtension(item.Name);
+        _name = _live ? Title : Path.GetFileNameWithoutExtension(item.Name);
         _stage.Width = 960f * frame.Width / Math.Max(frame.Width, frame.Height);
         _stage.Height = 960f * frame.Height / Math.Max(frame.Width, frame.Height);
         _image.Source = source;
-        _status.Text = _live ? Loc.T("app.inkCast.liveRunning") : item.Name;
+        _status.Text = _live ? Loc.T(_screen ? "app.presentation.screenShare" : "app.inkCast.liveRunning") : item.Name;
         Refresh();
     }
 
-    internal void StreamEnded()
+    internal void StreamEnded(string status = null)
     {
         if (_closed || !_live) return;
         _live = false;
-        _status.Text = Loc.T("app.inkCast.liveEnded");
+        _status.Text = Loc.T(status ?? "app.inkCast.liveEnded");
         Refresh();
     }
 
@@ -219,7 +230,7 @@ internal sealed class InkCastPresentationWindow : Window
             _controller.History.Clear();
         }
         _frozen = !_frozen;
-        _status.Text = Loc.T(_frozen ? "app.inkCast.frozen" : "app.inkCast.liveRunning");
+        _status.Text = Loc.T(_frozen ? "app.inkCast.frozen" : _screen ? "app.presentation.screenShare" : "app.inkCast.liveRunning");
     }
 
     private async Task InsertImageAsync()
@@ -292,7 +303,7 @@ internal sealed class InkCastPresentationWindow : Window
         uint max = Math.Max(decoder.PixelWidth, decoder.PixelHeight);
         if (max == 0 || max > 16000 || (ulong)decoder.PixelWidth * decoder.PixelHeight > 48_000_000)
             throw new InvalidDataException("InkCast image size exceeded.");
-        double scale = Math.Min(1, (item.Kind == InkCastContent.LiveJpeg ? 960d : 2200d) / max);
+        double scale = Math.Min(1, (item.Kind is InkCastContent.LiveJpeg or InkCastContent.ScreenJpeg ? 960d : 2200d) / max);
         var transform = new BitmapTransform
         {
             ScaledWidth = Math.Max(1u, (uint)(decoder.PixelWidth * scale)),
