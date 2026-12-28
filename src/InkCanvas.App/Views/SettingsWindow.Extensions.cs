@@ -108,7 +108,7 @@ public sealed partial class SettingsWindow
             ShowNotification(Loc.T("settings.extensions.saveFailed", ex.Message)); QueueRebuild();
             return;
         }
-        if (id is "inkcanvas.inkcast" or "inkcanvas.easytier")
+        if (id is "inkcanvas.inkcast" or "inkcanvas.easytier" or "inkcanvas.cloud-sync")
         {
             _services.Modules.ApplyEnabledPreference(id, _services.ExtensionPreferences.DisabledModules);
             QueueRebuild();

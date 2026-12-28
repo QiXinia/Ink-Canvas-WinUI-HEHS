@@ -49,7 +49,10 @@ internal static class CloudSyncRegression
                 using var authority = InstallLoopbackDiagnosticClient(presentations, serviceUrl, caPath.GetString(), out var accessFixture);
                 if (Environment.GetEnvironmentVariable("INKCANVAS_CLOUD_TEST_SHUTDOWN") == "1")
                 {
-                    await CheckPublicationShutdownAsync(services, presentations, testConnection.RootElement, authority, Check);
+                    var extensionSettings = new SettingsWindow(services, updater: null, shell, rosterDirectory: null,
+                        initialCategory: Loc.T("settings.nav.modules"));
+                    window = extensionSettings;
+                    await CheckPublicationShutdownAsync(services, extensionSettings, presentations, testConnection.RootElement, authority, Check);
                     return;
                 }
                 var view = (FrameworkElement)presentations.GetType().GetMethod("CreateSettingsView")!.Invoke(presentations, null);
@@ -179,7 +182,7 @@ internal static class CloudSyncRegression
         },
     };
 
-    private static async Task CheckPublicationShutdownAsync(AppServices services, ICloudPresentationService module,
+    private static async Task CheckPublicationShutdownAsync(AppServices services, SettingsWindow settings, ICloudPresentationService module,
         JsonElement fixture, X509Certificate2 authority, Action<string, bool> check)
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(24));
@@ -223,8 +226,13 @@ internal static class CloudSyncRegression
             var current = module.OpenPresentationConnection();
             var active = await PublishAsync(current);
             check("a new account lease can publish new frames before module shutdown", await CanReadAsync(active.Lab.Id) && await CanReadAsync(active.Screen.Id));
-            services.Modules.ApplyEnabledPreference("inkcanvas.cloud-sync", new HashSet<string>(StringComparer.Ordinal) { "inkcanvas.cloud-sync" });
-            check("module shutdown withdraws the cloud connection immediately", current.AccountLifetime.IsCancellationRequested
+            settings.Activate();
+            const string cloudId = "inkcanvas.cloud-sync";
+            string toggleName = Loc.T("modules.other.cloudSync.module.name") + Loc.T("settings.extensions.moduleSuffix");
+            await Until(() => CloudToggle() is { IsLoaded: true, IsEnabled: true, IsOn: true });
+            ToggleCloud(CloudToggle());
+            check("the Plugins switch persists the Cloud Sync opt-out", services.ExtensionStore.Load().DisabledModules.Contains(cloudId));
+            check("the Plugins switch withdraws the cloud connection immediately", current.AccountLifetime.IsCancellationRequested
                 && services.Modules.GetExport<ICloudPresentationService>() is null);
             bool cleared = false;
             for (int probe = 0; probe < 25; probe++)
@@ -233,6 +241,17 @@ internal static class CloudSyncRegression
                 await Task.Delay(120, token);
             }
             check("module shutdown removes both outgoing frames before the idle limit", cleared && await CanReadAsync(other));
+            await Until(() => CloudToggle() is { IsLoaded: true, IsEnabled: true, IsOn: false });
+            ToggleCloud(CloudToggle());
+            check("the Plugins switch enables a new cloud service without restarting",
+                services.Modules.GetExport<ICloudPresentationService>() is { } replacement && !ReferenceEquals(module, replacement)
+                && !services.ExtensionStore.Load().DisabledModules.Contains(cloudId)
+                && current.AccountLifetime.IsCancellationRequested);
+
+            ToggleSwitch CloudToggle() => Descendants(settings.Content).OfType<ToggleSwitch>()
+                .SingleOrDefault(toggle => AutomationProperties.GetName(toggle) == toggleName);
+            static void ToggleCloud(ToggleSwitch toggle) =>
+                ((IToggleProvider)new ToggleSwitchAutomationPeer(toggle).GetPattern(PatternInterface.Toggle)).Toggle();
         }
         finally
         {
