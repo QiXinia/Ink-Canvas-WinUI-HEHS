@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "sample": "handwriting-preview.json",
+  "scales": [0.5, 1, 2],
+  "modes": [2, 3],
+  "characterSpacing": [0.6, 1, 1.3, 1.8],
+  "baseWidth": 3,
+  "withinGlyph": [[3, 4], [3, 6]],
+  "betweenGlyphs": [[0, 4], [8, 10], [10, 11]],
+  "maxInternalDrift": 3,
+  "minSpacingResponse": 2
+}
