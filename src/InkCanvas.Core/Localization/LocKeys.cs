@@ -538,6 +538,12 @@ public static class LocKeys
     public const string App_PptNavigator_PreviewUnavailable = "app.pptNavigator.previewUnavailable";
     public const string App_Presentation_AccessLost = "app.presentation.accessLost";
     public const string App_Presentation_CaptureUnavailable = "app.presentation.captureUnavailable";
+    public const string App_Presentation_ChartKeyboard = "app.presentation.chartKeyboard";
+    public const string App_Presentation_ChartRange = "app.presentation.chartRange";
+    public const string App_Presentation_ChartResetRange = "app.presentation.chartResetRange";
+    public const string App_Presentation_ChartSample = "app.presentation.chartSample";
+    public const string App_Presentation_ChartZoomIn = "app.presentation.chartZoomIn";
+    public const string App_Presentation_ChartZoomOut = "app.presentation.chartZoomOut";
     public const string App_Presentation_ChooseScreen = "app.presentation.chooseScreen";
     public const string App_Presentation_ChooseSource = "app.presentation.chooseSource";
     public const string App_Presentation_Cloud = "app.presentation.cloud";
