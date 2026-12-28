@@ -359,6 +359,8 @@
   "app.presentation.labPermissionDenied": "Permission to use this experiment source was denied.",
   "app.smartScript.refinePage": "Chỉnh chữ viết tay trên lớp hiện tại",
   "app.smartScript.noChange": "Không có nét viết tay cần chỉnh",
+  "app.smartScript.original": "Nét gốc",
+  "app.smartScript.preview": "Xem trước",
   "app.easyTier.title": "EasyTier remote connections",
   "app.easyTier.notice": "Pair over your existing EasyTier private network.",
   "app.easyTier.route": "Connection route",

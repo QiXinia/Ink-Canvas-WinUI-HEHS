@@ -676,6 +676,7 @@
   "settings.writing.smartScript.strong": "強力",
   "settings.writing.smartScript.characterSpacing": "字元間距",
   "settings.writing.smartScript.lineSpacing": "行距",
-  "settings.writing.smartScript.straightenStrokes": "中文橫平豎直與折角規整",
+  "settings.writing.smartScript.straightenStrokes": "拉直筆畫",
+  "settings.writing.smartScript.optimizeCjk": "保留漢字折角與偏旁結構",
   "settings.writing.smartScript.alignLines": "自動拉平基線與行排版"
 }

@@ -676,6 +676,7 @@
   "settings.writing.smartScript.strong": "Kraftig",
   "settings.writing.smartScript.characterSpacing": "Tegnafstand",
   "settings.writing.smartScript.lineSpacing": "Linjeafstand",
-  "settings.writing.smartScript.straightenStrokes": "Ret CJK-streger og knæk op",
+  "settings.writing.smartScript.straightenStrokes": "Ret streger op",
+  "settings.writing.smartScript.optimizeCjk": "Bevar knæk og dele i CJK-tegn",
   "settings.writing.smartScript.alignLines": "Juster grundlinjer og linjer automatisk"
 }

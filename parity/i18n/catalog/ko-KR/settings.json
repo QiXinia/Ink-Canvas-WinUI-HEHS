@@ -676,6 +676,7 @@
   "settings.writing.smartScript.strong": "강하게",
   "settings.writing.smartScript.characterSpacing": "자간",
   "settings.writing.smartScript.lineSpacing": "행간",
-  "settings.writing.smartScript.straightenStrokes": "CJK 가로·세로 획 및 꺾임 정돈",
+  "settings.writing.smartScript.straightenStrokes": "획 곧게 펴기",
+  "settings.writing.smartScript.optimizeCjk": "한자의 꺾임과 부수 구조 유지",
   "settings.writing.smartScript.alignLines": "기준선 및 줄 맞춤 자동 정렬"
 }

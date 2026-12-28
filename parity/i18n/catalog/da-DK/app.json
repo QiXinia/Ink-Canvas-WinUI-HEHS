@@ -359,6 +359,8 @@
   "app.presentation.labPermissionDenied": "Permission to use this experiment source was denied.",
   "app.smartScript.refinePage": "Forbedr det aktuelle lag",
   "app.smartScript.noChange": "Ingen håndskrift at forbedre",
+  "app.smartScript.original": "Oprindelig skrift",
+  "app.smartScript.preview": "Eksempel",
   "app.easyTier.title": "EasyTier remote connections",
   "app.easyTier.notice": "Pair over your existing EasyTier private network.",
   "app.easyTier.route": "Connection route",

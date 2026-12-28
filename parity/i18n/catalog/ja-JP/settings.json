@@ -676,6 +676,7 @@
   "settings.writing.smartScript.strong": "強め",
   "settings.writing.smartScript.characterSpacing": "文字間隔",
   "settings.writing.smartScript.lineSpacing": "行間",
-  "settings.writing.smartScript.straightenStrokes": "漢字の縦横線と折れを整える",
+  "settings.writing.smartScript.straightenStrokes": "線をまっすぐにする",
+  "settings.writing.smartScript.optimizeCjk": "漢字の折れと部首の形を保つ",
   "settings.writing.smartScript.alignLines": "ベースラインと行揃えを自動調整"
 }

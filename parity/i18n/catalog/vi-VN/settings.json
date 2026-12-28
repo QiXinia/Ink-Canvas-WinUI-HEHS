@@ -676,6 +676,7 @@
   "settings.writing.smartScript.strong": "Mạnh",
   "settings.writing.smartScript.characterSpacing": "Khoảng cách ký tự",
   "settings.writing.smartScript.lineSpacing": "Giãn dòng",
-  "settings.writing.smartScript.straightenStrokes": "Nắn thẳng nét ngang dọc và góc gấp CJK",
+  "settings.writing.smartScript.straightenStrokes": "Nắn thẳng nét bút",
+  "settings.writing.smartScript.optimizeCjk": "Giữ góc gấp và bộ thủ của chữ Hán",
   "settings.writing.smartScript.alignLines": "Tự động căn đường cơ sở và dòng"
 }

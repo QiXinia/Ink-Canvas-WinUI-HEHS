@@ -359,6 +359,8 @@
   "app.presentation.labPermissionDenied": "未授权使用该实验数据源。",
   "app.smartScript.refinePage": "整理当前图层",
   "app.smartScript.noChange": "没有可整理的笔迹",
+  "app.smartScript.original": "原笔迹",
+  "app.smartScript.preview": "效果预览",
   "app.easyTier.title": "EasyTier 异地互联",
   "app.easyTier.notice": "通过已连接的 EasyTier 私有网络与远端设备配对。",
   "app.easyTier.route": "连接通道",

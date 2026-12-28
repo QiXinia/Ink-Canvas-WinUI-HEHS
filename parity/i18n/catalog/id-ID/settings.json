@@ -676,6 +676,7 @@
   "settings.writing.smartScript.strong": "Kuat",
   "settings.writing.smartScript.characterSpacing": "Jarak antar karakter",
   "settings.writing.smartScript.lineSpacing": "Jarak antar baris",
-  "settings.writing.smartScript.straightenStrokes": "Luruskan goresan dan lipatan CJK",
+  "settings.writing.smartScript.straightenStrokes": "Luruskan goresan",
+  "settings.writing.smartScript.optimizeCjk": "Pertahankan sudut dan komponen karakter CJK",
   "settings.writing.smartScript.alignLines": "Ratakan garis dasar dan baris otomatis"
 }

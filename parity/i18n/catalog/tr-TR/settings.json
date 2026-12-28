@@ -676,6 +676,7 @@
   "settings.writing.smartScript.strong": "Güçlü",
   "settings.writing.smartScript.characterSpacing": "Karakter aralığı",
   "settings.writing.smartScript.lineSpacing": "Satır aralığı",
-  "settings.writing.smartScript.straightenStrokes": "CJK çizgi ve köşelerini düzleştir",
+  "settings.writing.smartScript.straightenStrokes": "Çizgileri düzleştir",
+  "settings.writing.smartScript.optimizeCjk": "CJK karakterlerinin köşe ve köklerini koru",
   "settings.writing.smartScript.alignLines": "Taban çizgilerini ve satırları otomatik hizala"
 }

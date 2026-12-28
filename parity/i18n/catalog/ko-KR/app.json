@@ -359,6 +359,8 @@
   "app.presentation.labPermissionDenied": "Permission to use this experiment source was denied.",
   "app.smartScript.refinePage": "현재 레이어의 필기 다듬기",
   "app.smartScript.noChange": "다듬을 필기가 없습니다",
+  "app.smartScript.original": "원래 필기",
+  "app.smartScript.preview": "미리 보기",
   "app.easyTier.title": "EasyTier remote connections",
   "app.easyTier.notice": "Pair over your existing EasyTier private network.",
   "app.easyTier.route": "Connection route",

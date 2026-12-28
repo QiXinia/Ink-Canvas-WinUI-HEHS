@@ -676,6 +676,7 @@
   "settings.writing.smartScript.strong": "Stark",
   "settings.writing.smartScript.characterSpacing": "Teckenavstånd",
   "settings.writing.smartScript.lineSpacing": "Radavstånd",
-  "settings.writing.smartScript.straightenStrokes": "Räta upp CJK-streck och veck",
+  "settings.writing.smartScript.straightenStrokes": "Räta ut penndrag",
+  "settings.writing.smartScript.optimizeCjk": "Bevara hörn och radikaler i CJK-tecken",
   "settings.writing.smartScript.alignLines": "Justera baslinjer och rader automatiskt"
 }

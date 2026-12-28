@@ -676,6 +676,7 @@
   "settings.writing.smartScript.strong": "เข้มข้น",
   "settings.writing.smartScript.characterSpacing": "ระยะห่างตัวอักษร",
   "settings.writing.smartScript.lineSpacing": "ระยะห่างบรรทัด",
-  "settings.writing.smartScript.straightenStrokes": "ปรับเส้นตรงและมุมหักอักษร CJK",
+  "settings.writing.smartScript.straightenStrokes": "ปรับเส้นให้ตรง",
+  "settings.writing.smartScript.optimizeCjk": "คงมุมและส่วนประกอบของอักขระ CJK",
   "settings.writing.smartScript.alignLines": "จัดแนวเส้นฐานและบรรทัดอัตโนมัติ"
 }

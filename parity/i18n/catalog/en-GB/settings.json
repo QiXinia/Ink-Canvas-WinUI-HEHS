@@ -676,6 +676,7 @@
   "settings.writing.smartScript.strong": "Strong",
   "settings.writing.smartScript.characterSpacing": "Character spacing",
   "settings.writing.smartScript.lineSpacing": "Line spacing",
-  "settings.writing.smartScript.straightenStrokes": "Straighten CJK strokes and folds",
+  "settings.writing.smartScript.straightenStrokes": "Straighten strokes",
+  "settings.writing.smartScript.optimizeCjk": "Preserve CJK corners and radicals",
   "settings.writing.smartScript.alignLines": "Auto-align baselines and lines"
 }

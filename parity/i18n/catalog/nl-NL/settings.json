@@ -676,6 +676,7 @@
   "settings.writing.smartScript.strong": "Sterk",
   "settings.writing.smartScript.characterSpacing": "Tekenafstand",
   "settings.writing.smartScript.lineSpacing": "Regelafstand",
-  "settings.writing.smartScript.straightenStrokes": "CJK-lijnen en hoeken rechttrekken",
+  "settings.writing.smartScript.straightenStrokes": "Pennenstreken rechttrekken",
+  "settings.writing.smartScript.optimizeCjk": "Hoeken en radicalen van CJK-tekens behouden",
   "settings.writing.smartScript.alignLines": "Basislijnen en regels automatisch uitlijnen"
 }

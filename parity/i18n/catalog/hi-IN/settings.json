@@ -676,6 +676,7 @@
   "settings.writing.smartScript.strong": "प्रबल",
   "settings.writing.smartScript.characterSpacing": "अक्षर अंतराल",
   "settings.writing.smartScript.lineSpacing": "पंक्ति अंतराल",
-  "settings.writing.smartScript.straightenStrokes": "CJK रेखाओं और मोड़ों को सीधा करें",
+  "settings.writing.smartScript.straightenStrokes": "स्ट्रोक सीधे करें",
+  "settings.writing.smartScript.optimizeCjk": "CJK अक्षरों के कोने और घटक बनाए रखें",
   "settings.writing.smartScript.alignLines": "आधार रेखा और पंक्तियाँ स्वतः संरेखित करें"
 }

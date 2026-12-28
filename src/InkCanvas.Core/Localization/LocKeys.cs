@@ -659,6 +659,8 @@ public static class LocKeys
     public const string App_SlideNavigator_StatusCurrent = "app.slideNavigator.statusCurrent";
     public const string App_SlideNavigator_Title = "app.slideNavigator.title";
     public const string App_SmartScript_NoChange = "app.smartScript.noChange";
+    public const string App_SmartScript_Original = "app.smartScript.original";
+    public const string App_SmartScript_Preview = "app.smartScript.preview";
     public const string App_SmartScript_RefinePage = "app.smartScript.refinePage";
     public const string App_Snap_Circle = "app.snap.circle";
     public const string App_Snap_Line = "app.snap.line";
@@ -4823,6 +4825,7 @@ public static class LocKeys
     public const string Settings_Writing_SmartScript_LineSpacing = "settings.writing.smartScript.lineSpacing";
     public const string Settings_Writing_SmartScript_Note = "settings.writing.smartScript.note";
     public const string Settings_Writing_SmartScript_Off = "settings.writing.smartScript.off";
+    public const string Settings_Writing_SmartScript_OptimizeCjk = "settings.writing.smartScript.optimizeCjk";
     public const string Settings_Writing_SmartScript_StraightenStrokes = "settings.writing.smartScript.straightenStrokes";
     public const string Settings_Writing_SmartScript_Strong = "settings.writing.smartScript.strong";
     public const string Settings_Writing_SmartScript_Subtle = "settings.writing.smartScript.subtle";

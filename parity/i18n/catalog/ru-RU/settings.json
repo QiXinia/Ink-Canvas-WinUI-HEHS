@@ -676,6 +676,7 @@
   "settings.writing.smartScript.strong": "Сильно",
   "settings.writing.smartScript.characterSpacing": "Межсимвольный интервал",
   "settings.writing.smartScript.lineSpacing": "Межстрочный интервал",
-  "settings.writing.smartScript.straightenStrokes": "Выравнивать черты и изломы CJK",
+  "settings.writing.smartScript.straightenStrokes": "Выпрямлять штрихи",
+  "settings.writing.smartScript.optimizeCjk": "Сохранять углы и ключи иероглифов",
   "settings.writing.smartScript.alignLines": "Автовыравнивание базовых линий и строк"
 }

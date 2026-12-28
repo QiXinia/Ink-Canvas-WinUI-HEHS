@@ -359,6 +359,8 @@
   "app.presentation.labPermissionDenied": "Permission to use this experiment source was denied.",
   "app.smartScript.refinePage": "現在のレイヤーの手書きを整える",
   "app.smartScript.noChange": "整える手書きの線がありません",
+  "app.smartScript.original": "元の筆跡",
+  "app.smartScript.preview": "プレビュー",
   "app.easyTier.title": "EasyTier remote connections",
   "app.easyTier.notice": "Pair over your existing EasyTier private network.",
   "app.easyTier.route": "Connection route",

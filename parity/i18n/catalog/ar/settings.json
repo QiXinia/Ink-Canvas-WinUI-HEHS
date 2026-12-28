@@ -676,6 +676,7 @@
   "settings.writing.smartScript.strong": "قوي",
   "settings.writing.smartScript.characterSpacing": "تباعد الأحرف",
   "settings.writing.smartScript.lineSpacing": "تباعد الأسطر",
-  "settings.writing.smartScript.straightenStrokes": "تقويم خطوط وزوايا CJK",
+  "settings.writing.smartScript.straightenStrokes": "تقويم ضربات القلم",
+  "settings.writing.smartScript.optimizeCjk": "الحفاظ على زوايا الأحرف الآسيوية ومكوّناتها",
   "settings.writing.smartScript.alignLines": "محاذاة خطوط الأساس والأسطر تلقائياً"
 }

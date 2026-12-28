@@ -676,6 +676,7 @@
   "settings.writing.smartScript.strong": "Stark",
   "settings.writing.smartScript.characterSpacing": "Zeichenabstand",
   "settings.writing.smartScript.lineSpacing": "Zeilenabstand",
-  "settings.writing.smartScript.straightenStrokes": "CJK-Striche und Knicke begradigen",
+  "settings.writing.smartScript.straightenStrokes": "Striche begradigen",
+  "settings.writing.smartScript.optimizeCjk": "Ecken und Bestandteile von CJK-Zeichen erhalten",
   "settings.writing.smartScript.alignLines": "Grundlinien und Zeilen automatisch ausrichten"
 }
