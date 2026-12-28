@@ -85,9 +85,18 @@ internal sealed partial class PdfWorkspaceService(IDocumentWorkspaceHost host) :
                 return true;
             }
             await BeginOperationAsync(Loc.T("modules.pdf.module.opening"));
-            file = await OpenFileAsync(path);
+            file = await OpenFileAsync(path, async protectedFile =>
+            {
+                if (ReferenceEquals(_window, _operationWorkspace))
+                {
+                    _window.EndOperation();
+                    _operationWorkspace = new PdfWindow(host);
+                    await _operationWorkspace.BeginOperationAsync(Loc.T("modules.pdf.module.opening"), _operation);
+                }
+                renderer = await _operationWorkspace.OpenProtectedRendererAsync(protectedFile, _operation.Token);
+            });
             if (file is null) return false;
-            renderer = await PdfRasterizer.OpenAsync(file, _operation.Token);
+            renderer ??= await PdfRasterizer.OpenAsync(file, _operation.Token);
             if (_disposed) return false;
             if (!await host.CloseActiveBoardAsync()) return false;
             _operation.Token.ThrowIfCancellationRequested();
@@ -95,7 +104,7 @@ internal sealed partial class PdfWorkspaceService(IDocumentWorkspaceHost host) :
             {
                 previous.EndOperation(restoreDocument: false);
                 if (!await previous.CloseAsync()) return false;
-                _operationWorkspace = null;
+                if (ReferenceEquals(_operationWorkspace, previous)) _operationWorkspace = null;
             }
             else if (!await host.CloseActiveDocumentAsync()) return false;
             _operation.Token.ThrowIfCancellationRequested();
@@ -137,12 +146,21 @@ internal sealed partial class PdfWorkspaceService(IDocumentWorkspaceHost host) :
         WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle((Window)_window ?? host.Owner));
         var selected = await picker.PickSingleFileAsync(); return selected?.Path;
     }
-    private async Task<PdfAnnotationFile> OpenFileAsync(string path)
+    private async Task<PdfAnnotationFile> OpenFileAsync(string path, Func<PdfAnnotationFile, Task> openProtected = null)
     {
         string password = null;
         while (!_disposed)
         {
-            try { return await PdfAnnotationFile.OpenAsync(path, password, _operation.Token); }
+            try
+            {
+                var file = await PdfAnnotationFile.OpenAsync(path, password, _operation.Token);
+                try
+                {
+                    if (file.IsProtected && openProtected is not null) await openProtected(file);
+                    return file;
+                }
+                catch { file.Dispose(); throw; }
+            }
             catch (PdfPasswordRequiredException)
             {
                 var input = new PasswordBox { PlaceholderText = Loc.T("modules.pdf.module.passwordPlaceholder"), MinWidth = 280, MinHeight = 44 };
@@ -217,6 +235,7 @@ internal sealed partial class PdfWorkspaceService(IDocumentWorkspaceHost host) :
                 && _window.IsDirty && !await _window.SaveAsync()) return;
             await BeginOperationAsync(Loc.T("modules.pdf.module.preparingImport"));
             file = await OpenFileAsync(path); if (file is null) return;
+            if (!file.PermitsCopy) throw new UnauthorizedAccessException(Loc.T("modules.pdf.file.viewOnly"));
             var range = new TextBox { Text = "1-" + file.Pages.Count, PlaceholderText = Loc.T("modules.pdf.module.rangePlaceholder"), MinWidth = 280, MinHeight = 44 };
             var quality = new ComboBox { ItemsSource = new[] { Loc.T("modules.pdf.module.qualityStandard"), Loc.T("modules.pdf.module.qualityHigh") }, SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch, MinHeight = 44 };
             var error = new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.IndianRed) };

@@ -181,7 +181,7 @@ public sealed partial class PdfWindow
 
     private void SetSpacingTool(SpacingTool tool)
     {
-        if (!CanEdit || Controller is null || Controller.HasActiveInteraction) return;
+        if (Controller is null || Controller.HasActiveInteraction || (tool != SpacingTool.None && !CanEditPdfPages)) return;
         CancelSpacingDrag();
         ClearSpacingSelection();
         if (tool != SpacingTool.None)
@@ -271,7 +271,7 @@ public sealed partial class PdfWindow
 
     internal bool TrySelectSpacing(OverlayPointer sample)
     {
-        if (Controller.Tool != InkTool.Select || Controller.HasActiveInteraction || !CanEdit) return false;
+        if (Controller.Tool != InkTool.Select || Controller.HasActiveInteraction || !CanEditPdfPages) return false;
         if (!TryPagePoint(new(sample.X, sample.Y), out int page, out var point)) return false;
         var spacing = PageSpacing(page);
         if (spacing.IsEmpty) { ClearSpacingSelection(); return false; }
@@ -310,7 +310,7 @@ public sealed partial class PdfWindow
 
     internal bool TryDeleteLayoutSelection()
     {
-        if (_layoutSelection is not { } selected || !CanEdit || Controller.HasActiveInteraction) return false;
+        if (_layoutSelection is not { } selected || !CanEditPdfPages || Controller.HasActiveInteraction) return false;
         ChangeSpacing(selected.Page, PageSpacing(selected.Page).Remove(selected.Id), Loc.T("modules.pdf.spacing.deleteTitle"));
         return true;
     }
@@ -319,14 +319,14 @@ public sealed partial class PdfWindow
     {
         if (!CanEdit || Controller.HasActiveInteraction || _spacingDrag is not null) return;
         if (inkOnly) Controller.ClearHandwriting();
-        else if (PageSpacing(_pageIndex).IsEmpty) Controller.Clear();
+        else if (!CanEditPdfPages || PageSpacing(_pageIndex).IsEmpty) Controller.Clear();
         else ChangeSpacing(_pageIndex, PdfPageSpacing.Empty, Loc.T("modules.pdf.spacing.clear"), clearAll: true);
     }
 
     internal void ChangeSpacing(int page, PdfPageSpacing next, string name, bool clearAll = false)
     {
         var before = PageSpacing(page);
-        if (!CanEdit || !next.IsValid(_file.Pages[page]) || !clearAll && before == next) return;
+        if (!CanEditPdfPages || !next.IsValid(_file.Pages[page]) || !clearAll && before == next) return;
         NormalizeCrossPageInk();
         var controller = PageController(page);
         var original = controller.Document.Strokes.ToArray();

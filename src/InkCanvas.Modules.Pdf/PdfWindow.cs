@@ -74,7 +74,8 @@ public sealed partial class PdfWindow : Window, IDocumentWorkspace
     public InkController Controller { get; private set; }
     public Core.Settings.GestureSettings Gestures { get; } = new() { IsEnableMultiTouchMode = false };
     public bool SupportsViewRotation => false;
-    public bool CanEdit => _file is not null;
+    public bool CanEdit => _file is not null && (!_file.IsProtected || _file.ProtectedInkAvailable);
+    private bool CanEditPdfPages => CanEdit && !_file.IsProtected;
     public event Action ControllerChanged;
     public event Action InputBegan;
     public int PageIndex => _layout?.PositionOf(_pageIndex) ?? -1;
@@ -117,6 +118,26 @@ public sealed partial class PdfWindow : Window, IDocumentWorkspace
                 _lifetime.Dispose();
             }
         };
+    }
+
+    internal async Task<PdfRasterizer> OpenProtectedRendererAsync(PdfAnnotationFile file, CancellationToken token)
+    {
+        var bridge = await ProtectedPdfBridge.OpenAsync(_windowBody, file, token);
+        try
+        {
+            if (bridge.CanAnnotate && file.PermitsAnnotations && !file.HasSignatures)
+            {
+                var ink = await bridge.ReadInkAsync(file.Pages, token);
+                token.ThrowIfCancellationRequested();
+                file.InitializeProtectedInk(ink);
+            }
+            return new PdfRasterizer(bridge);
+        }
+        catch
+        {
+            bridge.Dispose();
+            throw;
+        }
     }
 
     internal void LoadDocument(PdfAnnotationFile file, PdfRasterizer rasterizer, Func<Task> open, Func<Task> import)
@@ -635,6 +656,7 @@ public sealed partial class PdfWindow : Window, IDocumentWorkspace
     public async Task<bool> SaveAsync(bool saveAs = false)
     {
         if (_closed || _saving || _cancelOperation is not null || _file is null) return false;
+        if (!CanEdit) { SetStatus(Loc.T("modules.pdf.file.viewOnly")); return false; }
         if (_spacingDrag is not null || _controllers.Values.Any(controller => controller.HasActiveInteraction)) { SetStatus(Loc.T("modules.pdf.view.finishStrokeBeforeSaving")); return false; }
         _saving = true;
         UpdateDocumentStatus();
@@ -642,7 +664,7 @@ public sealed partial class PdfWindow : Window, IDocumentWorkspace
         {
             _searchCancellation?.Cancel();
             string path = _targetPath;
-            if (saveAs || (_file.ReadOnly || _file.HasSignatures) && path.Equals(_file.SourcePath, StringComparison.OrdinalIgnoreCase))
+            if (saveAs || (_file.ReadOnly || _file.IsProtected || _file.HasSignatures) && path.Equals(_file.SourcePath, StringComparison.OrdinalIgnoreCase))
             {
                 var picker = new Windows.Storage.Pickers.FileSavePicker { SuggestedFileName = Path.GetFileNameWithoutExtension(path) + Loc.T("modules.pdf.document.annotationSuffix") };
                 picker.FileTypeChoices.Add(Loc.T("modules.pdf.document.untitled"), new List<string> { ".pdf" });
@@ -657,9 +679,13 @@ public sealed partial class PdfWindow : Window, IDocumentWorkspace
                 if (PageInk(page) is { Count: > 0 } ink) pages[page] = ink.Select(stroke => stroke.Clone()).ToArray();
             int version = _version;
             SetStatus(Loc.T("modules.pdf.save.saving"));
-            await _file.SaveAsync(path, pages,
-                _pageRotations.Select((turn, index) => (turn, index)).ToDictionary(item => item.index, item => item.turn),
-                new Dictionary<int, PdfPageSpacing>(_pageSpacing), _lifetime.Token, _pageOrder);
+            if (_file.IsProtected)
+                await _file.SaveProtectedInkAsync(path,
+                    (output, token) => _rasterizer.WriteProtectedInkAsync(output, pages, _file.Pages, token), _lifetime.Token);
+            else
+                await _file.SaveAsync(path, pages,
+                    _pageRotations.Select((turn, index) => (turn, index)).ToDictionary(item => item.index, item => item.turn),
+                    new Dictionary<int, PdfPageSpacing>(_pageSpacing), _lifetime.Token, _pageOrder);
             if (_targetPath != path)
             {
                 _targetPath = path;

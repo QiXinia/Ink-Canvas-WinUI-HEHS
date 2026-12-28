@@ -22,13 +22,19 @@ public sealed class PdfAnnotationFile : IDisposable
     private readonly Dictionary<int, IReadOnlyList<InkStroke>> _stored = new();
     private readonly Dictionary<int, PdfPageSpacing> _spacing = new();
     private readonly Dictionary<int, int> _rotations = new();
+    private readonly PdfProtection _protection;
     public string SourcePath { get; }
+    public string SnapshotPath => Path.Combine(_directory, "source.pdf");
     public string RenderPath { get; private set; }
     public string Password { get; }
     public IReadOnlyList<PdfPageGeometry> Pages { get; private set; }
     public IEnumerable<int> InkPages { get { lock (_inkLock) return _stored.Keys.ToArray(); } }
     public IReadOnlyList<PdfBookmark> Bookmarks { get; }
     public bool ReadOnly { get; }
+    public bool IsProtected => !string.IsNullOrEmpty(_protection.Filter);
+    public bool PermitsAnnotations { get; }
+    public bool PermitsCopy { get; }
+    public bool ProtectedInkAvailable { get; private set; }
     public bool HasSignatures { get; }
     public int UnrecognizedInkPages { get; private set; }
     private bool _disposed;
@@ -37,7 +43,11 @@ public sealed class PdfAnnotationFile : IDisposable
     private PdfAnnotationFile(string path, string password, string directory, PdfDocument document, bool readOnly, CancellationToken token)
     {
         SourcePath = Path.GetFullPath(path); Password = password; _directory = directory; ReadOnly = readOnly;
-        RenderPath = Path.Combine(directory, "source.pdf");
+        // PDFsharp keeps the reading security handler even when encryption for writing is inactive.
+        _protection = PdfProtection.Read(document);
+        PermitsAnnotations = !IsProtected || !ReadOnly || document.SecuritySettings.PermitAnnotations;
+        PermitsCopy = !IsProtected || document.SecuritySettings.PermitExtractContent;
+        RenderPath = SnapshotPath;
         RememberFile(SourcePath);
         var pages = new PdfPageGeometry[document.PageCount];
         for (int index = 0; index < pages.Length; index++)
@@ -106,7 +116,7 @@ public sealed class PdfAnnotationFile : IDisposable
                 {
                     var session = new PdfAnnotationFile(path, password, directory, document, readOnly, token);
                     if (session.Pages.Count == 0) throw new InvalidDataException(Loc.T("modules.pdf.file.noPages"));
-                    if (!readOnly && session.ExtractEditableContent(document, token))
+                    if (!session.IsProtected && !readOnly && session.ExtractEditableContent(document, token))
                     {
                         token.ThrowIfCancellationRequested();
                         session.RenderPath = Path.Combine(directory, "background.pdf");
@@ -241,7 +251,9 @@ public sealed class PdfAnnotationFile : IDisposable
         IReadOnlyDictionary<int, int> rotations, IReadOnlyDictionary<int, PdfPageSpacing> spacing, CancellationToken token = default,
         IReadOnlyList<int> pageOrder = null)
     {
+        token.ThrowIfCancellationRequested();
         target = Path.GetFullPath(target);
+        if (IsProtected) throw new UnauthorizedAccessException(Loc.T("modules.pdf.file.viewOnly"));
         if (ReadOnly && target.Equals(SourcePath, StringComparison.OrdinalIgnoreCase))
             throw new UnauthorizedAccessException(Loc.T("modules.pdf.file.viewOnly"));
         if (HasSignatures && target.Equals(SourcePath, StringComparison.OrdinalIgnoreCase)) throw new InvalidOperationException(Loc.T("modules.pdf.file.signed"));
@@ -281,12 +293,7 @@ public sealed class PdfAnnotationFile : IDisposable
     private void SaveCore(string target, IReadOnlyDictionary<int, IReadOnlyList<InkStroke>> pages, IReadOnlyDictionary<int, int> rotations,
         IReadOnlyDictionary<int, PdfPageSpacing> spacing, IReadOnlyList<PdfPageGeometry> dimensions, int[] pageOrder, CancellationToken token)
     {
-        if (_savedFiles.TryGetValue(target, out var expected))
-        {
-            var current = new FileInfo(target);
-            if (!current.Exists || current.Length != expected.Length || current.LastWriteTimeUtc != expected.Modified)
-                throw new IOException(Loc.T("modules.pdf.file.changedExternally"));
-        }
+        RequireCurrentFile(target);
         if (ReadOnly)
         {
             SaveImportedCopy(target, pages, rotations, spacing, dimensions, pageOrder, token);
@@ -308,6 +315,72 @@ public sealed class PdfAnnotationFile : IDisposable
         }
     }
 
+    public void InitializeProtectedInk(IReadOnlyDictionary<int, IReadOnlyList<InkStroke>> ink)
+    {
+        if (!IsProtected || !PermitsAnnotations || HasSignatures) return;
+        lock (_inkLock)
+            foreach (var page in ink) _stored.Add(page.Key, page.Value);
+        ProtectedInkAvailable = true;
+    }
+
+    public Task SaveProtectedInkAsync(string target, Func<Stream, CancellationToken, Task> write, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (!ProtectedInkAvailable) throw new UnauthorizedAccessException(Loc.T("modules.pdf.file.viewOnly"));
+        return WriteProtectedCopyAsync(Path.GetFullPath(target), write, token);
+    }
+
+    private async Task WriteProtectedCopyAsync(string target, Func<Stream, CancellationToken, Task> write, CancellationToken token)
+    {
+        await _gate.WaitAsync(token);
+        string temporary = Path.Combine(Path.GetDirectoryName(target)!, "." + Path.GetFileName(target) + "." + Guid.NewGuid().ToString("N") + ".tmp");
+        try
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (HasSignatures && target.Equals(SourcePath, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException(Loc.T("modules.pdf.file.signed"));
+            RequireCurrentFile(target);
+            await using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 128 * 1024, true))
+            {
+                await write(stream, token);
+                await stream.FlushAsync(token);
+                stream.Flush(flushToDisk: true);
+            }
+            await Task.Run(() =>
+            {
+                using var verified = PdfReader.Open(temporary, Password, PdfDocumentOpenMode.Import);
+                if (PdfProtection.Read(verified) != _protection || verified.PageCount != Pages.Count)
+                    throw new InvalidDataException(Loc.T("modules.pdf.file.viewOnly"));
+            }, token);
+            token.ThrowIfCancellationRequested();
+            RequireCurrentFile(target);
+            File.Move(temporary, target, true);
+            RememberFile(target);
+        }
+        finally
+        {
+            try { File.Delete(temporary); }
+            finally { _gate.Release(); }
+        }
+    }
+
+    private void RequireCurrentFile(string target)
+    {
+        if (!_savedFiles.TryGetValue(target, out var expected)) return;
+        var current = new FileInfo(target);
+        if (!current.Exists || current.Length != expected.Length || current.LastWriteTimeUtc != expected.Modified)
+            throw new IOException(Loc.T("modules.pdf.file.changedExternally"));
+    }
+
+    private readonly record struct PdfProtection(string Filter, int Version, int Revision, int Permissions)
+    {
+        internal static PdfProtection Read(PdfDocument document)
+        {
+            var elements = document.SecurityHandler.Elements;
+            return new(elements.GetName("/Filter"), elements.GetInteger("/V"), elements.GetInteger("/R"), elements.GetInteger("/P"));
+        }
+    }
+
     private void SaveImportedCopy(string target, IReadOnlyDictionary<int, IReadOnlyList<InkStroke>> pages,
         IReadOnlyDictionary<int, int> rotations, IReadOnlyDictionary<int, PdfPageSpacing> spacing,
         IReadOnlyList<PdfPageGeometry> dimensions, int[] pageOrder, CancellationToken token)
@@ -319,17 +392,6 @@ public sealed class PdfAnnotationFile : IDisposable
         document.Info.Subject = source.Info.Subject;
         document.Info.Keywords = source.Info.Keywords;
         document.Info.Creator = source.Info.Creator;
-        // Keep the supplied password on the annotated copy. A protected PDF opened
-        // without a password has no password to preserve, so its annotation copy can
-        // remain directly readable.
-        if (Password is not null)
-        {
-            string userPassword = Password ?? string.Empty;
-            document.SecuritySettings.UserPassword = userPassword;
-            document.SecuritySettings.OwnerPassword = Password ?? Guid.NewGuid().ToString("N");
-            document.SecuritySettings.PermitModifyDocument = true;
-            document.SecuritySettings.PermitAnnotations = true;
-        }
         for (int index = 0; index < source.PageCount; index++)
         {
             token.ThrowIfCancellationRequested();
@@ -620,6 +682,7 @@ public sealed class PdfAnnotationFile : IDisposable
 
     public async Task<string> ReadPageTextAsync(int index, CancellationToken token = default)
     {
+        if (!PermitsCopy) throw new UnauthorizedAccessException(Loc.T("modules.pdf.file.viewOnly"));
         await _gate.WaitAsync(token);
         try
         {

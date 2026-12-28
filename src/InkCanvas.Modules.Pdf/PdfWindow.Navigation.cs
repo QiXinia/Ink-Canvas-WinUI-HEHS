@@ -56,6 +56,7 @@ public sealed partial class PdfWindow
 
     internal void NavigationInputStarting(OverlayPointer sample)
     {
+        if (!CanEdit && Controller.Tool != InkTool.Pan) Controller.Tool = InkTool.Pan;
         if (Controller.AdvancedSelection is not null) { StopScrollMotion(); return; }
         NormalizeCrossPageInk();
         StopScrollMotion();

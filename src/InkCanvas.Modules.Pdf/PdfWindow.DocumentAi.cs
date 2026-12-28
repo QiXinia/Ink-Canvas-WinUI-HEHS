@@ -8,7 +8,7 @@ public sealed partial class PdfWindow
 {
     private void NotifyDocumentAi(string path)
     {
-        if (_host.DocumentAi?.Available != true) return;
+        if (_host.DocumentAi?.Available != true || !_file.PermitsCopy) return;
         string password = _file.Password;
         _host.DocumentAi.Saved(new(path, "inkcanvas.pdf") { ExportImages = (directory, token) => ExportAiPagesAsync(path, password, directory, token) });
     }
@@ -17,6 +17,7 @@ public sealed partial class PdfWindow
         [EnumeratorCancellation] CancellationToken token)
     {
         using var file = await PdfAnnotationFile.OpenAsync(path, password, token);
+        if (!file.PermitsCopy) yield break;
         await using var renderer = await PdfRasterizer.OpenAsync(path, password, token);
         for (int index = 0; index < file.Pages.Count; index++)
         {

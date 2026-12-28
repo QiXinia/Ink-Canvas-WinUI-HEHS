@@ -131,7 +131,7 @@ public sealed partial class PdfWindow
         _pageGrid.ItemContainerStyle.Setters.Add(new Setter(Control.VerticalContentAlignmentProperty, VerticalAlignment.Stretch));
         _pageGrid.ItemContainerStyle.Setters.Add(new Setter(Control.PaddingProperty, new Thickness(4)));
         _pageGrid.ItemsSource = _gridItems;
-        _pageGrid.CanDragItems = _pageGrid.CanReorderItems = _pageGrid.AllowDrop = CanEdit;
+        _pageGrid.CanDragItems = _pageGrid.CanReorderItems = _pageGrid.AllowDrop = CanEditPdfPages;
         _pageGrid.ContainerContentChanging += OrganizerContainerChanged;
         _pageGrid.SelectionChanged += (_, args) =>
         {
@@ -213,7 +213,7 @@ public sealed partial class PdfWindow
         return button;
     }
 
-    private bool CanOrganizePages => !_closed && !_saving && !_closing && CanEdit
+    private bool CanOrganizePages => !_closed && !_saving && !_closing && CanEditPdfPages
         && _spacingDrag is null && Controller is { HasActiveInteraction: false };
 
     internal void SetOrganizerOpen(bool open)

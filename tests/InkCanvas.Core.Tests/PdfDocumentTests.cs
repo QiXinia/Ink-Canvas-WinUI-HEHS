@@ -546,7 +546,7 @@ public sealed class PdfDocumentTests
     }
 
     [Fact]
-    public async Task UserPasswordCanSaveAnnotatedCopyWhileKeepingEncryption()
+    public async Task UserPasswordCannotWriteAnnotationsWhenPdfDisallowsThem()
     {
         string root = Path.Combine(Path.GetTempPath(), "inkcanvas-pdf-protected-copy-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
@@ -566,18 +566,23 @@ public sealed class PdfDocumentTests
             using (var file = await PdfAnnotationFile.OpenAsync(source, "reader"))
             {
                 Assert.True(file.ReadOnly);
-                await file.SaveAsync(saved, new Dictionary<int, IReadOnlyList<InkStroke>> { [0] = new[] { Stroke() } });
+                Assert.True(file.IsProtected);
+                Assert.False(file.PermitsAnnotations);
+                var ink = new Dictionary<int, IReadOnlyList<InkStroke>> { [0] = new[] { Stroke() } };
+                await Assert.ThrowsAsync<UnauthorizedAccessException>(() => file.SaveAsync(saved, ink));
+                file.InitializeProtectedInk(ink);
+                Assert.False(file.ProtectedInkAvailable);
+                await Assert.ThrowsAsync<UnauthorizedAccessException>(async () =>
+                    await file.SaveProtectedInkAsync(saved, (_, _) => throw new InvalidOperationException(), default));
             }
 
-            Assert.Contains("/Encrypt", Encoding.ASCII.GetString(File.ReadAllBytes(saved)));
-            using var reopened = await PdfAnnotationFile.OpenAsync(saved, "reader");
-            Assert.Single(reopened.GetInk(0));
+            Assert.False(File.Exists(saved));
         }
         finally { Directory.Delete(root, true); }
     }
 
     [Fact]
-    public async Task PasswordlessRestrictedPdfCanSaveAnnotatedCopy()
+    public async Task PasswordlessRestrictedPdfCannotSaveAnnotatedCopy()
     {
         string root = Path.Combine(Path.GetTempPath(), "inkcanvas-pdf-passwordless-copy-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
@@ -597,12 +602,61 @@ public sealed class PdfDocumentTests
             using (var file = await PdfAnnotationFile.OpenAsync(source))
             {
                 Assert.True(file.ReadOnly);
-                await file.SaveAsync(saved, new Dictionary<int, IReadOnlyList<InkStroke>> { [0] = new[] { Stroke() } });
+                Assert.True(file.IsProtected);
+                Assert.False(file.PermitsAnnotations);
+                await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+                    file.SaveAsync(saved, new Dictionary<int, IReadOnlyList<InkStroke>> { [0] = new[] { Stroke() } }));
             }
 
-            using var reopened = await PdfAnnotationFile.OpenAsync(saved);
-            Assert.Single(reopened.GetInk(0));
+            Assert.False(File.Exists(saved));
         }
         finally { Directory.Delete(root, true); }
+    }
+
+    [Fact]
+    public async Task ProtectedSaveRejectsOutputThatLosesOriginalEncryption()
+    {
+        string directory = Path.Combine(Path.GetTempPath(), "inkcanvas-pdf-protected-writer-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            string source = Path.Combine(directory, "protected.pdf");
+            string unprotected = Path.Combine(directory, "plain.pdf");
+            string target = Path.Combine(directory, "output.pdf");
+            using (var pdf = new PdfDocument())
+            {
+                pdf.AddPage();
+                pdf.SecuritySettings.UserPassword = "reader";
+                pdf.SecuritySettings.OwnerPassword = "owner";
+                pdf.SecuritySettings.PermitModifyDocument = false;
+                pdf.SecuritySettings.PermitAnnotations = true;
+                pdf.SecuritySettings.PermitExtractContent = false;
+                pdf.Save(source);
+            }
+            using (var pdf = new PdfDocument())
+            {
+                pdf.AddPage();
+                pdf.Save(unprotected);
+            }
+            using var file = await PdfAnnotationFile.OpenAsync(source, "reader");
+            Assert.True(file.IsProtected);
+            Assert.True(file.PermitsAnnotations);
+            Assert.False(file.PermitsCopy);
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => file.ReadPageTextAsync(0));
+            file.InitializeProtectedInk(new Dictionary<int, IReadOnlyList<InkStroke>>());
+            await Assert.ThrowsAsync<InvalidDataException>(() => file.SaveProtectedInkAsync(target, async (output, token) =>
+            {
+                await using var input = File.OpenRead(unprotected);
+                await input.CopyToAsync(output, token);
+            }, default));
+            Assert.False(File.Exists(target));
+            await file.SaveProtectedInkAsync(target, async (output, token) =>
+            {
+                await using var input = File.OpenRead(source);
+                await input.CopyToAsync(output, token);
+            }, default);
+            Assert.Equal(File.ReadAllBytes(source), File.ReadAllBytes(target));
+        }
+        finally { Directory.Delete(directory, true); }
     }
 }

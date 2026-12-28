@@ -10,4 +10,8 @@
     <ProjectReference Include="..\InkCanvas.Pdf\InkCanvas.Pdf.csproj" />
   </ItemGroup>
   <ItemGroup><Content Include="module.json;Licenses\*.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" /></ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\harmony\entry\src\main\resources\rawfile\pdf-fallback\**\*"
+      LogicalName="pdf-reader/%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
 </Project>

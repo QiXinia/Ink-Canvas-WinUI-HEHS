@@ -62,7 +62,7 @@ public sealed partial class PdfWindow
 
     private void RotatePages(int[] pages, int degrees)
     {
-        if (_saving || Controller.HasActiveInteraction || _spacingDrag is not null || degrees % 90 != 0
+        if (!CanEditPdfPages || _saving || Controller.HasActiveInteraction || _spacingDrag is not null || degrees % 90 != 0
             || degrees % 360 == 0 || pages.Length == 0) return;
         NormalizeCrossPageInk();
         var before = pages.Select(page => _pageRotations[page]).ToArray();

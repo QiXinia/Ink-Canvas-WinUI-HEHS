@@ -55,13 +55,13 @@ public sealed partial class PdfWindow
         var pageActions = new MenuFlyoutSubItem { Text = Loc.T("modules.pdf.contextMenu.rotatePage", _layout.PositionOf(page) + 1), Icon = new SymbolIcon(Symbol.Rotate) };
         pageActions.Items.Add(MenuCommand(Loc.T("modules.pdf.contextMenu.rotateClockwise"), Symbol.Rotate, () => RotatePages([page], 90)));
         pageActions.Items.Add(MenuCommand(Loc.T("modules.pdf.contextMenu.rotateCounterclockwise"), Symbol.Rotate, () => RotatePages([page], -90)));
-        menu.Items.Add(pageActions);
+        if (CanEditPdfPages) menu.Items.Add(pageActions);
         var layout = new MenuFlyoutSubItem { Text = Loc.T("modules.pdf.contextMenu.pageLayout"), Icon = new SymbolIcon(Symbol.View) };
         AddPageLayoutOptions(layout.Items);
         menu.Items.Add(layout);
         menu.Items.Add(MenuCommand(Loc.T("modules.pdf.contextMenu.pageManager"), Symbol.ViewAll, () => SetOrganizerOpen(true)));
         menu.Items.Add(MenuCommand(Loc.T("modules.pdf.contextMenu.searchDocument"), Symbol.Find, OpenSearch));
-        menu.Items.Add(MenuCommand(RegionImportLabel, Symbol.Crop, BeginRegionSelection));
+        if (_file.PermitsCopy) menu.Items.Add(MenuCommand(RegionImportLabel, Symbol.Crop, BeginRegionSelection));
         if (CanEdit)
         {
             menu.Items.Add(new MenuFlyoutSeparator());
@@ -94,7 +94,7 @@ public sealed partial class PdfWindow
             menu.Items.Add(MenuCommand(Loc.T("modules.pdf.contextMenu.openSelectedPage"), Symbol.OpenFile, OpenOrganizerSelection, _organizerOpenPage.IsEnabled));
             menu.Items.Add(MenuCommand(Loc.T("modules.pdf.contextMenu.rotateSelectedClockwise"), Symbol.Rotate, () => RotateOrganizerSelection(90), _organizerRotateRight.IsEnabled));
             menu.Items.Add(MenuCommand(Loc.T("modules.pdf.contextMenu.rotateSelectedCounterclockwise"), Symbol.Rotate, () => RotateOrganizerSelection(-90), _organizerRotateLeft.IsEnabled));
-            if (CanEdit)
+            if (CanEditPdfPages)
             {
                 menu.Items.Add(MenuCommand(Loc.T("modules.pdf.contextMenu.moveSelectedForward"), Symbol.Back, () => MoveOrganizerSelection(-1), _organizerPrevious.IsEnabled));
                 menu.Items.Add(MenuCommand(Loc.T("modules.pdf.contextMenu.moveSelectedBackward"), Symbol.Forward, () => MoveOrganizerSelection(1), _organizerNext.IsEnabled));

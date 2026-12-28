@@ -71,9 +71,12 @@ public sealed partial class PdfWindow
     internal string AssistantState() => JsonSerializer.Serialize(new { file = FilePath, page = PageIndex + 1, pages = _layout.Count, editable = CanEdit, unsaved = IsDirty });
     internal Task<string> AssistantReadPageAsync(int index, CancellationToken token) => _file.ReadPageTextAsync(SourcePage(index), token);
     internal async Task<string> AssistantSearchAsync(string query, CancellationToken token)
-        => JsonSerializer.Serialize((await _file.SearchAsync(query, token, _pageOrder))
+    {
+        if (!_file.PermitsCopy) throw new UnauthorizedAccessException(Loc.T("modules.pdf.file.viewOnly"));
+        return JsonSerializer.Serialize((await _file.SearchAsync(query, token, _pageOrder))
             .Select(hit => new { page = _layout.PositionOf(hit.PageIndex) + 1, hit.Preview })
             .Where(hit => hit.page > 0).OrderBy(hit => hit.page).Take(80));
+    }
     internal void AssistantGoToPage(int index)
     {
         if (Controller.HasActiveInteraction) throw new InvalidOperationException(Loc.T("modules.pdf.assistant.finishWriting"));
@@ -84,6 +87,7 @@ public sealed partial class PdfWindow
 
     internal async Task<byte[]> AssistantCaptureAsync(int index, CancellationToken token)
     {
+        if (!_file.PermitsCopy) throw new UnauthorizedAccessException(Loc.T("modules.pdf.file.viewOnly"));
         index = SourcePage(index);
         var page = _file.Pages[index];
         var expanded = DisplayGeometry(index);

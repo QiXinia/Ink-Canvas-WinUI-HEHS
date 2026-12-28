@@ -67,6 +67,7 @@ public sealed partial class PdfWindow
 
     private void BeginRegionSelection()
     {
+        if (!_file.PermitsCopy) return;
         if (_closed || _closing || _organizerOpen || !_viewHasLayout || IsRegionSelecting || _regionImportTask is not null || Controller.HasActiveInteraction) return;
         StopScrollMotion();
         if (_spacingTool != SpacingTool.None) SetSpacingTool(SpacingTool.None);

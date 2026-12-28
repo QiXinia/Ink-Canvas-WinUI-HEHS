@@ -22,6 +22,12 @@ public static class PdfRasterizerDiagnostics
         var checks = new List<object>();
         try
         {
+            if (Environment.GetEnvironmentVariable("INKCANVAS_PDF_PROTECTED_FIXTURES") is { Length: > 0 } fixtures)
+            {
+                await CheckProtectedInkAsync(host, fixtures, directory, Check);
+                await CheckCapacityAsync(fixtures, directory, Check);
+                return;
+            }
             string path = Path.Combine(directory, "lifetime.pdf");
             using (var fixture = new PdfSharp.Pdf.PdfDocument())
             {
@@ -155,6 +161,103 @@ public static class PdfRasterizerDiagnostics
                 new JsonSerializerOptions { WriteIndented = true }));
         }
         void Check(string check, bool passed, object detail = null) => checks.Add(new { check, passed, detail });
+    }
+
+    private static async Task CheckProtectedInkAsync(IDocumentWorkspaceHost host, string fixtures, string directory,
+        Action<string, bool, object> check)
+    {
+        const string password = "InkCanvas-PDF-fixture-user";
+        using var operation = new CancellationTokenSource(TimeSpan.FromMinutes(1));
+        var token = operation.Token;
+        string source = Path.Combine(fixtures, "encrypted-annotate.pdf");
+        string target = Path.Combine(directory, "encrypted-annotated.pdf");
+        byte[] original = await File.ReadAllBytesAsync(source, token);
+        var window = new PdfWindow(host);
+        window.Activate();
+        try
+        {
+            using (var file = await PdfAnnotationFile.OpenAsync(source, password, token))
+            await using (var renderer = await window.OpenProtectedRendererAsync(file, token))
+            {
+                check("authorized encrypted PDF supports editable ink", file.ProtectedInkAvailable, null);
+                byte[] png = await renderer.PreviewAsync(0, file.Pages[0], token);
+                check("encrypted page renders in the Windows workspace", Width(png) > 0 && Height(png) > 0, png.Length);
+                var stroke = new InkStroke(new StrokeAttributes { Color = InkColor.FromPackedArgb(0xffff0000), BaseWidth = 9,
+                    TaperKind = TaperKind.None });
+                stroke.AddPoint(40, 50);
+                stroke.AddPoint(90, 75);
+                stroke.Complete();
+                var pages = new Dictionary<int, IReadOnlyList<InkStroke>> { [0] = new[] { stroke } };
+                await file.SaveProtectedInkAsync(target, (output, ct) => renderer.WriteProtectedInkAsync(output, pages, file.Pages, ct), token);
+            }
+            using (var file = await PdfAnnotationFile.OpenAsync(target, password, token))
+            await using (var renderer = await window.OpenProtectedRendererAsync(file, token))
+            {
+                var strokes = file.GetInk(0);
+                check("saved encrypted PDF reopens with editable coordinates", file.IsProtected && strokes is [var stroke] &&
+                    Math.Abs(stroke.Points[0].X - 40) < .1 && Math.Abs(stroke.Points[0].Y - 50) < .1, strokes.Count);
+            }
+            foreach (string invalid in new string[] { null, "incorrect-fixture-password" })
+            {
+                bool passwordRequired = false;
+                try
+                {
+                    using var file = await PdfAnnotationFile.OpenAsync(target, invalid, token);
+                    if (file.IsProtected) await using (var renderer = await window.OpenProtectedRendererAsync(file, token)) { }
+                }
+                catch (PdfPasswordRequiredException) { passwordRequired = true; }
+                check(invalid is null ? "export requires a password" : "export rejects incorrect credentials", passwordRequired, null);
+            }
+            byte[] after = await File.ReadAllBytesAsync(source, token);
+            check("original encrypted document bytes remain unchanged", original.AsSpan().SequenceEqual(after), null);
+            string restricted = Path.Combine(fixtures, "encrypted-read-only.pdf");
+            using (var file = await PdfAnnotationFile.OpenAsync(restricted, password, token))
+            await using (var renderer = await window.OpenProtectedRendererAsync(file, token))
+                check("encrypted read-only PDF renders with editing disabled", !file.ProtectedInkAvailable &&
+                    (await renderer.PreviewAsync(0, file.Pages[0], token)).Length > 0, null);
+        }
+        finally { window.ForceClose(); }
+    }
+
+    private static async Task CheckCapacityAsync(string fixtures, string directory, Action<string, bool, object> check)
+    {
+        using var operation = new CancellationTokenSource(TimeSpan.FromMinutes(1));
+        var token = operation.Token;
+        foreach (var fixture in new[] { (Name: "size-200-mib.pdf", Bytes: (long?)(200L * 1024 * 1024), Pages: 2),
+                     (Name: "pages-2000.pdf", Bytes: (long?)null, Pages: 2000) })
+        {
+            string path = Path.Combine(fixtures, fixture.Name);
+            long size = new FileInfo(path).Length;
+            using var file = await PdfAnnotationFile.OpenAsync(path, token: token);
+            await using var renderer = await PdfRasterizer.OpenAsync(file, token);
+            byte[] first = await RenderPage(0);
+            byte[] last = await RenderPage(file.Pages.Count - 1);
+            check("native renderer opens and renders first and last pages of " + fixture.Name,
+                (fixture.Bytes is null || size == fixture.Bytes) && file.Pages.Count == fixture.Pages && Width(first) > 0 && Width(last) > 0,
+                new { size, pages = file.Pages.Count, first = first.Length, last = last.Length });
+
+            int lastIndex = file.Pages.Count - 1;
+            var stroke = new InkStroke(new StrokeAttributes { BaseWidth = 7 });
+            stroke.AddPoint(30, 50);
+            stroke.AddPoint(100, 90);
+            stroke.Complete();
+            string target = Path.Combine(directory, "saved-" + fixture.Name);
+            try
+            {
+                await file.SaveAsync(target, new Dictionary<int, IReadOnlyList<InkStroke>> { [lastIndex] = new[] { stroke } }, token);
+                using var reopened = await PdfAnnotationFile.OpenAsync(target, token: token);
+                check("native annotated save reopens with editable last-page ink of " + fixture.Name,
+                    reopened.Pages.Count == fixture.Pages && reopened.GetInk(lastIndex).Count == 1 && reopened.GetInk(0).Count == 0,
+                    new { size = new FileInfo(target).Length, pages = reopened.Pages.Count });
+            }
+            finally { File.Delete(target); }
+
+            Task<byte[]> RenderPage(int index)
+            {
+                var page = file.Pages[index];
+                return renderer.RenderAsync(index, page, new Rect(0, 0, page.DipWidth, page.DipHeight), 192 / (double)page.DipWidth, token);
+            }
+        }
     }
 
     private static async Task MeasureComplexOpenAsync(IDocumentWorkspaceHost host, string directory, Action<string, bool, object> check)

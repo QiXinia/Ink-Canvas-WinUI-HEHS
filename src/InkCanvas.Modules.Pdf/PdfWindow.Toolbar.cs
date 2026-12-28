@@ -85,7 +85,7 @@ public sealed partial class PdfWindow
             IsEnabled = true, Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent), BorderThickness = new Thickness(0),
         };
         AutomationProperties.SetName(_saveButton, Loc.T("modules.pdf.toolbar.save"));
-        ToolTipService.SetToolTip(_saveButton, _file.ReadOnly ? Loc.T("modules.pdf.toolbar.saveAsShortcut") : Loc.T("modules.pdf.toolbar.saveTooltip"));
+        ToolTipService.SetToolTip(_saveButton, _file.ReadOnly || _file.IsProtected ? Loc.T("modules.pdf.toolbar.saveAsShortcut") : Loc.T("modules.pdf.toolbar.saveTooltip"));
         _saveButton.Click += async (_, _) => await SaveAsync();
         _fileCommands.Children.Add(_sidebarToggle); _fileCommands.Children.Add(_organizerToggle);
         _fileCommands.Children.Add(_openButton); _fileCommands.Children.Add(_saveButton);
@@ -115,8 +115,8 @@ public sealed partial class PdfWindow
         _readButton = Command(Loc.T("modules.pdf.toolbar.readingMode"), "\uE736", ToggleReadMode);
         ToolTipService.SetToolTip(_readButton, Loc.T("modules.pdf.toolbar.readingModeTooltip"));
         _spacingButton = Command(Loc.T("modules.pdf.toolbar.spacing"), "\uE8A9", () => { });
-        _spacingButton.IsEnabled = CanEdit;
-        _spacingButton.Visibility = CanEdit ? Visibility.Visible : Visibility.Collapsed;
+        _spacingButton.IsEnabled = CanEditPdfPages;
+        _spacingButton.Visibility = CanEditPdfPages ? Visibility.Visible : Visibility.Collapsed;
         var spacingMenu = new MenuFlyout();
         (_insertSpacingItem, _guideItem) = AddSpacingCommands(spacingMenu.Items);
         _spacingButton.Flyout = spacingMenu;
@@ -129,6 +129,7 @@ public sealed partial class PdfWindow
         var importButton = new SplitButton
         {
             Content = importContent, Flyout = importMenu, MinHeight = 40, Padding = new Thickness(8, 4, 8, 4), CornerRadius = new CornerRadius(8),
+            Visibility = _file.PermitsCopy ? Visibility.Visible : Visibility.Collapsed,
         };
         AutomationProperties.SetName(importButton, Loc.T("modules.pdf.toolbar.importToBoard"));
         ToolTipService.SetToolTip(importButton, Loc.T("modules.pdf.toolbar.importTooltip"));
@@ -204,12 +205,12 @@ public sealed partial class PdfWindow
             MenuCommand(Loc.T("modules.pdf.toolbar.fitPage"), Symbol.FullScreen, () => Fit(FitMode.Page))]);
         var spacing = new MenuFlyoutSubItem { Text = Loc.T("modules.pdf.toolbar.spacing") };
         var (insert, guide) = AddSpacingCommands(spacing.Items);
-        if (CanEdit) Add(_documentCommands, [_spacingButton], [spacing]);
-        Add(_documentCommands, [importButton], [MenuCommand(Loc.T("modules.pdf.toolbar.importByPage"), Symbol.Page, async () => await import())]);
+        if (CanEditPdfPages) Add(_documentCommands, [_spacingButton], [spacing]);
+        if (_file.PermitsCopy) Add(_documentCommands, [importButton], [MenuCommand(Loc.T("modules.pdf.toolbar.importByPage"), Symbol.Page, async () => await import())]);
 
         var crop = MenuCommand(RegionImportLabel, Symbol.Crop, BeginRegionSelection);
         var backToReader = MenuCommand(Loc.T("modules.pdf.toolbar.backToReading"), Symbol.Back, () => SetOrganizerOpen(false));
-        menu.Items.Add(crop);
+        if (_file.PermitsCopy) menu.Items.Add(crop);
         menu.Items.Add(backToReader);
         var clear = MenuCommand(Loc.T("modules.pdf.toolbar.clearScreen"), Symbol.Delete, () => ClearCanvas(inkOnly: false));
         var clearInk = MenuCommand(Loc.T("modules.pdf.toolbar.clearInkOnly"), Symbol.Remove, () => ClearCanvas(inkOnly: true));
