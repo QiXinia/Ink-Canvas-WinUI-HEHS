@@ -16,7 +16,11 @@ public readonly record struct SmartScriptOptions(
     bool LevelBaseline,
     bool HarmonizeSlant,
     bool HarmonizeHeight,
-    bool HarmonizeSpacing)
+    bool HarmonizeSpacing,
+    float CharacterSpacing = 1f,
+    float LineSpacing = 1f,
+    bool StraightenStrokes = true,
+    bool OptimizeCjk = true)
 {
     public static SmartScriptOptions FromMode(SmartScriptMode mode) => mode switch
     {
@@ -25,6 +29,27 @@ public readonly record struct SmartScriptOptions(
         SmartScriptMode.Strong => new(0.90f, LevelBaseline: true, HarmonizeSlant: true, HarmonizeHeight: true, HarmonizeSpacing: true),
         _ => new(0f, false, false, false, false),
     };
+
+    public static SmartScriptOptions FromSettings(
+        SmartScriptMode mode,
+        float characterSpacing,
+        float lineSpacing,
+        bool straightenStrokes,
+        bool alignLines,
+        bool optimizeCjk = true)
+    {
+        var baseOptions = FromMode(mode);
+        float cs = float.IsFinite(characterSpacing) ? Math.Clamp(characterSpacing, 0.6f, 1.8f) : 1f;
+        float ls = float.IsFinite(lineSpacing) ? Math.Clamp(lineSpacing, 0.8f, 2.0f) : 1f;
+        return baseOptions with
+        {
+            LevelBaseline = baseOptions.LevelBaseline && alignLines,
+            CharacterSpacing = cs,
+            LineSpacing = ls,
+            StraightenStrokes = straightenStrokes,
+            OptimizeCjk = optimizeCjk,
+        };
+    }
 }
 
 /// <summary>
@@ -34,6 +59,8 @@ public readonly record struct SmartScriptOptions(
 /// <item>7-point cubic Savitzky-Golay denoising and speed-based width polish from <c>tmarkovski/longhand</c>.</item>
 /// <item>Sharp-corner-preserving RDP + Chaikin subdivision from <c>qiyangdev/PenGPTSwift</c>.</item>
 /// <item>Centripetal Catmull-Rom resampling and core-band/baseline leveling from <c>greydanus/pengpt</c>.</item>
+/// <item>CJK square-character centering, left-right radical clustering, right-angle corner protection,
+/// horizontal/vertical straightening, and fine character/line spacing controls.</item>
 /// </list>
 /// </summary>
 public static class SmartScriptEngine
@@ -43,7 +70,9 @@ public static class SmartScriptEngine
     private const float MaxBaselineAngleRad = 15f * MathF.PI / 180f;
     private const float MaxSlantAngleRad = 32f * MathF.PI / 180f;
     private const float MaxSlantCorrectionRad = 12f * MathF.PI / 180f;
+    private const float AxisStraightenAngleRad = 12f * MathF.PI / 180f;
     private const float ChangeThresholdSq = 0.04f; // 0.2 DIP squared
+    private const float NeighborChangeThresholdSq = 0.36f; // 0.6 DIP squared
 
     private sealed class StrokeWork
     {
@@ -55,12 +84,46 @@ public static class SmartScriptEngine
         public bool Changed { get; set; }
     }
 
+    private enum ClusterScript
+    {
+        Latin,
+        Cjk,
+        Punctuation,
+    }
+
     private sealed class GlyphCluster
     {
         public List<StrokeWork> Strokes { get; } = [];
         public Rect Bounds { get; set; } = Rect.Empty;
         public float BaselineY { get; set; }
+        public float InkCentroidY { get; set; }
+        public float HvRatio { get; set; }
+        public ClusterScript Script { get; set; } = ClusterScript.Latin;
         public bool HasBodyStroke { get; set; }
+        public bool IsFlatHorizontal { get; set; }
+        public bool IsNarrowVertical { get; set; }
+        public bool IsNarrowStem { get; set; }
+        public bool IsAscender { get; set; }
+        public bool IsDescender { get; set; }
+        public bool IsCjkCluster { get; set; }
+    }
+
+    private sealed class LineLayout
+    {
+        public List<StrokeWork> Strokes { get; }
+        public List<GlyphCluster> Clusters { get; set; } = [];
+        public List<GlyphCluster> BodyClusters { get; set; } = [];
+        public List<GlyphCluster> LayoutClusters { get; set; } = [];
+        public Rect Bounds { get; set; } = Rect.Empty;
+        public float CellSize { get; set; }
+        public float MedianHeight { get; set; }
+        public float XHeight { get; set; }
+        public float BaselineY { get; set; }
+        public float VisualCenterY { get; set; }
+        public bool HasCjk { get; set; }
+        public bool IsCjk { get; set; }
+
+        public LineLayout(List<StrokeWork> strokes) => Strokes = strokes;
     }
 
     /// <summary>
@@ -73,12 +136,84 @@ public static class SmartScriptEngine
         return RefineStrokes(strokes, SmartScriptOptions.FromMode(mode));
     }
 
-    // Internal overload avoids thread-static leaks by keeping core pure.
     public static List<InkStroke> RefineStrokes(IReadOnlyList<InkStroke> strokes, SmartScriptOptions options)
     {
         if (strokes is null || strokes.Count == 0 || options.Strength <= 0f) return null;
         var result = BuildRefined(strokes, options, out bool anyChanged);
         return anyChanged ? result : null;
+    }
+
+    /// <summary>
+    /// Adjusts only character and/or line spacing on the supplied handwriting strokes without
+    /// altering individual stroke geometry or re-smoothing points.
+    /// </summary>
+    public static List<InkStroke> AdjustSpacing(
+        IReadOnlyList<InkStroke> strokes,
+        float? characterSpacingMultiplier = null,
+        float? lineSpacingMultiplier = null,
+        bool optimizeCjk = true)
+    {
+        if (strokes is null || strokes.Count == 0) return null;
+        if (!characterSpacingMultiplier.HasValue && !lineSpacingMultiplier.HasValue) return null;
+
+        var works = new List<StrokeWork>(strokes.Count);
+        var output = new List<InkStroke>(strokes.Count);
+        var workIndexByOutput = new int[strokes.Count];
+
+        for (int i = 0; i < strokes.Count; i++)
+        {
+            var stroke = strokes[i];
+            output.Add(stroke);
+            workIndexByOutput[i] = -1;
+            if (!IsHandwritingStroke(stroke, out bool isMicro)) continue;
+            var raw = ExtractPositions(stroke);
+            workIndexByOutput[i] = works.Count;
+            works.Add(new StrokeWork
+            {
+                Source = stroke,
+                Positions = raw,
+                Bounds = ComputeBounds(raw, stroke.Attributes.BaseWidth),
+                IsMicro = isMicro,
+                ArcLength = stroke.ArcLength(),
+            });
+        }
+
+        if (works.Count < 2) return null;
+
+        var lines = GroupLines(works, optimizeCjk);
+        foreach (var line in lines)
+        {
+            ComputeLineMetrics(line, optimizeCjk);
+            PopulateLineClusters(line, optimizeCjk);
+            UpdateLineBounds(line);
+        }
+
+        if (characterSpacingMultiplier is float charMult && float.IsFinite(charMult))
+        {
+            float clamped = Math.Clamp(charMult, 0.6f, 1.8f);
+            bool resetToStandard = MathF.Abs(clamped - 1f) < 0.005f;
+            foreach (var line in lines)
+                ApplySpacingAdjustmentToLine(line, clamped, resetToStandard);
+        }
+
+        if (lineSpacingMultiplier is float lineMult && float.IsFinite(lineMult) && lines.Count >= 2)
+        {
+            float clamped = Math.Clamp(lineMult, 0.8f, 2.0f);
+            bool resetToStandard = MathF.Abs(clamped - 1f) < 0.005f;
+            ApplyLineSpacingAdjustment(lines, clamped, resetToStandard);
+        }
+
+        bool anyChanged = false;
+        for (int i = 0; i < strokes.Count; i++)
+        {
+            int wi = workIndexByOutput[i];
+            if (wi < 0) continue;
+            var work = works[wi];
+            if (!work.Changed) continue;
+            output[i] = RebuildStroke(work.Source, work.Positions, strength: 0f, preserveOriginalWidths: true);
+            anyChanged = true;
+        }
+        return anyChanged ? output : null;
     }
 
     /// <summary>
@@ -90,11 +225,19 @@ public static class SmartScriptEngine
         IReadOnlyList<InkStroke> recentLineCandidates,
         SmartScriptMode mode)
     {
-        if (latest is null || mode == SmartScriptMode.Off || !IsHandwritingStroke(latest, out _))
+        if (mode == SmartScriptMode.Off) return null;
+        return RefineOnline(latest, recentLineCandidates, SmartScriptOptions.FromMode(mode));
+    }
+
+    public static Dictionary<InkStroke, InkStroke> RefineOnline(
+        InkStroke latest,
+        IReadOnlyList<InkStroke> recentLineCandidates,
+        SmartScriptOptions options)
+    {
+        if (latest is null || options.Strength <= 0f || !IsHandwritingStroke(latest, out _))
             return null;
 
-        var options = SmartScriptOptions.FromMode(mode);
-        var scope = new List<InkStroke>(Math.Min(recentLineCandidates?.Count ?? 0, 24) + 1);
+        var scope = new List<InkStroke>(Math.Min(recentLineCandidates?.Count ?? 0, 36) + 1);
         var latestBounds = latest.Bounds;
         float padY = MathF.Max(28f, latestBounds.Height * 1.4f);
         float maxGapX = MathF.Max(180f, latestBounds.Height * 6f);
@@ -116,8 +259,6 @@ public static class SmartScriptEngine
         }
         scope.Add(latest);
 
-        // Online mode avoids retroactively disturbing earlier words too strongly: only run
-        // full baseline/slant harmonization when we have a compact active line.
         var onlineOptions = scope.Count <= 2
             ? options with { LevelBaseline = false, HarmonizeSlant = false, HarmonizeHeight = false, HarmonizeSpacing = false }
             : options;
@@ -129,6 +270,8 @@ public static class SmartScriptEngine
         for (int i = 0; i < scope.Count; i++)
         {
             if (ReferenceEquals(scope[i], refined[i])) continue;
+            bool isLatest = ReferenceEquals(scope[i], latest);
+            if (!isLatest && !HasShiftAbove(scope[i], refined[i], NeighborChangeThresholdSq)) continue;
             updates ??= new Dictionary<InkStroke, InkStroke>();
             updates[scope[i]] = refined[i];
         }
@@ -152,7 +295,9 @@ public static class SmartScriptEngine
 
             var raw = ExtractPositions(stroke);
             float arc = stroke.ArcLength();
-            var refinedPos = isMicro ? raw : RefineStrokeGeometry(raw, stroke.Attributes.BaseWidth, strength);
+            var refinedPos = isMicro
+                ? raw
+                : RefineStrokeGeometry(raw, stroke.Attributes.BaseWidth, strength, options.StraightenStrokes, options.OptimizeCjk);
             bool changed = !isMicro && HasMeaningfulDelta(raw, refinedPos);
             workIndexByOutput[i] = works.Count;
             works.Add(new StrokeWork
@@ -166,11 +311,17 @@ public static class SmartScriptEngine
             });
         }
 
-        if (works.Count >= 2 && (options.LevelBaseline || options.HarmonizeSlant || options.HarmonizeHeight || options.HarmonizeSpacing))
+        bool needLinePass = options.LevelBaseline || options.HarmonizeSlant || options.HarmonizeHeight
+            || options.HarmonizeSpacing || MathF.Abs(options.CharacterSpacing - 1f) > 0.01f
+            || MathF.Abs(options.LineSpacing - 1f) > 0.01f;
+
+        if (works.Count >= 2 && needLinePass)
         {
-            var lines = GroupLines(works);
+            var lines = GroupLines(works, options.OptimizeCjk);
             foreach (var line in lines)
                 HarmonizeLine(line, options, strength);
+            if (lines.Count >= 2 && (options.LevelBaseline || MathF.Abs(options.LineSpacing - 1f) > 0.01f))
+                HarmonizeParagraphs(lines, options, strength);
         }
 
         for (int i = 0; i < strokes.Count; i++)
@@ -179,8 +330,7 @@ public static class SmartScriptEngine
             if (wi < 0) continue;
             var work = works[wi];
             if (!work.Changed) continue;
-            var rebuilt = RebuildStroke(work.Source, work.Positions, strength);
-            output[i] = rebuilt;
+            output[i] = RebuildStroke(work.Source, work.Positions, strength, preserveOriginalWidths: false);
             anyChanged = true;
         }
         return output;
@@ -207,14 +357,23 @@ public static class SmartScriptEngine
         return true;
     }
 
+    public static Vector2[] RefineStrokeGeometry(IReadOnlyList<Vector2> raw, float baseWidth, float strength) =>
+        RefineStrokeGeometry(raw, baseWidth, strength, straightenStrokes: true, optimizeCjk: true);
+
     /// <summary>
     /// Refines a single polyline using:
     /// 1) 7-pt cubic Savitzky-Golay filter (longhand),
-    /// 2) sharp-corner-preserving RDP + Chaikin subdivision (PenGPTSwift),
-    /// 3) centripetal Catmull-Rom arc-length resampling (pengpt),
+    /// 2) tiered sharp-corner and CJK right-angle fold protection + RDP + Chaikin (PenGPTSwift),
+    /// 3) optional horizontal/vertical straightening for crisp CJK strokes,
+    /// 4) centripetal Catmull-Rom resampling (pengpt),
     /// blended back toward the original curve by <paramref name="strength"/>.
     /// </summary>
-    public static Vector2[] RefineStrokeGeometry(IReadOnlyList<Vector2> raw, float baseWidth, float strength)
+    public static Vector2[] RefineStrokeGeometry(
+        IReadOnlyList<Vector2> raw,
+        float baseWidth,
+        float strength,
+        bool straightenStrokes,
+        bool optimizeCjk)
     {
         int n = raw.Count;
         if (n < 4 || strength <= 0f)
@@ -224,8 +383,8 @@ public static class SmartScriptEngine
             return copy;
         }
 
-        // 1. Savitzky-Golay denoising (window 7, poly order 3), clamping edges and pinning endpoints.
-        var sg = ApplySavGol(raw);
+        // 1. Corner-preserving Savitzky-Golay denoising (does not blur sharp turns or CJK 90° folds).
+        var sg = ApplySavGol(raw, baseWidth, optimizeCjk);
 
         // 2. Deduplicate adjacent coinciding points.
         var unique = new List<Vector2>(n) { sg[0] };
@@ -237,21 +396,26 @@ public static class SmartScriptEngine
         if (unique.Count < 3)
             return sg;
 
-        // Compute adaptive RDP tolerance from bounding extent and base width.
+        // 3. Adaptive RDP corner detection.
         var bounds = ComputeBounds(sg, baseWidth);
         float scale = MathF.Max(bounds.Width, bounds.Height);
         float tolerance = Math.Clamp(scale * 0.045f, 0.8f, 3.2f);
-
         var corners = ReduceCorners(unique, tolerance);
         if (corners.Count < 3)
             return BlendByArcLength(raw, sg, strength);
 
-        // Detect sharp corners (strokes/hooks/angles) so they stay crisp.
+        // 4. Two-tier corner detection: sharp turns + CJK ~90° fold corners (横折/竖折/口/日/国).
+        float minFoldLeg = MathF.Max(6f, baseWidth * 2.2f);
         var cuts = new List<int> { 0 };
         for (int i = 1; i < corners.Count - 1; i++)
         {
-            if (IsSharp(corners[i] - corners[i - 1], corners[i + 1] - corners[i]))
+            var incoming = corners[i] - corners[i - 1];
+            var outgoing = corners[i + 1] - corners[i];
+            if (IsSharp(incoming, outgoing)
+                || (optimizeCjk && IsCjkFoldCorner(incoming, outgoing, minFoldLeg)))
+            {
                 cuts.Add(i);
+            }
         }
         int lastIdx = corners.Count - 1;
         cuts.Add(lastIdx);
@@ -261,39 +425,124 @@ public static class SmartScriptEngine
             && !IsSharp(corners[0] - corners[lastIdx - 1], corners[1] - corners[0]);
 
         var pieces = new List<Vector2[]>(cuts.Count);
+        var pieceStraight = new List<bool>(cuts.Count);
         if (closed)
         {
             var ring = new Vector2[corners.Count - 1];
             for (int i = 0; i < ring.Length; i++) ring[i] = corners[i];
             pieces.Add(Chaikin(ring, closed: true, rounds: 3));
+            pieceStraight.Add(false);
         }
         else
         {
-            for (int c = 0; c < cuts.Count - 1; c++)
+            int pieceCount = cuts.Count - 1;
+            for (int c = 0; c < pieceCount; c++)
             {
                 int start = cuts[c];
                 int end = cuts[c + 1];
                 int len = end - start + 1;
                 var piece = new Vector2[len];
                 for (int i = 0; i < len; i++) piece[i] = corners[start + i];
-                pieces.Add(Chaikin(piece, closed: false, rounds: 3));
+
+                if (straightenStrokes && TryStraightenPiece(piece, baseWidth, strength, pinEndpoints: pieceCount > 1, out var straightened))
+                {
+                    pieces.Add(straightened);
+                    pieceStraight.Add(true);
+                }
+                else
+                {
+                    pieces.Add(Chaikin(piece, closed: false, rounds: 3));
+                    pieceStraight.Add(false);
+                }
             }
         }
 
-        // Flatten pieces and apply lightweight centripetal Catmull-Rom polish per piece.
+        // 5. Flatten pieces, applying centripetal Catmull-Rom polish only to curved pieces
+        // so straightened horizontal/vertical strokes and CJK fold corners stay razor crisp.
         var smooth = new List<Vector2>(n * 2);
         for (int p = 0; p < pieces.Count; p++)
         {
-            var dense = CentripetalCatmullRom(pieces[p], samplesPerSegment: 3);
-            for (int i = p == 0 ? 0 : 1; i < dense.Length; i++)
-                smooth.Add(dense[i]);
+            var segment = pieceStraight[p] ? pieces[p] : CentripetalCatmullRom(pieces[p], samplesPerSegment: 3);
+            for (int i = p == 0 ? 0 : 1; i < segment.Length; i++)
+                smooth.Add(segment[i]);
         }
 
-        // Blend refined curve back toward raw at identical normalized arc-length positions.
         return BlendByArcLength(raw, smooth, strength);
     }
 
-    private static Vector2[] ApplySavGol(IReadOnlyList<Vector2> raw)
+    private static bool TryStraightenPiece(Vector2[] piece, float baseWidth, float strength, bool pinEndpoints, out Vector2[] result)
+    {
+        result = null;
+        if (piece.Length < 2) return false;
+        float arc = 0f;
+        for (int i = 1; i < piece.Length; i++)
+            arc += Vector2.Distance(piece[i - 1], piece[i]);
+
+        var p0 = piece[0];
+        var p1 = piece[^1];
+        float chord = Vector2.Distance(p0, p1);
+        if (arc < 1e-4f || chord < MathF.Max(10f, baseWidth * 3f) || chord / arc < 0.93f)
+            return false;
+
+        var delta = p1 - p0;
+        float angle = MathF.Atan2(delta.Y, delta.X);
+        float absAngle = MathF.Abs(angle);
+        bool nearHorizontal = absAngle <= AxisStraightenAngleRad || absAngle >= MathF.PI - AxisStraightenAngleRad;
+        bool nearVertical = MathF.Abs(absAngle - MathF.PI * 0.5f) <= AxisStraightenAngleRad;
+        if (!nearHorizontal && !nearVertical) return false;
+
+        var startOut = p0;
+        var endOut = p1;
+        if (!pinEndpoints)
+        {
+            var mid = (p0 + p1) * 0.5f;
+            float alignWeight = 0.65f * strength;
+            if (nearHorizontal)
+            {
+                float targetY = mid.Y;
+                startOut = new Vector2(p0.X, p0.Y + (targetY - p0.Y) * alignWeight);
+                endOut = new Vector2(p1.X, p1.Y + (targetY - p1.Y) * alignWeight);
+            }
+            else
+            {
+                float targetX = mid.X;
+                startOut = new Vector2(p0.X + (targetX - p0.X) * alignWeight, p0.Y);
+                endOut = new Vector2(p1.X + (targetX - p1.X) * alignWeight, p1.Y);
+            }
+        }
+
+        // Preserve interior parameterization projected onto the crisp chord.
+        var straightened = new Vector2[piece.Length];
+        straightened[0] = startOut;
+        straightened[^1] = endOut;
+        float cum = 0f;
+        for (int i = 1; i < piece.Length - 1; i++)
+        {
+            cum += Vector2.Distance(piece[i - 1], piece[i]);
+            float t = Math.Clamp(cum / arc, 0f, 1f);
+            var onLine = Vector2.Lerp(startOut, endOut, t);
+            straightened[i] = Vector2.Lerp(piece[i], onLine, 0.72f * strength);
+        }
+        result = straightened;
+        return true;
+    }
+
+    private static bool IsSharp(Vector2 a, Vector2 b)
+    {
+        float denom = a.Length() * b.Length();
+        if (denom < 1e-6f) return false;
+        return Vector2.Dot(a, b) <= -0.35f * denom; // >= ~110 deg turn
+    }
+
+    private static bool IsCjkFoldCorner(Vector2 a, Vector2 b, float minLegLength)
+    {
+        float la = a.Length();
+        float lb = b.Length();
+        if (la < minLegLength || lb < minLegLength) return false;
+        return Vector2.Dot(a, b) <= 0.25f * la * lb; // >= ~75 deg turn (protects 90° 横折/竖折)
+    }
+
+    private static Vector2[] ApplySavGol(IReadOnlyList<Vector2> raw, float baseWidth, bool optimizeCjk)
     {
         int n = raw.Count;
         var outPts = new Vector2[n];
@@ -302,17 +551,52 @@ public static class SmartScriptEngine
             for (int i = 0; i < n; i++) outPts[i] = raw[i];
             return outPts;
         }
-        outPts[0] = raw[0];
-        outPts[n - 1] = raw[n - 1];
-        for (int i = 1; i < n - 1; i++)
+
+        // Detect raw corner vertices so smoothing never bleeds across sharp turns or 90° CJK folds.
+        var pinned = new bool[n];
+        pinned[0] = true;
+        pinned[n - 1] = true;
+        int span = Math.Clamp(n / 6, 2, 4);
+        float minLeg = MathF.Max(6f, baseWidth * 2.2f);
+        for (int i = span; i < n - span; i++)
         {
-            Vector2 sum = Vector2.Zero;
-            for (int k = -SavGolHalf; k <= SavGolHalf; k++)
+            var incoming = raw[i] - raw[i - span];
+            var outgoing = raw[i + span] - raw[i];
+            if (IsSharp(incoming, outgoing) || (optimizeCjk && IsCjkFoldCorner(incoming, outgoing, minLeg)))
             {
-                int j = Math.Clamp(i + k, 0, n - 1);
-                sum += raw[j] * SavGolKernel[k + SavGolHalf];
+                // Pick the sharpest vertex in the local neighborhood [i-1..i+1].
+                float dotHere = Vector2.Dot(incoming, outgoing) / MathF.Max(1e-6f, incoming.Length() * outgoing.Length());
+                bool isLocalMin = true;
+                for (int off = -1; off <= 1; off += 2)
+                {
+                    int j = i + off;
+                    if (j < span || j >= n - span) continue;
+                    var a = raw[j] - raw[j - span];
+                    var b = raw[j + span] - raw[j];
+                    float d = Vector2.Dot(a, b) / MathF.Max(1e-6f, a.Length() * b.Length());
+                    if (d < dotHere) { isLocalMin = false; break; }
+                }
+                if (isLocalMin) pinned[i] = true;
             }
-            outPts[i] = sum;
+        }
+
+        int segStart = 0;
+        for (int i = 1; i < n; i++)
+        {
+            if (!pinned[i]) continue;
+            outPts[segStart] = raw[segStart];
+            outPts[i] = raw[i];
+            for (int idx = segStart + 1; idx < i; idx++)
+            {
+                Vector2 sum = Vector2.Zero;
+                for (int k = -SavGolHalf; k <= SavGolHalf; k++)
+                {
+                    int sampleIdx = Math.Clamp(idx + k, segStart, i);
+                    sum += raw[sampleIdx] * SavGolKernel[k + SavGolHalf];
+                }
+                outPts[idx] = sum;
+            }
+            segStart = i;
         }
         return outPts;
     }
@@ -420,8 +704,7 @@ public static class SmartScriptEngine
                 var a3 = LerpSafe(p2, p3, t2, t3, t);
                 var b1 = LerpSafe(a1, a2, t0, t2, t);
                 var b2 = LerpSafe(a2, a3, t1, t3, t);
-                var c = LerpSafe(b1, b2, t1, t2, t);
-                outPts.Add(c);
+                outPts.Add(LerpSafe(b1, b2, t1, t2, t));
             }
         }
         return outPts.ToArray();
@@ -464,22 +747,25 @@ public static class SmartScriptEngine
         return result;
     }
 
-    private static bool IsSharp(Vector2 a, Vector2 b)
+    private static List<LineLayout> GroupLines(List<StrokeWork> works, bool optimizeCjk)
     {
-        float denom = a.Length() * b.Length();
-        if (denom < 1e-6f) return false;
-        return Vector2.Dot(a, b) <= -0.45f * denom;
-    }
-
-    private static List<List<StrokeWork>> GroupLines(List<StrokeWork> works)
-    {
-        var heights = works.Where(w => !w.IsMicro && w.Bounds.Height > 2f).Select(w => w.Bounds.Height).OrderBy(h => h).ToList();
-        float medianHeight = heights.Count > 0 ? heights[heights.Count / 2] : 28f;
+        var nonFlatHeights = works.Where(w => !w.IsMicro && w.Bounds.Height > 2f
+                && !(optimizeCjk && IsFlatStroke(w.Bounds)))
+            .Select(w => w.Bounds.Height).OrderBy(h => h).ToList();
+        var fallbackHeights = works.Where(w => !w.IsMicro && w.Bounds.Height > 2f)
+            .Select(w => w.Bounds.Height).OrderBy(h => h).ToList();
+        var pool = nonFlatHeights.Count > 0 ? nonFlatHeights : fallbackHeights;
+        float medianHeight = pool.Count > 0 ? pool[pool.Count / 2] : 28f;
         float lineBand = MathF.Max(18f, medianHeight * 0.72f);
 
-        var sorted = works.OrderBy(w => w.Bounds.Center.Y).ThenBy(w => w.Bounds.Left).ToList();
-        var lines = new List<List<StrokeWork>>();
+        // Process non-flat strokes first so flat horizontal strokes (e.g. "一") attach to existing lines cleanly.
+        var sorted = works.OrderBy(w => IsFlatStroke(w.Bounds) ? 1 : 0)
+            .ThenBy(w => w.Bounds.Center.Y)
+            .ThenBy(w => w.Bounds.Left)
+            .ToList();
+        var lines = new List<LineLayout>();
         var lineCenters = new List<float>();
+        var lineCoreCounts = new List<int>();
 
         foreach (var work in sorted)
         {
@@ -497,116 +783,402 @@ public static class SmartScriptEngine
             }
             if (bestLine < 0)
             {
-                lines.Add([work]);
+                lines.Add(new LineLayout([work]));
                 lineCenters.Add(cy);
+                lineCoreCounts.Add(IsFlatStroke(work.Bounds) ? 0 : 1);
             }
             else
             {
-                lines[bestLine].Add(work);
-                float count = lines[bestLine].Count;
-                lineCenters[bestLine] = lineCenters[bestLine] * ((count - 1f) / count) + cy / count;
+                lines[bestLine].Strokes.Add(work);
+                if (!IsFlatStroke(work.Bounds))
+                {
+                    int c = lineCoreCounts[bestLine] + 1;
+                    lineCoreCounts[bestLine] = c;
+                    lineCenters[bestLine] = lineCenters[bestLine] * ((c - 1f) / c) + cy / c;
+                }
             }
         }
 
         foreach (var line in lines)
-            line.Sort((a, b) => a.Bounds.Left.CompareTo(b.Bounds.Left));
+            line.Strokes.Sort((a, b) => a.Bounds.Left.CompareTo(b.Bounds.Left));
+        lines.Sort((a, b) => a.Strokes.Average(s => s.Bounds.Center.Y).CompareTo(b.Strokes.Average(s => s.Bounds.Center.Y)));
         return lines;
     }
 
-    private static void HarmonizeLine(List<StrokeWork> line, SmartScriptOptions options, float strength)
+    private static void ComputeLineMetrics(LineLayout line, bool optimizeCjk)
     {
-        if (line.Count < 2) return;
-        var bodyHeights = line.Where(w => !w.IsMicro && w.Bounds.Height > 2f)
-            .Select(w => w.Bounds.Height).OrderBy(h => h).ToList();
-        float medianHeight = bodyHeights.Count > 0 ? bodyHeights[bodyHeights.Count / 2] : 28f;
-        if (medianHeight < 6f) return;
+        var nonMicro = line.Strokes.Where(w => !w.IsMicro && w.Bounds.Height > 2f).ToList();
+        var nonFlat = nonMicro.Where(w => !IsFlatStroke(w.Bounds)).ToList();
+        var heightPool = (nonFlat.Count > 0 ? nonFlat : nonMicro).Select(w => w.Bounds.Height).OrderBy(h => h).ToList();
+        float cellSize = heightPool.Count > 0 ? heightPool[heightPool.Count / 2] : 28f;
+        line.CellSize = MathF.Max(12f, cellSize);
+        line.MedianHeight = line.CellSize;
+        line.IsCjk = optimizeCjk && DetectCjkLine(line.Strokes, line.CellSize);
+    }
 
-        var clusters = ClusterGlyphs(line, medianHeight);
-        if (clusters.Count == 0) return;
+    private static bool DetectCjkLine(List<StrokeWork> strokes, float cellSize)
+    {
+        var body = strokes.Where(w => !w.IsMicro).ToList();
+        if (body.Count < 2) return false;
 
-        var bodyClusters = clusters.Where(c => c.HasBodyStroke).ToList();
-        if (bodyClusters.Count == 0) return;
-
-        // Compute line bounds & centroid for transforms.
-        var lineBounds = bodyClusters.Aggregate(Rect.Empty, (acc, c) => acc.Union(c.Bounds));
-        var linePivot = lineBounds.Center;
-
-        // 1. Robust trimmed least-squares baseline leveling.
-        float lineWidth = lineBounds.Width;
-        if (options.LevelBaseline && (bodyClusters.Count >= 3 || lineWidth > medianHeight * 2.2f))
+        int overlapPairs = 0;
+        int totalNeighbors = 0;
+        for (int i = 0; i < body.Count; i++)
         {
-            var samples = bodyClusters.Select(c => new Vector2(c.Bounds.Center.X, c.BaselineY)).ToList();
-            if (TryFitTrimmedLine(samples, out float slope, out float intercept))
+            for (int j = i + 1; j < body.Count; j++)
+            {
+                if (body[j].Bounds.Left > body[i].Bounds.Right + cellSize * 0.25f) break;
+                totalNeighbors++;
+                float overlap = MathF.Min(body[i].Bounds.Right, body[j].Bounds.Right)
+                    - MathF.Max(body[i].Bounds.Left, body[j].Bounds.Left);
+                if (overlap > 0f) overlapPairs++;
+            }
+        }
+
+        // Measure ratio of horizontal / vertical segment length (CJK characters are predominantly H/V).
+        float hvLength = 0f, totalLength = 0f;
+        foreach (var w in body)
+        {
+            var pts = w.Positions;
+            for (int i = 1; i < pts.Length; i++)
+            {
+                var d = pts[i] - pts[i - 1];
+                float len = d.Length();
+                if (len < 1f) continue;
+                totalLength += len;
+                float a = MathF.Abs(MathF.Atan2(MathF.Abs(d.Y), MathF.Abs(d.X)));
+                if (a <= 15f * MathF.PI / 180f || a >= 75f * MathF.PI / 180f)
+                    hvLength += len;
+            }
+        }
+        float hvRatio = totalLength > 0f ? hvLength / totalLength : 0f;
+        float overlapRatio = totalNeighbors > 0 ? (float)overlapPairs / totalNeighbors : 0f;
+
+        // Also check square-like density via quick grouping.
+        bool hasMultiStrokeSquare = false;
+        int start = 0;
+        while (start < body.Count)
+        {
+            var box = body[start].Bounds;
+            int end = start + 1;
+            while (end < body.Count && body[end].Bounds.Left <= box.Right + cellSize * 0.12f
+                && MathF.Max(box.Right, body[end].Bounds.Right) - box.Left <= cellSize * 1.25f)
+            {
+                box = box.Union(body[end].Bounds);
+                end++;
+            }
+            if (end - start >= 2 && box.Height > 4f)
+            {
+                float aspect = box.Width / box.Height;
+                if (aspect is >= 0.45f and <= 1.85f) { hasMultiStrokeSquare = true; break; }
+            }
+            start = end;
+        }
+
+        return overlapRatio >= 0.25f || (hvRatio >= 0.55f && hasMultiStrokeSquare) || hvRatio >= 0.72f;
+    }
+
+    private static void PopulateLineClusters(LineLayout line, bool optimizeCjk)
+    {
+        line.Clusters = ClusterGlyphs(line.Strokes, line.CellSize, line.IsCjk, optimizeCjk);
+        line.BodyClusters = line.Clusters.Where(c => c.HasBodyStroke).OrderBy(c => c.Bounds.Left).ToList();
+        line.LayoutClusters = line.Clusters
+            .Where(c => c.HasBodyStroke || c.Script == ClusterScript.Punctuation)
+            .OrderBy(c => c.Bounds.Left)
+            .ToList();
+        int cjkCount = line.BodyClusters.Count(c => c.Script == ClusterScript.Cjk);
+        line.HasCjk = cjkCount > 0;
+        line.IsCjk = line.BodyClusters.Count > 0 && cjkCount * 2 >= line.BodyClusters.Count;
+    }
+
+    private static float GetCjkVisualCenterY(GlyphCluster c) =>
+        c.Bounds.Center.Y * 0.60f + c.InkCentroidY * 0.40f;
+
+    private static void AnalyzeLatinZones(LineLayout line)
+    {
+        var latin = line.BodyClusters.Where(c => c.Script == ClusterScript.Latin).ToList();
+        if (latin.Count == 0)
+        {
+            line.XHeight = MathF.Max(8f, line.CellSize * 0.72f);
+            line.BaselineY = line.Bounds.IsEmpty ? 0f : line.Bounds.Bottom;
+            return;
+        }
+
+        var coreHeights = latin
+            .Where(c => c.Bounds.Height > 4f && c.Bounds.Width >= 0.33f * c.Bounds.Height)
+            .Select(c => c.Bounds.Height)
+            .OrderBy(h => h)
+            .ToList();
+        if (coreHeights.Count == 0)
+            coreHeights = latin.Where(c => c.Bounds.Height > 4f).Select(c => c.Bounds.Height).OrderBy(h => h).ToList();
+
+        float xHeight;
+        if (coreHeights.Count >= 4)
+            xHeight = coreHeights[(int)(coreHeights.Count * 0.40f)];
+        else if (coreHeights.Count > 0)
+            xHeight = coreHeights[coreHeights.Count / 2];
+        else
+            xHeight = line.CellSize * 0.72f;
+        xHeight = MathF.Max(8f, xHeight);
+        line.XHeight = xHeight;
+
+        var rawBaselines = latin.Select(c => c.BaselineY).OrderBy(y => y).ToList();
+        float medianBase = rawBaselines[rawBaselines.Count / 2];
+
+        var nonDescBaselines = latin
+            .Where(c => !(c.Bounds.Bottom > medianBase + 0.25f * xHeight
+                && c.Bounds.Height > 1.15f * xHeight
+                && c.Bounds.Top >= medianBase - 1.25f * xHeight))
+            .Select(c => c.BaselineY)
+            .OrderBy(y => y)
+            .ToList();
+        float latinBase = nonDescBaselines.Count > 0 ? nonDescBaselines[nonDescBaselines.Count / 2] : medianBase;
+        line.BaselineY = latinBase;
+
+        foreach (var c in latin)
+        {
+            c.IsNarrowStem = c.Bounds.Height > 4f && c.Bounds.Width < 0.33f * c.Bounds.Height;
+            c.IsDescender = c.Bounds.Bottom > latinBase + 0.25f * xHeight
+                && c.Bounds.Height > 1.15f * xHeight
+                && c.Bounds.Top >= latinBase - 1.25f * xHeight;
+            c.IsAscender = !c.IsDescender
+                && c.Bounds.Height > 1.32f * xHeight
+                && MathF.Abs(c.BaselineY - latinBase) <= 0.35f * xHeight;
+        }
+    }
+
+    private static void HarmonizeLine(LineLayout line, SmartScriptOptions options, float strength)
+    {
+        if (line.Strokes.Count < 2) return;
+        ComputeLineMetrics(line, options.OptimizeCjk);
+        if (line.CellSize < 6f) return;
+
+        PopulateLineClusters(line, options.OptimizeCjk);
+        if (line.BodyClusters.Count == 0) return;
+
+        // Refine cellSize using non-flat, non-narrow cluster heights on CJK lines.
+        if (line.IsCjk)
+        {
+            var squareHeights = line.BodyClusters
+                .Where(c => !c.IsFlatHorizontal && !c.IsNarrowVertical && c.Bounds.Height > 4f)
+                .Select(c => c.Bounds.Height).OrderBy(h => h).ToList();
+            if (squareHeights.Count > 0)
+            {
+                line.CellSize = MathF.Max(line.CellSize, squareHeights[squareHeights.Count / 2]);
+                foreach (var c in line.BodyClusters)
+                    ClassifyClusterShape(c, line.CellSize);
+            }
+        }
+
+        UpdateLineBounds(line);
+        AnalyzeLatinZones(line);
+        var linePivot = line.Bounds.Center;
+
+        // 1. Robust trimmed least-squares leveling (CJK uses optical center, Latin protects descenders).
+        if (options.LevelBaseline && (line.BodyClusters.Count >= 3 || line.Bounds.Width > line.CellSize * 2.2f))
+        {
+            var samples = line.BodyClusters
+                .Select(c =>
+                {
+                    float y = c.Script == ClusterScript.Cjk && line.IsCjk
+                        ? GetCjkVisualCenterY(c)
+                        : c.IsDescender
+                            ? c.Bounds.Top + line.XHeight
+                            : c.BaselineY;
+                    return new Vector2(c.Bounds.Center.X, y);
+                })
+                .ToList();
+            if (TryFitTrimmedLine(samples, out float slope, out _))
             {
                 float angle = MathF.Atan(slope);
                 if (MathF.Abs(angle) > 0.008f && MathF.Abs(angle) <= MaxBaselineAngleRad)
                 {
-                    float rotation = -angle * strength;
-                    var rot = Matrix3x2.CreateRotation(rotation, linePivot);
-                    ApplyLineTransform(clusters, rot);
-                    lineBounds = bodyClusters.Aggregate(Rect.Empty, (acc, c) => acc.Union(c.Bounds));
+                    var rot = Matrix3x2.CreateRotation(-angle * strength, linePivot);
+                    foreach (var cluster in line.Clusters)
+                        ApplyClusterTransform(cluster, rot);
+                    UpdateLineBounds(line);
+                    AnalyzeLatinZones(line);
                 }
             }
         }
 
-        // 2. Slant harmonization: align outlier glyph slants toward length-weighted median.
-        if (options.HarmonizeSlant && bodyClusters.Count >= 2)
+        // 2. Word-run Latin slant harmonization (adapted from Panache flow.rs; runs on pure-Latin & mixed lines).
+        if (options.HarmonizeSlant)
         {
-            var slants = new List<(GlyphCluster Cluster, float Angle)>();
-            var weighted = new List<(float Angle, float Weight)>();
-            foreach (var c in bodyClusters)
+            var allLatinWeighted = new List<(float Angle, float Weight)>();
+            var slantByCluster = new Dictionary<GlyphCluster, (float Angle, float Weight)>();
+            foreach (var c in line.BodyClusters)
             {
+                if (c.Script != ClusterScript.Latin) continue;
                 if (EstimateClusterSlant(c, out float angle, out float weight))
                 {
-                    slants.Add((c, angle));
-                    weighted.Add((angle, weight));
+                    allLatinWeighted.Add((angle, weight));
+                    slantByCluster[c] = (angle, weight);
                 }
             }
-            if (weighted.Count >= 2)
+
+            if (allLatinWeighted.Count >= 2)
             {
-                float targetSlant = WeightedMedian(weighted);
-                foreach (var (cluster, angle) in slants)
+                float globalLatinSlant = WeightedMedian(allLatinWeighted);
+                float wordGapThreshold = MathF.Max(line.XHeight, line.CellSize * 0.7f) * 0.55f;
+
+                int idx = 0;
+                while (idx < line.BodyClusters.Count)
                 {
-                    float delta = Math.Clamp((targetSlant - angle) * 0.65f * strength, -MaxSlantCorrectionRad * strength, MaxSlantCorrectionRad * strength);
-                    if (MathF.Abs(delta) < 0.025f) continue;
-                    float shearX = -MathF.Tan(delta);
-                    var pivot = new Vector2(cluster.Bounds.Center.X, cluster.BaselineY);
-                    var shear = Matrix3x2.CreateTranslation(-pivot)
-                        * new Matrix3x2(1f, 0f, shearX, 1f, 0f, 0f)
-                        * Matrix3x2.CreateTranslation(pivot);
-                    ApplyClusterTransform(cluster, shear);
+                    if (line.BodyClusters[idx].Script != ClusterScript.Latin)
+                    {
+                        idx++;
+                        continue;
+                    }
+                    int end = idx + 1;
+                    while (end < line.BodyClusters.Count
+                        && line.BodyClusters[end].Script == ClusterScript.Latin
+                        && (line.BodyClusters[end].Bounds.Left - line.BodyClusters[end - 1].Bounds.Right) <= wordGapThreshold)
+                    {
+                        end++;
+                    }
+
+                    var wordWeighted = new List<(float Angle, float Weight)>(end - idx);
+                    for (int k = idx; k < end; k++)
+                    {
+                        if (slantByCluster.TryGetValue(line.BodyClusters[k], out var s))
+                            wordWeighted.Add(s);
+                    }
+                    float targetSlant = wordWeighted.Count >= 2
+                        ? WeightedMedian(wordWeighted) * 0.65f + globalLatinSlant * 0.35f
+                        : globalLatinSlant;
+
+                    for (int k = idx; k < end; k++)
+                    {
+                        var cluster = line.BodyClusters[k];
+                        if (!slantByCluster.TryGetValue(cluster, out var s)) continue;
+                        float stemFactor = cluster.IsNarrowStem ? 0.5f : 1.0f;
+                        float delta = Math.Clamp((targetSlant - s.Angle) * 0.65f * strength * stemFactor,
+                            -MaxSlantCorrectionRad * strength * stemFactor, MaxSlantCorrectionRad * strength * stemFactor);
+                        if (MathF.Abs(delta) < 0.025f) continue;
+                        float shearX = -MathF.Tan(delta);
+                        var pivot = new Vector2(cluster.Bounds.Center.X, cluster.BaselineY);
+                        var shear = Matrix3x2.CreateTranslation(-pivot)
+                            * new Matrix3x2(1f, 0f, shearX, 1f, 0f, 0f)
+                            * Matrix3x2.CreateTranslation(pivot);
+                        ApplyClusterTransform(cluster, shear);
+                    }
+
+                    idx = end;
                 }
             }
         }
 
-        // 3. Gentle baseline snapping and outlier height harmonization.
-        var baselines = bodyClusters.Select(c => c.BaselineY).OrderBy(y => y).ToList();
-        float targetBaseline = baselines[baselines.Count / 2];
+        // 3. Per-script vertical alignment & zone-safe height harmonization.
+        var cjkAnchors = line.BodyClusters
+            .Where(c => c.Script == ClusterScript.Cjk && !c.IsFlatHorizontal)
+            .Select(GetCjkVisualCenterY)
+            .OrderBy(y => y).ToList();
+        if (cjkAnchors.Count == 0)
+        {
+            cjkAnchors = line.BodyClusters
+                .Where(c => !c.IsFlatHorizontal)
+                .Select(c => line.IsCjk ? GetCjkVisualCenterY(c) : c.BaselineY)
+                .OrderBy(y => y).ToList();
+        }
+        if (cjkAnchors.Count == 0)
+            cjkAnchors = line.BodyClusters.Select(c => line.IsCjk ? GetCjkVisualCenterY(c) : c.BaselineY).OrderBy(y => y).ToList();
+        float targetCjkCenterY = cjkAnchors[cjkAnchors.Count / 2];
+        line.VisualCenterY = targetCjkCenterY;
 
-        foreach (var cluster in bodyClusters)
+        var latinClusters = line.BodyClusters.Where(c => c.Script == ClusterScript.Latin).ToList();
+        float targetLatinBaselineY;
+        if (latinClusters.Count >= 2)
+        {
+            var nonDescBases = latinClusters.Where(c => !c.IsDescender).Select(c => c.BaselineY).OrderBy(y => y).ToList();
+            targetLatinBaselineY = nonDescBases.Count > 0 ? nonDescBases[nonDescBases.Count / 2] : line.BaselineY;
+            if (line.HasCjk)
+            {
+                targetLatinBaselineY = Math.Clamp(
+                    targetLatinBaselineY,
+                    targetCjkCenterY + 0.18f * line.CellSize,
+                    targetCjkCenterY + 0.48f * line.CellSize);
+            }
+        }
+        else if (latinClusters.Count == 1 && !line.HasCjk)
+        {
+            targetLatinBaselineY = latinClusters[0].BaselineY;
+        }
+        else
+        {
+            targetLatinBaselineY = targetCjkCenterY + 0.32f * line.CellSize;
+        }
+
+        foreach (var cluster in line.LayoutClusters)
         {
             float dy = 0f;
-            if (options.LevelBaseline)
-            {
-                float offset = targetBaseline - cluster.BaselineY;
-                if (MathF.Abs(offset) > 0.5f && MathF.Abs(offset) <= medianHeight * 0.55f)
-                    dy = offset * 0.65f * strength;
-            }
-
             float scale = 1f;
-            if (options.HarmonizeHeight && bodyClusters.Count >= 3 && cluster.Bounds.Height > 4f)
+
+            if (cluster.Script == ClusterScript.Punctuation)
             {
-                float ratio = cluster.Bounds.Height / medianHeight;
-                if (ratio < 0.75f || ratio > 1.25f)
+                if (options.LevelBaseline)
                 {
-                    float desired = Math.Clamp(MathF.Pow(1f / ratio, 0.5f * strength), 0.82f, 1.22f);
-                    if (MathF.Abs(desired - 1f) > 0.03f) scale = desired;
+                    float targetP = line.IsCjk ? targetCjkCenterY + 0.28f * line.CellSize : targetLatinBaselineY;
+                    if (cluster.Bounds.Bottom < targetP - 0.15f * line.CellSize
+                        || cluster.Bounds.Bottom > targetP + 0.35f * line.CellSize)
+                    {
+                        float offset = targetP - cluster.Bounds.Bottom;
+                        if (MathF.Abs(offset) <= line.CellSize * 0.85f)
+                            dy = offset * 0.55f * strength;
+                    }
+                }
+            }
+            else if (cluster.Script == ClusterScript.Cjk)
+            {
+                if (options.LevelBaseline)
+                {
+                    float offset = targetCjkCenterY - GetCjkVisualCenterY(cluster);
+                    if (MathF.Abs(offset) > 0.5f && MathF.Abs(offset) <= line.CellSize * 0.65f)
+                        dy = offset * 0.65f * strength;
+                }
+
+                bool protectScale = cluster.IsFlatHorizontal || cluster.IsNarrowVertical;
+                if (options.HarmonizeHeight && !protectScale && line.BodyClusters.Count >= 3 && cluster.Bounds.Height > 4f)
+                {
+                    float ratio = cluster.Bounds.Height / line.CellSize;
+                    if (ratio < 0.75f || ratio > 1.25f)
+                    {
+                        float desired = Math.Clamp(MathF.Pow(1f / ratio, 0.5f * strength), 0.82f, 1.22f);
+                        if (MathF.Abs(desired - 1f) > 0.03f) scale = desired;
+                    }
+                }
+            }
+            else
+            {
+                if (options.LevelBaseline)
+                {
+                    float offset = cluster.IsDescender
+                        ? (targetLatinBaselineY - line.XHeight) - cluster.Bounds.Top
+                        : targetLatinBaselineY - cluster.BaselineY;
+                    if (MathF.Abs(offset) > 0.5f && MathF.Abs(offset) <= line.CellSize * 0.65f)
+                        dy = offset * 0.65f * strength;
+                }
+
+                bool protectScale = cluster.IsAscender || cluster.IsDescender || cluster.IsNarrowStem;
+                if (options.HarmonizeHeight && !protectScale && latinClusters.Count >= 3 && cluster.Bounds.Height > 4f)
+                {
+                    float ratio = cluster.Bounds.Height / line.XHeight;
+                    if (ratio < 0.72f || ratio > 1.30f)
+                    {
+                        float desired = Math.Clamp(MathF.Pow(1f / ratio, 0.5f * strength), 0.82f, 1.22f);
+                        if (MathF.Abs(desired - 1f) > 0.03f) scale = desired;
+                    }
                 }
             }
 
             if (dy != 0f || scale != 1f)
             {
-                var pivot = new Vector2(cluster.Bounds.Center.X, cluster.BaselineY);
+                float pivotY = cluster.Script == ClusterScript.Cjk
+                    ? GetCjkVisualCenterY(cluster)
+                    : cluster.Script == ClusterScript.Punctuation
+                        ? cluster.Bounds.Bottom
+                        : cluster.BaselineY;
+                var pivot = new Vector2(cluster.Bounds.Center.X, pivotY);
                 var transform = Matrix3x2.CreateTranslation(-pivot)
                     * Matrix3x2.CreateScale(scale)
                     * Matrix3x2.CreateTranslation(pivot.X, pivot.Y + dy);
@@ -614,73 +1186,413 @@ public static class SmartScriptEngine
             }
         }
 
-        // 4. Minimal collision/spacing nudging between adjacent body clusters.
-        if (options.HarmonizeSpacing && bodyClusters.Count >= 2)
+        // 4. Contour-aware optical spacing & script-pair / punctuation kerning.
+        bool explicitSpacing = MathF.Abs(options.CharacterSpacing - 1f) > 0.01f;
+        if ((options.HarmonizeSpacing || explicitSpacing) && line.LayoutClusters.Count >= 2)
         {
-            bodyClusters.Sort((a, b) => a.Bounds.Left.CompareTo(b.Bounds.Left));
-            float minGap = MathF.Max(2f, medianHeight * 0.10f);
-            float maxGap = medianHeight * 1.4f;
-            float cursorRight = bodyClusters[0].Bounds.Right;
-            for (int i = 1; i < bodyClusters.Count; i++)
+            ApplyCharacterSpacing(line, options.CharacterSpacing, explicitSpacing ? MathF.Max(0.82f, strength) : 0.60f * strength);
+        }
+
+        UpdateLineBounds(line);
+    }
+
+    private static float ComputeOpticalInset(GlyphCluster a, GlyphCluster b, float refSize, bool bothCjk)
+    {
+        const int Bands = 12;
+        float top = MathF.Min(a.Bounds.Top, b.Bounds.Top);
+        float bottom = MathF.Max(a.Bounds.Bottom, b.Bounds.Bottom);
+        float span = bottom - top;
+        if (span < 1f) return 0f;
+
+        float bandH = span / Bands;
+        Span<float> maxA = stackalloc float[Bands];
+        Span<float> minB = stackalloc float[Bands];
+        for (int k = 0; k < Bands; k++)
+        {
+            maxA[k] = float.NegativeInfinity;
+            minB[k] = float.PositiveInfinity;
+        }
+
+        AccumulateClusterEdge(a, top, bandH, maxA, takeMax: true);
+        AccumulateClusterEdge(b, top, bandH, minB, takeMax: false);
+
+        float limit = refSize * 0.38f;
+        float depth = 0f;
+        int shared = 0;
+        for (int k = 0; k < Bands; k++)
+        {
+            if (maxA[k] > float.NegativeInfinity && minB[k] < float.PositiveInfinity)
             {
-                var c = bodyClusters[i];
-                float gap = c.Bounds.Left - cursorRight;
-                float shiftX = 0f;
-                if (gap < -medianHeight * 0.12f)
+                float da = MathF.Max(0f, a.Bounds.Right - maxA[k]);
+                float db = MathF.Max(0f, minB[k] - b.Bounds.Left);
+                depth += MathF.Min(da + db, limit);
+                shared++;
+            }
+        }
+
+        if (bothCjk)
+        {
+            float expectedBands = 0.72f * Bands;
+            float missing = MathF.Max(0f, expectedBands - shared);
+            return (depth + missing * limit) / MathF.Max(1f, shared + missing);
+        }
+        return shared > 0 ? depth / shared : 0f;
+    }
+
+    private static void AccumulateClusterEdge(GlyphCluster cluster, float top, float bandH, Span<float> edge, bool takeMax)
+    {
+        int lastBand = edge.Length - 1;
+        foreach (var work in cluster.Strokes)
+        {
+            var pts = work.Positions;
+            if (pts.Length == 0) continue;
+            float halfW = MathF.Max(0.5f, work.Source.Attributes.BaseWidth * 0.5f);
+            if (pts.Length == 1)
+            {
+                int b = Math.Clamp((int)MathF.Floor((pts[0].Y - top) / bandH), 0, lastBand);
+                float candidate = takeMax ? pts[0].X + halfW : pts[0].X - halfW;
+                if (takeMax ? candidate > edge[b] : candidate < edge[b]) edge[b] = candidate;
+                continue;
+            }
+
+            for (int i = 1; i < pts.Length; i++)
+            {
+                var p0 = pts[i - 1];
+                var p1 = pts[i];
+                float segMinY = MathF.Min(p0.Y, p1.Y) - halfW;
+                float segMaxY = MathF.Max(p0.Y, p1.Y) + halfW;
+                int b0 = Math.Clamp((int)MathF.Floor((segMinY - top) / bandH), 0, lastBand);
+                int b1 = Math.Clamp((int)MathF.Floor((segMaxY - top) / bandH), 0, lastBand);
+                float dy = p1.Y - p0.Y;
+                for (int b = b0; b <= b1; b++)
                 {
-                    // Mild accidental overlap: nudge gently apart without jumping across words.
-                    shiftX = MathF.Min(medianHeight * 0.25f, (minGap - gap) * 0.45f * strength);
+                    float yLo = top + b * bandH - halfW;
+                    float yHi = top + (b + 1) * bandH + halfW;
+                    float xMin, xMax;
+                    if (MathF.Abs(dy) < 1e-4f)
+                    {
+                        xMin = MathF.Min(p0.X, p1.X);
+                        xMax = MathF.Max(p0.X, p1.X);
+                    }
+                    else
+                    {
+                        float tA = Math.Clamp((yLo - p0.Y) / dy, 0f, 1f);
+                        float tB = Math.Clamp((yHi - p0.Y) / dy, 0f, 1f);
+                        float xA = p0.X + (p1.X - p0.X) * tA;
+                        float xB = p0.X + (p1.X - p0.X) * tB;
+                        xMin = MathF.Min(xA, xB);
+                        xMax = MathF.Max(xA, xB);
+                    }
+                    if (takeMax)
+                    {
+                        float v = xMax + halfW;
+                        if (v > edge[b]) edge[b] = v;
+                    }
+                    else
+                    {
+                        float v = xMin - halfW;
+                        if (v < edge[b]) edge[b] = v;
+                    }
                 }
-                else if (gap > minGap * 2.2f && gap < maxGap * 0.5f)
-                {
-                    // Slightly tighten jittery intra-word gaps.
-                    float targetGap = medianHeight * 0.20f;
-                    shiftX = (targetGap - gap) * 0.25f * strength;
-                }
-                if (MathF.Abs(shiftX) >= 0.4f)
-                    ApplyClusterTransform(c, Matrix3x2.CreateTranslation(shiftX, 0f));
-                cursorRight = MathF.Max(cursorRight, c.Bounds.Right);
             }
         }
     }
 
-    private static List<GlyphCluster> ClusterGlyphs(List<StrokeWork> line, float medianHeight)
+    private static float ComputePairTargetGap(
+        GlyphCluster prev,
+        GlyphCluster curr,
+        float rawGap,
+        float refSize,
+        float latinRef,
+        float clampedSpacing,
+        bool useOpticalInset,
+        out float minSafeGap)
     {
-        float mergeGap = medianHeight * 0.22f;
+        bool bothCjk = prev.Script == ClusterScript.Cjk && curr.Script == ClusterScript.Cjk;
+        bool bothLatin = prev.Script == ClusterScript.Latin && curr.Script == ClusterScript.Latin;
+        bool mixedCjkLatin = (prev.Script == ClusterScript.Cjk && curr.Script == ClusterScript.Latin)
+            || (prev.Script == ClusterScript.Latin && curr.Script == ClusterScript.Cjk);
+        float wordSpaceThreshold = bothLatin ? latinRef * 0.55f : refSize * 0.85f;
+        minSafeGap = MathF.Max(1.5f, refSize * (bothLatin ? 0.045f : 0.06f));
+
+        if (curr.Script == ClusterScript.Punctuation)
+            return MathF.Max(minSafeGap, refSize * 0.08f * clampedSpacing);
+        if (prev.Script == ClusterScript.Punctuation)
+            return MathF.Max(minSafeGap * 2f, refSize * 0.26f * clampedSpacing);
+        if (rawGap > wordSpaceThreshold)
+        {
+            return bothLatin
+                ? MathF.Max(refSize * 0.30f * clampedSpacing, latinRef * 0.52f * clampedSpacing)
+                : MathF.Max(refSize * 0.36f * clampedSpacing, refSize * 0.62f * clampedSpacing);
+        }
+        if (mixedCjkLatin)
+        {
+            float inset = useOpticalInset ? ComputeOpticalInset(prev, curr, refSize, bothCjk: false) : 0f;
+            return MathF.Max(refSize * 0.18f * clampedSpacing, (refSize * 0.27f - inset * 0.18f) * clampedSpacing);
+        }
+        if (bothCjk)
+        {
+            float inset = useOpticalInset ? ComputeOpticalInset(prev, curr, refSize, bothCjk: true) : 0f;
+            return MathF.Max(MathF.Max(minSafeGap, refSize * 0.08f * clampedSpacing), (refSize * 0.24f - inset * 0.42f) * clampedSpacing);
+        }
+        float latinInset = useOpticalInset ? ComputeOpticalInset(prev, curr, refSize, bothCjk: false) : 0f;
+        return MathF.Max(minSafeGap, (latinRef * 0.15f - latinInset * 0.35f) * clampedSpacing);
+    }
+
+    private static void ApplyCharacterSpacing(LineLayout line, float characterSpacing, float weight)
+    {
+        var clusters = line.LayoutClusters;
+        if (clusters.Count < 2) return;
+        clusters.Sort((a, b) => a.Bounds.Left.CompareTo(b.Bounds.Left));
+
+        float refSize = line.CellSize;
+        float latinRef = MathF.Max(line.XHeight, refSize * 0.70f);
+        float clampedSpacing = Math.Clamp(characterSpacing, 0.6f, 1.8f);
+        float columnThreshold = refSize * 3.2f;
+
+        var originalLefts = clusters.Select(c => c.Bounds.Left).ToArray();
+        var originalRights = clusters.Select(c => c.Bounds.Right).ToArray();
+        float cumulativeShift = 0f;
+
+        for (int i = 1; i < clusters.Count; i++)
+        {
+            float rawGap = originalLefts[i] - originalRights[i - 1];
+            if (rawGap > columnThreshold)
+            {
+                // Preserve independent columns without cascading shifts across them.
+                cumulativeShift = 0f;
+                continue;
+            }
+
+            float targetGap = ComputePairTargetGap(
+                clusters[i - 1], clusters[i], rawGap, refSize, latinRef, clampedSpacing, useOpticalInset: true, out float minSafeGap);
+            float newGap = rawGap + (targetGap - rawGap) * weight;
+            if (clampedSpacing >= 0.95f && newGap < minSafeGap)
+                newGap = minSafeGap;
+
+            float gapDelta = newGap - rawGap;
+            cumulativeShift += gapDelta;
+            if (MathF.Abs(cumulativeShift) >= 0.35f)
+                ApplyClusterTransform(clusters[i], Matrix3x2.CreateTranslation(cumulativeShift, 0f));
+        }
+    }
+
+    private static void ApplySpacingAdjustmentToLine(LineLayout line, float multiplier, bool resetToStandard)
+    {
+        var clusters = line.LayoutClusters;
+        if (clusters.Count < 2) return;
+        float refSize = line.CellSize;
+        float latinRef = MathF.Max(line.XHeight > 0f ? line.XHeight : refSize * 0.72f, refSize * 0.70f);
+        float columnThreshold = refSize * 3.2f;
+
+        var originalLefts = clusters.Select(c => c.Bounds.Left).ToArray();
+        var originalRights = clusters.Select(c => c.Bounds.Right).ToArray();
+        float cumulativeShift = 0f;
+
+        for (int i = 1; i < clusters.Count; i++)
+        {
+            float rawGap = originalLefts[i] - originalRights[i - 1];
+            if (rawGap > columnThreshold)
+            {
+                cumulativeShift = 0f;
+                continue;
+            }
+
+            float targetGap;
+            if (resetToStandard)
+            {
+                targetGap = ComputePairTargetGap(
+                    clusters[i - 1], clusters[i], rawGap, refSize, latinRef, clampedSpacing: 1f, useOpticalInset: true, out _);
+            }
+            else
+            {
+                float baseGap = MathF.Max(refSize * 0.12f, rawGap);
+                targetGap = MathF.Max(1.5f, baseGap * multiplier);
+            }
+
+            cumulativeShift += targetGap - rawGap;
+            if (MathF.Abs(cumulativeShift) >= 0.35f)
+                ApplyClusterTransform(clusters[i], Matrix3x2.CreateTranslation(cumulativeShift, 0f));
+        }
+        UpdateLineBounds(line);
+    }
+
+    private static void HarmonizeParagraphs(List<LineLayout> lines, SmartScriptOptions options, float strength)
+    {
+        var paragraphs = GroupParagraphs(lines);
+        bool explicitLineSpacing = MathF.Abs(options.LineSpacing - 1f) > 0.01f;
+        float lineSpacing = Math.Clamp(options.LineSpacing, 0.8f, 2.0f);
+
+        foreach (var para in paragraphs)
+        {
+            if (para.Count < 2) continue;
+            para.Sort((a, b) => a.Bounds.Center.Y.CompareTo(b.Bounds.Center.Y));
+            float medianLineH = para.Select(l => MathF.Max(l.CellSize, l.Bounds.Height)).OrderBy(h => h).ElementAt(para.Count / 2);
+
+            var naturalPitches = new List<float>();
+            for (int i = 1; i < para.Count; i++)
+            {
+                float pitch = para[i].Bounds.Center.Y - para[i - 1].Bounds.Center.Y;
+                if (pitch > medianLineH * 0.5f) naturalPitches.Add(pitch);
+            }
+            naturalPitches.Sort();
+            float medianPitch = naturalPitches.Count > 0 ? naturalPitches[naturalPitches.Count / 2] : medianLineH * 1.45f;
+            float basePitch = MathF.Max(medianLineH * 1.45f, medianPitch);
+            float targetPitch = basePitch * lineSpacing;
+
+            float anchorY = para[0].Bounds.Center.Y;
+            float yWeight = explicitLineSpacing ? MathF.Max(0.85f, strength) : 0.50f * strength;
+
+            for (int i = 1; i < para.Count; i++)
+            {
+                float currentY = para[i].Bounds.Center.Y;
+                float desiredY = anchorY + i * targetPitch;
+                float dy = (desiredY - currentY) * yWeight;
+                if (MathF.Abs(dy) >= 0.4f)
+                    ApplyLineTranslation(para[i], 0f, dy);
+            }
+
+            if (options.LevelBaseline)
+            {
+                var lefts = para.Select(l => l.Bounds.Left).OrderBy(x => x).ToList();
+                if (lefts[^1] - lefts[0] <= medianLineH * 0.85f)
+                {
+                    float targetLeft = lefts[lefts.Count / 2];
+                    foreach (var line in para)
+                    {
+                        float dx = (targetLeft - line.Bounds.Left) * 0.50f * strength;
+                        if (MathF.Abs(dx) >= 0.4f)
+                            ApplyLineTranslation(line, dx, 0f);
+                    }
+                }
+            }
+        }
+    }
+
+    private static void ApplyLineSpacingAdjustment(List<LineLayout> lines, float multiplier, bool resetToStandard)
+    {
+        var paragraphs = GroupParagraphs(lines);
+        foreach (var para in paragraphs)
+        {
+            if (para.Count < 2) continue;
+            para.Sort((a, b) => a.Bounds.Center.Y.CompareTo(b.Bounds.Center.Y));
+            float medianLineH = para.Select(l => MathF.Max(l.CellSize, l.Bounds.Height)).OrderBy(h => h).ElementAt(para.Count / 2);
+
+            var naturalPitches = new List<float>();
+            for (int i = 1; i < para.Count; i++)
+            {
+                float pitch = para[i].Bounds.Center.Y - para[i - 1].Bounds.Center.Y;
+                if (pitch > 0f) naturalPitches.Add(pitch);
+            }
+            naturalPitches.Sort();
+            float medianPitch = naturalPitches.Count > 0 ? naturalPitches[naturalPitches.Count / 2] : medianLineH * 1.45f;
+            float targetPitch = resetToStandard
+                ? medianLineH * 1.45f
+                : MathF.Max(medianLineH * 1.05f, medianPitch * multiplier);
+
+            float anchorY = para[0].Bounds.Center.Y;
+            for (int i = 1; i < para.Count; i++)
+            {
+                float dy = (anchorY + i * targetPitch) - para[i].Bounds.Center.Y;
+                if (MathF.Abs(dy) >= 0.4f)
+                    ApplyLineTranslation(para[i], 0f, dy);
+            }
+        }
+    }
+
+    private static List<List<LineLayout>> GroupParagraphs(List<LineLayout> lines)
+    {
+        var sorted = lines.Where(l => !l.Bounds.IsEmpty).OrderBy(l => l.Bounds.Center.Y).ToList();
+        var paragraphs = new List<List<LineLayout>>();
+        foreach (var line in sorted)
+        {
+            float lineH = MathF.Max(line.CellSize, line.Bounds.Height);
+            List<LineLayout> match = null;
+            foreach (var para in paragraphs)
+            {
+                var prev = para[^1];
+                float refH = MathF.Max(lineH, MathF.Max(prev.CellSize, prev.Bounds.Height));
+                float dy = line.Bounds.Center.Y - prev.Bounds.Center.Y;
+                bool xOverlap = line.Bounds.Left <= prev.Bounds.Right + refH * 2f
+                    && prev.Bounds.Left <= line.Bounds.Right + refH * 2f;
+                if (dy > 0f && dy <= refH * 3.5f && xOverlap)
+                    match = para;
+            }
+            if (match is null) paragraphs.Add([line]);
+            else match.Add(line);
+        }
+        return paragraphs;
+    }
+
+    private static List<GlyphCluster> ClusterGlyphs(List<StrokeWork> line, float cellSize, bool isCjkLine, bool optimizeCjk)
+    {
+        var ordered = line.OrderBy(w => w.Bounds.Left).ToList();
         var clusters = new List<GlyphCluster>();
         var micros = new List<StrokeWork>();
 
-        foreach (var work in line)
+        // Pass 1: Overlapping strokes & tightly stacked vertical components.
+        foreach (var work in ordered)
         {
             if (work.IsMicro)
             {
                 micros.Add(work);
                 continue;
             }
-            if (clusters.Count > 0 && work.Bounds.Left <= clusters[^1].Bounds.Right + mergeGap)
+
+            int mergeTarget = -1;
+            for (int i = clusters.Count - 1; i >= 0; i--)
             {
-                var c = clusters[^1];
+                var c = clusters[i];
+                float xOverlap = MathF.Min(work.Bounds.Right, c.Bounds.Right) - MathF.Max(work.Bounds.Left, c.Bounds.Left);
+                float minW = MathF.Min(work.Bounds.Width, c.Bounds.Width);
+                float gap = work.Bounds.Left - c.Bounds.Right;
+                float mergedWidth = MathF.Max(c.Bounds.Right, work.Bounds.Right) - MathF.Min(c.Bounds.Left, work.Bounds.Left);
+                float yDist = MathF.Max(0f, MathF.Max(work.Bounds.Top - c.Bounds.Bottom, c.Bounds.Top - work.Bounds.Bottom));
+
+                bool overlapMerge = minW > 0f && xOverlap >= 0.25f * minW && yDist <= cellSize * 0.75f;
+                bool tightMerge = gap <= 0.08f * cellSize
+                    && (!isCjkLine || (mergedWidth <= 1.15f * cellSize && yDist <= cellSize * 0.65f));
+                if (overlapMerge || tightMerge)
+                {
+                    mergeTarget = i;
+                    break;
+                }
+            }
+
+            if (mergeTarget >= 0)
+            {
+                var c = clusters[mergeTarget];
                 c.Strokes.Add(work);
                 c.Bounds = c.Bounds.Union(work.Bounds);
                 c.HasBodyStroke = true;
             }
             else
             {
-                clusters.Add(new GlyphCluster
-                {
-                    Bounds = work.Bounds,
-                    HasBodyStroke = true,
-                });
-                clusters[^1].Strokes.Add(work);
+                var c = new GlyphCluster { Bounds = work.Bounds, HasBodyStroke = true };
+                c.Strokes.Add(work);
+                clusters.Add(c);
             }
         }
 
-        // Attach micro strokes (dots, punctuation) to their nearest body cluster so they move rigidly together.
+        // Pass 2: Attach diacritics/dots (Panache MotionMap shared motion); keep trailing punctuation standalone.
+        int bodyClusterCount = clusters.Count;
+        float lineMidY = 0f;
+        if (bodyClusterCount > 0)
+        {
+            var mids = clusters.Select(c => c.Bounds.Center.Y).OrderBy(y => y).ToList();
+            lineMidY = mids[mids.Count / 2];
+        }
+
         foreach (var micro in micros)
         {
-            if (clusters.Count == 0)
+            if (bodyClusterCount == 0)
             {
-                var standalone = new GlyphCluster { Bounds = micro.Bounds, HasBodyStroke = false };
+                var standalone = new GlyphCluster
+                {
+                    Bounds = micro.Bounds,
+                    HasBodyStroke = false,
+                    Script = ClusterScript.Punctuation,
+                };
                 standalone.Strokes.Add(micro);
                 clusters.Add(standalone);
                 continue;
@@ -688,7 +1600,7 @@ public static class SmartScriptEngine
             float mx = micro.Bounds.Center.X;
             int nearest = 0;
             float bestDist = float.MaxValue;
-            for (int i = 0; i < clusters.Count; i++)
+            for (int i = 0; i < bodyClusterCount; i++)
             {
                 var b = clusters[i].Bounds;
                 float dist = mx < b.Left ? b.Left - mx : mx > b.Right ? mx - b.Right : 0f;
@@ -698,28 +1610,236 @@ public static class SmartScriptEngine
                     nearest = i;
                 }
             }
-            clusters[nearest].Strokes.Add(micro);
-            clusters[nearest].Bounds = clusters[nearest].Bounds.Union(micro.Bounds);
+
+            bool attach = bestDist <= 0.14f * cellSize
+                || (bestDist <= 0.24f * cellSize && micro.Bounds.Center.Y < lineMidY);
+            if (attach)
+            {
+                clusters[nearest].Strokes.Add(micro);
+                clusters[nearest].Bounds = clusters[nearest].Bounds.Union(micro.Bounds);
+            }
+            else
+            {
+                var punct = new GlyphCluster
+                {
+                    Bounds = micro.Bounds,
+                    HasBodyStroke = false,
+                    Script = ClusterScript.Punctuation,
+                };
+                punct.Strokes.Add(micro);
+                clusters.Add(punct);
+            }
+        }
+
+        clusters.Sort((a, b) => a.Bounds.Left.CompareTo(b.Bounds.Left));
+
+        foreach (var cluster in clusters)
+        {
+            if (cluster.HasBodyStroke)
+                cluster.HvRatio = ComputeClusterHvRatio(cluster);
+        }
+
+        // Pass 3: CJK left-right radical merging (e.g. 明 = 日+月, 好 = 女+子) across pure & mixed lines.
+        if (optimizeCjk && clusters.Count >= 2)
+        {
+            int i = 0;
+            while (i < clusters.Count - 1)
+            {
+                var a = clusters[i];
+                var b = clusters[i + 1];
+                if (!a.HasBodyStroke || !b.HasBodyStroke || !ShouldMergeRadicals(a, b, cellSize, isCjkLine))
+                {
+                    i++;
+                    continue;
+                }
+
+                // Lookahead: if B pairs significantly more tightly with C, do not steal B into A.
+                if (i + 2 < clusters.Count)
+                {
+                    var c = clusters[i + 2];
+                    if (c.HasBodyStroke && ShouldMergeRadicals(b, c, cellSize, isCjkLine))
+                    {
+                        float gapAB = b.Bounds.Left - a.Bounds.Right;
+                        float gapBC = c.Bounds.Left - b.Bounds.Right;
+                        float widthAB = MathF.Max(a.Bounds.Right, b.Bounds.Right) - MathF.Min(a.Bounds.Left, b.Bounds.Left);
+                        float widthBC = MathF.Max(b.Bounds.Right, c.Bounds.Right) - MathF.Min(b.Bounds.Left, c.Bounds.Left);
+                        if (gapBC + 0.04f * cellSize < gapAB && widthBC <= widthAB + 0.12f * cellSize)
+                        {
+                            i++;
+                            continue;
+                        }
+                    }
+                }
+
+                a.Strokes.AddRange(b.Strokes);
+                a.Bounds = a.Bounds.Union(b.Bounds);
+                a.HvRatio = ComputeClusterHvRatio(a);
+                clusters.RemoveAt(i + 1);
+            }
         }
 
         foreach (var cluster in clusters)
+        {
             UpdateClusterMetrics(cluster);
+            ClassifyClusterShape(cluster, cellSize);
+            if (cluster.HasBodyStroke)
+                cluster.HvRatio = ComputeClusterHvRatio(cluster);
+        }
+
+        ClassifyClusterScripts(clusters, cellSize, isCjkLine, optimizeCjk);
         return clusters;
     }
+
+    private static float ComputeClusterHvRatio(GlyphCluster c)
+    {
+        float hvLength = 0f, totalLength = 0f;
+        foreach (var w in c.Strokes)
+        {
+            if (w.IsMicro) continue;
+            var pts = w.Positions;
+            for (int i = 1; i < pts.Length; i++)
+            {
+                var d = pts[i] - pts[i - 1];
+                float len = d.Length();
+                if (len < 1f) continue;
+                totalLength += len;
+                float a = MathF.Abs(MathF.Atan2(MathF.Abs(d.Y), MathF.Abs(d.X)));
+                if (a <= 15f * MathF.PI / 180f || a >= 75f * MathF.PI / 180f)
+                    hvLength += len;
+            }
+        }
+        return totalLength > 0f ? hvLength / totalLength : 0f;
+    }
+
+    private static void ClassifyClusterScripts(List<GlyphCluster> clusters, float cellSize, bool isCjkLine, bool optimizeCjk)
+    {
+        foreach (var c in clusters)
+        {
+            if (!c.HasBodyStroke)
+            {
+                c.Script = ClusterScript.Punctuation;
+                c.IsCjkCluster = false;
+                continue;
+            }
+            if (!optimizeCjk)
+            {
+                c.Script = ClusterScript.Latin;
+                c.IsCjkCluster = false;
+                continue;
+            }
+
+            float aspect = c.Bounds.Height > 4f ? c.Bounds.Width / c.Bounds.Height : 0f;
+            bool isCjk = (c.Strokes.Count >= 2 && (c.HvRatio >= 0.48f || (aspect is >= 0.52f and <= 1.85f && c.HvRatio >= 0.35f)))
+                || (c.HvRatio >= 0.65f && (c.Bounds.Width >= 0.42f * cellSize || c.IsFlatHorizontal))
+                || (isCjkLine && c.IsFlatHorizontal);
+            c.Script = isCjk ? ClusterScript.Cjk : ClusterScript.Latin;
+        }
+
+        // Single-pass context smoothing for ambiguous glyphs sandwiched by same-script neighbors.
+        if (optimizeCjk)
+        {
+            var body = clusters.Where(c => c.HasBodyStroke).ToList();
+            if (body.Count >= 3)
+            {
+                var snapshot = body.Select(c => c.Script).ToArray();
+                for (int i = 1; i < body.Count - 1; i++)
+                {
+                    var prev = body[i - 1];
+                    var curr = body[i];
+                    var next = body[i + 1];
+                    float gapL = curr.Bounds.Left - prev.Bounds.Right;
+                    float gapR = next.Bounds.Left - curr.Bounds.Right;
+
+                    if (snapshot[i - 1] == ClusterScript.Cjk && snapshot[i + 1] == ClusterScript.Cjk
+                        && gapL < 0.65f * cellSize && gapR < 0.65f * cellSize)
+                    {
+                        curr.Script = ClusterScript.Cjk;
+                    }
+                    else if (snapshot[i - 1] == ClusterScript.Latin && snapshot[i + 1] == ClusterScript.Latin
+                        && curr.Bounds.Width < 0.45f * cellSize
+                        && gapL < 0.48f * cellSize && gapR < 0.48f * cellSize)
+                    {
+                        curr.Script = ClusterScript.Latin;
+                    }
+                }
+            }
+        }
+
+        foreach (var c in clusters)
+            c.IsCjkCluster = c.Script == ClusterScript.Cjk;
+    }
+
+    private static bool ShouldMergeRadicals(GlyphCluster a, GlyphCluster b, float cellSize, bool isCjkLine)
+    {
+        float gap = b.Bounds.Left - a.Bounds.Right;
+        if (gap >= 0.36f * cellSize) return false;
+
+        float mergedWidth = MathF.Max(a.Bounds.Right, b.Bounds.Right) - MathF.Min(a.Bounds.Left, b.Bounds.Left);
+        if (mergedWidth > 1.28f * cellSize) return false;
+
+        // Avoid merging two already-full-width square characters (allow a 3rd narrow radical).
+        bool bothWide = a.Bounds.Width >= 0.58f * cellSize && b.Bounds.Width >= 0.58f * cellSize;
+        bool allowThirdNarrowRadical = a.Strokes.Count >= 2
+            && a.Bounds.Width < 0.85f * cellSize
+            && b.Bounds.Width < 0.45f * cellSize
+            && gap < 0.28f * cellSize;
+        if (bothWide && !allowThirdNarrowRadical)
+            return false;
+
+        // Do not accidentally attach a standalone flat horizontal stroke ("一") unless overlapping vertically.
+        bool aFlat = a.Bounds.Height < 0.30f * cellSize && a.Bounds.Width > 0.50f * cellSize;
+        bool bFlat = b.Bounds.Height < 0.30f * cellSize && b.Bounds.Width > 0.50f * cellSize;
+        if (aFlat || bFlat) return false;
+
+        // CJK signature guard so English letter pairs (ll, ti, ab, he) never fuse into one glyph.
+        bool aCjkLike = a.HvRatio >= 0.68f || a.Strokes.Count >= 2;
+        bool bCjkLike = b.HvRatio >= 0.68f || b.Strokes.Count >= 2;
+        if (!(aCjkLike && bCjkLike))
+            return false;
+
+        float yOverlap = MathF.Min(a.Bounds.Bottom, b.Bounds.Bottom) - MathF.Max(a.Bounds.Top, b.Bounds.Top);
+        float minH = MathF.Min(a.Bounds.Height, b.Bounds.Height);
+        float centerDiff = MathF.Abs(a.Bounds.Center.Y - b.Bounds.Center.Y);
+        return (minH > 0f && yOverlap >= 0.35f * minH) || centerDiff <= 0.35f * cellSize;
+    }
+
+    private static void ClassifyClusterShape(GlyphCluster cluster, float cellSize)
+    {
+        float w = cluster.Bounds.Width;
+        float h = cluster.Bounds.Height;
+        cluster.IsFlatHorizontal = h < 0.45f * cellSize && w > 1.5f * h;
+        cluster.IsNarrowVertical = w < 0.30f * cellSize && h >= 0.65f * cellSize;
+    }
+
+    private static bool IsFlatStroke(Rect bounds) =>
+        bounds.Height < 0.35f * bounds.Width && bounds.Width >= 18f;
 
     private static void UpdateClusterMetrics(GlyphCluster cluster)
     {
         var bounds = Rect.Empty;
         var ys = new List<float>();
+        float weightedY = 0f;
+        float totalLen = 0f;
         foreach (var work in cluster.Strokes)
         {
             bounds = bounds.Union(work.Bounds);
             if (!work.IsMicro || !cluster.HasBodyStroke)
             {
-                foreach (var p in work.Positions) ys.Add(p.Y);
+                var pts = work.Positions;
+                for (int i = 0; i < pts.Length; i++) ys.Add(pts[i].Y);
+                for (int i = 1; i < pts.Length; i++)
+                {
+                    float len = Vector2.Distance(pts[i - 1], pts[i]);
+                    if (len > 0f)
+                    {
+                        weightedY += (pts[i - 1].Y + pts[i].Y) * 0.5f * len;
+                        totalLen += len;
+                    }
+                }
             }
         }
         cluster.Bounds = bounds;
+        cluster.InkCentroidY = totalLen > 1e-4f ? weightedY / totalLen : (bounds.IsEmpty ? 0f : bounds.Center.Y);
         if (ys.Count == 0)
         {
             cluster.BaselineY = bounds.Bottom;
@@ -730,6 +1850,14 @@ public static class SmartScriptEngine
         cluster.BaselineY = ys[idx];
     }
 
+    private static void UpdateLineBounds(LineLayout line)
+    {
+        var b = Rect.Empty;
+        foreach (var c in line.Clusters)
+            b = b.Union(c.Bounds);
+        line.Bounds = b;
+    }
+
     private static bool TryFitTrimmedLine(List<Vector2> samples, out float slope, out float intercept)
     {
         slope = 0f;
@@ -738,7 +1866,6 @@ public static class SmartScriptEngine
         if (!TryLeastSquares(samples, out slope, out intercept)) return false;
         if (samples.Count < 5) return true;
 
-        // Trim the 20% largest residuals once to ignore ascenders/descenders/punctuation outliers.
         float fittedSlope = slope, fittedIntercept = intercept;
         var residuals = samples.Select(p => MathF.Abs(p.Y - (fittedSlope * p.X + fittedIntercept))).OrderBy(r => r).ToList();
         float cutoff = MathF.Max(4f, residuals[(int)(residuals.Count * 0.8f)]);
@@ -782,7 +1909,6 @@ public static class SmartScriptEngine
                 var d = pts[i] - pts[i - 1];
                 float len = d.Length();
                 if (len < 2f) continue;
-                // Measure slant relative to vertical axis (positive = leaning right).
                 if (d.Y < 0f) d = -d;
                 float a = MathF.Atan2(d.X, d.Y);
                 if (MathF.Abs(a) <= MaxSlantAngleRad)
@@ -816,10 +1942,12 @@ public static class SmartScriptEngine
         return items[^1].Angle;
     }
 
-    private static void ApplyLineTransform(List<GlyphCluster> clusters, Matrix3x2 transform)
+    private static void ApplyLineTranslation(LineLayout line, float dx, float dy)
     {
-        foreach (var cluster in clusters)
-            ApplyClusterTransform(cluster, transform);
+        var t = Matrix3x2.CreateTranslation(dx, dy);
+        foreach (var cluster in line.Clusters)
+            ApplyClusterTransform(cluster, t);
+        UpdateLineBounds(line);
     }
 
     private static void ApplyClusterTransform(GlyphCluster cluster, Matrix3x2 transform)
@@ -835,7 +1963,7 @@ public static class SmartScriptEngine
         UpdateClusterMetrics(cluster);
     }
 
-    private static InkStroke RebuildStroke(InkStroke source, Vector2[] refinedPositions, float strength)
+    private static InkStroke RebuildStroke(InkStroke source, Vector2[] refinedPositions, float strength, bool preserveOriginalWidths)
     {
         var copy = new InkStroke(source.Attributes.Clone())
         {
@@ -848,15 +1976,27 @@ public static class SmartScriptEngine
 
         int n = source.Count;
         var points = new InkPoint[n];
-        bool modulateSpeed = !source.UsesHardwarePressure && source.Attributes.TaperKind != TaperKind.None
+        bool hasHardwarePressure = source.UsesHardwarePressure;
+        if (!hasHardwarePressure)
+        {
+            for (int i = 0; i < n; i++)
+                if (source.Points[i].HasPressure) { hasHardwarePressure = true; break; }
+        }
+        bool smoothHardware = hasHardwarePressure && !preserveOriginalWidths
+            && source.Attributes.PressureCurve != PressureCurve.Const && n >= 5;
+        bool modulateSpeed = !preserveOriginalWidths && !hasHardwarePressure
+            && source.Attributes.TaperKind != TaperKind.None
             && source.Attributes.PressureCurve != PressureCurve.Const && n >= 4;
-        float[] speedScale = modulateSpeed ? ComputeSpeedWidthScale(refinedPositions, strength) : null;
+        float[] hardwareWidths = smoothHardware ? SmoothHardwareWidths(source, strength) : null;
+        float[] speedScale = modulateSpeed ? ComputeSpeedWidthScale(refinedPositions, source.Attributes.BaseWidth, strength) : null;
 
         for (int i = 0; i < n; i++)
         {
             var orig = source.Points[i];
             var pos = refinedPositions[i];
-            float width = speedScale is not null ? MathF.Max(0.25f, orig.Width * speedScale[i]) : orig.Width;
+            float width = hardwareWidths is not null
+                ? hardwareWidths[i]
+                : speedScale is not null ? MathF.Max(0.25f, orig.Width * speedScale[i]) : orig.Width;
             points[i] = new InkPoint(pos.X, pos.Y, orig.Pressure, width, orig.TimeMs, orig.HasPressure, orig.TiltX, orig.TiltY);
         }
         copy.RestorePoints(points);
@@ -864,34 +2004,84 @@ public static class SmartScriptEngine
         return copy;
     }
 
-    private static float[] ComputeSpeedWidthScale(Vector2[] points, float strength)
+    private static float[] SmoothHardwareWidths(InkStroke source, float strength)
     {
-        // Inspired by longhand Ribbon/Polish: subtle thinning on fast segments, pooling on slow corners.
-        int n = points.Length;
-        var segLen = new float[n];
-        for (int i = 0; i < n; i++)
+        int n = source.Count;
+        var smoothed = new float[n];
+        smoothed[0] = source.Points[0].Width;
+        smoothed[n - 1] = source.Points[n - 1].Width;
+        float blend = Math.Clamp(0.38f * strength, 0f, 0.45f);
+        for (int i = 1; i < n - 1; i++)
         {
-            var a = points[i == 0 ? 0 : i - 1];
-            var b = points[i == 0 ? 1 : i];
-            segLen[i] = Vector2.Distance(a, b);
+            float w0 = source.Points[Math.Max(0, i - 2)].Width;
+            float w1 = source.Points[i - 1].Width;
+            float w2 = source.Points[i].Width;
+            float w3 = source.Points[i + 1].Width;
+            float w4 = source.Points[Math.Min(n - 1, i + 2)].Width;
+            float gauss = (w0 + 4f * w1 + 6f * w2 + 4f * w3 + w4) / 16f;
+            smoothed[i] = MathF.Max(0.25f, w2 + (gauss - w2) * blend);
         }
-        var sorted = segLen.Where(l => l > 0.1f).OrderBy(l => l).ToArray();
-        if (sorted.Length == 0) return null;
-        float refSpeed = MathF.Max(0.5f, sorted[sorted.Length / 2]);
+        return smoothed;
+    }
 
+    private static bool HasShiftAbove(InkStroke original, InkStroke updated, float thresholdSq)
+    {
+        if (original.Count != updated.Count) return true;
+        for (int i = 0; i < original.Count; i++)
+            if (Vector2.DistanceSquared(original.Points[i].Position, updated.Points[i].Position) > thresholdSq)
+                return true;
+        return false;
+    }
+
+    private static float[] ComputeSpeedWidthScale(Vector2[] points, float baseWidth, float strength)
+    {
+        int n = points.Length;
+        if (n < 3 || baseWidth <= 1.35f) return null;
+
+        var cum = CumulativeLengths(points);
+        float totalLen = cum[^1];
+        if (totalLen <= baseWidth * 3f) return null;
+
+        float reach = MathF.Min(baseWidth * 2.8f, totalLen * 0.24f);
+        float ramp = Smoothstep((totalLen / MathF.Max(1f, baseWidth) - 3f) / 5f);
         var scale = new float[n];
-        float factor = 0.18f * strength;
+        int back = 0;
+        int ahead = 0;
+
         for (int i = 0; i < n; i++)
         {
-            int start = Math.Max(0, i - 2);
-            int end = Math.Min(n - 1, i + 2);
-            float sum = 0f;
-            for (int j = start; j <= end; j++) sum += segLen[j];
-            float avg = sum / (end - start + 1);
-            float norm = Math.Clamp((refSpeed - avg) / (refSpeed * 1.5f), -1f, 1f);
-            scale[i] = 1f + norm * factor;
+            float s = cum[i];
+            var a = SampleAtArc(points, cum, MathF.Max(0f, s - reach), ref back);
+            var b = SampleAtArc(points, cum, MathF.Min(totalLen, s + reach), ref ahead);
+            var vIn = points[i] - a;
+            var vOut = b - points[i];
+            float norm = vIn.Length() * vOut.Length();
+            float turn = norm > 1e-3f ? Math.Clamp(1f - Vector2.Dot(vIn, vOut) / norm, 0f, 1f) : 0f;
+            float entry = Smoothstep(s / (1.6f * reach));
+            float exit = Smoothstep((totalLen - s) / (2.0f * reach));
+            float speed = entry * exit * (1f - turn);
+            float load = 0.07f * (1f - entry) + 0.10f * turn - 0.06f * speed - 0.24f * (1f - exit);
+            scale[i] = Math.Clamp(1f + strength * ramp * load, 0.74f, 1.18f);
         }
         return scale;
+    }
+
+    private static Vector2 SampleAtArc(Vector2[] points, float[] cum, float s, ref int cursor)
+    {
+        int last = points.Length - 1;
+        while (cursor < last - 1 && cum[cursor + 1] <= s)
+            cursor++;
+        if (cursor >= last) return points[last];
+        float span = cum[cursor + 1] - cum[cursor];
+        if (span <= 1e-6f) return points[cursor];
+        float t = Math.Clamp((s - cum[cursor]) / span, 0f, 1f);
+        return Vector2.Lerp(points[cursor], points[cursor + 1], t);
+    }
+
+    private static float Smoothstep(float t)
+    {
+        t = Math.Clamp(t, 0f, 1f);
+        return t * t * (3f - 2f * t);
     }
 
     private static Vector2[] ExtractPositions(InkStroke stroke)

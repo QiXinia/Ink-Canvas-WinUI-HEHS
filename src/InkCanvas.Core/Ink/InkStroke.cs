@@ -19,6 +19,7 @@ public sealed class InkStroke
     private OneEuroFilter _filter;
     private StrokePathBuilder _pathBuilder;
     private HardwarePressureProfile _hardwarePressure;
+    private bool _restoredHardwarePressure;
     private bool _boundsDirty = true;
     private Rect _bounds;
     private float _hardwareRadius;
@@ -56,7 +57,7 @@ public sealed class InkStroke
 
     public bool IsCompleted { get; private set; }
     [System.Text.Json.Serialization.JsonIgnore]
-    public bool UsesHardwarePressure => _hardwarePressure is not null;
+    public bool UsesHardwarePressure => _hardwarePressure is not null || _restoredHardwarePressure;
 
     /// <summary>Prefix whose widths can no longer change when another sample arrives.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
@@ -73,6 +74,7 @@ public sealed class InkStroke
         else _points.Clear();
         _arcLengths.Clear();
         for (int i = 0; i < length; i++) _points.Add(points[i]);
+        _restoredHardwarePressure = HasAnyHardwarePressure(_points);
         _boundsDirty = true; _objectFrame = null; GeometryVersion++;
     }
 
@@ -172,7 +174,8 @@ public sealed class InkStroke
     private void ApplyWidth(Span<InkPoint> points, int index)
     {
         if (points[index].HasPressure)
-            _hardwarePressure ??= new HardwarePressureProfile(Attributes.EffectiveTaper, Attributes.IsHighlighter, Attributes.PressureCurve);
+            _hardwarePressure ??= new HardwarePressureProfile(Attributes.EffectiveTaper, Attributes.IsHighlighter,
+                Attributes.PressureCurve, Attributes.PressureCalibration);
         if (_hardwarePressure is not null) _hardwarePressure.Apply(points, index, Attributes.BaseWidth);
         else
         {
@@ -180,6 +183,7 @@ public sealed class InkStroke
             {
                 _taper = TaperProfile.Create(Attributes.EffectiveTaper);
                 _taper.PressureCurve = Attributes.PressureCurve;
+                _taper.PressureCalibration = Attributes.PressureCalibration;
             }
             _taper.Apply(points, index, Attributes.BaseWidth);
         }
@@ -390,6 +394,7 @@ public sealed class InkStroke
         }
         else copy._points.AddRange(_points);
         copy.IsCompleted = IsCompleted;
+        copy._restoredHardwarePressure = UsesHardwarePressure;
         copy._boundsDirty = true;
         copy._objectFrame = _objectFrame;
         return copy;
@@ -466,6 +471,7 @@ public sealed class InkStroke
             _points.Clear();
             _points.AddRange(points);
         }
+        _restoredHardwarePressure = HasAnyHardwarePressure(_points);
         _boundsDirty = true;
         GeometryVersion++;
         _objectFrame = null;
@@ -476,9 +482,17 @@ public sealed class InkStroke
         _points = points;
         _sharedPoints = false;
         _arcLengths.Clear();
+        _restoredHardwarePressure = HasAnyHardwarePressure(_points);
         _boundsDirty = true;
         GeometryVersion++;
         _objectFrame = null;
+    }
+
+    private static bool HasAnyHardwarePressure(List<InkPoint> points)
+    {
+        for (int i = 0; i < points.Count; i++)
+            if (points[i].HasPressure) return true;
+        return false;
     }
 
     private void EnsureWritablePoints()

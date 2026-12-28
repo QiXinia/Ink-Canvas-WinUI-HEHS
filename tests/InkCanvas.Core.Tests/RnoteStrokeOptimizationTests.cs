@@ -111,6 +111,97 @@ public sealed class RnoteStrokeOptimizationTests
         Assert.True(Vector2.Distance(new Vector2(200, 120), stroke.Points[^1].Position) < 0.1f);
     }
 
+    [Fact]
+    public void PressureCalibrationRemapsDeadzoneCeilingAndSensitivity()
+    {
+        // Default is exact identity.
+        Assert.True(PressureCalibration.Default.IsDefault);
+        Assert.Equal(0.37f, PressureCalibration.Default.Normalize(0.37f), 5);
+
+        // Min floor zeroes light noise; max ceiling hits full pressure early.
+        var floorCeil = new PressureCalibration(Min: 0.2f, Max: 0.8f, Sensitivity: 1f);
+        Assert.Equal(0f, floorCeil.Normalize(0.15f), 5);
+        Assert.Equal(0.5f, floorCeil.Normalize(0.5f), 5);
+        Assert.Equal(1f, floorCeil.Normalize(0.85f), 5);
+
+        // Higher sensitivity boosts light pressure; lower sensitivity firms it up.
+        var soft = new PressureCalibration(0f, 1f, Sensitivity: 1.8f);
+        var firm = new PressureCalibration(0f, 1f, Sensitivity: 0.6f);
+        Assert.True(soft.Normalize(0.3f) > 0.3f);
+        Assert.True(firm.Normalize(0.3f) < 0.3f);
+
+        // End-to-end InkStroke width honors PressureCalibration.
+        var softStroke = new InkStroke(new StrokeAttributes { BaseWidth = 6f, TaperKind = TaperKind.None, PressureCalibration = soft });
+        var firmStroke = new InkStroke(new StrokeAttributes { BaseWidth = 6f, TaperKind = TaperKind.None, PressureCalibration = firm });
+        for (int i = 0; i < 6; i++)
+        {
+            softStroke.AddPoint(i * 10f, 40f, 0.3f, i * 8f, hasPressure: true);
+            firmStroke.AddPoint(i * 10f, 40f, 0.3f, i * 8f, hasPressure: true);
+        }
+        Assert.True(softStroke.Points[^1].Width > firmStroke.Points[^1].Width * 1.4f);
+    }
+
+    [Fact]
+    public void InkStrokePreservesUsesHardwarePressureAcrossRestoreAndClone()
+    {
+        var original = MakePressureStroke(PressureCurve.Linear, 5f, 0.6f);
+        Assert.True(original.UsesHardwarePressure);
+
+        var cloned = original.Clone();
+        Assert.True(cloned.UsesHardwarePressure);
+
+        var restored = new InkStroke(original.Attributes.Clone());
+        Assert.False(restored.UsesHardwarePressure);
+        restored.RestorePoints(original.Points);
+        Assert.True(restored.UsesHardwarePressure);
+    }
+
+    [Fact]
+    public void ModeledPathModeTracksHardwarePressureWithoutDoubleLag()
+    {
+        var stroke = new InkStroke(new StrokeAttributes
+        {
+            BaseWidth = 6f,
+            TaperKind = TaperKind.None,
+            PathMode = StrokePathMode.Modeled,
+        });
+        for (int i = 0; i <= 15; i++)
+        {
+            float p = i / 15f;
+            stroke.AddPoint(i * 10f, 50f, p, i * 10f, hasPressure: true);
+        }
+        stroke.Complete();
+
+        Assert.True(stroke.Points[^1].Pressure >= 0.99f,
+            $"Expected modeled pressure to converge to 1.0 on lift, got {stroke.Points[^1].Pressure}");
+        Assert.True(stroke.Points[^1].Width > stroke.Points[0].Width * 4f);
+    }
+
+    [Fact]
+    public void CurvedPathModeAvoidsOvershootOnSharpCorner()
+    {
+        var stroke = new InkStroke(new StrokeAttributes
+        {
+            BaseWidth = 3f,
+            TaperKind = TaperKind.None,
+            PathMode = StrokePathMode.Curved,
+        });
+        // Uneven segment lengths entering a sharp 90-degree corner at (100, 50).
+        stroke.AddPoint(0f, 50f, 0.5f, 0f);
+        stroke.AddPoint(92f, 50f, 0.5f, 20f);
+        stroke.AddPoint(100f, 50f, 0.5f, 25f);
+        stroke.AddPoint(100f, 58f, 0.5f, 30f);
+        stroke.AddPoint(100f, 150f, 0.5f, 50f);
+        stroke.Complete();
+
+        // Centripetal Catmull-Rom must not overshoot wildly past the corner bounding box.
+        Assert.All(stroke.Points, pt =>
+        {
+            Assert.InRange(pt.X, -2f, 108f);
+            Assert.InRange(pt.Y, 42f, 152f);
+        });
+    }
+
     private static InkStroke MakePressureStroke(PressureCurve curve, float baseWidth, float pressure)
     {
         var stroke = new InkStroke(new StrokeAttributes

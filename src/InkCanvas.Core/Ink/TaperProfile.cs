@@ -40,6 +40,7 @@ public abstract class TaperProfile
 {
     public abstract TaperKind Kind { get; }
     public PressureCurve PressureCurve { get; set; } = PressureCurve.Linear;
+    public PressureCalibration PressureCalibration { get; set; }
 
     /// <param name="points">All points sampled so far; widths are updated in place.</param>
     /// <param name="tipIndex">Index of the point that just arrived.</param>
@@ -57,9 +58,9 @@ public abstract class TaperProfile
     {
         if (PressureCurve == PressureCurve.Const) return width;
         if (!point.HasPressure) return width;
-        float p = PressureCurve == PressureCurve.Linear
+        float p = PressureCurve == PressureCurve.Linear && PressureCalibration.IsDefault
             ? Math.Clamp(point.Pressure, 0, 1)
-            : PressureCurveMath.Evaluate(PressureCurve, point.Pressure);
+            : PressureCurveMath.Evaluate(PressureCurve, point.Pressure, PressureCalibration);
         return width * (.25f + 1.5f * p);
     }
 

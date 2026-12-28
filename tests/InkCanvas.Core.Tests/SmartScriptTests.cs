@@ -125,6 +125,380 @@ public sealed class SmartScriptTests
         Assert.Equal(3, controller.Document.Strokes.Count);
     }
 
+    [Fact]
+    public void CjkLeftRightRadicalStaysGroupedWhileSeparateCharactersStayDistinct()
+    {
+        // Construct two left-right Chinese characters:
+        // Char 1 "明" around X=[40..84], Y=[100..146]: left radical "日" [40..57], right radical "月" [66..84] (gap=9, cell~46).
+        // Char 2 "好" around X=[114..158], Y=[102..148]: left radical "女" [114..131], right radical "子" [140..158] (gap=9).
+        // Inter-character gap between 明 and 好 is 30 (> 0.36 * 46 = 16.5).
+        var ri = MakeBoxCharStroke(40, 100, 17, 46);
+        var yue = MakeBoxCharStroke(66, 100, 18, 46);
+        var nv = MakeBoxCharStroke(114, 102, 17, 46);
+        var zi = MakeBoxCharStroke(140, 102, 18, 46);
+
+        var options = SmartScriptOptions.FromSettings(
+            SmartScriptMode.Strong,
+            characterSpacing: 1.4f,
+            lineSpacing: 1.0f,
+            straightenStrokes: true,
+            alignLines: true);
+
+        var refined = SmartScriptEngine.RefineStrokes(new[] { ri, yue, nv, zi }, options);
+        Assert.NotNull(refined);
+
+        // Radicals within "明" and "好" must stay grouped (preserving their raw internal Bounds gap).
+        float rawMingGap = yue.Bounds.Left - ri.Bounds.Right;
+        float rawHaoGap = zi.Bounds.Left - nv.Bounds.Right;
+        float mingInternalGap = refined[1].Bounds.Left - refined[0].Bounds.Right;
+        float haoInternalGap = refined[3].Bounds.Left - refined[2].Bounds.Right;
+        float interCharGap = refined[2].Bounds.Left - refined[1].Bounds.Right;
+
+        Assert.InRange(mingInternalGap, rawMingGap - 2f, rawMingGap + 2f);
+        Assert.InRange(haoInternalGap, rawHaoGap - 2f, rawHaoGap + 2f);
+        // Meanwhile inter-character gap between 明 and 好 expands noticeably beyond the internal radical gap.
+        Assert.True(interCharGap > 10f, $"Expected distinct inter-character gap, got {interCharGap}");
+        Assert.True(interCharGap > mingInternalGap * 1.4f, $"Expected interCharGap ({interCharGap}) > 1.4 * mingInternalGap ({mingInternalGap})");
+    }
+
+    [Fact]
+    public void CjkHorizontalStrokeAndRightAngleCornerAreStraightenedAndPreserved()
+    {
+        // Jittered 横折 (┐): horizontal (20,40)->(80,40) then vertical (80,40)->(80,100).
+        var fold = new List<Vector2>();
+        for (int i = 0; i <= 8; i++)
+        {
+            float y = 40f + (i is > 0 and < 8 ? (i % 2 == 0 ? 2.5f : -2.5f) : 0f);
+            fold.Add(new Vector2(20f + i * 7.5f, y));
+        }
+        for (int i = 1; i <= 8; i++)
+        {
+            float x = 80f + (i < 8 ? (i % 2 == 0 ? 2.5f : -2.5f) : 0f);
+            fold.Add(new Vector2(x, 40f + i * 7.5f));
+        }
+
+        var refinedFold = SmartScriptEngine.RefineStrokeGeometry(fold, baseWidth: 3f, strength: 0.9f, straightenStrokes: true, optimizeCjk: true);
+        Assert.True(Vector2.Distance(refinedFold[8], new Vector2(80f, 40f)) < 4f);
+        float rawLegErr = Enumerable.Range(1, 7).Sum(i => MathF.Abs(fold[i].Y - 40f));
+        float refinedLegErr = Enumerable.Range(1, 7).Sum(i => MathF.Abs(refinedFold[i].Y - 40f));
+        Assert.True(refinedLegErr < rawLegErr * 0.45f, $"Expected straightened horizontal leg: {refinedLegErr} vs {rawLegErr}");
+
+        // Flat horizontal character "一" alongside two square characters must NOT be scaled vertically into a tall block.
+        var c1 = MakeBoxCharStroke(30, 100, 42, 42);
+        var yi = MakeJitteredHorizontalStroke(92, 126, 44, 3f);
+        var c2 = MakeBoxCharStroke(156, 100, 42, 42);
+        var refinedLine = SmartScriptEngine.RefineStrokes(new[] { c1, yi, c2 }, SmartScriptOptions.FromMode(SmartScriptMode.Strong));
+        Assert.NotNull(refinedLine);
+
+        // "一" stays flat (no vertical inflation) and moves closer to the square characters' vertical midline.
+        Assert.True(refinedLine[1].Bounds.Height <= yi.Bounds.Height + 2f);
+        float rawMidDiff = MathF.Abs(yi.Bounds.Center.Y - c1.Bounds.Center.Y);
+        float refinedMidDiff = MathF.Abs(refinedLine[1].Bounds.Center.Y - refinedLine[0].Bounds.Center.Y);
+        Assert.True(refinedMidDiff < rawMidDiff, $"Expected flat '一' to align closer to midline: {refinedMidDiff} vs {rawMidDiff}");
+    }
+
+    [Fact]
+    public void CharacterSpacingAdjustsGapWhilePreservingIntentionalSpaces()
+    {
+        // Four glyphs: [0..40], [50..90] (gap 10), [100..140] (gap 10), [210..250] (intentional word space = 70).
+        var s1 = MakeBoxCharStroke(0, 100, 40, 40);
+        var s2 = MakeBoxCharStroke(50, 100, 40, 40);
+        var s3 = MakeBoxCharStroke(100, 100, 40, 40);
+        var s4 = MakeBoxCharStroke(210, 100, 40, 40);
+        var input = new[] { s1, s2, s3, s4 };
+
+        var wider = SmartScriptEngine.AdjustSpacing(input, characterSpacingMultiplier: 1.4f);
+        var tighter = SmartScriptEngine.AdjustSpacing(input, characterSpacingMultiplier: 0.75f);
+        Assert.NotNull(wider);
+        Assert.NotNull(tighter);
+
+        float rawGap12 = s2.Bounds.Left - s1.Bounds.Right;
+        float widerGap12 = wider[1].Bounds.Left - wider[0].Bounds.Right;
+        float tighterGap12 = tighter[1].Bounds.Left - tighter[0].Bounds.Right;
+        float widerWordSpace = wider[3].Bounds.Left - wider[2].Bounds.Right;
+
+        Assert.True(widerGap12 > rawGap12 * 1.3f, $"Expected wider gap > {rawGap12 * 1.3f}, got {widerGap12}");
+        Assert.True(tighterGap12 < rawGap12 * 0.85f, $"Expected tighter gap < {rawGap12 * 0.85f}, got {tighterGap12}");
+        // Intentional large word space remains substantially larger than regular inter-char gap.
+        Assert.True(widerWordSpace > widerGap12 * 3f, $"Expected intentional space preserved: word={widerWordSpace}, char={widerGap12}");
+    }
+
+    [Fact]
+    public void MultiLineParagraphAdjustsLineSpacingAndAlignsLeftMargin()
+    {
+        // Three lines with slightly uneven left margins (40, 56, 36) and baseline pitches (64, 66).
+        var l1a = MakeBoxCharStroke(40, 100, 38, 38);
+        var l1b = MakeBoxCharStroke(92, 100, 38, 38);
+        var l2a = MakeBoxCharStroke(56, 164, 38, 38);
+        var l2b = MakeBoxCharStroke(108, 164, 38, 38);
+        var l3a = MakeBoxCharStroke(36, 230, 38, 38);
+        var l3b = MakeBoxCharStroke(88, 230, 38, 38);
+        var all = new[] { l1a, l1b, l2a, l2b, l3a, l3b };
+
+        var expanded = SmartScriptEngine.RefineStrokes(all, SmartScriptOptions.FromSettings(
+            SmartScriptMode.Strong, characterSpacing: 1f, lineSpacing: 1.45f, straightenStrokes: true, alignLines: true));
+        Assert.NotNull(expanded);
+
+        float rawPitch = l3a.Bounds.Center.Y - l1a.Bounds.Center.Y;
+        float expandedPitch = expanded[4].Bounds.Center.Y - expanded[0].Bounds.Center.Y;
+        Assert.True(expandedPitch > rawPitch * 1.25f, $"Expected expanded paragraph pitch: {expandedPitch} vs {rawPitch}");
+
+        float rawLeftSpread = new[] { l1a, l2a, l3a }.Max(s => s.Bounds.Left) - new[] { l1a, l2a, l3a }.Min(s => s.Bounds.Left);
+        float refinedLeftSpread = new[] { expanded[0], expanded[2], expanded[4] }.Max(s => s.Bounds.Left)
+            - new[] { expanded[0], expanded[2], expanded[4] }.Min(s => s.Bounds.Left);
+        Assert.True(refinedLeftSpread < rawLeftSpread, $"Expected left margin aligned: {refinedLeftSpread} vs {rawLeftSpread}");
+    }
+
+    [Fact]
+    public void OpticalSpacingCompressesAiryCjkPairsMoreThanDenseSquarePairs()
+    {
+        // Dense pair "国田" (40x40 boxes, gap=14) vs airy pair "一二" (same X footprint & gap=14, no shared Y ink rows).
+        var guo = MakeBoxCharStroke(20, 100, 40, 40);
+        var tian = MakeBoxCharStroke(74, 100, 40, 40);
+        var yi = MakeJitteredHorizontalStroke(220, 120, 40, 0.5f);
+        var erTop = MakeJitteredHorizontalStroke(274, 108, 40, 0.5f);
+        var erBot = MakeJitteredHorizontalStroke(274, 132, 40, 0.5f);
+
+        var refined = SmartScriptEngine.RefineStrokes(
+            new[] { guo, tian, yi, erTop, erBot },
+            SmartScriptOptions.FromMode(SmartScriptMode.Strong));
+        Assert.NotNull(refined);
+
+        float denseGap = refined[1].Bounds.Left - refined[0].Bounds.Right;
+        float airyGap = MathF.Min(refined[3].Bounds.Left, refined[4].Bounds.Left) - refined[2].Bounds.Right;
+        Assert.True(airyGap > 2f, $"Airy CJK pair must not collide, got {airyGap}");
+        Assert.True(airyGap < denseGap - 2f,
+            $"Expected airy pair gap ({airyGap}) < dense pair gap ({denseGap}) - 2");
+    }
+
+    [Fact]
+    public void MixedCjkAndLatinLineAddsScriptBoundaryBreathingRoomAndPreservesWords()
+    {
+        var zhong = MakeBoxCharStroke(20, 100, 40, 40);
+        var a = MakeCurvedLatinGlyphStroke(68, 140, 18, 28);
+        var b = MakeCurvedLatinGlyphStroke(94, 140, 18, 28);
+        var wen = MakeBoxCharStroke(120, 100, 40, 40);
+
+        var refined = SmartScriptEngine.RefineStrokes(
+            new[] { zhong, a, b, wen },
+            SmartScriptOptions.FromMode(SmartScriptMode.Strong));
+        Assert.NotNull(refined);
+
+        float cjkToLatinGap = refined[1].Bounds.Left - refined[0].Bounds.Right;
+        float latinWordGap = refined[2].Bounds.Left - refined[1].Bounds.Right;
+        float latinToCjkGap = refined[3].Bounds.Left - refined[2].Bounds.Right;
+
+        Assert.True(latinWordGap > 0f, $"Latin letters must stay distinct, got {latinWordGap}");
+        Assert.True(cjkToLatinGap > latinWordGap + 1.5f,
+            $"Expected CJK->Latin gap ({cjkToLatinGap}) > intra-word gap ({latinWordGap}) + 1.5");
+        Assert.True(latinToCjkGap > latinWordGap + 1.5f,
+            $"Expected Latin->CJK gap ({latinToCjkGap}) > intra-word gap ({latinWordGap}) + 1.5");
+    }
+
+    [Fact]
+    public void LatinAscendersAndDescendersPreserveTypographicZones()
+    {
+        // Baseline y=200, xHeight=28. 'h' is ascender (height 50); 'p' is descender (bottom 218).
+        var a = MakeCurvedLatinGlyphStroke(20, 200, 22, 28);
+        var h = MakeCurvedLatinGlyphStroke(50, 200, 22, 50);
+        var e = MakeCurvedLatinGlyphStroke(80, 200, 22, 28);
+        var pLoop = MakeCurvedLatinGlyphStroke(110, 200, 22, 28);
+        var pTail = MakeVerticalStemStroke(112, 174, 218);
+        var o = MakeCurvedLatinGlyphStroke(140, 200, 22, 28);
+
+        var refined = SmartScriptEngine.RefineStrokes(
+            new[] { a, h, e, pLoop, pTail, o },
+            SmartScriptOptions.FromMode(SmartScriptMode.Strong));
+        Assert.NotNull(refined);
+
+        Assert.True(refined[1].Bounds.Height >= h.Bounds.Height * 0.88f,
+            $"Ascender 'h' should not be squashed: {refined[1].Bounds.Height} vs raw {h.Bounds.Height}");
+
+        var xBottoms = new[] { refined[0].Bounds.Bottom, refined[2].Bounds.Bottom, refined[5].Bounds.Bottom }
+            .OrderBy(v => v).ToArray();
+        float medianXBottom = xBottoms[1];
+        float pBottom = MathF.Max(refined[3].Bounds.Bottom, refined[4].Bounds.Bottom);
+        Assert.True(pBottom > medianXBottom + 8f,
+            $"Descender 'p' bottom ({pBottom}) must hang below median x-height baseline ({medianXBottom})");
+    }
+
+    [Fact]
+    public void StandalonePunctuationGetsTightLeadingGapAndGenerousTrailingPause()
+    {
+        var guo = MakeBoxCharStroke(20, 100, 42, 42);
+        var comma = new InkStroke(new StrokeAttributes { BaseWidth = 3f, TaperKind = TaperKind.None });
+        comma.AddPoint(76f, 132f, 0.5f, 0f);
+        comma.AddPoint(79f, 137f, 0.5f, 8f);
+        comma.Complete();
+        var tian = MakeBoxCharStroke(92, 100, 42, 42);
+
+        var refined = SmartScriptEngine.RefineStrokes(
+            new[] { guo, comma, tian },
+            SmartScriptOptions.FromMode(SmartScriptMode.Strong));
+        Assert.NotNull(refined);
+
+        float leadingGap = refined[1].Bounds.Left - refined[0].Bounds.Right;
+        float trailingGap = refined[2].Bounds.Left - refined[1].Bounds.Right;
+        Assert.True(leadingGap < trailingGap,
+            $"Expected tight leading gap ({leadingGap}) < generous trailing pause ({trailingGap})");
+        Assert.True(refined[1].Bounds.Height <= comma.Bounds.Height + 2f,
+            $"Punctuation must not be vertically inflated: {refined[1].Bounds.Height} vs {comma.Bounds.Height}");
+    }
+
+    [Fact]
+    public void GelPenWidthPolishTracksTurnsAndExitTaperIndependentlyOfSampleDensity()
+    {
+        static InkStroke MakeUniformLStroke(int horizSteps, bool duplicateMid)
+        {
+            var s = new InkStroke(new StrokeAttributes
+            {
+                BaseWidth = 4f,
+                TaperKind = TaperKind.Tail,
+                PressureCurve = PressureCurve.Linear,
+            });
+            var pts = new List<InkPoint>();
+            float t = 0f;
+            for (int i = 0; i <= horizSteps; i++)
+            {
+                float x = 20f + 80f * i / horizSteps;
+                float y = 40f + (i > 0 && i < horizSteps ? MathF.Sin(i * 1.9f) * 1.2f : 0f);
+                pts.Add(new InkPoint(x, y, 0.5f, 4f, t, hasPressure: false));
+                if (duplicateMid && i == horizSteps / 2)
+                    pts.Add(new InkPoint(x, y, 0.5f, 4f, t + 1f, hasPressure: false));
+                t += 5f;
+            }
+            for (int i = 1; i <= 8; i++)
+            {
+                float x = 100f + (i < 8 ? MathF.Sin(i * 2.1f) * 1.2f : 0f);
+                pts.Add(new InkPoint(x, 40f + i * 10f, 0.5f, 4f, t, hasPressure: false));
+                t += 5f;
+            }
+            s.RestorePoints(pts);
+            s.Complete();
+            return s;
+        }
+
+        var normal = MakeUniformLStroke(horizSteps: 8, duplicateMid: false);
+        var dense = MakeUniformLStroke(horizSteps: 24, duplicateMid: true);
+
+        var rNormal = SmartScriptEngine.RefineStrokes(new[] { normal }, SmartScriptOptions.FromMode(SmartScriptMode.Strong));
+        var rDense = SmartScriptEngine.RefineStrokes(new[] { dense }, SmartScriptOptions.FromMode(SmartScriptMode.Strong));
+        Assert.NotNull(rNormal);
+        Assert.NotNull(rDense);
+
+        float midNormal = rNormal[0].Points[4].Width;
+        float cornerNormal = rNormal[0].Points[8].Width;
+        float exitNormal = rNormal[0].Points[^1].Width;
+        float midDense = rDense[0].Points[12].Width;
+
+        Assert.True(cornerNormal > midNormal, $"Expected turn settle ({cornerNormal}) > mid-straight ({midNormal})");
+        Assert.True(exitNormal < midNormal, $"Expected exit taper ({exitNormal}) < mid-straight ({midNormal})");
+        Assert.True(MathF.Abs(midNormal - midDense) < 0.15f,
+            $"Expected density-invariant mid-straight width: normal={midNormal}, dense={midDense}");
+    }
+
+    [Fact]
+    public void SmartScriptPreservesHardwarePressureAndSmoothsMicroRipple()
+    {
+        var stroke = new InkStroke(new StrokeAttributes
+        {
+            BaseWidth = 5f,
+            TaperKind = TaperKind.None,
+            PressureCurve = PressureCurve.Linear,
+        });
+        var pts = new List<InkPoint>();
+        for (int i = 0; i <= 16; i++)
+        {
+            float t = i / 16f;
+            float x = 20f + i * 10f;
+            float y = 80f + (i is > 0 and < 16 ? MathF.Sin(i * 1.6f) * 2.5f : 0f);
+            // Large pressure ramp (0.2 -> 0.9) with small high-frequency ripple.
+            float p = Math.Clamp(0.2f + 0.7f * t + (i % 2 == 0 ? 0.05f : -0.05f), 0.1f, 0.95f);
+            float w = 5f * (0.2f + 1.5f * p);
+            pts.Add(new InkPoint(x, y, p, w, i * 10f, hasPressure: true));
+        }
+        stroke.RestorePoints(pts);
+        stroke.Complete();
+
+        var refined = SmartScriptEngine.RefineStrokes(new[] { stroke }, SmartScriptOptions.FromMode(SmartScriptMode.Strong));
+        Assert.NotNull(refined);
+
+        var r = refined[0];
+        Assert.True(r.UsesHardwarePressure);
+        Assert.True(r.Points[^1].Width > r.Points[0].Width * 2f);
+
+        float RawRipple(IReadOnlyList<InkPoint> list) => Enumerable.Range(1, list.Count - 2)
+            .Sum(i => MathF.Abs(list[i].Width - 0.5f * (list[i - 1].Width + list[i + 1].Width)));
+        Assert.True(RawRipple(r.Points) < RawRipple(stroke.Points),
+            $"Expected smoothed hardware width ripple: {RawRipple(r.Points)} vs {RawRipple(stroke.Points)}");
+    }
+
+    private static InkStroke MakeCurvedLatinGlyphStroke(float x, float baselineY, float width, float height)
+    {
+        var stroke = new InkStroke(new StrokeAttributes { BaseWidth = 3f, TaperKind = TaperKind.None });
+        int samples = 14;
+        for (int i = 0; i <= samples; i++)
+        {
+            float t = i / (float)samples;
+            float angle = t * MathF.PI;
+            float px = x + width * (0.5f - 0.5f * MathF.Cos(angle));
+            float py = baselineY - MathF.Sin(angle) * height;
+            stroke.AddPoint(px, py, 0.5f, i * 8f);
+        }
+        stroke.Complete();
+        return stroke;
+    }
+
+    private static InkStroke MakeVerticalStemStroke(float x, float topY, float bottomY)
+    {
+        var stroke = new InkStroke(new StrokeAttributes { BaseWidth = 3f, TaperKind = TaperKind.None });
+        for (int i = 0; i <= 8; i++)
+        {
+            float t = i / 8f;
+            stroke.AddPoint(x, topY + (bottomY - topY) * t, 0.5f, i * 8f);
+        }
+        stroke.Complete();
+        return stroke;
+    }
+
+    private static InkStroke MakeBoxCharStroke(float x, float y, float width, float height)
+    {
+        var stroke = new InkStroke(new StrokeAttributes { BaseWidth = 3f, TaperKind = TaperKind.None });
+        var corners = new Vector2[]
+        {
+            new(x, y),
+            new(x + width, y),
+            new(x + width, y + height),
+            new(x, y + height),
+            new(x, y + height * 0.5f),
+            new(x + width, y + height * 0.5f),
+        };
+        float t = 0;
+        for (int seg = 0; seg < corners.Length - 1; seg++)
+        {
+            for (int step = seg == 0 ? 0 : 1; step <= 4; step++)
+            {
+                var p = Vector2.Lerp(corners[seg], corners[seg + 1], step / 4f);
+                stroke.AddPoint(p.X, p.Y, 0.5f, t);
+                t += 5f;
+            }
+        }
+        stroke.Complete();
+        return stroke;
+    }
+
+    private static InkStroke MakeJitteredHorizontalStroke(float x, float y, float width, float jitter)
+    {
+        var stroke = new InkStroke(new StrokeAttributes { BaseWidth = 3f, TaperKind = TaperKind.None });
+        for (int i = 0; i <= 10; i++)
+        {
+            float py = y + (i is > 0 and < 10 ? (i % 2 == 0 ? jitter : -jitter) : 0f);
+            stroke.AddPoint(x + width * i / 10f, py, 0.5f, i * 10f);
+        }
+        stroke.Complete();
+        return stroke;
+    }
+
     private static InkStroke MakeGlyphStroke(float x, float y, float width, float height)
     {
         var stroke = new InkStroke(new StrokeAttributes { BaseWidth = 3f, TaperKind = TaperKind.Tail });

@@ -34,6 +34,7 @@ internal sealed class StrokePathBuilder
     // Modeled state
     private Vector2 _pos, _velocity, _target;
     private float _pressure, _tiltX, _tiltY, _timeMs;
+    private float _targetPressure, _targetTiltX, _targetTiltY;
     private bool _hasPressure;
 
     public StrokePathBuilder(StrokePathMode mode) => _mode = mode;
@@ -64,9 +65,10 @@ internal sealed class StrokePathBuilder
             return;
         }
 
-        // Skip exact duplicate coordinates to avoid degenerate Catmull-Rom tangents.
+        // Skip exact duplicate coordinates unless pen pressure changed meaningfully at stationary nib.
         var last = _buffer[^1];
-        if (MathF.Abs(sample.X - last.X) < 1e-4f && MathF.Abs(sample.Y - last.Y) < 1e-4f)
+        if (MathF.Abs(sample.X - last.X) < 1e-4f && MathF.Abs(sample.Y - last.Y) < 1e-4f
+            && MathF.Abs(sample.Pressure - last.Pressure) < 0.03f)
             return;
 
         _buffer.Add(sample);
@@ -128,12 +130,20 @@ internal sealed class StrokePathBuilder
             return;
         }
 
-        // Uniform Catmull-Rom converted to cubic Bezier control points.
-        var cp1 = p1 + (p2 - p0) / 6f;
-        var cp2 = p2 - (p3 - p1) / 6f;
+        // Centripetal Catmull-Rom (alpha = 0.5) converted to cubic Bezier control points
+        // to avoid cusps and overshooting on sharp turns with uneven sample spacing.
+        float d01 = MathF.Sqrt(MathF.Max(1e-4f, Vector2.Distance(p0, p1)));
+        float d12 = MathF.Sqrt(MathF.Max(1e-4f, chord));
+        float d23 = MathF.Sqrt(MathF.Max(1e-4f, Vector2.Distance(p2, p3)));
+
+        var t1 = (p2 - p1) / d12 - (p2 - p0) / (d01 + d12) + (p1 - p0) / d01;
+        var t2 = (p2 - p1) / d12 - (p3 - p1) / (d12 + d23) + (p3 - p2) / d23;
+        float scale = d12 / 3f;
+        var cp1 = p1 + t1 * scale;
+        var cp2 = p2 - t2 * scale;
 
         // Guard against overshooting loops on sharp turns / sparse events.
-        float maxHandle = chord * 0.75f;
+        float maxHandle = chord * 0.65f;
         var h1 = cp1 - p1;
         if (h1.LengthSquared() > maxHandle * maxHandle)
             cp1 = p1 + Vector2.Normalize(h1) * maxHandle;
@@ -198,9 +208,9 @@ internal sealed class StrokePathBuilder
 
         var prevTarget = _target;
         var prevTime = _timeMs;
-        var prevPressure = _pressure;
-        var prevTiltX = _tiltX;
-        var prevTiltY = _tiltY;
+        var prevTargetPressure = _targetPressure;
+        var prevTargetTiltX = _targetTiltX;
+        var prevTargetTiltY = _targetTiltY;
         float subDt = dtSec > 0f ? dtSec / steps : MaxStepSeconds;
         float attrAlpha = 1f - MathF.Exp(-subDt / 0.014f);
 
@@ -211,9 +221,9 @@ internal sealed class StrokePathBuilder
             _timeMs = prevTime + (sample.TimeMs - prevTime) * frac;
             StepSpring(subDt);
 
-            float targetPressure = prevPressure + (sample.Pressure - prevPressure) * frac;
-            float targetTiltX = prevTiltX + (sample.TiltX - prevTiltX) * frac;
-            float targetTiltY = prevTiltY + (sample.TiltY - prevTiltY) * frac;
+            float targetPressure = prevTargetPressure + (sample.Pressure - prevTargetPressure) * frac;
+            float targetTiltX = prevTargetTiltX + (sample.TiltX - prevTargetTiltX) * frac;
+            float targetTiltY = prevTargetTiltY + (sample.TiltY - prevTargetTiltY) * frac;
             _pressure += attrAlpha * (targetPressure - _pressure);
             _tiltX += attrAlpha * (targetTiltX - _tiltX);
             _tiltY += attrAlpha * (targetTiltY - _tiltY);
@@ -223,21 +233,34 @@ internal sealed class StrokePathBuilder
         }
 
         _target = inputPos;
+        _targetPressure = sample.Pressure;
+        _targetTiltX = sample.TiltX;
+        _targetTiltY = sample.TiltY;
     }
 
     private void FlushModeled(Action<RawStrokeSample> emit)
     {
+        float attrAlpha = 1f - MathF.Exp(-MaxStepSeconds / 0.014f);
         for (int i = 0; i < MaxEndIterations; i++)
         {
             if (Vector2.Distance(_pos, _target) <= StoppingDistance) break;
             _timeMs += MaxStepSeconds * 1000f;
             StepSpring(MaxStepSeconds);
+            _pressure += attrAlpha * (_targetPressure - _pressure);
+            _tiltX += attrAlpha * (_targetTiltX - _tiltX);
+            _tiltY += attrAlpha * (_targetTiltY - _tiltY);
             emit(new RawStrokeSample(_pos.X, _pos.Y, _pressure, _timeMs, _hasPressure, _tiltX, _tiltY));
         }
 
-        if (Vector2.DistanceSquared(_pos, _target) > 1e-4f)
+        if (Vector2.DistanceSquared(_pos, _target) > 1e-4f
+            || MathF.Abs(_pressure - _targetPressure) > 1e-3f
+            || MathF.Abs(_tiltX - _targetTiltX) > 1e-2f
+            || MathF.Abs(_tiltY - _targetTiltY) > 1e-2f)
         {
             _pos = _target;
+            _pressure = _targetPressure;
+            _tiltX = _targetTiltX;
+            _tiltY = _targetTiltY;
             emit(new RawStrokeSample(_pos.X, _pos.Y, _pressure, _timeMs, _hasPressure, _tiltX, _tiltY));
         }
     }
@@ -247,9 +270,9 @@ internal sealed class StrokePathBuilder
         _initialized = true;
         _pos = _target = pos;
         _velocity = Vector2.Zero;
-        _pressure = sample.Pressure;
-        _tiltX = sample.TiltX;
-        _tiltY = sample.TiltY;
+        _pressure = _targetPressure = sample.Pressure;
+        _tiltX = _targetTiltX = sample.TiltX;
+        _tiltY = _targetTiltY = sample.TiltY;
         _timeMs = sample.TimeMs;
         _hasPressure = sample.HasPressure;
     }

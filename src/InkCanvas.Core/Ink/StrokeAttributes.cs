@@ -21,6 +21,8 @@ public sealed class StrokeAttributes
     public StrokePathMode PathMode { get; set; } = StrokePathMode.Simple;
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public PressureCurve PressureCurve { get; set; } = PressureCurve.Linear;
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public PressureCalibration PressureCalibration { get; set; }
     public PenNib Nib { get; set; }
     public float NibRotation { get; set; }
     public InkWashBrushOptions InkWash { get; set; } = InkWashBrushOptions.Default;
@@ -47,6 +49,7 @@ public sealed class StrokeAttributes
         TaperKind = TaperKind,
         PathMode = PathMode,
         PressureCurve = PressureCurve,
+        PressureCalibration = PressureCalibration,
         Nib = Nib,
         NibRotation = NibRotation,
         InkWash = InkWash,
