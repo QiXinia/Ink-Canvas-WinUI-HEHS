@@ -5,6 +5,7 @@ using System.Net;
 using System.Net.Security;
 using System.Net.Sockets;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Json;
@@ -15,6 +16,8 @@ using InkCanvas.Core.Localization;
 using InkCanvas.Core.Presentation;
 using InkCanvas.Host.Contracts;
 using InkCanvas.Ink;
+using InkCanvas.Platform.Input;
+using InkCanvas.Platform.Interop;
 using InkCanvas.Platform.Windows;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
@@ -373,15 +376,24 @@ internal static class InkCastRegression
     private static async Task CheckExperimentAsync(Window station, ShellController shell, string directory, Action<bool, string> check)
     {
         Start(station, "app.presentation.lab");
-        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(35));
         await using var stream = await ApproveAsync(station, "lab", check, limit.Token);
-        var model = new ExperimentFrame(1, 1, "Pendulum", true, "Time", "s", [0, .25, .5], [new("X", "m/s²", [2, -5, 4])]);
+        var model = new ExperimentFrame(1, 1, "Pendulum", true, "Time", "s", [0, .13, .31, 7, 10],
+        [
+            new("Acceleration", "m/s²", [2, -5, 4, 3, 6]), new("Angle", "°", [45, 60, 62, 72, 90]),
+            new("Rotation", "rad/s", [.2, .25, .3, .1, .15]), new("Magnetic field", "µT", [20, 21, 22, 24, 25]),
+            new("Pressure", "hPa", [996, 997, 998, 999, 1000]), new("Light", "lx", [12, 24, 18, 34, 28]),
+        ]);
         await SendAsync(model);
         var viewer = shell.OpenWindows.Single(window => window.GetType().Name == "ExperimentPresentationWindow");
         check(FieldOf<TextBlock>(viewer, "_heading").Text == "Pendulum", "the experiment label is shown in the native window");
         var insert = FieldOf<Button>(viewer, "_insert");
         check(insert.IsEnabled, "the displayed live chart can be inserted immediately");
+        await CheckChartInputAsync(viewer, check);
+        if (Environment.GetEnvironmentVariable("INKCANVAS_INKCAST_NATIVE_CHART_INPUT") == "1")
+            await CheckNativeChartInputAsync(viewer, check);
         await CheckFullScreenAsync(viewer, check);
+        await CheckNarrowChartAsync(viewer, check);
         var board = shell.Services.Board;
         var original = board.Current;
         int otherPage = board.CurrentIndex == 0 ? 1 : 0;
@@ -393,19 +405,30 @@ internal static class InkCastRegression
         await Until(() => board.CurrentImages.Count == countBefore + 1);
         var chart = board.CurrentImages.Last();
         check(chart.ContentType == "image/png" && chart.Data.Length > 1024, "live chart inserts as a rendered image on the current page");
+        await CheckChartColorsAsync(chart.Data, check);
         board.Current.Undo();
         check(board.CurrentImages.Count == countBefore, "one whiteboard undo removes the chart snapshot");
         board.Current.Redo();
         check(board.CurrentImages.Last().Id == chart.Id, "one whiteboard redo restores the same chart image");
 
+        Invoke(FieldOf<Button>(viewer, "_zoomIn"));
+        var range = FieldOf<TextBlock>(viewer, "_rangeReadout");
+        await Until(() => range.Text != Loc.T("app.presentation.chartRange", 5, 5));
+        check(FieldOf<Button>(viewer, "_resetRange").IsEnabled, "preview zoom selects a smaller horizontal range");
+        Invoke(insert);
+        await Until(() => board.CurrentImages.Count == countBefore + 2);
+        check(board.CurrentImages.Last().Data.AsSpan().SequenceEqual(chart.Data), "zoomed preview inserts the same full-frame chart");
+        board.Current.Undo();
+
         var data = FieldOf<Button>(viewer, "_viewData");
         Invoke(data);
         await Until(() => FieldOf<ScrollViewer>(viewer, "_samples").Content is Grid);
         var samples = (Grid)FieldOf<ScrollViewer>(viewer, "_samples").Content;
-        check(samples.Children.OfType<TextBlock>().Select(cell => cell.Text).SequenceEqual(new[]
-        {
-            "Time (s)", "X (m/s²)", "0", "2", .25.ToString("R"), "-5", .5.ToString("R"), "4",
-        }), "the data view shows every sample with its unit and full stored precision");
+        string[] cells = ["Time (s)", "Acceleration (m/s²)", "Angle (°)", "Rotation (rad/s)", "Magnetic field (µT)", "Pressure (hPa)", "Light (lx)",
+            .. Enumerable.Range(0, model.X.Length).SelectMany(index => new[] { model.X[index] }
+                .Concat(model.Channels.Select(channel => channel.Values[index])).Select(value => value.ToString("R")))];
+        check(samples.Children.OfType<TextBlock>().Select(cell => cell.Text).SequenceEqual(cells)
+            && range.Text == Loc.T("app.presentation.chartRange", 5, 5), "the data view shows the complete frame with exact samples and units while the chart is zoomed");
         check(FieldOf<Button>(viewer, "_exportCsv").IsEnabled, "the selected data frame can be exported");
         await SendAsync(model with { Seq = 2, Running = false });
         check(FieldOf<ExperimentFrame>(viewer, "_shown").Seq == 1, "frozen experiment preserves the selected revision");
@@ -419,6 +442,12 @@ internal static class InkCastRegression
             "experiment disconnect retains only the displayed snapshot");
         try { check(await ReadLineAsync(stream, limit.Token) is null, "experiment disconnect closes the connection"); }
         catch (IOException) { check(true, "experiment disconnect closes the connection"); }
+        viewer.GetType().GetMethod("StreamEnded", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(viewer, ["app.presentation.accessLost", true]);
+        check(FieldOf<ExperimentFrame>(viewer, "_shown") is null && range.Text.Length == 0
+            && FieldOf<TextBlock>(viewer, "_summary").Text.Length == 0 && !FieldOf<Button>(viewer, "_resetRange").IsEnabled
+            && !FieldOf<Button>(viewer, "_exportCsv").IsEnabled && !insert.IsEnabled,
+            "revoked access clears the chart range, sample values, and export actions");
         station.Close();
         await Until(() => !shell.OpenWindows.Contains(viewer));
         check(!shell.OpenWindows.Contains(viewer), "closing InkCast also closes its presentation viewer");
@@ -485,6 +514,159 @@ internal static class InkCastRegression
             return jpeg;
         }
     }
+
+    private static async Task CheckChartInputAsync(Window viewer, Action<bool, string> check)
+    {
+        var plot = FieldOf<FrameworkElement>(viewer, "_plot");
+        var readout = FieldOf<TextBlock>(viewer, "_summary");
+        var range = FieldOf<TextBlock>(viewer, "_rangeReadout");
+        await Until(() => plot.IsLoaded && plot.ActualHeight > 0);
+        check(plot.ActualWidth > 450, "the chart fills the normal viewer width");
+        var inspect = viewer.GetType().GetMethod("InspectAt", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var key = viewer.GetType().GetMethod("HandlePlotKey", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        check(Inspect(.35, pin: false) && readout.Text.Contains(Loc.T("app.presentation.chartSample", 3, 5))
+            && readout.Text.Contains(.31.ToString("R") + " s") && !FieldOf<bool>(viewer, "_frozen"),
+            "chart coordinate inspection finds the nearest real timestamp without freezing");
+        check(Inspect(.73, pin: true) && readout.Text.Contains(Loc.T("app.presentation.chartSample", 4, 5))
+            && FieldOf<bool>(viewer, "_frozen") && readout.Text.Contains("Time 7 s") && readout.Text.Contains("Angle 72 °"),
+            "pinned chart inspection freezes and lists exact values in their own units");
+        check(Key(Windows.System.VirtualKey.Home) && readout.Text.Contains(Loc.T("app.presentation.chartSample", 1, 5))
+            && Key(Windows.System.VirtualKey.Right) && readout.Text.Contains(Loc.T("app.presentation.chartSample", 2, 5)),
+            "chart keyboard commands inspect the first and next recorded samples");
+        check(Key(Windows.System.VirtualKey.Add) && range.Text == Loc.T("app.presentation.chartRange", 3, 5)
+            && Key(Windows.System.VirtualKey.Number0) && range.Text == Loc.T("app.presentation.chartRange", 5, 5),
+            "chart keyboard commands zoom and reset the preview range");
+        Invoke(FieldOf<Button>(viewer, "_freeze"));
+        await Until(() => !FieldOf<bool>(viewer, "_frozen"));
+
+        bool Inspect(double fraction, bool pin) => (bool)inspect.Invoke(viewer, [new Windows.Foundation.Point(plot.ActualWidth * fraction, 54), pin])!;
+        bool Key(Windows.System.VirtualKey value) => (bool)key.Invoke(viewer, [value])!;
+    }
+
+    private static async Task CheckNativeChartInputAsync(Window viewer, Action<bool, string> check)
+    {
+        var plot = FieldOf<FrameworkElement>(viewer, "_plot");
+        var chartInput = FieldOf<Control>(viewer, "_chartInput");
+        var readout = FieldOf<TextBlock>(viewer, "_summary");
+        var range = FieldOf<TextBlock>(viewer, "_rangeReadout");
+        IntPtr hwnd = WindowChrome.GetHwnd(viewer);
+        viewer.Activate();
+        await Until(() => plot.IsLoaded && plot.ActualHeight > 0);
+        check(NativeMethods.GetCursorPos(out var previous), "the native chart test can restore the pointer");
+        var presenter = (OverlappedPresenter)viewer.AppWindow.Presenter;
+        bool wasTopmost = presenter.IsAlwaysOnTop;
+        try
+        {
+            // Only the test's own window is raised. The hit test below still guards each contact.
+            presenter.IsAlwaysOnTop = true;
+            var mouse = ChartPoint(.35);
+            check(OwnsPoint(mouse) && SetCursorPos(mouse.X, mouse.Y - 8), "the mouse enters the isolated chart window");
+            await Task.Delay(35);
+            check(OwnsPoint(mouse), "the isolated chart still owns the mouse target");
+            MouseEvent(0x0001, 0, 8, 0, UIntPtr.Zero);
+            await Until(() => readout.Text.Contains(Loc.T("app.presentation.chartSample", 3, 5)));
+            check(readout.Text.Contains(.31.ToString("R") + " s") && !FieldOf<bool>(viewer, "_frozen"),
+                "mouse hover finds the nearest recorded X value without freezing the live chart");
+
+            var point = ChartPoint(.73);
+            var touch = new[] { new NativeMethods.POINTER_TOUCH_INFO
+            {
+                pointerInfo = new() { pointerType = 2, pointerFlags = 0x10006, ptPixelLocation = point },
+                touchMask = 1, rcContact = new() { Left = point.X - 2, Top = point.Y - 2, Right = point.X + 2, Bottom = point.Y + 2 },
+            } };
+            check(NativeMethods.InitializeTouchInjection(1, 3) && OwnsPoint(point) && NativeMethods.InjectTouchInput(1, touch),
+                "the native touch contact is sent only to the isolated chart viewer");
+            try { await Task.Delay(65); }
+            finally
+            {
+                touch[0].pointerInfo.pointerFlags = 0x40000;
+                check(NativeMethods.InjectTouchInput(1, touch), "the synthetic touch contact is released");
+            }
+            await Until(() => readout.Text.Contains(Loc.T("app.presentation.chartSample", 4, 5)));
+            check(FieldOf<bool>(viewer, "_frozen") && readout.Text.Contains("Time 7 s") && readout.Text.Contains("Angle 72 °"),
+                "a touch tap pins the actual sample and reads values in their own units");
+
+            NativeMethods.SetForegroundWindow(hwnd);
+            check(chartInput.Focus(FocusState.Programmatic), "the chart accepts keyboard focus");
+            Key(Windows.System.VirtualKey.Home);
+            await Until(() => readout.Text.Contains(Loc.T("app.presentation.chartSample", 1, 5)));
+            Key(Windows.System.VirtualKey.Right);
+            await Until(() => readout.Text.Contains(Loc.T("app.presentation.chartSample", 2, 5)));
+            Key(Windows.System.VirtualKey.Add);
+            await Until(() => range.Text == Loc.T("app.presentation.chartRange", 3, 5));
+            Key(Windows.System.VirtualKey.Number0);
+            await Until(() => range.Text == Loc.T("app.presentation.chartRange", 5, 5));
+            check(true, "native keyboard inspection, zoom, and range reset show the expected samples");
+            Invoke(FieldOf<Button>(viewer, "_freeze"));
+            await Until(() => !FieldOf<bool>(viewer, "_frozen"));
+        }
+        finally
+        {
+            presenter.IsAlwaysOnTop = wasTopmost;
+            SetCursorPos(previous.X, previous.Y);
+        }
+
+        bool OwnsPoint(NativeMethods.POINT point) => GetAncestor(WindowFromPoint(point), 2) == hwnd;
+
+        NativeMethods.POINT ChartPoint(double fraction)
+        {
+            var bounds = WindowChrome.GetScreenBounds(viewer, plot);
+            return new() { X = bounds.X + (int)(bounds.Width * fraction), Y = bounds.Y + 54 };
+        }
+
+        void Key(Windows.System.VirtualKey key) => check(NativeMethods.GetForegroundWindow() == hwnd && KeyboardInjector.PressVirtualKey((ushort)key),
+            "the focused diagnostic chart receives " + key);
+    }
+
+    private static async Task CheckNarrowChartAsync(Window viewer, Action<bool, string> check)
+    {
+        var originalSize = viewer.AppWindow.Size;
+        var root = (FrameworkElement)viewer.Content;
+        var plot = FieldOf<FrameworkElement>(viewer, "_plot");
+        var viewport = FieldOf<ScrollViewer>(viewer, "_chartViewport");
+        var previousTheme = root.RequestedTheme;
+        double scale = root.XamlRoot.RasterizationScale;
+        try
+        {
+            viewer.AppWindow.Resize(new((int)(435 * scale), (int)(560 * scale)));
+            root.RequestedTheme = ElementTheme.Dark;
+            await Until(() => plot.ActualTheme == ElementTheme.Dark && plot.ActualWidth is > 200 and < 440 && viewport.ScrollableHeight > 100);
+            viewport.ChangeView(null, viewport.ScrollableHeight, null, disableAnimation: true);
+            await Until(() => viewport.VerticalOffset > 100);
+            check(plot.ActualHeight >= 630, "all six chart lanes keep space for their axes in a narrow dark window");
+            root.RequestedTheme = ElementTheme.Light;
+            await Until(() => plot.ActualTheme == ElementTheme.Light);
+            check(FieldOf<TextBlock>(viewer, "_summary").Text.Contains("hPa"), "the same channel units remain visible after changing theme");
+        }
+        finally
+        {
+            viewport.ChangeView(null, 0, null, disableAnimation: true);
+            root.RequestedTheme = previousTheme;
+            viewer.AppWindow.Resize(originalSize);
+        }
+    }
+
+    private static async Task CheckChartColorsAsync(byte[] png, Action<bool, string> check)
+    {
+        using var data = new Windows.Storage.Streams.InMemoryRandomAccessStream();
+        using (var writer = new Windows.Storage.Streams.DataWriter(data))
+        {
+            writer.WriteBytes(png);
+            await writer.StoreAsync();
+            writer.DetachStream();
+        }
+        data.Seek(0);
+        using var bitmap = await Microsoft.Graphics.Canvas.CanvasBitmap.LoadAsync(Microsoft.Graphics.Canvas.CanvasDevice.GetSharedDevice(), data);
+        var pixels = bitmap.GetPixelColors().ToHashSet();
+        (byte Red, byte Green, byte Blue)[] series = [(0, 94, 177), (171, 53, 41), (0, 116, 92), (115, 66, 142), (133, 89, 0), (100, 70, 43)];
+        check(series.All(color => pixels.Contains(Windows.UI.Color.FromArgb(255, color.Red, color.Green, color.Blue))),
+            "the rendered chart includes a distinct native color for each of the six channels");
+    }
+
+    [DllImport("user32.dll")] private static extern IntPtr WindowFromPoint(NativeMethods.POINT point);
+    [DllImport("user32.dll")] private static extern IntPtr GetAncestor(IntPtr window, uint flags);
+    [DllImport("user32.dll")] private static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll", EntryPoint = "mouse_event")] private static extern void MouseEvent(uint flags, int x, int y, uint data, UIntPtr extraInfo);
 
     private static async Task CheckFullScreenAsync(Window viewer, Action<bool, string> check)
     {
