@@ -1,8 +1,12 @@
 package hehs.inkcanvas.qiqi
 
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.pdf.PdfDocument
+import android.net.Uri
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import hehs.inkcanvas.qiqi.plugins.InkCastVideoFrame
@@ -15,6 +19,56 @@ internal class ScreenProbeActivity : MainActivity() {
     private var paused = false
     private var frameIndex = 0
     private val frame = Runnable { publish() }
+    private var reader: PdfReader? = null
+
+    override fun onCreate(state: Bundle?) {
+        super.onCreate(state)
+        if (intent.getBooleanExtra("synthetic-reader", false)) window.decorView.post {
+            if (!isFinishing && !isDestroyed) showSyntheticReader()
+        }
+    }
+
+    private fun showSyntheticReader() {
+        val file = File.createTempFile("inkcanvas-reader-", ".pdf", cacheDir)
+        try {
+            val document = PdfDocument()
+            try {
+                val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xff20314c.toInt() }
+                for (index in 1..2) {
+                    val page = document.startPage(PdfDocument.PageInfo.Builder(500, 700, index).create())
+                    paint.textSize = 24f
+                    page.canvas.drawText("Ink Canvas Reader QA", 48f, 72f, paint)
+                    paint.textSize = 14f
+                    page.canvas.drawText("Synthetic page $index", 48f, 104f, paint)
+                    page.canvas.drawLine(48f, 128f, 452f, 128f, paint)
+                    document.finishPage(page)
+                }
+                file.outputStream().use(document::writeTo)
+            } finally {
+                document.close()
+            }
+            val book = DevicePdfBook(this, PdfInput.inspect(file), Uri.EMPTY)
+            reader = PdfReader(this, "Ink Canvas Reader QA", book) { reader = null }.also { it.show() }
+        } catch (failure: Exception) {
+            file.delete()
+            throw failure
+        }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        reader?.layoutChanged()
+    }
+
+    override fun onPause() {
+        reader?.pause()
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        reader?.close()
+        super.onDestroy()
+    }
 
     override fun hasScreenCapture() = true
     override fun scanPairingPhoto(result: (Bitmap?) -> Unit) = result(null)
