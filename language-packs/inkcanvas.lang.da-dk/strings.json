@@ -554,6 +554,7 @@
   "app.presentation.cloud": "Cloud presentation",
   "app.presentation.cloudEmpty": "This account has no active presentations.",
   "app.presentation.cloudLabHint": "Devices on this account can view this frozen experiment chart until you stop sharing.",
+  "app.presentation.cloudLiveLabHint": "Enheder på denne konto kan se den aktuelle forsøgsgraf. Delingen stopper, når du forlader appen eller stopper præsentationen.",
   "app.presentation.cloudPublish": "Share your screen with this account",
   "app.presentation.cloudScreenCaptureFailed": "Billedet kunne ikke hentes. Vælg en skærm eller et vindue, du kan dele.",
   "app.presentation.cloudScreenPublishFailed": "Skærmen kunne ikke deles. Kontrollér tjenestens adresse og netværket, og prøv igen.",

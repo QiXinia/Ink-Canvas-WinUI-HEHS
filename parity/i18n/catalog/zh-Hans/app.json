@@ -334,6 +334,7 @@
   "app.presentation.cloudPublish": "向同一账号分享画面",
   "app.presentation.cloudShareLab": "向同一账号分享冻结的曲线",
   "app.presentation.cloudLabHint": "同一账号的设备可以观看这份冻结的实验曲线，直到停止演示。",
+  "app.presentation.cloudLiveLabHint": "同一账号下的设备可观看当前实验曲线。退出应用或停止演示时将停止共享。",
   "app.presentation.shareScreen": "分享此设备屏幕",
   "app.presentation.viewWindows": "观看电脑演示",
   "app.presentation.shareLab": "分享实验数据",

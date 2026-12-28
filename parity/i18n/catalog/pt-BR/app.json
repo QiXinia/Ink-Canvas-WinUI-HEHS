@@ -334,6 +334,7 @@
   "app.presentation.cloudPublish": "Share your screen with this account",
   "app.presentation.cloudShareLab": "Share the frozen chart with this account",
   "app.presentation.cloudLabHint": "Devices on this account can view this frozen experiment chart until you stop sharing.",
+  "app.presentation.cloudLiveLabHint": "Os dispositivos com esta conta podem ver o gráfico atual do experimento. O compartilhamento termina quando você sai do app ou interrompe a apresentação.",
   "app.presentation.shareScreen": "Share this screen",
   "app.presentation.viewWindows": "Watch a Windows presentation",
   "app.presentation.shareLab": "Share experiment data",

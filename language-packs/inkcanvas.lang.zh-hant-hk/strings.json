@@ -554,6 +554,7 @@
   "app.presentation.cloud": "雲端演示",
   "app.presentation.cloudEmpty": "此帳戶目前沒有進行中的演示。",
   "app.presentation.cloudLabHint": "使用同一帳戶的裝置可以觀看這份凍結的實驗曲線，直到停止演示。",
+  "app.presentation.cloudLiveLabHint": "使用同一帳戶的裝置可查看目前的實驗曲線。離開應用程式或停止簡報時，分享會隨即結束。",
   "app.presentation.cloudPublish": "向同一帳戶分享畫面",
   "app.presentation.cloudScreenCaptureFailed": "未能擷取畫面。請重新選擇可分享的視窗或螢幕。",
   "app.presentation.cloudScreenPublishFailed": "未能分享螢幕。請檢查服務位址和網絡後再試。",

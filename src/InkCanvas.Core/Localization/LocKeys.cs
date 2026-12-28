@@ -561,6 +561,7 @@ public static class LocKeys
     public const string App_Presentation_Cloud = "app.presentation.cloud";
     public const string App_Presentation_CloudEmpty = "app.presentation.cloudEmpty";
     public const string App_Presentation_CloudLabHint = "app.presentation.cloudLabHint";
+    public const string App_Presentation_CloudLiveLabHint = "app.presentation.cloudLiveLabHint";
     public const string App_Presentation_CloudPublish = "app.presentation.cloudPublish";
     public const string App_Presentation_CloudScreenCaptureFailed = "app.presentation.cloudScreenCaptureFailed";
     public const string App_Presentation_CloudScreenPublishFailed = "app.presentation.cloudScreenPublishFailed";

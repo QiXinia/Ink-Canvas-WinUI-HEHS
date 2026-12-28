@@ -554,6 +554,7 @@
   "app.presentation.cloud": "Cloud presentation",
   "app.presentation.cloudEmpty": "This account has no active presentations.",
   "app.presentation.cloudLabHint": "Devices on this account can view this frozen experiment chart until you stop sharing.",
+  "app.presentation.cloudLiveLabHint": "같은 계정의 기기에서 현재 실험 그래프를 볼 수 있습니다. 앱을 벗어나거나 발표를 중지하면 공유가 종료됩니다.",
   "app.presentation.cloudPublish": "Share your screen with this account",
   "app.presentation.cloudScreenCaptureFailed": "화면을 캡처하지 못했습니다. 공유할 수 있는 창이나 화면을 다시 선택하세요.",
   "app.presentation.cloudScreenPublishFailed": "화면을 공유하지 못했습니다. 서비스 주소와 네트워크를 확인하고 다시 시도하세요.",

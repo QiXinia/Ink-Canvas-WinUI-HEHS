@@ -565,6 +565,7 @@ public static class BuiltinStrings
             ["app.presentation.cloud"] = "Cloud presentation",
             ["app.presentation.cloudEmpty"] = "This account has no active presentations.",
             ["app.presentation.cloudLabHint"] = "Devices on this account can view this frozen experiment chart until you stop sharing.",
+            ["app.presentation.cloudLiveLabHint"] = "Devices on this account can view the current experiment chart. Sharing stops when you leave the app or stop presenting.",
             ["app.presentation.cloudPublish"] = "Share your screen with this account",
             ["app.presentation.cloudScreenCaptureFailed"] = "Could not capture the view. Choose a shareable window or screen again.",
             ["app.presentation.cloudScreenPublishFailed"] = "Could not share your screen. Check the service address and network, then try again.",

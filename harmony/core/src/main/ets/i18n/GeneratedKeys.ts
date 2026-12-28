@@ -557,6 +557,7 @@ export const K = {
   App_Presentation_Cloud: 'app.presentation.cloud',
   App_Presentation_CloudEmpty: 'app.presentation.cloudEmpty',
   App_Presentation_CloudLabHint: 'app.presentation.cloudLabHint',
+  App_Presentation_CloudLiveLabHint: 'app.presentation.cloudLiveLabHint',
   App_Presentation_CloudPublish: 'app.presentation.cloudPublish',
   App_Presentation_CloudScreenCaptureFailed: 'app.presentation.cloudScreenCaptureFailed',
   App_Presentation_CloudScreenPublishFailed: 'app.presentation.cloudScreenPublishFailed',
