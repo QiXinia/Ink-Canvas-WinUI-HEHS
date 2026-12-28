@@ -680,6 +680,8 @@
   "app.inkCast.pairHint": "Zeigen Sie den Code nur vertrauenswürdigen Geräten im selben privaten Netzwerk. Er gilt zwei Minuten für eine einzelne Übertragung.",
   "app.inkCast.pastePair": "Kopplungscode einfügen oder importieren",
   "app.inkCast.stop": "Kopplung beenden",
+  "app.inkCast.disabled": "Die Freigabe wurde deaktiviert. Die Verbindung wurde getrennt und das übertragene Bild entfernt.",
+  "app.inkCast.insertAnnotations": "Nur handschriftliche Anmerkungen einfügen",
   "app.inkCast.scan": "Kopplungscode scannen",
   "app.inkCast.verify": "Vergleichen Sie die Zahlen auf beiden Geräten. Stimmen sie überein, erlauben Sie die Übertragung am Computer.",
   "app.inkCast.approve": "Diese Übertragung zulassen",

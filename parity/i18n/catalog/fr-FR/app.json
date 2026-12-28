@@ -680,6 +680,8 @@
   "app.inkCast.pairHint": "Ne montrez le code qu’aux appareils de confiance sur le même réseau privé. Il est valable deux minutes pour un seul transfert.",
   "app.inkCast.pastePair": "Coller ou importer le code de jumelage",
   "app.inkCast.stop": "Arrêter le jumelage",
+  "app.inkCast.disabled": "Le partage a été désactivé. La connexion a été fermée et l’image distante effacée.",
+  "app.inkCast.insertAnnotations": "Insérer uniquement les annotations manuscrites",
   "app.inkCast.scan": "Scanner le code de jumelage",
   "app.inkCast.verify": "Comparez les nombres affichés sur les deux appareils. S’ils correspondent, autorisez le transfert sur l’ordinateur.",
   "app.inkCast.approve": "Autoriser ce transfert",

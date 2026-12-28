@@ -680,6 +680,8 @@
   "app.inkCast.pairHint": "Visa bara koden för betrodda enheter i samma privata nätverk. Den gäller i två minuter för en enda överföring.",
   "app.inkCast.pastePair": "Klistra in eller importera parkopplingskod",
   "app.inkCast.stop": "Avsluta parkoppling",
+  "app.inkCast.disabled": "Delningen stängdes av. Anslutningen bröts och fjärrbilden togs bort.",
+  "app.inkCast.insertAnnotations": "Infoga endast handskrivna anteckningar",
   "app.inkCast.scan": "Skanna parkopplingskod",
   "app.inkCast.verify": "Jämför siffrorna på båda enheterna. Tillåt överföringen på datorn om de stämmer överens.",
   "app.inkCast.approve": "Tillåt den här överföringen",

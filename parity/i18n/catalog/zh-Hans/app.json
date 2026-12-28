@@ -680,6 +680,8 @@
   "app.inkCast.pairHint": "在同一私有网络中，仅向信任的设备展示配对码。两分钟内有效，只能传输一次。",
   "app.inkCast.pastePair": "粘贴或导入配对码",
   "app.inkCast.stop": "停止配对",
+  "app.inkCast.disabled": "同传已关闭，连接已断开，远端画面已清除。",
+  "app.inkCast.insertAnnotations": "仅插入手写标注",
   "app.inkCast.scan": "扫描配对码",
   "app.inkCast.verify": "请核对两端显示的数字。确认一致后，在电脑上允许本次传输。",
   "app.inkCast.approve": "允许本次传输",

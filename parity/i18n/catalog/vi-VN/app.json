@@ -680,6 +680,8 @@
   "app.inkCast.pairHint": "Chỉ hiển thị mã cho thiết bị đáng tin cậy trên cùng mạng riêng. Mã có hiệu lực trong hai phút và chỉ dùng cho một lần truyền.",
   "app.inkCast.pastePair": "Dán hoặc nhập mã ghép nối",
   "app.inkCast.stop": "Dừng ghép nối",
+  "app.inkCast.disabled": "Đã tắt chia sẻ. Kết nối đã đóng và hình ảnh từ xa đã được xóa.",
+  "app.inkCast.insertAnnotations": "Chỉ chèn chú thích viết tay",
   "app.inkCast.scan": "Quét mã ghép nối",
   "app.inkCast.verify": "Đối chiếu các số trên hai thiết bị. Nếu trùng khớp, hãy cho phép truyền trên máy tính.",
   "app.inkCast.approve": "Cho phép lần truyền này",

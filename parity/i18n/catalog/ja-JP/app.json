@@ -680,6 +680,8 @@
   "app.inkCast.pairHint": "同じプライベートネットワーク上の信頼できる端末にのみペアリングコードを見せてください。2 分間有効で、1 回のみ転送できます。",
   "app.inkCast.pastePair": "ペアリングコードを貼り付けるか読み込む",
   "app.inkCast.stop": "ペアリングを停止",
+  "app.inkCast.disabled": "共有がオフになったため、接続を切り、受信した画像を消去しました。",
+  "app.inkCast.insertAnnotations": "手書きの注釈のみ挿入",
   "app.inkCast.scan": "ペアリングコードをスキャン",
   "app.inkCast.verify": "両方の端末に表示される数字を確認し、一致していればパソコンで今回の転送を許可してください。",
   "app.inkCast.approve": "今回の転送を許可",

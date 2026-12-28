@@ -680,6 +680,8 @@
   "app.inkCast.pairHint": "Muestra el código solo a dispositivos de confianza de la misma red privada. Es válido por dos minutos para una sola transferencia.",
   "app.inkCast.pastePair": "Pegar o importar el código de vinculación",
   "app.inkCast.stop": "Detener la vinculación",
+  "app.inkCast.disabled": "Se desactivó el uso compartido. Se cerró la conexión y se quitó la imagen remota.",
+  "app.inkCast.insertAnnotations": "Insertar solo las anotaciones a mano",
   "app.inkCast.scan": "Escanear el código de vinculación",
   "app.inkCast.verify": "Compara los números de ambos dispositivos. Si coinciden, permite la transferencia en la computadora.",
   "app.inkCast.approve": "Permitir esta transferencia",

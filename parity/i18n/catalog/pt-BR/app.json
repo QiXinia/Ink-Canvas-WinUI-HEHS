@@ -680,6 +680,8 @@
   "app.inkCast.pairHint": "Mostre o código apenas a dispositivos confiáveis na mesma rede privada. Ele vale por dois minutos para uma única transferência.",
   "app.inkCast.pastePair": "Colar ou importar código de pareamento",
   "app.inkCast.stop": "Parar pareamento",
+  "app.inkCast.disabled": "O compartilhamento foi desativado. A conexão foi encerrada e a imagem remota foi removida.",
+  "app.inkCast.insertAnnotations": "Inserir apenas as anotações à mão",
   "app.inkCast.scan": "Ler código de pareamento",
   "app.inkCast.verify": "Compare os números nos dois dispositivos. Se forem iguais, permita a transferência no computador.",
   "app.inkCast.approve": "Permitir esta transferência",

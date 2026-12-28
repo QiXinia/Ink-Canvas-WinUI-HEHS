@@ -680,6 +680,8 @@
   "app.inkCast.pairHint": "Vis kun koden til enheder, du har tillid til, på samme private netværk. Den gælder i to minutter til én overførsel.",
   "app.inkCast.pastePair": "Indsæt eller importér parringskode",
   "app.inkCast.stop": "Stop parring",
+  "app.inkCast.disabled": "Deling blev slået fra. Forbindelsen er afbrudt, og fjernbilledet er fjernet.",
+  "app.inkCast.insertAnnotations": "Indsæt kun håndskrevne noter",
   "app.inkCast.scan": "Scan parringskode",
   "app.inkCast.verify": "Sammenlign tallene på begge enheder. Tillad overførslen på computeren, hvis de er ens.",
   "app.inkCast.approve": "Tillad denne overførsel",

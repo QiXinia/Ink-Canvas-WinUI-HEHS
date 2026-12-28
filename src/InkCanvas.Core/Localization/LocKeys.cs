@@ -297,12 +297,14 @@ public static class LocKeys
     public const string App_InkCast_Approve = "app.inkCast.approve";
     public const string App_InkCast_BoardChanged = "app.inkCast.boardChanged";
     public const string App_InkCast_ChooseMedia = "app.inkCast.chooseMedia";
+    public const string App_InkCast_Disabled = "app.inkCast.disabled";
     public const string App_InkCast_Empty = "app.inkCast.empty";
     public const string App_InkCast_Expired = "app.inkCast.expired";
     public const string App_InkCast_Export = "app.inkCast.export";
     public const string App_InkCast_Failed = "app.inkCast.failed";
     public const string App_InkCast_File = "app.inkCast.file";
     public const string App_InkCast_Frozen = "app.inkCast.frozen";
+    public const string App_InkCast_InsertAnnotations = "app.inkCast.insertAnnotations";
     public const string App_InkCast_InsertReceivedPdf = "app.inkCast.insertReceivedPdf";
     public const string App_InkCast_InsertedMedia = "app.inkCast.insertedMedia";
     public const string App_InkCast_Invalid = "app.inkCast.invalid";

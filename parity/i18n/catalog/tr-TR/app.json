@@ -680,6 +680,8 @@
   "app.inkCast.pairHint": "Kodu yalnızca aynı özel ağdaki güvenilir cihazlara gösterin. Kod iki dakika boyunca tek bir aktarım için geçerlidir.",
   "app.inkCast.pastePair": "Eşleştirme kodunu yapıştır veya içe aktar",
   "app.inkCast.stop": "Eşleştirmeyi durdur",
+  "app.inkCast.disabled": "Paylaşım kapatıldı. Bağlantı sonlandırıldı ve uzak görüntü kaldırıldı.",
+  "app.inkCast.insertAnnotations": "Yalnızca el yazısı açıklamaları ekle",
   "app.inkCast.scan": "Eşleştirme kodunu tara",
   "app.inkCast.verify": "İki cihazdaki sayıları karşılaştırın. Eşleşiyorlarsa bilgisayarda bu aktarıma izin verin.",
   "app.inkCast.approve": "Bu aktarıma izin ver",

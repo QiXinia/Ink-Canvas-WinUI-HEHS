@@ -680,6 +680,8 @@
   "app.inkCast.pairHint": "Toon de code alleen aan vertrouwde apparaten op hetzelfde privénetwerk. De code is twee minuten geldig voor één overdracht.",
   "app.inkCast.pastePair": "Koppelcode plakken of importeren",
   "app.inkCast.stop": "Koppelen stoppen",
+  "app.inkCast.disabled": "Delen is uitgeschakeld. De verbinding is verbroken en het externe beeld is gewist.",
+  "app.inkCast.insertAnnotations": "Alleen handgeschreven aantekeningen invoegen",
   "app.inkCast.scan": "Koppelcode scannen",
   "app.inkCast.verify": "Vergelijk de cijfers op beide apparaten. Geef op de computer toestemming voor de overdracht als ze overeenkomen.",
   "app.inkCast.approve": "Deze overdracht toestaan",

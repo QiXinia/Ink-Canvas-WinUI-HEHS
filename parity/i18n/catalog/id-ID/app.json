@@ -680,6 +680,8 @@
   "app.inkCast.pairHint": "Tunjukkan kode hanya kepada perangkat tepercaya di jaringan pribadi yang sama. Kode berlaku selama dua menit untuk satu kali transfer.",
   "app.inkCast.pastePair": "Tempel atau impor kode penyandingan",
   "app.inkCast.stop": "Hentikan penyandingan",
+  "app.inkCast.disabled": "Berbagi dinonaktifkan. Sambungan ditutup dan gambar dari perangkat lain dihapus.",
+  "app.inkCast.insertAnnotations": "Sisipkan anotasi tulisan tangan saja",
   "app.inkCast.scan": "Pindai kode penyandingan",
   "app.inkCast.verify": "Bandingkan angka di kedua perangkat. Jika sama, izinkan transfer di komputer.",
   "app.inkCast.approve": "Izinkan transfer ini",

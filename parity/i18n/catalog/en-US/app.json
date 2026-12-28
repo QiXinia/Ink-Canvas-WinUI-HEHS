@@ -680,6 +680,8 @@
   "app.inkCast.pairHint": "Only show the code to trusted devices on the same private network. It expires in two minutes and allows one transfer.",
   "app.inkCast.pastePair": "Paste or import pairing code",
   "app.inkCast.stop": "Stop pairing",
+  "app.inkCast.disabled": "Sharing was turned off. The connection was closed and the remote image cleared.",
+  "app.inkCast.insertAnnotations": "Insert handwritten annotations only",
   "app.inkCast.scan": "Scan pairing code",
   "app.inkCast.verify": "Compare the numbers on both devices. If they match, allow the transfer on your computer.",
   "app.inkCast.approve": "Allow this transfer",
