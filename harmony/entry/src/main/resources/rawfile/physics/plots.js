@@ -137,7 +137,14 @@
       g.save()
       for(const t of layer.transforms)apply(g,t)
       if(layer.kind==='scale')scale(g,layer,ink,side)
-      else geometry(g,layer,ink)
+      else if(layer.kind==='gradient'){
+        // The two supported colour references are mathematical gradients.
+        // No filename is resolved or handed to an image loader.
+        const stops=layer.hue?['#f00','#ff0','#0f0','#0ff','#00f','#f0f','#f00']:['#000','#fff']
+        const gradient=g.createLinearGradient(.05,0,.95,0)
+        stops.forEach((c,i)=>gradient.addColorStop(i/(stops.length-1),c))
+        g.fillStyle=gradient;g.fillRect(.05,.24,.9,.21)
+      }else geometry(g,layer,ink)
       g.restore()
     }
     g.restore()

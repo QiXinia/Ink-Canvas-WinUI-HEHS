@@ -87,6 +87,8 @@ article{border:1px solid var(--rule);background:var(--surface);border-radius:14p
 #commands{display:flex;gap:6px;padding:5px 14px 2px;overflow-x:auto;flex:none}
 #commands button{color:var(--accent);background:var(--soft);min-height:39px;max-width:90%;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .views{display:flex;align-items:center;gap:6px;flex:none;min-width:0}
+#graphs,#commands{scrollbar-width:none}
+#graphs::-webkit-scrollbar,#commands::-webkit-scrollbar{display:none}
 #graphs{display:flex;align-items:center;gap:6px;padding:0 16px 8px;flex:1;min-width:0;overflow-x:auto}
 #slice{margin:0 16px 8px auto;min-height:36px;color:var(--accent);border:1px solid var(--rule)}
 #fit.on-map{top:auto;bottom:45px;opacity:.94}

@@ -50,14 +50,14 @@
     ['location','卫星定位','GPS location',['°','°','m','m/s','m'],'Lat Lon h v ±'],
     ['rotation','旋转矢量','Rotation vector','','X Y Z W'],
     ['orientation','设备方向','Orientation','°','Azimuth Pitch Roll'],
-    ['camera','画面亮度','Camera luminance','','Y'], ['depth','深度','Depth','m','d'],
+    ['camera','相机测量','Camera measurements','','Y'], ['depth','深度','Depth','m','d'],
     ['bluetooth','蓝牙传感器','Bluetooth sensor','','A']
   ]) add('raw', id, zh, en, id, unit, labels)
   const lookup = id => specs.find(it => it.id === id)
   const defaults = { mass: 0.1, radius: 0.05, length: 0.5, baseFrequency: 1000, soundSpeed: 343,
     duration: 1, amplitude: 0.08, endFrequency: 1000, threshold: 0.12, debounce: 0.12,
     axis: -1, reference: 50, magneticOffset: 0, pressure: 1013.25, filter: 1, fft: 2048 }
-  const fields = { acceleration:3, linear:3, gravity:3, gyro:3, magnetic:3, rotation:4, orientation:3, location:5 }
+  const fields = { acceleration:3, linear:3, gravity:3, gyro:3, magnetic:3, rotation:4, orientation:3, location:5, camera:7 }
   const norm = row => Math.hypot(row[1], row[2], row[3])
   const db = v => 20 * Math.log10(Math.max(v, 1e-8))
   const title = (spec, zh) => zh ? spec.zh : spec.en
@@ -273,11 +273,15 @@
         const row=rows[index]
         if (!Array.isArray(row) || row.length !== size+1 || !row.every(finite) || row[0]<0 ||
             (buffer.length && row[0]<=buffer.at(-1)[0])) { this.dropped++; continue }
+        if(source==='camera'&&(row[5]<0||row[5]>=360||
+            row.some((v,i)=>i!==0&&i!==5&&(v<0||v>1)))){this.dropped++;continue}
         if(source==='pressure' && row[1]<=0) { this.dropped++; continue }
         if(!this.firstPressure && source==='pressure') this.firstPressure=row[1]
         if(source==='steps' && this.initialStep===null) this.initialStep=row[1]
         const copy=row.slice()
-        if (!audio && buffer.length && this.opts.filter<1) {
+        // Native optical measurements already average one patch. Never
+        // smooth hue linearly through red or detach values from exposure.
+        if (!audio && source!=='camera' && buffer.length && this.opts.filter<1) {
           const alpha=clamp(this.opts.filter,0.01,1)
           for(let i=1;i<copy.length;i++) copy[i]=buffer.at(-1)[i]*(1-alpha)+copy[i]*alpha
         }
@@ -391,6 +395,7 @@
             }
             case 'motionClock':return [t,Math.abs(norm(r)-9.80665)]
             case 'acceleration':case 'linear':case 'gravity':case 'magnetic':case 'gyro':return [...r,norm(r)]
+            case 'camera':return [t,x]
             case 'steps':return [t,x-this.initialStep]
             default:return r
           }

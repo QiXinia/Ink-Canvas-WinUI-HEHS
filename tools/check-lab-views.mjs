@@ -152,7 +152,16 @@ export async function checkLabViews(js,screenshot,resize,command) {
   await js("tap('slice')")
   assert.equal(await js("el('slice').textContent"),'返回热图')
   await screenshot('phone-spectrum-curve')
-  await js("tap('slice');tap('insert')")
+  await js("tap('slice');tap('share');el('panel').querySelectorAll('button')[1].click()")
+  const scanFrame=()=>js("lastMessage('share').frame")
+  assert.match((await scanFrame()).channels[0].name,/2 s/)
+  const approved=(await scanFrame()).title
+  await delay(30);await js("tap('share')");await key('ArrowUp')
+  await js("tap('share');el('panel').querySelectorAll('button')[1].click()")
+  assert.equal((await scanFrame()).title,approved)
+  assert.match((await scanFrame()).channels[0].name,/3 s/)
+  await delay(30);await js("tap('share')");await key('ArrowDown')
+  await js("tap('insert')")
   assert.deepEqual(await js("lastMessage('insert').dataset.channels"),[{name:'幅度',unit:'mV',values:[2,5,42,90,100,30,10,1]}])
   assert.equal(await js("'heatmap' in lastMessage('insert').frame || 'heatmap' in lastMessage('insert').dataset"),false)
   assert.match(await js("lastMessage('insert').frame.title"),/2 s/)
@@ -160,5 +169,81 @@ export async function checkLabViews(js,screenshot,resize,command) {
   assert.match(await label(),/时间 4 s.*频率 400 Hz.*幅度 100 mV/)
   await screenshot('tablet-spectrum-history')
   console.log('PASS heat-map palette, ring alignment, touch, keyboard, row selection and local-only matrix')
+  const optical=['t','luma','red','green','blue','hue','saturation','value','linearRed','linearGreen',
+    'linearBlue','luminance','iso','shutterSpeed','aperture']
+  const light=`<phyphox><title>曝光校正</title><data-containers>${containers(optical)}</data-containers>
+    <input><camera feature="photometric" auto_exposure="true" x1=".4" x2=".6" y1=".4" y2=".6">
+      ${outputs(optical)}</camera></input>
+    <views><view label="曝光"><camera-gui label="中心"/>
+      <graph label="归一亮度" unitY="a.u."><input axis="x">t</input><input axis="y">luminance</input></graph>
+      <stack><image src="hue_bar.png"/><transform><input as="translateX" min="0" max="360" mapMax=".9">hue</input>
+      <geometry shape="line" startX=".05" endX=".05" startY=".18" endY=".5" lineColor="white"/></transform>
+      <value label="色相" unit="°"><input>hue</input></value></stack>
+    </view></views></phyphox>`
+  const available=await evaluate(light,`
+    const ref={iso:200,shutterSpeed:1/60,aperture:2,redLinearMean:.5,greenLinearMean:.25,blueLinearMean:.1}
+    e.ingest('camera',[
+      [0,.5,.5,.5,.5,45,.75,1],[1,.2,.2,.2,.2,70,.5,.5],[2,.2,.2,.2,.2,80,.5,.5],
+      [3,.2,.2,.2,.2,90,.5,.5],[4,.2,.2,.2,.2,100,.5,.5]],
+      [ref,{}, {...ref,shutterSpeed:0},{...ref,greenLinearMean:1.2},{...ref,iso:'100'}])
+    const a=e.view()
+    e.select(s.plan.graphs.length-1)
+    return [s.sources,s.hints.rate,a.x,a.channels[0].values,e.view().channels[0].values,
+      ...['linearRed','linearGreen','linearBlue','iso','shutterSpeed'].map(k=>e.columns.get(k).values)]`)
+  assert.deepEqual(available.slice(0,3),[['camera'],10,[0]])
+  assert(Math.abs(available[3][0]-(.2126+.7152*.5+.0722*.2))<1e-9)
+  assert.deepEqual(available.slice(4),[[.5,.2,.2,.2,.2],[1,null,null,1,null],[.5,null,null,null,null],
+    [.2,null,null,.2,null],[200,null,200,200,null],[1/60,null,null,1/60,1/60]])
+  for(const xml of [light.replace('.4','.1'),light.replace('photometric','spectroscopy'),
+    light.replace('auto_exposure="true"','auto_exposure="false"'),
+    light.replace('hue_bar.png','https://invalid.example/img.png'),
+    light.replace('hue_bar.png','../hue_bar.png'),light.replace('src="hue_bar.png"','src="hue_bar.png" href="x"'),
+    light.replace('component="luma"','component="image"'),light.replace('</input>','<sensor type="light"><output component="x">luma</output></sensor></input>')]){
+    await assert.rejects(()=>evaluate(xml,'return e.view()'),/unsupported|invalid/)
+  }
+  await resize(360,760)
+  const starts=()=>js("sent.filter(e=>e.type==='start').length")
+  const beforeCamera=await starts()
+  await js("InkLab.receive({...configure,sources:['camera']})")
+  await openPlot(light)
+  assert.equal(await starts(),beforeCamera)
+  await js("tap('run')")
+  assert.equal(await starts(),beforeCamera+1)
+  assert.deepEqual(await js("[lastMessage('start').sources,lastMessage('start').rate]"),[['camera'],10])
+  const cameraSamples=`InkLab.receive({type:'samples',run:lastMessage('start').run,source:'camera',rows:
+    [[0,.2126,1,0,0,0,1,1],[.1,.7152,0,1,0,120,1,1],[.2,.0722,0,0,1,240,1,1]]})`
+  await js(cameraSamples)
+  await delay(220)
+  assert.match(await js("el('hint').textContent"),/缺少曝光信息/)
+  assert.equal(await js("el('insert').disabled"),true)
+  await js("el('graphs').children[1].click()")
+  assert.match(await js("el('summary').textContent"),/色相240°/)
+  assert.equal(await js("performance.getEntriesByType('resource').some(r=>r.name.includes('hue_bar'))"),false)
+  await js("el('graphs').lastElementChild.click()")
+  assert.equal(await js("el('insert').disabled"),false)
+  const stopNative=delta=>js("InkLab.receive({type:'stopped',source:'camera',run:lastMessage('start').run+"+delta+"})")
+  await stopNative(-1)
+  assert.equal(await js("el('run').classList.contains('danger')"),true)
+  await stopNative(0)
+  assert.equal(await js("el('run').classList.contains('danger')"),false)
+  await js("tap('insert')")
+  assert.deepEqual(await js("lastMessage('insert').dataset.channels[0].values"),[.2126,.7152,.0722])
+  await js("chooseExperiment('相机测量')")
+  assert.equal(await starts(),beforeCamera+1)
+  assert.equal(await js("el('graphs').children.length"),5)
+  await js("tap('run');"+cameraSamples)
+  await delay(220)
+  await js("el('graphs').children[1].click()")
+  assert.deepEqual(await js("[...el('series').children].map(b=>b.style.getPropertyValue('--dot'))"),
+    ['#c92737','#088450','#1565cf'])
+  await screenshot('phone-camera-rgb')
+  await js("InkLab.receive({...configure,sources:['gyro']})")
+  assert.equal(await js("lastMessage('stop').run"),await js("lastMessage('start').run"))
+  assert.equal(await js("el('run').disabled"),true)
+  await js("tap('insert')")
+  const inserted=await js("lastMessage('insert').dataset")
+  assert.deepEqual(inserted.channels.map(c=>c.values),[[1,0,0],[0,1,0],[0,0,1]])
+  assert.equal('details' in inserted,false)
+  console.log('PASS optical consent, RGB and HSV channels, exposure normalization, missing metadata, host stop and revocation')
   console.log('PASS sensor metadata, missing values, gauge geometry, angle, displayed units and chart insertion')
 }

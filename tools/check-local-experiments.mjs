@@ -36,6 +36,21 @@ function evaluateExperiment(xml,id) {
     const model=new InkExperiments.Engine(spec,{...InkSignals.defaults,...spec.hints},false)
     const audio=spec.sources.includes('audio'), rate=spec.hints.rate||100
     const step=audio?2048:20, total=audio?98304:2400
+    const decode=v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4
+    function patch(i,t){
+      if(id==='camera-hsv')return [t,.4288,.25,.5,.25,120,.5,.5]
+      if(id==='camera_stopwatch_hue'){
+        const h=((i+15)%30)*12
+        const rgb=[5,3,1].map(offset=>{
+          const k=(offset+h/60)%6
+          return .85-.51*Math.max(0,Math.min(k,4-k,1))
+        })
+        const luma=.2126*rgb[0]+.7152*rgb[1]+.0722*rgb[2]
+        return [t,luma,...rgb,h,.6,.85]
+      }
+      const value=.5+.35*Math.sin(2*Math.PI*.625*t)
+      return [t,value,value,value,value,0,0,value]
+    }
     function synthetic(source,t,channel) {
       const motion=Math.sin(4*Math.PI*t)
       // The stopwatch uses zero as an unset timestamp. Wait 125 ms before
@@ -59,9 +74,14 @@ function evaluateExperiment(xml,id) {
         const count=InkSignals.fields[source]||1
         const rows=Array.from({length:step},(_,k)=>{
           const t=(start+k)/rate
+          if(source==='camera')return patch(start+k,t)
           return [t,...Array.from({length:count},(_,i)=>synthetic(source,t,i))]
         })
         if (audio) model.audio(rows[0][0],rate,rows.map(r=>r[1]))
+        else if(source==='camera')model.ingest(source,rows,rows.map(r=>({
+          iso:100,aperture:1,shutterSpeed:1/60,
+          redLinearMean:decode(r[2]),greenLinearMean:decode(r[3]),blueLinearMean:decode(r[4])
+        })))
         else if(source==='location')model.ingest(source,rows,
           rows.map(()=>({z:156,zwgs84:185,dir:270,zAccuracy:1.5,status:1,satellites:9})))
         else if(source==='magnetic')model.ingest(source,rows,rows.map(()=>({accuracy:3})))
@@ -150,6 +170,31 @@ export async function checkLocalExperiments(js,path) {
     assert(Math.abs(frequency.mean-440)<1)
     assert(Math.abs(period.mean-1/440)<.00001)
   })
+  check('camera-hsv',(hue,saturation)=>{
+    assert.equal(hue.unit,'°')
+    assert.deepEqual([hue.min,hue.max,saturation.mean],[120,120,.5])
+  })
+  check('camera-luminance',(luminance,luma)=>{
+    for(const [key,gamma] of [['min',.15],['max',.85]]){
+      assert(Math.abs(luma[key]-gamma)<1e-6)
+      assert(Math.abs(luminance[key]-((gamma+.055)/1.055)**2.4)<1e-6)
+    }
+  })
+  check('camera_spectrum_luma',(spectrum,history)=>{
+    reading(spectrum,'Hz',.625,.001)
+    assert.equal(spectrum.peak,.625)
+    assert.equal(history.peak,.625)
+    assert(history.rows>1)
+  })
+  for(const [name,dt] of [['camera_stopwatch_hue',3],['camera_stopwatch_luma',.8]]){
+    check(name,(signal,fps,trigger)=>{
+      // Two luma excursions per period; hue crosses the red range once.
+      assert.equal(fps.unit,'Hz')
+      assert(Math.abs(fps.mean-10)<.01)
+      assert.equal(trigger.unit,'s')
+      assert(Math.abs(trigger.mean-dt)<.11,name+' interval '+trigger.mean+' s')
+    })
+  }
   check('audio_autocorrelation',g=>reading(g,'Hz',440,1))
   check('audio_amplitude',g=>reading(g,'dB',20*Math.log10(.3),.1))
   check('audio_scope',g=>assert(Math.abs(g.max-.3)<.001 && Math.abs(g.min+.3)<.001))

@@ -56,7 +56,8 @@
 - `gyro` 为 x,y,z rad/s，`magnetic` x,y,z µT，`rotation` 四元数 x,y,z,w，`orientation` 方位、俯仰、滚转（°）。
 - `light` lx，`proximity` cm，`pressure` hPa，`temperature` °C，`humidity` %，`steps` 累计步数。
 - `location` 纬度、经度、高度 m、速度 m/s、精度 m。仅在用户发起定位实验后申请前台权限。
-- `audio` 使用专用事件。可扩展 `bluetooth`（1–6 路数值，用户选择和授权设备），`camera`（选择区域亮度 0–1），`depth`（m）。硬件不支持时可以导入有效数据，不启动不可用来源。
+- `camera` 为单源采集，行格式是 `[t,luma,red,green,blue,hue,saturation,value]`。时间用秒，色相取 [0,360) 度，其他列在 [0,1]。从取景中心宽、高各 20% 的区域抽取至多 256 个像素。色相取环形平均，亮度按红、绿、蓝的均值加权，相应系数为 0.2126、0.7152、0.0722。
+- `audio` 使用专用事件。可扩展 `bluetooth`（1–6 路数值，用户选择和授权设备）和 `depth`（m）。硬件不支持时可以导入有效数据，不启动不可用来源。
 - 输出 PNG 由页面渲染。移动应用负责在后台停用采集和按权限分享。实验数据传输只含用户选中的可见曲线，默认不自动连接。
 
 ### 可选的测量详情
@@ -69,5 +70,13 @@
 | `location` | `z`、`zwgs84` | 单位为米。前者是平均海平面以上高度，后者是 WGS84 椭球高度。仅提供已知基准的读数，基础行的设备高度不自动代替任何一个 |
 | `location` | `dir`、`zAccuracy` | 正北为 0°，顺时针增加。垂直定位精度以米为单位 |
 | `location` | `satellites`、`status` | 参与本次定位的卫星数。状态为 -1 不可用、0 搜索中或 1 有效定位 |
+| `camera` | `iso`、`shutterSpeed`、`aperture` | 该次测量的 ISO、快门时间（秒）与光圈值。无法读取的项省略 |
+| `camera` | `redLinearMean`、`greenLinearMean`、`blueLinearMean` | 按像素解码 sRGB 后的各通道均值，范围 [0,1] |
+
+### 相机测量
+
+宿主仅在能提供测量时声明 `camera`，用户点击开始后再在原生界面确认。保持一个取景租约，不保存图片，每秒最多 10 个样本。只传数值，禁止向 WebView 暴露相机帧或临时文件。宿主停止或取消时发 `{"type":"stopped","source":"camera","run":1}`。页面仅接受当前 run 的消息。授权弹窗可能短暂遮挡 WebView，切入后台、离开实验或失去相机使用权时，原生层必须同时撤销等待授权的请求和活动会话。
+
+按 [phyphox 输入格式](https://phyphox.org/docs/file-format/input/)将线性均值乘以 `100 × aperture² / (60 × iso × shutterSpeed)` 计算曝光归一值。缺任一曝光项时相应通道留空。非线性相对亮度（Luma）可独立绘制，二者都不能当作以勒克斯为单位的照度。只有用户选择的可见曲线进入插入与演示消息。
 
 字段与 [phyphox 输入定义](https://phyphox.org/docs/file-format/input/) 对应。只在已授权的采集中传递当前来源的标量。不要附带地址、设备标识、位置历史或系统返回的原始对象。

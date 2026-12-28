@@ -1,8 +1,10 @@
 (function(){
   'use strict'
   const S=window.InkSignals,P=window.InkPlots,E=window.InkExperiments,F=window.InkFiles,$=name=>document.getElementById(name)
+  let cameraOption=null,awaitingCamera=false
   const phone=()=>matchMedia('(max-width:760px)').matches
   const shapes={
+    camera:'M3 7h4l1.5-2h7L17 7h4v13H3z M16 13a4 4 0 1 1-8 0 4 4 0 0 1 8 0',
     back:'M20 12H4m7-7-7 7 7 7',more:'M5 12h.1M12 12h.1M19 12h.1',
     reset:'M3 4v6h6M3 10a9 9 0 1 1 .9 6',
     folder:'M3 18V5h7l2 3h9v3M3 19l3-8h16l-3 8z',
@@ -35,7 +37,10 @@
   let dirty=false,startTime=0,baseTime=0,shareTime=0,lastActivity=0,cache=null
   const t=pair=>pair.split('|')[zh?0:1],fmt=(n,digits=4)=>S.finite(n)?String(Number(n.toPrecision(digits))):'—'
   const has=feature=>config.features.includes(feature)
-  const palette=()=>dark?['#62b7ff','#ff9966','#64dfce','#c8a6ff','#f092b1','#f5cc71']:['#0767b6','#c35414','#00816d','#8052bd','#b43773','#937000']
+  const palette=(i,night)=>night?['#62b7ff','#ff9966','#64dfce','#c8a6ff','#f092b1','#f5cc71'][i]:
+    ['#0767b6','#c35414','#00816d','#8052bd','#b43773','#937000'][i]
+  const paint=(c,i,night=dark)=>Number.isInteger(c.tint)&&c.tint>=0&&c.tint<=2?
+    (night?['#ff8582','#58d493','#7badff']:['#c92737','#088450','#1565cf'])[c.tint]:palette(i,night)
   const groups={all:'全部|All',motion:'运动|Motion',sound:'声学|Sound',field:'环境|Field',raw:'传感器|Sensors'}
   const icon=key=>{
     const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg'),p=document.createElementNS(ns,'path')
@@ -94,7 +99,7 @@
     }
     for(const k of ['motion','sound','field','raw']){
       if(group!=='all'&&group!==k)continue
-      const rows=S.specs.filter(s=>s.group===k && [s.id,s.zh,s.en,s.unit,...s.sources].join(' ').toLowerCase().includes(query))
+      const rows=S.specs.map(s=>s.id==='camera'&&cameraOption?cameraOption:s).filter(s=>s.group===k && [s.id,s.zh,s.en,s.unit,...s.sources].join(' ').toLowerCase().includes(query))
       if(!rows.length)continue
       $('listing').appendChild(element('h3',t(groups[k])))
       for(const s of rows.sort((a,b)=>Number(capable(b))-Number(capable(a)))){
@@ -196,8 +201,9 @@
     const id=spec.id,audio=spec.sources.includes('audio'),plan=spec.plan
     const customInputs=[]
     if(plan) {
-      const names=spec.sources.map(source=>S.title(S.lookup(source==='audio'?'scope':source),zh))
+      const names=spec.sources.map(source=>source==='camera'?t('相机|Camera'):S.title(S.lookup(source==='audio'?'scope':source),zh))
       if(names.length)p.appendChild(element('p',t('数据源|Sources')+' · '+names.join(' / ')+' · '+opts.rate+' Hz'))
+      if(spec.sources.includes('camera'))p.appendChild(element('p',t('自动曝光，每秒最多 10 次。只读取画面中心区域的色彩和亮度数值。相对亮度不能用作照度计读数。|Auto exposure, up to 10 samples/s. Only colour and brightness readings from the centre area are returned. Luma is not an illuminance measurement.')))
       plan.notes.forEach(note=>p.appendChild(element('p',note)))
       plan.controls.forEach((control,i)=>{
         if(!engine.shows(control))return
@@ -325,7 +331,7 @@
     data.channels.forEach((c,i)=>{
       if(hidden.has(i))return
       const offset=offsets[i]||0,values=c.values.slice(lo,hi)
-      shown.channels.push({index:i,name:c.name,style:c.style,unit:c.unit,values:offset?values.map(v=>v-offset):values,color:palette()[i]})
+      shown.channels.push({index:i,name:c.name,style:c.style,unit:c.unit,values:offset?values.map(v=>v-offset):values,color:paint(c,i),tint:c.tint})
     })
     if(data.heatmap){
       const m=data.heatmap
@@ -333,11 +339,22 @@
       // for statistics, the printable chart, CSV and the live presentation.
       shown.asMap=!curveOnly
       const stamp=fmt(m.rows[data.row].y,6)+(m.yUnit?' '+m.yUnit:'')
+      shown.stamp=stamp
       shown.title=S.safe(data.title,50,'Lab')+' · '+stamp
     }
     return shown.channels.length?P.logSamples(shown):null
   }
-  function wire(running=collecting) {return S.frame(visible(),++seq,running)}
+  function wire(running=collecting){
+    const view=visible()
+    if(view?.heatmap){
+      // The approved title must stay stable until the presentation ends.
+      // Indicate the currently selected scan on its one-dimensional series.
+      view.title=S.safe(data.title,80,'Lab')
+      const channel=view.channels[0]
+      channel.name=S.safe(channel.name,Math.max(1,29-view.stamp.length),'z')+' · '+view.stamp
+    }
+    return S.frame(view,++seq,running)
+  }
   function draw(canvas,view,print=false){
     const w=print?1200:canvas.clientWidth,h=print?720:canvas.clientHeight
     if(!print)geometry=null
@@ -356,7 +373,7 @@
       g.fillText(view.title,48,56,w-96);g.font=font(19)
       const step=Math.min(255,(w-96)/view.channels.length)
       view.channels.forEach((c,i)=>{
-        g.fillStyle=['#0767b6','#c35414','#00816d','#8052bd','#b43773','#937000'][i];g.fillRect(48+step*i,84,22,5)
+        g.fillStyle=paint(c,i,false);g.fillRect(48+step*i,84,22,5)
         g.fillStyle=ink;g.fillText(c.name+(c.unit?' · '+c.unit:''),80+step*i,94,step-42)
       })
     }
@@ -414,7 +431,7 @@
       }
       const label=lanes.length===1?lane.unit:
         indices.map(i=>channels[i].name).join(' / ')+(lane.unit?' · '+lane.unit:'')
-      const lineColor=k=>print?['#0767b6','#c35414','#00816d','#8052bd','#b43773','#937000'][k]:channels[k].color
+      const lineColor=k=>print?paint(channels[k],k,false):channels[k].color
       g.fillStyle=indices.length===1?lineColor(indices[0]):muted
       if(lanes.length===1||lane.gap>=labelSize+3) {
         g.textAlign='left'
@@ -543,12 +560,17 @@
     $('fit').classList.toggle('on-map',!!d?.asMap)
     const ready=!!(d&&d.x.length)
     $('blank').hidden=ready
-    $('example').hidden=collecting||waiting||staticData
-    $('hint').textContent=!ready&&data?.x?.length&&(data.logX||data.logY)?
+    $('example').hidden=collecting||waiting||staticData||spec.sources.includes('camera')
+    $('hint').textContent=!ready&&data?.needsExposure&&engine.hadInput?
+      t('缺少曝光信息，请切换到相对亮度|Exposure details are unavailable. Select Luma.'):
+      !ready&&spec.sources.includes('camera')&&capable(spec)&&!collecting&&!waiting&&!staticData?
+      t('点开始，确认后测量画面中心区域|Tap Start and confirm to sample the centre area'):
+      !ready&&data?.x?.length&&(data.logX||data.logY)?
       t('对数轴需要正数，请检查数据或恢复视图|Log scales need positive samples. Check data or reset the view.'):collecting?t('正在等待传感器数据…|Waiting for samples…'):waiting?t('即将开始…|Starting soon…'):
       spec&&capable(spec)?t('开始采集后在这里查看曲线|Start to see the graph here'):t('此设备不支持该数据源|Source unavailable on this device')
-    $('clear').disabled=!data?.x?.length
-    for(const name of ['share','insert']) $(name).disabled=!ready
+    $('clear').disabled=!data?.x?.length&&!engine.hadInput
+    $('insert').disabled=!ready
+    $('share').disabled=!ready&&!sharing&&!pending
     $('statistics').hidden=!ready
     const summary=$('summary'),series=$('series')
     const metrics=(data?.metrics||[]).slice(0,32)
@@ -641,7 +663,7 @@
         b.title=b.textContent
         b.appendChild(element('b','—'))
         b.classList.toggle('off',hidden.has(i))
-        b.style.setProperty('--dot',palette()[i])
+        b.style.setProperty('--dot',paint(c,i))
         b.setAttribute('aria-pressed',String(!hidden.has(i)))
         $('series').appendChild(b)
       })
@@ -733,11 +755,12 @@
     if(sharing||pending)post({type:'share',enabled:false})
     sharing=false;pending=false;clearInterval(streamTimer)
   }
-  function stop(all=false){
+  function stop(all=false,fromHost=false){
+    awaitingCamera=false
     const active=collecting||waiting
     clearTimeout(alarm)
     if(collecting) {
-      if(spec.sources.length||spec.id==='tone')post({type:'stop',run})
+      if(!fromHost&&(spec.sources.length||spec.id==='tone'))post({type:'stop',run})
       if(spec.plan){
         engine.pause(performance.now()/1000)
         baseTime=engine.time
@@ -764,6 +787,7 @@
           duration:opts.duration,amplitude:opts.amplitude})
         alarm=setTimeout(()=>stop(),opts.duration*1000+80)
       }else{
+        awaitingCamera=spec.sources.includes('camera')
         if(spec.sources.length)post({type:'start',run,sources:spec.sources,rate:opts.rate})
         if(opts.seconds>0)alarm=setTimeout(()=>stop(),opts.seconds*1000)
       }
@@ -776,8 +800,9 @@
   function accept(e){
     if(!collecting||e.run!==run)return
     if(e.type==='samples' && Array.isArray(e.rows) && e.rows.length<=512){
+      if(e.source==='camera'&&document.hidden){stop(true);render();return}
       const rows=e.rows.map(r=>Array.isArray(r)&&r.length<=8&&Number.isFinite(r[0])?[r[0]+baseTime,...r.slice(1)]:null)
-      if(engine.ingest(e.source,rows,e.details)){dirty=true;lastActivity=performance.now()}
+      if(engine.ingest(e.source,rows,e.details)){awaitingCamera=false;dirty=true;lastActivity=performance.now()}
     }
     if(e.type==='audio'&&engine.audio(e.t+baseTime,e.rate,e.samples)){
       dirty=true;lastActivity=performance.now()
@@ -879,12 +904,17 @@
       if((sharing||pending)&&!e.features.includes(sharedTarget))stopShare()
       if((collecting||waiting)&&spec.sources.some(s=>!e.sources.includes(s)))stop(true)
       config=e;zh=/^zh/i.test(e.locale||'zh');dark=!!e.dark;translate()
+      if(!e.sources.includes('camera'))cameraOption=null
+      else if(!cameraOption||cameraOption.language!==zh)cameraOption={...E.cameraPreset(zh),language:zh}
       if(!spec)choose(S.specs.find(s=>s.id==='acceleration'&&capable(s))||S.specs.find(capable)||S.specs[0],false)
       else{engine.zh=zh;list();cache=null;render()}
       if(e.dataset && S.valid(e.dataset,65536))openData(e.dataset)
       else if(e.frame && S.valid(e.frame,256))openData(e.frame)
     }else if(e.type==='samples'||e.type==='audio')accept(e)
     else if(e.type==='pause'){stop(true);render()}
+    else if(e.type==='stopped'&&e.source==='camera'&&collecting&&e.run===run&&spec.sources.includes('camera')){
+      stop(true,true);render()
+    }
     else if(e.type==='error'){
       if(e.run && e.run!==run)return
       if(e.run)stop()
@@ -924,7 +954,13 @@
     clear.className='primary danger';p.appendChild(clear)
   }
   window.addEventListener('resize',()=>requestAnimationFrame(drawView))
-  document.addEventListener('visibilitychange',()=>{if(document.hidden){stop(true);render()}})
+  // A native permission sheet can briefly hide the WebView before the first
+  // sample. Hosts still cancel pending requests when the app backgrounds.
+  document.addEventListener('visibilitychange',()=>{if(document.hidden){
+    if(awaitingCamera)stopShare()
+    else stop(true)
+    render()
+  }})
   document.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();back()}})
   window.addEventListener('pagehide',()=>stop(true))
   setInterval(()=>{

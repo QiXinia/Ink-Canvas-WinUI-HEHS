@@ -90,11 +90,42 @@
     const compute = A.compile(kind,inputs.map(i=>i.slot),outputs.map(o=>o.slot),options)
     return {kind,inputs,outputs,compute,active:cycles(attr(node,'cycles'))}
   }
+  const photometry=['t','luma','red','green','blue','hue','saturation','value']
+  const exposureKeys=['iso','shutterSpeed','aperture']
+  const linearKeys=['linearRed','linearGreen','linearBlue']
+  const opticalDetails=[...exposureKeys,...linearKeys,'luminance']
+  function photometricSensor(node){
+    // The native hosts only support the central patch and automatic exposure.
+    // Never silently substitute a new area or a manual exposure target.
+    const supported=['x1','x2','y1','y2','feature','auto_exposure','aeStrategy']
+    if(Array.from(node.attributes).some(a=>!supported.includes(a.name))||
+      attr(node,'feature')!=='photometric'||!bool(node,'auto_exposure',true)||
+      !['','avoidOverexposure','prioritizeFramerate'].includes(attr(node,'aeStrategy'))||
+      ['x1','y1'].some(key=>num(node,key,null)!==.4)||
+      ['x2','y2'].some(key=>num(node,key,null)!==.6))unsupported()
+  }
+  function opticalDetail(key,detail){
+    const read=(k,min,max)=>{
+      const n=Object.prototype.hasOwnProperty.call(detail,k)?detail[k]:NaN
+      return S.finite(n)&&n>=min&&n<=max?n:NaN
+    }
+    const iso=read('iso',1,1e8),aperture=read('aperture',.01,1000),shutter=read('shutterSpeed',1e-9,3600)
+    if(key==='iso')return iso
+    if(key==='aperture')return aperture
+    if(key==='shutterSpeed')return shutter
+    // Individual pixels have already been linearized by the native sampler.
+    // Gamma-encoded patch means cannot recover the mean of linear values.
+    const factor=100*aperture**2/(60*iso*shutter)
+    const r=read('redLinearMean',0,1),g=read('greenLinearMean',0,1),b=read('blueLinearMean',0,1)
+    const value=factor*(key==='luminance'?.2126*r+.7152*g+.0722*b:[r,g,b][linearKeys.indexOf(key)])
+    return S.finite(value)?value:NaN
+  }
   // Extra readings are bound to the sample that produced them. A missing
   // optional reading must leave a hole, never a zero or an old position.
   function measurementDetail(source,key,detail) {
-    if (!detail || typeof detail!=='object' || Array.isArray(detail) ||
-        !Object.prototype.hasOwnProperty.call(detail,key)) return NaN
+    if (!detail || typeof detail!=='object' || Array.isArray(detail)) return NaN
+    if (source==='camera') return opticalDetail(key,detail)
+    if (!Object.prototype.hasOwnProperty.call(detail,key)) return NaN
     const v=detail[key]
     if (!S.finite(v)) return NaN
     if (source==='magnetic') return key==='accuracy' && Number.isInteger(v) && v>=-1 && v<=3 ? v : NaN
@@ -109,14 +140,17 @@
     }
   }
   function sensorUnit(source,column) {
+    if (source==='camera') return column.component==='hue'?'°':column.component==='shutterSpeed'?'s':column.component==='luminance'?'a.u.':''
     if (source==='location') return ({lat:'°',lon:'°',dir:'°',z:'m',zwgs84:'m',v:'m/s',accuracy:'m',zAccuracy:'m'})[column.component] || ''
     if (column.detail) return ''
     return S.unit(S.lookup(source) || {unit:''},Math.max(0,column.index-1))
   }
   function parseSensor(node,ref) {
     const audio = node.localName === 'audio', location = node.localName === 'location'
-    if (!(audio || location || node.localName === 'sensor')) unsupported()
-    const source = audio ? 'audio' : location ? 'location' : sensorIds.get(attr(node,'type'))
+    const camera=node.localName==='camera'
+    if(camera)photometricSensor(node)
+    if (!(audio || camera || location || node.localName === 'sensor')) unsupported()
+    const source = camera ? 'camera' : audio ? 'audio' : location ? 'location' : sensorIds.get(attr(node,'type'))
     if (!source || bool(node,'preferUncalibrated') || node.hasAttribute('nameFilter') || node.hasAttribute('typeFilter')) unsupported()
     const rate = num(node,'rate',audio ? 48000 : 0,0,48000,audio)
     if (audio && ![8000,16000,44100,48000].includes(rate)) unsupported()
@@ -124,9 +158,9 @@
     const strategy = attr(node,'rateStrategy','auto')
     if (!['auto','request','generate','limit'].includes(strategy)) unsupported()
     const stride = num(node,'stride',1,1,65536,true)
-    const available = audio ? ['out','rate'] : location ? ['t','lat','lon','z','v','accuracy'] :
+    const available = camera ? photometry : audio ? ['out','rate'] : location ? ['t','lat','lon','z','v','accuracy'] :
       S.fields[source] ? ['t','x','y','z','abs'] : ['t','x']
-    const extras = location ? ['z','zwgs84','dir','zAccuracy','status','satellites'] : source==='magnetic' ? ['accuracy'] : []
+    const extras = camera ? opticalDetails : location ? ['z','zwgs84','dir','zAccuracy','status','satellites'] : source==='magnetic' ? ['accuracy'] : []
     const columns = children(node).map(el => {
       if (el.localName !== 'output') unsupported()
       const component = attr(el,'component',audio ? 'out' : location ? 'lat' : 'x')
@@ -265,6 +299,15 @@
         if(transforms.length>=4)budget()
         const nested=transforms.concat(transform(el))
         for(const child of children(el))if(child.localName!=='input')visit(child,group,view,nested)
+      }else if(kind==='camera-gui'){
+        // Viewfinder and the stop control live in native UI. No image or
+        // camera command is passed to the drawing engine.
+        if(children(el).length)unsupported()
+      }else if(kind==='image'){
+        const src=attr(el,'src')
+        if(!['hue_bar.png','luma_bar.png'].includes(src)||children(el).length||el.attributes.length!==1)unsupported()
+        if(layers.length>=96)budget()
+        layers.push({kind:'gradient',hue:src==='hue_bar.png',view,inputs:[],transforms,visible})
       }else if(kind==='geometry'||kind==='scale'){
         drawing(el,kind,view,visible,transforms)
       }else if(kind==='graph'){
@@ -363,7 +406,13 @@
     const walk = (node,depth) => {
       if (depth > 24 || node.attributes.length > 64) budget()
       if (node.namespaceURI !== root.namespaceURI || node.prefix ||
-        ['script','network','bluetooth','camera','depth','audiooutput','iframe','image'].includes(node.localName.toLowerCase())) unsupported()
+        ['script','network','bluetooth','depth','audiooutput','iframe'].includes(node.localName.toLowerCase())) unsupported()
+      if(node.localName.toLowerCase()==='camera'&&
+        (node.parentElement?.localName!=='input'||node.parentElement.parentElement!==root))unsupported()
+      if(['image','camera-gui'].includes(node.localName.toLowerCase())){
+        if(!children(single(root,'input'),'camera').length||!node.closest('views')||
+          node.closest('views').parentElement!==root)unsupported()
+      }
       for (const child of children(node)) walk(child,depth+1)
     }
     walk(root,0)
@@ -403,6 +452,7 @@
     const sensors = children(input).map(node => parseSensor(node,id =>
       !definition && !analysis && !buffers.has(id) ? addBuffer(id,60000,[],false) : ref(id)))
     if (sensors.length > 12) budget()
+    if(sensors.some(s=>s.source==='camera')&&(sensors.length!==1||sensors[0].columns.length===0))unsupported()
     if (!definition && sensors.length === 1 && !sensors[0].columns.length && !analysis && !single(root,'views')) {
       const source = sensors[0].source
       const preset = S.lookup(source === 'audio' ? 'scope' : source)
@@ -434,8 +484,26 @@
       }
       plan.graphs.push({name:rawTitle || series[0].name,x:time?.id || null,xName:time ? 't' : 'n',xUnit:time ? 's' : '',series:series.slice(0,6)})
     }
+    if(sources[0]==='camera'){
+      const columns=sensors[0].columns
+      const light=columns.find(col=>col.component==='luma'),time=columns.find(col=>col.component==='t')
+      if(light&&time&&columns.some(col=>col.component==='luminance')&&
+        !plan.graphs.some(g=>g.series.some(s=>s.id===light.id))&&plan.graphs.length<24){
+        // Luma is available on hosts without lens or exposure metadata. Do
+        // not label it as calibrated light or substitute it for luminance.
+        const name=/^zh/i.test(locale)?'相对亮度 · Luma':'Luma'
+        plan.graphs.push({name,x:time.id,xName:'t',xUnit:'s',series:[{id:light.id,name,unit:''}]})
+      }
+      for(const g of plan.graphs)for(const series of g.series){
+        const key=columns.find(col=>col.id===series.id)?.component
+        const tint=['red','green','blue'].indexOf(key)
+        if(tint>=0)series.tint=tint
+      }
+      for(const g of plan.graphs)g.needsExposure=g.series.some(s=>
+        columns.some(c=>c.id===s.id&&['luminance',...linearKeys].includes(c.component)))
+    }
     const first = plan.graphs[0], title = rawTitle || first.name
-    const rate = sources[0] === 'audio' ? sensors[0].rate : Math.max(1,...sensors.map(s=>Math.ceil(s.rate || 200)))
+    const rate = sources[0] === 'camera' ? 10 : sources[0] === 'audio' ? sensors[0].rate : Math.max(1,...sensors.map(s=>Math.ceil(s.rate || 200)))
     const timed = bool(analysis,'timedRun')
     const hints = {rate,delay:timed ? num(analysis,'timedRunStartDelay',0,0,120) : 0,
       seconds:timed ? num(analysis,'timedRunStopDelay',0,0,3600) : 0}
@@ -652,6 +720,8 @@
         data.x.push(v)
         ys.forEach((b,j)=>data.channels[j].values.push(b.ring.at(i)*(g.series[j].factor??1)))
       }
+      g.series.forEach((s,i)=>{if(s.tint!==undefined)data.channels[i].tint=s.tint})
+      if(g.needsExposure)data.needsExposure=true
       if(g.logX)data.logX=true
       if(g.logY)data.logY=true
       if(g.drawing) data.instrument=P.resolve(g.drawing,id=>this.columns.get(id)?.current)
@@ -704,5 +774,30 @@
     if (new TextEncoder().encode(xml).length > 4194304) throw new Error('size')
     return xml
   }
-  return {parse,Engine,cycles,chartXml}
+  // An optional native source, exposed only on hosts with camera sampling.
+  // The XML is application-owned; no file values are interpolated here.
+  function cameraPreset(zh){
+    const t=(a,b)=>zh?a:b
+    const keys=photometry.concat(['luminance','iso','shutterSpeed','aperture'])
+    const graph=(name,unit,series)=>'<graph label="'+name+'" labelX="'+t('时间','Time')+'" unitX="s" labelY="'+
+      (series.length===1?name:'')+'" unitY="'+unit+'"><input axis="x">t</input>'+
+      series.map(([id,label])=>'<input axis="y" label="'+label+'">'+id+'</input>').join('')+'</graph>'
+    const title=t('相机测量','Camera measurements'),light=t('相对亮度','Luma'),hue=t('色相','Hue')
+    const xml='<phyphox><title>'+title+'</title><data-containers>'+
+      keys.map(k=>'<container size="12000">'+k+'</container>').join('')+
+      '</data-containers><input><camera feature="photometric" auto_exposure="true" x1="0.4" x2="0.6" y1="0.4" y2="0.6">'+
+      keys.map(k=>'<output component="'+k+'">'+k+'</output>').join('')+
+      '</camera></input><views><view label="'+title+'">'+
+      graph(light,'',[['luma',light]])+graph('RGB','',[['red',t('红','Red')],['green',t('绿','Green')],['blue',t('蓝','Blue')]])+
+      graph(hue,'°',[['hue',hue]])+graph(t('饱和度与明度','Saturation and value'),'',
+        [['saturation',t('饱和度','Saturation')],['value',t('明度','Value')]])+
+      '</view><view label="'+t('曝光','Exposure')+'">'+
+      graph(t('曝光归一亮度','Exposure-normalized luminance'),'a.u.',[['luminance','Y']])+
+      '<value label="ISO"><input>iso</input></value><value label="'+t('快门','Shutter')+'" factor="1000" unit="ms">'+
+      '<input>shutterSpeed</input></value><value label="'+t('光圈','Aperture')+'"><input>aperture</input></value>'+
+      '</view></views></phyphox>'
+    const entry=parse(xml).spec
+    return {...entry,id:'camera',group:'field',unit:'RGB',zh:'相机测量',en:'Camera measurements'}
+  }
+  return {parse,Engine,cycles,chartXml,cameraPreset}
 })

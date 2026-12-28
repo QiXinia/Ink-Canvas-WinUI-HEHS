@@ -18,7 +18,8 @@ test('Every built-in experiment produces a valid visible frame from deterministi
         for(let i=0;i<5;i++)engine.audio(i*.1,48000,samples)
         continue
       }
-      const rows=sample(400,i=>[i/50,...sample(S.fields[source]||1,k=>
+      const rows=sample(400,i=>source==='camera'?
+        [i/10,i/400,i/400,i/400,i/400,0,0,i/400]:[i/50,...sample(S.fields[source]||1,k=>
         source==='pressure'?1013-.005*i:source==='steps'?i:2+Math.sin(i*.21+k))])
       assert.equal(engine.ingest(source,rows),rows.length,spec.id)
     }
@@ -30,6 +31,15 @@ test('Every built-in experiment produces a valid visible frame from deterministi
     assert.equal(frame.channels.length,data.channels.length)
     assert.ok(Buffer.byteLength(JSON.stringify(frame))<=65536,spec.id)
   }
+})
+
+test('Camera readings require one complete normalized measurement and preserve hue around zero',()=>{
+  const e=new S.Engine('camera',{filter:.1})
+  assert.equal(e.ingest('camera',[[0,.5],[0,2,1,1,1,0,0,1],[0,1,1,1,1,360,0,1],
+    [1,.2126,1,0,0,359.5,1,1],[2,.7152,0,1,0,.5,1,1],[3,.2126,1,0,0,0,1,-1]]),2)
+  assert.equal(e.dropped,4)
+  assert.deepEqual(e.buffers.get('camera').tail().map(row=>row[5]),[359.5,.5])
+  assert.deepEqual(e.view().channels[0].values,[.2126,.7152])
 })
 
 test('Fixed buffers wrap in chronological order and reject wrong dimensions, reversed timestamps and invalid values',()=>{
