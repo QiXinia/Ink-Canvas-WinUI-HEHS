@@ -55,12 +55,12 @@ internal sealed partial class CloudSyncService
             string account = email.Text.Trim().ToLowerInvariant();
             if (password.Password.Length < 12) throw new ArgumentException(Loc.T("modules.other.cloudSync.view.passwordLength"));
             string previousEndpoint = _state.ServiceUrl;
-            if (endpoint != previousEndpoint || account != _state.Email) InvalidatePresentationAccount();
             _changingPresentationAccount = true;
-            _state.ServiceUrl = endpoint;
             LoginResult login;
             try
             {
+                if (endpoint != previousEndpoint || account != _state.Email) await InvalidatePresentationAccount();
+                _state.ServiceUrl = endpoint;
                 login = string.IsNullOrWhiteSpace(invitation.Password)
                     ? await SendAsync<LoginResult>(HttpMethod.Post, "v1/auth/login", new { email = account, password = password.Password }, false)
                     : await SendAsync<LoginResult>(HttpMethod.Post, "v1/auth/register", new { email = account, password = password.Password, invitation = invitation.Password }, false);
@@ -108,9 +108,12 @@ internal sealed partial class CloudSyncService
         var publish = Action(Loc.T("modules.other.cloudSync.view.publishLocal"), () => RestorePreferencesAsync(true));
         var logout = Action(Loc.T("modules.other.cloudSync.view.logout"), async () =>
         {
-            InvalidatePresentationAccount();
             _changingPresentationAccount = true;
-            try { await SendAsync<System.Text.Json.JsonElement>(HttpMethod.Post, "v1/auth/logout"); }
+            try
+            {
+                await InvalidatePresentationAccount();
+                await SendAsync<System.Text.Json.JsonElement>(HttpMethod.Post, "v1/auth/logout");
+            }
             finally
             {
                 _changingPresentationAccount = false;

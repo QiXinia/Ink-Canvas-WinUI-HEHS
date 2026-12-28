@@ -13,18 +13,79 @@ internal sealed partial class CloudSyncService
 {
     private CancellationTokenSource _presentationAccount = new();
     private bool _changingPresentationAccount;
+    private readonly Dictionary<string, HostedPublication> _publications = new(StringComparer.Ordinal);
+    private Task _retiringPublications = Task.CompletedTask;
+
+    private sealed record HostedPublication(PresentationConnection Connection, CloudPresentation Session);
 
     public ICloudPresentationConnection OpenPresentationConnection() => _disposed || _changingPresentationAccount
         || string.IsNullOrWhiteSpace(_state.ServiceUrl) || string.IsNullOrWhiteSpace(_state.UserId)
         ? null
         : new PresentationConnection(this, new Uri(ValidateServiceUrl(_state.ServiceUrl)), _state.UserId, _presentationAccount.Token);
 
-    private void InvalidatePresentationAccount()
+    private Task InvalidatePresentationAccount()
     {
         var old = _presentationAccount;
+        var scope = old.Token;
         _presentationAccount = new();
-        old.Cancel();
-        old.Dispose();
+        Task retirement;
+        try { old.Cancel(); }
+        finally
+        {
+            old.Dispose();
+            retirement = RetirePublications(scope);
+        }
+        return retirement;
+    }
+
+    private bool RememberPublication(PresentationConnection connection, CloudPresentation session)
+    {
+        lock (_publications)
+        {
+            if (_disposed || connection.AccountLifetime.IsCancellationRequested) return false;
+            _publications.Add(session.Id, new(connection, session));
+            return true;
+        }
+    }
+
+    private bool OwnsPublication(PresentationConnection connection, string id)
+    {
+        lock (_publications) return _publications.TryGetValue(id, out var entry) && ReferenceEquals(entry.Connection, connection);
+    }
+
+    private void ForgetPublication(PresentationConnection connection, string id)
+    {
+        lock (_publications)
+            if (_publications.TryGetValue(id, out var entry) && ReferenceEquals(entry.Connection, connection)) _publications.Remove(id);
+    }
+
+    private Task RetirePublications(CancellationToken? scope = null)
+    {
+        lock (_publications)
+        {
+            var ended = _publications.Values.Where(entry => scope is null || entry.Connection.AccountLifetime == scope).ToArray();
+            foreach (var publication in ended) _publications.Remove(publication.Session.Id);
+            if (ended.Length != 0)
+            {
+                var stopping = StopPublicationsAsync(ended);
+                _retiringPublications = _retiringPublications.IsCompletedSuccessfully
+                    ? stopping : Task.WhenAll(_retiringPublications, stopping);
+            }
+            return _retiringPublications;
+        }
+    }
+
+    private static async Task StopPublicationsAsync(HostedPublication[] publications)
+    {
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+        await Task.WhenAll(publications.Select(item => StopQuietlyAsync(item.Connection, item.Session, limit.Token))).ConfigureAwait(false);
+    }
+
+    private static async Task StopQuietlyAsync(PresentationConnection connection, CloudPresentation session, CancellationToken token)
+    {
+        try { await connection.StopRemoteAsync(session, token).ConfigureAwait(false); }
+        catch (Exception error) when (error is IOException or HttpRequestException or OperationCanceledException
+            or InvalidOperationException or InvalidDataException or UnauthorizedAccessException) { }
     }
 
     private sealed class PresentationConnection(CloudSyncService owner, Uri endpoint, string account, CancellationToken scope)
@@ -55,12 +116,19 @@ internal sealed partial class CloudSyncService
             var session = await SendAsync<CloudPresentation>(HttpMethod.Post, Presentations, CancellationToken.None, new { kind, title });
             ValidateSession(session);
             if (session.Kind != kind || session.Revision != 0) throw new InvalidDataException();
+            if (!owner.RememberPublication(this, session))
+            {
+                using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+                await StopQuietlyAsync(this, session, cleanup.Token);
+                throw new OperationCanceledException(scope);
+            }
             return session;
         }
 
         public async Task PublishAsync(CloudPresentation session, CloudPresentationFrame frame, CancellationToken token)
         {
             ValidateSession(session);
+            if (!owner.OwnsPublication(this, session.Id)) throw new OperationCanceledException(scope);
             int seq = frame.Revision;
             if (seq <= 0) throw new InvalidDataException();
             object data;
@@ -107,10 +175,22 @@ internal sealed partial class CloudSyncService
 
         public async Task StopAsync(CloudPresentation session, CancellationToken token)
         {
-            // User shutdown and account changes may cancel the account scope. Cleanup uses
-            // only the same endpoint and access token that created the session.
-            if (_bearer is not { } bearer) return;
-            await RequestAsync<PresentationStopped>(HttpMethod.Post, PathFor(session, "stop"), bearer, token, new { });
+            ValidateSession(session);
+            if (!owner.OwnsPublication(this, session.Id)) return;
+            await StopRemoteAsync(session, token);
+            owner.ForgetPublication(this, session.Id);
+        }
+
+        internal async Task StopRemoteAsync(CloudPresentation session, CancellationToken token)
+        {
+            // On logout or disposal, only this publication's original account and endpoint
+            // may be used. A refresh for that same account may have rotated its bearer.
+            string current = owner._state.UserId == account && owner._state.ServiceUrl == endpoint.AbsoluteUri
+                ? owner._accessToken : null;
+            if ((current ?? _bearer) is not { } bearer) return;
+            var result = await RequestAsync<PresentationStopped>(HttpMethod.Post, PathFor(session, "stop"), bearer, token, new { },
+                allowMissing: true).ConfigureAwait(false);
+            if (result is { Stopped: false }) throw new InvalidDataException("Cloud presentation did not stop.");
         }
 
         private async Task<T> SendAsync<T>(HttpMethod method, string path, CancellationToken token, object data = null) where T : class
@@ -145,25 +225,26 @@ internal sealed partial class CloudSyncService
             }
         }
 
-        private async Task<T> RequestAsync<T>(HttpMethod method, string path, string bearer, CancellationToken token, object data) where T : class
+        private async Task<T> RequestAsync<T>(HttpMethod method, string path, string bearer, CancellationToken token,
+            object data, bool allowMissing = false) where T : class
         {
             using var request = new HttpRequestMessage(method, new Uri(endpoint, path));
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bearer);
             if (data is not null) request.Content = JsonContent.Create(data, options: ProtocolJson);
-            using var response = await owner._api.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
+            using var response = await owner._api.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
             if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
                 throw new UnauthorizedAccessException(Loc.T("app.presentation.accessLost"));
-            if (response.StatusCode == HttpStatusCode.NotFound && path.Contains("/", StringComparison.Ordinal)
-                && method == HttpMethod.Get && path != Presentations) return null;
+            if (response.StatusCode == HttpStatusCode.NotFound &&
+                (allowMissing || method == HttpMethod.Get && path != Presentations)) return null;
             if (!response.IsSuccessStatusCode)
                 throw new IOException(Loc.T("modules.other.cloudSync.service.requestFailed", (int)response.StatusCode));
             if (response.Content.Headers.ContentLength > MaxResponse) throw new InvalidDataException();
 
-            await using var source = await response.Content.ReadAsStreamAsync(token);
+            await using var source = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
             using var buffer = new MemoryStream();
             byte[] chunk = new byte[8192];
             int count;
-            while ((count = await source.ReadAsync(chunk, token)) != 0)
+            while ((count = await source.ReadAsync(chunk, token).ConfigureAwait(false)) != 0)
             {
                 if (buffer.Length + count > MaxResponse) throw new InvalidDataException();
                 buffer.Write(chunk, 0, count);

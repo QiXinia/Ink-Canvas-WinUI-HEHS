@@ -124,7 +124,7 @@ internal sealed partial class CloudSyncService : ICloudSyncService, ICloudPresen
     }
     private void AcceptLogin(LoginResult login)
     {
-        if (!string.IsNullOrEmpty(_state.UserId) && _state.UserId != login.User.Id) InvalidatePresentationAccount();
+        if (!string.IsNullOrEmpty(_state.UserId) && _state.UserId != login.User.Id) _ = InvalidatePresentationAccount();
         _accessToken = login.AccessToken;
         _accessUntil = DateTimeOffset.UtcNow.AddSeconds(login.ExpiresIn);
         _state.UserId = login.User.Id;
@@ -272,11 +272,29 @@ internal sealed partial class CloudSyncService : ICloudSyncService, ICloudPresen
     {
         if (_disposed) return;
         _disposed = true;
-        _timer.Stop(); _lifetime.Cancel();
-        _presentationAccount.Cancel(); _presentationAccount.Dispose();
-        _host.BoardSaved -= OnBoardSaved;
-        _host.PreferencesSaved -= OnPreferencesSaved;
-        _api.Dispose(); _objects.Dispose();
+        try
+        {
+            _timer.Stop();
+            _presentationAccount.Cancel();
+        }
+        finally
+        {
+            _presentationAccount.Dispose();
+            try { _lifetime.Cancel(); }
+            finally
+            {
+                _host.BoardSaved -= OnBoardSaved;
+                _host.PreferencesSaved -= OnPreferencesSaved;
+                _ = DisposeApiAsync(RetirePublications());
+                _objects.Dispose();
+            }
+        }
+    }
+
+    private async Task DisposeApiAsync(Task retirement)
+    {
+        try { await retirement.ConfigureAwait(false); }
+        finally { _api.Dispose(); }
     }
     private sealed class SyncConflictException : IOException { }
     private sealed class SyncState

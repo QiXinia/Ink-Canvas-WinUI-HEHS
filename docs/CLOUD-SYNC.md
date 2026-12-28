@@ -16,6 +16,12 @@
 
 服务端只接受白名单中的偏好分组。API 密钥、AI 连接、设备路径、显示器、名单、插件私有数据和开机行为保存在本机。登录刷新令牌存储于 Windows 凭据管理器，插件状态 JSON 保存同步队列和进度。
 
+## 同账号演示
+
+Windows 同时启用云同步和 InkCast 后，可在同传窗口发布选定的白板、屏幕或实验图，也可从同一服务、同一账号的会话列表选择收看。屏幕来源仍通过 Windows 系统选择。结束当前发布、切换账号或停止云同步模块时，Windows 撤销本机会话，并尝试在原服务结束本机发出的画面和曲线。收看端在发布结束或过期后清除实时预览，用户已插入白板的副本继续保留。服务不可达时，停止发送的会话依靠服务端的空闲期限清理。传输格式见[演示协议](../shared/presentation/README.md)。
+
+开发验证可在云同步服务的 Python 环境运行 `python tools/run-cloud-presentation-smoke.py --serve`。将 `INKCANVAS_CLOUD_TEST_CONNECTION` 设为脚本给出的临时文件路径，设 `INKCANVAS_CLOUD_TEST_SHUTDOWN=1`，然后以 `--cloudsynccheck=<临时验收目录>` 启动含云同步和 InkCast 的 Windows 测试构建。此模式使用回环 HTTPS、合成账号和内存登录，检查账号失效及模块停止后远端视图是否撤销。结果写入 `cloud-sync.json`。验收结束，在连接文件旁创建 `stop` 文件以关闭临时服务。
+
 ## 学校批量部署
 
 管理员向每台设备的 `%PROGRAMDATA%\InkCanvas\cloud-policy.json` 分发以下结构，并为文件设置合适的系统访问权限。

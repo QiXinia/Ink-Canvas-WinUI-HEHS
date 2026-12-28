@@ -1,4 +1,6 @@
 using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
 using System.Net.Security;
 using System.Reflection;
 using System.Security.Cryptography.X509Certificates;
@@ -45,6 +47,11 @@ internal static class CloudSyncRegression
             {
                 string serviceUrl = testConnection.RootElement.GetProperty("serviceUrl").GetString();
                 using var authority = InstallLoopbackDiagnosticClient(presentations, serviceUrl, caPath.GetString(), out var accessFixture);
+                if (Environment.GetEnvironmentVariable("INKCANVAS_CLOUD_TEST_SHUTDOWN") == "1")
+                {
+                    await CheckPublicationShutdownAsync(services, presentations, testConnection.RootElement, authority, Check);
+                    return;
+                }
                 var view = (FrameworkElement)presentations.GetType().GetMethod("CreateSettingsView")!.Invoke(presentations, null);
                 window = new Window { Content = new ScrollViewer { Content = view } };
                 window.Activate();
@@ -147,28 +154,120 @@ internal static class CloudSyncRegression
         var authority = X509Certificate2.CreateFromPem(File.ReadAllText(caFile));
         try
         {
-            var handler = new SocketsHttpHandler
-            {
-                AllowAutoRedirect = false, UseProxy = false,
-                SslOptions = new SslClientAuthenticationOptions
-                {
-                    CertificateChainPolicy = new X509ChainPolicy
-                    {
-                        TrustMode = X509ChainTrustMode.CustomRootTrust,
-                        CustomTrustStore = { authority },
-                        DisableCertificateDownloads = true,
-                        RevocationMode = X509RevocationMode.NoCheck,
-                    },
-                },
-            };
             var field = module.GetType().GetField("_api", BindingFlags.Instance | BindingFlags.NonPublic)
                 ?? throw new InvalidOperationException("Cloud diagnostic could not locate the native client.");
             using var original = (HttpClient)field.GetValue(module);
-            accessFixture = new LoopbackAccessFixture(handler);
+            accessFixture = new LoopbackAccessFixture(LoopbackHandler(authority));
             field.SetValue(module, new HttpClient(accessFixture) { Timeout = TimeSpan.FromSeconds(20) });
             return authority;
         }
         catch { authority.Dispose(); throw; }
+    }
+
+    private static SocketsHttpHandler LoopbackHandler(X509Certificate2 authority) => new()
+    {
+        AllowAutoRedirect = false, UseProxy = false,
+        SslOptions = new SslClientAuthenticationOptions
+        {
+            CertificateChainPolicy = new X509ChainPolicy
+            {
+                TrustMode = X509ChainTrustMode.CustomRootTrust,
+                CustomTrustStore = { authority },
+                DisableCertificateDownloads = true,
+                RevocationMode = X509RevocationMode.NoCheck,
+            },
+        },
+    };
+
+    private static async Task CheckPublicationShutdownAsync(AppServices services, ICloudPresentationService module,
+        JsonElement fixture, X509Certificate2 authority, Action<string, bool> check)
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(24));
+        var token = deadline.Token;
+        var endpoint = new Uri(fixture.GetProperty("serviceUrl").GetString().TrimEnd('/') + "/");
+        using var peer = new HttpClient(LoopbackHandler(authority)) { BaseAddress = endpoint, Timeout = TimeSpan.FromSeconds(6) };
+        var credentials = new { email = fixture.GetProperty("email").GetString(), password = fixture.GetProperty("password").GetString() };
+        const BindingFlags privateFields = BindingFlags.Instance | BindingFlags.NonPublic;
+        var type = module.GetType();
+        var native = (HttpClient)type.GetField("_api", privateFields)!.GetValue(module);
+        using var nativeLogin = await native.PostAsJsonAsync(new Uri(endpoint, "v1/auth/login"), credentials, token);
+        nativeLogin.EnsureSuccessStatusCode();
+        using var lease = JsonDocument.Parse(await nativeLogin.Content.ReadAsByteArrayAsync(token));
+        var account = lease.RootElement;
+        var state = type.GetField("_state", privateFields)!.GetValue(module);
+        state.GetType().GetProperty("ServiceUrl")!.SetValue(state, endpoint.AbsoluteUri);
+        state.GetType().GetProperty("UserId")!.SetValue(state, account.GetProperty("user").GetProperty("id").GetString());
+        type.GetField("_accessToken", privateFields)!.SetValue(module, account.GetProperty("access_token").GetString());
+        type.GetField("_accessUntil", privateFields)!.SetValue(module, DateTimeOffset.UtcNow.AddSeconds(account.GetProperty("expires_in").GetInt32()));
+
+        using var peerLogin = await peer.PostAsJsonAsync("v1/auth/login", credentials, token);
+        peerLogin.EnsureSuccessStatusCode();
+        using var peerLease = JsonDocument.Parse(await peerLogin.Content.ReadAsByteArrayAsync(token));
+        peer.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", peerLease.RootElement.GetProperty("access_token").GetString());
+        using var remote = await peer.PostAsJsonAsync("v1/presentations", new { kind = "lab", title = "Independent test publication" }, token);
+        remote.EnsureSuccessStatusCode();
+        using var remoteRoom = JsonDocument.Parse(await remote.Content.ReadAsByteArrayAsync(token));
+        string other = remoteRoom.RootElement.GetProperty("id").GetString();
+        var jpeg = await CreateDiagnosticJpegAsync(token);
+        var frame = new ExperimentFrame(1, 1, "Synthetic samples", true, "Time", "s", [0, .25], [new("X", "m/s²", [4, -2])]);
+        try
+        {
+            var first = module.OpenPresentationConnection();
+            var initial = await PublishAsync(first);
+            check("an independent peer sees both frames before account invalidation", await CanReadAsync(initial.Lab.Id) && await CanReadAsync(initial.Screen.Id));
+            var change = (Task)type.GetMethod("InvalidatePresentationAccount", privateFields)!.Invoke(module, null);
+            await change.WaitAsync(token);
+            check("account invalidation removes only its own presentations", first.AccountLifetime.IsCancellationRequested
+                && !await CanReadAsync(initial.Lab.Id) && !await CanReadAsync(initial.Screen.Id) && await CanReadAsync(other));
+
+            var current = module.OpenPresentationConnection();
+            var active = await PublishAsync(current);
+            check("a new account lease can publish new frames before module shutdown", await CanReadAsync(active.Lab.Id) && await CanReadAsync(active.Screen.Id));
+            services.Modules.ApplyEnabledPreference("inkcanvas.cloud-sync", new HashSet<string>(StringComparer.Ordinal) { "inkcanvas.cloud-sync" });
+            check("module shutdown withdraws the cloud connection immediately", current.AccountLifetime.IsCancellationRequested
+                && services.Modules.GetExport<ICloudPresentationService>() is null);
+            bool cleared = false;
+            for (int probe = 0; probe < 25; probe++)
+            {
+                if (!await CanReadAsync(active.Lab.Id) && !await CanReadAsync(active.Screen.Id)) { cleared = true; break; }
+                await Task.Delay(120, token);
+            }
+            check("module shutdown removes both outgoing frames before the idle limit", cleared && await CanReadAsync(other));
+        }
+        finally
+        {
+            using var stop = await peer.PostAsJsonAsync($"v1/presentations/{other}/stop", new { }, token);
+        }
+
+        async Task<(CloudPresentation Lab, CloudPresentation Screen)> PublishAsync(ICloudPresentationConnection connection)
+        {
+            var lab = await connection.StartAsync("lab", "Synthetic lab", token);
+            var screen = await connection.StartAsync("screen", "Synthetic screen", token);
+            await connection.PublishAsync(lab, new(1, Experiment: frame), token);
+            await connection.PublishAsync(screen, new(1, Jpeg: jpeg), token);
+            return (lab, screen);
+        }
+
+        async Task<bool> CanReadAsync(string id)
+        {
+            using var response = await peer.GetAsync($"v1/presentations/{id}/frame", token);
+            if (response.StatusCode == HttpStatusCode.NotFound) return false;
+            response.EnsureSuccessStatusCode();
+            return true;
+        }
+    }
+
+    private static async Task<byte[]> CreateDiagnosticJpegAsync(CancellationToken token)
+    {
+        using var target = new Microsoft.Graphics.Canvas.CanvasRenderTarget(Microsoft.Graphics.Canvas.CanvasDevice.GetSharedDevice(), 360, 240, 96);
+        using (var draw = target.CreateDrawingSession()) draw.Clear(Microsoft.UI.Colors.SteelBlue);
+        using var memory = new Windows.Storage.Streams.InMemoryRandomAccessStream();
+        await target.SaveAsync(memory, Microsoft.Graphics.Canvas.CanvasBitmapFileFormat.Jpeg).AsTask(token);
+        using var reader = new Windows.Storage.Streams.DataReader(memory.GetInputStreamAt(0));
+        var jpeg = new byte[checked((int)memory.Size)];
+        await reader.LoadAsync((uint)jpeg.Length).AsTask(token);
+        reader.ReadBytes(jpeg);
+        return jpeg;
     }
 
     private static async Task CheckPresentationsAsync(ShellController shell, ICloudPresentationConnection publisher,
@@ -192,14 +291,7 @@ internal static class CloudSyncRegression
                 reading.Experiment.Channels[0].Values[1] == -2);
             var unchanged = await viewer.ReceiveAsync(lab, 1, token);
             check("polling an unchanged presentation returns its revision only", unchanged is { Revision: 1, Jpeg: null, Experiment: null });
-            using var target = new Microsoft.Graphics.Canvas.CanvasRenderTarget(Microsoft.Graphics.Canvas.CanvasDevice.GetSharedDevice(), 360, 240, 96);
-            using (var draw = target.CreateDrawingSession()) draw.Clear(Microsoft.UI.Colors.SteelBlue);
-            using var memory = new Windows.Storage.Streams.InMemoryRandomAccessStream();
-            await target.SaveAsync(memory, Microsoft.Graphics.Canvas.CanvasBitmapFileFormat.Jpeg).AsTask(token);
-            using var reader = new Windows.Storage.Streams.DataReader(memory.GetInputStreamAt(0));
-            var jpeg = new byte[checked((int)memory.Size)];
-            await reader.LoadAsync((uint)jpeg.Length).AsTask(token);
-            reader.ReadBytes(jpeg);
+            byte[] jpeg = await CreateDiagnosticJpegAsync(token);
             await publisher.PublishAsync(screen, new(1, Jpeg: jpeg), token);
             check("native cloud screen preserves the published JPEG", (await viewer.ReceiveAsync(screen, 0, token)).Jpeg.AsSpan().SequenceEqual(jpeg));
 
