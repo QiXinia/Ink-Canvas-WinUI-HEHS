@@ -19,9 +19,9 @@ export struct SelectionBar {
   @Prop canRaise: boolean = false;
   @Prop canLower: boolean = false;
   @Prop @Watch('resetMenu') historyRevision: number = 0;
+  @Prop characterSpacing: number = 1;
+  @Prop lineSpacing: number = 1;
   @State private group: string = '';
-  @State private characterAction: string = 'scriptCharStandard';
-  @State private lineAction: string = 'scriptLineStandard';
   onCommand: (key: string) => void = () => {};
   onArrange: (layer: number) => void = () => {};
   onColor: (packed: number) => void = () => {};
@@ -39,17 +39,11 @@ export struct SelectionBar {
       else this.group = '';
     } else if (key === 'colors' || key === 'more' || key === 'smartScript' || key === 'scriptCharacters' || key === 'scriptLines') {
       this.group = key;
-    } else {
-      if (key.startsWith('scriptChar')) this.characterAction = key;
-      if (key.startsWith('scriptLine')) this.lineAction = key;
-      this.onCommand(key);
-    }
+    } else this.onCommand(key);
   }
 
   private resetMenu(): void {
     this.group = '';
-    this.characterAction = 'scriptCharStandard';
-    this.lineAction = 'scriptLineStandard';
   }
 
   private barWidth(): number {
@@ -203,19 +197,26 @@ export struct SelectionBar {
 
   @Builder
   private SmartScriptSpacingActions(characters: boolean) {
-    Scroll() {
-      Row() {
-        if (characters) {
-          this.ScriptAction('scriptCharTighter', t('controls.selectionToolbar.charTighter') + ' · 85%', this.characterAction === 'scriptCharTighter')
-          this.ScriptAction('scriptCharStandard', t('controls.selectionToolbar.charStandard') + ' · 100%', this.characterAction === 'scriptCharStandard')
-          this.ScriptAction('scriptCharWider', t('controls.selectionToolbar.charWider') + ' · 120%', this.characterAction === 'scriptCharWider')
-        } else {
-          this.ScriptAction('scriptLineTighter', t('controls.selectionToolbar.lineTighter') + ' · 88%', this.lineAction === 'scriptLineTighter')
-          this.ScriptAction('scriptLineStandard', t('controls.selectionToolbar.lineStandard') + ' · 100%', this.lineAction === 'scriptLineStandard')
-          this.ScriptAction('scriptLineWider', t('controls.selectionToolbar.lineWider') + ' · 118%', this.lineAction === 'scriptLineWider')
-        }
+    Row({ space: 4 }) {
+      if (characters) {
+        this.ScriptRatio('scriptCharTighter', '85%', t('controls.selectionToolbar.charTighter'), this.characterSpacing === 0.85)
+        this.ScriptRatio('scriptCharStandard', '100%', t('controls.selectionToolbar.charStandard'), this.characterSpacing === 1)
+        this.ScriptRatio('scriptCharWider', '120%', t('controls.selectionToolbar.charWider'), this.characterSpacing === 1.2)
+      } else {
+        this.ScriptRatio('scriptLineTighter', '88%', t('controls.selectionToolbar.lineTighter'), this.lineSpacing === 0.88)
+        this.ScriptRatio('scriptLineStandard', '100%', t('controls.selectionToolbar.lineStandard'), this.lineSpacing === 1)
+        this.ScriptRatio('scriptLineWider', '118%', t('controls.selectionToolbar.lineWider'), this.lineSpacing === 1.18)
       }
-    }.scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Auto).layoutWeight(1)
+    }.layoutWeight(1)
+  }
+
+  @Builder
+  private ScriptRatio(key: string, value: string, label: string, selected: boolean) {
+    Button(value, { type: ButtonType.Normal }).layoutWeight(1).height(44).padding({ left: 0, right: 0 })
+      .fontSize(13).borderRadius(8).fontColor(selected ? Color.White : themeTokens(this.dark).accent)
+      .backgroundColor(selected ? '#FF0067C0' : themeTokens(this.dark).accentSoft)
+      .accessibilityText(label + ' ' + value).accessibilitySelected(selected).bindTips(label)
+      .onClick(() => this.onCommand(key))
   }
 
   @Builder

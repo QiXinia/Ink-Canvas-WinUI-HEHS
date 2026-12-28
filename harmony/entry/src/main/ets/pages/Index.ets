@@ -312,6 +312,11 @@ interface PdfReadingImage {
 }
 
 // 应用内 UI 偏好（减少动效开关）。独立于 Settings.json，避免分叉跨端设置格式。
+interface BoardImageCacheEntry {
+  data: string;
+  pixelMap: image.PixelMap;
+}
+
 interface UiPrefs {
   reduceMotion: boolean;
   glassEnabled: boolean;
@@ -504,6 +509,8 @@ struct Index {
   @State selectionToolbarOpen: boolean = false;
   @State selectionToolbarWidth: number = 344;
   @State private selectionToolbarHistory: number = 0;
+  @State private selectionCharacterSpacing: number = 1;
+  @State private selectionLineSpacing: number = 1;
   @State cloneMode: boolean = false;
   @State canRaiseSelection: boolean = false;
   @State canLowerSelection: boolean = false;
@@ -703,6 +710,7 @@ struct Index {
   private physicsCloud: CloudLabPresentation | null = null;
   private physicsPairFrame: LabFrame | null = null;
   private physicsDataset: LabFrame | null = null;
+  private physicsPendingSelection: BoardAsset | null = null;
   private physicsPairResult: ((value: boolean) => void) | null = null;
   private physicsLabLink: InkCastLabLink = new InkCastLabLink();
   @State construction: GeometryConstruction = newConstruction();
@@ -798,7 +806,7 @@ struct Index {
   private lassoContext: CanvasRenderingContext2D = new CanvasRenderingContext2D(this.lassoSettings);
   private confirmAction: (() => void) | null = null;
   private mediaPaths: Map<string, string> = new Map<string, string>();
-  private boardPixelMaps: Map<string, image.PixelMap> = new Map<string, image.PixelMap>();
+  private boardPixelMaps: Map<string, BoardImageCacheEntry> = new Map<string, BoardImageCacheEntry>();
   // 视频进度保持：切页/退出时记录 currentTime，回到该页 onPrepared 恢复。
   private videoControllers: Map<string, VideoController> = new Map<string, VideoController>();
   private videoPositions: Map<string, number> = new Map<string, number>();
@@ -1032,6 +1040,7 @@ struct Index {
       this.controller.MarkLayerOrderDirty();
       this.boardImagesVersion++;
       this.selectionToolbarOpen = this.controller.HasSelection;
+      this.refreshSelectionSpacing();
       if (this.selectionToolbarOpen) {
         this.cloneMode = this.controller.CloneMode;
         this.hasInkSelection = this.controller.Selection.length > 0;
@@ -2109,7 +2118,7 @@ struct Index {
         }
 
         if (this.boardOpen) {
-          ForEach(this.orderedBoardAssets(), (asset: BoardAsset) => {
+          ForEach(this.orderedBoardAssets(this.boardImagesVersion), (asset: BoardAsset) => {
             if (this.board.Current.Media.indexOf(asset) >= 0) {
               this.BoardVideo(asset)
             } else {
@@ -2409,6 +2418,7 @@ struct Index {
           widthVp: this.selectionToolbarWidth, cloneMode: this.cloneMode, hasInk: this.hasInkSelection,
           hasHandwriting: this.hasHandwritingSelection,
           historyRevision: this.selectionToolbarHistory,
+          characterSpacing: this.selectionCharacterSpacing, lineSpacing: this.selectionLineSpacing,
           canRaise: this.canRaiseSelection, canLower: this.canLowerSelection,
           onCommand: (key: string) => this.handleSelectionCommand(key),
           onColor: (packed: number) => this.recolorSelection(packed),
@@ -5887,16 +5897,14 @@ struct Index {
 
   private decodeBoardAsset(asset: BoardAsset): image.PixelMap | null {
     const cached = this.boardPixelMaps.get(asset.Id);
-    if (cached !== undefined) {
-      return cached;
-    }
+    if (cached?.data === asset.Data) return cached.pixelMap;
     try {
       const helper = new util.Base64Helper();
       const bytes = helper.decodeSync(asset.Data);
       const source = image.createImageSource(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer);
       try {
         const pixelMap = source.createPixelMapSync();
-        this.boardPixelMaps.set(asset.Id, pixelMap);
+        this.cacheBoardImage(asset, pixelMap);
         return pixelMap;
       } finally { void source.release(); }
     } catch (e) {
@@ -5904,9 +5912,17 @@ struct Index {
     }
   }
 
+  private cacheBoardImage(asset: BoardAsset, imageValue: image.PixelMap): void {
+    const previous = this.boardPixelMaps.get(asset.Id);
+    this.boardPixelMaps.set(asset.Id, { data: asset.Data, pixelMap: imageValue });
+    if (previous !== undefined && previous.pixelMap !== imageValue) {
+      setTimeout(() => { void previous.pixelMap.release().catch(() => {}); }, 0);
+    }
+  }
+
   private releaseBoardPixelMaps(): void {
-    this.boardPixelMaps.forEach((pixelMap: image.PixelMap) => {
-      try { pixelMap.release(); } catch (e) { void e; }
+    this.boardPixelMaps.forEach((entry: BoardImageCacheEntry) => {
+      void entry.pixelMap.release().catch(() => {});
     });
     this.boardPixelMaps.clear();
     this.videoControllers.clear();
@@ -6070,7 +6086,7 @@ struct Index {
   }
 
   private addBoardMedia(id: string, extension: string, data: string, type: string, width: number, height: number,
-    video: boolean, metadata?: string): BoardAsset {
+    video: boolean, metadata?: string, preparedImage?: image.PixelMap): BoardAsset {
     const page = this.board.Current;
     const area = this.boardArea();
     const center = transformPointByMatrix(invertMatrix(this.controller.ViewTransform), area.centerX, area.centerY);
@@ -6081,6 +6097,7 @@ struct Index {
       NaturalWidth: width, NaturalHeight: height, Opacity: 1, Transform: null
     };
     const assets = (): BoardAsset[] => video ? page.Media : page.Images;
+    if (preparedImage !== undefined) this.cacheBoardImage(inserted, preparedImage);
     assets().push(inserted);
     page.History.push({
       name: video ? 'insert video' : 'insert image',
@@ -6101,6 +6118,7 @@ struct Index {
     if (!this.physicsLabAvailable) return;
     this.physicsFrame = null;
     this.physicsDataset = null;
+    this.physicsPendingSelection = null;
     this.physicsEditing = null;
     if (asset !== null) {
       const chart = decodeLabChartMetadata(asset.Metadata ?? '');
@@ -6118,6 +6136,17 @@ struct Index {
     this.physicsFrame = null;
     this.physicsDataset = null;
     this.physicsEditing = null;
+    const inserted = this.physicsPendingSelection;
+    this.physicsPendingSelection = null;
+    if (inserted !== null) {
+      setTimeout(() => {
+        if (!this.physicsLabOpen && this.boardOpen && this.board.Current.Images.includes(inserted) &&
+          this.controller.ActiveStroke === null) {
+          this.handleAction('select');
+          this.controller.SelectElement(inserted.Id);
+        }
+      }, 0);
+    }
   }
 
   private shareLabChart(target: string, frame: LabFrame): Promise<boolean> {
@@ -6198,18 +6227,20 @@ struct Index {
       promptAction.showToast({ message: t('modules.pdf.module.importTooLarge'), duration: 2000 });
       return false;
     }
-    const source = image.createImageSource(bytes.buffer);
+    const source = image.createImageSource(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer);
+    let prepared: image.PixelMap | null = null;
     try {
       const properties = await source.getImageInfo();
       const size = properties.size;
       if (properties.mimeType !== 'image/png' || Math.min(size.width, size.height) < 1 ||
         Math.max(size.width, size.height) > 4096 || size.width * size.height > 8388608 ||
         !this.physicsLabOpen || !await this.prepareBoardInsertion()) return false;
+      prepared = await source.createPixelMap();
+      if (!this.physicsLabOpen || !this.boardOpen || this.physicsEditing !== editing) return false;
       if (editing === null) {
-        const chart = this.addBoardMedia('lab-' + util.generateRandomUUID(), 'png', encoded, 'image/png', size.width, size.height,
-          false, metadata);
-        this.handleAction('select');
-        this.controller.SelectElement(chart.Id);
+        this.physicsPendingSelection = this.addBoardMedia('lab-' + util.generateRandomUUID(), 'png', encoded, 'image/png', size.width, size.height,
+          false, metadata, prepared);
+        prepared = null;
       } else {
         const page = this.board.Current;
         if (!page.Images.includes(editing)) return false;
@@ -6224,6 +6255,8 @@ struct Index {
           editing.NaturalHeight = size.height;
         };
         redo();
+        this.cacheBoardImage(editing, prepared);
+        prepared = null;
         page.History.push({ name: t('app.presentation.labTitle'), redo, undo: () => {
           editing.Data = previousData;
           editing.Metadata = previousMetadata;
@@ -6234,7 +6267,13 @@ struct Index {
         this.refreshScene();
       }
       return true;
-    } finally { await source.release(); }
+    } catch {
+      promptAction.showToast({ message: t('modules.infinite.window.insertImageFailed'), duration: 2000 });
+      return false;
+    } finally {
+      if (prepared !== null) await prepared.release().catch(() => {});
+      await source.release();
+    }
   }
 
   private applyGestures(): void {
@@ -6675,7 +6714,14 @@ struct Index {
   }
 
   private adjustHandwritingSpacing(characters?: number, lines?: number): void {
+    if ((characters === undefined || characters === this.controller.SelectionCharacterSpacing) &&
+      (lines === undefined || lines === this.controller.SelectionLineSpacing)) return;
     if (!this.controller.AdjustSelectionSpacing(characters, lines)) this.showSmartScriptNoChange();
+  }
+
+  private refreshSelectionSpacing(): void {
+    this.selectionCharacterSpacing = this.controller.SelectionCharacterSpacing;
+    this.selectionLineSpacing = this.controller.SelectionLineSpacing;
   }
 
   private refineHandwriting(selection: boolean): void {
@@ -6695,7 +6741,8 @@ struct Index {
 
   // D1：画板元素按 DrawingObjects 层序渲染（墨迹仍整体画在独立画布——单画布架构下的
   // 已记录简化；元素间 z 序完整保留）。空层序时回退 图片→视频 页序。
-  private orderedBoardAssets(): BoardAsset[] {
+  private orderedBoardAssets(revision: number): BoardAsset[] {
+    void revision;
     const images = this.board.Current.Images;
     const media = this.board.Current.Media;
     const byId = new Map<string, BoardAsset>();
@@ -8403,6 +8450,8 @@ struct Index {
 
   private undoAction(): void {
     this.controller.Undo();
+    this.selectionCharacterSpacing = 1;
+    this.selectionLineSpacing = 1;
     this.selectionToolbarHistory++;
     if (this.boardOpen) {
       this.syncBoardLayers();
@@ -8412,6 +8461,8 @@ struct Index {
 
   private redoAction(): void {
     this.controller.Redo();
+    this.selectionCharacterSpacing = 1;
+    this.selectionLineSpacing = 1;
     this.selectionToolbarHistory++;
     if (this.boardOpen) {
       this.syncBoardLayers();

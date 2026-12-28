@@ -327,7 +327,7 @@ test('Harmony three character spacing actions keep the connected glyph order and
     const originalBoxes = boxes(original);
     controller.Tool = InkTool.Select;
     controller.SelectAll();
-    assert.equal(controller.AdjustSelectionSpacing(ratio), true);
+    assert.equal(controller.AdjustSelectionSpacing(ratio), ratio !== 1);
     checkContacts(original, controller.Document.Strokes, 0.5, ratio);
     const [a, b, c] = boxes(controller.Document.Strokes);
     assert.ok(a.Right < b.Left && b.Right < c.Left);
@@ -368,7 +368,7 @@ test('Harmony line spacing moves complete glyph rows while preserving their orde
     const original = controller.Document.Strokes.slice();
     controller.Tool = InkTool.Select;
     controller.SelectAll();
-    assert.equal(controller.AdjustSelectionSpacing(undefined, ratio), true);
+    assert.equal(controller.AdjustSelectionSpacing(undefined, ratio), ratio !== 1);
     const result = controller.Document.Strokes;
     checkContacts(original.slice(0, 9), result.slice(0, 9), 0.25, ratio);
     checkContacts(original.slice(9), result.slice(9), 0.25, ratio);
@@ -378,6 +378,62 @@ test('Harmony line spacing moves complete glyph rows while preserving their orde
     heights.push(result[9].Points[0].Y - result[0].Points[0].Y);
   }
   assert.ok(heights[0] < heights[2]);
+});
+
+function selectedLines() {
+  const controller = board();
+  continuousStrokes(controller, 0.5);
+  continuousStrokes(controller, 0.5, 220);
+  controller.Tool = InkTool.Select;
+  controller.SelectAll();
+  return controller;
+}
+
+function allPositions(controller) {
+  return controller.Selection.map(stroke => stroke.Points.map(point => [point.X, point.Y]));
+}
+
+test('Harmony selection percentages use one baseline and a repeated preset does not create history', () => {
+  const controller = selectedLines();
+  const original = allPositions(controller);
+  assert.equal(controller.AdjustSelectionSpacing(1.20), true);
+  const wider = allPositions(controller);
+  const undoCount = controller.History.UndoCount;
+  assert.equal(controller.SelectionCharacterSpacing, 1.2);
+  assert.equal(controller.AdjustSelectionSpacing(1.20), false);
+  assert.equal(controller.History.UndoCount, undoCount);
+  assert.deepEqual(allPositions(controller), wider);
+  assert.equal(controller.AdjustSelectionSpacing(0.85), true);
+  const independent = selectedLines();
+  assert.equal(independent.AdjustSelectionSpacing(0.85), true);
+  assert.deepEqual(allPositions(controller), allPositions(independent));
+  assert.equal(controller.AdjustSelectionSpacing(1), true);
+  assert.deepEqual(allPositions(controller), original);
+  assert.equal(controller.SelectionCharacterSpacing, 1);
+  controller.Undo();
+  assert.equal(controller.SelectionCharacterSpacing, 1);
+  assert.deepEqual(allPositions(controller), allPositions(independent));
+});
+
+test('Harmony character and line presets restore either axis independently and reset after reselection', () => {
+  const controller = selectedLines();
+  const original = allPositions(controller);
+  assert.equal(controller.AdjustSelectionSpacing(1.20), true);
+  const xExpanded = allPositions(controller);
+  assert.equal(controller.AdjustSelectionSpacing(undefined, 1.18), true);
+  assert.equal(controller.SelectionCharacterSpacing, 1.2);
+  assert.equal(controller.SelectionLineSpacing, 1.18);
+  assert.equal(controller.AdjustSelectionSpacing(undefined, 1), true);
+  assert.deepEqual(allPositions(controller), xExpanded);
+  assert.equal(controller.AdjustSelectionSpacing(undefined, 0.88), true);
+  assert.equal(controller.AdjustSelectionSpacing(1), true);
+  const onlyLines = allPositions(controller);
+  onlyLines.forEach((stroke, index) => stroke.forEach(([x], i) => assert.equal(x, original[index][i][0])));
+  controller.ClearSelection();
+  controller.SelectAll();
+  assert.equal(controller.SelectionLineSpacing, 1);
+  assert.equal(controller.AdjustSelectionSpacing(undefined, 1), false);
+  assert.deepEqual(allPositions(controller), onlyLines);
 });
 
 function largeDocument(dense) {

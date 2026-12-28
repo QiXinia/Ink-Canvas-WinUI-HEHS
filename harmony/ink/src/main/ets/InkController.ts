@@ -500,6 +500,15 @@ function dragMatrixRectValues(
   return matrixFromArray(selectionDragMatrix(handle, input, fromX, fromY, toX, toY, keepAspect));
 }
 
+interface ScriptSpacingSelection {
+  original: InkStroke[];
+  current: InkStroke[];
+  versions: number[];
+  document: InkDocument;
+  characters: number;
+  lines: number;
+}
+
 export class InkController {
   Document: InkDocument;
   History: UndoStack;
@@ -545,6 +554,7 @@ export class InkController {
   private smartScriptMode: SmartScriptMode = SmartScriptMode.Off;
   private smartScriptRecent: RecentHandwriting[] = [];
   private smartScriptVersion: number = -1;
+  private spacingSelection: ScriptSpacingSelection | null = null;
   SmartScriptCharacterSpacing: number = 1;
   SmartScriptLineSpacing: number = 1;
   SmartScriptStraightenStrokes: boolean = true;
@@ -561,6 +571,10 @@ export class InkController {
   get HasHandwritingSelection(): boolean {
     return this.Selection.some((stroke: InkStroke) => isHandwritingStroke(stroke));
   }
+
+  get SelectionCharacterSpacing(): number { return this.currentSpacingSelection()?.characters ?? 1; }
+
+  get SelectionLineSpacing(): number { return this.currentSpacingSelection()?.lines ?? 1; }
 
   ConfigureShapeRecognition(settings: InkToShapeSettings): void {
     this.RecognizeShapes = settings.isInkToShapeEnabled;
@@ -2006,14 +2020,44 @@ export class InkController {
     const mode = this.smartScriptMode === SmartScriptMode.Off ? SmartScriptMode.Balanced : this.smartScriptMode;
     const options = this.scriptOptions(mode);
     const refined = refineStableSmartScriptBatch(strokes, options);
+    if (refined !== null) this.spacingSelection = null;
     return this.replaceSmartScriptStrokes(strokes, refined, 'smart-script');
   }
 
   AdjustSelectionSpacing(characterSpacing?: number, lineSpacing?: number): boolean {
-    if (this.smartScriptBusy()) return false;
-    const protectedStrokes = refineStableSmartScriptBatch(this.Selection, this.scriptOptions(SmartScriptMode.Off),
-      characterSpacing, lineSpacing);
-    return this.replaceSmartScriptStrokes(this.Selection, protectedStrokes, 'smart-script-spacing');
+    if (this.smartScriptBusy() || this.Selection.length === 0) return false;
+    const state = this.currentSpacingSelection();
+    const previousCharacters = state?.characters ?? 1;
+    const previousLines = state?.lines ?? 1;
+    const characters = characterSpacing !== undefined && Number.isFinite(characterSpacing) ?
+      Math.min(1.8, Math.max(0.6, characterSpacing)) : previousCharacters;
+    const lines = lineSpacing !== undefined && Number.isFinite(lineSpacing) ? Math.min(2, Math.max(0.8, lineSpacing)) : previousLines;
+    if (characters === previousCharacters && lines === previousLines) return false;
+    const original = state?.original ?? this.Selection.slice();
+    const current = this.Selection.slice();
+    const next = characters === 1 && lines === 1 ? original : refineStableSmartScriptBatch(original,
+      this.scriptOptions(SmartScriptMode.Off), characters === 1 ? undefined : characters, lines === 1 ? undefined : lines) ?? original;
+    const replacements = current.map((stroke: InkStroke, i: number) => this.sameScriptPositions(stroke, next[i]) ? stroke : next[i]);
+    if (replacements.every((stroke: InkStroke, i: number) => stroke === current[i])) return false;
+    this.spacingSelection = { original: original, current: replacements, document: this.Document, characters: characters, lines: lines,
+      versions: replacements.map((stroke: InkStroke) => stroke.GeometryVersion) };
+    return this.replaceSmartScriptStrokes(current, replacements, 'smart-script-spacing');
+  }
+
+  private currentSpacingSelection(): ScriptSpacingSelection | null {
+    const state = this.spacingSelection;
+    if (state !== null && (state.document !== this.Document || state.current.length !== this.Selection.length ||
+      this.Selection.some((stroke: InkStroke, index: number) => stroke !== state.current[index] ||
+        stroke.GeometryVersion !== state.versions[index]))) {
+      this.spacingSelection = null;
+    }
+    return this.spacingSelection;
+  }
+
+  private sameScriptPositions(a: InkStroke, b: InkStroke): boolean {
+    if (a === b) return true;
+    return a.Count === b.Count && a.Points.every((point: InkPoint, index: number) =>
+      Math.abs(point.X - b.Points[index].X) <= 1e-7 && Math.abs(point.Y - b.Points[index].Y) <= 1e-7);
   }
 
   private smartScriptBusy(): boolean {
@@ -2492,6 +2536,7 @@ export class InkController {
       this.EndSelectionDrag();
     }
     this.Selection = [];
+    this.spacingSelection = null;
     this.SelectedElements = [];
     this._isMarqueeSelecting = false;
     this._marqueeBounds = Rect.empty();
@@ -3124,6 +3169,7 @@ export class InkController {
     this.FlushTouchLift();
     if (this._erasing) this.endErase();
     this.CancelLassoErase();
+    this.spacingSelection = null;
     if (this.History.undo()) {
       this.clearSmartScriptRecent();
       this.pruneSelection();
@@ -3137,6 +3183,7 @@ export class InkController {
     this.FlushTouchLift();
     if (this._erasing) this.endErase();
     this.CancelLassoErase();
+    this.spacingSelection = null;
     if (this.History.redo()) {
       this.clearSmartScriptRecent();
       this.pruneSelection();
