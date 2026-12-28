@@ -142,5 +142,28 @@
     }
     g.restore()
   }
-  return {resolve,instrument,transform}
+  function logSamples(view){
+    if(!view.logX && !view.logY)return view
+    // Every channel in a presentation shares the same x vector. Omit any
+    // incomplete row and remember gaps so a line never bridges hidden data.
+    const keep=[],blocks=[]
+    let block=0,previous=-1
+    for(let i=0;i<view.x.length;i++){
+      if((view.logX && view.x[i]<=0)||(view.logY && !view.channels.every(c=>c.values[i]>0)))continue
+      if(i!==previous+1)block++
+      keep.push(i);blocks.push(block);previous=i
+    }
+    if(!keep.length)return null
+    if(keep.length===view.x.length)return view
+    return {...view,blocks,x:keep.map(i=>view.x[i]),
+      channels:view.channels.map(c=>({...c,values:keep.map(i=>c.values[i])}))}
+  }
+  function project(view){
+    return {x:view.logX?view.x.map(Math.log10):view.x,channels:view.logY?
+      view.channels.map(c=>({...c,values:c.values.map(Math.log10)})):view.channels}
+  }
+  function logarithmicTicks(ticks){
+    return ticks.map(({value})=>({value,label:String(Number((10**value).toPrecision(6)))}))
+  }
+  return {resolve,instrument,transform,logSamples,project,logarithmicTicks}
 })

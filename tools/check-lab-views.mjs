@@ -81,5 +81,30 @@ export async function checkLabViews(js,screenshot,resize) {
   await js("tap('insert')")
   assert.deepEqual(await js("lastMessage('insert').frame.channels.map(c=>[c.unit,c.values])"),[['km/h',[21.6,36]]])
   assert.equal(await js("'instrument' in lastMessage('insert').frame"),false)
+  const logarithmic=`<phyphox><title>频率响应</title>
+    <data-containers>
+      <container size="8" init="0,1,2,5,10,50,100,1000">frequency</container>
+      <container size="8" init="100,0.01,0.1,0,1,-1,10,100">power</container>
+    </data-containers>
+    <views><view label="测量"><graph logX="true" logY="true" labelX="频率" unitX="Hz" labelY="增益" unitY="V">
+      <input axis="x">frequency</input><input axis="y">power</input></graph></view></views>
+  </phyphox>`
+  const projected=await evaluate(logarithmic,`
+    const v=InkPlots.logSamples(e.view()),a=InkPlots.project(v)
+    return [v.blocks,v.x,a.x,a.channels[0].values,v.channels[0].values,
+      InkPlots.logarithmicTicks([{value:-2},{value:0},{value:3}]).map(o=>o.label)]`)
+  assert.deepEqual(projected,[[1,1,2,3,3],[1,2,10,100,1000],[0,Math.log10(2),1,2,3],[-2,-1,0,1,2],[.01,.1,1,10,100],['0.01','1','1000']])
+  assert.equal(await evaluate(logarithmic,'const d=e.view();d.channels[0].values.fill(-1);return InkPlots.logSamples(d)'),null)
+  const openPlot=xml=>js("InkLab.receive({type:'file',name:'local.phyphox',content:"+JSON.stringify(xml)+"})")
+  const key=key=>js("el('chart').dispatchEvent(new KeyboardEvent('keydown',{key:"+JSON.stringify(key)+",bubbles:true,cancelable:true}))")
+  await openPlot(logarithmic)
+  await key('Home');await key('ArrowRight')
+  assert.match(await js("el('chart').getAttribute('aria-label')"),/频率 2 Hz.*增益 0.1 V/)
+  await key('End')
+  assert.match(await js("el('chart').getAttribute('aria-label')"),/频率 1000 Hz.*增益 100 V/)
+  await js("tap('insert')")
+  assert.deepEqual(await js("lastMessage('insert').frame.x"),[1,2,10,100,1000])
+  assert.deepEqual(await js("lastMessage('insert').dataset.channels[0].values"),[.01,.1,1,10,100])
+  console.log('PASS log scales, positive domains, gaps, keyboard readings and physical chart values')
   console.log('PASS sensor metadata, missing values, gauge geometry, angle, displayed units and chart insertion')
 }

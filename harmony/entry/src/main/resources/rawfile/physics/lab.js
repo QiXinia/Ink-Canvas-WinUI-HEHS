@@ -294,7 +294,7 @@
       const offset=offsets[i]||0,values=c.values.slice(lo,hi)
       shown.channels.push({index:i,name:c.name,style:c.style,unit:c.unit,values:offset?values.map(v=>v-offset):values,color:palette()[i]})
     })
-    return shown.channels.length?shown:null
+    return shown.channels.length?P.logSamples(shown):null
   }
   function wire(running=collecting) {return S.frame(visible(),++seq,running)}
   function draw(canvas,view,print=false){
@@ -326,7 +326,7 @@
     }
     const left=print?108:w<400?51:68,top=print?145:28,right=w-(print?48:21),bottom=h-(print?72:39)
     if(right<=left||bottom<=top)return
-    const {x,channels}=view
+    const {x,channels}=P.project(view)
     const xrange=S.stats(x)
     let xmin=xrange.min,xmax=xrange.max
     if(xmax===xmin){xmin-=0.5;xmax+=0.5}
@@ -334,17 +334,18 @@
     const line=(a,b,c,d,color,width=1)=>{g.beginPath();g.moveTo(a,b);g.lineTo(c,d);g.lineWidth=width;g.strokeStyle=color;g.stroke()}
     const labelSize=print?18:w<400?10:12
     const nx=Math.max(2,Math.min(10,Math.floor((right-left)/(print?126:78))))
-    const xticks=S.ticks(xmin,xmax,nx)
+    const axisTicks=(a,b,n,log)=>log?P.logarithmicTicks(S.ticks(a,b,n)):S.ticks(a,b,n)
+    const xticks=axisTicks(xmin,xmax,nx,view.logX)
     const lanes=S.scales(channels,top,bottom,print?36:26)
-    const idx=S.indices(view,Math.max(128,Math.round((right-left)*2)))
-    const near=print||cursor===null?null:S.nearest(x,cursor)
-    if(!print)geometry={left,right,xmin,xmax}
+    const idx=S.indices({x,channels},Math.max(128,Math.round((right-left)*2)))
+    const near=print||cursor===null?null:S.nearest(x,view.logX?Math.log10(cursor):cursor)
+    if(!print)geometry={left,right,xmin,xmax,logX:view.logX,axisX:x,rawX:view.x}
     g.font=font(labelSize);g.textBaseline='middle'
     for(const lane of lanes) {
       const {min,max,y,indices}=lane
       const height=lane.bottom-lane.top
       const ny=Math.min(8,Math.round(height/(print?51:36)))
-      const yticks=S.ticks(min,max,ny)
+      const yticks=axisTicks(min,max,ny,view.logY)
       g.fillStyle=muted;g.textAlign='right'
       // In very short lanes only draw a centre tick. Never overlap neighboring labels.
       const compact=height<labelSize*3
@@ -365,12 +366,15 @@
       g.fillStyle=indices.length===1?lineColor(indices[0]):muted
       if(lanes.length===1||lane.gap>=labelSize+3) {
         g.textAlign='left'
-        g.fillText(label,left,lane.top-(print?19:labelSize),right-left)
+        g.fillText((view.logY?'log ':'')+label,left,lane.top-(print?19:labelSize),right-left)
       }else if(height>labelSize*2.8||height<=labelSize*1.7){
         g.textAlign='right';g.fillText(lane.unit||channels[indices[0]].name,left-9,(lane.top+lane.bottom)/2,left-12)
       }
       g.save();g.beginPath();g.rect(left-2,lane.top-2,right-left+4,height+4);g.clip()
-      if(view.markers) for(const t of view.markers)if(t>=xmin&&t<=xmax)line(tx(t),lane.top,tx(t),lane.bottom,'#e38c46',1)
+      if(view.markers)for(const raw of view.markers){
+        const t=view.logX?Math.log10(raw):raw
+        if(t>=xmin&&t<=xmax)line(tx(t),lane.top,tx(t),lane.bottom,'#e38c46',1)
+      }
       if(near!==null)line(tx(x[near]),lane.top,tx(x[near]),lane.bottom,muted,1)
       for(const k of indices) {
         const c=channels[k],color=lineColor(k)
@@ -384,10 +388,20 @@
           g.fill()
         }else{
           if(c.style==='vbars'){
-            const base=S.clamp(y(0),lane.top,lane.bottom)
+            const base=view.logY?lane.bottom:S.clamp(y(0),lane.top,lane.bottom)
             g.lineWidth=S.clamp((right-left)*.72/idx.length,print?2:1,print?18:9)
             for(const i of idx){g.moveTo(tx(x[i]),base);g.lineTo(tx(x[i]),y(c.values[i]))}
-          }else for(const i of idx)g.lineTo(tx(x[i]),y(c.values[i]))
+          }else{
+            let previous=-1
+            for(const i of idx){
+              const px=tx(x[i]),py=y(c.values[i])
+              if(previous<0||view.blocks&&view.blocks[i]!==view.blocks[previous]){
+                g.moveTo(px,py)
+                if(view.blocks)g.lineTo(px,py)
+              }else g.lineTo(px,py)
+              previous=i
+            }
+          }
           g.stroke()
         }
         if(x.length===1||near!==null) {
@@ -403,7 +417,7 @@
       g.textAlign=px>right-22?'right':px<left+22?'left':'center'
       g.fillText(tick.label,px,bottom+(print?21:13),(right-left)/xticks.length*.95)
     }
-    g.textAlign='center';g.fillText(view.xName+(view.xUnit?' ('+view.xUnit+')':''),(left+right)/2,h-(print?21:9),right-left)
+    g.textAlign='center';g.fillText((view.logX?'log ':'')+view.xName+(view.xUnit?' ('+view.xUnit+')':''),(left+right)/2,h-(print?21:9),right-left)
     if(near!==null) {
       const x0=tx(x[near]),bw=Math.min(182,right-left-6)
       const step=Math.min(19,Math.max(12,(bottom-10)/(1+channels.length))),bh=8+step*(1+channels.length)
@@ -412,10 +426,10 @@
       g.fillStyle=black?'#152134ee':'#f7faffef';g.fillRect(px,py,bw,bh)
       g.strokeStyle=grid;g.strokeRect(px,py,bw,bh)
       g.font=font(step<16?10:12,true);g.fillStyle=ink;g.textAlign='left'
-      g.fillText(view.xName+'   '+fmt(x[near],6)+' '+view.xUnit,px+8,py+4+.5*step,bw-16)
+      g.fillText(view.xName+'   '+fmt(view.x[near],6)+' '+view.xUnit,px+8,py+4+.5*step,bw-16)
       channels.forEach((c,i)=>{
         g.fillStyle=c.color
-        g.fillText(c.name+'   '+fmt(c.values[near],6)+' '+c.unit,px+8,py+4+(i+1.5)*step,bw-16)
+        g.fillText(c.name+'   '+fmt(view.channels[i].values[near],6)+' '+c.unit,px+8,py+4+(i+1.5)*step,bw-16)
       })
     }
   }
@@ -477,9 +491,11 @@
     const ready=!!(d&&d.x.length)
     $('blank').hidden=ready
     $('example').hidden=collecting||waiting||staticData
-    $('hint').textContent=collecting?t('正在等待传感器数据…|Waiting for samples…'):waiting?t('即将开始…|Starting soon…'):
+    $('hint').textContent=!ready&&data?.x?.length&&(data.logX||data.logY)?
+      t('对数轴需要正数，请检查数据或恢复视图|Log scales need positive samples. Check data or reset the view.'):collecting?t('正在等待传感器数据…|Waiting for samples…'):waiting?t('即将开始…|Starting soon…'):
       spec&&capable(spec)?t('开始采集后在这里查看曲线|Start to see the graph here'):t('此设备不支持该数据源|Source unavailable on this device')
-    for(const name of ['clear','share','insert']) $(name).disabled=!ready
+    $('clear').disabled=!data?.x?.length
+    for(const name of ['share','insert']) $(name).disabled=!ready
     $('statistics').hidden=!ready
     const summary=$('summary'),series=$('series')
     const metrics=(data?.metrics||[]).slice(0,32)
@@ -598,7 +614,8 @@
     }else if(zoom && Math.abs(g.start-a)>8) {
       zoom=[g.lo,g.hi];onZoom(1,fraction(a),g.anchor)
     }else {
-      cursor=geometry.xmin+(geometry.xmax-geometry.xmin)*fraction(a);drawView()
+      const x=geometry.xmin+(geometry.xmax-geometry.xmin)*fraction(a)
+      cursor=geometry.logX?geometry.rawX[S.nearest(geometry.axisX,x)]:x;drawView()
     }
   }
   chart.onpointerup=e=>{
@@ -613,7 +630,8 @@
     if(!['Home','End','ArrowLeft','ArrowRight','+','=','-','0'].includes(k))return
     e.preventDefault()
     if(k==='0'){zoom=null;cursor=null;drawView();return}
-    const position=cursor===null?.5:S.clamp((cursor-geometry.xmin)/(geometry.xmax-geometry.xmin),0,1)
+    const selected=geometry.logX&&cursor!==null?Math.log10(cursor):cursor
+    const position=selected===null?.5:S.clamp((selected-geometry.xmin)/(geometry.xmax-geometry.xmin),0,1)
     if(k==='+'||k==='='||k==='-'){onZoom(k==='-'?1.5:2/3,position);return}
     const samples=visible()
     if(!samples)return
@@ -738,11 +756,14 @@
     const p=dialog(t('实验操作|Experiment actions'))
     if(has('import'))p.appendChild(action('folder',t('打开实验或数据|Open an experiment or data'),requestFile))
     if(has('external'))p.appendChild(action('share',t('连接远程实验|Connect to a remote experiment'),()=>{stop(true);closeDialog();post({type:'external',action:'connect'})}))
-    if(visible()){
+    const ready=visible()
+    if((ready&&!data.logY)||offsets.length){
       p.appendChild(action('zero',offsets.length?t('取消归零|Reset offset'):t('以当前读数归零|Set current reading to zero'),()=>{
         offsets=offsets.length?[]:data.channels.map(c=>c.values[c.values.length-1])
         closeDialog();drawView()
       }))
+    }
+    if(ready){
       if(has('export')){
         for(const ext of ['csv','xlsx','json','zip'])p.appendChild(action('export',t('导出|Export')+' · '+ext.toUpperCase(),()=>exportData(ext)))
         p.appendChild(action('export',t('导出曲线 · phyphox|Export graph · phyphox'),()=>exportData('phyphox')))

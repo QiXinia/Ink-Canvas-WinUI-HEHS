@@ -268,7 +268,8 @@
       }else if(kind==='geometry'||kind==='scale'){
         drawing(el,kind,view,visible,transforms)
       }else if(kind==='graph'){
-        if(bool(el,'logX')||bool(el,'logY')||children(el,'output').length)unsupported()
+        if(children(el,'output').length)unsupported()
+        const logX=bool(el,'logX'),logY=bool(el,'logY')
         const xUnit=unit(attr(el,'unitX')),yUnit=unit(attr(el,'unitY')),byAxis=new Map()
         let x=null
         for(const axis of children(el)){
@@ -288,7 +289,7 @@
         for(const [id,series] of byAxis){
           if(series.length===1&&byAxis.size===1)series[0].name=local.text(attr(el,'labelY'),32)||series[0].name
           const label=title||group||series[0].name
-          graphs.push({view,name:byAxis.size===1?label:label+' · '+series[0].name,x:id,
+          graphs.push({view,logX,logY,name:byAxis.size===1?label:label+' · '+series[0].name,x:id,
             xName:local.text(attr(el,'labelX'),32)||id||'n',xUnit,series})
         }
       }else if(kind==='value'){
@@ -626,6 +627,8 @@
         data.x.push(v)
         ys.forEach((b,j)=>data.channels[j].values.push(b.ring.at(i)*(g.series[j].factor??1)))
       }
+      if(g.logX)data.logX=true
+      if(g.logY)data.logY=true
       if(g.drawing) data.instrument=P.resolve(g.drawing,id=>this.columns.get(id)?.current)
       for (const metric of this.plan.metrics) {
         if (g.view !== undefined && metric.view !== g.view) continue
