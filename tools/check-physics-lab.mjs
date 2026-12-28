@@ -350,6 +350,10 @@ try {
   })()`)
   assert.deepEqual(timing,[[0,null,0,null],[1.125,1800000000,1.125,1800000000],[1.25,1800000004,5.25,1800000000]])
   console.log('PASS local timers exclude or include pauses without reading wall time on import')
+  if(process.env.INKCANVAS_PHYPHOX_FIXTURES){
+    const {checkLocalExperiments}=await import('./check-local-experiments.mjs')
+    await checkLocalExperiments(js,process.env.INKCANVAS_PHYPHOX_FIXTURES)
+  }
   assert.deepEqual(errors,[])
   console.log('PASS phone and tablet · start/stop, stale events, measurement, consent, visible channels, pause, insert, CSV → XLSX, unsupported hardware')
 } finally {

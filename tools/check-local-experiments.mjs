@@ -1,0 +1,134 @@
+// Optional interoperability run. The upstream experiments are local test inputs
+// supplied by the developer and are never packaged with Ink Canvas.
+import assert from 'node:assert/strict'
+import { lstatSync, readFileSync, readdirSync } from 'node:fs'
+import { join } from 'node:path'
+
+function localInputs(path) {
+  const info = lstatSync(path)
+  const filenames = /^[A-Za-z0-9._-]+\.phyphox$/
+  let remaining = 24*1024*1024
+  if (info.isFile() && info.size <= remaining && path.endsWith('.json')) {
+    const files = JSON.parse(readFileSync(path,'utf8'))
+    assert(files && typeof files==='object' && !Array.isArray(files))
+    const entries = Object.entries(files)
+    assert(entries.every(([name,data])=>filenames.test(name) && typeof data==='string' && Buffer.byteLength(data)<=4194304))
+    return entries
+  }
+  assert(info.isDirectory(),'Supply a directory of local .phyphox files')
+  const entries = []
+  for (const name of readdirSync(path).filter(n=>filenames.test(n)).sort()) {
+    const file = join(path,name), stat = lstatSync(file)
+    assert(stat.isFile() && stat.size<=4194304 && (remaining-=stat.size)>=0,'Invalid or oversized local fixture')
+    entries.push([name,readFileSync(file,'utf8')])
+  }
+  return entries
+}
+
+// This function runs inside the local browser. It passes XML only to the
+// restricted numeric interpreter. It never posts start, tone or share events.
+function evaluateExperiment(xml,id) {
+  let phase='parse'
+  try {
+    const {spec}=InkExperiments.parse(xml)
+    if (!spec?.plan) return {phase:'preset'}
+    phase='analysis'
+    const model=new InkExperiments.Engine(spec,{...InkSignals.defaults,...spec.hints},false)
+    const audio=spec.sources.includes('audio'), rate=spec.hints.rate||100
+    const step=audio?2048:20, total=audio?98304:2400
+    function synthetic(source,t,channel) {
+      const motion=Math.sin(4*Math.PI*t)
+      // The stopwatch uses zero as an unset timestamp. Wait 125 ms before
+      // the first pulse. Doppler measures near its configured 1000 Hz carrier.
+      if(source==='audio' && id==='acoustic_stopwatch')return t%.25>=.125 && t%.25<.129 ? .25 : 0
+      if(source==='audio' && id==='doppler')return .3*Math.sin(2*Math.PI*t*1020)
+      if(source==='light')return 450+50*motion
+      if(source==='pressure')return 1000+3*motion
+      if(source==='proximity')return motion>0?9:0
+      if(['acceleration','linear','gyro'].includes(source)){
+        const gravity=source==='acceleration'&&channel===2?9.80665:0
+        return gravity+motion*(channel===1 ? .25 : 1)
+      }
+      return .3*Math.sin(2*Math.PI*t*(source==='audio'?440:2+channel))
+    }
+    for(let start=0;start<total;start+=step){
+      for (const source of spec.sources) {
+        const count=InkSignals.fields[source]||1
+        const rows=Array.from({length:step},(_,k)=>{
+          const t=(start+k)/rate
+          return [t,...Array.from({length:count},(_,i)=>synthetic(source,t,i))]
+        })
+        if (audio) model.audio(rows[0][0],rate,rows.map(r=>r[1]))
+        else model.ingest(source,rows)
+      }
+      if(!audio||(start+step)%8192===0)model.view()
+    }
+    phase='view'
+    const graphs=spec.plan.graphs.map((_,i)=>{
+      model.select(i)
+      const {x,channels,metrics}=model.view()
+      const values=channels[0].values
+      const complete=channels.every(c=>c.values.length===x.length && c.values.every(Number.isFinite))
+      if(!complete||!x.every(Number.isFinite))throw Error('invalid')
+      return {count:x.length,unit:channels[0].unit,
+        min:values.reduce((a,b)=>Math.min(a,b),Infinity),max:values.reduce((a,b)=>Math.max(a,b),-Infinity),
+        readings:metrics.map(([,value,unit])=>[Number(value),unit]).filter(([n])=>Number.isFinite(n))}
+    })
+    return {phase:graphs.some(g=>g.count>0)?'samples':'empty',graphs}
+  } catch (e) {
+    const failure=['invalid','unsupported','budget'].includes(e.message)?e.message:'unexpected'
+    return {phase,failure}
+  }
+}
+
+export async function checkLocalExperiments(js,path) {
+  const files=localInputs(path)
+  assert(files.length>0 && files.length<=128,'Use at most 128 local experiments')
+  const results=new Map(), reasons=new Map()
+  const before=await js("sent.length")
+  for(const [name,xml] of files) {
+    const id=name.slice(0,-8)
+    const result=await js('('+evaluateExperiment.toString()+')('+JSON.stringify(xml)+','+JSON.stringify(id)+')')
+    results.set(id,result)
+    const status=result.failure||result.phase
+    reasons.set(status,(reasons.get(status)||0)+1)
+    assert.notEqual(result.failure,'unexpected',name+' failed during '+result.phase)
+  }
+  assert.equal(await js("sent.length"),before,'File probes must not send native messages')
+  console.log('Local definition results',Object.fromEntries(reasons))
+  let checked=0
+  function check(name,verify) {
+    if(!results.has(name))return
+    const r=results.get(name)
+    assert.equal(r.phase,'samples',name+' produced no finite output')
+    verify(...r.graphs)
+    checked++
+  }
+  function reading(g,unit,target,error){
+    const v=g.readings.find(pair=>pair[1]===unit)?.[0]
+    assert(Math.abs(v-target)<=error,'Expected '+target+' '+unit+', got '+v)
+  }
+  for(const name of ['pendulum','spring']) check(name,g=>{
+    reading(g,'s',.5,.005)
+    reading(g,'Hz',2,.02)
+  })
+  check('audio_autocorrelation',g=>reading(g,'Hz',440,1))
+  check('audio_amplitude',g=>reading(g,'dB',20*Math.log10(.3),.1))
+  check('audio_scope',g=>assert(Math.abs(g.max-.3)<.001 && Math.abs(g.min+.3)<.001))
+  check('acoustic_stopwatch',g=>reading(g,'s',.25,.001))
+  check('doppler',(f,v)=>{
+    assert.equal(f.unit,'Hz')
+    assert.equal(v.unit,'m/s')
+    assert(Math.abs(f.min-1020)<.2 && Math.abs(f.max-1020)<.2)
+    const speed=340*(1-1000/1020)
+    assert(Math.abs(v.min-speed)<.05 && Math.abs(v.max-speed)<.05)
+  })
+  for(const [name,unit,min,max] of [['gyroscope','rad/s',-1,1],['accelerometer','m/s²',-1,1],
+    ['linear_accelerometer','m/s²',-1,1],['light','lx',400,500],['pressure','hPa',997,1003]]) {
+    check(name,g=>{
+      assert.equal(g.unit,unit,name)
+      assert(Math.abs(g.min-min)<1e-6 && Math.abs(g.max-max)<1e-6,name+' range')
+    })
+  }
+  console.log('PASS numeric references for '+checked+' locally supplied experiments')
+}

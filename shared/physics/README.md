@@ -42,3 +42,15 @@
 4. 在目标设备上，确认权限、真实读数、启停和保存。没有实际传感器的项目标注为未测。
 
 上游目录还包含链接和需要特定硬件的定义。前两项结果不能代表计算精度或硬件兼容率。
+
+### 在本地复测参考实验
+
+指定含有 `.phyphox` 文件的目录，保留原始文件名。可在 PowerShell 中运行以下命令，路径换成本地目录。
+
+```powershell
+$env:INKCANVAS_PHYPHOX_FIXTURES = 'D:\Experiments'
+try { node tools/check-physics-lab.mjs }
+finally { Remove-Item Env:INKCANVAS_PHYPHOX_FIXTURES }
+```
+
+[数值回归](../../tools/check-local-experiments.mjs)仅在浏览器内向离线引擎注入数据，不会调用麦克风、播放音频或发送演示帧。报告把不能解析、能解析但没有有限读数、能显示至少一幅非空图的文件分开统计。只有目录中名称匹配的参考实验进入数值检查。单摆与弹簧输入 2 Hz，合成声学脉冲间隔 250 ms。声学秒表样例以 0 表示未触发，测试从 125 ms 开始产生脉冲。多普勒实验在 1,000 Hz 基准上输入 1,020 Hz，自相关测试输入 440 Hz。
