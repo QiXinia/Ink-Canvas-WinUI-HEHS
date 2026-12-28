@@ -42,12 +42,21 @@ public sealed class InkCastModule : IApplicationModule, IBoardExperimentChartVie
         {
             if (_window is null)
             {
-                _window = new InkCastWindow(host, _transports);
+                _window = new InkCastWindow(host, _transports, () => ResolveCloudPresentations(context));
                 _window.Closed += (_, _) => _window = null;
             }
             _window.Activate();
             return Task.CompletedTask;
         });
+    }
+
+    internal static ICloudPresentationService ResolveCloudPresentations(IModuleContext context)
+    {
+        if (!context.Dependencies.Any(dependency => dependency is
+            { Id: "inkcanvas.cloud-sync", Optional: true, Capability: "presentation.cloud.v1", Available: true }))
+            return null;
+        try { return context.GetService<ICloudPresentationService>(); }
+        catch (InvalidOperationException) { return null; }
     }
 
     bool IBoardExperimentChartViewer.Open(BoardExperimentChartHandle chart)
@@ -72,6 +81,7 @@ public sealed class InkCastModule : IApplicationModule, IBoardExperimentChartVie
 internal sealed partial class InkCastWindow : Window
 {
     private readonly ICanvasToolsHost _host;
+    private readonly Func<ICloudPresentationService> _resolveCloudPresentations;
     private readonly TextBlock _status = Label("");
     private readonly Button _insert;
     private readonly List<Button> _commands = [];
@@ -87,10 +97,11 @@ internal sealed partial class InkCastWindow : Window
     private bool _sharingRevoked;
     private Action _clearRemotePresentation;
 
-    internal InkCastWindow(ICanvasToolsHost host, InkCastTransportRegistry transports)
+    internal InkCastWindow(ICanvasToolsHost host, InkCastTransportRegistry transports, Func<ICloudPresentationService> resolveCloudPresentations)
     {
         _host = host;
         _transports = transports;
+        _resolveCloudPresentations = resolveCloudPresentations;
         Title = Loc.T("app.inkCast.title");
         var files = new WrapPanel();
         files.Children.Add(Command(Loc.T("dialogs.common.import") + " · .inkaction.json", ImportAsync));

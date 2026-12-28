@@ -91,8 +91,8 @@ export struct PhysicsLabPanel {
   initialFrame: LabFrame | null = null;
   initialDataset: LabFrame | null = null;
   navigation: PhysicsLabNavigation = new PhysicsLabNavigation();
-  cloudShare: boolean = false;
-  lanShare: boolean = false;
+  @Prop @Watch('sharingAvailabilityChanged') cloudShare: boolean = false;
+  @Prop @Watch('sharingAvailabilityChanged') lanShare: boolean = false;
   onClose: () => void = () => {};
   onInsert: (png: string, frame: LabFrame, dataset?: LabFrame) => Promise<boolean> = async () => false;
   onShare: (target: string, frame: LabFrame) => Promise<boolean> = async () => false;
@@ -120,6 +120,7 @@ export struct PhysicsLabPanel {
   private transferring: boolean = false;
   private sharing: boolean = false;
   private shareConnecting: boolean = false;
+  private shareTarget: string = '';
   private shareVersion: number = 0;
   private lastSharedAt: number = 0;
   private lastSharedSeq: number = 0;
@@ -155,6 +156,14 @@ export struct PhysicsLabPanel {
   private cameraAvailabilityChanged(): void {
     if (!this.ready) return;
     if (!this.cameraAllowed && this.cameraOpen) this.endCamera(t('app.presentation.labSourceUnavailable'));
+    this.configure(false);
+  }
+
+  private sharingAvailabilityChanged(): void {
+    if (!this.ready) return;
+    if ((this.shareTarget === 'cloud' && !this.cloudShare) || (this.shareTarget === 'lab' && !this.lanShare)) {
+      this.stopSharing(true);
+    }
     this.configure(false);
   }
 
@@ -444,6 +453,7 @@ export struct PhysicsLabPanel {
     }
     const version = this.shareVersion;
     this.shareConnecting = true;
+    this.shareTarget = target;
     let accepted = false;
     try { accepted = await this.onShare(target, first); }
     finally { if (version === this.shareVersion) this.shareConnecting = false; }
@@ -455,7 +465,7 @@ export struct PhysicsLabPanel {
     if (accepted) {
       this.lastSharedSeq = first.seq;
       this.lastSharedAt = Date.now();
-    }
+    } else this.shareTarget = '';
     this.send(JSON.stringify({ type: 'sharing', enabled: this.sharing }));
   }
 
@@ -473,6 +483,7 @@ export struct PhysicsLabPanel {
     const active = this.sharing || this.shareConnecting;
     this.sharing = false;
     this.shareConnecting = false;
+    this.shareTarget = '';
     this.lastSharedSeq = 0;
     this.lastSharedAt = 0;
     if (active) this.onStopShare();

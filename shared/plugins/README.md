@@ -64,6 +64,19 @@ Windows 通过 `IModuleContext.Dependencies` 或 `IPluginContext.Dependencies` �
 
 移动宿主调用 `MobilePlugins.all()`、`get(id)`、`ready(id, disabled, unavailable)`、`available(id, capability, disabled, unavailable)` 和 `inspect(id, disabled, unavailable)`。返回的目录项是副本。持久化设置应当区分未设置和显式启用，首次遇到 `DefaultEnabled=false` 的新 ID 按关闭处理。仅在用户已批准的功能允许执行时交给原生服务。
 
+## 从一个插件使用另一个插件
+
+`available` 检查提供者自身是否可用。由插件发起的操作还要在入口和生效前调用 `canUse(consumerId, providerId, capability, disabled, unavailable)`。只有调用者可运行、存在直接声明、能力非空且与声明一致、提供者及其必需依赖都可运行并满足版本区间时，才可继续申请宿主授权。
+
+| 发起方 | 提供者 | 操作 | 提供者关闭或不兼容时 |
+| --- | --- | --- | --- |
+| 实验室 | 同传 | `inkcast.transport.v1` | 停止配对演示，保留本地采集和独立云演示 |
+| 实验室 | 云协作 | `presentation.cloud.v1` | 停止云演示，允许本机图表与已授权的局域网演示 |
+| 同传 | 云协作 | `presentation.cloud.v1` | 撤销云端操作，保留局域网功能 |
+| EasyTier | 同传 | `inkcast.transport.v1` | 必需依赖失效，停止异地会话 |
+
+旧版只列 ID 的声明仍会参与启动顺序和可用性计算。调用具名能力时需要显式声明。不能借用另一插件的传递权限。重新启用提供者后要按当前清单和用户授权重新判断，已停止的录屏、取景或演示需要用户重新发起。
+
 ## 开发与验收
 
 1. 修改目录和相关 Windows `module.json`，为新功能实现每端适配和状态撤销，再增加中英文名称及其他语言翻译。

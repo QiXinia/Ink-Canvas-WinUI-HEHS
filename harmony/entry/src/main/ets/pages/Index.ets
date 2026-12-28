@@ -1307,17 +1307,27 @@ struct Index {
       return !this.mobilePluginReady(mobilePluginForCommand(id));
     });
     this.physicsLabAvailable = !this.blockedPluginTools.includes('physicsLab');
+    if (this.cloudWatchOpen && !this.cloudWatchAvailable()) {
+      this.cloudViewerNavigation.suspend();
+      this.cloudWatchOpen = false;
+    }
+    if (this.cloudScreenOpen && !this.cloudScreenAvailable()) this.stopCloudScreen();
+    if ((this.physicsPairing && !this.labShareAvailable('lab')) ||
+      ((this.physicsCloudOpen || this.physicsCloud !== null) && !this.labShareAvailable('cloud'))) {
+      this.stopLabPairing(true);
+    }
   }
 
   private labShareAvailable(target: string): boolean {
+    if (target !== 'cloud' && target !== 'lab') return false;
     const provider = target === 'cloud' ? PLUGIN_CLOUD : PLUGIN_INKCAST;
     const capability = target === 'cloud' ? 'presentation.cloud.v1' : 'inkcast.transport.v1';
-    return this.mobilePluginReady(PLUGIN_PHYSICS) &&
-      MobilePlugins.available(provider, capability, this.disabledMobilePlugins, this.unavailableMobilePlugins());
+    return MobilePlugins.canUse(PLUGIN_PHYSICS, provider, capability, this.disabledMobilePlugins, this.unavailableMobilePlugins());
   }
 
   private cloudWatchAvailable(): boolean {
-    return MobilePlugins.available(PLUGIN_CLOUD, 'presentation.cloud.v1', this.disabledMobilePlugins, this.unavailableMobilePlugins());
+    return MobilePlugins.canUse(PLUGIN_INKCAST, PLUGIN_CLOUD, 'presentation.cloud.v1',
+      this.disabledMobilePlugins, this.unavailableMobilePlugins());
   }
 
   private cloudScreenAvailable(): boolean {
@@ -1360,15 +1370,9 @@ struct Index {
     if (revoked.includes(PLUGIN_INKCAST)) {
       this.inkCastPanelOpen = false;
       this.inkCastForeground.stop();
-      if (this.physicsPairing) this.stopLabPairing(true);
     }
     if (plugin.id === PLUGIN_INKCAST) this.syncInkCast();
-    if (revoked.includes(PLUGIN_CLOUD)) {
-      this.closeBoardCloud();
-      if (this.cloudWatchOpen) this.cloudViewerNavigation.suspend();
-      this.cloudWatchOpen = false;
-      this.stopCloudPublications();
-    }
+    if (revoked.includes(PLUGIN_CLOUD)) this.closeBoardCloud();
     if (revoked.includes(PLUGIN_GEOMETRY)) this.constructionOpen = false;
     if (revoked.includes(PLUGIN_VISUALIZER) && this.scanCameraFirst) this.scanOpen = false;
   }
@@ -3274,8 +3278,8 @@ struct Index {
           onInsert: (png: string, frame: LabFrame, dataset?: LabFrame) => this.insertLabChart(png, frame, dataset),
           onShare: (target: string, frame: LabFrame) => this.shareLabChart(target, frame),
           onShareFrame: (frame: LabFrame) => {
-            this.physicsLabLink.present(frame);
-            this.physicsCloud?.present(frame);
+            if (this.physicsPairing && this.labShareAvailable('lab')) this.physicsLabLink.present(frame);
+            if (this.physicsCloud !== null && this.labShareAvailable('cloud')) this.physicsCloud.present(frame);
           },
           onStopShare: () => this.stopLabPairing() }).zIndex(1010)
       }
@@ -6484,6 +6488,10 @@ struct Index {
     session.onClosed = () => { if (this.physicsCloud === session) this.stopLabPairing(true); };
     const ready = await session.start(endpoint, email, password, frame);
     if (this.physicsCloud !== session) return;
+    if (!this.labShareAvailable('cloud')) {
+      this.stopLabPairing(true);
+      return;
+    }
     this.physicsCloudBusy = false;
     if (!ready) {
       this.physicsCloud = null;
@@ -6498,6 +6506,10 @@ struct Index {
 
   private labPairingReady(): void {
     if (!this.physicsPairing || !this.physicsLabOpen) return;
+    if (!this.labShareAvailable('lab')) {
+      this.stopLabPairing(true);
+      return;
+    }
     this.physicsPairingVisible = false;
     const resolve = this.physicsPairResult;
     this.physicsPairResult = null;

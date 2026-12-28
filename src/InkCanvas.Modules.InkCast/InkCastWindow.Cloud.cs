@@ -10,23 +10,31 @@ namespace InkCanvas.Modules.InkCast;
 
 internal sealed partial class InkCastWindow
 {
-    private ICloudPresentationService CloudPresentations => (_host as IInkCastPresentationHost)?.CloudPresentations;
+    private ICloudPresentationService CloudPresentations => _resolveCloudPresentations();
 
     private void BuildCloudPresentationControls()
     {
-        if (CloudPresentations is null) return;
-        _main.Children.Add(Label(Loc.T("app.presentation.cloud"), 19));
-        _main.Children.Add(new WrapPanel { Spacing = 8, Children =
+        var panel = new StackPanel { Spacing = 8, Children =
         {
-            Command(Loc.T("app.presentation.cloudWatch"), ChooseCloudPresentationAsync),
-            Command(Loc.T("app.presentation.cloudPublish"), ChooseCloudProjectionAsync),
-        } });
+            Label(Loc.T("app.presentation.cloud"), 19),
+            new WrapPanel { Spacing = 8, Children =
+            {
+                Command(Loc.T("app.presentation.cloudWatch"), ChooseCloudPresentationAsync),
+                Command(Loc.T("app.presentation.cloudPublish"), ChooseCloudProjectionAsync),
+            } },
+        } };
+        void RefreshAvailability() => panel.Visibility = CloudPresentations is null ? Visibility.Collapsed : Visibility.Visible;
+        RefreshAvailability();
+        Activated += (_, _) => RefreshAvailability();
+        _main.Children.Add(panel);
     }
 
     private ICloudPresentationConnection ConnectCloud()
     {
-        var connection = CloudPresentations?.OpenPresentationConnection();
-        if (connection is null && !_closed) _status.Text = Loc.T("modules.other.cloudSync.service.loginRequired");
+        var service = CloudPresentations;
+        var connection = service?.OpenPresentationConnection();
+        if (connection is null && !_closed)
+            _status.Text = Loc.T(service is null ? "app.presentation.accessLost" : "modules.other.cloudSync.service.loginRequired");
         return connection;
     }
 

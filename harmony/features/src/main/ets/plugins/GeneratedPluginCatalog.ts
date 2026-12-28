@@ -4,7 +4,7 @@ import type { MobilePlugin, MobileDependency } from './PluginCatalog';
 export type { MobilePlugin, MobileRequirement, MobileDependency } from './PluginCatalog';
 
 const catalog: PluginCatalog = new PluginCatalog([
-    { id: "inkcanvas.inkcast", nameKey: "app.inkCast.title", version: "1.1.0", defaultEnabled: true, provides: ["inkcast.transport.v1", "inkcast.pairing.v2", "presentation.viewer.v1"], requirements: [] },
+    { id: "inkcanvas.inkcast", nameKey: "app.inkCast.title", version: "1.1.0", defaultEnabled: true, provides: ["inkcast.transport.v1", "inkcast.pairing.v2", "presentation.viewer.v1"], requirements: [{ id: "inkcanvas.cloud-sync", minimumVersion: "1.0.1", maximumVersionExclusive: "2.0.0", capability: "presentation.cloud.v1", optional: true }] },
     { id: "inkcanvas.easytier", nameKey: "app.easyTier.title", version: "1.0.0", defaultEnabled: false, provides: ["inkcast.easytier.v1"], requirements: [{ id: "inkcanvas.inkcast", minimumVersion: "1.1.0", maximumVersionExclusive: "2.0.0", capability: "inkcast.transport.v1", optional: false }] },
     { id: "inkcanvas.cloud-sync", nameKey: "modules.other.cloudSync.module.name", version: "1.0.1", defaultEnabled: true, provides: ["presentation.cloud.v1"], requirements: [] },
     { id: "inkcanvas.analytic-geometry", nameKey: "app.module.geometry", version: "2.6.4", defaultEnabled: true, provides: ["geometry.construction.v1"], requirements: [] },
@@ -20,6 +20,9 @@ export class MobilePlugins {
   }
   static available(id: string, capability: string, disabled: string[], unavailable: string[]): boolean {
     return catalog.available(id, capability, disabled, unavailable);
+  }
+  static canUse(consumerId: string, providerId: string, capability: string, disabled: string[], unavailable: string[]): boolean {
+    return catalog.canUse(consumerId, providerId, capability, disabled, unavailable);
   }
   static inspect(id: string, disabled: string[], unavailable: string[]): MobileDependency[] {
     return catalog.inspect(id, disabled, unavailable);

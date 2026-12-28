@@ -52,7 +52,7 @@ internal static class CloudSyncRegression
                     var extensionSettings = new SettingsWindow(services, updater: null, shell, rosterDirectory: null,
                         initialCategory: Loc.T("settings.nav.modules"));
                     window = extensionSettings;
-                    await CheckPublicationShutdownAsync(services, extensionSettings, presentations, testConnection.RootElement, authority, Check);
+                    await CheckPublicationShutdownAsync(services, shell, extensionSettings, presentations, testConnection.RootElement, authority, Check);
                     return;
                 }
                 var view = (FrameworkElement)presentations.GetType().GetMethod("CreateSettingsView")!.Invoke(presentations, null);
@@ -182,7 +182,7 @@ internal static class CloudSyncRegression
         },
     };
 
-    private static async Task CheckPublicationShutdownAsync(AppServices services, SettingsWindow settings, ICloudPresentationService module,
+    private static async Task CheckPublicationShutdownAsync(AppServices services, ShellController shell, SettingsWindow settings, ICloudPresentationService module,
         JsonElement fixture, X509Certificate2 authority, Action<string, bool> check)
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(24));
@@ -213,6 +213,7 @@ internal static class CloudSyncRegression
         string other = remoteRoom.RootElement.GetProperty("id").GetString();
         var jpeg = await CreateDiagnosticJpegAsync(token);
         var frame = new ExperimentFrame(1, 1, "Synthetic samples", true, "Time", "s", [0, .25], [new("X", "m/s²", [4, -2])]);
+        Window station = null;
         try
         {
             var first = module.OpenPresentationConnection();
@@ -226,6 +227,10 @@ internal static class CloudSyncRegression
             var current = module.OpenPresentationConnection();
             var active = await PublishAsync(current);
             check("a new account lease can publish new frames before module shutdown", await CanReadAsync(active.Lab.Id) && await CanReadAsync(active.Screen.Id));
+            shell.ToggleBoard();
+            await Until(() => shell.MainBoardWindow is { AvailableForPageControl: true, BusyForPageControl: false });
+            station = await OpenInkCastAsync(shell);
+            check("InkCast offers viewing through its ready Cloud Sync dependency", CloudWatchVisible());
             settings.Activate();
             const string cloudId = "inkcanvas.cloud-sync";
             string toggleName = Loc.T("modules.other.cloudSync.module.name") + Loc.T("settings.extensions.moduleSuffix");
@@ -241,20 +246,45 @@ internal static class CloudSyncRegression
                 await Task.Delay(120, token);
             }
             check("module shutdown removes both outgoing frames before the idle limit", cleared && await CanReadAsync(other));
+            station.Activate();
+            await Until(() => !CloudWatchVisible());
+            Field<ComboBox>(station, "_addresses").SelectedItem = IPAddress.Loopback.ToString();
+            Button receiveScreen = Field<List<Button>>(station, "_commands").Single(button =>
+                Equals(button.Content, Loc.T("app.presentation.screenReceive")));
+            Invoke(receiveScreen);
+            var ticket = Field<TextBlock>(station, "_pairingText");
+            await Until(() => ticket.Text.StartsWith("INKCAST2|screen|127.0.0.1|", StringComparison.Ordinal));
+            check("InkCast can start local pairing with the optional cloud dependency disabled", true);
+            Invoke(Field<Button>(station, "_stop"));
+            await Until(() => ticket.Text.Length == 0);
+
+            settings.Activate();
             await Until(() => CloudToggle() is { IsLoaded: true, IsEnabled: true, IsOn: false });
             ToggleCloud(CloudToggle());
             check("the Plugins switch enables a new cloud service without restarting",
                 services.Modules.GetExport<ICloudPresentationService>() is { } replacement && !ReferenceEquals(module, replacement)
                 && !services.ExtensionStore.Load().DisabledModules.Contains(cloudId)
                 && current.AccountLifetime.IsCancellationRequested);
+            station.Activate();
+            await Until(CloudWatchVisible);
+            check("the existing InkCast window finds a new ready optional cloud dependency", true);
 
             ToggleSwitch CloudToggle() => Descendants(settings.Content).OfType<ToggleSwitch>()
                 .SingleOrDefault(toggle => AutomationProperties.GetName(toggle) == toggleName);
             static void ToggleCloud(ToggleSwitch toggle) =>
                 ((IToggleProvider)new ToggleSwitchAutomationPeer(toggle).GetPattern(PatternInterface.Toggle)).Toggle();
+            bool CloudWatchVisible()
+            {
+                var watch = Field<List<Button>>(station, "_commands").Single(button =>
+                    Equals(button.Content, Loc.T("app.presentation.cloudWatch")));
+                for (DependencyObject element = watch; element is not null; element = VisualTreeHelper.GetParent(element))
+                    if (element is UIElement { Visibility: Visibility.Collapsed }) return false;
+                return true;
+            }
         }
         finally
         {
+            station?.Close();
             using var stop = await peer.PostAsJsonAsync($"v1/presentations/{other}/stop", new { }, token);
         }
 
@@ -351,12 +381,17 @@ internal static class CloudSyncRegression
             && await viewer.ReceiveAsync(lab, 1, token) is null && await viewer.ReceiveAsync(screen, 1, token) is null);
     }
 
-    private static async Task<(Window Station, Window Viewer)> WatchAsync(ShellController shell, CloudPresentation session, string viewerType)
+    private static async Task<Window> OpenInkCastAsync(ShellController shell)
     {
         await shell.ExecuteExtensionCommandAsync(shell.ExtensionCommands.Single(command =>
             command.PluginId == "inkcanvas.inkcast" && command.CommandId == "open"));
         await Until(() => shell.OpenWindows.Any(window => window.GetType().Name == "InkCastWindow" && window.Content is FrameworkElement { ActualWidth: > 0 }));
-        var station = shell.OpenWindows.Single(window => window.GetType().Name == "InkCastWindow");
+        return shell.OpenWindows.Single(window => window.GetType().Name == "InkCastWindow");
+    }
+
+    private static async Task<(Window Station, Window Viewer)> WatchAsync(ShellController shell, CloudPresentation session, string viewerType)
+    {
+        var station = await OpenInkCastAsync(shell);
         string watch = Loc.T("app.presentation.cloudWatch");
         Invoke(Field<List<Button>>(station, "_commands").Single(button => Equals(button.Content, watch)));
         ComboBox choices = null;

@@ -134,6 +134,15 @@ export class PluginCatalog {
     return p !== undefined && p.provides.includes(capability) && this.ready(id, disabled, unavailable);
   }
 
+  canUse(consumerId: string, providerId: string, capability: string, disabled: string[], unavailable: string[]): boolean {
+    const consumer = this.entries.get(consumerId);
+    if (consumer === undefined || capability.trim().length === 0) return false;
+    const resolution = new Resolution(this.entries, disabled, unavailable);
+    if (resolution.status(consumerId) !== 'Ready') return false;
+    return consumer.requirements.some((rule: MobileRequirement): boolean =>
+      rule.id === providerId && rule.capability === capability && resolution.dependency(rule) === 'Ready');
+  }
+
   inspect(id: string, disabled: string[], unavailable: string[]): MobileDependency[] {
     const p = this.entries.get(id);
     const context = new Resolution(this.entries, disabled, unavailable);

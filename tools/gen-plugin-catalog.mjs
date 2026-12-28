@@ -137,6 +137,8 @@ function build(plugins, kotlin) {
     '    return catalog.ready(id, disabled, unavailable);\n  }\n' +
     '  static available(id: string, capability: string, disabled: string[], unavailable: string[]): boolean {\n' +
     '    return catalog.available(id, capability, disabled, unavailable);\n  }\n' +
+    '  static canUse(consumerId: string, providerId: string, capability: string, disabled: string[], unavailable: string[]): boolean {\n' +
+    '    return catalog.canUse(consumerId, providerId, capability, disabled, unavailable);\n  }\n' +
     '  static inspect(id: string, disabled: string[], unavailable: string[]): MobileDependency[] {\n' +
     '    return catalog.inspect(id, disabled, unavailable);\n  }\n}\n';
 }

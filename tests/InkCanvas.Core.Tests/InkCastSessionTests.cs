@@ -157,6 +157,85 @@ public sealed class InkCastSessionTests
         public void Stop() { }
     }
 
+    [Theory]
+    [InlineData(null, true, DependencyState.Missing)]
+    [InlineData("1.0.0", true, DependencyState.IncompatibleVersion)]
+    [InlineData("1.0.1", true, DependencyState.Ready)]
+    [InlineData("1.9.0", true, DependencyState.Ready)]
+    [InlineData("2.0.0", true, DependencyState.IncompatibleVersion)]
+    [InlineData("1.0.1", false, DependencyState.CapabilityMissing)]
+    public void CloudPresentationAccessFollowsTheOptionalInkCastRequirement(string version, bool declaresCapability,
+        DependencyState dependencyState)
+    {
+        const string inkCastId = "inkcanvas.inkcast";
+        const string cloudId = "inkcanvas.cloud-sync";
+        const string cloudCapability = "presentation.cloud.v1";
+        using var modules = new ModuleRuntime();
+        var inkCast = new InkCastDependencyFixture();
+        modules.Register(new()
+        {
+            Id = inkCastId, Name = "InkCast", Version = "1.1.0", EntryAssembly = "fixture.dll", EntryType = nameof(InkCastDependencyFixture),
+            Requirements = [new()
+            {
+                Id = cloudId, Capability = cloudCapability, Optional = true,
+                MinimumVersion = "1.0.1", MaximumVersionExclusive = "2.0.0",
+            }],
+        }, () => inkCast);
+        if (version is not null)
+            modules.Register(new()
+            {
+                Id = cloudId, Name = "Cloud Sync", Version = version, EntryAssembly = "fixture.dll",
+                EntryType = nameof(CloudPresentationFixture), Provides = declaresCapability ? [cloudCapability] : [],
+            }, () => new CloudPresentationFixture());
+        var disabled = new HashSet<string>();
+        modules.Start(disabled);
+
+        Assert.Equal(ExtensionState.Running, modules.Status.Single(item => item.Id == inkCastId).State);
+        Assert.Null(inkCast.CloudAtStartup);
+        Assert.Equal(dependencyState, Assert.Single(modules.Dependencies(inkCastId)).State);
+        var cloud = InkCastModule.ResolveCloudPresentations(inkCast.Context);
+        if (dependencyState != DependencyState.Ready)
+        {
+            Assert.Null(cloud);
+            return;
+        }
+
+        Assert.NotNull(cloud);
+        Assert.Same(modules.GetExport<ICloudPresentationService>(), cloud);
+        disabled.Add(cloudId);
+        modules.ApplyEnabledPreference(cloudId, disabled);
+        Assert.Equal(DependencyState.Disabled, Assert.Single(modules.Dependencies(inkCastId)).State);
+        Assert.Equal(ExtensionState.Running, modules.Status.Single(item => item.Id == inkCastId).State);
+        Assert.Null(InkCastModule.ResolveCloudPresentations(inkCast.Context));
+
+        disabled.Clear();
+        modules.ApplyEnabledPreference(cloudId, disabled);
+        var replacement = InkCastModule.ResolveCloudPresentations(inkCast.Context);
+        Assert.NotNull(replacement);
+        Assert.NotSame(cloud, replacement);
+    }
+
+    private sealed class InkCastDependencyFixture : IApplicationModule
+    {
+        public IModuleContext Context { get; private set; }
+        public ICloudPresentationService CloudAtStartup { get; private set; }
+
+        public void Start(IModuleContext context)
+        {
+            Context = context;
+            CloudAtStartup = InkCastModule.ResolveCloudPresentations(context);
+        }
+
+        public void Stop() { }
+    }
+
+    private sealed class CloudPresentationFixture : IApplicationModule, ICloudPresentationService
+    {
+        public void Start(IModuleContext context) => context.Export<ICloudPresentationService>(this);
+        public void Stop() { }
+        public ICloudPresentationConnection OpenPresentationConnection() => null;
+    }
+
     [Fact]
     public async Task CertificateMustBeFromThisSession()
     {

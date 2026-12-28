@@ -18,7 +18,6 @@ public sealed partial class ShellController
         IBoardPageControlHost, IInkCastPresentationHost, IInkCastBoardChartHost
     {
         public IAiDocumentBridge DocumentAi => shell._documentAi;
-        public ICloudPresentationService CloudPresentations => shell.Services.Modules.GetExport<ICloudPresentationService>();
         public string DataDirectory => shell.Services.Store.Directory;
         public string ArchiveDirectory => Core.Settings.ArchivePolicy.ResolveDirectory(shell.Services.Settings.Archive.DefaultDirectory);
         public CanvasToolTarget CaptureTarget() => new(shell.ActiveController, shell.DocumentActive ? "document" : shell._sideBoardTarget ? "sideboard" : shell._board is null ? "screen" : "board", !shell.DocumentActive || shell._documentWorkspace.CanEdit);

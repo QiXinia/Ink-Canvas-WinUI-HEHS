@@ -6,6 +6,15 @@
   "ApiVersion": 1,
   "EntryAssembly": "InkCanvas.Modules.InkCast.dll",
   "EntryType": "InkCanvas.Modules.InkCast.InkCastModule",
+  "Requirements": [
+    {
+      "Id": "inkcanvas.cloud-sync",
+      "MinimumVersion": "1.0.1",
+      "MaximumVersionExclusive": "2.0.0",
+      "Capability": "presentation.cloud.v1",
+      "Optional": true
+    }
+  ],
   "Provides": ["inkcast.transport.v1", "inkcast.pairing.v2", "presentation.viewer.v1"],
   "PackageFiles": [
     "QRCoder.dll", "System.Drawing.Common.dll", "Microsoft.Win32.SystemEvents.dll",

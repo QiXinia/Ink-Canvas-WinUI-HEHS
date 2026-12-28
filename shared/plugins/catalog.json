@@ -14,7 +14,15 @@
       ],
       "DefaultEnabled": true,
       "Dependencies": [],
-      "Requirements": [],
+      "Requirements": [
+        {
+          "Id": "inkcanvas.cloud-sync",
+          "MinimumVersion": "1.0.1",
+          "MaximumVersionExclusive": "2.0.0",
+          "Capability": "presentation.cloud.v1",
+          "Optional": true
+        }
+      ],
       "Provides": [
         "inkcast.transport.v1",
         "inkcast.pairing.v2",

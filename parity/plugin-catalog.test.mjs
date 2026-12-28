@@ -69,6 +69,53 @@ test('Bundled features stay local, EasyTier is opt-in and offline physics is ind
   assert.equal(MobilePlugins.available(consumerId, 'inkcast.easytier.v1', [], []), true);
 });
 
+test('Named operations are scoped to the calling plugin and its direct compatible requirement', () => {
+  const cloudId='inkcanvas.cloud-sync', cloud='presentation.cloud.v1', transport='inkcast.transport.v1';
+  const use=(from,to,name,disabled=[],unavailable=[])=>MobilePlugins.canUse(from,to,name,disabled,unavailable);
+  assert.equal(use(providerId,cloudId,cloud),true);
+  assert.equal(use(labId,cloudId,cloud),true);
+  assert.equal(use(labId,providerId,transport),true);
+  assert.equal(use(consumerId,providerId,transport),true);
+  assert.equal(use(consumerId,cloudId,cloud),false,'No access through a transitive dependency');
+  assert.equal(use(labId,providerId,'inkcast.pairing.v2'),false,'An unrelated capability is not granted');
+  assert.equal(use(labId,providerId,''),false);
+  assert.equal(use(labId,providerId,transport,[labId]),false);
+  assert.equal(use(labId,providerId,transport,[],[labId]),false);
+  assert.equal(use(labId,providerId,transport,[providerId]),false);
+  assert.equal(use(labId,cloudId,cloud,[providerId]),true);
+  assert.equal(use(providerId,cloudId,cloud,[cloudId]),false);
+  assert.equal(use(labId,cloudId,cloud,[],[cloudId]),false);
+  assert.equal(use(labId,providerId,transport,[cloudId]),true);
+  assert.equal(MobilePlugins.ready(labId,[providerId,cloudId],[]),true);
+  assert.equal(MobilePlugins.ready(providerId,[cloudId],[]),true);
+  assert.equal(MobilePlugins.ready(consumerId,[cloudId],[]),true);
+  assert.equal(use(providerId,cloudId,cloud),true);
+});
+
+test('A provider version change suspends only the incompatible route', () => {
+  const all=MobilePlugins.all(), cloudId='inkcanvas.cloud-sync', service='presentation.cloud.v1';
+  const cloud=all.find(p=>p.id===cloudId);
+  for(const [version,ok] of [['1.0.0.9',false],['1.0.1',true],['1.10.0',true],['2.0',false]]) {
+    cloud.version=version;
+    const routes=new PluginCatalog(all);
+    assert.equal(routes.available(cloudId,service,[],[]),true);
+    for(const consumer of [labId,providerId]){
+      assert.equal(routes.ready(consumer,[],[]),true);
+      assert.equal(routes.canUse(consumer,cloudId,service,[],[]),ok);
+      assert.equal(routes.inspect(consumer,[],[]).find(d=>d.id===cloudId).state,ok?'Ready':'IncompatibleVersion');
+    }
+    assert.equal(routes.canUse(labId,providerId,'inkcast.transport.v1',[],[]),true);
+  }
+  const hosted={...plugin('test.service'),provides:['test.api']};
+  const optional={...rule(hosted.id),capability:'test.api',optional:true};
+  const local=plugin('test.local',[optional,rule('test.missing')]);
+  const legacy=plugin('test.legacy',[rule(hosted.id)]);
+  const catalog=new PluginCatalog([hosted,local,legacy]);
+  assert.equal(catalog.canUse(local.id,hosted.id,'test.api',[],[]),false,'Consumer lacks another required plugin');
+  assert.equal(catalog.ready(legacy.id,[],[]),true);
+  assert.equal(catalog.canUse(legacy.id,hosted.id,'test.api',[],[]),false,'ID-only dependencies do not grant named requests');
+});
+
 test('ArkTS rejects hard cycles and revokes transitive dependants without following optional edges', () => {
   const a = plugin('test.a', [rule('test.b')]);
   const b = plugin('test.b', [rule('test.c')]);
@@ -96,5 +143,8 @@ for (const v of load('dependency-cases.json')) {
     const unavailable = v.providerState === 'Running' ? [] : [providerId];
     assert.equal(runtime.inspect(consumerId, disabled, unavailable)[0].state, v.expected);
     assert.equal(runtime.ready(consumerId, disabled, unavailable), v.optional || v.expected === 'Ready');
+    assert.equal(runtime.canUse(consumerId, providerId, v.capability, disabled, unavailable),
+      v.capability !== '' && v.expected === 'Ready');
+    assert.equal(runtime.canUse(consumerId, providerId, 'presentation.viewer.v1', disabled, unavailable), false);
   });
 }
