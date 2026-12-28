@@ -1,6 +1,7 @@
 package hehs.inkcanvas.qiqi
 
 import hehs.inkcanvas.qiqi.board.SmartScriptMode
+import hehs.inkcanvas.qiqi.board.SmartScriptSettings
 import kotlin.math.roundToInt
 
 internal fun BoardMenus.smartScript(selected: Boolean = false, back: (() -> Unit)? = null) {
@@ -46,32 +47,38 @@ internal fun BoardMenus.smartScript(selected: Boolean = false, back: (() -> Unit
             )
         } else {
             divider()
+            val comparison = SmartScriptComparison(ui, value)
+            add(comparison)
+            fun update(settings: SmartScriptSettings) {
+                board.smartScriptSettings = settings
+                comparison.refresh(settings)
+                savePreferences()
+            }
             choices(SmartScriptMode.entries.map { mode ->
                 option(mode.label, selected = value.mode == mode) {
                     board.smartScriptSettings = board.smartScriptSettings.copy(mode = mode)
                     savePreferences()
                     smartScript(back = back)
                 }
-            }, columns = 2)
-            text(tr("settings.writing.smartScript.note"))
+            }, columns = if (host.layout.tablet) 4 else 2)
             slider(tr("settings.writing.smartScript.characterSpacing"), (value.characterSpacing * 100f).roundToInt(),
-                60..180, suffix = "%") {
-                board.smartScriptSettings = board.smartScriptSettings.copy(characterSpacing = it / 100f)
-                savePreferences()
+                60..180, suffix = "%", inline = true) {
+                update(board.smartScriptSettings.copy(characterSpacing = it / 100f))
             }
             slider(tr("settings.writing.smartScript.lineSpacing"), (value.lineSpacing * 100f).roundToInt(),
-                80..200, suffix = "%") {
-                board.smartScriptSettings = board.smartScriptSettings.copy(lineSpacing = it / 100f)
-                savePreferences()
+                80..200, suffix = "%", inline = true) {
+                update(board.smartScriptSettings.copy(lineSpacing = it / 100f))
+            }
+            toggle(tr("settings.writing.smartScript.optimizeCjk"), value.optimizeCjk) {
+                update(board.smartScriptSettings.copy(optimizeCjk = it))
             }
             toggle(tr("settings.writing.smartScript.straightenStrokes"), value.straighten) {
-                board.smartScriptSettings = board.smartScriptSettings.copy(straighten = it)
-                savePreferences()
+                update(board.smartScriptSettings.copy(straighten = it))
             }
             toggle(tr("settings.writing.smartScript.alignLines"), value.alignLines) {
-                board.smartScriptSettings = board.smartScriptSettings.copy(alignLines = it)
-                savePreferences()
+                update(board.smartScriptSettings.copy(alignLines = it))
             }
+            text(tr("settings.writing.smartScript.note"))
         }
     }
 }

@@ -268,7 +268,12 @@ internal class InkCastPlugin(
         pairing = true
         expire(session, 120000)
         panel(s(if (pagesOnly) "app.inkCast.pages" else "app.inkCast.pair")) {
-            text(s(if (pagesOnly) "app.inkCast.pageHint" else "app.inkCast.pairHint"))
+            val hint = when {
+                pagesOnly -> "app.inkCast.pageHint"
+                lab != null -> "app.presentation.mobileLabHint"
+                else -> "app.inkCast.pairHint"
+            }
+            text(s(hint))
             choices(InkChoice(s("app.inkCast.scan"), selected = true) { scan(session, pagesOnly) }, columns = 1)
             val field = input("", s("app.inkCast.pastePair")).apply {
                 isSaveEnabled = false

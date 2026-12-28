@@ -36,6 +36,8 @@
 
 自动整理默认关闭。开启轻微、均衡或增强后，抬笔会先显示原笔迹，再在后台平滑当前笔画。暂时停笔后才对齐同色、同层的近期笔迹，保留字内的交叉和搭接。本次落笔和相邻笔迹的整理可一起撤销。设置中可调整字距、行距、横竖笔画校直和对齐行。关闭自动整理时也可以手动整理图层或选区。选区中的字距和行距按钮只移动笔画。整理保留原始的压力、时间和倾角，跳过荧光笔、图形和其他画布对象。
 
+设置左侧显示共用手写样本，右侧由实际整理算法生成。两侧使用相同的固定比例，改变强度、间距、中文结构或校直选项时，左侧原笔迹保持原位。保留汉字折角与偏旁结构和拉直笔画分别控制，默认均开启。
+
 选区的紧缩、标准和宽松档位以首次调整前的排版为基准。字距与行距分别调整，标准档恢复相应方向的原间距。重复选择同一档不会增加撤销记录，撤销和重做时仍可接着调整所选笔迹。
 
 `SmartScriptReferenceTest` 使用 [共享的 Windows 矢量样例](../shared/mobile/ink-reference.md)。需要在测试机测量真实界面帧时长时，可用 `-PsmartScriptDeviceProbe :app:assembleSmartScriptProbe` 构建独立测试包 `hehs.inkcanvas.qiqi.smartscriptprobe`，通过指定设备的 ADB 启动 `hehs.inkcanvas.qiqi.board.SmartScriptProbeActivity`。该测试包生成 3,000 笔合成内容，比较四轮相同输入。完成后用 `run-as hehs.inkcanvas.qiqi.smartscriptprobe cat files/smartscript-performance.json` 读取结果。启动时传入 `--ez topology true --ez manual true` 可以回放 `shared/mobile/ink-continuous.json`，回放后的接触检测分别写入 `files/smartscript-topology-online.json` 和 `files/smartscript-topology-manual.json`。

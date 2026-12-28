@@ -100,7 +100,8 @@ internal class BoardMenus(internal val host: MainActivity) {
             characterSpacing = prefs.getFloat("smartScriptCharacterSpacing", 1f).takeIf(Float::isFinite)?.coerceIn(.6f, 1.8f) ?: 1f,
             lineSpacing = prefs.getFloat("smartScriptLineSpacing", 1f).takeIf(Float::isFinite)?.coerceIn(.8f, 2f) ?: 1f,
             straighten = prefs.getBoolean("smartScriptStraightenStrokes", true),
-            alignLines = prefs.getBoolean("smartScriptAlignLines", true)
+            alignLines = prefs.getBoolean("smartScriptAlignLines", true),
+            optimizeCjk = prefs.getBoolean("smartScriptOptimizeCjk", true),
         )
         board.tool = styles.keys.firstOrNull {
             it != InkTool.HIGHLIGHTER && it.name == prefs.getString("pen", "")
@@ -141,6 +142,7 @@ internal class BoardMenus(internal val host: MainActivity) {
             putFloat("smartScriptLineSpacing", smart.lineSpacing)
             putBoolean("smartScriptStraightenStrokes", smart.straighten)
             putBoolean("smartScriptAlignLines", smart.alignLines)
+            putBoolean("smartScriptOptimizeCjk", smart.optimizeCjk)
         }.apply()
     }
 
