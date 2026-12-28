@@ -275,7 +275,7 @@
             (buffer.length && row[0]<=buffer.at(-1)[0])) { this.dropped++; continue }
         if(source==='camera'&&(row[5]<0||row[5]>=360||
             row.some((v,i)=>i!==0&&i!==5&&(v<0||v>1)))){this.dropped++;continue}
-        if(source==='pressure' && row[1]<=0) { this.dropped++; continue }
+        if((source==='pressure'||source==='depth') && row[1]<=0) { this.dropped++; continue }
         if(!this.firstPressure && source==='pressure') this.firstPressure=row[1]
         if(source==='steps' && this.initialStep===null) this.initialStep=row[1]
         const copy=row.slice()

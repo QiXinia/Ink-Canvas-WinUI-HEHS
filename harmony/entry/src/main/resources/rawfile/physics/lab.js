@@ -204,6 +204,9 @@
       const names=spec.sources.map(source=>source==='camera'?t('相机|Camera'):S.title(S.lookup(source==='audio'?'scope':source),zh))
       if(names.length)p.appendChild(element('p',t('数据源|Sources')+' · '+names.join(' / ')+' · '+opts.rate+' Hz'))
       if(spec.sources.includes('camera'))p.appendChild(element('p',t('自动曝光，每秒最多 10 次。只读取画面中心区域的色彩和亮度数值。相对亮度不能用作照度计读数。|Auto exposure, up to 10 samples/s. Only colour and brightness readings from the centre area are returned. Luma is not an illuminance measurement.')))
+      if(plan.preview)p.appendChild(element('p',plan.preview==='audio'?
+        t('仅分析数据和预览参数，不播放文件中的声音。|Analysis and parameter preview only. Sound from the file is disabled.'):
+        t('仅计算参数，不会开启闪光灯。|Parameter preview only. The flashlight stays off.')))
       plan.notes.forEach(note=>p.appendChild(element('p',note)))
       plan.controls.forEach((control,i)=>{
         if(!engine.shows(control))return
@@ -626,9 +629,11 @@
       fixed?(spec.plan.modules.length?t('数值模型|Model'):t('本地数据|Local data')):
       spec.plan&&!engine.hadInput&&data.x.length?t('已载入|Loaded'):data.x.length && spec.id!=='tone'?t('已暂停|Paused'):capable(spec)?t('准备就绪|Ready'):t('硬件不可用|Source unavailable')
     const sampleCount=data.heatmap?('  ·  '+data.heatmap.width+' × '+data.heatmap.rows.length):null
-    $('state').textContent=state+(sampleCount??(data.x.length?'  ·  '+(data.total||data.x.length)+t(' 个采样点| samples'):''))+
+    const preview=!staticData&&spec.plan?.preview
+    const status=preview?(preview==='audio'?t('静音预览|Silent preview'):t('无闪光预览|No flash'))+' · '+state:state
+    $('state').textContent=status+(sampleCount??(data.x.length?'  ·  '+(data.total||data.x.length)+t(' 个采样点| samples'):''))+
       (data.rate>0?'  ·  '+fmt(data.rate)+' Hz':'')+(sharing?t('  ·  演示中|  ·  Presenting'):'')
-    $('settings').disabled=collecting||waiting||staticData||!!(fixed&&!reset&&!spec.formula&&!spec.plan.notes.length)
+    $('settings').disabled=collecting||waiting||staticData||!!(fixed&&!reset&&!spec.formula&&!spec.plan.notes.length&&!spec.plan.preview)
     const erase=$('clear'),glyph=reset?'reset':'trash'
     erase.hidden=staticData||spec.id==='tone'||!!(fixed&&!reset)
     erase.title=t(reset?'重置参数|Reset parameters':'清空|Clear')

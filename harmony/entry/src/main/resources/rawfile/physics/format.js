@@ -90,6 +90,63 @@
     const compute = A.compile(kind,inputs.map(i=>i.slot),outputs.map(o=>o.slot),options)
     return {kind,inputs,outputs,compute,active:cycles(attr(node,'cycles'))}
   }
+  // Imported output declarations are a description of the experiment,
+  // never a command. Check every reference, then retain only the preview
+  // mode. Even a timer or an edited parameter cannot start playback.
+  function outputPreview(node,ref) {
+    if(!node)return ''
+    const [sink]=children(node)
+    if(children(node).length!==1||node.attributes.length||!['audio','flashlight'].includes(sink.localName))unsupported()
+    const audio=sink.localName==='audio'
+    if(!children(sink).length||children(sink).length>16)unsupported()
+    if(Array.from(sink.attributes).some(a=>!audio||!['rate','normalize','loop'].includes(a.name)))unsupported()
+    if(audio){
+      num(sink,'rate',48000,1,192000,true)
+      bool(sink,'loop');bool(sink,'normalize')
+    }
+    function parameter(input,names,used){
+      const key=attr(input,'parameter'),kind=attr(input,'type','buffer')
+      if(input.localName!=='input'||!names.includes(key)||used.has(key)||!['value','buffer'].includes(kind)||
+        Array.from(input.attributes).some(a=>!['parameter','type'].includes(a.name)))unsupported()
+      used.add(key)
+      if(kind==='buffer')ref(name(input))
+      else numeric(name(input))
+    }
+    const light=new Set()
+    for(const source of children(sink)){
+      if(!audio)parameter(source,['intensity','frequency','dutycycle'],light)
+      else if(source.localName==='input')parameter(source,[''],new Set())
+      else{
+        const tone=source.localName==='tone'
+        if(!tone&&source.localName!=='noise'||!children(source).length||
+          Array.from(source.attributes).some(a=>!tone||a.name!=='waveform')||
+          !['sine','square','sawtooth','triangle'].includes(attr(source,'waveform','sine')))unsupported()
+        const keys=tone?['frequency','amplitude','pan','duration']:['amplitude','pan','duration']
+        const used=new Set()
+        for(const input of children(source))parameter(input,keys,used)
+      }
+    }
+    return sink.localName
+  }
+  // Render-only history buffers do not have to retain more rows than fit
+  // on the local heat map. Analysis buffers keep their strict size limit.
+  function historyLimits(root){
+    const widths=new Map(),excluded=new Set()
+    const views=single(root,'views')
+    if(!views)return widths
+    for(const axis of root.getElementsByTagName('input')){
+      if(axis.children.length)continue
+      const el=axis.parentElement
+      const id=axis.textContent.trim()
+      if(el?.localName==='graph'&&attr(el,'style')==='map'&&el.closest('views')===views){
+        const width=num(el,'mapWidth',0,2,4096,true)
+        if(!width||widths.has(id)&&widths.get(id)!==width)excluded.add(id)
+        else widths.set(id,width)
+      }else excluded.add(id)
+    }
+    for(const id of excluded)widths.delete(id)
+    return widths
+  }
   const photometry=['t','luma','red','green','blue','hue','saturation','value']
   const exposureKeys=['iso','shutterSpeed','aperture']
   const linearKeys=['linearRed','linearGreen','linearBlue']
@@ -147,10 +204,15 @@
   }
   function parseSensor(node,ref) {
     const audio = node.localName === 'audio', location = node.localName === 'location'
-    const camera=node.localName==='camera'
+    const camera=node.localName==='camera',depth=node.localName==='depth'
+    if(depth){
+      if(attr(node,'mode','closest')!=='average'||
+        Array.from(node.attributes).some(a=>!['mode','x1','x2','y1','y2'].includes(a.name))||
+        ['x1','y1'].some(k=>num(node,k,.4)!==.4)||['x2','y2'].some(k=>num(node,k,.6)!==.6))unsupported()
+    }
     if(camera)photometricSensor(node)
-    if (!(audio || camera || location || node.localName === 'sensor')) unsupported()
-    const source = camera ? 'camera' : audio ? 'audio' : location ? 'location' : sensorIds.get(attr(node,'type'))
+    if (!(audio || camera || depth || location || node.localName === 'sensor')) unsupported()
+    const source = depth ? 'depth' : camera ? 'camera' : audio ? 'audio' : location ? 'location' : sensorIds.get(attr(node,'type'))
     if (!source || bool(node,'preferUncalibrated') || node.hasAttribute('nameFilter') || node.hasAttribute('typeFilter')) unsupported()
     const rate = num(node,'rate',audio ? 48000 : 0,0,48000,audio)
     if (audio && ![8000,16000,44100,48000].includes(rate)) unsupported()
@@ -158,12 +220,12 @@
     const strategy = attr(node,'rateStrategy','auto')
     if (!['auto','request','generate','limit'].includes(strategy)) unsupported()
     const stride = num(node,'stride',1,1,65536,true)
-    const available = camera ? photometry : audio ? ['out','rate'] : location ? ['t','lat','lon','z','v','accuracy'] :
+    const available = depth ? ['t','z'] : camera ? photometry : audio ? ['out','rate'] : location ? ['t','lat','lon','z','v','accuracy'] :
       S.fields[source] ? ['t','x','y','z','abs'] : ['t','x']
     const extras = camera ? opticalDetails : location ? ['z','zwgs84','dir','zAccuracy','status','satellites'] : source==='magnetic' ? ['accuracy'] : []
     const columns = children(node).map(el => {
       if (el.localName !== 'output') unsupported()
-      const component = attr(el,'component',audio ? 'out' : location ? 'lat' : 'x')
+      const component = attr(el,'component',depth ? 'z' : audio ? 'out' : location ? 'lat' : 'x')
       if (extras.includes(component)) return {id:ref(name(el)),component,detail:true}
       if (!available.includes(component)) unsupported()
       const index = audio ? (component === 'out' ? 1 : -1) : available.indexOf(component)
@@ -299,7 +361,7 @@
         if(transforms.length>=4)budget()
         const nested=transforms.concat(transform(el))
         for(const child of children(el))if(child.localName!=='input')visit(child,group,view,nested)
-      }else if(kind==='camera-gui'){
+      }else if(kind==='camera-gui'||kind==='depth-gui'){
         // Viewfinder and the stop control live in native UI. No image or
         // camera command is passed to the drawing engine.
         if(children(el).length)unsupported()
@@ -406,9 +468,11 @@
     const walk = (node,depth) => {
       if (depth > 24 || node.attributes.length > 64) budget()
       if (node.namespaceURI !== root.namespaceURI || node.prefix ||
-        ['script','network','bluetooth','depth','audiooutput','iframe'].includes(node.localName.toLowerCase())) unsupported()
-      if(node.localName.toLowerCase()==='camera'&&
+        ['script','network','bluetooth','audiooutput','iframe'].includes(node.localName.toLowerCase())) unsupported()
+      if(['camera','depth'].includes(node.localName.toLowerCase())&&
         (node.parentElement?.localName!=='input'||node.parentElement.parentElement!==root))unsupported()
+      if(node.localName.toLowerCase()==='depth-gui'&&(!children(single(root,'input'),'depth').length||
+        !node.closest('views')||node.closest('views').parentElement!==root))unsupported()
       if(['image','camera-gui'].includes(node.localName.toLowerCase())){
         if(!children(single(root,'input'),'camera').length||!node.closest('views')||
           node.closest('views').parentElement!==root)unsupported()
@@ -416,13 +480,18 @@
       for (const child of children(node)) walk(child,depth+1)
     }
     walk(root,0)
-    const allowed = new Set(['title','category','description','icon','link','translations','data-containers','input',
+    // Only a root output may describe an optional passive stimulus.
+    for(const node of root.getElementsByTagName('*')){
+      if(node.localName==='flashlight'&&!(node.parentElement?.localName==='output'&&node.parentElement.parentElement===root))unsupported()
+    }
+    const allowed = new Set(['title','category','description','icon','link','translations','data-containers','input','output',
       'analysis','views','export','events','color','author','state-title'])
     if (children(root).some(el => !allowed.has(el.localName))) unsupported()
     const local=language(root,locale), rawTitle=local.header('title',80)
     const definition = single(root,'data-containers'), analysis = single(root,'analysis'), input = single(root,'input')
     const buffers = new Map()
     // Unbounded streams in external definitions share the remaining memory budget.
+    const history=historyLimits(root)
     const declared=children(definition)
     if(declared.length>maxBuffers)budget()
     const sizes=declared.map(el=>num(el,'size',1,0,1e8,true))
@@ -434,6 +503,8 @@
     function addBuffer(id,size,init,isStatic) {
       if (buffers.has(id)) fail()
       if (!size) size = dynamicSize
+      const width=history.get(id)
+      if(width&&size>A.cap&&!isStatic&&!init.length)size=Math.floor(viewLimit/width)*width
       if ((capacity += size) > maxCapacity || buffers.size >= maxBuffers || size > A.cap || init.length > size) budget()
       buffers.set(id,{size,init,isStatic})
       return id
@@ -451,8 +522,10 @@
     }
     const sensors = children(input).map(node => parseSensor(node,id =>
       !definition && !analysis && !buffers.has(id) ? addBuffer(id,60000,[],false) : ref(id)))
+    const preview=outputPreview(single(root,'output'),ref)
+    if(preview&&!definition)unsupported()
     if (sensors.length > 12) budget()
-    if(sensors.some(s=>s.source==='camera')&&(sensors.length!==1||sensors[0].columns.length===0))unsupported()
+    if(sensors.some(s=>['depth','camera'].includes(s.source))&&(sensors.length!==1||sensors[0].columns.length===0))unsupported()
     if (!definition && sensors.length === 1 && !sensors[0].columns.length && !analysis && !single(root,'views')) {
       const source = sensors[0].source
       const preset = S.lookup(source === 'audio' ? 'scope' : source)
@@ -466,7 +539,7 @@
     const modules = children(analysis).map(node=>parseModule(node,ref))
     if (modules.length > 128) budget()
     const param = k => analysis && analysis.hasAttribute(k) ? ref(attr(analysis,k)) : null
-    const plan = {sensors,buffers,modules,...parseViews(root,ref,local),sleep:num(analysis,'sleep',0,0,3600),
+    const plan = {sensors,buffers,modules,preview,...parseViews(root,ref,local),sleep:num(analysis,'sleep',0,0,3600),
       dynamic:param('dynamicSleep'),userInput:bool(analysis,'onUserInput'),fill:param('requireFill'),
       minimum:num(analysis,'requireFillThreshold',1,0,A.cap,true),dynamicFill:param('requireFillDynamic')}
     // Static models are evaluated on load or edits. Only a timer or a sensor needs a live session.
@@ -503,7 +576,7 @@
         columns.some(c=>c.id===s.id&&['luminance',...linearKeys].includes(c.component)))
     }
     const first = plan.graphs[0], title = rawTitle || first.name
-    const rate = sources[0] === 'camera' ? 10 : sources[0] === 'audio' ? sensors[0].rate : Math.max(1,...sensors.map(s=>Math.ceil(s.rate || 200)))
+    const rate = sources[0] === 'depth' ? 30 : sources[0] === 'camera' ? 10 : sources[0] === 'audio' ? sensors[0].rate : Math.max(1,...sensors.map(s=>Math.ceil(s.rate || 200)))
     const timed = bool(analysis,'timedRun')
     const hints = {rate,delay:timed ? num(analysis,'timedRunStartDelay',0,0,120) : 0,
       seconds:timed ? num(analysis,'timedRunStopDelay',0,0,3600) : 0}

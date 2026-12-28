@@ -244,6 +244,38 @@ export async function checkLabViews(js,screenshot,resize,command) {
   const inserted=await js("lastMessage('insert').dataset")
   assert.deepEqual(inserted.channels.map(c=>c.values),[[1,0,0],[0,1,0],[0,0,1]])
   assert.equal('details' in inserted,false)
+  const depth=`<phyphox><title>Depth</title>
+    <data-containers>${containers(['t','z'])}</data-containers>
+    <input><depth mode="average">${outputs(['t','z'])}</depth></input>
+    <views><view label="Depth"><depth-gui label="Depth"/></view></views>
+  </phyphox>`
+  assert.deepEqual(await evaluate(depth,`
+    e.ingest('depth',[[0,1],[1,0],[2,-1],[3,1.25]])
+    return [e.view().channels[0].values,e.view().channels[0].unit,e.view().x]`),[[1,1.25],'m',[0,3]])
+  const passive=preview=>`<phyphox><title>预览</title>
+    <data-containers><container size="3" init="0.2,0.4,0.1">level</container></data-containers>
+    <output>${preview}</output>
+  </phyphox>`
+  const audioPreview='<audio loop="true"><noise><input parameter="amplitude">level</input></noise></audio>'
+  const flashPreview='<flashlight><input parameter="frequency" type="value">5</input></flashlight>'
+  const beforePreview=await js("sent.filter(e=>['start','tone','flashlight'].includes(e.type)).length")
+  for(const [backend,hint,notice] of [[audioPreview,'静音预览','声音'],[flashPreview,'无闪光预览','闪光灯']]){
+    const xml=passive(backend)
+    await openPlot(xml)
+    assert.equal(await js("el('run').hidden"),true)
+    assert((await js("el('state').textContent")).includes(hint))
+    await js("tap('settings')")
+    assert((await js("el('panel').textContent")).includes(notice))
+    await js("tap('dismiss')")
+  }
+  assert.equal(await js("sent.filter(e=>['start','tone','flashlight'].includes(e.type)).length"),beforePreview)
+  for(const xml of [passive(audioPreview+audioPreview),passive('<url/>'),passive('<audio/>'),
+    passive(audioPreview.replace('amplitude','src')),passive(flashPreview.replace('>5<','>invalid<')),
+    passive(audioPreview.replace('level','missing')),passive(audioPreview.replace('noise','script').replace('noise','script')),
+    depth.replace('average','closest'),depth.replace('mode=','x1="0" mode='),depth.replace('component="z"','component="x"')]){
+    await assert.rejects(()=>evaluate(xml,'return e.view()'),/unsupported|invalid|budget/)
+  }
+  console.log('PASS output files stay silent, static preview is labelled, depth drops missing distances')
   console.log('PASS optical consent, RGB and HSV channels, exposure normalization, missing metadata, host stop and revocation')
   console.log('PASS sensor metadata, missing values, gauge geometry, angle, displayed units and chart insertion')
 }

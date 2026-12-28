@@ -60,6 +60,7 @@ function evaluateExperiment(xml,id) {
       if(source==='location')return [31,114,185,5,3][channel]
       if(source==='magnetic'&&id==='magnetometer')return [3,4,0][channel]
       if(id==='mag_spectrum'||id==='acc_spectrum')return Math.sin(2*Math.PI*6.25*t)
+      if(source==='depth')return 1+.25*motion
       if(source==='light')return 450+50*motion
       if(source==='pressure')return 1000+3*motion
       if(source==='proximity')return motion>0?9:0
@@ -102,7 +103,10 @@ function evaluateExperiment(xml,id) {
         min:values.reduce((a,b)=>Math.min(a,b),Infinity),max:values.reduce((a,b)=>Math.max(a,b),-Infinity),
         readings:metrics.map(([,value,unit])=>[Number(value),unit]).filter(([n])=>Number.isFinite(n))}
     })
-    return {phase:graphs.some(g=>g.count>0)?'samples':'empty',graphs}
+    // Output declarations are visual previews. Do not count these as
+    // active experiments or read a microphone as a side effect of import.
+    const mode=spec.plan.preview?'preview':spec.sources.includes('depth')?'depth-data':'samples'
+    return {phase:graphs.some(g=>g.count>0)?mode:'empty',graphs}
   } catch (e) {
     const failure=['invalid','unsupported','budget'].includes(e.message)?e.message:'unexpected'
     return {phase,failure}
@@ -125,10 +129,10 @@ export async function checkLocalExperiments(js,path) {
   assert.equal(await js("sent.length"),before,'File probes must not send native messages')
   console.log('Local definition results',Object.fromEntries(reasons))
   let checked=0
-  function check(name,verify) {
+  function check(name,verify,phase='samples') {
     if(!results.has(name))return
     const r=results.get(name)
-    assert.equal(r.phase,'samples',name+' produced no finite output')
+    assert.equal(r.phase,phase,name+' produced no finite output')
     verify(...r.graphs)
     checked++
   }
@@ -195,6 +199,22 @@ export async function checkLocalExperiments(js,path) {
       assert(Math.abs(trigger.mean-dt)<.11,name+' interval '+trigger.mean+' s')
     })
   }
+  check('depth',g=>{
+    assert.equal(g.unit,'m')
+    assert(Math.abs(g.min-.75)<.002 && Math.abs(g.max-1.25)<.002)
+  },'depth-data')
+  check('audio_spectrum',g=>{
+    reading(g,'Hz',440,12)
+    assert(Math.abs(g.peak-440)<12)
+  },'preview')
+  check('strobe',g=>{
+    assert.equal(g.min,0)
+    assert.equal(g.max,1)
+    assert.deepEqual(g.readings,[[200,'ms'],[100,'ms'],[100,'ms']])
+  },'preview')
+  check('tone_generator',g=>{
+    assert(Math.abs(g.min+.5)<.001 && Math.abs(g.max-.5)<.001)
+  },'preview')
   check('audio_autocorrelation',g=>reading(g,'Hz',440,1))
   check('audio_amplitude',g=>reading(g,'dB',20*Math.log10(.3),.1))
   check('audio_scope',g=>assert(Math.abs(g.max-.3)<.001 && Math.abs(g.min+.3)<.001))
