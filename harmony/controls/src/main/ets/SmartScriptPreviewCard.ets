@@ -7,6 +7,7 @@ import { themeTokens } from './ThemeTokens';
 @Component
 export struct SmartScriptPreviewCard {
   @Prop @Watch('draw') dark: boolean = false;
+  @Prop previewHeight: number = 142;
   @Prop @Watch('draw') options: SmartScriptPreviewOptions = {
     mode: SmartScriptMode.Off, characterSpacing: 1, lineSpacing: 1, straighten: true, align: true, optimizeCjk: true
   };
@@ -53,7 +54,7 @@ export struct SmartScriptPreviewCard {
         Text(t('app.smartScript.preview')).fontSize(13).maxLines(2).textAlign(TextAlign.Center)
           .layoutWeight(1).fontColor(themeTokens(this.dark).textSecondary)
       }.width('100%')
-      Canvas(this.context).width('100%').height(142).borderRadius(7).clip(true)
+      Canvas(this.context).width('100%').height(this.previewHeight).borderRadius(7).clip(true)
         .onReady(() => { this.ready = true; this.draw(); }).onSizeChange(() => this.draw())
         .hitTestBehavior(HitTestMode.None).accessibilityLevel('no')
     }.width('100%').padding(9).borderRadius(8).backgroundColor(themeTokens(this.dark).surfaceAlt)

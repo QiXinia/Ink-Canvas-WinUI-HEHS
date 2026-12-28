@@ -71,6 +71,7 @@ import {
   PenDynamicsPreview,
   WritingChoices,
   SmartScriptPreviewCard,
+  shortWritingSettingsLayout,
   TabletWritingBar,
   WritingLayoutPicker,
   WritingPages,
@@ -136,7 +137,7 @@ import type { DrawCommand, SceneSelectionInput, ISelectionElement } from '@inkca
 import type { AnnotatedPdfResult, PagePlacement } from '@inkcanvas/platform';
 import { InkStroke, InkColor, InkDocument, parseSettings, stringifySettings, createDefaultSettings, matrixToArray, transformPointByMatrix, PenNib, calibrationMultiplier, normalizePenOffset, PEN_OFFSET_LIMIT, toTaperKind, toPenStyle, toEraserRadius, resetToRecommendation, TaperKind, placeToolbar, summarizeInk, recognizeFromText, buildLectureNotes, shapeSnapOptions, t, languageTags, languageNativeName } from '@inkcanvas/core';
 import { SmartScriptMode, smartScriptOptions, StrokePathMode, PressureCurve, PressureCalibration } from '@inkcanvas/core';
-import type { PenDynamicsPreviewOptions, SmartScriptPreviewOptions } from '@inkcanvas/controls';
+import type { PenDynamicsPreviewOptions, ShortWritingSettingsLayout, SmartScriptPreviewOptions } from '@inkcanvas/controls';
 import {
   pdfSearchIndex,
   AssistantProtocol,
@@ -4402,53 +4403,62 @@ struct Index {
     Column() {
       if (this.settingsPage === SettingsPage.Writing) {
         Column({ space: 6 }) {
-          if (this.windowWidth >= SETTINGS_WIDE_MIN_WIDTH) {
+          if (this.windowWidth >= SETTINGS_WIDE_MIN_WIDTH && !this.shortWritingSettings().compact) {
             Text(settingsPageTitle(this.settingsPage)).fontSize(23).fontWeight(FontWeight.Medium)
               .fontColor(themeTokens(this.dark).textPrimary).width('100%')
           }
           this.WritingSectionPicker()
-          if (this.writingSection === 1) {
+          if (this.writingSection === 1 && !this.shortWritingSettings().compact) {
             this.PenDynamicsHeader()
           }
-        }.width('100%').constraintSize({ maxWidth: 780 }).padding({ left: 18, right: 18, top: 12, bottom: 6 })
+        }.width('100%').constraintSize({ maxWidth: 780 }).padding({ left: 18, right: 18,
+          top: this.shortWritingSettings().compact ? 4 : 12, bottom: this.shortWritingSettings().compact ? 4 : 6 })
       }
-      Scroll(this.settingsScroller) {
-        Column({ space: 5 }) {
-          if (this.windowWidth >= SETTINGS_WIDE_MIN_WIDTH && this.settingsPage !== SettingsPage.Writing) {
-            Text(settingsPageTitle(this.settingsPage)).fontSize(23).fontWeight(FontWeight.Medium)
-              .fontColor(themeTokens(this.dark).textPrimary).margin({ bottom: 6 })
-          }
-          if (this.settingsPage === SettingsPage.General) {
-            this.SettingsStartup()
-          } else if (this.settingsPage === SettingsPage.Writing) {
-            this.SettingsWriting()
-          } else if (this.settingsPage === SettingsPage.Canvas) {
-            this.SettingsCanvas()
-            this.SettingsInkToShape()
-          } else if (this.settingsPage === SettingsPage.Touch) {
-            this.SettingsGesture()
-            this.SettingsAdvanced()
-          } else if (this.settingsPage === SettingsPage.Appearance) {
-            this.SettingsAppearance()
-          } else if (this.settingsPage === SettingsPage.Presentation) {
-            this.SettingsBehavior()
-          } else if (this.settingsPage === SettingsPage.Lottery) {
-            this.SettingsRand()
-          } else if (this.settingsPage === SettingsPage.Extensions) {
-            this.SettingsExtensions()
-          } else if (this.settingsPage === SettingsPage.Backup) {
-            this.SettingsAutomation()
-          } else if (this.settingsPage === SettingsPage.Storage) {
-            this.SettingsStorage()
-          } else {
-            this.SettingsAbout()
-          }
+      if (this.settingsPage === SettingsPage.Writing && this.writingSection === 2 && this.shortWritingSettings().previewWidth > 0) {
+        this.SettingsSmartScriptSplit()
+      } else {
+        this.SettingsScrollContent()
+      }
+    }.width('100%').height('100%')
+  }
+
+  @Builder
+  private SettingsScrollContent() {
+    Scroll(this.settingsScroller) {
+      Column({ space: 5 }) {
+        if (this.windowWidth >= SETTINGS_WIDE_MIN_WIDTH && this.settingsPage !== SettingsPage.Writing) {
+          Text(settingsPageTitle(this.settingsPage)).fontSize(23).fontWeight(FontWeight.Medium)
+            .fontColor(themeTokens(this.dark).textPrimary).margin({ bottom: 6 })
         }
-        .width('100%').constraintSize({ maxWidth: 780 })
+        if (this.settingsPage === SettingsPage.General) {
+          this.SettingsStartup()
+        } else if (this.settingsPage === SettingsPage.Writing) {
+          this.SettingsWriting()
+        } else if (this.settingsPage === SettingsPage.Canvas) {
+          this.SettingsCanvas()
+          this.SettingsInkToShape()
+        } else if (this.settingsPage === SettingsPage.Touch) {
+          this.SettingsGesture()
+          this.SettingsAdvanced()
+        } else if (this.settingsPage === SettingsPage.Appearance) {
+          this.SettingsAppearance()
+        } else if (this.settingsPage === SettingsPage.Presentation) {
+          this.SettingsBehavior()
+        } else if (this.settingsPage === SettingsPage.Lottery) {
+          this.SettingsRand()
+        } else if (this.settingsPage === SettingsPage.Extensions) {
+          this.SettingsExtensions()
+        } else if (this.settingsPage === SettingsPage.Backup) {
+          this.SettingsAutomation()
+        } else if (this.settingsPage === SettingsPage.Storage) {
+          this.SettingsStorage()
+        } else {
+          this.SettingsAbout()
+        }
+      }.width('100%').constraintSize({ maxWidth: 780 })
         .padding({ left: 18, right: 18, top: this.settingsPage === SettingsPage.Writing ? 0 : 16, bottom: 20 })
         .alignItems(HorizontalAlign.Start)
-      }.width('100%').layoutWeight(1).align(Alignment.Top).scrollBar(BarState.Auto)
-    }.width('100%').height('100%')
+    }.width('100%').layoutWeight(1).align(Alignment.Top).scrollBar(BarState.Auto)
   }
 
   @Builder
@@ -4651,6 +4661,10 @@ struct Index {
       t('settings.writing.smartScript.title'), t('settings.writing.section.eraser')];
   }
 
+  private shortWritingSettings(): ShortWritingSettingsLayout {
+    return shortWritingSettingsLayout(this.windowWidth, this.windowHeight, this.windowWidth >= SETTINGS_WIDE_MIN_WIDTH);
+  }
+
   private smartScriptStrengthLabels(): string[] {
     return [t('settings.writing.smartScript.off'), t('settings.writing.smartScript.subtle'),
       t('settings.writing.smartScript.balanced'), t('settings.writing.smartScript.strong')];
@@ -4714,7 +4728,7 @@ struct Index {
   @Builder
   private WritingSectionPicker() {
     WritingChoices({ dark: this.dark, active: this.writingSection, labels: this.writingSectionLabels(),
-      columns: this.windowWidth >= 820 ? 4 : 2, onPick: (index: number) => {
+      columns: this.windowWidth >= 820 ? 4 : 2, compactHorizontal: this.shortWritingSettings().compact, onPick: (index: number) => {
         this.settingsScroller.scrollEdge(Edge.Top);
         this.writingPreview = null;
         this.handwritingPreview = null;
@@ -4727,6 +4741,7 @@ struct Index {
     if (this.writingSection === 0) {
       this.SettingsPenStyle()
     } else if (this.writingSection === 1) {
+      if (this.shortWritingSettings().compact) { this.PenDynamicsHeader() }
       this.SettingsPenDynamics()
     } else if (this.writingSection === 2) {
       this.SettingsSmartScript()
@@ -4827,12 +4842,45 @@ struct Index {
 
   @Builder
   private SettingsSmartScript() {
-    WritingChoices({ dark: this.dark, active: this.settings.canvas.smartScript ?? 0, columns: this.windowWidth >= 820 ? 4 : 2,
+    this.SmartScriptStrength(this.windowWidth >= 820 ? 4 : 2)
+    this.SmartScriptPreviewPanel(142)
+    this.SettingInfo(() => t('settings.writing.smartScript.note'))
+    this.SmartScriptAdjustments()
+  }
+
+  @Builder
+  private SettingsSmartScriptSplit() {
+    Row({ space: 8 }) {
+      Column() {
+        this.SmartScriptPreviewPanel(this.shortWritingSettings().previewHeight)
+      }.width(this.shortWritingSettings().previewWidth)
+      Scroll(this.settingsScroller) {
+        Column({ space: 5 }) {
+          this.SmartScriptStrength(2)
+          this.SmartScriptAdjustments()
+          this.SettingInfo(() => t('settings.writing.smartScript.note'))
+        }.width('100%').padding({ bottom: 12, right: 3 })
+      }.layoutWeight(1).height('100%').align(Alignment.Top).scrollBar(BarState.Auto)
+    }.width('100%').constraintSize({ maxWidth: 780 }).layoutWeight(1).alignItems(VerticalAlign.Top)
+      .padding({ left: 12, right: 12, bottom: 8 })
+  }
+
+  @Builder
+  private SmartScriptStrength(columns: number) {
+    WritingChoices({ dark: this.dark, active: this.settings.canvas.smartScript ?? 0, columns,
       labels: this.smartScriptStrengthLabels(), onPick: (mode: number) => this.setSmartScriptMode(mode) })
+  }
+
+  @Builder
+  private SmartScriptPreviewPanel(height: number) {
     SmartScriptPreviewCard({ dark: this.dark, options: this.handwritingPreview ?? this.smartScriptSample(),
+      previewHeight: height,
       paint: (context: CanvasRenderingContext2D, stroke: InkStroke) =>
         CanvasInkRenderer.drawCommands(context, [sceneCommandForStroke(stroke)]) })
-    this.SettingInfo(() => t('settings.writing.smartScript.note'))
+  }
+
+  @Builder
+  private SmartScriptAdjustments() {
     this.SettingSlider(t('settings.writing.smartScript.characterSpacing'), () => (this.settings.canvas.smartScriptCharacterSpacing ?? 1) * 100,
       60, 180, 5, (value: number) => {
         this.settings.canvas.smartScriptCharacterSpacing = value / 100;

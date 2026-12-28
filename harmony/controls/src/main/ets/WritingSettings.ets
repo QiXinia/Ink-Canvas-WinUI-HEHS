@@ -46,6 +46,7 @@ export struct WritingChoices {
   @Prop labels: string[] = [];
   @Prop active: number = 0;
   @Prop columns: number = 3;
+  @Prop compactHorizontal: boolean = false;
   onPick: (index: number) => void = () => {};
 
   private rows(): number[] {
@@ -61,12 +62,13 @@ export struct WritingChoices {
   }
 
   @Builder
-  private Option(index: number) {
+  private Option(index: number, compact: boolean = false) {
     Button({ type: ButtonType.Normal }) {
-      Text(this.labels[index]).width('100%').fontSize(13).maxLines(3).textAlign(TextAlign.Center)
+      Text(this.labels[index]).width('100%').fontSize(compact ? 12 : 13).maxLines(compact ? 2 : 3).textAlign(TextAlign.Center)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
         .fontColor(this.active === index ? themeTokens(this.dark).accent : themeTokens(this.dark).textPrimary)
-    }.layoutWeight(1).constraintSize({ minHeight: 46 }).padding({ left: 5, right: 5, top: 6, bottom: 6 })
+    }.layoutWeight(compact ? 0 : 1).width(compact ? Math.max(98, Math.min(154, this.labels[index].length * 6 + 18)) : undefined)
+      .constraintSize({ minHeight: compact ? 44 : 46 }).padding({ left: 5, right: 5, top: compact ? 3 : 6, bottom: compact ? 3 : 6 })
       .border({ width: 1, color: this.active === index ? themeTokens(this.dark).accent : themeTokens(this.dark).stroke })
       .borderRadius(8).backgroundColor(this.active === index ? themeTokens(this.dark).accentSoft : Color.Transparent)
       .accessibilityText(this.labels[index]).accessibilitySelected(this.active === index).bindTips(this.labels[index])
@@ -78,11 +80,20 @@ export struct WritingChoices {
       if (this.label.length > 0) {
         Text(this.label).fontSize(14).width('100%').fontColor(themeTokens(this.dark).textPrimary)
       }
-      ForEach(this.rows(), (start: number) => {
-        Row({ space: 6 }) {
-          ForEach(this.order(start), (index: number) => this.Option(index), (index: number) => String(index))
-        }.width('100%')
-      }, (start: number) => this.columns + ':' + start)
-    }.width('100%').padding(10).borderRadius(8).backgroundColor(themeTokens(this.dark).surfaceAlt)
+      if (this.compactHorizontal) {
+        Scroll() {
+          Row({ space: 4 }) {
+            ForEach(this.labels, (_label: string, index: number) => this.Option(index, true),
+              (label: string, index: number) => index.toString() + ':' + label)
+          }
+        }.width('100%').height(44).align(Alignment.Start).scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Auto)
+      } else {
+        ForEach(this.rows(), (start: number) => {
+          Row({ space: 6 }) {
+            ForEach(this.order(start), (index: number) => this.Option(index), (index: number) => String(index))
+          }.width('100%')
+        }, (start: number) => this.columns + ':' + start)
+      }
+    }.width('100%').padding(this.compactHorizontal ? 4 : 10).borderRadius(8).backgroundColor(themeTokens(this.dark).surfaceAlt)
   }
 }

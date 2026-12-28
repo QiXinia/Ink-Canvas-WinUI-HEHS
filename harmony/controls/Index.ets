@@ -40,6 +40,8 @@ export { PenDynamicsPreview, WritingChoices } from './src/main/ets/WritingSettin
 export type { PenDynamicsPreviewOptions } from './src/main/ets/PenPreview';
 export { SmartScriptPreviewCard } from './src/main/ets/SmartScriptPreviewCard';
 export type { SmartScriptPreviewOptions } from './src/main/ets/SmartScriptPreview';
+export { shortWritingSettingsLayout } from './src/main/ets/WritingSettingsLayout';
+export type { ShortWritingSettingsLayout } from './src/main/ets/WritingSettingsLayout';
 export { SHAPE_MENU_ROWS, shapeCatalogSummary } from './src/main/ets/ShapePickerCatalog';
 export type { ShapeMenuEntry, ShapeCatalogSummary } from './src/main/ets/ShapePickerCatalog';
 export { ShapePicker, ShapePreviewCell, ShapeSymbol } from './src/main/ets/ShapePicker';

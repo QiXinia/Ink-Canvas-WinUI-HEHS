@@ -4,6 +4,7 @@ import { InkDocument, PressureCurve, SmartScriptMode, StrokePathMode, parseSetti
 import { handwritingSample } from '../harmony/controls/src/main/ets/HandwritingSample.ts';
 import { penDynamicsPreviewStroke } from '../harmony/controls/src/main/ets/PenPreview.ts';
 import { SmartScriptPreviewModel, handwritingPreviewPlacement } from '../harmony/controls/src/main/ets/SmartScriptPreview.ts';
+import { shortWritingSettingsLayout } from '../harmony/controls/src/main/ets/WritingSettingsLayout.ts';
 import { InkController } from '../harmony/ink/src/main/ets/InkController.ts';
 
 const defaults = {
@@ -130,6 +131,32 @@ test('Harmony keeps original handwriting stationary and both fixed-scale preview
           }
         }
       }
+    }
+  }
+});
+
+test('Harmony keeps both Smart Script panes in view beside scrolling settings on short landscape windows', () => {
+  assert.deepEqual(shortWritingSettingsLayout(320, 660, false), { compact: false, previewWidth: 0, previewHeight: 142 });
+  assert.deepEqual(shortWritingSettingsLayout(390, 280, false), { compact: true, previewWidth: 0, previewHeight: 142 });
+  const model = new SmartScriptPreviewModel(handwritingSample(), scriptColor);
+  for (const [width, height, sidebar] of [[500, 320, false], [500, 260, false], [850, 320, true]]) {
+    const layout = shortWritingSettingsLayout(width, height, sidebar);
+    assert.equal(layout.compact, true);
+    assert.ok(layout.previewWidth >= 180);
+    assert.ok(layout.previewHeight > 65 && layout.previewHeight + 184 <= height * (sidebar ? 0.88 : 1));
+    const pane = (layout.previewWidth - 26) / 2;
+    const off = model.evaluate({ ...scriptDefaults, mode: SmartScriptMode.Off });
+    const original = handwritingPreviewPlacement(off.originalBounds, pane, layout.previewHeight);
+    for (const [characterSpacing, lineSpacing] of [[.6, .8], [1, 1], [1.8, 2]]) {
+      const current = model.evaluate({ ...scriptDefaults, characterSpacing, lineSpacing });
+      const previous = handwritingPreviewPlacement(current.originalBounds, pane, layout.previewHeight);
+      const next = handwritingPreviewPlacement(current.refinedBounds, pane, layout.previewHeight);
+      assert.deepEqual(previous, original);
+      assert.equal(next.scale, previous.scale);
+      assert.ok(current.refinedBounds.Left * next.scale + next.x >= 0);
+      assert.ok(current.refinedBounds.Top * next.scale + next.y >= 0);
+      assert.ok(current.refinedBounds.Right * next.scale + next.x <= pane);
+      assert.ok(current.refinedBounds.Bottom * next.scale + next.y <= layout.previewHeight);
     }
   }
 });
