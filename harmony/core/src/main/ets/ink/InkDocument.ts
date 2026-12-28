@@ -126,6 +126,19 @@ export class InkDocument {
     return true;
   }
 
+  replaceStrokes(replacements: Map<InkStroke, InkStroke>): void {
+    if (replacements.size === 0) return;
+    let changed = false;
+    for (let i = 0; i < this.strokes.length; i++) {
+      const replacement = replacements.get(this.strokes[i]);
+      if (replacement === undefined) continue;
+      this.strokes[i] = replacement;
+      this.includeLayer(replacement);
+      changed = true;
+    }
+    if (changed) this.bump();
+  }
+
   clear(): void {
     if (this.strokes.length === 0) {
       return;

@@ -130,6 +130,7 @@ import {
 import type { DrawCommand, SceneSelectionInput, ISelectionElement } from '@inkcanvas/ink';
 import type { AnnotatedPdfResult, PagePlacement } from '@inkcanvas/platform';
 import { InkStroke, InkColor, InkDocument, parseSettings, stringifySettings, createDefaultSettings, matrixToArray, transformPointByMatrix, PenNib, calibrationMultiplier, normalizePenOffset, PEN_OFFSET_LIMIT, toTaperKind, toPenStyle, toEraserRadius, resetToRecommendation, TaperKind, placeToolbar, summarizeInk, recognizeFromText, buildLectureNotes, shapeSnapOptions, t, languageTags, languageNativeName } from '@inkcanvas/core';
+import { SmartScriptMode, smartScriptOptions } from '@inkcanvas/core';
 import {
   pdfSearchIndex,
   AssistantProtocol,
@@ -501,6 +502,7 @@ struct Index {
   @State canRaiseSelection: boolean = false;
   @State canLowerSelection: boolean = false;
   @State hasInkSelection: boolean = false;
+  @State private hasHandwritingSelection: boolean = false;
   @State selectionToolbarX: number = 0;
   @State selectionToolbarY: number = 0;
   private classroomScores: ClassroomScores = new ClassroomScores();
@@ -1016,6 +1018,7 @@ struct Index {
       if (this.selectionToolbarOpen) {
         this.cloneMode = this.controller.CloneMode;
         this.hasInkSelection = this.controller.Selection.length > 0;
+        this.hasHandwritingSelection = this.controller.HasHandwritingSelection;
         this.canRaiseSelection = this.controller.CanArrangeSelection(0);
         this.canLowerSelection = this.controller.CanArrangeSelection(3);
         this.updateSelectionToolbarPosition();
@@ -1671,6 +1674,7 @@ struct Index {
     this.controller.ReconnectTouchEnabled = this.settings.gesture.ReconnectTouch === true;
     this.controller.SpeedEraserEnabled = this.settings.canvas.SpeedEraser === true;
     this.controller.RepairLiftHook = this.settings.canvas.RepairLiftHook === true;
+    this.applySmartScriptSettings();
     this.controller.CurrentAttributes.Nib = this.settings.canvas.penNib;
     // 画布/识别/日志/抽奖接线（C# AppServices.ApplySettings 对应项）。
     this.controller.EraserRadius = this.activeEraserDiameter() / 2;
@@ -1683,6 +1687,24 @@ struct Index {
     if (this.controller.Tool === InkTool.Eraser) {
       this.applyEraserType();
     }
+  }
+
+  private applySmartScriptSettings(): void {
+    const canvas = this.settings.canvas;
+    const saved = canvas.smartScript ?? 0;
+    const mode = Number.isInteger(saved) && saved >= 0 && saved <= 3 ? saved as SmartScriptMode : SmartScriptMode.Off;
+    const options = smartScriptOptions(mode, canvas.smartScriptCharacterSpacing ?? 1, canvas.smartScriptLineSpacing ?? 1,
+      canvas.smartScriptStraightenStrokes !== false, canvas.smartScriptAlignLines !== false);
+    this.controller.SmartScriptMode = mode;
+    this.controller.SmartScriptCharacterSpacing = options.characterSpacing;
+    this.controller.SmartScriptLineSpacing = options.lineSpacing;
+    this.controller.SmartScriptStraightenStrokes = options.straightenStrokes;
+    this.controller.SmartScriptAlignLines = canvas.smartScriptAlignLines !== false;
+  }
+
+  private saveSmartScriptSettings(): void {
+    this.applySmartScriptSettings();
+    this.touchSettings();
   }
 
   private applyInkColor(): void {
@@ -2275,6 +2297,7 @@ struct Index {
         SelectionBar({
           dark: this.dark, enableBlur: this.blurEnabled, useIconFont: this.iconFontReady,
           widthVp: this.selectionToolbarWidth, cloneMode: this.cloneMode, hasInk: this.hasInkSelection,
+          hasHandwriting: this.hasHandwritingSelection,
           canRaise: this.canRaiseSelection, canLower: this.canLowerSelection,
           onCommand: (key: string) => this.handleSelectionCommand(key),
           onColor: (packed: number) => this.recolorSelection(packed),
@@ -3770,6 +3793,7 @@ struct Index {
           }
         } else if (this.toolGroup === 'board') {
           this.ToolEntry(t('app.menu.laser'), 'laser')
+          this.ToolEntry(t('app.smartScript.refinePage'), 'smartScriptPage')
           this.ToolEntry(t('app.module.toolProfiles'), 'toolPresets')
           this.ToolEntry(t('app.menu.replay'), 'replay')
           this.ToolEntry(t('app.menu.formulaPlot'), 'formulaPlot')
@@ -4418,6 +4442,33 @@ struct Index {
       this.settings.canvas.UsePenTilt = v;
       this.touchSettings();
     })
+    this.SettingOptions(() => t('settings.writing.smartScript.title'), [t('settings.writing.smartScript.off'),
+      t('settings.writing.smartScript.subtle'), t('settings.writing.smartScript.balanced'), t('settings.writing.smartScript.strong')],
+      () => this.settings.canvas.smartScript ?? 0, (mode: number) => {
+        this.settings.canvas.smartScript = mode;
+        this.saveSmartScriptSettings();
+      })
+    this.SettingInfo(() => t('settings.writing.smartScript.note'))
+    this.SettingSlider(t('settings.writing.smartScript.characterSpacing'), () => (this.settings.canvas.smartScriptCharacterSpacing ?? 1) * 100,
+      60, 180, 5, (value: number) => {
+        this.settings.canvas.smartScriptCharacterSpacing = value / 100;
+        this.saveSmartScriptSettings();
+      })
+    this.SettingSlider(t('settings.writing.smartScript.lineSpacing'), () => (this.settings.canvas.smartScriptLineSpacing ?? 1) * 100,
+      80, 200, 5, (value: number) => {
+        this.settings.canvas.smartScriptLineSpacing = value / 100;
+        this.saveSmartScriptSettings();
+      })
+    this.SettingToggle(t('settings.writing.smartScript.straightenStrokes'), () => this.settings.canvas.smartScriptStraightenStrokes !== false,
+      (value: boolean) => {
+        this.settings.canvas.smartScriptStraightenStrokes = value;
+        this.saveSmartScriptSettings();
+      })
+    this.SettingToggle(t('settings.writing.smartScript.alignLines'), () => this.settings.canvas.smartScriptAlignLines !== false,
+      (value: boolean) => {
+        this.settings.canvas.smartScriptAlignLines = value;
+        this.saveSmartScriptSettings();
+      })
     this.SettingSection(t('settings.writing.section.inkWash'))
     InkWashPreview({ brushWidth: this.settings.canvas.InkWashWidth, dryness: this.settings.canvas.InkWash.Dryness,
       angle: this.settings.canvas.InkWash.Angle, flatness: this.settings.canvas.InkWash.Flatness, dark: this.dark })
@@ -6381,6 +6432,13 @@ struct Index {
   // 选区工具条动作（G3：Recolor/ScaleWidth/RestoreWidth/Delete/克隆开关/取消）。
   private handleSelectionCommand(key: string): void {
     switch (key) {
+      case 'smartScriptApply': this.refineHandwriting(true); break;
+      case 'smartScriptCharacters':
+        if (!this.controller.AdjustSelectionSpacing(this.controller.SmartScriptCharacterSpacing)) this.showSmartScriptNoChange();
+        break;
+      case 'smartScriptLines':
+        if (!this.controller.AdjustSelectionSpacing(undefined, this.controller.SmartScriptLineSpacing)) this.showSmartScriptNoChange();
+        break;
       case 'assistantSelection': this.triggerMagicLasso(); break;
       case 'clone': this.controller.CloneMode = !this.controller.CloneMode; break;
       case 'thicker': this.controller.ScaleSelectionWidth(1.25); break;
@@ -6393,6 +6451,17 @@ struct Index {
         this.openAiCapture(0);
         break;
     }
+  }
+
+  private refineHandwriting(selection: boolean): void {
+    this.toolsOpen = false;
+    this.mobileParents = [];
+    this.mobileSheet = '';
+    if (!this.controller.RefineHandwriting(selection)) this.showSmartScriptNoChange();
+  }
+
+  private showSmartScriptNoChange(): void {
+    promptAction.showToast({ message: t('app.smartScript.noChange'), duration: 1800 });
   }
 
   private recolorSelection(packed: number): void {
@@ -11277,6 +11346,10 @@ struct Index {
     if (id === 'physicsLab') {
       this.toolsOpen = false;
       this.openPhysicsLab();
+      return;
+    }
+    if (id === 'smartScriptPage') {
+      this.refineHandwriting(false);
       return;
     }
     if (id === 'paperScan' || id === 'visualizer') {

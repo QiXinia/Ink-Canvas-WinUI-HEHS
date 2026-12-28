@@ -1,5 +1,6 @@
 // @parity src/InkCanvas.Core/Ink/StrokeAttributes.cs
 import { InkColor } from './InkColor';
+import { PressureCalibration, PressureCurve } from './PressureCurve';
 import { Matrix3x2, identityMatrix, multiplyMatrix, createScaleMatrix, createRotationMatrix } from '../math/Matrix3x2';
 
 export enum PenNib {
@@ -26,6 +27,8 @@ export class StrokeAttributes {
   TaperKind: TaperKind = TaperKind.Tail;
   Nib: PenNib = PenNib.Round;
   NibRotation: number = 0;
+  PressureCurve: PressureCurve = PressureCurve.Linear;
+  PressureCalibration: PressureCalibration = new PressureCalibration();
 
   nibTransform(): Matrix3x2 {
     if (this.Nib === PenNib.Ellipse45) {
@@ -51,6 +54,8 @@ export class StrokeAttributes {
     copy.TaperKind = this.TaperKind;
     copy.Nib = this.Nib;
     copy.NibRotation = this.NibRotation;
+    copy.PressureCurve = this.PressureCurve;
+    copy.PressureCalibration = this.PressureCalibration;
     return copy;
   }
 }

@@ -15,7 +15,7 @@ export interface FloatingBarButton {
 export function isInkEditingCommand(id: string): boolean {
   return id === 'pen' || id === 'highlighter' || id === 'laser' || id === 'clear' || id === 'clearAndMouse' ||
     id.startsWith('eraser') || id === 'select' || id === 'shapes' || id === 'undo' || id === 'redo' ||
-    id === 'saveAnnotatedPdf';
+    id === 'saveAnnotatedPdf' || id === 'smartScriptPage';
 }
 
 // Glyph 为系统符号回退使用的 Segoe ID。FluentCodepoint 与 Windows 工具栏共用。

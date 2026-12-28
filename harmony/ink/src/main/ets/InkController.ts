@@ -44,6 +44,12 @@ import {
   PenNib,
   washOptions,
   TaperKind,
+  SmartScriptMode,
+  smartScriptOptions,
+  isHandwritingStroke,
+  refineSmartScriptOnline,
+  refineSmartScriptStrokes,
+  adjustSmartScriptSpacing,
   UndoStack,
   PalmRejector,
   TwoFingerManipulator,
@@ -81,7 +87,7 @@ import {
   Point2,
   Matrix3x2
 } from '@inkcanvas/core';
-import type { UndoAction, StrokeSummary, TwoFingerUpdate, BoundsInput, LassoPoint, InkToShapeSettings } from '@inkcanvas/core';
+import type { UndoAction, StrokeSummary, TwoFingerUpdate, BoundsInput, LassoPoint, InkToShapeSettings, SmartScriptOptions } from '@inkcanvas/core';
 import {
   InkTool,
   InkEraserMode,
@@ -535,6 +541,25 @@ export class InkController {
   MultiTouchEnabled: boolean = true;
   ViewTransform: Matrix3x2 = identityMatrix();
   ActiveInkLayer: number = 0;
+  private smartScriptMode: SmartScriptMode = SmartScriptMode.Off;
+  private smartScriptRecent: InkStroke[] = [];
+  private smartScriptVersion: number = -1;
+  SmartScriptCharacterSpacing: number = 1;
+  SmartScriptLineSpacing: number = 1;
+  SmartScriptStraightenStrokes: boolean = true;
+  SmartScriptAlignLines: boolean = true;
+
+  get SmartScriptMode(): SmartScriptMode { return this.smartScriptMode; }
+
+  set SmartScriptMode(mode: SmartScriptMode) {
+    if (this.smartScriptMode === mode) return;
+    this.smartScriptMode = mode;
+    this.clearSmartScriptRecent();
+  }
+
+  get HasHandwritingSelection(): boolean {
+    return this.Selection.some((stroke: InkStroke) => isHandwritingStroke(stroke));
+  }
 
   ConfigureShapeRecognition(settings: InkToShapeSettings): void {
     this.RecognizeShapes = settings.isInkToShapeEnabled;
@@ -553,6 +578,7 @@ export class InkController {
     }
     if (this.ActiveInkLayer === layer) return true;
     this.ActiveInkLayer = layer;
+    this.clearSmartScriptRecent();
     this.ClearSelection();
     this._recentForRecognition = [];
     this.resetShapeState(false);
@@ -722,6 +748,7 @@ export class InkController {
     this.FlushTouchLift();
     const previous = this._tool;
     this._tool = value;
+    this.clearSmartScriptRecent();
     if (previous === InkTool.Laser) this.ClearLaser();
     // 笔/荧光笔独立宽度：配置过 ConfigurePenWidths 后，切工具换 BaseWidth（C# Tool setter）。
     if (this.configuredPenWidth !== null) {
@@ -869,6 +896,7 @@ export class InkController {
     this.FinishDotAnimations();
     this.Document = doc;
     this.ActiveInkLayer = 0;
+    this.clearSmartScriptRecent();
     this._drawingOrderDirty = true;
     if (sharedHistory !== null) {
       if (this.documentHistory === null) this.documentHistory = this.History;
@@ -1498,7 +1526,7 @@ export class InkController {
       }
       if (final.Count >= 1) {
         const strokes: InkStroke[] = [final];
-        this.commitStrokes(strokes, 'ink', held && !canceled);
+        this.commitStrokes(strokes, 'ink', held && !canceled, !canceled && this._tool === InkTool.Pen);
         if (!canceled) this.PointerStrokeCommitted?.();
       }
       this.invalidate();
@@ -1874,9 +1902,10 @@ export class InkController {
    * Complete + 移入文档 + 记录历史，然后只失效一次。
    * 注意：C# OnPointerUp 在 CommitStrokes 之后还会再发一次 Invalidated —— 保留该基线行为。
    */
-  private commitStrokes(strokes: InkStroke[], name: string, lineEndpointHeld: boolean = false): void {
+  private commitStrokes(strokes: InkStroke[], name: string, lineEndpointHeld: boolean = false, smartScript: boolean = false): void {
     const splitErase = this._erasing && this.parallelPalm && this._partialEraseGesture;
     if (splitErase) this.recordPartialErase();
+    for (const stroke of strokes) stroke.complete();
     if (name === 'ink' && this.CommitAcrossPages?.(strokes)) {
       if (splitErase) this._eraseBeforeSnapshot = this.Document.Strokes.slice();
       this.MarkLayerOrderDirty();
@@ -1890,25 +1919,112 @@ export class InkController {
       strokes[i].InkLayerIndex = this.ActiveInkLayer;
       layer += 1;
     }
-    for (let i = 0; i < strokes.length; i++) {
-      strokes[i].complete();
-    }
-    this.Document.addRange(strokes);
-    this.recordAction(new ControllerAction(
-      name,
-      (): void => {
-        this.Document.addRange(strokes);
-      },
-      (): void => {
-        this.Document.removeAll(strokes);
+    const refined = smartScript && !lineEndpointHeld && !splitErase && strokes.length === 1 &&
+      this.tryCommitSmartScript(strokes[0], name);
+    if (!refined) {
+      this.Document.addRange(strokes);
+      this.recordAction(new ControllerAction(
+        name,
+        (): void => { this.Document.addRange(strokes); },
+        (): void => { this.Document.removeAll(strokes); }
+      ));
+      if (this.RecognizeShapes && name === 'ink') this.tryRecognize(strokes, lineEndpointHeld);
+      if (smartScript && !splitErase && !lineEndpointHeld && this.smartScriptMode !== SmartScriptMode.Off) {
+        for (const stroke of strokes) this.trackSmartScript(stroke);
       }
-    ));
-    if (this.RecognizeShapes && name === 'ink') {
-      this.tryRecognize(strokes, lineEndpointHeld);
     }
     if (splitErase) this._eraseBeforeSnapshot = this.Document.Strokes.slice();
     this.MarkLayerOrderDirty();
     this.invalidate();
+  }
+
+  private scriptOptions(mode: SmartScriptMode): SmartScriptOptions {
+    return smartScriptOptions(mode, this.SmartScriptCharacterSpacing, this.SmartScriptLineSpacing,
+      this.SmartScriptStraightenStrokes, this.SmartScriptAlignLines);
+  }
+
+  private clearSmartScriptRecent(): void {
+    this.smartScriptRecent = [];
+    this.smartScriptVersion = -1;
+  }
+
+  private trackSmartScript(stroke: InkStroke): void {
+    if (!isHandwritingStroke(stroke) || !this.Document.Strokes.includes(stroke)) return;
+    this.smartScriptRecent.push(stroke);
+    if (this.smartScriptRecent.length > 40) this.smartScriptRecent.shift();
+    this.smartScriptVersion = this.Document.Version;
+  }
+
+  private tryCommitSmartScript(stroke: InkStroke, name: string): boolean {
+    if (this.smartScriptMode === SmartScriptMode.Off || !isHandwritingStroke(stroke)) return false;
+    if (this.smartScriptVersion !== this.Document.Version) {
+      const present = new Set<InkStroke>(this.Document.Strokes);
+      this.smartScriptRecent = this.smartScriptRecent.filter((candidate: InkStroke) => present.has(candidate));
+    }
+    const updates = refineSmartScriptOnline(stroke, this.smartScriptRecent, this.scriptOptions(this.smartScriptMode));
+    if (updates.size === 0) return false;
+    const latest = updates.get(stroke) ?? stroke;
+    updates.delete(stroke);
+    const reverse = this.reverseStrokeUpdates(updates);
+    this.Document.replaceStrokes(updates);
+    this.Document.add(latest);
+    this.smartScriptRecent = this.smartScriptRecent.map((candidate: InkStroke) => updates.get(candidate) ?? candidate);
+    this.trackSmartScript(latest);
+    this._recentForRecognition = [];
+    this.recordAction(new ControllerAction(name,
+      (): void => {
+        this.Document.replaceStrokes(updates);
+        this.Document.add(latest);
+      },
+      (): void => {
+        this.Document.remove(latest);
+        this.Document.replaceStrokes(reverse);
+      }));
+    return true;
+  }
+
+  private reverseStrokeUpdates(updates: Map<InkStroke, InkStroke>): Map<InkStroke, InkStroke> {
+    const reverse = new Map<InkStroke, InkStroke>();
+    updates.forEach((next: InkStroke, previous: InkStroke): void => { reverse.set(next, previous); });
+    return reverse;
+  }
+
+  RefineHandwriting(useSelection: boolean): boolean {
+    if (this.smartScriptBusy()) return false;
+    const strokes = useSelection ? this.Selection : this.Document.Strokes.filter((stroke: InkStroke) =>
+      stroke.InkLayerIndex === this.ActiveInkLayer);
+    const mode = this.smartScriptMode === SmartScriptMode.Off ? SmartScriptMode.Balanced : this.smartScriptMode;
+    return this.replaceSmartScriptStrokes(strokes, refineSmartScriptStrokes(strokes, this.scriptOptions(mode)), 'smart-script');
+  }
+
+  AdjustSelectionSpacing(characterSpacing?: number, lineSpacing?: number): boolean {
+    if (this.smartScriptBusy()) return false;
+    return this.replaceSmartScriptStrokes(this.Selection, adjustSmartScriptSpacing(this.Selection, characterSpacing, lineSpacing),
+      'smart-script-spacing');
+  }
+
+  private smartScriptBusy(): boolean {
+    return this._liveIds.length > 0 || this._touches.size > 0 || this._erasing || this._lassoErasing ||
+      this._activeHandle !== SelectionHandle.None || this._selectionGesture || this.Playback !== null;
+  }
+
+  private replaceSmartScriptStrokes(original: InkStroke[], refined: InkStroke[] | null, name: string): boolean {
+    if (refined === null) return false;
+    const updates = new Map<InkStroke, InkStroke>();
+    for (let i = 0; i < original.length; i++) if (original[i] !== refined[i]) updates.set(original[i], refined[i]);
+    const reverse = this.reverseStrokeUpdates(updates);
+    const document = this.Document;
+    const apply = (changes: Map<InkStroke, InkStroke>): void => {
+      document.replaceStrokes(changes);
+      this.MarkLayerOrderDirty();
+    };
+    apply(updates);
+    this.Selection = this.Selection.map((stroke: InkStroke) => updates.get(stroke) ?? stroke);
+    this.recordAction(new ControllerAction(name, (): void => apply(updates), (): void => apply(reverse)));
+    this.clearSmartScriptRecent();
+    this.notifySelectionChanged();
+    this.invalidate();
+    return true;
   }
 
   private recognitionGroups(strokes: InkStroke[]): RecognizerPoint[][] {
@@ -2983,6 +3099,7 @@ export class InkController {
     if (this._erasing) this.endErase();
     this.CancelLassoErase();
     if (this.History.undo()) {
+      this.clearSmartScriptRecent();
       this.pruneSelection();
       this.MarkLayerOrderDirty();
       this.invalidate();
@@ -2995,6 +3112,7 @@ export class InkController {
     if (this._erasing) this.endErase();
     this.CancelLassoErase();
     if (this.History.redo()) {
+      this.clearSmartScriptRecent();
       this.pruneSelection();
       this.MarkLayerOrderDirty();
       this.invalidate();

@@ -8,6 +8,10 @@ export type { InkWashOptions } from './src/main/ets/settings/AppSettings';
 export { predictInkTail, isUnconfirmedLiftHook } from './src/main/ets/ink/InkPrediction';
 export { InkColor, packArgb, unpackArgb, withAlphaArgb } from './src/main/ets/ink/InkColor';
 export { StrokeAttributes, TaperKind, PenNib, strokeAttributesEffective } from './src/main/ets/ink/StrokeAttributes';
+export { SmartScriptMode, smartScriptOptions, isHandwritingStroke, refineSmartScriptOnline,
+  refineSmartScriptStrokes, adjustSmartScriptSpacing } from './src/main/ets/ink/SmartScriptEngine';
+export type { SmartScriptOptions } from './src/main/ets/ink/SmartScriptLayout';
+export { PressureCurve, PressureCalibration, evaluatePressureCurve } from './src/main/ets/ink/PressureCurve';
 export type { StrokeAttributesInput } from './src/main/ets/ink/StrokeAttributes';
 export { effectiveWidths, applyTaperAt, createTaperProfile, TaperProfile, NoneTaperProfile, VelocityTaperProfile, TailTaperProfile, SimulatedPressureTaperProfile } from './src/main/ets/ink/TaperProfile';
 export type { TaperOptionsInput } from './src/main/ets/ink/TaperProfile';

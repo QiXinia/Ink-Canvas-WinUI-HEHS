@@ -15,6 +15,7 @@ export struct SelectionBar {
   @Prop widthVp: number = 344;
   @Prop cloneMode: boolean = false;
   @Prop hasInk: boolean = true;
+  @Prop hasHandwriting: boolean = false;
   @Prop canRaise: boolean = false;
   @Prop canLower: boolean = false;
   @State private group: string = '';
@@ -29,7 +30,7 @@ export struct SelectionBar {
   }
 
   private activate(key: string): void {
-    if (key === 'colors' || key === 'more' || key === '') this.group = key;
+    if (key === 'colors' || key === 'more' || key === 'smartScript' || key === '') this.group = key;
     else this.onCommand(key);
   }
 
@@ -117,6 +118,9 @@ export struct SelectionBar {
   private More() {
     Scroll() {
       Row() {
+        if (this.hasHandwriting) {
+          this.Item('smartScript', t('controls.selectionToolbar.smartScript'), WindowsGlyph.PenWpf, '✎')
+        }
         Button(t('controls.assistant.status.capturing')).height(44).fontSize(14)
           .constraintSize({ minWidth: 92, maxWidth: 146 }).margin({ left: 3, right: 3 })
           .onClick(() => { this.group = ''; this.onCommand('assistantSelection'); })
@@ -144,12 +148,33 @@ export struct SelectionBar {
     }.scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Auto).layoutWeight(1)
   }
 
+  @Builder
+  private SmartScriptActions() {
+    Scroll() {
+      Row() {
+        this.ScriptAction('smartScriptApply', t('controls.selectionToolbar.smartScriptApply'))
+        this.ScriptAction('smartScriptCharacters', t('settings.writing.smartScript.characterSpacing'))
+        this.ScriptAction('smartScriptLines', t('settings.writing.smartScript.lineSpacing'))
+      }
+    }.scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Auto).layoutWeight(1)
+  }
+
+  @Builder
+  private ScriptAction(key: string, label: string) {
+    Button(label, { type: ButtonType.Normal }).height(44).fontSize(13)
+      .margin({ left: 3, right: 3 }).padding({ left: 10, right: 10 })
+      .borderRadius(8).fontColor(themeTokens(this.dark).accent).backgroundColor(themeTokens(this.dark).accentSoft)
+      .accessibilityText(label).onClick(() => this.onCommand(key))
+  }
+
   build() {
     Row() {
       if (this.group.length) {
         this.Item('', t('controls.selectionToolbar.collapse'), WindowsGlyph.PageLeft, '‹')
         if (this.group === 'colors' && this.hasInk) {
           this.Palette()
+        } else if (this.group === 'smartScript' && this.hasHandwriting) {
+          this.SmartScriptActions()
         } else {
           this.More()
         }

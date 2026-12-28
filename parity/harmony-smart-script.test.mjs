@@ -1,0 +1,201 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+import { InkColor } from '../harmony/core/src/main/ets/ink/InkColor.ts';
+import { InkPoint } from '../harmony/core/src/main/ets/ink/InkPoint.ts';
+import { InkStroke } from '../harmony/core/src/main/ets/ink/InkStroke.ts';
+import { InkDocument } from '../harmony/core/src/main/ets/ink/InkDocument.ts';
+import { StrokeAttributes, TaperKind } from '../harmony/core/src/main/ets/ink/StrokeAttributes.ts';
+import { Point2 } from '../harmony/core/src/main/ets/math/Matrix3x2.ts';
+import { refineScriptGeometry } from '../harmony/core/src/main/ets/ink/SmartScriptGeometry.ts';
+import {
+  SmartScriptMode, adjustSmartScriptSpacing, refineSmartScriptOnline, refineSmartScriptStrokes, smartScriptOptions
+} from '../harmony/core/src/main/ets/ink/SmartScriptEngine.ts';
+import { parseSettings, stringifySettings } from '../harmony/core/src/main/ets/persistence/SettingsCodec.ts';
+import { InkController } from '../harmony/ink/src/main/ets/InkController.ts';
+import { InkTool, PointerKind, PointerSample } from '../harmony/ink/src/main/ets/ControllerTypes.ts';
+
+const vectors = JSON.parse(readFileSync(new URL('../shared/mobile/ink-reference.json', import.meta.url), 'utf8'));
+
+function sample([x, y, pressure, width, time, hardware, tiltX, tiltY]) {
+  return new InkPoint(x, y, pressure, width, time, tiltX, tiltY, hardware);
+}
+
+function restore(input) {
+  const attributes = new StrokeAttributes();
+  attributes.Color = InkColor.fromPackedArgb(input.color);
+  attributes.BaseWidth = input.baseWidth;
+  attributes.IsHighlighter = input.isHighlighter;
+  attributes.HighlighterAlpha = input.highlighterAlpha;
+  attributes.TaperKind = TaperKind.None;
+  const stroke = new InkStroke(attributes);
+  stroke.InkLayerIndex = input.layer;
+  stroke.LayerOrder = input.layerOrder;
+  stroke.IsRecognizedShape = input.recognized;
+  stroke.restorePoints(input.points.map(sample));
+  stroke.complete();
+  return stroke;
+}
+
+function near(value, expected, context, tolerance = 0.002) {
+  assert.ok(Math.abs(value - expected) <= tolerance, `${context} expected ${expected}, observed ${value}`);
+}
+
+for (const fixture of vectors.smartScript.geometry) {
+  test(`Harmony SmartScript geometry matches Windows for ${fixture.id}`, () => {
+    const result = refineScriptGeometry(fixture.input.map(([x, y]) => new Point2(x, y)), fixture.baseWidth,
+      fixture.strength, fixture.straightenStrokes, fixture.optimizeCjk);
+    assert.equal(result.length, fixture.expected.length);
+    result.forEach((point, index) => {
+      near(point.X, fixture.expected[index][0], `point ${index} X`);
+      near(point.Y, fixture.expected[index][1], `point ${index} Y`);
+    });
+  });
+}
+
+for (const fixture of vectors.smartScript.cases) {
+  test(`Harmony SmartScript matches Windows for ${fixture.id}`, () => {
+    const strokes = fixture.strokes.map(restore);
+    const options = smartScriptOptions(fixture.mode, fixture.characterSpacing, fixture.lineSpacing,
+      fixture.straightenStrokes, fixture.alignLines, fixture.optimizeCjk);
+    let actual;
+    if (fixture.operation === 'online') {
+      const updates = refineSmartScriptOnline(strokes[fixture.latestIndex], fixture.recentIndices.map(i => strokes[i]), options);
+      actual = strokes.map(stroke => updates.get(stroke) ?? stroke);
+    } else if (fixture.operation === 'adjustSpacing') {
+      actual = adjustSmartScriptSpacing(strokes, fixture.characterSpacing, fixture.lineSpacing, fixture.optimizeCjk);
+    } else {
+      actual = refineSmartScriptStrokes(strokes, options);
+    }
+    actual ??= strokes;
+    const changed = actual.flatMap((stroke, index) => stroke === strokes[index] ? [] : [index]);
+    assert.deepEqual(changed, fixture.expected.map(row => row.index));
+    for (const expected of fixture.expected) {
+      const stroke = actual[expected.index];
+      const input = expected.stroke;
+      assert.equal(stroke.Id === strokes[expected.index].Id, expected.idPreserved);
+      assert.equal(stroke.InkLayerIndex, input.layer);
+      assert.equal(stroke.LayerOrder, input.layerOrder);
+      assert.equal(stroke.Attributes.Color.packedArgb() >>> 0, input.color);
+      assert.equal(stroke.Attributes.BaseWidth, input.baseWidth);
+      assert.equal(stroke.IsCompleted, true);
+      assert.equal(stroke.Count, input.points.length);
+      stroke.Points.forEach((point, index) => {
+        const ref = sample(input.points[index]);
+        for (const field of ['X', 'Y', 'Width', 'TimeMs', 'TiltX', 'TiltY']) near(point[field], ref[field], `${expected.index}/${index} ${field}`);
+        near(point.Pressure, ref.Pressure, `${expected.index}/${index} pressure`, 0.00001);
+        assert.equal(point.HasPressure, ref.HasPressure);
+      });
+    }
+  });
+}
+
+function board() {
+  const controller = new InkController();
+  controller.RecognizeShapes = false;
+  controller.CurrentAttributes.TaperKind = TaperKind.None;
+  return controller;
+}
+
+function write(controller, points, time = 0, x = 0, y = 0, canceled = false) {
+  const packet = ([px, py, pressure, , timestamp, hardware, tiltX, tiltY]) => new PointerSample(
+    1, px + x, py + y, pressure, 0, 0, PointerKind.Pen, time + timestamp, false, false, tiltX, tiltY, hardware);
+  controller.onPointerDown(packet(points[0]));
+  for (const point of points.slice(1)) controller.onPointerMove(packet(point));
+  controller.onPointerUp(packet(points.at(-1)), canceled);
+}
+
+test('Harmony online SmartScript commits the new stroke and neighbor updates as one history action', () => {
+  const fixture = vectors.smartScript.cases.find(item => item.id === 'mixed-strong');
+  const controller = board();
+  controller.SmartScriptMode = SmartScriptMode.Strong;
+  write(controller, fixture.strokes[0].points, 1);
+  write(controller, fixture.strokes[1].points, 200);
+  const previous = controller.Document.Strokes.slice();
+  write(controller, fixture.strokes[2].points, 400);
+  assert.equal(controller.History.UndoCount, 3);
+  const refined = controller.Document.Strokes.slice();
+  assert.ok(refined[0] !== previous[0] || refined[1] !== previous[1]);
+  assert.equal(refined.length, 3);
+  controller.Undo();
+  assert.deepEqual(controller.Document.Strokes, previous);
+  controller.Redo();
+  assert.deepEqual(controller.Document.Strokes, refined);
+  controller.Undo();
+  controller.SmartScriptMode = SmartScriptMode.Off;
+  write(controller, fixture.strokes[2].points, 650);
+  assert.equal(controller.Document.Strokes[0], previous[0]);
+  assert.equal(controller.Document.Strokes[1], previous[1]);
+  assert.equal(controller.History.RedoCount, 0);
+});
+
+test('Harmony SmartScript filters canceled input, annotations, tool switches and page/layer boundaries', () => {
+  const fixture = vectors.smartScript.cases.find(item => item.id === 'mixed-strong');
+  const controller = board();
+  controller.SmartScriptMode = SmartScriptMode.Strong;
+  write(controller, fixture.strokes[0].points, 1, 0, 0, true);
+  const canceled = controller.Document.Strokes[0];
+  const off = board();
+  write(off, fixture.strokes[0].points, 1, 0, 0, true);
+  assert.deepEqual(canceled.Points, off.Document.Strokes[0].Points);
+  const old = controller.Document;
+  controller.BindDocument(new InkDocument());
+  controller.Document.restoreInkLayers(2);
+  write(controller, fixture.strokes[1].points, 220);
+  const layerZero = controller.Document.Strokes[0];
+  assert.equal(controller.SetActiveInkLayer(1), true);
+  controller.Tool = InkTool.Highlighter;
+  write(controller, fixture.strokes[0].points, 360);
+  const marker = controller.Document.Strokes[1];
+  assert.equal(marker.Attributes.IsHighlighter, true);
+  const shape = restore(fixture.strokes[1]);
+  shape.IsRecognizedShape = true;
+  shape.InkLayerIndex = 1;
+  controller.Document.add(shape);
+  controller.Tool = InkTool.Pen;
+  write(controller, fixture.strokes[0].points, 500, 0, 0, true);
+  assert.equal(controller.RefineHandwriting(false), true);
+  assert.equal(controller.Document.Strokes[0], layerZero);
+  assert.equal(controller.Document.Strokes[1], marker);
+  assert.equal(controller.Document.Strokes[2], shape);
+  assert.equal(old.Strokes[0], canceled);
+  const committed = controller.Document.Strokes[3];
+  controller.Undo();
+  assert.notEqual(controller.Document.Strokes[3], committed);
+  controller.Redo();
+  assert.equal(controller.Document.Strokes[3], committed);
+});
+
+test('Harmony on-demand SmartScript works with online Off, preserves unselected ink and persists settings', () => {
+  const fixture = vectors.smartScript.cases.find(item => item.id === 'mixed-strong');
+  const controller = board();
+  const strokes = fixture.strokes.map(restore);
+  controller.Document.addRange(strokes);
+  controller.Tool = InkTool.Select;
+  controller.Selection = [strokes[0]];
+  assert.equal(controller.HasHandwritingSelection, true);
+  assert.equal(controller.RefineHandwriting(true), true);
+  assert.notEqual(controller.Document.Strokes[0], strokes[0]);
+  assert.equal(controller.Document.Strokes[1], strokes[1]);
+  assert.equal(controller.Selection[0], controller.Document.Strokes[0]);
+  controller.Undo();
+  assert.equal(controller.Document.Strokes[0], strokes[0]);
+  const established = { smartScript: 3, smartScriptCharacterSpacing: 1.2, smartScriptLineSpacing: 1.4,
+    smartScriptStraightenStrokes: false, smartScriptAlignLines: false };
+  const settings = parseSettings(JSON.stringify({ canvas: established }));
+  const saved = parseSettings(stringifySettings(settings));
+  for (const [key, expected] of Object.entries(established)) assert.equal(saved.canvas[key], expected);
+  assert.equal(parseSettings('{}').canvas.smartScript, SmartScriptMode.Off);
+});
+
+test('Harmony SmartScript bounds online work during continuous handwriting', () => {
+  const fixture = vectors.smartScript.geometry[0];
+  const controller = board();
+  controller.SmartScriptMode = SmartScriptMode.Strong;
+  const points = fixture.input.map(([x, y], i) => [x, y, 0.65, 3, i * 5, true, 8, -6]);
+  const start = performance.now();
+  for (let i = 0; i < 65; i++) write(controller, points, i * 100, (i % 12) * 72, Math.floor(i / 12) * 130);
+  assert.equal(controller.Document.Count, 65);
+  assert.equal(controller.History.UndoCount, 65);
+  assert.ok(performance.now() - start < 1500);
+});
