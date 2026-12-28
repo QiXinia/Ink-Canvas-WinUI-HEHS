@@ -213,6 +213,8 @@ import { KeyCode } from '@kit.InputKit';
 import { promptAction, matrix4, componentSnapshot, window, screenshot } from '@kit.ArkUI';
 import { registerInkIconFonts } from './InkIconFonts';
 import { OfficeMedia, OfficePage, OfficePageSource, OFFICE_RENDERER_URL, officeRendererResource } from './OfficePageSource';
+import { encodeEnbFile, readEnbFile } from './EnbFiles';
+import { enbHasUnsupportedContent } from './EnbModel';
 import { CoursewarePdfSource, PDF_READER_URL, PdfWebBridge, pdfReaderResource } from './LocalPdfSource';
 import type { ProtectedPdfStroke } from './LocalPdfSource';
 import type { SourceDocument } from '@inkcanvas/platform';
@@ -2418,7 +2420,7 @@ struct Index {
           widthVp: this.selectionToolbarWidth, cloneMode: this.cloneMode, hasInk: this.hasInkSelection,
           hasHandwriting: this.hasHandwritingSelection,
           historyRevision: this.selectionToolbarHistory,
-          characterSpacing: this.selectionCharacterSpacing, lineSpacing: this.selectionLineSpacing,
+          characterSpacing: $selectionCharacterSpacing, lineSpacing: $selectionLineSpacing,
           canRaise: this.canRaiseSelection, canLower: this.canLowerSelection,
           onCommand: (key: string) => this.handleSelectionCommand(key),
           onColor: (packed: number) => this.recolorSelection(packed),
@@ -3907,6 +3909,7 @@ struct Index {
             this.ToolEntry(t('app.board.openBoard.title'), 'openBoard')
             this.ToolEntry(t('app.menu.savePage'), 'saveBoardPage')
             this.ToolEntry(t('app.menu.saveBoard'), 'saveBoard')
+            this.ToolEntry(t('dialogs.common.export') + ' ENB…', 'saveEnb')
             this.ToolEntry(t('app.menu.saveUink'), 'saveUink')
           }
           if (this.mode === 'courseware') {
@@ -6717,6 +6720,7 @@ struct Index {
     if ((characters === undefined || characters === this.controller.SelectionCharacterSpacing) &&
       (lines === undefined || lines === this.controller.SelectionLineSpacing)) return;
     if (!this.controller.AdjustSelectionSpacing(characters, lines)) this.showSmartScriptNoChange();
+    this.refreshSelectionSpacing();
   }
 
   private refreshSelectionSpacing(): void {
@@ -7517,6 +7521,35 @@ struct Index {
     }
   }
 
+  private async saveEnb(): Promise<void> {
+    if (this.boardFileBusy) return;
+    this.boardFileBusy = true;
+    try {
+      this.controller.FlushTouchLift();
+      this.rememberBoardPage();
+      const pack = this.mainBoard.toPack(this.mainBoard.Pages.map((_, index: number): number => index));
+      const sideContent = this.sideBoard?.Pages.some((page) => page.HasContent) ?? this.boardArchive?.SideJson != null;
+      if (sideContent || enbHasUnsupportedContent(pack)) {
+        const choice = await this.getUIContext().getPromptAction().showDialog({
+          title: t('dialogs.common.export') + ' ENB', message: t('app.board.enbExportLimitations'),
+          buttons: [{ text: t('dialogs.common.cancel'), color: '#666666' },
+            { text: t('dialogs.common.export'), color: '#0067C0' }]
+        });
+        if (choice.index !== 1) return;
+      }
+      const bytes = encodeEnbFile(pack);
+      const uris = await new picker.DocumentViewPicker().save({ newFileNames: ['board.enb'],
+        fileSuffixChoices: ['EasiNote ENB|.enb'] });
+      if (uris.length === 0) return;
+      await writeBoardArchive(uris[0], bytes);
+      promptAction.showToast({ message: t('app.board.saved'), duration: 2000 });
+    } catch (error) {
+      promptAction.showToast({ message: t('dialogs.toast.saveFailed'), duration: 2000 });
+    } finally {
+      this.boardFileBusy = false;
+    }
+  }
+
   private async loadBoard(entireBoard: boolean = true): Promise<void> {
     if (this.boardFileBusy) {
       return;
@@ -7525,7 +7558,7 @@ struct Index {
     try {
       const docPicker = new picker.DocumentViewPicker();
       const uris = await docPicker.select({ maxSelectNumber: 1,
-        fileSuffixFilters: [t('board.canvas.whiteboard').replace(/\|/g, ' ') + '|.icink,.icboard,.uink'] });
+        fileSuffixFilters: [t('board.canvas.whiteboard').replace(/\|/g, ' ') + '|.icink,.icboard,.uink,.enb'] });
       if (uris.length === 0) {
         return;
       }
@@ -7545,9 +7578,9 @@ struct Index {
         }
         await this.applyBoardFile(uris[0]);
       } else {
-        const result = await readBoardArchive(uris[0]);
         const incoming = new BoardDocument();
-        incoming.loadJson(result.Json);
+        if (coursewareFileName(uris[0]).toLowerCase().endsWith('.enb')) incoming.loadPack(await readEnbFile(uris[0]));
+        else incoming.loadJson((await readBoardArchive(uris[0])).Json);
         const current = this.board.Current;
         if (current.HasContent) {
           const confirm = await this.getUIContext().getPromptAction().showDialog({
@@ -7648,12 +7681,21 @@ struct Index {
   }
 
   private async applyBoardFile(uri: string): Promise<boolean> {
+    if (coursewareFileName(uri).toLowerCase().endsWith('.enb')) {
+      const board = new BoardDocument();
+      board.loadPack(await readEnbFile(uri));
+      return await this.applyBoardDocument(board, null);
+    }
     return await this.applyBoardArchive(await readBoardArchive(uri));
   }
 
   private async applyBoardArchive(archive: BoardArchive): Promise<boolean> {
     const main = new BoardDocument();
     main.loadJson(archive.Json);
+    return await this.applyBoardDocument(main, archive);
+  }
+
+  private async applyBoardDocument(main: BoardDocument, archive: BoardArchive | null): Promise<boolean> {
     // Parse the incoming archive first. Cancelling an export leaves both current documents untouched.
     if (!await this.prepareBoardInsertion()) return false;
     this.releaseBoardPixelMaps();
@@ -11718,6 +11760,11 @@ struct Index {
     if (id === 'saveBoardPage' || id === 'saveBoard') {
       this.toolsOpen = false;
       void this.saveBoard(id === 'saveBoard');
+      return;
+    }
+    if (id === 'saveEnb') {
+      this.toolsOpen = false;
+      void this.saveEnb();
       return;
     }
     if (id === 'desktopMcp' || id === 'desktopScreenCapture') {

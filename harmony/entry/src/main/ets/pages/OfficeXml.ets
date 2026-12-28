@@ -1,6 +1,7 @@
 import { xml } from '@kit.ArkTS';
+import type { EnbElement } from './EnbModel';
 
-export class OfficeElement {
+export class OfficeElement implements EnbElement {
   readonly attributes: Map<string, string> = new Map();
   readonly children: OfficeElement[] = [];
   readonly name: string;
@@ -47,8 +48,9 @@ function localName(name: string): string {
   return name.substring(name.lastIndexOf(':') + 1);
 }
 
-export function readOfficeXml(bytes: Uint8Array): OfficeElement {
-  if (bytes.length > 8 * 1024 * 1024) throw new Error('Office XML 超过读取上限');
+export function readOfficeXml(bytes: Uint8Array, maxBytes: number = 8 * 1024 * 1024,
+  maxNodes: number = 100000): OfficeElement {
+  if (bytes.length > maxBytes) throw new Error('Office XML 超过读取上限');
   const document = new OfficeElement('', null);
   let current = document;
   let count = 0;
@@ -60,7 +62,7 @@ export function readOfficeXml(bytes: Uint8Array): OfficeElement {
     ignoreNameSpace: true,
     tokenValueCallbackFunction: (event: xml.EventType, info: xml.ParseInfo): boolean => {
       if (event === xml.EventType.START_TAG) {
-        if (++count > 100000 || info.getDepth() > 96) return false;
+        if (++count > maxNodes || info.getDepth() > 96) return false;
         const child = new OfficeElement(localName(info.getName()), current);
         current.children.push(child);
         current = child;

@@ -56,6 +56,7 @@ export interface BoardPageInput {
 }
 
 export class BoardPage {
+  Id: string | undefined = undefined;
   Paper: string | undefined = undefined;
   GridSpacing: number | undefined = undefined;
   Name: string | undefined = undefined;
@@ -447,7 +448,7 @@ export class BoardDocument {
       }
       const dotted = page.Paper === 'Dotted' || (!page.Paper && this.Background === BoardBackground.Dotted);
       pages.push({
-        Strokes: strokes, Images: images, Media: media,
+        Id: page.Id, Strokes: strokes, Images: images, Media: media,
         InkLayerCount: page.Document.InkLayerCount > 1 ? page.Document.InkLayerCount : undefined,
         Background: dotted ? 'Grid' : page.Paper, AndroidDotted: dotted ? true : undefined,
         AndroidLayer: page.ActiveInkLayer > 0 ? page.ActiveInkLayer : undefined,
@@ -478,7 +479,7 @@ export class BoardDocument {
   // A raw stroke list cannot preserve an explicitly selected paper or grid spacing.
   savePageJson(index: number): string {
     const page = this.Pages[index];
-    if (!page.Paper && page.GridSpacing === undefined && this.Background !== BoardBackground.Dotted &&
+    if (!page.Id && !page.Paper && page.GridSpacing === undefined && this.Background !== BoardBackground.Dotted &&
       page.Images.length === 0 && page.Media.length === 0 && page.Document.InkLayerCount === 1 &&
       page.TextObjects === undefined && page.FormulaObjects === undefined) {
       return stringifyIcink(page.Document.Strokes);
@@ -512,10 +513,15 @@ export class BoardDocument {
       this.GridSpacing = 40;
       return;
     }
+    this.loadPack(pack);
+  }
+
+  loadPack(pack: BoardPackSummary): void {
     const pages: BoardPage[] = [];
     for (let i = 0; i < pack.Pages.length; i++) {
       const source = pack.Pages[i];
       const page = new BoardPage();
+      page.Id = source.Id;
       const strokes: InkStroke[] = [];
       for (let s = 0; s < source.Strokes.length; s++) {
         strokes.push(strokeFromSummary(source.Strokes[s]));

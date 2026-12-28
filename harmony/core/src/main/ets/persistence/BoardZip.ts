@@ -34,7 +34,7 @@ export function isBoardZip(bytes: Uint8Array): boolean {
 }
 
 export async function readBoardZip(bytes: Uint8Array, inflate: InflateEntry, requiredPart: string = 'board.json',
-  maxBytes: number = MAX_BOARD_BYTES): Promise<Map<string, Uint8Array>> {
+  maxBytes: number = MAX_BOARD_BYTES, maxEntries: number = 10000): Promise<Map<string, Uint8Array>> {
   if (bytes.length > maxBytes || bytes.length < 22) {
     throw new Error('画板包大小无效');
   }
@@ -51,7 +51,7 @@ export async function readBoardZip(bytes: Uint8Array, inflate: InflateEntry, req
   const count = zip.getUint16(end + 10, true);
   const directory = zip.getUint32(end + 16, true);
   if (count !== zip.getUint16(end + 8, true) || directory + zip.getUint32(end + 12, true) !== end ||
-    count === 0 || count > 10000) {
+    count === 0 || count > maxEntries) {
     throw new Error('画板包目录无效');
   }
   const entries = new Map<string, Uint8Array>();
@@ -89,7 +89,7 @@ export async function readBoardZip(bytes: Uint8Array, inflate: InflateEntry, req
     }
     entries.set(name, plain);
   }
-  if (cursor !== end || !entries.has(requiredPart)) {
+  if (cursor !== end || (requiredPart.length > 0 && !entries.has(requiredPart))) {
     throw new Error('ZIP 包缺少有效的 ' + requiredPart);
   }
   return entries;

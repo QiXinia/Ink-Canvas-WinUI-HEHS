@@ -175,6 +175,7 @@ export struct PhoneWorkspace {
         new PhoneTool('boardLibrary', t('app.module.library'), WindowsGlyph.Library),
         new PhoneTool('openBoard', t('board.file.openBoard'), WindowsGlyph.OpenStrokes),
         new PhoneTool('saveBoard', t('app.menu.saveBoard'), WindowsGlyph.SaveStrokes),
+        new PhoneTool('saveEnb', t('dialogs.common.export') + ' ENB…', WindowsGlyph.SaveStrokes),
         new PhoneTool('openBoardPage', t('app.menu.openPage'), WindowsGlyph.AddPage),
         new PhoneTool('saveBoardPage', t('app.menu.savePage'), WindowsGlyph.SaveStrokes),
         new PhoneTool('insertImage', t('board.more.insertImage'), WindowsGlyph.InsertMedia),
@@ -273,6 +274,7 @@ export struct PhoneWorkspace {
         tools.push(new PhoneTool('boardLibrary', t('app.module.library'), WindowsGlyph.Library));
         tools.push(new PhoneTool('layers', t('app.module.inkLayers'), WindowsGlyph.MapLayers));
         tools.push(new PhoneTool('saveBoard', t('app.menu.saveBoard'), WindowsGlyph.SaveStrokes));
+        tools.push(new PhoneTool('saveEnb', t('dialogs.common.export') + ' ENB…', WindowsGlyph.SaveStrokes));
         tools.push(new PhoneTool('pages', t('board.more.pageManagement'), WindowsGlyph.SlideList));
         tools.push(new PhoneTool('paper', t('board.more.canvasPaper'), WindowsGlyph.BoardWpf));
         tools.push(new PhoneTool('boardSide', this.sideBoard ? t('app.menu.backToMainBoard') : t('app.menu.editSideBoard'), WindowsGlyph.BoardWpf));

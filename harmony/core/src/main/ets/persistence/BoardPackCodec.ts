@@ -41,6 +41,7 @@ export interface BoardAssetSummary {
 }
 
 export interface BoardPageSummary {
+  Id?: string;
   InkLayerCount?: number;
   Background?: string;
   /** Android's dotted grid remains a standard Grid on readers without the extension. */
@@ -303,6 +304,8 @@ function parsePage(raw: object): BoardPageSummary {
     }
   }
   const page: BoardPageSummary = { Strokes: strokes, Images: images, Media: media };
+  const pageId = str(dict['Id'], '');
+  if (/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(pageId)) page.Id = pageId.toLowerCase();
   const layers = Math.trunc(num(dict['InkLayerCount'], 1));
   if (layers > 1) page.InkLayerCount = Math.min(layers, 64);
   const active = Math.trunc(num(dict['AndroidLayer'], 0));

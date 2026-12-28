@@ -89,7 +89,8 @@ export { InkCastClient } from './src/main/ets/net/InkCastClient';
 export type { InkCastEvent } from './src/main/ets/net/InkCastClient';
 export type { SourceDocument } from './src/main/ets/storage/DocumentIO';
 export { readDocumentBuffer, writeDocumentBytes, copyDocumentFile } from './src/main/ets/storage/DocumentIO';
-export { decodeBoardArchive, readBoardArchive, writeBoardArchive, saveLibraryBoard, readOfficePackage } from './src/main/ets/storage/BoardFiles';
+export { decodeBoardArchive, readBoardArchive, writeBoardArchive, saveLibraryBoard, readOfficePackage,
+  readBoardZipFile } from './src/main/ets/storage/BoardFiles';
 export { BoardCloud } from './src/main/ets/net/BoardCloud';
 export type { CloudBoardEntry } from './src/main/ets/net/BoardCloud';
 export { DesktopMcp } from './src/main/ets/net/DesktopMcp';

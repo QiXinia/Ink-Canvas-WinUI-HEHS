@@ -365,7 +365,7 @@ export function symbolForTool(id: string): string {
   if (id === 'physicsLab') return 'timer';
   if (id === 'smartScriptPage') return 'square_and_pencil';
   if (id === 'scoreboard') return 'doc_text';
-  if (id === 'saveAnnotatedPdf' || id === 'saveBoardPage' || id === 'saveBoard' || id === 'saveUink') return 'save';
+  if (id === 'saveAnnotatedPdf' || id === 'saveBoardPage' || id === 'saveBoard' || id === 'saveUink' || id === 'saveEnb') return 'save';
   if (id === 'openBoardPage' || id === 'openBoard') return 'folder';
   if (id === 'boardCloud') return 'arrow_sync';
   if (id === 'paperScan' || id === 'visualizer') return 'camera';
@@ -384,7 +384,7 @@ export function fluentCodepointForTool(id: string): number {
     case 'laser': return WindowsGlyph.Laser;
     case 'courseware': return WindowsGlyph.Pdf;
     case 'boardLibrary': return WindowsGlyph.SlideList;
-    case 'saveAnnotatedPdf': case 'saveBoardPage': case 'saveBoard': case 'saveUink': return WindowsGlyph.SaveStrokes;
+    case 'saveAnnotatedPdf': case 'saveBoardPage': case 'saveBoard': case 'saveUink': case 'saveEnb': return WindowsGlyph.SaveStrokes;
     case 'openBoardPage': case 'openBoard': return WindowsGlyph.OpenStrokes;
     case 'inkCast': return 0xF26D; // Cast 24
     case 'shareCanvas': return WindowsGlyph.Share;

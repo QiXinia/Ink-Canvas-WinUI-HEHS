@@ -47,6 +47,19 @@ export async function readOfficePackage(path: string, requiredPart: string): Pro
   }
 }
 
+export async function readBoardZipFile(path: string, maxFileBytes: number, maxExpandedBytes: number,
+  maxEntries: number): Promise<Map<string, Uint8Array>> {
+  const file = await fileIo.open(path, fileIo.OpenMode.READ_ONLY);
+  try {
+    const size = (await fileIo.stat(file.fd)).size;
+    if (size <= 0 || size > maxFileBytes) throw new Error('Board ZIP file size exceeds the limit');
+    const bytes = await readDocumentBuffer(file.fd, size, 'Board ZIP file is incomplete');
+    return await readBoardZip(new Uint8Array(bytes), inflateEntry, '', maxExpandedBytes, maxEntries);
+  } finally {
+    await fileIo.close(file);
+  }
+}
+
 export async function readBoardArchive(uri: string): Promise<BoardArchive> {
   const file = await fileIo.open(uri, fileIo.OpenMode.READ_ONLY);
   try {

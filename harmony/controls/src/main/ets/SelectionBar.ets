@@ -19,8 +19,8 @@ export struct SelectionBar {
   @Prop canRaise: boolean = false;
   @Prop canLower: boolean = false;
   @Prop @Watch('resetMenu') historyRevision: number = 0;
-  @Prop characterSpacing: number = 1;
-  @Prop lineSpacing: number = 1;
+  @Link characterSpacing: number;
+  @Link lineSpacing: number;
   @State private group: string = '';
   onCommand: (key: string) => void = () => {};
   onArrange: (layer: number) => void = () => {};
@@ -196,26 +196,30 @@ export struct SelectionBar {
   }
 
   @Builder
-  private SmartScriptSpacingActions(characters: boolean) {
+  private SmartScriptSpacingActions() {
     Row({ space: 4 }) {
-      if (characters) {
-        this.ScriptRatio('scriptCharTighter', '85%', t('controls.selectionToolbar.charTighter'), this.characterSpacing === 0.85)
-        this.ScriptRatio('scriptCharStandard', '100%', t('controls.selectionToolbar.charStandard'), this.characterSpacing === 1)
-        this.ScriptRatio('scriptCharWider', '120%', t('controls.selectionToolbar.charWider'), this.characterSpacing === 1.2)
+      if (this.group === 'scriptCharacters') {
+        this.ScriptRatio('scriptCharTighter', 85, t('controls.selectionToolbar.charTighter'))
+        this.ScriptRatio('scriptCharStandard', 100, t('controls.selectionToolbar.charStandard'))
+        this.ScriptRatio('scriptCharWider', 120, t('controls.selectionToolbar.charWider'))
       } else {
-        this.ScriptRatio('scriptLineTighter', '88%', t('controls.selectionToolbar.lineTighter'), this.lineSpacing === 0.88)
-        this.ScriptRatio('scriptLineStandard', '100%', t('controls.selectionToolbar.lineStandard'), this.lineSpacing === 1)
-        this.ScriptRatio('scriptLineWider', '118%', t('controls.selectionToolbar.lineWider'), this.lineSpacing === 1.18)
+        this.ScriptRatio('scriptLineTighter', 88, t('controls.selectionToolbar.lineTighter'))
+        this.ScriptRatio('scriptLineStandard', 100, t('controls.selectionToolbar.lineStandard'))
+        this.ScriptRatio('scriptLineWider', 118, t('controls.selectionToolbar.lineWider'))
       }
     }.layoutWeight(1)
   }
 
+  private spacingPercent(): number {
+    return Math.round((this.group === 'scriptCharacters' ? this.characterSpacing : this.lineSpacing) * 100);
+  }
+
   @Builder
-  private ScriptRatio(key: string, value: string, label: string, selected: boolean) {
-    Button(value, { type: ButtonType.Normal }).layoutWeight(1).height(44).padding({ left: 0, right: 0 })
-      .fontSize(13).borderRadius(8).fontColor(selected ? Color.White : themeTokens(this.dark).accent)
-      .backgroundColor(selected ? '#FF0067C0' : themeTokens(this.dark).accentSoft)
-      .accessibilityText(label + ' ' + value).accessibilitySelected(selected).bindTips(label)
+  private ScriptRatio(key: string, value: number, label: string) {
+    Button(value + '%', { type: ButtonType.Normal }).layoutWeight(1).height(44).padding({ left: 0, right: 0 })
+      .fontSize(13).borderRadius(8).fontColor(this.spacingPercent() === value ? Color.White : themeTokens(this.dark).accent)
+      .backgroundColor(this.spacingPercent() === value ? '#FF0067C0' : themeTokens(this.dark).accentSoft)
+      .accessibilityText(label + ' ' + value + '%').accessibilitySelected(this.spacingPercent() === value).bindTips(label)
       .onClick(() => this.onCommand(key))
   }
 
@@ -238,7 +242,7 @@ export struct SelectionBar {
         } else if (this.group === 'smartScript' && this.hasHandwriting) {
           this.SmartScriptActions()
         } else if ((this.group === 'scriptCharacters' || this.group === 'scriptLines') && this.hasHandwriting) {
-          this.SmartScriptSpacingActions(this.group === 'scriptCharacters')
+          this.SmartScriptSpacingActions()
         } else {
           this.More()
         }

@@ -126,7 +126,7 @@ export { parseIcink, stringifyIcink, icinkRoundtrip } from './src/main/ets/persi
 export type { IcinkStrokeSummary, IcinkPointRow } from './src/main/ets/persistence/IcinkCodec';
 export { parseBoardPack, stringifyBoardPack, boardRoundtrip } from './src/main/ets/persistence/BoardPackCodec';
 export { BoardArchive } from './src/main/ets/persistence/BoardArchive';
-export { MAX_BOARD_BYTES, readBoardZip } from './src/main/ets/persistence/BoardZip';
+export { MAX_BOARD_BYTES, readBoardZip, writeBoardZip } from './src/main/ets/persistence/BoardZip';
 export type {
   BoardPackSummary,
   BoardPageSummary,
