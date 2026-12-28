@@ -70,7 +70,15 @@ function evaluateExperiment(xml,id) {
       }
       return .3*Math.sin(2*Math.PI*t*(source==='audio'?440:2+channel))
     }
-    for(let start=0;start<total;start+=step){
+    if(spec.sources.includes('spectroscopy')){
+      const positions=Array.from({length:61},(_,i)=>200+2*i)
+      const line=positions.map(x=>.12+.68*Math.exp(-.5*((x-240)/5)**2))
+      assertSpectrum(model.spectrum({t:.1,positions,redLinear:line,greenLinear:line,blueLinear:line,
+        aperture:1,iso:100,shutterSpeed:1/60}))
+      model.calibrate([200,420,320,660])
+      function assertSpectrum(valid){if(!valid)throw Error('invalid')}
+    }
+    for(let start=0;start<total&&!spec.sources.includes('spectroscopy');start+=step){
       for (const source of spec.sources) {
         const count=InkSignals.fields[source]||1
         const rows=Array.from({length:step},(_,k)=>{
@@ -105,7 +113,7 @@ function evaluateExperiment(xml,id) {
     })
     // Output declarations are visual previews. Do not count these as
     // active experiments or read a microphone as a side effect of import.
-    const mode=spec.plan.preview?'preview':spec.sources.includes('depth')?'depth-data':'samples'
+    const mode=spec.sources.includes('spectroscopy')?'spectral-data':spec.plan.preview?'preview':spec.sources.includes('depth')?'depth-data':'samples'
     return {phase:graphs.some(g=>g.count>0)?mode:'empty',graphs}
   } catch (e) {
     const failure=['invalid','unsupported','budget'].includes(e.message)?e.message:'unexpected'
@@ -199,6 +207,13 @@ export async function checkLocalExperiments(js,path) {
       assert(Math.abs(trigger.mean-dt)<.11,name+' interval '+trigger.mean+' s')
     })
   }
+  check('spectroscopy',(raw,calibrated)=>{
+    assert.equal(raw.unit,'a.u.')
+    assert.equal(raw.peak,240)
+    assert(Math.abs(raw.max-.8)<1e-6)
+    assert.equal(calibrated.peak,500)
+    assert.equal(calibrated.count,61)
+  },'spectral-data')
   check('depth',g=>{
     assert.equal(g.unit,'m')
     assert(Math.abs(g.min-.75)<.002 && Math.abs(g.max-1.25)<.002)

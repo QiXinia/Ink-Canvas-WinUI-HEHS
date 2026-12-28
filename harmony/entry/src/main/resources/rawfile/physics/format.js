@@ -151,12 +151,15 @@
   const exposureKeys=['iso','shutterSpeed','aperture']
   const linearKeys=['linearRed','linearGreen','linearBlue']
   const opticalDetails=[...exposureKeys,...linearKeys,'luminance']
-  function photometricSensor(node){
+  function opticalSensor(node,spectrum){
     // The native hosts only support the central patch and automatic exposure.
     // Never silently substitute a new area or a manual exposure target.
     const supported=['x1','x2','y1','y2','feature','auto_exposure','aeStrategy']
+    // The host controls focus and exposure. An infinity preset is a hint
+    // on some spectrometers; we never execute lens commands from a file.
+    if(spectrum && attr(node,'locked')==='focus_distance=0')supported.push('locked')
     if(Array.from(node.attributes).some(a=>!supported.includes(a.name))||
-      attr(node,'feature')!=='photometric'||!bool(node,'auto_exposure',true)||
+      attr(node,'feature')!==(spectrum?'spectroscopy':'photometric')||!bool(node,'auto_exposure',true)||
       !['','avoidOverexposure','prioritizeFramerate'].includes(attr(node,'aeStrategy'))||
       ['x1','y1'].some(key=>num(node,key,null)!==.4)||
       ['x2','y2'].some(key=>num(node,key,null)!==.6))unsupported()
@@ -210,9 +213,10 @@
         Array.from(node.attributes).some(a=>!['mode','x1','x2','y1','y2'].includes(a.name))||
         ['x1','y1'].some(k=>num(node,k,.4)!==.4)||['x2','y2'].some(k=>num(node,k,.6)!==.6))unsupported()
     }
-    if(camera)photometricSensor(node)
+    const spectrum=camera&&attr(node,'feature')==='spectroscopy'
+    if(camera)opticalSensor(node,spectrum)
     if (!(audio || camera || depth || location || node.localName === 'sensor')) unsupported()
-    const source = depth ? 'depth' : camera ? 'camera' : audio ? 'audio' : location ? 'location' : sensorIds.get(attr(node,'type'))
+    const source = spectrum ? 'spectroscopy' : depth ? 'depth' : camera ? 'camera' : audio ? 'audio' : location ? 'location' : sensorIds.get(attr(node,'type'))
     if (!source || bool(node,'preferUncalibrated') || node.hasAttribute('nameFilter') || node.hasAttribute('typeFilter')) unsupported()
     const rate = num(node,'rate',audio ? 48000 : 0,0,48000,audio)
     if (audio && ![8000,16000,44100,48000].includes(rate)) unsupported()
@@ -220,7 +224,7 @@
     const strategy = attr(node,'rateStrategy','auto')
     if (!['auto','request','generate','limit'].includes(strategy)) unsupported()
     const stride = num(node,'stride',1,1,65536,true)
-    const available = depth ? ['t','z'] : camera ? photometry : audio ? ['out','rate'] : location ? ['t','lat','lon','z','v','accuracy'] :
+    const available = spectrum ? ['pixelPosition','t'] : depth ? ['t','z'] : camera ? photometry : audio ? ['out','rate'] : location ? ['t','lat','lon','z','v','accuracy'] :
       S.fields[source] ? ['t','x','y','z','abs'] : ['t','x']
     const extras = camera ? opticalDetails : location ? ['z','zwgs84','dir','zAccuracy','status','satellites'] : source==='magnetic' ? ['accuracy'] : []
     const columns = children(node).map(el => {
@@ -251,7 +255,7 @@
     return {text,header}
   }
   function parseViews(root,ref,local) {
-    const graphs = [], metrics = [], controls = [], buttons = [], notes = []
+    const graphs = [], metrics = [], controls = [], buttons = [], notes = [], picks=[]
     const translated=(el,n=80)=>local.text(attr(el,'label'),n)
     const valueRef=el=>ref(name(el))
     function maps(el,exact) {
@@ -373,7 +377,6 @@
       }else if(kind==='geometry'||kind==='scale'){
         drawing(el,kind,view,visible,transforms)
       }else if(kind==='graph'){
-        if(children(el,'output').length)unsupported()
         const logX=bool(el,'logX'),logY=bool(el,'logY')
         const xUnit=unit(attr(el,'unitX')),yUnit=unit(attr(el,'unitY')),byAxis=new Map()
         if(attr(el,'style')==='map'||children(el,'input').some(axis=>attr(axis,'style')==='map')){
@@ -399,7 +402,14 @@
           return
         }
         let x=null
+        const targets=children(el,'output')
+        if(targets.length){
+          if(picks.length||targets.length!==4||!el.hasAttribute('pickLabel')||
+            targets.some((axis,i)=>attr(axis,'axis')!==(i%2?'xcal':'x')||Array.from(axis.attributes).some(a=>!['label','axis'].includes(a.name))))unsupported()
+          picks.push(...targets.map(valueRef))
+        }
         for(const axis of children(el)){
+          if(axis.localName==='output')continue
           if(axis.localName!=='input')unsupported()
           const id=valueRef(axis),role=attr(axis,'axis','y')
           if(role==='x')x=id
@@ -453,7 +463,7 @@
       }
     }
     if(graphs.length>24||metrics.length>64||controls.length>32||buttons.length>48||notes.length>64)budget()
-    return {graphs,metrics,controls,buttons,notes}
+    return {graphs,metrics,controls,buttons,notes,picks}
   }
   function parse(xml,locale='') {
     if (typeof xml !== 'string' || xml.length > 4194304 || new TextEncoder().encode(xml).length > 4194304 ||
@@ -525,7 +535,7 @@
     const preview=outputPreview(single(root,'output'),ref)
     if(preview&&!definition)unsupported()
     if (sensors.length > 12) budget()
-    if(sensors.some(s=>['depth','camera'].includes(s.source))&&(sensors.length!==1||sensors[0].columns.length===0))unsupported()
+    if(sensors.some(s=>['depth','camera','spectroscopy'].includes(s.source))&&(sensors.length!==1||sensors[0].columns.length===0))unsupported()
     if (!definition && sensors.length === 1 && !sensors[0].columns.length && !analysis && !single(root,'views')) {
       const source = sensors[0].source
       const preset = S.lookup(source === 'audio' ? 'scope' : source)
@@ -542,6 +552,34 @@
     const plan = {sensors,buffers,modules,preview,...parseViews(root,ref,local),sleep:num(analysis,'sleep',0,0,3600),
       dynamic:param('dynamicSleep'),userInput:bool(analysis,'onUserInput'),fill:param('requireFill'),
       minimum:num(analysis,'requireFillThreshold',1,0,A.cap,true),dynamicFill:param('requireFillDynamic')}
+    if(sources[0]==='spectroscopy'){
+      const cols=sensors[0].columns,components=cols.map(c=>c.component),pos=cols.find(c=>c.component==='pixelPosition')
+      if(!pos||new Set(components).size!==cols.length||new Set(cols.map(c=>c.id)).size!==cols.length||
+        !components.some(c=>[...linearKeys,'luminance'].includes(c)))unsupported()
+      if(cols.some(c=>buffers.get(c.id).isStatic||buffers.get(c.id).init.length||
+        (!['t',...exposureKeys].includes(c.component)&&buffers.get(c.id).size<2)))unsupported()
+      const writable=new Set([...cols.map(c=>c.id),...plan.controls.map(c=>c.id),
+        ...modules.flatMap(m=>m.outputs.map(o=>o.id)),...plan.buttons.flatMap(b=>b.writes.map(w=>w.out))])
+      if(new Set(plan.picks).size!==plan.picks.length||plan.picks.some(id=>writable.has(id)||
+        buffers.get(id).size!==1||buffers.get(id).init.length||buffers.get(id).isStatic))unsupported()
+      if(!plan.graphs.length)unsupported()
+      const intensities=cols.filter(c=>[...linearKeys,'luminance'].includes(c.component))
+      for(const g of plan.graphs){
+        if(g.map||!g.x)unsupported()
+        g.spectral=true
+        g.wavelength=g.x!==pos.id&&g.xUnit==='nm'
+        if(g.x===pos.id)g.xUnit='px'
+        for(const line of g.series){
+          const c=intensities.find(k=>k.id===line.id)
+          if(c){
+            const tint=linearKeys.indexOf(c.component)
+            if(tint>=0)line.tint=tint
+            line.unit='a.u.'
+          }
+        }
+      }
+      if(plan.picks.length&&!plan.graphs.some(g=>g.wavelength))unsupported()
+    }else if(plan.picks.length)unsupported()
     // Static models are evaluated on load or edits. Only a timer or a sensor needs a live session.
     plan.live = Boolean(sensors.length || !plan.userInput && modules.some(node=>node.kind === 'timer'))
     if (!plan.graphs.length) {
@@ -576,7 +614,7 @@
         columns.some(c=>c.id===s.id&&['luminance',...linearKeys].includes(c.component)))
     }
     const first = plan.graphs[0], title = rawTitle || first.name
-    const rate = sources[0] === 'depth' ? 30 : sources[0] === 'camera' ? 10 : sources[0] === 'audio' ? sensors[0].rate : Math.max(1,...sensors.map(s=>Math.ceil(s.rate || 200)))
+    const rate = sources[0] === 'spectroscopy' ? 5 : sources[0] === 'depth' ? 30 : sources[0] === 'camera' ? 10 : sources[0] === 'audio' ? sensors[0].rate : Math.max(1,...sensors.map(s=>Math.ceil(s.rate || 200)))
     const timed = bool(analysis,'timedRun')
     const hints = {rate,delay:timed ? num(analysis,'timedRunStartDelay',0,0,120) : 0,
       seconds:timed ? num(analysis,'timedRunStopDelay',0,0,3600) : 0}
@@ -625,6 +663,7 @@
       this.needsAnalysis = true
       this.fault = null
       this.hadInput = false
+      this.lastSpectrum = -1
       this.states = this.plan.sensors.map(def => ({def,read:0,deadline:0,accum:[],n:0,reset:false}))
       for (const [id,def] of this.plan.buffers) this.columns.set(id,new Buffer(def))
       this.resetControls()
@@ -676,6 +715,60 @@
         const b=this.columns.get(id)
         b.clear();b.append([value])
       }
+      this.analyze(true)
+    }
+    ingest(source,rows,details){
+      // Spectral frames have their own shape and lifetime. They cannot be
+      // injected as a scalar reading or reconstructed from patch averages.
+      return source==='spectroscopy'?0:super.ingest(source,rows,details)
+    }
+    spectrum(frame,base=0){
+      if(!this.spec.sources.includes('spectroscopy')||!frame||!S.finite(frame.t)||frame.t<0||
+        !S.finite(base)||base<0||!S.finite(frame.t+base)||this.lastSpectrum>=frame.t+base)return false
+      const {positions:x,redLinear:r,greenLinear:g,blueLinear:b}=frame
+      if(!Array.isArray(x)||x.length<2||x.length>256)return false
+      if(![r,g,b].every(a=>Array.isArray(a)&&a.length===x.length))return false
+      for(let i=0;i<x.length;i++){
+        if(!S.finite(x[i])||x[i]<0||x[i]>65535||(i&&x[i]<=x[i-1]))return false
+        for(const channel of [r,g,b])if(!S.finite(channel[i])||channel[i]<0||channel[i]>1)return false
+      }
+      const exposure=exposureKeys.map(k=>opticalDetail(k,frame))
+      const factor=100*exposure[2]**2/(60*exposure[0]*exposure[1])
+      const normalized=exposure.every(S.finite)&&S.finite(factor)&&factor>0
+      const linear=[r,g,b].map(row=>normalized?row.map(v=>v*factor):row)
+      const y=x.map((_,i)=>.2126*linear[0][i]+.7152*linear[1][i]+.0722*linear[2][i])
+      const clock=base+frame.t
+      const values=new Map([['pixelPosition',x],['luminance',y],['t',[clock]],
+        ...linearKeys.map((k,i)=>[k,linear[i]]),...exposureKeys.map((k,i)=>[k,[exposure[i]]])])
+      const cols=this.plan.sensors[0].columns
+      if(cols.some(c=>!values.has(c.component)||values.get(c.component).length>this.columns.get(c.id).size))return false
+      // Replace each spectral buffer as a unit. Never mix scans, even if
+      // the camera changes resolution or exposure metadata disappears.
+      if(this.rawPositions&&(this.rawPositions[0]!==x[0]||last(this.rawPositions)!==last(x)))this.clearCalibration()
+      for(const c of cols){
+        const buffer=this.columns.get(c.id)
+        buffer.clear()
+        buffer.append(values.get(c.component))
+      }
+      this.rawPositions=x.slice()
+      this.exposureNormalized=normalized
+      this.lastSpectrum=this.time=clock
+      this.needsAnalysis=this.hadInput=true
+      return true
+    }
+    clearCalibration(){
+      this.calibration=null
+      for(const id of this.plan.picks)this.columns.get(id).clear()
+      this.needsAnalysis=true
+    }
+    calibrate(values){
+      const x=this.rawPositions
+      if(!x||this.plan.picks.length!==4||!Array.isArray(values)||values.length!==4||
+        !values.every(S.finite)||Math.abs(values[0]-values[2])<.5||values[1]===values[3]||
+        values.some((v,i)=>i%2?v<=0||v>1e6:v<x[0]||v>last(x)))fail()
+      this.clearCalibration()
+      this.plan.picks.forEach((id,i)=>this.columns.get(id).append([values[i]]))
+      this.calibration=values.slice()
       this.analyze(true)
     }
     measure(source,row,buffer,detail) {
@@ -793,6 +886,19 @@
         data.x.push(v)
         ys.forEach((b,j)=>data.channels[j].values.push(b.ring.at(i)*(g.series[j].factor??1)))
       }
+      if(g.spectral){
+        data.exposureNormalized=!!this.exposureNormalized
+        if(g.wavelength&&this.plan.picks.length&&!this.calibration){
+          data.needsCalibration=true;data.x=[]
+          data.channels.forEach(c=>{c.values=[]})
+        }else if(g.wavelength&&data.x.length>1&&data.x[0]>last(data.x)){
+          data.x.reverse()
+          data.channels.forEach(c=>c.values.reverse())
+        }
+        if(!this.exposureNormalized)for(const c of data.channels){
+          if(c.unit==='a.u.')c.unit=this.zh?'相对值':'relative'
+        }
+      }
       g.series.forEach((s,i)=>{if(s.tint!==undefined)data.channels[i].tint=s.tint})
       if(g.needsExposure)data.needsExposure=true
       if(g.logX)data.logX=true
@@ -872,5 +978,27 @@
     const entry=parse(xml).spec
     return {...entry,id:'camera',group:'field',unit:'RGB',zh:'相机测量',en:'Camera measurements'}
   }
-  return {parse,Engine,cycles,chartXml,cameraPreset}
+  function spectrumPreset(zh){
+    const title=zh?'相机光谱':'Camera spectrum',label=zh?'位置':'Position',nm=zh?'波长':'Wavelength'
+    const val=zh?'强度':'Intensity',raw=zh?'传感器':'Sensor'
+    const pairs=[['px','pixelPosition'],['y','luminance'],['r','linearRed'],['g','linearGreen'],['b','linearBlue']]
+    const cal=['p1','nm1','p2','nm2']
+    const xml='<phyphox><title>'+title+'</title><data-containers>'+
+      [...pairs.map(c=>c[0]),'nm'].map(id=>'<container size="256">'+id+'</container>').join('')+
+      cal.map(id=>'<container size="1">'+id+'</container>').join('')+
+      '</data-containers><input><camera feature="spectroscopy" auto_exposure="true" x1=".4" y1=".4" x2=".6" y2=".6">'+
+      pairs.map(([id,c])=>'<output component="'+c+'">'+id+'</output>').join('')+
+      '</camera></input><analysis><formula formula="[3]+([1_]-[2])*([5]-[3])/([4]-[2])">'+
+      ['px',...cal].map(id=>'<input keep="true">'+id+'</input>').join('')+
+      '<output>nm</output></formula></analysis><views><view label="'+title+'">'+
+      '<graph label="'+raw+'" labelX="'+label+'" labelY="'+val+'" pickLabel="Calibrate">'+
+      '<input axis="x">px</input><input axis="y">y</input>'+
+      cal.map((id,i)=>'<output axis="'+(i%2?'xcal':'x')+'">'+id+'</output>').join('')+
+      '</graph><graph label="RGB" labelX="'+label+'"><input axis="x">px</input>'+
+      ['r','g','b'].map(id=>'<input axis="y" label="'+id.toUpperCase()+'">'+id+'</input>').join('')+
+      '</graph><graph label="'+nm+'" labelX="'+nm+'" unitX="nm" labelY="'+val+'">'+
+      '<input axis="x">nm</input><input axis="y">y</input></graph></view></views></phyphox>'
+    return {...parse(xml).spec,id:'spectroscopy',group:'field',unit:'px',zh:'相机光谱',en:'Camera spectrum'}
+  }
+  return {parse,Engine,cycles,chartXml,cameraPreset,spectrumPreset}
 })

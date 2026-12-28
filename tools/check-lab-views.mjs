@@ -308,6 +308,70 @@ export async function checkLabViews(js,screenshot,resize,command) {
   await js("tap('dismiss');InkLab.receive({type:'frame',frame:{title:'Remote',xUnit:'s',x:[0,1],channels:[{name:'Depth',unit:'m',values:[1,2]}]}})")
   assert.equal(await js("el('recording').hidden"),true)
   assert.equal(await js("sent.filter(e=>['start','tone','flashlight'].includes(e.type)).length"),beforePreview)
+  // Spectra arrive atomically as a small set of column means. Never use
+  // standard sample rows or a previous exposure for a new optical scan.
+  const spectral=`(()=>{
+    const positions=Array.from({length:101},(_,k)=>300+2*k)
+    const channel=(centre)=>positions.map(col=>.08+.67*Math.exp(-Math.pow((col-centre)/11,2)))
+    return {type:'spectrum',t:.2,positions,redLinear:channel(452),greenLinear:channel(390),blueLinear:channel(336)}
+  })()`
+  assert.deepEqual(await js(`(()=>{
+    const s=InkExperiments.spectrumPreset(false),e=new InkExperiments.Engine(s,s.hints,false)
+    const f=${spectral}
+    const invalid=[{positions:[1,2]},{t:-1},{positions:Array(101).fill(200)},
+      {redLinear:Array(101).fill(1.2)},{blueLinear:[]},{greenLinear:Array(101).fill(null)}]
+    if(invalid.some(fields=>e.spectrum({...f,...fields})))return ['bad input accepted']
+    if(e.ingest('spectroscopy',[[.1,1]]))return ['accepted generic rows']
+    e.spectrum(f)
+    const raw=e.view()
+    const valid=e.spectrum({...f,t:.4,iso:200,aperture:1,shutterSpeed:1/60})
+    const duplicate=e.spectrum(f),read=e.view()
+    e.calibrate([300,700,500,400])
+    e.select(2)
+    const cal=e.view(),rev=cal.channels[0].values
+    const reset=e.spectrum({...f,t:.6,positions:f.positions.map(x=>x+50)})
+    const missing=e.view()
+    return [raw.x.length,raw.exposureNormalized,raw.channels[0].unit,valid,duplicate,read.x.length,
+      read.exposureNormalized,cal.x[0],cal.x.at(-1),rev[0]===read.channels[0].values.at(-1),
+      Math.abs(raw.channels[0].values[0]-2*read.channels[0].values[0])<1e-8,
+      reset,missing.needsCalibration,missing.x.length,missing.exposureNormalized]
+  })()`),[101,false,'relative',true,false,101,true,400,700,true,true,true,true,0,false])
+  await js("InkLab.receive({...configure,sources:['spectroscopy']});chooseExperiment('相机光谱')")
+  const priorSpectrum=await starts()
+  await js("tap('run')")
+  assert.deepEqual(await js("[lastMessage('start').sources,lastMessage('start').rate]"),[['spectroscopy'],5])
+  await js("InkLab.receive({..."+spectral+",run:lastMessage('start').run-1})")
+  await delay(160)
+  assert.equal(await js("el('insert').disabled"),true)
+  await js("InkLab.receive({..."+spectral+",run:lastMessage('start').run})")
+  await delay(295)
+  await js("el('graphs').children[1].click()")
+  assert.equal(await js("el('series').children.length"),3)
+  await screenshot('phone-camera-spectrum')
+  await js("el('commands').firstElementChild.click()")
+  assert.equal(await js("lastMessage('stop').run"),await js("lastMessage('start').run"))
+  await js(`[...el('panel').querySelectorAll('input')].forEach((c,i)=>c.value=[300,400,300,700][i]);
+    el('panel').querySelector('button.primary').click()`)
+  assert.equal(await js("el('veil').hidden"),false)
+  await js("el('panel').querySelectorAll('input')[2].value='500';el('panel').querySelector('button.primary').click()")
+  await delay(90)
+  assert.equal(await js("el('veil').hidden"),true)
+  await js("tap('insert')")
+  const calibrated=await js("lastMessage('insert').dataset")
+  assert.deepEqual([calibrated.xUnit,calibrated.x[0],calibrated.x.at(-1),calibrated.channels.length],['nm',400,700,1])
+  assert.equal('positions' in calibrated||'redLinear' in calibrated,false)
+  assert.equal(await starts(),priorSpectrum+1)
+  await js("tap('run');InkLab.receive({type:'stopped',source:'camera',run:lastMessage('start').run})")
+  assert.equal(await js("el('run').classList.contains('danger')"),true)
+  await js("InkLab.receive({type:'stopped',source:'spectroscopy',run:lastMessage('start').run})")
+  assert.equal(await js("el('run').classList.contains('danger')"),false)
+  await resize(1080,690)
+  await js("el('commands').firstElementChild.click()")
+  await delay(160)
+  await screenshot('tablet-spectrum-calibrate')
+  await js("tap('dismiss');InkLab.receive({...configure,sources:['gyro']})")
+  assert.equal(await js("el('run').disabled"),true)
+  console.log('PASS spectrum field validation, channel means, calibration, reverse dispersion, stop and insertion')
   console.log('PASS local file replay, unit conversion, raw chart, cancellation, replacement and no sensor activation')
   console.log('PASS output files stay silent, static preview is labelled, depth drops missing distances')
   console.log('PASS optical consent, RGB and HSV channels, exposure normalization, missing metadata, host stop and revocation')

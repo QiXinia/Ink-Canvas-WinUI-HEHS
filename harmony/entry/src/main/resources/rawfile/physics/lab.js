@@ -1,7 +1,8 @@
 (function(){
   'use strict'
   const S=window.InkSignals,P=window.InkPlots,E=window.InkExperiments,F=window.InkFiles,$=name=>document.getElementById(name)
-  let cameraOption=null,awaitingCamera=false
+  let cameraOption=null,spectrumOption=null,awaitingCamera=false
+  const optical=s=>s.sources.some(k=>k==='camera'||k==='spectroscopy')
   const phone=()=>matchMedia('(max-width:760px)').matches
   const shapes={
     camera:'M3 7h4l1.5-2h7L17 7h4v13H3z M16 13a4 4 0 1 1-8 0 4 4 0 0 1 8 0',
@@ -99,7 +100,7 @@
     }
     for(const k of ['motion','sound','field','raw']){
       if(group!=='all'&&group!==k)continue
-      const rows=S.specs.map(s=>s.id==='camera'&&cameraOption?cameraOption:s).filter(s=>s.group===k && [s.id,s.zh,s.en,s.unit,...s.sources].join(' ').toLowerCase().includes(query))
+      const rows=S.specs.map(s=>s.id==='camera'&&cameraOption?cameraOption:s).concat(spectrumOption?[spectrumOption]:[]).filter(s=>s.group===k && [s.id,s.zh,s.en,s.unit,...s.sources].join(' ').toLowerCase().includes(query))
       if(!rows.length)continue
       $('listing').appendChild(element('h3',t(groups[k])))
       for(const s of rows.sort((a,b)=>Number(capable(b))-Number(capable(a)))){
@@ -134,15 +135,62 @@
     pointers.clear();gesture=null;empty($('series'));data=null
   }
   function resetView(){resetChart();baseTime=0;empty($('graphs'))}
+  function calibrateSpectrum(){
+    const target=engine
+    if(staticData||!target.plan?.picks.length||!target.rawPositions)return
+    // Freeze the trace the user is looking at and revoke its live session.
+    stop(true);render()
+    const p=dialog(t('两点校准|Two-point calibration')),fields=[]
+    const x=target.rawPositions,minimum=x[0],maximum=x[x.length-1]
+    const point=target.plan.graphs[target.graph].wavelength?null:cursor
+    p.appendChild(element('p',t('输入两条已知谱线的传感器列位置和波长。校准仅用于本次实验。|Enter sensor column positions and wavelengths for two known lines. Calibration applies to this session only.')))
+    p.appendChild(element('p',fmt(minimum,7)+' – '+fmt(maximum,7)+' px'))
+    for(let i=0;i<4;i++){
+      const row=element('label','','field'),input=element('input')
+      const label=(i%2?t('波长|Wavelength'):t('位置|Position'))+' '+(1+(i>>1))+(i%2?' (nm)':' (px)')
+      input.type='number';input.inputMode='decimal';input.step='any'
+      input.min=String(i%2?0.0001:minimum);input.max=String(i%2?1e6:maximum)
+      input.setAttribute('aria-label',label)
+      input.value=String(target.calibration?.[i]??(i===0&&point!=null?x[S.nearest(x,point)]:''))
+      row.appendChild(element('span',label));row.appendChild(input);p.appendChild(row)
+      fields.push(input)
+    }
+    const save=action('',t('应用校准|Apply calibration'),()=>{
+      if(engine!==target||staticData)return
+      const bad=fields.find(field=>field.value===''||!field.checkValidity())
+      if(bad){bad.focus();notify(bad.min+' – '+bad.max);return}
+      try{
+        target.calibrate(fields.map(field=>Number(field.value)))
+        const index=target.plan.graphs.findIndex(g=>g.wavelength)
+        if(index>=0)target.select(index)
+        closeDialog();resetChart();render()
+      }catch(error){notify(t('请检查两个不同的位置和波长。|Use two distinct positions and wavelengths.'))}
+    })
+    save.className='primary'
+    p.appendChild(save)
+    if(target.calibration)p.appendChild(action('reset',t('清除校准|Clear calibration'),()=>{
+      if(engine!==target||staticData)return
+      target.clearCalibration();target.select(0);closeDialog();resetChart();render()
+    }))
+  }
+  const calibrationCommand={}
   function experimentButtons(){
     const row=$('commands'),plan=!staticData&&spec.plan
     const current=plan?.graphs?.[engine.graph]?.view
     const available=plan?plan.buttons.filter(b=>engine.shows(b)&&b.view===current):[]
+    if(plan?.picks?.length&&engine.rawPositions)available.unshift(calibrationCommand)
     row.hidden=available.length===0
     while(row.childElementCount>available.length)row.lastElementChild.remove()
     available.forEach((item,i)=>{
       let button=row.children[i]
       if(!button){button=element('button');row.appendChild(button)}
+      if(item===calibrationCommand){
+        showText(button,t('两点校准|Calibrate'))
+        button.title=button.textContent
+        button.action=item
+        button.onclick=calibrateSpectrum
+        return
+      }
       showText(button,engine.caption(item))
       button.title=button.textContent
       if(button.action===item)return
@@ -270,8 +318,9 @@
     const id=spec.id,audio=spec.sources.includes('audio'),plan=spec.plan
     const customInputs=[]
     if(plan) {
-      const names=spec.sources.map(source=>source==='camera'?t('相机|Camera'):S.title(S.lookup(source==='audio'?'scope':source),zh))
+      const names=spec.sources.map(source=>source==='spectroscopy'?t('相机光谱|Camera spectrum'):source==='camera'?t('相机|Camera'):S.title(S.lookup(source==='audio'?'scope':source),zh))
       if(names.length)p.appendChild(element('p',t('数据源|Sources')+' · '+names.join(' / ')+' · '+opts.rate+' Hz'))
+      if(spec.sources.includes('spectroscopy'))p.appendChild(element('p',t('使用取景框中央各列的线性颜色均值。对焦和曝光由设备控制，文件中的镜头设置不生效。缺少曝光信息时显示相对强度。|Uses mean linear colours by column in the centre. The device controls focus and exposure. Lens settings from the file are ignored. Without exposure data, intensities are relative.')))
       if(spec.sources.includes('camera'))p.appendChild(element('p',t('自动曝光，每秒最多 10 次。只读取画面中心区域的色彩和亮度数值。相对亮度不能用作照度计读数。|Auto exposure, up to 10 samples/s. Only colour and brightness readings from the centre area are returned. Luma is not an illuminance measurement.')))
       if(plan.preview)p.appendChild(element('p',plan.preview==='audio'?
         t('仅分析数据和预览参数，不播放文件中的声音。|Analysis and parameter preview only. Sound from the file is disabled.'):
@@ -640,11 +689,12 @@
     $('fit').classList.toggle('on-map',!!d?.asMap)
     const ready=!!(d&&d.x.length)
     $('blank').hidden=ready
-    $('example').hidden=collecting||waiting||staticData||spec.sources.includes('camera')
-    $('hint').textContent=analyzed&&!ready?t('当前图表缺少可用数据，请检查采样时长和参数。|No result for this graph. Check recording length and settings.'):
+    $('example').hidden=collecting||waiting||staticData||optical(spec)
+    $('hint').textContent=data?.needsCalibration&&engine.rawPositions?t('请用两条已知谱线校准波长|Calibrate wavelengths with two known lines'):
+      analyzed&&!ready?t('当前图表缺少可用数据，请检查采样时长和参数。|No result for this graph. Check recording length and settings.'):
       !ready&&data?.needsExposure&&engine.hadInput?
       t('缺少曝光信息，请切换到相对亮度|Exposure details are unavailable. Select Luma.'):
-      !ready&&spec.sources.includes('camera')&&capable(spec)&&!collecting&&!waiting&&!staticData?
+      !ready&&optical(spec)&&capable(spec)&&!collecting&&!waiting&&!staticData?
       t('点开始，确认后测量画面中心区域|Tap Start and confirm to sample the centre area'):
       !ready&&data?.x?.length&&(data.logX||data.logY)?
       t('对数轴需要正数，请检查数据或恢复视图|Log scales need positive samples. Check data or reset the view.'):collecting?t('正在等待传感器数据…|Waiting for samples…'):waiting?t('即将开始…|Starting soon…'):
@@ -851,7 +901,7 @@
       if(!fromHost&&(spec.sources.length||spec.id==='tone'))post({type:'stop',run})
       if(spec.plan){
         engine.pause(performance.now()/1000)
-        baseTime=engine.time
+        baseTime=engine.time+(spec.sources.includes('spectroscopy')&&engine.hadInput?1/opts.rate:0)
       }
       const b=engine.buffers.get(spec.sources[0])
       if(b&&b.length)baseTime=Math.max(baseTime,b.at(-1)[0]+1/(engine.rate||opts.rate))
@@ -876,7 +926,7 @@
           duration:opts.duration,amplitude:opts.amplitude})
         alarm=setTimeout(()=>stop(),opts.duration*1000+80)
       }else{
-        awaitingCamera=spec.sources.includes('camera')
+        awaitingCamera=optical(spec)
         if(spec.sources.length)post({type:'start',run,sources:spec.sources,rate:opts.rate})
         if(opts.seconds>0)alarm=setTimeout(()=>stop(),opts.seconds*1000)
       }
@@ -888,6 +938,15 @@
   let emitted=0
   function accept(e){
     if(!collecting||e.run!==run)return
+    if(e.type==='spectrum'&&spec.sources.includes('spectroscopy')){
+      if(document.hidden){stop(true);render();return}
+      const current=engine.exposureNormalized
+      if(engine.spectrum(e,baseTime)){
+        if(current!==undefined&&current!==engine.exposureNormalized)stopShare()
+        awaitingCamera=false;dirty=true;lastActivity=performance.now()
+      }
+      return
+    }
     if(e.type==='samples' && Array.isArray(e.rows) && e.rows.length<=512){
       if(e.source==='camera'&&document.hidden){stop(true);render();return}
       const rows=e.rows.map(r=>Array.isArray(r)&&r.length<=8&&Number.isFinite(r[0])?[r[0]+baseTime,...r.slice(1)]:null)
@@ -996,15 +1055,17 @@
       if((sharing||pending)&&!e.features.includes(sharedTarget))stopShare()
       if((collecting||waiting)&&spec.sources.some(s=>!e.sources.includes(s)))stop(true)
       config=e;zh=/^zh/i.test(e.locale||'zh');dark=!!e.dark;translate()
+      if(!e.sources.includes('spectroscopy'))spectrumOption=null
+      else if(!spectrumOption||spectrumOption.language!==zh)spectrumOption={...E.spectrumPreset(zh),language:zh}
       if(!e.sources.includes('camera'))cameraOption=null
       else if(!cameraOption||cameraOption.language!==zh)cameraOption={...E.cameraPreset(zh),language:zh}
       if(!spec)choose(S.specs.find(s=>s.id==='acceleration'&&capable(s))||S.specs.find(capable)||S.specs[0],false)
       else{engine.zh=zh;list();cache=null;render()}
       if(e.dataset && S.valid(e.dataset,65536))openData(e.dataset)
       else if(e.frame && S.valid(e.frame,256))openData(e.frame)
-    }else if(e.type==='samples'||e.type==='audio')accept(e)
+    }else if(e.type==='samples'||e.type==='audio'||e.type==='spectrum')accept(e)
     else if(e.type==='pause'){stop(true);render()}
-    else if(e.type==='stopped'&&e.source==='camera'&&collecting&&e.run===run&&spec.sources.includes('camera')){
+    else if(e.type==='stopped'&&['camera','spectroscopy'].includes(e.source)&&collecting&&e.run===run&&spec.sources.includes(e.source)){
       stop(true,true);render()
     }
     else if(e.type==='error'){
