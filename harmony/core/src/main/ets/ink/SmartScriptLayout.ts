@@ -260,32 +260,33 @@ interface ScriptGap {
   minimum: number;
 }
 
-function pairGap(a: ScriptGlyph, b: ScriptGlyph, original: number, ref: number, latin: number, spacing: number): ScriptGap {
+function pairGap(a: ScriptGlyph, b: ScriptGlyph, original: number, ref: number, latin: number): ScriptGap {
   const bothCjk = a.cjk && b.cjk;
   const bothLatin = a.alphabet === ScriptAlphabet.Latin && b.alphabet === ScriptAlphabet.Latin;
   const minimum = Math.max(1.5, ref * (bothLatin ? 0.045 : 0.06));
   let target = minimum;
-  if (b.alphabet === ScriptAlphabet.Punctuation) target = Math.max(minimum, ref * 0.08 * spacing);
-  else if (a.alphabet === ScriptAlphabet.Punctuation) target = Math.max(minimum * 2, ref * 0.26 * spacing);
+  if (b.alphabet === ScriptAlphabet.Punctuation) target = Math.max(minimum, ref * 0.08);
+  else if (a.alphabet === ScriptAlphabet.Punctuation) target = Math.max(minimum * 2, ref * 0.26);
   else if (original > (bothLatin ? latin * 0.55 : ref * 0.85)) {
-    target = bothLatin ? Math.max(ref * 0.30, latin * 0.52) * spacing : ref * 0.62 * spacing;
+    target = bothLatin ? Math.max(ref * 0.30, latin * 0.52) : ref * 0.62;
   } else {
     const inset = opticalInset(a, b, ref, bothCjk);
-    if (bothCjk) target = Math.max(minimum, ref * 0.08 * spacing, (ref * 0.24 - inset * 0.42) * spacing);
-    else if (a.cjk || b.cjk) target = Math.max(ref * 0.18 * spacing, (ref * 0.27 - inset * 0.18) * spacing);
-    else target = Math.max(minimum, (latin * 0.15 - inset * 0.35) * spacing);
+    if (bothCjk) target = Math.max(minimum, ref * 0.08, ref * 0.24 - inset * 0.42);
+    else if (a.cjk || b.cjk) target = Math.max(ref * 0.18, ref * 0.27 - inset * 0.18);
+    else target = Math.max(minimum, latin * 0.15 - inset * 0.35);
   }
   return { target, minimum };
 }
 
-function spaceGlyphs(line: ScriptLine, multiplier: number, weight: number, spacingOnly: boolean): void {
+function spaceGlyphs(line: ScriptLine, multiplier: number, opticalWeight: number, adjustmentWeight: number,
+  spacingOnly: boolean): void {
   if (line.layout.length < 2) return;
   line.layout.sort((a: ScriptGlyph, b: ScriptGlyph) => a.bounds.Left - b.bounds.Left);
   const cell = line.cell;
   const latin = Math.max(spacingOnly && line.xHeight <= 0 ? cell * 0.72 : line.xHeight, cell * 0.70);
   const lefts = line.layout.map((glyph: ScriptGlyph) => glyph.bounds.Left);
   const rights = line.layout.map((glyph: ScriptGlyph) => glyph.bounds.Right);
-  const reset = Math.abs(multiplier - 1) < 0.005;
+  const opticalBlend = Math.max(0, 1 - Math.abs(multiplier - 1) / 0.15);
   let shift = 0;
   for (let i = 1; i < line.layout.length; i++) {
     const raw = lefts[i] - rights[i - 1];
@@ -294,15 +295,22 @@ function spaceGlyphs(line: ScriptLine, multiplier: number, weight: number, spaci
       continue;
     }
     let target: number;
-    if (spacingOnly && !reset) {
-      target = Math.max(1.5, Math.max(cell * 0.12, raw) * multiplier);
+    if (spacingOnly) {
+      const base = Math.max(cell * 0.12, raw);
+      target = base * multiplier;
+      if (opticalBlend > 0) {
+        const optical = pairGap(line.layout[i - 1], line.layout[i], raw, cell, latin);
+        target += opticalBlend * clampScript(optical.target - base, -0.1 * base, 0.1 * base);
+      }
+      target = Math.max(1.5, target);
     } else {
-      const gap = pairGap(line.layout[i - 1], line.layout[i], raw, cell, latin, spacingOnly ? 1 : multiplier);
-      target = raw + (gap.target - raw) * weight;
-      if (!spacingOnly && multiplier >= 0.95) target = Math.max(gap.minimum, target);
+      const gap = pairGap(line.layout[i - 1], line.layout[i], raw, cell, latin);
+      const natural = raw + (gap.target - raw) * opticalWeight;
+      target = natural + (multiplier - 1) * Math.max(natural, cell * 0.12) * adjustmentWeight;
+      if (multiplier >= 0.95) target = Math.max(gap.minimum, target);
     }
     shift += target - raw;
-    if (Math.abs(shift) >= 0.35) transformScriptGlyph(line.layout[i], createTranslationMatrix(shift, 0));
+    if (Math.abs(shift) >= 1e-7) transformScriptGlyph(line.layout[i], createTranslationMatrix(shift, 0));
   }
   updateScriptLineBounds(line);
 }
@@ -328,7 +336,7 @@ export function harmonizeScriptLine(line: ScriptLine, options: SmartScriptOption
   harmonizeVertical(line, options);
   const explicit = Math.abs(options.characterSpacing - 1) > 0.01;
   if (options.harmonizeSpacing || explicit) spaceGlyphs(line, options.characterSpacing,
-    explicit ? Math.max(0.82, options.strength) : 0.60 * options.strength, false);
+    options.harmonizeSpacing ? 0.60 * options.strength : 0, Math.max(0.82, options.strength), false);
   updateScriptLineBounds(line);
 }
 
@@ -391,5 +399,5 @@ export function spaceScriptLines(lines: ScriptLine[], multiplier: number, streng
 }
 
 export function adjustScriptCharacterSpacing(line: ScriptLine, multiplier: number): void {
-  spaceGlyphs(line, multiplier, 1, true);
+  spaceGlyphs(line, multiplier, 0, 1, true);
 }

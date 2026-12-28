@@ -199,7 +199,7 @@ internal object SmartScriptClusters {
         }
         groups.sortBy { it.bounds.left }
         for (group in groups) if (group.body) group.axisRatio = axisRatio(group.strokes)
-        if (optimizeCjk) mergeRadicals(groups, cell)
+        if (optimizeCjk) mergeRadicals(groups, cell, cjkLine)
         for (group in groups) {
             group.metrics()
             group.classifyShape(cell)
@@ -226,14 +226,14 @@ internal object SmartScriptClusters {
         return if (total > 0f) axial / total else 0f
     }
 
-    private fun mergeRadicals(groups: MutableList<SmartGlyph>, cell: Float) {
+    private fun mergeRadicals(groups: MutableList<SmartGlyph>, cell: Float, cjkLine: Boolean) {
         var i = 0
         while (i < groups.lastIndex) {
             val a = groups[i]
             val b = groups[i + 1]
-            if (!canMerge(a, b, cell)) { i++; continue }
+            if (!canMerge(a, b, cell, cjkLine)) { i++; continue }
             val c = groups.getOrNull(i + 2)
-            if (c != null && canMerge(b, c, cell)) {
+            if (c != null && canMerge(b, c, cell, cjkLine)) {
                 val gapAB = b.bounds.left - a.bounds.right
                 val gapBC = c.bounds.left - b.bounds.right
                 if (gapBC + .04f * cell < gapAB && b.bounds.union(c.bounds).width <= a.bounds.union(b.bounds).width + .12f * cell) {
@@ -247,8 +247,9 @@ internal object SmartScriptClusters {
         }
     }
 
-    private fun canMerge(a: SmartGlyph, b: SmartGlyph, cell: Float): Boolean {
+    private fun canMerge(a: SmartGlyph, b: SmartGlyph, cell: Float, cjkLine: Boolean): Boolean {
         if (!a.body || !b.body) return false
+        if (cjkLine && (detachedBranch(a, b, cell) || detachedBranch(b, a, cell))) return true
         val x = a.bounds
         val y = b.bounds
         val gap = y.left - x.right
@@ -261,6 +262,29 @@ internal object SmartScriptClusters {
         val overlap = minOf(x.bottom, y.bottom) - maxOf(x.top, y.top)
         val height = minOf(x.height, y.height)
         return height > 0f && overlap >= .35f * height || abs(x.center.y - y.center.y) <= .35f * cell
+    }
+
+    /** A detached falling stroke can still point into a taller, multi-stroke CJK character. */
+    private fun detachedBranch(branch: SmartGlyph, core: SmartGlyph, cell: Float): Boolean {
+        if (branch.axisRatio >= .68f || core.strokes.size < 2) return false
+        if (branch.strokes.size > 3) return false
+        val part = branch.bounds
+        val main = core.bounds
+        val bodySize = maxOf(cell, main.height)
+        val overlap = minOf(part.bottom, main.bottom) - maxOf(part.top, main.top)
+        if (part.width / bodySize !in .18f..0.62f || part.height / bodySize !in .25f..0.85f ||
+            overlap < .65f * part.height || main.union(part).width > 1.30f * bodySize) return false
+        if (core.strokes.none { it.bounds.height >= .68f * bodySize && it.bounds.width <= .45f * it.bounds.height }) return false
+        val facesRight = part.center.x < main.center.x
+        val radius = .18f * bodySize
+        return branch.strokes.all { stroke ->
+            val points = stroke.points
+            var verticalTravel = 0f
+            for (i in 1 until points.size) verticalTravel += abs(points[i].y - points[i - 1].y)
+            if (abs(points.last().y - points.first().y) < .70f * verticalTravel) return@all false
+            val tip = if (facesRight) points.maxBy(Vec::x) else points.minBy(Vec::x)
+            core.strokes.any { other -> other.points.any { (it - tip).lengthSquared() <= radius * radius } }
+        }
     }
 
     private fun classifyScripts(groups: List<SmartGlyph>, cell: Float, cjkLine: Boolean, optimizeCjk: Boolean) {

@@ -12,26 +12,38 @@ internal object SmartScriptLayout {
     private val slantLimit = (32 * PI / 180).toFloat()
     private val slantCorrection = (12 * PI / 180).toFloat()
 
-    fun refine(work: List<SmartScriptStroke>, options: SmartScriptOptions) {
+    fun refine(work: List<SmartScriptStroke>, options: SmartScriptOptions, owners: MutableMap<String, String>?) {
         val lines = SmartScriptClusters.lines(work, options.optimizeCjk)
-        for (line in lines) harmonize(line, options)
+        for (line in lines) harmonize(line, options, owners)
         if (options.levelBaseline || abs(options.lineSpacing - 1f) > .01f)
             SmartScriptSpacing.paragraphs(lines.filter { it.body.isNotEmpty() }, options.lineSpacing,
                 options.strength, realign = options.levelBaseline, manual = false)
     }
 
-    fun adjustSpacing(work: List<SmartScriptStroke>, characterSpacing: Float?, lineSpacing: Float?, cjk: Boolean) {
+    fun adjustSpacing(work: List<SmartScriptStroke>, characterSpacing: Float?, lineSpacing: Float?, cjk: Boolean,
+                      owners: MutableMap<String, String>?) {
         val lines = SmartScriptClusters.lines(work, cjk)
         for (line in lines) {
             line.measure(cjk)
-            if (characterSpacing != null) SmartScriptSpacing.characters(line, characterSpacing, 1f, manual = true)
+            recordOwners(line, owners)
+            if (characterSpacing != null) SmartScriptSpacing.characters(line, characterSpacing,
+                opticalWeight = 0f, adjustmentWeight = 1f, manual = true)
         }
         if (lineSpacing != null) SmartScriptSpacing.paragraphs(lines, lineSpacing, 1f, realign = false, manual = true)
     }
 
-    private fun harmonize(line: SmartLine, options: SmartScriptOptions) {
+    private fun recordOwners(line: SmartLine, owners: MutableMap<String, String>?) {
+        if (owners == null) return
+        for (glyph in line.glyphs) {
+            val owner = glyph.strokes.first().source.id
+            for (stroke in glyph.strokes) owners[stroke.source.id] = owner
+        }
+    }
+
+    private fun harmonize(line: SmartLine, options: SmartScriptOptions, owners: MutableMap<String, String>?) {
         if (line.strokes.size < 2) return
         line.measure(options.optimizeCjk)
+        recordOwners(line, owners)
         if (line.body.isEmpty()) return
         if (line.cjk) {
             val squareHeights = line.body.filter { !it.flat && !it.narrow && it.bounds.height > 4f }.map { it.bounds.height }
@@ -64,7 +76,8 @@ internal object SmartScriptLayout {
         alignGlyphs(line, latin, options)
         val explicitSpacing = abs(options.characterSpacing - 1f) > .01f
         if (options.harmonizeSpacing || explicitSpacing) SmartScriptSpacing.characters(line, options.characterSpacing,
-            if (explicitSpacing) maxOf(.82f, options.strength) else .60f * options.strength, manual = false)
+            opticalWeight = if (options.harmonizeSpacing) .60f * options.strength else 0f,
+            adjustmentWeight = maxOf(.82f, options.strength), manual = false)
         line.refreshBounds()
     }
 

@@ -35,8 +35,9 @@ internal class SmartScriptSample(color: Int) {
     fun refine(settings: SmartScriptSettings): List<Stroke> {
         if (settings.mode == SmartScriptMode.OFF) return original
         val options = settings.options()
-        val replacements = SmartScriptTopology.preserve(original, SmartScriptEngine.refine(original, options),
-            limitShift = options.characterSpacing == 1f && options.lineSpacing == 1f)
+        val owners = if (options.tracksGlyphs) HashMap<String, String>() else null
+        val replacements = SmartScriptTopology.preserve(original, SmartScriptEngine.refine(original, options, owners),
+            limitShift = !options.adjustsSpacing, glyphOwners = owners.orEmpty())
         return original.map { replacements[it.id] ?: it }
     }
 }

@@ -111,8 +111,9 @@ internal class BoardSmartScript(private val editor: BoardEngine, private val inp
         submit(Request(page, editor.revision, generation, automatic = true, selection = null, idleTicket = idleGeneration,
             calculate = {
                 SmartScriptEngine.boundedOnlineContext(contacts, raw)?.let { context ->
-                    SmartScriptTopology.preserve(context, SmartScriptEngine.online(newest, raw.dropLast(1), options),
-                        anchor = newest.id, limitShift = options.characterSpacing == 1f && options.lineSpacing == 1f)
+                    val owners = if (options.tracksGlyphs) HashMap<String, String>() else null
+                    SmartScriptTopology.preserve(context, SmartScriptEngine.online(newest, raw.dropLast(1), options, owners),
+                        anchor = newest.id, limitShift = !options.adjustsSpacing, glyphOwners = owners.orEmpty())
                 }.orEmpty()
             }))
     }
@@ -129,13 +130,13 @@ internal class BoardSmartScript(private val editor: BoardEngine, private val inp
             val targets = strokes.filter { stroke ->
                 if (selected == null) stroke.layer == version.layer else stroke.id in selected
             }
-            val changes = SmartScriptEngine.refine(targets, options)
+            val owners = if (options.tracksGlyphs) HashMap<String, String>() else null
+            val changes = SmartScriptEngine.refine(targets, options, owners)
             val contacts = if (selected == null || changes.isEmpty()) targets else {
                 val layers = changes.values.mapTo(HashSet(), Stroke::layer)
                 strokes.filter { it.layer in layers }
             }
-            SmartScriptTopology.preserve(contacts, changes,
-                limitShift = options.characterSpacing == 1f && options.lineSpacing == 1f)
+            SmartScriptTopology.preserve(contacts, changes, limitShift = !options.adjustsSpacing, glyphOwners = owners.orEmpty())
         }, complete = complete))
     }
 
@@ -171,8 +172,9 @@ internal class BoardSmartScript(private val editor: BoardEngine, private val inp
         val targets = initial.filterIsInstance<Stroke>().filter { it.id in selected }
         val layers = targets.mapTo(HashSet(), Stroke::layer)
         val contacts = initial.filterIsInstance<Stroke>().filter { it.layer in layers }
-        val horizontal = spacing.characters?.let { SmartScriptEngine.adjustSpacing(targets, it, null, optimizeCjk) }.orEmpty()
-        val vertical = spacing.lines?.let { SmartScriptEngine.adjustSpacing(targets, null, it, optimizeCjk) }.orEmpty()
+        val owners = HashMap<String, String>()
+        val horizontal = spacing.characters?.let { SmartScriptEngine.adjustSpacing(targets, it, null, optimizeCjk, owners) }.orEmpty()
+        val vertical = spacing.lines?.let { SmartScriptEngine.adjustSpacing(targets, null, it, optimizeCjk, owners) }.orEmpty()
         val proposals = buildMap {
             for (stroke in targets) {
                 val x = horizontal[stroke.id]
@@ -184,7 +186,7 @@ internal class BoardSmartScript(private val editor: BoardEngine, private val inp
                 }))
             }
         }
-        val adjusted = SmartScriptTopology.preserve(contacts, proposals, spacingTargets = selected)
+        val adjusted = SmartScriptTopology.preserve(contacts, proposals, spacingTargets = selected, glyphOwners = owners)
         if (proposals.isNotEmpty() && adjusted.isEmpty()) return emptyMap()
         val currentById = current.filterIsInstance<Stroke>().associateBy(Stroke::id)
         return targets.associate { it.id to (adjusted[it.id] ?: it) }.filter { (id, result) -> currentById[id] != result }

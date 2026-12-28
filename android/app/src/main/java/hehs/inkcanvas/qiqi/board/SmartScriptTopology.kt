@@ -5,7 +5,8 @@ internal object SmartScriptTopology {
     const val MAX_REACH = 12f
 
     fun preserve(strokes: List<Stroke>, refined: Map<String, Stroke>, anchor: String? = null,
-                 limitShift: Boolean = false, spacingTargets: Set<String>? = null): Map<String, Stroke> {
+                 limitShift: Boolean = false, spacingTargets: Set<String>? = null,
+                 glyphOwners: Map<String, String> = emptyMap()): Map<String, Stroke> {
         if (refined.isEmpty()) return refined
         val ordered = strokes.filter { !it.shape && it.source == null && !it.style.highlighter && it.samples.isNotEmpty() }
             .sortedBy { it.bounds.left }
@@ -21,6 +22,15 @@ internal object SmartScriptTopology {
                 part = next
             }
             return leading
+        }
+        val owners = HashMap<String, Int>()
+        if (glyphOwners.isNotEmpty()) {
+            for (index in ordered.indices) {
+                val owner = glyphOwners[ordered[index].id] ?: continue
+                val first = owners.putIfAbsent(owner, index) ?: continue
+                groups[index] = first
+                unsafe[first] = unsafe[first] || unsafe[index]
+            }
         }
         val paths = HashMap<String, List<Vec>>()
         val replacements = HashMap<String, List<Vec>>()
@@ -38,7 +48,14 @@ internal object SmartScriptTopology {
                 if (a.layer != b.layer) continue
                 if (editedStroke != null && a.id != editedStroke && b.id != editedStroke) continue
                 val shorter = minOf(maxOf(a.bounds.width, a.bounds.height), maxOf(b.bounds.width, b.bounds.height))
-                val distance = maxOf(5.5f, (a.style.width + b.style.width) * .58f, shorter * .10f).coerceAtMost(MAX_REACH)
+                val combinedWidth = a.style.width + b.style.width
+                val ownerA = glyphOwners[a.id]
+                val ownerB = glyphOwners[b.id]
+                // Keep the near joins of long structural strokes, where a small gap can be intentional.
+                val longJoin = shorter * .10f >= combinedWidth
+                val separateGlyphs = !limitShift && !longJoin && ownerA != null && ownerB != null && ownerA != ownerB
+                val distance = (if (separateGlyphs) combinedWidth * .5f else
+                    maxOf(5.5f, combinedWidth * .58f, shorter * .10f)).coerceAtMost(MAX_REACH)
                 if (!a.bounds.inflated(distance).intersects(b.bounds)) continue
                 val ra = root(i)
                 val rb = root(j)
@@ -52,7 +69,7 @@ internal object SmartScriptTopology {
                 val nextB = refined[b.id]
                 val joined = unsafe[ra] || unsafe[rb]
                 unsafe[ra] = joined || if (nextA == null && nextB == null) false else {
-                    val directContact = minOf(distance, maxOf(1.2f, (a.style.width + b.style.width) * .34f))
+                    val directContact = minOf(distance, maxOf(1.2f, combinedWidth * .34f))
                     val tighter = maxOf(directContact, distance * .55f)
                     val tolerance = when {
                         near(originalA, originalB, directContact) -> directContact + .65f
@@ -63,21 +80,35 @@ internal object SmartScriptTopology {
                 }
             }
         }
+        val components = if (spacingTargets != null || limitShift || owners.isNotEmpty())
+            ordered.indices.groupBy(::root) { ordered[it] } else emptyMap()
         if (spacingTargets != null || limitShift) {
-            val components = ordered.indices.groupBy(::root) { ordered[it] }
             if (spacingTargets != null) return moveGroups(components.values, refined, spacingTargets)
             for ((group, members) in components) {
                 if (members.size < 2 || unsafe[group] || members.none { it.id in refined }) continue
                 val before = members.map(Stroke::bounds).reduce(Box::union)
                 val after = members.map { refined[it.id]?.bounds ?: it.bounds }.reduce(Box::union)
-                val limit = (maxOf(before.width, before.height) * .08f).coerceIn(2f, 6f)
-                if (before.center.distance(after.center) > limit) unsafe[group] = true
+                if (before.center.distance(after.center) > centerShiftLimit(before)) unsafe[group] = true
             }
         }
         val protected = HashSet<String>()
         for (i in ordered.indices) if (unsafe[root(i)]) protected += ordered[i].id
-        return refined.filterKeys { it !in protected }
+        val accepted = refined.filterKeys { it !in protected }.toMutableMap()
+        for ((group, members) in components) {
+            if (!unsafe[group] || members.size < 2 || members.any { it.id == anchor }) continue
+            val owner = glyphOwners[members.first().id] ?: continue
+            if (members.any { glyphOwners[it.id] != owner }) continue
+            val offsets = members.mapNotNull { member -> refined[member.id]?.bounds?.center?.minus(member.bounds.center) }
+            val offset = Vec(offsets.map(Vec::x).smartMedian(0f), offsets.map(Vec::y).smartMedian(0f))
+            if (limitShift && offset.length() > centerShiftLimit(members.map(Stroke::bounds).reduce(Box::union))) continue
+            // When a local correction would split a glyph, preserve its samples and retain its common placement.
+            if (offset.lengthSquared() <= 1e-4f || members.any { member -> member.samples.any { !(it.pos + offset).valid() } }) continue
+            for (member in members) accepted[member.id] = translated(member, offset)
+        }
+        return accepted
     }
+
+    private fun centerShiftLimit(bounds: Box) = (maxOf(bounds.width, bounds.height) * .08f).coerceIn(2f, 6f)
 
     private data class GroupMove(val members: List<Stroke>, val bounds: Box, val after: Box, val offset: Vec)
 
@@ -103,13 +134,15 @@ internal object SmartScriptTopology {
             for (move in movements) {
                 if (move.offset.lengthSquared() <= 1e-4f) continue
                 if (move.members.any { member -> member.samples.any { !(it.pos + move.offset).valid() } }) continue
-                for (stroke in move.members) {
-                    val samples = stroke.samples.map { it.copy(pos = it.pos + move.offset) }
-                    val frame = stroke.frame?.let { it.copy(transform = it.transform.then(Affine.translate(move.offset))) }
-                    put(stroke.id, stroke.copy(samples = samples, frame = frame))
-                }
+                for (stroke in move.members) put(stroke.id, translated(stroke, move.offset))
             }
         }
+    }
+
+    private fun translated(stroke: Stroke, offset: Vec): Stroke {
+        val samples = stroke.samples.map { it.copy(pos = it.pos + offset) }
+        val frame = stroke.frame?.let { it.copy(transform = it.transform.then(Affine.translate(offset))) }
+        return stroke.copy(samples = samples, frame = frame)
     }
 
     internal fun near(a: List<Vec>, b: List<Vec>, distance: Float): Boolean {

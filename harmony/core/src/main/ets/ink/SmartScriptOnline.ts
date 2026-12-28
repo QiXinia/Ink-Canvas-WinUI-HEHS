@@ -254,12 +254,12 @@ function cjkSpacingGroups(strokes: InkStroke[], groups: number[]): number[] {
 }
 
 function translateScriptSpacing(original: InkStroke[], eligible: InkStroke[], indexes: number[], groups: number[],
-  characters?: number, lines?: number): InkStroke[] | null {
-  const offsets = connectedScriptSpacing(eligible, groups, characters, lines);
+  characters?: number, lines?: number, preserveClearance: boolean = false): InkStroke[] | null {
+  const offsets = connectedScriptSpacing(eligible, groups, characters, lines, preserveClearance);
   let result: InkStroke[] | null = null;
   for (let i = 0; i < eligible.length; i++) {
     const offset = offsets[i];
-    if (Math.abs(offset.X) < 0.35 && Math.abs(offset.Y) < 0.4) continue;
+    if (Math.abs(offset.X) <= 1e-7 && Math.abs(offset.Y) < 0.4) continue;
     const stroke = eligible[i];
     const points = stroke.Points.map((point: InkPoint) => new InkPoint(point.X + offset.X, point.Y + offset.Y,
       point.Pressure, point.Width, point.TimeMs, point.TiltX, point.TiltY, point.HasPressure));
@@ -334,15 +334,25 @@ export function refineStableSmartScriptBatch(original: InkStroke[], options: Sma
   const candidates = budgetScriptContacts(eligible);
   if (candidates === null) return null;
   const spacingOnly = characterSpacing !== undefined || lineSpacing !== undefined;
-  const refined = spacingOnly ? null : refineSmartScriptStrokes(original, options);
-  if (!spacingOnly && refined === null) return null;
+  const adjustment = (options.characterSpacing - 1) * Math.max(0.82, options.strength);
+  // Use the same optical geometry at every character spacing. Apply changes to that gap as glyph translations.
+  const baseline: SmartScriptOptions = adjustment === 0 ? options : {
+    strength: options.strength, levelBaseline: options.levelBaseline, harmonizeSlant: options.harmonizeSlant,
+    harmonizeHeight: options.harmonizeHeight, harmonizeSpacing: options.harmonizeSpacing, characterSpacing: 1,
+    lineSpacing: options.lineSpacing, straightenStrokes: options.straightenStrokes, optimizeCjk: options.optimizeCjk
+  };
+  const refined = spacingOnly ? null : refineSmartScriptStrokes(original, baseline);
+  if (!spacingOnly && refined === null && adjustment === 0) return null;
   const topology = connectStrokes(entries, candidates);
   // Group the original ink before normalizing motion. Disconnected radicals can belong to the same glyph.
   const groups = options.optimizeCjk ? cjkSpacingGroups(eligible, topology.groups) : topology.groups;
-  if (refined === null) {
+  if (spacingOnly) {
     return translateScriptSpacing(original, eligible, indexes, groups, characterSpacing, lineSpacing);
   }
-  const bounded = Math.abs(options.characterSpacing - 1) <= 0.01 && Math.abs(options.lineSpacing - 1) <= 0.01;
+  if (refined === null) {
+    return translateScriptSpacing(original, eligible, indexes, groups, 1 + adjustment, undefined, true);
+  }
+  const bounded = Math.abs(options.lineSpacing - 1) <= 0.01;
   const groupSizes = new Map<number, number>();
   for (const group of groups) groupSizes.set(group, (groupSizes.get(group) ?? 0) + 1);
   const movements = new Map<number, GroupMovement>();
@@ -384,6 +394,11 @@ export function refineStableSmartScriptBatch(original: InkStroke[], options: Sma
       point.Y += dy;
     }
     result[indexes[i]] = displaced(originalStroke, points, 0.04) ? strokeWithPoints(originalStroke, points) : originalStroke;
+  }
+  if (adjustment !== 0) {
+    const shaped = indexes.map((index: number) => result[index]);
+    const spaced = translateScriptSpacing(result, shaped, indexes, groups, 1 + adjustment, undefined, true);
+    if (spaced !== null) return spaced;
   }
   return result.some((stroke: InkStroke, index: number) => stroke !== original[index]) ? result : null;
 }

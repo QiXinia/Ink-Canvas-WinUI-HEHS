@@ -68,22 +68,64 @@ public sealed class SmartScriptSession
         }
         if (offsets.Count == 0) return refined;
         var deltas = offsets.ToDictionary(x => x.Key, x => new Vector2(Median(x.Value.X), Median(x.Value.Y)));
-        if (!spacingOnly && !explicitLayout) LimitDefaultMovement(original, contacts, deltas);
+        if (!spacingOnly && !explicitLayout && !LimitDefaultMovement(original, refined, contacts, deltas)) return null;
         var result = new List<InkStroke>(original.Count);
         bool changed = false;
         for (int i = 0; i < original.Count; i++)
         {
             var locked = contacts.Locked[i];
-            var next = locked is null ? refined[i] :
-                Constrain(original[i], original[i], refined[i], locked, deltas[contacts.Root(i)], 0.04f, spacingOnly);
+            var next = refined[i];
+            if (locked is not null)
+                next = Constrain(original[i], original[i], next, locked, deltas[contacts.Root(i)], spacingOnly || explicitLayout ? 1e-6f : 0.04f, spacingOnly);
+            else if (deltas.TryGetValue(i, out var limited))
+            {
+                // Preserve smoothing of single-stroke letters, correcting only
+                // the part of the layout shift that would cross a neighbor.
+                Vector2 correction = limited - (next.Bounds.Center - original[i].Bounds.Center);
+                next = next.Clone();
+                next.Transform(Matrix3x2.CreateTranslation(correction), scaleWidth: false);
+            }
             result.Add(next);
             changed |= !ReferenceEquals(next, original[i]);
         }
         return changed ? result : null;
     }
 
-    private static void LimitDefaultMovement(IReadOnlyList<InkStroke> strokes, Contacts contacts,
-        Dictionary<int, Vector2> movement)
+    private sealed class Clearance
+    {
+        public Vector2 Lower = new(float.NegativeInfinity);
+        public Vector2 Upper = new(float.PositiveInfinity);
+
+        public void Intersect(Clearance other)
+        {
+            Lower = Vector2.Max(Lower, other.Lower);
+            Upper = Vector2.Min(Upper, other.Upper);
+        }
+
+        // Retain at least 30% of the gap even if both sides move. A neighbor
+        // should not limit movement away from it or along the other axis.
+        public static void Separate(Clearance a, Clearance b, Rect left, Rect right)
+        {
+            float gapX = right.Left - left.Right;
+            float gapY = MathF.Max(right.Top - left.Bottom, left.Top - right.Bottom);
+            if (gapX <= 0f && gapY <= 0f)
+                a.Lower = a.Upper = b.Lower = b.Upper = Vector2.Zero;
+            else if (gapX >= gapY)
+            {
+                a.Upper.X = MathF.Min(a.Upper.X, .35f * gapX);
+                b.Lower.X = MathF.Max(b.Lower.X, -.35f * gapX);
+            }
+            else
+            {
+                var (above, below) = left.Bottom < right.Top ? (a, b) : (b, a);
+                above.Upper.Y = MathF.Min(above.Upper.Y, .35f * gapY);
+                below.Lower.Y = MathF.Max(below.Lower.Y, -.35f * gapY);
+            }
+        }
+    }
+
+    private static bool LimitDefaultMovement(IReadOnlyList<InkStroke> strokes, IReadOnlyList<InkStroke> refined,
+        Contacts contacts, Dictionary<int, Vector2> movement)
     {
         var boxes = new Dictionary<int, Rect>();
         for (int i = 0; i < strokes.Count; i++)
@@ -92,9 +134,22 @@ public sealed class SmartScriptSession
             var root = contacts.Root(i);
             boxes[root] = boxes.GetValueOrDefault(root).Union(strokes[i].Bounds);
         }
+        // A side stroke can belong to the same glyph without touching the
+        // body. Clamp the two together or the body alone may stop short.
+        bool AttachSide(int side, int body)
+        {
+            if (contacts.Locked[side] is not null || !movement.ContainsKey(body)) return false;
+            var stroke = strokes[side];
+            if (stroke.Attributes.EffectiveColor != strokes[body].Attributes.EffectiveColor || stroke.Count < 3
+                || !SmartScriptEngine.IsSideComponent(boxes[side], stroke.Points[0].Position,
+                    stroke.Points[^1].Position, false, boxes[body])) return false;
+            contacts.Join(body, side);
+            contacts.Locked[side] = new bool[stroke.Count];
+            return true;
+        }
+
         var ordered = boxes.OrderBy(pair => pair.Value.Left).ToArray();
-        var limits = boxes.ToDictionary(pair => pair.Key, pair =>
-            Math.Clamp(.10f * MathF.Max(pair.Value.Width, pair.Value.Height), 2f, 12f));
+        var limits = boxes.ToDictionary(pair => pair.Key, _ => new Clearance());
         int comparisons = 200_000;
         for (int i = 0; i < ordered.Length; i++)
         {
@@ -103,24 +158,31 @@ public sealed class SmartScriptSession
             {
                 var (otherId, other) = ordered[j];
                 if (other.Left - box.Right > 36f) break;
-                if (--comparisons < 0)
-                {
-                    foreach (int group in movement.Keys) movement[group] = Vector2.Zero;
-                    return;
-                }
+                if (--comparisons < 0) return false;
                 if (strokes[id].InkLayerIndex != strokes[otherId].InkLayerIndex) continue;
-                float gapX = MathF.Max(0, other.Left - box.Right);
-                float gapY = MathF.Max(0, MathF.Max(other.Top - box.Bottom, box.Top - other.Bottom));
-                float room = .35f * MathF.Sqrt(gapX * gapX + gapY * gapY);
-                limits[id] = MathF.Min(limits[id], room);
-                limits[otherId] = MathF.Min(limits[otherId], room);
+                if (AttachSide(id, otherId) || AttachSide(otherId, id)) continue;
+                Clearance.Separate(limits[id], limits[otherId], box, other);
             }
         }
-        foreach (var (id, delta) in movement)
+        foreach (var (id, _) in ordered)
         {
-            float limit = limits[id];
-            if (delta.LengthSquared() > limit * limit) movement[id] = delta * (limit / delta.Length());
+            int root = contacts.Root(id);
+            if (id == root) continue;
+            limits[root].Intersect(limits[id]);
+            boxes[root] = boxes[root].Union(boxes[id]);
         }
+        foreach (var (id, _) in ordered)
+        {
+            if (contacts.Root(id) != id) continue;
+            var bounds = boxes[id];
+            float limit = Math.Clamp(.10f * MathF.Max(bounds.Width, bounds.Height), 2f, 12f);
+            if (!movement.TryGetValue(id, out var delta))
+                delta = refined[id].Bounds.Center - strokes[id].Bounds.Center;
+            var safe = Vector2.Clamp(delta, limits[id].Lower, limits[id].Upper);
+            if (safe.LengthSquared() > limit * limit) safe *= limit / safe.Length();
+            if (safe != delta) movement[id] = safe;
+        }
+        return true;
     }
 
     private static float Median(List<float> values)

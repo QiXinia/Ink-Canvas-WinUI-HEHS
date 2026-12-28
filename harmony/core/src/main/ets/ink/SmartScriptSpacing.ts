@@ -73,7 +73,7 @@ function rows(glyphs: SpacedGlyph[]): SpacedLine[] {
   return lines;
 }
 
-function spaceCharacters(line: SpacedLine, multiplier: number): void {
+function spaceCharacters(line: SpacedLine, multiplier: number, preserveClearance: boolean): void {
   const glyphs = line.glyphs;
   if (glyphs.length < 2) return;
   glyphs.sort((a: SpacedGlyph, b: SpacedGlyph) => a.bounds.Left - b.bounds.Left);
@@ -81,17 +81,9 @@ function spaceCharacters(line: SpacedLine, multiplier: number): void {
     .sort((a: number, b: number) => a - b);
   const cell = Math.max(12, scriptMedian(heights, Math.max(12, line.bounds.height())));
   const minGap = Math.max(2, cell * 0.09);
-  const maxWordGap = cell * 0.85;
-  const gaps: number[] = [];
-  for (let i = 1; i < glyphs.length; i++) {
-    const gap = glyphs[i].bounds.Left - glyphs[i - 1].bounds.Right;
-    if (gap >= minGap && gap <= maxWordGap) gaps.push(gap);
-  }
-  gaps.sort((a: number, b: number) => a - b);
-  const normalGap = clampScript(scriptMedian(gaps, cell * 0.24), minGap, cell * 0.6);
-  const reset = Math.abs(multiplier - 1) < 0.005;
   let shift = 0;
   let positionedRight = glyphs[0].bounds.Right;
+  let originalRight = positionedRight;
   for (let i = 1; i < glyphs.length; i++) {
     const previous = glyphs[i - 1].bounds;
     const glyph = glyphs[i];
@@ -100,13 +92,15 @@ function spaceCharacters(line: SpacedLine, multiplier: number): void {
       // Large separation can be a separate column. Its first glyph stays anchored.
       shift = Math.max(0, positionedRight + minGap - glyph.bounds.Left);
     } else {
-      const wordGap = raw > Math.max(maxWordGap, normalGap * 2.1);
-      const gap = reset ? (wordGap ? raw : raw * 0.50 + normalGap * 0.50) : Math.max(raw, minGap) * multiplier;
-      shift += Math.max(minGap, gap) - raw;
-      shift = Math.max(shift, positionedRight + minGap - glyph.bounds.Left);
+      const step = Math.max(raw, minGap);
+      const gap = preserveClearance ? raw + (multiplier - 1) * step : step * multiplier;
+      const clearance = preserveClearance ? Math.min(minGap, glyph.bounds.Left - originalRight) : minGap;
+      shift += Math.max(preserveClearance ? Math.min(raw, minGap) : minGap, gap) - raw;
+      shift = Math.max(shift, positionedRight + clearance - glyph.bounds.Left);
     }
     glyph.offset.X = shift;
     positionedRight = Math.max(positionedRight, glyph.bounds.Right + shift);
+    originalRight = Math.max(originalRight, glyph.bounds.Right);
   }
 }
 
@@ -142,11 +136,12 @@ function spaceLines(lines: SpacedLine[], multiplier: number): void {
   }
 }
 
-export function connectedScriptSpacing(strokes: InkStroke[], groups: number[], characters?: number, lines?: number): Point2[] {
+export function connectedScriptSpacing(strokes: InkStroke[], groups: number[], characters?: number, lines?: number,
+  preserveClearance: boolean = false): Point2[] {
   const glyphs = clusterConnectedGlyphs(strokes, groups);
   const layout = rows(glyphs);
   if (characters !== undefined && Number.isFinite(characters)) {
-    for (const line of layout) spaceCharacters(line, clampScript(characters, 0.6, 1.8));
+    for (const line of layout) spaceCharacters(line, clampScript(characters, 0.6, 1.8), preserveClearance);
   }
   if (lines !== undefined && Number.isFinite(lines)) spaceLines(layout, clampScript(lines, 0.8, 2));
   const shifts: Point2[] = new Array<Point2>(strokes.length);

@@ -314,28 +314,37 @@ const continuous = JSON.parse(readFileSync(new URL('../shared/mobile/ink-continu
 const detached = JSON.parse(readFileSync(new URL('../shared/mobile/ink-detached.json', import.meta.url), 'utf8'));
 const handwriting = JSON.parse(readFileSync(new URL(`../shared/mobile/${detached.sample}`, import.meta.url), 'utf8')).strokes;
 
-test('Harmony adjusts spacing between glyphs while preserving separated components at three writing sizes', () => {
+test('Harmony spacing increases between glyphs while preserving separated and narrow multistroke letters', () => {
   const difference = (strokes, [left, right]) => strokes[right].bounds().centerX() - strokes[left].bounds().centerX();
+  const capAndStem = [[7, 8], [8, 9]];
+  const spacings = Array.from({ length: 25 }, (_, i) => (60 + 5 * i) / 100);
   for (const scale of detached.scales) {
     const original = handwriting.map(row => restore({ color: 0xff000000, baseWidth: detached.baseWidth * scale, layer: 0,
       points: Array.from({ length: row.length / 2 }, (_, i) =>
         [row[i * 2] * scale, row[i * 2 + 1] * scale, .5, detached.baseWidth * scale, i * 6, true, 0, 0]) }));
     for (const mode of detached.modes) {
-      for (const spacingOnly of [false, true]) {
-        const outcomes = detached.characterSpacing.map(spacing => {
-          const target = refineStableSmartScriptBatch(original, smartScriptOptions(mode, spacing),
-            spacingOnly ? spacing : undefined) ?? original;
-          for (const pair of detached.withinGlyph) {
+      for (const operation of ['layout', 'refinement', 'selection spacing']) {
+        const outcomes = spacings.map(spacing => {
+          const options = smartScriptOptions(mode, spacing);
+          const target = (operation === 'layout' ? refineSmartScriptStrokes(original, options) :
+            refineStableSmartScriptBatch(original, options, operation === 'selection spacing' ? spacing : undefined)) ?? original;
+          const protectedPairs = operation === 'layout' ? capAndStem : [...capAndStem, ...detached.withinGlyph];
+          for (const pair of protectedPairs) {
             const drift = Math.abs(difference(target, pair) - difference(original, pair)) / scale;
             assert.ok(drift <= detached.maxInternalDrift,
-              `scale=${scale}, mode=${mode}, ${spacingOnly ? 'spacing' : 'refinement'}, ${spacing}, strokes ${pair}: ${drift}`);
+              `scale=${scale}, mode=${mode}, ${operation}, ${spacing}, strokes ${pair}: ${drift}`);
           }
           return target;
         });
         for (const pair of detached.betweenGlyphs) {
+          for (let i = 1; i < outcomes.length; i++) {
+            const step = (difference(outcomes[i], pair) - difference(outcomes[i - 1], pair)) / scale;
+            assert.ok(step >= -1e-7,
+              `scale=${scale}, mode=${mode}, ${operation}, ${spacings[i]}, strokes ${pair}: reversed by ${step}`);
+          }
           const response = (difference(outcomes.at(-1), pair) - difference(outcomes[0], pair)) / scale;
           assert.ok(response >= detached.minSpacingResponse,
-            `scale=${scale}, mode=${mode}, ${spacingOnly ? 'spacing' : 'refinement'}, strokes ${pair}: spacing response ${response}`);
+            `scale=${scale}, mode=${mode}, ${operation}, strokes ${pair}: spacing response ${response}`);
         }
       }
     }

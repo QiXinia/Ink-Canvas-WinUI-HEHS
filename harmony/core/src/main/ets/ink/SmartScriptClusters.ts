@@ -69,7 +69,21 @@ export function scriptMedian(sorted: number[], fallback: number): number {
 }
 
 function flatStroke(bounds: Rect): boolean {
-  return bounds.height() < 0.35 * bounds.width() && bounds.width() >= 18;
+  return bounds.height() < 0.35 * bounds.width();
+}
+
+function joinsBar(stem: ScriptStroke, bar: ScriptStroke): boolean {
+  const stemBounds = stem.bounds;
+  const barBounds = bar.bounds;
+  const height = stemBounds.height();
+  const width = barBounds.width();
+  if (stem.micro || bar.micro || stemBounds.width() > 0.40 * height || !flatStroke(barBounds) ||
+    width < 0.35 * height || width > 1.25 * height || stem.source.InkLayerIndex !== bar.source.InkLayerIndex ||
+    stem.source.Attributes.effectiveColor().packedArgb() !== bar.source.Attributes.effectiveColor().packedArgb()) return false;
+  const margin = (barBounds.height() + stem.source.Attributes.BaseWidth) * 0.5;
+  const onBar = (point: Point2): boolean =>
+    point.X >= barBounds.Left && point.X <= barBounds.Right && Math.abs(point.Y - barBounds.centerY()) <= margin;
+  return onBar(stem.positions[0]) || onBar(stem.positions[stem.positions.length - 1]);
 }
 
 function meanStrokeCenter(line: ScriptLine): number {
@@ -81,7 +95,8 @@ export function groupScriptLines(strokes: ScriptStroke[], optimizeCjk: boolean):
   const nonFlat = body.filter((stroke: ScriptStroke) => !(optimizeCjk && flatStroke(stroke.bounds)));
   const heights = (nonFlat.length > 0 ? nonFlat : body).map((stroke: ScriptStroke) => stroke.bounds.height());
   heights.sort((a: number, b: number) => a - b);
-  const band = Math.max(18, scriptMedian(heights, 28) * 0.72);
+  const medianHeight = scriptMedian(heights, 28);
+  const band = Math.max(18, medianHeight * 0.72);
   const ordered = strokes.slice().sort((a: ScriptStroke, b: ScriptStroke) =>
     Number(flatStroke(a.bounds)) - Number(flatStroke(b.bounds)) ||
     a.bounds.centerY() - b.bounds.centerY() || a.bounds.Left - b.bounds.Left);
@@ -97,6 +112,15 @@ export function groupScriptLines(strokes: ScriptStroke[], optimizeCjk: boolean):
       if (delta <= distance) {
         distance = delta;
         best = i;
+      }
+    }
+    if (best < 0 && flatStroke(stroke.bounds)) {
+      distance = medianHeight * 1.25;
+      for (let i = 0; i < lines.length; i++) {
+        const delta = Math.abs(center - centers[i]);
+        if (delta >= distance || !lines[i].strokes.some((stem: ScriptStroke): boolean => joinsBar(stem, stroke))) continue;
+        best = i;
+        distance = delta;
       }
     }
     if (best < 0) {
@@ -253,7 +277,7 @@ function clusterGlyphs(strokes: ScriptStroke[], cell: number, isCjk: boolean, op
       micros.push(stroke);
       continue;
     }
-    let target: ScriptGlyph | null = null;
+    let target = -1;
     const b = stroke.bounds;
     for (let i = glyphs.length - 1; i >= 0; i--) {
       const a = glyphs[i].bounds;
@@ -264,12 +288,24 @@ function clusterGlyphs(strokes: ScriptStroke[], cell: number, isCjk: boolean, op
       const gapY = Math.max(0, b.Top - a.Bottom, a.Top - b.Bottom);
       if ((minWidth > 0 && overlap >= 0.25 * minWidth && gapY <= cell * 0.75) ||
         (gap <= cell * 0.08 && (!isCjk || (width <= cell * 1.15 && gapY <= cell * 0.65)))) {
-        target = glyphs[i];
+        target = i;
         break;
       }
     }
-    if (target !== null) addToGlyph(target, stroke);
-    else glyphs.push(new ScriptGlyph(stroke));
+    if (target < 0) {
+      glyphs.push(new ScriptGlyph(stroke));
+      continue;
+    }
+    const joined = glyphs[target];
+    addToGlyph(joined, stroke);
+    if (b.width() > 0.40 * b.height()) continue;
+    for (let i = target - 1; i >= 0; i--) {
+      const earlier = glyphs[i];
+      if (earlier.bounds.Left < b.Left - 1.25 * b.height()) break;
+      if (earlier.strokes.length !== 1 || !joinsBar(stroke, earlier.strokes[0])) continue;
+      addToGlyph(joined, earlier.strokes[0]);
+      glyphs.splice(i, 1);
+    }
   }
   const bodyCount = glyphs.length;
   const mids = glyphs.map((glyph: ScriptGlyph) => glyph.bounds.centerY()).sort((a: number, b: number) => a - b);

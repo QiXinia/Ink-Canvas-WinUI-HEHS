@@ -4,21 +4,31 @@ import kotlin.math.abs
 import kotlin.math.floor
 
 internal object SmartScriptSpacing {
-    fun characters(line: SmartLine, spacing: Float, weight: Float, manual: Boolean) {
+    fun characters(line: SmartLine, spacing: Float, opticalWeight: Float, adjustmentWeight: Float, manual: Boolean) {
         val glyphs = line.spacingGlyphs.sortedBy { it.bounds.left }
         val original = glyphs.map(SmartGlyph::bounds)
         val cell = line.cell
         val latin = maxOf(if (manual && line.xHeight <= 0f) .72f * cell else line.xHeight, .70f * cell)
-        val standard = abs(spacing - 1f) < .005f
         var shift = 0f
         for (i in 1 until glyphs.size) {
             val gap = original[i].left - original[i - 1].right
             if (gap > 3.2f * cell) { shift = 0f; continue }
             val safe = maxOf(1.5f, cell * if (glyphs[i - 1].script == HandwritingScript.LATIN &&
                 glyphs[i].script == HandwritingScript.LATIN) .045f else .06f)
-            val target = if (manual && !standard) maxOf(1.5f, maxOf(.12f * cell, gap) * spacing)
-                else pairGap(glyphs[i - 1], glyphs[i], gap, cell, latin, spacing, safe)
-            val blended = gap + (target - gap) * weight
+            val minimumStep = .12f * cell
+            val blended = if (manual) {
+                val base = maxOf(minimumStep, gap)
+                val correction = (1f - abs(spacing - 1f) / .15f).coerceAtLeast(0f)
+                val delta = if (correction > 0f) {
+                    val optical = pairGap(glyphs[i - 1], glyphs[i], gap, cell, latin, 1f, safe)
+                    correction * (optical - base).coerceIn(-.1f * base, .1f * base)
+                } else 0f
+                maxOf(1.5f, base * spacing + delta)
+            } else {
+                val optical = pairGap(glyphs[i - 1], glyphs[i], gap, cell, latin, 1f, safe)
+                val baseline = gap + (optical - gap) * opticalWeight
+                baseline + (spacing - 1f) * maxOf(baseline, minimumStep) * adjustmentWeight
+            }
             val next = if (!manual && spacing >= .95f) maxOf(blended, safe) else blended
             shift += next - gap
             if (abs(shift) >= .35f) glyphs[i].apply(Affine.translate(Vec(shift, 0f)))

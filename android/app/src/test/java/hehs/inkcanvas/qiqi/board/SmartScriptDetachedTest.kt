@@ -1,0 +1,106 @@
+package hehs.inkcanvas.qiqi.board
+
+import java.io.File
+import kotlin.math.abs
+import org.json.JSONObject
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class SmartScriptDetachedTest {
+    private val fixture by lazy {
+        val path = "shared/mobile/ink-detached.json"
+        JSONObject(listOf(File(path), File("../../$path")).first(File::isFile).readText())
+    }
+
+    @Test fun explicitCharacterSpacingPreservesDetachedPartsAndMovesWholeMixedScriptCharacters() {
+        val failures = mutableListOf<String>()
+        val scales = fixture.getJSONArray("scales")
+        val spacing = fixture.getJSONArray("characterSpacing").let { widths ->
+            List(widths.length()) { widths.getDouble(it).toFloat() }
+        }
+        val modes = fixture.getJSONArray("modes")
+        for (index in 0 until scales.length()) {
+            val scale = scales.getDouble(index).toFloat()
+            val original = handwriting(scale)
+            val formats = buildMap {
+                for (preset in 0 until modes.length()) {
+                    val mode = SmartScriptMode.entries[modes.getInt(preset)]
+                    put(mode.name, spacing.map { apply(original, mode, it) })
+                }
+                put("SPACING_ONLY", spacing.map { manualSpacing(original, it) })
+            }
+            for ((mode, results) in formats) {
+                val inside = fixture.getJSONArray("withinGlyph")
+                for (pair in 0 until inside.length()) {
+                    val indices = inside.getJSONArray(pair)
+                    val before = distance(original, indices.getInt(0), indices.getInt(1))
+                    for ((column, after) in results.withIndex()) {
+                        val drift = (distance(after, indices.getInt(0), indices.getInt(1)) - before) / scale
+                        if (abs(drift) > fixture.getDouble("maxInternalDrift")) {
+                            failures += "$mode $scale spacing=${spacing[column]} $indices drift=$drift"
+                        }
+                    }
+                }
+                val between = fixture.getJSONArray("betweenGlyphs")
+                for (pair in 0 until between.length()) {
+                    val indices = between.getJSONArray(pair)
+                    val growth = (distance(results.last(), indices.getInt(0), indices.getInt(1)) -
+                        distance(results.first(), indices.getInt(0), indices.getInt(1))) / scale
+                    if (growth < fixture.getDouble("minSpacingResponse")) {
+                        failures += "$mode $scale $indices inter-character growth=$growth"
+                    }
+                }
+            }
+        }
+        assertTrue(failures.joinToString("\n"), failures.isEmpty())
+    }
+
+    @Test fun englishWordBoundaryAndLettersRemainSeparateAtWideSpacing() {
+        val word = handwriting(1f).drop(7)
+        val phrase = word + word.map { stroke ->
+            stroke.copy(id = "next-${stroke.id}", samples = stroke.samples.map { sample ->
+                sample.copy(pos = sample.pos + Vec(180f, 0f))
+            })
+        }
+        val compact = apply(phrase, SmartScriptMode.STRONG, .6f)
+        val wide = apply(phrase, SmartScriptMode.STRONG, 1.8f)
+        for ((left, right) in listOf(1 to 3, 3 to 4, 8 to 10, 10 to 11)) {
+            assertTrue("English spacing between strokes $left and $right",
+                distance(wide, left, right) - distance(compact, left, right) >= 2f)
+        }
+        for (formatted in listOf(compact, wide)) {
+            val wordGap = formatted.drop(word.size).minOf { it.bounds.left } - formatted.take(word.size).maxOf { it.bounds.right }
+            assertTrue("The two English words remain distinct at both spacing settings", wordGap > 28f)
+        }
+    }
+
+    private fun handwriting(scale: Float): List<Stroke> {
+        val width = fixture.getDouble("baseWidth").toFloat() * scale
+        return handwritingSample().mapIndexed { index, coordinates ->
+            val samples = List(coordinates.size / 2) { i ->
+                Sample(Vec(coordinates[i * 2], coordinates[i * 2 + 1]) * scale, width = width, time = i * 16L)
+            }
+            Stroke(samples, InkStyle(width = width, taper = InkTaper.NONE), order = index.toLong(), id = "sample-$index")
+        }
+    }
+
+    private fun apply(original: List<Stroke>, mode: SmartScriptMode, spacing: Float): List<Stroke> {
+        val options = SmartScriptSettings(mode, characterSpacing = spacing).options()
+        val owners = if (options.tracksGlyphs) HashMap<String, String>() else null
+        val changes = SmartScriptTopology.preserve(original, SmartScriptEngine.refine(original, options, owners),
+            limitShift = !options.adjustsSpacing, glyphOwners = owners.orEmpty())
+        return original.map { changes[it.id] ?: it }
+    }
+
+    private fun manualSpacing(original: List<Stroke>, spacing: Float): List<Stroke> {
+        if (spacing == 1f) return original
+        val selected = original.mapTo(HashSet(), Stroke::id)
+        val owners = HashMap<String, String>()
+        val changes = SmartScriptEngine.adjustSpacing(original, spacing, null, true, owners)
+        val safe = SmartScriptTopology.preserve(original, changes, spacingTargets = selected, glyphOwners = owners)
+        return original.map { safe[it.id] ?: it }
+    }
+
+    private fun distance(strokes: List<Stroke>, left: Int, right: Int) =
+        strokes[right].bounds.center.x - strokes[left].bounds.center.x
+}

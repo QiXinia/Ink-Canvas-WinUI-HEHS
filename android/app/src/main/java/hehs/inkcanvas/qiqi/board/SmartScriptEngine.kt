@@ -30,7 +30,10 @@ internal data class SmartScriptOptions(
     val strength: Float, val levelBaseline: Boolean, val harmonizeSlant: Boolean,
     val harmonizeHeight: Boolean, val harmonizeSpacing: Boolean, val characterSpacing: Float,
     val lineSpacing: Float, val straighten: Boolean, val optimizeCjk: Boolean,
-)
+) {
+    val adjustsSpacing get() = characterSpacing != 1f || lineSpacing != 1f
+    val tracksGlyphs get() = optimizeCjk || adjustsSpacing
+}
 
 internal class SmartScriptStroke(val source: Stroke, val points: MutableList<Vec>, val micro: Boolean) {
     var changed = false
@@ -65,7 +68,8 @@ internal object SmartScriptEngine {
         return chord <= 180f || chord / arc(stroke) <= .96f
     }
 
-    fun refine(strokes: List<Stroke>, options: SmartScriptOptions): Map<String, Stroke> {
+    fun refine(strokes: List<Stroke>, options: SmartScriptOptions,
+               glyphOwners: MutableMap<String, String>? = null): Map<String, Stroke> {
         if (strokes.isEmpty() || options.strength <= 0f) return emptyMap()
         val work = gather(strokes)
         for (entry in work) {
@@ -78,11 +82,12 @@ internal object SmartScriptEngine {
         }
         val layout = options.levelBaseline || options.harmonizeSlant || options.harmonizeHeight || options.harmonizeSpacing ||
             abs(options.characterSpacing - 1f) > .01f || abs(options.lineSpacing - 1f) > .01f
-        if (work.size >= 2 && layout) SmartScriptLayout.refine(work, options)
+        if (work.size >= 2 && layout) SmartScriptLayout.refine(work, options, glyphOwners)
         return rebuild(work, options.strength, preserveWidths = false)
     }
 
-    fun online(latest: Stroke, recent: List<Stroke>, options: SmartScriptOptions): Map<String, Stroke> {
+    fun online(latest: Stroke, recent: List<Stroke>, options: SmartScriptOptions,
+               glyphOwners: MutableMap<String, String>? = null): Map<String, Stroke> {
         if (options.strength <= 0f || latest.samples.size > ONLINE_STROKE_POINTS || !eligible(latest)) return emptyMap()
         val bounds = latest.bounds
         val yPadding = maxOf(28f, bounds.height * 1.4f)
@@ -102,7 +107,7 @@ internal object SmartScriptEngine {
         val onlineOptions = if (scope.size <= 2) options.copy(levelBaseline = false, harmonizeSlant = false,
             harmonizeHeight = false, harmonizeSpacing = false) else options
         val originals = scope.associateBy(Stroke::id)
-        return refine(scope, onlineOptions).filter { (id, refined) ->
+        return refine(scope, onlineOptions, glyphOwners).filter { (id, refined) ->
             if (id == latest.id) true else {
                 val before = originals.getValue(id).samples
                 refined.samples.indices.any { i -> (before[i].pos - refined.samples[i].pos).lengthSquared() > .36f }
@@ -129,13 +134,14 @@ internal object SmartScriptEngine {
         return result
     }
 
-    fun adjustSpacing(strokes: List<Stroke>, characters: Float?, lines: Float?, cjk: Boolean): Map<String, Stroke> {
+    fun adjustSpacing(strokes: List<Stroke>, characters: Float?, lines: Float?, cjk: Boolean,
+                      glyphOwners: MutableMap<String, String>? = null): Map<String, Stroke> {
         val characterSpacing = characters?.takeIf(Float::isFinite)?.coerceIn(.6f, 1.8f)
         val lineSpacing = lines?.takeIf(Float::isFinite)?.coerceIn(.8f, 2f)
         if (characterSpacing == null && lineSpacing == null) return emptyMap()
         val work = gather(strokes)
         if (work.size < 2) return emptyMap()
-        SmartScriptLayout.adjustSpacing(work, characterSpacing, lineSpacing, cjk)
+        SmartScriptLayout.adjustSpacing(work, characterSpacing, lineSpacing, cjk, glyphOwners)
         return rebuild(work, 0f, preserveWidths = true)
     }
 

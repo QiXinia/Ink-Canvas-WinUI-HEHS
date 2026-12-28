@@ -191,9 +191,8 @@ public static class SmartScriptEngine
         if (characterSpacingMultiplier is float charMult && float.IsFinite(charMult))
         {
             float clamped = Math.Clamp(charMult, 0.6f, 1.8f);
-            bool resetToStandard = MathF.Abs(clamped - 1f) < 0.005f;
             foreach (var line in lines)
-                ApplySpacingAdjustmentToLine(line, clamped, resetToStandard);
+                ApplySpacingAdjustmentToLine(line, clamped);
         }
 
         if (lineSpacingMultiplier is float lineMult && float.IsFinite(lineMult) && lines.Count >= 2)
@@ -747,6 +746,22 @@ public static class SmartScriptEngine
         return result;
     }
 
+    // An end bar can lie outside a short line's median band. Require the
+    // same pen and a vertical stem ending inside the bar, not just nearby ink.
+    private static bool JoinsBar(StrokeWork stem, StrokeWork bar)
+    {
+        var a = stem.Bounds;
+        var b = bar.Bounds;
+        if (stem.IsMicro || bar.IsMicro || a.Width > .40f * a.Height || b.Height > .35f * b.Width
+            || b.Width < .35f * a.Height || b.Width > 1.25f * a.Height
+            || stem.Source.InkLayerIndex != bar.Source.InkLayerIndex
+            || stem.Source.Attributes.EffectiveColor != bar.Source.Attributes.EffectiveColor)
+            return false;
+        bool OnBar(Vector2 pt) => pt.X >= b.Left && pt.X <= b.Right
+            && MathF.Abs(pt.Y - b.Center.Y) <= .5f * (b.Height + stem.Source.Attributes.BaseWidth);
+        return OnBar(stem.Positions[0]) || OnBar(stem.Positions[^1]);
+    }
+
     private static List<LineLayout> GroupLines(List<StrokeWork> works, bool optimizeCjk)
     {
         var nonFlatHeights = works.Where(w => !w.IsMicro && w.Bounds.Height > 2f
@@ -779,6 +794,17 @@ public static class SmartScriptEngine
                 {
                     bestDiff = diff;
                     bestLine = i;
+                }
+            }
+            if (bestLine < 0 && IsFlatStroke(work.Bounds))
+            {
+                float nearest = medianHeight * 1.25f;
+                for (int i = 0; i < lines.Count; i++)
+                {
+                    float diff = MathF.Abs(cy - lineCenters[i]);
+                    if (diff >= nearest || !lines[i].Strokes.Any(stem => JoinsBar(stem, work))) continue;
+                    bestLine = i;
+                    nearest = diff;
                 }
             }
             if (bestLine < 0)
@@ -1190,7 +1216,7 @@ public static class SmartScriptEngine
         bool explicitSpacing = MathF.Abs(options.CharacterSpacing - 1f) > 0.01f;
         if ((options.HarmonizeSpacing || explicitSpacing) && line.LayoutClusters.Count >= 2)
         {
-            ApplyCharacterSpacing(line, options.CharacterSpacing, explicitSpacing ? MathF.Max(0.82f, strength) : 0.60f * strength);
+            ApplyCharacterSpacing(line, options.CharacterSpacing, options.HarmonizeSpacing ? 0.60f * strength : 0f, MathF.Max(0.82f, strength));
         }
 
         UpdateLineBounds(line);
@@ -1339,7 +1365,7 @@ public static class SmartScriptEngine
         return MathF.Max(minSafeGap, (latinRef * 0.15f - latinInset * 0.35f) * clampedSpacing);
     }
 
-    private static void ApplyCharacterSpacing(LineLayout line, float characterSpacing, float weight)
+    private static void ApplyCharacterSpacing(LineLayout line, float characterSpacing, float opticalWeight, float adjustmentWeight)
     {
         var clusters = line.LayoutClusters;
         if (clusters.Count < 2) return;
@@ -1364,20 +1390,24 @@ public static class SmartScriptEngine
                 continue;
             }
 
+            // Use one optical baseline across the slider. Changing the optical
+            // weight at 100% can make an increase in spacing narrow a wide gap.
             float targetGap = ComputePairTargetGap(
-                clusters[i - 1], clusters[i], rawGap, refSize, latinRef, clampedSpacing, useOpticalInset: true, out float minSafeGap);
-            float newGap = rawGap + (targetGap - rawGap) * weight;
+                clusters[i - 1], clusters[i], rawGap, refSize, latinRef, 1f, useOpticalInset: true, out float minSafeGap);
+            float natural = rawGap + (targetGap - rawGap) * opticalWeight;
+            float step = MathF.Max(natural, refSize * 0.12f);
+            float newGap = natural + (clampedSpacing - 1f) * step * adjustmentWeight;
             if (clampedSpacing >= 0.95f && newGap < minSafeGap)
                 newGap = minSafeGap;
 
             float gapDelta = newGap - rawGap;
             cumulativeShift += gapDelta;
-            if (MathF.Abs(cumulativeShift) >= 0.35f)
+            if (MathF.Abs(cumulativeShift) > 0.0001f)
                 ApplyClusterTransform(clusters[i], Matrix3x2.CreateTranslation(cumulativeShift, 0f));
         }
     }
 
-    private static void ApplySpacingAdjustmentToLine(LineLayout line, float multiplier, bool resetToStandard)
+    private static void ApplySpacingAdjustmentToLine(LineLayout line, float multiplier)
     {
         var clusters = line.LayoutClusters;
         if (clusters.Count < 2) return;
@@ -1398,20 +1428,21 @@ public static class SmartScriptEngine
                 continue;
             }
 
-            float targetGap;
-            if (resetToStandard)
+            float baseGap = MathF.Max(refSize * 0.12f, rawGap);
+            float targetGap = baseGap * multiplier;
+            // Keep the optical reset between the adjacent compact and loose
+            // presets, fading its correction smoothly over each 15% interval.
+            float blend = 1f - MathF.Abs(multiplier - 1f) / .15f;
+            if (blend > 0f)
             {
-                targetGap = ComputePairTargetGap(
+                float optical = ComputePairTargetGap(
                     clusters[i - 1], clusters[i], rawGap, refSize, latinRef, clampedSpacing: 1f, useOpticalInset: true, out _);
+                targetGap += blend * Math.Clamp(optical - baseGap, -0.1f * baseGap, 0.1f * baseGap);
             }
-            else
-            {
-                float baseGap = MathF.Max(refSize * 0.12f, rawGap);
-                targetGap = MathF.Max(1.5f, baseGap * multiplier);
-            }
+            targetGap = MathF.Max(1.5f, targetGap);
 
             cumulativeShift += targetGap - rawGap;
-            if (MathF.Abs(cumulativeShift) >= 0.35f)
+            if (MathF.Abs(cumulativeShift) > 0.0001f)
                 ApplyClusterTransform(clusters[i], Matrix3x2.CreateTranslation(cumulativeShift, 0f));
         }
         UpdateLineBounds(line);
@@ -1565,6 +1596,19 @@ public static class SmartScriptEngine
                 c.Strokes.Add(work);
                 c.Bounds = c.Bounds.Union(work.Bounds);
                 c.HasBodyStroke = true;
+                // A stem may be sorted after both of its end bars. If so,
+                // joining only the last bar creates a spurious spacing gap.
+                if (work.Bounds.Width <= .40f * work.Bounds.Height)
+                {
+                    for (int j = mergeTarget - 1; j >= 0; j--)
+                    {
+                        var other = clusters[j];
+                        if (other.Strokes.Count != 1 || !JoinsBar(work, other.Strokes[0])) continue;
+                        c.Strokes.Add(other.Strokes[0]);
+                        c.Bounds = c.Bounds.Union(other.Bounds);
+                        clusters.RemoveAt(j);
+                    }
+                }
             }
             else
             {
@@ -1769,12 +1813,43 @@ public static class SmartScriptEngine
             c.IsCjkCluster = c.Script == ClusterScript.Cjk;
     }
 
+    private static bool IsSideComponent(GlyphCluster side, GlyphCluster body)
+    {
+        var points = side.Strokes[0].Positions;
+        return body.Strokes.Count >= 2 && IsSideComponent(side.Bounds, points[0], points[^1],
+            side.Strokes.Count > 1, body.Bounds);
+    }
+
+    // A detached hook can be wider than the median stroke-based cell permits.
+    // Use the tall body's height to judge the footprint of the complete glyph.
+    internal static bool IsSideComponent(Rect a, Vector2 first, Vector2 last, bool multiple, Rect b)
+    {
+        float height = b.Height;
+        float gap = MathF.Max(a.Left - b.Right, b.Left - a.Right);
+        float width = MathF.Max(a.Right, b.Right) - MathF.Min(a.Left, b.Left);
+        if (height <= 0f || gap > height * 0.08f
+            || width < height * 0.66f || width > height * 1.24f
+            || b.Width > height * 0.88f || a.Width > height * 0.60f
+            || a.Height < height * 0.32f || a.Height > height * 0.77f
+            || a.Top < b.Top - height * 0.04f || a.Bottom > b.Bottom + height * 0.04f)
+            return false;
+
+        if (multiple) return true;
+        // Reject stems, punctuation and the usual single-pass Latin arches.
+        if (a.Width < height * 0.22f) return false;
+        float turn = MathF.Min(first.X, last.X) - a.Left;
+        float other = a.Right - MathF.Max(first.X, last.X);
+        return MathF.Max(turn, other) > a.Width * 0.58f && MathF.Abs(first.Y - last.Y) > a.Height * 0.58f;
+    }
+
     private static bool ShouldMergeRadicals(GlyphCluster a, GlyphCluster b, float cellSize, bool isCjkLine)
     {
         float gap = b.Bounds.Left - a.Bounds.Right;
         if (gap >= 0.36f * cellSize) return false;
 
         float mergedWidth = MathF.Max(a.Bounds.Right, b.Bounds.Right) - MathF.Min(a.Bounds.Left, b.Bounds.Left);
+        if (isCjkLine && (IsSideComponent(a, b) || IsSideComponent(b, a)))
+            return true;
         if (mergedWidth > 1.28f * cellSize) return false;
 
         // Avoid merging two already-full-width square characters (allow a 3rd narrow radical).

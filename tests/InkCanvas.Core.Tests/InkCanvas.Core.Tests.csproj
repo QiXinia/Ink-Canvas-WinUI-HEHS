@@ -39,5 +39,7 @@
     <None Include="..\..\shared\presentation\v1.json" Link="Shared\presentation-v1.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\shared\plugins\dependency-cases.json" Link="Shared\dependency-cases.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\shared\mobile\ink-continuous.json" Link="Shared\ink-continuous.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\shared\mobile\ink-detached.json" Link="Shared\ink-detached.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\shared\mobile\handwriting-preview.json" Link="Shared\handwriting-preview.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
