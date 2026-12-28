@@ -84,6 +84,8 @@ article{border:1px solid var(--rule);background:var(--surface);border-radius:14p
 .blank svg{width:34px;height:34px}
 .blank button{color:var(--accent);font-size:13px}
 .blank button svg{width:18px;height:18px}
+#commands{display:flex;gap:6px;padding:5px 14px 2px;overflow-x:auto;flex:none}
+#commands button{color:var(--accent);background:var(--soft);min-height:39px;max-width:90%;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #graphs{display:flex;align-items:center;gap:6px;padding:0 16px 8px;flex:none;overflow-x:auto}
 #graphs button{min-height:36px;background:var(--base);max-width:80%;display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 #graphs button[aria-pressed=true]{background:var(--soft);color:var(--accent);font-weight:600}
@@ -94,6 +96,9 @@ article{border:1px solid var(--rule);background:var(--surface);border-radius:14p
 .field span{min-width:0;overflow-wrap:anywhere}
 .field input[type=checkbox]{min-width:24px;min-height:24px;width:24px;accent-color:var(--accent)}
 .field select{max-width:54%}
+.field.range{display:grid;grid-template-columns:1fr auto;gap:2px;min-height:68px}
+.field.range output{color:var(--accent);font-weight:600;font-variant-numeric:tabular-nums}
+.field.range input[type=range]{grid-column:1/-1;width:100%;accent-color:var(--accent);background:transparent;padding:0;border:0}
 #panel .statistics{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
 #panel .statistics td{border-bottom:1px solid var(--rule);padding:10px 6px;overflow-wrap:anywhere;max-width:220px}
 #panel .statistics td:last-child{text-align:right;color:var(--accent)}

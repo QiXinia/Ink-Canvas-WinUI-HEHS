@@ -123,9 +123,9 @@
       'xl/worksheets/sheet1.xml':'<worksheet xmlns="'+sheet+'"><sheetData>'+rows.join('')+'</sheetData></worksheet>'
     })
   }
-  function read(text,name) {
+  function read(text,name,locale='') {
     if(typeof text!=='string'||!text||text.length>4194304 || encode(text).length>4194304) invalid()
-    if(/\.(xml|phyphox)$/i.test(name)) return experiments.parse(text)
+    if(/\.(xml|phyphox)$/i.test(name)) return experiments.parse(text,locale)
     if(/\.csv$/i.test(name)) return {data:readCsv(text,name)}
     if(!/\.json$/i.test(name)) invalid()
     return {data:validate(JSON.parse(text.replace(/^\ufeff/,'')))}

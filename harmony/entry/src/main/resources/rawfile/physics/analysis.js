@@ -358,7 +358,7 @@
       if (inputs.length < min || inputs.length > max || inputs.some(v => v && v !== name)) fail()
     }
     const parallel = (count,name='out') => {
-      if (outputs.length !== count || outputs.some(v => v && v !== name)) fail()
+      if (outputs.length > count || outputs.some(v => v && v !== name)) fail()
       outputSlots = null
     }
     if (kind === 'formula') {
@@ -539,7 +539,7 @@
         debit(a.length)
       }
       const result = execute(mapInputs(args),debit,length,time)
-      return take ? take.map(i => result[i]) : result
+      return take ? take.map(i => result[i]) : result.slice(0,outputs.length)
     }
   }
   return { cap, compile, expression, meter }

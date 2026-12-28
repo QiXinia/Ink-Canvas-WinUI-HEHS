@@ -270,6 +270,47 @@ try {
   assert.equal(await js("sent.filter(e=>e.type==='start').length"),starts+1)
   assert.equal(await js("el('name').textContent"),'合加速度与偏差')
   console.log('PASS model, editable parameters, multi-view sensor math, XML round trip, sharing revocation, invalid definitions')
+  await resize(360,700)
+  const interactive=`<phyphox version="1.21">
+<title>Scale test</title>
+<translations><translation locale="zh_Hans"><title>比例尺测试</title><string original="Gain">增益</string><string original="Level">读数</string><string original="Reset">归一</string></translation></translations>
+<data-containers>
+  <container size="4" init="1,2,3,4">raw</container><container size="4">result</container>
+  <container init="3">scale</container><container init="2">gain</container><container>lo</container><container>hi</container>
+</data-containers>
+<analysis onUserInput="true">
+  <multiply><input keep="true">raw</input><input keep="true">gain</input><input keep="true">scale</input><output>result</output></multiply>
+</analysis>
+<views><view label="Lab"><grid>
+  <value label="Level" unit="@meter_per_square_second" precision="2"><input>result</input></value>
+  <value label="State"><input>gain</input><map max="1">Low</map><map>High</map></value>
+  <graph label="Test" style="dots" unitY="@meter_per_square_second"><input axis="y">result</input></graph>
+  <slider minValue="1" maxValue="5" stepSize="0.5" label="Scale"><output>scale</output></slider>
+  <dropdown label="Gain" default="2"><output>gain</output><map value="1">One</map><map value="2">Two</map></dropdown>
+  <slider type="range" minValue="0" maxValue="20" stepSize="1" label="Band"><output value="lowerValue">lo</output><output value="upperValue">hi</output></slider>
+  <button label="Reset"><input type="value">1</input><input type="value">1</input><output>scale</output><output>gain</output></button>
+</grid></view></views>
+</phyphox>`
+  await js("InkLab.receive({type:'file',name:'interactive.phyphox',content:"+JSON.stringify(interactive)+"})")
+  assert.equal(await js("el('name').textContent"),'比例尺测试')
+  assert.match(await js("el('summary').textContent"),/读数24\.00m\/s².*High/)
+  assert.equal(await js("el('commands').textContent"),'归一')
+  await js("tap('settings')")
+  assert.equal(await js("el('panel').querySelector('select').getAttribute('aria-label')"),'增益')
+  assert.deepEqual(await js("Array.from(el('panel').querySelectorAll('input[type=range]'),e=>e.value)"),['3','0','20'])
+  await screenshot('phone-controls')
+  await js("el('panel').querySelector('select').value='1';el('panel').querySelector('input').value='4.5';el('panel').querySelector('button.primary').click();tap('insert')")
+  assert.deepEqual(await js("lastMessage('insert').dataset.channels[0].values"),[4.5,9,13.5,18])
+  assert.equal(await js("lastMessage('insert').dataset.channels[0].unit"),'m/s²')
+  assert.match(await js("el('summary').textContent"),/Low/)
+  await js("el('commands').children[0].click();tap('insert')")
+  assert.deepEqual(await js("lastMessage('insert').dataset.channels[0].values"),[1,2,3,4])
+  assert.equal(await js("(()=>{const s=InkExperiments.parse("+JSON.stringify(interactive)+").spec,e=new InkExperiments.Engine(s,s.hints,false);try{e.changeControls([4,1,19,5]);return false}catch{return e.control(s.plan.controls[0])===3}})()"),true)
+  for(const invalid of [interactive.replace('<button label="Reset">','<button><trigger>network</trigger>'),
+      interactive.replace('<map value="2">','<map value="1">'),interactive.replace('maxValue="20"','maxValue="-1"')]){
+    assert(await js('(()=>{try{InkExperiments.parse('+JSON.stringify(invalid)+');return false}catch{return true}})()'))
+  }
+  console.log('PASS translated experiment, nested grid, dropdown, range handles, units and local buttons')
   assert.deepEqual(errors,[])
   console.log('PASS phone and tablet · start/stop, stale events, measurement, consent, visible channels, pause, insert, CSV → XLSX, unsupported hardware')
 } finally {

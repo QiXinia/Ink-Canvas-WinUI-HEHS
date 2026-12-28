@@ -128,6 +128,30 @@
     pointers.clear();gesture=null;empty($('series'));data=null
   }
   function resetView(){resetChart();baseTime=0;empty($('graphs'))}
+  function experimentButtons(){
+    const row=$('commands'),plan=!staticData&&spec.plan
+    const current=plan?.graphs?.[engine.graph]?.view
+    const available=plan?plan.buttons.filter(b=>engine.shows(b)&&b.view===current):[]
+    row.hidden=available.length===0
+    while(row.childElementCount>available.length)row.lastElementChild.remove()
+    available.forEach((item,i)=>{
+      let button=row.children[i]
+      if(!button){button=element('button');row.appendChild(button)}
+      showText(button,engine.caption(item))
+      button.title=button.textContent
+      if(button.action===item)return
+      button.action=item
+      button.onclick=()=>{
+        if(staticData||spec.plan!==plan||!engine.shows(item))return
+        try{
+          engine.press(item)
+          cursor=null;zoom=null;render()
+        }catch(error){
+          stop(true);reportFileError(error)
+        }
+      }
+    })
+  }
   function graphOptions(){
     const row=$('graphs'),plan=!staticData&&spec.plan
     row.hidden=!plan||plan.graphs.length<2
@@ -174,17 +198,36 @@
       const names=spec.sources.map(source=>S.title(S.lookup(source==='audio'?'scope':source),zh))
       if(names.length)p.appendChild(element('p',t('数据源|Sources')+' · '+names.join(' / ')+' · '+opts.rate+' Hz'))
       plan.notes.forEach(note=>p.appendChild(element('p',note)))
-      plan.controls.forEach(control=>{
-        const row=element('label','','field'),input=element('input')
-        row.appendChild(element('span',control.name+(control.unit?' ('+control.unit+')':'')))
-        if(control.toggle) {
-          input.type='checkbox';input.checked=!!engine.control(control)
+      plan.controls.forEach((control,i)=>{
+        if(!engine.shows(control))return
+        const row=element('label','','field'),input=element(control.choices.length?'select':'input')
+        const hint=control.edge==='lower'?t('下限|Lower'):control.edge==='upper'?t('上限|Upper'):''
+        const label=control.name+(hint?' · '+hint:'')+(control.unit?' ('+control.unit+')':'')
+        const caption=element('span',label),value=engine.control(control)
+        row.appendChild(caption)
+        if(control.choices.length){
+          for(const choice of control.choices){
+            const item=element('option',choice.label)
+            item.value=String(choice.value);input.appendChild(item)
+          }
+          input.value=String(value)
+        }else if(control.toggle){
+          input.type='checkbox';input.checked=!!value
+        }else if(control.kind==='slider'){
+          input.type='range';input.min=String(control.min);input.max=String(control.max)
+          input.step=control.step?String(control.step):'any';input.value=String(value)
+          row.classList.add('range')
+          const current=element('output',fmt(value,6))
+          input.oninput=()=>showText(current,fmt(Number(input.value),6))
+          row.appendChild(current)
         }else{
           input.type='number';input.inputMode='decimal';input.step=control.decimal?'any':'1'
           input.min=String(control.min*control.factor);input.max=String(control.max*control.factor)
-          input.value=String(engine.control(control)*control.factor)
+          input.value=String(value*control.factor)
         }
-        row.appendChild(input);p.appendChild(row);customInputs.push([input,control])
+        input.setAttribute('aria-label',label)
+        row.appendChild(input);p.appendChild(row)
+        customInputs.push([input,control,i,control.toggle?input.checked:input.value])
       })
       if(plan.live){
         field('延迟开始 (s)|Delay (s)','delay',0,120,0.1)
@@ -216,13 +259,14 @@
         candidate[key]=value
       }
       if(plan){
-        const entries=[]
-        for(const [el,c] of customInputs){
-          const value=c.toggle?Number(el.checked):Number(el.value)/c.factor
+        const entries=plan.controls.map(control=>engine.control(control))
+        for(const [el,c,index,initial] of customInputs){
+          if(initial===(c.toggle?el.checked:el.value))continue
+          const value=c.toggle?Number(el.checked):c.kind==='edit'?Number(el.value)/c.factor:Number(el.value)
           if(!c.toggle&&(!el.value||!Number.isFinite(value)||value<c.min||value>c.max||(!c.decimal&&!Number.isInteger(value)))){
             el.focus();notify(t('请检查输入值|Check the value')+' · '+c.name);return
           }
-          entries.push(value)
+          entries[index]=value
         }
         try{
           if(entries.some((v,i)=>v!==engine.control(plan.controls[i]))){
@@ -248,7 +292,7 @@
     data.channels.forEach((c,i)=>{
       if(hidden.has(i))return
       const offset=offsets[i]||0,values=c.values.slice(lo,hi)
-      shown.channels.push({index:i,name:c.name,unit:c.unit,values:offset?values.map(v=>v-offset):values,color:palette()[i]})
+      shown.channels.push({index:i,name:c.name,style:c.style,unit:c.unit,values:offset?values.map(v=>v-offset):values,color:palette()[i]})
     })
     return shown.channels.length?shown:null
   }
@@ -326,8 +370,21 @@
       for(const k of indices) {
         const c=channels[k],color=lineColor(k)
         g.beginPath();g.lineWidth=print?3.5:1.9;g.strokeStyle=color;g.lineJoin='round';g.lineCap='round'
-        for(const i of idx)g.lineTo(tx(x[i]),y(c.values[i]))
-        g.stroke()
+        if(c.style==='dots'){
+          g.fillStyle=color
+          for(const i of idx){
+            g.moveTo(tx(x[i])+3,y(c.values[i]))
+            g.arc(tx(x[i]),y(c.values[i]),print?4:2.5,0,Math.PI*2)
+          }
+          g.fill()
+        }else{
+          if(c.style==='vbars'){
+            const base=S.clamp(y(0),lane.top,lane.bottom)
+            g.lineWidth=S.clamp((right-left)*.72/idx.length,print?2:1,print?18:9)
+            for(const i of idx){g.moveTo(tx(x[i]),base);g.lineTo(tx(x[i]),y(c.values[i]))}
+          }else for(const i of idx)g.lineTo(tx(x[i]),y(c.values[i]))
+          g.stroke()
+        }
         if(x.length===1||near!==null) {
           const j=near??0
           g.fillStyle=color;g.beginPath();g.arc(tx(x[j]),y(c.values[j]),print?5:3.5,0,Math.PI*2);g.fill()
@@ -372,7 +429,7 @@
         cell.appendChild(element('span'));cell.appendChild(number);parent.appendChild(cell)
       }
       showText(cell.firstElementChild,label)
-      showText(cell.lastElementChild.firstElementChild,fmt(value,5))
+      showText(cell.lastElementChild.firstElementChild,typeof value==='string'?value:fmt(value,5))
       showText(cell.lastElementChild.lastElementChild,unit||'')
     })
   }
@@ -453,7 +510,7 @@
         custom=null;choose(S.lookup('acceleration'),true);reportFileError(error);return
       }
     }
-    graphOptions()
+    graphOptions();experimentButtons()
     const name=staticData?data.title:S.title(spec,zh)
     $('name').textContent=name
     $('chart').setAttribute('aria-label',name)
@@ -654,7 +711,7 @@
   function requestFile(){stop(true);render();closeDialog();post({type:'import'})}
   function file(e){
     try{
-      const f=F.read(e.content,e.name)
+      const f=F.read(e.content,e.name,config.locale)
       if(f.data)openData(f.data)
       else if(f.spec){choose(f.spec,true);custom=f;group='all';$('search').value='';list()}
     }catch(error){

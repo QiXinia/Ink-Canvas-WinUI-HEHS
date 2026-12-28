@@ -47,6 +47,12 @@
   ])
   const units = new Map([['@second','s'],['@seconds','s'],['@meter','m'],['@hertz','Hz'],
     ['@radian','rad'],['@degree','°'],['@meter_per_second','m/s'],['@meter_per_second_squared','m/s²']])
+  for(const [name,symbol] of Object.entries({
+    meter_per_square_second:'m/s²',radian_per_second:'rad/s',arbitrary_unit:'a.u.',micro_tesla:'µT',
+    milli_second:'ms',centi_meter:'cm',milli_meter:'mm',nano_meter:'nm',percent:'%',lux:'lx',decibel:'dB',
+    degree_celsius:'°C',hecto_pascal:'hPa',kilo_meter_per_hour:'km/h',kilo_meter:'km',
+    milli_tesla:'mT',minute:'min',hour:'h',joule:'J',watt:'W',newton:'N',kilogram:'kg',kilohertz:'kHz'
+  }))units.set('@'+name,symbol)
   const unit = s => S.safe(units.get(s) || s,16)
   const maxBuffers = 256, maxCapacity = 1048576
   const flagKeys = ['floor','ceil','deg','less','greater','equal','multiple','dropIncomplete',
@@ -106,52 +112,134 @@
     })
     return {source,columns,rate,stride,strategy,average:bool(node,'average'),append:bool(node,'append')}
   }
-  function parseViews(root,ref) {
-    const graphs = [], metrics = [], controls = [], notes = []
-    function visit(el,group,view) {
-      const kind = el.localName
-      const title = S.safe(attr(el,'label'),80)
-      if (kind === 'view' || kind === 'group') {
-        for (const child of children(el)) visit(child,title || group,view)
-      } else if (kind === 'graph') {
-        if (bool(el,'logX') || bool(el,'logY') || children(el,'output').length) unsupported()
-        const series = [], xUnit = unit(attr(el,'unitX')), yUnit = unit(attr(el,'unitY'))
-        let x = null
-        for (const axis of children(el)) {
-          if (axis.localName !== 'input') unsupported()
-          const id = ref(name(axis)), role = attr(axis,'axis','y')
-          if (role === 'x') {
-            if (x !== null && x !== id) unsupported()
-            x = id
-          } else if (role === 'y') {
-            series.push({id,name:S.safe(attr(axis,'label'),32,id),unit:yUnit})
-          } else unsupported()
-        }
-        if (!series.length || series.length > 6) unsupported()
-        if (series.length === 1) series[0].name = S.safe(attr(el,'labelY'),32,series[0].name)
-        graphs.push({view,name:title || group || series[0].name,x,xName:S.safe(attr(el,'labelX'),32,x || 'n'),xUnit,series})
-      } else if (kind === 'value') {
-        const id = ref(name(single(el,'input')))
-        if (children(el,'map').length) unsupported()
-        metrics.push({view,id,name:title || id,unit:unit(attr(el,'unit')),factor:num(el,'factor',1)})
-      } else if (['edit','toggle','slider'].includes(kind)) {
-        const id = ref(name(single(el,'output'))), toggle = kind === 'toggle'
-        const min = toggle ? 0 : num(el,'min',bool(el,'signed',true) ? -1e12 : 0)
-        const max = toggle ? 1 : num(el,'max',1e12), factor = num(el,'factor',1)
-        if (min > max || factor <= 0) fail()
-        const value = S.clamp(num(el,'default',0),min,max)
-        controls.push({id,toggle,min,max,factor,value,name:title || id,unit:unit(attr(el,'unit')),
-          decimal:!toggle && bool(el,'decimal',true)})
-      } else if (kind === 'info') {
-        const note = S.safe(title || el.textContent,320)
-        if (note) notes.push(note)
-      } else if (kind !== 'separator') unsupported()
+  // Localized labels are text only. Buffer names and formulas never pass through translations.
+  function language(root,locale){
+    const key=tag=>String(tag).replace(/_/g,'-').toLowerCase()
+    let tag=key(locale)
+    if(/^zh(?:-|$)/.test(tag))tag=/hant|tw|hk|mo/.test(tag)?'zh-hant':'zh-hans'
+    const options=children(single(root,'translations'),'translation')
+    const current=options.find(el=>key(attr(el,'locale'))===tag) ||
+      options.find(el=>key(attr(el,'locale'))===tag.split('-')[0])
+    const map=new Map()
+    for(const item of children(current,'string')){
+      const from=attr(item,'original'),to=S.safe(item.textContent,420)
+      if(from&&to)map.set(from,to)
     }
-    for (const [index,view] of children(single(root,'views')).entries()) visit(view,'',index)
-    if (graphs.length > 24 || metrics.length > 32 || controls.length > 24) budget()
-    return {graphs,metrics,controls,notes:notes.slice(0,6)}
+    const text=(s,limit=80)=>S.safe(map.get(s)||s,limit)
+    const header=(name,n)=>S.safe(single(current,name)?.textContent,n)||text(single(root,name)?.textContent,n)
+    return {text,header}
   }
-  function parse(xml) {
+  function parseViews(root,ref,local) {
+    const graphs = [], metrics = [], controls = [], buttons = [], notes = []
+    const translated=(el,n=80)=>local.text(attr(el,'label'),n)
+    const valueRef=el=>ref(name(el))
+    function maps(el,exact) {
+      const entries=children(el,'map')
+      if(entries.length>64)budget()
+      return entries.map(m=>{
+        if(m.children.length)unsupported()
+        const label=local.text(m.textContent.trim(),100)
+        if(exact) {
+          if(!m.hasAttribute('value'))fail()
+          return {value:num(m,'value',0),label}
+        }
+        const min=num(m,'min',-Infinity),max=num(m,'max',Infinity)
+        if(max<min)fail()
+        return {min,max,label}
+      })
+    }
+    function addControl(el,kind,title,visible) {
+      const toggle=kind==='toggle',slider=kind==='slider',menu=kind==='dropdown'
+      const range=slider&&attr(el,'type')==='range'
+      const outputs=children(el,'output')
+      if(outputs.length!==(range?2:1)||children(el).some(c=>c.localName!=='output'&&(!menu||c.localName!=='map')))unsupported()
+      if(slider&&!['','normal','range','single'].includes(attr(el,'type')))unsupported()
+      const min=toggle?0:slider?num(el,'minValue',0):num(el,'min',bool(el,'signed',true)?-1e12:0)
+      const max=toggle?1:slider?num(el,'maxValue',1):num(el,'max',1e12)
+      const factor=num(el,'factor',1),step=slider?num(el,'stepSize',1,0):0
+      const choices=menu?maps(el,true):[]
+      if(menu&&(!choices.length||new Set(choices.map(v=>v.value)).size!==choices.length))fail()
+      if(min>max||factor<=0||slider&&min===max)fail()
+      if(range&&(new Set(outputs.map(valueRef)).size!==2||!['lowerValue','upperValue'].every(v=>outputs.some(o=>attr(o,'value')===v))))fail()
+      const lower=outputs.find(o=>attr(o,'value')==='lowerValue')
+      for(const out of outputs){
+        const id=valueRef(out),edge=range?(out===lower?'lower':'upper'):''
+        const value=range?(out===lower?min:max):num(el,'default',0)
+        controls.push({kind,id,visible,toggle,min,max,factor,value,name:title||id,unit:unit(attr(el,'unit')),step,
+          edge,other:range?valueRef(outputs.find(o=>o!==out)):null,choices,decimal:!toggle&&bool(el,'decimal',true)})
+      }
+    }
+    function addButton(el,title,visible,view) {
+      // Only allow local numeric buffer writes. Remote triggers, URLs and system actions are never forwarded.
+      if(children(el).some(c=>!['input','output','map'].includes(c.localName)))unsupported()
+      const inputs=children(el,'input'),outputs=children(el,'output')
+      if(!inputs.length||inputs.length!==outputs.length||inputs.length>32)fail()
+      const dynamic=el.hasAttribute('dynamicLabel')?ref(attr(el,'dynamicLabel')):null
+      const writes=inputs.map((input,i)=>{
+        const out=valueRef(outputs[i]),type=attr(input,'type','buffer')
+        if(type==='buffer')return {out,from:valueRef(input)}
+        if(type==='value')return {out,value:numeric(name(input))}
+        if(type==='empty'&&!input.textContent.trim()&&!input.children.length)return {out,clear:true}
+        unsupported()
+      })
+      buttons.push({name:title||writes[0].out,visible,view,dynamic,maps:maps(el,false),writes})
+    }
+    function visit(el,group,view) {
+      const kind=el.localName,title=translated(el)
+      const visible=el.hasAttribute('visibility')?ref(attr(el,'visibility')):null
+      if(['view','group','grid','stack','horizontal','vertical'].includes(kind)){
+        for(const child of children(el))visit(child,title||group,view)
+      }else if(kind==='graph'){
+        if(bool(el,'logX')||bool(el,'logY')||children(el,'output').length)unsupported()
+        const xUnit=unit(attr(el,'unitX')),yUnit=unit(attr(el,'unitY')),byAxis=new Map()
+        let x=null
+        for(const axis of children(el)){
+          if(axis.localName!=='input')unsupported()
+          const id=valueRef(axis),role=attr(axis,'axis','y')
+          if(role==='x')x=id
+          else if(role==='y'){
+            if(!byAxis.has(x))byAxis.set(x,[])
+            const style=attr(axis,'style',attr(el,'style','lines'))
+            if(!['lines','dots','vbars'].includes(style))unsupported()
+            const series=byAxis.get(x)
+            series.push({id,name:translated(axis,32)||local.text(id,32),unit:yUnit,style})
+            if(series.length>6)unsupported()
+          }else unsupported()
+        }
+        if(!byAxis.size)fail()
+        for(const [id,series] of byAxis){
+          if(series.length===1&&byAxis.size===1)series[0].name=local.text(attr(el,'labelY'),32)||series[0].name
+          const label=title||group||series[0].name
+          graphs.push({view,name:byAxis.size===1?label:label+' · '+series[0].name,x:id,
+            xName:local.text(attr(el,'labelX'),32)||id||'n',xUnit,series})
+        }
+      }else if(kind==='value'){
+        const id=valueRef(single(el,'input'))
+        metrics.push({view,id,visible,name:title||id,unit:unit(attr(el,'unit')),factor:num(el,'factor',1),
+          precision:num(el,'precision',null,0,12,true),scientific:bool(el,'scientific'),maps:maps(el,false)})
+      }else if(['edit','toggle','slider','dropdown'].includes(kind))addControl(el,kind,title,visible)
+      else if(kind==='button')addButton(el,title,visible,view)
+      else if(kind==='info'){
+        const note=local.text(title||el.textContent,320)
+        if(note)notes.push(note)
+      }else if(kind!=='separator')unsupported()
+    }
+    for(const [index,view] of children(single(root,'views')).entries()){
+      if(view.localName!=='view')unsupported()
+      const before=graphs.length,start=metrics.length
+      visit(view,'',index)
+      if(graphs.length===before&&metrics.length>start){
+        // No common time axis exists for a dashboard. Use a real buffer as a
+        // sample-index plot and keep the other values available as readouts.
+        const first=metrics[start]
+        graphs.push({view:index,name:translated(view)||first.name,x:null,xName:'n',xUnit:'',
+          series:[{id:first.id,name:first.name,unit:first.factor===1?first.unit:''}]})
+      }
+    }
+    if(graphs.length>24||metrics.length>64||controls.length>32||buttons.length>48||notes.length>64)budget()
+    return {graphs,metrics,controls,buttons,notes}
+  }
+  function parse(xml,locale='') {
     if (typeof xml !== 'string' || xml.length > 4194304 || new TextEncoder().encode(xml).length > 4194304 ||
         typeof DOMParser === 'undefined') fail()
     if (/<\s*!(?:DOCTYPE|ENTITY)|<\?(?!xml\s)/i.test(xml)) fail()
@@ -171,13 +259,21 @@
     const allowed = new Set(['title','category','description','icon','link','translations','data-containers','input',
       'analysis','views','export','events','color','author','state-title'])
     if (children(root).some(el => !allowed.has(el.localName))) unsupported()
-    const rawTitle = S.safe(single(root,'title')?.textContent,80)
+    const local=language(root,locale), rawTitle=local.header('title',80)
     const definition = single(root,'data-containers'), analysis = single(root,'analysis'), input = single(root,'input')
     const buffers = new Map()
+    // Unbounded streams in external definitions share the remaining memory budget.
+    const declared=children(definition)
+    if(declared.length>maxBuffers)budget()
+    const sizes=declared.map(el=>num(el,'size',1,0,1e8,true))
+    const dynamicCount=sizes.filter(n=>n===0).length
+    const remaining=maxCapacity-sizes.reduce((a,b)=>a+b,0)
+    const dynamicSize=Math.min(A.cap,Math.floor(remaining/Math.max(1,dynamicCount)))
+    if(remaining<0||dynamicCount&&dynamicSize<1)budget()
     let capacity = 0
     function addBuffer(id,size,init,isStatic) {
       if (buffers.has(id)) fail()
-      if (!size) size = A.cap
+      if (!size) size = dynamicSize
       if ((capacity += size) > maxCapacity || buffers.size >= maxBuffers || size > A.cap || init.length > size) budget()
       buffers.set(id,{size,init,isStatic})
       return id
@@ -207,9 +303,9 @@
     const sources = [...new Set(sensors.map(s=>s.source))]
     if (sources.includes('audio') && (sensors.length > 1 || sensors[0].columns.length > 2)) unsupported()
     const modules = children(analysis).map(node=>parseModule(node,ref))
-    if (modules.length > 96) budget()
+    if (modules.length > 128) budget()
     const param = k => analysis && analysis.hasAttribute(k) ? ref(attr(analysis,k)) : null
-    const plan = {sensors,buffers,modules,...parseViews(root,ref),sleep:num(analysis,'sleep',0,0,3600),
+    const plan = {sensors,buffers,modules,...parseViews(root,ref,local),sleep:num(analysis,'sleep',0,0,3600),
       dynamic:param('dynamicSleep'),userInput:bool(analysis,'onUserInput'),fill:param('requireFill'),
       minimum:num(analysis,'requireFillThreshold',1,0,A.cap,true),dynamicFill:param('requireFillDynamic')}
     // Static models are evaluated on load or edits. Only a timer or a sensor needs a live session.
@@ -233,9 +329,20 @@
     const hints = {rate,delay:timed ? num(analysis,'timedRunStartDelay',0,0,120) : 0,
       seconds:timed ? num(analysis,'timedRunStopDelay',0,0,3600) : 0}
     return {spec:{id:'custom',group:'raw',sources,zh:title,en:title,labels:'',unit:first.series[0].unit,
-      formula:S.safe(single(root,'description')?.textContent,420),plan,hints},xml}
+      formula:local.header('description',420),plan,hints},xml}
   }
 
+  function mappedValue(maps,value) {
+    return maps.find(m=>value>=m.min && value<=m.max)?.label
+  }
+  function metricText(metric,value) {
+    const match=mappedValue(metric.maps,value)
+    if(match!==undefined)return match
+    const scaled=value*metric.factor
+    if(!S.finite(scaled))return null
+    if(metric.scientific)return scaled.toExponential(metric.precision??3)
+    return metric.precision===null?scaled:scaled.toFixed(metric.precision)
+  }
   class Buffer {
     constructor(definition) {
       this.size = definition.size
@@ -276,16 +383,45 @@
       }
     }
     control(item) { return this.columns.get(item.id).current }
+    shows(item) {
+      if(!item.visible)return true
+      const v=this.columns.get(item.visible).current
+      return Number.isFinite(v)&&v!==0
+    }
+    caption(button) {
+      return button.dynamic?mappedValue(button.maps,this.columns.get(button.dynamic).current)??button.name:button.name
+    }
+    press(button) {
+      if(!this.plan.buttons.includes(button)||!this.shows(button))fail()
+      const result=button.writes.map(w=>w.from?this.columns.get(w.from).current:w.value)
+      button.writes.forEach((w,i)=>{
+        const b=this.columns.get(w.out)
+        b.clear()
+        if(!w.clear&&result[i]!==undefined)b.append([result[i]])
+      })
+      this.resetControls()
+      this.analyze(true)
+    }
     changeControls(settings) {
-      if (settings.length !== this.plan.controls.length) fail()
-      this.plan.controls.forEach((item,index) => {
-        const v = settings[index]
-        if (!Number.isFinite(v) || v < item.min || v > item.max || (!item.decimal && !Number.isInteger(v))) fail()
+      if(settings.length!==this.plan.controls.length)fail()
+      const writes=new Map()
+      this.plan.controls.forEach((item,index)=>{
+        const v=settings[index]
+        if(v===this.control(item))return
+        if(!this.shows(item)||!Number.isFinite(v)||v<item.min||v>item.max||(!item.decimal&&!Number.isInteger(v)))fail()
+        if(item.choices.length&&!item.choices.some(option=>option.value===v))fail()
+        if(writes.has(item.id)&&writes.get(item.id)!==v)fail()
+        writes.set(item.id,v)
       })
-      this.plan.controls.forEach((item,index) => {
-        const b = this.columns.get(item.id)
-        b.clear(); b.append([settings[index]])
-      })
+      if(!writes.size)return
+      const next=id=>writes.get(id)??this.columns.get(id).current
+      for(const item of this.plan.controls){
+        if(item.edge==='lower'&&next(item.id)>next(item.other))fail()
+      }
+      for(const [id,value] of writes){
+        const b=this.columns.get(id)
+        b.clear();b.append([value])
+      }
       this.analyze(true)
     }
     measure(source,row) {
@@ -378,7 +514,7 @@
       const n = Math.min(x ? x.length : A.cap,...ys.map(b=>b.length))
       const from = Math.max(0,n-limit)
       const data = {title:S.title(this.spec,this.zh),xName:g.xName,xUnit:g.xUnit,x:[],metrics:[],
-        channels:g.series.map(s=>({name:S.safe(s.name,32,'y'),unit:s.unit,values:[]})),rate:this.rate}
+        channels:g.series.map(s=>({name:S.safe(s.name,32,'y'),unit:s.unit,style:s.style,values:[]})),rate:this.rate}
       for (let i = from; i < n; i++) {
         const v = x ? x.ring.at(i) : i
         if (!S.finite(v) || !ys.every(b=>S.finite(b.ring.at(i)))) continue
@@ -387,8 +523,11 @@
       }
       for (const metric of this.plan.metrics) {
         if (g.view !== undefined && metric.view !== g.view) continue
-        const v = this.columns.get(metric.id).current * metric.factor
-        if (S.finite(v)) data.metrics.push([metric.name,v,metric.unit])
+        if(!this.shows(metric))continue
+        const input=this.columns.get(metric.id).current
+        if(!S.finite(input))continue
+        const v=metricText(metric,input)
+        if(v!==null)data.metrics.push([metric.name,v,mappedValue(metric.maps,input)!==undefined?'':metric.unit])
       }
       data.total = data.x.length+from
       return data

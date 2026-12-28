@@ -91,6 +91,13 @@ test('grouped filters, sorting, splitting and reductions keep corresponding samp
   assert.throws(()=>run('reduce',[[1e-9],[1,2]],['factor','x'],['x']),/budget/)
 })
 
+test('an unreturned channel still filters rows without creating an extra output',()=>{
+  assert.deepEqual(run('match',[[11,12,13],[1,NaN,3]]),[[11,13]])
+  assert.deepEqual(run('rangefilter',[[11,12,13,14],[-1,1,10,2],[0],[2]],['in','in','min','max']),[[12,14]])
+  assert.throws(()=>compile('match',['in'],['out','out']))
+  assert.throws(()=>compile('rangefilter',['in','min'],['out','out']))
+})
+
 test('generators are limited and conditions distinguish no update from explicit clear',()=>{
   assert.deepEqual(compile('const',[],['out'])([],meter(),3),[[0,0,0]])
   assert.deepEqual(run('ramp',[[1],[3],[5]]),[[1,1.5,2,2.5,3]])
