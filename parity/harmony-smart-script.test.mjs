@@ -8,7 +8,7 @@ import { InkDocument } from '../harmony/core/src/main/ets/ink/InkDocument.ts';
 import { StrokeAttributes, TaperKind } from '../harmony/core/src/main/ets/ink/StrokeAttributes.ts';
 import { Point2 } from '../harmony/core/src/main/ets/math/Matrix3x2.ts';
 import { refineScriptGeometry } from '../harmony/core/src/main/ets/ink/SmartScriptGeometry.ts';
-import { refineStableSmartScriptOnline } from '../harmony/core/src/main/ets/ink/SmartScriptOnline.ts';
+import { refineStableSmartScriptBatch, refineStableSmartScriptOnline } from '../harmony/core/src/main/ets/ink/SmartScriptOnline.ts';
 import {
   SmartScriptMode, adjustSmartScriptSpacing, isHandwritingStroke, refineSmartScriptOnline, refineSmartScriptStrokes,
   smartScriptOptions
@@ -311,6 +311,72 @@ test('Harmony refreshes long-ink protection from the current document after undo
 });
 
 const continuous = JSON.parse(readFileSync(new URL('../shared/mobile/ink-continuous.json', import.meta.url), 'utf8'));
+const detached = JSON.parse(readFileSync(new URL('../shared/mobile/ink-detached.json', import.meta.url), 'utf8'));
+const handwriting = JSON.parse(readFileSync(new URL(`../shared/mobile/${detached.sample}`, import.meta.url), 'utf8')).strokes;
+
+test('Harmony adjusts spacing between glyphs while preserving separated components at three writing sizes', () => {
+  const difference = (strokes, [left, right]) => strokes[right].bounds().centerX() - strokes[left].bounds().centerX();
+  for (const scale of detached.scales) {
+    const original = handwriting.map(row => restore({ color: 0xff000000, baseWidth: detached.baseWidth * scale, layer: 0,
+      points: Array.from({ length: row.length / 2 }, (_, i) =>
+        [row[i * 2] * scale, row[i * 2 + 1] * scale, .5, detached.baseWidth * scale, i * 6, true, 0, 0]) }));
+    for (const mode of detached.modes) {
+      for (const spacingOnly of [false, true]) {
+        const outcomes = detached.characterSpacing.map(spacing => {
+          const target = refineStableSmartScriptBatch(original, smartScriptOptions(mode, spacing),
+            spacingOnly ? spacing : undefined) ?? original;
+          for (const pair of detached.withinGlyph) {
+            const drift = Math.abs(difference(target, pair) - difference(original, pair)) / scale;
+            assert.ok(drift <= detached.maxInternalDrift,
+              `scale=${scale}, mode=${mode}, ${spacingOnly ? 'spacing' : 'refinement'}, ${spacing}, strokes ${pair}: ${drift}`);
+          }
+          return target;
+        });
+        for (const pair of detached.betweenGlyphs) {
+          const response = (difference(outcomes.at(-1), pair) - difference(outcomes[0], pair)) / scale;
+          assert.ok(response >= detached.minSpacingResponse,
+            `scale=${scale}, mode=${mode}, ${spacingOnly ? 'spacing' : 'refinement'}, strokes ${pair}: spacing response ${response}`);
+        }
+      }
+    }
+  }
+});
+
+test('Harmony keeps separated inner marks inside their enclosure and moves separate enclosures independently', () => {
+  const path = (vertices, color = 0xff000000) => restore({ color, baseWidth: 2, layer: 0,
+    points: vertices.flatMap(([x, y], i) => i === 0 ? [[x, y, .7, 2, 0, true, 0, 0]] :
+      Array.from({ length: 8 }, (_, j) => {
+        const [x0, y0] = vertices[i - 1];
+        const t = (j + 1) / 8;
+        return [x0 + (x - x0) * t, y0 + (y - y0) * t, .7, 2, i * 80 + j * 6, true, 0, 0];
+      })) });
+  const original = [path([[2, 2], [36, 2], [36, 44], [2, 44], [2, 2]]), path([[12, 19], [22, 23], [16, 27]]),
+    path([[61, 2], [91, 2], [91, 42], [61, 42], [61, 2]]), path([[70, 18], [82, 23], [78, 26]])];
+  const close = refineStableSmartScriptBatch(original, smartScriptOptions(SmartScriptMode.Strong, .6)) ?? original;
+  const far = refineStableSmartScriptBatch(original, smartScriptOptions(SmartScriptMode.Strong, 1.8)) ?? original;
+  const center = (list, index) => list[index].bounds().centerX();
+  for (const variant of [close, far]) {
+    for (const [outer, inner] of [[0, 1], [2, 3]]) {
+      const box = variant[outer].bounds(), mark = variant[inner].bounds();
+      assert.ok(box.Left < mark.Left && box.Right > mark.Right && box.Top < mark.Top && box.Bottom > mark.Bottom);
+      assert.ok(Math.abs(center(variant, inner) - center(variant, outer) - center(original, inner) + center(original, outer)) <= 2);
+    }
+  }
+  assert.ok(center(far, 2) - center(far, 0) > center(close, 2) - center(close, 0) + 2);
+  const controller = board();
+  const document = new InkDocument();
+  document.addRange(original);
+  controller.BindDocument(document);
+  controller.SmartScriptMode = SmartScriptMode.Strong;
+  controller.SmartScriptCharacterSpacing = 1.8;
+  assert.equal(controller.RefineHandwriting(false), true);
+  const final = document.Strokes.slice();
+  assert.equal(controller.History.UndoCount, 1);
+  controller.Undo();
+  assert.deepEqual(document.Strokes, original);
+  controller.Redo();
+  assert.deepEqual(document.Strokes, final);
+});
 
 function continuousStrokes(controller, scale, offsetY = 0) {
   continuous.segments.forEach(([x1, y1, x2, y2], index) => {

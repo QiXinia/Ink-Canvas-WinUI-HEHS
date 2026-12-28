@@ -305,10 +305,10 @@ function spaceBetween(first: GroupMovement, second: GroupMovement, horizontal: b
   }
 }
 
-function preserveGroupGaps(movements: Map<number, GroupMovement>, topology: InkTopology, candidates: ScriptContactPair[]): void {
+function preserveGroupGaps(movements: Map<number, GroupMovement>, groups: number[], candidates: ScriptContactPair[]): void {
   for (const pair of candidates) {
-    const a = topology.groups[pair.first];
-    const b = topology.groups[pair.second];
+    const a = groups[pair.first];
+    const b = groups[pair.second];
     if (a === b) continue;
     const first = movements.get(a);
     const second = movements.get(b);
@@ -333,21 +333,24 @@ export function refineStableSmartScriptBatch(original: InkStroke[], options: Sma
   const eligible = entries.map((entry: RecentHandwriting) => entry.original);
   const candidates = budgetScriptContacts(eligible);
   if (candidates === null) return null;
-  if (characterSpacing !== undefined || lineSpacing !== undefined) {
-    const groups = connectStrokes(entries, candidates).groups;
-    return translateScriptSpacing(original, eligible, indexes, options.optimizeCjk ? cjkSpacingGroups(eligible, groups) : groups,
-      characterSpacing, lineSpacing);
-  }
-  const refined = refineSmartScriptStrokes(original, options);
-  if (refined === null) return null;
+  const spacingOnly = characterSpacing !== undefined || lineSpacing !== undefined;
+  const refined = spacingOnly ? null : refineSmartScriptStrokes(original, options);
+  if (!spacingOnly && refined === null) return null;
   const topology = connectStrokes(entries, candidates);
+  // Group the original ink before normalizing motion. Disconnected radicals can belong to the same glyph.
+  const groups = options.optimizeCjk ? cjkSpacingGroups(eligible, topology.groups) : topology.groups;
+  if (refined === null) {
+    return translateScriptSpacing(original, eligible, indexes, groups, characterSpacing, lineSpacing);
+  }
   const bounded = Math.abs(options.characterSpacing - 1) <= 0.01 && Math.abs(options.lineSpacing - 1) <= 0.01;
+  const groupSizes = new Map<number, number>();
+  for (const group of groups) groupSizes.set(group, (groupSizes.get(group) ?? 0) + 1);
   const movements = new Map<number, GroupMovement>();
   for (let i = 0; i < entries.length; i++) {
-    if (!bounded && topology.locks[i].size === 0) continue;
+    const group = groups[i];
+    if (!bounded && groupSizes.get(group) === 1) continue;
     const a = entries[i].original;
     const b = refined[indexes[i]];
-    const group = topology.groups[i];
     let movement = movements.get(group);
     if (movement === undefined) {
       movement = { x: [], y: [], bounds: Rect.empty(), shift: new Point2() };
@@ -358,12 +361,12 @@ export function refineStableSmartScriptBatch(original: InkStroke[], options: Sma
     movement.bounds = movement.bounds.union(a.bounds());
   }
   movements.forEach((movement: GroupMovement): void => { resolveGroupMovement(movement, bounded); });
-  if (bounded) preserveGroupGaps(movements, topology, candidates);
+  if (bounded) preserveGroupGaps(movements, groups, candidates);
   const result = refined.slice();
   for (let i = 0; i < entries.length; i++) {
     const originalStroke = entries[i].original;
     const locks = topology.locks[i];
-    const movement = movements.get(topology.groups[i]);
+    const movement = movements.get(groups[i]);
     if (movement === undefined) continue;
     const intendedStroke = refined[indexes[i]];
     let points: InkPoint[];
@@ -373,8 +376,8 @@ export function refineStableSmartScriptBatch(original: InkStroke[], options: Sma
       points = constrainedPoints(entries[i], intendedStroke !== originalStroke ? intendedStroke : undefined, locks, options);
     } else {
       points = intendedStroke.Points.map((point: InkPoint) => point.clone());
-      dx -= movement.x[0];
-      dy -= movement.y[0];
+      dx -= intendedStroke.bounds().centerX() - originalStroke.bounds().centerX();
+      dy -= intendedStroke.bounds().centerY() - originalStroke.bounds().centerY();
     }
     for (const point of points) {
       point.X += dx;
