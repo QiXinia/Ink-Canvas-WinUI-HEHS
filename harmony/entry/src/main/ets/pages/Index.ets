@@ -247,6 +247,7 @@ import { ConstructionLabels } from './ConstructionLabels';
 import { PhysicsLabNavigation, PhysicsLabPanel } from './PhysicsLabPanel';
 import { decodeLabChartMetadata, encodeLabChartMetadata, isLabChartMetadata, labUtf8Length } from './LabBridgeProtocol';
 import type { LabFrame } from './LabBridgeProtocol';
+import type { LabPresentationGrant } from './LabPresentationGrant';
 import { CloudLabPresentation } from './CloudLabPresentation';
 import { CloudPresentationLogin } from './CloudPresentationLogin';
 import { CloudPresentationViewer, CloudViewerNavigation } from './CloudPresentationViewer';
@@ -747,6 +748,7 @@ struct Index {
   @State private physicsCloudOpen: boolean = false;
   @State private physicsCloudBusy: boolean = false;
   @State private physicsCloudStatus: string = '';
+  @State private physicsGrant: LabPresentationGrant | null = null;
   private physicsCloud: CloudLabPresentation | null = null;
   private physicsPairFrame: LabFrame | null = null;
   private physicsDataset: LabFrame | null = null;
@@ -3285,34 +3287,35 @@ struct Index {
           navigation: this.physicsNavigation, onClose: () => this.closePhysicsLab(),
           lanShare: this.labShareAvailable('lab'), cloudShare: this.labShareAvailable('cloud'),
           onInsert: (png: string, frame: LabFrame, dataset?: LabFrame) => this.insertLabChart(png, frame, dataset),
-          onShare: (target: string, frame: LabFrame) => this.shareLabChart(target, frame),
-          onShareFrame: (frame: LabFrame) => {
-            if (this.physicsPairing && this.labShareAvailable('lab')) this.physicsLabLink.present(frame);
-            if (this.physicsCloud !== null && this.labShareAvailable('cloud')) this.physicsCloud.present(frame);
+          onShare: (grant: LabPresentationGrant, frame: LabFrame) => this.shareLabChart(grant, frame),
+          onShareFrame: (grant: LabPresentationGrant, frame: LabFrame) => {
+            if (this.physicsGrant !== grant || !grant.permits(frame) || this.scanBackground || !this.labShareAvailable(grant.target)) return;
+            if (grant.target === 'lab' && this.physicsPairing) this.physicsLabLink.present(frame);
+            if (grant.target === 'cloud') this.physicsCloud?.present(frame);
           },
-          onStopShare: () => this.stopLabPairing() }).zIndex(1010)
+          onStopShare: (grant: LabPresentationGrant) => this.stopLabPairing(false, grant) }).zIndex(1010)
       }
 
-      if (this.physicsPairing) {
+      ForEach(this.physicsPairing && this.physicsGrant !== null ? [this.physicsGrant] : [], (grant: LabPresentationGrant) => {
         Stack({ alignContent: Alignment.Center }) {
           InkCastPanel({ dark: this.dark, controller: this.controller, viewWidth: this.windowWidth,
             viewHeight: this.windowHeight, foreground: this.inkCastForeground, presentationOnly: 'lab',
             allowEasyTier: this.easyTierPairAllowed(),
             labFrame: this.physicsPairFrame, labLink: this.physicsLabLink,
-            onLabReady: () => this.labPairingReady(), onLabStopped: () => this.stopLabPairing(true),
-            onClose: () => this.stopLabPairing(true) })
+            onLabReady: (link: InkCastLabLink) => this.labPairingReady(grant, link),
+            onLabStopped: () => this.stopLabPairing(true, grant) })
         }.width('100%').height('100%').backgroundColor('#70091420').zIndex(1012).onClick(() => {})
           .visibility(this.physicsPairingVisible ? Visibility.Visible : Visibility.Hidden)
-      }
+      }, (grant: LabPresentationGrant) => String(grant.id))
 
-      if (this.physicsCloudOpen) {
+      ForEach(this.physicsCloudOpen && this.physicsGrant !== null ? [this.physicsGrant] : [], (grant: LabPresentationGrant) => {
         Stack({ alignContent: Alignment.Center }) {
-          CloudPresentationLogin({ dark: this.dark, status: this.physicsCloudStatus, busy: this.physicsCloudBusy,
+          CloudPresentationLogin({ dark: this.dark, status: this.physicsCloudStatus, busy: this.physicsCloudBusy, liveLab: grant.allowsLive,
             onStart: (endpoint: string, email: string, password: string) => {
-              void this.loginLabCloud(endpoint, email, password);
-            }, onClose: () => this.stopLabPairing(true) })
+              void this.loginLabCloud(grant, endpoint, email, password);
+            }, onClose: () => this.stopLabPairing(true, grant) })
         }.width('100%').height('100%').backgroundColor('#70091420').zIndex(1012).onClick(() => {})
-      }
+      }, (grant: LabPresentationGrant) => String(grant.id))
 
       if (this.cloudWatchOpen) {
         CloudPresentationViewer({ dark: this.dark, viewWidth: this.windowWidth, viewHeight: this.windowHeight,
@@ -6470,15 +6473,18 @@ struct Index {
     }
   }
 
-  private shareLabChart(target: string, frame: LabFrame): Promise<boolean> {
+  private shareLabChart(grant: LabPresentationGrant, frame: LabFrame): Promise<boolean> {
+    const target = grant.target;
     if (!this.physicsLabOpen || (target !== 'lab' && target !== 'cloud') || this.scanBackground ||
-      !this.labShareAvailable(target)) return Promise.resolve(false);
+      !grant.permits(frame) || !this.labShareAvailable(target)) return Promise.resolve(false);
     if (target === 'cloud') this.stopCloudScreen();
     this.stopLabPairing();
+    this.physicsGrant = grant;
     this.physicsPairFrame = frame;
     return new Promise<boolean>((resolve) => {
       this.physicsPairResult = resolve;
       if (target === 'lab') {
+        this.physicsLabLink = new InkCastLabLink(grant);
         this.physicsPairing = true;
         this.physicsPairingVisible = true;
       } else {
@@ -6488,18 +6494,19 @@ struct Index {
     });
   }
 
-  private async loginLabCloud(endpoint: string, email: string, password: string): Promise<void> {
+  private async loginLabCloud(grant: LabPresentationGrant, endpoint: string, email: string, password: string): Promise<void> {
     const frame = this.physicsPairFrame;
-    if (!this.physicsCloudOpen || this.physicsCloudBusy || frame === null || !this.labShareAvailable('cloud')) return;
+    if (this.physicsGrant !== grant || !this.physicsCloudOpen || this.physicsCloudBusy || frame === null ||
+      !grant.permits(frame) || !this.labShareAvailable('cloud')) return;
     const session = new CloudLabPresentation();
     this.physicsCloud = session;
     this.physicsCloudBusy = true;
     this.physicsCloudStatus = '';
-    session.onClosed = () => { if (this.physicsCloud === session) this.stopLabPairing(true); };
-    const ready = await session.start(endpoint, email, password, frame);
-    if (this.physicsCloud !== session) return;
-    if (!this.labShareAvailable('cloud')) {
-      this.stopLabPairing(true);
+    session.onClosed = () => { if (this.physicsCloud === session) this.stopLabPairing(true, grant); };
+    const ready = await session.start(endpoint, email, password, frame, grant);
+    if (this.physicsGrant !== grant || this.physicsCloud !== session) return;
+    if (!grant.valid || !this.labShareAvailable('cloud')) {
+      this.stopLabPairing(true, grant);
       return;
     }
     this.physicsCloudBusy = false;
@@ -6514,10 +6521,10 @@ struct Index {
     if (resolve !== null) resolve(true);
   }
 
-  private labPairingReady(): void {
-    if (!this.physicsPairing || !this.physicsLabOpen) return;
-    if (!this.labShareAvailable('lab')) {
-      this.stopLabPairing(true);
+  private labPairingReady(grant: LabPresentationGrant, link: InkCastLabLink): void {
+    if (this.physicsGrant !== grant || this.physicsLabLink !== link || !this.physicsPairing || !this.physicsLabOpen) return;
+    if (!grant.valid || !this.labShareAvailable('lab')) {
+      this.stopLabPairing(true, grant);
       return;
     }
     this.physicsPairingVisible = false;
@@ -6526,9 +6533,11 @@ struct Index {
     if (resolve !== null) resolve(true);
   }
 
-  private stopLabPairing(notify: boolean = false): void {
-    const active = (this.physicsPairing && !this.physicsPairingVisible) ||
-      (this.physicsCloud !== null && !this.physicsCloudOpen);
+  private stopLabPairing(notify: boolean = false, expected: LabPresentationGrant | null = null): void {
+    const grant = this.physicsGrant;
+    if (expected !== null && grant !== expected) return;
+    this.physicsGrant = null;
+    grant?.revoke();
     this.physicsPairing = false;
     this.physicsPairingVisible = false;
     this.physicsPairFrame = null;
@@ -6541,7 +6550,7 @@ struct Index {
     const resolve = this.physicsPairResult;
     this.physicsPairResult = null;
     if (resolve !== null) resolve(false);
-    if (notify && active && this.physicsLabOpen) this.physicsNavigation.sharingEnded();
+    if (notify && grant !== null && this.physicsLabOpen) this.physicsNavigation.sharingEnded(grant);
   }
 
   private async insertLabChart(encoded: string, frame: LabFrame, dataset?: LabFrame): Promise<boolean> {

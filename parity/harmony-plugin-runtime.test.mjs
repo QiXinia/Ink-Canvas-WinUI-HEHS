@@ -52,8 +52,8 @@ test('changing a lab dependency updates browser capabilities and stops only an a
   assert.ok(method);
   const Panel = new Function(`return ${stripTypeScriptTypes(`class Panel { ${method} }`)}`)();
   const reports = [];
-  const physics = Object.assign(new Panel(), { ready: true, shareTarget: 'lab', lanShare: true, cloudShare: false,
-    stopSharing(notify) { reports.push(['stop', 'lab', notify]); this.shareTarget = ''; },
+  const physics = Object.assign(new Panel(), { ready: true, shareGrant: { target: 'lab' }, lanShare: true, cloudShare: false,
+    stopSharing(notify) { reports.push(['stop', this.shareGrant.target, notify]); this.shareGrant = null; },
     configure(restore) { reports.push(['configure', restore, this.lanShare, this.cloudShare]); } });
   physics.sharingAvailabilityChanged();
   assert.deepEqual(reports, [['configure', false, true, false]]);

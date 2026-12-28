@@ -20,13 +20,22 @@ import { PresentationScreen } from './PresentationScreen';
 import { PresentationBackButton } from './PresentationBackButton';
 import { validLabFrame } from './LabBridgeProtocol';
 import type { LabFrame } from './LabBridgeProtocol';
+import type { LabPresentationGrant } from './LabPresentationGrant';
 import { EasyTierNetworkGuard, easyTierNetworks } from './EasyTierNetwork';
 import type { EasyTierChoice } from './EasyTierRoutePolicy';
 
 export class InkCastLabLink {
   private send: ((frame: LabFrame) => void) | null = null;
+  private grant: LabPresentationGrant | null;
+  private sequence: number = 0;
+  constructor(grant: LabPresentationGrant | null = null) { this.grant = grant; }
+  get valid(): boolean { return this.grant?.target === 'lab' && this.grant.valid; }
   bind(handler: ((frame: LabFrame) => void) | null): void { this.send = handler; }
-  present(frame: LabFrame): void { this.send?.(frame); }
+  present(frame: LabFrame): void {
+    if (this.send === null || this.grant === null || !this.grant.permits(frame) || frame.seq <= this.sequence) return;
+    this.sequence = frame.seq;
+    this.send(frame);
+  }
 }
 
 @Component
@@ -42,8 +51,8 @@ export struct InkCastPanel {
   presentationOnly: string = '';
   labFrame: LabFrame | null = null;
   labLink: InkCastLabLink = new InkCastLabLink();
-  onLabReady: () => void = () => {};
-  onLabStopped: () => void = () => {};
+  onLabReady: (link: InkCastLabLink) => void = () => {};
+  onLabStopped: (link: InkCastLabLink) => void = () => {};
   @State private status: string = '';
   @State private busy: boolean = false;
   @State private summary: string = '';
@@ -250,13 +259,13 @@ export struct InkCastPanel {
     this.transport = null;
     this.busy = false;
     this.status = '';
-    if (wasLab) this.onLabStopped();
+    if (wasLab) this.onLabStopped(this.labLink);
   }
 
   private closePanel(): void {
-    const labPairing = this.presentationOnly === 'lab' && this.pairing;
+    if (this.presentationOnly === 'lab' && !this.pairing) this.onLabStopped(this.labLink);
     this.stopPairing();
-    if (!labPairing) this.onClose();
+    if (this.presentationOnly !== 'lab') this.onClose();
   }
 
   private openPairing(pages: boolean, presentation: string = ''): void {
@@ -425,6 +434,9 @@ export struct InkCastPanel {
       }
       const outgoing = invitation.sends ? this.exportText() : '';
       if (outgoing === null) return;
+      const labLink = this.labLink;
+      const labFrame = this.labFrame;
+      if (invitation.presentation === 'lab' && (!labLink.valid || labFrame === null)) return;
       // ScanKit may hide the host while reading a code. Bind the foreground
       // stop hook only once the user actually starts the authenticated session.
       this.foreground.bind(this.stopOnHide);
@@ -433,9 +445,9 @@ export struct InkCastPanel {
       this.clearTicket();
       let approved = false;
       const client = new InkCastTransport(invitation, outgoing,
-        (number: string) => { if (!this.dismissed && this.transferring) this.number = number; },
+        (number: string) => { if (!this.dismissed && this.transferring && this.transport === client) this.number = number; },
         (ok: boolean, action: InkAction | null) => {
-          if (this.dismissed || !this.transferring) return;
+          if (this.dismissed || !this.transferring || this.transport !== client) return;
           const controlled = this.pageIndex > 0;
           const wasLive = this.streaming;
           const wasPresentation = this.presenting.length > 0;
@@ -450,24 +462,27 @@ export struct InkCastPanel {
           else this.stage(action);
         },
         (state: InkCastPageState, enabled: boolean) => {
-          if (this.dismissed || !this.transferring || !this.pageMode) return;
+          if (this.dismissed || !this.transferring || !this.pageMode || this.transport !== client) return;
           this.number = '';
           this.pageIndex = state.index;
           this.pageCount = state.count;
           this.pageBusy = state.busy;
           this.pageReady = enabled;
         }, () => {
-          if (this.dismissed || !this.transferring) return;
+          if (this.dismissed || !this.transferring || this.transport !== client) return;
           approved = true;
           this.number = '';
           if (invitation.live) this.streaming = true;
           if (invitation.presentation === 'screen') this.startScreenPresentation();
           if (invitation.presentation === 'project') this.presenting = 'project';
           if (invitation.presentation === 'lab') {
+            if (!labLink.valid || labFrame === null) { this.stopPairing(); return; }
             this.presenting = 'lab';
-            this.labLink.bind((frame: LabFrame) => this.presentLab(frame));
-            if (this.labFrame !== null) this.presentLab(this.labFrame);
-            this.onLabReady();
+            labLink.bind((frame: LabFrame) => {
+              if (this.transport === client) this.presentLab(frame);
+            });
+            labLink.present(labFrame);
+            this.onLabReady(labLink);
           }
           if (media !== null) void this.transport?.present(media);
         }, (bytes: ArrayBuffer): Promise<void> => this.showProjectedFrame(bytes),

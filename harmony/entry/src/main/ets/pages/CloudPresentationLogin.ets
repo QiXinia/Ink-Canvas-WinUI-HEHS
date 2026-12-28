@@ -9,6 +9,7 @@ export struct CloudPresentationLogin {
   @Prop status: string = '';
   @Prop watching: boolean = false;
   @Prop screen: boolean = false;
+  @Prop liveLab: boolean = false;
   onStart: (endpoint: string, email: string, password: string) => void = () => {};
   onClose: () => void = () => {};
   @State private address: string = '';
@@ -36,7 +37,8 @@ export struct CloudPresentationLogin {
         }.width('100%')
       }
       Text(t(this.screen ? 'app.presentation.mobileCloudScreenHint' :
-        this.watching ? 'app.presentation.cloudSessions' : 'app.presentation.cloudLabHint')).fontSize(14).width('100%')
+        this.watching ? 'app.presentation.cloudSessions' : this.liveLab ?
+          'app.presentation.cloudLiveLabHint' : 'app.presentation.cloudLabHint')).fontSize(14).width('100%')
         .fontColor(this.dark ? '#C4CCD9' : '#3F556F')
       Column({ space: 4 }) {
         Text(t('controls.boardCloud.servicePlaceholder')).fontSize(13).width('100%')

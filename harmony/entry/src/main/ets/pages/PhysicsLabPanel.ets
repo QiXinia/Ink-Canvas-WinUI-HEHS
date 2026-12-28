@@ -16,6 +16,7 @@ import { LabCameraPreview } from './LabCameraPreview';
 import { labCameraAvailable } from './LivePaperCamera';
 import { LAB_CAMERA_RATE_LIMIT } from './LabCameraSample';
 import type { LabCameraExposure, LabCameraStats } from './LabCameraSample';
+import { LAB_PRESENTATION_APPROVAL_MS, LAB_PRESENTATION_IDLE_MS, LabPresentationGrant } from './LabPresentationGrant';
 
 const LAB_HOST = 'inkcanvas-lab.invalid';
 const LAB_ORIGIN = 'https://' + LAB_HOST + '/';
@@ -57,13 +58,13 @@ function labResource(url: string, method: string): WebResourceResponse {
 
 export class PhysicsLabNavigation {
   private handler: (() => void) | null = null;
-  private stopShareHandler: (() => void) | null = null;
-  bind(handler: (() => void) | null, stopShare: (() => void) | null = null): void {
+  private stopShareHandler: ((grant: LabPresentationGrant) => void) | null = null;
+  bind(handler: (() => void) | null, stopShare: ((grant: LabPresentationGrant) => void) | null = null): void {
     this.handler = handler;
     this.stopShareHandler = stopShare;
   }
   back(): void { this.handler?.(); }
-  sharingEnded(): void { this.stopShareHandler?.(); }
+  sharingEnded(grant: LabPresentationGrant): void { this.stopShareHandler?.(grant); }
 }
 
 class LabScriptProxy {
@@ -95,9 +96,9 @@ export struct PhysicsLabPanel {
   @Prop @Watch('sharingAvailabilityChanged') lanShare: boolean = false;
   onClose: () => void = () => {};
   onInsert: (png: string, frame: LabFrame, dataset?: LabFrame) => Promise<boolean> = async () => false;
-  onShare: (target: string, frame: LabFrame) => Promise<boolean> = async () => false;
-  onShareFrame: (frame: LabFrame) => void = () => {};
-  onStopShare: () => void = () => {};
+  onShare: (grant: LabPresentationGrant, frame: LabFrame) => Promise<boolean> = async () => false;
+  onShareFrame: (grant: LabPresentationGrant, frame: LabFrame) => void = () => {};
+  onStopShare: (grant: LabPresentationGrant) => void = () => {};
 
   @State private ready: boolean = false;
   @State private failed: boolean = false;
@@ -111,6 +112,7 @@ export struct PhysicsLabPanel {
   private audio: LabAudio = new LabAudio();
   private location: LabLocation = new LabLocation();
   private sources: string[] = [];
+  private captureSources: string[] = [];
   private visible: boolean = true;
   private run: number = 0;
   private generation: number = 0;
@@ -119,9 +121,8 @@ export struct PhysicsLabPanel {
   private loadingTimeout: number = -1;
   private transferring: boolean = false;
   private sharing: boolean = false;
-  private shareConnecting: boolean = false;
-  private shareTarget: string = '';
-  private shareVersion: number = 0;
+  private shareGrant: LabPresentationGrant | null = null;
+  private shareTimer: number = -1;
   private lastSharedAt: number = 0;
   private lastSharedSeq: number = 0;
 
@@ -132,7 +133,9 @@ export struct PhysicsLabPanel {
     this.bridge.receive = (text: string): void => {
       setTimeout(() => { if (this.visible) void this.handle(text); }, 0);
     };
-    this.navigation.bind(() => this.back(), () => this.stopSharing(true));
+    this.navigation.bind(() => this.back(), (grant: LabPresentationGrant) => {
+      if (this.shareGrant === grant) this.stopSharing(true);
+    });
     this.waitForPage();
   }
 
@@ -161,7 +164,8 @@ export struct PhysicsLabPanel {
 
   private sharingAvailabilityChanged(): void {
     if (!this.ready) return;
-    if ((this.shareTarget === 'cloud' && !this.cloudShare) || (this.shareTarget === 'lab' && !this.lanShare)) {
+    const grant = this.shareGrant;
+    if (grant !== null && !(grant.target === 'cloud' ? this.cloudShare : this.lanShare)) {
       this.stopSharing(true);
     }
     this.configure(false);
@@ -223,6 +227,7 @@ export struct PhysicsLabPanel {
     if (this.cameraAllowed && labCameraAvailable(this.getUIContext().getHostContext() as common.UIAbilityContext)) {
       this.sources.push('camera');
     }
+    if (this.shareGrant !== null && !this.shareGrant.availableFrom(this.sources)) this.stopSharing(true);
     const features = ['insert', 'export', 'import'];
     if (this.audio.toneAvailable()) features.push('tone');
     if (this.cloudShare) features.push('cloud');
@@ -240,6 +245,10 @@ export struct PhysicsLabPanel {
       return;
     }
     if (event.type === 'ready') {
+      if (this.ready) {
+        this.stopSharing(false);
+        this.stopRun();
+      }
       clearTimeout(this.loadingTimeout);
       this.ready = true;
       this.failed = false;
@@ -277,7 +286,9 @@ export struct PhysicsLabPanel {
       this.error(t('app.presentation.labSourceUnavailable'), run);
       return;
     }
+    if (this.shareGrant !== null) this.stopSharing(true);
     this.run = run;
+    this.captureSources = sources.slice();
     if (optical) {
       this.cameraRate = Math.min(rate, LAB_CAMERA_RATE_LIMIT);
       this.cameraOpen = true;
@@ -308,6 +319,7 @@ export struct PhysicsLabPanel {
       };
       const interrupted = (): void => {
         if (this.generation !== generation) return;
+        if (this.shareGrant !== null) this.stopSharing(true);
         this.stopRun();
         this.error(t('app.presentation.labSourceUnavailable'), run);
       };
@@ -326,6 +338,7 @@ export struct PhysicsLabPanel {
     this.toneVersion++;
     this.toneOnly = false;
     this.run = 0;
+    this.captureSources = [];
     this.cameraOpen = false;
     this.cameraStarted = -1;
     this.cameraLast = -1;
@@ -338,6 +351,7 @@ export struct PhysicsLabPanel {
 
   private endCamera(message: string): void {
     if (!this.cameraOpen) return;
+    if (message && this.shareGrant !== null) this.stopSharing(true);
     if (message) this.error(message, this.run);
     this.stopRun();
   }
@@ -365,6 +379,7 @@ export struct PhysicsLabPanel {
     }
     const standalone = this.run === 0 || this.toneOnly;
     if (standalone) {
+      if (this.run !== run && this.shareGrant !== null) this.stopSharing(true);
       this.run = run;
       this.toneOnly = true;
     }
@@ -451,42 +466,57 @@ export struct PhysicsLabPanel {
       this.send(JSON.stringify({ type: 'sharing', enabled: false }));
       return;
     }
-    const version = this.shareVersion;
-    this.shareConnecting = true;
-    this.shareTarget = target;
+    const grant = new LabPresentationGrant(target, first, this.captureSources);
+    this.shareGrant = grant;
+    this.lastSharedSeq = first.seq;
+    this.waitForShareFrame(grant, LAB_PRESENTATION_APPROVAL_MS);
     let accepted = false;
-    try { accepted = await this.onShare(target, first); }
-    finally { if (version === this.shareVersion) this.shareConnecting = false; }
-    if (version !== this.shareVersion || !this.visible || this.inBackground) {
-      if (accepted) this.onStopShare();
+    try { accepted = await this.onShare(grant, first); } catch {}
+    if (this.shareGrant !== grant) return;
+    if (!accepted || !grant.valid || !this.visible || this.inBackground) {
+      this.stopSharing(true);
       return;
     }
-    this.sharing = accepted;
-    if (accepted) {
-      this.lastSharedSeq = first.seq;
-      this.lastSharedAt = Date.now();
-    } else this.shareTarget = '';
-    this.send(JSON.stringify({ type: 'sharing', enabled: this.sharing }));
+    this.sharing = true;
+    this.lastSharedAt = systemDateTime.getUptime(systemDateTime.TimeType.STARTUP, true) / 1e6;
+    this.waitForShareFrame(grant, LAB_PRESENTATION_IDLE_MS);
+    this.send(JSON.stringify({ type: 'sharing', enabled: true }));
   }
 
   private shareWindow(frame: LabFrame): void {
-    const now = Date.now();
-    if (this.sharing && frame.seq > this.lastSharedSeq && now - this.lastSharedAt >= 300 && this.frameFits(frame)) {
-      this.lastSharedSeq = frame.seq;
-      this.lastSharedAt = now;
-      this.onShareFrame(frame);
+    const grant = this.shareGrant;
+    if (grant === null || frame.seq <= this.lastSharedSeq || !this.frameFits(frame)) return;
+    if (!grant.permits(frame) || !grant.availableFrom(this.sources)) {
+      this.stopSharing(true);
+      return;
     }
+    this.lastSharedSeq = frame.seq;
+    if (!this.sharing) return;
+    this.waitForShareFrame(grant, LAB_PRESENTATION_IDLE_MS);
+    const now = systemDateTime.getUptime(systemDateTime.TimeType.STARTUP, true) / 1e6;
+    if (now - this.lastSharedAt < 300) return;
+    this.lastSharedAt = now;
+    this.onShareFrame(grant, frame);
+  }
+
+  private waitForShareFrame(grant: LabPresentationGrant, timeout: number): void {
+    clearTimeout(this.shareTimer);
+    this.shareTimer = setTimeout(() => {
+      if (this.shareGrant === grant) this.stopSharing(true);
+    }, timeout);
   }
 
   private stopSharing(report: boolean): void {
-    this.shareVersion++;
-    const active = this.sharing || this.shareConnecting;
+    const grant = this.shareGrant;
+    this.shareGrant = null;
+    clearTimeout(this.shareTimer);
     this.sharing = false;
-    this.shareConnecting = false;
-    this.shareTarget = '';
     this.lastSharedSeq = 0;
     this.lastSharedAt = 0;
-    if (active) this.onStopShare();
+    if (grant !== null) {
+      grant.revoke();
+      this.onStopShare(grant);
+    }
     if (report) this.send(JSON.stringify({ type: 'sharing', enabled: false }));
   }
 
