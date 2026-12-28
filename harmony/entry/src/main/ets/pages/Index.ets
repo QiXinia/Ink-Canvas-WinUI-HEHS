@@ -1322,6 +1322,11 @@ struct Index {
     this.cloudScreenModal = false;
   }
 
+  private stopCloudPublications(): void {
+    this.stopCloudScreen();
+    if (this.physicsCloudOpen || this.physicsCloud !== null) this.stopLabPairing(true);
+  }
+
   private canChangeMobilePlugin(plugin: MobilePlugin): boolean {
     if (!this.disabledMobilePlugins.includes(plugin.id)) return true;
     return !this.unavailableMobilePlugins().includes(plugin.id) &&
@@ -1353,8 +1358,7 @@ struct Index {
       this.closeBoardCloud();
       if (this.cloudWatchOpen) this.cloudViewerNavigation.suspend();
       this.cloudWatchOpen = false;
-      this.stopCloudScreen();
-      if (this.physicsCloudOpen || this.physicsCloud !== null) this.stopLabPairing(true);
+      this.stopCloudPublications();
     }
     if (revoked.includes(PLUGIN_GEOMETRY)) this.constructionOpen = false;
     if (revoked.includes(PLUGIN_VISUALIZER) && this.scanCameraFirst) this.scanOpen = false;
@@ -12052,14 +12056,14 @@ struct Index {
       return;
     }
     if (id === 'boardCloud') {
-      this.stopCloudScreen();
+      this.stopCloudPublications();
       this.toolsOpen = false;
       this.cloudOpen = true;
       return;
     }
     if (id === 'watchCloudPresentation') {
       if (!this.cloudWatchAvailable() || this.scanBackground) return;
-      this.stopCloudScreen();
+      this.stopCloudPublications();
       this.controller.FlushTouchLift();
       this.toolsOpen = false;
       this.cloudWatchOpen = true;
@@ -12073,7 +12077,7 @@ struct Index {
         this.closeBoardCloud();
         if (this.cloudWatchOpen) this.cloudViewerNavigation.suspend();
         this.cloudWatchOpen = false;
-        if (this.physicsCloudOpen || this.physicsCloud !== null) this.stopLabPairing(true);
+        this.stopCloudPublications();
         this.cloudScreenModal = true;
         this.cloudScreenOpen = true;
       }

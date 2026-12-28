@@ -38,6 +38,7 @@ interface UploadTicket {
 }
 
 const MAX_TRANSFER: number = 64 * 1024 * 1024;
+const PRESENTATION_STOP_TIMEOUT = 3000;
 
 function httpsUrl(value: string): url.URL {
   const parsed = url.URL.parseURL(value.trim());
@@ -127,8 +128,21 @@ export class BoardCloud {
 
   async stopPresentation(id: string): Promise<void> {
     const request: Record<string, Object> = {};
-    const response = await this.presentationApi(this.presentationPath(id) + '/stop', http.RequestMethod.POST, request);
-    if ((response['stopped'] as boolean) !== true) throw new Error('Cloud presentation did not stop');
+    let timer = -1;
+    try {
+      const stopping = this.presentationApi(this.presentationPath(id) + '/stop', http.RequestMethod.POST, request);
+      const active = this.request;
+      const deadline = new Promise<Record<string, Object>>((_, reject) => {
+        timer = setTimeout(() => {
+          if (active !== null && this.request === active) this.cancelRequest();
+          reject(new Error('Cloud presentation stop timed out'));
+        }, PRESENTATION_STOP_TIMEOUT);
+      });
+      const response = await Promise.race([stopping, deadline]);
+      if ((response['stopped'] as boolean) !== true) throw new Error('Cloud presentation did not stop');
+    } catch (error) {
+      if (!(error instanceof BoardCloudHttpError) || error.status !== 404) throw error as Error;
+    } finally { clearTimeout(timer); }
   }
 
   private validPresentation(entry: CloudPresentationEntry): boolean {
