@@ -1,0 +1,167 @@
+{
+  "version": 1,
+  "source": "InkCanvas Windows ENB catalog",
+  "input": [
+    {
+      "id": "1d825a52-4ea6-4dd6-af5c-3102d7786d31",
+      "background": "Green",
+      "layerCount": 1,
+      "view": [1,0,0,1,0,0],
+      "strokes": [
+        {
+          "color": 4294906112,
+          "baseWidth": 3,
+          "isHighlighter": false,
+          "highlighterAlpha": 96,
+          "layer": 0,
+          "layerOrder": 1,
+          "recognized": false,
+          "points": [
+            [10,20,0.25,2.5,0,true,-14,7],
+            [50,80,0.375,2.75,9,true,-14,7],
+            [100,120,0.5,3,18,true,-14,7]
+          ]
+        },
+        {
+          "color": 4294690065,
+          "baseWidth": 14,
+          "isHighlighter": true,
+          "highlighterAlpha": 110,
+          "layer": 0,
+          "layerOrder": 3,
+          "recognized": false,
+          "points": [
+            [15,38,0.5,3,0,false,0,0],
+            [115,40,0.5,3,9,false,0,0]
+          ]
+        }
+      ],
+      "images": [
+        {
+          "name": "alpha.png",
+          "contentType": "image/png",
+          "box": [10,20,120,80],
+          "transform": [0,1,-1,0,30,40],
+          "layerOrder": 2,
+          "data": "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAGUlEQVR4nGP4b8DwX2A+QwODgMH//wxAAAA7/AWchNQhywAAAABJRU5ErkJggg=="
+        },
+        {
+          "name": "beta.png",
+          "contentType": "image/png",
+          "box": [200,100,60,60],
+          "transform": null,
+          "layerOrder": 4,
+          "data": "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAGUlEQVR4nGP4b8DwX2A+QwODgMH//wxAAAA7/AWchNQhywAAAABJRU5ErkJggg=="
+        }
+      ]
+    },
+    {
+      "id": "b93dd7ea-45b3-4ffc-8db3-fe3938837784",
+      "background": "Cream",
+      "layerCount": 1,
+      "view": [1,0,0,1,0,0],
+      "strokes": [],
+      "images": []
+    }
+  ],
+  "packageEntries": [
+    {
+      "path": "Board.xml",
+      "encoding": "utf8",
+      "data": "<?xml version=\"1.0\" encoding=\"utf-8\" standalone=\"no\"?>\n<Package Type=\"Board\">\n  <Data>\n    <SlideCount>2</SlideCount>\n    <Slides>1d825a52-4ea6-4dd6-af5c-3102d7786d31;b93dd7ea-45b3-4ffc-8db3-fe3938837784;</Slides>\n  </Data>\n</Package>"
+    },
+    {
+      "path": "Config.xml",
+      "encoding": "utf8",
+      "data": "<?xml version=\"1.0\" encoding=\"utf-8\" standalone=\"no\"?>\n<Package>\n  <Data />\n</Package>"
+    },
+    {
+      "path": "Document.xml",
+      "encoding": "utf8",
+      "data": "<Package Type=\"DocumentInfo\"><Data><Creator>InkCanvas</Creator><LastModifiedBy>InkCanvas</LastModifiedBy><CreatedDateTime>2000-01-01T00:00:00</CreatedDateTime><ModifiedDateTime>2000-01-01T00:00:00</ModifiedDateTime><CreatedDocumentVersion>1.0.0.00</CreatedDocumentVersion><DocumentVersion>1.0.0.00</DocumentVersion><CreatedAppVersion>3.0.4.00</CreatedAppVersion></Data></Package>"
+    },
+    {
+      "path": "Resources/Image_1245e48e240300ab.png",
+      "encoding": "base64",
+      "data": "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAGUlEQVR4nGP4b8DwX2A+QwODgMH//wxAAAA7/AWchNQhywAAAABJRU5ErkJggg=="
+    },
+    {
+      "path": "Slides/Slide_0.xml",
+      "encoding": "utf8",
+      "data": "<?xml version=\"1.0\" encoding=\"utf-8\" standalone=\"no\"?>\n<Package Type=\"Slide\">\n  <Data>\n    <Id>1d825a52-4ea6-4dd6-af5c-3102d7786d31</Id>\n    <ElementCount>4</ElementCount>\n    <Width>1920</Width>\n    <Height>1080</Height>\n    <BackgroundType>SolidColorBrush</BackgroundType>\n    <BackgroundValue>#FF173F31</BackgroundValue>\n  </Data>\n  <Packages>\n    <Package Type=\"Ink\">\n      <Data>\n        <Thickness>3</Thickness>\n        <ForegroundColor>#FFFF1100</ForegroundColor>\n        <Points>10,20,0.25;50,80,0.375;100,120,0.5;</Points>\n        <InkType>HardPenStroke</InkType>\n        <StylusTipTransform>1.0,0.0,0.0,1.0,0.0,0.0</StylusTipTransform>\n      </Data>\n    </Package>\n    <Package Type=\"Picture\">\n      <Data>\n        <Res_SourcePath>Image_1245e48e240300ab.png</Res_SourcePath>\n        <Transform>0,1,-1,0,10,50</Transform>\n        <BitmapWidth>120</BitmapWidth>\n        <BitmapHeight>80</BitmapHeight>\n        <BitmapBright>0</BitmapBright>\n        <BitmapContrast>0</BitmapContrast>\n      </Data>\n    </Package>\n    <Package Type=\"Ink\">\n      <Data>\n        <Thickness>14</Thickness>\n        <ForegroundColor>#6EFBC511</ForegroundColor>\n        <Points>15,38,0.5;115,40,0.5;</Points>\n        <InkType>MarkPenStroke</InkType>\n        <StylusTipTransform>1.0,0.0,0.0,1.0,0.0,0.0</StylusTipTransform>\n      </Data>\n    </Package>\n    <Package Type=\"Picture\">\n      <Data>\n        <Res_SourcePath>Image_1245e48e240300ab.png</Res_SourcePath>\n        <Transform>1,0,0,1,200,100</Transform>\n        <BitmapWidth>60</BitmapWidth>\n        <BitmapHeight>60</BitmapHeight>\n        <BitmapBright>0</BitmapBright>\n        <BitmapContrast>0</BitmapContrast>\n      </Data>\n    </Package>\n  </Packages>\n</Package>"
+    },
+    {
+      "path": "Slides/Slide_1.xml",
+      "encoding": "utf8",
+      "data": "<?xml version=\"1.0\" encoding=\"utf-8\" standalone=\"no\"?>\n<Package Type=\"Slide\">\n  <Data>\n    <Id>b93dd7ea-45b3-4ffc-8db3-fe3938837784</Id>\n    <ElementCount>0</ElementCount>\n    <Width>1920</Width>\n    <Height>1080</Height>\n    <BackgroundType>SolidColorBrush</BackgroundType>\n    <BackgroundValue>#FFFAF5E0</BackgroundValue>\n  </Data>\n</Package>"
+    },
+    {
+      "path": "[Content_Types].xml",
+      "encoding": "utf8",
+      "data": "<?xml version=\"1.0\" encoding=\"utf-8\" standalone=\"no\"?>\n<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">\n  <Default Extension=\"png\" ContentType=\"\" />\n  <Default Extension=\"xml\" ContentType=\"\" />\n</Types>"
+    }
+  ],
+  "expected": [
+    {
+      "id": "1d825a52-4ea6-4dd6-af5c-3102d7786d31",
+      "background": "Green",
+      "layerCount": 1,
+      "view": [1,0,0,1,0,0],
+      "strokes": [
+        {
+          "color": 4294906112,
+          "baseWidth": 3,
+          "isHighlighter": false,
+          "highlighterAlpha": 255,
+          "layer": 0,
+          "layerOrder": 1,
+          "recognized": false,
+          "points": [
+            [10,20,0.25,3,0,true,0,0],
+            [50,80,0.375,3,1,true,0,0],
+            [100,120,0.5,3,2,true,0,0]
+          ]
+        },
+        {
+          "color": 1861993745,
+          "baseWidth": 14,
+          "isHighlighter": true,
+          "highlighterAlpha": 110,
+          "layer": 0,
+          "layerOrder": 3,
+          "recognized": false,
+          "points": [
+            [15,38,0.5,14,0,true,0,0],
+            [115,40,0.5,14,1,true,0,0]
+          ]
+        }
+      ],
+      "images": [
+        {
+          "name": "Image_1245e48e240300ab.png",
+          "contentType": "image/png",
+          "box": [0,0,120,80],
+          "transform": [0,1,-1,0,10,50],
+          "layerOrder": 2,
+          "data": "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAGUlEQVR4nGP4b8DwX2A+QwODgMH//wxAAAA7/AWchNQhywAAAABJRU5ErkJggg=="
+        },
+        {
+          "name": "Image_1245e48e240300ab.png",
+          "contentType": "image/png",
+          "box": [0,0,60,60],
+          "transform": [1,0,0,1,200,100],
+          "layerOrder": 4,
+          "data": "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAGUlEQVR4nGP4b8DwX2A+QwODgMH//wxAAAA7/AWchNQhywAAAABJRU5ErkJggg=="
+        }
+      ]
+    },
+    {
+      "id": "b93dd7ea-45b3-4ffc-8db3-fe3938837784",
+      "background": "Cream",
+      "layerCount": 1,
+      "view": [1,0,0,1,0,0],
+      "strokes": [],
+      "images": []
+    }
+  ]
+}
