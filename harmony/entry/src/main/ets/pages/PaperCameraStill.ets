@@ -3,8 +3,10 @@ import { util } from '@kit.ArkTS';
 import { LengthMetricsUnit } from '@kit.ArkUI';
 import { compressTargetSize, t } from '@inkcanvas/core';
 import { uprightPhoto } from '@inkcanvas/platform';
-import { CameraPoint, CameraSize, cameraViewPoint, cameraViewSize } from './PaperCameraGeometry';
-import { fullSheet, ScanPreview } from './PaperScanModel';
+import { cameraViewPoint, cameraViewSize } from './PaperCameraGeometry';
+import type { CameraPoint, CameraSize } from './PaperCameraGeometry';
+import { fullSheet } from './PaperScanModel';
+import type { ScanPreview } from './PaperScanModel';
 import { SCAN_EDGE } from './OfficeContract';
 
 export interface PaperStill {

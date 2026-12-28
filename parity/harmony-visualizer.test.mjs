@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { cameraRotation, cameraSourcePoint, cameraViewPoint, cameraViewSize, fitCameraView }
+import { cameraRotation, cameraShutterRowHeight, cameraSideControls, cameraSourcePoint, cameraUsesCompactControls,
+  cameraViewPoint, cameraViewSize, fitCameraView }
   from '../harmony/entry/src/main/ets/pages/PaperCameraGeometry.ts';
 import { previewCorners } from '../harmony/entry/src/main/ets/pages/PaperTracker.ts';
 import { loadAdapter } from './node/arkts-adapter.mjs';
@@ -33,6 +34,51 @@ test('applying consecutive turns preserves the frame aspect in compact and wide 
   assert.deepEqual(fitCameraView(portrait.width, portrait.height, 360, 450), { width: 253.125, height: 450 });
   const landscape = cameraViewSize(1280, 720, 180);
   assert.deepEqual(fitCameraView(landscape.width, landscape.height, 800, 288), { width: 512, height: 288 });
+});
+
+test('short camera windows keep the annotation colors and sliders alongside a wider usable stage', () => {
+  assert.equal(cameraSideControls(320, 660), 0);
+  assert.equal(cameraSideControls(360, 380), 0);
+  assert.equal(cameraSideControls(1024, 780), 0);
+  for (const [width, height] of [[500, 320], [700, 360], [1100, 500]]) {
+    const controls = cameraSideControls(width, height);
+    assert.ok(controls >= 2 * 44 + 8 && controls >= 130);
+    assert.ok(controls <= 164);
+    assert.ok(width - controls - 28 >= 340);
+  }
+  assert.equal(cameraUsesCompactControls(320), true);
+  assert.equal(cameraShutterRowHeight(320, false), 64);
+  assert.equal(cameraShutterRowHeight(320, true), 54);
+  assert.equal(cameraShutterRowHeight(660, true), 84);
+});
+
+test('camera annotation appends the current stroke with the same upright geometry as full composition', async () => {
+  const { drawPaperInk } = await loadAdapter(
+    new URL('../harmony/entry/src/main/ets/pages/PaperCameraStill.ets', import.meta.url), {
+      '@kit.ImageKit': 'export const image = {};',
+      '@kit.ArkUI': 'export const LengthMetricsUnit = {};',
+      '@inkcanvas/platform': 'export const uprightPhoto = () => {};'
+    });
+  function canvas() {
+    const marks = [];
+    return { marks, beginPath() {}, fill() { marks.push([this.fillStyle, 'fill']); },
+      stroke() { marks.push([this.strokeStyle, this.lineWidth, 'stroke']); },
+      arc(...args) { marks.push(['arc', ...args]); }, moveTo(...args) { marks.push(['move', ...args]); },
+      lineTo(...args) { marks.push(['line', ...args]); }, quadraticCurveTo(...args) { marks.push(['curve', ...args]); } };
+  }
+  const previous = [{ color: '#F93844', width: 0.008, points: [{ x: .15, y: .8 }] }];
+  const next = { color: '#FFFFFF', width: 0.01, points: [{ x: .12, y: .31 }, { x: .2, y: .4 }, { x: .3, y: .7 }] };
+  for (const transform of [[0, false], [90, true], [180, true], [270, false]]) {
+    const incremental = canvas(), draft = canvas(), flattened = canvas();
+    drawPaperInk(incremental, previous, 300, 380, ...transform);
+    const finishedMarks = incremental.marks.length;
+    drawPaperInk(draft, [next], 300, 380, ...transform);
+    assert.equal(incremental.marks.length, finishedMarks);
+    drawPaperInk(incremental, [next], 300, 380, ...transform);
+    drawPaperInk(flattened, [...previous, next], 300, 380, ...transform);
+    assert.deepEqual(incremental.marks.slice(finishedMarks), draft.marks);
+    assert.deepEqual(incremental.marks, flattened.marks);
+  }
 });
 
 test('an RGBA-only virtual camera starts a one-stream preview and exposes JPEG for capture and live sharing', async () => {

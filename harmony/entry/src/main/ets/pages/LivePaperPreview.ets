@@ -13,11 +13,13 @@ import { readBoardPhoto } from '@inkcanvas/platform';
 import { INKCAST_FRAME_LIMIT } from './InkCastWire';
 import { LivePaperCamera } from './LivePaperCamera';
 import type { PaperCameraControls, PaperCameraInfo } from './LivePaperCamera';
-import { CameraPoint, CameraSize, cameraSourcePoint, cameraViewSize, fitCameraView } from './PaperCameraGeometry';
+import { CameraPoint, CameraSize, cameraShutterRowHeight, cameraSideControls, cameraSourcePoint, cameraUsesCompactControls, cameraViewSize,
+  fitCameraView } from './PaperCameraGeometry';
 import { PaperInkStroke, PaperStill, drawPaperInk, drawPaperStill, openPaperStill, paperStillJpeg,
   paperStillPage } from './PaperCameraStill';
 import { ScanPreview } from './PaperScanModel';
 import { SCAN_EDGE } from './OfficeContract';
+import { DocumentFrame } from './DocumentFrame';
 
 const PEN_COLORS: string[] = ['#F93844', '#FFE057', '#47AFFF', '#FFFFFF'];
 const PEN_NAMES: string[] = ['red', 'yellow', 'blue', 'white'];
@@ -81,6 +83,9 @@ export struct LivePaperPreview {
   private pinchStart: number = 1;
   private photoCanvas: CanvasRenderingContext2D = new CanvasRenderingContext2D(new RenderingContextSettings(true));
   private inkCanvas: CanvasRenderingContext2D = new CanvasRenderingContext2D(new RenderingContextSettings(true));
+  private liveInkCanvas: CanvasRenderingContext2D = new CanvasRenderingContext2D(new RenderingContextSettings(true));
+  private inkFramePending: boolean = false;
+  private inkFrameVersion: number = 0;
   private frameRevision: number = 0;
   private sharedJpeg: ArrayBuffer | null = null;
   private shareTimer: number = -1;
@@ -106,6 +111,10 @@ export struct LivePaperPreview {
     if (this.inBackground) {
       if (!this.requesting) this.generation++;
       this.stopCamera();
+      this.active = null;
+      this.pointer = -1;
+      this.cancelInkFrame();
+      this.redrawActiveInk();
       if (this.still === null && !this.requesting) {
         this.opening = false;
         this.status = t('modules.other.visualizer.camera.previewStopped');
@@ -453,6 +462,7 @@ export struct LivePaperPreview {
     this.active = null;
     this.ink = [];
     this.strokeCount = 0;
+    this.cancelInkFrame();
     if (previous !== null) void previous.bitmap.release().catch(() => {});
   }
 
@@ -540,20 +550,46 @@ export struct LivePaperPreview {
     const height = this.inkCanvas.height;
     if (width <= 0 || height <= 0) return;
     this.inkCanvas.clearRect(0, 0, width, height);
-    drawPaperInk(this.inkCanvas, this.active === null ? this.ink : this.ink.concat([this.active]),
-      width, height, this.turns * 90, this.mirror);
+    drawPaperInk(this.inkCanvas, this.ink, width, height, this.turns * 90, this.mirror);
+    this.redrawActiveInk();
+  }
+
+  private redrawActiveInk(): void {
+    const width = this.liveInkCanvas.width;
+    const height = this.liveInkCanvas.height;
+    if (width <= 0 || height <= 0) return;
+    this.liveInkCanvas.clearRect(0, 0, width, height);
+    if (this.active !== null) drawPaperInk(this.liveInkCanvas, [this.active], width, height, this.turns * 90, this.mirror);
+  }
+
+  private queueActiveInk(): void {
+    if (this.inkFramePending) return;
+    this.inkFramePending = true;
+    const version = this.inkFrameVersion;
+    this.getUIContext().postFrameCallback(new DocumentFrame(() => {
+      if (version !== this.inkFrameVersion) return;
+      this.inkFramePending = false;
+      this.redrawActiveInk();
+    }));
+  }
+
+  private cancelInkFrame(): void {
+    this.inkFrameVersion++;
+    this.inkFramePending = false;
   }
 
   private inkTouch(event: TouchEvent): void {
-    if (this.still === null || this.pending) return;
+    if (this.still === null) return;
     if (event.type === TouchType.Cancel) {
       this.active = null;
       this.pointer = -1;
-      this.redrawInk();
+      this.cancelInkFrame();
+      this.redrawActiveInk();
       return;
     }
-    const width = this.inkCanvas.width;
-    const height = this.inkCanvas.height;
+    if (this.pending) return;
+    const width = this.liveInkCanvas.width;
+    const height = this.liveInkCanvas.height;
     if (width <= 0 || height <= 0) return;
     for (const touch of event.changedTouches) {
       const point = cameraSourcePoint(Math.min(1, Math.max(0, touch.x / width)),
@@ -572,14 +608,21 @@ export struct LivePaperPreview {
     if (event.type === TouchType.Up && this.active !== null &&
       (event.changedTouches.some((touch: TouchObject) => touch.id === this.pointer) ||
         !event.touches.some((touch: TouchObject) => touch.id === this.pointer))) {
-      this.ink.push(this.active);
+      const stroke = this.active;
+      this.ink.push(stroke);
       this.strokeCount = this.ink.length;
       this.active = null;
       this.pointer = -1;
+      this.cancelInkFrame();
+      if (this.inkCanvas.width > 0 && this.inkCanvas.height > 0) {
+        drawPaperInk(this.inkCanvas, [stroke], this.inkCanvas.width, this.inkCanvas.height, this.turns * 90, this.mirror);
+      }
+      this.redrawActiveInk();
       this.updateSharedStill();
+    } else {
+      this.queueActiveInk();
     }
     event.stopPropagation();
-    this.redrawInk();
   }
 
   private undo(): void {
@@ -622,13 +665,18 @@ export struct LivePaperPreview {
   private Shutter() {
     Column({ space: 3 }) {
       Stack({ alignContent: Alignment.Center }) {
-        Circle().width(62).height(62).fill(Color.Transparent).stroke('#F7FAFF').strokeWidth(3)
-        Circle().width(49).height(49).fill('#F7FAFF')
+        Circle().width(cameraUsesCompactControls(this.viewportHeight) ? 51 : 62)
+          .height(cameraUsesCompactControls(this.viewportHeight) ? 51 : 62)
+          .fill(Color.Transparent).stroke('#F7FAFF').strokeWidth(3)
+        Circle().width(cameraUsesCompactControls(this.viewportHeight) ? 41 : 49)
+          .height(cameraUsesCompactControls(this.viewportHeight) ? 41 : 49).fill('#F7FAFF')
         IconGlyph({ symbol: 'camera', fallback: '', size: 23, color: '#18263A', enabled: true,
           fluentCodepoint: WindowsGlyph.Camera, useIconFont: true })
-      }.width(64).height(64)
-      Text(t('modules.other.visualizer.toolbar.capture')).fontSize(11).fontColor('#F2F6FC')
-    }.width(76).height(83).justifyContent(FlexAlign.Center).enabled(!this.pending).opacity(this.pending ? 0.45 : 1)
+      }.width(64).height(cameraUsesCompactControls(this.viewportHeight) ? 54 : 64)
+      if (!cameraUsesCompactControls(this.viewportHeight)) {
+        Text(t('modules.other.visualizer.toolbar.capture')).fontSize(11).fontColor('#F2F6FC')
+      }
+    }.width(76).height('100%').justifyContent(FlexAlign.Center).enabled(!this.pending).opacity(this.pending ? 0.45 : 1)
       .accessibilityRole(AccessibilityRoleType.BUTTON).accessibilityText(t('modules.other.visualizer.toolbar.capture'))
       .onClick(() => { void this.capture(this.controls.capture ? 'scan' : 'freeze'); })
   }
@@ -653,7 +701,7 @@ export struct LivePaperPreview {
       if (this.allowGallery) {
         this.Control(t('app.scan.title'), this.onGallery, this.pending.length === 0)
       }
-    }.width('100%').height(52)
+    }.width('100%').height(cameraUsesCompactControls(this.viewportHeight) ? 44 : 52)
   }
 
   @Builder
@@ -679,9 +727,11 @@ export struct LivePaperPreview {
         if (this.still !== null) {
           Canvas(this.photoCanvas).width('100%').height('100%').hitTestBehavior(HitTestMode.None)
             .onReady(() => this.redrawStill()).onAreaChange(() => this.redrawStill())
-          Canvas(this.inkCanvas).width('100%').height('100%')
-            .accessibilityText(t('modules.other.visualizer.panes.annotationArea'))
+          Canvas(this.inkCanvas).width('100%').height('100%').hitTestBehavior(HitTestMode.None)
             .onReady(() => this.redrawInk()).onAreaChange(() => this.redrawInk())
+          Canvas(this.liveInkCanvas).width('100%').height('100%')
+            .accessibilityText(t('modules.other.visualizer.panes.annotationArea'))
+            .onReady(() => this.redrawActiveInk()).onAreaChange(() => this.redrawActiveInk())
             .onTouch((event: TouchEvent) => this.inkTouch(event))
         } else if (this.ready) {
           if (this.corners.length === 8) {
@@ -727,18 +777,18 @@ export struct LivePaperPreview {
   }
 
   @Builder
-  private PenColors() {
-    Row({ space: 5 }) {
+  private PenColors(side: boolean) {
+    Flex({ wrap: side ? FlexWrap.Wrap : FlexWrap.NoWrap, justifyContent: FlexAlign.Center }) {
       ForEach(PEN_COLORS, (value: string, index: number) => {
         Row() {
           Circle().width(20).height(20).fill(value)
             .stroke(index === this.color ? '#9DCFFF' : '#39485D').strokeWidth(index === this.color ? 3 : 1)
-        }.width(40).height(44).justifyContent(FlexAlign.Center).onClick(() => { this.color = index; })
+        }.width(44).height(44).justifyContent(FlexAlign.Center).onClick(() => { this.color = index; })
           .accessibilityRole(AccessibilityRoleType.BUTTON)
           .accessibilityText(t('settings.inkOptions.color.' + PEN_NAMES[index]))
           .accessibilitySelected(index === this.color)
       }, (value: string) => value)
-    }
+    }.width(side ? 96 : 176)
   }
 
   @Builder
@@ -748,7 +798,7 @@ export struct LivePaperPreview {
         Flex({ direction: side ? FlexDirection.Column : FlexDirection.Row,
           alignItems: ItemAlign.Center, space: { main: LengthMetrics.vp(6) } }) {
           if (this.still !== null) {
-            this.PenColors()
+            this.PenColors(side)
             Button({ type: ButtonType.Normal }) {
               IconGlyph({ symbol: 'undo', fallback: '↶', size: 22, color: '#F2F6FC', enabled: true,
                 fluentCodepoint: WindowsGlyph.Undo, useIconFont: true })
@@ -772,27 +822,32 @@ export struct LivePaperPreview {
             }, !this.pending, this.light)
           }
           if (this.ready && this.info.maxZoom > this.info.minZoom) {
-            Row() {
+            Flex({ direction: side ? FlexDirection.Column : FlexDirection.Row, alignItems: ItemAlign.Center,
+              justifyContent: FlexAlign.Center }) {
               Text(this.zoom.toFixed(1) + '×').fontSize(13).fontColor('#ECF3FD').width(40).textAlign(TextAlign.Center)
               Slider({ value: this.zoom, min: this.info.minZoom, max: this.info.maxZoom, step: 0.1 })
-                .width(90).enabled(!this.pending).onChange((value: number) => this.setZoom(value))
+                .width(side ? 112 : 90).enabled(!this.pending).onChange((value: number) => this.setZoom(value))
                 .accessibilityText(t('modules.other.visualizer.toolbar.zoom', Math.round(this.zoom * 100)))
-            }.height(44)
+            }.width(130).height(side ? 56 : 44)
           }
           if (this.ready && this.info.maxExposure > this.info.minExposure) {
-            Row() {
-              Text(t('modules.other.visualizer.camera.exposure')).fontSize(13).fontColor('#ECF3FD').padding({ left: 6 })
+            Flex({ direction: side ? FlexDirection.Column : FlexDirection.Row, alignItems: ItemAlign.Center,
+              justifyContent: FlexAlign.Center }) {
+              Text(t('modules.other.visualizer.camera.exposure')).fontSize(13).fontColor('#ECF3FD')
+                .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).constraintSize({ maxWidth: side ? 122 : 70 })
               Slider({ value: this.exposure, min: this.info.minExposure, max: this.info.maxExposure, step: 0.1 })
-                .width(90).enabled(!this.pending)
+                .width(side ? 112 : 90).enabled(!this.pending)
                 .onChange((value: number) => { this.exposure = value; this.camera?.exposure(value); })
                 .accessibilityText(t('modules.other.visualizer.camera.exposure'))
-            }.height(44)
+            }.width(side ? 130 : 164).height(side ? 56 : 44)
           }
         }
       }.scrollable(side ? ScrollDirection.Vertical : ScrollDirection.Horizontal).scrollBar(BarState.Auto)
-        .constraintSize({ maxWidth: side ? 164 : Math.max(1, this.viewportWidth - 24) })
-        .width(side ? 164 : '100%').height(side ? '100%' : 46).align(side ? Alignment.Top : Alignment.End)
-    }.width(side ? 164 : '100%').height(side ? '100%' : 46).justifyContent(FlexAlign.End)
+        .constraintSize({ maxWidth: side ? cameraSideControls(this.viewportWidth, this.viewportHeight) : Math.max(1, this.viewportWidth - 24) })
+        .width(side ? cameraSideControls(this.viewportWidth, this.viewportHeight) : '100%')
+        .height(side ? '100%' : 46).align(side ? Alignment.Top : Alignment.End)
+    }.width(side ? cameraSideControls(this.viewportWidth, this.viewportHeight) : '100%')
+      .height(side ? '100%' : 46).justifyContent(FlexAlign.End)
   }
 
   @Builder
@@ -801,30 +856,30 @@ export struct LivePaperPreview {
       Row({ space: 2 }) {
         if (!this.streamFrames) {
           this.DockIcon(t('modules.other.visualizer.layout.gallery'), WindowsGlyph.Library, '',
-            () => { void this.chooseGallery(); }, !this.picking && !this.pending, false, this.viewportWidth >= 352)
+            () => { void this.chooseGallery(); }, !this.picking && !this.pending, false, this.primaryCaptions())
           this.DockIcon(t('board.more.file'), WindowsGlyph.OpenStrokes, '',
-            () => { void this.chooseGallery(true); }, !this.picking && !this.pending, false, this.viewportWidth >= 352)
+            () => { void this.chooseGallery(true); }, !this.picking && !this.pending, false, this.primaryCaptions())
         }
       }.layoutWeight(1).justifyContent(FlexAlign.End)
       Stack({ alignContent: Alignment.Center }) {
         if (this.still !== null && !this.galleryStill) {
           this.DockIcon(t('modules.other.visualizer.toolbar.resumeLive'), 0xF610, 'play', () => this.resume(),
-            !this.pending, false, true)
+            !this.pending, false, !cameraUsesCompactControls(this.viewportHeight))
         } else if (this.still === null && this.ready && !this.streamFrames && (!this.frameMissing || this.controls.capture)) {
           this.Shutter()
         } else if (this.still === null && this.streamFrames && this.ready) {
           this.DockIcon(t('modules.other.visualizer.toolbar.freeze'), 0xF5AC, 'pause', () => { void this.capture('freeze'); },
-            !this.pending, false, true)
+            !this.pending, false, !cameraUsesCompactControls(this.viewportHeight))
         }
       }.width(76).height('100%')
       Row({ space: 2 }) {
         if (this.still !== null && this.allowInsert) {
           this.DockIcon(t('modules.other.visualizer.toolbar.insertBoard'), WindowsGlyph.BoardWpf, 'square_and_pencil',
-            () => { void this.insert(); }, !this.pending, true, true)
+            () => { void this.insert(); }, !this.pending, true, !cameraUsesCompactControls(this.viewportHeight))
         } else if (this.ready && !this.streamFrames) {
           if (!this.frameMissing || this.controls.capture) {
             this.DockIcon(t('modules.other.visualizer.toolbar.freeze'), 0xF5AC, 'pause',
-              () => { void this.capture('freeze'); }, !this.pending, false, this.viewportWidth >= 352)
+              () => { void this.capture('freeze'); }, !this.pending, false, this.primaryCaptions())
           }
           if (this.allowShare && (!this.frameMissing || this.controls.capture)) {
             this.DockIcon(t('app.inkCast.liveStart'), WindowsGlyph.Share, '', this.onShare,
@@ -832,19 +887,22 @@ export struct LivePaperPreview {
           }
         }
       }.layoutWeight(1).justifyContent(FlexAlign.Start)
-    }.height(84).width('100%').constraintSize({ maxWidth: 610 }).justifyContent(FlexAlign.Center)
+    }.height(cameraShutterRowHeight(this.viewportHeight, this.still !== null))
+      .width('100%').constraintSize({ maxWidth: 610 }).justifyContent(FlexAlign.Center)
   }
+
+  private primaryCaptions(): boolean { return this.viewportWidth >= 352 && !cameraUsesCompactControls(this.viewportHeight); }
 
   build() {
     Column({ space: 6 }) {
       this.Header()
       Row({ space: 8 }) {
         this.Stage()
-        if (this.viewportWidth >= 620 && this.viewportHeight < 530 && (this.ready || this.still !== null)) {
+        if (cameraSideControls(this.viewportWidth, this.viewportHeight) > 0 && (this.ready || this.still !== null)) {
           this.ViewControls(true)
         }
       }.width('100%').layoutWeight(1)
-      if ((this.viewportWidth < 620 || this.viewportHeight >= 530) && (this.ready || this.still !== null)) {
+      if (cameraSideControls(this.viewportWidth, this.viewportHeight) === 0 && (this.ready || this.still !== null)) {
         this.ViewControls()
       }
       this.PrimaryControls()
