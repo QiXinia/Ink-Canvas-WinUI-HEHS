@@ -13,7 +13,7 @@ internal fun handwritingSample(): Array<FloatArray> = arrayOf(
     floatArrayOf(26f, 76f, 25f, 79f, 25f, 82f, 24f, 86f, 24f, 89f, 25f, 93f, 24f, 96f, 24f, 100f, 23f, 104f, 24f, 107f, 23f, 110f, 22f, 113f),
     floatArrayOf(10f, 114f, 14f, 114f, 17f, 113f, 21f, 113f, 25f, 114f, 29f, 113f, 32f, 113f, 36f, 112f),
     floatArrayOf(47f, 88f, 48f, 91f, 47f, 95f, 47f, 99f, 46f, 103f, 46f, 108f, 46f, 112f, 45f, 115f, 47f, 108f, 48f, 102f, 51f, 97f, 55f, 92f, 59f, 90f, 63f, 88f, 67f, 89f, 70f, 91f, 71f, 94f, 71f, 98f, 70f, 102f, 70f, 106f, 69f, 110f, 70f, 114f),
-    floatArrayOf(88f, 73f, 88f, 77f, 87f, 81f, 88f, 85f, 87f, 89f, 87f, 93f, 86f, 97f, 86f, 102f, 85f, 106f, 86f, 110f, 86f, 113f, 85f, 118f),
+    floatArrayOf(88f, 73f, 90f, 77f, 90f, 81f, 93f, 85f, 92f, 89f, 93f, 93f, 92f, 97f, 91f, 102f, 90f, 106f, 89f, 110f, 88f, 113f, 85f, 118f),
     floatArrayOf(111f, 90f, 108f, 92f, 105f, 94f, 101f, 97f, 98f, 99f, 94f, 102f, 90f, 104f, 87f, 106f),
     floatArrayOf(97f, 100f, 99f, 102f, 101f, 105f, 104f, 108f, 106f, 111f, 110f, 114f, 114f, 116f),
 )
