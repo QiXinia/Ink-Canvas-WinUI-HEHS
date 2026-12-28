@@ -231,7 +231,7 @@ import {
 import { ConstructionPanel } from './ConstructionPanel';
 import { ConstructionLabels } from './ConstructionLabels';
 import { PhysicsLabNavigation, PhysicsLabPanel } from './PhysicsLabPanel';
-import { MAX_LAB_FRAME, validLabFrame } from './LabBridgeProtocol';
+import { decodeLabChartMetadata, encodeLabChartMetadata, isLabChartMetadata, labUtf8Length } from './LabBridgeProtocol';
 import type { LabFrame } from './LabBridgeProtocol';
 import { CloudLabPresentation } from './CloudLabPresentation';
 import { CloudPresentationLogin } from './CloudPresentationLogin';
@@ -690,6 +690,7 @@ struct Index {
   @State private physicsCloudStatus: string = '';
   private physicsCloud: CloudLabPresentation | null = null;
   private physicsPairFrame: LabFrame | null = null;
+  private physicsDataset: LabFrame | null = null;
   private physicsPairResult: ((value: boolean) => void) | null = null;
   private physicsLabLink: InkCastLabLink = new InkCastLabLink();
   @State construction: GeometryConstruction = newConstruction();
@@ -3058,8 +3059,9 @@ struct Index {
 
       if (this.physicsLabOpen) {
         PhysicsLabPanel({ dark: this.dark, inBackground: this.scanBackground, initialFrame: this.physicsFrame,
+          initialDataset: this.physicsDataset,
           navigation: this.physicsNavigation, onClose: () => this.closePhysicsLab(), lanShare: true, cloudShare: true,
-          onInsert: (png: string, frame: LabFrame) => this.insertLabChart(png, frame),
+          onInsert: (png: string, frame: LabFrame, dataset?: LabFrame) => this.insertLabChart(png, frame, dataset),
           onShare: (target: string, frame: LabFrame) => this.shareLabChart(target, frame),
           onShareFrame: (frame: LabFrame) => {
             this.physicsLabLink.present(frame);
@@ -5763,6 +5765,9 @@ struct Index {
       for (const page of document.Pages) {
         for (const asset of page.Images.concat(page.Media)) {
           budget -= Math.floor(asset.Data.length * 0.75) + Math.floor((asset.PosterData ?? '').length * 0.75);
+          if (asset.Metadata !== undefined && isLabChartMetadata(asset.Metadata)) {
+            budget -= labUtf8Length(JSON.stringify(asset.Metadata));
+          }
         }
       }
     }
@@ -5888,16 +5893,14 @@ struct Index {
   private openPhysicsLab(asset: BoardAsset | null = null): void {
     if (!this.physicsLabAvailable) return;
     this.physicsFrame = null;
+    this.physicsDataset = null;
     this.physicsEditing = null;
     if (asset !== null) {
-      const metadata = asset.Metadata ?? '';
-      if (!metadata.startsWith('inkcanvas.physics.v1:') || metadata.length > MAX_LAB_FRAME + 32) return;
-      try {
-        const frame = JSON.parse(metadata.slice('inkcanvas.physics.v1:'.length)) as LabFrame;
-        if (!validLabFrame(frame)) return;
-        this.physicsFrame = frame;
-        this.physicsEditing = asset;
-      } catch { return; }
+      const chart = decodeLabChartMetadata(asset.Metadata ?? '');
+      if (chart === null) return;
+      this.physicsFrame = chart.frame;
+      this.physicsDataset = chart.dataset ?? null;
+      this.physicsEditing = asset;
     }
     this.physicsLabOpen = true;
   }
@@ -5906,6 +5909,7 @@ struct Index {
     this.stopLabPairing();
     this.physicsLabOpen = false;
     this.physicsFrame = null;
+    this.physicsDataset = null;
     this.physicsEditing = null;
   }
 
@@ -5973,11 +5977,19 @@ struct Index {
     if (notify && active && this.physicsLabOpen) this.physicsNavigation.sharingEnded();
   }
 
-  private async insertLabChart(encoded: string, frame: LabFrame): Promise<boolean> {
+  private async insertLabChart(encoded: string, frame: LabFrame, dataset?: LabFrame): Promise<boolean> {
     if (!this.physicsLabOpen || this.boardFileBusy || this.controller.ActiveStroke !== null) return false;
-    const metadata = 'inkcanvas.physics.v1:' + JSON.stringify(frame);
+    const metadata = encodeLabChartMetadata(frame, dataset);
+    if (!metadata.length) return false;
     const bytes = new util.Base64Helper().decodeSync(encoded);
-    if (bytes.length > this.remainingBoardBytes() || bytes.length > 2 * 1024 * 1024) return false;
+    const editing = this.physicsEditing;
+    const reclaimed = editing === null ? 0 :
+      Math.floor(editing.Data.length * 0.75) + labUtf8Length(JSON.stringify(editing.Metadata ?? ''));
+    if (bytes.length > 2 * 1024 * 1024 ||
+      bytes.length + labUtf8Length(JSON.stringify(metadata)) > this.remainingBoardBytes() + reclaimed) {
+      promptAction.showToast({ message: t('modules.pdf.module.importTooLarge'), duration: 2000 });
+      return false;
+    }
     const source = image.createImageSource(bytes.buffer);
     try {
       const properties = await source.getImageInfo();
@@ -5985,7 +5997,6 @@ struct Index {
       if (properties.mimeType !== 'image/png' || Math.min(size.width, size.height) < 1 ||
         Math.max(size.width, size.height) > 4096 || size.width * size.height > 8388608 ||
         !this.physicsLabOpen || !await this.prepareBoardInsertion()) return false;
-      const editing = this.physicsEditing;
       if (editing === null) {
         this.addBoardMedia('lab-' + util.generateRandomUUID(), 'png', encoded, 'image/png', size.width, size.height,
           false, metadata);
@@ -8127,7 +8138,7 @@ struct Index {
     if (type === TouchType.Up || type === TouchType.Cancel) {
       const chart = this.dragAsset;
       const tapped = type === TouchType.Up && Math.hypot(x - this.dragStartX, y - this.dragStartY) < 8 &&
-        chart.Metadata?.startsWith('inkcanvas.physics.v1:') === true;
+        isLabChartMetadata(chart.Metadata ?? '');
       this.finishImageDrag(type === TouchType.Up);
       if (tapped) {
         const now = Date.now();

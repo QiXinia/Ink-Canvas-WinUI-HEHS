@@ -3,7 +3,8 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { LabSampleBuffer, LabSensorClock } from '../harmony/platform/src/main/ets/device/LabSamples.ts';
 import { labAudioRate, labTonePcm } from '../harmony/platform/src/main/ets/device/LabAudioSignal.ts';
-import { labBase64Size, labExportName, labJavaScriptValue, readLabRequest, validLabFrame }
+import { decodeLabChartMetadata, encodeLabChartMetadata, labBase64Size, labExportName, labJavaScriptValue,
+  labUtf8Length, readLabRequest, validLabDataset, validLabFrame }
   from '../harmony/entry/src/main/ets/pages/LabBridgeProtocol.ts';
 import { InkCastProjectedFrames, inkCastPresentationPacket, validPresentationJpeg }
   from '../harmony/entry/src/main/ets/pages/InkCastPresentationWire.ts';
@@ -59,6 +60,39 @@ test('lab contracts reject unexpected frame fields, malformed image payloads, an
   const value = { name: '</script>\u2028next' };
   assert.match(labJavaScriptValue(value), /\\u003c\/script>\\u2028/);
   assert.deepEqual(JSON.parse(labJavaScriptValue(value)), value);
+});
+
+test('a physics chart round-trips the full local dataset independently of the shared preview', () => {
+  const points = Array.from({ length: 801 }, (_value, index) => index / 100);
+  const dataset = { ...frame, title: '加速度 🧪', x: points, channels: frame.channels.map(channel => ({
+    ...channel, values: points.map(Math.sin)
+  })) };
+  const request = { type: 'insert', frame, dataset, png: 'iVBORw0KGgo=' };
+  assert.equal(validLabFrame(dataset), false);
+  assert.equal(validLabDataset(dataset), true);
+  assert.equal(labUtf8Length(JSON.stringify(dataset)), Buffer.byteLength(JSON.stringify(dataset)));
+  assert.deepEqual(readLabRequest(JSON.stringify(request))?.dataset, dataset);
+  assert.equal(readLabRequest(JSON.stringify({ type: 'share', enabled: true, target: 'lab', frame, dataset })), null);
+  assert.equal(readLabRequest(JSON.stringify({ type: 'frame', frame, dataset })), null);
+  assert.deepEqual(decodeLabChartMetadata(encodeLabChartMetadata(frame)), { frame });
+  assert.deepEqual(decodeLabChartMetadata(encodeLabChartMetadata(frame, dataset)), { frame, dataset });
+  assert.equal(readLabRequest(JSON.stringify({ ...request, dataset: { ...dataset, x: [1] } })), null);
+});
+
+test('the local dataset enforces both the count and UTF-8 size without relaxing the wire format', () => {
+  const dataset = { ...frame, x: new Array(65536).fill(0), channels: [{ name: 'a', unit: '', values: new Array(65536).fill(0) }] };
+  assert.equal(validLabDataset(dataset), true);
+  const tooMany = { ...dataset, x: dataset.x.concat([0]), channels: [
+    { ...dataset.channels[0], values: dataset.channels[0].values.concat([0]) }
+  ] };
+  assert.equal(validLabDataset(tooMany), false);
+  const precise = new Array(65536).fill(3.33757624398635e-7);
+  const tooLarge = { ...dataset, x: precise, channels: Array.from({ length: 6 }, (_value, i) => ({
+    name: `channel ${i}`, unit: '', values: precise
+  })) };
+  assert.equal(validLabDataset(tooLarge), false);
+  assert.equal(encodeLabChartMetadata(frame, tooLarge), '');
+  assert.equal(decodeLabChartMetadata('inkcanvas.physics.v2:' + JSON.stringify({ frame, dataset: tooMany })), null);
 });
 
 test('acoustic calibration signal enforces sample rate, duration, amplitude, and faded boundaries', () => {

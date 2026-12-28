@@ -9,8 +9,8 @@ import { currentLanguage, t } from '@inkcanvas/core';
 import { LabAudio, LabLocation, LabMotion, readDocumentBuffer, writeDocumentBytes } from '@inkcanvas/platform';
 import type { LabAudioSamples, LabSamples } from '@inkcanvas/platform';
 import { IconGlyph, WindowsGlyph, panelBackground } from '@inkcanvas/controls';
-import { MAX_LAB_EXPORT, MAX_LAB_FRAME, MAX_LAB_TEXT, labBase64Size, labExportName,
-  labJavaScriptValue, readLabRequest } from './LabBridgeProtocol';
+import { MAX_LAB_EXPORT, MAX_LAB_TEXT, labBase64Size, labExportName,
+  labJavaScriptValue, readLabRequest, validLabFrame } from './LabBridgeProtocol';
 import type { LabFrame, LabRequest } from './LabBridgeProtocol';
 
 const LAB_HOST = 'inkcanvas-lab.invalid';
@@ -21,7 +21,8 @@ const LAB_PROXY_PERMISSION = '{"javascriptProxyPermission":{"urlPermissionList":
   LAB_HOST + '","port":"","path":""}]}}';
 const LAB_ASSETS: Map<string, string> = new Map<string, string>([
   ['index.html', 'text/html'], ['lab.css', 'text/css'], ['lab.js', 'application/javascript'],
-  ['signals.js', 'application/javascript'], ['experiment.js', 'application/javascript']
+  ['signals.js', 'application/javascript'], ['experiment.js', 'application/javascript'],
+  ['format.js', 'application/javascript'], ['analysis.js', 'application/javascript']
 ]);
 
 function labResource(url: string, method: string): WebResourceResponse {
@@ -72,6 +73,7 @@ interface LabConfiguration {
   sources: string[];
   features: string[];
   frame: LabFrame | null;
+  dataset?: LabFrame;
 }
 
 @Component
@@ -79,11 +81,12 @@ export struct PhysicsLabPanel {
   @Prop dark: boolean = false;
   @Prop @Watch('visibilityChanged') inBackground: boolean = false;
   initialFrame: LabFrame | null = null;
+  initialDataset: LabFrame | null = null;
   navigation: PhysicsLabNavigation = new PhysicsLabNavigation();
   cloudShare: boolean = false;
   lanShare: boolean = false;
   onClose: () => void = () => {};
-  onInsert: (png: string, frame: LabFrame) => Promise<boolean> = async () => false;
+  onInsert: (png: string, frame: LabFrame, dataset?: LabFrame) => Promise<boolean> = async () => false;
   onShare: (target: string, frame: LabFrame) => Promise<boolean> = async () => false;
   onShareFrame: (frame: LabFrame) => void = () => {};
   onStopShare: () => void = () => {};
@@ -162,6 +165,26 @@ export struct PhysicsLabPanel {
 
   private error(message: string, run?: number): void { this.send(JSON.stringify({ type: 'error', message, run })); }
 
+  private async sendConfiguration(payload: string): Promise<void> {
+    const chunkSize = 32768;
+    if (payload.length <= chunkSize) {
+      this.send(payload);
+      return;
+    }
+    try {
+      await this.controller.runJavaScript('window.InkLabNativeConfig = [];');
+      for (let start = 0; start < payload.length && this.visible; start += chunkSize) {
+        const chunk = labJavaScriptValue(payload.slice(start, start + chunkSize));
+        await this.controller.runJavaScript('window.InkLabNativeConfig.push(' + chunk + ');');
+      }
+      if (!this.visible) return;
+      await this.controller.runJavaScript('if (window.InkLab) { const config = window.InkLabNativeConfig.join(\'\');' +
+        'delete window.InkLabNativeConfig; window.InkLab.receive(config); }');
+    } catch {
+      if (this.visible) this.failed = true;
+    }
+  }
+
   private configure(): void {
     this.sources = this.motion.available();
     if (this.audio.microphoneAvailable()) this.sources.push('audio');
@@ -172,7 +195,8 @@ export struct PhysicsLabPanel {
     if (this.lanShare) features.push('lab');
     const configuration: LabConfiguration = { type: 'configure', locale: currentLanguage(), dark: this.dark,
       sources: this.sources, features, frame: this.initialFrame };
-    this.send(labJavaScriptValue(configuration));
+    if (this.initialDataset !== null) configuration.dataset = this.initialDataset;
+    void this.sendConfiguration(labJavaScriptValue(configuration));
   }
 
   private async handle(raw: string): Promise<void> {
@@ -291,7 +315,7 @@ export struct PhysicsLabPanel {
     if (this.transferring || event.png === undefined || event.frame === undefined || !this.frameFits(event.frame)) return;
     this.transferring = true;
     try {
-      if (await this.onInsert(event.png, event.frame) && this.visible) {
+      if (await this.onInsert(event.png, event.frame, event.dataset) && this.visible) {
         this.stopRun();
         this.stopSharing(false);
         this.onClose();
@@ -348,7 +372,7 @@ export struct PhysicsLabPanel {
   }
 
   private frameFits(frame: LabFrame): boolean {
-    return util.TextEncoder.create('utf-8').encodeInto(JSON.stringify(frame)).length <= MAX_LAB_FRAME;
+    return validLabFrame(frame);
   }
 
   private async sharingChanged(event: LabRequest): Promise<void> {

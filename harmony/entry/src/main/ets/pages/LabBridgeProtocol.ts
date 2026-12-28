@@ -21,6 +21,7 @@ export interface LabRequest {
   sources?: string[];
   rate?: number;
   frame?: LabFrame;
+  dataset?: LabFrame;
   png?: string;
   name?: string;
   content?: string;
@@ -39,6 +40,14 @@ export const MAX_LAB_TEXT = 4 * 1024 * 1024;
 export const MAX_LAB_EXPORT = 8 * 1024 * 1024;
 export const MAX_LAB_PNG = 2 * 1024 * 1024;
 export const MAX_LAB_FRAME = 64 * 1024;
+export const MAX_LAB_DATASET = 4 * 1024 * 1024;
+export const LAB_FRAME_METADATA = 'inkcanvas.physics.v1:';
+export const LAB_DATASET_METADATA = 'inkcanvas.physics.v2:';
+
+export interface LabChartData {
+  frame: LabFrame;
+  dataset?: LabFrame;
+}
 
 const REQUESTS: string[] = ['ready', 'start', 'stop', 'tone', 'insert', 'export', 'import', 'share', 'frame', 'close', 'external'];
 const FRAME_FIELDS: string[] = ['v', 'seq', 'title', 'running', 'xName', 'xUnit', 'x', 'channels'];
@@ -55,18 +64,67 @@ function numericSeries(values: number[], expected: number): boolean {
     values.every((value: number) => Number.isFinite(value) && Math.abs(value) <= 1e12);
 }
 
-export function validLabFrame(frame: LabFrame): boolean {
+function validLabSeries(frame: LabFrame, limit: number): boolean {
   if (frame === null || typeof frame !== 'object' || Array.isArray(frame) ||
     Object.keys(frame).length !== FRAME_FIELDS.length || Object.keys(frame).some((field: string) => !FRAME_FIELDS.includes(field)) ||
     frame.v !== 1 || !Number.isInteger(frame.seq) || frame.seq < 1 || frame.seq > 2147483647 ||
     typeof frame.running !== 'boolean' || !textField(frame.title, 1, 80) || !textField(frame.xName, 1, 32) ||
-    !textField(frame.xUnit, 0, 16) || !Array.isArray(frame.x) || frame.x.length < 1 || frame.x.length > 256 ||
+    !textField(frame.xUnit, 0, 16) || !Array.isArray(frame.x) || frame.x.length < 1 || frame.x.length > limit ||
     !numericSeries(frame.x, frame.x.length) || !Array.isArray(frame.channels) ||
     frame.channels.length < 1 || frame.channels.length > 6) return false;
   return frame.channels.every((channel: LabChannel) => channel !== null && typeof channel === 'object' &&
     !Array.isArray(channel) && Object.keys(channel).length === CHANNEL_FIELDS.length &&
     Object.keys(channel).every((field: string) => CHANNEL_FIELDS.includes(field)) &&
     textField(channel.name, 1, 32) && textField(channel.unit, 0, 16) && numericSeries(channel.values, frame.x.length));
+}
+
+export function labUtf8Length(text: string): number {
+  let bytes = 0;
+  for (let i = 0; i < text.length; i++) {
+    const at = text.charCodeAt(i);
+    if (at < 0x80) bytes++;
+    else if (at < 0x800) bytes += 2;
+    else if (at >= 0xD800 && at <= 0xDBFF && i + 1 < text.length &&
+      text.charCodeAt(i + 1) >= 0xDC00 && text.charCodeAt(i + 1) <= 0xDFFF) {
+      bytes += 4;
+      i++;
+    } else bytes += 3;
+  }
+  return bytes;
+}
+
+export function validLabFrame(frame: LabFrame): boolean {
+  return validLabSeries(frame, 256) && labUtf8Length(JSON.stringify(frame)) <= MAX_LAB_FRAME;
+}
+
+export function validLabDataset(dataset: LabFrame): boolean {
+  return validLabSeries(dataset, 65536) && labUtf8Length(JSON.stringify(dataset)) <= MAX_LAB_DATASET;
+}
+
+export function encodeLabChartMetadata(frame: LabFrame, dataset?: LabFrame): string {
+  if (!validLabFrame(frame) || (dataset !== undefined && !validLabDataset(dataset))) return '';
+  if (dataset === undefined) return LAB_FRAME_METADATA + JSON.stringify(frame);
+  const data: LabChartData = { frame: frame, dataset: dataset };
+  return LAB_DATASET_METADATA + JSON.stringify(data);
+}
+
+export function isLabChartMetadata(metadata: string): boolean {
+  return metadata.startsWith(LAB_FRAME_METADATA) || metadata.startsWith(LAB_DATASET_METADATA);
+}
+
+export function decodeLabChartMetadata(metadata: string): LabChartData | null {
+  try {
+    if (metadata.startsWith(LAB_FRAME_METADATA) && metadata.length <= LAB_FRAME_METADATA.length + MAX_LAB_FRAME) {
+      const frame = JSON.parse(metadata.slice(LAB_FRAME_METADATA.length)) as LabFrame;
+      if (validLabFrame(frame)) return { frame: frame };
+    } else if (metadata.startsWith(LAB_DATASET_METADATA) &&
+      metadata.length <= LAB_DATASET_METADATA.length + MAX_LAB_DATASET + MAX_LAB_FRAME + 24) {
+      const data = JSON.parse(metadata.slice(LAB_DATASET_METADATA.length)) as LabChartData;
+      if (data !== null && typeof data === 'object' && !Array.isArray(data) && Object.keys(data).length === 2 &&
+        data.frame !== undefined && data.dataset !== undefined && validLabFrame(data.frame) && validLabDataset(data.dataset)) return data;
+    }
+  } catch { return null; }
+  return null;
 }
 
 export function labBase64Size(data: string): number {
@@ -93,6 +151,7 @@ export function readLabRequest(raw: string): LabRequest | null {
     }
     if ((event.type === 'insert' || event.type === 'frame' || (event.type === 'share' && event.enabled === true)) &&
       (event.frame === undefined || !validLabFrame(event.frame))) return null;
+    if (event.dataset !== undefined && (event.type !== 'insert' || !validLabDataset(event.dataset))) return null;
     if (event.type === 'insert') {
       const bytes = event.png === undefined ? -1 : labBase64Size(event.png);
       if (!event.png?.startsWith('iVBORw0KGgo') || bytes <= 0 || bytes > MAX_LAB_PNG) return null;

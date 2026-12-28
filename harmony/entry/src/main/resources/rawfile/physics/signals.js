@@ -429,10 +429,19 @@
     }
     return Array.from(keep).sort((a,b)=>a-b)
   }
-  function valid(data,limit=60000) {
+  function valid(data,limit=65536) {
     return data && Array.isArray(data.x) && data.x.length>0 && data.x.length<=limit && data.x.every(finite) &&
       Array.isArray(data.channels) && data.channels.length>=1 && data.channels.length<=6 &&
       data.channels.every(c=>c && Array.isArray(c.values) && c.values.length===data.x.length && c.values.every(finite))
+  }
+  function dataset(data,seq) {
+    if(!valid(data)||!Number.isInteger(seq)||seq<1||seq>2147483647) throw new Error('Invalid chart')
+    const snapshot={v:1,seq,title:safe(data.title,80,'Lab'),running:false,xName:safe(data.xName,32,'x'),
+      xUnit:safe(data.xUnit,16),x:data.x.slice(),channels:data.channels.map(c=>({
+        name:safe(c.name,32,'y'),unit:safe(c.unit,16),values:c.values.slice()
+      }))}
+    if(new TextEncoder().encode(JSON.stringify(snapshot)).length>4*1024*1024)throw new RangeError('Chart too large')
+    return snapshot
   }
   function frame(data, seq, running=false) {
     if(!valid(data)||!Number.isInteger(seq)||seq<1||seq>2147483647) throw new Error('Invalid frame')
@@ -444,5 +453,5 @@
       }))}
   }
   return { Engine, Ring, specs, lookup, defaults, fields, title, unit, series, safe, finite, clamp,
-    stats, fft, spectrum, correlation, period, chirp, echo, indices, valid, frame }
+    stats, fft, spectrum, correlation, period, chirp, echo, indices, valid, frame, dataset }
 })

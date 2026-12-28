@@ -12,7 +12,7 @@
 | `{"type":"start","run":1,"sources":["acceleration","gyro"],"rate":50}` | 点击开始后才请求权限并启动，run 是本次数字 ID，按源分别交付批量 samples。1–200 Hz，audio 可为 8000–48000 Hz |
 | `{"type":"stop","run":1}` | 停止这个 run 的传感器和音频。切换实验及退后台也必须停 |
 | `{"type":"tone","run":1,"frequency":440,"duration":0.25,"amplitude":0.1,"endFrequency":440}` | 音频实验测量用限幅正弦信号，20–16000 Hz，最长 8 秒，默认低音量，可显式停止。与采集共用 run |
-| `{"type":"insert","png":"...","frame":{...}}` | 预览图标准 Base64 PNG 不带前缀，不超过 2 MiB，frame 同演示协议。将带科学坐标和色标的图表作为可选、可移动、可撤销对象插到当前白板，随图保存 frame，双击回编。成功切回原白板。插件不能指定文件路径 |
+| `{"type":"insert","png":"...","frame":{...},"dataset":{...}}` | 预览图标准 Base64 PNG 不带前缀，不超过 2 MiB，frame 同演示协议。将带科学坐标和色标的图表作为可选、可移动、可撤销对象插到当前白板，随图保存本地 dataset 和预览 frame，双击回编。成功切回原白板。插件不能指定文件路径 |
 | `{"type":"export","name":"data.csv","content":"..."}` | 仅 csv、json、phyphox 文本或 `{"type":"export","name":"data.xlsx","base64":"..."}` 及 zip；系统另存。限制 8 MiB，清理文件名 |
 | `{"type":"import"}` | 通过系统文件选择器打开本地 .phyphox/.json/.csv/.xml，UTF-8 文字最大 4 MiB。回复 file |
 | `{"type":"share","enabled":true,"target":"cloud","frame":{...}}` | 用户选择已登录的云账号（cloud）或配对 InkCast（lab）。只发送图表窗口，返回 sharing 或 error，不允许同意一种后切换用途。关闭为 enabled:false |
@@ -22,7 +22,7 @@
 
 | 宿主发出 | 说明 |
 | --- | --- |
-| `{"type":"configure","locale":"zh-Hans","dark":false,"sources":["acceleration","gyro"],"features":["insert","export","import","tone","lab","cloud"],"frame":null}` | 列真实可请求的硬件/功能。重新打开已插入图表时传 frame。不要把测试演示当作硬件 |
+| `{"type":"configure","locale":"zh-Hans","dark":false,"sources":["acceleration","gyro"],"features":["insert","export","import","tone","lab","cloud"],"frame":null}` | 列真实可请求的硬件/功能。重新打开已插入图表时传 frame 和可选 dataset，优先恢复 dataset。不要把测试演示当作硬件 |
 | `{"type":"samples","run":1,"source":"acceleration","rows":[[0.02,1,2,9.81],[0.04,1.1,2.1,9.8]]}` | 首列为同一 run 起点后的单调**秒**，后为数值，最多 512 行，批次间保留时间，20–50 ms 一批 |
 | `{"type":"audio","run":1,"t":0,"rate":16000,"samples":[0,0.1,-0.1]}` | PCM 单声道浮点，范围 -1 到 1，首个样本时刻 t，至多 4096 个样本 |
 | `{"type":"file","name":"sample.phyphox","content":"..."}` | 文件响应。XML 只作为不可信数据解析 |
@@ -30,6 +30,12 @@
 | `{"type":"sharing","enabled":true}` | 成功连接，断线或停止时为 false |
 | `{"type":"pause"}` | 退后台/系统中断，宿主也停止传感器 |
 | `{"type":"frame","frame":{...}}` | 外部实验/历史回读 |
+
+## 本地回编与演示
+
+`dataset` 只允许用于本地 insert 和 configure，字段与 frame 一致。保存用户当前可见的时间区间、曲线和校零后的数值，不带颜色、隐藏序列、原始传感器流或账号。保留双精度，每条曲线 1–65,536 个采样点，整个 JSON 按 UTF-8 限制 4 MiB。超过限额时提示用户缩小范围或隐藏部分曲线。旧文件仅有 frame 时仍能打开。图片直接用可见数据绘制。
+
+`frame` 用于旧文件预览和同传、云协作演示。按区间保留局部极值、首点和末点，每条曲线最多 256 点，总计至多 6 条，UTF-8 限制 64 KiB。**禁止**向分享通道附加 dataset。
 
 ## 传感器列约定
 

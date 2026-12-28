@@ -437,11 +437,19 @@
   function insert(){
     if(!has('insert')||!visible())return
     stop(true);render()
-    const frame=wire(false),canvas=element('canvas')
-    draw(canvas,frame,true)
+    const view=visible(),canvas=element('canvas')
+    let frame,dataset
+    try{
+      frame=S.frame(view,++seq,false)
+      dataset=S.dataset(view,frame.seq)
+    }catch(_){
+      notify(t('数据量过大，请缩短时间范围或减少可见曲线后再插入。|Reduce the time range or hide some series before inserting this chart.'))
+      return
+    }
+    draw(canvas,view,true)
     const png=canvas.toDataURL('image/png').split(',')[1]
     if(!png||png.length>2796200){notify(t('图表图片过大|Chart image is too large'));return}
-    post({type:'insert',frame,png})
+    post({type:'insert',frame,png,dataset})
   }
   function requestFile(){stop(true);render();closeDialog();post({type:'import'})}
   function file(e){
@@ -498,7 +506,8 @@
       config=e;zh=/^zh/i.test(e.locale||'zh');dark=!!e.dark;translate()
       if(!spec)choose(S.specs.find(s=>s.id==='acceleration'&&capable(s))||S.specs.find(capable)||S.specs[0],false)
       else{engine.zh=zh;list();cache=null;render()}
-      if(e.frame && S.valid(e.frame,256))openData(e.frame)
+      if(e.dataset && S.valid(e.dataset,65536))openData(e.dataset)
+      else if(e.frame && S.valid(e.frame,256))openData(e.frame)
     }else if(e.type==='samples'||e.type==='audio')accept(e)
     else if(e.type==='pause'){stop(true);render()}
     else if(e.type==='error'){
