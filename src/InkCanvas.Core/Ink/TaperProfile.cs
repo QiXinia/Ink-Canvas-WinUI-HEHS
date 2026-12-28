@@ -39,6 +39,7 @@ public enum TaperKind
 public abstract class TaperProfile
 {
     public abstract TaperKind Kind { get; }
+    public PressureCurve PressureCurve { get; set; } = PressureCurve.Linear;
 
     /// <param name="points">All points sampled so far; widths are updated in place.</param>
     /// <param name="tipIndex">Index of the point that just arrived.</param>
@@ -52,8 +53,15 @@ public abstract class TaperProfile
         if (candidate > slot) slot = candidate;
     }
 
-    protected static float PressureWidth(in InkPoint point, float width)
-        => point.HasPressure ? width * (.25f + 1.5f * Math.Clamp(point.Pressure, 0, 1)) : width;
+    protected float PressureWidth(in InkPoint point, float width)
+    {
+        if (PressureCurve == PressureCurve.Const) return width;
+        if (!point.HasPressure) return width;
+        float p = PressureCurve == PressureCurve.Linear
+            ? Math.Clamp(point.Pressure, 0, 1)
+            : PressureCurveMath.Evaluate(PressureCurve, point.Pressure);
+        return width * (.25f + 1.5f * p);
+    }
 
     public static TaperProfile Create(TaperKind kind) => kind switch
     {

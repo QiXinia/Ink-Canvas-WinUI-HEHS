@@ -160,6 +160,7 @@ public sealed partial class InkController : IDisposable
     {
         _activeInkLayer = 0;
         _recentForRecognition.Clear();
+        ClearSmartScriptBuffer();
         using (Document.DeferNotifications())
         {
             Document.ReplaceAll(strokes);
@@ -1435,6 +1436,9 @@ public sealed partial class InkController : IDisposable
             stroke.LayerOrder = layer++;
         }
         foreach (var s in strokes) s.Complete();
+        if (name == "ink" && strokes.Count == 1 && !lineEndpointHeld && heldShape is null
+            && TryCommitWithSmartScript(strokes[0], name))
+            return;
         using (Document.DeferNotifications())
         {
             Document.AddRange(strokes);
@@ -1443,6 +1447,10 @@ public sealed partial class InkController : IDisposable
                 () => Document.AddRange(strokes),
                 () => Document.RemoveAll(strokes)));
             foreach (var stroke in strokes) StrokeCommitted?.Invoke(stroke);
+            if (name == "ink")
+            {
+                foreach (var stroke in strokes) TrackSmartScriptStroke(stroke);
+            }
             if (RecognizeShapes && name == "ink") TryRecognize(strokes, lineEndpointHeld, heldShape);
         }
         StrokeCommitCompleted?.Invoke();

@@ -44,6 +44,29 @@ public sealed partial class SettingsWindow
             }));
         _content.Children.Add(ComboRow(Loc.T("settings.writing.penNib.title"), OriginalMenuCatalog.PenNibs,
             () => (int)S.Canvas.PenNib, i => S.Canvas.PenNib = (InkCanvas.Core.Ink.PenNib)i));
+        _content.Children.Add(ComboRow(Loc.T("settings.writing.pathMode.title"), new[]
+            {
+                Loc.T("settings.writing.pathMode.simple"),
+                Loc.T("settings.writing.pathMode.curved"),
+                Loc.T("settings.writing.pathMode.modeled"),
+            }, () => (int)S.Canvas.StrokePathMode, i => S.Canvas.StrokePathMode = (StrokePathMode)i));
+        _content.Children.Add(ComboRow(Loc.T("settings.writing.pressureCurve.title"), new[]
+            {
+                Loc.T("settings.writing.pressureCurve.linear"),
+                Loc.T("settings.writing.pressureCurve.const"),
+                Loc.T("settings.writing.pressureCurve.sqrt"),
+                Loc.T("settings.writing.pressureCurve.cbrt"),
+                Loc.T("settings.writing.pressureCurve.pow2"),
+                Loc.T("settings.writing.pressureCurve.pow3"),
+            }, () => (int)S.Canvas.PressureCurve, i => S.Canvas.PressureCurve = (PressureCurve)i));
+        _content.Children.Add(ComboRow(Loc.T("settings.writing.smartScript.title"), new[]
+            {
+                Loc.T("settings.writing.smartScript.off"),
+                Loc.T("settings.writing.smartScript.subtle"),
+                Loc.T("settings.writing.smartScript.balanced"),
+                Loc.T("settings.writing.smartScript.strong"),
+            }, () => (int)S.Canvas.SmartScript, i => S.Canvas.SmartScript = (SmartScriptMode)i));
+        _content.Children.Add(InfoRow(Loc.T("settings.writing.smartScript.note")));
         _content.Children.Add(SliderRow(Loc.T("settings.writing.penWidth.title"),
             () => S.Canvas.InkWidth, 0.5, 15, v => S.Canvas.InkWidth = v, 0.5));
         _content.Children.Add(ToggleRow(Loc.T("settings.writing.cursor.title"), () => S.Canvas.IsShowCursor, value => S.Canvas.IsShowCursor = value));
@@ -96,6 +119,8 @@ public sealed partial class SettingsWindow
     private StrokeAttributes PenPreviewAttributes()
     {
         var attributes = _services.OverlayInk.GetDrawingAttributes(false);
+        attributes.PathMode = Enum.IsDefined(S.Canvas.StrokePathMode) ? S.Canvas.StrokePathMode : StrokePathMode.Simple;
+        attributes.PressureCurve = Enum.IsDefined(S.Canvas.PressureCurve) ? S.Canvas.PressureCurve : PressureCurve.Linear;
         attributes.InkWash = S.Canvas.InkWash.Normalize();
         attributes.BaseWidth = (float)(attributes.EffectiveTaper == TaperKind.InkWash
             ? Math.Clamp(S.Canvas.InkWashWidth, 1, 120)

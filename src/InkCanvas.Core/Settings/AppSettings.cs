@@ -144,6 +144,9 @@ public sealed class AppSettings
         Canvas.IsCompressPicturesUploaded = false; // upstream constructor default
         Canvas.IsShowCursor = false;
         Canvas.InkStyle = 0;
+        Canvas.StrokePathMode = Ink.StrokePathMode.Simple;
+        Canvas.PressureCurve = Ink.PressureCurve.Linear;
+        Canvas.SmartScript = Ink.SmartScriptMode.Off;
         Canvas.PenNib = Ink.PenNib.Round;
         Canvas.InkWashWidth = 30;
         Canvas.InkWash = Ink.InkWashBrushOptions.Default;
@@ -268,6 +271,12 @@ public sealed class CanvasSettings
 
     /// <summary>Persisted pen-style index, mapped by <see cref="OriginalMenuCatalog.ToTaperKind"/>.</summary>
     [JsonPropertyName("inkStyle")] public int InkStyle { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    [JsonPropertyName("strokePathMode")] public Ink.StrokePathMode StrokePathMode { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    [JsonPropertyName("pressureCurve")] public Ink.PressureCurve PressureCurve { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    [JsonPropertyName("smartScript")] public Ink.SmartScriptMode SmartScript { get; set; }
     [JsonPropertyName("penNib")] public Ink.PenNib PenNib { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     [JsonPropertyName("penColor")] public uint? PenColor { get; set; }

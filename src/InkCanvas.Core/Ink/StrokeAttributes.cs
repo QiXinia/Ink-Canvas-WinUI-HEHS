@@ -17,6 +17,10 @@ public sealed class StrokeAttributes
     public byte HighlighterAlpha { get; set; } = 96;
 
     public TaperKind TaperKind { get; set; } = TaperKind.Tail;
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public StrokePathMode PathMode { get; set; } = StrokePathMode.Simple;
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public PressureCurve PressureCurve { get; set; } = PressureCurve.Linear;
     public PenNib Nib { get; set; }
     public float NibRotation { get; set; }
     public InkWashBrushOptions InkWash { get; set; } = InkWashBrushOptions.Default;
@@ -41,6 +45,8 @@ public sealed class StrokeAttributes
         IsHighlighter = IsHighlighter,
         HighlighterAlpha = HighlighterAlpha,
         TaperKind = TaperKind,
+        PathMode = PathMode,
+        PressureCurve = PressureCurve,
         Nib = Nib,
         NibRotation = NibRotation,
         InkWash = InkWash,

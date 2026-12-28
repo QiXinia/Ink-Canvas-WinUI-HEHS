@@ -5,14 +5,16 @@ internal sealed class HardwarePressureProfile
 {
     private readonly float _minimum, _maximum;
     private readonly bool _softBrush;
+    private readonly PressureCurve _curve;
     private float _lastPressure, _filteredPressure, _time;
     private bool _initialized;
 
-    public HardwarePressureProfile(TaperKind kind, bool highlighter)
+    public HardwarePressureProfile(TaperKind kind, bool highlighter, PressureCurve curve = PressureCurve.Linear)
     {
         _softBrush = !highlighter && kind is TaperKind.SoftPen or TaperKind.Calligraphy or TaperKind.InkWash;
         _minimum = highlighter ? .3f : _softBrush ? .04f : .12f;
         _maximum = highlighter ? 1.4f : _softBrush ? 2f : 1.75f;
+        _curve = curve;
     }
 
     public void Apply(Span<InkPoint> points, int index, float baseWidth)
@@ -37,16 +39,26 @@ internal sealed class HardwarePressureProfile
         }
         _time = point.TimeMs;
 
-        float ratio;
-        if (_filteredPressure <= .5f)
+        if (_curve == PressureCurve.Const)
         {
-            float unit = _filteredPressure * 2;
+            point.Width = MathF.Max(.05f, baseWidth);
+            return;
+        }
+
+        float effective = _curve == PressureCurve.Linear
+            ? _filteredPressure
+            : PressureCurveMath.Evaluate(_curve, _filteredPressure);
+
+        float ratio;
+        if (effective <= .5f)
+        {
+            float unit = effective * 2;
             if (_softBrush) unit *= unit;
             ratio = _minimum + (1 - _minimum) * unit;
         }
         else
         {
-            float unit = (_filteredPressure - .5f) * 2;
+            float unit = (effective - .5f) * 2;
             ratio = 1 + (_maximum - 1) * unit;
         }
         point.Width = MathF.Max(.05f, baseWidth * ratio);

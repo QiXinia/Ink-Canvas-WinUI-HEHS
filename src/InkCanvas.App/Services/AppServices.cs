@@ -170,7 +170,7 @@ public sealed class AppServices : IDisposable
         get
         {
             var types = new List<BoardFileType> { BoardFileType.Native };
-            if (Modules.GetExport<IBoardFormatExtension>() is { } format)
+            foreach (var format in BoardFormatExtensions())
                 types.Add(new(format.Label, format.Extension, format.CompanionSuffix));
             if (Modules.HasExport<IPdfFileService>()) types.Add(BoardFileType.Pdf);
             return types;
@@ -275,8 +275,14 @@ public sealed class AppServices : IDisposable
         }, token);
     }
 
-    private IBoardFormatExtension BoardFormatFor(string path) => Modules.GetExport<IBoardFormatExtension>() is { } format
-        && Path.GetExtension(path).Equals(format.Extension, StringComparison.OrdinalIgnoreCase) ? format : null;
+    private IReadOnlyList<IBoardFormatExtension> BoardFormatExtensions()
+    {
+        if (Modules.GetExport<IBoardFormatCatalog>() is { Formats: { Count: > 0 } formats }) return formats;
+        return Modules.GetExport<IBoardFormatExtension>() is { } single ? [single] : Array.Empty<IBoardFormatExtension>();
+    }
+
+    private IBoardFormatExtension BoardFormatFor(string path) => BoardFormatExtensions()
+        .FirstOrDefault(format => Path.GetExtension(path).Equals(format.Extension, StringComparison.OrdinalIgnoreCase));
 
     private static (IReadOnlyList<InkStroke>, IReadOnlyList<BoardImageAsset>, System.Numerics.Matrix3x2, BoardBackground, int)
         InterchangePage(BoardFormatPage page) => (page.Strokes, page.Images, page.View, page.Background, page.LayerCount);
@@ -412,6 +418,9 @@ public sealed class AppServices : IDisposable
             if (controller.ShapeKind != shape) controller.ShapeKind = shape;
         }
         controller.CurrentAttributes.TaperKind = taper;
+        controller.CurrentAttributes.PathMode = Enum.IsDefined(Settings.Canvas.StrokePathMode) ? Settings.Canvas.StrokePathMode : StrokePathMode.Simple;
+        controller.CurrentAttributes.PressureCurve = Enum.IsDefined(Settings.Canvas.PressureCurve) ? Settings.Canvas.PressureCurve : PressureCurve.Linear;
+        controller.SmartScriptMode = Enum.IsDefined(Settings.Canvas.SmartScript) ? Settings.Canvas.SmartScript : SmartScriptMode.Off;
         controller.InkWashWidth = (float)(double.IsFinite(Settings.Canvas.InkWashWidth) ? Math.Clamp(Settings.Canvas.InkWashWidth, 1, 120) : 30);
         controller.CurrentAttributes.InkWash = Settings.Canvas.InkWash.Normalize();
         controller.CurrentAttributes.Nib = Enum.IsDefined(Settings.Canvas.PenNib) ? Settings.Canvas.PenNib : PenNib.Round;

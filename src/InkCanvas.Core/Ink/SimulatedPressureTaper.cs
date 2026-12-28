@@ -37,7 +37,9 @@ internal sealed class SimulatedPressureTaper : TaperProfile
 
         float speedUnit = _hasSpeed ? Math.Clamp((_speed - .03f) / (1.8f + baseWidth * .04f), 0, 1) : .35f;
         float pressure = 1 - SmoothStep(speedUnit);
-        float ratio = _kind switch
+        if (PressureCurve != PressureCurve.Linear && PressureCurve != PressureCurve.Const)
+            pressure = PressureCurveMath.Evaluate(PressureCurve, pressure);
+        float ratio = PressureCurve == PressureCurve.Const ? 1f : _kind switch
         {
             TaperKind.SmoothPen => .82f + .18f * pressure,
             TaperKind.SoftPen => .42f + .66f * MathF.Pow(pressure, .85f),

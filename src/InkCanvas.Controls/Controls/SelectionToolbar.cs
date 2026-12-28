@@ -43,11 +43,14 @@ public sealed partial class SelectionToolbar : UserControl
         _actions.Children.Add(Button(Loc.T("controls.selectionToolbar.layers"),"\uF7BE", () => ToggleSection("layers", Loc.T("controls.selectionToolbar.layers"), BuildLayers)));
         _actions.Children.Add(Button(Loc.T("controls.selectionToolbar.more"),"\uE833", () => ToggleSection("more", Loc.T("controls.selectionToolbar.more"), () =>
         {
+            var smartScript = Button(Loc.T("controls.selectionToolbar.smartScript"), Glyphs.Assistant, () => { ClosePanels(); Controller.RefineSelectionWithSmartScript(); });
+            smartScript.IsEnabled = Controller.HasHandwritingSelection;
             var panel = new StackPanel
             {
                 Orientation = Orientation.Horizontal,
                 Children =
                 {
+                    smartScript,
                     Button(Loc.T("controls.selectionToolbar.saveAsImage"),"\uE91B", () => { ClosePanels(); export(); }),
                     Button(sendLabel, "\uF379", () => { ClosePanels(); sendToBoard(); }),
                     Button(Loc.T("controls.selectionToolbar.deselect"),"\uF36A", () => Controller.ClearSelection()),

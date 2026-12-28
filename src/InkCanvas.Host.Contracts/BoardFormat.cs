@@ -24,3 +24,8 @@ public interface IBoardFormatExtension
     Task<IReadOnlyList<BoardFormatPage>> ReadAsync(string path, CancellationToken token = default);
     Task WriteAsync(string path, IReadOnlyList<BoardFormatPage> pages, CancellationToken token = default);
 }
+
+public interface IBoardFormatCatalog
+{
+    IReadOnlyList<IBoardFormatExtension> Formats { get; }
+}

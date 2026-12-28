@@ -17,6 +17,7 @@ public sealed class InkStroke
     private readonly List<float> _arcLengths = new();
     private TaperProfile _taper;
     private OneEuroFilter _filter;
+    private StrokePathBuilder _pathBuilder;
     private HardwarePressureProfile _hardwarePressure;
     private bool _boundsDirty = true;
     private Rect _bounds;
@@ -29,7 +30,11 @@ public sealed class InkStroke
         Attributes = attributes ?? throw new ArgumentNullException(nameof(attributes));
         if (attributes.EffectiveTaper == TaperKind.InkWash && attributes.InkWashSeed == 0)
             attributes.InkWashSeed = Random.Shared.Next(1, 10000);
-        if (attributes.EffectiveTaper is >= TaperKind.SmoothPen and <= TaperKind.InkWash) _filter = new OneEuroFilter();
+        if (attributes.PathMode != StrokePathMode.Simple)
+            _pathBuilder = new StrokePathBuilder(attributes.PathMode);
+        if (attributes.EffectiveTaper is >= TaperKind.SmoothPen and <= TaperKind.InkWash
+            && attributes.PathMode != StrokePathMode.Modeled)
+            _filter = new OneEuroFilter();
     }
 
     public Guid Id { get; init; } = Guid.NewGuid();
@@ -108,7 +113,8 @@ public sealed class InkStroke
             _taper = null;
             _hardwarePressure = null;
             Attributes.TaperKind = value;
-            _filter = value is >= TaperKind.SmoothPen and <= TaperKind.InkWash ? new OneEuroFilter() : null;
+            _filter = value is >= TaperKind.SmoothPen and <= TaperKind.InkWash && Attributes.PathMode != StrokePathMode.Modeled
+                ? new OneEuroFilter() : null;
             // Re-evaluate from scratch only for an already-finished stroke (e.g. a settings
             // change applied to history). Live strokes never take this path.
             if (IsCompleted) RebuildWidths();
@@ -125,12 +131,22 @@ public sealed class InkStroke
             x = filtered.X;
             y = filtered.Y;
         }
-        // Width starts at 0 so the profile's monotonic "settle" rule can raise it.
         bool validPressure = hasPressure && float.IsFinite(pressure);
-        pressure = float.IsFinite(pressure) ? Math.Clamp(pressure, 0, 1) : .5f;
-        _points.Add(new InkPoint(x, y, pressure, 0f, timeMs, validPressure,
-            float.IsFinite(tiltX) ? Math.Clamp(tiltX, -89, 89) : 0,
-            float.IsFinite(tiltY) ? Math.Clamp(tiltY, -89, 89) : 0));
+        float clampedPressure = float.IsFinite(pressure) ? Math.Clamp(pressure, 0, 1) : .5f;
+        float clampedTiltX = float.IsFinite(tiltX) ? Math.Clamp(tiltX, -89, 89) : 0;
+        float clampedTiltY = float.IsFinite(tiltY) ? Math.Clamp(tiltY, -89, 89) : 0;
+        var sample = new RawStrokeSample(x, y, clampedPressure, timeMs, validPressure, clampedTiltX, clampedTiltY);
+        if (_pathBuilder is not null)
+            _pathBuilder.Add(sample, AppendSettledPoint);
+        else
+            AppendSettledPoint(sample);
+    }
+
+    private void AppendSettledPoint(RawStrokeSample sample)
+    {
+        // Width starts at 0 so the profile's monotonic "settle" rule can raise it.
+        _points.Add(new InkPoint(sample.X, sample.Y, sample.Pressure, 0f, sample.TimeMs,
+            sample.HasPressure, sample.TiltX, sample.TiltY));
         ApplyWidth(CollectionsMarshal.AsSpan(_points), _points.Count - 1);
         _boundsDirty = true;
         GeometryVersion++;
@@ -138,16 +154,35 @@ public sealed class InkStroke
     }
 
     /// <summary>
-    /// Marks the stroke finished. Intentionally a no-op with respect to geometry.
+    /// Marks the stroke finished. Intentionally a no-op with respect to geometry for Simple mode;
+    /// Curved/Modeled builders flush their trailing buffered span to end accurately at pen-up.
     /// </summary>
-    public void Complete() => IsCompleted = true;
+    public void Complete()
+    {
+        if (IsCompleted) return;
+        if (_pathBuilder is not null)
+        {
+            EnsureWritablePoints();
+            _pathBuilder.Flush(AppendSettledPoint);
+            _pathBuilder = null;
+        }
+        IsCompleted = true;
+    }
 
     private void ApplyWidth(Span<InkPoint> points, int index)
     {
         if (points[index].HasPressure)
-            _hardwarePressure ??= new HardwarePressureProfile(Attributes.EffectiveTaper, Attributes.IsHighlighter);
+            _hardwarePressure ??= new HardwarePressureProfile(Attributes.EffectiveTaper, Attributes.IsHighlighter, Attributes.PressureCurve);
         if (_hardwarePressure is not null) _hardwarePressure.Apply(points, index, Attributes.BaseWidth);
-        else (_taper ??= TaperProfile.Create(Attributes.EffectiveTaper)).Apply(points, index, Attributes.BaseWidth);
+        else
+        {
+            if (_taper is null)
+            {
+                _taper = TaperProfile.Create(Attributes.EffectiveTaper);
+                _taper.PressureCurve = Attributes.PressureCurve;
+            }
+            _taper.Apply(points, index, Attributes.BaseWidth);
+        }
     }
 
     private void RebuildWidths()

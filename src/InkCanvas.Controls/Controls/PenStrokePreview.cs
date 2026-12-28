@@ -21,6 +21,7 @@ public sealed class PenStrokePreview : UserControl
     private bool _showChecks = true;
     private bool _samplePressure, _sampleTilt;
     private readonly record struct PreviewKey(double Width, double Height, float InkWidth, TaperKind Taper,
+        StrokePathMode PathMode, PressureCurve PressureCurve,
         PenNib Nib, float Rotation, bool Highlighter, InkWashBrushOptions InkWash, bool SamplePressure, bool SampleTilt);
     private PreviewKey? _strokeKey, _geometryKey;
     private InkStroke _stroke;
@@ -92,7 +93,7 @@ public sealed class PenStrokePreview : UserControl
     }
 
     private PreviewKey CurrentKey() => new(ActualWidth > 0 ? ActualWidth : 200, _previewHeight, _attributes.BaseWidth,
-        _attributes.EffectiveTaper, _attributes.Nib, _attributes.NibRotation, _attributes.IsHighlighter,
+        _attributes.EffectiveTaper, _attributes.PathMode, _attributes.PressureCurve, _attributes.Nib, _attributes.NibRotation, _attributes.IsHighlighter,
         _attributes.EffectiveTaper == TaperKind.InkWash ? _attributes.InkWash : default, _samplePressure, _sampleTilt);
 
     private void EnsureStroke()
@@ -120,7 +121,7 @@ public sealed class PenStrokePreview : UserControl
             var point = new System.Numerics.Vector2(inset + ((float)width - 2 * inset) * t,
                 height / 2 + MathF.Sin(t * MathF.PI * 2) * amplitude);
             if (i > 0) time += System.Numerics.Vector2.Distance(previous, point) / (.08f + 2.5f * t * t);
-            float pressure = key.SamplePressure ? .25f + .25f * MathF.Sin(t * MathF.PI) : .5f;
+            float pressure = key.SamplePressure ? .15f + .80f * MathF.Sin(t * MathF.PI) : .5f;
             _stroke.AddPoint(point.X, point.Y, pressure, time, key.SamplePressure, key.SampleTilt ? 35 : 0, key.SampleTilt ? 20 : 0);
             previous = point;
         }
