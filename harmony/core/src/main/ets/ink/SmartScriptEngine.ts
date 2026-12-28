@@ -54,6 +54,10 @@ export function isHandwritingStroke(stroke: InkStroke): boolean {
   return handwriting(stroke) !== Handwriting.Excluded;
 }
 
+export function isHandwritingBody(stroke: InkStroke): boolean {
+  return handwriting(stroke) === Handwriting.Body;
+}
+
 function hardwareWidths(source: InkStroke, strength: number): number[] {
   const points = source.Points;
   const last = points.length - 1;

@@ -69,6 +69,7 @@ import {
   PenStyleGrid,
   PenDynamicsPreview,
   WritingChoices,
+  SmartScriptPreviewCard,
   TabletWritingBar,
   WritingLayoutPicker,
   WritingPages,
@@ -134,7 +135,7 @@ import type { DrawCommand, SceneSelectionInput, ISelectionElement } from '@inkca
 import type { AnnotatedPdfResult, PagePlacement } from '@inkcanvas/platform';
 import { InkStroke, InkColor, InkDocument, parseSettings, stringifySettings, createDefaultSettings, matrixToArray, transformPointByMatrix, PenNib, calibrationMultiplier, normalizePenOffset, PEN_OFFSET_LIMIT, toTaperKind, toPenStyle, toEraserRadius, resetToRecommendation, TaperKind, placeToolbar, summarizeInk, recognizeFromText, buildLectureNotes, shapeSnapOptions, t, languageTags, languageNativeName } from '@inkcanvas/core';
 import { SmartScriptMode, smartScriptOptions, StrokePathMode, PressureCurve, PressureCalibration } from '@inkcanvas/core';
-import type { PenDynamicsPreviewOptions } from '@inkcanvas/controls';
+import type { PenDynamicsPreviewOptions, SmartScriptPreviewOptions } from '@inkcanvas/controls';
 import {
   pdfSearchIndex,
   AssistantProtocol,
@@ -545,6 +546,7 @@ struct Index {
   @State settingsPage: SettingsPage = SettingsPage.General;
   @State private writingSection: number = 0;
   @State private writingPreview: PenDynamicsPreviewOptions | null = null;
+  @State private handwritingPreview: SmartScriptPreviewOptions | null = null;
   @State settingsQuery: string = '';
   @State private settingsSearching: boolean = false;
   @State settingsCategoryOpen: boolean = false;
@@ -1805,16 +1807,19 @@ struct Index {
     const saved = canvas.smartScript ?? 0;
     const mode = Number.isInteger(saved) && saved >= 0 && saved <= 3 ? saved as SmartScriptMode : SmartScriptMode.Off;
     const options = smartScriptOptions(mode, canvas.smartScriptCharacterSpacing ?? 1, canvas.smartScriptLineSpacing ?? 1,
-      canvas.smartScriptStraightenStrokes !== false, canvas.smartScriptAlignLines !== false);
+      canvas.smartScriptStraightenStrokes !== false, canvas.smartScriptAlignLines !== false, canvas.smartScriptOptimizeCjk !== false);
     this.controller.SmartScriptMode = mode;
     this.controller.SmartScriptCharacterSpacing = options.characterSpacing;
     this.controller.SmartScriptLineSpacing = options.lineSpacing;
     this.controller.SmartScriptStraightenStrokes = options.straightenStrokes;
     this.controller.SmartScriptAlignLines = canvas.smartScriptAlignLines !== false;
+    this.controller.SmartScriptOptimizeCjk = options.optimizeCjk;
   }
 
   private saveSmartScriptSettings(): void {
+    this.handwritingPreview = null;
     this.applySmartScriptSettings();
+    this.refreshSelectionSpacing();
     this.touchSettings();
   }
 
@@ -4040,6 +4045,7 @@ struct Index {
     if (page === SettingsPage.Writing) {
       this.writingSection = 0;
       this.writingPreview = null;
+      this.handwritingPreview = null;
     }
     this.settingsPage = page;
     this.settingsCategoryOpen = true;
@@ -4580,6 +4586,22 @@ struct Index {
     this.saveSmartScriptSettings();
   }
 
+  private smartScriptSample(): SmartScriptPreviewOptions {
+    const canvas = this.settings.canvas;
+    return {
+      mode: this.controller.SmartScriptMode, characterSpacing: canvas.smartScriptCharacterSpacing ?? 1,
+      lineSpacing: canvas.smartScriptLineSpacing ?? 1, straighten: canvas.smartScriptStraightenStrokes !== false,
+      align: canvas.smartScriptAlignLines !== false, optimizeCjk: canvas.smartScriptOptimizeCjk !== false
+    };
+  }
+
+  private previewHandwritingSpacing(value: number, characters: boolean): void {
+    const options = this.smartScriptSample();
+    if (characters) options.characterSpacing = value / 100;
+    else options.lineSpacing = value / 100;
+    this.handwritingPreview = options;
+  }
+
   private penDynamicsSample(): PenDynamicsPreviewOptions {
     const canvas = this.settings.canvas;
     return {
@@ -4620,6 +4642,7 @@ struct Index {
       columns: this.windowWidth >= 820 ? 4 : 2, onPick: (index: number) => {
         this.settingsScroller.scrollEdge(Edge.Top);
         this.writingPreview = null;
+        this.handwritingPreview = null;
         this.writingSection = index;
       } })
   }
@@ -4731,20 +4754,28 @@ struct Index {
   private SettingsSmartScript() {
     WritingChoices({ dark: this.dark, active: this.settings.canvas.smartScript ?? 0, columns: this.windowWidth >= 820 ? 4 : 2,
       labels: this.smartScriptStrengthLabels(), onPick: (mode: number) => this.setSmartScriptMode(mode) })
+    SmartScriptPreviewCard({ dark: this.dark, options: this.handwritingPreview ?? this.smartScriptSample(),
+      paint: (context: CanvasRenderingContext2D, stroke: InkStroke) =>
+        CanvasInkRenderer.drawCommands(context, [sceneCommandForStroke(stroke)]) })
     this.SettingInfo(() => t('settings.writing.smartScript.note'))
     this.SettingSlider(t('settings.writing.smartScript.characterSpacing'), () => (this.settings.canvas.smartScriptCharacterSpacing ?? 1) * 100,
       60, 180, 5, (value: number) => {
         this.settings.canvas.smartScriptCharacterSpacing = value / 100;
         this.saveSmartScriptSettings();
-      }, '%')
+      }, '%', (value: number) => this.previewHandwritingSpacing(value, true))
     this.SettingSlider(t('settings.writing.smartScript.lineSpacing'), () => (this.settings.canvas.smartScriptLineSpacing ?? 1) * 100,
       80, 200, 5, (value: number) => {
         this.settings.canvas.smartScriptLineSpacing = value / 100;
         this.saveSmartScriptSettings();
-      }, '%')
+      }, '%', (value: number) => this.previewHandwritingSpacing(value, false))
     this.SettingToggle(t('settings.writing.smartScript.straightenStrokes'), () => this.settings.canvas.smartScriptStraightenStrokes !== false,
       (value: boolean) => {
         this.settings.canvas.smartScriptStraightenStrokes = value;
+        this.saveSmartScriptSettings();
+      })
+    this.SettingToggle(t('settings.writing.smartScript.optimizeCjk'), () => this.settings.canvas.smartScriptOptimizeCjk !== false,
+      (value: boolean) => {
+        this.settings.canvas.smartScriptOptimizeCjk = value;
         this.saveSmartScriptSettings();
       })
     this.SettingToggle(t('settings.writing.smartScript.alignLines'), () => this.settings.canvas.smartScriptAlignLines !== false,

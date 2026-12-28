@@ -2,7 +2,8 @@
 import { Point2 } from '../math/Matrix3x2';
 import { InkPoint } from './InkPoint';
 import { InkStroke, Rect } from './InkStroke';
-import { isHandwritingStroke, refineSmartScriptOnline, refineSmartScriptStrokes } from './SmartScriptEngine';
+import { isHandwritingBody, isHandwritingStroke, refineSmartScriptOnline, refineSmartScriptStrokes } from './SmartScriptEngine';
+import { ScriptStroke, groupScriptLines, prepareScriptLine } from './SmartScriptClusters';
 import { SCRIPT_CONTACT_RADIUS_LIMIT, SCRIPT_CONTACT_SEGMENT_LIMIT, ScriptContactPair, budgetScriptContacts,
   withinScriptBatchBudget } from './SmartScriptBatchBudget';
 import { clampScript, refineScriptGeometry } from './SmartScriptGeometry';
@@ -208,9 +209,40 @@ interface GroupMovement {
   shift: Point2;
 }
 
-function translateScriptSpacing(original: InkStroke[], eligible: InkStroke[], indexes: number[], topology: InkTopology,
+function cjkSpacingGroups(strokes: InkStroke[], groups: number[]): number[] {
+  const parents = groups.slice();
+  const indexes = new Map<InkStroke, number>();
+  const layers = new Map<number, ScriptStroke[]>();
+  for (let i = 0; i < strokes.length; i++) {
+    const stroke = strokes[i];
+    indexes.set(stroke, i);
+    let layer = layers.get(stroke.InkLayerIndex);
+    if (layer === undefined) {
+      layer = [];
+      layers.set(stroke.InkLayerIndex, layer);
+    }
+    const points = stroke.Points.map((point: InkPoint): Point2 => new Point2(point.X, point.Y));
+    layer.push(new ScriptStroke(stroke, points, !isHandwritingBody(stroke), false));
+  }
+  for (const layer of layers.values()) {
+    for (const line of groupScriptLines(layer, true)) {
+      prepareScriptLine(line, true);
+      for (const glyph of line.glyphs) {
+        if (!glyph.cjk || glyph.strokes.length < 2) continue;
+        const first = indexes.get(glyph.strokes[0].source) as number;
+        for (let i = 1; i < glyph.strokes.length; i++) {
+          const next = indexes.get(glyph.strokes[i].source) as number;
+          parents[groupOf(parents, next)] = groupOf(parents, first);
+        }
+      }
+    }
+  }
+  return parents.map((_: number, index: number): number => groupOf(parents, index));
+}
+
+function translateScriptSpacing(original: InkStroke[], eligible: InkStroke[], indexes: number[], groups: number[],
   characters?: number, lines?: number): InkStroke[] | null {
-  const offsets = connectedScriptSpacing(eligible, topology.groups, characters, lines);
+  const offsets = connectedScriptSpacing(eligible, groups, characters, lines);
   let result: InkStroke[] | null = null;
   for (let i = 0; i < eligible.length; i++) {
     const offset = offsets[i];
@@ -289,7 +321,9 @@ export function refineStableSmartScriptBatch(original: InkStroke[], options: Sma
   const candidates = budgetScriptContacts(eligible);
   if (candidates === null) return null;
   if (characterSpacing !== undefined || lineSpacing !== undefined) {
-    return translateScriptSpacing(original, eligible, indexes, connectStrokes(entries, candidates), characterSpacing, lineSpacing);
+    const groups = connectStrokes(entries, candidates).groups;
+    return translateScriptSpacing(original, eligible, indexes, options.optimizeCjk ? cjkSpacingGroups(eligible, groups) : groups,
+      characterSpacing, lineSpacing);
   }
   const refined = refineSmartScriptStrokes(original, options);
   if (refined === null) return null;

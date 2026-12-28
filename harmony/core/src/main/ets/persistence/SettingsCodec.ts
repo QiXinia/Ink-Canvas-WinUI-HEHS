@@ -174,6 +174,7 @@ const DEF_CANVAS = new SectionDef('canvas', [
   new FieldDef('smartScriptLineSpacing', NUM_NULL),
   new FieldDef('smartScriptStraightenStrokes', BOOL),
   new FieldDef('smartScriptAlignLines', BOOL),
+  new FieldDef('smartScriptOptimizeCjk', BOOL),
   new FieldDef('penColor', NUM_NULL),
   new FieldDef('highlighterColor', NUM_NULL),
   new FieldDef('shapeKind', NUM_NULL),

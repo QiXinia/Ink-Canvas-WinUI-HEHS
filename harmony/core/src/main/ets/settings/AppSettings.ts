@@ -57,6 +57,7 @@ export interface CanvasSettings {
   smartScriptLineSpacing?: number | null;
   smartScriptStraightenStrokes?: boolean;
   smartScriptAlignLines?: boolean;
+  smartScriptOptimizeCjk?: boolean;
   // 笔/荧光笔颜色与图形种类（可空；null 省略写出，C# JsonIgnore WhenWritingNull）。
   penColor?: number | null;
   highlighterColor?: number | null;

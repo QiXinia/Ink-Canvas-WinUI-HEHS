@@ -6,7 +6,7 @@ import { themeTokens } from './ThemeTokens';
 import { BoardPageTile } from './BoardPageTile';
 import type { BoardPreview } from './BoardPreview';
 import { MobileSizing } from './MobileSizing';
-import { boardDockLayout, mobileLayout, mobilePages, MobileLayout, mobileMoreRows, mobileToolSection,
+import { boardDockLayout, mobileLayout, mobilePages, MobileLayout, mobileToolSection,
   phoneNavigation, PhoneNavigation } from './MobileLayout';
 import { isInkEditingCommand } from './FloatingBarCatalog';
 
@@ -290,8 +290,6 @@ export struct PhoneWorkspace {
     tools.push(new PhoneTool('aiLibrary', t('app.menu.aiLibrary'), WindowsGlyph.Agent));
     tools.push(new PhoneTool('highlighter', t('floatingBar.highlighter.label'), WindowsGlyph.HighlightWpf));
     tools.push(new PhoneTool('laser', t('app.menu.laser'), WindowsGlyph.Laser));
-    tools.push(new PhoneTool('smartScriptPage', t('app.smartScript.refinePage'), WindowsGlyph.PenWpf));
-    tools.push(new PhoneTool('smartScriptSettings', t('settings.writing.smartScript.title'), WindowsGlyph.Settings));
     tools.push(new PhoneTool('shapes', t('board.toolbar.shape'), WindowsGlyph.ShapesWpf));
     tools.push(new PhoneTool('select', t('board.toolbar.select'), WindowsGlyph.SelectWpf));
     tools.push(new PhoneTool('mouse', t('modules.infinite.command.pan'), WindowsGlyph.Hand));
@@ -494,12 +492,10 @@ export struct PhoneWorkspace {
   private menuHeight(): number {
     const limit = Math.max(92, this.heightVp - (this.topPopup() ? this.writingTop + 82 :
       this.anchoredFile() || this.anchoredMore() || this.anchoredLayer() ? 98 : 24));
-    const items = this.sections();
-    const rows = this.sheet === 'more' ? mobileMoreRows(items.map((item: PhoneTool) => item.id), this.columns()) :
-      Math.ceil(items.length / this.columns());
+    const rows = Math.ceil(this.visibleTools().length / this.columns());
     let content = rows * 54 + 84;
     if (this.sheet === 'files') content = rows * 48 + 82 + 3 * 11;
-    if (this.sheet === 'more') content += 56 + 74;
+    if (this.sheet === 'more') content += 88 + Math.ceil(this.handwritingTools().length / this.columns()) * 54;
     if (this.sheet === 'documentPages') content = 155;
     if (this.sheet === 'eraser') content = 352;
     if (this.sheet === 'pages') content += this.tileHeight() + 50 + (this.count > this.tileCount() ? 48 : 0);
@@ -607,6 +603,32 @@ export struct PhoneWorkspace {
     if (this.sheet !== 'more') return this.sections();
     const group = this.activeTab();
     return this.sections().filter((item: PhoneTool) => mobileToolSection(item.id) === group);
+  }
+
+  private handwritingTools(): PhoneTool[] {
+    if (!this.allowInkCommands) return [];
+    return [new PhoneTool('smartScriptSettings', t('settings.writing.smartScript.title'), WindowsGlyph.Settings),
+      new PhoneTool('smartScriptPage', t('app.smartScript.refinePage'), WindowsGlyph.PenWpf)];
+  }
+
+  @Builder
+  private MenuCommand(item: PhoneTool) {
+    Row({ space: 10 }) {
+      if (item.id === 'boardFormula') {
+        Text('∑').fontSize(22).fontColor(themeTokens(this.dark).textPrimary)
+      } else {
+        this.Glyph(item.glyph, item.text, this.active(item.id))
+      }
+      Text(item.text).fontSize(14).maxLines(3).textOverflow({ overflow: TextOverflow.Ellipsis })
+        .fontColor(item.id === 'pageRemove' || item.id === 'clearPage' ?
+          (this.dark ? '#FFFFB4AB' : '#FFB42318') : themeTokens(this.dark).textPrimary).layoutWeight(1)
+    }
+    .width(this.columns() === 2 ? '49%' : '99%').constraintSize({ minHeight: 50 })
+    .padding({ left: 10, right: 8, top: 8, bottom: 8 }).margin({ right: '1%', bottom: 4 }).borderRadius(7)
+    .backgroundColor(this.active(item.id) ? (this.dark ? '#FF273E57' : '#FFE4F1FD') : themeTokens(this.dark).surfaceAlt)
+    .enabled(this.commandEnabled(item.id, item.enabled)).opacity(this.commandEnabled(item.id, item.enabled) ? 1 : 0.38)
+    .focusable(true).accessibilityGroup(true).hoverEffect(HoverEffect.Highlight)
+    .accessibilityText(item.text).onClick(() => this.onCommand(item.id))
   }
 
   @Builder
@@ -802,33 +824,21 @@ export struct PhoneWorkspace {
                 .onClick(() => { this.onCommand('jump:' + documentPageIndex(this.pageInput, this.count)); this.pageInput = ''; })
             }.width('100%')
           }
+          if (this.sheet === 'more' && this.allowInkCommands) {
+            Flex({ wrap: FlexWrap.Wrap }) {
+              ForEach(this.handwritingTools(), (item: PhoneTool) => this.MenuCommand(item), (item: PhoneTool) => item.id)
+            }.width('100%').margin({ bottom: 3 })
+          }
           Flex({ wrap: FlexWrap.Wrap }) {
             ForEach(this.sheet === 'files' || this.sheet === 'eraser' ? [] : this.visibleTools(), (item: PhoneTool) => {
-              Row({ space: 10 }) {
-                if (item.id === 'boardFormula') {
-                  Text('∑').fontSize(22).fontColor(themeTokens(this.dark).textPrimary)
-                } else {
-                  this.Glyph(item.glyph, item.text, this.active(item.id))
-                }
-                Text(item.text).fontSize(14).maxLines(3).textOverflow({ overflow: TextOverflow.Ellipsis })
-                  .fontColor(item.id === 'pageRemove' || item.id === 'clearPage' ?
-                    (this.dark ? '#FFFFB4AB' : '#FFB42318') : themeTokens(this.dark).textPrimary).layoutWeight(1)
-              }
-              .width(this.columns() === 2 ? '49%' : '99%')
-              .constraintSize({ minHeight: 50 })
-              .padding({ left: 10, right: 8, top: 8, bottom: 8 })
-              .margin({ right: '1%', bottom: 4 }).borderRadius(7)
-              .backgroundColor(this.active(item.id) ? (this.dark ? '#FF273E57' : '#FFE4F1FD') : themeTokens(this.dark).surfaceAlt)
-              .enabled(this.commandEnabled(item.id, item.enabled)).opacity(this.commandEnabled(item.id, item.enabled) ? 1 : 0.38)
-              .focusable(true).accessibilityGroup(true).hoverEffect(HoverEffect.Highlight)
-              .accessibilityText(item.text).onClick(() => this.onCommand(item.id))
+              this.MenuCommand(item)
             }, (item: PhoneTool) => item.id + item.text + ':' + item.enabled)
           }.width('100%')
           if (this.sheet === 'more' && this.heightVp < 360) {
             this.MoreFooter()
           }
         }.width('100%').onSizeChange(() => this.revealLayer())
-      }.width('100%').layoutWeight(1).scrollBar(BarState.Auto)
+      }.width('100%').layoutWeight(1).align(Alignment.Top).scrollBar(BarState.Auto)
       if (this.sheet === 'more' && this.heightVp >= 360) {
         this.MoreFooter()
       }

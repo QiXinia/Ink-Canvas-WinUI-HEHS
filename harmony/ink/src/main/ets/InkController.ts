@@ -552,6 +552,7 @@ export class InkController {
   ViewTransform: Matrix3x2 = identityMatrix();
   ActiveInkLayer: number = 0;
   private smartScriptMode: SmartScriptMode = SmartScriptMode.Off;
+  private smartScriptOptimizeCjk: boolean = true;
   private smartScriptRecent: RecentHandwriting[] = [];
   private smartScriptVersion: number = -1;
   private spacingSelection: ScriptSpacingSelection | null = null;
@@ -565,6 +566,15 @@ export class InkController {
   set SmartScriptMode(mode: SmartScriptMode) {
     if (this.smartScriptMode === mode) return;
     this.smartScriptMode = mode;
+    this.clearSmartScriptRecent();
+  }
+
+  get SmartScriptOptimizeCjk(): boolean { return this.smartScriptOptimizeCjk; }
+
+  set SmartScriptOptimizeCjk(value: boolean) {
+    if (this.smartScriptOptimizeCjk === value) return;
+    this.smartScriptOptimizeCjk = value;
+    this.spacingSelection = null;
     this.clearSmartScriptRecent();
   }
 
@@ -1964,7 +1974,7 @@ export class InkController {
 
   private scriptOptions(mode: SmartScriptMode): SmartScriptOptions {
     return smartScriptOptions(mode, this.SmartScriptCharacterSpacing, this.SmartScriptLineSpacing,
-      this.SmartScriptStraightenStrokes, this.SmartScriptAlignLines);
+      this.SmartScriptStraightenStrokes, this.SmartScriptAlignLines, this.SmartScriptOptimizeCjk);
   }
 
   private clearSmartScriptRecent(): void {

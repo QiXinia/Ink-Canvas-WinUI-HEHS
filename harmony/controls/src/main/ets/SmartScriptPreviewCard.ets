@@ -1,0 +1,56 @@
+import { InkStroke, Rect, SmartScriptMode, t } from '@inkcanvas/core';
+import { handwritingSample } from './HandwritingSample';
+import { smartScriptPreview } from './SmartScriptPreview';
+import type { SmartScriptPreviewOptions } from './SmartScriptPreview';
+import { themeTokens } from './ThemeTokens';
+
+@Component
+export struct SmartScriptPreviewCard {
+  @Prop @Watch('draw') dark: boolean = false;
+  @Prop @Watch('draw') options: SmartScriptPreviewOptions = {
+    mode: SmartScriptMode.Off, characterSpacing: 1, lineSpacing: 1, straighten: true, align: true, optimizeCjk: true
+  };
+  paint: (context: CanvasRenderingContext2D, stroke: InkStroke) => void = () => {};
+  private context: CanvasRenderingContext2D = new CanvasRenderingContext2D(new RenderingContextSettings(true));
+  private ready: boolean = false;
+  private samples: number[][] = handwritingSample();
+
+  private drawPane(offset: number, width: number, strokes: InkStroke[], bounds: Rect): void {
+    const context = this.context;
+    const scale = Math.min(1, (width - 16) / Math.max(1, bounds.width()), (context.height - 12) / Math.max(1, bounds.height()));
+    context.save();
+    context.translate(offset + width * 0.5 - bounds.centerX() * scale,
+      context.height * 0.5 - bounds.centerY() * scale);
+    context.scale(scale, scale);
+    for (const stroke of strokes) this.paint(context, stroke);
+    context.restore();
+  }
+
+  private draw(): void {
+    const context = this.context;
+    if (!this.ready || context.width <= 40 || context.height <= 12) return;
+    context.clearRect(0, 0, context.width, context.height);
+    const sample = smartScriptPreview(this.samples, this.dark ? 0xFFE7F1FF : 0xFF16263B, this.options);
+    if (sample.bounds.isEmpty()) return;
+    const width = (context.width - 8) / 2;
+    context.fillStyle = themeTokens(this.dark).surface;
+    context.fillRect(0, 0, width, context.height);
+    context.fillRect(width + 8, 0, width, context.height);
+    this.drawPane(0, width, sample.original, sample.bounds);
+    this.drawPane(width + 8, width, sample.refined, sample.bounds);
+  }
+
+  build() {
+    Column({ space: 6 }) {
+      Row({ space: 8 }) {
+        Text(t('app.smartScript.original')).fontSize(13).maxLines(2).textAlign(TextAlign.Center)
+          .layoutWeight(1).fontColor(themeTokens(this.dark).textSecondary)
+        Text(t('app.smartScript.preview')).fontSize(13).maxLines(2).textAlign(TextAlign.Center)
+          .layoutWeight(1).fontColor(themeTokens(this.dark).textSecondary)
+      }.width('100%')
+      Canvas(this.context).width('100%').height(142).borderRadius(7).clip(true)
+        .onReady(() => { this.ready = true; this.draw(); }).onSizeChange(() => this.draw())
+        .hitTestBehavior(HitTestMode.None).accessibilityLevel('no')
+    }.width('100%').padding(9).borderRadius(8).backgroundColor(themeTokens(this.dark).surfaceAlt)
+  }
+}
