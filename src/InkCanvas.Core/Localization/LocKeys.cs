@@ -536,6 +536,7 @@ public static class LocKeys
     public const string App_PptNavigation_SlidePageNumber = "app.pptNavigation.slidePageNumber";
     public const string App_PptNavigator_PreviewTimeout = "app.pptNavigator.previewTimeout";
     public const string App_PptNavigator_PreviewUnavailable = "app.pptNavigator.previewUnavailable";
+    public const string App_Presentation_AccessLost = "app.presentation.accessLost";
     public const string App_Presentation_CaptureUnavailable = "app.presentation.captureUnavailable";
     public const string App_Presentation_ChooseScreen = "app.presentation.chooseScreen";
     public const string App_Presentation_ChooseSource = "app.presentation.chooseSource";
@@ -547,7 +548,9 @@ public static class LocKeys
     public const string App_Presentation_CloudShareLab = "app.presentation.cloudShareLab";
     public const string App_Presentation_CloudWatch = "app.presentation.cloudWatch";
     public const string App_Presentation_ConfirmPrivacy = "app.presentation.confirmPrivacy";
+    public const string App_Presentation_CsvSaved = "app.presentation.csvSaved";
     public const string App_Presentation_Ended = "app.presentation.ended";
+    public const string App_Presentation_ExportCsv = "app.presentation.exportCsv";
     public const string App_Presentation_Invalid = "app.presentation.invalid";
     public const string App_Presentation_Lab = "app.presentation.lab";
     public const string App_Presentation_LabFrozen = "app.presentation.labFrozen";
@@ -574,6 +577,8 @@ public static class LocKeys
     public const string App_Presentation_Start = "app.presentation.start";
     public const string App_Presentation_Stop = "app.presentation.stop";
     public const string App_Presentation_TimedOut = "app.presentation.timedOut";
+    public const string App_Presentation_ViewChart = "app.presentation.viewChart";
+    public const string App_Presentation_ViewSamples = "app.presentation.viewSamples";
     public const string App_Presentation_ViewWindows = "app.presentation.viewWindows";
     public const string App_RenderHud_Sampling = "app.renderHud.sampling";
     public const string App_RenderHud_Stats = "app.renderHud.stats";
