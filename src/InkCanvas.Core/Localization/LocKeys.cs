@@ -560,6 +560,8 @@ public static class LocKeys
     public const string App_Presentation_CloudEmpty = "app.presentation.cloudEmpty";
     public const string App_Presentation_CloudLabHint = "app.presentation.cloudLabHint";
     public const string App_Presentation_CloudPublish = "app.presentation.cloudPublish";
+    public const string App_Presentation_CloudScreenCaptureFailed = "app.presentation.cloudScreenCaptureFailed";
+    public const string App_Presentation_CloudScreenPublishFailed = "app.presentation.cloudScreenPublishFailed";
     public const string App_Presentation_CloudSessions = "app.presentation.cloudSessions";
     public const string App_Presentation_CloudShareLab = "app.presentation.cloudShareLab";
     public const string App_Presentation_CloudWatch = "app.presentation.cloudWatch";
@@ -579,6 +581,7 @@ public static class LocKeys
     public const string App_Presentation_LabRunning = "app.presentation.labRunning";
     public const string App_Presentation_LabSourceUnavailable = "app.presentation.labSourceUnavailable";
     public const string App_Presentation_LabTitle = "app.presentation.labTitle";
+    public const string App_Presentation_MobileCloudScreenHint = "app.presentation.mobileCloudScreenHint";
     public const string App_Presentation_MobileLabHint = "app.presentation.mobileLabHint";
     public const string App_Presentation_MobileProjectHint = "app.presentation.mobileProjectHint";
     public const string App_Presentation_MobileScreenHint = "app.presentation.mobileScreenHint";
