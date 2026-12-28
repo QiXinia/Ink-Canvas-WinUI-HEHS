@@ -14,7 +14,8 @@ interface PluginPreferences {
 export function mobilePluginForCommand(command: string): string {
   switch (command) {
     case 'inkCast': return PLUGIN_INKCAST;
-    case 'boardCloud': return PLUGIN_CLOUD;
+    case 'boardCloud':
+    case 'watchCloudPresentation': return PLUGIN_CLOUD;
     case 'geometryConstruction': return PLUGIN_GEOMETRY;
     case 'visualizer': return PLUGIN_VISUALIZER;
     case 'physicsLab': return PLUGIN_PHYSICS;

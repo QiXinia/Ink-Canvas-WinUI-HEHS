@@ -92,8 +92,8 @@ export type { SourceDocument } from './src/main/ets/storage/DocumentIO';
 export { readDocumentBuffer, writeDocumentBytes, copyDocumentFile } from './src/main/ets/storage/DocumentIO';
 export { decodeBoardArchive, readBoardArchive, writeBoardArchive, saveLibraryBoard, readOfficePackage,
   readBoardZipFile } from './src/main/ets/storage/BoardFiles';
-export { BoardCloud } from './src/main/ets/net/BoardCloud';
-export type { CloudBoardEntry } from './src/main/ets/net/BoardCloud';
+export { BoardCloud, BoardCloudHttpError } from './src/main/ets/net/BoardCloud';
+export type { CloudBoardEntry, CloudPresentationEntry, CloudPresentationFrame } from './src/main/ets/net/BoardCloud';
 export { DesktopMcp } from './src/main/ets/net/DesktopMcp';
 export { DesktopMcpServer, DESKTOP_MCP_ENDPOINT } from './src/main/ets/net/DesktopMcpServer';
 export { dispatchMcpJson } from './src/main/ets/net/McpProtocol';

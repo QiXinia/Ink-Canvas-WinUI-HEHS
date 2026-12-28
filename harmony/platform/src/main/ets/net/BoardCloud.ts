@@ -21,6 +21,15 @@ export interface CloudPresentationFrame {
   data: Object | null;
 }
 
+export class BoardCloudHttpError extends Error {
+  readonly status: number;
+
+  constructor(status: number) {
+    super(status === 401 ? '登录失败或已过期' : '云同步失败（HTTP ' + status + '）');
+    this.status = status;
+  }
+}
+
 interface UploadTicket {
   complete: boolean;
   id: string;
@@ -88,7 +97,8 @@ export class BoardCloud {
     const response = await this.presentationApi('v1/presentations', http.RequestMethod.GET);
     const entries = response['items'] as CloudPresentationEntry[];
     if (!Array.isArray(entries) || entries.length > 4 ||
-      entries.some((entry: CloudPresentationEntry) => !this.validPresentation(entry))) {
+      entries.some((entry: CloudPresentationEntry) => !this.validPresentation(entry)) ||
+      new Set<string>(entries.map((entry: CloudPresentationEntry): string => entry.id)).size !== entries.length) {
       throw new Error('Invalid cloud presentation list');
     }
     return entries;
@@ -185,10 +195,15 @@ export class BoardCloud {
   }
 
   close(): void {
-    this.request?.destroy();
-    this.request = null;
+    this.cancelRequest();
     this.accessToken = '';
     this.base = '';
+  }
+
+  cancelRequest(): void {
+    const previous = this.request;
+    this.request = null;
+    try { previous?.destroy(); } catch {}
   }
 
   private async api(path: string, method: http.RequestMethod, payload?: Object,
@@ -198,7 +213,7 @@ export class BoardCloud {
     if (this.accessToken.length > 0) headers['Authorization'] = 'Bearer ' + this.accessToken;
     const response = await this.send(this.base + path, {
       method: method, header: headers, extraData: payload === undefined ? undefined : JSON.stringify(payload),
-      expectDataType: http.HttpDataType.STRING, maxLimit: 1024 * 1024, readTimeout
+      expectDataType: http.HttpDataType.STRING, maxLimit: 1024 * 1024, maxRedirects: 0, readTimeout
     });
     return JSON.parse(response as string) as Record<string, Object>;
   }
@@ -213,7 +228,7 @@ export class BoardCloud {
       const response = await request.request(address, options);
       if (this.request !== request) throw new Error('云同步会话已关闭');
       if (response.responseCode < 200 || response.responseCode >= 300) {
-        throw new Error(response.responseCode === 401 ? '登录失败或已过期' : '云同步失败（HTTP ' + response.responseCode + '）');
+        throw new BoardCloudHttpError(response.responseCode);
       }
       return response.result;
     } finally {

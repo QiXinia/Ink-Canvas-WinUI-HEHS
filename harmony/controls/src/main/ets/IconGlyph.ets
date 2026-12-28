@@ -370,6 +370,7 @@ export function symbolForTool(id: string): string {
   if (id === 'saveAnnotatedPdf' || id === 'saveBoardPage' || id === 'saveBoard' || id === 'saveUink' || id === 'saveEnb') return 'save';
   if (id === 'openBoardPage' || id === 'openBoard') return 'folder';
   if (id === 'boardCloud') return 'arrow_sync';
+  if (id === 'watchCloudPresentation') return 'play_rectangle';
   if (id === 'paperScan' || id === 'visualizer') return 'camera';
   if (id === 'toolPresets') return 'wrench_and_screwdriver';
   if (id === 'renderHud') return 'wrench';
@@ -389,6 +390,7 @@ export function fluentCodepointForTool(id: string): number {
     case 'saveAnnotatedPdf': case 'saveBoardPage': case 'saveBoard': case 'saveUink': case 'saveEnb': return WindowsGlyph.SaveStrokes;
     case 'openBoardPage': case 'openBoard': return WindowsGlyph.OpenStrokes;
     case 'inkCast': return 0xF26D; // Cast 24
+    case 'watchCloudPresentation': return WindowsGlyph.Video;
     case 'shareCanvas': return WindowsGlyph.Share;
     case 'scoreboard': return 0xF84F; // Trophy 24
     case 'desmos': case 'calculator': return WindowsGlyph.Calculator;

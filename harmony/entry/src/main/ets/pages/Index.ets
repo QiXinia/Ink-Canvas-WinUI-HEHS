@@ -244,6 +244,7 @@ import { decodeLabChartMetadata, encodeLabChartMetadata, isLabChartMetadata, lab
 import type { LabFrame } from './LabBridgeProtocol';
 import { CloudLabPresentation } from './CloudLabPresentation';
 import { CloudPresentationLogin } from './CloudPresentationLogin';
+import { CloudPresentationViewer, CloudViewerNavigation } from './CloudPresentationViewer';
 import { easyTierNetworks } from './EasyTierNetwork';
 import { MobilePlugins } from '@inkcanvas/features';
 import type { MobileDependency, MobilePlugin } from '@inkcanvas/features';
@@ -765,6 +766,8 @@ struct Index {
   @State libraryFiles: string[] = [];
   @State librarySnapshots: string[] = [];
   @State cloudOpen: boolean = false;
+  @State private cloudWatchOpen: boolean = false;
+  private cloudViewerNavigation: CloudViewerNavigation = new CloudViewerNavigation();
   @State cloudBusy: boolean = false;
   @State cloudConnected: boolean = false;
   @State cloudStatus: string = '';
@@ -1280,8 +1283,9 @@ struct Index {
   }
 
   private refreshMobilePluginTools(): void {
-    this.blockedPluginTools = ['visualizer', 'boardCloud', 'geometryConstruction', 'inkCast', 'physicsLab']
-      .filter((id: string) => !this.mobilePluginReady(mobilePluginForCommand(id)));
+    this.blockedPluginTools = ['visualizer', 'boardCloud', 'watchCloudPresentation', 'geometryConstruction', 'inkCast', 'physicsLab']
+      .filter((id: string) => id === 'watchCloudPresentation' ? !this.cloudWatchAvailable() :
+        !this.mobilePluginReady(mobilePluginForCommand(id)));
     this.physicsLabAvailable = !this.blockedPluginTools.includes('physicsLab');
   }
 
@@ -1290,6 +1294,10 @@ struct Index {
     const capability = target === 'cloud' ? 'presentation.cloud.v1' : 'inkcast.transport.v1';
     return this.mobilePluginReady(PLUGIN_PHYSICS) &&
       MobilePlugins.available(provider, capability, this.disabledMobilePlugins, this.unavailableMobilePlugins());
+  }
+
+  private cloudWatchAvailable(): boolean {
+    return MobilePlugins.available(PLUGIN_CLOUD, 'presentation.cloud.v1', this.disabledMobilePlugins, this.unavailableMobilePlugins());
   }
 
   private canChangeMobilePlugin(plugin: MobilePlugin): boolean {
@@ -1321,6 +1329,8 @@ struct Index {
     if (plugin.id === PLUGIN_INKCAST) this.syncInkCast();
     if (revoked.includes(PLUGIN_CLOUD)) {
       this.closeBoardCloud();
+      if (this.cloudWatchOpen) this.cloudViewerNavigation.suspend();
+      this.cloudWatchOpen = false;
       if (this.physicsCloudOpen || this.physicsCloud !== null) this.stopLabPairing(true);
     }
     if (revoked.includes(PLUGIN_GEOMETRY)) this.constructionOpen = false;
@@ -3243,6 +3253,13 @@ struct Index {
         }.width('100%').height('100%').backgroundColor('#70091420').zIndex(1012).onClick(() => {})
       }
 
+      if (this.cloudWatchOpen) {
+        CloudPresentationViewer({ dark: this.dark, viewWidth: this.windowWidth, viewHeight: this.windowHeight,
+          allowed: this.cloudWatchAvailable(), inBackground: this.scanBackground, navigation: this.cloudViewerNavigation,
+          onClose: () => { this.cloudWatchOpen = false; } })
+          .width('100%').height('100%').zIndex(1013)
+      }
+
       if (is2in1() && this.webAnnotationOpen) {
         WebAnnotationPanel({ onClose: () => { this.webAnnotationOpen = false; } })
           .zIndex(30).hitTestBehavior(HitTestMode.Default)
@@ -3932,6 +3949,7 @@ struct Index {
           this.ToolEntry(t('app.menu.openInOffice'), 'pptWps')
           this.ToolEntry(t('app.module.library'), 'boardLibrary')
           this.ToolEntry(t('app.module.cloudSync'), 'boardCloud')
+          this.ToolEntry(t('app.presentation.cloudWatch'), 'watchCloudPresentation')
           this.ToolEntry(t('modules.other.visualizer.module.name'), 'visualizer')
           this.ToolEntry(t('app.scan.title'), 'paperScan')
           if (this.physicsLabAvailable) { this.ToolEntry(t('app.presentation.labTitle'), 'physicsLab') }
@@ -4086,6 +4104,7 @@ struct Index {
     this.stopDocumentScroll();
     this.finishDecision(false);
     this.inkCastForeground.setVisible(false);
+    if (this.cloudWatchOpen) this.cloudViewerNavigation.suspend();
     this.scanBackground = true;
     this.flushCoursewareCheckpoint();
     const player = this.pptAudioPlayer;
@@ -4186,6 +4205,10 @@ struct Index {
     if (this.aiCaptureOpen) { if (!this.aiScanning) this.aiCaptureOpen = false; return true; }
     if (this.webAnnotationOpen) { this.webAnnotationOpen = false; return true; }
     if (this.scanOpen) { this.scanBack++; return true; }
+    if (this.cloudWatchOpen) {
+      if (!this.cloudViewerNavigation.back()) this.cloudWatchOpen = false;
+      return true;
+    }
     if (this.physicsPairingVisible || this.physicsCloudOpen) { this.stopLabPairing(true); return true; }
     if (this.physicsLabOpen) { this.physicsNavigation.back(); return true; }
     if (this.constructionOpen) { if (!this.coursewareBusy) this.constructionOpen = false; return true; }
@@ -5327,6 +5350,9 @@ struct Index {
       this.settingsOpen = false;
       this.handleAction('boardCloud');
     }, () => this.mobilePluginReady(PLUGIN_CLOUD))
+    this.SettingButton(t('app.presentation.cloudWatch'), t('dialogs.common.open'), () => {
+      this.handleAction('watchCloudPresentation');
+    }, () => this.cloudWatchAvailable())
     if (is2in1()) {
       this.SettingSection(t('settings.classroom.desktop.section'))
       this.SettingButton(t('settings.classroom.webAnnotation.title'), t('dialogs.common.open'), () => {
@@ -5943,7 +5969,7 @@ struct Index {
     }
     if (this.openingDocumentName || this.yesNoOpen || (this.incomingCourseware && this.canReceiveDocument()) || this.assistantLibraryOpen ||
       this.scanOpen || this.assistantOpen || this.pdfImportProgress.length > 0 || this.settingsOpen ||
-      this.coursewarePasswordOpen || this.mobileSheet || this.libraryOpen || this.cloudOpen ||
+      this.coursewarePasswordOpen || this.mobileSheet || this.libraryOpen || this.cloudOpen || this.cloudWatchOpen ||
       (this.mode === 'courseware' && (this.coursewareBusy || this.pdfExportBusy))) return;
     if (this.wordEditorOpen) {
       if (ctrl && code === KeyCode.KEYCODE_S) void this.saveWordCopy();
@@ -8326,7 +8352,7 @@ struct Index {
   private overlayBlocksInk(): boolean {
     return this.toolsOpen || this.libraryOpen || this.mobileSheet.length > 0 || this.inkCastPanelOpen || this.constructionOpen
       || this.scanOpen || this.physicsLabOpen || this.plotOpen || this.formulaOpen || this.assistantLibraryOpen || this.assistantPicture.length > 0
-      || this.assistantAttachBusy || this.cloudOpen || this.toolPresetOpen
+      || this.assistantAttachBusy || this.cloudOpen || this.cloudWatchOpen || this.toolPresetOpen
       || this.pdfOrganizerOpen || this.pdfExportBusy
       || this.windowFollowOpen || this.mcpOpen
       || this.coursewarePasswordOpen
@@ -11927,6 +11953,13 @@ struct Index {
     if (id === 'boardCloud') {
       this.toolsOpen = false;
       this.cloudOpen = true;
+      return;
+    }
+    if (id === 'watchCloudPresentation') {
+      if (!this.cloudWatchAvailable() || this.scanBackground) return;
+      this.controller.FlushTouchLift();
+      this.toolsOpen = false;
+      this.cloudWatchOpen = true;
       return;
     }
     if (id === 'boardLibrary') {
