@@ -340,6 +340,25 @@ test('Harmony three character spacing actions keep the connected glyph order and
   assert.ok(spans[0] < spans[1] && spans[1] < spans[2]);
 });
 
+test('Harmony preserves all selected glyphs through spacing undo and redo', () => {
+  const controller = board();
+  continuousStrokes(controller, 0.5);
+  controller.Tool = InkTool.Select;
+  controller.SelectAll();
+  const original = controller.Selection.slice();
+  assert.equal(original.length, 9);
+  assert.equal(controller.AdjustSelectionSpacing(1.20), true);
+  const spaced = controller.Selection.slice();
+  assert.ok(spaced.some((stroke, i) => stroke !== original[i]));
+  assert.ok(spaced.some((stroke, i) => stroke === original[i]));
+  controller.Undo();
+  assert.deepEqual(controller.Selection, original);
+  assert.deepEqual(controller.Document.Strokes, original);
+  controller.Redo();
+  assert.deepEqual(controller.Selection, spaced);
+  assert.deepEqual(controller.Document.Strokes, spaced);
+});
+
 test('Harmony line spacing moves complete glyph rows while preserving their order and shape', () => {
   const heights = [];
   for (const ratio of [0.88, 1, 1.18]) {

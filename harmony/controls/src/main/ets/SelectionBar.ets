@@ -18,7 +18,10 @@ export struct SelectionBar {
   @Prop hasHandwriting: boolean = false;
   @Prop canRaise: boolean = false;
   @Prop canLower: boolean = false;
+  @Prop @Watch('resetMenu') historyRevision: number = 0;
   @State private group: string = '';
+  @State private characterAction: string = 'scriptCharStandard';
+  @State private lineAction: string = 'scriptLineStandard';
   onCommand: (key: string) => void = () => {};
   onArrange: (layer: number) => void = () => {};
   onColor: (packed: number) => void = () => {};
@@ -36,7 +39,22 @@ export struct SelectionBar {
       else this.group = '';
     } else if (key === 'colors' || key === 'more' || key === 'smartScript' || key === 'scriptCharacters' || key === 'scriptLines') {
       this.group = key;
-    } else this.onCommand(key);
+    } else {
+      if (key.startsWith('scriptChar')) this.characterAction = key;
+      if (key.startsWith('scriptLine')) this.lineAction = key;
+      this.onCommand(key);
+    }
+  }
+
+  private resetMenu(): void {
+    this.group = '';
+    this.characterAction = 'scriptCharStandard';
+    this.lineAction = 'scriptLineStandard';
+  }
+
+  private barWidth(): number {
+    const compactScript = this.group === 'smartScript' || this.group === 'scriptCharacters' || this.group === 'scriptLines';
+    return compactScript ? Math.min(this.widthVp, 386) : this.widthVp;
   }
 
   @Builder
@@ -188,27 +206,29 @@ export struct SelectionBar {
     Scroll() {
       Row() {
         if (characters) {
-          this.ScriptAction('scriptCharTighter', t('controls.selectionToolbar.charTighter'))
-          this.ScriptAction('scriptCharStandard', t('controls.selectionToolbar.charStandard'))
-          this.ScriptAction('scriptCharWider', t('controls.selectionToolbar.charWider'))
+          this.ScriptAction('scriptCharTighter', t('controls.selectionToolbar.charTighter') + ' · 85%', this.characterAction === 'scriptCharTighter')
+          this.ScriptAction('scriptCharStandard', t('controls.selectionToolbar.charStandard') + ' · 100%', this.characterAction === 'scriptCharStandard')
+          this.ScriptAction('scriptCharWider', t('controls.selectionToolbar.charWider') + ' · 120%', this.characterAction === 'scriptCharWider')
         } else {
-          this.ScriptAction('scriptLineTighter', t('controls.selectionToolbar.lineTighter'))
-          this.ScriptAction('scriptLineStandard', t('controls.selectionToolbar.lineStandard'))
-          this.ScriptAction('scriptLineWider', t('controls.selectionToolbar.lineWider'))
+          this.ScriptAction('scriptLineTighter', t('controls.selectionToolbar.lineTighter') + ' · 88%', this.lineAction === 'scriptLineTighter')
+          this.ScriptAction('scriptLineStandard', t('controls.selectionToolbar.lineStandard') + ' · 100%', this.lineAction === 'scriptLineStandard')
+          this.ScriptAction('scriptLineWider', t('controls.selectionToolbar.lineWider') + ' · 118%', this.lineAction === 'scriptLineWider')
         }
       }
     }.scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Auto).layoutWeight(1)
   }
 
   @Builder
-  private ScriptAction(key: string, label: string) {
+  private ScriptAction(key: string, label: string, selected: boolean = false) {
     Button(label, { type: ButtonType.Normal }).height(44).fontSize(13)
-      .margin({ left: 3, right: 3 }).padding({ left: 10, right: 10 })
-      .borderRadius(8).fontColor(themeTokens(this.dark).accent).backgroundColor(themeTokens(this.dark).accentSoft)
-      .accessibilityText(label).onClick(() => this.activate(key))
+      .margin({ left: 2, right: 2 }).padding({ left: 8, right: 8 })
+      .borderRadius(8).fontColor(selected ? Color.White : themeTokens(this.dark).accent)
+      .backgroundColor(selected ? '#FF0067C0' : themeTokens(this.dark).accentSoft)
+      .accessibilityText(label).accessibilitySelected(selected).onClick(() => this.activate(key))
   }
 
-  build() {
+  @Builder
+  private Toolbar() {
     Row() {
       if (this.group.length) {
         this.Item('', t('controls.selectionToolbar.collapse'), WindowsGlyph.PageLeft, '‹')
@@ -241,8 +261,14 @@ export struct SelectionBar {
       if (!this.group.length || selectionActions(this.widthVp).clone) {
         this.Item('clear', t('controls.selectionToolbar.cancel'), WindowsGlyph.Close, '×')
       }
-    }.padding(4).justifyContent(FlexAlign.SpaceEvenly).width(this.widthVp).height(56)
+    }.padding(4).justifyContent(FlexAlign.SpaceEvenly).width(this.barWidth()).height(56)
       .backgroundColor(panelBackground(this.dark, this.enableBlur)).backgroundBlurStyle(panelBlurStyle(this.enableBlur))
       .borderRadius(16).shadow(ShadowStyle.OUTER_DEFAULT_SM)
+  }
+
+  build() {
+    Row() {
+      this.Toolbar()
+    }.width(this.widthVp).justifyContent(FlexAlign.Center).hitTestBehavior(HitTestMode.Transparent)
   }
 }

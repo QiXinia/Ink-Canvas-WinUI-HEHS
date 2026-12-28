@@ -498,6 +498,7 @@ struct Index {
   // G3 选区工具条：随选区放置（FloatingToolbarLayout 候选评分，差异化紧凑形态）。
   @State selectionToolbarOpen: boolean = false;
   @State selectionToolbarWidth: number = 344;
+  @State private selectionToolbarHistory: number = 0;
   @State cloneMode: boolean = false;
   @State canRaiseSelection: boolean = false;
   @State canLowerSelection: boolean = false;
@@ -2315,6 +2316,7 @@ struct Index {
           dark: this.dark, enableBlur: this.blurEnabled, useIconFont: this.iconFontReady,
           widthVp: this.selectionToolbarWidth, cloneMode: this.cloneMode, hasInk: this.hasInkSelection,
           hasHandwriting: this.hasHandwritingSelection,
+          historyRevision: this.selectionToolbarHistory,
           canRaise: this.canRaiseSelection, canLower: this.canLowerSelection,
           onCommand: (key: string) => this.handleSelectionCommand(key),
           onColor: (packed: number) => this.recolorSelection(packed),
@@ -8268,6 +8270,7 @@ struct Index {
 
   private undoAction(): void {
     this.controller.Undo();
+    this.selectionToolbarHistory++;
     if (this.boardOpen) {
       this.syncBoardLayers();
       this.refreshNativeBoardObjects(true);
@@ -8276,6 +8279,7 @@ struct Index {
 
   private redoAction(): void {
     this.controller.Redo();
+    this.selectionToolbarHistory++;
     if (this.boardOpen) {
       this.syncBoardLayers();
       this.refreshNativeBoardObjects(true);

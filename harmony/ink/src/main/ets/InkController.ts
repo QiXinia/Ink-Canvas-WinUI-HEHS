@@ -2030,12 +2030,14 @@ export class InkController {
     const apply = (changes: Map<InkStroke, InkStroke>): void => {
       document.replaceStrokes(changes);
       this.MarkLayerOrderDirty();
+      if (this.Selection.some((stroke: InkStroke) => changes.has(stroke))) {
+        this.Selection = this.Selection.map((stroke: InkStroke) => changes.get(stroke) ?? stroke);
+        this.notifySelectionChanged();
+      }
     };
     apply(updates);
-    this.Selection = this.Selection.map((stroke: InkStroke) => updates.get(stroke) ?? stroke);
     this.recordAction(new ControllerAction(name, (): void => apply(updates), (): void => apply(reverse)));
     this.clearSmartScriptRecent();
-    this.notifySelectionChanged();
     this.invalidate();
     return true;
   }
