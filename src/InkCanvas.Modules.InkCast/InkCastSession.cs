@@ -40,6 +40,8 @@ internal sealed class InkCastSession : IDisposable
     private readonly IPAddress _address;
     private readonly string _mode;
     private readonly Func<int, CancellationToken, Task<InkCastPageState>> _pages;
+    private readonly Func<InkCastPresentation, CancellationToken, Task> _present;
+    private readonly bool _live;
     private int _started;
     private bool _disposed;
 
@@ -70,9 +72,12 @@ internal sealed class InkCastSession : IDisposable
         IsPrivate(local) && IsPrivate(remote) && !local.Equals(remote);
 
     internal InkCastSession(IPAddress local, InkAction outgoing = null, TimeSpan? lifetime = null,
-        Func<int, CancellationToken, Task<InkCastPageState>> pages = null)
+        Func<int, CancellationToken, Task<InkCastPageState>> pages = null,
+        Func<InkCastPresentation, CancellationToken, Task> present = null, bool live = false)
     {
         if (pages is not null && outgoing is not null) throw new ArgumentException("Pair one operation at a time.", nameof(pages));
+        if ((present is not null && (pages is not null || outgoing is not null)) || (live && present is null))
+            throw new ArgumentException("Pair one operation at a time.", nameof(present));
         var duration = lifetime ?? TimeSpan.FromMinutes(2);
         if (duration <= TimeSpan.Zero || duration > TimeSpan.FromMinutes(2)) throw new ArgumentOutOfRangeException(nameof(lifetime));
         if (!local.Equals(IPAddress.Loopback) && !LocalAddresses().Contains(local))
@@ -80,7 +85,10 @@ internal sealed class InkCastSession : IDisposable
         _address = local;
         _outgoing = outgoing?.Encode();
         _pages = pages;
-        _mode = pages is not null ? "pages" : outgoing is null ? "push" : "pull"; // relative to the mobile client
+        _present = present;
+        _live = live;
+        _mode = present is not null ? (live ? "live" : "media") :
+            pages is not null ? "pages" : outgoing is null ? "push" : "pull"; // relative to the mobile client
         _credential = Encoding.ASCII.GetBytes(Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(24)));
         var now = DateTimeOffset.UtcNow;
         _certificate = SessionCertificate(local, now);
@@ -158,6 +166,15 @@ internal sealed class InkCastSession : IDisposable
                     return null;
                 }
 
+                if (_present is not null)
+                {
+                    life.Token.ThrowIfCancellationRequested();
+                    _timeout.CancelAfter(_live ? TimeSpan.FromMinutes(30) : TimeSpan.FromSeconds(75));
+                    await stream.WriteAsync(Ready, life.Token).ConfigureAwait(false);
+                    await ServePresentationAsync(stream, life.Token).ConfigureAwait(false);
+                    return null;
+                }
+
                 using var transfer = CancellationTokenSource.CreateLinkedTokenSource(life.Token);
                 transfer.CancelAfter(TimeSpan.FromSeconds(20));
                 var token = transfer.Token;
@@ -185,6 +202,23 @@ internal sealed class InkCastSession : IDisposable
             _listener.Stop();
             ForgetTicket();
         }
+    }
+
+    private async Task ServePresentationAsync(SslStream stream, CancellationToken token)
+    {
+        bool received = false;
+        do
+        {
+            using var frameLifetime = CancellationTokenSource.CreateLinkedTokenSource(token);
+            frameLifetime.CancelAfter(_live ? TimeSpan.FromSeconds(received ? 12 : 30) : TimeSpan.FromSeconds(65));
+            InkCastPresentation item;
+            try { item = await InkCastPresentation.ReadAsync(stream, _live, frameLifetime.Token).ConfigureAwait(false); }
+            catch (EndOfStreamException) when (_live && received) { return; }
+            if (_live && received) await Task.Delay(125, frameLifetime.Token).ConfigureAwait(false);
+            await _present(item, frameLifetime.Token).WaitAsync(frameLifetime.Token).ConfigureAwait(false);
+            await stream.WriteAsync(Received, frameLifetime.Token).ConfigureAwait(false);
+            received = true;
+        } while (_live);
     }
 
     private async Task ServePagesAsync(SslStream stream, CancellationToken token)

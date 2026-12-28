@@ -1,4 +1,5 @@
 using System.Buffers.Text;
+using System.Buffers.Binary;
 using System.Net;
 using System.Net.Security;
 using System.Net.Sockets;
@@ -117,6 +118,75 @@ public sealed class InkCastSessionTests
 
     private static byte[] Query(int step) =>
         Encoding.ASCII.GetBytes($"{{\"Version\":2,\"Type\":\"page\",\"Step\":{step}}}\n");
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PresentationRequiresApprovalAndAcknowledgesEachCompleteItem(bool live)
+    {
+        var received = new List<InkCastPresentation>();
+        using var stop = new CancellationTokenSource(Bound);
+        using var session = new InkCastSession(IPAddress.Loopback, present: (item, token) =>
+        {
+            token.ThrowIfCancellationRequested();
+            received.Add(item);
+            return Task.CompletedTask;
+        }, live: live);
+        var decision = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var serve = session.ExchangeAsync((_, _) => decision.Task, stop.Token);
+        var ticket = session.Ticket;
+        using (var stream = await Connect(session.Endpoint, ticket, stop.Token))
+        {
+            await stream.WriteAsync(Greeting(ticket, live ? "live" : "media"), stop.Token);
+            Assert.Contains("\"Type\":\"check\"", await Line(stream, stop.Token));
+            Assert.Empty(received);
+            decision.SetResult(true);
+            Assert.Contains("\"Type\":\"ready\"", await Line(stream, stop.Token));
+            var kind = live ? InkCastContent.LiveJpeg : InkCastContent.Pdf;
+            var name = live ? "" : "讲义.pdf";
+            byte[] content = live ? [255, 216, 255, 17] : "%PDF-1.7"u8.ToArray();
+            var packet = PresentationPacket(kind, name, content);
+            for (int index = 0; index < (live ? 2 : 1); index++)
+            {
+                await stream.WriteAsync(packet.AsMemory(0, 3), stop.Token);
+                await stream.WriteAsync(packet.AsMemory(3), stop.Token);
+                Assert.Contains("\"Type\":\"received\"", await Line(stream, stop.Token));
+            }
+            Assert.Equal(live ? 2 : 1, received.Count);
+            Assert.All(received, item =>
+            {
+                Assert.Equal(kind, item.Kind);
+                Assert.Equal(name, item.Name);
+                Assert.Equal(content, item.Bytes);
+            });
+        }
+        await serve.WaitAsync(Bound);
+    }
+
+    [Theory]
+    [InlineData(3, "../lesson.pdf", false, false)]
+    [InlineData(3, "lesson.pdf", true, false)]
+    [InlineData(1, "photo.jpg", false, false)]
+    [InlineData(4, "", true, true)]
+    public async Task InvalidPresentationHeadersAndMismatchedFileTypesAreRejected(int kind, string name, bool live, bool tooLarge)
+    {
+        byte[] wire = PresentationPacket((InkCastContent)kind, name, "%PDF-1.7"u8.ToArray());
+        if (tooLarge) BinaryPrimitives.WriteInt32BigEndian(wire.AsSpan(1), InkCastPresentation.MaxFrameBytes + 1);
+        using var packet = new MemoryStream(wire);
+        await Assert.ThrowsAsync<InvalidDataException>(() => InkCastPresentation.ReadAsync(packet, live, CancellationToken.None));
+    }
+
+    private static byte[] PresentationPacket(InkCastContent kind, string name, byte[] content)
+    {
+        var label = Encoding.UTF8.GetBytes(name);
+        byte[] packet = new byte[7 + label.Length + content.Length];
+        packet[0] = (byte)kind;
+        BinaryPrimitives.WriteInt32BigEndian(packet.AsSpan(1), content.Length);
+        BinaryPrimitives.WriteUInt16BigEndian(packet.AsSpan(5), (ushort)label.Length);
+        label.CopyTo(packet, 7);
+        content.CopyTo(packet, 7 + label.Length);
+        return packet;
+    }
 
     [Fact]
     public async Task PageControlRequiresApprovalThenAllowsStepsUntilTheBoardExpires()

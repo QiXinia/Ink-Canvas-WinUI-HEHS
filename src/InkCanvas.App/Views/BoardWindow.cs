@@ -2375,10 +2375,11 @@ public sealed partial class BoardWindow : Window
         }
     }
 
-    internal void InsertImage(BoardImageAsset asset)
+    internal bool InsertImage(BoardImageAsset asset)
     {
-        if (!_board.AddImage(asset)) return;
+        if (!_board.AddImage(asset)) return false;
         CurrentController.SelectElement(_board.GetSelectionElements().Single(element => element.Id == asset.Id));
+        return true;
     }
 
     private bool _mediaPicking;

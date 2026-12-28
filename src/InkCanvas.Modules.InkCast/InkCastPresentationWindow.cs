@@ -1,0 +1,308 @@
+using System.Numerics;
+using System.Runtime.InteropServices.WindowsRuntime;
+using InkCanvas.Controls.Controls;
+using InkCanvas.Controls.Theming;
+using InkCanvas.Core.Ink;
+using InkCanvas.Core.Localization;
+using InkCanvas.Host.Contracts;
+using InkCanvas.Ink;
+using InkCanvas.Ink.Rendering;
+using Microsoft.Graphics.Canvas;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
+using Windows.Graphics.DirectX;
+using Windows.Graphics.Imaging;
+using Windows.Storage.Pickers;
+using Windows.Storage.Streams;
+using WinRT.Interop;
+
+namespace InkCanvas.Modules.InkCast;
+
+internal sealed class InkCastPresentationWindow : Window
+{
+    private readonly ICanvasToolsHost _host;
+    private readonly CanvasToolTarget _target;
+    private readonly IInkCastPresentationHost _actions;
+    private readonly InkController _controller = new();
+    private readonly InkSurface _ink;
+    private readonly Grid _stage = new();
+    private readonly Image _image = new() { Stretch = Stretch.Fill };
+    private readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap };
+    private readonly WrapPanel _tools = new() { Spacing = 8 };
+    private readonly CancellationTokenSource _lifetime = new();
+    private readonly TouchIconButton _freeze, _pen, _marker, _eraser, _undo;
+    private readonly Button _insert, _openPdf, _insertPdf;
+    private InkCastPresentation _pdf;
+    private ImageFrame _frame;
+    private string _name;
+    private bool _live, _frozen, _closed, _busy;
+
+    private sealed record ImageFrame(byte[] Pixels, int Width, int Height);
+
+    internal InkCastPresentationWindow(ICanvasToolsHost host, CanvasToolTarget target, bool live)
+    {
+        _host = host;
+        _target = target;
+        _actions = host as IInkCastPresentationHost;
+        _live = live;
+        Title = Loc.T(live ? "app.inkCast.live" : "app.inkCast.media");
+        _controller.ConfigurePenColors(new InkColor(255, 237, 53, 48), new InkColor(255, 255, 216, 48));
+        _controller.ConfigureGestures(zoom: false, translate: false, rotate: false);
+        _controller.CurrentAttributes.BaseWidth = 4;
+        _ink = new InkSurface { Controller = _controller };
+        _stage.Children.Add(_image);
+        _stage.Children.Add(_ink);
+        _freeze = AddTool(Glyphs.Pause, "modules.other.visualizer.toolbar.freeze", ToggleFreezeAsync);
+        _pen = AddTool(Glyphs.Pen, "board.dock.pen", () => SetTool(InkTool.Pen));
+        _marker = AddTool(Glyphs.Highlight, "controls.boardPenPalette.highlighter", () => SetTool(InkTool.Highlighter));
+        _eraser = AddTool(Glyphs.Eraser, "board.toolbar.eraser", () => SetTool(InkTool.Eraser));
+        _undo = AddTool(Glyphs.Undo, "board.toolbar.undo", () => { _controller.Undo(); return Task.CompletedTask; });
+        _insert = Add("app.construction.insertBoard", InsertImageAsync);
+        _openPdf = Add("app.inkCast.openReceivedPdf", OpenPdfAsync);
+        _insertPdf = Add("app.inkCast.insertReceivedPdf", ImportPdfAsync);
+        var layout = new Grid { Padding = new Thickness(18), RowSpacing = 12 };
+        layout.RowDefinitions.Add(new() { Height = GridLength.Auto });
+        layout.RowDefinitions.Add(new() { Height = new GridLength(1, GridUnitType.Star) });
+        layout.RowDefinitions.Add(new() { Height = GridLength.Auto });
+        var preview = new Viewbox { Child = _stage, Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly };
+        Grid.SetRow(preview, 1);
+        Grid.SetRow(_status, 2);
+        layout.Children.Add(_tools);
+        layout.Children.Add(preview);
+        layout.Children.Add(_status);
+        void ApplyTheme()
+        {
+            var theme = layout.ActualTheme == ElementTheme.Dark ? 2 : 1;
+            layout.Background = PopupBrushes.WindowSurface(theme);
+            _status.Foreground = PopupBrushes.Foreground(theme);
+        }
+        layout.ActualThemeChanged += (_, _) => ApplyTheme();
+        layout.Loaded += (_, _) => ApplyTheme();
+        Content = layout;
+        host.ConfigureNormalWindow(this, 1040, 780);
+        WindowFrame.Attach(this, layout).UseMica();
+        Closed += (_, _) =>
+        {
+            _closed = true;
+            _lifetime.Cancel();
+            _lifetime.Dispose();
+            _pdf = null;
+            _frame = null;
+            _image.Source = null;
+            _ink.Dispose();
+        };
+        _status.Text = Loc.T("app.inkCast.waitingMedia");
+        Refresh();
+    }
+
+    private Button Add(string key, Func<Task> action)
+    {
+        var button = new Button { Content = Loc.T(key), MinHeight = 44 };
+        AddAction(button, action);
+        return button;
+    }
+
+    private TouchIconButton AddTool(string glyph, string key, Func<Task> action)
+    {
+        var button = new TouchIconButton { Glyph = glyph, Label = Loc.T(key), MinHeight = 48, MinWidth = 60 };
+        AutomationProperties.SetName(button, button.Label);
+        AddAction(button, action);
+        return button;
+    }
+
+    private void AddAction(Button button, Func<Task> action)
+    {
+        button.Click += async (_, _) =>
+        {
+            if (_busy || _controller.HasActiveInteraction) return;
+            _busy = true;
+            Refresh();
+            try { await action(); }
+            catch (OperationCanceledException) when (_closed) { }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException
+                or System.Runtime.InteropServices.COMException or ArgumentException)
+            {
+                if (!_closed) _status.Text = Loc.T("app.inkCast.failed");
+            }
+            finally
+            {
+                _busy = false;
+                if (!_closed) Refresh();
+            }
+        };
+        _tools.Children.Add(button);
+    }
+
+    private Task SetTool(InkTool tool)
+    {
+        _controller.Tool = tool;
+        return Task.CompletedTask;
+    }
+
+    private void Refresh()
+    {
+        bool annotate = _frame is not null && (!_live || _frozen);
+        _ink.IsHitTestVisible = annotate && !_busy;
+        _freeze.Visibility = _live ? Visibility.Visible : Visibility.Collapsed;
+        _freeze.Glyph = _frozen ? Glyphs.Play : Glyphs.Pause;
+        _freeze.Label = Loc.T(_frozen ? "modules.other.visualizer.toolbar.resumeLive" : "modules.other.visualizer.toolbar.freeze");
+        AutomationProperties.SetName(_freeze, _freeze.Label);
+        _freeze.IsEnabled = _frame is not null && !_busy;
+        _pen.IsSelected = annotate && _controller.Tool == InkTool.Pen;
+        _marker.IsSelected = annotate && _controller.Tool == InkTool.Highlighter;
+        _eraser.IsSelected = annotate && _controller.Tool == InkTool.Eraser;
+        foreach (var button in new Button[] { _pen, _marker, _eraser, _undo, _insert })
+        {
+            button.Visibility = _pdf is null ? Visibility.Visible : Visibility.Collapsed;
+            button.IsEnabled = annotate && !_busy;
+        }
+        foreach (var button in new[] { _openPdf, _insertPdf })
+        {
+            button.Visibility = _pdf is not null ? Visibility.Visible : Visibility.Collapsed;
+            button.IsEnabled = !_busy && _actions is not null;
+        }
+        _insert.IsEnabled &= _actions is not null && _target?.Kind == "board";
+    }
+
+    internal async Task ShowAsync(InkCastPresentation item, CancellationToken token)
+    {
+        if (_closed) throw new OperationCanceledException(token);
+        if (item.Kind == InkCastContent.Pdf)
+        {
+            _pdf = item;
+            _status.Text = item.Name;
+            Refresh();
+            return;
+        }
+        if (_frozen || _busy) return;
+        var frame = await DecodeAsync(item, token);
+        using var bitmap = SoftwareBitmap.CreateCopyFromBuffer(frame.Pixels.AsBuffer(),
+            BitmapPixelFormat.Bgra8, frame.Width, frame.Height, BitmapAlphaMode.Premultiplied);
+        var source = new SoftwareBitmapSource();
+        await source.SetBitmapAsync(bitmap).AsTask(token);
+        if (_closed || _frozen || _busy || (_live && item.Kind != InkCastContent.LiveJpeg)) return;
+        _frame = frame;
+        _name = _live ? Loc.T("app.inkCast.live") : Path.GetFileNameWithoutExtension(item.Name);
+        _stage.Width = 960f * frame.Width / Math.Max(frame.Width, frame.Height);
+        _stage.Height = 960f * frame.Height / Math.Max(frame.Width, frame.Height);
+        _image.Source = source;
+        _status.Text = _live ? Loc.T("app.inkCast.liveRunning") : item.Name;
+        Refresh();
+    }
+
+    internal void StreamEnded()
+    {
+        if (_closed || !_live) return;
+        _live = false;
+        _status.Text = Loc.T("app.inkCast.liveEnded");
+        Refresh();
+    }
+
+    private async Task ToggleFreezeAsync()
+    {
+        if (_frozen && _controller.Document.Strokes.Count > 0)
+        {
+            var confirm = new ContentDialog
+            {
+                XamlRoot = _stage.XamlRoot,
+                Title = Loc.T("app.inkCast.resumeTitle"),
+                Content = Loc.T("app.inkCast.resumeHint"),
+                PrimaryButtonText = Loc.T("modules.other.visualizer.toolbar.resumeLive"),
+                CloseButtonText = Loc.T("dialogs.common.cancel"),
+                DefaultButton = ContentDialogButton.Close
+            };
+            if (await confirm.ShowAsync() != ContentDialogResult.Primary || _closed || !_live) return;
+            _controller.ClearHandwriting();
+            _controller.History.Clear();
+        }
+        _frozen = !_frozen;
+        _status.Text = Loc.T(_frozen ? "app.inkCast.frozen" : "app.inkCast.liveRunning");
+    }
+
+    private async Task InsertImageAsync()
+    {
+        var frame = _frame;
+        if (frame is null || _actions is null || (_live && !_frozen)) return;
+        var token = _lifetime.Token;
+        var device = CanvasDevice.GetSharedDevice();
+        using var image = CanvasBitmap.CreateFromBytes(device, frame.Pixels, frame.Width, frame.Height,
+            DirectXPixelFormat.B8G8R8A8UIntNormalized, 96, CanvasAlphaMode.Premultiplied);
+        using var canvas = new CanvasRenderTarget(device, frame.Width, frame.Height, 96);
+        using var renderer = new StrokeRenderer();
+        var inkTransform = Matrix3x2.CreateScale(frame.Width / (float)_stage.Width, frame.Height / (float)_stage.Height);
+        using (var draw = canvas.CreateDrawingSession())
+        {
+            draw.DrawImage(image);
+            foreach (var stroke in _controller.Document.Strokes) renderer.Draw(draw, stroke, inkTransform);
+        }
+        using var output = new InMemoryRandomAccessStream();
+        await canvas.SaveAsync(output, CanvasBitmapFileFormat.Png).AsTask(token);
+        using var stream = output.AsStreamForRead();
+        stream.Position = 0;
+        byte[] bytes = new byte[stream.Length];
+        await stream.ReadExactlyAsync(bytes, token);
+        if (!_closed)
+            _status.Text = Loc.T(_actions.InsertPresentationImage(_target, _name + ".png", bytes, frame.Width, frame.Height)
+                ? "app.inkCast.insertedMedia" : "app.inkCast.boardChanged");
+    }
+
+    private async Task OpenPdfAsync()
+    {
+        var pdf = _pdf;
+        if (pdf is null || _actions is null) return;
+        var picker = new FileSavePicker { SuggestedFileName = Path.GetFileNameWithoutExtension(pdf.Name) };
+        picker.FileTypeChoices.Add("PDF", new List<string> { ".pdf" });
+        InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
+        var file = await picker.PickSaveFileAsync();
+        if (file is null || _closed) return;
+        await File.WriteAllBytesAsync(file.Path, pdf.Bytes, _lifetime.Token);
+        if (!_closed) await _actions.OpenPresentationPdfAsync(file.Path);
+    }
+
+    private async Task ImportPdfAsync()
+    {
+        var pdf = _pdf;
+        if (pdf is null || _actions is null) return;
+        string path = Path.Combine(Path.GetTempPath(), $"InkCanvas-{Guid.NewGuid():N}.pdf");
+        bool created = false;
+        try
+        {
+            await using (var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, true))
+            {
+                created = true;
+                await file.WriteAsync(pdf.Bytes, _lifetime.Token);
+            }
+            if (!_closed) await _actions.ImportPresentationPdfAsync(path);
+        }
+        finally
+        {
+            if (created)
+                try { File.Delete(path); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
+    }
+
+    private static async Task<ImageFrame> DecodeAsync(InkCastPresentation item, CancellationToken token)
+    {
+        using var input = new MemoryStream(item.Bytes, writable: false);
+        using var stream = input.AsRandomAccessStream();
+        var decoder = await BitmapDecoder.CreateAsync(stream).AsTask(token);
+        uint max = Math.Max(decoder.PixelWidth, decoder.PixelHeight);
+        if (max == 0 || max > 16000 || (ulong)decoder.PixelWidth * decoder.PixelHeight > 48_000_000)
+            throw new InvalidDataException("InkCast image size exceeded.");
+        double scale = Math.Min(1, (item.Kind == InkCastContent.LiveJpeg ? 960d : 2200d) / max);
+        var transform = new BitmapTransform
+        {
+            ScaledWidth = Math.Max(1u, (uint)(decoder.PixelWidth * scale)),
+            ScaledHeight = Math.Max(1u, (uint)(decoder.PixelHeight * scale)),
+            InterpolationMode = BitmapInterpolationMode.Fant
+        };
+        using var bitmap = await decoder.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied,
+            transform, ExifOrientationMode.RespectExifOrientation, ColorManagementMode.ColorManageToSRgb).AsTask(token);
+        byte[] data = new byte[checked(bitmap.PixelWidth * bitmap.PixelHeight * 4)];
+        bitmap.CopyToBuffer(data.AsBuffer());
+        return new(data, bitmap.PixelWidth, bitmap.PixelHeight);
+    }
+}

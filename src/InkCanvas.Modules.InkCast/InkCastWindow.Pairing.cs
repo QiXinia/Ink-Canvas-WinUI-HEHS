@@ -46,7 +46,9 @@ internal sealed partial class InkCastWindow
             {
                 Command(Loc.T("app.inkCast.receive"), () => PairAsync(false)),
                 Command(Loc.T("controls.assistant.send"), () => PairAsync(true)),
-                Command(Loc.T("app.inkCast.pages"), () => PairAsync(false, pages: true))
+                Command(Loc.T("app.inkCast.pages"), () => PairAsync(false, pages: true)),
+                Command(Loc.T("app.inkCast.media"), () => PairAsync(false, presentation: true)),
+                Command(Loc.T("app.inkCast.live"), () => PairAsync(false, presentation: true, live: true))
             }
         });
         _details.Header = Loc.T("app.inkCast.pair");
@@ -107,7 +109,7 @@ internal sealed partial class InkCastWindow
         _pairingText.Text = "";
     }
 
-    private async Task PairAsync(bool sending, bool pages = false)
+    private async Task PairAsync(bool sending, bool pages = false, bool presentation = false, bool live = false)
     {
         ClearPreview();
         if (_addresses.SelectedItem is not string text || !IPAddress.TryParse(text, out var local))
@@ -121,16 +123,20 @@ internal sealed partial class InkCastWindow
         var outgoing = sending ? Capture() : null;
         if (sending && outgoing is null) return;
         using var lifetime = new CancellationTokenSource();
-        using var session = new InkCastSession(local, outgoing, pages: pages ? NavigateAsync : null);
+        CanvasToolTarget target = presentation ? _host.CaptureTarget() : null;
+        InkCastPresentationWindow viewer = null;
+        using var session = new InkCastSession(local, outgoing, pages: pages ? NavigateAsync : null,
+            present: presentation ? ShowContentAsync : null, live: live);
         DispatcherTimer monitor = null;
         _cancel = lifetime;
         _pages = pages;
         try
         {
-            _transfer.Text = (pages ? Loc.T("app.inkCast.pages") :
+            _transfer.Text = (presentation ? Loc.T(live ? "app.inkCast.live" : "app.inkCast.media") :
+                pages ? Loc.T("app.inkCast.pages") :
                 sending ? Loc.T("controls.assistant.send") + " · " + Summary(outgoing) :
                 Loc.T("app.inkCast.receive")) + " · " + session.Endpoint;
-            _instructions.Text = Loc.T(pages ? "app.inkCast.pageHint" : "app.inkCast.pairHint");
+            _instructions.Text = Loc.T(presentation ? "app.inkCast.mediaHint" : pages ? "app.inkCast.pageHint" : "app.inkCast.pairHint");
             _allow.Content = Loc.T(pages ? "app.inkCast.pageApprove" : "app.inkCast.approve");
             _stop.Content = Loc.T("app.inkCast.stop");
             _allow.Visibility = _number.Visibility = Visibility.Collapsed;
@@ -151,7 +157,8 @@ internal sealed partial class InkCastWindow
             }
             var incoming = await session.ExchangeAsync(ConfirmPeerAsync, lifetime.Token);
             if (_closed || lifetime.IsCancellationRequested) return;
-            if (pages) _status.Text = Loc.T("app.inkCast.pageEnded");
+            if (presentation) _status.Text = Loc.T(live ? "app.inkCast.liveEnded" : "app.inkCast.receivedMedia");
+            else if (pages) _status.Text = Loc.T("app.inkCast.pageEnded");
             else if (incoming is not null) Stage(incoming);
             else _status.Text = Loc.T("app.inkCast.sent");
         }
@@ -170,6 +177,7 @@ internal sealed partial class InkCastWindow
             _pairedAddress = null;
             _cancel = null;
             _approval = null;
+            viewer?.StreamEnded();
             if (!_closed)
             {
                 ForgetTicket();
@@ -178,6 +186,34 @@ internal sealed partial class InkCastWindow
                 _main.Visibility = Visibility.Visible;
                 _body.ChangeView(null, 0, null);
             }
+        }
+
+        Task ShowContentAsync(InkCastPresentation item, CancellationToken token)
+        {
+            var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            if (!DispatcherQueue.TryEnqueue(async () =>
+            {
+                try
+                {
+                    token.ThrowIfCancellationRequested();
+                    if (_closed || !ReferenceEquals(_cancel, lifetime)) throw new OperationCanceledException(token);
+                    if (viewer is null)
+                    {
+                        viewer = new InkCastPresentationWindow(_host, target, live);
+                        if (live)
+                        {
+                            viewer.Closed += (_, _) => { if (ReferenceEquals(_cancel, lifetime)) StopPairing(); };
+                            _allow.Visibility = Visibility.Collapsed;
+                            _stop.Content = Loc.T("controls.desktopMcp.disconnect");
+                        }
+                        viewer.Activate();
+                    }
+                    await viewer.ShowAsync(item, token);
+                    completion.TrySetResult();
+                }
+                catch (Exception error) { completion.TrySetException(error); }
+            })) completion.TrySetCanceled();
+            return completion.Task;
         }
 
         void CheckBoard(object sender, object args)

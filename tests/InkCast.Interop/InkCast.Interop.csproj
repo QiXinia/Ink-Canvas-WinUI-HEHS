@@ -9,5 +9,6 @@
     <ProjectReference Include="..\..\src\InkCanvas.Core\InkCanvas.Core.csproj" />
     <Compile Include="..\..\src\InkCanvas.Modules.InkCast\InkAction.cs" Link="InkAction.cs" />
     <Compile Include="..\..\src\InkCanvas.Modules.InkCast\InkCastSession.cs" Link="InkCastSession.cs" />
+    <Compile Include="..\..\src\InkCanvas.Modules.InkCast\InkCastPresentation.cs" Link="InkCastPresentation.cs" />
   </ItemGroup>
 </Project>

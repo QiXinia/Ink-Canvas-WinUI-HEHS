@@ -14,7 +14,8 @@ public sealed partial class ShellController
     // Returning from annotation can restore the very same BoardWindow. Revoke
     // the old handle even when the window and all page instances are reused.
     private long _boardControlGeneration;
-    private sealed class CanvasToolsHost(ShellController shell) : ICanvasToolsHost, IInteractionHintsHost, IBoardPageControlHost
+    private sealed class CanvasToolsHost(ShellController shell) : ICanvasToolsHost, IInteractionHintsHost,
+        IBoardPageControlHost, IInkCastPresentationHost
     {
         public IAiDocumentBridge DocumentAi => shell._documentAi;
         public string DataDirectory => shell.Services.Store.Directory;
@@ -54,6 +55,23 @@ public sealed partial class ShellController
                 return Current() ? new BoardPageStatus(board.CurrentIndex + 1, board.PageCount, busy) : null;
             };
         }
+
+        public bool InsertPresentationImage(CanvasToolTarget target, string name, byte[] png, int width, int height)
+        {
+            if (target.Kind != "board" || !IsCurrent(target) || shell._board is not { } board ||
+                !target.CanEdit || target.Controller.HasActiveInteraction || target.Controller.Playback is not null)
+                return false;
+            var viewport = target.Controller.ViewCenter * 2;
+            var asset = ImageImport.Place(name, png, "image/png", new(width, height), viewport, target.Controller.ViewTransform);
+            return board.InsertImage(asset);
+        }
+
+        public Task OpenPresentationPdfAsync(string path) => shell.OpenPdfAsync(path);
+
+        public Task ImportPresentationPdfAsync(string path) =>
+            shell.Services.Modules.GetExport<IPdfWorkspaceService>() is { } pdf
+                ? pdf.ImportToBoardAsync(path)
+                : shell.NotifyAsync(Loc.T("app.notice.pdfModuleMissing.title"), Loc.T("app.notice.pdfModuleMissing.message"));
 
         public bool SwitchToMouse(CanvasToolTarget target, IReadOnlyList<InkStroke> dots)
         {

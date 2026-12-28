@@ -57,7 +57,7 @@ try {
     if (-not $SkipBuild) {
         $src = 'android/app/src/main/java/hehs/inkcanvas/qiqi'
         $files = @("$src/board/BoardModel.kt", "$src/board/BrushDynamics.kt", "$src/board/StrokeJson.kt", "$src/plugins/InkCastAction.kt",
-                   "$src/plugins/InkCastConnection.kt", "$src/plugins/InkCastScanner.kt",
+                   "$src/plugins/InkCastConnection.kt", "$src/plugins/InkCastMedia.kt", "$src/plugins/InkCastScanner.kt",
                    'android/app/src/test/java/hehs/inkcanvas/qiqi/plugins/InkCastInteropProbe.kt')
         & $Java -cp "$KotlinCompilerDirectory/*" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-stdlib -no-reflect -jvm-target 17 -classpath $classpath -d $classes $files
         Assert-InkCastCheck 'Kotlin probe build'

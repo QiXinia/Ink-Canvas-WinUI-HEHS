@@ -37,6 +37,13 @@ public interface IBoardPageControlHost
     Func<int, BoardPageStatus> CaptureBoardNavigation();
 }
 
+public interface IInkCastPresentationHost
+{
+    bool InsertPresentationImage(CanvasToolTarget target, string name, byte[] png, int width, int height);
+    Task OpenPresentationPdfAsync(string path);
+    Task ImportPresentationPdfAsync(string path);
+}
+
 public interface IAnalyticGeometryService
 {
     void Open();
