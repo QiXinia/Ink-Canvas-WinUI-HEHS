@@ -18,6 +18,8 @@ const { PresentationScreen } = await loadAdapter(
   });
 const { InkCastTransport } = await loadAdapter(
   new URL('../harmony/entry/src/main/ets/pages/InkCastTransport.ets', import.meta.url), {
+    '@kit.PerformanceAnalysisKit': 'export const hilog = {};',
+    'BuildProfile': 'export const DEBUG = false;',
     '@kit.NetworkKit': 'export const socket = { Protocol: { TLSv12: "TLSv1.2", TLSv13: "TLSv1.3" }, ' +
       'constructTLSSocketInstance: () => globalThis.projectionTestSocket };',
     '@kit.ArkTS': 'export const util = { TextDecoder: { create: () => ({ decodeToString: data => new TextDecoder().decode(data) }) }, ' +

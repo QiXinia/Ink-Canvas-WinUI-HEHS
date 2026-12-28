@@ -1,10 +1,19 @@
 import { socket } from '@kit.NetworkKit';
 import { util } from '@kit.ArkTS';
+import { hilog } from '@kit.PerformanceAnalysisKit';
+import type { BusinessError } from '@kit.BasicServicesKit';
+import { DEBUG } from 'BuildProfile';
 import type { InkAction } from './InkCastAction';
 import { InkCastFrames, InkCastMediaFrames, inkCastCertificatePem, inkCastGreeting } from './InkCastWire';
 import type { InkCastInvitation, InkCastPageState, InkCastMediaPacket } from './InkCastWire';
 import { InkCastPageChannel } from './InkCastPages';
 import { INKCAST_FRAME_ACK, InkCastProjectedFrames } from './InkCastPresentationWire';
+
+enum InkCastConnectionStage {
+  Bind = 'bind', Connect = 'connect', PeerCertificate = 'peer certificate', Greeting = 'greeting',
+  Number = 'number', Ready = 'ready', Closed = 'closed'
+}
+
 export interface InkCastBoundRoute {
   open(port: number, lost: () => void): Promise<socket.TLSSocket>;
   verified(): Promise<boolean>;
@@ -33,6 +42,7 @@ export class InkCastTransport {
   private onNumber: (number: string) => void;
   private onEnd: (ok: boolean, action: InkAction | null) => void;
   private onProjectFrame: (bytes: ArrayBuffer) => Promise<void>;
+  private diagnosticStage: InkCastConnectionStage = InkCastConnectionStage.Bind;
 
   constructor(peer: InkCastInvitation, outgoing: string, onNumber: (number: string) => void,
     onEnd: (ok: boolean, action: InkAction | null) => void,
@@ -72,9 +82,21 @@ export class InkCastTransport {
     this.timer = setTimeout(() => this.finish(false), delay);
   }
 
-  private finish(ok: boolean): void {
+  private trace(stage: InkCastConnectionStage, code: number = 0): void {
+    if (!DEBUG) return;
+    this.diagnosticStage = stage;
+    hilog.info(0, 'InkCastConnect', 'stage=%{public}s code=%{public}d', stage, code);
+  }
+
+  private errorCode(error: BusinessError): number {
+    return DEBUG && Number.isSafeInteger(error?.code) ? error.code : 0;
+  }
+
+  private finish(ok: boolean, code: number = 0): void {
     if (this.finished) return;
     this.finished = true;
+    if (code !== 0) this.trace(this.diagnosticStage, code);
+    this.trace(InkCastConnectionStage.Closed, code);
     if (this.timer !== -1) clearTimeout(this.timer);
     this.timer = -1;
     this.peer = null;
@@ -138,14 +160,15 @@ export class InkCastTransport {
     if (this.finished || peer === null) return;
     try {
       this.deadline(8000);
+      this.trace(InkCastConnectionStage.Bind);
       const route = this.easyTier;
       let tcp: socket.TLSSocket;
       if (route !== null) {
         try {
           tcp = await route.open(peer.port, () => { this.finish(false); this.onRouteLost(); });
-        } catch {
+        } catch (error) {
           if (!this.finished) {
-            this.finish(false);
+            this.finish(false, this.errorCode(error as BusinessError));
             this.onRouteLost();
           }
           return;
@@ -159,11 +182,12 @@ export class InkCastTransport {
         return;
       }
       this.tcp = tcp;
-      tcp.on('error', () => this.finish(false));
+      tcp.on('error', (error: BusinessError) => this.finish(false, this.errorCode(error)));
       tcp.on('close', () => { if (!this.sendingAck) this.finish(false); });
       tcp.on('message', (event: socket.SocketMessageInfo) => { void this.message(event.message); });
       if (route === null) await tcp.bind({ address: '0.0.0.0', port: 0 });
       if (this.finished) return;
+      this.trace(InkCastConnectionStage.Connect);
       await tcp.connect({
         address: { address: peer.address, port: peer.port },
         secureOptions: {
@@ -177,6 +201,7 @@ export class InkCastTransport {
         this.onRouteLost();
         return;
       }
+      this.trace(InkCastConnectionStage.PeerCertificate);
       const remote = await tcp.getRemoteCertificate();
       if (this.finished) return;
       if (remote.encodingFormat !== 0 && remote.encodingFormat !== 1) {
@@ -191,9 +216,10 @@ export class InkCastTransport {
         return;
       }
       this.authenticated = true;
+      this.trace(InkCastConnectionStage.Greeting);
       await tcp.send(inkCastGreeting(peer));
-    } catch {
-      this.finish(false);
+    } catch (error) {
+      this.finish(false, this.errorCode(error as BusinessError));
     }
   }
 
@@ -215,10 +241,12 @@ export class InkCastTransport {
         const wasReady = projected.ready;
         const frame = projected.accept(bytes);
         if (!hadNumber && projected.number) {
+          this.trace(InkCastConnectionStage.Number);
           this.deadline(120000);
           this.onNumber(projected.number);
         }
         if (!wasReady && projected.ready) {
+          this.trace(InkCastConnectionStage.Ready);
           this.expires = Date.now() + 1800000;
           this.deadline(45000);
           this.onReady();
@@ -242,10 +270,12 @@ export class InkCastTransport {
         const wasReady = presentation.ready;
         const acknowledged = presentation.accept(chunk);
         if (!hadNumber && presentation.number) {
+          this.trace(InkCastConnectionStage.Number);
           this.deadline(120000);
           this.onNumber(presentation.number);
         }
         if (!wasReady && presentation.ready) {
+          this.trace(InkCastConnectionStage.Ready);
           this.expires = Date.now() + (this.live || this.presentationKind > 0 ? 1800000 : 75000);
           this.deadline(this.live ? 30000 : this.presentationKind > 0 ? 45000 : 65000);
           this.onReady();
@@ -262,10 +292,12 @@ export class InkCastTransport {
         pages.accept(chunk);
         if (this.finished) return;
         if (!number && pages.number) {
+          this.trace(InkCastConnectionStage.Number);
           this.deadline(120000);
           this.onNumber(pages.number);
         }
         if (pages.approved && this.timer !== -1) {
+          this.trace(InkCastConnectionStage.Ready);
           // The ticket expires separately from the already approved page link.
           clearTimeout(this.timer);
           this.timer = -1;
@@ -277,6 +309,7 @@ export class InkCastTransport {
       const prior = frames.number;
       const reply = frames.accept(chunk);
       if (!prior && frames.number) {
+        this.trace(InkCastConnectionStage.Number);
         this.deadline(120000);
         this.onNumber(frames.number);
       }
@@ -286,8 +319,8 @@ export class InkCastTransport {
         await tcp.send(reply);
       }
       if (frames.done) this.finish(true);
-    } catch {
-      this.finish(false);
+    } catch (error) {
+      this.finish(false, this.errorCode(error as BusinessError));
     }
   }
 }

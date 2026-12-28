@@ -9,6 +9,8 @@ import { inkCastCertificatePem, inkCastGreeting, parseInkCastInvitation }
 // Certificate bytes and the ticket are synthetic and never reach a real socket.
 const { InkCastTransport } = await loadAdapter(
   new URL('../harmony/entry/src/main/ets/pages/InkCastTransport.ets', import.meta.url), {
+    '@kit.PerformanceAnalysisKit': 'export const hilog = { info: (...args) => globalThis.inkCastStageProbe?.push(args) };',
+    'BuildProfile': 'export const DEBUG = true;',
     '@kit.NetworkKit': 'export const socket = { Protocol: { TLSv12: "TLSv1.2", TLSv13: "TLSv1.3" }, ' +
       'constructTLSSocketInstance: () => globalThis.inkCastTestSocket };',
     '@kit.ArkTS': 'class Decoder { static create(...args) { return new Decoder(...args) } ' +
@@ -50,6 +52,21 @@ function connection(invitation = peer(), outgoing = '') {
     delete globalThis.inkCastTestSocket;
   }
 }
+
+test('debug pairing logs contain only known stage names and numeric error codes', async t => {
+  const records = [];
+  globalThis.inkCastStageProbe = records;
+  t.after(() => { delete globalThis.inkCastStageProbe; });
+  const { client, events, socket } = connection();
+  await client.connect();
+  socket.receive(check + ready);
+  events.get('error')({ code: 2300123, message: 'private fake connection details' });
+  assert.deepEqual(records.map(entry => entry.slice(3)), [
+    ['bind', 0], ['connect', 0], ['peer certificate', 0], ['greeting', 0],
+    ['number', 0], ['ready', 0], ['ready', 2300123], ['closed', 2300123]
+  ]);
+  assert.ok(records.every(entry => entry.length === 5 && entry[2] === 'stage=%{public}s code=%{public}d'));
+});
 
 test('ArkTS transport checks the selected certificate before greeting and never opens a mixed-mode page session', async () => {
   assert.throws(() => connection(peer(), 'not ink'));
