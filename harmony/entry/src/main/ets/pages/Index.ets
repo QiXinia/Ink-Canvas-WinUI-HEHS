@@ -67,6 +67,8 @@ import {
   PenPalette,
   PenNibRow,
   PenStyleGrid,
+  PenDynamicsPreview,
+  WritingChoices,
   TabletWritingBar,
   WritingLayoutPicker,
   WritingPages,
@@ -131,6 +133,7 @@ import type { DrawCommand, SceneSelectionInput, ISelectionElement } from '@inkca
 import type { AnnotatedPdfResult, PagePlacement } from '@inkcanvas/platform';
 import { InkStroke, InkColor, InkDocument, parseSettings, stringifySettings, createDefaultSettings, matrixToArray, transformPointByMatrix, PenNib, calibrationMultiplier, normalizePenOffset, PEN_OFFSET_LIMIT, toTaperKind, toPenStyle, toEraserRadius, resetToRecommendation, TaperKind, placeToolbar, summarizeInk, recognizeFromText, buildLectureNotes, shapeSnapOptions, t, languageTags, languageNativeName } from '@inkcanvas/core';
 import { SmartScriptMode, smartScriptOptions, StrokePathMode, PressureCurve, PressureCalibration } from '@inkcanvas/core';
+import type { PenDynamicsPreviewOptions } from '@inkcanvas/controls';
 import {
   pdfSearchIndex,
   AssistantProtocol,
@@ -539,6 +542,8 @@ struct Index {
   @State guideOpen: boolean = false;
   @State settingsOpen: boolean = false;
   @State settingsPage: SettingsPage = SettingsPage.General;
+  @State private writingSection: number = 0;
+  @State private writingPreview: PenDynamicsPreviewOptions | null = null;
   @State settingsQuery: string = '';
   @State private settingsSearching: boolean = false;
   @State settingsCategoryOpen: boolean = false;
@@ -3922,6 +3927,7 @@ struct Index {
         } else if (this.toolGroup === 'board') {
           this.ToolEntry(t('app.menu.laser'), 'laser')
           this.ToolEntry(t('app.smartScript.refinePage'), 'smartScriptPage')
+          this.ToolEntry(t('settings.writing.smartScript.title'), 'smartScriptSettings')
           this.ToolEntry(t('app.module.toolProfiles'), 'toolPresets')
           this.ToolEntry(t('app.menu.replay'), 'replay')
           this.ToolEntry(t('app.menu.formulaPlot'), 'formulaPlot')
@@ -4026,6 +4032,10 @@ struct Index {
     }
     if (page === SettingsPage.Storage) this.refreshStorageCounts();
     if (page === SettingsPage.Extensions) void this.refreshEasyTierNetworks();
+    if (page === SettingsPage.Writing) {
+      this.writingSection = 0;
+      this.writingPreview = null;
+    }
     this.settingsPage = page;
     this.settingsCategoryOpen = true;
     this.settingsSearching = false;
@@ -4303,47 +4313,56 @@ struct Index {
 
   @Builder
   SettingsContent() {
-    Scroll(this.settingsScroller) {
-      Column({ space: 5 }) {
-        if (this.windowWidth >= SETTINGS_WIDE_MIN_WIDTH) {
-          Text(settingsPageTitle(this.settingsPage)).fontSize(23).fontWeight(FontWeight.Medium)
-            .fontColor(themeTokens(this.dark).textPrimary).margin({ bottom: 6 })
-        }
-        if (this.settingsPage === SettingsPage.General) {
-          this.SettingsStartup()
-        } else if (this.settingsPage === SettingsPage.Writing) {
-          this.SettingsWriting()
-        } else if (this.settingsPage === SettingsPage.Canvas) {
-          this.SettingsCanvas()
-          this.SettingsInkToShape()
-        } else if (this.settingsPage === SettingsPage.Touch) {
-          this.SettingsGesture()
-          this.SettingsAdvanced()
-        } else if (this.settingsPage === SettingsPage.Appearance) {
-          this.SettingsAppearance()
-        } else if (this.settingsPage === SettingsPage.Presentation) {
-          this.SettingsBehavior()
-        } else if (this.settingsPage === SettingsPage.Lottery) {
-          this.SettingsRand()
-        } else if (this.settingsPage === SettingsPage.Extensions) {
-          this.SettingsExtensions()
-        } else if (this.settingsPage === SettingsPage.Backup) {
-          this.SettingsAutomation()
-        } else if (this.settingsPage === SettingsPage.Storage) {
-          this.SettingsStorage()
-        } else {
-          this.SettingsAbout()
-        }
+    Column() {
+      if (this.settingsPage === SettingsPage.Writing) {
+        Column({ space: 6 }) {
+          if (this.windowWidth >= SETTINGS_WIDE_MIN_WIDTH) {
+            Text(settingsPageTitle(this.settingsPage)).fontSize(23).fontWeight(FontWeight.Medium)
+              .fontColor(themeTokens(this.dark).textPrimary).width('100%')
+          }
+          this.WritingSectionPicker()
+          if (this.writingSection === 1) {
+            this.PenDynamicsHeader()
+          }
+        }.width('100%').constraintSize({ maxWidth: 780 }).padding({ left: 18, right: 18, top: 12, bottom: 6 })
       }
-      .width('100%')
-      .constraintSize({ maxWidth: 780 })
-      .padding({ left: 18, right: 18, top: 16, bottom: 20 })
-      .alignItems(HorizontalAlign.Start)
-    }
-    .width('100%')
-    .height('100%')
-    .align(Alignment.Top)
-    .scrollBar(BarState.Auto)
+      Scroll(this.settingsScroller) {
+        Column({ space: 5 }) {
+          if (this.windowWidth >= SETTINGS_WIDE_MIN_WIDTH && this.settingsPage !== SettingsPage.Writing) {
+            Text(settingsPageTitle(this.settingsPage)).fontSize(23).fontWeight(FontWeight.Medium)
+              .fontColor(themeTokens(this.dark).textPrimary).margin({ bottom: 6 })
+          }
+          if (this.settingsPage === SettingsPage.General) {
+            this.SettingsStartup()
+          } else if (this.settingsPage === SettingsPage.Writing) {
+            this.SettingsWriting()
+          } else if (this.settingsPage === SettingsPage.Canvas) {
+            this.SettingsCanvas()
+            this.SettingsInkToShape()
+          } else if (this.settingsPage === SettingsPage.Touch) {
+            this.SettingsGesture()
+            this.SettingsAdvanced()
+          } else if (this.settingsPage === SettingsPage.Appearance) {
+            this.SettingsAppearance()
+          } else if (this.settingsPage === SettingsPage.Presentation) {
+            this.SettingsBehavior()
+          } else if (this.settingsPage === SettingsPage.Lottery) {
+            this.SettingsRand()
+          } else if (this.settingsPage === SettingsPage.Extensions) {
+            this.SettingsExtensions()
+          } else if (this.settingsPage === SettingsPage.Backup) {
+            this.SettingsAutomation()
+          } else if (this.settingsPage === SettingsPage.Storage) {
+            this.SettingsStorage()
+          } else {
+            this.SettingsAbout()
+          }
+        }
+        .width('100%').constraintSize({ maxWidth: 780 })
+        .padding({ left: 18, right: 18, top: this.settingsPage === SettingsPage.Writing ? 0 : 16, bottom: 20 })
+        .alignItems(HorizontalAlign.Start)
+      }.width('100%').layoutWeight(1).align(Alignment.Top).scrollBar(BarState.Auto)
+    }.width('100%').height('100%')
   }
 
   @Builder
@@ -4433,7 +4452,7 @@ struct Index {
 
   @Builder
   SettingSlider(label: string, value: () => number, min: number, max: number, step: number,
-    onChanged: (value: number) => void, unit: string = '') {
+    onChanged: (value: number) => void, unit: string = '', onPreview?: (value: number) => void) {
     Column() {
       Row({ space: 12 }) {
         Text(label).fontSize(14).fontColor(themeTokens(this.dark).textPrimary).layoutWeight(1)
@@ -4447,6 +4466,7 @@ struct Index {
         .accessibilityText(label)
         .onChange((v: number, mode: SliderChangeMode) => {
           if (mode === SliderChangeMode.End || mode === SliderChangeMode.Click) onChanged(v);
+          else onPreview?.(v);
         })
     }.width('100%').padding({ left: 14, right: 14, top: 12 })
       .borderRadius(8).backgroundColor(themeTokens(this.dark).surfaceAlt)
@@ -4540,27 +4560,9 @@ struct Index {
     CanvasInkRenderer.drawCommands(ctx, [sceneCommandForStroke(stroke)]);
   }
 
-  @Builder
-  private SmartScriptModeSetting() {
-    if (this.windowWidth >= 790 && this.smartScriptStrengthLabels().every((label: string) => label.length <= 16)) {
-      Column({ space: 10 }) {
-        Text(t('settings.writing.smartScript.title')).fontSize(14).width('100%').fontColor(themeTokens(this.dark).textPrimary)
-        Row({ space: 4 }) {
-          ForEach(this.smartScriptStrengthLabels(), (label: string, i: number) => {
-            Button({ type: ButtonType.Normal }) {
-              Text(label).fontSize(13).maxLines(2).textAlign(TextAlign.Center)
-                .fontColor((this.settings.canvas.smartScript ?? 0) === i ? themeTokens(this.dark).accent : themeTokens(this.dark).textPrimary)
-            }.layoutWeight(1).height(44).borderRadius(7)
-              .backgroundColor((this.settings.canvas.smartScript ?? 0) === i ? themeTokens(this.dark).accentSoft : Color.Transparent)
-              .accessibilityText(label).accessibilitySelected((this.settings.canvas.smartScript ?? 0) === i)
-              .onClick(() => this.setSmartScriptMode(i))
-          }, (label: string, i: number) => i + ':' + label)
-        }.width('100%')
-      }.width('100%').padding(12).borderRadius(8).backgroundColor(themeTokens(this.dark).surfaceAlt)
-    } else {
-      this.SettingOptions(() => t('settings.writing.smartScript.title'), this.smartScriptStrengthLabels(),
-        () => this.settings.canvas.smartScript ?? 0, (mode: number) => this.setSmartScriptMode(mode))
-    }
+  private writingSectionLabels(): string[] {
+    return [t('settings.writing.section.pen'), t('settings.writing.section.dynamics'),
+      t('settings.writing.smartScript.title'), t('settings.writing.section.eraser')];
   }
 
   private smartScriptStrengthLabels(): string[] {
@@ -4573,9 +4575,65 @@ struct Index {
     this.saveSmartScriptSettings();
   }
 
+  private penDynamicsSample(): PenDynamicsPreviewOptions {
+    const canvas = this.settings.canvas;
+    return {
+      style: this.taperIndex, width: Math.max(5, this.widthMenu * 0.85), nib: canvas.penNib,
+      path: this.controller.CurrentAttributes.PathMode, curve: this.controller.CurrentAttributes.PressureCurve,
+      minimum: canvas.pressureMinimum ?? 0, maximum: canvas.pressureMaximum ?? 1,
+      sensitivity: canvas.pressureSensitivity ?? 1, hardware: canvas.UseHardwarePressure, tilt: canvas.UsePenTilt
+    };
+  }
+
+  private previewPressure(profile: string, value: number): void {
+    const options = this.penDynamicsSample();
+    if (profile === 'minimum') options.minimum = value / 100;
+    else if (profile === 'maximum') options.maximum = value / 100;
+    else options.sensitivity = value / 100;
+    this.writingPreview = options;
+  }
+
+  private resetPenDynamics(): void {
+    const defaults = createDefaultSettings().canvas;
+    const canvas = this.settings.canvas;
+    canvas.UseHardwarePressure = defaults.UseHardwarePressure;
+    canvas.UsePenTilt = defaults.UsePenTilt;
+    canvas.strokePathMode = defaults.strokePathMode;
+    canvas.pressureCurve = defaults.pressureCurve;
+    canvas.pressureSensitivity = defaults.pressureSensitivity ?? null;
+    canvas.pressureMinimum = defaults.pressureMinimum ?? null;
+    canvas.pressureMaximum = defaults.pressureMaximum ?? null;
+    canvas.RepairLiftHook = defaults.RepairLiftHook === true;
+    this.controller.RepairLiftHook = canvas.RepairLiftHook;
+    this.writingPreview = null;
+    this.savePenDynamics();
+  }
+
+  @Builder
+  private WritingSectionPicker() {
+    WritingChoices({ dark: this.dark, active: this.writingSection, labels: this.writingSectionLabels(),
+      columns: this.windowWidth >= 820 ? 4 : 2, onPick: (index: number) => {
+        this.settingsScroller.scrollEdge(Edge.Top);
+        this.writingPreview = null;
+        this.writingSection = index;
+      } })
+  }
+
   @Builder
   SettingsWriting() {
-    this.SettingSection(t('settings.writing.section.pen'))
+    if (this.writingSection === 0) {
+      this.SettingsPenStyle()
+    } else if (this.writingSection === 1) {
+      this.SettingsPenDynamics()
+    } else if (this.writingSection === 2) {
+      this.SettingsSmartScript()
+    } else {
+      this.SettingsEraser()
+    }
+  }
+
+  @Builder
+  private SettingsPenStyle() {
     Column({ space: 8 }) {
       Text(t('settings.writing.inkStyle.title')).fontSize(14).width('100%').fontColor(themeTokens(this.dark).textPrimary)
       PenStyleGrid({ current: this.taperIndex, dark: this.dark,
@@ -4597,6 +4655,40 @@ struct Index {
       this.applyPenWidths();
       this.touchSettings();
     })
+    this.SettingsInkWashAndHighlighter()
+  }
+
+  @Builder
+  private PenDynamicsHeader() {
+    Column({ space: 7 }) {
+      Row({ space: 8 }) {
+        Text(t('settings.writing.preview.title')).fontSize(14).layoutWeight(1)
+          .fontColor(themeTokens(this.dark).textPrimary)
+        Button(t('settings.shortcuts.dialog.restoreDefault'), { type: ButtonType.Normal }).fontSize(13)
+          .fontColor(themeTokens(this.dark).accent).backgroundColor(themeTokens(this.dark).accentSoft)
+          .constraintSize({ minHeight: 44, maxWidth: '58%' }).borderRadius(8).onClick(() => this.resetPenDynamics())
+      }.width('100%')
+      PenDynamicsPreview({ dark: this.dark, options: this.writingPreview ?? this.penDynamicsSample(),
+        paint: (context: CanvasRenderingContext2D, stroke: InkStroke) => this.paintSample(context, stroke) })
+    }.width('100%').padding(10).borderRadius(8).backgroundColor(themeTokens(this.dark).surfaceAlt)
+  }
+
+  @Builder
+  private SettingsPenDynamics() {
+    WritingChoices({ dark: this.dark, label: t('settings.writing.pathMode.title'), columns: 3,
+      labels: [t('settings.writing.pathMode.simple'), t('settings.writing.pathMode.curved'), t('settings.writing.pathMode.modeled')],
+      active: this.settings.canvas.strokePathMode ?? 0, onPick: (mode: number) => {
+        this.settings.canvas.strokePathMode = mode;
+        this.savePenDynamics();
+      } })
+    WritingChoices({ dark: this.dark, label: t('settings.writing.pressureCurve.title'), columns: this.windowWidth >= 350 ? 3 : 2,
+      labels: [t('settings.writing.pressureCurve.linear'), t('settings.writing.pressureCurve.const'),
+        t('settings.writing.pressureCurve.sqrt'), t('settings.writing.pressureCurve.cbrt'),
+        t('settings.writing.pressureCurve.pow2'), t('settings.writing.pressureCurve.pow3')],
+      active: this.settings.canvas.pressureCurve ?? 0, onPick: (curve: number) => {
+        this.settings.canvas.pressureCurve = curve;
+        this.savePenDynamics();
+      } })
     this.SettingToggle(t('settings.writing.hardwarePressure.title'), () => this.settings.canvas.UseHardwarePressure, (v: boolean) => {
       this.settings.canvas.UseHardwarePressure = v;
       this.touchSettings();
@@ -4605,35 +4697,35 @@ struct Index {
       this.settings.canvas.UsePenTilt = v;
       this.touchSettings();
     })
-    this.SettingOptions(() => t('settings.writing.pathMode.title'), [t('settings.writing.pathMode.simple'),
-      t('settings.writing.pathMode.curved'), t('settings.writing.pathMode.modeled')], () => this.settings.canvas.strokePathMode ?? 0,
-      (mode: number) => {
-        this.settings.canvas.strokePathMode = mode;
-        this.savePenDynamics();
-      })
-    this.SettingOptions(() => t('settings.writing.pressureCurve.title'), [t('settings.writing.pressureCurve.linear'),
-      t('settings.writing.pressureCurve.const'), t('settings.writing.pressureCurve.sqrt'), t('settings.writing.pressureCurve.cbrt'),
-      t('settings.writing.pressureCurve.pow2'), t('settings.writing.pressureCurve.pow3')], () => this.settings.canvas.pressureCurve ?? 0,
-      (mode: number) => {
-        this.settings.canvas.pressureCurve = mode;
-        this.savePenDynamics();
-      })
     this.SettingSlider(t('settings.writing.pressureSensitivity.title'), () => (this.settings.canvas.pressureSensitivity ?? 1) * 100,
       50, 180, 5, (value: number) => {
         this.settings.canvas.pressureSensitivity = Math.abs(value - 100) < 0.5 ? null : value / 100;
+        this.writingPreview = null;
         this.savePenDynamics();
-      }, '%')
+      }, '%', (value: number) => this.previewPressure('sensitivity', value))
     this.SettingSlider(t('settings.writing.pressureMin.title'), () => (this.settings.canvas.pressureMinimum ?? 0) * 100,
       0, 35, 5, (value: number) => {
         this.settings.canvas.pressureMinimum = value <= 0.5 ? null : value / 100;
+        this.writingPreview = null;
         this.savePenDynamics();
-      }, '%')
+      }, '%', (value: number) => this.previewPressure('minimum', value))
     this.SettingSlider(t('settings.writing.pressureMax.title'), () => (this.settings.canvas.pressureMaximum ?? 1) * 100,
       60, 100, 5, (value: number) => {
         this.settings.canvas.pressureMaximum = value >= 99.5 ? null : value / 100;
+        this.writingPreview = null;
         this.savePenDynamics();
-      }, '%')
-    this.SmartScriptModeSetting()
+      }, '%', (value: number) => this.previewPressure('maximum', value))
+    this.SettingToggle(t('settings.writing.repairLift.title'), () => this.settings.canvas.RepairLiftHook === true, (v: boolean) => {
+      this.settings.canvas.RepairLiftHook = v;
+      this.controller.RepairLiftHook = v;
+      this.touchSettings();
+    })
+  }
+
+  @Builder
+  private SettingsSmartScript() {
+    WritingChoices({ dark: this.dark, active: this.settings.canvas.smartScript ?? 0, columns: this.windowWidth >= 820 ? 4 : 2,
+      labels: this.smartScriptStrengthLabels(), onPick: (mode: number) => this.setSmartScriptMode(mode) })
     this.SettingInfo(() => t('settings.writing.smartScript.note'))
     this.SettingSlider(t('settings.writing.smartScript.characterSpacing'), () => (this.settings.canvas.smartScriptCharacterSpacing ?? 1) * 100,
       60, 180, 5, (value: number) => {
@@ -4655,6 +4747,10 @@ struct Index {
         this.settings.canvas.smartScriptAlignLines = value;
         this.saveSmartScriptSettings();
       })
+  }
+
+  @Builder
+  private SettingsInkWashAndHighlighter() {
     this.SettingSection(t('settings.writing.section.inkWash'))
     InkWashPreview({ brushWidth: this.settings.canvas.InkWashWidth, dryness: this.settings.canvas.InkWash.Dryness,
       angle: this.settings.canvas.InkWash.Angle, flatness: this.settings.canvas.InkWash.Flatness, dark: this.dark })
@@ -4696,15 +4792,13 @@ struct Index {
       this.controller.CurrentAttributes.HighlighterAlpha = v;
       this.touchSettings();
     })
-    this.SettingSection(t('settings.writing.section.eraser'))
+  }
+
+  @Builder
+  private SettingsEraser() {
     this.SettingToggle(t('settings.writing.speedEraser.title'), () => this.settings.canvas.SpeedEraser === true, (v: boolean) => {
       this.settings.canvas.SpeedEraser = v;
       this.controller.SpeedEraserEnabled = v;
-      this.touchSettings();
-    })
-    this.SettingToggle(t('settings.writing.repairLift.title'), () => this.settings.canvas.RepairLiftHook === true, (v: boolean) => {
-      this.settings.canvas.RepairLiftHook = v;
-      this.controller.RepairLiftHook = v;
       this.touchSettings();
     })
     this.SettingSlider(t('settings.writing.eraserDiameter.title'), () => this.activeEraserDiameter(),
@@ -11670,6 +11764,15 @@ struct Index {
     }
     if (id === 'smartScriptPage') {
       this.refineHandwriting(false);
+      return;
+    }
+    if (id === 'smartScriptSettings') {
+      this.toolsOpen = false;
+      this.paletteOpen = false;
+      this.shapeOpen = false;
+      this.selectSettingsPage(SettingsPage.Writing);
+      this.writingSection = 2;
+      this.settingsOpen = true;
       return;
     }
     if (id === 'paperScan' || id === 'visualizer') {

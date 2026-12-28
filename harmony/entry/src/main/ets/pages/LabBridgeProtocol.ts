@@ -170,8 +170,17 @@ export function labJavaScriptValue(data: Object): string {
   return JSON.stringify(data).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
 }
 
+function labFileName(name: string, suffixes: RegExp): string {
+  const clean = name.replace(/[\\/:*?"<>|\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, '_').trim();
+  const dot = clean.lastIndexOf('.');
+  if (dot < 1 || clean[0] === '.' || !suffixes.test(clean.substring(dot))) return '';
+  return Array.from(clean.substring(0, dot)).slice(0, 56).join('') + clean.substring(dot);
+}
+
+export function labImportName(name: string): string {
+  return labFileName(name, /^\.(csv|json|phyphox|xml)$/i);
+}
+
 export function labExportName(name: string): string {
-  const clean = name.replace(/[\\/:*?"<>|\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, '_').trim().slice(0, 110);
-  if (!/^[^.].*\.(csv|json|phyphox|zip|xlsx)$/i.test(clean)) return '';
-  return clean;
+  return labFileName(name, /^\.(csv|json|phyphox|zip|xlsx)$/i);
 }

@@ -290,6 +290,7 @@ export struct PhoneWorkspace {
     tools.push(new PhoneTool('highlighter', t('floatingBar.highlighter.label'), WindowsGlyph.HighlightWpf));
     tools.push(new PhoneTool('laser', t('app.menu.laser'), WindowsGlyph.Laser));
     tools.push(new PhoneTool('smartScriptPage', t('app.smartScript.refinePage'), WindowsGlyph.PenWpf));
+    tools.push(new PhoneTool('smartScriptSettings', t('settings.writing.smartScript.title'), WindowsGlyph.Settings));
     tools.push(new PhoneTool('shapes', t('board.toolbar.shape'), WindowsGlyph.ShapesWpf));
     tools.push(new PhoneTool('select', t('board.toolbar.select'), WindowsGlyph.SelectWpf));
     tools.push(new PhoneTool('mouse', t('modules.infinite.command.pan'), WindowsGlyph.Hand));

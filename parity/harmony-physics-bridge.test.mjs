@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { LabSampleBuffer, LabSensorClock } from '../harmony/platform/src/main/ets/device/LabSamples.ts';
 import { labAudioRate, labTonePcm } from '../harmony/platform/src/main/ets/device/LabAudioSignal.ts';
-import { decodeLabChartMetadata, encodeLabChartMetadata, labBase64Size, labExportName, labJavaScriptValue,
+import { decodeLabChartMetadata, encodeLabChartMetadata, labBase64Size, labExportName, labImportName, labJavaScriptValue,
   labUtf8Length, readLabRequest, validLabDataset, validLabFrame }
   from '../harmony/entry/src/main/ets/pages/LabBridgeProtocol.ts';
 import { InkCastProjectedFrames, inkCastPresentationPacket, validPresentationJpeg }
@@ -11,6 +11,25 @@ import { InkCastProjectedFrames, inkCastPresentationPacket, validPresentationJpe
 import { inkCastGreeting, parseInkCastInvitation } from '../harmony/entry/src/main/ets/pages/InkCastWire.ts';
 
 const frame = JSON.parse(readFileSync(new URL('../shared/presentation/v1.json', import.meta.url), 'utf8')).example;
+
+test('Harmony admits .phyphox files through the local bridge and bundles every offline experiment script', () => {
+  assert.equal(labImportName('oscillator.phyphox'), 'oscillator.phyphox');
+  assert.equal(labExportName('oscillator.PHYPHOX'), 'oscillator.PHYPHOX');
+  assert.equal(labImportName('oscillator.phyphox.exe'), '');
+  assert.equal(labImportName('oscillator.xml'), 'oscillator.xml');
+  assert.equal(labExportName('oscillator.xml'), '');
+  const longName = labImportName('🧪'.repeat(100) + '.phyphox');
+  assert.ok(longName.endsWith('.phyphox'));
+  assert.ok(Buffer.byteLength(longName) < 255);
+  const panel = readFileSync(new URL('../harmony/entry/src/main/ets/pages/PhysicsLabPanel.ets', import.meta.url), 'utf8');
+  const index = new URL('../harmony/entry/src/main/resources/rawfile/physics/index.html', import.meta.url);
+  const scripts = [...readFileSync(index, 'utf8').matchAll(/<script[^>]*src="([^"]+)"/g)].map(match => match[1]);
+  assert.ok(scripts.includes('format.js') && scripts.includes('analysis.js'));
+  for (const script of scripts) {
+    assert.ok(panel.includes(`['${script}', 'application/javascript']`));
+    assert.ok(readFileSync(new URL(script, index), 'utf8').length > 0);
+  }
+});
 
 test('sensor batches preserve a common boot-clock origin, discard stale runs, and remain bounded', () => {
   const buffer = new LabSampleBuffer();

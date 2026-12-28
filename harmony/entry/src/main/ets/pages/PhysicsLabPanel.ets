@@ -6,10 +6,10 @@ import { hilog } from '@kit.PerformanceAnalysisKit';
 import { DEBUG } from 'BuildProfile';
 import { fileIo, picker } from '@kit.CoreFileKit';
 import { currentLanguage, t } from '@inkcanvas/core';
-import { LabAudio, LabLocation, LabMotion, readDocumentBuffer, writeDocumentBytes } from '@inkcanvas/platform';
+import { LabAudio, LabLocation, LabMotion, coursewareFileName, readDocumentBuffer, writeDocumentBytes } from '@inkcanvas/platform';
 import type { LabAudioSamples, LabSamples } from '@inkcanvas/platform';
 import { IconGlyph, WindowsGlyph, panelBackground } from '@inkcanvas/controls';
-import { MAX_LAB_EXPORT, MAX_LAB_TEXT, labBase64Size, labExportName,
+import { MAX_LAB_EXPORT, MAX_LAB_TEXT, labBase64Size, labExportName, labImportName,
   labJavaScriptValue, readLabRequest, validLabFrame } from './LabBridgeProtocol';
 import type { LabFrame, LabRequest } from './LabBridgeProtocol';
 
@@ -330,17 +330,15 @@ export struct PhysicsLabPanel {
     const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
     try {
       const target = await new picker.DocumentViewPicker(context).select({ maxSelectNumber: 1,
-        fileSuffixFilters: [t('app.presentation.labTitle').replace(/\|/g, ' ') + '|.phyphox,.json,.csv,.xml'] });
+        fileSuffixFilters: [t('app.presentation.labTitle').replace(/\|/g, ' ') + '|.phyphox,.json,.csv,.xml', '*.*|.*'] });
       if (!this.visible || !target.length) return;
+      const name = labImportName(coursewareFileName(target[0]));
+      if (!name) throw new Error(t('app.presentation.invalid'));
       file = await fileIo.open(target[0], fileIo.OpenMode.READ_ONLY);
       const size = (await fileIo.stat(file.fd)).size;
       if (size < 1 || size > MAX_LAB_TEXT) throw new Error(t('app.presentation.invalid'));
       const bytes = await readDocumentBuffer(file.fd, size, t('app.presentation.invalid'));
       const content = util.TextDecoder.create('utf-8', { fatal: true }).decodeToString(new Uint8Array(bytes));
-      const rawName = target[0].split(/[?#]/)[0].split('/').pop() ?? '';
-      let name = rawName;
-      try { name = decodeURIComponent(rawName); } catch {}
-      name = name.replace(/[\\/:*?"<>|\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, '_').slice(0, 128);
       this.send(JSON.stringify({ type: 'file', name, content }));
     } finally {
       this.transferring = false;
@@ -366,7 +364,8 @@ export struct PhysicsLabPanel {
     this.transferring = true;
     try {
       const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
-      const paths = await new picker.DocumentViewPicker(context).save({ newFileNames: [name] });
+      const suffix = name.slice(name.lastIndexOf('.'));
+      const paths = await new picker.DocumentViewPicker(context).save({ newFileNames: [name], fileSuffixChoices: [suffix] });
       if (this.visible && paths.length) await writeDocumentBytes(paths[0], data);
     } finally { this.transferring = false; }
   }

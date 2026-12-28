@@ -36,6 +36,8 @@ export {
 export type { Swatch, PaletteSummary } from './src/main/ets/PenPaletteCatalog';
 export { PenPalette, PenNibRow } from './src/main/ets/PenPalette';
 export { PenStyleGrid } from './src/main/ets/PenStyleGrid';
+export { PenDynamicsPreview, WritingChoices } from './src/main/ets/WritingSettings';
+export type { PenDynamicsPreviewOptions } from './src/main/ets/PenPreview';
 export { SHAPE_MENU_ROWS, shapeCatalogSummary } from './src/main/ets/ShapePickerCatalog';
 export type { ShapeMenuEntry, ShapeCatalogSummary } from './src/main/ets/ShapePickerCatalog';
 export { ShapePicker, ShapePreviewCell, ShapeSymbol } from './src/main/ets/ShapePicker';
