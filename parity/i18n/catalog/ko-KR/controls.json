@@ -570,5 +570,6 @@
   "controls.teachingDiagram.measurement.dataPoint": "데이터 포인트 {0}",
   "controls.teachingDiagram.measurement.startTerminal": "시작 단자",
   "controls.teachingDiagram.measurement.endTerminal": "종료 단자",
-  "controls.boardNavigator.resetView": "보기 초기화"
+  "controls.boardNavigator.resetView": "보기 초기화",
+  "controls.selectionToolbar.smartScript": "Beautify handwriting"
 }

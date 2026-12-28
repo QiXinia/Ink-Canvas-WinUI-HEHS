@@ -13,7 +13,6 @@
   "settings.appearance.language.importFailed": "無法匯入語言包：{0}",
   "settings.appearance.language.unavailable": "未找到語言包，已回退英文。",
   "settings.appearance.language.optionFormat": "{0}（{1}）",
-
   "settings.window.title": "Ink Canvas 設定",
   "settings.topCard.note": "設定變更會自動儲存，部分設定需要重新啟動軟件後生效",
   "settings.topCard.restart": "重新啟動軟件",
@@ -22,15 +21,12 @@
   "settings.topCard.searchTitle": "重設設定 / 重新啟動軟件 / 關閉軟件",
   "settings.notice.restartFailed": "重新啟動失敗：無法啟動新的程式執行個體。",
   "settings.notice.restartFailedDetail": "重新啟動失敗：{0}",
-
   "settings.update.notStarted": "更新服務未啟動",
   "settings.update.lastChecked": "上次檢查 {0}",
   "settings.update.perSecond": "/秒",
-
   "settings.path.driveAccessible": "將自動儲存目錄設定為 D:\\Ink Canvas",
   "settings.path.documents": "文件目錄",
   "settings.path.documentsAccessible": "將自動儲存目錄設定為文件目錄",
-
   "settings.row.on": "開",
   "settings.row.off": "關",
   "settings.row.sliderRange": "範圍 {0} 到 {1}，步長 {2}",
@@ -44,7 +40,6 @@
   "settings.common.rebind": "重新綁定",
   "settings.common.rebindPosition": "重新綁定目前批註位置",
   "settings.common.days": "{0} 天",
-
   "settings.nav.general": "一般",
   "settings.nav.writing": "書寫與擦除",
   "settings.nav.canvas": "畫布與識別",
@@ -73,7 +68,6 @@
   "settings.nav.archive.keywords": "自動選項 預設目錄 檔案名稱 截圖 墨跡 自動儲存 歷史檔案清理",
   "settings.nav.storage.keywords": "配置 空間 快取 清理",
   "settings.nav.about.keywords": "關於 Ink Canvas Artistry 啟動選項 進階選項 版本 更新 日誌 診斷 說明",
-
   "settings.general.section.startup": "啟動行為",
   "settings.general.resume.title": "重新啟動電腦後的白板續接",
   "settings.general.resume.off": "關閉",
@@ -85,7 +79,6 @@
   "settings.general.foldAtStartup.note": "下次啟動時生效。",
   "settings.general.confirmExit.title": "關閉軟件時再次彈出視窗確認",
   "settings.general.section.appManagement": "應用程式管理",
-
   "settings.writing.section.pen": "書寫與筆尖",
   "settings.writing.preview.title": "畫筆預覽",
   "settings.writing.hardwarePressure.title": "使用硬件壓感",
@@ -156,7 +149,6 @@
   "settings.writing.speedEraser.note": "慢速擦除時縮小圓形擦頭，快速移動時擴大。",
   "settings.writing.eraserDiameter.title": "面積擦直徑",
   "settings.writing.eraserMode.title": "橡皮擦模式",
-
   "settings.canvas.section.image": "畫布與圖片",
   "settings.canvas.compress.title": "上傳圖片時將畫質壓縮至 1080P 及以下",
   "settings.canvas.hideInk.title": "結束畫板模式後隱藏墨跡",
@@ -179,7 +171,6 @@
   "settings.canvas.autoAlign.title": "自動對齊水平、垂直與 45° 方向",
   "settings.canvas.autoAlign.note": "停筆吸附後，繼續拖動可微調端點或頂點，抬筆確認。復原可恢復原筆跡。",
   "settings.canvas.alignAngle.title": "方向吸附容差 (度)",
-
   "settings.touch.section.transform": "觸控與變換",
   "settings.touch.penPriority.title": "壓感筆書寫優先",
   "settings.touch.penPriority.note": "筆尖落下後抑制同一螢幕上的手掌和手指輸入，其他螢幕仍可同時書寫。",
@@ -223,7 +214,6 @@
   "settings.touch.edgeGesture.title": "阻止 Windows 10/11 的邊緣手勢",
   "settings.touch.paramsInfo": "觸控參數根據驅動程式報告的接觸尺寸生效，可先使用校正區域測量。",
   "settings.touch.section.multiDisplay": "多顯示器書寫",
-
   "settings.appearance.section.theme": "主題與工具列",
   "settings.appearance.colorTheme.title": "顏色主題",
   "settings.appearance.floatBarText.title": "浮動工具列顯示文字註釋",
@@ -259,7 +249,6 @@
   "settings.appearance.autoFold.wxBoard": "進入「文香白板」時自動收起",
   "settings.appearance.autoFold.zyBoard": "進入「中原舊白板」時自動收起",
   "settings.appearance.autoFold.msWhiteboard": "進入「微軟 Whiteboard」時自動收起",
-
   "settings.presentation.section.navigation": "翻頁控制項",
   "settings.presentation.bottomArrows.title": "顯示 PPT 下方翻頁箭頭按鈕",
   "settings.presentation.bottomPage.title": "顯示 PPT 下方頁碼按鈕",
@@ -284,7 +273,6 @@
   "settings.presentation.autoPlay.title": "提示是否已啟用自動播放",
   "settings.presentation.noClearOnSelect.title": "PPT 選取時不清除墨跡",
   "settings.presentation.noClearOnSelect.note": "進入滑鼠模式時保留目前投影片的批註。",
-
   "settings.about.section.version": "版本與更新",
   "settings.about.versionFallback": "Ink Canvas · WinUI 3",
   "settings.about.currentVersion": "目前版本：{0}",
@@ -317,7 +305,6 @@
   "settings.about.developer": "本專案開發者: CJ Wu (ChangSakura)",
   "settings.about.originalDeveloper": "原專案開發者: XY Wang (WXRIW)",
   "settings.about.contributors": "原專案貢獻者: Kengwang、Raspberry Kan、jiajiaxd、CN-Ironegg、Clover Yan、STBBRD、ChangSakura",
-
   "settings.guide.shortcuts.title": "快捷鍵",
   "settings.guide.shortcuts.note": "檢視和自訂書寫、工具切換與課件放映快捷鍵",
   "settings.guide.writing.title": "書寫與選取",
@@ -330,7 +317,6 @@
   "settings.guide.card.clone.text": "選取選單提供複製、樣式、變換與刪除。開啟複製模式後，每次拖動會保留原物件並產生副本。",
   "settings.guide.card.gesture": "觸控手勢",
   "settings.guide.card.gesture.text": "雙指可平移和縮放畫布。手勢選項可控制雙指操作與手掌防誤觸。",
-
   "settings.shortcuts.reset.title": "還原全部快捷鍵",
   "settings.shortcuts.reset.action": "全部還原",
   "settings.shortcuts.section.edit": "書寫與編輯",
@@ -345,7 +331,6 @@
   "settings.shortcuts.dialog.occupied": "該組合鍵已被 Windows 或其他應用程式佔用。",
   "settings.shortcuts.accessible": "修改{0}快捷鍵，目前為 {1}",
   "settings.shortcuts.searchTitle": "{0}快捷鍵",
-
   "settings.lottery.peopleCount.title": "數字點名總人數",
   "settings.lottery.samplingMode.title": "點名方式",
   "settings.lottery.samplingMode.soft": "軟冷卻點名（預設）",
@@ -364,7 +349,6 @@
   "settings.lottery.rosterKeywords": "姓名 班級 匯入 TXT CSV TSV 貼上 儲存",
   "settings.lottery.rosterSaved": "已儲存 {0} 人的名單，抽選視窗已同步更新。",
   "settings.lottery.cooldownDisabled": "選擇軟冷卻點名後可調整。",
-
   "settings.storage.section.cache": "快取管理",
   "settings.storage.calculating": "正在統計…",
   "settings.storage.updateCache.title": "更新快取",
@@ -406,7 +390,6 @@
   "settings.storage.hasBackup": " · 已保留上一份配置",
   "settings.storage.inspectFailed": "統計未完成 · {0}",
   "settings.storage.openFailed": "無法開啟目錄 · {0}",
-
   "settings.archive.section.defaultDir": "預設存檔目錄",
   "settings.archive.manualDir.title": "手動存檔預設目錄",
   "settings.archive.autoDir.title": "白板自動存檔目錄",
@@ -494,13 +477,11 @@
   "settings.archive.reason.manualScreen": "手動螢幕存檔",
   "settings.archive.reason.entireBoard": "整板",
   "settings.archive.reason.annotation": "批註",
-
   "settings.display.all.title": "所有顯示器均可書寫",
   "settings.display.all.note": "關閉後可分別選擇允許螢幕批註的顯示器，支援多個觸控螢幕同時書寫。",
   "settings.display.primary": " · 主顯示器",
   "settings.display.requireAllOff": "請先關閉「所有顯示器均可書寫」，再單獨選擇顯示器。",
   "settings.display.info": "未啟用的顯示器可以直接操作下方程式。顯示器選擇會儲存，連線狀態變化後自動套用。不同螢幕上的觸控分別處理，同一螢幕仍遵循手勢與多指書寫設定。",
-
   "settings.extensions.section.native": "原生功能外掛",
   "settings.extensions.native.info": "安裝、更新和開關設定在重新啟動後生效。",
   "settings.extensions.native.pending": "模組狀態在主工具列啟動後顯示。",
@@ -561,10 +542,8 @@
   "settings.extensions.cardUpdateSuffix": "下載與更新",
   "settings.extensions.cardRetrySuffix": "重新啟動後重試",
   "settings.extensions.cardRetry": "重試",
-
   "settings.search.placeholder": "尋找設定",
   "settings.search.noResults": "沒有找到相關設定",
-
   "settings.require.touch": "未偵測到已就緒的觸控螢幕，請連接觸控螢幕並安裝驅動程式。",
   "settings.require.powerPoint": "請先啟用 PowerPoint 支援。",
   "settings.require.powerPointCom": "未偵測到 PowerPoint 或已啟用的 WPS 演示 COM 介面，請安裝對應的桌面版應用程式。",
@@ -588,7 +567,6 @@
   "settings.require.autoDelete": "請先啟用定期自動刪除。",
   "settings.require.easiNoteFold": "請先啟用希沃白板自動收起。",
   "settings.require.autoClear": "請先在「畫布與識別」中啟用切換到滑鼠模式後自動清屏。",
-
   "settings.general.resetRecommended.title": "還原推薦設定",
   "settings.general.endSession.title": "結束目前會話",
   "settings.general.exitSession.action": "結束",
@@ -601,6 +579,9 @@
   "settings.canvas.section.recognition": "墨跡識別",
   "settings.appearance.toolbar.desktop": "桌面工具列",
   "settings.appearance.toolbar.floating": "懸浮工具列",
+  "settings.appearance.toolbar.layout": "平板書寫佈局",
+  "settings.appearance.toolbar.topWriting": "頂部書寫列",
+  "settings.appearance.toolbar.focus": "專注書寫",
   "settings.appearance.toolbar.fold": "收起",
   "settings.appearance.toolbar.detach": "分離",
   "settings.appearance.reduceMotion.title": "減少動效（應用程式內）",
@@ -655,5 +636,22 @@
   "settings.backup.import.title": "匯入 Ink Canvas 設定",
   "settings.backup.import.message": "匯入的設定將取代目前應用程式設定。",
   "settings.notice.imported": "設定已匯入",
-  "settings.notice.importFailed": "無法匯入設定，請選擇有效的 Ink Canvas 設定檔案。"
+  "settings.notice.importFailed": "無法匯入設定，請選擇有效的 Ink Canvas 設定檔案。",
+  "settings.writing.pathMode.title": "路徑模式",
+  "settings.writing.pathMode.simple": "標準直連",
+  "settings.writing.pathMode.curved": "曲線擬合 (Catmull-Rom)",
+  "settings.writing.pathMode.modeled": "物理建模 (彈簧阻尼)",
+  "settings.writing.pressureCurve.title": "壓力曲線",
+  "settings.writing.pressureCurve.linear": "線性",
+  "settings.writing.pressureCurve.const": "恆定",
+  "settings.writing.pressureCurve.sqrt": "平方根 (輕壓敏感)",
+  "settings.writing.pressureCurve.cbrt": "立方根 (超輕壓)",
+  "settings.writing.pressureCurve.pow2": "二次曲線 (偏重壓)",
+  "settings.writing.pressureCurve.pow3": "三次曲線 (強重壓)",
+  "settings.writing.smartScript.title": "線上智慧筆跡美化",
+  "settings.writing.smartScript.note": "書寫時即時去除抖動、保留尖角、拉平基線並協調字形傾斜度與高度，可隨時復原。",
+  "settings.writing.smartScript.off": "關閉",
+  "settings.writing.smartScript.subtle": "輕度",
+  "settings.writing.smartScript.balanced": "標準",
+  "settings.writing.smartScript.strong": "強力"
 }

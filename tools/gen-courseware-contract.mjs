@@ -12,6 +12,8 @@ const check = process.argv.includes('--check');
 const constants = {
   RENDERER_ORIGIN: source.origin, OFFICE_RENDERER_URL: source.origin + source.entry,
   CHUNK: source.chunkBytes, MAX_DOCUMENT: source.documentBytes, MAX_FRAME: source.pageResultChars, MAX_PAGES: source.maxPages,
+  MAX_PDF_DOCUMENT: source.pdf.documentBytes, MAX_PDF_PAGES: source.pdf.maxPages,
+  MAX_PDF_REVISION: source.pdf.inkRevisionBytes,
   SCAN_PAGE_LIMIT: source.scanner.pageLimit, SCAN_PAGE_CHARS: source.scanner.pageChars,
   SCAN_TEXT_LIMIT: source.scanner.galleryChars, SCAN_EDGE: source.scanner.maxEdge,
   SCAN_MIN_CROSS: source.scanner.minimumCross
@@ -25,6 +27,10 @@ assert(resources.every(([name]) => /^[a-z0-9][a-z0-9.-]*\.(js|gz|html)$/.test(na
 assert(source.methods.every(name => /^[a-z][a-zA-Z0-9]+$/.test(name)));
 assert.equal(source.version, 1);
 assert(source.chunkBytes > 0 && source.chunkBytes <= 196608);
+assert(Number.isInteger(source.pdf.documentBytes) && source.pdf.documentBytes >= source.documentBytes);
+assert(Number.isInteger(source.pdf.inkRevisionBytes) && source.pdf.inkRevisionBytes > 0 &&
+  source.pdf.inkRevisionBytes < source.pdf.documentBytes);
+assert(Number.isInteger(source.pdf.maxPages) && source.pdf.maxPages >= source.maxPages);
 assert(source.scanner.pageChars <= source.pageResultChars && source.scanner.galleryChars < source.documentBytes);
 assert(source.scanner.filters.length === 6 && source.scanner.filters.every(key => /^[A-Za-z.]+$/.test(key)));
 assert.deepEqual(Object.keys(source.fileOpenTypes).sort(), [...Object.keys(source.types), 'pdf'].sort());
@@ -51,8 +57,11 @@ const kt = [header, 'package hehs.inkcanvas.qiqi.features', '', 'internal object
   '    val assets = mapOf(', ktMap(resources), '    )',
   '    val methods = setOf(', source.methods.map(name => '        ' + quote(name)).join(',\n'), '    )', '}', ''].join('\n');
 const js = [header, 'window.scanContract = Object.freeze(' + quote(source.scanner, null, 2) + ');', ''].join('\n');
+const pdfJs = [header, ...['CHUNK', 'MAX_PDF_DOCUMENT', 'MAX_PDF_PAGES', 'MAX_PDF_REVISION']
+  .map(key => 'export const ' + key + ' = ' + quote(constants[key]) + ';'), ''].join('\n');
 const generated = new Map([
   ['harmony/entry/src/main/resources/rawfile/courseware/scan-contract.js', js],
+  ['harmony/entry/src/main/resources/rawfile/pdf-fallback/limits.js', pdfJs],
   ['harmony/entry/src/main/ets/pages/OfficeContract.ts', ts],
   ['android/app/src/main/java/hehs/inkcanvas/qiqi/features/OfficeContract.kt', kt]
 ]);

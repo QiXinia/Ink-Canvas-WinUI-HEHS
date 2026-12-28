@@ -570,5 +570,6 @@
   "controls.teachingDiagram.measurement.dataPoint": "डेटा बिंदु {0}",
   "controls.teachingDiagram.measurement.startTerminal": "प्रारंभ टर्मिनल",
   "controls.teachingDiagram.measurement.endTerminal": "अंत टर्मिनल",
-  "controls.boardNavigator.resetView": "दृश्य रीसेट करें"
+  "controls.boardNavigator.resetView": "दृश्य रीसेट करें",
+  "controls.selectionToolbar.smartScript": "Beautify handwriting"
 }

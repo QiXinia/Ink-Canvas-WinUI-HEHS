@@ -570,5 +570,6 @@
   "controls.teachingDiagram.measurement.dataPoint": "数据点 {0}",
   "controls.teachingDiagram.measurement.startTerminal": "起始端子",
   "controls.teachingDiagram.measurement.endTerminal": "结束端子",
-  "controls.boardNavigator.resetView": "复位"
+  "controls.boardNavigator.resetView": "复位",
+  "controls.selectionToolbar.smartScript": "智能美化笔迹"
 }

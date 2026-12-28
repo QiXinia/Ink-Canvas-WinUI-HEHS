@@ -570,5 +570,6 @@
   "controls.teachingDiagram.measurement.dataPoint": "データ ポイント {0}",
   "controls.teachingDiagram.measurement.startTerminal": "始点端子",
   "controls.teachingDiagram.measurement.endTerminal": "終点端子",
-  "controls.boardNavigator.resetView": "ビューをリセット"
+  "controls.boardNavigator.resetView": "ビューをリセット",
+  "controls.selectionToolbar.smartScript": "Beautify handwriting"
 }

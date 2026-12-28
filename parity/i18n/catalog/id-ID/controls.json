@@ -570,5 +570,6 @@
   "controls.teachingDiagram.measurement.dataPoint": "Titik data {0}",
   "controls.teachingDiagram.measurement.startTerminal": "Ujung awal",
   "controls.teachingDiagram.measurement.endTerminal": "Ujung akhir",
-  "controls.boardNavigator.resetView": "Atur ulang tampilan"
+  "controls.boardNavigator.resetView": "Atur ulang tampilan",
+  "controls.selectionToolbar.smartScript": "Beautify handwriting"
 }

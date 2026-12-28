@@ -570,5 +570,6 @@
   "controls.teachingDiagram.measurement.dataPoint": "Datapunkt {0}",
   "controls.teachingDiagram.measurement.startTerminal": "Startpol",
   "controls.teachingDiagram.measurement.endTerminal": "Slutpol",
-  "controls.boardNavigator.resetView": "Nulstil visning"
+  "controls.boardNavigator.resetView": "Nulstil visning",
+  "controls.selectionToolbar.smartScript": "Beautify handwriting"
 }

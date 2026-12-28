@@ -570,5 +570,6 @@
   "controls.teachingDiagram.measurement.dataPoint": "Data point {0}",
   "controls.teachingDiagram.measurement.startTerminal": "Start terminal",
   "controls.teachingDiagram.measurement.endTerminal": "End terminal",
-  "controls.boardNavigator.resetView": "Reset view"
+  "controls.boardNavigator.resetView": "Reset view",
+  "controls.selectionToolbar.smartScript": "Beautify handwriting"
 }

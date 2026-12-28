@@ -167,7 +167,7 @@
 
   const { PDFArray, PDFRef, PDFStream, PDFPageTree, PDFPageLeaf, PDFInvalidObject } = PDFLib;
   const planError = () => new Error('无法安全整理此 PDF');
-  const maxPlanPages = 1000;
+  const maxPlanPages = 2000;
 
   // Validate every parent before walking inherited attributes. A flat result must keep
   // the same leaf references so internal links, widgets and bookmarks still identify them.

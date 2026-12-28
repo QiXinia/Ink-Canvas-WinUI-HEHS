@@ -570,5 +570,6 @@
   "controls.teachingDiagram.measurement.dataPoint": "نقطة بيانات {0}",
   "controls.teachingDiagram.measurement.startTerminal": "طرف البداية",
   "controls.teachingDiagram.measurement.endTerminal": "طرف النهاية",
-  "controls.boardNavigator.resetView": "إعادة تعيين العرض"
+  "controls.boardNavigator.resetView": "إعادة تعيين العرض",
+  "controls.selectionToolbar.smartScript": "Beautify handwriting"
 }

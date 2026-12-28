@@ -570,5 +570,6 @@
   "controls.teachingDiagram.measurement.dataPoint": "Point de données {0}",
   "controls.teachingDiagram.measurement.startTerminal": "Extrémité de départ",
   "controls.teachingDiagram.measurement.endTerminal": "Extrémité de fin",
-  "controls.boardNavigator.resetView": "Réinitialiser la vue"
+  "controls.boardNavigator.resetView": "Réinitialiser la vue",
+  "controls.selectionToolbar.smartScript": "Beautify handwriting"
 }

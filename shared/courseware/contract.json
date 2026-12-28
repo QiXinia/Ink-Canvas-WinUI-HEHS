@@ -6,6 +6,11 @@
   "documentBytes": 50331648,
   "pageResultChars": 8388608,
   "maxPages": 1000,
+  "pdf": {
+    "documentBytes": 226492416,
+    "inkRevisionBytes": 16777216,
+    "maxPages": 2000
+  },
   "scanner": {
     "pageLimit": 24,
     "pageChars": 8388608,

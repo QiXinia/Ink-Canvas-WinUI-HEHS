@@ -41,3 +41,44 @@ test('file handles never open a user path, unregistered name or URL', async () =
     await assert.rejects(fileIo.open(name, fileIo.OpenMode.READ_ONLY));
   ensureClosed();
 });
+
+test('closing a document cancels queued thumbnail requests before reaching the viewer', async () => {
+  const methods = [];
+  context({
+    async invoke(source) {
+      const { method } = parseCall(source);
+      methods.push(method);
+      if (method === 'page') return 1;
+      if (method === 'status') return 'error:stale render reached the viewer';
+      return true;
+    }
+  }, { rows: [], files: {} });
+  const source = new production.OfficePageSource();
+  const thumbnail = source.thumbnail(0);
+  const rejected = assert.rejects(thumbnail, /requestNotSubmitted/);
+  await source.close();
+  await rejected;
+  assert.deepEqual(methods, ['close']);
+  ensureClosed();
+});
+
+test('an in-flight page bitmap is released if switching retires its document', async () => {
+  context({ async invoke() { return true; } }, { rows: [], files: {} });
+  const source = new production.OfficePageSource();
+  const started = Promise.withResolvers();
+  const complete = Promise.withResolvers();
+  let released = 0;
+  source.renderPage = async () => {
+    started.resolve();
+    await complete.promise;
+    return { bitmap: { release() { released++; } } };
+  };
+  const page = source.render(0);
+  const rejected = assert.rejects(page, /requestNotSubmitted/);
+  await started.promise;
+  const closing = source.close();
+  complete.resolve();
+  await Promise.all([closing, rejected]);
+  assert.equal(released, 1);
+  ensureClosed();
+});

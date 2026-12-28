@@ -1,7 +1,9 @@
 """Verify that both app packages actually ship the same offline document engine.
 
 Run after building both clients. Pass explicit .apk or .hap paths for single-package checks.
+Use --office-only for the standalone Office device harness.
 """
+import argparse
 import hashlib
 import json
 from pathlib import Path
@@ -10,17 +12,19 @@ from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parent.parent
 ENGINE = ROOT / "harmony/entry/src/main/resources/rawfile/courseware"
+PDF_ENGINE = ENGINE.parent / "pdf-fallback"
 CONTRACT = json.loads((ROOT / "shared/courseware/contract.json").read_text(encoding="utf-8"))
 LOCALES = json.loads((ROOT / "parity/i18n/locales.json").read_text(encoding="utf-8"))["locales"]
 
 
-def verify(path):
+def verify(path, include_pdf=True):
     android = path.suffix == ".apk"
     if not android and path.suffix != ".hap":
         raise ValueError(f"Expected APK or HAP: {path}")
     base = "assets/" if android else "resources/rawfile/courseware/"
     assets = {name for files in CONTRACT["resources"].values() for name in files}
     notices = {p.name for p in ENGINE.iterdir() if p.name.endswith((".LICENSE", ".ATTRIBUTION", ".SOURCE.txt"))}
+    pdf_assets = sorted(file for file in PDF_ENGINE.rglob("*") if file.is_file()) if include_pdf else []
     issues = []
     with ZipFile(path) as package:
         entries = package.namelist()
@@ -46,6 +50,9 @@ def verify(path):
             compare(base + packaged, ENGINE / name)
         if base + "x2t.wasm" in entries:
             issues.append("Android unpacked the converter. The bridge requires the original gzip bytes.")
+        pdf_base = "assets/pdf-fallback/" if android else "resources/rawfile/pdf-fallback/"
+        for file in pdf_assets:
+            compare(pdf_base + file.relative_to(PDF_ENGINE).as_posix(), file)
         for font in ("FluentSystemIcons.ttf", "FluentSystemIcons-Regular.ttf"):
             entry = "assets/" + font if android else "resources/rawfile/fonts/" + font
             compare(entry, ROOT / "src/InkCanvas.App/Assets" / font)
@@ -73,13 +80,18 @@ def verify(path):
     if issues:
         print(f"FAIL {path.name}", *issues, sep="\n  ")
         return False
-    print(f"PASS {path.name} - {len(assets)} renderer assets, {len(notices)} notices, both icon fonts, {language_count} JSON locales")
+    pdf_summary = f", {len(pdf_assets)} PDF assets" if include_pdf else ""
+    print(f"PASS {path.name} - {len(assets)} renderer assets{pdf_summary}, {len(notices)} notices, both icon fonts, {language_count} JSON locales")
     return True
 
 
 if __name__ == "__main__":
-    paths = [Path(arg) for arg in sys.argv[1:]] or [
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--office-only", action="store_true")
+    parser.add_argument("paths", type=Path, nargs="*")
+    options = parser.parse_args()
+    paths = options.paths or [
         ROOT / "android/app/build/outputs/apk/debug/app-debug.apk",
         ROOT / "harmony/entry/build/default/outputs/default/entry-default-unsigned.hap",
     ]
-    sys.exit(0 if all([verify(file) for file in paths]) else 1)
+    sys.exit(0 if all([verify(file, include_pdf=not options.office_only) for file in paths]) else 1)

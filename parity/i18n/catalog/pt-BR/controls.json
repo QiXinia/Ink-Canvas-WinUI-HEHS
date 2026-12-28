@@ -570,5 +570,6 @@
   "controls.teachingDiagram.measurement.dataPoint": "Ponto de dados {0}",
   "controls.teachingDiagram.measurement.startTerminal": "Terminal inicial",
   "controls.teachingDiagram.measurement.endTerminal": "Terminal final",
-  "controls.boardNavigator.resetView": "Redefinir visualização"
+  "controls.boardNavigator.resetView": "Redefinir visualização",
+  "controls.selectionToolbar.smartScript": "Beautify handwriting"
 }

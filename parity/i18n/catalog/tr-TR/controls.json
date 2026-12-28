@@ -570,5 +570,6 @@
   "controls.teachingDiagram.measurement.dataPoint": "Veri noktası {0}",
   "controls.teachingDiagram.measurement.startTerminal": "Başlangıç ucu",
   "controls.teachingDiagram.measurement.endTerminal": "Bitiş ucu",
-  "controls.boardNavigator.resetView": "Görünümü sıfırla"
+  "controls.boardNavigator.resetView": "Görünümü sıfırla",
+  "controls.selectionToolbar.smartScript": "Beautify handwriting"
 }

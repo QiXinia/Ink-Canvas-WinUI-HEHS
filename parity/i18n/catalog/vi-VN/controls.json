@@ -570,5 +570,6 @@
   "controls.teachingDiagram.measurement.dataPoint": "Điểm dữ liệu {0}",
   "controls.teachingDiagram.measurement.startTerminal": "Đầu mút bắt đầu",
   "controls.teachingDiagram.measurement.endTerminal": "Đầu mút kết thúc",
-  "controls.boardNavigator.resetView": "Đặt lại chế độ xem"
+  "controls.boardNavigator.resetView": "Đặt lại chế độ xem",
+  "controls.selectionToolbar.smartScript": "Beautify handwriting"
 }

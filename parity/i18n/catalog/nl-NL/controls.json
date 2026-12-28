@@ -570,5 +570,6 @@
   "controls.teachingDiagram.measurement.dataPoint": "Gegevenspunt {0}",
   "controls.teachingDiagram.measurement.startTerminal": "Beginpunt",
   "controls.teachingDiagram.measurement.endTerminal": "Eindpunt",
-  "controls.boardNavigator.resetView": "Weergave herstellen"
+  "controls.boardNavigator.resetView": "Weergave herstellen",
+  "controls.selectionToolbar.smartScript": "Beautify handwriting"
 }

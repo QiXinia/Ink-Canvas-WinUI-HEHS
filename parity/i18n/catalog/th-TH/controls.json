@@ -570,5 +570,6 @@
   "controls.teachingDiagram.measurement.dataPoint": "จุดข้อมูล {0}",
   "controls.teachingDiagram.measurement.startTerminal": "จุดปลายเริ่มต้น",
   "controls.teachingDiagram.measurement.endTerminal": "จุดปลายสิ้นสุด",
-  "controls.boardNavigator.resetView": "รีเซ็ตมุมมอง"
+  "controls.boardNavigator.resetView": "รีเซ็ตมุมมอง",
+  "controls.selectionToolbar.smartScript": "Beautify handwriting"
 }

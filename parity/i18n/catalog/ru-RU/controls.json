@@ -570,5 +570,6 @@
   "controls.teachingDiagram.measurement.dataPoint": "Точка данных {0}",
   "controls.teachingDiagram.measurement.startTerminal": "Начальная точка",
   "controls.teachingDiagram.measurement.endTerminal": "Конечная точка",
-  "controls.boardNavigator.resetView": "Сбросить вид"
+  "controls.boardNavigator.resetView": "Сбросить вид",
+  "controls.selectionToolbar.smartScript": "Beautify handwriting"
 }
