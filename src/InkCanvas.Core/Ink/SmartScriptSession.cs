@@ -38,9 +38,9 @@ public sealed class SmartScriptSession
         {
             var original = baseline[i];
             var next = suggested?.GetValueOrDefault(original);
-            bool joins = contacts.Locked[i] is not null && contacts.Root(i) == contacts.Root(live.Count - 1);
+            bool joins = contacts.Grouped[i] && contacts.Root(i) == contacts.Root(live.Count - 1);
             if (next is null && (!joins || ReferenceEquals(live[i], original))) continue;
-            var replacement = Constrain(original, live[i], next ?? original, contacts.Locked[i], Vector2.Zero,
+            var replacement = Constrain(original, live[i], next ?? original, contacts.Locked[i], contacts.Grouped[i] ? Vector2.Zero : null,
                 i == live.Count - 1 || joins ? 0.04f : 0.36f, spacingOnly: false);
             if (ReferenceEquals(replacement, live[i])) continue;
             _origins.Add(replacement, new Origin(original, replacement.GeometryVersion));
@@ -59,7 +59,7 @@ public sealed class SmartScriptSession
         var offsets = new Dictionary<int, (List<float> X, List<float> Y)>();
         for (int i = 0; i < original.Count; i++)
         {
-            if (contacts.Locked[i] is null) continue;
+            if (!contacts.Grouped[i]) continue;
             int root = contacts.Root(i);
             if (!offsets.TryGetValue(root, out var values)) offsets[root] = values = ([], []);
             Vector2 delta = refined[i].Bounds.Center - original[i].Bounds.Center;
@@ -75,7 +75,7 @@ public sealed class SmartScriptSession
         {
             var locked = contacts.Locked[i];
             var next = refined[i];
-            if (locked is not null)
+            if (contacts.Grouped[i])
                 next = Constrain(original[i], original[i], next, locked, deltas[contacts.Root(i)], spacingOnly || explicitLayout ? 1e-6f : 0.04f, spacingOnly);
             else if (deltas.TryGetValue(i, out var limited))
             {
@@ -134,22 +134,40 @@ public sealed class SmartScriptSession
             var root = contacts.Root(i);
             boxes[root] = boxes.GetValueOrDefault(root).Union(strokes[i].Bounds);
         }
-        // A side stroke can belong to the same glyph without touching the
-        // body. Clamp the two together or the body alone may stop short.
-        bool AttachSide(int side, int body)
+        var limits = boxes.ToDictionary(pair => pair.Key, _ => new Clearance());
+        void Separate(int a, int b)
         {
-            if (contacts.Locked[side] is not null || !movement.ContainsKey(body)) return false;
+            if (boxes[a].Left > boxes[b].Left) (a, b) = (b, a);
+            Clearance.Separate(limits[a], limits[b], boxes[a], boxes[b]);
+        }
+
+        // A hook between two bodies must not attach to the first one seen.
+        // Defer all unions until the bounded scan has resolved the nearest
+        // candidate. Equidistant alternatives stay separate.
+        var sides = new Dictionary<int, (int Body, float Distance)>();
+        bool ConsiderSide(int side, int body)
+        {
+            if (contacts.Grouped[side] || !movement.ContainsKey(body)) return false;
             var stroke = strokes[side];
             if (stroke.Attributes.EffectiveColor != strokes[body].Attributes.EffectiveColor || stroke.Count < 3
                 || !SmartScriptEngine.IsSideComponent(boxes[side], stroke.Points[0].Position,
                     stroke.Points[^1].Position, false, boxes[body])) return false;
-            contacts.Join(body, side);
-            contacts.Locked[side] = new bool[stroke.Count];
+            float distance = Vector2.DistanceSquared(boxes[side].Center, boxes[body].Center);
+            if (sides.TryGetValue(side, out var previous))
+            {
+                if (distance > previous.Distance) return false;
+                if (previous.Body >= 0) Separate(side, previous.Body);
+                if (distance == previous.Distance)
+                {
+                    sides[side] = (-1, distance);
+                    return false;
+                }
+            }
+            sides[side] = (body, distance);
             return true;
         }
 
         var ordered = boxes.OrderBy(pair => pair.Value.Left).ToArray();
-        var limits = boxes.ToDictionary(pair => pair.Key, _ => new Clearance());
         int comparisons = 200_000;
         for (int i = 0; i < ordered.Length; i++)
         {
@@ -160,16 +178,16 @@ public sealed class SmartScriptSession
                 if (other.Left - box.Right > 36f) break;
                 if (--comparisons < 0) return false;
                 if (strokes[id].InkLayerIndex != strokes[otherId].InkLayerIndex) continue;
-                if (AttachSide(id, otherId) || AttachSide(otherId, id)) continue;
-                Clearance.Separate(limits[id], limits[otherId], box, other);
+                if (ConsiderSide(id, otherId) || ConsiderSide(otherId, id)) continue;
+                Separate(id, otherId);
             }
         }
-        foreach (var (id, _) in ordered)
+        foreach (var (side, match) in sides)
         {
-            int root = contacts.Root(id);
-            if (id == root) continue;
-            limits[root].Intersect(limits[id]);
-            boxes[root] = boxes[root].Union(boxes[id]);
+            if (match.Body < 0) continue;
+            contacts.Join(match.Body, side);
+            limits[match.Body].Intersect(limits[side]);
+            boxes[match.Body] = boxes[match.Body].Union(boxes[side]);
         }
         foreach (var (id, _) in ordered)
         {
@@ -192,12 +210,13 @@ public sealed class SmartScriptSession
     }
 
     private static InkStroke Constrain(InkStroke original, InkStroke current, InkStroke proposed, bool[] locked,
-        Vector2 translation, float threshold, bool spacingOnly)
+        Vector2? groupTranslation, float threshold, bool spacingOnly)
     {
         if (original.Count != proposed.Count || current.Count != original.Count) return current;
         var bounds = original.Bounds;
-        float limit = locked is not null ? .75f : Math.Clamp(MathF.Max(bounds.Width, bounds.Height) * .085f, 1.1f, 3f);
-        var shift = locked is null ? Vector2.Zero : proposed.Bounds.Center - bounds.Center;
+        float limit = groupTranslation.HasValue ? .75f : Math.Clamp(MathF.Max(bounds.Width, bounds.Height) * .085f, 1.1f, 3f);
+        var shift = groupTranslation.HasValue ? proposed.Bounds.Center - bounds.Center : Vector2.Zero;
+        var translation = groupTranslation.GetValueOrDefault();
         bool changed = false;
         var points = new InkPoint[original.Count];
         for (int i = 0; i < points.Length; i++)
@@ -221,6 +240,8 @@ public sealed class SmartScriptSession
 
     private sealed class Contacts(int count)
     {
+        // A detached stroke shares layout motion without owning contact points.
+        public readonly bool[] Grouped = new bool[count];
         public readonly bool[][] Locked = new bool[count][];
         private readonly int[] _parents = Enumerable.Range(0, count).ToArray();
 
@@ -234,7 +255,11 @@ public sealed class SmartScriptSession
             return i;
         }
 
-        public void Join(int left, int right) => _parents[Root(right)] = Root(left);
+        public void Join(int left, int right)
+        {
+            Grouped[left] = Grouped[right] = true;
+            _parents[Root(right)] = Root(left);
+        }
     }
 
     private static Contacts FindContacts(IReadOnlyList<InkStroke> strokes)
