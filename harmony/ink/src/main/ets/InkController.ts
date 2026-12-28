@@ -1697,6 +1697,17 @@ export class InkController {
     this.finishPointer(sample, false);
   }
 
+  FinishStrokesBeforeViewportChange(): void {
+    this.FlushTouchLift();
+    for (const id of this._liveIds.slice()) {
+      const stroke = this._live.get(id);
+      if (stroke === undefined) continue;
+      this.removeLive(id);
+      stroke.complete();
+      if (stroke.Count > 0) this.commitStrokes([stroke], 'ink');
+    }
+  }
+
   private clearTouchLift(): void {
     this.pendingTouchLift = null;
     if (this.reconnectTimer >= 0) clearTimeout(this.reconnectTimer);

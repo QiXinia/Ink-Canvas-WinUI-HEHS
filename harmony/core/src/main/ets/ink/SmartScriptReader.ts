@@ -8,6 +8,8 @@ import { refineScriptGeometry, scriptInkSegmentsTouch } from './SmartScriptGeome
 const MAX_READER_POINTS = 256;
 const MAX_READER_MOVE = 0.8;
 const READER_EDGE = 4;
+const MAX_ANNOTATIONS = 4096;
+const MAX_ANNOTATION_POINTS = 250000;
 const MAX_CONTACT_CHECKS = 30000;
 
 export interface ReaderInkOptions {
@@ -20,17 +22,27 @@ export interface ReaderInkOptions {
 }
 
 function mayTouchReaderInk(stroke: InkStroke, existing: InkStroke[]): boolean {
-  const search = stroke.bounds().inflate(MAX_READER_MOVE + 1);
+  if (existing.length > MAX_ANNOTATIONS) return true;
+  const search = stroke.bounds();
   const points = stroke.Points;
-  let budget = MAX_CONTACT_CHECKS;
+  let remainingPoints = MAX_ANNOTATION_POINTS;
+  let remainingChecks = MAX_CONTACT_CHECKS;
   for (const other of existing) {
-    if (other === stroke || other.Count === 0 || !search.intersects(other.bounds())) continue;
+    if (other === stroke || other.Count === 0) continue;
+    // Computing an uncached bounding box also walks the old stroke's points.
+    remainingPoints -= other.Count;
+    if (remainingPoints < 0) return true;
+    const bounds = other.bounds();
+    const pad = MAX_READER_MOVE + (stroke.Attributes.BaseWidth + other.Attributes.BaseWidth) * 0.5;
+    if (!Number.isFinite(pad)) return true;
+    if (search.Left - pad > bounds.Right || search.Right + pad < bounds.Left ||
+      search.Top - pad > bounds.Bottom || search.Bottom + pad < bounds.Top) continue;
     const target = other.Points;
     for (let i = 1; i < points.length; i++) {
       const a = points[i - 1];
       const b = points[i];
       for (let j = 0; j < Math.max(1, target.length - 1); j++) {
-        if (--budget < 0) return true;
+        if (--remainingChecks < 0) return true;
         const c = target[j];
         const d = target[Math.min(j + 1, target.length - 1)];
         const clearance = (Math.max(a.Width, b.Width, stroke.Attributes.BaseWidth) +
@@ -47,8 +59,9 @@ export function refineReaderPen(stroke: InkStroke, existing: InkStroke[], option
     !Number.isFinite(options.strength) || options.strength <= 0 || !isRawSmartScriptInk(stroke) || stroke.InkWash !== null ||
     stroke.Count < 5 || stroke.Count > MAX_READER_POINTS) return stroke;
   const bounds = stroke.bounds();
-  if (bounds.Left <= READER_EDGE || bounds.Top <= READER_EDGE || bounds.Right >= options.width - READER_EDGE ||
-    bounds.Bottom >= options.height - READER_EDGE) return stroke;
+  const edge = READER_EDGE + MAX_READER_MOVE;
+  if (bounds.Left <= edge || bounds.Top <= edge || bounds.Right >= options.width - edge ||
+    bounds.Bottom >= options.height - edge) return stroke;
   const points = stroke.Points;
   const last = points.length - 1;
   let length = 0;

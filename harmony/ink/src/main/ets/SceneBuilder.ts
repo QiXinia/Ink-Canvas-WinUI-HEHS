@@ -286,21 +286,24 @@ export class CommittedStrokeCommands {
   private layerVersion: number = -1;
   private orderedLayerCount: number = 0;
   private orderedSmooth: boolean = false;
+  private orderedOffset: string = '';
   private ordered: DrawCommand[] | null = null;
 
-  forDocument(document: InkDocument, smooth: boolean, layerVersion: number): DrawCommand[] {
+  forDocument(document: InkDocument, smooth: boolean, layerVersion: number, offset: Matrix3x2 | null = null): DrawCommand[] {
     this.updateDocument(document);
+    const offsetKey = offset === null ? '' : matrixToArray(offset).join(',');
     if (this.ordered !== null && this.orderedSmooth === smooth && this.layerVersion === layerVersion &&
-      this.orderedLayerCount === document.InkLayerCount) return this.ordered;
+      this.orderedLayerCount === document.InkLayerCount && this.orderedOffset === offsetKey) return this.ordered;
     let strokes = document.Strokes;
     if (document.InkLayerCount > 1) {
       strokes = strokes.slice().sort((a: InkStroke, b: InkStroke) =>
         a.InkLayerIndex - b.InkLayerIndex || (a.LayerOrder ?? Number.MAX_SAFE_INTEGER) -
         (b.LayerOrder ?? Number.MAX_SAFE_INTEGER));
     }
-    this.ordered = strokes.map((stroke: InkStroke) => this.get(stroke, smooth));
+    this.ordered = strokes.map((stroke: InkStroke) => this.get(stroke, smooth, offset));
     this.orderedLayerCount = document.InkLayerCount;
     this.orderedSmooth = smooth;
+    this.orderedOffset = offsetKey;
     this.layerVersion = layerVersion;
     return this.ordered;
   }

@@ -98,6 +98,9 @@ export class PdfReadingLayout {
   split(stroke: InkStroke, active: number): PdfStrokePart[] {
     if (stroke.Count === 0 || !this.pages[active]) return [];
     const origin = this.pages[active];
+    const bounds = stroke.bounds();
+    if (bounds.Left >= 0 && bounds.Top >= 0 && bounds.Right <= origin.width() &&
+      bounds.Bottom <= origin.height()) return [];
     const parts: PdfStrokePart[] = [];
     const first = stroke.Points[0];
     let page = this.nearest(first.X + origin.Left, first.Y + origin.Top);

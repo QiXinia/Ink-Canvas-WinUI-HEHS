@@ -809,6 +809,7 @@ struct Index {
   @State pdfSingleCover: boolean = true;
   @State pdfWideGutter: boolean = false;
   @State pdfReadingImages: PdfReadingImage[] = [];
+  private readonly pdfPageCommands: Map<number, CommittedStrokeCommands> = new Map<number, CommittedStrokeCommands>();
   private pdfRendering: boolean = false;
   private pdfWanted: number[] = [];
   private pdfOnScreen: number[] = [];
@@ -3825,6 +3826,7 @@ struct Index {
       const nextWidth = Number(newValue.width);
       const nextHeight = Number(newValue.height);
       const sizeChanged = nextWidth !== this.windowWidth || nextHeight !== this.windowHeight;
+      if (sizeChanged && this.mode === 'courseware') this.controller.FinishStrokesBeforeViewportChange();
       this.windowWidth = nextWidth;
       this.windowHeight = nextHeight;
       this.updateCoursewareTransform();
@@ -8976,16 +8978,23 @@ struct Index {
       };
     }
     if (!hiddenInk && this.pdfReading !== null) {
-      committed = committed.slice();
+      const nearby: DrawCommand[] = [];
       const active = this.pdfReading.pages[this.coursewareIndex];
       for (const page of this.pdfReadingImages) {
         if (page.index === this.coursewareIndex) continue;
         const bounds = this.pdfReading.pages[page.index];
         const offset = new Matrix3x2(1, 0, 0, 1, bounds.Left - active.Left, bounds.Top - active.Top);
-        for (const stroke of this.courseware.pageDocument(page.index).Strokes) {
-          committed.push(sceneCommandForStroke(stroke, this.inkSmoothEnabled, offset));
+        let cache = this.pdfPageCommands.get(page.index);
+        if (cache === undefined) {
+          cache = new CommittedStrokeCommands();
+          this.pdfPageCommands.set(page.index, cache);
+        }
+        for (const command of cache.forDocument(this.courseware.pageDocument(page.index), this.inkSmoothEnabled, 0, offset)) {
+          nearby.push(command);
         }
       }
+      // The active page stays last so ordinary pen-up can append to the existing composited layer.
+      if (nearby.length > 0) committed = nearby.concat(committed);
     }
     const scene = buildSceneFromCommands(
       committed, null, selection, matrixToArray(this.controller.ViewTransform),
@@ -10229,6 +10238,7 @@ struct Index {
     this.pdfWindowKey = '';
     this.pdfWanted = [];
     this.pdfOnScreen = [];
+    this.pdfPageCommands.clear();
     this.pdfProgressSize = 0;
     this.pdfReadingImages = [];
     setTimeout(() => released.forEach(bitmap => { void bitmap.release(); }), 100);
@@ -10384,6 +10394,9 @@ struct Index {
         }
       }
       this.pdfOnScreen = visible;
+      for (const index of this.pdfPageCommands.keys()) {
+        if (index === this.coursewareIndex || !visible.includes(index)) this.pdfPageCommands.delete(index);
+      }
       this.queuePdfRender();
     }
     const bitmaps: PdfReadingImage[] = [];
