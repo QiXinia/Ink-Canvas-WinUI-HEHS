@@ -41,6 +41,7 @@ export interface SceneSelectionInput {
   Right: number;
   Bottom: number;
   RotationRadians: number;
+  ScreenHandles?: HandlePoint[];
 }
 
 function buildStroke(input: SceneStrokeInput): InkStroke {
@@ -371,7 +372,8 @@ export function buildSceneFromCommands(
     scene.Selection = {
       Bounds: [selection.Left, selection.Top, selection.Right, selection.Bottom],
       RotationRadians: selection.RotationRadians,
-      Handles: handles
+      Handles: selection.ScreenHandles ?? handles,
+      ScreenSpace: selection.ScreenHandles !== undefined
     };
   }
   return scene;

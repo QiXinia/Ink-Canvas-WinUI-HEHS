@@ -1,11 +1,12 @@
 // @parity src/InkCanvas.Controls/Controls/FloatingBar.cs
 // 四卡布局：拖动把手 / 主栏 / 手势 / PPT 退出牌。平板与 2in1 使用同一组件。
 import { t } from '@inkcanvas/core';
-import { FLOATING_BAR_BUTTONS, FloatingBarButton } from './FloatingBarCatalog';
+import { FLOATING_BAR_BUTTONS, FloatingBarButton, isInkEditingCommand } from './FloatingBarCatalog';
 import { ThemeTokens, themeTokens } from './ThemeTokens';
 import { IconGlyph, INK_ICON_REGULAR, symbolForButton } from './IconGlyph';
 import { barCollapseTransition } from './Motion';
 import { WindowsGlyph } from './WindowsGlyphs';
+import { ShapeSymbol } from './ShapePicker';
 
 @Component
 export struct FloatingBar {
@@ -14,9 +15,11 @@ export struct FloatingBar {
   @Prop showLabels: boolean = false;
   @Prop uiScale: number = 1;
   @Prop selectedId: string = 'pen';
+  @Prop allowInkCommands: boolean = true;
+  @Prop canUndo: boolean = false;
+  @Prop canRedo: boolean = false;
+  @Prop canClear: boolean = false;
   @Prop folded: boolean = false;
-  // 用户主动展开后覆盖“窄屏自动折叠”，避免点击胶囊却仍被宽度规则压回折叠态。
-  @State forceExpanded: boolean = false;
   @Prop pptActive: boolean = false;
   @Prop textIconFallback: boolean = true;
   // 能力门控由 entry 探测后传入（controls 不直接依赖 platform）。
@@ -28,7 +31,7 @@ export struct FloatingBar {
   @Prop reduceMotion: boolean = false;
   // 磨砂玻璃：0 = 不透明，100 = 高通透（模糊半径与底色 alpha 联动）。
   @Prop glassIntensity: number = 55;
-  // 窗口可用宽度（vp）：窄屏/竖屏/分屏时自动切换为折叠胶囊，避免溢出。
+  // 窗口变窄时只滚动主工具区，保留拖动柄和手势入口。
   @Prop availableWidth: number = 0;
   // appearance 设置接线（显隐/彩色/透明按钮）。
   @Prop showEraserButton: boolean = true;
@@ -38,6 +41,10 @@ export struct FloatingBar {
   @Prop showFingerToggle: boolean = false;
   @Prop colorfulBackground: boolean = false;
   @Prop transparentButtons: boolean = true;
+  @Prop shapeKind: number = -1;
+  @Prop polygonCount: number = 5;
+  @Prop shapeSticky: boolean = false;
+  onOptions: (id: string) => void = () => {};
   onAction: (id: string) => void = (id: string) => {
     void id;
   };
@@ -85,12 +92,25 @@ export struct FloatingBar {
     return FLOATING_BAR_BUTTONS.find(button => button.Id === this.selectedId) ?? FLOATING_BAR_BUTTONS[1];
   }
 
+  private buttonEnabled(button: FloatingBarButton): boolean {
+    if (button.Id === 'lrSwitch') return this.showLRSwitchButton;
+    if (button.Id === 'undo' && !this.canUndo) return false;
+    if (button.Id === 'redo' && !this.canRedo) return false;
+    if (button.Id === 'clear' && !this.canClear) return false;
+    return button.DefaultEnabled && (this.allowInkCommands || !isInkEditingCommand(button.Id));
+  }
+
   @Builder
   BarGlyph(button: FloatingBarButton) {
     Stack({ alignContent: Alignment.BottomEnd }) {
-      IconGlyph({ symbol: symbolForButton(button.Id, button.Glyph), fallback: this.iconText(button),
-        size: 22 * this.uiScale, color: this.winIcon(), enabled: this.symbolIcons,
-        fluentCodepoint: button.FluentCodepoint, regular: this.regularIcons, useIconFont: this.useIconFont })
+      if (button.Id === 'shapes' && this.shapeKind >= 0) {
+        ShapeSymbol({ kind: this.shapeKind, sides: this.polygonCount, sticky: this.shapeSticky,
+          ink: this.winIcon() })
+      } else {
+        IconGlyph({ symbol: symbolForButton(button.Id, button.Glyph), fallback: this.iconText(button),
+          size: 22 * this.uiScale, color: this.winIcon(), enabled: this.symbolIcons,
+          fluentCodepoint: button.FluentCodepoint, regular: this.regularIcons, useIconFont: this.useIconFont })
+      }
       if (this.useIconFont && (button.Id === 'eraserCircle' || button.Id === 'eraserStroke')) {
         Stack() {
           IconGlyph({ symbol: '', fallback: '', size: 11 * this.uiScale, color: this.winIcon(), enabled: false,
@@ -103,6 +123,8 @@ export struct FloatingBar {
   }
 
   private buttonVisible(button: FloatingBarButton): boolean {
+    if (!this.allowInkCommands && isInkEditingCommand(button.Id)) return false;
+    if (button.Id === 'insertImage' || button.Id === 'insertVideo') return false;
     if (button.Id === 'eraserCircle' || button.Id === 'eraserStroke') {
       return this.showEraserButton;
     }
@@ -174,7 +196,7 @@ export struct FloatingBar {
   private primaryViewportWidth(): number {
     if (this.availableWidth <= 0) return this.primaryWidth();
     const padding = this.tokens().barPadding;
-    const cards = 44 * this.uiScale + Math.max(44, 44 * this.uiScale) +
+    const cards = 2 * Math.max(44, 44 * this.uiScale) +
       (this.pptActive ? Math.max(44, 41.667 * this.uiScale) : 0);
     const spacing = (this.pptActive ? 3 : 2) * 2.778 * this.uiScale;
     const available = this.availableWidth - cards - spacing - (padding[0] + padding[2]) * this.uiScale - 18;
@@ -185,14 +207,10 @@ export struct FloatingBar {
     return this.primaryViewportWidth() < this.primaryWidth();
   }
 
-  private compactMode(): boolean {
-    return this.folded || (!this.forceExpanded && this.expandedOverflow());
-  }
-
   build() {
     Row({ space: 2.778 * this.uiScale }) {
       this.DragHandleCard()
-      if (!this.compactMode()) {
+      if (!this.folded) {
         if (this.expandedOverflow()) {
           Scroll() {
             this.PrimaryCard()
@@ -224,7 +242,7 @@ export struct FloatingBar {
     .borderRadius(16)
     .border({ width: 1, color: this.winBorder() })
     .gesture(
-      PanGesture({ direction: !this.compactMode() && this.expandedOverflow() ? PanDirection.Vertical : PanDirection.All })
+      PanGesture({ direction: !this.folded && this.expandedOverflow() ? PanDirection.Vertical : PanDirection.All })
         .onActionStart(() => {
           this.onBarDragStart();
         })
@@ -241,34 +259,27 @@ export struct FloatingBar {
   }
 
   @Builder
+  private HandleDots() {
+    Row({ space: 4 * this.uiScale }) {
+      Row().width(3 * this.uiScale).height(3 * this.uiScale).borderRadius(2 * this.uiScale)
+        .backgroundColor('#99FFFFFF')
+      Row().width(3 * this.uiScale).height(3 * this.uiScale).borderRadius(2 * this.uiScale)
+        .backgroundColor('#99FFFFFF')
+    }
+  }
+
+  @Builder
   DragHandleCard() {
     Column({ space: 4 * this.uiScale }) {
-      Row({ space: 4 * this.uiScale }) {
-        Circle()
-          .width(3 * this.uiScale)
-          .height(3 * this.uiScale)
-          .fill('#99FFFFFF')
-        Circle()
-          .width(3 * this.uiScale)
-          .height(3 * this.uiScale)
-          .fill('#99FFFFFF')
-      }
-      Row({ space: 4 * this.uiScale }) {
-        Circle()
-          .width(3 * this.uiScale)
-          .height(3 * this.uiScale)
-          .fill('#99FFFFFF')
-        Circle()
-          .width(3 * this.uiScale)
-          .height(3 * this.uiScale)
-          .fill('#99FFFFFF')
-      }
+      this.HandleDots()
+      this.HandleDots()
     }
-    .width(44 * this.uiScale)
-    .height(44 * this.uiScale)
+    .width(Math.max(44, 44 * this.uiScale))
+    .height(Math.max(44, 44 * this.uiScale))
     .justifyContent(FlexAlign.Center)
     .borderRadius(22)
     .linearGradient(this.barGradient(this.winSurfaceAlt()))
+    .accessibilityText(t('floatingBar.dragHandle.tooltip')).bindTips(t('floatingBar.dragHandle.tooltip'))
     .onClick(() => {
       this.onAction('toggleCollapse');
     })
@@ -310,8 +321,8 @@ export struct FloatingBar {
     }
     .backgroundColor(Color.Transparent)
     .padding(0)
+    .accessibilityText(t('floatingBar.handle.expand')).bindTips(t('floatingBar.handle.expand'))
     .onClick(() => {
-      this.forceExpanded = true;
       this.onAction('toggleCollapse');
     })
     .gesture(
@@ -379,6 +390,7 @@ export struct FloatingBar {
     .justifyContent(FlexAlign.Center)
     .borderRadius(this.selectedId === id ? 12 : 10)
     .backgroundColor(this.selectedId === id ? this.winSelected() : this.buttonBase())
+    .accessibilityText(label).bindTips(label)
     .onClick(() => {
       this.onAction(id);
     })
@@ -400,9 +412,14 @@ export struct FloatingBar {
     .justifyContent(FlexAlign.Center)
     .borderRadius(this.selectedId === button.Id ? 12 : 10)
     .backgroundColor(this.selectedId === button.Id ? this.winSelected() : this.buttonBase())
-    .opacity(button.DefaultEnabled ? 1 : 0.4)
+    .enabled(this.buttonEnabled(button))
+    .opacity(this.buttonEnabled(button) ? 1 : 0.4)
+    .accessibilityText(t(button.LabelKey)).bindTips(t(button.TooltipKey))
+    .id(button.Id === 'shapes' ? 'ink-shapes' : 'FloatingBar-' + button.Id)
+    .accessibilitySelected(this.selectedId === button.Id)
+    .gesture(LongPressGesture({ repeat: false, duration: 420 }).onAction(() => this.onOptions(button.Id)))
     .onClick(() => {
-      if (button.DefaultEnabled) {
+      if (this.buttonEnabled(button)) {
         this.onAction(button.Id);
       }
     })
@@ -433,6 +450,7 @@ export struct FloatingBar {
     .borderRadius(22)
     .linearGradient(this.barGradient(this.winSurfaceAlt()))
     .transition(barCollapseTransition(this.reduceMotion))
+    .accessibilityText(t('floatingBar.gesture.label')).bindTips(t('floatingBar.gesture.tooltip'))
     .onClick(() => {
       this.onAction('gesture');
     })

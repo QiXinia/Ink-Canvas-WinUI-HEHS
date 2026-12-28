@@ -516,6 +516,46 @@
     {
       "arkts": "harmony/core/src/main/ets/assistant/FormulaSymbols.ts",
       "csharp": "src/InkCanvas.Core/Math/LatexToMathML.cs"
+    },
+    {
+      "arkts": "harmony/controls/src/main/ets/PenPalette.ets",
+      "csharp": "src/InkCanvas.Controls/Controls/BoardPenPalette.cs"
+    },
+    {
+      "arkts": "harmony/controls/src/main/ets/PenPreview.ts",
+      "csharp": "src/InkCanvas.Controls/Controls/PenStyleIcon.cs"
+    },
+    {
+      "arkts": "harmony/controls/src/main/ets/PenPreview.ts",
+      "csharp": "src/InkCanvas.Controls/Controls/PenStrokePreview.cs"
+    },
+    {
+      "arkts": "harmony/core/src/main/ets/document/DocumentPage.ts",
+      "csharp": "src/InkCanvas.Modules.Pdf/PdfWindow.Toolbar.cs"
+    },
+    {
+      "arkts": "harmony/core/src/main/ets/shapes/PlaneShapes.ts",
+      "csharp": "src/InkCanvas.Core/Shapes/GridShapes.cs"
+    },
+    {
+      "arkts": "harmony/core/src/main/ets/shapes/PlaneShapes.ts",
+      "csharp": "src/InkCanvas.Core/Shapes/ShapeGenerator.Teaching.cs"
+    },
+    {
+      "arkts": "harmony/core/src/main/ets/shapes/ShapeKind.ts",
+      "csharp": "src/InkCanvas.Core/Shapes/ShapeGenerator.cs"
+    },
+    {
+      "arkts": "harmony/core/src/main/ets/shapes/SolidShapes.ts",
+      "csharp": "src/InkCanvas.Core/Shapes/SolidShapes.cs"
+    },
+    {
+      "arkts": "harmony/ink/src/main/ets/ShapeGroups.ts",
+      "csharp": "src/InkCanvas.Core/Shapes/ShapeDefinition.cs"
+    },
+    {
+      "arkts": "harmony/ink/src/main/ets/ShapeGroups.ts",
+      "csharp": "src/InkCanvas.Core/Ink/ShapeSource.cs"
     }
   ]
 }

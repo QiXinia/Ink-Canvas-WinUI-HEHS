@@ -1,16 +1,18 @@
 import { picker, fileIo } from '@kit.CoreFileKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { util } from '@kit.ArkTS';
-import { common } from '@kit.AbilityKit';
+import { common, abilityAccessCtrl } from '@kit.AbilityKit';
+import { camera, cameraPicker } from '@kit.CameraKit';
 import { scanBarcode, scanCore } from '@kit.ScanKit';
 import { InkDocument, InkStroke, identityMatrix, t } from '@inkcanvas/core';
 import { InkController, sceneCommandForStroke } from '@inkcanvas/ink';
 import { CanvasInkRenderer, readDocumentBuffer, writeDocumentBytes } from '@inkcanvas/platform';
 import { INK_ACTION_LIMIT, InkAction, parseInkAction, captureInkAction, encodeInkAction, placeInkAction, pointCount } from './InkCastAction';
-import { parseInkCastInvitation } from './InkCastWire';
-import type { InkCastPageState } from './InkCastWire';
+import { INKCAST_FILE_LIMIT, inkCastMediaType, inkCastMediaHeader, parseInkCastInvitation } from './InkCastWire';
+import type { InkCastPageState, InkCastMediaPacket } from './InkCastWire';
 import { INKCAST_STOP, InkCastForeground } from './InkCastPages';
 import { InkCastTransport } from './InkCastTransport';
+import { LivePaperPreview } from './LivePaperPreview';
 
 @Component
 export struct InkCastPanel {
@@ -30,6 +32,9 @@ export struct InkCastPanel {
   @State private number: string = '';
   @State private transferring: boolean = false;
   @State private pageMode: boolean = false;
+  @State private mediaMode: boolean = false;
+  @State private liveMode: boolean = false;
+  @State private streaming: boolean = false;
   @State private pageIndex: number = 0;
   @State private pageCount: number = 0;
   @State private pageBusy: boolean = false;
@@ -178,6 +183,9 @@ export struct InkCastPanel {
     this.number = '';
     this.peer = '';
     this.pageMode = false;
+    this.mediaMode = false;
+    this.liveMode = false;
+    this.streaming = false;
     this.pagesOnly = false;
     this.pageIndex = 0;
     this.pageCount = 0;
@@ -202,6 +210,8 @@ export struct InkCastPanel {
     this.pairText = value.length <= 2048 ? value : '';
     this.peer = '';
     this.pageMode = this.pagesOnly;
+    this.mediaMode = false;
+    this.liveMode = false;
     if (value.length === 0) return;
     try {
       const peer = parseInkCastInvitation(value);
@@ -209,6 +219,8 @@ export struct InkCastPanel {
       this.peer = peer.address + ':' + peer.port.toString();
       this.sends = peer.sends;
       this.pageMode = peer.pages;
+      this.mediaMode = peer.media === true;
+      this.liveMode = peer.live === true;
       this.expiresTimer = setTimeout(() => {
         this.clearTicket();
         this.peer = '';
@@ -236,12 +248,79 @@ export struct InkCastPanel {
     }
   }
 
-  private transfer(): void {
+  private async chooseMedia(takePhoto: boolean): Promise<void> {
+    if (this.busy || !this.mediaMode || !this.pairText) return;
+    const code = this.pairText;
+    this.busy = true;
+    let file: fileIo.File | null = null;
+    try {
+      const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
+      let uri: string = '';
+      if (takePhoto) {
+        const shot = await cameraPicker.pick(context, [cameraPicker.PickerMediaType.PHOTO],
+          { cameraPosition: camera.CameraPosition.CAMERA_POSITION_UNSPECIFIED });
+        if (shot.resultCode === 0) uri = shot.resultUri;
+      } else {
+        const options = new picker.DocumentSelectOptions();
+        options.maxSelectNumber = 1;
+        options.fileSuffixFilters = ['PNG, JPEG, PDF|.png,.jpg,.jpeg,.pdf'];
+        const files = await new picker.DocumentViewPicker(context).select(options);
+        if (files.length > 0) uri = files[0];
+      }
+      if (!uri || this.dismissed || this.pairText !== code) return;
+      file = await fileIo.open(uri, fileIo.OpenMode.READ_ONLY);
+      const size = (await fileIo.stat(file.fd)).size;
+      if (size <= 0 || size > INKCAST_FILE_LIMIT) throw new Error('InkCast file size exceeded');
+      const bytes = await readDocumentBuffer(file.fd, size, t('app.inkCast.invalid'));
+      const kind = inkCastMediaType(new Uint8Array(bytes));
+      if (kind === 0) throw new Error('Unsupported InkCast file');
+      let name = takePhoto ? 'Photo.jpg' : 'Document' + (kind === 1 ? '.jpg' : kind === 2 ? '.png' : '.pdf');
+      if (!takePhoto) {
+        const parts = uri.split(/[?#]/)[0].split('/');
+        let leaf = parts[parts.length - 1];
+        try { leaf = decodeURIComponent(leaf); } catch {}
+        leaf = leaf.replace(/[\u0000-\u001f\u007f-\u009f/\\:\u202a-\u202e\u2066-\u2069]/g, '').trim().slice(0, 60);
+        if (leaf !== '' && leaf !== '.' && leaf !== '..') name = leaf;
+      }
+      const label = new util.TextEncoder().encodeInto(name);
+      if (!this.dismissed && this.pairText === code) {
+        this.busy = false;
+        this.transfer({ header: inkCastMediaHeader(kind, label, bytes.byteLength), bytes });
+      }
+    } catch {
+      if (!this.dismissed && this.pairing) this.status = t('app.inkCast.invalid');
+    } finally {
+      if (file !== null) { try { await fileIo.close(file); } catch {} }
+      if (!this.transferring) this.busy = false;
+    }
+  }
+
+  private async startLive(): Promise<void> {
+    if (this.busy || !this.pairText || !this.liveMode) return;
+    this.busy = true;
+    const code = this.pairText;
+    try {
+      const result = await abilityAccessCtrl.createAtManager().requestPermissionsFromUser(
+        this.getUIContext().getHostContext() as common.UIAbilityContext, ['ohos.permission.CAMERA']);
+      if (this.dismissed || this.pairText !== code) return;
+      if (result.authResults[0] !== 0) this.status = t('app.scan.cameraDenied');
+      else {
+        this.busy = false;
+        this.transfer();
+      }
+    } catch {
+      if (!this.dismissed) this.status = t('app.inkCast.failed');
+    } finally { if (!this.transferring) this.busy = false; }
+  }
+
+  private transfer(media: InkCastMediaPacket | null = null): void {
     if (this.busy || this.pairText.length === 0) return;
     this.status = '';
     try {
       const invitation = parseInkCastInvitation(this.pairText);
-      if (invitation.pages !== this.pageMode) throw new Error('Invalid InkCast mode');
+      if (invitation.pages !== this.pageMode || (invitation.media === true) !== (media !== null)) {
+        throw new Error('Invalid InkCast mode');
+      }
       const outgoing = invitation.sends ? this.exportText() : '';
       if (outgoing === null) return;
       // ScanKit may hide the host while reading a code. Bind the foreground
@@ -255,9 +334,12 @@ export struct InkCastPanel {
         (ok: boolean, action: InkAction | null) => {
           if (this.dismissed || !this.transferring) return;
           const controlled = this.pageIndex > 0;
+          const wasLive = this.streaming;
           this.transport = null;
           this.stopPairing();
-          if (controlled) this.status = t('app.inkCast.pageEnded');
+          if (wasLive) this.status = t('app.inkCast.liveEnded');
+          else if (controlled) this.status = t('app.inkCast.pageEnded');
+          else if (media !== null && ok) this.status = t('app.inkCast.receivedMedia');
           else if (!ok) this.status = t('app.inkCast.failed');
           else if (action === null) this.status = t('app.inkCast.sent');
           else this.stage(action);
@@ -269,6 +351,11 @@ export struct InkCastPanel {
           this.pageCount = state.count;
           this.pageBusy = state.busy;
           this.pageReady = enabled;
+        }, () => {
+          if (this.dismissed || !this.transferring) return;
+          this.number = '';
+          if (invitation.live) this.streaming = true;
+          if (media !== null) void this.transport?.present(media);
         });
       this.transport = client;
       void client.connect();
@@ -280,7 +367,8 @@ export struct InkCastPanel {
 
   @Builder
   private PairingControls() {
-    Text(this.pageMode ? t('app.inkCast.pageHint') : t('app.inkCast.pairHint')).width('100%')
+    Text(t(this.mediaMode || this.liveMode ? 'app.inkCast.mediaHint' :
+      this.pageMode ? 'app.inkCast.pageHint' : 'app.inkCast.pairHint')).width('100%')
       .fontSize(14).fontColor(this.dark ? '#CBD5E1' : '#475569')
     if (!this.transferring) {
       if (canIUse('SystemCapability.Multimedia.Scan.ScanBarcode')) {
@@ -293,7 +381,15 @@ export struct InkCastPanel {
     }
     if (this.peer.length > 0) {
       Text(this.peer).width('100%').fontColor(this.dark ? Color.White : Color.Black)
-      if (!this.transferring) {
+      if (!this.transferring && this.mediaMode) {
+        Button(t('app.inkCast.chooseMedia')).width('100%').enabled(!this.busy)
+          .onClick(() => { void this.chooseMedia(false); })
+        Button(t('app.inkCast.takeMedia')).width('100%').enabled(!this.busy)
+          .onClick(() => { void this.chooseMedia(true); })
+      } else if (!this.transferring && this.liveMode) {
+        Button(t('app.inkCast.liveStart')).width('100%').enabled(!this.busy)
+          .onClick(() => { void this.startLive(); })
+      } else if (!this.transferring) {
         Button(this.pageMode ? t('app.inkCast.pageConnect') :
           this.sends ? t('controls.assistant.send') : t('app.inkCast.receive'))
           .width('100%').enabled(!this.busy).onClick(() => { this.transfer(); })
@@ -340,6 +436,14 @@ export struct InkCastPanel {
 
   build() {
     Column({ space: 12 }) {
+      if (this.streaming) {
+        LivePaperPreview({ viewportWidth: Math.min(this.viewWidth, 680), viewportHeight: this.viewHeight,
+          streamFrames: true, onStop: () => { this.stopPairing(); },
+          onLiveFrame: (bytes: ArrayBuffer) => {
+            void this.transport?.present({ header: inkCastMediaHeader(4, new Uint8Array(0), bytes.byteLength), bytes });
+          }
+        })
+      } else {
       Row({ space: 8 }) {
         Text(this.pageMode ? t('app.inkCast.pages') : t('app.inkCast.title')).fontSize(18).fontWeight(FontWeight.Medium)
           .fontColor(this.dark ? Color.White : Color.Black).layoutWeight(1)
@@ -366,6 +470,8 @@ export struct InkCastPanel {
             Text(t('app.inkCast.notice')).width('100%').fontSize(14).fontColor(this.dark ? '#CBD5E1' : '#475569')
             Button(t('app.inkCast.pair')).width('100%').enabled(!this.busy)
               .onClick(() => { this.openPairing(false); })
+            Button(t('app.inkCast.sendMedia')).width('100%').enabled(!this.busy)
+              .onClick(() => { this.openPairing(false); })
             Button(t('dialogs.common.import') + ' · .inkaction.json').width('100%')
               .enabled(!this.busy).onClick(() => { void this.chooseTemplate(); })
             Button(t('app.inkCast.export')).width('100%').enabled(!this.busy)
@@ -376,6 +482,7 @@ export struct InkCastPanel {
           }
         }.width('100%')
       }.constraintSize({ maxHeight: Math.max(100, this.viewHeight * 0.84 - 80) })
+      }
     }.width('92%').constraintSize({ maxWidth: 500 }).padding(16).borderRadius(18)
       .backgroundColor(this.dark ? '#20242D' : '#FFFFFF')
   }

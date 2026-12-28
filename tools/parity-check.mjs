@@ -76,7 +76,7 @@ function walk(dir, out) {
   for (const e of readdirSync(dir, { withFileTypes: true })) {
     const p = join(dir, e.name);
     if (e.isDirectory()) {
-      if (e.name === 'build' || e.name === 'oh_modules' || e.name === '.hvigor') continue;
+      if (e.name === 'build' || e.name === 'oh_modules' || e.name === '.hvigor' || e.name === '.preview') continue;
       walk(p, out);
     } else if (e.name.endsWith('.ts') || e.name.endsWith('.ets')) {
       out.push(p);

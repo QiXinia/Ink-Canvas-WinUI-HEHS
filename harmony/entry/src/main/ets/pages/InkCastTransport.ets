@@ -1,8 +1,8 @@
 import { socket } from '@kit.NetworkKit';
 import { util } from '@kit.ArkTS';
 import type { InkAction } from './InkCastAction';
-import { InkCastFrames, inkCastCertificatePem, inkCastGreeting } from './InkCastWire';
-import type { InkCastInvitation, InkCastPageState } from './InkCastWire';
+import { InkCastFrames, InkCastMediaFrames, inkCastCertificatePem, inkCastGreeting } from './InkCastWire';
+import type { InkCastInvitation, InkCastPageState, InkCastMediaPacket } from './InkCastWire';
 import { InkCastPageChannel } from './InkCastPages';
 
 // An outbound TLS connection, distinct from the legacy InkCast classroom demonstration socket.
@@ -12,6 +12,9 @@ export class InkCastTransport {
   private peer: InkCastInvitation | null;
   private frames: InkCastFrames | null = null;
   private pages: InkCastPageChannel | null = null;
+  private presentation: InkCastMediaFrames | null = null;
+  private live: boolean = false;
+  private onReady: () => void;
   private finished: boolean = false;
   private authenticated: boolean = false;
   private sendingAck: boolean = false;
@@ -22,13 +25,17 @@ export class InkCastTransport {
 
   constructor(peer: InkCastInvitation, outgoing: string, onNumber: (number: string) => void,
     onEnd: (ok: boolean, action: InkAction | null) => void,
-    onPage: (state: InkCastPageState, enabled: boolean) => void) {
+    onPage: (state: InkCastPageState, enabled: boolean) => void, onReady: () => void = () => {}) {
     if (peer.sends !== (outgoing.length > 0) || (peer.pages && peer.sends) || Date.now() >= peer.expires) {
       throw new Error('Invalid InkCast session');
     }
     this.tcp = socket.constructTLSSocketInstance();
     this.peer = peer;
-    if (peer.pages) {
+    this.onReady = onReady;
+    this.live = peer.live === true;
+    if (peer.media || peer.live) {
+      this.presentation = new InkCastMediaFrames();
+    } else if (peer.pages) {
       this.pages = new InkCastPageChannel((frame: string) => {
         void this.sendPage(frame);
       }, onPage, () => this.finish(false));
@@ -72,6 +79,19 @@ export class InkCastTransport {
 
   move(step: number): void {
     if (!this.finished) this.pages?.move(step);
+  }
+
+  async present(packet: InkCastMediaPacket): Promise<void> {
+    const presentation = this.presentation;
+    if (this.finished || presentation === null || !presentation.ready || presentation.waiting) return;
+    presentation.waiting = true;
+    this.deadline(this.live ? 8000 : 65000);
+    try {
+      await this.tcp.send(packet.header);
+      for (let offset = 0; offset < packet.bytes.byteLength && !this.finished; offset += 65536) {
+        await this.tcp.send(packet.bytes.slice(offset, Math.min(offset + 65536, packet.bytes.byteLength)));
+      }
+    } catch { this.finish(false); }
   }
 
   private async sendPage(frame: string): Promise<void> {
@@ -124,8 +144,9 @@ export class InkCastTransport {
   private async message(data: ArrayBuffer): Promise<void> {
     if (this.finished) return;
     const pages = this.pages;
-    if (!this.authenticated || (!pages?.approved && Date.now() >= this.expires) ||
-      (pages !== null && data.byteLength > 256)) {
+    const presentation = this.presentation;
+    if (!this.authenticated || (!pages?.approved && !presentation?.ready && Date.now() >= this.expires) ||
+      ((pages !== null || presentation !== null) && data.byteLength > 256)) {
       this.finish(false);
       return;
     }
@@ -136,6 +157,25 @@ export class InkCastTransport {
         return;
       }
       const chunk = util.TextDecoder.create('utf-8', { fatal: true }).decodeToString(bytes);
+      if (presentation !== null) {
+        const hadNumber = presentation.number.length > 0;
+        const wasReady = presentation.ready;
+        const acknowledged = presentation.accept(chunk);
+        if (!hadNumber && presentation.number) {
+          this.deadline(120000);
+          this.onNumber(presentation.number);
+        }
+        if (!wasReady && presentation.ready) {
+          this.expires = Date.now() + (this.live ? 1800000 : 75000);
+          this.deadline(this.live ? 30000 : 65000);
+          this.onReady();
+        }
+        if (acknowledged) {
+          if (this.live) this.deadline(12000);
+          else this.finish(true);
+        }
+        return;
+      }
       if (pages !== null) {
         const number = pages.number;
         pages.accept(chunk);

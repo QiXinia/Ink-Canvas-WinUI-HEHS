@@ -335,37 +335,35 @@ export class CanvasInkRenderer implements InkRenderer {
     if (selection === null) {
       return;
     }
-    const left = selection.Bounds[0];
-    const top = selection.Bounds[1];
-    const right = selection.Bounds[2];
-    const bottom = selection.Bounds[3];
-    const centerX = (left + right) / 2;
-    const centerY = (top + bottom) / 2;
+    const handles = selection.Handles;
+    if (handles.length < 5 || !handles.every(p => Number.isFinite(p.X) && Number.isFinite(p.Y))) return;
     const context = this.active;
-    // 选框/连接线/手柄描边与半径对齐 C# 屏幕固定像素（InkSceneRenderer.cs:73-88 在屏幕空间以 1.5/6/7 绘制）；
-    // 鸿蒙在视图矩阵下绘制，故除以视图缩放模长抵消缩放，默认 zoom=1 时逐位不变。
-    // 旋转柄 -28 偏移仍为世界单位（C# 同样先取世界坐标再套视图变换），不在此抵消。
-    const vm = scene.View;
-    const rawScale = Math.sqrt(vm[0] * vm[0] + vm[1] * vm[1]);
-    const scale = Number.isFinite(rawScale) && rawScale > 0 ? rawScale : 1;
     context.save();
-    context.translate(centerX, centerY);
-    context.rotate(selection.RotationRadians);
+    let scale = 1;
+    if (selection.ScreenSpace) {
+      context.setTransform(1, 0, 0, 1, 0, 0);
+    } else {
+      const cx = (selection.Bounds[0] + selection.Bounds[2]) / 2;
+      const cy = (selection.Bounds[1] + selection.Bounds[3]) / 2;
+      context.translate(cx, cy);
+      context.rotate(selection.RotationRadians);
+      context.translate(-cx, -cy);
+      scale = Math.hypot(scene.View[0], scene.View[1]) || 1;
+    }
     context.strokeStyle = 'rgba(0,120,212,1)';
     context.lineWidth = 1.5 / scale;
-    context.strokeRect(left - centerX, top - centerY, right - left, bottom - top);
-    // 旋转柄连接线（R1 InkSceneRenderer.cs:82-86）：顶边中点局部 (0, top-centerY)，
-    // 旋转柄局部 (0, top-28-centerY)，与 SceneBuilder 第 5 手柄点一致。
     context.beginPath();
-    context.moveTo(0, top - centerY);
-    context.lineTo(0, top - 28 - centerY);
+    context.moveTo(handles[0].X, handles[0].Y);
+    for (let i = 1; i < 4; i++) context.lineTo(handles[i].X, handles[i].Y);
+    context.closePath();
+    context.moveTo((handles[0].X + handles[1].X) / 2, (handles[0].Y + handles[1].Y) / 2);
+    context.lineTo(handles[4].X, handles[4].Y);
     context.stroke();
     context.fillStyle = '#FFFFFF';
-    for (let i = 0; i < selection.Handles.length; i++) {
-      const handle = selection.Handles[i];
-      const radius = (i === 4 ? 7 : 6) / scale;
+    for (let i = 0; i < handles.length; i++) {
+      const radius = (i === 4 ? 7 : i < 4 ? 6 : 4.5) / scale;
       context.beginPath();
-      context.arc(handle.X - centerX, handle.Y - centerY, radius, 0, Math.PI * 2);
+      context.arc(handles[i].X, handles[i].Y, radius, 0, Math.PI * 2);
       context.fill();
       context.stroke();
     }

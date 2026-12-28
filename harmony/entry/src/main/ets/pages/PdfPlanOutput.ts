@@ -2,7 +2,7 @@ import { InkStroke } from '@inkcanvas/core';
 import { buildPdfStamp, exportInkTransform } from './OfficePdf';
 import type { PdfPageSize } from './OfficePdf';
 import { transformPdfInk } from './PdfEditableInk';
-import { MAX_DOCUMENT } from './OfficeContract';
+import { MAX_DOCUMENT, MAX_PDF_PAGES } from './OfficeContract';
 
 export interface PdfPlanSize {
   page: number;
@@ -25,7 +25,7 @@ export interface PdfPlanRecord {
 // input page, indexed by source. Returned sizes and stamps use output page indices.
 export function pdfPlanArguments(count: number, order: number[], rotations: number[],
   pages: Map<number, InkStroke[]>): number[] {
-  if (!Number.isInteger(count) || count < 1 || count > 1000 || order.length < 1 ||
+  if (!Number.isInteger(count) || count < 1 || count > MAX_PDF_PAGES || order.length < 1 ||
     order.length > count || new Set<number>(order).size !== order.length) throw new Error('Invalid PDF page order');
   const result: number[] = [];
   for (const source of order) {

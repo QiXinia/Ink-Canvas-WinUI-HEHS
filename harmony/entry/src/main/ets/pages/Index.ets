@@ -3,7 +3,6 @@ import {
   InkCanvasSurface,
   CanvasInkRenderer,
   pointerKind,
-  PdfPageSource,
   PdfOpenResult,
   coursewareFileName,
   importCoursewareFile,
@@ -66,10 +65,22 @@ import type { AssistantStream } from '@inkcanvas/platform';
 import {
   FloatingBar,
   PenPalette,
+  PenNibRow,
+  PenStyleGrid,
+  TabletWritingBar,
+  WritingLayoutPicker,
+  WritingPages,
+  supportsWritingBar,
+  writingHeader,
+  writingViewport,
+  writingRailWidth,
+  SHAPE_MENU_ROWS,
   ShapePicker,
   IconGlyph,
+  WindowsGlyph,
   symbolForTool,
   fluentCodepointForTool,
+  isInkEditingCommand,
   overlayTransition,
   panelTransition,
   animateMotion,
@@ -92,10 +103,13 @@ import {
   SelectionBar,
   selectionSpace,
   mobileLayout,
+  boardViewport,
   documentViewport,
   DocumentViewport,
   BoardNavigator,
   SettingsNavigation,
+  SettingsChoice,
+  SettingsSwitch,
   SettingsPage,
   settingsPageTitle,
   setIconStyleRegular
@@ -165,7 +179,8 @@ import type {
   SelectionRect,
   LassoPoint
 } from '@inkcanvas/core';
-import type { ShapeKind, AppSettings, AdvancedTouchInput } from '@inkcanvas/core';
+import { ShapeKind, polygonSides } from '@inkcanvas/core';
+import type { AppSettings, AdvancedTouchInput } from '@inkcanvas/core';
 import type { AiRegion, AiInkSummary, AiRecognizeResult, LectureNotes, LectureNoteCard, ShapeSnapOption } from '@inkcanvas/core';
 import { CoursewareSession, CountdownEngine, LotteryEngine, BoardDocument, BoardBackground, renderMatrix4Values, applyReplaceRules, lotteryDisplayName, lotteryFlicker, lotterySplitGroups, appendTransform, transformedBounds, snapshotGeometry, recordTransform, BoardSelectionElement, parseRoster } from '@inkcanvas/features';
 import { CoursewareRecovery } from '@inkcanvas/features';
@@ -190,20 +205,23 @@ import { applySavedLanguage } from '../entryability/AppLanguage';
 import { FollowPresentation, listFollowWindows } from '../entryability/DesktopWindowFollow';
 import { WebAnnotationPanel } from './WebAnnotationPanel';
 import type { McpTool } from '@inkcanvas/platform';
-import type { BoardNavigatorModel } from '@inkcanvas/controls';
+import { boardPreview } from '@inkcanvas/controls';
+import type { BoardNavigatorModel, BoardPreview, PreviewItem } from '@inkcanvas/controls';
 import { picker, fileIo, fileUri } from '@kit.CoreFileKit';
 import { KeyCode } from '@kit.InputKit';
 import { promptAction, matrix4, componentSnapshot, window, screenshot } from '@kit.ArkUI';
 import { registerInkIconFonts } from './InkIconFonts';
 import { OfficeMedia, OfficePage, OfficePageSource, OFFICE_RENDERER_URL, officeRendererResource } from './OfficePageSource';
+import { CoursewarePdfSource, PDF_READER_URL, PdfWebBridge, pdfReaderResource } from './LocalPdfSource';
+import type { ProtectedPdfStroke } from './LocalPdfSource';
 import type { SourceDocument } from '@inkcanvas/platform';
-import { MAX_DOCUMENT, OFFICE_TYPES } from './OfficeContract';
+import { MAX_DOCUMENT, MAX_PDF_DOCUMENT, MAX_PDF_PAGES, OFFICE_TYPES } from './OfficeContract';
 import { IncomingCourseware, incomingDialogSize, incomingFileLabel, pendingDocument } from './IncomingCourseware';
 import { CoursewareReturn } from './CoursewareReturn';
 import { organizePdf, writeOfficePdf } from './OfficeOutput';
 import { coursewareDataFingerprint } from '@inkcanvas/platform';
 import { PdfInkWriteRecord, pdfInkTransform, restorePdfPages, transformPdfInk } from './PdfEditableInk';
-import { encodePdfInk, MAX_BOARD_BYTES } from '@inkcanvas/core';
+import { encodePdfInk, MAX_BOARD_BYTES, StrokeAttributes } from '@inkcanvas/core';
 import { pdfBoardPage, pdfBoardTransform } from './PdfBoardImport';
 import { DesktopMcpServer, DESKTOP_MCP_ENDPOINT } from '@inkcanvas/platform';
 import {
@@ -220,6 +238,9 @@ import { WordEditorPanel } from './WordEditorPanel';
 import { OfficeTextPanel } from './OfficeTextPanel';
 import type { OfficeMatch } from './OfficeSearch';
 import { OfficeSlidePanel, OfficeSlideThumbnail } from './OfficeSlidePanel';
+import { DocumentTools } from './DocumentTools';
+import { DocumentFrame } from './DocumentFrame';
+import { DocumentScroll } from './DocumentScroll';
 import { ASSISTANT_SUFFIXES, readAssistantFile } from './AssistantFiles';
 import { captureSelection } from './AssistantSelection';
 import { OfficeTextBlock, readPresentationText, readWordText } from './OfficeTextReader';
@@ -227,6 +248,7 @@ import { UndoStack } from '@inkcanvas/core';
 import { textRecognition } from '@kit.CoreVisionKit';
 import { pasteboard, BusinessError } from '@kit.BasicServicesKit';
 import { common, ConfigurationConstant } from '@kit.AbilityKit';
+import { VERSION_NAME } from 'BuildProfile';
 import { util } from '@kit.ArkTS';
 import { url as arkUrl } from '@kit.ArkTS';
 import { image } from '@kit.ImageKit';
@@ -270,7 +292,7 @@ interface AssistantBoardObject {
 
 interface PdfReadingImage {
   index: number;
-  bitmap: image.PixelMap;
+  bitmap: image.PixelMap | null;
   x: number;
   y: number;
   width: number;
@@ -292,6 +314,7 @@ interface UiPrefs {
   inkSmoothEnabled: boolean;
   penOffsetX: number;
   penOffsetY: number;
+  polygonCount?: number;
 }
 
 // 端侧 OCR 结果：Text 为空时仍需区分“设备没有 OCR”与“没识别到文字”。
@@ -372,25 +395,43 @@ function changelogEntries(): ChangelogEntry[] {
 struct Index {
   @State dark: boolean = false;
   @State paletteOpen: boolean = false;
+  @State palettePinned: boolean = false;
+  @State paletteLight: boolean | null = null;
   @State paletteHighlighter: boolean = false;
   @State shapeOpen: boolean = false;
   @State toolsOpen: boolean = false;
+  @State toolGroup: string = 'files';
+  private toolScroller: Scroller = new Scroller();
   @State selectedId: string = 'pen';
+  @State private canUndo: boolean = false;
+  @State private canRedo: boolean = false;
+  @State private canClear: boolean = false;
   @State widthMenu: number = 5;
   @State alpha: number = 140;
   @State taperIndex: number = 0;
   @State currentPacked: number = 0xFF000000;
   @State selectedShape: number = -1;
+  @State shapePolygons: boolean = false;
+  @State shapeLibrary: boolean = false;
+  @State polygonCount: number = 5;
+  @State shapeSticky: boolean = false;
   @State collapsed: boolean = false;
   @State pptActive: boolean = false;
   @State mode: string = 'annotate';
+  @State startDismissed: boolean = false;
   @State coursewarePage: image.PixelMap | null = null;
   @State coursewareIndex: number = 0;
   @State coursewareCount: number = 0;
   @State coursewareName: string = '';
   @State coursewareKind: string = '';
+  @State private pdfCanAnnotate: boolean = true;
+  @State private pdfCanCopy: boolean = true;
+  @State private pdfCanOrganize: boolean = true;
   @State coursewareBusy: boolean = false;
+  @State openingDocumentName: string = '';
+  private openingDocumentCancelled: boolean = false;
   @State officeRendererMounted: boolean = false;
+  @State pdfRendererMounted: boolean = false;
   @State officeNotesOpen: boolean = false;
   @State officeNotes: string = '';
   @State pptStages: number = 0;
@@ -476,6 +517,7 @@ struct Index {
   @State settingsOpen: boolean = false;
   @State settingsPage: SettingsPage = SettingsPage.General;
   @State settingsQuery: string = '';
+  @State private settingsSearching: boolean = false;
   @State settingsCategoryOpen: boolean = false;
   @State settingsFileBusy: boolean = false;
   @State storedBoardCount: number = 0;
@@ -487,6 +529,7 @@ struct Index {
   @State inkCastPanelOpen: boolean = false;
   private inkCastForeground: InkCastForeground = new InkCastForeground();
   @State mobileSheet: string = '';
+  @State private mobileParents: string[] = [];
   private coursewareFromBoard: boolean = false;
   private coursewareFromSideBoard: boolean = false;
   private coursewareReturn: CoursewareReturn | null = null;
@@ -495,6 +538,8 @@ struct Index {
   @State boardBackground: number = 0;
   @State boardImagesVersion: number = 0;
   @State yesNoOpen: boolean = false;
+  @State private decisionTitle: string = '';
+  @State private decisionButton: string = '';
   @State yesNoMessage: string = '';
   @State updateOpen: boolean = false;
   @State changelogOpen: boolean = false;
@@ -533,7 +578,8 @@ struct Index {
   private strokePredictor: StrokePredictor = new StrokePredictor();
   private controller: InkController = new InkController();
   private annotateDocument: InkDocument = new InkDocument();
-  private pdfSource: PdfPageSource = new PdfPageSource();
+  private pdfBridge: PdfWebBridge = new PdfWebBridge();
+  private pdfSource: CoursewarePdfSource = new CoursewarePdfSource(this.pdfBridge);
   private officeSource: OfficePageSource = new OfficePageSource();
   private courseware: CoursewareSession = new CoursewareSession();
   private coursewareRecovery: CoursewareRecovery | null = null;
@@ -607,6 +653,7 @@ struct Index {
   private boardArchive: BoardArchive | null = null;
   @State boardFileBusy: boolean = false;
   @State activeInkLayer: number = 0;
+  @State private layerHasInk: boolean = false;
   @State inkLayerCount: number = 1;
   @State plotOpen: boolean = false;
   @State formulaOpen: boolean = false;
@@ -640,6 +687,7 @@ struct Index {
   private mcpTools: McpTool[] = [];
   @State screenPickBusy: boolean = false;
   @State libraryOpen: boolean = false;
+  @State libraryNaming: boolean = false;
   @State libraryBusy: boolean = false;
   @State libraryFiles: string[] = [];
   @State librarySnapshots: string[] = [];
@@ -649,6 +697,14 @@ struct Index {
   @State cloudStatus: string = '';
   @State cloudNames: string[] = [];
   @State pdfOrganizerOpen: boolean = false;
+  @State pdfOrganizerBack: number = 0;
+  @State pdfOrganizerEditing: boolean = false;
+  @State writingFocus: boolean = false;
+  @State writingPages: boolean = false;
+  @State writingActions: boolean = false;
+  @State writingRevision: number = 0;
+  private railRefreshTimer: number = -1;
+  private railVersion: number = -1;
   @State pdfSearchOpen: boolean = false;
   @State pdfQuery: string = '';
   @State pdfSearchBusy: boolean = false;
@@ -662,15 +718,26 @@ struct Index {
   @State pdfSingleCover: boolean = true;
   @State pdfWideGutter: boolean = false;
   @State pdfReadingImages: PdfReadingImage[] = [];
+  private pdfRendering: boolean = false;
+  private pdfWanted: number[] = [];
+  private pdfOnScreen: number[] = [];
   private pdfReading: PdfReadingLayout | null = null;
   private pdfPageSizes: number[][] = [];
   private pdfView: Matrix3x2 = identityMatrix();
-  private pdfZoom: number = 1;
+  @State private pdfZoom: number = 1;
   private pdfPinchScale: number = 1;
   private pdfPanPoints: Map<number, PointerSample> = new Map<number, PointerSample>();
   private pdfHistory: UndoStack = new UndoStack();
   private pdfBitmaps: Map<number, image.PixelMap> = new Map<number, image.PixelMap>();
   private pdfRenderTimer: number = -1;
+  private readonly scrollMotion: DocumentScroll = new DocumentScroll();
+  private scrollTicket: number = 0;
+  private pdfTowardEnd: boolean = true;
+  private pdfWindowKey: string = '';
+  private pdfRenderMisses: Set<number> = new Set<number>();
+  private pdfBitmapBytes: Map<number, number> = new Map<number, number>();
+  @State private pdfProgressTop: number = 0;
+  @State private pdfProgressSize: number = 0;
   @State pdfExportBusy: boolean = false;
   @State pdfImportProgress: string = '';
   private pdfImportCancelled: boolean = false;
@@ -691,7 +758,7 @@ struct Index {
   // G1 套索擦覆盖层：闭合虚线多边形 + 35α 填充（视图 DIP）。
   private lassoSettings: RenderingContextSettings = new RenderingContextSettings(true);
   private lassoContext: CanvasRenderingContext2D = new CanvasRenderingContext2D(this.lassoSettings);
-  private pendingYesNo: string = '';
+  private confirmAction: (() => void) | null = null;
   private mediaPaths: Map<string, string> = new Map<string, string>();
   private boardPixelMaps: Map<string, image.PixelMap> = new Map<string, image.PixelMap>();
   // 视频进度保持：切页/退出时记录 currentTime，回到该页 onPrepared 恢复。
@@ -806,6 +873,9 @@ struct Index {
   @State aiSnapOptions: ShapeSnapOption[] = [];
 
   aboutToDisappear(): void {
+    if (this.railRefreshTimer >= 0) clearTimeout(this.railRefreshTimer);
+    this.railRefreshTimer = -1;
+    this.finishDecision(false);
     this.inkCastForeground.setVisible(false);
     this.inkCast?.close();
     this.inkCast = null;
@@ -868,6 +938,7 @@ struct Index {
     }
     this.iconFontReady = registerInkIconFonts(this.getUIContext());
     this.storage = new StorageService(getContext(this).filesDir);
+    this.pdfBridge.sandboxDirectory = getContext(this).filesDir;
     this.mediaCache = new StorageService(getContext(this).cacheDir);
     // 语言必须在其后任何 t() 之前装载：先读 Settings.json，再初始化助手库等文本。
     const settingsText = this.storage.readText('Settings.json');
@@ -878,6 +949,7 @@ struct Index {
     this.loadAssistantLibrary();
     this.loadToolPresets();
     this.controller.Document = this.annotateDocument;
+    this.controller.NewShapeGroupId = () => util.generateRandomUUID();
     this.controller.Invalidated = () => {
       this.refreshScene();
     };
@@ -886,6 +958,10 @@ struct Index {
       this.checkBoardEdge();
     };
     this.controller.ToolChanged = () => {
+      this.stopDocumentScroll();
+      this.pdfPanPoints.clear();
+      this.shapeSticky = this.controller.Tool === InkTool.Shape && this.controller.StickyShape;
+      if (this.controller.Tool === InkTool.Pen && this.selectedId === 'shapes') this.selectedId = 'pen';
       this.applyInkColor();
       if (this.interactionHints) this.showInkToolHint();
       this.refreshScene();
@@ -998,6 +1074,8 @@ struct Index {
       this.inkSmoothEnabled = prefs.inkSmoothEnabled === true;
       this.penOffsetX = normalizePenOffset(prefs.penOffsetX);
       this.penOffsetY = normalizePenOffset(prefs.penOffsetY);
+      this.polygonCount = polygonSides(prefs.polygonCount ?? 5);
+      this.controller.PolygonVertexCount = this.polygonCount;
     } catch (e) {
       void e;
     }
@@ -1018,7 +1096,8 @@ struct Index {
       transparentAnnotate: this.transparentAnnotate,
       inkSmoothEnabled: this.inkSmoothEnabled,
       penOffsetX: this.penOffsetX,
-      penOffsetY: this.penOffsetY
+      penOffsetY: this.penOffsetY,
+      polygonCount: this.polygonCount
     };
     this.storage.writeTextAtomic('UiPrefs.json', JSON.stringify(prefs));
   }
@@ -1083,16 +1162,435 @@ struct Index {
     return this.reduceMotion || this.systemReduceMotion;
   }
 
+  private toolAvailable(id: string): boolean {
+    if (this.mode !== 'courseware' || this.coursewareKind !== 'pdf') return true;
+    if (isInkEditingCommand(id)) return this.pdfCanAnnotate;
+    if (id === 'shareCanvas' || id === 'screenshot') return this.pdfCanCopy;
+    return true;
+  }
+
+  private canGoBackInCourseware(): boolean {
+    return !this.coursewareBusy && this.coursewareIndex > 0;
+  }
+
+  private canAdvanceCourseware(): boolean {
+    return !this.coursewareBusy && (this.coursewareIndex + 1 < this.coursewareCount ||
+      (this.isPresentation() && this.pptStage < this.pptStages));
+  }
+
   @Builder
-  private OfficeOutputActions() {
-    Button(t('app.menu.saveAnnotatedPdf')).enabled(!this.coursewareBusy && !this.pdfExportBusy)
-      .onClick(() => { void this.saveAnnotatedCoursewarePdf(); })
-    Button(t('modules.pdf.toolbar.importToBoard')).enabled(!this.coursewareBusy && !this.pdfExportBusy)
-      .onClick(() => { this.pdfOrganizerOpen = true; })
+  private CoursewareCommand(label: () => string, symbol: string, glyph: number, enabled: () => boolean, selected: () => boolean,
+    action: () => void) {
+    Button({ type: ButtonType.Normal }) {
+      Row({ space: 6 }) {
+        if (symbol !== '' || glyph !== 0) {
+          IconGlyph({ symbol: symbol, fallback: '', size: 18,
+            color: selected() ? themeTokens(this.dark || this.presentationFullscreen).accent :
+              themeTokens(this.dark || this.presentationFullscreen).textPrimary,
+            enabled: this.symbolIcons, fluentCodepoint: glyph, regular: this.settings.appearance.isIconRegularStyle,
+            useIconFont: this.iconFontReady })
+        }
+        Text(label()).fontSize(14).maxLines(1)
+          .fontColor(selected() ? themeTokens(this.dark || this.presentationFullscreen).accent :
+            themeTokens(this.dark || this.presentationFullscreen).textPrimary)
+      }
+    }.height(themeTokens(this.dark).touchTarget).padding({ left: 10, right: 10 })
+      .borderRadius(themeTokens(this.dark).controlCorner)
+      .backgroundColor(selected() ? themeTokens(this.dark || this.presentationFullscreen).accentSoft : Color.Transparent)
+      .opacity(enabled() ? 1 : 0.42).enabled(enabled()).accessibilityText(label())
+      .hoverEffect(HoverEffect.Highlight).onClick(action)
+  }
+
+  @Builder
+  private DocumentIcon(label: () => string, glyph: number, enabled: () => boolean, action: () => void) {
+    Button({ type: ButtonType.Normal }) {
+      IconGlyph({ symbol: '', fallback: label().substring(0, 1), size: 20,
+        color: themeTokens(this.dark || this.presentationFullscreen).textPrimary, enabled: false,
+        fluentCodepoint: glyph, regular: this.settings.appearance.isIconRegularStyle,
+        useIconFont: this.iconFontReady })
+    }.padding(0).width(44).height(44).borderRadius(6).backgroundColor(Color.Transparent)
+      .enabled(enabled()).opacity(enabled() ? 1 : 0.36).accessibilityText(label()).bindTips(label())
+      .hoverEffect(HoverEffect.Highlight).onClick(action)
+  }
+
+  @Builder
+  private PresentationTool(id: string, label: string, glyph: number) {
+    Button({ type: ButtonType.Normal }) {
+      IconGlyph({ symbol: '', fallback: label.substring(0, 1), size: 21, enabled: false, fluentCodepoint: glyph,
+        regular: this.settings.appearance.isIconRegularStyle, useIconFont: this.iconFontReady,
+        color: (id === 'eraser' ? this.selectedId.startsWith('eraser') : id === this.selectedId) ?
+          themeTokens(true).accent : themeTokens(true).textPrimary })
+    }.width(44).height(44).padding(0).borderRadius(7)
+      .backgroundColor((id === 'eraser' ? this.selectedId.startsWith('eraser') : id === this.selectedId) ?
+        themeTokens(true).accentSoft : Color.Transparent)
+      .enabled(!this.coursewareBusy).accessibilityText(label).bindTips(label).hoverEffect(HoverEffect.Highlight)
+      .onClick(() => this.handleMobileCommand(id))
+  }
+
+  @Builder
+  private DocumentCount() {
+    Button({ type: ButtonType.Normal }) {
+      Row({ space: 5 }) {
+        Text((this.coursewareIndex + 1) + ' / ' + this.coursewareCount)
+          .fontSize(14).fontWeight(FontWeight.Medium).maxLines(1).minFontSize(11).maxFontSize(14)
+          .fontColor(themeTokens(this.dark || this.presentationFullscreen).textPrimary)
+        IconGlyph({ symbol: '', fallback: '⌄', size: 13, enabled: false, fluentCodepoint: WindowsGlyph.ChevronDown,
+          color: themeTokens(this.dark || this.presentationFullscreen).textSecondary,
+          regular: this.settings.appearance.isIconRegularStyle, useIconFont: this.iconFontReady })
+      }
+    }.height(44).width(this.coursewareCount > 999 ? 120 : 88).padding(0).borderRadius(6)
+      .backgroundColor(Color.Transparent).enabled(!this.coursewareBusy && !this.pdfExportBusy)
+      .bindTips(t('board.toolbar.pageOverview'))
+      .accessibilityText(t('app.courseware.page') + ' ' + (this.coursewareIndex + 1) + ' / ' + this.coursewareCount)
+      .onClick(() => this.handleMobileCommand('pages'))
+  }
+
+  @Builder
+  private DocumentHeading() {
+    Row({ space: 2 }) {
+      Row({ space: 9 }) {
+        this.DocumentIcon(() => t('dialogs.common.back'), WindowsGlyph.Back,
+          () => !this.coursewareBusy && !this.pdfExportBusy, () => { this.onBackPress(); })
+        IconGlyph({ symbol: 'doc_text', fallback: '', size: 21, color: this.coursewareKind === 'pdf' ?
+          (this.dark ? '#FFFFAA99' : '#FFBE2B24') : this.isPresentation() ?
+          (this.dark ? '#FFFFB597' : '#FFC34420') : themeTokens(this.dark).accent,
+          enabled: this.symbolIcons, fluentCodepoint: this.coursewareKind === 'pdf' ? WindowsGlyph.Pdf :
+            this.isPresentation() ? WindowsGlyph.SlideList : WindowsGlyph.Document,
+          regular: this.settings.appearance.isIconRegularStyle, useIconFont: this.iconFontReady })
+        Text(this.coursewareName).fontSize(15).fontWeight(FontWeight.Medium).maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis }).fontColor(themeTokens(this.dark).textPrimary)
+          .layoutWeight(1).bindTips(this.coursewareName)
+        if (this.coursewareKind === 'pdf' && !this.pdfCanAnnotate) {
+          Text(t('modules.pdf.status.readOnly')).fontSize(12).fontColor(themeTokens(this.dark).textSecondary)
+            .backgroundColor(themeTokens(this.dark).surface).borderRadius(4).padding(4)
+            .constraintSize({ maxWidth: 100 }).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+        }
+        if (this.coursewareBusy || this.pdfExportBusy) {
+          LoadingProgress().width(20).height(20).color(themeTokens(this.dark).accent)
+        }
+      }.layoutWeight(1).padding({ right: 6 })
+      Row() {
+        this.DocumentIcon(() => t('app.courseware.previousPage'), WindowsGlyph.PageLeft,
+          () => this.canGoBackInCourseware() && !this.pdfExportBusy, () => { void this.showCoursewarePage(this.coursewareIndex - 1); })
+        this.DocumentCount()
+        this.DocumentIcon(() => this.pptStage < this.pptStages ? t('app.courseware.nextAnimation') : t('app.courseware.nextPage'),
+          WindowsGlyph.PageRight, () => this.canAdvanceCourseware() && !this.pdfExportBusy, () => { void this.advancePresentation(); })
+      }.height(44).borderRadius(8).backgroundColor(themeTokens(this.dark).surface)
+        .border({ radius: 8, width: 0.5, color: themeTokens(this.dark).stroke })
+      Row() {
+        if (this.windowWidth >= 710) {
+          this.DocumentIcon(() => t('app.courseware.zoomOut'), WindowsGlyph.ZoomOut,
+            () => !this.coursewareBusy && (this.pdfReadingMode > 0 ? this.pdfZoom > 0.07 : this.coursewareZoom > 0.5),
+            () => this.zoomCourseware(0.8))
+          Button({ type: ButtonType.Normal }) {
+            Text(Math.round((this.pdfReadingMode > 0 ? this.pdfZoom : this.coursewareZoom) * 100) + '%')
+              .fontSize(13).maxLines(1).fontColor(themeTokens(this.dark).textPrimary)
+          }.width(54).height(44).padding(0).borderRadius(6).backgroundColor(Color.Transparent)
+            .accessibilityText(t('app.courseware.fitPage')).bindTips(t('app.courseware.fitPage'))
+            .enabled(!this.coursewareBusy).onClick(() => this.fitCourseware())
+          this.DocumentIcon(() => t('app.courseware.zoomIn'), WindowsGlyph.ZoomIn,
+            () => !this.coursewareBusy && (this.pdfReadingMode > 0 ? this.pdfZoom < 2.5 : this.coursewareZoom < 3),
+            () => this.zoomCourseware(1.25))
+          Divider().vertical(true).height(20).color(themeTokens(this.dark).stroke).margin({ left: 5, right: 5 })
+        }
+        if (this.windowWidth >= 1220 && !this.pdfSearchOpen && (this.coursewareKind !== 'pdf' || this.pdfCanAnnotate)) {
+          this.CoursewareCommand(() => t(this.writingLayout() ? 'settings.appearance.toolbar.floating' :
+            'settings.appearance.toolbar.topWriting'), '', this.writingLayout() ? WindowsGlyph.FoldWpf : WindowsGlyph.PenWpf,
+            () => !this.coursewareBusy && !this.pdfExportBusy, () => false, () => this.switchWritingBar(!this.writingLayout()))
+        } else if (this.windowWidth >= 810 && !this.pdfSearchOpen && (this.coursewareKind !== 'pdf' || this.pdfCanAnnotate)) {
+          this.DocumentIcon(() => t(this.writingLayout() ? 'settings.appearance.toolbar.floating' :
+            'settings.appearance.toolbar.topWriting'), this.writingLayout() ? WindowsGlyph.FoldWpf : WindowsGlyph.PenWpf,
+            () => !this.coursewareBusy && !this.pdfExportBusy, () => this.switchWritingBar(!this.writingLayout()))
+        }
+        if (this.windowWidth >= 980) {
+          this.CoursewareCommand(() => t('app.courseware.assistant'), 'person_2', WindowsGlyph.Agent,
+            () => !this.coursewareBusy, () => false, () => this.explainCoursewarePage())
+        } else {
+          this.DocumentIcon(() => t('app.courseware.assistant'), WindowsGlyph.Agent,
+            () => !this.coursewareBusy, () => this.explainCoursewarePage())
+        }
+      }.layoutWeight(1).justifyContent(FlexAlign.End)
+    }.height(50).padding({ left: 10, right: 8 }).width('100%')
+      .backgroundColor(themeTokens(this.dark).surfaceAlt)
+      .border({ width: { bottom: 0.5 }, color: themeTokens(this.dark).stroke })
+      .hitTestBehavior(HitTestMode.BLOCK_HIERARCHY)
+  }
+
+  @Builder
+  private DocumentSeparator() {
+    Divider().vertical(true).height(22).color(themeTokens(this.dark || this.presentationFullscreen).stroke)
+      .margin({ left: 6, right: 6 })
+  }
+
+  @Builder
+  private PageOutline(mode: number, w: number, h: number) {
+    Row().width(w).height(h).border({ radius: 1.4, width: 1.4, color: this.pdfReadingMode === mode ?
+      themeTokens(this.dark).accent : themeTokens(this.dark).textSecondary })
+  }
+
+  @Builder
+  private ReadingChoice(mode: number, label: string) {
+    Button({ type: ButtonType.Normal }) {
+      Row({ space: 6 }) {
+        Stack() {
+          if (mode === 0) {
+            this.PageOutline(mode, 13, 17)
+          } else if (mode === 1) {
+            Column({ space: 2 }) {
+              this.PageOutline(mode, 13, 8)
+              this.PageOutline(mode, 13, 8)
+            }
+          } else {
+            Row({ space: 2 }) {
+              this.PageOutline(mode, 9, 15)
+              this.PageOutline(mode, 9, 15)
+            }
+          }
+        }.width(21).height(21)
+        Text(label).fontSize(14).maxLines(1).maxFontScale(1.2)
+          .fontWeight(this.pdfReadingMode === mode ? FontWeight.Medium : FontWeight.Regular)
+          .fontColor(this.pdfReadingMode === mode ? themeTokens(this.dark).accent : themeTokens(this.dark).textPrimary)
+      }.padding({ left: 11, right: 11 }).height(36).borderRadius(6)
+        .backgroundColor(this.pdfReadingMode === mode ? themeTokens(this.dark).accentSoft : Color.Transparent)
+    }.height(44).padding(0).borderRadius(6).backgroundColor(Color.Transparent)
+      .enabled(!this.coursewareBusy && !this.pdfExportBusy).accessibilityText(label)
+      .accessibilitySelected(this.pdfReadingMode === mode).hoverEffect(HoverEffect.Highlight)
+      .onClick(() => { if (this.pdfReadingMode !== mode) void this.setPdfReadingMode(mode); })
+  }
+
+  @Builder
+  private DocumentActions() {
+    Row({ space: 4 }) {
+      Scroll() {
+        Row({ space: 2 }) {
+          this.CoursewareCommand(() => this.coursewareKind === 'pdf' && this.pdfCanOrganize ?
+            t('modules.pdf.organizer.title') : t('app.courseware.page'), 'stack', WindowsGlyph.SlideList,
+            () => !this.coursewareBusy && !this.pdfExportBusy, () => this.pdfOrganizerOpen || this.officeSlidesOpen,
+            () => this.handleMobileCommand('pages'))
+          if (this.coursewareKind === 'pdf') {
+            this.CoursewareCommand(() => t('modules.pdf.sidebar.tabSearch'), 'magnifyingglass', WindowsGlyph.Search,
+              () => !this.coursewareBusy, () => false, () => this.openPdfSearch())
+            this.DocumentSeparator()
+            this.ReadingChoice(0, t('app.courseware.pdfMode.single'))
+            this.ReadingChoice(1, t('app.courseware.pdfMode.singleContinuous'))
+            this.ReadingChoice(2, t('app.courseware.pdfMode.spreadContinuous'))
+            if (this.pdfReadingMode === 2) {
+              this.CoursewareCommand(() => this.pdfSingleCover ? t('app.courseware.singleCover') : t('app.courseware.spreadCover'),
+                '', 0, () => !this.coursewareBusy, () => this.pdfSingleCover, () => this.handleMobileCommand('cover'))
+              this.CoursewareCommand(() => this.pdfWideGutter ? t('app.courseware.wideGutter') : t('app.courseware.narrowGutter'),
+                '', 0, () => !this.coursewareBusy, () => this.pdfWideGutter, () => this.handleMobileCommand('gutter'))
+            }
+          } else {
+            this.CoursewareCommand(() => this.isWord() ? t('app.courseware.textPreview') : t('app.courseware.text'),
+              'doc_text', WindowsGlyph.Document, () => !this.coursewareBusy, () => this.officeTextOpen,
+              () => { void this.openOfficeText(); })
+            this.DocumentSeparator()
+            this.CoursewareCommand(() => this.isWord() ? t('app.courseware.fullScreenReading') : t('app.courseware.present'),
+              this.isWord() ? '' : 'play_circle', this.isWord() ? WindowsGlyph.FitPage : 0,
+              () => !this.coursewareBusy, () => false, () => { void this.togglePresentationFullscreen(); })
+          }
+          if (this.windowWidth < 710) {
+            this.DocumentIcon(() => t('app.courseware.zoomOut'), WindowsGlyph.ZoomOut,
+              () => !this.coursewareBusy, () => this.zoomCourseware(0.8))
+            this.DocumentIcon(() => t('app.courseware.zoomIn'), WindowsGlyph.ZoomIn,
+              () => !this.coursewareBusy, () => this.zoomCourseware(1.25))
+          }
+          this.DocumentIcon(() => t('app.courseware.fitPage'), WindowsGlyph.FitPage,
+            () => !this.coursewareBusy, () => this.fitCourseware())
+          if (this.coursewareKind !== 'pdf') {
+            this.DocumentSeparator()
+            if (this.isWord()) {
+              this.CoursewareCommand(() => t('app.courseware.editBody'), 'pencil_tip', WindowsGlyph.PenWpf, () => !this.coursewareBusy,
+                () => this.wordEditorOpen, () => { void this.loadWordRows(0); })
+              this.CoursewareCommand(() => t('app.courseware.saveAsDocx'), 'save', WindowsGlyph.SaveStrokes,
+                () => !this.coursewareBusy, () => false, () => { void this.saveWordCopy(); })
+              this.CoursewareCommand(() => t('app.courseware.systemPreview'), 'eye', 0, () => !this.coursewareBusy,
+                () => false, () => { void this.openWordOriginal(); })
+            } else {
+              if (this.officeNotes.length > 0) {
+                this.CoursewareCommand(() => t('app.courseware.notes'), 'note', 0, () => !this.coursewareBusy,
+                  () => this.officeNotesOpen, () => { this.officeNotesOpen = true; })
+              }
+              if (this.pptStages > 0) {
+                this.CoursewareCommand(() => t('app.courseware.animation', this.pptStage + '/' + this.pptStages), 'play', 0,
+                  () => this.pptStage < this.pptStages && !this.coursewareBusy, () => false, () => { void this.advancePresentation(); })
+              }
+              if (this.pptMedia.length > 0) {
+                this.CoursewareCommand(() => t('app.courseware.embeddedMedia'), 'video', WindowsGlyph.Video, () => !this.coursewareBusy,
+                  () => this.pptMediaListOpen, () => { this.pptMediaListOpen = true; })
+              }
+              if (is2in1()) {
+                this.CoursewareCommand(() => t('app.courseware.syncExternal'), 'arrow_sync', 0, () => !this.coursewareBusy,
+                  () => false, () => { void this.prepareExternalPresentation(); })
+              }
+            }
+          }
+          if (this.windowWidth < 960) {
+            this.DocumentOutputs()
+          }
+        }.padding({ left: 8, right: 8 })
+      }.scrollable(ScrollDirection.Horizontal).height(50).layoutWeight(1).align(Alignment.Start)
+        .scrollBar(BarState.Off)
+      if (this.windowWidth >= 960) {
+        this.DocumentOutputs()
+      }
+    }.height(50).width('100%').padding({ right: 10 })
+      .backgroundColor(themeTokens(this.dark).surface).border({ width: { bottom: 0.5 }, color: themeTokens(this.dark).stroke })
+      .hitTestBehavior(HitTestMode.BLOCK_HIERARCHY)
+  }
+
+  @Builder
+  private DocumentOutputs() {
+    if (this.coursewareKind !== 'pdf' || this.pdfCanCopy || this.pdfCanAnnotate) {
+      this.DocumentSeparator()
+    }
+    if (this.coursewareKind !== 'pdf' || this.pdfCanCopy) {
+      this.CoursewareCommand(() => t('modules.pdf.toolbar.importToBoard'), 'import', WindowsGlyph.BoardWpf,
+        () => !this.coursewareBusy && !this.pdfExportBusy, () => this.pdfOrganizerOpen, () => this.openPageOrganizer(true))
+    }
+    if (this.coursewareKind !== 'pdf' || this.pdfCanAnnotate) {
+      Button({ type: ButtonType.Normal }) {
+        Row({ space: 7 }) {
+          IconGlyph({ symbol: 'save', fallback: '', size: 18, enabled: this.symbolIcons, fluentCodepoint: WindowsGlyph.SaveStrokes,
+            color: this.dark || this.presentationFullscreen ? Color.Black : Color.White,
+            regular: this.settings.appearance.isIconRegularStyle, useIconFont: this.iconFontReady })
+          Text(t('app.menu.saveAnnotatedPdf')).fontSize(14).maxFontScale(1.15).maxLines(1)
+            .fontColor(this.dark || this.presentationFullscreen ? Color.Black : Color.White)
+        }.padding({ left: 13, right: 13 }).height(36).borderRadius(7)
+          .backgroundColor(themeTokens(this.dark || this.presentationFullscreen).accent)
+      }.height(44).padding(0).borderRadius(7).backgroundColor(Color.Transparent)
+        .accessibilityText(t('app.menu.saveAnnotatedPdf')).enabled(!this.coursewareBusy && !this.pdfExportBusy)
+        .onClick(() => { void this.saveAnnotatedCoursewarePdf(); })
+    }
+  }
+
+  private writingLayout(): boolean {
+    return this.settings.appearance.useTabletWritingBar === true &&
+      supportsWritingBar(this.windowWidth, this.windowHeight) && !this.presentationFullscreen && !this.desktopToolbarOpen &&
+      (this.boardOpen || (this.mode === 'courseware' && !this.pdfSearchOpen &&
+        (this.coursewareKind !== 'pdf' || this.pdfCanAnnotate)));
+  }
+
+  private writingTop(): number {
+    return writingHeader(this.boardOpen, this.writingFocus, this.writingActions);
+  }
+
+  private reflowWriting(previous: DocumentViewport): void {
+    if (this.mode === 'courseware') {
+      this.stopDocumentScroll();
+      const layout = this.pdfReading;
+      if (layout !== null) {
+        const next = this.documentViewport();
+        const oldZoom = this.pdfZoom;
+        const fit = Math.min(1, Math.max(0.05, (previous.width - 12) / layout.width));
+        if (Math.abs(fit - oldZoom) < 0.001) {
+          this.pdfZoom = Math.min(1, Math.max(0.05, (next.width - 12) / layout.width));
+        }
+        // Keep the text at the top of the viewport anchored while changing the chrome.
+        this.pdfView.M32 = next.top + (this.pdfView.M32 - previous.top) * this.pdfZoom / oldZoom;
+        this.pdfView.M31 = next.centerX + (this.pdfView.M31 - previous.centerX) * this.pdfZoom / oldZoom;
+      }
+      this.updateCoursewareTransform();
+    }
+    this.refreshScene();
+  }
+
+  private switchWritingBar(top: boolean): void {
+    const previous = this.documentViewport();
+    this.writingPages = false;
+    this.writingActions = false;
+    this.writingFocus = false;
+    this.collapsed = false;
+    this.shapeOpen = false;
+    this.paletteOpen = false;
+    this.settings.appearance.useTabletWritingBar = top;
+    this.touchSettings();
+    this.reflowWriting(previous);
+  }
+
+  private writingCommand(id: string): void {
+    if (id !== 'rail' && id !== 'focus' && id !== 'viewTools') {
+      this.handleMobileCommand(id);
+      return;
+    }
+    const previous = this.documentViewport();
+    if (id === 'focus') {
+      this.writingFocus = !this.writingFocus;
+    } else if (id === 'rail') {
+      this.writingPages = this.writingFocus || !this.writingPages;
+      this.writingFocus = false;
+      if (this.writingPages && this.boardOpen) this.rememberBoardPage();
+    } else {
+      this.writingActions = this.writingFocus || !this.writingActions;
+      this.writingFocus = false;
+    }
+    if (!this.palettePinned) this.paletteOpen = false;
+    this.shapeOpen = false;
+    this.reflowWriting(previous);
+  }
+
+  private setWritingSize(value: number): void {
+    if (this.selectedId === 'highlighter') {
+      this.settings.canvas.highlighterWidth = value / 2;
+    } else {
+      if (this.selectedId !== 'pen' && this.selectedId !== 'shapes') this.handleAction('pen');
+      if (this.selectedId !== 'shapes' && this.taperIndex === 7) this.settings.canvas.InkWashWidth = value;
+      else this.widthMenu = value;
+    }
+    this.applyPenWidths();
+    this.touchSettings();
+  }
+
+  @Builder
+  private WritingWorkspace() {
+    TabletWritingBar({
+      dark: this.dark, useIconFont: this.iconFontReady, widthVp: this.windowWidth,
+      board: this.boardOpen, paperDark: this.boardOpen &&
+        (this.boardBackground === BoardBackground.Black || this.boardBackground === BoardBackground.Green),
+      selected: this.shapeOpen ? 'shapes' : this.selectedId, currentColor: this.currentPacked,
+      lightPalette: this.paletteLight ?? !this.dark, wash: this.selectedId !== 'shapes' && this.taperIndex === 7,
+      penSize: this.selectedId === 'highlighter' ? (this.settings.canvas.highlighterWidth ?? this.widthMenu / 2) * 2 :
+        this.selectedId !== 'shapes' && this.taperIndex === 7 ? this.settings.canvas.InkWashWidth : this.widthMenu,
+      busy: this.coursewareBusy || this.pdfExportBusy || this.boardFileBusy || this.shareBusy,
+      canUndo: this.canUndo, canRedo: this.canRedo, focus: this.writingFocus, pages: this.writingPages,
+      viewTools: this.writingActions,
+      canClear: this.canClear, fingerPan: this.settings.gesture.singleFingerPan === true,
+      shapeKind: this.selectedShape, shapeSticky: this.shapeSticky, polygonCount: this.polygonCount,
+      onOptions: (id: string) => this.toolOptions(id),
+      onCommand: (id: string) => this.writingCommand(id),
+      onColor: (packed: number) => this.chooseBoardColor(packed),
+      onSize: (value: number) => this.setWritingSize(value)
+    }).position({ x: 0, y: this.writingTop() })
+    if (this.writingPages && !this.writingFocus) {
+      WritingPages({
+        dark: this.dark, useIconFont: this.iconFontReady, board: this.boardOpen, landscapePages: this.isPresentation(),
+        railWidth: writingRailWidth(this.windowWidth), count: this.boardOpen ? this.boardPageCount : this.coursewareCount,
+        current: this.boardOpen ? this.boardIndex : this.coursewareIndex, revision: this.writingRevision,
+        busy: this.coursewareBusy || this.pdfExportBusy || this.boardFileBusy,
+        preview: (index: number, width: number, height: number) => this.previewBoardPage(index, width, height),
+        load: (index: number) => this.loadPdfThumbnail(index),
+        onSelect: (index: number) => {
+          if (this.boardOpen) this.boardNavigate(index - this.boardIndex);
+          else void this.showCoursewarePage(index);
+        },
+        onOverview: () => this.handleMobileCommand('pages'),
+        onClose: () => this.writingCommand('rail')
+      }).height(this.windowHeight - this.writingTop() - 58)
+        .position({ x: this.windowWidth - writingRailWidth(this.windowWidth), y: this.writingTop() + 58 })
+    }
   }
 
   private mobileWorkspace(): boolean {
     return mobileLayout(this.windowWidth, this.windowHeight, this.mode, this.coursewareKind === 'pdf').compact;
+  }
+
+  private boardArea(): DocumentViewport {
+    if (this.settings.appearance.useTabletWritingBar && supportsWritingBar(this.windowWidth, this.windowHeight)) {
+      return writingViewport(this.windowWidth, this.windowHeight, true, this.boardOpen && this.writingFocus,
+        false, this.boardOpen && this.writingPages);
+    }
+    return boardViewport(this.windowWidth, this.windowHeight, this.collapsed,
+      this.settings.appearance.enableViewboxBlackBoardScaleTransform / 100);
   }
 
   private fullLayout(): boolean {
@@ -1150,7 +1648,9 @@ struct Index {
     this.controller.RepairLiftHook = this.settings.canvas.RepairLiftHook === true;
     this.controller.CurrentAttributes.Nib = this.settings.canvas.penNib;
     // 画布/识别/日志/抽奖接线（C# AppServices.ApplySettings 对应项）。
-    this.controller.EraserRadius = this.eraserRadiusForSize(this.settings.canvas.eraserSize);
+    this.controller.EraserRadius = this.activeEraserDiameter() / 2;
+    const shape = this.settings.canvas.shapeKind ?? -1;
+    this.selectedShape = SHAPE_MENU_ROWS.some(row => row.some(item => item.Kind === shape)) ? shape : -1;
     this.applyRecognitionSettings();
     setLogEnabled(this.settings.advanced.isLogEnabled);
     this.lottery.PeopleCount = this.settings.randSettings.peopleCount;
@@ -1162,8 +1662,11 @@ struct Index {
 
   private applyInkColor(): void {
     const highlighter = this.controller.Tool === InkTool.Highlighter;
+    const darkPaper = this.boardOpen ?
+      this.boardBackground === BoardBackground.Black || this.boardBackground === BoardBackground.Green :
+      this.mode === 'annotate' && this.dark && !this.transparentAnnotate;
     this.currentPacked = highlighter ? (this.settings.canvas.highlighterColor ?? 0xFFEAB308) :
-      (this.settings.canvas.penColor ?? 0xFF000000);
+      (this.settings.canvas.penColor ?? (darkPaper ? 0xFFFFFFFF : 0xFF000000));
     this.controller.CurrentAttributes.Color = InkColor.fromPackedArgb(this.currentPacked);
     this.controller.CurrentAttributes.IsHighlighter = highlighter;
   }
@@ -1187,6 +1690,19 @@ struct Index {
     return toEraserRadius(size);
   }
 
+  private activeEraserDiameter(): number {
+    const diameter = this.settings.canvas.eraserDiameter;
+    if (typeof diameter === 'number' && Number.isFinite(diameter)) return Math.max(10, Math.min(200, diameter));
+    return this.eraserRadiusForSize(this.settings.canvas.eraserSize) * 2;
+  }
+
+  private changeEraserDiameter(value: number): void {
+    if (!Number.isFinite(value)) return;
+    this.settings.canvas.eraserDiameter = Math.max(10, Math.min(200, value));
+    this.controller.EraserRadius = this.activeEraserDiameter() / 2;
+    this.touchSettings();
+  }
+
   // eraserType：0=图标切换（保持当前模式），1=面积擦，2=线条擦。
   private applyEraserType(): void {
     if (this.settings.canvas.eraserType === 1) {
@@ -1207,7 +1723,7 @@ struct Index {
     }
     try {
       const context = getContext(this) as common.UIAbilityContext;
-      const mode = context.config.colorMode;
+      const mode = context.config?.colorMode;
       return mode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK;
     } catch (e) {
       return false;
@@ -1233,6 +1749,10 @@ struct Index {
 
   private async shareCanvas(): Promise<void> {
     if (this.shareBusy) return;
+    if (this.mode === 'courseware' && this.coursewareKind === 'pdf' && !this.pdfSource.canCopy) {
+      promptAction.showToast({ message: t('modules.pdf.status.readOnly') });
+      return;
+    }
     this.shareBusy = true;
     try {
       const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
@@ -1245,6 +1765,10 @@ struct Index {
   }
 
   private async takeScreenshot(): Promise<void> {
+    if (this.mode === 'courseware' && this.coursewareKind === 'pdf' && !this.pdfSource.canCopy) {
+      promptAction.showToast({ message: t('modules.pdf.status.readOnly') });
+      return;
+    }
     if (this.storage === null) {
       return;
     }
@@ -1266,6 +1790,70 @@ struct Index {
     promptAction.showToast({ message: ok ? t('dialogs.toast.screenshotSaved') : t('dialogs.toast.screenshotFailed'), duration: 2000 });
   }
 
+  private showStart(): boolean {
+    return this.mode === 'annotate' && !this.startDismissed && !this.transparentAnnotate &&
+      !this.canClear && !this.canUndo && !this.canRedo && !this.collapsed && !this.desktopToolbarOpen &&
+      !this.desktopToolbarStarting && !this.assistantOpen && !this.boardFileBusy &&
+      !this.selectionToolbarOpen && this.windowWidth >= 300 && this.windowHeight >= 438 &&
+      !this.overlayBlocksInk();
+  }
+
+  @Builder
+  private StartAction(id: string, label: string, code: number, primary: boolean = false, detail: string = '') {
+    Button({ type: ButtonType.Normal }) {
+      Row({ space: this.windowWidth >= 540 ? 14 : 8 }) {
+        if (this.iconFontReady) {
+          IconGlyph({ symbol: '', fallback: '', enabled: false, size: this.windowWidth >= 540 ? 25 : 21,
+            color: primary ? themeTokens(this.dark).accent : themeTokens(this.dark).textSecondary,
+            fluentCodepoint: code, useIconFont: true, regular: this.settings.appearance.isIconRegularStyle })
+        }
+        Column({ space: 3 }) {
+          Text(label).fontSize(this.windowWidth >= 540 ? 16 : 14).fontWeight(FontWeight.Medium)
+            .fontColor(primary ? themeTokens(this.dark).accent : themeTokens(this.dark).textPrimary)
+            .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
+          if (detail !== '' && this.windowWidth >= 540) {
+            Text(detail).fontSize(12).maxLines(1).fontColor(themeTokens(this.dark).textSecondary)
+          }
+        }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+      }.width('100%')
+    }.layoutWeight(1).height(this.windowWidth >= 540 ? 74 : 60)
+    .padding({ left: this.windowWidth >= 540 ? 18 : 12, right: 8 })
+    .border({ width: 1, radius: 10, color: primary ? themeTokens(this.dark).accentSoft : themeTokens(this.dark).stroke })
+    .backgroundColor(primary ? themeTokens(this.dark).accentSoft : themeTokens(this.dark).surfaceAlt)
+    .accessibilityText(id === 'courseware' ? t('app.menu.openCourseware') : label)
+    .onClick(() => this.handleAction(id))
+  }
+
+  @Builder
+  private StartActions() {
+    Stack({ alignContent: Alignment.Center }) {
+      Column({ space: 10 }) {
+        Row({ space: 14 }) {
+          Image($r('app.media.app_icon')).width(44).height(44).borderRadius(10).hitTestBehavior(HitTestMode.None)
+          Text('Ink Canvas').fontSize(this.windowWidth >= 540 ? 26 : 22).fontWeight(FontWeight.Medium)
+            .fontColor(themeTokens(this.dark).textPrimary).layoutWeight(1).hitTestBehavior(HitTestMode.None)
+          Button({ type: ButtonType.Normal }) {
+            IconGlyph({ symbol: '', fallback: '×', enabled: false, size: 18,
+              color: themeTokens(this.dark).textSecondary, fluentCodepoint: WindowsGlyph.Close,
+              useIconFont: this.iconFontReady, regular: this.settings.appearance.isIconRegularStyle })
+          }.width(46).height(46).borderRadius(7).backgroundColor(Color.Transparent)
+            .accessibilityText(t('dialogs.common.close')).onClick(() => { this.startDismissed = true; })
+        }.width('100%').margin({ bottom: 6 }).hitTestBehavior(HitTestMode.Transparent)
+        Row({ space: 10 }) {
+          this.StartAction('courseware', t('board.more.openTooltip'), WindowsGlyph.OpenStrokes, true, 'PDF · Word · PowerPoint')
+          this.StartAction('board', t('board.canvas.whiteboard'), WindowsGlyph.BoardWpf)
+        }.width('100%').hitTestBehavior(HitTestMode.Transparent)
+        Row({ space: 10 }) {
+          this.StartAction('boardLibrary', t('app.module.library'), WindowsGlyph.Library)
+          this.StartAction('paperScan', t('app.scan.title'), WindowsGlyph.Camera)
+        }.width('100%').hitTestBehavior(HitTestMode.Transparent)
+      }.width(Math.min(540, this.windowWidth - 40)).hitTestBehavior(HitTestMode.BLOCK_HIERARCHY)
+    }.width('100%').height('100%')
+    .padding({ top: this.mobileWorkspace() ? 72 : 12, bottom: this.mobileWorkspace() ? 78 :
+      Math.min(this.windowHeight * 0.38, this.floatingBarMargin() + Math.max(this.barFrameH, 64) + 10) })
+    .hitTestBehavior(HitTestMode.Transparent)
+  }
+
   build() {
     Stack({ alignContent: Alignment.TopStart }) {
       if (this.officeRendererMounted) {
@@ -1275,6 +1863,16 @@ struct Index {
           .fileAccess(false)
           .onLoadIntercept(event => event.data.isMainFrame() && event.data.getRequestUrl() !== OFFICE_RENDERER_URL)
           .onInterceptRequest(event => officeRendererResource(event.request.getRequestUrl()))
+          .hitTestBehavior(HitTestMode.None)
+      }
+      if (this.pdfRendererMounted) {
+        Web({ src: PDF_READER_URL, controller: this.pdfBridge.controller })
+          .width('100%').height('100%').opacity(0)
+          .javaScriptAccess(true)
+          .fileAccess(false)
+          .onLoadIntercept(event => event.data.isMainFrame() && event.data.getRequestUrl() !== PDF_READER_URL)
+          .onInterceptRequest(event => this.pdfBridge.ranges.resource(event.request.getRequestUrl(),
+            event.request.getRequestMethod()) ?? pdfReaderResource(event.request.getRequestUrl()))
           .hitTestBehavior(HitTestMode.None)
       }
 
@@ -1304,7 +1902,8 @@ struct Index {
         Column()
           .width('100%')
           .height('100%')
-          .backgroundColor(this.boardOpen ? this.boardBackgroundColor() :
+          .backgroundColor(this.boardOpen ? this.boardBackgroundColor() : this.mode === 'courseware' ?
+            (this.presentationFullscreen ? '#FF101114' : this.dark ? '#FF18191C' : '#FFE7EAF0') :
             (this.transparentAnnotate && !is2in1() ? Color.Transparent : (this.dark ? '#FF1B1B1B' : '#FFFAFAFA')))
 
         if (this.boardOpen && this.hasBoardGrid()) {
@@ -1342,14 +1941,27 @@ struct Index {
         Stack() {
           if (this.mode === 'courseware' && this.coursewareKind === 'pdf' && this.pdfReadingMode > 0) {
             ForEach(this.pdfReadingImages, (page: PdfReadingImage, slot: number) => {
-              Image(page.bitmap).objectFit(ImageFit.Fill)
+              Stack() {
+                if (page.bitmap !== null) {
+                  Image(page.bitmap).objectFit(ImageFit.Fill).width('100%').height('100%')
+                } else {
+                  Text(t('modules.pdf.view.pageLabel', page.index + 1)).fontSize(16).fontColor('#FF596779')
+                }
+              }.backgroundColor(Color.White).shadow({ radius: 7, color: '#230E2038', offsetY: 2 })
                 .width(this.pdfReadingImages[slot]?.width ?? 0).height(this.pdfReadingImages[slot]?.height ?? 0)
                 .position({ x: this.pdfReadingImages[slot]?.x ?? 0, y: this.pdfReadingImages[slot]?.y ?? 0 })
                 .hitTestBehavior(HitTestMode.None)
-            }, (page: PdfReadingImage, slot: number) => page.index + ':' + slot)
+            }, (page: PdfReadingImage, slot: number) => page.index + ':' + slot + ':' + (page.bitmap !== null))
+            if (this.pdfProgressSize > 0) {
+              Row().width(5).height(this.pdfProgressSize).borderRadius(3)
+                .backgroundColor(this.dark ? '#99E1E5EF' : '#80546679')
+                .position({ x: this.documentViewport().width - 9, y: this.pdfProgressTop })
+                .hitTestBehavior(HitTestMode.None)
+            }
           } else if (this.mode === 'courseware' && this.coursewarePage !== null) {
             Image(this.coursewarePage)
               .objectFit(ImageFit.Fill)
+              .shadow({ radius: this.presentationFullscreen ? 0 : 8, color: '#240E2038', offsetY: 2 })
               .width(this.coursewareImageRect[2]).height(this.coursewareImageRect[3])
               .position({ x: this.coursewareImageRect[0], y: this.coursewareImageRect[1] })
               .opacity(this.pptTransitionOpacity).translate({ x: this.pptTransitionX, y: this.pptTransitionY })
@@ -1379,6 +1991,7 @@ struct Index {
           .onTouch((event: TouchEvent) => { this.handleTouch(event); })
           .onAxisEvent((event: AxisEvent) => {
             if (this.pdfReading !== null && !this.overlayBlocksInk() && !this.inFloatingBar(event.x, event.y)) {
+              this.stopDocumentScroll();
               if (event.hasAxis(AxisType.PINCH_AXIS)) this.zoomPdf(event.action === AxisAction.UPDATE ?
                 event.getPinchAxisScaleValue() / this.pdfPinchScale : 1, event.x, event.y);
               else if (this.ctrlHeld) this.zoomPdf(Math.exp(-event.getVerticalAxisValue() / 420), event.x, event.y);
@@ -1389,9 +2002,9 @@ struct Index {
             }
             if (this.mode !== 'courseware' && !this.overlayBlocksInk() && !this.inFloatingBar(event.x, event.y)) {
               this.axisInput.apply(event, this.controller);
-            } else if (this.mode === 'courseware' && this.coursewareKind !== 'pdf' &&
+            } else if (this.mode === 'courseware' &&
               !this.overlayBlocksInk() && !this.inFloatingBar(event.x, event.y)) {
-              this.handleOfficeAxis(event);
+              this.handlePageAxis(event);
             }
           })
           .id('inkCanvas')
@@ -1400,114 +2013,94 @@ struct Index {
         .id('coursewareInk')
       }.width('100%').height('100%').id('visibleCanvas')
 
-      if (this.mode === 'courseware' && this.coursewareKind === 'pdf' && (!this.mobileWorkspace() || this.pdfSearchOpen)) {
-        if (this.pdfSearchOpen) {
-          PdfSearchBar({
-            dark: this.dark, busy: this.pdfSearchBusy, query: this.pdfQuery, error: this.pdfSearchError,
-            hits: this.pdfHits, selected: this.pdfHitIndex,
-            onQuery: (query: string) => this.queuePdfSearch(query),
-            onSubmit: () => this.submitPdfSearch(),
-            onStep: (direction: number) => this.stepPdfSearch(direction),
-            onSelect: (index: number) => this.selectPdfHit(index),
-            onClose: () => this.closePdfSearch()
-          }).width(Math.min(500, Math.max(0, this.windowWidth - (this.mobileWorkspace() && this.windowHeight < 480 ? 94 : 24))))
-            .position({ x: 12, y: this.mobileWorkspace() ? 8 : 42 })
-        } else {
-          Scroll() {
-            Row({ space: 5 }) {
-              Button(this.pdfReadingMode === 0 ? t('app.courseware.pdfMode.single') : this.pdfReadingMode === 1 ? t('app.courseware.pdfMode.singleContinuous') : t('app.courseware.pdfMode.spreadContinuous'))
-                .onClick(() => this.setPdfReadingMode((this.pdfReadingMode + 1) % 3))
-              Button(t('app.courseware.page')).onClick(() => { this.pdfOrganizerOpen = true; })
-              Button(t('modules.pdf.sidebar.tabSearch')).onClick(() => this.openPdfSearch())
-              if (this.pdfReadingMode > 0) {
-                Button('−').onClick(() => this.zoomPdf(0.8, this.windowWidth / 2, this.windowHeight / 2))
-                Button('+').onClick(() => this.zoomPdf(1.25, this.windowWidth / 2, this.windowHeight / 2))
-              }
-              if (this.pdfReadingMode === 2) {
-                Button(this.pdfSingleCover ? t('app.courseware.singleCover') : t('app.courseware.spreadCover')).onClick(() => {
-                  this.pdfSingleCover = !this.pdfSingleCover;
-                  this.setPdfReadingMode(2);
-                })
-                Button(this.pdfWideGutter ? t('app.courseware.wideGutter') : t('app.courseware.narrowGutter')).onClick(() => {
-                  this.pdfWideGutter = !this.pdfWideGutter;
-                  this.setPdfReadingMode(2);
-                })
-              }
-            }
-          }.scrollable(ScrollDirection.Horizontal).position({ x: 12, y: 42 }).constraintSize({ maxWidth: '96%' })
-        }
+      if (this.showStart()) {
+        this.StartActions()
       }
 
-      if (!this.mobileWorkspace() && this.mode === 'courseware' && this.isPresentation() && !this.presentationFullscreen) {
-        Scroll() {
-          Row({ space: 6 }) {
-          Button(t('app.courseware.page')).onClick(() => { void this.openOfficeSlides(); })
-          Button(t('app.courseware.text')).onClick(() => { void this.openOfficeText(); })
-          this.OfficeOutputActions()
-          Button(t('app.courseware.zoomOut')).enabled(this.coursewareZoom > 0.5).onClick(() => this.zoomCourseware(0.8))
-          Button(t('app.courseware.zoomIn')).enabled(this.coursewareZoom < 3).onClick(() => this.zoomCourseware(1.25))
-          Button(t('app.courseware.fit')).onClick(() => this.fitCourseware())
-          Button(t('app.courseware.notes')).onClick(() => { this.officeNotesOpen = true; })
-          Button(t('app.courseware.present')).onClick(() => { void this.togglePresentationFullscreen(); })
-          if (is2in1()) {
-            Button(t('app.courseware.syncExternal')).enabled(!this.coursewareBusy).onClick(() => { void this.prepareExternalPresentation(); })
+      if (this.mode === 'courseware' && !this.presentationFullscreen && !this.mobileWorkspace() &&
+        !(this.writingLayout() && this.writingFocus)) {
+        Column() {
+          this.DocumentHeading()
+          if (!this.pdfSearchOpen && (!this.writingLayout() || this.writingActions)) {
+            this.DocumentActions()
           }
-          if (this.pptStages > 0) {
-            Button(t('app.courseware.animation', this.pptStage + '/' + this.pptStages)).enabled(this.pptStage < this.pptStages && !this.coursewareBusy)
-              .onClick(() => { void this.advancePresentation(); })
-          }
-          if (this.pptMedia.length > 0) {
-            Button(t('app.courseware.embeddedMedia')).enabled(!this.coursewareBusy).onClick(() => { this.pptMediaListOpen = true; })
-          }
-          }
-        }.scrollable(ScrollDirection.Horizontal).position({ x: 12, y: 42 }).constraintSize({ maxWidth: '96%' })
+        }.width('100%').position({ x: 0, y: 0 }).hitTestBehavior(HitTestMode.Transparent)
       }
 
-      if (!this.mobileWorkspace() && this.mode === 'courseware' && this.isWord() && !this.presentationFullscreen) {
-        Scroll() {
-          Row({ space: 6 }) {
-          Button(t('app.courseware.page')).enabled(!this.coursewareBusy).onClick(() => { void this.openOfficeSlides(); })
-          Button(t('app.courseware.textPreview')).enabled(!this.coursewareBusy).onClick(() => { void this.openOfficeText(); })
-          this.OfficeOutputActions()
-          Button(t('app.courseware.systemPreview')).enabled(!this.coursewareBusy).onClick(() => { void this.openWordOriginal(); })
-          Button(t('app.courseware.zoomOut')).enabled(this.coursewareZoom > 0.5).onClick(() => this.zoomCourseware(0.8))
-          Button(t('app.courseware.zoomIn')).enabled(this.coursewareZoom < 3).onClick(() => this.zoomCourseware(1.25))
-          Button(t('app.courseware.fullScreenReading')).onClick(() => { void this.togglePresentationFullscreen(); })
-          Button(t('app.courseware.editBody')).enabled(!this.coursewareBusy).onClick(() => { void this.loadWordRows(0); })
-          Button(t('app.courseware.saveAsDocx')).enabled(!this.coursewareBusy).onClick(() => { void this.saveWordCopy(); })
-          }
-        }.scrollable(ScrollDirection.Horizontal).position({ x: 12, y: 42 }).constraintSize({ maxWidth: '96%' })
+      if (this.mode === 'courseware' && this.coursewareKind === 'pdf' && this.pdfSearchOpen) {
+        PdfSearchBar({
+          dark: this.dark, busy: this.pdfSearchBusy, query: this.pdfQuery, error: this.pdfSearchError,
+          hits: this.pdfHits, selected: this.pdfHitIndex,
+          onQuery: (query: string) => this.queuePdfSearch(query),
+          onSubmit: () => this.submitPdfSearch(),
+          onStep: (direction: number) => this.stepPdfSearch(direction),
+          onSelect: (index: number) => this.selectPdfHit(index),
+          onClose: () => this.closePdfSearch()
+        }).width(Math.min(540, Math.max(0, this.windowWidth - (this.mobileWorkspace() && this.windowHeight < 480 ? 94 : 24))))
+          .position({ x: 12, y: this.mobileWorkspace() ? 8 : 54 })
+          .hitTestBehavior(HitTestMode.BLOCK_HIERARCHY)
       }
 
-      if (this.mode === 'courseware' && this.presentationFullscreen) {
+      if (this.mode === 'courseware' && this.presentationFullscreen && !this.mobileSheet && !this.officeSlidesOpen &&
+        !this.pdfOrganizerOpen && !this.officeTextOpen && !this.wordEditorOpen && !this.officeNotesOpen && !this.assistantOpen) {
+        Stack({ alignContent: Alignment.TopStart }) {
+          Row() {
+            this.DocumentIcon(() => t('app.courseware.exitPresentation'), WindowsGlyph.Back,
+              () => !this.presentationWindowChanging, () => { this.onBackPress(); })
+          }.margin(10).padding(2).borderRadius(12).backgroundColor('#DC222429')
+            .hitTestBehavior(HitTestMode.BLOCK_HIERARCHY)
+        }.width('100%').height('100%').hitTestBehavior(HitTestMode.Transparent).zIndex(11)
         Stack({ alignContent: Alignment.Bottom }) {
           Scroll() {
-            Row({ space: 8 }) {
-              Button(t('app.courseware.exitPresentation')).onClick(() => { void this.togglePresentationFullscreen(); })
-              Button(t('app.courseware.page')).onClick(() => { void this.openOfficeSlides(); })
-              if (this.isPresentation()) {
-                Button(t('app.courseware.text')).onClick(() => { void this.openOfficeText(); })
-                Button(t('app.courseware.notesShort')).onClick(() => { this.officeNotesOpen = true; })
-              } else {
-                Button(t('app.courseware.body')).onClick(() => { void this.openOfficeText(); })
-                Button(t('app.courseware.edit')).onClick(() => { void this.loadWordRows(0); })
+            Row({ space: 2 }) {
+              if (!this.isPresentation() || this.mobileWorkspace() || this.settings.behavior.isShowBottomPPTNavigationPanel ||
+                !this.settings.behavior.isShowSidePPTNavigationPanel) {
+                this.DocumentIcon(() => t('app.courseware.previousPage'), WindowsGlyph.PageLeft,
+                  () => this.canGoBackInCourseware(), () => { void this.showCoursewarePage(this.coursewareIndex - 1); })
+                if (!this.isPresentation() || this.settings.behavior.isShowPPTNavigationBottom) {
+                  this.DocumentCount()
+                }
+                this.DocumentIcon(() => this.pptStage < this.pptStages ? t('app.courseware.nextAnimation') : t('app.courseware.nextPage'),
+                  WindowsGlyph.PageRight, () => this.canAdvanceCourseware(), () => { void this.advancePresentation(); })
               }
-              this.OfficeOutputActions()
-              Button(t('app.courseware.fitPage')).onClick(() => this.fitCourseware())
-              Button('−').enabled(this.coursewareZoom > 0.5).onClick(() => this.zoomCourseware(0.8))
-              Text(Math.round(this.coursewareZoom * 100) + '%').fontSize(12).fontColor(Color.White)
-              Button('+').enabled(this.coursewareZoom < 3).onClick(() => this.zoomCourseware(1.25))
-              Button(t('app.courseware.previousPage')).enabled(this.coursewareIndex > 0)
-                .onClick(() => { void this.showCoursewarePage(this.coursewareIndex - 1); })
-              Text((this.coursewareIndex + 1) + ' / ' + this.coursewareCount).fontSize(12).fontColor(Color.White)
-              Button(this.pptStage < this.pptStages ? t('app.courseware.nextAnimation') : t('app.courseware.nextPage'))
-                .enabled(!this.coursewareBusy &&
-                  (this.pptStage < this.pptStages || this.coursewareIndex + 1 < this.coursewareCount))
-                .onClick(() => { void this.advancePresentation(); })
-              Button(t('app.courseware.assistant')).enabled(!this.coursewareBusy).onClick(() => this.explainCoursewarePage())
-            }.padding(8).margin(12).borderRadius(8).backgroundColor('#E6242833')
-          }.scrollable(ScrollDirection.Horizontal)
-        }.width('100%').height('100%').hitTestBehavior(HitTestMode.Transparent).zIndex(22)
+              this.DocumentSeparator()
+              this.PresentationTool('pen', t('board.dock.pen'), WindowsGlyph.PenWpf)
+              if (this.windowWidth >= 510) {
+                this.PresentationTool('highlighter', t('floatingBar.highlighter.label'), WindowsGlyph.HighlightWpf)
+              }
+              this.PresentationTool('eraser', t('board.toolbar.eraser'), WindowsGlyph.Eraser)
+              if (this.windowWidth >= 600) {
+                this.PresentationTool('mouse', t('modules.infinite.command.pan'), WindowsGlyph.Hand)
+                this.DocumentSeparator()
+                this.DocumentIcon(() => t('board.toolbar.undo'), WindowsGlyph.Undo, () => this.canUndo,
+                  () => this.handleAction('undo'))
+                this.DocumentIcon(() => t('board.toolbar.redo'), WindowsGlyph.Redo, () => this.canRedo,
+                  () => this.handleAction('redo'))
+              }
+              if (this.windowWidth >= 780) {
+                this.DocumentIcon(() => t('app.courseware.page'), WindowsGlyph.SlideList, () => !this.coursewareBusy,
+                  () => this.handleMobileCommand('pages'))
+                if (this.isPresentation() && this.officeNotes.length > 0) {
+                  this.DocumentIcon(() => t('app.courseware.notes'), WindowsGlyph.GuideWpf,
+                    () => !this.coursewareBusy, () => this.handleMobileCommand('notes'))
+                }
+                this.DocumentSeparator()
+                this.DocumentIcon(() => t('app.courseware.zoomOut'), WindowsGlyph.ZoomOut,
+                  () => this.coursewareZoom > 0.5, () => this.zoomCourseware(0.8))
+                Button({ type: ButtonType.Normal }) {
+                  Text(Math.round(this.coursewareZoom * 100) + '%').fontSize(13).fontColor(themeTokens(true).textPrimary)
+                }.width(52).height(44).padding(0).backgroundColor(Color.Transparent).borderRadius(6)
+                  .accessibilityText(t('app.courseware.fitPage')).bindTips(t('app.courseware.fitPage')).onClick(() => this.fitCourseware())
+                this.DocumentIcon(() => t('app.courseware.zoomIn'), WindowsGlyph.ZoomIn,
+                  () => this.coursewareZoom < 3, () => this.zoomCourseware(1.25))
+              }
+              this.DocumentIcon(() => t('board.toolbar.more'), WindowsGlyph.More, () => !this.coursewareBusy,
+                () => this.handleMobileCommand('presentation'))
+            }.padding(5).margin(10).borderRadius(13).backgroundColor('#F0222429')
+              .border({ width: 1, radius: 13, color: themeTokens(true).stroke })
+              .shadow({ radius: 14, color: '#28000000', offsetY: 3 })
+          }.scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off).hitTestBehavior(HitTestMode.BLOCK_HIERARCHY)
+        }.width('100%').height('100%').hitTestBehavior(HitTestMode.Transparent).zIndex(11)
       }
 
       if (this.officeNotesOpen || this.pptMediaListOpen || this.pptMediaPath.length > 0) {
@@ -1573,7 +2166,7 @@ struct Index {
       if (this.officeSlidesOpen) {
         OfficeSlidePanel({
           dark: this.dark, useIconFont: this.iconFontReady, current: this.coursewareIndex, count: this.coursewareCount,
-          start: this.officeSlideStart, thumbnails: this.officeSlideThumbnails, busy: this.officeSlidesBusy,
+          start: this.officeSlideStart, thumbnails: $officeSlideThumbnails, busy: this.officeSlidesBusy,
           wordPages: this.isWord(), focusSearch: this.officeFocusSearch, viewWidth: this.windowWidth, viewHeight: this.windowHeight,
           cancelThumbnails: () => { this.releaseOfficeSlideThumbnails(); },
           onFind: (query: string, start: number, size: number): Promise<OfficeMatch[]> =>
@@ -1659,11 +2252,11 @@ struct Index {
                   }
                 })
               Text(t('app.calibration.collected', this.calibrationSamples.length)).fontSize(13).fontColor(this.dark ? Color.White : Color.Black)
-              this.PenOffsetRow(t('app.calibration.horizontalOffset'), this.penOffsetX, (value: number) => {
+              this.PenOffsetRow(t('app.calibration.horizontalOffset'), () => this.penOffsetX, (value: number) => {
                 this.penOffsetX = normalizePenOffset(value);
                 this.persistUiPrefs();
               })
-              this.PenOffsetRow(t('app.calibration.verticalOffset'), this.penOffsetY, (value: number) => {
+              this.PenOffsetRow(t('app.calibration.verticalOffset'), () => this.penOffsetY, (value: number) => {
                 this.penOffsetY = normalizePenOffset(value);
                 this.persistUiPrefs();
               })
@@ -1696,78 +2289,41 @@ struct Index {
         .hitTestBehavior(HitTestMode.Transparent)
       }
 
-      if (!this.mobileWorkspace() && this.mode === 'courseware' && !this.presentationFullscreen && this.settings.behavior.isShowBottomPPTNavigationPanel) {
-        Stack({ alignContent: Alignment.Bottom }) {
-          Row({ space: 12 }) {
-            Text(t('app.courseware.previousPage'))
-              .fontSize(14)
-              .fontColor(Color.White)
-              .padding(8)
-              .backgroundColor('#99000000')
-              .borderRadius(6)
-              .onClick(() => {
-                this.showCoursewarePage(this.coursewareIndex - 1);
-              })
-            if (this.settings.behavior.isShowPPTNavigationBottom) {
-              Text((this.coursewareIndex + 1) + ' / ' + this.coursewareCount)
-                .fontSize(14)
-                .fontColor(Color.White)
-                .padding(8)
-                .backgroundColor('#99000000')
-                .borderRadius(6)
-            }
-            Text(t('app.courseware.nextPage'))
-              .fontSize(14)
-              .fontColor(Color.White)
-              .padding(8)
-              .backgroundColor('#99000000')
-              .borderRadius(6)
-              .onClick(() => {
-                void this.advancePresentation();
-              })
-            Button(t('app.courseware.assistant'), { type: ButtonType.Normal })
-              .fontSize(14)
-              .backgroundColor('#E6242833')
-              .onClick(() => this.explainCoursewarePage())
-          }
-          .margin({ bottom: 170 })
-        }
-        .width('100%')
-        .height('100%')
-        .hitTestBehavior(HitTestMode.Transparent)
-      }
-
-      if (!this.mobileWorkspace() && this.mode === 'courseware' && !this.presentationFullscreen && is2in1()) {
-        Text(this.coursewareName)
-          .position({ x: 12, y: this.settings.behavior.isShowBottomPPTNavigationPanel ? 12 : 52 })
-          .constraintSize({ maxWidth: '50%' })
-          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-          .fontSize(12).fontColor(Color.White).padding({ left: 10, right: 10, top: 6, bottom: 6 })
-          .backgroundColor('#99000000').borderRadius(6)
-          .hitTestBehavior(HitTestMode.None)
-      }
-
-      if (!this.mobileWorkspace() && this.mode === 'courseware' && !this.presentationFullscreen && !this.settings.behavior.isShowBottomPPTNavigationPanel) {
-        Button(t('app.courseware.assistant'), { type: ButtonType.Normal })
-          .position({ x: 12, y: 12 }).backgroundColor('#E6242833')
-          .onClick(() => this.explainCoursewarePage())
-      }
 
       if (this.coursewarePasswordOpen) {
         Stack({ alignContent: Alignment.Center }) {
           Row() {}.width('100%').height('100%').backgroundColor('#66000000').hitTestBehavior(HitTestMode.Block)
-          Column({ space: 12 }) {
-            Text(t('app.pdf.openEncrypted')).fontSize(20).fontWeight(FontWeight.Medium)
-            TextInput({ placeholder: t('app.pdf.password'), text: this.coursewarePassword })
-              .type(InputType.Password)
-              .onChange((value: string) => { this.coursewarePassword = value; })
-            if (this.coursewarePasswordError) Text(t('app.pdf.passwordIncorrect')).fontColor('#FFD13A3A')
-            Row({ space: 10 }) {
-              Button(t('dialogs.common.cancel')).onClick(() => this.cancelCoursewarePassword())
-              Button(t('dialogs.common.open')).onClick(() => { void this.unlockCoursewarePdf(); })
+          Scroll() {
+            Column({ space: 12 }) {
+              Text(t('app.pdf.openEncrypted')).fontSize(20).fontWeight(FontWeight.Medium)
+                .fontColor(themeTokens(this.dark).textPrimary)
+              Text(this.pendingPdfName).width('100%').fontSize(14).maxLines(2)
+                .textOverflow({ overflow: TextOverflow.Ellipsis }).fontColor(themeTokens(this.dark).textSecondary)
+              TextInput({ placeholder: t('app.pdf.password'), text: this.coursewarePassword })
+                .type(InputType.Password).enterKeyType(EnterKeyType.Go)
+                .height(48).borderRadius(8).enabled(!this.coursewareBusy)
+                .onChange((value: string) => {
+                  this.coursewarePassword = value;
+                  if (value.length > 0) this.coursewarePasswordError = false;
+                })
+                .onSubmit(() => { void this.unlockCoursewarePdf(); })
+              if (this.coursewarePasswordError) {
+                Text(t('modules.pdf.module.passwordIncorrect')).fontSize(14)
+                  .fontColor(this.dark ? '#FFFFB4AB' : '#FFB42318')
+              }
+              Row({ space: 10 }) {
+                Button(t('dialogs.common.cancel'), { type: ButtonType.Normal }).layoutWeight(1).height(48)
+                  .borderRadius(8).backgroundColor(themeTokens(this.dark).surfaceAlt)
+                  .fontColor(themeTokens(this.dark).textPrimary).enabled(!this.coursewareBusy)
+                  .onClick(() => this.cancelCoursewarePassword())
+                Button(t('dialogs.common.open'), { type: ButtonType.Normal }).layoutWeight(1).height(48)
+                  .borderRadius(8).backgroundColor(themeTokens(this.dark).accent).fontColor(this.dark ? Color.Black : Color.White)
+                  .enabled(this.coursewarePassword.length > 0 && !this.coursewareBusy)
+                  .onClick(() => { void this.unlockCoursewarePdf(); })
+              }.width('100%')
             }
-          }
-          .width('90%').constraintSize({ maxWidth: 360 }).padding(20)
+            .width('100%').alignItems(HorizontalAlign.Start).padding(20)
+          }.width('92%').constraintSize({ maxWidth: 420, maxHeight: '90%' })
           .backgroundColor(panelBackground(this.dark, false)).borderRadius(12)
         }.width('100%').height('100%').zIndex(24)
       }
@@ -1793,53 +2349,77 @@ struct Index {
         }.width('100%').height('100%').zIndex(26)
       }
 
-      if (!this.mobileWorkspace() && this.mode === 'courseware' && !this.presentationFullscreen && this.settings.behavior.isShowSidePPTNavigationPanel) {
+      if (!this.mobileWorkspace() && this.mode === 'courseware' && this.isPresentation() &&
+        this.presentationFullscreen && this.settings.behavior.isShowSidePPTNavigationPanel) {
         Stack({ alignContent: Alignment.Start }) {
-          Column({ space: 8 }) {
-            Text('▲')
-              .fontSize(20).fontColor(Color.White).padding(10).backgroundColor('#99000000').borderRadius(6)
-              .onClick(() => { this.showCoursewarePage(this.coursewareIndex - 1); })
+          Column() {
+            this.DocumentIcon(() => t('app.courseware.previousPage'), WindowsGlyph.PageLeft,
+              () => this.canGoBackInCourseware(), () => { void this.showCoursewarePage(this.coursewareIndex - 1); })
             if (this.settings.behavior.isShowPPTNavigationSides) {
               Text((this.coursewareIndex + 1) + '/' + this.coursewareCount)
-                .fontSize(12).fontColor(Color.White).padding(6).backgroundColor('#99000000').borderRadius(6)
+                .fontSize(12).fontColor(themeTokens(true).textSecondary).height(32).constraintSize({ maxWidth: 62 })
+                .onClick(() => { void this.openOfficeSlides(); })
             }
-            Text('▼')
-              .fontSize(20).fontColor(Color.White).padding(10).backgroundColor('#99000000').borderRadius(6)
-              .onClick(() => { void this.advancePresentation(); })
+            this.DocumentIcon(() => t('app.courseware.nextPage'), WindowsGlyph.PageRight,
+              () => this.canAdvanceCourseware(), () => { void this.advancePresentation(); })
           }
-          .margin({ left: 12 })
+          .margin({ left: 12 }).padding(3).borderRadius(10).backgroundColor('#DD242529')
+          .hitTestBehavior(HitTestMode.BLOCK_HIERARCHY)
         }
-        .width('100%')
-        .height('100%')
-        .hitTestBehavior(HitTestMode.Transparent)
+        .width('100%').height('100%').hitTestBehavior(HitTestMode.Transparent)
       }
 
       if (this.paletteOpen) {
-        Stack({ alignContent: Alignment.Bottom }) {
+        Stack({ alignContent: this.writingLayout() ?
+          (this.palettePinned && this.windowWidth >= 840 ? Alignment.TopEnd : Alignment.Top) :
+          (this.palettePinned && this.windowWidth >= 840 ? Alignment.BottomEnd : Alignment.Bottom) }) {
+          if (!this.palettePinned) {
+            Row().width('100%').height('100%').backgroundColor(Color.Transparent)
+              .hitTestBehavior(HitTestMode.BLOCK_HIERARCHY).onClick(() => { this.paletteOpen = false; })
+          }
           PenPalette({
             highlighter: this.paletteHighlighter,
             dark: this.dark,
-            lightColorScheme: !this.dark,
-            availableHeight: this.windowHeight - this.floatingBarMenuBottomInset() - 12,
-            widthMenu: this.paletteHighlighter && typeof this.settings.canvas.highlighterWidth === 'number'
-              ? this.settings.canvas.highlighterWidth * 2
-              : (!this.paletteHighlighter && this.taperIndex === 7 ? this.settings.canvas.InkWashWidth : this.widthMenu),
+            useIconFont: this.iconFontReady, board: this.boardOpen, availableWidth: this.windowWidth,
+            pinned: this.palettePinned, nibMode: this.settings.startup.isEnableNibMode,
+            recognize: this.settings.inkToShape.isInkToShapeEnabled,
+            lightColorScheme: this.paletteLight ?? !this.dark,
+            availableHeight: this.windowHeight - this.floatingBarMenuBottomInset() - 12 -
+              (this.writingLayout() ? this.writingTop() + 66 : 0),
+            widthMenu: this.selectedId !== 'shapes' && this.taperIndex === 7 ? this.settings.canvas.InkWashWidth : this.widthMenu,
+            markerWidth: typeof this.settings.canvas.highlighterWidth === 'number' ?
+              this.settings.canvas.highlighterWidth * 2 : this.widthMenu,
             alpha: this.alpha,
             taperIndex: this.taperIndex,
-            currentPacked: this.currentPacked,
+            penColor: this.settings.canvas.penColor ?? (this.boardOpen &&
+              (this.boardBackground === BoardBackground.Black || this.boardBackground === BoardBackground.Green) ||
+              (this.mode === 'annotate' && this.dark && !this.transparentAnnotate) ? 0xFFFFFFFF : 0xFF000000),
+            markerColor: this.settings.canvas.highlighterColor ?? 0xFFEAB308,
             uiScale: this.settings.appearance.enableViewboxFloatingBarScaleTransform / 100,
-            materialBlur: this.blurEnabled,
             showNibToggler: this.settings.appearance.isEnableDisPlayNibModeToggler,
             penNib: this.settings.canvas.penNib,
-            onColor: (packed: number) => {
-              if (this.paletteHighlighter) this.settings.canvas.highlighterColor = packed;
+            paint: (ctx: CanvasRenderingContext2D, stroke: InkStroke) => this.paintSample(ctx, stroke),
+            onPin: () => { this.palettePinned = !this.palettePinned; },
+            onNibMode: (value: boolean) => {
+              this.settings.startup.isEnableNibMode = value;
+              this.controller.Palm.NibMode = value;
+              this.touchSettings();
+            },
+            onRecognition: (value: boolean) => {
+              this.settings.inkToShape.isInkToShapeEnabled = value;
+              this.applyRecognitionSettings();
+              this.touchSettings();
+            },
+            onColor: (packed: number, marker: boolean) => {
+              if (this.paletteHighlighter !== marker) this.handleAction(marker ? 'highlighter' : 'pen');
+              if (marker) this.settings.canvas.highlighterColor = packed;
               else this.settings.canvas.penColor = packed;
               this.applyInkColor();
               this.touchSettings();
-              this.paletteOpen = false;
+              this.paletteOpen = this.palettePinned;
             },
-            onWidth: (stored: number) => {
-              if (this.paletteHighlighter) {
+            onWidth: (stored: number, marker: boolean) => {
+              if (marker) {
                 // 荧光笔独立宽度（canvas.highlighterWidth，null=跟随笔宽；菜单上限 120）。
                 this.settings.canvas.highlighterWidth = Math.min(stored, 60);
               } else if (this.taperIndex === 7) {
@@ -1859,12 +2439,11 @@ struct Index {
               // kind 为 TaperKind；taperIndex 持久化菜单索引（ToPenStyle 反向映射）。
               this.taperIndex = toPenStyle(kind as TaperKind);
               this.controller.CurrentAttributes.TaperKind = kind;
+              this.applyPenWidths();
               this.persistSettings();
             },
             onToggleScheme: () => {
-              this.dark = !this.dark;
-              this.settings.appearance.theme = this.dark ? 2 : 1;
-              this.persistSettings();
+              this.paletteLight = !(this.paletteLight ?? !this.dark);
             },
             onNib: (nib: number) => {
               this.settings.canvas.penNib = nib;
@@ -1872,10 +2451,13 @@ struct Index {
               this.persistSettings();
             },
             onClose: () => {
+              this.palettePinned = false;
               this.paletteOpen = false;
             }
           })
-            .margin({ bottom: this.floatingBarMenuBottomInset() })
+            .margin({ top: this.writingLayout() ? this.writingTop() + 66 : 0, bottom: this.floatingBarMenuBottomInset(),
+              right: this.palettePinned && this.windowWidth >= 840 ? 16 +
+                (this.writingLayout() && this.writingPages && !this.writingFocus ? writingRailWidth(this.windowWidth) : 0) : 0 })
             .transition(overlayTransition(this.isMotionReduced()))
         }
         .width('100%')
@@ -1884,27 +2466,43 @@ struct Index {
       }
 
       if (this.shapeOpen) {
-        Stack({ alignContent: Alignment.Bottom }) {
+        Stack({ alignContent: this.shapeLibrary ? Alignment.Center : this.writingLayout() ? Alignment.Top : Alignment.Bottom }) {
+          Row().width('100%').height('100%').backgroundColor(this.shapeLibrary ? '#52000000' : Color.Transparent)
+            .hitTestBehavior(HitTestMode.BLOCK_HIERARCHY).onClick(() => { this.onBackPress(); })
           ShapePicker({
             dark: this.dark,
-            selectedKind: this.selectedShape,
-            uiScale: this.settings.appearance.enableViewboxFloatingBarScaleTransform / 100,
-            materialBlur: this.blurEnabled,
-            onClose: () => { this.shapeOpen = false; },
-            onSelect: (kind: number, longPress: boolean) => {
-              this.selectedShape = kind;
-              this.controller.SelectShape(kind as ShapeKind, longPress);
-              if (!longPress) {
-                this.shapeOpen = false;
-                this.selectedId = 'shapes';
+            availableWidth: this.windowWidth, useIconFont: this.iconFontReady,
+            library: this.shapeLibrary, aboveToolbar: !this.writingLayout(),
+            availableHeight: this.shapeLibrary ? this.windowHeight - 42 : this.windowHeight - this.floatingBarMenuBottomInset() - 12 -
+              (this.writingLayout() ? this.writingTop() + 66 : 0),
+            selectedKind: this.selectedShape, sides: this.polygonCount, polygons: this.shapePolygons,
+            paperDark: this.darkShapePaper(), initialColor: this.shapeColor(), initialWidth: this.widthMenu,
+            initialContinuous: this.shapeSticky,
+            onContinuous: (active: boolean) => {
+              if (this.controller.Tool === InkTool.Shape) {
+                this.shapeSticky = active;
+                this.controller.StickyShape = active;
               }
+            },
+            uiScale: this.settings.appearance.enableViewboxFloatingBarScaleTransform / 100,
+            onLibrary: (polygons: boolean) => { this.shapeLibrary = true; this.shapePolygons = polygons; },
+            onBack: () => { this.onBackPress(); },
+            onClose: () => {
+              this.shapeOpen = false;
+              this.shapeLibrary = false;
+              this.shapePolygons = false;
+            },
+            onSelect: (kind: number, hold: boolean, count: number, color: number, width: number) => {
+              this.pickStyledShape(kind, hold, count, color, width);
             }
           })
-            .margin({ bottom: this.floatingBarMenuBottomInset() })
+            .margin({ bottom: this.shapeLibrary ? 0 : this.floatingBarMenuBottomInset(),
+              top: !this.shapeLibrary && this.writingLayout() ? this.writingTop() + 66 : 0 })
             .transition(overlayTransition(this.isMotionReduced()))
         }
         .width('100%')
         .height('100%')
+        .zIndex(this.shapeLibrary ? 32 : 21)
         .hitTestBehavior(HitTestMode.Transparent)
       }
 
@@ -2083,25 +2681,28 @@ struct Index {
 
       if (this.yesNoOpen) {
         Stack({ alignContent: Alignment.Center }) {
-          Column({ space: 12 }) {
-            Text(this.yesNoMessage).fontSize(16).fontColor(this.dark ? Color.White : Color.Black)
-            Row({ space: 12 }) {
-              Text(t('dialogs.confirm.yes')).fontSize(14).fontColor(Color.White).padding(10)
-                .backgroundColor('#FF0067C0').borderRadius(6)
-                .onClick(() => { this.yesNoOpen = false; this.handleAction(this.pendingYesNo); })
-              Text(t('dialogs.confirm.no')).fontSize(14).fontColor(Color.White).padding(10)
-                .backgroundColor('#666666').borderRadius(6)
-                .onClick(() => { this.yesNoOpen = false; this.pendingYesNo = ''; })
-            }
-          }
-          .padding(24)
-          .backgroundColor(panelBackground(this.dark, this.blurEnabled))
-          .backgroundBlurStyle(panelBlurStyle(this.blurEnabled))
-          .borderRadius(12)
-          .transition(panelTransition(this.isMotionReduced()))
-        }
-        .width('100%').height('100%')
-        .hitTestBehavior(HitTestMode.Transparent)
+          Row().width('100%').height('100%').backgroundColor('#60000000')
+            .onClick(() => this.finishDecision(false))
+          Scroll() {
+            Column({ space: 10 }) {
+              Text(this.decisionTitle).width('100%').fontSize(20).fontWeight(FontWeight.Medium)
+                .fontColor(themeTokens(this.dark).textPrimary)
+              Text(this.yesNoMessage).width('100%').fontSize(15).fontColor(themeTokens(this.dark).textSecondary)
+              Row({ space: 10 }) {
+                Button(t('dialogs.common.cancel'), { type: ButtonType.Normal }).layoutWeight(1).height(48)
+                  .borderRadius(8).backgroundColor(themeTokens(this.dark).surfaceAlt)
+                  .fontColor(themeTokens(this.dark).textPrimary).defaultFocus(true)
+                  .onClick(() => this.finishDecision(false))
+                Button(this.decisionButton, { type: ButtonType.Normal }).layoutWeight(1).height(48)
+                  .borderRadius(8).fontColor(Color.White).backgroundColor('#FFB42318')
+                  .onClick(() => this.finishDecision(true))
+              }.width('100%').margin({ top: 10 })
+            }.width('100%').padding(20)
+          }.width('92%').constraintSize({ maxWidth: 396, maxHeight: '90%' })
+            .backgroundColor(themeTokens(this.dark).surface).borderRadius(12)
+            .border({ width: 1, color: themeTokens(this.dark).stroke })
+            .shadow(ShadowStyle.OUTER_DEFAULT_MD).hitTestBehavior(HitTestMode.BLOCK_HIERARCHY)
+        }.width('100%').height('100%').zIndex(38).hitTestBehavior(HitTestMode.BLOCK_HIERARCHY)
       }
 
       if (this.updateOpen) {
@@ -2174,87 +2775,62 @@ struct Index {
       }
 
       if (this.toolsOpen) {
-        Stack({ alignContent: Alignment.Bottom }) {
-          Scroll() {
-            Column({ space: 8 }) {
-              this.ToolSection(t('app.menu.section.courseware'))
-              this.ToolEntry(t('app.menu.openCourseware'), 'courseware')
-              this.ToolEntry(t('app.menu.openInOffice'), 'pptWps')
-              this.ToolEntry(t('app.module.library'), 'boardLibrary')
-              if (this.boardOpen) {
-                this.ToolSection(t('app.menu.section.boardFiles'))
-                this.ToolEntry(t('app.menu.openPage'), 'openBoardPage')
-                this.ToolEntry(t('app.board.openBoard.title'), 'openBoard')
-                this.ToolEntry(t('app.menu.savePage'), 'saveBoardPage')
-                this.ToolEntry(t('app.menu.saveBoard'), 'saveBoard')
-              }
-              if (this.mode === 'courseware') {
-                this.ToolEntry(t('app.menu.saveAnnotatedPdf'), 'saveAnnotatedPdf')
-                this.ToolEntry(this.coursewareKind === 'pdf' ? t('app.menu.pdfOrganizer') :
-                  t('modules.pdf.toolbar.importToBoard'), 'pdfOrganizer')
-              }
-              this.ToolSection(t('app.menu.section.ai'))
-              this.ToolEntry(t('app.menu.aiCapture'), 'aiCapture')
-              this.ToolEntry(t('app.menu.aiCaptureFormula'), 'aiCaptureFormula')
-              this.ToolEntry(t('app.menu.aiNotes'), 'aiNotes')
-              this.ToolEntry(t('app.menu.aiLibrary'), 'aiLibrary')
-              this.ToolEntry(t('app.menu.aiSnap'), 'aiSnap')
-              this.ToolEntry(t('app.menu.formulaPlot'), 'formulaPlot')
-              this.ToolSection(t('app.menu.section.board'))
-              this.ToolEntry(t('app.menu.laser'), 'laser')
-              if (this.boardOpen) {
-                this.ToolEntry(this.sideBoardOpen ? t('app.menu.backToMainBoard') : t('app.menu.editSideBoard'), 'boardSide')
-                this.ToolEntry(t('app.menu.boardNavigator'), 'boardNavigator')
-                this.ToolEntry(t('board.aiCard.latexLabel'), 'boardFormula')
-                this.ToolEntry(t('app.construction.title'), 'geometryConstruction')
-                this.ToolEntry(t('app.inkCast.title'), 'inkCast')
-                this.ToolEntry(t('app.menu.saveUink'), 'saveUink')
-              }
-              this.ToolEntry(t('app.module.cloudSync'), 'boardCloud')
-              this.ToolEntry(t('app.menu.paperScan'), 'paperScan')
-              this.ToolSection(t('app.menu.section.desktop'))
-              if (is2in1()) {
-                this.ToolEntry(t('app.menu.detachDesktopToolbar'), 'detachDesktopToolbar')
-                this.ToolEntry(t('app.menu.desktopScreenCapture'), 'desktopScreenCapture')
-                this.ToolEntry(t('app.menu.followWindow'), 'follow')
-                this.ToolEntry(t('settings.classroom.webAnnotation.title'), 'desktopWebAnnotation')
-                this.ToolEntry(t('app.module.mcp'), 'desktopMcp')
-              } else if (supportsTabletToolbar()) {
-                this.ToolEntry(t('app.menu.detachFloatingToolbar'), 'detachDesktopToolbar')
-              } else {
-                this.ToolHint(t('app.menu.desktopOnly'))
-              }
-              this.ToolSection(t('app.menu.section.tools'))
-              this.ToolEntry(t('app.module.toolProfiles'), 'toolPresets')
-              this.ToolEntry(this.renderHudOpen ? t('app.menu.closeRenderDiagnostics') : t('app.menu.renderDiagnostics'), 'renderHud')
-              this.ToolEntry(t('app.mobile.shareImage'), 'shareCanvas')
-              this.ToolEntry(t('app.menu.screenshot'), 'screenshot')
-              this.ToolEntry('Desmos', 'desmos')
-              this.ToolEntry(t('app.menu.countdown'), 'countdown')
-              this.ToolEntry(t('app.lottery.title'), 'lottery')
-              this.ToolEntry(t('app.classroom.scoreboard'), 'scoreboard')
-              this.ToolEntry(t('app.classroom.calculator'), 'calculator')
-              this.ToolEntry(t('app.menu.replay'), 'replay')
-              this.ToolSection(t('app.menu.section.app'))
-              this.ToolEntry(t('settings.common.checkUpdate'), 'update')
-              this.ToolEntry(t('settings.about.changelog.title'), 'changelog')
-              this.ToolEntry(t('settings.extensions.settings'), 'settings')
-              this.ToolEntry(t('app.menu.guide'), 'guide')
-              this.ToolEntry(t('app.menu.close'), 'closeTools')
+        Stack({ alignContent: Alignment.Center }) {
+          Row().width('100%').height('100%').backgroundColor('#40000000')
+            .hitTestBehavior(HitTestMode.BLOCK_HIERARCHY).onClick(() => { this.toolsOpen = false; })
+          Column() {
+            Row({ space: 10 }) {
+              Text(t('board.more.title')).fontSize(19).fontWeight(FontWeight.Medium)
+                .fontColor(themeTokens(this.dark).textPrimary).layoutWeight(1).maxLines(1)
+              Button({ type: ButtonType.Normal }) {
+                IconGlyph({ symbol: '', fallback: '×', size: 19, color: themeTokens(this.dark).textPrimary,
+                  enabled: false, fluentCodepoint: WindowsGlyph.Close, regular: this.settings.appearance.isIconRegularStyle,
+                  useIconFont: this.iconFontReady })
+              }.width(44).height(44).borderRadius(7).backgroundColor(Color.Transparent)
+                .accessibilityText(t('dialogs.common.close')).onClick(() => { this.toolsOpen = false; })
+            }.width('100%').padding({ left: 18, right: 8, top: 4, bottom: 4 })
+            Divider().color(themeTokens(this.dark).stroke)
+            if (this.windowWidth >= 610 && this.windowHeight >= 390) {
+              Row() {
+                Column({ space: 5 }) {
+                  this.ToolCategories()
+                }.width(186).height('100%').padding(10)
+                .backgroundColor(themeTokens(this.dark).surface)
+                Divider().vertical(true).height('100%').color(themeTokens(this.dark).stroke)
+                this.ToolList()
+              }.width('100%').layoutWeight(1).alignItems(VerticalAlign.Top)
+            } else {
+              Scroll() {
+                Row({ space: 4 }) { this.ToolCategories() }.padding({ left: 8, right: 8 })
+              }.scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off)
+              .width('100%').height(52).backgroundColor(themeTokens(this.dark).surface)
+              this.ToolList()
             }
-            .padding({ left: 10, right: 10, top: 10, bottom: 12 })
           }
-          .width(this.fullLayout() ? 300 : 286)
-          .constraintSize({ maxHeight: Math.max(48, this.windowHeight - this.floatingBarMenuBottomInset() - 12) })
-          .backgroundColor(panelBackground(this.dark, this.blurEnabled))
-          .backgroundBlurStyle(panelBlurStyle(this.blurEnabled))
-          .borderRadius(8)
-          .margin({ bottom: this.floatingBarMenuBottomInset() })
+          .width(Math.max(200, Math.min(650, this.windowWidth - 24)))
+          .height(Math.max(184, Math.min(500, this.windowHeight - 24)))
+          .backgroundColor(themeTokens(this.dark).surfaceAlt)
+          .border({ width: 1, color: themeTokens(this.dark).stroke }).borderRadius(14).clip(true)
+          .shadow(ShadowStyle.OUTER_DEFAULT_MD)
+          .hitTestBehavior(HitTestMode.BLOCK_HIERARCHY)
           .transition(overlayTransition(this.isMotionReduced()))
-        }
-        .width('100%')
-        .height('100%')
-        .hitTestBehavior(HitTestMode.Transparent)
+        }.width('100%').height('100%').zIndex(19)
+      }
+
+      if (this.openingDocumentName && !this.coursewarePasswordOpen && !this.yesNoOpen) {
+        Stack({ alignContent: Alignment.Center }) {
+          Row({ space: 12 }) {
+            LoadingProgress().width(24).height(24).color(themeTokens(this.dark).accent)
+            Text(this.openingDocumentName).fontSize(14).fontColor(themeTokens(this.dark).textPrimary)
+              .layoutWeight(1).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
+            Button(t('dialogs.common.cancel'), { type: ButtonType.Normal }).fontSize(14)
+              .fontColor(themeTokens(this.dark).accent).backgroundColor(themeTokens(this.dark).accentSoft)
+              .height(44).constraintSize({ maxWidth: '34%' }).padding({ left: 12, right: 12 }).borderRadius(9)
+              .onClick(() => { this.onBackPress(); })
+          }.padding({ left: 18, right: 10, top: 10, bottom: 10 }).width('92%').constraintSize({ maxWidth: 440 })
+            .backgroundColor(themeTokens(this.dark).surface).borderRadius(14).shadow(ShadowStyle.OUTER_DEFAULT_SM)
+        }.width('100%').height('100%').backgroundColor('#1A000000').zIndex(40)
+          .hitTestBehavior(HitTestMode.BLOCK_HIERARCHY)
       }
 
       if (!this.pdfOrganizerOpen && this.pdfImportProgress.length > 0 && this.mode === 'courseware') {
@@ -2270,14 +2846,19 @@ struct Index {
 
       if (this.pdfOrganizerOpen && this.mode === 'courseware') {
         Stack({ alignContent: Alignment.Center }) {
+          Row().width('100%').height('100%').hitTestBehavior(HitTestMode.BLOCK_HIERARCHY)
+            .onClick(() => { this.pdfOrganizerBack++; })
           PdfOrganizerPanel({
-            dark: this.dark, useIconFont: this.iconFontReady, desktop: is2in1(),
+            dark: this.dark, useIconFont: this.iconFontReady, backSignal: this.pdfOrganizerBack,
+            viewWidth: this.windowWidth, viewHeight: this.windowHeight,
             count: this.coursewareCount, busy: this.pdfExportBusy,
-            office: this.coursewareKind !== 'pdf', shortWindow: this.windowHeight < 480,
+            canOrganize: this.coursewareKind !== 'pdf' || this.pdfCanOrganize,
+            canImport: this.coursewareKind !== 'pdf' || this.pdfCanCopy,
+            office: this.coursewareKind !== 'pdf', startEditing: this.pdfOrganizerEditing, shortWindow: this.windowHeight < 480,
             current: this.coursewareIndex, progress: this.pdfImportProgress,
             onImport: (pages: number[], rotations: number[]) => { void this.importPdfPages(pages, rotations); },
             onCancelImport: () => { this.pdfImportCancelled = true; },
-            loadThumbnail: (index: number) => this.loadPdfThumbnail(index),
+            loadThumbnail: (index: number) => this.loadPdfThumbnail(index, 324),
             loadOutline: () => this.pdfSource.outline(),
             onNavigate: (index: number) => { this.pdfOrganizerOpen = false; void this.showCoursewarePage(index); },
             onExport: (order: number[], rotations: number[]) => this.saveAnnotatedCoursewarePdf(order, rotations),
@@ -2301,9 +2882,13 @@ struct Index {
 
       if (this.libraryOpen) {
         Stack({ alignContent: Alignment.Center }) {
+          Column().width('100%').height('100%').backgroundColor('#40000000')
+            .onClick(() => { if (!this.libraryBusy && !this.libraryNaming) this.libraryOpen = false; })
           BoardLibraryPanel({
             dark: this.dark, desktop: is2in1(), busy: this.libraryBusy, files: this.libraryFiles,
-            snapshots: this.librarySnapshots,
+            widthVp: this.windowWidth, heightVp: this.windowHeight, useIconFont: this.iconFontReady,
+            snapshots: this.librarySnapshots, canSave: this.boardOpen, naming: this.libraryNaming,
+            onName: (naming: boolean) => { this.libraryNaming = naming; },
             onClose: () => { this.libraryOpen = false; },
             onOpen: (name: string) => this.openLibraryBoard(name),
             onRestore: (name: string) => this.restoreBoardSnapshot(name),
@@ -2311,7 +2896,7 @@ struct Index {
             onSave: (name: string) => this.addLibraryBoard(name),
             onImport: () => { this.libraryOpen = false; this.loadBoard(); }
           })
-        }.width('100%').height('100%').backgroundColor('#33000000').zIndex(20).onClick(() => {})
+        }.width('100%').height('100%').zIndex(20)
       }
 
       if (is2in1() && this.mcpOpen) {
@@ -2417,15 +3002,53 @@ struct Index {
         .hitTestBehavior(HitTestMode.Transparent)
       }
 
-      if (!this.mobileWorkspace() && !this.boardOpen && (!this.desktopToolbarOpen || (is2in1() && this.desktopMainVisible))) {
+      if (this.writingLayout()) {
+        this.WritingWorkspace()
+      } else if (this.showFloatingBar() && this.mode === 'courseware') {
+        Stack({ alignContent: Alignment.Bottom }) {
+          DocumentTools({
+            dark: this.dark, useIconFont: this.iconFontReady, widthVp: this.windowWidth,
+            selected: this.toolsOpen ? 'tools' : this.shapeOpen ? 'shapes' : this.selectedId,
+            canUndo: this.canUndo, canRedo: this.canRedo, canClear: this.canClear, currentColor: this.currentPacked,
+            lightPalette: this.paletteLight ?? !this.dark,
+            busy: this.coursewareBusy || this.pdfExportBusy, folded: this.collapsed,
+            showLabels: this.settings.appearance.isEnableDisPlayFloatBarText,
+            showFinger: this.settings.appearance.isShowModeFingerToggleSwitch,
+            fingerPan: this.settings.gesture.singleFingerPan === true,
+            shapeKind: this.selectedShape, shapeSticky: this.shapeSticky, polygonCount: this.polygonCount,
+            onOptions: (id: string) => this.toolOptions(id),
+            onCommand: (id: string) => {
+              if (id === 'eraser') this.handleMobileCommand('eraser');
+              else this.handleAction(id);
+            },
+            onColor: (packed: number) => this.chooseBoardColor(packed),
+            onStart: () => { this.barDragBaseX = this.barDragX; this.barDragBaseY = this.barDragY; },
+            onMove: (x: number, y: number) => {
+              this.barDragX = this.barDragBaseX + x;
+              this.barDragY = this.barDragBaseY + y;
+            },
+            onEnd: () => this.clampBarToWindow()
+          })
+            .margin({ bottom: this.floatingBarMargin() })
+            .translate({ x: this.barDragX, y: this.barDragY })
+            .onAreaChange((oldValue: Area, newValue: Area) => {
+              this.barFrameX = Number(newValue.position.x);
+              this.barFrameY = Number(newValue.position.y);
+              this.barFrameW = Number(newValue.width);
+              this.barFrameH = Number(newValue.height);
+              if (oldValue.width !== newValue.width || oldValue.height !== newValue.height) this.clampBarToWindow();
+            })
+        }.width('100%').height('100%').hitTestBehavior(HitTestMode.Transparent)
+      } else if (this.showFloatingBar()) {
         Stack({ alignContent: Alignment.Bottom }) {
           FloatingBar({
           dark: this.dark,
           showLabels: this.settings.appearance.isEnableDisPlayFloatBarText,
           uiScale: this.settings.appearance.enableViewboxFloatingBarScaleTransform / 100,
-          selectedId: this.selectedId,
+          selectedId: this.toolsOpen ? 'tools' : this.shapeOpen ? 'shapes' : this.selectedId,
+          canUndo: this.canUndo, canRedo: this.canRedo, canClear: this.canClear,
+          allowInkCommands: this.coursewareKind !== 'pdf' || this.mode !== 'courseware' || this.pdfCanAnnotate,
           folded: this.collapsed,
-          pptActive: this.pptActive,
           materialBlur: this.blurEnabled && this.glassEnabled,
           glassIntensity: this.glassIntensity,
           availableWidth: this.windowWidth,
@@ -2435,12 +3058,15 @@ struct Index {
           showEraserButton: this.settings.appearance.isShowEraserButton,
           showHideControlButton: this.settings.appearance.isShowHideControlButton,
           showLRSwitchButton: this.settings.appearance.isShowLRSwitchButton,
-          showExitButton: this.settings.appearance.isShowExitButton,
+          showExitButton: is2in1() && !this.pptActive && this.settings.appearance.isShowExitButton,
           showFingerToggle: this.settings.appearance.isShowModeFingerToggleSwitch,
           colorfulBackground: this.settings.appearance.isColorfulViewboxFloatingBar,
           transparentButtons: this.settings.appearance.isTransparentButtonBackground,
+          shapeKind: this.selectedShape, shapeSticky: this.shapeSticky, polygonCount: this.polygonCount,
+          onOptions: (id: string) => this.toolOptions(id),
           onAction: (id: string) => {
-            this.handleAction(id);
+            if (id.startsWith('eraser') && this.selectedId === id) this.toolOptions(id);
+            else this.handleAction(id);
           },
           onBarDragStart: () => {
             this.barDragBaseX = this.barDragX;
@@ -2451,18 +3077,17 @@ struct Index {
             this.barDragY = this.barDragBaseY + dy;
           },
           onDragFinished: () => {
-            // 拖拽位置完全由 translate（barDrag）表达；不再额外钳制，
-            // 否则 onAreaChange 的位置与 translate 叠加会导致第二次拖动跳位。
-            void 0;
+            this.clampBarToWindow();
           }
         })
-          .margin({ bottom: this.settings.appearance.floatingBarBottomMargin })
+          .margin({ bottom: this.floatingBarMargin() })
           .translate({ x: this.barDragX, y: this.barDragY })
           .onAreaChange((oldValue: Area, newValue: Area) => {
             this.barFrameX = Number(newValue.position.x);
             this.barFrameY = Number(newValue.position.y);
             this.barFrameW = Number(newValue.width);
             this.barFrameH = Number(newValue.height);
+            if (oldValue.width !== newValue.width || oldValue.height !== newValue.height) this.clampBarToWindow();
           })
       }
       .width('100%')
@@ -2628,47 +3253,75 @@ struct Index {
           .position({ x: this.assistantCardX, y: this.assistantCardY })
       }
 
-      if (this.mobileWorkspace() && !this.presentationFullscreen && !this.desktopToolbarOpen && !this.yesNoOpen &&
+      if (((this.mobileWorkspace() && !this.presentationFullscreen) || this.mobileSheet.length > 0) && !this.desktopToolbarOpen &&
         !this.assistantOpen && !this.assistantLibraryOpen && !this.assistantPicture.length) {
         PhoneWorkspace({
           dark: this.dark, useIconFont: this.iconFontReady, widthVp: this.windowWidth, heightVp: this.windowHeight,
-          folded: this.collapsed, selected: this.selectedId, mode: this.mode, kind: this.coursewareKind,
+          uiScale: this.settings.appearance.enableViewboxBlackBoardScaleTransform / 100,
+          folded: this.collapsed, selected: this.shapeOpen ? 'shapes' : this.selectedId, mode: this.mode, kind: this.coursewareKind,
+          startScreen: this.showStart(),
+          canUndo: this.canUndo, canRedo: this.canRedo, canClear: this.canClear,
+          allowShare: this.toolAvailable('shareCanvas'),
+          allowInkCommands: this.coursewareKind !== 'pdf' || this.mode !== 'courseware' || this.pdfCanAnnotate,
           singleCover: this.pdfSingleCover, wideGutter: this.pdfWideGutter,
-          sheet: this.mobileSheet, searchOpen: this.pdfSearchOpen, reading: this.pdfReadingMode,
+          sheet: this.mobileSheet, canGoUp: this.mobileParents.length > 0, fullscreen: this.presentationFullscreen,
+          writingBar: this.writingLayout(), writingTop: this.writingTop(),
+          fingerPan: this.settings.gesture.singleFingerPan === true, eraserDiameter: this.activeEraserDiameter(),
+          speedEraser: this.settings.canvas.SpeedEraser === true,
+          shapeKind: this.selectedShape, shapeSticky: this.shapeSticky, polygonCount: this.polygonCount,
+          onOptions: (id: string) => this.toolOptions(id),
+          onDiameter: (value: number) => this.changeEraserDiameter(value),
+          onSpeed: (value: boolean) => {
+            this.settings.canvas.SpeedEraser = value;
+            this.controller.SpeedEraserEnabled = value;
+            this.touchSettings();
+          },
+          searchOpen: this.pdfSearchOpen, reading: this.pdfReadingMode,
           busy: this.coursewareBusy || this.pdfExportBusy || this.shareBusy, sideBoard: this.sideBoardOpen,
+          boardZoom: Math.sqrt(Math.abs(this.boardView[0] * this.boardView[3] - this.boardView[1] * this.boardView[2])),
+          paperName: backgroundName(this.boardBackground),
+          paperSpacing: this.board.Current.GridSpacing ?? this.board.GridSpacing,
+          paperColor: (name: string) => this.boardBackgroundColor(boardPaper(name, BoardBackground.White)),
           page: this.boardOpen ? this.boardIndex : this.coursewareIndex,
           count: this.boardOpen ? this.boardPageCount : this.coursewareCount,
-          layer: this.activeInkLayer, layerCount: this.inkLayerCount,
+          preview: (index: number, width: number, height: number) => this.previewBoardPage(index, width, height),
+          layer: this.activeInkLayer, layerCount: this.inkLayerCount, layerHasInk: this.layerHasInk,
           nextAnimation: this.pptStage < this.pptStages, hasNotes: this.officeNotes.length > 0,
           hasMedia: this.pptMedia.length > 0, selectedInk: '#' + (this.currentPacked >>> 0).toString(16).padStart(8, '0'),
           hasSelection: this.selectionToolbarOpen,
           onCommand: (id: string) => this.handleMobileCommand(id)
         }).zIndex(this.mobileSheet ? 19 : 0)
-      } else if (this.boardOpen && !this.mobileWorkspace()) {
-        Stack({ alignContent: Alignment.Bottom }) {
+          .accessibilityLevel(this.yesNoOpen ? 'no-hide-descendants' : 'auto')
+          .hitTestBehavior(this.mobileSheet ? HitTestMode.Default : HitTestMode.None)
+      }
+      if (this.boardOpen && !this.mobileWorkspace() && !this.desktopToolbarOpen && !(this.writingLayout() && this.writingFocus)) {
           BoardDock({
             dark: this.dark,
+            writingBar: this.writingLayout(),
+            shapeKind: this.selectedShape, shapeSticky: this.shapeSticky, polygonCount: this.polygonCount,
+            onOptions: (id: string) => this.toolOptions(id),
             useIconFont: this.iconFontReady,
-            tablet: isTablet() || this.windowWidth < 960,
-            desktop: is2in1() && this.windowWidth >= 960,
+            availableWidth: this.windowWidth,
+            layer: this.activeInkLayer, layerCount: this.inkLayerCount,
+            canUndo: this.canUndo, canRedo: this.canRedo, canClear: this.canClear,
+            sideBoard: this.sideBoardOpen, busy: this.boardFileBusy || this.shareBusy,
             uiScale: this.settings.appearance.enableViewboxBlackBoardScaleTransform / 100,
-            zoom: this.boardZoom(),
+            zoom: Math.sqrt(Math.abs(this.boardView[0] * this.boardView[3] - this.boardView[1] * this.boardView[2])),
             pageIndex: this.boardIndex,
             pageCount: this.boardPageCount,
             boardBackground: this.boardBackground,
-            selectedId: this.selectedId,
+            boardPaperColor: this.boardBackgroundColor(),
+            selectedId: this.shapeOpen ? 'shapes' : this.selectedId,
+            currentPacked: this.currentPacked,
             materialBlur: this.blurEnabled && this.glassEnabled,
             glassIntensity: this.glassIntensity,
+            onColor: (packed: number) => this.chooseBoardColor(packed),
             onCommand: (id: string) => {
-              this.handleBoardCommand(id);
+              if (id === 'navigateBack') this.onBackPress();
+              else if (id === 'writingBar') this.switchWritingBar(!this.writingLayout());
+              else this.handleBoardCommand(id);
             }
           })
-            .margin({ bottom: 16 })
-          this.BoardLayerSwitcher()
-        }
-        .width('100%')
-        .height('100%')
-        .hitTestBehavior(HitTestMode.Transparent)
       }
 
       if (this.boardOpen && this.boardNavigatorOpen) {
@@ -2683,7 +3336,7 @@ struct Index {
             onFitContent: () => this.fitBoardContent(),
             onResetView: () => this.resetBoardView(),
             onClose: () => { this.boardNavigatorOpen = false; }
-          }).margin(12)
+          }).margin({ top: this.boardArea().top + 6, right: this.windowWidth - this.boardArea().width + 12 })
         }.width('100%').height('100%').hitTestBehavior(HitTestMode.Transparent).zIndex(18)
       }
 
@@ -2810,7 +3463,6 @@ struct Index {
       const sizeChanged = nextWidth !== this.windowWidth || nextHeight !== this.windowHeight;
       this.windowWidth = nextWidth;
       this.windowHeight = nextHeight;
-      if (!this.mobileWorkspace()) this.mobileSheet = '';
       this.updateCoursewareTransform();
       if (sizeChanged && this.selectionToolbarOpen) this.updateSelectionToolbarPosition();
       // F3：对齐 C# InkSurface.OnDraw 的 ViewCenter 语义，在视口尺寸变化（onAreaChange）时按半尺寸刷新
@@ -2830,12 +3482,12 @@ struct Index {
       }
       // 旋转 / 折叠屏 / 自由多窗改变尺寸后，让拖动过的工具栏回到默认位置，
       // 避免旧位移在新窗口形态下越界（比按旧坐标钳制更可预测）。
-      setTimeout(() => {
+      if (sizeChanged) {
         this.barDragX = 0;
         this.barDragY = 0;
         this.barDragBaseX = 0;
         this.barDragBaseY = 0;
-      }, 80);
+      }
     })
 
   }
@@ -2938,10 +3590,131 @@ struct Index {
     }
   }
 
+  private showFloatingBar(): boolean {
+    return !this.mobileWorkspace() && !this.writingLayout() && !this.boardOpen && !this.presentationFullscreen &&
+      (!this.desktopToolbarOpen || (is2in1() && this.desktopMainVisible)) &&
+      !(this.mode === 'courseware' && this.coursewareKind === 'pdf' && !this.pdfCanAnnotate);
+  }
+
+  private floatingBarMargin(): number {
+    return this.mode === 'courseware' ? 12 : this.settings.appearance.floatingBarBottomMargin;
+  }
+
   private floatingBarMenuBottomInset(): number {
+    if (this.presentationFullscreen) return 76;
+    if (this.writingLayout()) return 12;
     if (this.mobileWorkspace()) return this.windowHeight < 480 && this.windowWidth > this.windowHeight ? 8 : 80;
-    const barInset = this.settings.appearance.floatingBarBottomMargin + this.barFrameH - this.barDragY + 8;
+    if (this.boardOpen) return this.windowHeight - this.boardArea().height - this.boardArea().top;
+    const barInset = this.floatingBarMargin() + this.barFrameH - this.barDragY + 8;
     return Math.max(8, Math.min(barInset, this.windowHeight * 0.5));
+  }
+
+  @Builder
+  private ToolCategory(group: string, label: string, glyph: number) {
+    Button({ type: ButtonType.Normal }) {
+      Row({ space: 10 }) {
+        if (this.iconFontReady && this.windowWidth >= 610 && this.windowHeight >= 390) {
+          IconGlyph({ symbol: '', fallback: '', size: 19,
+            color: this.toolGroup === group ? themeTokens(this.dark).accent : themeTokens(this.dark).textSecondary,
+            enabled: false, fluentCodepoint: glyph, regular: this.settings.appearance.isIconRegularStyle,
+            useIconFont: this.iconFontReady })
+        }
+        Text(label).fontSize(14).fontWeight(this.toolGroup === group ? FontWeight.Medium : FontWeight.Regular)
+          .fontColor(this.toolGroup === group ? themeTokens(this.dark).accent : themeTokens(this.dark).textPrimary)
+          .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
+      }.width('100%')
+    }.height(46).width(this.windowWidth >= 610 && this.windowHeight >= 390 ? 166 : Math.min(164, Math.max(56, label.length * 14 + 26)))
+    .padding({ left: 12, right: 8 }).borderRadius(7)
+    .backgroundColor(this.toolGroup === group ? themeTokens(this.dark).accentSoft : Color.Transparent)
+    .accessibilityText(label).accessibilitySelected(this.toolGroup === group)
+    .onClick(() => {
+      this.toolGroup = group;
+      this.toolScroller.scrollEdge(Edge.Top);
+    })
+  }
+
+  @Builder
+  private ToolCategories() {
+    this.ToolCategory('files', t('app.menu.section.courseware'), WindowsGlyph.Document)
+    this.ToolCategory('board', t('app.menu.section.board'), WindowsGlyph.BoardWpf)
+    this.ToolCategory('class', t('app.menu.section.ai'), WindowsGlyph.Agent)
+    this.ToolCategory('tools', t('app.menu.section.tools'), WindowsGlyph.Tools)
+    this.ToolCategory('app', t('app.menu.section.app'), WindowsGlyph.Settings)
+  }
+
+  @Builder
+  private ToolList() {
+    Scroll(this.toolScroller) {
+      Column({ space: 2 }) {
+        if (this.toolGroup === 'files') {
+          this.ToolEntry(t('app.menu.openCourseware'), 'courseware')
+          this.ToolEntry(t('app.menu.openInOffice'), 'pptWps')
+          this.ToolEntry(t('app.module.library'), 'boardLibrary')
+          this.ToolEntry(t('app.module.cloudSync'), 'boardCloud')
+          this.ToolEntry(t('app.menu.paperScan'), 'paperScan')
+          if (this.boardOpen) {
+            this.ToolSection(t('app.menu.section.boardFiles'))
+            this.ToolEntry(t('app.menu.openPage'), 'openBoardPage')
+            this.ToolEntry(t('app.board.openBoard.title'), 'openBoard')
+            this.ToolEntry(t('app.menu.savePage'), 'saveBoardPage')
+            this.ToolEntry(t('app.menu.saveBoard'), 'saveBoard')
+            this.ToolEntry(t('app.menu.saveUink'), 'saveUink')
+          }
+          if (this.mode === 'courseware') {
+            if (this.coursewareKind !== 'pdf' || this.pdfCanAnnotate) {
+              this.ToolEntry(t('app.menu.saveAnnotatedPdf'), 'saveAnnotatedPdf')
+            }
+            this.ToolEntry(this.coursewareKind !== 'pdf' ? t('modules.pdf.toolbar.importToBoard') :
+              this.pdfCanOrganize ? t('app.menu.pdfOrganizer') : t('app.courseware.page'), 'pdfOrganizer')
+          }
+        } else if (this.toolGroup === 'board') {
+          this.ToolEntry(t('app.menu.laser'), 'laser')
+          this.ToolEntry(t('app.module.toolProfiles'), 'toolPresets')
+          this.ToolEntry(t('app.menu.replay'), 'replay')
+          this.ToolEntry(t('app.menu.formulaPlot'), 'formulaPlot')
+          if (this.boardOpen) {
+            this.ToolEntry(this.sideBoardOpen ? t('app.menu.backToMainBoard') : t('app.menu.editSideBoard'), 'boardSide')
+            this.ToolEntry(t('app.menu.boardNavigator'), 'boardNavigator')
+            this.ToolEntry(t('board.aiCard.latexLabel'), 'boardFormula')
+            this.ToolEntry(t('app.construction.title'), 'geometryConstruction')
+            this.ToolEntry(t('app.inkCast.title'), 'inkCast')
+          }
+        } else if (this.toolGroup === 'class') {
+          this.ToolEntry(t('app.menu.countdown'), 'countdown')
+          this.ToolEntry(t('app.lottery.title'), 'lottery')
+          this.ToolEntry(t('app.classroom.scoreboard'), 'scoreboard')
+          this.ToolEntry(t('app.classroom.calculator'), 'calculator')
+          this.ToolSection('AI')
+          this.ToolEntry(t('app.menu.aiCapture'), 'aiCapture')
+          this.ToolEntry(t('app.menu.aiCaptureFormula'), 'aiCaptureFormula')
+          this.ToolEntry(t('app.menu.aiNotes'), 'aiNotes')
+          this.ToolEntry(t('app.menu.aiLibrary'), 'aiLibrary')
+          this.ToolEntry(t('app.menu.aiSnap'), 'aiSnap')
+        } else if (this.toolGroup === 'tools') {
+          this.ToolEntry(t('app.mobile.shareImage'), 'shareCanvas')
+          this.ToolEntry(t('app.menu.screenshot'), 'screenshot')
+          this.ToolEntry('Desmos', 'desmos')
+          if (is2in1() || supportsTabletToolbar()) {
+            this.ToolSection(t('app.menu.section.desktop'))
+            if (is2in1()) {
+              this.ToolEntry(t('app.menu.detachDesktopToolbar'), 'detachDesktopToolbar')
+              this.ToolEntry(t('app.menu.desktopScreenCapture'), 'desktopScreenCapture')
+              this.ToolEntry(t('app.menu.followWindow'), 'follow')
+              this.ToolEntry(t('settings.classroom.webAnnotation.title'), 'desktopWebAnnotation')
+              this.ToolEntry(t('app.module.mcp'), 'desktopMcp')
+            } else {
+              this.ToolEntry(t('app.menu.detachFloatingToolbar'), 'detachDesktopToolbar')
+            }
+          }
+        } else {
+          this.ToolEntry(t('settings.extensions.settings'), 'settings')
+          this.ToolEntry(t('app.menu.guide'), 'guide')
+          this.ToolEntry(t('settings.common.checkUpdate'), 'update')
+          this.ToolEntry(t('settings.about.changelog.title'), 'changelog')
+          this.ToolEntry(this.renderHudOpen ? t('app.menu.closeRenderDiagnostics') : t('app.menu.renderDiagnostics'), 'renderHud')
+        }
+      }.width('100%').padding(10)
+    }.layoutWeight(1).width('100%').height('100%').align(Alignment.TopStart).scrollBar(BarState.Auto)
   }
 
   @Builder
@@ -2950,8 +3723,8 @@ struct Index {
       IconGlyph({
         symbol: symbolForTool(id),
         fallback: label.substring(0, 1),
-        size: 16,
-        color: this.dark ? Color.White : Color.Black,
+        size: 20,
+        color: themeTokens(this.dark).textSecondary,
         enabled: this.symbolIcons,
         fluentCodepoint: fluentCodepointForTool(id),
         regular: this.settings.appearance.isIconRegularStyle,
@@ -2961,15 +3734,18 @@ struct Index {
         .fontSize(14)
         .fontColor(this.dark ? Color.White : Color.Black)
         .layoutWeight(1)
-        .textAlign(TextAlign.Center)
+        .textAlign(TextAlign.Start)
     }
     .width('100%')
-    .height(44)
+    .constraintSize({ minHeight: 48 })
     .padding({ left: 10, right: 10, top: 8, bottom: 8 })
     .borderRadius(8)
-    .backgroundColor(this.dark ? '#12FFFFFF' : '#08000000')
+    .focusable(true).accessibilityGroup(true)
+    .enabled(this.toolAvailable(id)).opacity(this.toolAvailable(id) ? 1 : 0.4)
+    .accessibilityText(label)
     .hoverEffect(HoverEffect.Highlight)
     .onClick(() => {
+      this.toolsOpen = false;
       this.handleAction(id);
     })
   }
@@ -2991,14 +3767,6 @@ struct Index {
     .padding({ left: 8, right: 8, top: 8, bottom: 1 })
   }
 
-  @Builder
-  ToolHint(text: string) {
-    Text(text)
-      .fontSize(12)
-      .fontColor(this.dark ? '#88FFFFFF' : '#77000000')
-      .padding({ left: 10, right: 10, top: 4, bottom: 4 })
-  }
-
   private selectSettingsPage(page: SettingsPage): void {
     if (this.settingsCategoryOpen || this.windowWidth >= SETTINGS_WIDE_MIN_WIDTH) {
       this.settingsScroller.scrollEdge(Edge.Top);
@@ -3006,11 +3774,15 @@ struct Index {
     if (page === SettingsPage.Storage) this.refreshStorageCounts();
     this.settingsPage = page;
     this.settingsCategoryOpen = true;
+    this.settingsSearching = false;
     this.settingsQuery = '';
   }
 
   private closeSettingsPage(): void {
-    if (this.windowWidth < SETTINGS_WIDE_MIN_WIDTH && this.settingsCategoryOpen) {
+    if (this.settingsSearching) {
+      this.settingsSearching = false;
+      this.settingsQuery = '';
+    } else if (this.windowWidth < SETTINGS_WIDE_MIN_WIDTH && this.settingsCategoryOpen) {
       this.settingsCategoryOpen = false;
     } else {
       this.settingsOpen = false;
@@ -3018,6 +3790,8 @@ struct Index {
   }
 
   onPageHide(): void {
+    this.stopDocumentScroll();
+    this.finishDecision(false);
     this.inkCastForeground.setVisible(false);
     this.scanBackground = true;
     this.flushCoursewareCheckpoint();
@@ -3092,11 +3866,18 @@ struct Index {
     this.incomingCourseware = '';
     if (this.desktopToolbarOpen) desktopToolbar.close();
     this.mobileSheet = '';
+    this.mobileParents = [];
     this.boardNavigatorOpen = false;
     void this.openCourseware(false, incoming);
   }
 
   onBackPress(): boolean {
+    if (this.yesNoOpen) { this.finishDecision(false); return true; }
+    if (this.openingDocumentName) {
+      this.openingDocumentCancelled = true;
+      this.openingDocumentName = '';
+      return true;
+    }
     if (this.incomingCourseware && this.canReceiveDocument()) { this.incomingCourseware = ''; return true; }
     if (this.assistantPicture) { this.dismissAssistantPicture(false); return true; }
     if (this.assistantAttachBusy) { this.abortAssistantStream(); return true; }
@@ -3104,7 +3885,37 @@ struct Index {
       this.pdfImportCancelled = true;
       return true;
     }
-    if (this.mobileSheet) { this.mobileSheet = ''; return true; }
+    if (this.aiSnapOpen) { this.aiSnapOpen = false; return true; }
+    if (this.aiNotesOpen) { this.aiNotesOpen = false; return true; }
+    if (this.aiNotesGenerating) return true;
+    if (this.aiResultOpen) { this.aiResultOpen = false; return true; }
+    if (this.aiCaptureOpen) { if (!this.aiScanning) this.aiCaptureOpen = false; return true; }
+    if (this.webAnnotationOpen) { this.webAnnotationOpen = false; return true; }
+    if (this.scanOpen) { this.scanBack++; return true; }
+    if (this.changelogOpen) { this.changelogOpen = false; return true; }
+    if (this.updateOpen) { this.updateOpen = false; return true; }
+    if (this.calibrationOpen) { this.calibrationOpen = false; this.calibrationSamples = []; return true; }
+    if (this.guideOpen) { this.guideOpen = false; return true; }
+    if (this.replayOpen) { this.closeReplay(); return true; }
+    if (this.windowFollowOpen) { this.windowFollowOpen = false; this.windowFollowPresentation = null; return true; }
+    if (this.countdownOpen) {
+      if (this.countdownFullscreen) this.countdownFullscreen = false;
+      else { this.countdownOpen = false; this.stopCountdownTimer(); }
+      return true;
+    }
+    if (this.mcpOpen) { this.mcpOpen = false; return true; }
+    if (this.mobileSheet) { this.leaveMobileSheet(); return true; }
+    if (this.cloudOpen) {
+      if (!this.cloudBusy) this.closeBoardCloud();
+      return true;
+    }
+    if (this.toolPresetOpen) { this.toolPresetOpen = false; return true; }
+    if (this.libraryOpen) {
+      if (this.libraryBusy) return true;
+      if (this.libraryNaming) this.libraryNaming = false;
+      else this.libraryOpen = false;
+      return true;
+    }
     if (this.inkCastPanelOpen) {
       this.inkCastForeground.stop();
       this.inkCastPanelOpen = false;
@@ -3115,19 +3926,11 @@ struct Index {
     if (this.constructionOpen) { if (!this.coursewareBusy) this.constructionOpen = false; return true; }
     if (this.formulaOpen) { this.closeFormulaEditor(); return true; }
     if (this.plotOpen) { this.plotOpen = false; return true; }
-    if (this.yesNoOpen) { this.yesNoOpen = false; this.pendingYesNo = ''; return true; }
-    if (this.toolsOpen) { this.toolsOpen = false; return true; }
-    if (this.paletteOpen || this.shapeOpen) { this.paletteOpen = false; this.shapeOpen = false; return true; }
-    if (this.boardNavigatorOpen) { this.boardNavigatorOpen = false; return true; }
     if (this.pptMediaListOpen) { this.pptMediaListOpen = false; return true; }
     if (this.pptMediaPath.length) { this.closePresentationMedia(); return true; }
     if (this.officeNotesOpen) { this.officeNotesOpen = false; return true; }
     if (this.coursewarePasswordOpen) {
       if (!this.coursewareBusy) this.cancelCoursewarePassword();
-      return true;
-    }
-    if (this.scanOpen) {
-      this.scanBack++;
       return true;
     }
     if (this.assistantLibraryOpen) {
@@ -3148,7 +3951,7 @@ struct Index {
     }
     if (this.pdfOrganizerOpen) {
       if (this.pdfImportProgress) this.pdfImportCancelled = true;
-      else if (!this.pdfExportBusy) this.pdfOrganizerOpen = false;
+      else if (!this.pdfExportBusy) this.pdfOrganizerBack++;
       return true;
     }
     if (this.pdfSearchOpen) {
@@ -3161,10 +3964,40 @@ struct Index {
       this.releaseOfficeSlideThumbnails();
       return true;
     }
+    if (this.toolsOpen) { this.toolsOpen = false; return true; }
+    if (this.shapeOpen) {
+      if (this.shapePolygons) this.shapePolygons = false;
+      else if (this.shapeLibrary) this.shapeLibrary = false;
+      else this.shapeOpen = false;
+      return true;
+    }
+    if (this.paletteOpen) { this.paletteOpen = false; return true; }
+    if (this.boardNavigatorOpen) { this.boardNavigatorOpen = false; return true; }
+    if (this.selectionToolbarOpen) { this.controller.ClearSelection(); return true; }
+    if (this.controller.Tool === InkTool.Shape && this.selectedId === 'shapes') {
+      if (!this.writingInProgress()) {
+        this.controller.CancelShapePreview();
+        this.handleAction('pen');
+      }
+      return true;
+    }
     if (this.presentationFullscreen) {
       void this.togglePresentationFullscreen();
       return true;
     }
+    if (this.writingFocus || this.writingActions || this.writingPages) {
+      if (this.writingLayout()) {
+        this.writingCommand(this.writingFocus ? 'focus' : this.writingActions ? 'viewTools' : 'rail');
+        return true;
+      }
+    }
+    if (this.boardOpen) {
+      if (this.boardFileBusy || this.shareBusy || this.writingInProgress()) return true;
+      if (this.sideBoardOpen) this.toggleSideBoard();
+      else this.exitBoard();
+      return true;
+    }
+    if (this.showStart()) { this.startDismissed = true; return true; }
     if (this.mode !== 'courseware') return false;
     this.exitCourseware();
     return true;
@@ -3173,35 +4006,52 @@ struct Index {
   @Builder
   SettingsSidebar() {
     Column({ space: 6 }) {
-      TextInput({ placeholder: t('settings.search.placeholder'), text: this.settingsQuery })
-        .fontSize(14)
-        .height(40)
-        .fontColor(this.dark ? Color.White : '#1B1B1B')
-        .placeholderColor(this.dark ? '#BFFFFFFF' : '#99000000')
-        .backgroundColor(this.dark ? '#20FFFFFF' : '#FFFFFFFF')
-        .borderRadius(6)
-        .accessibilityText(t('settings.search.placeholder'))
-        .onChange((value: string) => { this.settingsQuery = value; })
+      if (this.settingsSearching) {
+        Row({ space: 4 }) {
+          TextInput({ placeholder: t('settings.search.placeholder'), text: this.settingsQuery })
+            .id('settingsQuery').layoutWeight(1).height(46).fontSize(14).defaultFocus(true)
+            .caretStyle({ width: 2, color: themeTokens(this.dark).accent })
+            .fontColor(themeTokens(this.dark).textPrimary).placeholderColor(themeTokens(this.dark).textSecondary)
+            .backgroundColor(themeTokens(this.dark).surfaceAlt)
+            .border({ width: 1, radius: 7, color: themeTokens(this.dark).accent })
+            .cancelButton({ style: CancelButtonStyle.INPUT })
+            .accessibilityText(t('settings.search.placeholder'))
+            .onAppear(() => { this.getUIContext().getFocusController().requestFocus('settingsQuery'); })
+            .onChange((value: string) => { this.settingsQuery = value; })
+        }.width('100%').height(48)
+      } else {
+        Button({ type: ButtonType.Normal }) {
+          Row({ space: 10 }) {
+            IconGlyph({ symbol: '', fallback: '', size: 19, color: themeTokens(this.dark).textSecondary,
+              enabled: false, fluentCodepoint: WindowsGlyph.Search, regular: this.settings.appearance.isIconRegularStyle,
+              useIconFont: this.iconFontReady })
+            Text(t('settings.search.placeholder')).fontSize(14).layoutWeight(1)
+              .fontColor(themeTokens(this.dark).textSecondary).maxLines(2)
+          }.width('100%')
+        }.width('100%').height(48).padding({ left: 14, right: 8 }).backgroundColor(themeTokens(this.dark).surfaceAlt)
+          .border({ width: 1, radius: 8, color: themeTokens(this.dark).stroke })
+          .accessibilityText(t('settings.search.placeholder')).onClick(() => { this.settingsSearching = true; })
+      }
       Column() {
         SettingsNavigation({ page: this.settingsPage, query: this.settingsQuery, dark: this.dark,
+          compact: this.windowWidth < SETTINGS_WIDE_MIN_WIDTH,
           useIconFont: this.iconFontReady, regular: this.settings.appearance.isIconRegularStyle,
           onSelect: (page: SettingsPage) => this.selectSettingsPage(page) })
       }
       .layoutWeight(1)
     }
     .height('100%')
-    .padding({ left: 10, right: 10, top: 10 })
+    .padding({ left: 12, right: 12, top: 12 })
   }
 
   @Builder
   SettingsContent() {
     Scroll(this.settingsScroller) {
       Column({ space: 5 }) {
-        Text(settingsPageTitle(this.settingsPage))
-          .fontSize(24)
-          .fontWeight(FontWeight.Medium)
-          .fontColor(this.dark ? Color.White : '#1B1B1B')
-          .margin({ bottom: 6 })
+        if (this.windowWidth >= SETTINGS_WIDE_MIN_WIDTH) {
+          Text(settingsPageTitle(this.settingsPage)).fontSize(23).fontWeight(FontWeight.Medium)
+            .fontColor(themeTokens(this.dark).textPrimary).margin({ bottom: 6 })
+        }
         if (this.settingsPage === SettingsPage.General) {
           this.SettingsStartup()
         } else if (this.settingsPage === SettingsPage.Writing) {
@@ -3243,36 +4093,26 @@ struct Index {
   SettingsWorkspace() {
     Column() {
       Row({ space: 8 }) {
-        if (this.windowWidth < SETTINGS_WIDE_MIN_WIDTH && this.settingsCategoryOpen) {
-          Button('‹', { type: ButtonType.Normal })
-            .width(42).height(42).padding(0).fontSize(24)
-            .fontColor(this.dark ? Color.White : '#1B1B1B')
-            .backgroundColor(Color.Transparent)
-            .accessibilityText(t('app.settings.backToCategories'))
-            .onClick(() => this.closeSettingsPage())
-        }
-        Text(t('settings.window.title'))
-          .fontSize(16)
-          .fontWeight(FontWeight.Medium)
-          .fontColor(this.dark ? Color.White : '#1B1B1B')
-          .layoutWeight(1)
-          .accessibilityText(t('settings.window.title'))
-        Button('×', { type: ButtonType.Normal })
-          .width(42).height(42).padding(0).fontSize(23)
-          .fontColor(this.dark ? Color.White : '#1B1B1B')
-          .backgroundColor(Color.Transparent)
-          .accessibilityText(t('app.settings.close'))
-          .onClick(() => { this.settingsOpen = false; })
+        this.DocumentIcon(() => this.windowWidth < SETTINGS_WIDE_MIN_WIDTH && this.settingsCategoryOpen ?
+          t('app.settings.backToCategories') : t('dialogs.common.back'), WindowsGlyph.Back,
+          () => true, () => { this.onBackPress(); })
+        Text(this.windowWidth < SETTINGS_WIDE_MIN_WIDTH && this.settingsCategoryOpen ?
+          settingsPageTitle(this.settingsPage) : t('settings.window.title'))
+          .fontSize(19).fontWeight(FontWeight.Medium).fontColor(themeTokens(this.dark).textPrimary)
+          .layoutWeight(1).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
       }
       .width('100%')
-      .padding({ left: 12, right: 8, top: 4, bottom: 4 })
-      Divider().color(this.dark ? '#22FFFFFF' : '#18000000')
+      .backgroundColor(themeTokens(this.dark).surfaceAlt)
+      .padding({ left: 6,
+        right: 8, top: 6, bottom: 6 })
+      Divider().color(themeTokens(this.dark).stroke)
       Row() {
         if (this.windowWidth >= SETTINGS_WIDE_MIN_WIDTH) {
           Column() { this.SettingsSidebar() }
-            .width(224)
+            .width(this.windowWidth >= 1000 ? 260 : 226)
             .height('100%')
-            .backgroundColor(this.dark ? '#FF20242A' : '#FFE8EDF5')
+            .backgroundColor(themeTokens(this.dark).surfaceAlt)
+          Divider().vertical(true).width(1).height('100%').color(themeTokens(this.dark).stroke)
           Column() { this.SettingsContent() }.layoutWeight(1).height('100%')
         } else if (this.settingsCategoryOpen) {
           this.SettingsContent()
@@ -3286,7 +4126,7 @@ struct Index {
     .width(this.windowWidth >= SETTINGS_WIDE_MIN_WIDTH ? '94%' : '100%')
     .height(this.windowWidth >= SETTINGS_WIDE_MIN_WIDTH ? '88%' : '100%')
     .constraintSize({ maxWidth: 1080, maxHeight: this.windowWidth >= SETTINGS_WIDE_MIN_WIDTH ? 780 : '100%' })
-    .backgroundColor(this.dark ? '#FF272A31' : '#FFF4F6FA')
+    .backgroundColor(themeTokens(this.dark).surface)
     .borderRadius(this.windowWidth >= SETTINGS_WIDE_MIN_WIDTH ? 14 : 0)
     .clip(true)
     .transition(panelTransition(this.isMotionReduced()))
@@ -3304,27 +4144,12 @@ struct Index {
   }
 
   @Builder
-  SettingToggle(label: string, isOn: boolean, onChanged: (value: boolean) => void) {
-    Row({ space: 12 }) {
-      Text(label)
-        .fontSize(14)
-        .fontColor(this.dark ? Color.White : Color.Black)
-        .layoutWeight(1)
-      Toggle({ type: ToggleType.Switch, isOn: isOn })
-        .accessibilityText(label)
-        .onChange((value: boolean) => {
-          onChanged(value);
-        })
-    }
-    .width('100%')
-    .constraintSize({ minHeight: 50 })
-    .padding({ left: 12, right: 12, top: 4, bottom: 4 })
-    .borderRadius(6)
-    .backgroundColor(this.dark ? '#FF30343C' : '#FFFFFFFF')
+  SettingToggle(label: string, isOn: () => boolean, onChanged: (value: boolean) => void) {
+    SettingsSwitch({ dark: this.dark, label: label, checked: isOn(), onChanged: onChanged })
   }
 
   @Builder
-  PenOffsetRow(label: string, value: number, onChanged: (value: number) => void) {
+  PenOffsetRow(label: string, value: () => number, onChanged: (value: number) => void) {
     Row({ space: 6 }) {
       Text(label)
         .fontSize(13)
@@ -3333,9 +4158,9 @@ struct Index {
       Button('−', { type: ButtonType.Normal })
         .width(44).height(44)
         .accessibilityText(t('app.settings.decrease', label))
-        .enabled(value > -PEN_OFFSET_LIMIT)
-        .onClick(() => { onChanged(value - 0.5); })
-      Text(value.toFixed(1))
+        .enabled(value() > -PEN_OFFSET_LIMIT)
+        .onClick(() => { onChanged(value() - 0.5); })
+      Text(value().toFixed(1))
         .width(38)
         .fontSize(13)
         .fontColor(this.dark ? Color.White : Color.Black)
@@ -3343,90 +4168,57 @@ struct Index {
       Button('+', { type: ButtonType.Normal })
         .width(44).height(44)
         .accessibilityText(t('app.settings.increase', label))
-        .enabled(value < PEN_OFFSET_LIMIT)
-        .onClick(() => { onChanged(value + 0.5); })
+        .enabled(value() < PEN_OFFSET_LIMIT)
+        .onClick(() => { onChanged(value() + 0.5); })
     }
     .width(240)
   }
 
   @Builder
-  SettingSlider(label: string, value: number, min: number, max: number, step: number,
+  SettingSlider(label: string, value: () => number, min: number, max: number, step: number,
     onChanged: (value: number) => void) {
-    Column({ space: 2 }) {
-      Text(label + '：' + (step < 1 ? value.toFixed(2) : Math.round(value).toString()))
-        .fontSize(13)
-        .fontColor(this.dark ? Color.White : Color.Black)
-      Slider({ value: value, min: min, max: max, step: step })
-        .width('100%')
+    Column() {
+      Row({ space: 12 }) {
+        Text(label).fontSize(14).fontColor(themeTokens(this.dark).textPrimary).layoutWeight(1)
+        Text(step < 1 ? value().toFixed(2) : Math.round(value()).toString())
+          .fontSize(14).fontColor(themeTokens(this.dark).accent).fontWeight(FontWeight.Medium)
+      }.width('100%')
+      Slider({ value: value(), min: min, max: max, step: step })
+        .width('100%').height(44).trackThickness(4)
+        .trackColor(this.dark ? '#40FFFFFF' : '#28000000').selectedColor(themeTokens(this.dark).accent)
+        .blockColor(themeTokens(this.dark).accent).blockSize({ width: 16, height: 16 })
         .accessibilityText(label)
         .onChange((v: number, mode: SliderChangeMode) => {
           if (mode === SliderChangeMode.End || mode === SliderChangeMode.Click) onChanged(v);
         })
-    }
-    .width('100%')
-    .alignItems(HorizontalAlign.Start)
-    .padding({ left: 12, right: 12, top: 8 })
-    .borderRadius(6)
-    .backgroundColor(this.dark ? '#FF30343C' : '#FFFFFFFF')
+    }.width('100%').padding({ left: 14, right: 14, top: 12 })
+      .borderRadius(8).backgroundColor(themeTokens(this.dark).surfaceAlt)
   }
 
   @Builder
-  SettingOptions(label: string, options: string[], selected: number, onPick: (index: number) => void) {
-    Column({ space: 4 }) {
-      Text(label)
-        .fontSize(14)
-        .fontColor(this.dark ? Color.White : Color.Black)
-      Flex({ wrap: FlexWrap.Wrap }) {
-        ForEach(options, (option: string, index: number) => {
-          Text(option)
-            .fontSize(12)
-            .fontColor(selected === index ? Color.White : (this.dark ? Color.White : Color.Black))
-            .backgroundColor(selected === index ? '#FF0067C0' : (this.dark ? '#33FFFFFF' : '#1A000000'))
-            .borderRadius(4)
-            .padding({ left: 10, right: 10, top: 8, bottom: 8 })
-            .constraintSize({ minHeight: 40 })
-            .margin({ right: 6, bottom: 4 })
-            .onClick(() => {
-              onPick(index);
-            })
-        }, (option: string, index: number) => index.toString() + option)
-      }
-      .width('100%')
-    }
-    .width('100%')
-    .alignItems(HorizontalAlign.Start)
+  SettingOptions(label: () => string, options: string[], selected: () => number, onPick: (index: number) => void) {
+    SettingsChoice({ dark: this.dark, label: label(), options: options, selected: selected(), onPick: onPick,
+      useIconFont: this.iconFontReady })
   }
 
   @Builder
-  SettingButton(label: string, buttonLabel: string, onTap: () => void, enabled: boolean = true) {
+  SettingButton(label: string, buttonLabel: string, onTap: () => void, enabled: () => boolean = () => true) {
     Row({ space: 12 }) {
-      Text(label)
-        .fontSize(13)
-        .fontColor(this.dark ? Color.White : Color.Black)
-        .layoutWeight(1)
-      Button(buttonLabel, { type: ButtonType.Normal })
-        .fontSize(13)
-        .fontColor(this.dark ? Color.White : '#002E59')
-        .padding({ left: 10, right: 10 })
-        .backgroundColor(this.dark ? '#FF42566D' : '#FFE4EDF9')
-        .borderRadius(5)
-        .enabled(enabled)
-        .constraintSize({ minHeight: 36 })
-        .onClick(() => {
-          onTap();
-        })
-    }
-    .width('100%')
-    .constraintSize({ minHeight: 50 })
-    .padding({ left: 12, right: 12, top: 4, bottom: 4 })
-    .borderRadius(6)
-    .backgroundColor(this.dark ? '#FF30343C' : '#FFFFFFFF')
+      Text(label).fontSize(14).fontColor(themeTokens(this.dark).textPrimary).layoutWeight(1)
+      Button({ type: ButtonType.Normal }) {
+        Text(buttonLabel).fontSize(14).textAlign(TextAlign.Center).fontColor(themeTokens(this.dark).accent)
+      }.padding({ left: 12, right: 12, top: 6, bottom: 6 }).backgroundColor(themeTokens(this.dark).accentSoft)
+        .borderRadius(7).enabled(enabled()).constraintSize({ minWidth: 68, minHeight: 44, maxWidth: '53%' })
+        .accessibilityText(buttonLabel).onClick(onTap)
+    }.width('100%').constraintSize({ minHeight: 54 })
+      .padding({ left: 14, right: 8, top: 5, bottom: 5 })
+      .borderRadius(8).backgroundColor(themeTokens(this.dark).surfaceAlt)
   }
 
   @Builder
-  SettingInfo(note: string) {
-    Text(note)
-      .fontSize(11)
+  SettingInfo(note: () => string) {
+    Text(note())
+      .fontSize(12)
       .fontColor(this.dark ? '#A8FFFFFF' : '#9E000000')
       .width('100%')
   }
@@ -3434,11 +4226,11 @@ struct Index {
   @Builder
   SettingsStartup() {
     this.SettingSection(t('settings.general.section.startup'))
-    this.SettingToggle(t('settings.general.foldAtStartup.title'), this.settings.startup.isFoldAtStartup, (v: boolean) => {
+    this.SettingToggle(t('settings.general.foldAtStartup.title'), () => this.settings.startup.isFoldAtStartup, (v: boolean) => {
       this.settings.startup.isFoldAtStartup = v;
       this.touchSettings();
     })
-    this.SettingToggle(t('settings.general.confirmExit.title'), this.settings.advanced.isSecondConfimeWhenShutdownApp, (v: boolean) => {
+    this.SettingToggle(t('settings.general.confirmExit.title'), () => this.settings.advanced.isSecondConfimeWhenShutdownApp, (v: boolean) => {
       this.settings.advanced.isSecondConfimeWhenShutdownApp = v;
       this.touchSettings();
     })
@@ -3453,128 +4245,139 @@ struct Index {
   @Builder
   SettingsCanvas() {
     this.SettingSection(t('settings.canvas.section.board'))
-    this.SettingToggle(t('settings.canvas.compress.title'), this.settings.canvas.isCompressPicturesUploaded, (v: boolean) => {
+    this.SettingToggle(t('settings.canvas.compress.title'), () => this.settings.canvas.isCompressPicturesUploaded, (v: boolean) => {
       this.settings.canvas.isCompressPicturesUploaded = v;
       this.touchSettings();
     })
-    this.SettingToggle(t('settings.writing.cursor.title'), this.settings.canvas.isShowCursor, (v: boolean) => {
+    this.SettingToggle(t('settings.writing.cursor.title'), () => this.settings.canvas.isShowCursor, (v: boolean) => {
       this.settings.canvas.isShowCursor = v;
       if (!v) {
         this.cursorVisible = false;
       }
       this.touchSettings();
     })
-    this.SettingToggle(t('settings.canvas.hideInk.title'), this.settings.canvas.hideStrokeWhenSelecting, (v: boolean) => {
+    this.SettingToggle(t('settings.canvas.hideInk.title'), () => this.settings.canvas.hideStrokeWhenSelecting, (v: boolean) => {
       this.settings.canvas.hideStrokeWhenSelecting = v;
       this.touchSettings();
       this.refreshScene();
     })
-    this.SettingToggle(t('settings.canvas.smoothInk.title'), this.inkSmoothEnabled, (value: boolean) => {
+    this.SettingToggle(t('settings.canvas.smoothInk.title'), () => this.inkSmoothEnabled, (value: boolean) => {
       this.inkSmoothEnabled = value;
       this.persistUiPrefs();
       this.refreshScene();
     })
-    this.SettingToggle(t('settings.canvas.whiteboard.title'), this.settings.canvas.usingWhiteboard, (v: boolean) => {
+    this.SettingToggle(t('settings.canvas.whiteboard.title'), () => this.settings.canvas.usingWhiteboard, (v: boolean) => {
       this.settings.canvas.usingWhiteboard = v;
       this.board.Background = v ? BoardBackground.White : BoardBackground.Black;
-      if (this.boardOpen) this.boardBackground = this.board.Background;
+      if (this.boardOpen) this.setBoardPaper(this.board.Background);
       this.touchSettings();
     })
-    this.SettingToggle(t('settings.canvas.autoClear.title'), this.settings.automation.isAutoClearWhenExitingWritingMode, (v: boolean) => {
+    this.SettingToggle(t('settings.canvas.autoClear.title'), () => this.settings.automation.isAutoClearWhenExitingWritingMode, (v: boolean) => {
       this.settings.automation.isAutoClearWhenExitingWritingMode = v;
       this.touchSettings();
     })
   }
 
+  private paintSample(ctx: CanvasRenderingContext2D, stroke: InkStroke): void {
+    stroke.InkWash = this.settings.canvas.InkWash;
+    CanvasInkRenderer.drawCommands(ctx, [sceneCommandForStroke(stroke)]);
+  }
+
   @Builder
   SettingsWriting() {
     this.SettingSection(t('settings.writing.section.pen'))
-    this.SettingOptions(t('settings.writing.inkStyle.title'), [t('settings.inkOptions.style.tail'), t('settings.inkOptions.style.velocity'), t('settings.inkOptions.style.none'), t('settings.inkOptions.style.smooth'), t('settings.inkOptions.style.soft'), t('settings.inkOptions.style.natural'), t('settings.inkOptions.style.calligraphy'), t('settings.inkOptions.style.inkWash')],
-      this.settings.canvas.inkStyle, (i: number) => {
-        this.settings.canvas.inkStyle = i;
-        this.taperIndex = i;
-        this.controller.CurrentAttributes.TaperKind = toTaperKind(i);
-        this.touchSettings();
-      })
-    this.SettingOptions(t('settings.writing.penNib.title'), [t('settings.inkOptions.nib.round'), t('settings.inkOptions.nib.ellipse')],
-      this.settings.canvas.penNib, (i: number) => {
+    Column({ space: 8 }) {
+      Text(t('settings.writing.inkStyle.title')).fontSize(14).width('100%').fontColor(themeTokens(this.dark).textPrimary)
+      PenStyleGrid({ current: this.taperIndex, dark: this.dark,
+        paint: (ctx: CanvasRenderingContext2D, stroke: InkStroke) => this.paintSample(ctx, stroke),
+        choose: (index: number) => {
+          this.taperIndex = index;
+          this.controller.CurrentAttributes.TaperKind = toTaperKind(index);
+          this.applyPenWidths();
+          this.touchSettings();
+        } })
+      PenNibRow({ dark: this.dark, penNib: this.settings.canvas.penNib, onNib: (i: number) => {
         this.settings.canvas.penNib = i;
         this.controller.CurrentAttributes.Nib = i;
         this.touchSettings();
-      })
-    this.SettingSlider(t('settings.writing.penWidth.title'), this.widthMenu, 1, 30, 1, (v: number) => {
+      } })
+    }.width('100%').padding(12).borderRadius(8).backgroundColor(themeTokens(this.dark).surfaceAlt)
+    this.SettingSlider(t('controls.boardPenPalette.penWidth'), () => this.widthMenu, 1, 30, 1, (v: number) => {
       this.widthMenu = v;
       this.applyPenWidths();
       this.touchSettings();
     })
-    this.SettingToggle(t('settings.writing.hardwarePressure.title'), this.settings.canvas.UseHardwarePressure, (v: boolean) => {
+    this.SettingToggle(t('settings.writing.hardwarePressure.title'), () => this.settings.canvas.UseHardwarePressure, (v: boolean) => {
       this.settings.canvas.UseHardwarePressure = v;
       this.touchSettings();
     })
-    this.SettingToggle(t('settings.writing.penTilt.title'), this.settings.canvas.UsePenTilt, (v: boolean) => {
+    this.SettingToggle(t('settings.writing.penTilt.title'), () => this.settings.canvas.UsePenTilt, (v: boolean) => {
       this.settings.canvas.UsePenTilt = v;
       this.touchSettings();
     })
     this.SettingSection(t('settings.writing.section.inkWash'))
     InkWashPreview({ brushWidth: this.settings.canvas.InkWashWidth, dryness: this.settings.canvas.InkWash.Dryness,
       angle: this.settings.canvas.InkWash.Angle, flatness: this.settings.canvas.InkWash.Flatness, dark: this.dark })
-    this.SettingSlider(t('settings.writing.inkWashWidth.title'), this.settings.canvas.InkWashWidth, 1, 120, 1, (v: number) => {
+    this.SettingSlider(t('settings.writing.inkWashWidth.title'), () => this.settings.canvas.InkWashWidth, 1, 120, 1, (v: number) => {
       this.settings.canvas.InkWashWidth = v;
       this.applyPenWidths();
       this.touchSettings();
     })
-    this.SettingSlider(t('settings.writing.inkWashDryness.title'), this.settings.canvas.InkWash.Dryness * 100, 0, 100, 1, (v: number) => {
+    this.SettingSlider(t('settings.writing.inkWashDryness.title'), () => this.settings.canvas.InkWash.Dryness * 100, 0, 100, 1, (v: number) => {
       this.settings.canvas.InkWash.Dryness = v / 100;
       this.applyPenWidths();
       this.touchSettings();
     })
-    this.SettingSlider(t('settings.writing.inkWashAngle.title'), this.settings.canvas.InkWash.Angle, -180, 180, 1, (v: number) => {
+    this.SettingSlider(t('settings.writing.inkWashAngle.title'), () => this.settings.canvas.InkWash.Angle, -180, 180, 1, (v: number) => {
       this.settings.canvas.InkWash.Angle = v;
       this.applyPenWidths();
       this.touchSettings();
     })
-    this.SettingSlider(t('settings.writing.inkWashFlatness.title'), this.settings.canvas.InkWash.Flatness * 100, 0, 90, 1, (v: number) => {
+    this.SettingSlider(t('settings.writing.inkWashFlatness.title'), () => this.settings.canvas.InkWash.Flatness * 100, 0, 90, 1, (v: number) => {
       this.settings.canvas.InkWash.Flatness = v / 100;
       this.applyPenWidths();
       this.touchSettings();
     })
     this.SettingSection(t('settings.writing.section.highlighter'))
-    this.SettingToggle(t('settings.writing.highlighterFollow.title'), typeof this.settings.canvas.highlighterWidth !== 'number', (v: boolean) => {
+    this.SettingToggle(t('settings.writing.highlighterFollow.title'), () => typeof this.settings.canvas.highlighterWidth !== 'number', (v: boolean) => {
       this.settings.canvas.highlighterWidth = v ? null : this.widthMenu / 2;
       this.applyPenWidths();
       this.touchSettings();
     })
     if (typeof this.settings.canvas.highlighterWidth === 'number') {
-      this.SettingSlider(t('settings.writing.highlighterWidth.title'), this.settings.canvas.highlighterWidth * 2, 1, 120, 1, (v: number) => {
+      this.SettingSlider(t('settings.writing.highlighterWidth.title'), () => (this.settings.canvas.highlighterWidth ?? this.widthMenu / 2) * 2, 1, 120, 1, (v: number) => {
         this.settings.canvas.highlighterWidth = v / 2;
         this.applyPenWidths();
         this.touchSettings();
       })
     }
-    this.SettingSlider(t('settings.writing.highlighterOpacity.title'), this.alpha, 20, 240, 20, (v: number) => {
+    this.SettingSlider(t('settings.writing.highlighterOpacity.title'), () => this.alpha, 20, 240, 20, (v: number) => {
       this.alpha = v;
       this.controller.CurrentAttributes.HighlighterAlpha = v;
       this.touchSettings();
     })
     this.SettingSection(t('settings.writing.section.eraser'))
-    this.SettingToggle(t('settings.writing.speedEraser.title'), this.settings.canvas.SpeedEraser === true, (v: boolean) => {
+    this.SettingToggle(t('settings.writing.speedEraser.title'), () => this.settings.canvas.SpeedEraser === true, (v: boolean) => {
       this.settings.canvas.SpeedEraser = v;
       this.controller.SpeedEraserEnabled = v;
       this.touchSettings();
     })
-    this.SettingToggle(t('settings.writing.repairLift.title'), this.settings.canvas.RepairLiftHook === true, (v: boolean) => {
+    this.SettingToggle(t('settings.writing.repairLift.title'), () => this.settings.canvas.RepairLiftHook === true, (v: boolean) => {
       this.settings.canvas.RepairLiftHook = v;
       this.controller.RepairLiftHook = v;
       this.touchSettings();
     })
-    this.SettingOptions(t('settings.writing.eraserSize.title'), [t('settings.inkOptions.eraserSize.small'), t('settings.inkOptions.eraserSize.smaller'), t('settings.inkOptions.eraserSize.medium'), t('settings.inkOptions.eraserSize.larger'), t('settings.inkOptions.eraserSize.large')],
-      this.settings.canvas.eraserSize, (i: number) => {
+    this.SettingSlider(t('settings.writing.eraserDiameter.title'), () => this.activeEraserDiameter(),
+      10, 200, 1, (value: number) => this.changeEraserDiameter(value))
+    this.SettingOptions(() => t('settings.writing.eraserSize.title'), [t('settings.inkOptions.eraserSize.small'), t('settings.inkOptions.eraserSize.smaller'), t('settings.inkOptions.eraserSize.medium'), t('settings.inkOptions.eraserSize.larger'), t('settings.inkOptions.eraserSize.large')],
+      () => [45, 72, 90, 112.5, 162].indexOf(this.activeEraserDiameter()), (i: number) => {
         this.settings.canvas.eraserSize = i;
+        this.settings.canvas.eraserDiameter = null;
         this.controller.EraserRadius = this.eraserRadiusForSize(i);
         this.touchSettings();
       })
-    this.SettingOptions(t('settings.writing.eraserMode.title'), [t('settings.inkOptions.eraserMode.icon'), t('settings.inkOptions.eraserMode.area'), t('settings.inkOptions.eraserMode.stroke')],
-      this.settings.canvas.eraserType, (i: number) => {
+    this.SettingOptions(() => t('settings.writing.eraserMode.title'), [t('settings.inkOptions.eraserMode.icon'), t('settings.inkOptions.eraserMode.area'), t('settings.inkOptions.eraserMode.stroke')],
+      () => this.settings.canvas.eraserType, (i: number) => {
         this.settings.canvas.eraserType = i;
         if (this.controller.Tool === InkTool.Eraser) {
           this.applyEraserType();
@@ -3586,13 +4389,13 @@ struct Index {
   @Builder
   SettingsGesture() {
     this.SettingSection(t('settings.touch.section.transform'))
-    this.SettingToggle(t('settings.touch.penPriority.title'), this.settings.gesture.PenHasPriority, (v: boolean) => {
+    this.SettingToggle(t('settings.touch.penPriority.title'), () => this.settings.gesture.PenHasPriority, (v: boolean) => {
       this.settings.gesture.PenHasPriority = v;
       this.controller.Palm.PenHasPriority = v;
       this.touchSettings();
     })
-    this.SettingOptions(t('settings.touch.palm.title'), [t('settings.touch.palm.eraseWhileWriting'), t('settings.touch.palm.globalLock'), t('settings.touch.palm.rejectOnly'), t('settings.touch.palm.off')],
-      this.settings.gesture.PalmTouchMode ?? (this.settings.gesture.PalmErases ? PalmTouchMode.ExclusiveErase : PalmTouchMode.Reject),
+    this.SettingOptions(() => t('settings.touch.palm.title'), [t('settings.touch.palm.eraseWhileWriting'), t('settings.touch.palm.globalLock'), t('settings.touch.palm.rejectOnly'), t('settings.touch.palm.off')],
+      () => this.settings.gesture.PalmTouchMode ?? (this.settings.gesture.PalmErases ? PalmTouchMode.ExclusiveErase : PalmTouchMode.Reject),
       (i: number) => {
         this.settings.gesture.PalmTouchMode = i;
         this.settings.gesture.PalmErases = i === PalmTouchMode.ParallelErase || i === PalmTouchMode.ExclusiveErase;
@@ -3600,51 +4403,53 @@ struct Index {
         this.controller.PalmErases = this.settings.gesture.PalmErases;
         this.touchSettings();
       })
-    this.SettingToggle(t('settings.touch.reconnect.title'), this.settings.gesture.ReconnectTouch === true, (v: boolean) => {
+    this.SettingToggle(t('settings.touch.reconnect.title'), () => this.settings.gesture.ReconnectTouch === true, (v: boolean) => {
       this.controller.FlushTouchLift();
       this.settings.gesture.ReconnectTouch = v;
       this.controller.ReconnectTouchEnabled = v;
       this.touchSettings();
     })
-    this.SettingOptions(t('settings.touch.transformCenter.title'), [t('settings.touch.transformCenter.canvas'), t('settings.touch.transformCenter.content'), t('settings.touch.transformCenter.gesture')],
-      this.settings.gesture.matrixTransformCenterPoint, (i: number) => {
+    this.SettingOptions(() => t('settings.touch.transformCenter.title'), [t('settings.touch.transformCenter.canvas'), t('settings.touch.transformCenter.content'), t('settings.touch.transformCenter.gesture')],
+      () => this.settings.gesture.matrixTransformCenterPoint, (i: number) => {
         this.settings.gesture.matrixTransformCenterPoint = i;
         this.controller.TransformCenterOption = i;
         this.touchSettings();
       })
-    this.SettingToggle(t('settings.touch.autoTwoFinger.title'), this.settings.gesture.AutoSwitchTwoFingerGesture, (v: boolean) => {
+    this.SettingToggle(t('board.more.oneFingerPan'), () => this.settings.gesture.singleFingerPan === true,
+      (v: boolean) => this.changeFingerPan(v))
+    this.SettingToggle(t('settings.touch.autoTwoFinger.title'), () => this.settings.gesture.AutoSwitchTwoFingerGesture, (v: boolean) => {
       this.settings.gesture.AutoSwitchTwoFingerGesture = v;
       this.applyGestures();
       this.touchSettings();
     })
-    this.SettingToggle(t('settings.touch.twoFingerRotateSelection.title'), this.settings.gesture.isEnableTwoFingerRotationOnSelection, (v: boolean) => {
+    this.SettingToggle(t('settings.touch.twoFingerRotateSelection.title'), () => this.settings.gesture.isEnableTwoFingerRotationOnSelection, (v: boolean) => {
       this.settings.gesture.isEnableTwoFingerRotationOnSelection = v;
       this.controller.GesturesTargetSelection = v;
       this.touchSettings();
     })
-    this.SettingToggle(t('settings.touch.multiTouch.title'), this.settings.gesture.isEnableMultiTouchMode, (v: boolean) => {
+    this.SettingToggle(t('settings.touch.multiTouch.title'), () => this.settings.gesture.isEnableMultiTouchMode, (v: boolean) => {
       this.settings.gesture.isEnableMultiTouchMode = v;
       this.applyGestures();
       this.touchSettings();
     })
-    this.SettingInfo(t('settings.touch.multiTouch.note'))
+    this.SettingInfo(() => t('settings.touch.multiTouch.note'))
     this.SettingSection(t('settings.touch.section.twoFinger'))
-    this.SettingToggle(t('settings.touch.twoFingerZoom.title'), this.settings.gesture.isEnableTwoFingerZoom, (v: boolean) => {
+    this.SettingToggle(t('settings.touch.twoFingerZoom.title'), () => this.settings.gesture.isEnableTwoFingerZoom, (v: boolean) => {
       this.settings.gesture.isEnableTwoFingerZoom = v;
       this.applyGestures();
       this.touchSettings();
     })
-    this.SettingToggle(t('settings.touch.twoFingerTranslate.title'), this.settings.gesture.isEnableTwoFingerTranslate, (v: boolean) => {
+    this.SettingToggle(t('settings.touch.twoFingerTranslate.title'), () => this.settings.gesture.isEnableTwoFingerTranslate, (v: boolean) => {
       this.settings.gesture.isEnableTwoFingerTranslate = v;
       this.applyGestures();
       this.touchSettings();
     })
-    this.SettingToggle(t('settings.touch.twoFingerRotate.title'), this.settings.gesture.isEnableTwoFingerRotation, (v: boolean) => {
+    this.SettingToggle(t('settings.touch.twoFingerRotate.title'), () => this.settings.gesture.isEnableTwoFingerRotation, (v: boolean) => {
       this.settings.gesture.isEnableTwoFingerRotation = v;
       this.applyGestures();
       this.touchSettings();
     })
-    this.SettingToggle(t('settings.touch.stylusGesture.title'), this.settings.gesture.isEnableStylusGesture, (v: boolean) => {
+    this.SettingToggle(t('settings.touch.stylusGesture.title'), () => this.settings.gesture.isEnableStylusGesture, (v: boolean) => {
       this.settings.gesture.isEnableStylusGesture = v;
       if (v) {
         this.setupStylusGesture();
@@ -3658,34 +4463,34 @@ struct Index {
   @Builder
   SettingsInkToShape() {
     this.SettingSection(t('settings.canvas.section.recognition'))
-    this.SettingToggle(t('settings.canvas.inkToShape.title'), this.settings.inkToShape.isInkToShapeEnabled, (v: boolean) => {
+    this.SettingToggle(t('settings.canvas.inkToShape.title'), () => this.settings.inkToShape.isInkToShapeEnabled, (v: boolean) => {
       this.settings.inkToShape.isInkToShapeEnabled = v;
       this.applyRecognitionSettings();
       this.touchSettings();
     })
-    this.SettingSlider(t('settings.canvas.holdDelay.title'), this.settings.inkToShape.HoldMilliseconds, 300, 1500, 50, (v: number) => {
+    this.SettingSlider(t('settings.canvas.holdDelay.title'), () => this.settings.inkToShape.HoldMilliseconds, 300, 1500, 50, (v: number) => {
       this.settings.inkToShape.HoldMilliseconds = v;
       this.applyRecognitionSettings();
       this.touchSettings();
     })
-    this.SettingToggle(t('settings.canvas.roundShapes.title'), this.settings.inkToShape.RecognizeRoundShapes, (v: boolean) => {
+    this.SettingToggle(t('settings.canvas.roundShapes.title'), () => this.settings.inkToShape.RecognizeRoundShapes, (v: boolean) => {
       this.settings.inkToShape.RecognizeRoundShapes = v;
       this.applyRecognitionSettings();
       this.touchSettings();
     })
-    this.SettingToggle(t('settings.canvas.polygons.title'), this.settings.inkToShape.RecognizePolygons, (v: boolean) => {
+    this.SettingToggle(t('settings.canvas.polygons.title'), () => this.settings.inkToShape.RecognizePolygons, (v: boolean) => {
       this.settings.inkToShape.RecognizePolygons = v;
       this.applyRecognitionSettings();
       this.touchSettings();
     })
     this.SettingSection(t('settings.canvas.section.autoAlign'))
-    this.SettingToggle(t('settings.canvas.autoAlign.title'), this.settings.inkToShape.AutoAlign, (v: boolean) => {
+    this.SettingToggle(t('settings.canvas.autoAlign.title'), () => this.settings.inkToShape.AutoAlign, (v: boolean) => {
       this.settings.inkToShape.AutoAlign = v;
       this.applyRecognitionSettings();
       this.touchSettings();
     })
     if (this.settings.inkToShape.AutoAlign) {
-      this.SettingSlider(t('settings.canvas.alignAngle.title'), this.settings.inkToShape.AlignmentAngle, 1, 12, 1, (v: number) => {
+      this.SettingSlider(t('settings.canvas.alignAngle.title'), () => this.settings.inkToShape.AlignmentAngle, 1, 12, 1, (v: number) => {
         this.settings.inkToShape.AlignmentAngle = v;
         this.applyRecognitionSettings();
         this.touchSettings();
@@ -3720,9 +4525,13 @@ struct Index {
 
   @Builder
   SettingsAppearance() {
-    this.SettingOptions(t('settings.appearance.language.title'), this.languageOptionLabels(),
-      this.languageOptionIndex(), (i: number) => { this.pickLanguage(i); })
-    this.SettingInfo(t('settings.appearance.language.note'))
+    if (supportsWritingBar(this.windowWidth, this.windowHeight)) {
+      WritingLayoutPicker({ topBar: this.settings.appearance.useTabletWritingBar === true, dark: this.dark,
+        useIconFont: this.iconFontReady, choose: (top: boolean) => this.switchWritingBar(top) })
+    }
+    this.SettingOptions(() => t('settings.appearance.language.title'), this.languageOptionLabels(),
+      () => this.languageOptionIndex(), (i: number) => { this.pickLanguage(i); })
+    this.SettingInfo(() => t('settings.appearance.language.note'))
     this.SettingSection(t('settings.appearance.section.theme'))
     if (is2in1() || supportsTabletToolbar()) {
       this.SettingButton(is2in1() ? t('settings.appearance.toolbar.desktop') : t('settings.appearance.toolbar.floating'), this.desktopToolbarOpen ? t('settings.appearance.toolbar.fold') : t('settings.appearance.toolbar.detach'), () => {
@@ -3731,89 +4540,89 @@ struct Index {
         else this.openDesktopToolbar();
       })
     }
-    this.SettingOptions(t('settings.appearance.colorTheme.title'), [t('settings.inkOptions.theme.light'), t('settings.inkOptions.theme.dark'), t('settings.inkOptions.theme.system')],
-      this.settings.appearance.theme === 1 ? 0 : (this.settings.appearance.theme === 2 ? 1 : 2),
+    this.SettingOptions(() => t('settings.appearance.colorTheme.title'), [t('settings.inkOptions.theme.light'), t('settings.inkOptions.theme.dark'), t('settings.inkOptions.theme.system')],
+      () => this.settings.appearance.theme === 1 ? 0 : (this.settings.appearance.theme === 2 ? 1 : 2),
       (i: number) => {
         const values: number[] = [1, 2, 0];
         this.settings.appearance.theme = values[i];
         this.dark = this.resolveDark();
         this.touchSettings();
       })
-    this.SettingToggle(t('settings.appearance.floatBarText.title'), this.settings.appearance.isEnableDisPlayFloatBarText, (v: boolean) => {
+    this.SettingToggle(t('settings.appearance.floatBarText.title'), () => this.settings.appearance.isEnableDisPlayFloatBarText, (v: boolean) => {
       this.settings.appearance.isEnableDisPlayFloatBarText = v;
       this.touchSettings();
     })
-    this.SettingToggle(t('settings.appearance.floatBarColor.title'), this.settings.appearance.isColorfulViewboxFloatingBar, (v: boolean) => {
+    this.SettingToggle(t('settings.appearance.floatBarColor.title'), () => this.settings.appearance.isColorfulViewboxFloatingBar, (v: boolean) => {
       this.settings.appearance.isColorfulViewboxFloatingBar = v;
       this.touchSettings();
     })
-    this.SettingSlider(t('settings.appearance.bottomMargin.title'), this.settings.appearance.floatingBarBottomMargin, 0, 200, 1, (v: number) => {
+    this.SettingSlider(t('settings.appearance.bottomMargin.title'), () => this.settings.appearance.floatingBarBottomMargin, 0, 200, 1, (v: number) => {
       this.settings.appearance.floatingBarBottomMargin = v;
       this.touchSettings();
     })
-    this.SettingSlider(t('settings.appearance.floatBarScale.title'), this.settings.appearance.enableViewboxFloatingBarScaleTransform, 50, 150, 1, (v: number) => {
+    this.SettingSlider(t('settings.appearance.floatBarScale.title'), () => this.settings.appearance.enableViewboxFloatingBarScaleTransform, 50, 150, 1, (v: number) => {
       this.settings.appearance.enableViewboxFloatingBarScaleTransform = v;
       this.touchSettings();
     })
-    this.SettingSlider(t('settings.appearance.boardScale.title'), this.settings.appearance.enableViewboxBlackBoardScaleTransform, 50, 200, 5, (v: number) => {
+    this.SettingSlider(t('settings.appearance.boardScale.title'), () => this.settings.appearance.enableViewboxBlackBoardScaleTransform, 50, 200, 5, (v: number) => {
       this.settings.appearance.enableViewboxBlackBoardScaleTransform = v;
       this.touchSettings();
     })
-    this.SettingToggle(t('settings.appearance.transparentBackground.title'), this.settings.appearance.isTransparentButtonBackground, (v: boolean) => {
+    this.SettingToggle(t('settings.appearance.transparentBackground.title'), () => this.settings.appearance.isTransparentButtonBackground, (v: boolean) => {
       this.settings.appearance.isTransparentButtonBackground = v;
       this.touchSettings();
     })
-    this.SettingToggle(t('settings.appearance.regularIcons.title'), this.settings.appearance.isIconRegularStyle, (v: boolean) => {
+    this.SettingToggle(t('settings.appearance.regularIcons.title'), () => this.settings.appearance.isIconRegularStyle, (v: boolean) => {
       this.settings.appearance.isIconRegularStyle = v;
       setIconStyleRegular(v);
       this.touchSettings();
       this.refreshScene();
     })
-    this.SettingToggle(t('settings.appearance.exitButton.title'), this.settings.appearance.isShowExitButton, (v: boolean) => {
+    this.SettingToggle(t('settings.appearance.exitButton.title'), () => this.settings.appearance.isShowExitButton, (v: boolean) => {
       this.settings.appearance.isShowExitButton = v;
       this.touchSettings();
     })
-    this.SettingToggle(t('settings.appearance.eraserButton.title'), this.settings.appearance.isShowEraserButton, (v: boolean) => {
+    this.SettingToggle(t('settings.appearance.eraserButton.title'), () => this.settings.appearance.isShowEraserButton, (v: boolean) => {
       this.settings.appearance.isShowEraserButton = v;
       this.touchSettings();
     })
-    this.SettingToggle(t('settings.appearance.hideButton.title'), this.settings.appearance.isShowHideControlButton, (v: boolean) => {
+    this.SettingToggle(t('settings.appearance.hideButton.title'), () => this.settings.appearance.isShowHideControlButton, (v: boolean) => {
       this.settings.appearance.isShowHideControlButton = v;
       this.touchSettings();
     })
-    this.SettingToggle(t('settings.appearance.lrSwitch.title'), this.settings.appearance.isShowLRSwitchButton, (v: boolean) => {
+    this.SettingToggle(t('settings.appearance.lrSwitch.title'), () => this.settings.appearance.isShowLRSwitchButton, (v: boolean) => {
       this.settings.appearance.isShowLRSwitchButton = v;
       this.touchSettings();
     })
-    this.SettingToggle(t('settings.appearance.fingerModeButton.title'), this.settings.appearance.isShowModeFingerToggleSwitch, (v: boolean) => {
+    this.SettingToggle(t('settings.appearance.fingerModeButton.title'), () => this.settings.appearance.isShowModeFingerToggleSwitch, (v: boolean) => {
       this.settings.appearance.isShowModeFingerToggleSwitch = v;
       this.touchSettings();
     })
-    this.SettingToggle(t('settings.appearance.nibModeToggler.title'), this.settings.appearance.isEnableDisPlayNibModeToggler, (v: boolean) => {
+    this.SettingToggle(t('settings.appearance.nibModeToggler.title'), () => this.settings.appearance.isEnableDisPlayNibModeToggler, (v: boolean) => {
       this.settings.appearance.isEnableDisPlayNibModeToggler = v;
       this.touchSettings();
     })
-    this.SettingToggle(t('settings.appearance.reduceMotion.title'), this.reduceMotion, (v: boolean) => {
+    this.SettingToggle(t('settings.appearance.reduceMotion.title'), () => this.reduceMotion, (v: boolean) => {
       this.reduceMotion = v;
       this.persistUiPrefs();
     })
     this.SettingSection(t('settings.appearance.section.material'))
-    this.SettingToggle(t('settings.appearance.glass.title'), this.glassEnabled, (v: boolean) => {
+    this.SettingToggle(t('settings.appearance.glass.title'), () => this.glassEnabled, (v: boolean) => {
       this.glassEnabled = v;
       this.persistUiPrefs();
     })
-    this.SettingSlider(t('settings.appearance.glassIntensity.title'), this.glassIntensity, 0, 100, 1, (v: number) => {
+    this.SettingSlider(t('settings.appearance.glassIntensity.title'), () => this.glassIntensity, 0, 100, 1, (v: number) => {
       this.glassIntensity = v;
       this.persistUiPrefs();
     })
-    this.SettingInfo(this.blurEnabled
+    this.SettingInfo(() => this.blurEnabled
       ? t('settings.appearance.glass.info.system')
       : t('settings.appearance.glass.info.fallback'))
-    this.SettingInfo(this.systemReduceMotion
+    this.SettingInfo(() => this.systemReduceMotion
       ? t('settings.appearance.motion.info.reduced')
       : t('settings.appearance.motion.info.manual'))
     this.SettingSection(t('settings.appearance.section.annotation'))
-    this.SettingToggle(t('settings.appearance.transparentAnnotate.title'), this.transparentAnnotate, (v: boolean) => {
+    this.SettingToggle(t('settings.appearance.transparentAnnotate.title'), () => this.transparentAnnotate, (v: boolean) => {
       this.transparentAnnotate = v;
       this.persistUiPrefs();
       this.applyWindowTransparency();
@@ -3833,38 +4642,38 @@ struct Index {
         }
       }
     })
-    this.SettingInfo(t('settings.appearance.transparentAnnotate.info'))
+    this.SettingInfo(() => t('settings.appearance.transparentAnnotate.info'))
   }
 
   @Builder
   SettingsBehavior() {
     this.SettingSection(t('settings.presentation.section.navigation'))
-    this.SettingToggle(t('settings.presentation.bottomPanel.title'), this.settings.behavior.isShowBottomPPTNavigationPanel, (v: boolean) => {
+    this.SettingToggle(t('settings.presentation.bottomPanel.title'), () => this.settings.behavior.isShowBottomPPTNavigationPanel, (v: boolean) => {
       this.settings.behavior.isShowBottomPPTNavigationPanel = v;
       this.touchSettings();
     })
-    this.SettingToggle(t('settings.presentation.bottomPage.title'), this.settings.behavior.isShowPPTNavigationBottom, (v: boolean) => {
+    this.SettingToggle(t('settings.presentation.bottomPage.title'), () => this.settings.behavior.isShowPPTNavigationBottom, (v: boolean) => {
       this.settings.behavior.isShowPPTNavigationBottom = v;
       this.touchSettings();
     })
-    this.SettingToggle(t('settings.presentation.sidePanel.title'), this.settings.behavior.isShowSidePPTNavigationPanel, (v: boolean) => {
+    this.SettingToggle(t('settings.presentation.sidePanel.title'), () => this.settings.behavior.isShowSidePPTNavigationPanel, (v: boolean) => {
       this.settings.behavior.isShowSidePPTNavigationPanel = v;
       this.touchSettings();
     })
-    this.SettingToggle(t('settings.presentation.sidePage.title'), this.settings.behavior.isShowPPTNavigationSides, (v: boolean) => {
+    this.SettingToggle(t('settings.presentation.sidePage.title'), () => this.settings.behavior.isShowPPTNavigationSides, (v: boolean) => {
       this.settings.behavior.isShowPPTNavigationSides = v;
       this.touchSettings();
     })
     this.SettingSection(t('settings.presentation.section.presentation'))
-    this.SettingToggle(t('settings.presentation.wpsSupport.title'), this.settings.behavior.isSupportWPS, (v: boolean) => {
+    this.SettingToggle(t('settings.presentation.wpsSupport.title'), () => this.settings.behavior.isSupportWPS, (v: boolean) => {
       this.settings.behavior.isSupportWPS = v;
       this.touchSettings();
     })
-    this.SettingToggle(t('settings.presentation.fingerSlideNav.title'), this.settings.behavior.isEnableFingerGestureSlideShowControl, (v: boolean) => {
+    this.SettingToggle(t('settings.presentation.fingerSlideNav.title'), () => this.settings.behavior.isEnableFingerGestureSlideShowControl, (v: boolean) => {
       this.settings.behavior.isEnableFingerGestureSlideShowControl = v;
       this.touchSettings();
     })
-    this.SettingToggle(t('settings.presentation.saveInk.title'), this.settings.behavior.isAutoSaveStrokesInPowerPoint, (v: boolean) => {
+    this.SettingToggle(t('settings.presentation.saveInk.title'), () => this.settings.behavior.isAutoSaveStrokesInPowerPoint, (v: boolean) => {
       this.settings.behavior.isAutoSaveStrokesInPowerPoint = v;
       if (v) this.scheduleCoursewareCheckpoint();
       else {
@@ -3873,13 +4682,13 @@ struct Index {
       }
       this.touchSettings();
     })
-    this.SettingToggle(t('settings.presentation.noClearOnSelect.title'), this.settings.behavior.isNoClearStrokeOnSelectWhenInPowerPoint, (v: boolean) => {
+    this.SettingToggle(t('settings.presentation.noClearOnSelect.title'), () => this.settings.behavior.isNoClearStrokeOnSelectWhenInPowerPoint, (v: boolean) => {
       this.settings.behavior.isNoClearStrokeOnSelectWhenInPowerPoint = v;
       this.settings.behavior.isShowStrokeOnSelectInPowerPoint = v;
       this.touchSettings();
       this.refreshScene();
     })
-    this.SettingToggle(t('settings.presentation.showInkOnSelect.title'), this.settings.behavior.isShowStrokeOnSelectInPowerPoint, (v: boolean) => {
+    this.SettingToggle(t('settings.presentation.showInkOnSelect.title'), () => this.settings.behavior.isShowStrokeOnSelectInPowerPoint, (v: boolean) => {
       this.settings.behavior.isShowStrokeOnSelectInPowerPoint = v;
       this.touchSettings();
       this.refreshScene();
@@ -3889,18 +4698,18 @@ struct Index {
   @Builder
   SettingsAdvanced() {
     this.SettingSection(t('settings.touch.section.adaptation'))
-    this.SettingToggle(t('settings.touch.nibMode.title'), this.settings.startup.isEnableNibMode, (v: boolean) => {
+    this.SettingToggle(t('settings.touch.nibMode.title'), () => this.settings.startup.isEnableNibMode, (v: boolean) => {
       this.settings.startup.isEnableNibMode = v;
       this.controller.Palm.NibMode = v;
       this.touchSettings();
     })
-    this.SettingInfo(t('settings.touch.specialScreen.note'))
-    this.SettingToggle(t('settings.touch.specialScreen.title'), this.settings.advanced.isSpecialScreen, (v: boolean) => {
+    this.SettingInfo(() => t('settings.touch.specialScreen.note'))
+    this.SettingToggle(t('settings.touch.specialScreen.title'), () => this.settings.advanced.isSpecialScreen, (v: boolean) => {
       this.settings.advanced.isSpecialScreen = v;
       this.applySettings();
       this.touchSettings();
     })
-    this.SettingSlider(t('settings.touch.touchMultiplier.title'), this.settings.advanced.touchMultiplier, 0, 5, 0.01, (v: number) => {
+    this.SettingSlider(t('settings.touch.touchMultiplier.title'), () => this.settings.advanced.touchMultiplier, 0, 5, 0.01, (v: number) => {
       this.settings.advanced.touchMultiplier = v;
       this.applySettings();
       this.touchSettings();
@@ -3910,37 +4719,37 @@ struct Index {
       this.calibrationSamples = [];
       this.calibrationOpen = true;
     })
-    this.SettingSlider(t('settings.touch.nibBounds.title'), this.settings.advanced.nibModeBoundsWidth, 1, 50, 1, (v: number) => {
+    this.SettingSlider(t('settings.touch.nibBounds.title'), () => this.settings.advanced.nibModeBoundsWidth, 1, 50, 1, (v: number) => {
       this.settings.advanced.nibModeBoundsWidth = v;
       this.applySettings();
       this.touchSettings();
     })
-    this.SettingSlider(t('settings.touch.fingerBounds.title'), this.settings.advanced.fingerModeBoundsWidth, 1, 50, 1, (v: number) => {
+    this.SettingSlider(t('settings.touch.fingerBounds.title'), () => this.settings.advanced.fingerModeBoundsWidth, 1, 50, 1, (v: number) => {
       this.settings.advanced.fingerModeBoundsWidth = v;
       this.applySettings();
       this.touchSettings();
     })
-    this.SettingSlider(t('settings.touch.nibThreshold.title'), this.settings.advanced.nibModeBoundsWidthThresholdValue, 0, 10, 0.01, (v: number) => {
+    this.SettingSlider(t('settings.touch.nibThreshold.title'), () => this.settings.advanced.nibModeBoundsWidthThresholdValue, 0, 10, 0.01, (v: number) => {
       this.settings.advanced.nibModeBoundsWidthThresholdValue = v;
       this.applySettings();
       this.touchSettings();
     })
-    this.SettingSlider(t('settings.touch.fingerThreshold.title'), this.settings.advanced.fingerModeBoundsWidthThresholdValue, 0, 10, 0.01, (v: number) => {
+    this.SettingSlider(t('settings.touch.fingerThreshold.title'), () => this.settings.advanced.fingerModeBoundsWidthThresholdValue, 0, 10, 0.01, (v: number) => {
       this.settings.advanced.fingerModeBoundsWidthThresholdValue = v;
       this.applySettings();
       this.touchSettings();
     })
-    this.SettingSlider(t('settings.touch.nibEraserSize.title'), this.settings.advanced.nibModeBoundsWidthEraserSize, 0.01, 10, 0.01, (v: number) => {
+    this.SettingSlider(t('settings.touch.nibEraserSize.title'), () => this.settings.advanced.nibModeBoundsWidthEraserSize, 0.01, 10, 0.01, (v: number) => {
       this.settings.advanced.nibModeBoundsWidthEraserSize = v;
       this.applySettings();
       this.touchSettings();
     })
-    this.SettingSlider(t('settings.touch.fingerEraserSize.title'), this.settings.advanced.fingerModeBoundsWidthEraserSize, 0.01, 10, 0.01, (v: number) => {
+    this.SettingSlider(t('settings.touch.fingerEraserSize.title'), () => this.settings.advanced.fingerModeBoundsWidthEraserSize, 0.01, 10, 0.01, (v: number) => {
       this.settings.advanced.fingerModeBoundsWidthEraserSize = v;
       this.applySettings();
       this.touchSettings();
     })
-    this.SettingToggle(t('settings.touch.quadIr.title'), this.settings.advanced.isQuadIR, (v: boolean) => {
+    this.SettingToggle(t('settings.touch.quadIr.title'), () => this.settings.advanced.isQuadIR, (v: boolean) => {
       this.settings.advanced.isQuadIR = v;
       this.applySettings();
       this.touchSettings();
@@ -3950,33 +4759,33 @@ struct Index {
   @Builder
   SettingsAutomation() {
     this.SettingSection(t('settings.archive.section.inkScreenshots'))
-    this.SettingToggle(t('settings.archive.clearSaveInk.title'), this.settings.automation.isAutoSaveStrokesAtClear, (v: boolean) => {
+    this.SettingToggle(t('settings.archive.clearSaveInk.title'), () => this.settings.automation.isAutoSaveStrokesAtClear, (v: boolean) => {
       this.settings.automation.isAutoSaveStrokesAtClear = v;
       this.touchSettings();
       this.rebuildAutoSave();
     })
-    this.SettingToggle(t('settings.archive.shotDateFolders.title'), this.settings.automation.isSaveScreenshotsInDateFolders, (v: boolean) => {
+    this.SettingToggle(t('settings.archive.shotDateFolders.title'), () => this.settings.automation.isSaveScreenshotsInDateFolders, (v: boolean) => {
       this.settings.automation.isSaveScreenshotsInDateFolders = v;
       this.touchSettings();
     })
-    this.SettingToggle(t('settings.archive.shotSaveInk.title'), this.settings.automation.isAutoSaveStrokesAtScreenshot, (v: boolean) => {
+    this.SettingToggle(t('settings.archive.shotSaveInk.title'), () => this.settings.automation.isAutoSaveStrokesAtScreenshot, (v: boolean) => {
       this.settings.automation.isAutoSaveStrokesAtScreenshot = v;
       this.touchSettings();
     })
-    this.SettingSlider(t('settings.archive.minStrokes.title'), this.settings.automation.minimumAutomationStrokeNumber, 0, 10, 1, (v: number) => {
+    this.SettingSlider(t('settings.archive.minStrokes.title'), () => this.settings.automation.minimumAutomationStrokeNumber, 0, 10, 1, (v: number) => {
       this.settings.automation.minimumAutomationStrokeNumber = Math.round(v);
       this.touchSettings();
     })
-    this.SettingInfo(t('settings.archive.strokesLocation.info'))
+    this.SettingInfo(() => t('settings.archive.strokesLocation.info'))
     this.SettingSection(t('settings.archive.section.retention'))
-    this.SettingToggle(t('settings.archive.autoDelete.title'), this.settings.automation.autoDelSavedFiles, (v: boolean) => {
+    this.SettingToggle(t('settings.archive.autoDelete.title'), () => this.settings.automation.autoDelSavedFiles, (v: boolean) => {
       this.settings.automation.autoDelSavedFiles = v;
       this.touchSettings();
       this.rebuildAutoSave();
     })
-    this.SettingOptions(t('settings.archive.retentionDays.title', this.settings.automation.autoDelSavedFilesDaysThreshold),
+    this.SettingOptions(() => t('settings.archive.retentionDays.title', this.settings.automation.autoDelSavedFilesDaysThreshold),
       ['1', '3', '5', '7', '15', '30', '60', '100', '365'],
-      [1, 3, 5, 7, 15, 30, 60, 100, 365].indexOf(this.settings.automation.autoDelSavedFilesDaysThreshold),
+      () => [1, 3, 5, 7, 15, 30, 60, 100, 365].indexOf(this.settings.automation.autoDelSavedFilesDaysThreshold),
       (i: number) => {
         const days: number[] = [1, 3, 5, 7, 15, 30, 60, 100, 365];
         this.settings.automation.autoDelSavedFilesDaysThreshold = days[i];
@@ -3988,13 +4797,13 @@ struct Index {
   @Builder
   SettingsRand() {
     this.SettingSection(t('settings.lottery.section.sampling'))
-    this.SettingSlider(t('settings.lottery.drawCount.title'), this.settings.randSettings.peopleCount, 1, 200, 1, (v: number) => {
+    this.SettingSlider(t('settings.lottery.drawCount.title'), () => this.settings.randSettings.peopleCount, 1, 200, 1, (v: number) => {
       this.settings.randSettings.peopleCount = Math.round(v);
       this.lottery.PeopleCount = Math.round(v);
       this.lotteryRemaining = -1;
       this.touchSettings();
     })
-    this.SettingToggle(t('settings.lottery.noRepeat.title'), this.settings.randSettings.isNotRepeatName, (v: boolean) => {
+    this.SettingToggle(t('settings.lottery.noRepeat.title'), () => this.settings.randSettings.isNotRepeatName, (v: boolean) => {
       this.settings.randSettings.isNotRepeatName = v;
       this.lotteryNoRepeat = v;
       this.lottery.NoRepeat = v;
@@ -4011,7 +4820,7 @@ struct Index {
   @Builder
   SettingsExtensions() {
     this.SettingSection(t('settings.classroom.section.tools'))
-    this.SettingToggle(t('app.module.interactionHints'), this.interactionHints, (enabled: boolean) => {
+    this.SettingToggle(t('app.module.interactionHints'), () => this.interactionHints, (enabled: boolean) => {
       if (this.storage?.writeTextAtomic('interaction-hints.json', JSON.stringify(enabled))) {
         this.interactionHints = enabled;
         desktopToolbar.interactionHints = enabled;
@@ -4038,12 +4847,12 @@ struct Index {
       })
     }
     this.SettingSection(t('settings.classroom.inkCast.section'))
-    this.SettingToggle(t('settings.classroom.inkCast.enabled.title'), this.inkCastEnabled, (v: boolean) => {
+    this.SettingToggle(t('settings.classroom.inkCast.enabled.title'), () => this.inkCastEnabled, (v: boolean) => {
       this.inkCastEnabled = v;
       this.persistUiPrefs();
       this.syncInkCast();
     })
-    if (this.inkCastEnabled) this.SettingInfo(t('settings.classroom.inkCast.target.info', this.inkCastHost, this.inkCastPort))
+    if (this.inkCastEnabled) this.SettingInfo(() => t('settings.classroom.inkCast.target.info', this.inkCastHost, this.inkCastPort))
   }
 
   @Builder
@@ -4053,21 +4862,21 @@ struct Index {
       this.settingsOpen = false;
       this.openLibrary();
     })
-    this.SettingInfo(t('settings.storage.autoSaved.title', this.storedInkCount))
+    this.SettingInfo(() => t('settings.storage.autoSaved.title', this.storedInkCount))
     this.SettingSection(t('settings.storage.section.backup'))
-    this.SettingInfo(t('settings.storage.backup.info'))
-    this.SettingButton(t('settings.storage.backup.save.title'), t('dialogs.common.export'), () => { void this.exportSettingsFile(); }, !this.settingsFileBusy)
-    this.SettingButton(t('settings.storage.backup.restore.title'), t('dialogs.common.import'), () => { void this.importSettingsFile(); }, !this.settingsFileBusy)
+    this.SettingInfo(() => t('settings.storage.backup.info'))
+    this.SettingButton(t('settings.storage.backup.save.title'), t('dialogs.common.export'), () => { void this.exportSettingsFile(); }, () => !this.settingsFileBusy)
+    this.SettingButton(t('settings.storage.backup.restore.title'), t('dialogs.common.import'), () => { void this.importSettingsFile(); }, () => !this.settingsFileBusy)
   }
 
   @Builder
   SettingsAbout() {
     this.SettingSection(t('settings.about.section.version'))
-    this.SettingInfo('Ink Canvas 3.4.0 · HarmonyOS · GPL-3.0')
+    this.SettingInfo(() => 'Ink Canvas ' + VERSION_NAME + ' · HarmonyOS · GPL-3.0')
     this.SettingButton(t('settings.about.marketUpdate.title'), t('settings.common.checkUpdate'), () => { void this.doCheckUpdate(); })
     this.SettingButton(t('settings.about.viewChanges.title'), t('settings.about.changelog.title'), () => { this.settingsOpen = false; this.changelogOpen = true; })
     this.SettingSection(t('settings.about.section.diagnosticsHelp'))
-    this.SettingToggle(t('settings.about.log.title'), this.settings.advanced.isLogEnabled, (v: boolean) => {
+    this.SettingToggle(t('settings.about.log.title'), () => this.settings.advanced.isLogEnabled, (v: boolean) => {
       this.settings.advanced.isLogEnabled = v;
       setLogEnabled(v);
       this.touchSettings();
@@ -4161,7 +4970,7 @@ struct Index {
   }
 
   private async renderBoardPdfImage(index: number): Promise<ArrayBuffer> {
-    const bitmap = this.pdfSource.renderPage(index);
+    const bitmap = await this.pdfSource.renderPage(index);
     if (bitmap === null) throw new Error(t('app.pdf.renderPageFailed'));
     try {
       const size = (await bitmap.getImageInfo()).size;
@@ -4179,6 +4988,10 @@ struct Index {
       this.presentationWindowChanging || this.controller.ActiveStroke !== null) return;
     const office = this.isWord() || this.isPresentation();
     if (!office && this.coursewareKind !== 'pdf') return;
+    if (!office && !this.pdfSource.canCopy) {
+      promptAction.showToast({ message: t('modules.pdf.status.readOnly') });
+      return;
+    }
     const remaining = BoardDocument.MAX_PAGES - this.board.PageCount;
     if (remaining <= 0 || selected.length > remaining) {
       promptAction.showToast({ message: t(remaining <= 0 ? 'modules.pdf.module.boardFull' : 'modules.pdf.pageRange.exceedsCapacity') });
@@ -4202,8 +5015,7 @@ struct Index {
     let inserted = false;
     try {
       this.controller.FlushTouchLift();
-      const width = this.windowWidth;
-      const height = this.windowHeight;
+      const area = this.boardArea();
       const prepared: BoardPageInput[] = [];
       let budget = this.remainingBoardBytes();
       const encoder = new util.Base64Helper();
@@ -4211,7 +5023,7 @@ struct Index {
         if (this.pdfImportCancelled) return;
         const frame = office ? await this.officeSource.jpeg(page) : null;
         const size = frame === null ? this.pdfPageSizes[page] : [1000, 1000 * frame.height / frame.width];
-        const transform = pdfBoardTransform(size[0], size[1], rotations[page] ?? 0, width, height);
+        const transform = pdfBoardTransform(size[0], size[1], rotations[page] ?? 0, area.width, area.height, area.top);
         const bytes = frame === null ? new Uint8Array(await this.renderBoardPdfImage(page)) : frame.data;
         if (this.pdfImportCancelled) return;
         budget -= bytes.byteLength;
@@ -4304,8 +5116,18 @@ struct Index {
       const copy = await organizePdf(this.officeSource, this.coursewareSourcePath, target + '.json',
         this.courseware.PageCount, order, rotations, ink, this.inkSmoothEnabled);
       this.writePdfBytes(target, copy.bytes);
-      const output = readPdfGeometries(target);
-      if (output === null || output.length !== order.length) throw new Error('Invalid output');
+      if (this.pdfSource.local) {
+        const check = new CoursewarePdfSource(this.pdfBridge, true);
+        try {
+          if (await check.open(target) !== PdfOpenResult.Opened || check.PageCount !== order.length) {
+            throw new Error('Invalid output');
+          }
+        } finally {
+          check.close();
+        }
+      } else if (readPdfGeometries(target)?.length !== order.length) {
+        throw new Error('Invalid output');
+      }
       return { Ok: true, Limited: false, Annotations: copy.result.strokes, MarginLimited: copy.result.limited };
     } catch {
       throw new Error(t('app.pdf.organizerUnsafe'));
@@ -4322,7 +5144,20 @@ struct Index {
       promptAction.showToast({ message: t('dialogs.toast.openPdfFirst'), duration: 2000 });
       return false;
     }
-    const geometries = readPdfGeometries(this.coursewareSourcePath, this.openedPdfPassword);
+    const local = this.pdfSource.local;
+    const encrypted = local && this.pdfSource.encrypted;
+    const incremental = this.pdfSource.usesIncrementalSave;
+    const editable = this.openedPdfPassword.length === 0 && !this.coursewarePrivate;
+    if (local && (!this.pdfSource.canAnnotate || (!encrypted && !editable))) {
+      promptAction.showToast({ message: t('modules.pdf.status.readOnly'), duration: 2500 });
+      return false;
+    }
+    if (incremental && order !== null && (order.length !== this.courseware.PageCount ||
+      order.some((page: number, index: number) => page !== index) || rotations.some((rotation: number) => rotation !== 0))) {
+      promptAction.showToast({ message: t('app.pdf.organizerUnsafe'), duration: 2500 });
+      return false;
+    }
+    const geometries = local ? [] : readPdfGeometries(this.coursewareSourcePath, this.openedPdfPassword);
     if (geometries === null) {
       promptAction.showToast({ message: t('dialogs.toast.pdfKitUnavailable'), duration: 2500 });
       return false;
@@ -4345,19 +5180,22 @@ struct Index {
     }
     const relative = 'annotated-' + util.generateRandomUUID() + '.pdf';
     const target = storage.fullPathPublic(relative);
-    const editable = this.openedPdfPassword.length === 0 && !this.coursewarePrivate;
     const annotationPrefix = editable ? util.generateRandomUUID() : '';
     this.pdfExportBusy = true;
     try {
-      // Keep the PDF Kit path for ordinary INK annotations, encrypted documents and large files.
-      // Never bypass the shared plan's reference checks after a failed attempt.
-      const planned = order !== null && editable && fileIo.statSync(this.coursewareSourcePath).size <= MAX_DOCUMENT;
-      const result: AnnotatedPdfResult = planned && order !== null ?
-        await this.writeOrganizedPdf(target, order, rotations, pages) :
+      const planned = !incremental &&
+        (local || (order !== null && editable && fileIo.statSync(this.coursewareSourcePath).size <= MAX_DOCUMENT));
+      const pageOrder: number[] = order ?? [];
+      if (local && order === null) {
+        for (let i = 0; i < this.courseware.PageCount; i++) pageOrder.push(i);
+      }
+      const result: AnnotatedPdfResult = incremental ?
+        { Ok: true, Limited: false, Annotations: await this.writeIncrementalPdfInk(target, pages) } : planned ?
+        await this.writeOrganizedPdf(target, pageOrder, rotations, pages) :
         await writeAnnotatedPdf(this.coursewareSourcePath, target, pages, geometries, placements,
           order, this.openedPdfPassword, rotations, annotationPrefix);
       if (!result.Ok || result.Limited) throw new Error(t('dialogs.toast.pdfExportFailed'));
-      if (!planned && editable && result.Annotations > 0) {
+      if (!incremental && !planned && editable && result.Annotations > 0) {
         const output = readPdfGeometries(target);
         if (output === null) throw new Error(t('app.pdf.outputGeometryUnreadable'));
         const metadata: PdfInkWriteRecord[] = [];
@@ -4389,7 +5227,7 @@ struct Index {
       if (uris.length === 0) return false;
       await copyDocumentFile(target, uris[0], this.originalDocument);
       this.pdfOrganizerOpen = false;
-      this.finishPageExport(versions, order, !editable && result.Annotations > 0 ? t('dialogs.toast.pdfExportedEditable') :
+      this.finishPageExport(versions, order, !editable && !encrypted && result.Annotations > 0 ? t('dialogs.toast.pdfExportedEditable') :
         (result.MarginLimited ? t('dialogs.toast.pdfExportedMargin') :
           t('dialogs.toast.pdfExportedCount', result.Annotations)));
       return true;
@@ -4399,8 +5237,22 @@ struct Index {
     } finally {
       this.pdfExportBusy = false;
       storage.delete(relative);
-      if (order !== null) storage.delete(relative + '.json');
+      if (order !== null || local) storage.delete(relative + '.json');
     }
+  }
+
+  private async writeIncrementalPdfInk(target: string, pages: Map<number, InkStroke[]>): Promise<number> {
+    const records: ProtectedPdfStroke[] = [];
+    pages.forEach((strokes: InkStroke[], page: number) => {
+      for (const stroke of strokes) {
+        const color = stroke.Attributes.effectiveColor().packedArgb();
+        if (color < 0x01000000) continue;
+        const points: number[] = [];
+        for (const point of stroke.Points) points.push(point.X, point.Y);
+        if (points.length) records.push({ page, color, width: stroke.Attributes.BaseWidth, points });
+      }
+    });
+    return await this.pdfSource.saveIncrementalInk(records, target);
   }
 
   private finishPageExport(versions: Map<number, number>, pages: number[] | null, message: string): void {
@@ -4562,41 +5414,20 @@ struct Index {
       return;
     }
     const code = event.keyCode;
-    if (this.incomingCourseware && this.canReceiveDocument()) {
-      if (code === KeyCode.KEYCODE_ESCAPE) this.incomingCourseware = '';
+    if (code === KeyCode.KEYCODE_ESCAPE) {
+      this.onBackPress();
       return;
     }
-    if (this.assistantLibraryOpen || this.scanOpen || this.assistantOpen || this.pdfImportProgress.length > 0) {
-      if (code === KeyCode.KEYCODE_ESCAPE) this.onBackPress();
-      return;
-    }
-    if (this.settingsOpen) {
-      if (code === KeyCode.KEYCODE_ESCAPE) this.closeSettingsPage();
-      return;
-    }
-    if (this.coursewarePasswordOpen) {
-      if (code === KeyCode.KEYCODE_ESCAPE) this.cancelCoursewarePassword();
-      return;
-    }
-    if (this.mode === 'courseware' && (this.coursewareBusy || this.pdfExportBusy)) return;
+    if (this.openingDocumentName || this.yesNoOpen || (this.incomingCourseware && this.canReceiveDocument()) || this.assistantLibraryOpen ||
+      this.scanOpen || this.assistantOpen || this.pdfImportProgress.length > 0 || this.settingsOpen ||
+      this.coursewarePasswordOpen || this.mobileSheet || this.libraryOpen || this.cloudOpen ||
+      (this.mode === 'courseware' && (this.coursewareBusy || this.pdfExportBusy))) return;
     if (this.wordEditorOpen) {
-      if (code === KeyCode.KEYCODE_ESCAPE) void this.leaveWordEditor(this.wordIndex < 0);
-      else if (ctrl && code === KeyCode.KEYCODE_S) void this.saveWordCopy();
+      if (ctrl && code === KeyCode.KEYCODE_S) void this.saveWordCopy();
       return;
     }
     if (this.officeTextOpen || this.officeSlidesOpen || this.officeNotesOpen ||
-      this.pptMediaListOpen || this.pptMediaPath.length > 0 || this.pdfOrganizerOpen) {
-      if (code === KeyCode.KEYCODE_ESCAPE && !this.coursewareBusy && !this.pdfExportBusy) {
-        this.officeNotesOpen = false;
-        this.officeTextOpen = false;
-        this.officeSlidesOpen = false;
-        this.releaseOfficeSlideThumbnails();
-        this.pptMediaListOpen = false;
-        this.closePresentationMedia();
-        this.pdfOrganizerOpen = false;
-      }
-      return;
-    }
+      this.pptMediaListOpen || this.pptMediaPath.length > 0 || this.pdfOrganizerOpen) return;
     if (this.mode === 'courseware' && (this.isWord() || this.isPresentation()) && !this.overlayBlocksInk() &&
       ctrl && (code === KeyCode.KEYCODE_F || code === KeyCode.KEYCODE_G)) {
       void this.openOfficeSlides(code === KeyCode.KEYCODE_F);
@@ -4608,14 +5439,12 @@ struct Index {
         return;
       }
       if (this.pdfSearchOpen && !(ctrl && code === KeyCode.KEYCODE_S)) {
-        if (code === KeyCode.KEYCODE_ESCAPE) this.closePdfSearch();
         if (code === KeyCode.KEYCODE_F3) this.stepPdfSearch(shift ? -1 : 1);
         return;
       }
     }
     if (this.presentationFullscreen) {
-      if (code === KeyCode.KEYCODE_ESCAPE) void this.togglePresentationFullscreen();
-      else if (code === KeyCode.KEYCODE_DPAD_LEFT || code === KeyCode.KEYCODE_PAGE_UP) {
+      if (code === KeyCode.KEYCODE_DPAD_LEFT || code === KeyCode.KEYCODE_PAGE_UP) {
         void this.showCoursewarePage(this.coursewareIndex - 1);
       } else if (code === KeyCode.KEYCODE_DPAD_RIGHT || code === KeyCode.KEYCODE_PAGE_DOWN ||
         code === KeyCode.KEYCODE_SPACE) {
@@ -4640,7 +5469,6 @@ struct Index {
         case KeyCode.KEYCODE_SPACE: void this.advancePresentation(); return;
         case KeyCode.KEYCODE_MOVE_HOME: void this.showCoursewarePage(0); return;
         case KeyCode.KEYCODE_MOVE_END: void this.showCoursewarePage(this.coursewareCount - 1); return;
-        case KeyCode.KEYCODE_ESCAPE: this.exitCourseware(); return;
       }
     }
     if (this.boardOpen && ctrl && code === KeyCode.KEYCODE_0) {
@@ -4732,7 +5560,10 @@ struct Index {
 
   private boardObjectMatrix(left: number, top: number, width: number, height: number,
     transform: number[] | null): matrix4.Matrix4Transit {
-    const v = renderMatrix4Values(left, top, width, height, appendTransform(transform, this.boardView));
+    // Component layout and ink are in vp. A raw ArkUI Matrix4 translates in
+    // physical pixels. Convert the translation only, after pivot adjustment.
+    const v = renderMatrix4Values(left, top, width, height, appendTransform(transform, this.boardView),
+      this.getUIContext().vp2px(1));
     return matrix4.init([
       v[0], v[1], v[2], v[3],
       v[4], v[5], v[6], v[7],
@@ -4818,15 +5649,15 @@ struct Index {
       return true;
     }
     const prepared: BoardPageInput[] = [];
-    const visibleHeight = Math.max(120, this.windowHeight - 112);
+    const area = this.boardArea();
     for (const page of pages) {
-      const scale = Math.min(this.windowWidth * 0.94 / page.width, visibleHeight * 0.94 / page.height);
+      const scale = Math.min(area.width * 0.94 / page.width, area.height * 0.94 / page.height);
       const width = page.width * scale;
       const height = page.height * scale;
       const id = 'scan-' + util.generateRandomUUID();
       const asset: BoardAsset = {
         Id: id, Name: id + '.jpg', Data: page.encoded, ContentType: 'image/jpeg',
-        Left: (this.windowWidth - width) / 2, Top: (visibleHeight - height) / 2,
+        Left: area.centerX - width / 2, Top: area.centerY - height / 2,
         Width: width, Height: height, LayerOrder: null, Opacity: 1, Transform: null
       };
       prepared.push({ Name: t('modules.other.visualizer.window.photoName', prepared.length + 1),
@@ -4876,9 +5707,9 @@ struct Index {
   private addBoardMedia(id: string, extension: string, data: string, type: string, width: number, height: number,
     video: boolean): void {
     const page = this.board.Current;
-    const visibleHeight = Math.max(120, this.windowHeight - 112);
-    const center = transformPointByMatrix(invertMatrix(this.controller.ViewTransform), this.windowWidth / 2, visibleHeight / 2);
-    const box = fitBoardMedia(width, height, center.X, center.Y, this.windowWidth, visibleHeight, this.viewScale());
+    const area = this.boardArea();
+    const center = transformPointByMatrix(invertMatrix(this.controller.ViewTransform), area.centerX, area.centerY);
+    const box = fitBoardMedia(width, height, center.X, center.Y, area.width, area.height, this.viewScale());
     const inserted: BoardAsset = {
       Id: id, Name: id + '.' + extension, Data: data, ContentType: type,
       Left: box.left, Top: box.top, Width: box.width, Height: box.height, LayerOrder: null,
@@ -4901,6 +5732,7 @@ struct Index {
   }
 
   private applyGestures(): void {
+    this.pdfPanPoints.clear();
     const useBoardGestures = this.boardOpen && this.settings.gesture.AutoSwitchTwoFingerGesture;
     this.controller.MultiTouchEnabled = this.mode !== 'courseware' && !useBoardGestures && this.settings.gesture.isEnableMultiTouchMode;
     this.controller.ConfigureGestures(
@@ -4961,22 +5793,49 @@ struct Index {
     }
   }
 
-  private boardBackgroundColor(): string {
-    if (this.boardBackground === BoardBackground.White || this.boardBackground === BoardBackground.Coordinate) {
-      return '#FFFAFAFA';
+  private boardBackgroundColor(paper: number = this.boardBackground): string {
+    if (paper === BoardBackground.Black) return '#FF1F1F1F';
+    if (paper === BoardBackground.Green) return '#FF1E3B2F';
+    if (paper === BoardBackground.Cream) return '#FFF5EFDC';
+    return '#FFF2F2F2';
+  }
+
+  private previewBoardPage(index: number, width: number, height: number): BoardPreview {
+    const page = this.board.Pages[index] ?? this.board.Current;
+    const kind = boardPaper(page.Paper, this.board.Background);
+    const paper = this.boardBackgroundColor(kind);
+    const name = page.Name ? (index + 1) + ' · ' + page.Name : t('app.board.pageLabel', index + 1);
+    const items: PreviewItem[] = [];
+    let budget = 2 * 1024 * 1024;
+    for (const asset of page.Images.concat(page.Media).slice(0, 32)) {
+      const box = transformedBounds(asset.Left, asset.Top, asset.Width, asset.Height, asset.Transform);
+      const picture = asset.ContentType.startsWith('image/') ? asset.Data : asset.PosterData ?? '';
+      let source = '';
+      if (picture.length > 0 && picture.length <= budget) {
+        budget -= picture.length;
+        source = 'data:' + (asset.ContentType.startsWith('image/') ? asset.ContentType : 'image/jpeg') + ';base64,' + picture;
+      }
+      items.push({ box: box, label: asset.Name, source: source });
     }
-    if (this.boardBackground === BoardBackground.Cream) return '#FFF4ECD9';
-    return '#FF1F3B2C';
+    const objects = boardNativeText(page.TextObjects, false).concat(boardNativeText(page.FormulaObjects, true));
+    for (const object of objects.slice(0, 40 - items.length)) {
+      const box = transformedBounds(object.Left, object.Top, object.Width, object.Height, object.Transform);
+      items.push({ box: box, label: object.Content || object.Latex, source: '' });
+    }
+    return boardPreview(name, paper, page.Document.Strokes, items, width, height,
+      page.Viewport ?? [this.windowWidth, this.windowHeight], backgroundName(kind));
   }
 
   private hasBoardGrid(): boolean {
-    return this.boardBackground === BoardBackground.Grid || this.boardBackground === BoardBackground.Lined ||
+    return this.boardBackground === BoardBackground.Grid || this.boardBackground === BoardBackground.Dotted ||
+      this.boardBackground === BoardBackground.Lined ||
       this.boardBackground === BoardBackground.Coordinate;
   }
 
   private setBoardPaper(background: BoardBackground): void {
     this.board.Current.Paper = backgroundName(background);
     this.boardBackground = background;
+    this.applyInkColor();
     if (this.hasBoardGrid()) this.drawBoardGrid();
   }
 
@@ -5068,7 +5927,7 @@ struct Index {
       maxY = Math.max(maxY, point.Y);
     }
     this.boardGridContext.clearRect(0, 0, width, height);
-    this.boardGridContext.strokeStyle = this.boardBackground === BoardBackground.Grid ? '#22FFFFFF' : '#33000000';
+    this.boardGridContext.strokeStyle = 'rgba(92, 113, 121, 0.22)';
     this.boardGridContext.lineWidth = 1;
     const xScale = Math.hypot(view.M11, view.M12);
     const yScale = Math.hypot(view.M21, view.M22);
@@ -5082,6 +5941,23 @@ struct Index {
       Math.ceil(8 / Math.max(0.001, spacing * yScale)),
       Math.ceil((maxY - minY) / (spacing * 180))
     );
+    if (this.boardBackground === BoardBackground.Dotted) {
+      // Keep the cost bounded on a zoomed-out or rotated board and batch all points in one path.
+      const dx = xStep * Math.max(1, Math.ceil((maxX - minX) / (96 * xStep)));
+      const dy = yStep * Math.max(1, Math.ceil((maxY - minY) / (96 * yStep)));
+      const startX = Math.ceil(minX / dx) * dx;
+      const startY = Math.ceil(minY / dy) * dy;
+      this.boardGridContext.fillStyle = '#FFA9BFD6';
+      this.boardGridContext.beginPath();
+      for (let row = 0; row < 97 && startY + row * dy <= maxY; row++) {
+        for (let col = 0; col < 97 && startX + col * dx <= maxX; col++) {
+          const dot = transformPointByMatrix(view, startX + col * dx, startY + row * dy);
+          this.boardGridContext.rect(dot.X - 1.25, dot.Y - 1.25, 2.5, 2.5);
+        }
+      }
+      this.boardGridContext.fill();
+      return;
+    }
     if (this.boardBackground !== BoardBackground.Lined) {
       let count = 0;
       for (let x = Math.ceil(minX / xStep) * xStep; x <= maxX && count < 180; x += xStep) {
@@ -5095,7 +5971,7 @@ struct Index {
       horizontalCount++;
     }
     if (this.boardBackground === BoardBackground.Coordinate) {
-      this.boardGridContext.strokeStyle = '#886781A0';
+      this.boardGridContext.strokeStyle = 'rgba(60, 80, 90, 0.75)';
       this.boardGridContext.lineWidth = 1.5;
       if (minX <= 0 && maxX >= 0) this.strokeBoardGridLine(view, 0, minY, 0, maxY);
       if (minY <= 0 && maxY >= 0) this.strokeBoardGridLine(view, minX, 0, maxX, 0);
@@ -5113,15 +5989,29 @@ struct Index {
 
   private openBoard(): void {
     this.annotateDocument = this.controller.Document;
-    this.controller.BindDocument(this.board.Current.Document);
     this.boardOpen = true;
     this.mode = 'board';
+    switch (this.controller.Tool) {
+      case InkTool.Pen: this.selectedId = 'pen'; break;
+      case InkTool.Pan: this.selectedId = 'mouse'; break;
+      case InkTool.Select: this.selectedId = 'select'; break;
+      case InkTool.Eraser:
+        this.selectedId = this.controller.EraserMode === InkEraserMode.Area ? 'eraserCircle' :
+          this.controller.EraserMode === InkEraserMode.WholeStroke ? 'eraserStroke' : 'eraserLasso';
+        break;
+    }
     this.applyGestures();
     this.syncBoard();
     this.refreshScene();
   }
 
   private exitBoard(): void {
+    this.writingFocus = false;
+    this.writingPages = false;
+    this.writingActions = false;
+    this.paletteOpen = false;
+    this.shapeOpen = false;
+    this.boardNavigatorOpen = false;
     this.closeFormulaEditor();
     this.finishFormulaDrag();
     this.finishImageDrag(false);
@@ -5131,6 +6021,7 @@ struct Index {
     this.releaseBoardPixelMaps();
     this.boardOpen = false;
     this.mode = 'annotate';
+    this.applyInkColor();
     this.controller.BindDocument(this.annotateDocument);
     this.controller.ViewTransform = identityMatrix();
     this.applyGestures();
@@ -5163,15 +6054,36 @@ struct Index {
     promptAction.showToast({ message: next ? t('app.shell.nibMode') : t('app.shell.fingerMode'), duration: 1200 });
   }
 
-  // 退出应用：二次确认（advanced.isSecondConfimeWhenShutdownApp）后 terminateSelf。
-  private requestExit(): void {
-    if (this.settings.advanced.isSecondConfimeWhenShutdownApp && this.pendingYesNo !== 'exit') {
-      this.yesNoMessage = t('app.shell.exitConfirm');
-      this.pendingYesNo = 'exit';
-      this.yesNoOpen = true;
+  private changeFingerPan(enabled: boolean): void {
+    this.stopDocumentScroll();
+    this.pdfPanPoints.clear();
+    this.settings.gesture.singleFingerPan = enabled;
+    this.touchSettings();
+  }
+
+  private askDecision(title: string, message: string, button: string, action: () => void): void {
+    if (this.yesNoOpen) return;
+    this.decisionTitle = title;
+    this.yesNoMessage = message;
+    this.decisionButton = button;
+    this.confirmAction = action;
+    this.yesNoOpen = true;
+  }
+
+  private finishDecision(confirmed: boolean): void {
+    if (!this.yesNoOpen) return;
+    const action = this.confirmAction;
+    this.confirmAction = null;
+    this.yesNoOpen = false;
+    if (confirmed && action) action();
+  }
+
+  private requestExit(confirmed: boolean = false): void {
+    if (this.settings.advanced.isSecondConfimeWhenShutdownApp && !confirmed) {
+      this.askDecision(t('dialogs.shell.exit.exitTitle'), t('app.shell.exitConfirm'),
+        t('board.more.exit'), () => this.requestExit(true));
       return;
     }
-    this.pendingYesNo = '';
     if (this.mode === 'courseware') {
       if (this.coursewareBusy || this.presentationWindowChanging || this.pdfExportBusy || this.coursewarePasswordOpen) return;
       this.coursewareBusy = true;
@@ -5225,7 +6137,7 @@ struct Index {
       bottom = Math.max(bottom, p.Y);
     }
     const space = selectionSpace(this.windowWidth, this.windowHeight, this.presentationFullscreen,
-      this.collapsed, this.coursewareKind === 'pdf' && this.pdfSearchOpen);
+      this.collapsed, this.coursewareKind === 'pdf' && this.pdfSearchOpen, this.boardOpen ? this.boardArea() : undefined);
     const placed = placeToolbar(space.work, [left, top, right, bottom], [0, 0, 0, 0], space.width, space.height, 10);
     this.selectionToolbarWidth = space.width;
     this.selectionToolbarX = placed[0];
@@ -5314,7 +6226,8 @@ struct Index {
     this.boardIndex = this.board.CurrentIndex;
     this.boardPageCount = this.board.PageCount;
     this.boardBackground = boardPaper(this.board.Current.Paper, this.board.Background);
-    this.controller.BindDocument(this.board.Current.Document);
+    this.applyInkColor();
+    this.controller.BindDocument(this.board.Current.Document, this.board.Current.History.actions);
     this.controller.ViewTransform = this.board.Current.ViewTransform === undefined ?
       identityMatrix() : matrixFromArray(this.board.Current.ViewTransform);
     this.controller.SetActiveInkLayer(this.board.Current.ActiveInkLayer);
@@ -5337,8 +6250,8 @@ struct Index {
   }
 
   private defaultObjectColor(): string {
-    return this.boardBackground === BoardBackground.White || this.boardBackground === BoardBackground.Cream ||
-      this.boardBackground === BoardBackground.Coordinate ? '#FF14263F' : '#FFF8FAFF';
+    return this.boardBackground === BoardBackground.Black || this.boardBackground === BoardBackground.Green ?
+      '#FFF3F4F6' : '#FF202024';
   }
 
   private formulaMatrix(item: BoardNativeText): matrix4.Matrix4Transit {
@@ -5367,10 +6280,11 @@ struct Index {
   private formulaSize(latex: string, font: number): number[] {
     const box = layoutFormula(latex);
     const scale = this.viewScale();
-    const width = Math.min(Math.max(80, this.windowWidth - 40) / scale,
+    const area = this.boardArea();
+    const width = Math.min(Math.max(80, area.width - 40) / scale,
       Math.max(64 / scale, box.Width * font + 18 / scale));
     const lines = box.Mode === 'layout' ? box.Height : Math.min(5, Math.ceil(box.Width * font / width)) * 1.25;
-    const height = Math.min(Math.max(86, this.windowHeight * 0.5) / scale,
+    const height = Math.min(Math.max(44, area.height * 0.65) / scale,
       Math.max(44 / scale, lines * font + 14 / scale));
     return [width, height];
   }
@@ -5380,11 +6294,11 @@ struct Index {
     const scale = this.viewScale();
     const font = Math.min(400, Math.max(8, 24 / scale));
     const size = this.formulaSize(latex, font);
-    const freeX = Math.max(0, this.windowWidth - size[0] * scale);
-    const inset = this.mobileWorkspace() ? this.floatingBarMenuBottomInset() : 148;
-    const freeY = Math.max(0, this.windowHeight - inset - size[1] * scale);
+    const area = this.boardArea();
+    const freeX = Math.max(0, area.width - size[0] * scale);
+    const freeY = Math.max(0, area.height - size[1] * scale);
     const left = x < 0 ? freeX / 2 : Math.max(0, Math.min(freeX - 12, x));
-    const top = y < 0 ? freeY / 2 : Math.max(0, Math.min(freeY - 12, y));
+    const top = y < 0 ? area.top + freeY / 2 : Math.max(area.top, Math.min(area.top + freeY - 12, y));
     const world = this.controller.toWorld(left, top);
     const item: BoardFormula = {
       Id: util.generateRandomUUID(), Latex: latex, FontSize: font, Left: world.X, Top: world.Y,
@@ -5490,23 +6404,17 @@ struct Index {
     page.ActiveInkLayer = this.controller.ActiveInkLayer;
   }
 
-  @Builder
-  BoardLayerSwitcher() {
-    Row({ space: 8 }) {
-      Button('‹').enabled(this.activeInkLayer > 0)
-        .onClick(() => this.switchBoardLayer(this.activeInkLayer - 1))
-      Text(t('app.board.layerLabel', this.activeInkLayer + 1, this.inkLayerCount))
-        .fontSize(13).fontColor(this.dark ? Color.White : Color.Black)
-      Button('›').enabled(this.activeInkLayer + 1 < this.inkLayerCount)
-        .onClick(() => this.switchBoardLayer(this.activeInkLayer + 1))
-      Button('+').accessibilityText(t('app.board.newLayer')).enabled(this.inkLayerCount < 64)
-        .onClick(() => this.addBoardLayer())
-      Button(t('app.module.library')).onClick(() => this.openLibrary())
+  private chooseBoardColor(packed: number): void {
+    if (this.selectedId === 'highlighter') this.settings.canvas.highlighterColor = packed;
+    else {
+      if (this.selectedId !== 'pen' && this.selectedId !== 'shapes') this.handleAction('pen');
+      this.settings.canvas.penColor = packed;
     }
-    .padding(6)
-    .backgroundColor(panelBackground(this.dark, this.blurEnabled))
-    .borderRadius(12)
-    .margin({ bottom: is2in1() || isTablet() || this.windowWidth < 960 ? 148 : 88 })
+    this.applyInkColor();
+    this.touchSettings();
+    this.paletteOpen = this.paletteOpen && this.palettePinned;
+    this.shapeOpen = false;
+    this.toolsOpen = false;
   }
 
   private switchBoardLayer(layer: number): void {
@@ -5517,13 +6425,40 @@ struct Index {
   }
 
   private addBoardLayer(): void {
-    const doc = this.board.Current.Document;
-    const count = doc.InkLayerCount;
-    if (count >= 64) return;
-    doc.restoreInkLayers(count + 1);
-    this.switchBoardLayer(count);
-    if (this.activeInkLayer !== count) doc.restoreInkLayers(count);
-    this.inkLayerCount = doc.InkLayerCount;
+    if (!this.boardOpen || !this.controller.SetActiveInkLayer(this.board.Current.ActiveInkLayer)) return;
+    if (this.board.Current.addInkLayer()) {
+      this.syncBoardLayers();
+      this.refreshScene();
+    }
+  }
+
+  private syncBoardLayers(): void {
+    const page = this.board.Current;
+    this.controller.SetActiveInkLayer(page.ActiveInkLayer);
+    this.activeInkLayer = this.controller.ActiveInkLayer;
+    this.inkLayerCount = page.Document.InkLayerCount;
+    if (this.mobileSheet === 'layers') this.layerHasInk = page.HasActiveInk;
+  }
+
+  private confirmLayerRemoval(removeLayer: boolean): void {
+    if (!this.boardOpen || this.mobileSheet !== 'layers') return;
+    const page = this.board.Current;
+    const active = page.ActiveInkLayer;
+    const count = page.Document.InkLayerCount;
+    const revision = page.Document.Version;
+    if (removeLayer ? count <= 1 : !page.HasActiveInk) return;
+    const label = removeLayer ? t('dialogs.common.delete') : t('floatingBar.clear.label');
+    this.askDecision(t('app.module.inkLayers'), label + ' · ' + t('app.board.layerLabel', active + 1, count), label, () => {
+      if (!this.boardOpen || this.mobileSheet !== 'layers' || this.board.Current !== page ||
+        page.ActiveInkLayer !== active || page.Document.Version !== revision || page.Document.InkLayerCount !== count ||
+        !this.controller.SetActiveInkLayer(active)) return;
+      this.controller.ClearSelection();
+      if (page.removeActiveInk(removeLayer)) {
+        this.controller.MarkLayerOrderDirty();
+        this.syncBoardLayers();
+        this.refreshScene();
+      }
+    });
   }
 
   private openConstruction(): void {
@@ -5771,13 +6706,14 @@ struct Index {
           if (!await this.prepareBoardInsertion()) return;
           this.rememberBoardPage();
           if (!this.board.addPage()) throw new Error(t('app.board.pageLimit'));
-          const scale = Math.min(this.windowWidth * 0.9 / rect.width, this.windowHeight * 0.82 / rect.height);
+          const area = this.boardArea();
+          const scale = Math.min(area.width * 0.94 / rect.width, area.height * 0.94 / rect.height);
           const width = rect.width * scale;
           const height = rect.height * scale;
           this.board.Current.Images.push({
             Id: util.generateRandomUUID(), Name: '屏幕取景.jpg',
             Data: new util.Base64Helper().encodeToStringSync(new Uint8Array(data)), ContentType: 'image/jpeg',
-            Left: (this.windowWidth - width) / 2, Top: (this.windowHeight - height) / 2,
+            Left: area.centerX - width / 2, Top: area.centerY - height / 2,
             Width: width, Height: height, LayerOrder: null, Transform: null
           });
           this.syncBoard();
@@ -5940,12 +6876,12 @@ struct Index {
 
     const contentWidth = Math.max(1, bounds[2] - bounds[0]);
     const contentHeight = Math.max(1, bounds[3] - bounds[1]);
-    const visibleHeight = Math.max(120, this.windowHeight - 152);
+    const area = this.boardArea();
     const scale = Math.max(0.125, Math.min(1,
-      (this.windowWidth - 64) / contentWidth,
-      (visibleHeight - 64) / contentHeight));
-    const centerX = this.windowWidth / 2;
-    const centerY = visibleHeight / 2;
+      Math.max(1, area.width - 40) / contentWidth,
+      Math.max(1, area.height - 40) / contentHeight));
+    const centerX = area.centerX;
+    const centerY = area.centerY;
     const contentCenterX = (bounds[0] + bounds[2]) / 2;
     const contentCenterY = (bounds[1] + bounds[3]) / 2;
     this.controller.ViewTransform = new Matrix3x2(
@@ -5959,6 +6895,8 @@ struct Index {
 
   // 原子清空当前画板页，单次撤销恢复墨迹、媒体、文本和公式。
   private clearBoardPage(): void {
+    this.controller.FlushTouchLift();
+    this.controller.ClearSelection();
     if (this.board.clearCurrentPage()) {
       this.releaseBoardPixelMaps();
       this.refreshNativeBoardObjects(true);
@@ -6177,6 +7115,7 @@ struct Index {
   }
 
   private openLibrary(): void {
+    this.libraryNaming = false;
     this.libraryFiles = (this.storage?.list('board-library') ?? [])
       .filter((name: string) => name.endsWith('.icink')).sort();
     this.librarySnapshots = (this.storage?.list('board-history') ?? [])
@@ -6602,15 +7541,15 @@ struct Index {
   // 当前是否有会遮挡画布的模态弹窗/面板；为 true 时画布不接收任何触摸。
   // 画板模式（boardOpen）、PPT 模式、浮条折叠等非模态状态不在此列，画布照常可写。
   private overlayBlocksInk(): boolean {
-    return this.toolsOpen || this.mobileSheet.length > 0 || this.inkCastPanelOpen || this.constructionOpen
+    return this.toolsOpen || this.libraryOpen || this.mobileSheet.length > 0 || this.inkCastPanelOpen || this.constructionOpen
       || this.scanOpen || this.plotOpen || this.formulaOpen || this.assistantLibraryOpen || this.assistantPicture.length > 0
       || this.assistantAttachBusy || this.cloudOpen || this.toolPresetOpen
       || this.pdfOrganizerOpen || this.pdfExportBusy
-      || this.windowFollowOpen
+      || this.windowFollowOpen || this.mcpOpen
       || this.coursewarePasswordOpen
       || this.coursewareBusy || this.wordEditorOpen || this.officeTextOpen || this.officeSlidesOpen ||
       this.officeNotesOpen || this.pptMediaListOpen || this.pptMediaPath.length > 0
-      || this.paletteOpen
+      || (this.paletteOpen && !this.palettePinned)
       || this.shapeOpen
       || this.countdownOpen
       || this.lotteryOpen || this.classroomPanel.length > 0
@@ -6630,10 +7569,7 @@ struct Index {
   }
 
   private inFloatingBar(x: number, y: number): boolean {
-    if (this.mobileWorkspace()) return false;
-    if (this.boardOpen) {
-      return false;
-    }
+    if (!this.showFloatingBar()) return false;
     if (this.barFrameW <= 0 || this.barFrameH <= 0) {
       return false;
     }
@@ -6662,6 +7598,9 @@ struct Index {
       this.finishImageDrag(false);
       return;
     }
+    if (event.type === TouchType.Down && this.mode === 'annotate' && !this.startDismissed) this.startDismissed = true;
+    if (this.mode === 'courseware' && this.coursewareKind === 'pdf' &&
+      !this.pdfSource.canAnnotate && this.controller.Tool !== InkTool.Pan) return;
     const timeMs = event.timestamp / 1000000;
     const touches = event.changedTouches;
     // ArkUI SourceTool.Pen=2；pressure/tiltX/tiltY 定义在 BaseEvent 上（API9，已归一化 [0,1]），
@@ -6746,6 +7685,14 @@ struct Index {
         tiltY,
         hasPressure
       );
+      if ((this.boardOpen || this.mode === 'courseware') && this.settings.gesture.singleFingerPan &&
+        sample.Kind === PointerKind.Touch && this.controller.Tool !== InkTool.Select &&
+        this.controller.Tool !== InkTool.Shape &&
+        this.controller.Tool !== InkTool.Pan && !this.lassoArmed && !this.ctrlHeld) {
+        this.cursorVisible = false;
+        this.routeDocumentTouch(event.type, sample);
+        continue;
+      }
       if (this.settings.canvas.isShowCursor || this.controller.Tool === InkTool.Eraser) {
         this.cursorX = inkX;
         this.cursorY = inkY;
@@ -6762,7 +7709,7 @@ struct Index {
       if (this.handleLassoTouch(event.type, touch.id, touch.x, touch.y)) {
         continue;
       }
-      if (this.routePdfReading(event.type, sample)) continue;
+      if (this.routeDocumentTouch(event.type, sample)) continue;
       // Down/Up/Cancel 在派发给控制器之前清空预测段：Invalidated 是同步回调，
       // 若先派发，提交帧会把上一帧残留的预测段又画回活动层且之后无帧清除。
       if (event.type === TouchType.Down) {
@@ -6881,6 +7828,7 @@ struct Index {
     if (this.dragAsset === null || this.dragBefore === null) return;
     if (commit) {
       recordTransform(this.board.Current.History, this.dragAsset, this.dragBefore, snapshotGeometry(this.dragAsset), 'move image');
+      this.syncHistoryButtons();
     } else this.dragAsset.Transform = this.dragBefore.Transform;
     this.boardImagesVersion++;
     this.dragAsset = null;
@@ -6899,26 +7847,29 @@ struct Index {
     return null;
   }
 
-  // 撤销/重做协调：画板模式下元素变换历史优先（存在时），否则墨迹撤销。
-  // 简化说明：C# 页内 History 与墨迹撤销按时间统一；此处元素历史优先，见 manifest board-images 备注。
+  private syncHistoryButtons(): void {
+    const history = this.controller.History;
+    const content = this.boardOpen ? this.board.Current.HasContent : this.controller.Document.Count > 0;
+    if (this.canClear !== content) this.canClear = content;
+    const pending = this.controller.HasPendingShape;
+    if (this.canUndo !== (pending || history.CanUndo)) this.canUndo = pending || history.CanUndo;
+    if (this.canRedo !== (!pending && history.CanRedo)) this.canRedo = !pending && history.CanRedo;
+  }
+
   private undoAction(): void {
-    if (this.boardOpen && this.board.Current.History.CanUndo) {
-      this.board.Current.History.undo();
-      this.refreshNativeBoardObjects(true);
-      this.refreshScene();
-      return;
-    }
     this.controller.Undo();
+    if (this.boardOpen) {
+      this.syncBoardLayers();
+      this.refreshNativeBoardObjects(true);
+    }
   }
 
   private redoAction(): void {
-    if (this.boardOpen && this.board.Current.History.CanRedo) {
-      this.board.Current.History.redo();
-      this.refreshNativeBoardObjects(true);
-      this.refreshScene();
-      return;
-    }
     this.controller.Redo();
+    if (this.boardOpen) {
+      this.syncBoardLayers();
+      this.refreshNativeBoardObjects(true);
+    }
   }
 
   private refreshScene(): void {
@@ -6927,6 +7878,17 @@ struct Index {
       return;
     }
     this.inkRefreshPending = false;
+    this.syncHistoryButtons();
+    if (this.writingPages && this.boardOpen && !this.writingFocus && this.controller.ActiveStroke === null &&
+      this.railVersion !== this.controller.Document.Version) {
+      this.railVersion = this.controller.Document.Version;
+      if (this.railRefreshTimer < 0) {
+        this.railRefreshTimer = setTimeout(() => {
+          this.railRefreshTimer = -1;
+          this.writingRevision++;
+        }, 230);
+      }
+    }
     if (this.mode === 'courseware') this.scheduleCoursewareCheckpoint();
     if (this.boardNavigatorOpen && this.boardOpen && this.boardNavigatorTimer < 0) {
       this.boardNavigatorTimer = setTimeout(() => {
@@ -6977,13 +7939,13 @@ struct Index {
     // F3：框选橡皮筋（视图 DIP 矩形；命中与选择结果仍由控制器负责）。
     const marquee = this.controller.MarqueeBounds;
     let selection: SceneSelectionInput | null = null;
-    if (this.controller.Selection.length > 0) {
+    if (this.controller.HasSelection) {
       const frame = this.controller.selectionFrameSummary();
       const b = frame.Bounds;
       const m = frame.Transform;
       selection = {
         Left: b[0], Top: b[1], Right: b[2], Bottom: b[3],
-        RotationRadians: Math.atan2(m[1], m[0])
+        RotationRadians: Math.atan2(m[1], m[0]), ScreenHandles: this.controller.selectionScreenHandles()
       };
     }
     if (!hiddenInk && this.pdfReading !== null) {
@@ -7014,6 +7976,7 @@ struct Index {
   }
 
   private canReplaceCourseware(): boolean {
+    if (this.openingDocumentCancelled) return false;
     if (this.mode !== 'courseware') {
       if (!this.writingInProgress() && !this.boardFileBusy) return true;
       promptAction.showToast({ message: t('modules.other.visualizer.export.boardBusy') });
@@ -7062,18 +8025,22 @@ struct Index {
         return;
       }
 
+      // The picker is gone. Keep the current workspace intact until the new first page is ready.
+      this.openingDocumentCancelled = false;
+      this.openingDocumentName = name;
       relative = 'courseware-' + util.generateRandomUUID() + '.' + ext;
       const path = storage.fullPathPublic(relative);
       const original: SourceDocument = { uri: uris[0], fileId: '' };
-      const fingerprint = await importCoursewareFile(uris[0], path, true, ext === 'pdf' ? 0 : MAX_DOCUMENT, original);
-      if (this.mode === 'courseware' && fingerprint === this.coursewareKey) return;
+      const fingerprint = await importCoursewareFile(uris[0], path, true, ext === 'pdf' ? MAX_PDF_DOCUMENT : MAX_DOCUMENT, original);
+      if (this.openingDocumentCancelled || (this.mode === 'courseware' && fingerprint === this.coursewareKey)) return;
       if (ext === 'pdf') {
         keepFile = await this.openPdfCourseware(path, fingerprint, name, '', original);
       } else {
         this.officeRendererMounted = true;
         const allow = await allowsOfficeRecovery(path, ext);
+        if (this.openingDocumentCancelled) return;
         const archive = await this.restoreCoursewareBundle(fingerprint, ext, allow);
-        if (archive === null) return;
+        if (archive === null || this.openingDocumentCancelled) return;
         let candidate: image.PixelMap | null = null;
         try {
           const first = await this.officeSource.open(path, ext, archive.session.CurrentIndex);
@@ -7083,6 +8050,8 @@ struct Index {
             await this.officeSource.discard();
             return;
           }
+          // Office switches renderer sessions here. After this point cancellation cannot restore the old renderer.
+          this.openingDocumentName = '';
           await this.officeSource.commit();
           await this.verifyWordLayout(archive, first.index, first.page.layoutDigest ?? '');
           this.startCourseware(archive, first.count, first.index, name, ext, !allow, first.page.bitmap);
@@ -7099,10 +8068,13 @@ struct Index {
         }
       }
     } catch (e) {
+      if (this.openingDocumentCancelled) return;
       const message = e instanceof RangeError ? t('app.office.fileTooLarge') :
         ((e as Error).message || t('dialogs.toast.coursewareOpenFailed'));
       promptAction.showToast({ message: message, duration: 2800 });
     } finally {
+      this.openingDocumentName = '';
+      this.openingDocumentCancelled = false;
       if (!keepFile && relative) storage.delete(relative);
       if (!this.coursewarePasswordOpen) this.replacingSession = null;
       this.coursewareBusy = false;
@@ -7139,8 +8111,29 @@ struct Index {
 
   private async openPdfCourseware(path: string, fingerprint: string, name: string, password: string,
     original: SourceDocument | null): Promise<boolean> {
-    const source = new PdfPageSource();
-    const status = source.open(path, password);
+    let local = password.length > 0 || fileIo.statSync(path).size > MAX_DOCUMENT ||
+      !canIUse('SystemCapability.OfficeService.PDFService.Core');
+    while (true) {
+      this.pdfRendererMounted = this.pdfRendererMounted || local;
+      const source = new CoursewarePdfSource(this.pdfBridge, local);
+      try {
+        const status = await source.open(path, password);
+        if (this.openingDocumentCancelled) return false;
+        const retryInLocal = !local && (status === PdfOpenResult.Unavailable || status === PdfOpenResult.Invalid ||
+          (status === PdfOpenResult.Opened && !source.allowsRecovery(path)));
+        if (!retryInLocal) {
+          const accepted = await this.loadPdfCourseware(source, status, path, fingerprint, name, password, original);
+          if (accepted !== null) return accepted;
+        }
+      } finally {
+        if (this.pdfSource !== source) source.close();
+      }
+      local = true;
+    }
+  }
+
+  private async loadPdfCourseware(source: CoursewarePdfSource, status: PdfOpenResult, path: string, fingerprint: string, name: string,
+    password: string, original: SourceDocument | null): Promise<boolean | null> {
     if (status === PdfOpenResult.PasswordRequired) {
       this.pendingPdfPath = path;
       this.pendingPdfKey = fingerprint;
@@ -7159,11 +8152,32 @@ struct Index {
     let accepted = false;
     try {
       const count = source.PageCount;
+      if (!Number.isInteger(count) || count <= 0 || count > MAX_PDF_PAGES) {
+        throw new Error(t('app.pdf.openInvalid'));
+      }
       const allow = password.length === 0 && source.allowsRecovery(path);
       const archive = await this.restoreCoursewareBundle(fingerprint, 'pdf', allow);
       if (archive === null) return false;
       archive.requireCount(count);
-      if (allow) sourcePath = await this.loadEditablePdfInk(path, source, archive);
+      if (source.usesIncrementalSave) {
+        const restored = await source.readIncrementalInk();
+        if (this.openingDocumentCancelled) return false;
+        if (allow) archive.requirePdfInk(restored.map((row: ProtectedPdfStroke, index: number) => row.page + '/ink-' + index));
+        if (archive.session.PageCount === 0) {
+          archive.session.open(count);
+          for (const row of restored) {
+            const attributes = new StrokeAttributes();
+            attributes.Color = InkColor.fromPackedArgb(row.color);
+            attributes.BaseWidth = row.width;
+            attributes.TaperKind = TaperKind.None;
+            const stroke = new InkStroke(attributes);
+            for (let i = 0; i < row.points.length; i += 2) stroke.addPoint(row.points[i], row.points[i + 1]);
+            stroke.complete();
+            archive.session.pageDocument(row.page).add(stroke);
+          }
+        }
+      } else if (allow) sourcePath = await this.loadEditablePdfInk(path, source, archive);
+      if (this.openingDocumentCancelled) return false;
       if (source.PageCount !== count) throw new Error(t('app.pdf.openInvalid'));
 
       // PDF Kit can load a damaged document and still fail getPage() on a later page.
@@ -7175,32 +8189,42 @@ struct Index {
       }
       const session = archive.session;
       const index = Math.min(session.CurrentIndex, count - 1);
-      imageMap = source.renderPage(index);
-      if (imageMap === null) throw new Error(t('app.pdf.renderPageFailed'));
+      imageMap = await source.renderPage(index);
+      if (imageMap === null) {
+        if (!source.local) return null;
+        throw new Error(t('app.pdf.renderPageFailed'));
+      }
       if (!this.canReplaceCourseware()) return false;
 
-      this.startCourseware(archive, count, index, name, 'pdf', !allow, imageMap);
+      this.openingDocumentName = '';
+      this.startCourseware(archive, count, index, name, 'pdf', !allow, imageMap, source.canAnnotate);
       accepted = true;
       this.pdfSource = source;
+      this.pdfCanAnnotate = source.canAnnotate;
+      this.pdfCanCopy = source.canCopy;
+      this.pdfCanOrganize = source.canAnnotate && !source.usesIncrementalSave;
       this.coursewareSourcePath = sourcePath;
       this.originalDocument = original;
       if (sourcePath !== path) this.deleteImportedPdf(path);
       this.openedPdfPassword = password;
       this.pdfHistory = new UndoStack();
       this.controller.BindDocument(session.Current, this.pdfHistory);
+      if (!source.canAnnotate) {
+        this.controller.Tool = InkTool.Pan;
+        this.selectedId = 'mouse';
+      }
       this.pdfPageSizes = sizes;
       if (this.officeRendererMounted) await this.officeSource.close();
       return true;
     } finally {
       if (!accepted) {
-        source.close();
         if (sourcePath !== path) this.deleteImportedPdf(sourcePath);
         if (imageMap !== null) await imageMap.release();
       }
     }
   }
 
-  private async loadEditablePdfInk(path: string, source: PdfPageSource, archive: CoursewareRecovery): Promise<string> {
+  private async loadEditablePdfInk(path: string, source: CoursewarePdfSource, archive: CoursewareRecovery): Promise<string> {
     let cleanPath = '';
     try {
       if (fileIo.statSync(path).size > MAX_DOCUMENT) {
@@ -7226,7 +8250,7 @@ struct Index {
       cleanPath = path + '.editable.pdf';
       this.writePdfBytes(cleanPath, await this.officeSource.stripPdfInk(indices));
       const count = source.PageCount;
-      if (source.open(cleanPath) !== PdfOpenResult.Opened || source.PageCount !== count) {
+      if (await source.open(cleanPath) !== PdfOpenResult.Opened || source.PageCount !== count) {
         throw new Error('无法加载去除墨迹外观后的 PDF');
       }
       const session = archive.session;
@@ -7240,7 +8264,7 @@ struct Index {
     } catch {
       archive.requirePdfInk(null);
       if (cleanPath.length > 0) {
-        source.open(path);
+        try { await source.open(path); } catch {}
         this.deleteImportedPdf(cleanPath);
       }
       return path;
@@ -7248,7 +8272,7 @@ struct Index {
   }
 
   private async unlockCoursewarePdf(): Promise<void> {
-    if (!this.coursewarePasswordOpen || this.coursewareBusy) return;
+    if (!this.coursewarePasswordOpen || this.coursewareBusy || !this.coursewarePassword) return;
     this.coursewareBusy = true;
     try {
       const accepted = await this.openPdfCourseware(this.pendingPdfPath, this.pendingPdfKey, this.pendingPdfName,
@@ -7283,7 +8307,7 @@ struct Index {
   }
 
   private startCourseware(archive: CoursewareRecovery, count: number, index: number,
-    name: string, kind: string, protectedSource: boolean, bitmap: image.PixelMap): void {
+    name: string, kind: string, protectedSource: boolean, bitmap: image.PixelMap, canAnnotate: boolean = true): void {
     this.resetOfficePage();
     this.closePdfSearch();
     this.pdfOrganizerOpen = false;
@@ -7318,9 +8342,10 @@ struct Index {
     this.coursewareKey = archive.key;
     this.coursewareName = name;
     this.mode = 'courseware';
+    this.applyInkColor();
     this.pptActive = true;
-    if (archive.unavailable || !archive.writable) this.notifyRecoveryFailure();
-    this.controller.BindDocument(session.Current);
+    if (canAnnotate && (archive.unavailable || !archive.writable)) this.notifyRecoveryFailure();
+    this.controller.BindDocument(session.Current, kind === 'pdf' ? null : session.CurrentOfficeHistory);
     this.controller.Palm.PptGestureEligible = this.settings.behavior.isEnableFingerGestureSlideShowControl;
     this.applyGestures();
     this.replaceCoursewareBitmap(bitmap);
@@ -7342,7 +8367,7 @@ struct Index {
 
   private async showCoursewarePage(index: number): Promise<void> {
     if (this.mode !== 'courseware' || this.coursewareBusy || this.pdfExportBusy ||
-      index === this.coursewareIndex || index < 0 || index >= this.coursewareCount) return;
+      (index === this.coursewareIndex && this.pdfReading === null) || index < 0 || index >= this.coursewareCount) return;
     this.controller.FlushTouchLift();
     if (this.pdfReading !== null) {
       this.jumpPdfPage(index);
@@ -7351,13 +8376,14 @@ struct Index {
     this.coursewareBusy = true;
     try {
       const page = this.coursewareKind === 'pdf' ? null : await this.officeSource.render(index);
-      const bitmap = page?.bitmap ?? this.pdfSource.renderPage(index);
+      const bitmap = page?.bitmap ?? await this.pdfSource.renderPage(index);
       if (bitmap === null) throw new Error('无法渲染课件页面');
       this.closeAssistant();
       this.courseware.goto(index);
       this.coursewareIndex = index;
       this.resetCoursewareViewport();
-      this.controller.BindDocument(this.courseware.Current, this.coursewareKind === 'pdf' ? this.pdfHistory : null);
+      this.controller.BindDocument(this.courseware.Current,
+        this.coursewareKind === 'pdf' ? this.pdfHistory : this.courseware.CurrentOfficeHistory);
       if (page === null) this.replaceCoursewareBitmap(bitmap);
       else this.applyOfficePage(page, 0, true);
     } catch {
@@ -7410,13 +8436,23 @@ struct Index {
   }
 
   private documentViewport(): DocumentViewport {
-    return documentViewport(this.windowWidth, this.windowHeight, this.presentationFullscreen, this.collapsed,
+    if (this.settings.appearance.useTabletWritingBar && this.writingLayout()) {
+      return writingViewport(this.windowWidth, this.windowHeight, false, this.writingFocus, this.writingActions, this.writingPages);
+    }
+    const readOnly = this.coursewareKind === 'pdf' && this.pdfCanAnnotate === false && this.windowWidth >= 650 &&
+      this.windowHeight >= 480;
+    return documentViewport(this.windowWidth, this.windowHeight, this.presentationFullscreen, this.collapsed || readOnly,
       this.coursewareKind === 'pdf' && this.pdfSearchOpen);
   }
 
   private zoomCourseware(factor: number, x: number = this.documentViewport().centerX,
     y: number = this.documentViewport().centerY): void {
-    if (this.mode !== 'courseware' || this.coursewareKind === 'pdf' || !Number.isFinite(factor) || factor <= 0) return;
+    if (this.mode !== 'courseware' || this.coursewareBusy || this.controller.ActiveStroke !== null ||
+      !Number.isFinite(factor) || factor <= 0) return;
+    if (this.pdfReading !== null) {
+      this.zoomPdf(factor, x, y);
+      return;
+    }
     const next = Math.max(0.5, Math.min(3, this.coursewareZoom * factor));
     if (next === this.coursewareZoom) return;
     this.controller.FlushTouchLift();
@@ -7429,7 +8465,7 @@ struct Index {
     this.refreshScene();
   }
 
-  private handleOfficeAxis(event: AxisEvent): void {
+  private handlePageAxis(event: AxisEvent): void {
     if (event.action === AxisAction.BEGIN || event.action === AxisAction.END || event.action === AxisAction.CANCEL) {
       this.coursewarePinchScale = 1;
     }
@@ -7452,6 +8488,7 @@ struct Index {
   }
 
   private resetCoursewareViewport(): void {
+    this.pdfPanPoints.clear();
     this.coursewareZoom = 1;
     this.coursewarePanX = 0;
     this.coursewarePanY = 0;
@@ -7460,6 +8497,11 @@ struct Index {
 
   private fitCourseware(): void {
     this.controller.FlushTouchLift();
+    if (this.pdfReading !== null) {
+      this.pdfZoom = Math.max(0.05, Math.min(2.5, (this.documentViewport().width - 12) / this.pdfReading.width));
+      this.jumpPdfPage(this.coursewareIndex);
+      return;
+    }
     this.resetCoursewareViewport();
     this.updateCoursewareTransform();
     this.refreshScene();
@@ -7636,6 +8678,11 @@ struct Index {
       return;
     }
     if (!sessionSaved && this.autoSaveCourseware() && !this.saveCoursewareBundle()) return;
+    this.writingFocus = false;
+    this.writingPages = false;
+    this.writingActions = false;
+    this.paletteOpen = false;
+    this.shapeOpen = false;
     this.detachCoursewareRecovery(true);
     this.replacingSession = null;
     this.coursewareKey = '';
@@ -7669,6 +8716,7 @@ struct Index {
     const previous = this.coursewareReturn;
     this.coursewareReturn = null;
     if (previous !== null && previous.restore(this.controller)) this.selectedId = previous.selectedId;
+    this.applyInkColor();
     this.refreshScene();
     this.coursewareFromBoard = false;
     this.coursewareFromSideBoard = false;
@@ -7912,7 +8960,7 @@ struct Index {
       this.courseware.open(first.count);
       this.coursewareIndex = first.index;
       this.courseware.goto(first.index);
-      this.controller.BindDocument(this.courseware.Current);
+      this.controller.BindDocument(this.courseware.Current, this.courseware.CurrentOfficeHistory);
       this.applyOfficePage(first.page, 0, false);
     } catch (error) {
       promptAction.showToast({ message: (error as Error).message || t('dialogs.toast.bodyEditFailed') });
@@ -8140,6 +9188,7 @@ struct Index {
   }
 
   private clearPdfReading(): void {
+    this.stopDocumentScroll();
     this.pdfReading = null;
     this.pdfReadingMode = 0;
     this.controller.CommitAcrossPages = null;
@@ -8148,26 +9197,59 @@ struct Index {
     this.pdfRenderTimer = -1;
     const released = Array.from(this.pdfBitmaps.values());
     this.pdfBitmaps.clear();
+    this.pdfBitmapBytes.clear();
+    this.pdfRenderMisses.clear();
+    this.pdfWindowKey = '';
+    this.pdfWanted = [];
+    this.pdfOnScreen = [];
+    this.pdfProgressSize = 0;
     this.pdfReadingImages = [];
     setTimeout(() => released.forEach(bitmap => { void bitmap.release(); }), 100);
   }
 
-  private setPdfReadingMode(mode: number): void {
+  private async setPdfReadingMode(mode: number): Promise<void> {
     if (this.coursewareKind !== 'pdf' || this.coursewareBusy || this.pdfExportBusy || this.pdfPageSizes.length === 0) return;
     this.controller.FlushTouchLift();
     if (this.controller.ActiveStroke !== null) return;
-    this.clearPdfReading();
-    this.pdfReadingMode = mode;
     if (mode === 0) {
-      this.controller.Palm.PptGestureEligible = this.settings.behavior.isEnableFingerGestureSlideShowControl;
-      const bitmap = this.pdfSource.renderPage(this.coursewareIndex);
-      if (bitmap !== null) this.replaceCoursewareBitmap(bitmap);
-      else this.updateCoursewareTransform();
+      if (this.pdfReading === null) return;
+      const source = this.pdfSource;
+      const index = this.coursewareIndex;
+      this.coursewareBusy = true;
+      try {
+        const bitmap = await source.renderPage(index);
+        if (this.pdfSource !== source || this.mode !== 'courseware' || this.coursewareKind !== 'pdf' ||
+          this.pdfReading === null || this.coursewareIndex !== index) {
+          if (bitmap !== null) void bitmap.release();
+          return;
+        }
+        if (bitmap === null) throw new Error(t('app.pdf.renderPageFailed'));
+        this.clearPdfReading();
+        this.controller.Palm.PptGestureEligible = this.settings.behavior.isEnableFingerGestureSlideShowControl;
+        this.resetCoursewareViewport();
+        this.replaceCoursewareBitmap(bitmap);
+        this.updateCoursewareTransform();
+        this.refreshScene();
+      } catch {
+        promptAction.showToast({ message: t('dialogs.toast.pageSwitchFailed') });
+      } finally {
+        this.coursewareBusy = false;
+      }
       return;
     }
-    this.pdfReading = new PdfReadingLayout(this.pdfPageSizes, mode, mode === 2 && this.pdfSingleCover,
+    const layout = new PdfReadingLayout(this.pdfPageSizes, mode, mode === 2 && this.pdfSingleCover,
       this.pdfWideGutter ? 160 : 36);
+    const startScrolling = this.pdfReading === null;
+    this.clearPdfReading();
+    this.pdfReadingMode = mode;
+    this.pdfReading = layout;
     this.controller.Palm.PptGestureEligible = false;
+    if (startScrolling) {
+      this.controller.Tool = InkTool.Pan;
+      this.selectedId = 'mouse';
+      this.paletteOpen = false;
+      this.shapeOpen = false;
+    }
     this.pdfZoom = Math.min(1, Math.max(0.05, (this.documentViewport().width - 12) / this.pdfReading.width));
     this.controller.CommitAcrossPages = (strokes: InkStroke[]) => this.commitPdfStroke(strokes);
     this.jumpPdfPage(this.coursewareIndex);
@@ -8175,7 +9257,9 @@ struct Index {
 
   private jumpPdfPage(index: number): void {
     const layout = this.pdfReading;
-    if (layout === null) return;
+    if (layout === null || !layout.pages[index]) return;
+    this.stopDocumentScroll();
+    this.pdfTowardEnd = index >= this.coursewareIndex;
     const page = layout.pages[index];
     this.setPdfActivePage(index);
     this.closeAssistant();
@@ -8195,13 +9279,34 @@ struct Index {
 
   private movePdf(dx: number, dy: number): void {
     if (this.pdfReading === null || this.controller.ActiveStroke !== null) return;
+    if (Math.abs(dy) > 0.2) this.pdfTowardEnd = dy < 0;
+    const x = this.pdfView.M31;
+    const y = this.pdfView.M32;
     this.pdfView.M31 += dx;
     this.pdfView.M32 += dy;
     this.updatePdfReading(true);
+    if (dy !== 0 && y === this.pdfView.M32 && x === this.pdfView.M31) this.stopDocumentScroll();
+  }
+
+  private stopDocumentScroll(): void {
+    this.scrollTicket++;
+    this.scrollMotion.stop();
+  }
+
+  private coastDocument(ticket: number, previous: number = 0): void {
+    this.getUIContext().postFrameCallback(new DocumentFrame((time: number) => {
+      if (this.scrollTicket !== ticket || this.pdfReading === null || this.pdfPanPoints.size > 0 ||
+        this.controller.Tool !== InkTool.Pan || this.overlayBlocksInk() || this.pdfSearchOpen) return;
+      const delta = this.scrollMotion.next(previous === 0 ? 16 : time - previous);
+      if (delta === 0) return;
+      this.movePdf(0, delta);
+      if (ticket === this.scrollTicket) this.coastDocument(ticket, time);
+    }));
   }
 
   private zoomPdf(factor: number, x: number, y: number): void {
     if (this.pdfReading === null || this.controller.ActiveStroke !== null || !Number.isFinite(factor) || factor <= 0) return;
+    this.stopDocumentScroll();
     const next = Math.max(0.07, Math.min(2.5, this.pdfZoom * factor));
     const change = next / this.pdfZoom;
     this.pdfZoom = next;
@@ -8219,17 +9324,43 @@ struct Index {
     const viewport = this.documentViewport();
     view.M31 = viewWidth <= viewport.width ? (viewport.width - viewWidth) / 2 :
       Math.max(viewport.width - viewWidth, Math.min(0, view.M31));
-    const bottom = viewport.top + viewport.height - (this.mobileWorkspace() ? 8 : 100);
+    const bottom = viewport.top + viewport.height - 8;
     view.M32 = Math.max(Math.min(viewport.top, bottom - layout.height * zoom), Math.min(viewport.top, view.M32));
-    if (choosePage) this.setPdfActivePage(layout.nearest((viewport.centerX - view.M31) / zoom,
-      (viewport.centerY - view.M32) / zoom));
+    if (choosePage) {
+      const centerY = (viewport.centerY - view.M32) / zoom;
+      const focused = layout.pages[this.coursewareIndex];
+      // In a two-page spread the center often lands in the gutter. Keep the
+      // touched half active until the reader actually moves to another row.
+      const centerX = (viewport.centerX - view.M31) / zoom;
+      if (centerY < focused.Top || centerY > focused.Bottom || viewWidth > viewport.width) {
+        this.setPdfActivePage(layout.nearest(centerX, centerY));
+      }
+    }
     const active = layout.pages[this.coursewareIndex];
     this.controller.ViewTransform = new Matrix3x2(zoom, 0, 0, zoom, view.M31 + active.Left * zoom, view.M32 + active.Top * zoom);
-    const visible = layout.visible(-view.M32 / zoom, (this.windowHeight - view.M32) / zoom);
+    const top = (viewport.top - view.M32) / zoom;
+    const end = (this.windowHeight - view.M32) / zoom;
+    const visible = layout.visible(top, end);
+    const track = Math.max(1, viewport.height - 20);
+    const span = layout.height * zoom - (bottom - viewport.top);
+    const thumb = span > 0 ? Math.min(track, Math.max(36, track * viewport.height / (layout.height * zoom))) : 0;
+    this.pdfProgressSize = thumb;
+    this.pdfProgressTop = viewport.top + 8 + (span > 0 ? (track - thumb) * (viewport.top - view.M32) / span : 0);
+    const key = visible.join(',') + '/' + this.coursewareIndex + '/' + this.pdfTowardEnd;
+    if (key !== this.pdfWindowKey) {
+      this.pdfWindowKey = key;
+      this.pdfWanted = layout.renderOrder(top, end, this.coursewareIndex, this.pdfTowardEnd);
+      for (const index of Array.from(this.pdfRenderMisses)) {
+        if (!this.pdfWanted.includes(index) || (visible.includes(index) && !this.pdfOnScreen.includes(index))) {
+          this.pdfRenderMisses.delete(index);
+        }
+      }
+      this.pdfOnScreen = visible;
+      this.queuePdfRender();
+    }
     const bitmaps: PdfReadingImage[] = [];
     for (const index of visible) {
-      const bitmap = this.pdfBitmaps.get(index);
-      if (bitmap === undefined) continue;
+      const bitmap = this.pdfBitmaps.get(index) ?? null;
       const page = layout.pages[index];
       bitmaps.push({ index, bitmap, x: page.Left * zoom + view.M31, y: page.Top * zoom + view.M32,
         width: page.width() * zoom, height: page.height() * zoom });
@@ -8237,45 +9368,87 @@ struct Index {
     this.pdfReadingImages = bitmaps;
     this.updatePdfHighlights();
     this.refreshScene();
-    if (this.pdfRenderTimer < 0) {
-      this.pdfRenderTimer = setTimeout(() => this.renderPdfReading(), 16);
-    }
   }
 
-  private renderPdfReading(): void {
+  private queuePdfRender(): void {
+    if (this.pdfReading === null || this.pdfRendering || this.pdfRenderTimer >= 0) return;
+    this.pdfRenderTimer = setTimeout(() => { void this.renderPdfReading(); }, 12);
+  }
+
+  private releaseReadingPage(index: number): void {
+    const bitmap = this.pdfBitmaps.get(index);
+    this.pdfBitmaps.delete(index);
+    this.pdfBitmapBytes.delete(index);
+    // An Image node from the last display list may still reference this map.
+    if (bitmap !== undefined) setTimeout(() => { void bitmap.release(); }, 100);
+  }
+
+  private async renderPdfReading(): Promise<void> {
     this.pdfRenderTimer = -1;
     const layout = this.pdfReading;
-    if (layout === null) return;
-    const visible = layout.visible(-this.pdfView.M32 / this.pdfZoom,
-      (this.windowHeight - this.pdfView.M32) / this.pdfZoom);
-    const visibleSet = new Set<number>(visible);
-    this.pdfBitmaps.forEach((bitmap: image.PixelMap, index: number) => {
-      if (!visibleSet.has(index)) {
-        this.pdfBitmaps.delete(index);
-        setTimeout(() => { void bitmap.release(); }, 100);
-      }
-    });
-    let changed = false;
-    for (const index of visible) {
-      if (this.pdfBitmaps.has(index)) continue;
-      const bitmap = this.pdfSource.renderPage(index);
-      if (bitmap !== null) {
-        this.pdfBitmaps.set(index, bitmap);
-        changed = true;
-      }
+    if (layout === null || this.pdfRendering) return;
+    const source = this.pdfSource;
+    let retained = 0;
+    for (const index of Array.from(this.pdfBitmaps.keys())) {
+      if (!this.pdfWanted.includes(index)) this.releaseReadingPage(index);
+      else retained += this.pdfBitmapBytes.get(index) ?? 0;
     }
-    if (changed) this.updatePdfReading(false);
+    const budget = 64 * 1024 * 1024;
+    // Prefer the active page and never let speculative decoding evict visible ink.
+    // Rendering one page per turn also yields between native synchronous decodes.
+    const target = this.pdfWanted.find((index: number) => !this.pdfBitmaps.has(index) &&
+      !this.pdfRenderMisses.has(index) && (this.pdfOnScreen.includes(index) || retained < budget - 8 * 1024 * 1024));
+    if (target === undefined) return;
+    this.pdfRendering = true;
+    let bitmap: image.PixelMap | null = null;
+    try {
+      bitmap = await source.renderPage(target);
+      if (this.pdfReading !== layout || this.pdfSource !== source || !this.pdfWanted.includes(target)) return;
+      if (bitmap === null) {
+        this.pdfRenderMisses.add(target);
+        if (this.pdfOnScreen.includes(target)) promptAction.showToast({ message: t('app.pdf.renderPageFailed') });
+        return;
+      }
+      const size = bitmap.getImageInfoSync().size;
+      const bytes = size.width * size.height * 4;
+      const limit = budget / Math.max(4, this.pdfWanted.length);
+      const scale = Math.min(1, Math.sqrt(limit / Math.max(1, bytes)));
+      if (scale < 1) await bitmap.scale(scale, scale, image.AntiAliasingLevel.MEDIUM);
+      if (this.pdfReading !== layout || this.pdfSource !== source || !this.pdfWanted.includes(target)) return;
+      this.pdfBitmaps.set(target, bitmap);
+      this.pdfBitmapBytes.set(target, Math.ceil(bytes * scale * scale));
+      bitmap = null;
+      if (this.pdfOnScreen.includes(target)) this.updatePdfReading(false);
+    } catch {
+      if (this.pdfReading === layout && this.pdfSource === source) this.pdfRenderMisses.add(target);
+    } finally {
+      if (bitmap !== null) void bitmap.release();
+      this.pdfRendering = false;
+      this.queuePdfRender();
+    }
   }
 
-  private async loadPdfThumbnail(index: number): Promise<image.PixelMap | null> {
-    const bitmap = this.coursewareKind === 'pdf' ? this.pdfSource.renderPage(index) :
+  private openPageOrganizer(edit: boolean = false): void {
+    if (this.coursewareBusy || this.pdfExportBusy) return;
+    this.stopDocumentScroll();
+    this.pdfOrganizerEditing = edit && (this.coursewareKind !== 'pdf' || this.pdfCanCopy || this.pdfCanOrganize);
+    this.pdfOrganizerOpen = true;
+  }
+
+  private async loadPdfThumbnail(index: number, maxSide: number = 204): Promise<image.PixelMap | null> {
+    const session = this.courseware;
+    const bitmap = this.coursewareKind === 'pdf' ? await this.pdfSource.renderPage(index) :
       (await this.officeSource.thumbnail(index)).bitmap;
     if (bitmap === null) return null;
+    if (session !== this.courseware) {
+      await bitmap.release();
+      return null;
+    }
     let release = false;
     try {
       const size = bitmap.getImageInfoSync().size;
-      const strokes = this.courseware.pageDocument(index).Strokes;
-      const scale = Math.min(1, 100 / Math.max(size.width, size.height));
+      const strokes = session.pageDocument(index).Strokes;
+      const scale = Math.min(1, maxSide / Math.max(size.width, size.height));
       if (strokes.length === 0) {
         if (scale < 1) await bitmap.scale(scale, scale, image.AntiAliasingLevel.MEDIUM);
         return bitmap;
@@ -8296,12 +9469,39 @@ struct Index {
     }
   }
 
-  private routePdfReading(type: TouchType, sample: PointerSample): boolean {
+  private moveDocument(dx: number, dy: number): void {
+    if (this.pdfReading !== null) {
+      this.movePdf(dx, dy);
+    } else if (this.coursewareZoom > 1 && !this.coursewareBusy) {
+      this.coursewarePanX += dx;
+      this.coursewarePanY += dy;
+      this.updateCoursewareTransform();
+      this.refreshScene();
+    }
+  }
+
+  // A page and its strokes share a transform. The free-canvas pan tool would only move the strokes.
+  private routeDocumentTouch(type: TouchType, sample: PointerSample): boolean {
+    const touchPan = this.settings.gesture.singleFingerPan === true && sample.Kind === PointerKind.Touch &&
+      this.controller.Tool !== InkTool.Select && this.controller.Tool !== InkTool.Shape && this.controller.Tool !== InkTool.Pan;
+    const boardPan = this.boardOpen && touchPan;
+    if (this.mode !== 'courseware' && !boardPan) return false;
     const layout = this.pdfReading;
-    if (layout === null) return false;
-    if (this.controller.Tool === InkTool.Pan) {
+    if (type === TouchType.Down && sample.Kind === PointerKind.Pen) {
+      this.stopDocumentScroll();
+      this.pdfPanPoints.clear();
+    }
+    if (this.controller.Tool === InkTool.Pan || touchPan) {
       const points = this.pdfPanPoints;
+      if (touchPan && (this.controller.ActiveStroke !== null || this.controller.IsLassoErasing ||
+        this.controller.PreviewStrokes !== null)) {
+        points.clear();
+        this.stopDocumentScroll();
+        return true;
+      }
       if (type === TouchType.Down && points.size < 2) {
+        this.stopDocumentScroll();
+        if (layout !== null && points.size === 0) this.scrollMotion.begin(sample.TimeMs);
         points.set(sample.Id, sample);
       } else if (type === TouchType.Move) {
         const previous = points.get(sample.Id);
@@ -8311,14 +9511,34 @@ struct Index {
         if (second !== undefined) {
           const distance = Math.hypot(previous.X - second.X, previous.Y - second.Y);
           const next = Math.hypot(sample.X - second.X, sample.Y - second.Y);
-          if (distance > 6) this.zoomPdf(next / distance, (previous.X + second.X) / 2, (previous.Y + second.Y) / 2);
-          this.movePdf((sample.X - previous.X) / 2, (sample.Y - previous.Y) / 2);
-        } else this.movePdf(sample.X - previous.X, sample.Y - previous.Y);
+          const x = (previous.X + second.X) / 2;
+          const y = (previous.Y + second.Y) / 2;
+          const dx = (sample.X - previous.X) / 2;
+          const dy = (sample.Y - previous.Y) / 2;
+          const zoom = distance > 6 && (!touchPan || this.settings.gesture.isEnableTwoFingerZoom) ? next / distance : 1;
+          if (boardPan) this.controller.adjustViewport(x, y, dx, dy, zoom);
+          else {
+            if (zoom !== 1) this.zoomCourseware(zoom, x, y);
+            this.moveDocument(dx, dy);
+          }
+        } else if (boardPan) {
+          this.controller.adjustViewport(previous.X, previous.Y, sample.X - previous.X, sample.Y - previous.Y, 1);
+        } else {
+          if (layout !== null) this.scrollMotion.drag(sample.Y - previous.Y, sample.TimeMs);
+          this.moveDocument(sample.X - previous.X, sample.Y - previous.Y);
+        }
       } else {
-        points.delete(sample.Id);
+        const tracked = points.delete(sample.Id);
+        if (boardPan && tracked && !points.size) this.rememberBoardPage();
+        if (type === TouchType.Cancel) {
+          points.clear();
+          this.stopDocumentScroll();
+        } else if (layout !== null && tracked && points.size === 0 && !this.isMotionReduced() &&
+          this.scrollMotion.release(sample.TimeMs)) this.coastDocument(this.scrollTicket);
       }
       return true;
     }
+    if (layout === null) return false;
     if (type === TouchType.Down && this.controller.ActiveStroke === null) {
       this.setPdfActivePage(layout.nearest((sample.X - this.pdfView.M31) / this.pdfZoom,
         (sample.Y - this.pdfView.M32) / this.pdfZoom));
@@ -9312,6 +10532,7 @@ struct Index {
     };
     update(after);
     page.History.push({ name: t('app.assistant.undoInsert'), redo: () => update(after), undo: () => update(before) });
+    this.syncHistoryButtons();
     return true;
   }
 
@@ -9354,54 +10575,155 @@ struct Index {
   }
 
   // ---- AI 教学助手：端侧确定性引擎 + 演示交互（真实服务接入时只替换 core 实现） ----
-  // ---- 画板三栏底栏命令 ----
+  // ---- 画板命令 ----
   private cycleBoardBackground(): void {
-    this.setBoardPaper(((this.boardBackground + 1) % 7) as BoardBackground);
+    this.setBoardPaper(((this.boardBackground + 1) % 8) as BoardBackground);
   }
 
-  private async confirmPageRemoval(): Promise<void> {
-    if (!this.boardOpen || this.board.PageCount <= 1) return;
+  private confirmPageRemoval(clearOnly: boolean = false): void {
+    if (!this.boardOpen || (clearOnly ? !this.board.Current.HasContent : this.board.PageCount <= 1)) return;
     const target = this.board.Current;
-    try {
-      const answer = await this.getUIContext().getPromptAction().showDialog({
-        title: t('board.page.deleteTitle'), message: t('board.page.deleteMessage'),
-        buttons: [{ text: t('dialogs.common.cancel'), color: '#0067C0' }, { text: t('dialogs.common.delete'), color: '#B42318' }]
-      });
-      if (answer.index === 1 && this.boardOpen && this.board.Current === target &&
-        this.board.removePage(this.boardIndex)) this.syncBoard();
-    } catch {}
+    const revision = target.Document.Version;
+    const title = clearOnly ? t('board.sideBoard.clearCurrentPage') : t('board.page.deleteTitle');
+    const message = t('app.board.pageLabel', this.boardIndex + 1) + (clearOnly ? '' : ' · ' + t('board.page.deleteMessage'));
+    this.askDecision(title, message, clearOnly ? t('board.toolbar.clear') : t('dialogs.common.delete'), () => {
+      if (!this.boardOpen || this.board.Current !== target || target.Document.Version !== revision) return;
+      if (clearOnly) this.clearBoardPage();
+      else if (this.board.removePage(this.boardIndex)) this.syncBoard();
+    });
+  }
+
+  private leaveMobileSheet(): void {
+    const parents = this.mobileParents.slice();
+    this.mobileSheet = parents.pop() ?? '';
+    this.mobileParents = parents;
+  }
+
+  private toolOptions(id: string): void {
+    if (this.coursewareBusy || this.pdfExportBusy || this.boardFileBusy || !this.toolAvailable(id)) return;
+    if (id === 'pen' || id === 'highlighter') {
+      if (this.selectedId !== id) this.handleAction(id);
+      this.shapeOpen = false;
+      this.toolsOpen = false;
+      this.paletteHighlighter = id === 'highlighter';
+      this.paletteOpen = true;
+    } else if (id === 'shapes') {
+      this.paletteOpen = false;
+      this.toolsOpen = false;
+      this.shapeLibrary = false;
+      this.shapePolygons = false;
+      this.shapeOpen = true;
+    } else if (id.startsWith('eraser')) {
+      this.handleMobileCommand('eraserOptions');
+    }
+  }
+
+  private darkShapePaper(): boolean {
+    return this.boardOpen ? this.boardBackground === BoardBackground.Black || this.boardBackground === BoardBackground.Green :
+      this.mode === 'annotate' && this.dark && !this.transparentAnnotate;
+  }
+
+  private shapeColor(): number {
+    return (this.settings.canvas.penColor ?? (this.darkShapePaper() ? 0xFFFFFFFF : 0xFF000000)) >>> 0;
+  }
+
+  private pickStyledShape(kind: number, hold: boolean, count: number, color: number, width: number): void {
+    if (!this.toolAvailable('shapes')) return;
+    if (kind === ShapeKind.Polygon && this.polygonCount !== polygonSides(count)) {
+      this.polygonCount = polygonSides(count);
+      this.controller.PolygonVertexCount = this.polygonCount;
+      this.persistUiPrefs();
+    }
+    this.chooseShape(kind, hold);
+    if (color !== this.shapeColor()) this.chooseBoardColor(color);
+    if (width !== this.widthMenu) this.setWritingSize(width);
+  }
+
+  private chooseShape(kind: number, sticky: boolean): void {
+    if (!this.toolAvailable('shapes')) return;
+    this.selectedShape = kind;
+    this.shapeLibrary = false;
+    this.shapePolygons = false;
+    this.controller.SelectShape(kind as ShapeKind, sticky);
+    this.shapeSticky = sticky;
+    this.shapeOpen = false;
+    this.selectedId = 'shapes';
+    if (this.settings.canvas.shapeKind !== kind) {
+      this.settings.canvas.shapeKind = kind;
+      this.touchSettings();
+    }
   }
 
   private handleMobileCommand(id: string): void {
+    if (id === 'navigateBack') { this.onBackPress(); return; }
+    if (!this.toolAvailable(id)) return;
+    if (id === 'layerClear' || id === 'layerDelete') {
+      this.confirmLayerRemoval(id === 'layerDelete');
+      return;
+    }
+    if (this.boardOpen && this.mobileSheet === 'paper') {
+      if (id.startsWith('spacing:')) {
+        const value = Number(id.slice(8));
+        if (Number.isFinite(value) && this.hasBoardGrid()) {
+          this.board.Current.GridSpacing = Math.max(12, Math.min(160, Math.round(value)));
+          this.drawBoardGrid();
+        }
+        return;
+      }
+      if (id === 'boardZoomIn' || id === 'boardZoomOut' || id === 'boardReset') {
+        if (id === 'boardReset') this.resetBoardView();
+        else this.zoomBoard(id === 'boardZoomIn' ? 1.25 : 0.8);
+        return;
+      }
+    }
+    if (id === 'back') {
+      this.leaveMobileSheet();
+      return;
+    }
     const previous = this.mobileSheet;
+    const parents = this.mobileParents;
+    this.mobileParents = [];
     this.mobileSheet = '';
     this.toolsOpen = false;
     if (id === 'dismiss') return;
-    const paletteWasOpen = this.paletteOpen;
-    this.paletteOpen = false;
+    if (id === 'shapes' && previous === 'more') {
+      this.toolOptions(id);
+      return;
+    }
+    if (id !== 'pen' && id !== 'highlighter') this.paletteOpen = false;
     if (id !== 'shapes') this.shapeOpen = false;
     if (id === 'pen' || id === 'highlighter') {
-      const alreadySelected = this.selectedId === id;
       this.handleAction(id);
-      this.paletteOpen = alreadySelected && !paletteWasOpen;
     } else if (id === 'eraser' || id === 'eraserOptions') {
-      if (id === 'eraserOptions' || this.selectedId.startsWith('eraser')) this.mobileSheet = 'eraser';
-      else this.handleAction(this.settings.canvas.eraserType === 2 ? 'eraserStroke' : 'eraserCircle');
-    } else if (id === 'more') {
-      this.mobileSheet = 'more';
+      const active = this.selectedId.startsWith('eraser');
+      if (!active) this.handleAction(this.settings.canvas.eraserType === 2 ? 'eraserStroke' : 'eraserCircle');
+      if (id === 'eraserOptions' || active) this.mobileSheet = 'eraser';
+    } else if (id === 'more' || id === 'layers' || id === 'files' || (this.boardOpen && id === 'paper') ||
+      (id === 'presentation' && this.presentationFullscreen)) {
+      if (id === 'layers' && this.boardOpen) this.layerHasInk = this.board.Current.HasActiveInk;
+      this.mobileSheet = id;
+    } else if (this.boardOpen && id.startsWith('paper:')) {
+      const kind = boardPaper(id.slice(6), this.boardBackground);
+      if (backgroundName(kind) === id.slice(6)) this.setBoardPaper(kind);
     } else if (id === 'pages') {
-      if (this.boardOpen) this.mobileSheet = 'pages';
-      else if (this.coursewareKind === 'pdf') this.pdfOrganizerOpen = true;
+      if (this.boardOpen) {
+        this.rememberBoardPage();
+        this.mobileSheet = 'pages';
+      }
+      else if (this.coursewareKind === 'pdf') this.openPageOrganizer();
       else if (this.isPresentation() || this.isWord()) void this.openOfficeSlides();
       else this.mobileSheet = 'documentPages';
     } else if (id.startsWith('jump:')) {
       const index = Number(id.slice(5));
       if (this.boardOpen && index >= 0 && index < this.board.PageCount) this.boardNavigate(index - this.boardIndex);
       else if (this.mode === 'courseware') void this.showCoursewarePage(index);
+    } else if (id.startsWith('layer:') && this.boardOpen) {
+      const index = Number(id.slice(6));
+      if (Number.isInteger(index) && index >= 0 && index < this.inkLayerCount) this.switchBoardLayer(index);
     } else if (id === 'layerPrev' || id === 'layerNext' || id === 'layerAdd') {
+      this.mobileSheet = previous;
       if (id === 'layerAdd') this.addBoardLayer();
       else this.switchBoardLayer(this.activeInkLayer + (id === 'layerNext' ? 1 : -1));
-      this.mobileSheet = previous;
     } else if (id === 'clonePage') {
       this.cloneSelectionToNewPage();
     } else if (id === 'mouse') {
@@ -9427,6 +10749,8 @@ struct Index {
       void this.loadWordRows(0);
     } else if (id === 'saveWord') {
       void this.saveWordCopy();
+    } else if (id === 'zoomIn' || id === 'zoomOut') {
+      this.zoomCourseware(id === 'zoomIn' ? 1.25 : 0.8);
     } else if (id === 'fitPage') {
       this.fitCourseware();
     } else if (id === 'search') {
@@ -9445,18 +10769,26 @@ struct Index {
     } else {
       this.handleAction(id);
     }
+    if (this.mobileSheet && previous) {
+      this.mobileParents = this.mobileSheet === previous ? parents : parents.concat([previous]);
+    }
   }
 
   private handleBoardCommand(id: string): void {
     if (id === 'boardTools') {
-      this.toolsOpen = !this.toolsOpen;
+      this.handleAction('tools');
       return;
     }
+    this.toolsOpen = false;
+    if (id !== 'pen' && id !== 'highlighter') this.paletteOpen = false;
+    if (id !== 'shapes') this.shapeOpen = false;
     if (id === 'boardSelect') {
       this.handleAction('select');
       return;
     }
-    if (id === 'pagePrev') {
+    if (id === 'pages' || id === 'more' || id === 'eraser' || id === 'layers' || id === 'files' || id === 'paper') {
+      this.handleMobileCommand(id);
+    } else if (id === 'pagePrev') {
       this.boardNavigate(-1);
     } else if (id === 'mouse') {
       this.controller.Tool = InkTool.Pan;
@@ -9475,10 +10807,25 @@ struct Index {
       this.rememberBoardPage();
       this.board.addPage();
       this.syncBoard();
+    } else if (id === 'duplicatePage') {
+      let budget = this.remainingBoardBytes();
+      for (const asset of this.board.Current.Images.concat(this.board.Current.Media)) {
+        budget -= Math.floor(asset.Data.length * 0.75) + Math.floor((asset.PosterData ?? '').length * 0.75);
+      }
+      if (budget < 0) {
+        promptAction.showToast({ message: t('modules.pdf.module.importTooLarge') });
+        return;
+      }
+      this.rememberBoardPage();
+      const prefix = util.generateRandomUUID() || 'copy-' + Date.now() + '-' + this.board.PageCount;
+      if (this.board.duplicateCurrentPage(prefix)) this.syncBoard();
+    } else if (id === 'pageMoveUp' || id === 'pageMoveDown') {
+      this.rememberBoardPage();
+      if (this.board.moveCurrentPage(this.boardIndex + (id === 'pageMoveUp' ? -1 : 1))) this.syncBoard();
     } else if (id === 'pageRemove') {
-      void this.confirmPageRemoval();
+      this.confirmPageRemoval();
     } else if (id === 'clearPage') {
-      this.clearBoardPage();
+      this.confirmPageRemoval(true);
     } else if (id === 'bgCycle') {
       this.cycleBoardBackground();
     } else if (id === 'insertImage') {
@@ -9490,7 +10837,9 @@ struct Index {
     } else if (id === 'open') {
       this.loadBoard();
     } else if (id === 'exit') {
-      this.exitBoard();
+      if (this.boardFileBusy || this.shareBusy || this.writingInProgress()) return;
+      if (this.sideBoardOpen) this.toggleSideBoard();
+      else this.exitBoard();
     } else {
       this.handleAction(id);
     }
@@ -9656,8 +11005,9 @@ struct Index {
     }
   }
 
-  private handleAction(id: string): void {
+  private handleAction(id: string, confirmed: boolean = false): void {
     if (this.mode === 'courseware' && (this.coursewareBusy || this.coursewarePasswordOpen || this.pdfExportBusy)) return;
+    if (!this.toolAvailable(id)) return;
     if (id === 'inkCast') {
       this.toolsOpen = false;
       this.inkCastPanelOpen = this.boardOpen;
@@ -9739,7 +11089,7 @@ struct Index {
     if (id === 'pdfOrganizer') {
       if (this.mode !== 'courseware') return;
       this.toolsOpen = false;
-      this.pdfOrganizerOpen = true;
+      this.openPageOrganizer(true);
       return;
     }
     if (id === 'boardCloud') {
@@ -9780,26 +11130,29 @@ struct Index {
       this.plotOpen = true;
       return;
     }
-    if (id === 'pen') {
-      this.controller.Tool = InkTool.Pen;
-      this.controller.CurrentAttributes.IsHighlighter = false;
-      this.paletteHighlighter = false;
-      this.paletteOpen = true;
-      this.selectedId = 'pen';
+    if (id === 'pen' || id === 'highlighter') {
+      const highlight = id === 'highlighter';
+      this.paletteOpen = this.selectedId === id && !this.paletteOpen;
+      this.toolsOpen = false;
+      this.shapeOpen = false;
+      this.controller.Tool = highlight ? InkTool.Highlighter : InkTool.Pen;
+      this.controller.CurrentAttributes.IsHighlighter = highlight;
+      this.paletteHighlighter = highlight;
+      this.selectedId = id;
+    } else if (id === 'laser' && this.controller.Tool === InkTool.Laser) {
+      this.handleAction('pen');
     } else if (id === 'laser') {
       this.controller.Tool = InkTool.Laser;
       this.toolsOpen = false;
       this.paletteOpen = false;
       this.shapeOpen = false;
       this.selectedId = 'laser';
-    } else if (id === 'highlighter') {
-      this.controller.Tool = InkTool.Highlighter;
-      this.controller.CurrentAttributes.IsHighlighter = true;
-      this.paletteHighlighter = true;
-      this.paletteOpen = true;
-      this.selectedId = 'highlighter';
     } else if (id === 'shapes') {
-      this.shapeOpen = !this.shapeOpen;
+      this.toolsOpen = false;
+      this.paletteOpen = false;
+      if (this.shapeOpen) this.shapeOpen = false;
+      else if (this.selectedShape >= 0 && this.controller.Tool !== InkTool.Shape) this.chooseShape(this.selectedShape, false);
+      else { this.shapeLibrary = false; this.shapePolygons = false; this.shapeOpen = true; }
     } else if (id === 'eraserCircle') {
       this.controller.Tool = InkTool.Eraser;
       this.controller.EraserMode = InkEraserMode.Area;
@@ -9829,19 +11182,29 @@ struct Index {
       this.paletteOpen = false;
       this.shapeOpen = false;
     } else if (id === 'mouse') {
-      this.enterMouseMode();
+      if (this.mode === 'courseware') {
+        this.controller.Tool = InkTool.Pan;
+        this.selectedId = 'mouse';
+        this.paletteOpen = false;
+        this.shapeOpen = false;
+      } else this.enterMouseMode();
+    } else if (id === 'fingerPan') {
+      this.changeFingerPan(!this.settings.gesture.singleFingerPan);
     } else if (id === 'fingerMode') {
       this.toggleFingerMode();
     } else if (id === 'exit') {
       this.requestExit();
     } else if (id === 'clear' || id === 'clearAndMouse') {
-      if (this.controller.Document.Count > 0 && this.pendingYesNo !== id) {
-        this.yesNoMessage = t('app.shell.clearInkConfirm');
-        this.pendingYesNo = id;
-        this.yesNoOpen = true;
+      if (this.controller.Document.Count > 0 && !confirmed) {
+        const document = this.controller.Document;
+        const revision = document.Version;
+        const layer = this.controller.ActiveInkLayer;
+        this.askDecision(t('floatingBar.clear.label'), t('app.shell.clearInkConfirm'), t('board.toolbar.clear'), () => {
+          if (this.controller.Document === document && document.Version === revision &&
+            this.controller.ActiveInkLayer === layer) this.handleAction(id, true);
+        });
         return;
       }
-      this.pendingYesNo = '';
       if (this.canSnapshotInk() && this.autoSave !== null &&
         this.controller.Document.Strokes.length >= this.settings.automation.minimumAutomationStrokeNumber) {
         this.autoSave.saveSnapshot(this.controller.Document.Strokes, 'clear');
@@ -9859,23 +11222,35 @@ struct Index {
       this.undoAction();
     } else if (id === 'redo') {
       this.redoAction();
-    } else if (id === 'toggleCollapse') {
+    } else if (id === 'lrSwitch') {
+      const middle = (this.windowWidth - this.barFrameW) / 2;
+      this.barDragX = (this.barFrameX + this.barDragX < middle ? this.windowWidth - this.barFrameW - 12 : 12)
+        - this.barFrameX;
+      this.clampBarToWindow();
+    } else if (id === 'toggleCollapse' || id === 'hideControl') {
       animateMotion(this.getUIContext(), this.isMotionReduced(), MOTION_STANDARD, () => {
         this.collapsed = !this.collapsed;
-        if (this.mobileWorkspace()) this.updateCoursewareTransform();
+        if (this.mode === 'courseware') this.updateCoursewareTransform();
         if (this.selectionToolbarOpen) this.updateSelectionToolbarPosition();
       });
     } else if (id === 'fold') {
       animateMotion(this.getUIContext(), this.isMotionReduced(), MOTION_STANDARD, () => {
         this.collapsed = true;
+        if (this.mode === 'courseware') this.updateCoursewareTransform();
       });
-    } else if (id === 'gesture') {
-      this.selectedId = 'gesture';
+    } else if (id === 'gesture' || id === 'settings') {
+      this.toolsOpen = false;
+      this.paletteOpen = false;
+      this.shapeOpen = false;
+      this.settingsPage = id === 'gesture' ? SettingsPage.Touch : SettingsPage.General;
+      this.settingsQuery = '';
+      this.settingsSearching = false;
+      this.settingsCategoryOpen = id === 'gesture';
+      this.settingsOpen = true;
     } else if (id === 'tools') {
       this.paletteOpen = false;
       this.shapeOpen = false;
       this.toolsOpen = !this.toolsOpen;
-      this.selectedId = 'tools';
     } else if (id === 'closeTools') {
       this.toolsOpen = false;
     } else if (id === 'desmos') {
@@ -9907,12 +11282,6 @@ struct Index {
     } else if (id === 'replay') {
       this.toolsOpen = false;
       this.openReplay();
-    } else if (id === 'settings') {
-      this.toolsOpen = false;
-      this.settingsPage = SettingsPage.General;
-      this.settingsQuery = '';
-      this.settingsCategoryOpen = false;
-      this.settingsOpen = true;
     } else if (id === 'guide') {
       this.toolsOpen = false;
       this.guideOpen = true;
@@ -9930,7 +11299,6 @@ struct Index {
     } else if (id === 'pptExit') {
       this.exitCourseware();
     } else if (id === 'board') {
-      this.selectedId = id;
       this.paletteOpen = false;
       this.shapeOpen = false;
       if (this.boardOpen) { this.exitBoard(); } else { void this.prepareBoardInsertion(); }

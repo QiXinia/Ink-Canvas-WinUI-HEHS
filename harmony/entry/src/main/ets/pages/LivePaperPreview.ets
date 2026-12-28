@@ -7,8 +7,10 @@ import { LivePaperCamera, PaperCameraInfo } from './LivePaperCamera';
 export struct LivePaperPreview {
   @Prop viewportWidth: number = 800;
   @Prop viewportHeight: number = 600;
+  @Prop streamFrames: boolean = false;
   onStop: () => void = () => {};
   onCaptured: (bytes: Uint8Array) => void = () => {};
+  onLiveFrame: (bytes: ArrayBuffer) => void = () => {};
   @State private ready: boolean = false;
   @State private taking: boolean = false;
   @State private info: PaperCameraInfo = { width: 1280, height: 720, index: 0, count: 0,
@@ -36,6 +38,9 @@ export struct LivePaperPreview {
     this.corners = [];
     const previous = this.camera;
     const controller = new LivePaperCamera();
+    if (this.streamFrames) controller.onLiveFrame = (bytes: ArrayBuffer) => {
+      if (this.camera === controller && !this.closing) this.onLiveFrame(bytes);
+    };
     this.camera = controller;
     await previous?.stop();
     if (!this.visible || this.closing || this.camera !== controller) return;
@@ -128,8 +133,10 @@ export struct LivePaperPreview {
       }.width(this.previewWidth()).height(this.previewHeight())
       Scroll() {
         Row({ space: 12 }) {
-          Button(t('modules.other.visualizer.toolbar.capture')).enabled(this.ready && !this.taking)
-            .onClick(() => { void this.capture(); })
+          if (!this.streamFrames) {
+            Button(t('modules.other.visualizer.toolbar.capture')).enabled(this.ready && !this.taking)
+              .onClick(() => { void this.capture(); })
+          }
           if (this.info.count > 1) {
             Button(t('modules.other.visualizer.toolbar.camera') + ' ' + (this.info.index + 1) + '/' + this.info.count)
               .enabled(this.ready && !this.taking).onClick(() => { void this.start(this.info.index + 1); })

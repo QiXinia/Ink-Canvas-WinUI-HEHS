@@ -1,63 +1,18 @@
 // @parity src/InkCanvas.Core/Shapes/ShapeGenerator.cs
-// 预设图形生成：38 种 ShapeKind，语义 1:1 照抄 C#（上游 MW_ShapeDrawing.cs）。
 import { InkColor } from '../ink/InkColor';
 import { InkPoint } from '../ink/InkPoint';
 import { InkStroke } from '../ink/InkStroke';
 import { PenNib, StrokeAttributes, TaperKind } from '../ink/StrokeAttributes';
 import type { StrokeAttributesInput } from '../ink/StrokeAttributes';
+import { ShapeKind, ellipseArc } from './ShapeKind';
+import type { PointLike } from './ShapeKind';
+import { GridShapeOptions, planePaths } from './PlaneShapes';
+import { roundSolid, solidBase, solidEdges } from './SolidShapes';
 
-export enum ShapeKind {
-  Line = 0,
-  DashedLine = 1,
-  DotLine = 2,
-  Arrow = 3,
-  ParallelLine = 4,
-
-  CoordinateBoth = 5,
-  CoordinateXOneWay = 6,
-  CoordinateYOneWay = 7,
-  CoordinateFirstQuadrant = 8,
-  Coordinate3D = 9,
-
-  Rectangle = 10,
-  RectangleFromCenter = 11,
-  Ellipse = 12,
-  Circle = 13,
-  EllipseFromCenter = 14,
-  EllipseWithFoci = 15,
-  DashedCircle = 16,
-
-  Hyperbola = 17,
-  HyperbolaWithFoci = 18,
-  ParabolaRight = 19,
-  ParabolaWithFoci = 20,
-  ParabolaUp = 21,
-
-  Cylinder = 22,
-  Cone = 23,
-  Cuboid = 24,
-  CircleFromCenter = 25,
-  DashedCircleFromCenter = 26,
-  HyperbolaWithAsymptotes = 27,
-  HyperbolaWithFociAndAsymptotes = 28,
-  EllipseWithFociFromCenter = 29,
-  ParabolaUpWithFoci = 30,
-  Tetrahedron = 31,
-  Square = 32,
-  Triangle = 33,
-  RightTriangle = 34,
-  Diamond = 35,
-  Parallelogram = 36,
-  Trapezoid = 37,
-  RoundedRectangle = 50,
-  SuperRoundedRectangle = 51,
-  RoundedRectangleRing = 52
-}
-
-export interface PointLike {
-  X: number;
-  Y: number;
-}
+export { ShapeKind } from './ShapeKind';
+export type { PointLike } from './ShapeKind';
+export { GridShapeOptions, isGridShape, polygonSides } from './PlaneShapes';
+export { isTwoStepSolid, solidBaseEnd } from './SolidShapes';
 
 export interface StrokePointSummary {
   X: number;
@@ -254,12 +209,7 @@ function parabolaBranchesInk(attrs: StrokeAttributes, vertex: PointLike, a: numb
 }
 
 export function ellipsePoints(center: PointLike, rx: number, ry: number, from: number, to: number, segments: number): PointLike[] {
-  const pts: PointLike[] = [];
-  for (let i = 0; i <= segments; i++) {
-    const angle = from + (to - from) * i / segments;
-    pts.push({ X: center.X + Math.cos(angle) * rx, Y: center.Y + Math.sin(angle) * ry });
-  }
-  return pts;
+  return ellipseArc(center, rx, ry, from, to, segments);
 }
 
 function ellipseStrokeInk(attrs: StrokeAttributes, center: PointLike, rx: number, ry: number): InkStroke {
@@ -465,8 +415,11 @@ export function generate(
   startY: number,
   endX: number,
   endY: number,
-  attrs: StrokeAttributesInput
+  attrs: StrokeAttributesInput,
+  sides: number = 5,
+  grid?: GridShapeOptions
 ): StrokeSummary[] {
+  if (!Number.isFinite(endX - startX) || !Number.isFinite(endY - startY)) return [];
   const a = toAttributes(attrs);
   const start: PointLike = { X: startX, Y: startY };
   const end: PointLike = { X: endX, Y: endY };
@@ -478,6 +431,45 @@ export function generate(
   const ry = Math.abs(h) * 0.5;
 
   switch (kind) {
+    case ShapeKind.Cube:
+    case ShapeKind.TriangularPrism:
+    case ShapeKind.PentagonalPrism:
+    case ShapeKind.HexagonalPrism:
+    case ShapeKind.SquarePyramid:
+    case ShapeKind.TriangularFrustum:
+    case ShapeKind.SquareFrustum:
+    case ShapeKind.PentagonalFrustum:
+    case ShapeKind.HexagonalFrustum: {
+      const face = solidBase(kind, start, end);
+      for (let i = 0; i < face.length; i++) result.push(strokeInk(a, [face[i], face[(i + 1) % face.length]]));
+      break;
+    }
+    case ShapeKind.ConeFrustum:
+    case ShapeKind.Sphere:
+    case ShapeKind.Hemisphere:
+      for (const path of roundSolid(kind, start, end, DashLength, DashPeriod, SolidEllipseRatio)) {
+        result.push(strokeInk(a, path));
+      }
+      break;
+    case ShapeKind.CoordinateTwoPoint:
+      if (Math.abs(w) < 0.01 || Math.abs(h) < 0.01) break;
+      result.push(arrowWithHeadInk(a, start, { X: end.X, Y: start.Y }, 20, 7));
+      result.push(arrowWithHeadInk(a, start, { X: start.X, Y: end.Y }, 20, 7));
+      break;
+    case ShapeKind.Polygon:
+    case ShapeKind.Sector:
+    case ShapeKind.SquareGrid:
+    case ShapeKind.RuledLines:
+    case ShapeKind.TableGrid:
+    case ShapeKind.PolarGrid:
+    case ShapeKind.NumberLine:
+    case ShapeKind.IsoscelesTriangle:
+    case ShapeKind.EquilateralTriangle:
+    case ShapeKind.RightTrapezoid:
+    case ShapeKind.CircularArc:
+    case ShapeKind.CircularSegment:
+      for (const path of planePaths(kind, start, end, sides, grid)) result.push(strokeInk(a, path));
+      break;
     case ShapeKind.RoundedRectangle:
     case ShapeKind.SuperRoundedRectangle:
     case ShapeKind.RoundedRectangleRing: {
@@ -783,6 +775,23 @@ export function generate(
 
 // ---- two-step second passes --------------------------------------------
 
+export function generateSolid(kind: number, startX: number, startY: number, endX: number, endY: number,
+  offsetX: number, offsetY: number, attrs: StrokeAttributesInput): StrokeSummary[] {
+  if (kind === ShapeKind.Cuboid) return generateCuboid(startX, startY, endX, endY, offsetX, offsetY, attrs);
+  const a = toAttributes(attrs);
+  const strokes: InkStroke[] = [];
+  const edges = solidEdges(kind, { X: startX, Y: startY }, { X: endX, Y: endY }, offsetX, offsetY);
+  for (const edge of edges) {
+    if (edge.visible) strokes.push(strokeInk(a, [edge.start, edge.end]));
+    else appendAll(strokes, dashedInk(a, edge.start, edge.end, DashLength, DashPeriod - DashLength));
+  }
+  for (const stroke of strokes) {
+    stroke.IsRecognizedShape = true;
+    stroke.complete();
+  }
+  return summarize(strokes);
+}
+
 export function generateCuboidDepth(
   frontTopX: number,
   frontTopY: number,
@@ -886,38 +895,45 @@ export function generateHyperbolaBranches(
 ): StrokeSummary[] {
   const a = toAttributes(attrs);
   const result: InkStroke[] = [];
-  const center: PointLike = { X: centerX, Y: centerY };
-  const end: PointLike = { X: endX, Y: endY };
-  const dx = end.X - center.X;
-  const dy = end.Y - center.Y;
-  if (Math.abs(dx) < 0.01 || Math.abs(dy) < 0.01 || k <= 0) {
+  // The Windows editor stores single-precision parameters. Keep each subtraction and
+  // product in the same precision, especially at the vertex where both terms cancel.
+  const f = Math.fround;
+  const center: PointLike = { X: f(centerX), Y: f(centerY) };
+  const dx = f(f(endX) - center.X);
+  const dy = f(f(endY) - center.Y);
+  const slope = f(k);
+  if (!Number.isFinite(dx) || !Number.isFinite(dy) || !Number.isFinite(slope) ||
+    Math.abs(dx) < f(0.01) || Math.abs(dy) < f(0.01) || slope <= 0) {
     return summarize(result);
   }
 
-  const fociOnX = Math.abs(dy / dx) < k;
+  const fociOnX = Math.abs(f(dy / dx)) < slope;
+  const kk = f(slope * slope);
+  const xx = f(dx * dx);
+  const yy = f(dy * dy);
   let aa = 0;
   let bb = 0;
   const arcs: PointLike[][] = [[], [], [], []];
 
   if (fociOnX) {
-    aa = Math.sqrt(Math.abs(dx * dx - dy * dy / (k * k)));
-    bb = aa * k;
-    const steps = Math.max(0, Math.floor((Math.abs(dx) - aa) / 0.5));
+    aa = f(Math.sqrt(Math.abs(f(xx - f(yy / kk)))));
+    bb = f(aa * slope);
+    const steps = Math.max(0, Math.floor(f(Math.abs(dx) - aa) / 0.5));
     for (let j = 0; j <= steps; j++) {
-      const i = aa + j * 0.5;
-      const rY = Math.sqrt(Math.abs(k * k * i * i - bb * bb));
+      const i = f(aa + j * 0.5);
+      const rY = f(Math.sqrt(Math.abs(f(f(f(kk * i) * i) - f(bb * bb)))));
       arcs[0].push({ X: center.X + i, Y: center.Y - rY });
       arcs[1].push({ X: center.X + i, Y: center.Y + rY });
       arcs[2].push({ X: center.X - i, Y: center.Y - rY });
       arcs[3].push({ X: center.X - i, Y: center.Y + rY });
     }
   } else {
-    aa = Math.sqrt(Math.abs(dy * dy - dx * dx * k * k));
-    bb = aa / k;
-    const steps = Math.max(0, Math.floor((Math.abs(dy) - aa) / 0.5));
+    aa = f(Math.sqrt(Math.abs(f(yy - f(f(xx * slope) * slope)))));
+    bb = f(aa / slope);
+    const steps = Math.max(0, Math.floor(f(Math.abs(dy) - aa) / 0.5));
     for (let j = 0; j <= steps; j++) {
-      const i = aa + j * 0.5;
-      const rX = Math.sqrt(Math.abs(i * i / k / k - bb * bb));
+      const i = f(aa + j * 0.5);
+      const rX = f(Math.sqrt(Math.abs(f(f(f(f(i * i) / slope) / slope) - f(bb * bb)))));
       arcs[0].push({ X: center.X - rX, Y: center.Y + i });
       arcs[1].push({ X: center.X + rX, Y: center.Y + i });
       arcs[2].push({ X: center.X - rX, Y: center.Y - i });
@@ -932,7 +948,7 @@ export function generateHyperbolaBranches(
   }
 
   if (withFoci) {
-    const c = Math.sqrt(aa * aa + bb * bb);
+    const c = f(Math.sqrt(f(f(aa * aa) + f(bb * bb))));
     if (fociOnX) {
       result.push(dotInk(a, { X: center.X + c, Y: center.Y }, 1));
       result.push(dotInk(a, { X: center.X - c, Y: center.Y }, 1));

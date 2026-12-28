@@ -300,16 +300,27 @@ export class OfficePageSource {
     return { encoded: data[0] as string, width: data[1] as number, height: data[2] as number, corners: data[3] as number[] };
   }
 
-  async render(index: number, stage: number = 0): Promise<OfficePage> {
-    const result = this.slideRender.then(() => this.renderPage(index, stage, 1800));
-    this.slideRender = result.then(() => {}, () => {});
-    return await result;
+  render(index: number, stage: number = 0): Promise<OfficePage> {
+    return this.renderQueuedPage(index, stage, 1800);
   }
 
-  async thumbnail(index: number): Promise<OfficePage> {
-    const result = this.slideRender.then(() => this.renderPage(index, 2147483647, 240));
+  thumbnail(index: number): Promise<OfficePage> {
+    return this.renderQueuedPage(index, 2147483647, 240);
+  }
+
+  private renderQueuedPage(index: number, stage: number, resolution: number): Promise<OfficePage> {
+    const version = this.revision;
+    const result = this.slideRender.then(async (): Promise<OfficePage> => {
+      this.requireCurrent(version);
+      const page = await this.renderPage(index, stage, resolution);
+      if (version !== this.revision) {
+        await page.bitmap.release();
+        throw new Error(t('app.office.requestNotSubmitted'));
+      }
+      return page;
+    });
     this.slideRender = result.then(() => {}, () => {});
-    return await result;
+    return result;
   }
 
   /** Lock exports to the last animation stage without replacing the slide on screen. */

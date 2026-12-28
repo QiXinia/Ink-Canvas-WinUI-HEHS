@@ -1,6 +1,7 @@
 // @parity src/InkCanvas.Features/Board/BoardService.cs（RecordImageTransform/RecordImageChange 页内撤销）
 // 画板元素（图片/视频）变换的页内撤销历史：一次完整拖拽/缩放/旋转记为单撤销单元。
 // 镜像 C# Current.History.Push(DelegateAction)：before==after 不入栈；新变更清空 redo。
+import { UndoStack } from '@inkcanvas/core';
 import { sameTransform } from './BoardElementMath';
 
 export interface ElementGeometry {
@@ -49,45 +50,31 @@ export interface ElementUndoEntry {
 }
 
 export class BoardElementHistory {
-  private undoStack: ElementUndoEntry[] = [];
-  private redoStack: ElementUndoEntry[] = [];
+  // Bind the ink controller to the same page-local timeline as images, text and formulas.
+  readonly actions: UndoStack = new UndoStack();
 
   get CanUndo(): boolean {
-    return this.undoStack.length > 0;
+    return this.actions.CanUndo;
   }
 
   get CanRedo(): boolean {
-    return this.redoStack.length > 0;
+    return this.actions.CanRedo;
   }
 
   push(entry: ElementUndoEntry): void {
-    this.undoStack.push(entry);
-    this.redoStack = [];
+    this.actions.push({ Name: entry.name, Apply: entry.redo, Revert: entry.undo });
   }
 
   undo(): boolean {
-    const entry = this.undoStack.pop();
-    if (entry === undefined) {
-      return false;
-    }
-    entry.undo();
-    this.redoStack.push(entry);
-    return true;
+    return this.actions.undo();
   }
 
   redo(): boolean {
-    const entry = this.redoStack.pop();
-    if (entry === undefined) {
-      return false;
-    }
-    entry.redo();
-    this.undoStack.push(entry);
-    return true;
+    return this.actions.redo();
   }
 
   clear(): void {
-    this.undoStack = [];
-    this.redoStack = [];
+    this.actions.clear();
   }
 }
 

@@ -1,6 +1,8 @@
 // Node 向量运行器专用：把 `@inkcanvas/core` 映射到 core HAR 的纯逻辑导出。
 // ArkTS 侧使用 harmony/core/Index.ets（oh-package main），本文件不参与 HAP 构建。
 export const MODULE: string = 'core';
+export { BoardArchive } from '../../harmony/core/src/main/ets/persistence/BoardArchive';
+export { MAX_BOARD_BYTES, readBoardZip } from '../../harmony/core/src/main/ets/persistence/BoardZip';
 export { FORMULA_MAX_EDITABLE, FORMULA_MAX_LENGTH } from '../../harmony/core/src/main/ets/assistant/FormulaSymbols';
 export { compressTargetSize } from '../../harmony/core/src/main/ets/imaging/CompressMath';
 export { InkPoint } from '../../harmony/core/src/main/ets/ink/InkPoint';
@@ -50,7 +52,7 @@ export { parseSettings, stringifySettings, settingsRoundtrip } from '../../harmo
 export { parseIcink, stringifyIcink, icinkRoundtrip } from '../../harmony/core/src/main/ets/persistence/IcinkCodec';
 export { parseBoardPack, stringifyBoardPack, boardRoundtrip } from '../../harmony/core/src/main/ets/persistence/BoardPackCodec';
 export { parsePptManifest, stringifyPptManifest, pptManifestRoundtrip } from '../../harmony/core/src/main/ets/persistence/PptManifestCodec';
-export { ShapeKind, generate, generateCuboidDepth, generateHyperbolaBranches, generateCuboid, isHyperbola, hasHyperbolaFoci, hasHyperbolaAsymptotes, stroke, snapParallelEnd } from '../../harmony/core/src/main/ets/shapes/ShapeGenerator';
+export { ShapeKind, generateSolid, isTwoStepSolid, solidBaseEnd, GridShapeOptions, isGridShape, polygonSides, generate, generateCuboidDepth, generateHyperbolaBranches, generateCuboid, isHyperbola, hasHyperbolaFoci, hasHyperbolaAsymptotes, stroke, snapParallelEnd } from '../../harmony/core/src/main/ets/shapes/ShapeGenerator';
 export { RecognizedShape, recognize, recognizeStrokes } from '../../harmony/core/src/main/ets/recognition/ShapeRecognizer';
 // Tests compare stable message keys without loading the HarmonyOS system locale.
 export function t(key: string): string { return key; }

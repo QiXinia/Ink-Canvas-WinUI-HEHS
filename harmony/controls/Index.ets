@@ -1,14 +1,18 @@
 export const MODULE: string = 'controls';
 export { themeTokens } from './src/main/ets/ThemeTokens';
 export type { ThemeTokens } from './src/main/ets/ThemeTokens';
-export { FLOATING_BAR_BUTTONS, catalogSummary } from './src/main/ets/FloatingBarCatalog';
+export { FLOATING_BAR_BUTTONS, catalogSummary, isInkEditingCommand } from './src/main/ets/FloatingBarCatalog';
 export type { FloatingBarButton, FloatingBarCatalogSummary } from './src/main/ets/FloatingBarCatalog';
 export { WindowsGlyph } from './src/main/ets/WindowsGlyphs';
 export { FloatingBar } from './src/main/ets/FloatingBar';
 export { BoardDock } from './src/main/ets/BoardDock';
 export { PhoneWorkspace } from './src/main/ets/PhoneWorkspace';
 export { SelectionBar } from './src/main/ets/SelectionBar';
-export { mobileLayout, documentViewport, selectionSpace } from './src/main/ets/MobileLayout';
+export { mobileLayout, boardViewport, documentViewport, selectionSpace } from './src/main/ets/MobileLayout';
+export { supportsWritingBar, writingViewport, writingHeader, writingRailWidth } from './src/main/ets/TabletLayout';
+export { TabletWritingBar } from './src/main/ets/TabletWritingBar';
+export { WritingLayoutPicker } from './src/main/ets/WritingLayoutPicker';
+export { WritingPages } from './src/main/ets/WritingPages';
 export type { DocumentViewport } from './src/main/ets/MobileLayout';
 export {
   PEN_COLORS_DARK,
@@ -30,10 +34,11 @@ export {
   paletteSummary
 } from './src/main/ets/PenPaletteCatalog';
 export type { Swatch, PaletteSummary } from './src/main/ets/PenPaletteCatalog';
-export { PenPalette } from './src/main/ets/PenPalette';
+export { PenPalette, PenNibRow } from './src/main/ets/PenPalette';
+export { PenStyleGrid } from './src/main/ets/PenStyleGrid';
 export { SHAPE_MENU_ROWS, shapeCatalogSummary } from './src/main/ets/ShapePickerCatalog';
 export type { ShapeMenuEntry, ShapeCatalogSummary } from './src/main/ets/ShapePickerCatalog';
-export { ShapePicker, ShapePreviewCell } from './src/main/ets/ShapePicker';
+export { ShapePicker, ShapePreviewCell, ShapeSymbol } from './src/main/ets/ShapePicker';
 export {
   MOTION_FAST,
   MOTION_STANDARD,
@@ -84,6 +89,9 @@ export { BoardCloudPanel } from './src/main/ets/BoardCloudPanel';
 export { PdfSearchBar } from './src/main/ets/PdfSearchBar';
 export { PdfOrganizerPanel } from './src/main/ets/PdfOrganizerPanel';
 export { SettingsNavigation, SettingsPage, settingsPageTitle } from './src/main/ets/SettingsNavigation';
+export { SettingsChoice, SettingsSwitch } from './src/main/ets/SettingsRows';
 export { AssistantLibraryPanel } from './src/main/ets/AssistantLibraryPanel';
 export { BoardNavigator } from './src/main/ets/BoardNavigator';
+export { boardPreview } from './src/main/ets/BoardPreview';
+export type { BoardPreview, PreviewItem } from './src/main/ets/BoardPreview';
 export type { BoardNavigatorModel } from './src/main/ets/BoardNavigator';

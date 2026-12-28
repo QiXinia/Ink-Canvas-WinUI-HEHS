@@ -43,6 +43,9 @@ export interface BoardAssetSummary {
 export interface BoardPageSummary {
   InkLayerCount?: number;
   Background?: string;
+  /** Android's dotted grid remains a standard Grid on readers without the extension. */
+  AndroidDotted?: boolean;
+  AndroidLayer?: number;
   GridSpacing?: number;
   Name?: string;
   ViewTransform?: number[];
@@ -59,6 +62,7 @@ export interface BoardPackSummary {
   Version: number;
   Background: string;
   GridSpacing: number;
+  AndroidPageIndex?: number;
   Pages: BoardPageSummary[];
 }
 
@@ -301,8 +305,11 @@ function parsePage(raw: object): BoardPageSummary {
   const page: BoardPageSummary = { Strokes: strokes, Images: images, Media: media };
   const layers = Math.trunc(num(dict['InkLayerCount'], 1));
   if (layers > 1) page.InkLayerCount = Math.min(layers, 64);
+  const active = Math.trunc(num(dict['AndroidLayer'], 0));
+  if (active > 0) page.AndroidLayer = Math.min(active, 63);
   if (typeof dict['Name'] === 'string') page.Name = dict['Name'] as string;
   if (typeof dict['Background'] === 'string') page.Background = normalizeBoardBackground(dict['Background'] as string);
+  if (page.Background === 'Grid' && dict['AndroidDotted'] === true) page.AndroidDotted = true;
   if (typeof dict['GridSpacing'] === 'number') page.GridSpacing = Math.max(12, Math.min(160, num(dict['GridSpacing'], 40)));
   const view = readFiniteArray(dict['ViewTransform'], 6);
   if (view !== undefined && Math.abs(view[0] * view[3] - view[1] * view[2]) > 1e-6) page.ViewTransform = view;
@@ -348,13 +355,16 @@ export function parseBoardPack(text: string): BoardPackSummary {
     gridSpacing = 40;
   }
   gridSpacing = Math.min(Math.max(gridSpacing, 12), 160);
-  return {
+  const current = Math.max(0, Math.min(pages.length - 1, Math.trunc(num(dict['AndroidPageIndex'], 0))));
+  const pack: BoardPackSummary = {
     Format: 'inkcanvas-board',
     Version: version,
     Background: normalizeBoardBackground(str(dict['Background'], 'Black')),
     GridSpacing: gridSpacing,
     Pages: pages
   };
+  if (current > 0) pack.AndroidPageIndex = current;
+  return pack;
 }
 
 export function stringifyBoardPack(pack: BoardPackSummary): string {
@@ -363,6 +373,7 @@ export function stringifyBoardPack(pack: BoardPackSummary): string {
     Version: pack.Version,
     Background: pack.Background,
     GridSpacing: pack.GridSpacing,
+    AndroidPageIndex: pack.AndroidPageIndex,
     Pages: pack.Pages
   });
 }

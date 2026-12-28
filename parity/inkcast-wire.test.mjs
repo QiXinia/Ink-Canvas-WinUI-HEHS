@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { InkCastFrames, inkCastCertificatePem, inkCastGreeting, parseInkCastInvitation }
+import { InkCastFrames, InkCastMediaFrames, inkCastMediaHeader, inkCastMediaType,
+  inkCastCertificatePem, inkCastGreeting, parseInkCastInvitation }
   from '../harmony/entry/src/main/ets/pages/InkCastWire.ts';
 
 const check = '{"Version":2,"Type":"check","Number":"003141"}\n';
@@ -25,6 +26,31 @@ test('InkCast invitation parser bounds the address, lifetime, protocol and crede
     changed[index] = value;
     assert.throws(() => parseInkCastInvitation(changed.join('|'), 1));
   }
+});
+
+test('InkCast presentation receives single acknowledgements and writes matching binary headers', () => {
+  for (const mode of ['media', 'live']) {
+    const peer = parseInkCastInvitation([fields[0], mode, ...fields.slice(2)].join('|'), 1);
+    assert.equal(JSON.parse(inkCastGreeting(peer)).Mode, mode);
+  }
+  const replies = new InkCastMediaFrames();
+  assert.equal(replies.accept(check.slice(0, 5)), false);
+  assert.equal(replies.accept(check.slice(5) + ready), false);
+  assert.equal(replies.ready, true);
+  assert.throws(() => replies.accept(ack));
+  const pending = new InkCastMediaFrames();
+  pending.accept(check + ready);
+  pending.waiting = true;
+  assert.equal(pending.accept(ack), true);
+  assert.equal(pending.waiting, false);
+  const bytes = new TextEncoder().encode('%PDF-1.7');
+  const fileName = new TextEncoder().encode('讲义.pdf');
+  const header = new DataView(inkCastMediaHeader(inkCastMediaType(bytes), fileName, bytes.length));
+  assert.equal(header.getUint8(0), 3);
+  assert.equal(header.getUint32(1), bytes.length);
+  assert.equal(header.getUint16(5), fileName.length);
+  assert.throws(() => inkCastMediaHeader(4, fileName, 96));
+  assert.throws(() => inkCastMediaHeader(4, new Uint8Array(), 524289));
 });
 
 test('InkCast sends only after the verification number and host approval, and needs a receipt', () => {

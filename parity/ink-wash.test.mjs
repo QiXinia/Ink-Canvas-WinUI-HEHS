@@ -10,8 +10,28 @@ import { sceneCommandForStroke, CommittedStrokeCommands, LiveStrokeCommands } fr
 
 import { quickTaperStyleForIndex, paletteWidthMaximum, storedBrushWidth, swatchMatches }
   from '../harmony/controls/src/main/ets/PenPaletteCatalog.ts';
-import { createDefaultSettings } from '../harmony/core/src/main/ets/settings/AppSettings.ts';
+import { createDefaultSettings, resetToRecommendation } from '../harmony/core/src/main/ets/settings/AppSettings.ts';
 import { parseSettings, stringifySettings } from '../harmony/core/src/main/ets/persistence/SettingsCodec.ts';
+
+test('tablet writing and eraser diameter are opt-in and reset without changing old settings files', () => {
+  const current = createDefaultSettings();
+  assert.equal(current.appearance.useTabletWritingBar === true, false);
+  assert.equal(JSON.parse(stringifySettings(current)).canvas.eraserDiameter, undefined);
+  current.appearance.useTabletWritingBar = true;
+  current.gesture.singleFingerPan = true;
+  current.canvas.eraserDiameter = 112.5;
+  current.canvas.shapeKind = 34;
+  const loaded = parseSettings(stringifySettings(current));
+  assert.equal(loaded.appearance.useTabletWritingBar, true);
+  assert.equal(loaded.gesture.singleFingerPan, true);
+  assert.equal(loaded.canvas.eraserDiameter, 112.5);
+  assert.equal(loaded.canvas.shapeKind, 34);
+  resetToRecommendation(loaded);
+  assert.equal(loaded.appearance.useTabletWritingBar, false);
+  assert.equal(loaded.gesture.singleFingerPan, false);
+  assert.equal(loaded.canvas.eraserDiameter, null);
+  assert.equal(loaded.canvas.shapeKind, null);
+});
 
 test('palette widths, colors and brush controls retain independent values through settings reload', () => {
   assert.deepEqual([0, 1, 2, 3, 4].map(quickTaperStyleForIndex), [0, 1, 2, 5, 7]);

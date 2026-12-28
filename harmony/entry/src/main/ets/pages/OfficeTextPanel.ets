@@ -53,10 +53,10 @@ export struct OfficeTextPanel {
       Row() {}.width('100%').height('100%').backgroundColor('#66000000').hitTestBehavior(HitTestMode.Block)
       Column({ space: this.viewHeight < 360 ? 4 : 10 }) {
         Row({ space: 8 }) {
+          this.Action(t('dialogs.common.back'), WindowsGlyph.Back, '←', () => this.onClose())
           Text(this.title).fontSize(18).fontWeight(FontWeight.Medium).layoutWeight(1)
             .fontColor(themeTokens(this.dark).textPrimary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
           Text(this.visibleBlocks().length + ' / ' + this.blocks.length).fontSize(12)
-          this.Action(t('dialogs.common.close'), WindowsGlyph.Close, '×', () => this.onClose())
         }.width('100%')
         TextInput({ text: this.search, placeholder: t('modules.pdf.view.searchBoxName') })
           .height(46).maxLength(512).accessibilityText(t('modules.pdf.view.searchBoxName'))

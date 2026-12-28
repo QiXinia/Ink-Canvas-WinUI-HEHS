@@ -29,6 +29,25 @@ export class PdfPagePlan {
   get canUndo(): boolean { return this.previous.length > 0; }
   get canRedo(): boolean { return this.next.length > 0; }
   get canRemove(): boolean { return this.selected.length > 0 && this.selected.length < this.order.length; }
+  get changed(): boolean {
+    return this.order.length !== this.count || this.order.some((page: number, index: number) =>
+      page !== index || this.rotations[page] !== 0);
+  }
+
+  invertSelection(): void {
+    const previous = new Set<number>(this.selected);
+    this.selected = this.order.filter((page: number) => !previous.has(page));
+  }
+
+  // Drag ranges are positions in the displayed order, never source page numbers.
+  selectSpan(anchor: number, end: number, before: number[], remove: boolean): void {
+    if (anchor < 0 || anchor >= this.order.length || end < 0 || end >= this.order.length) return;
+    const startAt = Math.min(anchor, end);
+    const stopAt = Math.max(anchor, end);
+    const original = new Set<number>(before);
+    this.selected = this.order.filter((page: number, i: number) =>
+      i >= startAt && i <= stopAt ? !remove : original.has(page));
+  }
 
   toggle(page: number): void {
     if (!this.order.includes(page)) return;
@@ -86,8 +105,7 @@ export class PdfPagePlan {
   }
 
   reset(): void {
-    if (this.order.length === this.count && this.order.every((page: number, i: number) => page === i) &&
-      this.rotations.every((angle: number) => angle === 0)) return;
+    if (!this.changed) return;
     const initial = new PdfPagePlan(this.count);
     this.commit(initial.order, initial.rotations, this.selected.slice().sort((a: number, b: number) => a - b));
   }

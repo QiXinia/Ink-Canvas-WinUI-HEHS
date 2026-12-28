@@ -1,309 +1,299 @@
 // @parity src/InkCanvas.Controls/Controls/PenPalette.cs
-import { LengthMetrics } from '@kit.ArkUI';
-import { t } from '@inkcanvas/core';
+// @parity src/InkCanvas.Controls/Controls/BoardPenPalette.cs
+import { InkStroke, t } from '@inkcanvas/core';
+import { IconGlyph, INK_ICON_REGULAR } from './IconGlyph';
+import { WindowsGlyph } from './WindowsGlyphs';
 import {
-  HIGHLIGHTER_ALPHA_DEFAULT,
-  HIGHLIGHTER_ALPHA_MAX,
-  HIGHLIGHTER_ALPHA_MIN,
-  HIGHLIGHTER_ALPHA_STEP,
-  HIGHLIGHTER_COLORS,
-  PEN_COLORS_DARK,
-  PEN_COLORS_LIGHT,
-  paletteWidthMaximum,
-  PEN_WIDTH_MIN,
-  PEN_WIDTH_STEP,
-  packedSwatch,
-  quickTaperStyleForIndex,
-  snap,
-  taperKindForIndex,
-  storedBrushWidth,
-  swatchMatches
+  HIGHLIGHTER_ALPHA_DEFAULT, HIGHLIGHTER_ALPHA_MAX, HIGHLIGHTER_ALPHA_MIN, HIGHLIGHTER_ALPHA_STEP,
+  HIGHLIGHTER_COLORS, PEN_COLORS_DARK, PEN_COLORS_LIGHT, paletteWidthMaximum, PEN_WIDTH_MIN, PEN_WIDTH_STEP,
+  packedSwatch, snap, taperKindForIndex, storedBrushWidth, swatchMatches
 } from './PenPaletteCatalog';
 import type { Swatch } from './PenPaletteCatalog';
 import { ThemeTokens, themeTokens } from './ThemeTokens';
+import { PenStyleGrid, InkStrokeSample } from './PenStyleGrid';
 
-const PALETTE_TARGET_SIZE = 44;
+@Component
+export struct PenNibRow {
+  @Prop dark: boolean = false;
+  @Prop penNib: number = 0;
+  @Prop uiScale: number = 1;
+  onNib: (index: number) => void = () => {};
+
+  build() {
+    Row({ space: 4 }) {
+      Text(t('controls.penPalette.nib')).fontSize(13 * this.uiScale).fontColor(themeTokens(this.dark).textPrimary)
+        .constraintSize({ maxWidth: '23%' }).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
+      ForEach([0, 1], (nib: number) => {
+        Button({ type: ButtonType.Normal }) {
+          Row({ space: 6 }) {
+            Row().width(14).height(nib === 0 ? 14 : 8).borderRadius(7).rotate({ angle: nib === 0 ? 0 : -45 })
+              .backgroundColor(this.penNib === nib ? Color.White : themeTokens(this.dark).textPrimary)
+            Text(t(nib === 0 ? 'controls.penPalette.round' : 'controls.penPalette.slantedEllipse'))
+              .fontSize(12 * this.uiScale).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
+              .fontColor(this.penNib === nib ? Color.White : themeTokens(this.dark).textPrimary)
+          }
+        }.layoutWeight(1).height(44).padding(2)
+          .border({ width: 0.7, radius: 6, color: this.penNib === nib ? '#FF0067C0' : themeTokens(this.dark).stroke })
+          .backgroundColor(this.penNib === nib ? '#FF0067C0' : themeTokens(this.dark).surfaceAlt)
+          .accessibilityText(t(nib === 0 ? 'controls.penPalette.round' : 'controls.penPalette.slantedEllipse'))
+          .accessibilitySelected(this.penNib === nib).onClick(() => this.onNib(nib))
+      }, (nib: number) => nib.toString())
+    }.width('100%')
+  }
+}
 
 @Component
 export struct PenPalette {
+  @StorageProp(INK_ICON_REGULAR) regular: boolean = true;
+  @Prop useIconFont: boolean = false;
   @Prop highlighter: boolean = false;
   @Prop dark: boolean = true;
   @Prop lightColorScheme: boolean = false;
   @Prop widthMenu: number = 5;
+  @Prop markerWidth: number = 30;
   @Prop availableHeight: number = 620;
+  @Prop availableWidth: number = 360;
+  @Prop board: boolean = false;
+  @Prop pinned: boolean = false;
+  @Prop nibMode: boolean = false;
+  @Prop recognize: boolean = false;
   @State private activeWidth: number = -1;
+  @State private activeMarker: number = -1;
+  @State private activeAlpha: number = -1;
   @Prop alpha: number = HIGHLIGHTER_ALPHA_DEFAULT;
   @Prop taperIndex: number = 0;
-  @Prop currentPacked: number = 0xFF000000;
+  @Prop penColor: number = 0xFF000000;
+  @Prop markerColor: number = 0xFFEAB308;
   @Prop uiScale: number = 1;
-  @Prop materialBlur: boolean = false;
   @Prop showNibToggler: boolean = false;
   @Prop penNib: number = 0;
-  onColor: (packed: number) => void = (packed: number) => {
-    void packed;
-  };
-  onWidth: (storedWidth: number) => void = (storedWidth: number) => {
-    void storedWidth;
-  };
-  onAlpha: (alpha: number) => void = (alpha: number) => {
-    void alpha;
-  };
-  onTaper: (kind: number) => void = (kind: number) => {
-    void kind;
-  };
-  onToggleScheme: () => void = () => {
-  };
-  onNib: (nib: number) => void = (nib: number) => {
-    void nib;
-  };
-  onClose: () => void = () => {
-  };
+  paint: (ctx: CanvasRenderingContext2D, stroke: InkStroke) => void = () => {};
+  onColor: (packed: number, marker: boolean) => void = () => {};
+  onWidth: (storedWidth: number, marker: boolean) => void = () => {};
+  onAlpha: (alpha: number) => void = () => {};
+  onTaper: (kind: number) => void = () => {};
+  onToggleScheme: () => void = () => {};
+  onNib: (nib: number) => void = () => {};
+  onPin: () => void = () => {};
+  onNibMode: (value: boolean) => void = () => {};
+  onRecognition: (value: boolean) => void = () => {};
+  onClose: () => void = () => {};
 
-  private tokens(): ThemeTokens {
-    return themeTokens(this.dark);
+  private tokens(): ThemeTokens { return themeTokens(this.dark); }
+
+  private wide(): boolean {
+    return this.board && this.availableWidth >= 748 && this.availableHeight >= 350;
   }
 
   private font(size: number): number {
-    return Math.max(12, size * this.uiScale);
+    return size * Math.max(0.95, Math.min(1.2, this.uiScale));
   }
 
-  private targetSize(): number {
-    return Math.max(PALETTE_TARGET_SIZE, PALETTE_TARGET_SIZE * this.uiScale);
+  private selectedColor(marker: boolean): number {
+    return marker ? this.markerColor : this.penColor;
   }
 
-  private swatches(): Swatch[] {
-    if (this.highlighter) {
-      return HIGHLIGHTER_COLORS;
-    }
-    return this.lightColorScheme ? PEN_COLORS_LIGHT : PEN_COLORS_DARK;
+  private swatches(marker: boolean): Swatch[] {
+    return marker ? HIGHLIGHTER_COLORS : this.lightColorScheme ? PEN_COLORS_LIGHT : PEN_COLORS_DARK;
   }
 
-  private isSelected(swatch: Swatch): boolean {
-    const packed = packedSwatch(swatch);
-    return swatchMatches(packed, this.currentPacked);
+  private liveWidth(marker: boolean): number {
+    if (marker) return this.activeMarker >= 0 ? this.activeMarker : this.markerWidth;
+    return this.activeWidth >= 0 ? this.activeWidth : this.widthMenu;
+  }
+
+  @Builder
+  private Glyph(code: number, fallback: string, size: number, tint: string) {
+    IconGlyph({ symbol: '', fallback: fallback, size: size, color: tint, enabled: false,
+      fluentCodepoint: code, regular: this.regular, useIconFont: this.useIconFont })
+  }
+
+  @Builder
+  private TitleBand() {
+    Row({ space: 4 }) {
+      this.Glyph(this.highlighter && !this.wide() ? WindowsGlyph.HighlightWpf : WindowsGlyph.PenWpf,
+        '', 21, this.tokens().textPrimary)
+      Text(this.highlighter && !this.wide() ? t('controls.penPalette.highlighterTitle') : t('controls.penPalette.inkOptionsTitle'))
+        .fontSize(this.font(17)).fontWeight(FontWeight.Medium).fontColor(this.tokens().textPrimary)
+        .layoutWeight(1).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis }).padding({ left: 5 })
+      Button({ type: ButtonType.Normal }) {
+        this.Glyph(this.pinned ? WindowsGlyph.Unpin : WindowsGlyph.Pin, '', 19,
+          this.pinned ? this.tokens().accent : this.tokens().textPrimary)
+      }.width(46).height(46).padding(0).borderRadius(7)
+        .backgroundColor(this.pinned ? this.tokens().accentSoft : Color.Transparent)
+        .accessibilityText(t(this.pinned ? 'controls.popupHeader.unpinTooltip' : 'controls.popupHeader.pin'))
+        .bindTips(t(this.pinned ? 'controls.popupHeader.unpinTooltip' : 'controls.popupHeader.pin'))
+        .onClick(() => this.onPin())
+      Button({ type: ButtonType.Normal }) {
+        this.Glyph(WindowsGlyph.Close, '×', 19, this.tokens().textPrimary)
+      }.width(46).height(46).padding(0).borderRadius(7).backgroundColor(Color.Transparent)
+        .accessibilityText(t('dialogs.common.close')).onClick(() => this.onClose())
+    }.width('100%').padding({ left: 16, right: 6, top: 5, bottom: 5 })
+  }
+
+
+  @Builder
+  private WidthRow(marker: boolean) {
+    Row({ space: 6 }) {
+      Text(t('controls.penPalette.width')).fontSize(this.font(13)).fontColor(this.tokens().textPrimary)
+        .constraintSize({ maxWidth: '34%' }).maxLines(2)
+      Slider({ value: this.liveWidth(marker), min: PEN_WIDTH_MIN,
+        max: paletteWidthMaximum(marker, this.taperIndex), step: PEN_WIDTH_STEP })
+        .layoutWeight(1).selectedColor(this.tokens().accent)
+        .accessibilityText(marker ? t('controls.penPalette.highlighterWidthHelp') :
+          this.taperIndex === 7 ? t('controls.penPalette.waterInkWidthHelp') : t('controls.penPalette.penWidthHelp'))
+        .onChange((value: number, mode: SliderChangeMode) => {
+          const snapped = snap(value, PEN_WIDTH_MIN, PEN_WIDTH_STEP);
+          const end = mode === SliderChangeMode.End || mode === SliderChangeMode.Click;
+          if (marker) this.activeMarker = end ? -1 : snapped;
+          else this.activeWidth = end ? -1 : snapped;
+          if (end) this.onWidth(storedBrushWidth(snapped, marker, this.taperIndex), marker);
+        })
+      Text(Math.round(this.liveWidth(marker)).toString()).fontSize(this.font(13))
+        .fontColor(this.tokens().textPrimary).width(31).textAlign(TextAlign.End)
+    }.width('100%').height(44)
+  }
+
+  @Builder
+  private AlphaRow() {
+    Row({ space: 6 }) {
+      Text(t('controls.penPalette.opacity')).fontSize(this.font(13)).fontColor(this.tokens().textPrimary)
+        .constraintSize({ maxWidth: '34%' }).maxLines(2)
+      Slider({ value: this.activeAlpha >= 0 ? this.activeAlpha : this.alpha,
+        min: HIGHLIGHTER_ALPHA_MIN, max: HIGHLIGHTER_ALPHA_MAX, step: HIGHLIGHTER_ALPHA_STEP })
+        .layoutWeight(1).selectedColor(this.tokens().accent)
+        .accessibilityText(t('controls.penPalette.highlighterOpacity'))
+        .onChange((value: number, mode: SliderChangeMode) => {
+          const snapped = snap(value, HIGHLIGHTER_ALPHA_MIN, HIGHLIGHTER_ALPHA_STEP);
+          if (mode === SliderChangeMode.End || mode === SliderChangeMode.Click) {
+            this.activeAlpha = -1;
+            this.onAlpha(snapped);
+          } else this.activeAlpha = snapped;
+        })
+      Text(Math.round((this.activeAlpha >= 0 ? this.activeAlpha : this.alpha) * 100 / 255) + '%')
+        .fontSize(this.font(13)).fontColor(this.tokens().textPrimary).width(44).textAlign(TextAlign.End)
+    }.width('100%').height(44)
+  }
+
+  @Builder
+  private ColorGrid(marker: boolean) {
+    Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.Center }) {
+      if (!marker) {
+        Button({ type: ButtonType.Normal }) {
+          Column({ space: 1 }) {
+            this.Glyph(WindowsGlyph.Brightness, '', 16, this.tokens().textPrimary)
+            Text(t(this.lightColorScheme ? 'controls.colorPalette.light' : 'controls.colorPalette.dark'))
+              .fontSize(10).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+              .fontColor(this.tokens().textPrimary)
+          }.justifyContent(FlexAlign.Center).width(38).height(38)
+            .border({ width: 1, radius: 19, color: this.tokens().stroke })
+        }.width('20%').height(46).padding(0).backgroundColor(Color.Transparent)
+          .bindTips(t('controls.colorPalette.switchSchemeNoCustom'))
+          .accessibilityText(t('controls.colorPalette.switchSchemeNoCustom')).onClick(() => this.onToggleScheme())
+      }
+      ForEach(this.swatches(marker), (swatch: Swatch) => {
+        Button({ type: ButtonType.Normal }) {
+          Stack() {
+            Row().width(marker ? '88%' : 38).height(marker ? 35 : 38)
+              .backgroundColor(CanvasInkRendererStyle(swatch))
+              .border({ width: 1, radius: marker ? 6 : 19, color: '#35000000' })
+              .borderRadius(marker ? 6 : 19)
+            if (swatchMatches(packedSwatch(swatch), this.selectedColor(marker))) {
+              this.Glyph(WindowsGlyph.CheckMark, '✓', 20, swatch.R * 0.3 + swatch.G * 0.59 + swatch.B * 0.11 > 162 ?
+                '#FF111111' : '#FFFFFFFF')
+            }
+          }.width('100%').height('100%')
+        }.width(marker ? '33.33%' : '20%').height(46).padding(0).borderRadius(7)
+          .backgroundColor(Color.Transparent).bindTips(t(swatch.LabelKey)).accessibilityText(t(swatch.LabelKey))
+          .onClick(() => this.onColor(packedSwatch(swatch), marker))
+      }, (swatch: Swatch) => swatch.Name + ':' + packedSwatch(swatch))
+    }.width('100%')
+  }
+
+  @Builder
+  private SwitchItem(title: string, value: boolean, change: (checked: boolean) => void) {
+    Row({ space: 4 }) {
+      Text(title).fontSize(12).fontColor(this.tokens().textPrimary).maxLines(2)
+        .textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
+      Toggle({ type: ToggleType.Switch, isOn: value }).selectedColor(this.tokens().accent)
+        .accessibilityText(title).onChange((on: boolean) => change(on))
+    }.height(44).layoutWeight(1)
+  }
+
+  @Builder
+  private Preview(marker: boolean) {
+    InkStrokeSample({ colorValue: this.selectedColor(marker), styleIndex: this.taperIndex, nib: this.penNib,
+      marker: marker, thickness: storedBrushWidth(this.liveWidth(marker), marker, this.taperIndex),
+      alphaValue: this.activeAlpha >= 0 ? this.activeAlpha : this.alpha, dark: this.dark, paint: this.paint })
+  }
+
+  @Builder
+  private PenControls() {
+    Column({ space: 6 }) {
+      if (this.showNibToggler || this.board) {
+        Row({ space: 12 }) {
+          if (this.showNibToggler) {
+            this.SwitchItem(t('controls.boardPenPalette.nibMode'), this.nibMode, this.onNibMode)
+          }
+          if (this.board) {
+            this.SwitchItem(t('controls.boardPenPalette.inkRecognition'), this.recognize, this.onRecognition)
+          }
+        }.width('100%')
+      }
+      this.WidthRow(false)
+      PenNibRow({ dark: this.dark, penNib: this.penNib, uiScale: this.font(1), onNib: (index: number) => this.onNib(index) })
+      this.Preview(false)
+      this.ColorGrid(false)
+      PenStyleGrid({ current: this.taperIndex, dark: this.dark, paint: this.paint,
+        choose: (index: number) => { this.activeWidth = -1; this.onTaper(taperKindForIndex(index)); } })
+    }.width('100%')
+  }
+
+  @Builder
+  private MarkerControls() {
+    Column({ space: 6 }) {
+      this.WidthRow(true)
+      this.AlphaRow()
+      this.Preview(true)
+      this.ColorGrid(true)
+    }.width('100%')
   }
 
   build() {
     Column() {
       this.TitleBand()
+      Divider().color(this.tokens().stroke)
       Scroll() {
-        Column({ space: 10 * this.uiScale }) {
-          if (!this.highlighter) {
-            this.TaperRow()
-            this.WidthRow()
-            if (this.showNibToggler) {
-              this.NibRow()
+        if (this.wide()) {
+          Row({ space: 16 }) {
+            Column({ space: 4 }) {
+              Text(t('controls.boardPenPalette.writingInk')).width('100%')
+                .fontSize(14).fontWeight(FontWeight.Medium).fontColor(this.tokens().textPrimary)
+              this.PenControls()
+            }.layoutWeight(1.34)
+            Column({ space: 4 }) {
+              Text(t('controls.boardPenPalette.highlighter')).width('100%')
+                .fontSize(14).fontWeight(FontWeight.Medium).fontColor(this.tokens().textPrimary)
+              this.MarkerControls()
+            }.layoutWeight(1)
+          }.alignItems(VerticalAlign.Top).padding(14).width('100%')
+        } else {
+          Column() {
+            if (this.highlighter) {
+              this.MarkerControls()
+            } else {
+              this.PenControls()
             }
-            this.ColorGrid()
-          } else {
-            this.AlphaRow()
-            this.ColorGrid()
-            this.WidthRow()
-            Text(t('controls.penPalette.originalRangeHelp'))
-              .fontSize(this.font(12))
-              .fontColor(this.tokens().textSecondary)
-              .width('100%')
-          }
+          }.padding({ left: 14, right: 14, top: 6, bottom: 12 }).width('100%')
         }
-        .padding(12 * this.uiScale)
-      }.width('100%').constraintSize({ maxHeight: Math.max(64, this.availableHeight - this.targetSize() - 20) })
-    }
-    .width(this.highlighter ? Math.max(208, 208 * this.uiScale) : Math.max(264, 264 * this.uiScale))
-    .constraintSize({ maxWidth: '90%' })
-    .backgroundColor(this.tokens().floatBarBackground)
-    .backgroundBlurStyle(this.materialBlur ? BlurStyle.Thin : BlurStyle.NONE)
-    .border({ width: 1, color: this.tokens().toolPanelBorder })
-    .borderRadius(8 * this.uiScale)
-  }
-
-  // 笔尖模式切换（圆/椭圆45°），由设置 isEnableDisPlayNibModeToggler 控制显示。
-  @Builder
-  NibRow() {
-    Flex({
-      wrap: FlexWrap.Wrap,
-      alignItems: ItemAlign.Center,
-      space: { main: LengthMetrics.vp(8 * this.uiScale), cross: LengthMetrics.vp(4) }
-    }) {
-      Text(t('controls.penPalette.nib'))
-        .fontSize(this.font(12))
-        .fontColor(this.tokens().textSecondary)
-      ForEach([0, 1], (nib: number) => {
-        Text(nib === 0 ? t('controls.penPalette.round') : t('controls.penPalette.slantedEllipse'))
-          .fontSize(this.font(12))
-          .fontColor(this.penNib === nib ? Color.White : this.tokens().textPrimary)
-          .backgroundColor(this.penNib === nib ? '#FF0067C0' : this.tokens().surfaceAlt)
-          .padding({ left: 10 * this.uiScale, right: 10 * this.uiScale })
-          .constraintSize({ minWidth: this.targetSize(), minHeight: this.targetSize() })
-          .textAlign(TextAlign.Center)
-          .borderRadius(4 * this.uiScale)
-          .onClick(() => {
-            this.onNib(nib);
-          })
-      }, (nib: number) => nib.toString())
-    }
-    .width('100%')
-  }
-
-  @Builder
-  TitleBand() {
-    Row() {
-      Text(this.highlighter ? t('controls.penPalette.highlighterTitle') : t('controls.penPalette.inkOptionsTitle'))
-        .fontSize(this.font(14))
-        .fontWeight(FontWeight.Medium)
-        .fontColor(this.tokens().textPrimary)
-        .layoutWeight(1)
-      Text('×')
-        .fontSize(this.font(14))
-        .fontColor(this.tokens().textSecondary)
-        .constraintSize({ minWidth: this.targetSize(), minHeight: this.targetSize() })
-        .textAlign(TextAlign.Center)
-        .onClick(() => {
-          this.onClose();
-        })
-    }
-    .width('100%')
-    .padding({ left: 15 * this.uiScale, right: 15 * this.uiScale, top: 5 * this.uiScale, bottom: 5 * this.uiScale })
-    .backgroundColor(Color.Transparent)
-    .borderRadius({ topLeft: 8 * this.uiScale, topRight: 8 * this.uiScale })
-  }
-
-  @Builder
-  TaperRow() {
-    Flex({
-      wrap: FlexWrap.Wrap,
-      alignItems: ItemAlign.Center,
-      space: { main: LengthMetrics.vp(6 * this.uiScale), cross: LengthMetrics.vp(4) }
-    }) {
-      Text(t('controls.penPalette.inkStyle'))
-        .fontSize(this.font(14))
-        .fontColor(this.tokens().textPrimary)
-      ForEach([
-        t('controls.penPalette.taper.dot'),
-        t('controls.penPalette.taper.velocity'),
-        t('controls.penPalette.taper.off'),
-        t('controls.penPalette.taper.natural'),
-        t('settings.inkOptions.style.inkWash')
-      ], (label: string, index: number) => {
-        Text(label)
-          .fontSize(this.font(13))
-          .fontColor(this.taperIndex === quickTaperStyleForIndex(index) ? Color.White : this.tokens().textPrimary)
-          .backgroundColor(this.taperIndex === quickTaperStyleForIndex(index) ? this.tokens().accent : Color.Transparent)
-          .borderRadius(4 * this.uiScale)
-          .padding({ left: 8 * this.uiScale, right: 8 * this.uiScale, top: 4 * this.uiScale, bottom: 4 * this.uiScale })
-          .constraintSize({ minWidth: this.targetSize(), minHeight: this.targetSize() })
-          .textAlign(TextAlign.Center)
-          .onClick(() => {
-            this.onTaper(taperKindForIndex(quickTaperStyleForIndex(index)));
-          })
-      }, (label: string) => label)
-    }
-    .width('100%')
-  }
-
-  @Builder
-  WidthRow() {
-    Row() {
-      Text(t('controls.penPalette.width'))
-        .fontSize(this.font(14))
-        .fontColor(this.tokens().textPrimary)
-        .margin({ right: 10 * this.uiScale })
-      Slider({
-        value: this.widthMenu,
-        min: PEN_WIDTH_MIN,
-        max: paletteWidthMaximum(this.highlighter, this.taperIndex),
-        step: PEN_WIDTH_STEP
-      })
-        .layoutWeight(1)
-        .accessibilityText(this.highlighter ? t('controls.penPalette.highlighterWidthHelp') :
-          this.taperIndex === 7 ? t('controls.penPalette.waterInkWidthHelp') : t('controls.penPalette.penWidthHelp'))
-        .onChange((value: number, mode: SliderChangeMode) => {
-          const snapped = snap(value, PEN_WIDTH_MIN, PEN_WIDTH_STEP);
-          if (mode === SliderChangeMode.End || mode === SliderChangeMode.Click) {
-            this.activeWidth = -1;
-            this.onWidth(storedBrushWidth(snapped, this.highlighter, this.taperIndex));
-          } else this.activeWidth = snapped;
-        })
-      Text(Math.round(this.activeWidth >= 0 ? this.activeWidth : this.widthMenu).toString())
-        .fontSize(this.font(14))
-        .fontColor(this.tokens().textPrimary)
-        .width(32 * this.uiScale)
-        .textAlign(TextAlign.End)
-    }
-    .width('100%')
-    .height(this.targetSize())
-  }
-
-  @Builder
-  AlphaRow() {
-    Row() {
-      Text(t('controls.penPalette.opacity'))
-        .fontSize(this.font(14))
-        .fontColor(this.tokens().textPrimary)
-        .margin({ right: 10 * this.uiScale })
-      Slider({
-        value: this.alpha,
-        min: HIGHLIGHTER_ALPHA_MIN,
-        max: HIGHLIGHTER_ALPHA_MAX,
-        step: HIGHLIGHTER_ALPHA_STEP
-      })
-        .layoutWeight(1)
-        .onChange((value: number) => {
-          this.onAlpha(snap(value, HIGHLIGHTER_ALPHA_MIN, HIGHLIGHTER_ALPHA_STEP));
-        })
-      Text(Math.round(this.alpha).toString())
-        .fontSize(this.font(14))
-        .fontColor(this.tokens().textPrimary)
-        .width(32 * this.uiScale)
-        .textAlign(TextAlign.End)
-    }
-    .width('100%')
-    .height(this.targetSize())
-  }
-
-  @Builder
-  ColorGrid() {
-    Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.Center }) {
-      if (!this.highlighter) {
-        Column() {
-          Text(this.lightColorScheme ? t('controls.colorPalette.shortDark') : t('controls.colorPalette.shortLight'))
-            .fontSize(this.font(14))
-            .fontColor(this.tokens().textPrimary)
-          Text(this.lightColorScheme ? t('controls.colorPalette.dark') : t('controls.colorPalette.light'))
-            .fontSize(this.font(12))
-            .fontColor(this.tokens().textSecondary)
-        }
-        .width(this.targetSize())
-        .height(this.targetSize())
-        .margin(2 * this.uiScale)
-        .justifyContent(FlexAlign.Center)
-        .border({ width: 1.5, color: this.tokens().floatBarBorder })
-        .borderRadius(this.targetSize() / 2)
-        .onClick(() => {
-          this.onToggleScheme();
-        })
-      }
-      ForEach(this.swatches(), (swatch: Swatch) => {
-        Stack() {
-          Column()
-            .width(40 * this.uiScale)
-            .height(40 * this.uiScale)
-            .backgroundColor(CanvasInkRendererStyle(swatch))
-            .border({ width: 1, color: this.tokens().floatBarBorder })
-            .borderRadius(20 * this.uiScale)
-          if (this.isSelected(swatch)) {
-            Text('✓')
-            .fontSize(this.font(16))
-              .fontColor(swatch.Name === 'white' ? Color.Black : Color.White)
-          }
-        }
-        .width(this.targetSize())
-        .height(this.targetSize())
-        .onClick(() => {
-          this.onColor(packedSwatch(swatch));
-        })
-      }, (swatch: Swatch) => swatch.Name)
-    }
-    .width('100%')
+      }.width('100%').constraintSize({ maxHeight: Math.max(64, this.availableHeight - 60) })
+        .scrollBar(BarState.Auto).align(Alignment.TopStart)
+    }.width(this.wide() ? 674 : this.highlighter ? 324 : 376)
+      .constraintSize({ maxWidth: Math.max(200, this.availableWidth - 24) })
+      .backgroundColor(this.tokens().surfaceAlt)
+      .border({ width: 0.8, radius: 12, color: this.tokens().stroke }).borderRadius(12)
+      .shadow({ radius: 18, color: '#2A000000', offsetY: 5 })
+      .hitTestBehavior(HitTestMode.BLOCK_HIERARCHY).clip(true)
   }
 }
 

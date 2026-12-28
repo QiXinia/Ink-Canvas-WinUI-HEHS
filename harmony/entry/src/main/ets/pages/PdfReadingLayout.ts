@@ -69,12 +69,30 @@ export class PdfReadingLayout {
 
   visible(top: number, bottom: number): number[] {
     const result: number[] = [];
+    if (top > bottom || this.rows.length === 0) return result;
     for (let i = this.nearestRow(top); i < this.rows.length; i++) {
       const row = this.rows[i];
       if (row.top > bottom) break;
+      if (row.bottom < top) continue;
       for (let p = row.first; p < row.end; p++) result.push(p);
     }
     return result;
+  }
+
+  // Keep a full adjacent row (both halves of a spread) on either side. The
+  // current page and visible sheets are rendered before speculative pages.
+  renderOrder(top: number, bottom: number, focus: number, towardEnd: boolean): number[] {
+    if (!this.rows.length || bottom < top) return [];
+    const shown = this.visible(top, bottom);
+    const first = this.nearestRow(shown.length ? this.pages[shown[0]].Top : top);
+    const last = this.nearestRow(shown.length ? this.pages[shown[shown.length - 1]].Top : bottom);
+    const order = shown.slice().sort((a: number, b: number) => Math.abs(a - focus) - Math.abs(b - focus));
+    for (const row of (towardEnd ? [last + 1, first - 1] : [first - 1, last + 1])) {
+      if (row >= 0 && row < this.rows.length) {
+        for (let i = this.rows[row].first; i < this.rows[row].end; i++) order.push(i);
+      }
+    }
+    return order;
   }
 
   split(stroke: InkStroke, active: number): PdfStrokePart[] {

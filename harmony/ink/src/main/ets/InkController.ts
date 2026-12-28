@@ -30,6 +30,8 @@ interface LineEndpoint {
   Since: number;
 }
 import type { InkWashOptions } from '@inkcanvas/core';
+import { attachGeometry, Construction, detachCutGeometry, expandGroups, fallbackGroupId,
+  rekeyClones, transformGeometry } from './ShapeGroups';
 import {
   InkDocument,
   InkStroke,
@@ -49,7 +51,11 @@ import {
   isUnconfirmedLiftHook,
   EraseOutcome,
   generate,
-  generateCuboid,
+  generateSolid,
+  isTwoStepSolid,
+  solidBaseEnd,
+  isGridShape,
+  GridShapeOptions,
   generateHyperbolaBranches,
   isHyperbola,
   hasHyperbolaFoci,
@@ -89,7 +95,7 @@ import {
 import type { ISelectionElement, ElementSnapshot } from './ControllerTypes';
 import { InkDotAnimation } from './InkDotAnimation';
 import { InkPlayback } from './InkPlayback';
-import type { LaserPoint } from './Renderer';
+import type { LaserPoint, HandlePoint } from './Renderer';
 import { DrawingObject, LayerAction, sortDrawingObjects, nextLayerOrder, arrangeObjects } from './DrawingObject';
 import type {
   ShapeAttributesInput,
@@ -248,6 +254,7 @@ export function transformStroke(stroke: InkStroke, m: Matrix3x2, scaleWidth: boo
     stroke.Attributes.NibRotation = Math.atan2(Math.cos(angle) * m.M12 + Math.sin(angle) * m.M22,
       Math.cos(angle) * m.M11 + Math.sin(angle) * m.M21) + Math.PI / 4;
   }
+  transformGeometry(stroke, m);
   stroke.restorePoints(nextPoints);
   stroke.Attributes.BaseWidth *= widthScale;
   if (!frameBounds.isEmpty()) {
@@ -365,6 +372,12 @@ function frameHandlePosition(frame: OrientedFrame, handle: SelectionHandle, view
   return transformPointByMatrix(transform, local.X, local.Y);
 }
 
+function handleVisible(handle: SelectionHandle, width: number, height: number): boolean {
+  if (handle === SelectionHandle.Top || handle === SelectionHandle.Bottom) return width >= 48 && height >= 24;
+  if (handle === SelectionHandle.Left || handle === SelectionHandle.Right) return height >= 48 && width >= 24;
+  return true;
+}
+
 function frameHitTest(frame: OrientedFrame, x: number, y: number, view: Matrix3x2): SelectionHandle {
   if (frame.Bounds.isEmpty()) {
     return SelectionHandle.None;
@@ -385,12 +398,7 @@ function frameHitTest(frame: OrientedFrame, x: number, y: number, view: Matrix3x
   let distance = HANDLE_RADIUS;
   for (let i = 0; i < RESIZE_HANDLES.length; i++) {
     const handle = RESIZE_HANDLES[i];
-    if ((handle === SelectionHandle.Top || handle === SelectionHandle.Bottom) && (width < 48 || height < 24)) {
-      continue;
-    }
-    if ((handle === SelectionHandle.Left || handle === SelectionHandle.Right) && (height < 48 || width < 24)) {
-      continue;
-    }
+    if (!handleVisible(handle, width, height)) continue;
     const position = frameHandlePosition(frame, handle, view);
     const radius = Math.min(HANDLE_RADIUS, vectorLength(position.X - center.X, position.Y - center.Y) * 0.65);
     const current = vectorLength(position.X - x, position.Y - y);
@@ -494,7 +502,10 @@ export class InkController {
 
   private _tool: InkTool = InkTool.Pen;
   private _shapeKind: ShapeKind = ShapeKind.Line;
+  NewShapeGroupId: () => string = fallbackGroupId;
   StickyShape: boolean = false;
+  PolygonVertexCount: number = 5;
+  GridOptions: GridShapeOptions = new GridShapeOptions();
   HyperbolaAsymptoteOption: number = OptionalOperation.Ask;
   AskRemoveAsymptotes: AskRemoveAsymptotesCallback | null = null;
   private _cloneMode: boolean = false;
@@ -544,8 +555,7 @@ export class InkController {
     this.ActiveInkLayer = layer;
     this.ClearSelection();
     this._recentForRecognition = [];
-    this._shapePreview = [];
-    this._stepPending = [];
+    this.resetShapeState(false);
     this.invalidate();
     return true;
   }
@@ -768,9 +778,21 @@ export class InkController {
   }
 
   SelectShape(kind: ShapeKind, sticky: boolean = false): void {
+    const replacingPreview = this.HasPendingShape || this._shapePreview.length > 0;
     this.ShapeKind = kind;
     this.StickyShape = sticky;
     this.Tool = InkTool.Shape;
+    if (replacingPreview) this.invalidate();
+  }
+
+  get HasPendingShape(): boolean {
+    return this._shapeStep > 0;
+  }
+
+  // Explicit Back cancels a preview. A tool change retains the first face like the Windows controller.
+  CancelShapePreview(): void {
+    this.resetShapeState(false);
+    this.invalidate();
   }
 
   get CloneMode(): boolean {
@@ -862,8 +884,7 @@ export class InkController {
     this._lineEndpoints.clear();
     this._strokeStartTimes.clear();
     this._recentForRecognition = [];
-    this._shapePreview = [];
-    this._stepPending = [];
+    this.resetShapeState(false);
     this._dragSnapshot = null;
     this._dragTargets = null;
     this._erasedThisGesture = [];
@@ -1443,7 +1464,10 @@ export class InkController {
     if (this._tool === InkTool.Shape && this._shapeDragStart.has(p.Id)) {
       const start = this._shapeDragStart.get(p.Id);
       this._shapeDragStart.delete(p.Id);
-      if (start !== undefined) {
+      if (canceled) {
+        this._shapePreview = this._stepPending.slice();
+        this.invalidate();
+      } else if (start !== undefined) {
         this.commitShapeDrag(start, world);
       }
       return;
@@ -2021,11 +2045,11 @@ export class InkController {
    * 放弃两步状态。仅长方体前面或带渐近线双曲线的 step-1 墨迹作为独立 "shape"
    * 撤销单元提交（C# ResetShapeState），避免切换工具时丢笔。
    */
-  private resetShapeState(): void {
-    if (this._stepPending.length > 0 &&
-      (this._shapeKind === ShapeKind.Cuboid || hasHyperbolaAsymptotes(this._shapeKind))) {
-      const pending = this._stepPending;
-      this._stepPending = [];
+  private resetShapeState(retain: boolean = true): void {
+    const pending = this._stepPending;
+    this._stepPending = [];
+    if (retain && pending.length && (isTwoStepSolid(this._shapeKind) || hasHyperbolaAsymptotes(this._shapeKind))) {
+      attachGeometry(pending, this.NewShapeGroupId(), this._shapeKind, Construction.Contours, [0, 0, 0, 0]);
       this.commitStrokes(pending, 'shape');
     }
     this._shapeStep = 0;
@@ -2043,14 +2067,27 @@ export class InkController {
     return attributes;
   }
 
+  // The pyramid's second point is the absolute apex. All other solids use a signed depth vector.
+  private completeSolid(start: Point2, end: Point2, commit: boolean = false): InkStroke[] {
+    const apex = this._shapeKind === ShapeKind.SquarePyramid;
+    const dx = end.X - (apex ? (this._stepAnchor.X + this._stepSecond.X) / 2 : start.X);
+    const dy = end.Y - (apex ? (this._stepAnchor.Y + this._stepSecond.Y) / 2 : start.Y);
+    const screen = transformNormal(this.ViewTransform, dx, dy);
+    if (screen.X * screen.X + screen.Y * screen.Y < 9) return [];
+    const strokes = strokesFromSummaries(generateSolid(this._shapeKind, this._stepAnchor.X, this._stepAnchor.Y,
+      this._stepSecond.X, this._stepSecond.Y, dx, dy, attributesInput(this.shapeAttributes())));
+    if (commit && strokes.length) {
+      attachGeometry(strokes, this.NewShapeGroupId(), this._shapeKind, Construction.Solid,
+        [this._stepAnchor.X, this._stepAnchor.Y, this._stepSecond.X, this._stepSecond.Y, dx, dy]);
+    }
+    return strokes;
+  }
+
   private generateShapePreview(start: Point2, end: Point2): InkStroke[] {
     if (this._shapeStep === 1) {
-      if (this._shapeKind === ShapeKind.Cuboid) {
-        // C#：第二次拖拽给出带符号深度向量；预览即完整实体（不再拼接 step-1 pending）。
-        return strokesFromSummaries(generateCuboid(
-          this._stepAnchor.X, this._stepAnchor.Y, this._stepSecond.X, this._stepSecond.Y,
-          end.X - start.X, end.Y - start.Y, attributesInput(this.shapeAttributes())
-        ));
+      if (isTwoStepSolid(this._shapeKind)) {
+        const preview = this.completeSolid(start, end);
+        return preview.length > 0 ? preview : this._stepPending.slice();
       }
       if (isHyperbola(this._shapeKind)) {
         const preview: InkStroke[] = this._stepPending.slice();
@@ -2065,7 +2102,8 @@ export class InkController {
       }
     }
     return strokesFromSummaries(generate(
-      this._shapeKind, start.X, start.Y, end.X, end.Y, attributesInput(this.shapeAttributes())
+      this._shapeKind, start.X, start.Y, end.X, end.Y, attributesInput(this.shapeAttributes()),
+      this.PolygonVertexCount, this.GridOptions
     ));
   }
 
@@ -2074,39 +2112,41 @@ export class InkController {
     const attributes = this.shapeAttributes();
     const input = attributesInput(attributes);
 
-    if (kind === ShapeKind.Cuboid) {
+    const scale = this.viewScale();
+    const w = Math.abs(end.X - start.X) * scale;
+    const h = Math.abs(end.Y - start.Y) * scale;
+    // A tap must not leave a dot or switch to the pen. Hit slop is in screen units at every zoom.
+    if (this._shapeStep === 0 && (w * w + h * h < 9 || (isGridShape(kind) && Math.min(w, h) < 4))) {
+      this._shapePreview = [];
+      this.invalidate();
+      return;
+    }
+    if (isTwoStepSolid(kind)) {
       if (this._shapeStep === 0) {
-        // 退化拖拽（宽或高 <1）直接放弃，不进入第二步。
-        if (Math.abs(end.X - start.X) < 1 || Math.abs(end.Y - start.Y) < 1) {
+        const corner = solidBaseEnd(kind, start, end);
+        if (Math.min(Math.abs(corner.X - start.X), Math.abs(corner.Y - start.Y)) * scale < 3) {
+          this._shapePreview = [];
+          this.invalidate();
           return;
         }
-        // 第一步：前面；释放时按 min/max 归一化角点（upstream:1519-1530）。
-        this._stepPending = strokesFromSummaries(generate(kind, start.X, start.Y, end.X, end.Y, input));
-        this._stepAnchor = new Point2(Math.min(start.X, end.X), Math.min(start.Y, end.Y));
-        this._stepSecond = new Point2(Math.max(start.X, end.X), Math.max(start.Y, end.Y));
+        this._stepPending = strokesFromSummaries(generate(kind, start.X, start.Y, corner.X, corner.Y, input));
+        if (!this._stepPending.length) return;
+        this._stepAnchor = new Point2(Math.min(start.X, corner.X), Math.min(start.Y, corner.Y));
+        this._stepSecond = new Point2(Math.max(start.X, corner.X), Math.max(start.Y, corner.Y));
         this._shapeStep = 1;
         this._shapePreview = this._stepPending.slice();
         this.invalidate();
-        return; // 留在图形模式等待深度拖拽
+        return;
       }
-      // 第二步：带符号深度向量决定对面位置；全部棱一个撤销单元。
-      const offsetX = end.X - start.X;
-      const offsetY = end.Y - start.Y;
-      if (offsetX * offsetX + offsetY * offsetY < 9) {
+      const solid = this.completeSolid(start, end, true);
+      if (!solid.length) {
+        this._shapePreview = this._stepPending.slice();
         this.invalidate();
         return;
       }
-      const solid: InkStroke[] = strokesFromSummaries(generateCuboid(
-        this._stepAnchor.X, this._stepAnchor.Y, this._stepSecond.X, this._stepSecond.Y,
-        offsetX, offsetY, input
-      ));
-      this._stepPending = [];
-      this._shapeStep = 0;
-      this._shapePreview = [];
+      this.resetShapeState(false);
       this.commitStrokes(solid, 'shape');
-      if (!this.StickyShape) {
-        this.Tool = InkTool.Pen; // 基线演进：两步体完成后尊重 StickyShape（C# 934）
-      }
+      if (!this.StickyShape) this.Tool = InkTool.Pen;
       return;
     }
 
@@ -2121,6 +2161,7 @@ export class InkController {
         this._stepPending = asymptotes;
         this._stepK = Math.abs((end.Y - start.Y) / (end.X - start.X));
         this._stepAnchor = new Point2(start.X, start.Y);
+        this._stepSecond = new Point2(end.X, end.Y);
         this._shapeStep = 1;
         this._shapePreview = this._stepPending.slice();
         this.invalidate();
@@ -2147,6 +2188,8 @@ export class InkController {
         }
       }
       if (hyperbola.length > 0) {
+        attachGeometry(hyperbola, this.NewShapeGroupId(), kind, Construction.Hyperbola,
+          [this._stepAnchor.X, this._stepAnchor.Y, this._stepSecond.X, this._stepSecond.Y, end.X, end.Y]);
         this.commitStrokes(hyperbola, 'shape');
       }
       if (!this.StickyShape) {
@@ -2155,9 +2198,12 @@ export class InkController {
       return;
     }
 
-    const shapes = strokesFromSummaries(generate(kind, start.X, start.Y, end.X, end.Y, input));
+    const shapes = strokesFromSummaries(generate(kind, start.X, start.Y, end.X, end.Y, input,
+      this.PolygonVertexCount, this.GridOptions));
     this._shapePreview = [];
     if (shapes.length > 0) {
+      attachGeometry(shapes, this.NewShapeGroupId(), kind, Construction.Bounds,
+        [start.X, start.Y, end.X, end.Y], this.GridOptions);
       this.commitStrokes(shapes, 'shape');
     }
     this.invalidate();
@@ -2226,12 +2272,16 @@ export class InkController {
           if (!outcome.Touched) {
             continue;
           }
+          if (stroke.ShapeSource?.Provider === 'inkcanvas.shape') {
+            for (const fragment of outcome.Fragments) fragment.ShapeSource = stroke.ShapeSource;
+          }
           this.Document.replace(stroke, outcome.Fragments);
           any = true;
         }
       } else {
-        const hits = this.Document.eraseAt(px, py, radius, this.ActiveInkLayer);
+        const hits = expandGroups(this.Document.Strokes, this.Document.hitTestPoint(px, py, radius, this.ActiveInkLayer), true);
         if (hits.length > 0) {
+          this.Document.removeAll(hits);
           for (let h = 0; h < hits.length; h++) {
             this._erasedThisGesture.push(hits[h]);
           }
@@ -2240,6 +2290,7 @@ export class InkController {
       }
     }
     if (any) {
+      this.MarkLayerOrderDirty();
       this.invalidate();
     }
   }
@@ -2275,6 +2326,10 @@ export class InkController {
     if (before === null) return;
     const after = this.Document.Strokes.slice();
     if (before.length === after.length && before.every((stroke: InkStroke, index: number) => stroke === after[index])) return;
+    if (detachCutGeometry(before, after)) {
+      this.restoreDocument(after);
+      this.MarkLayerOrderDirty();
+    }
     this.recordAction(new ControllerAction('area erase', () => this.restoreDocument(after),
       () => this.restoreDocument(before)));
   }
@@ -2385,10 +2440,13 @@ export class InkController {
         this._activeHandle = SelectionHandle.Move;
         return;
       }
-      if (p.Control && this.Selection.indexOf(hitStroke) >= 0) {
-        this.Selection.splice(this.Selection.indexOf(hitStroke), 1);
-      } else if (this.Selection.indexOf(hitStroke) < 0) {
-        this.Selection.push(hitStroke);
+      if (hitStroke === null) return;
+      const group = expandGroups(this.Document.Strokes, [hitStroke]);
+      if (p.Control && this.Selection.includes(hitStroke)) {
+        const removed = new Set<InkStroke>(group);
+        this.Selection = this.Selection.filter((stroke: InkStroke) => !removed.has(stroke));
+      } else {
+        this.extendSelection(group);
       }
       this.notifySelectionChanged();
       if (p.Control || !this.HasSelection) {
@@ -2434,10 +2492,7 @@ export class InkController {
     this._dragMoved = true;
 
     if (this.CloneMode && this._activeHandle === SelectionHandle.Move && !this._cloneDrag) {
-      const clones: InkStroke[] = [];
-      for (let i = 0; i < this.Selection.length; i++) {
-        clones.push(this.cloneStrokeWithNewId(this.Selection[i]));
-      }
+      const clones = this.cloneSelection();
       this.Document.addRange(clones);
       // G2：克隆拖拽同时复制元素（共享字节、新 Id、在场）。
       const elementClones: ISelectionElement[] = [];
@@ -2592,11 +2647,7 @@ export class InkController {
         this._marqueeBounds.Right, this._marqueeBounds.Bottom,
         this.ViewTransform, this.ActiveInkLayer
       );
-      for (let i = 0; i < hits.length; i++) {
-        if (this.Selection.indexOf(hits[i]) < 0) {
-          this.Selection.push(hits[i]);
-        }
-      }
+      this.extendSelection(expandGroups(this.Document.Strokes, hits));
       // G2：框选矩形（视图空间）与元素定向框相交则入选。
       const elements = this.selectableElements();
       for (let i = 0; i < elements.length; i++) {
@@ -2644,10 +2695,7 @@ export class InkController {
       return;
     }
     if (this.CloneMode && !this._cloneDrag) {
-      const clones: InkStroke[] = [];
-      for (let i = 0; i < this.Selection.length; i++) {
-        clones.push(this.cloneStrokeWithNewId(this.Selection[i]));
-      }
+      const clones = this.cloneSelection();
       this.Document.addRange(clones);
       const elementClones: ISelectionElement[] = [];
       for (let i = 0; i < this._dragElements.length; i++) {
@@ -2783,6 +2831,25 @@ export class InkController {
     };
   }
 
+  // Use the same frame and fixed view-space rotate offset as hit testing, including live drag previews.
+  selectionScreenHandles(): HandlePoint[] {
+    if (!this.HasSelection) return [];
+    const frame = this.selectionFrame();
+    if (frame.Bounds.isEmpty()) return [];
+    const transform = multiplyMatrix(frame.Transform, this.ViewTransform);
+    const width = frame.Bounds.width() * Math.hypot(transform.M11, transform.M12);
+    const height = frame.Bounds.height() * Math.hypot(transform.M21, transform.M22);
+    const handles: HandlePoint[] = [];
+    for (const handle of [SelectionHandle.TopLeft, SelectionHandle.TopRight, SelectionHandle.BottomRight,
+      SelectionHandle.BottomLeft, SelectionHandle.Rotate, SelectionHandle.Top, SelectionHandle.Right,
+      SelectionHandle.Bottom, SelectionHandle.Left]) {
+      if (!handleVisible(handle, width, height)) continue;
+      const point = frameHandlePosition(frame, handle, this.ViewTransform);
+      handles.push({ X: point.X, Y: point.Y });
+    }
+    return handles;
+  }
+
   private selectionFrame(): OrientedFrame {
     // C# SelectionFrame：已移动的非克隆拖拽期间，帧 = 拖拽起点帧 * 预览矩阵。
     if (this._dragMoved && !this._cloneDrag) {
@@ -2790,6 +2857,13 @@ export class InkController {
         cloneRect(this._dragFrame.Bounds),
         multiplyMatrix(cloneMatrix(this._dragFrame.Transform), this._selectionPreview)
       );
+    }
+    if (this.SelectedElements.length > 0) {
+      if (!this.Selection.length && this.SelectedElements.length === 1) {
+        const element = this.SelectedElements[0].getFrame();
+        return new OrientedFrame(cloneRect(element.Bounds), cloneMatrix(element.Transform));
+      }
+      return new OrientedFrame(this.SelectionBounds, identityMatrix());
     }
     let valid = this._frameStrokes.length === this.Selection.length;
     for (let i = 0; valid && i < this.Selection.length; i++) {
@@ -2863,6 +2937,17 @@ export class InkController {
     }
   }
 
+  private extendSelection(hits: InkStroke[]): void {
+    const selected = new Set<InkStroke>(this.Selection);
+    for (const stroke of hits) if (!selected.has(stroke)) this.Selection.push(stroke);
+  }
+
+  private cloneSelection(): InkStroke[] {
+    const clones = this.Selection.map((stroke: InkStroke) => this.cloneStrokeWithNewId(stroke));
+    rekeyClones(clones, this.NewShapeGroupId);
+    return clones;
+  }
+
   private cloneStrokeWithNewId(stroke: InkStroke): InkStroke {
     const copy = stroke.clone();
     copy.FileId = null;
@@ -2893,6 +2978,7 @@ export class InkController {
   }
 
   Undo(): void {
+    if (this.HasPendingShape) { this.CancelShapePreview(); return; }
     this.FlushTouchLift();
     if (this._erasing) this.endErase();
     this.CancelLassoErase();
@@ -2904,6 +2990,7 @@ export class InkController {
   }
 
   Redo(): void {
+    if (this.HasPendingShape) return;
     this.FlushTouchLift();
     if (this._erasing) this.endErase();
     this.CancelLassoErase();
@@ -3070,6 +3157,8 @@ export class InkController {
         order += 1;
       }
     }
+    // NextLayerOrder used the source ordering. Rebuild hit targets with the new identities.
+    this.MarkLayerOrderDirty();
   }
 
   /** 排列选中对象（置顶/前移/后移/置底），一个可撤销单元；ShapeSource 同组绑定排名。 */
@@ -3235,8 +3324,7 @@ export class InkController {
     this.ClearLaser();
     this.CancelLassoErase();
     this.ClearSelection();
-    // 清空时一并清除形状预览，避免空文档早退路径残留预览上屏。
-    this._shapePreview = [];
+    if (this.HasPendingShape || this._shapeDragStart.size > 0) this.CancelShapePreview();
     if (this.Document.Count === 0) {
       return;
     }
@@ -3319,8 +3407,11 @@ export class InkController {
     if (lasso.IsValid) {
       const removed: { Index: number; Stroke: InkStroke }[] = [];
       const strokes = this.Document.Strokes;
+      const direct = strokes.filter((stroke: InkStroke) =>
+        stroke.InkLayerIndex === this.ActiveInkLayer && lasso.IntersectsStroke(stroke, view));
+      const hits = new Set<InkStroke>(expandGroups(strokes, direct, true));
       for (let i = 0; i < strokes.length; i++) {
-        if (strokes[i].InkLayerIndex === this.ActiveInkLayer && lasso.IntersectsStroke(strokes[i], view)) {
+        if (hits.has(strokes[i])) {
           removed.push({ Index: i, Stroke: strokes[i] });
         }
       }
@@ -3403,9 +3494,7 @@ export class InkController {
     this.Selection = [];
     this._frameStrokes = [];
     this._frameVersions = [];
-    this._shapeDragStart.clear();
-    this._stepPending = [];
-    this._shapePreview = [];
+    this.resetShapeState(false);
     this._isMarqueeSelecting = false;
     this._marqueeBounds = Rect.empty();
     this._marqueeInitialStrokes = [];
@@ -3478,6 +3567,7 @@ function applySnapshot(targets: InkStroke[], snapshot: InkStroke[]): void {
     targets[i].restorePoints(snapshot[i].Points);
     targets[i].Attributes.BaseWidth = snapshot[i].Attributes.BaseWidth;
     targets[i].Attributes.NibRotation = snapshot[i].Attributes.NibRotation;
+    targets[i].ShapeSource = snapshot[i].ShapeSource;
     targets[i].InkWash = snapshot[i].InkWash;
     targets[i].InkWashSeed = snapshot[i].InkWashSeed;
     const data = snapshot[i].exportObjectFrame();

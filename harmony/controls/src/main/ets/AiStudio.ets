@@ -162,15 +162,8 @@ export struct AiCaptureOverlay {
       // 顶部指令条
       Row({ space: 10 }) {
         Stack({ alignContent: Alignment.Center }) {
-          Circle()
-            .width(30)
-            .height(30)
-            .fill('#3338E1FF')
-          Circle()
-            .width(30)
-            .height(30)
-            .stroke(AI_CYAN)
-            .strokeWidth(1)
+          Row().width(30).height(30).backgroundColor('#3338E1FF')
+            .border({ radius: 15, width: 1, color: AI_CYAN })
           Text('AI')
             .fontSize(11)
             .fontColor(AI_CYAN)

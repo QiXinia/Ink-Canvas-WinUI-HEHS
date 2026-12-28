@@ -13,13 +13,19 @@ async function inflateEntry(data: Uint8Array, size: number): Promise<Uint8Array>
     nextOut: output,
     availableOut: output.byteLength
   };
-  await api.inflateInit2(stream, -15);
+  const initialized = await api.inflateInit2(stream, -15);
+  if (initialized !== zlib.ReturnStatus.OK) throw new Error('画板 ZIP 解压初始化失败');
   try {
     const status = await api.inflate(stream, zlib.CompressFlushMode.FINISH);
-    if (status !== zlib.ReturnStatus.STREAM_END || stream.totalOut !== size) {
+    // ArkTS supplies the buffers. The native Zip instance owns the stream
+    // counters and does not mirror them into the options object on all devices.
+    const result = await api.getZStream();
+    const produced = result.totalOut ?? stream.totalOut;
+    if (status !== zlib.ReturnStatus.STREAM_END || produced !== size) {
+      console.warn('[InkCanvas] ZIP stream status=' + status + ', produced=' + produced + ', expected=' + size);
       throw new Error('画板 ZIP 解压失败');
     }
-    return new Uint8Array(stream.nextOut ?? output, 0, size);
+    return new Uint8Array(output, 0, size);
   } finally {
     await api.inflateEnd(stream);
   }

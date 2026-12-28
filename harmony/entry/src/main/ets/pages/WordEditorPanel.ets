@@ -115,6 +115,7 @@ export struct WordEditorPanel {
       Row() {}.width('100%').height('100%').backgroundColor('#66000000').hitTestBehavior(HitTestMode.Block)
       Column({ space: this.compact() ? 6 : 12 }) {
         Row({ space: 6 }) {
+          this.Action(t('dialogs.common.back'), WindowsGlyph.Back, '←', true, () => this.onClose(this.index < 0))
           Text(t('app.office.wordBody') + (this.index >= 0 ? ' · ' + (this.index + 1) : ''))
             .fontSize(18).fontWeight(FontWeight.Medium).fontColor(themeTokens(this.dark).textPrimary)
             .layoutWeight(1).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -123,7 +124,6 @@ export struct WordEditorPanel {
               .accessibilityText(t('app.office.unsavedChanges.title'))
           }
           this.Action(t('app.courseware.saveAsDocx'), WindowsGlyph.SaveStrokes, '↓', true, () => this.onSave())
-          this.Action(t('dialogs.common.close'), WindowsGlyph.Close, '×', true, () => this.onClose(true))
         }.width('100%')
         if (this.index < 0) {
           this.Paragraphs()

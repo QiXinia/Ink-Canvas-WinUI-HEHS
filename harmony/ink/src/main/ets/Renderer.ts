@@ -71,6 +71,7 @@ export interface SelectionOverlay {
   Bounds: number[];
   RotationRadians: number;
   Handles: HandlePoint[];
+  ScreenSpace?: boolean;
 }
 
 export class InkScene {

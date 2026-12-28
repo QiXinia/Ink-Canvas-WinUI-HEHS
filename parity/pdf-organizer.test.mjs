@@ -1,9 +1,53 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { renderMatrix4Values, transformedBounds } from '../harmony/features/src/main/ets/board/BoardElementMath.ts';
 import { PdfPagePlan, InkDocument, InkPoint, InkStroke, StrokeAttributes, transformPointByMatrix } from '@inkcanvas/core';
 import { loadAdapter } from './node/arkts-adapter.mjs';
 import { BoardDocument } from '../harmony/features/src/main/ets/board/BoardDocument.ts';
-import { transformedBounds } from '../harmony/features/src/main/ets/board/BoardElementMath.ts';
+import { PageGallery } from '../harmony/controls/src/main/ets/PageGallery.ts';
+
+test('gallery keeps the last page, selection markers and rotated thumbnail in bounds across window sizes', () => {
+  for (const [w, h] of [[320, 560], [360, 800], [480, 320], [740, 320], [650, 480], [800, 1280], [1440, 920]]) {
+    const g = new PageGallery(w, h);
+    assert.ok(g.columns >= 2 && g.columns <= 5);
+    assert.ok(g.columns * (g.cell + g.gap) - g.gap + 2 * g.padding <= g.width);
+    assert.ok(g.width <= w && g.height <= h && g.cell > 92);
+    assert.equal(g.row(1999), Math.ceil(2000 / g.columns) - 1);
+    assert.equal(g.dragPosition(0, g.cell + g.gap, 10, 2000), 1);
+    assert.equal(g.dragPosition(1, -5, g.preview + 33 + g.gap, 2000), g.columns);
+    assert.equal(g.dragPosition(1, -1000, -1000, 2000), 0);
+    assert.equal(g.dragPosition(1999, 1200, 1800, 2000), 1999);
+  }
+});
+
+test('drag selection can shrink, undo reorder, invert and return to an unchanged PDF without false discard prompts', () => {
+  const plan = new PdfPagePlan(2000, 2);
+  assert.equal(plan.changed, false);
+  plan.selectSpan(6, 8, [2], false);
+  assert.deepEqual(plan.selected, [2, 6, 7, 8]);
+  plan.selectSpan(6, 5, [2], false);
+  assert.deepEqual(plan.selected, [2, 5, 6]);
+  plan.selectSpan(6, 5, plan.selected, true);
+  assert.deepEqual(plan.selected, [2]);
+  plan.invertSelection();
+  assert.equal(plan.selected.length, 1999);
+  assert.equal(plan.changed, false);
+  plan.invertSelection();
+  plan.move(-1);
+  assert.equal(plan.changed, true);
+  plan.selectSpan(1, 2, [], false);
+  assert.deepEqual(plan.selected, [2, 1]);
+  plan.rotate(-90);
+  assert.equal(plan.rotations[2], 270);
+  plan.undo();
+  assert.equal(plan.changed, true);
+  plan.undo();
+  assert.equal(plan.changed, false);
+  plan.remove();
+  assert.equal(plan.changed, true);
+  plan.reset();
+  assert.equal(plan.changed, false);
+});
 
 const { pdfBoardPage, pdfBoardTransform } = await loadAdapter(
   new URL('../harmony/entry/src/main/ets/pages/PdfBoardImport.ets', import.meta.url), {});
@@ -38,6 +82,15 @@ test('PDF board import keeps all rotations, pressure, empty layers and grouped s
     assert.ok(Math.abs(copy.Points[1].X - 600) < 1e-5 && Math.abs(copy.Points[1].Y - 400) < 1e-5);
     const center = transformPointByMatrix(view, 500, 750);
     assert.ok(Math.abs(center.X - 600) < 1e-5 && Math.abs(center.Y - 400) < 1e-5);
+    for (const density of [1, 1.5, 2, 3]) {
+      const mat = renderMatrix4Values(0, 0, asset.Width, asset.Height, asset.Transform, density);
+      for (const [x, y] of [[500, 750], [0, 0], [1000, 1500]]) {
+        const world = transformPointByMatrix(view, x, y);
+        const xPx = density * (500 + (x - 500) * mat[0] + (y - 750) * mat[4]) + mat[12];
+        const yPx = density * (750 + (x - 500) * mat[1] + (y - 750) * mat[5]) + mat[13];
+        assert.ok(Math.abs(xPx / density - world.X) < 1e-5 && Math.abs(yPx / density - world.Y) < 1e-5);
+      }
+    }
     assert.equal(copy.Points[0].Pressure, .75);
     assert.equal(copy.InkLayerIndex, 2);
     assert.notEqual(copy.Id, stroke.Id);

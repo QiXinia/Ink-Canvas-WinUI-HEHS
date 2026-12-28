@@ -5,15 +5,15 @@ import { transformPdfInk } from './PdfEditableInk';
 // Courseware coordinates use a width of 1000. Apply exactly the same fit and quarter-turn to
 // the page image and to editable strokes, without re-encoding or flattening the latter.
 export function pdfBoardTransform(width: number, height: number, rotation: number,
-  availableWidth: number, availableHeight: number): Matrix3x2 {
+  availableWidth: number, availableHeight: number, topInset: number = 0): Matrix3x2 {
   if (![width, height, availableWidth, availableHeight].every((n: number) => Number.isFinite(n) && n > 0) ||
     ![0, 90, 180, 270].includes(rotation)) throw new RangeError('Invalid PDF dimensions');
   const swapped = rotation === 90 || rotation === 270;
   const w = swapped ? height : width;
   const h = swapped ? width : height;
-  const scale = Math.min(availableWidth * 0.9 / w, availableHeight * 0.82 / h);
+  const scale = Math.min(availableWidth * 0.94 / w, availableHeight * 0.94 / h);
   const left = (availableWidth - w * scale) / 2;
-  const top = (availableHeight - h * scale) / 2;
+  const top = topInset + (availableHeight - h * scale) / 2;
   if (rotation === 90) return new Matrix3x2(0, scale, -scale, 0, left + w * scale, top);
   if (rotation === 180) return new Matrix3x2(-scale, 0, 0, -scale, left + w * scale, top + h * scale);
   if (rotation === 270) return new Matrix3x2(0, -scale, scale, 0, left, top + h * scale);

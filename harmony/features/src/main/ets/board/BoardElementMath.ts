@@ -96,7 +96,8 @@ export function renderMatrix4Values(
   top: number,
   width: number,
   height: number,
-  transform: number[] | null
+  transform: number[] | null,
+  pixelsPerVp: number = 1
 ): number[] {
   const m6 = renderMatrix(left, top, transform);
   // renderMatrix 已经把世界坐标中的 left/top 换算为局部平移。
@@ -110,6 +111,6 @@ export function renderMatrix4Values(
     m6[0], m6[1], 0, 0,
     m6[2], m6[3], 0, 0,
     0, 0, 1, 0,
-    dx, dy, 0, 1
+    dx * pixelsPerVp, dy * pixelsPerVp, 0, 1
   ];
 }

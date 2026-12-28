@@ -12,6 +12,12 @@ export interface FloatingBarButton {
   DefaultEnabled: boolean;
 }
 
+export function isInkEditingCommand(id: string): boolean {
+  return id === 'pen' || id === 'highlighter' || id === 'laser' || id === 'clear' || id === 'clearAndMouse' ||
+    id.startsWith('eraser') || id === 'select' || id === 'shapes' || id === 'undo' || id === 'redo' ||
+    id === 'saveAnnotatedPdf';
+}
+
 // Glyph 为系统符号回退使用的 Segoe ID。FluentCodepoint 与 Windows 工具栏共用。
 export const FLOATING_BAR_BUTTONS: FloatingBarButton[] = [
   { Id: 'mouse', LabelKey: 'floatingBar.mouse.label', Glyph: '', FluentCodepoint: WindowsGlyph.Cursor, TooltipKey: 'floatingBar.mouse.tooltip', Shortcut: 'Alt+Q', DefaultVisible: true, DefaultEnabled: true },

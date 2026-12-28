@@ -5,6 +5,7 @@ import type { common } from '@kit.AbilityKit';
 import type { BusinessError } from '@kit.BasicServicesKit';
 import { t } from '@inkcanvas/core';
 import { previewCorners, trackPaper } from './PaperTracker';
+import { inkCastCameraJpeg } from './InkCastCameraFrame';
 
 export interface PaperCameraInfo {
   width: number;
@@ -48,6 +49,7 @@ export class LivePaperCamera {
   private stopped: boolean = false;
   private running: boolean = false;
   private lastRead: number = 0;
+  private lastShare: number = 0;
   private corners: number[] = [];
   private rotation: number = 0;
   private mirrored: boolean = false;
@@ -57,6 +59,7 @@ export class LivePaperCamera {
   onPaper: (corners: number[]) => void = () => {};
   onPhoto: (bytes: Uint8Array) => void = () => {};
   onError: (message: string) => void = () => {};
+  onLiveFrame: ((bytes: ArrayBuffer) => void) | null = null;
 
   async open(context: common.UIAbilityContext, surface: string, index: number): Promise<void> {
     if (this.opening !== null || this.stopped || !surface) throw new Error(t('modules.other.visualizer.camera.notDetected'));
@@ -127,6 +130,9 @@ export class LivePaperCamera {
       await this.attachAnalysis(manager, session, analysis);
     }
     if (this.stopped) return;
+    if (this.onLiveFrame !== null && this.analysis === null) {
+      throw new Error(t('modules.other.visualizer.camera.noColorStream'));
+    }
     await session.commitConfig();
     if (this.stopped) return;
     try {
@@ -185,6 +191,11 @@ export class LivePaperCamera {
         data.rowStride[0], data.pixelStride[0] || 1);
       this.corners = previewCorners(points, this.corners, this.rotation, this.mirrored);
       this.onPaper(this.corners);
+      if (this.onLiveFrame !== null && Date.now() - this.lastShare >= 220) {
+        this.lastShare = Date.now();
+        const bytes = await inkCastCameraJpeg(received, this.rotation, this.mirrored);
+        if (!this.stopped) this.onLiveFrame(bytes);
+      }
     } catch { /* Dropped frames do not stop the display stream. */ }
     finally {
       if (received !== null) {

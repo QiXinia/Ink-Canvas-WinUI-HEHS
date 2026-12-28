@@ -3,15 +3,22 @@ import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
-import { InkDocument, InkPoint, InkStroke, StrokeAttributes, UndoStack, identityMatrix, matrixFromArray,
+import { InkColor, InkDocument, InkPoint, InkStroke, StrokeAttributes, UndoStack, identityMatrix, matrixFromArray,
   matrixToArray } from '@inkcanvas/core';
 import { InkController, InkTool } from '@inkcanvas/ink';
-import { BoardDocument } from '../harmony/features/src/main/ets/board/BoardDocument.ts';
+import { PointerKind, PointerSample } from '../harmony/ink/src/main/ets/ControllerTypes.ts';
+import { isInkEditingCommand } from '../harmony/controls/src/main/ets/FloatingBarCatalog.ts';
+import { BoardBackground, BoardDocument, backgroundName, boardPaper } from '../harmony/features/src/main/ets/board/BoardDocument.ts';
+import { boardNativeText } from '../harmony/features/src/main/ets/board/BoardNativeText.ts';
+import { transformedBounds } from '../harmony/features/src/main/ets/board/BoardElementMath.ts';
+import { boardPreview } from '../harmony/controls/src/main/ets/BoardPreview.ts';
 import { BoardSelectionElement } from '../harmony/features/src/main/ets/board/BoardSelectionElement.ts';
 import { CoursewareSession } from '../harmony/features/src/main/ets/courseware/CoursewareSession.ts';
 import { documentViewport } from '../harmony/controls/src/main/ets/MobileLayout.ts';
+import { supportsWritingBar, writingViewport } from '../harmony/controls/src/main/ets/TabletLayout.ts';
 import * as grants from '../harmony/entry/src/main/ets/pages/IncomingCourseware.ts';
 import { CoursewareReturn } from '../harmony/entry/src/main/ets/pages/CoursewareReturn.ts';
+import { DocumentScroll } from '../harmony/entry/src/main/ets/pages/DocumentScroll.ts';
 
 const local = name => readFileSync(new URL('../' + name, import.meta.url), 'utf8').replaceAll('\r', '');
 const main = path => local('harmony/entry/src/main/' + path);
@@ -123,11 +130,19 @@ function handler(name) {
   assert.ok(start >= 0 && end > start, name);
   return source.slice(start, end + 4);
 }
-const handlers = ['canReceiveDocument', 'workspaceHasContent', 'writingInProgress', 'receiveDocument', 'onBackPress',
-  'handleKey', 'openBoard', 'exitBoard', 'syncBoard', 'toggleSideBoard', 'rememberBoardPage', 'canReplaceCourseware',
-  'startCourseware', 'exitCourseware', 'openPdfCourseware', 'openCourseware', 'cancelCoursewarePassword',
+const handlers = ['canReceiveDocument', 'workspaceHasContent', 'writingInProgress', 'receiveDocument', 'onBackPress', 'showStart',
+  'writingLayout', 'writingCommand', 'reflowWriting', 'switchWritingBar', 'setWritingSize', 'closeSettingsPage',
+  'chooseShape', 'chooseBoardColor', 'toolOptions', 'activeEraserDiameter', 'changeEraserDiameter',
+  'changeFingerPan',
+  'handleKey', 'openBoard', 'exitBoard', 'syncBoard', 'applyInkColor', 'toggleSideBoard', 'rememberBoardPage', 'canReplaceCourseware',
+  'startCourseware', 'exitCourseware', 'openPdfCourseware', 'loadPdfCourseware', 'openCourseware', 'cancelCoursewarePassword',
   'deleteImportedPdf', 'prepareBoardInsertion', 'documentViewport', 'updateCoursewareTransform', 'unlockCoursewarePdf',
-  'incomingChanged', 'onPageShow', 'onPageHide'];
+  'incomingChanged', 'onPageShow', 'onPageHide', 'undoAction', 'redoAction', 'syncHistoryButtons',
+  'clearBoardPage', 'confirmPageRemoval', 'showCoursewarePage', 'setPdfReadingMode', 'resetCoursewareViewport',
+  'toolAvailable', 'handleAction', 'handleMobileCommand', 'leaveMobileSheet', 'handleBoardCommand', 'clampBarToWindow', 'switchBoardLayer',
+  'addBoardLayer', 'syncBoardLayers', 'confirmLayerRemoval', 'askDecision', 'finishDecision',
+  'zoomCourseware', 'fitCourseware', 'routeDocumentTouch', 'moveDocument', 'stopDocumentScroll', 'openPageOrganizer',
+  'boardNavigate', 'remainingBoardBytes', 'boardBackgroundColor', 'previewBoardPage', 'setBoardPaper', 'hasBoardGrid'];
 const pageSource = compile('class TestPage {\n' + handlers.map(handler).join('\n') + '\n}');
 const pdfWriter = local('harmony/platform/src/main/ets/pdf/PdfAnnotationWriter.ets');
 const placement = pdfWriter.slice(pdfWriter.indexOf('function containPlacement('), pdfWriter.indexOf('\n}', pdfWriter.indexOf('function containPlacement(')) + 2);
@@ -137,12 +152,18 @@ const PdfOpenResult = { Opened: 1, PasswordRequired: 2, Invalid: 3, Unavailable:
 function page(kit = {}) {
   const toasts = [], deleted = [];
   const p = runInNewContext(pageSource + '\nnew TestPage()', {
-    ...grants, matrixToArray, matrixFromArray, identityMatrix, CoursewareReturn, CoursewareSession, UndoStack,
-    documentViewport, containPlacement, setTimeout: callback => queueMicrotask(callback),
-    boardPaper: (_, background) => background, t: key => key, getContext: () => context,
+    ...grants, matrixToArray, matrixFromArray, identityMatrix, CoursewareReturn, CoursewareSession, UndoStack, InkTool,
+    documentViewport, supportsWritingBar, writingViewport, SETTINGS_WIDE_MIN_WIDTH: 740,
+    containPlacement, InkColor, BoardBackground, BoardDocument, PointerKind, isInkEditingCommand,
+    setTimeout: callback => queueMicrotask(callback),
+    boardNativeText, transformedBounds, boardPreview, MAX_BOARD_BYTES: 1024 * 1024,
+    boardPaper, backgroundName, t: key => key, getContext: () => context,
     promptAction: { showToast: item => toasts.push(item.message) },
-    KeyType: { Down: 1 }, KeyCode: { KEYCODE_ESCAPE: 2 }, PdfOpenResult,
-    util: { generateRandomUUID: () => 'test' }, OFFICE_TYPES: ['docx', 'pptx'], MAX_DOCUMENT: 50331648,
+    KeyType: { Down: 1 }, KeyCode: { KEYCODE_ESCAPE: 2 }, PdfOpenResult, SettingsPage: { Touch: 2, General: 0 },
+    TouchType: { Down: 1, Move: 2, Up: 3, Cancel: 4 },
+    util: { generateRandomUUID: () => 'test' }, OFFICE_TYPES: ['docx', 'pptx'], MAX_DOCUMENT: contract.documentBytes,
+    MAX_PDF_DOCUMENT: contract.pdf.documentBytes, MAX_PDF_PAGES: contract.pdf.maxPages,
+    canIUse: () => true, fileIo: { statSync: () => ({ size: 1024 }) },
     allowsOfficeRecovery: async () => true, importCoursewareFile: async () => 'fresh',
     ...kit
   });
@@ -155,11 +176,16 @@ function page(kit = {}) {
     storage: { delete: file => deleted.push(file), fullPathPublic: file => '/sandbox/' + file },
     incomingCourseware: '', barPointerId: -1, formulaPointer: -1, dragAsset: null, coursewareReturn: null,
     getUIContext: () => ({ getHostContext: () => context }), updatePdfHighlights: noop,
-    pdfReading: null, coursewarePanX: 0, coursewarePanY: 0, coursewareZoom: 1,
+    pdfReading: null, pdfPanPoints: new Map(), coursewarePanX: 0, coursewarePanY: 0, coursewareZoom: 1,
+    scrollMotion: new DocumentScroll(), scrollTicket: 0,
     inkCastForeground: { setVisible: noop }, flushCoursewareCheckpoint: noop, scheduleCoursewareCheckpoint: noop,
     pptAudioPlayer: null, videoControllers: new Map(), classroomPanel: '', pptMediaPath: '',
     overlayBlocksInk: () => !!p.overlay, wordDraftChanged: () => false, coursewareBusy: false,
-    settings: { behavior: {} }, windowWidth: 320, windowHeight: 240,
+    settings: { appearance: {}, behavior: {}, canvas: {}, gesture: { isEnableTwoFingerZoom: true } },
+    windowWidth: 320, windowHeight: 240,
+    writingActions: false, writingFocus: false, writingPages: false, pdfOrganizerBack: 0,
+    selectedShape: -1,
+    touchSettings: noop, applyPenWidths: noop,
     closeFormulaEditor: noop, finishFormulaDrag: noop, finishImageDrag: noop, releaseBoardPixelMaps: noop,
     applyGestures: noop, refreshScene: noop, refreshNativeBoardObjects: noop, resetOfficePage: noop,
     closePdfSearch: noop, clearPdfReading: noop, detachCoursewareRecovery: noop, closeAssistant: noop,
@@ -169,6 +195,181 @@ function page(kit = {}) {
   });
   return p;
 }
+test('default pen follows the visible paper without overwriting an explicit shade or a highlighter', () => {
+  const p = page();
+  p.mainBoard.Background = BoardBackground.Black;
+  p.openBoard();
+  assert.equal(p.currentPacked, 0xffffffff);
+  for (const paper of [BoardBackground.White, BoardBackground.Cream, BoardBackground.Grid, BoardBackground.Green]) {
+    p.mainBoard.Background = paper;
+    p.syncBoard();
+    assert.equal(p.currentPacked, paper === BoardBackground.Green ? 0xffffffff : 0xff000000);
+  }
+  p.exitBoard();
+  assert.equal(p.currentPacked, 0xff000000);
+  assert.equal(p.settings.canvas.penColor, undefined);
+  p.dark = true;
+  p.applyInkColor();
+  assert.equal(p.currentPacked, 0xffffffff);
+  p.settings.canvas.penColor = 0xff0067c0;
+  p.openBoard();
+  assert.equal(p.currentPacked, 0xff0067c0);
+  p.controller.Tool = InkTool.Highlighter;
+  p.applyInkColor();
+  assert.equal(p.currentPacked, 0xffeab308);
+});
+
+test('start actions stay off documents, ink and transparent overlays, and Back unwinds the library first', () => {
+  const p = page();
+  p.windowWidth = 1280;
+  p.windowHeight = 840;
+  assert.equal(p.showStart(), true);
+  for (const key of ['transparentAnnotate', 'canClear', 'canUndo', 'canRedo', 'collapsed',
+    'desktopToolbarOpen', 'assistantOpen', 'overlay', 'boardFileBusy']) {
+    p[key] = true;
+    assert.equal(p.showStart(), false, key);
+    p[key] = false;
+  }
+  for (const mode of ['courseware', 'board']) {
+    p.mode = mode;
+    assert.equal(p.showStart(), false);
+  }
+  p.mode = 'annotate';
+  p.libraryOpen = p.libraryNaming = p.libraryBusy = true;
+  assert.ok(p.onBackPress() && p.libraryOpen && p.libraryNaming);
+  p.libraryBusy = false;
+  assert.ok(p.onBackPress() && p.libraryOpen && !p.libraryNaming);
+  assert.ok(p.onBackPress() && !p.libraryOpen);
+  assert.equal(p.showStart(), true);
+  assert.ok(p.onBackPress() && !p.showStart());
+  assert.equal(p.onBackPress(), false);
+});
+
+test('system Back and Escape unwind only the top surface before leaving a side board or the main board', () => {
+  const p = page();
+  p.windowWidth = 1376;
+  p.windowHeight = 860;
+  p.openBoard();
+  p.toggleSideBoard();
+  p.switchWritingBar(true);
+  p.writingCommand('rail');
+  p.writingCommand('focus');
+  p.settingsOpen = p.settingsSearching = p.paletteOpen = true;
+  const escape = () => p.handleKey({ type: 1, keyCode: 2 });
+  escape();
+  assert.ok(p.settingsOpen && !p.settingsSearching && p.paletteOpen);
+  assert.ok(p.onBackPress() && !p.settingsOpen && p.paletteOpen);
+  escape();
+  assert.ok(!p.paletteOpen && p.writingFocus && p.writingPages);
+  assert.ok(p.onBackPress() && !p.writingFocus && p.writingPages);
+  escape();
+  assert.ok(!p.writingPages && p.sideBoardOpen);
+  p.boardFileBusy = true;
+  assert.ok(p.onBackPress() && p.sideBoardOpen);
+  p.boardFileBusy = false;
+  assert.ok(p.onBackPress() && !p.sideBoardOpen && p.boardOpen);
+  escape();
+  assert.ok(!p.boardOpen && p.mode === 'annotate');
+});
+
+test('page organizer receives Escape and Back so the editor can protect drafts and cancel import safely', () => {
+  const p = page();
+  p.mode = 'courseware';
+  p.pdfOrganizerOpen = p.paletteOpen = true;
+  p.handleKey({ type: 1, keyCode: 2 });
+  assert.ok(p.pdfOrganizerOpen && p.paletteOpen && p.pdfOrganizerBack === 1);
+  p.pdfExportBusy = true;
+  assert.ok(p.onBackPress() && p.pdfOrganizerBack === 1);
+  p.pdfImportProgress = '1/10';
+  assert.ok(p.onBackPress() && p.pdfImportCancelled && p.pdfOrganizerBack === 1);
+  p.pdfImportProgress = '';
+  p.pdfExportBusy = false;
+  assert.ok(p.onBackPress() && p.pdfOrganizerBack === 2);
+});
+
+test('toolbar Back dismisses the panel, cancels a partial shape without a stroke and then returns home', () => {
+  const p = page();
+  p.openBoard();
+  p.mobileSheet = 'more';
+  p.selectedShape = 13;
+  p.handleMobileCommand('shapes');
+  assert.ok(p.shapeOpen && !p.mobileSheet);
+  p.handleMobileCommand('navigateBack');
+  assert.ok(!p.shapeOpen && p.boardOpen);
+  p.chooseShape(24, true);
+  p.settings.gesture.singleFingerPan = true;
+  assert.equal(p.routeDocumentTouch(1, { Id: 2, X: 12, Y: 12, Kind: PointerKind.Touch }), false);
+  p.chooseBoardColor(0xff0aba11);
+  p.taperIndex = 7;
+  p.setWritingSize(5);
+  assert.equal(p.widthMenu, 5);
+  assert.equal(p.currentPacked, 0xff0aba11);
+  assert.ok(p.controller.Tool === InkTool.Shape && p.controller.StickyShape);
+  const pt = (x,y,t) => new PointerSample(2, x, y, 0.5, 0, 0, PointerKind.Pen, t);
+  const draw = canceled => {
+    p.controller.onPointerDown(pt(20, 120, 1));
+    p.controller.onPointerMove(pt(90, 190, 30));
+    p.controller.onPointerUp(pt(135, 215, 60), canceled);
+  };
+  draw(true);
+  assert.equal(p.controller.ShapePreview.length, 0);
+  draw(false);
+  assert.ok(p.controller.ShapePreview.length);
+  p.handleMobileCommand('navigateBack');
+  assert.equal(p.controller.Tool, InkTool.Pen);
+  assert.equal(p.controller.ShapePreview.length, 0);
+  assert.equal(p.controller.Document.Count, 0);
+  assert.equal(p.controller.History.UndoCount, 0);
+  assert.ok(p.boardOpen);
+  p.handleMobileCommand('navigateBack');
+  assert.ok(!p.boardOpen && p.mode === 'annotate');
+});
+
+test('shape navigation dismisses polygons, the named library and the toolbar popup in order', () => {
+  const p = page();
+  p.openBoard();
+  p.toolOptions('shapes');
+  p.shapeLibrary = true;
+  p.shapePolygons = true;
+  p.handleMobileCommand('navigateBack');
+  assert.ok(!p.shapePolygons && p.shapeLibrary && p.shapeOpen);
+  assert.ok(p.onBackPress() && !p.shapeLibrary && p.shapeOpen);
+  p.handleMobileCommand('navigateBack');
+  assert.ok(!p.shapeOpen && p.boardOpen);
+  p.toolOptions('shapes');
+  p.shapeLibrary = true;
+  p.chooseShape(24, true);
+  assert.ok(!p.shapeLibrary && !p.shapeOpen && p.controller.StickyShape);
+  assert.ok(p.onBackPress() && p.controller.Tool === InkTool.Pen && p.boardOpen);
+});
+
+test('tablet tools restore the last shape, keep marker and wash widths separate, and clamp eraser size', () => {
+  const p = page();
+  p.openBoard();
+  p.handleMobileCommand('shapes');
+  assert.ok(p.shapeOpen);
+  p.chooseShape(13, true);
+  assert.equal(p.controller.Tool, InkTool.Shape);
+  assert.ok(p.controller.StickyShape && !p.shapeOpen);
+  p.handleMobileCommand('pen');
+  p.handleMobileCommand('shapes');
+  assert.ok(!p.shapeOpen && p.controller.Tool === InkTool.Shape && !p.controller.StickyShape);
+  p.handleMobileCommand('shapes');
+  assert.ok(p.shapeOpen);
+  p.toolOptions('highlighter');
+  assert.ok(p.paletteOpen && p.paletteHighlighter && !p.shapeOpen);
+  p.setWritingSize(36);
+  p.toolOptions('pen');
+  p.taperIndex = 7;
+  p.setWritingSize(60);
+  assert.equal(p.settings.canvas.highlighterWidth, 18);
+  assert.equal(p.settings.canvas.InkWashWidth, 60);
+  for (const [v,r] of [[0,5],[112.5,56.25],[3e7,100],[NaN,100]]) {
+    p.changeEraserDiameter(v);
+    assert.equal(p.controller.EraserRadius, r);
+  }
+});
+
 function stroke() {
   const ink = new InkStroke(new StrokeAttributes());
   ink.restorePoints([new InkPoint(5, 5, .6, 2, 32), new InkPoint(72, 40, .8, 3, 90)]);
@@ -178,6 +379,438 @@ function stroke() {
 function start(p, kind = 'docx') {
   p.startCourseware(archive(), 2, 1, 'fixture.' + kind, kind, false, {});
 }
+
+test('board page cards preserve negative coordinates, visible ink, large object fallbacks and bounded work', () => {
+  const p = page();
+  p.openBoard();
+  const record = p.board.Current;
+  const ink = stroke();
+  p.controller.InsertStrokes([ink], 'line');
+  record.Name = 'Lesson';
+  record.Images = [{ Name: 'A', ContentType: 'image/png', Data: 'AA==', Width: 48, Height: 40, Left: -90,
+    Top: -20, Transform: [1, 0, 0, 1, 4, 8] }];
+  record.Media = [{ Name: 'B', ContentType: 'video/mp4', Data: '', PosterData: 'A'.repeat(2 ** 21), Width: 48,
+    Height: 56, Left: 270, Top: 200, Transform: null }];
+  record.TextObjects = [{ Content: 'Note', Left: 160, Top: 60 }];
+  record.FormulaObjects = [{ Latex: 'x^2', Left: 210, Top: 80 }];
+  p.handleMobileCommand('pages');
+  const model = p.previewBoardPage(0, 144, 88);
+  assert.equal(model.name, '1 · Lesson');
+  assert.equal(model.paths.length, 1);
+  assert.equal(model.paths[0].points.length, 4);
+  assert.deepEqual([...model.items.map(item => item.label)], ['A', 'B', 'Note', 'x^2']);
+  assert.equal(model.items[0].source, 'data:image/png;base64,AA==');
+  assert.equal(model.items[1].source, '');
+  for (const { box } of model.items) {
+    assert.ok(box[0] >= 3.999 && box[1] >= 3.999 && box[2] < 140.001 && box[3] < 84.001);
+  }
+  assert.equal(record.Images[0].Left, -90);
+  const long = stroke();
+  long.restorePoints(Array.from({ length: 250 }, (_, i) => new InkPoint(i, 2 * i, 1, 2, i)));
+  const many = boardPreview('many', '#fff', Array(10000).fill(long), Array(3000).fill(model.items[0]), 120, 70, [300, 500]);
+  assert.equal(many.items.length, 40);
+  assert.equal(many.paths.length, 160);
+  assert.equal(many.paths[0].points.length, 80);
+  assert.ok(many.paths[0].points.at(-1) > 65);
+  assert.equal(long.Count, 250);
+});
+
+test('duplicate and reorder preserve the selected page, independent content, history, layers and byte limits', () => {
+  const p = page({ util: { generateRandomUUID: () => '' } });
+  p.openBoard();
+  const original = p.board.Current;
+  p.handleMobileCommand('layerAdd');
+  p.controller.InsertStrokes([stroke()], 'original');
+  original.Document.Strokes[0].FileId = 'old-id';
+  p.handleMobileCommand('layerAdd');
+  const originalEdits = p.controller.History.UndoCount;
+  assert.equal(originalEdits, 3); // Two layer additions and the stroke between them.
+  original.TextObjects = [{ Content: 'note', Transform: [1, 0, 0, 1, 7, 8] }];
+  original.FormulaObjects = [{ Latex: 'x' }];
+  original.Images = [{ Id: 'pic', Data: 'AAAA', Transform: [1, 0, 0, 1, 20, 30] }];
+  original.Media = [{ Id: 'video', Data: 'BBBB', Transform: null }];
+  p.handleMobileCommand('pages');
+  p.handleMobileCommand('duplicatePage');
+  const copy = p.board.Current;
+  assert.equal(p.boardPageCount, 2);
+  assert.equal(p.activeInkLayer, 2);
+  assert.equal(p.inkLayerCount, 3);
+  assert.notEqual(copy, original);
+  assert.notEqual(copy.Document.Strokes[0], original.Document.Strokes[0]);
+  assert.notEqual(copy.Document.Strokes[0].Attributes, original.Document.Strokes[0].Attributes);
+  assert.equal(copy.Document.Strokes[0].FileId, null);
+  assert.notEqual(copy.Images[0].Id, 'pic');
+  assert.notEqual(copy.Media[0].Id, 'video');
+  assert.notEqual(copy.Images[0].Transform, original.Images[0].Transform);
+  assert.notEqual(copy.ViewTransform, original.ViewTransform);
+  assert.notEqual(copy.Viewport, original.Viewport);
+  copy.TextObjects[0].Transform[4] = 0;
+  copy.FormulaObjects[0].Latex = 'y';
+  assert.equal(original.TextObjects[0].Transform[4], 7);
+  assert.equal(original.FormulaObjects[0].Latex, 'x');
+  assert.equal(p.controller.History.UndoCount, 0);
+  p.controller.InsertStrokes([stroke()], 'extra');
+  p.handleMobileCommand('pageMoveUp');
+  assert.equal(p.board.Current, copy);
+  assert.equal(p.boardIndex, 0);
+  assert.equal(p.controller.Document.Count, 2);
+  p.undoAction();
+  assert.equal(copy.Document.Count, 1);
+  p.handleMobileCommand('jump:1');
+  assert.equal(p.board.Current, original);
+  assert.equal(p.controller.History.UndoCount, originalEdits);
+  p.handleMobileCommand('jump:0');
+  p.redoAction();
+  assert.equal(copy.Document.Count, 2);
+  assert.equal(original.Document.Count, 1);
+  p.handleMobileCommand('pageMoveDown');
+  assert.equal(p.boardIndex, 1);
+  assert.equal(p.board.Current, copy);
+  for (const index of [0.5, -1, 1, 2, NaN]) assert.equal(p.board.moveCurrentPage(index), false);
+  copy.Media[0].Data = 'A'.repeat(800000);
+  p.handleMobileCommand('duplicatePage');
+  assert.equal(p.boardPageCount, 2);
+  assert.equal(p.toasts.at(-1), 'modules.pdf.module.importTooLarge');
+  while (p.board.PageCount < 99) p.board.addPage();
+  assert.equal(p.board.duplicateCurrentPage('another'), false);
+});
+
+test('board undo follows ink and media in edit order and keeps a separate redo branch for each page', async () => {
+  const p = page();
+  p.refreshScene = () => p.syncHistoryButtons();
+  const c = p.controller;
+  c.Invalidated = p.refreshScene;
+  p.openBoard();
+  const original = p.board.Current, first = stroke(), last = stroke(), image = { Id: 'sample' };
+  assert.ok(!p.canUndo && !p.canClear);
+  c.InsertStrokes([first], 'first');
+  original.Images.push(image);
+  original.History.push({ name: 'insert', redo: () => original.Images.push(image), undo: () => original.Images.pop() });
+  c.InsertStrokes([last], 'last');
+  assert.equal(c.History.UndoCount, 3);
+  p.undoAction();
+  assert.deepEqual(c.Document.Strokes, [first]);
+  assert.deepEqual(original.Images, [image]);
+  p.undoAction();
+  assert.equal(original.Images.length, 0);
+  assert.ok(p.canUndo && p.canRedo && p.canClear);
+  p.handleBoardCommand('pageAdd');
+  assert.ok(!p.canUndo && !p.canRedo && !p.canClear);
+  c.InsertStrokes([stroke()], 'other page');
+  p.board.navigate(-1);
+  p.syncBoard();
+  p.redoAction();
+  assert.deepEqual(original.Images, [image]);
+  p.redoAction();
+  assert.deepEqual(c.Document.Strokes, [first, last]);
+  p.confirmPageRemoval(true);
+  assert.equal(p.yesNoOpen, true);
+  p.finishDecision(true);
+  assert.ok(!p.canClear && p.canUndo);
+  p.undoAction();
+  assert.deepEqual(original.Images, [image]);
+  assert.deepEqual(c.Document.Strokes, [first, last]);
+  c.InsertStrokes([stroke()], 'new branch');
+  assert.equal(p.canRedo, false);
+  p.confirmPageRemoval(true);
+  p.board.navigate(1);
+  p.syncBoard();
+  p.finishDecision(true);
+  assert.equal(c.Document.Count, 1);
+  p.undoAction();
+  assert.equal(c.Document.Count, 0);
+  assert.equal(original.Document.Count, 3);
+});
+
+test('switching Word or slide pages keeps each page’s own undo/redo and reopening starts clean', async () => {
+  for (const kind of ['docx', 'pptx']) {
+    const p = page();
+    start(p, kind);
+    const c = p.controller;
+    p.officeSource.render = async () => ({ bitmap: {} });
+    p.applyOfficePage = noop;
+    const first = stroke(), second = stroke();
+    c.InsertStrokes([second], 'second page');
+    p.undoAction();
+    await p.showCoursewarePage(0);
+    assert.equal(p.coursewareIndex, 0);
+    assert.equal(c.History.CanRedo, false);
+    c.InsertStrokes([first], 'first page');
+    await p.showCoursewarePage(1);
+    p.redoAction();
+    assert.deepEqual(c.Document.Strokes, [second]);
+    await p.showCoursewarePage(0);
+    assert.deepEqual(c.Document.Strokes, [first]);
+    p.undoAction();
+    assert.equal(c.Document.Count, 0);
+    start(p, kind);
+    assert.equal(c.History.CanUndo || c.History.CanRedo, false);
+  }
+});
+
+test('Android resume page and layer follow the exported pages and clamp to the actual board', () => {
+  const p = page();
+  p.openBoard();
+  const file = { Format: 'inkcanvas-board', Version: 4, Background: 'White', GridSpacing: 28,
+    AndroidPageIndex: 15, Pages: [
+      { Strokes: [], Images: [], Media: [], InkLayerCount: 3, AndroidLayer: -1 },
+      { Strokes: [], Images: [], Media: [], InkLayerCount: 4, AndroidLayer: 91 }
+    ] };
+  p.board.loadJson(JSON.stringify(file));
+  p.syncBoard();
+  assert.equal(p.boardIndex, 1);
+  assert.equal(p.activeInkLayer, 3);
+  assert.equal(p.board.Pages[0].ActiveInkLayer, 0);
+  p.handleBoardCommand('layers');
+  p.handleMobileCommand('layer:2');
+  const saved = JSON.parse(p.board.saveBoardJson());
+  assert.equal(saved.AndroidPageIndex, 1);
+  assert.equal(saved.Pages[1].AndroidLayer, 2);
+  assert.equal(saved.Pages[0].AndroidLayer, undefined);
+  const onePage = JSON.parse(p.board.savePageJson(1));
+  assert.equal(onePage.AndroidPageIndex, undefined);
+  assert.equal(onePage.Pages[0].AndroidLayer, 2);
+  const copy = new BoardDocument();
+  copy.loadJson(JSON.stringify(onePage));
+  assert.equal(copy.CurrentIndex, 0);
+  assert.equal(copy.Current.ActiveInkLayer, 2);
+  copy.loadJson(JSON.stringify({ ...file, AndroidPageIndex: -9 }));
+  assert.equal(copy.CurrentIndex, 0);
+  assert.equal(copy.Current.ActiveInkLayer, 0);
+});
+
+test('paper chooser, page preview and both save paths preserve a dotted Android grid and spacing', () => {
+  const p = page();
+  p.drawBoardGrid = noop;
+  p.openBoard();
+  const androidBoard = JSON.stringify({ Format: 'inkcanvas-board', Version: 4, Background: 'White',
+    GridSpacing: 40, Pages: [{ Strokes: [], Images: [], Media: [], Background: 'Grid', AndroidDotted: true, GridSpacing: 32 }] });
+  p.board.loadJson(androidBoard);
+  p.syncBoard();
+  assert.equal(p.boardBackground, BoardBackground.Dotted);
+  assert.equal(p.previewBoardPage(0, 128, 82).pattern, 'Dotted');
+  p.handleBoardCommand('paper');
+  p.handleMobileCommand('spacing:54');
+  assert.equal(p.mobileSheet, 'paper');
+  assert.equal(p.board.Current.GridSpacing, 54);
+  p.handleMobileCommand('spacing:NaN');
+  assert.equal(p.board.Current.GridSpacing, 54);
+  p.handleMobileCommand('paper:Grid');
+  assert.equal(p.board.Current.Paper, 'Grid');
+  assert.equal(JSON.parse(p.board.savePageJson(0)).Pages[0].AndroidDotted, undefined);
+  p.handleBoardCommand('paper');
+  p.handleMobileCommand('paper:Dotted');
+  assert.equal(p.mobileSheet, '');
+  for (const saved of [p.board.savePageJson(0), p.board.saveBoardJson()]) {
+    const wire = JSON.parse(saved).Pages[0];
+    assert.equal(wire.Background, 'Grid');
+    assert.equal(wire.AndroidDotted, true);
+    assert.equal(wire.GridSpacing, 54);
+    const reader = new BoardDocument();
+    reader.loadJson(saved);
+    assert.equal(reader.Current.Paper, 'Dotted');
+    assert.equal(reader.Current.GridSpacing, 54);
+  }
+  for (const name of ['White', 'Black', 'Green', 'Cream', 'Grid', 'Lined', 'Coordinate', 'Dotted']) {
+    p.handleBoardCommand('paper');
+    p.handleMobileCommand('paper:' + name);
+    const copy = new BoardDocument();
+    copy.loadJson(p.board.savePageJson(0));
+    assert.equal(copy.Current.Paper, name);
+  }
+});
+
+test('mobile Back walks through layers and pages, while Close returns directly to the board', () => {
+  const p = page();
+  p.openBoard();
+  p.handleBoardCommand('more');
+  p.handleMobileCommand('pages');
+  p.handleMobileCommand('layers');
+  p.handleMobileCommand('layerAdd');
+  assert.equal(p.mobileSheet, 'layers');
+  assert.equal(p.onBackPress(), true);
+  assert.equal(p.mobileSheet, 'pages');
+  p.handleMobileCommand('back');
+  assert.equal(p.mobileSheet, 'more');
+  p.handleMobileCommand('files');
+  p.handleMobileCommand('dismiss');
+  assert.equal(p.mobileSheet, '');
+  p.handleBoardCommand('pages');
+  p.onBackPress();
+  assert.equal(p.mobileSheet, '');
+});
+
+test('gesture, layers, repeated pen taps and toolbar boundaries use actual UI command handlers', () => {
+  const p = page();
+  p.openBoard();
+  p.handleBoardCommand('highlighter');
+  assert.equal(p.paletteOpen, false);
+  p.handleBoardCommand('highlighter');
+  assert.equal(p.paletteOpen, true);
+  p.handleAction('tools');
+  assert.ok(!p.paletteOpen && p.toolsOpen);
+  p.handleAction('gesture');
+  assert.ok(!p.toolsOpen && p.settingsOpen && p.settingsCategoryOpen);
+  assert.equal(p.settingsPage, 2);
+  assert.equal(p.selectedId, 'highlighter');
+  p.handleBoardCommand('layers');
+  p.handleMobileCommand('layerAdd');
+  assert.equal(p.activeInkLayer, 1);
+  assert.equal(p.mobileSheet, 'layers');
+  p.handleMobileCommand('layer:0');
+  assert.equal(p.activeInkLayer, 0);
+  assert.equal(p.mobileSheet, '');
+  Object.assign(p, { barFrameX: 35, barFrameY: 160, barFrameW: 250, barFrameH: 56, barDragX: -800, barDragY: 500 });
+  p.clampBarToWindow();
+  assert.deepEqual([p.barDragX, p.barDragY], [-35, 24]);
+});
+
+test('ink layer actions share the page timeline, preserve objects and reject a stale confirmation', () => {
+  const p = page();
+  p.openBoard();
+  p.refreshScene = () => p.syncHistoryButtons();
+  const boardPage = p.board.Current;
+  const c = p.controller;
+  const ink = [stroke(), stroke(), stroke()];
+  const text = [{ Text: 'A' }];
+  boardPage.TextObjects = text;
+  for (let i = 0; i < 3; i++) {
+    if (i > 0) p.handleMobileCommand('layerAdd');
+    assert.equal(p.activeInkLayer, i);
+    assert.equal(c.InsertStrokes([ink[i]], 'layer ink'), true);
+  }
+  const layers = () => c.Document.Strokes.map(s => s.InkLayerIndex);
+  assert.deepEqual(layers(), [0, 1, 2]);
+  p.handleMobileCommand('layer:1');
+  p.handleBoardCommand('layers');
+  p.handleMobileCommand('layerDelete');
+  assert.equal(p.yesNoOpen, true);
+  assert.equal(p.onBackPress(), true);
+  assert.equal(p.mobileSheet, 'layers');
+  p.finishDecision(true);
+  assert.deepEqual(c.Document.Strokes, ink);
+  p.handleMobileCommand('layerDelete');
+  p.switchBoardLayer(0);
+  p.finishDecision(true);
+  assert.deepEqual(c.Document.Strokes, ink);
+  p.switchBoardLayer(1);
+  p.handleMobileCommand('layerDelete');
+  p.finishDecision(true);
+  assert.equal(p.inkLayerCount, 2);
+  assert.equal(p.activeInkLayer, 1);
+  assert.deepEqual(layers(), [0, 1]);
+  assert.equal(c.Document.Strokes[1], ink[2]);
+  assert.equal(boardPage.TextObjects, text);
+  p.undoAction();
+  assert.equal(p.inkLayerCount, 3);
+  assert.deepEqual(c.Document.Strokes, ink);
+  assert.deepEqual(layers(), [0, 1, 2]);
+  p.redoAction();
+  p.handleMobileCommand('layerClear');
+  p.finishDecision(true);
+  assert.equal(p.inkLayerCount, 2);
+  assert.equal(p.layerHasInk, false);
+  assert.deepEqual(c.Document.Strokes, [ink[0]]);
+  p.undoAction();
+  p.undoAction();
+  p.undoAction();
+  assert.deepEqual(c.Document.Strokes, ink.slice(0, 2));
+  p.undoAction();
+  assert.equal(p.activeInkLayer, 1);
+  assert.equal(p.inkLayerCount, 2);
+  p.redoAction();
+  assert.equal(p.activeInkLayer, 2);
+  p.redoAction();
+  assert.deepEqual(c.Document.Strokes, ink);
+  assert.equal(boardPage.TextObjects, text);
+  const copy = new BoardDocument();
+  copy.loadJson(p.board.saveBoardJson());
+  assert.equal(copy.Current.ActiveInkLayer, 2);
+  assert.equal(copy.Current.Document.InkLayerCount, 3);
+});
+
+test('single finger navigation leaves the pen active and synchronizes the board or document without creating strokes', () => {
+  for (const kind of ['board', 'pdf', 'docx', 'pptx']) {
+    const p = page();
+    if (kind === 'board') p.openBoard();
+    else {
+      start(p, kind);
+      Object.assign(p, { windowWidth: 1200, windowHeight: 800, coursewareSize: [1200, 800], coursewareZoom: 2 });
+      p.updateCoursewareTransform();
+    }
+    p.controller.Tool = InkTool.Pen;
+    const point = (type, Id, X, Kind = PointerKind.Touch) => p.routeDocumentTouch(type, { Id, X, Y: 100, Kind });
+    assert.equal(point(1, 5, 400), false);
+    p.handleMobileCommand('fingerPan');
+    assert.equal(p.settings.gesture.singleFingerPan, true);
+    const origin = p.controller.ViewTransform.M31;
+    assert.equal(point(1, 5, 400), true);
+    assert.equal(point(2, 5, 384), true);
+    assert.equal(p.controller.ViewTransform.M31, origin - 16);
+    const zoom = p.controller.ViewTransform.M11;
+    assert.ok(point(1, 6, 484) && point(2, 6, 504));
+    assert.ok(p.controller.ViewTransform.M11 > zoom);
+    assert.ok(point(3, 6, 504) && point(3, 5, 384));
+    assert.equal(point(1, 1, 500, PointerKind.Pen), false);
+    assert.equal(point(1, 1, 500, PointerKind.Mouse), false);
+    assert.equal(p.controller.Tool, InkTool.Pen);
+    assert.equal(p.controller.Document.Count, 0);
+    p.handleMobileCommand('fingerPan');
+    assert.equal(point(1, 1, 502), false);
+  }
+});
+
+test('single-page pinch, pan, cancellation and fit adjust the bitmap and the ink together', () => {
+  for (const kind of ['pdf', 'docx', 'pptx']) {
+    const p = page();
+    start(p, kind);
+    Object.assign(p, { windowWidth: 960, windowHeight: 700, coursewareSize: [1000, 600] });
+    p.updateCoursewareTransform();
+    const original = p.coursewareImageRect.slice();
+    p.controller.Tool = InkTool.Pan;
+    const touch = (type, Id, X, Y) => assert.equal(p.routeDocumentTouch(type, { Id, X, Y }), true);
+    touch(1, 0, 480, 350);
+    touch(1, 1, 570, 350);
+    touch(2, 1, 660, 350);
+    touch(3, 1, 660, 350);
+    const x = p.coursewareImageRect[0];
+    touch(2, 0, 498, 370);
+    touch(4, 0, 498, 370);
+    assert.equal(p.pdfPanPoints.size, 0);
+    assert.equal(p.coursewareZoom, 2);
+    assert.equal(p.coursewareImageRect[0], x + 18);
+    const [left, top, width] = p.coursewareImageRect;
+    const view = p.controller.ViewTransform;
+    assert.deepEqual([view.M31, view.M32, view.M11 * 1000], [left, top, width]);
+    p.fitCourseware();
+    assert.deepEqual(p.coursewareImageRect, original);
+    p.controller.Tool = InkTool.Pen;
+    assert.equal(p.routeDocumentTouch(1, { Id: 0, X: 490, Y: 360 }), false);
+  }
+});
+
+test('a failed or stale return from continuous PDF leaves the visible page intact and the toolbar responsive', async () => {
+  for (const failed of ['null', 'throw', 'stale']) {
+    const p = page();
+    start(p, 'pdf');
+    const layout = { pages: [] };
+    let releases = 0;
+    Object.assign(p, { pdfReading: layout, pdfReadingMode: 2, pdfPageSizes: [[20, 28], [20, 28]],
+      clearPdfReading: () => assert.fail('cleared the existing view') });
+    p.pdfSource.renderPage = async () => {
+      if (failed === 'throw') throw new Error('bad preview');
+      if (failed === 'null') return null;
+      p.coursewareIndex = 0;
+      return { release() { releases++; } };
+    };
+    await p.setPdfReadingMode(0);
+    assert.equal(p.pdfReading, layout);
+    assert.equal(p.pdfReadingMode, 2);
+    assert.equal(p.coursewareBusy, false);
+    assert.equal(releases, failed === 'stale' ? 1 : 0);
+    assert.equal(p.toasts.length, failed === 'stale' ? 0 : 1);
+  }
+});
 
 test('phone rotation, tablet and short split windows keep prompt actions in reach and page ink aligned', () => {
   const sizes = [[280, 620], [620, 280], [320, 240], [360, 760], [840, 1280], [1280, 840]];
@@ -324,7 +957,10 @@ test('ShareKit to the page across hide/show never auto-replaces a draft or an an
 });
 
 test('Back after a failed PDF password retry deletes only the staged copy and clears the pending grant', async () => {
-  const p = page({ PdfPageSource: class { open() { return PdfOpenResult.PasswordRequired; } } });
+  const p = page({ CoursewarePdfSource: class {
+    open() { return PdfOpenResult.PasswordRequired; }
+    close() {}
+  } });
   start(p);
   p.coursewarePasswordOpen = false;
   p.coursewareSourcePath = '/sandbox/active.docx';
@@ -335,6 +971,10 @@ test('Back after a failed PDF password retry deletes only the staged copy and cl
   assert.equal(p.coursewarePasswordOpen, true);
   assert.equal(p.coursewarePasswordError, false);
   assert.equal(p.pendingPdfOriginal, original);
+  p.coursewarePassword = '';
+  await p.unlockCoursewarePdf();
+  assert.equal(p.coursewarePasswordError, false);
+  assert.equal(p.coursewarePasswordOpen, true);
   p.coursewarePassword = 'invalid';
   await p.unlockCoursewarePdf();
   assert.equal(p.coursewarePasswordError, true);
@@ -460,11 +1100,59 @@ test('a cancelled or failed Office replacement preserves the old session, ink, p
   assert.equal(p.coursewareBusy, false);
 });
 
+test('Back while opening a large document abandons the candidate, including late PDF and Office render results', async () => {
+  for (const stage of ['copy', 'pdf', 'office']) {
+    let resolve;
+    const wait = new Promise(done => { resolve = done; });
+    let renders = 0, released = 0, discarded = 0;
+    const p = page({
+      importCoursewareFile: async () => stage === 'copy' ? await wait : 'fresh',
+      CoursewarePdfSource: class {
+        PageCount = 2;
+        canAnnotate = true;
+        open() { return PdfOpenResult.Opened; }
+        close() { discarded++; }
+        allowsRecovery() { return true; }
+        pageSize() { return [100, 80]; }
+        renderPage() { renders++; return wait; }
+      }
+    });
+    p.openBoard();
+    p.controller.InsertStrokes([stroke()], 'draft');
+    const board = p.controller.Document;
+    const history = p.controller.History;
+    p.officeSource.open = () => { renders++; return wait; };
+    p.officeSource.discard = async () => { discarded++; };
+    p.loadEditablePdfInk = async file => file;
+    const ext = stage === 'office' ? 'docx' : 'pdf';
+    const task = p.openCourseware(false, { uri: uri + 'candidate.' + ext, format: ext });
+    await tick();
+    assert.ok(p.openingDocumentName.endsWith('.' + ext));
+    assert.ok(p.coursewareBusy);
+    assert.equal(renders, stage === 'copy' ? 0 : 1);
+    assert.ok(p.onBackPress());
+    assert.equal(p.openingDocumentName, '');
+    assert.ok(p.boardOpen);
+    const bitmap = { release: async () => { released++; } };
+    resolve(stage === 'copy' ? 'fresh' : stage === 'pdf' ? bitmap : { page: { bitmap }, count: 2, index: 0 });
+    await task;
+    assert.equal(p.controller.Document, board);
+    assert.equal(p.controller.History, history);
+    assert.equal(board.Count, 1);
+    assert.equal(discarded, stage === 'copy' ? 0 : 1);
+    assert.equal(released, discarded);
+    assert.deepEqual(p.deleted, ['courseware-test.' + ext]);
+    assert.ok(!p.openingDocumentCancelled && !p.openingDocumentName && !p.coursewareBusy);
+  }
+});
+
 test('PDF staging errors release every candidate and retain the current reader, recovery and source file', async () => {
   for (const failure of ['archive', 'secondPage', 'firstBitmap', 'changedInk', 'cancel']) {
     let closed = 0, released = 0;
-    const p = page({ PdfPageSource: class {
+    const p = page({ CoursewarePdfSource: class {
       PageCount = 2;
+      canAnnotate = true;
+      constructor(_, local) { this.local = local; }
       open() { return PdfOpenResult.Opened; }
       close() { closed++; }
       allowsRecovery() { return true; }
@@ -486,11 +1174,85 @@ test('PDF staging errors release every candidate and retain the current reader, 
     const attempt = p.openPdfCourseware('/sandbox/input.pdf', 'fresh', 'input.pdf', '', null);
     if (failure === 'changedInk' || failure === 'cancel') assert.equal(await attempt, false);
     else await assert.rejects(attempt, /archive unavailable|corrupt second page|renderPageFailed/);
-    assert.equal(closed, 1);
+    assert.equal(closed, failure === 'firstBitmap' ? 2 : 1);
     assert.equal(released, failure === 'changedInk' ? 1 : 0);
-    assert.deepEqual(p.deleted, failure === 'archive' || failure === 'cancel' ? [] : ['clean.pdf']);
+    const expectedDeleted = failure === 'firstBitmap' ? ['clean.pdf', 'clean.pdf'] : ['clean.pdf'];
+    assert.deepEqual(p.deleted, failure === 'archive' || failure === 'cancel' ? [] : expectedDeleted);
     assert.equal(p.courseware, previous);
     assert.equal(p.coursewareReturn, point);
     assert.equal(p.coursewareSourcePath, '/sandbox/previous.docx');
   }
+});
+
+test('a blank native PDF preview retries locally before replacing the current document', async () => {
+  const rendered = [], closed = [];
+  const p = page({ CoursewarePdfSource: class {
+    PageCount = 2;
+    canAnnotate = true;
+    constructor(_, local) { this.local = local; }
+    open() { return PdfOpenResult.Opened; }
+    allowsRecovery() { return true; }
+    close() { closed.push(this.local); }
+    pageSize() { return [100, 80]; }
+    renderPage() {
+      rendered.push(this.local);
+      return this.local ? { release: noop } : null;
+    }
+  } });
+  start(p);
+  p.replacingSession = p.courseware;
+  p.replacingVersions = p.courseware.captureVersions();
+  assert.equal(await p.openPdfCourseware('/sandbox/input.pdf', 'fresh', 'input.pdf', '', null), true);
+  assert.deepEqual(rendered, [false, true]);
+  assert.deepEqual(closed, [false]);
+  assert.equal(p.pdfSource.local, true);
+});
+
+test('PDF Kit failure falls back to the bundled reader and releases both readers if neither opens', async () => {
+  for (const nativeStatus of [PdfOpenResult.Unavailable, PdfOpenResult.Invalid]) {
+    for (const opened of [true, false]) {
+      const openedReaders = [], closedReaders = [];
+      const p = page({ CoursewarePdfSource: class {
+        PageCount = 2;
+        canAnnotate = true;
+        constructor(_, local) { this.local = local; }
+        open() {
+          openedReaders.push(this.local);
+          return this.local ? (opened ? PdfOpenResult.Opened : PdfOpenResult.Invalid) : nativeStatus;
+        }
+        close() { closedReaders.push(this.local); }
+        allowsRecovery() { return true; }
+        pageSize() { return [100, 80]; }
+        renderPage() { return { release: noop }; }
+      } });
+      start(p);
+      const previous = p.courseware;
+      p.replacingSession = previous;
+      p.replacingVersions = previous.captureVersions();
+      const attempt = p.openPdfCourseware('/sandbox/input.pdf', 'fresh', 'input.pdf', '', null);
+      if (opened) {
+        assert.equal(await attempt, true);
+        assert.equal(p.pdfSource.local, true);
+        assert.equal(p.coursewareSourcePath, '/sandbox/input.pdf');
+      } else {
+        await assert.rejects(attempt, /app\.pdf\.openInvalid/);
+        assert.equal(p.courseware, previous);
+      }
+      assert.deepEqual(openedReaders, [false, true]);
+      assert.deepEqual(closedReaders, opened ? [false] : [false, true]);
+    }
+  }
+});
+
+test('the native PDF page limit is checked before allocating reader or recovery state', async () => {
+  let closed = false;
+  const p = page({ CoursewarePdfSource: class {
+    PageCount = contract.pdf.maxPages + 1;
+    open() { return PdfOpenResult.Opened; }
+    allowsRecovery() { return true; }
+    close() { closed = true; }
+  } });
+  p.restoreCoursewareBundle = async () => assert.fail('excessive page count reached recovery');
+  await assert.rejects(p.openPdfCourseware('/sandbox/input.pdf', 'fresh', 'input.pdf', '', null), /app\.pdf\.openInvalid/);
+  assert.equal(closed, true);
 });

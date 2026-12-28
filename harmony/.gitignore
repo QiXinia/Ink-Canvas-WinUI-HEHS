@@ -2,6 +2,7 @@
 /oh_modules/
 **/oh_modules/
 **/build/
+**/.preview/
 **/.hvigor/
 **/.cxx/
 **/BuildProfile.ets

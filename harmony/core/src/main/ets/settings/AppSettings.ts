@@ -28,6 +28,7 @@ export interface AppearanceSettings {
   isTransparentButtonBackground: boolean;
   // 图标风格：Fluent System Icons Regular（true）/ Filled（false，默认）。
   isIconRegularStyle: boolean;
+  useTabletWritingBar?: boolean;
   isShowExitButton: boolean;
   isShowEraserButton: boolean;
   isShowHideControlButton: boolean;
@@ -58,6 +59,7 @@ export interface CanvasSettings {
   isShowCursor: boolean;
   inkStyle: number;
   eraserSize: number;
+  eraserDiameter?: number | null;
   eraserType: number;
   hideStrokeWhenSelecting: boolean;
   usingWhiteboard: boolean;
@@ -71,6 +73,7 @@ export interface GestureSettings {
   PalmTouchMode?: number | null;
   ReconnectTouch?: boolean;
   isEnableMultiTouchMode: boolean;
+  singleFingerPan?: boolean;
   isEnableTwoFingerZoom: boolean;
   isEnableTwoFingerTranslate: boolean;
   AutoSwitchTwoFingerGesture: boolean;
@@ -453,6 +456,7 @@ export function resetToRecommendation(settings: AppSettings): void {
   settings.appearance.isShowHideControlButton = false;
   settings.appearance.isShowLRSwitchButton = false;
   settings.appearance.isShowModeFingerToggleSwitch = true;
+  settings.appearance.useTabletWritingBar = false;
   settings.appearance.theme = 0;
 
   settings.automation.isAutoFoldInEasiNote = true;
@@ -503,12 +507,15 @@ export function resetToRecommendation(settings: AppSettings): void {
   settings.canvas.penNib = 0;
   settings.canvas.eraserSize = 1;
   settings.canvas.eraserType = 0;
+  settings.canvas.eraserDiameter = null;
+  settings.canvas.shapeKind = null;
   settings.canvas.hideStrokeWhenSelecting = false;
   settings.canvas.usingWhiteboard = false;
 
   settings.gesture.matrixTransformCenterPoint = 0;
   settings.gesture.AutoSwitchTwoFingerGesture = true;
   settings.gesture.isEnableTwoFingerTranslate = true;
+  settings.gesture.singleFingerPan = false;
   settings.gesture.isEnableTwoFingerZoom = false;
   settings.gesture.isEnableTwoFingerRotation = false;
   settings.gesture.isEnableTwoFingerRotationOnSelection = true;

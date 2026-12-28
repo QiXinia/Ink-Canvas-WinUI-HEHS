@@ -1,8 +1,8 @@
 import { image } from '@kit.ImageKit';
 import { KeyboardAvoidMode } from '@kit.ArkUI';
 import { IconGlyph, INK_ICON_REGULAR, WindowsGlyph, mobileLayout, themeTokens } from '@inkcanvas/controls';
-import { t } from '@inkcanvas/core';
-import { OfficeMatch, OFFICE_SEARCH_BATCH, officePageIndex } from './OfficeSearch';
+import { t, documentPageIndex } from '@inkcanvas/core';
+import { OfficeMatch, OFFICE_SEARCH_BATCH } from './OfficeSearch';
 
 export interface OfficeSlideThumbnail {
   index: number;
@@ -17,7 +17,8 @@ export struct OfficeSlidePanel {
   @Prop current: number = 0;
   @Prop count: number = 0;
   @Prop start: number = 0;
-  @Prop thumbnails: OfficeSlideThumbnail[] = [];
+  // PixelMaps are native handles. A deep @Prop copy loses the image on devices.
+  @Link thumbnails: OfficeSlideThumbnail[];
   @Prop busy: boolean = false;
   @Prop wordPages: boolean = false;
   @Prop viewWidth: number = 600;
@@ -60,6 +61,15 @@ export struct OfficeSlidePanel {
     return (this.availableHeight || this.viewHeight) < 300;
   }
 
+  private panelHeight(): number {
+    if (this.showingHits || this.focusSearch) return 760;
+    const columns = this.viewWidth < 480 ? 2 : this.viewWidth < 740 ? 3 : 4;
+    const cell = (Math.min(980, this.viewWidth * 0.96) - 24) / columns;
+    const rows = Math.ceil(Math.min(16, this.count) / columns);
+    const grid = rows * (cell * (this.wordPages ? 1.25 : 0.75) + 43);
+    return Math.max(330, Math.min(940, 156 + grid + (this.count > 16 ? 56 : 0)));
+  }
+
   private hideNavigation(): boolean {
     return this.shortView() && (this.searchFocused || this.showingHits) && !this.jumpFocused;
   }
@@ -81,9 +91,9 @@ export struct OfficeSlidePanel {
   }
 
   private goto(): void {
-    const index = officePageIndex(this.jump, this.count);
+    const index = documentPageIndex(this.jump, this.count);
     if (index >= 0) this.onNavigate(index);
-    else this.report = t('modules.pdf.file.pageNotFound');
+    else this.report = t('app.board.pageMissing');
   }
 
   private overview(): void {
@@ -167,17 +177,21 @@ export struct OfficeSlidePanel {
       Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.Start, alignItems: ItemAlign.Start }) {
         ForEach(this.thumbnails, (item: OfficeSlideThumbnail) => {
           Column({ space: 4 }) {
-            Image(item.bitmap).objectFit(ImageFit.Contain).width('100%').aspectRatio(this.wordPages ? 0.8 : 16 / 9)
-            Text((item.index + 1).toString()).fontSize(13).fontColor(this.dark ? Color.White : Color.Black)
+            Image(item.bitmap).objectFit(ImageFit.Contain).width('100%').aspectRatio(this.wordPages ? 0.8 : 4 / 3)
+              .backgroundColor(Color.White).borderRadius(4)
+              .border({ width: item.index === this.current ? 2 : 0.5, radius: 4,
+                color: item.index === this.current ? themeTokens(this.dark).accent : themeTokens(this.dark).stroke })
+            Text(t('modules.pdf.view.pageLabel', item.index + 1)).fontSize(13).maxLines(1)
+              .fontColor(item.index === this.current ? themeTokens(this.dark).accent : themeTokens(this.dark).textSecondary)
           }
           .width(this.viewWidth < 480 ? '48%' : this.viewWidth < 740 ? '31%' : '23%')
           .margin({ right: '2%', bottom: 8 }).padding(5).borderRadius(8)
-          .backgroundColor(item.index === this.current ? '#332A72C7' : this.dark ? '#FF303234' : '#FFF6F7FA')
+          .backgroundColor(item.index === this.current ? themeTokens(this.dark).accentSoft : Color.Transparent)
           .accessibilityText(t('modules.pdf.view.pageLabel', item.index + 1)).focusable(true)
           .onClick(() => this.onNavigate(item.index))
         }, (item: OfficeSlideThumbnail) => item.index.toString())
       }.width('100%')
-    }.width('100%').layoutWeight(1)
+    }.width('100%').layoutWeight(1).align(Alignment.TopStart)
     if (this.count > 16 || this.busy) {
       Row({ space: 6 }) {
         this.Action(t('app.office.previousGroup'), WindowsGlyph.PageLeft, '‹', () => this.onPage(Math.max(0, this.start - 16)),
@@ -193,15 +207,20 @@ export struct OfficeSlidePanel {
 
   build() {
     Stack({ alignContent: Alignment.Center }) {
-      Row() {}.width('100%').height('100%').backgroundColor('#66000000').hitTestBehavior(HitTestMode.Block)
+      Row() {}.width('100%').height('100%').backgroundColor('#45000000').hitTestBehavior(HitTestMode.Block)
+        .onClick(() => this.onClose())
       Column({ space: this.shortView() ? 4 : 8 }) {
         if (!this.hideNavigation()) {
           Row({ space: 6 }) {
+            this.Action(t('dialogs.common.back'), WindowsGlyph.Back, '←', () => this.onClose(), true, false)
             Text(this.wordPages ? t('board.pageNavigator.overview') : t('app.office.slidePanel.title'))
               .fontSize(17).fontWeight(FontWeight.Medium).layoutWeight(1).maxLines(1)
               .fontColor(themeTokens(this.dark).textPrimary).textOverflow({ overflow: TextOverflow.Ellipsis })
             TextInput({ text: this.jump, placeholder: (this.current + 1).toString() }).type(InputType.Number)
               .width(this.compact() ? 66 : 80).height(48).maxLength(5).textAlign(TextAlign.Center)
+              .backgroundColor(themeTokens(this.dark).surfaceAlt).fontColor(themeTokens(this.dark).textPrimary)
+              .placeholderColor(themeTokens(this.dark).textSecondary)
+              .border({ radius: 7, width: 1, color: themeTokens(this.dark).stroke })
               .padding({ left: 6, right: 6 }).accessibilityText(t('modules.pdf.contextMenu.goToPage'))
               .onFocus(() => { this.jumpFocused = true; }).onBlur(() => { this.jumpFocused = false; })
               .onChange((value: string) => { this.jump = value; }).onSubmit(() => this.goto())
@@ -210,26 +229,28 @@ export struct OfficeSlidePanel {
             if (this.jump.length) {
               this.Action(t('modules.pdf.contextMenu.goToPage'), WindowsGlyph.PageRight, '→', () => this.goto(), true, true)
             }
-            this.Action(t('dialogs.common.close'), WindowsGlyph.Close, '×', () => this.onClose(), true, false)
           }.width('100%')
         }
         if (!this.shortView() || !this.jumpFocused) {
           Row({ space: 6 }) {
+            if (this.hideNavigation()) {
+              this.Action(t('dialogs.common.back'), WindowsGlyph.Back, '←', () => this.onClose(), true, false)
+            }
             if (this.showingHits && !this.running) {
               this.Action(t('board.pageNavigator.overview'), WindowsGlyph.SlideList, '▦', () => this.overview(), true, false)
             }
             TextInput({ text: this.query, placeholder: t('modules.pdf.sidebar.searchPlaceholder'), controller: this.searchInput })
               .layoutWeight(1).height(48).maxLength(512).defaultFocus(this.focusSearch).enterKeyType(EnterKeyType.Search)
+              .backgroundColor(themeTokens(this.dark).surfaceAlt).fontColor(themeTokens(this.dark).textPrimary)
+              .placeholderColor(themeTokens(this.dark).textSecondary)
+              .border({ radius: 7, width: 1, color: themeTokens(this.dark).stroke })
               .accessibilityText(t('modules.pdf.view.searchBoxName'))
               .onFocus(() => { this.searchFocused = true; }).onBlur(() => { this.searchFocused = false; })
               .onChange((value: string) => { this.updateQuery(value); })
               .onSubmit(() => { void this.find(); })
             this.Action(this.running ? t('dialogs.common.cancel') : t('modules.pdf.contextMenu.searchDocument'),
-              this.running ? WindowsGlyph.Close : WindowsGlyph.ZoomIn, this.running ? '×' : '⌕',
+              this.running ? WindowsGlyph.Close : WindowsGlyph.Search, this.running ? '×' : '⌕',
               () => { if (this.running) this.overview(); else void this.find(); }, true, true)
-            if (this.hideNavigation()) {
-              this.Action(t('dialogs.common.close'), WindowsGlyph.Close, '×', () => this.onClose(), true, false)
-            }
           }.width('100%')
         }
         if (this.report) {
@@ -242,8 +263,9 @@ export struct OfficeSlidePanel {
           this.GridPages()
         }
       }
-      .padding(this.shortView() ? 6 : 12).width('96%').height('94%').constraintSize({ maxWidth: 980, maxHeight: 940 })
-      .backgroundColor(themeTokens(this.dark).surface).borderRadius(14)
+      .padding(this.shortView() ? 6 : 12).width('96%').height('94%').constraintSize({ maxWidth: 980, maxHeight: this.panelHeight() })
+      .backgroundColor(themeTokens(this.dark).surface).borderRadius(12)
+      .shadow({ radius: 22, color: '#26000000', offsetY: 6 }).clip(true)
       .onAreaChange((_, area: Area) => {
         const height = Math.round(Number(area.height));
         if (height > 0 && height !== this.availableHeight) this.availableHeight = height;

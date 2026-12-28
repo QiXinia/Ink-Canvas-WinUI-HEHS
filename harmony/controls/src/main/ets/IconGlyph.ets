@@ -324,7 +324,7 @@ export function symbolForTool(id: string): string {
   if (id === 'screenshot') {
     return 'camera';
   }
-  if (id === 'desmos') {
+  if (id === 'desmos' || id === 'calculator') {
     return 'calculator';
   }
   if (id === 'update') {
@@ -360,7 +360,11 @@ export function symbolForTool(id: string): string {
   if (id === 'laser') return 'badge_dot';
   if (id === 'boardSide' || id === 'boardNavigator') return 'stack';
   if (id === 'geometryConstruction') return 'rectangle_stack';
-  if (id === 'saveUink') return 'save';
+  if (id === 'inkCast') return 'video';
+  if (id === 'shareCanvas') return 'picture';
+  if (id === 'scoreboard') return 'doc_text';
+  if (id === 'saveAnnotatedPdf' || id === 'saveBoardPage' || id === 'saveBoard' || id === 'saveUink') return 'save';
+  if (id === 'openBoardPage' || id === 'openBoard') return 'folder';
   if (id === 'boardCloud') return 'arrow_sync';
   if (id === 'paperScan') return 'camera';
   if (id === 'toolPresets') return 'wrench_and_screwdriver';
@@ -375,8 +379,15 @@ export function symbolForTool(id: string): string {
 
 export function fluentCodepointForTool(id: string): number {
   switch (id) {
+    case 'laser': return WindowsGlyph.Laser;
     case 'courseware': return WindowsGlyph.Pdf;
     case 'boardLibrary': return WindowsGlyph.SlideList;
+    case 'saveAnnotatedPdf': case 'saveBoardPage': case 'saveBoard': case 'saveUink': return WindowsGlyph.SaveStrokes;
+    case 'openBoardPage': case 'openBoard': return WindowsGlyph.OpenStrokes;
+    case 'inkCast': return 0xF26D; // Cast 24
+    case 'shareCanvas': return WindowsGlyph.Share;
+    case 'scoreboard': return 0xF84F; // Trophy 24
+    case 'desmos': case 'calculator': return WindowsGlyph.Calculator;
     case 'countdown': return WindowsGlyph.TimerWpf;
     case 'replay': return WindowsGlyph.ReplayWpf;
     case 'guide': return WindowsGlyph.GuideWpf;

@@ -6,6 +6,8 @@ export interface InkCastInvitation {
   port: number;
   sends: boolean;
   pages: boolean;
+  media?: boolean;
+  live?: boolean;
   expires: number;
   certificate: string;
   token: string;
@@ -19,7 +21,7 @@ export function parseInkCastInvitation(text: string, now: number = Date.now()): 
   guard(text.length >= 64 && text.length <= 2048);
   const parts = text.trim().split('|');
   guard(parts.length === 7 && parts[0] === 'INKCAST2' &&
-    (parts[1] === 'push' || parts[1] === 'pull' || parts[1] === 'pages'));
+    (parts[1] === 'push' || parts[1] === 'pull' || parts[1] === 'pages' || parts[1] === 'media' || parts[1] === 'live'));
   const address = parts[2];
   const octets = address.split('.');
   guard(octets.length === 4);
@@ -37,7 +39,8 @@ export function parseInkCastInvitation(text: string, now: number = Date.now()): 
   const certificate = parts[6].replace(/-/g, '+').replace(/_/g, '/');
   guard(certificate.length % 4 !== 1);
   return {
-    address, port, sends: parts[1] === 'push', pages: parts[1] === 'pages', expires,
+    address, port, sends: parts[1] === 'push', pages: parts[1] === 'pages',
+    media: parts[1] === 'media', live: parts[1] === 'live', expires,
     certificate: certificate + '='.repeat((4 - certificate.length % 4) % 4), token: parts[5]
   };
 }
@@ -50,7 +53,7 @@ export function inkCastCertificatePem(peer: InkCastInvitation): string {
 
 export function inkCastGreeting(peer: InkCastInvitation): string {
   guard(!(peer.pages && peer.sends));
-  const mode = peer.pages ? 'pages' : peer.sends ? 'push' : 'pull';
+  const mode = peer.live ? 'live' : peer.media ? 'media' : peer.pages ? 'pages' : peer.sends ? 'push' : 'pull';
   return JSON.stringify({ Version: 2, Type: 'pair', Mode: mode, Token: peer.token }) + '\n';
 }
 
@@ -63,6 +66,65 @@ function checkNumber(line: string): string {
   const number = line.slice(prefix.length, -2);
   guard(/^\d{6}$/.test(number));
   return number;
+}
+
+export const INKCAST_FILE_LIMIT = 24 * 1024 * 1024;
+export const INKCAST_FRAME_LIMIT = 512 * 1024;
+
+export interface InkCastMediaPacket {
+  header: ArrayBuffer;
+  bytes: ArrayBuffer;
+}
+
+export function inkCastMediaType(bytes: Uint8Array): number {
+  if (bytes.length >= 3 && bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255) return 1;
+  if (bytes.length >= 8 && [137, 80, 78, 71, 13, 10, 26, 10].every((byte: number, i: number) => bytes[i] === byte)) return 2;
+  if (bytes.length >= 5 && [37, 80, 68, 70, 45].every((byte: number, i: number) => bytes[i] === byte)) return 3;
+  return 0;
+}
+
+export function inkCastMediaHeader(kind: number, name: Uint8Array, length: number): ArrayBuffer {
+  const live = kind === 4;
+  guard(Number.isInteger(kind) && (live ? name.length === 0 : kind >= 1 && kind <= 3 && name.length >= 1 && name.length <= 192));
+  guard(Number.isInteger(length) && length >= 1 && length <= (live ? INKCAST_FRAME_LIMIT : INKCAST_FILE_LIMIT));
+  const header = new ArrayBuffer(7 + name.length);
+  const view = new DataView(header);
+  view.setUint8(0, kind);
+  view.setUint32(1, length);
+  view.setUint16(5, name.length);
+  new Uint8Array(header).set(name, 7);
+  return header;
+}
+
+/** Only server replies use text in this channel. There is at most one unacknowledged frame. */
+export class InkCastMediaFrames {
+  number: string = '';
+  ready: boolean = false;
+  waiting: boolean = false;
+  private line: string = '';
+
+  accept(chunk: string): boolean {
+    guard(chunk.length <= 256 && !/[^\x20-\x7e\n]/.test(chunk));
+    let acknowledged = false;
+    for (let i = 0; i < chunk.length; i++) {
+      if (chunk[i] !== '\n') {
+        this.line += chunk[i];
+        guard(this.line.length < 128);
+      } else {
+        if (!this.number) this.number = checkNumber(this.line);
+        else if (!this.ready) {
+          guard(this.line === READY);
+          this.ready = true;
+        } else {
+          guard(this.waiting && this.line === RECEIVED && !acknowledged);
+          this.waiting = false;
+          acknowledged = true;
+        }
+        this.line = '';
+      }
+    }
+    return acknowledged;
+  }
 }
 
 // Run the same bounded NDJSON state machine with the system TLS socket and in headless interop tests.

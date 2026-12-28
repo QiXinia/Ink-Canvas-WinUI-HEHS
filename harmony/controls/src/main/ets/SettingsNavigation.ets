@@ -1,5 +1,7 @@
 import { t } from '@inkcanvas/core';
 import { IconGlyph } from './IconGlyph';
+import { themeTokens } from './ThemeTokens';
+import { WindowsGlyph } from './WindowsGlyphs';
 
 export enum SettingsPage {
   General,
@@ -23,7 +25,7 @@ interface SettingsCategory {
 }
 
 const categories: SettingsCategory[] = [
-  { titleKey: 'settings.nav.general', glyph: 0xF610, groupKey: 'settings.nav.groupUsage', keywordsKey: 'settings.nav.general.keywords' },
+  { titleKey: 'settings.nav.general', glyph: WindowsGlyph.Settings, groupKey: 'settings.nav.groupUsage', keywordsKey: 'settings.nav.general.keywords' },
   { titleKey: 'settings.nav.writing', glyph: 0xF3DD, groupKey: 'settings.nav.groupUsage', keywordsKey: 'settings.nav.writing.keywords' },
   { titleKey: 'settings.nav.canvas', glyph: 0xF1E3, groupKey: 'settings.nav.groupUsage', keywordsKey: 'settings.nav.canvas.keywords' },
   { titleKey: 'settings.nav.touch', glyph: 0xE6E5, groupKey: 'settings.nav.groupUsage', keywordsKey: 'settings.nav.touch.keywords' },
@@ -47,6 +49,7 @@ export struct SettingsNavigation {
   @Prop dark: boolean = false;
   @Prop useIconFont: boolean = false;
   @Prop regular: boolean = true;
+  @Prop compact: boolean = false;
   onSelect: (page: SettingsPage) => void = () => {};
 
   private matches(category: SettingsCategory, query: string): boolean {
@@ -73,38 +76,44 @@ export struct SettingsNavigation {
             (this.query.trim().length > 0 && !this.pages(this.query).some((earlier: SettingsPage) =>
               earlier < page && categories[earlier].groupKey === categories[page].groupKey))) {
             Text(t(categories[page].groupKey))
-              .fontSize(12)
-              .fontColor(this.dark ? '#BFFFFFFF' : '#99000000')
+              .fontSize(13).fontWeight(FontWeight.Medium)
+              .fontColor(themeTokens(this.dark).textSecondary)
               .padding({ left: 12, top: 12, bottom: 5 })
           }
           Button({ type: ButtonType.Normal, stateEffect: true }) {
             Row({ space: 10 }) {
-              IconGlyph({ symbol: '', fallback: '', size: 18, color: this.dark ? Color.White : '#1B1B1B',
+              IconGlyph({ symbol: '', fallback: '', size: 20, color: !this.compact && this.page === page ?
+                themeTokens(this.dark).accent : themeTokens(this.dark).textPrimary,
                 enabled: false, useIconFont: this.useIconFont,
                 fluentCodepoint: categories[page].glyph, regular: this.regular })
               Text(t(categories[page].titleKey))
-                .fontSize(14)
-                .fontColor(this.dark ? Color.White : '#1B1B1B')
+                .fontSize(this.compact ? 15 : 14)
+                .fontColor(themeTokens(this.dark).textPrimary)
                 .layoutWeight(1)
-                .maxLines(1)
+                .maxLines(2)
                 .textOverflow({ overflow: TextOverflow.Ellipsis })
+              if (this.compact) {
+                IconGlyph({ symbol: '', fallback: '›', size: 16, color: themeTokens(this.dark).textSecondary,
+                  enabled: false, useIconFont: this.useIconFont, fluentCodepoint: WindowsGlyph.PageRight, regular: this.regular })
+              }
             }
             .width('100%')
-            .padding({ left: 12, right: 10 })
+            .padding({ left: 12, right: 10, top: 6, bottom: 6 })
           }
           .width('100%')
-          .constraintSize({ minHeight: 42 })
+          .constraintSize({ minHeight: this.compact ? 52 : 48 })
           .padding(0)
-          .borderRadius(6)
-          .backgroundColor(this.page === page ? (this.dark ? '#405681AB' : '#1E0067C0') : Color.Transparent)
+          .borderRadius(8)
+          .backgroundColor(this.compact ? themeTokens(this.dark).surfaceAlt :
+            this.page === page ? themeTokens(this.dark).accentSoft : Color.Transparent)
           .accessibilityText(t(categories[page].titleKey))
-          .accessibilitySelected(this.page === page)
+          .accessibilitySelected(!this.compact && this.page === page)
           .onClick(() => this.onSelect(page))
         }, (page: SettingsPage) => page.toString())
       }
       .width('100%')
       .alignItems(HorizontalAlign.Start)
-      .padding({ left: 8, right: 8, bottom: 12 })
+      .padding({ bottom: 12 })
     }
     .width('100%')
     .height('100%')

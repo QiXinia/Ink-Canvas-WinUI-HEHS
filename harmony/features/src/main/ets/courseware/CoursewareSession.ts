@@ -3,6 +3,7 @@
 import {
   InkDocument,
   InkStroke,
+  UndoStack,
   StrokeAttributes,
   parsePptManifest,
   stringifyPptManifest,
@@ -31,6 +32,7 @@ export class CoursewareSession {
   PageCount: number = 0;
   CurrentIndex: number = 0;
   private pages: Map<number, InkDocument> = new Map<number, InkDocument>();
+  private officeHistory: Map<number, UndoStack> = new Map<number, UndoStack>();
   private savedVersions: Map<number, number> = new Map<number, number>();
 
   // Merely visiting a lazy page must not prompt to save. Erasing the last annotation must.
@@ -107,6 +109,7 @@ export class CoursewareSession {
 
   open(pageCount: number): void {
     this.pages = new Map<number, InkDocument>();
+    this.officeHistory.clear();
     this.savedVersions.clear();
     this.checkpointPages.clear();
     this.PageCount = Math.max(0, pageCount);
@@ -120,6 +123,16 @@ export class CoursewareSession {
       this.pages.set(this.CurrentIndex, doc);
     }
     return doc;
+  }
+
+  // A Word reflow or new document starts a new session. Ordinary page turns keep each page's edits.
+  get CurrentOfficeHistory(): UndoStack {
+    let history = this.officeHistory.get(this.CurrentIndex);
+    if (history === undefined) {
+      history = new UndoStack();
+      this.officeHistory.set(this.CurrentIndex, history);
+    }
+    return history;
   }
 
   /** 指定页的墨迹文档（懒建；D8 批注写回按页枚举用）。 */

@@ -40,7 +40,11 @@ export class CoursewareReturn {
   restore(controller: InkController): boolean {
     // Importing PDF pages can deliberately select a different board page. Never attach
     // undo actions or selections to another page, or replay them after external edits.
-    if (controller.Document !== this.document || this.document.Version !== this.version) return false;
+    if (controller.Document !== this.document) return false;
+    if (this.document.Version !== this.version) {
+      if (controller.History === this.history) controller.History.clear();
+      return false;
+    }
     controller.History = this.history;
     controller.ViewTransform = this.view;
     controller.SetActiveInkLayer(this.layer);

@@ -26,7 +26,8 @@ export enum BoardBackground {
   Lined = 3,
   Green = 4,
   Cream = 5,
-  Coordinate = 6
+  Coordinate = 6,
+  Dotted = 7
 }
 
 export interface BoardAsset {
@@ -66,12 +67,57 @@ export class BoardPage {
   Document: InkDocument = new InkDocument();
   Images: BoardAsset[] = [];
   Media: BoardAsset[] = [];
-  // 页内元素变换撤销历史（镜像 C# Current.History）；与墨迹撤销协调见 entry 撤销接线。
+  // 当前页的墨迹和对象共用按操作时间排列的历史。
   History: BoardElementHistory = new BoardElementHistory();
 
   get HasContent(): boolean {
     return this.Document.Count > 0 || this.Images.length > 0 || this.Media.length > 0 ||
       (this.TextObjects?.length ?? 0) > 0 || (this.FormulaObjects?.length ?? 0) > 0;
+  }
+
+  get HasActiveInk(): boolean {
+    return this.Document.Strokes.some((stroke: InkStroke) => stroke.InkLayerIndex === this.ActiveInkLayer);
+  }
+
+  private restoreLayers(count: number, selected: number): void {
+    this.Document.restoreInkLayers(count);
+    this.ActiveInkLayer = selected;
+    this.Document.touch();
+  }
+
+  addInkLayer(): boolean {
+    const count = this.Document.InkLayerCount;
+    const active = this.ActiveInkLayer;
+    if (count >= 64) return false;
+    const add = (): void => this.restoreLayers(count + 1, count);
+    add();
+    this.History.push({ name: 'add ink layer', redo: add, undo: () => this.restoreLayers(count, active) });
+    return true;
+  }
+
+  removeActiveInk(removeLayer: boolean): boolean {
+    const count = this.Document.InkLayerCount;
+    const active = this.ActiveInkLayer;
+    if (removeLayer ? count <= 1 : !this.HasActiveInk) return false;
+    // Preserve stroke identity and order: previous ink actions refer to these exact objects.
+    // Photos, media, text and formulas belong to the page and never move with an ink layer.
+    const original = this.Document.Strokes.slice();
+    const levels = original.map((stroke: InkStroke) => stroke.InkLayerIndex);
+    const restore = (removed: boolean): void => {
+      const nextCount = removed && removeLayer ? count - 1 : count;
+      this.Document.clear();
+      for (let i = 0; i < original.length; i++) {
+        const level = levels[i];
+        if (removed && level === active) continue;
+        original[i].InkLayerIndex = removed && removeLayer && level > active ? level - 1 : level;
+        this.Document.add(original[i]);
+      }
+      this.restoreLayers(nextCount, Math.min(active, nextCount - 1));
+    };
+    restore(true);
+    this.History.push({ name: removeLayer ? 'delete ink layer' : 'clear ink layer',
+      redo: () => restore(true), undo: () => restore(false) });
+    return true;
   }
 }
 
@@ -137,7 +183,8 @@ function strokeSummary(stroke: InkStroke): BoardStrokeSummary {
     ShapeSource: stroke.ShapeSource === null ? null : {
       GroupId: stroke.ShapeSource.GroupId,
       Provider: stroke.ShapeSource.Provider,
-      Definition: stroke.ShapeSource.Definition
+      Definition: stroke.ShapeSource.Definition,
+      FilledContourLengths: stroke.ShapeSource.FilledContourLengths?.slice()
     },
     Shape: stroke.IsRecognizedShape,
     ObjectFrame: stroke.exportObjectFrame(),
@@ -164,7 +211,8 @@ function strokeFromSummary(summary: BoardStrokeSummary): InkStroke {
   stroke.ShapeSource = summary.ShapeSource === null ? null : {
     GroupId: summary.ShapeSource.GroupId,
     Provider: summary.ShapeSource.Provider,
-    Definition: summary.ShapeSource.Definition
+    Definition: summary.ShapeSource.Definition,
+    FilledContourLengths: summary.ShapeSource.FilledContourLengths?.slice()
   };
   const points: InkPoint[] = [];
   for (let i = 0; i < summary.Points.length; i++) {
@@ -214,6 +262,41 @@ export class BoardDocument {
     return true;
   }
 
+  moveCurrentPage(index: number): boolean {
+    if (!Number.isInteger(index) || index < 0 || index >= this.PageCount || index === this.CurrentIndex) return false;
+    const page = this.Pages.splice(this.CurrentIndex, 1)[0];
+    this.Pages.splice(index, 0, page);
+    this.CurrentIndex = index;
+    return true;
+  }
+
+  duplicateCurrentPage(idPrefix: string): boolean {
+    if (!idPrefix || this.PageCount >= BoardDocument.MAX_PAGES) return false;
+    const source = this.Current;
+    const page = new BoardPage();
+    page.Paper = source.Paper;
+    page.Name = source.Name;
+    page.GridSpacing = source.GridSpacing;
+    page.Viewport = source.Viewport?.slice();
+    page.ViewTransform = source.ViewTransform?.slice();
+    page.ActiveInkLayer = source.ActiveInkLayer;
+    // Native objects are JSON storage records. A copied transform or formula must not alias the source.
+    if (source.TextObjects) page.TextObjects = JSON.parse(JSON.stringify(source.TextObjects)) as Object[];
+    if (source.FormulaObjects) page.FormulaObjects = JSON.parse(JSON.stringify(source.FormulaObjects)) as Object[];
+    const strokes = source.Document.Strokes.map((stroke: InkStroke): InkStroke => {
+      const copy = stroke.clone();
+      copy.FileId = null;
+      return copy;
+    });
+    page.Document.addRange(strokes);
+    page.Document.restoreInkLayers(source.Document.InkLayerCount);
+    page.Images = source.Images.map((asset: BoardAsset, index: number) => cloneBoardAsset(asset, idPrefix + '-img-' + index));
+    page.Media = source.Media.map((asset: BoardAsset, index: number) => cloneBoardAsset(asset, idPrefix + '-media-' + index));
+    this.Pages.splice(this.CurrentIndex + 1, 0, page);
+    this.CurrentIndex++;
+    return true;
+  }
+
   navigate(delta: number): void {
     this.CurrentIndex = Math.min(Math.max(this.CurrentIndex + delta, 0), this.Pages.length - 1);
   }
@@ -249,7 +332,6 @@ export class BoardDocument {
   }
 
   // 原子清空当前页（C# ClearCurrentPage），单次撤销恢复墨迹、媒体、文本和公式。
-  // 注：单控制器架构下墨迹撤销栈在翻页时清空（BindDocument），此页内单元走 BoardPage.History。
   clearCurrentPage(): boolean {
     const page = this.Current;
     if (!page.HasContent) return false;
@@ -363,10 +445,13 @@ export class BoardDocument {
       for (let a = 0; a < page.Media.length; a++) {
         media.push(assetSummary(page.Media[a]));
       }
+      const dotted = page.Paper === 'Dotted' || (!page.Paper && this.Background === BoardBackground.Dotted);
       pages.push({
         Strokes: strokes, Images: images, Media: media,
         InkLayerCount: page.Document.InkLayerCount > 1 ? page.Document.InkLayerCount : undefined,
-        Background: page.Paper, GridSpacing: page.GridSpacing, Name: page.Name,
+        Background: dotted ? 'Grid' : page.Paper, AndroidDotted: dotted ? true : undefined,
+        AndroidLayer: page.ActiveInkLayer > 0 ? page.ActiveInkLayer : undefined,
+        GridSpacing: page.GridSpacing, Name: page.Name,
         Viewport: page.Viewport, ViewTransform: page.ViewTransform,
         TextObjects: page.TextObjects, FormulaObjects: page.FormulaObjects
       });
@@ -375,8 +460,9 @@ export class BoardDocument {
       Format: 'inkcanvas-board',
       Version: pages.some((page: BoardPageSummary): boolean =>
         (page.FormulaObjects?.length ?? 0) + (page.TextObjects?.length ?? 0) > 0) ? 4 : 1,
-      Background: backgroundName(this.Background),
+      Background: this.Background === BoardBackground.Dotted ? 'Grid' : backgroundName(this.Background),
       GridSpacing: this.GridSpacing,
+      AndroidPageIndex: indices.indexOf(this.CurrentIndex) > 0 ? indices.indexOf(this.CurrentIndex) : undefined,
       Pages: pages
     };
   }
@@ -389,10 +475,11 @@ export class BoardDocument {
     return stringifyBoardPack(this.toPack(indices));
   }
 
-  // C# SavePage：无图片时只保存 .icink（视频会丢失——基线缺陷复刻）。
+  // A raw stroke list cannot preserve an explicitly selected paper or grid spacing.
   savePageJson(index: number): string {
     const page = this.Pages[index];
-    if (page.Images.length === 0 && page.Media.length === 0 && page.Document.InkLayerCount === 1 &&
+    if (!page.Paper && page.GridSpacing === undefined && this.Background !== BoardBackground.Dotted &&
+      page.Images.length === 0 && page.Media.length === 0 && page.Document.InkLayerCount === 1 &&
       page.TextObjects === undefined && page.FormulaObjects === undefined) {
       return stringifyIcink(page.Document.Strokes);
     }
@@ -435,7 +522,8 @@ export class BoardDocument {
       }
       page.Document.addRange(strokes);
       page.Document.restoreInkLayers(source.InkLayerCount ?? 1);
-      page.Paper = source.Background;
+      page.ActiveInkLayer = Math.min(page.Document.InkLayerCount - 1, source.AndroidLayer ?? 0);
+      page.Paper = source.Background === 'Grid' && source.AndroidDotted ? 'Dotted' : source.Background;
       page.GridSpacing = source.GridSpacing;
       page.Name = source.Name;
       page.ViewTransform = source.ViewTransform;
@@ -454,7 +542,7 @@ export class BoardDocument {
       pages.push(new BoardPage());
     }
     this.Pages = pages;
-    this.CurrentIndex = 0;
+    this.CurrentIndex = pack.AndroidPageIndex ?? 0;
     this.Background = BoardBackground.Black;
     if (pack.Background === 'White') {
       this.Background = BoardBackground.White;
@@ -506,6 +594,7 @@ export interface BoardDocumentSummary {
 }
 
 export function backgroundName(value: BoardBackground): string {
+  if (value === BoardBackground.Dotted) return 'Dotted';
   if (value === BoardBackground.Green) return 'Green';
   if (value === BoardBackground.Cream) return 'Cream';
   if (value === BoardBackground.Coordinate) return 'Coordinate';
@@ -523,6 +612,7 @@ export function backgroundName(value: BoardBackground): string {
 
 export function boardPaper(value: string | undefined, fallback: BoardBackground): BoardBackground {
   switch (value) {
+    case 'Dotted': return BoardBackground.Dotted;
     case 'Black': return BoardBackground.Black;
     case 'White': return BoardBackground.White;
     case 'Grid': return BoardBackground.Grid;

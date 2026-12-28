@@ -1,13 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  nativeSlideExcerpt, officePageIndex, parseOfficeMatches
+  nativeSlideExcerpt, parseOfficeMatches
 } from '../harmony/entry/src/main/ets/pages/OfficeSearch.ts';
+import { documentPageIndex } from '../harmony/core/src/main/ets/document/DocumentPage.ts';
 
-test('office page picker accepts localized digits and rejects fractional or reversed input', () => {
-  for (const value of ['12', '１２', '١٢', '۱۲', '१२', '๑๒']) assert.equal(officePageIndex(value, 12), 11);
+test('PDF and Office page fields accept localized digits and reject out-of-range input', () => {
+  for (const value of ['12', '１２', '١٢', '۱۲', '१२', '๑๒']) assert.equal(documentPageIndex(value, 12), 11);
+  assert.equal(documentPageIndex('２０００', 2000), 1999);
+  assert.equal(documentPageIndex('2001', 2000), -1);
+  assert.equal(documentPageIndex('1', 0), -1);
+  assert.equal(documentPageIndex('1', Number.NaN), -1);
   for (const invalid of ['', '0', '13', '2-1', '1.5', '٢a', '−1', '1e1']) {
-    assert.equal(officePageIndex(invalid, 12), -1, invalid);
+    assert.equal(documentPageIndex(invalid, 12), -1, invalid);
   }
 });
 

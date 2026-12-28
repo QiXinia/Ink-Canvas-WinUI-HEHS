@@ -78,6 +78,7 @@ export type { ReplayVisibleResult } from './src/main/ets/replay/InkReplaySession
 export { blendOver } from './src/main/ets/imaging/PixelCompositing';
 export { compressTargetSize } from './src/main/ets/imaging/CompressMath';
 export { PdfPagePlan } from './src/main/ets/pdf/PdfPagePlan';
+export { documentPageIndex } from './src/main/ets/document/DocumentPage';
 export { pdfHighlight, pdfSearchIndex } from './src/main/ets/pdf/PdfNavigation';
 export type { PdfOutlineItem, PdfHighlight, PdfSearchHit } from './src/main/ets/pdf/PdfNavigation';
 export { PdfPageGeometry, PdfContinuousLayout, parsePdfPageRange, pdfGeometryProbe, pdfRangeProbe, pdfLayoutProbe } from './src/main/ets/pdf/PdfLayout';
@@ -129,6 +130,12 @@ export { parsePptManifest, stringifyPptManifest, pptManifestRoundtrip } from './
 export type { PptManifest, PptManifestSlide } from './src/main/ets/persistence/PptManifestCodec';
 export {
   ShapeKind,
+  isTwoStepSolid,
+  solidBaseEnd,
+  generateSolid,
+  GridShapeOptions,
+  isGridShape,
+  polygonSides,
   DashLength,
   DashPeriod,
   DotPeriod,

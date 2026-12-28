@@ -103,8 +103,8 @@ export struct SelectionBar {
       Row() {
         ForEach(PEN_COLORS_DARK, (swatch: Swatch) => {
           Row() {
-            Circle().width(26).height(26).fill('rgb(' + swatch.R + ',' + swatch.G + ',' + swatch.B + ')')
-              .stroke(themeTokens(this.dark).stroke).strokeWidth(1)
+            Row().width(26).height(26).backgroundColor('rgb(' + swatch.R + ',' + swatch.G + ',' + swatch.B + ')')
+              .border({ radius: 13, width: 1, color: themeTokens(this.dark).stroke })
           }.width(48).height(48).justifyContent(FlexAlign.Center).accessibilityText(t(swatch.LabelKey))
             .focusable(true).bindTips(t(swatch.LabelKey))
             .onClick(() => { this.onColor(packedSwatch(swatch)); this.group = ''; })
