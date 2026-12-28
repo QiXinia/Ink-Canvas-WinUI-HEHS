@@ -6,11 +6,12 @@ import { scriptMedian } from './SmartScriptClusters';
 
 class SpacedGlyph {
   readonly layer: number;
+  readonly anchored: boolean;
   readonly strokes: number[] = [];
   bounds: Rect = Rect.empty();
   offset: Point2 = new Point2();
 
-  constructor(layer: number) { this.layer = layer; }
+  constructor(layer: number, anchored: boolean) { this.layer = layer; this.anchored = anchored; }
 }
 
 class SpacedLine {
@@ -30,13 +31,13 @@ function isFlat(rect: Rect): boolean {
   return rect.height() < 0.35 * rect.width() && rect.width() >= 18;
 }
 
-function clusterConnectedGlyphs(strokes: InkStroke[], groups: number[]): SpacedGlyph[] {
+function clusterConnectedGlyphs(strokes: InkStroke[], groups: number[], anchors?: Set<number>): SpacedGlyph[] {
   const known = new Map<number, SpacedGlyph>();
   for (let i = 0; i < strokes.length; i++) {
     const stroke = strokes[i];
     let glyph = known.get(groups[i]);
     if (glyph === undefined) {
-      glyph = new SpacedGlyph(stroke.InkLayerIndex);
+      glyph = new SpacedGlyph(stroke.InkLayerIndex, anchors?.has(groups[i]) ?? false);
       known.set(groups[i], glyph);
     }
     glyph.strokes.push(i);
@@ -76,6 +77,8 @@ function rows(glyphs: SpacedGlyph[]): SpacedLine[] {
 function spaceCharacters(line: SpacedLine, multiplier: number, preserveClearance: boolean): void {
   const glyphs = line.glyphs;
   if (glyphs.length < 2) return;
+  const anchors = glyphs.filter((glyph: SpacedGlyph): boolean => glyph.anchored);
+  if (anchors.length > 1) return;
   glyphs.sort((a: SpacedGlyph, b: SpacedGlyph) => a.bounds.Left - b.bounds.Left);
   const heights = glyphs.filter((glyph: SpacedGlyph) => !isFlat(glyph.bounds)).map((glyph: SpacedGlyph) => glyph.bounds.height())
     .sort((a: number, b: number) => a - b);
@@ -102,6 +105,10 @@ function spaceCharacters(line: SpacedLine, multiplier: number, preserveClearance
     positionedRight = Math.max(positionedRight, glyph.bounds.Right + shift);
     originalRight = Math.max(originalRight, glyph.bounds.Right);
   }
+  if (anchors.length === 1) {
+    const dx = anchors[0].offset.X;
+    for (const glyph of glyphs) glyph.offset.X -= dx;
+  }
 }
 
 function spaceLines(lines: SpacedLine[], multiplier: number): void {
@@ -122,6 +129,8 @@ function spaceLines(lines: SpacedLine[], multiplier: number): void {
   const reset = Math.abs(multiplier - 1) < 0.005;
   for (const group of paragraphs) {
     if (group.length < 2) continue;
+    const anchors = group.filter((line: SpacedLine): boolean => line.glyphs.some((glyph: SpacedGlyph): boolean => glyph.anchored));
+    if (anchors.length > 1) continue;
     const heights = group.map((line: SpacedLine) => line.bounds.height()).sort((a: number, b: number) => a - b);
     const cell = Math.max(12, scriptMedian(heights, 25));
     const minGap = Math.max(2, cell * 0.12);
@@ -133,12 +142,16 @@ function spaceLines(lines: SpacedLine[], multiplier: number): void {
       shift += Math.max(minGap, gap) - raw;
       for (const glyph of line.glyphs) glyph.offset.Y = shift;
     }
+    if (anchors.length === 1) {
+      const dy = anchors[0].glyphs[0].offset.Y;
+      for (const line of group) for (const glyph of line.glyphs) glyph.offset.Y -= dy;
+    }
   }
 }
 
 export function connectedScriptSpacing(strokes: InkStroke[], groups: number[], characters?: number, lines?: number,
-  preserveClearance: boolean = false): Point2[] {
-  const glyphs = clusterConnectedGlyphs(strokes, groups);
+  preserveClearance: boolean = false, anchors?: Set<number>): Point2[] {
+  const glyphs = clusterConnectedGlyphs(strokes, groups, anchors);
   const layout = rows(glyphs);
   if (characters !== undefined && Number.isFinite(characters)) {
     for (const line of layout) spaceCharacters(line, clampScript(characters, 0.6, 1.8), preserveClearance);

@@ -222,8 +222,69 @@ interface GroupMovement {
   shift: Point2;
 }
 
-function cjkSpacingGroups(strokes: InkStroke[], groups: number[]): number[] {
+interface SideMatch {
+  body: number;
+  distance: number;
+}
+
+function isSideComponent(stroke: InkStroke, a: Rect, b: Rect): boolean {
+  const height = b.height();
+  const gap = Math.max(a.Left - b.Right, b.Left - a.Right);
+  const width = Math.max(a.Right, b.Right) - Math.min(a.Left, b.Left);
+  if (stroke.Count < 3 || height <= 0 || gap > height * 0.08 || width < height * 0.66 || width > height * 1.24 ||
+    b.width() > height * 0.88 || a.width() < height * 0.22 || a.width() > height * 0.60 ||
+    a.height() < height * 0.32 || a.height() > height * 0.77 || a.Top < b.Top - height * 0.04 ||
+    a.Bottom > b.Bottom + height * 0.04) return false;
+  const first = stroke.Points[0];
+  const last = stroke.Points[stroke.Count - 1];
+  const turn = Math.max(Math.min(first.X, last.X) - a.Left, a.Right - Math.max(first.X, last.X));
+  return turn > a.width() * 0.58 && Math.abs(first.Y - last.Y) > a.height() * 0.58;
+}
+
+function nearestSideBodies(strokes: InkStroke[], groups: number[], candidates: ScriptContactPair[]): Map<number, SideMatch> {
+  const bounds = new Map<number, Rect>();
+  const counts = new Map<number, number>();
+  for (let i = 0; i < strokes.length; i++) {
+    const group = groups[i];
+    bounds.set(group, (bounds.get(group) ?? Rect.empty()).union(strokes[i].bounds()));
+    counts.set(group, (counts.get(group) ?? 0) + 1);
+  }
+  const compared = new Map<number, Set<number>>();
+  const results = new Map<number, SideMatch>();
+  const consider = (side: number, body: number): void => {
+    if (counts.get(side) !== 1 || (counts.get(body) ?? 0) < 2) return;
+    if (strokes[side].Attributes.effectiveColor().packedArgb() !== strokes[body].Attributes.effectiveColor().packedArgb()) return;
+    let known = compared.get(side);
+    if (known === undefined) {
+      known = new Set<number>();
+      compared.set(side, known);
+    }
+    if (known.has(body)) return;
+    known.add(body);
+    const a = bounds.get(side) as Rect;
+    const b = bounds.get(body) as Rect;
+    if (!isSideComponent(strokes[side], a, b)) return;
+    const dx = a.centerX() - b.centerX();
+    const dy = a.centerY() - b.centerY();
+    const distance = dx * dx + dy * dy;
+    const previous = results.get(side);
+    if (previous === undefined || distance < previous.distance - 1e-7) results.set(side, { body, distance });
+    else if (Math.abs(distance - previous.distance) <= 1e-7) results.set(side, { body: -1, distance });
+  };
+  for (const pair of candidates) {
+    if (pair.second >= strokes.length) continue;
+    const a = groups[pair.first];
+    const b = groups[pair.second];
+    if (a === b) continue;
+    consider(a, b);
+    consider(b, a);
+  }
+  return results;
+}
+
+function cjkSpacingGroups(strokes: InkStroke[], groups: number[], candidates: ScriptContactPair[]): number[] {
   const parents = groups.slice();
+  const sides = nearestSideBodies(strokes, groups, candidates);
   const indexes = new Map<InkStroke, number>();
   const layers = new Map<number, ScriptStroke[]>();
   for (let i = 0; i < strokes.length; i++) {
@@ -242,20 +303,25 @@ function cjkSpacingGroups(strokes: InkStroke[], groups: number[]): number[] {
       prepareScriptLine(line, true);
       for (const glyph of line.glyphs) {
         if (!glyph.cjk || glyph.strokes.length < 2) continue;
-        const first = indexes.get(glyph.strokes[0].source) as number;
-        for (let i = 1; i < glyph.strokes.length; i++) {
-          const next = indexes.get(glyph.strokes[i].source) as number;
-          parents[groupOf(parents, next)] = groupOf(parents, first);
+        let first = -1;
+        for (const stroke of glyph.strokes) {
+          const next = indexes.get(stroke.source) as number;
+          if (sides.has(next)) continue;
+          if (first < 0) first = next;
+          else parents[groupOf(parents, next)] = groupOf(parents, first);
         }
       }
     }
   }
+  sides.forEach((match: SideMatch, side: number): void => {
+    if (match.body >= 0) parents[groupOf(parents, side)] = groupOf(parents, match.body);
+  });
   return parents.map((_: number, index: number): number => groupOf(parents, index));
 }
 
 function translateScriptSpacing(original: InkStroke[], eligible: InkStroke[], indexes: number[], groups: number[],
-  characters?: number, lines?: number, preserveClearance: boolean = false): InkStroke[] | null {
-  const offsets = connectedScriptSpacing(eligible, groups, characters, lines, preserveClearance);
+  characters?: number, lines?: number, preserveClearance: boolean = false, anchors?: Set<number>): InkStroke[] | null {
+  const offsets = connectedScriptSpacing(eligible, groups, characters, lines, preserveClearance, anchors);
   let result: InkStroke[] | null = null;
   for (let i = 0; i < eligible.length; i++) {
     const offset = offsets[i];
@@ -307,6 +373,7 @@ function spaceBetween(first: GroupMovement, second: GroupMovement, horizontal: b
 
 function preserveGroupGaps(movements: Map<number, GroupMovement>, groups: number[], candidates: ScriptContactPair[]): void {
   for (const pair of candidates) {
+    if (pair.second >= groups.length) continue;
     const a = groups[pair.first];
     const b = groups[pair.second];
     if (a === b) continue;
@@ -320,9 +387,24 @@ function preserveGroupGaps(movements: Map<number, GroupMovement>, groups: number
   }
 }
 
+function nearbyFixedStrokes(eligible: InkStroke[], fixed: InkStroke[]): InkStroke[] {
+  if (fixed.length === 0 || eligible.length === 0) return [];
+  const regions = new Map<number, Rect>();
+  for (const stroke of eligible) {
+    const bounds = stroke.bounds().inflate(SCRIPT_CONTACT_RADIUS_LIMIT);
+    const region = regions.get(stroke.InkLayerIndex);
+    regions.set(stroke.InkLayerIndex, region === undefined ? bounds : region.union(bounds));
+  }
+  return fixed.filter((stroke: InkStroke): boolean => stroke.Count > 0 &&
+    (regions.get(stroke.InkLayerIndex)?.intersects(stroke.bounds()) ?? false));
+}
+
 export function refineStableSmartScriptBatch(original: InkStroke[], options: SmartScriptOptions,
-  characterSpacing?: number, lineSpacing?: number): InkStroke[] | null {
-  if (!withinScriptBatchBudget(original)) return null;
+  characterSpacing?: number, lineSpacing?: number, fixed: InkStroke[] = [], proposed?: InkStroke[]): InkStroke[] | null {
+  if (!withinScriptBatchBudget(original) || (proposed !== undefined &&
+    (proposed.length !== original.length || proposed.some((stroke: InkStroke, index: number) => stroke.Count !== original[index].Count)))) {
+    return null;
+  }
   const entries: RecentHandwriting[] = [];
   const indexes: number[] = [];
   for (let i = 0; i < original.length; i++) {
@@ -331,7 +413,8 @@ export function refineStableSmartScriptBatch(original: InkStroke[], options: Sma
     indexes.push(i);
   }
   const eligible = entries.map((entry: RecentHandwriting) => entry.original);
-  const candidates = budgetScriptContacts(eligible);
+  const neighbors = nearbyFixedStrokes(eligible, fixed);
+  const candidates = budgetScriptContacts(eligible.concat(neighbors), eligible.length);
   if (candidates === null) return null;
   const spacingOnly = characterSpacing !== undefined || lineSpacing !== undefined;
   const adjustment = (options.characterSpacing - 1) * Math.max(0.82, options.strength);
@@ -341,16 +424,21 @@ export function refineStableSmartScriptBatch(original: InkStroke[], options: Sma
     harmonizeHeight: options.harmonizeHeight, harmonizeSpacing: options.harmonizeSpacing, characterSpacing: 1,
     lineSpacing: options.lineSpacing, straightenStrokes: options.straightenStrokes, optimizeCjk: options.optimizeCjk
   };
-  const refined = spacingOnly ? null : refineSmartScriptStrokes(original, baseline);
+  const refined = spacingOnly ? null : proposed ?? refineSmartScriptStrokes(original, baseline);
   if (!spacingOnly && refined === null && adjustment === 0) return null;
-  const topology = connectStrokes(entries, candidates);
+  const topology = connectStrokes(entries.concat(neighbors.map((stroke: InkStroke): RecentHandwriting =>
+    ({ original: stroke, current: stroke }))), candidates);
   // Group the original ink before normalizing motion. Disconnected radicals can belong to the same glyph.
-  const groups = options.optimizeCjk ? cjkSpacingGroups(eligible, topology.groups) : topology.groups;
+  const editableGroups = topology.groups.slice(0, eligible.length);
+  const groups = options.optimizeCjk ? cjkSpacingGroups(eligible, editableGroups, candidates) : editableGroups;
+  const fixedGroups = new Set(topology.groups.slice(eligible.length));
+  const anchors = new Set<number>();
+  for (let i = 0; i < eligible.length; i++) if (fixedGroups.has(editableGroups[i])) anchors.add(groups[i]);
   if (spacingOnly) {
-    return translateScriptSpacing(original, eligible, indexes, groups, characterSpacing, lineSpacing);
+    return translateScriptSpacing(original, eligible, indexes, groups, characterSpacing, lineSpacing, false, anchors);
   }
   if (refined === null) {
-    return translateScriptSpacing(original, eligible, indexes, groups, 1 + adjustment, undefined, true);
+    return translateScriptSpacing(original, eligible, indexes, groups, 1 + adjustment, undefined, true, anchors);
   }
   const bounded = Math.abs(options.lineSpacing - 1) <= 0.01;
   const groupSizes = new Map<number, number>();
@@ -358,7 +446,7 @@ export function refineStableSmartScriptBatch(original: InkStroke[], options: Sma
   const movements = new Map<number, GroupMovement>();
   for (let i = 0; i < entries.length; i++) {
     const group = groups[i];
-    if (!bounded && groupSizes.get(group) === 1) continue;
+    if (!bounded && !anchors.has(group) && groupSizes.get(group) === 1) continue;
     const a = entries[i].original;
     const b = refined[indexes[i]];
     let movement = movements.get(group);
@@ -370,7 +458,9 @@ export function refineStableSmartScriptBatch(original: InkStroke[], options: Sma
     movement.y.push(b.bounds().centerY() - a.bounds().centerY());
     movement.bounds = movement.bounds.union(a.bounds());
   }
-  movements.forEach((movement: GroupMovement): void => { resolveGroupMovement(movement, bounded); });
+  movements.forEach((movement: GroupMovement, group: number): void => {
+    if (!anchors.has(group)) resolveGroupMovement(movement, bounded);
+  });
   if (bounded) preserveGroupGaps(movements, groups, candidates);
   const result = refined.slice();
   for (let i = 0; i < entries.length; i++) {
@@ -397,7 +487,7 @@ export function refineStableSmartScriptBatch(original: InkStroke[], options: Sma
   }
   if (adjustment !== 0) {
     const shaped = indexes.map((index: number) => result[index]);
-    const spaced = translateScriptSpacing(result, shaped, indexes, groups, 1 + adjustment, undefined, true);
+    const spaced = translateScriptSpacing(result, shaped, indexes, groups, 1 + adjustment, undefined, true, anchors);
     if (spaced !== null) return spaced;
   }
   return result.some((stroke: InkStroke, index: number) => stroke !== original[index]) ? result : null;

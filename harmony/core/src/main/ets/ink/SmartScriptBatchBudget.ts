@@ -35,7 +35,7 @@ export function withinScriptBatchBudget(strokes: InkStroke[]): boolean {
 
 // The result bounds the work for the exact contact pass. Refuse an overly dense batch before
 // running layout or allocating an entry for every pair, so the document and undo stack stay intact.
-export function budgetScriptContacts(strokes: InkStroke[]): ScriptContactPair[] | null {
+export function budgetScriptContacts(strokes: InkStroke[], editableCount: number = strokes.length): ScriptContactPair[] | null {
   if (!withinScriptBatchBudget(strokes)) return null;
   let candidateCount = 0;
   let checks = 0;
@@ -70,6 +70,8 @@ export function budgetScriptContacts(strokes: InkStroke[]): ScriptContactPair[] 
         }
       }
     }
+    // Unselected strokes check against the selection without comparing against one another.
+    if (i >= editableCount) continue;
     const left = Math.floor(bounds.Left / TILE_SIZE);
     const right = Math.floor(bounds.Right / TILE_SIZE);
     const top = Math.floor(bounds.Top / TILE_SIZE);

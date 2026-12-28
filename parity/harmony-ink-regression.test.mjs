@@ -6,10 +6,40 @@ import { predictInkTail } from '../harmony/core/src/main/ets/ink/InkPrediction.t
 import { parseIcink, stringifyIcink } from '../harmony/core/src/main/ets/persistence/IcinkCodec.ts';
 import { InkController } from '../harmony/ink/src/main/ets/InkController.ts';
 import { InkTool, PalmTouchMode, PointerKind, PointerSample } from '../harmony/ink/src/main/ets/ControllerTypes.ts';
+import { penPressure } from '../harmony/platform/src/main/ets/input/InputAdapter.ts';
 import { FOLLOW_WIDTH, FOLLOW_HEIGHT, matchWindowAnchor, matchWindowFrame } from '../harmony/entry/src/main/ets/entryability/WindowFrameMatch.ts';
 import { matchPresentation } from '../harmony/entry/src/main/ets/entryability/PresentationFrameMatch.ts';
 import { PdfReadingLayout } from '../harmony/entry/src/main/ets/pages/PdfReadingLayout.ts';
 import { CommittedStrokeCommands, LiveStrokeCommands, sceneCommandForStroke } from '../harmony/ink/src/main/ets/SceneBuilder.ts';
+
+test('explicit contact pressure zero stays hardware pressure while missing axes and lift defaults remain distinct', () => {
+  assert.deepEqual(penPressure(true, true, 0, 0), { Pressure: 0, HasPressure: true });
+  assert.deepEqual(penPressure(true, true, undefined, 0), { Pressure: 0.5, HasPressure: false });
+  assert.deepEqual(penPressure(true, true, undefined, 0.5), { Pressure: 0.5, HasPressure: true });
+  assert.deepEqual(penPressure(true, true, 65535, 0), { Pressure: 1, HasPressure: true });
+  assert.deepEqual(penPressure(true, false, 0, 0), { Pressure: 0.5, HasPressure: false });
+  assert.deepEqual(penPressure(false, true, 32768, 0.5), { Pressure: 0.5, HasPressure: false });
+  const legacy = InkPoint.fromArray([10, 10, 0, 1.25, 0]);
+  const hardware = InkPoint.fromArray([30, 25, 0, 0.31, 16, 0, 0, 1]);
+  const stroke = new InkStroke(new StrokeAttributes());
+  stroke.restorePoints([legacy, hardware]);
+  stroke.complete();
+  assert.deepEqual(parseIcink(stringifyIcink([stroke]))[0].Points.map(point => point.toArray()),
+    [[10, 10, 0, 1.25, 0], [30, 25, 0, 0.31, 16, 0, 0, 1]]);
+  const controller = new InkController();
+  controller.RecognizeShapes = false;
+  const sample = (x, time, pressure) => new PointerSample(1, x, 22, pressure.Pressure, 0, 0, PointerKind.Pen,
+    time, false, false, 0, 0, pressure.HasPressure);
+  controller.onPointerDown(sample(9, 0, penPressure(true, true, 0, 0)));
+  controller.onPointerMove(sample(25, 22, penPressure(true, true, 32767.5, 0)));
+  controller.onPointerMove(sample(45, 44, penPressure(true, true, 65535, 0)));
+  controller.onPointerUp(sample(50, 50, penPressure(true, false, 0, 0)));
+  const saved = controller.Document.Strokes[0].Points;
+  assert.equal(saved[0].HasPressure, true);
+  assert.equal(saved[0].Pressure, 0);
+  assert.equal(saved.at(-1).HasPressure, true);
+  assert.equal(saved.at(-1).Pressure, 1);
+});
 
 test('editing selection width preserves pressure, tilt and undo state and updates the rendered and saved line', () => {
   const controller = new InkController();

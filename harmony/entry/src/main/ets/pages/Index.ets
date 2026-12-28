@@ -3,6 +3,7 @@ import {
   InkCanvasSurface,
   CanvasInkRenderer,
   pointerKind,
+  penPressure,
   PdfOpenResult,
   coursewareFileName,
   importCoursewareFile,
@@ -8531,16 +8532,8 @@ struct Index {
     for (let i = 0; i < touches.length; i++) {
       const touch = touches[i];
       if (event.type === TouchType.Up || event.type === TouchType.Cancel) this.touchInkHistory.end(touch.id);
-      const touchPressure = touch.pressure === undefined ? 0 : touch.pressure;
-      let pressure = 0.5;
-      let hasPressure = false;
-      if (usePressure && touchPressure > 0) {
-        pressure = Math.min(Math.max(touchPressure / 65535, 0), 1);
-        hasPressure = true;
-      } else if (usePressure && event.pressure > 0) {
-        pressure = event.pressure;
-        hasPressure = true;
-      }
+      const pressure = penPressure(usePressure, event.type === TouchType.Down || event.type === TouchType.Move,
+        touch.pressure, event.pressure);
       const width = touch.width === undefined ? 0 : touch.width;
       const height = touch.height === undefined ? 0 : touch.height;
       let px = touch.x;
@@ -8590,7 +8583,7 @@ struct Index {
         touch.id,
         inkX,
         inkY,
-        pressure,
+        pressure.Pressure,
         width,
         height,
         pointerKind(event.source, event.sourceTool),
@@ -8599,7 +8592,7 @@ struct Index {
         false,
         tiltX,
         tiltY,
-        hasPressure
+        pressure.HasPressure
       );
       if ((this.boardOpen || this.mode === 'courseware') && this.settings.gesture.singleFingerPan &&
         sample.Kind === PointerKind.Touch && this.controller.Tool !== InkTool.Select &&

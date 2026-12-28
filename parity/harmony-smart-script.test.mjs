@@ -314,6 +314,77 @@ const continuous = JSON.parse(readFileSync(new URL('../shared/mobile/ink-continu
 const detached = JSON.parse(readFileSync(new URL('../shared/mobile/ink-detached.json', import.meta.url), 'utf8'));
 const handwriting = JSON.parse(readFileSync(new URL(`../shared/mobile/${detached.sample}`, import.meta.url), 'utf8')).strokes;
 
+test('a detached hook follows the closest eligible body and stays still if both bodies are equally close', () => {
+  const contest = detached.contest;
+  const options = smartScriptOptions(SmartScriptMode.Balanced);
+  for (const scale of detached.scales) for (const fixture of contest.cases) {
+    const make = proposal => contest.strokes.map((row, index) => {
+      const dx = (index === contest.hook ? fixture.shift : 0) + (proposal ? contest.proposalDx[index] : 0);
+      return restore({ color: 0xff000000, baseWidth: 3 * scale, layer: 0,
+        points: Array.from({ length: row.length / 2 }, (_, i) =>
+          [(row[i * 2] + dx) * scale, row[i * 2 + 1] * scale, 0.5, 3 * scale, i * 8, false, 0, 0]) });
+    });
+    for (const reverse of [false, true]) {
+      const original = make(false);
+      const proposal = make(true);
+      if (reverse) { original.reverse(); proposal.reverse(); }
+      const hook = reverse ? original.length - 1 - contest.hook : contest.hook;
+      const result = refineStableSmartScriptBatch(original, options, undefined, undefined, [], proposal) ?? original;
+      near((result[hook].bounds().centerX() - original[hook].bounds().centerX()) / scale, fixture.expectedDx,
+        `hook shift ${fixture.shift}, scale ${scale}, reversed=${reverse}`);
+    }
+  }
+});
+
+test('half a selected enclosure keeps its contacts against stationary ink while adjacent glyphs and lines can move', () => {
+  const path = vertices => restore({ color: 0xff000000, baseWidth: 3, layer: 0,
+    points: vertices.flatMap(([x, y], i) => i === 0 ? [[x, y, 0.55, 3, 0, true, 0, 0]] :
+      Array.from({ length: 8 }, (_, j) => {
+        const t = (j + 1) / 8;
+        const [x0, y0] = vertices[i - 1];
+        return [x0 + (x - x0) * t, y0 + (y - y0) * t, 0.55, 3, i * 80 + j * 6, true, 0, 0];
+      })) });
+  const original = [path([[20, 31], [20, 65]]), path([[50, 34], [79, 34]]), path([[79, 34], [79, 73]]),
+    path([[50, 34], [50, 73]]), path([[50, 73], [79, 73]]), path([[64, 108], [64, 139]])];
+  const controller = board();
+  controller.Document.addRange(original);
+  controller.Tool = InkTool.Select;
+  const select = () => {
+    for (const [x, y] of [[20, 48], [64, 34], [79, 52], [64, 124]]) {
+      const pointer = new PointerSample(1, x, y, 0.5, 0, 0, PointerKind.Mouse, 10, false, true);
+      controller.onPointerDown(pointer);
+      controller.onPointerUp(pointer);
+    }
+  };
+  select();
+  assert.deepEqual(controller.Selection, [original[0], original[1], original[2], original[5]]);
+  const before = controller.Document.Strokes.slice();
+  const withoutFixed = refineStableSmartScriptBatch(controller.Selection, smartScriptOptions(SmartScriptMode.Off), 1.2);
+  assert.notDeepEqual(withoutFixed?.[2].Points, original[2].Points);
+  assert.equal(controller.AdjustSelectionSpacing(1.2), true);
+  const wider = controller.Document.Strokes.slice();
+  assert.equal(wider[1], original[1]);
+  assert.equal(wider[2], original[2]);
+  assert.equal(wider[3], original[3]);
+  assert.equal(wider[4], original[4]);
+  assert.ok(wider[0].bounds().centerX() < original[0].bounds().centerX());
+  assert.equal(controller.AdjustSelectionSpacing(undefined, 1.18), true);
+  const withLine = controller.Document.Strokes.slice();
+  assert.equal(withLine[1], original[1]);
+  assert.equal(withLine[2], original[2]);
+  assert.ok(withLine[5].bounds().centerY() > original[5].bounds().centerY());
+  assert.equal(controller.AdjustSelectionSpacing(1, 1), true);
+  assert.deepEqual(controller.Document.Strokes, before);
+  controller.Undo();
+  assert.deepEqual(controller.Document.Strokes, withLine);
+  assert.equal(controller.Selection.length, 4);
+  controller.ClearSelection();
+  select();
+  assert.equal(controller.Selection.length, 4);
+  assert.equal(controller.SelectionCharacterSpacing, 1);
+  assert.equal(controller.SelectionLineSpacing, 1);
+});
+
 test('Harmony spacing increases between glyphs while preserving separated and narrow multistroke letters', () => {
   const difference = (strokes, [left, right]) => strokes[right].bounds().centerX() - strokes[left].bounds().centerX();
   const capAndStem = [[7, 8], [8, 9]];

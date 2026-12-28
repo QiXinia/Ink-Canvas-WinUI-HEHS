@@ -25,7 +25,7 @@ export type { LabAudioSamples } from './src/main/ets/device/LabAudio';
 export { StorageService, describeError } from './src/main/ets/storage/StorageService';
 export { CoursewareVault, allowsOfficeRecovery } from './src/main/ets/storage/CoursewareVault';
 export { logInfo, logWarn, logError, setLogEnabled } from './src/main/ets/diagnostics/LogService';
-export { PointerKind, normalizePointer, pointerKind, isMouseEvent } from './src/main/ets/input/InputAdapter';
+export { PointerKind, normalizePointer, pointerKind, isMouseEvent, penPressure } from './src/main/ets/input/InputAdapter';
 export type { RawTouchEvent, NormalizedPointer } from './src/main/ets/input/InputAdapter';
 export { StrokePredictor } from './src/main/ets/input/StrokePredictor';
 export { TouchInkHistory } from './src/main/ets/input/TouchInkHistory';

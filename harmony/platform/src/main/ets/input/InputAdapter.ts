@@ -36,6 +36,22 @@ export interface NormalizedPointer {
   HasPressure: boolean;
 }
 
+export interface PenPressureSample {
+  Pressure: number;
+  HasPressure: boolean;
+}
+
+export function penPressure(enabled: boolean, duringContact: boolean, pointPressure: number | undefined,
+  eventPressure: number): PenPressureSample {
+  if (enabled) {
+    if (pointPressure !== undefined && Number.isFinite(pointPressure) && pointPressure >= 0 &&
+      (duringContact || pointPressure > 0)) return { Pressure: Math.min(1, pointPressure / 65535), HasPressure: true };
+    // ArkUI defaults the event axis to zero when the device provides no value.
+    if (Number.isFinite(eventPressure) && eventPressure > 0) return { Pressure: Math.min(1, eventPressure), HasPressure: true };
+  }
+  return { Pressure: 0.5, HasPressure: false };
+}
+
 export function pointerKind(source: number, sourceTool: number): number {
   if (sourceTool === 2) {
     return PointerKind.Pen;

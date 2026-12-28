@@ -2040,7 +2040,8 @@ export class InkController {
       stroke.InkLayerIndex === this.ActiveInkLayer);
     const mode = this.smartScriptMode === SmartScriptMode.Off ? SmartScriptMode.Balanced : this.smartScriptMode;
     const options = this.scriptOptions(mode);
-    const refined = refineStableSmartScriptBatch(strokes, options);
+    const refined = refineStableSmartScriptBatch(strokes, options, undefined, undefined,
+      useSelection ? this.unselectedScriptStrokes() : []);
     if (refined !== null) this.spacingSelection = null;
     return this.replaceSmartScriptStrokes(strokes, refined, 'smart-script');
   }
@@ -2057,12 +2058,18 @@ export class InkController {
     const original = state?.original ?? this.Selection.slice();
     const current = this.Selection.slice();
     const next = characters === 1 && lines === 1 ? original : refineStableSmartScriptBatch(original,
-      this.scriptOptions(SmartScriptMode.Off), characters === 1 ? undefined : characters, lines === 1 ? undefined : lines) ?? original;
+      this.scriptOptions(SmartScriptMode.Off), characters === 1 ? undefined : characters, lines === 1 ? undefined : lines,
+      this.unselectedScriptStrokes()) ?? original;
     const replacements = current.map((stroke: InkStroke, i: number) => this.sameScriptPositions(stroke, next[i]) ? stroke : next[i]);
     if (replacements.every((stroke: InkStroke, i: number) => stroke === current[i])) return false;
     this.spacingSelection = { original: original, current: replacements, document: this.Document, characters: characters, lines: lines,
       versions: replacements.map((stroke: InkStroke) => stroke.GeometryVersion) };
     return this.replaceSmartScriptStrokes(current, replacements, 'smart-script-spacing');
+  }
+
+  private unselectedScriptStrokes(): InkStroke[] {
+    const selected = new Set(this.Selection);
+    return this.Document.Strokes.filter((stroke: InkStroke): boolean => !selected.has(stroke));
   }
 
   private currentSpacingSelection(): ScriptSpacingSelection | null {
