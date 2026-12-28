@@ -1,9 +1,9 @@
 // Local file interchange. Imported text never becomes HTML or executable code.
 (function (host, make) {
   'use strict'
-  if (typeof module === 'object' && module.exports) module.exports=make(require('./signals.js'))
-  else host.InkFiles=make(host.InkSignals)
-})(typeof window!=='undefined'?window:this, function(S) {
+  if (typeof module === 'object' && module.exports) module.exports=make(require('./signals.js'),require('./format.js'))
+  else host.InkFiles=make(host.InkSignals,host.InkExperiments)
+})(typeof window!=='undefined'?window:this, function(S,experiments) {
   'use strict'
   const encode = text => new TextEncoder().encode(text)
   const nameOf = (name,unit) => name+(unit?' ['+unit+']':'')
@@ -125,7 +125,7 @@
   }
   function read(text,name) {
     if(typeof text!=='string'||!text||text.length>4194304 || encode(text).length>4194304) invalid()
-    if(/\.(xml|phyphox)$/i.test(name)) return readExperiment(text)
+    if(/\.(xml|phyphox)$/i.test(name)) return experiments.parse(text)
     if(/\.csv$/i.test(name)) return {data:readCsv(text,name)}
     if(!/\.json$/i.test(name)) invalid()
     return {data:validate(JSON.parse(text.replace(/^\ufeff/,'')))}
@@ -133,7 +133,8 @@
   function write(input,ext) {
     const d=validate(input)
     const result={type:'export',name:S.safe(d.title,64,'Lab').replace(/[\\/:*?"<>|]/g,'_')+'.'+ext}
-    if(ext==='csv') result.content=csv(d)
+    if(ext==='phyphox') result.content=experiments.chartXml(d)
+    else if(ext==='csv') result.content=csv(d)
     else if(ext==='json') result.content=JSON.stringify(d)
     else if(ext==='xlsx') result.base64=base64(xlsx(d))
     else if(ext==='zip') result.base64=base64(zip({'data.csv':csv(d),'chart.json':JSON.stringify(d)}))
@@ -142,20 +143,5 @@
     return result
   }
 
-  function readExperiment(xml) {
-    if (/<\s*!(?:DOCTYPE|ENTITY)/i.test(xml) || typeof DOMParser==='undefined') invalid()
-    const doc=new DOMParser().parseFromString(xml,'application/xml')
-    const root=doc.documentElement
-    if(root.nodeName!=='phyphox'||doc.getElementsByTagName('parsererror').length) invalid()
-    if (root.querySelector('network,bluetooth,script,camera,depth,output:not(input *):not(analysis *)')) throw new Error('unsupported')
-    const sensor=root.querySelector('input > sensor')
-    const kind=sensor && sensor.getAttribute('type')
-    const id=({accelerometer:'acceleration',linear_acceleration:'linear',gyroscope:'gyro',magnetic_field:'magnetic',
-      pressure:'pressure',light:'light',gravity:'gravity',proximity:'proximity',temperature:'temperature',humidity:'humidity'})[kind]
-    const spec=S.lookup(id)
-    if(!spec||root.querySelector('analysis > *')||root.querySelectorAll('input > *').length!==1) throw new Error('unsupported')
-    const title=S.safe((root.querySelector('title')||{}).textContent,80,spec.en)
-    return {spec:Object.assign({},spec,{zh:title,en:title}),xml}
-  }
-  return {read,write,validate,csv,readCsv,xlsx,zip,readExperiment}
+  return {read,write,validate,csv,readCsv,xlsx,zip,readExperiment:experiments.parse}
 })

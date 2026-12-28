@@ -14,7 +14,7 @@ const report=fileURLToPath(new URL('../artifacts/current-mobile-ux/physics/',imp
 const browser=process.argv[2] || ['C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
   'C:/Program Files/Google/Chrome/Application/chrome.exe','/usr/bin/chromium'].find(existsSync)
 assert(browser,'Pass an Edge/Chrome executable as the first argument')
-const files=new Set(['index.html','lab.css','lab.js','signals.js','experiment.js'])
+const files=new Set(['index.html','lab.css','lab.js','signals.js','analysis.js','format.js','experiment.js'])
 mkdirSync(report,{recursive:true})
 const server=createServer((req,res)=>{
   const name=req.url.slice(1)
@@ -151,6 +151,111 @@ try {
       assert(x>=0&&y>=0&&x+width<=w+1&&y+height<=h+1&&width>20&&height>20,JSON.stringify({w,h,label,x,y,width,height}))
     }
   }
+
+  const mixed={v:1,seq:1,title:'运动与温度',xName:'时间',xUnit:'s',running:false,
+    x:Array.from({length:200},(_,i)=>i*.125),channels:['X','Y','温度','气压'].map((name,k)=>({
+      name,unit:['m/s²','m/s²','℃','hPa'][k],
+      values:Array.from({length:200},(_,i)=>[Math.sin(i/9),Math.cos(i/9),22.1+0.2*Math.sin(i/45),1003+0.1*i][k])
+    }))}
+  await js('InkLab.receive({...configure,frame:'+JSON.stringify(mixed)+'})')
+  await js("window.graphKey=key=>el('chart').dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true}));graphKey('Home');graphKey('ArrowRight')")
+  assert.match(await js("el('chart').getAttribute('aria-label')"),/0\.125 s/)
+  assert.equal(await js("el('fit').hidden"),false)
+  await screenshot('tablet-units')
+  await js("graphKey('+');tap('insert')")
+  assert.equal(await js("lastMessage('insert').dataset.x.length"),133)
+  await js("graphKey('0');tap('insert')")
+  assert.deepEqual(await js("lastMessage('insert').dataset.channels"),mixed.channels)
+  assert.equal(await js("el('fit').hidden"),true)
+  writeFileSync(join(report,'insert-units.png'),Buffer.from(await js("lastMessage('insert').png"),'base64'))
+  await resize(360,700)
+  await screenshot('phone-units')
+  await js("el('series').children[2].click();tap('insert')")
+  assert.deepEqual(await js("lastMessage('insert').dataset.channels.map(c=>c.name)"),['X','Y','气压'])
+
+  const example = name => readFileSync(new URL('../shared/physics/examples/'+name+'.phyphox',import.meta.url),'utf8')
+  async function openExample(name) {
+    const event={type:'file',name:name+'.phyphox',content:example(name)}
+    await js('InkLab.receive('+JSON.stringify(event)+')')
+  }
+  await resize(360,700)
+  const starts=await js("sent.filter(e=>e.type==='start').length")
+  await openExample('oscillator')
+  assert.equal(await js("el('name').textContent"),'阻尼振动 · 数值模型')
+  assert.equal(await js("el('graphs').children.length"),2)
+  assert.equal(await js("sent.filter(e=>e.type==='start').length"),starts)
+  await js("tap('insert')")
+  assert.equal(await js("el('run').hidden&&el('state').textContent.startsWith('数值模型')"),true)
+  assert.match(await js("el('summary').textContent"),/最大位移/)
+  const numeric=await js("lastMessage('insert').dataset")
+  assert.equal(numeric.x.length,801)
+  assert.equal(numeric.x[800],8)
+  assert.equal(numeric.channels[0].unit,'cm')
+  assert(Math.abs(numeric.channels[0].values[20]-3*Math.exp(-.18*.2))<1e-8)
+  await js("tap('settings');el('panel').querySelector('input').value='2';el('panel').querySelector('button.primary').click();tap('insert')")
+  assert(Math.abs(await js("lastMessage('insert').dataset.channels[0].values[25]"))<1e-8)
+  await js("el('graphs').children[1].click();tap('insert')")
+  assert.equal(await js("lastMessage('insert').dataset.channels[0].unit"),'cm/s')
+  assert(Math.abs(await js("lastMessage('insert').dataset.channels[0].values[0]")-12*Math.PI)<1e-7)
+  assert.doesNotMatch(await js("el('summary').textContent"),/最大位移/)
+  assert.match(await js("el('summary').textContent"),/速度/)
+  assert.equal(await js("el('clear').title"),"重置参数")
+  await screenshot('phone-velocity')
+  await js("tap('statistics')")
+  assert.equal(await js("el('panel').querySelectorAll('tr').length"),7)
+  assert.match(await js("el('panel').textContent"),/cm\/s²/)
+  await screenshot('phone-statistics')
+  await js("tap('dismiss');tap('actions');[...el('panel').children].find(b=>b.textContent.includes('phyphox')).click()")
+  const exported=await js("lastMessage('export')")
+  assert.match(exported.name,/\.phyphox$/)
+  assert.match(exported.content,/<container /)
+  assert(!exported.content.includes('<sensor'))
+  await js("tap('clear');el('panel').querySelector('button.primary').click();tap('insert')")
+  assert(Math.abs(await js("lastMessage('insert').dataset.channels[0].values[0]")-7.5*Math.PI)<1e-7)
+  await js('InkLab.receive('+JSON.stringify({...exported,type:'file'})+');tap("insert")')
+  assert.equal(await js("el('run').hidden&&el('clear').hidden&&el('state').textContent.startsWith('本地数据')"),true)
+  assert.equal(await js("lastMessage('insert').dataset.x.length"),801)
+  assert(Math.abs(await js("lastMessage('insert').dataset.channels[0].values[0]")-12*Math.PI)<1e-7)
+  await resize(1152,768)
+  await openExample('acceleration')
+  assert.equal(await js("el('name').textContent"),'合加速度与偏差')
+  assert.equal(await js("sent.filter(e=>e.type==='start').length"),starts)
+  await js("tap('run')")
+  assert.equal(await js("el('state').textContent.startsWith('等待读数')"),true)
+  assert.deepEqual(await js("lastMessage('start').sources"),['acceleration'])
+  await js("InkLab.receive({type:'samples',source:'acceleration',run:lastMessage('start').run,rows:[[0,3,4,0],[.02,0,0,8],[.04,0,0,10],[.06,0,0,9]]})")
+  await delay(230)
+  await js("tap('run');el('graphs').children[1].click();tap('insert')")
+  assert.equal(await js("lastMessage('insert').dataset.x.length"),4)
+  assert(Math.abs(await js("lastMessage('insert').dataset.channels[0].values[0]")-(5-9.80665))<1e-8)
+  await js("el('graphs').children[2].click();tap('insert')")
+  assert.deepEqual(await js("lastMessage('insert').dataset.channels.map(c=>c.values[0])"),[3,4,0])
+  await screenshot('tablet-imported')
+  await js("tap('share');el('panel').querySelectorAll('button')[0].click()")
+  await delay(80)
+  await js("InkLab.receive({...configure,features:['insert','export','import','cloud']})")
+  assert.equal(await js("lastMessage('share').enabled"),false)
+  await js('InkLab.receive(configure)')
+  assert.deepEqual(await js("InkExperiments.parse('<phyphox><input><sensor type=\"accelerometer\"/></input></phyphox>').spec.sources"),['acceleration'])
+  const invalid=[
+    '<!DOCTYPE x><phyphox/>','<phyphox><network/></phyphox>',
+    '<phyphox><input><bluetooth/></input></phyphox>',
+    '<phyphox><data-containers><container size="100000000">x</container></data-containers></phyphox>',
+    '<phyphox><script>window.pwned=1</script></phyphox>',
+    '<phyphox><analysis><formula formula="sqrt(1)"><output>missing</output></formula></analysis></phyphox>',
+    '<phyphox><data-containers><container>a</container><container>a</container></data-containers></phyphox>',
+    example('oscillator').replace('3*exp','document.write'),
+    example('oscillator').replace('<ramp>','<unavailable>').replace('</ramp>','</unavailable>'),
+    example('oscillator').replace('axis="y"','axis="z"'),
+    example('oscillator').replace('size="801"','size="4.2"')
+  ]
+  for(const payload of invalid) {
+    assert.equal(await js('(()=>{try{InkExperiments.parse('+JSON.stringify(payload)+');return false}catch(e){return true}})()'),true,payload.slice(0,120))
+  }
+  assert.equal(await js("typeof window.pwned"),'undefined')
+  assert.equal(await js("sent.filter(e=>e.type==='start').length"),starts+1)
+  assert.equal(await js("el('name').textContent"),'合加速度与偏差')
+  console.log('PASS model, editable parameters, multi-view sensor math, XML round trip, sharing revocation, invalid definitions')
   assert.deepEqual(errors,[])
   console.log('PASS phone and tablet · start/stop, stale events, measurement, consent, visible channels, pause, insert, CSV → XLSX, unsupported hardware')
 } finally {

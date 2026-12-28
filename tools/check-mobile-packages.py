@@ -1,4 +1,4 @@
-"""Verify that both app packages actually ship the same offline document engine.
+"""Verify that both app packages ship the same offline document and physics engines.
 
 Run after building both clients. Pass explicit .apk or .hap paths for single-package checks.
 Use --office-only for the standalone Office device harness.
@@ -13,6 +13,8 @@ from zipfile import ZipFile
 ROOT = Path(__file__).resolve().parent.parent
 ENGINE = ROOT / "harmony/entry/src/main/resources/rawfile/courseware"
 PDF_ENGINE = ENGINE.parent / "pdf-fallback"
+LAB_ENGINE = ENGINE.parent / "physics"
+LAB_FILES = ("index.html", "lab.css", "lab.js", "signals.js", "analysis.js", "format.js", "experiment.js")
 CONTRACT = json.loads((ROOT / "shared/courseware/contract.json").read_text(encoding="utf-8"))
 LOCALES = json.loads((ROOT / "parity/i18n/locales.json").read_text(encoding="utf-8"))["locales"]
 
@@ -53,6 +55,13 @@ def verify(path, include_pdf=True):
         pdf_base = "assets/pdf-fallback/" if android else "resources/rawfile/pdf-fallback/"
         for file in pdf_assets:
             compare(pdf_base + file.relative_to(PDF_ENGINE).as_posix(), file)
+        if include_pdf:  # The Office-only test harness does not host the lab.
+            lab_base = "assets/physics/" if android else "resources/rawfile/physics/"
+            for name in LAB_FILES:
+                compare(lab_base + name, LAB_ENGINE / name)
+            for entry in entries:
+                if entry.startswith(lab_base) and not entry.endswith("/") and entry[len(lab_base):] not in LAB_FILES:
+                    issues.append(f"Unexpected lab resource {entry}")
         for font in ("FluentSystemIcons.ttf", "FluentSystemIcons-Regular.ttf"):
             entry = "assets/" + font if android else "resources/rawfile/fonts/" + font
             compare(entry, ROOT / "src/InkCanvas.App/Assets" / font)
@@ -80,7 +89,7 @@ def verify(path, include_pdf=True):
     if issues:
         print(f"FAIL {path.name}", *issues, sep="\n  ")
         return False
-    pdf_summary = f", {len(pdf_assets)} PDF assets" if include_pdf else ""
+    pdf_summary = f", {len(pdf_assets)} PDF assets, {len(LAB_FILES)} lab assets" if include_pdf else ""
     print(f"PASS {path.name} - {len(assets)} renderer assets{pdf_summary}, {len(notices)} notices, both icon fonts, {language_count} JSON locales")
     return True
 

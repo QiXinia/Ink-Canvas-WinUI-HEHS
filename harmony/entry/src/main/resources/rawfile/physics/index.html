@@ -7,6 +7,8 @@
   <title>Ink Canvas · Lab</title>
   <link rel="stylesheet" href="lab.css">
   <script defer src="signals.js"></script>
+  <script defer src="analysis.js"></script>
+  <script defer src="format.js"></script>
   <script defer src="experiment.js"></script>
   <script defer src="lab.js"></script>
 </head>
@@ -31,10 +33,11 @@
           <button id="expand" class="square" data-icon="expand" data-label="展开图表|Expand graph"></button>
         </div>
       </div>
+      <div id="graphs" role="group" data-label="图表|Graphs" hidden></div>
       <div id="summary"></div>
       <div id="series"></div>
       <section class="plot">
-        <canvas id="chart" role="img"></canvas>
+        <canvas id="chart" role="img" tabindex="0" aria-keyshortcuts="ArrowLeft ArrowRight Home End + - 0"></canvas>
         <button id="fit" class="square" data-icon="fit" data-label="显示全部|Fit all" hidden></button>
         <div class="blank" id="blank">
           <i data-icon="wave"></i>
@@ -42,7 +45,7 @@
           <button id="example" data-icon="data"><span data-t="查看示例数据|View sample data"></span></button>
         </div>
       </section>
-      <div id="stats"></div>
+      <div class="stat-row"><div id="stats"></div><button class="square" id="statistics" data-label="查看统计|Inspect statistics" data-icon="data" hidden></button></div>
       <footer>
         <button id="clear" class="square" data-icon="trash" data-label="清空|Clear"></button>
         <button id="run" class="primary"></button>

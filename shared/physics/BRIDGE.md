@@ -1,6 +1,6 @@
 # 移动物理实验插件的宿主接口
 
-两个宿主共用 `harmony/entry/src/main/resources/rawfile/physics/{index.html,lab.css,lab.js,signals.js,experiment.js}`。安卓在 syncInkAssets 中复制整个目录到 assets/physics。页面加载自专用的本地地址或受限的资源拦截器，禁止其他导航、外链、网络访问和任意脚本。由宿主承接权限、采样、文件、白板与跨端会话。页面在可用安全区域铺满并自带顶栏和返回，避免嵌套标题栏。入口用 `app.presentation.labTitle`。手机优先，平板左右两栏，大屏中图表优先。
+两个宿主共用 `harmony/entry/src/main/resources/rawfile/physics/{index.html,lab.css,lab.js,signals.js,analysis.js,format.js,experiment.js}`。示例和文件兼容范围见[物理实验室](README.md)。安卓在 syncInkAssets 中复制整个目录到 assets/physics。页面加载自专用的本地地址或受限的资源拦截器，禁止其他导航、外链、网络访问和任意脚本。由宿主承接权限、采样、文件、白板与跨端会话。页面在可用安全区域铺满并自带顶栏和返回，避免嵌套标题栏。入口用 `app.presentation.labTitle`。手机优先，平板左右两栏，大屏中图表优先。
 
 ## 消息
 

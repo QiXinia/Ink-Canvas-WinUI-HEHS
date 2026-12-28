@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<phyphox version="1.17" locale="zh">
+  <title>合加速度与偏差</title>
+  <category>Ink Canvas</category>
+  <description>点击开始读取三轴加速度。将设备平放并静止，观察合加速度和偏离参考重力的数值。</description>
+  <data-containers>
+    <container size="3000">t</container>
+    <container size="3000">x</container>
+    <container size="3000">y</container>
+    <container size="3000">z</container>
+    <container size="3000">magnitude</container>
+    <container size="3000">residual</container>
+    <container size="1" init="9.80665">g</container>
+    <container size="1">avg</container>
+    <container size="1">sd</container>
+  </data-containers>
+  <input>
+    <sensor type="accelerometer" rate="50">
+      <output component="t">t</output>
+      <output component="x">x</output>
+      <output component="y">y</output>
+      <output component="z">z</output>
+    </sensor>
+  </input>
+  <analysis sleep="0.05">
+    <formula formula="sqrt([1_]^2+[2_]^2+[3_]^2)">
+      <input keep="true">x</input>
+      <input keep="true">y</input>
+      <input keep="true">z</input>
+      <output>magnitude</output>
+    </formula>
+    <subtract>
+      <input keep="true">magnitude</input>
+      <input keep="true">g</input>
+      <output>residual</output>
+    </subtract>
+    <average>
+      <input keep="true">magnitude</input>
+      <output as="average">avg</output>
+      <output as="stddev">sd</output>
+    </average>
+  </analysis>
+  <views>
+    <view label="合加速度">
+      <edit label="参考重力" default="9.80665" min="0" max="20" unit="m/s²"><output>g</output></edit>
+      <value label="均值" unit="m/s²"><input>avg</input></value>
+      <value label="标准差" unit="m/s²"><input>sd</input></value>
+      <graph labelX="时间" unitX="s" labelY="合加速度" unitY="m/s²">
+        <input axis="x">t</input><input axis="y">magnitude</input>
+      </graph>
+    </view>
+    <view label="偏差">
+      <graph labelX="时间" unitX="s" labelY="偏差" unitY="m/s²">
+        <input axis="x">t</input><input axis="y">residual</input>
+      </graph>
+    </view>
+    <view label="三轴">
+      <graph labelX="时间" unitX="s" labelY="加速度" unitY="m/s²">
+        <input axis="x">t</input><input axis="y">x</input>
+        <input axis="x">t</input><input axis="y">y</input>
+        <input axis="x">t</input><input axis="y">z</input>
+      </graph>
+    </view>
+  </views>
+  <export>
+    <set name="Acceleration">
+      <data name="Time [s]">t</data>
+      <data name="Magnitude [m/s²]">magnitude</data>
+      <data name="Residual [m/s²]">residual</data>
+    </set>
+  </export>
+</phyphox>

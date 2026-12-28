@@ -411,6 +411,37 @@
   }
 
   // Keep the endpoints and choose real samples that preserve each channel's extrema.
+  // Use a common x axis and a separate y scale for each unit. Values and
+  // channel order stay untouched for insertion, sampling and export.
+  function scales(channels, top, bottom, preferredGap=24) {
+    const groups=new Map()
+    for (const [index,c] of channels.entries()) {
+      const unit=c.unit||''
+      if(!groups.has(unit))groups.set(unit,{unit,indices:[],min:Infinity,max:-Infinity})
+      const group=groups.get(unit)
+      group.indices.push(index)
+      for(const value of c.values) {
+        if(value<group.min)group.min=value
+        if(value>group.max)group.max=value
+      }
+    }
+    const n=groups.size
+    if(!n || bottom<=top)return []
+    const gap=n===1?0:Math.min(preferredGap,(bottom-top)/(n*4))
+    const height=(bottom-top-gap*(n-1))/n
+    return Array.from(groups.values(),(group,index)=>{
+      const start=top+index*(height+gap),end=start+height
+      const pad=(group.max-group.min)*.09||Math.max(.5,Math.abs(group.max)*.05)
+      const min=group.min-pad,max=group.max+pad
+      return {...group,top:start,bottom:end,min,max,gap,
+        y:value=>end-(value-min)*height/(max-min)}
+    })
+  }
+  function nearest(x,value) {
+    let best=0
+    for(let i=1;i<x.length;i++)if(Math.abs(x[i]-value)<Math.abs(x[best]-value))best=i
+    return best
+  }
   function indices(data,max=256) {
     const n=data.x.length
     if(n<=max) return Array.from({length:n},(_,i)=>i)
@@ -453,5 +484,5 @@
       }))}
   }
   return { Engine, Ring, specs, lookup, defaults, fields, title, unit, series, safe, finite, clamp,
-    stats, fft, spectrum, correlation, period, chirp, echo, indices, valid, frame, dataset }
+    stats, fft, spectrum, correlation, period, chirp, echo, scales, nearest, indices, valid, frame, dataset }
 })

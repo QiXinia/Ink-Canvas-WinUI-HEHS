@@ -81,7 +81,20 @@ article{border:1px solid var(--rule);background:var(--surface);border-radius:14p
 .blank svg{width:34px;height:34px}
 .blank button{color:var(--accent);font-size:13px}
 .blank button svg{width:18px;height:18px}
-#stats{padding:6px 19px 10px;gap:22px}
+#graphs{display:flex;align-items:center;gap:6px;padding:0 16px 8px;flex:none;overflow-x:auto}
+#graphs button{min-height:36px;background:var(--base);max-width:80%;display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#graphs button[aria-pressed=true]{background:var(--soft);color:var(--accent);font-weight:600}
+#listing .imported{background:var(--soft);border:1px solid var(--accent)}
+.stat-row{display:flex;align-items:center;padding-right:9px}
+#stats{flex:1;min-width:0;padding:6px 19px 10px;gap:22px}
+#statistics{background:var(--soft);color:var(--accent);min-height:36px;min-width:36px}
+.field span{min-width:0;overflow-wrap:anywhere}
+.field input[type=checkbox]{min-width:24px;min-height:24px;width:24px;accent-color:var(--accent)}
+.field select{max-width:54%}
+#panel .statistics{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+#panel .statistics td{border-bottom:1px solid var(--rule);padding:10px 6px;overflow-wrap:anywhere;max-width:220px}
+#panel .statistics td:last-child{text-align:right;color:var(--accent)}
+body.focus .stat-row{display:none}
 #stats .metric b{font-size:15px}
 footer{border-top:1px solid var(--rule);padding:10px 16px;flex:none}
 footer .divider{flex:1}
@@ -128,7 +141,7 @@ body.focus article{border:none;border-radius:0}
   header{min-height:40px;padding-block:2px}
   .instrument{padding:2px 10px}.instrument h2{font-size:15px}
   .caption{display:flex;align-items:center;gap:12px}
-  #summary,#stats{display:none} #series{padding-block:1px} #series button{min-height:28px}
+  .stat-row,#summary,#stats{display:none} #series{padding-block:1px} #series button{min-height:28px}
   footer{padding:4px 8px}
   .blank i{display:none}
   main{padding-bottom:2px}

@@ -1,9 +1,10 @@
 (function(){
   'use strict'
-  const S=window.InkSignals,F=window.InkFiles,$=name=>document.getElementById(name)
+  const S=window.InkSignals,E=window.InkExperiments,F=window.InkFiles,$=name=>document.getElementById(name)
   const phone=()=>matchMedia('(max-width:760px)').matches
   const shapes={
     back:'M20 12H4m7-7-7 7 7 7',more:'M5 12h.1M12 12h.1M19 12h.1',
+    reset:'M3 4v6h6M3 10a9 9 0 1 1 .9 6',
     folder:'M3 18V5h7l2 3h9v3M3 19l3-8h16l-3 8z',
     search:'M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0zm-2 5 6 6',
     sliders:'M3 7h9m4 0h5M3 17h4m4 0h10M16 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0zm-5 10a2 2 0 1 1-4 0 2 2 0 1 1 4 0z',
@@ -68,12 +69,28 @@
     $('share').hidden=!has('lab')&&!has('cloud')
     $('insert').hidden=!has('insert')
   }
+  function reportFileError(error){
+    const reason=error && error.message
+    notify(reason==='unsupported'?t('实验包含尚未支持的模块。未启动采集。|Unsupported experiment module. Capture was not started.'):
+      reason==='budget'?t('实验超出本机的计算或容量限制。请减少数据点或简化公式。|This experiment is too large. Reduce the number of samples or simplify the formula.'):
+      t('文件格式或数据无效，请检查后重试。|Invalid experiment file or data.'))
+  }
   function list(){
     empty($('groups'));empty($('listing'))
     const query=$('search').value.trim().toLowerCase()
     for(const [k,label] of Object.entries(groups)){
       const b=action('',t(label),()=>{group=k;list()})
       b.classList.toggle('active',k===group);b.setAttribute('aria-pressed',String(k===group));$('groups').appendChild(b)
+    }
+    if(custom&&[custom.spec.en,custom.spec.zh,...custom.spec.sources].join(' ').toLowerCase().includes(query)){
+      $('listing').appendChild(element('h3',t('本次导入|Imported')))
+      const b=element('button'),glyph=element('i','','glyph')
+      glyph.appendChild(icon('data'));b.appendChild(glyph)
+      b.appendChild(element('span',S.title(custom.spec,zh),'title'))
+      b.appendChild(element('span',capable(custom.spec)?'XML':t('不可用|N/A'),'meta'))
+      b.classList.toggle('active',spec===custom.spec&&!staticData)
+      b.onclick=()=>choose(custom.spec,true)
+      $('listing').appendChild(b)
     }
     for(const k of ['motion','sound','field','raw']){
       if(group!=='all'&&group!==k)continue
@@ -95,16 +112,36 @@
   }
   function defaults(s){
     return Object.assign({},S.defaults,{rate:s.sources.includes('audio')?16000:50,delay:0,seconds:0,
-      threshold:s.id==='lightClock'?100:s.id==='motionClock'?2:s.id==='proximityClock'?3:0.12})
+      threshold:s.id==='lightClock'?100:s.id==='motionClock'?2:s.id==='proximityClock'?3:0.12},s.hints||{})
   }
+  const newEngine=(s,o)=>s.plan?new E.Engine(s,o,zh):new S.Engine(s,o,zh)
   function choose(s,detail){
     if(s===spec&&!staticData&&engine) {if(detail)document.body.classList.add('detail');return}
-    stop(true);spec=s;opts=defaults(s);staticData=false;sample=false
-    engine=new S.Engine(s,opts,zh);resetView()
+    const initial=defaults(s),candidate=newEngine(s,initial)
+    stop(true);spec=s;opts=initial;staticData=false;sample=false
+    engine=candidate;resetView()
     if(detail)document.body.classList.add('detail')
     list();render()
   }
-  function resetView(){offsets=[];hidden.clear();zoom=null;cursor=null;cache=null;empty($('series'));data=null;baseTime=0}
+  function resetChart(){
+    offsets=[];hidden.clear();zoom=null;cursor=null;cache=null;geometry=null
+    pointers.clear();gesture=null;empty($('series'));data=null
+  }
+  function resetView(){resetChart();baseTime=0;empty($('graphs'))}
+  function graphOptions(){
+    const row=$('graphs'),plan=!staticData&&spec.plan
+    row.hidden=!plan||plan.graphs.length<2
+    if(row.hidden){empty(row);return}
+    if(!row.children.length)plan.graphs.forEach((g,index)=>{
+      const b=action('',g.name,()=>{
+        if(engine.graph===index)return
+        stopShare();engine.select(index);resetChart();render()
+      })
+      b.title=g.name
+      row.appendChild(b)
+    })
+    Array.from(row.children).forEach((el,i)=>el.setAttribute('aria-pressed',String(engine.graph===i)))
+  }
   function openData(source,isSample=false){
     stop(true);resetView();staticData=true;sample=isSample;data=F.validate(source)
     document.body.classList.add('detail');list();render()
@@ -131,8 +168,29 @@
       input.value=opts[key];e.appendChild(input);p.appendChild(e);values[key]=[input,min,max]
     }
     if(spec.formula)p.appendChild(element('p',spec.formula))
-    const id=spec.id,audio=spec.sources.includes('audio')
-    if(id!=='tone'){
+    const id=spec.id,audio=spec.sources.includes('audio'),plan=spec.plan
+    const customInputs=[]
+    if(plan) {
+      const names=spec.sources.map(source=>S.title(S.lookup(source==='audio'?'scope':source),zh))
+      if(names.length)p.appendChild(element('p',t('数据源|Sources')+' · '+names.join(' / ')+' · '+opts.rate+' Hz'))
+      plan.notes.forEach(note=>p.appendChild(element('p',note)))
+      plan.controls.forEach(control=>{
+        const row=element('label','','field'),input=element('input')
+        row.appendChild(element('span',control.name+(control.unit?' ('+control.unit+')':'')))
+        if(control.toggle) {
+          input.type='checkbox';input.checked=!!engine.control(control)
+        }else{
+          input.type='number';input.inputMode='decimal';input.step=control.decimal?'any':'1'
+          input.min=String(control.min*control.factor);input.max=String(control.max*control.factor)
+          input.value=String(engine.control(control)*control.factor)
+        }
+        row.appendChild(input);p.appendChild(row);customInputs.push([input,control])
+      })
+      if(plan.live){
+        field('延迟开始 (s)|Delay (s)','delay',0,120,0.1)
+        field('定时停止 (s) · 0 关闭|Stop after (s) · 0 off','seconds',0,3600,0.1)
+      }
+    }else if(id!=='tone'){
       field('采样率 (Hz)|Sample rate (Hz)','rate',1,48000,1,(audio?[8000,16000,44100,48000]:[1,5,10,20,50,100,200]).map(v=>[v,v]))
       field('延迟开始 (s)|Delay (s)','delay',0,120,1);field('定时停止 (s) · 0 关闭|Stop after (s) · 0 off','seconds',0,3600,1)
       if(!audio)field('低通系数 · 1 关闭|Low pass · 1 off','filter',0.01,1,0.01)
@@ -144,18 +202,36 @@
     if(id==='magRuler'){field('参考场强 (µT)|Reference field (µT)','reference',0.01,100000,0.01);field('背景场 (µT)|Background (µT)','magneticOffset',0,100000,0.01)}
     if(id==='altimeter')field('海平面气压 (hPa)|Sea-level pressure (hPa)','pressure',100,2000,0.01)
     if(id.endsWith('Clock')||id==='collision'){field('触发阈值|Threshold','threshold',0.0001,audio?1:100000,0.01);field('最短间隔 (s)|Minimum interval (s)','debounce',0.001,60,0.01)}
-    if(id==='doppler'||id==='tone')field('基准频率 (Hz)|Reference (Hz)','baseFrequency',20,16000,1)
+    if(id==='doppler'||id==='tone')field('基准频率 (Hz)|Reference (Hz)','baseFrequency',20,id==='tone'?6000:16000,1)
     if(id==='doppler'||id==='sonar')field('声速 (m/s)|Sound speed (m/s)','soundSpeed',100,2000,1)
-    if(id==='tone'){field('结束频率 (Hz)|End frequency (Hz)','endFrequency',20,16000,1);field('时长 (s)|Duration (s)','duration',0.05,8,0.05);field('振幅|Amplitude','amplitude',0.01,0.15,0.01)}
+    if(id==='tone'){field('结束频率 (Hz)|End frequency (Hz)','endFrequency',20,6000,1);field('时长 (s)|Duration (s)','duration',0.05,8,0.05);field('振幅|Amplitude','amplitude',0.01,0.15,0.01)}
     if(['pitch','doppler','spectrum','correlation','magFFT','accFFT'].includes(id))
       field('变换长度|FFT length','fft',128,16384,1,[128,256,512,1024,2048,4096,8192,16384].map(x=>[x,x]))
-    if(data && data.x.length && id!=='tone')p.appendChild(element('p',t('应用新参数将清空本次采集。|Applying new settings clears this run.')))
+    if(!plan && data && data.x.length && id!=='tone')p.appendChild(element('p',t('应用新参数将清空本次采集。|Applying new settings clears this run.')))
     const apply=action('',t('应用|Apply'),()=>{
       const candidate=Object.assign({},opts)
       for(const [key,[input,min,max]] of Object.entries(values)){
         const value=Number(input.value)
         if(!input.value || !Number.isFinite(value)||value<min||value>max){input.focus();notify(min+' – '+max);return}
         candidate[key]=value
+      }
+      if(plan){
+        const entries=[]
+        for(const [el,c] of customInputs){
+          const value=c.toggle?Number(el.checked):Number(el.value)/c.factor
+          if(!c.toggle&&(!el.value||!Number.isFinite(value)||value<c.min||value>c.max||(!c.decimal&&!Number.isInteger(value)))){
+            el.focus();notify(t('请检查输入值|Check the value')+' · '+c.name);return
+          }
+          entries.push(value)
+        }
+        try{
+          if(entries.some((v,i)=>v!==engine.control(plan.controls[i]))){
+            stopShare();engine.changeControls(entries);resetChart()
+          }
+          opts=candidate;engine.opts=Object.assign({},opts)
+          closeDialog();render()
+        }catch(error){reportFileError(error)}
+        return
       }
       if(id==='sonar')candidate.rate=Math.max(16000,candidate.rate)
       if(JSON.stringify(candidate)!==JSON.stringify(opts)){opts=candidate;clearData()}
@@ -166,6 +242,7 @@
 
   function visible(all=false) {
     if(!data || !data.x.length) return null
+    if(zoom && (zoom[0]>=data.x.length || zoom[1]>data.x.length)) zoom=null
     const [lo,hi]=(!all&&zoom)?zoom:[0,data.x.length]
     const shown=Object.assign({},data,{x:data.x.slice(lo,hi),channels:[]})
     data.channels.forEach((c,i)=>{
@@ -173,11 +250,12 @@
       const offset=offsets[i]||0,values=c.values.slice(lo,hi)
       shown.channels.push({name:c.name,unit:c.unit,values:offset?values.map(v=>v-offset):values,color:palette()[i]})
     })
-    return shown
+    return shown.channels.length?shown:null
   }
   function wire(running=collecting) {return S.frame(visible(),++seq,running)}
   function draw(canvas,view,print=false){
     const w=print?1200:canvas.clientWidth,h=print?720:canvas.clientHeight
+    if(!print)geometry=null
     if(!w||!h)return
     const ratio=print?1:Math.min(2,window.devicePixelRatio||1)
     if(canvas.width!==Math.floor(w*ratio))canvas.width=Math.floor(w*ratio)
@@ -193,7 +271,7 @@
       g.fillText(view.title,48,56,w-96);g.font=font(19)
       const step=Math.min(255,(w-96)/view.channels.length)
       view.channels.forEach((c,i)=>{
-        g.fillStyle=palette()[i];g.fillRect(48+step*i,84,22,5)
+        g.fillStyle=['#0767b6','#c35414','#00816d','#8052bd','#b43773','#937000'][i];g.fillRect(48+step*i,84,22,5)
         g.fillStyle=ink;g.fillText(c.name+(c.unit?' · '+c.unit:''),80+step*i,94,step-42)
       })
     }
@@ -201,75 +279,118 @@
     if(right<=left||bottom<=top)return
     const {x,channels}=view
     const xrange=S.stats(x)
-    let xmin=xrange.min,xmax=xrange.max,ymin=Infinity,ymax=-Infinity
-    if(xmax===xmin) {xmin-=0.5;xmax+=0.5}
-    for(const c of channels){const {min,max}=S.stats(c.values);ymin=Math.min(ymin,min);ymax=Math.max(ymax,max)}
-    const pad=(ymax-ymin)*0.09||Math.max(0.5,Math.abs(ymax)*0.05)
-    ymin-=pad;ymax+=pad
-    const tx=v=>left+(v-xmin)*(right-left)/(xmax-xmin),ty=v=>bottom-(v-ymin)*(bottom-top)/(ymax-ymin)
+    let xmin=xrange.min,xmax=xrange.max
+    if(xmax===xmin){xmin-=0.5;xmax+=0.5}
+    const tx=v=>left+(v-xmin)*(right-left)/(xmax-xmin)
     const line=(a,b,c,d,color,width=1)=>{g.beginPath();g.moveTo(a,b);g.lineTo(c,d);g.lineWidth=width;g.strokeStyle=color;g.stroke()}
     const labelSize=print?18:w<400?10:12
-    g.font=font(labelSize);g.fillStyle=muted;g.textAlign='right';g.textBaseline='middle'
-    const ny=Math.max(2,Math.min(8,Math.floor((bottom-top)/(print?58:48))))
-    for(let i=0;i<=ny;i++) {
-      const v=ymin+(ymax-ymin)*i/ny,y=ty(v)
-      line(left,y,right,y,grid)
-      g.fillText(fmt(v,4),left-9,y,left-12)
-    }
     const nx=Math.max(2,Math.min(10,Math.floor((right-left)/(print?126:78))))
-    for(let i=0;i<=nx;i++){
-      const v=xmin+(xmax-xmin)*i/nx,a=tx(v)
-      line(a,top,a,bottom,grid)
-      g.textAlign=i===nx?'right':i===0?'left':'center'
-      g.fillText(fmt(v,4),a,bottom+(print?21:13),(right-left)/nx*.92)
-    }
-    if(ymin<0&&ymax>0)line(left,ty(0),right,ty(0),muted,.8)
-    g.textAlign='left';g.fillText([...new Set(channels.map(c=>c.unit))].filter(Boolean).join('  ·  '),left,top-(print?19:14),right-left)
-    g.textAlign='center';g.fillText(view.xName+(view.xUnit?' ('+view.xUnit+')':''),(left+right)/2,h-(print?21:9),right-left)
-    g.save();g.beginPath();g.rect(left-2,top-2,right-left+4,bottom-top+4);g.clip()
-    if(view.markers) for(const t of view.markers)if(t>=xmin&&t<=xmax)line(tx(t),top,tx(t),bottom,'#e38c46',1)
+    const lanes=S.scales(channels,top,bottom,print?36:26)
     const idx=S.indices(view,Math.max(128,Math.round((right-left)*2)))
-    let near=null
-    if(!print) {
-      geometry={left,right,xmin,xmax,tx,ty}
-      if(cursor!==null) {
-        near=0
-        for(let i=1;i<x.length;i++)if(Math.abs(x[i]-cursor)<Math.abs(x[near]-cursor))near=i
+    const near=print||cursor===null?null:S.nearest(x,cursor)
+    if(!print)geometry={left,right,xmin,xmax}
+    g.font=font(labelSize);g.textBaseline='middle'
+    for(const lane of lanes) {
+      const {min,max,y,indices}=lane
+      const height=lane.bottom-lane.top
+      const ny=Math.max(1,Math.min(8,Math.floor(height/(print?58:48))))
+      g.fillStyle=muted;g.textAlign='right'
+      for(let i=0;i<=ny;i++) {
+        const value=min+(max-min)*i/ny,py=y(value)
+        line(left,py,right,py,grid)
+        if(height>labelSize*1.7)g.fillText(fmt(value,4),left-9,py,left-12)
       }
-    }
-    for(let k=0;k<channels.length;k++){
-      const c=channels[k],color=print?['#0767b6','#c35414','#00816d','#8052bd','#b43773','#937000'][k]:c.color
-      g.beginPath();g.lineWidth=print?3.5:1.9;g.strokeStyle=color;g.lineJoin='round';g.lineCap='round'
-      for(const i of idx)g.lineTo(tx(x[i]),ty(c.values[i]))
-      g.stroke()
-      if(x.length===1||near!==null){
-        const j=near||0
-        g.fillStyle=color;g.beginPath();g.arc(tx(x[j]),ty(c.values[j]),print?5:3.5,0,Math.PI*2);g.fill()
+      for(let i=0;i<=nx;i++){
+        const value=xmin+(xmax-xmin)*i/nx,px=tx(value)
+        line(px,lane.top,px,lane.bottom,grid)
       }
+      if(min<0&&max>0)line(left,y(0),right,y(0),muted,.8)
+      const label=lanes.length===1?lane.unit:
+        indices.map(i=>channels[i].name).join(' / ')+(lane.unit?' · '+lane.unit:'')
+      const lineColor=k=>print?['#0767b6','#c35414','#00816d','#8052bd','#b43773','#937000'][k]:channels[k].color
+      g.fillStyle=indices.length===1?lineColor(indices[0]):muted
+      if(lanes.length===1||lane.gap>=labelSize+3) {
+        g.textAlign='left'
+        g.fillText(label,left,lane.top-(print?19:labelSize),right-left)
+      }else if(height>labelSize*2.8||height<=labelSize*1.7){
+        g.textAlign='right';g.fillText(lane.unit||channels[indices[0]].name,left-9,(lane.top+lane.bottom)/2,left-12)
+      }
+      g.save();g.beginPath();g.rect(left-2,lane.top-2,right-left+4,height+4);g.clip()
+      if(view.markers) for(const t of view.markers)if(t>=xmin&&t<=xmax)line(tx(t),lane.top,tx(t),lane.bottom,'#e38c46',1)
+      if(near!==null)line(tx(x[near]),lane.top,tx(x[near]),lane.bottom,muted,1)
+      for(const k of indices) {
+        const c=channels[k],color=lineColor(k)
+        g.beginPath();g.lineWidth=print?3.5:1.9;g.strokeStyle=color;g.lineJoin='round';g.lineCap='round'
+        for(const i of idx)g.lineTo(tx(x[i]),y(c.values[i]))
+        g.stroke()
+        if(x.length===1||near!==null) {
+          const j=near??0
+          g.fillStyle=color;g.beginPath();g.arc(tx(x[j]),y(c.values[j]),print?5:3.5,0,Math.PI*2);g.fill()
+        }
+      }
+      g.restore()
     }
-    if(near!==null){
-      const x0=tx(x[near])
-      line(x0,top,x0,bottom,muted,1)
-      const bw=Math.min(174,right-left-6),bh=24+19*channels.length
+    g.fillStyle=muted
+    for(let i=0;i<=nx;i++){
+      const value=xmin+(xmax-xmin)*i/nx
+      g.textAlign=i===nx?'right':i===0?'left':'center'
+      g.fillText(fmt(value,4),tx(value),bottom+(print?21:13),(right-left)/nx*.92)
+    }
+    g.textAlign='center';g.fillText(view.xName+(view.xUnit?' ('+view.xUnit+')':''),(left+right)/2,h-(print?21:9),right-left)
+    if(near!==null) {
+      const x0=tx(x[near]),bw=Math.min(182,right-left-6)
+      const step=Math.min(19,Math.max(12,(bottom-10)/(1+channels.length))),bh=8+step*(1+channels.length)
       const px=S.clamp(x0+12+bw>right?x0-12-bw:x0+12,left+3,right-bw-3)
-      g.fillStyle=black?'#152134ee':'#f7faffef';g.fillRect(px,top+5,bw,bh)
-      g.strokeStyle=grid;g.strokeRect(px,top+5,bw,bh)
-      g.font=font(12,true);g.fillStyle=ink;g.textAlign='left'
-      g.fillText(fmt(x[near],6)+' '+view.xUnit,px+8,top+18,bw-16)
+      const py=Math.max(0,Math.min(top+5,bottom-bh))
+      g.fillStyle=black?'#152134ee':'#f7faffef';g.fillRect(px,py,bw,bh)
+      g.strokeStyle=grid;g.strokeRect(px,py,bw,bh)
+      g.font=font(step<16?10:12,true);g.fillStyle=ink;g.textAlign='left'
+      g.fillText(view.xName+'   '+fmt(x[near],6)+' '+view.xUnit,px+8,py+4+.5*step,bw-16)
       channels.forEach((c,i)=>{
         g.fillStyle=c.color
-        g.fillText(c.name+'   '+fmt(c.values[near],6)+' '+c.unit,px+8,top+37+i*19,bw-16)
+        g.fillText(c.name+'   '+fmt(c.values[near],6)+' '+c.unit,px+8,py+4+(i+1.5)*step,bw-16)
       })
     }
-    g.restore()
   }
   function metric(parent,label,value,unit){
     const e=element('div',label,'metric'),b=element('b',fmt(value,5))
     b.appendChild(element('small',unit||''));e.appendChild(b);parent.appendChild(e)
   }
+  const statLabels=[['最小值|Min','min'],['最大值|Max','max'],['均值|Mean','mean'],['标准差|Std dev','sd'],
+    ['均方根|RMS','rms'],['斜率|Slope','slope'],['积分|Integral','area']]
+  function statUnit(channel,key,d) {
+    const y=channel.unit,x=d.xUnit
+    if(!x||key!=='slope'&&key!=='area')return y
+    if(y===x&&key==='slope')return ''
+    if(y.endsWith('/'+x))return key==='area'?y.slice(0,-x.length-1):y+'²'
+    if(y.endsWith('/'+x+'²'))return key==='area'?y.slice(0,-1):y.slice(0,-1)+'³'
+    if(key==='slope'&&y.endsWith('·'+x))return y.slice(0,-x.length-1)
+    return key==='slope'?(y||'1')+'/'+x:y===x?x+'²':(y?y+'·':'')+x
+  }
+  function statistics(){
+    const d=visible()
+    if(!d)return
+    const p=dialog(t('区间统计|Range statistics'))
+    const range=element('p',d.xName+'  '+fmt(d.x[0],6)+' – '+fmt(d.x[d.x.length-1],6)+' '+d.xUnit+'  ·  '+d.x.length+t(' 个采样点| samples'))
+    const row=element('label','','field'),sel=element('select'),table=element('table','','statistics')
+    row.appendChild(element('span',t('曲线|Series')))
+    d.channels.forEach((c,i)=>{const item=element('option',c.name);item.value=String(i);sel.appendChild(item)})
+    row.appendChild(sel);p.appendChild(row);p.appendChild(range);p.appendChild(table)
+    const refresh=()=>{
+      const main=d.channels[Number(sel.value)],values=S.stats(main.values,d.x)
+      empty(table)
+      for(const [label,key] of statLabels) {
+        const entry=element('tr')
+        entry.appendChild(element('td',t(label)));entry.appendChild(element('td',fmt(values[key],8)+' '+statUnit(main,key,d)))
+        table.appendChild(entry)
+      }
+    }
+    sel.onchange=refresh;refresh()
+  }
   function drawView(){
     const d=visible()
     draw($('chart'),d)
+    if(d&&cursor===null)$('chart').setAttribute('aria-label',d.title)
     $('fit').hidden=!zoom&&cursor===null
     const ready=!!(d&&d.x.length)
     $('blank').hidden=ready
@@ -278,29 +399,53 @@
       spec&&capable(spec)?t('开始采集后在这里查看曲线|Start to see the graph here'):t('此设备不支持该数据源|Source unavailable on this device')
     for(const name of ['clear','share','insert']) $(name).disabled=!ready
     empty($('summary'));empty($('stats'))
-    if(!ready)return
+    $('statistics').hidden=!ready
+    if(!ready){
+      for(const a of data&&data.metrics||[])metric($('summary'),...a)
+      return
+    }
     const main=d.channels[0],stats=S.stats(main.values,d.x)
-    const metrics=(data.metrics||[]).slice(0,5)
+    const metrics=(data.metrics||[]).slice(0,32)
     if(!metrics.length)for(const c of d.channels)metrics.push([c.name,c.values[c.values.length-1],c.unit])
     for(const a of metrics)metric($('summary'),...a)
-    for(const [label,key] of [['最小值|Min','min'],['最大值|Max','max'],['均值|Mean','mean'],['标准差|Std dev','sd'],['均方根|RMS','rms'],['斜率|Slope','slope'],['积分|Integral','area']]){
+    for(const [label,key] of statLabels.slice(0,phone()?3:5)){
       metric($('stats'),t(label),stats[key],'')
     }
   }
   function render(){
     if(!spec)return
-    if(!staticData)data=engine.view(collecting?12000:60000)
+    if(!staticData){
+      if(engine.fault)return
+      try{data=engine.view(collecting?12000:65536)}
+      catch(error){
+        if(collecting && spec.sources.length)post({type:'stop',run})
+        collecting=false;waiting=false;clearTimeout(alarm);stopShare()
+        custom=null;choose(S.lookup('acceleration'),true);reportFileError(error);return
+      }
+    }
+    graphOptions()
     const name=staticData?data.title:S.title(spec,zh)
     $('name').textContent=name
     $('chart').setAttribute('aria-label',name)
-    $('state').classList.toggle('live',collecting)
-    const state=sample?t('示例数据|Sample data'):staticData?t('已载入|Loaded'):collecting?t('采集中|Recording'):waiting?t('等待开始|Waiting'):
-      data.x.length && spec.id!=='tone'?t('已暂停|Paused'):capable(spec)?t('准备就绪|Ready'):t('硬件不可用|Source unavailable')
+    const noDevice=spec.plan&&!spec.sources.length
+    const fixed=!staticData&&noDevice&&!spec.plan.live,reset=fixed&&spec.plan.controls.length>0
+    const received=spec.plan?engine.hadInput:data.x.length>0
+    const preparing=collecting&&!noDevice&&!received&&spec.id!=='tone'
+    $('state').classList.toggle('live',collecting&&!preparing)
+    const state=sample?t('示例数据|Sample data'):staticData?t('已载入|Loaded'):preparing?t('等待读数|Waiting for samples'):
+      collecting?(noDevice?t('计算中|Calculating'):t('采集中|Recording')):waiting?t('等待开始|Waiting'):
+      fixed?(spec.plan.modules.length?t('数值模型|Model'):t('本地数据|Local data')):
+      spec.plan&&!engine.hadInput&&data.x.length?t('已载入|Loaded'):data.x.length && spec.id!=='tone'?t('已暂停|Paused'):capable(spec)?t('准备就绪|Ready'):t('硬件不可用|Source unavailable')
     $('state').textContent=state+(data.x.length?'  ·  '+(data.total||data.x.length)+t(' 个采样点| samples'):'')+
       (data.rate>0?'  ·  '+fmt(data.rate)+' Hz':'')+(sharing?t('  ·  演示中|  ·  Presenting'):'')
-    $('settings').disabled=collecting||waiting||staticData
-    $('clear').hidden=staticData||spec.id==='tone'
+    $('settings').disabled=collecting||waiting||staticData||!!(fixed&&!reset&&!spec.formula&&!spec.plan.notes.length)
+    const erase=$('clear'),glyph=reset?'reset':'trash'
+    erase.hidden=staticData||spec.id==='tone'||!!(fixed&&!reset)
+    erase.title=t(reset?'重置参数|Reset parameters':'清空|Clear')
+    erase.setAttribute('aria-label',erase.title)
+    if(erase.dataset.icon!==glyph){erase.dataset.icon=glyph;empty(erase);erase.appendChild(icon(glyph))}
     $('run').disabled=!staticData&&!capable(spec)
+    $('run').hidden=!!fixed
     $('run').classList.toggle('danger',collecting||waiting)
     empty($('run'))
     const play=spec.id==='tone'
@@ -312,7 +457,7 @@
     $('share').setAttribute('aria-label',$('share').querySelector('span').textContent)
     const names=JSON.stringify(data.channels.map(c=>[c.name,c.unit]))
     if(cache!==names){
-      cache=names;empty($('series'))
+      cache=names;empty($('series'));$('series').hidden=data.channels.length<2
       data.channels.forEach((c,i)=>{
         const b=action('',c.name+(c.unit?' · '+c.unit:''),()=>{
           if(hidden.has(i))hidden.delete(i)
@@ -364,8 +509,27 @@
   }
   chart.onpointercancel=e=>{pointers.delete(e.pointerId);gesture=null}
   chart.onwheel=e=>{if(!geometry||!data.x.length)return;e.preventDefault();onZoom(e.deltaY<0?.8:1.25,fraction(px(e)))}
+  chart.onkeydown=e=>{
+    if(!geometry||!data?.x?.length||e.ctrlKey||e.metaKey||e.altKey)return
+    const k=e.key
+    if(!['Home','End','ArrowLeft','ArrowRight','+','=','-','0'].includes(k))return
+    e.preventDefault()
+    if(k==='0'){zoom=null;cursor=null;drawView();return}
+    const position=cursor===null?.5:S.clamp((cursor-geometry.xmin)/(geometry.xmax-geometry.xmin),0,1)
+    if(k==='+'||k==='='||k==='-'){onZoom(k==='-'?1.5:2/3,position);return}
+    const samples=visible()
+    if(!samples)return
+    const n=samples.x.length
+    const current=cursor===null?(k==='ArrowLeft'?n:-1):S.nearest(samples.x,cursor)
+    const index=k==='Home'?0:k==='End'?n-1:S.clamp(current+(k==='ArrowLeft'?-1:1),0,n-1)
+    cursor=samples.x[index]
+    drawView()
+    chart.setAttribute('aria-label',[samples.title,samples.xName+' '+fmt(cursor,6)+' '+samples.xUnit,
+      ...samples.channels.map(c=>c.name+' '+fmt(c.values[index],6)+' '+c.unit)].join(' · '))
+  }
   $('fit').onclick=()=>{zoom=null;cursor=null;drawView()}
 
+  let sharedTarget=''
   function stopShare(){
     if(sharing||pending)post({type:'share',enabled:false})
     sharing=false;pending=false;clearInterval(streamTimer)
@@ -374,21 +538,22 @@
     const active=collecting||waiting
     clearTimeout(alarm)
     if(collecting) {
-      post({type:'stop',run})
+      if(spec.sources.length||spec.id==='tone')post({type:'stop',run})
+      if(spec.plan)baseTime=engine.time
       const b=engine.buffers.get(spec.sources[0])
-      if(b&&b.length)baseTime=b.at(-1)[0]+1/(engine.rate||opts.rate)
+      if(b&&b.length)baseTime=Math.max(baseTime,b.at(-1)[0]+1/(engine.rate||opts.rate))
     }
     collecting=false;waiting=false
     if(all)stopShare()
     if(active&&!all)render()
   }
   function clearData(){
-    stop(true);staticData=false;sample=false;engine=new S.Engine(spec,opts,zh);resetView();list();render()
+    stop(true);staticData=false;sample=false;engine=newEngine(spec,opts);resetView();list();render()
   }
   function start(){
     if(staticData){clearData();return}
     if(collecting||waiting){stop();return}
-    if(!capable(spec))return
+    if(!capable(spec)||spec.plan&&!spec.plan.live)return
     const begin=()=>{
       waiting=false;collecting=true;run++;startTime=performance.now();lastActivity=startTime;zoom=null;cursor=null
       if(spec.id==='tone'){
@@ -396,7 +561,7 @@
           duration:opts.duration,amplitude:opts.amplitude})
         alarm=setTimeout(()=>stop(),opts.duration*1000+80)
       }else{
-        post({type:'start',run,sources:spec.sources,rate:opts.rate})
+        if(spec.sources.length)post({type:'start',run,sources:spec.sources,rate:opts.rate})
         if(opts.seconds>0)alarm=setTimeout(()=>stop(),opts.seconds*1000)
       }
       render()
@@ -423,7 +588,7 @@
   function share(target){
     closeDialog()
     if(!has(target)||!visible()||sharing||pending)return
-    pending=true;shareTime=performance.now()
+    pending=true;sharedTarget=target;shareTime=performance.now()
     if(!post({type:'share',target,enabled:true,frame:wire()}))pending=false
     render()
   }
@@ -456,17 +621,16 @@
     try{
       const f=F.read(e.content,e.name)
       if(f.data)openData(f.data)
-      else if(f.spec){custom=f;choose(f.spec,true)}
+      else if(f.spec){choose(f.spec,true);custom=f;group='all';$('search').value='';list()}
     }catch(error){
-      notify(error.message==='unsupported'?t('实验使用了暂不支持的模块，未启动采集。|This experiment requires unsupported modules. Capture was not started.'):
-        t('文件格式或数据无效，请检查后重试。|Invalid experiment file or data.'))
+      reportFileError(error)
     }
   }
   function exportData(ext){
     try{
       const event=F.write(visible(),ext)
       post(event);closeDialog()
-    }catch(error){notify(error.message==='size'?t('文件超过 8 MB，请缩小图表范围。|File exceeds 8 MB. Zoom in and try again.'):t('无法导出当前数据|Unable to export data'))}
+    }catch(error){notify(error.message==='size'?t('文件过大，请缩小图表范围。|File too large. Zoom in and try again.'):t('无法导出当前数据|Unable to export data'))}
   }
   function options(){
     const p=dialog(t('实验操作|Experiment actions'))
@@ -479,11 +643,12 @@
       }))
       if(has('export')){
         for(const ext of ['csv','xlsx','json','zip'])p.appendChild(action('export',t('导出|Export')+' · '+ext.toUpperCase(),()=>exportData(ext)))
-        if(custom&&custom.spec===spec)p.appendChild(action('export',t('导出实验定义|Export experiment definition'),()=>{
-          post({type:'export',name:'experiment.phyphox',content:custom.xml});closeDialog()
-        }))
+        p.appendChild(action('export',t('导出曲线 · phyphox|Export graph · phyphox'),()=>exportData('phyphox')))
       }
     }
+    if(has('export')&&!staticData&&custom&&custom.spec===spec)p.appendChild(action('export',t('导出原实验定义|Export original definition'),()=>{
+      post({type:'export',name:'experiment.phyphox',content:custom.xml});closeDialog()
+    }))
     p.appendChild(action('data',t('查看示例数据|View sample data'),()=>{closeDialog();example()}))
   }
   function back(){
@@ -503,6 +668,8 @@
     if(!e||typeof e.type!=='string')return
     if(e.type==='configure'){
       if(!Array.isArray(e.sources)||!Array.isArray(e.features))return
+      if((sharing||pending)&&!e.features.includes(sharedTarget))stopShare()
+      if((collecting||waiting)&&spec.sources.some(s=>!e.sources.includes(s)))stop(true)
       config=e;zh=/^zh/i.test(e.locale||'zh');dark=!!e.dark;translate()
       if(!spec)choose(S.specs.find(s=>s.id==='acceleration'&&capable(s))||S.specs.find(capable)||S.specs[0],false)
       else{engine.zh=zh;list();cache=null;render()}
@@ -533,13 +700,19 @@
     }
   }
   for(const el of document.querySelectorAll('[data-icon]'))el.insertBefore(icon(el.dataset.icon),el.firstChild)
-  $('settings').onclick=showOptions;$('actions').onclick=options;$('example').onclick=example
+  $('statistics').onclick=statistics;$('settings').onclick=showOptions;$('actions').onclick=options;$('example').onclick=example
   $('open').onclick=requestFile;$('insert').onclick=insert;$('share').onclick=showShare
   $('dismiss').onclick=closeDialog;$('veil').onclick=e=>{if(e.target===$('veil'))closeDialog()}
   $('search').oninput=list;$('expand').onclick=toggleFocus;$('back').onclick=back;$('run').onclick=start
   $('clear').onclick=()=>{
-    const p=dialog(t('清空本次采集？|Clear this recording?'))
-    const clear=action('trash',t('清空数据|Clear recording'),()=>{clearData();closeDialog()})
+    const reset=spec.plan&&!spec.plan.live
+    const p=dialog(t(reset?'恢复实验默认参数？|Restore default parameters?':'清空本次采集？|Clear this recording?'))
+    const clear=action(reset?'reset':'trash',t(reset?'重置参数|Reset parameters':'清空数据|Clear recording'),()=>{
+      const graph=reset?engine.graph:0
+      clearData()
+      if(graph){engine.select(graph);resetChart();render()}
+      closeDialog()
+    })
     clear.className='primary danger';p.appendChild(clear)
   }
   window.addEventListener('resize',()=>requestAnimationFrame(drawView))
@@ -547,6 +720,10 @@
   document.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();back()}})
   window.addEventListener('pagehide',()=>stop(true))
   setInterval(()=>{
+    if(collecting&&spec.plan&&!spec.sources.length){
+      engine.tick(baseTime+(performance.now()-startTime)/1000)
+      dirty=true;lastActivity=performance.now()
+    }
     if(dirty){dirty=false;render()}
     if(collecting&&spec.id!=='tone'&&performance.now()-lastActivity>30000){
       stop(true);render();notify(t('没有收到数据，已停止采集。|No samples received. Capture stopped.'))

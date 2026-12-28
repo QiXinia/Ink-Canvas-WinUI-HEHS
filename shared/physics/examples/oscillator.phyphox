@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<phyphox version="1.17" locale="zh">
+  <title>阻尼振动 · 数值模型</title>
+  <category>Ink Canvas</category>
+  <description>设置频率和衰减系数，观察位移与速度随时间的变化。数据由公式生成，不占用传感器。</description>
+  <data-containers>
+    <container size="801" static="true">t</container>
+    <container size="1" init="1.25">frequency</container>
+    <container size="1" init="0.18">damping</container>
+    <container size="1">w</container>
+    <container size="801">x</container>
+    <container size="801">v</container>
+    <container size="1">peak</container>
+  </data-containers>
+  <analysis onUserInput="true">
+    <ramp>
+      <input as="start" type="value">0</input>
+      <input as="stop" type="value">8</input>
+      <output>t</output>
+    </ramp>
+    <multiply>
+      <input keep="true">frequency</input>
+      <input type="value">6.283185307179586</input>
+      <output>w</output>
+    </multiply>
+    <formula formula="3*exp(-[3]*[1_])*sin([2]*[1_])">
+      <input keep="true">t</input>
+      <input keep="true">w</input>
+      <input keep="true">damping</input>
+      <output>x</output>
+    </formula>
+    <formula formula="3*exp(-[3]*[1_])*([2]*cos([2]*[1_])-[3]*sin([2]*[1_]))">
+      <input keep="true">t</input>
+      <input>w</input>
+      <input keep="true">damping</input>
+      <output>v</output>
+    </formula>
+    <max>
+      <input as="y" keep="true">x</input>
+      <output as="max">peak</output>
+    </max>
+  </analysis>
+  <views>
+    <view label="位移">
+      <edit label="频率" unit="Hz" min="0.1" max="12" default="1.25">
+        <output>frequency</output>
+      </edit>
+      <edit label="衰减系数" unit="1/s" min="0" max="2" default="0.18">
+        <output>damping</output>
+      </edit>
+      <value label="最大位移" unit="cm"><input>peak</input></value>
+      <graph labelX="时间" unitX="s" labelY="位移" unitY="cm">
+        <input axis="x">t</input>
+        <input axis="y">x</input>
+      </graph>
+    </view>
+    <view label="速度">
+      <graph labelX="时间" unitX="s" labelY="速度" unitY="cm/s">
+        <input axis="x">t</input>
+        <input axis="y">v</input>
+      </graph>
+    </view>
+  </views>
+  <export>
+    <set name="Oscillation">
+      <data name="Time [s]">t</data>
+      <data name="Displacement [cm]">x</data>
+      <data name="Velocity [cm/s]">v</data>
+    </set>
+  </export>
+</phyphox>
