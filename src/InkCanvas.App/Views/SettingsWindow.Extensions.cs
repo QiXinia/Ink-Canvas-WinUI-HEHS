@@ -161,15 +161,20 @@ public sealed partial class SettingsWindow
             bool installed = status is not null && status.State != ExtensionState.NotInstalled;
             bool Enabled() => installed && (kind == RepositoryExtensionKind.Module
                 ? !_services.ExtensionPreferences.DisabledModules.Contains(id)
-                : _services.ExtensionPreferences.EnabledPlugins.Contains(id));
+                : _services.ExtensionPreferences.EnabledPlugins.Contains(id) && !_services.Plugins.RequiresApproval(id));
             var control = new ToggleSwitch { IsOn = Enabled(), OnContent = Loc.T("settings.extensions.toggle.on"), OffContent = Loc.T("settings.extensions.toggle.off"), MinWidth = 0, MinHeight = 40, IsEnabled = installed };
             Accessible(control, name + (kind == RepositoryExtensionKind.Module ? Loc.T("settings.extensions.moduleSuffix") : Loc.T("settings.extensions.pluginSuffix")),
                 installed ? null : Loc.T("settings.extensions.installToEnable"));
-            control.Toggled += (_, _) =>
+            control.Toggled += async (_, _) =>
             {
                 if (_building || _synchronizingControls || !control.IsEnabled || control.IsOn == Enabled()) return;
                 if (kind == RepositoryExtensionKind.Module) SetModuleEnabled(id, control.IsOn);
-                else _ = SetPluginEnabledAsync(id, control.IsOn);
+                else
+                {
+                    control.IsEnabled = false;
+                    try { await SetPluginEnabledAsync(id, control.IsOn); }
+                    finally { if (!_closed) control.IsEnabled = installed; }
+                }
                 Commit();
             };
             _refreshControls.Add(() => control.IsOn = Enabled());
@@ -291,20 +296,70 @@ public sealed partial class SettingsWindow
 
     private async Task SetPluginEnabledAsync(string id, bool enabled)
     {
-        bool previous = _services.ExtensionPreferences.EnabledPlugins.Contains(id);
-        if (enabled) _services.ExtensionPreferences.EnabledPlugins.Add(id); else _services.ExtensionPreferences.EnabledPlugins.Remove(id);
+        var preferences = _services.ExtensionPreferences;
+        bool previous = preferences.EnabledPlugins.Contains(id);
+        preferences.PluginApprovals.TryGetValue(id, out var oldApproval);
+        bool saved = false;
         try
         {
-            _services.ExtensionStore.Save(_services.ExtensionPreferences);
-            await _services.Plugins.SetEnabledAsync(id, enabled);
+            PluginApproval approval = null;
+            if (enabled)
+            {
+                var review = await _services.Plugins.ReviewApprovalAsync(id);
+                if (_closed || (oldApproval?.Matches(review.Approval) != true && !await ConfirmPluginApprovalAsync(review.Name, review.Approval)))
+                    return;
+                approval = review.Approval;
+                preferences.PluginApprovals[id] = approval;
+                preferences.EnabledPlugins.Add(id);
+            }
+            else preferences.EnabledPlugins.Remove(id);
+            _services.ExtensionStore.Save(preferences);
+            saved = true;
+            await _services.Plugins.SetEnabledAsync(id, enabled, approval);
         }
         catch (Exception ex)
         {
-            if (previous) _services.ExtensionPreferences.EnabledPlugins.Add(id); else _services.ExtensionPreferences.EnabledPlugins.Remove(id);
-            try { _services.ExtensionStore.Save(_services.ExtensionPreferences); } catch { }
+            if (previous && !saved) preferences.EnabledPlugins.Add(id); else preferences.EnabledPlugins.Remove(id);
+            if (oldApproval is null) preferences.PluginApprovals.Remove(id); else preferences.PluginApprovals[id] = oldApproval;
+            try { _services.ExtensionStore.Save(preferences); } catch { }
             if (!_closed) ShowNotification(Loc.T("settings.extensions.pluginStateFailed", ex.Message));
         }
-        if (!_closed) QueueRebuild();
+        finally { if (!_closed) QueueRebuild(); }
+    }
+
+    private async Task<bool> ConfirmPluginApprovalAsync(string name, PluginApproval approval)
+    {
+        if (Content is not FrameworkElement { XamlRoot: { } root }) return false;
+        var permissions = approval.Capabilities.Select(capability => capability switch
+        {
+            PluginCapability.Notifications => Loc.T("settings.extensions.pluginApproval.notifications"),
+            PluginCapability.CanvasWrite => Loc.T("settings.extensions.pluginApproval.canvasWrite"),
+            PluginCapability.FileImport => Loc.T("settings.extensions.pluginApproval.fileImport", string.Join(", ", approval.ImportExtensions)),
+            _ => capability.ToString(),
+        });
+        var dialog = new ContentDialog
+        {
+            XamlRoot = root,
+            Title = Loc.T("settings.extensions.pluginApproval.title"),
+            Content = new StackPanel
+            {
+                Spacing = 8,
+                Children =
+                {
+                    new TextBlock
+                    {
+                        TextWrapping = TextWrapping.Wrap,
+                        Text = Loc.T("settings.extensions.pluginApproval.message", name, approval.Version,
+                            approval.Capabilities.Length == 0 ? Loc.T("settings.extensions.pluginApproval.none") : string.Join(", ", permissions)),
+                    },
+                    new TextBlock { Text = approval.Directory, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true },
+                },
+            },
+            PrimaryButtonText = Loc.T("settings.extensions.pluginApproval.confirm"),
+            CloseButtonText = Loc.T("dialogs.common.cancel"),
+            DefaultButton = ContentDialogButton.Close,
+        };
+        return await dialog.ShowAsync() == ContentDialogResult.Primary && !_closed;
     }
     private static string StateText(ExtensionState state) => state switch
     {

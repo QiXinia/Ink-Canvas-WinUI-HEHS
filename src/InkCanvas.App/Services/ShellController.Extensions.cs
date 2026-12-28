@@ -33,7 +33,7 @@ public sealed partial class ShellController
 
     private async Task StartPluginsAsync()
     {
-        try { await Services.Plugins.StartEnabledAsync(new HashSet<string>(Services.ExtensionPreferences.EnabledPlugins), Services.Modules); }
+        try { await Services.Plugins.StartAuthorizedAsync(Services.ExtensionPreferences, Services.Modules); }
         catch (Exception ex) { Core.Diagnostics.FileLog.WriteLogToFile("Plugin startup: " + ex.Message, Core.Diagnostics.LogType.Error); }
     }
     private void OnExtensionCommandsChanged()
@@ -43,7 +43,7 @@ public sealed partial class ShellController
             if (_disposed) return;
             _bar?.InvalidateSelectionPanel();
             var commands = ExtensionCommands;
-            if (_displayedExtensionCommands.SequenceEqual(commands)) return;
+            if (_displayedExtensionCommands.SequenceEqual(commands, ReferenceEqualityComparer.Instance)) return;
             _displayedExtensionCommands = commands;
             _spotlight?.SetAiAvailable(AiAssistantAvailable);
             _magnifier?.SetAiAvailable(AiAssistantAvailable);
@@ -63,7 +63,7 @@ public sealed partial class ShellController
             }
             return;
         }
-        if (!Services.Plugins.Commands.Any(available => available.PluginId == command.PluginId && available.CommandId == command.CommandId)) return;
+        if (!Services.Plugins.Commands.Any(available => ReferenceEquals(available, command))) return;
         var controller = ActiveController;
         if (controller.HasActiveInteraction || controller.Playback is not null) return;
         if (!Matrix3x2.Invert(controller.ViewTransform, out var inverse)) return;
@@ -76,24 +76,32 @@ public sealed partial class ShellController
         var context = new PluginCommandContext(controller.ViewCenter.X * 2, controller.ViewCenter.Y * 2, _board is null ? "screen" : "board");
         try
         {
-            var result = await Services.Plugins.ExecuteAsync(command.PluginId, command.CommandId, context);
+            var executionResult = await Services.Plugins.ExecuteAuthorizedAsync(command, context);
             if (_disposed || ActiveController != controller || canvasChanged || controller.ViewTransform != originalView
                 || controller.HasActiveInteraction || controller.Playback is not null) return;
             var strokes = new List<InkStroke>();
-            long layer = controller.NextLayerOrder();
-            foreach (var item in result.Strokes)
+            foreach (var item in executionResult.Result.Strokes)
             {
-                var stroke = new InkStroke(new StrokeAttributes { BaseWidth = item.Width, Color = InkColor.FromPackedArgb(item.Argb), TaperKind = TaperKind.None }) { LayerOrder = layer++ };
+                var stroke = new InkStroke(new StrokeAttributes { BaseWidth = item.Width, Color = InkColor.FromPackedArgb(item.Argb), TaperKind = TaperKind.None });
                 foreach (var point in item.Points) stroke.AddPoint(point.X, point.Y);
                 stroke.Complete(); stroke.Transform(inverse); strokes.Add(stroke);
             }
-            if (strokes.Count > 0)
+            Task notification = Task.CompletedTask;
+            if (!executionResult.Authorization.TryApply(() =>
             {
-                controller.Document.AddRange(strokes);
-                controller.History.Push(new DelegateAction(command.Title, () => controller.Document.AddRange(strokes), () => controller.Document.RemoveAll(strokes)));
-            }
-            if (!string.IsNullOrWhiteSpace(result.Notification)) await NotifyAsync(command.Title, result.Notification);
+                if (strokes.Count > 0)
+                {
+                    long layer = controller.NextLayerOrder();
+                    foreach (var stroke in strokes) stroke.LayerOrder = layer++;
+                    controller.Document.AddRange(strokes);
+                    controller.History.Push(new DelegateAction(command.Title, () => controller.Document.AddRange(strokes), () => controller.Document.RemoveAll(strokes)));
+                }
+                if (!string.IsNullOrWhiteSpace(executionResult.Result.Notification))
+                    notification = NotifyAsync(command.Title, executionResult.Result.Notification);
+            })) return;
+            await notification;
         }
+        catch (OperationCanceledException) { }
         catch (Exception ex)
         {
             Core.Diagnostics.FileLog.WriteLogToFile("Plugin command " + command.PluginId + "/" + command.CommandId + ": " + ex.Message, Core.Diagnostics.LogType.Error);

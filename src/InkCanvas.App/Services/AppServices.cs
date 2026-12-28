@@ -246,10 +246,16 @@ public sealed class AppServices : IDisposable
         string output = Path.Combine(directory, "page.icink");
         try
         {
-            await Plugins.ConvertFileAsync(Path.GetFullPath(path), output);
+            var import = await Plugins.ConvertAuthorizedFileAsync(Path.GetFullPath(path), output);
             if (new FileInfo(output).Length > 192L * 1024 * 1024)
                 throw new InvalidDataException(Loc.T("app.plugin.boardTooLarge"));
-            return await target.PrepareImportedPageAsync(output, entireBoard);
+            var apply = await target.PrepareImportedPageAsync(output, entireBoard);
+            // The worker may have been disabled during parsing or the replace-board prompt.
+            return () =>
+            {
+                if (!import.TryApply(apply))
+                    throw new OperationCanceledException(Loc.T("app.format.pluginRequired"));
+            };
         }
         finally { Directory.Delete(directory, recursive: true); }
     }

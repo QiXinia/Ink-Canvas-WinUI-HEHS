@@ -10,6 +10,7 @@ namespace InkCanvas.Extensions;
 public sealed record PendingExtension(string Id, string Name, string Version, RepositoryExtensionKind Kind, string Stage, UpdateFile[] Files)
 {
     public AppVersion? MinimumHostVersion { get; init; }
+    public string PackageFingerprint { get; init; }
     public bool CanApplyOn(AppVersion hostVersion) => MinimumHostVersion is null || MinimumHostVersion <= hostVersion;
 }
 public sealed record ExtensionInstallResult(string Id, bool Success, string Message);
@@ -92,11 +93,12 @@ public sealed class ExtensionInstallStore
             token.ThrowIfCancellationRequested();
             ValidateId(release.Id);
             await File.WriteAllTextAsync(Path.Combine(directory, ".repository-package.json"), JsonSerializer.Serialize(new { release.Id, release.Version }), token).ConfigureAwait(false);
+            string fingerprint = release.Kind == RepositoryExtensionKind.Plugin ? PluginApproval.Read(directory, out _).Fingerprint : null;
             using var gate = Lock();
             var pending = ReadPending().Where(item => item.Id != release.Id).ToList();
             var previous = ReadPending().FirstOrDefault(item => item.Id == release.Id);
             pending.Add(new(release.Id, release.Name, release.Version, release.Kind, Path.GetFileName(directory), files.ToArray())
-            { MinimumHostVersion = minimumHostVersion });
+            { MinimumHostVersion = minimumHostVersion, PackageFingerprint = fingerprint });
             WritePending(pending);
             if (previous is not null)
                 try { DeleteStage(previous.Stage); } catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { }
@@ -128,11 +130,15 @@ public sealed class ExtensionInstallStore
                 }
                 try { Apply(pending); Results.Add(new(pending.Id, true, "已安装 " + pending.Version)); }
                 catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException or JsonException)
-                { remaining.Add(pending); Results.Add(new(pending.Id, false, exception.Message)); }
+                {
+                    remaining.Add(pending);
+                    Results.Add(new(pending.Id, false, exception.Message));
+                    if (File.Exists(Path.Combine(_root, "journal.json"))) return;
+                }
             }
             WritePending(remaining);
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException)
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException or JsonException)
         { _pending = Array.Empty<PendingExtension>(); Results.Add(new("", false, "插件安装暂未完成 · " + exception.Message)); }
     }
 
@@ -148,15 +154,13 @@ public sealed class ExtensionInstallStore
         {
             string identity = pending.Kind == RepositoryExtensionKind.Module ? "module.json" : "plugin.json";
             var installed = ExtensionPackages.Read(Path.Combine(target, identity));
-            if (installed.Id == pending.Id && installed.Version == pending.Version) return;
+            if (installed.Id == pending.Id && installed.Version == pending.Version)
+            {
+                VerifyFiles(pending, target);
+                return;
+            }
         }
-        if (pending.Files is not { Length: > 0 }) throw new InvalidDataException("插件文件清单为空。");
-        foreach (var file in pending.Files)
-        {
-            using var stream = File.OpenRead(UpdatePackage.SafePath(stage, file.Path));
-            if (!Convert.ToHexStringLower(SHA256.HashData(stream)).Equals(file.Sha256, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException("待安装插件文件已变化，请重新下载。");
-        }
+        VerifyFiles(pending, stage);
         string manifestName = pending.Kind == RepositoryExtensionKind.Module ? "module.json" : "plugin.json";
         var manifest = ExtensionPackages.Read(Path.Combine(stage, manifestName));
         if (manifest.Id != pending.Id || manifest.Version != pending.Version) throw new InvalidDataException("待安装插件清单不一致。");
@@ -164,12 +168,12 @@ public sealed class ExtensionInstallStore
         if (Directory.Exists(backup)) Directory.Delete(backup, true);
         string journal = Path.Combine(_root, "journal.json");
         bool existed = Directory.Exists(target);
-        File.WriteAllText(journal, JsonSerializer.Serialize(new InstallJournal(pending, existed)));
+        var state = PrepareJournal(pending, existed, target, stage);
+        File.WriteAllText(journal, JsonSerializer.Serialize(state));
         try
         {
             if (existed) Directory.Move(target, backup);
             Directory.Move(stage, target);
-            File.Delete(journal);
         }
         catch
         {
@@ -177,9 +181,59 @@ public sealed class ExtensionInstallStore
             if (Directory.Exists(target) || !existed) File.Delete(journal);
             throw;
         }
+        PromoteApproval(state, target);
+        File.Delete(journal);
     }
 
-    private sealed record InstallJournal(PendingExtension Package, bool Existed);
+    private sealed record InstallJournal(PendingExtension Package, bool Existed, PluginApproval PreviousApproval = null, PluginApproval NextApproval = null);
+
+    private InstallJournal PrepareJournal(PendingExtension pending, bool existed, string target, string stage)
+    {
+        var state = new InstallJournal(pending, existed);
+        if (pending.Kind != RepositoryExtensionKind.Plugin || pending.PackageFingerprint is null) return state;
+        var preferences = new ExtensionPreferencesStore(_userDirectory).Load();
+        if (!preferences.EnabledPlugins.Contains(pending.Id) ||
+            !preferences.PluginApprovals.TryGetValue(pending.Id, out var approval) || approval?.Directory is null) return state;
+
+        string bundled = Path.Combine(AppContext.BaseDirectory, "Plugins", pending.Id);
+        if (!string.Equals(approval.Directory, target, StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(approval.Directory, bundled, StringComparison.OrdinalIgnoreCase)) return state;
+        try
+        {
+            var previous = PluginApproval.Read(approval.Directory, out var current);
+            if (current.Id != pending.Id || !approval.Matches(previous)) return state;
+            var next = PluginApproval.Read(stage, out _);
+            return next.Fingerprint == pending.PackageFingerprint && previous.CanCarryTo(next)
+                ? state with { PreviousApproval = approval, NextApproval = next } : state;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or JsonException)
+        { return state; }
+    }
+
+    private void PromoteApproval(InstallJournal state, string target)
+    {
+        if (state.PreviousApproval is not { } previous || state.NextApproval is not { } next) return;
+        var current = PluginApproval.Read(target, out var manifest);
+        if (manifest.Id != state.Package.Id || current.Fingerprint != next.Fingerprint) return;
+        var store = new ExtensionPreferencesStore(_userDirectory);
+        var saved = store.Load();
+        if (!saved.EnabledPlugins.Contains(manifest.Id) || !saved.PluginApprovals.TryGetValue(manifest.Id, out var approval)
+            || approval is null || !approval.Matches(previous)) return;
+        saved.PluginApprovals[manifest.Id] = current;
+        store.Save(saved);
+    }
+
+    private static void VerifyFiles(PendingExtension pending, string directory)
+    {
+        if (pending.Files is not { Length: > 0 }) throw new InvalidDataException("插件文件清单为空。");
+        foreach (var file in pending.Files)
+        {
+            using var stream = File.OpenRead(UpdatePackage.SafePath(directory, file.Path));
+            if (!Convert.ToHexStringLower(SHA256.HashData(stream)).Equals(file.Sha256, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("待安装插件文件已变化，请重新下载。");
+        }
+    }
+
     private void RecoverInterrupted()
     {
         string journal = Path.Combine(_root, "journal.json");
@@ -193,6 +247,8 @@ public sealed class ExtensionInstallStore
         if (Directory.Exists(target) && !Directory.Exists(stage))
         {
             // The new package was moved successfully before the process stopped.
+            VerifyFiles(state.Package, target);
+            PromoteApproval(state, target);
             WritePending(ReadPending().Where(item => item.Id != state.Package.Id).ToArray());
         }
         else if (!Directory.Exists(target) && state.Existed && Directory.Exists(backup)) Directory.Move(backup, target);

@@ -9,6 +9,28 @@ public sealed partial class PluginManager
     /// <summary>Only explicitly enabled plugins can start. Modules are never loaded by the plugin worker.</summary>
     public Task StartEnabledAsync(IReadOnlySet<string> enabled, ModuleRuntime modules)
     {
+        AttachModules(modules);
+        return StartEnabledAsync(enabled);
+    }
+
+    public Task StartAuthorizedAsync(ExtensionPreferences preferences, ModuleRuntime modules)
+    {
+        AttachModules(modules);
+        lock (_plugins)
+        {
+            _requireApproval = true;
+            foreach (var plugin in _plugins.Values.Where(plugin => plugin.Eligible && preferences.EnabledPlugins.Contains(plugin.Manifest.Id)))
+            {
+                if (preferences.PluginApprovals.TryGetValue(plugin.Manifest.Id, out var approval) && approval is not null)
+                    plugin.Approval = approval;
+                else RequireApproval(plugin);
+            }
+        }
+        return StartEnabledAsync(new HashSet<string>(preferences.EnabledPlugins, StringComparer.Ordinal));
+    }
+
+    private void AttachModules(ModuleRuntime modules)
+    {
         lock (_plugins)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
@@ -16,7 +38,6 @@ public sealed partial class PluginManager
             _modules = modules ?? throw new ArgumentNullException(nameof(modules));
             _modules.Changed += OnModuleChange;
         }
-        return StartEnabledAsync(enabled);
     }
 
     public IReadOnlyList<ExtensionDependency> Dependencies(string id)
@@ -134,7 +155,7 @@ public sealed partial class PluginManager
                     plugin.Client = null;
                     plugin.State = ExtensionState.Blocked;
                     plugin.Error = reason;
-                    plugin.Commands = Array.Empty<PluginCommand>();
+                    plugin.Actions = Array.Empty<ExtensionCommand>();
                     _commands = null;
                     changed = true;
                 }

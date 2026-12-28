@@ -53,6 +53,7 @@ public sealed class ExtensionPreferences
 {
     public HashSet<string> DisabledModules { get; set; } = new(StringComparer.Ordinal);
     public HashSet<string> EnabledPlugins { get; set; } = new(StringComparer.Ordinal);
+    public Dictionary<string, PluginApproval> PluginApprovals { get; set; } = new(StringComparer.Ordinal);
 }
 
 public sealed class ExtensionPreferencesStore
@@ -67,7 +68,12 @@ public sealed class ExtensionPreferencesStore
             try
             {
                 var value = JsonSerializer.Deserialize<ExtensionPreferences>(File.ReadAllText(_path));
-                return new ExtensionPreferences { DisabledModules = value?.DisabledModules ?? new(), EnabledPlugins = value?.EnabledPlugins ?? new() };
+                return new ExtensionPreferences
+                {
+                    DisabledModules = value?.DisabledModules ?? new(),
+                    EnabledPlugins = value?.EnabledPlugins ?? new(),
+                    PluginApprovals = value?.PluginApprovals ?? new(),
+                };
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { return new(); }
         }
