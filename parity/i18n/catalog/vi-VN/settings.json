@@ -80,6 +80,7 @@
   "settings.general.confirmExit.title": "Hỏi xác nhận lại khi đóng ứng dụng",
   "settings.general.section.appManagement": "Quản lý ứng dụng",
   "settings.writing.section.pen": "Viết và đầu bút",
+  "settings.writing.section.dynamics": "Nét bút và lực nhấn",
   "settings.writing.preview.title": "Xem trước bút",
   "settings.writing.hardwarePressure.title": "Dùng lực nhấn phần cứng",
   "settings.writing.hardwarePressure.note": "Bút cảm ứng lực điều khiển độ dày của từng cọ và bút dạ quang theo lực nhấn thực tế; chấm chạm cũng thay đổi theo lực nhấn. Màn hình cảm ứng hồng ngoại mô phỏng lực nhấn từ tốc độ bút.",

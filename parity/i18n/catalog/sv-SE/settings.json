@@ -80,6 +80,7 @@
   "settings.general.confirmExit.title": "Fråga igen när appen stängs",
   "settings.general.section.appManagement": "Apphantering",
   "settings.writing.section.pen": "Skrivning och pennspets",
+  "settings.writing.section.dynamics": "Penndrag och tryck",
   "settings.writing.preview.title": "Pennförhandsgranskning",
   "settings.writing.hardwarePressure.title": "Använd hårdvarutryck",
   "settings.writing.hardwarePressure.note": "Tryckkänsliga pennor styr tjockleken för varje pensel och överstrykningspennan med det faktiska trycket; tryckprickar ändras också med trycket. Infraröda pekskärmar simulerar tryck från pennhastigheten.",

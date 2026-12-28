@@ -80,6 +80,7 @@
   "settings.general.confirmExit.title": "Uygulama kapatılırken tekrar onay iste",
   "settings.general.section.appManagement": "Uygulama yönetimi",
   "settings.writing.section.pen": "Yazma ve kalem ucu",
+  "settings.writing.section.dynamics": "Çizgi ve basınç",
   "settings.writing.preview.title": "Kalem önizlemesi",
   "settings.writing.hardwarePressure.title": "Donanım basıncını kullan",
   "settings.writing.hardwarePressure.note": "Basınca duyarlı kalemler, her fırçanın ve fosforlu kalemin kalınlığını gerçek basınçla denetler; nokta dokunuşları da basınçla değişir. Kızılötesi dokunmatik ekranlar basıncı kalem hızından simüle eder.",

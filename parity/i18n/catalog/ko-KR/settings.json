@@ -80,6 +80,7 @@
   "settings.general.confirmExit.title": "앱을 닫을 때 다시 확인",
   "settings.general.section.appManagement": "앱 관리",
   "settings.writing.section.pen": "필기 및 펜촉",
+  "settings.writing.section.dynamics": "획 및 필압",
   "settings.writing.preview.title": "펜 미리 보기",
   "settings.writing.hardwarePressure.title": "하드웨어 압력 사용",
   "settings.writing.hardwarePressure.note": "압력 감지 펜은 실제 압력으로 각 브러시와 형광펜의 두께를 제어하며 탭 점도 압력에 따라 변합니다. 적외선 터치스크린은 펜 속도로 압력을 시뮬레이션합니다.",

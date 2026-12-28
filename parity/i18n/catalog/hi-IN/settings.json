@@ -80,6 +80,7 @@
   "settings.general.confirmExit.title": "ऐप बंद करते समय फिर से पुष्टि माँगें",
   "settings.general.section.appManagement": "ऐप प्रबंधन",
   "settings.writing.section.pen": "लेखन और पेन टिप",
+  "settings.writing.section.dynamics": "स्ट्रोक और दबाव",
   "settings.writing.preview.title": "पेन पूर्वावलोकन",
   "settings.writing.hardwarePressure.title": "हार्डवेयर दबाव का उपयोग करें",
   "settings.writing.hardwarePressure.note": "दबाव-संवेदी पेन वास्तविक दबाव से प्रत्येक ब्रश और हाइलाइटर की मोटाई नियंत्रित करते हैं; टैप बिंदु भी दबाव के साथ बदलते हैं। इन्फ्रारेड टचस्क्रीन पेन गति से दबाव का अनुकरण करते हैं।",

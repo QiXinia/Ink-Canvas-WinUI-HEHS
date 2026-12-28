@@ -80,6 +80,7 @@
   "settings.general.confirmExit.title": "Opnieuw om bevestiging vragen bij het sluiten van de app",
   "settings.general.section.appManagement": "App-beheer",
   "settings.writing.section.pen": "Schrijven en penpunt",
+  "settings.writing.section.dynamics": "Pennenstreek en druk",
   "settings.writing.preview.title": "Penvoorbeeld",
   "settings.writing.hardwarePressure.title": "Hardwaredruk gebruiken",
   "settings.writing.hardwarePressure.note": "Drukgevoelige pennen regelen de dikte van elke kwast en de markeerstift op basis van werkelijke druk; tikstippen veranderen ook met de druk. Infrarode touchscreens simuleren druk op basis van pensnelheid.",

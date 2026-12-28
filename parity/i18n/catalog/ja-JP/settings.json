@@ -80,6 +80,7 @@
   "settings.general.confirmExit.title": "アプリを閉じるときに再度確認する",
   "settings.general.section.appManagement": "アプリの管理",
   "settings.writing.section.pen": "書き込みとペン先",
+  "settings.writing.section.dynamics": "筆跡と筆圧",
   "settings.writing.preview.title": "ペン プレビュー",
   "settings.writing.hardwarePressure.title": "ハードウェア筆圧を使用",
   "settings.writing.hardwarePressure.note": "筆圧対応ペンは、実際の筆圧で各ブラシと蛍光ペンの太さを制御します。タップした点も筆圧に応じて変化します。赤外線タッチスクリーンはペンの速度から筆圧をシミュレートします。",

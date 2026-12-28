@@ -80,6 +80,7 @@
   "settings.general.confirmExit.title": "السؤال للتأكيد مجددًا عند إغلاق التطبيق",
   "settings.general.section.appManagement": "إدارة التطبيق",
   "settings.writing.section.pen": "الكتابة وطرف القلم",
+  "settings.writing.section.dynamics": "ضربات القلم والضغط",
   "settings.writing.preview.title": "معاينة القلم",
   "settings.writing.hardwarePressure.title": "استخدام ضغط العتاد",
   "settings.writing.hardwarePressure.note": "تتحكم الأقلام الحساسة للضغط في سماكة كل فرشاة وقلم التظليل حسب الضغط الفعلي؛ وتتغيّر النقاط المنقّرة أيضًا مع الضغط. تحاكي شاشات اللمس بالأشعة تحت الحمراء الضغط من سرعة القلم.",

@@ -80,6 +80,7 @@
   "settings.general.confirmExit.title": "ถามยืนยันอีกครั้งเมื่อปิดแอป",
   "settings.general.section.appManagement": "การจัดการแอป",
   "settings.writing.section.pen": "การเขียนและปลายปากกา",
+  "settings.writing.section.dynamics": "ลายเส้นและแรงกด",
   "settings.writing.preview.title": "ตัวอย่างปากกา",
   "settings.writing.hardwarePressure.title": "ใช้แรงกดจากฮาร์ดแวร์",
   "settings.writing.hardwarePressure.note": "ปากกาที่รับแรงกดควบคุมความหนาของพู่กันแต่ละแบบและปากกาเน้นข้อความด้วยแรงกดจริง จุดจากการแตะก็เปลี่ยนตามแรงกด จอสัมผัสอินฟราเรดจำลองแรงกดจากความเร็วปากกา",

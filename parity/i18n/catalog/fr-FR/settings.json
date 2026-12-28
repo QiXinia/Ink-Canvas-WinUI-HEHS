@@ -80,6 +80,7 @@
   "settings.general.confirmExit.title": "Demander à nouveau confirmation lors de la fermeture de l'application",
   "settings.general.section.appManagement": "Gestion de l'application",
   "settings.writing.section.pen": "Écriture et pointe de stylo",
+  "settings.writing.section.dynamics": "Tracé et pression",
   "settings.writing.preview.title": "Aperçu du stylo",
   "settings.writing.hardwarePressure.title": "Utiliser la pression matérielle",
   "settings.writing.hardwarePressure.note": "Les stylets sensibles à la pression contrôlent l'épaisseur de chaque pinceau et du surligneur par la pression réelle ; les points de tapotement changent aussi avec la pression. Les écrans tactiles infrarouges simulent la pression à partir de la vitesse du stylo.",

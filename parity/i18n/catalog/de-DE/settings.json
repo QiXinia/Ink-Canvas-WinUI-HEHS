@@ -80,6 +80,7 @@
   "settings.general.confirmExit.title": "Beim Schließen der App erneut um Bestätigung bitten",
   "settings.general.section.appManagement": "App-Verwaltung",
   "settings.writing.section.pen": "Schreiben und Stiftspitze",
+  "settings.writing.section.dynamics": "Strich und Druck",
   "settings.writing.preview.title": "Stiftvorschau",
   "settings.writing.hardwarePressure.title": "Hardware-Druck verwenden",
   "settings.writing.hardwarePressure.note": "Druckempfindliche Stifte steuern die Dicke jedes Pinsels und des Textmarkers über den tatsächlichen Druck; auch getippte Punkte ändern sich mit dem Druck. Infrarot-Touchscreens simulieren den Druck anhand der Stiftgeschwindigkeit.",

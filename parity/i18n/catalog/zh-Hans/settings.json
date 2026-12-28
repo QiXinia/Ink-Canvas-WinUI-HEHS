@@ -80,6 +80,7 @@
   "settings.general.confirmExit.title": "关闭软件时二次弹窗确认",
   "settings.general.section.appManagement": "应用管理",
   "settings.writing.section.pen": "书写与笔尖",
+  "settings.writing.section.dynamics": "笔迹与压感",
   "settings.writing.preview.title": "画笔预览",
   "settings.writing.hardwarePressure.title": "使用硬件压感",
   "settings.writing.hardwarePressure.note": "压感笔按实际压力控制各笔刷与荧光笔的粗细，单击描点也随压力变化。红外触摸屏使用笔速模拟压感。",

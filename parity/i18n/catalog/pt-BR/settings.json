@@ -80,6 +80,7 @@
   "settings.general.confirmExit.title": "Pedir confirmação novamente ao fechar o aplicativo",
   "settings.general.section.appManagement": "Gerenciamento do aplicativo",
   "settings.writing.section.pen": "Escrita e ponta da caneta",
+  "settings.writing.section.dynamics": "Traço e pressão",
   "settings.writing.preview.title": "Pré-visualização da caneta",
   "settings.writing.hardwarePressure.title": "Usar pressão do hardware",
   "settings.writing.hardwarePressure.note": "Canetas sensíveis à pressão controlam a espessura de cada pincel e do marca-texto pela pressão real; os pontos de toque também variam com a pressão. Telas de toque infravermelhas simulam a pressão a partir da velocidade da caneta.",

@@ -80,6 +80,7 @@
   "settings.general.confirmExit.title": "關閉應用程式時再次彈窗確認",
   "settings.general.section.appManagement": "應用程式管理",
   "settings.writing.section.pen": "書寫與筆尖",
+  "settings.writing.section.dynamics": "筆跡與壓感",
   "settings.writing.preview.title": "畫筆預覽",
   "settings.writing.hardwarePressure.title": "使用硬體壓感",
   "settings.writing.hardwarePressure.note": "壓感筆依實際壓力控制各筆刷與螢光筆的粗細，單點描繪也會隨壓力變化。紅外線觸控螢幕使用筆速模擬壓感。",

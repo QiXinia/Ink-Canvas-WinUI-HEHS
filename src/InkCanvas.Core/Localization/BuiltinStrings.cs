@@ -4806,6 +4806,7 @@ public static class BuiltinStrings
             ["settings.writing.pressureSensitivity.title"] = "Pressure sensitivity",
             ["settings.writing.preview.title"] = "Pen preview",
             ["settings.writing.repairLift.title"] = "Fix lift hooks",
+            ["settings.writing.section.dynamics"] = "Stroke and pressure",
             ["settings.writing.section.eraser"] = "Eraser",
             ["settings.writing.section.highlighter"] = "Highlighter",
             ["settings.writing.section.inkWash"] = "Ink-wash brush",

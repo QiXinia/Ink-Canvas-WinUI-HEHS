@@ -80,6 +80,7 @@
   "settings.general.confirmExit.title": "Снова запрашивать подтверждение при закрытии приложения",
   "settings.general.section.appManagement": "Управление приложением",
   "settings.writing.section.pen": "Письмо и наконечник пера",
+  "settings.writing.section.dynamics": "Штрих и нажим",
   "settings.writing.preview.title": "Предпросмотр пера",
   "settings.writing.hardwarePressure.title": "Использовать аппаратное давление",
   "settings.writing.hardwarePressure.note": "Чувствительные к давлению перья управляют толщиной каждой кисти и маркера по фактическому давлению; точки при касании также меняются от давления. Инфракрасные сенсорные экраны имитируют давление по скорости пера.",

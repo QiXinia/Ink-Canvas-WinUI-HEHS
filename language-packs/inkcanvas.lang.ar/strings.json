@@ -4795,6 +4795,7 @@
   "settings.writing.pressureSensitivity.title": "حساسية الضغط",
   "settings.writing.preview.title": "معاينة القلم",
   "settings.writing.repairLift.title": "إصلاح خطافات الرفع",
+  "settings.writing.section.dynamics": "ضربات القلم والضغط",
   "settings.writing.section.eraser": "الممحاة",
   "settings.writing.section.highlighter": "قلم التظليل",
   "settings.writing.section.inkWash": "فرشاة الحبر المائي",

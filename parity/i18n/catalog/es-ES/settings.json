@@ -80,6 +80,7 @@
   "settings.general.confirmExit.title": "Volver a pedir confirmación al cerrar la aplicación",
   "settings.general.section.appManagement": "Gestión de la aplicación",
   "settings.writing.section.pen": "Escritura y punta del lápiz",
+  "settings.writing.section.dynamics": "Trazo y presión",
   "settings.writing.preview.title": "Vista previa del lápiz",
   "settings.writing.hardwarePressure.title": "Usar presión del hardware",
   "settings.writing.hardwarePressure.note": "Los lápices con sensibilidad a la presión controlan el grosor de cada pincel y del resaltador según la presión real; los puntos de toque también cambian con la presión. Las pantallas táctiles infrarrojas simulan la presión a partir de la velocidad del lápiz.",

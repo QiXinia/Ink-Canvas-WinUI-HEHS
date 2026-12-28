@@ -4795,6 +4795,7 @@
   "settings.writing.pressureSensitivity.title": "ความไวต่อแรงกด",
   "settings.writing.preview.title": "ตัวอย่างปากกา",
   "settings.writing.repairLift.title": "แก้ตะขอตอนยกปากกา",
+  "settings.writing.section.dynamics": "ลายเส้นและแรงกด",
   "settings.writing.section.eraser": "ยางลบ",
   "settings.writing.section.highlighter": "ปากกาเน้นข้อความ",
   "settings.writing.section.inkWash": "พู่กันหมึกน้ำ",

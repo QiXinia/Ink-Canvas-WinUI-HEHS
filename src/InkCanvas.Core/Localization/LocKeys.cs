@@ -4802,6 +4802,7 @@ public static class LocKeys
     public const string Settings_Writing_PressureSensitivity_Title = "settings.writing.pressureSensitivity.title";
     public const string Settings_Writing_Preview_Title = "settings.writing.preview.title";
     public const string Settings_Writing_RepairLift_Title = "settings.writing.repairLift.title";
+    public const string Settings_Writing_Section_Dynamics = "settings.writing.section.dynamics";
     public const string Settings_Writing_Section_Eraser = "settings.writing.section.eraser";
     public const string Settings_Writing_Section_Highlighter = "settings.writing.section.highlighter";
     public const string Settings_Writing_Section_InkWash = "settings.writing.section.inkWash";

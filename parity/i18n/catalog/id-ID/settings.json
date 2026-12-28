@@ -80,6 +80,7 @@
   "settings.general.confirmExit.title": "Minta konfirmasi lagi saat menutup aplikasi",
   "settings.general.section.appManagement": "Pengelolaan aplikasi",
   "settings.writing.section.pen": "Menulis dan ujung pena",
+  "settings.writing.section.dynamics": "Goresan dan tekanan",
   "settings.writing.preview.title": "Pratinjau pena",
   "settings.writing.hardwarePressure.title": "Gunakan tekanan perangkat keras",
   "settings.writing.hardwarePressure.note": "Pena peka tekanan mengontrol ketebalan setiap kuas dan penyorot berdasarkan tekanan sebenarnya; titik ketuk juga berubah dengan tekanan. Layar sentuh inframerah menyimulasikan tekanan dari kecepatan pena.",

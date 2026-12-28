@@ -80,6 +80,7 @@
   "settings.general.confirmExit.title": "Ask for confirmation again when closing the app",
   "settings.general.section.appManagement": "App management",
   "settings.writing.section.pen": "Writing and pen tip",
+  "settings.writing.section.dynamics": "Stroke and pressure",
   "settings.writing.preview.title": "Pen preview",
   "settings.writing.hardwarePressure.title": "Use hardware pressure",
   "settings.writing.hardwarePressure.note": "Pressure-sensitive pens control the thickness of each brush and the highlighter by actual pressure; tap dots also change with pressure. Infrared touchscreens simulate pressure from pen speed.",

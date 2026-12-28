@@ -80,6 +80,7 @@
   "settings.general.confirmExit.title": "Spørg om bekræftelse igen, når appen lukkes",
   "settings.general.section.appManagement": "Appadministration",
   "settings.writing.section.pen": "Skrivning og penspids",
+  "settings.writing.section.dynamics": "Strøg og tryk",
   "settings.writing.preview.title": "Pen-forhåndsvisning",
   "settings.writing.hardwarePressure.title": "Brug hardwaretryk",
   "settings.writing.hardwarePressure.note": "Trykfølsomme penne styrer tykkelsen af hver pensel og highlighteren efter det faktiske tryk; trykprikker ændres også med trykket. Infrarøde touchskærme simulerer tryk ud fra penhastighed.",

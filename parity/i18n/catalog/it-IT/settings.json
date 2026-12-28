@@ -80,6 +80,7 @@
   "settings.general.confirmExit.title": "Chiedi di nuovo conferma alla chiusura dell'app",
   "settings.general.section.appManagement": "Gestione app",
   "settings.writing.section.pen": "Scrittura e punta penna",
+  "settings.writing.section.dynamics": "Tratto e pressione",
   "settings.writing.preview.title": "Anteprima penna",
   "settings.writing.hardwarePressure.title": "Usa pressione hardware",
   "settings.writing.hardwarePressure.note": "Le penne sensibili alla pressione controllano lo spessore di ogni pennello e dell'evidenziatore tramite la pressione effettiva; anche i punti del tocco cambiano con la pressione. Gli schermi touch a infrarossi simulano la pressione dalla velocità della penna.",
