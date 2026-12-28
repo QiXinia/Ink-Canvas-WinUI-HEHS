@@ -14,15 +14,29 @@ using WinRT.Interop;
 
 namespace InkCanvas.Modules.InkCast;
 
-public sealed class InkCastModule : IApplicationModule
+public sealed class InkCastModule : IApplicationModule, IBoardExperimentChartViewer
 {
     private InkCastWindow _window;
+    private ExperimentPresentationWindow _boardChart;
+    private ICanvasToolsHost _host;
     private readonly InkCastTransportRegistry _transports = new();
 
     public void Start(IModuleContext context)
     {
         var host = context.GetService<ICanvasToolsHost>();
+        _host = host;
         context.Export<IInkCastTransportRegistry>(_transports);
+        if (host is IInkCastBoardChartHost charts)
+        {
+            context.Export<IBoardExperimentChartViewer>(this);
+            context.RegisterCommand(new("open-chart", Loc.T("app.presentation.openBoardChart"), Loc.T("app.presentation.selectBoardChart"),
+                Glyphs.Info, CommandPlacement.Extension, ShowOnDesktop: false), () =>
+            {
+                if (charts.CaptureSelectedChart() is not { } chart) return charts.ShowChartSelectionHintAsync();
+                ((IBoardExperimentChartViewer)this).Open(chart);
+                return Task.CompletedTask;
+            });
+        }
         context.RegisterCommand(new("open", Loc.T("app.inkCast.title"), Loc.T("app.inkCast.notice"), "\uE8CE",
             CommandPlacement.Insert, ShowOnDesktop: false), () =>
         {
@@ -36,7 +50,23 @@ public sealed class InkCastModule : IApplicationModule
         });
     }
 
-    public void Stop() => _window?.Close();
+    bool IBoardExperimentChartViewer.Open(BoardExperimentChartHandle chart)
+    {
+        if (_host is null || chart?.Chart is null) return false;
+        _boardChart?.Close();
+        var window = new ExperimentPresentationWindow(_host, disconnect: null, boardChart: chart);
+        _boardChart = window;
+        window.Closed += (_, _) => { if (ReferenceEquals(_boardChart, window)) _boardChart = null; };
+        window.Activate();
+        return true;
+    }
+
+    public void Stop()
+    {
+        _host = null;
+        _boardChart?.Close();
+        _window?.Close();
+    }
 }
 
 internal sealed partial class InkCastWindow : Window

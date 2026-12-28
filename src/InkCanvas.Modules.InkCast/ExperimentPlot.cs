@@ -81,15 +81,16 @@ internal static class ExperimentPlot
             float X(int index) => left + (float)model.Range.Fraction(frame.X[index]) * (right - left);
             Vector2 Position(int index) => new(X(index), yBottom - (float)vertical.Fraction(channel.Values[index]) * (yBottom - yTop));
             if (model.Selected >= 0) canvas.DrawLine(X(model.Selected), yTop, X(model.Selected), yBottom, marker, 1.5f);
-            int previous = -2;
-            foreach (int index in model.Visible)
+            int previous = -1;
+            var plotted = model.PlotPoints(channelIndex, Math.Clamp((int)bounds.Width, 256, 1200));
+            foreach (int index in plotted)
             {
                 var point = Position(index);
-                if (index == previous + 1) canvas.DrawLine(Position(previous), point, color, 2);
+                if (previous >= 0 && model.AreContiguous(previous, index)) canvas.DrawLine(Position(previous), point, color, 2);
                 previous = index;
             }
-            float radius = model.Visible.Length <= 64 ? 3 : 1.5f;
-            foreach (int index in model.Visible) canvas.FillCircle(Position(index), radius, color);
+            float radius = plotted.Length <= 64 ? 3 : 1.5f;
+            foreach (int index in plotted) canvas.FillCircle(Position(index), radius, color);
             if (model.Selected >= 0)
             {
                 var point = Position(model.Selected);

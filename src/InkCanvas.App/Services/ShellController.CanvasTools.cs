@@ -14,8 +14,8 @@ public sealed partial class ShellController
     // Returning from annotation can restore the very same BoardWindow. Revoke
     // the old handle even when the window and all page instances are reused.
     private long _boardControlGeneration;
-    private sealed class CanvasToolsHost(ShellController shell) : ICanvasToolsHost, IInteractionHintsHost,
-        IBoardPageControlHost, IInkCastPresentationHost
+    private sealed partial class CanvasToolsHost(ShellController shell) : ICanvasToolsHost, IInteractionHintsHost,
+        IBoardPageControlHost, IInkCastPresentationHost, IInkCastBoardChartHost
     {
         public IAiDocumentBridge DocumentAi => shell._documentAi;
         public ICloudPresentationService CloudPresentations => shell.Services.Modules.GetExport<ICloudPresentationService>();

@@ -2016,7 +2016,13 @@ public sealed partial class BoardWindow : Window
             _ = EditNativeObjectAsync(hit);
             return;
         }
-        if (hit is not BoardSelectionElement { Image: { } asset } || AiPasteMetadata.TryParse(asset.Metadata) is not { } metadata) return;
+        if (hit is not BoardSelectionElement { Image: { } asset }) return;
+        if (TryOpenExperimentChart(asset))
+        {
+            e.Handled = true;
+            return;
+        }
+        if (AiPasteMetadata.TryParse(asset.Metadata) is not { } metadata) return;
         e.Handled = true;
         _ = EditAiCardAsync(asset, metadata);
     }

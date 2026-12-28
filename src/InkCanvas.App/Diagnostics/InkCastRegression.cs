@@ -14,6 +14,7 @@ using InkCanvas.App.Views;
 using InkCanvas.Core.Ink;
 using InkCanvas.Core.Localization;
 using InkCanvas.Core.Presentation;
+using InkCanvas.Features.Board;
 using InkCanvas.Host.Contracts;
 using InkCanvas.Ink;
 using InkCanvas.Platform.Input;
@@ -167,6 +168,8 @@ internal static class InkCastRegression
             checkpoint = "receive and freeze experiment data";
             station = await OpenStationAsync();
             await CheckExperimentAsync(station, shell, directory, Check);
+            checkpoint = "reopen portable board experiment chart";
+            await CheckBoardExperimentChartAsync(shell, directory, Check, step => checkpoint = "offline chart " + step);
             checkpoint = "project the current whiteboard";
             station = await OpenStationAsync();
             await CheckProjectionAsync(station, shell, Check);
@@ -405,6 +408,8 @@ internal static class InkCastRegression
         await Until(() => board.CurrentImages.Count == countBefore + 1);
         var chart = board.CurrentImages.Last();
         check(chart.ContentType == "image/png" && chart.Data.Length > 1024, "live chart inserts as a rendered image on the current page");
+        check(ExperimentChartMetadata.TryParse(chart.Metadata) is { Dataset: null, Frame.Seq: 1 } portable
+            && portable.Frame.X.SequenceEqual(model.X), "received charts insert as portable metadata with only the authorized frame");
         await CheckChartColorsAsync(chart.Data, check);
         board.Current.Undo();
         check(board.CurrentImages.Count == countBefore, "one whiteboard undo removes the chart snapshot");
@@ -462,6 +467,102 @@ internal static class InkCastRegression
             await stream.WriteAsync(packet, limit.Token);
             check(await ReadLineAsync(stream, limit.Token) == "{\"Version\":2,\"Type\":\"received\"}", "native chart acknowledged the frame");
         }
+    }
+
+    private static async Task CheckBoardExperimentChartAsync(ShellController shell, string directory, Action<bool, string> check, Action<string> location)
+    {
+        var board = shell.Services.Board;
+        var window = shell.MainBoardWindow;
+        var originalPreview = board.CurrentImages.Last().Data;
+        int pageIndex = board.CurrentIndex;
+        var frame = new ExperimentFrame(1, 9, "离线单摆 · 角速度", false, "时间", "s", [0, .1, .35], [new("角速度", "rad/s", [0.25, -1.5, 3.1])]);
+        var dataset = frame with
+        {
+            X = Enumerable.Range(0, 801).Select(i => i / 80d).ToArray(),
+            Channels = [new("角速度", "rad/s", Enumerable.Range(0, 801).Select(i => Math.Sin(i / 20d)).ToArray())],
+        };
+        string portable = new ExperimentChartMetadata(frame, dataset).Encode();
+        var posted = new BoardImageAsset
+        {
+            Data = originalPreview, Metadata = portable, Name = "mobile-chart.png", Width = 290, Height = 180, Left = 7, Top = 11,
+        };
+        check(board.AddImage(posted), "the whiteboard accepts the shared mobile image and chart metadata");
+        string archive = Path.Combine(directory, "portable-physics.icink");
+        await board.SaveBoardAsync(archive);
+        await board.LoadBoardAsync(archive);
+        if (board.CurrentIndex != pageIndex) window.NavigateExistingPage(pageIndex);
+        await Until(() => board.CurrentIndex == pageIndex && !window.BusyForPageControl);
+        var image = board.CurrentImages.Single(item => item.Id == posted.Id);
+        check(image.Metadata == portable && image.Data.AsSpan().SequenceEqual(originalPreview), "the native archive restores the mobile chart and its normal PNG");
+
+        var menu = shell.ExtensionCommands.Single(command => command.PluginId == "inkcanvas.inkcast" && command.CommandId == "open-chart");
+        board.Current.SelectElement(board.GetSelectionElements().Single(element => element.Id == image.Id));
+        await shell.ExecuteExtensionCommandAsync(menu);
+        var offline = shell.OpenWindows.Single(item => item.GetType().Name == "ExperimentPresentationWindow");
+        check(FieldOf<Button>(offline, "_disconnect") is null && FieldOf<Button>(offline, "_freeze") is null && FieldOf<Button>(offline, "_share") is null,
+            "the archive viewer offers only local actions and no live-session controls");
+        check(FieldOf<ExperimentFrame>(offline, "_shown").X.SequenceEqual(dataset.X), "the board menu opens the complete authorized local dataset");
+
+        var doubleTap = window.GetType().GetMethod("TryOpenExperimentChart", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var unrelated = new BoardImageAsset { Data = originalPreview, Name = "ordinary.png", Width = 50, Height = 50,
+            Metadata = ExperimentChartMetadata.DatasetPrefix + "{\"unexpected\":true}" };
+        board.AddImage(unrelated);
+        check(Equals(doubleTap.Invoke(window, [unrelated]), false), "malformed metadata leaves an ordinary PNG with its original behavior");
+        check(Equals(doubleTap.Invoke(window, [image]), true), "the image double-tap hook reopens the portable chart");
+        await Until(() => !shell.OpenWindows.Contains(offline));
+        offline = shell.OpenWindows.Single(item => item.GetType().Name == "ExperimentPresentationWindow");
+
+        Invoke(FieldOf<Button>(offline, "_viewData"));
+        await Until(() => FieldOf<ScrollViewer>(offline, "_samples").Content is Grid);
+        var cells = (Grid)FieldOf<ScrollViewer>(offline, "_samples").Content;
+        check(cells.RowDefinitions.Count == 257, "offline tables page large datasets without truncating them");
+        Invoke(FieldOf<Button>(offline, "_nextRows"));
+        await Until(() => FieldOf<TextBlock>(offline, "_rowReadout").Text == Loc.T("app.presentation.chartDataRows", 257, 512, 801));
+        check(true, "the next native data page remains available for the complete imported series");
+        location("leave the sample table");
+        Invoke(FieldOf<Button>(offline, "_viewData"));
+        await Until(() => FieldOf<ScrollViewer>(offline, "_samples").Content is null);
+
+        location("invoke statistics");
+        var statistics = FieldOf<Button>(offline, "_statistics");
+        await Until(() => statistics.IsEnabled);
+        Invoke(statistics);
+        location("inspect the statistics panel");
+        var viewport = FieldOf<ScrollViewer>(offline, "_samples");
+        await Until(() => viewport.Content is StackPanel);
+        var summary = (StackPanel)viewport.Content;
+        check(summary.Children.OfType<StackPanel>().SelectMany(channel => channel.Children.OfType<TextBlock>())
+            .Any(label => label.Text == "角速度 (rad/s)"), "offline statistics display per-channel units in the experiment viewer");
+        Invoke(statistics);
+
+        location("update the original image");
+        var update = FieldOf<Button>(offline, "_update");
+        await Until(() => update.IsEnabled);
+        Invoke(update);
+        await Until(() => FieldOf<TextBlock>(offline, "_feedback").Text == Loc.T("app.presentation.boardChartUpdated"));
+        byte[] rendered = image.Data;
+        check(!rendered.AsSpan().SequenceEqual(originalPreview) && ExperimentChartMetadata.TryParse(image.Metadata)?.Dataset?.X.Length == 801
+            && image.Left == 7 && image.Top == 11 && image.Width == 290 && image.Height == 180,
+            "updating the embedded chart retains its complete dataset and board placement");
+        board.Current.Undo();
+        check(image.Data.AsSpan().SequenceEqual(originalPreview) && image.Metadata == portable, "undo restores both chart image and metadata");
+        board.Current.Redo();
+        check(image.Data.AsSpan().SequenceEqual(rendered), "redo restores the newly rendered image");
+
+        int other = pageIndex == 0 ? 1 : 0;
+        window.NavigateExistingPage(other);
+        await Until(() => board.CurrentIndex == other && !window.BusyForPageControl);
+        Invoke(update);
+        await Until(() => FieldOf<TextBlock>(offline, "_feedback").Text == Loc.T("app.presentation.boardChartChanged"));
+        check(true, "an open chart cannot update a different whiteboard page");
+        var insert = FieldOf<Button>(offline, "_insert");
+        location("reinsert on the new page");
+        int prior = board.CurrentImages.Count;
+        Invoke(insert);
+        await Until(() => board.CurrentImages.Count == prior + 1);
+        check(ExperimentChartMetadata.TryParse(board.CurrentImages.Last().Metadata)?.Dataset?.X.Length == 801,
+            "an explicit offline reinsert retains the complete dataset on the current page");
+        offline.Close();
     }
 
     private static async Task CheckProjectionAsync(Window station, ShellController shell, Action<bool, string> check)

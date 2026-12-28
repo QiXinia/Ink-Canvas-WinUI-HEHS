@@ -25,25 +25,31 @@ public sealed record ExperimentFrame(int V, int Seq, string Title, bool Running,
     };
 
     public static ExperimentFrame Parse(ReadOnlySpan<byte> data)
+        => ParseSeries(data, 256, MaxBytes);
+
+    internal static ExperimentFrame ParseSeries(ReadOnlySpan<byte> data, int maxPoints, int maxBytes)
     {
-        if (data.IsEmpty || data.Length > MaxBytes) throw new InvalidDataException("Invalid experiment frame size.");
+        if (data.IsEmpty || data.Length > maxBytes) throw new InvalidDataException("Invalid experiment frame size.");
         ExperimentFrame frame;
         try { frame = JsonSerializer.Deserialize<ExperimentFrame>(data, Json); }
         catch (JsonException error) { throw new InvalidDataException("Invalid experiment frame data.", error); }
-        return Validate(frame);
+        return Validate(frame, maxPoints);
     }
 
     public byte[] Encode()
+        => EncodeSeries(256, MaxBytes);
+
+    internal byte[] EncodeSeries(int maxPoints, int maxBytes)
     {
-        Validate(this);
+        Validate(this, maxPoints);
         var data = JsonSerializer.SerializeToUtf8Bytes(this, Json);
-        if (data.Length > MaxBytes) throw new InvalidDataException("Invalid experiment frame size.");
+        if (data.Length > maxBytes) throw new InvalidDataException("Invalid experiment frame size.");
         return data;
     }
 
-    private static ExperimentFrame Validate(ExperimentFrame frame)
+    private static ExperimentFrame Validate(ExperimentFrame frame, int maxPoints)
     {
-        if (frame is not { V: 1, Seq: > 0, X.Length: >= 1 and <= 256, Channels.Length: >= 1 and <= 6 }
+        if (frame is not { V: 1, Seq: > 0, X.Length: >= 1, Channels.Length: >= 1 and <= 6 } || frame.X.Length > maxPoints
             || !ValidText(frame.Title, MaxTitle) || !ValidText(frame.XName, 32) || !ValidText(frame.XUnit, 16, allowEmpty: true)
             || !frame.X.All(ValidNumber))
             throw new InvalidDataException("Invalid experiment frame data.");

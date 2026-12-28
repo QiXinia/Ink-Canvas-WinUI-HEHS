@@ -102,6 +102,40 @@ internal sealed class ExperimentPlotModel
         return ExperimentAxis.From(min, max);
     }
 
+    internal int[] PlotPoints(int channel, int budget)
+    {
+        if (_visible.Length <= budget) return _visible;
+        // Retain both extrema and both ends of each bucket in acquisition order.
+        // Source arrays remain available for sample inspection, statistics, and CSV.
+        int buckets = Math.Max(1, budget / 4);
+        int bucketSize = (_visible.Length + buckets - 1) / buckets;
+        var result = new List<int>(budget);
+        double[] values = Frame.Channels[channel].Values;
+        Span<int> candidates = stackalloc int[4];
+        for (int begin = 0; begin < _visible.Length; begin += bucketSize)
+        {
+            int end = Math.Min(begin + bucketSize, _visible.Length);
+            int min = _visible[begin], max = min;
+            for (int i = begin + 1; i < end; i++)
+            {
+                int index = _visible[i];
+                if (values[index] < values[min]) min = index;
+                if (values[index] > values[max]) max = index;
+            }
+            candidates[0] = _visible[begin];
+            candidates[1] = min;
+            candidates[2] = max;
+            candidates[3] = _visible[end - 1];
+            candidates.Sort();
+            foreach (int candidate in candidates)
+                if (result.Count == 0 || result[^1] != candidate) result.Add(candidate);
+        }
+        return result.ToArray();
+    }
+
+    internal bool AreContiguous(int left, int right) => right == left + 1
+        || Array.BinarySearch(_visible, right) - Array.BinarySearch(_visible, left) == right - left;
+
     private bool Select(int index)
     {
         if (Selected == index) return false;

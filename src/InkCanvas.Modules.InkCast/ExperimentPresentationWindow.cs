@@ -23,8 +23,10 @@ namespace InkCanvas.Modules.InkCast;
 
 internal sealed class ExperimentPresentationWindow : Window
 {
+    private enum ChartView { Plot, Data, Statistics }
     private readonly ICanvasToolsHost _host;
-    private readonly IInkCastPresentationHost _actions;
+    private readonly IInkCastBoardChartHost _charts;
+    private readonly BoardExperimentChartHandle _boardChart;
     private readonly ExperimentPlotModel _plotModel = new();
     private readonly CanvasControl _plot = new() { IsHitTestVisible = false, ClearColor = Microsoft.UI.Colors.Transparent };
     private readonly UserControl _chartInput = new()
@@ -47,42 +49,64 @@ internal sealed class ExperimentPresentationWindow : Window
         HorizontalScrollMode = ScrollMode.Enabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
         VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Visibility = Visibility.Collapsed,
     };
-    private readonly Button _freeze, _insert, _disconnect, _share, _viewData, _exportCsv, _fullScreen;
+    private readonly Button _freeze, _insert, _disconnect, _share, _viewData, _exportCsv, _fullScreen, _statistics, _update;
     private readonly Button _zoomIn, _zoomOut, _resetRange;
+    private readonly Button _previousRows, _nextRows;
+    private readonly TextBlock _rowReadout = new() { TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
+    private readonly WrapPanel _rowCommands = new() { Spacing = 8, Visibility = Visibility.Collapsed };
+    private const int TablePageSize = 256;
+    private int _firstRow;
     private readonly CancellationTokenSource _lifetime = new();
     private ExperimentFrame _latest, _shown;
-    private bool _frozen, _ended, _closed, _busy, _showingData;
+    private bool _frozen, _ended, _closed, _busy;
+    private ChartView _view;
     private bool _pinnedSample;
     private double? _hoverFraction;
 
     internal ExperimentPresentationWindow(ICanvasToolsHost host, Action disconnect,
-        Func<ExperimentFrame, CancellationToken, Task> share = null)
+        Func<ExperimentFrame, CancellationToken, Task> share = null, BoardExperimentChartHandle boardChart = null)
     {
         _host = host;
-        _actions = host as IInkCastPresentationHost;
-        Title = Loc.T("app.presentation.lab");
+        _charts = host as IInkCastBoardChartHost;
+        _boardChart = boardChart;
+        Title = Loc.T(boardChart is not null ? "app.presentation.savedChart" : "app.presentation.lab");
         _heading.Text = Title;
         var controls = new WrapPanel { Spacing = 8 };
-        _freeze = Add("modules.other.visualizer.toolbar.freeze", () =>
+        if (boardChart is null)
         {
-            _frozen = !_frozen;
-            if (!_frozen)
+            _freeze = Add("modules.other.visualizer.toolbar.freeze", () =>
             {
-                ShowData(false);
-                Display(_latest);
-            }
-            SetStatus();
-            return Task.CompletedTask;
-        });
-        _insert = Add("app.construction.insertBoard", InsertAsync);
-        _viewData = Add("app.presentation.viewSamples", () => { ShowData(!_showingData); return Task.CompletedTask; });
+                _frozen = !_frozen;
+                if (!_frozen)
+                {
+                    ShowView(ChartView.Plot);
+                    Display(_latest);
+                }
+                SetStatus();
+                return Task.CompletedTask;
+            });
+        }
+        _insert = Add("app.construction.insertBoard", () => WriteChartAsync(replace: false));
+        _viewData = Add("app.presentation.viewSamples", () => ToggleView(ChartView.Data));
         _exportCsv = Add("app.presentation.exportCsv", ExportCsvAsync);
+        _statistics = Add("app.presentation.chartStatistics", () => ToggleView(ChartView.Statistics));
+        if (boardChart is not null) _update = Add("app.presentation.updateBoardChart", () => WriteChartAsync(replace: true));
         _fullScreen = new Button { MinHeight = 44 };
         controls.Children.Add(_fullScreen);
-        _disconnect = new Button { Content = Loc.T("controls.desktopMcp.disconnect"), MinHeight = 44 };
-        _disconnect.Click += (_, _) => disconnect();
-        controls.Children.Add(_disconnect);
-        if (share is not null) _share = Add("app.presentation.cloudShareLab", () => share(_shown, _lifetime.Token));
+        if (boardChart is null && disconnect is not null)
+        {
+            _disconnect = new Button { Content = Loc.T("controls.desktopMcp.disconnect"), MinHeight = 44 };
+            _disconnect.Click += (_, _) => disconnect();
+            controls.Children.Add(_disconnect);
+        }
+        if (boardChart is null && share is not null) _share = Add("app.presentation.cloudShareLab", () => share(_shown, _lifetime.Token));
+        _previousRows = new Button { Content = Loc.T("board.toolbar.previousPage"), MinHeight = 44 };
+        _nextRows = new Button { Content = Loc.T("board.toolbar.nextPage"), MinHeight = 44 };
+        _previousRows.Click += (_, _) => { _firstRow -= TablePageSize; ShowTablePage(); };
+        _nextRows.Click += (_, _) => { _firstRow += TablePageSize; ShowTablePage(); };
+        _rowCommands.Children.Add(_previousRows);
+        _rowCommands.Children.Add(_rowReadout);
+        _rowCommands.Children.Add(_nextRows);
         var chartControls = new WrapPanel { Spacing = 8 };
         _zoomIn = AddChartCommand(Glyphs.ZoomIn, "app.presentation.chartZoomIn", () => ZoomPlot(true));
         _zoomOut = AddChartCommand(Glyphs.ZoomOut, "app.presentation.chartZoomOut", () => ZoomPlot(false));
@@ -97,7 +121,7 @@ internal sealed class ExperimentPresentationWindow : Window
         _chartViewport.Content = _chartInput;
         Grid.SetRow(_chartViewport, 1);
         Grid.SetRow(_samples, 1);
-        var footer = new StackPanel { Spacing = 4, Children = { _rangeReadout, _status, _feedback } };
+        var footer = new StackPanel { Spacing = 4, Children = { _rowCommands, _rangeReadout, _status, _feedback } };
         Grid.SetRow(footer, 2);
         layout.Children.Add(_chartViewport);
         layout.Children.Add(_samples);
@@ -143,8 +167,13 @@ internal sealed class ExperimentPresentationWindow : Window
             _shown = _latest = null;
             _plotModel.Clear();
             _samples.Content = null;
-            disconnect();
+            disconnect?.Invoke();
         };
+        if (boardChart is not null)
+        {
+            _ended = true;
+            Display(boardChart.Chart.Samples);
+        }
         SetStatus();
         Refresh();
 
@@ -201,7 +230,7 @@ internal sealed class ExperimentPresentationWindow : Window
             _hoverFraction = null;
             _heading.Text = Title;
             _summary.Text = _rangeReadout.Text = _feedback.Text = "";
-            ShowData(false);
+            ShowView(ChartView.Plot);
             _chartViewport.ChangeView(null, 0, null, disableAnimation: true);
             UpdatePlotHeight();
             _plot.Invalidate();
@@ -224,7 +253,7 @@ internal sealed class ExperimentPresentationWindow : Window
 
     private void SetStatus()
     {
-        var text = Loc.T(_frozen ? "app.presentation.labFrozen" : _latest is null ? "app.presentation.noData" :
+        var text = Loc.T(_boardChart is not null ? "app.presentation.savedChart" : _frozen ? "app.presentation.labFrozen" : _latest is null ? "app.presentation.noData" :
             _latest.Running ? "app.presentation.labRunning" : "app.presentation.labPaused");
         if (_status.Text != text) _status.Text = text;
     }
@@ -232,26 +261,35 @@ internal sealed class ExperimentPresentationWindow : Window
     private void Refresh()
     {
         if (_closed) return;
-        _freeze.Content = Loc.T(_frozen ? "modules.other.visualizer.toolbar.resumeLive" : "modules.other.visualizer.toolbar.freeze");
-        _freeze.IsEnabled = _shown is not null && !_busy && !_ended;
+        if (_freeze is not null)
+        {
+            _freeze.Content = Loc.T(_frozen ? "modules.other.visualizer.toolbar.resumeLive" : "modules.other.visualizer.toolbar.freeze");
+            _freeze.IsEnabled = _shown is not null && !_busy && !_ended;
+        }
         bool canUseChart = _shown is not null && !_busy;
-        _insert.IsEnabled = canUseChart && _actions is not null && _host.CaptureTarget() is { Kind: "board", CanEdit: true };
-        _viewData.Content = Loc.T(_showingData ? "app.presentation.viewChart" : "app.presentation.viewSamples");
-        _viewData.IsEnabled = _exportCsv.IsEnabled = canUseChart;
-        bool canInspect = _shown is not null && !_showingData;
+        _insert.IsEnabled = canUseChart && _charts is not null && _host.CaptureTarget() is { Kind: "board", CanEdit: true };
+        if (_update is not null) _update.IsEnabled = canUseChart && _boardChart.Update is not null;
+        _viewData.Content = Loc.T(_view == ChartView.Data ? "app.presentation.viewChart" : "app.presentation.viewSamples");
+        _statistics.Content = Loc.T(_view == ChartView.Statistics ? "app.presentation.viewChart" : "app.presentation.chartStatistics");
+        _viewData.IsEnabled = _exportCsv.IsEnabled = _statistics.IsEnabled = canUseChart;
+        bool canInspect = _shown is not null && _view == ChartView.Plot;
         _chartInput.IsTabStop = canInspect;
         _zoomIn.IsEnabled = canInspect && _plotModel.CanZoomIn && !_busy;
         _zoomOut.IsEnabled = _resetRange.IsEnabled = canInspect && _plotModel.IsZoomed && !_busy;
         foreach (Button button in new[] { _zoomIn, _zoomOut, _resetRange })
-            button.Visibility = _showingData ? Visibility.Collapsed : Visibility.Visible;
-        _disconnect.IsEnabled = !_ended;
+            button.Visibility = _view == ChartView.Plot ? Visibility.Visible : Visibility.Collapsed;
+        if (_disconnect is not null) _disconnect.IsEnabled = !_ended;
         if (_share is not null) _share.IsEnabled = canUseChart && _ended;
     }
 
-    private async Task InsertAsync()
+    private async Task WriteChartAsync(bool replace)
     {
         var frame = _shown;
-        if (frame is null || _actions is null || _host.CaptureTarget() is not { Kind: "board", CanEdit: true } board) return;
+        if (frame is null) return;
+        var board = replace ? null : _host.CaptureTarget();
+        if (!replace && (_charts is null || board is not { Kind: "board", CanEdit: true })) return;
+        if (replace && _boardChart?.Update is null) return;
+        string metadata = _boardChart?.Metadata ?? new ExperimentChartMetadata(frame).Encode();
         var token = _lifetime.Token;
         const int width = 960;
         int height = 150 + 105 * frame.Channels.Length;
@@ -270,20 +308,67 @@ internal sealed class ExperimentPresentationWindow : Window
         byte[] png = new byte[checked((int)memory.Size)];
         await stream.ReadExactlyAsync(png, token);
         token.ThrowIfCancellationRequested();
-        _feedback.Text = Loc.T(_actions.InsertPresentationImage(board, Title + ".png", png, width, height)
-            ? "app.inkCast.insertedMedia" : "app.inkCast.boardChanged");
+        bool changed = replace ? _boardChart.Update(png, metadata) : _charts.InsertBoardChart(board, Title + ".png", png, width, height, metadata);
+        _feedback.Text = Loc.T(changed ? replace ? "app.presentation.boardChartUpdated" : "app.inkCast.insertedMedia"
+            : "app.presentation.boardChartChanged");
     }
 
-    private void ShowData(bool visible)
+    private Task ToggleView(ChartView view)
     {
-        _showingData = visible && _shown is not null;
-        _samples.Visibility = _showingData ? Visibility.Visible : Visibility.Collapsed;
-        _chartViewport.Visibility = _showingData ? Visibility.Collapsed : Visibility.Visible;
-        _samples.Content = _showingData ? BuildTable(_shown) : null;
+        ShowView(_view == view ? ChartView.Plot : view);
+        return Task.CompletedTask;
+    }
+
+    private void ShowView(ChartView view)
+    {
+        _view = _shown is null ? ChartView.Plot : view;
+        bool plotting = _view == ChartView.Plot;
+        _samples.Visibility = plotting ? Visibility.Collapsed : Visibility.Visible;
+        _chartViewport.Visibility = plotting ? Visibility.Visible : Visibility.Collapsed;
+        _firstRow = 0;
+        if (_view == ChartView.Data) ShowTablePage();
+        else
+        {
+            _rowCommands.Visibility = Visibility.Collapsed;
+            _rowReadout.Text = "";
+            _samples.Content = plotting ? null : BuildStatistics(_shown);
+        }
         UpdateReadouts();
-        if (!_showingData) return;
+        if (plotting) return;
         _samples.ChangeView(0, 0, null, disableAnimation: true);
         FreezeForInspection();
+    }
+
+    private void ShowTablePage()
+    {
+        if (_view != ChartView.Data || _shown is not { } frame) return;
+        int remaining = frame.X.Length - _firstRow;
+        int count = Math.Min(TablePageSize, remaining);
+        _samples.Content = BuildTable(frame, _firstRow, count);
+        _samples.ChangeView(0, 0, null, disableAnimation: true);
+        _rowCommands.Visibility = frame.X.Length > TablePageSize ? Visibility.Visible : Visibility.Collapsed;
+        _rowReadout.Text = Loc.T("app.presentation.chartDataRows", _firstRow + 1, _firstRow + count, frame.X.Length);
+        _previousRows.IsEnabled = _firstRow > 0;
+        _nextRows.IsEnabled = remaining > TablePageSize;
+    }
+
+    private static StackPanel BuildStatistics(ExperimentFrame frame)
+    {
+        var panel = new StackPanel { Spacing = 12, Children =
+        {
+            new TextBlock { Text = Loc.T("app.presentation.chartStatsTitle"), FontSize = 18, TextWrapping = TextWrapping.Wrap },
+        } };
+        foreach (var summary in ExperimentTable.Statistics(frame))
+        {
+            var channel = new StackPanel { Spacing = 2, Children =
+            {
+                new TextBlock { Text = summary.Label, TextWrapping = TextWrapping.Wrap, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold },
+                new TextBlock { Text = Loc.T("app.presentation.chartStatsValues", summary.Min.ToString("G8"),
+                    summary.Max.ToString("G8"), summary.Mean.ToString("G8")), TextWrapping = TextWrapping.Wrap },
+            } };
+            panel.Children.Add(channel);
+        }
+        return panel;
     }
 
     private void UpdatePlotHeight()
@@ -310,7 +395,7 @@ internal sealed class ExperimentPresentationWindow : Window
                     ?.RaiseAutomationEvent(Microsoft.UI.Xaml.Automation.Peers.AutomationEvents.LiveRegionChanged);
         }
         else _summary.Text = string.Join("   ·   ", frame.Channels.Select(channel => Reading(channel.Name, channel.Values[^1], channel.Unit)));
-        int visible = _showingData ? frame.X.Length : _plotModel.Visible.Length;
+        int visible = _view == ChartView.Plot ? _plotModel.Visible.Length : frame.X.Length;
         _rangeReadout.Text = Loc.T("app.presentation.chartRange", visible, frame.X.Length);
     }
 
@@ -334,7 +419,7 @@ internal sealed class ExperimentPresentationWindow : Window
     private bool InspectAt(Point point, bool pin)
     {
         var bounds = ExperimentPlot.Bounds((float)_plot.ActualWidth, (float)_plot.ActualHeight);
-        if (_closed || _shown is null || _showingData || bounds.Width == 0 || !bounds.Contains(point)) return false;
+        if (_closed || _shown is null || _view != ChartView.Plot || bounds.Width == 0 || !bounds.Contains(point)) return false;
         double fraction = (point.X - bounds.Left) / bounds.Width;
         bool changed = _plotModel.SelectAt(fraction);
         _hoverFraction = pin ? null : fraction;
@@ -378,7 +463,7 @@ internal sealed class ExperimentPresentationWindow : Window
 
     private bool HandlePlotKey(VirtualKey key)
     {
-        if (_closed || _shown is null || _showingData) return false;
+        if (_closed || _shown is null || _view != ChartView.Plot) return false;
         switch (key)
         {
             case VirtualKey.Left:
@@ -415,7 +500,7 @@ internal sealed class ExperimentPresentationWindow : Window
 
     private void ZoomPlot(bool inward)
     {
-        if (_showingData || !_plotModel.Zoom(inward)) return;
+        if (_view != ChartView.Plot || !_plotModel.Zoom(inward)) return;
         _pinnedSample = _plotModel.Selected >= 0;
         _hoverFraction = null;
         FreezeForInspection();
@@ -433,13 +518,13 @@ internal sealed class ExperimentPresentationWindow : Window
         Refresh();
     }
 
-    private static Grid BuildTable(ExperimentFrame frame)
+    private static Grid BuildTable(ExperimentFrame frame, int first, int count)
     {
         var table = new Grid { ColumnSpacing = 18, RowSpacing = 6, Padding = new Thickness(4, 0, 12, 8) };
         string[] headers = ExperimentTable.Headers(frame);
         for (int column = 0; column < headers.Length; column++)
             table.ColumnDefinitions.Add(new() { Width = GridLength.Auto, MinWidth = 72 });
-        for (int row = 0; row <= frame.X.Length; row++)
+        for (int row = 0; row <= count; row++)
         {
             table.RowDefinitions.Add(new() { Height = GridLength.Auto });
             for (int column = 0; column < headers.Length; column++)
@@ -447,7 +532,7 @@ internal sealed class ExperimentPresentationWindow : Window
                 double[] values = column == 0 ? frame.X : frame.Channels[column - 1].Values;
                 var cell = new TextBlock
                 {
-                    Text = row == 0 ? headers[column] : values[row - 1].ToString("R", CultureInfo.CurrentCulture),
+                    Text = row == 0 ? headers[column] : values[first + row - 1].ToString("R", CultureInfo.CurrentCulture),
                     FontWeight = row == 0 ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal,
                     IsTextSelectionEnabled = true,
                 };
