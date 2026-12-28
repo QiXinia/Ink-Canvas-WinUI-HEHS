@@ -121,9 +121,9 @@
   }
   const newEngine=(s,o)=>s.plan?new E.Engine(s,o,zh):new S.Engine(s,o,zh)
   function choose(s,detail){
-    if(s===spec&&!staticData&&engine) {if(detail)document.body.classList.add('detail');return}
+    if(s===spec&&!staticData&&!analyzed&&engine) {if(detail)document.body.classList.add('detail');return}
     const initial=defaults(s),candidate=newEngine(s,initial)
-    stop(true);spec=s;opts=initial;staticData=false;sample=false
+    stop(true);spec=s;opts=initial;staticData=false;sample=false;imported=null;analyzed=false
     engine=candidate;resetView()
     if(detail)document.body.classList.add('detail')
     list();render()
@@ -172,8 +172,76 @@
     })
     Array.from(row.children).forEach((el,i)=>el.setAttribute('aria-pressed',String(engine.graph===i)))
   }
-  function openData(source,isSample=false){
-    stop(true);resetView();staticData=true;sample=isSample;data=F.validate(source)
+  // Keep local files separate from the WebView's remote and example data.
+  // Work is committed only after a complete pass. Closing the panel, leaving
+  // the app or receiving a new document invalidates any pending pass.
+  let imported=null,analyzed=false,pass=0,processing=false
+  function inspectFile(){
+    if(!staticData||!imported||!F.recordingType(spec))return
+    const p=dialog(t('分析本地记录|Analyse recording'))
+    const source=F.recordingType(spec),raw=S.lookup(source==='audio'?'scope':source)
+    p.appendChild(element('strong',S.title(spec,zh)))
+    let input
+    try{input=F.recording(spec,imported)}catch(_){
+      const unit=source==='audio'?t('归一化振幅|normalised amplitude'):S.unit(raw,0)
+      const columns=S.fields[source]===3?'X, Y, Z':S.title(raw,zh)
+      p.appendChild(element('p',t('所需数据|Expected data')+' · t [s], '+columns+' ['+unit+']'))
+      p.appendChild(element('p',t('请核对时间顺序、采样范围和单位。时间须严格递增，支持 2 至 60,000 点。|Check the units, range and time order. Use 2 to 60,000 samples with increasing timestamps.')))
+      if(source==='audio')p.appendChild(element('p',t('声音样本范围为 −1 到 1，须等间隔采样。|Audio samples must be equally spaced and between −1 and 1.')))
+      return
+    }
+    p.appendChild(element('p',S.title(raw,zh)+' · '+input.columns.join(' / ')))
+    p.appendChild(element('p',input.n+t(' 点 · | samples · ')+fmt(input.duration,6)+' s · '+fmt(input.rate,6)+' Hz'))
+    p.appendChild(element('p',t('将使用文件里的全部原始数据，不启用传感器。|Uses the whole original recording. Sensors stay off.')))
+    const start=action('data',t('开始分析|Analyse'),()=>analyzeFile(input,opts))
+    start.classList.add('primary')
+    p.appendChild(start)
+  }
+  function analyzeFile(input,candidate,settings){
+    if(!imported||(!staticData&&!analyzed))return
+    stop(true)
+    const p=dialog(t('正在分析|Analysing')),progress=element('p')
+    progress.setAttribute('role','status');p.appendChild(progress)
+    p.appendChild(action('close',t('取消|Cancel'),closeDialog))
+    processing=true
+    const id=++pass,params=settings??spec.plan?.controls.map(c=>engine.control(c))
+    let next,index=0,work=0
+    const useAudio=input.source==='audio',chunk=useAudio?2048:Math.max(16,Math.ceil(input.n/320))
+    function step(){
+      if(pass!==id)return
+      const start=performance.now()
+      try{
+        if(!next){
+          next=newEngine(spec,candidate)
+          if(params)next.changeControls(params)
+          if(spec.plan)next.select(engine.graph)
+        }
+        do{
+          const end=Math.min(input.n,index+chunk)
+          if(input.feed(next,index,end)!==end-index)throw Error('invalid')
+          index=end
+          if(spec.plan)next.analyze()
+        }while(index<input.n&&performance.now()-start<8)
+        work+=performance.now()-start
+        if(work>4500)throw Error('budget')
+        if(index<input.n){
+          progress.textContent=index+' / '+input.n
+          setTimeout(step,0)
+          return
+        }
+        next.view()
+        engine=next;opts=candidate;sample=false;staticData=false;analyzed=true
+        closeDialog();resetView();list();render()
+      }catch(error){
+        closeDialog();reportFileError(error)
+      }
+    }
+    setTimeout(step,0)
+  }
+  function openData(source,isSample=false,fromFile=false){
+    const checked=F.validate(source)
+    stop(true);resetView();staticData=true;sample=isSample;data=checked
+    imported=fromFile?checked:null;analyzed=false
     document.body.classList.add('detail');list();render()
   }
   function example(){
@@ -182,8 +250,9 @@
     openData({title:t('示例 · 阻尼振动|Sample · Damped oscillation'),xName:t('时间|Time'),xUnit:'s',x,
       channels:[{name:t('位移|Displacement'),unit:'cm',values:y.map(v=>3.2*v)}]},true)
   }
-  function closeDialog(){$('veil').hidden=true;empty($('panel'))}
+  function closeDialog(){pass++;processing=false;$('veil').hidden=true;empty($('panel'))}
   function dialog(title) {
+    if(processing)closeDialog()
     $('dialog-title').textContent=title;$('veil').hidden=false
     empty($('panel'));$('dismiss').focus();return $('panel')
   }
@@ -239,11 +308,11 @@
         row.appendChild(input);p.appendChild(row)
         customInputs.push([input,control,i,control.toggle?input.checked:input.value])
       })
-      if(plan.live){
+      if(plan.live&&!analyzed){
         field('延迟开始 (s)|Delay (s)','delay',0,120,0.1)
         field('定时停止 (s) · 0 关闭|Stop after (s) · 0 off','seconds',0,3600,0.1)
       }
-    }else if(id!=='tone'){
+    }else if(id!=='tone'&&!analyzed){
       field('采样率 (Hz)|Sample rate (Hz)','rate',1,48000,1,(audio?[8000,16000,44100,48000]:[1,5,10,20,50,100,200]).map(v=>[v,v]))
       field('延迟开始 (s)|Delay (s)','delay',0,120,1);field('定时停止 (s) · 0 关闭|Stop after (s) · 0 off','seconds',0,3600,1)
       if(!audio)field('低通系数 · 1 关闭|Low pass · 1 off','filter',0.01,1,0.01)
@@ -260,7 +329,8 @@
     if(id==='tone'){field('结束频率 (Hz)|End frequency (Hz)','endFrequency',20,6000,1);field('时长 (s)|Duration (s)','duration',0.05,8,0.05);field('振幅|Amplitude','amplitude',0.01,0.15,0.01)}
     if(['pitch','doppler','spectrum','correlation','magFFT','accFFT'].includes(id))
       field('变换长度|FFT length','fft',128,16384,1,[128,256,512,1024,2048,4096,8192,16384].map(x=>[x,x]))
-    if(!plan && data && data.x.length && id!=='tone')p.appendChild(element('p',t('应用新参数将清空本次采集。|Applying new settings clears this run.')))
+    if(analyzed)p.appendChild(element('p',t('应用后将使用原始文件重新计算。|Changes recalculate the original recording.')))
+    else if(!plan && data && data.x.length && id!=='tone')p.appendChild(element('p',t('应用新参数将清空本次采集。|Applying new settings clears this run.')))
     const apply=action('',t('应用|Apply'),()=>{
       const candidate=Object.assign({},opts)
       for(const [key,[input,min,max]] of Object.entries(values)){
@@ -279,12 +349,19 @@
           entries[index]=value
         }
         try{
+          if(analyzed){
+            analyzeFile(F.recording(spec,imported),candidate,entries);return
+          }
           if(entries.some((v,i)=>v!==engine.control(plan.controls[i]))){
             stopShare();engine.changeControls(entries);resetChart()
           }
           opts=candidate;engine.opts=Object.assign({},opts)
           closeDialog();render()
         }catch(error){reportFileError(error)}
+        return
+      }
+      if(analyzed){
+        try{analyzeFile(F.recording(spec,imported),candidate)}catch(error){reportFileError(error)}
         return
       }
       if(id==='sonar')candidate.rate=Math.max(16000,candidate.rate)
@@ -564,13 +641,16 @@
     const ready=!!(d&&d.x.length)
     $('blank').hidden=ready
     $('example').hidden=collecting||waiting||staticData||spec.sources.includes('camera')
-    $('hint').textContent=!ready&&data?.needsExposure&&engine.hadInput?
+    $('hint').textContent=analyzed&&!ready?t('当前图表缺少可用数据，请检查采样时长和参数。|No result for this graph. Check recording length and settings.'):
+      !ready&&data?.needsExposure&&engine.hadInput?
       t('缺少曝光信息，请切换到相对亮度|Exposure details are unavailable. Select Luma.'):
       !ready&&spec.sources.includes('camera')&&capable(spec)&&!collecting&&!waiting&&!staticData?
       t('点开始，确认后测量画面中心区域|Tap Start and confirm to sample the centre area'):
       !ready&&data?.x?.length&&(data.logX||data.logY)?
       t('对数轴需要正数，请检查数据或恢复视图|Log scales need positive samples. Check data or reset the view.'):collecting?t('正在等待传感器数据…|Waiting for samples…'):waiting?t('即将开始…|Starting soon…'):
-      spec&&capable(spec)?t('开始采集后在这里查看曲线|Start to see the graph here'):t('此设备不支持该数据源|Source unavailable on this device')
+      spec&&capable(spec)?t('开始采集后在这里查看曲线|Start to see the graph here'):
+      has('import')&&F.recordingType(spec)?t('传感器不可用。可打开 CSV 或 JSON 后点“分析”。|No sensor. Open CSV or JSON, then tap Analyse.'):
+      t('此设备不支持该数据源|Source unavailable on this device')
     $('clear').disabled=!data?.x?.length&&!engine.hadInput
     $('insert').disabled=!ready
     $('share').disabled=!ready&&!sharing&&!pending
@@ -624,7 +704,7 @@
     const received=spec.plan?engine.hadInput:data.x.length>0
     const preparing=collecting&&!noDevice&&!received&&spec.id!=='tone'
     $('state').classList.toggle('live',collecting&&!preparing)
-    const state=sample?t('示例数据|Sample data'):staticData?t('已载入|Loaded'):preparing?t('等待读数|Waiting for samples'):
+    const state=analyzed?t('文件分析|From file'):sample?t('示例数据|Sample data'):staticData?t('已载入|Loaded'):preparing?t('等待读数|Waiting for samples'):
       collecting?(noDevice?t('计算中|Calculating'):t('采集中|Recording')):waiting?t('等待开始|Waiting'):
       fixed?(spec.plan.modules.length?t('数值模型|Model'):t('本地数据|Local data')):
       spec.plan&&!engine.hadInput&&data.x.length?t('已载入|Loaded'):data.x.length && spec.id!=='tone'?t('已暂停|Paused'):capable(spec)?t('准备就绪|Ready'):t('硬件不可用|Source unavailable')
@@ -635,17 +715,19 @@
       (data.rate>0?'  ·  '+fmt(data.rate)+' Hz':'')+(sharing?t('  ·  演示中|  ·  Presenting'):'')
     $('settings').disabled=collecting||waiting||staticData||!!(fixed&&!reset&&!spec.formula&&!spec.plan.notes.length&&!spec.plan.preview)
     const erase=$('clear'),glyph=reset?'reset':'trash'
-    erase.hidden=staticData||spec.id==='tone'||!!(fixed&&!reset)
+    erase.hidden=staticData||analyzed||spec.id==='tone'||!!(fixed&&!reset)
     erase.title=t(reset?'重置参数|Reset parameters':'清空|Clear')
     erase.setAttribute('aria-label',erase.title)
     if(erase.dataset.icon!==glyph){erase.dataset.icon=glyph;empty(erase);erase.appendChild(icon(glyph))}
-    $('run').disabled=!staticData&&!capable(spec)
+    $('recording').hidden=!staticData||!imported||!F.recordingType(spec)
+    $('settings').hidden=!$('recording').hidden
+    $('run').disabled=!staticData&&!analyzed&&!capable(spec)
     $('run').hidden=!!fixed
     $('run').classList.toggle('danger',collecting||waiting)
     empty($('run'))
     const play=spec.id==='tone'
-    $('run').appendChild(icon(staticData?'back':waiting||play&&collecting?'stop':collecting?'pause':'play'))
-    $('run').appendChild(element('span',staticData?t('返回实验|Back'):waiting?t('取消|Cancel'):collecting?play?t('停止|Stop'):t('暂停|Pause'):play?t('播放信号|Play tone'):
+    $('run').appendChild(icon(staticData||analyzed?'back':waiting||play&&collecting?'stop':collecting?'pause':'play'))
+    $('run').appendChild(element('span',analyzed?t('原数据|Original'):staticData?t('返回实验|Back'):waiting?t('取消|Cancel'):collecting?play?t('停止|Stop'):t('暂停|Pause'):play?t('播放信号|Play tone'):
       data.x.length?t('继续|Resume'):t('开始|Start')))
     $('insert').querySelector('span').textContent=data.heatmap?t('插入曲线|Insert slice'):t('插入白板|Insert into board')
     $('insert').setAttribute('aria-label',$('insert').querySelector('span').textContent)
@@ -761,6 +843,7 @@
     sharing=false;pending=false;clearInterval(streamTimer)
   }
   function stop(all=false,fromHost=false){
+    if(processing)closeDialog()
     awaitingCamera=false
     const active=collecting||waiting
     clearTimeout(alarm)
@@ -778,9 +861,10 @@
     if(active&&!all)render()
   }
   function clearData(){
-    stop(true);staticData=false;sample=false;engine=newEngine(spec,opts);resetView();list();render()
+    stop(true);staticData=false;sample=false;analyzed=false;imported=null;engine=newEngine(spec,opts);resetView();list();render()
   }
   function start(){
+    if(analyzed){openData(imported,false,true);return}
     if(staticData){clearData();return}
     if(collecting||waiting){stop();return}
     if(!capable(spec)||spec.plan&&!spec.plan.live)return
@@ -854,7 +938,7 @@
   function file(e){
     try{
       const f=F.read(e.content,e.name,config.locale)
-      if(f.data)openData(f.data)
+      if(f.data)openData(f.data,false,true)
       else if(f.spec){choose(f.spec,true);custom=f;group='all';$('search').value='';list()}
     }catch(error){
       reportFileError(error)
@@ -894,6 +978,8 @@
     if(document.body.classList.contains('focus')){toggleFocus();return}
     if(collecting||waiting){stop();return}
     if(sharing||pending){stopShare();render();return}
+    if(analyzed){openData(imported,false,true);return}
+    if(staticData&&imported){clearData();return}
     if(phone() && document.body.classList.contains('detail')){document.body.classList.remove('detail');return}
     stop(true);post({type:'close'})
   }
@@ -906,6 +992,7 @@
     if(!e||typeof e.type!=='string')return
     if(e.type==='configure'){
       if(!Array.isArray(e.sources)||!Array.isArray(e.features))return
+      if(processing)closeDialog()
       if((sharing||pending)&&!e.features.includes(sharedTarget))stopShare()
       if((collecting||waiting)&&spec.sources.some(s=>!e.sources.includes(s)))stop(true)
       config=e;zh=/^zh/i.test(e.locale||'zh');dark=!!e.dark;translate()
@@ -944,6 +1031,7 @@
   }
   for(const el of document.querySelectorAll('[data-icon]'))el.insertBefore(icon(el.dataset.icon),el.firstChild)
   $('statistics').onclick=statistics;$('settings').onclick=showOptions;$('actions').onclick=options;$('example').onclick=example
+  $('recording').onclick=inspectFile
   $('open').onclick=requestFile;$('insert').onclick=insert;$('share').onclick=showShare
   $('dismiss').onclick=closeDialog;$('veil').onclick=e=>{if(e.target===$('veil'))closeDialog()}
   $('search').oninput=list;$('expand').onclick=toggleFocus;$('back').onclick=back;$('run').onclick=start

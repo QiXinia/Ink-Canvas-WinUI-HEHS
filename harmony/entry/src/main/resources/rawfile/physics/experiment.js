@@ -15,6 +15,81 @@
       x:d.x,channels:d.channels.map(c=>({name:S.safe(c.name,32,'y'),unit:S.safe(c.unit,16),values:c.values})),metrics:[]}
   }
 
+  // Local recording replay accepts a single physical source with explicit
+  // units. A chart from a presentation or the sample gallery is not an input.
+  const inputScales=new Map([
+    ['acceleration',{'m/s²':1,'m/s^2':1,'m/s2':1,g:9.80665}],
+    ['linear',{'m/s²':1,'m/s^2':1,'m/s2':1,g:9.80665}],
+    ['gravity',{'m/s²':1,'m/s^2':1,'m/s2':1,g:9.80665}],
+    ['gyro',{'rad/s':1,'°/s':Math.PI/180,'deg/s':Math.PI/180}],
+    ['magnetic',{'µT':1,'μT':1,uT:1,mT:1000,T:1e6}],
+    ['depth',{m:1,cm:.01,mm:.001}],
+    ['pressure',{hPa:1,Pa:.01,kPa:10,mbar:1}],
+    ['light',{lx:1,lux:1}],
+    ['proximity',{cm:1,mm:.1,m:100}],
+    ['temperature',{'°C':1}],
+    ['humidity',{'%':1}],
+    ['audio',{'':1,'a.u.':1,FS:1}]
+  ])
+  const timeScale=new Map([['s',1],['ms',1e-3],['µs',1e-6],['μs',1e-6],['us',1e-6]])
+  function recordingType(s) {
+    if(s.sources.length!==1 || !inputScales.has(s.sources[0]) || s.id==='sonar')return null
+    const source=s.sources[0]
+    if(s.plan?.sensors.some(sensor=>sensor.columns.some(c=>c.detail)))return null
+    return source
+  }
+  // Raw vector recordings must identify all three axes. Column order is
+  // independent of axis order. The derived norm in our four-column export
+  // is ignored; experiments compute it again from the unrounded axes.
+  function axes(d,source){
+    const vector=S.fields[source]===3
+    const cols=d.channels
+    if(!vector)return cols.length===1?[0]:invalid()
+    const labels=cols.map(c=>c.name.trim().toUpperCase())
+    if(labels.length===4){
+      const sum=labels.indexOf('Σ')
+      if(sum<0||!Object.prototype.hasOwnProperty.call(inputScales.get(source),cols[sum].unit))invalid()
+    }else if(labels.length!==3)invalid()
+    const indices=['X','Y','Z'].map(name=>labels.findIndex(v=>v===name||v.endsWith(' '+name)))
+    if(indices.includes(-1)||new Set(indices).size!==3)invalid()
+    return indices
+  }
+  function recording(s,data){
+    const source=recordingType(s),scale=timeScale.get(data.xUnit)
+    if(!source||!scale||!S.valid(data,60000)||data.x.length<2)invalid()
+    const d=validate(data),indices=axes(d,source),units=inputScales.get(source)
+    const factors=indices.map(i=>{
+      const unit=d.channels[i].unit
+      if(!Object.prototype.hasOwnProperty.call(units,unit))invalid()
+      return units[unit]
+    })
+    const n=d.x.length,first=d.x[0]
+    const duration=(d.x[n-1]-first)*scale
+    if(duration<=0||duration>86400)invalid()
+    const hz=(n-1)/duration,rate=source==='audio'?Math.round(hz):hz
+    if(source==='audio'&&(![8000,16000,44100,48000].includes(rate)||
+      (s.plan&&rate!==s.hints.rate)))invalid()
+    let prev=-1
+    for(let index=0;index<n;index++){
+      const x=(d.x[index]-first)*scale
+      if(x<=prev||!S.finite(x)||(source==='audio'&&Math.abs(x*rate-index)>.1))invalid()
+      prev=x
+      for(let k=0;k<indices.length;k++){
+        const v=d.channels[indices[k]].values[index]*factors[k]
+        if(!S.finite(v)||((source==='pressure'||source==='depth')&&v<=0)||
+          ((source==='proximity'||source==='light')&&v<0)||(source==='audio'&&Math.abs(v)>1)||
+          (source==='humidity'&&(v<0||v>100)))invalid()
+      }
+    }
+    const columns=indices.map(i=>nameOf(d.channels[i].name,d.channels[i].unit))
+    return {source,rate,duration,n,columns,feed(engine,start,end){
+      if(source==='audio')return engine.audio(start/rate,rate,d.channels[0].values.slice(start,end))
+      const rows=[]
+      for(let i=start;i<end;i++)rows.push([(d.x[i]-first)*scale,...indices.map((j,k)=>d.channels[j].values[i]*factors[k])])
+      return engine.ingest(source,rows)
+    }}
+  }
+
   function headings(d) {
     return [nameOf(d.xName,d.xUnit),...d.channels.map(c=>nameOf(c.name,c.unit))]
   }
@@ -143,5 +218,5 @@
     return result
   }
 
-  return {read,write,validate,csv,readCsv,xlsx,zip,readExperiment:experiments.parse}
+  return {read,write,validate,recordingType,recording,csv,readCsv,xlsx,zip,readExperiment:experiments.parse}
 })
