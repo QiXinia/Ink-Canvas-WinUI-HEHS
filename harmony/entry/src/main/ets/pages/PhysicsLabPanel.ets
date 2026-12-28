@@ -7,11 +7,15 @@ import { DEBUG } from 'BuildProfile';
 import { fileIo, picker } from '@kit.CoreFileKit';
 import { currentLanguage, t } from '@inkcanvas/core';
 import { LabAudio, LabLocation, LabMotion, coursewareFileName, readDocumentBuffer, writeDocumentBytes } from '@inkcanvas/platform';
-import type { LabAudioSamples, LabSamples } from '@inkcanvas/platform';
+import type { LabAudioSamples, LabSampleDetails, LabSamples } from '@inkcanvas/platform';
 import { IconGlyph, WindowsGlyph, panelBackground } from '@inkcanvas/controls';
 import { MAX_LAB_EXPORT, MAX_LAB_TEXT, labBase64Size, labExportName, labImportName,
   labJavaScriptValue, readLabRequest, validLabFrame } from './LabBridgeProtocol';
 import type { LabFrame, LabRequest } from './LabBridgeProtocol';
+import { LabCameraPreview } from './LabCameraPreview';
+import { labCameraAvailable } from './LivePaperCamera';
+import { LAB_CAMERA_RATE_LIMIT } from './LabCameraSample';
+import type { LabCameraExposure, LabCameraStats } from './LabCameraSample';
 
 const LAB_HOST = 'inkcanvas-lab.invalid';
 const LAB_ORIGIN = 'https://' + LAB_HOST + '/';
@@ -81,6 +85,9 @@ interface LabConfiguration {
 export struct PhysicsLabPanel {
   @Prop dark: boolean = false;
   @Prop @Watch('visibilityChanged') inBackground: boolean = false;
+  @Prop @Watch('cameraAvailabilityChanged') cameraAllowed: boolean = true;
+  @Prop viewWidth: number = 360;
+  @Prop viewHeight: number = 640;
   initialFrame: LabFrame | null = null;
   initialDataset: LabFrame | null = null;
   navigation: PhysicsLabNavigation = new PhysicsLabNavigation();
@@ -94,6 +101,10 @@ export struct PhysicsLabPanel {
 
   @State private ready: boolean = false;
   @State private failed: boolean = false;
+  @State private cameraOpen: boolean = false;
+  private cameraRate: number = LAB_CAMERA_RATE_LIMIT;
+  private cameraStarted: number = -1;
+  private cameraLast: number = -1;
   private controller: webview.WebviewController = new webview.WebviewController();
   private bridge: LabScriptProxy = new LabScriptProxy();
   private motion: LabMotion = new LabMotion();
@@ -125,20 +136,26 @@ export struct PhysicsLabPanel {
   }
 
   aboutToDisappear(): void {
+    this.stopRun();
     this.visible = false;
     this.navigation.bind(null);
     clearTimeout(this.loadingTimeout);
     this.bridge.receive = null;
-    this.stopRun();
     this.stopSharing(false);
     try { this.controller.deleteJavaScriptRegister(LAB_PROXY); } catch {}
   }
 
   private visibilityChanged(): void {
     if (!this.inBackground) return;
-    this.stopRun();
     this.stopSharing(true);
+    this.stopRun();
     this.send(JSON.stringify({ type: 'pause' }));
+  }
+
+  private cameraAvailabilityChanged(): void {
+    if (!this.ready) return;
+    if (!this.cameraAllowed && this.cameraOpen) this.endCamera(t('app.presentation.labSourceUnavailable'));
+    this.configure(false);
   }
 
   private waitForPage(): void {
@@ -149,6 +166,10 @@ export struct PhysicsLabPanel {
   }
 
   private back(): void {
+    if (this.cameraOpen) {
+      this.endCamera('');
+      return;
+    }
     if (!this.ready || this.failed) {
       this.onClose();
       return;
@@ -186,17 +207,20 @@ export struct PhysicsLabPanel {
     }
   }
 
-  private configure(): void {
+  private configure(restore: boolean = true): void {
     this.sources = this.motion.available();
     if (this.audio.microphoneAvailable()) this.sources.push('audio');
     if (this.location.available()) this.sources.push('location');
+    if (this.cameraAllowed && labCameraAvailable(this.getUIContext().getHostContext() as common.UIAbilityContext)) {
+      this.sources.push('camera');
+    }
     const features = ['insert', 'export', 'import'];
     if (this.audio.toneAvailable()) features.push('tone');
     if (this.cloudShare) features.push('cloud');
     if (this.lanShare) features.push('lab');
     const configuration: LabConfiguration = { type: 'configure', locale: currentLanguage(), dark: this.dark,
-      sources: this.sources, features, frame: this.initialFrame };
-    if (this.initialDataset !== null) configuration.dataset = this.initialDataset;
+      sources: this.sources, features, frame: restore ? this.initialFrame : null };
+    if (restore && this.initialDataset !== null) configuration.dataset = this.initialDataset;
     void this.sendConfiguration(labJavaScriptValue(configuration));
   }
 
@@ -237,12 +261,19 @@ export struct PhysicsLabPanel {
     this.stopRun();
     const mic = sources.includes('audio');
     const gps = sources.includes('location');
+    const optical = sources.includes('camera');
     if (!run || rate < (mic ? 8000 : 1) || rate > (mic ? 48000 : 200) ||
+      (optical && (!this.cameraAllowed || sources.length !== 1)) ||
       sources.some((source: string) => !this.sources.includes(source))) {
       this.error(t('app.presentation.labSourceUnavailable'), run);
       return;
     }
     this.run = run;
+    if (optical) {
+      this.cameraRate = Math.min(rate, LAB_CAMERA_RATE_LIMIT);
+      this.cameraOpen = true;
+      return;
+    }
     const generation = this.generation;
     const permissions: Permissions[] = [];
     let precise = false;
@@ -281,14 +312,39 @@ export struct PhysicsLabPanel {
   }
 
   private stopRun(): void {
+    const cameraRun = this.cameraOpen ? this.run : 0;
     this.generation++;
     this.toneVersion++;
     this.toneOnly = false;
     this.run = 0;
+    this.cameraOpen = false;
+    this.cameraStarted = -1;
+    this.cameraLast = -1;
     this.motion.stop();
     this.location.stop();
     void this.audio.stopCapture();
     void this.audio.stopTone();
+    if (cameraRun !== 0) this.send(JSON.stringify({ type: 'stopped', source: 'camera', run: cameraRun }));
+  }
+
+  private endCamera(message: string): void {
+    if (!this.cameraOpen) return;
+    if (message) this.error(message, this.run);
+    this.stopRun();
+  }
+
+  private sendCameraSample(stats: LabCameraStats, exposure: LabCameraExposure, time: number): void {
+    if (!this.cameraOpen || this.inBackground || !this.visible || this.cameraStarted < 0 || !this.run) return;
+    const seconds = (time - this.cameraStarted) / 1000;
+    if (seconds < 0 || seconds <= this.cameraLast) return;
+    this.cameraLast = seconds;
+    const details: LabSampleDetails = {
+      iso: exposure.iso, shutterSpeed: exposure.shutterSpeed, aperture: exposure.aperture,
+      redLinearMean: stats.redLinearMean, greenLinearMean: stats.greenLinearMean, blueLinearMean: stats.blueLinearMean
+    };
+    const batch: LabSamples = { type: 'samples', run: this.run, source: 'camera', rows: [[seconds].concat(stats.values)],
+      details: [details] };
+    this.send(JSON.stringify(batch));
   }
 
   private async playTone(event: LabRequest): Promise<void> {
@@ -449,6 +505,14 @@ export struct PhysicsLabPanel {
             LoadingProgress().width(30).height(30).color('#0067C0')
           }
         }.width('100%').height('100%').padding(14).backgroundColor(panelBackground(this.dark, false))
+      }
+      if (this.cameraOpen) {
+        LabCameraPreview({ dark: this.dark, viewWidth: this.viewWidth, viewHeight: this.viewHeight,
+          inBackground: this.inBackground, rate: this.cameraRate,
+          onStarted: (): void => { this.cameraStarted = systemDateTime.getUptime(systemDateTime.TimeType.STARTUP, true) / 1e6; },
+          onSample: (stats: LabCameraStats, exposure: LabCameraExposure, time: number): void =>
+            this.sendCameraSample(stats, exposure, time),
+          onStop: (message: string): void => this.endCamera(message) })
       }
     }.width('100%').height('100%')
   }

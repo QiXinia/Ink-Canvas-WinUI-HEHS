@@ -143,6 +143,7 @@ export function readLabRequest(raw: string): LabRequest | null {
     if (event.type === 'start') {
       const sources = event.sources;
       if (!validLabRun(event.run) || !Array.isArray(sources) || !sources.length || sources.length > 6 ||
+        (sources.includes('camera') && sources.length !== 1) ||
         new Set<string>(sources).size !== sources.length || sources.some((source: string) =>
           typeof source !== 'string' || !/^[a-z]+$/.test(source)) ||
         !Number.isInteger(event.rate) || (event.rate ?? 0) < 1 || (event.rate ?? 0) > 48000) return null;

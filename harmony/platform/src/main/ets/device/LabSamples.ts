@@ -6,6 +6,12 @@ export interface LabSampleDetails {
   zAccuracy?: number;
   status?: number;
   satellites?: number;
+  iso?: number;
+  shutterSpeed?: number;
+  aperture?: number;
+  redLinearMean?: number;
+  greenLinearMean?: number;
+  blueLinearMean?: number;
 }
 
 export interface LabSamples {

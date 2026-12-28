@@ -20,7 +20,7 @@ export { deviceType, is2in1, isTablet, isPhone, isFullDevice } from './src/main/
 export { LabMotion } from './src/main/ets/device/LabMotion';
 export { LabAudio } from './src/main/ets/device/LabAudio';
 export { LabLocation } from './src/main/ets/device/LabLocation';
-export type { LabSamples } from './src/main/ets/device/LabSamples';
+export type { LabSampleDetails, LabSamples } from './src/main/ets/device/LabSamples';
 export type { LabAudioSamples } from './src/main/ets/device/LabAudio';
 export { StorageService, describeError } from './src/main/ets/storage/StorageService';
 export { CoursewareVault, allowsOfficeRecovery } from './src/main/ets/storage/CoursewareVault';

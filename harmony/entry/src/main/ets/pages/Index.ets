@@ -3247,7 +3247,8 @@ struct Index {
 
       if (this.physicsLabOpen) {
         PhysicsLabPanel({ dark: this.dark, inBackground: this.scanBackground, initialFrame: this.physicsFrame,
-          initialDataset: this.physicsDataset,
+          initialDataset: this.physicsDataset, viewWidth: this.windowWidth, viewHeight: this.windowHeight,
+          cameraAllowed: !this.scanOpen && !this.cloudScreenOpen && !this.inkCastPanelOpen,
           navigation: this.physicsNavigation, onClose: () => this.closePhysicsLab(),
           lanShare: this.labShareAvailable('lab'), cloudShare: this.labShareAvailable('cloud'),
           onInsert: (png: string, frame: LabFrame, dataset?: LabFrame) => this.insertLabChart(png, frame, dataset),

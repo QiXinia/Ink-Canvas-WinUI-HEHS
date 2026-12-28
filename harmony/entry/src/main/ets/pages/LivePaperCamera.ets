@@ -8,6 +8,8 @@ import { previewCorners, trackPaper } from './PaperTracker';
 import { inkCastCameraJpeg } from './InkCastCameraFrame';
 import { cameraRotation, cameraSourcePoint, cameraViewSize } from './PaperCameraGeometry';
 import type { CameraSize } from './PaperCameraGeometry';
+import { LAB_CAMERA_PIXEL_LIMIT } from './LabCameraSample';
+import type { LabCameraExposure } from './LabCameraSample';
 
 export interface PaperCameraInfo {
   width: number;
@@ -50,9 +52,48 @@ function chooseProfile(profiles: camera.Profile[], target: number, format?: came
   return best;
 }
 
+function labCameraProfile(profile: camera.Profile): boolean {
+  return (profile.format === camera.CameraFormat.CAMERA_FORMAT_YUV_420_SP ||
+    profile.format === camera.CameraFormat.CAMERA_FORMAT_RGBA_8888) &&
+    profile.size.width > 0 && profile.size.height > 0 && profile.size.width * profile.size.height <= LAB_CAMERA_PIXEL_LIMIT;
+}
+
+function cameraModes(manager: camera.CameraManager, device: camera.CameraDevice): camera.SceneMode[] {
+  const modes = manager.getSupportedSceneModes(device);
+  return [camera.SceneMode.NORMAL_PHOTO, camera.SceneMode.NORMAL_VIDEO].filter((mode: camera.SceneMode) => modes.includes(mode));
+}
+
+function labCameraProfiles(manager: camera.CameraManager, device: camera.CameraDevice, mode: camera.SceneMode): camera.Profile[] {
+  try { return (manager.getSupportedFullOutputCapability(device, mode).previewProfiles ?? []).filter(labCameraProfile); }
+  catch {
+    try { return (manager.getSupportedOutputCapability(device, mode).previewProfiles ?? []).filter(labCameraProfile); }
+    catch { return []; }
+  }
+}
+
+function labCameraDevice(manager: camera.CameraManager, device: camera.CameraDevice): boolean {
+  const modes = cameraModes(manager, device);
+  if (!modes.length) return false;
+  if (modes.some((mode: camera.SceneMode): boolean => labCameraProfiles(manager, device, mode).length > 0)) return true;
+  try { return (manager.getSupportedOutputCapability(device).previewProfiles ?? []).some(labCameraProfile); }
+  catch { return false; }
+}
+
+export function labCameraAvailable(context: common.UIAbilityContext): boolean {
+  try {
+    if (!canIUse('SystemCapability.Multimedia.Camera.Core')) return false;
+    const manager = camera.getCameraManager(context);
+    return manager.getSupportedCameras().some((device: camera.CameraDevice): boolean =>
+      device.connectionType !== camera.ConnectionType.CAMERA_CONNECTION_REMOTE && labCameraDevice(manager, device));
+  } catch { return false; }
+}
+
 // One owner per visible preview. stop() also cancels an in-flight open and drains
 // pending frame callbacks before the camera surfaces are released.
 export class LivePaperCamera {
+  private static owner: LivePaperCamera | null = null;
+  private readonly measurementOnly: boolean;
+  private manager: camera.CameraManager | null = null;
   private input: camera.CameraInput | null = null;
   private preview: camera.PreviewOutput | null = null;
   private photo: camera.PhotoOutput | null = null;
@@ -69,6 +110,16 @@ export class LivePaperCamera {
   private inputOpened: boolean = false;
   private lastRead: number = 0;
   private lastShare: number = 0;
+  private measuredExposure: LabCameraExposure = {};
+  private readonly isoChanged = (info: camera.IsoInfo): void => {
+    const iso = info.iso;
+    this.measuredExposure.iso = iso !== undefined && Number.isFinite(iso) && iso > 0 ? iso : undefined;
+  };
+  private readonly exposureChanged = (info: camera.ExposureInfo): void => {
+    const us = info.exposureTime;
+    this.measuredExposure.shutterSpeed = us !== undefined && Number.isFinite(us) && us > 0 ? us / 1e6 : undefined;
+    this.readAperture();
+  };
   private corners: number[] = [];
   private baseRotation: number = 0;
   private rotation: number = 0;
@@ -89,11 +140,27 @@ export class LivePaperCamera {
   onPreviewFrame: () => void = () => {};
   onPreviewImage: () => void = () => {};
   onLiveFrame: ((bytes: ArrayBuffer) => void) | null = null;
+  onLabFrame: ((frame: image.Image) => Promise<void>) | null = null;
   onStage: (stage: string, format: number, width: number, height: number, code: number) => void = () => {};
   private lastStage: string = '';
   private lastFormat: number = 0;
   private lastWidth: number = 0;
   private lastHeight: number = 0;
+
+  constructor(measurementOnly: boolean = false) { this.measurementOnly = measurementOnly; }
+
+  get labExposure(): LabCameraExposure { return this.measuredExposure; }
+
+  isMuted(): boolean {
+    try { return this.manager?.isCameraMuted() ?? false; } catch { return false; }
+  }
+
+  private readAperture(): void {
+    try {
+      const aperture = this.session?.getPhysicalAperture();
+      this.measuredExposure.aperture = aperture !== undefined && Number.isFinite(aperture) && aperture > 0 ? aperture : undefined;
+    } catch { this.measuredExposure.aperture = undefined; }
+  }
 
   private stage(name: string, profile?: camera.Profile): void {
     this.lastStage = name;
@@ -112,7 +179,10 @@ export class LivePaperCamera {
   get sensorRotation(): number { return this.baseRotation; }
 
   async open(context: common.UIAbilityContext, surface: string, index: number): Promise<void> {
-    if (this.opening !== null || this.stopped || !surface) throw new Error(t('modules.other.visualizer.camera.notDetected'));
+    if (this.opening !== null || this.stopped || !surface || LivePaperCamera.owner !== null) {
+      throw new Error(t('modules.other.visualizer.camera.notDetected'));
+    }
+    LivePaperCamera.owner = this;
     const pending = this.connect(context, surface, index);
     this.opening = pending;
     try { await pending; }
@@ -125,11 +195,12 @@ export class LivePaperCamera {
   private async connect(context: common.UIAbilityContext, surface: string, index: number): Promise<void> {
     this.stage('getCameraManager');
     const manager = camera.getCameraManager(context);
+    this.manager = manager;
+    if (this.measurementOnly && this.isMuted()) throw new Error(t('app.presentation.labPermissionDenied'));
     this.stage('getSupportedCameras');
     const devices = manager.getSupportedCameras().filter((device: camera.CameraDevice) =>
       device.connectionType !== camera.ConnectionType.CAMERA_CONNECTION_REMOTE &&
-      manager.getSupportedSceneModes(device).some((mode: camera.SceneMode) =>
-        mode === camera.SceneMode.NORMAL_PHOTO || mode === camera.SceneMode.NORMAL_VIDEO));
+      (this.measurementOnly ? labCameraDevice(manager, device) : cameraModes(manager, device).length > 0));
     if (devices.length === 0) throw new Error(t('modules.other.visualizer.camera.notDetected'));
     this.cameraCount = devices.length;
     this.cameraIndex = index < 0 ? Math.max(0, devices.findIndex((device: camera.CameraDevice) =>
@@ -137,15 +208,17 @@ export class LivePaperCamera {
     const device = devices[this.cameraIndex];
     this.front = device.cameraPosition === camera.CameraPosition.CAMERA_POSITION_FRONT;
     this.mirrored = this.front;
-    const modes = manager.getSupportedSceneModes(device);
-    const supported = [camera.SceneMode.NORMAL_PHOTO, camera.SceneMode.NORMAL_VIDEO]
-      .filter((mode: camera.SceneMode) => modes.includes(mode));
+    const supported = cameraModes(manager, device);
     const configurations: PaperCameraConfiguration[] = [];
     this.stage('getSupportedOutputCapability/basic');
     let basic: camera.CameraOutputCapability | undefined;
     try { basic = manager.getSupportedOutputCapability(device); }
     catch (error) { this.stageFailed(error as Error); }
     for (const mode of supported) {
+      if (this.measurementOnly) {
+        this.addLabConfigurations(configurations, mode, labCameraProfiles(manager, device, mode), basic?.previewProfiles ?? []);
+        continue;
+      }
       this.stage(mode === camera.SceneMode.NORMAL_PHOTO ?
         'getSupportedOutputCapability/photo' : 'getSupportedOutputCapability/video');
       let capability: camera.CameraOutputCapability | undefined;
@@ -168,6 +241,20 @@ export class LivePaperCamera {
       }
     }
     throw failure;
+  }
+
+  private addLabConfigurations(configurations: PaperCameraConfiguration[], mode: camera.SceneMode, declared: camera.Profile[],
+    basic: camera.Profile[]): void {
+    const profiles = declared.concat(basic.filter(labCameraProfile));
+    const yuv = chooseProfile(profiles, 960, camera.CameraFormat.CAMERA_FORMAT_YUV_420_SP);
+    const rgba = chooseProfile(profiles, 960, camera.CameraFormat.CAMERA_FORMAT_RGBA_8888);
+    for (const preview of [yuv, rgba]) {
+      if (preview === undefined) continue;
+      const ratio = preview.size.width / preview.size.height;
+      const analysis = chooseProfile(profiles, 480, camera.CameraFormat.CAMERA_FORMAT_YUV_420_SP, ratio);
+      if (analysis !== undefined) configurations.push({ mode, preview, analysis, photo: false });
+      configurations.push({ mode, preview, photo: false });
+    }
   }
 
   private addConfigurations(configurations: PaperCameraConfiguration[], mode: camera.SceneMode,
@@ -274,11 +361,16 @@ export class LivePaperCamera {
       try { this.profile = this.preview.getActiveProfile(); } catch {}
     }
     this.updateOrientation();
+    if (this.measurementOnly) {
+      try { session.onIsoInfoChange(this.isoChanged); } catch {}
+      try { session.onExposureInfoChange(this.exposureChanged); } catch {}
+    }
     this.stage('Session.start');
     await session.start();
     this.running = true;
     if (this.stopped) return;
     this.autofocus();
+    if (this.measurementOnly) this.readAperture();
     let zoom: number[] = [];
     let exposure: number[] = [];
     this.stage('Session.getZoomRatioRange');
@@ -357,7 +449,12 @@ export class LivePaperCamera {
     let received: image.Image | null = null;
     try {
       received = await receiver.readLatestImage();
-      if (!received || !this.running || this.stopped || Date.now() - this.lastRead < 120) return;
+      if (!received || !this.running || this.stopped) return;
+      if (this.measurementOnly) {
+        if (this.onLabFrame !== null) await this.onLabFrame(received);
+        return;
+      }
+      if (Date.now() - this.lastRead < 120) return;
       this.lastRead = Date.now();
       try {
         const data = received.getBufferData();
@@ -496,8 +593,14 @@ export class LivePaperCamera {
   }
 
   private async close(): Promise<void> {
-    try { await this.opening; } catch {}
-    await this.release();
+    try {
+      try { await this.opening; } catch {}
+      await this.release();
+    } finally {
+      this.manager = null;
+      this.onLabFrame = null;
+      if (LivePaperCamera.owner === this) LivePaperCamera.owner = null;
+    }
   }
 
   private async releaseAnalysis(): Promise<void> {
@@ -516,6 +619,11 @@ export class LivePaperCamera {
     this.running = false;
     try { this.photo?.off('photoAvailable'); } catch {}
     try { this.preview?.off('frameStart'); } catch {}
+    if (this.measurementOnly) {
+      try { this.session?.offIsoInfoChange(this.isoChanged); } catch {}
+      try { this.session?.offExposureInfoChange(this.exposureChanged); } catch {}
+      this.measuredExposure = {};
+    }
     if (started) {
       try { await this.session?.stop(); } catch {}
     }
