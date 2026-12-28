@@ -666,6 +666,7 @@
   "app.slideNavigator.statusAll": "สไลด์สื่อการสอน · {0} สไลด์ · กำลังนำเสนอ",
   "app.slideNavigator.statusCurrent": "สไลด์สื่อการสอน · {0} / {1} · กำลังนำเสนอ",
   "app.slideNavigator.title": "สไลด์สื่อการสอน",
+  "app.smartScript.mobilePressureHint": "เมื่อเปิดใช้ ความหนาของเส้นจะเปลี่ยนตามแรงกดของปากกาที่รองรับ",
   "app.smartScript.noChange": "ไม่มีลายมือที่ต้องปรับ",
   "app.smartScript.original": "ลายมือต้นฉบับ",
   "app.smartScript.preview": "ตัวอย่าง",

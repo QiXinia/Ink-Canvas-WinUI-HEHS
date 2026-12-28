@@ -666,6 +666,7 @@
   "app.slideNavigator.statusAll": "Слайды учебного материала · {0} слайдов · Показ",
   "app.slideNavigator.statusCurrent": "Слайды учебного материала · {0} / {1} · Показ",
   "app.slideNavigator.title": "Слайды учебного материала",
+  "app.smartScript.mobilePressureHint": "Если включить, толщина линии будет зависеть от силы нажатия на совместимое перо.",
   "app.smartScript.noChange": "Нет рукописных штрихов для улучшения",
   "app.smartScript.original": "Оригинал",
   "app.smartScript.preview": "Просмотр",

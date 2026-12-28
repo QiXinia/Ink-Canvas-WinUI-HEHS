@@ -666,6 +666,7 @@
   "app.slideNavigator.statusAll": "Cursusmateriaaldia's · {0} dia's · Presenteren",
   "app.slideNavigator.statusCurrent": "Cursusmateriaaldia's · {0} / {1} · Presenteren",
   "app.slideNavigator.title": "Cursusmateriaaldia's",
+  "app.smartScript.mobilePressureHint": "Als dit is ingeschakeld, bepaalt de druk op een drukgevoelige pen de lijndikte.",
   "app.smartScript.noChange": "Geen handschrift om te verfijnen",
   "app.smartScript.original": "Origineel",
   "app.smartScript.preview": "Voorbeeld",

@@ -666,6 +666,7 @@
   "app.slideNavigator.statusAll": "Unterrichtsfolien · {0} Folien · Präsentation",
   "app.slideNavigator.statusCurrent": "Unterrichtsfolien · {0} / {1} · Präsentation",
   "app.slideNavigator.title": "Unterrichtsfolien",
+  "app.smartScript.mobilePressureHint": "Bei druckempfindlichen Stiften passt sich die Strichbreite dem Stiftdruck an.",
   "app.smartScript.noChange": "Keine Handschrift zum Verfeinern",
   "app.smartScript.original": "Originalschrift",
   "app.smartScript.preview": "Vorschau",

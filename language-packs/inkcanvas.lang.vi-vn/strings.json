@@ -666,6 +666,7 @@
   "app.slideNavigator.statusAll": "Trang chiếu học liệu · {0} trang · Đang trình chiếu",
   "app.slideNavigator.statusCurrent": "Trang chiếu học liệu · {0} / {1} · Đang trình chiếu",
   "app.slideNavigator.title": "Trang chiếu học liệu",
+  "app.smartScript.mobilePressureHint": "Khi bật, độ dày nét thay đổi theo lực nhấn của bút hỗ trợ cảm ứng lực.",
   "app.smartScript.noChange": "Không có nét viết tay cần chỉnh",
   "app.smartScript.original": "Nét gốc",
   "app.smartScript.preview": "Xem trước",

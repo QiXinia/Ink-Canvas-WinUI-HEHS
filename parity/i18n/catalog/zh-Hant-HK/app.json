@@ -376,6 +376,7 @@
   "app.smartScript.preview": "效果預覽",
   "app.smartScript.readerTitle": "文件標註美化",
   "app.smartScript.readerHint": "只整理在同一頁內新寫的筆劃，保留端點及標註位置。",
+  "app.smartScript.mobilePressureHint": "開啟後，支援壓感的手寫筆可按下筆力度改變筆劃粗幼。",
   "app.easyTier.title": "EasyTier 異地互連",
   "app.easyTier.notice": "透過已連線的 EasyTier 私人網路與遠端裝置配對。",
   "app.easyTier.route": "連線通道",

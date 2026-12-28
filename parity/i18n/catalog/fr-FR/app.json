@@ -376,6 +376,7 @@
   "app.smartScript.preview": "Aperçu",
   "app.smartScript.readerTitle": "Affiner l’écriture sur les documents",
   "app.smartScript.readerHint": "Seuls les nouveaux traits tracés sur une même page sont affinés. Leur emplacement et leurs extrémités sont conservés.",
+  "app.smartScript.mobilePressureHint": "Avec un stylet compatible, l’épaisseur du trait varie selon la pression exercée.",
   "app.easyTier.title": "EasyTier remote connections",
   "app.easyTier.notice": "Pair over your existing EasyTier private network.",
   "app.easyTier.route": "Connection route",

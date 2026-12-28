@@ -666,6 +666,7 @@
   "app.slideNavigator.statusAll": "Slides do material didático · {0} slides · Em apresentação",
   "app.slideNavigator.statusCurrent": "Slides do material didático · {0} / {1} · Em apresentação",
   "app.slideNavigator.title": "Slides do material didático",
+  "app.smartScript.mobilePressureHint": "Quando ativado, a espessura do traço varia de acordo com a pressão em canetas compatíveis.",
   "app.smartScript.noChange": "Nenhuma escrita à mão para aprimorar",
   "app.smartScript.original": "Original",
   "app.smartScript.preview": "Prévia",

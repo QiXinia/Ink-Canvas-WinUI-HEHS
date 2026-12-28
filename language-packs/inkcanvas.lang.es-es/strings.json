@@ -666,6 +666,7 @@
   "app.slideNavigator.statusAll": "Diapositivas del material · {0} diapositivas · En presentación",
   "app.slideNavigator.statusCurrent": "Diapositivas del material · {0} / {1} · En presentación",
   "app.slideNavigator.title": "Diapositivas del material",
+  "app.smartScript.mobilePressureHint": "Si se activa, el grosor del trazo varía con la presión en los lápices compatibles.",
   "app.smartScript.noChange": "No hay trazos que mejorar",
   "app.smartScript.original": "Original",
   "app.smartScript.preview": "Vista previa",

@@ -666,6 +666,7 @@
   "app.slideNavigator.statusAll": "수업 자료 슬라이드 · {0}개 슬라이드 · 발표 중",
   "app.slideNavigator.statusCurrent": "수업 자료 슬라이드 · {0} / {1} · 발표 중",
   "app.slideNavigator.title": "수업 자료 슬라이드",
+  "app.smartScript.mobilePressureHint": "켜면 필압을 지원하는 펜으로 쓸 때 누르는 힘에 따라 선 굵기가 달라집니다.",
   "app.smartScript.noChange": "다듬을 필기가 없습니다",
   "app.smartScript.original": "원래 필기",
   "app.smartScript.preview": "미리 보기",

@@ -376,6 +376,7 @@
   "app.smartScript.preview": "Vista previa",
   "app.smartScript.readerTitle": "Mejorar escritura en documentos",
   "app.smartScript.readerHint": "Solo ajusta los trazos nuevos dentro de una página. Conserva los extremos y la posición de cada anotación.",
+  "app.smartScript.mobilePressureHint": "Si se activa, el grosor del trazo varía con la presión en los lápices compatibles.",
   "app.easyTier.title": "EasyTier remote connections",
   "app.easyTier.notice": "Pair over your existing EasyTier private network.",
   "app.easyTier.route": "Connection route",

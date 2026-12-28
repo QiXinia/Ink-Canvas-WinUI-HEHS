@@ -666,6 +666,7 @@
   "app.slideNavigator.statusAll": "Kursmaterialbilder · {0} bilder · Presenterar",
   "app.slideNavigator.statusCurrent": "Kursmaterialbilder · {0} / {1} · Presenterar",
   "app.slideNavigator.title": "Kursmaterialbilder",
+  "app.smartScript.mobilePressureHint": "När funktionen är på varierar linjebredden med trycket på en tryckkänslig penna.",
   "app.smartScript.noChange": "Ingen handskrift att förfina",
   "app.smartScript.original": "Original",
   "app.smartScript.preview": "Förhandsvisning",

@@ -376,6 +376,7 @@
   "app.smartScript.preview": "Pratinjau",
   "app.smartScript.readerTitle": "Perhalus tulisan di dokumen",
   "app.smartScript.readerHint": "Hanya goresan baru dalam satu halaman yang diperhalus. Titik awal, titik akhir, dan posisinya tetap.",
+  "app.smartScript.mobilePressureHint": "Jika aktif, ketebalan goresan berubah sesuai tekanan pada pena yang kompatibel.",
   "app.easyTier.title": "EasyTier remote connections",
   "app.easyTier.notice": "Pair over your existing EasyTier private network.",
   "app.easyTier.route": "Connection route",

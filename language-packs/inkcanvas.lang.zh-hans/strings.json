@@ -666,6 +666,7 @@
   "app.slideNavigator.statusAll": "课件页导航 · 共 {0} 页 · 放映中",
   "app.slideNavigator.statusCurrent": "课件页导航 · 第 {0} / {1} 页 · 放映中",
   "app.slideNavigator.title": "课件页导航",
+  "app.smartScript.mobilePressureHint": "开启后，支持压感的手写笔可按力度改变笔画粗细。",
   "app.smartScript.noChange": "没有可整理的笔迹",
   "app.smartScript.original": "原笔迹",
   "app.smartScript.preview": "效果预览",

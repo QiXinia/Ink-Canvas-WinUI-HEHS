@@ -666,6 +666,7 @@
   "app.slideNavigator.statusAll": "Courseware slides · {0} slides · Presenting",
   "app.slideNavigator.statusCurrent": "Courseware slides · {0} / {1} · Presenting",
   "app.slideNavigator.title": "Courseware slides",
+  "app.smartScript.mobilePressureHint": "When enabled, pressure-sensitive pens vary the stroke width with pen pressure.",
   "app.smartScript.noChange": "No handwriting changes",
   "app.smartScript.original": "Original",
   "app.smartScript.preview": "Preview",

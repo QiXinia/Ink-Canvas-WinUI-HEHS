@@ -376,6 +376,7 @@
   "app.smartScript.preview": "Voorbeeld",
   "app.smartScript.readerTitle": "Handschrift in documenten verfijnen",
   "app.smartScript.readerHint": "Verfijnt alleen nieuwe pennenstreken op één pagina. De eindpunten en de plek van de notitie blijven behouden.",
+  "app.smartScript.mobilePressureHint": "Als dit is ingeschakeld, bepaalt de druk op een drukgevoelige pen de lijndikte.",
   "app.easyTier.title": "EasyTier remote connections",
   "app.easyTier.notice": "Pair over your existing EasyTier private network.",
   "app.easyTier.route": "Connection route",

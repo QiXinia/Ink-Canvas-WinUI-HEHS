@@ -666,6 +666,7 @@
   "app.slideNavigator.statusAll": "شرائح المادة التعليمية · {0} شريحة · جارٍ العرض",
   "app.slideNavigator.statusCurrent": "شرائح المادة التعليمية · {0} / {1} · جارٍ العرض",
   "app.slideNavigator.title": "شرائح المادة التعليمية",
+  "app.smartScript.mobilePressureHint": "عند التفعيل، يتغيّر سُمك الخط وفق قوة الضغط على القلم المتوافق.",
   "app.smartScript.noChange": "لا توجد كتابة يدوية تحتاج إلى تحسين",
   "app.smartScript.original": "الكتابة الأصلية",
   "app.smartScript.preview": "معاينة",

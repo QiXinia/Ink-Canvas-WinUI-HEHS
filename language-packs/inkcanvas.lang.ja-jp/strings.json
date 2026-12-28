@@ -666,6 +666,7 @@
   "app.slideNavigator.statusAll": "授業スライド · 全 {0} ページ · 投影中",
   "app.slideNavigator.statusCurrent": "授業スライド · {0} / {1} · 投影中",
   "app.slideNavigator.title": "授業スライド",
+  "app.smartScript.mobilePressureHint": "オンにすると、筆圧対応ペンで筆圧に応じて線の太さが変わります。",
   "app.smartScript.noChange": "整える手書きの線がありません",
   "app.smartScript.original": "元の筆跡",
   "app.smartScript.preview": "プレビュー",

@@ -666,6 +666,7 @@
   "app.slideNavigator.statusAll": "कोर्सवेयर स्लाइड · {0} स्लाइड · प्रस्तुत हो रही है",
   "app.slideNavigator.statusCurrent": "कोर्सवेयर स्लाइड · {0} / {1} · प्रस्तुत हो रही है",
   "app.slideNavigator.title": "कोर्सवेयर स्लाइड",
+  "app.smartScript.mobilePressureHint": "इसे चालू करने पर, संगत पेन के दबाव के अनुसार रेखा की मोटाई बदलती है।",
   "app.smartScript.noChange": "सुधारने के लिए कोई लिखावट नहीं है",
   "app.smartScript.original": "मूल लिखावट",
   "app.smartScript.preview": "पूर्वावलोकन",

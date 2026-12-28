@@ -666,6 +666,7 @@
   "app.slideNavigator.statusAll": "Diapositive del materiale didattico · {0} diapositive · In presentazione",
   "app.slideNavigator.statusCurrent": "Diapositive del materiale didattico · {0} / {1} · In presentazione",
   "app.slideNavigator.title": "Diapositive del materiale didattico",
+  "app.smartScript.mobilePressureHint": "Se attiva, lo spessore del tratto varia con la pressione esercitata sulle penne compatibili.",
   "app.smartScript.noChange": "Nessuna modifica alla scrittura a mano",
   "app.smartScript.original": "Originale",
   "app.smartScript.preview": "Anteprima",

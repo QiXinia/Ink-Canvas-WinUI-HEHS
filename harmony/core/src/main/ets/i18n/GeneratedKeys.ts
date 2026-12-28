@@ -669,6 +669,7 @@ export const K = {
   App_SlideNavigator_StatusAll: 'app.slideNavigator.statusAll',
   App_SlideNavigator_StatusCurrent: 'app.slideNavigator.statusCurrent',
   App_SlideNavigator_Title: 'app.slideNavigator.title',
+  App_SmartScript_MobilePressureHint: 'app.smartScript.mobilePressureHint',
   App_SmartScript_NoChange: 'app.smartScript.noChange',
   App_SmartScript_Original: 'app.smartScript.original',
   App_SmartScript_Preview: 'app.smartScript.preview',

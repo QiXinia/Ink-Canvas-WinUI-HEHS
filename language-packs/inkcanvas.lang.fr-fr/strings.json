@@ -666,6 +666,7 @@
   "app.slideNavigator.statusAll": "Diapositives du support de cours · {0} diapositives · Présentation",
   "app.slideNavigator.statusCurrent": "Diapositives du support de cours · {0} / {1} · Présentation",
   "app.slideNavigator.title": "Diapositives du support de cours",
+  "app.smartScript.mobilePressureHint": "Avec un stylet compatible, l’épaisseur du trait varie selon la pression exercée.",
   "app.smartScript.noChange": "Aucun tracé manuscrit à améliorer",
   "app.smartScript.original": "Original",
   "app.smartScript.preview": "Aperçu",

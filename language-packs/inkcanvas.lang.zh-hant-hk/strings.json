@@ -666,6 +666,7 @@
   "app.slideNavigator.statusAll": "課件頁導覽 · 共 {0} 頁 · 放映中",
   "app.slideNavigator.statusCurrent": "課件頁導覽 · 第 {0} / {1} 頁 · 放映中",
   "app.slideNavigator.title": "課件頁導覽",
+  "app.smartScript.mobilePressureHint": "開啟後，支援壓感的手寫筆可按下筆力度改變筆劃粗幼。",
   "app.smartScript.noChange": "沒有可整理的筆跡",
   "app.smartScript.original": "原筆跡",
   "app.smartScript.preview": "效果預覽",

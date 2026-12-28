@@ -666,6 +666,7 @@
   "app.slideNavigator.statusAll": "Slides til undervisningsmateriale · {0} slides · Præsenteres",
   "app.slideNavigator.statusCurrent": "Slides til undervisningsmateriale · {0} / {1} · Præsenteres",
   "app.slideNavigator.title": "Slides til undervisningsmateriale",
+  "app.smartScript.mobilePressureHint": "Når funktionen er slået til, styrer trykket på en trykfølsom pen stregens bredde.",
   "app.smartScript.noChange": "Ingen håndskrift at forbedre",
   "app.smartScript.original": "Oprindelig skrift",
   "app.smartScript.preview": "Eksempel",

@@ -376,6 +376,7 @@
   "app.smartScript.preview": "Eksempel",
   "app.smartScript.readerTitle": "Forfin håndskrift i dokumenter",
   "app.smartScript.readerHint": "Justerer kun nye pennestrøg på én side. Endepunkter og placering bevares.",
+  "app.smartScript.mobilePressureHint": "Når funktionen er slået til, styrer trykket på en trykfølsom pen stregens bredde.",
   "app.easyTier.title": "EasyTier remote connections",
   "app.easyTier.notice": "Pair over your existing EasyTier private network.",
   "app.easyTier.route": "Connection route",

@@ -666,6 +666,7 @@
   "app.slideNavigator.statusAll": "Slide materi ajar · {0} slide · Sedang dipresentasikan",
   "app.slideNavigator.statusCurrent": "Slide materi ajar · {0} / {1} · Sedang dipresentasikan",
   "app.slideNavigator.title": "Slide materi ajar",
+  "app.smartScript.mobilePressureHint": "Jika aktif, ketebalan goresan berubah sesuai tekanan pada pena yang kompatibel.",
   "app.smartScript.noChange": "Tidak ada tulisan tangan yang perlu dirapikan",
   "app.smartScript.original": "Tulisan asli",
   "app.smartScript.preview": "Pratinjau",
