@@ -29,6 +29,12 @@ export function constructionCompactLabels(width: number, height: number): boolea
   return width < 365 || (width < 620 && height < 430);
 }
 
+export function constructionStacksCoordinates(width: number, height: number): boolean {
+  const editor = constructionSideDock(width, height) ? constructionDockWidth(width) - 14 :
+    width - 2 * constructionPanelPadding(height) - 10;
+  return editor < 226;
+}
+
 export class ConstructionFrameQueue {
   private scheduled: boolean = false;
   private generation: number = 0;

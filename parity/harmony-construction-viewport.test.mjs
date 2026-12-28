@@ -11,7 +11,7 @@ import { constructionBoardStrokes, constructionPlacement, newConstruction, parse
   from '../harmony/entry/src/main/ets/pages/GeometryConstruction.ts';
 import { ConstructionFrameQueue, ConstructionPinch, constructionCompactLabels, constructionDockWidth, constructionGridStep, constructionPanelPadding,
   constructionQuickTileWidth, constructionSideDock, constructionTrayHeight, constructionTrayOverlays, hitConstructionShape,
-  resizeConstructionViewport, zoomConstructionViewport }
+  constructionStacksCoordinates, resizeConstructionViewport, zoomConstructionViewport }
   from '../harmony/entry/src/main/ets/pages/ConstructionViewport.ts';
 
 test('construction layout provides a dock on wide or short windows without sacrificing the phone canvas', () => {
@@ -38,6 +38,10 @@ test('geometry keeps six touchable tools visible at 320 vp and reserves space fo
   assert.equal(constructionCompactLabels(320, 660), true);
   assert.equal(constructionCompactLabels(500, 320), true);
   assert.equal(constructionCompactLabels(390, 844), false);
+  assert.equal(constructionStacksCoordinates(500, 320), true);
+  assert.equal(constructionStacksCoordinates(700, 370), true);
+  assert.equal(constructionStacksCoordinates(320, 660), false);
+  assert.equal(constructionStacksCoordinates(900, 1050), false);
 });
 
 test('geometry coalesces 240 pointer events into 60 draws and ignores callbacks from a dismissed panel', () => {

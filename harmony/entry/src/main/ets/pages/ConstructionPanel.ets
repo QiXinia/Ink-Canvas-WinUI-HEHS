@@ -5,7 +5,8 @@ import { ConstructionPoint, ConstructionShape, GeometryConstruction, constructio
 import { ConstructionHistory, appendConstruction, constructionInputs, constructionOperand, constructionPosition,
   copyConstruction, hitConstructionPoint, moveConstructionPoint } from './ConstructionEditor';
 import { ConstructionFrameQueue, ConstructionPinch, constructionCompactLabels, constructionDockWidth, constructionGridStep, constructionPanelPadding,
-  constructionQuickTileWidth, constructionSideDock, constructionTrayHeight, constructionTrayOverlays, hitConstructionShape, resizeConstructionViewport,
+  constructionQuickTileWidth, constructionSideDock, constructionStacksCoordinates, constructionTrayHeight, constructionTrayOverlays,
+  hitConstructionShape, resizeConstructionViewport,
   zoomConstructionViewport } from './ConstructionViewport';
 import type { ConstructionTouch } from './ConstructionViewport';
 import type { ConstructionSolution } from './ConstructionSolver';
@@ -676,26 +677,45 @@ export struct ConstructionPanel {
   }
 
   @Builder
-  private Detail() {
+  private CoordinateInput(xAxis: boolean) {
     Row({ space: 6 }) {
+      Text(xAxis ? 'x' : 'y').width(14).fontSize(15).fontWeight(FontWeight.Medium)
+        .fontColor(this.dark ? '#C4CCD9' : '#3F556F').textAlign(TextAlign.Center).accessibilityLevel('no')
+      TextInput({ text: xAxis ? this.xText : this.yText }).layoutWeight(1).height(44).fontSize(15)
+        .padding({ left: 8, right: 8 }).enterKeyType(EnterKeyType.Done)
+        .accessibilityText(t(xAxis ? 'app.construction.xAxisPoint' : 'app.construction.yAxisPoint', this.active))
+        .onChange((text: string) => { if (xAxis) this.xText = text; else this.yText = text; })
+        .onSubmit(() => { this.commitCoordinates(); }).onBlur(() => { this.commitCoordinates(); })
+    }.layoutWeight(constructionStacksCoordinates(this.viewWidth, this.viewHeight) ? 0 : 1).height(44)
+      .width(constructionStacksCoordinates(this.viewWidth, this.viewHeight) ? '100%' : undefined)
+  }
+
+  @Builder
+  private Detail() {
+    Column({ space: 2 }) {
       if (this.active.length > 0) {
-        Checkbox().select(this.activePoint()?.visible ?? this.activeShape()?.visible ?? false)
-          .accessibilityText(t('modules.geometry.contextMenu.showObject'))
-          .onChange((visible: boolean) => {
-            if (visible !== (this.activePoint()?.visible ?? this.activeShape()?.visible)) this.toggleVisibility();
-          })
-        Text(this.active).constraintSize({ maxWidth: '24%' }).fontSize(15).fontWeight(FontWeight.Medium)
-          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).fontColor(this.dark ? Color.White : Color.Black)
+        Row({ space: 6 }) {
+          Checkbox().select(this.activePoint()?.visible ?? this.activeShape()?.visible ?? false)
+            .accessibilityText(t('modules.geometry.contextMenu.showObject'))
+            .onChange((visible: boolean) => {
+              if (visible !== (this.activePoint()?.visible ?? this.activeShape()?.visible)) this.toggleVisibility();
+            })
+          Text(this.active).layoutWeight(1).fontSize(15).fontWeight(FontWeight.Medium)
+            .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).fontColor(this.dark ? Color.White : Color.Black)
+        }.height(44).width('100%')
         if (this.activePoint()?.inputs.length === 0) {
-          TextInput({ text: this.xText }).layoutWeight(1).height(40).accessibilityText(t('app.construction.xAxisPoint', this.active))
-            .onChange((text: string) => { this.xText = text; }).onSubmit(() => { this.commitCoordinates(); })
-            .onBlur(() => { this.commitCoordinates(); })
-          TextInput({ text: this.yText }).layoutWeight(1).height(40).accessibilityText(t('app.construction.yAxisPoint', this.active))
-            .onChange((text: string) => { this.yText = text; }).onSubmit(() => { this.commitCoordinates(); })
-            .onBlur(() => { this.commitCoordinates(); })
+          if (constructionStacksCoordinates(this.viewWidth, this.viewHeight)) {
+            this.CoordinateInput(true)
+            this.CoordinateInput(false)
+          } else {
+            Row({ space: 8 }) {
+              this.CoordinateInput(true)
+              this.CoordinateInput(false)
+            }.width('100%')
+          }
         } else {
           Text(t('app.construction.dependsOn', (this.activePoint()?.inputs ?? this.activeShape()?.inputs ?? []).join(', ')))
-            .fontSize(14).layoutWeight(1).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
+            .fontSize(14).width('100%').maxLines(4).textOverflow({ overflow: TextOverflow.Ellipsis })
             .fontColor(this.dark ? '#E2E8F0' : '#374151')
         }
       }
@@ -872,7 +892,7 @@ export struct ConstructionPanel {
             this.DockTabs(false)
             Scroll() {
               this.DockContents()
-            }.width('100%').layoutWeight(1).align(Alignment.TopStart)
+            }.width('100%').layoutWeight(1).align(Alignment.TopStart).scrollBar(BarState.Auto)
             if (this.zoomInDock()) {
               Row({ space: 4 }) { this.ZoomControls() }.width('100%').height(44).justifyContent(FlexAlign.Center)
             }
