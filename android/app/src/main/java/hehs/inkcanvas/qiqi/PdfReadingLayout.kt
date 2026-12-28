@@ -185,9 +185,12 @@ internal class PdfReadingLayout(
 
     private fun intermediate(a: Sample, b: Sample, t: Double): Sample {
         fun lerp(from: Float, to: Float) = from + (to - from) * t.toFloat()
-        return Sample(a.pos + (b.pos - a.pos) * t.toFloat(), lerp(a.pressure, b.pressure),
+        val sample = Sample(a.pos + (b.pos - a.pos) * t.toFloat(), lerp(a.pressure, b.pressure),
             lerp(a.width, b.width), (a.time + (b.time - a.time) * t).roundToLong(),
             lerp(a.tiltX, b.tiltX), lerp(a.tiltY, b.tiltY), a.hasPressure || b.hasPressure)
+        if (a.subMillisecond == 0f && b.subMillisecond == 0f) return sample
+        val time = (a.preciseTime + (b.preciseTime - a.preciseTime) * t).toFloat()
+        return sample.atTime(time.toDouble())
     }
 
     companion object {

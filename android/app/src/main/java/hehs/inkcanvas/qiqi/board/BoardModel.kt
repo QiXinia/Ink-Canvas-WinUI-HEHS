@@ -126,8 +126,16 @@ internal data class Affine(
 
 internal data class Sample(
     val pos: Vec, val pressure: Float = .5f, val width: Float = 0f, val time: Long = 0L,
-    val tiltX: Float = 0f, val tiltY: Float = 0f, val hasPressure: Boolean = false
-)
+    val tiltX: Float = 0f, val tiltY: Float = 0f, val hasPressure: Boolean = false, val subMillisecond: Float = 0f,
+) {
+    val preciseTime get() = time.toDouble() + subMillisecond
+
+    fun atTime(millis: Double): Sample {
+        val whole = millis.toLong()
+        val part = millis - whole.toDouble()
+        return copy(time = whole, subMillisecond = part.toFloat())
+    }
+}
 
 internal fun normalizeAngle(degrees: Float): Float = ((degrees % 360f + 540f) % 360f) - 180f
 
@@ -137,7 +145,7 @@ internal data class InkStyle(
     val color: Int = 0xff101828.toInt(), val width: Float = 3f, val taper: InkTaper = InkTaper.TAIL,
     val highlighter: Boolean = false, val highlighterAlpha: Int = 96,
     val elliptical: Boolean = false, val nibRotation: Float = 0f,
-    val wash: InkWash? = null, val seed: Int = 0
+    val wash: InkWash? = null, val seed: Int = 0, val writing: InkWritingOptions = InkWritingOptions.DEFAULT,
 ) {
     val displayColor get() = if (highlighter) (highlighterAlpha shl 24) or (color and 0xffffff) else color
     val effectiveTaper get() = if (highlighter) InkTaper.NONE else taper

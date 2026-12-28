@@ -227,6 +227,22 @@ class PageInkRecoveryTest {
         assertNull(cut.cut(original, maxFragments = 1))
     }
 
+    @Test fun editableRecoveryPreservesFractionalTimesFromThePenPathAndEraser() {
+        val source = fixture.pdf()
+        val original = pen().copy(samples = listOf(
+            Sample(Vec(40f, 200f), .2f, 8f, hasPressure = true).atTime(10.375),
+            Sample(Vec(640f, 200f), .8f, 12f, hasPressure = true).atTime(110.625),
+        ))
+        val target = PageInkTarget(source, 1, mapOf(0 to listOf(original)))
+        val cut = EraserSweep(Vec(340f, 130f), Vec(340f, 290f), 14f)
+        val pieces = checkNotNull(cut.erasePage(listOf(original), whole = false))
+        assertEquals(2, pieces.size)
+        assertTrue(pieces.all { it.samples.all { point -> point.subMillisecond != 0f } })
+        val (record, _) = store.read(target)
+        store.write(record, PageInkSnapshot(mapOf(0 to pieces)))
+        assertEquals(pieces, checkNotNull(store.read(target).second).changes.getValue(0))
+    }
+
     @Test fun appendOnlyRecordsStillReadAndWriteTheOriginalWireFormat() {
         val original = pen(100f)
         val retained = pen(200f)

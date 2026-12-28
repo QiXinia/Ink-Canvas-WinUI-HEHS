@@ -127,10 +127,11 @@ internal object SmartScriptEngine {
             if (!entry.changed || entry.points.any { !it.valid() }) continue
             val source = entry.source
             val hasPressure = source.samples.any(Sample::hasPressure)
-            val modulate = !preserveWidths && source.style.effectiveTaper != InkTaper.NONE && source.samples.size >= 4 &&
+            val polishWidth = !preserveWidths && source.style.writing.curve != PressureCurve.CONSTANT
+            val modulate = polishWidth && source.style.effectiveTaper != InkTaper.NONE && source.samples.size >= 4 &&
                 !hasPressure
             val scale = if (modulate) SmartScriptGeometry.widthScale(entry.points, source.style.width, strength) else null
-            val hardwareWidths = if (hasPressure && !preserveWidths && source.samples.size >= 5)
+            val hardwareWidths = if (hasPressure && polishWidth && source.samples.size >= 5)
                 SmartScriptGeometry.hardwareWidths(source.samples, strength) else null
             val samples = source.samples.mapIndexed { i, sample ->
                 val width = when {

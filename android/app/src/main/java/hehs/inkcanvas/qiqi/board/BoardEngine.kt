@@ -6,7 +6,7 @@ import kotlin.math.min
 
 /** UI-independent editor. Each user command publishes a new immutable page and one undo record. */
 internal class BoardEngine {
-    private data class State(val file: BoardFile, val token: Long)
+    private data class State(val file: BoardFile, val token: Long, val retainedSelection: Set<String>? = null)
     private val undo = ArrayDeque<State>()
     private val redo = ArrayDeque<State>()
     private var token = 0L
@@ -50,12 +50,12 @@ internal class BoardEngine {
         onChanged?.invoke()
     }
 
-    private fun change(next: BoardFile, selected: Set<String> = emptySet()): Boolean {
+    private fun change(next: BoardFile, selected: Set<String> = emptySet(), retainSelectionInHistory: Boolean = false): Boolean {
         if (!next.withinLimits()) {
             onLimitReached?.invoke()
             return false
         }
-        undo.addLast(State(file, token))
+        undo.addLast(State(file, token, selected.takeIf { retainSelectionInHistory && it.isNotEmpty() }))
         redo.clear()
         file = next
         token = ++revision
@@ -89,11 +89,11 @@ internal class BoardEngine {
     fun redo() = restore(redo, undo)
     private fun restore(source: ArrayDeque<State>, destination: ArrayDeque<State>) {
         val prior = source.pollLast() ?: return
-        destination.addLast(State(file, token))
+        destination.addLast(State(file, token, prior.retainedSelection))
         file = prior.file
         token = prior.token
         revision++
-        notify(emptySet())
+        notify(prior.retainedSelection.orEmpty())
     }
 
     fun setViewport(viewport: Vec) {
@@ -226,7 +226,9 @@ internal class BoardEngine {
             if (element is Stroke) refined[element.id]?.also { previous?.add(element) } ?: element else element
         }
         val next = file.changing(page.copy(elements = changed))
-        if (!automatic) return change(next, selection).also { if (it && previous != null) transition?.invoke(previous) }
+        if (!automatic) return change(next, selection, retainSelectionInHistory = true).also {
+            if (it && previous != null) transition?.invoke(previous)
+        }
         file = next
         token = ++revision
         notify()

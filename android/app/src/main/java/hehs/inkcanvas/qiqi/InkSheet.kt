@@ -645,7 +645,7 @@ internal class InkSheet(
     }
 
     fun slider(title: String, value: Int, range: IntRange, suffix: String = "", inline: Boolean = false,
-               changed: (Int) -> Unit) {
+               changed: (Int) -> Unit): (Int) -> Unit {
         val row = ui.row()
         val current = value.coerceIn(range)
         val number = ui.label(ui.strings.number(current) + suffix, 14f, ui.accent, true)
@@ -676,6 +676,11 @@ internal class InkSheet(
             row.setPadding(context.dp(6), context.dp(10), context.dp(6), 0)
             content.addView(row, MATCH_PARENT, WRAP_CONTENT)
             content.addView(slider, MATCH_PARENT, context.dp(48))
+        }
+        return { value ->
+            val shown = value.coerceIn(range)
+            slider.progress = shown - range.first
+            number.text = ui.strings.number(shown) + suffix
         }
     }
 }

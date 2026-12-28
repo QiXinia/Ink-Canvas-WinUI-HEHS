@@ -24,6 +24,7 @@ class InkBoard @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
     internal val smartPreview = SmartScriptPreview(::postInvalidateOnAnimation)
     private var handwriting: BoardSmartScript? = null
     internal var smartScriptTiming: ((SmartScriptWorkTiming) -> Unit)? = null
+    internal var writingOptions = InkWritingOptions.DEFAULT
     internal var smartScriptSettings = SmartScriptSettings()
         set(value) {
             if (field == value) return
@@ -143,7 +144,8 @@ class InkBoard @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
         return InkStyle(inkColor, penWidth, taper, tool == InkTool.HIGHLIGHTER, highlighterAlpha,
             elliptical = ellipticalNib && !wash && !tool.isShape,
             wash = if (wash) InkWash(washDryness, washAngle, washFlatness) else null,
-            seed = if (wash) Random.nextInt(1, Int.MAX_VALUE) else 0)
+            seed = if (wash) Random.nextInt(1, Int.MAX_VALUE) else 0,
+            writing = if (tool.isShape) InkWritingOptions.DEFAULT else writingOptions)
     }
 
     fun markSaved() = editor.markSaved()
@@ -180,14 +182,14 @@ class InkBoard @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
     internal fun beginInkGesture() { handwriting?.gestureStarted() }
 
     internal fun refineHandwriting(selectionOnly: Boolean, complete: (Boolean) -> Unit) {
-        handwriting().arrange(smartScriptSettings, selectionOnly, spacingOnly = false,
-            characterSpacing = null, lineSpacing = null, complete)
+        handwriting().arrange(smartScriptSettings, selectionOnly, complete)
     }
 
     internal fun adjustHandwritingSpacing(characters: Float?, lines: Float?, complete: (Boolean) -> Unit) {
-        handwriting().arrange(smartScriptSettings, onlySelection = true, spacingOnly = true,
-            characterSpacing = characters, lineSpacing = lines, complete)
+        handwriting().spaceSelection(characters, lines, smartScriptSettings.optimizeCjk, complete)
     }
+
+    internal fun handwritingSpacing() = handwriting?.spacing() ?: HandwritingSpacing.STANDARD
 
     private fun handwriting() = handwriting ?: BoardSmartScript(editor, { input.active }, smartScriptTiming, smartPreview::begin)
         .also { handwriting = it }
@@ -220,6 +222,7 @@ class InkBoard @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
 
     fun newDocument() {
         input.cancel()
+        handwriting?.resetDocument()
         renderer.clear()
         editor.load(BoardFile())
     }
@@ -227,6 +230,7 @@ class InkBoard @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
     fun load(input: InputStream) = load(BoardSnapshot.load(input))
     fun load(snapshot: BoardSnapshot) {
         input.cancel()
+        handwriting?.resetDocument()
         renderer.clear()
         editor.load(snapshot.document)
     }

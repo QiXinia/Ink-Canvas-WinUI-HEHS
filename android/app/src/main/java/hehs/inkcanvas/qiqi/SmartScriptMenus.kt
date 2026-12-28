@@ -17,18 +17,31 @@ internal fun BoardMenus.smartScript(selected: Boolean = false, back: (() -> Unit
             board.refineHandwriting(selected, ::completed)
         })
         if (selected) {
+            val spacing = board.handwritingSpacing()
             section(tr("settings.writing.smartScript.characterSpacing"))
             choices(
-                option("controls.selectionToolbar.charTighter", "FitWidth") { board.adjustHandwritingSpacing(.85f, null, ::completed) },
-                option("controls.selectionToolbar.charStandard") { board.adjustHandwritingSpacing(1f, null, ::completed) },
-                option("controls.selectionToolbar.charWider", "ZoomIn") { board.adjustHandwritingSpacing(1.20f, null, ::completed) },
+                option("controls.selectionToolbar.charTighter", "FitWidth", spacing.characters == .85f) {
+                    board.adjustHandwritingSpacing(.85f, null, ::completed)
+                },
+                option("controls.selectionToolbar.charStandard", selected = spacing.characters == null) {
+                    board.adjustHandwritingSpacing(1f, null, ::completed)
+                },
+                option("controls.selectionToolbar.charWider", "ZoomIn", spacing.characters == 1.20f) {
+                    board.adjustHandwritingSpacing(1.20f, null, ::completed)
+                },
                 columns = 3
             )
             section(tr("settings.writing.smartScript.lineSpacing"))
             choices(
-                option("controls.selectionToolbar.lineTighter", "FitHeight") { board.adjustHandwritingSpacing(null, .88f, ::completed) },
-                option("controls.selectionToolbar.lineStandard") { board.adjustHandwritingSpacing(null, 1f, ::completed) },
-                option("controls.selectionToolbar.lineWider", "ZoomIn") { board.adjustHandwritingSpacing(null, 1.18f, ::completed) },
+                option("controls.selectionToolbar.lineTighter", "FitHeight", spacing.lines == .88f) {
+                    board.adjustHandwritingSpacing(null, .88f, ::completed)
+                },
+                option("controls.selectionToolbar.lineStandard", selected = spacing.lines == null) {
+                    board.adjustHandwritingSpacing(null, 1f, ::completed)
+                },
+                option("controls.selectionToolbar.lineWider", "ZoomIn", spacing.lines == 1.18f) {
+                    board.adjustHandwritingSpacing(null, 1.18f, ::completed)
+                },
                 columns = 3
             )
         } else {

@@ -267,7 +267,6 @@ internal object SmartScriptGeometry {
 
 internal fun Vec.smartDot(other: Vec) = x * other.x + y * other.y
 internal fun Vec.lengthSquared() = smartDot(this)
-internal fun mix(first: Vec, second: Vec, t: Float) = first * (1f - t) + second * t
 
 internal fun smartBounds(points: List<Vec>, baseWidth: Float): Box {
     var left = points.first().x

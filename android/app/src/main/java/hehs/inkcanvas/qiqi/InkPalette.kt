@@ -36,7 +36,8 @@ internal fun parseInkColor(value: String): Int? {
 }
 
 /** Matches the Windows sample geometry and uses the same brush as handwriting. */
-internal class InkSamplePreview(context: Context, private val dark: Boolean, private val marker: Boolean = false) : View(context) {
+internal class InkSamplePreview(context: Context, private val dark: Boolean, private val marker: Boolean = false,
+                                private val devicePressure: Boolean = false) : View(context) {
     private val painter = InkPainter()
     private val checks = Paint()
     private var sample: Stroke? = null
@@ -66,9 +67,11 @@ internal class InkSamplePreview(context: Context, private val dark: Boolean, pri
             val t = i / 40f
             val point = Vec(inset + (width - inset * 2) * t, height / 2f + amplitude * sin(2 * PI * t).toFloat())
             previous?.let { time += point.distance(it) / (.08f + 2.5f * t * t) }
-            pen.add(Sample(point, time = time.roundToLong()))
+            pen.add(Sample(point, pressure = if (devicePressure) .12f + .8f * t else .5f,
+                time = time.roundToLong(), hasPressure = devicePressure))
             previous = point
         }
+        pen.complete()
         return Stroke(pen.samples, style, id = "brush-preview")
     }
 

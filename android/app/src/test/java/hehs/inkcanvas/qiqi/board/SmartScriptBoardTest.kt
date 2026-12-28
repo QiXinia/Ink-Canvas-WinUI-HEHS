@@ -256,6 +256,71 @@ class SmartScriptBoardTest {
         assertTrue(SmartScriptTopology.preserve(raw, middle.associate { it.id to move(it, 12f) }, limitShift = true).isEmpty())
     }
 
+    @Test fun repeatedSpacingUsesOneBaselineAndUndoRestoresTheSelectionAndBothPresets() = withBoard { board ->
+        val firstLine = CjkFixture().strokes(.25f)
+        val secondLine = firstLine.mapIndexed { i, stroke -> stroke.copy(id = newId(), order = 9L + i,
+            samples = stroke.samples.map { it.copy(pos = it.pos + Vec(0f, 115f)) }) }
+        val original = firstLine + secondLine
+        board.editor.load(BoardFile(Deck(listOf(BoardPage(elements = original)))))
+        board.selectAll()
+        val selection = board.editor.selection
+        fun adjust(characters: Float?, lines: Float?): Boolean {
+            var applied: Boolean? = null
+            board.adjustHandwritingSpacing(characters, lines) { applied = it }
+            waitFor { applied != null }
+            return applied == true
+        }
+        fun x(ink: List<Stroke>) = ink.map { it.samples.map { point -> point.pos.x } }
+        fun y(ink: List<Stroke>) = ink.map { it.samples.map { point -> point.pos.y } }
+
+        assertTrue(adjust(1.20f, null))
+        val characters = board.exportStrokes()
+        assertTrue(x(original) != x(characters))
+        assertEquals(y(original), y(characters))
+        val revision = board.revision
+        assertEquals(false, adjust(1.20f, null))
+        assertEquals(revision, board.revision)
+        assertTrue(adjust(null, 1.18f))
+        val combined = board.exportStrokes()
+        assertEquals(x(characters), x(combined))
+        assertTrue(y(characters) != y(combined))
+        assertEquals(HandwritingSpacing(1.20f, 1.18f), board.handwritingSpacing())
+        assertTrue(adjust(1f, null))
+        assertEquals(x(original), x(board.exportStrokes()))
+        assertEquals(y(combined), y(board.exportStrokes()))
+        assertTrue(adjust(null, 1f))
+        assertEquals(original, board.exportStrokes())
+        board.undo()
+        assertEquals(selection, board.editor.selection)
+        assertEquals(HandwritingSpacing(lines = 1.18f), board.handwritingSpacing())
+        board.undo()
+        assertEquals(selection, board.editor.selection)
+        assertEquals(combined, board.exportStrokes())
+        board.redo()
+        board.redo()
+        assertEquals(selection, board.editor.selection)
+        assertEquals(original, board.exportStrokes())
+    }
+
+    @Test fun allPenPathModesFlushThroughInputWithoutActivatingSmartScript() = withBoard { board ->
+        val points = listOf(Vec(48f, 112f), Vec(76f, 115f), Vec(102f, 105f), Vec(121f, 123f), Vec(137f, 146f))
+        assertEquals(SmartScriptMode.OFF, board.smartScriptSettings.mode)
+        for (path in StrokePathMode.entries) {
+            board.newDocument()
+            board.writingOptions = InkWritingOptions(path, PressureCurve.CONSTANT, PressureCalibration(.1f, .85f, 1.2f))
+            motion(board, MotionEvent.ACTION_DOWN, 0, points.first())
+            for (i in 1..3) motion(board, MotionEvent.ACTION_MOVE, i * 15L, points[i])
+            assertTrue(board.exportStrokes().isEmpty())
+            motion(board, MotionEvent.ACTION_UP, 60, points.last())
+            val ink = board.exportStrokes().single()
+            assertEquals(board.writingOptions, ink.style.writing)
+            assertTrue(ink.samples.last().pos.distance(points.last()) < .08f)
+            assertEquals(path == StrokePathMode.SIMPLE, ink.samples.size == points.size)
+            shadowOf(Looper.getMainLooper()).idleFor(450, TimeUnit.MILLISECONDS)
+            assertEquals(ink, board.exportStrokes().single())
+        }
+    }
+
     private class CjkFixture {
         private val data = run {
             val name = "shared/mobile/ink-continuous.json"

@@ -31,10 +31,12 @@ internal object StrokeJson {
             val row = rows.getJSONArray(i)
             val xy = Vec(row.number(0, Float.NaN), row.number(1, Float.NaN))
             require(row.length() >= 4 && xy.valid()) { "Invalid stroke point" }
+            val time = row.optLong(4, 0L)
+            val fraction = (row.optDouble(4, time.toDouble()) - time).takeIf { it > -1 && it < 1 }?.toFloat() ?: 0f
             points.add(Sample(
                 xy, row.number(2, .5f).coerceIn(0f, 1f), row.number(3).coerceIn(0f, 10_000f),
-                row.optLong(4, 0L), row.number(5).coerceIn(-90f, 90f),
-                row.number(6).coerceIn(-90f, 90f), row.number(7) > 0f
+                time, row.number(5).coerceIn(-90f, 90f),
+                row.number(6).coerceIn(-90f, 90f), row.number(7) > 0f, fraction
             ))
         }
         val style = InkStyle(
@@ -49,7 +51,14 @@ internal object StrokeJson {
                 InkWash(it.numeric("Dryness", .42f).coerceIn(0f, 1f),
                     it.numeric("Angle", 44f).coerceIn(-180f, 180f),
                     it.numeric("Flatness", .44f).coerceIn(0f, .9f))
-            }, seed = obj.optInt("InkWashSeed")
+            }, seed = obj.optInt("InkWashSeed"),
+            writing = InkWritingOptions(
+                StrokePathMode.entries.getOrNull(obj.optInt("PathMode")) ?: StrokePathMode.SIMPLE,
+                PressureCurve.entries.getOrNull(obj.optInt("PressureCurve")) ?: PressureCurve.LINEAR,
+                obj.optJSONObject("PressureCalibration")?.let {
+                    PressureCalibration(it.numeric("Min", 0f), it.numeric("Max", 1f), it.numeric("Sensitivity", 1f)).normalized()
+                } ?: PressureCalibration.DEFAULT,
+            ),
         )
         val frame = obj.optJSONArray("ObjectFrame")?.let { data ->
             val rect = Box(data.number(0), data.number(1), data.number(2), data.number(3))
@@ -69,7 +78,9 @@ internal object StrokeJson {
             ShapeSource(group, provider, definition, contours)
         }
         val restored = if (points.all { it.width == 0f && !it.hasPressure } && !obj.optBoolean("Shape")) {
-            BrushDynamics(style, filterPositions = false).also { points.forEach(it::add) }.restoreLegacyPressure()
+            val legacyStyle = style.copy(writing = InkWritingOptions.DEFAULT)
+            val widths = BrushDynamics(legacyStyle, filterPositions = false).also { points.forEach(it::add) }.restoreLegacyPressure()
+            points.mapIndexed { index, point -> point.copy(width = widths[index].width) }
         } else points
         return Stroke(restored, style, obj.optInt("InkLayerIndex").coerceIn(0, MAX_LAYERS - 1),
             obj.optBoolean("Shape"), source, frame, obj.order(), obj.guid())
@@ -78,7 +89,8 @@ internal object StrokeJson {
     fun write(stroke: Stroke, portable: Boolean = false): JSONObject {
         val points = JSONArray()
         for (p in stroke.samples) {
-            val row = JSONArray().put(p.pos.x).put(p.pos.y).put(p.pressure).put(p.width).put(p.time)
+            val row = JSONArray().put(p.pos.x).put(p.pos.y).put(p.pressure).put(p.width)
+            if (p.subMillisecond == 0f) row.put(p.time) else row.put(p.preciseTime)
             if (p.hasPressure || p.tiltX != 0f || p.tiltY != 0f) {
                 row.put(p.tiltX).put(p.tiltY).put(if (p.hasPressure) 1 else 0)
             }
@@ -100,6 +112,12 @@ internal object StrokeJson {
                 .put("Flatness", it.flatness))
         }
         if (style.seed != 0) obj.put("InkWashSeed", style.seed)
+        val writing = style.writing
+        if (writing.path != StrokePathMode.SIMPLE) obj.put("PathMode", writing.path.ordinal)
+        if (writing.curve != PressureCurve.LINEAR) obj.put("PressureCurve", writing.curve.ordinal)
+        val calibration = writing.calibration.normalized()
+        if (!calibration.isDefault) obj.put("PressureCalibration", JSONObject().put("Min", calibration.min)
+            .put("Max", calibration.max).put("Sensitivity", calibration.sensitivity))
         if (!portable) {
             obj.put("Id", stroke.id)
                 .put("InkLayerIndex", stroke.layer)

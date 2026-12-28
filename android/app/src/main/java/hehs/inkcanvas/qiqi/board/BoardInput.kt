@@ -213,7 +213,7 @@ internal class BoardInput(
                 val active = brush ?: return
                 val packet = packet(event, index, history, point)
                 if (distance > .15f || (stylus && event.actionMasked == MotionEvent.ACTION_MOVE &&
-                    abs(active.samples.last().pressure - packet.pressure) > .025f)) active.add(packet)
+                    abs(active.lastInputPressure - packet.pressure) > .025f)) active.add(packet)
                 else return
             }
             Mode.ERASE -> if (distance > .01f) erase(point)
@@ -290,7 +290,10 @@ internal class BoardInput(
         val tap = secondary < 0 && origin.distance(event.position(index)) <= 4f * dp
         var shapeCommitted = false
         when (mode) {
-            Mode.PEN -> brush?.let { board.commitInk(Stroke(it.samples.toList(), style)) }
+            Mode.PEN -> brush?.let {
+                it.complete()
+                board.commitInk(Stroke(it.samples.toList(), style))
+            }
             Mode.SHAPE -> if (!tap) {
                 val draft = shapeDraft
                 val paths = currentShape(draft)

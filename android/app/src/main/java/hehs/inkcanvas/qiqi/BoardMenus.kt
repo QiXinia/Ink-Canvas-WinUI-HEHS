@@ -8,9 +8,13 @@ import hehs.inkcanvas.qiqi.board.BoardBackground
 import hehs.inkcanvas.qiqi.board.DEFAULT_POLYGON_SIDES
 import hehs.inkcanvas.qiqi.board.InkTaper
 import hehs.inkcanvas.qiqi.board.InkTool
+import hehs.inkcanvas.qiqi.board.InkWritingOptions
 import hehs.inkcanvas.qiqi.board.POLYGON_SIDES
+import hehs.inkcanvas.qiqi.board.PressureCalibration
+import hehs.inkcanvas.qiqi.board.PressureCurve
 import hehs.inkcanvas.qiqi.board.SmartScriptMode
 import hehs.inkcanvas.qiqi.board.SmartScriptSettings
+import hehs.inkcanvas.qiqi.board.StrokePathMode
 import hehs.inkcanvas.qiqi.board.isHyperbola
 import hehs.inkcanvas.qiqi.board.isShape
 import hehs.inkcanvas.qiqi.board.needsSecondDrag
@@ -84,6 +88,12 @@ internal class BoardMenus(internal val host: MainActivity) {
         board.penTaper = InkTaper.entries.firstOrNull { it.name == prefs.getString("taper", "") }
             ?: InkTaper.TAIL
         board.polygonSides = prefs.getInt("polygon-sides", DEFAULT_POLYGON_SIDES)
+        board.writingOptions = InkWritingOptions(
+            path = StrokePathMode.entries.getOrNull(prefs.getInt("strokePathMode", 0)) ?: StrokePathMode.SIMPLE,
+            curve = PressureCurve.entries.getOrNull(prefs.getInt("pressureCurve", 0)) ?: PressureCurve.LINEAR,
+            calibration = PressureCalibration(prefs.getFloat("pressureMin", 0f), prefs.getFloat("pressureMax", 1f),
+                prefs.getFloat("pressureSensitivity", 1f)).normalized(),
+        )
         board.smartScriptSettings = SmartScriptSettings(
             mode = SmartScriptMode.entries.firstOrNull { it.name == prefs.getString("smartScript", null) }
                 ?: SmartScriptMode.OFF,
@@ -119,6 +129,12 @@ internal class BoardMenus(internal val host: MainActivity) {
             putFloat("angle", board.washAngle)
             putFloat("flatness", board.washFlatness)
             putBoolean("nib", board.ellipticalNib)
+            val writing = board.writingOptions
+            putInt("strokePathMode", writing.path.ordinal)
+            putInt("pressureCurve", writing.curve.ordinal)
+            putFloat("pressureMin", writing.calibration.min)
+            putFloat("pressureMax", writing.calibration.max)
+            putFloat("pressureSensitivity", writing.calibration.sensitivity)
             val smart = board.smartScriptSettings
             putString("smartScript", smart.mode.name)
             putFloat("smartScriptCharacterSpacing", smart.characterSpacing)

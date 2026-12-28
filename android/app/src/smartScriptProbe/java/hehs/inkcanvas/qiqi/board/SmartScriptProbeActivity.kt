@@ -74,7 +74,11 @@ class SmartScriptProbeActivity : Activity() {
         frameThread.start()
         window.addOnFrameMetricsAvailableListener(frames, Handler(frameThread.looper))
         main.postDelayed({
-            if (intent.getBooleanExtra("topology", false)) proveConnections() else runProfile(0)
+            when {
+                intent.getBooleanExtra("writing", false) -> proveWritingPipeline(board, filesDir)
+                intent.getBooleanExtra("topology", false) -> proveConnections()
+                else -> runProfile(0)
+            }
         }, 750)
     }
 

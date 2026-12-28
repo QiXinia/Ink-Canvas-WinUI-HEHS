@@ -367,6 +367,10 @@ private fun BoardMenus.settingsMenu(back: (() -> Unit)?) {
         )
         command(option("controls.boardPenPalette.inkOptionsTitle", "PenPalette") { penOptions { settingsMenu(back) } },
             opensMenu = true)
+        command(option("settings.writing.pathMode.title", "DialShape3") { pathModeSettings { settingsMenu(back) } },
+            detail = tr(board.writingOptions.path.label), opensMenu = true)
+        command(option("settings.writing.pressureCurve.title", "PenPalette") { pressureSettings { settingsMenu(back) } },
+            detail = tr(board.writingOptions.curve.label), opensMenu = true)
         command(option("settings.writing.smartScript.title", "Assistant") { smartScript { settingsMenu(back) } },
             detail = tr(board.smartScriptSettings.mode.label), opensMenu = true)
         command(option("board.toolbar.eraser", "EraseTool") { eraserOptions { settingsMenu(back) } },

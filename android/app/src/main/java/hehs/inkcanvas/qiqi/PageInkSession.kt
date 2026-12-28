@@ -17,6 +17,7 @@ import hehs.inkcanvas.qiqi.board.InkPainter
 import hehs.inkcanvas.qiqi.board.InkStyle
 import hehs.inkcanvas.qiqi.board.InkTaper
 import hehs.inkcanvas.qiqi.board.InkTool
+import hehs.inkcanvas.qiqi.board.InkWritingOptions
 import hehs.inkcanvas.qiqi.board.MAX_POINTS
 import hehs.inkcanvas.qiqi.board.Stroke
 import hehs.inkcanvas.qiqi.board.Vec
@@ -448,7 +449,7 @@ internal class PageInkSession(
         last = point
         brush?.let {
             val packet = event.inkSample(index, history, point, stylus, start)
-            if (stationary && abs(it.samples.last().pressure - packet.pressure) <= .025f) return
+            if (stationary && abs(it.lastInputPressure - packet.pressure) <= .025f) return
             if (it.samples.size >= MAX_POINTS) { clipped = true; return }
             it.add(packet)
         }
@@ -478,16 +479,19 @@ internal class PageInkSession(
     private fun commit(): Boolean {
         erasing?.let { return journal.change(it) }
         val pen = brush?.takeIf { it.samples.isNotEmpty() } ?: return true
+        pen.complete()
+        if (pen.samples.size > MAX_POINTS) return false
         val segments = try {
             reading?.split(page, pen.samples) ?: listOf(PdfInkPart(page, pen.samples.toList()))
         } catch (_: MediaLimitException) {
             return false
         }
+        val resolvedStyle = pen.style.copy(writing = InkWritingOptions.DEFAULT)
         val next = segments.groupBy { it.page }.mapValues { (index, parts) ->
             val old = journal.strokes(index)
             val layer = old.maxOfOrNull(Stroke::layer) ?: 0
             var order = (old.maxOfOrNull { it.order ?: 0L } ?: 0L).coerceAtMost(Long.MAX_VALUE - parts.size)
-            old + parts.map { Stroke(it.samples, pen.style, layer = layer, order = ++order) }
+            old + parts.map { Stroke(it.samples, resolvedStyle, layer = layer, order = ++order) }
         }
         return journal.change(next)
     }

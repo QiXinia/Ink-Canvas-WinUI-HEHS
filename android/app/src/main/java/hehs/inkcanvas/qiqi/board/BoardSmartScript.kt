@@ -8,6 +8,10 @@ import java.util.concurrent.Executors
 internal data class SmartScriptWorkTiming(val automatic: Boolean, val contextual: Boolean,
                                          val work: Long, val writeBack: Long, val applied: Boolean)
 
+internal data class HandwritingSpacing(val characters: Float? = null, val lines: Float? = null) {
+    companion object { val STANDARD = HandwritingSpacing() }
+}
+
 internal class BoardSmartScript(private val editor: BoardEngine, private val inputActive: () -> Boolean,
                                 private val timing: ((SmartScriptWorkTiming) -> Unit)? = null,
                                 private val show: ((List<Stroke>, Map<String, Stroke>, Boolean) -> Unit)? = null) : AutoCloseable {
@@ -18,9 +22,12 @@ internal class BoardSmartScript(private val editor: BoardEngine, private val inp
     private data class Request(
         val page: PageVersion, val revision: Long, val settings: Int, val automatic: Boolean,
         val selection: Set<String>?, val calculate: () -> Map<String, Stroke>, val complete: ((Boolean) -> Unit)? = null,
-        val idleTicket: Int? = null,
+        val idleTicket: Int? = null, val retrySpacing: (() -> Unit)? = null,
     )
     private data class Completed(val request: Request, val changes: Map<String, Stroke>, val work: Long)
+    private data class SpacingState(
+        val page: PageVersion, val selection: Set<String>, val baseline: List<Element>, val spacing: HandwritingSpacing,
+    )
 
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor()
@@ -33,6 +40,7 @@ internal class BoardSmartScript(private val editor: BoardEngine, private val inp
     private val recent = ArrayList<Stroke>(SmartScriptEngine.RECENT_LIMIT)
     private val settled = ArrayDeque<Stroke>()
     private val displayed = HashMap<String, Stroke>()
+    private val spacingStates = ArrayDeque<SpacingState>()
     private var trackedPage: PageVersion? = null
     private var idleOptions: SmartScriptOptions? = null
     private val settle = Runnable(::settleBatch)
@@ -96,8 +104,7 @@ internal class BoardSmartScript(private val editor: BoardEngine, private val inp
                 limitShift = options.characterSpacing == 1f && options.lineSpacing == 1f) }))
     }
 
-    fun arrange(settings: SmartScriptSettings, onlySelection: Boolean, spacingOnly: Boolean,
-                characterSpacing: Float?, lineSpacing: Float?, complete: (Boolean) -> Unit) {
+    fun arrange(settings: SmartScriptSettings, onlySelection: Boolean, complete: (Boolean) -> Unit) {
         gestureStarted()
         clearContext()
         val version = version()
@@ -109,16 +116,74 @@ internal class BoardSmartScript(private val editor: BoardEngine, private val inp
             val targets = strokes.filter { stroke ->
                 if (selected == null) stroke.layer == version.layer else stroke.id in selected
             }
-            val changes = if (spacingOnly) SmartScriptEngine.adjustSpacing(targets, characterSpacing, lineSpacing, settings.optimizeCjk)
-                else SmartScriptEngine.refine(targets, options)
+            val changes = SmartScriptEngine.refine(targets, options)
             val contacts = if (selected == null || changes.isEmpty()) targets else {
                 val layers = changes.values.mapTo(HashSet(), Stroke::layer)
                 strokes.filter { it.layer in layers }
             }
             SmartScriptTopology.preserve(contacts, changes,
-                limitShift = !spacingOnly && options.characterSpacing == 1f && options.lineSpacing == 1f,
-                spacingTargets = if (spacingOnly) targets.mapTo(HashSet(), Stroke::id) else null)
+                limitShift = options.characterSpacing == 1f && options.lineSpacing == 1f)
         }, complete = complete))
+    }
+
+    fun spacing() = matchingSpacing(version(), editor.selection)?.spacing ?: HandwritingSpacing.STANDARD
+
+    fun spaceSelection(characters: Float?, lines: Float?, optimizeCjk: Boolean, complete: (Boolean) -> Unit) {
+        val page = version()
+        val selected = editor.selection
+        if (selected.isEmpty()) { complete(false); return }
+        gestureStarted()
+        clearContext()
+        val previous = matchingSpacing(page, selected)
+        val initial = previous?.baseline ?: page.elements
+        val before = previous?.spacing ?: HandwritingSpacing.STANDARD
+        val next = HandwritingSpacing(
+            characters?.takeUnless { it == 1f } ?: before.characters.takeIf { characters == null },
+            lines?.takeUnless { it == 1f } ?: before.lines.takeIf { lines == null },
+        )
+        if (next == before) { complete(false); return }
+        submit(Request(page, editor.revision, generation, automatic = false, selection = selected,
+            calculate = { spaceFromBaseline(initial, page.elements, selected, next, optimizeCjk) },
+            complete = { applied ->
+                if (applied) {
+                    if (previous == null) rememberSpacing(SpacingState(page, selected, initial, before))
+                    rememberSpacing(SpacingState(version(), selected, initial, next))
+                }
+                complete(applied)
+            }, retrySpacing = { spaceSelection(characters, lines, optimizeCjk, complete) }))
+    }
+
+    private fun spaceFromBaseline(initial: List<Element>, current: List<Element>, selected: Set<String>,
+                                  spacing: HandwritingSpacing, optimizeCjk: Boolean): Map<String, Stroke> {
+        val targets = initial.filterIsInstance<Stroke>().filter { it.id in selected }
+        val layers = targets.mapTo(HashSet(), Stroke::layer)
+        val contacts = initial.filterIsInstance<Stroke>().filter { it.layer in layers }
+        val horizontal = spacing.characters?.let { SmartScriptEngine.adjustSpacing(targets, it, null, optimizeCjk) }.orEmpty()
+        val vertical = spacing.lines?.let { SmartScriptEngine.adjustSpacing(targets, null, it, optimizeCjk) }.orEmpty()
+        val proposals = buildMap {
+            for (stroke in targets) {
+                val x = horizontal[stroke.id]
+                val y = vertical[stroke.id]
+                if (x == null && y == null) continue
+                put(stroke.id, stroke.copy(samples = stroke.samples.mapIndexed { i, sample ->
+                    sample.copy(pos = Vec(x?.samples?.get(i)?.pos?.x ?: sample.pos.x,
+                        y?.samples?.get(i)?.pos?.y ?: sample.pos.y))
+                }))
+            }
+        }
+        val adjusted = SmartScriptTopology.preserve(contacts, proposals, spacingTargets = selected)
+        if (proposals.isNotEmpty() && adjusted.isEmpty()) return emptyMap()
+        val currentById = current.filterIsInstance<Stroke>().associateBy(Stroke::id)
+        return targets.associate { it.id to (adjusted[it.id] ?: it) }.filter { (id, result) -> currentById[id] != result }
+    }
+
+    private fun matchingSpacing(page: PageVersion, selected: Set<String>) = spacingStates.lastOrNull {
+        it.page.same(page) && it.selection == selected
+    }
+
+    private fun rememberSpacing(state: SpacingState) {
+        spacingStates.addLast(state)
+        if (spacingStates.size > 80) spacingStates.removeFirst()
     }
 
     fun gestureFinished() {
@@ -144,16 +209,23 @@ internal class BoardSmartScript(private val editor: BoardEngine, private val inp
                 if (closed) return@post
                 val next = queued
                 queued = null
-                if (current(request) && !(request.automatic && next?.automatic == false)) {
-                    if (inputActive()) delayed = finished
-                    else apply(finished)
+                val applied = if (current(request) && !(request.automatic && next?.automatic == false)) {
+                    if (inputActive()) {
+                        delayed = finished
+                        false
+                    } else apply(finished)
                 } else {
                     timing?.invoke(SmartScriptWorkTiming(request.automatic, request.idleTicket != null,
                         finished.work, 0L, applied = false))
                     request.complete?.invoke(false)
+                    false
                 }
                 if (next != null) {
-                    if (current(next)) submit(next) else next.complete?.invoke(false)
+                    if (current(next)) submit(next)
+                    else if (applied && request.retrySpacing != null && next.retrySpacing != null &&
+                        next.settings == generation && next.page.same(request.page) && next.selection == editor.selection) {
+                        next.retrySpacing.invoke()
+                    } else next.complete?.invoke(false)
                 }
             }
         }
@@ -164,7 +236,7 @@ internal class BoardSmartScript(private val editor: BoardEngine, private val inp
         (request.idleTicket == null || request.idleTicket == idleGeneration) &&
         (request.selection == null || request.selection == editor.selection)
 
-    private fun apply(result: Completed) {
+    private fun apply(result: Completed): Boolean {
         val (request, changes, work) = result
         val started = if (timing == null) 0L else System.nanoTime()
         // Keep transitions short and cheap even when the user organizes an entire large layer.
@@ -178,6 +250,7 @@ internal class BoardSmartScript(private val editor: BoardEngine, private val inp
         timing?.invoke(SmartScriptWorkTiming(request.automatic, request.idleTicket != null,
             work, System.nanoTime() - started, accepted))
         request.complete?.invoke(accepted)
+        return accepted
     }
 
     private fun version() = PageVersion(editor.file.inSide, editor.file.deck.index, editor.page.layer, editor.page.elements)
@@ -200,9 +273,14 @@ internal class BoardSmartScript(private val editor: BoardEngine, private val inp
         settled.clear()
     }
 
+    fun resetDocument() {
+        invalidate(clearHistory = true)
+        spacingStates.clear()
+    }
+
     override fun close() {
         closed = true
-        invalidate(clearHistory = true)
+        resetDocument()
         worker.shutdownNow()
     }
 }

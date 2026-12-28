@@ -157,12 +157,14 @@ internal class EraserSweep(private val from: Vec, private val to: Vec, private v
         return fragments.takeIf { it.size <= maxFragments }
     }
 
-    private fun between(a: Sample, b: Sample, t: Float) = Sample(
-        a.pos + (b.pos - a.pos) * t, a.pressure + (b.pressure - a.pressure) * t,
-        a.width + (b.width - a.width) * t, (a.time + (b.time - a.time) * t.toDouble()).toLong(),
-        a.tiltX + (b.tiltX - a.tiltX) * t, a.tiltY + (b.tiltY - a.tiltY) * t,
-        a.hasPressure || b.hasPressure
-    )
+    private fun between(a: Sample, b: Sample, t: Float): Sample {
+        val sample = Sample(a.pos + (b.pos - a.pos) * t, a.pressure + (b.pressure - a.pressure) * t,
+            a.width + (b.width - a.width) * t, (a.time + (b.time - a.time) * t.toDouble()).toLong(),
+            a.tiltX + (b.tiltX - a.tiltX) * t, a.tiltY + (b.tiltY - a.tiltY) * t, a.hasPressure || b.hasPressure)
+        if (a.subMillisecond == 0f && b.subMillisecond == 0f) return sample
+        val time = (a.preciseTime + (b.preciseTime - a.preciseTime) * t).toFloat()
+        return sample.atTime(time.toDouble())
+    }
 
     private fun range(a: Sample, b: Sample): ClosedFloatingPointRange<Float>? {
         val half = .5f * max(a.width, b.width)
@@ -207,3 +209,4 @@ internal class EraserSweep(private val from: Vec, private val to: Vec, private v
         return if (start < end) start..end else null
     }
 }
+internal fun mix(first: Vec, second: Vec, t: Float) = first * (1f - t) + second * t

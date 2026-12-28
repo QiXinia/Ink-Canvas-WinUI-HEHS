@@ -19,7 +19,6 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.UUID
 import kotlin.math.abs
-import kotlin.math.roundToLong
 
 internal data class PdfPayload(
     val data: ByteArray,
@@ -123,7 +122,7 @@ internal object PdfInkBinary {
                 data.scalar(sample.pos.y)
                 data.scalar(sample.pressure)
                 data.scalar(sample.width)
-                data.scalar(sample.time.toFloat())
+                data.scalar(sample.preciseTime.toFloat())
                 data.writeBoolean(sample.hasPressure)
                 data.scalar(sample.tiltX)
                 data.scalar(sample.tiltY)
@@ -202,7 +201,8 @@ internal object PdfInkBinary {
                 val x = if (version >= ICK3) reader.scalar() else 0f
                 val y = if (version >= ICK3) reader.scalar() else 0f
                 require(abs(x) <= 180 && abs(y) <= 180)
-                Sample(pos, pressure.coerceIn(0f, 1f), thickness, time.roundToLong(), x, y, reported)
+                Sample(pos, pressure.coerceIn(0f, 1f), thickness, tiltX = x, tiltY = y, hasPressure = reported)
+                    .atTime(time.toDouble())
             }
             val layer = if (payload.layers.size == count)
                 payload.layers[index].toInt().takeIf { it in 0 until MAX_LAYERS } ?: 0 else 0
