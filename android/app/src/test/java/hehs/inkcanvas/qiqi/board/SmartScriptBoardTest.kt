@@ -139,6 +139,82 @@ class SmartScriptBoardTest {
         assertEquals(before + 1, board.revision)
     }
 
+    @Test fun widthAndSettingsChangesDiscardPendingRefinementAndKeepCompletedInkIntact() = withBoard { board ->
+        val timings = mutableListOf<SmartScriptWorkTiming>()
+        board.smartScriptTiming = { timings += it }
+        board.smartScriptSettings = SmartScriptSettings(mode = SmartScriptMode.STRONG)
+
+        val first = turn(25f, 75f)
+        board.commitInk(first)
+        board.penWidth = 6f
+        waitFor { timings.size == 1 }
+        assertFalse(timings.single().applied)
+        assertEquals(first.samples, board.exportStrokes().single().samples)
+
+        val second = turn(70f, 80f).let { it.copy(style = it.style.copy(width = board.penWidth)) }
+        board.commitInk(second)
+        board.smartScriptSettings = board.smartScriptSettings.copy(optimizeCjk = false)
+        waitFor { timings.size == 2 }
+        assertFalse(timings.last().applied)
+        assertEquals(listOf(first.samples, second.samples), board.exportStrokes().map(Stroke::samples))
+
+        val third = turn(160f, 90f).let { it.copy(style = it.style.copy(width = board.penWidth)) }
+        board.commitInk(third)
+        waitFor { timings.size == 3 }
+        assertTrue(timings.last().applied)
+        shadowOf(Looper.getMainLooper()).idleFor(400, TimeUnit.MILLISECONDS)
+        assertTrue(timings.none(SmartScriptWorkTiming::contextual))
+        board.undo()
+        assertEquals(listOf(first.samples, second.samples), board.exportStrokes().map(Stroke::samples))
+    }
+
+    @Test fun oversizedInkIsCommittedVerbatimAndProtectsNearbyInkWhileFarInkCanRefine() = withBoard { board ->
+        val timings = mutableListOf<SmartScriptWorkTiming>()
+        board.smartScriptTiming = { timings += it }
+        val settings = SmartScriptSettings(mode = SmartScriptMode.STRONG)
+        board.smartScriptSettings = settings
+        val oversized = dense(turn(25f, 75f), SmartScriptEngine.ONLINE_STROKE_POINTS + 1)
+        val nearby = turn(46f, 88f)
+        val distant = turn(165f, 370f)
+        assertTrue(SmartScriptEngine.online(oversized, emptyList(), settings.options()).isEmpty())
+        assertTrue(SmartScriptEngine.online(nearby, listOf(oversized), settings.options()).isEmpty())
+
+        board.commitInk(oversized)
+        assertEquals(oversized.samples, board.exportStrokes().single().samples)
+        assertTrue(timings.isEmpty())
+        board.commitInk(nearby)
+        waitFor { timings.size == 1 }
+        assertFalse(timings.single().applied)
+        assertEquals(nearby.samples, board.exportStrokes().last().samples)
+
+        board.commitInk(distant)
+        waitFor { timings.size == 2 }
+        assertTrue(timings.last().applied)
+        assertNotEquals(distant.samples, board.exportStrokes().last().samples)
+        board.undo()
+        assertEquals(listOf(oversized.samples, nearby.samples), board.exportStrokes().map(Stroke::samples))
+    }
+
+    @Test fun onlinePointBudgetAccepts12000AndSkipsMoreWithoutEditingRawInk() {
+        val latest = dense(turn(60f, 85f), 1_000)
+        val recent = List(11) { index -> dense(turn(15f + index * 9f, 77f), 1_000) }
+        val shape = dense(turn(22f, 83f, shape = true), 2_000)
+        val otherLayer = dense(turn(60f, 82f), 2_000).copy(layer = 1)
+        val exact = recent + listOf(latest, shape, otherLayer)
+        assertEquals(recent + latest, SmartScriptEngine.boundedOnlineContext(exact, listOf(latest)))
+        val excessive = recent + turn(90f, 85f)
+        assertNull(SmartScriptEngine.boundedOnlineContext(excessive + latest, listOf(latest)))
+        val options = SmartScriptSettings(mode = SmartScriptMode.STRONG).options()
+        assertTrue(SmartScriptEngine.online(latest, excessive, options).isEmpty())
+    }
+
+    private fun dense(stroke: Stroke, count: Int): Stroke = stroke.copy(samples = List(count) { index ->
+        val position = index * stroke.samples.lastIndex.toFloat() / (count - 1)
+        val a = stroke.samples[position.toInt()]
+        val b = stroke.samples[minOf(position.toInt() + 1, stroke.samples.lastIndex)]
+        a.copy(pos = a.pos + (b.pos - a.pos) * (position % 1f), time = index.toLong())
+    })
+
     @Test fun largeExistingBoardKeepsPointerDownAndUpIndependentOfWorkerCompletion() = withBoard { board ->
         val existing = List(3_000) { i -> turn(x = 96f * (i % 40), y = 88f * (i / 40)) }
         board.editor.load(BoardFile(Deck(listOf(BoardPage(elements = existing)))))

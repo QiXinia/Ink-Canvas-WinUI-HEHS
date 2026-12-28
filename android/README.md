@@ -38,6 +38,8 @@
 
 设置左侧显示共用手写样本，右侧由实际整理算法生成。两侧使用相同的固定比例，改变强度、间距、中文结构或校直选项时，左侧原笔迹保持原位。保留汉字折角与偏旁结构和拉直笔画分别控制，默认均开启。
 
+在线整理以每笔 1,024 点、每批 12,000 点为上限，超过预算的操作保留原笔迹。更改笔宽或美化选项会清除上一组在线整理的上下文。隔离设备测试包使用 `--ez budget true` 验证超限笔画、相接笔画和普通笔画的处理，结果写入 `files/smartscript-online-budget.json`。
+
 选区的紧缩、标准和宽松档位以首次调整前的排版为基准。字距与行距分别调整，标准档恢复相应方向的原间距。重复选择同一档不会增加撤销记录，撤销和重做时仍可接着调整所选笔迹。
 
 `SmartScriptReferenceTest` 使用 [共享的 Windows 矢量样例](../shared/mobile/ink-reference.md)。需要在测试机测量真实界面帧时长时，可用 `-PsmartScriptDeviceProbe :app:assembleSmartScriptProbe` 构建独立测试包 `hehs.inkcanvas.qiqi.smartscriptprobe`，通过指定设备的 ADB 启动 `hehs.inkcanvas.qiqi.board.SmartScriptProbeActivity`。该测试包生成 3,000 笔合成内容，比较四轮相同输入。完成后用 `run-as hehs.inkcanvas.qiqi.smartscriptprobe cat files/smartscript-performance.json` 读取结果。启动时传入 `--ez topology true --ez manual true` 可以回放 `shared/mobile/ink-continuous.json`，回放后的接触检测分别写入 `files/smartscript-topology-online.json` 和 `files/smartscript-topology-manual.json`。

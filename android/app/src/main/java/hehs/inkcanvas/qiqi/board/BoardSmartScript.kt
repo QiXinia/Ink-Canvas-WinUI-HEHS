@@ -68,8 +68,13 @@ internal class BoardSmartScript(private val editor: BoardEngine, private val inp
         val current = version()
         if (trackedPage?.same(previous) != true) clearContext()
         trackedPage = current
-        if (stroke.shape || stroke.style.highlighter || stroke.source != null) return
+        if (!SmartScriptEngine.inkCandidate(stroke)) return
         val committed = editor.page.elements.last() as Stroke
+        if (committed.samples.size > SmartScriptEngine.ONLINE_STROKE_POINTS) {
+            settleRecent()
+            keepSettled(committed)
+            return
+        }
         recent += committed
         if (recent.size > SmartScriptEngine.RECENT_LIMIT) keepSettled(recent.removeAt(0))
         val contacts = contactStrokes()
@@ -78,7 +83,12 @@ internal class BoardSmartScript(private val editor: BoardEngine, private val inp
         val local = options.copy(levelBaseline = false, harmonizeSlant = false, harmonizeHeight = false,
             harmonizeSpacing = false, characterSpacing = 1f, lineSpacing = 1f)
         submit(Request(current, editor.revision, generation, automatic = true, selection = null,
-            calculate = { SmartScriptTopology.preserve(contacts, SmartScriptEngine.refine(listOf(committed), local)) }))
+            calculate = {
+                val latest = listOf(committed)
+                SmartScriptEngine.boundedOnlineContext(contacts, latest)?.let { context ->
+                    SmartScriptTopology.preserve(context, SmartScriptEngine.refine(latest, local))
+                }.orEmpty()
+            }))
         main.postDelayed(settle, 360)
     }
 
@@ -99,9 +109,12 @@ internal class BoardSmartScript(private val editor: BoardEngine, private val inp
         val contacts = contactStrokes()
         val newest = raw.last()
         submit(Request(page, editor.revision, generation, automatic = true, selection = null, idleTicket = idleGeneration,
-            calculate = { SmartScriptTopology.preserve(contacts,
-                SmartScriptEngine.online(newest, raw.dropLast(1), options), anchor = newest.id,
-                limitShift = options.characterSpacing == 1f && options.lineSpacing == 1f) }))
+            calculate = {
+                SmartScriptEngine.boundedOnlineContext(contacts, raw)?.let { context ->
+                    SmartScriptTopology.preserve(context, SmartScriptEngine.online(newest, raw.dropLast(1), options),
+                        anchor = newest.id, limitShift = options.characterSpacing == 1f && options.lineSpacing == 1f)
+                }.orEmpty()
+            }))
     }
 
     fun arrange(settings: SmartScriptSettings, onlySelection: Boolean, complete: (Boolean) -> Unit) {

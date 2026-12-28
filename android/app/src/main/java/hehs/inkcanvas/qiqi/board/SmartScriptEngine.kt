@@ -50,9 +50,14 @@ internal class SmartScriptStroke(val source: Stroke, val points: MutableList<Vec
 /** Vector refinements keep the identities, timing and device pressure of the document's original samples. */
 internal object SmartScriptEngine {
     const val RECENT_LIMIT = 40
+    const val ONLINE_STROKE_POINTS = 1_024
+    private const val ONLINE_TOTAL_POINTS = 12_000
+
+    fun inkCandidate(stroke: Stroke) = stroke.samples.isNotEmpty() && !stroke.shape &&
+        stroke.source == null && !stroke.style.highlighter
 
     fun eligible(stroke: Stroke): Boolean {
-        if (stroke.samples.isEmpty() || stroke.shape || stroke.source != null || stroke.style.highlighter) return false
+        if (!inkCandidate(stroke)) return false
         if (stroke.bounds.height > 220f) return false
         val first = stroke.samples.first().pos
         val last = stroke.samples.last().pos
@@ -78,17 +83,22 @@ internal object SmartScriptEngine {
     }
 
     fun online(latest: Stroke, recent: List<Stroke>, options: SmartScriptOptions): Map<String, Stroke> {
-        if (options.strength <= 0f || !eligible(latest)) return emptyMap()
+        if (options.strength <= 0f || latest.samples.size > ONLINE_STROKE_POINTS || !eligible(latest)) return emptyMap()
         val bounds = latest.bounds
         val yPadding = maxOf(28f, bounds.height * 1.4f)
         val maxGap = maxOf(180f, bounds.height * 6f)
-        val scope = recent.takeLast(RECENT_LIMIT).filter { candidate ->
-            if (candidate.id == latest.id || candidate.layer != latest.layer ||
-                candidate.style.displayColor != latest.style.displayColor || !eligible(candidate)) return@filter false
+        val neighbors = recent.takeLast(RECENT_LIMIT).filter { candidate ->
+            candidate.id != latest.id && candidate.style.displayColor == latest.style.displayColor &&
+                candidate.style.width == latest.style.width
+        }
+        val bounded = boundedOnlineContext(neighbors + latest, listOf(latest)) ?: return emptyMap()
+        val scope = bounded.filter { candidate ->
+            if (candidate === latest) return@filter true
+            if (!eligible(candidate)) return@filter false
             val other = candidate.bounds
             val gap = maxOf(0f, other.left - bounds.right, bounds.left - other.right)
             gap <= maxGap && abs(other.center.y - bounds.center.y) <= yPadding
-        } + latest
+        }
         val onlineOptions = if (scope.size <= 2) options.copy(levelBaseline = false, harmonizeSlant = false,
             harmonizeHeight = false, harmonizeSpacing = false) else options
         val originals = scope.associateBy(Stroke::id)
@@ -98,6 +108,25 @@ internal object SmartScriptEngine {
                 refined.samples.indices.any { i -> (before[i].pos - refined.samples[i].pos).lengthSquared() > .36f }
             }
         }
+    }
+
+    /** An oversized stroke can stay in the document while protecting handwriting that touches it. */
+    fun boundedOnlineContext(strokes: List<Stroke>, anchors: List<Stroke>): List<Stroke>? {
+        if (anchors.any { it.samples.size > ONLINE_STROKE_POINTS }) return null
+        val layer = anchors.lastOrNull()?.layer ?: return null
+        val result = ArrayList<Stroke>(strokes.size)
+        var points = 0
+        for (stroke in strokes) {
+            if (stroke.layer != layer || !inkCandidate(stroke)) continue
+            if (stroke.samples.size > ONLINE_STROKE_POINTS) {
+                if (anchors.any { it.bounds.inflated(SmartScriptTopology.MAX_REACH).intersects(stroke.bounds) }) return null
+                continue
+            }
+            points += stroke.samples.size
+            if (points > ONLINE_TOTAL_POINTS) return null
+            result += stroke
+        }
+        return result
     }
 
     fun adjustSpacing(strokes: List<Stroke>, characters: Float?, lines: Float?, cjk: Boolean): Map<String, Stroke> {

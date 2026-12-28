@@ -77,7 +77,13 @@ class InkBoard @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
     var fingerDraw = true
     var inkColor: Int = 0xff101828.toInt()
     var penWidth: Float = 3f
-        set(value) { if (value.isFinite()) field = value.coerceIn(.1f, 120f) }
+        set(value) {
+            if (!value.isFinite()) return
+            val width = value.coerceIn(.1f, 120f)
+            if (field == width) return
+            handwriting?.invalidate(clearHistory = true)
+            field = width
+        }
     var penTaper = InkTaper.TAIL
     var ellipticalNib = false
     var highlighterAlpha = 96

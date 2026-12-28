@@ -75,6 +75,7 @@ class SmartScriptProbeActivity : Activity() {
         window.addOnFrameMetricsAvailableListener(frames, Handler(frameThread.looper))
         main.postDelayed({
             when {
+                intent.getBooleanExtra("budget", false) -> proveOnlineBudget()
                 intent.getBooleanExtra("writing", false) -> proveWritingPipeline(board, filesDir)
                 intent.getBooleanExtra("topology", false) -> proveConnections()
                 else -> runProfile(0)
@@ -198,6 +199,50 @@ class SmartScriptProbeActivity : Activity() {
             } }, 850)
         }
         draw(0, 0, SystemClock.uptimeMillis())
+    }
+
+    private fun proveOnlineBudget() {
+        fun stroke(origin: Vec, count: Int): Stroke {
+            val corners = List(17) { i ->
+                val jitter = if (i in 1..7) (if (i % 2 == 0) 2.5f else -2.5f) else 0f
+                origin + if (i <= 8) Vec(i * 7.5f, jitter) else Vec(60f, (i - 8) * 7.5f)
+            }
+            val samples = List(count) { i ->
+                val position = i * corners.lastIndex.toFloat() / (count - 1)
+                val index = position.toInt()
+                Sample(mix(corners[index], corners[minOf(index + 1, corners.lastIndex)], position % 1f),
+                    width = 3f, time = i * 16L)
+            }
+            return Stroke(samples, InkStyle(taper = InkTaper.NONE))
+        }
+
+        val timing = mutableListOf<SmartScriptWorkTiming>()
+        board.smartScriptTiming = { timing += it }
+        board.smartScriptSettings = SmartScriptSettings(SmartScriptMode.STRONG)
+        val oversized = stroke(Vec(25f, 75f), SmartScriptEngine.ONLINE_STROKE_POINTS + 1)
+        val nearby = stroke(Vec(46f, 88f), 17)
+        val distant = stroke(Vec(165f, 370f), 17)
+        board.commitInk(oversized)
+        check(board.exportStrokes().single().samples == oversized.samples)
+        check(timing.isEmpty())
+        board.commitInk(nearby)
+        main.postDelayed({
+            check(timing.size == 1 && !timing.single().applied)
+            check(board.exportStrokes().last().samples == nearby.samples)
+            board.commitInk(distant)
+            main.postDelayed({
+                check(timing.size == 2 && timing.last().applied)
+                check(board.exportStrokes().last().samples != distant.samples)
+                board.undo()
+                val preserved = board.exportStrokes().map(Stroke::samples) == listOf(oversized.samples, nearby.samples)
+                check(preserved)
+                val result = JSONObject().put("oversizedSamples", oversized.samples.size)
+                    .put("oversizedAndNeighborPreservedAfterUndo", preserved).put("distantRefined", true)
+                    .put("densityDpi", resources.displayMetrics.densityDpi)
+                File(filesDir, "smartscript-online-budget.json").writeText(result.toString(2))
+                finish()
+            }, 900)
+        }, 900)
     }
 
     override fun onStop() {

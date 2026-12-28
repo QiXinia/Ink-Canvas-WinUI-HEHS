@@ -2,7 +2,7 @@ package hehs.inkcanvas.qiqi.board
 
 /** Protect the ink connections the user drew, including CJK glyphs built one stroke at a time. */
 internal object SmartScriptTopology {
-    private const val MAX_REACH = 12f
+    const val MAX_REACH = 12f
 
     fun preserve(strokes: List<Stroke>, refined: Map<String, Stroke>, anchor: String? = null,
                  limitShift: Boolean = false, spacingTargets: Set<String>? = null): Map<String, Stroke> {
