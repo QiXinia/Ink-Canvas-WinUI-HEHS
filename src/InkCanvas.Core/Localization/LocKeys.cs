@@ -575,6 +575,10 @@ public static class LocKeys
     public const string App_Presentation_ExportCsv = "app.presentation.exportCsv";
     public const string App_Presentation_Invalid = "app.presentation.invalid";
     public const string App_Presentation_Lab = "app.presentation.lab";
+    public const string App_Presentation_LabCameraHint = "app.presentation.labCameraHint";
+    public const string App_Presentation_LabCameraStart = "app.presentation.labCameraStart";
+    public const string App_Presentation_LabCameraStop = "app.presentation.labCameraStop";
+    public const string App_Presentation_LabCameraTitle = "app.presentation.labCameraTitle";
     public const string App_Presentation_LabFrozen = "app.presentation.labFrozen";
     public const string App_Presentation_LabHint = "app.presentation.labHint";
     public const string App_Presentation_LabOpenFailed = "app.presentation.labOpenFailed";
