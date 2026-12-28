@@ -16,6 +16,9 @@ internal class PageInkTools(context: Context) {
     var eraserWidth = prefs.getInt("eraser-dp", 18).coerceIn(4, 160)
     var wholeStroke = prefs.getBoolean("whole-stroke", true)
     var fingerDraw = if (prefs.contains("finger")) prefs.getBoolean("finger", true) else null
+    var smartScript: Boolean
+        get() = prefs.getBoolean("smart-script", false)
+        set(value) { prefs.edit().putBoolean("smart-script", value).apply() }
 
     fun save() {
         prefs.edit().apply {

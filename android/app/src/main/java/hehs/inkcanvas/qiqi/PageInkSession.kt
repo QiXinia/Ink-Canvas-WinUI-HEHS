@@ -330,6 +330,9 @@ internal class PageInkSession(
                     tools.markerOpacity = it
                     preview.refresh(brushStyle())
                 }
+            } else {
+                toggle(host.str("app.smartScript.readerTitle"), tools.smartScript) { tools.smartScript = it }
+                text(host.str("app.smartScript.readerHint"))
             }
             val colors = if (marker) menus?.highlighters else menus?.palette
             val palette = (colors?.toList().orEmpty() + menus?.customColors().orEmpty() +
@@ -480,7 +483,7 @@ internal class PageInkSession(
         }
     }
 
-    private fun commit(): Boolean {
+    private fun commit(pageHeight: Float): Boolean {
         erasing?.let { return journal.change(it) }
         val pen = brush?.takeIf { it.samples.isNotEmpty() } ?: return true
         pen.complete()
@@ -491,7 +494,9 @@ internal class PageInkSession(
             return false
         }
         val resolvedStyle = pen.style.copy(writing = InkWritingOptions.DEFAULT)
-        val next = segments.groupBy { it.page }.mapValues { (index, parts) ->
+        val strokes = if (tools.smartScript) PageInkSmartScript.refine(segments, page, pageHeight, resolvedStyle,
+            journal.strokes(page), host.board.smartScriptSettings) else segments
+        val next = strokes.groupBy { it.page }.mapValues { (index, parts) ->
             val old = journal.strokes(index)
             val layer = old.maxOfOrNull(Stroke::layer) ?: 0
             var order = (old.maxOfOrNull { it.order ?: 0L } ?: 0L).coerceAtMost(Long.MAX_VALUE - parts.size)
@@ -532,7 +537,8 @@ internal class PageInkSession(
         if (finish && event.getPointerId(index) != pointer) return true
         for (i in 0..event.historySize) packet(event, id, i, left, top, width, height)
         if (!finish) { surface.postInvalidateOnAnimation(); return true }
-        val accepted = !clipped && commit()
+        val pageHeight = reading?.pages?.getOrNull(page)?.height ?: (height / width * INK_PAGE_WIDTH)
+        val accepted = !clipped && commit(pageHeight)
         cancel()
         blockPalm = ignorePalm
         publish(accepted)

@@ -375,7 +375,7 @@ private fun BoardMenus.settingsMenu(back: (() -> Unit)?) {
             board.useHardwarePressure = it
             savePreferences()
         }
-        text(tr("settings.writing.hardwarePressure.note"))
+        text(tr("app.smartScript.mobilePressureHint"))
         command(option("settings.writing.pressureCurve.title", "PenPalette") { pressureSettings { settingsMenu(back) } },
             detail = tr(board.writingOptions.curve.label), opensMenu = true)
         command(option("settings.writing.smartScript.title", "Assistant") { smartScript { settingsMenu(back) } },

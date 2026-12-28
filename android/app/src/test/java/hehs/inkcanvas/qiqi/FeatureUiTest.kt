@@ -166,6 +166,72 @@ class FeatureUiTest {
         }
     }
 
+    @Test fun readerPenPaletteEnablesSinglePageRefinementWithoutChangingPressureOrUndo() = withHost { host ->
+        val fixture = ReaderInkFixture()
+        val view = PagePreview(host.activity) {}
+        val preferences = host.activity.getSharedPreferences("reader-ink-tools", 0)
+        preferences.edit().remove("smart-script").apply()
+        PageInkSession(host, view).use { ink ->
+            fun begin() {
+                ink.reset(mapOf(0 to listOf(fixture.existing)))
+                ink.showPage(0)
+                ink.toggle()
+            }
+            fun write(): hehs.inkcanvas.qiqi.board.Stroke {
+                val samples = fixture.samples(fixture.cases.first())
+                val properties = arrayOf(MotionEvent.PointerProperties().apply { id = 3; toolType = MotionEvent.TOOL_TYPE_STYLUS })
+                for ((i, sample) in samples.withIndex()) {
+                    val action = when (i) {
+                        0 -> MotionEvent.ACTION_DOWN
+                        samples.lastIndex -> MotionEvent.ACTION_UP
+                        else -> MotionEvent.ACTION_MOVE
+                    }
+                    val coords = arrayOf(MotionEvent.PointerCoords().apply {
+                        x = sample.pos.x
+                        y = sample.pos.y
+                        pressure = sample.pressure
+                        setAxisValue(MotionEvent.AXIS_TILT, .35f)
+                    })
+                    val event = MotionEvent.obtain(500L, 500L + sample.time, action, 1, properties, coords, 0, 0, 1f, 1f, 2, 0,
+                        android.view.InputDevice.SOURCE_STYLUS, 0)
+                    try { assertTrue(ink.touch(event, 0f, 0f, fixture.width, fixture.height)) }
+                    finally { event.recycle() }
+                }
+                val strokes = ink.snapshot().strokes(0, INK_PAGE_WIDTH)
+                assertEquals(2, strokes.size)
+                assertEquals(fixture.existing, strokes.first())
+                return strokes.last()
+            }
+            begin()
+            assertFalse(PageInkTools(host.activity).smartScript)
+            val original = write()
+            ink.undo()
+            assertFalse(ink.dirty)
+            ink.toolbar.tap(host.str("board.dock.pen"))
+            val palette = ShadowDialog.getLatestDialog()
+            val toggle = palette.window!!.decorView.walk().filterIsInstance<android.widget.Switch>().single {
+                it.text == host.str("app.smartScript.readerTitle")
+            }
+            assertFalse(toggle.isChecked)
+            assertTrue(toggle.performClick())
+            assertTrue(PageInkTools(host.activity).smartScript)
+            palette.dismiss()
+            begin()
+            val refined = write()
+            assertNotEquals(original.samples, refined.samples)
+            assertEquals(original.samples.first(), refined.samples.first())
+            assertEquals(original.samples.last(), refined.samples.last())
+            assertEquals(original.samples, refined.samples.mapIndexed { i, item -> item.copy(pos = original.samples[i].pos) })
+            assertEquals(original.layer, refined.layer)
+            assertEquals(original.order, refined.order)
+            ink.undo()
+            assertEquals(listOf(fixture.existing), ink.snapshot().strokes(0, INK_PAGE_WIDTH))
+            assertFalse(ink.dirty)
+            ink.redo()
+            assertEquals(refined, ink.snapshot().strokes(0, INK_PAGE_WIDTH).last())
+        }
+    }
+
     @Test fun fitWidthStartsAtTopAndSurvivesChangingPageAndRotation() = withHost { host ->
         val view = PagePreview(host.activity) {}
         fun page() = Bitmap.createBitmap(240, 640, Bitmap.Config.ARGB_8888).apply {
