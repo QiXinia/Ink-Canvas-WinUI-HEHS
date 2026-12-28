@@ -2,10 +2,11 @@
 import { Point2 } from '../math/Matrix3x2';
 import { InkPoint } from './InkPoint';
 import { InkStroke, Rect } from './InkStroke';
-import { adjustSmartScriptSpacing, isHandwritingStroke, refineSmartScriptOnline, refineSmartScriptStrokes } from './SmartScriptEngine';
+import { isHandwritingStroke, refineSmartScriptOnline, refineSmartScriptStrokes } from './SmartScriptEngine';
 import { SCRIPT_CONTACT_RADIUS_LIMIT, SCRIPT_CONTACT_SEGMENT_LIMIT, ScriptContactPair, budgetScriptContacts,
   withinScriptBatchBudget } from './SmartScriptBatchBudget';
 import { clampScript, refineScriptGeometry } from './SmartScriptGeometry';
+import { connectedScriptSpacing } from './SmartScriptSpacing';
 import type { SmartScriptOptions } from './SmartScriptLayout';
 
 export interface RecentHandwriting {
@@ -207,6 +208,22 @@ interface GroupMovement {
   shift: Point2;
 }
 
+function translateScriptSpacing(original: InkStroke[], eligible: InkStroke[], indexes: number[], topology: InkTopology,
+  characters?: number, lines?: number): InkStroke[] | null {
+  const offsets = connectedScriptSpacing(eligible, topology.groups, characters, lines);
+  let result: InkStroke[] | null = null;
+  for (let i = 0; i < eligible.length; i++) {
+    const offset = offsets[i];
+    if (Math.abs(offset.X) < 0.35 && Math.abs(offset.Y) < 0.4) continue;
+    const stroke = eligible[i];
+    const points = stroke.Points.map((point: InkPoint) => new InkPoint(point.X + offset.X, point.Y + offset.Y,
+      point.Pressure, point.Width, point.TimeMs, point.TiltX, point.TiltY, point.HasPressure));
+    result ??= original.slice();
+    result[indexes[i]] = strokeWithPoints(stroke, points);
+  }
+  return result;
+}
+
 function resolveGroupMovement(movement: GroupMovement, bounded: boolean): void {
   movement.x.sort((a: number, b: number) => a - b);
   movement.y.sort((a: number, b: number) => a - b);
@@ -268,14 +285,16 @@ export function refineStableSmartScriptBatch(original: InkStroke[], options: Sma
     entries.push({ original: original[i], current: original[i] });
     indexes.push(i);
   }
-  const candidates = budgetScriptContacts(entries.map((entry: RecentHandwriting) => entry.original));
+  const eligible = entries.map((entry: RecentHandwriting) => entry.original);
+  const candidates = budgetScriptContacts(eligible);
   if (candidates === null) return null;
-  const refined = characterSpacing !== undefined || lineSpacing !== undefined ?
-    adjustSmartScriptSpacing(original, characterSpacing, lineSpacing, options.optimizeCjk) : refineSmartScriptStrokes(original, options);
+  if (characterSpacing !== undefined || lineSpacing !== undefined) {
+    return translateScriptSpacing(original, eligible, indexes, connectStrokes(entries, candidates), characterSpacing, lineSpacing);
+  }
+  const refined = refineSmartScriptStrokes(original, options);
   if (refined === null) return null;
   const topology = connectStrokes(entries, candidates);
-  const bounded = characterSpacing === undefined && lineSpacing === undefined &&
-    Math.abs(options.characterSpacing - 1) <= 0.01 && Math.abs(options.lineSpacing - 1) <= 0.01;
+  const bounded = Math.abs(options.characterSpacing - 1) <= 0.01 && Math.abs(options.lineSpacing - 1) <= 0.01;
   const movements = new Map<number, GroupMovement>();
   for (let i = 0; i < entries.length; i++) {
     if (!bounded && topology.locks[i].size === 0) continue;

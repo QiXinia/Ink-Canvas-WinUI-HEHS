@@ -6475,12 +6475,12 @@ struct Index {
   private handleSelectionCommand(key: string): void {
     switch (key) {
       case 'smartScriptApply': this.refineHandwriting(true); break;
-      case 'smartScriptCharacters':
-        if (!this.controller.AdjustSelectionSpacing(this.controller.SmartScriptCharacterSpacing)) this.showSmartScriptNoChange();
-        break;
-      case 'smartScriptLines':
-        if (!this.controller.AdjustSelectionSpacing(undefined, this.controller.SmartScriptLineSpacing)) this.showSmartScriptNoChange();
-        break;
+      case 'scriptCharTighter': this.adjustHandwritingSpacing(0.85); break;
+      case 'scriptCharStandard': this.adjustHandwritingSpacing(1); break;
+      case 'scriptCharWider': this.adjustHandwritingSpacing(1.20); break;
+      case 'scriptLineTighter': this.adjustHandwritingSpacing(undefined, 0.88); break;
+      case 'scriptLineStandard': this.adjustHandwritingSpacing(undefined, 1); break;
+      case 'scriptLineWider': this.adjustHandwritingSpacing(undefined, 1.18); break;
       case 'assistantSelection': this.triggerMagicLasso(); break;
       case 'clone': this.controller.CloneMode = !this.controller.CloneMode; break;
       case 'thicker': this.controller.ScaleSelectionWidth(1.25); break;
@@ -6493,6 +6493,10 @@ struct Index {
         this.openAiCapture(0);
         break;
     }
+  }
+
+  private adjustHandwritingSpacing(characters?: number, lines?: number): void {
+    if (!this.controller.AdjustSelectionSpacing(characters, lines)) this.showSmartScriptNoChange();
   }
 
   private refineHandwriting(selection: boolean): void {

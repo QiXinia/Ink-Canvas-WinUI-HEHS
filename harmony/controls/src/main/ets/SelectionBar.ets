@@ -30,8 +30,13 @@ export struct SelectionBar {
   }
 
   private activate(key: string): void {
-    if (key === 'colors' || key === 'more' || key === 'smartScript' || key === '') this.group = key;
-    else this.onCommand(key);
+    if (key === '') {
+      if (this.group === 'scriptCharacters' || this.group === 'scriptLines') this.group = 'smartScript';
+      else if (this.group === 'smartScript') this.group = 'more';
+      else this.group = '';
+    } else if (key === 'colors' || key === 'more' || key === 'smartScript' || key === 'scriptCharacters' || key === 'scriptLines') {
+      this.group = key;
+    } else this.onCommand(key);
   }
 
   @Builder
@@ -172,8 +177,25 @@ export struct SelectionBar {
     Scroll() {
       Row() {
         this.ScriptAction('smartScriptApply', t('controls.selectionToolbar.smartScriptApply'))
-        this.ScriptAction('smartScriptCharacters', t('settings.writing.smartScript.characterSpacing'))
-        this.ScriptAction('smartScriptLines', t('settings.writing.smartScript.lineSpacing'))
+        this.ScriptAction('scriptCharacters', t('settings.writing.smartScript.characterSpacing'))
+        this.ScriptAction('scriptLines', t('settings.writing.smartScript.lineSpacing'))
+      }
+    }.scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Auto).layoutWeight(1)
+  }
+
+  @Builder
+  private SmartScriptSpacingActions(characters: boolean) {
+    Scroll() {
+      Row() {
+        if (characters) {
+          this.ScriptAction('scriptCharTighter', t('controls.selectionToolbar.charTighter'))
+          this.ScriptAction('scriptCharStandard', t('controls.selectionToolbar.charStandard'))
+          this.ScriptAction('scriptCharWider', t('controls.selectionToolbar.charWider'))
+        } else {
+          this.ScriptAction('scriptLineTighter', t('controls.selectionToolbar.lineTighter'))
+          this.ScriptAction('scriptLineStandard', t('controls.selectionToolbar.lineStandard'))
+          this.ScriptAction('scriptLineWider', t('controls.selectionToolbar.lineWider'))
+        }
       }
     }.scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Auto).layoutWeight(1)
   }
@@ -183,7 +205,7 @@ export struct SelectionBar {
     Button(label, { type: ButtonType.Normal }).height(44).fontSize(13)
       .margin({ left: 3, right: 3 }).padding({ left: 10, right: 10 })
       .borderRadius(8).fontColor(themeTokens(this.dark).accent).backgroundColor(themeTokens(this.dark).accentSoft)
-      .accessibilityText(label).onClick(() => this.onCommand(key))
+      .accessibilityText(label).onClick(() => this.activate(key))
   }
 
   build() {
@@ -194,6 +216,8 @@ export struct SelectionBar {
           this.Palette()
         } else if (this.group === 'smartScript' && this.hasHandwriting) {
           this.SmartScriptActions()
+        } else if ((this.group === 'scriptCharacters' || this.group === 'scriptLines') && this.hasHandwriting) {
+          this.SmartScriptSpacingActions(this.group === 'scriptCharacters')
         } else {
           this.More()
         }

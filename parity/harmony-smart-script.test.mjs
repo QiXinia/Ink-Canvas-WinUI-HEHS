@@ -202,13 +202,13 @@ test('Harmony SmartScript bounds online work during continuous handwriting', () 
 
 const continuous = JSON.parse(readFileSync(new URL('../shared/mobile/ink-continuous.json', import.meta.url), 'utf8'));
 
-function continuousStrokes(controller, scale) {
+function continuousStrokes(controller, scale, offsetY = 0) {
   continuous.segments.forEach(([x1, y1, x2, y2], index) => {
     const points = Array.from({ length: continuous.pointsPerSegment }, (_, i) => {
       const t = i / (continuous.pointsPerSegment - 1);
       return [(x1 + (x2 - x1) * t) * scale, (y1 + (y2 - y1) * t) * scale, 0.65, 3, i * 8, true, 8, -6];
     });
-    write(controller, points, index * 200);
+    write(controller, points, index * 200, 0, offsetY);
   });
 }
 
@@ -314,6 +314,51 @@ test('Harmony default layer refinement limits whole-glyph motion while explicit 
   const furthest = Math.max(...explicit.Document.Strokes.map((stroke, index) =>
     Math.abs(stroke.Points[0].X - originals[index].Points[0].X)));
   assert.ok(furthest > 12);
+});
+
+test('Harmony three character spacing actions keep the connected glyph order and leave space between glyphs', () => {
+  const boxes = (strokes) => [[0, 1], [2, 3, 4], [5, 6, 7, 8]].map((group) =>
+    group.map(index => strokes[index].bounds()).reduce((a, b) => a.union(b)));
+  const spans = [];
+  for (const ratio of [0.85, 1, 1.20]) {
+    const controller = board();
+    continuousStrokes(controller, 0.5);
+    const original = controller.Document.Strokes.slice();
+    const originalBoxes = boxes(original);
+    controller.Tool = InkTool.Select;
+    controller.SelectAll();
+    assert.equal(controller.AdjustSelectionSpacing(ratio), true);
+    checkContacts(original, controller.Document.Strokes, 0.5, ratio);
+    const [a, b, c] = boxes(controller.Document.Strokes);
+    assert.ok(a.Right < b.Left && b.Right < c.Left);
+    if (ratio === 1) {
+      assert.ok(b.Left - a.Right >= 0.5 * (originalBoxes[1].Left - originalBoxes[0].Right));
+      assert.ok(c.Left - b.Right >= 0.5 * (originalBoxes[2].Left - originalBoxes[1].Right));
+    }
+    spans.push(c.Right - a.Left);
+  }
+  assert.ok(spans[0] < spans[1] && spans[1] < spans[2]);
+});
+
+test('Harmony line spacing moves complete glyph rows while preserving their order and shape', () => {
+  const heights = [];
+  for (const ratio of [0.88, 1, 1.18]) {
+    const controller = board();
+    continuousStrokes(controller, 0.25);
+    continuousStrokes(controller, 0.25, 165);
+    const original = controller.Document.Strokes.slice();
+    controller.Tool = InkTool.Select;
+    controller.SelectAll();
+    assert.equal(controller.AdjustSelectionSpacing(undefined, ratio), true);
+    const result = controller.Document.Strokes;
+    checkContacts(original.slice(0, 9), result.slice(0, 9), 0.25, ratio);
+    checkContacts(original.slice(9), result.slice(9), 0.25, ratio);
+    assert.ok(Math.max(...result.slice(0, 9).map(stroke => stroke.bounds().Bottom)) <
+      Math.min(...result.slice(9).map(stroke => stroke.bounds().Top)));
+    assert.equal(result[0], original[0]);
+    heights.push(result[9].Points[0].Y - result[0].Points[0].Y);
+  }
+  assert.ok(heights[0] < heights[2]);
 });
 
 function largeDocument(dense) {
