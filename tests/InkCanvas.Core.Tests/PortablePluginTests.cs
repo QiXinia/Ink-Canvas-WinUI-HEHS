@@ -42,6 +42,6 @@ public sealed class PortablePluginTests
             Assert.Equal(item.Optional, resolved.Optional);
             Assert.Equal(item.ProviderState == ExtensionState.NotInstalled ? null : provider.Version, resolved.Version);
         }
-        static string? NullIfEmpty(string input) => input.Length == 0 ? null : input;
+        static string NullIfEmpty(string input) => input.Length == 0 ? null : input;
     }
 }

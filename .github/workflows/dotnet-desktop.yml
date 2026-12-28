@@ -23,6 +23,12 @@ jobs:
           node tools/parity-check.mjs --final
         shell: bash
 
+      - name: Verify cross-platform plugin contracts
+        run: |
+          node tools/gen-plugin-catalog.mjs --check
+          node --experimental-transform-types --experimental-loader ./parity/ts-resolve-loader.mjs --test parity/plugin-catalog.test.mjs
+        shell: bash
+
       - name: Run golden vectors
         run: node --experimental-transform-types --experimental-loader ./parity/ts-resolve-loader.mjs parity/run-vectors.mjs
         shell: bash

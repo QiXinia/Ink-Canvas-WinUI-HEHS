@@ -79,6 +79,14 @@ Plugins/
 
 资源管理器预览扩展使用同一下载与校验流程，随后执行包内的 `Install.ps1` 为当前 Windows 用户安装。安装结果显示在设置中。文件被资源管理器占用或系统执行策略阻止脚本时，会显示安装失败的具体原因，可处理后重试。
 
+## 跨平台插件与直接依赖
+
+[跨平台目录与开发规则](../shared/plugins/README.md) 定义共用 ID、版本范围、具名协议和状态。Windows 模块在 `module.json` 中声明，外部插件使用 `plugin.json`。移动端从已验证的目录生成 Kotlin 和 ArkTS 清单。使用 `node tools/gen-plugin-catalog.mjs --check` 检查 Windows 包声明和移动端目录是否一致。
+
+必需提供者的 ID 写入 `Dependencies`，额外的版本区间和协议写入 `Requirements`。可选提供者只在 `Requirements` 中声明 `Optional=true`。通过 `IModuleContext.Dependencies` 或 `IPluginContext.Dependencies` 读取直接依赖快照。每次命令执行都应重新检查可选依赖。缺失必需服务会撤回消费者已登记的命令，用户的启用意图可以保留。不会为满足依赖自动启用已停用的包。
+
+具名服务声明 `Provides` 与本包申请的 `Capabilities` 分开。受信任模块只能查询已声明的其他模块服务。外部工作进程收到元数据，不能借依赖传递宿主对象或扩张权限。示例见 [EasyTier 异地互联](EASYTIER.md)，它要求已安装的同传具备特定版本的传输接口。
+
 ## 跨端操作
 
 Windows 主机安装 `inkcanvas.inkcast` 后，从白板的「更多 → 插入 → 跨端笔迹插件」打开。开发时可用 `IncludeInkCastModule=true` 单独加载。Android 与鸿蒙在应用内提供对应入口。三端交换同一份有边界的笔迹数据，手写笔和系统相机都由本机处理。离线示例和连接步骤见[跨端笔迹插件](INKCAST.md)。
