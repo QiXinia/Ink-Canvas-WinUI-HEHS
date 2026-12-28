@@ -331,7 +331,7 @@ export class InkStroke {
     return Math.sqrt(dx * dx + dy * dy);
   }
 
-  clone(): InkStroke {
+  clone(preserveObjectFrame: boolean = true): InkStroke {
     const copy = new InkStroke(this.Attributes.clone());
     copy.Id = this.Id;
     copy.IsRecognizedShape = this.IsRecognizedShape;
@@ -348,7 +348,7 @@ export class InkStroke {
       FilledContourLengths: this.ShapeSource.FilledContourLengths?.slice()
     };
     copy.restorePoints(this.points);
-    if (this.objectFrame !== null) {
+    if (preserveObjectFrame && this.objectFrame !== null) {
       copy.objectFrame = new SelectionFrameState(this.objectFrame.Bounds, this.objectFrame.Transform);
     }
     return copy;

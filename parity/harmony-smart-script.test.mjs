@@ -199,3 +199,73 @@ test('Harmony SmartScript bounds online work during continuous handwriting', () 
   assert.equal(controller.History.UndoCount, 65);
   assert.ok(performance.now() - start < 1500);
 });
+
+const continuous = JSON.parse(readFileSync(new URL('../shared/mobile/ink-continuous.json', import.meta.url), 'utf8'));
+
+function continuousStrokes(controller, scale) {
+  continuous.segments.forEach(([x1, y1, x2, y2], index) => {
+    const points = Array.from({ length: continuous.pointsPerSegment }, (_, i) => {
+      const t = i / (continuous.pointsPerSegment - 1);
+      return [(x1 + (x2 - x1) * t) * scale, (y1 + (y2 - y1) * t) * scale, 0.65, 3, i * 8, true, 8, -6];
+    });
+    write(controller, points, index * 200);
+  });
+}
+
+function contactGap(a, b) {
+  const nearest = (points, other) => Math.min(...points.map(point => other.distanceTo(point.X, point.Y)));
+  return Math.min(nearest(a.Points, b), nearest(b.Points, a));
+}
+
+function checkContacts(original, adjusted, scale, mode) {
+  assert.equal(adjusted.length, original.length);
+  for (const [a, b] of continuous.contacts) {
+    const before = contactGap(original[a], original[b]);
+    const after = contactGap(adjusted[a], adjusted[b]);
+    assert.ok(after - before <= 1.01, `scale ${scale}, mode ${mode}, strokes ${a}/${b}: ${before} -> ${after}`);
+  }
+}
+
+test('Harmony online SmartScript preserves all observed contacts of 十 工 口 at three input scales', () => {
+  for (const scale of continuous.scales) {
+    const unchanged = board();
+    continuousStrokes(unchanged, scale);
+    const originals = unchanged.Document.Strokes;
+    for (const mode of continuous.modes) {
+      const controller = board();
+      controller.SmartScriptMode = mode;
+      continuousStrokes(controller, scale);
+      checkContacts(originals, controller.Document.Strokes, scale, mode);
+      for (let i = 0; i < originals.length; i++) {
+        assert.equal(controller.Document.Strokes[i].Count, continuous.pointsPerSegment);
+        controller.Document.Strokes[i].Points.forEach((point, index) => {
+          const raw = originals[i].Points[index];
+          assert.ok(Math.hypot(point.X - raw.X, point.Y - raw.Y) <= 3.001);
+          assert.equal(point.Pressure, raw.Pressure);
+          assert.equal(point.TimeMs, raw.TimeMs);
+        });
+      }
+    }
+  }
+});
+
+test('Harmony manual layer, selection and spacing commands preserve joins in 十 工 口', () => {
+  for (const scale of continuous.scales) {
+    for (const command of ['layer', 'selection', 'spacing']) {
+      const controller = board();
+      continuousStrokes(controller, scale);
+      const originals = controller.Document.Strokes.slice();
+      if (command !== 'layer') {
+        controller.Tool = InkTool.Select;
+        controller.SelectAll();
+      }
+      if (command === 'spacing') controller.AdjustSelectionSpacing(1.35, 1.2);
+      else controller.RefineHandwriting(command === 'selection');
+      checkContacts(originals, controller.Document.Strokes, scale, command);
+      if (controller.History.UndoCount > continuous.segments.length) {
+        controller.Undo();
+        assert.deepEqual(controller.Document.Strokes, originals);
+      }
+    }
+  }
+});

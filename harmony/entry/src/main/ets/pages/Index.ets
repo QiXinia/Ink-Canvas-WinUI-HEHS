@@ -4305,11 +4305,11 @@ struct Index {
 
   @Builder
   SettingSlider(label: string, value: () => number, min: number, max: number, step: number,
-    onChanged: (value: number) => void) {
+    onChanged: (value: number) => void, unit: string = '') {
     Column() {
       Row({ space: 12 }) {
         Text(label).fontSize(14).fontColor(themeTokens(this.dark).textPrimary).layoutWeight(1)
-        Text(step < 1 ? value().toFixed(2) : Math.round(value()).toString())
+        Text((step < 1 ? value().toFixed(2) : Math.round(value()).toString()) + unit)
           .fontSize(14).fontColor(themeTokens(this.dark).accent).fontWeight(FontWeight.Medium)
       }.width('100%')
       Slider({ value: value(), min: min, max: max, step: step })
@@ -4413,6 +4413,39 @@ struct Index {
   }
 
   @Builder
+  private SmartScriptModeSetting() {
+    if (this.windowWidth >= 790 && this.smartScriptStrengthLabels().every((label: string) => label.length <= 16)) {
+      Column({ space: 10 }) {
+        Text(t('settings.writing.smartScript.title')).fontSize(14).width('100%').fontColor(themeTokens(this.dark).textPrimary)
+        Row({ space: 4 }) {
+          ForEach(this.smartScriptStrengthLabels(), (label: string, i: number) => {
+            Button({ type: ButtonType.Normal }) {
+              Text(label).fontSize(13).maxLines(2).textAlign(TextAlign.Center)
+                .fontColor((this.settings.canvas.smartScript ?? 0) === i ? themeTokens(this.dark).accent : themeTokens(this.dark).textPrimary)
+            }.layoutWeight(1).height(44).borderRadius(7)
+              .backgroundColor((this.settings.canvas.smartScript ?? 0) === i ? themeTokens(this.dark).accentSoft : Color.Transparent)
+              .accessibilityText(label).accessibilitySelected((this.settings.canvas.smartScript ?? 0) === i)
+              .onClick(() => this.setSmartScriptMode(i))
+          }, (label: string, i: number) => i + ':' + label)
+        }.width('100%')
+      }.width('100%').padding(12).borderRadius(8).backgroundColor(themeTokens(this.dark).surfaceAlt)
+    } else {
+      this.SettingOptions(() => t('settings.writing.smartScript.title'), this.smartScriptStrengthLabels(),
+        () => this.settings.canvas.smartScript ?? 0, (mode: number) => this.setSmartScriptMode(mode))
+    }
+  }
+
+  private smartScriptStrengthLabels(): string[] {
+    return [t('settings.writing.smartScript.off'), t('settings.writing.smartScript.subtle'),
+      t('settings.writing.smartScript.balanced'), t('settings.writing.smartScript.strong')];
+  }
+
+  private setSmartScriptMode(mode: number): void {
+    this.settings.canvas.smartScript = mode;
+    this.saveSmartScriptSettings();
+  }
+
+  @Builder
   SettingsWriting() {
     this.SettingSection(t('settings.writing.section.pen'))
     Column({ space: 8 }) {
@@ -4444,23 +4477,18 @@ struct Index {
       this.settings.canvas.UsePenTilt = v;
       this.touchSettings();
     })
-    this.SettingOptions(() => t('settings.writing.smartScript.title'), [t('settings.writing.smartScript.off'),
-      t('settings.writing.smartScript.subtle'), t('settings.writing.smartScript.balanced'), t('settings.writing.smartScript.strong')],
-      () => this.settings.canvas.smartScript ?? 0, (mode: number) => {
-        this.settings.canvas.smartScript = mode;
-        this.saveSmartScriptSettings();
-      })
+    this.SmartScriptModeSetting()
     this.SettingInfo(() => t('settings.writing.smartScript.note'))
     this.SettingSlider(t('settings.writing.smartScript.characterSpacing'), () => (this.settings.canvas.smartScriptCharacterSpacing ?? 1) * 100,
       60, 180, 5, (value: number) => {
         this.settings.canvas.smartScriptCharacterSpacing = value / 100;
         this.saveSmartScriptSettings();
-      })
+      }, '%')
     this.SettingSlider(t('settings.writing.smartScript.lineSpacing'), () => (this.settings.canvas.smartScriptLineSpacing ?? 1) * 100,
       80, 200, 5, (value: number) => {
         this.settings.canvas.smartScriptLineSpacing = value / 100;
         this.saveSmartScriptSettings();
-      })
+      }, '%')
     this.SettingToggle(t('settings.writing.smartScript.straightenStrokes'), () => this.settings.canvas.smartScriptStraightenStrokes !== false,
       (value: boolean) => {
         this.settings.canvas.smartScriptStraightenStrokes = value;

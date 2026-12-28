@@ -47,9 +47,10 @@ import {
   SmartScriptMode,
   smartScriptOptions,
   isHandwritingStroke,
-  refineSmartScriptOnline,
+  refineStableSmartScriptOnline,
   refineSmartScriptStrokes,
   adjustSmartScriptSpacing,
+  preserveSmartScriptContacts,
   UndoStack,
   PalmRejector,
   TwoFingerManipulator,
@@ -87,7 +88,8 @@ import {
   Point2,
   Matrix3x2
 } from '@inkcanvas/core';
-import type { UndoAction, StrokeSummary, TwoFingerUpdate, BoundsInput, LassoPoint, InkToShapeSettings, SmartScriptOptions } from '@inkcanvas/core';
+import type { UndoAction, StrokeSummary, TwoFingerUpdate, BoundsInput, LassoPoint, InkToShapeSettings,
+  SmartScriptOptions, RecentHandwriting } from '@inkcanvas/core';
 import {
   InkTool,
   InkEraserMode,
@@ -542,7 +544,7 @@ export class InkController {
   ViewTransform: Matrix3x2 = identityMatrix();
   ActiveInkLayer: number = 0;
   private smartScriptMode: SmartScriptMode = SmartScriptMode.Off;
-  private smartScriptRecent: InkStroke[] = [];
+  private smartScriptRecent: RecentHandwriting[] = [];
   private smartScriptVersion: number = -1;
   SmartScriptCharacterSpacing: number = 1;
   SmartScriptLineSpacing: number = 1;
@@ -1948,9 +1950,9 @@ export class InkController {
     this.smartScriptVersion = -1;
   }
 
-  private trackSmartScript(stroke: InkStroke): void {
+  private trackSmartScript(stroke: InkStroke, original: InkStroke = stroke): void {
     if (!isHandwritingStroke(stroke) || !this.Document.Strokes.includes(stroke)) return;
-    this.smartScriptRecent.push(stroke);
+    this.smartScriptRecent.push({ current: stroke, original: original });
     if (this.smartScriptRecent.length > 40) this.smartScriptRecent.shift();
     this.smartScriptVersion = this.Document.Version;
   }
@@ -1959,17 +1961,17 @@ export class InkController {
     if (this.smartScriptMode === SmartScriptMode.Off || !isHandwritingStroke(stroke)) return false;
     if (this.smartScriptVersion !== this.Document.Version) {
       const present = new Set<InkStroke>(this.Document.Strokes);
-      this.smartScriptRecent = this.smartScriptRecent.filter((candidate: InkStroke) => present.has(candidate));
+      this.smartScriptRecent = this.smartScriptRecent.filter((candidate: RecentHandwriting) => present.has(candidate.current));
     }
-    const updates = refineSmartScriptOnline(stroke, this.smartScriptRecent, this.scriptOptions(this.smartScriptMode));
+    const updates = refineStableSmartScriptOnline(stroke, this.smartScriptRecent, this.scriptOptions(this.smartScriptMode));
     if (updates.size === 0) return false;
     const latest = updates.get(stroke) ?? stroke;
     updates.delete(stroke);
     const reverse = this.reverseStrokeUpdates(updates);
     this.Document.replaceStrokes(updates);
     this.Document.add(latest);
-    this.smartScriptRecent = this.smartScriptRecent.map((candidate: InkStroke) => updates.get(candidate) ?? candidate);
-    this.trackSmartScript(latest);
+    for (const candidate of this.smartScriptRecent) candidate.current = updates.get(candidate.current) ?? candidate.current;
+    this.trackSmartScript(latest, stroke);
     this._recentForRecognition = [];
     this.recordAction(new ControllerAction(name,
       (): void => {
@@ -1994,13 +1996,16 @@ export class InkController {
     const strokes = useSelection ? this.Selection : this.Document.Strokes.filter((stroke: InkStroke) =>
       stroke.InkLayerIndex === this.ActiveInkLayer);
     const mode = this.smartScriptMode === SmartScriptMode.Off ? SmartScriptMode.Balanced : this.smartScriptMode;
-    return this.replaceSmartScriptStrokes(strokes, refineSmartScriptStrokes(strokes, this.scriptOptions(mode)), 'smart-script');
+    const options = this.scriptOptions(mode);
+    const refined = preserveSmartScriptContacts(strokes, refineSmartScriptStrokes(strokes, options), options);
+    return this.replaceSmartScriptStrokes(strokes, refined, 'smart-script');
   }
 
   AdjustSelectionSpacing(characterSpacing?: number, lineSpacing?: number): boolean {
     if (this.smartScriptBusy()) return false;
-    return this.replaceSmartScriptStrokes(this.Selection, adjustSmartScriptSpacing(this.Selection, characterSpacing, lineSpacing),
-      'smart-script-spacing');
+    const refined = adjustSmartScriptSpacing(this.Selection, characterSpacing, lineSpacing);
+    const protectedStrokes = preserveSmartScriptContacts(this.Selection, refined, this.scriptOptions(SmartScriptMode.Off));
+    return this.replaceSmartScriptStrokes(this.Selection, protectedStrokes, 'smart-script-spacing');
   }
 
   private smartScriptBusy(): boolean {

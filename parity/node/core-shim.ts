@@ -65,3 +65,4 @@ export { pdfHighlight, pdfSearchIndex } from '../../harmony/core/src/main/ets/pd
 export { decodePdfInkSummary, encodePdfInk } from '../../harmony/core/src/main/ets/pdf/PdfInkCodec';
 export { SmartScriptMode, smartScriptOptions, isHandwritingStroke, refineSmartScriptOnline,
   refineSmartScriptStrokes, adjustSmartScriptSpacing } from '../../harmony/core/src/main/ets/ink/SmartScriptEngine.ts';
+export { preserveSmartScriptContacts, refineStableSmartScriptOnline } from '../../harmony/core/src/main/ets/ink/SmartScriptOnline.ts';
