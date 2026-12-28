@@ -5,13 +5,18 @@ namespace InkCanvas.Ink;
 
 public sealed partial class InkController
 {
+    private readonly SmartScriptSession _handwritingSession = new();
     private readonly List<InkStroke> _recentSmartScriptStrokes = new(24);
     public SmartScriptMode SmartScriptMode { get; set; } = SmartScriptMode.Off;
 
     public bool HasHandwritingSelection => Selection.Count > 0
         && Selection.Any(s => SmartScriptEngine.IsHandwritingStroke(s, out _));
 
-    private void ClearSmartScriptBuffer() => _recentSmartScriptStrokes.Clear();
+    private void ClearSmartScriptBuffer()
+    {
+        _recentSmartScriptStrokes.Clear();
+        _handwritingSession.Clear();
+    }
 
     private void TrackSmartScriptStroke(InkStroke stroke)
     {
@@ -36,7 +41,8 @@ public sealed partial class InkController
         // Prune candidates that are no longer present in the document.
         _recentSmartScriptStrokes.RemoveAll(s => !Document.Strokes.Contains(s));
 
-        var updates = SmartScriptEngine.RefineOnline(latest, _recentSmartScriptStrokes, SmartScriptMode);
+        var updates = _handwritingSession.RefineOnline(latest, _recentSmartScriptStrokes,
+            originals => SmartScriptEngine.RefineOnline(latest, originals, SmartScriptMode));
         if (updates is null || updates.Count == 0)
             return false;
 
@@ -103,6 +109,7 @@ public sealed partial class InkController
 
         var selected = Selection.ToList();
         var refined = SmartScriptEngine.RefineStrokes(selected, mode);
+        refined = SmartScriptSession.PreserveContacts(selected, refined);
         if (refined is null) return false;
 
         var oldStrokes = new List<InkStroke>();
