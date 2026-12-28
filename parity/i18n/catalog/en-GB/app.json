@@ -335,6 +335,8 @@
   "app.presentation.cloudShareLab": "Share the frozen chart with this account",
   "app.presentation.cloudLabHint": "Devices on this account can view this frozen experiment chart until you stop sharing.",
   "app.presentation.cloudLiveLabHint": "Devices on this account can view the current experiment chart. Sharing stops when you leave the app or stop presenting.",
+  "app.presentation.labSpectrumTitle": "Camera spectrum",
+  "app.presentation.labSpectrumHint": "Measure average colour by column at the centre of the view. No images are saved. Calibrate before measuring wavelengths.",
   "app.presentation.shareScreen": "Share this screen",
   "app.presentation.viewWindows": "Watch a Windows presentation",
   "app.presentation.shareLab": "Share experiment data",

@@ -580,6 +580,8 @@
   "app.presentation.labPermissionDenied": "Permission to use this experiment source was denied.",
   "app.presentation.labRunning": "Receiving experiment data",
   "app.presentation.labSourceUnavailable": "No supported experiment source is available on this device.",
+  "app.presentation.labSpectrumHint": "В центре кадра измеряется средний цвет по столбцам. Снимки не сохраняются. Перед измерением длины волны выполните калибровку.",
+  "app.presentation.labSpectrumTitle": "Спектр камеры",
   "app.presentation.labTitle": "Physics lab",
   "app.presentation.mobileCloudScreenHint": "На устройствах с этой учётной записью виден выбранный экран или окно. При переходе приложения в фоновый режим показ прекратится.",
   "app.presentation.mobileLabHint": "Отсканируйте код сопряжения на компьютере и сверьте все шесть цифр. Подтвердите на компьютере, чтобы отправить график эксперимента.",

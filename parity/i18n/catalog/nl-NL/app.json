@@ -335,6 +335,8 @@
   "app.presentation.cloudShareLab": "Share the frozen chart with this account",
   "app.presentation.cloudLabHint": "Devices on this account can view this frozen experiment chart until you stop sharing.",
   "app.presentation.cloudLiveLabHint": "Apparaten met dit account kunnen de huidige grafiek van het experiment zien. Het delen stopt als je de app verlaat of de presentatie stopt.",
+  "app.presentation.labSpectrumTitle": "Cameraspectrum",
+  "app.presentation.labSpectrumHint": "Meet de gemiddelde kleur per kolom in het midden van het beeld. Er worden geen beelden opgeslagen. Kalibreer voor het meten van golflengten.",
   "app.presentation.shareScreen": "Share this screen",
   "app.presentation.viewWindows": "Watch a Windows presentation",
   "app.presentation.shareLab": "Share experiment data",

@@ -580,6 +580,8 @@
   "app.presentation.labPermissionDenied": "尚未授權使用此實驗資料來源。",
   "app.presentation.labRunning": "正在接收實驗數據",
   "app.presentation.labSourceUnavailable": "此裝置沒有可用的實驗資料來源。",
+  "app.presentation.labSpectrumHint": "逐欄測量取景框中央的平均顏色，不會儲存影像。測量波長前須先校準。",
+  "app.presentation.labSpectrumTitle": "相機光譜",
   "app.presentation.labTitle": "物理實驗室",
   "app.presentation.mobileCloudScreenHint": "使用相同帳戶的裝置可看到你選取的螢幕或視窗。切換至背景時會停止分享。",
   "app.presentation.mobileLabHint": "掃描電腦上的配對碼，核對兩端的六位數字。在電腦上確認後傳送實驗曲線。",

@@ -580,6 +580,8 @@
   "app.presentation.labPermissionDenied": "Permission to use this experiment source was denied.",
   "app.presentation.labRunning": "Receiving experiment data",
   "app.presentation.labSourceUnavailable": "No supported experiment source is available on this device.",
+  "app.presentation.labSpectrumHint": "Mät medelfärgen per kolumn i bildens mitt. Inga bilder sparas. Kalibrera innan du mäter våglängder.",
+  "app.presentation.labSpectrumTitle": "Kameraspektrum",
   "app.presentation.labTitle": "Physics lab",
   "app.presentation.mobileCloudScreenHint": "Enheter med samma konto kan se skärmen eller fönstret du väljer. Delningen avslutas när appen hamnar i bakgrunden.",
   "app.presentation.mobileLabHint": "Skanna parkopplingskoden på datorn och jämför de sex siffrorna. Bekräfta på datorn för att skicka experimentets graf.",

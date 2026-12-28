@@ -580,6 +580,8 @@
   "app.presentation.labPermissionDenied": "Permission to use this experiment source was denied.",
   "app.presentation.labRunning": "Receiving experiment data",
   "app.presentation.labSourceUnavailable": "No supported experiment source is available on this device.",
+  "app.presentation.labSpectrumHint": "Meet de gemiddelde kleur per kolom in het midden van het beeld. Er worden geen beelden opgeslagen. Kalibreer voor het meten van golflengten.",
+  "app.presentation.labSpectrumTitle": "Cameraspectrum",
   "app.presentation.labTitle": "Physics lab",
   "app.presentation.mobileCloudScreenHint": "Apparaten met dit account kunnen het gekozen scherm of venster zien. Delen stopt als de app naar de achtergrond gaat.",
   "app.presentation.mobileLabHint": "Scan de koppelcode op de computer en vergelijk de zes cijfers. Bevestig op de computer om de grafiek van het experiment te versturen.",

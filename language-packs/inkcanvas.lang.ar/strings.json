@@ -580,6 +580,8 @@
   "app.presentation.labPermissionDenied": "Permission to use this experiment source was denied.",
   "app.presentation.labRunning": "Receiving experiment data",
   "app.presentation.labSourceUnavailable": "No supported experiment source is available on this device.",
+  "app.presentation.labSpectrumHint": "يُقاس متوسط الألوان لكل عمود في وسط المعاينة. لا تُحفَظ الصور. يتطلّب قياس الطول الموجي معايرة.",
+  "app.presentation.labSpectrumTitle": "طيف الكاميرا",
   "app.presentation.labTitle": "Physics lab",
   "app.presentation.mobileCloudScreenHint": "يمكن للأجهزة المسجّلة بالحساب نفسه رؤية الشاشة أو النافذة المختارة. تتوقف المشاركة عند انتقال التطبيق إلى الخلفية.",
   "app.presentation.mobileLabHint": "امسح رمز الاقتران على الكمبيوتر وطابق الأرقام الستة. أكّد على الكمبيوتر لإرسال منحنى التجربة.",

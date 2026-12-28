@@ -580,6 +580,8 @@
   "app.presentation.labPermissionDenied": "Permission to use this experiment source was denied.",
   "app.presentation.labRunning": "Receiving experiment data",
   "app.presentation.labSourceUnavailable": "No supported experiment source is available on this device.",
+  "app.presentation.labSpectrumHint": "画面中央で列ごとに色の平均値を測定します。画像は保存しません。波長を測定する前に校正してください。",
+  "app.presentation.labSpectrumTitle": "カメラのスペクトル",
   "app.presentation.labTitle": "Physics lab",
   "app.presentation.mobileCloudScreenHint": "同じアカウントの端末に、選んだ画面またはウィンドウが表示されます。アプリがバックグラウンドに移ると共有が停止します。",
   "app.presentation.mobileLabHint": "パソコンのペアリングコードを読み取り、6 桁の数字が一致することを確認します。パソコンで承認すると、実験のグラフが送信されます。",

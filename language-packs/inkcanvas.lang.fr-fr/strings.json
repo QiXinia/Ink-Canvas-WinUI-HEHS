@@ -580,6 +580,8 @@
   "app.presentation.labPermissionDenied": "Permission to use this experiment source was denied.",
   "app.presentation.labRunning": "Receiving experiment data",
   "app.presentation.labSourceUnavailable": "No supported experiment source is available on this device.",
+  "app.presentation.labSpectrumHint": "La couleur moyenne est mesurée par colonne au centre de l’image. Aucune photo n’est enregistrée. Étalonnez avant de mesurer les longueurs d’onde.",
+  "app.presentation.labSpectrumTitle": "Spectre de la caméra",
   "app.presentation.labTitle": "Physics lab",
   "app.presentation.mobileCloudScreenHint": "Les appareils de ce compte peuvent voir la fenêtre ou l’écran choisi. Le partage s’arrête quand l’application passe en arrière-plan.",
   "app.presentation.mobileLabHint": "Scannez le code de jumelage sur l’ordinateur et comparez les six chiffres. Confirmez sur l’ordinateur pour envoyer la courbe de l’expérience.",

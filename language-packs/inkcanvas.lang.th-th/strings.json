@@ -580,6 +580,8 @@
   "app.presentation.labPermissionDenied": "Permission to use this experiment source was denied.",
   "app.presentation.labRunning": "Receiving experiment data",
   "app.presentation.labSourceUnavailable": "No supported experiment source is available on this device.",
+  "app.presentation.labSpectrumHint": "วัดสีเฉลี่ยแต่ละคอลัมน์บริเวณกลางภาพ ไม่มีการบันทึกภาพ โปรดสอบเทียบก่อนวัดความยาวคลื่น",
+  "app.presentation.labSpectrumTitle": "สเปกตรัมจากกล้อง",
   "app.presentation.labTitle": "Physics lab",
   "app.presentation.mobileCloudScreenHint": "อุปกรณ์ในบัญชีนี้จะเห็นหน้าจอหรือหน้าต่างที่เลือก การแชร์จะหยุดเมื่อแอปทำงานในเบื้องหลัง",
   "app.presentation.mobileLabHint": "สแกนรหัสจับคู่บนคอมพิวเตอร์ แล้วตรวจสอบว่าตัวเลขทั้งหกหลักตรงกัน ยืนยันบนคอมพิวเตอร์เพื่อส่งกราฟการทดลอง",

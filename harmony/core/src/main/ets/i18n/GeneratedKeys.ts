@@ -583,6 +583,8 @@ export const K = {
   App_Presentation_LabPermissionDenied: 'app.presentation.labPermissionDenied',
   App_Presentation_LabRunning: 'app.presentation.labRunning',
   App_Presentation_LabSourceUnavailable: 'app.presentation.labSourceUnavailable',
+  App_Presentation_LabSpectrumHint: 'app.presentation.labSpectrumHint',
+  App_Presentation_LabSpectrumTitle: 'app.presentation.labSpectrumTitle',
   App_Presentation_LabTitle: 'app.presentation.labTitle',
   App_Presentation_MobileCloudScreenHint: 'app.presentation.mobileCloudScreenHint',
   App_Presentation_MobileLabHint: 'app.presentation.mobileLabHint',

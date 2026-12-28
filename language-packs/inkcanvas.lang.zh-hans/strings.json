@@ -580,6 +580,8 @@
   "app.presentation.labPermissionDenied": "未授权使用该实验数据源。",
   "app.presentation.labRunning": "正在接收实验数据",
   "app.presentation.labSourceUnavailable": "此设备没有可用的实验数据源。",
+  "app.presentation.labSpectrumHint": "按列测量取景框中央的平均颜色，不保存图像。测量波长前需先校准。",
+  "app.presentation.labSpectrumTitle": "相机光谱",
   "app.presentation.labTitle": "物理实验室",
   "app.presentation.mobileCloudScreenHint": "同一账号下的设备可以看到你选中的屏幕或窗口。切到后台会停止分享。",
   "app.presentation.mobileLabHint": "扫描电脑上的配对码，核对两端的六位数字。在电脑上确认后发送实验曲线。",

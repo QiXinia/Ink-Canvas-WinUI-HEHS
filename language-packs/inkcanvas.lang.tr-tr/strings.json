@@ -580,6 +580,8 @@
   "app.presentation.labPermissionDenied": "Permission to use this experiment source was denied.",
   "app.presentation.labRunning": "Receiving experiment data",
   "app.presentation.labSourceUnavailable": "No supported experiment source is available on this device.",
+  "app.presentation.labSpectrumHint": "Görüntünün merkezinde sütun başına ortalama renk ölçülür. Görüntü kaydedilmez. Dalga boyunu ölçmeden önce kalibre edin.",
+  "app.presentation.labSpectrumTitle": "Kamera spektrumu",
   "app.presentation.labTitle": "Physics lab",
   "app.presentation.mobileCloudScreenHint": "Aynı hesaptaki cihazlar seçilen ekranı veya pencereyi görebilir. Uygulama arka plana geçtiğinde paylaşım durur.",
   "app.presentation.mobileLabHint": "Bilgisayardaki eşleştirme kodunu tarayın ve altı haneyi karşılaştırın. Deney grafiğini göndermek için bilgisayarda onaylayın.",

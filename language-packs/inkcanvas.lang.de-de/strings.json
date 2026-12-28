@@ -580,6 +580,8 @@
   "app.presentation.labPermissionDenied": "Permission to use this experiment source was denied.",
   "app.presentation.labRunning": "Receiving experiment data",
   "app.presentation.labSourceUnavailable": "No supported experiment source is available on this device.",
+  "app.presentation.labSpectrumHint": "Pro Spalte wird die mittlere Farbe in der Bildmitte gemessen. Es werden keine Bilder gespeichert. Wellenlängen erfordern eine Kalibrierung.",
+  "app.presentation.labSpectrumTitle": "Kameraspektrum",
   "app.presentation.labTitle": "Physics lab",
   "app.presentation.mobileCloudScreenHint": "Geräte mit demselben Konto können den ausgewählten Bildschirm oder das Fenster sehen. Im Hintergrund endet die Freigabe.",
   "app.presentation.mobileLabHint": "Scannen Sie den Kopplungscode am Computer und vergleichen Sie die sechs Ziffern. Bestätigen Sie am Computer, um die Messkurve zu senden.",

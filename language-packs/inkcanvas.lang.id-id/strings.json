@@ -580,6 +580,8 @@
   "app.presentation.labPermissionDenied": "Permission to use this experiment source was denied.",
   "app.presentation.labRunning": "Receiving experiment data",
   "app.presentation.labSourceUnavailable": "No supported experiment source is available on this device.",
+  "app.presentation.labSpectrumHint": "Warna rata-rata diukur per kolom di bagian tengah tampilan. Gambar tidak disimpan. Lakukan kalibrasi sebelum mengukur panjang gelombang.",
+  "app.presentation.labSpectrumTitle": "Spektrum kamera",
   "app.presentation.labTitle": "Physics lab",
   "app.presentation.mobileCloudScreenHint": "Perangkat dengan akun ini dapat melihat layar atau jendela yang dipilih. Berbagi berhenti saat aplikasi masuk ke latar belakang.",
   "app.presentation.mobileLabHint": "Pindai kode penyandingan di komputer dan cocokkan keenam digitnya. Konfirmasikan di komputer untuk mengirim grafik eksperimen.",

@@ -580,6 +580,8 @@
   "app.presentation.labPermissionDenied": "Permission to use this experiment source was denied.",
   "app.presentation.labRunning": "Receiving experiment data",
   "app.presentation.labSourceUnavailable": "No supported experiment source is available on this device.",
+  "app.presentation.labSpectrumHint": "Đo màu trung bình theo từng cột ở giữa khung hình. Ảnh không được lưu. Hãy hiệu chuẩn trước khi đo bước sóng.",
+  "app.presentation.labSpectrumTitle": "Quang phổ từ camera",
   "app.presentation.labTitle": "Physics lab",
   "app.presentation.mobileCloudScreenHint": "Các thiết bị dùng chung tài khoản có thể xem màn hình hoặc cửa sổ bạn chọn. Việc chia sẻ sẽ dừng khi ứng dụng chạy nền.",
   "app.presentation.mobileLabHint": "Quét mã ghép đôi trên máy tính và đối chiếu cả sáu chữ số. Xác nhận trên máy tính để gửi đồ thị thí nghiệm.",

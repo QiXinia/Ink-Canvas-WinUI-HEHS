@@ -335,6 +335,8 @@
   "app.presentation.cloudShareLab": "Share the frozen chart with this account",
   "app.presentation.cloudLabHint": "Devices on this account can view this frozen experiment chart until you stop sharing.",
   "app.presentation.cloudLiveLabHint": "इस खाते से जुड़े डिवाइस प्रयोग का मौजूदा ग्राफ़ देख सकते हैं। ऐप से बाहर निकलने या प्रस्तुति रोकने पर शेयर करना बंद हो जाएगा।",
+  "app.presentation.labSpectrumTitle": "कैमरे का स्पेक्ट्रम",
+  "app.presentation.labSpectrumHint": "दृश्य के बीच में हर स्तंभ का औसत रंग मापा जाता है। तस्वीरें सेव नहीं होतीं। तरंगदैर्ध्य मापने से पहले कैलिब्रेट करें।",
   "app.presentation.shareScreen": "Share this screen",
   "app.presentation.viewWindows": "Watch a Windows presentation",
   "app.presentation.shareLab": "Share experiment data",

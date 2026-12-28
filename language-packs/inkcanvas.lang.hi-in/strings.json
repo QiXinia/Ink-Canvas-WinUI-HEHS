@@ -580,6 +580,8 @@
   "app.presentation.labPermissionDenied": "Permission to use this experiment source was denied.",
   "app.presentation.labRunning": "Receiving experiment data",
   "app.presentation.labSourceUnavailable": "No supported experiment source is available on this device.",
+  "app.presentation.labSpectrumHint": "दृश्य के बीच में हर स्तंभ का औसत रंग मापा जाता है। तस्वीरें सेव नहीं होतीं। तरंगदैर्ध्य मापने से पहले कैलिब्रेट करें।",
+  "app.presentation.labSpectrumTitle": "कैमरे का स्पेक्ट्रम",
   "app.presentation.labTitle": "Physics lab",
   "app.presentation.mobileCloudScreenHint": "इस खाते के डिवाइस चुनी हुई स्क्रीन या विंडो देख सकते हैं। ऐप के बैकग्राउंड में जाते ही शेयरिंग रुक जाती है।",
   "app.presentation.mobileLabHint": "कंप्यूटर का पेयरिंग कोड स्कैन करें और सभी छह अंक मिलाएँ। प्रयोग का ग्राफ़ भेजने के लिए कंप्यूटर पर पुष्टि करें।",

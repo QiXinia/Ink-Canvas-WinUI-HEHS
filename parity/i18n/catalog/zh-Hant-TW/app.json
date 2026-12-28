@@ -335,6 +335,8 @@
   "app.presentation.cloudShareLab": "向同一帳號分享凍結的曲線",
   "app.presentation.cloudLabHint": "使用同一帳號的裝置可以觀看這份凍結的實驗曲線，直到停止簡報。",
   "app.presentation.cloudLiveLabHint": "使用同一帳號的裝置可以查看目前的實驗曲線。離開應用程式或停止簡報時，共享就會結束。",
+  "app.presentation.labSpectrumTitle": "相機光譜",
+  "app.presentation.labSpectrumHint": "逐欄測量取景框中央的平均顏色，不會儲存影像。測量波長前須先校正。",
   "app.presentation.shareScreen": "分享此裝置的螢幕",
   "app.presentation.viewWindows": "觀看電腦簡報",
   "app.presentation.shareLab": "分享實驗資料",
