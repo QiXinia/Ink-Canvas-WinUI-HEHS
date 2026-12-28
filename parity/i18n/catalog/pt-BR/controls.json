@@ -571,5 +571,12 @@
   "controls.teachingDiagram.measurement.startTerminal": "Terminal inicial",
   "controls.teachingDiagram.measurement.endTerminal": "Terminal final",
   "controls.boardNavigator.resetView": "Redefinir visualização",
-  "controls.selectionToolbar.smartScript": "Beautify handwriting"
+  "controls.selectionToolbar.smartScript": "Smart Script",
+  "controls.selectionToolbar.smartScriptApply": "Embelezar caligrafia",
+  "controls.selectionToolbar.charTighter": "Reduzir espaçamento entre caracteres",
+  "controls.selectionToolbar.charStandard": "Espaçamento padrão entre caracteres",
+  "controls.selectionToolbar.charWider": "Aumentar espaçamento entre caracteres",
+  "controls.selectionToolbar.lineTighter": "Reduzir espaçamento entre linhas",
+  "controls.selectionToolbar.lineStandard": "Espaçamento padrão entre linhas",
+  "controls.selectionToolbar.lineWider": "Aumentar espaçamento entre linhas"
 }

@@ -664,10 +664,17 @@
   "settings.writing.pressureCurve.cbrt": "Cube root (extra light)",
   "settings.writing.pressureCurve.pow2": "Quadratic (firm touch)",
   "settings.writing.pressureCurve.pow3": "Cubic (heavy touch)",
-  "settings.writing.smartScript.title": "Online Smart Script beautification",
-  "settings.writing.smartScript.note": "Automatically smooths jitter, preserves sharp corners, levels baselines, and harmonizes handwriting slant and height as you write.",
-  "settings.writing.smartScript.off": "Off",
-  "settings.writing.smartScript.subtle": "Subtle",
-  "settings.writing.smartScript.balanced": "Balanced",
-  "settings.writing.smartScript.strong": "Strong"
+  "settings.writing.pressureSensitivity.title": "Sensibilidad a la presión",
+  "settings.writing.pressureMin.title": "Presión mínima",
+  "settings.writing.pressureMax.title": "Presión máxima",
+  "settings.writing.smartScript.title": "Smart Script al escribir",
+  "settings.writing.smartScript.note": "Suaviza los trazos, conserva los ángulos y ajusta el espaciado en el dispositivo. Puedes deshacer los cambios.",
+  "settings.writing.smartScript.off": "Desactivado",
+  "settings.writing.smartScript.subtle": "Sutil",
+  "settings.writing.smartScript.balanced": "Equilibrado",
+  "settings.writing.smartScript.strong": "Fuerte",
+  "settings.writing.smartScript.characterSpacing": "Espaciado entre caracteres",
+  "settings.writing.smartScript.lineSpacing": "Interlineado",
+  "settings.writing.smartScript.straightenStrokes": "Enderezar trazos y pliegues CJK",
+  "settings.writing.smartScript.alignLines": "Alinear líneas base y renglones automáticamente"
 }

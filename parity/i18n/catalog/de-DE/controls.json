@@ -571,5 +571,12 @@
   "controls.teachingDiagram.measurement.startTerminal": "Startpunkt",
   "controls.teachingDiagram.measurement.endTerminal": "Endpunkt",
   "controls.boardNavigator.resetView": "Ansicht zurücksetzen",
-  "controls.selectionToolbar.smartScript": "Beautify handwriting"
+  "controls.selectionToolbar.smartScript": "Smart Script",
+  "controls.selectionToolbar.smartScriptApply": "Handschrift verschönern",
+  "controls.selectionToolbar.charTighter": "Zeichenabstand verringern",
+  "controls.selectionToolbar.charStandard": "Standard-Zeichenabstand",
+  "controls.selectionToolbar.charWider": "Zeichenabstand vergrößern",
+  "controls.selectionToolbar.lineTighter": "Zeilenabstand verringern",
+  "controls.selectionToolbar.lineStandard": "Standard-Zeilenabstand",
+  "controls.selectionToolbar.lineWider": "Zeilenabstand vergrößern"
 }

@@ -571,5 +571,12 @@
   "controls.teachingDiagram.measurement.startTerminal": "Start terminal",
   "controls.teachingDiagram.measurement.endTerminal": "End terminal",
   "controls.boardNavigator.resetView": "Reset view",
-  "controls.selectionToolbar.smartScript": "Beautify handwriting"
+  "controls.selectionToolbar.smartScript": "Smart Script",
+  "controls.selectionToolbar.smartScriptApply": "Beautify handwriting",
+  "controls.selectionToolbar.charTighter": "Tighter character spacing",
+  "controls.selectionToolbar.charStandard": "Standard character spacing",
+  "controls.selectionToolbar.charWider": "Wider character spacing",
+  "controls.selectionToolbar.lineTighter": "Tighter line spacing",
+  "controls.selectionToolbar.lineStandard": "Standard line spacing",
+  "controls.selectionToolbar.lineWider": "Wider line spacing"
 }

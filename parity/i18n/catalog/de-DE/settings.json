@@ -664,10 +664,17 @@
   "settings.writing.pressureCurve.cbrt": "Cube root (extra light)",
   "settings.writing.pressureCurve.pow2": "Quadratic (firm touch)",
   "settings.writing.pressureCurve.pow3": "Cubic (heavy touch)",
-  "settings.writing.smartScript.title": "Online Smart Script beautification",
-  "settings.writing.smartScript.note": "Automatically smooths jitter, preserves sharp corners, levels baselines, and harmonizes handwriting slant and height as you write.",
-  "settings.writing.smartScript.off": "Off",
-  "settings.writing.smartScript.subtle": "Subtle",
-  "settings.writing.smartScript.balanced": "Balanced",
-  "settings.writing.smartScript.strong": "Strong"
+  "settings.writing.pressureSensitivity.title": "Druckempfindlichkeit",
+  "settings.writing.pressureMin.title": "Mindestdruck",
+  "settings.writing.pressureMax.title": "Maximaldruck",
+  "settings.writing.smartScript.title": "Smart Script beim Schreiben",
+  "settings.writing.smartScript.note": "Glättet Striche, erhält Ecken und passt die Abstände auf diesem Gerät an. Änderungen lassen sich rückgängig machen.",
+  "settings.writing.smartScript.off": "Aus",
+  "settings.writing.smartScript.subtle": "Dezent",
+  "settings.writing.smartScript.balanced": "Ausgewogen",
+  "settings.writing.smartScript.strong": "Stark",
+  "settings.writing.smartScript.characterSpacing": "Zeichenabstand",
+  "settings.writing.smartScript.lineSpacing": "Zeilenabstand",
+  "settings.writing.smartScript.straightenStrokes": "CJK-Striche und Knicke begradigen",
+  "settings.writing.smartScript.alignLines": "Grundlinien und Zeilen automatisch ausrichten"
 }

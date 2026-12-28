@@ -664,10 +664,17 @@
   "settings.writing.pressureCurve.cbrt": "Cube root (extra light)",
   "settings.writing.pressureCurve.pow2": "Quadratic (firm touch)",
   "settings.writing.pressureCurve.pow3": "Cubic (heavy touch)",
-  "settings.writing.smartScript.title": "Online Smart Script beautification",
-  "settings.writing.smartScript.note": "Automatically smooths jitter, preserves sharp corners, levels baselines, and harmonizes handwriting slant and height as you write.",
-  "settings.writing.smartScript.off": "Off",
-  "settings.writing.smartScript.subtle": "Subtle",
-  "settings.writing.smartScript.balanced": "Balanced",
-  "settings.writing.smartScript.strong": "Strong"
+  "settings.writing.pressureSensitivity.title": "ความไวต่อแรงกด",
+  "settings.writing.pressureMin.title": "แรงกดต่ำสุด",
+  "settings.writing.pressureMax.title": "แรงกดสูงสุด",
+  "settings.writing.smartScript.title": "Smart Script ขณะเขียน",
+  "settings.writing.smartScript.note": "ปรับเส้นให้เรียบ รักษามุมและจัดระยะห่างบนอุปกรณ์นี้ คุณเลิกทำการเปลี่ยนแปลงได้",
+  "settings.writing.smartScript.off": "ปิด",
+  "settings.writing.smartScript.subtle": "เล็กน้อย",
+  "settings.writing.smartScript.balanced": "สมดุล",
+  "settings.writing.smartScript.strong": "เข้มข้น",
+  "settings.writing.smartScript.characterSpacing": "ระยะห่างตัวอักษร",
+  "settings.writing.smartScript.lineSpacing": "ระยะห่างบรรทัด",
+  "settings.writing.smartScript.straightenStrokes": "ปรับเส้นตรงและมุมหักอักษร CJK",
+  "settings.writing.smartScript.alignLines": "จัดแนวเส้นฐานและบรรทัดอัตโนมัติ"
 }

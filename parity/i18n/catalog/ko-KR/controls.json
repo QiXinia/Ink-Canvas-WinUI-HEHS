@@ -571,5 +571,12 @@
   "controls.teachingDiagram.measurement.startTerminal": "시작 단자",
   "controls.teachingDiagram.measurement.endTerminal": "종료 단자",
   "controls.boardNavigator.resetView": "보기 초기화",
-  "controls.selectionToolbar.smartScript": "Beautify handwriting"
+  "controls.selectionToolbar.smartScript": "스마트 스크립트",
+  "controls.selectionToolbar.smartScriptApply": "손글씨 예쁘게 보정",
+  "controls.selectionToolbar.charTighter": "자간 좁히기",
+  "controls.selectionToolbar.charStandard": "표준 자간",
+  "controls.selectionToolbar.charWider": "자간 넓히기",
+  "controls.selectionToolbar.lineTighter": "행간 좁히기",
+  "controls.selectionToolbar.lineStandard": "표준 행간",
+  "controls.selectionToolbar.lineWider": "행간 넓히기"
 }

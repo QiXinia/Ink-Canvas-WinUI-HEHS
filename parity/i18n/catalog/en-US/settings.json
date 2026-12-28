@@ -664,10 +664,17 @@
   "settings.writing.pressureCurve.cbrt": "Cube root (extra light)",
   "settings.writing.pressureCurve.pow2": "Quadratic (firm touch)",
   "settings.writing.pressureCurve.pow3": "Cubic (heavy touch)",
-  "settings.writing.smartScript.title": "Online Smart Script beautification",
-  "settings.writing.smartScript.note": "Automatically smooths jitter, preserves sharp corners, levels baselines, and harmonizes handwriting slant and height as you write.",
+  "settings.writing.pressureSensitivity.title": "Pressure sensitivity",
+  "settings.writing.pressureMin.title": "Minimum pressure",
+  "settings.writing.pressureMax.title": "Maximum pressure",
+  "settings.writing.smartScript.title": "Smart Script as you write",
+  "settings.writing.smartScript.note": "Smooths strokes, preserves corners and adjusts spacing on this device. You can undo the changes.",
   "settings.writing.smartScript.off": "Off",
   "settings.writing.smartScript.subtle": "Subtle",
   "settings.writing.smartScript.balanced": "Balanced",
-  "settings.writing.smartScript.strong": "Strong"
+  "settings.writing.smartScript.strong": "Strong",
+  "settings.writing.smartScript.characterSpacing": "Character spacing",
+  "settings.writing.smartScript.lineSpacing": "Line spacing",
+  "settings.writing.smartScript.straightenStrokes": "Straighten CJK strokes and folds",
+  "settings.writing.smartScript.alignLines": "Auto-align baselines and lines"
 }

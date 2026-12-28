@@ -571,5 +571,12 @@
   "controls.teachingDiagram.measurement.startTerminal": "طرف البداية",
   "controls.teachingDiagram.measurement.endTerminal": "طرف النهاية",
   "controls.boardNavigator.resetView": "إعادة تعيين العرض",
-  "controls.selectionToolbar.smartScript": "Beautify handwriting"
+  "controls.selectionToolbar.smartScript": "الكتابة الذكية",
+  "controls.selectionToolbar.smartScriptApply": "تحسين خط اليد",
+  "controls.selectionToolbar.charTighter": "تضييق تباعد الأحرف",
+  "controls.selectionToolbar.charStandard": "تباعد الأحرف القياسي",
+  "controls.selectionToolbar.charWider": "توسيع تباعد الأحرف",
+  "controls.selectionToolbar.lineTighter": "تضييق تباعد الأسطر",
+  "controls.selectionToolbar.lineStandard": "تباعد الأسطر القياسي",
+  "controls.selectionToolbar.lineWider": "توسيع تباعد الأسطر"
 }

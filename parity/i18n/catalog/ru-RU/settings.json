@@ -664,10 +664,17 @@
   "settings.writing.pressureCurve.cbrt": "Cube root (extra light)",
   "settings.writing.pressureCurve.pow2": "Quadratic (firm touch)",
   "settings.writing.pressureCurve.pow3": "Cubic (heavy touch)",
-  "settings.writing.smartScript.title": "Online Smart Script beautification",
-  "settings.writing.smartScript.note": "Automatically smooths jitter, preserves sharp corners, levels baselines, and harmonizes handwriting slant and height as you write.",
-  "settings.writing.smartScript.off": "Off",
-  "settings.writing.smartScript.subtle": "Subtle",
-  "settings.writing.smartScript.balanced": "Balanced",
-  "settings.writing.smartScript.strong": "Strong"
+  "settings.writing.pressureSensitivity.title": "Чувствительность к нажатию",
+  "settings.writing.pressureMin.title": "Минимальное нажатие",
+  "settings.writing.pressureMax.title": "Максимальное нажатие",
+  "settings.writing.smartScript.title": "Smart Script при письме",
+  "settings.writing.smartScript.note": "Сглаживает штрихи, сохраняет углы и выравнивает интервалы на этом устройстве. Изменения можно отменить.",
+  "settings.writing.smartScript.off": "Выкл.",
+  "settings.writing.smartScript.subtle": "Мягко",
+  "settings.writing.smartScript.balanced": "Сбалансированно",
+  "settings.writing.smartScript.strong": "Сильно",
+  "settings.writing.smartScript.characterSpacing": "Межсимвольный интервал",
+  "settings.writing.smartScript.lineSpacing": "Межстрочный интервал",
+  "settings.writing.smartScript.straightenStrokes": "Выравнивать черты и изломы CJK",
+  "settings.writing.smartScript.alignLines": "Автовыравнивание базовых линий и строк"
 }

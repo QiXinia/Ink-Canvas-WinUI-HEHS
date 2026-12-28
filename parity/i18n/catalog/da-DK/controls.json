@@ -571,5 +571,12 @@
   "controls.teachingDiagram.measurement.startTerminal": "Startpol",
   "controls.teachingDiagram.measurement.endTerminal": "Slutpol",
   "controls.boardNavigator.resetView": "Nulstil visning",
-  "controls.selectionToolbar.smartScript": "Beautify handwriting"
+  "controls.selectionToolbar.smartScript": "Smart Script",
+  "controls.selectionToolbar.smartScriptApply": "Forskøn håndskrift",
+  "controls.selectionToolbar.charTighter": "Mindsk tegnafstand",
+  "controls.selectionToolbar.charStandard": "Standard tegnafstand",
+  "controls.selectionToolbar.charWider": "Øg tegnafstand",
+  "controls.selectionToolbar.lineTighter": "Mindsk linjeafstand",
+  "controls.selectionToolbar.lineStandard": "Standard linjeafstand",
+  "controls.selectionToolbar.lineWider": "Øg linjeafstand"
 }

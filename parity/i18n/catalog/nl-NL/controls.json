@@ -571,5 +571,12 @@
   "controls.teachingDiagram.measurement.startTerminal": "Beginpunt",
   "controls.teachingDiagram.measurement.endTerminal": "Eindpunt",
   "controls.boardNavigator.resetView": "Weergave herstellen",
-  "controls.selectionToolbar.smartScript": "Beautify handwriting"
+  "controls.selectionToolbar.smartScript": "Smart Script",
+  "controls.selectionToolbar.smartScriptApply": "Handschrift verfraaien",
+  "controls.selectionToolbar.charTighter": "Tekenafstand verkleinen",
+  "controls.selectionToolbar.charStandard": "Standaard tekenafstand",
+  "controls.selectionToolbar.charWider": "Tekenafstand vergroten",
+  "controls.selectionToolbar.lineTighter": "Regelafstand verkleinen",
+  "controls.selectionToolbar.lineStandard": "Standaard regelafstand",
+  "controls.selectionToolbar.lineWider": "Regelafstand vergroten"
 }

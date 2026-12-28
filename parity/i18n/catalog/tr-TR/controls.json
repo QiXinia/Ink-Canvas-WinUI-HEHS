@@ -571,5 +571,12 @@
   "controls.teachingDiagram.measurement.startTerminal": "Başlangıç ucu",
   "controls.teachingDiagram.measurement.endTerminal": "Bitiş ucu",
   "controls.boardNavigator.resetView": "Görünümü sıfırla",
-  "controls.selectionToolbar.smartScript": "Beautify handwriting"
+  "controls.selectionToolbar.smartScript": "Smart Script",
+  "controls.selectionToolbar.smartScriptApply": "El yazısını güzelleştir",
+  "controls.selectionToolbar.charTighter": "Karakter aralığını daralt",
+  "controls.selectionToolbar.charStandard": "Standart karakter aralığı",
+  "controls.selectionToolbar.charWider": "Karakter aralığını genişlet",
+  "controls.selectionToolbar.lineTighter": "Satır aralığını daralt",
+  "controls.selectionToolbar.lineStandard": "Standart satır aralığı",
+  "controls.selectionToolbar.lineWider": "Satır aralığını genişlet"
 }

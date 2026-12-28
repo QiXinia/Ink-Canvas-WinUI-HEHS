@@ -571,5 +571,12 @@
   "controls.teachingDiagram.measurement.startTerminal": "Đầu mút bắt đầu",
   "controls.teachingDiagram.measurement.endTerminal": "Đầu mút kết thúc",
   "controls.boardNavigator.resetView": "Đặt lại chế độ xem",
-  "controls.selectionToolbar.smartScript": "Beautify handwriting"
+  "controls.selectionToolbar.smartScript": "Smart Script",
+  "controls.selectionToolbar.smartScriptApply": "Làm đẹp chữ viết tay",
+  "controls.selectionToolbar.charTighter": "Thu hẹp khoảng cách ký tự",
+  "controls.selectionToolbar.charStandard": "Khoảng cách ký tự tiêu chuẩn",
+  "controls.selectionToolbar.charWider": "Nới rộng khoảng cách ký tự",
+  "controls.selectionToolbar.lineTighter": "Thu hẹp giãn dòng",
+  "controls.selectionToolbar.lineStandard": "Giãn dòng tiêu chuẩn",
+  "controls.selectionToolbar.lineWider": "Nới rộng giãn dòng"
 }

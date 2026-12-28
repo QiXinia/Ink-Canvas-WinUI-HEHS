@@ -664,10 +664,17 @@
   "settings.writing.pressureCurve.cbrt": "立方根 (超轻压)",
   "settings.writing.pressureCurve.pow2": "二次曲线 (偏重压)",
   "settings.writing.pressureCurve.pow3": "三次曲线 (强重压)",
-  "settings.writing.smartScript.title": "在线智能笔迹美化",
-  "settings.writing.smartScript.note": "书写时实时去除抖动、保留尖角、拉平基线并协调字形倾斜度与高度，可随时撤销。",
+  "settings.writing.pressureSensitivity.title": "压感灵敏度",
+  "settings.writing.pressureMin.title": "最小压感死区",
+  "settings.writing.pressureMax.title": "最大压感上限",
+  "settings.writing.smartScript.title": "随写美化 · Smart Script",
+  "settings.writing.smartScript.note": "在本机平滑笔迹、保留汉字折角，调整字距和行距。可随时撤销。",
   "settings.writing.smartScript.off": "关闭",
   "settings.writing.smartScript.subtle": "轻度",
   "settings.writing.smartScript.balanced": "标准",
-  "settings.writing.smartScript.strong": "强力"
+  "settings.writing.smartScript.strong": "强力",
+  "settings.writing.smartScript.characterSpacing": "字间距",
+  "settings.writing.smartScript.lineSpacing": "行间距",
+  "settings.writing.smartScript.straightenStrokes": "中文横平竖直与折角规整",
+  "settings.writing.smartScript.alignLines": "自动拉平基线与行排版"
 }

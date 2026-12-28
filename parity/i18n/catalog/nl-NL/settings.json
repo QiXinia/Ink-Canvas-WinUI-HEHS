@@ -664,10 +664,17 @@
   "settings.writing.pressureCurve.cbrt": "Cube root (extra light)",
   "settings.writing.pressureCurve.pow2": "Quadratic (firm touch)",
   "settings.writing.pressureCurve.pow3": "Cubic (heavy touch)",
-  "settings.writing.smartScript.title": "Online Smart Script beautification",
-  "settings.writing.smartScript.note": "Automatically smooths jitter, preserves sharp corners, levels baselines, and harmonizes handwriting slant and height as you write.",
-  "settings.writing.smartScript.off": "Off",
-  "settings.writing.smartScript.subtle": "Subtle",
-  "settings.writing.smartScript.balanced": "Balanced",
-  "settings.writing.smartScript.strong": "Strong"
+  "settings.writing.pressureSensitivity.title": "Drukgevoeligheid",
+  "settings.writing.pressureMin.title": "Minimale druk",
+  "settings.writing.pressureMax.title": "Maximale druk",
+  "settings.writing.smartScript.title": "Smart Script tijdens het schrijven",
+  "settings.writing.smartScript.note": "Maakt lijnen vloeiender, behoudt hoeken en past de afstand op dit apparaat aan. Je kunt wijzigingen ongedaan maken.",
+  "settings.writing.smartScript.off": "Uit",
+  "settings.writing.smartScript.subtle": "Subtiel",
+  "settings.writing.smartScript.balanced": "Gebalanceerd",
+  "settings.writing.smartScript.strong": "Sterk",
+  "settings.writing.smartScript.characterSpacing": "Tekenafstand",
+  "settings.writing.smartScript.lineSpacing": "Regelafstand",
+  "settings.writing.smartScript.straightenStrokes": "CJK-lijnen en hoeken rechttrekken",
+  "settings.writing.smartScript.alignLines": "Basislijnen en regels automatisch uitlijnen"
 }

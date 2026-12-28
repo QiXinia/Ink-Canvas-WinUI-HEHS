@@ -664,10 +664,17 @@
   "settings.writing.pressureCurve.cbrt": "Cube root (extra light)",
   "settings.writing.pressureCurve.pow2": "Quadratic (firm touch)",
   "settings.writing.pressureCurve.pow3": "Cubic (heavy touch)",
-  "settings.writing.smartScript.title": "Online Smart Script beautification",
-  "settings.writing.smartScript.note": "Automatically smooths jitter, preserves sharp corners, levels baselines, and harmonizes handwriting slant and height as you write.",
-  "settings.writing.smartScript.off": "Off",
-  "settings.writing.smartScript.subtle": "Subtle",
-  "settings.writing.smartScript.balanced": "Balanced",
-  "settings.writing.smartScript.strong": "Strong"
+  "settings.writing.pressureSensitivity.title": "Tryckkänslighet",
+  "settings.writing.pressureMin.title": "Minsta tryck",
+  "settings.writing.pressureMax.title": "Högsta tryck",
+  "settings.writing.smartScript.title": "Smart Script medan du skriver",
+  "settings.writing.smartScript.note": "Jämnar ut linjer, bevarar hörn och justerar avståndet på enheten. Du kan ångra ändringarna.",
+  "settings.writing.smartScript.off": "Av",
+  "settings.writing.smartScript.subtle": "Subtil",
+  "settings.writing.smartScript.balanced": "Balanserad",
+  "settings.writing.smartScript.strong": "Stark",
+  "settings.writing.smartScript.characterSpacing": "Teckenavstånd",
+  "settings.writing.smartScript.lineSpacing": "Radavstånd",
+  "settings.writing.smartScript.straightenStrokes": "Räta upp CJK-streck och veck",
+  "settings.writing.smartScript.alignLines": "Justera baslinjer och rader automatiskt"
 }

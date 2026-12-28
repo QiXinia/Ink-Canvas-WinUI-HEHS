@@ -571,5 +571,12 @@
   "controls.teachingDiagram.measurement.startTerminal": "Extrémité de départ",
   "controls.teachingDiagram.measurement.endTerminal": "Extrémité de fin",
   "controls.boardNavigator.resetView": "Réinitialiser la vue",
-  "controls.selectionToolbar.smartScript": "Beautify handwriting"
+  "controls.selectionToolbar.smartScript": "Smart Script",
+  "controls.selectionToolbar.smartScriptApply": "Embellir l'écriture",
+  "controls.selectionToolbar.charTighter": "Resserrer les caractères",
+  "controls.selectionToolbar.charStandard": "Espacement standard des caractères",
+  "controls.selectionToolbar.charWider": "Écarter les caractères",
+  "controls.selectionToolbar.lineTighter": "Réduire l'interligne",
+  "controls.selectionToolbar.lineStandard": "Interligne standard",
+  "controls.selectionToolbar.lineWider": "Agrandir l'interligne"
 }

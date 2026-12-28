@@ -571,5 +571,12 @@
   "controls.teachingDiagram.measurement.startTerminal": "จุดปลายเริ่มต้น",
   "controls.teachingDiagram.measurement.endTerminal": "จุดปลายสิ้นสุด",
   "controls.boardNavigator.resetView": "รีเซ็ตมุมมอง",
-  "controls.selectionToolbar.smartScript": "Beautify handwriting"
+  "controls.selectionToolbar.smartScript": "Smart Script",
+  "controls.selectionToolbar.smartScriptApply": "ปรับลายมือให้สวยงาม",
+  "controls.selectionToolbar.charTighter": "ลดระยะห่างตัวอักษร",
+  "controls.selectionToolbar.charStandard": "ระยะห่างตัวอักษรมาตรฐาน",
+  "controls.selectionToolbar.charWider": "เพิ่มระยะห่างตัวอักษร",
+  "controls.selectionToolbar.lineTighter": "ลดระยะห่างบรรทัด",
+  "controls.selectionToolbar.lineStandard": "ระยะห่างบรรทัดมาตรฐาน",
+  "controls.selectionToolbar.lineWider": "เพิ่มระยะห่างบรรทัด"
 }

@@ -664,10 +664,17 @@
   "settings.writing.pressureCurve.cbrt": "Cube root (extra light)",
   "settings.writing.pressureCurve.pow2": "Quadratic (firm touch)",
   "settings.writing.pressureCurve.pow3": "Cubic (heavy touch)",
-  "settings.writing.smartScript.title": "Online Smart Script beautification",
-  "settings.writing.smartScript.note": "Automatically smooths jitter, preserves sharp corners, levels baselines, and harmonizes handwriting slant and height as you write.",
-  "settings.writing.smartScript.off": "Off",
-  "settings.writing.smartScript.subtle": "Subtle",
-  "settings.writing.smartScript.balanced": "Balanced",
-  "settings.writing.smartScript.strong": "Strong"
+  "settings.writing.pressureSensitivity.title": "दबाव संवेदनशीलता",
+  "settings.writing.pressureMin.title": "न्यूनतम दबाव",
+  "settings.writing.pressureMax.title": "अधिकतम दबाव",
+  "settings.writing.smartScript.title": "लिखते समय Smart Script",
+  "settings.writing.smartScript.note": "इसी डिवाइस पर लकीरों का कंपन घटाता है, कोने बनाए रखता है और दूरी सुधारता है। बदलाव पहले जैसे किए जा सकते हैं।",
+  "settings.writing.smartScript.off": "बंद",
+  "settings.writing.smartScript.subtle": "हल्का",
+  "settings.writing.smartScript.balanced": "संतुलित",
+  "settings.writing.smartScript.strong": "प्रबल",
+  "settings.writing.smartScript.characterSpacing": "अक्षर अंतराल",
+  "settings.writing.smartScript.lineSpacing": "पंक्ति अंतराल",
+  "settings.writing.smartScript.straightenStrokes": "CJK रेखाओं और मोड़ों को सीधा करें",
+  "settings.writing.smartScript.alignLines": "आधार रेखा और पंक्तियाँ स्वतः संरेखित करें"
 }

@@ -664,10 +664,17 @@
   "settings.writing.pressureCurve.cbrt": "Cube root (extra light)",
   "settings.writing.pressureCurve.pow2": "Quadratic (firm touch)",
   "settings.writing.pressureCurve.pow3": "Cubic (heavy touch)",
-  "settings.writing.smartScript.title": "Online Smart Script beautification",
-  "settings.writing.smartScript.note": "Automatically smooths jitter, preserves sharp corners, levels baselines, and harmonizes handwriting slant and height as you write.",
-  "settings.writing.smartScript.off": "Off",
-  "settings.writing.smartScript.subtle": "Subtle",
-  "settings.writing.smartScript.balanced": "Balanced",
-  "settings.writing.smartScript.strong": "Strong"
+  "settings.writing.pressureSensitivity.title": "Basınç hassasiyeti",
+  "settings.writing.pressureMin.title": "Minimum basınç",
+  "settings.writing.pressureMax.title": "Maksimum basınç",
+  "settings.writing.smartScript.title": "Yazarken Smart Script",
+  "settings.writing.smartScript.note": "Bu cihazda çizgileri düzeltir, köşeleri korur ve aralıkları ayarlar. Değişiklikleri geri alabilirsiniz.",
+  "settings.writing.smartScript.off": "Kapalı",
+  "settings.writing.smartScript.subtle": "Hafif",
+  "settings.writing.smartScript.balanced": "Dengeli",
+  "settings.writing.smartScript.strong": "Güçlü",
+  "settings.writing.smartScript.characterSpacing": "Karakter aralığı",
+  "settings.writing.smartScript.lineSpacing": "Satır aralığı",
+  "settings.writing.smartScript.straightenStrokes": "CJK çizgi ve köşelerini düzleştir",
+  "settings.writing.smartScript.alignLines": "Taban çizgilerini ve satırları otomatik hizala"
 }

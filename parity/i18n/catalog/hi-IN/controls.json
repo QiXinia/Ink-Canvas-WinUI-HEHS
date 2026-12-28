@@ -571,5 +571,12 @@
   "controls.teachingDiagram.measurement.startTerminal": "प्रारंभ टर्मिनल",
   "controls.teachingDiagram.measurement.endTerminal": "अंत टर्मिनल",
   "controls.boardNavigator.resetView": "दृश्य रीसेट करें",
-  "controls.selectionToolbar.smartScript": "Beautify handwriting"
+  "controls.selectionToolbar.smartScript": "स्मार्ट स्क्रिप्ट",
+  "controls.selectionToolbar.smartScriptApply": "हस्तलेखन निखारें",
+  "controls.selectionToolbar.charTighter": "अक्षर अंतराल कम करें",
+  "controls.selectionToolbar.charStandard": "मानक अक्षर अंतराल",
+  "controls.selectionToolbar.charWider": "अक्षर अंतराल बढ़ाएँ",
+  "controls.selectionToolbar.lineTighter": "पंक्ति अंतराल कम करें",
+  "controls.selectionToolbar.lineStandard": "मानक पंक्ति अंतराल",
+  "controls.selectionToolbar.lineWider": "पंक्ति अंतराल बढ़ाएँ"
 }

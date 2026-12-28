@@ -571,5 +571,12 @@
   "controls.teachingDiagram.measurement.startTerminal": "始点端子",
   "controls.teachingDiagram.measurement.endTerminal": "終点端子",
   "controls.boardNavigator.resetView": "ビューをリセット",
-  "controls.selectionToolbar.smartScript": "Beautify handwriting"
+  "controls.selectionToolbar.smartScript": "スマートスクリプト",
+  "controls.selectionToolbar.smartScriptApply": "手書きを美しく整える",
+  "controls.selectionToolbar.charTighter": "文字間隔を詰める",
+  "controls.selectionToolbar.charStandard": "標準の文字間隔",
+  "controls.selectionToolbar.charWider": "文字間隔を広げる",
+  "controls.selectionToolbar.lineTighter": "行間を詰める",
+  "controls.selectionToolbar.lineStandard": "標準の行間",
+  "controls.selectionToolbar.lineWider": "行間を広げる"
 }

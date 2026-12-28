@@ -571,5 +571,12 @@
   "controls.teachingDiagram.measurement.startTerminal": "Начальная точка",
   "controls.teachingDiagram.measurement.endTerminal": "Конечная точка",
   "controls.boardNavigator.resetView": "Сбросить вид",
-  "controls.selectionToolbar.smartScript": "Beautify handwriting"
+  "controls.selectionToolbar.smartScript": "Smart Script",
+  "controls.selectionToolbar.smartScriptApply": "Улучшить почерк",
+  "controls.selectionToolbar.charTighter": "Уменьшить интервал символов",
+  "controls.selectionToolbar.charStandard": "Стандартный интервал символов",
+  "controls.selectionToolbar.charWider": "Увеличить интервал символов",
+  "controls.selectionToolbar.lineTighter": "Уменьшить межстрочный интервал",
+  "controls.selectionToolbar.lineStandard": "Стандартный межстрочный интервал",
+  "controls.selectionToolbar.lineWider": "Увеличить межстрочный интервал"
 }

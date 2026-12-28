@@ -664,10 +664,17 @@
   "settings.writing.pressureCurve.cbrt": "Cube root (extra light)",
   "settings.writing.pressureCurve.pow2": "Quadratic (firm touch)",
   "settings.writing.pressureCurve.pow3": "Cubic (heavy touch)",
-  "settings.writing.smartScript.title": "Online Smart Script beautification",
-  "settings.writing.smartScript.note": "Automatically smooths jitter, preserves sharp corners, levels baselines, and harmonizes handwriting slant and height as you write.",
-  "settings.writing.smartScript.off": "Off",
-  "settings.writing.smartScript.subtle": "Subtle",
-  "settings.writing.smartScript.balanced": "Balanced",
-  "settings.writing.smartScript.strong": "Strong"
+  "settings.writing.pressureSensitivity.title": "Trykfølsomhed",
+  "settings.writing.pressureMin.title": "Mindste tryk",
+  "settings.writing.pressureMax.title": "Højeste tryk",
+  "settings.writing.smartScript.title": "Smart Script under skrivning",
+  "settings.writing.smartScript.note": "Udjævner rystelser, bevarer hjørner og tilpasser afstanden på enheden, mens du skriver. Ændringer kan fortrydes.",
+  "settings.writing.smartScript.off": "Fra",
+  "settings.writing.smartScript.subtle": "Diskret",
+  "settings.writing.smartScript.balanced": "Afbalanceret",
+  "settings.writing.smartScript.strong": "Kraftig",
+  "settings.writing.smartScript.characterSpacing": "Tegnafstand",
+  "settings.writing.smartScript.lineSpacing": "Linjeafstand",
+  "settings.writing.smartScript.straightenStrokes": "Ret CJK-streger og knæk op",
+  "settings.writing.smartScript.alignLines": "Juster grundlinjer og linjer automatisk"
 }

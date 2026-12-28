@@ -571,5 +571,12 @@
   "controls.teachingDiagram.measurement.startTerminal": "起始端子",
   "controls.teachingDiagram.measurement.endTerminal": "結束端子",
   "controls.boardNavigator.resetView": "重設檢視",
-  "controls.selectionToolbar.smartScript": "智慧美化筆跡"
+  "controls.selectionToolbar.smartScript": "智慧筆跡排版",
+  "controls.selectionToolbar.smartScriptApply": "一鍵美化筆跡",
+  "controls.selectionToolbar.charTighter": "縮緊字距",
+  "controls.selectionToolbar.charStandard": "標準字距",
+  "controls.selectionToolbar.charWider": "放寬字距",
+  "controls.selectionToolbar.lineTighter": "縮緊行距",
+  "controls.selectionToolbar.lineStandard": "標準行距",
+  "controls.selectionToolbar.lineWider": "放寬行距"
 }
