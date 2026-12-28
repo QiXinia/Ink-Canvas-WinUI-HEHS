@@ -17,6 +17,7 @@ import { LivePaperPreview } from './LivePaperPreview';
 import { ScanPreview } from './PaperScanModel';
 import { inkCastPresentationPacket } from './InkCastPresentationWire';
 import { PresentationScreen } from './PresentationScreen';
+import { PresentationBackButton } from './PresentationBackButton';
 import { validLabFrame } from './LabBridgeProtocol';
 import type { LabFrame } from './LabBridgeProtocol';
 import { EasyTierNetworkGuard, easyTierNetworks } from './EasyTierNetwork';
@@ -250,6 +251,12 @@ export struct InkCastPanel {
     this.busy = false;
     this.status = '';
     if (wasLab) this.onLabStopped();
+  }
+
+  private closePanel(): void {
+    const labPairing = this.presentationOnly === 'lab' && this.pairing;
+    this.stopPairing();
+    if (!labPairing) this.onClose();
   }
 
   private openPairing(pages: boolean, presentation: string = ''): void {
@@ -602,7 +609,6 @@ export struct InkCastPanel {
       Text(this.pageMode ? t('app.inkCast.pageVerify') : t('app.inkCast.verify'))
         .width('100%').fontColor(this.dark ? '#CBD5E1' : '#475569')
     }
-    Button(t('app.inkCast.stop')).width('100%').onClick(() => { this.stopPairing(); })
   }
 
   @Builder
@@ -639,17 +645,20 @@ export struct InkCastPanel {
   @Builder
   private PresentationControls() {
     Row({ space: 8 }) {
+      PresentationBackButton({ dark: this.dark, onBack: () => this.closePanel() })
       Text(t(this.presenting === 'screen' ? 'app.presentation.screenShare' : 'app.presentation.viewWindows'))
         .layoutWeight(1).fontSize(18).fontWeight(FontWeight.Medium).fontColor(this.dark ? Color.White : '#172033')
-      if (this.presenting === 'screen' && this.screenStarted) {
-        Button(t(this.paused ? 'app.presentation.resume' : 'app.presentation.pause')).constraintSize({ minHeight: 44 })
-          .onClick(() => {
-            this.paused = !this.paused;
-            this.screen.setPaused(this.paused);
-          })
+        .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
+      if (this.presenting === 'screen' && this.screenStarted && this.viewWidth >= 500) {
+        this.PauseScreen()
       }
-      Button(t('app.presentation.stop')).constraintSize({ minHeight: 44 }).onClick(() => this.stopPairing())
+      Button(t('app.presentation.stop'))
+        .constraintSize({ minHeight: 44, maxWidth: this.viewWidth < 500 ? 136 : 200 })
+        .onClick(() => this.stopPairing())
     }.width('100%')
+    if (this.presenting === 'screen' && this.screenStarted && this.viewWidth < 500) {
+      this.PauseScreen()
+    }
     if (this.presenting === 'project') {
       if (this.projected !== null) {
         Image(this.projected).width('100%').layoutWeight(1).objectFit(ImageFit.Contain)
@@ -664,13 +673,22 @@ export struct InkCastPanel {
     }
   }
 
+  @Builder
+  private PauseScreen() {
+    Button(t(this.paused ? 'app.presentation.resume' : 'app.presentation.pause'))
+      .constraintSize({ minHeight: 44, maxWidth: 200 }).onClick(() => {
+        this.paused = !this.paused;
+        this.screen.setPaused(this.paused);
+      })
+  }
+
   build() {
     Column({ space: 12 }) {
       if (this.presenting === 'screen' || this.presenting === 'project') {
         this.PresentationControls()
       } else if (this.streaming) {
         LivePaperPreview({ viewportWidth: this.viewWidth, viewportHeight: this.viewHeight,
-          streamFrames: true, allowInsert: true, onStop: () => { this.stopPairing(); },
+          streamFrames: true, allowInsert: true, onStop: () => this.closePanel(),
           onInsert: async (page: ScanPreview): Promise<boolean> => {
             if (!await this.onInsertStill(page)) return false;
             this.onClose();
@@ -682,10 +700,14 @@ export struct InkCastPanel {
         })
       } else {
       Row({ space: 8 }) {
+        PresentationBackButton({ dark: this.dark, onBack: () => this.closePanel() })
         Text(this.pairingTitle()).fontSize(18).fontWeight(FontWeight.Medium)
-          .fontColor(this.dark ? Color.White : Color.Black).layoutWeight(1)
-        Button(this.pageIndex ? t('controls.desktopMcp.disconnect') : t('dialogs.common.close'))
-          .constraintSize({ minHeight: 44 }).onClick(() => { this.stopPairing(); this.onClose(); })
+          .fontColor(this.dark ? Color.White : Color.Black).layoutWeight(1).maxLines(2)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+        if (this.pairing || this.pageIndex > 0) {
+          Button(this.pageIndex > 0 ? t('controls.desktopMcp.disconnect') : t('app.inkCast.stop'))
+            .constraintSize({ minHeight: 44, maxWidth: 136 }).onClick(() => this.stopPairing())
+        }
       }.width('100%')
       Scroll() {
         Column({ space: 10 }) {

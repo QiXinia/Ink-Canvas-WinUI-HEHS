@@ -1,6 +1,7 @@
 import { t } from '@inkcanvas/core';
 import { panelBackground } from '@inkcanvas/controls';
 import { CloudPresentationLogin } from './CloudPresentationLogin';
+import { PresentationBackButton } from './PresentationBackButton';
 import { cloudScreenConnection } from './CloudScreenConnection';
 import { CloudScreenEnd, CloudScreenPhase, CloudScreenPublish } from './CloudScreenPublish';
 import type { CloudScreenCapture } from './CloudScreenPublish';
@@ -27,10 +28,12 @@ export struct CloudScreenPublisher {
   @State private phase: CloudScreenPhase = CloudScreenPhase.Idle;
   @State private status: string = '';
   private visible: boolean = false;
+  private closing: boolean = false;
   private flow: CloudScreenPublish | null = null;
 
   aboutToAppear(): void {
     this.visible = true;
+    this.closing = false;
     this.navigation.bind(() => this.close());
   }
 
@@ -84,6 +87,8 @@ export struct CloudScreenPublisher {
   }
 
   private close(): void {
+    if (this.closing) return;
+    this.closing = true;
     this.dispose();
     this.onClose();
   }
@@ -92,9 +97,9 @@ export struct CloudScreenPublisher {
   private ChooseScreen() {
     Column({ space: 12 }) {
       Row({ space: 8 }) {
+        PresentationBackButton({ dark: this.dark, onBack: () => this.close() })
         Text(t('app.presentation.cloud')).fontSize(19).fontWeight(FontWeight.Medium).layoutWeight(1)
           .fontColor(this.dark ? Color.White : '#172A40')
-        Button(t('dialogs.common.back')).constraintSize({ minHeight: 44 }).onClick(() => this.close())
       }.width('100%')
       Text(t('app.presentation.mobileCloudScreenHint')).width('100%').fontSize(14)
         .fontColor(this.dark ? '#E2E8F0' : '#243850')
@@ -108,18 +113,19 @@ export struct CloudScreenPublisher {
 
   @Builder
   private StatusBar() {
-    Stack({ alignContent: Alignment.TopEnd }) {
+    Stack({ alignContent: Alignment.TopStart }) {
       Row({ space: 8 }) {
+        PresentationBackButton({ dark: true, onBack: () => this.close() })
         Text(t(this.phase === CloudScreenPhase.Live ? 'app.presentation.projecting' : 'app.presentation.noData'))
           .fontSize(13).fontWeight(FontWeight.Medium).fontColor(Color.White)
-          .constraintSize({ maxWidth: this.viewWidth > 520 ? 220 : 125 }).maxLines(2)
+          .constraintSize({ maxWidth: this.viewWidth > 520 ? 220 : 100 }).maxLines(2)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
         Button(t('app.presentation.stop'), { type: ButtonType.Normal })
           .fontSize(13).fontWeight(FontWeight.Medium).fontColor(Color.White)
           .constraintSize({ minWidth: 44, minHeight: 44, maxWidth: this.viewWidth > 520 ? 212 : 142 })
           .padding({ left: 10, right: 10 }).borderRadius(10).backgroundColor('#A62131').onClick(() => this.close())
-      }.padding({ top: 4, bottom: 4, left: 10, right: 4 }).borderRadius(13).backgroundColor('#F01B293B')
-        .margin({ top: 6, right: 8 }).accessibilityGroup(false)
+      }.padding(4).borderRadius(13).backgroundColor('#F01B293B')
+        .margin({ top: 6, left: 8 }).accessibilityGroup(false)
     }.width('100%').height('100%').hitTestBehavior(HitTestMode.Transparent)
   }
 

@@ -4,6 +4,7 @@ import { IconGlyph, WindowsGlyph, themeTokens } from '@inkcanvas/controls';
 import { BoardCloud, BoardCloudHttpError } from '@inkcanvas/platform';
 import type { CloudPresentationEntry } from '@inkcanvas/platform';
 import { CloudPresentationLogin } from './CloudPresentationLogin';
+import { PresentationBackButton } from './PresentationBackButton';
 import { CloudPresentationChart } from './CloudPresentationChart';
 import { CloudPresentationWatch, CloudWatchEnd } from './CloudPresentationWatch';
 import type { CloudWatchFrame } from './CloudPresentationWatch';
@@ -269,22 +270,32 @@ export struct CloudPresentationViewer {
   }
 
   @Builder
-  private Icon(label: string, glyph: number, action: () => void, enabled: boolean = true) {
+  private ZoomButton(direction: number) {
     Button({ type: ButtonType.Normal }) {
-      IconGlyph({ symbol: '', fallback: label, size: 21, color: themeTokens(this.dark).textPrimary,
-        fluentCodepoint: glyph, useIconFont: true, enabled: true })
+      IconGlyph({ symbol: '', fallback: direction < 0 ? '−' : direction > 0 ? '+' : '↔', size: 21,
+        color: themeTokens(this.dark).textPrimary, fluentCodepoint: direction < 0 ? WindowsGlyph.ZoomOut :
+          direction > 0 ? WindowsGlyph.ZoomIn : WindowsGlyph.FitPage, useIconFont: true, enabled: true })
     }.width(44).height(44).padding(0).borderRadius(8).backgroundColor(themeTokens(this.dark).surfaceAlt)
-      .enabled(enabled).opacity(enabled ? 1 : 0.45).accessibilityText(label).bindTips(label).onClick(action)
+      .enabled(this.canZoom(direction)).opacity(this.canZoom(direction) ? 1 : 0.45)
+      .accessibilityText(this.zoomLabel(direction)).bindTips(this.zoomLabel(direction))
+      .onClick(() => { if (direction === 0) this.fit(); else this.zoomBy(direction > 0 ? 1.3 : 1 / 1.3); })
+  }
+
+  private canZoom(direction: number): boolean {
+    return (this.pixels !== null || this.chart !== null) && (direction > 0 ? this.zoom.scale < 6 : this.zoom.scale > 1);
+  }
+
+  private zoomLabel(direction: number): string {
+    return t(direction < 0 ? 'app.courseware.zoomOut' : direction > 0 ? 'app.courseware.zoomIn' : 'modules.infinite.command.fitContent');
   }
 
   @Builder
   private Controls(vertical: boolean) {
     Flex({ direction: vertical ? FlexDirection.Column : FlexDirection.Row,
       alignItems: ItemAlign.Center, justifyContent: FlexAlign.Center }) {
-      this.Icon(t('app.courseware.zoomOut'), WindowsGlyph.ZoomOut, () => this.zoomBy(1 / 1.3), this.zoom.scale > 1)
-      this.Icon(t('modules.infinite.command.fitContent'), WindowsGlyph.FitPage, () => this.fit(), this.zoom.scale > 1)
-      this.Icon(t('app.courseware.zoomIn'), WindowsGlyph.ZoomIn, () => this.zoomBy(1.3),
-        this.zoom.scale < 6 && (this.pixels !== null || this.chart !== null))
+      this.ZoomButton(-1)
+      this.ZoomButton(0)
+      this.ZoomButton(1)
     }.width(vertical ? 52 : '100%').height(vertical ? '100%' : 46)
   }
 
@@ -361,39 +372,35 @@ export struct CloudPresentationViewer {
   }
 
   build() {
-    if (!this.signedIn) {
-      Scroll() {
-        Column() {
-          CloudPresentationLogin({ dark: this.dark, busy: this.busy, status: this.status, watching: true,
-            onStart: (endpoint: string, email: string, password: string) => { void this.signIn(endpoint, email, password); },
-            onClose: () => this.back() })
-        }.width('100%').padding({ top: 8, bottom: 8 })
-      }.width('100%').height('100%').align(this.viewHeight < 430 ? Alignment.Top : Alignment.Center)
-        .backgroundColor(themeTokens(this.dark).surface)
-    } else {
-      Column({ space: 5 }) {
-        Row({ space: 8 }) {
-          this.Icon(t('dialogs.common.back'), WindowsGlyph.Back, () => this.back())
-          Text(this.selected?.title ?? t('app.presentation.cloudWatch')).fontSize(18).fontWeight(FontWeight.Medium)
-            .layoutWeight(1).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis }).fontColor(themeTokens(this.dark).textPrimary)
-        }.width('100%')
-        if (this.selected === null) {
-          Scroll() {
-            this.List()
-          }.width('100%').layoutWeight(1).align(Alignment.Top).scrollBar(BarState.Auto)
-        } else {
-          Row({ space: 4 }) {
-            this.Stage()
-            if (this.viewWidth > 560 && this.viewHeight < 440) {
-              this.Controls(true)
-            }
-          }.width('100%').layoutWeight(1)
-          if (this.viewWidth <= 560 || this.viewHeight >= 440) {
-            this.Controls(false)
+    Column({ space: 5 }) {
+      Row({ space: 8 }) {
+        PresentationBackButton({ dark: this.dark, onBack: () => this.back() })
+        Text(this.selected?.title ?? t('app.presentation.cloudWatch')).fontSize(18).fontWeight(FontWeight.Medium)
+          .layoutWeight(1).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis }).fontColor(themeTokens(this.dark).textPrimary)
+      }.width('100%')
+      if (!this.signedIn) {
+        Scroll() {
+          Column() {
+            CloudPresentationLogin({ dark: this.dark, busy: this.busy, status: this.status, watching: true,
+              onStart: (endpoint: string, email: string, password: string) => { void this.signIn(endpoint, email, password); } })
+          }.width('100%').padding({ top: 8, bottom: 8 })
+        }.width('100%').layoutWeight(1).align(this.viewHeight < 430 ? Alignment.Top : Alignment.Center).scrollBar(BarState.Auto)
+      } else if (this.selected === null) {
+        Scroll() {
+          this.List()
+        }.width('100%').layoutWeight(1).align(Alignment.Top).scrollBar(BarState.Auto)
+      } else {
+        Row({ space: 4 }) {
+          this.Stage()
+          if (this.viewWidth > 560 && this.viewHeight < 440) {
+            this.Controls(true)
           }
+        }.width('100%').layoutWeight(1)
+        if (this.viewWidth <= 560 || this.viewHeight >= 440) {
+          this.Controls(false)
         }
-      }.width('100%').height('100%').padding({ left: 8, right: 8, top: 4, bottom: 4 })
-        .backgroundColor(themeTokens(this.dark).surface)
-    }
+      }
+    }.width('100%').height('100%').padding({ left: 8, right: 8, top: 4, bottom: 4 })
+      .backgroundColor(themeTokens(this.dark).surface)
   }
 }

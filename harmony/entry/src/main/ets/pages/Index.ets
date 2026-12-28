@@ -4218,7 +4218,7 @@ struct Index {
   }
 
   onBackPress(): boolean {
-    if (this.cloudScreenModal) { this.stopCloudScreen(); return true; }
+    if (this.cloudScreenOpen) { this.stopCloudScreen(); return true; }
     if (this.yesNoOpen) { this.finishDecision(false); return true; }
     if (this.openingDocumentName) {
       this.openingDocumentCancelled = true;
