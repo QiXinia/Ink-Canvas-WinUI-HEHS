@@ -26,7 +26,7 @@ const magnet=`<phyphox><title>磁场</title><data-containers>${containers(['t','
     <value label="精度"><input>accuracy</input></value>
   </view></views></phyphox>`
 
-export async function checkLabViews(js,screenshot,resize) {
+export async function checkLabViews(js,screenshot,resize,command) {
   // A malformed or filtered row must not shift a later sample's metadata.
   const evaluate=(xml,body)=>js('(()=>{const s=InkExperiments.parse('+JSON.stringify(xml)+').spec,'+
     'e=new InkExperiments.Engine(s,s.hints,false);'+body+'})()')
@@ -106,5 +106,59 @@ export async function checkLabViews(js,screenshot,resize) {
   assert.deepEqual(await js("lastMessage('insert').frame.x"),[1,2,10,100,1000])
   assert.deepEqual(await js("lastMessage('insert').dataset.channels[0].values"),[.01,.1,1,10,100])
   console.log('PASS log scales, positive domains, gaps, keyboard readings and physical chart values')
+  const history=`<phyphox><title>声谱历史</title>
+    <data-containers>
+      <container size="32" init="${Array(4).fill('100,200,300,400,500,600,700,800').join(',')}">x</container>
+      <container size="32" init="${[1,2,3,4].flatMap(v=>Array(8).fill(v)).join(',')}">t</container>
+      <container size="32" init="1,10,100,0,100,10,1,1,2,5,42,90,100,30,10,1,1,3,6,10,50,100,64,8,1,10,80,100,64,20,10,4">z</container>
+    </data-containers>
+    <views><view label="时频"><graph label="声谱" style="map" mapWidth="8" logZ="true"
+      labelX="频率" unitX="Hz" labelY="时间" unitY="s" labelZ="幅度" unitZ="mV" interpolateMapColors="false"
+      mapColor1="1b294d" mapColor2="037ca5" mapColor3="ffe988">
+      <input axis="x">x</input><input axis="y">t</input><input axis="z">z</input></graph></view></views>
+  </phyphox>`
+  assert.deepEqual(await evaluate(history,`
+    const a=e.view(),m=a.heatmap
+    for(const [i,b] of Array.from(e.columns.values()).entries())b.append([i])
+    const c=e.view()
+    return [m.width,m.rows.length,m.min,m.max,a.row,a.x[3],a.channels[0].values[3],
+      c.heatmap.rows.map(v=>v.y),c.x[3],c.channels[0].values[3]]`),
+    [8,4,1,100,3,400,100,[2,3,4],400,100])
+  for(const xml of [history.replace('mapWidth="8"','mapWidth="-1"'),
+    history.replace('mapWidth="8"','mapWidth="4097"'),
+    history.replace('mapColor1="1b294d"','mapColor1="url(x)"'),
+    history.replace('axis="z"','axis="y"'),history.replace('<input axis="z"','<output axis="z"').replace('z</input>','z</output>')]){
+    await assert.rejects(()=>evaluate(xml,'return e.view()'),/invalid|unsupported|budget/)
+  }
+  await resize(360,760);await openPlot(history)
+  assert.match(await js("el('summary').textContent"),/时间4s.*频率400Hz.*幅度100mV/)
+  const sampleCell=(r,k)=>js(`(()=>{
+    const a=el('chart'),{left,top}=a.getBoundingClientRect(),x=51+(a.width-72)*(${k}+.5)/8,y=52+(a.height-91)*(3.5-${r})/4
+    return {x:left+x,y:top+y,color:[...a.getContext('2d').getImageData(x,y,1,1).data]}
+  })()`)
+  for(const [i,rgba] of [[0,[27,41,77,255]],[1,[3,124,165,255]],[2,[255,233,136,255]]]){
+    assert.deepEqual((await sampleCell(0,i)).color,rgba)
+  }
+  await screenshot('phone-spectrum-history')
+  const {x,y}=await sampleCell(1,2)
+  await command('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y}]})
+  await command('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]})
+  await delay(100)
+  const label=()=>js("el('chart').getAttribute('aria-label')")
+  assert.match(await label(),/时间 2 s.*频率 300 Hz.*幅度 42 mV/)
+  await key('ArrowUp');await key('ArrowRight')
+  assert.match(await label(),/时间 3 s.*频率 400 Hz.*幅度 10 mV/)
+  await key('ArrowDown');await key('ArrowLeft')
+  await js("tap('slice')")
+  assert.equal(await js("el('slice').textContent"),'返回热图')
+  await screenshot('phone-spectrum-curve')
+  await js("tap('slice');tap('insert')")
+  assert.deepEqual(await js("lastMessage('insert').dataset.channels"),[{name:'幅度',unit:'mV',values:[2,5,42,90,100,30,10,1]}])
+  assert.equal(await js("'heatmap' in lastMessage('insert').frame || 'heatmap' in lastMessage('insert').dataset"),false)
+  assert.match(await js("lastMessage('insert').frame.title"),/2 s/)
+  await resize(1080,690);await key('0')
+  assert.match(await label(),/时间 4 s.*频率 400 Hz.*幅度 100 mV/)
+  await screenshot('tablet-spectrum-history')
+  console.log('PASS heat-map palette, ring alignment, touch, keyboard, row selection and local-only matrix')
   console.log('PASS sensor metadata, missing values, gauge geometry, angle, displayed units and chart insertion')
 }

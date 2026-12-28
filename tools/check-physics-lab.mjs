@@ -351,7 +351,7 @@ try {
   assert.deepEqual(timing,[[0,null,0,null],[1.125,1800000000,1.125,1800000000],[1.25,1800000004,5.25,1800000000]])
   console.log('PASS local timers exclude or include pauses without reading wall time on import')
   const {checkLabViews}=await import('./check-lab-views.mjs')
-  await checkLabViews(js,screenshot,resize)
+  await checkLabViews(js,screenshot,resize,command)
   if(process.env.INKCANVAS_PHYPHOX_FIXTURES){
     const {checkLocalExperiments}=await import('./check-local-experiments.mjs')
     await checkLocalExperiments(js,process.env.INKCANVAS_PHYPHOX_FIXTURES)

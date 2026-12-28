@@ -42,6 +42,9 @@ function evaluateExperiment(xml,id) {
       // the first pulse. Doppler measures near its configured 1000 Hz carrier.
       if(source==='audio' && id==='acoustic_stopwatch')return t%.25>=.125 && t%.25<.129 ? .25 : 0
       if(source==='audio' && id==='doppler')return .3*Math.sin(2*Math.PI*t*1020)
+      if(source==='location')return [31,114,185,5,3][channel]
+      if(source==='magnetic'&&id==='magnetometer')return [3,4,0][channel]
+      if(id==='mag_spectrum'||id==='acc_spectrum')return Math.sin(2*Math.PI*6.25*t)
       if(source==='light')return 450+50*motion
       if(source==='pressure')return 1000+3*motion
       if(source==='proximity')return motion>0?9:0
@@ -59,6 +62,9 @@ function evaluateExperiment(xml,id) {
           return [t,...Array.from({length:count},(_,i)=>synthetic(source,t,i))]
         })
         if (audio) model.audio(rows[0][0],rate,rows.map(r=>r[1]))
+        else if(source==='location')model.ingest(source,rows,
+          rows.map(()=>({z:156,zwgs84:185,dir:270,zAccuracy:1.5,status:1,satellites:9})))
+        else if(source==='magnetic')model.ingest(source,rows,rows.map(()=>({accuracy:3})))
         else model.ingest(source,rows)
       }
       if(!audio||(start+step)%8192===0)model.view()
@@ -66,11 +72,13 @@ function evaluateExperiment(xml,id) {
     phase='view'
     const graphs=spec.plan.graphs.map((_,i)=>{
       model.select(i)
-      const {x,channels,metrics}=model.view()
+      const {x,channels,metrics,heatmap}=model.view()
       const values=channels[0].values
       const complete=channels.every(c=>c.values.length===x.length && c.values.every(Number.isFinite))
       if(!complete||!x.every(Number.isFinite))throw Error('invalid')
-      return {count:x.length,unit:channels[0].unit,
+      const peak=values.reduce((best,v,i)=>v>values[best]?i:best,0)
+      return {count:x.length,unit:channels[0].unit,peak:x[peak],rows:heatmap?.rows.length,
+        mean:values.length?values.reduce((a,b)=>a+b,0)/values.length:null,
         min:values.reduce((a,b)=>Math.min(a,b),Infinity),max:values.reduce((a,b)=>Math.max(a,b),-Infinity),
         readings:metrics.map(([,value,unit])=>[Number(value),unit]).filter(([n])=>Number.isFinite(n))}
     })
@@ -111,6 +119,36 @@ export async function checkLocalExperiments(js,path) {
   for(const name of ['pendulum','spring']) check(name,g=>{
     reading(g,'s',.5,.005)
     reading(g,'Hz',2,.02)
+  })
+  check('gps',(lat,lon,alt,speed,dir,track,dial)=>{
+    for(const [graph,unit,value] of [[lat,'°',31],[lon,'°',114],[alt,'m',156],[speed,'m/s',5],[dir,'°',270],[dial,'km/h',18]]){
+      assert.equal(graph.unit,unit)
+      assert.equal(graph.min,value)
+      assert.equal(graph.max,value)
+    }
+    reading(dial,'km/h',18,.01)
+    assert.equal(track.unit,'km')
+  })
+  check('magnetometer',(x,y,z,total)=>{
+    for(const [g,value] of [[x,3],[y,4],[z,0],[total,5]]){
+      assert.equal(g.unit,'µT')
+      assert.equal(g.min,value)
+      assert.equal(g.max,value)
+    }
+  })
+  for(const name of ['acc_spectrum','mag_spectrum'])check(name,(spectrum,history)=>{
+    reading(spectrum,'Hz',6.25,.01)
+    assert.equal(spectrum.peak,6.25)
+    assert.equal(history.peak,6.25)
+    assert.equal(history.count,256)
+    assert(history.rows>1)
+    assert.equal(spectrum.max,history.max)
+  })
+  check('frequency_history',(frequency,period)=>{
+    assert.equal(frequency.unit,'Hz')
+    assert.equal(period.unit,'s')
+    assert(Math.abs(frequency.mean-440)<1)
+    assert(Math.abs(period.mean-1/440)<.00001)
   })
   check('audio_autocorrelation',g=>reading(g,'Hz',440,1))
   check('audio_amplitude',g=>reading(g,'dB',20*Math.log10(.3),.1))

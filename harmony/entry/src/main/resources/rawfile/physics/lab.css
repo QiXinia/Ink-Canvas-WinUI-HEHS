@@ -86,7 +86,10 @@ article{border:1px solid var(--rule);background:var(--surface);border-radius:14p
 .blank button svg{width:18px;height:18px}
 #commands{display:flex;gap:6px;padding:5px 14px 2px;overflow-x:auto;flex:none}
 #commands button{color:var(--accent);background:var(--soft);min-height:39px;max-width:90%;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#graphs{display:flex;align-items:center;gap:6px;padding:0 16px 8px;flex:none;overflow-x:auto}
+.views{display:flex;align-items:center;gap:6px;flex:none;min-width:0}
+#graphs{display:flex;align-items:center;gap:6px;padding:0 16px 8px;flex:1;min-width:0;overflow-x:auto}
+#slice{margin:0 16px 8px auto;min-height:36px;color:var(--accent);border:1px solid var(--rule)}
+#fit.on-map{top:auto;bottom:45px;opacity:.94}
 #graphs button{min-height:36px;background:var(--base);max-width:80%;display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 #graphs button[aria-pressed=true]{background:var(--soft);color:var(--accent);font-weight:600}
 #listing .imported{background:var(--soft);border:1px solid var(--accent)}

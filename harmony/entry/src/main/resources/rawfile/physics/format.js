@@ -271,6 +271,28 @@
         if(children(el,'output').length)unsupported()
         const logX=bool(el,'logX'),logY=bool(el,'logY')
         const xUnit=unit(attr(el,'unitX')),yUnit=unit(attr(el,'unitY')),byAxis=new Map()
+        if(attr(el,'style')==='map'||children(el,'input').some(axis=>attr(axis,'style')==='map')){
+          // A heat map has a single z series and an independent row axis.
+          // Only rectangular, three-input maps can be inspected as slices.
+          const axes=children(el),width=num(el,'mapWidth',0,2,4096,true)
+          if(logX||logY||!width||axes.length!==3||axes.some((axis,i)=>
+            axis.localName!=='input'||attr(axis,'axis')!=='xyz'[i]))unsupported()
+          const [x,y,z]=axes.map(valueRef)
+          const colors=[]
+          for(let i=1;i<=32&&el.hasAttribute('mapColor'+i);i++){
+            const c=P.mapColor(attr(el,'mapColor'+i))
+            if(!c)fail()
+            colors.push(c)
+          }
+          if(el.hasAttribute('mapColor33'))budget()
+          if(colors.length===1)unsupported()
+          const map={width,y,yName:local.text(attr(el,'labelY'),32)||y,yUnit,logZ:bool(el,'logZ'),
+            showScale:bool(el,'showColorScale',true),interpolate:bool(el,'interpolateMapColors',true),colors}
+          const zName=local.text(attr(el,'labelZ'),32)||local.text(z,32)
+          graphs.push({view,name:title||group||zName,x,xName:local.text(attr(el,'labelX'),32)||x,xUnit,
+            map,series:[{id:z,name:zName,unit:unit(attr(el,'unitZ')),style:'lines'}]})
+          return
+        }
         let x=null
         for(const axis of children(el)){
           if(axis.localName!=='input')unsupported()
@@ -621,7 +643,10 @@
       const from = Math.max(0,n-limit)
       const data = {title:S.title(this.spec,this.zh),xName:g.xName,xUnit:g.xUnit,x:[],metrics:[],
         channels:g.series.map(s=>({name:S.safe(s.name,32,'y'),unit:s.unit,style:s.style,values:[]})),rate:this.rate}
-      for (let i = from; i < n; i++) {
+      if(g.map){
+        data.heatmap=P.history(g.map,x,this.columns.get(g.map.y),ys[0],S.finite)
+        if(data.heatmap)P.selectRow(data)
+      }else for (let i = from; i < n; i++) {
         const v = x ? x.ring.at(i) : i
         if (!S.finite(v) || !ys.every((b,j)=>S.finite(b.ring.at(i)*(g.series[j].factor??1)))) continue
         data.x.push(v)
@@ -638,7 +663,7 @@
         const v=metricText(metric,input)
         if(v!==null)data.metrics.push([metric.name,v,mappedValue(metric.maps,input)!==undefined?'':metric.unit])
       }
-      data.total = data.x.length+from
+      data.total = g.map?(data.heatmap?data.heatmap.rows.length*g.map.width:0):data.x.length+from
       return data
     }
   }

@@ -125,6 +125,7 @@
   }
   function resetChart(){
     offsets=[];hidden.clear();zoom=null;cursor=null;cache=null;geometry=null
+    curveOnly=false;selectedRow=null
     pointers.clear();gesture=null;empty($('series'));data=null
   }
   function resetView(){resetChart();baseTime=0;empty($('graphs'))}
@@ -284,6 +285,38 @@
     apply.classList.add('primary');p.appendChild(apply)
   }
 
+  function currentBin(){
+    const row=data.heatmap.rows[data.row]
+    return cursor===null?Math.max(0,row.peak):S.nearest(row.x,cursor)
+  }
+  function pickCell(r,k){
+    const row=P.selectRow(data,r)
+    selectedRow=row.id
+    cursor=row.x[S.clamp(k,0,row.x.length-1)]
+    drawView()
+  }
+  function resetPlot(){
+    selectedRow=null;zoom=null;cursor=null
+    if(data?.heatmap)P.selectRow(data)
+    drawView()
+  }
+  function mapDetails(){
+    const {heatmap:m,row,x,xName,xUnit,channels}=data,i=currentBin(),z=channels[0]
+    return [[m.yName,m.rows[row].y,m.yUnit],[xName,x[i],xUnit],[z.name,z.values[i],z.unit]]
+  }
+  function mapMode(){
+    const button=$('slice'),active=!!data?.heatmap
+    button.hidden=!active
+    if(!active)return
+    const m=data.heatmap
+    if(selectedRow!==null){
+      const r=m.rows.findIndex(row=>row.id===selectedRow)
+      if(r!==-1)P.selectRow(data,r)
+      else{selectedRow=null;zoom=null;cursor=null}
+    }
+    showText(button,curveOnly?t('返回热图|Heat map'):t('查看曲线|View slice'))
+    button.title=t('只插入或共享选中行的曲线|Only the selected row is inserted or shared')
+  }
   function visible(all=false) {
     if(!data || !data.x.length) return null
     if(zoom && (zoom[0]>=data.x.length || zoom[1]>data.x.length)) zoom=null
@@ -294,6 +327,14 @@
       const offset=offsets[i]||0,values=c.values.slice(lo,hi)
       shown.channels.push({index:i,name:c.name,style:c.style,unit:c.unit,values:offset?values.map(v=>v-offset):values,color:palette()[i]})
     })
+    if(data.heatmap){
+      const m=data.heatmap
+      // Local 2D data never crosses the chart v1 bridge. Use the chosen row
+      // for statistics, the printable chart, CSV and the live presentation.
+      shown.asMap=!curveOnly
+      const stamp=fmt(m.rows[data.row].y,6)+(m.yUnit?' '+m.yUnit:'')
+      shown.title=S.safe(data.title,50,'Lab')+' · '+stamp
+    }
     return shown.channels.length?P.logSamples(shown):null
   }
   function wire(running=collecting) {return S.frame(visible(),++seq,running)}
@@ -326,6 +367,17 @@
     }
     const left=print?108:w<400?51:68,top=print?145:28,right=w-(print?48:21),bottom=h-(print?72:39)
     if(right<=left||bottom<=top)return
+    if(view.asMap&&!print){
+      const mapTop=view.heatmap.showScale&&h>=170?52:top
+      if(!Number.isFinite(view.heatmap.min)){
+        g.textAlign='center';g.font=font(13);g.fillStyle=muted
+        g.fillText(t('对数色标需要正数|Log scale needs positive samples'),w/2,h/2,w-20)
+        return
+      }
+      geometry={left,right,top:mapTop,bottom,heat:true}
+      P.heatmap(g,view,geometry,currentBin(),{muted,grid,fmt,font:font(w<400?10:12)})
+      return
+    }
     const {x,channels}=P.project(view)
     const xrange=S.stats(x)
     let xmin=xrange.min,xmax=xrange.max
@@ -487,7 +539,8 @@
     const d=visible()
     if(d&&cursor===null)$('chart').setAttribute('aria-label',d.instrument?
       [d.title,...d.metrics.map(row=>row.join(' '))].join(' · '):d.title)
-    $('fit').hidden=!zoom&&cursor===null
+    $('fit').hidden=!zoom&&cursor===null&&selectedRow===null
+    $('fit').classList.toggle('on-map',!!d?.asMap)
     const ready=!!(d&&d.x.length)
     $('blank').hidden=ready
     $('example').hidden=collecting||waiting||staticData
@@ -499,6 +552,11 @@
     $('statistics').hidden=!ready
     const summary=$('summary'),series=$('series')
     const metrics=(data?.metrics||[]).slice(0,32)
+    if(ready&&data.heatmap){
+      const rows=mapDetails()
+      metrics.splice(0,metrics.length,...rows)
+      $('chart').setAttribute('aria-label',[d.title,...rows.map(([name,v,u])=>name+' '+fmt(v,6)+' '+u)].join(' · '))
+    }
     const combine=!!ready&&!metrics.length&&!series.hidden
     summary.classList.toggle('per-channel',combine)
     summary.classList.toggle('several',metrics.length>=3&&metrics.length<=6)
@@ -532,7 +590,7 @@
         custom=null;choose(S.lookup('acceleration'),true);reportFileError(error);return
       }
     }
-    graphOptions();experimentButtons()
+    graphOptions();experimentButtons();mapMode()
     const name=staticData?data.title:S.title(spec,zh)
     $('name').textContent=name
     $('chart').setAttribute('aria-label',name)
@@ -545,7 +603,8 @@
       collecting?(noDevice?t('计算中|Calculating'):t('采集中|Recording')):waiting?t('等待开始|Waiting'):
       fixed?(spec.plan.modules.length?t('数值模型|Model'):t('本地数据|Local data')):
       spec.plan&&!engine.hadInput&&data.x.length?t('已载入|Loaded'):data.x.length && spec.id!=='tone'?t('已暂停|Paused'):capable(spec)?t('准备就绪|Ready'):t('硬件不可用|Source unavailable')
-    $('state').textContent=state+(data.x.length?'  ·  '+(data.total||data.x.length)+t(' 个采样点| samples'):'')+
+    const sampleCount=data.heatmap?('  ·  '+data.heatmap.width+' × '+data.heatmap.rows.length):null
+    $('state').textContent=state+(sampleCount??(data.x.length?'  ·  '+(data.total||data.x.length)+t(' 个采样点| samples'):''))+
       (data.rate>0?'  ·  '+fmt(data.rate)+' Hz':'')+(sharing?t('  ·  演示中|  ·  Presenting'):'')
     $('settings').disabled=collecting||waiting||staticData||!!(fixed&&!reset&&!spec.formula&&!spec.plan.notes.length)
     const erase=$('clear'),glyph=reset?'reset':'trash'
@@ -561,6 +620,8 @@
     $('run').appendChild(icon(staticData?'back':waiting||play&&collecting?'stop':collecting?'pause':'play'))
     $('run').appendChild(element('span',staticData?t('返回实验|Back'):waiting?t('取消|Cancel'):collecting?play?t('停止|Stop'):t('暂停|Pause'):play?t('播放信号|Play tone'):
       data.x.length?t('继续|Resume'):t('开始|Start')))
+    $('insert').querySelector('span').textContent=data.heatmap?t('插入曲线|Insert slice'):t('插入白板|Insert into board')
+    $('insert').setAttribute('aria-label',$('insert').querySelector('span').textContent)
     $('share').classList.toggle('on',sharing||pending)
     $('share').querySelector('span').textContent=sharing||pending?t('停止演示|Stop'):t('演示|Present')
     $('share').setAttribute('aria-label',$('share').querySelector('span').textContent)
@@ -587,6 +648,7 @@
     }
     drawView()
   }
+  let curveOnly=false,selectedRow=null
   const pointers=new Map()
   let gesture=null
   const chart=$('chart')
@@ -608,6 +670,12 @@
   chart.onpointermove=e=>{
     if(!pointers.has(e.pointerId)||!gesture ||!geometry)return
     pointers.set(e.pointerId,px(e))
+    if(geometry.heat){
+      const {top,bottom}=geometry,rows=data.heatmap.rows
+      const y=e.clientY-chart.getBoundingClientRect().top
+      pickCell(Math.floor(rows.length*(bottom-y)/(bottom-top)),Math.floor(data.heatmap.width*fraction(px(e))))
+      return
+    }
     const [a,b]=Array.from(pointers.values()),g=gesture
     if(b!=null && g.distance) {
       zoom=[g.lo,g.hi];onZoom(g.distance/Math.max(1,Math.abs(a-b)),fraction((a+b)/2),g.anchor)
@@ -623,13 +691,22 @@
     pointers.delete(e.pointerId);gesture=null
   }
   chart.onpointercancel=e=>{pointers.delete(e.pointerId);gesture=null}
-  chart.onwheel=e=>{if(!geometry||!data.x.length)return;e.preventDefault();onZoom(e.deltaY<0?.8:1.25,fraction(px(e)))}
+  chart.onwheel=e=>{if(!geometry||geometry.heat||!data.x.length)return;e.preventDefault();onZoom(e.deltaY<0?.8:1.25,fraction(px(e)))}
   chart.onkeydown=e=>{
     if(!geometry||!data?.x?.length||e.ctrlKey||e.metaKey||e.altKey)return
     const k=e.key
+    if(geometry.heat && ['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Home','End','0'].includes(k)){
+      e.preventDefault()
+      if(k==='0'){resetPlot();return}
+      const i=currentBin(),r=data.row
+      pickCell(k==='ArrowUp'?r+1:k==='ArrowDown'?r-1:r,
+        k==='Home'?0:k==='End'?data.x.length-1:k==='ArrowLeft'?i-1:k==='ArrowRight'?i+1:i)
+      return
+    }
+    if(geometry.heat)return
     if(!['Home','End','ArrowLeft','ArrowRight','+','=','-','0'].includes(k))return
     e.preventDefault()
-    if(k==='0'){zoom=null;cursor=null;drawView();return}
+    if(k==='0'){resetPlot();return}
     const selected=geometry.logX&&cursor!==null?Math.log10(cursor):cursor
     const position=selected===null?.5:S.clamp((selected-geometry.xmin)/(geometry.xmax-geometry.xmin),0,1)
     if(k==='+'||k==='='||k==='-'){onZoom(k==='-'?1.5:2/3,position);return}
@@ -643,7 +720,13 @@
     chart.setAttribute('aria-label',[samples.title,samples.xName+' '+fmt(cursor,6)+' '+samples.xUnit,
       ...samples.channels.map(c=>c.name+' '+fmt(c.values[index],6)+' '+c.unit)].join(' · '))
   }
-  $('fit').onclick=()=>{zoom=null;cursor=null;drawView()}
+  $('fit').onclick=resetPlot
+  $('slice').onclick=()=>{
+    if(!data?.heatmap)return
+    curveOnly=!curveOnly;zoom=null
+    if(!curveOnly)offsets=[]
+    mapMode();drawView()
+  }
 
   let sharedTarget=''
   function stopShare(){
@@ -716,6 +799,7 @@
     if(sharing||pending){stopShare();render();return}
     const p=dialog(t('演示图表|Present chart'))
     p.appendChild(element('p',t('只发送当前图表中可见的曲线。接收端可查看数值和单位。|Only visible series, values and units are sent to the viewer.')))
+    if(data.heatmap)p.appendChild(element('p',t('热图仅共享选中行的曲线|Only the selected row of this heat map is shared')))
     if(has('lab'))p.appendChild(action('share',t('同传配对设备|Paired InkCast device'),()=>share('lab')))
     if(has('cloud'))p.appendChild(action('cloud',t('云协作 · 同一账号|Cloud · Same account'),()=>share('cloud')))
   }
@@ -757,13 +841,14 @@
     if(has('import'))p.appendChild(action('folder',t('打开实验或数据|Open an experiment or data'),requestFile))
     if(has('external'))p.appendChild(action('share',t('连接远程实验|Connect to a remote experiment'),()=>{stop(true);closeDialog();post({type:'external',action:'connect'})}))
     const ready=visible()
-    if((ready&&!data.logY)||offsets.length){
+    if((ready&&!data.logY&&!data.heatmap)||offsets.length){
       p.appendChild(action('zero',offsets.length?t('取消归零|Reset offset'):t('以当前读数归零|Set current reading to zero'),()=>{
         offsets=offsets.length?[]:data.channels.map(c=>c.values[c.values.length-1])
         closeDialog();drawView()
       }))
     }
     if(ready){
+      if(data.heatmap)p.appendChild(element('p',t('导出选中行的曲线|Export the selected row as a curve')))
       if(has('export')){
         for(const ext of ['csv','xlsx','json','zip'])p.appendChild(action('export',t('导出|Export')+' · '+ext.toUpperCase(),()=>exportData(ext)))
         p.appendChild(action('export',t('导出曲线 · phyphox|Export graph · phyphox'),()=>exportData('phyphox')))

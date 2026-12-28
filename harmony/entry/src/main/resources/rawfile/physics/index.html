@@ -34,12 +34,15 @@
           <button id="expand" class="square" data-icon="expand" data-label="展开图表|Expand graph"></button>
         </div>
       </div>
-      <div id="graphs" role="group" data-label="图表|Graphs" hidden></div>
+      <div class="views">
+        <div id="graphs" role="group" data-label="图表|Graphs" hidden></div>
+        <button id="slice" hidden></button>
+      </div>
       <div id="commands" role="group" data-label="实验操作|Experiment actions" hidden></div>
       <div id="summary"></div>
       <div id="series"></div>
       <section class="plot">
-        <canvas id="chart" role="img" tabindex="0" aria-keyshortcuts="ArrowLeft ArrowRight Home End + - 0"></canvas>
+        <canvas id="chart" role="img" tabindex="0" aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown Home End + - 0"></canvas>
         <button id="fit" class="square" data-icon="fit" data-label="显示全部|Fit all" hidden></button>
         <div class="blank" id="blank">
           <i data-icon="wave"></i>

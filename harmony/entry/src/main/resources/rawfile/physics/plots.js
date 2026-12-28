@@ -165,5 +165,118 @@
   function logarithmicTicks(ticks){
     return ticks.map(({value})=>({value,label:String(Number((10**value).toPrecision(6)))}))
   }
-  return {resolve,instrument,transform,logSamples,project,logarithmicTicks}
+  const gradient=['#132341','#254887','#126cb1','#128e9f','#45b98b','#c8db60','#fff3ae']
+  function mapColor(raw){
+    const key=raw.toLowerCase().replace(/^#/,'')
+    if(Object.prototype.hasOwnProperty.call(colors,key))return colors[key]
+    return /^[0-9a-f]{6}([0-9a-f]{2})?$/.test(key)?'#'+key:null
+  }
+  function history(opts,x,y,z,finite){
+    const {width,logZ}=opts
+    const columns=[x,y,z],tail=x.ring.total%width
+    if(!columns.every(c=>c.ring.total%width===tail))return null
+    // Only whole rows that are still in every ring can be displayed. When a
+    // ring wraps midway through a scan both partial ends are deliberately cut.
+    const count=Math.min(2048,Math.floor(65536/width),
+      ...columns.map(c=>Math.floor((c.length-tail)/width)))
+    if(count<1)return null
+    const rows=[],length=count*width+tail
+    let min=Infinity,max=-Infinity
+    for(let i=0;i<count;i++){
+      const start=i*width-length,at=y.ring.at(start),xs=[],zs=[]
+      if(!finite(at))continue
+      let peak=-1,low=Infinity,high=-Infinity
+      for(let k=0;k<width;k++){
+        const a=x.ring.at(start+k),b=z.ring.at(start+k)
+        if(!finite(a)||y.ring.at(start+k)!==at||!finite(b))break
+        xs.push(a);zs.push(b)
+        if(logZ && b<=0)continue
+        if(b>high){high=b;peak=k}
+        if(b<low)low=b
+      }
+      if(xs.length!==width)continue
+      min=Math.min(low,min);max=Math.max(high,max)
+      rows.push({x:xs,y:at,z:zs,peak,id:y.ring.total+start})
+    }
+    if(!rows.length)return null
+    return {...opts,rows,min,max,colors:opts.colors.length?opts.colors:gradient}
+  }
+  function selectRow(data,row=data.heatmap.rows.length-1){
+    const {rows}=data.heatmap
+    data.row=clamp(row,0,rows.length-1)
+    const selected=rows[data.row]
+    data.x=selected.x
+    data.channels[0].values=selected.z
+    return selected
+  }
+  const rasters=new WeakMap()
+  function raster(map){
+    if(rasters.has(map))return rasters.get(map)
+    const {width,rows,min,max,logZ,colors}=map
+    const canvas=document.createElement('canvas')
+    canvas.width=width;canvas.height=rows.length
+    const c=canvas.getContext('2d')
+    if(!c)return null
+    const image=c.createImageData(width,rows.length),pixels=image.data
+    const stops=colors.map(hex=>[1,3,5,7].map(i=>parseInt(hex.slice(i,i+2)||'ff',16)))
+    const lo=logZ?Math.log10(min):min,hi=logZ?Math.log10(max):max
+    for(let r=0;r<rows.length;r++)for(let k=0;k<width;k++){
+      const z=rows[r].z[k]
+      if(logZ&&z<=0)continue
+      const v=logZ?Math.log10(z):z
+      const ratio=hi===lo?.5:clamp((v-lo)/(hi-lo),0,1)
+      const t=ratio*(stops.length-1),s=Math.min(stops.length-2,Math.floor(t)),u=t-s
+      const offset=4*((rows.length-1-r)*width+k)
+      for(let j=0;j<4;j++)pixels[offset+j]=(1-u)*stops[s][j]+u*stops[s+1][j]
+    }
+    c.putImageData(image,0,0)
+    rasters.set(map,canvas)
+    return canvas
+  }
+  function heatmap(g,data,rect,bin,style){
+    const {heatmap:map,row}=data
+    const {rows,width,colors,min,max,yName,yUnit,logZ}=map
+    const {left,right,top,bottom}=rect,w=right-left,h=bottom-top
+    const {muted,grid,fmt,font}=style
+    const source=raster(map)
+    if(!source)return
+    const tx=k=>left+w*(k+.5)/width
+    const ty=i=>bottom-h*(i+.5)/rows.length
+    g.save()
+    g.fillStyle=grid;g.fillRect(left,top,w,h)
+    g.imageSmoothingEnabled=map.interpolate
+    g.drawImage(source,left,top,w,h)
+    g.font=font;g.textBaseline='middle';g.fillStyle=muted
+    const label=(name,unit)=>name+(unit?' ('+unit+')':'')
+    if(map.showScale&&top>=49&&Number.isFinite(min)){
+      const channel=data.channels[0],scale=g.createLinearGradient(left,0,right,0)
+      colors.forEach((c,i)=>scale.addColorStop(i/(colors.length-1),c))
+      g.fillStyle=scale;g.fillRect(left,19,w,6)
+      g.fillStyle=muted;g.textAlign='left';g.fillText(fmt(min),left,9,w*.25)
+      g.textAlign='center';g.fillText((logZ?'log ':'')+label(channel.name,channel.unit),(left+right)/2,9,w*.46)
+      g.textAlign='right';g.fillText(fmt(max),right,9,w*.25)
+    }
+    g.textAlign='left';g.fillText(label(yName,yUnit),left,top-11,w)
+    const ticks=(n,limit)=>{
+      const last=n-1,m=Math.min(last,Math.max(1,Math.floor(limit)))
+      return m?Array.from({length:m+1},(_,i)=>Math.round(i*last/m)):[0]
+    }
+    g.textAlign='right'
+    for(const i of ticks(rows.length,h/42))g.fillText(fmt(rows[i].y),left-8,ty(i),left-11)
+    for(const k of ticks(width,w/72)){
+      const x=tx(k)
+      g.textAlign=x>right-24?'right':x<left+24?'left':'center'
+      g.fillText(fmt(rows[row].x[k]),x,bottom+12,Math.min(62,w*.45))
+    }
+    g.textAlign='center'
+    g.fillText(label(data.xName,data.xUnit),(left+right)/2,bottom+30,w)
+    const py=ty(row),px=tx(bin)
+    g.beginPath();g.moveTo(left,py);g.lineTo(right,py);g.moveTo(px,top);g.lineTo(px,bottom)
+    g.strokeStyle='#0b173ca8';g.lineWidth=3;g.stroke()
+    g.strokeStyle='#ffffffde';g.lineWidth=1;g.stroke()
+    g.beginPath();g.arc(px,py,4,0,Math.PI*2);g.fillStyle='#162544';g.fill()
+    g.strokeStyle='#fff';g.lineWidth=1.7;g.stroke()
+    g.restore()
+  }
+  return {resolve,instrument,transform,logSamples,project,logarithmicTicks,mapColor,history,selectRow,heatmap}
 })
