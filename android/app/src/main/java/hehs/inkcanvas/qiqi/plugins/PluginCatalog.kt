@@ -69,6 +69,16 @@ internal open class PluginCatalog(plugins: List<MobilePlugin>) {
     fun available(id: String, capability: String, disabled: List<String>, unavailable: List<String>): Boolean =
         entries[id]?.provides?.contains(capability) == true && ready(id, disabled, unavailable)
 
+    fun canUse(consumerId: String, providerId: String, capability: String, disabled: List<String>,
+               unavailable: List<String>): Boolean {
+        if (capability.isBlank()) return false
+        val requirements = entries[consumerId]?.requirements ?: return false
+        val context = Resolution(disabled, unavailable)
+        return context.status(consumerId) == "Ready" && requirements.any { rule ->
+            rule.id == providerId && rule.capability == capability && context.dependency(rule) == "Ready"
+        }
+    }
+
     fun inspect(id: String, disabled: List<String>, unavailable: List<String>): List<MobileDependency> {
         val context = Resolution(disabled, unavailable)
         return entries[id]?.requirements.orEmpty().map { r ->

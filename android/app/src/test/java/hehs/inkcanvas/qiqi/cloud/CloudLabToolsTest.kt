@@ -140,6 +140,8 @@ class CloudLabToolsTest {
         await("paused frame is published") { events.any { it.seq == 2 } }
         tools.offer(frame(3))
         await("resumed frame is published") { events.any { it.seq == 3 } }
+        tools.stopWatching()
+        assertEquals(listOf(true), states)
         tools.stop()
         await("publication stops on the server") { events.any { it.path.endsWith("/stop") } }
         assertEquals(listOf(true, false), states)
@@ -155,6 +157,8 @@ class CloudLabToolsTest {
         assertFalse(events.any { it.path.endsWith("/frame") })
         assertTrue(requireNotNull(button(title)).performClick())
         await("chart receives samples") { text(host.str("app.presentation.labRunning")) }
+        tools.stopPublishing()
+        assertTrue(text(host.str("app.presentation.labRunning")))
         capture("tablet-chart")
         assertTrue(requireNotNull(button(host.str("app.presentation.viewSamples"))).performClick())
         assertTrue(text("X (m/s²)"))

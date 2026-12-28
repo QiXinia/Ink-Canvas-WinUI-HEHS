@@ -25,6 +25,9 @@ internal class NativePluginRuntime(
 
     fun available(id: String, capability: String): Boolean = MobilePlugins.available(id, capability, disabled(), unavailable())
 
+    fun canUse(consumerId: String, providerId: String, capability: String): Boolean =
+        MobilePlugins.canUse(consumerId, providerId, capability, disabled(), unavailable())
+
     fun setEnabled(id: String, enabled: Boolean): Boolean {
         val plugin = MobilePlugins.get(id) ?: return false
         if (isEnabled(plugin) == enabled) return false

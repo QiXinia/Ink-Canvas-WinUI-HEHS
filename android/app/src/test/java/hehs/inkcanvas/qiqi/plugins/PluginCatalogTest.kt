@@ -35,6 +35,8 @@ class PluginCatalogTest {
             val result = catalog.inspect(tunnel, disabled, unavailable).single()
             assertEquals(label, v.getString("expected"), result.state)
             assertEquals(label, rule.optional || result.state == "Ready", catalog.ready(tunnel, disabled, unavailable))
+            assertEquals(label, rule.capability.isNotBlank() && result.state == "Ready",
+                catalog.canUse(tunnel, cast, rule.capability, disabled, unavailable))
         }
     }
 
@@ -66,5 +68,26 @@ class PluginCatalogTest {
         assertTrue(optional.ready("a", emptyList(), emptyList()))
         assertFalse(optional.ready("a", emptyList(), listOf("c")))
         assertTrue(optional.ready("c", listOf("a"), emptyList()))
+    }
+
+    @Test
+    fun consumersCanOnlyUseAnExactDirectCapabilityRule() {
+        val typed = "inkcast.transport.v1"
+        val extra = "inkcast.pairing.v2"
+        val provider = MobilePlugin(cast, "app.test", "1.1", true, listOf(typed, extra), emptyList())
+        val untyped = MobilePlugin(tunnel, "app.test", "1.0", true, emptyList(), listOf(
+            MobileRequirement(cast, "1.1", "2.0", "", true)))
+        val consumer = MobilePlugin(lab, "app.test", "1.0", true, emptyList(), listOf(
+            MobileRequirement(cast, "1.1", "2.0", typed, true),
+            MobileRequirement(tunnel, "1.0", "2.0", "", false)))
+        val plugins = PluginCatalog(listOf(provider, untyped, consumer))
+        assertTrue(plugins.available(cast, extra, emptyList(), emptyList()))
+        assertTrue(plugins.canUse(lab, cast, typed, emptyList(), emptyList()))
+        assertFalse(plugins.canUse(lab, cast, extra, emptyList(), emptyList()))
+        assertFalse(plugins.canUse(lab, cast, "", emptyList(), emptyList()))
+        assertFalse(plugins.canUse(tunnel, cast, typed, emptyList(), emptyList()))
+        assertFalse(plugins.canUse(lab, cast, typed, listOf(lab), emptyList()))
+        assertFalse(plugins.canUse(lab, cast, typed, emptyList(), listOf(tunnel)))
+        assertFalse(plugins.canUse(cast, lab, typed, emptyList(), emptyList()))
     }
 }

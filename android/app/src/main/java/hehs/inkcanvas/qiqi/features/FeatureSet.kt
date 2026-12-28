@@ -31,19 +31,20 @@ internal class FeatureSet(private val host: FeatureHost) : AutoCloseable {
     private val cloud = CloudTools(host)
     private val cloudLab = CloudLabTools(host)
     private val easyTier = EasyTierRoutes(host.activity)
-    private val plugins = InkCastPlugin(host, easyTier, allowEasyTier = { nativePlugins.ready(NativePluginRuntime.EASYTIER) })
+    private val plugins = InkCastPlugin(host, easyTier, allowEasyTier = { nativePlugins.ready(NativePluginRuntime.EASYTIER) },
+        allowCloud = ::canWatchCloudPresentation, watchCloud = ::watchCloudPresentation)
     private var lab: LabWorkspace? = null
     val nativePlugins = NativePluginRuntime(host.activity.getSharedPreferences("native-plugins", 0), ::unavailable, ::stopPlugins)
     private val labSharing = object : LabSharing {
-        override fun available() = nativePlugins.available(NativePluginRuntime.INKCAST, "inkcast.transport.v1")
+        override fun available() = nativePlugins.canUse(NativePluginRuntime.PHYSICS, NativePluginRuntime.INKCAST, "inkcast.transport.v1")
         override fun start(frame: LabSeries, state: (Boolean) -> Unit) = plugins.openLab(frame, state)
-        override fun frame(frame: LabSeries) = plugins.offerLab(frame)
+        override fun frame(frame: LabSeries) { if (available()) plugins.offerLab(frame) else stop() }
         override fun stop() = plugins.stopLab()
     }
     private val cloudLabSharing = object : LabSharing {
-        override fun available() = cloudPresentationAvailable()
+        override fun available() = nativePlugins.canUse(NativePluginRuntime.PHYSICS, NativePluginRuntime.CLOUD, "presentation.cloud.v1")
         override fun start(frame: LabSeries, state: (Boolean) -> Unit) = cloudLab.share(frame, state)
-        override fun frame(frame: LabSeries) = cloudLab.offer(frame)
+        override fun frame(frame: LabSeries) { if (available()) cloudLab.offer(frame) else stop() }
         override fun stop() = cloudLab.stopPublishing()
     }
     private val uink = UInkFiles(host)
@@ -66,9 +67,7 @@ internal class FeatureSet(private val host: FeatureHost) : AutoCloseable {
             FeatureAction("cloud", host.str("app.module.cloudSync")) {
                 if (enabled(NativePluginRuntime.CLOUD)) cloud.open() else disabled()
             },
-            FeatureAction("cloud-presentation", host.str("app.presentation.cloud")) {
-                if (cloudPresentationAvailable() && !paused) cloudLab.open() else disabled()
-            },
+            FeatureAction("cloud-presentation", host.str("app.presentation.cloud"), ::watchCloudPresentation),
             FeatureAction("inkcast", host.str("app.inkCast.title")) {
                 if (nativePlugins.ready(NativePluginRuntime.INKCAST)) plugins.open() else disabled()
             },
@@ -137,7 +136,11 @@ internal class FeatureSet(private val host: FeatureHost) : AutoCloseable {
 
     private fun enabled(id: String) = nativePlugins.states().any { it.plugin.id == id && it.enabled }
 
-    private fun cloudPresentationAvailable() = nativePlugins.available(NativePluginRuntime.CLOUD, "presentation.cloud.v1")
+    private fun canWatchCloudPresentation() = nativePlugins.canUse(NativePluginRuntime.INKCAST, NativePluginRuntime.CLOUD, "presentation.cloud.v1")
+
+    private fun watchCloudPresentation() {
+        if (canWatchCloudPresentation() && !paused) cloudLab.open() else disabled()
+    }
 
     private fun unavailable() = buildList {
         if (easyTier.candidates().isEmpty()) add(NativePluginRuntime.EASYTIER)
@@ -146,7 +149,10 @@ internal class FeatureSet(private val host: FeatureHost) : AutoCloseable {
     }
 
     private fun stopPlugins(ids: Set<String>) {
-        if (NativePluginRuntime.INKCAST in ids) plugins.stop()
+        if (NativePluginRuntime.INKCAST in ids) {
+            plugins.stop()
+            cloudLab.stopWatching()
+        }
         if (NativePluginRuntime.EASYTIER in ids) plugins.stopEasyTier()
         if (NativePluginRuntime.VISUALIZER in ids) host.stopLivePresentation()
         if (NativePluginRuntime.PHYSICS in ids) lab?.close()

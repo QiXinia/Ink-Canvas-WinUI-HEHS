@@ -33,6 +33,8 @@ internal class InkCastPlugin(
     private val host: FeatureHost,
     private val easyTier: EasyTierRoutes? = null,
     private val allowEasyTier: () -> Boolean = { false },
+    private val allowCloud: () -> Boolean = { false },
+    private val watchCloud: () -> Unit = {},
     private val newLink: () -> InkCastLink = { InkCastConnection() },
 ) {
     private class LabStream(var latest: LabSeries, val state: (Boolean) -> Unit) {
@@ -91,6 +93,11 @@ internal class InkCastPlugin(
             }, columns = 1)
             choices(InkChoice(s("app.presentation.viewWindows"), "TVMonitor") {
                 pairVideo(InkCastMode.PROJECT)
+            }, columns = 1)
+            if (allowCloud()) choices(InkChoice(s("app.presentation.cloud"), "SyncFolder") {
+                if (!active(session) || !allowCloud()) return@InkChoice
+                closeSheet()
+                watchCloud()
             }, columns = 1)
             section(s("app.inkCast.file") + " · .inkaction.json")
             text(s("app.inkCast.notice"))

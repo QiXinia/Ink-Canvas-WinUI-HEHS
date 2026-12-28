@@ -289,6 +289,8 @@ internal class CloudLabTools(
 
     fun stopPublishing() { if (visit?.first != null) stop() }
 
+    fun stopWatching() { if (visit?.let { it.first == null } == true) stop() }
+
     fun stop() {
         val owner = visit ?: return
         visit = null
