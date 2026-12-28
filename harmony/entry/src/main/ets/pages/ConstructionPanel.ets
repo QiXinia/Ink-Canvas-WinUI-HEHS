@@ -3,18 +3,27 @@ import { IconGlyph, WindowsGlyph } from '@inkcanvas/controls';
 import { ConstructionPoint, ConstructionShape, GeometryConstruction, constructionNumber, constructionShapePaths,
   constructionPlacement, newConstruction, solveConstruction } from './GeometryConstruction';
 import { ConstructionHistory, appendConstruction, constructionInputs, constructionOperand, constructionPosition,
-  copyConstruction, hitConstructionPoint } from './ConstructionEditor';
-import { constructionDockWidth, constructionGridStep, constructionSideDock, hitConstructionShape,
-  resizeConstructionViewport, zoomConstructionViewport } from './ConstructionViewport';
+  copyConstruction, hitConstructionPoint, moveConstructionPoint } from './ConstructionEditor';
+import { ConstructionFrameQueue, ConstructionPinch, constructionCompactLabels, constructionDockWidth, constructionGridStep, constructionPanelPadding,
+  constructionQuickTileWidth, constructionSideDock, constructionTrayHeight, constructionTrayOverlays, hitConstructionShape, resizeConstructionViewport,
+  zoomConstructionViewport } from './ConstructionViewport';
+import type { ConstructionTouch } from './ConstructionViewport';
+import type { ConstructionSolution } from './ConstructionSolver';
 import { ConstructionToolIcon } from './ConstructionToolIcon';
+import { DocumentFrame } from './DocumentFrame';
 
 const QUICK_CONSTRUCTION_TOOLS: string[] = ['moveSelect', 'point', 'segment', 'line', 'circle', 'polygon'];
 const CONSTRUCTION_TABS: string[] = ['viewAlgebra', 'viewTools', 'viewProperties'];
+const CONSTRUCTION_TAB_GLYPHS: number[] = [WindowsGlyph.Calculator, WindowsGlyph.Tools, WindowsGlyph.Settings];
+const CONSTRUCTION_TAB_SYMBOLS: string[] = ['calculator', '', 'gearshape'];
 const TOOL_GROUPS: string[][] = [
-  ['moveSelect', 'point', 'midpoint', 'intersect', 'closestPoint'],
-  ['segment', 'line', 'ray', 'vector'],
-  ['polygon', 'circle', 'threePointCircle'],
-  ['parallel', 'perpendicular', 'perpendicularBisector', 'angleBisector']
+  ['moveSelect', 'point', 'midpoint', 'intersect', 'closestPoint', 'segment', 'line', 'ray', 'vector'],
+  ['parallel', 'perpendicular', 'perpendicularBisector', 'angleBisector'],
+  ['polygon'],
+  ['circle', 'threePointCircle']
+];
+const TOOL_GROUP_LABELS: string[] = [
+  'groupPointsAndDrawing', 'groupLinesAndFunctions', 'groupPolygons', 'groupCirclesAndConics'
 ];
 
 @Component
@@ -54,7 +63,8 @@ export struct ConstructionPanel {
   private drag: string = '';
   private lastX: number = 0;
   private lastY: number = 0;
-  private pinch: number = 0;
+  private pinch: ConstructionPinch = new ConstructionPinch();
+  private trackpadScale: number = 1;
   private pan: boolean = false;
   private canvasWidth: number = 0;
   private canvasHeight: number = 0;
@@ -64,10 +74,34 @@ export struct ConstructionPanel {
   private downY: number = 0;
   private downLabel: string = '';
   private cancelTap: boolean = false;
+  private frames: ConstructionFrameQueue = new ConstructionFrameQueue((run: () => void) => {
+    this.getUIContext().postFrameCallback(new DocumentFrame(run));
+  }, () => { this.applyDrag(); this.draw(); });
+  private pendingDrag: number[] | null = null;
+  private dragOffsetX: number = 0;
+  private dragOffsetY: number = 0;
+  private solvedModel: GeometryConstruction | null = null;
+  private solved: ConstructionSolution | null = null;
 
   aboutToAppear(): void { this.reload(); }
 
+  aboutToDisappear(): void {
+    this.frames.reset();
+    this.pendingDrag = null;
+    this.solvedModel = null;
+    this.solved = null;
+  }
+
   private reload(): void {
+    this.frames.reset();
+    this.pendingDrag = null;
+    this.pointer = -1;
+    this.beforeDrag = null;
+    this.drag = '';
+    this.pan = false;
+    this.cancelTap = false;
+    this.pinch.reset();
+    this.trackpadScale = 1;
     this.history = new ConstructionHistory();
     this.tool = 'moveSelect';
     this.update(copyConstruction(this.original), this.original.points.find((p: ConstructionPoint): boolean => !p.inputs.length)?.label ?? '');
@@ -146,11 +180,23 @@ export struct ConstructionPanel {
     this.draw();
   }
 
+  private solution(model: GeometryConstruction): ConstructionSolution {
+    if (this.solvedModel === model && this.solved !== null) return this.solved;
+    const solved = solveConstruction(model);
+    this.solvedModel = model;
+    this.solved = solved;
+    return solved;
+  }
+
+  private drawNextFrame(): void {
+    if (this.ready) this.frames.request();
+  }
+
   private draw(): void {
     if (!this.ready) return;
     const ctx = this.context;
     const working = this.draft ?? this.model;
-    const state = solveConstruction(working);
+    const state = this.solution(working);
     this.unresolved = state.unresolved + working.skipped;
     ctx.clearRect(0, 0, ctx.width, ctx.height);
     const unit = constructionGridStep(this.placement.M11);
@@ -300,19 +346,22 @@ export struct ConstructionPanel {
   private pruneDraft(): void {
     if (this.draft === null) return;
     const base = this.model.points.length;
-    this.draft.points = this.model.points.concat(this.draft.points.slice(base)
-      .filter((point: ConstructionPoint) => this.picked.includes(point.label)));
-    if (this.draft.points.length === base) this.draft = null;
+    const temporary = this.draft.points.slice(base).filter((point: ConstructionPoint) => this.picked.includes(point.label));
+    if (temporary.length === 0) this.draft = null;
+    else if (temporary.length + base !== this.draft.points.length) {
+      this.draft = { points: this.model.points.concat(temporary), shapes: this.draft.shapes, skipped: this.draft.skipped,
+        placement: this.draft.placement, labelScale: this.draft.labelScale };
+    }
   }
 
   private hit(x: number, y: number): string {
     const working = this.draft ?? this.model;
     const operand = constructionOperand(this.tool, this.picked.length);
     if (operand !== 'shape') {
-      const point = hitConstructionPoint(working, this.placement, x, y, 17);
+      const point = hitConstructionPoint(working, this.placement, x, y, 17, this.solution(working));
       if (point) return point;
     }
-    return operand === 'point' ? '' : hitConstructionShape(working, solveConstruction(working), this.placement, x, y);
+    return operand === 'point' ? '' : hitConstructionShape(working, this.solution(working), this.placement, x, y);
   }
 
   private tap(x: number, y: number, label: string): void {
@@ -338,58 +387,82 @@ export struct ConstructionPanel {
     }
   }
 
+  private applyDrag(): void {
+    const position = this.pendingDrag;
+    this.pendingDrag = null;
+    if (position === null || !this.drag) return;
+    const next = moveConstructionPoint(this.model, this.drag, position[0], position[1]);
+    if (next === this.model) return;
+    this.model = next;
+    this.xText = position[0].toString();
+    this.yText = position[1].toString();
+  }
+
   private stopGesture(cancel: boolean): void {
-    if (this.beforeDrag) {
-      if (cancel) this.update(this.beforeDrag, this.drag);
-      else if (JSON.stringify(this.beforeDrag) !== JSON.stringify(this.model)) {
-        this.history.push(this.beforeDrag);
-        this.canUndo = true;
-        this.canRedo = false;
+    const before = this.beforeDrag;
+    if (before !== null) {
+      this.frames.reset();
+      if (cancel) {
+        this.pendingDrag = null;
+        this.update(before, this.drag);
+      } else {
+        this.applyDrag();
+        const start = before.points.find((point: ConstructionPoint): boolean => point.label === this.drag);
+        const end = this.model.points.find((point: ConstructionPoint): boolean => point.label === this.drag);
+        if (start !== undefined && end !== undefined && (start.x !== end.x || start.y !== end.y)) {
+          this.history.push(before);
+          this.canUndo = true;
+          this.canRedo = false;
+        }
+        this.draw();
       }
     }
     this.beforeDrag = null;
     this.drag = '';
     this.pan = false;
-    this.pinch = 0;
+    this.pinch.reset();
+  }
+
+  private releasePointer(x?: number, y?: number): void {
+    if (this.pointer < 0) return;
+    if (!this.cancelTap && !this.pan && !this.drag) this.tap(this.downX, this.downY, this.downLabel);
+    if (this.drag && x !== undefined && y !== undefined && Number.isFinite(x) && Number.isFinite(y)) {
+      this.pendingDrag = constructionPosition(this.placement, x + this.dragOffsetX, y + this.dragOffsetY);
+    }
+    this.stopGesture(false);
+    this.pointer = -1;
   }
 
   private touch(event: TouchEvent): void {
-    if (this.busy) return;
     if (event.type === TouchType.Cancel) {
       this.stopGesture(true);
       this.pointer = -1;
       this.cancelTap = false;
       return;
     }
+    if (this.busy) return;
     if (event.type === TouchType.Up) {
-      const released = event.changedTouches.some((touch: TouchObject) => touch.id === this.pointer);
-      if (released) {
-        if (!this.cancelTap && !this.pan && !this.drag) this.tap(this.downX, this.downY, this.downLabel);
-        this.stopGesture(false);
-        this.pointer = -1;
+      const released = event.changedTouches.find((touch: TouchObject) => touch.id === this.pointer);
+      if (released !== undefined || !event.touches.some((touch: TouchObject) => touch.id === this.pointer)) {
+        this.releasePointer(released?.x, released?.y);
       }
-      if (event.touches.length < 2) this.pinch = 0;
+      if (event.touches.length < 2) this.pinch.reset();
       if (event.touches.length === 0) this.cancelTap = false;
       return;
     }
     if (!event.touches.length) return;
     const first = event.touches[0];
     if (event.touches.length > 1) {
-      if (this.drag) this.stopGesture(true);
+      if (this.drag) this.stopGesture(false);
       this.cancelTap = true;
       this.pan = false;
-      const second = event.touches[1];
-      const distance = Math.hypot(second.x - first.x, second.y - first.y);
-      const centreX = (first.x + second.x) / 2;
-      const centreY = (first.y + second.y) / 2;
-      if (this.pinch > 0 && distance > 0) {
-        this.placement = zoomConstructionViewport(this.placement, distance / this.pinch,
-          this.lastX, this.lastY, centreX, centreY);
-        this.draw();
+      const view = this.pinch.update(this.placement, event.touches.map((touch: TouchObject): ConstructionTouch => {
+        return { id: touch.id, x: touch.x, y: touch.y };
+      }));
+      if (view !== this.placement) {
+        this.placement = view;
+        this.drawNextFrame();
       }
-      this.lastX = centreX;
-      this.lastY = centreY;
-      this.pinch = distance;
       return;
     }
     if (event.type === TouchType.Down) {
@@ -410,29 +483,30 @@ export struct ConstructionPanel {
         if (point && !point.inputs.length) {
           this.select(point.label);
           this.drag = point.label;
-          this.beforeDrag = copyConstruction(this.model);
+          this.beforeDrag = this.model;
+          const center = transformPointByMatrix(this.placement, point.x, point.y);
+          this.dragOffsetX = center.X - this.downX;
+          this.dragOffsetY = center.Y - this.downY;
         }
       }
       this.pan = this.drag.length === 0;
     }
     if (this.drag) {
-      const p = this.activePoint();
-      if (!p) return;
-      const value = constructionPosition(this.placement, first.x, first.y);
-      if (Math.abs(value[0]) > 1e8 || Math.abs(value[1]) > 1e8) return;
-      const moved: ConstructionPoint = { label: p.label, x: value[0], y: value[1], inputs: p.inputs,
-        visible: p.visible, kind: p.kind, branch: p.branch };
-      this.model = { points: this.model.points.map((point: ConstructionPoint) => point.label === p.label ? moved : point),
-        shapes: this.model.shapes, skipped: this.model.skipped, placement: this.model.placement, labelScale: this.model.labelScale };
-      this.xText = moved.x.toString();
-      this.yText = moved.y.toString();
-      this.draw();
+      this.pendingDrag = constructionPosition(this.placement, first.x + this.dragOffsetX, first.y + this.dragOffsetY);
+      this.drawNextFrame();
     } else if (this.pan) {
       this.placement.M31 += first.x - this.lastX;
       this.placement.M32 += first.y - this.lastY;
       this.lastX = first.x;
       this.lastY = first.y;
-      this.draw();
+      this.drawNextFrame();
+    }
+  }
+
+  private mouseReleased(event: MouseEvent): void {
+    if (event.action === MouseAction.Release && (this.drag.length > 0 || this.pan)) {
+      this.releasePointer(event.x, event.y);
+      this.cancelTap = false;
     }
   }
 
@@ -473,9 +547,24 @@ export struct ConstructionPanel {
     this.draw();
   }
 
+  private zoomFromAxis(event: AxisEvent): void {
+    if (this.busy || this.pointer >= 0 || this.cancelTap) return;
+    let factor = 1;
+    if (event.hasAxis(AxisType.PINCH_AXIS)) {
+      const scale = event.getPinchAxisScaleValue();
+      if (event.action === AxisAction.UPDATE && Number.isFinite(scale) && scale > 0) factor = scale / this.trackpadScale;
+      this.trackpadScale = event.action === AxisAction.END || !Number.isFinite(scale) || scale <= 0 ? 1 : scale;
+    } else {
+      factor = Math.exp(Math.max(-1, Math.min(1, -event.getVerticalAxisValue() / 420)));
+    }
+    if (!Number.isFinite(factor) || factor === 1) return;
+    this.placement = zoomConstructionViewport(this.placement, factor, event.x, event.y);
+    this.drawNextFrame();
+  }
+
   @Builder
   private Chip(label: string, action: () => void, active: boolean = false, enabled: boolean = true) {
-    Text(label).fontSize(14).height(42).padding({ left: 12, right: 12 })
+    Text(label).fontSize(14).height(44).padding({ left: 12, right: 12 })
       .fontColor(active ? Color.White : (this.dark ? '#F0F4FD' : '#202A37'))
       .backgroundColor(active ? '#0765B8' : (this.dark ? '#363C46' : '#EDF1F7')).borderRadius(10)
       .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -496,26 +585,46 @@ export struct ConstructionPanel {
   }
 
   @Builder
-  private QuickTools() {
-    Scroll() {
-      Row({ space: 5 }) {
-        ForEach(QUICK_CONSTRUCTION_TOOLS, (tool: string) => {
-          this.ToolTile(tool)
-        }, (tool: string) => tool)
-      }
-    }.scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off).width('100%').height(56).align(Alignment.Start)
+  private HistoryButton(undo: boolean) {
+    Button({ type: ButtonType.Normal }) {
+      IconGlyph({ symbol: undo ? 'undo' : 'redo', fallback: undo ? '↶' : '↷', size: 20,
+        color: this.dark ? '#ECF3FF' : '#172A40', enabled: true, fluentCodepoint: undo ? WindowsGlyph.Undo : WindowsGlyph.Redo,
+        useIconFont: true })
+    }.width(44).height(44).padding(0).borderRadius(9).backgroundColor(this.dark ? '#313E50' : '#E8EEF7')
+      .accessibilityText(t(undo ? 'board.toolbar.undo' : 'board.toolbar.redo'))
+      .enabled(!this.busy && (undo ? this.canUndo : this.canRedo))
+      .opacity(!this.busy && (undo ? this.canUndo : this.canRedo) ? 1 : 0.45)
+      .onClick(() => { this.update(undo ? this.history.undo(this.model) : this.history.redo(this.model)); })
   }
 
   @Builder
-  private ToolTile(tool: string) {
+  private QuickTools() {
+    Scroll() {
+      Row({ space: 4 }) {
+        ForEach(QUICK_CONSTRUCTION_TOOLS, (tool: string, index: number) => {
+          if (this.viewWidth >= 760 && (index === 2 || index === 4)) {
+            Divider().vertical(true).height(30).color(this.dark ? '#4A576C' : '#CDDAEA').margin({ left: 3, right: 3 })
+          }
+          this.ToolTile(tool, constructionQuickTileWidth(this.viewWidth, this.viewHeight, QUICK_CONSTRUCTION_TOOLS.length),
+            this.viewHeight < 430, !constructionCompactLabels(this.viewWidth, this.viewHeight))
+        }, (tool: string) => tool)
+      }
+    }.scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off).width('100%')
+      .height(this.viewHeight < 430 || constructionCompactLabels(this.viewWidth, this.viewHeight) ? 46 : 58).align(Alignment.Start)
+  }
+
+  @Builder
+  private ToolTile(tool: string, tileWidth: number, compressed: boolean = false, caption: boolean = true) {
     Button({ type: ButtonType.Normal }) {
       Column({ space: 2 }) {
         ConstructionToolIcon({ tool, foreground: this.tool === tool || this.dark ? '#FFFFFF' : '#172A40' })
-        Text(t('modules.geometry.tools.' + tool + '.name')).fontSize(11).maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis }).textAlign(TextAlign.Center).width('100%')
-          .fontColor(this.tool === tool || this.dark ? '#FFFFFF' : '#172A40')
+        if (caption) {
+          Text(t('modules.geometry.tools.' + tool + '.name')).fontSize(compressed ? 10 : 11).maxLines(compressed ? 1 : 2)
+            .textOverflow({ overflow: TextOverflow.Ellipsis }).textAlign(TextAlign.Center).width('100%')
+            .fontColor(this.tool === tool || this.dark ? '#FFFFFF' : '#172A40')
+        }
       }.width('100%').justifyContent(FlexAlign.Center)
-    }.width(70).height(54).padding({ left: 2, right: 2 }).borderRadius(9)
+    }.width(tileWidth).height(compressed || !caption ? 44 : 56).padding({ left: 2, right: 2 }).borderRadius(9)
       .backgroundColor(this.tool === tool ? '#0765B8' : (this.dark ? '#323E50' : '#E8EEF7'))
       .accessibilityText(t('modules.geometry.tools.' + tool + '.name')).accessibilitySelected(this.tool === tool)
       .enabled(!this.busy).onClick(() => this.chooseTool(tool))
@@ -526,9 +635,11 @@ export struct ConstructionPanel {
     Column({ space: 9 }) {
       ForEach(TOOL_GROUPS, (group: string[], index: number) => {
         if (index > 0) { Divider().color(this.dark ? '#3D4C61' : '#CDD9E7') }
+        Text(t('modules.geometry.tools.' + TOOL_GROUP_LABELS[index])).fontSize(13).fontWeight(FontWeight.Medium)
+          .fontColor(this.dark ? '#D5E0F0' : '#344D68').width('100%')
         Flex({ wrap: FlexWrap.Wrap }) {
           ForEach(group, (tool: string) => {
-            Row() { this.ToolTile(tool) }.margin({ right: 4, bottom: 5 })
+            Row() { this.ToolTile(tool, 70) }.margin({ right: 4, bottom: 5 })
           }, (tool: string) => tool)
         }.width('100%')
       }, (group: string[]) => group[0])
@@ -595,13 +706,12 @@ export struct ConstructionPanel {
   private Header() {
     Row({ space: 5 }) {
       this.Icon(t('dialogs.common.back'), WindowsGlyph.Back, 'chevron_left', this.onClose)
-      Text(t('app.construction.title')).layoutWeight(1).fontSize(19).fontWeight(FontWeight.Medium)
-        .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).fontColor(this.dark ? Color.White : '#172A40')
+      Text(t('app.construction.title')).layoutWeight(1).fontSize(constructionCompactLabels(this.viewWidth, this.viewHeight) ? 16 : 19)
+        .fontWeight(FontWeight.Medium).maxLines(constructionCompactLabels(this.viewWidth, this.viewHeight) ? 2 : 1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis }).fontColor(this.dark ? Color.White : '#172A40')
       if (this.viewWidth >= 430) {
-        this.Icon(t('board.toolbar.undo'), WindowsGlyph.Undo, 'undo',
-          () => { this.update(this.history.undo(this.model)); }, this.canUndo)
-        this.Icon(t('board.toolbar.redo'), WindowsGlyph.Redo, 'redo',
-          () => { this.update(this.history.redo(this.model)); }, this.canRedo)
+        this.HistoryButton(true)
+        this.HistoryButton(false)
       }
       this.Icon(t('modules.geometry.workbench.fileMenu'), WindowsGlyph.More, 'more', () => {
         this.fileActions = !this.fileActions;
@@ -611,10 +721,19 @@ export struct ConstructionPanel {
           this.dockOpen = !this.dockOpen;
         })
       }
-      this.Chip(this.editing ? t('app.construction.applyPoints') : t('app.construction.insertBoard'), () => {
-        if (this.commitCoordinates()) this.onApply(copyConstruction(this.model));
-      }, true, this.coordinatesValid() && this.model.points.length > 0)
+      if (constructionCompactLabels(this.viewWidth, this.viewHeight)) {
+        this.Icon(this.editing ? t('app.construction.applyPoints') : t('app.construction.insertBoard'),
+          this.editing ? WindowsGlyph.CheckMark : WindowsGlyph.BoardWpf, this.editing ? 'checkmark' : 'square_and_pencil',
+          () => this.applyConstruction(), this.coordinatesValid() && this.model.points.length > 0)
+      } else {
+        this.Chip(this.editing ? t('app.construction.applyPoints') : t('app.construction.insertBoard'),
+          () => this.applyConstruction(), true, this.coordinatesValid() && this.model.points.length > 0)
+      }
     }.width('100%').height(48)
+  }
+
+  private applyConstruction(): void {
+    if (this.commitCoordinates()) this.onApply(copyConstruction(this.model));
   }
 
   @Builder
@@ -640,28 +759,49 @@ export struct ConstructionPanel {
 
   @Builder
   private DockTabs(phone: boolean) {
-    Scroll() {
-      Row({ space: 4 }) {
-        ForEach(CONSTRUCTION_TABS, (tab: string) => {
-          Button(t('modules.geometry.workbench.' + tab), { type: ButtonType.Normal })
-            .fontSize(14).height(42).padding({ left: 12, right: 12 }).borderRadius(10)
-            .backgroundColor((!phone || this.phoneTray) && this.dockTab === tab ? '#0765B8' :
-              (this.dark ? '#363C46' : '#EDF1F7'))
-            .fontColor((!phone || this.phoneTray) && this.dockTab === tab || this.dark ? Color.White : '#202A37')
-            .accessibilitySelected((!phone || this.phoneTray) && this.dockTab === tab).enabled(!this.busy)
-            .onClick(() => {
-              if (phone) this.phoneTray = !this.phoneTray || this.dockTab !== tab;
-              this.dockTab = tab;
-            })
-        }, (tab: string) => tab)
-        if (phone && this.viewWidth < 430) {
-          this.Icon(t('board.toolbar.undo'), WindowsGlyph.Undo, 'undo',
-            () => { this.update(this.history.undo(this.model)); }, this.canUndo)
-          this.Icon(t('board.toolbar.redo'), WindowsGlyph.Redo, 'redo',
-            () => { this.update(this.history.redo(this.model)); }, this.canRedo)
-        }
+    Row({ space: 4 }) {
+      ForEach(CONSTRUCTION_TABS, (tab: string, index: number) => {
+        Button({ type: ButtonType.Normal }) {
+          if (constructionCompactLabels(this.viewWidth, this.viewHeight) || (!phone && constructionDockWidth(this.viewWidth) < 220)) {
+            IconGlyph({ symbol: CONSTRUCTION_TAB_SYMBOLS[index], fallback: t('modules.geometry.workbench.' + tab), size: 20,
+              color: (!phone || this.phoneTray) && this.dockTab === tab || this.dark ? '#FFFFFF' : '#202A37',
+              enabled: true, fluentCodepoint: CONSTRUCTION_TAB_GLYPHS[index], useIconFont: true })
+          } else {
+            Text(t('modules.geometry.workbench.' + tab)).fontSize(this.viewWidth < 550 ? 12 : 13)
+              .textAlign(TextAlign.Center).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
+              .fontColor((!phone || this.phoneTray) && this.dockTab === tab || this.dark ? Color.White : '#202A37')
+          }
+        }.layoutWeight(1).height(44).padding({ left: 3, right: 3 }).borderRadius(10)
+          .backgroundColor((!phone || this.phoneTray) && this.dockTab === tab ? '#0765B8' :
+            (this.dark ? '#363C46' : '#EDF1F7'))
+          .accessibilityText(t('modules.geometry.workbench.' + tab))
+          .accessibilitySelected((!phone || this.phoneTray) && this.dockTab === tab).enabled(!this.busy)
+          .onClick(() => {
+            if (phone) this.phoneTray = !this.phoneTray || this.dockTab !== tab;
+            this.dockTab = tab;
+          })
+      }, (tab: string) => tab)
+      if (phone && this.viewWidth < 430) {
+        this.HistoryButton(true)
+        this.HistoryButton(false)
       }
-    }.width('100%').height(44).align(Alignment.Start).scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off)
+    }.width('100%').height(44)
+  }
+
+  @Builder
+  private PhoneDock() {
+    Column({ space: 5 }) {
+      this.DockTabs(true)
+      if (this.phoneTray && !constructionTrayOverlays(this.viewWidth, this.viewHeight)) {
+        Scroll() {
+          this.DockContents()
+        }.width('100%').height(this.phoneTrayHeight()).align(Alignment.TopStart)
+      }
+    }.padding(5).width('100%').borderRadius(10).backgroundColor(this.dark ? '#202B3A' : '#F4F7FC')
+  }
+
+  private phoneTrayHeight(): number {
+    return constructionTrayHeight(this.viewHeight, this.fileActions || !!this.warning || !!this.error || !this.coordinatesValid());
   }
 
   @Builder
@@ -680,31 +820,50 @@ export struct ConstructionPanel {
 
   @Builder
   private Graph() {
-    Stack({ alignContent: Alignment.BottomEnd }) {
-      Canvas(this.context).width('100%').height('100%')
-        .backgroundColor(this.dark ? '#172232' : '#FBFCFF')
-        .accessibilityText(t('app.construction.title'))
-        .onReady(() => { this.ready = true; this.fit(); })
-        .onAreaChange(() => this.resizeCanvas())
-        .onTouch((event: TouchEvent) => this.touch(event))
-      if (this.tool === 'polygon' && this.picked.length >= 3) {
-        Row() {
-          this.Chip(t('modules.geometry.workbench.done'), () => this.appendObject(), true)
-        }.align(Alignment.TopEnd).position({ x: 10, y: 10 })
+    Column({ space: 3 }) {
+      Stack({ alignContent: Alignment.BottomEnd }) {
+        Canvas(this.context).width('100%').height('100%')
+          .backgroundColor(this.dark ? '#172232' : '#FBFCFF')
+          .accessibilityText(t('app.construction.title'))
+          .onReady(() => { this.ready = true; this.fit(); })
+          .onAreaChange(() => this.resizeCanvas())
+          .onTouch((event: TouchEvent) => this.touch(event))
+          .onMouse((event: MouseEvent) => this.mouseReleased(event))
+          .onAxisEvent((event: AxisEvent) => this.zoomFromAxis(event))
+        if (this.tool === 'polygon' && this.picked.length >= 3) {
+          Row() {
+            this.Chip(t('modules.geometry.workbench.done'), () => this.appendObject(), true)
+          }.align(Alignment.TopEnd).position({ x: 10, y: 10 })
+        }
+        if (this.phoneTray && constructionTrayOverlays(this.viewWidth, this.viewHeight)) {
+          Scroll() {
+            this.DockContents()
+          }.width('100%').height(Math.min(140, this.viewHeight * 0.4)).constraintSize({ maxHeight: '100%' })
+            .padding(6).align(Alignment.TopStart).borderRadius(10).backgroundColor(this.dark ? '#202B3A' : '#F4F7FC')
+        }
+      }.layoutWeight(1).width('100%').borderRadius(10).clip(true)
+      if (!this.zoomInDock()) {
+        Row({ space: 4 }) { this.ZoomControls() }.width('100%').height(44).justifyContent(FlexAlign.End)
       }
-      Column({ space: 4 }) {
-        this.Icon(t('modules.geometry.workbench.zoomInView'), WindowsGlyph.ZoomIn, 'magnifyingglass', () => this.zoomView(1.36))
-        this.Icon(t('modules.geometry.workbench.zoomOutView'), WindowsGlyph.ZoomOut, 'magnifyingglass', () => this.zoomView(1 / 1.36))
-        this.Icon(t('modules.geometry.workbench.resetView'), WindowsGlyph.FitPage, 'magnifyingglass', () => this.fit())
-      }.margin(8)
-    }.layoutWeight(1).height('100%').borderRadius(10).clip(true)
+    }.layoutWeight(1).height('100%')
+  }
+
+  private zoomInDock(): boolean {
+    return this.dockOpen && this.viewHeight < 460 && constructionSideDock(this.viewWidth, this.viewHeight);
+  }
+
+  @Builder
+  private ZoomControls() {
+    this.Icon(t('modules.geometry.workbench.zoomInView'), WindowsGlyph.ZoomIn, 'magnifyingglass', () => this.zoomView(1.36))
+    this.Icon(t('modules.geometry.workbench.zoomOutView'), WindowsGlyph.ZoomOut, 'magnifyingglass', () => this.zoomView(1 / 1.36))
+    this.Icon(t('modules.geometry.workbench.resetView'), WindowsGlyph.FitPage, 'magnifyingglass', () => this.fit())
   }
 
   build() {
     Column({ space: 5 }) {
       this.Header()
       if (this.fileActions) { this.FileActions() }
-      if (!constructionSideDock(this.viewWidth, this.viewHeight) || !this.dockOpen) {
+      if (this.viewHeight >= 300 || !constructionSideDock(this.viewWidth, this.viewHeight) || !this.dockOpen) {
         this.QuickTools()
       }
       Row({ space: 8 }) {
@@ -714,27 +873,25 @@ export struct ConstructionPanel {
             Scroll() {
               this.DockContents()
             }.width('100%').layoutWeight(1).align(Alignment.TopStart)
+            if (this.zoomInDock()) {
+              Row({ space: 4 }) { this.ZoomControls() }.width('100%').height(44).justifyContent(FlexAlign.Center)
+            }
           }.width(constructionDockWidth(this.viewWidth)).height('100%').padding(7).borderRadius(10)
             .backgroundColor(this.dark ? '#202B3A' : '#F4F7FC')
         }
         this.Graph()
       }.width('100%').layoutWeight(1)
-      if (this.viewHeight >= 430 || this.warning || this.error || !this.coordinatesValid()) {
+      if ((this.viewHeight >= 430 && !constructionCompactLabels(this.viewWidth, this.viewHeight)) ||
+        this.warning || this.error || !this.coordinatesValid() || this.unresolved > 0) {
         Text(this.message()).fontSize(13).width('100%').maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
           .padding({ left: 4, right: 4 })
           .fontColor(this.error || this.warning || !this.coordinatesValid() ? (this.dark ? '#FFB4AB' : '#9C251F') :
             (this.dark ? '#C4CCD9' : '#3F556F'))
       }
       if (!constructionSideDock(this.viewWidth, this.viewHeight)) {
-        this.DockTabs(true)
-        if (this.phoneTray) {
-          Scroll() {
-            this.DockContents()
-          }.width('100%').height(Math.min(210, this.viewHeight * 0.28)).align(Alignment.TopStart)
-            .padding(6).borderRadius(10).backgroundColor(this.dark ? '#202B3A' : '#F4F7FC')
-        }
+        this.PhoneDock()
       }
-    }.width('100%').height('100%').padding(this.viewHeight < 480 ? 6 : 10)
+    }.width('100%').height('100%').padding(constructionPanelPadding(this.viewHeight))
       .backgroundColor(this.dark ? '#192231' : '#F3F6FB')
   }
 }

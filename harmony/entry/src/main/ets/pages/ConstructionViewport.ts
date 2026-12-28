@@ -3,11 +3,58 @@ import type { InkPoint } from '@inkcanvas/core';
 import type { ConstructionPath, ConstructionSolution, GeometryConstruction } from './ConstructionSolver';
 
 export function constructionSideDock(width: number, height: number): boolean {
-  return width >= 760 || (width >= 620 && height < 470);
+  return width >= 760 || (width >= 500 && height < 470 && width >= height * 1.35);
 }
 
 export function constructionDockWidth(width: number): number {
-  return Math.min(350, Math.max(200, Math.round(width * 0.3)));
+  return Math.min(350, Math.max(166, Math.round(width * 0.3)));
+}
+
+export function constructionPanelPadding(height: number): number { return height < 480 ? 6 : 10; }
+
+export function constructionQuickTileWidth(width: number, height: number, count: number): number {
+  const available = width - 2 * constructionPanelPadding(height) - 4 * (count - 1);
+  return Math.max(44, Math.min(74, Math.floor(available / count)));
+}
+
+export function constructionTrayHeight(height: number, extraChrome: boolean): number {
+  return Math.max(0, Math.min(230, Math.floor(height * 0.33), Math.floor(height - (extraChrome ? 330 : 280))));
+}
+
+export function constructionTrayOverlays(width: number, height: number): boolean {
+  return height < 390 && !constructionSideDock(width, height);
+}
+
+export function constructionCompactLabels(width: number, height: number): boolean {
+  return width < 365 || (width < 620 && height < 430);
+}
+
+export class ConstructionFrameQueue {
+  private scheduled: boolean = false;
+  private generation: number = 0;
+  private schedule: (next: () => void) => void;
+  private draw: () => void;
+
+  constructor(schedule: (next: () => void) => void, draw: () => void) {
+    this.schedule = schedule;
+    this.draw = draw;
+  }
+
+  request(): void {
+    if (this.scheduled) return;
+    this.scheduled = true;
+    const generation = this.generation;
+    this.schedule(() => {
+      if (generation !== this.generation) return;
+      this.scheduled = false;
+      this.draw();
+    });
+  }
+
+  reset(): void {
+    this.generation++;
+    this.scheduled = false;
+  }
 }
 
 export function resizeConstructionViewport(view: Matrix3x2, oldWidth: number, oldHeight: number,
@@ -22,6 +69,51 @@ export function zoomConstructionViewport(view: Matrix3x2, factor: number, fromX:
   const ratio = scale / view.M11;
   return new Matrix3x2(scale, 0, 0, -scale, toX + (view.M31 - fromX) * ratio,
     toY + (view.M32 - fromY) * ratio);
+}
+
+export interface ConstructionTouch {
+  id: number;
+  x: number;
+  y: number;
+}
+
+export class ConstructionPinch {
+  private first: number = -1;
+  private second: number = -1;
+  private distance: number = 0;
+  private x: number = 0;
+  private y: number = 0;
+
+  reset(): void {
+    this.first = -1;
+    this.second = -1;
+    this.distance = 0;
+  }
+
+  update(view: Matrix3x2, touches: ConstructionTouch[]): Matrix3x2 {
+    if (touches.length < 2) {
+      this.reset();
+      return view;
+    }
+    const a = touches.find((touch: ConstructionTouch): boolean => touch.id === this.first) ?? touches[0];
+    const oldSecond = touches.find((touch: ConstructionTouch): boolean => touch.id === this.second && touch.id !== a.id);
+    const b = oldSecond ?? touches.find((touch: ConstructionTouch): boolean => touch.id !== a.id);
+    if (b === undefined) return view;
+    const measure = Math.hypot(b.x - a.x, b.y - a.y);
+    const x = (a.x + b.x) / 2;
+    const y = (a.y + b.y) / 2;
+    if (!Number.isFinite(measure) || !Number.isFinite(x) || !Number.isFinite(y)) return view;
+    const samePair = (this.first === a.id && this.second === b.id) || (this.first === b.id && this.second === a.id);
+    const changed = this.distance !== measure || this.x !== x || this.y !== y;
+    const next = samePair && changed && this.distance >= 4 && measure >= 4 ?
+      zoomConstructionViewport(view, measure / this.distance, this.x, this.y, x, y) : view;
+    this.first = a.id;
+    this.second = b.id;
+    this.distance = measure;
+    this.x = x;
+    this.y = y;
+    return next;
+  }
 }
 
 export function constructionGridStep(scale: number): number {

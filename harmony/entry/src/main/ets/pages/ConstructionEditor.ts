@@ -1,5 +1,5 @@
 import { Matrix3x2, transformPointByMatrix } from '@inkcanvas/core';
-import type { ConstructionPoint, ConstructionShape, GeometryConstruction } from './ConstructionSolver';
+import type { ConstructionPoint, ConstructionShape, ConstructionSolution, GeometryConstruction } from './ConstructionSolver';
 import { solveConstruction } from './ConstructionSolver';
 
 export const constructionTools: string[] = ['moveSelect', 'point', 'segment', 'line', 'ray', 'vector', 'polygon',
@@ -44,8 +44,7 @@ export function constructionPosition(placement: Matrix3x2, x: number, y: number)
 }
 
 export function hitConstructionPoint(model: GeometryConstruction, placement: Matrix3x2,
-  x: number, y: number, tolerance: number = 22): string {
-  const state = solveConstruction(model);
+  x: number, y: number, tolerance: number = 22, state: ConstructionSolution = solveConstruction(model)): string {
   let closest = tolerance;
   let label = '';
   for (const point of model.points) {
@@ -59,6 +58,19 @@ export function hitConstructionPoint(model: GeometryConstruction, placement: Mat
     }
   }
   return label;
+}
+
+export function moveConstructionPoint(model: GeometryConstruction, label: string, x: number, y: number): GeometryConstruction {
+  if (!(Math.max(Math.abs(x), Math.abs(y)) <= 1e8)) return model;
+  const index = model.points.findIndex((point: ConstructionPoint): boolean => point.label === label);
+  if (index < 0) return model;
+  const point = model.points[index];
+  if (point.inputs.length > 0 || (point.x === x && point.y === y)) return model;
+  const moved: ConstructionPoint = { label: point.label, x, y, inputs: point.inputs, visible: point.visible,
+    kind: point.kind, branch: point.branch };
+  const points = model.points.slice();
+  points[index] = moved;
+  return { points, shapes: model.shapes, skipped: model.skipped, placement: model.placement, labelScale: model.labelScale };
 }
 
 export function appendConstruction(model: GeometryConstruction, tool: string, picked: string[],

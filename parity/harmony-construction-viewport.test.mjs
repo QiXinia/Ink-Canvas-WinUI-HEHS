@@ -1,12 +1,16 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { stripTypeScriptTypes } from 'node:module';
 import test from 'node:test';
 import { InkPoint, Matrix3x2, transformPointByMatrix } from '@inkcanvas/core';
 import { sceneCommandForStroke } from '@inkcanvas/ink';
-import { constructionOperand, constructionPosition } from '../harmony/entry/src/main/ets/pages/ConstructionEditor.ts';
+import { ConstructionHistory, constructionOperand, constructionPosition, copyConstruction, moveConstructionPoint }
+  from '../harmony/entry/src/main/ets/pages/ConstructionEditor.ts';
 import { solveConstruction } from '../harmony/entry/src/main/ets/pages/ConstructionSolver.ts';
 import { constructionBoardStrokes, constructionPlacement, newConstruction, parseConstruction }
   from '../harmony/entry/src/main/ets/pages/GeometryConstruction.ts';
-import { constructionDockWidth, constructionGridStep, constructionSideDock, hitConstructionShape,
+import { ConstructionFrameQueue, ConstructionPinch, constructionCompactLabels, constructionDockWidth, constructionGridStep, constructionPanelPadding,
+  constructionQuickTileWidth, constructionSideDock, constructionTrayHeight, constructionTrayOverlays, hitConstructionShape,
   resizeConstructionViewport, zoomConstructionViewport }
   from '../harmony/entry/src/main/ets/pages/ConstructionViewport.ts';
 
@@ -16,6 +20,122 @@ test('construction layout provides a dock on wide or short windows without sacri
   assert.equal(constructionSideDock(830, 1070), true);
   assert.equal(constructionDockWidth(700), 210);
   assert.equal(constructionDockWidth(1366), 350);
+});
+
+test('geometry keeps six touchable tools visible at 320 vp and reserves space for graph gestures on short windows', () => {
+  for (const [width, height] of [[320, 660], [390, 844], [500, 320], [700, 300], [1220, 760]]) {
+    const tile = constructionQuickTileWidth(width, height, 6);
+    assert.ok(tile >= 44);
+    assert.ok(6 * tile + 5 * 4 <= width - 2 * constructionPanelPadding(height));
+  }
+  assert.equal(constructionSideDock(500, 320), true);
+  assert.ok(500 - 2 * constructionPanelPadding(320) - constructionDockWidth(500) - 8 > 300);
+  assert.equal(constructionTrayOverlays(320, 300), true);
+  assert.equal(constructionTrayOverlays(500, 320), false);
+  assert.equal(constructionTrayOverlays(320, 660), false);
+  assert.equal(constructionTrayHeight(660, false), 217);
+  assert.ok(constructionTrayHeight(410, true) < constructionTrayHeight(410, false));
+  assert.equal(constructionCompactLabels(320, 660), true);
+  assert.equal(constructionCompactLabels(500, 320), true);
+  assert.equal(constructionCompactLabels(390, 844), false);
+});
+
+test('geometry coalesces 240 pointer events into 60 draws and ignores callbacks from a dismissed panel', () => {
+  const scheduled = [], painted = [];
+  let sample = 0;
+  const frames = new ConstructionFrameQueue(next => scheduled.push(next), () => painted.push(sample));
+  for (let frame = 0; frame < 60; frame++) {
+    for (let input = 0; input < 4; input++) {
+      sample++;
+      frames.request();
+    }
+    assert.equal(scheduled.length, 1);
+    scheduled.shift()();
+  }
+  assert.deepEqual(painted, Array.from({ length: 60 }, (_, index) => (index + 1) * 4));
+  frames.request();
+  frames.reset();
+  frames.request();
+  scheduled.shift()();
+  assert.equal(painted.length, 60);
+  scheduled.shift()();
+  assert.equal(painted.length, 61);
+});
+
+test('geometry pinch keeps the anchor through pointer reordering and rebaselines when a finger is replaced', () => {
+  const pinch = new ConstructionPinch();
+  const a = { id: 1, x: 80, y: 80 }, b = { id: 2, x: 120, y: 80 }, c = { id: 3, x: 400, y: 380 };
+  const initial = new Matrix3x2(40, 0, 0, -40, 150, 170);
+  assert.equal(pinch.update(initial, [a, b]), initial);
+  const next = pinch.update(initial, [c, { ...b, x: 160 }, a]);
+  assert.equal(next.M11, 80);
+  assert.deepEqual(constructionPosition(next, 120, 80), constructionPosition(initial, 100, 80));
+  assert.equal(pinch.update(next, [c, a]), next);
+  assert.equal(pinch.update(next, [a, c]), next);
+  pinch.reset();
+  assert.equal(pinch.update(next, [a, b]), next);
+});
+
+test('geometry drag changes only the free point, updates dependent geometry and undoes the entire gesture', () => {
+  const model = newConstruction();
+  const before = solveConstruction(model);
+  const point = model.points.find(item => item.label === 'C');
+  const view = new Matrix3x2(40, 0, 0, -40, 200, 180);
+  const marker = transformPointByMatrix(view, point.x, point.y);
+  const down = [marker.X + 12, marker.Y - 4];
+  const position = constructionPosition(view, down[0] + 30 - 12, down[1] - 16 + 4);
+  const moved = moveConstructionPoint(model, 'C', ...position);
+  const after = solveConstruction(moved);
+  assert.deepEqual([after.points.get('C').X, after.points.get('C').Y], [point.x + 0.75, point.y + 0.4]);
+  assert.notDeepEqual(before.paths.get(model.shapes[0].label), after.paths.get(model.shapes[0].label));
+  assert.equal(moved.shapes, model.shapes);
+  assert.equal(moveConstructionPoint(moved, 'C', ...position), moved);
+  assert.equal(moveConstructionPoint(moved, 'M', 6, 7), moved);
+  assert.equal(moveConstructionPoint(moved, 'C', Infinity, 0), moved);
+  const history = new ConstructionHistory();
+  history.push(model);
+  assert.deepEqual(history.undo(moved), model);
+  assert.deepEqual(history.redo(model), copyConstruction(moved));
+});
+
+test('geometry closes and records exactly one drag on mouse release or a touch-up without coordinates', () => {
+  const source = readFileSync(new URL('../harmony/entry/src/main/ets/pages/ConstructionPanel.ets', import.meta.url), 'utf8');
+  const methods = ['applyDrag', 'stopGesture', 'releasePointer', 'touch', 'mouseReleased'].map(name => {
+    const body = source.match(new RegExp(`^  private ${name}\\([^]*?^  }`, 'm'))?.[0];
+    assert.ok(body, `Missing geometry handler ${name}`);
+    return body;
+  }).join('\n');
+  const TouchType = { Cancel: 0, Up: 1 }, MouseAction = { Release: 1 };
+  const createPanel = new Function('constructionPosition', 'moveConstructionPoint', 'TouchType', 'MouseAction',
+    `return ${stripTypeScriptTypes(`class ConstructionInteraction { ${methods} }`, { mode: 'transform' })}`);
+  const Panel = createPanel(constructionPosition, moveConstructionPoint, TouchType, MouseAction);
+  function dragging() {
+    const model = newConstruction();
+    const state = new Panel();
+    Object.assign(state, { model, beforeDrag: model, pointer: 17, drag: 'C', pendingDrag: [1, 3],
+      dragOffsetX: 0, dragOffsetY: 0, placement: new Matrix3x2(40, 0, 0, -40, 160, 272),
+      frames: { reset() {} }, pinch: { reset() {} }, history: new ConstructionHistory(), draw() {} });
+    return state;
+  }
+  const touch = dragging();
+  touch.touch({ type: TouchType.Up, touches: [{ id: 17 }], changedTouches: [{ id: 18 }] });
+  assert.equal(touch.history.canUndo(), false);
+  touch.touch({ type: TouchType.Up, touches: [], changedTouches: [] });
+  assert.equal(touch.canUndo, true);
+  assert.equal(touch.model.points.find(point => point.label === 'C').x, 1);
+  touch.mouseReleased({ action: MouseAction.Release, x: 214, y: 192 });
+  assert.equal(touch.history.undo(touch.model).points.find(point => point.label === 'C').x, 0);
+  assert.equal(touch.history.canUndo(), false);
+
+  const mouse = dragging();
+  mouse.mouseReleased({ action: MouseAction.Release, x: 214, y: 192 });
+  assert.equal(mouse.canUndo, true);
+  assert.equal(mouse.model.points.find(point => point.label === 'C').x, 1.35);
+  mouse.touch({ type: TouchType.Up, touches: [], changedTouches: [{ id: 17, x: 214, y: 192 }] });
+  const original = mouse.history.undo(mouse.model);
+  assert.equal(original.points.find(point => point.label === 'C').x, 0);
+  assert.equal(mouse.history.canUndo(), false);
+  assert.equal(mouse.history.redo(original).points.find(point => point.label === 'C').x, 1.35);
 });
 
 test('a viewport resize keeps the same world center and a pinch keeps its world anchor', () => {
