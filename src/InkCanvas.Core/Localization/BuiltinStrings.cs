@@ -629,6 +629,8 @@ public static class BuiltinStrings
             ["app.slideNavigator.statusAll"] = "Courseware slides · {0} slides · Presenting",
             ["app.slideNavigator.statusCurrent"] = "Courseware slides · {0} / {1} · Presenting",
             ["app.slideNavigator.title"] = "Courseware slides",
+            ["app.smartScript.noChange"] = "No handwriting changes",
+            ["app.smartScript.refinePage"] = "Refine current layer",
             ["app.snap.circle"] = "Circle",
             ["app.snap.line"] = "Line",
             ["app.snap.rectangle"] = "Rectangle",

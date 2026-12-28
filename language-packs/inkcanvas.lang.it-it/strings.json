@@ -618,6 +618,8 @@
   "app.slideNavigator.statusAll": "Diapositive del materiale didattico · {0} diapositive · In presentazione",
   "app.slideNavigator.statusCurrent": "Diapositive del materiale didattico · {0} / {1} · In presentazione",
   "app.slideNavigator.title": "Diapositive del materiale didattico",
+  "app.smartScript.noChange": "Nessuna modifica alla scrittura a mano",
+  "app.smartScript.refinePage": "Perfeziona il livello attuale",
   "app.snap.circle": "Cerchio",
   "app.snap.line": "Linea",
   "app.snap.rectangle": "Rettangolo",

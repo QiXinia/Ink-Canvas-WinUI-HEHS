@@ -336,6 +336,8 @@
   "app.presentation.labOpenFailed": "Could not open the physics lab.",
   "app.presentation.labSourceUnavailable": "No supported experiment source is available on this device.",
   "app.presentation.labPermissionDenied": "Permission to use this experiment source was denied.",
+  "app.smartScript.refinePage": "मौजूदा लेयर की लिखावट सुधारें",
+  "app.smartScript.noChange": "सुधारने के लिए कोई लिखावट नहीं है",
   "app.easyTier.title": "EasyTier remote connections",
   "app.easyTier.notice": "Pair over your existing EasyTier private network.",
   "app.easyTier.route": "Connection route",

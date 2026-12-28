@@ -618,6 +618,8 @@
   "app.slideNavigator.statusAll": "Slides do material didático · {0} slides · Em apresentação",
   "app.slideNavigator.statusCurrent": "Slides do material didático · {0} / {1} · Em apresentação",
   "app.slideNavigator.title": "Slides do material didático",
+  "app.smartScript.noChange": "Nenhuma escrita à mão para aprimorar",
+  "app.smartScript.refinePage": "Aprimorar a camada atual",
   "app.snap.circle": "Círculo",
   "app.snap.line": "Linha",
   "app.snap.rectangle": "Retângulo",

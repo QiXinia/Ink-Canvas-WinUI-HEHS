@@ -618,6 +618,8 @@
   "app.slideNavigator.statusAll": "कोर्सवेयर स्लाइड · {0} स्लाइड · प्रस्तुत हो रही है",
   "app.slideNavigator.statusCurrent": "कोर्सवेयर स्लाइड · {0} / {1} · प्रस्तुत हो रही है",
   "app.slideNavigator.title": "कोर्सवेयर स्लाइड",
+  "app.smartScript.noChange": "सुधारने के लिए कोई लिखावट नहीं है",
+  "app.smartScript.refinePage": "मौजूदा लेयर की लिखावट सुधारें",
   "app.snap.circle": "वृत्त",
   "app.snap.line": "रेखा",
   "app.snap.rectangle": "आयत",

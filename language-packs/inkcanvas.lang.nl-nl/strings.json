@@ -618,6 +618,8 @@
   "app.slideNavigator.statusAll": "Cursusmateriaaldia's · {0} dia's · Presenteren",
   "app.slideNavigator.statusCurrent": "Cursusmateriaaldia's · {0} / {1} · Presenteren",
   "app.slideNavigator.title": "Cursusmateriaaldia's",
+  "app.smartScript.noChange": "Geen handschrift om te verfijnen",
+  "app.smartScript.refinePage": "Huidige laag verfijnen",
   "app.snap.circle": "Cirkel",
   "app.snap.line": "Lijn",
   "app.snap.rectangle": "Rechthoek",

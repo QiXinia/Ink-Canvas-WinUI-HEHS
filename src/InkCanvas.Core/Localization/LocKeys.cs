@@ -625,6 +625,8 @@ public static class LocKeys
     public const string App_SlideNavigator_StatusAll = "app.slideNavigator.statusAll";
     public const string App_SlideNavigator_StatusCurrent = "app.slideNavigator.statusCurrent";
     public const string App_SlideNavigator_Title = "app.slideNavigator.title";
+    public const string App_SmartScript_NoChange = "app.smartScript.noChange";
+    public const string App_SmartScript_RefinePage = "app.smartScript.refinePage";
     public const string App_Snap_Circle = "app.snap.circle";
     public const string App_Snap_Line = "app.snap.line";
     public const string App_Snap_Rectangle = "app.snap.rectangle";

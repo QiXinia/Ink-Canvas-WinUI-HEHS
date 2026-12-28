@@ -336,6 +336,8 @@
   "app.presentation.labOpenFailed": "無法開啟物理實驗工作台。",
   "app.presentation.labSourceUnavailable": "此裝置沒有可用的實驗資料來源。",
   "app.presentation.labPermissionDenied": "尚未授權使用此實驗資料來源。",
+  "app.smartScript.refinePage": "整理目前圖層",
+  "app.smartScript.noChange": "沒有可整理的筆跡",
   "app.easyTier.title": "EasyTier 異地互連",
   "app.easyTier.notice": "透過已連線的 EasyTier 私人網路與遠端裝置配對。",
   "app.easyTier.route": "連線通道",

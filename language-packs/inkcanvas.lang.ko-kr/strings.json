@@ -618,6 +618,8 @@
   "app.slideNavigator.statusAll": "수업 자료 슬라이드 · {0}개 슬라이드 · 발표 중",
   "app.slideNavigator.statusCurrent": "수업 자료 슬라이드 · {0} / {1} · 발표 중",
   "app.slideNavigator.title": "수업 자료 슬라이드",
+  "app.smartScript.noChange": "다듬을 필기가 없습니다",
+  "app.smartScript.refinePage": "현재 레이어의 필기 다듬기",
   "app.snap.circle": "원",
   "app.snap.line": "직선",
   "app.snap.rectangle": "직사각형",

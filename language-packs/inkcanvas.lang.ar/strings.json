@@ -618,6 +618,8 @@
   "app.slideNavigator.statusAll": "شرائح المادة التعليمية · {0} شريحة · جارٍ العرض",
   "app.slideNavigator.statusCurrent": "شرائح المادة التعليمية · {0} / {1} · جارٍ العرض",
   "app.slideNavigator.title": "شرائح المادة التعليمية",
+  "app.smartScript.noChange": "لا توجد كتابة يدوية تحتاج إلى تحسين",
+  "app.smartScript.refinePage": "تحسين الطبقة الحالية",
   "app.snap.circle": "دائرة",
   "app.snap.line": "خط",
   "app.snap.rectangle": "مستطيل",

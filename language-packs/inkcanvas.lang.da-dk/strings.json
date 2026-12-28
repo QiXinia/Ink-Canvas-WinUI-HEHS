@@ -618,6 +618,8 @@
   "app.slideNavigator.statusAll": "Slides til undervisningsmateriale · {0} slides · Præsenteres",
   "app.slideNavigator.statusCurrent": "Slides til undervisningsmateriale · {0} / {1} · Præsenteres",
   "app.slideNavigator.title": "Slides til undervisningsmateriale",
+  "app.smartScript.noChange": "Ingen håndskrift at forbedre",
+  "app.smartScript.refinePage": "Forbedr det aktuelle lag",
   "app.snap.circle": "Cirkel",
   "app.snap.line": "Linje",
   "app.snap.rectangle": "Rektangel",

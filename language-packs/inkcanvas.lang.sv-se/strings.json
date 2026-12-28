@@ -618,6 +618,8 @@
   "app.slideNavigator.statusAll": "Kursmaterialbilder · {0} bilder · Presenterar",
   "app.slideNavigator.statusCurrent": "Kursmaterialbilder · {0} / {1} · Presenterar",
   "app.slideNavigator.title": "Kursmaterialbilder",
+  "app.smartScript.noChange": "Ingen handskrift att förfina",
+  "app.smartScript.refinePage": "Förfina det aktuella lagret",
   "app.snap.circle": "Cirkel",
   "app.snap.line": "Linje",
   "app.snap.rectangle": "Rektangel",

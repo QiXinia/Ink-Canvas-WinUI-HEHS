@@ -618,6 +618,8 @@
   "app.slideNavigator.statusAll": "授業スライド · 全 {0} ページ · 投影中",
   "app.slideNavigator.statusCurrent": "授業スライド · {0} / {1} · 投影中",
   "app.slideNavigator.title": "授業スライド",
+  "app.smartScript.noChange": "整える手書きの線がありません",
+  "app.smartScript.refinePage": "現在のレイヤーの手書きを整える",
   "app.snap.circle": "円",
   "app.snap.line": "直線",
   "app.snap.rectangle": "矩形",

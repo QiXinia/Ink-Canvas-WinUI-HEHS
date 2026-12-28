@@ -618,6 +618,8 @@
   "app.slideNavigator.statusAll": "Ders materyali slaytları · {0} slayt · Sunuluyor",
   "app.slideNavigator.statusCurrent": "Ders materyali slaytları · {0} / {1} · Sunuluyor",
   "app.slideNavigator.title": "Ders materyali slaytları",
+  "app.smartScript.noChange": "Düzeltilecek el yazısı yok",
+  "app.smartScript.refinePage": "Geçerli katmandaki yazıyı düzelt",
   "app.snap.circle": "Daire",
   "app.snap.line": "Çizgi",
   "app.snap.rectangle": "Dikdörtgen",

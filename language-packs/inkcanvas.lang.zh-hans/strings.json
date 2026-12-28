@@ -618,6 +618,8 @@
   "app.slideNavigator.statusAll": "课件页导航 · 共 {0} 页 · 放映中",
   "app.slideNavigator.statusCurrent": "课件页导航 · 第 {0} / {1} 页 · 放映中",
   "app.slideNavigator.title": "课件页导航",
+  "app.smartScript.noChange": "没有可整理的笔迹",
+  "app.smartScript.refinePage": "整理当前图层",
   "app.snap.circle": "圆",
   "app.snap.line": "直线",
   "app.snap.rectangle": "矩形",

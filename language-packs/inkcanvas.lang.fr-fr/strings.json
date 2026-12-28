@@ -618,6 +618,8 @@
   "app.slideNavigator.statusAll": "Diapositives du support de cours · {0} diapositives · Présentation",
   "app.slideNavigator.statusCurrent": "Diapositives du support de cours · {0} / {1} · Présentation",
   "app.slideNavigator.title": "Diapositives du support de cours",
+  "app.smartScript.noChange": "Aucun tracé manuscrit à améliorer",
+  "app.smartScript.refinePage": "Améliorer le calque actif",
   "app.snap.circle": "Cercle",
   "app.snap.line": "Ligne",
   "app.snap.rectangle": "Rectangle",

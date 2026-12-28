@@ -618,6 +618,8 @@
   "app.slideNavigator.statusAll": "Diapositivas del material · {0} diapositivas · En presentación",
   "app.slideNavigator.statusCurrent": "Diapositivas del material · {0} / {1} · En presentación",
   "app.slideNavigator.title": "Diapositivas del material",
+  "app.smartScript.noChange": "No hay trazos que mejorar",
+  "app.smartScript.refinePage": "Mejorar la capa actual",
   "app.snap.circle": "Circunferencia",
   "app.snap.line": "Línea",
   "app.snap.rectangle": "Rectángulo",

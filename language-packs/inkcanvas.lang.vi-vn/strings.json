@@ -618,6 +618,8 @@
   "app.slideNavigator.statusAll": "Trang chiếu học liệu · {0} trang · Đang trình chiếu",
   "app.slideNavigator.statusCurrent": "Trang chiếu học liệu · {0} / {1} · Đang trình chiếu",
   "app.slideNavigator.title": "Trang chiếu học liệu",
+  "app.smartScript.noChange": "Không có nét viết tay cần chỉnh",
+  "app.smartScript.refinePage": "Chỉnh chữ viết tay trên lớp hiện tại",
   "app.snap.circle": "Đường tròn",
   "app.snap.line": "Đường thẳng",
   "app.snap.rectangle": "Hình chữ nhật",

@@ -618,6 +618,8 @@
   "app.slideNavigator.statusAll": "Slide materi ajar · {0} slide · Sedang dipresentasikan",
   "app.slideNavigator.statusCurrent": "Slide materi ajar · {0} / {1} · Sedang dipresentasikan",
   "app.slideNavigator.title": "Slide materi ajar",
+  "app.smartScript.noChange": "Tidak ada tulisan tangan yang perlu dirapikan",
+  "app.smartScript.refinePage": "Rapikan lapisan saat ini",
   "app.snap.circle": "Lingkaran",
   "app.snap.line": "Garis",
   "app.snap.rectangle": "Persegi panjang",

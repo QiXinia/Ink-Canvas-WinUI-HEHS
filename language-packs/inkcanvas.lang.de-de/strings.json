@@ -618,6 +618,8 @@
   "app.slideNavigator.statusAll": "Unterrichtsfolien · {0} Folien · Präsentation",
   "app.slideNavigator.statusCurrent": "Unterrichtsfolien · {0} / {1} · Präsentation",
   "app.slideNavigator.title": "Unterrichtsfolien",
+  "app.smartScript.noChange": "Keine Handschrift zum Verfeinern",
+  "app.smartScript.refinePage": "Aktuelle Ebene verfeinern",
   "app.snap.circle": "Kreis",
   "app.snap.line": "Linie",
   "app.snap.rectangle": "Rechteck",
