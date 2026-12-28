@@ -4445,6 +4445,14 @@ public static class LocKeys
     public const string Settings_Extensions_PendingHostShort = "settings.extensions.pendingHostShort";
     public const string Settings_Extensions_PendingRestart = "settings.extensions.pendingRestart";
     public const string Settings_Extensions_PendingRestartShort = "settings.extensions.pendingRestartShort";
+    public const string Settings_Extensions_PluginApproval_CanvasWrite = "settings.extensions.pluginApproval.canvasWrite";
+    public const string Settings_Extensions_PluginApproval_Confirm = "settings.extensions.pluginApproval.confirm";
+    public const string Settings_Extensions_PluginApproval_FileImport = "settings.extensions.pluginApproval.fileImport";
+    public const string Settings_Extensions_PluginApproval_Message = "settings.extensions.pluginApproval.message";
+    public const string Settings_Extensions_PluginApproval_None = "settings.extensions.pluginApproval.none";
+    public const string Settings_Extensions_PluginApproval_Notifications = "settings.extensions.pluginApproval.notifications";
+    public const string Settings_Extensions_PluginApproval_Pending = "settings.extensions.pluginApproval.pending";
+    public const string Settings_Extensions_PluginApproval_Title = "settings.extensions.pluginApproval.title";
     public const string Settings_Extensions_PluginStateFailed = "settings.extensions.pluginStateFailed";
     public const string Settings_Extensions_PluginSuffix = "settings.extensions.pluginSuffix";
     public const string Settings_Extensions_Preparing = "settings.extensions.preparing";
