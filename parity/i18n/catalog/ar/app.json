@@ -374,6 +374,8 @@
   "app.smartScript.noChange": "لا توجد كتابة يدوية تحتاج إلى تحسين",
   "app.smartScript.original": "الكتابة الأصلية",
   "app.smartScript.preview": "معاينة",
+  "app.smartScript.readerTitle": "تحسين الكتابة في المستندات",
+  "app.smartScript.readerHint": "يضبط فقط الخطوط الجديدة داخل صفحة واحدة، ويحافظ على موضع التعليقات ونهايتي كل خط.",
   "app.easyTier.title": "EasyTier remote connections",
   "app.easyTier.notice": "Pair over your existing EasyTier private network.",
   "app.easyTier.route": "Connection route",

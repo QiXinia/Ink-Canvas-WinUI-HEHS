@@ -669,6 +669,8 @@
   "app.smartScript.noChange": "Нет рукописных штрихов для улучшения",
   "app.smartScript.original": "Оригинал",
   "app.smartScript.preview": "Просмотр",
+  "app.smartScript.readerHint": "Меняются только новые штрихи в пределах одной страницы. Концы штрихов и положение пометок сохраняются.",
+  "app.smartScript.readerTitle": "Сглаживание записей в документах",
   "app.smartScript.refinePage": "Улучшить почерк на текущем слое",
   "app.snap.circle": "Окружность",
   "app.snap.line": "Линия",

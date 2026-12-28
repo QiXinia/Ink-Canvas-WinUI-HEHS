@@ -374,6 +374,8 @@
   "app.smartScript.noChange": "没有可整理的笔迹",
   "app.smartScript.original": "原笔迹",
   "app.smartScript.preview": "效果预览",
+  "app.smartScript.readerTitle": "文稿标注美化",
+  "app.smartScript.readerHint": "仅整理新写在单页内的笔画，保留端点和批注位置。",
   "app.easyTier.title": "EasyTier 异地互联",
   "app.easyTier.notice": "通过已连接的 EasyTier 私有网络与远端设备配对。",
   "app.easyTier.route": "连接通道",

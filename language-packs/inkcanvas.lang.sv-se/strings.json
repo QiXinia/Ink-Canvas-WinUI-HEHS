@@ -669,6 +669,8 @@
   "app.smartScript.noChange": "Ingen handskrift att förfina",
   "app.smartScript.original": "Original",
   "app.smartScript.preview": "Förhandsvisning",
+  "app.smartScript.readerHint": "Endast nya penndrag inom en sida förfinas. Ändpunkterna och anteckningens placering bevaras.",
+  "app.smartScript.readerTitle": "Förfina handskrift i dokument",
   "app.smartScript.refinePage": "Förfina det aktuella lagret",
   "app.snap.circle": "Cirkel",
   "app.snap.line": "Linje",

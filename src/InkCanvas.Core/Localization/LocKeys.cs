@@ -676,6 +676,8 @@ public static class LocKeys
     public const string App_SmartScript_NoChange = "app.smartScript.noChange";
     public const string App_SmartScript_Original = "app.smartScript.original";
     public const string App_SmartScript_Preview = "app.smartScript.preview";
+    public const string App_SmartScript_ReaderHint = "app.smartScript.readerHint";
+    public const string App_SmartScript_ReaderTitle = "app.smartScript.readerTitle";
     public const string App_SmartScript_RefinePage = "app.smartScript.refinePage";
     public const string App_Snap_Circle = "app.snap.circle";
     public const string App_Snap_Line = "app.snap.line";

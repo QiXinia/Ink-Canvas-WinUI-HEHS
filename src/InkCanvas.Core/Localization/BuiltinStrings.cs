@@ -680,6 +680,8 @@ public static class BuiltinStrings
             ["app.smartScript.noChange"] = "No handwriting changes",
             ["app.smartScript.original"] = "Original",
             ["app.smartScript.preview"] = "Preview",
+            ["app.smartScript.readerHint"] = "Refines new strokes that stay on one page, keeping their endpoints and placement.",
+            ["app.smartScript.readerTitle"] = "Refine document ink",
             ["app.smartScript.refinePage"] = "Refine current layer",
             ["app.snap.circle"] = "Circle",
             ["app.snap.line"] = "Line",

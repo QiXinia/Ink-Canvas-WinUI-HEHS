@@ -669,6 +669,8 @@
   "app.smartScript.noChange": "Tidak ada tulisan tangan yang perlu dirapikan",
   "app.smartScript.original": "Tulisan asli",
   "app.smartScript.preview": "Pratinjau",
+  "app.smartScript.readerHint": "Hanya goresan baru dalam satu halaman yang diperhalus. Titik awal, titik akhir, dan posisinya tetap.",
+  "app.smartScript.readerTitle": "Perhalus tulisan di dokumen",
   "app.smartScript.refinePage": "Rapikan lapisan saat ini",
   "app.snap.circle": "Lingkaran",
   "app.snap.line": "Garis",

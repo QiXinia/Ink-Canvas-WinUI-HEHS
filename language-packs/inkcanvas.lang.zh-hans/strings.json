@@ -669,6 +669,8 @@
   "app.smartScript.noChange": "没有可整理的笔迹",
   "app.smartScript.original": "原笔迹",
   "app.smartScript.preview": "效果预览",
+  "app.smartScript.readerHint": "仅整理新写在单页内的笔画，保留端点和批注位置。",
+  "app.smartScript.readerTitle": "文稿标注美化",
   "app.smartScript.refinePage": "整理当前图层",
   "app.snap.circle": "圆",
   "app.snap.line": "直线",

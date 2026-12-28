@@ -669,6 +669,8 @@
   "app.smartScript.noChange": "Keine Handschrift zum Verfeinern",
   "app.smartScript.original": "Originalschrift",
   "app.smartScript.preview": "Vorschau",
+  "app.smartScript.readerHint": "Nur neue Striche innerhalb einer Seite werden geglättet. Endpunkte und Position bleiben erhalten.",
+  "app.smartScript.readerTitle": "Handschrift in Dokumenten glätten",
   "app.smartScript.refinePage": "Aktuelle Ebene verfeinern",
   "app.snap.circle": "Kreis",
   "app.snap.line": "Linie",

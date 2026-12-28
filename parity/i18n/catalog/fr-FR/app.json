@@ -374,6 +374,8 @@
   "app.smartScript.noChange": "Aucun tracé manuscrit à améliorer",
   "app.smartScript.original": "Original",
   "app.smartScript.preview": "Aperçu",
+  "app.smartScript.readerTitle": "Affiner l’écriture sur les documents",
+  "app.smartScript.readerHint": "Seuls les nouveaux traits tracés sur une même page sont affinés. Leur emplacement et leurs extrémités sont conservés.",
   "app.easyTier.title": "EasyTier remote connections",
   "app.easyTier.notice": "Pair over your existing EasyTier private network.",
   "app.easyTier.route": "Connection route",

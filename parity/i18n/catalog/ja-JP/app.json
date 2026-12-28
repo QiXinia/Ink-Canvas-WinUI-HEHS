@@ -374,6 +374,8 @@
   "app.smartScript.noChange": "整える手書きの線がありません",
   "app.smartScript.original": "元の筆跡",
   "app.smartScript.preview": "プレビュー",
+  "app.smartScript.readerTitle": "文書の手書きを整える",
+  "app.smartScript.readerHint": "1 ページ内に収まる新しい線だけを整えます。線の両端と書き込みの位置は変わりません。",
   "app.easyTier.title": "EasyTier remote connections",
   "app.easyTier.notice": "Pair over your existing EasyTier private network.",
   "app.easyTier.route": "Connection route",

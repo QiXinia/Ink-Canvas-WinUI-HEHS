@@ -669,6 +669,8 @@
   "app.smartScript.noChange": "Nessuna modifica alla scrittura a mano",
   "app.smartScript.original": "Originale",
   "app.smartScript.preview": "Anteprima",
+  "app.smartScript.readerHint": "Modifica solo i nuovi tratti che restano su una pagina, mantenendo gli estremi e la posizione delle annotazioni.",
+  "app.smartScript.readerTitle": "Migliora la scrittura nei documenti",
   "app.smartScript.refinePage": "Perfeziona il livello attuale",
   "app.snap.circle": "Cerchio",
   "app.snap.line": "Linea",

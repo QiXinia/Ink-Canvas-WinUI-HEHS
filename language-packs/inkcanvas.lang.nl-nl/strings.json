@@ -669,6 +669,8 @@
   "app.smartScript.noChange": "Geen handschrift om te verfijnen",
   "app.smartScript.original": "Origineel",
   "app.smartScript.preview": "Voorbeeld",
+  "app.smartScript.readerHint": "Verfijnt alleen nieuwe pennenstreken op één pagina. De eindpunten en de plek van de notitie blijven behouden.",
+  "app.smartScript.readerTitle": "Handschrift in documenten verfijnen",
   "app.smartScript.refinePage": "Huidige laag verfijnen",
   "app.snap.circle": "Cirkel",
   "app.snap.line": "Lijn",

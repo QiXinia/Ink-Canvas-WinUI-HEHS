@@ -374,6 +374,8 @@
   "app.smartScript.noChange": "सुधारने के लिए कोई लिखावट नहीं है",
   "app.smartScript.original": "मूल लिखावट",
   "app.smartScript.preview": "पूर्वावलोकन",
+  "app.smartScript.readerTitle": "दस्तावेज़ में लिखावट सुधारें",
+  "app.smartScript.readerHint": "केवल एक ही पेज पर बने नए स्ट्रोक सुधारे जाते हैं। उनकी जगह और दोनों सिरे नहीं बदलते।",
   "app.easyTier.title": "EasyTier remote connections",
   "app.easyTier.notice": "Pair over your existing EasyTier private network.",
   "app.easyTier.route": "Connection route",

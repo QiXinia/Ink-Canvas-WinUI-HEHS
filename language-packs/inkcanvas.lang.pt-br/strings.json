@@ -669,6 +669,8 @@
   "app.smartScript.noChange": "Nenhuma escrita à mão para aprimorar",
   "app.smartScript.original": "Original",
   "app.smartScript.preview": "Prévia",
+  "app.smartScript.readerHint": "Ajusta apenas novos traços dentro de uma página, mantendo as extremidades e a posição das anotações.",
+  "app.smartScript.readerTitle": "Aprimorar a escrita em documentos",
   "app.smartScript.refinePage": "Aprimorar a camada atual",
   "app.snap.circle": "Círculo",
   "app.snap.line": "Linha",

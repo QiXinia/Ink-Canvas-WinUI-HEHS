@@ -374,6 +374,8 @@
   "app.smartScript.noChange": "Không có nét viết tay cần chỉnh",
   "app.smartScript.original": "Nét gốc",
   "app.smartScript.preview": "Xem trước",
+  "app.smartScript.readerTitle": "Chỉnh nét viết trong tài liệu",
+  "app.smartScript.readerHint": "Chỉ chỉnh nét mới nằm trong một trang, giữ nguyên hai đầu nét và vị trí chú thích.",
   "app.easyTier.title": "EasyTier remote connections",
   "app.easyTier.notice": "Pair over your existing EasyTier private network.",
   "app.easyTier.route": "Connection route",

@@ -374,6 +374,8 @@
   "app.smartScript.noChange": "다듬을 필기가 없습니다",
   "app.smartScript.original": "원래 필기",
   "app.smartScript.preview": "미리 보기",
+  "app.smartScript.readerTitle": "문서 필기 다듬기",
+  "app.smartScript.readerHint": "한 페이지 안에 새로 그린 획만 다듬습니다. 양 끝점과 주석 위치는 그대로 유지됩니다.",
   "app.easyTier.title": "EasyTier remote connections",
   "app.easyTier.notice": "Pair over your existing EasyTier private network.",
   "app.easyTier.route": "Connection route",

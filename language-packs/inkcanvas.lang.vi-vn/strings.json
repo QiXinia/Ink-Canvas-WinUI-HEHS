@@ -669,6 +669,8 @@
   "app.smartScript.noChange": "Không có nét viết tay cần chỉnh",
   "app.smartScript.original": "Nét gốc",
   "app.smartScript.preview": "Xem trước",
+  "app.smartScript.readerHint": "Chỉ chỉnh nét mới nằm trong một trang, giữ nguyên hai đầu nét và vị trí chú thích.",
+  "app.smartScript.readerTitle": "Chỉnh nét viết trong tài liệu",
   "app.smartScript.refinePage": "Chỉnh chữ viết tay trên lớp hiện tại",
   "app.snap.circle": "Đường tròn",
   "app.snap.line": "Đường thẳng",

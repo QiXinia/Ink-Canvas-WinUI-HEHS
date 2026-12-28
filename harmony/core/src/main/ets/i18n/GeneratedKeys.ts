@@ -672,6 +672,8 @@ export const K = {
   App_SmartScript_NoChange: 'app.smartScript.noChange',
   App_SmartScript_Original: 'app.smartScript.original',
   App_SmartScript_Preview: 'app.smartScript.preview',
+  App_SmartScript_ReaderHint: 'app.smartScript.readerHint',
+  App_SmartScript_ReaderTitle: 'app.smartScript.readerTitle',
   App_SmartScript_RefinePage: 'app.smartScript.refinePage',
   App_Snap_Circle: 'app.snap.circle',
   App_Snap_Line: 'app.snap.line',

@@ -374,6 +374,8 @@
   "app.smartScript.noChange": "Нет рукописных штрихов для улучшения",
   "app.smartScript.original": "Оригинал",
   "app.smartScript.preview": "Просмотр",
+  "app.smartScript.readerTitle": "Сглаживание записей в документах",
+  "app.smartScript.readerHint": "Меняются только новые штрихи в пределах одной страницы. Концы штрихов и положение пометок сохраняются.",
   "app.easyTier.title": "EasyTier remote connections",
   "app.easyTier.notice": "Pair over your existing EasyTier private network.",
   "app.easyTier.route": "Connection route",

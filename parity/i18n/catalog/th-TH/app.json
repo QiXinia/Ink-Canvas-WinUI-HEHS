@@ -374,6 +374,8 @@
   "app.smartScript.noChange": "ไม่มีลายมือที่ต้องปรับ",
   "app.smartScript.original": "ลายมือต้นฉบับ",
   "app.smartScript.preview": "ตัวอย่าง",
+  "app.smartScript.readerTitle": "ปรับลายมือในเอกสาร",
+  "app.smartScript.readerHint": "ปรับเฉพาะเส้นที่เขียนใหม่ภายในหน้าเดียว โดยคงจุดเริ่มต้น จุดสิ้นสุด และตำแหน่งของบันทึกไว้",
   "app.easyTier.title": "EasyTier remote connections",
   "app.easyTier.notice": "Pair over your existing EasyTier private network.",
   "app.easyTier.route": "Connection route",

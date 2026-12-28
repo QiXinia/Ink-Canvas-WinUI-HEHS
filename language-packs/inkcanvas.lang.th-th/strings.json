@@ -669,6 +669,8 @@
   "app.smartScript.noChange": "ไม่มีลายมือที่ต้องปรับ",
   "app.smartScript.original": "ลายมือต้นฉบับ",
   "app.smartScript.preview": "ตัวอย่าง",
+  "app.smartScript.readerHint": "ปรับเฉพาะเส้นที่เขียนใหม่ภายในหน้าเดียว โดยคงจุดเริ่มต้น จุดสิ้นสุด และตำแหน่งของบันทึกไว้",
+  "app.smartScript.readerTitle": "ปรับลายมือในเอกสาร",
   "app.smartScript.refinePage": "ปรับลายมือในเลเยอร์ปัจจุบัน",
   "app.snap.circle": "วงกลม",
   "app.snap.line": "เส้นตรง",

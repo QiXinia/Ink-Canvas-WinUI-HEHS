@@ -374,6 +374,8 @@
   "app.smartScript.noChange": "Ingen handskrift att förfina",
   "app.smartScript.original": "Original",
   "app.smartScript.preview": "Förhandsvisning",
+  "app.smartScript.readerTitle": "Förfina handskrift i dokument",
+  "app.smartScript.readerHint": "Endast nya penndrag inom en sida förfinas. Ändpunkterna och anteckningens placering bevaras.",
   "app.easyTier.title": "EasyTier remote connections",
   "app.easyTier.notice": "Pair over your existing EasyTier private network.",
   "app.easyTier.route": "Connection route",

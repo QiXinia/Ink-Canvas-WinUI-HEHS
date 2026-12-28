@@ -374,6 +374,8 @@
   "app.smartScript.noChange": "Keine Handschrift zum Verfeinern",
   "app.smartScript.original": "Originalschrift",
   "app.smartScript.preview": "Vorschau",
+  "app.smartScript.readerTitle": "Handschrift in Dokumenten glätten",
+  "app.smartScript.readerHint": "Nur neue Striche innerhalb einer Seite werden geglättet. Endpunkte und Position bleiben erhalten.",
   "app.easyTier.title": "EasyTier remote connections",
   "app.easyTier.notice": "Pair over your existing EasyTier private network.",
   "app.easyTier.route": "Connection route",

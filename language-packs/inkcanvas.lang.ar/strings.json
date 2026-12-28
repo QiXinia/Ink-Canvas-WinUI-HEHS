@@ -669,6 +669,8 @@
   "app.smartScript.noChange": "لا توجد كتابة يدوية تحتاج إلى تحسين",
   "app.smartScript.original": "الكتابة الأصلية",
   "app.smartScript.preview": "معاينة",
+  "app.smartScript.readerHint": "يضبط فقط الخطوط الجديدة داخل صفحة واحدة، ويحافظ على موضع التعليقات ونهايتي كل خط.",
+  "app.smartScript.readerTitle": "تحسين الكتابة في المستندات",
   "app.smartScript.refinePage": "تحسين الطبقة الحالية",
   "app.snap.circle": "دائرة",
   "app.snap.line": "خط",

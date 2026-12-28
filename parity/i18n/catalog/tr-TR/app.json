@@ -374,6 +374,8 @@
   "app.smartScript.noChange": "Düzeltilecek el yazısı yok",
   "app.smartScript.original": "Özgün yazı",
   "app.smartScript.preview": "Önizleme",
+  "app.smartScript.readerTitle": "Belge yazısını düzelt",
+  "app.smartScript.readerHint": "Yalnızca tek bir sayfadaki yeni çizgileri düzeltir. Uç noktaları ve notların konumunu korur.",
   "app.easyTier.title": "EasyTier remote connections",
   "app.easyTier.notice": "Pair over your existing EasyTier private network.",
   "app.easyTier.route": "Connection route",

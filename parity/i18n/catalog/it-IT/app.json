@@ -374,6 +374,8 @@
   "app.smartScript.noChange": "Nessuna modifica alla scrittura a mano",
   "app.smartScript.original": "Originale",
   "app.smartScript.preview": "Anteprima",
+  "app.smartScript.readerTitle": "Migliora la scrittura nei documenti",
+  "app.smartScript.readerHint": "Modifica solo i nuovi tratti che restano su una pagina, mantenendo gli estremi e la posizione delle annotazioni.",
   "app.easyTier.title": "EasyTier remote connections",
   "app.easyTier.notice": "Pair over your existing EasyTier private network.",
   "app.easyTier.route": "Connection route",

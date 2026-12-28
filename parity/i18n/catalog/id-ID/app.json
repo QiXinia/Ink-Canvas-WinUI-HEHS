@@ -374,6 +374,8 @@
   "app.smartScript.noChange": "Tidak ada tulisan tangan yang perlu dirapikan",
   "app.smartScript.original": "Tulisan asli",
   "app.smartScript.preview": "Pratinjau",
+  "app.smartScript.readerTitle": "Perhalus tulisan di dokumen",
+  "app.smartScript.readerHint": "Hanya goresan baru dalam satu halaman yang diperhalus. Titik awal, titik akhir, dan posisinya tetap.",
   "app.easyTier.title": "EasyTier remote connections",
   "app.easyTier.notice": "Pair over your existing EasyTier private network.",
   "app.easyTier.route": "Connection route",
