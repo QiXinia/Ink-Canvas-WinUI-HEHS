@@ -64,6 +64,7 @@
   "app.board.cloudEmpty": "क्लाउड में कोई बोर्ड नहीं",
   "app.board.edgeHint.makeSpace": "लिखने की जगह बनाएँ",
   "app.board.edgeHint.title": "आप बोर्ड के किनारे के पास लिख रहे हैं",
+  "app.board.enbExportLimitations": "ENB में सिर्फ़ पेन के स्ट्रोक और बिटमैप इमेज सेव होती हैं। दूसरे ऑब्जेक्ट, असमर्थित शैलियाँ और साइड बोर्ड शामिल नहीं होंगे। फिर भी एक्सपोर्ट करें?",
   "app.board.enterValidName": "मान्य बोर्ड नाम दर्ज करें",
   "app.board.exit": "बोर्ड से बाहर निकलें",
   "app.board.extraResourceMismatch": "UInk दस्तावेज़ के समान नाम वाला .extra छवि संसाधन चुनें",

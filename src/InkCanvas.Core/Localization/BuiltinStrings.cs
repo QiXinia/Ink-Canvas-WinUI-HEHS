@@ -75,6 +75,7 @@ public static class BuiltinStrings
             ["app.board.cloudEmpty"] = "No boards in the cloud",
             ["app.board.edgeHint.makeSpace"] = "Make writing space",
             ["app.board.edgeHint.title"] = "You are writing near the board edge",
+            ["app.board.enbExportLimitations"] = "ENB stores ink and bitmap images. Other objects, unsupported styles and the side board will be omitted. Export anyway?",
             ["app.board.enterValidName"] = "Enter a valid board name",
             ["app.board.exit"] = "Exit board",
             ["app.board.extraResourceMismatch"] = "Choose the .extra image resource with the same name as the UInk document",

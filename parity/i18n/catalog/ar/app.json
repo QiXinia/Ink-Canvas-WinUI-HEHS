@@ -490,6 +490,7 @@
   "app.construction.nothingToInsert": "لا يوجد ما يمكن إدراجه، أو يجري الكتابة على لوحة الرسم حاليًا",
   "app.board.extraResourceMismatch": "اختر مورد الصورة .extra الذي يحمل اسم مستند UInk نفسه",
   "app.board.sideBoardSaveUnsupported": "احفظ اللوحة الجانبية مع مستند Ink Canvas",
+  "app.board.enbExportLimitations": "يحفظ ENB الحبر والصور النقطية فقط. ستُستبعد العناصر الأخرى والأنماط غير المدعومة واللوحة الجانبية. هل تريد التصدير رغم ذلك؟",
   "app.board.imageResourceNameFormat": "احفظ مورد الصورة باسم {0} في المجلد نفسه",
   "app.courseware.renderFailedFormat": "تعذّر عرض {0} داخل التطبيق. {1}",
   "app.office.noSelectableText": "لا يحتوي الملف على نص قابل للتحديد",

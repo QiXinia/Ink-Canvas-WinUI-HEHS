@@ -490,6 +490,7 @@
   "app.construction.nothingToInsert": "Нечего вставлять, или на холсте сейчас идёт рисование",
   "app.board.extraResourceMismatch": "Выберите ресурс изображения .extra с тем же именем, что и документ UInk",
   "app.board.sideBoardSaveUnsupported": "Сохраняйте боковую доску вместе с документом Ink Canvas",
+  "app.board.enbExportLimitations": "ENB сохраняет только штрихи и растровые изображения. Другие объекты, неподдерживаемые стили и дополнительная доска будут пропущены. Продолжить экспорт?",
   "app.board.imageResourceNameFormat": "Сохраните ресурс изображения как {0} в той же папке",
   "app.courseware.renderFailedFormat": "Не удалось отрисовать {0} в приложении. {1}",
   "app.office.noSelectableText": "Файл не содержит текста, доступного для выделения",

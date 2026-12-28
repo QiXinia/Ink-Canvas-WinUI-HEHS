@@ -490,6 +490,7 @@
   "app.construction.nothingToInsert": "Eklenecek bir şey yok veya tuvale şu anda yazı yazılıyor",
   "app.board.extraResourceMismatch": "UInk belgesiyle aynı ada sahip .extra görsel kaynağını seçin",
   "app.board.sideBoardSaveUnsupported": "Yan panoyu Ink Canvas belgesiyle birlikte kaydedin",
+  "app.board.enbExportLimitations": "ENB yalnızca mürekkep çizgilerini ve bit eşlem görüntülerini kaydeder. Diğer nesneler, desteklenmeyen stiller ve yan tahta dahil edilmez. Yine de dışa aktarılsın mı?",
   "app.board.imageResourceNameFormat": "Görsel kaynağını aynı klasörde {0} olarak kaydedin",
   "app.courseware.renderFailedFormat": "{0} uygulamada işlenemedi. {1}",
   "app.office.noSelectableText": "Dosyada seçilebilir metin yok",

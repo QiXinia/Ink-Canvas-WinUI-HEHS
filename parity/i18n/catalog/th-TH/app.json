@@ -490,6 +490,7 @@
   "app.construction.nothingToInsert": "ไม่มีสิ่งใดให้แทรก หรือกำลังเขียนบนผ้าใบอยู่",
   "app.board.extraResourceMismatch": "เลือกไฟล์ทรัพยากรรูปภาพ .extra ที่มีชื่อเดียวกับเอกสาร UInk",
   "app.board.sideBoardSaveUnsupported": "บันทึกบอร์ดด้านข้างพร้อมกับเอกสาร Ink Canvas",
+  "app.board.enbExportLimitations": "ENB บันทึกเฉพาะเส้นหมึกและภาพบิตแมป วัตถุอื่น ๆ รูปแบบที่ไม่รองรับ และกระดานเสริมจะไม่รวมอยู่ในไฟล์ ยังต้องการส่งออกหรือไม่",
   "app.board.imageResourceNameFormat": "บันทึกไฟล์ภาพเป็น {0} ในโฟลเดอร์เดียวกัน",
   "app.courseware.renderFailedFormat": "ไม่สามารถเรนเดอร์ {0} ในแอปได้ {1}",
   "app.office.noSelectableText": "ไฟล์ไม่มีข้อความที่เลือกได้",

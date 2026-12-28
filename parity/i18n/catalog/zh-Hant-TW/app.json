@@ -490,6 +490,7 @@
   "app.construction.nothingToInsert": "沒有可插入的內容，或畫布目前正在書寫",
   "app.board.extraResourceMismatch": "請選擇與 UInk 文稿同名的 .extra 圖片資源",
   "app.board.sideBoardSaveUnsupported": "板中板請隨 Ink Canvas 文稿一併儲存",
+  "app.board.enbExportLimitations": "ENB 只儲存筆跡和點陣圖。其他物件、不支援的樣式和板中板將不會匯出。仍要匯出嗎？",
   "app.board.imageResourceNameFormat": "請將圖片資源儲存為相同資料夾中的 {0}",
   "app.courseware.renderFailedFormat": "無法在應用程式內轉譯 {0}。{1}",
   "app.office.noSelectableText": "檔案中沒有可選取的文字",

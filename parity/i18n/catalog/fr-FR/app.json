@@ -490,6 +490,7 @@
   "app.construction.nothingToInsert": "Il n'y a rien à insérer, ou le canevas est en cours d'écriture",
   "app.board.extraResourceMismatch": "Choisissez la ressource image .extra portant le même nom que le document UInk",
   "app.board.sideBoardSaveUnsupported": "Enregistrez le tableau latéral avec le document Ink Canvas",
+  "app.board.enbExportLimitations": "Le format ENB conserve uniquement les tracés et les images matricielles. Les autres objets, les styles non pris en charge et le tableau secondaire seront ignorés. Exporter quand même ?",
   "app.board.imageResourceNameFormat": "Enregistrez la ressource image sous le nom {0} dans le même dossier",
   "app.courseware.renderFailedFormat": "Impossible de rendre {0} dans l'application. {1}",
   "app.office.noSelectableText": "Le fichier ne contient aucun texte sélectionnable",

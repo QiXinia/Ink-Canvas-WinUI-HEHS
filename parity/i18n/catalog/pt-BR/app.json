@@ -490,6 +490,7 @@
   "app.construction.nothingToInsert": "Não há nada para inserir, ou a tela está sendo usada para escrita no momento",
   "app.board.extraResourceMismatch": "Escolha o recurso de imagem .extra com o mesmo nome do documento UInk",
   "app.board.sideBoardSaveUnsupported": "Salve a lousa dentro da lousa junto com o documento do Ink Canvas",
+  "app.board.enbExportLimitations": "O ENB salva apenas traços e imagens de bitmap. Outros objetos, estilos sem suporte e o quadro lateral serão omitidos. Exportar mesmo assim?",
   "app.board.imageResourceNameFormat": "Salve o recurso de imagem como {0} na mesma pasta",
   "app.courseware.renderFailedFormat": "Não foi possível renderizar {0} no aplicativo. {1}",
   "app.office.noSelectableText": "O arquivo não contém texto selecionável",

@@ -64,6 +64,7 @@
   "app.board.cloudEmpty": "Bulutta pano yok",
   "app.board.edgeHint.makeSpace": "Yazma alanı oluştur",
   "app.board.edgeHint.title": "Pano kenarına yakın yazıyorsunuz",
+  "app.board.enbExportLimitations": "ENB yalnızca mürekkep çizgilerini ve bit eşlem görüntülerini kaydeder. Diğer nesneler, desteklenmeyen stiller ve yan tahta dahil edilmez. Yine de dışa aktarılsın mı?",
   "app.board.enterValidName": "Geçerli bir pano adı girin",
   "app.board.exit": "Panodan çık",
   "app.board.extraResourceMismatch": "UInk belgesiyle aynı ada sahip .extra görsel kaynağını seçin",

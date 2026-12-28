@@ -64,6 +64,7 @@
   "app.board.cloudEmpty": "クラウドにボードがありません",
   "app.board.edgeHint.makeSpace": "書き込みスペースを確保",
   "app.board.edgeHint.title": "ボードの端近くに書いています",
+  "app.board.enbExportLimitations": "ENB で保存できるのは手書きの線とビットマップ画像のみです。他のオブジェクト、未対応のスタイル、サブボードは除外されます。このまま書き出しますか？",
   "app.board.enterValidName": "有効なボード名を入力してください",
   "app.board.exit": "ボードを終了",
   "app.board.extraResourceMismatch": "UInk ドキュメントと同じ名前の .extra 画像リソースを選択してください",

@@ -490,6 +490,7 @@
   "app.construction.nothingToInsert": "Er is niets om in te voegen, of er wordt momenteel op het canvas geschreven",
   "app.board.extraResourceMismatch": "Kies de .extra-afbeeldingsbron met dezelfde naam als het UInk-document",
   "app.board.sideBoardSaveUnsupported": "Sla het bord-in-bord op samen met het Ink Canvas-document",
+  "app.board.enbExportLimitations": "ENB bewaart alleen inkt en bitmapafbeeldingen. Andere objecten, niet-ondersteunde stijlen en het zijbord worden weggelaten. Toch exporteren?",
   "app.board.imageResourceNameFormat": "Sla de afbeeldingsbron op als {0} in dezelfde map",
   "app.courseware.renderFailedFormat": "Kan {0} niet weergeven in de app. {1}",
   "app.office.noSelectableText": "Het bestand bevat geen selecteerbare tekst",

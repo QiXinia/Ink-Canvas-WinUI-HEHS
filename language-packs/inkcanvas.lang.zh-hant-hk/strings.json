@@ -64,6 +64,7 @@
   "app.board.cloudEmpty": "雲端暫無白板",
   "app.board.edgeHint.makeSpace": "騰出書寫空間",
   "app.board.edgeHint.title": "快寫到白板邊緣了",
+  "app.board.enbExportLimitations": "ENB 只儲存筆跡和點陣圖。其他物件、不支援的樣式和板中板將不會匯出。仍要匯出嗎？",
   "app.board.enterValidName": "請輸入有效的白板名稱",
   "app.board.exit": "結束畫板",
   "app.board.extraResourceMismatch": "請選擇與 UInk 文稿同名的 .extra 圖片資源",

@@ -490,6 +490,7 @@
   "app.construction.nothingToInsert": "挿入できる図形がないか、現在キャンバスに書き込み中です",
   "app.board.extraResourceMismatch": "UInk ドキュメントと同じ名前の .extra 画像リソースを選択してください",
   "app.board.sideBoardSaveUnsupported": "ボード内ボードは Ink Canvas ドキュメントと一緒に保存してください",
+  "app.board.enbExportLimitations": "ENB で保存できるのは手書きの線とビットマップ画像のみです。他のオブジェクト、未対応のスタイル、サブボードは除外されます。このまま書き出しますか？",
   "app.board.imageResourceNameFormat": "画像リソースは同じフォルダー内に {0} として保存してください",
   "app.courseware.renderFailedFormat": "{0} をアプリ内でレンダリングできませんでした。{1}",
   "app.office.noSelectableText": "ファイルに選択可能なテキストがありません",

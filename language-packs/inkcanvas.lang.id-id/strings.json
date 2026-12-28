@@ -64,6 +64,7 @@
   "app.board.cloudEmpty": "Tidak ada papan di cloud",
   "app.board.edgeHint.makeSpace": "Buat ruang menulis",
   "app.board.edgeHint.title": "Anda menulis di dekat tepi papan",
+  "app.board.enbExportLimitations": "ENB hanya menyimpan goresan dan gambar bitmap. Objek lain, gaya yang tidak didukung, dan papan samping tidak akan disertakan. Tetap ekspor?",
   "app.board.enterValidName": "Masukkan nama papan yang valid",
   "app.board.exit": "Keluar dari papan",
   "app.board.extraResourceMismatch": "Pilih sumber gambar .extra dengan nama yang sama dengan dokumen UInk",

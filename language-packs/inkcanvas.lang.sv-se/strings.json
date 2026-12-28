@@ -64,6 +64,7 @@
   "app.board.cloudEmpty": "Inga tavlor i molnet",
   "app.board.edgeHint.makeSpace": "Skapa skrivutrymme",
   "app.board.edgeHint.title": "Du skriver nära tavelkanten",
+  "app.board.enbExportLimitations": "ENB sparar bara penndrag och bitmappsbilder. Övriga objekt, stilar som inte stöds och sidotavlan utelämnas. Vill du exportera ändå?",
   "app.board.enterValidName": "Ange ett giltigt tavelnamn",
   "app.board.exit": "Lämna tavlan",
   "app.board.extraResourceMismatch": "Välj .extra-bildresursen med samma namn som UInk-dokumentet",

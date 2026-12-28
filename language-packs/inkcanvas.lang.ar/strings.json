@@ -64,6 +64,7 @@
   "app.board.cloudEmpty": "لا توجد لوحات في السحابة",
   "app.board.edgeHint.makeSpace": "توفير مساحة للكتابة",
   "app.board.edgeHint.title": "أنت تكتب قرب حافة اللوحة",
+  "app.board.enbExportLimitations": "يحفظ ENB الحبر والصور النقطية فقط. ستُستبعد العناصر الأخرى والأنماط غير المدعومة واللوحة الجانبية. هل تريد التصدير رغم ذلك؟",
   "app.board.enterValidName": "أدخل اسم لوحة صالحًا",
   "app.board.exit": "الخروج من اللوحة",
   "app.board.extraResourceMismatch": "اختر مورد الصورة .extra الذي يحمل اسم مستند UInk نفسه",

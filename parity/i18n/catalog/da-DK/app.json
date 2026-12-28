@@ -490,6 +490,7 @@
   "app.construction.nothingToInsert": "Der er intet at indsætte, eller der skrives i øjeblikket på lærredet",
   "app.board.extraResourceMismatch": "Vælg den .extra-billedressource, der har samme navn som UInk-dokumentet",
   "app.board.sideBoardSaveUnsupported": "Gem sidetavlen sammen med Ink Canvas-dokumentet",
+  "app.board.enbExportLimitations": "ENB gemmer kun håndskrift og bitmapbilleder. Andre objekter, typografier, som ikke understøttes, og den ekstra tavle udelades. Vil du eksportere alligevel?",
   "app.board.imageResourceNameFormat": "Gem billedressourcen som {0} i samme mappe",
   "app.courseware.renderFailedFormat": "Kunne ikke gengive {0} i appen. {1}",
   "app.office.noSelectableText": "Filen indeholder ingen markerbar tekst",

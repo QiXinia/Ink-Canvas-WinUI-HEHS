@@ -64,6 +64,7 @@
   "app.board.cloudEmpty": "Ingen tavler i skyen",
   "app.board.edgeHint.makeSpace": "Skab plads til at skrive",
   "app.board.edgeHint.title": "Du skriver tæt på tavlens kant",
+  "app.board.enbExportLimitations": "ENB gemmer kun håndskrift og bitmapbilleder. Andre objekter, typografier, som ikke understøttes, og den ekstra tavle udelades. Vil du eksportere alligevel?",
   "app.board.enterValidName": "Angiv et gyldigt tavlenavn",
   "app.board.exit": "Afslut tavle",
   "app.board.extraResourceMismatch": "Vælg den .extra-billedressource, der har samme navn som UInk-dokumentet",

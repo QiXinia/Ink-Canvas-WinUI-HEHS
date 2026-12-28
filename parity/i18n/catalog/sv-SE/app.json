@@ -490,6 +490,7 @@
   "app.construction.nothingToInsert": "Det finns inget att infoga, eller så skrivs det just nu på duken",
   "app.board.extraResourceMismatch": "Välj .extra-bildresursen med samma namn som UInk-dokumentet",
   "app.board.sideBoardSaveUnsupported": "Spara sidotavlan tillsammans med Ink Canvas-dokumentet",
+  "app.board.enbExportLimitations": "ENB sparar bara penndrag och bitmappsbilder. Övriga objekt, stilar som inte stöds och sidotavlan utelämnas. Vill du exportera ändå?",
   "app.board.imageResourceNameFormat": "Spara bildresursen som {0} i samma mapp",
   "app.courseware.renderFailedFormat": "Det gick inte att rendera {0} i appen. {1}",
   "app.office.noSelectableText": "Filen innehåller ingen markerbar text",

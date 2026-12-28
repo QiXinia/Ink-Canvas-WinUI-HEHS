@@ -64,6 +64,7 @@
   "app.board.cloudEmpty": "В облаке нет досок",
   "app.board.edgeHint.makeSpace": "Освободить место для письма",
   "app.board.edgeHint.title": "Вы пишете у края доски",
+  "app.board.enbExportLimitations": "ENB сохраняет только штрихи и растровые изображения. Другие объекты, неподдерживаемые стили и дополнительная доска будут пропущены. Продолжить экспорт?",
   "app.board.enterValidName": "Введите допустимое имя доски",
   "app.board.exit": "Выйти с доски",
   "app.board.extraResourceMismatch": "Выберите ресурс изображения .extra с тем же именем, что и документ UInk",

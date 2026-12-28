@@ -64,6 +64,7 @@
   "app.board.cloudEmpty": "Aucun tableau dans le cloud",
   "app.board.edgeHint.makeSpace": "Libérer de l'espace d'écriture",
   "app.board.edgeHint.title": "Vous écrivez près du bord du tableau",
+  "app.board.enbExportLimitations": "Le format ENB conserve uniquement les tracés et les images matricielles. Les autres objets, les styles non pris en charge et le tableau secondaire seront ignorés. Exporter quand même ?",
   "app.board.enterValidName": "Saisissez un nom de tableau valide",
   "app.board.exit": "Quitter le tableau",
   "app.board.extraResourceMismatch": "Choisissez la ressource image .extra portant le même nom que le document UInk",

@@ -490,6 +490,7 @@
   "app.construction.nothingToInsert": "삽입할 도형이 없거나 현재 캔버스에 작성 중입니다",
   "app.board.extraResourceMismatch": "UInk 문서와 이름이 같은 .extra 이미지 리소스를 선택하세요",
   "app.board.sideBoardSaveUnsupported": "보드 속 보드는 Ink Canvas 문서와 함께 저장하세요",
+  "app.board.enbExportLimitations": "ENB는 필기와 비트맵 이미지만 저장합니다. 다른 개체, 지원되지 않는 스타일, 보조 보드는 제외됩니다. 그래도 내보내시겠어요?",
   "app.board.imageResourceNameFormat": "이미지 리소스를 같은 폴더에 {0} 이름으로 저장해야 합니다",
   "app.courseware.renderFailedFormat": "앱에서 {0}을(를) 렌더링하지 못했습니다. {1}",
   "app.office.noSelectableText": "파일에 선택할 수 있는 텍스트가 없습니다",

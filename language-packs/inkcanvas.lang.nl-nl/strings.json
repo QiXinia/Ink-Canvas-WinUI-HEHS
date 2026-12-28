@@ -64,6 +64,7 @@
   "app.board.cloudEmpty": "Geen borden in de cloud",
   "app.board.edgeHint.makeSpace": "Schrijfruimte maken",
   "app.board.edgeHint.title": "Je schrijft dicht bij de rand van het bord",
+  "app.board.enbExportLimitations": "ENB bewaart alleen inkt en bitmapafbeeldingen. Andere objecten, niet-ondersteunde stijlen en het zijbord worden weggelaten. Toch exporteren?",
   "app.board.enterValidName": "Voer een geldige bordnaam in",
   "app.board.exit": "Bord verlaten",
   "app.board.extraResourceMismatch": "Kies de .extra-afbeeldingsbron met dezelfde naam als het UInk-document",

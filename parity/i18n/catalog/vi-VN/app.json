@@ -490,6 +490,7 @@
   "app.construction.nothingToInsert": "Không có gì để chèn hoặc khung vẽ đang được viết",
   "app.board.extraResourceMismatch": "Hãy chọn tệp hình ảnh .extra cùng tên với tài liệu UInk",
   "app.board.sideBoardSaveUnsupported": "Hãy lưu bảng phụ cùng với tài liệu Ink Canvas",
+  "app.board.enbExportLimitations": "ENB chỉ lưu nét viết và ảnh bitmap. Các đối tượng khác, kiểu không được hỗ trợ và bảng phụ sẽ bị bỏ qua. Bạn vẫn muốn xuất?",
   "app.board.imageResourceNameFormat": "Hãy lưu tệp hình ảnh thành {0} trong cùng thư mục",
   "app.courseware.renderFailedFormat": "Không thể kết xuất {0} trong ứng dụng. {1}",
   "app.office.noSelectableText": "Tệp không chứa văn bản có thể chọn",

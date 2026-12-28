@@ -67,6 +67,7 @@ export const K = {
   App_Board_CloudEmpty: 'app.board.cloudEmpty',
   App_Board_EdgeHint_MakeSpace: 'app.board.edgeHint.makeSpace',
   App_Board_EdgeHint_Title: 'app.board.edgeHint.title',
+  App_Board_EnbExportLimitations: 'app.board.enbExportLimitations',
   App_Board_EnterValidName: 'app.board.enterValidName',
   App_Board_Exit: 'app.board.exit',
   App_Board_ExtraResourceMismatch: 'app.board.extraResourceMismatch',

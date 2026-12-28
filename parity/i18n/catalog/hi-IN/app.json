@@ -490,6 +490,7 @@
   "app.construction.nothingToInsert": "सम्मिलित करने के लिए कुछ नहीं है, या कैनवास पर अभी लिखा जा रहा है",
   "app.board.extraResourceMismatch": "UInk दस्तावेज़ के समान नाम वाला .extra छवि संसाधन चुनें",
   "app.board.sideBoardSaveUnsupported": "साइड बोर्ड को Ink Canvas दस्तावेज़ के साथ सहेजें",
+  "app.board.enbExportLimitations": "ENB में सिर्फ़ पेन के स्ट्रोक और बिटमैप इमेज सेव होती हैं। दूसरे ऑब्जेक्ट, असमर्थित शैलियाँ और साइड बोर्ड शामिल नहीं होंगे। फिर भी एक्सपोर्ट करें?",
   "app.board.imageResourceNameFormat": "छवि संसाधन को उसी फ़ोल्डर में {0} के रूप में सहेजें",
   "app.courseware.renderFailedFormat": "ऐप में {0} रेंडर नहीं किया जा सका। {1}",
   "app.office.noSelectableText": "फ़ाइल में कोई चयन-योग्य टेक्स्ट नहीं है",

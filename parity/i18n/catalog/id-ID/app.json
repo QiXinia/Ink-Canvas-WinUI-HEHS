@@ -490,6 +490,7 @@
   "app.construction.nothingToInsert": "Tidak ada yang dapat disisipkan, atau kanvas sedang digunakan untuk menulis",
   "app.board.extraResourceMismatch": "Pilih sumber gambar .extra dengan nama yang sama dengan dokumen UInk",
   "app.board.sideBoardSaveUnsupported": "Simpan papan samping bersama dokumen Ink Canvas",
+  "app.board.enbExportLimitations": "ENB hanya menyimpan goresan dan gambar bitmap. Objek lain, gaya yang tidak didukung, dan papan samping tidak akan disertakan. Tetap ekspor?",
   "app.board.imageResourceNameFormat": "Simpan sumber gambar sebagai {0} di folder yang sama",
   "app.courseware.renderFailedFormat": "Tidak dapat merender {0} di aplikasi. {1}",
   "app.office.noSelectableText": "Berkas tidak berisi teks yang dapat dipilih",

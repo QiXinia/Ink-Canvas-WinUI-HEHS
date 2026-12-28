@@ -64,6 +64,7 @@
   "app.board.cloudEmpty": "클라우드에 보드가 없습니다",
   "app.board.edgeHint.makeSpace": "필기 공간 만들기",
   "app.board.edgeHint.title": "보드 가장자리 근처에 쓰고 있습니다",
+  "app.board.enbExportLimitations": "ENB는 필기와 비트맵 이미지만 저장합니다. 다른 개체, 지원되지 않는 스타일, 보조 보드는 제외됩니다. 그래도 내보내시겠어요?",
   "app.board.enterValidName": "유효한 보드 이름을 입력하세요",
   "app.board.exit": "보드 종료",
   "app.board.extraResourceMismatch": "UInk 문서와 이름이 같은 .extra 이미지 리소스를 선택하세요",

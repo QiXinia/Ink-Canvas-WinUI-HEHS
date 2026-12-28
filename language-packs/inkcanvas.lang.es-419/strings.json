@@ -64,6 +64,7 @@
   "app.board.cloudEmpty": "No hay pizarras en la nube",
   "app.board.edgeHint.makeSpace": "Hacer espacio para escribir",
   "app.board.edgeHint.title": "Estás escribiendo cerca del borde de la pizarra",
+  "app.board.enbExportLimitations": "ENB solo guarda los trazos y las imágenes de mapa de bits. Se omitirán otros objetos, los estilos no admitidos y la pizarra secundaria. ¿Quieres exportar de todos modos?",
   "app.board.enterValidName": "Ingresa un nombre de pizarra válido",
   "app.board.exit": "Salir de la pizarra",
   "app.board.extraResourceMismatch": "Elige el recurso de imagen .extra con el mismo nombre que el documento UInk",

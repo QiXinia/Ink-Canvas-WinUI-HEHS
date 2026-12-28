@@ -64,6 +64,7 @@
   "app.board.cloudEmpty": "ไม่มีบอร์ดในคลาวด์",
   "app.board.edgeHint.makeSpace": "เพิ่มพื้นที่เขียน",
   "app.board.edgeHint.title": "คุณกำลังเขียนใกล้ขอบบอร์ด",
+  "app.board.enbExportLimitations": "ENB บันทึกเฉพาะเส้นหมึกและภาพบิตแมป วัตถุอื่น ๆ รูปแบบที่ไม่รองรับ และกระดานเสริมจะไม่รวมอยู่ในไฟล์ ยังต้องการส่งออกหรือไม่",
   "app.board.enterValidName": "ป้อนชื่อบอร์ดที่ถูกต้อง",
   "app.board.exit": "ออกจากบอร์ด",
   "app.board.extraResourceMismatch": "เลือกไฟล์ทรัพยากรรูปภาพ .extra ที่มีชื่อเดียวกับเอกสาร UInk",

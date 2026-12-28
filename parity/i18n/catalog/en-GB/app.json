@@ -490,6 +490,7 @@
   "app.construction.nothingToInsert": "There is nothing to insert, or the canvas is currently being written on",
   "app.board.extraResourceMismatch": "Choose the .extra image resource with the same name as the UInk document",
   "app.board.sideBoardSaveUnsupported": "Save the side board together with the Ink Canvas document",
+  "app.board.enbExportLimitations": "ENB stores ink and bitmap images. Other objects, unsupported styles and the side board will be omitted. Export anyway?",
   "app.board.imageResourceNameFormat": "Save the image resource as {0} in the same folder",
   "app.courseware.renderFailedFormat": "Could not render {0} in the app. {1}",
   "app.office.noSelectableText": "The file contains no selectable text",

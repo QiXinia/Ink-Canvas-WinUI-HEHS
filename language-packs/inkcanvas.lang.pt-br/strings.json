@@ -64,6 +64,7 @@
   "app.board.cloudEmpty": "Nenhuma lousa na nuvem",
   "app.board.edgeHint.makeSpace": "Criar espaço para escrever",
   "app.board.edgeHint.title": "Você está escrevendo perto da borda da lousa",
+  "app.board.enbExportLimitations": "O ENB salva apenas traços e imagens de bitmap. Outros objetos, estilos sem suporte e o quadro lateral serão omitidos. Exportar mesmo assim?",
   "app.board.enterValidName": "Digite um nome de lousa válido",
   "app.board.exit": "Sair da lousa",
   "app.board.extraResourceMismatch": "Escolha o recurso de imagem .extra com o mesmo nome do documento UInk",

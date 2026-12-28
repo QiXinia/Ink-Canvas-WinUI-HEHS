@@ -64,6 +64,7 @@
   "app.board.cloudEmpty": "Không có bảng nào trên đám mây",
   "app.board.edgeHint.makeSpace": "Tạo không gian viết",
   "app.board.edgeHint.title": "Bạn đang viết gần mép bảng",
+  "app.board.enbExportLimitations": "ENB chỉ lưu nét viết và ảnh bitmap. Các đối tượng khác, kiểu không được hỗ trợ và bảng phụ sẽ bị bỏ qua. Bạn vẫn muốn xuất?",
   "app.board.enterValidName": "Nhập tên bảng hợp lệ",
   "app.board.exit": "Thoát bảng",
   "app.board.extraResourceMismatch": "Hãy chọn tệp hình ảnh .extra cùng tên với tài liệu UInk",

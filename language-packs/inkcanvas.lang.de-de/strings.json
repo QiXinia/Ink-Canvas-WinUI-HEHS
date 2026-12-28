@@ -64,6 +64,7 @@
   "app.board.cloudEmpty": "Keine Leinwände in der Cloud",
   "app.board.edgeHint.makeSpace": "Platz zum Schreiben schaffen",
   "app.board.edgeHint.title": "Sie schreiben nahe am Leinwandrand",
+  "app.board.enbExportLimitations": "ENB speichert nur Freihandstriche und Bitmapbilder. Andere Objekte, nicht unterstützte Stile und die Nebentafel werden ausgelassen. Trotzdem exportieren?",
   "app.board.enterValidName": "Geben Sie einen gültigen Leinwandnamen ein",
   "app.board.exit": "Leinwand verlassen",
   "app.board.extraResourceMismatch": "Wählen Sie die Bildressource .extra mit demselben Namen wie das UInk-Dokument",

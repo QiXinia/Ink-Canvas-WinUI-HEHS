@@ -71,6 +71,7 @@ public static class LocKeys
     public const string App_Board_CloudEmpty = "app.board.cloudEmpty";
     public const string App_Board_EdgeHint_MakeSpace = "app.board.edgeHint.makeSpace";
     public const string App_Board_EdgeHint_Title = "app.board.edgeHint.title";
+    public const string App_Board_EnbExportLimitations = "app.board.enbExportLimitations";
     public const string App_Board_EnterValidName = "app.board.enterValidName";
     public const string App_Board_Exit = "app.board.exit";
     public const string App_Board_ExtraResourceMismatch = "app.board.extraResourceMismatch";

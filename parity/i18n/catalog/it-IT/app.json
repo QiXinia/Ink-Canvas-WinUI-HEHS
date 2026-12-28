@@ -490,6 +490,7 @@
   "app.construction.nothingToInsert": "Non c'è nulla da inserire oppure si sta scrivendo sulla tela in questo momento",
   "app.board.extraResourceMismatch": "Scegli la risorsa immagine .extra con lo stesso nome del documento UInk",
   "app.board.sideBoardSaveUnsupported": "Salva la lavagna secondaria insieme al documento Ink Canvas",
+  "app.board.enbExportLimitations": "ENB salva solo tratti e immagini bitmap. Gli altri oggetti, gli stili non supportati e la lavagna secondaria verranno omessi. Esportare comunque?",
   "app.board.imageResourceNameFormat": "Salva la risorsa immagine come {0} nella stessa cartella",
   "app.courseware.renderFailedFormat": "Impossibile eseguire il rendering di {0} nell'app. {1}",
   "app.office.noSelectableText": "Il file non contiene testo selezionabile",

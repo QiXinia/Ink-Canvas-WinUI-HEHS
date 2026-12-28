@@ -490,6 +490,7 @@
   "app.construction.nothingToInsert": "No hay nada que insertar o se está escribiendo en el lienzo en este momento",
   "app.board.extraResourceMismatch": "Elige el recurso de imagen .extra con el mismo nombre que el documento UInk",
   "app.board.sideBoardSaveUnsupported": "Guarda la pizarra dentro de la pizarra junto con el documento de Ink Canvas",
+  "app.board.enbExportLimitations": "ENB solo guarda los trazos y las imágenes de mapa de bits. Se omitirán otros objetos, los estilos no admitidos y la pizarra secundaria. ¿Quieres exportar de todos modos?",
   "app.board.imageResourceNameFormat": "Guarda el recurso de imagen como {0} en la misma carpeta",
   "app.courseware.renderFailedFormat": "No se pudo renderizar {0} en la aplicación. {1}",
   "app.office.noSelectableText": "El archivo no contiene texto seleccionable",
