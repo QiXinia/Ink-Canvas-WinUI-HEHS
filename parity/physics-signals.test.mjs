@@ -121,6 +121,25 @@ test('Visible extrema survive reduction, while local and projected data remain s
   assert.throws(()=>S.dataset({...d,x:[1]},1))
 })
 
+test('Readable axis labels preserve exact zero and adjacent samples at extreme scales',()=>{
+  for(const [min,max,n] of [[-1.18,1.18,2],[-.99999995,1.00000035,6],[0,24.875,3],[-2e-8,3.1e-8,4],
+    [0,1e-317,4],[1e11,1e11+.001,7],[999.8,1001.25,4],[-50,-20,5],[.49999,.50001,1]]){
+    const ticks=S.ticks(min,max,n)
+    assert.ok(ticks.length>=2&&ticks.length<=25)
+    assert.equal(new Set(ticks.map(t=>t.label)).size,ticks.length)
+    for(const [i,{value,label}] of ticks.entries()){
+      assert.ok(value>=min&&value<=max)
+      if(i)assert.ok(value>ticks[i-1].value)
+      assert.equal(Number(label),value)
+    }
+    if(min<0&&max>0)assert.ok(ticks.some(t=>t.value===0&&t.label==='0'))
+  }
+  assert.deepEqual(S.ticks(-1.18,1.18,2).map(t=>t.label),['-1','0','1'])
+  assert.deepEqual(S.ticks(0,24.875,3).map(t=>t.label),['0','10','20'])
+  assert.deepEqual(S.ticks(1,1),[])
+  assert.deepEqual(S.ticks(1,Infinity),[])
+})
+
 test('CSV and JSON round trips retain names, units and all numeric data',()=>{
   const data={title:'test',xName:'Time',xUnit:'s',x:[0,.125,2],channels:[
     {name:'A',unit:'m',values:[-1,1,0]},{name:'B',unit:'Hz',values:[12,14,10]}]}

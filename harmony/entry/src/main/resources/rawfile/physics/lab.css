@@ -72,6 +72,9 @@ article{border:1px solid var(--rule);background:var(--surface);border-radius:14p
 #series button{padding:4px 10px;min-height:34px;background:var(--base);font-size:13px}
 #series button:before{content:"";background:var(--dot);width:9px;height:9px;border-radius:50%}
 #series button.off{opacity:.55;text-decoration:line-through}
+#series button b{display:none}
+#series button span{white-space:nowrap;min-width:0;overflow:hidden;text-overflow:ellipsis}
+#series button{max-width:92%}
 .plot{flex:1;min-height:0;position:relative;margin:0 10px}
 #chart{display:block;position:absolute;inset:0;width:100%;height:100%;touch-action:none}
 #fit{position:absolute;right:12px;top:10px;background:var(--surface);border:1px solid var(--rule)}
@@ -135,6 +138,22 @@ body.focus article{border:none;border-radius:0}
   footer #share span,footer #insert span,header #open span{display:none}
   footer button,header #open{padding:0 9px}
   footer #run{padding:0 14px;min-width:100px}
+}
+@media(max-width:600px) and (min-height:551px){
+  #summary.per-channel{display:none}
+  #summary.several{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px 12px}
+  #summary.several.pairs{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #summary.several .metric>span{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+  #summary.several b{font-size:clamp(14px,4.3vw,17px);overflow-wrap:anywhere}
+  #summary.several small{display:inline-block}
+  #series.readings{display:grid;grid-template-columns:repeat(var(--columns),minmax(0,1fr));gap:6px;padding:5px 12px}
+  #series.readings button{display:grid;grid-template-columns:9px minmax(0,1fr);max-width:100%;gap:1px 6px;text-align:left;
+    color:var(--muted);font-size:12px;line-height:1.28;padding:5px 9px;min-height:50px}
+  #series.readings button b{display:block;grid-column:1/-1;font-size:16px;color:var(--ink);font-weight:600;
+    font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #stats:not(:empty){display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+  #stats .metric b{font-size:clamp(13px,4vw,15px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #statistics{min-width:42px;min-height:42px}
 }
 @media(max-height:510px){
   :root{--hit:36px}

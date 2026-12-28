@@ -413,6 +413,32 @@
   // Keep the endpoints and choose real samples that preserve each channel's extrema.
   // Use a common x axis and a separate y scale for each unit. Values and
   // channel order stay untouched for insertion, sampling and export.
+  // Grid lines stay on round values during pan and zoom. Generate integer
+  // multiples, including exact zero, instead of repeatedly adding a floating step.
+  function ticks(min,max,target=5) {
+    const span=max-min
+    if(!(span>0) || !Number.isFinite(span) || !Number.isFinite(target))return []
+    target=clamp(Math.round(target),2,12)
+    const step0=span/target
+    const power=Math.floor(Math.log10(step0))
+    const magnitude=10**power
+    const ratio=step0/magnitude
+    const factor=ratio<1.5?1:ratio<2.25?2:ratio<3.75?2.5:ratio<7.5?5:10
+    const step=magnitude*factor
+    const fallback=()=>[min,max].map(value=>({value,label:String(value)}))
+    if(!(step>0) || !Number.isFinite(step))return fallback()
+    const first=Math.ceil(min/step-1e-9),last=Math.floor(max/step+1e-9)
+    if(!Number.isSafeInteger(first)||!Number.isSafeInteger(last)||last-first>24)return fallback()
+    const ticks=[]
+    for(let i=first;i<=last;i++){
+      const value=i===0?0:Number((i*step).toPrecision(Math.min(17,String(Math.abs(i)).length+2)))
+      if(!Number.isFinite(value) || value<min || value>max || ticks.length && value<=ticks.at(-1).value)continue
+      const a=Math.abs(value)
+      const label=a!==0&&(a>=1e6||a<1e-4)?value.toExponential().replace('e+','e'):String(value)
+      ticks.push({value,label})
+    }
+    return ticks.length>1?ticks:fallback()
+  }
   function scales(channels, top, bottom, preferredGap=24) {
     const groups=new Map()
     for (const [index,c] of channels.entries()) {
@@ -484,5 +510,5 @@
       }))}
   }
   return { Engine, Ring, specs, lookup, defaults, fields, title, unit, series, safe, finite, clamp,
-    stats, fft, spectrum, correlation, period, chirp, echo, scales, nearest, indices, valid, frame, dataset }
+    stats, fft, spectrum, correlation, period, chirp, echo, ticks, scales, nearest, indices, valid, frame, dataset }
 })

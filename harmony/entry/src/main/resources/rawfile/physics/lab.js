@@ -248,7 +248,7 @@
     data.channels.forEach((c,i)=>{
       if(hidden.has(i))return
       const offset=offsets[i]||0,values=c.values.slice(lo,hi)
-      shown.channels.push({name:c.name,unit:c.unit,values:offset?values.map(v=>v-offset):values,color:palette()[i]})
+      shown.channels.push({index:i,name:c.name,unit:c.unit,values:offset?values.map(v=>v-offset):values,color:palette()[i]})
     })
     return shown.channels.length?shown:null
   }
@@ -285,6 +285,7 @@
     const line=(a,b,c,d,color,width=1)=>{g.beginPath();g.moveTo(a,b);g.lineTo(c,d);g.lineWidth=width;g.strokeStyle=color;g.stroke()}
     const labelSize=print?18:w<400?10:12
     const nx=Math.max(2,Math.min(10,Math.floor((right-left)/(print?126:78))))
+    const xticks=S.ticks(xmin,xmax,nx)
     const lanes=S.scales(channels,top,bottom,print?36:26)
     const idx=S.indices(view,Math.max(128,Math.round((right-left)*2)))
     const near=print||cursor===null?null:S.nearest(x,cursor)
@@ -293,18 +294,22 @@
     for(const lane of lanes) {
       const {min,max,y,indices}=lane
       const height=lane.bottom-lane.top
-      const ny=Math.max(1,Math.min(8,Math.floor(height/(print?58:48))))
+      const ny=Math.min(8,Math.round(height/(print?51:36)))
+      const yticks=S.ticks(min,max,ny)
       g.fillStyle=muted;g.textAlign='right'
-      for(let i=0;i<=ny;i++) {
-        const value=min+(max-min)*i/ny,py=y(value)
-        line(left,py,right,py,grid)
-        if(height>labelSize*1.7)g.fillText(fmt(value,4),left-9,py,left-12)
+      // In very short lanes only draw a centre tick. Never overlap neighboring labels.
+      const compact=height<labelSize*3
+      const middle=yticks[Math.floor(yticks.length/2)]
+      for(const tick of yticks) {
+        const py=y(tick.value)
+        if(tick.value===0)line(left,py,right,py,muted,.85)
+        else line(left,py,right,py,grid)
+        if(height>labelSize*1.7&&(!compact||tick===middle))g.fillText(tick.label,left-9,py,left-12)
       }
-      for(let i=0;i<=nx;i++){
-        const value=xmin+(xmax-xmin)*i/nx,px=tx(value)
+      for(const tick of xticks) {
+        const px=tx(tick.value)
         line(px,lane.top,px,lane.bottom,grid)
       }
-      if(min<0&&max>0)line(left,y(0),right,y(0),muted,.8)
       const label=lanes.length===1?lane.unit:
         indices.map(i=>channels[i].name).join(' / ')+(lane.unit?' · '+lane.unit:'')
       const lineColor=k=>print?['#0767b6','#c35414','#00816d','#8052bd','#b43773','#937000'][k]:channels[k].color
@@ -331,10 +336,10 @@
       g.restore()
     }
     g.fillStyle=muted
-    for(let i=0;i<=nx;i++){
-      const value=xmin+(xmax-xmin)*i/nx
-      g.textAlign=i===nx?'right':i===0?'left':'center'
-      g.fillText(fmt(value,4),tx(value),bottom+(print?21:13),(right-left)/nx*.92)
+    for(const tick of xticks){
+      const px=tx(tick.value)
+      g.textAlign=px>right-22?'right':px<left+22?'left':'center'
+      g.fillText(tick.label,px,bottom+(print?21:13),(right-left)/xticks.length*.95)
     }
     g.textAlign='center';g.fillText(view.xName+(view.xUnit?' ('+view.xUnit+')':''),(left+right)/2,h-(print?21:9),right-left)
     if(near!==null) {
@@ -352,9 +357,24 @@
       })
     }
   }
-  function metric(parent,label,value,unit){
-    const e=element('div',label,'metric'),b=element('b',fmt(value,5))
-    b.appendChild(element('small',unit||''));e.appendChild(b);parent.appendChild(e)
+  function showText(node,value) {
+    if(node.textContent!==value)node.textContent=value
+  }
+  function metricsFor(parent,rows){
+    // Keep the same readout nodes during capture, even when a finger is on a series.
+    while(parent.childElementCount>rows.length)parent.lastElementChild.remove()
+    rows.forEach(([label,value,unit],i)=>{
+      let cell=parent.children[i]
+      if(!cell){
+        cell=element('div','','metric')
+        const number=element('b')
+        number.appendChild(element('span'));number.appendChild(element('small'))
+        cell.appendChild(element('span'));cell.appendChild(number);parent.appendChild(cell)
+      }
+      showText(cell.firstElementChild,label)
+      showText(cell.lastElementChild.firstElementChild,fmt(value,5))
+      showText(cell.lastElementChild.lastElementChild,unit||'')
+    })
   }
   const statLabels=[['最小值|Min','min'],['最大值|Max','max'],['均值|Mean','mean'],['标准差|Std dev','sd'],
     ['均方根|RMS','rms'],['斜率|Slope','slope'],['积分|Integral','area']]
@@ -389,7 +409,6 @@
   }
   function drawView(){
     const d=visible()
-    draw($('chart'),d)
     if(d&&cursor===null)$('chart').setAttribute('aria-label',d.title)
     $('fit').hidden=!zoom&&cursor===null
     const ready=!!(d&&d.x.length)
@@ -398,19 +417,30 @@
     $('hint').textContent=collecting?t('正在等待传感器数据…|Waiting for samples…'):waiting?t('即将开始…|Starting soon…'):
       spec&&capable(spec)?t('开始采集后在这里查看曲线|Start to see the graph here'):t('此设备不支持该数据源|Source unavailable on this device')
     for(const name of ['clear','share','insert']) $(name).disabled=!ready
-    empty($('summary'));empty($('stats'))
     $('statistics').hidden=!ready
-    if(!ready){
-      for(const a of data&&data.metrics||[])metric($('summary'),...a)
-      return
+    const summary=$('summary'),series=$('series')
+    const metrics=(data?.metrics||[]).slice(0,32)
+    const combine=!!ready&&!metrics.length&&!series.hidden
+    summary.classList.toggle('per-channel',combine)
+    summary.classList.toggle('several',metrics.length>=3&&metrics.length<=6)
+    summary.classList.toggle('pairs',metrics.length===4)
+    series.classList.toggle('readings',combine)
+    const statsRows=[]
+    if(ready){
+      const main=d.channels[0],stats=S.stats(main.values,d.x)
+      if(!metrics.length){
+        const pos=cursor===null?d.x.length-1:S.nearest(d.x,cursor)
+        for(const c of d.channels){
+          const value=c.values[pos]
+          metrics.push([c.name,value,c.unit])
+          const button=series.children[c.index]
+          if(button)showText(button.lastElementChild,fmt(value,5))
+        }
+      }
+      for(const [label,key] of statLabels.slice(0,phone()?3:5))statsRows.push([t(label),stats[key],''])
     }
-    const main=d.channels[0],stats=S.stats(main.values,d.x)
-    const metrics=(data.metrics||[]).slice(0,32)
-    if(!metrics.length)for(const c of d.channels)metrics.push([c.name,c.values[c.values.length-1],c.unit])
-    for(const a of metrics)metric($('summary'),...a)
-    for(const [label,key] of statLabels.slice(0,phone()?3:5)){
-      metric($('stats'),t(label),stats[key],'')
-    }
+    metricsFor(summary,metrics);metricsFor($('stats'),statsRows)
+    draw($('chart'),d)
   }
   function render(){
     if(!spec)return
@@ -458,14 +488,19 @@
     const names=JSON.stringify(data.channels.map(c=>[c.name,c.unit]))
     if(cache!==names){
       cache=names;empty($('series'));$('series').hidden=data.channels.length<2
+      $('series').style.setProperty('--columns',[2,4].includes(data.channels.length)?2:3)
       data.channels.forEach((c,i)=>{
         const b=action('',c.name+(c.unit?' · '+c.unit:''),()=>{
           if(hidden.has(i))hidden.delete(i)
           else if(data.channels.length>hidden.size+1)hidden.add(i)
           else return
           b.classList.toggle('off',hidden.has(i));b.setAttribute('aria-pressed',String(!hidden.has(i)))
+          if(hidden.has(i))showText(b.lastElementChild,'—')
           drawView()
         })
+        b.title=b.textContent
+        b.appendChild(element('b','—'))
+        b.classList.toggle('off',hidden.has(i))
         b.style.setProperty('--dot',palette()[i])
         b.setAttribute('aria-pressed',String(!hidden.has(i)))
         $('series').appendChild(b)
