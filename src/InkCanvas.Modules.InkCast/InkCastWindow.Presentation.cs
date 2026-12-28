@@ -85,6 +85,7 @@ internal sealed partial class InkCastWindow
         var presenter = appWindow.Presenter as OverlappedPresenter;
         using var session = new InkCastSession(local, present: projecting ? null : ShowAsync,
             liveMode: mode, project: projecting ? ProjectAsync : null, route: route, exclude: _transports.OwnsInterface);
+        using var stopCapture = lifetime.Token.Register(() => StopProjectionCapture(source));
         _cancel = lifetime;
         _pauseProjection.Click += TogglePause;
         if (projecting) appWindow.Changed += CheckIndicator;
@@ -105,14 +106,16 @@ internal sealed partial class InkCastWindow
         { ended = "app.inkCast.failed"; }
         finally
         {
+            source?.Dispose();
             _cancel = null;
             _approval = null;
             _pairedAddress = null;
             _pauseProjection.Click -= TogglePause;
             if (projecting) appWindow.Changed -= CheckIndicator;
             if (!_closed && projecting && presenter is not null) presenter.IsAlwaysOnTop = false;
-            screen?.StreamEnded(ended);
-            chart?.StreamEnded(ended);
+            bool discard = ended == "app.easyTier.routeLost";
+            screen?.StreamEnded(ended, discard);
+            chart?.StreamEnded(ended, discard);
             RestorePresentationControls(ended);
         }
 
@@ -130,7 +133,7 @@ internal sealed partial class InkCastWindow
 
         void CheckIndicator(AppWindow window, AppWindowChangedEventArgs args)
         {
-            if (presenter?.State == OverlappedPresenterState.Minimized) StopIfCurrent();
+            if (!window.IsVisible || presenter?.State == OverlappedPresenterState.Minimized) StopIfCurrent();
         }
 
         Task ShowAsync(InkCastPresentation item, CancellationToken token) => OnPresentationUiAsync(async () =>
@@ -141,8 +144,10 @@ internal sealed partial class InkCastWindow
             {
                 if (chart is null)
                 {
-                    chart = new ExperimentPresentationWindow(_host, board, StopIfCurrent,
+                    chart = new ExperimentPresentationWindow(_host, StopIfCurrent,
                         CloudPresentations is null ? null : PublishExperimentAsync);
+                    Closed += CloseChart;
+                    chart.Closed += (_, _) => Closed -= CloseChart;
                     chart.Activate();
                 }
                 chart.ShowFrame(item.Experiment);
@@ -152,7 +157,8 @@ internal sealed partial class InkCastWindow
                 if (screen is null)
                 {
                     screen = new InkCastPresentationWindow(_host, board, live: true, screen: true, disconnect: StopIfCurrent);
-                    screen.Closed += (_, _) => StopIfCurrent();
+                    Closed += CloseScreen;
+                    screen.Closed += (_, _) => { Closed -= CloseScreen; StopIfCurrent(); };
                     screen.Activate();
                 }
                 await screen.ShowAsync(item, token);
@@ -162,6 +168,9 @@ internal sealed partial class InkCastWindow
             _stop.Content = Loc.T("controls.desktopMcp.disconnect");
             return true;
         }, token);
+
+        void CloseChart(object sender, WindowEventArgs args) => chart.Close();
+        void CloseScreen(object sender, WindowEventArgs args) => screen.Close();
 
         Task<byte[]> ProjectAsync(CancellationToken token) => OnPresentationUiAsync(async () =>
         {
@@ -214,15 +223,23 @@ internal sealed partial class InkCastWindow
         _body.ChangeView(null, 0, null);
     }
 
-    private Task<T> OnPresentationUiAsync<T>(Func<Task<T>> work, CancellationToken token)
+    private void StopProjectionCapture(ProjectionSource source)
+    {
+        if (source is null) return;
+        if (DispatcherQueue.HasThreadAccess) source.Dispose();
+        else DispatcherQueue.TryEnqueue(source.Dispose);
+    }
+
+    private async Task<T> OnPresentationUiAsync<T>(Func<Task<T>> work, CancellationToken token)
     {
         var result = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var registration = token.Register(() => result.TrySetCanceled(token));
         if (!DispatcherQueue.TryEnqueue(async () =>
         {
             if (token.IsCancellationRequested) { result.TrySetCanceled(token); return; }
             try { result.TrySetResult(await work()); }
             catch (Exception error) { result.TrySetException(error); }
         })) result.TrySetCanceled(token);
-        return result.Task;
+        return await result.Task;
     }
 }

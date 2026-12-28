@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices.WindowsRuntime;
 using InkCanvas.Core.Localization;
 using InkCanvas.Core.Presentation;
+using Microsoft.UI.Dispatching;
 using Microsoft.Graphics.Canvas;
 using Microsoft.Graphics.Canvas.Text;
 using Microsoft.UI.Xaml;
@@ -20,6 +21,7 @@ internal sealed class ProjectionSource : IDisposable
     private const DirectXPixelFormat PixelFormat = DirectXPixelFormat.B8G8R8A8UIntNormalized;
     private readonly GraphicsCaptureItem _item;
     private readonly Func<FrameworkElement> _board;
+    private readonly DispatcherQueue _dispatcher = DispatcherQueue.GetForCurrentThread();
     private Direct3D11CaptureFramePool _pool;
     private GraphicsCaptureSession _session;
     private SizeInt32 _poolSize;
@@ -54,13 +56,13 @@ internal sealed class ProjectionSource : IDisposable
 
     internal async Task<byte[]> NextFrameAsync(CancellationToken token)
     {
-        if (_disposed || _closed) throw new ProjectionUnavailableException();
+        ValidateSource();
         if (Paused)
         {
             // Keep the held picture alive without requesting any new capture frames.
             var pausedFrame = _pausedFrame ?? await MarkPausedAsync(_last, token);
             await Task.Delay(TimeSpan.FromSeconds(2), token);
-            if (_disposed || _closed) throw new ProjectionUnavailableException();
+            ValidateSource();
             if (Paused) return _pausedFrame = pausedFrame;
         }
 
@@ -69,7 +71,7 @@ internal sealed class ProjectionSource : IDisposable
         catch (Exception error) when (error is System.Runtime.InteropServices.COMException or UnauthorizedAccessException or InvalidOperationException)
         { throw new ProjectionUnavailableException(error); }
         token.ThrowIfCancellationRequested();
-        if (_disposed || _closed) throw new ProjectionUnavailableException();
+        ValidateSource();
         if (!Paused) _last = jpeg;
         return _last;
     }
@@ -202,7 +204,17 @@ internal sealed class ProjectionSource : IDisposable
         return await EncodeAsync(picture.GetPixelBytes(), new(width, height), token);
     }
 
-    private void OnItemClosed(GraphicsCaptureItem sender, object args) => _closed = true;
+    private void OnItemClosed(GraphicsCaptureItem sender, object args)
+    {
+        _closed = true;
+        _dispatcher?.TryEnqueue(StopCapture);
+    }
+
+    private void ValidateSource()
+    {
+        if (_disposed || _closed || (_board is not null && _board() is null))
+            throw new ProjectionUnavailableException();
+    }
 
     private void StopCapture()
     {

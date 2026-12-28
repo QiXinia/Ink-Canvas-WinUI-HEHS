@@ -35,7 +35,7 @@ internal sealed class InkCastPresentationWindow : Window
     private readonly CancellationTokenSource _lifetime = new();
     private readonly TouchIconButton _freeze, _pen, _marker, _eraser, _undo;
     private readonly Button _insert, _openPdf, _insertPdf;
-    private readonly Button _disconnect;
+    private readonly Button _disconnect, _fullScreen;
     private readonly bool _screen;
     private InkCastPresentation _pdf;
     private ImageFrame _frame;
@@ -72,6 +72,11 @@ internal sealed class InkCastPresentationWindow : Window
             _disconnect.Click += (_, _) => disconnect();
             _tools.Children.Add(_disconnect);
         }
+        if (screen)
+        {
+            _fullScreen = new Button { MinHeight = 44 };
+            _tools.Children.Add(_fullScreen);
+        }
         var layout = new Grid { Padding = new Thickness(18), RowSpacing = 12 };
         layout.RowDefinitions.Add(new() { Height = GridLength.Auto });
         layout.RowDefinitions.Add(new() { Height = new GridLength(1, GridUnitType.Star) });
@@ -92,7 +97,10 @@ internal sealed class InkCastPresentationWindow : Window
         layout.Loaded += (_, _) => ApplyTheme();
         Content = layout;
         host.ConfigureNormalWindow(this, 1040, 780);
-        WindowFrame.Attach(this, layout).UseMica();
+        var frame = WindowFrame.Attach(this, layout).UseMica();
+        if (_fullScreen is not null)
+            PresentationFullScreen.Attach(this, frame, _fullScreen,
+                fullScreen => preview.StretchDirection = fullScreen ? StretchDirection.Both : StretchDirection.DownOnly);
         Closed += (_, _) =>
         {
             _closed = true;
@@ -130,11 +138,11 @@ internal sealed class InkCastPresentationWindow : Window
             _busy = true;
             Refresh();
             try { await action(); }
-            catch (OperationCanceledException) when (_closed) { }
+            catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException
                 or System.Runtime.InteropServices.COMException or ArgumentException)
             {
-                if (!_closed) _status.Text = Loc.T("app.inkCast.failed");
+                if (!_closed && !_lifetime.IsCancellationRequested) _status.Text = Loc.T("app.inkCast.failed");
             }
             finally
             {
@@ -193,8 +201,9 @@ internal sealed class InkCastPresentationWindow : Window
             BitmapPixelFormat.Bgra8, frame.Width, frame.Height, BitmapAlphaMode.Premultiplied);
         var source = new SoftwareBitmapSource();
         await source.SetBitmapAsync(bitmap).AsTask(token);
+        token.ThrowIfCancellationRequested();
         var liveKind = _screen ? InkCastContent.ScreenJpeg : InkCastContent.LiveJpeg;
-        if (_closed || _frozen || _busy || (_live && item.Kind != liveKind)) return;
+        if (_closed || _frozen || _busy || (_screen && !_live) || (_live && item.Kind != liveKind)) return;
         _frame = frame;
         _name = _live ? Title : Path.GetFileNameWithoutExtension(item.Name);
         _stage.Width = 960f * frame.Width / Math.Max(frame.Width, frame.Height);
@@ -204,10 +213,19 @@ internal sealed class InkCastPresentationWindow : Window
         Refresh();
     }
 
-    internal void StreamEnded(string status = null)
+    internal void StreamEnded(string status = null, bool discard = false)
     {
-        if (_closed || !_live) return;
+        if (_closed || (!_live && !discard)) return;
         _live = false;
+        if (discard)
+        {
+            _lifetime.Cancel();
+            _frame = null;
+            _name = null;
+            _image.Source = null;
+            _controller.ClearHandwriting();
+            _controller.History.Clear();
+        }
         _status.Text = Loc.T(status ?? "app.inkCast.liveEnded");
         Refresh();
     }
@@ -255,6 +273,7 @@ internal sealed class InkCastPresentationWindow : Window
         stream.Position = 0;
         byte[] bytes = new byte[stream.Length];
         await stream.ReadExactlyAsync(bytes, token);
+        token.ThrowIfCancellationRequested();
         if (!_closed)
             _status.Text = Loc.T(_actions.InsertPresentationImage(_target, _name + ".png", bytes, frame.Width, frame.Height)
                 ? "app.inkCast.insertedMedia" : "app.inkCast.boardChanged");

@@ -39,6 +39,11 @@ internal sealed partial class InkCastWindow
         _cancel = discovery;
         CloudPresentation[] sessions;
         try { sessions = await connection.ListAsync(discovery.Token); }
+        catch (UnauthorizedAccessException)
+        {
+            if (!_closed) _status.Text = Loc.T("app.presentation.accessLost");
+            return;
+        }
         finally { _cancel = null; }
         if (_closed || discovery.IsCancellationRequested) return;
         if (sessions.Length == 0)
@@ -67,8 +72,11 @@ internal sealed partial class InkCastWindow
         InkCastPresentationWindow screen = null;
         ExperimentPresentationWindow chart = null;
         var accountRegistration = default(CancellationTokenRegistration);
+        var stationAppWindow = AppWindow;
         _cancel = lifetime;
         string ended = "app.presentation.ended";
+        bool discard = false;
+        stationAppWindow.Changed += WatchStationVisibility;
         try
         {
             ShowCloudControls(session.Title, "app.presentation.noData", publishing: false);
@@ -77,19 +85,21 @@ internal sealed partial class InkCastWindow
             {
                 var frame = await connection.ReceiveAsync(session, revision, lifetime.Token);
                 lifetime.Token.ThrowIfCancellationRequested();
-                if (frame is null) return;
+                if (frame is null) { discard = true; return; }
                 if (frame.Revision > revision)
                 {
                     if (viewer is null)
                     {
-                        if (session.Kind == "lab") viewer = chart = new ExperimentPresentationWindow(_host, target, StopWatching, PublishExperimentAsync);
+                        if (session.Kind == "lab") viewer = chart = new ExperimentPresentationWindow(_host, StopWatching, PublishExperimentAsync);
                         else viewer = screen = new InkCastPresentationWindow(_host, target, live: true, screen: true, disconnect: StopWatching);
                         var viewerAppWindow = viewer.AppWindow;
                         viewerAppWindow.Changed += WatchVisibility;
+                        Closed += CloseViewer;
                         viewer.Closed += (_, _) =>
                         {
                             accountRegistration.Dispose();
                             viewerAppWindow.Changed -= WatchVisibility;
+                            Closed -= CloseViewer;
                             viewer = null;
                             StopWatching();
                         };
@@ -104,19 +114,25 @@ internal sealed partial class InkCastWindow
                 await Task.Delay(450, lifetime.Token);
             }
         }
+        catch (OperationCanceledException) when (connection.AccountLifetime.IsCancellationRequested)
+        { ended = "app.presentation.accessLost"; discard = true; }
         catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
-        catch (OperationCanceledException) { ended = "app.presentation.timedOut"; }
-        catch (InvalidDataException) { ended = "app.presentation.invalid"; }
+        catch (OperationCanceledException) { ended = "app.presentation.timedOut"; discard = true; }
+        catch (UnauthorizedAccessException) { ended = "app.presentation.accessLost"; discard = true; }
+        catch (InvalidDataException) { ended = "app.presentation.invalid"; discard = true; }
         catch (Exception error) when (error is IOException or System.Net.Http.HttpRequestException
             or System.Runtime.InteropServices.COMException or InvalidOperationException)
-        { ended = "app.inkCast.failed"; }
+        { ended = "app.inkCast.failed"; discard = true; }
         finally
         {
+            stationAppWindow.Changed -= WatchStationVisibility;
             _cancel = null;
-            screen?.StreamEnded(ended);
-            chart?.StreamEnded(ended);
+            screen?.StreamEnded(ended, discard);
+            chart?.StreamEnded(ended, discard);
             RestorePresentationControls(ended);
         }
+
+        void CloseViewer(object sender, WindowEventArgs args) => viewer?.Close();
 
         void StopWatching()
         {
@@ -127,6 +143,11 @@ internal sealed partial class InkCastWindow
         {
             if (!window.IsVisible || window.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized })
                 StopWatching();
+        }
+
+        void WatchStationVisibility(AppWindow window, AppWindowChangedEventArgs args)
+        {
+            if (viewer is null) WatchVisibility(window, args);
         }
     }
 
@@ -162,6 +183,7 @@ internal sealed partial class InkCastWindow
     private async Task PublishCloudAsync(ICloudPresentationConnection connection, ProjectionSource source, ExperimentFrame experiment, CancellationToken owner)
     {
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(connection.AccountLifetime, owner);
+        using var stopCapture = lifetime.Token.Register(() => StopProjectionCapture(source));
         lifetime.CancelAfter(TimeSpan.FromMinutes(30));
         CloudPresentation session = null;
         string title = experiment?.Title ?? Loc.T("app.presentation.screenShare");
@@ -196,11 +218,13 @@ internal sealed partial class InkCastWindow
                 await Task.Delay(source is null ? 2500 : 375, lifetime.Token);
             }
         }
+        catch (OperationCanceledException) when (connection.AccountLifetime.IsCancellationRequested) { ended = "app.presentation.accessLost"; }
         catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
         catch (OperationCanceledException) { ended = "app.presentation.timedOut"; }
         catch (ProjectionUnavailableException) { ended = "app.presentation.captureUnavailable"; }
         catch (InvalidDataException) { ended = "app.presentation.invalid"; }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Net.Http.HttpRequestException
+        catch (UnauthorizedAccessException) { ended = "app.presentation.accessLost"; }
+        catch (Exception error) when (error is IOException or System.Net.Http.HttpRequestException
             or System.Runtime.InteropServices.COMException or InvalidOperationException)
         { ended = "app.inkCast.failed"; }
         finally
@@ -214,7 +238,7 @@ internal sealed partial class InkCastWindow
                 using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(3));
                 try { await connection.StopAsync(session, cleanup.Token); }
                 catch (Exception error) when (error is IOException or OperationCanceledException or System.Net.Http.HttpRequestException
-                    or InvalidOperationException or InvalidDataException) { }
+                    or InvalidOperationException or InvalidDataException or UnauthorizedAccessException) { }
             }
             _cancel = null;
             RestorePresentationControls(ended);

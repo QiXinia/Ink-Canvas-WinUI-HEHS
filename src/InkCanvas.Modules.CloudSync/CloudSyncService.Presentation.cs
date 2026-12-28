@@ -109,36 +109,50 @@ internal sealed partial class CloudSyncService
         {
             // User shutdown and account changes may cancel the account scope. Cleanup uses
             // only the same endpoint and access token that created the session.
-            if (_bearer is null) return;
-            await RequestAsync<PresentationStopped>(HttpMethod.Post, PathFor(session, "stop"), token, new { });
+            if (_bearer is not { } bearer) return;
+            await RequestAsync<PresentationStopped>(HttpMethod.Post, PathFor(session, "stop"), bearer, token, new { });
         }
 
         private async Task<T> SendAsync<T>(HttpMethod method, string path, CancellationToken token, object data = null) where T : class
         {
             using var request = CancellationTokenSource.CreateLinkedTokenSource(scope, token, owner._lifetime.Token);
             request.CancelAfter(TimeSpan.FromSeconds(15));
-            request.Token.ThrowIfCancellationRequested();
-            if (owner._state.UserId != account || owner._changingPresentationAccount)
-                throw new OperationCanceledException(request.Token);
-
-            if (owner._accessToken is null || owner._accessUntil <= DateTimeOffset.UtcNow.AddSeconds(30))
+            CheckAccount();
+            string bearer = owner._accessToken;
+            if (bearer is null || owner._accessUntil <= DateTimeOffset.UtcNow.AddSeconds(30))
             {
-                // Serialize refresh with CloudSync sign-in and sign-out operations.
+                // Serialize a refresh with sign-in and account changes, while an existing
+                // token lets presentation traffic continue during board backup.
                 await owner._gate.WaitAsync(request.Token);
-                try { await owner.EnsureAccessAsync(request.Token); }
+                try
+                {
+                    CheckAccount();
+                    await owner.EnsureAccessAsync(request.Token);
+                    bearer = owner._accessToken;
+                }
                 finally { owner._gate.Release(); }
             }
-            request.Token.ThrowIfCancellationRequested();
-            _bearer = owner._accessToken;
-            return await RequestAsync<T>(method, path, request.Token, data);
+            CheckAccount();
+            if (bearer is null) throw new UnauthorizedAccessException(Loc.T("app.presentation.accessLost"));
+            _bearer = bearer;
+            return await RequestAsync<T>(method, path, bearer, request.Token, data);
+
+            void CheckAccount()
+            {
+                request.Token.ThrowIfCancellationRequested();
+                if (owner._state.UserId != account || owner._changingPresentationAccount)
+                    throw new UnauthorizedAccessException(Loc.T("app.presentation.accessLost"));
+            }
         }
 
-        private async Task<T> RequestAsync<T>(HttpMethod method, string path, CancellationToken token, object data) where T : class
+        private async Task<T> RequestAsync<T>(HttpMethod method, string path, string bearer, CancellationToken token, object data) where T : class
         {
             using var request = new HttpRequestMessage(method, new Uri(endpoint, path));
-            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _bearer);
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bearer);
             if (data is not null) request.Content = JsonContent.Create(data, options: ProtocolJson);
             using var response = await owner._api.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
+            if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
+                throw new UnauthorizedAccessException(Loc.T("app.presentation.accessLost"));
             if (response.StatusCode == HttpStatusCode.NotFound && path.Contains("/", StringComparison.Ordinal)
                 && method == HttpMethod.Get && path != Presentations) return null;
             if (!response.IsSuccessStatusCode)

@@ -16,6 +16,7 @@ using InkCanvas.Core.Presentation;
 using InkCanvas.Host.Contracts;
 using InkCanvas.Ink;
 using InkCanvas.Platform.Windows;
+using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
@@ -319,6 +320,7 @@ internal static class InkCastRegression
         var viewer = shell.OpenWindows.Single(w => w.GetType().Name == "InkCastPresentationWindow");
         var insert = Field<Button>(viewer, "_insert");
         var surface = Field<InkCanvas.Controls.Controls.InkSurface>(viewer, "_ink");
+        if (screen) await CheckFullScreenAsync(viewer, check);
         if (live)
         {
             check(!insert.IsEnabled && !surface.IsHitTestVisible, "live view disables annotation and insert before freezing");
@@ -378,22 +380,48 @@ internal static class InkCastRegression
         var viewer = shell.OpenWindows.Single(window => window.GetType().Name == "ExperimentPresentationWindow");
         check(FieldOf<TextBlock>(viewer, "_heading").Text == "Pendulum", "the experiment label is shown in the native window");
         var insert = FieldOf<Button>(viewer, "_insert");
-        check(!insert.IsEnabled, "the live curve cannot be inserted before a snapshot is chosen");
-        Invoke(FieldOf<Button>(viewer, "_freeze"));
-        await Until(() => insert.IsEnabled);
+        check(insert.IsEnabled, "the displayed live chart can be inserted immediately");
+        await CheckFullScreenAsync(viewer, check);
+        var board = shell.Services.Board;
+        var original = board.Current;
+        int otherPage = board.CurrentIndex == 0 ? 1 : 0;
+        shell.MainBoardWindow.NavigateExistingPage(otherPage);
+        await Until(() => board.CurrentIndex == otherPage && !shell.MainBoardWindow.BusyForPageControl);
+        check(!ReferenceEquals(original, board.Current), "the board page changed after pairing");
+        int countBefore = board.CurrentImages.Count;
+        Invoke(insert);
+        await Until(() => board.CurrentImages.Count == countBefore + 1);
+        var chart = board.CurrentImages.Last();
+        check(chart.ContentType == "image/png" && chart.Data.Length > 1024, "live chart inserts as a rendered image on the current page");
+        board.Current.Undo();
+        check(board.CurrentImages.Count == countBefore, "one whiteboard undo removes the chart snapshot");
+        board.Current.Redo();
+        check(board.CurrentImages.Last().Id == chart.Id, "one whiteboard redo restores the same chart image");
+
+        var data = FieldOf<Button>(viewer, "_viewData");
+        Invoke(data);
+        await Until(() => FieldOf<ScrollViewer>(viewer, "_samples").Content is Grid);
+        var samples = (Grid)FieldOf<ScrollViewer>(viewer, "_samples").Content;
+        check(samples.Children.OfType<TextBlock>().Select(cell => cell.Text).SequenceEqual(new[]
+        {
+            "Time (s)", "X (m/s²)", "0", "2", .25.ToString("R"), "-5", .5.ToString("R"), "4",
+        }), "the data view shows every sample with its unit and full stored precision");
+        check(FieldOf<Button>(viewer, "_exportCsv").IsEnabled, "the selected data frame can be exported");
         await SendAsync(model with { Seq = 2, Running = false });
         check(FieldOf<ExperimentFrame>(viewer, "_shown").Seq == 1, "frozen experiment preserves the selected revision");
         check(FieldOf<ExperimentFrame>(viewer, "_latest").Seq == 2, "incoming experiment data updates in the background");
-        int countBefore = shell.Services.Board.CurrentImages.Count;
+        Invoke(data);
+        await Until(() => FieldOf<ScrollViewer>(viewer, "_samples").Content is null);
         await BoardWindowRegression.SaveVisual((FrameworkElement)viewer.Content, Path.Combine(directory, "lab-preview.png"));
-        Invoke(insert);
-        await Until(() => shell.Services.Board.CurrentImages.Count == countBefore + 1);
-        var chart = shell.Services.Board.CurrentImages.Last();
-        check(chart.ContentType == "image/png" && chart.Data.Length > 1024, "frozen curve inserts as a rendered whiteboard image");
         Invoke(FieldOf<Button>(viewer, "_disconnect"));
         await Until(() => FieldOf<bool>(viewer, "_ended"));
-        check(FieldOf<TextBlock>(viewer, "_status").Text == Loc.T("app.presentation.ended"), "experiment disconnect keeps the chosen snapshot");
-        viewer.Close(); station.Close();
+        check(FieldOf<ExperimentFrame>(viewer, "_shown").Seq == 1 && FieldOf<ExperimentFrame>(viewer, "_latest") is null,
+            "experiment disconnect retains only the displayed snapshot");
+        try { check(await ReadLineAsync(stream, limit.Token) is null, "experiment disconnect closes the connection"); }
+        catch (IOException) { check(true, "experiment disconnect closes the connection"); }
+        station.Close();
+        await Until(() => !shell.OpenWindows.Contains(viewer));
+        check(!shell.OpenWindows.Contains(viewer), "closing InkCast also closes its presentation viewer");
 
         async Task SendAsync(ExperimentFrame frame)
         {
@@ -439,8 +467,10 @@ internal static class InkCastRegression
         check(held.AsSpan().SequenceEqual(heldAgain), "pausing retains the last projected frame");
         check(!changed.AsSpan().SequenceEqual(heldAgain), "the paused JPEG includes a sharing status for the receiving device");
         check(FieldOf<TextBlock>(station, "_peer").Text == Loc.T("app.presentation.paused"), "projection shows a paused sharing indicator");
-        Invoke(FieldOf<Button>(station, "_stop"));
-        await Until(() => FieldOf<TextBlock>(station, "_status").Text == Loc.T("app.presentation.ended"));
+        shell.ToggleBoard();
+        await Until(() => FieldOf<TextBlock>(station, "_status").Text == Loc.T("app.presentation.captureUnavailable"));
+        try { check(await ReadLineAsync(stream, limit.Token) is null, "closing the projected board revokes a paused projection"); }
+        catch (IOException) { check(true, "closing the projected board revokes a paused projection"); }
         station.Close();
 
         async Task<byte[]> ReceiveAsync()
@@ -454,6 +484,17 @@ internal static class InkCastRegression
             await stream.WriteAsync("{\"Version\":2,\"Type\":\"received\"}\n"u8.ToArray(), limit.Token);
             return jpeg;
         }
+    }
+
+    private static async Task CheckFullScreenAsync(Window viewer, Action<bool, string> check)
+    {
+        var command = FieldOf<Button>(viewer, "_fullScreen");
+        Invoke(command);
+        await Until(() => viewer.AppWindow.Presenter.Kind == AppWindowPresenterKind.FullScreen);
+        check(Equals(command.Content, Loc.T("modules.other.visualizer.toolbar.exitFullscreen")), "the full-screen viewer keeps a visible exit control");
+        Invoke(command);
+        await Until(() => viewer.AppWindow.Presenter.Kind == AppWindowPresenterKind.Overlapped);
+        check(Equals(command.Content, Loc.T("modules.other.visualizer.toolbar.fullscreen")), "exiting full screen restores the normal viewer");
     }
 
     private static void Start(Window station, string key) =>

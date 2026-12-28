@@ -44,7 +44,7 @@ internal static class CloudSyncRegression
             if (testConnection is not null && testConnection.RootElement.TryGetProperty("caFile", out var caPath))
             {
                 string serviceUrl = testConnection.RootElement.GetProperty("serviceUrl").GetString();
-                using var authority = InstallLoopbackDiagnosticClient(presentations, serviceUrl, caPath.GetString());
+                using var authority = InstallLoopbackDiagnosticClient(presentations, serviceUrl, caPath.GetString(), out var accessFixture);
                 var view = (FrameworkElement)presentations.GetType().GetMethod("CreateSettingsView")!.Invoke(presentations, null);
                 window = new Window { Content = new ScrollViewer { Content = view } };
                 window.Activate();
@@ -57,7 +57,7 @@ internal static class CloudSyncRegression
                 Check("the production account view signs in over trusted loopback HTTPS", true);
                 var publisher = presentations.OpenPresentationConnection();
                 var viewer = presentations.OpenPresentationConnection();
-                await CheckPresentationsAsync(publisher, viewer, Check);
+                await CheckPresentationsAsync(shell, publisher, viewer, accessFixture, Check);
                 Invoke(CloudButton("modules.other.cloudSync.view.logout"));
                 await Until(() => Descendants(view).OfType<TextBlock>().Any(block => block.Text == Loc.T("modules.other.cloudSync.view.loggedOut")));
                 Check("logging out revokes both presentation connections", publisher.AccountLifetime.IsCancellationRequested && viewer.AccountLifetime.IsCancellationRequested);
@@ -136,7 +136,8 @@ internal static class CloudSyncRegression
         void Check(string check, bool passed) => checks.Add(new { check, passed });
     }
 
-    private static X509Certificate2 InstallLoopbackDiagnosticClient(ICloudPresentationService module, string serviceUrl, string caFile)
+    private static X509Certificate2 InstallLoopbackDiagnosticClient(ICloudPresentationService module, string serviceUrl, string caFile,
+        out LoopbackAccessFixture accessFixture)
     {
         // The loopback fixture supplies a CA that only lives for this test. Production
         // CloudSync continues to use the operating system's normal HTTPS trust policy.
@@ -163,19 +164,21 @@ internal static class CloudSyncRegression
             var field = module.GetType().GetField("_api", BindingFlags.Instance | BindingFlags.NonPublic)
                 ?? throw new InvalidOperationException("Cloud diagnostic could not locate the native client.");
             using var original = (HttpClient)field.GetValue(module);
-            field.SetValue(module, new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(20) });
+            accessFixture = new LoopbackAccessFixture(handler);
+            field.SetValue(module, new HttpClient(accessFixture) { Timeout = TimeSpan.FromSeconds(20) });
             return authority;
         }
         catch { authority.Dispose(); throw; }
     }
 
-    private static async Task CheckPresentationsAsync(ICloudPresentationConnection publisher, ICloudPresentationConnection viewer,
-        Action<string, bool> check)
+    private static async Task CheckPresentationsAsync(ShellController shell, ICloudPresentationConnection publisher,
+        ICloudPresentationConnection viewer, LoopbackAccessFixture accessFixture, Action<string, bool> check)
     {
         using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var token = limit.Token;
         var lab = await publisher.StartAsync("lab", "Pendulum", token);
         var screen = await publisher.StartAsync("screen", "Screen", token);
+        bool screenStopped = false;
         try
         {
             var rooms = await viewer.ListAsync(token);
@@ -199,14 +202,82 @@ internal static class CloudSyncRegression
             reader.ReadBytes(jpeg);
             await publisher.PublishAsync(screen, new(1, Jpeg: jpeg), token);
             check("native cloud screen preserves the published JPEG", (await viewer.ReceiveAsync(screen, 0, token)).Jpeg.AsSpan().SequenceEqual(jpeg));
+
+            shell.ToggleBoard();
+            await Until(() => shell.MainBoardWindow is { AvailableForPageControl: true, BusyForPageControl: false });
+            var labWindows = await WatchAsync(shell, lab, "ExperimentPresentationWindow");
+            check("the native cloud chart displays the shared experiment", Field<TextBlock>(labWindows.Viewer, "_heading").Text == frame.Title);
+            int count = shell.Services.Board.CurrentImages.Count;
+            Invoke(Field<Button>(labWindows.Viewer, "_insert"));
+            await Until(() => shell.Services.Board.CurrentImages.Count == count + 1);
+            check("the cloud chart inserts directly on the current whiteboard", shell.Services.Board.CurrentImages.Last().ContentType == "image/png");
+            Invoke(Field<Button>(labWindows.Viewer, "_viewData"));
+            await Until(() => Field<ScrollViewer>(labWindows.Viewer, "_samples").Content is Grid);
+            accessFixture.DeniedId = lab.Id;
+            await Until(() => Field<TextBlock>(labWindows.Viewer, "_status").Text == Loc.T("app.presentation.accessLost"));
+            check("the cloud chart drops its data and disables export on HTTP 403", Field<ExperimentFrame>(labWindows.Viewer, "_shown") is null
+                && Field<ScrollViewer>(labWindows.Viewer, "_samples").Content is null && !Field<Button>(labWindows.Viewer, "_exportCsv").IsEnabled);
+            labWindows.Station.Close();
+            await Until(() => !shell.OpenWindows.Contains(labWindows.Viewer));
+            accessFixture.DeniedId = null;
+
+            var screenWindows = await WatchAsync(shell, screen, "InkCastPresentationWindow");
+            await Until(() => Field<Image>(screenWindows.Viewer, "_image").Source is not null);
+            check("the native cloud screen renders the received JPEG", Field<object>(screenWindows.Viewer, "_frame") is not null);
+            await publisher.StopAsync(screen, token);
+            screenStopped = true;
+            await Until(() => Field<TextBlock>(screenWindows.Viewer, "_status").Text == Loc.T("app.presentation.ended"));
+            check("the receiver clears its screen when the remote publisher stops", Field<Image>(screenWindows.Viewer, "_image").Source is null
+                && !Field<Button>(screenWindows.Viewer, "_insert").IsEnabled);
+            screenWindows.Station.Close();
         }
         finally
         {
             await publisher.StopAsync(lab, token);
-            await publisher.StopAsync(screen, token);
+            if (!screenStopped) await publisher.StopAsync(screen, token);
         }
         check("stopping publication removes both sessions and their frames", (await viewer.ListAsync(token)).All(room => room.Id != lab.Id && room.Id != screen.Id)
             && await viewer.ReceiveAsync(lab, 1, token) is null && await viewer.ReceiveAsync(screen, 1, token) is null);
+    }
+
+    private static async Task<(Window Station, Window Viewer)> WatchAsync(ShellController shell, CloudPresentation session, string viewerType)
+    {
+        await shell.ExecuteExtensionCommandAsync(shell.ExtensionCommands.Single(command =>
+            command.PluginId == "inkcanvas.inkcast" && command.CommandId == "open"));
+        await Until(() => shell.OpenWindows.Any(window => window.GetType().Name == "InkCastWindow" && window.Content is FrameworkElement { ActualWidth: > 0 }));
+        var station = shell.OpenWindows.Single(window => window.GetType().Name == "InkCastWindow");
+        string watch = Loc.T("app.presentation.cloudWatch");
+        Invoke(Field<List<Button>>(station, "_commands").Single(button => Equals(button.Content, watch)));
+        ComboBox choices = null;
+        Button confirm = null;
+        await Until(() =>
+        {
+            var children = VisualTreeHelper.GetOpenPopupsForXamlRoot(((FrameworkElement)station.Content).XamlRoot)
+                .SelectMany(popup => Descendants(popup.Child)).ToArray();
+            choices = children.OfType<ComboBox>().FirstOrDefault();
+            confirm = children.OfType<Button>().FirstOrDefault(button => Equals(button.Content, watch));
+            return choices?.Items.Count > 0 && confirm is not null;
+        });
+        choices.SelectedItem = choices.Items.OfType<CloudPresentation>().Single(item => item.Id == session.Id);
+        Invoke(confirm);
+        await Until(() => shell.OpenWindows.Any(window => window.GetType().Name == viewerType && window.Content is FrameworkElement { ActualWidth: > 0 }));
+        return (station, shell.OpenWindows.Single(window => window.GetType().Name == viewerType));
+    }
+
+    private static T Field<T>(Window window, string name) =>
+        (T)window.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window);
+
+    private sealed class LoopbackAccessFixture(HttpMessageHandler inner) : DelegatingHandler(inner)
+    {
+        public volatile string DeniedId;
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (DeniedId is { } id && request.Method == HttpMethod.Get && request.RequestUri is { IsLoopback: true } uri
+                && uri.AbsolutePath == $"/v1/presentations/{id}/frame")
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Forbidden));
+            return base.SendAsync(request, cancellationToken);
+        }
     }
     private static async Task Until(Func<bool> condition)
     {

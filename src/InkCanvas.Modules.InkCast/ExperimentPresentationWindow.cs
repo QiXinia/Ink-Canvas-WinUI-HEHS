@@ -13,8 +13,10 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
+using Windows.Storage.Pickers;
 using Windows.Storage.Streams;
 using Windows.UI;
+using WinRT.Interop;
 
 namespace InkCanvas.Modules.InkCast;
 
@@ -27,33 +29,47 @@ internal sealed class ExperimentPresentationWindow : Window
         Color.FromArgb(255, 83, 206, 170), Color.FromArgb(255, 209, 169, 247), Color.FromArgb(255, 245, 197, 90),
         Color.FromArgb(255, 216, 184, 152)];
 
+    private readonly ICanvasToolsHost _host;
     private readonly IInkCastPresentationHost _actions;
-    private readonly CanvasToolTarget _target;
     private readonly CanvasControl _plot = new() { MinHeight = 220, IsHitTestVisible = false, ClearColor = Microsoft.UI.Colors.Transparent };
     private readonly TextBlock _heading = new() { FontSize = 22, TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _summary = new() { TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap };
-    private readonly Button _freeze, _insert, _disconnect, _share;
+    private readonly TextBlock _feedback = new() { TextWrapping = TextWrapping.Wrap };
+    private readonly ScrollViewer _samples = new()
+    {
+        HorizontalScrollMode = ScrollMode.Enabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+        VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Visibility = Visibility.Collapsed,
+    };
+    private readonly Button _freeze, _insert, _disconnect, _share, _viewData, _exportCsv, _fullScreen;
     private readonly CancellationTokenSource _lifetime = new();
     private ExperimentFrame _latest, _shown;
-    private bool _frozen, _ended, _closed, _busy;
+    private bool _frozen, _ended, _closed, _busy, _showingData;
 
-    internal ExperimentPresentationWindow(ICanvasToolsHost host, CanvasToolTarget target, Action disconnect,
+    internal ExperimentPresentationWindow(ICanvasToolsHost host, Action disconnect,
         Func<ExperimentFrame, CancellationToken, Task> share = null)
     {
+        _host = host;
         _actions = host as IInkCastPresentationHost;
-        _target = target;
         Title = Loc.T("app.presentation.lab");
         _heading.Text = Title;
         var controls = new WrapPanel { Spacing = 8 };
         _freeze = Add("modules.other.visualizer.toolbar.freeze", () =>
         {
             _frozen = !_frozen;
-            if (!_frozen) Display(_latest);
+            if (!_frozen)
+            {
+                ShowData(false);
+                Display(_latest);
+            }
             SetStatus();
             return Task.CompletedTask;
         });
         _insert = Add("app.construction.insertBoard", InsertAsync);
+        _viewData = Add("app.presentation.viewSamples", () => { ShowData(!_showingData); return Task.CompletedTask; });
+        _exportCsv = Add("app.presentation.exportCsv", ExportCsvAsync);
+        _fullScreen = new Button { MinHeight = 44 };
+        controls.Children.Add(_fullScreen);
         _disconnect = new Button { Content = Loc.T("controls.desktopMcp.disconnect"), MinHeight = 44 };
         _disconnect.Click += (_, _) => disconnect();
         controls.Children.Add(_disconnect);
@@ -65,10 +81,14 @@ internal sealed class ExperimentPresentationWindow : Window
         layout.RowDefinitions.Add(new() { Height = GridLength.Auto });
         layout.Children.Add(new StackPanel { Spacing = 8, Children = { _heading, controls, _summary } });
         Grid.SetRow(_plot, 1);
-        Grid.SetRow(_status, 2);
+        Grid.SetRow(_samples, 1);
+        var footer = new StackPanel { Spacing = 4, Children = { _status, _feedback } };
+        Grid.SetRow(footer, 2);
         layout.Children.Add(_plot);
-        layout.Children.Add(_status);
+        layout.Children.Add(_samples);
+        layout.Children.Add(footer);
         AutomationProperties.SetLiveSetting(_status, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
+        AutomationProperties.SetLiveSetting(_feedback, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
         _plot.Draw += (_, args) =>
         {
             if (_shown is not null) DrawPlot(args.DrawingSession, _shown, (float)_plot.ActualWidth, (float)_plot.ActualHeight,
@@ -83,14 +103,18 @@ internal sealed class ExperimentPresentationWindow : Window
         layout.ActualThemeChanged += (_, _) => ApplyTheme();
         Content = layout;
         host.ConfigureNormalWindow(this, 960, 700);
-        WindowFrame.Attach(this, layout).UseMica();
+        var frame = WindowFrame.Attach(this, layout).UseMica();
+        PresentationFullScreen.Attach(this, frame, _fullScreen);
+        _host.TargetChanged += Refresh;
         Closed += (_, _) =>
         {
             _closed = true;
+            _host.TargetChanged -= Refresh;
             _lifetime.Cancel();
             _lifetime.Dispose();
             _plot.RemoveFromVisualTree();
             _shown = _latest = null;
+            _samples.Content = null;
             disconnect();
         };
         SetStatus();
@@ -105,10 +129,10 @@ internal sealed class ExperimentPresentationWindow : Window
                 _busy = true;
                 Refresh();
                 try { await action(); }
-                catch (OperationCanceledException) when (_closed) { }
+                catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
                 catch (Exception error) when (error is IOException or InvalidOperationException or UnauthorizedAccessException
                     or System.Runtime.InteropServices.COMException or ArgumentException or System.Net.Http.HttpRequestException)
-                { if (!_closed) _status.Text = Loc.T("app.inkCast.failed"); }
+                { if (!_closed && !_lifetime.IsCancellationRequested) _feedback.Text = Loc.T("app.inkCast.failed"); }
                 finally { _busy = false; if (!_closed) Refresh(); }
             };
             controls.Children.Add(button);
@@ -125,10 +149,20 @@ internal sealed class ExperimentPresentationWindow : Window
         Refresh();
     }
 
-    internal void StreamEnded(string status)
+    internal void StreamEnded(string status, bool discard = false)
     {
         if (_closed) return;
         _ended = true;
+        _latest = null;
+        if (discard)
+        {
+            _lifetime.Cancel();
+            _shown = null;
+            _heading.Text = Title;
+            _summary.Text = _feedback.Text = "";
+            ShowData(false);
+            _plot.Invalidate();
+        }
         _status.Text = Loc.T(status);
         Refresh();
     }
@@ -151,10 +185,13 @@ internal sealed class ExperimentPresentationWindow : Window
 
     private void Refresh()
     {
+        if (_closed) return;
         _freeze.Content = Loc.T(_frozen ? "modules.other.visualizer.toolbar.resumeLive" : "modules.other.visualizer.toolbar.freeze");
         _freeze.IsEnabled = _shown is not null && !_busy && !_ended;
-        bool canUseChart = _shown is not null && (_frozen || _ended) && !_busy;
-        _insert.IsEnabled = canUseChart && _actions is not null && _target?.Kind == "board";
+        bool canUseChart = _shown is not null && !_busy;
+        _insert.IsEnabled = canUseChart && _actions is not null && _host.CaptureTarget() is { Kind: "board", CanEdit: true };
+        _viewData.Content = Loc.T(_showingData ? "app.presentation.viewChart" : "app.presentation.viewSamples");
+        _viewData.IsEnabled = _exportCsv.IsEnabled = canUseChart;
         _disconnect.IsEnabled = !_ended;
         if (_share is not null) _share.IsEnabled = canUseChart && _ended;
     }
@@ -162,7 +199,7 @@ internal sealed class ExperimentPresentationWindow : Window
     private async Task InsertAsync()
     {
         var frame = _shown;
-        if (frame is null || !(_frozen || _ended) || _actions is null) return;
+        if (frame is null || _actions is null || _host.CaptureTarget() is not { Kind: "board", CanEdit: true } board) return;
         var token = _lifetime.Token;
         const int width = 960;
         int height = 150 + 105 * frame.Channels.Length;
@@ -178,8 +215,61 @@ internal sealed class ExperimentPresentationWindow : Window
         using var stream = memory.AsStreamForRead();
         byte[] png = new byte[checked((int)memory.Size)];
         await stream.ReadExactlyAsync(png, token);
-        if (!_closed) _status.Text = Loc.T(_actions.InsertPresentationImage(_target, Title + ".png", png, width, height)
+        token.ThrowIfCancellationRequested();
+        _feedback.Text = Loc.T(_actions.InsertPresentationImage(board, Title + ".png", png, width, height)
             ? "app.inkCast.insertedMedia" : "app.inkCast.boardChanged");
+    }
+
+    private void ShowData(bool visible)
+    {
+        _showingData = visible && _shown is not null;
+        _samples.Visibility = _showingData ? Visibility.Visible : Visibility.Collapsed;
+        _plot.Visibility = _showingData ? Visibility.Collapsed : Visibility.Visible;
+        _samples.Content = _showingData ? BuildTable(_shown) : null;
+        if (!_showingData) return;
+        _samples.ChangeView(0, 0, null, disableAnimation: true);
+        _frozen = true;
+        if (!_ended) SetStatus();
+    }
+
+    private static Grid BuildTable(ExperimentFrame frame)
+    {
+        var table = new Grid { ColumnSpacing = 18, RowSpacing = 6, Padding = new Thickness(4, 0, 12, 8) };
+        string[] headers = ExperimentTable.Headers(frame);
+        for (int column = 0; column < headers.Length; column++)
+            table.ColumnDefinitions.Add(new() { Width = GridLength.Auto, MinWidth = 72 });
+        for (int row = 0; row <= frame.X.Length; row++)
+        {
+            table.RowDefinitions.Add(new() { Height = GridLength.Auto });
+            for (int column = 0; column < headers.Length; column++)
+            {
+                double[] values = column == 0 ? frame.X : frame.Channels[column - 1].Values;
+                var cell = new TextBlock
+                {
+                    Text = row == 0 ? headers[column] : values[row - 1].ToString("R", CultureInfo.CurrentCulture),
+                    FontWeight = row == 0 ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal,
+                    IsTextSelectionEnabled = true,
+                };
+                Grid.SetRow(cell, row);
+                Grid.SetColumn(cell, column);
+                table.Children.Add(cell);
+            }
+        }
+        return table;
+    }
+
+    private async Task ExportCsvAsync()
+    {
+        if (_shown is not { } frame) return;
+        var token = _lifetime.Token;
+        var picker = new FileSavePicker { SuggestedFileName = "experiment" };
+        picker.FileTypeChoices.Add("CSV", new List<string> { ".csv" });
+        InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
+        var file = await picker.PickSaveFileAsync().AsTask(token);
+        token.ThrowIfCancellationRequested();
+        if (file is null) return;
+        await ExperimentTable.SaveAsync(file, frame, token);
+        if (!_closed && !token.IsCancellationRequested) _feedback.Text = Loc.T("app.presentation.csvSaved");
     }
 
     private static void DrawPlot(CanvasDrawingSession canvas, ExperimentFrame frame, float width, float height, bool dark, bool includeTitle)
@@ -206,7 +296,7 @@ internal sealed class ExperimentPresentationWindow : Window
             float yBottom = laneTop + laneHeight - 5;
             if (yTop >= yBottom) continue;
             var (minY, maxY) = Range(channel.Values);
-            canvas.DrawText(AxisName(channel.Name, channel.Unit), left, laneTop, color, label);
+            canvas.DrawText(ExperimentTable.AxisName(channel.Name, channel.Unit), left, laneTop, color, label);
             canvas.DrawText(Format(maxY), 4, yTop - 3, foreground, label);
             if (yBottom - yTop >= 30) canvas.DrawText(Format(minY), 4, yBottom - 14, foreground, label);
             canvas.DrawLine(left, yTop, right, yTop, grid);
@@ -231,7 +321,7 @@ internal sealed class ExperimentPresentationWindow : Window
         label.HorizontalAlignment = CanvasHorizontalAlignment.Right;
         canvas.DrawText(Format(maxX), left, plotBottom, right - left, 20, foreground, label);
         label.HorizontalAlignment = CanvasHorizontalAlignment.Center;
-        canvas.DrawText(AxisName(frame.XName, frame.XUnit), left, plotBottom + 22, right - left, 24, foreground, label);
+        canvas.DrawText(ExperimentTable.AxisName(frame.XName, frame.XUnit), left, plotBottom + 22, right - left, 24, foreground, label);
     }
 
     private static (double Min, double Max) Range(double[] values)
@@ -242,6 +332,5 @@ internal sealed class ExperimentPresentationWindow : Window
         return (min - padding, max + padding);
     }
 
-    private static string AxisName(string name, string unit) => string.IsNullOrWhiteSpace(unit) ? name : $"{name} ({unit})";
     private static string Format(double value) => value.ToString("G5", CultureInfo.CurrentCulture);
 }
