@@ -11,12 +11,16 @@ import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
+import android.os.Build
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
+import android.view.Window
+import android.view.WindowInsetsController
 import android.widget.LinearLayout
 import android.widget.TextView
+import hehs.inkcanvas.qiqi.board.InkTaper
 import org.json.JSONObject
 import kotlin.math.roundToInt
 
@@ -33,6 +37,13 @@ internal class InkUi(val context: Context, val strings: InkStrings, useFilled: B
     val accent = Color.parseColor(if (dark) "#60CDFF" else "#0067C0")
     val highlight = Color.parseColor(if (dark) "#363E5769" else "#1A0067C0")
     val danger = Color.parseColor(if (dark) "#FFB4AB" else "#B42318")
+    // A reader can itself open another feature, such as the PDF page organizer.
+    // The panel in front is the one to dim when a sheet opens.
+    private val panels = mutableListOf<View>()
+    val frontPanel: View? get() = panels.lastOrNull()
+    fun showPanel(panel: View) { panels.add(panel) }
+    fun hidePanel(panel: View) { panels.remove(panel) }
+
     private val iconFace = Typeface.createFromAsset(context.assets,
         if (useFilled) "FluentSystemIcons.ttf" else "FluentSystemIcons-Regular.ttf")
     private val icons = context.assets.open("icon-map.json").bufferedReader().use { reader ->
@@ -64,6 +75,21 @@ internal class InkUi(val context: Context, val strings: InkStrings, useFilled: B
     }
 
     fun tr(key: String, vararg args: Any) = strings.text(key, *args)
+
+    /** Dialog windows own their system icon contrast, including on Android 8–10. */
+    @Suppress("DEPRECATION")
+    fun styleSystemBars(window: Window) {
+        if (Build.VERSION.SDK_INT >= 30) {
+            val light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+                WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+            window.insetsController?.setSystemBarsAppearance(if (dark) 0 else light, light)
+        } else {
+            val light = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+            val decor = window.decorView
+            val previous = decor.systemUiVisibility
+            decor.systemUiVisibility = if (dark) previous and light.inv() else previous or light
+        }
+    }
 
     fun round(fill: Int, radius: Int = 10, stroke: Int? = null) = GradientDrawable().apply {
         setColor(fill)
@@ -106,6 +132,9 @@ internal class InkUi(val context: Context, val strings: InkStrings, useFilled: B
         setTextSize(TypedValue.COMPLEX_UNIT_DIP, size)
         includeFontPadding = false
         layoutDirection = View.LAYOUT_DIRECTION_LTR
+        if (strings.direction == View.LAYOUT_DIRECTION_RTL && (name == "ChevronLeft" || name == "ChevronRight")) {
+            scaleX = -1f
+        }
         gravity = Gravity.CENTER
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
     }
@@ -123,7 +152,15 @@ internal class InkUi(val context: Context, val strings: InkStrings, useFilled: B
         elevation = context.dp(6).toFloat()
     }
 
-    fun swatch(color: Int, selected: Boolean, diameter: Int = 30, click: () -> Unit) = row().apply {
+    fun commandBar(vertical: Boolean = false) = bar(vertical).apply {
+        background = round(if (dark) surface else card, 8, border)
+        elevation = context.dp(2).toFloat()
+        // Own gestures that start in padding or on a separator, including drags off the bar.
+        isClickable = true
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+
+    fun swatch(color: Int, selected: Boolean, diameter: Int = 30, marker: Boolean = false, click: () -> Unit) = row().apply {
         val name = hexColor(color)
         isSelected = selected
         isFocusable = true
@@ -132,8 +169,8 @@ internal class InkUi(val context: Context, val strings: InkStrings, useFilled: B
         background = clickable(if (selected) highlight else Color.TRANSPARENT)
         val dot = icon(if (selected) "CheckMark" else "", 17f,
             if (Color.luminance(color) > .35f) Color.BLACK else Color.WHITE)
-        dot.background = round(color, 28, border)
-        addView(dot, context.dp(diameter), context.dp(diameter))
+        dot.background = round(color, if (marker) 5 else 28, border)
+        addView(dot, context.dp(if (marker) diameter + 8 else diameter), context.dp(if (marker) diameter - 6 else diameter))
         setOnClickListener { click() }
     }
 
@@ -161,7 +198,8 @@ internal class InkUi(val context: Context, val strings: InkStrings, useFilled: B
             else -> Color.TRANSPARENT
         })
         val tint = color ?: if (selected) accent else text
-        if (glyph.isNotEmpty()) addView(icon(glyph, if (stacked) 23f else 21f, tint))
+        if (glyph == "InkWashStroke") addView(InkStrokeIcon(context, InkTaper.INK_WASH, tint), context.dp(26), context.dp(22))
+        else if (glyph.isNotEmpty()) addView(icon(glyph, if (stacked) 23f else 21f, tint))
         if (caption) {
             val title = label(label, if (stacked) 11f else 14f, tint, selected).apply {
                 gravity = Gravity.CENTER

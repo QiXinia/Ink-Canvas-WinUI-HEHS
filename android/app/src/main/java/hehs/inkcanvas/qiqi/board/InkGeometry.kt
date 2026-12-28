@@ -1,42 +1,9 @@
 package hehs.inkcanvas.qiqi.board
 
-import kotlin.math.PI
 import kotlin.math.abs
-import kotlin.math.ceil
-import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.sin
 import kotlin.math.sqrt
-
-internal val InkTool.isShape get() = this in InkTool.LINE..InkTool.ARROW
-
-internal fun shapePoints(tool: InkTool, from: Vec, to: Vec, width: Float): List<Sample> {
-    val rect = Box.between(from, to)
-    val center = rect.center
-    val path = when (tool) {
-        InkTool.LINE -> listOf(from, to)
-        InkTool.RECTANGLE -> rect.corners().let { it + it.first() }
-        InkTool.TRIANGLE -> listOf(Vec(center.x, rect.top), Vec(rect.right, rect.bottom),
-            Vec(rect.left, rect.bottom), Vec(center.x, rect.top))
-        InkTool.ELLIPSE -> {
-            val count = ceil(PI * (rect.width + rect.height) / 8).toInt().coerceIn(48, 512)
-            List(count + 1) { i ->
-                val angle = (i % count) * (PI.toFloat() * 2 / count)
-                center + Vec(cos(angle) * rect.width / 2, sin(angle) * rect.height / 2)
-            }
-        }
-        InkTool.ARROW -> {
-            val delta = to - from
-            val distance = max(.01f, delta.length())
-            val back = delta * min(.4f, max(12f, width * 4f) / distance)
-            val wing = Vec(-back.y, back.x) * .48f
-            listOf(from, to, to - back + wing, to, to - back - wing)
-        }
-        else -> emptyList()
-    }
-    return path.mapIndexed { i, p -> Sample(pos = p, width = width, time = i * 8L) }
-}
 
 private fun Vec.dot(other: Vec) = x * other.x + y * other.y
 private fun Vec.cross(other: Vec) = x * other.y - y * other.x

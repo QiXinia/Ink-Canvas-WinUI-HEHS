@@ -24,6 +24,8 @@
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard|uiMode|density|fontScale|layoutDirection|locale"
             android:exported="true"
             android:excludeFromRecents="true"
-            android:resizeableActivity="true" />
+            android:resizeableActivity="true">
+            <meta-data android:name="hehs.inkcanvas.qiqi.livescan.presentationV1" android:value="true" />
+        </activity>
     </application>
 </manifest>

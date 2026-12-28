@@ -184,7 +184,18 @@ class FeatureUiTest {
         assertEquals(Color.TRANSPARENT, topColor())
         view.fitWidth()
         assertEquals(Color.RED, topColor())
+        for (swipe in 0..1) {
+            val start = 1000L + swipe * 300L
+            listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP).forEachIndexed { i, action ->
+                val event = MotionEvent.obtain(start, start + i * 70L, action, 210f, if (i == 0) 216f else 14f, 0)
+                try { view.onTouchEvent(event) } finally { event.recycle() }
+            }
+        }
+        assertEquals(Color.BLUE, topColor())
+        view.layout(0, 0, 440, 190)
+        assertEquals(Color.BLUE, topColor())
         view.layout(0, 0, 300, 420)
+        assertEquals(Color.BLUE, topColor())
         view.setPage(page())
         assertEquals(Color.RED, topColor())
         view.resetZoom()
@@ -225,6 +236,9 @@ class FeatureUiTest {
                 it.text.toString() == host.str("app.office.omittedInk")
             })
             sheet().tap(host.str("dialogs.common.cancel"))
+            window.cancel()
+            settle()
+            assertTrue(window.isShowing && !ink.active && ink.dirty)
             window.cancel()
             settle()
             sheet().tap(host.str("app.menu.saveAnnotatedPdf"))
@@ -475,6 +489,9 @@ class FeatureUiTest {
             assertTrue(fixture.entries.isEmpty())
             window.cancel()
             settle()
+            assertTrue(window.isShowing && !preview.ink!!.active && preview.ink!!.dirty)
+            window.cancel()
+            settle()
             assertNotNull(sheet().find(host.str("app.courseware.saveAsDocx")))
         } finally { reader.close(); source.delete() }
     }
@@ -624,7 +641,7 @@ class FeatureUiTest {
                 host.layout = BoardLayout.forSize(width, height)
                 reader.layoutChanged()
                 capture(window, "compact-word-$width")
-                for (key in listOf(host.ui.annotationLabel(true), insert, save, host.str("dialogs.common.close"),
+                for (key in listOf(host.ui.annotationLabel(true), insert, save, host.str("dialogs.common.back"),
                     host.str("app.courseware.previousPage"), host.str("board.more.title"))) {
                     val button = checkNotNull(root.find(key))
                     val bounds = android.graphics.Rect(0, 0, button.width, button.height)
@@ -634,11 +651,13 @@ class FeatureUiTest {
                             android.graphics.Rect(0, 0, root.width, root.height).contains(bounds))
                 }
             }
-            root.tap(host.str("dialogs.common.close"))
+            root.tap(host.str("dialogs.common.back"))
+            assertFalse(ink.active)
+            root.tap(host.str("dialogs.common.back"))
             sheet().tap(save)
             assertTrue(window.isShowing && ink.dirty)
             host.destination = Uri.fromFile(export)
-            root.tap(host.str("dialogs.common.close"))
+            root.tap(host.str("dialogs.common.back"))
             sheet().tap(save)
             await { replay.closed }
             assertTrue(export.readText(Charsets.ISO_8859_1).contains("/InkCanvasData"))

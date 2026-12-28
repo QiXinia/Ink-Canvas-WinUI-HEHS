@@ -8,6 +8,9 @@ internal object OfficeContract {
     const val MAX_DOCUMENT = 50331648
     const val MAX_FRAME = 8388608
     const val MAX_PAGES = 1000
+    const val MAX_PDF_DOCUMENT = 226492416
+    const val MAX_PDF_PAGES = 2000
+    const val MAX_PDF_REVISION = 16777216
     const val SCAN_PAGE_LIMIT = 24
     const val SCAN_PAGE_CHARS = 8388608
     const val SCAN_TEXT_LIMIT = 41943040

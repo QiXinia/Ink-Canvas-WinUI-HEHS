@@ -2,8 +2,10 @@ package hehs.inkcanvas.qiqi.plugins
 
 import android.graphics.Canvas
 import android.graphics.Color
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.provider.OpenableColumns
 import android.text.InputFilter
 import android.text.InputType
 import android.view.View
@@ -32,6 +34,8 @@ internal class InkCastPlugin(
     private var remote: Pages? = null
     private var pairing = false
     private var takingPhoto = false
+    private var showingCamera = false
+    private var sendingFrame = false
     private var closed = false
     private var generation = 0
     private fun s(key: String) = host.str(key)
@@ -44,6 +48,9 @@ internal class InkCastPlugin(
             val forward = if (host.ui.strings.direction == View.LAYOUT_DIRECTION_RTL) "ChevronLeft" else "ChevronRight"
             choices(InkChoice(s("app.inkCast.pages"), forward, selected = true) {
                 pair(session, pagesOnly = true)
+            }, columns = 1)
+            choices(InkChoice(s("app.inkCast.sendMedia"), forward) {
+                pair(session, pagesOnly = false)
             }, columns = 1)
             section(s("app.inkCast.file") + " · .inkaction.json")
             text(s("app.inkCast.notice"))
@@ -79,6 +86,9 @@ internal class InkCastPlugin(
         timer.removeCallbacksAndMessages(null)
         pairing = false
         takingPhoto = false
+        if (showingCamera) host.stopLivePresentation()
+        showingCamera = false
+        sendingFrame = false
         remote = null
         closeSheet()
         client?.close()
@@ -256,10 +266,30 @@ internal class InkCastPlugin(
             InkCastMode.PUSH -> "controls.assistant.send"
             InkCastMode.PULL -> "app.inkCast.receive"
             InkCastMode.PAGES -> "app.inkCast.pageConnect"
+            InkCastMode.MEDIA -> "app.inkCast.sendMedia"
+            InkCastMode.LIVE -> "app.inkCast.liveStart"
+        }
+        if (peer.mode == InkCastMode.MEDIA) {
+            panel(s(action)) {
+                text("Windows · $endpoint")
+                text(s("app.inkCast.mediaHint"))
+                choices(
+                    InkChoice(s("app.inkCast.chooseMedia"), "OpenFile", selected = true) { chooseMedia(session, peer, endpoint, false) },
+                    InkChoice(s("app.inkCast.takeMedia")) { chooseMedia(session, peer, endpoint, true) },
+                    columns = 1
+                )
+            }
+            return
+        }
+        if (peer.mode == InkCastMode.LIVE && !host.hasLivePresentation()) {
+            cancel()
+            host.message(s("app.inkCast.liveScanRequired"))
+            return
         }
         panel(s(if (pages) "app.inkCast.pages" else "app.inkCast.title")) {
             text((if (pages) "Windows" else s("app.inkCast.address")) + " · " + endpoint)
-            text(s(if (pages) "app.inkCast.pageHint" else "app.inkCast.notice"))
+            text(s(if (pages) "app.inkCast.pageHint" else if (peer.mode == InkCastMode.LIVE)
+                "app.inkCast.mediaHint" else "app.inkCast.notice"))
             if (outgoing.isNotEmpty()) text(summary(outgoing))
             choices(InkChoice(s(action), selected = true) {
                 connect(session, peer, endpoint, outgoing)
@@ -267,12 +297,44 @@ internal class InkCastPlugin(
         }
     }
 
-    private fun connect(session: Int, peer: InkCastInvitation, endpoint: String, strokes: List<Stroke>) {
+    private fun chooseMedia(session: Int, peer: InkCastInvitation, endpoint: String, takePhoto: Boolean) {
+        closeSheet()
+        takingPhoto = true // Keep the pending ticket while a system camera or file picker is visible.
+        if (takePhoto) host.capturePhoto { file ->
+            if (active(session)) takingPhoto = false
+            if (!active(session) || file == null) {
+                file?.delete()
+                if (active(session)) review(session, peer, false)
+            } else background(session, "app.inkCast.invalid", {
+                try { file.inputStream().use { InkCastMedia.fromFile("Photo.jpg", it) } }
+                finally { file.delete() }
+            }) { connect(session, peer, endpoint, emptyList(), it) }
+        } else host.pick(listOf("image/jpeg", "image/png", "application/pdf")) { uri ->
+            if (active(session)) takingPhoto = false
+            if (uri == null) {
+                if (active(session)) review(session, peer, false)
+            } else background(session, "app.inkCast.invalid", { readMedia(uri) }) {
+                connect(session, peer, endpoint, emptyList(), it)
+            }
+        }
+    }
+
+    private fun readMedia(uri: Uri): InkCastMedia {
+        val resolver = activity.contentResolver
+        val name = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+            if (it.moveToFirst()) it.getString(0) else null
+        }.orEmpty()
+        return requireNotNull(resolver.openInputStream(uri)).use { InkCastMedia.fromFile(name, it) }
+    }
+
+    private fun connect(session: Int, peer: InkCastInvitation, endpoint: String, strokes: List<Stroke>, media: InkCastMedia? = null) {
         if (!active(session) || client != null) return
         val connection = newLink()
         client = connection
         val pages = peer.mode == InkCastMode.PAGES
-        fun waiting(number: String) = panel(s(if (pages) "app.inkCast.pages" else "app.inkCast.title")) {
+        val presenting = peer.mode == InkCastMode.MEDIA || peer.mode == InkCastMode.LIVE
+        fun waiting(number: String) = panel(s(if (pages) "app.inkCast.pages" else if (presenting)
+            "app.inkCast.sendMedia" else "app.inkCast.title")) {
             text((if (pages) "Windows" else s("app.inkCast.address")) + " · " + endpoint)
             if (number.isNotEmpty()) {
                 add(host.ui.label(number, 32f, host.ui.accent, true))
@@ -284,6 +346,19 @@ internal class InkCastPlugin(
             activity.runOnUiThread { if (active(session) && client === connection) waiting(number) }
         }
         waiting("")
+        if (presenting) {
+            background(session, "app.inkCast.failed", {
+                connection.openPresentation(peer, ::verify)
+                if (media != null) connection.present(media, live = false)
+            }) {
+                if (peer.mode == InkCastMode.LIVE) startCameraPresentation(session, connection)
+                else {
+                    cancel()
+                    host.message(s("app.inkCast.receivedMedia"))
+                }
+            }
+            return
+        }
         if (pages) {
             background(session, "app.inkCast.failed", { connection.openPages(peer, ::verify) }) { initial ->
                 timer.removeCallbacksAndMessages(null)
@@ -309,6 +384,27 @@ internal class InkCastPlugin(
             cancel()
             if (incoming != null) preview(incoming) else host.message(s("app.inkCast.sent"))
         }
+    }
+
+    private fun startCameraPresentation(session: Int, connection: InkCastLink) {
+        takingPhoto = true
+        showingCamera = true
+        timer.removeCallbacksAndMessages(null)
+        timer.postDelayed({ if (active(session)) cancel() }, InkCastPageState.MAX_SESSION_MS)
+        closeSheet()
+        host.startLivePresentation({ jpeg ->
+            if (active(session) && showingCamera && !sendingFrame) {
+                sendingFrame = true
+                background(session, "app.inkCast.failed", {
+                    connection.present(InkCastMedia(4, "", jpeg), live = true)
+                }) { sendingFrame = false }
+            }
+        }, {
+            if (active(session)) {
+                showingCamera = false
+                cancel()
+            }
+        })
     }
 
     /** Only the approved channel and last response live as long as the foreground controls. */

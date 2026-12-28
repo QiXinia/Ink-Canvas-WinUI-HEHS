@@ -11,15 +11,20 @@ import android.text.InputFilter
 import android.text.TextWatcher
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.widget.LinearLayout
 import hehs.inkcanvas.qiqi.board.BrushDynamics
-import hehs.inkcanvas.qiqi.board.InkBoard
 import hehs.inkcanvas.qiqi.board.InkPainter
 import hehs.inkcanvas.qiqi.board.InkStyle
+import hehs.inkcanvas.qiqi.board.InkTaper
 import hehs.inkcanvas.qiqi.board.Sample
 import hehs.inkcanvas.qiqi.board.Stroke
 import hehs.inkcanvas.qiqi.board.Vec
 import kotlin.math.PI
 import kotlin.math.min
+import kotlin.math.roundToInt
+import kotlin.math.roundToLong
 import kotlin.math.sin
 
 internal fun hexColor(value: Int) = "#%06X".format(java.util.Locale.ROOT, value and 0xFFFFFF)
@@ -30,32 +35,39 @@ internal fun parseInkColor(value: String): Int? {
     return digits.toInt(16) or 0xff000000.toInt()
 }
 
-/** Real brush filtering, taper and Ink Wash geometry rendered at the selected nib size. */
-internal class InkSamplePreview(context: Context) : View(context) {
+/** Matches the Windows sample geometry and uses the same brush as handwriting. */
+internal class InkSamplePreview(context: Context, private val dark: Boolean, private val marker: Boolean = false) : View(context) {
     private val painter = InkPainter()
+    private val checks = Paint()
     private var sample: Stroke? = null
     private var style = InkStyle()
 
-    fun refresh(board: InkBoard) {
-        style = board.style(board.tool).copy(seed = 411)
+    fun refresh(brush: InkStyle) {
+        val updated = brush.copy(seed = 137)
+        if (style == updated) return
+        style = updated
         sample = null
-        invalidate()
+        postInvalidateOnAnimation()
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), resolveSize(context.dp(78), heightMeasureSpec))
+        setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), resolveSize(context.dp(if (marker) 80 else 60), heightMeasureSpec))
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) { sample = null }
 
     private fun create(width: Float, height: Float): Stroke {
-        val pen = BrushDynamics(style)
-        val inset = min(width * .18f, 15f + style.width * .5f)
-        val amplitude = (height - style.width).coerceAtLeast(10f) * .29f
-        for (i in 0..132) {
-            val t = i / 132f
-            val y = height / 2f + amplitude * sin(4.3 * PI * t + .6).toFloat()
-            pen.add(Sample(Vec(inset + t * (width - inset * 2), y), time = 6L * i))
+        val pen = BrushDynamics(style, filterPositions = false)
+        val inset = (style.width / 2f + 4).coerceIn(0f, width * .35f).coerceAtLeast(min(8f, width * .35f))
+        val amplitude = (height / 2f - style.width / 2f - 8).coerceIn(0f, 12f)
+        var time = 0f
+        var previous: Vec? = null
+        for (i in 0..40) {
+            val t = i / 40f
+            val point = Vec(inset + (width - inset * 2) * t, height / 2f + amplitude * sin(2 * PI * t).toFloat())
+            previous?.let { time += point.distance(it) / (.08f + 2.5f * t * t) }
+            pen.add(Sample(point, time = time.roundToLong()))
+            previous = point
         }
         return Stroke(pen.samples, style, id = "brush-preview")
     }
@@ -64,13 +76,141 @@ internal class InkSamplePreview(context: Context) : View(context) {
         if (width <= 0 || height <= 0) return
         val scale = min(resources.displayMetrics.density, height / (style.width * 1.55f))
         val stroke = sample ?: create(width / scale, height / scale).also { sample = it }
-        canvas.drawColor(if (Color.luminance(style.color) > .64f && !style.highlighter) 0xff202937.toInt()
-            else 0xfff5f7fa.toInt())
+        val luminance = Color.luminance(style.color)
+        val darkChecks = luminance > .64f || dark && luminance > .08f
+        canvas.drawColor(if (darkChecks) 0xff2b333f.toInt() else 0xffe7ebf2.toInt())
+        checks.color = if (darkChecks) 0xff3b4553.toInt() else 0xffd2d9e4.toInt()
+        val size = context.dp(12).coerceAtLeast(1)
+        for (top in 0 until height step size) {
+            for (left in (top % (size * 2)) until width step (size * 2)) {
+                canvas.drawRect(left.toFloat(), top.toFloat(), (left + size).toFloat(), (top + size).toFloat(), checks)
+            }
+        }
         val state = canvas.save()
         canvas.scale(scale, scale)
         painter.draw(canvas, stroke)
         canvas.restoreToCount(state)
     }
+}
+
+/** The 96 × 32 icons from the Windows picker are strokes, including the layered ink-wash sample. */
+internal class InkStrokeIcon(context: Context, taper: InkTaper, tint: Int, elliptical: Boolean? = null) : View(context) {
+    private val painter = InkPainter()
+    private var ink = sample(taper, tint, elliptical)
+
+    init { importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
+
+    fun tint(color: Int) {
+        if (ink.style.color == color) return
+        ink = ink.copy(style = ink.style.copy(color = color))
+        invalidate()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val scale = min(width / 96f, height / 32f)
+        val saved = canvas.save()
+        canvas.translate((width - 96 * scale) / 2f, (height - 32 * scale) / 2f)
+        canvas.scale(scale, scale)
+        painter.draw(canvas, ink)
+        canvas.restoreToCount(saved)
+    }
+
+    private fun sample(taper: InkTaper, color: Int, elliptical: Boolean?): Stroke {
+        val style = InkStyle(color, if (elliptical == null) 8f else 23f, taper,
+            elliptical = elliptical == true, seed = 137)
+        val samples = if (elliptical != null) listOf(Sample(Vec(48f, 16f), width = style.width)) else {
+            val brush = BrushDynamics(style, filterPositions = false)
+            var time = 0f
+            for (index in 0..32) {
+                val t = index / 32f
+                time += 20 - 17 * t
+                brush.add(Sample(Vec(6 + 84 * t, 16 + sin(2 * PI * t).toFloat() * 6), time = time.roundToLong()))
+            }
+            brush.samples
+        }
+        return Stroke(samples, style, id = "ink-picker-preview")
+    }
+}
+
+private val inkStyleKeys = listOf(
+    InkTaper.TAIL to "tail", InkTaper.VELOCITY to "velocity", InkTaper.NONE to "none",
+    InkTaper.SMOOTH to "smooth", InkTaper.SOFT to "soft", InkTaper.NATURAL to "natural",
+    InkTaper.CALLIGRAPHY to "calligraphy", InkTaper.INK_WASH to "inkWash"
+)
+
+internal fun InkSheet.strokeStyles(ui: InkUi, current: InkTaper, select: (InkTaper) -> Unit) {
+    section(ui.tr("controls.penPalette.inkStyle"))
+    add(strokePicker(ui, inkStyleKeys.map { (taper, key) -> taper to ui.tr("settings.inkOptions.style.$key") },
+        current, 4, 64, tooltip = { _, index -> ui.tr("controls.penStylePicker.desc$index") },
+        icon = { taper -> InkStrokeIcon(ui.context, taper, ui.text) }, select = select))
+}
+
+internal fun InkSheet.nibStyles(ui: InkUi, elliptical: Boolean, select: (Boolean) -> Unit): View {
+    val group = ui.row(true).apply {
+        addView(ui.label(ui.tr("controls.penPalette.nib"), 12f, ui.secondary, true).apply {
+            setPaddingRelative(ui.context.dp(7), ui.context.dp(12), ui.context.dp(7), ui.context.dp(4))
+        }, MATCH_PARENT, WRAP_CONTENT)
+        addView(strokePicker(ui,
+            listOf(false to ui.tr("controls.penPalette.round"), true to ui.tr("controls.penPalette.slantedEllipse")),
+            elliptical, 2, 84, tooltip = { _, _ -> "" },
+            icon = { slanted -> InkStrokeIcon(ui.context, InkTaper.NONE, ui.text, slanted) }, select = select),
+            MATCH_PARENT, WRAP_CONTENT)
+    }
+    add(group)
+    return group
+}
+
+private fun <T> strokePicker(
+    ui: InkUi, items: List<Pair<T, String>>, current: T, columns: Int, cell: Int,
+    tooltip: (T, Int) -> String, icon: (T) -> InkStrokeIcon, select: (T) -> Unit
+): View {
+    val context = ui.context
+    val fontScale = context.resources.configuration.fontScale.coerceIn(1f, 2f)
+    val grid = InkGrid(context, columns, (cell * fontScale).roundToInt(), spacingDp = 4).apply {
+        layoutDirection = ui.strings.direction
+    }
+    val update = linkedMapOf<T, (Boolean) -> Unit>()
+    var selected = current
+    for ((index, item) in items.withIndex()) {
+        val (option, name) = item
+        val graphic = icon(option)
+        val label = ui.label(name, 11f).apply {
+            gravity = android.view.Gravity.CENTER
+            maxLines = 2
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        val button = ui.row(true).apply {
+            minimumHeight = context.dp(52)
+            setPadding(context.dp(4), context.dp(4), context.dp(4), context.dp(4))
+            contentDescription = name
+            tooltipText = listOf(name, tooltip(option, index)).filter { it.isNotEmpty() }.joinToString("\n")
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+            isFocusable = true
+            addView(graphic, MATCH_PARENT, context.dp(22))
+            addView(label, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            setOnClickListener {
+                if (option != selected) {
+                    update.getValue(selected)(false)
+                    update.getValue(option)(true)
+                    selected = option
+                    select(option)
+                }
+            }
+        }
+        update[option] = { active ->
+            button.isSelected = active
+            val selectedFill = if (ui.dark) 0xff176aaf.toInt() else ui.accent
+            button.background = ui.clickable(if (active) selectedFill else ui.card, 6,
+                if (active) selectedFill else ui.border)
+            val color = if (active) Color.WHITE else ui.text
+            graphic.tint(color)
+            label.setTextColor(color)
+        }
+        update.getValue(option)(option == current)
+        grid.addView(button)
+    }
+    return grid
 }
 
 /** Saturation/value plane and a separate hue rail. The hex field provides keyboard access. */
@@ -175,13 +315,20 @@ private fun BoardMenus.storeColors(values: List<Int>) {
 
 internal fun BoardMenus.inkColor(color: Int) {
     board.inkColor = color
+    if (drawingShape) board.invalidate()
     host.chrome.refresh()
 }
 
-internal fun BoardMenus.editColor(original: Int? = null) {
+internal fun BoardMenus.editColor(
+    original: Int? = null,
+    initialColor: Int = board.inkColor,
+    back: (() -> Unit)? = null,
+    applyColor: (Int) -> Unit = ::inkColor
+) {
     val colors = customColors().toMutableList()
-    val initial = original ?: board.inkColor
+    val initial = original ?: initialColor
     host.sheet(tr("dialogs.color.header")) {
+        parent(back)
         val field = InkColorField(host).apply {
             contentDescription = tr("dialogs.color.accessible")
             select(initial)
@@ -220,14 +367,15 @@ internal fun BoardMenus.editColor(original: Int? = null) {
             }
         })
         choices(
-            InkChoice(tr("board.common.cancel")) { dismiss() },
+            InkChoice(tr("board.common.cancel")) { dismiss(); back?.invoke() },
             InkChoice(tr("board.common.confirm"), "CheckMark", color = ui.accent) {
                 val color = parseInkColor(input.text.toString())
                 if (color == null) { input.error = "#RRGGBB"; return@InkChoice }
                 if (original == null) colors.add(0, color) else colors[colors.indexOf(original)] = color
                 storeColors(colors)
-                inkColor(color)
+                applyColor(color)
                 dismiss()
+                back?.invoke()
             }
         )
         if (original != null) choices(
@@ -235,6 +383,7 @@ internal fun BoardMenus.editColor(original: Int? = null) {
                 colors.remove(original)
                 storeColors(colors)
                 dismiss()
+                back?.invoke()
             }, columns = 1
         )
     }

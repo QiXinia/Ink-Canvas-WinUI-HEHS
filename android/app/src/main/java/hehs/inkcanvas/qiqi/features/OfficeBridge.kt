@@ -35,7 +35,13 @@ internal interface RendererConnection : OfficeTransport, AutoCloseable {
 /** One local renderer per operation. Create/close on the UI thread, use from one serial worker.
  * No JS-to-Java object is exposed. Only named, packaged resources are accessible to documents.
  */
-internal class OfficeBridge(private val activity: Activity) : RendererConnection {
+internal data class LocalRendererAsset(val name: String, val type: String)
+
+internal class LocalDocumentWebView(
+    private val activity: Activity, private val entry: String, private val readyCheck: String,
+    private val dynamicResource: ((String, String, Boolean) -> WebResourceResponse?)? = null,
+    private val route: (String, String, Boolean) -> LocalRendererAsset?
+) : AutoCloseable {
     private val ready = CompletableFuture<Unit>()
     private val closed = AtomicBoolean(false)
     private val browser = WebView(activity)
@@ -68,24 +74,25 @@ internal class OfficeBridge(private val activity: Activity) : RendererConnection
 
                 override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse {
                     val target = request.url.toString()
-                    val name = OfficeRoute.asset(target, request.method, request.isForMainFrame)
-                    if (name != null) {
-                        val mime = OfficeContract.assets.getValue(name)
+                    val asset = route(target, request.method, request.isForMainFrame)
+                    if (asset != null) {
+                        val mime = asset.type
                         try {
                             return WebResourceResponse(mime, if (mime.startsWith("text/")) "utf-8" else null,
                                 200, "OK", mapOf("Cache-Control" to "no-store", "X-Content-Type-Options" to "nosniff"),
-                                assets.open(OfficeRoute.packagedName(name)))
+                                assets.open(asset.name))
                         } catch (_: IOException) {
                             // Missing packaged resources must never fall through to the network.
                         }
                     }
+                    dynamicResource?.invoke(target, request.method, request.isForMainFrame)?.let { return it }
                     return WebResourceResponse("text/plain", "utf-8", 404, "Not Found", emptyMap(),
                         ByteArrayInputStream(byteArrayOf()))
                 }
 
                 override fun onPageFinished(view: WebView, url: String) {
-                    if (url == OfficeContract.OFFICE_RENDERER_URL && !closed.get()) {
-                        view.evaluateJavascript("!!window.courseware && typeof window.courseware.open === 'function'") {
+                    if (url == entry && !closed.get()) {
+                        view.evaluateJavascript(readyCheck) {
                             if (it == "true") ready.complete(Unit)
                             else ready.completeExceptionally(IOException("Office renderer unavailable"))
                         }
@@ -105,7 +112,7 @@ internal class OfficeBridge(private val activity: Activity) : RendererConnection
         // An attached viewport is needed for Word pagination, font measurements and animation frames.
         val content = activity.findViewById<ViewGroup>(android.R.id.content)
         content.addView(browser, 0, ViewGroup.LayoutParams(1280, 1600))
-        browser.loadUrl(OfficeContract.OFFICE_RENDERER_URL)
+        browser.loadUrl(entry)
     }
 
     init {
@@ -118,7 +125,9 @@ internal class OfficeBridge(private val activity: Activity) : RendererConnection
         }
     }
 
-    private fun evaluate(expression: String): Any {
+    fun isClosed(): Boolean = closed.get()
+
+    fun evaluate(expression: String): Any {
         check(Looper.myLooper() !== Looper.getMainLooper())
         check(!closed.get())
         ready.get(30, TimeUnit.SECONDS)
@@ -142,6 +151,27 @@ internal class OfficeBridge(private val activity: Activity) : RendererConnection
         }
     }
 
+    override fun close() {
+        if (!closed.compareAndSet(false, true)) return
+        ready.cancel(false)
+        pending?.cancel(false)
+        activity.runOnUiThread {
+            (browser.parent as? ViewGroup)?.removeView(browser)
+            browser.destroy()
+        }
+    }
+}
+
+internal class OfficeBridge(activity: Activity) : RendererConnection {
+    private val renderer = LocalDocumentWebView(
+        activity, OfficeContract.OFFICE_RENDERER_URL,
+        "!!window.courseware && typeof window.courseware.open === 'function'"
+    ) { url, method, main ->
+        OfficeRoute.asset(url, method, main)?.let {
+            LocalRendererAsset(OfficeRoute.packagedName(it), OfficeContract.assets.getValue(it))
+        }
+    }
+
     override fun call(method: String, vararg args: Any): Any {
         require(method in OfficeContract.methods)
         val literals = args.joinToString(",") { value ->
@@ -156,7 +186,7 @@ internal class OfficeBridge(private val activity: Activity) : RendererConnection
                 else -> throw IllegalArgumentException("Invalid renderer argument")
             }
         }
-        return evaluate("window.courseware.$method($literals)")
+        return renderer.evaluate("window.courseware.$method($literals)")
     }
 
     override fun transfer(stream: InputStream, length: Long) {
@@ -190,7 +220,7 @@ internal class OfficeBridge(private val activity: Activity) : RendererConnection
                             if (chunk.length < OfficeContract.CHUNK) break
                         }
                     } finally {
-                        if (!closed.get()) call("clearResult")
+                        if (!renderer.isClosed()) call("clearResult")
                     }
                     return JSONTokener(result.toString()).nextValue() ?: JSONObject.NULL
                 }
@@ -202,13 +232,5 @@ internal class OfficeBridge(private val activity: Activity) : RendererConnection
         throw TimeoutException("Office renderer timed out")
     }
 
-    override fun close() {
-        if (!closed.compareAndSet(false, true)) return
-        ready.cancel(false)
-        pending?.cancel(false)
-        activity.runOnUiThread {
-            (browser.parent as? ViewGroup)?.removeView(browser)
-            browser.destroy()
-        }
-    }
+    override fun close() = renderer.close()
 }

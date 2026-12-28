@@ -32,14 +32,34 @@ class InkBoard @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
     var onDrawingStarted: (() -> Unit)? = null
     var onLimitReached: (() -> Unit)? = null
     var onVideoRequested: ((ByteArray, String) -> Unit)? = null
+    internal var onSingleShapeCommitted: (() -> Unit)? = null
+    internal var repeatShape = false
+        private set
+    internal var polygonSides = DEFAULT_POLYGON_SIDES
+        set(value) { field = value.coerceIn(POLYGON_SIDES) }
     var tool: InkTool = InkTool.PEN
         set(value) {
             if (field == value) return
             input.cancel()
+            repeatShape = false
             field = value
             if (value != InkTool.SELECT && value != InkTool.LASSO) editor.deselect()
             changed()
         }
+    internal fun armShape(value: InkTool, repeat: Boolean) {
+        check(value.isShape)
+        if (tool == value) input.cancel() else tool = value
+        repeatShape = repeat
+    }
+
+    internal fun finishShape() {
+        if (!repeatShape) onSingleShapeCommitted?.invoke() ?: run { tool = InkTool.PEN }
+    }
+
+    internal fun setShapeContinuous(enabled: Boolean) {
+        if (tool.isShape) repeatShape = enabled
+    }
+
     var fingerDraw = true
     var inkColor: Int = 0xff101828.toInt()
     var penWidth: Float = 3f
@@ -77,6 +97,7 @@ class InkBoard @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
     val pageIndex get() = editor.file.deck.index
     val layerCount get() = editor.page.layers
     val layerIndex get() = editor.page.layer
+    val canClearLayer get() = editor.page.elements.any(editor.page::active)
     val zoom get() = editor.page.view.scale
     val isSideBoard get() = editor.file.inSide
     val availableBackgroundPages get() = MAX_PAGES - pageCount +

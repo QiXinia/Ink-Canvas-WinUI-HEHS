@@ -1,9 +1,17 @@
 package hehs.inkcanvas.qiqi
 
 import android.graphics.Color
+import android.view.View
+import android.view.accessibility.AccessibilityNodeInfo
+import android.widget.LinearLayout
 import hehs.inkcanvas.qiqi.board.BoardBackground
+import hehs.inkcanvas.qiqi.board.DEFAULT_POLYGON_SIDES
 import hehs.inkcanvas.qiqi.board.InkTaper
 import hehs.inkcanvas.qiqi.board.InkTool
+import hehs.inkcanvas.qiqi.board.POLYGON_SIDES
+import hehs.inkcanvas.qiqi.board.isHyperbola
+import hehs.inkcanvas.qiqi.board.isShape
+import hehs.inkcanvas.qiqi.board.needsSecondDrag
 import kotlin.math.roundToInt
 
 internal class BoardMenus(internal val host: MainActivity) {
@@ -29,11 +37,15 @@ internal class BoardMenus(internal val host: MainActivity) {
         InkTool.INK_WASH to inkWash, InkTool.HIGHLIGHTER to marker)
     private var lastPen = InkTool.PEN
     private var lastSelect = InkTool.SELECT
+    private var continuousShapeChoice = false
     private var darkPaper = false
     val writing get() = board.tool in listOf(InkTool.PEN, InkTool.PENCIL, InkTool.INK_WASH)
     val selecting get() = board.tool == InkTool.SELECT || board.tool == InkTool.LASSO
-    val drawingShape get() = board.tool in listOf(InkTool.LINE, InkTool.RECTANGLE, InkTool.ELLIPSE,
-        InkTool.TRIANGLE, InkTool.ARROW)
+    val drawingShape get() = board.tool.isShape
+
+    init { board.onSingleShapeCommitted = ::cancelShape }
+
+    fun cancelShape() = tool(lastPen)
 
     private fun remember() {
         if (writing) lastPen = board.tool
@@ -69,6 +81,7 @@ internal class BoardMenus(internal val host: MainActivity) {
         board.ellipticalNib = prefs.getBoolean("nib", board.ellipticalNib)
         board.penTaper = InkTaper.entries.firstOrNull { it.name == prefs.getString("taper", "") }
             ?: InkTaper.TAIL
+        board.polygonSides = prefs.getInt("polygon-sides", DEFAULT_POLYGON_SIDES)
         board.tool = styles.keys.firstOrNull {
             it != InkTool.HIGHLIGHTER && it.name == prefs.getString("pen", "")
         } ?: InkTool.PEN
@@ -86,6 +99,7 @@ internal class BoardMenus(internal val host: MainActivity) {
                 putFloat("width-${tool.name}", style.width)
             }
             putString("pen", lastPen.name)
+            putInt("polygon-sides", board.polygonSides)
             putString("taper", board.penTaper.name)
             putBoolean("finger", board.fingerDraw)
             putBoolean("whole", board.eraseWholeStroke)
@@ -98,21 +112,42 @@ internal class BoardMenus(internal val host: MainActivity) {
         }.apply()
     }
 
-    fun tool(value: InkTool) {
+    fun tool(value: InkTool, repeatShape: Boolean = false) {
         remember()
         val style = styles[value] ?: pen
         board.inkColor = style.color
         board.penWidth = style.width
-        board.tool = value
+        if (value.isShape) board.armShape(value, repeatShape) else board.tool = value
         if (writing) lastPen = value
         if (selecting) lastSelect = value
         host.chrome.refresh()
     }
 
-    fun pickPen() { if (writing) pen() else tool(lastPen) }
-    fun pickHighlighter() { if (board.tool == InkTool.HIGHLIGHTER) highlighter() else tool(InkTool.HIGHLIGHTER) }
+    fun pickPen() {
+        when {
+            !writing -> tool(lastPen)
+            host.layout.tablet -> pen()
+            else -> quickInk()
+        }
+    }
+
+    fun pickHighlighter() {
+        when {
+            board.tool != InkTool.HIGHLIGHTER -> tool(InkTool.HIGHLIGHTER)
+            host.layout.tablet -> highlighter()
+            else -> quickInk()
+        }
+    }
     fun pickEraser() { if (board.tool == InkTool.ERASER) eraser() else tool(InkTool.ERASER) }
     fun pickSelection() { if (selecting || board.hasSelection) selection() else tool(lastSelect) }
+    fun shapeTitle(shape: InkTool): String = if (shape == InkTool.POLYGON)
+        "${tr("controls.shapeMenu.polygons")} · ${tr("controls.shapeMenu.verticesFormat", board.polygonSides)}"
+    else tr("controls.shape.${requireNotNull(shape.shapeLabel)}")
+
+    private fun selectShape(shape: InkTool, repeat: Boolean) {
+        tool(shape, repeatShape = repeat)
+        if (repeat) host.message("${shapeTitle(shape)} · ${tr("controls.a11y.continuousDraw")}")
+    }
 
     internal fun InkSheet.option(
         key: String, glyph: String = "", selected: Boolean = false, enabled: Boolean = true,
@@ -122,130 +157,430 @@ internal class BoardMenus(internal val host: MainActivity) {
         click()
     }
 
-    private fun InkSheet.colorOptions(colors: IntArray) {
-        swatches(colors, board.inkColor) { inkColor(it); dismiss() }
+    // Opening settings must not switch drawing mode, even when a lasso selection is active.
+    private inner class Brush(val kind: InkTool) {
+        private val preset = styles.getValue(kind)
+        private val active get() = board.tool == kind || kind == InkTool.PEN && drawingShape
+        val color get() = if (active) board.inkColor else preset.color
+        val width get() = if (active) board.penWidth else preset.width
+        fun setColor(value: Int) {
+            preset.color = value
+            if (active) inkColor(value)
+        }
+        fun setWidth(value: Float) {
+            preset.width = value
+            if (active) {
+                board.penWidth = value
+                board.invalidate()
+            }
+        }
+        fun draw(preview: InkSamplePreview) {
+            preview.refresh(board.style(kind).copy(color = color, width = width))
+        }
+        fun sample() = InkSamplePreview(host, ui.dark, kind == InkTool.HIGHLIGHTER).also {
+            it.contentDescription = tr("controls.penStrokePreview.name")
+            it.background = ui.round(ui.card, 12)
+            it.clipToOutline = true
+            draw(it)
+        }
+    }
+
+    private fun InkSheet.colorOptions(colors: IntArray, brush: Brush, back: (() -> Unit)?, reopenPinned: () -> Unit) {
+        fun pick(color: Int) {
+            brush.setColor(color)
+            dismiss()
+            if (pinned) reopenPinned() else back?.invoke()
+        }
+        fun edit(color: Int?) = editColor(color, brush.color, if (pinned) reopenPinned else back, brush::setColor)
+        val marker = brush.kind == InkTool.HIGHLIGHTER
         val custom = customColors()
+        val visible = if (brush.color in colors || brush.color in custom) colors else colors + brush.color
+        swatches(visible, brush.color, marker = marker, click = ::pick)
         if (custom.isNotEmpty()) {
             section(tr("controls.colorPalette.custom"))
-            swatches(custom.toIntArray(), board.inkColor, hold = { editColor(it) }) { inkColor(it); dismiss() }
+            swatches(custom.toIntArray(), brush.color, hold = { edit(it) }, marker = marker, click = ::pick)
         }
-        val edit = if (custom.size == 9) board.inkColor.takeIf { it in custom } ?: custom.first() else null
-        choices(option(if (edit == null) "controls.colorPalette.addCustom" else "controls.colorPalette.editCustomColors",
-            if (edit == null) "Add" else "Edit") { editColor(edit) }, columns = 1)
+        val current = if (custom.size == 9) brush.color.takeIf { it in custom } ?: custom.first() else null
+        choices(option(if (current == null) "controls.colorPalette.addCustom" else "controls.colorPalette.editCustomColors",
+            if (current == null) "Add" else "Edit") { edit(current) }, columns = 1)
     }
 
-    private fun sample() = InkSamplePreview(host).also {
-        it.contentDescription = tr("controls.penStrokePreview.name")
-        it.background = ui.round(ui.card, 12)
-        it.clipToOutline = true
-        it.refresh(board)
+    private fun InkSheet.widthControl(brush: Brush, preview: InkSamplePreview) {
+        val marker = brush.kind == InkTool.HIGHLIGHTER
+        val title = if (marker) "controls.boardPenPalette.highlighterWidth" else "controls.boardPenPalette.penWidth"
+        val maximum = if (marker || brush.kind == InkTool.INK_WASH) 120 else 30
+        slider(tr(title), brush.width.roundToInt(), 1..maximum) {
+            brush.setWidth(it.toFloat())
+            brush.draw(preview)
+        }
     }
 
-    fun pen() {
-        if (!writing) tool(lastPen)
+    /** Re-tapping a phone pen keeps the page in view. A long press opens the full editor directly. */
+    private fun quickInk() {
+        val marker = board.tool == InkTool.HIGHLIGHTER
+        val title = when (board.tool) {
+            InkTool.HIGHLIGHTER -> "controls.boardPenPalette.highlighter"
+            InkTool.PENCIL -> "mobile.pencil"
+            InkTool.INK_WASH -> "settings.writing.section.inkWash"
+            else -> "app.toolHint.pen"
+        }
+        host.sheet(tr(title)) {
+            val brush = Brush(board.tool)
+            val preview = brush.sample()
+            val colors = if (marker) highlighters else palette
+            val visible = if (board.inkColor in colors) colors else colors + board.inkColor
+            mediaColumns({
+                swatches(visible, board.inkColor, marker = marker) { inkColor(it); dismiss() }
+            }, {
+                if (host.layout.height >= 450) add(preview)
+                widthControl(brush, preview)
+            })
+            divider()
+            command(option("controls.boardPenPalette.inkOptionsTitle", "Settings") {
+                if (marker) highlighter() else pen()
+            }, opensMenu = true)
+        }
+    }
+
+    fun pen() = penOptions(null)
+
+    fun penOptions(back: (() -> Unit)?) {
+        remember()
+        configurePen(lastPen, back)
+    }
+
+    private fun configurePen(kind: InkTool, back: (() -> Unit)?, pin: Boolean = false) {
+        if (back == null && board.tool != kind) tool(kind)
+        val brush = Brush(kind)
         host.sheet(tr("controls.boardPenPalette.inkOptionsTitle")) {
-            val preview = sample()
-            columns({
+            parent(back)
+            if (back == null) allowPin(pin)
+            val preview = brush.sample()
+            val wide = host.layout.tablet && host.layout.width >= 760 || host.layout.side && host.layout.width >= 600
+            fun reopen() = configurePen(kind, back, pinned)
+            fun InkSheet.colors() {
+                section(tr("controls.colorPalette.penColors"))
+                colorOptions(palette, brush, if (back != null) ::reopen else null, ::reopen)
+            }
+            fun InkSheet.nibs() {
+                nibStyles(ui, board.ellipticalNib) { slanted ->
+                    board.ellipticalNib = slanted
+                    brush.draw(preview)
+                }
+            }
+            mediaColumns({
                 choices(
-                    option("app.toolHint.pen", "Pen", board.tool == InkTool.PEN) { tool(InkTool.PEN); pen() },
-                    option("mobile.pencil", "PenPalette", board.tool == InkTool.PENCIL) { tool(InkTool.PENCIL); pen() },
-                    option("settings.writing.section.inkWash", "PenPalette", board.tool == InkTool.INK_WASH) {
-                        tool(InkTool.INK_WASH); pen()
+                    option("app.toolHint.pen", "PenPalette", kind == InkTool.PEN) { configurePen(InkTool.PEN, back, pinned) },
+                    option("mobile.pencil", "Pen", kind == InkTool.PENCIL) { configurePen(InkTool.PENCIL, back, pinned) },
+                    option("settings.writing.section.inkWash", "InkWashStroke", kind == InkTool.INK_WASH) {
+                        configurePen(InkTool.INK_WASH, back, pinned)
                     },
-                    option("controls.boardPenPalette.highlighter", "Highlight") { highlighter() }
+                    option("controls.boardPenPalette.highlighter", "Highlight") {
+                        highlighterOptions(::reopen, fromSettings = back != null, pin = pinned)
+                    }
                 )
                 add(preview)
-                slider(tr("controls.boardPenPalette.penWidth"), board.penWidth.roundToInt(),
-                    if (board.tool == InkTool.INK_WASH) 1..120 else 1..30) {
-                    board.penWidth = it.toFloat()
-                    preview.refresh(board)
-                }
-                section(tr("controls.colorPalette.penColors"))
-                colorOptions(palette)
+                widthControl(brush, preview)
+                if (wide && kind != InkTool.INK_WASH) nibs()
+                if (!wide || kind != InkTool.PEN && kind != InkTool.INK_WASH) colors()
             }, {
-                if (board.tool == InkTool.INK_WASH) {
+                if (kind == InkTool.PEN || kind == InkTool.INK_WASH) {
+                    strokeStyles(ui, if (kind == InkTool.INK_WASH) InkTaper.INK_WASH else board.penTaper) { taper ->
+                        val chosen = if (taper == InkTaper.INK_WASH) InkTool.INK_WASH else InkTool.PEN
+                        if (chosen == InkTool.PEN) board.penTaper = taper
+                        if (kind != chosen) {
+                            dismiss()
+                            configurePen(chosen, back, pinned)
+                        } else brush.draw(preview)
+                    }
+                }
+                if (kind == InkTool.INK_WASH) {
                     slider(tr("settings.writing.inkWashDryness.title"), (board.washDryness * 100).roundToInt(),
-                        0..100) { board.washDryness = it / 100f; preview.refresh(board) }
+                        0..100, suffix = "%") { board.washDryness = it / 100f; brush.draw(preview) }
                     slider(tr("settings.writing.inkWashFlatness.title"), (board.washFlatness * 100).roundToInt(),
-                        0..90) { board.washFlatness = it / 100f; preview.refresh(board) }
+                        0..90, suffix = "%") { board.washFlatness = it / 100f; brush.draw(preview) }
                     slider(tr("settings.writing.inkWashAngle.title"), (board.washAngle.roundToInt() + 360) % 360,
-                        0..359) { board.washAngle = it.toFloat(); preview.refresh(board) }
-                } else if (board.tool == InkTool.PEN) {
-                    section(tr("controls.penPalette.inkStyle"))
-                    val styles = listOf("none", "tail", "velocity", "smooth", "soft", "natural", "calligraphy")
-                    choices(styles.mapIndexed { index, name ->
-                        val style = InkTaper.entries[index]
-                        option("settings.inkOptions.style.$name", selected = board.penTaper == style) {
-                            board.penTaper = style
-                            pen()
-                        }
-                    })
+                        0..359, suffix = "°") { board.washAngle = it.toFloat(); brush.draw(preview) }
                 }
-                if (board.tool != InkTool.INK_WASH) {
-                    section(tr("controls.penPalette.nib"))
-                    choices(
-                        option("controls.penPalette.round", selected = !board.ellipticalNib) {
-                            board.ellipticalNib = false
-                            pen()
-                        },
-                        option("controls.penPalette.slantedEllipse", selected = board.ellipticalNib) {
-                            board.ellipticalNib = true
-                            pen()
-                        }
-                    )
-                }
+                if (!wide && kind != InkTool.INK_WASH) nibs()
+                if (wide && (kind == InkTool.PEN || kind == InkTool.INK_WASH)) colors()
             })
         }
     }
 
-    fun highlighter() {
-        if (board.tool != InkTool.HIGHLIGHTER) tool(InkTool.HIGHLIGHTER)
+    fun highlighter() = highlighterOptions(null)
+
+    private fun highlighterOptions(back: (() -> Unit)?, fromSettings: Boolean = false, pin: Boolean = false) {
+        if (!fromSettings && board.tool != InkTool.HIGHLIGHTER) tool(InkTool.HIGHLIGHTER)
         host.sheet(tr("controls.boardPenPalette.highlighter")) {
-            val preview = sample()
+            parent(back)
+            if (!fromSettings) allowPin(pin)
+            val brush = Brush(InkTool.HIGHLIGHTER)
+            val preview = brush.sample()
             add(preview)
-            slider(tr("controls.boardPenPalette.highlighterWidth"), board.penWidth.roundToInt(), 1..120) {
-                board.penWidth = it.toFloat()
-                preview.refresh(board)
-            }
+            widthControl(brush, preview)
             slider(tr("controls.boardPenPalette.highlighterOpacity"),
-                (board.highlighterAlpha / 2.55f).roundToInt(), 0..100) {
+                (board.highlighterAlpha / 2.55f).roundToInt(), 0..100, suffix = "%") {
                 board.highlighterAlpha = (it * 2.55f).roundToInt()
-                preview.refresh(board)
+                brush.draw(preview)
             }
-            colorOptions(highlighters)
+            colorOptions(highlighters, brush, back.takeIf { fromSettings }) {
+                highlighterOptions(back, fromSettings, pin = true)
+            }
         }
     }
 
-    fun eraser() {
-        if (board.tool != InkTool.ERASER) tool(InkTool.ERASER)
+    fun eraser() = eraserOptions(null)
+
+    fun eraserOptions(back: (() -> Unit)?) {
+        if (back == null && board.tool != InkTool.ERASER) tool(InkTool.ERASER)
         host.sheet(tr("board.toolbar.eraser")) {
+            parent(back)
             choices(
                 option("controls.eraserPalette.wholeStroke", "StrokeErase2", board.eraseWholeStroke) {
                     board.eraseWholeStroke = true
+                    back?.invoke()
                 },
                 option("controls.eraserPalette.area", "EraseTool", !board.eraseWholeStroke) {
                     board.eraseWholeStroke = false
+                    back?.invoke()
                 }
             )
             slider(tr("controls.eraserPalette.diameter"), board.eraserWidth.roundToInt(),
                 4..240) { board.eraserWidth = it.toFloat() }
-            choices(option("board.toolbar.clear", "Delete", color = ui.danger, click = ::clear), columns = 1)
+            if (back == null) choices(option("board.toolbar.clear", "Delete", color = ui.danger, click = ::clear), columns = 1)
         }
     }
 
+    private enum class ShapeCategory(val label: String, vararg val tools: InkTool) {
+        LINES("controls.shapeMenu.category.linesAndCoordinates", InkTool.LINE, InkTool.DASHED_LINE,
+            InkTool.DOTTED_LINE, InkTool.ARROW, InkTool.PARALLEL_LINES, InkTool.COORDINATE_BOTH,
+            InkTool.COORDINATE_X, InkTool.COORDINATE_Y, InkTool.COORDINATE_FIRST_QUADRANT, InkTool.COORDINATE_3D,
+            InkTool.COORDINATE_TWO_POINT),
+        PLANE("controls.shapeMenu.category.plane", InkTool.RECTANGLE, InkTool.SQUARE, InkTool.CIRCLE,
+            InkTool.ELLIPSE, InkTool.TRIANGLE, InkTool.CENTER_RECTANGLE, InkTool.CENTER_CIRCLE,
+            InkTool.CENTER_ELLIPSE, InkTool.ELLIPSE_FOCI, InkTool.CENTER_ELLIPSE_FOCI, InkTool.DASHED_CIRCLE,
+            InkTool.CENTER_DASHED_CIRCLE, InkTool.RIGHT_TRIANGLE, InkTool.DIAMOND, InkTool.PARALLELOGRAM,
+            InkTool.TRAPEZOID, InkTool.SECTOR),
+        CURVES("controls.shapeMenu.category.curves", InkTool.HYPERBOLA, InkTool.HYPERBOLA_FOCI,
+            InkTool.HYPERBOLA_ASYMPTOTES, InkTool.HYPERBOLA_FOCI_ASYMPTOTES, InkTool.PARABOLA_VERTICAL,
+            InkTool.PARABOLA_HORIZONTAL, InkTool.PARABOLA_VERTICAL_FOCUS, InkTool.PARABOLA_HORIZONTAL_FOCUS),
+        SOLIDS("controls.shapeMenu.category.solids", InkTool.CYLINDER, InkTool.CONE, InkTool.CONE_FRUSTUM,
+            InkTool.SPHERE, InkTool.HEMISPHERE, InkTool.CUBOID, InkTool.CUBE, InkTool.TRIANGULAR_PRISM,
+            InkTool.PENTAGONAL_PRISM, InkTool.HEXAGONAL_PRISM, InkTool.TETRAHEDRON, InkTool.SQUARE_PYRAMID,
+            InkTool.TRIANGULAR_FRUSTUM, InkTool.SQUARE_FRUSTUM, InkTool.PENTAGONAL_FRUSTUM,
+            InkTool.HEXAGONAL_FRUSTUM),
+        EXTRA("controls.shapeMenu.extensions", InkTool.ROUNDED_RECTANGLE, InkTool.SUPER_ROUNDED_RECTANGLE,
+            InkTool.ROUNDED_RECTANGLE_RING, InkTool.SQUARE_GRID, InkTool.RULED_LINES, InkTool.TABLE_GRID,
+            InkTool.POLAR_GRID, InkTool.NUMBER_LINE, InkTool.ISOSCELES_TRIANGLE, InkTool.EQUILATERAL_TRIANGLE,
+            InkTool.RIGHT_TRAPEZOID, InkTool.CIRCULAR_ARC, InkTool.CIRCULAR_SEGMENT, InkTool.POLYGON),
+    }
+
+    private fun savedShapeCategory(): Int {
+        val current = host.preferences.getString("shape-category", null)
+        return ShapeCategory.entries.indexOfFirst { it.name == current }
+    }
+
+    private fun saveShapeCategory(index: Int) {
+        host.preferences.edit().putString("shape-category", ShapeCategory.entries.getOrNull(index)?.name).apply()
+    }
+
+    private var quickCategory = -1
+
     fun shapes() {
+        quickCategory = if (drawingShape) ShapeCategory.entries.indexOfFirst { board.tool in it.tools } else -1
+        if (drawingShape) continuousShapeChoice = board.repeatShape
+        showQuickShapes()
+    }
+
+    private fun showQuickShapes() {
+        val categories = ShapeCategory.entries
+        val symbols = listOf(InkTool.LINE, InkTool.RECTANGLE, InkTool.PARABOLA_VERTICAL, InkTool.CUBOID, InkTool.SQUARE_GRID)
+        val favorites = arrayOf(InkTool.LINE, InkTool.ARROW, InkTool.DASHED_LINE, InkTool.RECTANGLE,
+            InkTool.CIRCLE, InkTool.TRIANGLE, InkTool.ELLIPSE, InkTool.SQUARE, InkTool.ROUNDED_RECTANGLE,
+            InkTool.COORDINATE_BOTH, InkTool.PARABOLA_VERTICAL, InkTool.CUBOID)
         host.sheet(tr("board.toolbar.shape")) {
-            val shapes = listOf(
-                Triple(InkTool.LINE, "controls.shape.line", "╱"),
-                Triple(InkTool.ARROW, "controls.shape.arrow", "↗"),
-                Triple(InkTool.RECTANGLE, "app.snap.rectangle", "▭"),
-                Triple(InkTool.ELLIPSE, "modules.geometry.coreLabels.ellipse", "◯"),
-                Triple(InkTool.TRIANGLE, "controls.shape.triangle", "△")
-            )
-            choices(shapes.map { (shape, title, symbol) ->
-                option(title, symbol, board.tool == shape) { tool(shape) }
-            } + option("app.courseware.text", "KeyboardClassic") { textEditor() }
-                + option("modules.infinite.objects.insertFormula", "∑") { formulaEditor() })
+            hideHeader()
+            anchor = if (host.chrome.usesTopWriting) SheetAnchor.TOP_TOOLS else SheetAnchor.TOOLS
+            alignWith = host.chrome.shapeAnchor
+            preferredWidth = 352
+            val navigation = InkGrid(host, 7, 44, spacingDp = 2).apply { layoutDirection = ui.strings.direction }
+            val gridHost = ui.row(vertical = true)
+            fun updateGrid() {
+                for (index in categories.indices) navigation.getChildAt(index).apply {
+                    isSelected = index == quickCategory
+                    background = ui.clickable(if (isSelected) ui.highlight else Color.TRANSPARENT, 7)
+                }
+                val items = categories.getOrNull(quickCategory)?.tools ?: favorites
+                gridHost.removeAllViews()
+                gridHost.addView(shapeGrid(items, named = false, ::showQuickShapes), -1, -2)
+                updateSize()
+            }
+            for ((index, category) in categories.withIndex()) {
+                navigation.addView(ui.action(tr(category.label), "", caption = false) {
+                    quickCategory = if (quickCategory == index) -1 else index
+                    saveShapeCategory(quickCategory)
+                    updateGrid()
+                }.apply { addView(BoardShapePreview(host, symbols[index], ui.secondary), host.dp(27), host.dp(25)) })
+            }
+            val repeatName = tr("controls.a11y.continuousDraw")
+            navigation.addView(ui.action(repeatName, "Pin", caption = false) {}.apply {
+                foreground = ui.round(ui.border, 0).apply { setSize(host.dp(1), host.dp(24)) }
+                foregroundGravity = android.view.Gravity.START or android.view.Gravity.CENTER_VERTICAL
+                fun mark() {
+                    isSelected = if (drawingShape) board.repeatShape else continuousShapeChoice
+                    background = ui.clickable(if (isSelected) ui.highlight else Color.TRANSPARENT, 7)
+                    if (android.os.Build.VERSION.SDK_INT >= 30) stateDescription = if (isSelected) repeatName else null
+                }
+                setOnClickListener {
+                    setShapeContinuous(!isSelected)
+                    mark()
+                }
+                mark()
+            })
+            navigation.addView(ui.action(tr("controls.shapeMenu.library"), "Library", caption = false) {
+                if (quickCategory >= 0) saveShapeCategory(quickCategory)
+                dismiss()
+                shapeLibrary()
+            })
+            // Keep category targets at the toolbar edge when a section gains another row.
+            if (anchor == SheetAnchor.TOP_TOOLS) add(navigation)
+            add(gridHost)
+            if (anchor != SheetAnchor.TOP_TOOLS) add(navigation)
+            updateGrid()
+        }
+    }
+
+    private fun shapeLibrary() {
+        val categories = ShapeCategory.entries
+        host.sheet(tr("controls.shapeMenu.library").removeSuffix("▾").trimEnd()) {
+            parent(::showQuickShapes)
+            if (host.layout.tablet) preferredWidth = 620
+            pickerTabs(categories.map { tr(it.label) }, savedShapeCategory().coerceAtLeast(0),
+                toolbar = { shapeStyleControls() }, contentFor = { shapeGrid(categories[it].tools, named = true, ::shapeLibrary) },
+                changed = ::saveShapeCategory)
+        }
+    }
+
+    private fun setShapeContinuous(enabled: Boolean) {
+        continuousShapeChoice = enabled
+        board.setShapeContinuous(enabled)
+        host.chrome.refresh()
+    }
+
+    @Suppress("UseSwitchCompatOrMaterialCode")
+    private fun InkSheet.shapeStyleControls() {
+        val brush = Brush(InkTool.PEN)
+        if (drawingShape) section(shapeTitle(board.tool))
+        val compact = host.layout.panelWidth < 300 || host.resources.configuration.fontScale >= 1.4f
+        val controls = ui.row(vertical = compact)
+        val colors = ui.row()
+        fun showColors() {
+            colors.removeAllViews()
+            val quick = palette.take(3).toMutableList()
+            if (brush.color !in quick) quick[quick.lastIndex] = brush.color
+            for (color in quick) colors.addView(ui.swatch(color, brush.color == color, diameter = 23) {
+                brush.setColor(color)
+                showColors()
+            }, host.dp(46), host.dp(48))
+            colors.addView(ui.action(tr("controls.colorPalette.penColors"), "More", caption = false) {
+                dismiss()
+                shapeColors()
+            }, host.dp(46), host.dp(48))
+        }
+        showColors()
+        controls.addView(colors)
+        val continuous = android.widget.Switch(host).apply {
+            text = tr("controls.a11y.continuousDraw")
+            textSize = 13f
+            maxLines = 2
+            setTextColor(ui.text)
+            minimumHeight = host.dp(48)
+            setPaddingRelative(host.dp(6), 0, host.dp(6), 0)
+            switchPadding = host.dp(7)
+            isChecked = if (drawingShape) board.repeatShape else continuousShapeChoice
+            setOnCheckedChangeListener { _, enabled -> setShapeContinuous(enabled) }
+        }
+        controls.addView(continuous, if (compact) LinearLayout.LayoutParams(-1, -2)
+            else LinearLayout.LayoutParams(0, -2, 1f))
+        add(controls)
+        slider(tr("controls.boardPenPalette.penWidth"), brush.width.roundToInt(), 1..30, inline = true) {
+            brush.setWidth(it.toFloat())
+        }
+    }
+
+    private fun shapeColors() {
+        host.sheet(tr("controls.colorPalette.penColors")) {
+            parent(::shapeLibrary)
+            colorOptions(palette, Brush(InkTool.PEN), ::shapeLibrary, ::shapeColors)
+        }
+    }
+
+    private fun View.continuousAction(action: () -> Unit) {
+        val description = tr("controls.a11y.continuousDraw")
+        setOnLongClickListener { action(); true }
+        accessibilityDelegate = object : View.AccessibilityDelegate() {
+            override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
+                super.onInitializeAccessibilityNodeInfo(host, info)
+                info.addAction(AccessibilityNodeInfo.AccessibilityAction(AccessibilityNodeInfo.ACTION_LONG_CLICK, description))
+            }
+        }
+    }
+
+    private fun InkSheet.shapeGrid(tools: Array<out InkTool>, named: Boolean, back: () -> Unit): View {
+        val grid = InkGrid(host, if (named) 5 else 6, if (named) 88 else 48, spacingDp = 4).apply {
+            layoutDirection = ui.strings.direction
+            setPadding(0, host.dp(4), 0, 0)
+        }
+        for (shape in tools) {
+            val name = if (shape == InkTool.POLYGON) tr("controls.shapeMenu.polygons") else shapeTitle(shape)
+            val selected = board.tool == shape
+            fun choose(repeat: Boolean) {
+                dismiss()
+                if (shape == InkTool.POLYGON) polygonOptions(repeat, back) else selectShape(shape, repeat)
+            }
+            val button = ui.action(name, "", stacked = named, caption = named, selected = selected, tinted = true,
+                action = { choose(continuousShapeChoice) }).apply {
+                if (named) (getChildAt(0) as android.widget.TextView).maxLines = 2
+                addView(BoardShapePreview(host, shape, if (selected) ui.accent else ui.text, board.polygonSides), 0,
+                    LinearLayout.LayoutParams(host.dp(42), host.dp(30)))
+                val hint = when (shape) {
+                    InkTool.CUBE -> "controls.shapeMenu.hintCube"
+                    InkTool.COORDINATE_TWO_POINT -> "controls.shapeMenu.hintCoordinateTwoPoint"
+                    InkTool.SQUARE_PYRAMID -> "controls.shapeMenu.hintSquarePyramid"
+                    else -> if (shape.needsSecondDrag && !shape.isHyperbola) "controls.shapeMenu.hintTwoStrokeSolid"
+                        else "controls.shapeMenu.hintDefault"
+                }
+                tooltipText = tr("controls.shapeMenu.tooltipFormat", name, tr(hint))
+                if (android.os.Build.VERSION.SDK_INT >= 30 && selected && board.repeatShape)
+                    stateDescription = tr("controls.a11y.continuousDraw")
+                continuousAction { choose(true) }
+            }
+            grid.addView(button)
+        }
+        return grid
+    }
+
+    private fun polygonOptions(repeat: Boolean, back: () -> Unit) {
+        host.sheet(tr("controls.shapeMenu.polygons")) {
+            parent(back)
+            val grid = InkGrid(host, 5, 56, spacingDp = 4).apply { layoutDirection = ui.strings.direction }
+            for (sides in POLYGON_SIDES) {
+                val name = tr("controls.shapeMenu.verticesFormat", sides)
+                val selected = board.tool == InkTool.POLYGON && board.polygonSides == sides
+                fun pick(continuous: Boolean) {
+                    board.polygonSides = sides
+                    dismiss()
+                    selectShape(InkTool.POLYGON, continuous)
+                }
+                grid.addView(ui.action(name, "", stacked = true, selected = selected, tinted = true, action = { pick(repeat) }).apply {
+                    addView(BoardShapePreview(host, InkTool.POLYGON, if (selected) ui.accent else ui.text, sides), 0,
+                        android.widget.LinearLayout.LayoutParams(host.dp(38), host.dp(30)))
+                    tooltipText = tr("controls.shapeMenu.tooltipFormat", name, tr("controls.shapeMenu.hintDefault"))
+                    continuousAction { pick(true) }
+                })
+            }
+            add(grid)
         }
     }
 

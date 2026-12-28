@@ -4,27 +4,34 @@ import kotlin.math.min
 
 /** Reserve real touch targets before assigning any remaining space to page numbers. */
 internal data class PhoneHeaderSlots(
-    val pageWidth: Int, val undo: Boolean, val redo: Boolean, val addPage: Boolean
+    val pageWidth: Int, val undo: Boolean, val redo: Boolean, val addPage: Boolean,
+    val pageTurns: Boolean, val share: Boolean,
 ) {
-    val buttons get() = 2 + listOf(undo, redo, addPage).count { it }
+    val buttons get() = 2 + listOf(share, undo, redo, addPage).count { it } + if (pageTurns) 2 else 0
     val required get() = buttons * MobileSizing.TOOL + pageWidth + 2 * MobileSizing.RAIL_PADDING
 }
 
 internal val BoardLayout.phoneHeaderWidth get() = width - 2 * margin - if (side) 70 else 0
 
-internal fun BoardLayout.phoneHeaderSlots(): PhoneHeaderSlots {
+internal fun BoardLayout.phoneHeaderSlots(multiplePages: Boolean = false): PhoneHeaderSlots {
     val target = MobileSizing.TOOL
-    val available = phoneHeaderWidth - 2 * MobileSizing.RAIL_PADDING
-    val minimumNumber = 62
-    val page = available >= 3 * target + minimumNumber
-    val slots = (available - if (page) minimumNumber else 0) / target
-    val extra = (slots - 2).coerceIn(0, 3)
-    val pageWidth = if (page) min(92, available - (2 + extra) * target) else 0
-    return PhoneHeaderSlots(pageWidth, extra >= 1, extra >= 2, extra >= 3)
+    val actionWidth = phoneHeaderWidth - 2 * MobileSizing.RAIL_PADDING
+    // Back, file and undo stay visible. Show both directions together when they fit.
+    val pageTurns = multiplePages && actionWidth >= 6 * target
+    val share = actionWidth >= (if (pageTurns) 7 else 4) * target
+    val fixed = 2 + (if (share) 1 else 0) + (if (pageTurns) 2 else 0)
+    val minimumNumber = if (pageTurns) target else 62
+    val page = actionWidth >= (fixed + 1) * target + minimumNumber
+    val slots = (actionWidth - if (page) minimumNumber else 0) / target
+    val extra = (slots - fixed).coerceIn(0, 3)
+    val pageWidth = if (page) min(92, actionWidth - (fixed + extra) * target) else 0
+    return PhoneHeaderSlots(pageWidth, undo = extra >= 1, redo = extra >= 3,
+        addPage = extra >= 2, pageTurns = pageTurns, share = share)
 }
 
-internal val BoardLayout.readerWidth get() = width - if (tablet) 52 else 10
-internal val BoardLayout.readerHeight get() = height - if (tablet) 52 else 10
+internal val BoardLayout.readerInset get() = if (tablet) 12 else 5
+internal val BoardLayout.readerWidth get() = width - readerInset * 2
+internal val BoardLayout.readerHeight get() = height - 8
 internal val BoardLayout.shortReader get() = readerHeight < 300
 internal val BoardLayout.inlinePdfPen get() = readerWidth >= 5 * MobileSizing.TOOL
 internal val BoardLayout.readerCapacity get() = (readerWidth / MobileSizing.TOOL).coerceAtLeast(1)

@@ -66,6 +66,144 @@ class InkBoardRobolectricTest {
         assertEquals(360f / 760f, tablet.snapshot().pageRatio(0), .001f)
     }
 
+    @Test fun aPortraitBoardRetainsInkInBothTabletMarginsInPreviewsAndPdfOutput() {
+        val board = board()
+        val portrait = board.snapshot()
+        board.layout(0, 0, 1280, 800)
+        val originalFit = board.worldToScreen
+        board.send(MotionEvent.ACTION_DOWN, 0, listOf(Vec(35f, 480f)))
+        board.send(MotionEvent.ACTION_MOVE, 24, listOf(Vec(825f, 510f)))
+        board.send(MotionEvent.ACTION_UP, 50, listOf(Vec(1230f, 530f)))
+        val wide = board.snapshot()
+        assertEquals(360f / 760f, portrait.pageRatio(0), .001f)
+        assertTrue(wide.pageRatio(0) > 1.4f)
+        assertEquals(originalFit, board.worldToScreen)
+        val output = wide.transformedStrokes(0, 1200f, 800f).single()
+        assertTrue(output.bounds.left > 0f && output.bounds.right < 1200f)
+        assertTrue(output.bounds.width > 1100f)
+        val saved = ByteArrayOutputStream().also { wide.save(it) }
+        val restored = BoardSnapshot.load(saved.toByteArray().inputStream())
+        assertEquals(wide.pageRatio(0), restored.pageRatio(0), .001f)
+        board.undo()
+        assertEquals(360f / 760f, board.snapshot().pageRatio(0), .001f)
+        board.redo()
+        assertEquals(wide.pageRatio(0), board.snapshot().pageRatio(0), .001f)
+    }
+
+    @Test fun multiStrokeShapesCommitAndUndoAsOneChangeAndRoundTripAsInk() {
+        val board = board(740, 540)
+        fun drag(start: Vec, end: Vec) {
+            board.send(MotionEvent.ACTION_DOWN, 0, listOf(start))
+            board.send(MotionEvent.ACTION_MOVE, 16, listOf((start + end) * .5f))
+            board.send(MotionEvent.ACTION_UP, 32, listOf(end))
+        }
+        for (tool in listOf(InkTool.DASHED_LINE, InkTool.COORDINATE_BOTH, InkTool.CUBE, InkTool.HYPERBOLA_FOCI_ASYMPTOTES,
+            InkTool.HEXAGONAL_FRUSTUM, InkTool.SQUARE_PYRAMID, InkTool.POLAR_GRID, InkTool.NUMBER_LINE,
+            InkTool.EQUILATERAL_TRIANGLE)) {
+            board.tool = tool
+            drag(Vec(100f, 100f), Vec(260f, 210f))
+            if (tool.needsSecondDrag) {
+                assertEquals(tool, board.tool)
+                assertTrue(board.exportStrokes().isEmpty())
+                assertFalse(board.canUndo)
+                drag(Vec(180f, 128f), Vec(240f, 160f))
+            }
+            assertEquals(InkTool.PEN, board.tool)
+            val strokes = board.exportStrokes()
+            assertTrue("Expected separated paths for $tool", strokes.size > 1)
+            assertTrue(strokes.all { it.shape && it.samples.all { point -> point.pos.valid() } })
+            val bytes = ByteArrayOutputStream().also { board.save(it) }.toByteArray()
+            val tablet = board(1024, 720)
+            tablet.load(bytes.inputStream())
+            assertEquals(strokes, tablet.exportStrokes())
+            board.undo()
+            assertTrue(board.exportStrokes().isEmpty())
+            assertFalse(board.canUndo)
+            board.redo()
+            assertEquals(strokes, board.exportStrokes())
+            board.undo()
+        }
+    }
+
+    @Test fun regularPolygonsHaveEqualEdgesEvenInARectangularDrag() {
+        for (sides in 3..16) {
+            val points = shapePaths(InkTool.POLYGON, Vec(5f, 20f), Vec(235f, 110f), 3f, polygonSides = sides).single()
+            assertEquals(sides + 1, points.size)
+            assertEquals(points.first(), points.last())
+            val edge = points[0].distance(points[1])
+            assertTrue(points.zipWithNext().all { (a, b) -> kotlin.math.abs(a.distance(b) - edge) < .001f })
+        }
+    }
+
+    @Test fun selectingOneDashMovesAndCopiesTheCompoundShapeWithoutChangingItsSource() {
+        val board = board(740, 540)
+        board.armShape(InkTool.DASHED_LINE, repeat = false)
+        board.send(MotionEvent.ACTION_DOWN, 0, listOf(Vec(100f, 130f)))
+        board.send(MotionEvent.ACTION_UP, 32, listOf(Vec(260f, 130f)))
+        val original = board.exportStrokes()
+        assertTrue(original.size > 1)
+        val source = checkNotNull(original.first().source)
+        assertEquals("inkcanvas.shape", source.provider)
+        assertTrue(original.all { it.source == source })
+        assertTrue(board.editor.selectPoint(original.first().samples.first().pos, 4f))
+        assertEquals(original.size, board.editor.selection.size)
+
+        val offset = Vec(20f, 30f)
+        board.editor.transformSelection(Affine.translate(offset))
+        val moved = board.exportStrokes()
+        assertTrue(moved.zip(original).all { (after, before) ->
+            after.source == source && after.samples.first().pos == before.samples.first().pos + offset
+        })
+        board.duplicateSelection()
+        val withCopy = board.editor.page.ordered.filterIsInstance<Stroke>()
+        val copied = withCopy.drop(moved.size)
+        val copiedSource = checkNotNull(copied.first().source)
+        assertNotEquals(source.group, copiedSource.group)
+        assertEquals(source.definition, copiedSource.definition)
+        assertTrue(copied.all { it.source == copiedSource })
+
+        val bytes = ByteArrayOutputStream().also { board.save(it) }.toByteArray()
+        val reopened = board(740, 540)
+        reopened.load(bytes.inputStream())
+        assertEquals(withCopy.map { it.source }, reopened.exportStrokes().map { it.source })
+        board.deleteSelection()
+        assertEquals(moved, board.exportStrokes())
+    }
+
+    @Test fun continuousShapesSurviveCommitsAndSwitchingResetsTheTwoStepDraft() {
+        val board = board(740, 540)
+        fun drag(start: Vec, end: Vec) {
+            board.send(MotionEvent.ACTION_DOWN, 0, listOf(start))
+            board.send(MotionEvent.ACTION_UP, 32, listOf(end))
+        }
+        val a = Vec(100f, 100f)
+        val b = Vec(240f, 210f)
+        board.fingerDraw = false
+        board.armShape(InkTool.RECTANGLE, repeat = true)
+        repeat(2) { drag(a, b) }
+        assertEquals(2, board.exportStrokes().size)
+        assertEquals(InkTool.RECTANGLE, board.tool)
+        assertTrue(board.repeatShape)
+        board.armShape(InkTool.CUBE, repeat = false)
+        drag(a, b)
+        assertEquals(2, board.exportStrokes().size)
+        board.armShape(InkTool.CUBE, repeat = false)
+        drag(a, b)
+        assertEquals(2, board.exportStrokes().size)
+        board.tool = InkTool.ERASER
+        board.armShape(InkTool.CUBE, repeat = true)
+        drag(a, b)
+        assertEquals(2, board.exportStrokes().size)
+        board.inkColor = 0xffd13438.toInt()
+        board.penWidth = 8f
+        drag(a, Vec(143f, 136f))
+        assertTrue(board.exportStrokes().size > 2)
+        assertTrue(board.exportStrokes().drop(2).all { it.style.color == board.inkColor && it.style.width == board.penWidth })
+        assertEquals(InkTool.CUBE, board.tool)
+        board.undo()
+        assertEquals(2, board.exportStrokes().size)
+    }
+
     @Test fun secondFingerTakesOverBeforeInkCommitAndKeepsPinchCenterFixed() {
         val board = board(800, 600)
         val a = Vec(300f, 300f)

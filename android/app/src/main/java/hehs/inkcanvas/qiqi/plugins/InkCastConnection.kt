@@ -20,7 +20,7 @@ import javax.net.ssl.SSLSocket
 import javax.net.ssl.TrustManagerFactory
 
 internal enum class InkCastMode(val wire: String) {
-    PUSH("push"), PULL("pull"), PAGES("pages")
+    PUSH("push"), PULL("pull"), PAGES("pages"), MEDIA("media"), LIVE("live")
 }
 
 /** Kept only by the current pairing screen. Never put a ticket in logs, settings or intent extras. */
@@ -100,6 +100,10 @@ internal interface InkCastLink : Closeable {
     fun exchange(peer: InkCastInvitation, outgoing: ByteArray?, onVerify: (String) -> Unit): List<Stroke>?
     fun openPages(peer: InkCastInvitation, onVerify: (String) -> Unit): InkCastPageState
     fun page(step: Int): InkCastPageState
+    fun openPresentation(peer: InkCastInvitation, onVerify: (String) -> Unit): Unit =
+        throw UnsupportedOperationException("Presentation transport unavailable")
+    fun present(item: InkCastMedia, live: Boolean): Unit =
+        throw UnsupportedOperationException("Presentation transport unavailable")
 }
 
 /** One TLS channel for one explicitly approved operation. No global trust/key store changes. */
@@ -114,14 +118,48 @@ internal class InkCastConnection : InkCastLink {
     private val inFlight = AtomicBoolean()
     private val timer = Timer("InkCast expiry", true)
     @Volatile private var pages: Channel? = null
+    @Volatile private var presentation: Channel? = null
+    private var presentationMode: InkCastMode? = null
 
     override fun close() {
         timer.cancel()
         val link = pages
         pages = null
+        presentation = null
         // Interrupt any blocked read first. Never wait for a TLS reply on the UI thread.
         try { socket.close() } catch (_: IOException) { /* already closing */ }
         try { link?.tls?.close() } catch (_: IOException) { /* transport closed */ }
+    }
+
+    override fun openPresentation(peer: InkCastInvitation, onVerify: (String) -> Unit): Unit {
+        require(peer.mode == InkCastMode.MEDIA || peer.mode == InkCastMode.LIVE)
+        try {
+            presentationMode = peer.mode
+            presentation = authorize(peer, onVerify)
+        } catch (error: Exception) {
+            close()
+            throw error
+        }
+    }
+
+    override fun present(item: InkCastMedia, live: Boolean): Unit {
+        val link = checkNotNull(presentation)
+        require(presentationMode == if (live) InkCastMode.LIVE else InkCastMode.MEDIA)
+        check(inFlight.compareAndSet(false, true))
+        try {
+            val deadline = expireAfter(if (live) 8000 else 65000)
+            link.output.write(item.header(live))
+            link.output.write(item.bytes)
+            link.output.flush()
+            require(readFrame(link.input, 128).toString(Charsets.US_ASCII) == "{\"Version\":2,\"Type\":\"received\"}")
+            check(deadline.cancel() && !socket.isClosed)
+        } catch (error: Exception) {
+            close()
+            throw error
+        } finally {
+            inFlight.set(false)
+            if (!live) close()
+        }
     }
 
     override fun exchange(
@@ -217,11 +255,11 @@ internal class InkCastConnection : InkCastLink {
         require(readFrame(link.input, 128).toString(Charsets.US_ASCII) == "{\"Version\":2,\"Type\":\"ready\"}")
         val remaining = peer.expires - System.currentTimeMillis()
         require(remaining > 0 && !socket.isClosed)
-        if (peer.mode == InkCastMode.PAGES) {
+        if (peer.mode == InkCastMode.PAGES || peer.mode == InkCastMode.LIVE || peer.mode == InkCastMode.MEDIA) {
             // The ticket expires at approval. Its short timeout must not outlive the handshake.
             check(deadline.cancel())
-            expireAfter(InkCastPageState.MAX_SESSION_MS)
-            secured.soTimeout = 8000
+            expireAfter(if (peer.mode == InkCastMode.MEDIA) 75000 else InkCastPageState.MAX_SESSION_MS)
+            secured.soTimeout = if (peer.mode == InkCastMode.MEDIA) 65000 else 8000
         } else {
             secured.soTimeout = minOf(remaining, 20000L).toInt()
         }

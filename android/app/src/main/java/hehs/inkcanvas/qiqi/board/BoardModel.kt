@@ -9,9 +9,31 @@ import kotlin.math.min
 import kotlin.math.sin
 import kotlin.math.sqrt
 
-enum class InkTool {
+enum class InkTool(internal val shapeLabel: String? = null) {
     PEN, PENCIL, INK_WASH, HIGHLIGHTER, ERASER, SELECT, LASSO, HAND,
-    LINE, RECTANGLE, ELLIPSE, TRIANGLE, ARROW, LASER
+    LINE("line"), RECTANGLE("rectangle"), ELLIPSE("ellipse"), TRIANGLE("triangle"), ARROW("arrow"), LASER,
+    DASHED_LINE("dashedLine"), DOTTED_LINE("dottedLine"), PARALLEL_LINES("parallelLine"),
+    COORDINATE_BOTH("coordinateBoth"), COORDINATE_X("coordinateXOneWay"), COORDINATE_Y("coordinateYOneWay"),
+    COORDINATE_FIRST_QUADRANT("coordinateFirstQuadrant"), COORDINATE_3D("coordinate3D"),
+    SQUARE("square"), CIRCLE("circle"), CENTER_RECTANGLE("centerRectangle"), CENTER_CIRCLE("centerCircle"),
+    CENTER_ELLIPSE("centerEllipse"), DASHED_CIRCLE("dashedCircle"), CENTER_DASHED_CIRCLE("centerDashedCircle"),
+    RIGHT_TRIANGLE("rightTriangle"), DIAMOND("diamond"), PARALLELOGRAM("parallelogram"), TRAPEZOID("trapezoid"),
+    ROUNDED_RECTANGLE("roundedRectangle"), SUPER_ROUNDED_RECTANGLE("superRoundedRectangle"),
+    ROUNDED_RECTANGLE_RING("roundedRectangleRing"),
+    HYPERBOLA("hyperbola"), HYPERBOLA_FOCI("hyperbolaWithFoci"), HYPERBOLA_ASYMPTOTES("hyperbolaWithAsymptotes"),
+    HYPERBOLA_FOCI_ASYMPTOTES("hyperbolaWithFociAndAsymptotes"),
+    PARABOLA_VERTICAL("parabolaVertical"), PARABOLA_HORIZONTAL("parabolaHorizontal"),
+    CUBOID("cuboid"), CUBE("cube"), CYLINDER("cylinder"), CONE("cone"), TETRAHEDRON("tetrahedron"),
+    COORDINATE_TWO_POINT("coordinateTwoPoint"), ELLIPSE_FOCI("ellipseWithFoci"),
+    CENTER_ELLIPSE_FOCI("centerEllipseWithFoci"), SECTOR("sector"),
+    PARABOLA_VERTICAL_FOCUS("parabolaVerticalWithFocus"), PARABOLA_HORIZONTAL_FOCUS("parabolaHorizontalWithFocus"),
+    CONE_FRUSTUM("coneFrustum"), SPHERE("sphere"), HEMISPHERE("hemisphere"),
+    TRIANGULAR_PRISM("triangularPrism"), PENTAGONAL_PRISM("pentagonalPrism"), HEXAGONAL_PRISM("hexagonalPrism"),
+    SQUARE_PYRAMID("squarePyramid"), TRIANGULAR_FRUSTUM("triangularFrustum"), SQUARE_FRUSTUM("squareFrustum"),
+    PENTAGONAL_FRUSTUM("pentagonalFrustum"), HEXAGONAL_FRUSTUM("hexagonalFrustum"),
+    SQUARE_GRID("grid"), RULED_LINES("ruledLines"), TABLE_GRID("table"), POLAR_GRID("polarGrid"),
+    NUMBER_LINE("numberLine"), ISOSCELES_TRIANGLE("isoscelesTriangle"), EQUILATERAL_TRIANGLE("equilateralTriangle"),
+    RIGHT_TRAPEZOID("rightTrapezoid"), CIRCULAR_ARC("circularArc"), CIRCULAR_SEGMENT("circularSegment"), POLYGON("polygon"),
 }
 
 enum class BoardBackground(internal val wireName: String) {
@@ -226,6 +248,24 @@ internal data class BoardPage(
         else element is BoardObject && !element.locked && layer == 0
     fun withViewport(fallback: Vec) = if (viewport.x > 0f && viewport.y > 0f) viewport else fallback
     fun frame(fallback: Vec): Box = Box.at(Vec(0f, 0f)).union(Box.at(withViewport(fallback)))
+
+    // The canvas remains writable in the margins when a portrait board is opened on a tablet.
+    // Keep that ink in previews, image exports and the PDF overlay without changing the live view
+    // or the original document's page coordinates. Imported locked pages have a fixed paper size.
+    private val outputBounds: Box? by lazy {
+        if (elements.any { it is BoardObject && it.locked }) null
+        else elements.asSequence().map { it.bounds.transformed(view) }.reduceOrNull(Box::union)
+    }
+
+    fun outputFrame(fallback: Vec): Box {
+        val paper = frame(fallback)
+        val bounds = outputBounds ?: return paper
+        val extent = paper.union(bounds)
+        if (extent == paper) return paper
+        val bleed = min(paper.width, paper.height) * .025f
+        return paper.union(bounds.inflated(bleed))
+    }
+
     fun duplicate() = copy(elements = mutableMapOf<String, String>().let { groups ->
         elements.map { it.duplicated(groups) }
     })

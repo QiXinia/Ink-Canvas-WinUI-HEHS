@@ -3,6 +3,7 @@ package hehs.inkcanvas.qiqi
 import android.app.Activity
 import android.content.ClipData
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Color
@@ -14,7 +15,6 @@ import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
 import android.view.WindowInsets
-import android.view.WindowInsetsController
 import android.widget.FrameLayout
 import android.widget.ProgressBar
 import android.widget.Toast
@@ -58,6 +58,7 @@ internal class MainActivity : Activity(), FeatureHost {
     private var captureUri: Uri? = null
     private var captureForBoard = false
     private var activeSheet: InkSheet? = null
+    private val lastConfiguration = Configuration()
     private val worker = Executors.newSingleThreadExecutor()
     private var working = false
     private var closed = false
@@ -67,6 +68,7 @@ internal class MainActivity : Activity(), FeatureHost {
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
+        lastConfiguration.setTo(resources.configuration)
         rebuildTheme()
         val container = FrameLayout(this).apply { setBackgroundColor(ui.surface) }
         viewport = FrameLayout(this)
@@ -111,7 +113,10 @@ internal class MainActivity : Activity(), FeatureHost {
         }
         setContentView(container)
         updateSystemBars()
-        board.onDrawingStarted = { activeSheet?.dismiss() }
+        board.onDrawingStarted = {
+            chrome.dismissStart()
+            activeSheet?.takeUnless { it.staysOpenWhileDrawing }?.dismiss()
+        }
         board.onLimitReached = { message(str("mobile.tooLarge")) }
         board.onVideoRequested = files.video::show
         board.onChanged = {
@@ -135,6 +140,8 @@ internal class MainActivity : Activity(), FeatureHost {
         galleryOpen = state?.getBoolean("galleryOpen") == true
         draft.restore {
             systemReady = true
+            if (state == null && !hasUnsavedBoard && pendingPhotos == null && pendingDocument == null &&
+                intent?.action == Intent.ACTION_MAIN && LaunchAction.from(intent) == null) chrome.offerStart()
             chrome.refresh(force = true)
             val photos = pendingPhotos
             pendingPhotos = null
@@ -217,7 +224,11 @@ internal class MainActivity : Activity(), FeatureHost {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        if (::viewport.isInitialized) reloadAppearance()
+        val changes = lastConfiguration.updateFrom(newConfig)
+        if (!::viewport.isInitialized) return
+        val appearance = ActivityInfo.CONFIG_UI_MODE or ActivityInfo.CONFIG_LOCALE or ActivityInfo.CONFIG_LAYOUT_DIRECTION or
+            ActivityInfo.CONFIG_FONT_SCALE or ActivityInfo.CONFIG_DENSITY
+        if (changes and appearance != 0) reloadAppearance() else updateLayout(force = true)
     }
 
     private fun updateLayout(force: Boolean = false) {
@@ -226,6 +237,7 @@ internal class MainActivity : Activity(), FeatureHost {
         val next = BoardLayout.forSize((viewport.width / density).toInt(), (viewport.height / density).toInt())
         if (!force && next == layout && chrome.childCount > 0) return
         layout = next
+        activeSheet?.fit(next)
         navigator.arrange()
         chrome.refresh(force = true)
         if (::features.isInitialized) features.layoutChanged()
@@ -237,13 +249,7 @@ internal class MainActivity : Activity(), FeatureHost {
         ui = InkUi(this, strings, preferences.getBoolean("filled", false))
     }
 
-    private fun updateSystemBars() {
-        if (Build.VERSION.SDK_INT >= 30) {
-            val mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
-                WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
-            window.insetsController?.setSystemBarsAppearance(if (ui.dark) 0 else mask, mask)
-        }
-    }
+    private fun updateSystemBars() = ui.styleSystemBars(window)
 
     internal fun reloadAppearance() {
         activeSheet?.dismiss()
@@ -262,7 +268,7 @@ internal class MainActivity : Activity(), FeatureHost {
 
     internal fun sheet(title: String, content: InkSheet.() -> Unit): InkSheet {
         activeSheet?.dismiss()
-        val sheet = InkSheet(ui, title, layout)
+        val sheet = InkSheet(ui, title, layout, viewport)
         activeSheet = sheet
         sheet.content()
         val cleanUp = sheet.onClose
@@ -303,6 +309,7 @@ internal class MainActivity : Activity(), FeatureHost {
     }
 
     override fun savedOrReplaced() {
+        chrome.dismissStart()
         draft.reset()
         chrome.refresh(force = true)
     }
@@ -371,6 +378,35 @@ internal class MainActivity : Activity(), FeatureHost {
         }
         captureForBoard = false
         launchPicker(LiveScanContract.request(uri) { str(it) }, uri) { source -> acceptPhoto(source, result) }
+    }
+
+    private var livePresentationOpen = false
+
+    override fun hasLivePresentation() = LiveScanContract.installed(this, presentation = true)
+
+    override fun startLivePresentation(frame: (ByteArray) -> Unit, finished: () -> Unit) {
+        if (closed || working || capturing || livePresentationOpen || !hasLivePresentation()) return finished()
+        val uri = runCatching { ExchangeProvider.create(this, "jpg") }.getOrElse { return finished() }
+        captureForBoard = false
+        val receiver = object : android.os.ResultReceiver(android.os.Handler(android.os.Looper.getMainLooper())) {
+            override fun onReceiveResult(resultCode: Int, resultData: android.os.Bundle?) {
+                if (!livePresentationOpen || resultCode != LiveScanContract.PREVIEW_FRAME) return
+                val jpeg = resultData?.getByteArray(LiveScanContract.FRAME_BYTES) ?: return
+                if (jpeg.size in 1..512 * 1024) frame(jpeg)
+            }
+        }
+        livePresentationOpen = true
+        launchPicker(LiveScanContract.request(uri, { str(it) }, receiver), uri) { result ->
+            livePresentationOpen = false
+            result?.let { ExchangeProvider.file(this, it).delete() }
+            finished()
+        }
+    }
+
+    override fun stopLivePresentation() {
+        if (!livePresentationOpen) return
+        livePresentationOpen = false
+        finishActivity(PICK_REQUEST)
     }
 
     private fun acceptPhoto(source: Uri?, result: (File?) -> Unit) {
@@ -474,13 +510,17 @@ internal class MainActivity : Activity(), FeatureHost {
         result?.invoke(uri)
     }
 
-    private fun back() {
+    internal fun back() {
         when {
             working -> Unit
             activeSheet != null -> activeSheet?.dismiss()
+            chrome.dismissStart() -> Unit
             chrome.collapsed -> chrome.toggleChrome()
             board.hasSelection -> board.deselect()
+            navigator.isShown -> navigator.toggle()
+            menus.drawingShape -> menus.cancelShape()
             board.isSideBoard -> board.toggleSideBoard()
+            chrome.leaveFocus() -> Unit
             else -> replaceDocument { savedOrReplaced(); finish() }
         }
     }

@@ -210,6 +210,23 @@ class PresentationUiTest {
         }
     }
 
+    @Test fun tabletWordReaderKeepsSizingCommandsBesideAnnotationWhileResizing() = runDeck("doc") { host, reader, _, _ ->
+        val root = dialog().panel
+        host.layout = BoardLayout.forSize(960, 643)
+        reader.layoutChanged()
+        root.tap(host.str("modules.pdf.toolbar.fitWidth"))
+        root.tap(host.str("app.webAnnotation.annotate"))
+        root.tap(host.str("modules.pdf.toolbar.fitPage"))
+        capture(root, 960, 643, "word-tablet-fit")
+        host.layout = BoardLayout.forSize(390, 840)
+        reader.layoutChanged()
+        assertNull(root.action(host.str("modules.pdf.toolbar.fitPage")))
+        root.tap(host.str("board.more.title"))
+        val options = ShadowDialog.getLatestDialog().window!!.decorView
+        assertNotNull(options.action(host.str("modules.pdf.toolbar.fitWidth")))
+        ShadowDialog.getLatestDialog().dismiss()
+    }
+
     @Test fun wordKeyboardSaveTracksInkAndTextIndependently() = runDeck("doc") { host, _, _, _ ->
         val shell = dialog()
         val root = shell.panel
@@ -302,6 +319,10 @@ class PresentationUiTest {
         val animation = host.str("app.courseware.nextAnimation")
         root.tap(host.str("app.courseware.present"))
         capture(root, 390, 840, "slides-phone")
+        assertTrue(shell.immersive)
+        shell.onWindowFocusChanged(false)
+        shell.onWindowFocusChanged(true)
+        assertTrue(shell.immersive)
         root.tap(pen)
         val page = root.walk().filterIsInstance<PagePreview>().single()
         draw(page)
@@ -312,8 +333,13 @@ class PresentationUiTest {
         host.layout = BoardLayout.forSize(960, 600)
         reader.layoutChanged()
         capture(root, 960, 600, "slides-tablet-ink")
+        assertTrue(root.action(end)!!.walk().filterIsInstance<TextView>().any { it.text == end })
+        val advanceX = root.action(animation)!!.left
+        assertTrue(advanceX > 480)
         shell.press(KeyEvent.KEYCODE_DPAD_RIGHT)
         until { replay.frame == SlideTarget(0, 2) && root.action(slide)?.isEnabled == true }
+        capture(root, 960, 600, "slides-tablet-last-step")
+        assertEquals(advanceX, root.action(slide)!!.left)
         root.tap(slide)
         until { replay.frame == SlideTarget(1, 0) && root.action(animation)?.isEnabled == true }
         assertTrue(root.walk().filterIsInstance<TextView>().any { it.text.contains("2 / 2") })
@@ -329,6 +355,7 @@ class PresentationUiTest {
         shell.cancel()
         settle()
         assertTrue(shell.isShowing && !replay.closed && page.ink!!.dirty)
+        assertFalse(shell.immersive)
         assertNull(root.action(end))
         shell.press(KeyEvent.KEYCODE_F5)
         until { replay.frame == SlideTarget(0, 0) && root.action(animation)?.isEnabled == true }

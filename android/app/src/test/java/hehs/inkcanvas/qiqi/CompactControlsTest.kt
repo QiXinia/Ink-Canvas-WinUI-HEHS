@@ -12,6 +12,12 @@ class CompactControlsTest {
                 assertTrue("$width × $height", slots.required <= layout.phoneHeaderWidth)
                 assertTrue(slots.undo)
                 assertTrue(slots.pageWidth == 0 || slots.pageWidth >= 62)
+                val pages = layout.phoneHeaderSlots(multiplePages = true)
+                assertTrue("$width × $height", pages.required <= layout.phoneHeaderWidth)
+                assertTrue(pages.undo)
+                if (pages.pageTurns) assertTrue(pages.pageWidth >= MobileSizing.TOOL)
+                if (layout.phoneHeaderWidth - 2 * MobileSizing.RAIL_PADDING >= 7 * MobileSizing.TOOL)
+                    assertTrue(pages.pageTurns)
                 assertTrue(layout.barCapacity >= 4)
             }
             val fixed = if (layout.inlinePdfPen) 4 else 3

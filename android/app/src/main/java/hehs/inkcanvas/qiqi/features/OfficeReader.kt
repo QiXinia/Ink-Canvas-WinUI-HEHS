@@ -15,6 +15,7 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import hehs.inkcanvas.qiqi.FeatureHost
 import hehs.inkcanvas.qiqi.InkChoice
+import hehs.inkcanvas.qiqi.ReaderHeading
 import hehs.inkcanvas.qiqi.InkSheet
 import hehs.inkcanvas.qiqi.MediaLimitException
 import hehs.inkcanvas.qiqi.PageInkSession
@@ -27,6 +28,7 @@ import hehs.inkcanvas.qiqi.pageRange
 import hehs.inkcanvas.qiqi.pointsToSameDocument
 import hehs.inkcanvas.qiqi.readerWidth
 import hehs.inkcanvas.qiqi.readerHeight
+import hehs.inkcanvas.qiqi.readerTopCommands
 import hehs.inkcanvas.qiqi.shortReader
 import hehs.inkcanvas.qiqi.stageFile
 import java.io.File
@@ -47,7 +49,8 @@ internal class OfficeReader(
     private val numbers = java.text.NumberFormat.getIntegerInstance(
         java.util.Locale.forLanguageTag(ui.strings.tag)
     ).apply { isGroupingUsed = false }
-    private val dialog = FeatureWindow(host, str("app.menu.section.courseware"), ::requestClose)
+    private val dialog = FeatureWindow(host, str("app.menu.section.courseware"), ::back).apply { document = true }
+    private val heading = ReaderHeading(host)
     private val document = OfficeSession(renderer)
     private val worker = Executors.newSingleThreadExecutor()
     private var task: Future<*>? = null
@@ -72,6 +75,7 @@ internal class OfficeReader(
     private val ink = PageInkSession(host, preview, store)
     private val header = ui.row()
     private val footer = ui.row()
+    private val commandDivider = View(activity).apply { setBackgroundColor(ui.border) }
     private val imageArea = FrameLayout(activity)
     private val presentation = PresentationControls(host, dialog, preview, imageArea, header, footer)
     private var mediaWindow: PresentationMedia? = null
@@ -115,7 +119,7 @@ internal class OfficeReader(
         dialog.setOnKeyListener { _, key, event ->
             when (key) {
                 KeyEvent.KEYCODE_ESCAPE -> {
-                    if (event.action == KeyEvent.ACTION_UP) requestClose()
+                    if (event.action == KeyEvent.ACTION_UP) back()
                     true
                 }
                 KeyEvent.KEYCODE_S, KeyEvent.KEYCODE_Z, KeyEvent.KEYCODE_Y -> {
@@ -176,17 +180,18 @@ internal class OfficeReader(
                 else -> false
             }
         }
-        header.addView(ui.action(str("dialogs.common.close"), "Cancel", caption = false) { requestClose() },
+        header.addView(ui.action(str("dialogs.common.back"), "ChevronLeft", caption = false, action = ::back),
             activity.dp(48), activity.dp(48))
-        header.addView(title, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        heading.attach(header, title)
         header.addView(previous, activity.dp(48), activity.dp(48))
         counter.maxLines = 1
         counter.setAutoSizeTextTypeUniformWithConfiguration(9, 16, 1, android.util.TypedValue.COMPLEX_UNIT_DIP)
         header.addView(counter, activity.dp(92), activity.dp(48))
         header.addView(next, activity.dp(48), activity.dp(48))
         panel.addView(header, MATCH_PARENT, WRAP_CONTENT)
+        panel.addView(ink.toolbar, MATCH_PARENT, WRAP_CONTENT)
         imageArea.apply {
-            background = ui.round(ui.card, 10)
+            background = ui.round(ui.card, 6, ui.border)
             clipToOutline = true
             addView(preview, MATCH_PARENT, MATCH_PARENT)
             addView(progress, FrameLayout.LayoutParams(activity.dp(44), activity.dp(44), Gravity.CENTER))
@@ -194,8 +199,11 @@ internal class OfficeReader(
         panel.addView(imageArea, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
         panel.addView(status, MATCH_PARENT, WRAP_CONTENT)
         panel.addView(cancelTask, MATCH_PARENT, WRAP_CONTENT)
-        panel.addView(ink.toolbar, MATCH_PARENT, WRAP_CONTENT)
         footer.addView(actions, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        footer.addView(commandDivider, LinearLayout.LayoutParams(activity.dp(1), activity.dp(24)).apply {
+            marginStart = activity.dp(8)
+            marginEnd = activity.dp(8)
+        })
         footer.addView(annotate, WRAP_CONTENT, WRAP_CONTENT)
         footer.addView(compactAnnotate, activity.dp(52), WRAP_CONTENT)
         panel.addView(footer, MATCH_PARENT, WRAP_CONTENT)
@@ -215,6 +223,13 @@ internal class OfficeReader(
         if (closed || !dialog.isShowing) return
         val layout = host.layout
         presentation.fit()
+        val commandIndex = if (layout.readerTopCommands) 1 else panel.childCount - 2
+        if (panel.indexOfChild(footer) != commandIndex) {
+            panel.removeView(footer)
+            panel.addView(footer, commandIndex, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        }
+        footer.setPaddingRelative(0, 0, 0, if (layout.readerTopCommands) activity.dp(4) else 0)
+        commandDivider.visibility = if (layout.readerTopCommands) View.VISIBLE else View.GONE
         sheet?.fit(layout)
         ink.layoutChanged()
         mediaWindow?.layoutChanged()
@@ -248,7 +263,7 @@ internal class OfficeReader(
             null, null, null)
         counter.setCompoundDrawablesRelativeWithIntrinsicBounds(if (title.visibility == View.GONE) badge else null,
             null, null, null)
-        ink.placeTools(header, previous, panel, 4, inlineTools)
+        ink.placeTools(header, previous, panel, if (host.layout.readerTopCommands) 2 else 1, inlineTools)
         counter.text = if (state == null) "…" else listOf(state.index + 1, state.count).joinToString(" / ") { numbers.format(it) }
         progress.visibility = if (busy) View.VISIBLE else View.GONE
         cancelTask.visibility = if (cancellable && busy && !writing) View.VISIBLE else View.GONE
@@ -261,6 +276,9 @@ internal class OfficeReader(
         }
         status.visibility = if (busy && status.text.isNotEmpty()) View.VISIBLE else View.GONE
         val ready = !busy && state != null
+        val annotation = ui.annotationAction(ink.active, ready, ink::toggle)
+        heading.update(when { state == null -> ""; word -> "Word"; else -> "PPT" }, annotation,
+            wordPage = if (word && state != null) preview else null)
         val forward = if (!word && state != null && stage < state.page.steps) "app.courseware.nextAnimation"
             else "app.courseware.nextPage"
         next.contentDescription = str(forward)
@@ -291,9 +309,7 @@ internal class OfficeReader(
                 })
             }
         }
-        if (!presentation.active) {
-            choices += ui.annotationAction(ink.active, ready, ink::toggle)
-        }
+        if (!presentation.active && !heading.expanded) choices += annotation
         if (ink.active || ink.dirty) action("app.menu.saveAnnotatedPdf", "SaveCopy") { savePdf() }
         if (!word && !presentation.active) {
             action("app.courseware.present", "Slideshow") { present(false) }
@@ -310,8 +326,10 @@ internal class OfficeReader(
         action("board.pageNavigator.overview", "BulletedList", ::jump)
         action("modules.pdf.contextMenu.zoomIn", "ZoomIn") { preview.zoomBy(1.35f) }
         action("modules.pdf.contextMenu.zoomOut", "ZoomOut") { preview.zoomBy(1 / 1.35f) }
-        action("modules.pdf.toolbar.fitPage", "FitPage") { preview.resetZoom() }
-        action("modules.pdf.toolbar.fitWidth", "FitWidth") { preview.fitWidth() }
+        if (!word || !heading.expanded) {
+            action("modules.pdf.toolbar.fitPage", "FitPage") { preview.resetZoom() }
+            action("modules.pdf.toolbar.fitWidth", "FitWidth") { preview.fitWidth() }
+        }
         if (presentation.active) {
             presentation.render(state, stage, ready, ink.active, ::leavePresentation, { turn(-1) }, ::jump,
                 { turn(1) }, ink::toggle, contextual) { more(choices) }
@@ -387,12 +405,19 @@ internal class OfficeReader(
     }
 
     private fun showPage(state: OfficeView, step: Int, image: Bitmap) {
+        val firstPage = current == null
         val transition = !word && current != null && current?.index != state.index
         mediaWindow?.close()
         current = state
         stage = step.coerceAtMost(state.page.steps)
         preview.contentDescription = str("app.shell.coursewarePage", state.index + 1)
         preview.setPage(image)
+        if (firstPage) {
+            val layout = host.layout
+            if (word && layout.tablet && layout.width > layout.height && image.height > image.width)
+                preview.fitWidth()
+            else preview.resetZoom()
+        }
         ink.showPage(state.index)
         update()
         if (transition) presentation.transition(state.page.transition)
@@ -863,6 +888,10 @@ internal class OfficeReader(
             busy && !dirty && !ink.dirty -> close()
             !busy -> protectEdits { protectInk { close() } }
         }
+    }
+
+    private fun back() {
+        if (!busy && mediaWindow == null && !presentation.active && ink.active) ink.toggle() else requestClose()
     }
 
     override fun close() {

@@ -84,23 +84,24 @@ class PdfReadingTest {
     }
 
     @Test fun viewportKeepsInkInPageUnitsAtPinchFocusAndTheEndOfALongDocument() {
-        val layout = PdfReadingLayout(FloatArray(1000) { 96321.125f }, false, false, 36f)
-        val view = PdfReadingViewport(layout, 999)
+        val last = PdfReadingLayout.MAX_READING_PAGES - 1
+        val layout = PdfReadingLayout(FloatArray(last + 1) { 96321.125f }, false, false, 36f)
+        val view = PdfReadingViewport(layout, last)
         assertTrue(view.visible().isEmpty())
         view.resize(360, 720)
-        assertEquals(listOf(999), view.visible())
-        val before = view.origin(999)
+        assertEquals(listOf(last), view.visible())
+        val before = view.origin(last)
         assertEquals(28 * view.scale, before.y, .001f)
-        assertEquals(999, view.hit(170f, 180f))
+        assertEquals(last, view.hit(170f, 180f))
         val focus = (Vec(170f, 180f) - before) * (1f / view.scale)
         view.zoomAt(3.5f, 170f, 180f)
-        assertEquals(0f, (view.origin(999) + focus * view.scale).distance(Vec(170f, 180f)), .001f)
+        assertEquals(0f, (view.origin(last) + focus * view.scale).distance(Vec(170f, 180f)), .001f)
         view.resize(740, 340)
-        assertEquals(999, view.selected)
+        assertEquals(last, view.selected)
         view.move(0f, 100000000f)
-        assertTrue(view.origin(999).y < 0f)
+        assertTrue(view.origin(last).y < 0f)
         view.fitWidth()
-        assertEquals(28 * view.scale, view.origin(999).y, .001f)
+        assertEquals(28 * view.scale, view.origin(last).y, .001f)
         assertNull(view.hit(1f, 30f))
         view.jump(0)
         view.move(-200f, -500f)
@@ -155,6 +156,20 @@ class PdfReadingTest {
         val start = view.origin(1).y / view.scale
         view.resize(380, 600)
         assertEquals(start, view.origin(1).y / view.scale, .002f)
+    }
+
+    @Test fun fitPageKeepsBothSidesOfAMixedHeightSpreadInView() {
+        val layout = PdfReadingLayout(floatArrayOf(700f, 1630f, 870f), true, false, 36f)
+        val view = PdfReadingViewport(layout, 0)
+        view.resize(960, 470)
+        view.fitPage()
+        assertEquals(view.origin(0).y, view.origin(1).y, .001f)
+        assertTrue(view.origin(1).y >= 0)
+        assertTrue(view.origin(1).y + layout.pages[1].height * view.scale <= 470)
+        assertTrue(view.verticalExtent < 1f)
+        assertEquals(0f, view.verticalPosition, .001f)
+        view.move(0f, 10_000f)
+        assertEquals(1f, view.verticalPosition, .001f)
     }
 
     @Test fun randomSparseSegmentsNeverDropAnEndpointAcrossSpreads() {

@@ -1,6 +1,7 @@
 package hehs.inkcanvas.qiqi
 
 import android.content.Context
+import hehs.inkcanvas.qiqi.board.InkTaper
 
 /** Keep the document palette separate from the whiteboard and from protected document data. */
 internal class PageInkTools(context: Context) {
@@ -10,6 +11,8 @@ internal class PageInkTools(context: Context) {
     var penWidth = prefs.getInt("pen-width", 3).coerceIn(1, 120)
     var markerWidth = prefs.getInt("marker-width", 24).coerceIn(1, 120)
     var markerOpacity = prefs.getInt("marker-opacity", -1).takeIf { it in 1..100 }
+    var penTaper = InkTaper.entries.firstOrNull { it.name == prefs.getString("pen-taper", null) }
+    var ellipticalNib = if (prefs.contains("pen-ellipse")) prefs.getBoolean("pen-ellipse", false) else null
     var eraserWidth = prefs.getInt("eraser-dp", 18).coerceIn(4, 160)
     var wholeStroke = prefs.getBoolean("whole-stroke", true)
     var fingerDraw = if (prefs.contains("finger")) prefs.getBoolean("finger", true) else null
@@ -21,6 +24,8 @@ internal class PageInkTools(context: Context) {
             putInt("pen-width", penWidth)
             putInt("marker-width", markerWidth)
             markerOpacity?.let { putInt("marker-opacity", it) }
+            penTaper?.let { putString("pen-taper", it.name) }
+            ellipticalNib?.let { putBoolean("pen-ellipse", it) }
             putInt("eraser-dp", eraserWidth)
             putBoolean("whole-stroke", wholeStroke)
             fingerDraw?.let { putBoolean("finger", it) }

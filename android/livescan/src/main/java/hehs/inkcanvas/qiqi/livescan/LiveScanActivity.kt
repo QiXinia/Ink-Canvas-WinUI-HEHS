@@ -35,7 +35,7 @@ class LiveScanActivity : Activity(), SurfaceHolder.Callback, DisplayManager.Disp
         setResult(RESULT_CANCELED)
         pending = runCatching { Contract.receive(this) }.getOrNull() ?: run { finish(); return }
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE or WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        view = LiveView(this, pending.labels, ::action)
+        view = LiveView(this, pending.labels, presentation = pending.preview != null, onAction = ::action)
         setContentView(view)
         view.preview.holder.addCallback(this)
         if (!granted()) {
@@ -95,7 +95,10 @@ class LiveScanActivity : Activity(), SurfaceHolder.Callback, DisplayManager.Disp
     private fun rotation(): Int = CameraFormats.rotation(lens.sensor, (view.display?.rotation ?: 0) * 90, lens.front)
 
     private fun orient() {
-        if (lenses.isNotEmpty()) view.orient(lens.formats.preview, rotation(), lens.front)
+        if (lenses.isNotEmpty()) {
+            view.orient(lens.formats.preview, rotation(), lens.front)
+            camera?.presentationRotation = rotation()
+        }
     }
 
     private fun connect() {
@@ -115,7 +118,15 @@ class LiveScanActivity : Activity(), SurfaceHolder.Callback, DisplayManager.Disp
                 setResult(RESULT_OK)
                 finish()
             }
-        }).also { it.start() }
+        }, presented = pending.preview?.let { receiver ->
+            { bytes: ByteArray ->
+                if (resumed && !isFinishing) receiver.send(Contract.PREVIEW_FRAME,
+                    Bundle().apply { putByteArray(Contract.FRAME_BYTES, bytes) })
+            }
+        }).also {
+            it.presentationRotation = rotation()
+            it.start()
+        }
     }
 
     private fun action(kind: Action) {
@@ -178,6 +189,11 @@ class LiveScanActivity : Activity(), SurfaceHolder.Callback, DisplayManager.Disp
         if (::view.isInitialized) view.preview.holder.removeCallback(this)
         stop()
         super.onDestroy()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (::pending.isInitialized && pending.preview != null && !requesting && !isChangingConfigurations && !isFinishing) finish()
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {

@@ -90,6 +90,8 @@ try {
     if ($Evidence -or $CheckInterop) {
         & node tools/android-pdf-interop.mjs
         Assert-AndroidStep 'Shared PDF annotations'
+        & node --no-warnings --experimental-transform-types --experimental-loader ./parity/ts-resolve-loader.mjs tools/check-android-board-interop.mjs
+        Assert-AndroidStep 'Android and Harmony board archive'
         & node --no-warnings --experimental-transform-types --experimental-loader ./parity/ts-resolve-loader.mjs tools/check-office-pdf-interop.mjs
         Assert-AndroidStep 'Harmony Office PDF export'
     }

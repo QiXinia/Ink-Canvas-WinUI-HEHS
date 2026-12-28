@@ -9,6 +9,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Process
+import android.os.ResultReceiver
 
 /** Both APKs compile this class. The only file crossing the boundary is an empty,
  * one-shot host URI. The camera process has no network or storage permission. */
@@ -17,6 +18,10 @@ internal object LiveScanContract {
     const val PLUGIN = "$HOST.livescan"
     private const val ACTION = "$PLUGIN.CAPTURE_V1"
     private const val LABELS = "$PLUGIN.LABELS"
+    private const val PREVIEW = "$PLUGIN.PREVIEW"
+    private const val PRESENTATION_VERSION = "$PLUGIN.presentationV1"
+    const val PREVIEW_FRAME = 1
+    const val FRAME_BYTES = "$PLUGIN.FRAME_BYTES"
     private val camera = ComponentName(PLUGIN, "$PLUGIN.LiveScanActivity")
     private val host = ComponentName(HOST, "$HOST.MainActivity")
     private val jpeg = Regex("content://hehs[.]inkcanvas[.]qiqi[.]exchange/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}[.]jpg")
@@ -38,23 +43,27 @@ internal object LiveScanContract {
     private val keys = listOf(LIVE, CAPTURE, SWITCH, CLOSE, FOCUS, EV, ZOOM_IN, ZOOM_OUT, DENIED, UNAVAILABLE, FAILED, NO_FRAME)
 
     @Suppress("DEPRECATION")
-    fun installed(context: Context): Boolean = runCatching {
+    fun installed(context: Context, presentation: Boolean = false): Boolean = runCatching {
         val pm = context.packageManager
         if (context.packageName != HOST || pm.checkSignatures(HOST, PLUGIN) != PackageManager.SIGNATURE_MATCH) return false
-        val info = pm.getActivityInfo(camera, 0)
-        info.enabled && info.applicationInfo.enabled && info.exported
+        val info = pm.getActivityInfo(camera, if (presentation) PackageManager.GET_META_DATA else 0)
+        info.enabled && info.applicationInfo.enabled && info.exported &&
+            (!presentation || info.metaData?.getBoolean(PRESENTATION_VERSION) == true)
     }.getOrDefault(false)
 
-    fun request(uri: Uri, label: (String) -> String): Intent {
+    fun request(uri: Uri, label: (String) -> String): Intent = request(uri, label, null)
+
+    fun request(uri: Uri, label: (String) -> String, preview: ResultReceiver?): Intent {
         require(jpeg.matches(uri.toString()))
         return Intent(ACTION).setComponent(camera).apply {
             clipData = ClipData(ClipDescription("LiveScan", arrayOf("image/jpeg")), ClipData.Item(uri))
             addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
             putStringArrayListExtra(LABELS, keys.mapTo(ArrayList()) { label(it).take(200) })
+            if (preview != null) putExtra(PREVIEW, preview)
         }
     }
 
-    data class Pending(val output: Uri, val labels: Map<String, String>)
+    data class Pending(val output: Uri, val labels: Map<String, String>, val preview: ResultReceiver? = null)
 
     fun receive(activity: Activity): Pending? {
         if (activity.packageName != PLUGIN || activity.callingActivity != host ||
@@ -65,6 +74,7 @@ internal object LiveScanContract {
         }
     }
 
+    @Suppress("DEPRECATION")
     internal fun validate(intent: Intent, writable: (Uri) -> Boolean): Pending? {
         if (intent.action != ACTION || intent.component != camera || intent.data != null ||
             intent.flags and GRANTS != Intent.FLAG_GRANT_WRITE_URI_PERMISSION) return null
@@ -75,6 +85,6 @@ internal object LiveScanContract {
         if (item.intent != null || item.text != null || !jpeg.matches(uri.toString()) || !writable(uri)) return null
         val entries = intent.getStringArrayListExtra(LABELS) ?: return null
         if (entries.size != keys.size || entries.any { it.isBlank() || it.length > 200 }) return null
-        return Pending(uri, keys.zip(entries).toMap())
+        return Pending(uri, keys.zip(entries).toMap(), intent.getParcelableExtra<ResultReceiver>(PREVIEW))
     }
 }

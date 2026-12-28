@@ -50,6 +50,11 @@ internal class InkStrings(private val assets: AssetManager, requested: String?, 
 
     fun number(value: Int): String = synchronized(integers) { integers.format(value) }
 
+    fun pageSpan(first: Int, last: Int, total: Int): String {
+        val range = if (first == last) number(first) else "${number(first)}–${number(last)}"
+        return "$range / ${number(total)}"
+    }
+
     private val mobile = json("mobile-strings.json").getJSONObject(tag)
     private val chosen = languages.first { it.tag == tag }.pack?.let { json("$it/strings.json") }
     private val english by lazy {
@@ -79,6 +84,6 @@ internal class InkStrings(private val assets: AssetManager, requested: String?, 
     }
 
     companion object {
-        private val placeholder = Regex("\\{([0-9]{1,3})}")
+        private val placeholder = Regex("""\{([0-9]{1,3})\}""")
     }
 }

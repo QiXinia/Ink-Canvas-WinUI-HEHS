@@ -14,6 +14,8 @@ import android.widget.HorizontalScrollView
 import hehs.inkcanvas.qiqi.board.BrushDynamics
 import hehs.inkcanvas.qiqi.board.EraserSweep
 import hehs.inkcanvas.qiqi.board.InkPainter
+import hehs.inkcanvas.qiqi.board.InkStyle
+import hehs.inkcanvas.qiqi.board.InkTaper
 import hehs.inkcanvas.qiqi.board.InkTool
 import hehs.inkcanvas.qiqi.board.MAX_POINTS
 import hehs.inkcanvas.qiqi.board.Stroke
@@ -64,6 +66,8 @@ internal class PageInkSession(
     private val fingerDraw get() = tools.fingerDraw ?: host.board.fingerDraw
     private val marker get() = tool == InkTool.HIGHLIGHTER
     private val color get() = if (marker) tools.markerColor else tools.penColor
+    private val penTaper get() = tools.penTaper ?: host.board.penTaper
+    private val ellipticalNib get() = tools.ellipticalNib ?: host.board.ellipticalNib
     private val cursor = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private var unitsPerDp = 1f
     private val radius get() = tools.eraserWidth * unitsPerDp / 2f
@@ -116,13 +120,17 @@ internal class PageInkSession(
         require(index >= 0)
         cancel()
         page = index
-        sync(notify = false)
+        // The continuous reader shares a single undo/redo history across its pages.
+        // Scrolling through them only changes the surface and the target for the next stroke.
+        if (reading == null) sync(notify = false)
     }
 
     fun useSurface(view: View, layout: PdfReadingLayout?) {
         cancel()
+        val historyChanged = (reading == null) != (layout == null)
         surface = view
         reading = layout
+        if (historyChanged) sync(notify = false)
     }
 
     /** Keep six tools beside navigation on a wide, low split screen to leave the page readable. */
@@ -189,6 +197,8 @@ internal class PageInkSession(
             select(InkTool.HIGHLIGHTER, "controls.boardPenPalette.highlighter", "Highlight")
             select(InkTool.ERASER, "board.toolbar.eraser", "EraseTool")
             val capacity = host.layout.readerCapacity
+            val quickMenus = menus
+            val wide = host.layout.tablet && capacity >= 12 && host.layout.readerHeight >= 352 && quickMenus != null
             if (capacity < 6) {
                 // A second tap on the active pen opens its palette and the complete history controls.
                 val current = controls.getChildAt(when (tool) {
@@ -198,9 +208,41 @@ internal class PageInkSession(
                 })
                 current.setOnLongClickListener { options(); true }
             } else if (tool == InkTool.ERASER) {
+                // Use the same four slots as the pen colors. Undo, redo and the active tool
+                // should stay under the same finger when changing tools.
+                if (wide) {
+                    fun mode(whole: Boolean, key: String) {
+                        val choice = ui.action(host.str(key), "", selected = tools.wholeStroke == whole) {
+                            if (tools.wholeStroke != whole) {
+                                cancel()
+                                tools.wholeStroke = whole
+                                tools.save()
+                                sync()
+                            }
+                        }
+                        controls.addView(choice, side * 2, side)
+                    }
+                    mode(true, "controls.eraserPalette.wholeStroke")
+                    mode(false, "controls.eraserPalette.area")
+                }
                 add(ui.action(host.str("controls.eraserPalette.diameter"), "Settings", caption = false, action = ::options))
+            } else if (wide) {
+                val colors = if (marker) quickMenus.highlighters else quickMenus.palette
+                val quick = colors.take(4)
+                for (choice in if (color in quick) quick else quick.take(3) + color) {
+                    add(ui.swatch(choice, choice == color, 25, marker = marker) {
+                        if (choice == color) options() else {
+                            cancel()
+                            if (marker) tools.markerColor = choice else tools.penColor = choice
+                            tools.save()
+                            sync()
+                        }
+                    })
+                }
+                add(ui.action(host.str("controls.boardPenPalette.inkOptionsTitle"), "Settings",
+                    caption = false, action = ::options))
             } else {
-                add(ui.swatch(color, false, 24, ::options).apply {
+                add(ui.swatch(color, false, 24, marker = marker, click = ::options).apply {
                     contentDescription = host.str("controls.boardPenPalette.inkOptionsTitle")
                 })
             }
@@ -227,12 +269,23 @@ internal class PageInkSession(
     }
 
     private fun options() {
+        val pinned = settings?.pinned == true
         settings?.dismiss()
         cancel()
         val title = host.str(if (tool == InkTool.ERASER) "board.toolbar.eraser" else "controls.boardPenPalette.inkOptionsTitle")
+        val preview = if (tool == InkTool.ERASER) null else InkSamplePreview(host.activity, ui.dark, marker).apply {
+            contentDescription = host.str("controls.penStrokePreview.name")
+            background = ui.round(ui.card, 8)
+            clipToOutline = true
+            refresh(brushStyle())
+        }
         settingsLayout = host.layout
         settings = InkSheet(ui, title, host.layout).apply {
-            mediaColumns({ toolOptions() }, { touchOptions() })
+            allowPin(pinned)
+            mediaColumns({ toolOptions(preview) }, {
+                if (preview != null && !marker) penAppearance(preview)
+                touchOptions()
+            })
             onClose = {
                 tools.save()
                 if (settings === this) {
@@ -245,7 +298,7 @@ internal class PageInkSession(
         }
     }
 
-    private fun InkSheet.toolOptions() {
+    private fun InkSheet.toolOptions(preview: InkSamplePreview?) {
         if (tool == InkTool.ERASER) {
             fun mode(whole: Boolean, key: String, icon: String) =
                 InkChoice(host.str(key), icon, tools.wholeStroke == whole) {
@@ -259,26 +312,58 @@ internal class PageInkSession(
                 tools.eraserWidth = it
             }
         } else {
+            checkNotNull(preview)
+            add(preview)
             val width = if (marker) tools.markerWidth else tools.penWidth
             val label = if (marker) "controls.boardPenPalette.highlighterWidth" else "controls.boardPenPalette.penWidth"
             slider(host.str(label), width, 1..120) {
                 if (marker) tools.markerWidth = it else tools.penWidth = it
+                preview.refresh(brushStyle())
             }
             if (marker) {
                 val opacity = tools.markerOpacity ?: (host.board.highlighterAlpha / 2.55f).roundToInt()
-                slider(host.str("controls.boardPenPalette.highlighterOpacity"), opacity, 1..100) {
+                slider(host.str("controls.boardPenPalette.highlighterOpacity"), opacity, 1..100, suffix = "%") {
                     tools.markerOpacity = it
+                    preview.refresh(brushStyle())
                 }
             }
             val colors = if (marker) menus?.highlighters else menus?.palette
             val palette = (colors?.toList().orEmpty() + menus?.customColors().orEmpty() +
-                listOf(tools.penColor, tools.markerColor, host.board.inkColor)).distinct().toIntArray()
-            swatches(palette, color) {
+                listOf(color, host.board.inkColor)).distinct().toIntArray()
+            swatches(palette, color, marker = marker) {
                 if (marker) tools.markerColor = it else tools.penColor = it
-                dismiss()
                 sync()
+                if (pinned) options() else dismiss()
             }
         }
+    }
+
+    private fun InkSheet.penAppearance(preview: InkSamplePreview) {
+        lateinit var nib: View
+        strokeStyles(ui, penTaper) { taper ->
+            tools.penTaper = taper
+            tools.save()
+            nib.visibility = if (taper == InkTaper.INK_WASH) View.GONE else View.VISIBLE
+            preview.refresh(brushStyle())
+        }
+        nib = nibStyles(ui, ellipticalNib) { slanted ->
+            tools.ellipticalNib = slanted
+            tools.save()
+            preview.refresh(brushStyle())
+        }
+        nib.visibility = if (penTaper == InkTaper.INK_WASH) View.GONE else View.VISIBLE
+    }
+
+    private fun brushStyle(): InkStyle {
+        val board = host.board
+        if (marker) {
+            val alpha = tools.markerOpacity?.let { (it * 2.55f).roundToInt() } ?: board.highlighterAlpha
+            return board.style(InkTool.HIGHLIGHTER).copy(color = color, width = tools.markerWidth.toFloat(), highlighterAlpha = alpha)
+        }
+        val taper = penTaper
+        val base = board.style(if (taper == InkTaper.INK_WASH) InkTool.INK_WASH else InkTool.PEN)
+        return base.copy(color = color, width = tools.penWidth.toFloat(), taper = taper,
+            elliptical = taper != InkTaper.INK_WASH && ellipticalNib)
     }
 
     private fun InkSheet.touchOptions() {
@@ -344,12 +429,7 @@ internal class PageInkSession(
         val erase = tool == InkTool.ERASER || type == MotionEvent.TOOL_TYPE_ERASER ||
             event.buttonState and MotionEvent.BUTTON_STYLUS_PRIMARY != 0
         if (erase) erasing = mutableMapOf()
-        else {
-            val width = if (marker) tools.markerWidth else tools.penWidth
-            val style = host.board.style(tool)
-            val alpha = if (marker) tools.markerOpacity?.let { (it * 2.55f).roundToInt() } else null
-            brush = BrushDynamics(style.copy(color = color, width = width.toFloat(), highlighterAlpha = alpha ?: style.highlighterAlpha))
-        }
+        else brush = BrushDynamics(brushStyle())
     }
 
     private fun packet(event: MotionEvent, index: Int, history: Int, left: Float, top: Float, width: Float, height: Float) {

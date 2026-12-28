@@ -26,6 +26,9 @@ internal interface PdfBook : AutoCloseable {
     val count: Int
     val hasLegacy: Boolean
     val supportsText: Boolean get() = Build.VERSION.SDK_INT >= 35
+    val supportsPageImport: Boolean get() = true
+    val supportsPageArrangement: Boolean get() = supportsPageImport
+    val canAnnotate: Boolean get() = true
     fun open()
     fun pageSize(index: Int): RasterSize
     fun render(index: Int, edge: Int): Bitmap
@@ -55,7 +58,12 @@ internal class DevicePdfBook(
     override var copyFactory: ((PageInkSnapshot, PdfArrangement?) -> PdfCopy)? = null
         private set
     private val document get() = checkNotNull(reader)
-    // Plain PDFs never need a WebView. The bridge can load only the packaged, offline resources.
+    private val incremental = if (source.file.length() > OfficeContract.MAX_DOCUMENT)
+        runCatching { ProtectedPdfBook(activity, source.file, originalUri) }.getOrNull() else null
+    private var incrementalReady = false
+    override val supportsPageArrangement get() = source.file.length() <= OfficeContract.MAX_DOCUMENT
+    override val canAnnotate get() = !incrementalReady || incremental?.canAnnotate == true
+    // Small documents retain full-fidelity editable stamps and structural editing.
     private var bridge = if (source.canExtract) runCatching { OfficeBridge(activity) }.getOrNull() else null
 
     override fun open() {
@@ -91,6 +99,20 @@ internal class DevicePdfBook(
         if (Thread.currentThread().isInterrupted) throw InterruptedException()
         if (reader == null) reader = source.file.openPdfRenderer()
         val file = background ?: source.file
+        if (incremental != null) {
+            try {
+                if (incremental.unlock("") == ProtectedPdfOpen.OPENED && !incremental.isEncrypted && incremental.count == count) {
+                    incremental.open()
+                    initialInk = incremental.initialInk
+                    copyFactory = incremental.copyFactory
+                    incrementalReady = true
+                }
+            } catch (error: Exception) {
+                if (error is InterruptedException || Thread.currentThread().isInterrupted) throw error
+            } finally {
+                if (!incrementalReady) incremental.cancel()
+            }
+        }
         if (file.length() in 1L..OfficeContract.MAX_DOCUMENT.toLong()) {
             copyFactory = { snapshot, arrangement ->
                 require(arrangement == null || (count <= MAX_ORGANIZER_PAGES && arrangement.sources.all { it < count }))
@@ -107,7 +129,9 @@ internal class DevicePdfBook(
     }
 
     override fun pageSize(index: Int) = document.openPage(index).use { RasterSize(it.width, it.height) }
-    override fun render(index: Int, edge: Int): Bitmap = document.openPage(index).use { it.renderPaper(edge) }
+    override fun render(index: Int, edge: Int): Bitmap =
+        if (incrementalReady && index in initialInk) checkNotNull(incremental).render(index, edge)
+        else document.openPage(index).use { it.renderPaper(edge) }
 
     override fun search(term: String, progress: (Int) -> Unit): List<PdfMatch> {
         require(term.isNotBlank() && term.length <= 512)
@@ -153,6 +177,7 @@ internal class DevicePdfBook(
     }
 
     override fun close() {
+        incremental?.cancel()
         initialInk = emptyMap()
         copyFactory = null
         try { reader?.close() }

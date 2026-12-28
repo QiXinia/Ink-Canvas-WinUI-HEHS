@@ -52,12 +52,13 @@ internal class PdfOrganizer(
     private val open: (source: Int, annotate: Boolean) -> Unit,
     private val addToBoard: (List<PdfSlot>) -> Unit,
     private val save: (PdfArrangement?) -> Unit,
-    private val onClose: () -> Unit
+    private val onClose: () -> Unit,
+    private val onReturn: (() -> Unit)? = null
 ) : AutoCloseable {
     private val ui get() = host.ui
     private fun tr(key: String, vararg args: Any) = host.str(key, *args)
     private fun dp(n: Int) = host.dp(n)
-    private val dialog = FeatureWindow(host, tr("modules.pdf.organizer.title"), ::close)
+    private val dialog = FeatureWindow(host, tr("modules.pdf.organizer.title"), ::back)
     private var rangeSheet: InkSheet? = null
     private var closed = false
     private var short = false
@@ -92,7 +93,7 @@ internal class PdfOrganizer(
         dialog.setOnDismissListener { close() }
         dialog.setOnKeyListener { _, code, event ->
             val command: () -> Unit = when {
-                code == KeyEvent.KEYCODE_ESCAPE -> ::close
+                code == KeyEvent.KEYCODE_ESCAPE -> ::back
                 code == KeyEvent.KEYCODE_FORWARD_DEL -> ({ edit(plan::remove) })
                 event.isCtrlPressed && code == KeyEvent.KEYCODE_A -> ({ edit(plan::selectAllOrNone) })
                 event.isCtrlPressed && code == KeyEvent.KEYCODE_Z ->
@@ -112,8 +113,9 @@ internal class PdfOrganizer(
     fun fit() {
         if (closed) return
         dialog.fit()
-        val width = host.layout.readerWidth
-        val height = host.layout.readerHeight
+        val margin = if (host.layout.tablet) 28 else 0
+        val width = host.layout.readerWidth - margin
+        val height = host.layout.height - margin - 2 * host.layout.readerInset
         val beside = width >= 510 && height < 488
         short = height < 292 || (!beside && height < 470)
         condensed = !beside && height < 320
@@ -229,7 +231,7 @@ internal class PdfOrganizer(
         fun LinearLayout.button(key: String, icon: String, enabled: Boolean = true, action: () -> Unit) {
             addView(ui.action(tr(key), icon, caption = false, enabled = enabled, action = action), dp(48), dp(48))
         }
-        header.button("dialogs.common.close", "Cancel", action = ::close)
+        header.button("dialogs.common.close", "Cancel", action = ::back)
         val heading = if (condensed) listOf(count, plan.pages.size).joinToString(" / ") { ui.strings.number(it) }
             else tr("modules.pdf.organizer.title")
         val title = ui.label(heading, 16f, bold = true).apply {
@@ -397,6 +399,12 @@ internal class PdfOrganizer(
                 }
             }
         }
+    }
+
+    private fun back() {
+        if (closed) return
+        close()
+        onReturn?.invoke()
     }
 
     override fun close() {

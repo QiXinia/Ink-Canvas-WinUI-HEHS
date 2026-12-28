@@ -37,7 +37,7 @@ internal class BoardRenderer {
         }
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val target = Box(0f, 0f, width.toFloat(), height.toFloat())
-        val frame = page.frame(fallback)
+        val frame = page.outputFrame(fallback)
         val fit = Affine.fit(frame, target)
         val canvas = Canvas(bitmap)
         canvas.drawColor(color(page.paper))

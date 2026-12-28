@@ -6,13 +6,18 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
+import android.os.Bundle
+import android.os.SystemClock
 import android.view.GestureDetector
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.View
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.OverScroller
+import android.widget.ScrollView
 import hehs.inkcanvas.qiqi.board.Box
 import hehs.inkcanvas.qiqi.board.Vec
 import hehs.inkcanvas.qiqi.board.pen
@@ -31,7 +36,10 @@ internal class PdfContinuousView(context: Context) : View(context) {
     private val budget = PdfReadingBudget(Runtime.getRuntime().maxMemory())
     private val frames = mutableMapOf<Int, Frame>()
     private val failed = mutableSetOf<Int>()
+    private var visiblePages = emptyList<Int>()
     private var targets: Map<Int, Int> = emptyMap()
+    private var residentBytes = 0L
+    private var slot = 0L
     private var loading = false
     private var viewport: PdfReadingViewport? = null
     private var match: PdfMatch? = null
@@ -44,6 +52,9 @@ internal class PdfContinuousView(context: Context) : View(context) {
     }
     private val rect = RectF()
     private val scroller = OverScroller(context)
+    private val indicator = Paint(Paint.ANTI_ALIAS_FLAG)
+    private var indicatorUntil = 0L
+    private var direction = 1
     private var previousX = 0
     private var previousY = 0
     private var twoFingers = false
@@ -101,6 +112,7 @@ internal class PdfContinuousView(context: Context) : View(context) {
         val camera = PdfReadingViewport(layout, index)
         this.binding = binding
         viewport = camera
+        direction = 1
         ink.useSurface(this, layout)
         visibility = VISIBLE
         camera.resize(width, height)
@@ -110,6 +122,7 @@ internal class PdfContinuousView(context: Context) : View(context) {
     fun jump(index: Int, focus: PdfMatch? = null) {
         val camera = viewport ?: return
         stop()
+        if (camera.selected != index) direction = if (index > camera.selected) 1 else -1
         failed.clear()
         if (match != null && focus == null) camera.fitWidth()
         match = focus
@@ -134,11 +147,13 @@ internal class PdfContinuousView(context: Context) : View(context) {
         stop()
         gestures = null
         viewport = null
+        visiblePages = emptyList()
         targets = emptyMap()
         match = null
         failed.clear()
         for (frame in frames.values) frame.bitmap.recycle()
         frames.clear()
+        residentBytes = 0L
         visibility = GONE
     }
 
@@ -148,8 +163,39 @@ internal class PdfContinuousView(context: Context) : View(context) {
 
     fun scroll(dx: Float, dy: Float) {
         if (!isEnabled || drawing) return
+        if (dy != 0f) direction = if (dy > 0f) 1 else -1
         viewport?.move(dx, dy)
+        indicatorUntil = SystemClock.uptimeMillis() + 760
         refresh()
+    }
+
+    override fun canScrollVertically(direction: Int): Boolean {
+        val camera = viewport ?: return false
+        return isEnabled && camera.verticalExtent < 1f &&
+            (if (direction < 0) camera.verticalPosition > 0f else camera.verticalPosition < 1f)
+    }
+
+    override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
+        super.onInitializeAccessibilityNodeInfo(info)
+        info.className = ScrollView::class.java.name
+        val backward = canScrollVertically(-1)
+        val forward = canScrollVertically(1)
+        info.isScrollable = backward || forward
+        if (backward) info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_BACKWARD)
+        if (forward) info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD)
+    }
+
+    override fun performAccessibilityAction(action: Int, arguments: Bundle?): Boolean {
+        val step = when (action) {
+            AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD -> -1
+            AccessibilityNodeInfo.ACTION_SCROLL_FORWARD -> 1
+            else -> return super.performAccessibilityAction(action, arguments)
+        }
+        if (!canScrollVertically(step) || drawing) return false
+        stop()
+        scroll(0f, step * height * .8f)
+        sendAccessibilityEvent(AccessibilityEvent.TYPE_VIEW_SCROLLED)
+        return true
     }
 
     override fun computeScroll() {
@@ -169,20 +215,34 @@ internal class PdfContinuousView(context: Context) : View(context) {
         if (pendingJump) jump(camera.selected, match) else refresh()
     }
 
-    internal fun rendered(index: Int) = index in frames
+    internal fun rendered(index: Int) = index in visiblePages && index in frames
 
     private fun refresh() {
         val camera = viewport ?: return
         binding.onPage(camera.selected)
-        val pages = camera.visible().sortedBy { abs(it - camera.selected) }
-        targets = pages.associateWith { budget.edge(pages.size, camera.layout.pages[it].height, camera.scale) }
-        val slot = budget.bytes / (pages.size + 1)
-        val iterator = frames.iterator()
-        while (iterator.hasNext()) {
-            val (index, frame) = iterator.next()
-            if (index !in targets || frame.bitmap.allocationByteCount > slot) {
-                frame.bitmap.recycle()
-                iterator.remove()
+        val visible = camera.visible()
+        visiblePages = visible.sortedBy { abs(it - camera.selected) }
+        val adjacent = if (visible.isEmpty()) emptyList() else {
+            val next = visible.last() + 1
+            val previous = visible.first() - 1
+            (if (direction > 0) listOf(next, previous) else listOf(previous, next))
+                .filter { it in camera.layout.pages.indices }
+        }
+        val slots = maxOf(2, visible.size) + adjacent.size
+        slot = budget.bytes / (slots + 1)
+        targets = buildMap {
+            for (index in visiblePages + adjacent) {
+                val edge = budget.edge(slots, camera.layout.pages[index].height, camera.scale)
+                put(index, if (index in adjacent) minOf(edge, 512) else edge)
+            }
+        }
+        for (index in frames.keys.toList()) if (index !in targets) removeFrame(index)
+        // Keep the existing frame when the viewport only changes its desired resolution.
+        // Reserve space for one in-flight frame, discarding distant previews before visible pages.
+        if (residentBytes > budget.bytes - slot) {
+            for (index in targets.keys.reversed()) {
+                removeFrame(index)
+                if (residentBytes <= budget.bytes - slot) break
             }
         }
         failed.retainAll(targets.keys)
@@ -190,11 +250,18 @@ internal class PdfContinuousView(context: Context) : View(context) {
         invalidate()
     }
 
+    private fun removeFrame(index: Int) {
+        val frame = frames.remove(index) ?: return
+        residentBytes -= frame.bitmap.allocationByteCount
+        frame.bitmap.recycle()
+    }
+
     /** At most one request is queued. A fast fling drops superseded results before the next request. */
     private fun loadNext() {
         val camera = viewport ?: return
         if (loading) return
-        val (index, edge) = targets.entries.firstOrNull {
+        val (index, edge) = targets.entries.firstOrNull { it.key !in failed && it.key !in frames }
+            ?: targets.entries.firstOrNull {
             it.key !in failed && (frames[it.key]?.requested ?: 0) < it.value
         } ?: return
         loading = true
@@ -203,11 +270,15 @@ internal class PdfContinuousView(context: Context) : View(context) {
             when {
                 viewport !== camera || index !in targets -> bitmap?.recycle()
                 bitmap == null -> failed += index
-                bitmap.allocationByteCount > budget.bytes / (targets.size + 1) -> {
+                bitmap.allocationByteCount > slot || residentBytes + bitmap.allocationByteCount > budget.bytes -> {
                     bitmap.recycle()
                     if (edge <= targets.getValue(index)) failed += index
                 }
-                else -> frames.put(index, Frame(bitmap, edge))?.bitmap?.recycle()
+                else -> {
+                    removeFrame(index)
+                    frames[index] = Frame(bitmap, edge)
+                    residentBytes += bitmap.allocationByteCount
+                }
             }
             invalidate()
             loadNext()
@@ -216,7 +287,7 @@ internal class PdfContinuousView(context: Context) : View(context) {
 
     override fun onDraw(canvas: Canvas) {
         val camera = viewport ?: return
-        for (index in targets.keys) {
+        for (index in visiblePages) {
             val page = camera.layout.pages[index]
             val corner = camera.origin(index)
             val state = canvas.save()
@@ -226,12 +297,12 @@ internal class PdfContinuousView(context: Context) : View(context) {
             canvas.drawColor(Color.WHITE)
             val bitmap = frames[index]?.bitmap
             if (bitmap == null) {
-                paint.color = 0xff526279.toInt()
+                paint.color = binding.ui.secondary
                 paint.textAlign = Paint.Align.CENTER
                 paint.textSize = (context.dp(14) / camera.scale).coerceAtMost(46f)
                 val label = if (index in failed) binding.ui.tr("app.pdf.renderPageFailed") else "…"
                 val center = (height / 2f - corner.y) / camera.scale
-                canvas.drawText(label, INK_PAGE_WIDTH / 2f, center.coerceIn(0f, page.height), paint)
+                canvas.drawText(label, INK_PAGE_WIDTH / 2f, center.coerceIn(page.height * .2f, page.height * .85f), paint)
             } else {
                 rect.set(0f, 0f, INK_PAGE_WIDTH, page.height)
                 canvas.drawBitmap(bitmap, null, rect, paint)
@@ -245,12 +316,24 @@ internal class PdfContinuousView(context: Context) : View(context) {
             }
             ink.drawPage(canvas, index)
             canvas.restoreToCount(state)
-            if (targets.size > 1) {
-                border.color = if (index == camera.selected) binding.ui.accent else binding.ui.border
-                val half = border.strokeWidth / 2
-                canvas.drawRect(corner.x - half, corner.y - half, corner.x + INK_PAGE_WIDTH * camera.scale + half,
-                    corner.y + page.height * camera.scale + half, border)
-            }
+            border.color = if (ink.active && index == camera.selected) binding.ui.accent else binding.ui.border
+            val half = border.strokeWidth / 2
+            canvas.drawRect(corner.x - half, corner.y - half, corner.x + INK_PAGE_WIDTH * camera.scale + half,
+                corner.y + page.height * camera.scale + half, border)
+        }
+        val remaining = indicatorUntil - SystemClock.uptimeMillis()
+        if (remaining > 0 && camera.verticalExtent < 1f) {
+            val inset = context.dp(4).toFloat()
+            val track = height - inset * 2
+            if (track <= 0) return
+            val thumb = (track * camera.verticalExtent).coerceIn(context.dp(24).toFloat().coerceAtMost(track), track)
+            val y = inset + camera.verticalPosition * (track - thumb)
+            val thickness = context.dp(3).toFloat()
+            val x = if (layoutDirection == LAYOUT_DIRECTION_RTL) inset else width - inset - thickness
+            indicator.color = binding.ui.secondary
+            indicator.alpha = (140 * (remaining / 180f).coerceAtMost(1f)).toInt()
+            canvas.drawRoundRect(x, y, x + thickness, y + thumb, thickness, thickness, indicator)
+            postInvalidateDelayed(if (remaining > 180) remaining - 180 else 16)
         }
     }
 

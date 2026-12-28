@@ -2,8 +2,9 @@ package hehs.inkcanvas.qiqi
 
 import hehs.inkcanvas.qiqi.board.Affine
 import hehs.inkcanvas.qiqi.board.Stroke
+import hehs.inkcanvas.qiqi.features.OfficeContract
 
-internal const val MAX_ORGANIZER_PAGES = 1000
+internal const val MAX_ORGANIZER_PAGES = OfficeContract.MAX_PDF_PAGES
 
 /** Source identity never changes. Turns are relative to the page as displayed by the reader. */
 internal data class PdfSlot(val source: Int, val turns: Int = 0) {

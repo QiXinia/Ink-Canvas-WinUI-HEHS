@@ -9,15 +9,32 @@ import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.View
+import android.widget.FrameLayout
 import hehs.inkcanvas.qiqi.PageInkSession
 import hehs.inkcanvas.qiqi.board.pen
 import hehs.inkcanvas.qiqi.cancelReadingGesture
+import hehs.inkcanvas.qiqi.dp
 import kotlin.math.abs
 import kotlin.math.min
 
 /** Page-sized reading surface. At fit scale horizontal swipes navigate, pinching or double tapping enters pan mode. */
 internal class PagePreview @JvmOverloads constructor(context: Context, private val navigate: (Int) -> Unit = {}) : View(context) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        color = 0x26000000
+    }
+    private var paperInset = 0
+
+    /** Inset the view itself so rendering, pen input, hit testing and zoom share one coordinate system. */
+    fun setPaperInset(dp: Int) {
+        val pixels = context.dp(dp)
+        val params = layoutParams as? FrameLayout.LayoutParams ?: return
+        if (paperInset == pixels && params.leftMargin == pixels) return
+        paperInset = pixels
+        params.setMargins(pixels, pixels, pixels, pixels)
+        layoutParams = params
+    }
     private var bitmap: Bitmap? = null
     internal var ink: PageInkSession? = null
     private var zoom = 1f
@@ -54,7 +71,7 @@ internal class PagePreview @JvmOverloads constructor(context: Context, private v
         }
 
         override fun onFling(e1: MotionEvent?, e2: MotionEvent, velocityX: Float, velocityY: Float): Boolean {
-            if (e1 == null || multiTouch || zoom > 1.01f || abs(velocityX) < abs(velocityY) ||
+            if (e1 == null || multiTouch || (zoom > 1.01f && !widthFitted) || abs(velocityX) < abs(velocityY) ||
                 abs(e2.x - e1.x) < 48f * resources.displayMetrics.density) return false
             val step = if (velocityX < 0) 1 else -1
             navigate(if (layoutDirection == LAYOUT_DIRECTION_RTL) -step else step)
@@ -145,7 +162,17 @@ internal class PagePreview @JvmOverloads constructor(context: Context, private v
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         ink?.cancel()
-        if (widthFitted) fitWidth() else constrain()
+        val page = bitmap
+        if (!widthFitted || page == null || oldw <= 0 || oldh <= 0) {
+            if (widthFitted) fitWidth() else constrain()
+            return
+        }
+        // Keep the same passage at the top after opening the pen bar or rotating a document.
+        val oldHeight = page.height * min(oldw.toFloat() / page.width, oldh.toFloat() / page.height) * zoom
+        val fraction = ((oldHeight * .5f - oldh * .5f - offsetY) / oldHeight).coerceIn(0f, 1f)
+        fitWidth()
+        offsetY -= fraction * page.height * fit(page)
+        constrain()
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -155,6 +182,10 @@ internal class PagePreview @JvmOverloads constructor(context: Context, private v
         canvas.translate(width / 2f + offsetX, height / 2f + offsetY)
         canvas.scale(factor, factor)
         canvas.translate(-image.width / 2f, -image.height / 2f)
+        if (paperInset > 0) {
+            edge.strokeWidth = 2f / factor
+            canvas.drawRect(0f, 0f, image.width.toFloat(), image.height.toFloat(), edge)
+        }
         canvas.drawBitmap(image, 0f, 0f, paint)
         if (ink != null) {
             canvas.clipRect(0, 0, image.width, image.height)

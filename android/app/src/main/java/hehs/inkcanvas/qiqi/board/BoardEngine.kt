@@ -208,8 +208,14 @@ internal class BoardEngine {
         if (kept.size != page.elements.size) change(file.changing(page.copy(elements = kept)))
     }
 
-    fun append(stroke: Stroke) = change(file.changing(page.copy(
-        elements = page.elements + stroke.copy(layer = page.layer, order = page.nextOrder))))
+    fun append(stroke: Stroke) = append(listOf(stroke))
+
+    fun append(strokes: List<Stroke>): Boolean {
+        if (strokes.isEmpty()) return false
+        val order = page.nextOrder.coerceAtMost(Long.MAX_VALUE - strokes.lastIndex)
+        val additions = strokes.mapIndexed { i, stroke -> stroke.copy(layer = page.layer, order = order + i) }
+        return change(file.changing(page.copy(elements = page.elements + additions)))
+    }
 
     fun insertObject(item: BoardObject) = change(file.changing(page.copy(
         layer = 0, elements = page.elements + item.copy(order = page.nextOrder))), setOf(item.id))

@@ -1,0 +1,38 @@
+// Use the actual archive written by PdfWorkspaceTest, including its ZIP directory and page records.
+import assert from 'node:assert/strict';
+import { readFile, writeFile } from 'node:fs/promises';
+import { inflateRawSync } from 'node:zlib';
+import { BoardArchive } from '../harmony/core/src/main/ets/persistence/BoardArchive.ts';
+import { BoardDocument } from '../harmony/features/src/main/ets/board/BoardDocument.ts';
+
+const folder = new URL('../artifacts/android-ui/', import.meta.url);
+const inflate = async (data, size) => inflateRawSync(data, { maxOutputLength: size + 1 });
+const original = await BoardArchive.load(await readFile(new URL('android.icink', folder)), inflate);
+const board = new BoardDocument();
+board.loadJson(original.Json);
+assert.equal(board.Pages.length, 2);
+assert.equal(board.Pages[0].Paper, 'Dotted');
+assert.equal(board.Pages[0].GridSpacing, 24);
+assert.equal(board.Pages[0].Document.InkLayerCount, 3);
+assert.equal(board.Pages[0].ActiveInkLayer, 1);
+assert.equal(board.Pages[1].Paper, 'Cream');
+const counts = board.Pages.map(page => page.Document.Strokes.length);
+assert.ok(counts.every(count => count > 0));
+board.Pages[0].GridSpacing = 36;
+board.CurrentIndex = 1;
+const copy = BoardArchive.save(board.toPack([0, 1]), original);
+const reopened = await BoardArchive.load(copy, inflate);
+const record = JSON.parse(reopened.Json).Pages[0];
+assert.equal(record.Background, 'Grid');
+assert.equal(record.AndroidDotted, true);
+assert.equal(record.AndroidLayer, 1);
+assert.equal(JSON.parse(reopened.Json).AndroidPageIndex, 1);
+const after = new BoardDocument();
+after.loadJson(reopened.Json);
+assert.equal(after.CurrentIndex, 1);
+assert.equal(after.Pages[0].ActiveInkLayer, 1);
+assert.equal(after.Pages[0].Paper, 'Dotted');
+assert.equal(after.Pages[0].GridSpacing, 36);
+assert.deepEqual(after.Pages.map(page => page.Document.Strokes.length), counts);
+await writeFile(new URL('harmony-roundtrip.icink', folder), copy);
+console.log('PASS Android → Harmony board archive, paper, spacing, active layer, page and stroke counts');

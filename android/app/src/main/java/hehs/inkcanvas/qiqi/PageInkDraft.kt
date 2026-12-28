@@ -3,6 +3,7 @@ package hehs.inkcanvas.qiqi
 import hehs.inkcanvas.qiqi.board.MAX_ELEMENTS
 import hehs.inkcanvas.qiqi.board.MAX_POINTS
 import hehs.inkcanvas.qiqi.board.Stroke
+import hehs.inkcanvas.qiqi.features.OfficeContract
 import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
 import java.nio.ByteBuffer
@@ -167,7 +168,7 @@ internal class PageInkTarget(val source: PageInkSource, val count: Int, val orig
         return PageInkDraft(changes, checks)
     }
 
-    private fun pageLimit() = minOf(count, if (source.word) 64 else 1000)
+    private fun pageLimit() = minOf(count, if (source.word) 64 else OfficeContract.MAX_PDF_PAGES)
 
     companion object {
         private const val WITH_POSITIONS = -1

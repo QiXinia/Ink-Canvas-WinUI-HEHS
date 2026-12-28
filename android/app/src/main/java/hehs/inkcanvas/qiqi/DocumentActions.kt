@@ -3,7 +3,9 @@ package hehs.inkcanvas.qiqi
 import android.content.ClipData
 import android.content.Intent
 import android.net.Uri
+import android.text.InputType
 import hehs.inkcanvas.qiqi.features.OfficeInput
+import hehs.inkcanvas.qiqi.features.OfficeContract
 import hehs.inkcanvas.qiqi.features.OfficeRoute
 import hehs.inkcanvas.qiqi.features.fileName
 import hehs.inkcanvas.qiqi.board.BoardSnapshot
@@ -16,6 +18,8 @@ internal class DocumentActions(private val host: MainActivity) {
     val video = BoardVideo(host)
     val library by lazy { LocalLibrary(host) }
     private var pdfReader: PdfReader? = null
+    private var protectedPdf: ProtectedPdfBook? = null
+    private var passwordSheet: InkSheet? = null
     private val photos = PhotoPages(host)
 
     fun layoutChanged() {
@@ -31,6 +35,8 @@ internal class DocumentActions(private val host: MainActivity) {
     fun close() {
         photos.close()
         pdfReader?.close()
+        passwordSheet?.dismiss()
+        protectedPdf?.close()
         video.close()
     }
     fun chooseVideo() = video.choose()
@@ -105,24 +111,96 @@ internal class DocumentActions(private val host: MainActivity) {
     fun choosePdf() = host.pick(listOf("application/pdf")) { uri -> if (uri != null) openPdf(uri) }
 
     private fun openPdf(uri: Uri) {
-        if (pdfReader != null) return
+        if (pdfReader != null || protectedPdf != null) return
         host.task("app.pdf.openInvalid", {
             val title = host.fileName(uri).ifBlank { "PDF" }
-            val file = stageFile(host, uri, 128 * 1024 * 1024)
+            val file = stageFile(host, uri, OfficeContract.MAX_PDF_DOCUMENT)
             try { title to PdfInput.inspect(file) }
             catch (error: Throwable) { file.delete(); throw error }
         }, dispose = { it.second.file.delete() }) { (title, input) ->
-            val book = DevicePdfBook(host, input, uri)
-            try {
-                val viewer = PdfReader(host, title, book) { pdfReader = null }
-                pdfReader = viewer
-                viewer.show()
-            } catch (error: Throwable) {
-                val viewer = pdfReader
-                if (viewer != null) viewer.close()
-                else { book.cancel(); book.close() }
-                throw error
+            if (input.requiresSecurityCheck) {
+                val book = try { ProtectedPdfBook(host, input.file, uri) }
+                catch (error: Throwable) { input.file.delete(); throw error }
+                protectedPdf = book
+                unlockPdf(title, book)
+            } else {
+                showPdf(title, DevicePdfBook(host, input, uri))
             }
+        }
+    }
+
+    private fun showPdf(title: String, book: PdfBook) {
+        try {
+            val viewer = PdfReader(host, title, book) { pdfReader = null }
+            pdfReader = viewer
+            viewer.show()
+        } catch (error: Throwable) {
+            val viewer = pdfReader
+            if (viewer != null) viewer.close()
+            else book.close()
+            throw error
+        }
+    }
+
+    private fun unlockPdf(title: String, book: ProtectedPdfBook, password: String = "") {
+        host.task("app.pdf.openInvalid", { runCatching { book.unlock(password) } }, dispose = { book.close() }) { result ->
+            if (protectedPdf !== book) return@task
+            when (result.getOrNull()) {
+                ProtectedPdfOpen.OPENED -> {
+                    protectedPdf = null
+                    showPdf(title, book)
+                }
+                ProtectedPdfOpen.PASSWORD -> askPdfPassword(title, book, password.isNotEmpty())
+                else -> {
+                    protectedPdf = null
+                    book.close()
+                    host.message(tr("app.pdf.openInvalid"))
+                }
+            }
+        }
+    }
+
+    private fun askPdfPassword(title: String, book: ProtectedPdfBook, retry: Boolean) {
+        passwordSheet = host.sheet(tr("app.pdf.openEncrypted")) {
+            text(title).apply {
+                maxLines = 2
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            }
+            val editor = input("", tr("modules.pdf.module.passwordPlaceholder")).apply {
+                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+                importantForAutofill = android.view.View.IMPORTANT_FOR_AUTOFILL_NO
+                imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_GO or
+                    android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING or
+                    android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI
+                isSaveEnabled = false
+            }
+            val warning = fieldWarning(editor, tr("modules.pdf.module.passwordIncorrect"), retry)
+            add(warning)
+            onClose = {
+                editor.text.clear()
+                passwordSheet = null
+                if (protectedPdf === book) {
+                    protectedPdf = null
+                    book.close()
+                }
+            }
+            fun submit() {
+                val value = editor.text.toString()
+                if (value.isEmpty()) {
+                    warning.text = tr("modules.pdf.module.passwordRequired")
+                    showWarning(warning)
+                    editor.requestFocus()
+                    return
+                }
+                editor.text.clear()
+                onClose = null
+                passwordSheet = null
+                dismiss()
+                unlockPdf(title, book, value)
+            }
+            editor.setOnEditorActionListener { _, _, _ -> submit(); true }
+            add(android.widget.Space(host).apply { minimumHeight = host.dp(12) })
+            primary(InkChoice(tr("dialogs.common.open"), "OpenFile") { submit() })
         }
     }
 

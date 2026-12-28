@@ -17,8 +17,8 @@ class BoardSnapshot internal constructor(
     val isSideBoard: Boolean get() = document.inSide
 
     fun pageRatio(index: Int): Float {
-        val viewport = document.deck.pages[index].withViewport(fallback)
-        return viewport.x / viewport.y
+        val frame = document.deck.pages[index].outputFrame(fallback)
+        return frame.width / frame.height
     }
 
     fun exportPageBitmap(index: Int, width: Int, height: Int, includeInk: Boolean = true): Bitmap =
@@ -28,7 +28,7 @@ class BoardSnapshot internal constructor(
     internal fun transformedStrokes(index: Int, width: Float, height: Float): List<Stroke> {
         require(width.isFinite() && height.isFinite() && width > 0 && height > 0)
         val page = document.deck.pages[index]
-        val transform = page.view.then(Affine.fit(page.frame(fallback), Box(0f, 0f, width, height)))
+        val transform = page.view.then(Affine.fit(page.outputFrame(fallback), Box(0f, 0f, width, height)))
         return page.ordered.mapNotNull { (it as? Stroke)?.transformed(transform) }
     }
 

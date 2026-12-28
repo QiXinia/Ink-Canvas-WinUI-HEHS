@@ -34,7 +34,7 @@ internal class PdfReader(
     private fun tr(key: String, vararg args: Any) = host.str(key, *args)
     private fun dp(value: Int) = host.dp(value)
     private fun numbers(current: Int, count: Int) = listOf(current, count).joinToString(" / ") { ui.strings.number(it) }
-    private val dialog = FeatureWindow(host, name, ::requestClose)
+    private val dialog = FeatureWindow(host, name, ::back).apply { document = true }
     private var writer: PdfCopy? = null
     private var organizer: PdfOrganizer? = null
     private var plan: PdfPagePlan? = null
@@ -59,9 +59,13 @@ internal class PdfReader(
         ellipsize = TextUtils.TruncateAt.MIDDLE
         tooltipText = name
     }
-    private val pen = FrameLayout(host)
+    private val heading = ReaderHeading(host)
     private fun toggleInk() {
         if (busy) return
+        if (!book.canAnnotate) {
+            host.message(tr("modules.pdf.file.viewOnly"))
+            return
+        }
         if (!ink.active && book.copyFactory == null) host.message(tr("mobile.pdfTooLarge"))
         ink.toggle()
     }
@@ -74,7 +78,7 @@ internal class PdfReader(
         setAutoSizeTextTypeUniformWithConfiguration(9, 16, 1, TypedValue.COMPLEX_UNIT_DIP)
         setOnClickListener { overview() }
     }
-    private val dismiss = ui.action(tr("dialogs.common.close"), "Cancel", caption = false) { requestClose() }
+    private val dismiss = ui.action(tr("dialogs.common.back"), "ChevronLeft", caption = false, action = ::back)
     private val previous = ui.action(tr("modules.pdf.toolbar.previousPage"), "ChevronLeft", caption = false) { turn(-1) }
     private val next = ui.action(tr("modules.pdf.toolbar.nextPage"), "ChevronRight", caption = false) { turn(1) }
     private val progress = ProgressBar(host)
@@ -86,16 +90,23 @@ internal class PdfReader(
     private val header = ui.row()
     private val footer = ui.row()
     private val searchBar = ui.row()
+    private val pager = ui.row()
+    private var phoneOverflow = emptyList<InkChoice>()
+    private val phoneMore = ui.action(tr("board.more.title"), "More", caption = false) { showMore(phoneOverflow) }
+    private val phoneControls get() = !host.layout.tablet && !host.layout.side &&
+        host.layout.readerWidth >= 310 && !host.layout.shortReader
+    private val topCommands get() = host.layout.readerTopCommands
 
     fun show() {
         header.addView(dismiss, dp(48), dp(48))
-        header.addView(title, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-        header.addView(pen, dp(48), dp(48))
-        header.addView(previous, dp(48), dp(48))
-        header.addView(counter, dp(80), dp(48))
-        header.addView(next, dp(48), dp(48))
+        heading.attach(header, title)
+        pager.addView(previous, dp(48), dp(48))
+        pager.addView(counter, dp(80), dp(48))
+        pager.addView(next, dp(48), dp(48))
+        header.addView(pager, WRAP_CONTENT, WRAP_CONTENT)
+        header.addView(phoneMore, dp(48), dp(48))
         val paper = FrameLayout(host).apply {
-            background = ui.round(ui.card, 10)
+            background = ui.round(ui.card, 6, ui.border)
             clipToOutline = true
             addView(preview, MATCH_PARENT, MATCH_PARENT)
             addView(reading, MATCH_PARENT, MATCH_PARENT)
@@ -113,7 +124,7 @@ internal class PdfReader(
         dialog.setOnDismissListener { close() }
         dialog.setOnKeyListener { _, code, event ->
             val command: () -> Unit = when {
-                code == KeyEvent.KEYCODE_ESCAPE -> ::requestClose
+                code == KeyEvent.KEYCODE_ESCAPE -> ::back
                 busy -> return@setOnKeyListener false
                 event.isCtrlPressed && code == KeyEvent.KEYCODE_F && book.supportsText -> ::search
                 event.isCtrlPressed && code == KeyEvent.KEYCODE_0 -> ::fitPage
@@ -122,7 +133,7 @@ internal class PdfReader(
                 event.isCtrlPressed && code == KeyEvent.KEYCODE_S -> ({ saveCopy() })
                 event.isCtrlPressed && code == KeyEvent.KEYCODE_Z -> if (event.isShiftPressed) ink::redo else ink::undo
                 event.isCtrlPressed && code == KeyEvent.KEYCODE_Y -> ink::redo
-                event.isCtrlPressed && code == KeyEvent.KEYCODE_G -> if (event.isShiftPressed) ::organize else ::overview
+                event.isCtrlPressed && code == KeyEvent.KEYCODE_G -> if (event.isShiftPressed) ({ organize() }) else ::overview
                 code == KeyEvent.KEYCODE_F3 && matches.isNotEmpty() -> ({ result(if (event.isShiftPressed) -1 else 1) })
                 continuous && code == KeyEvent.KEYCODE_DPAD_UP -> ({ reading.scroll(0f, -reading.height * .3f) })
                 continuous && code == KeyEvent.KEYCODE_DPAD_DOWN -> ({ reading.scroll(0f, reading.height * .3f) })
@@ -141,6 +152,7 @@ internal class PdfReader(
     fun layoutChanged() {
         if (closed || !dialog.isShowing) return
         dialog.fit()
+        preview.setPaperInset(host.layout.paperInset)
         organizer?.fit()
         dialog.panel.layoutDirection = ui.strings.direction
         preview.layoutDirection = ui.strings.direction
@@ -149,20 +161,45 @@ internal class PdfReader(
             button.contentDescription = tr(key)
             button.tooltipText = button.contentDescription
         }
-        label(dismiss, "dialogs.common.close")
+        label(dismiss, "dialogs.common.back")
         label(previous, "modules.pdf.toolbar.previousPage")
         label(next, "modules.pdf.toolbar.nextPage")
+        label(phoneMore, "board.more.title")
         val layout = host.layout
-        ink.placeTools(header, previous, dialog.panel, 2, layout.readerWidth >= 610 && layout.readerHeight < 352)
+        val panel = dialog.panel
+        val commandIndex = if (topCommands) 1 else panel.childCount - 1
+        if (panel.indexOfChild(footer) != commandIndex) {
+            panel.removeView(footer)
+            panel.addView(footer, commandIndex, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        }
+        footer.setPaddingRelative(0, if (topCommands) dp(1) else 0, 0, if (topCommands) dp(4) else 0)
+        phoneMore.visibility = if (phoneControls) View.VISIBLE else View.GONE
+        if (!phoneControls) placePager(header)
+        ink.placeTools(header, pager, panel, panel.indexOfChild(searchBar) + 1,
+            layout.readerWidth >= 610 && layout.readerHeight < 352)
         ink.layoutChanged()
-        pen.visibility = if (layout.inlinePdfPen) View.VISIBLE else View.GONE
         val available = layout.readerWidth - if (layout.inlinePdfPen) 192 else 144
-        val caption = available >= 112
+        val caption = phoneControls || available >= 112
         title.visibility = if (caption) View.VISIBLE else View.GONE
         counter.layoutParams = counter.layoutParams.apply {
-            width = dp(if (!caption) available.coerceAtLeast(48) else if (layout.tablet) 96 else 68)
+            width = dp(when {
+                phoneControls -> 68
+                !caption -> available.coerceAtLeast(48)
+                layout.tablet -> 96
+                else -> 68
+            })
         }
+        counter.background = ui.clickable(if (phoneControls) ui.card else ui.highlight)
+        if (continuous && page >= 0)
+            reading.contentDescription = tr("modules.pdf.module.pageTitle", name, page + 1)
         update()
+    }
+
+    private fun placePager(parent: LinearLayout) {
+        if (pager.parent === parent) return
+        (pager.parent as? LinearLayout)?.removeView(pager)
+        val index = if (parent === header) header.indexOfChild(phoneMore) else 0
+        parent.addView(pager, index, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
     }
 
     private fun setEnabled(view: View, enabled: Boolean) {
@@ -186,15 +223,14 @@ internal class PdfReader(
             if (ink.dirty && title.visibility == View.GONE) ui.round(ui.accent, 4).apply { setSize(dp(6), dp(6)) } else null,
             null, null, null)
         counter.text = if (page < 0) "…" else numbers(page + 1, book.count)
-        counter.contentDescription = tr("modules.pdf.contextMenu.goToPage")
-        val annotation = ui.annotationAction(ink.active, ready, ::toggleInk)
-        pen.removeAllViews()
-        if (host.layout.inlinePdfPen) pen.addView(ui.action(annotation.title, annotation.glyph,
-            caption = false, selected = annotation.selected, enabled = ready, action = annotation.click),
-            MATCH_PARENT, MATCH_PARENT)
+        counter.contentDescription = tr(if (phoneControls) "board.pageNavigator.overview" else "modules.pdf.contextMenu.goToPage")
+        val annotation = ui.annotationAction(ink.active, ready && book.canAnnotate, ::toggleInk)
+        heading.update("PDF", annotation, host.layout.inlinePdfPen, readOnly = !book.canAnnotate)
         setEnabled(previous, ready && page > 0)
         setEnabled(next, ready && page < book.count - 1)
         setEnabled(counter, ready)
+        previous.visibility = if (phoneControls && book.count == 1) View.GONE else View.VISIBLE
+        next.visibility = previous.visibility
         progress.visibility = if (busy) View.VISIBLE else View.GONE
         status.visibility = if (busy && status.text.isNotEmpty()) View.VISIBLE else View.GONE
         preview.isEnabled = ready && !continuous
@@ -205,22 +241,25 @@ internal class PdfReader(
             else -> View.VISIBLE
         }
         footer.removeAllViews()
+        placePager(if (phoneControls) footer else header)
+        setEnabled(phoneMore, ready)
         searchBar.removeAllViews()
         val showResults = matches.isNotEmpty() && !(ink.active && host.layout.shortReader)
         searchBar.visibility = if (showResults) View.VISIBLE else View.GONE
         if (page < 0) return
         val layout = host.layout
         val width = layout.width
-        val wide = width >= 860 && !layout.shortReader && host.resources.configuration.fontScale < 1.5f
-        val save = book.copyFactory != null && (ink.dirty || ink.active || layout.tablet)
+        val save = book.copyFactory != null
+        val pinnedCopy = save && (ink.dirty || ink.active || layout.tablet)
         val prioritizeCopy = save && ink.dirty
+        val copy = InkChoice(tr("controls.pdfOrganizer.saveCopy"), "SaveCopy", prioritizeCopy) { saveCopy() }
         val pinned = mutableListOf<InkChoice>()
         val optional = mutableListOf<InkChoice>()
         fun option(key: String, icon: String, click: () -> Unit) {
             optional += InkChoice(tr(key), icon, click = click)
         }
         if (!layout.inlinePdfPen) pinned += annotation
-        val organizerButton = InkChoice(tr("modules.pdf.organizer.title"), "Pages", click = ::organize)
+        val organizerButton = InkChoice(tr("modules.pdf.organizer.title"), "Pages") { organize() }
         val overviewButton = InkChoice(tr("board.pageNavigator.overview"), "ViewAll", click = ::overview)
         if (book.count in 2..PdfReadingLayout.MAX_READING_PAGES) {
             optional += InkChoice(tr("modules.pdf.toolbar.readingMode"), "GuideWpf",
@@ -239,36 +278,70 @@ internal class PdfReader(
             option("modules.pdf.search.nextResult", "ChevronDown") { result(1) }
             option("modules.pdf.search.close", "Cancel") { matches = emptyList(); display(page) }
         }
+        if (save && !pinnedCopy) optional += copy
         val tail = mutableListOf<InkChoice>()
-        if (save) tail += InkChoice(tr("controls.pdfOrganizer.saveCopy"), "SaveCopy", prioritizeCopy) { saveCopy() }
-        tail += InkChoice(tr("modules.pdf.toolbar.importToBoard"), "Import", !prioritizeCopy, click = ::importDialog)
+        if (pinnedCopy) tail += copy
+        if (book.supportsPageImport) {
+            tail += InkChoice(tr("modules.pdf.toolbar.importToBoard"), "Import", !prioritizeCopy, click = ::importDialog)
+        }
         val capacity = layout.readerCapacity - pinned.size - tail.size
-        val navigation = listOf(overviewButton, organizerButton) + optional
-        if (navigation.size <= capacity) {
+        val pageTools = if (book.supportsPageImport) listOf(organizerButton, overviewButton) else listOf(overviewButton)
+        val navigation = pageTools.asReversed() + optional
+        if (phoneControls) {
+            val pagerWidth = if (book.count == 1) 68 else 164
+            val phoneSlots = (layout.readerWidth - pagerWidth - 9) / MobileSizing.TOOL
+            val first = optional.firstOrNull { it.glyph == "GuideWpf" || it.glyph == "FitPage" }
+            if (first != null && phoneSlots > tail.size) pinned += first
+            phoneOverflow = navigation.filterNot { it in pinned || it === overviewButton }
+            setEnabled(phoneMore, ready && phoneOverflow.isNotEmpty())
+        } else if (navigation.size <= capacity) {
             pinned += navigation
         } else {
-            val direct = (listOf(organizerButton, overviewButton) + optional).take((capacity - 1).coerceAtLeast(0))
+            val direct = (pageTools + optional).take((capacity - 1).coerceAtLeast(0))
             val extra = navigation.filterNot { it in direct }
             pinned += navigation.filter { it in direct }
-            pinned += InkChoice(tr("board.more.title"), "More") {
-                sheet = host.sheet(tr("board.more.title")) {
-                    choices(extra.map { item -> item.copy(click = { dismiss(); item.click() }) }, columns = 1)
-                }
-            }
+            pinned += InkChoice(tr("board.more.title"), "More") { showMore(extra) }
         }
-        val actions = pinned + tail
+        fun group(item: InkChoice) = when (item.glyph) {
+            "ViewAll", "Pages", "GuideWpf" -> 0
+            "FitPage", "FitWidth", "ZoomOut", "ZoomIn" -> 1
+            "Search", "Document", "More" -> 2
+            else -> 3
+        }
+        val actions = (pinned + tail).let { if (topCommands) it.sortedBy(::group) else it }
+        val wide = !layout.shortReader && host.resources.configuration.fontScale < 1.5f &&
+            (width >= 860 || layout.tablet && layout.readerWidth >= actions.size * 60)
         val expand = !wide && !layout.shortReader && layout.readerWidth >= (actions.size + 1) * MobileSizing.TOOL
-        for (item in actions) {
+        val phoneCaptions = phoneControls && host.resources.configuration.fontScale < 1.35f
+        val groupSpacing = topCommands && layout.readerWidth >= actions.size * MobileSizing.TOOL + 52
+        fun divider(inset: Int) {
+            footer.addView(View(host).apply { setBackgroundColor(ui.border) }, LinearLayout.LayoutParams(dp(1), dp(24)).apply {
+                marginStart = dp(inset)
+                marginEnd = dp(inset)
+            })
+        }
+        if (phoneControls && actions.isNotEmpty()) divider(4)
+        for ((index, item) in actions.withIndex()) {
+            if (groupSpacing && index > 0 && group(actions[index - 1]) != group(item)) divider(8)
             val emphasis = item.selected && item in tail
-            val label = if (item.glyph == "SaveCopy" && width < 1160)
-                tr("modules.infinite.command.saveAs") else item.title
-            val button = ui.action(label, item.glyph, stacked = wide && width < 1320,
-                caption = wide || (emphasis && expand), selected = item.selected,
-                enabled = ready, action = item.click)
+            val label = when {
+                item.glyph == "SaveCopy" && width < 1160 -> tr("modules.infinite.command.saveAs")
+                item.glyph == "Import" && phoneControls -> tr("dialogs.common.import")
+                else -> item.title
+            }
+            val button = ui.action(label, item.glyph, stacked = phoneCaptions || wide && width < 1320,
+                caption = phoneCaptions || wide || (!phoneControls && emphasis && expand), selected = item.selected,
+                enabled = ready && item.enabled, action = item.click)
             button.contentDescription = item.title
             button.tooltipText = item.title
-            val weight = if (emphasis && expand) 1.9f else 1f
-            footer.addView(button, LinearLayout.LayoutParams(0, WRAP_CONTENT, weight))
+            if (item.glyph == "GuideWpf") {
+                val mode = tr(options.mode.label)
+                button.tooltipText = listOf(item.title, mode).joinToString(" · ")
+                if (android.os.Build.VERSION.SDK_INT >= 30) button.stateDescription = mode
+            }
+            val weight = if (emphasis && expand && !phoneControls) 1.9f else 1f
+            footer.addView(button, LinearLayout.LayoutParams(if (groupSpacing || phoneControls) dp(48) else 0,
+                WRAP_CONTENT, weight))
         }
         if (showResults) {
             val count = numbers(matchIndex + 1, matches.size)
@@ -285,6 +358,13 @@ internal class PdfReader(
             option("modules.pdf.search.previousResult", "ChevronUp") { result(-1) }
             option("modules.pdf.search.nextResult", "ChevronDown") { result(1) }
             option("modules.pdf.search.close", "Cancel") { matches = emptyList(); display(page) }
+        }
+    }
+
+    private fun showMore(actions: List<InkChoice>) {
+        if (busy || actions.isEmpty()) return
+        sheet = host.sheet(tr("board.more.title")) {
+            choices(actions.map { item -> item.copy(click = { dismiss(); item.click() }) }, columns = 1)
         }
     }
 
@@ -397,7 +477,8 @@ internal class PdfReader(
 
     private fun activatePage(index: Int) {
         if (closed || !continuous) return
-        reading.contentDescription = tr("modules.pdf.module.pageTitle", name, index + 1)
+        if (reading.contentDescription == null || page != index)
+            reading.contentDescription = tr("modules.pdf.module.pageTitle", name, index + 1)
         if (page == index) return
         page = index
         ink.showPage(page)
@@ -469,12 +550,15 @@ internal class PdfReader(
         reading.stop()
         val snapshot = ink.snapshot()
         sheet = host.pagePicker(page, book.count, worker,
+            commands = if (book.supportsPageImport && book.count <= MAX_ORGANIZER_PAGES) {
+                listOf(InkChoice(tr("modules.pdf.organizer.title"), "Pages") { organize(backToOverview = true) })
+            } else emptyList(),
             thumbnail = { index, edge -> thumbnail(index, edge, snapshot) },
             choose = { display(it) })
     }
 
-    private fun organize() {
-        if (closed || busy || page < 0 || organizer != null) return
+    private fun organize(backToOverview: Boolean = false) {
+        if (closed || busy || page < 0 || organizer != null || !book.supportsPageImport) return
         reading.stop()
         if (book.count > MAX_ORGANIZER_PAGES) {
             host.message(tr("app.pdf.organizerLimit"))
@@ -503,14 +587,16 @@ internal class PdfReader(
             save = { arrangement ->
                 when {
                     book.copyFactory == null -> host.message(tr("mobile.pdfTooLarge"))
-                    book.hasLegacy && arrangement != null -> host.message(tr("app.pdf.organizerUnsafe"))
+                    arrangement != null && (book.hasLegacy || !book.supportsPageArrangement) ->
+                        host.message(tr("app.pdf.organizerUnsafe"))
                     else -> {
                         organizer?.close()
                         saveCopy(arrangement = arrangement)
                     }
                 }
             },
-            onClose = { organizer = null }
+            onClose = { organizer = null },
+            onReturn = if (backToOverview) ::overview else null
         )
         organizer?.show()
     }
@@ -577,6 +663,17 @@ internal class PdfReader(
         }
     }
 
+    private fun back() {
+        when {
+            !busy && ink.active -> ink.toggle()
+            !busy && matches.isNotEmpty() -> {
+                matches = emptyList()
+                display(page)
+            }
+            else -> requestClose()
+        }
+    }
+
     private fun saveCopy(closeAfter: Boolean = false, arrangement: PdfArrangement? = null) {
         if (closed || busy || page < 0 || pendingCopy != null) return
         val prepare = book.copyFactory ?: run { host.message(tr("mobile.pdfTooLarge")); return }
@@ -636,6 +733,7 @@ internal class PdfReader(
     }
 
     private fun importDialog() {
+        if (!book.supportsPageImport) return
         reading.stop()
         val capacity = host.board.availableBackgroundPages
         if (capacity <= 0) { host.message(tr("modules.pdf.pageRange.exceedsCapacity")); return }

@@ -18,6 +18,13 @@ internal class PdfReadingViewport(val layout: PdfReadingLayout, first: Int) {
     private val ready get() = width > 0 && height > 0
     val scale get() = width * zoom / layout.width
     val widthFitted get() = zoom == 1f && !wholePage
+    val verticalExtent get() = if (ready) (height / (scale * layout.height)).coerceAtMost(1.0).toFloat() else 1f
+    val verticalPosition: Float get() {
+        if (!ready) return 0f
+        val halfHeight = height / (2.0 * scale)
+        val range = layout.height - 2 * halfHeight
+        return if (range <= 0) 0f else ((centerY - halfHeight) / range).coerceIn(0.0, 1.0).toFloat()
+    }
     var selected = first
         private set
 
@@ -63,9 +70,10 @@ internal class PdfReadingViewport(val layout: PdfReadingLayout, first: Int) {
         wholePage = true
         if (!ready) return
         val page = layout.pages[selected]
-        zoom = (height.toFloat() / (page.height + 56) * layout.width / width).coerceAtMost(1f)
+        val rowHeight = layout.rowHeight(selected)
+        zoom = (height.toFloat() / (rowHeight + 56) * layout.width / width).coerceAtMost(1f)
         centerX = page.centerX
-        centerY = page.centerY
+        centerY = page.top + rowHeight / 2
         constrain()
     }
 

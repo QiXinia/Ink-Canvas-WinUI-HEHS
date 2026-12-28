@@ -37,6 +37,7 @@ private fun Context.dp(value: Int) = (value * resources.displayMetrics.density).
 internal class LiveView(
     context: Context,
     labels: Map<String, String>,
+    presentation: Boolean = false,
     private val onAction: (Action) -> Unit
 ) : LinearLayout(context) {
     val preview = SurfaceView(context)
@@ -105,7 +106,7 @@ internal class LiveView(
         addView(body)
         scroll.addView(tools, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.CENTER_HORIZONTAL))
         panel.addView(scroll)
-        panel.addView(buttons.getValue(Action.SHUTTER), context.dp(76), context.dp(76))
+        if (!presentation) panel.addView(buttons.getValue(Action.SHUTTER), context.dp(76), context.dp(76))
         addView(panel)
         state(null, false, false, 0, 1f)
         respectInsets()

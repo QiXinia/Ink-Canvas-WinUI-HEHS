@@ -13,11 +13,14 @@ import android.net.Uri
 import android.os.Looper
 import android.view.MotionEvent
 import android.view.View
+import android.widget.TextView
 import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.ImageView
 import hehs.inkcanvas.qiqi.board.BackgroundPages
+import hehs.inkcanvas.qiqi.board.InkTaper
 import hehs.inkcanvas.qiqi.board.InkTool
+import hehs.inkcanvas.qiqi.board.isShape
 import hehs.inkcanvas.qiqi.features.FeatureWindow
 import hehs.inkcanvas.qiqi.features.PagePreview
 import java.io.ByteArrayOutputStream
@@ -91,6 +94,16 @@ class WorkspaceUiTest {
 
     private fun dialog(): Dialog = checkNotNull(ShadowDialog.getLatestDialog()).also { assertTrue(it.isShowing) }
 
+    private fun measuredSheet(): ViewGroup {
+        val window = dialog().window!!
+        val view = window.decorView as ViewGroup
+        val params = window.attributes
+        view.measure(View.MeasureSpec.makeMeasureSpec(params.width, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(params.height, View.MeasureSpec.EXACTLY))
+        view.layout(0, 0, params.width, params.height)
+        return view
+    }
+
     private fun ViewGroup.assertTarget(label: String, host: MainActivity) {
         val view = walk().firstOrNull { it.isShown && it.isClickable && it.contentDescription == label }
         assertNotNull("Missing visible action $label", view)
@@ -116,8 +129,9 @@ class WorkspaceUiTest {
                 RuntimeEnvironment.setFontScale(1.6f)
                 chrome.refresh(true)
                 settle()
-                for (id in listOf("board.more.file", "mobile.share", "board.dock.pen", "board.toolbar.undo", "board.toolbar.more"))
+                for (id in listOf("dialogs.common.back", "board.more.file", "board.dock.pen", "board.toolbar.undo", "board.toolbar.more"))
                     chrome.assertTarget(host.str(id), host)
+                if (host.layout.phoneHeaderSlots().share) chrome.assertTarget(host.str("mobile.share"), host)
                 host.board.selectAll()
                 settle()
                 chrome.assertTarget(host.str("board.toolbar.selectionOptions"), host)
@@ -172,6 +186,422 @@ class WorkspaceUiTest {
             RuntimeEnvironment.setFontScale(scale)
             controller.pause().stop().destroy()
         }
+    }
+
+    @Test fun phoneToolbarOwnsPaddingAndLetsTheUserChangePagesAndInkInPlace() {
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val host = controller.get()
+        try {
+            layout(host, 360, 616)
+            val viewport = host.chrome.parent as View
+            val header = host.chrome.walk().first { it.contentDescription == host.str("board.more.file") }.parent as View
+            val x = header.left + host.dp(2).toFloat()
+            val y = (header.top + header.bottom) / 2f
+            val start = android.os.SystemClock.uptimeMillis()
+            fun stroke(action: Int, offset: Int) {
+                val event = MotionEvent.obtain(start, start + offset, action, x + offset, y + offset * 2, 0)
+                try { assertTrue(viewport.dispatchTouchEvent(event)) } finally { event.recycle() }
+            }
+            stroke(MotionEvent.ACTION_DOWN, 0)
+            stroke(MotionEvent.ACTION_MOVE, 50)
+            stroke(MotionEvent.ACTION_UP, 100)
+            assertFalse("A drag starting on the toolbar marked the board", host.board.canUndo)
+            host.chrome.tap(host.str("board.dock.pen"))
+            val palette = dialog().window!!.decorView
+            assertTrue(palette.height < viewport.height)
+            palette.tap("#D13438")
+            assertEquals(0xffd13438.toInt(), host.board.inkColor)
+            host.chrome.tap(host.str("board.toolbar.addPage"))
+            for (width in listOf(320, 360, 412, 500)) {
+                layout(host, width, 640)
+                host.chrome.assertTarget(host.str("board.toolbar.previousPage"), host)
+                host.chrome.assertTarget(host.str("board.toolbar.nextPage"), host)
+                host.chrome.tap(host.str("board.toolbar.previousPage"))
+                assertEquals(0, host.board.pageIndex)
+                host.chrome.tap(host.str("board.toolbar.nextPage"))
+                assertEquals(1, host.board.pageIndex)
+            }
+            host.chrome.tap(host.str("board.toolbar.more"))
+            val geometry = dialog().window!!.decorView.walk().first { it.contentDescription == host.str("app.construction.title") }
+            val glyph = geometry.walk().filterIsInstance<android.widget.TextView>().first().text.toString()
+            assertEquals(1, glyph.codePointCount(0, glyph.length))
+            assertEquals(Character.PRIVATE_USE.toInt(), Character.getType(glyph.codePointAt(0)))
+        } finally { controller.pause().stop().destroy() }
+    }
+
+    @Test fun launcherOffersAQuietStartOnAnEmptyCanvasOnly() {
+        val main = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val controller = Robolectric.buildActivity(MainActivity::class.java, main).setup()
+        val host = controller.get()
+        try {
+            host.preferences.edit().putString("locale", "zh-Hans").commit()
+            host.reloadAppearance()
+            for ((w, h) in listOf(320 to 640, 960 to 643, 1280 to 800)) {
+                layout(host, w, h)
+                for (key in listOf("board.more.openTooltip", "board.canvas.whiteboard", "app.module.library",
+                    "app.scan.title", "dialogs.common.close")) host.chrome.assertTarget(host.str(key), host)
+                val whiteboard = host.chrome.walk().first { it.contentDescription == host.str("board.canvas.whiteboard") }
+                val icon = whiteboard.walk().filterIsInstance<android.widget.TextView>().first().text
+                assertEquals(Character.PRIVATE_USE.toInt(), Character.getType(Character.codePointAt(icon, 0)))
+                screenshot(host.chrome.parent as View, "start-${w}x$h")
+            }
+            val before = host.board.revision
+            host.chrome.tap(host.str("board.canvas.whiteboard"))
+            assertEquals(before, host.board.revision)
+            assertEquals(InkTool.PEN, host.board.tool)
+            layout(host, 390, 844)
+            assertFalse(host.chrome.walk().any {
+                it.isShown && it.contentDescription == host.str("board.more.openTooltip")
+            })
+            host.chrome.offerStart()
+            host.board.addPage()
+            settle()
+            assertFalse(host.chrome.walk().any { it.isShown && it.contentDescription == host.str("app.scan.title") })
+        } finally { controller.pause().stop().destroy() }
+    }
+
+    @Test fun tabletFileAndSettingsReturnToParentAndSwitchVisibleTools() {
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val host = controller.get()
+        try {
+            layout(host, 960, 643)
+            val before = host.board.revision
+            fun root() = dialog().window!!.decorView
+            fun has(key: String) = root().walk().any { it.isShown && it.contentDescription == host.str(key) }
+            fun click(key: String) = root().tap(host.str(key))
+            host.menus.file()
+            settle()
+            assertTrue(has("modules.infinite.command.insert"))
+            assertFalse(has("board.file.insertPdf"))
+            click("modules.infinite.command.insert")
+            assertTrue(has("board.file.insertPdf"))
+            @Suppress("DEPRECATION")
+            dialog().onBackPressed()
+            settle()
+            assertTrue(has("mobile.share"))
+            click("dialogs.common.close")
+            host.menus.settings()
+            settle()
+            click("settings.appearance.language.title")
+            assertTrue(has("settings.appearance.language.auto"))
+            click("dialogs.common.back")
+            assertTrue(has("controls.boardPenPalette.inkOptionsTitle"))
+            assertFalse(has("dialogs.common.close"))
+            click("dialogs.common.back")
+            host.menus.more()
+            settle()
+            val tools = dialog()
+            assertTrue(has("app.construction.title"))
+            assertFalse(has("board.file.insertPdf"))
+            click("board.more.quickTools")
+            assertTrue(has("board.file.insertPdf"))
+            assertFalse(has("app.construction.title"))
+            click("board.more.subjectsAndExtensions")
+            assertSame(tools, dialog())
+            assertTrue(has("app.construction.title"))
+            click("board.more.quickTools")
+            click("board.more.settings")
+            click("settings.appearance.language.title")
+            click("dialogs.common.back")
+            assertTrue(has("controls.boardPenPalette.inkOptionsTitle"))
+            click("dialogs.common.back")
+            assertTrue(has("board.file.insertPdf"))
+            click("board.more.canvasAndView")
+            click("board.more.pageManagement")
+            click("board.page.renameTitle")
+            click("dialogs.common.back")
+            assertTrue(has("board.page.renameTitle"))
+            click("dialogs.common.back")
+            assertTrue(has("app.module.inkLayers"))
+            click("dialogs.common.back")
+            assertTrue(has("board.file.insertPdf"))
+            click("dialogs.common.close")
+            assertEquals(before, host.board.revision)
+        } finally { controller.pause().stop().destroy() }
+    }
+
+    @Test fun changingBrushDefaultsDoesNotSwitchToolsOrDropTheSelection() {
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val host = controller.get()
+        try {
+            host.preferences.edit().putString("locale", "zh-Hans").apply()
+            host.reloadAppearance()
+            layout(host, 960, 643)
+            assertTrue(host.board.insertText("Selected ink"))
+            host.board.selectAll()
+            assertTrue(host.board.hasSelection)
+            val revision = host.board.revision
+            val color = host.board.inkColor
+            val width = host.board.penWidth
+            fun tap(key: String) = measuredSheet().tap(host.str(key))
+            host.menus.settings()
+            settle()
+            screenshot(measuredSheet(), "tablet-settings")
+            tap("board.toolbar.eraser")
+            assertFalse(measuredSheet().walk().any { it.contentDescription == host.str("board.toolbar.clear") })
+            tap("controls.eraserPalette.area")
+            assertFalse(host.board.eraseWholeStroke)
+            tap("controls.boardPenPalette.inkOptionsTitle")
+            tap("mobile.pencil")
+            measuredSheet().tap("#D13438")
+            tap("controls.boardPenPalette.highlighter")
+            measuredSheet().tap("#1877FF")
+            tap("dialogs.common.back")
+            tap("dialogs.common.back")
+            assertEquals(InkTool.SELECT, host.board.tool)
+            assertTrue(host.board.hasSelection)
+            assertEquals(revision, host.board.revision)
+            assertEquals(color, host.board.inkColor)
+            assertEquals(width, host.board.penWidth)
+            host.menus.tool(InkTool.PENCIL)
+            assertEquals(0xffd13438.toInt(), host.board.inkColor)
+            host.menus.pickHighlighter()
+            assertEquals(0xff1877ff.toInt(), host.board.inkColor)
+        } finally { controller.pause().stop().destroy() }
+    }
+
+    @Test fun toolbarLabelsFollowAvailableSpaceAndRememberTheChosenSetting() {
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val host = controller.get()
+        try {
+            host.preferences.edit().putString("locale", "zh-Hans").remove("toolLabels").apply()
+            host.reloadAppearance()
+            layout(host, 360, 616)
+            fun captions() = host.chrome.walk().filterIsInstance<android.widget.TextView>()
+                .any { it.isShown && it.text == host.str("board.dock.pen") }
+            assertFalse(captions())
+            host.menus.settings()
+            settle()
+            val root = measuredSheet()
+            screenshot(root, "phone-settings")
+            val labels = root.walk().filterIsInstance<android.widget.Switch>().single {
+                it.text == host.str("settings.appearance.floatBarText.title")
+            }
+            assertFalse(labels.isChecked)
+            assertTrue(labels.performClick())
+            settle()
+            assertTrue(captions())
+            layout(host, 720, 320)
+            assertFalse(labels.isEnabled)
+            assertFalse(captions())
+            layout(host, 960, 640)
+            assertTrue(labels.isEnabled && labels.isChecked)
+            assertTrue(captions())
+            assertTrue(labels.performClick())
+            settle()
+            dialog().dismiss()
+            host.reloadAppearance()
+            settle()
+            assertFalse(captions())
+        } finally { controller.pause().stop().destroy() }
+    }
+
+    @Test fun phoneMenuKeepsTabsAndShortcutsInReachAndCanScrollInAShortWindow() {
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val host = controller.get()
+        try {
+            host.preferences.edit().putString("locale", "zh-Hans").apply()
+            host.reloadAppearance()
+            layout(host, 360, 494)
+            host.menus.more()
+            settle()
+            val root = measuredSheet()
+            val sheet = dialog()
+            fun scroll() = root.walk().filterIsInstance<android.widget.ScrollView>().single()
+            val height = root.height
+            assertTrue(scroll().canScrollVertically(1))
+            scroll().scrollTo(0, 10000)
+            assertTrue(scroll().scrollY > 0)
+            root.assertTarget(host.str("board.more.settings"), host)
+            root.assertTarget(host.str("board.more.canvasAndView"), host)
+            root.assertTarget(host.str("board.more.quickTools"), host)
+            screenshot(root, "phone-more-scrolled")
+            root.tap(host.str("board.more.subjectsAndExtensions"))
+            assertEquals(height, measuredSheet().height)
+            assertEquals(0, scroll().scrollY)
+            root.assertTarget(host.str("app.construction.title"), host)
+            layout(host, 676, 290)
+            assertSame(sheet, dialog())
+            measuredSheet()
+            scroll().scrollTo(0, 10000)
+            root.assertTarget(host.str("board.more.settings"), host)
+            scroll().scrollTo(0, 0)
+            root.assertTarget(host.str("board.more.quickTools"), host)
+            layout(host, 360, 616)
+            assertSame(sheet, dialog())
+            measuredSheet()
+            root.tap(host.str("board.more.quickTools"))
+            screenshot(measuredSheet(), "phone-more-360")
+            dialog().dismiss()
+        } finally { controller.pause().stop().destroy() }
+    }
+
+    @Test fun layerListOpensOnTheSelectedLayerAndKeepsLayerActionsVisible() {
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val host = controller.get()
+        try {
+            host.preferences.edit().putString("locale", "zh-Hans").apply()
+            host.reloadAppearance()
+            layout(host, 960, 643)
+            repeat(19) { host.board.addLayer() }
+            host.board.selectLayer(0)
+            host.menus.layers()
+            settle()
+            val root = measuredSheet()
+            val scroll = root.walk().filterIsInstance<android.widget.ScrollView>().single()
+            assertTrue(scroll.scrollY > 0)
+            root.assertTarget(host.str("modules.other.inkLayers.layer.base"), host)
+            root.assertTarget(host.str("app.board.newLayer"), host)
+            screenshot(root, "tablet-layers-current")
+            scroll.scrollTo(0, 0)
+            root.assertTarget(host.str("app.board.newLayer"), host)
+            root.assertTarget(host.str("modules.other.inkLayers.layer.name", 20), host)
+            root.tap(host.str("modules.other.inkLayers.layer.name", 20))
+            assertEquals(19, host.board.layerIndex)
+        } finally { controller.pause().stop().destroy() }
+    }
+
+    @Test fun modalDimmingStaysInsideTheBoardAndClearsOnResizeAndDismissal() {
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val host = controller.get()
+        try {
+            val viewport = host.board.parent as View
+            layout(host, 960, 643)
+            host.menus.canvas()
+            settle()
+            assertNull(viewport.foreground)
+            layout(host, 374, 790)
+            settle()
+            assertNotNull(viewport.foreground)
+            assertEquals(0, dialog().window!!.attributes.flags and
+                android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            layout(host, 960, 643)
+            settle()
+            assertNull(viewport.foreground)
+            host.menus.pages()
+            settle()
+            assertNotNull(viewport.foreground)
+            dialog().cancel()
+            settle()
+            assertNull(viewport.foreground)
+        } finally { controller.pause().stop().destroy() }
+    }
+
+    @Test fun jumpErrorStaysInlineAndTheFrontReaderKeepsTheSheetScrimUntilDismissal() {
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val host = controller.get()
+        val reader = FeatureWindow(host, "Reader") {}
+        try {
+            layout(host, 960, 643)
+            reader.document = true
+            reader.show()
+            reader.fit()
+            settle()
+            var chosen = -1
+            host.pagePicker(0, 2000, thumbnail = { _, _ -> Bitmap.createBitmap(8, 10, Bitmap.Config.ARGB_8888) }) {
+                chosen = it
+            }
+            settle()
+            val sheet = dialog()
+            val root = sheet.window!!.decorView
+            assertNotNull(reader.panel.foreground)
+            assertNull((host.board.parent as View).foreground)
+            val input = root.walk().filterIsInstance<EditText>().single()
+            val warning = root.walk().filterIsInstance<android.widget.TextView>().single {
+                it.text.startsWith(host.str("modules.ai.archiveRender.invalidPageRange"))
+            }
+            assertFalse(warning.isShown)
+            input.setText("2001")
+            root.tap(host.str("modules.pdf.contextMenu.goToPage"))
+            assertEquals(-1, chosen)
+            assertTrue(sheet.isShowing && warning.isShown)
+            assertNull(input.error)
+            assertEquals(0, minOf(input.selectionStart, input.selectionEnd))
+            assertEquals(4, maxOf(input.selectionStart, input.selectionEnd))
+            screenshot(root, "tablet-page-warning")
+            input.setText("2000")
+            assertFalse(warning.isShown)
+            input.onEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_DONE)
+            settle()
+            assertEquals(1999, chosen)
+            assertFalse(sheet.isShowing)
+            assertNull(reader.panel.foreground)
+            reader.dismiss()
+            settle()
+            assertNull(host.ui.frontPanel)
+        } finally {
+            reader.dismiss()
+            controller.pause().stop().destroy()
+        }
+    }
+
+    @Test fun paperSamplesAndLayerCommandsStayInContextOnTabletsAndPhones() {
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val host = controller.get()
+        try {
+            host.preferences.edit().putString("locale", "zh-Hans").commit()
+            host.reloadAppearance()
+            layout(host, 960, 643)
+            fun root() = dialog().window!!.decorView
+            fun click(key: String) = root().tap(host.str(key))
+            host.menus.canvas()
+            settle()
+            assertEquals(8, root().walk().filterIsInstance<ImageView>().count { it.drawable != null })
+            val paper = dialog()
+            click("modules.infinite.command.zoomIn")
+            assertSame(paper, dialog())
+            assertTrue(host.board.zoom > 1f)
+            click("board.more.resetCanvas")
+            assertEquals(1f, host.board.zoom, .01f)
+            screenshot(root(), "tablet-paper-samples")
+            click("board.canvas.gridPaper")
+            assertEquals(hehs.inkcanvas.qiqi.board.BoardBackground.GRID, host.board.backgroundStyle)
+            host.menus.canvas()
+            layout(host, 370, 790)
+            settle()
+            screenshot(root(), "phone-paper-samples")
+            assertEquals(8, root().walk().filterIsInstance<ImageView>().count { it.isShown })
+            click("dialogs.common.close")
+            host.menus.layers()
+            settle()
+            click("app.board.newLayer")
+            assertEquals(1, host.board.layerIndex)
+            screenshot(root(), "phone-layers")
+            click("dialogs.common.delete")
+            click("board.common.cancel")
+            assertEquals(2, host.board.layerCount)
+            click("modules.other.inkLayers.layer.base")
+            assertEquals(0, host.board.layerIndex)
+        } finally { controller.pause().stop().destroy() }
+    }
+
+    @Test fun boardManagerPreviewsContentAndOffersOnlyApplicableActions() {
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val host = controller.get()
+        try {
+            layout(host, 960, 643)
+            fun root() = dialog().window!!.decorView
+            fun images() = root().walk().filterIsInstance<ImageView>().count { it.drawable != null }
+            host.menus.pages()
+            await { images() == 1 }
+            assertFalse(root().walk().any { it.contentDescription == host.str("board.page.deleteTitle") })
+            root().tap(host.str("board.page.renameTitle"))
+            val input = root().walk().filterIsInstance<EditText>().single()
+            input.setText("Geometry")
+            input.setSelection(4)
+            layout(host, 365, 690)
+            assertSame(input, root().walk().filterIsInstance<EditText>().single())
+            assertEquals("Geometry", input.text.toString())
+            assertEquals(4, input.selectionStart)
+            root().tap(host.str("board.common.confirm"))
+            host.board.addPage()
+            host.menus.pages()
+            await { images() == 2 }
+            assertTrue(root().walk().any { it.contentDescription == host.str("board.page.deleteTitle") })
+            root().tap("Geometry")
+            assertEquals(0, host.board.pageIndex)
+            assertEquals(2, host.board.pageCount)
+        } finally { controller.pause().stop().destroy() }
     }
 
     @Test fun phoneTabletAndLandscapeKeepToolsVisibleWithoutCollisions() {
@@ -246,7 +676,8 @@ class WorkspaceUiTest {
             assertEquals(View.LAYOUT_DIRECTION_RTL, host.ui.strings.direction)
             assertEquals("١", host.ui.strings.number(1))
             screenshot(host.chrome.parent as View, "phone-ar-dark-130")
-            host.chrome.tap(host.str("mobile.share"))
+            host.chrome.tap(host.str("board.more.file"))
+            measuredSheet().tap(host.str("mobile.share"))
             screenshot(dialog().window!!.decorView, "phone-ar-share-130")
             dialog().dismiss()
             settle()
@@ -297,6 +728,308 @@ class WorkspaceUiTest {
         } finally { controller.pause().stop().destroy() }
     }
 
+    @Test fun brushOptionsRenderAllStrokeAndNibIconsAndKeepSelectionOnTheSameSheet() {
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val host = controller.get()
+        try {
+            host.preferences.edit().putString("locale", "zh-Hans").commit()
+            host.reloadAppearance()
+            layout(host, 360, 740)
+            val pen = host.chrome.walk().first { it.contentDescription == host.str("board.dock.pen") && it.isShown }
+            assertTrue(pen.performLongClick())
+            settle()
+            val palette = dialog()
+            val root = measuredSheet()
+            val washTool = host.str("settings.writing.section.inkWash")
+            fun strokeIcons(sheet: View) = sheet.walk().filterIsInstance<InkStrokeIcon>()
+                .filter { (it.parent as View).contentDescription != washTool }.toList()
+            val icons = strokeIcons(root)
+            assertEquals(10, icons.size)
+            for (icon in icons) {
+                assertTrue(icon.width > 0 && icon.height > 0)
+                val image = Bitmap.createBitmap(icon.width, icon.height, Bitmap.Config.ARGB_8888)
+                try {
+                    icon.draw(Canvas(image))
+                    assertTrue((0 until image.width).any { x -> (0 until image.height).any { y -> image.getPixel(x, y) ushr 24 > 0 } })
+                } finally { image.recycle() }
+            }
+            root.tap(host.str("settings.inkOptions.style.calligraphy"))
+            root.tap(host.str("controls.penPalette.slantedEllipse"))
+            assertSame(palette, dialog())
+            assertEquals(InkTaper.CALLIGRAPHY, host.board.penTaper)
+            assertTrue(host.board.ellipticalNib)
+            assertEquals(2, icons.count { (it.parent as View).isSelected })
+            val scroll = root.walk().filterIsInstance<android.widget.ScrollView>().single()
+            scroll.fullScroll(View.FOCUS_DOWN)
+            settle()
+            screenshot(root, "phone-ink-options-styles")
+            root.tap(host.str("settings.inkOptions.style.inkWash"))
+            assertEquals(InkTool.INK_WASH, host.board.tool)
+            assertEquals(8, strokeIcons(measuredSheet()).size)
+            screenshot(measuredSheet(), "phone-ink-options-wash")
+        } finally { controller.pause().stop().destroy() }
+    }
+
+    @Test fun tabletPinKeepsThePaletteOpenWithoutBlockingTheBoardOutsideIt() {
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val host = controller.get()
+        try {
+            host.preferences.edit().putString("locale", "zh-Hans").commit()
+            host.reloadAppearance()
+            layout(host, 1024, 720)
+            host.chrome.tap(host.str("board.dock.pen"))
+            val palette = dialog()
+            val window = palette.window!!
+            val nonModal = android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+            assertEquals(0, window.attributes.flags and nonModal)
+            val pin = host.str("controls.popupHeader.pin")
+            measuredSheet().tap(pin)
+            assertSame(palette, dialog())
+            assertEquals(nonModal, window.attributes.flags and nonModal)
+            assertTrue(window.attributes.width <= host.dp(host.layout.width * 3 / 5))
+            assertNull((host.chrome.parent as View).foreground)
+            for ((i, action) in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP).withIndex()) {
+                val event = MotionEvent.obtain(0, 16L * i, action, host.dp(130 + 20 * i).toFloat(), host.dp(260).toFloat(), 0)
+                try { assertTrue(host.board.dispatchTouchEvent(event)) } finally { event.recycle() }
+            }
+            assertTrue(host.board.canUndo)
+            assertSame(palette, dialog())
+            screenshot(measuredSheet(), "tablet-pin-ink-options")
+            measuredSheet().tap(host.str("controls.popupHeader.unpinTooltip"))
+            assertEquals(0, window.attributes.flags and nonModal)
+        } finally { controller.pause().stop().destroy() }
+    }
+
+    @Test fun shapeMenuRendersANativePreviewForEveryAvailableTool() {
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val host = controller.get()
+        try {
+            host.preferences.edit().putString("locale", "zh-Hans").commit()
+            host.reloadAppearance()
+            layout(host, 390, 840)
+            host.chrome.tap(host.str("board.toolbar.shape"))
+            val roundedName = host.str("controls.shape.roundedRectangle")
+            val library = host.str("controls.shapeMenu.library")
+            val quick = measuredSheet()
+            assertFalse(quick.walk().filterIsInstance<TextView>().any { it.isShown && it.text.toString() == roundedName })
+            assertFalse(quick.walk().any { it is android.widget.SeekBar })
+            assertTrue(quick.height < host.dp(280))
+            screenshot(quick, "phone-shape-presets")
+            quick.tap(library)
+            val categories = listOf("controls.shapeMenu.category.linesAndCoordinates", "controls.shapeMenu.category.plane",
+                "controls.shapeMenu.category.curves", "controls.shapeMenu.category.solids", "controls.shapeMenu.extensions")
+            val icons = categories.flatMap { key ->
+                measuredSheet().tap(host.str(key))
+                measuredSheet().walk().filterIsInstance<BoardShapePreview>().toList()
+            }
+            assertEquals(InkTool.entries.count { it.isShape }, icons.size)
+            assertEquals(66, icons.size)
+            measuredSheet().tap(host.str("controls.shapeMenu.extensions"))
+            val panel = measuredSheet()
+            assertTrue(panel.walk().filterIsInstance<TextView>().any { it.text.toString() == roundedName })
+            for (icon in icons) {
+                val pixels = Bitmap.createBitmap(icon.width, icon.height, Bitmap.Config.ARGB_8888)
+                try {
+                    icon.draw(Canvas(pixels))
+                    assertTrue("Empty icon for ${(icon.parent as View).contentDescription}",
+                        (0 until pixels.width).any { x -> (0 until pixels.height).any { y -> pixels.getPixel(x, y) ushr 24 > 0 } })
+                } finally { pixels.recycle() }
+            }
+            screenshot(panel, "phone-shape-library")
+            panel.tap(roundedName)
+            assertEquals(InkTool.ROUNDED_RECTANGLE, host.board.tool)
+            assertFalse(host.board.repeatShape)
+            layout(host, 1024, 720)
+            host.chrome.tap(host.str("board.toolbar.shape"))
+            val tabletQuick = measuredSheet()
+            assertTrue(tabletQuick.walk().first { it.contentDescription == roundedName }.isSelected)
+            screenshot(tabletQuick, "tablet-shape-presets")
+            tabletQuick.tap(library)
+            val extras = measuredSheet()
+            assertTrue(extras.walk().filterIsInstance<TextView>().any { it.text.toString() == roundedName })
+            assertTrue(extras.walk().first { it.contentDescription == roundedName }.isSelected)
+            extras.tap(host.str("controls.shapeMenu.category.solids"))
+            val tablet = measuredSheet()
+            screenshot(tablet, "tablet-shape-library")
+            val cube = host.str("controls.shape.cube")
+            val cubeButton = tablet.walk().first { it.contentDescription == cube }
+            assertTrue(cubeButton.tooltipText.toString().contains(host.str("controls.shapeMenu.hintCube")))
+            assertTrue(cubeButton.performLongClick())
+            assertEquals(InkTool.CUBE, host.board.tool)
+            assertTrue(host.board.repeatShape)
+            settle()
+            val toolbarShape = host.chrome.walk().first { it.contentDescription == host.str("board.toolbar.shape") }
+            assertTrue(toolbarShape.walk().any { it is BoardShapePreview })
+            assertTrue(toolbarShape.tooltipText.toString().contains(host.str("controls.a11y.continuousDraw")))
+            screenshot(host.chrome.parent as View, "tablet-shape-toolbar")
+            host.chrome.tap(host.str("board.toolbar.shape"))
+            val pinned = measuredSheet()
+            assertTrue(pinned.walk().first { it.contentDescription == host.str("controls.a11y.continuousDraw") }.isSelected)
+            screenshot(pinned, "tablet-shape-continuous")
+            pinned.tap(library)
+            val beforeWidth = host.board.penWidth
+            val slider = measuredSheet().walk().filterIsInstance<android.widget.SeekBar>().single()
+            val time = android.os.SystemClock.uptimeMillis()
+            for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+                val event = MotionEvent.obtain(time, time + action, action, slider.width * .75f, slider.height / 2f, 0)
+                try { slider.onTouchEvent(event) } finally { event.recycle() }
+            }
+            assertTrue(host.board.penWidth > beforeWidth)
+            measuredSheet().tap("#D13438")
+            assertEquals(0xffd13438.toInt(), host.board.inkColor)
+            assertEquals(InkTool.CUBE, host.board.tool)
+            assertTrue(host.board.repeatShape)
+            val toggle = measuredSheet().walk().filterIsInstance<android.widget.Switch>().single()
+            assertTrue(toggle.isChecked)
+            toggle.performClick()
+            assertFalse(host.board.repeatShape)
+            measuredSheet().tap(host.str("dialogs.common.back"))
+            assertTrue(measuredSheet().walk().any { it.contentDescription == library })
+            host.back()
+            settle()
+            host.back()
+            assertEquals(InkTool.PEN, host.board.tool)
+            assertFalse(host.isFinishing)
+            layout(host, 390, 840)
+            host.menus.shapes()
+            measuredSheet().tap(host.str("controls.shapeMenu.extensions"))
+            measuredSheet().tap(host.str("controls.shapeMenu.polygons"))
+            val polygonOptions = measuredSheet()
+            assertEquals(14, polygonOptions.walk().filterIsInstance<BoardShapePreview>().count())
+            screenshot(polygonOptions, "phone-polygon-options")
+            polygonOptions.tap(host.str("controls.shapeMenu.verticesFormat", 16))
+            assertEquals(InkTool.POLYGON, host.board.tool)
+            assertEquals(16, host.board.polygonSides)
+            assertFalse(host.board.repeatShape)
+        } finally { controller.pause().stop().destroy() }
+    }
+
+    @Test fun compactToolbarRetapsSelectedToolsAndKeepsOverflowActionsReachable() {
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val host = controller.get()
+        try {
+            host.preferences.edit().putString("locale", "zh-Hans").commit()
+            host.reloadAppearance()
+            layout(host, 320, 620)
+            val chrome = host.chrome
+            fun tap(key: String) = chrome.tap(host.str(key))
+            fun selected(key: String) = chrome.walk().first { it.contentDescription == host.str(key) }.isSelected
+            fun backFromSheet() {
+                @Suppress("DEPRECATION")
+                dialog().onBackPressed()
+                settle()
+            }
+            tap("board.dock.pen")
+            assertTrue(selected("board.dock.pen"))
+            assertTrue(measuredSheet().walk().any { it.contentDescription == host.str("controls.boardPenPalette.inkOptionsTitle") })
+            backFromSheet()
+            tap("controls.boardPenPalette.highlighter")
+            assertEquals(InkTool.HIGHLIGHTER, host.board.tool)
+            assertTrue(selected("controls.boardPenPalette.highlighter"))
+            tap("controls.boardPenPalette.highlighter")
+            assertTrue(measuredSheet().walk().any { it.contentDescription == host.str("controls.boardPenPalette.highlighterWidth") })
+            backFromSheet()
+            tap("board.toolbar.eraser")
+            assertTrue(selected("board.toolbar.eraser"))
+            tap("board.toolbar.eraser")
+            measuredSheet().tap(host.str("controls.eraserPalette.area"))
+            assertEquals(InkTool.ERASER, host.board.tool)
+            assertFalse(host.board.eraseWholeStroke)
+            tap("board.toolbar.shape")
+            measuredSheet().tap(host.str("controls.shape.roundedRectangle"))
+            assertTrue(selected("board.toolbar.shape"))
+            tap("board.toolbar.shape")
+            assertTrue(measuredSheet().walk().first { it.contentDescription == host.str("controls.shape.roundedRectangle") }.isSelected)
+            backFromSheet()
+            tap("board.dock.pen")
+            assertEquals(InkTool.PEN, host.board.tool)
+            tap("board.toolbar.shape")
+            assertEquals(InkTool.PEN, host.board.tool)
+            measuredSheet().tap(host.str("controls.shape.roundedRectangle"))
+            assertEquals(InkTool.ROUNDED_RECTANGLE, host.board.tool)
+            tap("board.toolbar.shape")
+            assertTrue(dialog().isShowing)
+            backFromSheet()
+            tap("board.toolbar.more")
+            val more = measuredSheet()
+            assertTrue(more.walk().any { it.isShown && it.contentDescription == host.str("board.more.insertImage") })
+            assertTrue(more.walk().any { it.isShown && it.contentDescription == host.str("board.more.settings") })
+            screenshot(more, "phone-toolbar-quick-tools")
+            backFromSheet()
+            assertFalse(host.isFinishing)
+            assertFalse(host.hasUnsavedBoard)
+        } finally { controller.pause().stop().destroy() }
+    }
+
+    @Test fun tabletWritingLayoutCanBeChangedFromSettingsAndSurvivesCompactWindows() {
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val host = controller.get()
+        try {
+            host.preferences.edit().putString("locale", "zh-Hans").commit()
+            host.reloadAppearance()
+            layout(host, 1024, 720)
+            assertEquals(TabletWritingLayout.FLOATING, host.chrome.tabletWritingLayout)
+            host.chrome.tap(host.str("board.more.settings"))
+            measuredSheet().tap(host.str("settings.appearance.toolbar.layout"))
+            measuredSheet().tap(host.str(TabletWritingLayout.TOP.label))
+            dialog().dismiss()
+            settle()
+            assertEquals(TabletWritingLayout.TOP.name, host.preferences.getString("tabletWritingLayout", ""))
+            for (width in listOf(650, 900, 1024)) {
+                layout(host, width, 620)
+                val chrome = host.chrome
+                chrome.assertTarget(host.str("board.dock.pen"), host)
+                chrome.assertTarget(host.str("board.toolbar.shape"), host)
+                chrome.assertTarget(host.str("board.toolbar.nextPage"), host)
+                val pen = chrome.walk().first { it.contentDescription == host.str("board.dock.pen") }
+                val position = Rect(0, 0, pen.width, pen.height)
+                chrome.offsetDescendantRectToMyCoords(pen, position)
+                assertTrue(position.top < host.dp(64))
+            }
+            host.chrome.assertTarget(host.str("board.toolbar.clear"), host)
+            host.chrome.assertTarget(host.str("app.shell.fingerMode"), host)
+            screenshot(host.chrome.parent as View, "tablet-top-writing")
+            host.chrome.tap(host.str("app.shell.fingerMode"))
+            measuredSheet().tap(host.str("board.more.oneFingerPan"))
+            assertFalse(host.board.fingerDraw)
+            host.chrome.tap(host.str("app.shell.fingerMode"))
+            measuredSheet().tap(host.str("controls.boardPenPalette.writingInk"))
+            assertTrue(host.board.fingerDraw)
+            host.chrome.tap(host.str("board.toolbar.more"))
+            val gravity = dialog().window!!.attributes.gravity
+            assertEquals(android.view.Gravity.TOP, gravity and android.view.Gravity.VERTICAL_GRAVITY_MASK)
+            val more = measuredSheet()
+            for (key in listOf("board.toolbar.clear", "app.shell.fingerMode", "board.more.settings"))
+                assertTrue(more.walk().any { it.contentDescription == host.str(key) })
+            screenshot(more, "tablet-top-writing-more")
+            dialog().dismiss()
+            settle()
+            host.board.toggleSideBoard()
+            settle()
+            host.chrome.tap(host.str("dialogs.common.back"))
+            assertFalse(host.board.isSideBoard)
+            host.chrome.tap(host.str("board.dock.pen"))
+            assertTrue(measuredSheet().walk().any { it is InkSamplePreview })
+            dialog().dismiss()
+            settle()
+            layout(host, 390, 840)
+            assertEquals(TabletWritingLayout.TOP, host.chrome.tabletWritingLayout)
+            host.chrome.tabletWritingLayout = TabletWritingLayout.FOCUS
+            settle()
+            layout(host, 950, 700)
+            assertEquals(TabletWritingLayout.FOCUS.name, host.preferences.getString("tabletWritingLayout", ""))
+            assertFalse(host.chrome.walk().any { it.contentDescription == host.str("board.toolbar.shape") })
+            host.chrome.assertTarget(host.str("board.toolbar.more"), host)
+            screenshot(host.chrome.parent as View, "tablet-focus-writing")
+            host.onKeyDown(android.view.KeyEvent.KEYCODE_ESCAPE,
+                android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_ESCAPE))
+            settle()
+            host.chrome.assertTarget(host.str("board.toolbar.shape"), host)
+            assertEquals(TabletWritingLayout.FOCUS, host.chrome.tabletWritingLayout)
+            assertFalse(host.isFinishing)
+        } finally { controller.pause().stop().destroy() }
+    }
+
     @Test fun pairingCameraReceivesOnlyATemporaryInMemoryThumbnail() {
         val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
         val host = controller.get()
@@ -325,7 +1058,8 @@ class WorkspaceUiTest {
 
     /** Robolectric has no PDFium renderer. The production reader UI uses rendered board pages here. */
     private class LessonPdf(
-        override val supportsText: Boolean, override val recoverySource: PageInkSource? = null
+        override val supportsText: Boolean, override val recoverySource: PageInkSource? = null,
+        override val canAnnotate: Boolean = true
     ) : PdfBook {
         val lesson = lessonBoard()
         lateinit var layoutChanged: () -> Unit
@@ -333,6 +1067,7 @@ class WorkspaceUiTest {
         override var copyFactory: ((PageInkSnapshot, PdfArrangement?) -> PdfCopy)? = null
         override val count = 2
         override val hasLegacy = false
+        override val supportsPageImport get() = canAnnotate
         var imported: List<Int>? = null
         @Volatile var released = false
         override fun open() = Unit
@@ -365,10 +1100,11 @@ class WorkspaceUiTest {
     }
 
     private fun reader(viewport: Pair<Int, Int>, searchable: Boolean, fixture: InkRecoveryFixture? = null,
+                       readOnly: Boolean = false,
                        check: (MainActivity, FeatureWindow, LessonPdf) -> Unit) {
         val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
         val activity = controller.get()
-        val book = LessonPdf(searchable, fixture?.pdf())
+        val book = LessonPdf(searchable, fixture?.pdf(), canAnnotate = !readOnly)
         val reader = PdfReader(activity, "三角函数.pdf", book, fixture?.store ?: PageInkStore.device(activity)) {}
         book.layoutChanged = reader::layoutChanged
         try {
@@ -388,6 +1124,114 @@ class WorkspaceUiTest {
             await { book.released }
             controller.pause().stop().destroy()
         }
+    }
+
+    @Test fun tabletReaderUsesTheWindowAndKeepsInkChoicesBesideThePage() = reader(960 to 643, false) { host, window, _ ->
+        val panel = window.panel
+        assertEquals(host.dp(host.layout.width), window.window!!.attributes.width)
+        assertEquals(0f, window.window!!.attributes.dimAmount, 0f)
+        val margins = panel.walk().filterIsInstance<PagePreview>().single().layoutParams as ViewGroup.MarginLayoutParams
+        assertEquals(host.dp(9), margins.topMargin)
+        assertEquals(margins.topMargin, margins.bottomMargin)
+        assertTrue(panel.walk().filterIsInstance<android.widget.TextView>().any { it.isShown && it.text == "PDF" })
+        panel.tap(host.ui.annotationLabel(false))
+        panel.tap("#0067C0")
+        assertTrue(panel.walk().any { it.contentDescription == "#0067C0" && it.isSelected })
+        assertTrue(panel.walk().any { it.contentDescription == host.ui.annotationLabel(true) && it.isShown })
+        panel.tap(host.ui.annotationLabel(true))
+        assertFalse(panel.walk().any { it.contentDescription == "#0067C0" && it.isShown })
+    }
+
+    @Test fun tabletAnnotationTargetsStayPutAcrossPenEraserAndCustomColor() {
+        val custom = 0xff934011.toInt()
+        reader(960 to 640, false) { host, window, _ ->
+            val panel = window.panel
+            fun position(key: String): Int {
+                val v = panel.walk().first { it.isShown && it.contentDescription == host.str(key) }
+                return IntArray(2).also { v.getLocationInWindow(it) }[0]
+            }
+            fun positions(): List<Int> {
+                window.measurePanel()
+                return listOf("board.dock.pen", "controls.boardPenPalette.highlighter", "board.toolbar.eraser",
+                    "board.toolbar.undo", "board.toolbar.redo", "board.more.oneFingerPan").map(::position)
+            }
+            panel.tap(host.ui.annotationLabel(false))
+            val baseline = positions()
+            assertEquals(6, baseline.distinct().size)
+            panel.tap(host.str("board.toolbar.eraser"))
+            assertEquals(baseline, positions())
+            panel.tap(host.str("controls.eraserPalette.area"))
+            assertFalse(PageInkTools(host).wholeStroke)
+            assertEquals(baseline, positions())
+            screenshot(panel, "tablet-eraser-modes")
+            panel.tap(host.str("controls.eraserPalette.wholeStroke"))
+            assertTrue(PageInkTools(host).wholeStroke)
+            panel.tap(host.str("controls.boardPenPalette.highlighter"))
+            assertEquals(baseline, positions())
+            PageInkTools(host).apply { penColor = custom; save() }
+        }
+        reader(960 to 640, false) { host, window, _ ->
+            val panel = window.panel
+            panel.tap(host.ui.annotationLabel(false))
+            window.measurePanel()
+            assertTrue(panel.walk().any { it.isShown && it.contentDescription == "#934011" && it.isSelected })
+            assertEquals(4, panel.walk().count { it.isShown && it.contentDescription?.startsWith("#") == true })
+        }
+    }
+
+    @Test fun portraitTabletRetainsCaptionsForPdfActions() = reader(667 to 936, false) { host, window, _ ->
+        val panel = window.panel
+        for (key in listOf("board.pageNavigator.overview", "modules.pdf.toolbar.readingMode", "modules.pdf.toolbar.fitPage")) {
+            val label = host.str(key)
+            assertTrue(label, panel.walk().filterIsInstance<android.widget.TextView>().any { it.isShown && it.text == label })
+        }
+    }
+
+    @Test fun readOnlyPdfOffersPageNavigationAndBlocksAnnotationAndOutput() =
+        reader(390 to 840, false, readOnly = true) { host, window, _ ->
+            val panel = window.panel
+            val preview = panel.walk().filterIsInstance<PagePreview>().single()
+            val ink = checkNotNull(preview.ink)
+            assertTrue(panel.walk().any { it.isShown && it.tooltipText == host.str("modules.pdf.file.viewOnly") })
+            for (key in listOf("app.webAnnotation.annotate", "modules.pdf.toolbar.importToBoard", "controls.pdfOrganizer.saveCopy"))
+                assertFalse(panel.walk().any { it.isShown && it.isEnabled && it.contentDescription == host.str(key) })
+            panel.tap(host.str("board.pageNavigator.overview"))
+            val overview = measuredSheet()
+            assertFalse(overview.walk().any { it.contentDescription == host.str("modules.pdf.organizer.title") })
+            overview.tap(host.str("mobile.page", 2))
+            await { preview.isEnabled && preview.contentDescription == host.str("modules.pdf.module.pageTitle", "三角函数.pdf", 2) }
+            assertFalse(ink.active)
+            assertFalse(ink.dirty)
+            screenshot(panel, "pdf-phone-read-only")
+        }
+
+    @Test fun pdfReaderBrushStyleAndNibStayIndependentOfTheWhiteboard() = reader(960 to 640, false) { host, window, _ ->
+        val panel = window.panel
+        assertEquals(InkTaper.TAIL, host.board.penTaper)
+        assertFalse(host.board.ellipticalNib)
+        panel.tap(host.ui.annotationLabel(false))
+        panel.tap(host.str("board.dock.pen"))
+        val palette = measuredSheet()
+        assertEquals(10, palette.walk().filterIsInstance<InkStrokeIcon>().count())
+        assertEquals(1, palette.walk().filterIsInstance<InkSamplePreview>().count())
+        palette.tap(host.str("settings.inkOptions.style.calligraphy"))
+        palette.tap(host.str("controls.penPalette.slantedEllipse"))
+        screenshot(measuredSheet(), "tablet-reader-ink-options")
+        dialog().dismiss()
+        settle()
+        assertEquals(InkTaper.CALLIGRAPHY, PageInkTools(host).penTaper)
+        assertEquals(true, PageInkTools(host).ellipticalNib)
+        assertEquals(InkTaper.TAIL, host.board.penTaper)
+        assertFalse(host.board.ellipticalNib)
+        window.measurePanel()
+        val preview = panel.walk().filterIsInstance<PagePreview>().single()
+        for ((i, action) in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP).withIndex()) {
+            val event = MotionEvent.obtain(0, 16L * i, action, preview.width * (.4f + i * .08f), preview.height * .5f, 0)
+            try { assertTrue(preview.dispatchTouchEvent(event)) } finally { event.recycle() }
+        }
+        val stroke = checkNotNull(preview.ink).snapshot().strokes(0, INK_PAGE_WIDTH).single()
+        assertEquals(InkTaper.CALLIGRAPHY, stroke.style.taper)
+        assertTrue(stroke.style.elliptical)
     }
 
     @Test fun phoneReaderPicksThumbnailsAndImportsInTheRequestedOrder() = reader(390 to 840, false) { host, dialog, book ->
@@ -416,6 +1260,41 @@ class WorkspaceUiTest {
         assertEquals(1, host.board.pageCount)
     }
 
+    @Test fun pagePickerResizesWhenTheLastGroupHasOnlyOneRow() = reader(960 to 640, false) { host, _, book ->
+        host.pagePicker(13, 14, thumbnail = { page, edge -> book.render(page % 2, edge) }, choose = {})
+        fun tiles() = measuredSheet().walk().filterIsInstance<ImageView>().count { it.isShown }
+        assertEquals(2, tiles())
+        val short = dialog().window!!.attributes.height
+        await { dialog().window!!.decorView.walk().filterIsInstance<ImageView>().count { it.isShown && it.drawable != null } == 2 }
+        screenshot(measuredSheet(), "pdf-pages-last-group")
+        measuredSheet().tap(host.str("app.office.previousGroup"))
+        assertEquals(6, tiles())
+        assertTrue(dialog().window!!.attributes.height > short)
+        measuredSheet().tap(host.str("app.office.nextGroup"))
+        assertEquals(short, dialog().window!!.attributes.height)
+        assertEquals(2, tiles())
+    }
+
+    @Test fun phonePdfPageManagementBackReturnsToTheThumbnailOverview() =
+        reader(390 to 840, false) { host, reader, _ ->
+            reader.panel.tap(host.str("board.pageNavigator.overview"))
+            val first = dialog()
+            val overview = measuredSheet()
+            await { overview.walk().filterIsInstance<ImageView>().count { it.drawable != null } == 2 }
+            screenshot(overview, "pdf-phone-page-menu")
+            overview.tap(host.str("modules.pdf.organizer.title"))
+            val organizer = dialog() as FeatureWindow
+            organizer.awaitTiles()
+            organizer.cancel()
+            settle()
+            val thumbnails = dialog()
+            assertNotSame(first, thumbnails)
+            assertTrue(reader.isShowing)
+            thumbnails.cancel()
+            settle()
+            assertTrue(reader.isShowing)
+        }
+
     @Test fun compactPdfProtectsInkAndKeepsNavigationVisibleInATinySplitWindow() =
         reader(240 to 240, true) { host, window, book ->
             val scale = RuntimeEnvironment.getFontScale()
@@ -427,7 +1306,7 @@ class WorkspaceUiTest {
                 val ink = checkNotNull(preview.ink)
                 val pen = host.str("app.webAnnotation.annotate")
                 val save = host.str("controls.pdfOrganizer.saveCopy")
-                for (id in listOf("dialogs.common.close", "modules.pdf.toolbar.nextPage", "app.webAnnotation.annotate",
+                for (id in listOf("dialogs.common.back", "modules.pdf.toolbar.nextPage", "app.webAnnotation.annotate",
                     "modules.pdf.organizer.title", "board.more.title", "modules.pdf.toolbar.importToBoard"))
                     root.assertTarget(host.str(id), host)
                 root.tap(host.str("modules.pdf.organizer.title"))
@@ -446,7 +1325,7 @@ class WorkspaceUiTest {
                 assertTrue(ink.active)
                 assertTrue(preview.height >= host.dp(64))
                 root.assertTarget(host.ui.annotationLabel(true), host)
-                for (id in listOf("dialogs.common.close", "modules.pdf.toolbar.previousPage",
+                for (id in listOf("dialogs.common.back", "modules.pdf.toolbar.previousPage",
                     "board.more.title", "modules.pdf.toolbar.importToBoard", "controls.pdfOrganizer.saveCopy"))
                     root.assertTarget(host.str(id), host)
                 for ((i, type) in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP).withIndex()) {
@@ -460,7 +1339,7 @@ class WorkspaceUiTest {
                 root.tap(host.ui.annotationLabel(true))
                 assertFalse(ink.active)
                 assertTrue(ink.dirty)
-                root.tap(host.str("dialogs.common.close"))
+                root.tap(host.str("dialogs.common.back"))
                 dialog().window!!.decorView.tap(save)
                 val shadow = shadowOf(host)
                 await { shadow.peekNextStartedActivityForResult() != null }
@@ -561,6 +1440,9 @@ class WorkspaceUiTest {
             fit()
             screenshot(panel, "pdf-reader-ink")
             assertFalse(host.hasUnsavedBoard)
+            dialog.cancel()
+            settle()
+            assertTrue(dialog.isShowing && !ink.active && ink.dirty)
             dialog.cancel()
             settle()
             dialog().window!!.decorView.tap(host.str("modules.pdf.close.cancel"))
@@ -667,6 +1549,39 @@ class WorkspaceUiTest {
             } finally { view.release() }
         }
 
+    @Test fun continuousReaderPrefetchesAndKeepsTheAdjacentPageWhileScrolling() =
+        reader(390 to 840, false) { host, window, _ ->
+            val ink = checkNotNull(window.panel.walk().filterIsInstance<PagePreview>().single().ink)
+            val pending = mutableListOf<Pair<Int, (Bitmap?) -> Unit>>()
+            val pageChanges = mutableListOf<Int>()
+            val binding = PdfContinuousView.Binding(host.ui, ink, { pageChanges += it }) { page, _, done -> pending += page to done }
+            val view = PdfContinuousView(host)
+            val layout = PdfReadingLayout(FloatArray(8) { 1300f }, false, false, 36f)
+            fun finish(index: Int): Bitmap {
+                assertEquals(index, pending.single().first)
+                return Bitmap.createBitmap(60, 78, Bitmap.Config.ARGB_8888).also { pending.removeAt(0).second(it) }
+            }
+            try {
+                view.layout(0, 0, 360, 360)
+                view.bind(binding, layout, 1, null)
+                val initial = finish(1)
+                val prefetched = finish(2)
+                finish(0)
+                assertFalse(view.rendered(2))
+                assertTrue(view.performAccessibilityAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_FORWARD, null))
+                assertEquals(2, pageChanges.last())
+                assertTrue(view.rendered(2))
+                assertFalse(initial.isRecycled)
+                assertFalse(prefetched.isRecycled)
+                view.jump(7)
+                assertTrue(initial.isRecycled)
+                assertTrue(prefetched.isRecycled)
+                view.scroll(0f, 10_000f)
+                assertFalse(view.canScrollVertically(1))
+                assertTrue(view.canScrollVertically(-1))
+            } finally { view.release() }
+        }
+
     private fun PdfContinuousView.drag(fromX: Float, fromY: Float, toX: Float, toY: Float, cancel: Boolean = false) {
         for (i in 0..24) {
             val action = when (i) {
@@ -730,6 +1645,9 @@ class WorkspaceUiTest {
             panel.tap(host.str("board.toolbar.redo"))
             assertTrue(snapshot.sameAs(ink.snapshot()))
             assertFalse(host.hasUnsavedBoard)
+            window.cancel()
+            settle()
+            assertTrue(window.isShowing && !ink.active && ink.dirty)
             window.cancel()
             settle()
             dialog().window!!.decorView.tap(host.str("modules.pdf.close.dontSave"))
@@ -1003,7 +1921,12 @@ class WorkspaceUiTest {
     }
 
     private fun organizer(host: MainActivity, reader: FeatureWindow): FeatureWindow {
-        reader.panel.tap(host.str("modules.pdf.organizer.title"))
+        val organizer = host.str("modules.pdf.organizer.title")
+        if (reader.panel.walk().any { it.isShown && it.contentDescription == organizer }) reader.panel.tap(organizer)
+        else {
+            reader.panel.tap(host.str("board.more.title"))
+            dialog().window!!.decorView.tap(organizer)
+        }
         val window = dialog() as FeatureWindow
         window.awaitTiles()
         for (button in window.panel.walk().filter { it.isClickable && it.contentDescription != null }) {
@@ -1092,6 +2015,9 @@ class WorkspaceUiTest {
             await { recovery.entries.size == 1 }
             assertEquals(host.str("app.pdf.organizerOmittedInk"),
                 org.robolectric.shadows.ShadowToast.getTextOfLatestToast().toString())
+            reader.cancel()
+            settle()
+            assertTrue(reader.isShowing && !ink.active && ink.dirty)
             reader.cancel()
             settle()
             assertTrue(reader.isShowing)
@@ -1224,8 +2150,8 @@ class WorkspaceUiTest {
             assertEquals(2, ink.snapshot().strokes(0, INK_PAGE_WIDTH).size)
             await { recovery.entries.size == 1 }
             result.reset()
-            dialog.cancel()
-            settle()
+            if (ink.active) panel.tap(host.str("dialogs.common.back"))
+            panel.tap(host.str("dialogs.common.back"))
             dialog().window!!.decorView.tap(label)
             pick(destination)
             await { !dialog.isShowing && recovery.entries.isEmpty() }
@@ -1363,6 +2289,9 @@ class WorkspaceUiTest {
             search.setText("unrelated")
             settle()
             assertFalse(catalog.walk().any { it.contentDescription == name })
+            catalog.tap(host.str("modules.library.layout.clearFilters"))
+            assertTrue(search.text.isEmpty())
+            assertTrue(catalog.walk().any { it.contentDescription == name })
             search.setText("周期")
             settle()
             screenshot(catalog, "phone-library")
@@ -1371,14 +2300,29 @@ class WorkspaceUiTest {
             val preview = ready(open)
             screenshot(preview, "phone-library-preview")
             assertTrue(preview.walk().filterIsInstance<ImageView>().any { it.drawable != null })
-            preview.tap(host.str("modules.library.inspector.nextPage"))
+            fun nextPage(view: View) {
+                view.tap(host.str("modules.library.inspector.nextPage"))
+                await { view.walk().filterIsInstance<android.widget.TextView>().any {
+                    it.text.toString().contains(host.str("mobile.page", 2))
+                } }
+                assertTrue(dialog().window!!.decorView === view)
+                assertFalse(view.walk().first {
+                    it.contentDescription == host.str("modules.library.inspector.nextPage")
+                }.isEnabled)
+            }
+            nextPage(preview)
+            preview.tap(host.str("dialogs.common.back"))
+            val results = ready(name)
+            assertEquals("周期", results.walk().filterIsInstance<EditText>().single().text.toString())
+            layout(host, 960, 643)
+            results.tap(name)
             val second = ready(open)
-            assertTrue(second.walk().filterIsInstance<android.widget.TextView>().any {
-                it.text.toString().contains(host.str("mobile.page", 2))
-            })
+            nextPage(second)
+            screenshot(second, "tablet-library-preview")
             host.board.newDocument()
             second.tap(open)
             assertEquals(2, host.board.pageCount)
+            assertEquals(1, host.board.pageIndex)
             assertFalse(host.hasUnsavedBoard)
         } finally { controller.pause().stop().destroy() }
     }
@@ -1408,6 +2352,10 @@ class WorkspaceUiTest {
             assertEquals(View.GONE, nav.visibility)
             host.chrome.toggleChrome()
             assertEquals(View.VISIBLE, nav.visibility)
+            host.onKeyDown(android.view.KeyEvent.KEYCODE_ESCAPE,
+                android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_ESCAPE))
+            assertEquals(View.GONE, nav.visibility)
+            assertFalse(host.isFinishing)
         } finally { controller.pause().stop().destroy() }
     }
 

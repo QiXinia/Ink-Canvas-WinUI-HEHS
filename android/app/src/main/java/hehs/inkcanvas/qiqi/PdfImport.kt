@@ -32,14 +32,18 @@ internal fun writePdfFrame(encoded: String, output: File, limit: Int) {
 
 /** The original content URI is read-only. All parsing and stamp removal operate on cache files. */
 internal data class PdfInput(
-    val file: File, val pageCount: Int, val mayHaveInk: Boolean, val recoverySource: PageInkSource? = null
+    val file: File, val pageCount: Int, val mayHaveInk: Boolean, val recoverySource: PageInkSource? = null,
+    val requiresSecurityCheck: Boolean = false
 ) {
     val canExtract get() = mayHaveInk && file.length() <= OfficeContract.MAX_DOCUMENT
 
     companion object {
         fun inspect(file: File): PdfInput {
-            val count = file.readPdf { it.pageCount.also { n -> require(n > 0) } }
             val (hasInk, source) = PageInkSource.pdf(file)
+            // Let the isolated viewer authenticate and request the password when needed.
+            if (source == null) return PdfInput(file, 0, hasInk, requiresSecurityCheck = true)
+            val count = try { file.readPdf { it.pageCount.also { n -> require(n in 1..OfficeContract.MAX_PDF_PAGES) } } }
+            catch (_: SecurityException) { return PdfInput(file, 0, hasInk, requiresSecurityCheck = true) }
             return PdfInput(file, count, hasInk, source)
         }
     }

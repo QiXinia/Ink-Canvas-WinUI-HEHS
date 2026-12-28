@@ -75,7 +75,8 @@ internal class LiveCamera(
     private val output: Uri,
     private val ready: () -> Unit,
     private val outline: (DoubleArray) -> Unit,
-    private val done: (String?) -> Unit
+    private val done: (String?) -> Unit,
+    private val presented: ((ByteArray) -> Unit)? = null
 ) : AutoCloseable {
     private val thread = HandlerThread("LiveScan").apply { start() }
     private val worker = Handler(thread.looper)
@@ -88,6 +89,7 @@ internal class LiveCamera(
     private var jpeg: ImageReader? = null
     private var analysis: ImageReader? = null
     private var lastFrame = 0L
+    @Volatile var presentationRotation = 0
     private var started = false
     private var zoom = 1f
     private var ev = 0
@@ -147,6 +149,7 @@ internal class LiveCamera(
     // Some legacy camera HALs accept only the preview/JPEG pair. Keep the shutter available there.
     @Suppress("DEPRECATION")
     private fun configure(size: FrameSize?) {
+        if (size == null && presented != null) return finish(Contract.UNAVAILABLE)
         val camera = requireNotNull(device)
         val surfaces = mutableListOf(preview, requireNotNull(jpeg).surface)
         val callback = object : CameraCaptureSession.StateCallback() {
@@ -193,6 +196,10 @@ internal class LiveCamera(
                 val y = image.planes.first()
                 val points = tracker.track(y.buffer, image.width, image.height, y.rowStride, y.pixelStride)
                 notifyUi { outline(points) }
+                if (presented != null) {
+                    val jpeg = runCatching { PresentationFrame.encode(image, presentationRotation, lens.front) }.getOrNull()
+                    if (jpeg != null) notifyUi { presented.invoke(jpeg) }
+                }
             }
         }
     }

@@ -85,7 +85,7 @@ try {
     if ($buildExit -ne 0) { throw "Office device build failed ($buildExit)" }
     Test-OfficeDeviceApk $hostApk $target
     Test-OfficeDeviceApk $tests "$target.test"
-    & $python -B tools/check-mobile-packages.py $hostApk
+    & $python -B tools/check-mobile-packages.py --office-only $hostApk
     Assert-OfficeDeviceStep 'Office renderer assets'
     & $python -B tools/android-office-cases.py $suite --audit
     Assert-OfficeDeviceStep 'Test fixture isolation'

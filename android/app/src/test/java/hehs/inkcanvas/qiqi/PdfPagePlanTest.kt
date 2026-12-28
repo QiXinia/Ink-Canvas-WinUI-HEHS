@@ -55,7 +55,7 @@ class PdfPagePlanTest {
             assertThrows(IllegalArgumentException::class.java) { PdfPagePlan(size, 0) }
         val plan = PdfPagePlan(MAX_ORGANIZER_PAGES, MAX_ORGANIZER_PAGES - 1)
         assertFalse(plan.canMove(1))
-        for (input in listOf("", "0", "-1", "1-1001", "1..2", "4-3,,1"))
+        for (input in listOf("", "0", "-1", "1-${MAX_ORGANIZER_PAGES + 1}", "1..2", "4-3,,1"))
             assertThrows(IllegalArgumentException::class.java) { plan.selectRange(input) }
         assertEquals(listOf(MAX_ORGANIZER_PAGES - 1), plan.selected)
         repeat(77) { plan.rotate(1) }

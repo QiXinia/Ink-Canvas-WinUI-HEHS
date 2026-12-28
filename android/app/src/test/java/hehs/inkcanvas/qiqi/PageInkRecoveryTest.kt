@@ -9,6 +9,7 @@ import hehs.inkcanvas.qiqi.board.ShapeSource
 import hehs.inkcanvas.qiqi.board.Stroke
 import hehs.inkcanvas.qiqi.board.Vec
 import hehs.inkcanvas.qiqi.board.projectRoot
+import hehs.inkcanvas.qiqi.features.OfficeContract
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -313,14 +314,15 @@ class PageInkRecoveryTest {
     }
 
     @Test fun pageAndByteBudgetsRejectTheWholeWriteWithoutReplacingAnExistingRecord() {
-        val target = PageInkTarget(fixture.pdf(), 1001)
+        val count = OfficeContract.MAX_PDF_PAGES + 1
+        val target = PageInkTarget(fixture.pdf(), count)
         val entry = store.read(target).first
         val line = pen()
         val page = listOf(line)
         store.write(entry, PageInkSnapshot(mapOf(0 to page)))
         val before = fixture.entries.single().readBytes()
-        reject { store.write(entry, PageInkSnapshot((0..1000).associateWith { page })) }
-        reject { store.write(entry, PageInkSnapshot(mapOf(1001 to page))) }
+        reject { store.write(entry, PageInkSnapshot((0 until count).associateWith { page })) }
+        reject { store.write(entry, PageInkSnapshot(mapOf(count to page))) }
         reject { target.decode(ByteArray(PageInkTarget.MAX_BYTES + 1), 0L) }
         val delta = checkNotNull(target.encode(PageInkSnapshot(mapOf(0 to page)), 0L))
         reject { target.decode(delta + byteArrayOf(1), 0L) }

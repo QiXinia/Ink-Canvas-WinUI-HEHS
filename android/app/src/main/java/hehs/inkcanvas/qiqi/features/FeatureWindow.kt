@@ -4,18 +4,29 @@ import android.app.Dialog
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.os.Build
+import android.view.View
 import android.view.Window
 import android.view.WindowInsets
+import android.view.WindowInsetsController
 import android.view.WindowManager
 import hehs.inkcanvas.qiqi.FeatureHost
 import hehs.inkcanvas.qiqi.dp
+import hehs.inkcanvas.qiqi.readerInset
 
 /** Common host for full-page tools that stay open while the board window resizes. */
 internal class FeatureWindow(
     private val host: FeatureHost, title: String, private val requestClose: () -> Unit
 ) : Dialog(host.activity) {
-    val panel = host.ui.row(true)
+    private val ui = host.ui
+    val panel = ui.row(true)
+    var document = false
     private var keyboardOverlap = 0
+    var immersive = false
+        set(value) {
+            if (field == value) return
+            field = value
+            updateSystemBars()
+        }
 
     init {
         requestWindowFeature(Window.FEATURE_NO_TITLE)
@@ -31,6 +42,46 @@ internal class FeatureWindow(
     // Predictive Back may cancel a Dialog directly. A listener after dismissal is too late
     // to ask about pending edits. Owners call dismiss() once closing is safe.
     override fun cancel() = requestClose()
+
+    override fun onStart() {
+        super.onStart()
+        ui.showPanel(panel)
+    }
+
+    override fun onStop() {
+        ui.hidePanel(panel)
+        super.onStop()
+    }
+
+    // Android 10 can restore the status bar when a pen palette or slide picker takes focus.
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && immersive) updateSystemBars()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun updateSystemBars() {
+        val current = window ?: return
+        if (Build.VERSION.SDK_INT >= 30) {
+            current.insetsController?.apply {
+                if (immersive) {
+                    systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                    hide(WindowInsets.Type.systemBars())
+                } else {
+                    show(WindowInsets.Type.systemBars())
+                }
+            }
+        } else {
+            if (immersive) current.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
+            else current.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
+            val mask = View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+            val decor = current.decorView
+            decor.systemUiVisibility = if (immersive) decor.systemUiVisibility or mask
+                else decor.systemUiVisibility and mask.inv()
+        }
+        if (!immersive) host.ui.styleSystemBars(current)
+    }
 
     /** Floating windows receive their own insets. Only pad the overlap left inside this window. */
     fun followKeyboard() {
@@ -51,15 +102,24 @@ internal class FeatureWindow(
     }
 
     private fun applyPadding() {
-        val pad = host.activity.dp(if (host.layout.tablet) 12 else 5)
-        panel.setPadding(pad, pad, pad, pad + keyboardOverlap)
+        val pad = host.activity.dp(host.layout.readerInset)
+        val vertical = if (document) host.activity.dp(4) else pad
+        panel.setPadding(pad, vertical, pad, vertical + keyboardOverlap)
     }
 
     fun fit() {
         val layout = host.layout
-        val margin = if (layout.tablet) 28 else 0
+        val margin = if (layout.tablet && !document) 28 else 0
+        window?.let {
+            // Android 10 forces light status icons for a dimming window even with dimAmount = 0.
+            if (document) it.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            else it.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            it.setDimAmount(if (document) 0f else .32f)
+            host.ui.styleSystemBars(it)
+        }
         applyPadding()
-        panel.background = host.ui.round(host.ui.surface, if (layout.tablet) 16 else 0, host.ui.border)
+        panel.background = if (document) ColorDrawable(host.ui.surface)
+            else host.ui.round(host.ui.surface, if (layout.tablet) 16 else 0, host.ui.border)
         window?.setLayout(host.activity.dp((layout.width - margin).coerceAtLeast(1)),
             host.activity.dp((layout.height - margin).coerceAtLeast(1)))
     }

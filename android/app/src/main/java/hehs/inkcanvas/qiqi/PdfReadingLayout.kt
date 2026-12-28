@@ -4,6 +4,7 @@ import hehs.inkcanvas.qiqi.board.MAX_ELEMENTS
 import hehs.inkcanvas.qiqi.board.MAX_POINTS
 import hehs.inkcanvas.qiqi.board.Sample
 import hehs.inkcanvas.qiqi.board.Vec
+import hehs.inkcanvas.qiqi.features.OfficeContract
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToLong
@@ -97,6 +98,11 @@ internal class PdfReadingLayout(
         return if (x <= width / 2f) row.first else row.last
     }
 
+    fun rowHeight(index: Int): Float {
+        val row = rows[pages[index].row]
+        return (row.bottom - row.top).toFloat()
+    }
+
     fun visible(top: Double, bottom: Double): IntRange {
         if (top > bottom || bottom < rows.first().top || top > rows.last().bottom) return IntRange.EMPTY
         val first = nearestRow(top).let { if (rows[it].bottom < top) it + 1 else it }
@@ -185,6 +191,6 @@ internal class PdfReadingLayout(
     }
 
     companion object {
-        const val MAX_READING_PAGES = 1000
+        const val MAX_READING_PAGES = OfficeContract.MAX_PDF_PAGES
     }
 }

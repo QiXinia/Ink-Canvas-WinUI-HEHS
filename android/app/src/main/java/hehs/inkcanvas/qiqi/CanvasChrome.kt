@@ -11,7 +11,14 @@ import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import hehs.inkcanvas.qiqi.board.InkTool
+import hehs.inkcanvas.qiqi.board.MAX_PAGES
 import kotlin.math.roundToInt
+
+internal enum class TabletWritingLayout(val label: String, val glyph: String) {
+    FLOATING("settings.appearance.toolbar.floating", "ReturnToWindow"),
+    TOP("settings.appearance.toolbar.topWriting", "FitWidth"),
+    FOCUS("settings.appearance.toolbar.focus", "FitPage")
+}
 
 /** Touch events outside the floating controls pass through to the board underneath. */
 internal class CanvasChrome(context: Context) : FrameLayout(context) {
@@ -24,19 +31,70 @@ internal class CanvasChrome(context: Context) : FrameLayout(context) {
     private fun dp(value: Int) = host.dp(value)
     private var pending = false
     private var previous: Display? = null
+    private var offerStart = false
+    private var start: View? = null
+    private var focusDismissed = false
+    var shapeAnchor: View? = null
+        private set
+
+    fun offerStart() {
+        offerStart = true
+        refresh(force = true)
+    }
+
+    fun dismissStart(): Boolean {
+        val visible = start?.visibility == View.VISIBLE
+        start?.visibility = View.GONE
+        offerStart = false
+        return visible
+    }
+
+    override fun onInterceptTouchEvent(event: android.view.MotionEvent): Boolean {
+        if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN && offerStart) {
+            val target = start
+            if (target == null || event.x < target.left || event.x >= target.right ||
+                event.y < target.top || event.y >= target.bottom) dismissStart()
+        }
+        return false
+    }
     var collapsed = false
         private set
+    val captionsAvailable get() = !layout.side && resources.configuration.fontScale < 1.35f
+    var showToolLabels: Boolean
+        get() = host.preferences.getBoolean("toolLabels", layout.tablet)
+        set(value) {
+            host.preferences.edit().putBoolean("toolLabels", value).apply()
+            refresh(force = true)
+        }
+    var tabletWritingLayout: TabletWritingLayout
+        get() {
+            val saved = host.preferences.getString("tabletWritingLayout", null)
+            return TabletWritingLayout.entries.firstOrNull { it.name == saved } ?: TabletWritingLayout.FLOATING
+        }
+        set(value) {
+            focusDismissed = false
+            host.preferences.edit().putString("tabletWritingLayout", value.name).apply()
+            if (collapsed) toggleChrome() else refresh(force = true)
+        }
+    val usesTopWriting get() = layout.tablet && tabletWritingLayout != TabletWritingLayout.FLOATING
 
     private data class Display(
         val tool: InkTool, val color: Int, val undo: Boolean, val redo: Boolean,
         val page: Int, val pages: Int, val sideBoard: Boolean, val selection: Boolean, val formula: Boolean,
-        val layer: Int, val layers: Int, val zoom: Int, val dirty: Boolean,
+        val layer: Int, val layers: Int, val zoom: Int, val dirty: Boolean, val repeatShape: Boolean, val polygonSides: Int,
     )
 
     fun toggleChrome() {
         collapsed = !collapsed
         host.navigator.arrange()
         refresh(force = true)
+    }
+
+    fun leaveFocus(): Boolean {
+        if (!layout.tablet || tabletWritingLayout != TabletWritingLayout.FOCUS || focusDismissed) return false
+        focusDismissed = true
+        refresh(force = true)
+        return true
     }
 
     fun refresh(force: Boolean = false) {
@@ -47,7 +105,7 @@ internal class CanvasChrome(context: Context) : FrameLayout(context) {
             pending = false
             val state = Display(board.tool, board.inkColor, board.canUndo, board.canRedo, board.pageIndex,
                 board.pageCount, board.isSideBoard, board.hasSelection, board.selectedFormula != null, board.layerIndex, board.layerCount,
-                (board.zoom * 100).roundToInt(), host.hasUnsavedBoard)
+                (board.zoom * 100).roundToInt(), host.hasUnsavedBoard, board.repeatShape, board.polygonSides)
             if (state != previous) {
                 previous = state
                 rebuild(state)
@@ -80,15 +138,30 @@ internal class CanvasChrome(context: Context) : FrameLayout(context) {
 
     private fun rebuild(state: Display) {
         removeAllViews()
+        shapeAnchor = null
+        start = null
+        if (state.dirty || state.pages > 1 || state.selection || state.undo || state.redo || state.sideBoard)
+            offerStart = false
         layoutDirection = ui.strings.direction
         if (collapsed) {
-            val bar = ui.bar()
-            bar.addView(compactButton("board.dock.tools", "ChevronUp", click = ::toggleChrome))
-            place(bar, Gravity.BOTTOM or Gravity.END)
+            val bar = ui.commandBar()
+            bar.addView(backButton())
+            place(bar, Gravity.TOP or Gravity.START)
             return
         }
-        buildTools(state)
-        if (layout.tablet) tabletHeader(state) else phoneHeader(state)
+        if (offerStart && !layout.side && layout.width >= 300 && layout.height >= 438 &&
+            resources.configuration.fontScale <= 1.5f) {
+            val actions = host.startActions { dismissStart() }
+            start = actions
+            place(actions, Gravity.CENTER, 0, 0, dp(minOf(540, layout.width - 40)))
+        }
+        val writingLayout = tabletWritingLayout
+        if (layout.tablet && writingLayout != TabletWritingLayout.FLOATING) {
+            writingHeader(state, writingLayout == TabletWritingLayout.FOCUS && !focusDismissed)
+        } else {
+            buildTools(state)
+            if (layout.tablet) tabletHeader(state) else phoneHeader(state)
+        }
     }
 
     private fun tools(state: Display): List<InkChoice> {
@@ -120,7 +193,7 @@ internal class CanvasChrome(context: Context) : FrameLayout(context) {
         if (!layout.tablet && cap >= 5) {
             item("board.toolbar.select", "Click", menus.selecting || state.selection) { menus.pickSelection() }
         }
-        if (layout.tablet) {
+        if (layout.tablet || cap >= 6 || menus.drawingShape) {
             item("board.toolbar.shape", "DialShape3", menus.drawingShape) { menus.shapes() }
         }
         if (layout.tablet) {
@@ -145,14 +218,15 @@ internal class CanvasChrome(context: Context) : FrameLayout(context) {
     }
 
     private fun buildTools(state: Display) {
-        val bar = ui.bar(layout.side)
-        val captions = layout.tablet && resources.configuration.fontScale < 1.35f
+        val bar = ui.commandBar(layout.side)
+        val captions = captionsAvailable && showToolLabels
         val actions = tools(state)
         val visible = if (actions.size <= layout.barCapacity) actions else
             actions.take((layout.barCapacity - 1).coerceAtLeast(0)) + actions.last()
         for (item in visible) {
-            val button = ui.action(item.title, item.glyph, stacked = true, caption = captions,
-                selected = item.selected, enabled = item.enabled, action = item.click)
+            val button = if (item.glyph == "DialShape3") shapeButton(state, captions) else
+                ui.action(item.title, item.glyph, stacked = true, caption = captions,
+                    selected = item.selected, enabled = item.enabled, action = item.click)
             if (item.selected && item.glyph in setOf("PenPalette", "Highlight", "DialShape3")) {
                 button.badge(state.color, 10)
             }
@@ -160,6 +234,7 @@ internal class CanvasChrome(context: Context) : FrameLayout(context) {
                 "PenPalette" -> menus::pen
                 "Highlight" -> menus::highlighter
                 "EraseTool" -> menus::eraser
+                "DialShape3" -> menus::shapes
                 "Click" -> menus::selection
                 "Camera" -> host.files::chooseImage
                 "More" -> ::toggleChrome
@@ -170,6 +245,28 @@ internal class CanvasChrome(context: Context) : FrameLayout(context) {
         }
         place(bar, if (layout.side) Gravity.CENTER_VERTICAL or Gravity.END
             else Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
+    }
+
+    private fun shapeButton(state: Display, caption: Boolean): LinearLayout {
+        val selected = menus.drawingShape
+        val title = tr("board.toolbar.shape")
+        val button = ui.action(title, if (selected) "" else "DialShape3", stacked = true, caption = caption,
+            selected = selected, action = menus::shapes)
+        if (selected) {
+            val name = menus.shapeTitle(state.tool)
+            val label = if (state.repeatShape) "$name · ${tr("controls.a11y.continuousDraw")}" else name
+            val thumbnail = FrameLayout(context)
+            thumbnail.addView(BoardShapePreview(context, state.tool, ui.accent, state.polygonSides),
+                LayoutParams(dp(31), dp(25), Gravity.CENTER))
+            if (state.repeatShape) thumbnail.addView(ui.icon("SyncFolder", 10f, ui.accent),
+                LayoutParams(dp(12), dp(12), Gravity.END or Gravity.BOTTOM))
+            button.addView(thumbnail, 0, LinearLayout.LayoutParams(dp(42), dp(26)))
+            button.tooltipText = label
+            if (android.os.Build.VERSION.SDK_INT >= 30) button.stateDescription = label
+        }
+        button.setOnLongClickListener { menus.shapes(); true }
+        shapeAnchor = button
+        return button
     }
 
     private fun pageButton(state: Display) = ui.action(
@@ -183,21 +280,109 @@ internal class CanvasChrome(context: Context) : FrameLayout(context) {
         contentDescription = host.str("mobile.page", state.page + 1) + ", " +
             host.str("board.pageNavigator.pageCount", state.pages)
         tooltipText = tr("board.toolbar.pageOverview")
-        setOnLongClickListener { board.addPage(); true }
+        if (state.pages < MAX_PAGES) setOnLongClickListener { board.addPage(); true }
+    }
+
+    private fun previousPage(state: Display) =
+        compactButton("board.toolbar.previousPage", "ChevronLeft", state.page > 0) { board.goToPage(state.page - 1) }
+
+    private fun nextPage(state: Display) =
+        compactButton("board.toolbar.nextPage", "ChevronRight", state.page + 1 < state.pages) { board.goToPage(state.page + 1) }
+
+    private fun addPage(state: Display) =
+        compactButton("board.toolbar.addPage", "Add", state.pages < MAX_PAGES) { board.addPage() }
+
+    private fun backButton() = compactButton("dialogs.common.back", "ChevronLeft", click = host::back)
+
+    private fun writingHeader(state: Display, focus: Boolean) {
+        val roomy = layout.width >= 920 && !focus
+        val header = ui.commandBar()
+        fun separator() {
+            header.addView(View(context).apply { setBackgroundColor(ui.border) }, LinearLayout.LayoutParams(dp(1), dp(24)).apply {
+                marginStart = dp(2)
+                marginEnd = dp(2)
+            })
+        }
+        fun add(button: View) = header.addView(button, dp(48), dp(48))
+        add(backButton())
+        if (!state.sideBoard && !focus && layout.width >= 1100) add(compactButton("board.more.file", "Folder", click = menus::file).apply {
+            if (state.dirty) badge(ui.accent, 8)
+        })
+        separator()
+        add(barButton(tr("board.dock.pen"), "PenPalette", menus.writing, click = menus::pickPen).apply {
+            setOnLongClickListener { menus.pen(); true }
+        })
+        add(barButton(tr("controls.boardPenPalette.highlighter"), "Highlight", state.tool == InkTool.HIGHLIGHTER,
+            click = menus::pickHighlighter).apply { setOnLongClickListener { menus.highlighter(); true } })
+        add(barButton(tr("board.toolbar.eraser"), "EraseTool", state.tool == InkTool.ERASER,
+            click = menus::pickEraser).apply { setOnLongClickListener { menus.eraser(); true } })
+        if (!focus || menus.drawingShape) add(shapeButton(state, caption = false))
+        if (roomy) add(barButton(tr("board.toolbar.select"), "Click", menus.selecting || state.selection,
+            click = menus::pickSelection))
+        separator()
+        val marker = state.tool == InkTool.HIGHLIGHTER
+        val colors = if (marker) menus.highlighters else menus.palette
+        val swatches = colors.take(if (roomy) 4 else 2).toMutableList()
+        if (state.color !in swatches) swatches[swatches.lastIndex] = state.color
+        for (color in swatches) {
+            add(ui.swatch(color, state.color == color, diameter = 25, marker = marker) {
+                if (!menus.writing && !menus.drawingShape && !marker) menus.pickPen()
+                menus.inkColor(color)
+            })
+        }
+        separator()
+        add(previousPage(state))
+        header.addView(pageButton(state), dp(if (roomy) 78 else 66), dp(48))
+        add(nextPage(state))
+        if (roomy) add(addPage(state))
+        if (!roomy && !state.undo && state.redo) add(compactButton("board.toolbar.redo", "Redo") { board.redo() })
+        else add(compactButton("board.toolbar.undo", "Undo", state.undo) { board.undo() })
+        if (roomy) add(compactButton("board.toolbar.redo", "Redo", state.redo) { board.redo() })
+        if (roomy && layout.width >= 1024) {
+            add(compactButton("board.toolbar.clear", "Delete", click = menus::clear))
+            add(barButton(tr("app.shell.fingerMode"), "Move", selected = !board.fingerDraw) { menus.fingerMode() })
+        }
+        add(compactButton("board.toolbar.more", "More") { menus.more(false) }.apply {
+            setOnLongClickListener { toggleChrome(); true }
+        })
+        place(header, Gravity.TOP or Gravity.START)
+        if (state.selection) selectionBar(state, atTop = true)
     }
 
     private fun phoneHeader(state: Display) {
-        val slots = layout.phoneHeaderSlots()
-        val header = ui.bar()
-        header.addView(compactButton("board.more.file", "Folder", click = menus::file))
-        if (slots.pageWidth > 0) header.addView(pageButton(state), dp(slots.pageWidth), dp(48))
-        if (slots.addPage) header.addView(compactButton("board.toolbar.addPage", "Add") { board.addPage() })
+        val slots = layout.phoneHeaderSlots(state.pages > 1)
+        val grouped = slots.pageWidth >= 74
+        val dividerMargin = dp(2)
+        val dividerWidth = dp(1).coerceAtLeast(1)
+        val pageWidth = dp(slots.pageWidth) - if (grouped) 2 * (dividerWidth + 2 * dividerMargin) else 0
+        val header = ui.commandBar()
+        fun divider() {
+            val separator = View(context).apply { setBackgroundColor(ui.border) }
+            val bounds = LinearLayout.LayoutParams(dividerWidth, dp(24))
+            bounds.setMargins(dividerMargin, 0, dividerMargin, 0)
+            header.addView(separator, bounds)
+        }
+        header.addView(backButton())
+        header.addView(compactButton("board.more.file", "Folder", click = menus::file).apply {
+            if (state.dirty) {
+                badge(ui.accent, 8)
+                tooltipText = listOf(tr("board.more.file"), tr("modules.pdf.status.unsaved")).joinToString(" · ")
+            }
+        })
+        if (grouped) divider()
+        if (slots.pageTurns) header.addView(previousPage(state))
+        if (slots.pageWidth > 0) header.addView(pageButton(state), pageWidth, dp(48))
+        if (slots.pageTurns) header.addView(nextPage(state))
+        if (slots.addPage) header.addView(addPage(state))
         if (slots.undo) header.addView(compactButton("board.toolbar.undo", "Undo", state.undo) { board.undo() })
         if (slots.redo) header.addView(compactButton("board.toolbar.redo", "Redo", state.redo) { board.redo() })
-        header.addView(compactButton("mobile.share", "Share", click = menus::share))
-        place(header, Gravity.TOP or if (layout.side) Gravity.START else Gravity.CENTER_HORIZONTAL)
+        if (slots.share) {
+            if (grouped) divider()
+            header.addView(compactButton("mobile.share", "Share", click = menus::share))
+        }
+        place(header, Gravity.TOP or Gravity.START)
         if (state.selection && !layout.compactSelection) {
-            val selection = ui.bar()
+            val selection = ui.commandBar()
             selection.addView(barButton(tr("board.toolbar.selectionOptions"), "Click", selected = true, click = menus::selection))
             if (state.formula) selection.addView(compactButton("modules.infinite.objects.editFormula", "Edit", click = ::editFormula))
             selection.addView(compactButton("controls.selectionToolbar.clone", "Copy") { board.duplicateSelection() })
@@ -207,7 +392,8 @@ internal class CanvasChrome(context: Context) : FrameLayout(context) {
     }
 
     private fun tabletHeader(state: Display) {
-        val file = ui.bar()
+        val file = ui.commandBar()
+        file.addView(backButton())
         file.addView(compactButton("board.more.file", "Folder", click = menus::file))
         file.addView(compactButton("board.more.save", "Save") { host.files.export(OutputKind.BOARD) }.apply {
             isActivated = state.dirty
@@ -216,30 +402,29 @@ internal class CanvasChrome(context: Context) : FrameLayout(context) {
         file.addView(compactButton("mobile.share", "Share", click = menus::share))
         place(file, Gravity.TOP or Gravity.START)
 
-        if (layout.wide && (menus.writing || state.tool == InkTool.HIGHLIGHTER || menus.drawingShape)) {
-            val swatches = ui.bar()
+        val swatchStart = layout.margin + 214
+        val pageStart = layout.width / 2 - 120
+        val swatchCount = ((pageStart - swatchStart - 20) / 48).coerceAtMost(4)
+        if (swatchCount >= 3 && (menus.writing || state.tool == InkTool.HIGHLIGHTER || menus.drawingShape)) {
+            val swatches = ui.commandBar()
             val colors = if (state.tool == InkTool.HIGHLIGHTER) menus.highlighters else menus.palette
-            val visible = colors.take(4).toMutableList()
-            if (state.color !in visible) visible[3] = state.color
+            val visible = colors.take(swatchCount).toMutableList()
+            if (state.color !in visible) visible[visible.lastIndex] = state.color
             for (color in visible) {
                 swatches.addView(ui.swatch(color, color == state.color, diameter = 25) {
                     menus.inkColor(color)
                 }, dp(48), dp(48))
             }
-            place(swatches, Gravity.TOP or Gravity.START, horizontal = layout.margin + 166)
+            place(swatches, Gravity.TOP or Gravity.START, horizontal = swatchStart)
         }
-        val pages = ui.bar()
-        pages.addView(compactButton("board.toolbar.previousPage", "ChevronLeft", state.page > 0) {
-            board.goToPage(state.page - 1)
-        })
+        val pages = ui.commandBar()
+        pages.addView(previousPage(state))
         pages.addView(pageButton(state), dp(86), dp(48))
-        pages.addView(compactButton("board.toolbar.nextPage", "ChevronRight", state.page + 1 < state.pages) {
-            board.goToPage(state.page + 1)
-        })
-        pages.addView(compactButton("board.toolbar.addPage", "Add") { board.addPage() })
+        pages.addView(nextPage(state))
+        pages.addView(addPage(state))
         place(pages, Gravity.TOP or Gravity.CENTER_HORIZONTAL)
 
-        val view = ui.bar()
+        val view = ui.commandBar()
         if (layout.width >= 780) {
             view.addView(ui.action("${ui.strings.number(state.zoom)}%", "", action = menus::canvas)
                 .apply { contentDescription = tr("board.more.canvasAndView") + ", ${ui.strings.number(state.zoom)}%" })
@@ -251,20 +436,23 @@ internal class CanvasChrome(context: Context) : FrameLayout(context) {
         view.addView(compactButton("board.toolbar.collapse", "FoldWpf", click = ::toggleChrome))
         place(view, Gravity.TOP or Gravity.END)
 
-        if (state.selection) {
-            val selection = ui.bar()
-            selection.addView(compactButton("board.toolbar.selectionOptions", "Click", click = menus::selection))
-            if (state.formula) selection.addView(compactButton("modules.infinite.objects.editFormula", "Edit", click = ::editFormula))
-            selection.addView(compactButton("controls.selectionToolbar.clone", "Copy") { board.duplicateSelection() })
-            if (state.formula) {
-                selection.addView(compactButton("controls.selectionToolbar.enlarge", "ZoomIn") { board.scaleSelection(1.25f) })
-                selection.addView(compactButton("controls.selectionToolbar.shrink", "ZoomOut") { board.scaleSelection(.8f) })
-            } else {
-                selection.addView(compactButton("controls.selectionToolbar.thicker", "Add") { board.adjustSelectionWidth(1.25f) })
-                selection.addView(compactButton("controls.selectionToolbar.thinner", "ChromeMinimize") { board.adjustSelectionWidth(.8f) })
-            }
-            selection.addView(compactButton("dialogs.common.delete", "Delete") { board.deleteSelection() })
-            place(selection, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL, vertical = layout.margin + 76)
+        if (state.selection) selectionBar(state)
+    }
+
+    private fun selectionBar(state: Display, atTop: Boolean = false) {
+        val selection = ui.commandBar()
+        selection.addView(compactButton("board.toolbar.selectionOptions", "Click", click = menus::selection))
+        if (state.formula) selection.addView(compactButton("modules.infinite.objects.editFormula", "Edit", click = ::editFormula))
+        selection.addView(compactButton("controls.selectionToolbar.clone", "Copy") { board.duplicateSelection() })
+        if (state.formula) {
+            selection.addView(compactButton("controls.selectionToolbar.enlarge", "ZoomIn") { board.scaleSelection(1.25f) })
+            selection.addView(compactButton("controls.selectionToolbar.shrink", "ZoomOut") { board.scaleSelection(.8f) })
+        } else {
+            selection.addView(compactButton("controls.selectionToolbar.thicker", "Add") { board.adjustSelectionWidth(1.25f) })
+            selection.addView(compactButton("controls.selectionToolbar.thinner", "ChromeMinimize") { board.adjustSelectionWidth(.8f) })
         }
+        selection.addView(compactButton("dialogs.common.delete", "Delete") { board.deleteSelection() })
+        place(selection, (if (atTop) Gravity.TOP else Gravity.BOTTOM) or Gravity.CENTER_HORIZONTAL,
+            vertical = layout.margin + if (atTop) 64 else 76)
     }
 }
