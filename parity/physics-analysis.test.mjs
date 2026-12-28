@@ -98,6 +98,57 @@ test('an unreturned channel still filters rows without creating an extra output'
   assert.throws(()=>compile('rangefilter',['in','min'],['out','out']))
 })
 
+test('event detection preserves original positions and dead time across packets',()=>{
+  const slots=['data','threshold','distance','index','skip','last']
+  const out=['events','index','skip','last']
+  const detect=compile('eventstream',slots,out,{mode:'aboveAbsolute'})
+  const a=detect([[0,-4,3],[2],[3],[],[],[]])
+  assert.deepEqual(a,[[1],[3],[2],[3]])
+  const b=detect([[9,-4,7,1],[2],[3],...a.slice(1)])
+  assert.deepEqual(b,[[5],[7],[2],[1]])
+  const all=detect([[0,-4,3,9,-4,7,1],[2],[3],[],[],[]])
+  assert.deepEqual(all,[[1,5],...b.slice(1)])
+  assert.deepEqual(detect([[],[2],[3],...b.slice(1)]),[[],...b.slice(1)])
+  assert.deepEqual(detect([[8,9],[NaN],[],[],[],[]]),[[],[2],[0],[9]])
+  for (const i of [2,3,4]) {
+    const a=[[4,8],[0],[],[],[],[]]
+    a[i]=[NaN]
+    assert.deepEqual(detect(a),[[],[],[],[]])
+    a[i]=[-Infinity]
+    assert.deepEqual(detect(a),[[],[],[],[]])
+  }
+  assert.deepEqual(run('eventstream',[[0,1,2,-1]],['data'],['index','events']),[[4],[1,2]])
+  assert.throws(()=>compile('eventstream',['data'],['events'],{mode:'aboveNoise'}))
+  assert.throws(()=>compile('eventstream',['index'],['events']))
+  assert.throws(()=>compile('eventstream',['data','distance'],['events','events']))
+})
+
+test('eventstream strict comparisons distinguish raw, absolute and derivative triggers',()=>{
+  const rows=[[-2,1,1,-3,3],[1],[0]]
+  const expected={above:[4],below:[0,3],aboveAbsolute:[0,3,4],belowAbsolute:[],
+    aboveDerivative:[1,4],belowDerivative:[0,2,3],aboveDerivativeAbsolute:[0,1,3,4],belowDerivativeAbsolute:[2]}
+  for(const [mode,positions] of Object.entries(expected))
+    assert.deepEqual(run('eventstream',rows,['data','threshold','last'],['events'],{mode}),[positions],mode)
+  assert.deepEqual(run('eventstream',[[5,2,4]],['data'],['events'],{mode:'aboveDerivative'}),[[2]])
+  assert.deepEqual(run('eventstream',[[5,2,4],[0]],['data','last'],['events'],{mode:'aboveDerivative'}),[[0,2]])
+})
+
+test('tri-cube local fits give value, slope and half acceleration in original units',()=>{
+  const smooth=compile('loess',['x','y','d','xi'],['yi2','yi0','yi1'])
+  const t=Array.from({length:201},(_,i)=>i*.025)
+  const y=t.map(n=>1.5-1.25*n+4*n*n)
+  const seconds=[0,.5,2.375,4.85,5]
+  const [quadratic,value,slope]=smooth([t.map(n=>1e4+n),y,[0,.5],seconds.map(n=>1e4+n)])
+  near(quadratic,seconds.map(()=>4),1e-7)
+  near(value,seconds.map(n=>1.5-1.25*n+4*n*n),1e-8)
+  near(slope,seconds.map(n=>-1.25+8*n),1e-8)
+  assert.deepEqual(smooth([t,y,[0],seconds]),[[],[],[]])
+  assert.deepEqual(smooth([t,y,[Infinity],seconds]),[[],[],[]])
+  assert.deepEqual(smooth([t,y,[.1],[1,0]]),[[],[],[]])
+  assert(smooth([t,y,[.01],[0,12]]).flat().every(Number.isNaN))
+  assert.throws(()=>smooth([t,y,[5],t],meter(2000)),/budget/)
+})
+
 test('generators are limited and conditions distinguish no update from explicit clear',()=>{
   assert.deepEqual(compile('const',[],['out'])([],meter(),3),[[0,0,0]])
   assert.deepEqual(run('ramp',[[1],[3],[5]]),[[1,1.5,2,2.5,3]])

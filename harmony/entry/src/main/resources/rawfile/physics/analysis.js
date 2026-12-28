@@ -6,7 +6,9 @@
   else host.InkAnalysis = make(host.InkSignals)
 })(typeof window !== 'undefined' ? window : this, function (S) {
   'use strict'
-  const cap = 65536
+  // Two seconds of 48 kHz PCM may be needed for analysis. The preview, saved
+  // dataset and network frame have separate, smaller limits.
+  const cap = 96000
   const last = a => a[a.length - 1]
   const fail = (reason = 'invalid') => { throw new Error(reason) }
   const number = /^(\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?/i
@@ -319,6 +321,77 @@
     }
     return out
   }
+  // Event positions refer to the original stream, even when calls split it in the
+  // middle of a dead time or directly before a derivative crosses the threshold.
+  function eventDetector(mode) {
+    if (!/^(above|below)(?:Absolute|Derivative(?:Absolute)?)?$/.test(mode)) fail()
+    const derivative = mode.includes('Derivative'), absolute = mode.endsWith('Absolute')
+    const above = mode.startsWith('above')
+    const scalar = (v,def=0) => v?.length ? last(v) : def
+    return ([samples,threshold,distance,index,skip,previous]) => {
+      const level = scalar(threshold), gap = Math.max(0,Math.trunc(scalar(distance)))
+      const start = Math.trunc(scalar(index))
+      let left = Math.max(0,Math.trunc(scalar(skip))), before = scalar(previous,NaN)
+      if (![scalar(distance),scalar(skip),gap,left,start,start+samples.length].every(Number.isFinite) ||
+          ![gap,left,start,start+samples.length].every(Number.isSafeInteger)) return [[],[],[],[]]
+      const events = []
+      for (let i = 0; i < samples.length; ++i) {
+        let value = derivative ? samples[i]-before : samples[i]
+        before = samples[i]
+        if (left > 0) { --left; continue }
+        if (absolute) value = Math.abs(value)
+        if (above ? value > level : value < level) {
+          events.push(start+i)
+          left = gap
+        }
+      }
+      return [events,[start+samples.length],[left],[before]]
+    }
+  }
+
+  // Tri-cube weighted local quadratic fit in coordinates u = (x-xi)/width.
+  // The two moving cursors bound the work to the non-zero part of the window.
+  // Weighted centering before elimination keeps a large measurement offset out
+  // of the slope and curvature; the returned coefficients use the original unit.
+  function loess([x,y,width,positions],debit) {
+    const span = last(width), rows = [[],[],[]]
+    const ordered = v => v.every((n,i) => Number.isFinite(n) && (!i || n >= v[i-1]))
+    if (!(span > 0 && Number.isFinite(span)) || !ordered(x) || !ordered(positions)) return rows
+    const length = Math.min(x.length,y.length)
+    let left = 0, right = 0
+    for (const at of positions) {
+      while (left < length && x[left]-at <= -span) left++
+      right = Math.max(left,right)
+      while (right < length && x[right]-at < span) right++
+      debit(6+24*(right-left))
+      let weight = 0, mu = 0, mv = 0, my = 0, uu = 0, uv = 0, vv = 0, uy = 0, vy = 0
+      for (let j = left; j < right; j++) {
+        if (!Number.isFinite(y[j])) continue
+        const u = (x[j]-at)/span, v = u*u, w = (1-v*Math.abs(u))**3
+        if (!(w > 0)) continue
+        const du = u-mu, dv = v-mv, dy = y[j]-my
+        const fraction = w/(weight+w), mass = fraction*weight
+        mu += fraction*du
+        mv += fraction*dv
+        my += fraction*dy
+        weight += w
+        uu += mass*du*du
+        uv += mass*du*dv
+        vv += mass*dv*dv
+        uy += mass*du*dy
+        vy += mass*dv*dy
+      }
+      const residual = vv-uv*(uv/uu)
+      const fullRank = uu > 0 && residual > 32*Number.EPSILON*vv
+      const square = fullRank ? (vy-uv*(uy/uu))/residual : NaN
+      const linear = (uy-uv*square)/uu
+      rows[0].push(my-linear*mu-square*mv)
+      rows[1].push(linear/span)
+      rows[2].push(square/span/span)
+    }
+    return rows
+  }
+
   const arith = new Map([
     ['add',['summand','summand','sum',binary.get('+')]],
     ['subtract',['minuend','subtrahend','difference',binary.get('-')]],
@@ -410,6 +483,10 @@
     } else if (kind === 'gausssmooth') {
       endpoints(['in'])
       execute = ([v],d) => [gaussian(v,options.sigma ?? 3,d)]
+    } else if (kind === 'loess') {
+      endpoints(['x','y','d','xi'])
+      outputSlots = ['yi0','yi1','yi2']
+      execute = loess
     } else if (kind === 'interpolate') {
       endpoints(['x','y','xi'])
       if (!['nearest','previous','next','linear'].includes(options.method ?? 'linear')) fail()
@@ -445,6 +522,10 @@
           return value/Math.sqrt(1+Math.pow(omega,2*order))
         })]
       }
+    } else if (kind === 'eventstream') {
+      endpoints(['data','threshold','distance','index','skip','last'],1)
+      outputSlots = ['events','index','skip','last']
+      execute = eventDetector(options.mode ?? 'above')
     } else if (kind === 'count') {
       endpoints(['buffer']); outputSlots = ['count']; execute = ([v]) => [[v.length]]
     } else if (kind === 'first') {
@@ -524,21 +605,24 @@
         return [Array.from({length:n},(_,i) => i === 0 ? start : i === n-1 ? end : start+(end-start)*i/(n-1))]
       }
     } else if (kind === 'timer') {
-      endpoints([])
-      if (options.linearTime) fail('unsupported')
-      execute = (a,d,len,time) => [[time]]
+      endpoints([]); outputSlots = ['out','offset1970']
+      execute = (a,d,len,time,clock) => {
+        const paused = clock?.paused ?? 0
+        const offset = Number.isFinite(clock?.origin) ? [clock.origin+(options.linearTime ? 0 : paused)] : []
+        return [[time+(options.linearTime ? paused : 0)],offset]
+      }
     } else if (kind === 'if') {
       endpoints(['a','b','true','false'],2); outputSlots = ['result']
       execute = a => [conditional(last(a[0]),last(a[1]),options) ? a[2] : a[3]]
     } else fail('unsupported')
     const take = outputSlots ? ordered(outputs,outputSlots) : null
-    return (args, debit = meter(), length = cap, time = 0) => {
+    return (args, debit = meter(), length = cap, time = 0, clock) => {
       if (args.length !== inputs.length || !Number.isInteger(length) || length < 1 || length > cap) fail()
       for (const a of args) {
         if (!Array.isArray(a) || a.length > cap) fail('budget')
         debit(a.length)
       }
-      const result = execute(mapInputs(args),debit,length,time)
+      const result = execute(mapInputs(args),debit,length,time,clock)
       return take ? take.map(i => result[i]) : result.slice(0,outputs.length)
     }
   }

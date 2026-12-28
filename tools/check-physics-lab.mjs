@@ -311,6 +311,45 @@ try {
     assert(await js('(()=>{try{InkExperiments.parse('+JSON.stringify(invalid)+');return false}catch{return true}})()'))
   }
   console.log('PASS translated experiment, nested grid, dropdown, range handles, units and local buttons')
+  const eventSample=`<phyphox><title>Impact timing</title><data-containers>
+    <container size="12" init="0,-1.5,1.75,0,0,1.25,0">samples</container>
+    <container size="12">times</container>
+    </data-containers><analysis><eventstream mode="aboveAbsolute">
+      <input as="data">samples</input><input as="threshold" type="value">1</input>
+      <input as="distance" type="value">2</input><output as="events">times</output>
+    </eventstream></analysis><views><view label="Triggers">
+      <graph labelY="Index"><input axis="y">times</input></graph>
+    </view></views></phyphox>`
+  const trace = doc => js('(()=>{const s=InkExperiments.parse('+JSON.stringify(doc)+').spec,'+
+    'e=new InkExperiments.Engine(s,s.hints,false),out=e.view(96000).channels[0].values;'+
+    'return [out.length,out[0],out.at(-1)]})()')
+  assert.deepEqual(await trace(eventSample),[2,1,5])
+  await assert.rejects(trace(eventSample.replace('aboveAbsolute','unknown')),/invalid/)
+  const block = `<phyphox><title>Long analysis</title>
+    <data-containers><container size="96000">raw</container></data-containers>
+    <analysis><ramp><input as="start" type="value">0</input><input as="stop" type="value">95999</input>
+      <output>raw</output></ramp></analysis></phyphox>`
+  assert.deepEqual(await trace(block),[65536,30464,95999])
+  await assert.rejects(trace(block.replace('96000','96001')),/budget/)
+  console.log('PASS packet event timing and bounded two-second analysis windows')
+  const clocks=`<phyphox><data-containers>
+    <container>experiment</container><container>unix</container>
+    <container>linear</container><container>base</container>
+    </data-containers><analysis>
+    <timer><output>experiment</output><output as="offset1970">unix</output></timer>
+    <timer linearTime="true"><output as="out">linear</output><output as="offset1970">base</output></timer>
+    </analysis></phyphox>`
+  const timing=await js(`(()=>{
+    const s=InkExperiments.parse(${JSON.stringify(clocks)}).spec,e=new InkExperiments.Engine(s,s.hints,false)
+    const read=()=>{e.view();return Array.from(e.columns.values(),b=>b.current??null)}
+    const start=read()
+    e.resume(43,1800000000);e.tick(1.125)
+    const first=read()
+    e.pause(44.125);e.pause(46);e.resume(48.125,1800000010);e.tick(1.25)
+    return [start,first,read()]
+  })()`)
+  assert.deepEqual(timing,[[0,null,0,null],[1.125,1800000000,1.125,1800000000],[1.25,1800000004,5.25,1800000000]])
+  console.log('PASS local timers exclude or include pauses without reading wall time on import')
   assert.deepEqual(errors,[])
   console.log('PASS phone and tablet · start/stop, stale events, measurement, consent, visible channels, pause, insert, CSV → XLSX, unsupported hardware')
 } finally {

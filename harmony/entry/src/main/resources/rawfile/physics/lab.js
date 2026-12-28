@@ -631,7 +631,10 @@
     clearTimeout(alarm)
     if(collecting) {
       if(spec.sources.length||spec.id==='tone')post({type:'stop',run})
-      if(spec.plan)baseTime=engine.time
+      if(spec.plan){
+        engine.pause(performance.now()/1000)
+        baseTime=engine.time
+      }
       const b=engine.buffers.get(spec.sources[0])
       if(b&&b.length)baseTime=Math.max(baseTime,b.at(-1)[0]+1/(engine.rate||opts.rate))
     }
@@ -648,6 +651,7 @@
     if(!capable(spec)||spec.plan&&!spec.plan.live)return
     const begin=()=>{
       waiting=false;collecting=true;run++;startTime=performance.now();lastActivity=startTime;zoom=null;cursor=null
+      if(spec.plan)engine.resume(startTime/1000,Date.now()/1000)
       if(spec.id==='tone'){
         post({type:'tone',run,frequency:opts.baseFrequency,endFrequency:opts.endFrequency,
           duration:opts.duration,amplitude:opts.amplitude})

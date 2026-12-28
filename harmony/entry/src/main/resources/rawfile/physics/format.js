@@ -54,7 +54,7 @@
     milli_tesla:'mT',minute:'min',hour:'h',joule:'J',watt:'W',newton:'N',kilogram:'kg',kilohertz:'kHz'
   }))units.set('@'+name,symbol)
   const unit = s => S.safe(units.get(s) || s,16)
-  const maxBuffers = 256, maxCapacity = 1048576
+  const maxBuffers = 256, maxCapacity = 1048576, viewLimit = 65536
   const flagKeys = ['floor','ceil','deg','less','greater','equal','multiple','dropIncomplete',
     'descending','averageX','averageY','sumY','falling','linearTime']
   const cycles = text => {
@@ -73,7 +73,7 @@
     const kind = node.localName
     const options = Object.create(null)
     for (const k of flagKeys) if (node.hasAttribute(k)) options[k] = bool(node,k)
-    for (const k of ['formula','method','normalization']) if (node.hasAttribute(k)) options[k] = attr(node,k)
+    for (const k of ['formula','method','normalization','mode']) if (node.hasAttribute(k)) options[k] = attr(node,k)
     if (node.hasAttribute('sigma')) options.sigma = num(node,'sigma',3,1e-8,4096)
     if (children(node).some(el => !['input','output'].includes(el.localName))) unsupported()
     const inputs = children(node,'input').map(el => {
@@ -268,7 +268,7 @@
     const sizes=declared.map(el=>num(el,'size',1,0,1e8,true))
     const dynamicCount=sizes.filter(n=>n===0).length
     const remaining=maxCapacity-sizes.reduce((a,b)=>a+b,0)
-    const dynamicSize=Math.min(A.cap,Math.floor(remaining/Math.max(1,dynamicCount)))
+    const dynamicSize=Math.min(viewLimit,Math.floor(remaining/Math.max(1,dynamicCount)))
     if(remaining<0||dynamicCount&&dynamicSize<1)budget()
     let capacity = 0
     function addBuffer(id,size,init,isStatic) {
@@ -367,6 +367,8 @@
       this.graph = 0
       this.cycle = 0
       this.time = 0
+      this.clock = {paused:0,origin:null}
+      this.stoppedAt = null
       this.ranAt = -Infinity
       this.needsAnalysis = true
       this.fault = null
@@ -479,7 +481,7 @@
             debit(b.length)
             return b.values
           })
-          const updated = node.compute(args,debit,outputs[0].size,this.time)
+          const updated = node.compute(args,debit,outputs[0].size,this.time,this.clock)
           for (const entry of node.inputs) {
             const b = this.columns.get(entry.id)
             if (b && !b.fixed && !entry.keep) b.clear()
@@ -498,6 +500,18 @@
         for (const state of this.states) if (state.def.source === 'audio' && !state.def.append) state.reset = true
       } catch (error) { this.fault = error; throw error }
     }
+    // Wall-clock time is available only after the user starts a local run.
+    // Monotonic pause deltas keep elapsed time independent of clock adjustments.
+    resume(seconds,epoch) {
+      if (!Number.isFinite(seconds) || !Number.isFinite(epoch)) fail()
+      if (this.clock.origin === null) this.clock.origin = epoch
+      if (this.stoppedAt !== null) this.clock.paused += Math.max(0,seconds-this.stoppedAt)
+      this.stoppedAt = null
+    }
+    pause(seconds) {
+      if (!Number.isFinite(seconds)) fail()
+      if (this.clock.origin !== null && this.stoppedAt === null) this.stoppedAt = seconds
+    }
     tick(seconds) {
       if (this.plan.sensors.length || this.fault) return
       this.time = Math.max(this.time,seconds)
@@ -507,7 +521,9 @@
       if (!Number.isInteger(index) || index < 0 || index >= this.plan.graphs.length) fail()
       this.graph = index
     }
-    view(limit = A.cap) {
+    view(limit = viewLimit) {
+      if (!Number.isInteger(limit) || limit < 1) fail()
+      limit = Math.min(limit,viewLimit)
       this.analyze()
       const g = this.plan.graphs[this.graph], x = this.columns.get(g.x)
       const ys = g.series.map(s => this.columns.get(s.id))
@@ -540,7 +556,7 @@
   // Export a self-contained, read-only set of visible values. No hardware or
   // analysis is requested when this data-only experiment is reopened.
   function chartXml(data) {
-    if (!S.valid(data,A.cap)) fail()
+    if (!S.valid(data,viewLimit)) fail()
     const lines = ['<?xml version="1.0" encoding="UTF-8"?>','<phyphox version="1.17">',
       '  <title>'+escape(S.safe(data.title,80,'Ink Canvas'))+'</title>',
       '  <category>Ink Canvas</category>','  <data-containers>']
