@@ -41,6 +41,12 @@ internal sealed class ExperimentPresentationWindow : Window
     };
     private readonly TextBlock _heading = new() { FontSize = 22, TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _summary = new() { TextWrapping = TextWrapping.Wrap };
+    private readonly ScrollViewer _headerViewport = new()
+    {
+        HorizontalContentAlignment = HorizontalAlignment.Stretch,
+        HorizontalScrollMode = ScrollMode.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+        VerticalScrollMode = ScrollMode.Enabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+    };
     private readonly TextBlock _rangeReadout = new() { TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _feedback = new() { TextWrapping = TextWrapping.Wrap };
@@ -116,12 +122,21 @@ internal sealed class ExperimentPresentationWindow : Window
         layout.RowDefinitions.Add(new() { Height = GridLength.Auto });
         layout.RowDefinitions.Add(new() { Height = new GridLength(1, GridUnitType.Star) });
         layout.RowDefinitions.Add(new() { Height = GridLength.Auto });
-        layout.Children.Add(new StackPanel { Spacing = 8, Children = { _heading, controls, chartControls, _summary } });
+        _headerViewport.Content = new StackPanel { Spacing = 8, Children = { _heading, controls, chartControls, _summary } };
+        layout.Children.Add(_headerViewport);
         _chartInput.Content = new Border { Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent), Child = _plot };
         _chartViewport.Content = _chartInput;
         Grid.SetRow(_chartViewport, 1);
         Grid.SetRow(_samples, 1);
         var footer = new StackPanel { Spacing = 4, Children = { _rowCommands, _rangeReadout, _status, _feedback } };
+        void UpdateHeaderHeight()
+        {
+            // Leave at least half the space above the status area for the plot or sample table.
+            double available = layout.ActualHeight - footer.ActualHeight - layout.Padding.Top - layout.Padding.Bottom - 2 * layout.RowSpacing;
+            _headerViewport.MaxHeight = Math.Max(0, available / 2);
+        }
+        layout.SizeChanged += (_, _) => UpdateHeaderHeight();
+        footer.SizeChanged += (_, _) => UpdateHeaderHeight();
         Grid.SetRow(footer, 2);
         layout.Children.Add(_chartViewport);
         layout.Children.Add(_samples);
@@ -231,6 +246,7 @@ internal sealed class ExperimentPresentationWindow : Window
             _heading.Text = Title;
             _summary.Text = _rangeReadout.Text = _feedback.Text = "";
             ShowView(ChartView.Plot);
+            _headerViewport.ChangeView(null, 0, null, disableAnimation: true);
             _chartViewport.ChangeView(null, 0, null, disableAnimation: true);
             UpdatePlotHeight();
             _plot.Invalidate();
@@ -391,8 +407,11 @@ internal sealed class ExperimentPresentationWindow : Window
             values.AddRange(frame.Channels.Select(channel => Reading(channel.Name, channel.Values[selected], channel.Unit)));
             _summary.Text = string.Join("   ·   ", values);
             if (announce)
+            {
+                _summary.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false, VerticalAlignmentRatio = 1 });
                 Microsoft.UI.Xaml.Automation.Peers.FrameworkElementAutomationPeer.FromElement(_summary)
                     ?.RaiseAutomationEvent(Microsoft.UI.Xaml.Automation.Peers.AutomationEvents.LiveRegionChanged);
+            }
         }
         else _summary.Text = string.Join("   ·   ", frame.Channels.Select(channel => Reading(channel.Name, channel.Values[^1], channel.Unit)));
         int visible = _view == ChartView.Plot ? _plotModel.Visible.Length : frame.X.Length;

@@ -460,10 +460,69 @@ internal static class InkCastRegression
         check(FieldOf<ExperimentFrame>(viewer, "_latest").Seq == 2, "incoming experiment data updates in the background");
         Invoke(data);
         await Until(() => FieldOf<ScrollViewer>(viewer, "_samples").Content is null);
+        Invoke(FieldOf<Button>(viewer, "_freeze"));
+        var state = FieldOf<TextBlock>(viewer, "_status");
+        await Until(() => FieldOf<ExperimentFrame>(viewer, "_shown").Seq == 2);
+        check(state.Text == Loc.T("app.presentation.labPaused"), "the viewer resumes at the source's paused revision");
+        for (int count = 1; count <= 6; count++)
+        {
+            double[] timestamps = count == 1 ? [0] : [0, 0, 0];
+            var zeroDuration = model with
+            {
+                Seq = 2 + count, Running = true, X = timestamps,
+                Channels = model.Channels.Take(count).Select(channel => channel with
+                {
+                    Values = timestamps.Length == 1 ? [1] : [1, 10.25, -3],
+                }).ToArray(),
+            };
+            await SendAsync(zeroDuration);
+            await Until(() => FieldOf<ExperimentFrame>(viewer, "_shown").Seq == zeroDuration.Seq);
+            check(FieldOf<ExperimentFrame>(viewer, "_shown").Channels.Length == count &&
+                !FieldOf<Button>(viewer, "_zoomIn").IsEnabled && state.Text == Loc.T("app.presentation.labRunning"),
+                $"the resumed source renders {count} channel(s) with zero duration without a bogus zoom");
+        }
+        var key = viewer.GetType().GetMethod("HandlePlotKey", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        bool Key(Windows.System.VirtualKey value) => (bool)key.Invoke(viewer, [value])!;
+        var summary = FieldOf<TextBlock>(viewer, "_summary");
+        check(Key(Windows.System.VirtualKey.Home) && Key(Windows.System.VirtualKey.Right) &&
+            summary.Text.Contains(Loc.T("app.presentation.chartSample", 2, 3)) &&
+            summary.Text.Contains("Time 0 s") && summary.Text.Contains($"Angle {10.25:R} \u00b0"),
+            "keyboard selection distinguishes samples that have the same real timestamp");
+        Invoke(FieldOf<Button>(viewer, "_freeze"));
+        var dense = model with
+        {
+            Seq = 9,
+            Title = "Six sensor channels with extended labels on one mobile run",
+            X = Enumerable.Range(0, 256).Select(i => i * i / 100_000d).ToArray(),
+            Channels = model.Channels.Select((channel, index) => channel with
+            {
+                Name = $"Laboratory sample measurement {index + 1}",
+                Unit = "sensor units",
+                Values = Enumerable.Range(0, 256).Select(i => (index + 1) * Math.Sin(i + 1) * Math.Pow(10, index - 3)).ToArray(),
+            }).ToArray(),
+        };
+        await SendAsync(dense);
+        await Until(() => FieldOf<ExperimentFrame>(viewer, "_shown").Seq == dense.Seq);
+        var viewport = FieldOf<ScrollViewer>(viewer, "_chartViewport");
+        var root = (FrameworkElement)viewer.Content;
+        var previousSize = viewer.AppWindow.Size;
+        var scale = root.XamlRoot.RasterizationScale;
+        viewer.AppWindow.Resize(new((int)(405 * scale), (int)(420 * scale)));
+        check(Key(Windows.System.VirtualKey.End) && summary.Text.Contains(Loc.T("app.presentation.chartSample", 256, 256)) &&
+            dense.Channels.All(channel => summary.Text.Contains($"{channel.Values[^1]:R} {channel.Unit}")),
+            "high-density live selection reports the exact final sample with all six units");
+        var readout = FieldOf<ScrollViewer>(viewer, "_headerViewport");
+        await Until(() => root.ActualWidth < 406 && readout.ScrollableHeight > 0);
+        check(viewport.ActualHeight >= 80,
+            $"a long six-channel readout leaves the chart visible in a compact window ({viewport.ActualHeight:F1}, {readout.ActualHeight:F1}, {readout.ScrollableHeight:F1})");
+        readout.ChangeView(null, readout.ScrollableHeight, null, disableAnimation: true);
+        await Until(() => readout.VerticalOffset > 0);
+        check(summary.Text.Contains(dense.Channels[^1].Name), "the compact readout scrolls to the last channel");
+        viewer.AppWindow.Resize(previousSize);
         await BoardWindowRegression.SaveVisual((FrameworkElement)viewer.Content, Path.Combine(directory, "lab-preview.png"));
         Invoke(FieldOf<Button>(viewer, "_disconnect"));
         await Until(() => FieldOf<bool>(viewer, "_ended"));
-        check(FieldOf<ExperimentFrame>(viewer, "_shown").Seq == 1 && FieldOf<ExperimentFrame>(viewer, "_latest") is null,
+        check(FieldOf<ExperimentFrame>(viewer, "_shown").Seq == 9 && FieldOf<ExperimentFrame>(viewer, "_latest") is null,
             "experiment disconnect retains only the displayed snapshot");
         try { check(await ReadLineAsync(stream, limit.Token) is null, "experiment disconnect closes the connection"); }
         catch (IOException) { check(true, "experiment disconnect closes the connection"); }
@@ -495,11 +554,21 @@ internal static class InkCastRegression
         var window = shell.MainBoardWindow;
         var originalPreview = board.CurrentImages.Last().Data;
         int pageIndex = board.CurrentIndex;
-        var frame = new ExperimentFrame(1, 9, "离线单摆 · 角速度", false, "时间", "s", [0, .1, .35], [new("角速度", "rad/s", [0.25, -1.5, 3.1])]);
-        var dataset = frame with
+        const int pointCount = ExperimentChartMetadata.MaxDataPoints;
+        var dataset = new ExperimentFrame(1, 9, "离线实验 · 六路采样", false, "时间", "s",
+            Enumerable.Range(0, pointCount).Select(i => i / 256d).ToArray(),
+            [
+                new("角速度", "rad/s", Enumerable.Range(0, pointCount).Select(i => Math.Sin(i / 20d)).ToArray()),
+                new("Temperature", "K", Enumerable.Range(0, pointCount).Select(i => 270d + i % 25).ToArray()),
+                new("Pressure", "hPa", Enumerable.Range(0, pointCount).Select(i => 970d + i % 60).ToArray()),
+                new("Light", "lx", Enumerable.Range(0, pointCount).Select(i => 2d * (i % 800)).ToArray()),
+                new("Distance", "m", Enumerable.Range(0, pointCount).Select(i => (i % 15) / 4d).ToArray()),
+                new("Magnetic field", "μT", Enumerable.Range(0, pointCount).Select(i => 19d + i % 31).ToArray()),
+            ]);
+        var frame = dataset with
         {
-            X = Enumerable.Range(0, 801).Select(i => i / 80d).ToArray(),
-            Channels = [new("角速度", "rad/s", Enumerable.Range(0, 801).Select(i => Math.Sin(i / 20d)).ToArray())],
+            X = dataset.X[..3],
+            Channels = dataset.Channels.Select(channel => channel with { Values = channel.Values[..3] }).ToArray(),
         };
         string portable = new ExperimentChartMetadata(frame, dataset).Encode();
         var posted = new BoardImageAsset
@@ -531,13 +600,18 @@ internal static class InkCastRegression
         check(Equals(doubleTap.Invoke(window, [image]), true), "the image double-tap hook reopens the portable chart");
         await Until(() => !shell.OpenWindows.Contains(offline));
         offline = shell.OpenWindows.Single(item => item.GetType().Name == "ExperimentPresentationWindow");
+        var keyboard = offline.GetType().GetMethod("HandlePlotKey", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        check(Equals(keyboard.Invoke(offline, [Windows.System.VirtualKey.End]), true) &&
+            FieldOf<TextBlock>(offline, "_summary").Text.Contains(Loc.T("app.presentation.chartSample", pointCount, pointCount)) &&
+            FieldOf<TextBlock>(offline, "_summary").Text.Contains($"时间 {dataset.X[^1]:R} s"),
+            "the archived chart reaches the actual last sample beyond the rendering budget");
 
         Invoke(FieldOf<Button>(offline, "_viewData"));
         await Until(() => FieldOf<ScrollViewer>(offline, "_samples").Content is Grid);
         var cells = (Grid)FieldOf<ScrollViewer>(offline, "_samples").Content;
         check(cells.RowDefinitions.Count == 257, "offline tables page large datasets without truncating them");
         Invoke(FieldOf<Button>(offline, "_nextRows"));
-        await Until(() => FieldOf<TextBlock>(offline, "_rowReadout").Text == Loc.T("app.presentation.chartDataRows", 257, 512, 801));
+        await Until(() => FieldOf<TextBlock>(offline, "_rowReadout").Text == Loc.T("app.presentation.chartDataRows", 257, 512, pointCount));
         check(true, "the next native data page remains available for the complete imported series");
         location("leave the sample table");
         Invoke(FieldOf<Button>(offline, "_viewData"));
@@ -561,7 +635,7 @@ internal static class InkCastRegression
         Invoke(update);
         await Until(() => FieldOf<TextBlock>(offline, "_feedback").Text == Loc.T("app.presentation.boardChartUpdated"));
         byte[] rendered = image.Data;
-        check(!rendered.AsSpan().SequenceEqual(originalPreview) && ExperimentChartMetadata.TryParse(image.Metadata)?.Dataset?.X.Length == 801
+        check(!rendered.AsSpan().SequenceEqual(originalPreview) && ExperimentChartMetadata.TryParse(image.Metadata)?.Dataset?.X.Length == pointCount
             && image.Left == 7 && image.Top == 11 && image.Width == 290 && image.Height == 180,
             "updating the embedded chart retains its complete dataset and board placement");
         board.Current.Undo();
@@ -580,7 +654,7 @@ internal static class InkCastRegression
         int prior = board.CurrentImages.Count;
         Invoke(insert);
         await Until(() => board.CurrentImages.Count == prior + 1);
-        check(ExperimentChartMetadata.TryParse(board.CurrentImages.Last().Metadata)?.Dataset?.X.Length == 801,
+        check(ExperimentChartMetadata.TryParse(board.CurrentImages.Last().Metadata)?.Dataset?.X.Length == pointCount,
             "an explicit offline reinsert retains the complete dataset on the current page");
         offline.Close();
     }
