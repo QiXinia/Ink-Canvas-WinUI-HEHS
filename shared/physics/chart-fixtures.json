@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "id": "legacy",
+      "metadata": "inkcanvas.physics.v1:{\"v\":1,\"seq\":4,\"title\":\"单摆 Δt · 角速度\",\"running\":false,\"xName\":\"时间\",\"xUnit\":\"s\",\"x\":[0,0.1,0.35],\"channels\":[{\"name\":\"ω\",\"unit\":\"rad/s\",\"values\":[0.25,-1.5,3.1]}]}",
+      "samples": 3
+    },
+    {
+      "id": "editable",
+      "metadata": "inkcanvas.physics.v2:{\"frame\":{\"v\":1,\"seq\":4,\"title\":\"单摆 Δt · 角速度\",\"running\":false,\"xName\":\"时间\",\"xUnit\":\"s\",\"x\":[0,0.1,0.35],\"channels\":[{\"name\":\"ω\",\"unit\":\"rad/s\",\"values\":[0.25,-1.5,3.1]}]},\"dataset\":{\"v\":1,\"seq\":4,\"title\":\"单摆 Δt · 角速度\",\"running\":false,\"xName\":\"时间\",\"xUnit\":\"s\",\"x\":[0,0.015,0.1,0.28,0.35],\"channels\":[{\"name\":\"ω\",\"unit\":\"rad/s\",\"values\":[0.25,0.125,-1.5,-0.02,3.1]}]}}",
+      "samples": 5
+    },
+    {
+      "id": "broken-json",
+      "metadata": "inkcanvas.physics.v2:{",
+      "samples": 0
+    },
+    {
+      "id": "unsupported-version",
+      "metadata": "inkcanvas.physics.v3:{\"v\":1,\"seq\":4,\"title\":\"单摆 Δt · 角速度\",\"running\":false,\"xName\":\"时间\",\"xUnit\":\"s\",\"x\":[0,0.1,0.35],\"channels\":[{\"name\":\"ω\",\"unit\":\"rad/s\",\"values\":[0.25,-1.5,3.1]}]}",
+      "samples": 0
+    },
+    {
+      "id": "partial-v2",
+      "metadata": "inkcanvas.physics.v2:{\"frame\":{\"v\":1,\"seq\":4,\"title\":\"单摆 Δt · 角速度\",\"running\":false,\"xName\":\"时间\",\"xUnit\":\"s\",\"x\":[0,0.1,0.35],\"channels\":[{\"name\":\"ω\",\"unit\":\"rad/s\",\"values\":[0.25,-1.5,3.1]}]}}",
+      "samples": 0
+    },
+    {
+      "id": "extra-field",
+      "metadata": "inkcanvas.physics.v2:{\"frame\":{\"v\":1,\"seq\":4,\"title\":\"单摆 Δt · 角速度\",\"running\":false,\"xName\":\"时间\",\"xUnit\":\"s\",\"x\":[0,0.1,0.35],\"channels\":[{\"name\":\"ω\",\"unit\":\"rad/s\",\"values\":[0.25,-1.5,3.1]}]},\"dataset\":{\"v\":1,\"seq\":4,\"title\":\"单摆 Δt · 角速度\",\"running\":false,\"xName\":\"时间\",\"xUnit\":\"s\",\"x\":[0,0.015,0.1,0.28,0.35],\"channels\":[{\"name\":\"ω\",\"unit\":\"rad/s\",\"values\":[0.25,0.125,-1.5,-0.02,3.1]}]},\"extra\":0}",
+      "samples": 0
+    },
+    {
+      "id": "bad-sequence",
+      "metadata": "inkcanvas.physics.v1:{\"v\":1,\"seq\":0,\"title\":\"单摆 Δt · 角速度\",\"running\":false,\"xName\":\"时间\",\"xUnit\":\"s\",\"x\":[0,0.1,0.35],\"channels\":[{\"name\":\"ω\",\"unit\":\"rad/s\",\"values\":[0.25,-1.5,3.1]}]}",
+      "samples": 0
+    },
+    {
+      "id": "missing-values",
+      "metadata": "inkcanvas.physics.v1:{\"v\":1,\"seq\":4,\"title\":\"单摆 Δt · 角速度\",\"running\":false,\"xName\":\"时间\",\"xUnit\":\"s\",\"x\":[0],\"channels\":[{\"name\":\"ω\",\"unit\":\"rad/s\",\"values\":[0.25,-1.5,3.1]}]}",
+      "samples": 0
+    },
+    {
+      "id": "invalid-unit",
+      "metadata": "inkcanvas.physics.v1:{\"v\":1,\"seq\":4,\"title\":\"单摆 Δt · 角速度\",\"running\":false,\"xName\":\"时间\",\"xUnit\":\"s\\nHz\",\"x\":[0,0.1,0.35],\"channels\":[{\"name\":\"ω\",\"unit\":\"rad/s\",\"values\":[0.25,-1.5,3.1]}]}",
+      "samples": 0
+    },
+    {
+      "id": "no-channel",
+      "metadata": "inkcanvas.physics.v1:{\"v\":1,\"seq\":4,\"title\":\"单摆 Δt · 角速度\",\"running\":false,\"xName\":\"时间\",\"xUnit\":\"s\",\"x\":[0,0.1,0.35],\"channels\":[]}",
+      "samples": 0
+    },
+    {
+      "id": "too-large-value",
+      "metadata": "inkcanvas.physics.v2:{\"frame\":{\"v\":1,\"seq\":4,\"title\":\"单摆 Δt · 角速度\",\"running\":false,\"xName\":\"时间\",\"xUnit\":\"s\",\"x\":[0,0.1,0.35],\"channels\":[{\"name\":\"ω\",\"unit\":\"rad/s\",\"values\":[0.25,-1.5,3.1]}]},\"dataset\":{\"v\":1,\"seq\":4,\"title\":\"单摆 Δt · 角速度\",\"running\":false,\"xName\":\"时间\",\"xUnit\":\"s\",\"x\":[0,0.015,0.1,0.28,10000000000000],\"channels\":[{\"name\":\"ω\",\"unit\":\"rad/s\",\"values\":[0.25,0.125,-1.5,-0.02,3.1]}]}}",
+      "samples": 0
+    }
+  ]
+}
