@@ -1,4 +1,6 @@
 export const MODULE: string = 'features';
+export { MobilePlugins } from './src/main/ets/plugins/GeneratedPluginCatalog';
+export type { MobilePlugin, MobileDependency } from './src/main/ets/plugins/GeneratedPluginCatalog';
 export { planBoardCapture } from './src/main/ets/board/BoardCapture';
 export type { BoardCapturePlan } from './src/main/ets/board/BoardCapture';
 export {

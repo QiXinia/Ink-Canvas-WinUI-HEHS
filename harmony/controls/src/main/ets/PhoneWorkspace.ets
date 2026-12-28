@@ -54,6 +54,7 @@ export struct PhoneWorkspace {
   @Prop allowInkCommands: boolean = true;
   @Prop allowShare: boolean = true;
   @Prop physicsLabAvailable: boolean = false;
+  @Prop unavailableTools: string[] = [];
   @Prop canUndo: boolean = false;
   @Prop canRedo: boolean = false;
   @Prop canClear: boolean = false;
@@ -301,7 +302,7 @@ export struct PhoneWorkspace {
     else if (this.writingBar || this.layout().compact) {
       tools.push(new PhoneTool('clearPage', t('app.board.clearPage'), WindowsGlyph.Delete));
     }
-    return tools.filter((tool: PhoneTool) => (this.allowInkCommands || !isInkEditingCommand(tool.id)) &&
+    return tools.filter((tool: PhoneTool) => !this.unavailableTools.includes(tool.id) && (this.allowInkCommands || !isInkEditingCommand(tool.id)) &&
       (this.allowShare || tool.id !== 'shareCanvas') && !shown.includes(tool.id));
   }
 

@@ -235,6 +235,10 @@ import { decodeLabChartMetadata, encodeLabChartMetadata, isLabChartMetadata, lab
 import type { LabFrame } from './LabBridgeProtocol';
 import { CloudLabPresentation } from './CloudLabPresentation';
 import { CloudPresentationLogin } from './CloudPresentationLogin';
+import { MobilePlugins } from '@inkcanvas/features';
+import type { MobileDependency, MobilePlugin } from '@inkcanvas/features';
+import { mobilePluginForCommand, readDisabledMobilePlugins, revokedMobilePlugins, writeDisabledMobilePlugins,
+  PLUGIN_INKCAST, PLUGIN_EASYTIER, PLUGIN_CLOUD, PLUGIN_GEOMETRY, PLUGIN_VISUALIZER, PLUGIN_PHYSICS } from './MobilePluginPreferences';
 import { ClassroomPanel } from './ClassroomPanel';
 import { ClassroomScores } from './ClassroomMath';
 import { LotteryPanel } from './LotteryPanel';
@@ -679,6 +683,10 @@ struct Index {
   @State constructionOpen: boolean = false;
   @State private physicsLabOpen: boolean = false;
   @State private physicsLabAvailable: boolean = false;
+  @State private disabledMobilePlugins: string[] = MobilePlugins.all().filter((plugin: MobilePlugin) => !plugin.defaultEnabled)
+    .map((plugin: MobilePlugin) => plugin.id);
+  @State private labAssetsAvailable: boolean = false;
+  @State private blockedPluginTools: string[] = [];
   private physicsNavigation: PhysicsLabNavigation = new PhysicsLabNavigation();
   private physicsFrame: LabFrame | null = null;
   private physicsEditing: BoardAsset | null = null;
@@ -964,9 +972,13 @@ struct Index {
       });
     }
     this.iconFontReady = registerInkIconFonts(this.getUIContext());
-    try { this.physicsLabAvailable = getContext(this).resourceManager.getRawFileContentSync('physics/index.html').length > 0; }
-    catch { this.physicsLabAvailable = false; }
+    try { this.labAssetsAvailable = getContext(this).resourceManager.getRawFileContentSync('physics/index.html').length > 0; }
+    catch { this.labAssetsAvailable = false; }
     this.storage = new StorageService(getContext(this).filesDir);
+    const bundledPlugins = MobilePlugins.all();
+    this.disabledMobilePlugins = readDisabledMobilePlugins(this.storage.readText('MobilePlugins.json'),
+      bundledPlugins.map((plugin: MobilePlugin) => plugin.id), this.disabledMobilePlugins);
+    this.refreshMobilePluginTools();
     this.pdfBridge.sandboxDirectory = getContext(this).filesDir;
     this.mediaCache = new StorageService(getContext(this).cacheDir);
     // 语言必须在其后任何 t() 之前装载：先读 Settings.json，再初始化助手库等文本。
@@ -1148,7 +1160,7 @@ struct Index {
 
   // ---- InkCast 局域网同步：仅推送用户同意同步的笔画与清屏 ----
   private syncInkCast(): void {
-    if (!this.inkCastEnabled) {
+    if (!this.inkCastEnabled || !this.mobilePluginReady(PLUGIN_INKCAST)) {
       this.inkCast?.close();
       this.inkCast = null;
       return;
@@ -1193,10 +1205,69 @@ struct Index {
   }
 
   private toolAvailable(id: string): boolean {
+    if (this.blockedPluginTools?.includes(id)) return false;
     if (this.mode !== 'courseware' || this.coursewareKind !== 'pdf') return true;
     if (isInkEditingCommand(id)) return this.pdfCanAnnotate;
     if (id === 'shareCanvas' || id === 'screenshot') return this.pdfCanCopy;
     return true;
+  }
+
+  private unavailableMobilePlugins(): string[] {
+    const unavailable = [PLUGIN_EASYTIER];
+    if (!this.labAssetsAvailable) unavailable.push(PLUGIN_PHYSICS);
+    return unavailable;
+  }
+
+  private mobilePluginReady(id: string): boolean {
+    return MobilePlugins.ready(id, this.disabledMobilePlugins, this.unavailableMobilePlugins());
+  }
+
+  private refreshMobilePluginTools(): void {
+    this.blockedPluginTools = ['visualizer', 'boardCloud', 'geometryConstruction', 'inkCast', 'physicsLab']
+      .filter((id: string) => !this.mobilePluginReady(mobilePluginForCommand(id)));
+    this.physicsLabAvailable = !this.blockedPluginTools.includes('physicsLab');
+  }
+
+  private labShareAvailable(target: string): boolean {
+    const provider = target === 'cloud' ? PLUGIN_CLOUD : PLUGIN_INKCAST;
+    const capability = target === 'cloud' ? 'presentation.cloud.v1' : 'inkcast.transport.v1';
+    return this.mobilePluginReady(PLUGIN_PHYSICS) &&
+      MobilePlugins.available(provider, capability, this.disabledMobilePlugins, this.unavailableMobilePlugins());
+  }
+
+  private canChangeMobilePlugin(plugin: MobilePlugin): boolean {
+    if (!this.disabledMobilePlugins.includes(plugin.id)) return true;
+    return !this.unavailableMobilePlugins().includes(plugin.id) &&
+      !MobilePlugins.inspect(plugin.id, this.disabledMobilePlugins, this.unavailableMobilePlugins())
+        .some((dependency: MobileDependency) => !dependency.optional && dependency.state !== 'Ready');
+  }
+
+  private setMobilePlugin(plugin: MobilePlugin, enabled: boolean): void {
+    if (enabled && !this.canChangeMobilePlugin(plugin)) return;
+    const disabled = this.disabledMobilePlugins.filter((id: string) => id !== plugin.id);
+    if (!enabled) disabled.push(plugin.id);
+    const catalog = MobilePlugins.all().map((entry: MobilePlugin) => entry.id);
+    if (!this.storage?.writeTextAtomic('MobilePlugins.json', writeDisabledMobilePlugins(disabled, catalog))) {
+      promptAction.showToast({ message: t('settings.extensions.pluginStateFailed', t(plugin.nameKey)), duration: 2200 });
+      return;
+    }
+    const revoked = revokedMobilePlugins(catalog, this.disabledMobilePlugins, disabled, this.unavailableMobilePlugins(),
+      (id: string, stopped: string[], missing: string[]) => MobilePlugins.ready(id, stopped, missing));
+    this.disabledMobilePlugins = disabled;
+    this.refreshMobilePluginTools();
+    if (revoked.includes(PLUGIN_PHYSICS) && this.physicsLabOpen) this.closePhysicsLab();
+    if (revoked.includes(PLUGIN_INKCAST)) {
+      this.inkCastPanelOpen = false;
+      this.inkCastForeground.stop();
+      if (this.physicsPairing) this.stopLabPairing(true);
+    }
+    if (plugin.id === PLUGIN_INKCAST) this.syncInkCast();
+    if (revoked.includes(PLUGIN_CLOUD)) {
+      this.closeBoardCloud();
+      if (this.physicsCloudOpen || this.physicsCloud !== null) this.stopLabPairing(true);
+    }
+    if (revoked.includes(PLUGIN_GEOMETRY)) this.constructionOpen = false;
+    if (revoked.includes(PLUGIN_VISUALIZER) && this.scanCameraFirst) this.scanOpen = false;
   }
 
   private canGoBackInCourseware(): boolean {
@@ -1905,6 +1976,7 @@ struct Index {
     }.layoutWeight(1).height(this.windowWidth >= 580 ? 86 : 66).padding({ left: 8, right: 8 })
       .border({ width: 1, radius: 10, color: themeTokens(this.dark).stroke })
       .backgroundColor(themeTokens(this.dark).surfaceAlt).accessibilityText(label)
+      .enabled(this.toolAvailable(id))
       .onClick(() => this.handleAction(id))
   }
 
@@ -3078,7 +3150,8 @@ struct Index {
       if (this.physicsLabOpen) {
         PhysicsLabPanel({ dark: this.dark, inBackground: this.scanBackground, initialFrame: this.physicsFrame,
           initialDataset: this.physicsDataset,
-          navigation: this.physicsNavigation, onClose: () => this.closePhysicsLab(), lanShare: true, cloudShare: true,
+          navigation: this.physicsNavigation, onClose: () => this.closePhysicsLab(),
+          lanShare: this.labShareAvailable('lab'), cloudShare: this.labShareAvailable('cloud'),
           onInsert: (png: string, frame: LabFrame, dataset?: LabFrame) => this.insertLabChart(png, frame, dataset),
           onShare: (target: string, frame: LabFrame) => this.shareLabChart(target, frame),
           onShareFrame: (frame: LabFrame) => {
@@ -3398,6 +3471,7 @@ struct Index {
         !this.assistantOpen && !this.assistantLibraryOpen && !this.assistantPicture.length) {
         PhoneWorkspace({
           physicsLabAvailable: this.physicsLabAvailable,
+          unavailableTools: this.blockedPluginTools,
           dark: this.dark, useIconFont: this.iconFontReady, widthVp: this.windowWidth, heightVp: this.windowHeight,
           uiScale: this.settings.appearance.enableViewboxBlackBoardScaleTransform / 100,
           folded: this.collapsed, selected: this.shapeOpen ? 'shapes' : this.selectedId, mode: this.mode, kind: this.coursewareKind,
@@ -5049,6 +5123,10 @@ struct Index {
 
   @Builder
   SettingsExtensions() {
+    this.SettingSection(t('settings.nav.groupPlugins'))
+    ForEach(MobilePlugins.all(), (plugin: MobilePlugin) => {
+      this.MobilePluginSetting(plugin)
+    }, (plugin: MobilePlugin) => plugin.id)
     this.SettingSection(t('settings.classroom.section.tools'))
     this.SettingToggle(t('app.module.interactionHints'), () => this.interactionHints, (enabled: boolean) => {
       if (this.storage?.writeTextAtomic('interaction-hints.json', JSON.stringify(enabled))) {
@@ -5064,7 +5142,7 @@ struct Index {
     this.SettingButton(t('settings.classroom.cloudBoard.title'), t('dialogs.common.open'), () => {
       this.settingsOpen = false;
       this.handleAction('boardCloud');
-    })
+    }, () => this.mobilePluginReady(PLUGIN_CLOUD))
     if (is2in1()) {
       this.SettingSection(t('settings.classroom.desktop.section'))
       this.SettingButton(t('settings.classroom.webAnnotation.title'), t('dialogs.common.open'), () => {
@@ -5077,12 +5155,39 @@ struct Index {
       })
     }
     this.SettingSection(t('settings.classroom.inkCast.section'))
-    this.SettingToggle(t('settings.classroom.inkCast.enabled.title'), () => this.inkCastEnabled, (v: boolean) => {
+    SettingsSwitch({ dark: this.dark, label: t('settings.classroom.inkCast.enabled.title'), checked: this.inkCastEnabled,
+      isEnabled: this.mobilePluginReady(PLUGIN_INKCAST), onChanged: (v: boolean) => {
       this.inkCastEnabled = v;
       this.persistUiPrefs();
       this.syncInkCast();
-    })
-    if (this.inkCastEnabled) this.SettingInfo(() => t('settings.classroom.inkCast.target.info', this.inkCastHost, this.inkCastPort))
+    } })
+    if (this.inkCastEnabled && this.mobilePluginReady(PLUGIN_INKCAST)) {
+      this.SettingInfo(() => t('settings.classroom.inkCast.target.info', this.inkCastHost, this.inkCastPort))
+    }
+  }
+
+  @Builder
+  private MobilePluginSetting(plugin: MobilePlugin) {
+    SettingsSwitch({ dark: this.dark, label: t(plugin.nameKey), checked: !this.disabledMobilePlugins.includes(plugin.id),
+      isEnabled: this.canChangeMobilePlugin(plugin), onChanged: (value: boolean) => this.setMobilePlugin(plugin, value) })
+    if (this.unavailableMobilePlugins().includes(plugin.id)) {
+      this.SettingInfo(() => t('settings.extensions.dependency.unavailable'))
+    }
+    ForEach(MobilePlugins.inspect(plugin.id, this.disabledMobilePlugins, this.unavailableMobilePlugins())
+      .filter((dependency: MobileDependency) => dependency.state !== 'Ready'), (dependency: MobileDependency) => {
+      this.SettingInfo(() => t(MobilePlugins.get(dependency.id)?.nameKey ?? dependency.id) + ' · ' +
+        t(dependency.optional ? 'settings.extensions.dependency.optional' : 'settings.extensions.dependency.required') + ' · ' +
+        t(this.pluginDependencyLabel(dependency.state)))
+    }, (dependency: MobileDependency) => dependency.id)
+  }
+
+  private pluginDependencyLabel(state: string): string {
+    if (state === 'Disabled') return 'settings.extensions.dependency.disabled';
+    if (state === 'Missing') return 'settings.extensions.dependency.missing';
+    if (state === 'IncompatibleVersion') return 'settings.extensions.dependency.versionMismatch';
+    if (state === 'CapabilityMissing') return 'settings.extensions.dependency.capabilityMissing';
+    if (state === 'Cycle') return 'settings.extensions.dependency.cycle';
+    return 'settings.extensions.dependency.unavailable';
   }
 
   @Builder
@@ -5989,7 +6094,8 @@ struct Index {
   }
 
   private shareLabChart(target: string, frame: LabFrame): Promise<boolean> {
-    if (!this.physicsLabOpen || (target !== 'lab' && target !== 'cloud') || this.scanBackground) return Promise.resolve(false);
+    if (!this.physicsLabOpen || (target !== 'lab' && target !== 'cloud') || this.scanBackground ||
+      !this.labShareAvailable(target)) return Promise.resolve(false);
     this.stopLabPairing();
     this.physicsPairFrame = frame;
     return new Promise<boolean>((resolve) => {
@@ -6006,7 +6112,7 @@ struct Index {
 
   private async loginLabCloud(endpoint: string, email: string, password: string): Promise<void> {
     const frame = this.physicsPairFrame;
-    if (!this.physicsCloudOpen || this.physicsCloudBusy || frame === null) return;
+    if (!this.physicsCloudOpen || this.physicsCloudBusy || frame === null || !this.labShareAvailable('cloud')) return;
     const session = new CloudLabPresentation();
     this.physicsCloud = session;
     this.physicsCloudBusy = true;

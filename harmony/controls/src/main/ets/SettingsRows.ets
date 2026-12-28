@@ -8,6 +8,7 @@ export struct SettingsSwitch {
   @Prop dark: boolean = false;
   @Prop label: string = '';
   @Prop checked: boolean = false;
+  @Prop isEnabled: boolean = true;
   onChanged: (value: boolean) => void = () => {};
 
   build() {
@@ -27,7 +28,7 @@ export struct SettingsSwitch {
       .padding({ left: 14, right: 14, top: 8, bottom: 8 })
       .backgroundColor(themeTokens(this.dark).surfaceAlt)
       .accessibilityText(this.label).accessibilityRole(AccessibilityRoleType.SWITCH)
-      .accessibilityChecked(this.checked).onClick(() => this.onChanged(!this.checked))
+      .accessibilityChecked(this.checked).enabled(this.isEnabled).onClick(() => this.onChanged(!this.checked))
   }
 }
 
