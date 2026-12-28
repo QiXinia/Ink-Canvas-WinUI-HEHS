@@ -65,7 +65,8 @@ public static class ExtensionDependencies
             { MinimumVersion = rule.MinimumVersion, MaximumVersionExclusive = rule.MaximumVersionExclusive };
         if (provider is null || state == ExtensionState.NotInstalled) return Result(DependencyState.Missing);
         if (state == ExtensionState.Disabled) return Result(DependencyState.Disabled);
-        if (!Version.TryParse(provider.Version, out var version)) return Result(DependencyState.IncompatibleVersion);
+        if (provider.Version is not { Length: <= 43 } || !Version.TryParse(provider.Version, out var version) ||
+            version.ToString() != provider.Version) return Result(DependencyState.IncompatibleVersion);
         var actual = Normalized(version);
         if (Bound(rule.MinimumVersion) is { } min && actual < min ||
             Bound(rule.MaximumVersionExclusive) is { } end && actual >= end)

@@ -141,8 +141,39 @@ public sealed partial class ExtensionRuntimeTests
         await manager.StartEnabledAsync(new HashSet<string>(manager.Status.Select(x => x.Id)));
         Assert.All(manager.Status, s => Assert.Equal(ExtensionState.Blocked, s.State));
         Assert.Contains(manager.Status, s => s.Error.Contains("cycle", StringComparison.OrdinalIgnoreCase));
+        Assert.Equal(DependencyState.Cycle, Assert.Single(manager.Dependencies("test.a")).State);
+        Assert.Equal(DependencyState.Cycle, Assert.Single(manager.Dependencies("test.b")).State);
         Assert.Equal(DependencyState.Missing, Assert.Single(manager.Dependencies("test.c")).State);
         Assert.Empty(manager.Commands);
+        await manager.SetEnabledAsync("test.a", false);
+        Assert.Equal(DependencyState.Disabled, Assert.Single(manager.Dependencies("test.b")).State);
+        Assert.Equal(DependencyState.Unavailable, Assert.Single(manager.Dependencies("test.a")).State);
+        Assert.Empty(manager.Commands);
+    }
+
+    [Fact]
+    public void NativeModuleCyclesRemainVisibleInDependencyDiagnostics()
+    {
+        using var runtime = new ModuleRuntime();
+        runtime.Register(Manifest("module.a", "module.b"), () => throw new InvalidOperationException());
+        runtime.Register(Manifest("module.b", "module.a"), () => throw new InvalidOperationException());
+        runtime.Start(new HashSet<string>());
+        Assert.Equal(DependencyState.Cycle, Assert.Single(runtime.Dependencies("module.a")).State);
+        Assert.Equal(DependencyState.Cycle, Assert.Single(runtime.Dependencies("module.b")).State);
+    }
+
+    [Theory]
+    [InlineData("01.0")]
+    [InlineData("1.0 ")]
+    [InlineData("1.+0")]
+    [InlineData("2.0-beta")]
+    [InlineData("2147483648.0")]
+    public void ProviderVersionsUseTheSameCanonicalNumericFormatOnEveryHost(string version)
+    {
+        var provider = Manifest(Transport.Id) with { Version = version };
+        Assert.Throws<InvalidDataException>(() => ExtensionPackages.Validate(provider));
+        Assert.Equal(DependencyState.IncompatibleVersion,
+            ExtensionDependencies.Resolve(Transport, provider, ExtensionState.Running).State);
     }
 
     [Fact]

@@ -1,0 +1,23 @@
+[
+  {"name":"missing","providerState":"NotInstalled","version":"1.1.0","provided":"inkcast.transport.v1","minimum":"1.1.0","maximum":"2.0.0","capability":"inkcast.transport.v1","optional":false,"expected":"Missing"},
+  {"name":"disabled-before-compatibility","providerState":"Disabled","version":"0.9.0","provided":"","minimum":"1.1.0","maximum":"2.0.0","capability":"inkcast.transport.v1","optional":false,"expected":"Disabled"},
+  {"name":"below-minimum","providerState":"Running","version":"1.0.99","provided":"inkcast.transport.v1","minimum":"1.1.0","maximum":"2.0.0","capability":"inkcast.transport.v1","optional":false,"expected":"IncompatibleVersion"},
+  {"name":"minimum-included","providerState":"Running","version":"1.1.0","provided":"inkcast.transport.v1","minimum":"1.1.0","maximum":"2.0.0","capability":"inkcast.transport.v1","optional":false,"expected":"Ready"},
+  {"name":"two-components","providerState":"Running","version":"1.1","provided":"inkcast.transport.v1","minimum":"1.1.0","maximum":"2.0.0","capability":"inkcast.transport.v1","optional":false,"expected":"Ready"},
+  {"name":"revision","providerState":"Running","version":"1.1.0.27","provided":"inkcast.transport.v1","minimum":"1.1.0","maximum":"2.0.0","capability":"inkcast.transport.v1","optional":false,"expected":"Ready"},
+  {"name":"numeric-not-lexical","providerState":"Running","version":"1.10.3","provided":"inkcast.transport.v1","minimum":"1.1.0","maximum":"2.0.0","capability":"inkcast.transport.v1","optional":false,"expected":"Ready"},
+  {"name":"maximum-excluded","providerState":"Running","version":"2.0","provided":"inkcast.transport.v1","minimum":"1.1.0","maximum":"2.0.0","capability":"inkcast.transport.v1","optional":false,"expected":"IncompatibleVersion"},
+  {"name":"maximum-exceeded","providerState":"Running","version":"2.0.0.1","provided":"inkcast.transport.v1","minimum":"1.1.0","maximum":"2.0.0","capability":"inkcast.transport.v1","optional":false,"expected":"IncompatibleVersion"},
+  {"name":"missing-contract","providerState":"Running","version":"1.1.0","provided":"","minimum":"1.1.0","maximum":"2.0.0","capability":"inkcast.transport.v1","optional":false,"expected":"CapabilityMissing"},
+  {"name":"other-protocol","providerState":"Running","version":"1.1.0","provided":"inkcast.transport.v2","minimum":"1.1.0","maximum":"2.0.0","capability":"inkcast.transport.v1","optional":false,"expected":"CapabilityMissing"},
+  {"name":"stopped","providerState":"Stopped","version":"1.1.0","provided":"inkcast.transport.v1","minimum":"1.1.0","maximum":"2.0.0","capability":"inkcast.transport.v1","optional":false,"expected":"Unavailable"},
+  {"name":"requires-running","providerState":"Installed","version":"1.1.0","provided":"inkcast.transport.v1","minimum":"1.1.0","maximum":"2.0.0","capability":"inkcast.transport.v1","optional":false,"expected":"Unavailable"},
+  {"name":"optional-missing","providerState":"NotInstalled","version":"1.1.0","provided":"inkcast.transport.v1","minimum":"1.1.0","maximum":"2.0.0","capability":"inkcast.transport.v1","optional":true,"expected":"Missing"},
+  {"name":"optional-incompatible","providerState":"Running","version":"2.0.0","provided":"inkcast.transport.v1","minimum":"1.1.0","maximum":"2.0.0","capability":"inkcast.transport.v1","optional":true,"expected":"IncompatibleVersion"},
+  {"name":"optional-absent-contract","providerState":"Running","version":"1.2.2","provided":"","minimum":"1.1.0","maximum":"2.0.0","capability":"inkcast.transport.v1","optional":true,"expected":"CapabilityMissing"},
+  {"name":"optional-ready","providerState":"Running","version":"1.1.0","provided":"inkcast.transport.v1","minimum":"1.1.0","maximum":"2.0.0","capability":"inkcast.transport.v1","optional":true,"expected":"Ready"},
+  {"name":"legacy-required-id-only","providerState":"Running","version":"1.0.0","provided":"","minimum":"","maximum":"","capability":"","optional":false,"expected":"Ready"},
+  {"name":"max-numeric","providerState":"Running","version":"2147483647.0","provided":"inkcast.transport.v1","minimum":"1.1","maximum":"","capability":"inkcast.transport.v1","optional":false,"expected":"Ready"},
+  {"name":"fourth-part-cutoff","providerState":"Running","version":"1.1.0.3","provided":"inkcast.transport.v1","minimum":"1.1.0","maximum":"1.1.0.3","capability":"inkcast.transport.v1","optional":false,"expected":"IncompatibleVersion"},
+  {"name":"failed-optional","providerState":"Failed","version":"1.1.0","provided":"inkcast.transport.v1","minimum":"1.1.0","maximum":"2.0.0","capability":"inkcast.transport.v1","optional":true,"expected":"Unavailable"}
+]

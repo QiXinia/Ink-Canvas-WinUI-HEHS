@@ -21,7 +21,9 @@ public static partial class ExtensionPackages
     public static void Validate(ExtensionManifest manifest)
     {
         if (manifest is null || manifest.Id is null || !Identifier().IsMatch(manifest.Id) || string.IsNullOrWhiteSpace(manifest.Name)
-            || manifest.Name.Length > 100 || !Version.TryParse(manifest.Version, out _)) throw new InvalidDataException("Invalid extension identity or version.");
+            || manifest.Name.Length > 100 || manifest.Version is not { Length: <= 43 } ||
+            !Version.TryParse(manifest.Version, out var version) || version.ToString() != manifest.Version)
+            throw new InvalidDataException("Invalid extension identity or version.");
         if (manifest.ApiVersion != ExtensionApi.Version) throw new InvalidDataException($"Extension requires API {manifest.ApiVersion}, host supports {ExtensionApi.Version}.");
         if (manifest.Dependencies is null || manifest.Dependencies.Any(id => id is null || !Identifier().IsMatch(id))
             || manifest.Capabilities is null || manifest.Capabilities.Any(capability => !Enum.IsDefined(capability))) throw new InvalidDataException("Invalid extension dependency or capability.");

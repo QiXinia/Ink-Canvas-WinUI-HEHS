@@ -37,5 +37,6 @@
   <ItemGroup>
     <None Include="..\..\shared\formula\cases.json" Link="Shared\formula-cases.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\shared\presentation\v1.json" Link="Shared\presentation-v1.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\shared\plugins\dependency-cases.json" Link="Shared\dependency-cases.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

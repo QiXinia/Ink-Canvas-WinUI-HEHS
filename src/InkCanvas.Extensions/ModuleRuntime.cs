@@ -15,6 +15,7 @@ public sealed class ModuleRuntime : IDisposable
         public IApplicationModule Instance;
         public Context Context;
         public ExtensionState State;
+        public bool BlockedByCycle;
         public string Error;
     }
     private readonly Dictionary<string, Module> _modules = new(StringComparer.Ordinal);
@@ -46,10 +47,14 @@ public sealed class ModuleRuntime : IDisposable
 
     internal bool Owns(string id) => _modules.ContainsKey(id);
 
-    internal ExtensionDependency Resolve(ExtensionRequirement rule) =>
-        _modules.TryGetValue(rule.Id, out var provider)
-            ? ExtensionDependencies.Resolve(rule, provider.Manifest, _disposed ? ExtensionState.Stopped : provider.State)
-            : ExtensionDependencies.Resolve(rule, null, ExtensionState.NotInstalled);
+    internal ExtensionDependency Resolve(ExtensionRequirement rule)
+    {
+        if (!_modules.TryGetValue(rule.Id, out var provider))
+            return ExtensionDependencies.Resolve(rule, null, ExtensionState.NotInstalled);
+        var status = ExtensionDependencies.Resolve(rule, provider.Manifest, _disposed ? ExtensionState.Stopped : provider.State);
+        return !_disposed && provider.BlockedByCycle && status.State == DependencyState.Unavailable
+            ? status with { State = DependencyState.Cycle } : status;
+    }
 
     /// <summary>
     /// Resolves the localized display name when the manifest carries a <c>NameKey</c> that the
@@ -142,7 +147,13 @@ public sealed class ModuleRuntime : IDisposable
             module.Error = ExtensionFailureHistory.PauseMessage;
             return false;
         }
-        if (!visiting.Add(module.Manifest.Id)) { module.State = ExtensionState.Blocked; module.Error = "Module dependency cycle."; return false; }
+        if (!visiting.Add(module.Manifest.Id))
+        {
+            module.State = ExtensionState.Blocked;
+            module.BlockedByCycle = true;
+            module.Error = "Module dependency cycle.";
+            return false;
+        }
         if (visiting.Count > ExtensionDependencies.MaxDepth)
         {
             visiting.Remove(module.Manifest.Id);
@@ -157,6 +168,7 @@ public sealed class ModuleRuntime : IDisposable
             if (!result.Available)
             {
                 module.State = ExtensionState.Blocked;
+                module.BlockedByCycle = result.State == DependencyState.Cycle;
                 module.Error ??= ExtensionDependencies.Reason(result);
                 visiting.Remove(module.Manifest.Id); return false;
             }

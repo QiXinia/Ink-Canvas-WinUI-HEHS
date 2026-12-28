@@ -4,6 +4,7 @@
   "NameKey": "modules.other.visualizer.module.name",
   "Version": "1.2.1",
   "ApiVersion": 1,
+  "Provides": ["visualizer.capture.v1"],
   "EntryAssembly": "InkCanvas.Modules.Visualizer.dll",
   "EntryType": "InkCanvas.Modules.Visualizer.VisualizerModule",
   "PackageFiles": [

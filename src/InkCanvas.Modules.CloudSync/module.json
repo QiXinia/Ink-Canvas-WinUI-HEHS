@@ -4,6 +4,7 @@
   "NameKey": "modules.other.cloudSync.module.name",
   "Version": "1.0.1",
   "ApiVersion": 1,
+  "Provides": ["presentation.cloud.v1"],
   "EntryAssembly": "InkCanvas.Modules.CloudSync.dll",
   "EntryType": "InkCanvas.Modules.CloudSync.CloudSyncModule"
 }

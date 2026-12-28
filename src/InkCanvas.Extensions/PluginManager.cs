@@ -16,6 +16,7 @@ public sealed partial class PluginManager : IDisposable
         public string Error;
         public PluginCommand[] Commands = Array.Empty<PluginCommand>();
         public bool Eligible;
+        public bool BlockedByCycle;
     }
     private readonly Dictionary<string, Plugin> _plugins = new(StringComparer.Ordinal);
     private readonly Dictionary<string, bool> _desired = new(StringComparer.Ordinal);

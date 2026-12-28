@@ -32,7 +32,9 @@ public sealed partial class PluginManager
         if (!_plugins.TryGetValue(rule.Id, out var provider))
             return ExtensionDependencies.Resolve(rule, null, ExtensionState.NotInstalled);
         var state = _desired.GetValueOrDefault(rule.Id) ? provider.State : ExtensionState.Disabled;
-        return ExtensionDependencies.Resolve(rule, provider.Manifest, state);
+        var status = ExtensionDependencies.Resolve(rule, provider.Manifest, state);
+        return provider.BlockedByCycle && state == ExtensionState.Blocked && status.State == DependencyState.Unavailable
+            ? status with { State = DependencyState.Cycle } : status;
     }
 
     private ExtensionDependency[] Snapshot(Plugin plugin)
@@ -54,6 +56,7 @@ public sealed partial class PluginManager
         var ordered = new List<Plugin>();
         var visited = new HashSet<string>(StringComparer.Ordinal);
         var path = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var plugin in _plugins.Values) plugin.BlockedByCycle = false;
         void Visit(Plugin plugin)
         {
             var id = plugin.Manifest.Id;
@@ -61,14 +64,18 @@ public sealed partial class PluginManager
             if (path.Count >= ExtensionDependencies.MaxDepth || !path.Add(id))
             {
                 plugin.State = ExtensionState.Blocked;
-                plugin.Error = path.Contains(id) ? $"Dependency cycle: {id}" : "Plugin dependency limit exceeded.";
+                plugin.BlockedByCycle = path.Contains(id);
+                plugin.Error = plugin.BlockedByCycle ? $"Dependency cycle: {id}" : "Plugin dependency limit exceeded.";
                 visited.Add(id);
                 return;
             }
             if (_desired.GetValueOrDefault(id))
                 foreach (var dependency in plugin.Manifest.Dependencies)
                     if (_modules?.Owns(dependency) != true && _plugins.TryGetValue(dependency, out var provider))
+                    {
                         Visit(provider);
+                        plugin.BlockedByCycle |= provider.BlockedByCycle;
+                    }
             path.Remove(id);
             if (visited.Add(id)) ordered.Add(plugin);
         }

@@ -4,6 +4,7 @@
   "NameKey": "app.module.geometry",
   "Version": "2.6.4",
   "ApiVersion": 1,
+  "Provides": ["geometry.construction.v1"],
   "EntryAssembly": "InkCanvas.Modules.AnalyticGeometry.dll",
   "EntryType": "InkCanvas.Modules.AnalyticGeometry.GeometryModule",
   "PackageFiles": [

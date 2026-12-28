@@ -1,0 +1,133 @@
+{
+  "$schema": "./catalog.schema.json",
+  "SchemaVersion": 1,
+  "Plugins": [
+    {
+      "Id": "inkcanvas.inkcast",
+      "NameKey": "app.inkCast.title",
+      "Version": "1.1.0",
+      "ApiVersion": 1,
+      "Platforms": [
+        "windows",
+        "android",
+        "harmony"
+      ],
+      "DefaultEnabled": true,
+      "Dependencies": [],
+      "Requirements": [],
+      "Provides": [
+        "inkcast.transport.v1",
+        "inkcast.pairing.v2",
+        "presentation.viewer.v1"
+      ]
+    },
+    {
+      "Id": "inkcanvas.easytier",
+      "NameKey": "app.easyTier.title",
+      "Version": "1.0.0",
+      "ApiVersion": 1,
+      "Platforms": [
+        "windows",
+        "android",
+        "harmony"
+      ],
+      "DefaultEnabled": false,
+      "Dependencies": [
+        "inkcanvas.inkcast"
+      ],
+      "Requirements": [
+        {
+          "Id": "inkcanvas.inkcast",
+          "MinimumVersion": "1.1.0",
+          "MaximumVersionExclusive": "2.0.0",
+          "Capability": "inkcast.transport.v1"
+        }
+      ],
+      "Provides": [
+        "inkcast.easytier.v1"
+      ]
+    },
+    {
+      "Id": "inkcanvas.cloud-sync",
+      "NameKey": "modules.other.cloudSync.module.name",
+      "Version": "1.0.1",
+      "ApiVersion": 1,
+      "Platforms": [
+        "windows",
+        "android",
+        "harmony"
+      ],
+      "DefaultEnabled": true,
+      "Dependencies": [],
+      "Requirements": [],
+      "Provides": [
+        "presentation.cloud.v1"
+      ]
+    },
+    {
+      "Id": "inkcanvas.analytic-geometry",
+      "NameKey": "app.module.geometry",
+      "Version": "2.6.4",
+      "ApiVersion": 1,
+      "Platforms": [
+        "windows",
+        "android",
+        "harmony"
+      ],
+      "DefaultEnabled": true,
+      "Dependencies": [],
+      "Requirements": [],
+      "Provides": [
+        "geometry.construction.v1"
+      ]
+    },
+    {
+      "Id": "inkcanvas.visualizer",
+      "NameKey": "modules.other.visualizer.module.name",
+      "Version": "1.2.1",
+      "ApiVersion": 1,
+      "Platforms": [
+        "windows",
+        "android",
+        "harmony"
+      ],
+      "DefaultEnabled": true,
+      "Dependencies": [],
+      "Requirements": [],
+      "Provides": [
+        "visualizer.capture.v1"
+      ]
+    },
+    {
+      "Id": "inkcanvas.physics-lab",
+      "NameKey": "app.presentation.labTitle",
+      "Version": "1.0.0",
+      "ApiVersion": 1,
+      "Platforms": [
+        "android",
+        "harmony"
+      ],
+      "DefaultEnabled": true,
+      "Dependencies": [],
+      "Requirements": [
+        {
+          "Id": "inkcanvas.inkcast",
+          "MinimumVersion": "1.1.0",
+          "MaximumVersionExclusive": "2.0.0",
+          "Capability": "inkcast.transport.v1",
+          "Optional": true
+        },
+        {
+          "Id": "inkcanvas.cloud-sync",
+          "MinimumVersion": "1.0.1",
+          "MaximumVersionExclusive": "2.0.0",
+          "Capability": "presentation.cloud.v1",
+          "Optional": true
+        }
+      ],
+      "Provides": [
+        "physics.chart.v1"
+      ]
+    }
+  ]
+}
