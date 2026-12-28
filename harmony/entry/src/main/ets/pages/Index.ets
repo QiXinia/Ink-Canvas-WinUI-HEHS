@@ -245,6 +245,7 @@ import type { LabFrame } from './LabBridgeProtocol';
 import { CloudLabPresentation } from './CloudLabPresentation';
 import { CloudPresentationLogin } from './CloudPresentationLogin';
 import { CloudPresentationViewer, CloudViewerNavigation } from './CloudPresentationViewer';
+import { CloudScreenNavigation, CloudScreenPublisher } from './CloudScreenPublisher';
 import { easyTierNetworks } from './EasyTierNetwork';
 import { MobilePlugins } from '@inkcanvas/features';
 import type { MobileDependency, MobilePlugin } from '@inkcanvas/features';
@@ -768,6 +769,9 @@ struct Index {
   @State cloudOpen: boolean = false;
   @State private cloudWatchOpen: boolean = false;
   private cloudViewerNavigation: CloudViewerNavigation = new CloudViewerNavigation();
+  @State private cloudScreenOpen: boolean = false;
+  @State private cloudScreenModal: boolean = false;
+  private cloudScreenNavigation: CloudScreenNavigation = new CloudScreenNavigation();
   @State cloudBusy: boolean = false;
   @State cloudConnected: boolean = false;
   @State cloudStatus: string = '';
@@ -950,6 +954,7 @@ struct Index {
   @State aiSnapOptions: ShapeSnapOption[] = [];
 
   aboutToDisappear(): void {
+    this.stopCloudScreen();
     if (this.railRefreshTimer >= 0) clearTimeout(this.railRefreshTimer);
     this.railRefreshTimer = -1;
     this.finishDecision(false);
@@ -1283,9 +1288,12 @@ struct Index {
   }
 
   private refreshMobilePluginTools(): void {
-    this.blockedPluginTools = ['visualizer', 'boardCloud', 'watchCloudPresentation', 'geometryConstruction', 'inkCast', 'physicsLab']
-      .filter((id: string) => id === 'watchCloudPresentation' ? !this.cloudWatchAvailable() :
-        !this.mobilePluginReady(mobilePluginForCommand(id)));
+    this.blockedPluginTools = ['visualizer', 'boardCloud', 'watchCloudPresentation', 'publishCloudScreen',
+      'geometryConstruction', 'inkCast', 'physicsLab'].filter((id: string) => {
+      if (id === 'watchCloudPresentation') return !this.cloudWatchAvailable();
+      if (id === 'publishCloudScreen') return !this.cloudScreenAvailable();
+      return !this.mobilePluginReady(mobilePluginForCommand(id));
+    });
     this.physicsLabAvailable = !this.blockedPluginTools.includes('physicsLab');
   }
 
@@ -1298,6 +1306,17 @@ struct Index {
 
   private cloudWatchAvailable(): boolean {
     return MobilePlugins.available(PLUGIN_CLOUD, 'presentation.cloud.v1', this.disabledMobilePlugins, this.unavailableMobilePlugins());
+  }
+
+  private cloudScreenAvailable(): boolean {
+    return this.cloudWatchAvailable() && canIUse('SystemCapability.Multimedia.Media.AVScreenCapture');
+  }
+
+  private stopCloudScreen(): void {
+    if (!this.cloudScreenOpen) return;
+    this.cloudScreenNavigation.suspend();
+    this.cloudScreenOpen = false;
+    this.cloudScreenModal = false;
   }
 
   private canChangeMobilePlugin(plugin: MobilePlugin): boolean {
@@ -1331,6 +1350,7 @@ struct Index {
       this.closeBoardCloud();
       if (this.cloudWatchOpen) this.cloudViewerNavigation.suspend();
       this.cloudWatchOpen = false;
+      this.stopCloudScreen();
       if (this.physicsCloudOpen || this.physicsCloud !== null) this.stopLabPairing(true);
     }
     if (revoked.includes(PLUGIN_GEOMETRY)) this.constructionOpen = false;
@@ -3260,6 +3280,14 @@ struct Index {
           .width('100%').height('100%').zIndex(1013)
       }
 
+      if (this.cloudScreenOpen) {
+        CloudScreenPublisher({ dark: this.dark, viewWidth: this.windowWidth, allowed: this.cloudScreenAvailable(),
+          inBackground: this.scanBackground, navigation: this.cloudScreenNavigation,
+          onModal: (modal: boolean) => { this.cloudScreenModal = modal; },
+          onClose: () => { this.cloudScreenOpen = false; this.cloudScreenModal = false; } })
+          .width('100%').height('100%').zIndex(1014).hitTestBehavior(HitTestMode.Transparent)
+      }
+
       if (is2in1() && this.webAnnotationOpen) {
         WebAnnotationPanel({ onClose: () => { this.webAnnotationOpen = false; } })
           .zIndex(30).hitTestBehavior(HitTestMode.Default)
@@ -3950,6 +3978,7 @@ struct Index {
           this.ToolEntry(t('app.module.library'), 'boardLibrary')
           this.ToolEntry(t('app.module.cloudSync'), 'boardCloud')
           this.ToolEntry(t('app.presentation.cloudWatch'), 'watchCloudPresentation')
+          this.ToolEntry(t('app.presentation.cloudPublish'), 'publishCloudScreen')
           this.ToolEntry(t('modules.other.visualizer.module.name'), 'visualizer')
           this.ToolEntry(t('app.scan.title'), 'paperScan')
           if (this.physicsLabAvailable) { this.ToolEntry(t('app.presentation.labTitle'), 'physicsLab') }
@@ -4105,6 +4134,7 @@ struct Index {
     this.finishDecision(false);
     this.inkCastForeground.setVisible(false);
     if (this.cloudWatchOpen) this.cloudViewerNavigation.suspend();
+    if (this.cloudScreenOpen) this.stopCloudScreen();
     this.scanBackground = true;
     this.flushCoursewareCheckpoint();
     const player = this.pptAudioPlayer;
@@ -4185,6 +4215,7 @@ struct Index {
   }
 
   onBackPress(): boolean {
+    if (this.cloudScreenModal) { this.stopCloudScreen(); return true; }
     if (this.yesNoOpen) { this.finishDecision(false); return true; }
     if (this.openingDocumentName) {
       this.openingDocumentCancelled = true;
@@ -5353,6 +5384,10 @@ struct Index {
     this.SettingButton(t('app.presentation.cloudWatch'), t('dialogs.common.open'), () => {
       this.handleAction('watchCloudPresentation');
     }, () => this.cloudWatchAvailable())
+    this.SettingButton(t('app.presentation.cloudPublish'), t('dialogs.common.open'), () => {
+      this.settingsOpen = false;
+      this.handleAction('publishCloudScreen');
+    }, () => this.cloudScreenAvailable())
     if (is2in1()) {
       this.SettingSection(t('settings.classroom.desktop.section'))
       this.SettingButton(t('settings.classroom.webAnnotation.title'), t('dialogs.common.open'), () => {
@@ -5969,7 +6004,7 @@ struct Index {
     }
     if (this.openingDocumentName || this.yesNoOpen || (this.incomingCourseware && this.canReceiveDocument()) || this.assistantLibraryOpen ||
       this.scanOpen || this.assistantOpen || this.pdfImportProgress.length > 0 || this.settingsOpen ||
-      this.coursewarePasswordOpen || this.mobileSheet || this.libraryOpen || this.cloudOpen || this.cloudWatchOpen ||
+      this.coursewarePasswordOpen || this.mobileSheet || this.libraryOpen || this.cloudOpen || this.cloudWatchOpen || this.cloudScreenModal ||
       (this.mode === 'courseware' && (this.coursewareBusy || this.pdfExportBusy))) return;
     if (this.wordEditorOpen) {
       if (ctrl && code === KeyCode.KEYCODE_S) void this.saveWordCopy();
@@ -6332,6 +6367,7 @@ struct Index {
   private shareLabChart(target: string, frame: LabFrame): Promise<boolean> {
     if (!this.physicsLabOpen || (target !== 'lab' && target !== 'cloud') || this.scanBackground ||
       !this.labShareAvailable(target)) return Promise.resolve(false);
+    if (target === 'cloud') this.stopCloudScreen();
     this.stopLabPairing();
     this.physicsPairFrame = frame;
     return new Promise<boolean>((resolve) => {
@@ -8352,7 +8388,7 @@ struct Index {
   private overlayBlocksInk(): boolean {
     return this.toolsOpen || this.libraryOpen || this.mobileSheet.length > 0 || this.inkCastPanelOpen || this.constructionOpen
       || this.scanOpen || this.physicsLabOpen || this.plotOpen || this.formulaOpen || this.assistantLibraryOpen || this.assistantPicture.length > 0
-      || this.assistantAttachBusy || this.cloudOpen || this.cloudWatchOpen || this.toolPresetOpen
+      || this.assistantAttachBusy || this.cloudOpen || this.cloudWatchOpen || this.cloudScreenModal || this.toolPresetOpen
       || this.pdfOrganizerOpen || this.pdfExportBusy
       || this.windowFollowOpen || this.mcpOpen
       || this.coursewarePasswordOpen
@@ -11951,15 +11987,31 @@ struct Index {
       return;
     }
     if (id === 'boardCloud') {
+      this.stopCloudScreen();
       this.toolsOpen = false;
       this.cloudOpen = true;
       return;
     }
     if (id === 'watchCloudPresentation') {
       if (!this.cloudWatchAvailable() || this.scanBackground) return;
+      this.stopCloudScreen();
       this.controller.FlushTouchLift();
       this.toolsOpen = false;
       this.cloudWatchOpen = true;
+      return;
+    }
+    if (id === 'publishCloudScreen') {
+      if (!this.cloudScreenAvailable() || this.scanBackground) return;
+      this.controller.FlushTouchLift();
+      this.toolsOpen = false;
+      if (!this.cloudScreenOpen) {
+        this.closeBoardCloud();
+        if (this.cloudWatchOpen) this.cloudViewerNavigation.suspend();
+        this.cloudWatchOpen = false;
+        if (this.physicsCloudOpen || this.physicsCloud !== null) this.stopLabPairing(true);
+        this.cloudScreenModal = true;
+        this.cloudScreenOpen = true;
+      }
       return;
     }
     if (id === 'boardLibrary') {

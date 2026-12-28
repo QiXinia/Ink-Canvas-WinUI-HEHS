@@ -208,6 +208,7 @@ export struct PhoneWorkspace {
     }
     const tools: PhoneTool[] = [];
     tools.push(new PhoneTool('watchCloudPresentation', t('app.presentation.cloudWatch'), WindowsGlyph.Video));
+    tools.push(new PhoneTool('publishCloudScreen', t('app.presentation.cloudPublish'), WindowsGlyph.Share));
     const shown = this.layout().compact ? this.layout().tools : ['pen', 'highlighter', 'shapes', 'undo', 'redo', 'select', 'mouse'];
     if (this.writingBar && this.mode === 'board') {
       if (this.widthVp >= 1100) shown.push('insertImage', 'laser');

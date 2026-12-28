@@ -15,6 +15,7 @@ export function mobilePluginForCommand(command: string): string {
   switch (command) {
     case 'inkCast': return PLUGIN_INKCAST;
     case 'boardCloud':
+    case 'publishCloudScreen':
     case 'watchCloudPresentation': return PLUGIN_CLOUD;
     case 'geometryConstruction': return PLUGIN_GEOMETRY;
     case 'visualizer': return PLUGIN_VISUALIZER;

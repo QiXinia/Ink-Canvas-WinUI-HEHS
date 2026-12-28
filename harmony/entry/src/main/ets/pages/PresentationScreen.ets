@@ -7,6 +7,8 @@ import screenCapture from 'libinkcanvas_presentation.so';
 import type { PresentationScreenFrame } from 'libinkcanvas_presentation.so';
 import { INKCAST_SCREEN_BYTES, validPresentationJpeg } from './InkCastPresentationWire';
 
+let activeScreen: PresentationScreen | null = null;
+
 export class PresentationScreen {
   private timer: number = -1;
   private generation: number = 0;
@@ -64,21 +66,24 @@ export class PresentationScreen {
   }
 
   private startNative(): number {
+    if (activeScreen !== null) return -1;
     this.captureVersion++;
     let result = -1;
     try { result = screenCapture.start(this.width, this.height); } catch {}
     if (DEBUG) hilog.info(0, 'InkScreen', 'capture start width=%{public}d height=%{public}d result=%{public}d',
       this.width, this.height, result);
     this.ownsCapture = result === 0;
+    if (this.ownsCapture) activeScreen = this;
     this.startedAt = Date.now();
     this.waitingFrame = this.ownsCapture;
     return result;
   }
 
   private stopNative(): void {
-    if (!this.ownsCapture) return;
+    if (activeScreen !== this) return;
     this.captureVersion++;
     this.ownsCapture = false;
+    activeScreen = null;
     try { screenCapture.stop(); } catch {}
   }
 
