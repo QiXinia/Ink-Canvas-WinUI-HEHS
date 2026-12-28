@@ -1,11 +1,24 @@
 // @parity src/InkCanvas.Ink/Rendering/InkSceneRenderer.cs（ArkUI Canvas 实现）
 // 已提交墨迹保留在底层 Canvas，活动层只重画变化笔段及其相交内容。
-import { InkWashChunk, WASH_OPACITY } from '@inkcanvas/core';
-import { DrawCommand, Invalidation, InkRenderer, InkScene, LaserPoint, LiveInkFrame } from '@inkcanvas/ink';
+import { WASH_OPACITY } from '@inkcanvas/core';
+import type { InkWashChunk } from '@inkcanvas/core';
+import type { DrawCommand, Invalidation, InkRenderer, InkScene, LaserPoint, LiveInkFrame } from '@inkcanvas/ink';
+import type { image } from '@kit.ImageKit';
 
 const MATRIX_EPSILON: number = 1e-6;
 const WORLD_BOX_PADDING_VP: number = 1;
 const SCREEN_BOX_PADDING_VP: number = 1.5;
+
+export interface CanvasRasterLayer {
+  Before: number;
+  Pixels: image.PixelMap;
+  Left: number;
+  Top: number;
+  Width: number;
+  Height: number;
+  Alpha: number;
+  Transform: number[] | null;
+}
 
 export class CanvasInkRenderer implements InkRenderer {
   readonly Kind: string = 'arkui-canvas';
@@ -17,6 +30,7 @@ export class CanvasInkRenderer implements InkRenderer {
   private cachedView: number[] | null = null;
   private cachedClip: number[] | null = null;
   private cachedCommands: DrawCommand[] = [];
+  private cachedRaster: CanvasRasterLayer[] = [];
   private previousLive: LiveInkFrame | null = null;
   private previousOverlay: number[] | null = null;
   private previousSelection: boolean = false;
@@ -69,13 +83,14 @@ export class CanvasInkRenderer implements InkRenderer {
     this.cachedView = null;
     this.cachedClip = null;
     this.cachedCommands = [];
+    this.cachedRaster = [];
     this.previousLive = null;
     this.previousOverlay = null;
     this.previousSelection = false;
     this.previousMarquee = null;
   }
 
-  render(scene: InkScene, invalidation: Invalidation): void {
+  render(scene: InkScene, invalidation: Invalidation, raster: CanvasRasterLayer[] = []): void {
     void invalidation;
     if (this.widthVp <= 0 || this.heightVp <= 0) return;
 
@@ -84,7 +99,7 @@ export class CanvasInkRenderer implements InkRenderer {
     const clipChanged = this.cachedClip !== clip && (this.cachedClip === null || clip === null ||
       this.cachedClip.some((value: number, index: number) => value !== clip[index]));
     const viewChanged = this.cachedView === null || !CanvasInkRenderer.viewsEqual(this.cachedView, view) || clipChanged;
-    const start = viewChanged ? -1 : this.appendStart(scene.Committed);
+    const start = viewChanged || !this.rasterMatches(raster) ? -1 : this.appendStart(scene.Committed);
     if (start < scene.Committed.length || start === -1) {
       const context = this.committedLayer;
       if (start === -1) {
@@ -95,13 +110,43 @@ export class CanvasInkRenderer implements InkRenderer {
       context.setTransform(1, 0, 0, 1, 0, 0);
       if (clip !== null) this.clipBounds(context, clip);
       context.setTransform(view[0], view[1], view[2], view[3], view[4], view[5]);
-      CanvasInkRenderer.drawCommands(context, scene.Committed, Math.max(0, start));
+      if (start < 0 && raster.length > 0) this.drawMixed(context, scene.Committed, raster);
+      else CanvasInkRenderer.drawCommands(context, scene.Committed, Math.max(0, start));
       context.restore();
     }
     if (viewChanged) this.cachedView = view.slice();
     this.cachedClip = clip;
     this.cachedCommands = scene.Committed;
+    this.cachedRaster = raster;
     this.renderActiveLayer(scene, viewChanged);
+  }
+
+  private rasterMatches(raster: CanvasRasterLayer[]): boolean {
+    if (raster === this.cachedRaster) return true;
+    if (raster.length !== this.cachedRaster.length) return false;
+    return raster.every((layer: CanvasRasterLayer, i: number): boolean => {
+      const previous = this.cachedRaster[i];
+      const m = layer.Transform;
+      const p = previous.Transform;
+      return layer.Before === previous.Before && layer.Pixels === previous.Pixels && layer.Left === previous.Left &&
+        layer.Top === previous.Top && layer.Width === previous.Width && layer.Height === previous.Height &&
+        layer.Alpha === previous.Alpha && (m === p || (m !== null && p !== null && CanvasInkRenderer.viewsEqual(m, p)));
+    });
+  }
+
+  private drawMixed(context: CanvasRenderingContext2D, commands: DrawCommand[], raster: CanvasRasterLayer[]): void {
+    let start = 0;
+    for (const layer of raster) {
+      CanvasInkRenderer.drawCommands(context, commands, start, layer.Before);
+      const m = layer.Transform;
+      context.save();
+      if (m !== null) context.transform(m[0], m[1], m[2], m[3], m[4], m[5]);
+      context.globalAlpha = layer.Alpha;
+      context.drawImage(layer.Pixels, layer.Left, layer.Top, layer.Width, layer.Height);
+      context.restore();
+      start = layer.Before;
+    }
+    CanvasInkRenderer.drawCommands(context, commands, start);
   }
 
   private appendStart(commands: DrawCommand[]): number {
@@ -272,8 +317,9 @@ export class CanvasInkRenderer implements InkRenderer {
     context.restore();
   }
 
-  static drawCommands(context: CanvasRenderer, commands: DrawCommand[], start: number = 0): void {
-    for (let i = start; i < commands.length; i++) {
+  static drawCommands(context: CanvasRenderer, commands: DrawCommand[], start: number = 0,
+    end: number = commands.length): void {
+    for (let i = start; i < end; i++) {
       const command = commands[i];
       if (command.Wash) {
         CanvasInkRenderer.drawWash(context, command.Wash, command.Color);

@@ -62,6 +62,7 @@ import {
   saveLibraryBoard
 } from '@inkcanvas/platform';
 import type { AssistantStream } from '@inkcanvas/platform';
+import type { CanvasRasterLayer } from '@inkcanvas/platform';
 import {
   FloatingBar,
   PenPalette,
@@ -190,7 +191,8 @@ import type { AppSettings, AdvancedTouchInput } from '@inkcanvas/core';
 import type { AiRegion, AiInkSummary, AiRecognizeResult, LectureNotes, LectureNoteCard, ShapeSnapOption } from '@inkcanvas/core';
 import { CoursewareSession, CountdownEngine, LotteryEngine, BoardDocument, BoardBackground, renderMatrix4Values, applyReplaceRules, lotteryDisplayName, lotteryFlicker, lotterySplitGroups, appendTransform, transformedBounds, snapshotGeometry, recordTransform, BoardSelectionElement, parseRoster } from '@inkcanvas/features';
 import { CoursewareRecovery } from '@inkcanvas/features';
-import type { BoardAsset, BoardPageInput, ElementGeometry } from '@inkcanvas/features';
+import { planBoardPaint } from '@inkcanvas/features';
+import type { BoardAsset, BoardPageInput, BoardPaintOrder, ElementGeometry } from '@inkcanvas/features';
 import { ReplayClock } from '@inkcanvas/core';
 import { BoardArchive, identityMatrix, matrixFromArray, Matrix3x2, multiplyMatrix, invertMatrix } from '@inkcanvas/core';
 import { backgroundName, boardPaper, createDefaultPlotDefinition, plotInk, PLOT_WIDTH, PLOT_HEIGHT } from '@inkcanvas/features';
@@ -322,6 +324,21 @@ interface PdfReadingImage {
 interface BoardImageCacheEntry {
   data: string;
   pixelMap: image.PixelMap;
+}
+
+interface BoardPaintFrame {
+  ink: DrawCommand[];
+  raster: CanvasRasterLayer[];
+}
+
+interface BoardPaintCache {
+  document: InkDocument;
+  version: number;
+  layers: number;
+  revision: number;
+  order: BoardPaintOrder;
+  frame: BoardPaintFrame | null;
+  smooth: boolean;
 }
 
 interface UiPrefs {
@@ -817,6 +834,7 @@ struct Index {
   private confirmAction: (() => void) | null = null;
   private mediaPaths: Map<string, string> = new Map<string, string>();
   private boardPixelMaps: Map<string, BoardImageCacheEntry> = new Map<string, BoardImageCacheEntry>();
+  private boardPaintCache: BoardPaintCache | null = null;
   // 视频进度保持：切页/退出时记录 currentTime，回到该页 onPrepared 恢复。
   private videoControllers: Map<string, VideoController> = new Map<string, VideoController>();
   private videoPositions: Map<string, number> = new Map<string, number>();
@@ -6054,6 +6072,7 @@ struct Index {
   }
 
   private releaseBoardPixelMaps(): void {
+    this.boardPaintCache = null;
     this.boardPixelMaps.forEach((entry: BoardImageCacheEntry) => {
       void entry.pixelMap.release().catch(() => {});
     });
@@ -6219,14 +6238,15 @@ struct Index {
   }
 
   private addBoardMedia(id: string, extension: string, data: string, type: string, width: number, height: number,
-    video: boolean, metadata?: string, preparedImage?: image.PixelMap): BoardAsset {
+    video: boolean, metadata?: string, preparedImage?: image.PixelMap, aboveInk: boolean = false): BoardAsset {
     const page = this.board.Current;
     const area = this.boardArea();
     const center = transformPointByMatrix(invertMatrix(this.controller.ViewTransform), area.centerX, area.centerY);
     const box = fitBoardMedia(width, height, center.X, center.Y, area.width, area.height, this.viewScale());
     const inserted: BoardAsset = {
       Id: id, Name: id + '.' + extension, Data: data, ContentType: type, Metadata: metadata,
-      Left: box.left, Top: box.top, Width: box.width, Height: box.height, LayerOrder: null,
+      Left: box.left, Top: box.top, Width: box.width, Height: box.height,
+      LayerOrder: aboveInk ? this.controller.NextLayerOrder() : null,
       NaturalWidth: width, NaturalHeight: height, Opacity: 1, Transform: null
     };
     const assets = (): BoardAsset[] => video ? page.Media : page.Images;
@@ -6242,6 +6262,7 @@ struct Index {
         if (index >= 0) assets().splice(index, 1);
       }
     });
+    this.controller.MarkLayerOrderDirty();
     this.boardImagesVersion++;
     this.refreshScene();
     return inserted;
@@ -6372,7 +6393,7 @@ struct Index {
       if (!this.physicsLabOpen || !this.boardOpen || this.physicsEditing !== editing) return false;
       if (editing === null) {
         this.physicsPendingSelection = this.addBoardMedia('lab-' + util.generateRandomUUID(), 'png', encoded, 'image/png', size.width, size.height,
-          false, metadata, prepared);
+          false, metadata, prepared, true);
         prepared = null;
       } else {
         const page = this.board.Current;
@@ -6873,44 +6894,56 @@ struct Index {
     this.controller.RecolorSelection(InkColor.fromPackedArgb(packed));
   }
 
-  // D1：画板元素按 DrawingObjects 层序渲染（墨迹仍整体画在独立画布——单画布架构下的
-  // 已记录简化；元素间 z 序完整保留）。空层序时回退 图片→视频 页序。
   private orderedBoardAssets(revision: number): BoardAsset[] {
-    void revision;
-    const images = this.board.Current.Images;
-    const media = this.board.Current.Media;
-    const byId = new Map<string, BoardAsset>();
-    for (let i = 0; i < images.length; i++) {
-      byId.set(images[i].Id, images[i]);
+    return this.boardPaintOrder(revision).order.native;
+  }
+
+  private boardPaintOrder(revision: number = this.boardImagesVersion): BoardPaintCache {
+    const page = this.board.Current;
+    const document = page.Document;
+    const existing = this.boardPaintCache;
+    if (existing !== null && existing.document === document && existing.version === document.Version &&
+      existing.layers === this.controller.LayerVersion && existing.revision === revision) return existing;
+    const next: BoardPaintCache = {
+      document: document, version: document.Version, layers: this.controller.LayerVersion, revision: revision,
+      order: planBoardPaint(this.controller.DrawingObjects, page.Images, page.Media), frame: null, smooth: false
+    };
+    this.boardPaintCache = next;
+    return next;
+  }
+
+  private boardPaintFrame(visible: InkStroke[] | null, preview: boolean): BoardPaintFrame {
+    const cache = this.boardPaintOrder();
+    const animate = this.controller.DotAnimations.length > 0;
+    const reusable = visible === null && !preview && !animate;
+    if (reusable && cache.frame !== null && cache.smooth === this.inkSmoothEnabled) return cache.frame;
+    const frame: BoardPaintFrame = { ink: [], raster: [] };
+    this.committedCommands.updateDocument(cache.document);
+    const playback = new Map<string, InkStroke>();
+    for (const stroke of visible ?? []) playback.set(stroke.Id, stroke);
+    const before: number[] = [];
+    for (const original of cache.order.strokes) {
+      before.push(frame.ink.length);
+      const stroke = visible === null ? original : playback.get(original.Id);
+      if (stroke === undefined || (animate && visible === null && this.controller.IsAnimatingDot(stroke))) continue;
+      const transform = preview && this.controller.IsPreviewStroke(stroke) ? this.controller.SelectionPreviewTransform : null;
+      frame.ink.push(visible === null ? this.committedCommands.get(stroke, this.inkSmoothEnabled, transform) :
+        sceneCommandForStroke(stroke, this.inkSmoothEnabled, transform));
     }
-    for (let i = 0; i < media.length; i++) {
-      byId.set(media[i].Id, media[i]);
+    before.push(frame.ink.length);
+    for (const item of cache.order.raster) {
+      const asset = item.asset;
+      const bitmap = this.decodeBoardAsset(asset);
+      if (bitmap === null) continue;
+      frame.raster.push({ Before: before[item.before], Pixels: bitmap, Left: asset.Left, Top: asset.Top,
+        Width: asset.Width, Height: asset.Height, Alpha: Math.max(0, Math.min(1, asset.Opacity ?? 1)),
+        Transform: asset.Transform?.slice() ?? null });
     }
-    const result: BoardAsset[] = [];
-    const objects = this.controller.DrawingObjects;
-    for (let i = 0; i < objects.length; i++) {
-      const element = objects[i].Element;
-      if (element !== null && element.isPresent()) {
-        const asset = byId.get(element.id());
-        if (asset !== undefined) {
-          result.push(asset);
-          byId.delete(element.id());
-        }
-      }
+    if (reusable) {
+      cache.frame = frame;
+      cache.smooth = this.inkSmoothEnabled;
     }
-    // 未入层序体系（无 GetSelectableElements 数据）的剩余元素按页序补尾。
-    const rest: BoardAsset[] = [];
-    for (let i = 0; i < images.length; i++) {
-      if (byId.has(images[i].Id)) {
-        rest.push(images[i]);
-      }
-    }
-    for (let i = 0; i < media.length; i++) {
-      if (byId.has(media[i].Id)) {
-        rest.push(media[i]);
-      }
-    }
-    return result.concat(rest);
+    return frame;
   }
 
   // 应用触摸校准：乘数 = 目标参考宽度 / 平均接触宽度，写入 advanced.touchMultiplier。
@@ -8564,6 +8597,7 @@ struct Index {
         appendTransform(this.dragBefore.Transform, [1, 0, 0, 1, dx, dy]);
       if (type === TouchType.Move) {
         this.boardImagesVersion++;
+        this.refreshScene();
         return true;
       }
     }
@@ -8572,6 +8606,7 @@ struct Index {
       const tapped = type === TouchType.Up && Math.hypot(x - this.dragStartX, y - this.dragStartY) < 8 &&
         isLabChartMetadata(chart.Metadata ?? '');
       this.finishImageDrag(type === TouchType.Up);
+      this.refreshScene();
       if (tapped) {
         const now = Date.now();
         if (chart === this.physicsLastTap && now - this.physicsLastTapTime < 440) {
@@ -8600,7 +8635,9 @@ struct Index {
   }
 
   private hitBoardImage(x: number, y: number): BoardAsset | null {
-    const images = this.board.Current.Images;
+    const order = this.boardPaintOrder().order;
+    const images = order.native.filter((asset: BoardAsset): boolean => this.board.Current.Images.includes(asset))
+      .concat(order.raster.map(item => item.asset));
     for (let i = images.length - 1; i >= 0; i--) {
       const asset = images[i];
       if (hitBoardFrame(asset.Left, asset.Top, asset.Width, asset.Height, asset.Transform, this.boardView, x, y)) {
@@ -8627,6 +8664,7 @@ struct Index {
     if (this.boardOpen) {
       this.syncBoardLayers();
       this.refreshNativeBoardObjects(true);
+      this.refreshScene();
     }
   }
 
@@ -8638,6 +8676,7 @@ struct Index {
     if (this.boardOpen) {
       this.syncBoardLayers();
       this.refreshNativeBoardObjects(true);
+      this.refreshScene();
     }
   }
 
@@ -8682,7 +8721,12 @@ struct Index {
     const playback = this.replayOpen ? this.controller.Playback : null;
     const previewActive = this.controller.PreviewStrokes !== null;
     let committed: DrawCommand[] = [];
-    if (!hiddenInk) {
+    let raster: CanvasRasterLayer[] = [];
+    if (this.boardOpen) {
+      const frame = this.boardPaintFrame(playback?.VisibleStrokes ?? null, previewActive);
+      committed = frame.ink;
+      raster = frame.raster;
+    } else if (!hiddenInk) {
       if (playback === null && !previewActive && this.controller.DotAnimations.length === 0) {
         committed = this.committedCommands.forDocument(document, this.inkSmoothEnabled, this.controller.LayerVersion);
       } else {
@@ -8736,7 +8780,7 @@ struct Index {
     scene.LiveInk = this.liveCommands.get(this.controller.ActiveStroke, this.inkSmoothEnabled);
     scene.Laser = this.controller.LaserTrail;
     const renderStart = this.renderHudOpen ? Date.now() : 0;
-    this.renderer.render(scene, Invalidation.full());
+    this.renderer.render(scene, Invalidation.full(), raster);
     if (this.renderHudOpen) this.sampleRenderHud(renderStart, document.Count, committed.length);
     this.drawLassoOverlay();
     this.drawDotAnimations();

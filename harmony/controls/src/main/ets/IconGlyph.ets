@@ -364,7 +364,7 @@ export function symbolForTool(id: string): string {
   if (id === 'shareCanvas') return 'picture';
   if (id === 'physicsLab') return 'timer';
   if (id === 'smartScriptPage') return 'square_and_pencil';
-  if (id === 'smartScriptSettings') return 'settings';
+  if (id === 'smartScriptSettings') return 'sparkles';
   if (id === 'fitContent') return 'viewfinder';
   if (id === 'scoreboard') return 'doc_text';
   if (id === 'saveAnnotatedPdf' || id === 'saveBoardPage' || id === 'saveBoard' || id === 'saveUink' || id === 'saveEnb') return 'save';
@@ -395,7 +395,7 @@ export function fluentCodepointForTool(id: string): number {
     case 'countdown': return WindowsGlyph.TimerWpf;
     case 'physicsLab': return WindowsGlyph.TimerWpf;
     case 'smartScriptPage': return WindowsGlyph.PenWpf;
-    case 'smartScriptSettings': return WindowsGlyph.Settings;
+    case 'smartScriptSettings': return WindowsGlyph.Assistant;
     case 'fitContent': return WindowsGlyph.FitPage;
     case 'replay': return WindowsGlyph.ReplayWpf;
     case 'guide': return WindowsGlyph.GuideWpf;

@@ -554,11 +554,20 @@ export struct InkCastPanel {
     try { void this.transport?.present(inkCastPresentationPacket(6, bytes.buffer)); } catch {}
   }
 
+  private pairingTitle(): string {
+    switch (this.chosenPresentation || this.presentationOnly) {
+      case 'screen': return t('app.presentation.screenShare');
+      case 'project': return t('app.presentation.viewWindows');
+      case 'lab': return t('app.presentation.labTitle');
+      default: return t(this.pageMode ? 'app.inkCast.pages' : 'app.inkCast.title');
+    }
+  }
+
   @Builder
   private PairingControls() {
-    Text(t(this.chosenPresentation === 'screen' ? 'app.presentation.screenHint' :
-      this.chosenPresentation === 'project' ? 'app.presentation.projectHint' :
-      this.chosenPresentation === 'lab' ? 'app.presentation.labHint' : this.mediaMode || this.liveMode ? 'app.inkCast.mediaHint' :
+    Text(t(this.chosenPresentation === 'screen' ? 'app.presentation.mobileScreenHint' :
+      this.chosenPresentation === 'project' ? 'app.presentation.mobileProjectHint' :
+      this.chosenPresentation === 'lab' ? 'app.presentation.mobileLabHint' : this.mediaMode || this.liveMode ? 'app.inkCast.mediaHint' :
       this.pageMode ? 'app.inkCast.pageHint' : 'app.inkCast.pairHint')).width('100%')
       .fontSize(14).fontColor(this.dark ? '#CBD5E1' : '#475569')
     if (!this.transferring) {
@@ -630,7 +639,7 @@ export struct InkCastPanel {
   @Builder
   private PresentationControls() {
     Row({ space: 8 }) {
-      Text(t(this.presenting === 'screen' ? 'app.presentation.screenShare' : 'app.presentation.screenReceive'))
+      Text(t(this.presenting === 'screen' ? 'app.presentation.screenShare' : 'app.presentation.viewWindows'))
         .layoutWeight(1).fontSize(18).fontWeight(FontWeight.Medium).fontColor(this.dark ? Color.White : '#172033')
       if (this.presenting === 'screen' && this.screenStarted) {
         Button(t(this.paused ? 'app.presentation.resume' : 'app.presentation.pause')).constraintSize({ minHeight: 44 })
@@ -644,7 +653,7 @@ export struct InkCastPanel {
     if (this.presenting === 'project') {
       if (this.projected !== null) {
         Image(this.projected).width('100%').layoutWeight(1).objectFit(ImageFit.Contain)
-          .accessibilityText(t('app.presentation.screenReceive'))
+          .accessibilityText(t('app.presentation.viewWindows'))
       } else {
         Text(t('app.presentation.noData')).fontSize(15).fontColor(this.dark ? '#CBD5E1' : '#475569')
           .width('100%').layoutWeight(1).textAlign(TextAlign.Center)
@@ -673,7 +682,7 @@ export struct InkCastPanel {
         })
       } else {
       Row({ space: 8 }) {
-        Text(this.pageMode ? t('app.inkCast.pages') : t('app.inkCast.title')).fontSize(18).fontWeight(FontWeight.Medium)
+        Text(this.pairingTitle()).fontSize(18).fontWeight(FontWeight.Medium)
           .fontColor(this.dark ? Color.White : Color.Black).layoutWeight(1)
         Button(this.pageIndex ? t('controls.desktopMcp.disconnect') : t('dialogs.common.close'))
           .constraintSize({ minHeight: 44 }).onClick(() => { this.stopPairing(); this.onClose(); })

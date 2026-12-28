@@ -50,6 +50,9 @@ export class InkReplaySession {
       const take = Math.min(Math.max(Math.trunc(source.Count * (elapsedMs - start) / Math.max(1, end - start)), Math.min(1, source.Count)), source.Count);
       if (this.partialIndex !== i) {
         this.partial = new InkStroke(source.Attributes.clone());
+        this.partial.Id = source.Id;
+        this.partial.LayerOrder = source.LayerOrder;
+        this.partial.InkLayerIndex = source.InkLayerIndex;
         this.partialIndex = i;
       }
       if (this.partial !== null && this.partial.Count !== take) {
@@ -78,6 +81,9 @@ export class InkReplaySession {
       const fraction = (elapsedMs - start) / Math.max(1, end - start);
       const take = Math.max(1, Math.trunc(src.Count * fraction));
       const partial = new InkStroke(src.Attributes.clone());
+      partial.Id = src.Id;
+      partial.LayerOrder = src.LayerOrder;
+      partial.InkLayerIndex = src.InkLayerIndex;
       partial.restorePoints(src.Points.slice(0, take));
       result.push(partial);
     }

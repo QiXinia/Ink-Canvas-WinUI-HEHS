@@ -3,6 +3,8 @@ export { MobilePlugins } from './src/main/ets/plugins/GeneratedPluginCatalog';
 export type { MobilePlugin, MobileDependency } from './src/main/ets/plugins/GeneratedPluginCatalog';
 export { planBoardCapture } from './src/main/ets/board/BoardCapture';
 export type { BoardCapturePlan } from './src/main/ets/board/BoardCapture';
+export { planBoardPaint } from './src/main/ets/board/BoardPaintOrder';
+export type { BoardPaintOrder } from './src/main/ets/board/BoardPaintOrder';
 export {
   readTransform,
   readTransformArray,

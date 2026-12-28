@@ -607,7 +607,7 @@ export struct PhoneWorkspace {
 
   private handwritingTools(): PhoneTool[] {
     if (!this.allowInkCommands) return [];
-    return [new PhoneTool('smartScriptSettings', t('settings.writing.smartScript.title'), WindowsGlyph.Settings),
+    return [new PhoneTool('smartScriptSettings', t('settings.writing.smartScript.title'), WindowsGlyph.Assistant),
       new PhoneTool('smartScriptPage', t('app.smartScript.refinePage'), WindowsGlyph.PenWpf)];
   }
 

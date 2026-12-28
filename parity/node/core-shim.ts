@@ -3,6 +3,7 @@
 export const MODULE: string = 'core';
 export { BoardArchive } from '../../harmony/core/src/main/ets/persistence/BoardArchive';
 export { MAX_BOARD_BYTES, readBoardZip } from '../../harmony/core/src/main/ets/persistence/BoardZip';
+export { AI_CARD_CONTENT_TYPE } from '../../harmony/core/src/main/ets/assistant/PasteBackModel';
 export { FORMULA_MAX_EDITABLE, FORMULA_MAX_LENGTH } from '../../harmony/core/src/main/ets/assistant/FormulaSymbols';
 export { compressTargetSize } from '../../harmony/core/src/main/ets/imaging/CompressMath';
 export { InkPoint } from '../../harmony/core/src/main/ets/ink/InkPoint';

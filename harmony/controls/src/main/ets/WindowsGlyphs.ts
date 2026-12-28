@@ -35,6 +35,7 @@ export enum WindowsGlyph {
   Calculator = 0xE247,
   Share = 0xF6B9,
   Agent = 0xF1F9,
+  Assistant = 0xEB3D,
   SlideList = 0xF6F3,
   Close = 0xF36A,
   AddPage = 0xE4E8,
