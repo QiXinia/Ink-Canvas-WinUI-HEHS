@@ -34,23 +34,28 @@ internal sealed class InkCastPresentationWindow : Window
     private readonly WrapPanel _tools = new() { Spacing = 8 };
     private readonly CancellationTokenSource _lifetime = new();
     private readonly TouchIconButton _freeze, _pen, _marker, _eraser, _undo;
-    private readonly Button _insert, _openPdf, _insertPdf;
+    private readonly Button _insert, _insertAnnotations, _openPdf, _insertPdf;
     private readonly Button _disconnect, _fullScreen;
     private readonly bool _screen;
+    private readonly Func<bool> _hasRoute;
+    private readonly InkCastRemoteImageState _remote;
     private InkCastPresentation _pdf;
     private ImageFrame _frame;
     private string _name;
-    private bool _live, _frozen, _closed, _busy;
+    private bool _frozen, _closed, _busy, _annotationsOnly;
 
     private sealed record ImageFrame(byte[] Pixels, int Width, int Height);
+    internal bool HasDetachedAnnotations => _annotationsOnly && (_controller.Document.Strokes.Count > 0 || _controller.HasActiveInteraction);
 
-    internal InkCastPresentationWindow(ICanvasToolsHost host, CanvasToolTarget target, bool live, bool screen = false, Action disconnect = null)
+    internal InkCastPresentationWindow(ICanvasToolsHost host, CanvasToolTarget target, bool live, bool screen = false,
+        Action disconnect = null, Func<bool> hasRoute = null)
     {
         _host = host;
         _target = target;
         _actions = host as IInkCastPresentationHost;
-        _live = live;
         _screen = screen;
+        _hasRoute = hasRoute;
+        _remote = new(live ? (screen ? InkCastContent.ScreenJpeg : InkCastContent.LiveJpeg) : null);
         Title = Loc.T(screen ? "app.presentation.screenShare" : live ? "app.inkCast.live" : "app.inkCast.media");
         _controller.ConfigurePenColors(new InkColor(255, 237, 53, 48), new InkColor(255, 255, 216, 48));
         _controller.ConfigureGestures(zoom: false, translate: false, rotate: false);
@@ -64,6 +69,7 @@ internal sealed class InkCastPresentationWindow : Window
         _eraser = AddTool(Glyphs.Eraser, "board.toolbar.eraser", () => SetTool(InkTool.Eraser));
         _undo = AddTool(Glyphs.Undo, "board.toolbar.undo", () => { _controller.Undo(); return Task.CompletedTask; });
         _insert = Add("app.construction.insertBoard", InsertImageAsync);
+        _insertAnnotations = Add("app.inkCast.insertAnnotations", InsertAnnotationsAsync);
         _openPdf = Add("app.inkCast.openReceivedPdf", OpenPdfAsync);
         _insertPdf = Add("app.inkCast.insertReceivedPdf", ImportPdfAsync);
         if (disconnect is not null)
@@ -101,9 +107,11 @@ internal sealed class InkCastPresentationWindow : Window
         if (_fullScreen is not null)
             PresentationFullScreen.Attach(this, frame, _fullScreen,
                 fullScreen => preview.StretchDirection = fullScreen ? StretchDirection.Both : StretchDirection.DownOnly);
+        _controller.Document.Changed += Refresh;
         Closed += (_, _) =>
         {
             _closed = true;
+            _controller.Document.Changed -= Refresh;
             _lifetime.Cancel();
             _lifetime.Dispose();
             _pdf = null;
@@ -161,18 +169,18 @@ internal sealed class InkCastPresentationWindow : Window
 
     private void Refresh()
     {
-        bool annotate = _frame is not null && (!_live || _frozen);
+        bool annotate = _annotationsOnly || (_frame is not null && (!_remote.IsLive || _frozen));
         _ink.IsHitTestVisible = annotate && !_busy;
-        _freeze.Visibility = _live ? Visibility.Visible : Visibility.Collapsed;
+        _freeze.Visibility = _remote.IsLive ? Visibility.Visible : Visibility.Collapsed;
         _freeze.Glyph = _frozen ? Glyphs.Play : Glyphs.Pause;
         _freeze.Label = Loc.T(_frozen ? "modules.other.visualizer.toolbar.resumeLive" : "modules.other.visualizer.toolbar.freeze");
         AutomationProperties.SetName(_freeze, _freeze.Label);
         _freeze.IsEnabled = _frame is not null && !_busy;
-        if (_disconnect is not null) _disconnect.IsEnabled = _live;
+        if (_disconnect is not null) _disconnect.IsEnabled = _remote.IsLive;
         _pen.IsSelected = annotate && _controller.Tool == InkTool.Pen;
         _marker.IsSelected = annotate && _controller.Tool == InkTool.Highlighter;
         _eraser.IsSelected = annotate && _controller.Tool == InkTool.Eraser;
-        foreach (var button in new Button[] { _pen, _marker, _eraser, _undo, _insert })
+        foreach (var button in new Button[] { _pen, _marker, _eraser, _undo })
         {
             button.Visibility = _pdf is null ? Visibility.Visible : Visibility.Collapsed;
             button.IsEnabled = annotate && !_busy;
@@ -182,12 +190,16 @@ internal sealed class InkCastPresentationWindow : Window
             button.Visibility = _pdf is not null ? Visibility.Visible : Visibility.Collapsed;
             button.IsEnabled = !_busy && _actions is not null;
         }
-        _insert.IsEnabled &= _actions is not null && _target?.Kind == "board";
+        _insert.Visibility = _pdf is null && !_remote.Discarded ? Visibility.Visible : Visibility.Collapsed;
+        _insert.IsEnabled = _frame is not null && annotate && !_busy && _actions is not null && _target?.Kind == "board";
+        _insertAnnotations.Visibility = _annotationsOnly && _target?.Kind == "board" ? Visibility.Visible : Visibility.Collapsed;
+        _insertAnnotations.IsEnabled = !_busy && _controller.Document.Strokes.Count > 0;
     }
 
     internal async Task ShowAsync(InkCastPresentation item, CancellationToken token)
     {
-        if (_closed) throw new OperationCanceledException(token);
+        token.ThrowIfCancellationRequested();
+        if (_closed || !_remote.Accepts(item.Kind) || !CheckRemoteRoute()) return;
         if (item.Kind == InkCastContent.Pdf)
         {
             _pdf = item;
@@ -196,38 +208,45 @@ internal sealed class InkCastPresentationWindow : Window
             return;
         }
         if (_frozen || _busy) return;
-        var frame = await DecodeAsync(item, token);
+        using var work = CancellationTokenSource.CreateLinkedTokenSource(token, _lifetime.Token);
+        var frame = await DecodeAsync(item, work.Token);
         using var bitmap = SoftwareBitmap.CreateCopyFromBuffer(frame.Pixels.AsBuffer(),
             BitmapPixelFormat.Bgra8, frame.Width, frame.Height, BitmapAlphaMode.Premultiplied);
         var source = new SoftwareBitmapSource();
-        await source.SetBitmapAsync(bitmap).AsTask(token);
-        token.ThrowIfCancellationRequested();
-        var liveKind = _screen ? InkCastContent.ScreenJpeg : InkCastContent.LiveJpeg;
-        if (_closed || _frozen || _busy || (_screen && !_live) || (_live && item.Kind != liveKind)) return;
+        await source.SetBitmapAsync(bitmap).AsTask(work.Token);
+        work.Token.ThrowIfCancellationRequested();
+        if (_closed || _frozen || _busy || !_remote.Accepts(item.Kind) || !CheckRemoteRoute()) return;
         _frame = frame;
-        _name = _live ? Title : Path.GetFileNameWithoutExtension(item.Name);
+        _name = _remote.IsLive ? Title : Path.GetFileNameWithoutExtension(item.Name);
         _stage.Width = 960f * frame.Width / Math.Max(frame.Width, frame.Height);
         _stage.Height = 960f * frame.Height / Math.Max(frame.Width, frame.Height);
         _image.Source = source;
-        _status.Text = _live ? Loc.T(_screen ? "app.presentation.screenShare" : "app.inkCast.liveRunning") : item.Name;
+        _status.Text = _remote.IsLive ? Loc.T(_screen ? "app.presentation.screenShare" : "app.inkCast.liveRunning") : item.Name;
         Refresh();
     }
 
     internal void StreamEnded(string status = null, bool discard = false)
     {
-        if (_closed || (!_live && !discard)) return;
-        _live = false;
+        if (_closed || !_remote.End(discard)) return;
         if (discard)
         {
-            _lifetime.Cancel();
+            _annotationsOnly = _frame is not null || _controller.Document.Strokes.Count > 0 || _controller.HasActiveInteraction;
+            _pdf = null;
             _frame = null;
             _name = null;
             _image.Source = null;
-            _controller.ClearHandwriting();
-            _controller.History.Clear();
+            _lifetime.Cancel();
         }
         _status.Text = Loc.T(status ?? "app.inkCast.liveEnded");
         Refresh();
+    }
+
+    private bool CheckRemoteRoute()
+    {
+        if (_remote.Discarded) return false;
+        if (_hasRoute is null || _hasRoute()) return true;
+        StreamEnded("app.easyTier.routeLost", discard: true);
+        return false;
     }
 
     private async Task ToggleFreezeAsync()
@@ -243,7 +262,7 @@ internal sealed class InkCastPresentationWindow : Window
                 CloseButtonText = Loc.T("dialogs.common.cancel"),
                 DefaultButton = ContentDialogButton.Close
             };
-            if (await confirm.ShowAsync() != ContentDialogResult.Primary || _closed || !_live) return;
+            if (await confirm.ShowAsync() != ContentDialogResult.Primary || _closed || !_remote.IsLive) return;
             _controller.ClearHandwriting();
             _controller.History.Clear();
         }
@@ -254,7 +273,7 @@ internal sealed class InkCastPresentationWindow : Window
     private async Task InsertImageAsync()
     {
         var frame = _frame;
-        if (frame is null || _actions is null || (_live && !_frozen)) return;
+        if (frame is null || _actions is null || (_remote.IsLive && !_frozen) || !CheckRemoteRoute()) return;
         var token = _lifetime.Token;
         var device = CanvasDevice.GetSharedDevice();
         using var image = CanvasBitmap.CreateFromBytes(device, frame.Pixels, frame.Width, frame.Height,
@@ -274,28 +293,52 @@ internal sealed class InkCastPresentationWindow : Window
         byte[] bytes = new byte[stream.Length];
         await stream.ReadExactlyAsync(bytes, token);
         token.ThrowIfCancellationRequested();
-        if (!_closed)
+        if (!_closed && CheckRemoteRoute())
             _status.Text = Loc.T(_actions.InsertPresentationImage(_target, _name + ".png", bytes, frame.Width, frame.Height)
                 ? "app.inkCast.insertedMedia" : "app.inkCast.boardChanged");
+    }
+
+    private Task InsertAnnotationsAsync()
+    {
+        if (!_annotationsOnly || _target?.Kind != "board") return Task.CompletedTask;
+        if (!_host.IsCurrent(_target))
+        {
+            _status.Text = Loc.T("app.inkCast.boardChanged");
+            return Task.CompletedTask;
+        }
+        var strokes = InkStroke.CloneObjects(_controller.Document.Strokes);
+        if (strokes.Count == 0) return Task.CompletedTask;
+        var viewCentre = _target.Controller.ViewCenter;
+        if (!Matrix3x2.Invert(_target.Controller.ViewTransform, out var inverse) || !(viewCentre.X > 0 && viewCentre.Y > 0))
+            return Task.CompletedTask;
+        var bounds = _controller.Document.Bounds;
+        float scale = Math.Min(1f, 1.6f * Math.Min(viewCentre.X / Math.Max(1f, bounds.Width), viewCentre.Y / Math.Max(1f, bounds.Height)));
+        var placement = Matrix3x2.CreateTranslation(-bounds.Center) * Matrix3x2.CreateScale(scale)
+            * Matrix3x2.CreateTranslation(viewCentre) * inverse;
+        foreach (var stroke in strokes) stroke.Transform(placement);
+        bool inserted = _host.CommitShape(_target, strokes);
+        _status.Text = Loc.T(inserted ? "app.inkCast.insertedMedia" : "app.inkCast.boardChanged");
+        if (inserted) _host.EnsureVisible(_target);
+        return Task.CompletedTask;
     }
 
     private async Task OpenPdfAsync()
     {
         var pdf = _pdf;
-        if (pdf is null || _actions is null) return;
+        if (pdf is null || _actions is null || !CheckRemoteRoute()) return;
         var picker = new FileSavePicker { SuggestedFileName = Path.GetFileNameWithoutExtension(pdf.Name) };
         picker.FileTypeChoices.Add("PDF", new List<string> { ".pdf" });
         InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
         var file = await picker.PickSaveFileAsync();
-        if (file is null || _closed) return;
+        if (file is null || _closed || !CheckRemoteRoute()) return;
         await File.WriteAllBytesAsync(file.Path, pdf.Bytes, _lifetime.Token);
-        if (!_closed) await _actions.OpenPresentationPdfAsync(file.Path);
+        if (!_closed && CheckRemoteRoute()) await _actions.OpenPresentationPdfAsync(file.Path);
     }
 
     private async Task ImportPdfAsync()
     {
         var pdf = _pdf;
-        if (pdf is null || _actions is null) return;
+        if (pdf is null || _actions is null || !CheckRemoteRoute()) return;
         string path = Path.Combine(Path.GetTempPath(), $"InkCanvas-{Guid.NewGuid():N}.pdf");
         bool created = false;
         try
@@ -305,7 +348,7 @@ internal sealed class InkCastPresentationWindow : Window
                 created = true;
                 await file.WriteAsync(pdf.Bytes, _lifetime.Token);
             }
-            if (!_closed) await _actions.ImportPresentationPdfAsync(path);
+            if (!_closed && CheckRemoteRoute()) await _actions.ImportPresentationPdfAsync(path);
         }
         finally
         {

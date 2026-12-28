@@ -74,6 +74,11 @@ internal sealed partial class InkCastWindow
         var accountRegistration = default(CancellationTokenRegistration);
         var stationAppWindow = AppWindow;
         _cancel = lifetime;
+        _clearRemotePresentation = () =>
+        {
+            screen?.StreamEnded("app.inkCast.disabled", discard: true);
+            chart?.StreamEnded("app.inkCast.disabled", discard: true);
+        };
         string ended = "app.presentation.ended";
         bool discard = false;
         stationAppWindow.Changed += WatchStationVisibility;
@@ -127,12 +132,22 @@ internal sealed partial class InkCastWindow
         {
             stationAppWindow.Changed -= WatchStationVisibility;
             _cancel = null;
+            _clearRemotePresentation = null;
+            if (_sharingRevoked)
+            {
+                accountRegistration.Dispose();
+                ended = "app.inkCast.disabled";
+                discard = true;
+            }
             screen?.StreamEnded(ended, discard);
             chart?.StreamEnded(ended, discard);
             RestorePresentationControls(ended);
         }
 
-        void CloseViewer(object sender, WindowEventArgs args) => viewer?.Close();
+        void CloseViewer(object sender, WindowEventArgs args)
+        {
+            if (screen?.HasDetachedAnnotations != true) viewer?.Close();
+        }
 
         void StopWatching()
         {

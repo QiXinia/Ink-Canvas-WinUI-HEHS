@@ -65,7 +65,7 @@ public sealed class InkCastModule : IApplicationModule, IBoardExperimentChartVie
     {
         _host = null;
         _boardChart?.Close();
-        _window?.Close();
+        _window?.RevokeSharing();
     }
 }
 
@@ -78,11 +78,14 @@ internal sealed partial class InkCastWindow : Window
     private readonly StackPanel _main = new() { Spacing = 12 };
     private readonly Viewbox _preview = new() { Height = 160, Visibility = Visibility.Collapsed };
     private readonly ScrollViewer _body = new();
+    private readonly CancellationTokenSource _authorizationLifetime = new();
     private InkSurface _ink;
     private InkAction _pending;
     private CanvasToolTarget _target;
     private int _layer;
     private bool _closed;
+    private bool _sharingRevoked;
+    private Action _clearRemotePresentation;
 
     internal InkCastWindow(ICanvasToolsHost host, InkCastTransportRegistry transports)
     {
@@ -108,6 +111,8 @@ internal sealed partial class InkCastWindow : Window
         Closed += (_, _) =>
         {
             _closed = true;
+            _authorizationLifetime.Cancel();
+            _authorizationLifetime.Dispose();
             StopPairing();
             _pending = null;
             _ink?.Dispose();
@@ -118,11 +123,20 @@ internal sealed partial class InkCastWindow : Window
     private static TextBlock Label(string text, double size = 14) =>
         new() { Text = text, FontSize = size, TextWrapping = TextWrapping.Wrap };
 
+    internal void RevokeSharing()
+    {
+        _sharingRevoked = true;
+        StopPairing();
+        try { _clearRemotePresentation?.Invoke(); }
+        finally { Close(); }
+    }
+
     private Button Command(string label, Func<Task> run)
     {
         var button = new Button { Content = label, MinHeight = 42 };
         button.Click += async (_, _) =>
         {
+            if (_closed || _sharingRevoked) return;
             foreach (var child in _commands) child.IsEnabled = false;
             try { await run(); }
             catch (System.Net.Http.HttpRequestException) { if (!_closed) _status.Text = Loc.T("app.inkCast.failed"); }

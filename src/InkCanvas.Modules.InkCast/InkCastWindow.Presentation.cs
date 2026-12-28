@@ -1,3 +1,4 @@
+using System.Net;
 using System.Runtime.InteropServices;
 using InkCanvas.Controls.Controls;
 using InkCanvas.Core.Localization;
@@ -31,16 +32,23 @@ internal sealed partial class InkCastWindow
 
     private async Task ChooseProjectionAsync()
     {
+        ClearPreview();
+        if (!TryPairEndpoint(out var local, out var route)) return;
         try
         {
-            using var source = await SelectProjectionSourceAsync();
-            if (source is not null) await PairPresentationAsync(InkCastLiveMode.Project, source);
+            using var source = await SelectProjectionSourceAsync(route?.Lifetime ?? CancellationToken.None);
+            if (source is not null) await RunPresentationAsync(InkCastLiveMode.Project, local, route, source);
         }
+        catch (OperationCanceledException) when (route?.Lifetime.IsCancellationRequested == true)
+        { if (!_closed) _status.Text = Loc.T("app.easyTier.routeLost"); }
         catch (ProjectionUnavailableException) { if (!_closed) _status.Text = Loc.T("app.presentation.captureUnavailable"); }
     }
 
-    private async Task<ProjectionSource> SelectProjectionSourceAsync()
+    private async Task<ProjectionSource> SelectProjectionSourceAsync(CancellationToken routeLifetime = default)
     {
+        using var selection = CancellationTokenSource.CreateLinkedTokenSource(_authorizationLifetime.Token, routeLifetime);
+        var token = selection.Token;
+        token.ThrowIfCancellationRequested();
         var board = (_host as IInkCastPresentationHost)?.CapturePresentationBoard();
         bool canCaptureScreen = GraphicsCaptureSession.IsSupported();
         if (!canCaptureScreen && board is null) throw new ProjectionUnavailableException();
@@ -55,25 +63,41 @@ internal sealed partial class InkCastWindow
             CloseButtonText = Loc.T("dialogs.common.cancel"),
             DefaultButton = ContentDialogButton.Close,
         };
-        var result = await choice.ShowAsync();
+        ContentDialogResult result;
+        try { result = await choice.ShowAsync().AsTask().WaitAsync(token); }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            if (!_closed) choice.Hide();
+            throw;
+        }
+        token.ThrowIfCancellationRequested();
         if (_closed || result == ContentDialogResult.None) return null;
         if (result == ContentDialogResult.Secondary) return new ProjectionSource(Loc.T("board.window.title"), board);
         try
         {
             var picker = new GraphicsCapturePicker();
             InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
-            var item = await picker.PickSingleItemAsync();
+            var item = await picker.PickSingleItemAsync().AsTask(token);
             return !_closed && item is not null ? new ProjectionSource(item) : null;
         }
         catch (Exception error) when (error is COMException or UnauthorizedAccessException)
         { throw new ProjectionUnavailableException(); }
     }
 
-    private async Task PairPresentationAsync(InkCastLiveMode mode, ProjectionSource source = null)
+    private Task PairPresentationAsync(InkCastLiveMode mode)
     {
         ClearPreview();
-        if (!TryPairEndpoint(out var local, out var route)) return;
+        return TryPairEndpoint(out var local, out var route) ? RunPresentationAsync(mode, local, route) : Task.CompletedTask;
+    }
 
+    private async Task RunPresentationAsync(InkCastLiveMode mode, IPAddress local, InkCastBoundRoute route, ProjectionSource source = null)
+    {
+        if (_closed || _sharingRevoked) return;
+        if (route is not null && !InkCastSession.RouteValid(route))
+        {
+            _status.Text = Loc.T("app.easyTier.routeLost");
+            return;
+        }
         bool projecting = mode == InkCastLiveMode.Project;
         bool lab = mode == InkCastLiveMode.Lab;
         var board = projecting ? null : _host.CaptureTarget();
@@ -87,6 +111,11 @@ internal sealed partial class InkCastWindow
             liveMode: mode, project: projecting ? ProjectAsync : null, route: route, exclude: _transports.OwnsInterface);
         using var stopCapture = lifetime.Token.Register(() => StopProjectionCapture(source));
         _cancel = lifetime;
+        _clearRemotePresentation = () =>
+        {
+            screen?.StreamEnded("app.inkCast.disabled", discard: true);
+            chart?.StreamEnded("app.inkCast.disabled", discard: true);
+        };
         _pauseProjection.Click += TogglePause;
         if (projecting) appWindow.Changed += CheckIndicator;
         try
@@ -108,12 +137,14 @@ internal sealed partial class InkCastWindow
         {
             source?.Dispose();
             _cancel = null;
+            _clearRemotePresentation = null;
             _approval = null;
             _pairedAddress = null;
             _pauseProjection.Click -= TogglePause;
             if (projecting) appWindow.Changed -= CheckIndicator;
             if (!_closed && projecting && presenter is not null) presenter.IsAlwaysOnTop = false;
-            bool discard = ended == "app.easyTier.routeLost";
+            if (_sharingRevoked) ended = "app.inkCast.disabled";
+            bool discard = ended is "app.easyTier.routeLost" or "app.inkCast.disabled";
             screen?.StreamEnded(ended, discard);
             chart?.StreamEnded(ended, discard);
             RestorePresentationControls(ended);
@@ -156,7 +187,8 @@ internal sealed partial class InkCastWindow
             {
                 if (screen is null)
                 {
-                    screen = new InkCastPresentationWindow(_host, board, live: true, screen: true, disconnect: StopIfCurrent);
+                    screen = new InkCastPresentationWindow(_host, board, live: true, screen: true, disconnect: StopIfCurrent,
+                        hasRoute: route is null ? null : () => InkCastSession.RouteValid(route));
                     Closed += CloseScreen;
                     screen.Closed += (_, _) => { Closed -= CloseScreen; StopIfCurrent(); };
                     screen.Activate();
@@ -170,7 +202,10 @@ internal sealed partial class InkCastWindow
         }, token);
 
         void CloseChart(object sender, WindowEventArgs args) => chart.Close();
-        void CloseScreen(object sender, WindowEventArgs args) => screen.Close();
+        void CloseScreen(object sender, WindowEventArgs args)
+        {
+            if (!screen.HasDetachedAnnotations) screen.Close();
+        }
 
         Task<byte[]> ProjectAsync(CancellationToken token) => OnPresentationUiAsync(async () =>
         {

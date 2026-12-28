@@ -37,9 +37,12 @@ internal sealed class InkCastTransportRegistry : IInkCastTransportRegistry
             if (_disposed) return;
             _disposed = true;
             owner._providers.Remove(this);
-            _lifetime.Cancel();
-            _lifetime.Dispose();
-            owner.Changed?.Invoke();
+            try { _lifetime.Cancel(); }
+            finally
+            {
+                _lifetime.Dispose();
+                owner.Changed?.Invoke();
+            }
         }
     }
 }

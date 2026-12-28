@@ -7,6 +7,10 @@ using System.Security.Authentication;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using InkCanvas.Core.Presentation;
+using InkCanvas.Extensibility;
+using InkCanvas.Extensions;
+using InkCanvas.Host.Contracts;
+using InkCanvas.Modules.EasyTier;
 using InkCanvas.Modules.InkCast;
 using Xunit;
 
@@ -79,6 +83,78 @@ public sealed class InkCastSessionTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => wait.WaitAsync(Bound));
         await NoData(stream, stop.Token);
         await AssertClosed(session.Endpoint);
+    }
+
+    [Fact]
+    public async Task DisablingEasyTierRevokesLivePairingAndKeepsLanAvailable()
+    {
+        const string inkCast = "inkcanvas.inkcast";
+        const string easyTier = "inkcanvas.easytier";
+        using var modules = new ModuleRuntime();
+        var registry = new InkCastTransportRegistry();
+        modules.Register(new()
+        {
+            Id = inkCast, Name = "InkCast", Version = "1.1.0",
+            EntryAssembly = "fixture.dll", EntryType = nameof(TestInkCastModule), Provides = ["inkcast.transport.v1"],
+        }, () => new TestInkCastModule(registry));
+        modules.Register(new()
+        {
+            Id = easyTier, Name = "EasyTier", Version = "1.0.0",
+            EntryAssembly = "fixture.dll", EntryType = nameof(EasyTierModule), Dependencies = [inkCast],
+            Requirements = [new() { Id = inkCast, MinimumVersion = "1.1.0", Capability = "inkcast.transport.v1" }],
+        }, () => new EasyTierModule());
+        var disabled = new HashSet<string>();
+        modules.Start(disabled);
+        var registration = Assert.Single(registry.Providers);
+        var lease = registration.Lifetime;
+        var route = new InkCastBoundRoute(IPAddress.Loopback, IPAddress.Loopback, () => true, lease);
+        using var stop = new CancellationTokenSource(Bound);
+        int frames = 0;
+        using var station = new InkCastSession(IPAddress.Loopback, route: route, live: true, present: (_, _) =>
+        {
+            Interlocked.Increment(ref frames);
+            return Task.CompletedTask;
+        });
+        var exchange = station.ExchangeAsync((_, _) => Task.FromResult(true), stop.Token);
+        string ticket = station.Ticket;
+        using var client = await Connect(station.Endpoint, ticket, stop.Token);
+        await client.WriteAsync(Greeting(ticket, "live"), stop.Token);
+        Assert.Contains("\"Type\":\"check\"", await Line(client, stop.Token));
+        Assert.Contains("\"Type\":\"ready\"", await Line(client, stop.Token));
+        var packet = PresentationPacket(InkCastContent.LiveJpeg, "", [255, 216, 255, 17]);
+        await client.WriteAsync(packet, stop.Token);
+        Assert.Contains("\"Type\":\"received\"", await Line(client, stop.Token));
+
+        disabled.Add(easyTier);
+        modules.ApplyEnabledPreference(easyTier, disabled);
+        Assert.True(lease.IsCancellationRequested);
+        Assert.Empty(registry.Providers);
+        Assert.Equal(ExtensionState.Running, modules.Status.Single(item => item.Id == inkCast).State);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => exchange.WaitAsync(Bound));
+        await NoData(client, stop.Token);
+        Assert.Equal(1, Volatile.Read(ref frames));
+        await AssertClosed(station.Endpoint);
+
+        using var lan = new InkCastSession(IPAddress.Loopback);
+        var lanExchange = lan.ExchangeAsync((_, _) => Task.FromResult(false), stop.Token);
+        string lanTicket = lan.Ticket;
+        using var lanClient = await Connect(lan.Endpoint, lanTicket, stop.Token);
+        await lanClient.WriteAsync(Greeting(lanTicket, "push"), stop.Token);
+        Assert.Contains("\"Type\":\"check\"", await Line(lanClient, stop.Token));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => lanExchange.WaitAsync(Bound));
+
+        disabled.Remove(easyTier);
+        modules.ApplyEnabledPreference(easyTier, disabled);
+        var renewed = Assert.Single(registry.Providers);
+        Assert.NotSame(registration, renewed);
+        Assert.False(renewed.Lifetime.IsCancellationRequested);
+        Assert.True(lease.IsCancellationRequested);
+    }
+
+    private sealed class TestInkCastModule(InkCastTransportRegistry registry) : IApplicationModule
+    {
+        public void Start(IModuleContext context) => context.Export<IInkCastTransportRegistry>(registry);
+        public void Stop() { }
     }
 
     [Fact]

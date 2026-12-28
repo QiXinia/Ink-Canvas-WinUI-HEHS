@@ -100,13 +100,20 @@ public sealed partial class SettingsWindow
         bool previous = !_services.ExtensionPreferences.DisabledModules.Contains(id);
         if (enabled) _services.ExtensionPreferences.DisabledModules.Remove(id);
         else _services.ExtensionPreferences.DisabledModules.Add(id);
-        try { _services.ExtensionStore.Save(_services.ExtensionPreferences); ShowNotification(Loc.T("settings.extensions.restartPending")); }
+        try { _services.ExtensionStore.Save(_services.ExtensionPreferences); }
         catch (Exception ex)
         {
             if (previous) _services.ExtensionPreferences.DisabledModules.Remove(id);
             else _services.ExtensionPreferences.DisabledModules.Add(id);
             ShowNotification(Loc.T("settings.extensions.saveFailed", ex.Message)); QueueRebuild();
+            return;
         }
+        if (id is "inkcanvas.inkcast" or "inkcanvas.easytier")
+        {
+            _services.Modules.ApplyEnabledPreference(id, _services.ExtensionPreferences.DisabledModules);
+            QueueRebuild();
+        }
+        else ShowNotification(Loc.T("settings.extensions.restartPending"));
     }
 
     private Border ExtensionCard(string id, string name, RepositoryExtensionKind kind, ExtensionStatus status,

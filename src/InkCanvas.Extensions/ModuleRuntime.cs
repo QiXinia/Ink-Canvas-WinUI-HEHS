@@ -95,11 +95,11 @@ public sealed class ModuleRuntime : IDisposable
             var manifest = ExtensionPackages.Read(manifestPath);
             if (manifest.Id != id) throw new InvalidDataException("Module package identity does not match its host registration.");
             string entry = ExtensionPackages.EntryPath(Path.GetDirectoryName(manifestPath)!, manifest.EntryAssembly);
+            Type entryType = null;
             Register(manifest, () =>
             {
-                var context = new ModuleLoadContext(entry);
-                var type = context.LoadFromAssemblyPath(entry).GetType(manifest.EntryType, true)!;
-                return Activator.CreateInstance(type) as IApplicationModule ?? throw new InvalidDataException("Module does not implement IApplicationModule.");
+                entryType ??= new ModuleLoadContext(entry).LoadFromAssemblyPath(entry).GetType(manifest.EntryType, true)!;
+                return Activator.CreateInstance(entryType) as IApplicationModule ?? throw new InvalidDataException("Module does not implement IApplicationModule.");
             });
         }
         catch (Exception ex)
@@ -137,6 +137,61 @@ public sealed class ModuleRuntime : IDisposable
         foreach (var module in _modules.Values) Start(module, new HashSet<string>(StringComparer.Ordinal));
         _starting = false; Notify();
     }
+
+    /// <summary>Apply a saved preference on the UI thread for a module that supports live activation.</summary>
+    public void ApplyEnabledPreference(string id, IReadOnlySet<string> disabled)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (!_hasStarted || _starting) throw new InvalidOperationException("Modules must finish startup first.");
+        if (!_modules.TryGetValue(id, out var module) || module.Factory is null) return;
+        bool disable = disabled.Contains(id);
+        if (disable == (module.State == ExtensionState.Disabled)) return;
+
+        var affected = new List<Module> { module };
+        var included = new HashSet<string>(StringComparer.Ordinal) { id };
+        for (int index = 0; index < affected.Count; index++)
+        {
+            string provider = affected[index].Manifest.Id;
+            foreach (var candidate in _modules.Values)
+                if (!included.Contains(candidate.Manifest.Id) && ExtensionDependencies.Rules(candidate.Manifest)
+                    .Any(rule => !rule.Optional && rule.Id == provider))
+                {
+                    included.Add(candidate.Manifest.Id);
+                    affected.Add(candidate);
+                }
+        }
+
+        if (disable)
+        {
+            module.State = ExtensionState.Disabled;
+            module.Error = null;
+            foreach (var active in _started.AsEnumerable().Reverse().Where(item => included.Contains(item.Manifest.Id)).ToArray())
+            {
+                Stop(active);
+                active.State = disabled.Contains(active.Manifest.Id) ? ExtensionState.Disabled : ExtensionState.Blocked;
+            }
+            foreach (var dependent in affected.Skip(1).Where(item => item.State == ExtensionState.Blocked && !item.BlockedByCycle))
+            {
+                var missing = ExtensionDependencies.Rules(dependent.Manifest).Where(rule => !rule.Optional).Select(Resolve)
+                    .FirstOrDefault(result => !result.Available);
+                dependent.Error = missing is null ? null : ExtensionDependencies.Reason(missing);
+            }
+        }
+        else
+        {
+            module.State = ExtensionState.Installed;
+            foreach (var dependent in affected.Skip(1))
+                if (dependent.State == ExtensionState.Blocked && !dependent.BlockedByCycle && !disabled.Contains(dependent.Manifest.Id))
+                {
+                    dependent.State = ExtensionState.Installed;
+                    dependent.Error = null;
+                }
+            foreach (var current in affected.Where(item => item.State == ExtensionState.Installed))
+                Start(current, new HashSet<string>(StringComparer.Ordinal));
+        }
+        Notify();
+    }
+
     private bool Start(Module module, HashSet<string> visiting)
     {
         if (module.State == ExtensionState.Running) return true;
@@ -215,11 +270,12 @@ public sealed class ModuleRuntime : IDisposable
     }
     private void Stop(Module module)
     {
+        if (module.State != ExtensionState.Disabled) module.State = ExtensionState.Stopped;
+        _started.Remove(module);
         foreach (var key in _commands.Keys.Where(key => key.Owner == module.Manifest.Id).ToArray()) _commands.Remove(key);
         foreach (var type in _exports.Where(item => item.Value.Owner == module.Manifest.Id).Select(item => item.Key).ToArray()) _exports.Remove(type);
         try { module.Instance?.Stop(); } catch (Exception ex) { module.Error = ex.Message; }
         module.Context?.Dispose(); module.Instance = null; module.Context = null;
-        if (module.State != ExtensionState.Disabled) module.State = ExtensionState.Stopped;
     }
     private void Notify()
     {
@@ -230,7 +286,7 @@ public sealed class ModuleRuntime : IDisposable
     public void Dispose()
     {
         if (_disposed) return; _disposed = true;
-        foreach (var module in _started.AsEnumerable().Reverse())
+        foreach (var module in _started.AsEnumerable().Reverse().ToArray())
             if (module.State == ExtensionState.Running) Stop(module);
         _exports.Clear(); _services.Clear(); _started.Clear();
         _commands.Clear(); Commands = Array.Empty<ExtensionCommand>();
@@ -270,7 +326,7 @@ public sealed class ModuleRuntime : IDisposable
         }
         public Action Protect(Action callback) => () =>
         {
-            if (owner.State is not (ExtensionState.Running or ExtensionState.Starting)) return;
+            if (_disposed || owner.State is not (ExtensionState.Running or ExtensionState.Starting)) return;
             try { callback(); } catch (Exception ex) { runtime.Fail(owner, ex); }
         };
         public void Dispose() { _disposed = true; while (_cleanup.TryPop(out var cleanup)) try { cleanup(); } catch { } }

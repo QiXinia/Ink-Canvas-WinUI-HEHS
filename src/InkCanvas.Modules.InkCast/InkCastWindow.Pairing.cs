@@ -122,10 +122,12 @@ internal sealed partial class InkCastWindow
         using var lifetime = new CancellationTokenSource();
         CanvasToolTarget target = presentation ? _host.CaptureTarget() : null;
         InkCastPresentationWindow viewer = null;
+        bool routeLost = false;
         using var session = new InkCastSession(local, outgoing, pages: pages ? NavigateAsync : null,
             present: presentation ? ShowContentAsync : null, live: live, route: route, exclude: _transports.OwnsInterface);
         DispatcherTimer monitor = null;
         _cancel = lifetime;
+        _clearRemotePresentation = () => viewer?.StreamEnded("app.inkCast.disabled", discard: true);
         _pages = pages;
         try
         {
@@ -161,6 +163,7 @@ internal sealed partial class InkCastWindow
         }
         catch (OperationCanceledException) when (route is not null && !InkCastSession.RouteValid(route))
         {
+            routeLost = true;
             if (!_closed) _status.Text = Loc.T("app.easyTier.routeLost");
         }
         catch (Exception ex) when (pages && ex is OperationCanceledException or IOException or InvalidDataException)
@@ -178,7 +181,9 @@ internal sealed partial class InkCastWindow
             _pairedAddress = null;
             _cancel = null;
             _approval = null;
-            viewer?.StreamEnded();
+            _clearRemotePresentation = null;
+            string ended = _sharingRevoked ? "app.inkCast.disabled" : routeLost ? "app.easyTier.routeLost" : null;
+            viewer?.StreamEnded(ended, discard: _sharingRevoked || routeLost);
             if (!_closed)
             {
                 ForgetTicket();
@@ -200,7 +205,8 @@ internal sealed partial class InkCastWindow
                     if (_closed || !ReferenceEquals(_cancel, lifetime)) throw new OperationCanceledException(token);
                     if (viewer is null)
                     {
-                        viewer = new InkCastPresentationWindow(_host, target, live);
+                        viewer = new InkCastPresentationWindow(_host, target, live,
+                            hasRoute: route is null ? null : () => InkCastSession.RouteValid(route));
                         if (live)
                         {
                             viewer.Closed += (_, _) => { if (ReferenceEquals(_cancel, lifetime)) StopPairing(); };

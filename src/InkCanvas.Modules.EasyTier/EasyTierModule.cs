@@ -91,9 +91,14 @@ internal sealed class EasyTierTransport : IInkCastTransportProvider
         refresh.Click += async (_, _) => await RefreshAsync();
         import.Click += async (_, _) => await ImportCliAsync();
         layout.Loaded += async (_, _) => await RefreshAsync();
-        using var cancellation = token.Register(() => owner.DispatcherQueue.TryEnqueue(dialog.Hide));
-        var result = await dialog.ShowAsync();
-        lifetime.Cancel();
+        ContentDialogResult result;
+        try { result = await dialog.ShowAsync().AsTask().WaitAsync(token); }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            if (dialog.IsLoaded) dialog.Hide();
+            throw;
+        }
+        finally { lifetime.Cancel(); }
         token.ThrowIfCancellationRequested();
         return result == ContentDialogResult.Primary && selected is not null
             ? new(selected.Device, selected.Local, selected.Remote, () => EasyTierPeers.RouteValid(selected))
