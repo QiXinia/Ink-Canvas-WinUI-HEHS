@@ -53,6 +53,7 @@ export interface CanvasSettings {
   pressureMinimum?: number | null;
   pressureMaximum?: number | null;
   smartScript?: number;
+  readerSmartScript?: boolean;
   smartScriptCharacterSpacing?: number | null;
   smartScriptLineSpacing?: number | null;
   smartScriptStraightenStrokes?: boolean;
@@ -337,6 +338,7 @@ export function createDefaultSettings(): AppSettings {
       strokePathMode: 0,
       pressureCurve: 0,
       smartScript: 0,
+      readerSmartScript: false,
       inkWidth: 2.5,
       highlighterWidth: null,
       inkAlpha: 140,

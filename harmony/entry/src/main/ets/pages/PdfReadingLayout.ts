@@ -96,7 +96,7 @@ export class PdfReadingLayout {
   }
 
   split(stroke: InkStroke, active: number): PdfStrokePart[] {
-    if (stroke.Count < 2) return [];
+    if (stroke.Count === 0 || !this.pages[active]) return [];
     const origin = this.pages[active];
     const parts: PdfStrokePart[] = [];
     const first = stroke.Points[0];
@@ -146,7 +146,13 @@ export class PdfReadingLayout {
       }
       append(b);
     }
-    if (parts.length === 0) return [];
+    if (parts.length === 0) {
+      if (page === active) return [];
+      const local = stroke.clone();
+      local.restorePoints(points);
+      local.complete();
+      return [{ index: page, stroke: local }];
+    }
     finish();
     return parts;
   }

@@ -1,6 +1,7 @@
 // @parity src/InkCanvas.Core/Ink/SmartScriptEngine.cs
 import { Point2 } from '../math/Matrix3x2';
 import { Rect } from './InkStroke';
+import type { InkPoint } from './InkPoint';
 
 const FILTER: number[] = [-2 / 21, 3 / 21, 6 / 21, 7 / 21, 6 / 21, 3 / 21, -2 / 21];
 const AXIS_ANGLE: number = 12 * Math.PI / 180;
@@ -25,6 +26,29 @@ export function scriptDistanceSquared(a: Point2, b: Point2): number {
   const dx = a.X - b.X;
   const dy = a.Y - b.Y;
   return dx * dx + dy * dy;
+}
+
+function inkVertexDistanceSquared(point: InkPoint, start: InkPoint, end: InkPoint): number {
+  const dx = end.X - start.X;
+  const dy = end.Y - start.Y;
+  const len = dx * dx + dy * dy;
+  const weight = len > 1e-8 ? clampScript(((point.X - start.X) * dx + (point.Y - start.Y) * dy) / len, 0, 1) : 0;
+  const offX = point.X - start.X - weight * dx;
+  const offY = point.Y - start.Y - weight * dy;
+  return offX * offX + offY * offY;
+}
+
+function inkOrientation(a: InkPoint, b: InkPoint, c: InkPoint): number {
+  return (b.X - a.X) * (c.Y - a.Y) - (b.Y - a.Y) * (c.X - a.X);
+}
+
+export function scriptInkSegmentsTouch(a: InkPoint, b: InkPoint, c: InkPoint, d: InkPoint, radius: number): boolean {
+  if (Math.max(a.X, b.X) + radius < Math.min(c.X, d.X) || Math.max(c.X, d.X) + radius < Math.min(a.X, b.X) ||
+    Math.max(a.Y, b.Y) + radius < Math.min(c.Y, d.Y) || Math.max(c.Y, d.Y) + radius < Math.min(a.Y, b.Y)) return false;
+  if (inkOrientation(a, b, c) * inkOrientation(a, b, d) < 0 && inkOrientation(c, d, a) * inkOrientation(c, d, b) < 0) return true;
+  const squared = radius * radius;
+  return inkVertexDistanceSquared(a, c, d) <= squared || inkVertexDistanceSquared(b, c, d) <= squared ||
+    inkVertexDistanceSquared(c, a, b) <= squared || inkVertexDistanceSquared(d, a, b) <= squared;
 }
 
 function distance(a: Point2, b: Point2): number {

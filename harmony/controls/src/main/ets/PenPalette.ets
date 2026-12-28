@@ -57,6 +57,8 @@ export struct PenPalette {
   @Prop pinned: boolean = false;
   @Prop nibMode: boolean = false;
   @Prop recognize: boolean = false;
+  @Prop showReaderSmartScript: boolean = false;
+  @Prop readerSmartScript: boolean = false;
   @State private activeWidth: number = -1;
   @State private activeMarker: number = -1;
   @State private activeAlpha: number = -1;
@@ -77,6 +79,7 @@ export struct PenPalette {
   onPin: () => void = () => {};
   onNibMode: (value: boolean) => void = () => {};
   onRecognition: (value: boolean) => void = () => {};
+  onReaderSmartScript: (value: boolean) => void = () => {};
   onClose: () => void = () => {};
 
   private tokens(): ThemeTokens { return themeTokens(this.dark); }
@@ -230,6 +233,18 @@ export struct PenPalette {
   @Builder
   private PenControls() {
     Column({ space: 6 }) {
+      if (this.showReaderSmartScript) {
+        Row({ space: 10 }) {
+          Column({ space: 3 }) {
+            Text(t('app.smartScript.readerTitle')).fontSize(this.font(14)).fontWeight(FontWeight.Medium)
+              .fontColor(this.tokens().textPrimary).width('100%')
+            Text(t('app.smartScript.readerHint')).fontSize(this.font(12)).fontColor(this.tokens().textSecondary).width('100%')
+          }.layoutWeight(1)
+          Toggle({ type: ToggleType.Switch, isOn: this.readerSmartScript }).selectedColor(this.tokens().accent)
+            .accessibilityText(t('app.smartScript.readerTitle')).onChange((enabled: boolean) => this.onReaderSmartScript(enabled))
+        }.width('100%').constraintSize({ minHeight: 44 }).padding({ left: 8, right: 8, top: 6, bottom: 6 })
+          .borderRadius(8).backgroundColor(this.tokens().surface)
+      }
       if (this.showNibToggler || this.board) {
         Row({ space: 12 }) {
           if (this.showNibToggler) {

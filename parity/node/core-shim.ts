@@ -70,5 +70,7 @@ export { SMART_SCRIPT_ONLINE_STROKE_POINTS, refineStableSmartScriptBatch,
   refineStableSmartScriptOnline, nearbyFixedScriptStrokes } from '../../harmony/core/src/main/ets/ink/SmartScriptOnline.ts';
 export { makeSmartScriptRequest, computeSmartScriptRequest, readSmartScriptResult, shouldQueueSmartScript } from
   '../../harmony/core/src/main/ets/ink/SmartScriptBatchTransfer.ts';
+export { refineReaderPen } from '../../harmony/core/src/main/ets/ink/SmartScriptReader.ts';
+export type { ReaderInkOptions } from '../../harmony/core/src/main/ets/ink/SmartScriptReader.ts';
 export { StrokePathMode } from '../../harmony/core/src/main/ets/ink/StrokePathBuilder.ts';
 export { PressureCurve, PressureCalibration, evaluatePressureCurve } from '../../harmony/core/src/main/ets/ink/PressureCurve.ts';

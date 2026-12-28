@@ -139,7 +139,8 @@ import {
 import type { DrawCommand, SceneSelectionInput, ISelectionElement, SmartScriptJob } from '@inkcanvas/ink';
 import type { AnnotatedPdfResult, PagePlacement } from '@inkcanvas/platform';
 import { InkStroke, InkColor, InkDocument, parseSettings, stringifySettings, createDefaultSettings, matrixToArray, transformPointByMatrix, PenNib, calibrationMultiplier, normalizePenOffset, PEN_OFFSET_LIMIT, toTaperKind, toPenStyle, toEraserRadius, resetToRecommendation, TaperKind, placeToolbar, summarizeInk, recognizeFromText, buildLectureNotes, shapeSnapOptions, t, languageTags, languageNativeName } from '@inkcanvas/core';
-import { SmartScriptMode, smartScriptOptions, StrokePathMode, PressureCurve, PressureCalibration } from '@inkcanvas/core';
+import { SmartScriptMode, smartScriptOptions, refineReaderPen, StrokePathMode, PressureCurve, PressureCalibration } from '@inkcanvas/core';
+import type { ReaderInkOptions } from '@inkcanvas/core';
 import type { PenDynamicsPreviewOptions, ShortWritingSettingsLayout, SmartScriptPreviewOptions } from '@inkcanvas/controls';
 import {
   pdfSearchIndex,
@@ -1049,6 +1050,7 @@ struct Index {
     this.loadToolPresets();
     this.controller.Document = this.annotateDocument;
     this.controller.NewShapeGroupId = () => util.generateRandomUUID();
+    this.controller.ReaderInkContext = (): ReaderInkOptions | null => this.readerInkContext();
     this.controller.Invalidated = () => {
       this.refreshScene();
     };
@@ -2682,6 +2684,8 @@ struct Index {
             useIconFont: this.iconFontReady, board: this.boardOpen, availableWidth: this.windowWidth,
             pinned: this.palettePinned, nibMode: this.settings.startup.isEnableNibMode,
             recognize: this.settings.inkToShape.isInkToShapeEnabled,
+            showReaderSmartScript: this.mode === 'courseware' && (this.coursewareKind !== 'pdf' || this.pdfCanAnnotate),
+            readerSmartScript: this.settings.canvas.readerSmartScript === true,
             lightColorScheme: this.paletteLight ?? !this.dark,
             availableHeight: this.windowHeight - this.floatingBarMenuBottomInset() - 12 -
               (this.writingLayout() ? this.writingTop() + 66 : 0),
@@ -2707,6 +2711,10 @@ struct Index {
             onRecognition: (value: boolean) => {
               this.settings.inkToShape.isInkToShapeEnabled = value;
               this.applyRecognitionSettings();
+              this.touchSettings();
+            },
+            onReaderSmartScript: (enabled: boolean): void => {
+              this.settings.canvas.readerSmartScript = enabled;
               this.touchSettings();
             },
             onColor: (packed: number, marker: boolean) => {
@@ -10270,7 +10278,8 @@ struct Index {
       this.shapeOpen = false;
     }
     this.pdfZoom = Math.min(1, Math.max(0.05, (this.documentViewport().width - 12) / this.pdfReading.width));
-    this.controller.CommitAcrossPages = (strokes: InkStroke[]) => this.commitPdfStroke(strokes);
+    this.controller.CommitAcrossPages = (strokes: InkStroke[], canRefineReaderPen: boolean): boolean =>
+      this.commitPdfStroke(strokes, canRefineReaderPen);
     this.jumpPdfPage(this.coursewareIndex);
   }
 
@@ -10568,11 +10577,33 @@ struct Index {
     return false;
   }
 
-  private commitPdfStroke(strokes: InkStroke[]): boolean {
+  private readerInkContext(page: number = this.coursewareIndex): ReaderInkOptions | null {
+    if (this.mode !== 'courseware') return null;
+    const placement = this.pdfReading?.pages[page];
+    const mode = this.controller.SmartScriptMode;
+    const options = smartScriptOptions(mode);
+    return {
+      enabled: this.settings.canvas.readerSmartScript === true && (this.coursewareKind !== 'pdf' || this.pdfCanAnnotate),
+      width: placement?.width() ?? this.coursewareSize[0],
+      height: placement?.height() ?? this.coursewareSize[1],
+      strength: mode === SmartScriptMode.Off ? 0.65 : options.strength,
+      straightenStrokes: this.controller.SmartScriptStraightenStrokes,
+      optimizeCjk: this.controller.SmartScriptOptimizeCjk
+    };
+  }
+
+  private commitPdfStroke(strokes: InkStroke[], canRefineReaderPen: boolean = false): boolean {
     const layout = this.pdfReading;
     if (layout === null || strokes.length !== 1) return false;
     const parts: PdfStrokePart[] = layout.split(strokes[0], this.coursewareIndex);
     if (parts.length === 0) return false;
+    if (parts.length === 1 && canRefineReaderPen) {
+      const part = parts[0];
+      const options = this.readerInkContext(part.index);
+      if (options !== null && options.enabled) {
+        part.stroke = refineReaderPen(part.stroke, this.courseware.pageDocument(part.index).Strokes, options);
+      }
+    }
     for (const part of parts) this.courseware.pageDocument(part.index).add(part.stroke);
     const session = this.courseware;
     this.pdfHistory.push({

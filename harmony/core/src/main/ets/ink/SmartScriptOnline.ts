@@ -7,7 +7,7 @@ import { isHandwritingBody, isHandwritingStroke, isRawSmartScriptInk, refineSmar
 import { ScriptStroke, groupScriptLines, prepareScriptLine } from './SmartScriptClusters';
 import { SCRIPT_CONTACT_RADIUS_LIMIT, SCRIPT_CONTACT_SEGMENT_LIMIT, ScriptContactPair, budgetScriptContacts,
   withinScriptBatchBudget } from './SmartScriptBatchBudget';
-import { clampScript, refineScriptGeometry } from './SmartScriptGeometry';
+import { clampScript, refineScriptGeometry, scriptInkSegmentsTouch } from './SmartScriptGeometry';
 import { connectedScriptSpacing } from './SmartScriptSpacing';
 import type { SmartScriptOptions } from './SmartScriptLayout';
 
@@ -36,29 +36,6 @@ interface IndexedHandwriting {
 
 const CONTACTS = new WeakMap<InkStroke, WeakMap<InkStroke, InkContact>>();
 
-function vertexDistanceSquared(point: InkPoint, start: InkPoint, end: InkPoint): number {
-  const dx = end.X - start.X;
-  const dy = end.Y - start.Y;
-  const len = dx * dx + dy * dy;
-  const weight = len > 1e-8 ? clampScript(((point.X - start.X) * dx + (point.Y - start.Y) * dy) / len, 0, 1) : 0;
-  const offX = point.X - start.X - weight * dx;
-  const offY = point.Y - start.Y - weight * dy;
-  return offX * offX + offY * offY;
-}
-
-function orientation(a: InkPoint, b: InkPoint, c: InkPoint): number {
-  return (b.X - a.X) * (c.Y - a.Y) - (b.Y - a.Y) * (c.X - a.X);
-}
-
-function touches(a: InkPoint, b: InkPoint, c: InkPoint, d: InkPoint, radius: number): boolean {
-  if (Math.max(a.X, b.X) + radius < Math.min(c.X, d.X) || Math.max(c.X, d.X) + radius < Math.min(a.X, b.X) ||
-    Math.max(a.Y, b.Y) + radius < Math.min(c.Y, d.Y) || Math.max(c.Y, d.Y) + radius < Math.min(a.Y, b.Y)) return false;
-  if (orientation(a, b, c) * orientation(a, b, d) < 0 && orientation(c, d, a) * orientation(c, d, b) < 0) return true;
-  const squared = radius * radius;
-  return vertexDistanceSquared(a, c, d) <= squared || vertexDistanceSquared(b, c, d) <= squared ||
-    vertexDistanceSquared(c, a, b) <= squared || vertexDistanceSquared(d, a, b) <= squared;
-}
-
 function contactBetween(a: InkStroke, b: InkStroke, cachedOnlyOnline: boolean): InkContact {
   let known = cachedOnlyOnline ? CONTACTS.get(a) : undefined;
   const cached = known?.get(b);
@@ -85,7 +62,7 @@ function contactBetween(a: InkStroke, b: InkStroke, cachedOnlyOnline: boolean): 
     const endA = Math.min(first.length - 1, i + strideA);
     for (let j = 0; j < Math.max(1, second.length - 1); j += strideB) {
       const endB = Math.min(second.length - 1, j + strideB);
-      if (!touches(first[i], first[endA], second[j], second[endB], radius)) continue;
+      if (!scriptInkSegmentsTouch(first[i], first[endA], second[j], second[endB], radius)) continue;
       for (let k = i; k <= endA; k++) lockA.add(k);
       for (let k = j; k <= endB; k++) lockB.add(k);
     }

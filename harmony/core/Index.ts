@@ -15,6 +15,8 @@ export { SMART_SCRIPT_ONLINE_STROKE_POINTS, refineStableSmartScriptBatch,
   refineStableSmartScriptOnline, nearbyFixedScriptStrokes } from './src/main/ets/ink/SmartScriptOnline';
 export { makeSmartScriptRequest, computeSmartScriptRequest, readSmartScriptResult, shouldQueueSmartScript } from
   './src/main/ets/ink/SmartScriptBatchTransfer';
+export { refineReaderPen } from './src/main/ets/ink/SmartScriptReader';
+export type { ReaderInkOptions } from './src/main/ets/ink/SmartScriptReader';
 export type { RecentHandwriting } from './src/main/ets/ink/SmartScriptOnline';
 export { PressureCurve, PressureCalibration, evaluatePressureCurve } from './src/main/ets/ink/PressureCurve';
 export { StrokePathMode } from './src/main/ets/ink/StrokePathBuilder';

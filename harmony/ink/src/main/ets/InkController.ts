@@ -56,6 +56,7 @@ import {
   makeSmartScriptRequest,
   readSmartScriptResult,
   shouldQueueSmartScript,
+  refineReaderPen,
   UndoStack,
   PalmRejector,
   TwoFingerManipulator,
@@ -94,7 +95,7 @@ import {
   Matrix3x2
 } from '@inkcanvas/core';
 import type { UndoAction, StrokeSummary, TwoFingerUpdate, BoundsInput, LassoPoint, InkToShapeSettings,
-  SmartScriptOptions, RecentHandwriting } from '@inkcanvas/core';
+  SmartScriptOptions, RecentHandwriting, ReaderInkOptions } from '@inkcanvas/core';
 import {
   InkTool,
   InkEraserMode,
@@ -691,7 +692,8 @@ export class InkController {
   ToolChanged: VoidCallback | null = null;
   SlideFlipRequested: SlideFlipCallback | null = null;
   PointerStrokeCommitted: VoidCallback | null = null;
-  CommitAcrossPages: ((strokes: InkStroke[]) => boolean) | null = null;
+  CommitAcrossPages: ((strokes: InkStroke[], canRefineReaderPen: boolean) => boolean) | null = null;
+  ReaderInkContext: (() => ReaderInkOptions | null) | null = null;
 
   InvalidationCount: number = 0;
   SelectionChangedCount: number = 0;
@@ -1972,11 +1974,16 @@ export class InkController {
     const splitErase = this._erasing && this.parallelPalm && this._partialEraseGesture;
     if (splitErase) this.recordPartialErase();
     for (const stroke of strokes) stroke.complete();
-    if (name === 'ink' && this.CommitAcrossPages?.(strokes)) {
+    const freehand = smartScript && !lineEndpointHeld && !splitErase && strokes.length === 1;
+    if (name === 'ink' && this.CommitAcrossPages?.(strokes, freehand)) {
       if (splitErase) this._eraseBeforeSnapshot = this.Document.Strokes.slice();
       this.MarkLayerOrderDirty();
       this.invalidate();
       return;
+    }
+    const reader = name === 'ink' ? this.ReaderInkContext?.() ?? null : null;
+    if (freehand && reader !== null && reader.enabled) {
+      strokes = [refineReaderPen(strokes[0], this.Document.Strokes, reader)];
     }
     // D1：提交墨迹领取层号（自后向前递增）。
     let layer = this.NextLayerOrder();
@@ -1985,8 +1992,7 @@ export class InkController {
       strokes[i].InkLayerIndex = this.ActiveInkLayer;
       layer += 1;
     }
-    const refined = smartScript && !lineEndpointHeld && !splitErase && strokes.length === 1 &&
-      this.tryCommitSmartScript(strokes[0], name);
+    const refined = reader === null && freehand && this.tryCommitSmartScript(strokes[0], name);
     if (!refined) {
       this.Document.addRange(strokes);
       this.recordAction(new ControllerAction(
@@ -1995,7 +2001,7 @@ export class InkController {
         (): void => { this.Document.removeAll(strokes); }
       ));
       if (this.RecognizeShapes && name === 'ink') this.tryRecognize(strokes, lineEndpointHeld);
-      if (smartScript && !splitErase && !lineEndpointHeld && this.smartScriptMode !== SmartScriptMode.Off) {
+      if (reader === null && smartScript && !splitErase && !lineEndpointHeld && this.smartScriptMode !== SmartScriptMode.Off) {
         for (const stroke of strokes) this.trackSmartScript(stroke);
       }
     }
