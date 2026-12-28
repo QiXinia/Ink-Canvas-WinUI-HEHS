@@ -136,6 +136,22 @@ public sealed partial class PluginManager
     {
         InvalidateConsumers();
         Notify();
+        lock (_plugins)
+        {
+            if (_disposed || !_plugins.Values.Any(plugin => plugin.State == ExtensionState.Blocked
+                && _desired.GetValueOrDefault(plugin.Manifest.Id) && !plugin.NeedsApproval && BlockReason(plugin) is null))
+                return;
+        }
+        _ = ReconcileModuleChangeAsync();
+    }
+
+    private async Task ReconcileModuleChangeAsync()
+    {
+        try { await ReconcileAsync(null); }
+        catch (Exception error)
+        {
+            Core.Diagnostics.FileLog.WriteLogToFile("Plugin dependency recovery: " + error.GetType().Name);
+        }
     }
 
     private void InvalidateConsumers()

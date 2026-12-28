@@ -197,4 +197,65 @@ public sealed partial class ExtensionRuntimeTests
         Assert.Empty(manager.Commands);
         Assert.All(manager.Status, item => Assert.Equal(ExtensionState.Blocked, item.State));
     }
+
+    [Fact]
+    public async Task NativeModuleRecoveryRestoresOnlyEnabledConsumersWithCurrentApproval()
+    {
+        const string consumer = "test.consumer";
+        const string dependent = "test.dependent";
+        const string disabled = "test.disabled";
+        const string changed = "test.changed";
+        const string pending = "test.pending";
+        using var modules = new ModuleRuntime();
+        modules.Register(Manifest(Transport.Id) with { Version = "1.1.0", Provides = [Transport.Capability] },
+            () => new Module(_ => { }));
+        var modulePreferences = new HashSet<string>(StringComparer.Ordinal);
+        modules.Start(modulePreferences);
+        using var fixture = new PluginsFixture();
+        foreach (var id in new[] { consumer, disabled, changed, pending })
+            fixture.Add(id, "DescribeDependencies", dependencies: [Transport.Id], requirements: [Transport]);
+        fixture.Add(dependent, "DescribeDependencies", dependencies: [consumer]);
+        using var manager = fixture.Manager();
+        manager.Discover(fixture.Packages);
+        var preferences = new ExtensionPreferences();
+        preferences.EnabledPlugins.UnionWith(new[] { consumer, dependent, disabled, changed, pending });
+        foreach (var id in new[] { consumer, dependent, disabled, changed })
+            preferences.PluginApprovals.Add(id, (await manager.ReviewApprovalAsync(id)).Approval);
+        await manager.StartAuthorizedAsync(preferences, modules);
+        Assert.Equal(4, manager.Commands.Count);
+        Assert.True(manager.RequiresApproval(pending));
+        var originalAction = manager.Commands.Single(command => command.PluginId == consumer);
+        var originalResult = await manager.ExecuteAuthorizedAsync(originalAction, new(800, 600, "board"));
+
+        modulePreferences.Add(Transport.Id);
+        modules.ApplyEnabledPreference(Transport.Id, modulePreferences);
+        Assert.Empty(manager.Commands);
+        Assert.False(originalResult.Authorization.TryApply(() => { }));
+        await manager.SetEnabledAsync(disabled, false);
+        File.WriteAllText(Path.Combine(fixture.Packages, changed, "notice.txt"), "Changed after approval");
+
+        var resumed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        void Observe()
+        {
+            if (manager.Commands.Count == 2 && manager.RequiresApproval(changed))
+                resumed.TrySetResult();
+        }
+        manager.Changed += Observe;
+        try
+        {
+            modulePreferences.Remove(Transport.Id);
+            modules.ApplyEnabledPreference(Transport.Id, modulePreferences);
+            Assert.Equal(DependencyState.Ready, Assert.Single(manager.Dependencies(consumer)).State);
+            var completed = await Task.WhenAny(resumed.Task, Task.Delay(TimeSpan.FromSeconds(10)));
+            Assert.True(completed == resumed.Task, string.Join(Environment.NewLine, manager.Status.Select(status =>
+                $"{status.Id}: {status.State} ({status.Error})")));
+        }
+        finally { manager.Changed -= Observe; }
+
+        Assert.Equal(new[] { consumer, dependent }, manager.Commands.Select(command => command.PluginId).Order());
+        Assert.Equal(ExtensionState.Disabled, manager.Status.Single(status => status.Id == disabled).State);
+        Assert.True(manager.RequiresApproval(pending));
+        Assert.False(originalResult.Authorization.TryApply(() => { }));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => manager.ExecuteAuthorizedAsync(originalAction, new(800, 600, "board")));
+    }
 }
