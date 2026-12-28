@@ -13,10 +13,10 @@ import { readBoardPhoto } from '@inkcanvas/platform';
 import { INKCAST_FRAME_LIMIT } from './InkCastWire';
 import { LivePaperCamera } from './LivePaperCamera';
 import type { PaperCameraControls, PaperCameraInfo } from './LivePaperCamera';
-import { CameraPoint, CameraSize, cameraComparisonIsHorizontal, cameraShutterRowHeight, cameraSideControls,
+import { CameraPoint, CameraSize, cameraComparisonIsHorizontal, cameraShutterMode, cameraShutterRowHeight, cameraSideControls,
   cameraSourcePoint, cameraUsesCompactControls, cameraViewportPoint, cameraViewSize, defaultCameraViewport, fitCameraView,
   zoomCameraViewport } from './PaperCameraGeometry';
-import type { CameraViewport } from './PaperCameraGeometry';
+import type { CameraCaptureMode, CameraViewport } from './PaperCameraGeometry';
 import { PaperInkStroke, PaperStill, drawCameraViewport, drawPaperInk, drawPaperStill, openPaperStill, paperStillJpeg,
   paperStillPage } from './PaperCameraStill';
 import type { PaperComparison } from './PaperCameraStill';
@@ -29,11 +29,11 @@ const PEN_COLORS: string[] = ['#F93844', '#FFE057', '#47AFFF', '#FFFFFF'];
 const PEN_NAMES: string[] = ['red', 'yellow', 'blue', 'white'];
 
 export class PaperPreviewNavigation {
-  private leaveComparison: (() => boolean) | null = null;
+  private handleBack: (() => boolean) | null = null;
 
-  bind(handler: (() => boolean) | null): void { this.leaveComparison = handler; }
+  bind(handler: (() => boolean) | null): void { this.handleBack = handler; }
 
-  back(): boolean { return this.leaveComparison?.() ?? false; }
+  back(): boolean { return this.handleBack?.() ?? false; }
 }
 
 @Component
@@ -45,6 +45,7 @@ export struct LivePaperPreview {
   allowGallery: boolean = false;
   allowInsert: boolean = false;
   allowShare: boolean = false;
+  captureForScan: boolean = false;
   navigation: PaperPreviewNavigation = new PaperPreviewNavigation();
   onStop: () => void = () => {};
   onGallery: () => void = () => {};
@@ -88,6 +89,7 @@ export struct LivePaperPreview {
   private frameTimeout: number = -1;
   private frameSeen: boolean = false;
   private visible: boolean = true;
+  private confirmingBack: boolean = false;
   private generation: number = 0;
   private requesting: boolean = false;
   private authorized: boolean = false;
@@ -115,7 +117,7 @@ export struct LivePaperPreview {
   private orientationChanged = (_id: number): void => { this.camera?.updateOrientation(); };
 
   aboutToAppear(): void {
-    this.navigation.bind(() => this.leaveComparison());
+    this.navigation.bind(() => this.requestBack());
     try { display.on('change', this.orientationChanged); } catch {}
   }
 
@@ -301,7 +303,7 @@ export struct LivePaperPreview {
     if (this.visible) this.notify(message);
   }
 
-  private async capture(mode: string): Promise<void> {
+  private async capture(mode: CameraCaptureMode): Promise<void> {
     if (this.pending || !this.ready || this.camera === null) return;
     const current = this.camera;
     this.pending = mode;
@@ -507,6 +509,27 @@ export struct LivePaperPreview {
     if (this.reference === null) return false;
     this.closeComparison();
     return true;
+  }
+
+  private requestBack(): boolean {
+    if (this.leaveComparison()) return true;
+    if (this.streamFrames || this.still === null || (this.galleryStill && this.ink.length === 0 && this.active === null &&
+      this.turns === 0 && !this.mirror)) return false;
+    if (!this.confirmingBack) void this.confirmExit();
+    return true;
+  }
+
+  private async confirmExit(): Promise<void> {
+    this.confirmingBack = true;
+    try {
+      const choice = await this.getUIContext().getPromptAction().showDialog({
+        title: t('modules.pdf.status.unsaved'),
+        buttons: [{ text: t('dialogs.common.cancel'), color: '#0067C0' },
+          { text: t('dialogs.common.discardChanges'), color: '#AC2C21' }]
+      });
+      if (this.visible && choice.index === 1) this.onStop();
+    } catch { /* Dismissing the dialog keeps the current photo. */ }
+    finally { this.confirmingBack = false; }
   }
 
   private resume(): void {
@@ -775,7 +798,7 @@ export struct LivePaperPreview {
       }
     }.width(76).height('100%').justifyContent(FlexAlign.Center).enabled(!this.pending).opacity(this.pending ? 0.45 : 1)
       .accessibilityRole(AccessibilityRoleType.BUTTON).accessibilityText(t('modules.other.visualizer.toolbar.capture'))
-      .onClick(() => { void this.capture(this.controls.capture ? 'scan' : 'freeze'); })
+      .onClick(() => { void this.capture(cameraShutterMode(this.controls.capture, this.captureForScan)); })
   }
 
   @Builder
@@ -786,7 +809,7 @@ export struct LivePaperPreview {
           fluentCodepoint: WindowsGlyph.Back, useIconFont: true })
       }.width(44).height(44).justifyContent(FlexAlign.Center).borderRadius(10)
         .accessibilityRole(AccessibilityRoleType.BUTTON).accessibilityText(t('dialogs.common.back'))
-        .onClick(() => { if (!this.leaveComparison()) this.onStop(); })
+        .onClick(() => { if (!this.requestBack()) this.onStop(); })
       Text(t('modules.other.visualizer.module.name')).fontSize(19).fontWeight(FontWeight.Medium)
         .fontColor('#F8FAFC').maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
       if (this.opening || this.picking || this.pending.length > 0) {

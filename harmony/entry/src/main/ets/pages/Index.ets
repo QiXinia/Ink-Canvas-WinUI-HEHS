@@ -475,6 +475,8 @@ struct Index {
   @State openingDocumentName: string = '';
   private openingDocumentCancelled: boolean = false;
   @State officeRendererMounted: boolean = false;
+  @State private scanRendererMounted: boolean = false;
+  private scanRendererUsers: number = 0;
   @State pdfRendererMounted: boolean = false;
   @State officeNotesOpen: boolean = false;
   @State officeNotes: string = '';
@@ -2122,7 +2124,7 @@ struct Index {
 
   build() {
     Stack({ alignContent: Alignment.TopStart }) {
-      if (this.officeRendererMounted) {
+      if (this.officeRendererMounted || this.scanRendererMounted) {
         Web({ src: OFFICE_RENDERER_URL, controller: this.officeSource.controller })
           .width('100%').height('100%').opacity(0)
           .javaScriptAccess(true)
@@ -3508,6 +3510,7 @@ struct Index {
           dark: this.dark, viewportWidth: this.windowWidth, viewportHeight: this.windowHeight,
           cameraFirst: this.scanCameraFirst,
           renderer: this.officeSource, gallery: $scanGallery, back: this.scanBack, inBackground: this.scanBackground,
+          mountRenderer: () => this.mountPaperRenderer(),
           allowAutomatic: !this.desktopToolbarOpen && !this.desktopToolbarStarting && !this.countdownPiPActive,
           onClose: () => { this.scanOpen = false; },
           onShare: () => { this.inkCastPanelOpen = true; },
@@ -6312,6 +6315,18 @@ struct Index {
     if (!this.board.insertPagesAfterCurrent(prepared)) throw new Error(t('modules.other.visualizer.export.boardRejected'));
     this.syncBoard();
     return true;
+  }
+
+  private mountPaperRenderer(): () => void {
+    this.scanRendererUsers++;
+    this.scanRendererMounted = true;
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      this.scanRendererUsers--;
+      this.scanRendererMounted = this.scanRendererUsers !== 0;
+    };
   }
 
   private async insertBoardImage(): Promise<void> {
@@ -11969,7 +11984,6 @@ struct Index {
     }
     if (id === 'paperScan' || id === 'visualizer') {
       this.toolsOpen = false;
-      this.officeRendererMounted = true;
       this.scanCameraFirst = id === 'visualizer';
       this.scanOpen = true;
       return;

@@ -14,6 +14,12 @@ export interface CameraViewport {
   y: number;
 }
 
+export type CameraCaptureMode = 'photo' | 'scan' | 'freeze';
+
+export function cameraShutterMode(photoAvailable: boolean, scan: boolean): CameraCaptureMode {
+  return photoAvailable ? (scan ? 'scan' : 'photo') : 'freeze';
+}
+
 export function defaultCameraViewport(): CameraViewport { return { zoom: 1, x: 0, y: 0 }; }
 
 export function panCameraViewport(zoom: number, x: number, y: number): CameraViewport {

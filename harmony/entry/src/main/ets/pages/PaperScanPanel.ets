@@ -25,6 +25,7 @@ export struct PaperScanPanel {
   cameraFirst: boolean = false;
   @Link gallery: ScanPreview[];
   renderer: OfficePageSource = new OfficePageSource();
+  mountRenderer: () => (() => void) = () => () => {};
   onClose: () => void = () => {};
   onShare: () => void = () => {};
   onInsert: (pages: ScanPreview[], asPages: boolean) => Promise<boolean> = async () => false;
@@ -46,6 +47,7 @@ export struct PaperScanPanel {
   private attached: boolean = true;
   private cameraEntry: boolean = false;
   private liveNavigation: PaperPreviewNavigation = new PaperPreviewNavigation();
+  private releaseRenderer: (() => void) | null = null;
   private pointer: number = -1;
   private canAutoScan: boolean = (deviceInfo.deviceType === 'phone' || deviceInfo.deviceType === 'tablet') &&
     canIUse('SystemCapability.AI.Component.DocScan');
@@ -58,7 +60,15 @@ export struct PaperScanPanel {
   aboutToDisappear(): void {
     this.attached = false;
     this.automatic = false;
-    void this.renderer.closeScan().catch(() => {});
+    const release = this.releaseRenderer;
+    this.releaseRenderer = null;
+    if (release !== null) void this.renderer.closeScan().catch(() => {}).finally(release);
+  }
+
+  private scanRenderer(): OfficePageSource {
+    if (!this.attached) throw new Error(t('app.office.requestNotSubmitted'));
+    if (this.releaseRenderer === null) this.releaseRenderer = this.mountRenderer();
+    return this.renderer;
   }
 
   private notify(message: string): void {
@@ -69,8 +79,7 @@ export struct PaperScanPanel {
     if (this.busy) return;
     if (this.live) {
       if (this.liveNavigation.back()) return;
-      this.live = false;
-      if (this.cameraEntry) this.onClose();
+      this.closeLivePreview();
       return;
     }
     if (this.automatic) {
@@ -86,6 +95,11 @@ export struct PaperScanPanel {
       return;
     }
     this.onClose();
+  }
+
+  private closeLivePreview(): void {
+    this.live = false;
+    if (this.cameraEntry) this.onClose();
   }
 
   private async perform(action: () => Promise<void>): Promise<void> {
@@ -123,7 +137,7 @@ export struct PaperScanPanel {
       });
       uris = result.photoUris;
     }
-    if (uris.length === 1) this.showSource(await this.renderer.openScan(uris[0]));
+    if (uris.length === 1) this.showSource(await this.scanRenderer().openScan(uris[0]));
     else if (uris.length > 1) await this.importBatch(uris, false);
   }
 
@@ -144,8 +158,10 @@ export struct PaperScanPanel {
         if (page.type !== 'image/jpeg') throw new Error(t('dialogs.toast.readPaperPhotoFailed'));
         next.push({ encoded: page.data, width: page.width, height: page.height, corners: fullSheet() });
       } else {
-        const preview = await this.renderer.openScan(uri);
-        next.push(await this.renderer.renderScan(preview.corners, this.filter));
+        const renderer = this.scanRenderer();
+        const preview = await renderer.openScan(uri);
+        if (!this.attached) return;
+        next.push(await renderer.renderScan(preview.corners, this.filter));
       }
       next[next.length - 1].galleryId = util.generateRandomUUID();
       if (!scanPagesFit(next)) throw new Error(t('modules.other.visualizer.window.imageTooLarge'));
@@ -168,7 +184,7 @@ export struct PaperScanPanel {
 
   private async correct(turns: number, mirror: boolean, filter: number): Promise<void> {
     if (!validSheet(this.corners)) throw new Error(t('modules.other.visualizer.export.cornerInvalid'));
-    const result = await this.renderer.renderScan(this.corners, filter, turns, mirror);
+    const result = await this.scanRenderer().renderScan(this.corners, filter, turns, mirror);
     this.turns = turns;
     this.mirror = mirror;
     this.filter = filter;
@@ -216,7 +232,7 @@ export struct PaperScanPanel {
 
   private async compare(indices: number[], active: number): Promise<void> {
     if (indices.length !== 2 && indices.length !== 4) return;
-    const result = await this.renderer.compareScans(indices.map((index: number) => this.gallery[index]));
+    const result = await this.scanRenderer().compareScans(indices.map((index: number) => this.gallery[index]));
     if (!this.attached) return;
     this.selected = -1;
     this.editing = -1;
@@ -240,7 +256,7 @@ export struct PaperScanPanel {
     const split = this.comparison.length > 0;
     const pages = split ? this.comparison.map((index: number) => this.gallery[index]) : [this.output];
     const name = split ? t('modules.other.visualizer.export.comparisonFile') : t('modules.other.visualizer.export.imageFile');
-    const bytes = await this.renderer.scanPng(pages);
+    const bytes = await this.scanRenderer().scanPng(pages);
     if (!this.attached) return;
     const targets = await new picker.DocumentViewPicker(this.getUIContext().getHostContext() as common.UIAbilityContext)
       .save({ newFileNames: [name] });
@@ -252,7 +268,8 @@ export struct PaperScanPanel {
 
   private async savePdf(): Promise<void> {
     if (!scanPagesFit(this.gallery)) throw new Error(t('modules.other.visualizer.window.imageTooLarge'));
-    const bytes = await this.renderer.scanPdf(this.gallery);
+    const bytes = await this.scanRenderer().scanPdf(this.gallery);
+    if (!this.attached) return;
     const targets = await new picker.DocumentViewPicker(this.getUIContext().getHostContext() as common.UIAbilityContext).save({
       newFileNames: [t('modules.other.visualizer.export.galleryPdfName') + '.pdf']
     });
@@ -396,7 +413,7 @@ export struct PaperScanPanel {
             void this.perform(async () => {
               const index = this.selected;
               const bytes = new util.Base64Helper().decodeSync(this.gallery[index].encoded);
-              this.showSource(await this.renderer.openScanBytes(bytes), index);
+              this.showSource(await this.scanRenderer().openScanBytes(bytes), index);
             });
           })
           this.Action(t('controls.pdfOrganizer.moveUp'), () => this.movePage(-1), this.selected > 0)
@@ -470,8 +487,8 @@ export struct PaperScanPanel {
         LivePaperPreview({
           viewportWidth: this.viewportWidth, viewportHeight: this.viewportHeight,
           navigation: this.liveNavigation,
-          inBackground: this.inBackground, allowGallery: this.cameraEntry, allowInsert: true, allowShare: true,
-          onStop: () => this.goBack(),
+          captureForScan: !this.cameraEntry, inBackground: this.inBackground, allowGallery: this.cameraEntry,
+          allowInsert: true, allowShare: true, onStop: () => this.closeLivePreview(),
           onGallery: () => { this.cameraEntry = false; this.live = false; },
           onShare: () => { this.onClose(); this.onShare(); },
           onInsert: async (page: ScanPreview): Promise<boolean> => {
@@ -483,7 +500,7 @@ export struct PaperScanPanel {
           onCaptured: (bytes: Uint8Array) => {
             this.cameraEntry = false;
             this.live = false;
-            void this.perform(async () => { this.showSource(await this.renderer.openScanBytes(bytes)); });
+            void this.perform(async () => { this.showSource(await this.scanRenderer().openScanBytes(bytes)); });
           }
         })
       } else if (this.automatic) {

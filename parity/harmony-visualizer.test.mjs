@@ -2,13 +2,23 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import test from 'node:test';
-import { cameraComparisonIsHorizontal, cameraRotation, cameraShutterRowHeight, cameraSideControls, cameraSourcePoint,
+import { cameraComparisonIsHorizontal, cameraRotation, cameraShutterMode, cameraShutterRowHeight, cameraSideControls, cameraSourcePoint,
   cameraUsesCompactControls, cameraViewportPoint, cameraViewPoint, cameraViewSize, containCameraViewport, defaultCameraViewport,
   fitCameraView,
   panCameraViewport, zoomCameraViewport }
   from '../harmony/entry/src/main/ets/pages/PaperCameraGeometry.ts';
 import { previewCorners } from '../harmony/entry/src/main/ets/pages/PaperTracker.ts';
 import { loadAdapter } from './node/arkts-adapter.mjs';
+
+function pageCode(name) {
+  return readFileSync(new URL(`../harmony/entry/src/main/ets/pages/${name}.ets`, import.meta.url), 'utf8');
+}
+
+function pageMethod(source, name) {
+  const method = source.match(new RegExp(`^  (?:private )?(?:async )?${name}\\([^]*?^  }`, 'm'))?.[0];
+  assert.ok(method, `Missing page method ${name}`);
+  return method;
+}
 
 test('camera fixtures agree across focus, tracked corners, and upright ink', () => {
   const corners = [0.13, 0.17, 0.76, 0.21, 0.83, 0.72, 0.18, 0.81];
@@ -80,12 +90,8 @@ test('camera comparison stacks on the phone and keeps independent view focus thr
 });
 
 test('camera reference protects the first bitmap and its annotation history while replacing and closing the current photo', () => {
-  const source = readFileSync(new URL('../harmony/entry/src/main/ets/pages/LivePaperPreview.ets', import.meta.url), 'utf8');
-  const methods = ['clearStill', 'pinComparison', 'closeComparison', 'leaveComparison'].map(name => {
-    const body = source.match(new RegExp(`^  private ${name}\\([^]*?^  }`, 'm'))?.[0];
-    assert.ok(body, `Missing comparison handler ${name}`);
-    return body;
-  }).join('\n');
+  const source = pageCode('LivePaperPreview');
+  const methods = ['clearStill', 'pinComparison', 'closeComparison', 'leaveComparison'].map(name => pageMethod(source, name)).join('\n');
   const factory = new Function('defaultCameraViewport', `return ${stripTypeScriptTypes(`class CameraComparison { ${methods} }`)}`);
   const CameraComparison = factory(defaultCameraViewport);
   const changes = [];
@@ -113,10 +119,9 @@ test('camera reference protects the first bitmap and its annotation history whil
 });
 
 test('system Back returns from the comparison to the current image before leaving the visualizer', () => {
-  const source = readFileSync(new URL('../harmony/entry/src/main/ets/pages/PaperScanPanel.ets', import.meta.url), 'utf8');
-  const goBack = source.match(/^  private goBack\([^]*?^  }/m)?.[0];
-  assert.ok(goBack);
-  const Panel = new Function(`return ${stripTypeScriptTypes(`class PaperNavigation { ${goBack} }`)}`)();
+  const source = pageCode('PaperScanPanel');
+  const methods = ['goBack', 'closeLivePreview'].map(name => pageMethod(source, name)).join('\n');
+  const Panel = new Function(`return ${stripTypeScriptTypes(`class PaperNavigation { ${methods} }`)}`)();
   const panel = new Panel();
   let comparing = true, closed = 0;
   Object.assign(panel, { live: true, cameraEntry: true, liveNavigation: { back() {
@@ -129,6 +134,113 @@ test('system Back returns from the comparison to the current image before leavin
   panel.goBack();
   assert.equal(panel.live, false);
   assert.equal(closed, 1);
+});
+
+test('native shutter keeps a photo in the visualizer and routes scanner captures into correction', async () => {
+  const source = pageCode('LivePaperPreview');
+  const acceptPhoto = pageMethod(source, 'acceptPhoto');
+  const Camera = new Function('openPaperStill', 'paperStillJpeg', 'SCAN_EDGE',
+    `return ${stripTypeScriptTypes(`class Camera { ${acceptPhoto} }`)}`);
+  const raw = new Uint8Array([1, 2, 3, 4]), correctedInput = new Uint8Array([1, 2]);
+  const frozen = [], scans = [], releases = [];
+  const ParseCamera = Camera(async bytes => ({ bytes, bitmap: { async release() { releases.push(bytes); } } }),
+    async () => correctedInput.buffer, 1800);
+  const camera = new ParseCamera();
+  Object.assign(camera, { generation: 1, visible: true, turns: 0, mirror: false,
+    showFrozen(still) { frozen.push(still.bytes); }, onCaptured(bytes) { scans.push(bytes); } });
+
+  for (const [available, scan, expected] of [[true, false, 'photo'], [true, true, 'scan'], [false, false, 'freeze'],
+    [false, true, 'freeze']]) {
+    camera.pending = cameraShutterMode(available, scan);
+    assert.equal(camera.pending, expected);
+    await camera.acceptPhoto(raw, 1);
+    assert.equal(camera.pending, '');
+  }
+  assert.deepEqual(frozen, [raw, raw, raw]);
+  assert.deepEqual(scans, [correctedInput]);
+  assert.deepEqual(releases, [raw]);
+});
+
+test('leaving a changed native still asks once and preserves it when the dialog is cancelled', async () => {
+  const source = pageCode('LivePaperPreview');
+  const methods = ['requestBack', 'confirmExit'].map(name => pageMethod(source, name)).join('\n');
+  const Back = new Function('t', `return ${stripTypeScriptTypes(`class Back { ${methods} }`)}`)(key => key);
+  const camera = new Back();
+  let comparing = true, dialogs = 0, closed = 0, choose;
+  const still = {};
+  Object.assign(camera, { still, visible: true, ink: [], active: null, turns: 0, mirror: false,
+    galleryStill: true, leaveComparison() { const consumed = comparing; comparing = false; return consumed; },
+    onStop() { closed++; }, getUIContext: () => ({ getPromptAction: () => ({
+      showDialog() { dialogs++; return new Promise(resolve => { choose = resolve; }); }
+    }) }) });
+  assert.equal(camera.requestBack(), true);
+  assert.equal(dialogs, 0);
+  assert.equal(camera.requestBack(), false);
+
+  camera.ink.push({});
+  assert.equal(camera.requestBack(), true);
+  assert.equal(camera.requestBack(), true);
+  assert.equal(dialogs, 1);
+  choose({ index: 0 });
+  await Promise.resolve();
+  assert.equal(closed, 0);
+  assert.equal(camera.still, still);
+
+  camera.galleryStill = false;
+  camera.ink = [];
+  assert.equal(camera.requestBack(), true);
+  assert.equal(dialogs, 2);
+  choose({ index: 1 });
+  await Promise.resolve();
+  assert.equal(closed, 1);
+});
+
+test('scanner opens the shared restricted renderer only on demand and holds it through cleanup', async () => {
+  const index = pageCode('Index');
+  const scanAction = index.match(/if \(id === 'paperScan' \|\| id === 'visualizer'\) \{[^}]+}/)?.[0];
+  assert.ok(scanAction?.includes('this.scanOpen = true'));
+  assert.doesNotMatch(scanAction, /Renderer|mount/);
+  const web = index.match(/if \(this\.officeRendererMounted \|\| this\.scanRendererMounted\) \{[^]*?\n      }/)?.[0];
+  assert.ok(web?.includes('.fileAccess(false)'));
+  assert.match(web, /onLoadIntercept\([\s\S]+onInterceptRequest\(/);
+
+  const root = pageMethod(index, 'mountPaperRenderer');
+  const Host = new Function(`return ${stripTypeScriptTypes(`class Host { ${root} }`)}`)();
+  const panel = pageCode('PaperScanPanel');
+  const methods = ['scanRenderer', 'aboutToDisappear'].map(name => pageMethod(panel, name)).join('\n');
+  const Panel = new Function('t', `return ${stripTypeScriptTypes(`class Panel { ${methods} }`)}`)(key => key);
+  const host = new Host();
+  Object.assign(host, { scanRendererUsers: 0, scanRendererMounted: false, officeRendererMounted: false });
+  let closeCalls = 0, rejectClose;
+  const renderer = { closeScan() { closeCalls++; return new Promise((_, reject) => { rejectClose = reject; }); } };
+  function openPanel() {
+    return Object.assign(new Panel(), { renderer, mountRenderer: () => host.mountPaperRenderer(), attached: true, releaseRenderer: null });
+  }
+  openPanel().aboutToDisappear();
+  assert.equal(closeCalls, 0);
+  assert.equal(host.scanRendererMounted, false);
+
+  const scan = openPanel();
+  assert.equal(scan.scanRenderer(), renderer);
+  assert.equal(scan.scanRenderer(), renderer);
+  assert.equal(host.scanRendererUsers, 1);
+  assert.equal(host.scanRendererMounted, true);
+  scan.aboutToDisappear();
+  scan.aboutToDisappear();
+  assert.equal(closeCalls, 1);
+  assert.equal(host.scanRendererMounted, true);
+  assert.throws(() => scan.scanRenderer(), /requestNotSubmitted/);
+  const releaseOther = host.mountPaperRenderer();
+  rejectClose(new Error('web closed'));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(host.scanRendererUsers, 1);
+  assert.equal(host.scanRendererMounted, true);
+  host.officeRendererMounted = true;
+  releaseOther();
+  releaseOther();
+  assert.equal(host.scanRendererUsers, 0);
+  assert.equal(host.scanRendererMounted, false);
+  assert.equal(host.officeRendererMounted, true);
 });
 
 test('camera annotation appends the current stroke with the same upright geometry as full composition', async () => {
