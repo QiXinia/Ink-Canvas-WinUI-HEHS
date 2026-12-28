@@ -5,6 +5,7 @@ plugins {
 
 def officeDeviceSuite = providers.gradleProperty('officeDeviceSuite').orNull
 def smartScriptDeviceProbe = providers.gradleProperty('smartScriptDeviceProbe').isPresent()
+def labProbeEnabled = providers.gradleProperty('labDeviceProbe').isPresent()
 if (officeDeviceSuite != null && !(officeDeviceSuite in ['smoke', 'full'])) {
     throw new GradleException("Expected officeDeviceSuite=smoke or full")
 }
@@ -42,6 +43,15 @@ android {
             }
         }
     }
+    if (labProbeEnabled) {
+        buildTypes {
+            labDeviceProbe {
+                initWith debug
+                applicationIdSuffix '.labprobe'
+                matchingFallbacks = ['debug']
+            }
+        }
+    }
     sourceSets.main.java.srcDir '../shared/window'
     sourceSets.test.java.srcDir 'src/androidTest/metrics'
     sourceSets.androidTest.java.srcDir 'src/androidTest/metrics'
@@ -53,7 +63,7 @@ android {
     kotlinOptions { jvmTarget = '17' }
     testOptions { unitTests.includeAndroidResources = true }
     androidResources { noCompress += 'wav' }
-    if (!smartScriptDeviceProbe) sourceSets.main.assets.srcDir layout.buildDirectory.dir('generated/inkAssets')
+    if (!smartScriptDeviceProbe && !labProbeEnabled) sourceSets.main.assets.srcDir layout.buildDirectory.dir('generated/inkAssets')
 }
 
 def projectRoot = rootProject.file('..')
@@ -65,6 +75,24 @@ if (smartScriptDeviceProbe) {
     }
     android.sourceSets.smartScriptProbe.assets.srcDir generated
     tasks.named('preBuild').configure { dependsOn probeSamples }
+}
+if (labProbeEnabled) {
+    def generated = layout.buildDirectory.dir('generated/labDeviceProbeAssets')
+    def assets = tasks.register('syncLabDeviceProbeAssets', Sync) {
+        into generated
+        from(new File(projectRoot, 'harmony/entry/src/main/resources/rawfile/physics')) { into 'physics' }
+        from(new File(projectRoot, 'parity/i18n/locales.json'))
+        from(new File(projectRoot, 'parity/icon-map.json'))
+        from(new File(projectRoot, 'parity/glyphs.json'))
+        from(new File(projectRoot, 'parity/i18n/catalog/en-US')) {
+            include '*.json'
+            into 'en-US'
+        }
+        from(new File(projectRoot, 'language-packs')) { include 'inkcanvas.lang.zh-hans/strings.json' }
+        from(new File(projectRoot, 'harmony/entry/src/main/resources/rawfile/fonts')) { include 'FluentSystemIcons*.ttf' }
+    }
+    android.sourceSets.labDeviceProbe.assets.srcDir generated
+    tasks.named('preBuild').configure { dependsOn assets }
 }
 if (officeDeviceSuite != null) {
     def corpus = layout.buildDirectory.file("officeDevice/${officeDeviceSuite}/inputs.zip")
@@ -95,6 +123,9 @@ def syncInkAssets = tasks.register('syncInkAssets', Sync) {
     }
     from(new File(projectRoot, 'harmony/entry/src/main/resources/rawfile/pdf-fallback')) {
         into 'pdf-fallback'
+    }
+    from(new File(projectRoot, 'harmony/entry/src/main/resources/rawfile/physics')) {
+        into 'physics'
     }
     from(new File(projectRoot, 'harmony/entry/src/main/resources/rawfile/TimerDownNotice.wav'))
     from(new File(projectRoot, 'parity/i18n/locales.json'))

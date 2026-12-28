@@ -5,6 +5,7 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.OpenableColumns
 import android.text.InputFilter
 import android.text.InputType
@@ -19,13 +20,25 @@ import hehs.inkcanvas.qiqi.board.InkPainter
 import hehs.inkcanvas.qiqi.board.Stroke
 import hehs.inkcanvas.qiqi.dp
 import java.io.File
+import java.io.Closeable
+import hehs.inkcanvas.qiqi.lab.LabBridgeProtocol
+import hehs.inkcanvas.qiqi.lab.LabSeries
+import org.json.JSONObject
 import java.util.concurrent.Executors
 
 /** The activity supplies its adaptive phone/tablet sheet. Each close cancels the pending operation. */
 internal class InkCastPlugin(
     private val host: FeatureHost,
-    private val newLink: () -> InkCastLink = ::InkCastConnection
+    private val easyTier: EasyTierRoutes? = null,
+    private val allowEasyTier: () -> Boolean = { false },
+    private val newLink: () -> InkCastLink = { InkCastConnection() },
 ) {
+    private class LabStream(var latest: LabSeries, val state: (Boolean) -> Unit) {
+        var ready = false
+        var sent: LabSeries? = null
+        var sentAt = -5_000L
+        var sequence = 0
+    }
     private val activity get() = host.activity
     private val worker = Executors.newSingleThreadExecutor()
     private val timer = Handler(Looper.getMainLooper())
@@ -40,6 +53,9 @@ internal class InkCastPlugin(
     private var cameraShare = false
     private var frozenMedia: InkCastMedia? = null
     private var stagedStill: File? = null
+    private var lab: LabStream? = null
+    private var vpn: EasyTierRoutes.Route? = null
+    private var vpnWatch: Closeable? = null
     private var closed = false
     private var generation = 0
     private fun s(key: String) = host.str(key)
@@ -91,9 +107,24 @@ internal class InkCastPlugin(
         worker.shutdownNow()
     }
 
+    fun stop() = cancel()
+
+    fun openLab(frame: LabSeries, state: (Boolean) -> Unit) {
+        if (closed) { state(false); return }
+        cancel()
+        lab = LabStream(frame, state)
+        pair(generation, pagesOnly = false)
+    }
+
+    fun offerLab(frame: LabSeries) { lab?.latest = frame }
+
+    fun stopLab() { if (lab != null) cancel() }
+
+    fun stopEasyTier() { if (vpn != null) cancel() }
+
     fun pause() {
         // The camera activity can temporarily pause the board before we have a ticket.
-        if (pairing && !takingPhoto) cancel()
+        if (lab?.ready == true || pairing && !takingPhoto) cancel()
     }
 
     fun layoutChanged() { remote?.show() }
@@ -107,6 +138,11 @@ internal class InkCastPlugin(
     }
 
     private fun cancel() {
+        val stream = lab
+        lab = null
+        vpnWatch?.close()
+        vpnWatch = null
+        vpn = null
         generation++
         timer.removeCallbacksAndMessages(null)
         pairing = false
@@ -122,6 +158,7 @@ internal class InkCastPlugin(
         closeSheet()
         client?.close()
         client = null
+        stream?.state?.invoke(false)
     }
 
     private fun panel(title: String = s("app.inkCast.title"), build: InkSheet.() -> Unit) {
@@ -283,7 +320,7 @@ internal class InkCastPlugin(
 
     private fun review(session: Int, peer: InkCastInvitation, pagesOnly: Boolean) {
         val pages = peer.mode == InkCastMode.PAGES
-        if (pagesOnly && !pages || cameraShare && peer.mode != InkCastMode.MEDIA &&
+        if ((peer.mode == InkCastMode.LAB) != (lab != null) || pagesOnly && !pages || cameraShare && peer.mode != InkCastMode.MEDIA &&
             (peer.mode != InkCastMode.LIVE || frozenMedia != null)) {
             cancel()
             host.message(s("app.inkCast.failed"))
@@ -298,12 +335,14 @@ internal class InkCastPlugin(
             InkCastMode.PAGES -> "app.inkCast.pageConnect"
             InkCastMode.MEDIA -> "app.inkCast.sendMedia"
             InkCastMode.LIVE -> "app.inkCast.liveStart"
+            InkCastMode.LAB -> "app.presentation.labTitle"
         }
         if (peer.mode == InkCastMode.MEDIA) {
             val still = frozenMedia
             panel(s(action)) {
                 text("Windows · $endpoint")
                 text(s("app.inkCast.mediaHint"))
+                routeOption(session, peer, pagesOnly)
                 if (still != null) choices(InkChoice(s(action), "Share", selected = true) {
                     connect(session, peer, endpoint, emptyList(), still)
                 }, columns = 1) else choices(
@@ -323,11 +362,31 @@ internal class InkCastPlugin(
             text((if (pages) "Windows" else s("app.inkCast.address")) + " · " + endpoint)
             text(s(if (pages) "app.inkCast.pageHint" else if (peer.mode == InkCastMode.LIVE)
                 "app.inkCast.mediaHint" else "app.inkCast.notice"))
+            routeOption(session, peer, pagesOnly)
             if (outgoing.isNotEmpty()) text(summary(outgoing))
             choices(InkChoice(s(action), selected = true) {
                 connect(session, peer, endpoint, outgoing)
             }, columns = 1)
         }
+    }
+
+    private fun InkSheet.routeOption(session: Int, peer: InkCastInvitation, pagesOnly: Boolean) {
+        val routes = if (allowEasyTier()) easyTier?.candidates(peer.address).orEmpty() else emptyList()
+        if (routes.isEmpty() && vpn == null) return
+        command(InkChoice(s("app.easyTier.route"), "Settings") {
+            panel(s("app.easyTier.mobileChooseTunnel")) {
+                text(s("app.easyTier.notice"))
+                command(InkChoice(s("app.easyTier.direct"), selected = vpn == null) {
+                    vpn = null
+                    review(session, peer, pagesOnly)
+                })
+                for (route in routes) command(InkChoice(route.label, selected = vpn == route) {
+                    vpn = route
+                    review(session, peer, pagesOnly)
+                })
+                if (routes.isEmpty()) text(s("app.easyTier.mobileNoTunnel"))
+            }
+        }, detail = vpn?.label ?: s("app.easyTier.direct"), opensMenu = true)
     }
 
     private fun chooseMedia(session: Int, peer: InkCastInvitation, endpoint: String, takePhoto: Boolean) {
@@ -362,12 +421,33 @@ internal class InkCastPlugin(
 
     private fun connect(session: Int, peer: InkCastInvitation, endpoint: String, strokes: List<Stroke>, media: InkCastMedia? = null) {
         if (!active(session) || client != null) return
-        val connection = newLink()
+        val route = vpn
+        val connection = if (route == null) newLink() else runCatching {
+            val adapter = checkNotNull(easyTier)
+            check(allowEasyTier())
+            val socket = adapter.open(route, peer.address)
+            try {
+                vpnWatch = adapter.watch(route, peer.address) {
+                    if (active(session)) {
+                        cancel()
+                        host.message(s("app.easyTier.routeLost"))
+                    }
+                }
+                InkCastConnection(socket)
+            } catch (error: Exception) {
+                socket.close()
+                throw error
+            }
+        }.getOrElse {
+            cancel()
+            host.message(s("app.easyTier.mobileRouteMismatch"))
+            return
+        }
         client = connection
         val pages = peer.mode == InkCastMode.PAGES
-        val presenting = peer.mode == InkCastMode.MEDIA || peer.mode == InkCastMode.LIVE
+        val presenting = peer.mode == InkCastMode.MEDIA || peer.mode == InkCastMode.LIVE || peer.mode == InkCastMode.LAB
         fun waiting(number: String) = panel(s(if (pages) "app.inkCast.pages" else if (presenting)
-            "app.inkCast.sendMedia" else "app.inkCast.title")) {
+            (if (peer.mode == InkCastMode.LAB) "app.presentation.labTitle" else "app.inkCast.sendMedia") else "app.inkCast.title")) {
             text((if (pages) "Windows" else s("app.inkCast.address")) + " · " + endpoint)
             if (number.isNotEmpty()) {
                 add(host.ui.label(number, 32f, host.ui.accent, true))
@@ -384,10 +464,10 @@ internal class InkCastPlugin(
                 connection.openPresentation(peer, ::verify)
                 if (media != null) connection.present(media, live = false)
             }) {
-                if (peer.mode == InkCastMode.LIVE) startCameraPresentation(session, connection)
-                else {
-                    cancel()
-                    host.message(s("app.inkCast.receivedMedia"))
+                when (peer.mode) {
+                    InkCastMode.LIVE -> startCameraPresentation(session, connection)
+                    InkCastMode.LAB -> startLabPresentation(session, connection)
+                    else -> { cancel(); host.message(s("app.inkCast.receivedMedia")) }
                 }
             }
             return
@@ -417,6 +497,33 @@ internal class InkCastPlugin(
             cancel()
             if (incoming != null) preview(incoming) else host.message(s("app.inkCast.sent"))
         }
+    }
+
+    private fun startLabPresentation(session: Int, connection: InkCastLink) {
+        val stream = lab ?: return cancel()
+        closeSheet()
+        pairing = false
+        stream.ready = true
+        stream.state(true)
+        timer.removeCallbacksAndMessages(null)
+        timer.postDelayed({ if (active(session)) cancel() }, InkCastPageState.MAX_SESSION_MS)
+        fun deliver() {
+            if (!active(session) || lab !== stream) return
+            val frame = stream.latest
+            val now = SystemClock.elapsedRealtime()
+            if (stream.sent === frame && now - stream.sentAt < 4_500L) {
+                timer.postDelayed(::deliver, 350L)
+                return
+            }
+            val json = JSONObject(frame.json.toString()).put("seq", ++stream.sequence)
+            val wire = LabBridgeProtocol.frame(json) ?: return cancel()
+            background(session, "app.inkCast.failed", { connection.presentLab(wire) }) {
+                stream.sent = frame
+                stream.sentAt = now
+                timer.postDelayed(::deliver, 350L)
+            }
+        }
+        deliver()
     }
 
     private fun startCameraPresentation(session: Int, connection: InkCastLink) {

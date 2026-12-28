@@ -239,6 +239,17 @@ internal class BoardEngine {
     fun insertObject(item: BoardObject) = change(file.changing(page.copy(
         layer = 0, elements = page.elements + item.copy(order = page.nextOrder))), setOf(item.id))
 
+    fun planImage(image: BoardObject, replacing: BoardObject?): LabImageChange? {
+        val next = if (replacing == null) page.copy(layer = 0, elements = page.elements + image.copy(order = page.nextOrder))
+        else {
+            if (page.elements.none { it === replacing }) return null
+            page.copy(elements = page.elements.map { if (it === replacing) image else it })
+        }
+        return LabImageChange(file, file.changing(next), image.id)
+    }
+
+    fun applyImage(edit: LabImageChange): Boolean = file === edit.before && change(edit.after, setOf(edit.id))
+
     fun exportStrokes(activeLayerOnly: Boolean): List<Stroke> = page.ordered.filterIsInstance<Stroke>()
         .filter { (!activeLayerOnly || it.layer == page.layer) && (selection.isEmpty() || it.id in selection) }
 

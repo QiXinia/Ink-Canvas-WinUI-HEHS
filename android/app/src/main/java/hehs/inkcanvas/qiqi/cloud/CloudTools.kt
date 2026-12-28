@@ -79,6 +79,8 @@ internal class CloudTools(
         busy = false
     }
 
+    fun stop() = leave()
+
     override fun close() {
         closed = true
         leave()

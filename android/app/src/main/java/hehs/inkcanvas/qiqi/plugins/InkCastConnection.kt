@@ -8,6 +8,7 @@ import java.io.InputStream
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.nio.ByteBuffer
 import java.security.KeyStore
 import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
@@ -18,9 +19,11 @@ import java.util.concurrent.atomic.AtomicBoolean
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.TrustManagerFactory
+import hehs.inkcanvas.qiqi.lab.LabBridgeProtocol
+import hehs.inkcanvas.qiqi.lab.LabSeries
 
 internal enum class InkCastMode(val wire: String) {
-    PUSH("push"), PULL("pull"), PAGES("pages"), MEDIA("media"), LIVE("live")
+    PUSH("push"), PULL("pull"), PAGES("pages"), MEDIA("media"), LIVE("live"), LAB("lab")
 }
 
 /** Kept only by the current pairing screen. Never put a ticket in logs, settings or intent extras. */
@@ -104,16 +107,16 @@ internal interface InkCastLink : Closeable {
         throw UnsupportedOperationException("Presentation transport unavailable")
     fun present(item: InkCastMedia, live: Boolean): Unit =
         throw UnsupportedOperationException("Presentation transport unavailable")
+    fun presentLab(frame: LabSeries): Unit = throw UnsupportedOperationException("Laboratory transport unavailable")
 }
 
 /** One TLS channel for one explicitly approved operation. No global trust/key store changes. */
-internal class InkCastConnection : InkCastLink {
+internal class InkCastConnection(private val socket: Socket = Socket()) : InkCastLink {
     private class Channel(val tls: SSLSocket) {
         val input = tls.inputStream.buffered()
         val output = tls.outputStream
     }
 
-    private val socket = Socket()
     private val used = AtomicBoolean()
     private val inFlight = AtomicBoolean()
     private val timer = Timer("InkCast expiry", true)
@@ -132,7 +135,7 @@ internal class InkCastConnection : InkCastLink {
     }
 
     override fun openPresentation(peer: InkCastInvitation, onVerify: (String) -> Unit): Unit {
-        require(peer.mode == InkCastMode.MEDIA || peer.mode == InkCastMode.LIVE)
+        require(peer.mode == InkCastMode.MEDIA || peer.mode == InkCastMode.LIVE || peer.mode == InkCastMode.LAB)
         try {
             presentationMode = peer.mode
             presentation = authorize(peer, onVerify)
@@ -143,13 +146,25 @@ internal class InkCastConnection : InkCastLink {
     }
 
     override fun present(item: InkCastMedia, live: Boolean): Unit {
-        val link = checkNotNull(presentation)
         require(presentationMode == if (live) InkCastMode.LIVE else InkCastMode.MEDIA)
+        presentBytes(item.header(live), item.bytes, live)
+    }
+
+    override fun presentLab(frame: LabSeries) {
+        require(presentationMode == InkCastMode.LAB)
+        val bytes = frame.json.toString().toByteArray(Charsets.UTF_8)
+        require(bytes.size in 1..LabBridgeProtocol.FRAME_BYTES)
+        val header = ByteBuffer.allocate(7).put(6).putInt(bytes.size).putShort(0).array()
+        presentBytes(header, bytes, streaming = true)
+    }
+
+    private fun presentBytes(header: ByteArray, bytes: ByteArray, streaming: Boolean) {
+        val link = checkNotNull(presentation)
         check(inFlight.compareAndSet(false, true))
         try {
-            val deadline = expireAfter(if (live) 8000 else 65000)
-            link.output.write(item.header(live))
-            link.output.write(item.bytes)
+            val deadline = expireAfter(if (streaming) 8000 else 65000)
+            link.output.write(header)
+            link.output.write(bytes)
             link.output.flush()
             require(readFrame(link.input, 128).toString(Charsets.US_ASCII) == "{\"Version\":2,\"Type\":\"received\"}")
             check(deadline.cancel() && !socket.isClosed)
@@ -158,7 +173,7 @@ internal class InkCastConnection : InkCastLink {
             throw error
         } finally {
             inFlight.set(false)
-            if (!live) close()
+            if (!streaming) close()
         }
     }
 
@@ -255,7 +270,7 @@ internal class InkCastConnection : InkCastLink {
         require(readFrame(link.input, 128).toString(Charsets.US_ASCII) == "{\"Version\":2,\"Type\":\"ready\"}")
         val remaining = peer.expires - System.currentTimeMillis()
         require(remaining > 0 && !socket.isClosed)
-        if (peer.mode == InkCastMode.PAGES || peer.mode == InkCastMode.LIVE || peer.mode == InkCastMode.MEDIA) {
+        if (peer.mode == InkCastMode.PAGES || peer.mode == InkCastMode.LIVE || peer.mode == InkCastMode.MEDIA || peer.mode == InkCastMode.LAB) {
             // The ticket expires at approval. Its short timeout must not outlive the handshake.
             check(deadline.cancel())
             expireAfter(if (peer.mode == InkCastMode.MEDIA) 75000 else InkCastPageState.MAX_SESSION_MS)

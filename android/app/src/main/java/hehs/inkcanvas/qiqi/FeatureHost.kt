@@ -29,6 +29,7 @@ internal interface FeatureHost {
     fun scanPairingPhoto(result: (Bitmap?) -> Unit)
     fun pick(mimes: List<String>, result: (Uri?) -> Unit)
     fun saveAs(name: String, mime: String, result: (Uri?) -> Unit)
+    fun requestLabPermissions(permissions: List<String>, result: () -> Unit) = result()
 }
 
 data class FeatureAction(val id: String, val title: String, val run: () -> Unit)

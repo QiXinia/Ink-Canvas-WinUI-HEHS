@@ -8,6 +8,7 @@ import android.graphics.Path
 import android.os.Build
 import android.os.SystemClock
 import android.view.MotionEvent
+import android.view.ViewConfiguration
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -62,6 +63,8 @@ internal class BoardInput(
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val laser = ArrayList<Vec>()
     private var releasedAt: Long? = null
+    private data class LabTap(val objectId: String, val time: Long, val origin: Vec)
+    private var labTap: LabTap? = null
     private val dp get() = board.density
     private val screen get() = board.worldToScreen
     private val selectionArea get() = editor.selectionBounds?.transformed(screen)?.inflated(5f * dp)
@@ -69,6 +72,7 @@ internal class BoardInput(
 
     fun cancel() {
         board.smartPreview.clear()
+        labTap = null
         reset()
         shapeDraft = null
         laser.clear()
@@ -312,7 +316,7 @@ internal class BoardInput(
             Mode.LASSO, Mode.BOX -> if (tap) editor.selectPoint(from, 8f * dp / screen.scale)
                 else editor.selectLasso(if (mode == Mode.BOX) Box.between(from, last).corners() else lasso)
             Mode.MOVE, Mode.SCALE, Mode.ROTATE, Mode.RESIZE -> {
-                if (mode == Mode.MOVE && tap && delta == Affine.IDENTITY) playSelectedVideo()
+                if (mode == Mode.MOVE && tap && delta == Affine.IDENTITY) activateSelectedObject(event.eventTime)
                 else editor.transformSelection(delta)
             }
             Mode.LASER -> releasedAt = SystemClock.uptimeMillis()
@@ -334,7 +338,19 @@ internal class BoardInput(
         return shapePaths(tool, draft.start, draft.end, style.width, end)
     }
 
-    private fun playSelectedVideo() {
+    private fun activateSelectedObject(time: Long) {
+        val chart = board.selectedLabChart
+        val edit = board.onEditLabChart
+        if (chart != null && edit != null && from in chart.bounds) {
+            val prior = labTap
+            if (prior?.objectId == chart.id && time - prior.time in 0L..ViewConfiguration.getDoubleTapTimeout().toLong() &&
+                origin.distance(prior.origin) <= ViewConfiguration.get(board.context).scaledDoubleTapSlop) {
+                labTap = null
+                edit(chart)
+            } else labTap = LabTap(chart.id, time, origin)
+            return
+        }
+        labTap = null
         val item = editor.page.elements.singleOrNull { it.id in editor.selection } as? BoardObject ?: return
         if (item.kind == ObjectKind.VIDEO && item.data != null && item.bounds.center.distance(from) <=
             minOf(item.bounds.width, item.bounds.height) * .2f) {

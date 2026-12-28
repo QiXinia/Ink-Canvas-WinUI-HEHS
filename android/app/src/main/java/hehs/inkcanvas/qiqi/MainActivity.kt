@@ -1,5 +1,6 @@
 package hehs.inkcanvas.qiqi
 
+import android.Manifest
 import android.app.Activity
 import android.content.ClipData
 import android.content.Intent
@@ -49,6 +50,7 @@ internal class MainActivity : Activity(), FeatureHost {
     private lateinit var viewport: FrameLayout
     private lateinit var busy: FrameLayout
     private var pickerResult: ((Uri?) -> Unit)? = null
+    private var labPermissionResult: (() -> Unit)? = null
     private var pairingResult: ((Bitmap?) -> Unit)? = null
     private var galleryOpen = false
     private var pendingPhotos: List<Uri>? = null
@@ -444,6 +446,27 @@ internal class MainActivity : Activity(), FeatureHost {
         finishActivity(PICK_REQUEST)
     }
 
+    override fun requestLabPermissions(permissions: List<String>, result: () -> Unit) {
+        val allowed = setOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.ACCESS_FINE_LOCATION,
+            Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACTIVITY_RECOGNITION)
+        if (closed || !foreground || labPermissionResult != null || permissions.isEmpty() || permissions.any { it !in allowed }) {
+            result()
+            return
+        }
+        labPermissionResult = result
+        try { requestPermissions(permissions.distinct().toTypedArray(), LAB_PERMISSION_REQUEST) }
+        catch (_: Exception) { labPermissionResult = null; result() }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == LAB_PERMISSION_REQUEST) {
+            val result = labPermissionResult
+            labPermissionResult = null
+            result?.invoke()
+        }
+    }
+
     private fun acceptPhoto(source: Uri?, result: (File?) -> Unit) {
         val file = source?.let { ExchangeProvider.file(this, it) }
         if (file == null || file.length() !in 1..64L * 1024 * 1024) {
@@ -651,6 +674,7 @@ internal class MainActivity : Activity(), FeatureHost {
         draft.close()
         features.close()
         pairingResult = null
+        labPermissionResult = null
         worker.shutdownNow()
         super.onDestroy()
     }
@@ -659,5 +683,6 @@ internal class MainActivity : Activity(), FeatureHost {
         private const val PICK_REQUEST = 1175
         private const val PAIRING_REQUEST = 1176
         private const val GALLERY_REQUEST = 1177
+        private const val LAB_PERMISSION_REQUEST = 1178
     }
 }

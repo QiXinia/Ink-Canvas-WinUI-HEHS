@@ -85,7 +85,9 @@ private fun BoardMenus.extensionsFor(sheet: InkSheet) {
             "geometry" -> "DialShape3"
             "classroom" -> "People"
             "uink" -> "PointerHand"
-            "plugins" -> "Share"
+            "inkcast" -> "Share"
+            "lab" -> "DialShape3"
+            "plugins" -> "Settings"
             else -> "SyncFolder"
         }
         InkChoice(action.title, glyph) { sheet.dismiss(); action.run() }
@@ -409,6 +411,8 @@ private fun BoardMenus.settingsMenu(back: (() -> Unit)?) {
             host.reloadAppearance()
             settingsMenu(back)
         }
+        divider()
+        command(option("settings.nav.modules", "Settings") { pluginDirectory { settingsMenu(back) } }, opensMenu = true)
         @Suppress("DEPRECATION")
         host.packageManager.getPackageInfo(host.packageName, 0).versionName?.let { version ->
             text(tr("settings.about.currentVersion", version)).apply {

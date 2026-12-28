@@ -7,6 +7,7 @@ import android.util.AttributeSet
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
+import hehs.inkcanvas.qiqi.lab.LabBridgeProtocol
 import org.json.JSONObject
 import java.io.InputStream
 import java.io.OutputStream
@@ -43,6 +44,7 @@ class InkBoard @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
     var onDrawingStarted: (() -> Unit)? = null
     var onLimitReached: (() -> Unit)? = null
     var onVideoRequested: ((ByteArray, String) -> Unit)? = null
+    internal var onEditLabChart: ((BoardObject) -> Unit)? = null
     internal var onSingleShapeCommitted: (() -> Unit)? = null
     internal var repeatShape = false
         private set
@@ -108,6 +110,8 @@ class InkBoard @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
     }
     val selectedText get() = editor.selectedText
     internal val selectedFormula get() = editor.selectedFormula
+    internal val selectedLabChart get() = (editor.page.elements.singleOrNull { it.id in editor.selection } as? BoardObject)
+        ?.takeIf { it.kind == ObjectKind.IMAGE && !it.locked && LabBridgeProtocol.looksLikeChart(it.metadata) }
     val pageCount get() = editor.file.deck.pages.size
     val pageIndex get() = editor.file.deck.index
     val layerCount get() = editor.page.layers
@@ -258,6 +262,22 @@ class InkBoard @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
         val item = BoardObject(ObjectKind.IMAGE, Box.between(area.center - half, area.center + half),
             data = bytes.copyOf(), contentType = info.mime, name = "Image")
         return insert(item)
+    }
+
+    internal fun planLabChart(bytes: ByteArray, size: Vec, name: String, metadata: String, replacing: BoardObject?): LabImageChange? {
+        val area = visible
+        val half = size * (min(area.width / size.x, area.height / size.y) * .325f)
+        val image = replacing?.copy(data = bytes, name = name, contentType = "image/png", metadata = metadata)
+            ?: BoardObject(ObjectKind.IMAGE, Box.between(area.center - half, area.center + half), data = bytes,
+                name = name, contentType = "image/png", metadata = metadata, id = "lab-${newId()}")
+        return editor.planImage(image, replacing)
+    }
+
+    internal fun applyLabChart(edit: LabImageChange): Boolean {
+        input.cancel()
+        val inserted = editor.applyImage(edit)
+        if (inserted) tool = InkTool.SELECT
+        return inserted
     }
 
     fun addVideo(bytes: ByteArray, poster: ByteArray?, mime: String = "video/mp4", name: String = "Video"): Boolean {

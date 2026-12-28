@@ -640,12 +640,17 @@ internal class BoardMenus(internal val host: MainActivity) {
         host.sheet(tr("board.toolbar.selectionOptions")) {
             if (board.hasSelection) {
                 val formula = board.selectedFormula
+                val labChart = board.selectedLabChart
                 choices(
                     option("controls.selectionToolbar.deselect", "Cancel") { board.deselect() },
                     option("controls.selectionToolbar.clone", "Copy") { board.duplicateSelection() },
                     option(if (formula == null) "modules.infinite.command.editObject" else "modules.infinite.objects.editFormula",
-                        "Edit", enabled = board.selectedText != null || formula != null) {
-                        if (formula == null) textEditor(editing = true) else formulaEditor(formula)
+                        "Edit", enabled = board.selectedText != null || formula != null || labChart != null) {
+                        when {
+                            labChart != null -> host.features.openLab(labChart)
+                            formula != null -> formulaEditor(formula)
+                            else -> textEditor(editing = true)
+                        }
                     },
                     option("dialogs.common.delete", "Delete", color = ui.danger) { board.deleteSelection() }
                 )

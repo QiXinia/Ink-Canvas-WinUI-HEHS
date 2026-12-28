@@ -4,6 +4,7 @@ import java.io.InputStream
 import java.io.OutputStream
 import java.util.Base64
 import java.util.IdentityHashMap
+import hehs.inkcanvas.qiqi.lab.LabBridgeProtocol
 import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
@@ -44,6 +45,21 @@ internal object BoardCodec {
 
     fun write(file: BoardFile, output: OutputStream) {
         val writer = Writer()
+        writer.entries["board.json"] = manifest(file, writer).toString().toByteArray()
+        for ((key, bytes) in file.extensions) {
+            if (!BoardArchive.retain(key)) continue
+            writer.entries[key] = if (key != "archive.json") bytes else runCatching {
+                parseManifest(bytes).put("PageCount", file.main.pages.size).toString().toByteArray()
+            }.getOrDefault(bytes)
+        }
+        BoardArchive.write(output, writer.entries)
+    }
+
+    fun fitsManifest(file: BoardFile): Boolean = runCatching {
+        manifest(file, Writer()).toString().toByteArray().size <= BoardArchive.MAX_MANIFEST
+    }.getOrDefault(false)
+
+    private fun manifest(file: BoardFile, writer: Writer): JSONObject {
         val manifest = JSONObject().put("Format", FORMAT).put("Version", 4)
             .put("Background", file.main.current.paper.wireName).put("GridSpacing", file.main.current.spacing)
             .put("AndroidPageIndex", file.main.index).put("Pages", writer.pages(file.main, false))
@@ -52,15 +68,7 @@ internal object BoardCodec {
                 .put("Pages", writer.pages(side, true)))
             manifest.put("AndroidSideActive", file.inSide)
         }
-        manifest.put("Blobs", writer.blobs)
-        writer.entries["board.json"] = manifest.toString().toByteArray()
-        for ((key, bytes) in file.extensions) {
-            if (!BoardArchive.retain(key)) continue
-            writer.entries[key] = if (key != "archive.json") bytes else runCatching {
-                parseManifest(bytes).put("PageCount", file.main.pages.size).toString().toByteArray()
-            }.getOrDefault(bytes)
-        }
-        BoardArchive.write(output, writer.entries)
+        return manifest.put("Blobs", writer.blobs)
     }
 
     private fun parseManifest(bytes: ByteArray): JSONObject {
@@ -191,12 +199,14 @@ internal object BoardCodec {
                 obj.remove("PosterData")
                 obj.toString()
             } else null
+            val metadata = obj.opt("Metadata") as? String
+            val id = if (kind == ObjectKind.IMAGE) LabBridgeProtocol.importedId(obj.text("Id"), metadata) else null
             return BoardObject(kind, rect, obj.optJSONArray("Transform")?.affine() ?: Affine.IDENTITY,
                 data, poster, contentType, obj.text("Name"), obj.numeric("Opacity", 1f).coerceIn(0f, 1f),
                 obj.optBoolean("AndroidBackground"), obj.text(if (kind == ObjectKind.FORMULA) "Latex" else "Content"),
                 obj.numeric("FontSize", if (formula) 30f else 24f).coerceIn(8f, 400f),
                 if (color.length == 6) packed or 0xff000000.toInt() else packed,
-                obj.opt("Metadata") as? String, extras, obj.order(), obj.guid(), obj.text("GroupId").ifBlank { null })
+                metadata, extras, obj.order(), id ?: obj.guid(), obj.text("GroupId").ifBlank { null })
         }
 
         private fun payload(key: BlobKey, encoded: String): ByteArray? {

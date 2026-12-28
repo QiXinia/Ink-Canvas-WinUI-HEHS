@@ -157,6 +157,8 @@ internal data class ShapeSource(
 
 internal data class ObjectFrame(val bounds: Box, val transform: Affine)
 
+internal data class LabImageChange(val before: BoardFile, val after: BoardFile, val id: String)
+
 internal sealed interface Element {
     val id: String
     val order: Long?

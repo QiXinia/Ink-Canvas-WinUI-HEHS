@@ -3,11 +3,20 @@ package hehs.inkcanvas.qiqi.features
 import android.net.Uri
 import hehs.inkcanvas.qiqi.FeatureAction
 import hehs.inkcanvas.qiqi.FeatureHost
+import hehs.inkcanvas.qiqi.MainActivity
 import hehs.inkcanvas.qiqi.assistant.AssistantTools
+import hehs.inkcanvas.qiqi.board.BoardObject
 import hehs.inkcanvas.qiqi.classroom.ClassroomTools
 import hehs.inkcanvas.qiqi.cloud.CloudTools
 import hehs.inkcanvas.qiqi.geometry.GeometryTools
+import hehs.inkcanvas.qiqi.lab.LabWorkspace
+import hehs.inkcanvas.qiqi.lab.LabSeries
+import hehs.inkcanvas.qiqi.lab.LabSharing
+import hehs.inkcanvas.qiqi.plugins.EasyTierRoutes
 import hehs.inkcanvas.qiqi.plugins.InkCastPlugin
+import hehs.inkcanvas.qiqi.plugins.NativePluginRuntime
+import hehs.inkcanvas.qiqi.plugins.livescan.LiveScanContract
+import hehs.inkcanvas.qiqi.pluginDirectory
 
 internal class FeatureSet(private val host: FeatureHost) : AutoCloseable {
     private var reader: OfficeReader? = null
@@ -19,9 +28,21 @@ internal class FeatureSet(private val host: FeatureHost) : AutoCloseable {
     private val geometry = GeometryTools(host)
     private val classroom = ClassroomTools(host)
     private val cloud = CloudTools(host)
-    private val plugins = InkCastPlugin(host)
+    private val easyTier = EasyTierRoutes(host.activity)
+    private val plugins = InkCastPlugin(host, easyTier, allowEasyTier = { nativePlugins.ready(NativePluginRuntime.EASYTIER) })
+    private var lab: LabWorkspace? = null
+    val nativePlugins = NativePluginRuntime(host.activity.getSharedPreferences("native-plugins", 0), ::unavailable, ::stopPlugins)
+    private val labSharing = object : LabSharing {
+        override fun available() = nativePlugins.available(NativePluginRuntime.INKCAST, "inkcast.transport.v1")
+        override fun start(frame: LabSeries, state: (Boolean) -> Unit) = plugins.openLab(frame, state)
+        override fun frame(frame: LabSeries) = plugins.offerLab(frame)
+        override fun stop() = plugins.stopLab()
+    }
     private val uink = UInkFiles(host)
     private var closed = false
+    private val labPackaged = runCatching { host.activity.assets.open("physics/index.html").use { it.read() >= 0 } }.getOrDefault(false)
+
+    init { host.board.onEditLabChart = ::openLab }
 
     val actions: List<FeatureAction>
         get() = listOf(
@@ -29,22 +50,34 @@ internal class FeatureSet(private val host: FeatureHost) : AutoCloseable {
             FeatureAction("scanner", host.str("app.scan.title"), ::scan),
             FeatureAction("visualizer", host.str("app.module.visualizer"), ::showVisualizer),
             FeatureAction("assistant", host.str("controls.assistant.title"), assistant::open),
-            FeatureAction("geometry", host.str("app.construction.title"), geometry::open),
+            FeatureAction("geometry", host.str("app.construction.title")) {
+                if (enabled(NativePluginRuntime.GEOMETRY)) geometry.open() else disabled()
+            },
             FeatureAction("classroom", host.str("settings.classroom.section.tools"), classroom::open),
             FeatureAction("uink", "UInk", uink::open),
-            FeatureAction("cloud", host.str("app.module.cloudSync"), cloud::open),
-            FeatureAction("plugins", host.str("app.inkCast.title"), plugins::open)
+            FeatureAction("cloud", host.str("app.module.cloudSync")) {
+                if (enabled(NativePluginRuntime.CLOUD)) cloud.open() else disabled()
+            },
+            FeatureAction("inkcast", host.str("app.inkCast.title")) {
+                if (nativePlugins.ready(NativePluginRuntime.INKCAST)) plugins.open() else disabled()
+            },
+            FeatureAction("lab", host.str("app.presentation.labTitle")) { openLab() },
+            FeatureAction("plugins", host.str("settings.nav.modules")) {
+                (host as? MainActivity)?.menus?.pluginDirectory()
+            }
         )
 
     fun pause() {
         paused = true
         plugins.pause()
         reader?.pause()
+        lab?.pause()
     }
 
     fun resume() {
         paused = false
         offerOffice()
+        lab?.resume()
     }
 
     fun layoutChanged() {
@@ -69,8 +102,45 @@ internal class FeatureSet(private val host: FeatureHost) : AutoCloseable {
     }
 
     fun showVisualizer() {
-        if (!closed) host.openVisualizer(plugins::openVisualizerShare)
+        if (closed) return
+        if (!enabled(NativePluginRuntime.VISUALIZER)) { disabled(); return }
+        host.openVisualizer { file ->
+            if (nativePlugins.ready(NativePluginRuntime.INKCAST)) plugins.openVisualizerShare(file)
+            else { file?.delete(); disabled() }
+        }
     }
+
+    fun openLab(editing: BoardObject? = null) {
+        if (closed || paused || lab != null) return
+        if (!nativePlugins.ready(NativePluginRuntime.PHYSICS)) { disabled(); return }
+        try {
+            lab = LabWorkspace(host, editing, labSharing) { lab = null }
+            lab?.open()
+        } catch (_: Exception) {
+            lab?.close()
+            host.message(host.str("app.presentation.labOpenFailed"))
+        }
+    }
+
+    private fun enabled(id: String) = nativePlugins.states().any { it.plugin.id == id && it.enabled }
+
+    private fun unavailable() = buildList {
+        if (easyTier.candidates().isEmpty()) add(NativePluginRuntime.EASYTIER)
+        add(NativePluginRuntime.CLOUD)
+        if (!LiveScanContract.installed(host.activity, visualizer = true)) add(NativePluginRuntime.VISUALIZER)
+        if (!labPackaged) add(NativePluginRuntime.PHYSICS)
+    }
+
+    private fun stopPlugins(ids: Set<String>) {
+        if (NativePluginRuntime.INKCAST in ids) plugins.stop()
+        if (NativePluginRuntime.EASYTIER in ids) plugins.stopEasyTier()
+        if (NativePluginRuntime.VISUALIZER in ids) host.stopLivePresentation()
+        if (NativePluginRuntime.PHYSICS in ids) lab?.close()
+        if (NativePluginRuntime.GEOMETRY in ids) geometry.close()
+        if (NativePluginRuntime.CLOUD in ids) cloud.stop()
+    }
+
+    private fun disabled() = host.message(host.str("settings.extensions.state.blocked"))
 
     private fun chooseOffice() {
         if (closed || reader != null) return
@@ -122,6 +192,8 @@ internal class FeatureSet(private val host: FeatureHost) : AutoCloseable {
         classroom.close()
         cloud.close()
         plugins.close()
+        lab?.close()
+        host.board.onEditLabChart = null
         uink.close()
     }
 }
