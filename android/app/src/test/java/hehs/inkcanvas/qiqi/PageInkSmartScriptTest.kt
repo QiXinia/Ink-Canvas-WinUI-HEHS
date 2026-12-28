@@ -62,7 +62,10 @@ class PageInkSmartScriptTest {
                 assertEquals(samples.first(), edited.first())
                 assertEquals(samples.last(), edited.last())
                 assertEquals(samples, edited.mapIndexed { i, item -> item.copy(pos = samples[i].pos) })
-                for ((before, after) in samples.zip(edited)) assertTrue(before.pos.distance(after.pos) <= 3.001f)
+                val offsets = samples.zip(edited) { before, after -> after.pos - before.pos }
+                assertTrue(offsets.all { it.length() <= .801f })
+                assertEquals(0.0, offsets.sumOf { it.x.toDouble() } / offsets.size, .0001)
+                assertEquals(0.0, offsets.sumOf { it.y.toDouble() } / offsets.size, .0001)
             }
         }
     }
@@ -89,5 +92,25 @@ class PageInkSmartScriptTest {
         assertFalse(journal.canUndo(fixture.activePage))
         assertTrue(journal.redo(fixture.activePage))
         assertEquals(listOf(fixture.existing, added), journal.strokes(fixture.activePage))
+    }
+
+    @Test fun widePressureSamplesProtectOldInkAndLongUnderlinesRemainAnchored() {
+        val fixture = ReaderInkFixture()
+        val raw = fixture.samples(fixture.cases.first())
+        val options = SmartScriptSettings(SmartScriptMode.STRONG)
+        fun probe(points: List<Sample>, old: List<Stroke> = emptyList()) {
+            val parts = listOf(PdfInkPart(0, points))
+            assertSame(parts, PageInkSmartScript.refine(parts, 0, fixture.height, fixture.style, old, options))
+        }
+        val broadEnd = raw.mapIndexed { i, point -> if (i >= raw.lastIndex - 2) point.copy(width = 28f) else point }
+        val justBeyond = fixture.existing.copy(samples = fixture.existing.samples.map { it.copy(pos = it.pos + Vec(-92f, 0f)) })
+        probe(broadEnd, listOf(justBeyond))
+        val underline = raw.mapIndexed { i, point -> point.copy(pos = Vec(300f + 12f * i, point.pos.y)) }
+        probe(underline)
+        probe(raw, listOf(fixture.existing.copy(samples = List(12_001) { fixture.existing.samples.first() })))
+        val thick = raw.map { it.copy(width = 28f) }
+        val moves = listOf(Vec(16f - raw.first().pos.x, 0f), Vec(fixture.width - 17f - raw.last().pos.x, 0f),
+            Vec(0f, 17f - raw.first().pos.y), Vec(0f, fixture.height - 17f - raw.first().pos.y))
+        for (shift in moves) probe(thick.map { it.copy(pos = it.pos + shift) })
     }
 }

@@ -232,6 +232,44 @@ class FeatureUiTest {
         }
     }
 
+    @Test fun readerDropsUncommittedInkWhenThePageFrameOrWindowChanges() = withHost { host ->
+        val fixture = ReaderInkFixture()
+        val view = PagePreview(host.activity) {}
+        PageInkSession(host, view).use { ink ->
+            ink.reset(mapOf(0 to listOf(fixture.existing)))
+            ink.showPage(0)
+            ink.toggle()
+            var time = 0L
+            fun packet(action: Int, x: Float, width: Float = fixture.width, left: Float = 0f) {
+                val event = MotionEvent.obtain(0L, time++ * 12L, action, x, 200f, 0)
+                try { assertTrue(ink.touch(event, left, 0f, width, fixture.height)) }
+                finally { event.recycle() }
+            }
+            fun noEdit() {
+                assertEquals(listOf(fixture.existing), ink.snapshot().strokes(0, INK_PAGE_WIDTH))
+                assertFalse(ink.dirty)
+            }
+            packet(MotionEvent.ACTION_DOWN, 180f)
+            packet(MotionEvent.ACTION_MOVE, 195f)
+            packet(MotionEvent.ACTION_MOVE, 215f, width = 1080f, left = 3f)
+            packet(MotionEvent.ACTION_UP, 220f, width = 1080f, left = 3f)
+            noEdit()
+            packet(MotionEvent.ACTION_DOWN, 180f)
+            packet(MotionEvent.ACTION_MOVE, 198f)
+            host.layout = BoardLayout.forSize(840, 390)
+            ink.layoutChanged()
+            packet(MotionEvent.ACTION_UP, 220f)
+            noEdit()
+            packet(MotionEvent.ACTION_DOWN, 180f)
+            packet(MotionEvent.ACTION_MOVE, 198f)
+            packet(MotionEvent.ACTION_UP, 220f)
+            assertTrue(ink.dirty)
+            assertEquals(2, ink.snapshot().strokes(0, INK_PAGE_WIDTH).size)
+            ink.undo()
+            noEdit()
+        }
+    }
+
     @Test fun fitWidthStartsAtTopAndSurvivesChangingPageAndRotation() = withHost { host ->
         val view = PagePreview(host.activity) {}
         fun page() = Bitmap.createBitmap(240, 640, Bitmap.Config.ARGB_8888).apply {

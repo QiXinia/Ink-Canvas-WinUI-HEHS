@@ -80,6 +80,11 @@ internal class PageInkSession(
     private var surface: View = preview
     private val historyPage: Int? get() = if (reading == null) page else null
     private var pointer = -1
+    private data class PenFrame(val left: Float, val top: Float, val width: Float, val height: Float, val window: BoardLayout) {
+        fun matches(x: Float, y: Float, w: Float, h: Float) =
+            abs(left - x) <= .01f && abs(top - y) <= .01f && abs(width - w) <= .01f && abs(height - h) <= .01f
+    }
+    private var penFrame: PenFrame? = null
     private var stylus = false
     private var pressureInput = StylusPressure.DISABLED
     private var blockPalm = false
@@ -148,6 +153,10 @@ internal class PageInkSession(
     }
 
     fun layoutChanged() {
+        if (penFrame?.window?.let { it != host.layout } == true) {
+            cancel()
+            blockPalm = true
+        }
         sync(notify = false)
         if (settings != null && settingsLayout != host.layout) options()
         recovery.layoutChanged()
@@ -506,8 +515,14 @@ internal class PageInkSession(
     }
 
     fun touch(event: MotionEvent, left: Float, top: Float, width: Float, height: Float): Boolean {
-        if (!active || page < 0 || width <= 0f || height <= 0f) return false
+        if (!active || page < 0) return false
         val action = event.actionMasked
+        if (width <= 0f || height <= 0f) {
+            if (pointer < 0) return false
+            cancel()
+            blockPalm = action != MotionEvent.ACTION_UP && action != MotionEvent.ACTION_CANCEL
+            return true
+        }
         val index = event.actionIndex
         if (blockPalm) {
             val newGesture = action == MotionEvent.ACTION_DOWN || (action == MotionEvent.ACTION_POINTER_DOWN && event.pen())
@@ -522,8 +537,14 @@ internal class PageInkSession(
                     (!fingerDraw && type != MotionEvent.TOOL_TYPE_MOUSE))) return false
             if (event.getX(index) !in left..left + width || event.getY(index) !in top..top + height) return false
             start(event, index)
+            penFrame = PenFrame(left, top, width, height, host.layout)
         }
         if (pointer < 0) return false
+        if (penFrame?.matches(left, top, width, height) != true) {
+            cancel()
+            blockPalm = action != MotionEvent.ACTION_UP && action != MotionEvent.ACTION_CANCEL
+            return true
+        }
         val ignorePalm = stylus && action == MotionEvent.ACTION_POINTER_UP
         if (action == MotionEvent.ACTION_CANCEL || (Build.VERSION.SDK_INT >= 33 &&
                 event.flags and MotionEvent.FLAG_CANCELED != 0 && event.getPointerId(index) == pointer)) {
@@ -547,6 +568,7 @@ internal class PageInkSession(
 
     fun cancel() {
         pointer = -1
+        penFrame = null
         blockPalm = false
         brush = null
         erasing = null
