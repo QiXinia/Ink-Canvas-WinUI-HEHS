@@ -130,7 +130,7 @@ import {
 import type { DrawCommand, SceneSelectionInput, ISelectionElement } from '@inkcanvas/ink';
 import type { AnnotatedPdfResult, PagePlacement } from '@inkcanvas/platform';
 import { InkStroke, InkColor, InkDocument, parseSettings, stringifySettings, createDefaultSettings, matrixToArray, transformPointByMatrix, PenNib, calibrationMultiplier, normalizePenOffset, PEN_OFFSET_LIMIT, toTaperKind, toPenStyle, toEraserRadius, resetToRecommendation, TaperKind, placeToolbar, summarizeInk, recognizeFromText, buildLectureNotes, shapeSnapOptions, t, languageTags, languageNativeName } from '@inkcanvas/core';
-import { SmartScriptMode, smartScriptOptions } from '@inkcanvas/core';
+import { SmartScriptMode, smartScriptOptions, StrokePathMode, PressureCurve, PressureCalibration } from '@inkcanvas/core';
 import {
   pdfSearchIndex,
   AssistantProtocol,
@@ -1675,6 +1675,7 @@ struct Index {
     this.controller.ReconnectTouchEnabled = this.settings.gesture.ReconnectTouch === true;
     this.controller.SpeedEraserEnabled = this.settings.canvas.SpeedEraser === true;
     this.controller.RepairLiftHook = this.settings.canvas.RepairLiftHook === true;
+    this.applyPenDynamics();
     this.applySmartScriptSettings();
     this.controller.CurrentAttributes.Nib = this.settings.canvas.penNib;
     // 画布/识别/日志/抽奖接线（C# AppServices.ApplySettings 对应项）。
@@ -1705,6 +1706,21 @@ struct Index {
 
   private saveSmartScriptSettings(): void {
     this.applySmartScriptSettings();
+    this.touchSettings();
+  }
+
+  private applyPenDynamics(): void {
+    const canvas = this.settings.canvas;
+    const path = canvas.strokePathMode ?? 0;
+    const curve = canvas.pressureCurve ?? 0;
+    this.controller.CurrentAttributes.PathMode = Number.isInteger(path) && path >= 0 && path <= 2 ? path as StrokePathMode : StrokePathMode.Simple;
+    this.controller.CurrentAttributes.PressureCurve = Number.isInteger(curve) && curve >= 0 && curve <= 5 ? curve as PressureCurve : PressureCurve.Linear;
+    this.controller.CurrentAttributes.PressureCalibration = new PressureCalibration(canvas.pressureMinimum ?? 0,
+      canvas.pressureMaximum ?? 1, canvas.pressureSensitivity ?? 1);
+  }
+
+  private savePenDynamics(): void {
+    this.applyPenDynamics();
     this.touchSettings();
   }
 
@@ -4477,6 +4493,34 @@ struct Index {
       this.settings.canvas.UsePenTilt = v;
       this.touchSettings();
     })
+    this.SettingOptions(() => t('settings.writing.pathMode.title'), [t('settings.writing.pathMode.simple'),
+      t('settings.writing.pathMode.curved'), t('settings.writing.pathMode.modeled')], () => this.settings.canvas.strokePathMode ?? 0,
+      (mode: number) => {
+        this.settings.canvas.strokePathMode = mode;
+        this.savePenDynamics();
+      })
+    this.SettingOptions(() => t('settings.writing.pressureCurve.title'), [t('settings.writing.pressureCurve.linear'),
+      t('settings.writing.pressureCurve.const'), t('settings.writing.pressureCurve.sqrt'), t('settings.writing.pressureCurve.cbrt'),
+      t('settings.writing.pressureCurve.pow2'), t('settings.writing.pressureCurve.pow3')], () => this.settings.canvas.pressureCurve ?? 0,
+      (mode: number) => {
+        this.settings.canvas.pressureCurve = mode;
+        this.savePenDynamics();
+      })
+    this.SettingSlider(t('settings.writing.pressureSensitivity.title'), () => (this.settings.canvas.pressureSensitivity ?? 1) * 100,
+      50, 180, 5, (value: number) => {
+        this.settings.canvas.pressureSensitivity = Math.abs(value - 100) < 0.5 ? null : value / 100;
+        this.savePenDynamics();
+      }, '%')
+    this.SettingSlider(t('settings.writing.pressureMin.title'), () => (this.settings.canvas.pressureMinimum ?? 0) * 100,
+      0, 35, 5, (value: number) => {
+        this.settings.canvas.pressureMinimum = value <= 0.5 ? null : value / 100;
+        this.savePenDynamics();
+      }, '%')
+    this.SettingSlider(t('settings.writing.pressureMax.title'), () => (this.settings.canvas.pressureMaximum ?? 1) * 100,
+      60, 100, 5, (value: number) => {
+        this.settings.canvas.pressureMaximum = value >= 99.5 ? null : value / 100;
+        this.savePenDynamics();
+      }, '%')
     this.SmartScriptModeSetting()
     this.SettingInfo(() => t('settings.writing.smartScript.note'))
     this.SettingSlider(t('settings.writing.smartScript.characterSpacing'), () => (this.settings.canvas.smartScriptCharacterSpacing ?? 1) * 100,

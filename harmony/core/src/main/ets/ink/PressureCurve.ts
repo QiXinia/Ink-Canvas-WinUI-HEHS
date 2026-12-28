@@ -14,7 +14,7 @@ export class PressureCalibration {
     const floor = Number.isFinite(min) ? clamp(min, 0, 0.45) : 0;
     const ceiling = Number.isFinite(max) && max > 0 ? max : 1;
     this.Max = clamp(ceiling, Math.min(1, floor + 0.15), 1);
-    this.Min = Math.min(floor, this.Max - 0.15);
+    this.Min = this.Max - floor < 0.15 ? Math.max(0, this.Max - 0.15) : floor;
     this.Sensitivity = Number.isFinite(sensitivity) && sensitivity > 0 ? clamp(sensitivity, 0.4, 2.2) : 1;
   }
 

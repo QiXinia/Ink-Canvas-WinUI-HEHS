@@ -4,7 +4,8 @@ import { StrokeAttributes, TaperKind } from './StrokeAttributes';
 import { TaperProfile, createTaperProfile } from './TaperProfile';
 import { OneEuroFilter } from './OneEuroFilter';
 import { HardwarePressureProfile } from './HardwarePressureProfile';
-import { Matrix3x2, matrixFromArray } from '../math/Matrix3x2';
+import { StrokePathBuilder, StrokePathMode } from './StrokePathBuilder';
+import { Matrix3x2, Point2, matrixFromArray } from '../math/Matrix3x2';
 
 // Rect：LTRB，与 C# 语义一致（IsEmpty 包含退化矩形）。
 export class Rect {
@@ -100,8 +101,12 @@ export class InkStroke {
   private cachedBounds: Rect | null = null;
   private objectFrame: SelectionFrameState | null = null;
   private hardware: HardwarePressureProfile | null = null;
+  private restoredHardware: boolean = false;
   private taper: TaperProfile;
   private filter: OneEuroFilter | null = null;
+  private pathBuilder: StrokePathBuilder | null = null;
+  private lastPathInput: Point2 | null = null;
+  private readonly emitPathSample: (sample: InkPoint) => void = (sample: InkPoint) => this.appendSettledPoint(sample);
   private geometryVersion: number = 0;
 
   constructor(attributes: StrokeAttributes) {
@@ -109,7 +114,9 @@ export class InkStroke {
     this.Id = 'stroke-' + nextStrokeId;
     nextStrokeId += 1;
     this.taper = createTaperProfile(attributes.effectiveTaper());
-    if (this.isSimulatedPressureKind(attributes.effectiveTaper())) {
+    this.configureTaperPressure();
+    if (attributes.PathMode !== StrokePathMode.Simple) this.pathBuilder = new StrokePathBuilder(attributes.PathMode);
+    if (attributes.PathMode !== StrokePathMode.Modeled && this.isSimulatedPressureKind(attributes.effectiveTaper())) {
       this.filter = new OneEuroFilter();
     }
   }
@@ -132,6 +139,14 @@ export class InkStroke {
     return this.IsCompleted || this.hardware !== null ? this.Count : this.taper.StablePointCount(this.Count);
   }
 
+  get UsesHardwarePressure(): boolean {
+    return this.hardware !== null || this.restoredHardware;
+  }
+
+  get LastPathInput(): Point2 | null {
+    return this.lastPathInput;
+  }
+
   // 仅当点位置或宽度变化时递增；渲染缓存可据此保留未触碰的墨迹。
   get GeometryVersion(): number {
     return this.geometryVersion;
@@ -150,7 +165,8 @@ export class InkStroke {
     this.hardware = null;
     const effective = this.Attributes.effectiveTaper();
     this.taper = createTaperProfile(effective);
-    this.filter = this.isSimulatedPressureKind(effective) ? new OneEuroFilter() : null;
+    this.configureTaperPressure();
+    this.filter = this.Attributes.PathMode !== StrokePathMode.Modeled && this.isSimulatedPressureKind(effective) ? new OneEuroFilter() : null;
     // 仅对已完成笔画从头重算（如设置变更作用于历史）；书写中的笔画不走此路径。
     if (this.IsCompleted) {
       this.rebuildWidths();
@@ -166,6 +182,7 @@ export class InkStroke {
     tiltY: number = 0,
     hasPressure: boolean = false
   ): void {
+    if (this.pathBuilder !== null) this.lastPathInput = new Point2(x, y);
     if (this.filter !== null) {
       const filtered = this.filter.update(x, y, timeMs);
       x = filtered.X;
@@ -175,7 +192,13 @@ export class InkStroke {
     pressure = Number.isFinite(pressure) ? Math.min(1, Math.max(0, pressure)) : 0.5;
     tiltX = Number.isFinite(tiltX) ? Math.min(89, Math.max(-89, tiltX)) : 0;
     tiltY = Number.isFinite(tiltY) ? Math.min(89, Math.max(-89, tiltY)) : 0;
-    this.points.push(new InkPoint(x, y, pressure, 0, timeMs, tiltX, tiltY, valid));
+    const sample = new InkPoint(x, y, pressure, 0, timeMs, tiltX, tiltY, valid);
+    if (this.pathBuilder === null) this.appendSettledPoint(sample);
+    else this.pathBuilder.add(sample, this.emitPathSample);
+  }
+
+  private appendSettledPoint(sample: InkPoint): void {
+    this.points.push(sample);
     this.applyWidth(this.points.length - 1);
     this.cachedBounds = null;
     this.objectFrame = null;
@@ -183,13 +206,25 @@ export class InkStroke {
   }
 
   complete(): void {
+    if (this.IsCompleted) return;
+    if (this.pathBuilder !== null) {
+      this.pathBuilder.flush(this.emitPathSample);
+      this.pathBuilder = null;
+      this.lastPathInput = null;
+    }
     this.IsCompleted = true;
+  }
+
+  private configureTaperPressure(): void {
+    this.taper.PressureCurve = this.Attributes.PressureCurve;
+    this.taper.PressureCalibration = this.Attributes.PressureCalibration;
   }
 
   private applyWidth(index: number): void {
     const point = this.points[index];
     if (point.HasPressure && this.hardware === null) {
-      this.hardware = new HardwarePressureProfile(this.Attributes.effectiveTaper(), this.Attributes.IsHighlighter);
+      this.hardware = new HardwarePressureProfile(this.Attributes.effectiveTaper(), this.Attributes.IsHighlighter,
+        this.Attributes.PressureCurve, this.Attributes.PressureCalibration);
     }
     if (this.hardware !== null) this.hardware.apply(point, this.Attributes.BaseWidth);
     else this.taper.Apply(this.points, index, this.Attributes.BaseWidth);
@@ -227,6 +262,7 @@ export class InkStroke {
       copy.push(points[i].clone());
     }
     this.points = copy;
+    this.restoredHardware = copy.some((point: InkPoint) => point.HasPressure);
     this.cachedBounds = null;
     this.geometryVersion++;
   }
@@ -264,6 +300,7 @@ export class InkStroke {
       copy.push(points[i].clone());
     }
     this.points = copy;
+    this.restoredHardware = copy.some((point: InkPoint) => point.HasPressure);
     this.cachedBounds = null;
     this.objectFrame = null;
     this.geometryVersion++;

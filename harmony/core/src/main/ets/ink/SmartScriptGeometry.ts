@@ -1,4 +1,4 @@
-// Geometry thresholds match InkCanvas.Core/Ink/SmartScriptEngine.cs.
+// @parity src/InkCanvas.Core/Ink/SmartScriptEngine.cs
 import { Point2 } from '../math/Matrix3x2';
 import { Rect } from './InkStroke';
 

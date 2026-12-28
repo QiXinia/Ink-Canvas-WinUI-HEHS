@@ -44,6 +44,7 @@ import {
   PenNib,
   washOptions,
   TaperKind,
+  StrokePathMode,
   SmartScriptMode,
   smartScriptOptions,
   isHandwritingStroke,
@@ -1511,7 +1512,8 @@ export class InkController {
         && p.TimeMs - endpoint.Since >= this.RecognitionHoldMs;
       if (!canceled && p.Kind === PointerKind.Pen && stroke.Count > 0) {
         const last = stroke.Points[stroke.Count - 1];
-        if ((p.HasPressure || last.HasPressure) && Math.hypot(world.X - last.X, world.Y - last.Y) > 0.1 &&
+        const lastInput = stroke.LastPathInput;
+        if ((p.HasPressure || last.HasPressure) && Math.hypot(world.X - (lastInput?.X ?? last.X), world.Y - (lastInput?.Y ?? last.Y)) > 0.1 &&
           (!this.RepairLiftHook || !isUnconfirmedLiftHook(stroke, world, this.ViewTransform))) {
           const start = this._strokeStartTimes.get(p.Id);
           const time = start === undefined ? this.pointerTime(p) : p.TimeMs - start;
@@ -1519,6 +1521,7 @@ export class InkController {
             time, p.TiltX, p.TiltY, p.HasPressure || last.HasPressure);
         }
       }
+      stroke.complete();
       this.removeLive(p.Id);
       let final = stroke;
       if (!canceled) {
@@ -1727,13 +1730,20 @@ export class InkController {
     const inverse = invertMatrix(view);
     const worldCenter = transformPointByMatrix(inverse, centerX, centerY);
     const dot = new InkStroke(stroke.Attributes.clone());
-    dot.restorePoints([new InkPoint(worldCenter.X, worldCenter.Y, first.Pressure, stroke.Attributes.BaseWidth, first.TimeMs)]);
+    let dotPoint = first;
+    let dotWidth = stroke.Attributes.BaseWidth;
+    if (stroke.UsesHardwarePressure) {
+      for (const point of stroke.Points) if (point.Width > dotPoint.Width) dotPoint = point;
+      dotWidth = dotPoint.Width;
+    }
+    dot.restorePoints([new InkPoint(worldCenter.X, worldCenter.Y, dotPoint.Pressure, dotWidth,
+      first.TimeMs, dotPoint.TiltX, dotPoint.TiltY, stroke.UsesHardwarePressure || dotPoint.HasPressure)]);
     // G6：确有收拢（多点/位移/宽度差）时记录 120ms 成形动画（C# InkDotAnimation(dot, stroke)：
     // 源=最终圆点、临时=原始笔画，向最终持久宽度过渡）。
     const firstDx = first.X - worldCenter.X;
     const firstDy = first.Y - worldCenter.Y;
     const firstWidth = Math.max(0.5, first.Width);
-    const targetWidth = Math.max(0.5, stroke.Attributes.BaseWidth);
+    const targetWidth = Math.max(0.5, dotWidth);
     if (stroke.Count > 1 || firstDx * firstDx + firstDy * firstDy > 0.001
       || Math.abs(firstWidth - targetWidth) > 0.001) {
       this._dotAnimations.push(new InkDotAnimation(dot, stroke));
@@ -1873,10 +1883,10 @@ export class InkController {
       stroke.InkWash = washOptions(this.InkWash);
       stroke.InkWashSeed = 1 + Math.floor(Math.random() * 9999);
     }
-    // 模拟压感笔锋（SmoothPen..InkWash）用相对时间（首点 0），其余用原始事件时间。
+    // 动态笔锋和重采样使用笔画相对时间，避免设备运行时间影响相邻样本的间隔。
     const taper = attributes.effectiveTaper();
-    const relativeTime = taper === TaperKind.SmoothPen || taper === TaperKind.SoftPen
-      || taper === TaperKind.Natural || taper === TaperKind.Calligraphy || taper === TaperKind.InkWash;
+    const relativeTime = attributes.PathMode !== StrokePathMode.Simple || p.HasPressure || taper === TaperKind.SmoothPen ||
+      taper === TaperKind.SoftPen || taper === TaperKind.Natural || taper === TaperKind.Calligraphy || taper === TaperKind.InkWash;
     if (relativeTime) {
       this._strokeStartTimes.set(p.Id, p.TimeMs);
     }

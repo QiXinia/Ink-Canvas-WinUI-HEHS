@@ -4,6 +4,7 @@
 // SmoothPen/SoftPen/Natural/Calligraphy/InkWash（SimulatedPressureTaper：时间戳虚拟压感 +
 // 距离三次笔尾）与 StablePointCount（前缀已冻结点数，供撤销/回放前缀复用）。
 import { InkPoint } from './InkPoint';
+import { PressureCalibration, PressureCurve, evaluatePressureCurve } from './PressureCurve';
 import { TaperKind } from './StrokeAttributes';
 
 export interface TaperOptionsInput {
@@ -18,9 +19,10 @@ export function pressureWidthFactor(pressure: number): number {
   return 0.25 + 1.5 * clamp(pressure, 0, 1);
 }
 
-export function settlePoint(points: InkPoint[], index: number, candidate: number): void {
-  const target = points[index].HasPressure
-    ? candidate * pressureWidthFactor(points[index].Pressure)
+export function settlePoint(points: InkPoint[], index: number, candidate: number,
+  curve: PressureCurve = PressureCurve.Linear, calibration?: PressureCalibration): void {
+  const target = points[index].HasPressure && curve !== PressureCurve.Const
+    ? candidate * pressureWidthFactor(evaluatePressureCurve(curve, points[index].Pressure, calibration))
     : candidate;
   if (target > points[index].Width) {
     points[index].Width = target;
@@ -53,6 +55,12 @@ function legacyPressureScale(point: InkPoint): number {
 
 export abstract class TaperProfile {
   abstract get Kind(): TaperKind;
+  PressureCurve: PressureCurve = PressureCurve.Linear;
+  PressureCalibration: PressureCalibration = new PressureCalibration();
+
+  protected settle(points: InkPoint[], index: number, width: number): void {
+    settlePoint(points, index, width, this.PressureCurve, this.PressureCalibration);
+  }
 
   // points：已采样全部点（宽度就地更新）；tipIndex：刚到达的点；baseWidth：全宽。
   abstract Apply(points: InkPoint[], tipIndex: number, baseWidth: number): void;
@@ -69,7 +77,7 @@ export class NoneTaperProfile extends TaperProfile {
   }
 
   Apply(points: InkPoint[], tipIndex: number, baseWidth: number): void {
-    settlePoint(points, tipIndex, baseWidth);
+    this.settle(points, tipIndex, baseWidth);
   }
 }
 
@@ -91,7 +99,7 @@ export class VelocityTaperProfile extends TaperProfile {
       }
     }
     const ratio = clamp(pressure / 0.5, 0.15, 1.8);
-    settlePoint(points, tipIndex, baseWidth * ratio);
+    this.settle(points, tipIndex, baseWidth * ratio);
   }
 }
 
@@ -122,13 +130,13 @@ export class TailTaperProfile extends TaperProfile {
       const d = tipIndex - j;
       const t = d / (n - 1);
       const ratio = this.tipRatio + (1 - this.tipRatio) * t;
-      settlePoint(points, j, baseWidth * ratio);
+      this.settle(points, j, baseWidth * ratio);
     }
 
     if (tipIndex < this.headPoints) {
       const t = (tipIndex + 1) / (this.headPoints + 1);
       const ratio = this.tipRatio + (1 - this.tipRatio) * t;
-      settlePoint(points, tipIndex, baseWidth * ratio);
+      this.settle(points, tipIndex, baseWidth * ratio);
     }
   }
 }
@@ -185,9 +193,13 @@ export class SimulatedPressureTaperProfile extends TaperProfile {
     const speedUnit = this.hasSpeed
       ? clamp((this.speed - 0.03) / (1.8 + baseWidth * 0.04), 0, 1)
       : 0.35;
-    const pressure = 1 - smoothStep(speedUnit);
+    const simulated = 1 - smoothStep(speedUnit);
+    const pressure = this.PressureCurve !== PressureCurve.Linear || !this.PressureCalibration.IsDefault
+      ? evaluatePressureCurve(this.PressureCurve, simulated, this.PressureCalibration) : simulated;
     let ratio: number;
-    if (this.kindValue === TaperKind.SmoothPen) {
+    if (this.PressureCurve === PressureCurve.Const) {
+      ratio = 1;
+    } else if (this.kindValue === TaperKind.SmoothPen) {
       ratio = 0.82 + 0.18 * pressure;
     } else if (this.kindValue === TaperKind.SoftPen) {
       ratio = 0.42 + 0.66 * Math.pow(pressure, 0.85);
@@ -218,7 +230,7 @@ export class SimulatedPressureTaperProfile extends TaperProfile {
     this.ratio = tipIndex === 0 ? ratio : this.ratio + response * (ratio - this.ratio);
 
     if (this.kindValue === TaperKind.SmoothPen || this.kindValue === TaperKind.SoftPen) {
-      settlePoint(points, tipIndex, baseWidth * this.ratio);
+      this.settle(points, tipIndex, baseWidth * this.ratio);
       return;
     }
 
@@ -237,7 +249,7 @@ export class SimulatedPressureTaperProfile extends TaperProfile {
     for (let index = first; index <= tipIndex; index++) {
       const progress = clamp((this.distanceAcc - this.distances[index % this.distances.length]) / tailLength, 0, 1);
       const cubic = 1 - Math.pow(1 - progress, 3);
-      settlePoint(points, index, this.widths[index % this.widths.length] * (tipRatio + (1 - tipRatio) * cubic));
+      this.settle(points, index, this.widths[index % this.widths.length] * (tipRatio + (1 - tipRatio) * cubic));
       if (progress >= 1) {
         this.stable = index + 1;
       }

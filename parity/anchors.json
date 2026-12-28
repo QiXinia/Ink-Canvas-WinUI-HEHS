@@ -556,6 +556,42 @@
     {
       "arkts": "harmony/ink/src/main/ets/ShapeGroups.ts",
       "csharp": "src/InkCanvas.Core/Ink/ShapeSource.cs"
+    },
+    {
+      "arkts": "harmony/core/src/main/ets/ink/PressureCurve.ts",
+      "csharp": "src/InkCanvas.Core/Ink/PressureCurve.cs"
+    },
+    {
+      "arkts": "harmony/core/src/main/ets/ink/SmartScriptEngine.ts",
+      "csharp": "src/InkCanvas.Core/Ink/SmartScriptEngine.cs"
+    },
+    {
+      "arkts": "harmony/core/src/main/ets/ink/SmartScriptGeometry.ts",
+      "csharp": "src/InkCanvas.Core/Ink/SmartScriptEngine.cs"
+    },
+    {
+      "arkts": "harmony/core/src/main/ets/ink/SmartScriptClusters.ts",
+      "csharp": "src/InkCanvas.Core/Ink/SmartScriptEngine.cs"
+    },
+    {
+      "arkts": "harmony/core/src/main/ets/ink/SmartScriptLayout.ts",
+      "csharp": "src/InkCanvas.Core/Ink/SmartScriptEngine.cs"
+    },
+    {
+      "arkts": "harmony/core/src/main/ets/ink/SmartScriptOnline.ts",
+      "csharp": "src/InkCanvas.Core/Ink/SmartScriptSession.cs"
+    },
+    {
+      "arkts": "harmony/core/src/main/ets/ink/SmartScriptBatchBudget.ts",
+      "csharp": "src/InkCanvas.Core/Ink/SmartScriptSession.cs"
+    },
+    {
+      "arkts": "harmony/core/src/main/ets/ink/SmartScriptSpacing.ts",
+      "csharp": "src/InkCanvas.Core/Ink/SmartScriptSession.cs"
+    },
+    {
+      "arkts": "harmony/core/src/main/ets/ink/StrokePathBuilder.ts",
+      "csharp": "src/InkCanvas.Core/Ink/StrokePathBuilder.cs"
     }
   ]
 }

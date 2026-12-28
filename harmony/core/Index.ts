@@ -14,6 +14,7 @@ export type { SmartScriptOptions } from './src/main/ets/ink/SmartScriptLayout';
 export { refineStableSmartScriptBatch, refineStableSmartScriptOnline } from './src/main/ets/ink/SmartScriptOnline';
 export type { RecentHandwriting } from './src/main/ets/ink/SmartScriptOnline';
 export { PressureCurve, PressureCalibration, evaluatePressureCurve } from './src/main/ets/ink/PressureCurve';
+export { StrokePathMode } from './src/main/ets/ink/StrokePathBuilder';
 export type { StrokeAttributesInput } from './src/main/ets/ink/StrokeAttributes';
 export { effectiveWidths, applyTaperAt, createTaperProfile, TaperProfile, NoneTaperProfile, VelocityTaperProfile, TailTaperProfile, SimulatedPressureTaperProfile } from './src/main/ets/ink/TaperProfile';
 export type { TaperOptionsInput } from './src/main/ets/ink/TaperProfile';

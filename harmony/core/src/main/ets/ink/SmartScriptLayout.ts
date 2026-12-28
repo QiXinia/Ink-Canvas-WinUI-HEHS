@@ -1,3 +1,4 @@
+// @parity src/InkCanvas.Core/Ink/SmartScriptEngine.cs
 import { Matrix3x2, Point2, createRotationMatrix, createTranslationMatrix } from '../math/Matrix3x2';
 import { clampScript } from './SmartScriptGeometry';
 import { ScriptAlphabet, ScriptGlyph, ScriptLine, analyzeLatinZones, prepareScriptLine, scriptCjkCenter,

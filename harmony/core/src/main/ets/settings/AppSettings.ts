@@ -47,6 +47,11 @@ export interface CanvasSettings {
   UsePenTilt: boolean;
   SpeedEraser?: boolean;
   RepairLiftHook?: boolean;
+  strokePathMode?: number;
+  pressureCurve?: number;
+  pressureSensitivity?: number | null;
+  pressureMinimum?: number | null;
+  pressureMaximum?: number | null;
   smartScript?: number;
   smartScriptCharacterSpacing?: number | null;
   smartScriptLineSpacing?: number | null;
@@ -328,6 +333,8 @@ export function createDefaultSettings(): AppSettings {
       InkWash: { Dryness: 0.42, Angle: 44, Flatness: 0.44 },
       UseHardwarePressure: true,
       UsePenTilt: true,
+      strokePathMode: 0,
+      pressureCurve: 0,
       smartScript: 0,
       inkWidth: 2.5,
       highlighterWidth: null,
@@ -511,6 +518,11 @@ export function resetToRecommendation(settings: AppSettings): void {
   settings.canvas.isShowCursor = false;
   settings.canvas.inkStyle = 0;
   settings.canvas.penNib = 0;
+  settings.canvas.strokePathMode = 0;
+  settings.canvas.pressureCurve = 0;
+  settings.canvas.pressureSensitivity = null;
+  settings.canvas.pressureMinimum = null;
+  settings.canvas.pressureMaximum = null;
   settings.canvas.eraserSize = 1;
   settings.canvas.eraserType = 0;
   settings.canvas.eraserDiameter = null;

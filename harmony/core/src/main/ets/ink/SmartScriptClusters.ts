@@ -1,3 +1,4 @@
+// @parity src/InkCanvas.Core/Ink/SmartScriptEngine.cs
 import { Matrix3x2, Point2, transformPointByMatrix } from '../math/Matrix3x2';
 import { InkStroke, Rect } from './InkStroke';
 import { scriptBounds, scriptDistanceSquared } from './SmartScriptGeometry';

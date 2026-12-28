@@ -66,3 +66,5 @@ export { decodePdfInkSummary, encodePdfInk } from '../../harmony/core/src/main/e
 export { SmartScriptMode, smartScriptOptions, isHandwritingStroke, refineSmartScriptOnline,
   refineSmartScriptStrokes, adjustSmartScriptSpacing } from '../../harmony/core/src/main/ets/ink/SmartScriptEngine.ts';
 export { refineStableSmartScriptBatch, refineStableSmartScriptOnline } from '../../harmony/core/src/main/ets/ink/SmartScriptOnline.ts';
+export { StrokePathMode } from '../../harmony/core/src/main/ets/ink/StrokePathBuilder.ts';
+export { PressureCurve, PressureCalibration, evaluatePressureCurve } from '../../harmony/core/src/main/ets/ink/PressureCurve.ts';
