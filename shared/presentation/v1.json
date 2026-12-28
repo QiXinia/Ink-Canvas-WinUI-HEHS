@@ -1,0 +1,85 @@
+{
+  "version": 1,
+  "inkcast": {
+    "protocol": "INKCAST2",
+    "modes": {
+      "screen": {
+        "sender": "mobile",
+        "type": 5
+      },
+      "project": {
+        "sender": "windows",
+        "type": 5
+      },
+      "lab": {
+        "sender": "mobile",
+        "type": 6
+      }
+    },
+    "headerBytes": 7,
+    "nameBytes": 0,
+    "maxJpeg": 524288,
+    "maxEdge": 4096,
+    "maxPixels": 8388608,
+    "maxLab": 65536,
+    "ack": {
+      "Version": 2,
+      "Type": "received"
+    }
+  },
+  "cloud": {
+    "path": "v1/presentations",
+    "kinds": [
+      "screen",
+      "lab"
+    ],
+    "ttlSeconds": 1800,
+    "maxIdleSeconds": 45,
+    "maxFrameHz": 4,
+    "maxLivePerAccount": 4
+  },
+  "lab": {
+    "maxChannels": 6,
+    "maxSamples": 256,
+    "maxTitle": 80,
+    "maxName": 32,
+    "maxUnit": 16,
+    "maxMagnitude": 1000000000000
+  },
+  "example": {
+    "v": 1,
+    "seq": 1,
+    "title": "Pendulum",
+    "running": true,
+    "xName": "Time",
+    "xUnit": "s",
+    "x": [
+      0,
+      0.01,
+      0.02,
+      0.03
+    ],
+    "channels": [
+      {
+        "name": "X",
+        "unit": "m/s²",
+        "values": [
+          1.25,
+          0.2,
+          -1.33,
+          0.05
+        ]
+      },
+      {
+        "name": "Y",
+        "unit": "m/s²",
+        "values": [
+          9.78,
+          9.81,
+          9.73,
+          9.64
+        ]
+      }
+    ]
+  }
+}

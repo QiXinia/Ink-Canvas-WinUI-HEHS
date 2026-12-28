@@ -1,14 +1,8 @@
 import hashlib
-import os
 import secrets
-import tempfile
 import time
-from pathlib import Path
 from urllib.parse import urlsplit
 
-root = Path(tempfile.mkdtemp(prefix="inkcloud-test-"))
-os.environ.update(INKCLOUD_SIGNING_KEY=secrets.token_urlsafe(64), INKCLOUD_DATABASE_URL=f"sqlite:///{root / 'cloud.db'}",
-                  INKCLOUD_STORAGE="local", INKCLOUD_OBJECT_DIRECTORY=str(root / "objects"), INKCLOUD_PUBLIC_URL="https://testserver")
 from fastapi.testclient import TestClient
 from app.main import app, Session, User, Invitation, passwords, digest
 

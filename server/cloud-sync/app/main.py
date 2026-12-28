@@ -1,3 +1,4 @@
+import asyncio
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -22,6 +23,7 @@ from sqlalchemy.exc import IntegrityError
 from starlette.concurrency import run_in_threadpool
 from .config import settings
 from .storage import Storage
+from .presentation import Presentations, presentation_router
 
 
 config = settings()
@@ -32,6 +34,7 @@ passwords = PasswordHash((Argon2Hasher(memory_cost=19456, time_cost=2, paralleli
 dummy_hash = passwords.hash(secrets.token_urlsafe(32))
 storage = Storage(config)
 bearer = HTTPBearer(auto_error=False)
+presentations = Presentations()
 
 
 class User(Base):
@@ -92,8 +95,12 @@ class RateLimit(Base):
 @asynccontextmanager
 async def lifespan(app):
     Base.metadata.create_all(engine)
-    yield
-    engine.dispose()
+    sweeper = asyncio.create_task(presentations.sweep())
+    try:
+        yield
+    finally:
+        await presentations.shutdown(sweeper)
+        engine.dispose()
 
 
 app = FastAPI(title="Ink Canvas Cloud Sync", version="1.0.0", lifespan=lifespan, docs_url=None, redoc_url=None)
@@ -146,6 +153,9 @@ def current_user(credentials: HTTPAuthorizationCredentials = Depends(bearer), se
         return user
     except (jwt.InvalidTokenError, AttributeError, KeyError, ValueError):
         raise HTTPException(401, "Please sign in again")
+
+
+app.include_router(presentation_router(presentations, current_user))
 
 
 def admin_user(user=Depends(current_user)):
