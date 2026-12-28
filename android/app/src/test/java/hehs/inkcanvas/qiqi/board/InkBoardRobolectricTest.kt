@@ -66,6 +66,59 @@ class InkBoardRobolectricTest {
         assertEquals(360f / 760f, tablet.snapshot().pageRatio(0), .001f)
     }
 
+    @Test fun disablingHardwarePressureStillDrawsWithThePenAndDoesNotChangeSavedInk() {
+        val board = board().apply {
+            fingerDraw = false
+            penTaper = InkTaper.SMOOTH
+            penWidth = 12f
+            writingOptions = InkWritingOptions(curve = PressureCurve.CUBED)
+        }
+        fun stroke(shift: Float, pen: Boolean) {
+            board.send(MotionEvent.ACTION_DOWN, 0, listOf(Vec(16f + shift, 80f)), pen, .5f)
+            board.send(MotionEvent.ACTION_MOVE, 20, listOf(Vec(76f + shift, 190f)), pen, 1f)
+            board.send(MotionEvent.ACTION_UP, 40, listOf(Vec(116f + shift, 204f)), pen, 0f)
+        }
+        stroke(0f, true)
+        val original = board.exportStrokes().single()
+        assertTrue(original.samples.take(2).all(Sample::hasPressure))
+        assertFalse(original.samples.last().hasPressure)
+        board.useHardwarePressure = false
+        stroke(65f, true)
+        val simulated = board.exportStrokes()[1]
+        assertTrue(simulated.samples.none(Sample::hasPressure))
+        assertTrue(simulated.samples.any { it.tiltY < -19f })
+        assertEquals(PressureCurve.CUBED, simulated.style.writing.curve)
+        stroke(130f, false)
+        assertEquals(2, board.exportStrokes().size)
+        val bytes = ByteArrayOutputStream().also { board.save(it) }.toByteArray()
+        val reopened = board().apply { useHardwarePressure = false }
+        reopened.load(bytes.inputStream())
+        assertEquals(listOf(original, simulated), reopened.exportStrokes())
+    }
+
+    @Test fun supportedZeroPressureAndReleaseHaveDifferentSemantics() {
+        fun pressure(value: Float, action: Int, axis: StylusPressure, stylus: Boolean = true): Sample {
+            val properties = MotionEvent.PointerProperties().apply { id = 1; toolType = MotionEvent.TOOL_TYPE_STYLUS }
+            val coords = MotionEvent.PointerCoords().apply { x = 5f; y = 7f; pressure = value }
+            val event = MotionEvent.obtain(0L, 100L, action, 1, arrayOf(properties), arrayOf(coords),
+                0, 0, 1f, 1f, -1, 0, InputDevice.SOURCE_STYLUS, 0)
+            return try { event.inkSample(0, 0, Vec(5f, 7f), stylus, 0L, axis) } finally { event.recycle() }
+        }
+        for (value in listOf(0f, .5f, 1f)) {
+            val actual = pressure(value, MotionEvent.ACTION_MOVE, StylusPressure.AXIS)
+            assertTrue(actual.hasPressure)
+            assertEquals(value, actual.pressure, 0f)
+        }
+        val noAxis = pressure(0f, MotionEvent.ACTION_MOVE, StylusPressure.UNKNOWN_DEVICE)
+        val released = pressure(0f, MotionEvent.ACTION_UP, StylusPressure.AXIS)
+        val disabled = pressure(1f, MotionEvent.ACTION_MOVE, StylusPressure.DISABLED)
+        val finger = pressure(.5f, MotionEvent.ACTION_MOVE, StylusPressure.AXIS, stylus = false)
+        for (point in listOf(noAxis, released, disabled, finger)) {
+            assertFalse(point.hasPressure)
+            assertEquals(.5f, point.pressure, 0f)
+        }
+    }
+
     @Test fun aPortraitBoardRetainsInkInBothTabletMarginsInPreviewsAndPdfOutput() {
         val board = board()
         val portrait = board.snapshot()

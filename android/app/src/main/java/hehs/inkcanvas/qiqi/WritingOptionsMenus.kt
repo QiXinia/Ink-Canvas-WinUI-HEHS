@@ -29,7 +29,7 @@ internal fun BoardMenus.pressureSettings(back: () -> Unit) {
     host.sheet(tr("settings.writing.pressureCurve.title")) {
         parent(back)
         anchor = SheetAnchor.SETTINGS
-        val sample = InkSamplePreview(host, ui.dark, devicePressure = true).apply {
+        val sample = InkSamplePreview(host, ui.dark, devicePressure = board.useHardwarePressure).apply {
             contentDescription = tr("controls.penStrokePreview.name")
             refresh(board.style(InkTool.PEN))
         }

@@ -18,18 +18,35 @@ import kotlin.math.sin
 internal fun MotionEvent.pen(i: Int = actionIndex) =
     getToolType(i) == MotionEvent.TOOL_TYPE_STYLUS || getToolType(i) == MotionEvent.TOOL_TYPE_ERASER
 
+internal enum class StylusPressure { DISABLED, AXIS, UNKNOWN_DEVICE }
+
+internal fun MotionEvent.stylusPressure(enabled: Boolean): StylusPressure {
+    if (!enabled) return StylusPressure.DISABLED
+    val sourceDevice = device ?: return StylusPressure.UNKNOWN_DEVICE
+    return if (sourceDevice.motionRanges.any { it.axis == MotionEvent.AXIS_PRESSURE && isFromSource(it.source) })
+        StylusPressure.AXIS else StylusPressure.DISABLED
+}
+
 /** Share pressure, stylus tilt and historical packet timing between the board and reader overlays. */
-internal fun MotionEvent.inkSample(index: Int, history: Int, position: Vec, stylus: Boolean, startedAt: Long): Sample {
+internal fun MotionEvent.inkSample(index: Int, history: Int, position: Vec, stylus: Boolean, startedAt: Long,
+                                   pressureInput: StylusPressure): Sample {
     val current = history == historySize
     val time = if (current) eventTime else getHistoricalEventTime(history)
     if (!stylus) return Sample(position, time = time - startedAt)
     fun axis(key: Int): Float = if (current) getAxisValue(key, index)
         else getHistoricalAxisValue(key, index, history)
-    val pressure = axis(MotionEvent.AXIS_PRESSURE)
+    val pressure = if (pressureInput == StylusPressure.DISABLED) .5f else axis(MotionEvent.AXIS_PRESSURE)
+    val lifting = current && (actionMasked == MotionEvent.ACTION_UP || actionMasked == MotionEvent.ACTION_POINTER_UP)
+    // A supported axis can report a real zero during contact. Zero on lift marks release.
+    val hasPressure = pressure.isFinite() && when (pressureInput) {
+        StylusPressure.DISABLED -> false
+        StylusPressure.AXIS -> pressure > 0f || pressure == 0f && !lifting
+        StylusPressure.UNKNOWN_DEVICE -> pressure > 0f
+    }
     val tilt = Math.toDegrees(axis(MotionEvent.AXIS_TILT).toDouble()).toFloat().coerceIn(0f, 90f)
     val direction = axis(MotionEvent.AXIS_ORIENTATION)
-    return Sample(position, pressure, time = time - startedAt, tiltX = sin(direction) * tilt,
-        tiltY = -cos(direction) * tilt, hasPressure = pressure.isFinite())
+    return Sample(position, if (hasPressure) pressure else .5f, time = time - startedAt, tiltX = sin(direction) * tilt,
+        tiltY = -cos(direction) * tilt, hasPressure = hasPressure)
 }
 
 /** One in-flight transaction. Down/move never publish partially drawn or erased content. */
@@ -45,6 +62,7 @@ internal class BoardInput(
     private var primary = -1
     private var secondary = -1
     private var stylus = false
+    private var pressureInput = StylusPressure.DISABLED
     private var startedAt = 0L
     private var tool = InkTool.PEN
     private var style = InkStyle()
@@ -85,6 +103,7 @@ internal class BoardInput(
         primary = -1
         secondary = -1
         stylus = false
+        pressureInput = StylusPressure.DISABLED
         brush = null
         erasing = null
         delta = Affine.IDENTITY
@@ -136,6 +155,7 @@ internal class BoardInput(
         board.parent?.requestDisallowInterceptTouchEvent(true)
         primary = event.getPointerId(index)
         stylus = event.pen(index)
+        pressureInput = event.stylusPressure(stylus && board.useHardwarePressure)
         val mouse = event.getToolType(index) == MotionEvent.TOOL_TYPE_MOUSE
         origin = event.position(index)
         from = screen.inverse()(origin)
@@ -204,7 +224,7 @@ internal class BoardInput(
     }
 
     private fun packet(event: MotionEvent, index: Int, history: Int, position: Vec) =
-        event.inkSample(index, history, position, stylus, startedAt)
+        event.inkSample(index, history, position, stylus, startedAt, pressureInput)
 
     private fun move(event: MotionEvent, index: Int, history: Int) {
         val pixel = if (history == event.historySize) event.position(index) else
@@ -216,7 +236,7 @@ internal class BoardInput(
             Mode.PEN -> {
                 val active = brush ?: return
                 val packet = packet(event, index, history, point)
-                if (distance > .15f || (stylus && event.actionMasked == MotionEvent.ACTION_MOVE &&
+                if (distance > .15f || (packet.hasPressure && event.actionMasked == MotionEvent.ACTION_MOVE &&
                     abs(active.lastInputPressure - packet.pressure) > .025f)) active.add(packet)
                 else return
             }

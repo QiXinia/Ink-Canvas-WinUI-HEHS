@@ -88,6 +88,7 @@ internal class BoardMenus(internal val host: MainActivity) {
         board.penTaper = InkTaper.entries.firstOrNull { it.name == prefs.getString("taper", "") }
             ?: InkTaper.TAIL
         board.polygonSides = prefs.getInt("polygon-sides", DEFAULT_POLYGON_SIDES)
+        board.useHardwarePressure = prefs.getBoolean("useHardwarePressure", true)
         board.writingOptions = InkWritingOptions(
             path = StrokePathMode.entries.getOrNull(prefs.getInt("strokePathMode", 0)) ?: StrokePathMode.SIMPLE,
             curve = PressureCurve.entries.getOrNull(prefs.getInt("pressureCurve", 0)) ?: PressureCurve.LINEAR,
@@ -131,6 +132,7 @@ internal class BoardMenus(internal val host: MainActivity) {
             putFloat("flatness", board.washFlatness)
             putBoolean("nib", board.ellipticalNib)
             val writing = board.writingOptions
+            putBoolean("useHardwarePressure", board.useHardwarePressure)
             putInt("strokePathMode", writing.path.ordinal)
             putInt("pressureCurve", writing.curve.ordinal)
             putFloat("pressureMin", writing.calibration.min)

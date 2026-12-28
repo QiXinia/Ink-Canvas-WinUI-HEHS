@@ -22,6 +22,8 @@ import hehs.inkcanvas.qiqi.board.MAX_POINTS
 import hehs.inkcanvas.qiqi.board.Stroke
 import hehs.inkcanvas.qiqi.board.Vec
 import hehs.inkcanvas.qiqi.board.inkSample
+import hehs.inkcanvas.qiqi.board.StylusPressure
+import hehs.inkcanvas.qiqi.board.stylusPressure
 import hehs.inkcanvas.qiqi.board.pen
 import hehs.inkcanvas.qiqi.features.PagePreview
 import kotlin.math.abs
@@ -79,6 +81,7 @@ internal class PageInkSession(
     private val historyPage: Int? get() = if (reading == null) page else null
     private var pointer = -1
     private var stylus = false
+    private var pressureInput = StylusPressure.DISABLED
     private var blockPalm = false
     val stylusActive get() = pointer >= 0 && stylus
     private var start = 0L
@@ -426,6 +429,7 @@ internal class PageInkSession(
         pointer = event.getPointerId(index)
         val type = event.getToolType(index)
         stylus = event.pen(index)
+        pressureInput = event.stylusPressure(stylus && host.board.useHardwarePressure)
         start = event.eventTime
         val erase = tool == InkTool.ERASER || type == MotionEvent.TOOL_TYPE_ERASER ||
             event.buttonState and MotionEvent.BUTTON_STYLUS_PRIMARY != 0
@@ -448,8 +452,8 @@ internal class PageInkSession(
         if (stationary && (!stylus || brush == null || event.actionMasked != MotionEvent.ACTION_MOVE)) return
         last = point
         brush?.let {
-            val packet = event.inkSample(index, history, point, stylus, start)
-            if (stationary && abs(it.lastInputPressure - packet.pressure) <= .025f) return
+            val packet = event.inkSample(index, history, point, stylus, start, pressureInput)
+            if (stationary && (!packet.hasPressure || abs(it.lastInputPressure - packet.pressure) <= .025f)) return
             if (it.samples.size >= MAX_POINTS) { clipped = true; return }
             it.add(packet)
         }

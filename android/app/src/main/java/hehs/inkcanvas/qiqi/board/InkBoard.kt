@@ -26,6 +26,7 @@ class InkBoard @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
     private var handwriting: BoardSmartScript? = null
     internal var smartScriptTiming: ((SmartScriptWorkTiming) -> Unit)? = null
     internal var writingOptions = InkWritingOptions.DEFAULT
+    internal var useHardwarePressure = true
     internal var smartScriptSettings = SmartScriptSettings()
         set(value) {
             if (field == value) return

@@ -371,6 +371,11 @@ private fun BoardMenus.settingsMenu(back: (() -> Unit)?) {
             opensMenu = true)
         command(option("settings.writing.pathMode.title", "DialShape3") { pathModeSettings { settingsMenu(back) } },
             detail = tr(board.writingOptions.path.label), opensMenu = true)
+        toggle(tr("settings.writing.hardwarePressure.title"), board.useHardwarePressure) {
+            board.useHardwarePressure = it
+            savePreferences()
+        }
+        text(tr("settings.writing.hardwarePressure.note"))
         command(option("settings.writing.pressureCurve.title", "PenPalette") { pressureSettings { settingsMenu(back) } },
             detail = tr(board.writingOptions.curve.label), opensMenu = true)
         command(option("settings.writing.smartScript.title", "Assistant") { smartScript { settingsMenu(back) } },

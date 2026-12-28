@@ -113,7 +113,8 @@ internal class BoardSmartScript(private val editor: BoardEngine, private val inp
                 SmartScriptEngine.boundedOnlineContext(contacts, raw)?.let { context ->
                     val owners = if (options.tracksGlyphs) HashMap<String, String>() else null
                     SmartScriptTopology.preserve(context, SmartScriptEngine.online(newest, raw.dropLast(1), options, owners),
-                        anchor = newest.id, limitShift = !options.adjustsSpacing, glyphOwners = owners.orEmpty())
+                        anchor = newest.id, limitShift = !options.adjustsSpacing, glyphOwners = owners.orEmpty(),
+                        movableIds = raw.mapTo(HashSet(), Stroke::id), joinDetached = options.optimizeCjk)
                 }.orEmpty()
             }))
     }
@@ -136,7 +137,8 @@ internal class BoardSmartScript(private val editor: BoardEngine, private val inp
                 val layers = changes.values.mapTo(HashSet(), Stroke::layer)
                 strokes.filter { it.layer in layers }
             }
-            SmartScriptTopology.preserve(contacts, changes, limitShift = !options.adjustsSpacing, glyphOwners = owners.orEmpty())
+            SmartScriptTopology.preserve(contacts, changes, limitShift = !options.adjustsSpacing, glyphOwners = owners.orEmpty(),
+                movableIds = selected, joinDetached = options.optimizeCjk)
         }, complete = complete))
     }
 
@@ -175,6 +177,8 @@ internal class BoardSmartScript(private val editor: BoardEngine, private val inp
         val owners = HashMap<String, String>()
         val horizontal = spacing.characters?.let { SmartScriptEngine.adjustSpacing(targets, it, null, optimizeCjk, owners) }.orEmpty()
         val vertical = spacing.lines?.let { SmartScriptEngine.adjustSpacing(targets, null, it, optimizeCjk, owners) }.orEmpty()
+        // An impossible active preset must leave the previous selection and undo record in place.
+        if (spacing.characters != null && horizontal.isEmpty() || spacing.lines != null && vertical.isEmpty()) return emptyMap()
         val proposals = buildMap {
             for (stroke in targets) {
                 val x = horizontal[stroke.id]

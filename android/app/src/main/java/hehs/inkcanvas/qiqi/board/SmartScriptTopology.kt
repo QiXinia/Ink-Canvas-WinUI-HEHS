@@ -6,7 +6,8 @@ internal object SmartScriptTopology {
 
     fun preserve(strokes: List<Stroke>, refined: Map<String, Stroke>, anchor: String? = null,
                  limitShift: Boolean = false, spacingTargets: Set<String>? = null,
-                 glyphOwners: Map<String, String> = emptyMap()): Map<String, Stroke> {
+                 glyphOwners: Map<String, String> = emptyMap(), movableIds: Set<String>? = null,
+                 joinDetached: Boolean = false): Map<String, Stroke> {
         if (refined.isEmpty()) return refined
         val ordered = strokes.filter { !it.shape && it.source == null && !it.style.highlighter && it.samples.isNotEmpty() }
             .sortedBy { it.bounds.left }
@@ -88,7 +89,7 @@ internal object SmartScriptTopology {
         for (i in ordered.indices) if (unsafe[root(i)]) protected += ordered[i].id
         val accepted = refined.filterKeys { it !in protected }.toMutableMap()
         for ((group, members) in components) {
-            if (!unsafe[group] || members.size < 2 || members.any { it.id == anchor }) continue
+            if (!unsafe[group] || members.size < 2 || members.any { it.id == anchor || movableIds != null && it.id !in movableIds }) continue
             val owner = glyphOwners[members.first().id] ?: continue
             if (members.any { glyphOwners[it.id] != owner }) continue
             val offsets = members.mapNotNull { member -> refined[member.id]?.bounds?.center?.minus(member.bounds.center) }
@@ -97,24 +98,75 @@ internal object SmartScriptTopology {
             if (offset.lengthSquared() <= 1e-4f || members.any { member -> member.samples.any { !(it.pos + offset).valid() } }) continue
             for (member in members) accepted[member.id] = translated(member, offset)
         }
-        return if (limitShift) limitPlacement(components.values, accepted) else accepted
+        return if (limitShift) limitPlacement(components.values, accepted, movableIds, joinDetached) else accepted
     }
 
-    private class Placement(val members: List<Stroke>) {
+    private class Placement(val members: List<Stroke>, val includesDetached: Boolean = false) {
         val bounds = members.map(Stroke::bounds).reduce(Box::union)
+        val layer = members.first().layer
         var minimum = Vec(Float.NEGATIVE_INFINITY, Float.NEGATIVE_INFINITY)
         var maximum = Vec(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY)
     }
 
-    private fun limitPlacement(groups: Collection<List<Stroke>>, changes: MutableMap<String, Stroke>): Map<String, Stroke> {
-        val ordered = groups.map(::Placement).sortedBy { it.bounds.left }
+    private data class Neighbor(val body: Placement?, val distance: Float)
+
+    /** Resolve isolated hooks before changing any placement. A tie never depends on input order. */
+    private fun attachDetached(ordered: List<Placement>, changes: Map<String, Stroke>,
+                               movableIds: Set<String>?): List<Placement> {
+        val nearest = HashMap<Placement, Neighbor>()
+        fun consider(side: Placement, body: Placement) {
+            val stroke = side.members.singleOrNull() ?: return
+            if (body.members.size < 2 || body.members.none { it.id in changes } ||
+                body.members.any { it.style.displayColor != stroke.style.displayColor } ||
+                movableIds != null && (stroke.id !in movableIds || body.members.any { it.id !in movableIds })) return
+            val a = side.bounds
+            val b = body.bounds
+            val height = b.height
+            val width = a.union(b).width
+            val gap = maxOf(a.left - b.right, b.left - a.right)
+            if (stroke.samples.size < 3 || height <= 0f || height > 240f || gap > .08f * height ||
+                width !in .66f * height..1.24f * height || b.width > .88f * height ||
+                a.width !in .22f * height.. .60f * height || a.height !in .32f * height.. .77f * height ||
+                a.top < b.top - .04f * height || a.bottom > b.bottom + .04f * height) return
+            val first = stroke.samples.first().pos
+            val last = stroke.samples.last().pos
+            val turn = maxOf(minOf(first.x, last.x) - a.left, a.right - maxOf(first.x, last.x))
+            if (turn <= a.width * .58f || kotlin.math.abs(first.y - last.y) <= .58f * a.height) return
+            val distance = (a.center - b.center).lengthSquared()
+            val previous = nearest[side]
+            val tolerance = 1e-6f * maxOf(1f, distance)
+            if (previous == null || distance < previous.distance - tolerance) nearest[side] = Neighbor(body, distance)
+            else if (kotlin.math.abs(distance - previous.distance) <= tolerance) nearest[side] = Neighbor(null, distance)
+        }
+        var comparisons = 200_000
+        for ((index, left) in ordered.withIndex()) for (i in index + 1 until ordered.size) {
+            val right = ordered[i]
+            if (right.bounds.left - left.bounds.right > 20f) break
+            if (--comparisons < 0) return ordered
+            if (left.layer != right.layer) continue
+            consider(left, right)
+            consider(right, left)
+        }
+        val matches = nearest.entries.filter { it.value.body != null }
+        if (matches.isEmpty()) return ordered
+        val consumed = matches.mapTo(HashSet()) { it.key }
+        val attached = matches.groupBy({ requireNotNull(it.value.body) }, { it.key.members.single() })
+        return ordered.filterNot { it in consumed }.map { body ->
+            attached[body]?.let { Placement(body.members + it, includesDetached = true) } ?: body
+        }.sortedBy { it.bounds.left }
+    }
+
+    private fun limitPlacement(groups: Collection<List<Stroke>>, changes: MutableMap<String, Stroke>,
+                               movableIds: Set<String>?, joinDetached: Boolean): Map<String, Stroke> {
+        val sorted = groups.map { Placement(it) }.sortedBy { it.bounds.left }
+        val ordered = if (joinDetached) attachDetached(sorted, changes, movableIds) else sorted
         var comparisons = 200_000
         comparisons@ for ((i, a) in ordered.withIndex()) for (j in i + 1 until ordered.size) {
             val b = ordered[j]
             val gapX = b.bounds.left - a.bounds.right
             if (gapX > 36f) break
             if (--comparisons < 0) break@comparisons
-            if (a.members.first().layer != b.members.first().layer) continue
+            if (a.layer != b.layer) continue
             val gapY = maxOf(b.bounds.top - a.bounds.bottom, a.bounds.top - b.bounds.bottom)
             if (gapX <= 0f && gapY <= 0f) {
                 a.minimum = Vec(0f, 0f)
@@ -133,17 +185,25 @@ internal object SmartScriptTopology {
         for (group in ordered) {
             if (group.members.none { it.id in changes }) continue
             val refined = group.members.map { changes[it.id] ?: it }
-            val delta = refined.map(Stroke::bounds).reduce(Box::union).center - group.bounds.center
+            val individual = if (group.includesDetached) refined.zip(group.members) { next, before ->
+                next.bounds.center - before.bounds.center
+            } else null
+            val delta = if (individual != null) Vec(individual.map(Vec::x).smartMedian(0f), individual.map(Vec::y).smartMedian(0f))
+                else refined.map(Stroke::bounds).reduce(Box::union).center - group.bounds.center
             var safe = if (comparisons < 0) Vec(0f, 0f) else
                 Vec(delta.x.coerceIn(group.minimum.x, group.maximum.x), delta.y.coerceIn(group.minimum.y, group.maximum.y))
             val limit = (.10f * maxOf(group.bounds.width, group.bounds.height)).coerceIn(2f, 12f)
             val length = safe.length()
             if (length > limit) safe *= limit / length
-            val correction = safe - delta
-            if (correction.lengthSquared() <= 1e-4f) continue
-            if (refined.any { member -> member.samples.any { !(it.pos + correction).valid() } }) {
+            val corrections = refined.indices.map { safe - (individual?.get(it) ?: delta) }
+            if (corrections.none { it.lengthSquared() > 1e-4f }) continue
+            if (movableIds != null && refined.any { it.id !in movableIds } || refined.indices.any { i ->
+                    refined[i].samples.any { !(it.pos + corrections[i]).valid() }
+                }) {
                 group.members.forEach { changes.remove(it.id) }
-            } else for (member in refined) changes[member.id] = translated(member, correction)
+            } else for ((i, member) in refined.withIndex()) {
+                if (corrections[i].lengthSquared() > 1e-4f) changes[member.id] = translated(member, corrections[i])
+            }
         }
         return changes
     }

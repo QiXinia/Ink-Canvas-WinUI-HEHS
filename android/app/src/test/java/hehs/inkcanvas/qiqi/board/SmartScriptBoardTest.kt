@@ -382,6 +382,79 @@ class SmartScriptBoardTest {
         assertEquals(original, board.exportStrokes())
     }
 
+    @Test fun arrangingHalfABoxWithAdjacentCharactersLeavesUnselectedEdgesAndCanRestoreTheOriginal() = withBoard { board ->
+        val scale = .25f
+        val fixture = CjkFixture()
+        val original = fixture.strokes(scale)
+        val intended = original.take(7).mapTo(HashSet(), Stroke::id)
+        val untouched = original.drop(7)
+        board.editor.load(BoardFile(Deck(listOf(BoardPage(elements = original)))))
+        board.smartScriptSettings = SmartScriptSettings(SmartScriptMode.STRONG)
+        board.editor.selectLasso(listOf(Vec(575f, 550f), Vec(1500f, 550f), Vec(1500f, 800f),
+            Vec(1320f, 800f), Vec(1320f, 935f), Vec(575f, 935f)).map { it * scale })
+        assertEquals(intended, board.editor.selection)
+        fun pageInk() = board.editor.page.ordered.filterIsInstance<Stroke>()
+        fun adjust(multiplier: Float) {
+            var applied: Boolean? = null
+            board.adjustHandwritingSpacing(multiplier, null) { applied = it }
+            waitFor { applied != null }
+            assertEquals(true, applied)
+            assertEquals(intended, board.editor.selection)
+        }
+        adjust(1.2f)
+        val wider = pageInk()
+        assertNotEquals(original[2], wider[2])
+        assertEquals(original.drop(5), wider.drop(5))
+        adjust(1f)
+        assertEquals(original, pageInk())
+        board.undo()
+        assertEquals(wider, pageInk())
+        board.undo()
+        assertEquals(original, pageInk())
+        assertEquals(intended, board.editor.selection)
+        var refined: Boolean? = null
+        board.refineHandwriting(selectionOnly = true) { refined = it }
+        waitFor { refined != null }
+        assertEquals(untouched, pageInk().drop(7))
+        fixture.assertContacts(pageInk(), scale)
+        if (refined == true) board.undo()
+        assertEquals(original, pageInk())
+        assertEquals(intended, board.editor.selection)
+    }
+
+    @Test fun aRejectedPresetLeavesThePreviouslyAppliedSpacingAndUndoRecordInPlace() = withBoard { board ->
+        val original = listOf(75f, 79.45f).mapIndexed { index, x ->
+            val samples = List(5) { i -> Sample(Vec(x, 80f + i * 2.75f), width = 3f, time = i * 16L) }
+            Stroke(samples, InkStyle(width = 3f, taper = InkTaper.NONE), order = index.toLong())
+        }
+        board.editor.load(BoardFile(Deck(listOf(BoardPage(elements = original)))))
+        board.smartScriptSettings = SmartScriptSettings(SmartScriptMode.BALANCED, optimizeCjk = false)
+        board.selectAll()
+        val selection = board.editor.selection
+        fun spacing(value: Float): Boolean? {
+            var result: Boolean? = null
+            board.adjustHandwritingSpacing(value, null) { result = it }
+            waitFor { result != null }
+            return result
+        }
+        assertEquals(true, spacing(1.20f))
+        val widened = board.exportStrokes()
+        assertNotEquals(original, widened)
+        val revision = board.revision
+        assertEquals(false, spacing(.85f))
+        assertEquals(revision, board.revision)
+        assertEquals(HandwritingSpacing(characters = 1.20f), board.handwritingSpacing())
+        assertEquals(widened, board.exportStrokes())
+        assertEquals(selection, board.editor.selection)
+        assertEquals(true, spacing(1f))
+        assertEquals(original, board.exportStrokes())
+        board.undo()
+        assertEquals(widened, board.exportStrokes())
+        board.undo()
+        assertEquals(original, board.exportStrokes())
+        assertFalse(board.canUndo)
+    }
+
     @Test fun allPenPathModesFlushThroughInputWithoutActivatingSmartScript() = withBoard { board ->
         val points = listOf(Vec(48f, 112f), Vec(76f, 115f), Vec(102f, 105f), Vec(121f, 123f), Vec(137f, 146f))
         assertEquals(SmartScriptMode.OFF, board.smartScriptSettings.mode)

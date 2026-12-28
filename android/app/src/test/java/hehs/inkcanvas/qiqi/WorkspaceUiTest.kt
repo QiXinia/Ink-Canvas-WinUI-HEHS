@@ -396,6 +396,36 @@ class WorkspaceUiTest {
         } finally { controller.pause().stop().destroy() }
     }
 
+    @Test fun hardwarePressureSettingIsIndependentAndRestoresTheChosenValue() {
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val host = controller.get()
+        try {
+            host.preferences.edit().putString("locale", "zh-Hans").remove("useHardwarePressure").apply()
+            host.reloadAppearance()
+            host.menus.restorePreferences()
+            layout(host, 360, 725)
+            val selectedCurve = host.board.writingOptions.curve
+            host.menus.settings()
+            settle()
+            val root = measuredSheet()
+            val control = root.walk().filterIsInstance<android.widget.Switch>().single {
+                it.text == host.str("settings.writing.hardwarePressure.title")
+            }
+            assertTrue(control.isChecked)
+            assertTrue(control.performClick())
+            assertFalse(host.board.useHardwarePressure)
+            assertEquals(selectedCurve, host.board.writingOptions.curve)
+            assertFalse(host.preferences.getBoolean("useHardwarePressure", true))
+            control.requestRectangleOnScreen(Rect(0, 0, control.width, control.height), true)
+            settle()
+            screenshot(root, "phone-hardware-pressure-setting")
+            dialog().dismiss()
+            host.board.useHardwarePressure = true
+            host.menus.restorePreferences()
+            assertFalse(host.board.useHardwarePressure)
+        } finally { controller.pause().stop().destroy() }
+    }
+
     @Test fun phoneMenuKeepsTabsAndShortcutsInReachAndCanScrollInAShortWindow() {
         val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
         val host = controller.get()

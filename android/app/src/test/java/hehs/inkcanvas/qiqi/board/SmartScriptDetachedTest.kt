@@ -114,6 +114,39 @@ class SmartScriptDetachedTest {
         }
     }
 
+    @Test fun aDetachedHookUsesItsNearestBodyRegardlessOfOrderAndDoesNotJoinOnATie() {
+        val contest = fixture.getJSONObject("contest")
+        val hook = contest.getInt("hook")
+        val shape = contest.getJSONArray("strokes")
+        val shifts = contest.getJSONArray("proposalDx")
+        val cases = contest.getJSONArray("cases")
+        for (scale in listOf(.5f, 1f, 2f)) for (index in 0 until cases.length()) {
+            val test = cases.getJSONObject(index)
+            val width = fixture.getDouble("baseWidth").toFloat() * scale
+            val original = List(shape.length()) { stroke ->
+                val rows = shape.getJSONArray(stroke)
+                val offset = if (stroke == hook) test.getDouble("shift").toFloat() else 0f
+                val samples = List(rows.length() / 2) { point ->
+                    val x = rows.getDouble(point * 2).toFloat() + offset
+                    val y = rows.getDouble(point * 2 + 1).toFloat()
+                    Sample(Vec(x, y) * scale, width = width, time = point * 12L)
+                }
+                Stroke(samples, InkStyle(width = width, taper = InkTaper.NONE), id = "contest-$stroke")
+            }
+            val target = original.mapIndexedNotNull { i, stroke ->
+                val move = shifts.getDouble(i).toFloat() * scale
+                if (move == 0f) null else stroke.id to stroke.copy(samples = stroke.samples.map { it.copy(pos = it.pos + Vec(move, 0f)) })
+            }.toMap()
+            for (order in listOf(original, original.asReversed())) {
+                val result = SmartScriptTopology.preserve(order, target, limitShift = true, joinDetached = true)
+                val before = original[hook]
+                val after = result[before.id] ?: before
+                val delta = after.bounds.center.x - before.bounds.center.x
+                assertEquals("$scale / $test / ${order.first().id}", test.getDouble("expectedDx").toFloat() * scale, delta, .002f)
+            }
+        }
+    }
+
     private fun handwriting(scale: Float): List<Stroke> {
         val width = fixture.getDouble("baseWidth").toFloat() * scale
         return handwritingSample().mapIndexed { index, coordinates ->
@@ -128,7 +161,7 @@ class SmartScriptDetachedTest {
         val options = SmartScriptSettings(mode, characterSpacing = spacing).options()
         val owners = if (options.tracksGlyphs) HashMap<String, String>() else null
         val changes = SmartScriptTopology.preserve(original, SmartScriptEngine.refine(original, options, owners),
-            limitShift = !options.adjustsSpacing, glyphOwners = owners.orEmpty())
+            limitShift = !options.adjustsSpacing, glyphOwners = owners.orEmpty(), joinDetached = options.optimizeCjk)
         return original.map { changes[it.id] ?: it }
     }
 
