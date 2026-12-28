@@ -11,6 +11,8 @@ namespace InkCanvas.App.Views;
 
 public sealed partial class SettingsWindow
 {
+    private readonly Dictionary<string, (Border Card, Control Focus)> _extensionCards = new(StringComparer.Ordinal);
+
     private void RefreshExtensionsPage() => DispatcherQueue.TryEnqueue(() =>
     {
         _searchIndexed = false;
@@ -20,6 +22,7 @@ public sealed partial class SettingsWindow
 
     private void BuildExtensionsCategory()
     {
+        if (!_indexingSearch) _extensionCards.Clear();
         AddSection(Loc.T("settings.extensions.developer.title"));
         _content.Children.Add(ToggleRow(Loc.T("settings.extensions.developer.enabled"), () => S.Advanced.EnableDeveloperOptions,
             value =>
@@ -166,9 +169,13 @@ public sealed partial class SettingsWindow
             toggle = control;
         }
         var row = Row(name, toggle);
-        var panel = new StackPanel { Spacing = 12, Children = { row, actions } };
+        var panel = new StackPanel { Spacing = 12, Children = { row } };
+        var dependencies = kind == RepositoryExtensionKind.Module ? _services.Modules.Dependencies(id) : _services.Plugins.Dependencies(id);
+        foreach (var dependency in dependencies) panel.Children.Add(ExtensionDependencyRow(dependency));
+        panel.Children.Add(actions);
         var card = Searchable(Card(panel), name, Loc.T("settings.extensions.searchKeywords") + " " + id + " " + release?.Name);
         AutomationProperties.SetAutomationId(card, "extension-card-" + id);
+        if (!_indexingSearch) _extensionCards.TryAdd(id, (card, toggle is ToggleSwitch { IsEnabled: true } toggleControl ? toggleControl : update));
         foreach (var command in commands.Where(command => command.PluginId == id))
         {
             var button = ExtensionAction(kind == RepositoryExtensionKind.Module && command.CommandId == "open" ? Loc.T("settings.extensions.openWindow") : command.Title,
@@ -222,6 +229,45 @@ public sealed partial class SettingsWindow
         Refresh();
         if (!_indexingSearch) _repositoryRefreshers.Add(Refresh);
         return card;
+    }
+
+    private SettingsRow ExtensionDependencyRow(ExtensionDependency dependency)
+    {
+        string name = _services.Modules.Status.FirstOrDefault(module => module.Id == dependency.Id)?.Name
+            ?? _services.Plugins.Status.FirstOrDefault(plugin => plugin.Id == dependency.Id)?.Name
+            ?? _services.ExtensionUpdates.Catalog.FirstOrDefault(release => release.Id == dependency.Id)?.Name
+            ?? dependency.Id;
+        var parts = new List<string>
+        {
+            Loc.T(dependency.Optional ? "settings.extensions.dependency.optional" : "settings.extensions.dependency.required"),
+            Loc.T(dependency.State switch
+            {
+                DependencyState.Ready => "settings.extensions.dependency.ready",
+                DependencyState.Missing => "settings.extensions.dependency.missing",
+                DependencyState.Disabled => "settings.extensions.dependency.disabled",
+                DependencyState.IncompatibleVersion => "settings.extensions.dependency.versionMismatch",
+                DependencyState.CapabilityMissing => "settings.extensions.dependency.capabilityMissing",
+                DependencyState.Cycle => "settings.extensions.dependency.cycle",
+                _ => "settings.extensions.dependency.unavailable",
+            }),
+        };
+        if (dependency.Version is { } installed) parts.Add(Loc.T("settings.extensions.dependency.installedVersion", installed));
+        if (dependency.MinimumVersion is { } from) parts.Add(Loc.T("settings.extensions.dependency.minimum", from));
+        if (dependency.MaximumVersionExclusive is { } until) parts.Add(Loc.T("settings.extensions.dependency.maximum", until));
+        if (dependency.Capability is { } capability) parts.Add(Loc.T("settings.extensions.dependency.capability", capability));
+        var locate = ExtensionAction(Loc.T("settings.extensions.dependency.locate"), Loc.T("settings.extensions.dependency.locateNamed", name));
+        locate.Click += (_, _) =>
+        {
+            if (!_extensionCards.TryGetValue(dependency.Id, out var target))
+            {
+                ShowNotification(Loc.T("settings.extensions.dependency.notInCatalog", name), InfoBarSeverity.Informational);
+                return;
+            }
+            _workspace.RevealContent();
+            target.Card.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = true, VerticalAlignmentRatio = .2 });
+            if (target.Focus.IsEnabled) target.Focus.Focus(FocusState.Programmatic);
+        };
+        return Row(name, locate, string.Join(" · ", parts));
     }
 
     private static Button ExtensionAction(string label, string accessibleName, string description = null)

@@ -1,5 +1,3 @@
-using System.Net;
-using System.Net.NetworkInformation;
 using System.Runtime.InteropServices.WindowsRuntime;
 using InkCanvas.Controls.Controls;
 using InkCanvas.Controls.Theming;
@@ -36,9 +34,7 @@ internal sealed partial class InkCastWindow
         _main.Children.Add(Label(Loc.T("settings.classroom.inkCast.section"), 19));
         _main.Children.Add(Label(Loc.T("app.inkCast.pairHint")));
         _addresses.Header = Loc.T("app.inkCast.address");
-        try { _addresses.ItemsSource = InkCastSession.LocalAddresses().Select(ip => ip.ToString()).ToArray(); }
-        catch (NetworkInformationException) { _addresses.ItemsSource = new[] { IPAddress.Loopback.ToString() }; }
-        _addresses.SelectedIndex = 0;
+        BuildTransportOptions();
         _main.Children.Add(_addresses);
         _main.Children.Add(new WrapPanel
         {
@@ -114,8 +110,7 @@ internal sealed partial class InkCastWindow
     private async Task PairAsync(bool sending, bool pages = false, bool presentation = false, bool live = false)
     {
         ClearPreview();
-        if (_addresses.SelectedItem is not string text || !IPAddress.TryParse(text, out var local))
-            throw new InvalidOperationException();
+        if (!TryPairEndpoint(out var local, out var route)) return;
         var turn = pages ? (_host as IBoardPageControlHost)?.CaptureBoardNavigation() : null;
         if (pages && turn is null)
         {
@@ -128,7 +123,7 @@ internal sealed partial class InkCastWindow
         CanvasToolTarget target = presentation ? _host.CaptureTarget() : null;
         InkCastPresentationWindow viewer = null;
         using var session = new InkCastSession(local, outgoing, pages: pages ? NavigateAsync : null,
-            present: presentation ? ShowContentAsync : null, live: live);
+            present: presentation ? ShowContentAsync : null, live: live, route: route, exclude: _transports.OwnsInterface);
         DispatcherTimer monitor = null;
         _cancel = lifetime;
         _pages = pages;
@@ -163,6 +158,10 @@ internal sealed partial class InkCastWindow
             else if (pages) _status.Text = Loc.T("app.inkCast.pageEnded");
             else if (incoming is not null) Stage(incoming);
             else _status.Text = Loc.T("app.inkCast.sent");
+        }
+        catch (OperationCanceledException) when (route is not null && !InkCastSession.RouteValid(route))
+        {
+            if (!_closed) _status.Text = Loc.T("app.easyTier.routeLost");
         }
         catch (Exception ex) when (pages && ex is OperationCanceledException or IOException or InvalidDataException)
         {

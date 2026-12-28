@@ -19,6 +19,7 @@
     <ProjectReference Include="..\..\src\InkCanvas.Controls\InkCanvas.Controls.csproj" />
     <ProjectReference Include="..\..\src\InkCanvas.Modules.Stylus\InkCanvas.Modules.Stylus.csproj" />
     <ProjectReference Include="..\..\src\InkCanvas.Modules.InkCast\InkCanvas.Modules.InkCast.csproj" />
+    <ProjectReference Include="..\..\src\InkCanvas.Modules.EasyTier\InkCanvas.Modules.EasyTier.csproj" />
     <None Include="..\..\samples\InkCast\lesson.inkaction.json" Link="InkCast\lesson.inkaction.json" CopyToOutputDirectory="PreserveNewest" />
     <ProjectReference Include="..\..\src\InkCanvas.Modules.ShapeExpansion\InkCanvas.Modules.ShapeExpansion.csproj" />
     <ProjectReference Include="..\..\src\InkCanvas.Modules.FormatCompatibility\InkCanvas.Modules.FormatCompatibility.csproj" />

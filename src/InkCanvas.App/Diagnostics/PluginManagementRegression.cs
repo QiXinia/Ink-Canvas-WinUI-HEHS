@@ -7,6 +7,7 @@ using InkCanvas.App.Views;
 using InkCanvas.Controls.Controls;
 using InkCanvas.Core.Update;
 using InkCanvas.Core.Ink;
+using InkCanvas.Core.Localization;
 using InkCanvas.Core.Selection;
 using InkCanvas.Core.Shapes;
 using InkCanvas.Extensions;
@@ -126,6 +127,20 @@ internal static class PluginManagementRegression
                 && Label(Update("inkcanvas.library")) == "更新" && Update("inkcanvas.library").IsEnabled);
             Check("uninstalled plugin combines installation with an unavailable toggle", Label(Update("sample.guide-lines")) == "安装"
                 && !Descendants(Card("sample.guide-lines")).OfType<ToggleSwitch>().Single().IsEnabled);
+
+            if (services.Modules.Status.Any(status => status.Id == "inkcanvas.easytier"))
+            {
+                var dependency = Descendants(Card("inkcanvas.easytier")).OfType<SettingsRow>()
+                    .Single(row => row.Description.Contains(Loc.T("settings.extensions.dependency.required"), StringComparison.Ordinal));
+                Check("EasyTier settings show the required InkCast version range and capability",
+                    dependency.Description.Contains("1.1.0", StringComparison.Ordinal) && dependency.Description.Contains("2.0.0", StringComparison.Ordinal)
+                    && dependency.Description.Contains("inkcast.transport.v1", StringComparison.Ordinal)
+                    && dependency.Description.Contains(Loc.T("settings.extensions.dependency.ready"), StringComparison.Ordinal));
+                var inkCastToggle = Descendants(Card("inkcanvas.inkcast")).OfType<ToggleSwitch>().Single();
+                bool previous = inkCastToggle.IsOn;
+                Invoke((Button)dependency.Editor);
+                Check("locating a required module never changes its enabled preference", inkCastToggle.IsOn == previous);
+            }
 
             var ai = services.Modules.Status.Single(status => status.Id == "inkcanvas.ai-assistant");
             var toggle = Descendants(Card(ai.Id)).OfType<ToggleSwitch>().Single();

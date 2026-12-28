@@ -16,6 +16,7 @@ namespace InkCanvas.Modules.InkCast;
 
 internal sealed record InkCastPeer(IPAddress Address, string Number);
 internal sealed record InkCastPageState(int Index, int Count, bool Busy);
+internal sealed record InkCastBoundRoute(IPAddress Local, IPAddress Remote, Func<bool> IsCurrent, CancellationToken Lifetime);
 
 /// <summary>
 /// An explicitly started, one-purpose session. Only the chosen interface listens. The phone
@@ -43,6 +44,7 @@ internal sealed class InkCastSession : IDisposable
     private readonly Func<InkCastPresentation, CancellationToken, Task> _present;
     private readonly Func<CancellationToken, Task<byte[]>> _project;
     private readonly InkCastLiveMode _liveMode;
+    private readonly InkCastBoundRoute _route;
     private readonly bool _live;
     private int _started;
     private bool _disposed;
@@ -61,10 +63,11 @@ internal sealed class InkCastSession : IDisposable
     internal static bool IsPrivate(IPAddress address) => address?.GetAddressBytes() is
         [10, _, _, _] or [172, >= 16 and <= 31, _, _] or [192, 168, _, _];
 
-    internal static IPAddress[] LocalAddresses()
+    internal static IPAddress[] LocalAddresses(Func<NetworkInterface, bool> exclude = null)
     {
         var addresses = NetworkInterface.GetAllNetworkInterfaces()
             .Where(n => n.OperationalStatus == OperationalStatus.Up && n.NetworkInterfaceType != NetworkInterfaceType.Tunnel)
+            .Where(n => exclude is null || !exclude(n))
             .SelectMany(n => n.GetIPProperties().UnicastAddresses).Select(it => it.Address).Where(IsPrivate);
         return addresses.Distinct().Append(IPAddress.Loopback).ToArray();
     }
@@ -76,7 +79,8 @@ internal sealed class InkCastSession : IDisposable
     internal InkCastSession(IPAddress local, InkAction outgoing = null, TimeSpan? lifetime = null,
         Func<int, CancellationToken, Task<InkCastPageState>> pages = null,
         Func<InkCastPresentation, CancellationToken, Task> present = null, bool live = false,
-        InkCastLiveMode liveMode = InkCastLiveMode.None, Func<CancellationToken, Task<byte[]>> project = null)
+        InkCastLiveMode liveMode = InkCastLiveMode.None, Func<CancellationToken, Task<byte[]>> project = null,
+        InkCastBoundRoute route = null, Func<NetworkInterface, bool> exclude = null)
     {
         if (pages is not null && outgoing is not null) throw new ArgumentException("Pair one operation at a time.", nameof(pages));
         if ((present is not null && (pages is not null || outgoing is not null)) || (live && present is null))
@@ -90,9 +94,15 @@ internal sealed class InkCastSession : IDisposable
             }) throw new ArgumentException("Choose one presentation source or destination.", nameof(liveMode));
         var duration = lifetime ?? TimeSpan.FromMinutes(2);
         if (duration <= TimeSpan.Zero || duration > TimeSpan.FromMinutes(2)) throw new ArgumentOutOfRangeException(nameof(lifetime));
-        if (!local.Equals(IPAddress.Loopback) && !LocalAddresses().Contains(local))
-            throw new ArgumentException("Choose a private address of this device.", nameof(local));
+        if (route is null)
+        {
+            if (!local.Equals(IPAddress.Loopback) && !LocalAddresses(exclude).Contains(local))
+                throw new ArgumentException("Choose a private address of this device.", nameof(local));
+        }
+        else if (!local.Equals(route.Local) || !AllowedPeer(route.Local, route.Remote) || !RouteValid(route))
+            throw new InvalidOperationException("The selected InkCast route is unavailable.");
         _address = local;
+        _route = route;
         _outgoing = outgoing?.Encode();
         _pages = pages;
         _present = present;
@@ -148,7 +158,8 @@ internal sealed class InkCastSession : IDisposable
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (Interlocked.Exchange(ref _started, 1) != 0) throw new InvalidOperationException("InkCast session already used.");
-        using var life = CancellationTokenSource.CreateLinkedTokenSource(_timeout.Token, cancellationToken);
+        using var life = CancellationTokenSource.CreateLinkedTokenSource(_timeout.Token, cancellationToken, _route?.Lifetime ?? CancellationToken.None);
+        var routeGuard = _route is null ? Task.CompletedTask : GuardRouteAsync(life);
         try
         {
             var options = new SslServerAuthenticationOptions
@@ -160,9 +171,11 @@ internal sealed class InkCastSession : IDisposable
             {
                 life.Token.ThrowIfCancellationRequested();
                 using var socket = await _listener.AcceptTcpClientAsync(life.Token).ConfigureAwait(false);
-                if (socket.Client.RemoteEndPoint is not IPEndPoint peer || !AllowedPeer(_address, peer.Address)) continue;
+                if (socket.Client.RemoteEndPoint is not IPEndPoint peer || !AcceptsPeer(peer.Address)) continue;
                 using var stream = new SslStream(socket.GetStream(), leaveInnerStreamOpen: false);
                 if (!await AuthenticateAsync(stream, options, life.Token).ConfigureAwait(false)) continue;
+                if (_route is not null && !RouteValid(_route)) life.Cancel();
+                life.Token.ThrowIfCancellationRequested();
 
                 // The authenticated connection consumes this ticket even if the user declines it.
                 _listener.Stop();
@@ -172,6 +185,8 @@ internal sealed class InkCastSession : IDisposable
                 await stream.WriteAsync(verify, life.Token).ConfigureAwait(false);
                 if (!await approve(new InkCastPeer(peer.Address, number), life.Token).WaitAsync(life.Token).ConfigureAwait(false))
                     throw new OperationCanceledException();
+                if (_route is not null && !RouteValid(_route)) life.Cancel();
+                life.Token.ThrowIfCancellationRequested();
 
                 if (_pages is not null)
                 {
@@ -229,7 +244,34 @@ internal sealed class InkCastSession : IDisposable
         {
             _listener.Stop();
             ForgetTicket();
+            await life.CancelAsync().ConfigureAwait(false);
+            await routeGuard.ConfigureAwait(false);
         }
+    }
+
+    private bool AcceptsPeer(IPAddress remote) => _route is null
+        ? AllowedPeer(_address, remote)
+        : _route.Remote.Equals(remote) && RouteValid(_route);
+
+    internal static bool RouteValid(InkCastBoundRoute route)
+    {
+        if (route.Lifetime.IsCancellationRequested || route.IsCurrent is null) return false;
+        try { return route.IsCurrent(); }
+        catch (Exception error) when (error is NetworkInformationException or InvalidOperationException or ArgumentException)
+        { return false; }
+    }
+
+    private async Task GuardRouteAsync(CancellationTokenSource life)
+    {
+        try
+        {
+            using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(450));
+            do
+            {
+                if (!RouteValid(_route)) { await life.CancelAsync().ConfigureAwait(false); return; }
+            } while (await timer.WaitForNextTickAsync(life.Token).ConfigureAwait(false));
+        }
+        catch (OperationCanceledException) when (life.IsCancellationRequested) { }
     }
 
     private async Task ReceiveLiveAsync(SslStream stream, CancellationToken token)

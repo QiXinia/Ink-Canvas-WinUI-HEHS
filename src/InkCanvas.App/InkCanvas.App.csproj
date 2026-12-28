@@ -34,6 +34,8 @@
     <IncludeInteractionHintsModule Condition="'$(IncludeInteractionHintsModule)' == ''">$(IncludeOptionalModules)</IncludeInteractionHintsModule>
     <IncludeRenderHudModule Condition="'$(IncludeRenderHudModule)' == ''">$(IncludeOptionalModules)</IncludeRenderHudModule>
     <IncludeToolProfilesModule Condition="'$(IncludeToolProfilesModule)' == ''">$(IncludeOptionalModules)</IncludeToolProfilesModule>
+    <IncludeEasyTierModule Condition="'$(IncludeEasyTierModule)' == ''">$(IncludeOptionalModules)</IncludeEasyTierModule>
+    <IncludeInkCastModule Condition="'$(IncludeInkCastModule)' == '' and '$(IncludeEasyTierModule)' == 'true'">true</IncludeInkCastModule>
     <IncludeInkCastModule Condition="'$(IncludeInkCastModule)' == ''">$(IncludeOptionalModules)</IncludeInkCastModule>
     <IncludeFormatCompatibilityModule Condition="'$(IncludeFormatCompatibilityModule)' == ''">$(IncludeOptionalModules)</IncludeFormatCompatibilityModule>
     <IncludeVisualizerModule Condition="'$(IncludeVisualizerModule)' == ''">$(IncludeOptionalModules)</IncludeVisualizerModule>
@@ -69,6 +71,7 @@
     <ProjectReference Include="..\InkCanvas.Modules.RenderHud\InkCanvas.Modules.RenderHud.csproj" ReferenceOutputAssembly="false" Private="false" Condition="'$(IncludeRenderHudModule)' == 'true'" />
     <ProjectReference Include="..\InkCanvas.Modules.ToolProfiles\InkCanvas.Modules.ToolProfiles.csproj" ReferenceOutputAssembly="false" Private="false" Condition="'$(IncludeToolProfilesModule)' == 'true'" />
     <ProjectReference Include="..\InkCanvas.Modules.InkCast\InkCanvas.Modules.InkCast.csproj" ReferenceOutputAssembly="false" Private="false" Condition="'$(IncludeInkCastModule)' == 'true'" />
+    <ProjectReference Include="..\InkCanvas.Modules.EasyTier\InkCanvas.Modules.EasyTier.csproj" ReferenceOutputAssembly="false" Private="false" Condition="'$(IncludeEasyTierModule)' == 'true'" />
     <ProjectReference Include="..\InkCanvas.Modules.FormatCompatibility\InkCanvas.Modules.FormatCompatibility.csproj" ReferenceOutputAssembly="false" Private="false" Condition="'$(IncludeFormatCompatibilityModule)' == 'true'" />
     <ProjectReference Include="..\InkCanvas.Modules.Visualizer\InkCanvas.Modules.Visualizer.csproj" ReferenceOutputAssembly="false" Private="false" Condition="'$(IncludeVisualizerModule)' == 'true'" />
     <ProjectReference Include="..\InkCanvas.Modules.ShapeExpansion\InkCanvas.Modules.ShapeExpansion.csproj" ReferenceOutputAssembly="false" Private="false" Condition="'$(IncludeShapeExpansionModule)' == 'true'" />
@@ -135,6 +138,7 @@
       <_LocalModule Include="InkCanvas.Modules.RenderHud" Id="inkcanvas.render-hud" Condition="'$(IncludeRenderHudModule)' == 'true'" />
       <_LocalModule Include="InkCanvas.Modules.ToolProfiles" Id="inkcanvas.tool-profiles" Condition="'$(IncludeToolProfilesModule)' == 'true'" />
       <_LocalModule Include="InkCanvas.Modules.InkCast" Id="inkcanvas.inkcast" Condition="'$(IncludeInkCastModule)' == 'true'" />
+      <_LocalModule Include="InkCanvas.Modules.EasyTier" Id="inkcanvas.easytier" Condition="'$(IncludeEasyTierModule)' == 'true'" />
       <_LocalModule Include="InkCanvas.Modules.FormatCompatibility" Id="inkcanvas.format-compatibility" Condition="'$(IncludeFormatCompatibilityModule)' == 'true'" />
       <_LocalModule Include="InkCanvas.Modules.Visualizer" Id="inkcanvas.visualizer" Condition="'$(IncludeVisualizerModule)' == 'true'" />
       <_LocalModuleFiles Include="@(_LocalModule->'$(MSBuildProjectDirectory)\..\%(Identity)\bin\$(Platform)\$(Configuration)\$(TargetFramework)\$(RuntimeIdentifier)\%(Identity).dll')" />

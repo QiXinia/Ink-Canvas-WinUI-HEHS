@@ -1,4 +1,3 @@
-using System.Net;
 using System.Runtime.InteropServices;
 using InkCanvas.Controls.Controls;
 using InkCanvas.Core.Localization;
@@ -73,8 +72,7 @@ internal sealed partial class InkCastWindow
     private async Task PairPresentationAsync(InkCastLiveMode mode, ProjectionSource source = null)
     {
         ClearPreview();
-        if (_addresses.SelectedItem is not string text || !IPAddress.TryParse(text, out var local))
-            throw new InvalidOperationException();
+        if (!TryPairEndpoint(out var local, out var route)) return;
 
         bool projecting = mode == InkCastLiveMode.Project;
         bool lab = mode == InkCastLiveMode.Lab;
@@ -86,7 +84,7 @@ internal sealed partial class InkCastWindow
         var appWindow = AppWindow;
         var presenter = appWindow.Presenter as OverlappedPresenter;
         using var session = new InkCastSession(local, present: projecting ? null : ShowAsync,
-            liveMode: mode, project: projecting ? ProjectAsync : null);
+            liveMode: mode, project: projecting ? ProjectAsync : null, route: route, exclude: _transports.OwnsInterface);
         _cancel = lifetime;
         _pauseProjection.Click += TogglePause;
         if (projecting) appWindow.Changed += CheckIndicator;
@@ -97,6 +95,7 @@ internal sealed partial class InkCastWindow
             ShowPresentationTicket(session, label, hint);
             await session.ExchangeAsync(ConfirmPeerAsync, lifetime.Token);
         }
+        catch (OperationCanceledException) when (route is not null && !InkCastSession.RouteValid(route)) { ended = "app.easyTier.routeLost"; }
         catch (OperationCanceledException) when (!lifetime.IsCancellationRequested) { ended = "app.presentation.timedOut"; }
         catch (OperationCanceledException) { }
         catch (ProjectionUnavailableException) { ended = "app.presentation.captureUnavailable"; }

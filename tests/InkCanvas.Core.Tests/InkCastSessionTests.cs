@@ -41,6 +41,47 @@ public sealed class InkCastSessionTests
     }
 
     [Fact]
+    public void LanInterfaceExclusionsKeepOnlyTheExplicitLocalTestAddress()
+    {
+        Assert.Equal(new[] { IPAddress.Loopback }, InkCastSession.LocalAddresses(_ => true));
+    }
+
+    [Fact]
+    public async Task BoundRouteCannotUseASeparateLocalAddressOrIgnoreItsLifetime()
+    {
+        using var routeLifetime = new CancellationTokenSource();
+        var route = new InkCastBoundRoute(IPAddress.Loopback, IPAddress.Loopback, () => true, routeLifetime.Token);
+        Assert.Throws<InvalidOperationException>(() => new InkCastSession(IPAddress.Any, route: route));
+        using var session = new InkCastSession(IPAddress.Loopback, route: route);
+        var waiting = session.ExchangeAsync((_, _) => throw new InvalidOperationException());
+        routeLifetime.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waiting.WaitAsync(Bound));
+        Assert.Null(session.Ticket);
+        await AssertClosed(session.Endpoint);
+    }
+
+    [Fact]
+    public async Task LosingAnApprovedRouteClosesItsActiveTransport()
+    {
+        int current = 1;
+        var route = new InkCastBoundRoute(IPAddress.Loopback, IPAddress.Loopback, () => Volatile.Read(ref current) != 0,
+            CancellationToken.None);
+        using var session = new InkCastSession(IPAddress.Loopback, liveMode: InkCastLiveMode.Lab, route: route,
+            present: (_, _) => throw new InvalidOperationException());
+        using var stop = new CancellationTokenSource(Bound);
+        var wait = session.ExchangeAsync((_, _) => Task.FromResult(true), stop.Token);
+        var ticket = session.Ticket;
+        using var stream = await Connect(session.Endpoint, ticket, stop.Token);
+        await stream.WriteAsync(Greeting(ticket, "lab"), stop.Token);
+        Assert.Contains("\"Type\":\"check\"", await Line(stream, stop.Token));
+        Assert.Contains("\"Type\":\"ready\"", await Line(stream, stop.Token));
+        Volatile.Write(ref current, 0);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => wait.WaitAsync(Bound));
+        await NoData(stream, stop.Token);
+        await AssertClosed(session.Endpoint);
+    }
+
+    [Fact]
     public async Task CertificateMustBeFromThisSession()
     {
         using var session = new InkCastSession(IPAddress.Loopback);

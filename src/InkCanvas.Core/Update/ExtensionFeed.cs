@@ -24,6 +24,7 @@ public static partial class ExtensionFeed
             ["inkcanvas.screen-tracking"] = ("屏幕内容跟随", "滚动、缩放和页面批注记忆", RepositoryExtensionKind.Module),
             ["inkcanvas.stylus"] = ("手写笔与数位板", "手写笔侧键、笔尾和数位板快捷键映射", RepositoryExtensionKind.Module),
             ["inkcanvas.inkcast"] = ("跨端笔迹插件", "与手机和平板交换笔迹，单独授权控制白板翻页", RepositoryExtensionKind.Module),
+            ["inkcanvas.easytier"] = ("EasyTier 异地互联", "通过已配置的 EasyTier 私有网络和指定设备远程配对", RepositoryExtensionKind.Module),
             ["inkcanvas.ink-layers"] = ("书写图层", "在选择工具中创建和切换独立的透明笔迹图层", RepositoryExtensionKind.Module),
             ["inkcanvas.floating-window-interceptor"] = ("浮窗拦截器", "按规则隐藏和恢复第三方教学浮窗", RepositoryExtensionKind.Module),
             ["inkcanvas.interaction-hints"] = ("交互提醒", "提醒批注误点与白板边缘空间不足", RepositoryExtensionKind.Module),

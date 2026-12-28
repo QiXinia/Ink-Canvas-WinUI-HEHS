@@ -1,0 +1,15 @@
+{
+  "Id": "inkcanvas.easytier",
+  "Name": "EasyTier",
+  "NameKey": "app.easyTier.title",
+  "Version": "1.0.0",
+  "ApiVersion": 1,
+  "EntryAssembly": "InkCanvas.Modules.EasyTier.dll",
+  "EntryType": "InkCanvas.Modules.EasyTier.EasyTierModule",
+  "Dependencies": ["inkcanvas.inkcast"],
+  "Requirements": [
+    { "Id": "inkcanvas.inkcast", "MinimumVersion": "1.1.0", "MaximumVersionExclusive": "2.0.0", "Capability": "inkcast.transport.v1" }
+  ],
+  "Provides": ["inkcast.easytier.v1"],
+  "PackageFiles": []
+}

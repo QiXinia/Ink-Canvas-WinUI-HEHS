@@ -17,16 +17,18 @@ namespace InkCanvas.Modules.InkCast;
 public sealed class InkCastModule : IApplicationModule
 {
     private InkCastWindow _window;
+    private readonly InkCastTransportRegistry _transports = new();
 
     public void Start(IModuleContext context)
     {
         var host = context.GetService<ICanvasToolsHost>();
+        context.Export<IInkCastTransportRegistry>(_transports);
         context.RegisterCommand(new("open", Loc.T("app.inkCast.title"), Loc.T("app.inkCast.notice"), "\uE8CE",
             CommandPlacement.Insert, ShowOnDesktop: false), () =>
         {
             if (_window is null)
             {
-                _window = new InkCastWindow(host);
+                _window = new InkCastWindow(host, _transports);
                 _window.Closed += (_, _) => _window = null;
             }
             _window.Activate();
@@ -52,9 +54,10 @@ internal sealed partial class InkCastWindow : Window
     private int _layer;
     private bool _closed;
 
-    internal InkCastWindow(ICanvasToolsHost host)
+    internal InkCastWindow(ICanvasToolsHost host, InkCastTransportRegistry transports)
     {
         _host = host;
+        _transports = transports;
         Title = Loc.T("app.inkCast.title");
         var files = new WrapPanel();
         files.Children.Add(Command(Loc.T("dialogs.common.import") + " · .inkaction.json", ImportAsync));
@@ -78,6 +81,7 @@ internal sealed partial class InkCastWindow : Window
             StopPairing();
             _pending = null;
             _ink?.Dispose();
+            _transports.Changed -= RefreshTransportOptions;
         };
     }
 
