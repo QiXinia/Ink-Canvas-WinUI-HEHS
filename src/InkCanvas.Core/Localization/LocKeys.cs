@@ -243,6 +243,9 @@ public static class LocKeys
     public const string App_EasyTier_InvalidCliArchive = "app.easyTier.invalidCliArchive";
     public const string App_EasyTier_Lan = "app.easyTier.lan";
     public const string App_EasyTier_MissingCli = "app.easyTier.missingCli";
+    public const string App_EasyTier_MobileChooseTunnel = "app.easyTier.mobileChooseTunnel";
+    public const string App_EasyTier_MobileNoTunnel = "app.easyTier.mobileNoTunnel";
+    public const string App_EasyTier_MobileRouteMismatch = "app.easyTier.mobileRouteMismatch";
     public const string App_EasyTier_NoPeers = "app.easyTier.noPeers";
     public const string App_EasyTier_Notice = "app.easyTier.notice";
     public const string App_EasyTier_PeerHint = "app.easyTier.peerHint";
