@@ -18,6 +18,8 @@ import { inkCastPresentationPacket } from './InkCastPresentationWire';
 import { PresentationScreen } from './PresentationScreen';
 import { validLabFrame } from './LabBridgeProtocol';
 import type { LabFrame } from './LabBridgeProtocol';
+import { EasyTierNetworkGuard, easyTierNetworks } from './EasyTierNetwork';
+import type { EasyTierChoice } from './EasyTierRoutePolicy';
 
 export class InkCastLabLink {
   private send: ((frame: LabFrame) => void) | null = null;
@@ -30,6 +32,7 @@ export struct InkCastPanel {
   @Prop dark: boolean = false;
   @Prop viewWidth: number = 0;
   @Prop viewHeight: number = 0;
+  @Prop @Watch('easyTierPermissionChanged') allowEasyTier: boolean = false;
   controller: InkController = new InkController();
   foreground: InkCastForeground = new InkCastForeground();
   onClose: () => void = () => {};
@@ -61,6 +64,10 @@ export struct InkCastPanel {
   @State private pageCount: number = 0;
   @State private pageBusy: boolean = false;
   @State private pageReady: boolean = false;
+  @State private vpnMode: boolean = false;
+  @State private vpnChoices: EasyTierChoice[] = [];
+  @State private vpnIndex: number = -1;
+  @State private vpnLoading: boolean = false;
   private pagesOnly: boolean = false;
   private chosenPresentation: string = '';
   private screen: PresentationScreen = new PresentationScreen();
@@ -71,6 +78,7 @@ export struct InkCastPanel {
   private context: CanvasRenderingContext2D = new CanvasRenderingContext2D(new RenderingContextSettings(true));
   private pending: InkAction | null = null;
   private dismissed: boolean = false;
+  private vpnRequest: number = 0;
   private ability: common.Context | undefined = undefined;
   private stopForAbility: () => void = () => this.foreground.stop();
   private stopOnHide: () => void = () => {
@@ -91,6 +99,10 @@ export struct InkCastPanel {
     this.stopPairing();
     this.ability?.eventHub.off(INKCAST_STOP, this.stopForAbility);
     this.ability = undefined;
+  }
+
+  private easyTierPermissionChanged(): void {
+    if (!this.allowEasyTier && this.vpnMode) this.stopPairing();
   }
 
   private stage(action: InkAction): void {
@@ -225,6 +237,11 @@ export struct InkCastPanel {
     this.pageCount = 0;
     this.pageBusy = false;
     this.pageReady = false;
+    this.vpnRequest++;
+    this.vpnMode = false;
+    this.vpnChoices = [];
+    this.vpnIndex = -1;
+    this.vpnLoading = false;
     this.transport?.close();
     this.transport = null;
     this.busy = false;
@@ -250,9 +267,9 @@ export struct InkCastPanel {
     this.mediaMode = false;
     this.liveMode = false;
     this.presentationMode = '';
-    if (value.length === 0) return;
+    if (value.length === 0 || (this.vpnMode && this.vpnIndex < 0)) return;
     try {
-      const peer = parseInkCastInvitation(value);
+      const peer = parseInkCastInvitation(value, Date.now(), this.vpnMode);
       if ((this.pagesOnly && !peer.pages) || (peer.presentation ?? '') !== this.chosenPresentation) {
         throw new Error('Unexpected InkCast presentation mode');
       }
@@ -269,6 +286,34 @@ export struct InkCastPanel {
       }, Math.max(1, peer.expires - Date.now()));
     } catch {
       this.status = t('app.inkCast.failed');
+    }
+  }
+
+  private changeRoute(useVpn: boolean): void {
+    if (this.transferring || this.busy || (useVpn && !this.allowEasyTier)) return;
+    this.vpnMode = useVpn;
+    this.vpnChoices = [];
+    this.vpnIndex = -1;
+    this.updatePairing('');
+    if (useVpn) void this.refreshVpn();
+    else {
+      this.vpnLoading = false;
+      this.vpnRequest++;
+    }
+  }
+
+  private async refreshVpn(): Promise<void> {
+    if (this.vpnLoading) return;
+    const revision = ++this.vpnRequest;
+    this.vpnLoading = true;
+    try {
+      const choices = await easyTierNetworks();
+      if (this.dismissed || this.vpnRequest !== revision || !this.vpnMode || !this.pairing) return;
+      this.vpnChoices = choices;
+      this.vpnIndex = -1;
+      this.updatePairing('');
+    } finally {
+      if (this.vpnRequest === revision) this.vpnLoading = false;
     }
   }
 
@@ -358,7 +403,12 @@ export struct InkCastPanel {
     if (this.busy || this.pairText.length === 0) return;
     this.status = '';
     try {
-      const invitation = parseInkCastInvitation(this.pairText);
+      const route = this.vpnMode ? this.vpnChoices[this.vpnIndex] : null;
+      if (this.vpnMode && (!this.allowEasyTier || route === undefined)) {
+        this.status = t('app.easyTier.mobileChooseTunnel');
+        return;
+      }
+      const invitation = parseInkCastInvitation(this.pairText, Date.now(), this.vpnMode);
       if (invitation.pages !== this.pageMode || (invitation.media === true) !== (media !== null) ||
         (invitation.presentation ?? '') !== this.chosenPresentation) {
         throw new Error('Invalid InkCast mode');
@@ -371,6 +421,7 @@ export struct InkCastPanel {
       this.transferring = true;
       this.busy = true;
       this.clearTicket();
+      let approved = false;
       const client = new InkCastTransport(invitation, outgoing,
         (number: string) => { if (!this.dismissed && this.transferring) this.number = number; },
         (ok: boolean, action: InkAction | null) => {
@@ -397,6 +448,7 @@ export struct InkCastPanel {
           this.pageReady = enabled;
         }, () => {
           if (this.dismissed || !this.transferring) return;
+          approved = true;
           this.number = '';
           if (invitation.live) this.streaming = true;
           if (invitation.presentation === 'screen') this.startScreenPresentation();
@@ -412,12 +464,42 @@ export struct InkCastPanel {
           if (!this.dismissed && this.transferring) {
             this.projected = 'data:image/jpeg;base64,' + new util.Base64Helper().encodeToStringSync(new Uint8Array(bytes));
           }
+        }, route === undefined || route === null ? null : new EasyTierNetworkGuard(route, invitation.address), () => {
+          if (!this.dismissed) this.status = t(approved ? 'app.easyTier.routeLost' : 'app.easyTier.mobileRouteMismatch');
         });
       this.transport = client;
       void client.connect();
     } catch {
       this.stopPairing();
       this.status = t('app.inkCast.failed');
+    }
+  }
+
+  @Builder
+  private PairingRoute() {
+    Text(t('app.easyTier.route')).width('100%').fontSize(13).fontColor(this.dark ? '#CBD5E1' : '#475569')
+    Row({ space: 8 }) {
+      Button(t('app.easyTier.lan'), { type: ButtonType.Normal }).height(44).layoutWeight(1).enabled(!this.busy)
+        .backgroundColor(!this.vpnMode ? '#FF0067C0' : '#52647586').fontColor(Color.White)
+        .accessibilitySelected(!this.vpnMode).onClick(() => this.changeRoute(false))
+      Button('EasyTier', { type: ButtonType.Normal }).height(44).layoutWeight(1).enabled(!this.busy)
+        .backgroundColor(this.vpnMode ? '#FF0067C0' : '#52647586').fontColor(Color.White)
+        .accessibilitySelected(this.vpnMode).onClick(() => this.changeRoute(true))
+    }.width('100%')
+    if (this.vpnMode) {
+      Text(t(this.vpnChoices.length || this.vpnLoading ? 'app.easyTier.mobileChooseTunnel' : 'app.easyTier.mobileNoTunnel'))
+        .width('100%').fontSize(13).fontColor(this.dark ? '#CBD5E1' : '#475569')
+      ForEach(this.vpnChoices, (choice: EasyTierChoice, index: number) => {
+        Button(choice.interfaceName + ' · ' + choice.local.address + '/' + choice.local.prefix, { type: ButtonType.Normal })
+          .width('100%').height(44).enabled(!this.busy && !this.vpnLoading)
+          .backgroundColor(this.vpnIndex === index ? '#FF0067C0' : '#52647586').fontColor(Color.White)
+          .accessibilitySelected(this.vpnIndex === index).onClick(() => {
+            this.vpnIndex = index;
+            this.updatePairing('');
+          })
+      }, (choice: EasyTierChoice) => choice.netId + '/' + choice.local.address + '/' + choice.local.prefix)
+      Button(t('modules.library.window.refresh')).width('100%').height(44).enabled(!this.vpnLoading && !this.busy)
+        .onClick(() => { void this.refreshVpn(); })
     }
   }
 
@@ -451,12 +533,14 @@ export struct InkCastPanel {
       this.pageMode ? 'app.inkCast.pageHint' : 'app.inkCast.pairHint')).width('100%')
       .fontSize(14).fontColor(this.dark ? '#CBD5E1' : '#475569')
     if (!this.transferring) {
+      if (this.allowEasyTier) this.PairingRoute()
       if (canIUse('SystemCapability.Multimedia.Scan.ScanBarcode')) {
-        Button(t('app.inkCast.scan')).width('100%').enabled(!this.busy)
+        Button(t('app.inkCast.scan')).width('100%').enabled(!this.busy && (!this.vpnMode || this.vpnIndex >= 0))
           .onClick(() => { void this.scan(); })
       }
       TextInput({ text: this.pairText, placeholder: t('app.inkCast.pastePair') })
-        .type(InputType.Password).enableAutoFill(false).maxLength(2048).width('100%').enabled(!this.busy)
+        .type(InputType.Password).enableAutoFill(false).maxLength(2048).width('100%')
+        .enabled(!this.busy && (!this.vpnMode || this.vpnIndex >= 0))
         .onChange((value: string) => { this.updatePairing(value); })
     }
     if (this.peer.length > 0) {

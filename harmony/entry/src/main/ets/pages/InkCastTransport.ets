@@ -5,11 +5,18 @@ import { InkCastFrames, InkCastMediaFrames, inkCastCertificatePem, inkCastGreeti
 import type { InkCastInvitation, InkCastPageState, InkCastMediaPacket } from './InkCastWire';
 import { InkCastPageChannel } from './InkCastPages';
 import { INKCAST_FRAME_ACK, InkCastProjectedFrames } from './InkCastPresentationWire';
+export interface InkCastBoundRoute {
+  open(port: number, lost: () => void): Promise<socket.TLSSocket>;
+  verified(): Promise<boolean>;
+  close(): void;
+}
 
 // An outbound TLS connection, distinct from the legacy InkCast classroom demonstration socket.
 // The trust anchor applies only to this socket. Never fall back to plaintext or disable validation.
 export class InkCastTransport {
-  private tcp: socket.TLSSocket;
+  private tcp: socket.TLSSocket | null = null;
+  private easyTier: InkCastBoundRoute | null;
+  private onRouteLost: () => void;
   private peer: InkCastInvitation | null;
   private frames: InkCastFrames | null = null;
   private pages: InkCastPageChannel | null = null;
@@ -30,11 +37,14 @@ export class InkCastTransport {
   constructor(peer: InkCastInvitation, outgoing: string, onNumber: (number: string) => void,
     onEnd: (ok: boolean, action: InkAction | null) => void,
     onPage: (state: InkCastPageState, enabled: boolean) => void, onReady: () => void = () => {},
-    onProjectFrame: (bytes: ArrayBuffer) => void = () => {}) {
+    onProjectFrame: (bytes: ArrayBuffer) => void = () => {}, route: InkCastBoundRoute | null = null,
+    onRouteLost: () => void = () => {}) {
     if (peer.sends !== (outgoing.length > 0) || (peer.pages && peer.sends) || Date.now() >= peer.expires) {
       throw new Error('Invalid InkCast session');
     }
-    this.tcp = socket.constructTLSSocketInstance();
+    this.easyTier = route;
+    if (route === null) this.tcp = socket.constructTLSSocketInstance();
+    this.onRouteLost = onRouteLost;
     this.peer = peer;
     this.onReady = onReady;
     this.onProjectFrame = onProjectFrame;
@@ -69,17 +79,21 @@ export class InkCastTransport {
     this.timer = -1;
     this.peer = null;
     this.pages?.close();
+    this.easyTier?.close();
     void this.shutdown();
     this.onEnd(ok, ok && this.frames !== null ? this.frames.incoming : null);
   }
 
   private async shutdown(): Promise<void> {
+    const tcp = this.tcp;
+    this.tcp = null;
+    if (tcp === null) return;
     try {
-      this.tcp.off('message');
-      this.tcp.off('close');
-      this.tcp.off('error');
+      tcp.off('message');
+      tcp.off('close');
+      tcp.off('error');
     } catch {}
-    try { await this.tcp.close(); } catch {}
+    try { await tcp.close(); } catch {}
   }
 
   close(): void {
@@ -92,7 +106,8 @@ export class InkCastTransport {
 
   async present(packet: InkCastMediaPacket): Promise<void> {
     const presentation = this.presentation;
-    if (this.finished || presentation === null || !presentation.ready || presentation.waiting) return;
+    const tcp = this.tcp;
+    if (this.finished || tcp === null || presentation === null || !presentation.ready || presentation.waiting) return;
     if (this.presentationKind > 0) {
       if (packet.header.byteLength !== 7) { this.finish(false); return; }
       const header = new DataView(packet.header);
@@ -102,16 +117,16 @@ export class InkCastTransport {
     presentation.waiting = true;
     this.deadline(this.live ? 8000 : this.presentationKind > 0 ? 45000 : 65000);
     try {
-      await this.tcp.send(packet.header);
+      await tcp.send(packet.header);
       for (let offset = 0; offset < packet.bytes.byteLength && !this.finished; offset += 65536) {
-        await this.tcp.send(packet.bytes.slice(offset, Math.min(offset + 65536, packet.bytes.byteLength)));
+        await tcp.send(packet.bytes.slice(offset, Math.min(offset + 65536, packet.bytes.byteLength)));
       }
     } catch { this.finish(false); }
   }
 
   private async sendPage(frame: string): Promise<void> {
     try {
-      if (!this.finished) await this.tcp.send(frame);
+      if (!this.finished) await this.tcp?.send(frame);
     } catch {
       this.finish(false);
     }
@@ -123,12 +138,33 @@ export class InkCastTransport {
     if (this.finished || peer === null) return;
     try {
       this.deadline(8000);
-      this.tcp.on('error', () => this.finish(false));
-      this.tcp.on('close', () => { if (!this.sendingAck) this.finish(false); });
-      this.tcp.on('message', (event: socket.SocketMessageInfo) => { void this.message(event.message); });
-      await this.tcp.bind({ address: '0.0.0.0', port: 0 });
+      const route = this.easyTier;
+      let tcp: socket.TLSSocket;
+      if (route !== null) {
+        try {
+          tcp = await route.open(peer.port, () => { this.finish(false); this.onRouteLost(); });
+        } catch {
+          if (!this.finished) {
+            this.finish(false);
+            this.onRouteLost();
+          }
+          return;
+        }
+      } else {
+        if (this.tcp === null) return;
+        tcp = this.tcp;
+      }
+      if (this.finished) {
+        try { await tcp.close(); } catch {}
+        return;
+      }
+      this.tcp = tcp;
+      tcp.on('error', () => this.finish(false));
+      tcp.on('close', () => { if (!this.sendingAck) this.finish(false); });
+      tcp.on('message', (event: socket.SocketMessageInfo) => { void this.message(event.message); });
+      if (route === null) await tcp.bind({ address: '0.0.0.0', port: 0 });
       if (this.finished) return;
-      await this.tcp.connect({
+      await tcp.connect({
         address: { address: peer.address, port: peer.port },
         secureOptions: {
           ca: inkCastCertificatePem(peer),
@@ -136,7 +172,12 @@ export class InkCastTransport {
         }
       });
       if (this.finished) return;
-      const remote = await this.tcp.getRemoteCertificate();
+      if (route !== null && !await route.verified()) {
+        this.finish(false);
+        this.onRouteLost();
+        return;
+      }
+      const remote = await tcp.getRemoteCertificate();
       if (this.finished) return;
       if (remote.encodingFormat !== 0 && remote.encodingFormat !== 1) {
         this.finish(false);
@@ -150,14 +191,15 @@ export class InkCastTransport {
         return;
       }
       this.authenticated = true;
-      await this.tcp.send(inkCastGreeting(peer));
+      await tcp.send(inkCastGreeting(peer));
     } catch {
       this.finish(false);
     }
   }
 
   private async message(data: ArrayBuffer): Promise<void> {
-    if (this.finished) return;
+    const tcp = this.tcp;
+    if (this.finished || tcp === null) return;
     const pages = this.pages;
     const presentation = this.presentation;
     const projected = this.projected;
@@ -185,7 +227,7 @@ export class InkCastTransport {
           this.onProjectFrame(frame);
           projected.acknowledge();
           this.deadline(45000);
-          await this.tcp.send(INKCAST_FRAME_ACK);
+          await tcp.send(INKCAST_FRAME_ACK);
         }
         return;
       }
@@ -240,7 +282,7 @@ export class InkCastTransport {
       if (reply.length > 0) {
         this.deadline(20000);
         this.sendingAck = frames.done;
-        await this.tcp.send(reply);
+        await tcp.send(reply);
       }
       if (frames.done) this.finish(true);
     } catch {

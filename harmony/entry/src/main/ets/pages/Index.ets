@@ -235,6 +235,7 @@ import { decodeLabChartMetadata, encodeLabChartMetadata, isLabChartMetadata, lab
 import type { LabFrame } from './LabBridgeProtocol';
 import { CloudLabPresentation } from './CloudLabPresentation';
 import { CloudPresentationLogin } from './CloudPresentationLogin';
+import { easyTierNetworks } from './EasyTierNetwork';
 import { MobilePlugins } from '@inkcanvas/features';
 import type { MobileDependency, MobilePlugin } from '@inkcanvas/features';
 import { mobilePluginForCommand, readDisabledMobilePlugins, revokedMobilePlugins, writeDisabledMobilePlugins,
@@ -687,6 +688,8 @@ struct Index {
     .map((plugin: MobilePlugin) => plugin.id);
   @State private labAssetsAvailable: boolean = false;
   @State private blockedPluginTools: string[] = [];
+  @State private easyTierVpnAvailable: boolean = false;
+  @State private easyTierVpnChecking: boolean = false;
   private physicsNavigation: PhysicsLabNavigation = new PhysicsLabNavigation();
   private physicsFrame: LabFrame | null = null;
   private physicsEditing: BoardAsset | null = null;
@@ -1213,9 +1216,26 @@ struct Index {
   }
 
   private unavailableMobilePlugins(): string[] {
-    const unavailable = [PLUGIN_EASYTIER];
+    const unavailable: string[] = [];
+    if (!this.easyTierVpnAvailable) unavailable.push(PLUGIN_EASYTIER);
     if (!this.labAssetsAvailable) unavailable.push(PLUGIN_PHYSICS);
     return unavailable;
+  }
+
+  private async refreshEasyTierNetworks(): Promise<void> {
+    if (this.easyTierVpnChecking) return;
+    this.easyTierVpnChecking = true;
+    try { this.easyTierVpnAvailable = (await easyTierNetworks()).length > 0; }
+    finally { this.easyTierVpnChecking = false; }
+  }
+
+  private easyTierPairAllowed(): boolean {
+    return !this.disabledMobilePlugins.includes(PLUGIN_EASYTIER) && this.mobilePluginReady(PLUGIN_INKCAST);
+  }
+
+  private mobilePluginLabel(plugin: MobilePlugin): string {
+    const name = t(plugin.nameKey);
+    return plugin.id === PLUGIN_INKCAST && !name.includes('InkCast') ? name + ' · InkCast' : name;
   }
 
   private mobilePluginReady(id: string): boolean {
@@ -3127,7 +3147,7 @@ struct Index {
       if (this.inkCastPanelOpen) {
         Stack({ alignContent: Alignment.Center }) {
           InkCastPanel({ dark: this.dark, controller: this.controller, viewWidth: this.windowWidth,
-            viewHeight: this.windowHeight, foreground: this.inkCastForeground,
+            viewHeight: this.windowHeight, foreground: this.inkCastForeground, allowEasyTier: this.easyTierPairAllowed(),
             onInsertStill: (page: ScanPreview) => this.insertPaperScans([page], false),
             onClose: () => { this.inkCastPanelOpen = false; } })
         }.width('100%').height('100%').backgroundColor('#55000000').zIndex(24).onClick(() => {})
@@ -3165,6 +3185,7 @@ struct Index {
         Stack({ alignContent: Alignment.Center }) {
           InkCastPanel({ dark: this.dark, controller: this.controller, viewWidth: this.windowWidth,
             viewHeight: this.windowHeight, foreground: this.inkCastForeground, presentationOnly: 'lab',
+            allowEasyTier: this.easyTierPairAllowed(),
             labFrame: this.physicsPairFrame, labLink: this.physicsLabLink,
             onLabReady: () => this.labPairingReady(), onLabStopped: () => this.stopLabPairing(true),
             onClose: () => this.stopLabPairing(true) })
@@ -3991,6 +4012,7 @@ struct Index {
       this.settingsScroller.scrollEdge(Edge.Top);
     }
     if (page === SettingsPage.Storage) this.refreshStorageCounts();
+    if (page === SettingsPage.Extensions) void this.refreshEasyTierNetworks();
     this.settingsPage = page;
     this.settingsCategoryOpen = true;
     this.settingsSearching = false;
@@ -4029,6 +4051,7 @@ struct Index {
 
   onPageShow(): void {
     this.inkCastForeground.setVisible(true);
+    if (this.settingsOpen && this.settingsPage === SettingsPage.Extensions) void this.refreshEasyTierNetworks();
     this.scanBackground = false;
     if (this.checkpointNoticePending) {
       this.checkpointNoticePending = false;
@@ -5168,9 +5191,13 @@ struct Index {
 
   @Builder
   private MobilePluginSetting(plugin: MobilePlugin) {
-    SettingsSwitch({ dark: this.dark, label: t(plugin.nameKey), checked: !this.disabledMobilePlugins.includes(plugin.id),
+    SettingsSwitch({ dark: this.dark, label: this.mobilePluginLabel(plugin), checked: !this.disabledMobilePlugins.includes(plugin.id),
       isEnabled: this.canChangeMobilePlugin(plugin), onChanged: (value: boolean) => this.setMobilePlugin(plugin, value) })
-    if (this.unavailableMobilePlugins().includes(plugin.id)) {
+    if (plugin.id === PLUGIN_EASYTIER && !this.easyTierVpnAvailable) {
+      this.SettingButton(t('app.easyTier.mobileNoTunnel'), t('modules.library.window.refresh'), () => {
+        void this.refreshEasyTierNetworks();
+      }, () => !this.easyTierVpnChecking)
+    } else if (this.unavailableMobilePlugins().includes(plugin.id)) {
       this.SettingInfo(() => t('settings.extensions.dependency.unavailable'))
     }
     ForEach(MobilePlugins.inspect(plugin.id, this.disabledMobilePlugins, this.unavailableMobilePlugins())

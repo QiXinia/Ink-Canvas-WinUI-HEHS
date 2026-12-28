@@ -1,5 +1,6 @@
 import { INK_ACTION_LIMIT, parseInkAction } from './InkCastAction';
 import type { InkAction } from './InkCastAction';
+import { easyTierPeerAddress } from './EasyTierRoutePolicy';
 
 export interface InkCastInvitation {
   address: string;
@@ -18,7 +19,7 @@ function guard(valid: boolean): void {
   if (!valid) throw new Error('Invalid InkCast transfer');
 }
 
-export function parseInkCastInvitation(text: string, now: number = Date.now()): InkCastInvitation {
+export function parseInkCastInvitation(text: string, now: number = Date.now(), easyTier: boolean = false): InkCastInvitation {
   guard(text.length >= 64 && text.length <= 2048);
   const parts = text.trim().split('|');
   const mode = parts[1];
@@ -32,8 +33,9 @@ export function parseInkCastInvitation(text: string, now: number = Date.now()): 
     const n = Number(value);
     guard(Number.isInteger(n) && n >= 0 && n <= 255 && n.toString() === value);
   }
-  guard(address === '127.0.0.1' || octets[0] === '10' || (octets[0] === '192' && octets[1] === '168') ||
-    (octets[0] === '172' && Number(octets[1]) >= 16 && Number(octets[1]) <= 31));
+  const lan = address === '127.0.0.1' || octets[0] === '10' || (octets[0] === '192' && octets[1] === '168') ||
+    (octets[0] === '172' && Number(octets[1]) >= 16 && Number(octets[1]) <= 31);
+  guard(easyTier ? easyTierPeerAddress(address) : lan);
   const port = Number(parts[3]);
   guard(Number.isInteger(port) && port.toString() === parts[3] && port >= 1024 && port <= 65535);
   const expires = Number(parts[4]);
