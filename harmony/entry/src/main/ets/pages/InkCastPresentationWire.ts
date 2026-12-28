@@ -1,6 +1,6 @@
 import { MAX_LAB_FRAME } from './LabBridgeProtocol';
 
-const SCREEN_LIMIT = 512 * 1024;
+export const INKCAST_SCREEN_BYTES: number = 512 * 1024;
 const SCREEN_EDGE = 4096;
 const SCREEN_PIXELS = 8388608;
 const HEADER_BYTES = 7;
@@ -18,7 +18,7 @@ function requirePresentation(value: boolean): void {
 }
 
 export function validPresentationJpeg(bytes: Uint8Array): boolean {
-  if (bytes.length < 12 || bytes.length > SCREEN_LIMIT || bytes[0] !== 255 || bytes[1] !== 216) return false;
+  if (bytes.length < 12 || bytes.length > INKCAST_SCREEN_BYTES || bytes[0] !== 255 || bytes[1] !== 216) return false;
   let at = 2;
   while (at + 3 < bytes.length && bytes[at++] === 255) {
     while (at < bytes.length && bytes[at] === 255) at++;
@@ -60,7 +60,7 @@ export class InkCastProjectedFrames {
   acknowledge(): void { this.awaitingAck = false; }
 
   accept(data: Uint8Array): ArrayBuffer | null {
-    requirePresentation(!this.awaitingAck && data.length > 0 && data.length <= SCREEN_LIMIT + 263);
+    requirePresentation(!this.awaitingAck && data.length > 0 && data.length <= INKCAST_SCREEN_BYTES + 263);
     let offset = 0;
     while (offset < data.length && !this.ready) {
       const value = data[offset++];
@@ -87,7 +87,7 @@ export class InkCastProjectedFrames {
     if (this.payload === null) {
       const header = new DataView(this.header.buffer);
       const length = header.getUint32(1);
-      requirePresentation(header.getUint8(0) === 5 && header.getUint16(5) === 0 && length >= 12 && length <= SCREEN_LIMIT);
+      requirePresentation(header.getUint8(0) === 5 && header.getUint16(5) === 0 && length >= 12 && length <= INKCAST_SCREEN_BYTES);
       this.payload = new Uint8Array(length);
     }
     const remaining = data.length - offset;

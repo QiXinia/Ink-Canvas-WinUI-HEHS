@@ -4,6 +4,7 @@ import { util } from '@kit.ArkTS';
 import { common, abilityAccessCtrl } from '@kit.AbilityKit';
 import { camera, cameraPicker } from '@kit.CameraKit';
 import { scanBarcode, scanCore } from '@kit.ScanKit';
+import { image } from '@kit.ImageKit';
 import { InkDocument, InkStroke, identityMatrix, t } from '@inkcanvas/core';
 import { InkController, sceneCommandForStroke } from '@inkcanvas/ink';
 import { CanvasInkRenderer, readDocumentBuffer, writeDocumentBytes } from '@inkcanvas/platform';
@@ -57,7 +58,7 @@ export struct InkCastPanel {
   @State private streaming: boolean = false;
   @State private presentationMode: string = '';
   @State private presenting: string = '';
-  @State private projected: string = '';
+  @State private projected: image.PixelMap | null = null;
   @State private paused: boolean = false;
   @State private screenStarted: boolean = false;
   @State private pageIndex: number = 0;
@@ -71,6 +72,8 @@ export struct InkCastPanel {
   private pagesOnly: boolean = false;
   private chosenPresentation: string = '';
   private screen: PresentationScreen = new PresentationScreen();
+  private previousProjectFrame: image.PixelMap | null = null;
+  private projectionGeneration: number = 0;
   private transport: InkCastTransport | null = null;
   private expiresTimer: number = -1;
   private target: InkDocument | null = null;
@@ -225,7 +228,7 @@ export struct InkCastPanel {
     this.liveMode = false;
     this.streaming = false;
     this.presenting = '';
-    this.projected = '';
+    this.clearProjectedFrame();
     this.presentationMode = '';
     this.chosenPresentation = '';
     this.screenStarted = false;
@@ -460,11 +463,8 @@ export struct InkCastPanel {
             this.onLabReady();
           }
           if (media !== null) void this.transport?.present(media);
-        }, (bytes: ArrayBuffer) => {
-          if (!this.dismissed && this.transferring) {
-            this.projected = 'data:image/jpeg;base64,' + new util.Base64Helper().encodeToStringSync(new Uint8Array(bytes));
-          }
-        }, route === undefined || route === null ? null : new EasyTierNetworkGuard(route, invitation.address), () => {
+        }, (bytes: ArrayBuffer): Promise<void> => this.showProjectedFrame(bytes),
+        route === undefined || route === null ? null : new EasyTierNetworkGuard(route, invitation.address), () => {
           if (!this.dismissed) this.status = t(approved ? 'app.easyTier.routeLost' : 'app.easyTier.mobileRouteMismatch');
         });
       this.transport = client;
@@ -472,6 +472,35 @@ export struct InkCastPanel {
     } catch {
       this.stopPairing();
       this.status = t('app.inkCast.failed');
+    }
+  }
+
+  private clearProjectedFrame(): void {
+    this.projectionGeneration++;
+    const current = this.projected;
+    const previous = this.previousProjectFrame;
+    this.projected = null;
+    this.previousProjectFrame = null;
+    void current?.release().catch(() => {});
+    void previous?.release().catch(() => {});
+  }
+
+  private async showProjectedFrame(bytes: ArrayBuffer): Promise<void> {
+    if (this.dismissed || !this.transferring || this.presenting !== 'project') return;
+    const generation = this.projectionGeneration;
+    const source = image.createImageSource(bytes);
+    let pixels: image.PixelMap | null = null;
+    try {
+      pixels = await source.createPixelMap();
+      if (this.dismissed || generation !== this.projectionGeneration) return;
+      const obsolete = this.previousProjectFrame;
+      this.previousProjectFrame = this.projected;
+      this.projected = pixels;
+      pixels = null;
+      try { await obsolete?.release(); } catch {}
+    } finally {
+      try { await pixels?.release(); } catch {}
+      try { await source.release(); } catch {}
     }
   }
 
@@ -613,7 +642,7 @@ export struct InkCastPanel {
       Button(t('app.presentation.stop')).constraintSize({ minHeight: 44 }).onClick(() => this.stopPairing())
     }.width('100%')
     if (this.presenting === 'project') {
-      if (this.projected) {
+      if (this.projected !== null) {
         Image(this.projected).width('100%').layoutWeight(1).objectFit(ImageFit.Contain)
           .accessibilityText(t('app.presentation.screenReceive'))
       } else {

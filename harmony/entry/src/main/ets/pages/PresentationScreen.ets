@@ -1,12 +1,16 @@
 import { display } from '@kit.ArkUI';
 import { image } from '@kit.ImageKit';
+import { hilog } from '@kit.PerformanceAnalysisKit';
+import { DEBUG } from 'BuildProfile';
 import { compressTargetSize } from '@inkcanvas/core';
 import screenCapture from 'libinkcanvas_presentation.so';
-import { validPresentationJpeg } from './InkCastPresentationWire';
+import type { PresentationScreenFrame } from 'libinkcanvas_presentation.so';
+import { INKCAST_SCREEN_BYTES, validPresentationJpeg } from './InkCastPresentationWire';
 
 export class PresentationScreen {
   private timer: number = -1;
   private generation: number = 0;
+  private captureVersion: number = 0;
   private latest: ArrayBuffer | null = null;
   private paused: boolean = false;
   private encoding: boolean = false;
@@ -60,8 +64,11 @@ export class PresentationScreen {
   }
 
   private startNative(): number {
+    this.captureVersion++;
     let result = -1;
     try { result = screenCapture.start(this.width, this.height); } catch {}
+    if (DEBUG) hilog.info(0, 'InkScreen', 'capture start width=%{public}d height=%{public}d result=%{public}d',
+      this.width, this.height, result);
     this.ownsCapture = result === 0;
     this.startedAt = Date.now();
     this.waitingFrame = this.ownsCapture;
@@ -70,15 +77,18 @@ export class PresentationScreen {
 
   private stopNative(): void {
     if (!this.ownsCapture) return;
+    this.captureVersion++;
     this.ownsCapture = false;
     try { screenCapture.stop(); } catch {}
   }
 
   private async tick(generation: number, show: (frame: ArrayBuffer) => void, stopped: (code: number) => void): Promise<void> {
     if (this.generation !== generation) return;
-    const code = this.error || (this.ownsCapture ? screenCapture.status() : 0);
+    const code = this.error || this.captureStatus();
     const now = Date.now();
     if (code !== 0 || (!this.paused && this.waitingFrame && now - this.startedAt > 45000)) {
+      if (DEBUG) hilog.info(0, 'InkScreen', 'capture end result=%{public}d framed=%{public}d', code || -1,
+        this.latest === null ? 0 : 1);
       this.stop();
       stopped(code || -1);
       return;
@@ -90,18 +100,25 @@ export class PresentationScreen {
       }
       return;
     }
-    if (this.encoding) return;
-    const sample = screenCapture.poll();
+    if (this.encoding || !this.ownsCapture) return;
+    let sample: PresentationScreenFrame | null = null;
+    try { sample = screenCapture.poll(); } catch { this.error = -1; }
     if (sample === null || sample.rgba.byteLength !== sample.width * sample.height * 4) return;
+    const captureVersion = this.captureVersion;
     this.encoding = true;
-    const packer = image.createImagePacker();
+    let packer: image.ImagePacker | null = null;
     let pixels: image.PixelMap | null = null;
     try {
+      packer = image.createImagePacker();
       pixels = await image.createPixelMap(sample.rgba, { size: { width: sample.width, height: sample.height },
         srcPixelFormat: image.PixelMapFormat.RGBA_8888, pixelFormat: image.PixelMapFormat.RGBA_8888 });
-      const frame = await packer.packToData(pixels, { format: 'image/jpeg', quality: 65 });
-      if (this.generation === generation && !this.paused && screenCapture.status() === 0 &&
-        validPresentationJpeg(new Uint8Array(frame))) {
+      let frame = await packer.packToData(pixels, { format: 'image/jpeg', quality: 65 });
+      if (this.captureIsCurrent(generation, captureVersion) && frame.byteLength > INKCAST_SCREEN_BYTES) {
+        frame = await packer.packToData(pixels, { format: 'image/jpeg', quality: 45 });
+      }
+      if (this.captureIsCurrent(generation, captureVersion) && validPresentationJpeg(new Uint8Array(frame))) {
+        if (DEBUG && this.waitingFrame) hilog.info(0, 'InkScreen', 'first JPEG width=%{public}d height=%{public}d bytes=%{public}d',
+          sample.width, sample.height, frame.byteLength);
         this.latest = frame;
         this.waitingFrame = false;
         this.lastFrameAt = now;
@@ -111,7 +128,16 @@ export class PresentationScreen {
     finally {
       this.encoding = false;
       try { await pixels?.release(); } catch {}
-      try { await packer.release(); } catch {}
+      try { await packer?.release(); } catch {}
     }
+  }
+
+  private captureStatus(): number {
+    if (!this.ownsCapture) return 0;
+    try { return screenCapture.status(); } catch { return -1; }
+  }
+
+  private captureIsCurrent(generation: number, version: number): boolean {
+    return this.generation === generation && this.captureVersion === version && !this.paused && this.captureStatus() === 0;
   }
 }

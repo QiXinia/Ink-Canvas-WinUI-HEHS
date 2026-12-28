@@ -32,12 +32,12 @@ export class InkCastTransport {
   private expires: number;
   private onNumber: (number: string) => void;
   private onEnd: (ok: boolean, action: InkAction | null) => void;
-  private onProjectFrame: (bytes: ArrayBuffer) => void;
+  private onProjectFrame: (bytes: ArrayBuffer) => Promise<void>;
 
   constructor(peer: InkCastInvitation, outgoing: string, onNumber: (number: string) => void,
     onEnd: (ok: boolean, action: InkAction | null) => void,
     onPage: (state: InkCastPageState, enabled: boolean) => void, onReady: () => void = () => {},
-    onProjectFrame: (bytes: ArrayBuffer) => void = () => {}, route: InkCastBoundRoute | null = null,
+    onProjectFrame: (bytes: ArrayBuffer) => Promise<void> = async () => {}, route: InkCastBoundRoute | null = null,
     onRouteLost: () => void = () => {}) {
     if (peer.sends !== (outgoing.length > 0) || (peer.pages && peer.sends) || Date.now() >= peer.expires) {
       throw new Error('Invalid InkCast session');
@@ -224,7 +224,8 @@ export class InkCastTransport {
           this.onReady();
         }
         if (frame !== null) {
-          this.onProjectFrame(frame);
+          await this.onProjectFrame(frame);
+          if (this.finished || this.tcp !== tcp) return;
           projected.acknowledge();
           this.deadline(45000);
           await tcp.send(INKCAST_FRAME_ACK);
