@@ -543,7 +543,7 @@ function buildManifestJson(catalog, baselineTag) {
 }
 
 /** 计算全部生成物（路径相对仓库根，内容为最终字节）。 */
-function buildOutputs(catalog, baselineTag) {
+export function buildOutputs(catalog, baselineTag = catalog.meta.fallback || 'en-US') {
   const entries = sortedStrings(catalog.catalogs.get(baselineTag));
   const outputs = [
     { path: OUT_BUILTIN_STRINGS, content: buildBuiltinStringsCs(catalog, baselineTag) },
