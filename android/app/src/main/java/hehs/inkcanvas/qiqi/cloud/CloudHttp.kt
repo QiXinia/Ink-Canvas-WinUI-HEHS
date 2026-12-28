@@ -47,13 +47,13 @@ internal class CloudHttp(
         if (stopped.get() || Thread.currentThread().isInterrupted) throw InterruptedIOException()
     }
 
-    fun api(url: URL, post: Boolean, token: String?, body: JSONObject?): JSONObject {
+    fun api(url: URL, post: Boolean, token: String?, body: JSONObject?, realTime: Boolean = false): JSONObject {
         val headers = mutableMapOf("Content-Type" to "application/json")
         if (token != null) headers["Authorization"] = "Bearer $token"
         val bytes = body?.toString()?.toByteArray()
         try {
             return request(url, if (post) "POST" else "GET", headers, if (post) bytes?.size ?: 0 else null,
-                { out -> if (bytes != null) out.write(bytes) }) { connection ->
+                { out -> if (bytes != null) out.write(bytes) }, realTime) { connection ->
                 if (connection.contentLengthLong > MAX_JSON) failed("incomplete")
                 val received = ByteArrayOutputStream()
                 connection.inputStream.use { stream ->
@@ -134,7 +134,7 @@ internal class CloudHttp(
 
     private fun <T> request(
         address: URL, method: String, headers: Map<String, String>, size: Int?,
-        write: (OutputStream) -> Unit, read: (HttpsURLConnection) -> T
+        write: (OutputStream) -> Unit, realTime: Boolean = false, read: (HttpsURLConnection) -> T
     ): T {
         active()
         require(address.protocol == "https")
@@ -149,8 +149,8 @@ internal class CloudHttp(
                 instanceFollowRedirects = false
                 useCaches = false
                 allowUserInteraction = false
-                connectTimeout = 10_000
-                readTimeout = 60_000
+                connectTimeout = if (realTime) 5_000 else 10_000
+                readTimeout = if (realTime) 5_000 else 60_000
                 requestMethod = method
                 setRequestProperty("Accept-Encoding", "identity")
                 headers.forEach { (key, value) -> setRequestProperty(key, value) }

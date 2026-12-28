@@ -59,8 +59,9 @@ internal class CloudSession(
     private class Credentials(val endpoint: String, val access: String)
     private val credentials = AtomicReference<Credentials?>()
     val signedIn get() = credentials.get() != null
+    val presentations = CloudPresentations { path, body -> api(path, body, realTime = true) }
 
-    fun login(address: String, email: String, password: String) {
+    fun login(address: String, email: String, password: String, realTime: Boolean = false) {
         if (signedIn) failed("notReady")
         val base = cloudUrl(address.trim(), service = true).toExternalForm().trimEnd('/') + "/"
         val account = email.trim()
@@ -71,7 +72,7 @@ internal class CloudSession(
             throw CloudFailure(CLOUD + "view.passwordLength")
         }
         val body = JSONObject().put("email", account).put("password", password)
-        val response = http.api(cloudUrl(base + "v1/auth/login"), true, null, body)
+        val response = http.api(cloudUrl(base + "v1/auth/login"), true, null, body, realTime)
         val token = response.field("access_token")
         if (!accessPattern.matches(token)) failed("incomplete")
         credentials.set(Credentials(base, token))
@@ -83,10 +84,11 @@ internal class CloudSession(
         }
     }
 
-    private fun api(path: String, body: JSONObject? = null, post: Boolean = body != null): JSONObject {
+    private fun api(path: String, body: JSONObject? = null, post: Boolean = body != null,
+                    realTime: Boolean = false): JSONObject {
         val auth = credentials.get() ?: failed("loginRequired")
         try {
-            return http.api(cloudUrl(auth.endpoint + "v1/" + path), post, auth.access, body)
+            return http.api(cloudUrl(auth.endpoint + "v1/" + path), post, auth.access, body, realTime)
         } catch (e: CloudFailure) {
             if (e.key == CLOUD + "service.unauthorized") credentials.compareAndSet(auth, null)
             throw e

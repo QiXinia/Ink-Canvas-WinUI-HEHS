@@ -33,6 +33,7 @@ internal class LabWorkspace(
     private val host: FeatureHost,
     private val editing: BoardObject?,
     private val sharing: LabSharing? = null,
+    private val cloudSharing: LabSharing? = null,
     private val onClose: () -> Unit,
 ) : AutoCloseable {
     private val main = Handler(Looper.getMainLooper())
@@ -45,6 +46,7 @@ internal class LabWorkspace(
     private var permissionsInFlight = false
     private var pendingStart: LabRequest? = null
     private var shared = false
+    private var activeSharing: LabSharing? = null
     private var chart: LabChart? = null
     private val web = LabWebView(host.activity, ::request, ::failed)
     private val capture = LabCapture(host.activity, web::send) { error("app.presentation.labSourceUnavailable", it) }
@@ -94,6 +96,7 @@ internal class LabWorkspace(
         if (!ready || !loaded || closed) return
         val features = mutableListOf("insert", "export", "import", "tone")
         if (sharing?.available() == true) features += "lab"
+        if (cloudSharing?.available() == true) features += "cloud"
         val settings = JSONObject().put("type", "configure").put("locale", host.ui.strings.tag)
             .put("dark", host.ui.dark).put("sources", JSONArray(capture.sources()))
             .put("features", JSONArray(features))
@@ -117,19 +120,36 @@ internal class LabWorkspace(
             "import" -> if (foreground) importFile()
             "export" -> if (foreground) exportFile(request.json)
             "share" -> share(request)
-            "frame" -> if (foreground && shared) request.chart?.frame?.let { sharing?.frame(it) }
+            "frame" -> if (foreground && shared) request.chart?.frame?.let { activeSharing?.frame(it) }
         }
     }
 
     private fun share(request: LabRequest) {
-        val sender = sharing
         val frame = request.chart?.frame
+        val sender = when (request.json.opt("target")) {
+            "lab" -> sharing
+            "cloud" -> cloudSharing
+            else -> null
+        }
         if (!request.json.getBoolean("enabled")) {
-            sender?.stop()
-            shareState(false)
-        } else if (foreground && request.json.opt("target") == "lab" && frame != null && sender?.available() == true) {
-            sender.start(frame, ::shareState)
-        } else shareState(false)
+            stopSharing()
+        } else if (activeSharing == null) {
+            if (foreground && frame != null && sender?.available() == true) {
+                activeSharing = sender
+                sender.start(frame) { enabled ->
+                    if (activeSharing !== sender) return@start
+                    if (!enabled) activeSharing = null
+                    shareState(enabled)
+                }
+            } else shareState(false)
+        }
+    }
+
+    private fun stopSharing() {
+        val sender = activeSharing
+        activeSharing = null
+        sender?.stop()
+        shareState(false)
     }
 
     private fun shareState(enabled: Boolean) {
@@ -177,7 +197,7 @@ internal class LabWorkspace(
     fun pause() {
         foreground = false
         capture.stop()
-        if (shared) sharing?.stop()
+        if (activeSharing != null) stopSharing()
         if (!permissionsInFlight) {
             pendingStart = null
             web.send(JSONObject().put("type", "pause"))
@@ -323,7 +343,7 @@ internal class LabWorkspace(
         if (closed) return
         closed = true
         pendingStart = null
-        sharing?.stop()
+        stopSharing()
         capture.close()
         main.removeCallbacksAndMessages(null)
         work.shutdownNow()

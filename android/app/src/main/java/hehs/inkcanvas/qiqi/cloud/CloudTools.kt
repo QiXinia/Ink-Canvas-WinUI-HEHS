@@ -16,6 +16,15 @@ import java.util.Locale
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
 
+internal fun EditText.cloudCredentialField(variation: Int, maxLength: Int) {
+    inputType = InputType.TYPE_CLASS_TEXT or variation or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+    isSaveEnabled = false
+    importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+    imeOptions = EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING or EditorInfo.IME_ACTION_NEXT
+    filters = arrayOf(InputFilter.LengthFilter(maxLength))
+    textDirection = View.TEXT_DIRECTION_LTR
+}
+
 /** Manual cloud transfer. Closing this panel discards its session and cancels pending UI callbacks. */
 internal class CloudTools(
     private val host: FeatureHost,
@@ -137,26 +146,17 @@ internal class CloudTools(
         }
     }
 
-    private fun EditText.privateField(variation: Int, maxLength: Int) {
-        inputType = InputType.TYPE_CLASS_TEXT or variation or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-        isSaveEnabled = false
-        importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
-        imeOptions = EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING or EditorInfo.IME_ACTION_NEXT
-        filters = arrayOf(InputFilter.LengthFilter(maxLength))
-        textDirection = View.TEXT_DIRECTION_LTR
-    }
-
     private fun InkSheet.login(secret: String) {
         text(tr("controls.boardCloud.mobileNotice"))
         text(limit())
         endpointInput = input(address, tr("controls.boardCloud.servicePlaceholder")).apply {
-            privateField(InputType.TYPE_TEXT_VARIATION_URI, 2048)
+            cloudCredentialField(InputType.TYPE_TEXT_VARIATION_URI, 2048)
         }
         emailInput = input(email, tr("controls.boardCloud.accountEmail")).apply {
-            privateField(InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS, 254)
+            cloudCredentialField(InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS, 254)
         }
         secretInput = input(secret, tr(CLOUD + "view.password")).apply {
-            privateField(InputType.TYPE_TEXT_VARIATION_PASSWORD, 512)
+            cloudCredentialField(InputType.TYPE_TEXT_VARIATION_PASSWORD, 512)
             imeOptions = EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING or EditorInfo.IME_ACTION_DONE
             setOnEditorActionListener { _, action, _ ->
                 if (action == EditorInfo.IME_ACTION_DONE) { signIn(); true } else false
