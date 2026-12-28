@@ -306,6 +306,8 @@
   "app.presentation.mobileLabHint": "कंप्यूटर का पेयरिंग कोड स्कैन करें और सभी छह अंक मिलाएँ। प्रयोग का ग्राफ़ भेजने के लिए कंप्यूटर पर पुष्टि करें।",
   "app.presentation.mobileScreenHint": "कंप्यूटर का पेयरिंग कोड स्कैन करें और सभी छह अंक मिलाएँ। शेयर करने के लिए कोई स्क्रीन या विंडो चुनें।",
   "app.presentation.mobileProjectHint": "कंप्यूटर का पेयरिंग कोड स्कैन करें और सभी छह अंक मिलाएँ। कंप्यूटर की स्क्रीन यहाँ देखने के लिए उस पर पुष्टि करें।",
+  "app.presentation.cloudWatchTimeout": "प्रस्तुति का कोई नया फ़्रेम नहीं मिला। सूची पर वापस जाकर फिर से सत्र चुनें।",
+  "app.presentation.cloudWatchFailed": "क्लाउड प्रस्तुति से कनेक्ट नहीं हो सका। सेवा का पता और नेटवर्क जाँचकर फिर से कोशिश करें।",
   "app.presentation.chooseSource": "Choose what to share",
   "app.presentation.chooseScreen": "Choose a window or screen",
   "app.presentation.shareBoard": "Share the current board",

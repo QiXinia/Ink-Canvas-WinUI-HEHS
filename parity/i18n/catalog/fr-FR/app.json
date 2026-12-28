@@ -306,6 +306,8 @@
   "app.presentation.mobileLabHint": "Scannez le code de jumelage sur l’ordinateur et comparez les six chiffres. Confirmez sur l’ordinateur pour envoyer la courbe de l’expérience.",
   "app.presentation.mobileScreenHint": "Scannez le code de jumelage sur l’ordinateur et comparez les six chiffres. Choisissez un écran ou une fenêtre à partager.",
   "app.presentation.mobileProjectHint": "Scannez le code de jumelage sur l’ordinateur et comparez les six chiffres. Confirmez sur l’ordinateur pour voir son écran ici.",
+  "app.presentation.cloudWatchTimeout": "Aucune nouvelle image reçue. Revenez à la liste et sélectionnez à nouveau une session.",
+  "app.presentation.cloudWatchFailed": "Connexion à la présentation en ligne impossible. Vérifiez l’adresse du service et le réseau, puis réessayez.",
   "app.presentation.chooseSource": "Choose what to share",
   "app.presentation.chooseScreen": "Choose a window or screen",
   "app.presentation.shareBoard": "Share the current board",

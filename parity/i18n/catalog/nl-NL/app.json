@@ -306,6 +306,8 @@
   "app.presentation.mobileLabHint": "Scan de koppelcode op de computer en vergelijk de zes cijfers. Bevestig op de computer om de grafiek van het experiment te versturen.",
   "app.presentation.mobileScreenHint": "Scan de koppelcode op de computer en vergelijk de zes cijfers. Kies een scherm of venster om te delen.",
   "app.presentation.mobileProjectHint": "Scan de koppelcode op de computer en vergelijk de zes cijfers. Bevestig op de computer om het computerscherm hier te bekijken.",
+  "app.presentation.cloudWatchTimeout": "Er zijn geen nieuwe beelden ontvangen. Ga terug naar de lijst en kies opnieuw een sessie.",
+  "app.presentation.cloudWatchFailed": "Kan geen verbinding maken met de cloudpresentatie. Controleer het serviceadres en het netwerk en probeer het opnieuw.",
   "app.presentation.chooseSource": "Choose what to share",
   "app.presentation.chooseScreen": "Choose a window or screen",
   "app.presentation.shareBoard": "Share the current board",

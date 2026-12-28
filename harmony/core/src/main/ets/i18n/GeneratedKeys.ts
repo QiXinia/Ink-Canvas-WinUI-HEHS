@@ -559,6 +559,8 @@ export const K = {
   App_Presentation_CloudSessions: 'app.presentation.cloudSessions',
   App_Presentation_CloudShareLab: 'app.presentation.cloudShareLab',
   App_Presentation_CloudWatch: 'app.presentation.cloudWatch',
+  App_Presentation_CloudWatchFailed: 'app.presentation.cloudWatchFailed',
+  App_Presentation_CloudWatchTimeout: 'app.presentation.cloudWatchTimeout',
   App_Presentation_ConfirmPrivacy: 'app.presentation.confirmPrivacy',
   App_Presentation_CsvSaved: 'app.presentation.csvSaved',
   App_Presentation_Ended: 'app.presentation.ended',

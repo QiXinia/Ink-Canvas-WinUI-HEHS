@@ -306,6 +306,8 @@
   "app.presentation.mobileLabHint": "Scannen Sie den Kopplungscode am Computer und vergleichen Sie die sechs Ziffern. Bestätigen Sie am Computer, um die Messkurve zu senden.",
   "app.presentation.mobileScreenHint": "Scannen Sie den Kopplungscode am Computer und vergleichen Sie die sechs Ziffern. Wählen Sie den Bildschirm oder das Fenster zur Freigabe aus.",
   "app.presentation.mobileProjectHint": "Scannen Sie den Kopplungscode am Computer und vergleichen Sie die sechs Ziffern. Bestätigen Sie am Computer, um dessen Bildschirm hier zu sehen.",
+  "app.presentation.cloudWatchTimeout": "Es sind keine neuen Bilder eingetroffen. Kehren Sie zur Liste zurück und wählen Sie erneut eine Sitzung aus.",
+  "app.presentation.cloudWatchFailed": "Verbindung zur Cloudpräsentation fehlgeschlagen. Prüfen Sie die Dienstadresse und die Netzwerkverbindung und versuchen Sie es erneut.",
   "app.presentation.chooseSource": "Choose what to share",
   "app.presentation.chooseScreen": "Choose a window or screen",
   "app.presentation.shareBoard": "Share the current board",

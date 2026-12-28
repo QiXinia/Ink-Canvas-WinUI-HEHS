@@ -556,6 +556,8 @@
   "app.presentation.cloudSessions": "Choose a presentation from this account",
   "app.presentation.cloudShareLab": "Share the frozen chart with this account",
   "app.presentation.cloudWatch": "Watch presentation",
+  "app.presentation.cloudWatchFailed": "क्लाउड प्रस्तुति से कनेक्ट नहीं हो सका। सेवा का पता और नेटवर्क जाँचकर फिर से कोशिश करें।",
+  "app.presentation.cloudWatchTimeout": "प्रस्तुति का कोई नया फ़्रेम नहीं मिला। सूची पर वापस जाकर फिर से सत्र चुनें।",
   "app.presentation.confirmPrivacy": "Notifications and personal information in the selected view may be visible.",
   "app.presentation.csvSaved": "दिखाया गया प्रयोग डेटा निर्यात हो गया।",
   "app.presentation.ended": "Presentation ended",

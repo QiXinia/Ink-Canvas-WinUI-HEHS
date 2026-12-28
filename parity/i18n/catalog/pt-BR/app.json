@@ -306,6 +306,8 @@
   "app.presentation.mobileLabHint": "Leia o código de pareamento no computador e compare os seis dígitos. Confirme no computador para enviar o gráfico do experimento.",
   "app.presentation.mobileScreenHint": "Leia o código de pareamento no computador e compare os seis dígitos. Escolha uma tela ou janela para compartilhar.",
   "app.presentation.mobileProjectHint": "Leia o código de pareamento no computador e compare os seis dígitos. Confirme no computador para ver a tela dele aqui.",
+  "app.presentation.cloudWatchTimeout": "Nenhuma nova imagem da apresentação foi recebida. Volte à lista e escolha uma sessão novamente.",
+  "app.presentation.cloudWatchFailed": "Não foi possível conectar à apresentação na nuvem. Confira o endereço do serviço e a rede e tente novamente.",
   "app.presentation.chooseSource": "Choose what to share",
   "app.presentation.chooseScreen": "Choose a window or screen",
   "app.presentation.shareBoard": "Share the current board",

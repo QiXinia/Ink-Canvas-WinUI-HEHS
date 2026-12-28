@@ -306,6 +306,8 @@
   "app.presentation.mobileLabHint": "パソコンのペアリングコードを読み取り、6 桁の数字が一致することを確認します。パソコンで承認すると、実験のグラフが送信されます。",
   "app.presentation.mobileScreenHint": "パソコンのペアリングコードを読み取り、6 桁の数字が一致することを確認します。共有する画面またはウィンドウを選びます。",
   "app.presentation.mobileProjectHint": "パソコンのペアリングコードを読み取り、6 桁の数字が一致することを確認します。パソコンで承認すると、ここにパソコンの画面が表示されます。",
+  "app.presentation.cloudWatchTimeout": "新しい映像が届きません。一覧に戻り、セッションを選び直してください。",
+  "app.presentation.cloudWatchFailed": "クラウドのプレゼンテーションに接続できません。サービスのアドレスとネットワークを確認して、もう一度お試しください。",
   "app.presentation.chooseSource": "Choose what to share",
   "app.presentation.chooseScreen": "Choose a window or screen",
   "app.presentation.shareBoard": "Share the current board",

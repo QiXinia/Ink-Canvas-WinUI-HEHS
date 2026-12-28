@@ -306,6 +306,8 @@
   "app.presentation.mobileLabHint": "컴퓨터의 페어링 코드를 스캔하고 6자리 숫자가 일치하는지 확인하세요. 컴퓨터에서 승인하면 실험 그래프가 전송됩니다.",
   "app.presentation.mobileScreenHint": "컴퓨터의 페어링 코드를 스캔하고 6자리 숫자가 일치하는지 확인하세요. 공유할 화면이나 창을 선택하세요.",
   "app.presentation.mobileProjectHint": "컴퓨터의 페어링 코드를 스캔하고 6자리 숫자가 일치하는지 확인하세요. 컴퓨터에서 승인하면 여기에 컴퓨터 화면이 표시됩니다.",
+  "app.presentation.cloudWatchTimeout": "새 화면을 받지 못했습니다. 목록으로 돌아가서 세션을 다시 선택하세요.",
+  "app.presentation.cloudWatchFailed": "클라우드 프레젠테이션에 연결할 수 없습니다. 서비스 주소와 네트워크를 확인하고 다시 시도하세요.",
   "app.presentation.chooseSource": "Choose what to share",
   "app.presentation.chooseScreen": "Choose a window or screen",
   "app.presentation.shareBoard": "Share the current board",

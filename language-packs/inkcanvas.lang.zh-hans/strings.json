@@ -556,6 +556,8 @@
   "app.presentation.cloudSessions": "选取同一账号的演示",
   "app.presentation.cloudShareLab": "向同一账号分享冻结的曲线",
   "app.presentation.cloudWatch": "观看演示",
+  "app.presentation.cloudWatchFailed": "无法连接云演示，请检查服务地址和网络后重试。",
+  "app.presentation.cloudWatchTimeout": "未收到新的演示画面。请返回列表后重新选择。",
   "app.presentation.confirmPrivacy": "选定画面中的通知和个人信息也可能被看到。",
   "app.presentation.csvSaved": "已导出当前显示的实验数据。",
   "app.presentation.ended": "演示已结束",

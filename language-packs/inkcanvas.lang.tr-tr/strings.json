@@ -556,6 +556,8 @@
   "app.presentation.cloudSessions": "Choose a presentation from this account",
   "app.presentation.cloudShareLab": "Share the frozen chart with this account",
   "app.presentation.cloudWatch": "Watch presentation",
+  "app.presentation.cloudWatchFailed": "Bulut sunumuna bağlanılamadı. Hizmet adresini ve ağı kontrol edip yeniden deneyin.",
+  "app.presentation.cloudWatchTimeout": "Yeni sunum görüntüsü alınamadı. Listeye dönüp oturumu yeniden seçin.",
   "app.presentation.confirmPrivacy": "Notifications and personal information in the selected view may be visible.",
   "app.presentation.csvSaved": "Görüntülenen deney verileri dışa aktarıldı.",
   "app.presentation.ended": "Presentation ended",

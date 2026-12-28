@@ -306,6 +306,8 @@
   "app.presentation.mobileLabHint": "Quét mã ghép đôi trên máy tính và đối chiếu cả sáu chữ số. Xác nhận trên máy tính để gửi đồ thị thí nghiệm.",
   "app.presentation.mobileScreenHint": "Quét mã ghép đôi trên máy tính và đối chiếu cả sáu chữ số. Chọn màn hình hoặc cửa sổ cần chia sẻ.",
   "app.presentation.mobileProjectHint": "Quét mã ghép đôi trên máy tính và đối chiếu cả sáu chữ số. Xác nhận trên máy tính để xem màn hình máy tính tại đây.",
+  "app.presentation.cloudWatchTimeout": "Không nhận được hình ảnh trình chiếu mới. Quay lại danh sách và chọn lại phiên.",
+  "app.presentation.cloudWatchFailed": "Không thể kết nối với bản trình chiếu trên đám mây. Kiểm tra địa chỉ dịch vụ và mạng, rồi thử lại.",
   "app.presentation.chooseSource": "Choose what to share",
   "app.presentation.chooseScreen": "Choose a window or screen",
   "app.presentation.shareBoard": "Share the current board",

@@ -306,6 +306,8 @@
   "app.presentation.mobileLabHint": "Bilgisayardaki eşleştirme kodunu tarayın ve altı haneyi karşılaştırın. Deney grafiğini göndermek için bilgisayarda onaylayın.",
   "app.presentation.mobileScreenHint": "Bilgisayardaki eşleştirme kodunu tarayın ve altı haneyi karşılaştırın. Paylaşmak için bir ekran veya pencere seçin.",
   "app.presentation.mobileProjectHint": "Bilgisayardaki eşleştirme kodunu tarayın ve altı haneyi karşılaştırın. Bilgisayar ekranını burada görmek için bilgisayarda onaylayın.",
+  "app.presentation.cloudWatchTimeout": "Yeni sunum görüntüsü alınamadı. Listeye dönüp oturumu yeniden seçin.",
+  "app.presentation.cloudWatchFailed": "Bulut sunumuna bağlanılamadı. Hizmet adresini ve ağı kontrol edip yeniden deneyin.",
   "app.presentation.chooseSource": "Choose what to share",
   "app.presentation.chooseScreen": "Choose a window or screen",
   "app.presentation.shareBoard": "Share the current board",

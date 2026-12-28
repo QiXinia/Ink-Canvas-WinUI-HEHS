@@ -306,6 +306,8 @@
   "app.presentation.mobileLabHint": "扫描电脑上的配对码，核对两端的六位数字。在电脑上确认后发送实验曲线。",
   "app.presentation.mobileScreenHint": "扫描电脑上的配对码，核对两端的六位数字。选择要共享的屏幕或窗口。",
   "app.presentation.mobileProjectHint": "扫描电脑上的配对码，核对两端的六位数字。在电脑上确认后，这里会显示电脑画面。",
+  "app.presentation.cloudWatchTimeout": "未收到新的演示画面。请返回列表后重新选择。",
+  "app.presentation.cloudWatchFailed": "无法连接云演示，请检查服务地址和网络后重试。",
   "app.presentation.chooseSource": "选择要分享的画面",
   "app.presentation.chooseScreen": "选择窗口或屏幕",
   "app.presentation.shareBoard": "分享当前白板",

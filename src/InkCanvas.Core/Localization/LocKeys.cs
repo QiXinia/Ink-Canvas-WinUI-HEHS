@@ -563,6 +563,8 @@ public static class LocKeys
     public const string App_Presentation_CloudSessions = "app.presentation.cloudSessions";
     public const string App_Presentation_CloudShareLab = "app.presentation.cloudShareLab";
     public const string App_Presentation_CloudWatch = "app.presentation.cloudWatch";
+    public const string App_Presentation_CloudWatchFailed = "app.presentation.cloudWatchFailed";
+    public const string App_Presentation_CloudWatchTimeout = "app.presentation.cloudWatchTimeout";
     public const string App_Presentation_ConfirmPrivacy = "app.presentation.confirmPrivacy";
     public const string App_Presentation_CsvSaved = "app.presentation.csvSaved";
     public const string App_Presentation_Ended = "app.presentation.ended";

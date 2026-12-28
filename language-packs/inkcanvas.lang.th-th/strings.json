@@ -556,6 +556,8 @@
   "app.presentation.cloudSessions": "Choose a presentation from this account",
   "app.presentation.cloudShareLab": "Share the frozen chart with this account",
   "app.presentation.cloudWatch": "Watch presentation",
+  "app.presentation.cloudWatchFailed": "เชื่อมต่อกับงานนำเสนอบนคลาวด์ไม่ได้ ตรวจสอบที่อยู่บริการและเครือข่ายแล้วลองอีกครั้ง",
+  "app.presentation.cloudWatchTimeout": "ไม่ได้รับภาพใหม่จากงานนำเสนอ กลับไปที่รายการแล้วเลือกเซสชันอีกครั้ง",
   "app.presentation.confirmPrivacy": "Notifications and personal information in the selected view may be visible.",
   "app.presentation.csvSaved": "ส่งออกข้อมูลการทดลองที่แสดงอยู่แล้ว",
   "app.presentation.ended": "Presentation ended",

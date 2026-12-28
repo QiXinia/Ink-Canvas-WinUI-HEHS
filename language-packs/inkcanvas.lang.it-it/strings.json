@@ -556,6 +556,8 @@
   "app.presentation.cloudSessions": "Choose a presentation from this account",
   "app.presentation.cloudShareLab": "Share the frozen chart with this account",
   "app.presentation.cloudWatch": "Watch presentation",
+  "app.presentation.cloudWatchFailed": "Impossibile connettersi alla presentazione nel cloud. Verifica l’indirizzo del servizio e la rete, quindi riprova.",
+  "app.presentation.cloudWatchTimeout": "Non sono arrivate nuove immagini della presentazione. Torna all’elenco e scegli di nuovo una sessione.",
   "app.presentation.confirmPrivacy": "Notifications and personal information in the selected view may be visible.",
   "app.presentation.csvSaved": "Dati sperimentali visualizzati esportati.",
   "app.presentation.ended": "Presentation ended",

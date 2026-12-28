@@ -306,6 +306,8 @@
   "app.presentation.mobileLabHint": "Отсканируйте код сопряжения на компьютере и сверьте все шесть цифр. Подтвердите на компьютере, чтобы отправить график эксперимента.",
   "app.presentation.mobileScreenHint": "Отсканируйте код сопряжения на компьютере и сверьте все шесть цифр. Выберите экран или окно для демонстрации.",
   "app.presentation.mobileProjectHint": "Отсканируйте код сопряжения на компьютере и сверьте все шесть цифр. Подтвердите на компьютере, чтобы увидеть его экран здесь.",
+  "app.presentation.cloudWatchTimeout": "Новых кадров нет. Вернитесь к списку и заново выберите сеанс.",
+  "app.presentation.cloudWatchFailed": "Не удалось подключиться к облачной презентации. Проверьте адрес сервиса и подключение к сети, затем повторите попытку.",
   "app.presentation.chooseSource": "Choose what to share",
   "app.presentation.chooseScreen": "Choose a window or screen",
   "app.presentation.shareBoard": "Share the current board",

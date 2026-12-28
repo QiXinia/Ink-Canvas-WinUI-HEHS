@@ -567,6 +567,8 @@ public static class BuiltinStrings
             ["app.presentation.cloudSessions"] = "Choose a presentation from this account",
             ["app.presentation.cloudShareLab"] = "Share the frozen chart with this account",
             ["app.presentation.cloudWatch"] = "Watch presentation",
+            ["app.presentation.cloudWatchFailed"] = "Could not connect to the cloud presentation. Check the service address and network, then try again.",
+            ["app.presentation.cloudWatchTimeout"] = "No new presentation frames arrived. Return to the list and choose a session again.",
             ["app.presentation.confirmPrivacy"] = "Notifications and personal information in the selected view may be visible.",
             ["app.presentation.csvSaved"] = "Displayed experiment data exported.",
             ["app.presentation.ended"] = "Presentation ended",

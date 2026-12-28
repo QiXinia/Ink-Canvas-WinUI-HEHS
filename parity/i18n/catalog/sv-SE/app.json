@@ -306,6 +306,8 @@
   "app.presentation.mobileLabHint": "Skanna parkopplingskoden på datorn och jämför de sex siffrorna. Bekräfta på datorn för att skicka experimentets graf.",
   "app.presentation.mobileScreenHint": "Skanna parkopplingskoden på datorn och jämför de sex siffrorna. Välj en skärm eller ett fönster att dela.",
   "app.presentation.mobileProjectHint": "Skanna parkopplingskoden på datorn och jämför de sex siffrorna. Bekräfta på datorn för att se dess skärm här.",
+  "app.presentation.cloudWatchTimeout": "Inga nya bilder har tagits emot. Gå tillbaka till listan och välj en session igen.",
+  "app.presentation.cloudWatchFailed": "Det gick inte att ansluta till molnpresentationen. Kontrollera tjänstens adress och nätverket och försök igen.",
   "app.presentation.chooseSource": "Choose what to share",
   "app.presentation.chooseScreen": "Choose a window or screen",
   "app.presentation.shareBoard": "Share the current board",

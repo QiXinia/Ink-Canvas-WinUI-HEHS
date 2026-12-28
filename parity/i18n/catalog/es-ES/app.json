@@ -306,6 +306,8 @@
   "app.presentation.mobileLabHint": "Escanea el código de vinculación en el ordenador y compara los seis dígitos. Confirma en el ordenador para enviar la gráfica del experimento.",
   "app.presentation.mobileScreenHint": "Escanea el código de vinculación en el ordenador y compara los seis dígitos. Elige una pantalla o ventana para compartir.",
   "app.presentation.mobileProjectHint": "Escanea el código de vinculación en el ordenador y compara los seis dígitos. Confirma en el ordenador para ver su pantalla aquí.",
+  "app.presentation.cloudWatchTimeout": "No se han recibido imágenes nuevas de la presentación. Vuelve a la lista y elige de nuevo una sesión.",
+  "app.presentation.cloudWatchFailed": "No se ha podido conectar con la presentación en la nube. Comprueba la dirección del servicio y la red e inténtalo de nuevo.",
   "app.presentation.chooseSource": "Choose what to share",
   "app.presentation.chooseScreen": "Choose a window or screen",
   "app.presentation.shareBoard": "Share the current board",

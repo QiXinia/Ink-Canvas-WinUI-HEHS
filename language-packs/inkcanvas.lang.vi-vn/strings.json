@@ -556,6 +556,8 @@
   "app.presentation.cloudSessions": "Choose a presentation from this account",
   "app.presentation.cloudShareLab": "Share the frozen chart with this account",
   "app.presentation.cloudWatch": "Watch presentation",
+  "app.presentation.cloudWatchFailed": "Không thể kết nối với bản trình chiếu trên đám mây. Kiểm tra địa chỉ dịch vụ và mạng, rồi thử lại.",
+  "app.presentation.cloudWatchTimeout": "Không nhận được hình ảnh trình chiếu mới. Quay lại danh sách và chọn lại phiên.",
   "app.presentation.confirmPrivacy": "Notifications and personal information in the selected view may be visible.",
   "app.presentation.csvSaved": "Đã xuất dữ liệu thí nghiệm đang hiển thị.",
   "app.presentation.ended": "Presentation ended",

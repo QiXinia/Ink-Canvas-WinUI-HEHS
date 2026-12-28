@@ -306,6 +306,8 @@
   "app.presentation.mobileLabHint": "Scan the pairing code on the computer and compare all six digits. Confirm on the computer to send the experiment graph.",
   "app.presentation.mobileScreenHint": "Scan the pairing code on the computer and compare all six digits. Choose a screen or window to share.",
   "app.presentation.mobileProjectHint": "Scan the pairing code on the computer and compare all six digits. Confirm on the computer to see its screen here.",
+  "app.presentation.cloudWatchTimeout": "No new presentation frames arrived. Return to the list and choose a session again.",
+  "app.presentation.cloudWatchFailed": "Could not connect to the cloud presentation. Check the service address and network, then try again.",
   "app.presentation.chooseSource": "Choose what to share",
   "app.presentation.chooseScreen": "Choose a window or screen",
   "app.presentation.shareBoard": "Share the current board",

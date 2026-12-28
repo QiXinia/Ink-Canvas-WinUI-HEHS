@@ -306,6 +306,8 @@
   "app.presentation.mobileLabHint": "Scan parringskoden på computeren, og sammenlign de seks cifre. Godkend på computeren for at sende forsøgskurven.",
   "app.presentation.mobileScreenHint": "Scan parringskoden på computeren, og sammenlign de seks cifre. Vælg en skærm eller et vindue, du vil dele.",
   "app.presentation.mobileProjectHint": "Scan parringskoden på computeren, og sammenlign de seks cifre. Godkend på computeren for at se dens skærm her.",
+  "app.presentation.cloudWatchTimeout": "Der er ikke modtaget nye billeder. Gå tilbage til listen, og vælg en session igen.",
+  "app.presentation.cloudWatchFailed": "Kunne ikke oprette forbindelse til præsentationen i skyen. Kontrollér tjenestens adresse og netværket, og prøv igen.",
   "app.presentation.chooseSource": "Choose what to share",
   "app.presentation.chooseScreen": "Choose a window or screen",
   "app.presentation.shareBoard": "Share the current board",

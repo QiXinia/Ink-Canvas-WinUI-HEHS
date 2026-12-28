@@ -306,6 +306,8 @@
   "app.presentation.mobileLabHint": "Pindai kode penyandingan di komputer dan cocokkan keenam digitnya. Konfirmasikan di komputer untuk mengirim grafik eksperimen.",
   "app.presentation.mobileScreenHint": "Pindai kode penyandingan di komputer dan cocokkan keenam digitnya. Pilih layar atau jendela yang ingin dibagikan.",
   "app.presentation.mobileProjectHint": "Pindai kode penyandingan di komputer dan cocokkan keenam digitnya. Konfirmasikan di komputer untuk melihat layarnya di sini.",
+  "app.presentation.cloudWatchTimeout": "Belum ada gambar presentasi baru. Kembali ke daftar dan pilih sesi lagi.",
+  "app.presentation.cloudWatchFailed": "Tidak dapat terhubung ke presentasi cloud. Periksa alamat layanan dan jaringan, lalu coba lagi.",
   "app.presentation.chooseSource": "Choose what to share",
   "app.presentation.chooseScreen": "Choose a window or screen",
   "app.presentation.shareBoard": "Share the current board",

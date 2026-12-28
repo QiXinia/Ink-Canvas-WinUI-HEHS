@@ -556,6 +556,8 @@
   "app.presentation.cloudSessions": "選取同一帳戶的演示",
   "app.presentation.cloudShareLab": "向同一帳戶分享凍結的曲線",
   "app.presentation.cloudWatch": "觀看演示",
+  "app.presentation.cloudWatchFailed": "無法連接雲端簡報。請檢查服務位址和網絡後再試。",
+  "app.presentation.cloudWatchTimeout": "未收到新的簡報畫面。請返回清單重新選擇。",
   "app.presentation.confirmPrivacy": "他人也可能看到所選畫面中的通知和個人資訊。",
   "app.presentation.csvSaved": "已匯出畫面中的實驗資料。",
   "app.presentation.ended": "演示已結束",

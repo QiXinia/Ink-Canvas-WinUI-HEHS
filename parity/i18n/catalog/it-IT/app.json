@@ -306,6 +306,8 @@
   "app.presentation.mobileLabHint": "Scansiona il codice di abbinamento sul computer e confronta le sei cifre. Conferma sul computer per inviare il grafico dell’esperimento.",
   "app.presentation.mobileScreenHint": "Scansiona il codice di abbinamento sul computer e confronta le sei cifre. Scegli uno schermo o una finestra da condividere.",
   "app.presentation.mobileProjectHint": "Scansiona il codice di abbinamento sul computer e confronta le sei cifre. Conferma sul computer per visualizzarne lo schermo qui.",
+  "app.presentation.cloudWatchTimeout": "Non sono arrivate nuove immagini della presentazione. Torna all’elenco e scegli di nuovo una sessione.",
+  "app.presentation.cloudWatchFailed": "Impossibile connettersi alla presentazione nel cloud. Verifica l’indirizzo del servizio e la rete, quindi riprova.",
   "app.presentation.chooseSource": "Choose what to share",
   "app.presentation.chooseScreen": "Choose a window or screen",
   "app.presentation.shareBoard": "Share the current board",
