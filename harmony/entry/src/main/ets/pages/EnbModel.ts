@@ -249,7 +249,7 @@ export function readEnb(entries: Map<string, Uint8Array>, io: EnbIo): BoardPackS
     const root = parsePackage(slides.get(index) as Uint8Array, io);
     const data = dataMap(root);
     const id = guid(data.get('Id') ?? '') || guid(fallback[pages.length] ?? '');
-    const page: BoardPageSummary = { Id: id && !usedIds.has(id) ? id : io.uuid(), Background: 'White',
+    const page: BoardPageSummary = { Id: id && !usedIds.has(id) ? id : io.uuid(), FitContentOnOpen: true, Background: 'White',
       Strokes: [], Images: [], Media: [] };
     usedIds.add(page.Id as string);
     const backgroundPath = data.get('Res_BackgroundImage') ?? '';

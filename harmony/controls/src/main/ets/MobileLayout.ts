@@ -111,6 +111,17 @@ export function boardViewport(width: number, height: number, folded: boolean, sc
   return { width: w, height: h, top, centerX: w / 2, centerY: top + h / 2 };
 }
 
+export function fitBoardViewport(bounds: number[], viewport: DocumentViewport): number[] | undefined {
+  if (bounds.length !== 4 || !bounds.every((edge: number): boolean => Number.isFinite(edge)) ||
+    bounds[0] > bounds[2] || bounds[1] > bounds[3] || viewport.width <= 0 || viewport.height <= 0) return undefined;
+  const contentWidth = Math.max(1, bounds[2] - bounds[0]);
+  const contentHeight = Math.max(1, bounds[3] - bounds[1]);
+  const padding = Math.min(20, viewport.width * 0.1, viewport.height * 0.1);
+  const scale = Math.min(1, (viewport.width - 2 * padding) / contentWidth, (viewport.height - 2 * padding) / contentHeight);
+  return [scale, 0, 0, scale, viewport.centerX - (bounds[0] + bounds[2]) * 0.5 * scale,
+    viewport.centerY - (bounds[1] + bounds[3]) * 0.5 * scale];
+}
+
 // Reserve the same area for both the bitmap and its editable ink transform.
 export function documentViewport(width: number, height: number, fullscreen: boolean, folded: boolean,
   searching: boolean): DocumentViewport {

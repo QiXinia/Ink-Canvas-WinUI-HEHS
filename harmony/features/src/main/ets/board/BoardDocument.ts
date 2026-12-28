@@ -57,6 +57,7 @@ export interface BoardPageInput {
 
 export class BoardPage {
   Id: string | undefined = undefined;
+  FitContentOnOpen: boolean = false;
   Paper: string | undefined = undefined;
   GridSpacing: number | undefined = undefined;
   Name: string | undefined = undefined;
@@ -449,6 +450,7 @@ export class BoardDocument {
       const dotted = page.Paper === 'Dotted' || (!page.Paper && this.Background === BoardBackground.Dotted);
       pages.push({
         Id: page.Id, Strokes: strokes, Images: images, Media: media,
+        FitContentOnOpen: page.FitContentOnOpen && page.ViewTransform === undefined ? true : undefined,
         InkLayerCount: page.Document.InkLayerCount > 1 ? page.Document.InkLayerCount : undefined,
         Background: dotted ? 'Grid' : page.Paper, AndroidDotted: dotted ? true : undefined,
         AndroidLayer: page.ActiveInkLayer > 0 ? page.ActiveInkLayer : undefined,
@@ -522,6 +524,7 @@ export class BoardDocument {
       const source = pack.Pages[i];
       const page = new BoardPage();
       page.Id = source.Id;
+      page.FitContentOnOpen = source.FitContentOnOpen === true && source.ViewTransform === undefined;
       const strokes: InkStroke[] = [];
       for (let s = 0; s < source.Strokes.length; s++) {
         strokes.push(strokeFromSummary(source.Strokes[s]));

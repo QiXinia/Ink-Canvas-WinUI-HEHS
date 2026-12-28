@@ -106,6 +106,7 @@ import {
   selectionSpace,
   mobileLayout,
   boardViewport,
+  fitBoardViewport,
   documentViewport,
   DocumentViewport,
   BoardNavigator,
@@ -3726,9 +3727,12 @@ struct Index {
         this.controller.ViewCenter.X = this.windowWidth / 2;
         this.controller.ViewCenter.Y = this.windowHeight / 2;
       }
+      const fitted = sizeChanged && this.applyInitialBoardFit();
       // 同尺寸回调跳过 resize+refresh，避免无谓的全量重绘。
       if (this.renderer !== null && sizeChanged) {
         this.renderer.resize(this.windowWidth, this.windowHeight);
+        this.refreshScene();
+      } else if (fitted) {
         this.refreshScene();
       }
       if (this.boardOpen && this.hasBoardGrid()) {
@@ -3934,6 +3938,7 @@ struct Index {
           if (this.boardOpen) {
             this.ToolEntry(this.sideBoardOpen ? t('app.menu.backToMainBoard') : t('app.menu.editSideBoard'), 'boardSide')
             this.ToolEntry(t('app.menu.boardNavigator'), 'boardNavigator')
+            this.ToolEntry(t('modules.infinite.command.fitContent'), 'fitContent')
             this.ToolEntry(t('board.aiCard.latexLabel'), 'boardFormula')
             this.ToolEntry(t('app.construction.title'), 'geometryConstruction')
             this.ToolEntry(t('app.inkCast.title'), 'inkCast')
@@ -6905,6 +6910,7 @@ struct Index {
       identityMatrix() : matrixFromArray(this.board.Current.ViewTransform);
     this.controller.SetActiveInkLayer(this.board.Current.ActiveInkLayer);
     this.refreshNativeBoardObjects();
+    if (this.board.Current.FitContentOnOpen) this.applyInitialBoardFit();
     this.activeInkLayer = this.controller.ActiveInkLayer;
     this.inkLayerCount = this.controller.Document.InkLayerCount;
     this.refreshScene();
@@ -7530,6 +7536,26 @@ struct Index {
   private fitBoardContent(): void {
     if (!this.boardOpen || this.windowWidth <= 0 || this.windowHeight <= 0) return;
     this.controller.FlushTouchLift();
+    this.board.Current.FitContentOnOpen = false;
+    const view = this.boardFitTransform();
+    this.controller.ViewTransform = view === undefined ? identityMatrix() : matrixFromArray(view);
+    this.rememberBoardPage();
+    this.refreshScene();
+  }
+
+  private applyInitialBoardFit(): boolean {
+    const page = this.board.Current;
+    if (!this.boardOpen || !page.FitContentOnOpen || this.windowWidth <= 0 || this.windowHeight <= 0) return false;
+    page.FitContentOnOpen = false;
+    if (page.ViewTransform !== undefined) return false;
+    const view = this.boardFitTransform();
+    if (view === undefined) return false;
+    this.controller.ViewTransform = matrixFromArray(view);
+    this.rememberBoardPage();
+    return true;
+  }
+
+  private boardFitTransform(): number[] | undefined {
     const bounds = [Infinity, Infinity, -Infinity, -Infinity];
     for (const stroke of this.board.Current.Document.Strokes) {
       const box = stroke.bounds();
@@ -7543,29 +7569,7 @@ struct Index {
       this.expandNavigatorBounds(bounds,
         transformedBounds(object.Left, object.Top, object.Width, object.Height, object.Transform));
     }
-    if (!Number.isFinite(bounds[0]) || !Number.isFinite(bounds[1]) ||
-      !Number.isFinite(bounds[2]) || !Number.isFinite(bounds[3])) {
-      this.resetBoardView();
-      return;
-    }
-
-    const contentWidth = Math.max(1, bounds[2] - bounds[0]);
-    const contentHeight = Math.max(1, bounds[3] - bounds[1]);
-    const area = this.boardArea();
-    const scale = Math.max(0.125, Math.min(1,
-      Math.max(1, area.width - 40) / contentWidth,
-      Math.max(1, area.height - 40) / contentHeight));
-    const centerX = area.centerX;
-    const centerY = area.centerY;
-    const contentCenterX = (bounds[0] + bounds[2]) / 2;
-    const contentCenterY = (bounds[1] + bounds[3]) / 2;
-    this.controller.ViewTransform = new Matrix3x2(
-      scale, 0, 0, scale,
-      centerX - contentCenterX * scale,
-      centerY - contentCenterY * scale
-    );
-    this.rememberBoardPage();
-    this.refreshScene();
+    return fitBoardViewport(bounds, this.boardArea());
   }
 
   // 原子清空当前画板页，单次撤销恢复墨迹、媒体、文本和公式。

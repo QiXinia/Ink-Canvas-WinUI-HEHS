@@ -42,6 +42,7 @@ export interface BoardAssetSummary {
 
 export interface BoardPageSummary {
   Id?: string;
+  FitContentOnOpen?: boolean;
   InkLayerCount?: number;
   Background?: string;
   /** Android's dotted grid remains a standard Grid on readers without the extension. */
@@ -316,6 +317,7 @@ function parsePage(raw: object): BoardPageSummary {
   if (typeof dict['GridSpacing'] === 'number') page.GridSpacing = Math.max(12, Math.min(160, num(dict['GridSpacing'], 40)));
   const view = readFiniteArray(dict['ViewTransform'], 6);
   if (view !== undefined && Math.abs(view[0] * view[3] - view[1] * view[2]) > 1e-6) page.ViewTransform = view;
+  if (dict['FitContentOnOpen'] === true && page.ViewTransform === undefined) page.FitContentOnOpen = true;
   const viewport = readFiniteArray(dict['Viewport'], 2);
   if (viewport !== undefined) page.Viewport = viewport;
   if (Array.isArray(dict['TextObjects'])) page.TextObjects = dict['TextObjects'] as Object[];

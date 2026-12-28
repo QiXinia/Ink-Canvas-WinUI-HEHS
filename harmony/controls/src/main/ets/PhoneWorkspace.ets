@@ -279,6 +279,7 @@ export struct PhoneWorkspace {
         tools.push(new PhoneTool('paper', t('board.more.canvasPaper'), WindowsGlyph.BoardWpf));
         tools.push(new PhoneTool('boardSide', this.sideBoard ? t('app.menu.backToMainBoard') : t('app.menu.editSideBoard'), WindowsGlyph.BoardWpf));
         tools.push(new PhoneTool('boardNavigator', t('board.more.minimap'), WindowsGlyph.ZoomOut));
+        tools.push(new PhoneTool('fitContent', t('modules.infinite.command.fitContent'), WindowsGlyph.FitPage));
         tools.push(new PhoneTool('geometryConstruction', t('app.construction.title'), WindowsGlyph.ShapesWpf));
         tools.push(new PhoneTool('inkCast', t('app.inkCast.title'), WindowsGlyph.LRSwitch));
       } else {

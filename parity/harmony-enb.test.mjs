@@ -3,6 +3,9 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { inflateRawSync } from 'node:zlib';
 import { BoardDocument } from '../harmony/features/src/main/ets/board/BoardDocument.ts';
+import { transformedBounds } from '../harmony/features/src/main/ets/board/BoardElementMath.ts';
+import { boardViewport, fitBoardViewport } from '../harmony/controls/src/main/ets/MobileLayout.ts';
+import { writingViewport } from '../harmony/controls/src/main/ets/TabletLayout.ts';
 import { readBoardZip, writeBoardZip } from '../harmony/core/src/main/ets/persistence/BoardZip.ts';
 import { ENB_EXPANDED_BYTES, ENB_MAX_ENTRIES, enbHasUnsupportedContent, readEnb, writeEnb } from
   '../harmony/entry/src/main/ets/pages/EnbModel.ts';
@@ -113,6 +116,48 @@ test('Harmony applies ENB picture placement and distinguishes declared whiteboar
   const page = readEnb(input, testIo()).Pages[1];
   assert.equal(page.Background, 'White');
   assert.deepEqual([page.Images[0].Width, page.Images[0].Height, page.Images[0].LayerOrder], [500, 250, 0]);
+});
+
+test('Harmony frames negative ENB coordinates within the visible phone and tablet canvas without enlarging the document', () => {
+  const pack = readEnb(fixtureEntries, testIo());
+  const model = new BoardDocument();
+  model.loadPack(pack);
+  const incoming = model.Current;
+  const boxes = incoming.Images.map(image => transformedBounds(image.Left, image.Top, image.Width, image.Height, image.Transform));
+  for (const stroke of incoming.Document.Strokes) {
+    const box = stroke.bounds();
+    boxes.push([box.Left, box.Top, box.Right, box.Bottom]);
+  }
+  const bounds = [Math.min(...boxes.map(box => box[0])), Math.min(...boxes.map(box => box[1])),
+    Math.max(...boxes.map(box => box[2])), Math.max(...boxes.map(box => box[3]))];
+  assert.equal(bounds[0], -70);
+  for (const area of [boardViewport(360, 682, false, 1), boardViewport(684, 352, false, 1),
+    writingViewport(1110, 735, true, false, false, true)]) {
+    const [scale, , , , x, y] = fitBoardViewport(bounds, area);
+    assert.ok(scale <= 1 && scale > 0);
+    const left = area.centerX - area.width / 2;
+    assert.ok(bounds[0] * scale + x > left);
+    assert.ok(bounds[2] * scale + x < left + area.width);
+    assert.ok(bounds[1] * scale + y > area.top);
+    assert.ok(bounds[3] * scale + y < area.top + area.height);
+  }
+  assert.equal(fitBoardViewport([Infinity, Infinity, -Infinity, -Infinity], boardViewport(360, 682, false, 1)), undefined);
+  assert.deepEqual(semantic(pack), fixture.expected);
+});
+
+test('Harmony saves pending ENB fit for unvisited pages and preserves any explicit view when reopened', () => {
+  const model = new BoardDocument();
+  model.loadPack(readEnb(fixtureEntries, testIo()));
+  assert.equal(model.Current.FitContentOnOpen, true);
+  model.Current.FitContentOnOpen = false;
+  model.Current.ViewTransform = [0.85, 0, 0, 0.85, 180, 120];
+  const restored = new BoardDocument();
+  restored.loadJson(model.saveBoardJson());
+  assert.deepEqual(restored.Current.ViewTransform, model.Current.ViewTransform);
+  assert.equal(restored.Current.FitContentOnOpen, false);
+  assert.equal(restored.Pages[1].FitContentOnOpen, true);
+  const enb = readEnb(writeEnb(restored.toPack([0, 1]), testIo()), testIo());
+  assert.deepEqual(semantic(enb, false), fixture.expected.map(p => ({ ...p, images: p.images.map(i => ({ ...i, name: '' })) })));
 });
 
 test('Harmony opens ENB native vector shapes and retains stroke fallback for malformed samples', () => {

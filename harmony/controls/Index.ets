@@ -8,7 +8,7 @@ export { FloatingBar } from './src/main/ets/FloatingBar';
 export { BoardDock } from './src/main/ets/BoardDock';
 export { PhoneWorkspace } from './src/main/ets/PhoneWorkspace';
 export { SelectionBar } from './src/main/ets/SelectionBar';
-export { mobileLayout, boardViewport, documentViewport, selectionSpace } from './src/main/ets/MobileLayout';
+export { mobileLayout, boardViewport, documentViewport, fitBoardViewport, selectionSpace } from './src/main/ets/MobileLayout';
 export { supportsWritingBar, writingViewport, writingHeader, writingRailWidth } from './src/main/ets/TabletLayout';
 export { TabletWritingBar } from './src/main/ets/TabletWritingBar';
 export { WritingLayoutPicker } from './src/main/ets/WritingLayoutPicker';
