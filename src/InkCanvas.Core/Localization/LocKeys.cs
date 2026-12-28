@@ -232,7 +232,15 @@ public static class LocKeys
     public const string App_DesktopToolbar_ScreenPen = "app.desktopToolbar.screenPen";
     public const string App_DesktopToolbar_SwitchWindowFailed = "app.desktopToolbar.switchWindowFailed";
     public const string App_EasyTier_ChoosePeer = "app.easyTier.choosePeer";
+    public const string App_EasyTier_CliImportFailed = "app.easyTier.cliImportFailed";
+    public const string App_EasyTier_CliInstallConflict = "app.easyTier.cliInstallConflict";
+    public const string App_EasyTier_CliReleaseLink = "app.easyTier.cliReleaseLink";
+    public const string App_EasyTier_CliSetupHint = "app.easyTier.cliSetupHint";
     public const string App_EasyTier_Direct = "app.easyTier.direct";
+    public const string App_EasyTier_ImportCli = "app.easyTier.importCli";
+    public const string App_EasyTier_ImportedCli = "app.easyTier.importedCli";
+    public const string App_EasyTier_ImportingCli = "app.easyTier.importingCli";
+    public const string App_EasyTier_InvalidCliArchive = "app.easyTier.invalidCliArchive";
     public const string App_EasyTier_Lan = "app.easyTier.lan";
     public const string App_EasyTier_MissingCli = "app.easyTier.missingCli";
     public const string App_EasyTier_NoPeers = "app.easyTier.noPeers";
