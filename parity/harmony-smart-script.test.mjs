@@ -8,6 +8,7 @@ import { InkDocument } from '../harmony/core/src/main/ets/ink/InkDocument.ts';
 import { StrokeAttributes, TaperKind } from '../harmony/core/src/main/ets/ink/StrokeAttributes.ts';
 import { Point2 } from '../harmony/core/src/main/ets/math/Matrix3x2.ts';
 import { refineScriptGeometry } from '../harmony/core/src/main/ets/ink/SmartScriptGeometry.ts';
+import { refineStableSmartScriptOnline } from '../harmony/core/src/main/ets/ink/SmartScriptOnline.ts';
 import {
   SmartScriptMode, adjustSmartScriptSpacing, refineSmartScriptOnline, refineSmartScriptStrokes, smartScriptOptions
 } from '../harmony/core/src/main/ets/ink/SmartScriptEngine.ts';
@@ -198,6 +199,48 @@ test('Harmony SmartScript bounds online work during continuous handwriting', () 
   assert.equal(controller.Document.Count, 65);
   assert.equal(controller.History.UndoCount, 65);
   assert.ok(performance.now() - start < 1500);
+});
+
+test('Harmony Smart Script advances from the current document after manual ink or options change', () => {
+  const fixture = vectors.smartScript.cases.find(item => item.id === 'mixed-strong');
+  for (const change of [controller => {
+    controller.Selection = controller.Document.Strokes.slice();
+    controller.ScaleSelectionWidth(1.35);
+    controller.ClearSelection();
+  }, controller => { controller.SmartScriptStraightenStrokes = false; }]) {
+    const controller = board();
+    controller.SmartScriptMode = SmartScriptMode.Strong;
+    write(controller, fixture.strokes[0].points, 1);
+    write(controller, fixture.strokes[1].points, 200);
+    change(controller);
+    const neighbors = controller.Document.Strokes.slice();
+    const widths = neighbors.map(stroke => stroke.Points.map(point => point.Width));
+    write(controller, fixture.strokes[2].points, 400);
+    assert.equal(controller.Document.Strokes[0], neighbors[0]);
+    assert.equal(controller.Document.Strokes[1], neighbors[1]);
+    assert.deepEqual(neighbors.map(stroke => stroke.Points.map(point => point.Width)), widths);
+  }
+});
+
+test('Harmony Smart Script leaves dense online input in place without giving up on separate short handwriting', () => {
+  const fixture = vectors.smartScript.geometry.find(item => item.id === 'cjk-right-angle');
+  const options = smartScriptOptions(SmartScriptMode.Strong);
+  const ordinary = restore({ color: 0xff000000, baseWidth: 3, points: fixture.input.map(([x, y], i) =>
+    [x, y, 0.5, 3, i * 5, true, 0, 0]) });
+  const [left, top] = fixture.input[0];
+  const dense = (count, x) => restore({ color: 0xff000000, baseWidth: 3,
+    points: Array.from({ length: count }, (_, i) => [x + i / count * 20, top + 5 * Math.sin(i / 25), 0.5, 3, i, true, 0, 0]) });
+  const current = dense(3000, left);
+  const far = dense(3000, left + 500);
+  assert.equal(refineStableSmartScriptOnline(current, [], options).size, 0);
+  assert.equal(refineStableSmartScriptOnline(ordinary, [{ original: current, current }], options).size, 0);
+  const unblocked = refineStableSmartScriptOnline(ordinary, [], options);
+  assert.ok(unblocked.size > 0);
+  const separate = refineStableSmartScriptOnline(ordinary, [{ original: far, current: far }], options);
+  assert.deepEqual([...separate.values()].map(stroke => stroke.Points.map(point => [point.X, point.Y])),
+    [...unblocked.values()].map(stroke => stroke.Points.map(point => [point.X, point.Y])));
+  const crowded = Array.from({ length: 13 }, () => dense(1000, left)).map(stroke => ({ original: stroke, current: stroke }));
+  assert.equal(refineStableSmartScriptOnline(ordinary, crowded, options).size, 0);
 });
 
 const continuous = JSON.parse(readFileSync(new URL('../shared/mobile/ink-continuous.json', import.meta.url), 'utf8'));

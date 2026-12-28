@@ -555,6 +555,7 @@ export class InkController {
   private smartScriptOptimizeCjk: boolean = true;
   private smartScriptRecent: RecentHandwriting[] = [];
   private smartScriptVersion: number = -1;
+  private smartScriptProfile: string = '';
   private spacingSelection: ScriptSpacingSelection | null = null;
   SmartScriptCharacterSpacing: number = 1;
   SmartScriptLineSpacing: number = 1;
@@ -1991,11 +1992,12 @@ export class InkController {
 
   private tryCommitSmartScript(stroke: InkStroke, name: string): boolean {
     if (this.smartScriptMode === SmartScriptMode.Off || !isHandwritingStroke(stroke)) return false;
-    if (this.smartScriptVersion !== this.Document.Version) {
-      const present = new Set<InkStroke>(this.Document.Strokes);
-      this.smartScriptRecent = this.smartScriptRecent.filter((candidate: RecentHandwriting) => present.has(candidate.current));
-    }
-    const updates = refineStableSmartScriptOnline(stroke, this.smartScriptRecent, this.scriptOptions(this.smartScriptMode));
+    const options = this.scriptOptions(this.smartScriptMode);
+    const profile = `${this.smartScriptMode}|${options.characterSpacing}|${options.lineSpacing}|` +
+      `${options.straightenStrokes}|${options.levelBaseline}|${options.optimizeCjk}`;
+    if (this.smartScriptVersion !== this.Document.Version || this.smartScriptProfile !== profile) this.clearSmartScriptRecent();
+    this.smartScriptProfile = profile;
+    const updates = refineStableSmartScriptOnline(stroke, this.smartScriptRecent, options);
     if (updates.size === 0) return false;
     const latest = updates.get(stroke) ?? stroke;
     updates.delete(stroke);

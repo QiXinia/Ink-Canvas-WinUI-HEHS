@@ -10,6 +10,9 @@ import { clampScript, refineScriptGeometry } from './SmartScriptGeometry';
 import { connectedScriptSpacing } from './SmartScriptSpacing';
 import type { SmartScriptOptions } from './SmartScriptLayout';
 
+const ONLINE_STROKE_POINTS: number = 1024;
+const ONLINE_TOTAL_POINTS: number = 12000;
+
 export interface RecentHandwriting {
   original: InkStroke;
   current: InkStroke;
@@ -179,13 +182,23 @@ function displaced(current: InkStroke, points: InkPoint[], threshold: number): b
 export function refineStableSmartScriptOnline(latest: InkStroke, recent: RecentHandwriting[],
   options: SmartScriptOptions): Map<InkStroke, InkStroke> {
   const changes = new Map<InkStroke, InkStroke>();
-  if (options.strength <= 0 || !isHandwritingStroke(latest)) return changes;
+  if (options.strength <= 0 || latest.Count > ONLINE_STROKE_POINTS || !isHandwritingStroke(latest)) return changes;
   const color = latest.Attributes.effectiveColor().packedArgb();
-  const entries = recent.filter((entry: RecentHandwriting) => {
+  const nearby = latest.bounds().inflate(SCRIPT_CONTACT_RADIUS_LIMIT);
+  const entries: RecentHandwriting[] = [];
+  let pointCount = latest.Count;
+  for (const entry of recent) {
     const candidate = entry.original;
-    return candidate.InkLayerIndex === latest.InkLayerIndex && candidate.Attributes.effectiveColor().packedArgb() === color &&
-      isHandwritingStroke(candidate);
-  });
+    if (candidate.InkLayerIndex !== latest.InkLayerIndex || candidate.Attributes.effectiveColor().packedArgb() !== color) continue;
+    if (candidate.Count > ONLINE_STROKE_POINTS) {
+      if (nearby.intersects(candidate.bounds()) && isHandwritingStroke(candidate)) return changes;
+      continue;
+    }
+    if (!isHandwritingStroke(candidate)) continue;
+    pointCount += candidate.Count;
+    if (pointCount > ONLINE_TOTAL_POINTS) return changes;
+    entries.push(entry);
+  }
   const intended = refineSmartScriptOnline(latest, entries.map((entry: RecentHandwriting) => entry.original), options);
   entries.push({ current: latest, original: latest });
   const topology = connectStrokes(entries);

@@ -1,6 +1,6 @@
 import { InkStroke, Rect, SmartScriptMode, t } from '@inkcanvas/core';
 import { handwritingSample } from './HandwritingSample';
-import { smartScriptPreview } from './SmartScriptPreview';
+import { SmartScriptPreviewModel } from './SmartScriptPreview';
 import type { SmartScriptPreviewOptions } from './SmartScriptPreview';
 import { themeTokens } from './ThemeTokens';
 
@@ -13,7 +13,8 @@ export struct SmartScriptPreviewCard {
   paint: (context: CanvasRenderingContext2D, stroke: InkStroke) => void = () => {};
   private context: CanvasRenderingContext2D = new CanvasRenderingContext2D(new RenderingContextSettings(true));
   private ready: boolean = false;
-  private samples: number[][] = handwritingSample();
+  private model: SmartScriptPreviewModel | null = null;
+  private modelDark: boolean = false;
 
   private drawPane(offset: number, width: number, strokes: InkStroke[], bounds: Rect): void {
     const context = this.context;
@@ -30,7 +31,11 @@ export struct SmartScriptPreviewCard {
     const context = this.context;
     if (!this.ready || context.width <= 40 || context.height <= 12) return;
     context.clearRect(0, 0, context.width, context.height);
-    const sample = smartScriptPreview(this.samples, this.dark ? 0xFFE7F1FF : 0xFF16263B, this.options);
+    if (this.model === null || this.modelDark !== this.dark) {
+      this.modelDark = this.dark;
+      this.model = new SmartScriptPreviewModel(handwritingSample(), this.dark ? 0xFFE7F1FF : 0xFF16263B);
+    }
+    const sample = this.model.evaluate(this.options);
     if (sample.bounds.isEmpty()) return;
     const width = (context.width - 8) / 2;
     context.fillStyle = themeTokens(this.dark).surface;

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { InkDocument, PressureCurve, SmartScriptMode, StrokePathMode, parseSettings, stringifySettings } from '@inkcanvas/core';
 import { handwritingSample } from '../harmony/controls/src/main/ets/HandwritingSample.ts';
 import { penDynamicsPreviewStroke } from '../harmony/controls/src/main/ets/PenPreview.ts';
-import { smartScriptPreview } from '../harmony/controls/src/main/ets/SmartScriptPreview.ts';
+import { SmartScriptPreviewModel } from '../harmony/controls/src/main/ets/SmartScriptPreview.ts';
 import { InkController } from '../harmony/ink/src/main/ets/InkController.ts';
 
 const defaults = {
@@ -46,24 +46,25 @@ test('Harmony pen settings preview reflects pressure curve, calibration and hard
 const scriptDefaults = { mode: SmartScriptMode.Strong, characterSpacing: 1, lineSpacing: 1,
   straighten: true, align: true, optimizeCjk: true };
 const scriptColor = 0xFF16263B;
+const smartScriptPreview = (rows, options) => new SmartScriptPreviewModel(rows, scriptColor).evaluate(options);
 
 test('Harmony Smart Script preview uses real two-line ink and responds to the strength and three independent switches', () => {
   const rows = handwritingSample();
   const source = structuredClone(rows);
-  const enabled = smartScriptPreview(rows, scriptColor, scriptDefaults);
+  const enabled = smartScriptPreview(rows, scriptDefaults);
   const original = enabled.original.map(positions);
   assert.deepEqual(original.map(stroke => stroke.flat()), source);
   const result = enabled.refined.map(positions);
   assert.notDeepEqual(result, original);
-  const off = smartScriptPreview(rows, scriptColor, { ...scriptDefaults, mode: SmartScriptMode.Off, characterSpacing: 1.8 });
+  const off = smartScriptPreview(rows, { ...scriptDefaults, mode: SmartScriptMode.Off, characterSpacing: 1.8 });
   assert.deepEqual(off.refined.map(positions), original);
   for (const change of [{ mode: SmartScriptMode.Subtle }, { align: false }, { optimizeCjk: false },
     { characterSpacing: 1.5 }, { lineSpacing: 1.6 }]) {
-    const preview = smartScriptPreview(rows, scriptColor, { ...scriptDefaults, ...change });
+    const preview = smartScriptPreview(rows, { ...scriptDefaults, ...change });
     assert.notDeepEqual(preview.refined.map(positions), result);
     assert.deepEqual(preview.original.map(positions), original);
   }
-  const freehand = smartScriptPreview(rows, scriptColor, { ...scriptDefaults, straighten: false });
+  const freehand = smartScriptPreview(rows, { ...scriptDefaults, straighten: false });
   assert.ok(enabled.refined[11].Points.some((point, i) => Math.hypot(point.X - freehand.refined[11].Points[i].X,
     point.Y - freehand.refined[11].Points[i].Y) > 3));
   assert.deepEqual(rows, source);
@@ -73,7 +74,7 @@ test('Harmony uses the saved CJK option in live selection spacing and keeps disc
   assert.equal(parseSettings('{"canvas":{}}').canvas.smartScriptOptimizeCjk !== false, true);
   const explicit = parseSettings('{"canvas":{"smartScriptOptimizeCjk":false}}');
   assert.equal(parseSettings(stringifySettings(explicit)).canvas.smartScriptOptimizeCjk, false);
-  const original = smartScriptPreview(handwritingSample(), scriptColor, scriptDefaults).original;
+  const original = smartScriptPreview(handwritingSample(), scriptDefaults).original;
   function spacing(optimizeCjk) {
     const doc = new InkDocument();
     doc.addRange(original);
@@ -92,4 +93,16 @@ test('Harmony uses the saved CJK option in live selection spacing and keeps disc
   const off = spacing(false);
   assert.ok(Math.abs(on[3][0] - on[4][0]) < 1e-6);
   assert.ok(Math.abs(off[3][0] - off[4][0]) > 10);
+});
+
+test('Harmony reuses Smart Script preview samples and geometry across resizes and no-op updates', () => {
+  const model = new SmartScriptPreviewModel(handwritingSample(), scriptColor);
+  const first = model.evaluate(scriptDefaults);
+  assert.equal(model.evaluate({ ...scriptDefaults }), first);
+  const revised = model.evaluate({ ...scriptDefaults, lineSpacing: 1.25 });
+  assert.equal(revised.original, first.original);
+  assert.notDeepEqual(revised.refined.map(positions), first.refined.map(positions));
+  const off = model.evaluate({ ...scriptDefaults, mode: SmartScriptMode.Off });
+  assert.equal(model.evaluate({ ...scriptDefaults, mode: SmartScriptMode.Off, characterSpacing: 1.8 }), off);
+  assert.equal(off.original, off.refined);
 });
