@@ -8,5 +8,21 @@
   "withinGlyph": [[3, 4], [3, 6]],
   "betweenGlyphs": [[0, 4], [8, 10], [10, 11]],
   "maxInternalDrift": 3,
-  "minSpacingResponse": 2
+  "minSpacingResponse": 2,
+  "contest": {
+    "strokes": [
+      [0,0, 0,12, 0,25, 0,37, 0,50],
+      [0,2, 8,2, 17,2, 25,2],
+      [31,15, 41,15, 46,15, 42,25, 36,33, 30,35],
+      [76,0, 76,12, 76,25, 76,37, 76,50],
+      [76,2, 68,2, 60,2, 51,2]
+    ],
+    "hook": 2,
+    "proposalDx": [-3, -3, 0, 3, 3],
+    "cases": [
+      { "shift": -1, "expectedDx": -3 },
+      { "shift": 0, "expectedDx": 0 },
+      { "shift": 1, "expectedDx": 3 }
+    ]
+  }
 }

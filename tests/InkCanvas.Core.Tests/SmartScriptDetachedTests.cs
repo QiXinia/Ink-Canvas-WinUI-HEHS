@@ -7,7 +7,11 @@ namespace InkCanvas.Core.Tests;
 public class SmartScriptDetachedTests
 {
     private sealed record Layout(string Sample, float[] Scales, int[] Modes, float[] CharacterSpacing,
-        float BaseWidth, int[][] WithinGlyph, int[][] BetweenGlyphs, float MaxInternalDrift, float MinSpacingResponse);
+        float BaseWidth, int[][] WithinGlyph, int[][] BetweenGlyphs, float MaxInternalDrift, float MinSpacingResponse,
+        Contest Contest);
+
+    private sealed record Contest(float[][] Strokes, int Hook, float[] ProposalDx, ShiftCase[] Cases);
+    private sealed record ShiftCase(float Shift, float ExpectedDx);
 
     private sealed record Sample(float[][] Strokes);
 
@@ -52,31 +56,34 @@ public class SmartScriptDetachedTests
         Assert.Same(original[3], result[3]);
     }
 
-    [Theory]
-    [InlineData(-1, -3)]
-    [InlineData(0, 0)]
-    [InlineData(1, 3)]
-    public void AHookBetweenTwoBodiesUsesTheNearestOrRemainsIndependent(int shift, int expected)
+    public static IEnumerable<object[]> ContestCases()
     {
-        var rows = new float[][]
-        {
-            [0,0, 0,12, 0,25, 0,37, 0,50],
-            [0,2, 8,2, 17,2, 25,2],
-            [31,15, 41,15, 46,15, 42,25, 36,33, 30,35],
-            [76,0, 76,12, 76,25, 76,37, 76,50],
-            [76,2, 68,2, 60,2, 51,2],
-        };
-        var original = Strokes(rows, 1, 3);
-        original[2] = Translate(original[2], shift);
-        var proposal = original.Select((s, i) => Translate(s, i < 2 ? -3 : 3)).ToList();
-        proposal[2] = original[2];
+        var layout = Read<Layout>("ink-detached.json");
+        foreach (var test in layout.Contest.Cases)
+        foreach (var scale in layout.Scales)
+            yield return new object[] { test.Shift, test.ExpectedDx, scale };
+    }
+
+    [Theory]
+    [MemberData(nameof(ContestCases))]
+    public void AHookBetweenTwoBodiesUsesTheNearestOrRemainsIndependent(float shift, float expected, float scale)
+    {
+        var layout = Read<Layout>("ink-detached.json");
+        var test = layout.Contest;
+        var original = Strokes(test.Strokes, scale, layout.BaseWidth);
+        int hook = test.Hook;
+        original[hook] = Translate(original[hook], scale * shift);
+        var proposal = original.Select((s, i) => test.ProposalDx[i] == 0f ? s :
+            Translate(s, test.ProposalDx[i] * scale)).ToList();
         for (int i = 0; i < 2; i++)
         {
             var result = SmartScriptSession.PreserveContacts(original, proposal);
             Assert.NotNull(result);
-            Assert.Equal(expected, result[2].Bounds.Center.X - original[2].Bounds.Center.X, 2);
+            float moved = (result[hook].Bounds.Center.X - original[hook].Bounds.Center.X) / scale;
+            Assert.Equal(expected, moved, 2);
             Array.Reverse(original);
             proposal.Reverse();
+            hook = original.Length - 1 - hook;
         }
     }
 
