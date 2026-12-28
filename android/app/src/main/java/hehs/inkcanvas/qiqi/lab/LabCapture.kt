@@ -8,9 +8,11 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.location.GnssStatus
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
+import android.location.OnNmeaMessageListener
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioRecord
@@ -26,6 +28,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.sin
 
 /** One explicitly started laboratory run. Ownership of every hardware handle ends when the run stops. */
@@ -45,6 +48,9 @@ internal class LabCapture(
     private var speaker: AudioTrack? = null
     private var speakerRun: Int? = null
     private var location: LocationListener? = null
+    private var nmea: OnNmeaMessageListener? = null
+    private var satelliteStatus: GnssStatus.Callback? = null
+    private var pendingLocation: Runnable? = null
     private val stopSpeaker = Runnable(::releaseSpeaker)
     private val types = linkedMapOf(
         "acceleration" to Sensor.TYPE_ACCELEROMETER, "linear" to Sensor.TYPE_LINEAR_ACCELERATION,
@@ -56,16 +62,16 @@ internal class LabCapture(
     )
 
     private class Run(val id: Int, val names: Set<String>, val origin: Long) {
-        val rows = LinkedHashMap<String, JSONArray>()
+        val rows = LinkedHashMap<String, LabSampleBatch>()
         val last = HashMap<String, Long>()
+        var lastGga: Pair<Long, LabGnssFix>? = null
+        var lastSatelliteCount: Pair<Long, Int>? = null
     }
 
     private val flush = object : Runnable {
         override fun run() {
             val run = active ?: return
-            for ((name, rows) in run.rows) {
-                send(JSONObject().put("type", "samples").put("source", name).put("run", run.id).put("rows", rows))
-            }
+            for ((name, batch) in run.rows) send(batch.event(name, run.id))
             run.rows.clear()
             main.postDelayed(this, 50L)
         }
@@ -131,18 +137,18 @@ internal class LabCapture(
                 "light", "proximity", "pressure", "temperature", "humidity", "steps" -> listOf(event.values[0].toDouble())
                 else -> event.values.take(3).map(Float::toDouble)
             }
-            append(run, name, event.timestamp, values)
+            append(run, name, event.timestamp, values, if (name == "magnetic") LabSensorDetails.magnetic(event.accuracy) else null)
         }
     }
 
-    private fun append(run: Run, name: String, time: Long, values: List<Double>) {
+    private fun append(run: Run, name: String, time: Long, values: List<Double>, detail: JSONObject? = null) {
         if (active !== run || time < run.origin || time <= (run.last[name] ?: Long.MIN_VALUE) || values.any { !it.isFinite() }) return
-        val rows = run.rows.getOrPut(name) { JSONArray() }
-        if (rows.length() >= 512) return
+        val batch = run.rows.getOrPut(name, ::LabSampleBatch)
+        if (batch.full) return
         run.last[name] = time
         val row = JSONArray().put((time - run.origin) / 1e9)
         values.forEach(row::put)
-        rows.put(row)
+        batch.add(row, detail)
     }
 
     @SuppressLint("MissingPermission")
@@ -151,9 +157,10 @@ internal class LabCapture(
         val candidates = if (granted(Manifest.permission.ACCESS_FINE_LOCATION))
             listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER) else listOf(LocationManager.NETWORK_PROVIDER)
         val provider = candidates.firstOrNull(manager::isProviderEnabled) ?: return false
+        val precise = provider == LocationManager.GPS_PROVIDER
+        if (precise) observeGnss(manager, run)
         val updates = object : LocationListener {
-            override fun onLocationChanged(fix: Location) = append(run, "location", fix.elapsedRealtimeNanos,
-                listOf(fix.latitude, fix.longitude, fix.altitude, fix.speed.toDouble(), fix.accuracy.toDouble()))
+            override fun onLocationChanged(fix: Location) = receiveLocation(run, fix, precise)
             override fun onProviderEnabled(provider: String) = Unit
             override fun onProviderDisabled(provider: String) { if (active === run) failed(run) }
             @Deprecated("Legacy LocationListener contract")
@@ -162,6 +169,47 @@ internal class LabCapture(
         location = updates
         manager.requestLocationUpdates(provider, 250L, 0f, updates, Looper.getMainLooper())
         return true
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun observeGnss(manager: LocationManager, run: Run) {
+        // The user is already in an authorized GPS run. Discard mismatched or stale auxiliary fixes.
+        val sentences = OnNmeaMessageListener { message, _ ->
+            if (active === run) LabGnssFix.read(message)?.let { run.lastGga = SystemClock.elapsedRealtimeNanos() to it }
+        }
+        if (runCatching { manager.addNmeaListener(sentences, main) }.getOrDefault(false)) nmea = sentences
+        val satellites = object : GnssStatus.Callback() {
+            override fun onSatelliteStatusChanged(status: GnssStatus) {
+                if (active !== run || status.satelliteCount !in 0..256) return
+                val used = (0 until status.satelliteCount).count(status::usedInFix)
+                run.lastSatelliteCount = SystemClock.elapsedRealtimeNanos() to used
+            }
+        }
+        if (runCatching { manager.registerGnssStatusCallback(satellites, main) }.getOrDefault(false)) satelliteStatus = satellites
+    }
+
+    private fun receiveLocation(run: Run, fix: Location, precise: Boolean) {
+        if (active !== run || fix.latitude !in -90.0..90.0 || fix.longitude !in -180.0..180.0 || fix.accuracy < 0f) return
+        pendingLocation?.let { previous -> main.removeCallbacks(previous); previous.run() }
+        val arrival = SystemClock.elapsedRealtimeNanos()
+        val time = fix.elapsedRealtimeNanos
+        val stable = Location(fix)
+        fun matching() = run.lastGga?.takeIf { (whenReceived, sample) ->
+            abs(arrival - whenReceived) <= 1_000_000_000L && sample.matches(stable.time, stable.latitude, stable.longitude)
+        }?.second
+        val deliver = Runnable {
+            pendingLocation = null
+            if (active === run) {
+                val used = run.lastSatelliteCount?.takeIf { abs(arrival - it.first) <= 1_000_000_000L }?.second
+                val detail = LabSensorDetails.location(stable, precise, matching(), used)
+                append(run, "location", time, listOf(stable.latitude, stable.longitude, stable.altitude,
+                    stable.speed.toDouble(), stable.accuracy.toDouble()), detail)
+            }
+        }
+        if (precise && nmea != null && matching() == null) {
+            pendingLocation = deliver
+            main.postDelayed(deliver, 240L)
+        } else deliver.run()
     }
 
     @SuppressLint("MissingPermission")
@@ -242,7 +290,13 @@ internal class LabCapture(
         active = null
         main.removeCallbacks(flush)
         sensors?.unregisterListener(this)
-        location?.let { locations?.removeUpdates(it) }
+        pendingLocation?.let(main::removeCallbacks)
+        pendingLocation = null
+        nmea?.let { callback -> runCatching { locations?.removeNmeaListener(callback) } }
+        nmea = null
+        satelliteStatus?.let { callback -> runCatching { locations?.unregisterGnssStatusCallback(callback) } }
+        satelliteStatus = null
+        location?.let { callback -> runCatching { locations?.removeUpdates(callback) } }
         location = null
         val record = audio
         audio = null
