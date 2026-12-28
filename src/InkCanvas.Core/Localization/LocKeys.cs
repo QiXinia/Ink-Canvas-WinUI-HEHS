@@ -3839,7 +3839,9 @@ public static class LocKeys
     public const string Modules_Other_Visualizer_Module_Name = "modules.other.visualizer.module.name";
     public const string Modules_Other_Visualizer_Panes_AnnotationArea = "modules.other.visualizer.panes.annotationArea";
     public const string Modules_Other_Visualizer_Panes_ChooseMedia = "modules.other.visualizer.panes.chooseMedia";
+    public const string Modules_Other_Visualizer_Panes_Current = "modules.other.visualizer.panes.current";
     public const string Modules_Other_Visualizer_Panes_Frozen = "modules.other.visualizer.panes.frozen";
+    public const string Modules_Other_Visualizer_Panes_Reference = "modules.other.visualizer.panes.reference";
     public const string Modules_Other_Visualizer_PaperScan_InvalidCorners = "modules.other.visualizer.paperScan.invalidCorners";
     public const string Modules_Other_Visualizer_Settings_Keywords = "modules.other.visualizer.settings.keywords";
     public const string Modules_Other_Visualizer_Settings_Open = "modules.other.visualizer.settings.open";
@@ -3864,6 +3866,7 @@ public static class LocKeys
     public const string Modules_Other_Visualizer_Toolbar_Mirror = "modules.other.visualizer.toolbar.mirror";
     public const string Modules_Other_Visualizer_Toolbar_Original = "modules.other.visualizer.toolbar.original";
     public const string Modules_Other_Visualizer_Toolbar_PictureMode = "modules.other.visualizer.toolbar.pictureMode";
+    public const string Modules_Other_Visualizer_Toolbar_PinComparison = "modules.other.visualizer.toolbar.pinComparison";
     public const string Modules_Other_Visualizer_Toolbar_ResetZoom = "modules.other.visualizer.toolbar.resetZoom";
     public const string Modules_Other_Visualizer_Toolbar_ResumeLive = "modules.other.visualizer.toolbar.resumeLive";
     public const string Modules_Other_Visualizer_Toolbar_ReturnToBoard = "modules.other.visualizer.toolbar.returnToBoard";
