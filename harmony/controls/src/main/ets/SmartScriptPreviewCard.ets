@@ -1,6 +1,6 @@
 import { InkStroke, Rect, SmartScriptMode, t } from '@inkcanvas/core';
 import { handwritingSample } from './HandwritingSample';
-import { SmartScriptPreviewModel } from './SmartScriptPreview';
+import { SmartScriptPreviewModel, handwritingPreviewPlacement } from './SmartScriptPreview';
 import type { SmartScriptPreviewOptions } from './SmartScriptPreview';
 import { themeTokens } from './ThemeTokens';
 
@@ -18,11 +18,11 @@ export struct SmartScriptPreviewCard {
 
   private drawPane(offset: number, width: number, strokes: InkStroke[], bounds: Rect): void {
     const context = this.context;
-    const scale = Math.min(1, (width - 16) / Math.max(1, bounds.width()), (context.height - 12) / Math.max(1, bounds.height()));
+    const placement = handwritingPreviewPlacement(bounds, width, context.height);
+    if (placement.scale <= 0) return;
     context.save();
-    context.translate(offset + width * 0.5 - bounds.centerX() * scale,
-      context.height * 0.5 - bounds.centerY() * scale);
-    context.scale(scale, scale);
+    context.translate(offset + placement.x, placement.y);
+    context.scale(placement.scale, placement.scale);
     for (const stroke of strokes) this.paint(context, stroke);
     context.restore();
   }
@@ -36,13 +36,13 @@ export struct SmartScriptPreviewCard {
       this.model = new SmartScriptPreviewModel(handwritingSample(), this.dark ? 0xFFE7F1FF : 0xFF16263B);
     }
     const sample = this.model.evaluate(this.options);
-    if (sample.bounds.isEmpty()) return;
+    if (sample.originalBounds.isEmpty()) return;
     const width = (context.width - 8) / 2;
     context.fillStyle = themeTokens(this.dark).surface;
     context.fillRect(0, 0, width, context.height);
     context.fillRect(width + 8, 0, width, context.height);
-    this.drawPane(0, width, sample.original, sample.bounds);
-    this.drawPane(width + 8, width, sample.refined, sample.bounds);
+    this.drawPane(0, width, sample.original, sample.originalBounds);
+    this.drawPane(width + 8, width, sample.refined, sample.refinedBounds);
   }
 
   build() {

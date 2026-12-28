@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { InkDocument, PressureCurve, SmartScriptMode, StrokePathMode, parseSettings, stringifySettings } from '@inkcanvas/core';
 import { handwritingSample } from '../harmony/controls/src/main/ets/HandwritingSample.ts';
 import { penDynamicsPreviewStroke } from '../harmony/controls/src/main/ets/PenPreview.ts';
-import { SmartScriptPreviewModel } from '../harmony/controls/src/main/ets/SmartScriptPreview.ts';
+import { SmartScriptPreviewModel, handwritingPreviewPlacement } from '../harmony/controls/src/main/ets/SmartScriptPreview.ts';
 import { InkController } from '../harmony/ink/src/main/ets/InkController.ts';
 
 const defaults = {
@@ -105,4 +105,31 @@ test('Harmony reuses Smart Script preview samples and geometry across resizes an
   const off = model.evaluate({ ...scriptDefaults, mode: SmartScriptMode.Off });
   assert.equal(model.evaluate({ ...scriptDefaults, mode: SmartScriptMode.Off, characterSpacing: 1.8 }), off);
   assert.equal(off.original, off.refined);
+});
+
+test('Harmony keeps original handwriting stationary and both fixed-scale previews visible at extreme settings', () => {
+  const model = new SmartScriptPreviewModel(handwritingSample(), scriptColor);
+  const original = model.evaluate({ ...scriptDefaults, mode: SmartScriptMode.Off });
+  for (const width of [92, 130, 260]) {
+    const height = 142;
+    const fixed = handwritingPreviewPlacement(original.originalBounds, width, height);
+    assert.ok(fixed.scale > 0);
+    for (const mode of [SmartScriptMode.Subtle, SmartScriptMode.Balanced, SmartScriptMode.Strong]) {
+      for (const char of [0.6, 1, 1.8]) for (const line of [0.8, 1, 2]) {
+        for (const straighten of [false, true]) for (const align of [false, true]) for (const optimizeCjk of [false, true]) {
+          const frame = model.evaluate({ ...scriptDefaults, mode, characterSpacing: char, lineSpacing: line, straighten, align, optimizeCjk });
+          const left = handwritingPreviewPlacement(frame.originalBounds, width, height);
+          const right = handwritingPreviewPlacement(frame.refinedBounds, width, height);
+          assert.deepEqual(left, fixed);
+          assert.equal(right.scale, left.scale);
+          for (const [bounds, placement] of [[frame.originalBounds, left], [frame.refinedBounds, right]]) {
+            assert.ok(bounds.Left * placement.scale + placement.x >= 0);
+            assert.ok(bounds.Top * placement.scale + placement.y >= 0);
+            assert.ok(bounds.Right * placement.scale + placement.x <= width);
+            assert.ok(bounds.Bottom * placement.scale + placement.y <= height);
+          }
+        }
+      }
+    }
+  }
 });

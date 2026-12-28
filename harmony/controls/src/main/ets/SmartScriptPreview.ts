@@ -1,5 +1,6 @@
 import { InkColor, InkStroke, Rect, SmartScriptMode, StrokeAttributes, TaperKind, refineStableSmartScriptBatch,
   smartScriptOptions } from '@inkcanvas/core';
+import { HANDWRITING_PREVIEW_HEIGHT, HANDWRITING_PREVIEW_WIDTH } from './HandwritingSample';
 
 export interface SmartScriptPreviewOptions {
   mode: SmartScriptMode;
@@ -13,7 +14,19 @@ export interface SmartScriptPreviewOptions {
 export interface SmartScriptPreviewData {
   original: InkStroke[];
   refined: InkStroke[];
-  bounds: Rect;
+  originalBounds: Rect;
+  refinedBounds: Rect;
+}
+
+export interface HandwritingPlacement {
+  scale: number;
+  x: number;
+  y: number;
+}
+
+export function handwritingPreviewPlacement(bounds: Rect, width: number, height: number): HandwritingPlacement {
+  const scale = Math.max(0, Math.min(1, (width - 12) / HANDWRITING_PREVIEW_WIDTH, (height - 8) / HANDWRITING_PREVIEW_HEIGHT));
+  return { scale: scale, x: width * 0.5 - bounds.centerX() * scale, y: height * 0.5 - bounds.centerY() * scale };
 }
 
 export class SmartScriptPreviewModel {
@@ -44,11 +57,13 @@ export class SmartScriptPreviewModel {
     const script = smartScriptOptions(options.mode, options.characterSpacing, options.lineSpacing, options.straighten,
       options.align, options.optimizeCjk);
     const refined = (options.mode === SmartScriptMode.Off ? null : refineStableSmartScriptBatch(this.original, script)) ?? this.original;
-    let bounds = this.originalBounds;
+    let refinedBounds = this.originalBounds;
     if (refined !== this.original) {
-      for (const stroke of refined) bounds = bounds.union(stroke.bounds());
+      refinedBounds = Rect.empty();
+      for (const stroke of refined) refinedBounds = refinedBounds.union(stroke.bounds());
     }
-    const frame: SmartScriptPreviewData = { original: this.original, refined: refined, bounds: bounds };
+    const frame: SmartScriptPreviewData = { original: this.original, refined: refined,
+      originalBounds: this.originalBounds, refinedBounds: refinedBounds };
     this.profile = profile;
     this.previous = frame;
     return frame;
