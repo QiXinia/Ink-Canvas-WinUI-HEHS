@@ -16,6 +16,28 @@
       {
         "name": "ohos.permission.WINDOW_TOPMOST"
       },
+      { "name": "ohos.permission.ACCELEROMETER" },
+      { "name": "ohos.permission.GYROSCOPE" },
+      {
+        "name": "ohos.permission.ACTIVITY_MOTION",
+        "reason": "$string:lab_activity_reason",
+        "usedScene": { "abilities": ["EntryAbility"], "when": "inuse" }
+      },
+      {
+        "name": "ohos.permission.APPROXIMATELY_LOCATION",
+        "reason": "$string:lab_location_reason",
+        "usedScene": { "abilities": ["EntryAbility"], "when": "inuse" }
+      },
+      {
+        "name": "ohos.permission.LOCATION",
+        "reason": "$string:lab_location_reason",
+        "usedScene": { "abilities": ["EntryAbility"], "when": "inuse" }
+      },
+      {
+        "name": "ohos.permission.MICROPHONE",
+        "reason": "$string:lab_microphone_reason",
+        "usedScene": { "abilities": ["EntryAbility"], "when": "inuse" }
+      },
       {
         "name": "ohos.permission.CAMERA",
         "reason": "$string:paper_camera_reason",

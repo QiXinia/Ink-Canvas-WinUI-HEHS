@@ -10,6 +10,7 @@
     "@inkcanvas/platform": "file:../platform",
     "@inkcanvas/ink": "file:../ink",
     "@inkcanvas/controls": "file:../controls",
-    "@inkcanvas/features": "file:../features"
+    "@inkcanvas/features": "file:../features",
+    "libinkcanvas_presentation.so": "file:./src/main/cpp/types/libinkcanvas_presentation"
   }
 }

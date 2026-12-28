@@ -362,6 +362,7 @@ export function symbolForTool(id: string): string {
   if (id === 'geometryConstruction') return 'rectangle_stack';
   if (id === 'inkCast') return 'video';
   if (id === 'shareCanvas') return 'picture';
+  if (id === 'physicsLab') return 'timer';
   if (id === 'scoreboard') return 'doc_text';
   if (id === 'saveAnnotatedPdf' || id === 'saveBoardPage' || id === 'saveBoard' || id === 'saveUink') return 'save';
   if (id === 'openBoardPage' || id === 'openBoard') return 'folder';
@@ -389,6 +390,7 @@ export function fluentCodepointForTool(id: string): number {
     case 'scoreboard': return 0xF84F; // Trophy 24
     case 'desmos': case 'calculator': return WindowsGlyph.Calculator;
     case 'countdown': return WindowsGlyph.TimerWpf;
+    case 'physicsLab': return WindowsGlyph.TimerWpf;
     case 'replay': return WindowsGlyph.ReplayWpf;
     case 'guide': return WindowsGlyph.GuideWpf;
     case 'desktopMcp': return WindowsGlyph.Agent;

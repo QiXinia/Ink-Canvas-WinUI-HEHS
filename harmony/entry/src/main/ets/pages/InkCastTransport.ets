@@ -4,6 +4,7 @@ import type { InkAction } from './InkCastAction';
 import { InkCastFrames, InkCastMediaFrames, inkCastCertificatePem, inkCastGreeting } from './InkCastWire';
 import type { InkCastInvitation, InkCastPageState, InkCastMediaPacket } from './InkCastWire';
 import { InkCastPageChannel } from './InkCastPages';
+import { INKCAST_FRAME_ACK, InkCastProjectedFrames } from './InkCastPresentationWire';
 
 // An outbound TLS connection, distinct from the legacy InkCast classroom demonstration socket.
 // The trust anchor applies only to this socket. Never fall back to plaintext or disable validation.
@@ -13,6 +14,8 @@ export class InkCastTransport {
   private frames: InkCastFrames | null = null;
   private pages: InkCastPageChannel | null = null;
   private presentation: InkCastMediaFrames | null = null;
+  private projected: InkCastProjectedFrames | null = null;
+  private presentationKind: number = 0;
   private live: boolean = false;
   private onReady: () => void;
   private finished: boolean = false;
@@ -22,18 +25,24 @@ export class InkCastTransport {
   private expires: number;
   private onNumber: (number: string) => void;
   private onEnd: (ok: boolean, action: InkAction | null) => void;
+  private onProjectFrame: (bytes: ArrayBuffer) => void;
 
   constructor(peer: InkCastInvitation, outgoing: string, onNumber: (number: string) => void,
     onEnd: (ok: boolean, action: InkAction | null) => void,
-    onPage: (state: InkCastPageState, enabled: boolean) => void, onReady: () => void = () => {}) {
+    onPage: (state: InkCastPageState, enabled: boolean) => void, onReady: () => void = () => {},
+    onProjectFrame: (bytes: ArrayBuffer) => void = () => {}) {
     if (peer.sends !== (outgoing.length > 0) || (peer.pages && peer.sends) || Date.now() >= peer.expires) {
       throw new Error('Invalid InkCast session');
     }
     this.tcp = socket.constructTLSSocketInstance();
     this.peer = peer;
     this.onReady = onReady;
+    this.onProjectFrame = onProjectFrame;
     this.live = peer.live === true;
-    if (peer.media || peer.live) {
+    this.presentationKind = peer.presentation === 'screen' ? 5 : peer.presentation === 'lab' ? 6 : 0;
+    if (peer.presentation === 'project') {
+      this.projected = new InkCastProjectedFrames();
+    } else if (peer.media || peer.live || this.presentationKind > 0) {
       this.presentation = new InkCastMediaFrames();
     } else if (peer.pages) {
       this.pages = new InkCastPageChannel((frame: string) => {
@@ -84,8 +93,14 @@ export class InkCastTransport {
   async present(packet: InkCastMediaPacket): Promise<void> {
     const presentation = this.presentation;
     if (this.finished || presentation === null || !presentation.ready || presentation.waiting) return;
+    if (this.presentationKind > 0) {
+      if (packet.header.byteLength !== 7) { this.finish(false); return; }
+      const header = new DataView(packet.header);
+      if (header.getUint8(0) !== this.presentationKind || header.getUint16(5) !== 0 ||
+        header.getUint32(1) !== packet.bytes.byteLength) { this.finish(false); return; }
+    }
     presentation.waiting = true;
-    this.deadline(this.live ? 8000 : 65000);
+    this.deadline(this.live ? 8000 : this.presentationKind > 0 ? 45000 : 65000);
     try {
       await this.tcp.send(packet.header);
       for (let offset = 0; offset < packet.bytes.byteLength && !this.finished; offset += 65536) {
@@ -145,13 +160,35 @@ export class InkCastTransport {
     if (this.finished) return;
     const pages = this.pages;
     const presentation = this.presentation;
-    if (!this.authenticated || (!pages?.approved && !presentation?.ready && Date.now() >= this.expires) ||
+    const projected = this.projected;
+    if (!this.authenticated || (!pages?.approved && !presentation?.ready && !projected?.ready && Date.now() >= this.expires) ||
       ((pages !== null || presentation !== null) && data.byteLength > 256)) {
       this.finish(false);
       return;
     }
     try {
       const bytes = new Uint8Array(data);
+      if (projected !== null) {
+        const hadNumber = projected.number.length > 0;
+        const wasReady = projected.ready;
+        const frame = projected.accept(bytes);
+        if (!hadNumber && projected.number) {
+          this.deadline(120000);
+          this.onNumber(projected.number);
+        }
+        if (!wasReady && projected.ready) {
+          this.expires = Date.now() + 1800000;
+          this.deadline(45000);
+          this.onReady();
+        }
+        if (frame !== null) {
+          this.onProjectFrame(frame);
+          projected.acknowledge();
+          this.deadline(45000);
+          await this.tcp.send(INKCAST_FRAME_ACK);
+        }
+        return;
+      }
       if (pages !== null && bytes.some((value: number): boolean => value > 127)) {
         this.finish(false);
         return;
@@ -166,12 +203,13 @@ export class InkCastTransport {
           this.onNumber(presentation.number);
         }
         if (!wasReady && presentation.ready) {
-          this.expires = Date.now() + (this.live ? 1800000 : 75000);
-          this.deadline(this.live ? 30000 : 65000);
+          this.expires = Date.now() + (this.live || this.presentationKind > 0 ? 1800000 : 75000);
+          this.deadline(this.live ? 30000 : this.presentationKind > 0 ? 45000 : 65000);
           this.onReady();
         }
         if (acknowledged) {
           if (this.live) this.deadline(12000);
+          else if (this.presentationKind > 0) this.deadline(45000);
           else this.finish(true);
         }
         return;

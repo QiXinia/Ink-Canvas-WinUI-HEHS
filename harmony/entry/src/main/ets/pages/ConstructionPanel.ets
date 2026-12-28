@@ -643,10 +643,16 @@ export struct ConstructionPanel {
     Scroll() {
       Row({ space: 4 }) {
         ForEach(CONSTRUCTION_TABS, (tab: string) => {
-          this.Chip(t('modules.geometry.workbench.' + tab), () => {
-            if (phone) this.phoneTray = !this.phoneTray || this.dockTab !== tab;
-            this.dockTab = tab;
-          }, (!phone || this.phoneTray) && this.dockTab === tab)
+          Button(t('modules.geometry.workbench.' + tab), { type: ButtonType.Normal })
+            .fontSize(14).height(42).padding({ left: 12, right: 12 }).borderRadius(10)
+            .backgroundColor((!phone || this.phoneTray) && this.dockTab === tab ? '#0765B8' :
+              (this.dark ? '#363C46' : '#EDF1F7'))
+            .fontColor((!phone || this.phoneTray) && this.dockTab === tab || this.dark ? Color.White : '#202A37')
+            .accessibilitySelected((!phone || this.phoneTray) && this.dockTab === tab).enabled(!this.busy)
+            .onClick(() => {
+              if (phone) this.phoneTray = !this.phoneTray || this.dockTab !== tab;
+              this.dockTab = tab;
+            })
         }, (tab: string) => tab)
         if (phone && this.viewWidth < 430) {
           this.Icon(t('board.toolbar.undo'), WindowsGlyph.Undo, 'undo',

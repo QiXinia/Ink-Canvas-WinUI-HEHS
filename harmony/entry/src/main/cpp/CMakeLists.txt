@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.16)
+project(inkcanvas_presentation LANGUAGES CXX)
+
+add_library(inkcanvas_presentation SHARED PresentationScreen.cpp)
+target_compile_features(inkcanvas_presentation PRIVATE cxx_std_17)
+target_link_libraries(inkcanvas_presentation PRIVATE ace_napi.z native_avscreen_capture native_media_core native_buffer)

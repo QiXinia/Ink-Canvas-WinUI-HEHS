@@ -4,6 +4,9 @@
     { "name": "EntryAbility_desc", "value": "Ink Canvas HarmonyOS" },
     { "name": "EntryAbility_label", "value": "Ink Canvas" },
     { "name": "paper_camera_reason", "value": "用于在视频展台实时预览和拍摄纸质讲义" },
-    { "name": "desktop_follow_capture_reason", "value": "读取所选窗口画面，在本机对齐随滚动或缩放移动的批注" }
+    { "name": "desktop_follow_capture_reason", "value": "读取所选窗口画面，在本机对齐随滚动或缩放移动的批注" },
+    { "name": "lab_activity_reason", "value": "用户开始计步实验时读取步数" },
+    { "name": "lab_location_reason", "value": "用户开始定位实验时读取位置、速度和高度" },
+    { "name": "lab_microphone_reason", "value": "用户开始声音实验时测量声音波形" }
   ]
 }

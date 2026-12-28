@@ -1,0 +1,41 @@
+# 移动物理实验插件的宿主接口
+
+两个宿主共用 `harmony/entry/src/main/resources/rawfile/physics/{index.html,lab.css,lab.js,signals.js,experiment.js}`。安卓在 syncInkAssets 中复制整个目录到 assets/physics。页面加载自专用的本地地址或受限的资源拦截器，禁止其他导航、外链、网络访问和任意脚本。由宿主承接权限、采样、文件、白板与跨端会话。页面在可用安全区域铺满并自带顶栏和返回，避免嵌套标题栏。入口用 `app.presentation.labTitle`。手机优先，平板左右两栏，大屏中图表优先。
+
+## 消息
+
+网页调用 `window.InkLabHost.postMessage(JSON.stringify(event))`。宿主调用 `window.InkLab.receive(event)`，event 是原生 JSON 对象，嵌入脚本时按平台 JSON 序列化并进行安全转义，不能直接拼接用户文本。第一帧 ready 后发送 configure。每种事件以 type 判别。宿主在进入后台/关闭时立刻停止采集、声音、蓝牙、网络和投屏。
+
+| 网页发出 | 宿主操作 |
+| --- | --- |
+| `{"type":"ready"}` | 回复 configure |
+| `{"type":"start","run":1,"sources":["acceleration","gyro"],"rate":50}` | 点击开始后才请求权限并启动，run 是本次数字 ID，按源分别交付批量 samples。1–200 Hz，audio 可为 8000–48000 Hz |
+| `{"type":"stop","run":1}` | 停止这个 run 的传感器和音频。切换实验及退后台也必须停 |
+| `{"type":"tone","run":1,"frequency":440,"duration":0.25,"amplitude":0.1,"endFrequency":440}` | 音频实验测量用限幅正弦信号，20–16000 Hz，最长 8 秒，默认低音量，可显式停止。与采集共用 run |
+| `{"type":"insert","png":"...","frame":{...}}` | 预览图标准 Base64 PNG 不带前缀，不超过 2 MiB，frame 同演示协议。将带科学坐标和色标的图表作为可选、可移动、可撤销对象插到当前白板，随图保存 frame，双击回编。成功切回原白板。插件不能指定文件路径 |
+| `{"type":"export","name":"data.csv","content":"..."}` | 仅 csv、json、phyphox 文本或 `{"type":"export","name":"data.xlsx","base64":"..."}` 及 zip；系统另存。限制 8 MiB，清理文件名 |
+| `{"type":"import"}` | 通过系统文件选择器打开本地 .phyphox/.json/.csv/.xml，UTF-8 文字最大 4 MiB。回复 file |
+| `{"type":"share","enabled":true,"target":"cloud","frame":{...}}` | 用户选择已登录的云账号（cloud）或配对 InkCast（lab）。只发送图表窗口，返回 sharing 或 error，不允许同意一种后切换用途。关闭为 enabled:false |
+| `{"type":"frame","frame":{...}}` | 正在分享期间最多每秒约 3 次，用 [演示协议](../presentation/README.md) 限流、丢弃旧帧。时间戳和序号不可倒退。演示暂停时保留最后一帧 |
+| `{"type":"close"}` | 返回原工作区，先释放会话。系统返回应先执行 `window.InkLab.back()`，页面会收起面板、暂停进行中的采集或请求 close |
+| `{"type":"external","action":"connect"}` | 由宿主选择用户明确指定的可信局域网 phyphox 远程实验地址，读取 /config 和 /get，转换成 frame，按 run 推送样本。无能力时在 configure 隐藏 |
+
+| 宿主发出 | 说明 |
+| --- | --- |
+| `{"type":"configure","locale":"zh-Hans","dark":false,"sources":["acceleration","gyro"],"features":["insert","export","import","tone","lab","cloud"],"frame":null}` | 列真实可请求的硬件/功能。重新打开已插入图表时传 frame。不要把测试演示当作硬件 |
+| `{"type":"samples","run":1,"source":"acceleration","rows":[[0.02,1,2,9.81],[0.04,1.1,2.1,9.8]]}` | 首列为同一 run 起点后的单调**秒**，后为数值，最多 512 行，批次间保留时间，20–50 ms 一批 |
+| `{"type":"audio","run":1,"t":0,"rate":16000,"samples":[0,0.1,-0.1]}` | PCM 单声道浮点，范围 -1 到 1，首个样本时刻 t，至多 4096 个样本 |
+| `{"type":"file","name":"sample.phyphox","content":"..."}` | 文件响应。XML 只作为不可信数据解析 |
+| `{"type":"error","run":1,"message":"…"}` | 人类可读原因，run 可选。采集失败要停，禁止伪造数据。分享未能开始另发 sharing:false |
+| `{"type":"sharing","enabled":true}` | 成功连接，断线或停止时为 false |
+| `{"type":"pause"}` | 退后台/系统中断，宿主也停止传感器 |
+| `{"type":"frame","frame":{...}}` | 外部实验/历史回读 |
+
+## 传感器列约定
+
+- `acceleration` 带 g、`linear` 去 g、`gravity` 重力，均为 x,y,z m/s²。设备坐标统一 x 向右，y 向上，z 朝观察者。
+- `gyro` 为 x,y,z rad/s，`magnetic` x,y,z µT，`rotation` 四元数 x,y,z,w，`orientation` 方位、俯仰、滚转（°）。
+- `light` lx，`proximity` cm，`pressure` hPa，`temperature` °C，`humidity` %，`steps` 累计步数。
+- `location` 纬度、经度、高度 m、速度 m/s、精度 m。仅在用户发起定位实验后申请前台权限。
+- `audio` 使用专用事件。可扩展 `bluetooth`（1–6 路数值，用户选择和授权设备），`camera`（选择区域亮度 0–1），`depth`（m）。硬件不支持时可以导入有效数据，不启动不可用来源。
+- 输出 PNG 由页面渲染。移动应用负责在后台停用采集和按权限分享。实验数据传输只含用户选中的可见曲线，默认不自动连接。

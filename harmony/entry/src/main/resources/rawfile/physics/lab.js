@@ -1,0 +1,549 @@
+(function(){
+  'use strict'
+  const S=window.InkSignals,F=window.InkFiles,$=name=>document.getElementById(name)
+  const phone=()=>matchMedia('(max-width:760px)').matches
+  const shapes={
+    back:'M20 12H4m7-7-7 7 7 7',more:'M5 12h.1M12 12h.1M19 12h.1',
+    folder:'M3 18V5h7l2 3h9v3M3 19l3-8h16l-3 8z',
+    search:'M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0zm-2 5 6 6',
+    sliders:'M3 7h9m4 0h5M3 17h4m4 0h10M16 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0zm-5 10a2 2 0 1 1-4 0 2 2 0 1 1 4 0z',
+    close:'M6 6l12 12M6 18 18 6', expand:'M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5',
+    fit:'M4 9h5V4m6 0v5h5M4 15h5v5m6 0v-5h5',
+    wave:'M2 12h3l3-8 4 16 3-13 3 5h4',data:'M3 20h18M6 16v-4m6 4V4m6 12V8',
+    trash:'M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15m-8 4v7m4-7v7',
+    share:'M3 15V4h18v11h-5M3 15h5M12 21V10m-4 4 4-4 4 4',
+    insert:'M3 18V4h18v9M3 18h9m-5 3 2-3m6 0h7m-3.5-3.5v7',
+    play:'M7 4v16l13-8z',pause:'M8 5v14M16 5v14',
+    stop:'M6 6h12v12H6z',export:'M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4',
+    motion:'M4 5h16M12 5l5 11m3 2a3 3 0 1 1-6 0 3 3 0 1 1 6 0zM4 13c0 3 2 5 5 6',
+    sound:'M3 10v4m4-8v12m5-15v18m5-14v10m4-7v4',
+    field:'M4 4v10a8 8 0 0 0 16 0V4h-5v10a3 3 0 0 1-6 0V4zM4 9h5m6 0h5',
+    raw:'M12 3v10l8 5m-8-5-8 5m8-15-2 3m2-3 2 3M4 18v-3m0 3h3m13 0h-3m3 0v-3',
+    clock:'M20 14a8 8 0 1 1-16 0 8 8 0 1 1 16 0zM12 14l3-4M10 2h4m-2 0v3m7 2 2-2',
+    tilt:'M3 18h18M3 18 18 5m-5 13a10 10 0 0 0-3-6',
+    light:'M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0zM12 2v2m0 16v2m10-10h-2M4 12H2m3-7 2 2m10 10 2 2M5 19l2-2M17 7l2-2',
+    location:'M12 22s7-8 7-13a7 7 0 0 0-14 0c0 5 7 13 7 13zm2-13a2 2 0 1 1-4 0 2 2 0 1 1 4 0z',
+    roll:'M21 12a9 9 0 1 1-3-7l2 2m0-5v5h-5m-3 3v4',
+    spring:'M5 3h14m-7 0v3l5 2-10 3 10 3-5 2v2m-3 0h6v4H9z',
+    zero:'M3 12h18M12 3v18M18 12a6 6 0 1 1-12 0 6 6 0 1 1 12 0z',
+    cloud:'M6 18a4 4 0 0 1 0-8 6 6 0 0 1 12 0 4 4 0 0 1 0 8z'
+  }
+  let zh=true,dark=false,config={sources:[],features:[]},group='all',engine,spec,data,opts={},custom=null
+  let collecting=false,waiting=false,staticData=false,sample=false,sharing=false,pending=false,run=0,seq=0
+  let hidden=new Set(),offsets=[],zoom=null,cursor=null,geometry=null,streamTimer=0,alarm=0,notifyTimer=0
+  let dirty=false,startTime=0,baseTime=0,shareTime=0,lastActivity=0,cache=null
+  const t=pair=>pair.split('|')[zh?0:1],fmt=(n,digits=4)=>S.finite(n)?String(Number(n.toPrecision(digits))):'—'
+  const has=feature=>config.features.includes(feature)
+  const palette=()=>dark?['#62b7ff','#ff9966','#64dfce','#c8a6ff','#f092b1','#f5cc71']:['#0767b6','#c35414','#00816d','#8052bd','#b43773','#937000']
+  const groups={all:'全部|All',motion:'运动|Motion',sound:'声学|Sound',field:'环境|Field',raw:'传感器|Sensors'}
+  const icon=key=>{
+    const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg'),p=document.createElementNS(ns,'path')
+    for(const [k,v] of Object.entries({viewBox:'0 0 24 24','aria-hidden':'true',fill:'none',stroke:'currentColor','stroke-width':key==='more'?3.6:1.7,'stroke-linecap':'round','stroke-linejoin':'round'}))svg.setAttribute(k,v)
+    p.setAttribute('d',shapes[key]||shapes.wave);svg.appendChild(p);return svg
+  }
+  const empty=e=>{while(e.firstChild)e.removeChild(e.firstChild)}
+  const element=(tag,text='',cls='')=>{const e=document.createElement(tag);e.textContent=text;e.className=cls;return e}
+  const action=(i,label,cb)=>{const b=element('button');if(i)b.appendChild(icon(i));b.appendChild(element('span',label));b.onclick=cb;return b}
+  const post=message=>{
+    if(!window.InkLabHost || !window.InkLabHost.postMessage) return false
+    window.InkLabHost.postMessage(JSON.stringify(message));return true
+  }
+  function notify(message){
+    $('notice').textContent=message;$('notice').hidden=false
+    clearTimeout(notifyTimer);notifyTimer=setTimeout(()=>$('notice').hidden=true,3400)
+  }
+  function capable(s){return s.sources.every(source=>config.sources.includes(source))&&(!['tone','sonar'].includes(s.id)||has('tone'))}
+  function kind(s){return s.id.endsWith('Clock')?'clock':(s.id.includes('FFT')||s.id==='spectrum')?'data':
+    (shapes[s.id]?s.id:['scope','doppler','amplitude','tone','pitch'].includes(s.id)?'wave':s.group)}
+  function translate(){
+    document.documentElement.lang=zh?'zh-Hans':'en'
+    document.documentElement.classList.toggle('dark',dark)
+    for(const el of document.querySelectorAll('[data-t]')) el.textContent=t(el.dataset.t)
+    for(const el of document.querySelectorAll('[data-label]')) {
+      const label=t(el.dataset.label);el.setAttribute('aria-label',label);el.title=label
+    }
+    $('search').placeholder=t('搜索实验或传感器|Search experiments or sensors')
+    $('search').setAttribute('aria-label',$('search').placeholder)
+    $('open').hidden=!has('import')
+    $('share').hidden=!has('lab')&&!has('cloud')
+    $('insert').hidden=!has('insert')
+  }
+  function list(){
+    empty($('groups'));empty($('listing'))
+    const query=$('search').value.trim().toLowerCase()
+    for(const [k,label] of Object.entries(groups)){
+      const b=action('',t(label),()=>{group=k;list()})
+      b.classList.toggle('active',k===group);b.setAttribute('aria-pressed',String(k===group));$('groups').appendChild(b)
+    }
+    for(const k of ['motion','sound','field','raw']){
+      if(group!=='all'&&group!==k)continue
+      const rows=S.specs.filter(s=>s.group===k && [s.id,s.zh,s.en,s.unit,...s.sources].join(' ').toLowerCase().includes(query))
+      if(!rows.length)continue
+      $('listing').appendChild(element('h3',t(groups[k])))
+      for(const s of rows.sort((a,b)=>Number(capable(b))-Number(capable(a)))){
+        const b=element('button'),glyph=element('i','','glyph')
+        glyph.appendChild(icon(kind(s)));b.appendChild(glyph)
+        b.appendChild(element('span',S.title(s,zh),'title'))
+        b.appendChild(element('span',capable(s)?S.unit(s,0):t('不可用|N/A'),'meta'))
+        b.classList.toggle('active',s===spec && !staticData)
+        b.classList.toggle('missing',!capable(s))
+        b.onclick=()=>choose(s,true)
+        $('listing').appendChild(b)
+      }
+    }
+    if(!$('listing').childNodes.length)$('listing').appendChild(element('h3',t('没有匹配的实验|No matching experiments')))
+  }
+  function defaults(s){
+    return Object.assign({},S.defaults,{rate:s.sources.includes('audio')?16000:50,delay:0,seconds:0,
+      threshold:s.id==='lightClock'?100:s.id==='motionClock'?2:s.id==='proximityClock'?3:0.12})
+  }
+  function choose(s,detail){
+    if(s===spec&&!staticData&&engine) {if(detail)document.body.classList.add('detail');return}
+    stop(true);spec=s;opts=defaults(s);staticData=false;sample=false
+    engine=new S.Engine(s,opts,zh);resetView()
+    if(detail)document.body.classList.add('detail')
+    list();render()
+  }
+  function resetView(){offsets=[];hidden.clear();zoom=null;cursor=null;cache=null;empty($('series'));data=null;baseTime=0}
+  function openData(source,isSample=false){
+    stop(true);resetView();staticData=true;sample=isSample;data=F.validate(source)
+    document.body.classList.add('detail');list();render()
+  }
+  function example(){
+    const x=Array.from({length:801},(_,i)=>i/80)
+    const y=x.map(t=>Math.sin(2*Math.PI*t/1.42)*Math.exp(-0.052*t))
+    openData({title:t('示例 · 阻尼振动|Sample · Damped oscillation'),xName:t('时间|Time'),xUnit:'s',x,
+      channels:[{name:t('位移|Displacement'),unit:'cm',values:y.map(v=>3.2*v)}]},true)
+  }
+  function closeDialog(){$('veil').hidden=true;empty($('panel'))}
+  function dialog(title) {
+    $('dialog-title').textContent=title;$('veil').hidden=false
+    empty($('panel'));$('dismiss').focus();return $('panel')
+  }
+  function showOptions(){
+    const p=dialog(t('实验参数|Experiment settings')),values={}
+    function field(label,key,min,max,step,menu){
+      const e=element('label','','field'),input=element(menu?'select':'input')
+      e.appendChild(element('span',t(label)))
+      if(menu){
+        for(const [v,l] of menu){const o=element('option',l);o.value=String(v);input.appendChild(o)}
+      }else{input.type='number';input.step=String(step);input.min=String(min);input.max=String(max);input.inputMode='decimal'}
+      input.value=opts[key];e.appendChild(input);p.appendChild(e);values[key]=[input,min,max]
+    }
+    if(spec.formula)p.appendChild(element('p',spec.formula))
+    const id=spec.id,audio=spec.sources.includes('audio')
+    if(id!=='tone'){
+      field('采样率 (Hz)|Sample rate (Hz)','rate',1,48000,1,(audio?[8000,16000,44100,48000]:[1,5,10,20,50,100,200]).map(v=>[v,v]))
+      field('延迟开始 (s)|Delay (s)','delay',0,120,1);field('定时停止 (s) · 0 关闭|Stop after (s) · 0 off','seconds',0,3600,1)
+      if(!audio)field('低通系数 · 1 关闭|Low pass · 1 off','filter',0.01,1,0.01)
+    }
+    if(['pendulum','spring','roll'].includes(id))field('测量轴|Axis','axis',-1,2,1,[[-1,t('自动|Auto')],[0,'X'],[1,'Y'],[2,'Z']])
+    if(id==='pendulum')field('摆长 (m)|Length (m)','length',0.001,100,0.001)
+    if(id==='spring')field('质量 (kg)|Mass (kg)','mass',0.001,100,0.001)
+    if(id==='roll'||id==='magRuler')field('参考距离或半径 (m)|Reference radius (m)','radius',0.0001,100,0.0001)
+    if(id==='magRuler'){field('参考场强 (µT)|Reference field (µT)','reference',0.01,100000,0.01);field('背景场 (µT)|Background (µT)','magneticOffset',0,100000,0.01)}
+    if(id==='altimeter')field('海平面气压 (hPa)|Sea-level pressure (hPa)','pressure',100,2000,0.01)
+    if(id.endsWith('Clock')||id==='collision'){field('触发阈值|Threshold','threshold',0.0001,audio?1:100000,0.01);field('最短间隔 (s)|Minimum interval (s)','debounce',0.001,60,0.01)}
+    if(id==='doppler'||id==='tone')field('基准频率 (Hz)|Reference (Hz)','baseFrequency',20,16000,1)
+    if(id==='doppler'||id==='sonar')field('声速 (m/s)|Sound speed (m/s)','soundSpeed',100,2000,1)
+    if(id==='tone'){field('结束频率 (Hz)|End frequency (Hz)','endFrequency',20,16000,1);field('时长 (s)|Duration (s)','duration',0.05,8,0.05);field('振幅|Amplitude','amplitude',0.01,0.15,0.01)}
+    if(['pitch','doppler','spectrum','correlation','magFFT','accFFT'].includes(id))
+      field('变换长度|FFT length','fft',128,16384,1,[128,256,512,1024,2048,4096,8192,16384].map(x=>[x,x]))
+    if(data && data.x.length && id!=='tone')p.appendChild(element('p',t('应用新参数将清空本次采集。|Applying new settings clears this run.')))
+    const apply=action('',t('应用|Apply'),()=>{
+      const candidate=Object.assign({},opts)
+      for(const [key,[input,min,max]] of Object.entries(values)){
+        const value=Number(input.value)
+        if(!input.value || !Number.isFinite(value)||value<min||value>max){input.focus();notify(min+' – '+max);return}
+        candidate[key]=value
+      }
+      if(id==='sonar')candidate.rate=Math.max(16000,candidate.rate)
+      if(JSON.stringify(candidate)!==JSON.stringify(opts)){opts=candidate;clearData()}
+      closeDialog()
+    })
+    apply.classList.add('primary');p.appendChild(apply)
+  }
+
+  function visible(all=false) {
+    if(!data || !data.x.length) return null
+    const [lo,hi]=(!all&&zoom)?zoom:[0,data.x.length]
+    const shown=Object.assign({},data,{x:data.x.slice(lo,hi),channels:[]})
+    data.channels.forEach((c,i)=>{
+      if(hidden.has(i))return
+      const offset=offsets[i]||0,values=c.values.slice(lo,hi)
+      shown.channels.push({name:c.name,unit:c.unit,values:offset?values.map(v=>v-offset):values,color:palette()[i]})
+    })
+    return shown
+  }
+  function wire(running=collecting) {return S.frame(visible(),++seq,running)}
+  function draw(canvas,view,print=false){
+    const w=print?1200:canvas.clientWidth,h=print?720:canvas.clientHeight
+    if(!w||!h)return
+    const ratio=print?1:Math.min(2,window.devicePixelRatio||1)
+    if(canvas.width!==Math.floor(w*ratio))canvas.width=Math.floor(w*ratio)
+    if(canvas.height!==Math.floor(h*ratio))canvas.height=Math.floor(h*ratio)
+    const g=canvas.getContext('2d')
+    if(!g)return
+    g.setTransform(ratio,0,0,ratio,0,0);g.clearRect(0,0,w,h)
+    if(!view || !view.x.length)return
+    const black=dark&&!print,ink=black?'#edf3ff':'#172234',muted=black?'#b9c8d9':'#53677b',grid=black?'#364252':'#e1e8ef'
+    const font=(n,strong=false)=>(strong?'600 ':'')+n+'px "Segoe UI", "HarmonyOS Sans", sans-serif'
+    if(print){
+      g.fillStyle='#fff';g.fillRect(0,0,w,h);g.fillStyle=ink;g.font=font(32,true)
+      g.fillText(view.title,48,56,w-96);g.font=font(19)
+      const step=Math.min(255,(w-96)/view.channels.length)
+      view.channels.forEach((c,i)=>{
+        g.fillStyle=palette()[i];g.fillRect(48+step*i,84,22,5)
+        g.fillStyle=ink;g.fillText(c.name+(c.unit?' · '+c.unit:''),80+step*i,94,step-42)
+      })
+    }
+    const left=print?108:w<400?51:68,top=print?145:28,right=w-(print?48:21),bottom=h-(print?72:39)
+    if(right<=left||bottom<=top)return
+    const {x,channels}=view
+    const xrange=S.stats(x)
+    let xmin=xrange.min,xmax=xrange.max,ymin=Infinity,ymax=-Infinity
+    if(xmax===xmin) {xmin-=0.5;xmax+=0.5}
+    for(const c of channels){const {min,max}=S.stats(c.values);ymin=Math.min(ymin,min);ymax=Math.max(ymax,max)}
+    const pad=(ymax-ymin)*0.09||Math.max(0.5,Math.abs(ymax)*0.05)
+    ymin-=pad;ymax+=pad
+    const tx=v=>left+(v-xmin)*(right-left)/(xmax-xmin),ty=v=>bottom-(v-ymin)*(bottom-top)/(ymax-ymin)
+    const line=(a,b,c,d,color,width=1)=>{g.beginPath();g.moveTo(a,b);g.lineTo(c,d);g.lineWidth=width;g.strokeStyle=color;g.stroke()}
+    const labelSize=print?18:w<400?10:12
+    g.font=font(labelSize);g.fillStyle=muted;g.textAlign='right';g.textBaseline='middle'
+    const ny=Math.max(2,Math.min(8,Math.floor((bottom-top)/(print?58:48))))
+    for(let i=0;i<=ny;i++) {
+      const v=ymin+(ymax-ymin)*i/ny,y=ty(v)
+      line(left,y,right,y,grid)
+      g.fillText(fmt(v,4),left-9,y,left-12)
+    }
+    const nx=Math.max(2,Math.min(10,Math.floor((right-left)/(print?126:78))))
+    for(let i=0;i<=nx;i++){
+      const v=xmin+(xmax-xmin)*i/nx,a=tx(v)
+      line(a,top,a,bottom,grid)
+      g.textAlign=i===nx?'right':i===0?'left':'center'
+      g.fillText(fmt(v,4),a,bottom+(print?21:13),(right-left)/nx*.92)
+    }
+    if(ymin<0&&ymax>0)line(left,ty(0),right,ty(0),muted,.8)
+    g.textAlign='left';g.fillText([...new Set(channels.map(c=>c.unit))].filter(Boolean).join('  ·  '),left,top-(print?19:14),right-left)
+    g.textAlign='center';g.fillText(view.xName+(view.xUnit?' ('+view.xUnit+')':''),(left+right)/2,h-(print?21:9),right-left)
+    g.save();g.beginPath();g.rect(left-2,top-2,right-left+4,bottom-top+4);g.clip()
+    if(view.markers) for(const t of view.markers)if(t>=xmin&&t<=xmax)line(tx(t),top,tx(t),bottom,'#e38c46',1)
+    const idx=S.indices(view,Math.max(128,Math.round((right-left)*2)))
+    let near=null
+    if(!print) {
+      geometry={left,right,xmin,xmax,tx,ty}
+      if(cursor!==null) {
+        near=0
+        for(let i=1;i<x.length;i++)if(Math.abs(x[i]-cursor)<Math.abs(x[near]-cursor))near=i
+      }
+    }
+    for(let k=0;k<channels.length;k++){
+      const c=channels[k],color=print?['#0767b6','#c35414','#00816d','#8052bd','#b43773','#937000'][k]:c.color
+      g.beginPath();g.lineWidth=print?3.5:1.9;g.strokeStyle=color;g.lineJoin='round';g.lineCap='round'
+      for(const i of idx)g.lineTo(tx(x[i]),ty(c.values[i]))
+      g.stroke()
+      if(x.length===1||near!==null){
+        const j=near||0
+        g.fillStyle=color;g.beginPath();g.arc(tx(x[j]),ty(c.values[j]),print?5:3.5,0,Math.PI*2);g.fill()
+      }
+    }
+    if(near!==null){
+      const x0=tx(x[near])
+      line(x0,top,x0,bottom,muted,1)
+      const bw=Math.min(174,right-left-6),bh=24+19*channels.length
+      const px=S.clamp(x0+12+bw>right?x0-12-bw:x0+12,left+3,right-bw-3)
+      g.fillStyle=black?'#152134ee':'#f7faffef';g.fillRect(px,top+5,bw,bh)
+      g.strokeStyle=grid;g.strokeRect(px,top+5,bw,bh)
+      g.font=font(12,true);g.fillStyle=ink;g.textAlign='left'
+      g.fillText(fmt(x[near],6)+' '+view.xUnit,px+8,top+18,bw-16)
+      channels.forEach((c,i)=>{
+        g.fillStyle=c.color
+        g.fillText(c.name+'   '+fmt(c.values[near],6)+' '+c.unit,px+8,top+37+i*19,bw-16)
+      })
+    }
+    g.restore()
+  }
+  function metric(parent,label,value,unit){
+    const e=element('div',label,'metric'),b=element('b',fmt(value,5))
+    b.appendChild(element('small',unit||''));e.appendChild(b);parent.appendChild(e)
+  }
+  function drawView(){
+    const d=visible()
+    draw($('chart'),d)
+    $('fit').hidden=!zoom&&cursor===null
+    const ready=!!(d&&d.x.length)
+    $('blank').hidden=ready
+    $('example').hidden=collecting||waiting||staticData
+    $('hint').textContent=collecting?t('正在等待传感器数据…|Waiting for samples…'):waiting?t('即将开始…|Starting soon…'):
+      spec&&capable(spec)?t('开始采集后在这里查看曲线|Start to see the graph here'):t('此设备不支持该数据源|Source unavailable on this device')
+    for(const name of ['clear','share','insert']) $(name).disabled=!ready
+    empty($('summary'));empty($('stats'))
+    if(!ready)return
+    const main=d.channels[0],stats=S.stats(main.values,d.x)
+    const metrics=(data.metrics||[]).slice(0,5)
+    if(!metrics.length)for(const c of d.channels)metrics.push([c.name,c.values[c.values.length-1],c.unit])
+    for(const a of metrics)metric($('summary'),...a)
+    for(const [label,key] of [['最小值|Min','min'],['最大值|Max','max'],['均值|Mean','mean'],['标准差|Std dev','sd'],['均方根|RMS','rms'],['斜率|Slope','slope'],['积分|Integral','area']]){
+      metric($('stats'),t(label),stats[key],'')
+    }
+  }
+  function render(){
+    if(!spec)return
+    if(!staticData)data=engine.view(collecting?12000:60000)
+    const name=staticData?data.title:S.title(spec,zh)
+    $('name').textContent=name
+    $('chart').setAttribute('aria-label',name)
+    $('state').classList.toggle('live',collecting)
+    const state=sample?t('示例数据|Sample data'):staticData?t('已载入|Loaded'):collecting?t('采集中|Recording'):waiting?t('等待开始|Waiting'):
+      data.x.length && spec.id!=='tone'?t('已暂停|Paused'):capable(spec)?t('准备就绪|Ready'):t('硬件不可用|Source unavailable')
+    $('state').textContent=state+(data.x.length?'  ·  '+(data.total||data.x.length)+t(' 个采样点| samples'):'')+
+      (data.rate>0?'  ·  '+fmt(data.rate)+' Hz':'')+(sharing?t('  ·  演示中|  ·  Presenting'):'')
+    $('settings').disabled=collecting||waiting||staticData
+    $('clear').hidden=staticData||spec.id==='tone'
+    $('run').disabled=!staticData&&!capable(spec)
+    $('run').classList.toggle('danger',collecting||waiting)
+    empty($('run'))
+    const play=spec.id==='tone'
+    $('run').appendChild(icon(staticData?'back':waiting||play&&collecting?'stop':collecting?'pause':'play'))
+    $('run').appendChild(element('span',staticData?t('返回实验|Back'):waiting?t('取消|Cancel'):collecting?play?t('停止|Stop'):t('暂停|Pause'):play?t('播放信号|Play tone'):
+      data.x.length?t('继续|Resume'):t('开始|Start')))
+    $('share').classList.toggle('on',sharing||pending)
+    $('share').querySelector('span').textContent=sharing||pending?t('停止演示|Stop'):t('演示|Present')
+    $('share').setAttribute('aria-label',$('share').querySelector('span').textContent)
+    const names=JSON.stringify(data.channels.map(c=>[c.name,c.unit]))
+    if(cache!==names){
+      cache=names;empty($('series'))
+      data.channels.forEach((c,i)=>{
+        const b=action('',c.name+(c.unit?' · '+c.unit:''),()=>{
+          if(hidden.has(i))hidden.delete(i)
+          else if(data.channels.length>hidden.size+1)hidden.add(i)
+          else return
+          b.classList.toggle('off',hidden.has(i));b.setAttribute('aria-pressed',String(!hidden.has(i)))
+          drawView()
+        })
+        b.style.setProperty('--dot',palette()[i])
+        b.setAttribute('aria-pressed',String(!hidden.has(i)))
+        $('series').appendChild(b)
+      })
+    }
+    drawView()
+  }
+  const pointers=new Map()
+  let gesture=null
+  const chart=$('chart')
+  function onZoom(factor,fraction,anchor){
+    const len=data.x.length
+    const [start,end]=zoom||[0,len]
+    const span=S.clamp(Math.round((end-start)*factor),Math.min(8,len),len)
+    const lo=S.clamp(Math.round((anchor===undefined?start+(end-start)*fraction:anchor)-span*fraction),0,len-span)
+    zoom=span===len?null:[lo,lo+span];cursor=null;drawView()
+  }
+  const px=e=>e.clientX-chart.getBoundingClientRect().left
+  const fraction=x=>S.clamp((x-geometry.left)/(geometry.right-geometry.left),0,1)
+  chart.onpointerdown=e=>{
+    if(!geometry||!data.x.length)return
+    chart.setPointerCapture(e.pointerId);pointers.set(e.pointerId,px(e))
+    const [a,b]=Array.from(pointers.values()),[lo,hi]=zoom||[0,data.x.length]
+    gesture={start:a,lo,hi,distance:b==null?0:Math.abs(a-b),anchor:lo+(hi-lo)*fraction(b==null?a:(a+b)/2)}
+  }
+  chart.onpointermove=e=>{
+    if(!pointers.has(e.pointerId)||!gesture ||!geometry)return
+    pointers.set(e.pointerId,px(e))
+    const [a,b]=Array.from(pointers.values()),g=gesture
+    if(b!=null && g.distance) {
+      zoom=[g.lo,g.hi];onZoom(g.distance/Math.max(1,Math.abs(a-b)),fraction((a+b)/2),g.anchor)
+    }else if(zoom && Math.abs(g.start-a)>8) {
+      zoom=[g.lo,g.hi];onZoom(1,fraction(a),g.anchor)
+    }else {
+      cursor=geometry.xmin+(geometry.xmax-geometry.xmin)*fraction(a);drawView()
+    }
+  }
+  chart.onpointerup=e=>{
+    if(gesture&&pointers.size===1&&Math.abs(px(e)-gesture.start)<8 && !gesture.distance)chart.onpointermove(e)
+    pointers.delete(e.pointerId);gesture=null
+  }
+  chart.onpointercancel=e=>{pointers.delete(e.pointerId);gesture=null}
+  chart.onwheel=e=>{if(!geometry||!data.x.length)return;e.preventDefault();onZoom(e.deltaY<0?.8:1.25,fraction(px(e)))}
+  $('fit').onclick=()=>{zoom=null;cursor=null;drawView()}
+
+  function stopShare(){
+    if(sharing||pending)post({type:'share',enabled:false})
+    sharing=false;pending=false;clearInterval(streamTimer)
+  }
+  function stop(all=false){
+    const active=collecting||waiting
+    clearTimeout(alarm)
+    if(collecting) {
+      post({type:'stop',run})
+      const b=engine.buffers.get(spec.sources[0])
+      if(b&&b.length)baseTime=b.at(-1)[0]+1/(engine.rate||opts.rate)
+    }
+    collecting=false;waiting=false
+    if(all)stopShare()
+    if(active&&!all)render()
+  }
+  function clearData(){
+    stop(true);staticData=false;sample=false;engine=new S.Engine(spec,opts,zh);resetView();list();render()
+  }
+  function start(){
+    if(staticData){clearData();return}
+    if(collecting||waiting){stop();return}
+    if(!capable(spec))return
+    const begin=()=>{
+      waiting=false;collecting=true;run++;startTime=performance.now();lastActivity=startTime;zoom=null;cursor=null
+      if(spec.id==='tone'){
+        post({type:'tone',run,frequency:opts.baseFrequency,endFrequency:opts.endFrequency,
+          duration:opts.duration,amplitude:opts.amplitude})
+        alarm=setTimeout(()=>stop(),opts.duration*1000+80)
+      }else{
+        post({type:'start',run,sources:spec.sources,rate:opts.rate})
+        if(opts.seconds>0)alarm=setTimeout(()=>stop(),opts.seconds*1000)
+      }
+      render()
+    }
+    if(opts.delay){waiting=true;alarm=setTimeout(begin,opts.delay*1000);render()}
+    else begin()
+  }
+  let emitted=0
+  function accept(e){
+    if(!collecting||e.run!==run)return
+    if(e.type==='samples' && Array.isArray(e.rows) && e.rows.length<=512){
+      const rows=e.rows.filter(r=>Array.isArray(r)&&Number.isFinite(r[0])).map(r=>[r[0]+baseTime,...r.slice(1)])
+      if(engine.ingest(e.source,rows)){dirty=true;lastActivity=performance.now()}
+    }
+    if(e.type==='audio'&&engine.audio(e.t+baseTime,e.rate,e.samples)){
+      dirty=true;lastActivity=performance.now()
+      if(spec.id==='sonar' && emitted!==run){
+        emitted=run
+        post({type:'tone',run,frequency:1200,endFrequency:5200,duration:0.012,amplitude:.08})
+        clearTimeout(alarm);alarm=setTimeout(()=>stop(),280)
+      }
+    }
+  }
+  function share(target){
+    closeDialog()
+    if(!has(target)||!visible()||sharing||pending)return
+    pending=true;shareTime=performance.now()
+    if(!post({type:'share',target,enabled:true,frame:wire()}))pending=false
+    render()
+  }
+  function showShare(){
+    if(sharing||pending){stopShare();render();return}
+    const p=dialog(t('演示图表|Present chart'))
+    p.appendChild(element('p',t('只发送当前图表中可见的曲线。接收端可查看数值和单位。|Only visible series, values and units are sent to the viewer.')))
+    if(has('lab'))p.appendChild(action('share',t('同传配对设备|Paired InkCast device'),()=>share('lab')))
+    if(has('cloud'))p.appendChild(action('cloud',t('云协作 · 同一账号|Cloud · Same account'),()=>share('cloud')))
+  }
+  function insert(){
+    if(!has('insert')||!visible())return
+    stop(true);render()
+    const frame=wire(false),canvas=element('canvas')
+    draw(canvas,frame,true)
+    const png=canvas.toDataURL('image/png').split(',')[1]
+    if(!png||png.length>2796200){notify(t('图表图片过大|Chart image is too large'));return}
+    post({type:'insert',frame,png})
+  }
+  function requestFile(){stop(true);render();closeDialog();post({type:'import'})}
+  function file(e){
+    try{
+      const f=F.read(e.content,e.name)
+      if(f.data)openData(f.data)
+      else if(f.spec){custom=f;choose(f.spec,true)}
+    }catch(error){
+      notify(error.message==='unsupported'?t('实验使用了暂不支持的模块，未启动采集。|This experiment requires unsupported modules. Capture was not started.'):
+        t('文件格式或数据无效，请检查后重试。|Invalid experiment file or data.'))
+    }
+  }
+  function exportData(ext){
+    try{
+      const event=F.write(visible(),ext)
+      post(event);closeDialog()
+    }catch(error){notify(error.message==='size'?t('文件超过 8 MB，请缩小图表范围。|File exceeds 8 MB. Zoom in and try again.'):t('无法导出当前数据|Unable to export data'))}
+  }
+  function options(){
+    const p=dialog(t('实验操作|Experiment actions'))
+    if(has('import'))p.appendChild(action('folder',t('打开实验或数据|Open an experiment or data'),requestFile))
+    if(has('external'))p.appendChild(action('share',t('连接远程实验|Connect to a remote experiment'),()=>{stop(true);closeDialog();post({type:'external',action:'connect'})}))
+    if(visible()){
+      p.appendChild(action('zero',offsets.length?t('取消归零|Reset offset'):t('以当前读数归零|Set current reading to zero'),()=>{
+        offsets=offsets.length?[]:data.channels.map(c=>c.values[c.values.length-1])
+        closeDialog();drawView()
+      }))
+      if(has('export')){
+        for(const ext of ['csv','xlsx','json','zip'])p.appendChild(action('export',t('导出|Export')+' · '+ext.toUpperCase(),()=>exportData(ext)))
+        if(custom&&custom.spec===spec)p.appendChild(action('export',t('导出实验定义|Export experiment definition'),()=>{
+          post({type:'export',name:'experiment.phyphox',content:custom.xml});closeDialog()
+        }))
+      }
+    }
+    p.appendChild(action('data',t('查看示例数据|View sample data'),()=>{closeDialog();example()}))
+  }
+  function back(){
+    if(!$('veil').hidden){closeDialog();return}
+    if(document.body.classList.contains('focus')){toggleFocus();return}
+    if(collecting||waiting){stop();return}
+    if(sharing||pending){stopShare();render();return}
+    if(phone() && document.body.classList.contains('detail')){document.body.classList.remove('detail');return}
+    stop(true);post({type:'close'})
+  }
+  function toggleFocus(){
+    document.body.classList.toggle('focus');requestAnimationFrame(drawView)
+  }
+  function receive(event){
+    let e=event
+    if(typeof e==='string'){try{e=JSON.parse(e)}catch(_){return}}
+    if(!e||typeof e.type!=='string')return
+    if(e.type==='configure'){
+      if(!Array.isArray(e.sources)||!Array.isArray(e.features))return
+      config=e;zh=/^zh/i.test(e.locale||'zh');dark=!!e.dark;translate()
+      if(!spec)choose(S.specs.find(s=>s.id==='acceleration'&&capable(s))||S.specs.find(capable)||S.specs[0],false)
+      else{engine.zh=zh;list();cache=null;render()}
+      if(e.frame && S.valid(e.frame,256))openData(e.frame)
+    }else if(e.type==='samples'||e.type==='audio')accept(e)
+    else if(e.type==='pause'){stop(true);render()}
+    else if(e.type==='error'){
+      if(e.run && e.run!==run)return
+      if(e.run)stop()
+      if(pending)stopShare()
+      notify(S.safe(e.message,180,t('实验被中断|Experiment interrupted')));render()
+    }else if(e.type==='file')file(e)
+    else if(e.type==='frame' && S.valid(e.frame,256)) openData(e.frame)
+    else if(e.type==='sharing'){
+      if(!pending&&!sharing){if(e.enabled)post({type:'share',enabled:false});return}
+      pending=false;sharing=e.enabled===true
+      if(!sharing)stopShare()
+      else{
+        clearInterval(streamTimer)
+        streamTimer=setInterval(()=>{
+          if(!sharing || !visible())return
+          if(!collecting&&performance.now()-shareTime<4000)return
+          post({type:'frame',frame:wire()});shareTime=performance.now()
+        },350)
+      }
+      render()
+    }
+  }
+  for(const el of document.querySelectorAll('[data-icon]'))el.insertBefore(icon(el.dataset.icon),el.firstChild)
+  $('settings').onclick=showOptions;$('actions').onclick=options;$('example').onclick=example
+  $('open').onclick=requestFile;$('insert').onclick=insert;$('share').onclick=showShare
+  $('dismiss').onclick=closeDialog;$('veil').onclick=e=>{if(e.target===$('veil'))closeDialog()}
+  $('search').oninput=list;$('expand').onclick=toggleFocus;$('back').onclick=back;$('run').onclick=start
+  $('clear').onclick=()=>{
+    const p=dialog(t('清空本次采集？|Clear this recording?'))
+    const clear=action('trash',t('清空数据|Clear recording'),()=>{clearData();closeDialog()})
+    clear.className='primary danger';p.appendChild(clear)
+  }
+  window.addEventListener('resize',()=>requestAnimationFrame(drawView))
+  document.addEventListener('visibilitychange',()=>{if(document.hidden){stop(true);render()}})
+  document.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();back()}})
+  window.addEventListener('pagehide',()=>stop(true))
+  setInterval(()=>{
+    if(dirty){dirty=false;render()}
+    if(collecting&&spec.id!=='tone'&&performance.now()-lastActivity>30000){
+      stop(true);render();notify(t('没有收到数据，已停止采集。|No samples received. Capture stopped.'))
+    }
+    if(pending&&performance.now()-shareTime>130000){stopShare();render()}
+  },100)
+  window.InkLab={receive,back}
+  if(!post({type:'ready'}))receive({type:'configure',locale:navigator.language,dark:false,sources:[],features:[]})
+})()

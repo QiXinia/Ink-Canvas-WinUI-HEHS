@@ -1,0 +1,429 @@
+import { abilityAccessCtrl, common, Permissions } from '@kit.AbilityKit';
+import { util } from '@kit.ArkTS';
+import { webview } from '@kit.ArkWeb';
+import { systemDateTime } from '@kit.BasicServicesKit';
+import { hilog } from '@kit.PerformanceAnalysisKit';
+import { DEBUG } from 'BuildProfile';
+import { fileIo, picker } from '@kit.CoreFileKit';
+import { currentLanguage, t } from '@inkcanvas/core';
+import { LabAudio, LabLocation, LabMotion, readDocumentBuffer, writeDocumentBytes } from '@inkcanvas/platform';
+import type { LabAudioSamples, LabSamples } from '@inkcanvas/platform';
+import { IconGlyph, WindowsGlyph, panelBackground } from '@inkcanvas/controls';
+import { MAX_LAB_EXPORT, MAX_LAB_FRAME, MAX_LAB_TEXT, labBase64Size, labExportName,
+  labJavaScriptValue, readLabRequest } from './LabBridgeProtocol';
+import type { LabFrame, LabRequest } from './LabBridgeProtocol';
+
+const LAB_HOST = 'inkcanvas-lab.invalid';
+const LAB_ORIGIN = 'https://' + LAB_HOST + '/';
+const LAB_INDEX = LAB_ORIGIN + 'index.html';
+const LAB_PROXY = 'InkLabHost';
+const LAB_PROXY_PERMISSION = '{"javascriptProxyPermission":{"urlPermissionList":[{"scheme":"https","host":"' +
+  LAB_HOST + '","port":"","path":""}]}}';
+const LAB_ASSETS: Map<string, string> = new Map<string, string>([
+  ['index.html', 'text/html'], ['lab.css', 'text/css'], ['lab.js', 'application/javascript'],
+  ['signals.js', 'application/javascript'], ['experiment.js', 'application/javascript']
+]);
+
+function labResource(url: string, method: string): WebResourceResponse {
+  const response = new WebResourceResponse();
+  const name = method === 'GET' && url.startsWith(LAB_ORIGIN) ? url.slice(LAB_ORIGIN.length) : '';
+  const mime = LAB_ASSETS.get(name);
+  if (mime === undefined) {
+    response.setResponseData('');
+    response.setResponseMimeType('text/plain');
+    response.setResponseCode(404);
+    response.setReasonMessage('Not Found');
+  } else {
+    response.setResponseData($rawfile('physics/' + name));
+    response.setResponseMimeType(mime);
+    response.setResponseEncoding('utf-8');
+    response.setResponseHeader([
+      { headerKey: 'Content-Security-Policy', headerValue: "default-src 'none'; script-src 'self'; " +
+        "style-src 'self' 'unsafe-inline'; img-src data: blob: 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" },
+      { headerKey: 'X-Content-Type-Options', headerValue: 'nosniff' }
+    ]);
+    response.setResponseCode(200);
+    response.setReasonMessage('OK');
+  }
+  response.setResponseIsReady(true);
+  return response;
+}
+
+export class PhysicsLabNavigation {
+  private handler: (() => void) | null = null;
+  private stopShareHandler: (() => void) | null = null;
+  bind(handler: (() => void) | null, stopShare: (() => void) | null = null): void {
+    this.handler = handler;
+    this.stopShareHandler = stopShare;
+  }
+  back(): void { this.handler?.(); }
+  sharingEnded(): void { this.stopShareHandler?.(); }
+}
+
+class LabScriptProxy {
+  receive: ((text: string) => void) | null = null;
+  postMessage(text: string): void { this.receive?.(text); }
+}
+
+interface LabConfiguration {
+  type: string;
+  locale: string;
+  dark: boolean;
+  sources: string[];
+  features: string[];
+  frame: LabFrame | null;
+}
+
+@Component
+export struct PhysicsLabPanel {
+  @Prop dark: boolean = false;
+  @Prop @Watch('visibilityChanged') inBackground: boolean = false;
+  initialFrame: LabFrame | null = null;
+  navigation: PhysicsLabNavigation = new PhysicsLabNavigation();
+  cloudShare: boolean = false;
+  lanShare: boolean = false;
+  onClose: () => void = () => {};
+  onInsert: (png: string, frame: LabFrame) => Promise<boolean> = async () => false;
+  onShare: (target: string, frame: LabFrame) => Promise<boolean> = async () => false;
+  onShareFrame: (frame: LabFrame) => void = () => {};
+  onStopShare: () => void = () => {};
+
+  @State private ready: boolean = false;
+  @State private failed: boolean = false;
+  private controller: webview.WebviewController = new webview.WebviewController();
+  private bridge: LabScriptProxy = new LabScriptProxy();
+  private motion: LabMotion = new LabMotion();
+  private audio: LabAudio = new LabAudio();
+  private location: LabLocation = new LabLocation();
+  private sources: string[] = [];
+  private visible: boolean = true;
+  private run: number = 0;
+  private generation: number = 0;
+  private toneVersion: number = 0;
+  private toneOnly: boolean = false;
+  private loadingTimeout: number = -1;
+  private transferring: boolean = false;
+  private sharing: boolean = false;
+  private shareConnecting: boolean = false;
+  private shareVersion: number = 0;
+  private lastSharedAt: number = 0;
+  private lastSharedSeq: number = 0;
+
+  aboutToAppear(): void {
+    if (DEBUG) this.motion.onDiagnostic = (source: string, delay: number, count: number) => {
+      hilog.info(0, 'InkPhysics', '%{public}s firstArrivalMs=%{public}d count=%{public}d', source, delay, count);
+    };
+    this.bridge.receive = (text: string): void => {
+      setTimeout(() => { if (this.visible) void this.handle(text); }, 0);
+    };
+    this.navigation.bind(() => this.back(), () => this.stopSharing(true));
+    this.waitForPage();
+  }
+
+  aboutToDisappear(): void {
+    this.visible = false;
+    this.navigation.bind(null);
+    clearTimeout(this.loadingTimeout);
+    this.bridge.receive = null;
+    this.stopRun();
+    this.stopSharing(false);
+    try { this.controller.deleteJavaScriptRegister(LAB_PROXY); } catch {}
+  }
+
+  private visibilityChanged(): void {
+    if (!this.inBackground) return;
+    this.stopRun();
+    this.stopSharing(true);
+    this.send(JSON.stringify({ type: 'pause' }));
+  }
+
+  private waitForPage(): void {
+    clearTimeout(this.loadingTimeout);
+    this.loadingTimeout = setTimeout(() => {
+      if (!this.ready) this.failed = true;
+    }, 6000);
+  }
+
+  private back(): void {
+    if (!this.ready || this.failed) {
+      this.onClose();
+      return;
+    }
+    void this.controller.runJavaScript('window.InkLab ? (window.InkLab.back(), true) : false')
+      .then((result: string) => { if (result !== 'true' && this.visible) this.onClose(); })
+      .catch(() => { if (this.visible) this.onClose(); });
+  }
+
+  private send(json: string): void {
+    if (!this.visible || !this.ready) return;
+    const safe = json.replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
+    void this.controller.runJavaScript('window.InkLab && window.InkLab.receive(' + safe + ')').catch(() => {});
+  }
+
+  private error(message: string, run?: number): void { this.send(JSON.stringify({ type: 'error', message, run })); }
+
+  private configure(): void {
+    this.sources = this.motion.available();
+    if (this.audio.microphoneAvailable()) this.sources.push('audio');
+    if (this.location.available()) this.sources.push('location');
+    const features = ['insert', 'export', 'import'];
+    if (this.audio.toneAvailable()) features.push('tone');
+    if (this.cloudShare) features.push('cloud');
+    if (this.lanShare) features.push('lab');
+    const configuration: LabConfiguration = { type: 'configure', locale: currentLanguage(), dark: this.dark,
+      sources: this.sources, features, frame: this.initialFrame };
+    this.send(labJavaScriptValue(configuration));
+  }
+
+  private async handle(raw: string): Promise<void> {
+    const event = readLabRequest(raw);
+    if (event === null) {
+      this.error(t('app.presentation.invalid'));
+      return;
+    }
+    if (event.type === 'ready') {
+      clearTimeout(this.loadingTimeout);
+      this.ready = true;
+      this.failed = false;
+      this.configure();
+      return;
+    }
+    if (!this.ready || this.inBackground) return;
+    try {
+      switch (event.type) {
+        case 'start': await this.startRun(event.run ?? 0, event.sources ?? [], event.rate ?? 0); break;
+        case 'stop': if (event.run === this.run) this.stopRun(); break;
+        case 'tone': await this.playTone(event); break;
+        case 'insert': await this.insert(event); break;
+        case 'import': await this.importFile(); break;
+        case 'export': await this.exportFile(event); break;
+        case 'share': await this.sharingChanged(event); break;
+        case 'frame': if (event.frame !== undefined) this.shareWindow(event.frame); break;
+        case 'close': this.stopRun(); this.stopSharing(false); this.onClose(); break;
+        default: this.error(t('app.presentation.labSourceUnavailable'), event.run); break;
+      }
+    } catch {
+      if (event.type === 'start' && event.run === this.run) this.stopRun();
+      this.error(t('app.presentation.invalid'), event.run);
+    }
+  }
+
+  private async startRun(run: number, sources: string[], rate: number): Promise<void> {
+    this.stopRun();
+    const mic = sources.includes('audio');
+    const gps = sources.includes('location');
+    if (!run || rate < (mic ? 8000 : 1) || rate > (mic ? 48000 : 200) ||
+      sources.some((source: string) => !this.sources.includes(source))) {
+      this.error(t('app.presentation.labSourceUnavailable'), run);
+      return;
+    }
+    this.run = run;
+    const generation = this.generation;
+    const permissions: Permissions[] = [];
+    if (sources.includes('steps')) permissions.push('ohos.permission.ACTIVITY_MOTION');
+    if (mic) permissions.push('ohos.permission.MICROPHONE');
+    if (gps) permissions.push('ohos.permission.APPROXIMATELY_LOCATION', 'ohos.permission.LOCATION');
+    if (permissions.length) {
+      const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
+      const request = await abilityAccessCtrl.createAtManager().requestPermissionsFromUser(context, permissions);
+      if (!this.visible || this.generation !== generation || this.inBackground) return;
+      if (permissions.some((name: Permissions, index: number) => name !== 'ohos.permission.LOCATION' &&
+        request.authResults[index] !== 0)) {
+        this.stopRun();
+        this.error(t('app.presentation.labPermissionDenied'), run);
+        return;
+      }
+    }
+    if (this.visible && !this.inBackground && this.generation === generation) {
+      const started = systemDateTime.getUptime(systemDateTime.TimeType.STARTUP, true);
+      const publishSamples = (batch: LabSamples): void => {
+        if (this.run === batch.run && !this.inBackground) this.send(JSON.stringify(batch));
+      };
+      const interrupted = (): void => {
+        if (this.generation !== generation) return;
+        this.stopRun();
+        this.error(t('app.presentation.labSourceUnavailable'), run);
+      };
+      this.motion.onNoSamples = interrupted;
+      this.motion.start(run, sources, rate, publishSamples, started);
+      if (gps) this.location.start(run, started, publishSamples, interrupted);
+      if (mic) await this.audio.startCapture(run, started, rate, (batch: LabAudioSamples) => {
+        if (this.run === batch.run && !this.inBackground) this.send(JSON.stringify(batch));
+      }, interrupted);
+    }
+  }
+
+  private stopRun(): void {
+    this.generation++;
+    this.toneVersion++;
+    this.toneOnly = false;
+    this.run = 0;
+    this.motion.stop();
+    this.location.stop();
+    void this.audio.stopCapture();
+    void this.audio.stopTone();
+  }
+
+  private async playTone(event: LabRequest): Promise<void> {
+    const run = event.run ?? 0;
+    if (!this.audio.toneAvailable()) return;
+    if (this.run !== 0 && run !== this.run && !this.toneOnly) {
+      this.error(t('app.presentation.labSourceUnavailable'), run);
+      return;
+    }
+    const standalone = this.run === 0 || this.toneOnly;
+    if (standalone) {
+      this.run = run;
+      this.toneOnly = true;
+    }
+    const version = ++this.toneVersion;
+    const frequency = event.frequency ?? 0;
+    try { await this.audio.playTone(frequency, event.endFrequency ?? frequency, event.duration ?? 0, event.amplitude ?? 0.1); }
+    finally {
+      if (standalone && version === this.toneVersion && this.run === run) {
+        this.run = 0;
+        this.toneOnly = false;
+      }
+    }
+  }
+
+  private async insert(event: LabRequest): Promise<void> {
+    if (this.transferring || event.png === undefined || event.frame === undefined || !this.frameFits(event.frame)) return;
+    this.transferring = true;
+    try {
+      if (await this.onInsert(event.png, event.frame) && this.visible) {
+        this.stopRun();
+        this.stopSharing(false);
+        this.onClose();
+      }
+    } finally { this.transferring = false; }
+  }
+
+  private async importFile(): Promise<void> {
+    if (this.transferring) return;
+    this.transferring = true;
+    let file: fileIo.File | null = null;
+    const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
+    try {
+      const target = await new picker.DocumentViewPicker(context).select({ maxSelectNumber: 1,
+        fileSuffixFilters: [t('app.presentation.labTitle').replace(/\|/g, ' ') + '|.phyphox,.json,.csv,.xml'] });
+      if (!this.visible || !target.length) return;
+      file = await fileIo.open(target[0], fileIo.OpenMode.READ_ONLY);
+      const size = (await fileIo.stat(file.fd)).size;
+      if (size < 1 || size > MAX_LAB_TEXT) throw new Error(t('app.presentation.invalid'));
+      const bytes = await readDocumentBuffer(file.fd, size, t('app.presentation.invalid'));
+      const content = util.TextDecoder.create('utf-8', { fatal: true }).decodeToString(new Uint8Array(bytes));
+      const rawName = target[0].split(/[?#]/)[0].split('/').pop() ?? '';
+      let name = rawName;
+      try { name = decodeURIComponent(rawName); } catch {}
+      name = name.replace(/[\\/:*?"<>|\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, '_').slice(0, 128);
+      this.send(JSON.stringify({ type: 'file', name, content }));
+    } finally {
+      this.transferring = false;
+      if (file !== null) await fileIo.close(file);
+    }
+  }
+
+  private async exportFile(event: LabRequest): Promise<void> {
+    if (this.transferring || typeof event.name !== 'string') return;
+    const name = labExportName(event.name);
+    if (!name) throw new Error(t('app.presentation.invalid'));
+    let data: Uint8Array;
+    if (/\.(xlsx|zip)$/i.test(name)) {
+      const base64 = event.base64 ?? '';
+      const size = labBase64Size(base64);
+      if (size < 1 || size > MAX_LAB_EXPORT || !base64.startsWith('UEs')) throw new Error(t('app.presentation.invalid'));
+      data = new util.Base64Helper().decodeSync(base64);
+    } else {
+      if (typeof event.content !== 'string' || event.content.length > MAX_LAB_EXPORT) throw new Error(t('app.presentation.invalid'));
+      data = util.TextEncoder.create('utf-8').encodeInto(event.content);
+    }
+    if (data.length < 1 || data.length > MAX_LAB_EXPORT) throw new Error(t('app.presentation.invalid'));
+    this.transferring = true;
+    try {
+      const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
+      const paths = await new picker.DocumentViewPicker(context).save({ newFileNames: [name] });
+      if (this.visible && paths.length) await writeDocumentBytes(paths[0], data);
+    } finally { this.transferring = false; }
+  }
+
+  private frameFits(frame: LabFrame): boolean {
+    return util.TextEncoder.create('utf-8').encodeInto(JSON.stringify(frame)).length <= MAX_LAB_FRAME;
+  }
+
+  private async sharingChanged(event: LabRequest): Promise<void> {
+    this.stopSharing(false);
+    const target = event.target ?? '';
+    const first = event.frame;
+    if (!event.enabled || first === undefined || !this.frameFits(first) ||
+      (target === 'cloud' ? !this.cloudShare : !this.lanShare)) {
+      this.send(JSON.stringify({ type: 'sharing', enabled: false }));
+      return;
+    }
+    const version = this.shareVersion;
+    this.shareConnecting = true;
+    let accepted = false;
+    try { accepted = await this.onShare(target, first); }
+    finally { if (version === this.shareVersion) this.shareConnecting = false; }
+    if (version !== this.shareVersion || !this.visible || this.inBackground) {
+      if (accepted) this.onStopShare();
+      return;
+    }
+    this.sharing = accepted;
+    if (accepted) {
+      this.lastSharedSeq = first.seq;
+      this.lastSharedAt = Date.now();
+    }
+    this.send(JSON.stringify({ type: 'sharing', enabled: this.sharing }));
+  }
+
+  private shareWindow(frame: LabFrame): void {
+    const now = Date.now();
+    if (this.sharing && frame.seq > this.lastSharedSeq && now - this.lastSharedAt >= 300 && this.frameFits(frame)) {
+      this.lastSharedSeq = frame.seq;
+      this.lastSharedAt = now;
+      this.onShareFrame(frame);
+    }
+  }
+
+  private stopSharing(report: boolean): void {
+    this.shareVersion++;
+    const active = this.sharing || this.shareConnecting;
+    this.sharing = false;
+    this.shareConnecting = false;
+    this.lastSharedSeq = 0;
+    this.lastSharedAt = 0;
+    if (active) this.onStopShare();
+    if (report) this.send(JSON.stringify({ type: 'sharing', enabled: false }));
+  }
+
+  build() {
+    Stack({ alignContent: Alignment.Center }) {
+      Web({ src: LAB_INDEX, controller: this.controller })
+        .width('100%').height('100%').javaScriptAccess(true).domStorageAccess(false)
+        .fileAccess(false).mixedMode(MixedMode.None)
+        .javaScriptProxy({ object: this.bridge, name: LAB_PROXY, methodList: ['postMessage'],
+          controller: this.controller, permission: LAB_PROXY_PERMISSION })
+        .onLoadIntercept((event: OnLoadInterceptEvent) => event.data.getRequestUrl() !== LAB_INDEX)
+        .onInterceptRequest((event: OnInterceptRequestEvent) =>
+          labResource(event.request.getRequestUrl(), event.request.getRequestMethod()))
+        .onErrorReceive((event: OnErrorReceiveEvent) => {
+          if (event.request.isMainFrame() && !this.ready) this.failed = true;
+        })
+      if (!this.ready || this.failed) {
+        Column({ space: 12 }) {
+          Row() {
+            IconGlyph({ symbol: 'chevron_left', fallback: '‹', size: 24, color: this.dark ? Color.White : '#172A40',
+              enabled: true, fluentCodepoint: WindowsGlyph.Back, useIconFont: true })
+          }.width(46).height(44).justifyContent(FlexAlign.Center).alignSelf(ItemAlign.Start)
+            .accessibilityRole(AccessibilityRoleType.BUTTON).accessibilityText(t('dialogs.common.back')).onClick(() => this.onClose())
+          if (this.failed) {
+            Text(t('app.presentation.labOpenFailed')).fontSize(15).fontColor(this.dark ? Color.White : '#172A40')
+          } else {
+            LoadingProgress().width(30).height(30).color('#0067C0')
+          }
+        }.width('100%').height('100%').padding(14).backgroundColor(panelBackground(this.dark, false))
+      }
+    }.width('100%').height('100%')
+  }
+}

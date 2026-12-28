@@ -1,0 +1,6 @@
+{
+  "name": "libinkcanvas_presentation.so",
+  "version": "1.0.0",
+  "description": "Ink Canvas system-authorized presentation capture",
+  "types": "./Index.d.ts"
+}

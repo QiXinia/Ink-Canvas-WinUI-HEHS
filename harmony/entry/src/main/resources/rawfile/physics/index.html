@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src data: blob: 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>Ink Canvas · Lab</title>
+  <link rel="stylesheet" href="lab.css">
+  <script defer src="signals.js"></script>
+  <script defer src="experiment.js"></script>
+  <script defer src="lab.js"></script>
+</head>
+<body>
+  <header>
+    <button id="back" class="square" data-icon="back" data-label="返回|Back"></button>
+    <h1 id="title" data-t="物理实验室|Physics lab"></h1>
+    <button id="open" data-icon="folder" data-label="打开实验或数据|Open an experiment or data"><span data-t="打开|Open"></span></button>
+    <button id="actions" class="square" data-icon="more" data-label="更多操作|More actions"></button>
+  </header>
+  <main>
+    <aside>
+      <label class="search"><i data-icon="search"></i><input type="search" id="search" autocomplete="off" autocapitalize="off"></label>
+      <nav id="groups"></nav>
+      <section id="listing"></section>
+    </aside>
+    <article>
+      <div class="instrument">
+        <div class="caption"><h2 id="name"></h2><span id="state"></span></div>
+        <div class="row">
+          <button id="settings" class="square" data-icon="sliders" data-label="实验参数|Experiment settings"></button>
+          <button id="expand" class="square" data-icon="expand" data-label="展开图表|Expand graph"></button>
+        </div>
+      </div>
+      <div id="summary"></div>
+      <div id="series"></div>
+      <section class="plot">
+        <canvas id="chart" role="img"></canvas>
+        <button id="fit" class="square" data-icon="fit" data-label="显示全部|Fit all" hidden></button>
+        <div class="blank" id="blank">
+          <i data-icon="wave"></i>
+          <strong id="hint"></strong>
+          <button id="example" data-icon="data"><span data-t="查看示例数据|View sample data"></span></button>
+        </div>
+      </section>
+      <div id="stats"></div>
+      <footer>
+        <button id="clear" class="square" data-icon="trash" data-label="清空|Clear"></button>
+        <button id="run" class="primary"></button>
+        <div class="divider"></div>
+        <button id="share" data-icon="share" data-label="演示|Present"><span data-t="演示|Present"></span></button>
+        <button id="insert" data-icon="insert" data-label="插入白板|Insert into board"><span data-t="插入白板|Insert into board"></span></button>
+      </footer>
+    </article>
+  </main>
+  <div id="veil" hidden><section role="dialog" aria-modal="true" aria-labelledby="dialog-title">
+    <div class="heading"><h2 id="dialog-title"></h2><button id="dismiss" class="square" data-icon="close" data-label="关闭|Close"></button></div>
+    <div id="panel"></div>
+  </section></div>
+  <output id="notice" role="status" hidden></output>
+</body>
+</html>

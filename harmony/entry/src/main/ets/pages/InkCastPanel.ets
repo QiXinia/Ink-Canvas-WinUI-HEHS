@@ -14,6 +14,16 @@ import { INKCAST_STOP, InkCastForeground } from './InkCastPages';
 import { InkCastTransport } from './InkCastTransport';
 import { LivePaperPreview } from './LivePaperPreview';
 import { ScanPreview } from './PaperScanModel';
+import { inkCastPresentationPacket } from './InkCastPresentationWire';
+import { PresentationScreen } from './PresentationScreen';
+import { validLabFrame } from './LabBridgeProtocol';
+import type { LabFrame } from './LabBridgeProtocol';
+
+export class InkCastLabLink {
+  private send: ((frame: LabFrame) => void) | null = null;
+  bind(handler: ((frame: LabFrame) => void) | null): void { this.send = handler; }
+  present(frame: LabFrame): void { this.send?.(frame); }
+}
 
 @Component
 export struct InkCastPanel {
@@ -24,6 +34,11 @@ export struct InkCastPanel {
   foreground: InkCastForeground = new InkCastForeground();
   onClose: () => void = () => {};
   onInsertStill: (page: ScanPreview) => Promise<boolean> = async () => false;
+  presentationOnly: string = '';
+  labFrame: LabFrame | null = null;
+  labLink: InkCastLabLink = new InkCastLabLink();
+  onLabReady: () => void = () => {};
+  onLabStopped: () => void = () => {};
   @State private status: string = '';
   @State private busy: boolean = false;
   @State private summary: string = '';
@@ -37,11 +52,18 @@ export struct InkCastPanel {
   @State private mediaMode: boolean = false;
   @State private liveMode: boolean = false;
   @State private streaming: boolean = false;
+  @State private presentationMode: string = '';
+  @State private presenting: string = '';
+  @State private projected: string = '';
+  @State private paused: boolean = false;
+  @State private screenStarted: boolean = false;
   @State private pageIndex: number = 0;
   @State private pageCount: number = 0;
   @State private pageBusy: boolean = false;
   @State private pageReady: boolean = false;
   private pagesOnly: boolean = false;
+  private chosenPresentation: string = '';
+  private screen: PresentationScreen = new PresentationScreen();
   private transport: InkCastTransport | null = null;
   private expiresTimer: number = -1;
   private target: InkDocument | null = null;
@@ -60,6 +82,7 @@ export struct InkCastPanel {
   aboutToAppear(): void {
     this.ability = this.getUIContext().getHostContext() as common.Context;
     this.ability?.eventHub.on(INKCAST_STOP, this.stopForAbility);
+    if (this.presentationOnly) this.openPairing(false, this.presentationOnly);
   }
 
   aboutToDisappear(): void {
@@ -178,6 +201,7 @@ export struct InkCastPanel {
   }
 
   private stopPairing(): void {
+    const wasLab = this.presentationOnly === 'lab' && this.pairing;
     this.foreground.release(this.stopOnHide);
     this.clearTicket();
     this.pairing = false;
@@ -188,6 +212,14 @@ export struct InkCastPanel {
     this.mediaMode = false;
     this.liveMode = false;
     this.streaming = false;
+    this.presenting = '';
+    this.projected = '';
+    this.presentationMode = '';
+    this.chosenPresentation = '';
+    this.screenStarted = false;
+    this.paused = false;
+    this.screen.stop();
+    this.labLink.bind(null);
     this.pagesOnly = false;
     this.pageIndex = 0;
     this.pageCount = 0;
@@ -197,12 +229,15 @@ export struct InkCastPanel {
     this.transport = null;
     this.busy = false;
     this.status = '';
+    if (wasLab) this.onLabStopped();
   }
 
-  private openPairing(pages: boolean): void {
+  private openPairing(pages: boolean, presentation: string = ''): void {
     this.clearPreview();
     this.pagesOnly = pages;
     this.pageMode = pages;
+    this.chosenPresentation = presentation;
+    this.presentationMode = '';
     this.pairing = true;
   }
 
@@ -214,15 +249,19 @@ export struct InkCastPanel {
     this.pageMode = this.pagesOnly;
     this.mediaMode = false;
     this.liveMode = false;
+    this.presentationMode = '';
     if (value.length === 0) return;
     try {
       const peer = parseInkCastInvitation(value);
-      if (this.pagesOnly && !peer.pages) throw new Error('Expected a page ticket');
+      if ((this.pagesOnly && !peer.pages) || (peer.presentation ?? '') !== this.chosenPresentation) {
+        throw new Error('Unexpected InkCast presentation mode');
+      }
       this.peer = peer.address + ':' + peer.port.toString();
       this.sends = peer.sends;
       this.pageMode = peer.pages;
       this.mediaMode = peer.media === true;
       this.liveMode = peer.live === true;
+      this.presentationMode = peer.presentation ?? '';
       this.expiresTimer = setTimeout(() => {
         this.clearTicket();
         this.peer = '';
@@ -320,7 +359,8 @@ export struct InkCastPanel {
     this.status = '';
     try {
       const invitation = parseInkCastInvitation(this.pairText);
-      if (invitation.pages !== this.pageMode || (invitation.media === true) !== (media !== null)) {
+      if (invitation.pages !== this.pageMode || (invitation.media === true) !== (media !== null) ||
+        (invitation.presentation ?? '') !== this.chosenPresentation) {
         throw new Error('Invalid InkCast mode');
       }
       const outgoing = invitation.sends ? this.exportText() : '';
@@ -337,9 +377,11 @@ export struct InkCastPanel {
           if (this.dismissed || !this.transferring) return;
           const controlled = this.pageIndex > 0;
           const wasLive = this.streaming;
+          const wasPresentation = this.presenting.length > 0;
           this.transport = null;
           this.stopPairing();
           if (wasLive) this.status = t('app.inkCast.liveEnded');
+          else if (wasPresentation) this.status = t('app.presentation.ended');
           else if (controlled) this.status = t('app.inkCast.pageEnded');
           else if (media !== null && ok) this.status = t('app.inkCast.receivedMedia');
           else if (!ok) this.status = t('app.inkCast.failed');
@@ -357,7 +399,19 @@ export struct InkCastPanel {
           if (this.dismissed || !this.transferring) return;
           this.number = '';
           if (invitation.live) this.streaming = true;
+          if (invitation.presentation === 'screen') this.startScreenPresentation();
+          if (invitation.presentation === 'project') this.presenting = 'project';
+          if (invitation.presentation === 'lab') {
+            this.presenting = 'lab';
+            this.labLink.bind((frame: LabFrame) => this.presentLab(frame));
+            if (this.labFrame !== null) this.presentLab(this.labFrame);
+            this.onLabReady();
+          }
           if (media !== null) void this.transport?.present(media);
+        }, (bytes: ArrayBuffer) => {
+          if (!this.dismissed && this.transferring) {
+            this.projected = 'data:image/jpeg;base64,' + new util.Base64Helper().encodeToStringSync(new Uint8Array(bytes));
+          }
         });
       this.transport = client;
       void client.connect();
@@ -367,9 +421,33 @@ export struct InkCastPanel {
     }
   }
 
+  private startScreenPresentation(): void {
+    this.presenting = 'screen';
+    this.screenStarted = false;
+    if (!this.screen.start((bytes: ArrayBuffer) => {
+      if (this.presenting !== 'screen') return;
+      this.screenStarted = true;
+      void this.transport?.present(inkCastPresentationPacket(5, bytes));
+    }, (_code: number) => {
+      this.stopPairing();
+      this.status = t('app.presentation.captureUnavailable');
+    })) {
+      this.stopPairing();
+      this.status = t('app.presentation.captureUnavailable');
+    }
+  }
+
+  private presentLab(frame: LabFrame): void {
+    if (this.presenting !== 'lab' || !validLabFrame(frame)) return;
+    const bytes = util.TextEncoder.create('utf-8').encodeInto(JSON.stringify(frame));
+    try { void this.transport?.present(inkCastPresentationPacket(6, bytes.buffer)); } catch {}
+  }
+
   @Builder
   private PairingControls() {
-    Text(t(this.mediaMode || this.liveMode ? 'app.inkCast.mediaHint' :
+    Text(t(this.chosenPresentation === 'screen' ? 'app.presentation.screenHint' :
+      this.chosenPresentation === 'project' ? 'app.presentation.projectHint' :
+      this.chosenPresentation === 'lab' ? 'app.presentation.labHint' : this.mediaMode || this.liveMode ? 'app.inkCast.mediaHint' :
       this.pageMode ? 'app.inkCast.pageHint' : 'app.inkCast.pairHint')).width('100%')
       .fontSize(14).fontColor(this.dark ? '#CBD5E1' : '#475569')
     if (!this.transferring) {
@@ -392,7 +470,7 @@ export struct InkCastPanel {
         Button(t('app.inkCast.liveStart')).width('100%').enabled(!this.busy)
           .onClick(() => { void this.startLive(); })
       } else if (!this.transferring) {
-        Button(this.pageMode ? t('app.inkCast.pageConnect') :
+        Button(this.presentationMode ? t('app.presentation.start') : this.pageMode ? t('app.inkCast.pageConnect') :
           this.sends ? t('controls.assistant.send') : t('app.inkCast.receive'))
           .width('100%').enabled(!this.busy).onClick(() => { this.transfer(); })
       }
@@ -436,9 +514,39 @@ export struct InkCastPanel {
     Text(this.peer).fontSize(13).fontColor(this.dark ? '#CBD5E1' : '#475569')
   }
 
+  @Builder
+  private PresentationControls() {
+    Row({ space: 8 }) {
+      Text(t(this.presenting === 'screen' ? 'app.presentation.screenShare' : 'app.presentation.screenReceive'))
+        .layoutWeight(1).fontSize(18).fontWeight(FontWeight.Medium).fontColor(this.dark ? Color.White : '#172033')
+      if (this.presenting === 'screen' && this.screenStarted) {
+        Button(t(this.paused ? 'app.presentation.resume' : 'app.presentation.pause')).constraintSize({ minHeight: 44 })
+          .onClick(() => {
+            this.paused = !this.paused;
+            this.screen.setPaused(this.paused);
+          })
+      }
+      Button(t('app.presentation.stop')).constraintSize({ minHeight: 44 }).onClick(() => this.stopPairing())
+    }.width('100%')
+    if (this.presenting === 'project') {
+      if (this.projected) {
+        Image(this.projected).width('100%').layoutWeight(1).objectFit(ImageFit.Contain)
+          .accessibilityText(t('app.presentation.screenReceive'))
+      } else {
+        Text(t('app.presentation.noData')).fontSize(15).fontColor(this.dark ? '#CBD5E1' : '#475569')
+          .width('100%').layoutWeight(1).textAlign(TextAlign.Center)
+      }
+    } else {
+      Text(t(this.paused ? 'app.presentation.paused' : this.screenStarted ? 'app.presentation.projecting' :
+        'app.presentation.chooseScreen')).fontSize(15).fontColor(this.dark ? '#CBD5E1' : '#475569').width('100%')
+    }
+  }
+
   build() {
     Column({ space: 12 }) {
-      if (this.streaming) {
+      if (this.presenting === 'screen' || this.presenting === 'project') {
+        this.PresentationControls()
+      } else if (this.streaming) {
         LivePaperPreview({ viewportWidth: this.viewWidth, viewportHeight: this.viewHeight,
           streamFrames: true, allowInsert: true, onStop: () => { this.stopPairing(); },
           onInsert: async (page: ScanPreview): Promise<boolean> => {
@@ -479,6 +587,12 @@ export struct InkCastPanel {
               .onClick(() => { this.openPairing(false); })
             Button(t('app.inkCast.sendMedia')).width('100%').enabled(!this.busy)
               .onClick(() => { this.openPairing(false); })
+            if (this.screen.available()) {
+              Button(t('app.presentation.screenShare')).width('100%').enabled(!this.busy)
+                .onClick(() => { this.openPairing(false, 'screen'); })
+            }
+            Button(t('app.presentation.viewWindows')).width('100%').enabled(!this.busy)
+              .onClick(() => { this.openPairing(false, 'project'); })
             Button(t('dialogs.common.import') + ' · .inkaction.json').width('100%')
               .enabled(!this.busy).onClick(() => { void this.chooseTemplate(); })
             Button(t('app.inkCast.export')).width('100%').enabled(!this.busy)
@@ -490,8 +604,9 @@ export struct InkCastPanel {
         }.width('100%')
       }.constraintSize({ maxHeight: Math.max(100, this.viewHeight * 0.84 - 80) })
       }
-    }.width(this.streaming ? '100%' : '92%').height(this.streaming ? '100%' : undefined)
-      .constraintSize({ maxWidth: this.streaming ? this.viewWidth : 500 })
+    }.width(this.streaming || this.presenting === 'project' ? '100%' : '92%')
+      .height(this.streaming || this.presenting === 'project' ? '100%' : undefined)
+      .constraintSize({ maxWidth: this.streaming || this.presenting === 'project' ? this.viewWidth : 500 })
       .padding(this.streaming ? 0 : 16).borderRadius(this.streaming ? 0 : 18)
       .backgroundColor(this.dark ? '#20242D' : '#FFFFFF')
   }

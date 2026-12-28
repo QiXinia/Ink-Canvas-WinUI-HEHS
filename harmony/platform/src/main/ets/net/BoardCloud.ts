@@ -9,6 +9,18 @@ export interface CloudBoardEntry {
   size: number;
 }
 
+export interface CloudPresentationEntry {
+  id: string;
+  kind: string;
+  title: string;
+  revision: number;
+}
+
+export interface CloudPresentationFrame {
+  revision: number;
+  data: Object | null;
+}
+
 interface UploadTicket {
   complete: boolean;
   id: string;
@@ -41,6 +53,11 @@ export class BoardCloud {
   private request: http.HttpRequest | null = null;
 
   async login(endpoint: string, email: string, password: string): Promise<CloudBoardEntry[]> {
+    await this.authenticate(endpoint, email, password);
+    return this.list();
+  }
+
+  async authenticate(endpoint: string, email: string, password: string): Promise<void> {
     this.close();
     const address = httpsUrl(endpoint);
     if (address.search) throw new Error('服务地址不能包含查询参数');
@@ -52,7 +69,74 @@ export class BoardCloud {
       throw new Error('云端登录响应无效');
     }
     this.accessToken = token as string;
-    return this.list();
+  }
+
+  async createPresentation(kind: string, title: string): Promise<CloudPresentationEntry> {
+    const name = title.trim();
+    if ((kind !== 'lab' && kind !== 'screen') || !name || Array.from(name).length > 80 ||
+      /[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/.test(name)) throw new Error('Invalid cloud presentation');
+    const request: Record<string, string> = { kind, title: name };
+    const response = await this.presentationApi('v1/presentations', http.RequestMethod.POST, request);
+    const entry = response as Object as CloudPresentationEntry;
+    if (!this.validPresentation(entry) || entry.kind !== kind || entry.revision !== 0) {
+      throw new Error('Invalid cloud presentation response');
+    }
+    return entry;
+  }
+
+  async listPresentations(): Promise<CloudPresentationEntry[]> {
+    const response = await this.presentationApi('v1/presentations', http.RequestMethod.GET);
+    const entries = response['items'] as CloudPresentationEntry[];
+    if (!Array.isArray(entries) || entries.length > 4 ||
+      entries.some((entry: CloudPresentationEntry) => !this.validPresentation(entry))) {
+      throw new Error('Invalid cloud presentation list');
+    }
+    return entries;
+  }
+
+  async pushPresentationFrame(id: string, seq: number, data: Object): Promise<number> {
+    if (!Number.isInteger(seq) || seq <= 0 || seq > 2147483647) throw new Error('Invalid presentation sequence');
+    const request: Record<string, Object> = { seq, data };
+    const path = this.presentationPath(id) + '/frame';
+    const response = await this.presentationApi(path, http.RequestMethod.POST, request);
+    const revision = response['revision'] as number;
+    if (!Number.isSafeInteger(revision) || revision <= 0) throw new Error('Invalid presentation revision');
+    return revision;
+  }
+
+  async pullPresentationFrame(id: string, after: number): Promise<CloudPresentationFrame> {
+    if (!Number.isSafeInteger(after) || after < 0) throw new Error('Invalid presentation revision');
+    const path = this.presentationPath(id) + '/frame?after=' + after.toString();
+    const response = await this.presentationApi(path, http.RequestMethod.GET);
+    const frame = response as Object as CloudPresentationFrame;
+    if (!Number.isSafeInteger(frame.revision) || frame.revision < after || frame.data === undefined) {
+      throw new Error('Invalid presentation response');
+    }
+    return frame;
+  }
+
+  async stopPresentation(id: string): Promise<void> {
+    const request: Record<string, Object> = {};
+    const response = await this.presentationApi(this.presentationPath(id) + '/stop', http.RequestMethod.POST, request);
+    if ((response['stopped'] as boolean) !== true) throw new Error('Cloud presentation did not stop');
+  }
+
+  private validPresentation(entry: CloudPresentationEntry): boolean {
+    return !!entry && typeof entry.id === 'string' && /^[a-f0-9]{32}$/.test(entry.id) &&
+      (entry.kind === 'lab' || entry.kind === 'screen') && typeof entry.title === 'string' &&
+      entry.title.length > 0 && Array.from(entry.title).length <= 80 &&
+      !/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/.test(entry.title) &&
+      Number.isSafeInteger(entry.revision) && entry.revision >= 0;
+  }
+
+  private presentationPath(id: string): string {
+    if (!/^[a-f0-9]{32}$/.test(id)) throw new Error('Invalid cloud presentation identifier');
+    return 'v1/presentations/' + id;
+  }
+
+  private presentationApi(path: string, method: http.RequestMethod, payload?: Object): Promise<Record<string, Object>> {
+    if (!this.accessToken) throw new Error('Cloud presentation is not signed in');
+    return this.api(path, method, payload, 10000);
   }
 
   async list(): Promise<CloudBoardEntry[]> {
@@ -107,13 +191,14 @@ export class BoardCloud {
     this.base = '';
   }
 
-  private async api(path: string, method: http.RequestMethod, payload?: Object): Promise<Record<string, Object>> {
+  private async api(path: string, method: http.RequestMethod, payload?: Object,
+    readTimeout?: number): Promise<Record<string, Object>> {
     if (!this.base) throw new Error('请先登录云同步');
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
     if (this.accessToken.length > 0) headers['Authorization'] = 'Bearer ' + this.accessToken;
     const response = await this.send(this.base + path, {
       method: method, header: headers, extraData: payload === undefined ? undefined : JSON.stringify(payload),
-      expectDataType: http.HttpDataType.STRING, maxLimit: 1024 * 1024
+      expectDataType: http.HttpDataType.STRING, maxLimit: 1024 * 1024, readTimeout
     });
     return JSON.parse(response as string) as Record<string, Object>;
   }

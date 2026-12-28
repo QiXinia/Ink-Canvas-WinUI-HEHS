@@ -229,10 +229,15 @@ import {
 } from './GeometryConstruction';
 import { ConstructionPanel } from './ConstructionPanel';
 import { ConstructionLabels } from './ConstructionLabels';
+import { PhysicsLabNavigation, PhysicsLabPanel } from './PhysicsLabPanel';
+import { MAX_LAB_FRAME, validLabFrame } from './LabBridgeProtocol';
+import type { LabFrame } from './LabBridgeProtocol';
+import { CloudLabPresentation } from './CloudLabPresentation';
+import { CloudPresentationLogin } from './CloudPresentationLogin';
 import { ClassroomPanel } from './ClassroomPanel';
 import { ClassroomScores } from './ClassroomMath';
 import { LotteryPanel } from './LotteryPanel';
-import { InkCastPanel } from './InkCastPanel';
+import { InkCastLabLink, InkCastPanel } from './InkCastPanel';
 import { InkCastForeground } from './InkCastPages';
 import { PdfReadingLayout, PdfStrokePart } from './PdfReadingLayout';
 import { WordEditorPanel } from './WordEditorPanel';
@@ -669,6 +674,22 @@ struct Index {
   private formulaStartY: number = 0;
   @State plotError: string = '';
   @State constructionOpen: boolean = false;
+  @State private physicsLabOpen: boolean = false;
+  @State private physicsLabAvailable: boolean = false;
+  private physicsNavigation: PhysicsLabNavigation = new PhysicsLabNavigation();
+  private physicsFrame: LabFrame | null = null;
+  private physicsEditing: BoardAsset | null = null;
+  private physicsLastTap: BoardAsset | null = null;
+  private physicsLastTapTime: number = 0;
+  @State private physicsPairing: boolean = false;
+  @State private physicsPairingVisible: boolean = false;
+  @State private physicsCloudOpen: boolean = false;
+  @State private physicsCloudBusy: boolean = false;
+  @State private physicsCloudStatus: string = '';
+  private physicsCloud: CloudLabPresentation | null = null;
+  private physicsPairFrame: LabFrame | null = null;
+  private physicsPairResult: ((value: boolean) => void) | null = null;
+  private physicsLabLink: InkCastLabLink = new InkCastLabLink();
   @State construction: GeometryConstruction = newConstruction();
   @State constructionError: string = '';
   @State constructionGroup: string = '';
@@ -939,6 +960,8 @@ struct Index {
       });
     }
     this.iconFontReady = registerInkIconFonts(this.getUIContext());
+    try { this.physicsLabAvailable = getContext(this).resourceManager.getRawFileContentSync('physics/index.html').length > 0; }
+    catch { this.physicsLabAvailable = false; }
     this.storage = new StorageService(getContext(this).filesDir);
     this.pdfBridge.sandboxDirectory = getContext(this).filesDir;
     this.mediaCache = new StorageService(getContext(this).cacheDir);
@@ -1827,6 +1850,25 @@ struct Index {
   }
 
   @Builder
+  private StartToolTile(id: string, label: string, glyph: number) {
+    Button({ type: ButtonType.Normal }) {
+      Column({ space: 5 }) {
+        if (this.iconFontReady) {
+          IconGlyph({ symbol: '', fallback: '', enabled: false, size: this.windowWidth >= 580 ? 25 : 21,
+            color: themeTokens(this.dark).textSecondary, fluentCodepoint: glyph, useIconFont: true,
+            regular: this.settings.appearance.isIconRegularStyle })
+        }
+        Text(label).fontSize(this.windowWidth >= 580 ? 15 : 14).fontWeight(FontWeight.Medium)
+          .fontColor(themeTokens(this.dark).textPrimary).textAlign(TextAlign.Center).width('100%')
+          .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
+      }.width('100%').justifyContent(FlexAlign.Center)
+    }.layoutWeight(1).height(this.windowWidth >= 580 ? 86 : 66).padding({ left: 8, right: 8 })
+      .border({ width: 1, radius: 10, color: themeTokens(this.dark).stroke })
+      .backgroundColor(themeTokens(this.dark).surfaceAlt).accessibilityText(label)
+      .onClick(() => this.handleAction(id))
+  }
+
+  @Builder
   private StartActions() {
     Stack({ alignContent: Alignment.Center }) {
       Column({ space: 10 }) {
@@ -1845,12 +1887,30 @@ struct Index {
           this.StartAction('courseware', t('board.more.openTooltip'), WindowsGlyph.OpenStrokes, true, 'PDF · Word · PowerPoint')
           this.StartAction('board', t('board.canvas.whiteboard'), WindowsGlyph.BoardWpf)
         }.width('100%').hitTestBehavior(HitTestMode.Transparent)
-        Row({ space: 10 }) {
-          this.StartAction('boardLibrary', t('app.module.library'), WindowsGlyph.Library)
-          this.StartAction('visualizer', t('modules.other.visualizer.module.name'), WindowsGlyph.Camera)
-          this.StartAction('paperScan', t('app.scan.title'), WindowsGlyph.Document)
-        }.width('100%').hitTestBehavior(HitTestMode.Transparent)
-      }.width(Math.min(540, this.windowWidth - 40)).hitTestBehavior(HitTestMode.BLOCK_HIERARCHY)
+        if (this.windowWidth >= 580) {
+          Row({ space: 10 }) {
+            this.StartToolTile('boardLibrary', t('app.module.library'), WindowsGlyph.Library)
+            this.StartToolTile('visualizer', t('modules.other.visualizer.module.name'), WindowsGlyph.Camera)
+            this.StartToolTile('paperScan', t('app.scan.title'), WindowsGlyph.Document)
+            if (this.physicsLabAvailable) {
+              this.StartToolTile('physicsLab', t('app.presentation.labTitle'), WindowsGlyph.TimerWpf)
+            }
+          }.width('100%').hitTestBehavior(HitTestMode.Transparent)
+        } else {
+          Row({ space: 10 }) {
+            this.StartToolTile('boardLibrary', t('app.module.library'), WindowsGlyph.Library)
+            this.StartToolTile('visualizer', t('modules.other.visualizer.module.name'), WindowsGlyph.Camera)
+          }.width('100%').hitTestBehavior(HitTestMode.Transparent)
+          Row({ space: 10 }) {
+            this.StartToolTile('paperScan', t('app.scan.title'), WindowsGlyph.Document)
+            if (this.physicsLabAvailable) {
+              this.StartToolTile('physicsLab', t('app.presentation.labTitle'), WindowsGlyph.TimerWpf)
+            } else {
+              Blank().layoutWeight(1)
+            }
+          }.width('100%').hitTestBehavior(HitTestMode.Transparent)
+        }
+      }.width(Math.min(660, this.windowWidth - 36)).hitTestBehavior(HitTestMode.BLOCK_HIERARCHY)
     }.width('100%').height('100%')
     .padding({ top: this.mobileWorkspace() ? 72 : 12, bottom: this.mobileWorkspace() ? 78 :
       Math.min(this.windowHeight * 0.38, this.floatingBarMargin() + Math.max(this.barFrameH, 64) + 10) })
@@ -2973,6 +3033,38 @@ struct Index {
         }.width('100%').height('100%').zIndex(1000).onClick(() => {})
       }
 
+      if (this.physicsLabOpen) {
+        PhysicsLabPanel({ dark: this.dark, inBackground: this.scanBackground, initialFrame: this.physicsFrame,
+          navigation: this.physicsNavigation, onClose: () => this.closePhysicsLab(), lanShare: true, cloudShare: true,
+          onInsert: (png: string, frame: LabFrame) => this.insertLabChart(png, frame),
+          onShare: (target: string, frame: LabFrame) => this.shareLabChart(target, frame),
+          onShareFrame: (frame: LabFrame) => {
+            this.physicsLabLink.present(frame);
+            this.physicsCloud?.present(frame);
+          },
+          onStopShare: () => this.stopLabPairing() }).zIndex(1010)
+      }
+
+      if (this.physicsPairing) {
+        Stack({ alignContent: Alignment.Center }) {
+          InkCastPanel({ dark: this.dark, controller: this.controller, viewWidth: this.windowWidth,
+            viewHeight: this.windowHeight, foreground: this.inkCastForeground, presentationOnly: 'lab',
+            labFrame: this.physicsPairFrame, labLink: this.physicsLabLink,
+            onLabReady: () => this.labPairingReady(), onLabStopped: () => this.stopLabPairing(true),
+            onClose: () => this.stopLabPairing(true) })
+        }.width('100%').height('100%').backgroundColor('#70091420').zIndex(1012).onClick(() => {})
+          .visibility(this.physicsPairingVisible ? Visibility.Visible : Visibility.Hidden)
+      }
+
+      if (this.physicsCloudOpen) {
+        Stack({ alignContent: Alignment.Center }) {
+          CloudPresentationLogin({ dark: this.dark, status: this.physicsCloudStatus, busy: this.physicsCloudBusy,
+            onStart: (endpoint: string, email: string, password: string) => {
+              void this.loginLabCloud(endpoint, email, password);
+            }, onClose: () => this.stopLabPairing(true) })
+        }.width('100%').height('100%').backgroundColor('#70091420').zIndex(1012).onClick(() => {})
+      }
+
       if (is2in1() && this.webAnnotationOpen) {
         WebAnnotationPanel({ onClose: () => { this.webAnnotationOpen = false; } })
           .zIndex(30).hitTestBehavior(HitTestMode.Default)
@@ -3262,6 +3354,7 @@ struct Index {
       if (((this.mobileWorkspace() && !this.presentationFullscreen) || this.mobileSheet.length > 0) && !this.desktopToolbarOpen &&
         !this.assistantOpen && !this.assistantLibraryOpen && !this.assistantPicture.length) {
         PhoneWorkspace({
+          physicsLabAvailable: this.physicsLabAvailable,
           dark: this.dark, useIconFont: this.iconFontReady, widthVp: this.windowWidth, heightVp: this.windowHeight,
           uiScale: this.settings.appearance.enableViewboxBlackBoardScaleTransform / 100,
           folded: this.collapsed, selected: this.shapeOpen ? 'shapes' : this.selectedId, mode: this.mode, kind: this.coursewareKind,
@@ -3659,6 +3752,7 @@ struct Index {
           this.ToolEntry(t('app.module.cloudSync'), 'boardCloud')
           this.ToolEntry(t('modules.other.visualizer.module.name'), 'visualizer')
           this.ToolEntry(t('app.scan.title'), 'paperScan')
+          if (this.physicsLabAvailable) { this.ToolEntry(t('app.presentation.labTitle'), 'physicsLab') }
           if (this.boardOpen) {
             this.ToolSection(t('app.menu.section.boardFiles'))
             this.ToolEntry(t('app.menu.openPage'), 'openBoardPage')
@@ -3899,6 +3993,8 @@ struct Index {
     if (this.aiCaptureOpen) { if (!this.aiScanning) this.aiCaptureOpen = false; return true; }
     if (this.webAnnotationOpen) { this.webAnnotationOpen = false; return true; }
     if (this.scanOpen) { this.scanBack++; return true; }
+    if (this.physicsPairingVisible || this.physicsCloudOpen) { this.stopLabPairing(true); return true; }
+    if (this.physicsLabOpen) { this.physicsNavigation.back(); return true; }
     if (this.constructionOpen) { if (!this.coursewareBusy) this.constructionOpen = false; return true; }
     if (this.changelogOpen) { this.changelogOpen = false; return true; }
     if (this.updateOpen) { this.updateOpen = false; return true; }
@@ -5712,13 +5808,13 @@ struct Index {
   }
 
   private addBoardMedia(id: string, extension: string, data: string, type: string, width: number, height: number,
-    video: boolean): void {
+    video: boolean, metadata?: string): void {
     const page = this.board.Current;
     const area = this.boardArea();
     const center = transformPointByMatrix(invertMatrix(this.controller.ViewTransform), area.centerX, area.centerY);
     const box = fitBoardMedia(width, height, center.X, center.Y, area.width, area.height, this.viewScale());
     const inserted: BoardAsset = {
-      Id: id, Name: id + '.' + extension, Data: data, ContentType: type,
+      Id: id, Name: id + '.' + extension, Data: data, ContentType: type, Metadata: metadata,
       Left: box.left, Top: box.top, Width: box.width, Height: box.height, LayerOrder: null,
       NaturalWidth: width, NaturalHeight: height, Opacity: 1, Transform: null
     };
@@ -5736,6 +5832,137 @@ struct Index {
     });
     this.boardImagesVersion++;
     this.refreshScene();
+  }
+
+  private openPhysicsLab(asset: BoardAsset | null = null): void {
+    if (!this.physicsLabAvailable) return;
+    this.physicsFrame = null;
+    this.physicsEditing = null;
+    if (asset !== null) {
+      const metadata = asset.Metadata ?? '';
+      if (!metadata.startsWith('inkcanvas.physics.v1:') || metadata.length > MAX_LAB_FRAME + 32) return;
+      try {
+        const frame = JSON.parse(metadata.slice('inkcanvas.physics.v1:'.length)) as LabFrame;
+        if (!validLabFrame(frame)) return;
+        this.physicsFrame = frame;
+        this.physicsEditing = asset;
+      } catch { return; }
+    }
+    this.physicsLabOpen = true;
+  }
+
+  private closePhysicsLab(): void {
+    this.stopLabPairing();
+    this.physicsLabOpen = false;
+    this.physicsFrame = null;
+    this.physicsEditing = null;
+  }
+
+  private shareLabChart(target: string, frame: LabFrame): Promise<boolean> {
+    if (!this.physicsLabOpen || (target !== 'lab' && target !== 'cloud') || this.scanBackground) return Promise.resolve(false);
+    this.stopLabPairing();
+    this.physicsPairFrame = frame;
+    return new Promise<boolean>((resolve) => {
+      this.physicsPairResult = resolve;
+      if (target === 'lab') {
+        this.physicsPairing = true;
+        this.physicsPairingVisible = true;
+      } else {
+        this.physicsCloudOpen = true;
+        this.physicsCloudStatus = '';
+      }
+    });
+  }
+
+  private async loginLabCloud(endpoint: string, email: string, password: string): Promise<void> {
+    const frame = this.physicsPairFrame;
+    if (!this.physicsCloudOpen || this.physicsCloudBusy || frame === null) return;
+    const session = new CloudLabPresentation();
+    this.physicsCloud = session;
+    this.physicsCloudBusy = true;
+    this.physicsCloudStatus = '';
+    session.onClosed = () => { if (this.physicsCloud === session) this.stopLabPairing(true); };
+    const ready = await session.start(endpoint, email, password, frame);
+    if (this.physicsCloud !== session) return;
+    this.physicsCloudBusy = false;
+    if (!ready) {
+      this.physicsCloud = null;
+      this.physicsCloudStatus = t('app.presentation.invalid');
+      return;
+    }
+    this.physicsCloudOpen = false;
+    const resolve = this.physicsPairResult;
+    this.physicsPairResult = null;
+    if (resolve !== null) resolve(true);
+  }
+
+  private labPairingReady(): void {
+    if (!this.physicsPairing || !this.physicsLabOpen) return;
+    this.physicsPairingVisible = false;
+    const resolve = this.physicsPairResult;
+    this.physicsPairResult = null;
+    if (resolve !== null) resolve(true);
+  }
+
+  private stopLabPairing(notify: boolean = false): void {
+    const active = (this.physicsPairing && !this.physicsPairingVisible) ||
+      (this.physicsCloud !== null && !this.physicsCloudOpen);
+    this.physicsPairing = false;
+    this.physicsPairingVisible = false;
+    this.physicsPairFrame = null;
+    this.physicsCloudOpen = false;
+    this.physicsCloudBusy = false;
+    const cloud = this.physicsCloud;
+    this.physicsCloud = null;
+    if (cloud !== null) void cloud.stop();
+    this.physicsLabLink.bind(null);
+    const resolve = this.physicsPairResult;
+    this.physicsPairResult = null;
+    if (resolve !== null) resolve(false);
+    if (notify && active && this.physicsLabOpen) this.physicsNavigation.sharingEnded();
+  }
+
+  private async insertLabChart(encoded: string, frame: LabFrame): Promise<boolean> {
+    if (!this.physicsLabOpen || this.boardFileBusy || this.controller.ActiveStroke !== null) return false;
+    const metadata = 'inkcanvas.physics.v1:' + JSON.stringify(frame);
+    const bytes = new util.Base64Helper().decodeSync(encoded);
+    if (bytes.length > this.remainingBoardBytes() || bytes.length > 2 * 1024 * 1024) return false;
+    const source = image.createImageSource(bytes.buffer);
+    try {
+      const properties = await source.getImageInfo();
+      const size = properties.size;
+      if (properties.mimeType !== 'image/png' || Math.min(size.width, size.height) < 1 ||
+        Math.max(size.width, size.height) > 4096 || size.width * size.height > 8388608 ||
+        !this.physicsLabOpen || !await this.prepareBoardInsertion()) return false;
+      const editing = this.physicsEditing;
+      if (editing === null) {
+        this.addBoardMedia('lab-' + util.generateRandomUUID(), 'png', encoded, 'image/png', size.width, size.height,
+          false, metadata);
+      } else {
+        const page = this.board.Current;
+        if (!page.Images.includes(editing)) return false;
+        const previousData = editing.Data;
+        const previousMetadata = editing.Metadata;
+        const previousWidth = editing.NaturalWidth;
+        const previousHeight = editing.NaturalHeight;
+        const redo = (): void => {
+          editing.Data = encoded;
+          editing.Metadata = metadata;
+          editing.NaturalWidth = size.width;
+          editing.NaturalHeight = size.height;
+        };
+        redo();
+        page.History.push({ name: t('app.presentation.labTitle'), redo, undo: () => {
+          editing.Data = previousData;
+          editing.Metadata = previousMetadata;
+          editing.NaturalWidth = previousWidth;
+          editing.NaturalHeight = previousHeight;
+        } });
+        this.boardImagesVersion++;
+        this.refreshScene();
+      }
+      return true;
+    } finally { await source.release(); }
   }
 
   private applyGestures(): void {
@@ -7553,7 +7780,7 @@ struct Index {
   // 画板模式（boardOpen）、PPT 模式、浮条折叠等非模态状态不在此列，画布照常可写。
   private overlayBlocksInk(): boolean {
     return this.toolsOpen || this.libraryOpen || this.mobileSheet.length > 0 || this.inkCastPanelOpen || this.constructionOpen
-      || this.scanOpen || this.plotOpen || this.formulaOpen || this.assistantLibraryOpen || this.assistantPicture.length > 0
+      || this.scanOpen || this.physicsLabOpen || this.plotOpen || this.formulaOpen || this.assistantLibraryOpen || this.assistantPicture.length > 0
       || this.assistantAttachBusy || this.cloudOpen || this.toolPresetOpen
       || this.pdfOrganizerOpen || this.pdfExportBusy
       || this.windowFollowOpen || this.mcpOpen
@@ -7829,7 +8056,20 @@ struct Index {
       }
     }
     if (type === TouchType.Up || type === TouchType.Cancel) {
+      const chart = this.dragAsset;
+      const tapped = type === TouchType.Up && Math.hypot(x - this.dragStartX, y - this.dragStartY) < 8 &&
+        chart.Metadata?.startsWith('inkcanvas.physics.v1:') === true;
       this.finishImageDrag(type === TouchType.Up);
+      if (tapped) {
+        const now = Date.now();
+        if (chart === this.physicsLastTap && now - this.physicsLastTapTime < 440) {
+          this.physicsLastTap = null;
+          this.openPhysicsLab(chart);
+        } else {
+          this.physicsLastTap = chart;
+          this.physicsLastTapTime = now;
+        }
+      } else this.physicsLastTap = null;
       return true;
     }
     return false;
@@ -11032,6 +11272,11 @@ struct Index {
     if (id === 'geometryConstruction') {
       this.toolsOpen = false;
       this.openConstruction();
+      return;
+    }
+    if (id === 'physicsLab') {
+      this.toolsOpen = false;
+      this.openPhysicsLab();
       return;
     }
     if (id === 'paperScan' || id === 'visualizer') {

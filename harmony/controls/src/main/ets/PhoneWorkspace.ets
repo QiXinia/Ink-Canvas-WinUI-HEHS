@@ -53,6 +53,7 @@ export struct PhoneWorkspace {
   @Prop selected: string = 'pen';
   @Prop allowInkCommands: boolean = true;
   @Prop allowShare: boolean = true;
+  @Prop physicsLabAvailable: boolean = false;
   @Prop canUndo: boolean = false;
   @Prop canRedo: boolean = false;
   @Prop canClear: boolean = false;
@@ -260,6 +261,9 @@ export struct PhoneWorkspace {
       tools.push(new PhoneTool('courseware', t('board.more.openTooltip'), WindowsGlyph.Pdf));
       tools.push(new PhoneTool('visualizer', t('modules.other.visualizer.module.name'), WindowsGlyph.Camera));
       tools.push(new PhoneTool('paperScan', t('app.scan.title'), WindowsGlyph.Document));
+      if (this.physicsLabAvailable) {
+        tools.push(new PhoneTool('physicsLab', t('app.presentation.labTitle'), WindowsGlyph.TimerWpf));
+      }
       if (this.mode === 'board') {
         tools.push(new PhoneTool('boardFormula', t('board.aiCard.latexLabel'), 0));
         tools.push(new PhoneTool('insertImage', t('board.more.insertImage'), WindowsGlyph.InsertMedia));

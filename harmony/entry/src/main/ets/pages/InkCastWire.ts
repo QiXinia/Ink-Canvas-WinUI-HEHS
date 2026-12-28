@@ -8,6 +8,7 @@ export interface InkCastInvitation {
   pages: boolean;
   media?: boolean;
   live?: boolean;
+  presentation?: string;
   expires: number;
   certificate: string;
   token: string;
@@ -20,8 +21,10 @@ function guard(valid: boolean): void {
 export function parseInkCastInvitation(text: string, now: number = Date.now()): InkCastInvitation {
   guard(text.length >= 64 && text.length <= 2048);
   const parts = text.trim().split('|');
+  const mode = parts[1];
+  const presentation = mode === 'screen' || mode === 'project' || mode === 'lab';
   guard(parts.length === 7 && parts[0] === 'INKCAST2' &&
-    (parts[1] === 'push' || parts[1] === 'pull' || parts[1] === 'pages' || parts[1] === 'media' || parts[1] === 'live'));
+    (mode === 'push' || mode === 'pull' || mode === 'pages' || mode === 'media' || mode === 'live' || presentation));
   const address = parts[2];
   const octets = address.split('.');
   guard(octets.length === 4);
@@ -38,11 +41,13 @@ export function parseInkCastInvitation(text: string, now: number = Date.now()): 
   guard(/^[A-Za-z0-9_-]{32}$/.test(parts[5]) && /^[A-Za-z0-9_-]{256,1536}$/.test(parts[6]));
   const certificate = parts[6].replace(/-/g, '+').replace(/_/g, '/');
   guard(certificate.length % 4 !== 1);
-  return {
-    address, port, sends: parts[1] === 'push', pages: parts[1] === 'pages',
-    media: parts[1] === 'media', live: parts[1] === 'live', expires,
+  const invitation: InkCastInvitation = {
+    address, port, sends: mode === 'push', pages: mode === 'pages',
+    media: mode === 'media', live: mode === 'live', expires,
     certificate: certificate + '='.repeat((4 - certificate.length % 4) % 4), token: parts[5]
   };
+  if (presentation) invitation.presentation = mode;
+  return invitation;
 }
 
 export function inkCastCertificatePem(peer: InkCastInvitation): string {
@@ -53,7 +58,9 @@ export function inkCastCertificatePem(peer: InkCastInvitation): string {
 
 export function inkCastGreeting(peer: InkCastInvitation): string {
   guard(!(peer.pages && peer.sends));
-  const mode = peer.live ? 'live' : peer.media ? 'media' : peer.pages ? 'pages' : peer.sends ? 'push' : 'pull';
+  const mode = peer.presentation ?? (peer.live ? 'live' : peer.media ? 'media' : peer.pages ? 'pages' : peer.sends ? 'push' : 'pull');
+  guard(peer.presentation === undefined || peer.presentation === 'screen' || peer.presentation === 'project' ||
+    peer.presentation === 'lab');
   return JSON.stringify({ Version: 2, Type: 'pair', Mode: mode, Token: peer.token }) + '\n';
 }
 
