@@ -188,6 +188,8 @@ internal static class InkCastRegression
                 var station = await OpenStationAsync();
                 using var lifetime = new CancellationTokenSource(TimeSpan.FromMinutes(30));
                 station.Closed += (_, _) => lifetime.Cancel();
+                string videoMode = Environment.GetEnvironmentVariable(InkCastVideoFixture.Variable);
+                using var video = videoMode is "screen" or "project" ? new InkCastVideoFixture(shell, station, videoMode) : null;
                 string lastTransfer = null;
                 try
                 {
@@ -203,24 +205,29 @@ internal static class InkCastRegression
                         try
                         {
                             string request = await ReadLineAsync(pipe, query.Token);
-                            string ticket = FieldOf<TextBlock>(station, "_pairingText").Text;
-                            string[] parts = ticket.Split('|');
                             string answer = "";
-                            if (parts is ["INKCAST2", _, "127.0.0.1", var port, var expires, _, _])
+                            if (video is not null && (request is "video-status" or "video-advance"))
+                                answer = video.Reply(request);
+                            else if (request is "port" or "ticket" or "number")
                             {
-                                if (request == "port") answer = port;
-                                if (request == "ticket" && lastTransfer != port + expires)
+                                string ticket = FieldOf<TextBlock>(station, "_pairingText").Text;
+                                string[] parts = ticket.Split('|');
+                                if (parts is ["INKCAST2", var mode, "127.0.0.1", var port, var expires, _, _] && (video is null || mode == video.Mode))
                                 {
-                                    lastTransfer = port + expires;
-                                    answer = ticket;
+                                    if (request == "port") answer = port;
+                                    if (request == "ticket" && lastTransfer != port + expires)
+                                    {
+                                        lastTransfer = port + expires;
+                                        answer = ticket;
+                                    }
                                 }
+                                else if (request == "number" && FieldOf<Button>(station, "_allow").Visibility == Visibility.Visible)
+                                {
+                                    string number = FieldOf<TextBlock>(station, "_number").Text;
+                                    if (number.Length == 6 && number.All(char.IsAsciiDigit)) answer = number;
+                                }
+                                Array.Clear(parts);
                             }
-                            else if (request == "number" && FieldOf<Button>(station, "_allow").Visibility == Visibility.Visible)
-                            {
-                                string number = FieldOf<TextBlock>(station, "_number").Text;
-                                if (number.Length == 6 && number.All(char.IsAsciiDigit)) answer = number;
-                            }
-                            Array.Clear(parts);
                             var response = Encoding.ASCII.GetBytes(answer + '\n');
                             try { await pipe.WriteAsync(response, query.Token); }
                             finally { Array.Clear(response); }
@@ -284,6 +291,7 @@ internal static class InkCastRegression
     private static async Task CheckPresentationAsync(Window station, ShellController shell, string directory,
         Action<bool, string> check, bool live, bool screen = false)
     {
+        using var fixture = screen ? new InkCastVideoFixture(shell, station, "screen") : null;
         static T Field<T>(Window window, string name) =>
             (T)window.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window);
         await Until(() => station.Content is FrameworkElement { ActualWidth: > 0 });
@@ -339,6 +347,12 @@ internal static class InkCastRegression
             check(insert.IsEnabled && surface.IsHitTestVisible, "freezing enables ink and whiteboard insertion");
             await SendFrameAsync(first);
             check(ReferenceEquals(frozenFrame, Field<object>(viewer, "_frame")), "incoming frames do not move the frozen surface");
+            if (fixture is not null)
+            {
+                using var status = JsonDocument.Parse(fixture.Reply("video-status"));
+                check(status.RootElement.GetProperty("DisplayedFrames").GetInt32() == 2,
+                    "screen diagnostics count only frames actually displayed by WinUI");
+            }
         }
         var controller = Field<InkController>(viewer, "_controller");
         var pointer = new OverlayPointer(781, 150, 140, 0.5f, 0, 0, OverlayPointerKind.Mouse, 0);
@@ -355,6 +369,12 @@ internal static class InkCastRegression
             !board.CurrentImages.Last().Data.AsSpan().SequenceEqual(first), "inserted image contains a rendered copy");
         if (screen) Invoke(Field<Button>(viewer, "_disconnect"));
         viewer.Close();
+        if (fixture is not null)
+        {
+            await Until(() => VideoStatus(fixture, "PictureCleared") && !VideoStatus(fixture, "PairingOrActive"));
+            check(VideoStatus(fixture, "ViewerWasClosed") && !VideoStatus(fixture, "HasPicture"),
+                "screen diagnostics verify viewer and picture cleanup after stopping");
+        }
         if (live)
         {
             try { check(await read.ReadLineAsync(limit.Token) is null, $"disconnect closes the {mode} transport"); }
@@ -567,6 +587,12 @@ internal static class InkCastRegression
 
     private static async Task CheckProjectionAsync(Window station, ShellController shell, Action<bool, string> check)
     {
+        check(shell.Services.Board.InsertPageAfterCurrent(), "projection diagnostics open a fresh synthetic page");
+        await Until(() => shell.MainBoardWindow is { AvailableForPageControl: true, BusyForPageControl: false });
+        using var fixture = new InkCastVideoFixture(shell, station, "project");
+        using (var beforeApproval = JsonDocument.Parse(fixture.Reply("video-advance")))
+            check(beforeApproval.RootElement.GetProperty("Phase").GetInt32() == 1,
+                "the fixture cannot advance before a native projection is approved");
         Start(station, "app.presentation.project");
         Button boardChoice = null;
         await Until(() => (boardChoice = VisualTreeHelper.GetOpenPopupsForXamlRoot(((FrameworkElement)station.Content).XamlRoot)
@@ -575,15 +601,11 @@ internal static class InkCastRegression
         Invoke(boardChoice);
         using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(25));
         await using var stream = await ApproveAsync(station, "project", check, limit.Token);
-        var board = shell.Services.Board;
-        var window = shell.MainBoardWindow;
         var first = await ReceiveAsync();
-        var ink = board.Current;
+        using (var advanced = JsonDocument.Parse(fixture.Reply("video-advance")))
+            check(advanced.RootElement.GetProperty("Phase").GetInt32() == 2,
+                "the isolated fixture advances to its second board drawing after approval");
         byte[] changed = null;
-        var pen = new InkStroke(new StrokeAttributes { Color = new InkColor(255, 215, 64, 47), BaseWidth = 22 });
-        pen.AddPoint(60, 45); pen.AddPoint(325, 245); pen.AddPoint(630, 75); pen.Complete();
-        ink.Document.Add(pen);
-        window.PresentationSurface.InvalidateMeasure();
         for (int attempt = 0; attempt < 6; attempt++)
         {
             changed = await ReceiveAsync();
@@ -597,6 +619,10 @@ internal static class InkCastRegression
         check(held.AsSpan().SequenceEqual(heldAgain), "pausing retains the last projected frame");
         check(!changed.AsSpan().SequenceEqual(heldAgain), "the paused JPEG includes a sharing status for the receiving device");
         check(FieldOf<TextBlock>(station, "_peer").Text == Loc.T("app.presentation.paused"), "projection shows a paused sharing indicator");
+        using (var paused = JsonDocument.Parse(fixture.Reply("video-advance")))
+            check(paused.RootElement.GetProperty("Paused").GetBoolean() && paused.RootElement.GetProperty("Phase").GetInt32() == 2,
+                "the fixture stays on the displayed frame while native projection is paused");
+        fixture.Dispose();
         shell.ToggleBoard();
         await Until(() => FieldOf<TextBlock>(station, "_status").Text == Loc.T("app.presentation.captureUnavailable"));
         try { check(await ReadLineAsync(stream, limit.Token) is null, "closing the projected board revokes a paused projection"); }
@@ -614,6 +640,12 @@ internal static class InkCastRegression
             await stream.WriteAsync("{\"Version\":2,\"Type\":\"received\"}\n"u8.ToArray(), limit.Token);
             return jpeg;
         }
+    }
+
+    private static bool VideoStatus(InkCastVideoFixture fixture, string field)
+    {
+        using var state = JsonDocument.Parse(fixture.Reply("video-status"));
+        return state.RootElement.GetProperty(field).GetBoolean();
     }
 
     private static async Task CheckChartInputAsync(Window viewer, Action<bool, string> check)
