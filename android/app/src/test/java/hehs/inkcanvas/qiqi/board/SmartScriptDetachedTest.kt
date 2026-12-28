@@ -3,6 +3,7 @@ package hehs.inkcanvas.qiqi.board
 import java.io.File
 import kotlin.math.abs
 import org.json.JSONObject
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -71,6 +72,45 @@ class SmartScriptDetachedTest {
         for (formatted in listOf(compact, wide)) {
             val wordGap = formatted.drop(word.size).minOf { it.bounds.left } - formatted.take(word.size).maxOf { it.bounds.right }
             assertTrue("The two English words remain distinct at both spacing settings", wordGap > 28f)
+        }
+    }
+
+    @Test fun mixedScriptSpacingProgressesThroughAll25SliderSteps() {
+        val pairs = fixture.getJSONArray("betweenGlyphs").let { entries ->
+            List(entries.length()) { index -> entries.getJSONArray(index).let { it.getInt(0) to it.getInt(1) } }
+        }
+        val failures = mutableListOf<String>()
+        for (scale in listOf(.5f, 1f, 2f)) {
+            val original = handwriting(scale)
+            for (mode in listOf(SmartScriptMode.BALANCED, SmartScriptMode.STRONG, null)) {
+                val distances = (60..180 step 5).map { percentage ->
+                    val spacing = percentage / 100f
+                    val result = if (mode == null) manualSpacing(original, spacing) else apply(original, mode, spacing)
+                    pairs.map { (left, right) -> distance(result, left, right) / scale }
+                }
+                for ((index, pair) in pairs.withIndex()) {
+                    val values = distances.map { it[index] }
+                    val regressions = values.zipWithNext().mapIndexedNotNull { step, (previous, next) ->
+                        if (next >= previous - .002f) null else "${60 + step * 5}%→${65 + step * 5}%: $previous→$next"
+                    }
+                    if (regressions.isNotEmpty()) failures += "$scale ${mode ?: "Spacing only"} $pair: ${regressions.joinToString()}"
+                }
+            }
+        }
+        assertTrue(failures.joinToString("\n"), failures.isEmpty())
+    }
+
+    @Test fun capitalLetterBarsStayInTheStemGlyphAtThreeScales() {
+        for (scale in listOf(.5f, 1f, 2f)) {
+            val original = handwriting(scale)
+            for (mode in listOf(SmartScriptMode.BALANCED, SmartScriptMode.STRONG, null)) {
+                val owners = HashMap<String, String>()
+                if (mode == null) SmartScriptEngine.adjustSpacing(original, 1.4f, null, true, owners)
+                else SmartScriptEngine.refine(original, SmartScriptSettings(mode, characterSpacing = 1.4f).options(), owners)
+                val stem = owners.getValue("sample-8")
+                assertEquals("$scale ${mode ?: "Spacing only"}", setOf("sample-7", "sample-8", "sample-9"),
+                    owners.filterValues { it == stem }.keys)
+            }
         }
     }
 

@@ -17,13 +17,8 @@ internal object SmartScriptSpacing {
                 glyphs[i].script == HandwritingScript.LATIN) .045f else .06f)
             val minimumStep = .12f * cell
             val blended = if (manual) {
-                val base = maxOf(minimumStep, gap)
-                val correction = (1f - abs(spacing - 1f) / .15f).coerceAtLeast(0f)
-                val delta = if (correction > 0f) {
-                    val optical = pairGap(glyphs[i - 1], glyphs[i], gap, cell, latin, 1f, safe)
-                    correction * (optical - base).coerceIn(-.1f * base, .1f * base)
-                } else 0f
-                maxOf(1.5f, base * spacing + delta)
+                // Manual spacing has an exact 100% reset to the original gap.
+                maxOf(minOf(gap, 1.5f), gap + (spacing - 1f) * maxOf(gap, minimumStep))
             } else {
                 val optical = pairGap(glyphs[i - 1], glyphs[i], gap, cell, latin, 1f, safe)
                 val baseline = gap + (optical - gap) * opticalWeight
@@ -31,7 +26,7 @@ internal object SmartScriptSpacing {
             }
             val next = if (!manual && spacing >= .95f) maxOf(blended, safe) else blended
             shift += next - gap
-            if (abs(shift) >= .35f) glyphs[i].apply(Affine.translate(Vec(shift, 0f)))
+            if (abs(shift) >= .0001f) glyphs[i].apply(Affine.translate(Vec(shift, 0f)))
         }
         line.refreshBounds()
     }

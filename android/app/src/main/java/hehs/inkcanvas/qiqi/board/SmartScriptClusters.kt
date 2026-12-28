@@ -101,7 +101,8 @@ internal object SmartScriptClusters {
     fun lines(work: List<SmartScriptStroke>, cjk: Boolean): List<SmartLine> {
         val tall = work.filter { !it.micro && it.bounds.height > 2f }
         val model = if (cjk) tall.filterNot { flatStroke(it.bounds) }.ifEmpty { tall } else tall
-        val band = maxOf(18f, model.map { it.bounds.height }.smartMedian(28f) * .72f)
+        val medianHeight = model.map { it.bounds.height }.smartMedian(28f)
+        val band = maxOf(18f, medianHeight * .72f)
         val sorted = work.sortedWith(compareBy<SmartScriptStroke> { flatStroke(it.bounds) }
             .thenBy { it.bounds.center.y }.thenBy { it.bounds.left })
         val lines = ArrayList<SmartLine>()
@@ -110,8 +111,13 @@ internal object SmartScriptClusters {
             val center = stroke.bounds.center.y
             val lower = byCenter.floorEntry(center)?.value?.maxByOrNull(SmartLine::sequence)
             val upper = byCenter.ceilingEntry(center)?.value?.maxByOrNull(SmartLine::sequence)
-            val nearest = listOfNotNull(lower, upper).minWithOrNull(compareBy<SmartLine> { abs(center - it.center) }
-                .thenByDescending { it.sequence })?.takeIf { abs(center - it.center) <= band }
+            val byDistance = compareBy<SmartLine> { abs(center - it.center) }.thenByDescending { it.sequence }
+            val closestLine = listOfNotNull(lower, upper).minWithOrNull(byDistance)?.takeIf { abs(center - it.center) <= band }
+            val barReach = medianHeight * 1.25f
+            val nearest = closestLine ?: if (flatStroke(stroke.bounds))
+                byCenter.subMap(center - barReach, false, center + barReach, false).values.asSequence().flatten()
+                    .filter { line -> line.strokes.any { joinsBar(it, stroke) } }.minWithOrNull(byDistance)
+            else null
             if (nearest == null) {
                 val line = SmartLine(stroke, lines.size)
                 byCenter.getOrPut(center) { mutableListOf() }.add(line)
@@ -171,7 +177,7 @@ internal object SmartScriptClusters {
         for (stroke in strokes) {
             if (stroke.micro) { dots += stroke; continue }
             val bounds = stroke.bounds
-            var match: SmartGlyph? = null
+            var match = -1
             if (bounds.left <= farRight + .08f * cell) for (i in groups.indices.reversed()) {
                 val group = groups[i]
                 val other = group.bounds
@@ -181,9 +187,18 @@ internal object SmartScriptClusters {
                 val overlap = minWidth > 0f && horizontalOverlap >= .25f * minWidth && verticalGap <= .75f * cell
                 val tight = bounds.left - other.right <= .08f * cell && (!cjkLine ||
                     (other.union(bounds).width <= 1.15f * cell && verticalGap <= .65f * cell))
-                if (overlap || tight) { match = group; break }
+                if (overlap || tight) { match = i; break }
             }
-            if (match == null) groups += SmartGlyph(stroke) else match.add(stroke)
+            if (match < 0) groups += SmartGlyph(stroke) else {
+                val glyph = groups[match]
+                glyph.add(stroke)
+                if (stroke.bounds.width <= .40f * stroke.bounds.height) for (i in match - 1 downTo 0) {
+                    val bar = groups[i].strokes.singleOrNull() ?: continue
+                    if (!joinsBar(stroke, bar)) continue
+                    glyph.add(bar)
+                    groups.removeAt(i)
+                }
+            }
             farRight = maxOf(farRight, bounds.right)
         }
 
@@ -206,6 +221,17 @@ internal object SmartScriptClusters {
         }
         classifyScripts(groups, cell, cjkLine, optimizeCjk)
         return groups
+    }
+
+    private fun joinsBar(stem: SmartScriptStroke, bar: SmartScriptStroke): Boolean {
+        val a = stem.bounds
+        val b = bar.bounds
+        if (stem.micro || bar.micro || a.width > .40f * a.height || b.height > .35f * b.width ||
+            b.width < .35f * a.height || b.width > 1.25f * a.height || stem.source.layer != bar.source.layer ||
+            stem.source.style.displayColor != bar.source.style.displayColor) return false
+        fun touches(endpoint: Vec) = endpoint.x in b.left..b.right &&
+            abs(endpoint.y - b.center.y) <= .5f * (b.height + stem.source.style.width)
+        return touches(stem.points.first()) || touches(stem.points.last())
     }
 
     private fun axisRatio(strokes: List<SmartScriptStroke>): Float {

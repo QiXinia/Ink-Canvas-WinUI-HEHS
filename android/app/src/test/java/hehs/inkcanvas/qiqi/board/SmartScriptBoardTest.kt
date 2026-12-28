@@ -329,7 +329,11 @@ class SmartScriptBoardTest {
         for (stroke in middle) assertEquals(move(stroke, 12f), spaced[stroke.id])
         assertTrue(SmartScriptTopology.preserve(raw, proposed, spacingTargets = proposed.keys).isEmpty())
         assertTrue(SmartScriptTopology.preserve(raw, mapOf(middle[1].id to move(middle[1], 51f)), spacingTargets = all).isEmpty())
-        assertTrue(SmartScriptTopology.preserve(raw, middle.associate { it.id to move(it, 12f) }, limitShift = true).isEmpty())
+        val limited = SmartScriptTopology.preserve(raw, middle.associate { it.id to move(it, 12f) }, limitShift = true)
+        assertEquals(middle.map(Stroke::id).toSet(), limited.keys)
+        val offset = limited.getValue(middle.first().id).bounds.center.x - middle.first().bounds.center.x
+        assertTrue(offset in 0f..12f && offset < 12f)
+        for (stroke in middle) assertEquals(offset, limited.getValue(stroke.id).bounds.center.x - stroke.bounds.center.x, .001f)
     }
 
     @Test fun repeatedSpacingUsesOneBaselineAndUndoRestoresTheSelectionAndBothPresets() = withBoard { board ->

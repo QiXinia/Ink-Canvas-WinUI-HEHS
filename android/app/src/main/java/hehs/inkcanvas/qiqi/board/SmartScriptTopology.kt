@@ -23,11 +23,12 @@ internal object SmartScriptTopology {
             }
             return leading
         }
-        val owners = HashMap<String, Int>()
+        val owners = HashMap<Triple<String, Int, Int>, Int>()
         if (glyphOwners.isNotEmpty()) {
             for (index in ordered.indices) {
-                val owner = glyphOwners[ordered[index].id] ?: continue
-                val first = owners.putIfAbsent(owner, index) ?: continue
+                val stroke = ordered[index]
+                val owner = glyphOwners[stroke.id] ?: continue
+                val first = owners.putIfAbsent(Triple(owner, stroke.layer, stroke.style.displayColor), index) ?: continue
                 groups[index] = first
                 unsafe[first] = unsafe[first] || unsafe[index]
             }
@@ -53,7 +54,7 @@ internal object SmartScriptTopology {
                 val ownerB = glyphOwners[b.id]
                 // Keep the near joins of long structural strokes, where a small gap can be intentional.
                 val longJoin = shorter * .10f >= combinedWidth
-                val separateGlyphs = !limitShift && !longJoin && ownerA != null && ownerB != null && ownerA != ownerB
+                val separateGlyphs = !longJoin && ownerA != null && ownerB != null && ownerA != ownerB
                 val distance = (if (separateGlyphs) combinedWidth * .5f else
                     maxOf(5.5f, combinedWidth * .58f, shorter * .10f)).coerceAtMost(MAX_REACH)
                 if (!a.bounds.inflated(distance).intersects(b.bounds)) continue
@@ -82,15 +83,7 @@ internal object SmartScriptTopology {
         }
         val components = if (spacingTargets != null || limitShift || owners.isNotEmpty())
             ordered.indices.groupBy(::root) { ordered[it] } else emptyMap()
-        if (spacingTargets != null || limitShift) {
-            if (spacingTargets != null) return moveGroups(components.values, refined, spacingTargets)
-            for ((group, members) in components) {
-                if (members.size < 2 || unsafe[group] || members.none { it.id in refined }) continue
-                val before = members.map(Stroke::bounds).reduce(Box::union)
-                val after = members.map { refined[it.id]?.bounds ?: it.bounds }.reduce(Box::union)
-                if (before.center.distance(after.center) > centerShiftLimit(before)) unsafe[group] = true
-            }
-        }
+        if (spacingTargets != null) return moveGroups(components.values, refined, spacingTargets)
         val protected = HashSet<String>()
         for (i in ordered.indices) if (unsafe[root(i)]) protected += ordered[i].id
         val accepted = refined.filterKeys { it !in protected }.toMutableMap()
@@ -100,15 +93,60 @@ internal object SmartScriptTopology {
             if (members.any { glyphOwners[it.id] != owner }) continue
             val offsets = members.mapNotNull { member -> refined[member.id]?.bounds?.center?.minus(member.bounds.center) }
             val offset = Vec(offsets.map(Vec::x).smartMedian(0f), offsets.map(Vec::y).smartMedian(0f))
-            if (limitShift && offset.length() > centerShiftLimit(members.map(Stroke::bounds).reduce(Box::union))) continue
             // When a local correction would split a glyph, preserve its samples and retain its common placement.
             if (offset.lengthSquared() <= 1e-4f || members.any { member -> member.samples.any { !(it.pos + offset).valid() } }) continue
             for (member in members) accepted[member.id] = translated(member, offset)
         }
-        return accepted
+        return if (limitShift) limitPlacement(components.values, accepted) else accepted
     }
 
-    private fun centerShiftLimit(bounds: Box) = (maxOf(bounds.width, bounds.height) * .08f).coerceIn(2f, 6f)
+    private class Placement(val members: List<Stroke>) {
+        val bounds = members.map(Stroke::bounds).reduce(Box::union)
+        var minimum = Vec(Float.NEGATIVE_INFINITY, Float.NEGATIVE_INFINITY)
+        var maximum = Vec(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY)
+    }
+
+    private fun limitPlacement(groups: Collection<List<Stroke>>, changes: MutableMap<String, Stroke>): Map<String, Stroke> {
+        val ordered = groups.map(::Placement).sortedBy { it.bounds.left }
+        var comparisons = 200_000
+        comparisons@ for ((i, a) in ordered.withIndex()) for (j in i + 1 until ordered.size) {
+            val b = ordered[j]
+            val gapX = b.bounds.left - a.bounds.right
+            if (gapX > 36f) break
+            if (--comparisons < 0) break@comparisons
+            if (a.members.first().layer != b.members.first().layer) continue
+            val gapY = maxOf(b.bounds.top - a.bounds.bottom, a.bounds.top - b.bounds.bottom)
+            if (gapX <= 0f && gapY <= 0f) {
+                a.minimum = Vec(0f, 0f)
+                a.maximum = a.minimum
+                b.minimum = a.minimum
+                b.maximum = a.minimum
+            } else if (gapX >= gapY) {
+                a.maximum = a.maximum.copy(x = minOf(a.maximum.x, .35f * gapX))
+                b.minimum = b.minimum.copy(x = maxOf(b.minimum.x, -.35f * gapX))
+            } else {
+                val (above, below) = if (a.bounds.bottom < b.bounds.top) a to b else b to a
+                above.maximum = above.maximum.copy(y = minOf(above.maximum.y, .35f * gapY))
+                below.minimum = below.minimum.copy(y = maxOf(below.minimum.y, -.35f * gapY))
+            }
+        }
+        for (group in ordered) {
+            if (group.members.none { it.id in changes }) continue
+            val refined = group.members.map { changes[it.id] ?: it }
+            val delta = refined.map(Stroke::bounds).reduce(Box::union).center - group.bounds.center
+            var safe = if (comparisons < 0) Vec(0f, 0f) else
+                Vec(delta.x.coerceIn(group.minimum.x, group.maximum.x), delta.y.coerceIn(group.minimum.y, group.maximum.y))
+            val limit = (.10f * maxOf(group.bounds.width, group.bounds.height)).coerceIn(2f, 12f)
+            val length = safe.length()
+            if (length > limit) safe *= limit / length
+            val correction = safe - delta
+            if (correction.lengthSquared() <= 1e-4f) continue
+            if (refined.any { member -> member.samples.any { !(it.pos + correction).valid() } }) {
+                group.members.forEach { changes.remove(it.id) }
+            } else for (member in refined) changes[member.id] = translated(member, correction)
+        }
+        return changes
+    }
 
     private data class GroupMove(val members: List<Stroke>, val bounds: Box, val after: Box, val offset: Vec)
 
@@ -132,7 +170,7 @@ internal object SmartScriptTopology {
         }
         return buildMap {
             for (move in movements) {
-                if (move.offset.lengthSquared() <= 1e-4f) continue
+                if (move.offset.lengthSquared() <= 1e-8f) continue
                 if (move.members.any { member -> member.samples.any { !(it.pos + move.offset).valid() } }) continue
                 for (stroke in move.members) put(stroke.id, translated(stroke, move.offset))
             }
