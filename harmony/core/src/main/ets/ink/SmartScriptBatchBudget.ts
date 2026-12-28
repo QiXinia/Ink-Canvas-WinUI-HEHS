@@ -5,9 +5,9 @@ export const SCRIPT_CONTACT_RADIUS_LIMIT: number = 24;
 export const SCRIPT_CONTACT_SEGMENT_LIMIT: number = 56;
 
 const TILE_SIZE: number = 96;
-const MAX_STROKES: number = 4096;
-const MAX_POINTS: number = 180000;
-const MAX_POINTS_PER_STROKE: number = 8192;
+export const SCRIPT_BATCH_STROKE_LIMIT: number = 4096;
+export const SCRIPT_BATCH_POINT_LIMIT: number = 180000;
+export const SCRIPT_BATCH_PATH_LIMIT: number = 8192;
 const MAX_TILES_PER_STROKE: number = 96;
 const MAX_CANDIDATES: number = 260000;
 const MAX_CONTACT_PAIRS: number = 24000;
@@ -24,11 +24,11 @@ export class ScriptContactPair {
 }
 
 export function withinScriptBatchBudget(strokes: InkStroke[]): boolean {
-  if (strokes.length > MAX_STROKES) return false;
+  if (strokes.length > SCRIPT_BATCH_STROKE_LIMIT) return false;
   let points = 0;
   for (const ink of strokes) {
     points += ink.Count;
-    if (ink.Count > MAX_POINTS_PER_STROKE || points > MAX_POINTS) return false;
+    if (ink.Count > SCRIPT_BATCH_PATH_LIMIT || points > SCRIPT_BATCH_POINT_LIMIT) return false;
   }
   return true;
 }

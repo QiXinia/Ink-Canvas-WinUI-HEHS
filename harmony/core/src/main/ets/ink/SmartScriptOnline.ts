@@ -387,7 +387,7 @@ function preserveGroupGaps(movements: Map<number, GroupMovement>, groups: number
   }
 }
 
-function nearbyFixedStrokes(eligible: InkStroke[], fixed: InkStroke[]): InkStroke[] {
+export function nearbyFixedScriptStrokes(eligible: InkStroke[], fixed: InkStroke[]): InkStroke[] {
   if (fixed.length === 0 || eligible.length === 0) return [];
   const regions = new Map<number, Rect>();
   for (const stroke of eligible) {
@@ -413,7 +413,7 @@ export function refineStableSmartScriptBatch(original: InkStroke[], options: Sma
     indexes.push(i);
   }
   const eligible = entries.map((entry: RecentHandwriting) => entry.original);
-  const neighbors = nearbyFixedStrokes(eligible, fixed);
+  const neighbors = nearbyFixedScriptStrokes(eligible, fixed);
   const candidates = budgetScriptContacts(eligible.concat(neighbors), eligible.length);
   if (candidates === null) return null;
   const spacingOnly = characterSpacing !== undefined || lineSpacing !== undefined;

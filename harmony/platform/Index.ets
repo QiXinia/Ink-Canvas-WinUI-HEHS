@@ -29,6 +29,7 @@ export { PointerKind, normalizePointer, pointerKind, isMouseEvent, penPressure }
 export type { RawTouchEvent, NormalizedPointer } from './src/main/ets/input/InputAdapter';
 export { StrokePredictor } from './src/main/ets/input/StrokePredictor';
 export { TouchInkHistory } from './src/main/ets/input/TouchInkHistory';
+export { SmartScriptTask } from './src/main/ets/input/SmartScriptTask';
 export { CanvasAxisInput } from './src/main/ets/input/CanvasAxisInput';
 export type { PredictedPoint } from './src/main/ets/input/StrokePredictor';
 export { StylusBinding } from './src/main/ets/input/StylusBinding';

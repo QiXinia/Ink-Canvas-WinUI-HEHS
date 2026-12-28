@@ -52,6 +52,10 @@ import {
   SMART_SCRIPT_ONLINE_STROKE_POINTS,
   refineStableSmartScriptOnline,
   refineStableSmartScriptBatch,
+  nearbyFixedScriptStrokes,
+  makeSmartScriptRequest,
+  readSmartScriptResult,
+  shouldQueueSmartScript,
   UndoStack,
   PalmRejector,
   TwoFingerManipulator,
@@ -511,6 +515,26 @@ interface ScriptSpacingSelection {
   lines: number;
 }
 
+export interface SmartScriptJob {
+  request: ArrayBuffer;
+  document: InkDocument;
+  documentVersion: number;
+  layer: number;
+  tool: InkTool;
+  selectionRevision: number;
+  settings: string;
+  selection: boolean;
+  spacing: boolean;
+  characters: number;
+  lines: number;
+  source: InkStroke[];
+  current: InkStroke[];
+  tracked: InkStroke[];
+  versions: number[];
+}
+
+export enum SmartScriptApplyResult { Applied, Unchanged, Discarded }
+
 export class InkController {
   Document: InkDocument;
   History: UndoStack;
@@ -559,6 +583,8 @@ export class InkController {
   private smartScriptVersion: number = -1;
   private smartScriptProfile: string = '';
   private spacingSelection: ScriptSpacingSelection | null = null;
+  private scriptJob: SmartScriptJob | null = null;
+  SmartScriptWorkCanceled: VoidCallback | null = null;
   SmartScriptCharacterSpacing: number = 1;
   SmartScriptLineSpacing: number = 1;
   SmartScriptStraightenStrokes: boolean = true;
@@ -568,6 +594,7 @@ export class InkController {
 
   set SmartScriptMode(mode: SmartScriptMode) {
     if (this.smartScriptMode === mode) return;
+    this.CancelSmartScriptWork();
     this.smartScriptMode = mode;
     this.clearSmartScriptRecent();
   }
@@ -576,6 +603,7 @@ export class InkController {
 
   set SmartScriptOptimizeCjk(value: boolean) {
     if (this.smartScriptOptimizeCjk === value) return;
+    this.CancelSmartScriptWork();
     this.smartScriptOptimizeCjk = value;
     this.spacingSelection = null;
     this.clearSmartScriptRecent();
@@ -1109,6 +1137,7 @@ export class InkController {
   // ---- 指针路由 ----------------------------------------------------------
 
   onPointerDown(p: PointerSample): void {
+    this.CancelSmartScriptWork();
     // G9：画布内回放期间拒绝新输入（C# 语义）。
     if (this.Playback !== null) {
       return;
@@ -1980,6 +2009,80 @@ export class InkController {
       this.SmartScriptStraightenStrokes, this.SmartScriptAlignLines, this.SmartScriptOptimizeCjk);
   }
 
+  private scriptSettings(): string {
+    return `${this.smartScriptMode}|${this.smartScriptOptimizeCjk}|${this.SmartScriptCharacterSpacing}|` +
+      `${this.SmartScriptLineSpacing}|${this.SmartScriptStraightenStrokes}|${this.SmartScriptAlignLines}`;
+  }
+
+  CancelSmartScriptWork(): void {
+    if (this.scriptJob === null) return;
+    this.scriptJob = null;
+    this.SmartScriptWorkCanceled?.();
+  }
+
+  private isCurrentScriptJob(job: SmartScriptJob): boolean {
+    return this.scriptJob === job && !this.smartScriptBusy() && this.Document === job.document &&
+      this.Document.Version === job.documentVersion && this.ActiveInkLayer === job.layer && this.Tool === job.tool &&
+      this.SelectionChangedCount === job.selectionRevision && this.scriptSettings() === job.settings &&
+      (!job.selection || (this.Selection.length === job.current.length &&
+        this.Selection.every((stroke: InkStroke, index: number): boolean => stroke === job.current[index]))) &&
+      job.tracked.every((stroke: InkStroke, index: number): boolean => stroke.GeometryVersion === job.versions[index]);
+  }
+
+  // undefined means the normal synchronous operation is small; null means there is no valid pending operation.
+  PrepareSmartScriptJob(selection: boolean, characters?: number, lines?: number): SmartScriptJob | null | undefined {
+    const spacing = characters !== undefined || lines !== undefined;
+    const pending = this.scriptJob;
+    const carriesSpacing = spacing && pending !== null && pending.spacing && this.isCurrentScriptJob(pending);
+    this.CancelSmartScriptWork();
+    if (this.smartScriptBusy() || (selection && this.Selection.length === 0) || (spacing && !selection)) return null;
+    const current = selection ? this.Selection.slice() : this.Document.Strokes.filter((stroke: InkStroke) =>
+      stroke.InkLayerIndex === this.ActiveInkLayer);
+    if (!shouldQueueSmartScript(current)) return undefined;
+    const state = spacing ? this.currentSpacingSelection() : null;
+    const source = state?.original ?? current;
+    const lastCharacters = state?.characters ?? 1;
+    const lastLines = state?.lines ?? 1;
+    const nextCharacters = characters !== undefined && Number.isFinite(characters) ? Math.min(1.8, Math.max(0.6, characters)) :
+      carriesSpacing && pending !== null ? pending.characters : lastCharacters;
+    const nextLines = lines !== undefined && Number.isFinite(lines) ? Math.min(2, Math.max(0.8, lines)) :
+      carriesSpacing && pending !== null ? pending.lines : lastLines;
+    if (spacing && ((nextCharacters === lastCharacters && nextLines === lastLines) || (nextCharacters === 1 && nextLines === 1))) {
+      return undefined;
+    }
+    const mode = spacing ? SmartScriptMode.Off : this.smartScriptMode === SmartScriptMode.Off ? SmartScriptMode.Balanced : this.smartScriptMode;
+    const fixed = selection ? nearbyFixedScriptStrokes(source.filter(isHandwritingStroke), this.unselectedScriptStrokes()) : [];
+    const request = makeSmartScriptRequest(source, fixed, this.scriptOptions(mode),
+      !spacing || nextCharacters === 1 ? undefined : nextCharacters, !spacing || nextLines === 1 ? undefined : nextLines);
+    if (request === null) return null;
+    const tracked = source === current ? current.concat(fixed) : current.concat(source, fixed);
+    const job: SmartScriptJob = {
+      request, document: this.Document, documentVersion: this.Document.Version, layer: this.ActiveInkLayer, tool: this.Tool,
+      selectionRevision: this.SelectionChangedCount, settings: this.scriptSettings(), selection, spacing,
+      characters: nextCharacters, lines: nextLines, source, current, tracked,
+      versions: tracked.map((stroke: InkStroke): number => stroke.GeometryVersion)
+    };
+    this.scriptJob = job;
+    return job;
+  }
+
+  FinishSmartScriptJob(job: SmartScriptJob, result: ArrayBuffer | null): SmartScriptApplyResult {
+    if (!this.isCurrentScriptJob(job)) {
+      if (this.scriptJob === job) this.CancelSmartScriptWork();
+      return SmartScriptApplyResult.Discarded;
+    }
+    this.scriptJob = null;
+    const refined = result === null ? null : readSmartScriptResult(result, job.source);
+    if (result !== null && refined === null) return SmartScriptApplyResult.Unchanged;
+    if (job.spacing) {
+      return this.commitScriptSpacing(job.source, job.current, refined ?? job.source, job.characters, job.lines) ?
+        SmartScriptApplyResult.Applied : SmartScriptApplyResult.Unchanged;
+    }
+    if (refined !== null) this.spacingSelection = null;
+    return this.replaceSmartScriptStrokes(job.current, refined, 'smart-script') ?
+      SmartScriptApplyResult.Applied : SmartScriptApplyResult.Unchanged;
+  }
+
   private clearSmartScriptRecent(): void {
     this.smartScriptRecent = [];
     this.smartScriptVersion = -1;
@@ -2035,6 +2138,7 @@ export class InkController {
   }
 
   RefineHandwriting(useSelection: boolean): boolean {
+    this.CancelSmartScriptWork();
     if (this.smartScriptBusy()) return false;
     const strokes = useSelection ? this.Selection : this.Document.Strokes.filter((stroke: InkStroke) =>
       stroke.InkLayerIndex === this.ActiveInkLayer);
@@ -2047,6 +2151,7 @@ export class InkController {
   }
 
   AdjustSelectionSpacing(characterSpacing?: number, lineSpacing?: number): boolean {
+    this.CancelSmartScriptWork();
     if (this.smartScriptBusy() || this.Selection.length === 0) return false;
     const state = this.currentSpacingSelection();
     const previousCharacters = state?.characters ?? 1;
@@ -2060,6 +2165,11 @@ export class InkController {
     const next = characters === 1 && lines === 1 ? original : refineStableSmartScriptBatch(original,
       this.scriptOptions(SmartScriptMode.Off), characters === 1 ? undefined : characters, lines === 1 ? undefined : lines,
       this.unselectedScriptStrokes()) ?? original;
+    return this.commitScriptSpacing(original, current, next, characters, lines);
+  }
+
+  private commitScriptSpacing(original: InkStroke[], current: InkStroke[], next: InkStroke[], characters: number,
+    lines: number): boolean {
     const replacements = current.map((stroke: InkStroke, i: number) => this.sameScriptPositions(stroke, next[i]) ? stroke : next[i]);
     if (replacements.every((stroke: InkStroke, i: number) => stroke === current[i])) return false;
     this.spacingSelection = { original: original, current: replacements, document: this.Document, characters: characters, lines: lines,
@@ -3193,6 +3303,7 @@ export class InkController {
   }
 
   Undo(): void {
+    this.CancelSmartScriptWork();
     if (this.HasPendingShape) { this.CancelShapePreview(); return; }
     this.FlushTouchLift();
     if (this._erasing) this.endErase();
@@ -3207,6 +3318,7 @@ export class InkController {
   }
 
   Redo(): void {
+    this.CancelSmartScriptWork();
     if (this.HasPendingShape) return;
     this.FlushTouchLift();
     if (this._erasing) this.endErase();
@@ -3762,6 +3874,7 @@ export class InkController {
   }
 
   private notifySelectionChanged(): void {
+    this.CancelSmartScriptWork();
     this.SelectionChangedCount += 1;
     if (this.SelectionChanged !== null) {
       this.SelectionChanged();
@@ -3769,6 +3882,7 @@ export class InkController {
   }
 
   private notifyToolChanged(): void {
+    this.CancelSmartScriptWork();
     this.ToolChangedCount += 1;
     if (this.ToolChanged !== null) {
       this.ToolChanged();

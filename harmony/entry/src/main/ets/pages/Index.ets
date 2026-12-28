@@ -44,6 +44,7 @@ import {
   InkCastClient,
   StrokePredictor,
   TouchInkHistory,
+  SmartScriptTask,
   CanvasAxisInput,
   StylusBinding,
   AiClient,
@@ -132,9 +133,10 @@ import {
   LiveStrokeCommands,
   PalmTouchMode,
   sceneCommandForStroke,
-  Invalidation
+  Invalidation,
+  SmartScriptApplyResult
 } from '@inkcanvas/ink';
-import type { DrawCommand, SceneSelectionInput, ISelectionElement } from '@inkcanvas/ink';
+import type { DrawCommand, SceneSelectionInput, ISelectionElement, SmartScriptJob } from '@inkcanvas/ink';
 import type { AnnotatedPdfResult, PagePlacement } from '@inkcanvas/platform';
 import { InkStroke, InkColor, InkDocument, parseSettings, stringifySettings, createDefaultSettings, matrixToArray, transformPointByMatrix, PenNib, calibrationMultiplier, normalizePenOffset, PEN_OFFSET_LIMIT, toTaperKind, toPenStyle, toEraserRadius, resetToRecommendation, TaperKind, placeToolbar, summarizeInk, recognizeFromText, buildLectureNotes, shapeSnapOptions, t, languageTags, languageNativeName } from '@inkcanvas/core';
 import { SmartScriptMode, smartScriptOptions, StrokePathMode, PressureCurve, PressureCalibration } from '@inkcanvas/core';
@@ -631,6 +633,10 @@ struct Index {
   private inkEffectsVisible: boolean = false;
   private strokePredictor: StrokePredictor = new StrokePredictor();
   private controller: InkController = new InkController();
+  @State private showSmartScriptProgress: boolean = false;
+  private readonly smartScriptTask: SmartScriptTask = new SmartScriptTask();
+  private smartScriptJob: SmartScriptJob | null = null;
+  private smartScriptProgressTimer: number = -1;
   private annotateDocument: InkDocument = new InkDocument();
   private pdfBridge: PdfWebBridge = new PdfWebBridge();
   private pdfSource: CoursewarePdfSource = new CoursewarePdfSource(this.pdfBridge);
@@ -958,6 +964,7 @@ struct Index {
   @State aiSnapOptions: ShapeSnapOption[] = [];
 
   aboutToDisappear(): void {
+    this.controller.CancelSmartScriptWork();
     this.stopCloudScreen();
     if (this.railRefreshTimer >= 0) clearTimeout(this.railRefreshTimer);
     this.railRefreshTimer = -1;
@@ -1045,6 +1052,7 @@ struct Index {
     this.controller.Invalidated = () => {
       this.refreshScene();
     };
+    this.controller.SmartScriptWorkCanceled = () => this.clearSmartScriptTask();
     this.controller.PointerStrokeCommitted = () => {
       this.castLastStroke();
       this.checkBoardEdge();
@@ -1859,6 +1867,7 @@ struct Index {
   }
 
   private applySmartScriptSettings(): void {
+    this.controller.CancelSmartScriptWork();
     const canvas = this.settings.canvas;
     const saved = canvas.smartScript ?? 0;
     const mode = Number.isInteger(saved) && saved >= 0 && saved <= 3 ? saved as SmartScriptMode : SmartScriptMode.Off;
@@ -2129,6 +2138,16 @@ struct Index {
 
   build() {
     Stack({ alignContent: Alignment.TopStart }) {
+      if (this.showSmartScriptProgress) {
+        Stack({ alignContent: Alignment.Top }) {
+          Row({ space: 8 }) {
+            LoadingProgress().width(20).height(20).color('#3788DE')
+            Text(t('controls.boardCloud.processing')).fontSize(14).fontColor(themeTokens(this.dark).textPrimary)
+            Button(t('dialogs.common.cancel')).height(44).fontSize(14).onClick(() => this.controller.CancelSmartScriptWork())
+          }.padding({ left: 12, right: 6, top: 4, bottom: 4 }).margin({ top: 8 })
+            .borderRadius(12).backgroundColor(panelBackground(this.dark, false))
+        }.width('100%').height('100%').hitTestBehavior(HitTestMode.Transparent).zIndex(900)
+      }
       if (this.officeRendererMounted || this.scanRendererMounted) {
         Web({ src: OFFICE_RENDERER_URL, controller: this.officeSource.controller })
           .width('100%').height('100%').opacity(0)
@@ -4143,6 +4162,7 @@ struct Index {
   }
 
   onPageHide(): void {
+    this.controller.CancelSmartScriptWork();
     this.stopDocumentScroll();
     this.finishDecision(false);
     this.inkCastForeground.setVisible(false);
@@ -7002,10 +7022,7 @@ struct Index {
   }
 
   private adjustHandwritingSpacing(characters?: number, lines?: number): void {
-    if ((characters === undefined || characters === this.controller.SelectionCharacterSpacing) &&
-      (lines === undefined || lines === this.controller.SelectionLineSpacing)) return;
-    if (!this.controller.AdjustSelectionSpacing(characters, lines)) this.showSmartScriptNoChange();
-    this.refreshSelectionSpacing();
+    this.runHandwritingCommand(true, characters, lines);
   }
 
   private refreshSelectionSpacing(): void {
@@ -7017,7 +7034,58 @@ struct Index {
     this.toolsOpen = false;
     this.mobileParents = [];
     this.mobileSheet = '';
-    if (!this.controller.RefineHandwriting(selection)) this.showSmartScriptNoChange();
+    this.runHandwritingCommand(selection);
+  }
+
+  private clearSmartScriptTask(): void {
+    this.smartScriptJob = null;
+    clearTimeout(this.smartScriptProgressTimer);
+    this.showSmartScriptProgress = false;
+    this.smartScriptTask.cancel();
+  }
+
+  private runHandwritingCommand(selection: boolean, characters?: number, lines?: number): void {
+    const spacing = characters !== undefined || lines !== undefined;
+    const unchangedPreset = spacing &&
+      (characters === undefined || characters === this.controller.SelectionCharacterSpacing) &&
+      (lines === undefined || lines === this.controller.SelectionLineSpacing);
+    if (unchangedPreset && this.smartScriptJob === null) return;
+    const job = this.controller.PrepareSmartScriptJob(selection, characters, lines);
+    if (job === undefined) {
+      const changed = spacing ? this.controller.AdjustSelectionSpacing(characters, lines) : this.controller.RefineHandwriting(selection);
+      if (!changed && !unchangedPreset) this.showSmartScriptNoChange();
+      if (spacing) this.refreshSelectionSpacing();
+      return;
+    }
+    if (job === null) {
+      if (!unchangedPreset) this.showSmartScriptNoChange();
+      return;
+    }
+    this.smartScriptJob = job;
+    const page = this.board.Current;
+    const boardOpen = this.boardOpen;
+    const mode = this.mode;
+    const documentPage = this.coursewareIndex;
+    const currentScene = (): boolean => !this.scanBackground && this.boardOpen === boardOpen && this.mode === mode &&
+      (!boardOpen || this.board.Current === page) && (mode !== 'courseware' || this.coursewareIndex === documentPage);
+    this.smartScriptProgressTimer = setTimeout(() => {
+      if (this.smartScriptJob === job && currentScene()) this.showSmartScriptProgress = true;
+    }, 140);
+    void this.smartScriptTask.run(job.request).then((result: ArrayBuffer | null): void => {
+      if (this.smartScriptJob !== job) return;
+      this.clearSmartScriptTask();
+      if (!currentScene()) {
+        this.controller.CancelSmartScriptWork();
+        return;
+      }
+      const applied = this.controller.FinishSmartScriptJob(job, result);
+      if (applied === SmartScriptApplyResult.Unchanged) this.showSmartScriptNoChange();
+      if (spacing) this.refreshSelectionSpacing();
+    }).catch(() => {
+      if (this.smartScriptJob !== job) return;
+      this.controller.CancelSmartScriptWork();
+      if (currentScene()) this.showSmartScriptNoChange();
+    });
   }
 
   private showSmartScriptNoChange(): void {

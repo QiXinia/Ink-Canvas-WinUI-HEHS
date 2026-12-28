@@ -12,7 +12,9 @@ export { SmartScriptMode, smartScriptOptions, isHandwritingStroke, isRawSmartScr
   refineSmartScriptStrokes, adjustSmartScriptSpacing } from './src/main/ets/ink/SmartScriptEngine';
 export type { SmartScriptOptions } from './src/main/ets/ink/SmartScriptLayout';
 export { SMART_SCRIPT_ONLINE_STROKE_POINTS, refineStableSmartScriptBatch,
-  refineStableSmartScriptOnline } from './src/main/ets/ink/SmartScriptOnline';
+  refineStableSmartScriptOnline, nearbyFixedScriptStrokes } from './src/main/ets/ink/SmartScriptOnline';
+export { makeSmartScriptRequest, computeSmartScriptRequest, readSmartScriptResult, shouldQueueSmartScript } from
+  './src/main/ets/ink/SmartScriptBatchTransfer';
 export type { RecentHandwriting } from './src/main/ets/ink/SmartScriptOnline';
 export { PressureCurve, PressureCalibration, evaluatePressureCurve } from './src/main/ets/ink/PressureCurve';
 export { StrokePathMode } from './src/main/ets/ink/StrokePathBuilder';
