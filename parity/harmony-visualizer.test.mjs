@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { stripTypeScriptTypes } from 'node:module';
 import test from 'node:test';
-import { cameraRotation, cameraShutterRowHeight, cameraSideControls, cameraSourcePoint, cameraUsesCompactControls,
-  cameraViewPoint, cameraViewSize, fitCameraView }
+import { cameraComparisonIsHorizontal, cameraRotation, cameraShutterRowHeight, cameraSideControls, cameraSourcePoint,
+  cameraUsesCompactControls, cameraViewportPoint, cameraViewPoint, cameraViewSize, containCameraViewport, defaultCameraViewport,
+  fitCameraView,
+  panCameraViewport, zoomCameraViewport }
   from '../harmony/entry/src/main/ets/pages/PaperCameraGeometry.ts';
 import { previewCorners } from '../harmony/entry/src/main/ets/pages/PaperTracker.ts';
 import { loadAdapter } from './node/arkts-adapter.mjs';
@@ -50,6 +54,81 @@ test('short camera windows keep the annotation colors and sliders alongside a wi
   assert.equal(cameraShutterRowHeight(320, false), 64);
   assert.equal(cameraShutterRowHeight(320, true), 54);
   assert.equal(cameraShutterRowHeight(660, true), 84);
+});
+
+test('camera comparison stacks on the phone and keeps independent view focus through zoom, pan and orientation', () => {
+  assert.equal(cameraComparisonIsHorizontal(320, 660), false);
+  assert.equal(cameraComparisonIsHorizontal(500, 320), true);
+  assert.equal(cameraComparisonIsHorizontal(880, 1050), true);
+  const reference = zoomCameraViewport(defaultCameraViewport(), 2.4, .41, .58, .46, .48);
+  const current = panCameraViewport(3, -.42, .2);
+  assert.notDeepEqual(reference, current);
+  const focus = cameraViewportPoint(reference, .46, .48);
+  assert.ok(Math.hypot(focus.x - .41, focus.y - .58) < 1e-10);
+  assert.deepEqual(zoomCameraViewport(reference, .05), defaultCameraViewport());
+  assert.equal(zoomCameraViewport(current, 20).zoom, 6);
+  assert.deepEqual(containCameraViewport({ zoom: 2, x: .75, y: -.75 }, .3, 1), { zoom: 2, x: 0, y: -.5 });
+  for (const rotation of [0, 90, 180, 270]) {
+    for (const mirror of [false, true]) {
+      const view = cameraViewPoint(.4, .62, rotation, mirror);
+      const visible = { x: .5 + current.x + (view.x - .5) * current.zoom, y: .5 + current.y + (view.y - .5) * current.zoom };
+      const source = cameraViewportPoint(current, visible.x, visible.y);
+      const point = cameraSourcePoint(source.x, source.y, rotation, mirror);
+      assert.ok(Math.hypot(point.x - .4, point.y - .62) < 1e-10);
+    }
+  }
+});
+
+test('camera reference protects the first bitmap and its annotation history while replacing and closing the current photo', () => {
+  const source = readFileSync(new URL('../harmony/entry/src/main/ets/pages/LivePaperPreview.ets', import.meta.url), 'utf8');
+  const methods = ['clearStill', 'pinComparison', 'closeComparison', 'leaveComparison'].map(name => {
+    const body = source.match(new RegExp(`^  private ${name}\\([^]*?^  }`, 'm'))?.[0];
+    assert.ok(body, `Missing comparison handler ${name}`);
+    return body;
+  }).join('\n');
+  const factory = new Function('defaultCameraViewport', `return ${stripTypeScriptTypes(`class CameraComparison { ${methods} }`)}`);
+  const CameraComparison = factory(defaultCameraViewport);
+  const changes = [];
+  const a = { bitmap: { async release() { changes.push('A'); } } }, b = { bitmap: { async release() { changes.push('B'); } } };
+  const camera = new CameraComparison();
+  Object.assign(camera, { still: a, turns: 1, mirror: true, ink: ['first'], reference: null, pending: '', active: null,
+    frameRevision: 0, shareTimer: -1, cancelInkFrame() {} });
+  camera.pinComparison();
+  assert.equal(camera.reference.still, a);
+  assert.equal(camera.reference.rotation, 90);
+  camera.ink.push('second');
+  assert.deepEqual(camera.reference.ink, ['first']);
+  camera.clearStill();
+  assert.deepEqual(changes, []);
+  camera.still = b;
+  assert.equal(camera.leaveComparison(), true);
+  assert.deepEqual(changes, ['A']);
+  assert.equal(camera.leaveComparison(), false);
+  assert.equal(camera.still, b);
+  camera.pinComparison();
+  camera.closeComparison();
+  assert.deepEqual(changes, ['A']);
+  camera.clearStill();
+  assert.deepEqual(changes, ['A', 'B']);
+});
+
+test('system Back returns from the comparison to the current image before leaving the visualizer', () => {
+  const source = readFileSync(new URL('../harmony/entry/src/main/ets/pages/PaperScanPanel.ets', import.meta.url), 'utf8');
+  const goBack = source.match(/^  private goBack\([^]*?^  }/m)?.[0];
+  assert.ok(goBack);
+  const Panel = new Function(`return ${stripTypeScriptTypes(`class PaperNavigation { ${goBack} }`)}`)();
+  const panel = new Panel();
+  let comparing = true, closed = 0;
+  Object.assign(panel, { live: true, cameraEntry: true, liveNavigation: { back() {
+    const consumed = comparing; comparing = false; return consumed;
+  } }, onClose() { closed++; } });
+  panel.goBack();
+  assert.equal(comparing, false);
+  assert.equal(panel.live, true);
+  assert.equal(closed, 0);
+  panel.goBack();
+  assert.equal(panel.live, false);
+  assert.equal(closed, 1);
 });
 
 test('camera annotation appends the current stroke with the same upright geometry as full composition', async () => {

@@ -13,16 +13,28 @@ import { readBoardPhoto } from '@inkcanvas/platform';
 import { INKCAST_FRAME_LIMIT } from './InkCastWire';
 import { LivePaperCamera } from './LivePaperCamera';
 import type { PaperCameraControls, PaperCameraInfo } from './LivePaperCamera';
-import { CameraPoint, CameraSize, cameraShutterRowHeight, cameraSideControls, cameraSourcePoint, cameraUsesCompactControls, cameraViewSize,
-  fitCameraView } from './PaperCameraGeometry';
-import { PaperInkStroke, PaperStill, drawPaperInk, drawPaperStill, openPaperStill, paperStillJpeg,
+import { CameraPoint, CameraSize, cameraComparisonIsHorizontal, cameraShutterRowHeight, cameraSideControls,
+  cameraSourcePoint, cameraUsesCompactControls, cameraViewportPoint, cameraViewSize, defaultCameraViewport, fitCameraView,
+  zoomCameraViewport } from './PaperCameraGeometry';
+import type { CameraViewport } from './PaperCameraGeometry';
+import { PaperInkStroke, PaperStill, drawCameraViewport, drawPaperInk, drawPaperStill, openPaperStill, paperStillJpeg,
   paperStillPage } from './PaperCameraStill';
+import type { PaperComparison } from './PaperCameraStill';
+import { PaperReferencePane, PaperZoomControls } from './PaperComparisonPane';
 import { ScanPreview } from './PaperScanModel';
 import { SCAN_EDGE } from './OfficeContract';
 import { DocumentFrame } from './DocumentFrame';
 
 const PEN_COLORS: string[] = ['#F93844', '#FFE057', '#47AFFF', '#FFFFFF'];
 const PEN_NAMES: string[] = ['red', 'yellow', 'blue', 'white'];
+
+export class PaperPreviewNavigation {
+  private leaveComparison: (() => boolean) | null = null;
+
+  bind(handler: (() => boolean) | null): void { this.leaveComparison = handler; }
+
+  back(): boolean { return this.leaveComparison?.() ?? false; }
+}
 
 @Component
 export struct LivePaperPreview {
@@ -33,6 +45,7 @@ export struct LivePaperPreview {
   allowGallery: boolean = false;
   allowInsert: boolean = false;
   allowShare: boolean = false;
+  navigation: PaperPreviewNavigation = new PaperPreviewNavigation();
   onStop: () => void = () => {};
   onGallery: () => void = () => {};
   onShare: () => void = () => {};
@@ -54,6 +67,8 @@ export struct LivePaperPreview {
   @State private turns: number = 0;
   @State private mirror: boolean = false;
   @State private still: PaperStill | null = null;
+  @State private reference: PaperComparison | null = null;
+  @State private stillView: CameraViewport = defaultCameraViewport();
   @State private strokeCount: number = 0;
   @State private color: number = 0;
   @State private focusMark: CameraPoint | null = null;
@@ -86,6 +101,10 @@ export struct LivePaperPreview {
   private liveInkCanvas: CanvasRenderingContext2D = new CanvasRenderingContext2D(new RenderingContextSettings(true));
   private inkFramePending: boolean = false;
   private inkFrameVersion: number = 0;
+  private fullRedrawPending: boolean = false;
+  private stillPinchDistance: number = 0;
+  private stillPinchX: number = 0.5;
+  private stillPinchY: number = 0.5;
   private frameRevision: number = 0;
   private sharedJpeg: ArrayBuffer | null = null;
   private shareTimer: number = -1;
@@ -96,15 +115,18 @@ export struct LivePaperPreview {
   private orientationChanged = (_id: number): void => { this.camera?.updateOrientation(); };
 
   aboutToAppear(): void {
+    this.navigation.bind(() => this.leaveComparison());
     try { display.on('change', this.orientationChanged); } catch {}
   }
 
   aboutToDisappear(): void {
     this.visible = false;
+    this.navigation.bind(null);
     this.generation++;
     try { display.off('change', this.orientationChanged); } catch {}
     this.stopCamera();
     this.clearStill();
+    this.closeComparison();
   }
 
   private visibilityChanged(): void {
@@ -113,6 +135,7 @@ export struct LivePaperPreview {
       this.stopCamera();
       this.active = null;
       this.pointer = -1;
+      this.stillPinchDistance = 0;
       this.cancelInkFrame();
       this.redrawActiveInk();
       if (this.still === null && !this.requesting) {
@@ -458,12 +481,32 @@ export struct LivePaperPreview {
     this.sharedJpeg = null;
     const previous = this.still;
     this.still = null;
+    this.stillView = defaultCameraViewport();
     this.pointer = -1;
+    this.stillPinchDistance = 0;
     this.active = null;
     this.ink = [];
     this.strokeCount = 0;
     this.cancelInkFrame();
-    if (previous !== null) void previous.bitmap.release().catch(() => {});
+    if (previous !== null && previous !== this.reference?.still) void previous.bitmap.release().catch(() => {});
+  }
+
+  private pinComparison(): void {
+    const current = this.still;
+    if (current === null || this.reference !== null || this.streamFrames || this.active !== null || this.pending) return;
+    this.reference = { still: current, ink: this.ink.slice(), rotation: this.turns * 90, mirror: this.mirror };
+  }
+
+  private closeComparison(): void {
+    const previous = this.reference;
+    this.reference = null;
+    if (previous !== null && previous.still !== this.still) void previous.still.bitmap.release().catch(() => {});
+  }
+
+  private leaveComparison(): boolean {
+    if (this.reference === null) return false;
+    this.closeComparison();
+    return true;
   }
 
   private resume(): void {
@@ -497,6 +540,7 @@ export struct LivePaperPreview {
   private changeView(turns: number, mirror: boolean): void {
     this.turns = turns;
     this.mirror = mirror;
+    this.stillView = defaultCameraViewport();
     this.camera?.setView(turns, mirror);
     this.redrawStill();
     this.updateSharedStill();
@@ -536,12 +580,15 @@ export struct LivePaperPreview {
   }
 
   private redrawStill(): void {
-    if (this.still === null) return;
+    const still = this.still;
+    if (still === null) return;
     const width = this.photoCanvas.width;
     const height = this.photoCanvas.height;
     if (width <= 0 || height <= 0) return;
     this.photoCanvas.clearRect(0, 0, width, height);
-    drawPaperStill(this.photoCanvas, this.still, width, height, this.turns * 90, this.mirror);
+    drawCameraViewport(this.photoCanvas, width, height, this.stillView, () => {
+      drawPaperStill(this.photoCanvas, still, width, height, this.turns * 90, this.mirror);
+    });
     this.redrawInk();
   }
 
@@ -550,7 +597,7 @@ export struct LivePaperPreview {
     const height = this.inkCanvas.height;
     if (width <= 0 || height <= 0) return;
     this.inkCanvas.clearRect(0, 0, width, height);
-    drawPaperInk(this.inkCanvas, this.ink, width, height, this.turns * 90, this.mirror);
+    this.drawZoomedInk(this.inkCanvas, this.ink);
     this.redrawActiveInk();
   }
 
@@ -559,23 +606,62 @@ export struct LivePaperPreview {
     const height = this.liveInkCanvas.height;
     if (width <= 0 || height <= 0) return;
     this.liveInkCanvas.clearRect(0, 0, width, height);
-    if (this.active !== null) drawPaperInk(this.liveInkCanvas, [this.active], width, height, this.turns * 90, this.mirror);
+    if (this.active !== null) this.drawZoomedInk(this.liveInkCanvas, [this.active]);
   }
 
-  private queueActiveInk(): void {
+  private drawZoomedInk(canvas: CanvasRenderingContext2D, ink: PaperInkStroke[]): void {
+    drawCameraViewport(canvas, canvas.width, canvas.height, this.stillView, () => {
+      drawPaperInk(canvas, ink, canvas.width, canvas.height, this.turns * 90, this.mirror);
+    });
+  }
+
+  private changeStillViewport(view: CameraViewport): void {
+    if (this.still === null || this.active !== null) return;
+    this.stillView = view;
+    this.queueActiveInk(true);
+  }
+
+  private queueActiveInk(fullRedraw: boolean = false): void {
+    this.fullRedrawPending = fullRedraw || this.fullRedrawPending;
     if (this.inkFramePending) return;
     this.inkFramePending = true;
     const version = this.inkFrameVersion;
     this.getUIContext().postFrameCallback(new DocumentFrame(() => {
       if (version !== this.inkFrameVersion) return;
       this.inkFramePending = false;
-      this.redrawActiveInk();
+      const redrawStill = this.fullRedrawPending;
+      this.fullRedrawPending = false;
+      if (redrawStill) this.redrawStill();
+      else this.redrawActiveInk();
     }));
   }
 
   private cancelInkFrame(): void {
     this.inkFrameVersion++;
     this.inkFramePending = false;
+    this.fullRedrawPending = false;
+  }
+
+  private pinchStill(event: TouchEvent, width: number, height: number): void {
+    this.active = null;
+    this.pointer = -1;
+    if (event.touches.length !== 2) {
+      this.stillPinchDistance = 0;
+      this.queueActiveInk();
+      return;
+    }
+    const a = event.touches[0];
+    const b = event.touches[1];
+    const distance = Math.hypot(a.x - b.x, a.y - b.y);
+    const x = (a.x + b.x) / (2 * width);
+    const y = (a.y + b.y) / (2 * height);
+    if (this.stillPinchDistance >= 4 && distance >= 4) {
+      this.changeStillViewport(zoomCameraViewport(this.stillView, distance / this.stillPinchDistance,
+        this.stillPinchX, this.stillPinchY, x, y));
+    } else this.queueActiveInk();
+    this.stillPinchDistance = distance;
+    this.stillPinchX = x;
+    this.stillPinchY = y;
   }
 
   private inkTouch(event: TouchEvent): void {
@@ -583,6 +669,7 @@ export struct LivePaperPreview {
     if (event.type === TouchType.Cancel) {
       this.active = null;
       this.pointer = -1;
+      this.stillPinchDistance = 0;
       this.cancelInkFrame();
       this.redrawActiveInk();
       return;
@@ -591,12 +678,19 @@ export struct LivePaperPreview {
     const width = this.liveInkCanvas.width;
     const height = this.liveInkCanvas.height;
     if (width <= 0 || height <= 0) return;
+    if (!this.streamFrames && event.type !== TouchType.Up && event.touches.length > 1) {
+      this.pinchStill(event, width, height);
+      event.stopPropagation();
+      return;
+    }
+    this.stillPinchDistance = 0;
     for (const touch of event.changedTouches) {
-      const point = cameraSourcePoint(Math.min(1, Math.max(0, touch.x / width)),
-        Math.min(1, Math.max(0, touch.y / height)), this.turns * 90, this.mirror);
+      const visible = cameraViewportPoint(this.stillView, touch.x / width, touch.y / height);
+      const point = cameraSourcePoint(Math.min(1, Math.max(0, visible.x)),
+        Math.min(1, Math.max(0, visible.y)), this.turns * 90, this.mirror);
       if (event.type === TouchType.Down && this.pointer < 0 && this.ink.length < 120) {
         this.pointer = touch.id;
-        this.active = { color: PEN_COLORS[this.color], width: 3.5 / Math.min(width, height), points: [point] };
+        this.active = { color: PEN_COLORS[this.color], width: 3.5 / (Math.min(width, height) * this.stillView.zoom), points: [point] };
       } else if (touch.id === this.pointer && this.active !== null) {
         const points = this.active.points;
         if (points.length < 1200) {
@@ -613,11 +707,13 @@ export struct LivePaperPreview {
       this.strokeCount = this.ink.length;
       this.active = null;
       this.pointer = -1;
+      const redrawStill = this.fullRedrawPending;
       this.cancelInkFrame();
-      if (this.inkCanvas.width > 0 && this.inkCanvas.height > 0) {
-        drawPaperInk(this.inkCanvas, [stroke], this.inkCanvas.width, this.inkCanvas.height, this.turns * 90, this.mirror);
+      if (redrawStill) this.redrawStill();
+      else {
+        if (this.inkCanvas.width > 0 && this.inkCanvas.height > 0) this.drawZoomedInk(this.inkCanvas, [stroke]);
+        this.redrawActiveInk();
       }
-      this.redrawActiveInk();
       this.updateSharedStill();
     } else {
       this.queueActiveInk();
@@ -634,9 +730,10 @@ export struct LivePaperPreview {
   }
 
   @Builder
-  private Control(label: string, run: () => void, enabled: boolean = true, prominent: boolean = false) {
+  private Control(label: string, run: () => void, enabled: boolean = true, prominent: boolean = false, limit: number = 380) {
     Text(label).fontSize(14).fontWeight(prominent ? FontWeight.Medium : FontWeight.Regular).fontColor('#FFFFFF')
-      .textAlign(TextAlign.Center).constraintSize({ minHeight: 44, minWidth: 44 })
+      .textAlign(TextAlign.Center).constraintSize({ minHeight: 44, minWidth: 44, maxWidth: limit })
+      .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
       .padding({ left: 12, right: 12, top: 8, bottom: 8 }).borderRadius(10)
       .backgroundColor(prominent ? '#0067C0' : '#253143').opacity(enabled ? 1 : 0.42)
       .accessibilityRole(AccessibilityRoleType.BUTTON)
@@ -689,19 +786,40 @@ export struct LivePaperPreview {
           fluentCodepoint: WindowsGlyph.Back, useIconFont: true })
       }.width(44).height(44).justifyContent(FlexAlign.Center).borderRadius(10)
         .accessibilityRole(AccessibilityRoleType.BUTTON).accessibilityText(t('dialogs.common.back'))
-        .onClick(() => this.onStop())
+        .onClick(() => { if (!this.leaveComparison()) this.onStop(); })
       Text(t('modules.other.visualizer.module.name')).fontSize(19).fontWeight(FontWeight.Medium)
         .fontColor('#F8FAFC').maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
       if (this.opening || this.picking || this.pending.length > 0) {
         LoadingProgress().width(24).height(24).color('#BED9FE')
-      } else if (this.still !== null || this.frameConfirmed) {
+      } else if (this.reference === null && (this.frameConfirmed || (this.still !== null && this.viewportWidth >= 460))) {
         Text(this.still !== null ? t('modules.other.visualizer.panes.frozen') : t('modules.other.visualizer.window.live'))
           .fontSize(13).fontColor(this.still !== null ? '#FCD68D' : '#9AF6D0')
       }
-      if (this.allowGallery) {
+      if (this.reference !== null) {
+        this.Control(t('modules.other.visualizer.toolbar.singleView'), () => this.closeComparison(), true, false, 132)
+      } else if (!this.streamFrames && this.still !== null) {
+        this.DockIcon(t('modules.other.visualizer.toolbar.pinComparison'), WindowsGlyph.Pin, '', () => this.pinComparison(), !this.pending)
+      }
+      if (this.allowGallery && this.reference === null) {
         this.Control(t('app.scan.title'), this.onGallery, this.pending.length === 0)
       }
     }.width('100%').height(cameraUsesCompactControls(this.viewportHeight) ? 44 : 52)
+  }
+
+  @Builder
+  private CurrentView() {
+    Column({ space: 4 }) {
+      if (this.reference !== null) {
+        Text(t('modules.other.visualizer.panes.current')).width('100%').fontSize(13).fontWeight(FontWeight.Medium)
+          .fontColor('#ECF3FD').maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).textAlign(TextAlign.Center)
+      }
+      Row() { this.Stage() }.width('100%').layoutWeight(1)
+      if (this.reference !== null && this.still !== null) {
+        PaperZoomControls({ zoom: this.stillView.zoom,
+          onScale: (factor: number) => this.changeStillViewport(zoomCameraViewport(this.stillView, factor)),
+          onFit: () => this.changeStillViewport(defaultCameraViewport()) })
+      }
+    }.flexBasis(0).flexGrow(1)
   }
 
   @Builder
@@ -893,16 +1011,26 @@ export struct LivePaperPreview {
 
   private primaryCaptions(): boolean { return this.viewportWidth >= 352 && !cameraUsesCompactControls(this.viewportHeight); }
 
+  private sideViewControls(): boolean {
+    return this.reference === null && cameraSideControls(this.viewportWidth, this.viewportHeight) > 0;
+  }
+
   build() {
     Column({ space: 6 }) {
       this.Header()
-      Row({ space: 8 }) {
-        this.Stage()
-        if (cameraSideControls(this.viewportWidth, this.viewportHeight) > 0 && (this.ready || this.still !== null)) {
+      Flex({ direction: this.reference === null || cameraComparisonIsHorizontal(this.viewportWidth, this.viewportHeight) ?
+        FlexDirection.Row : FlexDirection.Column, alignItems: ItemAlign.Stretch, space: { main: LengthMetrics.vp(8) } }) {
+        if (this.reference !== null) {
+          Column() {
+            PaperReferencePane({ reference: this.reference })
+          }.flexBasis(0).flexGrow(1)
+        }
+        this.CurrentView()
+        if (this.sideViewControls() && (this.ready || this.still !== null)) {
           this.ViewControls(true)
         }
       }.width('100%').layoutWeight(1)
-      if (cameraSideControls(this.viewportWidth, this.viewportHeight) === 0 && (this.ready || this.still !== null)) {
+      if (!this.sideViewControls() && (this.ready || this.still !== null)) {
         this.ViewControls()
       }
       this.PrimaryControls()

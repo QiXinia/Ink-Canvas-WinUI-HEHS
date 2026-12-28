@@ -1,5 +1,5 @@
 // @parity src/InkCanvas.Modules.Visualizer/VisualizerWindow.cs
-import { LivePaperPreview } from './LivePaperPreview';
+import { LivePaperPreview, PaperPreviewNavigation } from './LivePaperPreview';
 import { common } from '@kit.AbilityKit';
 import { deviceInfo } from '@kit.BasicServicesKit';
 import { camera, cameraPicker } from '@kit.CameraKit';
@@ -45,6 +45,7 @@ export struct PaperScanPanel {
   @State private slot: number = 0;
   private attached: boolean = true;
   private cameraEntry: boolean = false;
+  private liveNavigation: PaperPreviewNavigation = new PaperPreviewNavigation();
   private pointer: number = -1;
   private canAutoScan: boolean = (deviceInfo.deviceType === 'phone' || deviceInfo.deviceType === 'tablet') &&
     canIUse('SystemCapability.AI.Component.DocScan');
@@ -67,6 +68,7 @@ export struct PaperScanPanel {
   private goBack(): void {
     if (this.busy) return;
     if (this.live) {
+      if (this.liveNavigation.back()) return;
       this.live = false;
       if (this.cameraEntry) this.onClose();
       return;
@@ -467,6 +469,7 @@ export struct PaperScanPanel {
       if (this.live) {
         LivePaperPreview({
           viewportWidth: this.viewportWidth, viewportHeight: this.viewportHeight,
+          navigation: this.liveNavigation,
           inBackground: this.inBackground, allowGallery: this.cameraEntry, allowInsert: true, allowShare: true,
           onStop: () => this.goBack(),
           onGallery: () => { this.cameraEntry = false; this.live = false; },

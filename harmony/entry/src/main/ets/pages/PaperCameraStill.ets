@@ -4,7 +4,7 @@ import { LengthMetricsUnit } from '@kit.ArkUI';
 import { compressTargetSize, t } from '@inkcanvas/core';
 import { uprightPhoto } from '@inkcanvas/platform';
 import { cameraViewPoint, cameraViewSize } from './PaperCameraGeometry';
-import type { CameraPoint, CameraSize } from './PaperCameraGeometry';
+import type { CameraPoint, CameraSize, CameraViewport } from './PaperCameraGeometry';
 import { fullSheet } from './PaperScanModel';
 import type { ScanPreview } from './PaperScanModel';
 import { SCAN_EDGE } from './OfficeContract';
@@ -18,6 +18,23 @@ export interface PaperInkStroke {
   points: CameraPoint[];
   color: string;
   width: number;
+}
+
+export interface PaperComparison {
+  still: PaperStill;
+  ink: PaperInkStroke[];
+  rotation: number;
+  mirror: boolean;
+}
+
+export function drawCameraViewport(context: CanvasRenderer, width: number, height: number, view: CameraViewport,
+  paint: () => void): void {
+  context.save();
+  context.translate(width * (0.5 + view.x), height * (0.5 + view.y));
+  context.scale(view.zoom, view.zoom);
+  context.translate(-width * 0.5, -height * 0.5);
+  try { paint(); }
+  finally { context.restore(); }
 }
 
 export async function openPaperStill(bytes: Uint8Array): Promise<PaperStill> {
