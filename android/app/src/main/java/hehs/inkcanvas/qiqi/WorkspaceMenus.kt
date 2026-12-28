@@ -98,6 +98,8 @@ internal fun BoardMenus.more(extensions: Boolean = host.layout.tablet) {
         var second = extensions
         fun reopen() = more(second)
         tabs(tr("board.more.quickTools"), tr("board.more.subjectsAndExtensions"), extensions, {
+            command(option("settings.writing.smartScript.title", "Assistant") { smartScript(back = ::reopen) },
+                detail = tr(board.smartScriptSettings.mode.label), opensMenu = true)
             if (host.layout.tablet) {
                 if (host.chrome.usesTopWriting) {
                     choices(
@@ -365,6 +367,8 @@ private fun BoardMenus.settingsMenu(back: (() -> Unit)?) {
         )
         command(option("controls.boardPenPalette.inkOptionsTitle", "PenPalette") { penOptions { settingsMenu(back) } },
             opensMenu = true)
+        command(option("settings.writing.smartScript.title", "Assistant") { smartScript { settingsMenu(back) } },
+            detail = tr(board.smartScriptSettings.mode.label), opensMenu = true)
         command(option("board.toolbar.eraser", "EraseTool") { eraserOptions { settingsMenu(back) } },
             detail = tr(if (board.eraseWholeStroke) "controls.eraserPalette.wholeStroke" else "controls.eraserPalette.area"),
             opensMenu = true)

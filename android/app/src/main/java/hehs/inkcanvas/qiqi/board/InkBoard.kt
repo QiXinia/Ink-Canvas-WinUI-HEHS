@@ -21,6 +21,16 @@ class InkBoard @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
     internal val editor = BoardEngine()
     private val renderer = BoardRenderer()
     private val input = BoardInput(this, editor, renderer)
+    internal val smartPreview = SmartScriptPreview(::postInvalidateOnAnimation)
+    private var handwriting: BoardSmartScript? = null
+    internal var smartScriptTiming: ((SmartScriptWorkTiming) -> Unit)? = null
+    internal var smartScriptSettings = SmartScriptSettings()
+        set(value) {
+            if (field == value) return
+            handwriting?.invalidate(clearHistory = true)
+            if (value.mode == SmartScriptMode.OFF) smartPreview.clear()
+            field = value
+        }
     internal val density get() = resources.displayMetrics.density.coerceAtLeast(.5f)
     private val fallback get() = if (width > 0 && height > 0) Vec(width / density, height / density) else Vec(1280f, 720f)
     private val display get() = Box(0f, 0f, max(1f, width.toFloat()), max(1f, height.toFloat()))
@@ -40,6 +50,7 @@ class InkBoard @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
     var tool: InkTool = InkTool.PEN
         set(value) {
             if (field == value) return
+            handwriting?.invalidate(clearHistory = true)
             input.cancel()
             repeatShape = false
             field = value
@@ -91,6 +102,9 @@ class InkBoard @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
     val dirty get() = editor.dirty
     val revision get() = editor.revision
     val hasSelection get() = editor.selection.isNotEmpty()
+    internal val hasHandwritingSelection get() = editor.selection.isNotEmpty() && editor.page.elements.any {
+        it is Stroke && it.id in editor.selection && !it.shape && it.source == null && !it.style.highlighter
+    }
     val selectedText get() = editor.selectedText
     internal val selectedFormula get() = editor.selectedFormula
     val pageCount get() = editor.file.deck.pages.size
@@ -155,6 +169,28 @@ class InkBoard @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
     fun replaceSelectedText(text: String) = editor.replaceText(text)
     fun recolorSelection(color: Int) = editor.recolorSelection(color)
     fun adjustSelectionWidth(factor: Float) = editor.setWidth(factor)
+
+    internal fun commitInk(stroke: Stroke) {
+        if (smartScriptSettings.mode == SmartScriptMode.OFF) editor.append(stroke)
+        else handwriting().commit(stroke, smartScriptSettings)
+    }
+
+    internal fun finishInkGesture() { handwriting?.gestureFinished() }
+
+    internal fun beginInkGesture() { handwriting?.gestureStarted() }
+
+    internal fun refineHandwriting(selectionOnly: Boolean, complete: (Boolean) -> Unit) {
+        handwriting().arrange(smartScriptSettings, selectionOnly, spacingOnly = false,
+            characterSpacing = null, lineSpacing = null, complete)
+    }
+
+    internal fun adjustHandwritingSpacing(characters: Float?, lines: Float?, complete: (Boolean) -> Unit) {
+        handwriting().arrange(smartScriptSettings, onlySelection = true, spacingOnly = true,
+            characterSpacing = characters, lineSpacing = lines, complete)
+    }
+
+    private fun handwriting() = handwriting ?: BoardSmartScript(editor, { input.active }, smartScriptTiming, smartPreview::begin)
+        .also { handwriting = it }
 
     fun rotateSelection(degrees: Float) {
         val pivot = editor.selectionBounds?.center ?: return
@@ -306,6 +342,8 @@ class InkBoard @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
         input.draw(canvas)
     }
     override fun onDetachedFromWindow() {
+        handwriting?.close()
+        handwriting = null
         input.cancel()
         renderer.clear()
         super.onDetachedFromWindow()

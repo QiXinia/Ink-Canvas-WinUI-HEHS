@@ -4,6 +4,7 @@ plugins {
 }
 
 def officeDeviceSuite = providers.gradleProperty('officeDeviceSuite').orNull
+def smartScriptDeviceProbe = providers.gradleProperty('smartScriptDeviceProbe').isPresent()
 if (officeDeviceSuite != null && !(officeDeviceSuite in ['smoke', 'full'])) {
     throw new GradleException("Expected officeDeviceSuite=smoke or full")
 }
@@ -32,6 +33,15 @@ android {
         testBuildType 'officeProbe'
         defaultConfig.testInstrumentationRunner 'hehs.inkcanvas.qiqi.OfficeDeviceRunner'
     }
+    if (smartScriptDeviceProbe) {
+        buildTypes {
+            smartScriptProbe {
+                initWith debug
+                applicationIdSuffix '.smartscriptprobe'
+                matchingFallbacks = ['debug']
+            }
+        }
+    }
     sourceSets.main.java.srcDir '../shared/window'
     sourceSets.test.java.srcDir 'src/androidTest/metrics'
     sourceSets.androidTest.java.srcDir 'src/androidTest/metrics'
@@ -43,10 +53,19 @@ android {
     kotlinOptions { jvmTarget = '17' }
     testOptions { unitTests.includeAndroidResources = true }
     androidResources { noCompress += 'wav' }
-    sourceSets.main.assets.srcDir layout.buildDirectory.dir('generated/inkAssets')
+    if (!smartScriptDeviceProbe) sourceSets.main.assets.srcDir layout.buildDirectory.dir('generated/inkAssets')
 }
 
 def projectRoot = rootProject.file('..')
+if (smartScriptDeviceProbe) {
+    def generated = layout.buildDirectory.dir('generated/smartScriptProbeAssets')
+    def probeSamples = tasks.register('syncSmartScriptProbeAssets', Sync) {
+        from(new File(projectRoot, 'shared/mobile/ink-continuous.json'))
+        into generated
+    }
+    android.sourceSets.smartScriptProbe.assets.srcDir generated
+    tasks.named('preBuild').configure { dependsOn probeSamples }
+}
 if (officeDeviceSuite != null) {
     def corpus = layout.buildDirectory.file("officeDevice/${officeDeviceSuite}/inputs.zip")
     def generated = layout.buildDirectory.dir('generated/officeDeviceAssets')

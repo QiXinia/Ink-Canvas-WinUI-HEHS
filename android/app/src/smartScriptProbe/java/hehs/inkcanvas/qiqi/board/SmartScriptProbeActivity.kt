@@ -1,0 +1,227 @@
+package hehs.inkcanvas.qiqi.board
+
+import android.app.Activity
+import android.os.Bundle
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.Looper
+import android.os.SystemClock
+import android.view.FrameMetrics
+import android.view.MotionEvent
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.util.Collections
+import kotlin.math.ceil
+
+/** Device-only exercise of the production native board with an isolated synthetic document. */
+class SmartScriptProbeActivity : Activity() {
+    private class Run(val mode: SmartScriptMode, val frameBudget: Long) {
+        val down = ArrayList<Long>()
+        val up = ArrayList<Long>()
+        val work = ArrayList<Long>()
+        val contextual = ArrayList<Long>()
+        val publish = ArrayList<Long>()
+        var applied = 0
+        val frames: MutableList<Long> = Collections.synchronizedList(ArrayList())
+
+        fun report(): JSONObject {
+            val samples = synchronized(frames) { frames.toList() }
+            return JSONObject().put("mode", mode.name).put("downMs", distribution(down)).put("upMs", distribution(up))
+                .put("workMs", distribution(work)).put("contextWorkMs", distribution(contextual))
+                .put("publishMs", distribution(publish)).put("applied", applied)
+                .put("framesMs", distribution(samples)).put("framesOverBudget", samples.count { it > frameBudget })
+        }
+    }
+
+    private val main = Handler(Looper.getMainLooper())
+    private val frameThread = HandlerThread("SmartScriptFrames")
+    private lateinit var board: InkBoard
+    @Volatile private var current: Run? = null
+    private val reports = JSONArray()
+    private var finalWork: SmartScriptWorkTiming? = null
+    private val frames = android.view.Window.OnFrameMetricsAvailableListener { _, data, _ ->
+        val duration = data.getMetric(FrameMetrics.TOTAL_DURATION)
+        if (duration > 0L && data.getMetric(FrameMetrics.FIRST_DRAW_FRAME) == 0L) current?.frames?.add(duration)
+    }
+    private val profiles = listOf(SmartScriptMode.OFF, SmartScriptMode.BALANCED, SmartScriptMode.BALANCED, SmartScriptMode.OFF)
+    private val existing by lazy {
+        List(EXISTING_STROKES) { i ->
+            val x = 32f * (i % 44)
+            val y = 50f * (i / 44)
+            val points = List(14) { j ->
+                val position = if (j < 7) Vec(x + 3f * j, y + (if (j % 2 == 0) 1.1f else -1.1f))
+                    else Vec(x + 18f, y + 3f * (j - 6))
+                Sample(position, width = 2.5f, time = j * 16L)
+            }
+            Stroke(points, InkStyle(taper = InkTaper.NONE), order = i.toLong())
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        board = InkBoard(this)
+        board.smartScriptTiming = { event ->
+            if (event.automatic) current?.let { run ->
+                if (event.contextual) run.contextual += event.work else run.work += event.work
+                if (event.applied) {
+                    run.applied++
+                    run.publish += event.writeBack
+                }
+            } else finalWork = event
+        }
+        setContentView(board)
+        frameThread.start()
+        window.addOnFrameMetricsAvailableListener(frames, Handler(frameThread.looper))
+        main.postDelayed({
+            if (intent.getBooleanExtra("topology", false)) proveConnections() else runProfile(0)
+        }, 750)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun runProfile(index: Int) {
+        if (index == profiles.size) return refineWholeLayer()
+        val mode = profiles[index]
+        board.smartScriptSettings = SmartScriptSettings(mode)
+        loadSyntheticBoard()
+        val budget = (1_000_000_000 / windowManager.defaultDisplay.refreshRate.toDouble()).toLong()
+        val run = Run(mode, budget)
+        main.postDelayed({
+            current = run
+            write(run, 0, 0, SystemClock.uptimeMillis()) {
+                main.postDelayed({
+                    check(board.editor.page.elements.size == EXISTING_STROKES + CONTACTS)
+                    current = null
+                    reports.put(run.report())
+                    runProfile(index + 1)
+                }, 700)
+            }
+        }, 320)
+    }
+
+    private fun loadSyntheticBoard() {
+        val dimensions = Vec(board.width / board.density, board.height / board.density)
+        board.editor.load(BoardFile(Deck(listOf(BoardPage(elements = existing, viewport = dimensions)))))
+    }
+
+    private fun write(run: Run, index: Int, point: Int, contactTime: Long, complete: () -> Unit) {
+        val action = when (point) {
+            0 -> MotionEvent.ACTION_DOWN
+            8 -> MotionEvent.ACTION_UP
+            else -> MotionEvent.ACTION_MOVE
+        }
+        val x = board.width * (.08f + (index % 6) * .14f) + minOf(point, 5) * board.width * .012f
+        val y = board.height * (.12f + (index / 6) * .12f) + if (point > 5) (point - 5) * board.width * .015f
+            else if (point > 0 && point < 5) (if (point % 2 == 0) 3f else -3f) * board.density else 0f
+        val event = MotionEvent.obtain(contactTime, contactTime + point * 16L, action, x, y, 0)
+        try {
+            val started = System.nanoTime()
+            check(board.dispatchTouchEvent(event))
+            val nanos = System.nanoTime() - started
+            if (action == MotionEvent.ACTION_DOWN) run.down += nanos
+            if (action == MotionEvent.ACTION_UP) run.up += nanos
+        } finally { event.recycle() }
+
+        if (action == MotionEvent.ACTION_UP) {
+            if (index + 1 == CONTACTS) complete()
+            else main.postDelayed({ write(run, index + 1, 0, SystemClock.uptimeMillis(), complete) }, 20)
+        } else main.postDelayed({ write(run, index, point + 1, contactTime, complete) }, 16)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun refineWholeLayer() {
+        loadSyntheticBoard()
+        val start = SystemClock.elapsedRealtime()
+        board.refineHandwriting(selectionOnly = false) { accepted ->
+            val measured = checkNotNull(finalWork)
+            val result = JSONObject().put("initialStrokes", EXISTING_STROKES).put("contactsPerTrial", CONTACTS)
+                .put("pixelWidth", board.width).put("pixelHeight", board.height)
+                .put("densityDpi", resources.displayMetrics.densityDpi)
+                .put("refreshRate", windowManager.defaultDisplay.refreshRate.toDouble())
+                .put("trials", reports).put("manualLayer", JSONObject().put("applied", accepted)
+                    .put("wallMs", SystemClock.elapsedRealtime() - start)
+                    .put("workMs", measured.work / 1_000_000.0).put("publishMs", measured.writeBack / 1_000_000.0))
+            File(filesDir, "smartscript-performance.json").writeText(result.toString(2))
+            finish()
+        }
+    }
+
+    private fun proveConnections() {
+        val sample = assets.open("ink-continuous.json").bufferedReader().use { JSONObject(it.readText()) }
+        val rows = sample.getJSONArray("segments")
+        val count = sample.getInt("pointsPerSegment")
+        val scale = minOf(board.width * .82f / 1006f, board.height * .48f / 330f)
+        val origin = Vec((board.width - 1006f * scale) * .5f, (board.height - 330f * scale) * .45f)
+        board.backgroundStyle = BoardBackground.BLACK
+        board.inkColor = -1
+        board.smartScriptSettings = SmartScriptSettings(SmartScriptMode.BALANCED)
+
+        fun verify(stage: String, finish: () -> Unit) {
+            val ink = board.exportStrokes()
+            check(ink.size == rows.length())
+            val contacts = sample.getJSONArray("contacts")
+            var intact = 0
+            for (i in 0 until contacts.length()) {
+                val pair = contacts.getJSONArray(i)
+                val a = ink[pair.getInt(0)].samples.map(Sample::pos)
+                val b = ink[pair.getInt(1)].samples.map(Sample::pos)
+                if (SmartScriptTopology.near(a, b, maxOf(5.2f, scale * 21f / board.density))) intact++
+            }
+            val result = JSONObject().put("stage", stage).put("sample", sample.getString("id"))
+                .put("strokes", ink.size).put("contacts", contacts.length()).put("intact", intact)
+            File(filesDir, "smartscript-topology-$stage.json").writeText(result.toString(2))
+            finish()
+        }
+
+        fun draw(stroke: Int, point: Int, started: Long) {
+            val row = rows.getJSONArray(stroke)
+            val a = Vec(row.number(0) - 600f, row.number(1) - 591f)
+            val b = Vec(row.number(2) - 600f, row.number(3) - 591f)
+            val p = origin + mix(a, b, point / (count - 1f)) * scale
+            val action = when (point) {
+                0 -> MotionEvent.ACTION_DOWN
+                count - 1 -> MotionEvent.ACTION_UP
+                else -> MotionEvent.ACTION_MOVE
+            }
+            val event = MotionEvent.obtain(started, started + point * 16L, action, p.x, p.y, 0)
+            try { check(board.dispatchTouchEvent(event)) } finally { event.recycle() }
+            if (point < count - 1) main.postDelayed({ draw(stroke, point + 1, started) }, 12)
+            else if (stroke < rows.length() - 1) main.postDelayed({ draw(stroke + 1, 0, SystemClock.uptimeMillis()) }, 75)
+            else main.postDelayed({ verify("online") {
+                if (intent.getBooleanExtra("manual", false)) board.refineHandwriting(selectionOnly = false) {
+                    main.postDelayed({ verify("manual") {} }, 300)
+                }
+            } }, 850)
+        }
+        draw(0, 0, SystemClock.uptimeMillis())
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (!isFinishing) finish()
+    }
+
+    override fun onDestroy() {
+        main.removeCallbacksAndMessages(null)
+        current = null
+        window.removeOnFrameMetricsAvailableListener(frames)
+        frameThread.quitSafely()
+        super.onDestroy()
+    }
+
+    companion object {
+        private const val EXISTING_STROKES = 3000
+        private const val CONTACTS = 30
+
+        private fun distribution(values: List<Long>): JSONObject {
+            val sorted = values.sorted()
+            fun percentile(fraction: Double) = sorted[(ceil(sorted.size * fraction).toInt() - 1).coerceAtLeast(0)] / 1_000_000.0
+            return JSONObject().put("samples", sorted.size).apply {
+                if (sorted.isNotEmpty()) {
+                    put("median", percentile(.5))
+                    put("p95", percentile(.95))
+                }
+            }
+        }
+    }
+}

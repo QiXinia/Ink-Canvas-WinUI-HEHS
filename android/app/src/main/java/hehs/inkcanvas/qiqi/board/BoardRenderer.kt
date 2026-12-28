@@ -47,7 +47,8 @@ internal class BoardRenderer {
     }
 
     fun draw(canvas: Canvas, page: BoardPage, matrix: Affine, includeInk: Boolean = true,
-             selected: Set<String> = emptySet(), delta: Affine = Affine.IDENTITY) {
+             selected: Set<String> = emptySet(), delta: Affine = Affine.IDENTITY,
+             preview: ((Stroke) -> List<Sample>?)? = null) {
         val saved = canvas.save()
         canvas.drawColor(color(page.paper))
         val viewport = Box(0f, 0f, canvas.width.toFloat(), canvas.height.toFloat()).transformed(matrix.inverse())
@@ -62,7 +63,10 @@ internal class BoardRenderer {
             val depth = canvas.save()
             if (transform != Affine.IDENTITY) canvas.concat(transform.androidMatrix())
             when (item) {
-                is Stroke -> ink.draw(canvas, item)
+                is Stroke -> {
+                    val samples = preview?.invoke(item)
+                    if (samples == null) ink.draw(canvas, item) else ink.drawPreview(canvas, item.style, samples)
+                }
                 is BoardObject -> {
                     canvas.concat(item.transform.androidMatrix())
                     when (item.kind) {

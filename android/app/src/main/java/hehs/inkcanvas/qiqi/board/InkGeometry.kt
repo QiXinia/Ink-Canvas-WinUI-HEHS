@@ -16,7 +16,7 @@ internal fun segmentDistance(p: Vec, a: Vec, b: Vec): Float {
     return p.distance(a + segment * t)
 }
 
-private fun segmentsCross(a: Vec, b: Vec, c: Vec, d: Vec): Boolean {
+internal fun segmentsCross(a: Vec, b: Vec, c: Vec, d: Vec): Boolean {
     if (!Box.between(a, b).intersects(Box.between(c, d))) return false
     val ab = b - a
     val cd = d - c

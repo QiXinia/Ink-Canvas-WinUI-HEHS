@@ -40,6 +40,7 @@ internal class BoardInput(
     private enum class Mode { IDLE, PEN, SHAPE, ERASE, MOVE, SCALE, ROTATE, BOX, LASSO, PAN, PINCH, RESIZE, LASER }
 
     private var mode = Mode.IDLE
+    val active get() = mode != Mode.IDLE
     private var primary = -1
     private var secondary = -1
     private var stylus = false
@@ -67,6 +68,7 @@ internal class BoardInput(
     private fun rotateHandle(rect: Box) = Vec(rect.center.x, rect.top - 28f * dp)
 
     fun cancel() {
+        board.smartPreview.clear()
         reset()
         shapeDraft = null
         laser.clear()
@@ -121,6 +123,8 @@ internal class BoardInput(
     private fun MotionEvent.position(i: Int) = Vec(getX(i), getY(i))
 
     private fun begin(event: MotionEvent, index: Int) {
+        board.smartPreview.clear()
+        board.beginInkGesture()
         reset()
         laser.clear()
         releasedAt = null
@@ -286,7 +290,7 @@ internal class BoardInput(
         val tap = secondary < 0 && origin.distance(event.position(index)) <= 4f * dp
         var shapeCommitted = false
         when (mode) {
-            Mode.PEN -> brush?.let { editor.append(Stroke(it.samples.toList(), style)) }
+            Mode.PEN -> brush?.let { board.commitInk(Stroke(it.samples.toList(), style)) }
             Mode.SHAPE -> if (!tap) {
                 val draft = shapeDraft
                 val paths = currentShape(draft)
@@ -312,6 +316,7 @@ internal class BoardInput(
             else -> Unit
         }
         reset()
+        board.finishInkGesture()
         if (shapeCommitted) board.finishShape()
         if (tap) board.performClick()
     }
@@ -335,7 +340,8 @@ internal class BoardInput(
     }
 
     fun draw(canvas: Canvas) {
-        renderer.draw(canvas, erasing ?: editor.page, screen, selected = editor.selection, delta = delta)
+        renderer.draw(canvas, erasing ?: editor.page, screen, selected = editor.selection, delta = delta,
+            preview = board.smartPreview.frame())
         val depth = canvas.save()
         canvas.concat(screen.androidMatrix())
         val draft = shapeDraft?.takeIf { it.page === editor.page }

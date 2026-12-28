@@ -9,6 +9,8 @@ import hehs.inkcanvas.qiqi.board.DEFAULT_POLYGON_SIDES
 import hehs.inkcanvas.qiqi.board.InkTaper
 import hehs.inkcanvas.qiqi.board.InkTool
 import hehs.inkcanvas.qiqi.board.POLYGON_SIDES
+import hehs.inkcanvas.qiqi.board.SmartScriptMode
+import hehs.inkcanvas.qiqi.board.SmartScriptSettings
 import hehs.inkcanvas.qiqi.board.isHyperbola
 import hehs.inkcanvas.qiqi.board.isShape
 import hehs.inkcanvas.qiqi.board.needsSecondDrag
@@ -82,6 +84,14 @@ internal class BoardMenus(internal val host: MainActivity) {
         board.penTaper = InkTaper.entries.firstOrNull { it.name == prefs.getString("taper", "") }
             ?: InkTaper.TAIL
         board.polygonSides = prefs.getInt("polygon-sides", DEFAULT_POLYGON_SIDES)
+        board.smartScriptSettings = SmartScriptSettings(
+            mode = SmartScriptMode.entries.firstOrNull { it.name == prefs.getString("smartScript", null) }
+                ?: SmartScriptMode.OFF,
+            characterSpacing = prefs.getFloat("smartScriptCharacterSpacing", 1f).takeIf(Float::isFinite)?.coerceIn(.6f, 1.8f) ?: 1f,
+            lineSpacing = prefs.getFloat("smartScriptLineSpacing", 1f).takeIf(Float::isFinite)?.coerceIn(.8f, 2f) ?: 1f,
+            straighten = prefs.getBoolean("smartScriptStraightenStrokes", true),
+            alignLines = prefs.getBoolean("smartScriptAlignLines", true)
+        )
         board.tool = styles.keys.firstOrNull {
             it != InkTool.HIGHLIGHTER && it.name == prefs.getString("pen", "")
         } ?: InkTool.PEN
@@ -109,6 +119,12 @@ internal class BoardMenus(internal val host: MainActivity) {
             putFloat("angle", board.washAngle)
             putFloat("flatness", board.washFlatness)
             putBoolean("nib", board.ellipticalNib)
+            val smart = board.smartScriptSettings
+            putString("smartScript", smart.mode.name)
+            putFloat("smartScriptCharacterSpacing", smart.characterSpacing)
+            putFloat("smartScriptLineSpacing", smart.lineSpacing)
+            putBoolean("smartScriptStraightenStrokes", smart.straighten)
+            putBoolean("smartScriptAlignLines", smart.alignLines)
         }.apply()
     }
 
@@ -630,6 +646,9 @@ internal class BoardMenus(internal val host: MainActivity) {
             )
             if (board.hasSelection) {
                 section(tr("board.toolbar.selected"))
+                if (board.hasHandwritingSelection) command(option("controls.selectionToolbar.smartScript", "Assistant") {
+                    smartScript(selected = true, back = ::selection)
+                }, opensMenu = true)
                 if (board.selectedFormula == null) choices(
                     option("controls.selectionToolbar.thicker", "Add") { board.adjustSelectionWidth(1.25f) },
                     option("controls.selectionToolbar.thinner", "ChromeMinimize") { board.adjustSelectionWidth(.8f) }

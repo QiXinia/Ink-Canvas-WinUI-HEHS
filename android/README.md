@@ -20,6 +20,7 @@
 | PDF 页面管理 | 点击阅读器里的双页图标，可点选缩略图、按页码范围选择、成组前后移动、左右旋转和移除页面。选中一页后可以打开或批注，长按缩略图也可直接批注。手机横屏把操作移到右侧，宽屏可调缩略图大小。 |
 | 文稿库 | 文件菜单或 `Ctrl+L` 可进入本地文稿库，保存副本、搜索名称、逐页预览或分享。长按条目可改名和删除。历史快照可手动创建，恢复前自动备份当前文稿。 |
 | 画布漫游 | 从画纸与视图设置开启漫游缩略图，点击或拖动可跳转到画布上的指定位置。收起工具栏可同时隐藏缩略图。 |
+| 智能书写 | 在「更多 → 快捷工具」或「设置 → 书写」开启。可整理当前图层，也可选中笔迹后单独调整字距和行距。 |
 | 分享 | 点击分享，选择当前页 PNG、当前板 PDF 或含主板与侧板的 ICINK。系统分享面板会等待用户选择接收方。 |
 | 纸张扫描 | 可用系统相机拍照或从图库导入。安装同签名的 [LiveScan 插件](livescan/README.md) 后，点「实时」即可在取景时查看纸边，再拍摄并校正。 |
 | 视频展台 | 从「更多功能」或文件菜单的「插入」打开。安装同签名的 [LiveScan 插件](livescan/README.md) 后，可取景、冻结画面、标注，再把照片作为可移动对象插入当前白板，或经配对发送至 Windows。 |
@@ -30,6 +31,12 @@
 支持硬件键盘的撤销、重做、全选、新建、打开、保存和重置视图。使用 `Page Up`、`Page Down` 切页。PDF 阅读器支持 `Ctrl+G` 跳页、`Ctrl+Shift+G` 进入页面管理、`Ctrl+0` 适合整页、`Ctrl+2` 适合页宽、`Ctrl+S` 另存副本，系统支持 PDF 搜索时还可使用 `Ctrl+F`、`F3` 和 `Shift+F3`。
 
 应用在全面屏上把背景延伸到系统栏，控件与书写区避开刘海、圆角和系统手势区。折叠轴分隔或遮挡屏幕时，使用较大的可见区域，同样限制阅读器和弹层的位置。弹层输入时，编辑内容可在键盘上方滚动。
+
+### 智能书写
+
+自动整理默认关闭。开启轻微、均衡或增强后，抬笔会先显示原笔迹，再在后台平滑当前笔画。暂时停笔后才对齐同色、同层的近期笔迹，保留字内的交叉和搭接。本次落笔和相邻笔迹的整理可一起撤销。设置中可调整字距、行距、横竖笔画校直和对齐行。关闭自动整理时也可以手动整理图层或选区。选区中的字距和行距按钮只移动笔画。整理保留原始的压力、时间和倾角，跳过荧光笔、图形和其他画布对象。
+
+`SmartScriptReferenceTest` 使用 [共享的 Windows 矢量样例](../shared/mobile/ink-reference.md)。需要在测试机测量真实界面帧时长时，可用 `-PsmartScriptDeviceProbe :app:assembleSmartScriptProbe` 构建独立测试包 `hehs.inkcanvas.qiqi.smartscriptprobe`，通过指定设备的 ADB 启动 `hehs.inkcanvas.qiqi.board.SmartScriptProbeActivity`。该测试包生成 3,000 笔合成内容，比较四轮相同输入。完成后用 `run-as hehs.inkcanvas.qiqi.smartscriptprobe cat files/smartscript-performance.json` 读取结果。启动时传入 `--ez topology true --ez manual true` 可以回放 `shared/mobile/ink-continuous.json`，回放后的接触检测分别写入 `files/smartscript-topology-online.json` 和 `files/smartscript-topology-manual.json`。
 
 ### 用手机翻动电脑白板
 

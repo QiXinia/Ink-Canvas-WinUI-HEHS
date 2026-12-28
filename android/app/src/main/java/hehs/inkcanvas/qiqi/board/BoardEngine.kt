@@ -217,6 +217,23 @@ internal class BoardEngine {
         return change(file.changing(page.copy(elements = page.elements + additions)))
     }
 
+    /** Automatic refinement completes the append's undo entry. A user-requested edit adds its own entry. */
+    fun replaceHandwriting(refined: Map<String, Stroke>, automatic: Boolean,
+                           transition: ((List<Stroke>) -> Unit)? = null): Boolean {
+        if (refined.isEmpty()) return false
+        val previous = if (transition != null) ArrayList<Stroke>(refined.size) else null
+        val changed = page.elements.map { element ->
+            if (element is Stroke) refined[element.id]?.also { previous?.add(element) } ?: element else element
+        }
+        val next = file.changing(page.copy(elements = changed))
+        if (!automatic) return change(next, selection).also { if (it && previous != null) transition?.invoke(previous) }
+        file = next
+        token = ++revision
+        notify()
+        if (previous != null) transition?.invoke(previous)
+        return true
+    }
+
     fun insertObject(item: BoardObject) = change(file.changing(page.copy(
         layer = 0, elements = page.elements + item.copy(order = page.nextOrder))), setOf(item.id))
 

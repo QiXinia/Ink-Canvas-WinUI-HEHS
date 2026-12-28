@@ -1,0 +1,297 @@
+package hehs.inkcanvas.qiqi.board
+
+import android.app.Activity
+import android.os.Looper
+import android.view.MotionEvent
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.util.concurrent.TimeUnit
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "w390dp-h840dp-mdpi")
+class SmartScriptBoardTest {
+    private fun withBoard(block: (InkBoard) -> Unit) {
+        val owner = Robolectric.buildActivity(Activity::class.java).setup()
+        val board = InkBoard(owner.get())
+        owner.get().setContentView(board)
+        board.layout(0, 0, 390, 840)
+        try { block(board) } finally { owner.pause().stop().destroy() }
+    }
+
+    private fun turn(x: Float, y: Float, marker: Boolean = false, shape: Boolean = false, color: Int = 0xff121212.toInt()): Stroke {
+        val points = (0..8).map { i -> Vec(x + i * 7.5f, y + jitter(i)) } +
+            (1..8).map { i -> Vec(x + 60f + jitter(i), y + i * 7.5f) }
+        val samples = points.mapIndexed { i, p ->
+            Sample(p, pressure = .4f + i * .02f, width = 2f + i * .1f, time = 10L * i,
+                tiltX = -12f, tiltY = 19f, hasPressure = true)
+        }
+        return Stroke(samples, InkStyle(color = color, highlighter = marker), shape = shape)
+    }
+
+    private fun jitter(i: Int) = if (i in 1..7) if (i % 2 == 0) 2.5f else -2.5f else 0f
+
+    private fun waitFor(condition: () -> Boolean) {
+        repeat(250) {
+            shadowOf(Looper.getMainLooper()).idleFor(12, TimeUnit.MILLISECONDS)
+            if (condition()) return
+            Thread.sleep(8)
+        }
+        fail("Timed out waiting for the Android handwriting worker")
+    }
+
+    @Test fun automaticInkAppearsImmediatelyAndRefinedNeighborsShareTheLatestUndoEntry() = withBoard { board ->
+        board.smartScriptSettings = SmartScriptSettings(mode = SmartScriptMode.STRONG)
+        val first = turn(20f, 85f)
+        board.commitInk(first)
+        val immediate = board.exportStrokes().single()
+        assertEquals(first.samples, immediate.samples)
+        waitFor { board.exportStrokes().single().samples != first.samples }
+        val firstRefined = board.exportStrokes().single()
+        val second = turn(91f, 88f)
+        board.commitInk(second)
+        val raw = board.exportStrokes().last()
+        assertEquals(second.samples, raw.samples)
+        waitFor { board.exportStrokes().last().samples != second.samples }
+        val after = board.exportStrokes()
+        assertEquals(listOf(first.id, second.id), after.map(Stroke::id))
+        assertEquals(listOf(firstRefined.order, raw.order), after.map(Stroke::order))
+        fun metadata(samples: List<Sample>) = samples.map { it.copy(pos = Vec(0f, 0f), width = 0f) }
+        assertEquals(metadata(second.samples), metadata(after.last().samples))
+        assertEquals(second.samples.first().width, after.last().samples.first().width)
+        assertEquals(second.samples.last().width, after.last().samples.last().width)
+        board.undo()
+        assertEquals(listOf(firstRefined), board.exportStrokes())
+        board.redo()
+        assertEquals(after, board.exportStrokes())
+        board.undo()
+        board.undo()
+        assertTrue(board.exportStrokes().isEmpty())
+    }
+
+    @Test fun manualSelectionPreservesObjectsLayersAndOldFilesAndRemainsUndoableWithAutomaticOff() = withBoard { board ->
+        board.commitInk(turn(20f, 75f))
+        board.commitInk(turn(97f, 74f, marker = true))
+        board.commitInk(turn(174f, 75f, shape = true))
+        val old = ByteArrayOutputStream().also(board::save).toByteArray()
+        board.load(old.inputStream())
+        val restored = board.exportStrokes()
+        assertFalse(board.canUndo)
+        board.selectAll()
+        val selection = board.editor.selection
+        var changed: Boolean? = null
+        board.refineHandwriting(selectionOnly = true) { changed = it }
+        waitFor { changed != null }
+        assertEquals(true, changed)
+        val after = board.exportStrokes()
+        assertTrue(after[0].samples != restored[0].samples)
+        assertEquals(restored.drop(1), after.drop(1))
+        assertEquals(selection, board.editor.selection)
+        board.undo()
+        assertEquals(restored, board.exportStrokes())
+        board.redo()
+        assertEquals(after, board.exportStrokes())
+    }
+
+    @Test fun pageToolAndEraserChangesRejectTheQueuedResultWhileZoomPreservesCoordinates() = withBoard { board ->
+        val stroke = turn(35f, 115f)
+        board.smartScriptSettings = SmartScriptSettings(mode = SmartScriptMode.STRONG)
+        board.commitInk(stroke)
+        board.addPage()
+        board.goToPage(0)
+        board.tool = InkTool.ERASER
+        board.clearLayer()
+        board.tool = InkTool.PEN
+        val replacement = turn(80f, 95f)
+        board.commitInk(replacement)
+        val order = board.exportStrokes().single().order
+        board.zoomBy(1.35f)
+        val transform = board.snapshot().document.deck.current.view
+        waitFor { board.exportStrokes().single().samples != replacement.samples }
+        val refined = board.exportStrokes().single()
+        assertEquals(replacement.id, refined.id)
+        assertEquals(order, refined.order)
+        assertEquals(transform, board.snapshot().document.deck.current.view)
+        board.undo()
+        assertTrue(board.exportStrokes().isEmpty())
+        assertEquals(2, board.pageCount)
+    }
+
+    @Test fun cancelledMotionAndMarkerNeverTriggerAnAutomaticEdit() = withBoard { board ->
+        board.smartScriptSettings = SmartScriptSettings(mode = SmartScriptMode.STRONG)
+        val before = board.revision
+        motion(board, MotionEvent.ACTION_DOWN, 1, Vec(20f, 80f))
+        motion(board, MotionEvent.ACTION_MOVE, 16, Vec(70f, 85f))
+        motion(board, MotionEvent.ACTION_CANCEL, 32, Vec(80f, 105f))
+        assertEquals(before, board.revision)
+        assertTrue(board.exportStrokes().isEmpty())
+        val marker = turn(25f, 75f, marker = true)
+        board.commitInk(marker)
+        shadowOf(Looper.getMainLooper()).idleFor(150, TimeUnit.MILLISECONDS)
+        assertEquals(marker.samples, board.exportStrokes().single().samples)
+        assertEquals(before + 1, board.revision)
+    }
+
+    @Test fun largeExistingBoardKeepsPointerDownAndUpIndependentOfWorkerCompletion() = withBoard { board ->
+        val existing = List(3_000) { i -> turn(x = 96f * (i % 40), y = 88f * (i / 40)) }
+        board.editor.load(BoardFile(Deck(listOf(BoardPage(elements = existing)))))
+        for (mode in listOf(SmartScriptMode.OFF, SmartScriptMode.BALANCED)) {
+            board.smartScriptSettings = SmartScriptSettings(mode = mode)
+            val before = board.editor.page.elements.size
+            val down = mutableListOf<Long>()
+            val up = mutableListOf<Long>()
+            repeat(32) { i ->
+                val elapsed = i * 180L
+                val origin = Vec(35f + (i % 6) * 54f, 150f + (i / 6) * 72f)
+                val started = System.nanoTime()
+                motion(board, MotionEvent.ACTION_DOWN, elapsed, origin)
+                down += System.nanoTime() - started
+                for (j in 1..8) motion(board, MotionEvent.ACTION_MOVE, elapsed + j * 10,
+                    origin + Vec(j * 4f, jitter(j)))
+                val finishing = System.nanoTime()
+                motion(board, MotionEvent.ACTION_UP, elapsed + 100, origin + Vec(32f, 25f))
+                up += System.nanoTime() - finishing
+            }
+            assertEquals(before + 32, board.editor.page.elements.size)
+            fun report(values: List<Long>) = values.sorted()[(values.size * .95).toInt()] / 1_000_000.0
+            println("SmartScript $mode, $before existing strokes: pointer-down p95 ${report(down)} ms, pointer-up p95 ${report(up)} ms (JVM)")
+        }
+        var complete: Boolean? = null
+        board.refineHandwriting(selectionOnly = false) { complete = it }
+        waitFor { complete != null }
+        assertEquals(true, complete)
+        assertEquals(3064, board.editor.page.elements.size)
+        assertTrue(board.canUndo)
+    }
+
+    @Test fun continuousCjkPreservesContactsDuringWritingAfterIdleAndAcrossOneUndo() {
+        val fixture = CjkFixture()
+        for (scale in fixture.scales) for (mode in fixture.modes) {
+            var idle: SmartScriptWorkTiming? = null
+            // Each fresh board uses the same narrow contacts, orientations and sampling from the shared input.
+            val settings = SmartScriptSettings(mode)
+            val strokes = fixture.strokes(scale)
+            val engine = BoardEngine()
+            val script = BoardSmartScript(engine, { false }, { event -> if (event.contextual) idle = event })
+            try {
+                var beforeLast = emptyList<Stroke>()
+                for ((index, stroke) in strokes.withIndex()) {
+                    if (index == strokes.lastIndex) beforeLast = engine.page.elements.filterIsInstance<Stroke>()
+                    script.gestureStarted()
+                    script.commit(stroke, settings)
+                    shadowOf(Looper.getMainLooper()).idle()
+                    fixture.assertContacts(engine.page.elements.filterIsInstance<Stroke>(), scale)
+                }
+                waitFor { idle != null }
+                val completed = engine.page.elements.filterIsInstance<Stroke>()
+                fixture.assertContacts(completed, scale)
+                assertEquals(strokes.map(Stroke::id), completed.map(Stroke::id))
+                engine.undo()
+                assertEquals(beforeLast, engine.page.elements)
+                engine.redo()
+                assertEquals(completed, engine.page.elements)
+                idle = null
+                repeat(3) { index ->
+                    script.gestureStarted()
+                    script.commit(turn(1625f * scale + index * 55f, 680f * scale), settings)
+                }
+                waitFor { idle != null }
+                assertEquals("Earlier characters at scale $scale must stay anchored after another pause",
+                    completed, engine.page.elements.take(completed.size))
+            } finally { script.close() }
+        }
+    }
+
+    @Test fun cjkContactsSurviveLayerSelectionAndBothSpacingCommands() = withBoard { board ->
+        val fixture = CjkFixture()
+        for (scale in fixture.scales) for (mode in fixture.modes) {
+            val raw = fixture.strokes(scale)
+            board.smartScriptSettings = SmartScriptSettings(mode)
+            fun selectStem() {
+                assertTrue(board.editor.selectPoint(raw[3].samples[8].pos, 2f))
+                assertEquals(setOf(raw[3].id), board.editor.selection)
+            }
+            val tests: List<((Boolean) -> Unit) -> Unit> = listOf(
+                { done -> board.refineHandwriting(selectionOnly = false, done) },
+                { done -> board.selectAll(); board.refineHandwriting(selectionOnly = true, done) },
+                { done -> board.selectAll(); board.adjustHandwritingSpacing(1.20f, null, done) },
+                { done -> board.selectAll(); board.adjustHandwritingSpacing(null, 1.18f, done) },
+                { done -> selectStem(); board.refineHandwriting(selectionOnly = true, done) },
+                { done -> selectStem(); board.adjustHandwritingSpacing(1.20f, null, done) }
+            )
+            for (apply in tests) {
+                board.editor.load(BoardFile(Deck(listOf(BoardPage(elements = raw)))))
+                var applied: Boolean? = null
+                apply { applied = it }
+                waitFor { applied != null }
+                val after = board.editor.page.ordered.filterIsInstance<Stroke>()
+                assertEquals(raw.map(Stroke::id), after.map(Stroke::id))
+                fixture.assertContacts(after, scale)
+                if (applied == true) board.undo()
+                assertEquals(raw, board.editor.page.ordered.filterIsInstance<Stroke>())
+            }
+        }
+    }
+
+    @Test fun spacingMovesEntireCharactersWithoutDraggingUnselectedInkOrOverlappingNeighbors() {
+        val raw = CjkFixture().strokes(.25f)
+        val middle = raw.subList(2, 5)
+        val all = raw.mapTo(HashSet(), Stroke::id)
+        fun move(stroke: Stroke, offset: Float) = stroke.copy(samples = stroke.samples.map {
+            it.copy(pos = it.pos + Vec(offset, 0f))
+        })
+        val proposed = mapOf(middle[1].id to move(middle[1], 12f))
+        val spaced = SmartScriptTopology.preserve(raw, proposed, spacingTargets = all)
+        assertEquals(middle.map(Stroke::id).toSet(), spaced.keys)
+        for (stroke in middle) assertEquals(move(stroke, 12f), spaced[stroke.id])
+        assertTrue(SmartScriptTopology.preserve(raw, proposed, spacingTargets = proposed.keys).isEmpty())
+        assertTrue(SmartScriptTopology.preserve(raw, mapOf(middle[1].id to move(middle[1], 51f)), spacingTargets = all).isEmpty())
+        assertTrue(SmartScriptTopology.preserve(raw, middle.associate { it.id to move(it, 12f) }, limitShift = true).isEmpty())
+    }
+
+    private class CjkFixture {
+        private val data = run {
+            val name = "shared/mobile/ink-continuous.json"
+            JSONObject(listOf(File(name), File("../../$name")).first(File::isFile).readText())
+        }
+        val scales = data.getJSONArray("scales").let { numbers -> List(numbers.length()) { numbers.number(it) } }
+        val modes = data.getJSONArray("modes").let { numbers -> List(numbers.length()) { SmartScriptMode.entries[numbers.getInt(it)] } }
+
+        fun strokes(scale: Float): List<Stroke> {
+            val segments = data.getJSONArray("segments")
+            val count = data.getInt("pointsPerSegment")
+            return List(segments.length()) { i ->
+                val row = segments.getJSONArray(i)
+                val start = Vec(row.number(0), row.number(1)) * scale
+                val end = Vec(row.number(2), row.number(3)) * scale
+                Stroke(List(count) { j -> Sample(mix(start, end, j / (count - 1f)), width = 3f, time = 16L * j) },
+                    InkStyle(color = -1, taper = InkTaper.NONE), order = i.toLong())
+            }
+        }
+
+        fun assertContacts(ink: List<Stroke>, scale: Float) {
+            val contacts = data.getJSONArray("contacts")
+            val tolerance = maxOf(5.2f, 21f * scale)
+            for (i in 0 until contacts.length()) {
+                val pair = contacts.getJSONArray(i)
+                val first = pair.getInt(0)
+                val second = pair.getInt(1)
+                if (first >= ink.size || second >= ink.size) continue
+                assertTrue("十 工 口, scale $scale, stroke contact $first–$second",
+                    SmartScriptTopology.near(ink[first].samples.map(Sample::pos), ink[second].samples.map(Sample::pos), tolerance))
+            }
+        }
+    }
+
+    private fun motion(board: InkBoard, action: Int, time: Long, position: Vec) {
+        val event = MotionEvent.obtain(0L, time, action, position.x, position.y, 0)
+        try { assertTrue(board.onTouchEvent(event)) } finally { event.recycle() }
+    }
+}
