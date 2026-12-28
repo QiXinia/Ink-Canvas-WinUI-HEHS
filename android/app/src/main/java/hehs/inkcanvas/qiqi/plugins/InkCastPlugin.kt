@@ -9,6 +9,7 @@ import android.os.SystemClock
 import android.provider.OpenableColumns
 import android.text.InputFilter
 import android.text.InputType
+import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
@@ -25,6 +26,7 @@ import hehs.inkcanvas.qiqi.lab.LabBridgeProtocol
 import hehs.inkcanvas.qiqi.lab.LabSeries
 import org.json.JSONObject
 import java.util.concurrent.Executors
+import java.net.SocketTimeoutException
 
 /** The activity supplies its adaptive phone/tablet sheet. Each close cancels the pending operation. */
 internal class InkCastPlugin(
@@ -39,6 +41,14 @@ internal class InkCastPlugin(
         var sentAt = -5_000L
         var sequence = 0
     }
+    private class ScreenStream {
+        var ready = false
+        var paused = false
+        var latest: ByteArray? = null
+        var pauseImage: ByteArray? = null
+        var sent: ByteArray? = null
+        var sentAt = -5_000L
+    }
     private val activity get() = host.activity
     private val worker = Executors.newSingleThreadExecutor()
     private val timer = Handler(Looper.getMainLooper())
@@ -46,6 +56,9 @@ internal class InkCastPlugin(
     private var editor: EditText? = null
     private var client: InkCastLink? = null
     private var remote: Pages? = null
+    private var expectedVideo: InkCastMode? = null
+    private var projectWindow: InkCastProjectWindow? = null
+    private var screen: ScreenStream? = null
     private var pairing = false
     private var takingPhoto = false
     private var showingCamera = false
@@ -62,6 +75,7 @@ internal class InkCastPlugin(
 
     fun open() {
         if (closed) return
+        screen?.takeIf { it.ready }?.let { showScreenControls(it); return }
         cancel()
         val session = generation
         panel {
@@ -72,12 +86,23 @@ internal class InkCastPlugin(
             choices(InkChoice(s("app.inkCast.sendMedia"), forward) {
                 pair(session, pagesOnly = false)
             }, columns = 1)
+            if (host.hasScreenCapture()) choices(InkChoice(s("app.presentation.shareScreen"), "Share") {
+                pairVideo(InkCastMode.SCREEN)
+            }, columns = 1)
+            choices(InkChoice(s("app.presentation.viewWindows"), "TVMonitor") {
+                pairVideo(InkCastMode.PROJECT)
+            }, columns = 1)
             section(s("app.inkCast.file") + " · .inkaction.json")
             text(s("app.inkCast.notice"))
             choices(InkChoice(s("app.inkCast.pair")) { pair(session, pagesOnly = false) }, columns = 1)
             choices(InkChoice(s("dialogs.common.import"), "OpenFile") { pick(session) },
                 InkChoice(s("app.inkCast.export"), "Save") { export(session) }, columns = 1)
         }
+    }
+
+    private fun pairVideo(mode: InkCastMode) {
+        expectedVideo = mode
+        pair(generation, pagesOnly = false)
     }
 
     fun openVisualizerShare(file: File?) {
@@ -124,10 +149,14 @@ internal class InkCastPlugin(
 
     fun pause() {
         // The camera activity can temporarily pause the board before we have a ticket.
-        if (lab?.ready == true || pairing && !takingPhoto) cancel()
+        if (lab?.ready == true || screen?.ready == true || projectWindow != null || pairing && !takingPhoto) cancel()
     }
 
-    fun layoutChanged() { remote?.show() }
+    fun layoutChanged() {
+        val pages = remote
+        if (pages != null) pages.show() else sheet?.fit(host.layout)
+        projectWindow?.fit()
+    }
 
     private fun closeSheet() {
         editor?.text?.clear()
@@ -140,6 +169,8 @@ internal class InkCastPlugin(
     private fun cancel() {
         val stream = lab
         lab = null
+        val capture = screen
+        screen = null
         vpnWatch?.close()
         vpnWatch = null
         vpn = null
@@ -155,16 +186,20 @@ internal class InkCastPlugin(
         stagedStill?.delete()
         stagedStill = null
         remote = null
+        expectedVideo = null
+        projectWindow?.close()
+        projectWindow = null
         closeSheet()
         client?.close()
         client = null
+        if (capture != null) host.stopScreenCapture()
         stream?.state?.invoke(false)
     }
 
-    private fun panel(title: String = s("app.inkCast.title"), build: InkSheet.() -> Unit) {
+    private fun panel(title: String = s("app.inkCast.title"), dismissed: () -> Unit = ::cancel, build: InkSheet.() -> Unit) {
         closeSheet()
         val next = InkSheet(host.ui, title, host.layout)
-        next.onClose = { if (sheet === next) cancel() }
+        next.onClose = { if (sheet === next) dismissed() }
         sheet = next
         next.apply(build).show()
     }
@@ -271,6 +306,8 @@ internal class InkCastPlugin(
             val hint = when {
                 pagesOnly -> "app.inkCast.pageHint"
                 lab != null -> "app.presentation.mobileLabHint"
+                expectedVideo == InkCastMode.SCREEN -> "app.presentation.mobileScreenHint"
+                expectedVideo == InkCastMode.PROJECT -> "app.presentation.mobileProjectHint"
                 else -> "app.inkCast.pairHint"
             }
             text(s(hint))
@@ -278,20 +315,33 @@ internal class InkCastPlugin(
             val field = input("", s("app.inkCast.pastePair")).apply {
                 isSaveEnabled = false
                 importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
-                imeOptions = imeOptions or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+                imeOptions = (imeOptions and EditorInfo.IME_MASK_ACTION.inv()) or EditorInfo.IME_ACTION_DONE or
+                    EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
                 inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD or
                     InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
                 filters = arrayOf(InputFilter.LengthFilter(2048))
             }
             editor = field
-            choices(InkChoice(s("board.common.confirm"), selected = true) {
+            fun submit() {
+                if (editor !== field) return
                 val code = field.text.toString()
                 // Clear the code without firing the sheet's ordinary session-cancel callback.
                 closeSheet()
                 background(session, "app.inkCast.failed", { InkCastInvitation.parse(code) }) { peer ->
                     review(session, peer, pagesOnly)
                 }
-            }, columns = 1)
+            }
+            field.setOnEditorActionListener { _, action, event ->
+                when {
+                    event?.keyCode == KeyEvent.KEYCODE_ENTER -> {
+                        if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) submit()
+                        true
+                    }
+                    action == EditorInfo.IME_ACTION_DONE -> { submit(); true }
+                    else -> false
+                }
+            }
+            choices(InkChoice(s("board.common.confirm"), selected = true, click = ::submit), columns = 1)
         }
     }
 
@@ -325,7 +375,8 @@ internal class InkCastPlugin(
 
     private fun review(session: Int, peer: InkCastInvitation, pagesOnly: Boolean) {
         val pages = peer.mode == InkCastMode.PAGES
-        if ((peer.mode == InkCastMode.LAB) != (lab != null) || pagesOnly && !pages || cameraShare && peer.mode != InkCastMode.MEDIA &&
+        if (expectedVideo != peer.mode.takeIf(InkCastMode::streamsVideo) ||
+            (peer.mode == InkCastMode.LAB) != (lab != null) || pagesOnly && !pages || cameraShare && peer.mode != InkCastMode.MEDIA &&
             (peer.mode != InkCastMode.LIVE || frozenMedia != null)) {
             cancel()
             host.message(s("app.inkCast.failed"))
@@ -341,6 +392,8 @@ internal class InkCastPlugin(
             InkCastMode.MEDIA -> "app.inkCast.sendMedia"
             InkCastMode.LIVE -> "app.inkCast.liveStart"
             InkCastMode.LAB -> "app.presentation.labTitle"
+            InkCastMode.SCREEN -> "app.presentation.shareScreen"
+            InkCastMode.PROJECT -> "app.presentation.viewWindows"
         }
         if (peer.mode == InkCastMode.MEDIA) {
             val still = frozenMedia
@@ -363,10 +416,15 @@ internal class InkCastPlugin(
             host.message(s("app.inkCast.liveScanRequired"))
             return
         }
-        panel(s(if (pages) "app.inkCast.pages" else "app.inkCast.title")) {
+        panel(s(if (pages) "app.inkCast.pages" else if (peer.mode.streamsVideo) action else "app.inkCast.title")) {
             text((if (pages) "Windows" else s("app.inkCast.address")) + " · " + endpoint)
-            text(s(if (pages) "app.inkCast.pageHint" else if (peer.mode == InkCastMode.LIVE)
-                "app.inkCast.mediaHint" else "app.inkCast.notice"))
+            text(s(when (peer.mode) {
+                InkCastMode.PAGES -> "app.inkCast.pageHint"
+                InkCastMode.LIVE -> "app.inkCast.mediaHint"
+                InkCastMode.SCREEN -> "app.presentation.confirmPrivacy"
+                InkCastMode.PROJECT -> "app.presentation.mobileProjectHint"
+                else -> "app.inkCast.notice"
+            }))
             routeOption(session, peer, pagesOnly)
             if (outgoing.isNotEmpty()) text(summary(outgoing))
             choices(InkChoice(s(action), selected = true) {
@@ -450,9 +508,17 @@ internal class InkCastPlugin(
         }
         client = connection
         val pages = peer.mode == InkCastMode.PAGES
-        val presenting = peer.mode == InkCastMode.MEDIA || peer.mode == InkCastMode.LIVE || peer.mode == InkCastMode.LAB
-        fun waiting(number: String) = panel(s(if (pages) "app.inkCast.pages" else if (presenting)
-            (if (peer.mode == InkCastMode.LAB) "app.presentation.labTitle" else "app.inkCast.sendMedia") else "app.inkCast.title")) {
+        val presenting = peer.mode == InkCastMode.MEDIA || peer.mode == InkCastMode.LIVE || peer.mode == InkCastMode.LAB ||
+            peer.mode.streamsVideo
+        val waitingTitle = when (peer.mode) {
+            InkCastMode.PAGES -> "app.inkCast.pages"
+            InkCastMode.SCREEN -> "app.presentation.shareScreen"
+            InkCastMode.PROJECT -> "app.presentation.viewWindows"
+            InkCastMode.LAB -> "app.presentation.labTitle"
+            InkCastMode.MEDIA, InkCastMode.LIVE -> "app.inkCast.sendMedia"
+            else -> "app.inkCast.title"
+        }
+        fun waiting(number: String) = panel(s(waitingTitle)) {
             text((if (pages) "Windows" else s("app.inkCast.address")) + " · " + endpoint)
             if (number.isNotEmpty()) {
                 add(host.ui.label(number, 32f, host.ui.accent, true))
@@ -472,6 +538,8 @@ internal class InkCastPlugin(
                 when (peer.mode) {
                     InkCastMode.LIVE -> startCameraPresentation(session, connection)
                     InkCastMode.LAB -> startLabPresentation(session, connection)
+                    InkCastMode.PROJECT -> watchProject(session, connection)
+                    InkCastMode.SCREEN -> startScreenPresentation(session, connection)
                     else -> { cancel(); host.message(s("app.inkCast.receivedMedia")) }
                 }
             }
@@ -501,6 +569,98 @@ internal class InkCastPlugin(
         }) { incoming ->
             cancel()
             if (incoming != null) preview(incoming) else host.message(s("app.inkCast.sent"))
+        }
+    }
+
+    private fun watchProject(session: Int, connection: InkCastLink) {
+        closeSheet()
+        pairing = false
+        timer.removeCallbacksAndMessages(null)
+        val viewer = InkCastProjectWindow(host, ::cancel)
+        projectWindow = viewer
+        fun receive() {
+            if (!active(session) || projectWindow !== viewer) return
+            background(session, "app.presentation.ended", {
+                runCatching { InkCastVideoFrame.decode(connection.readProject()) }
+            }) { result ->
+                result.fold({ bitmap ->
+                    viewer.present(bitmap) {
+                        background(session, "app.presentation.ended", connection::acknowledgeProject) { receive() }
+                    }
+                }, { error ->
+                    cancel()
+                    val key = when (error) {
+                        is SocketTimeoutException -> "app.presentation.timedOut"
+                        is IllegalArgumentException -> "app.presentation.invalid"
+                        else -> "app.presentation.ended"
+                    }
+                    host.message(s(key))
+                })
+            }
+        }
+        receive()
+    }
+
+    private fun startScreenPresentation(session: Int, connection: InkCastLink) {
+        if (!host.hasScreenCapture()) return cancel()
+        closeSheet()
+        pairing = false
+        timer.removeCallbacksAndMessages(null)
+        val stream = ScreenStream()
+        screen = stream
+        fun deliver() {
+            if (!active(session) || screen !== stream) return
+            val image = if (stream.paused) stream.pauseImage else stream.latest
+            val now = SystemClock.elapsedRealtime()
+            if (image == null || image === stream.sent && now - stream.sentAt < 4_500L) {
+                timer.postDelayed(::deliver, 350L)
+                return
+            }
+            background(session, "app.presentation.ended", { connection.presentScreen(image) }) {
+                stream.sent = image
+                stream.sentAt = now
+                timer.postDelayed(::deliver, 350L)
+            }
+        }
+        timer.postDelayed({
+            if (active(session) && stream.latest == null) {
+                cancel()
+                host.message(s("app.presentation.captureUnavailable"))
+            }
+        }, InkCastVideoFrame.IDLE_MS.toLong())
+        timer.postDelayed({ if (active(session)) cancel() }, InkCastPageState.MAX_SESSION_MS)
+        host.startScreenCapture(ready = {
+            if (active(session) && screen === stream) {
+                stream.ready = true
+                host.message(s("app.presentation.projecting"))
+                deliver()
+            }
+        }, frame = {
+            if (active(session) && screen === stream && !stream.paused) stream.latest = it
+        }, finished = { success ->
+            if (active(session) && screen === stream) {
+                cancel()
+                host.message(s(if (success) "app.presentation.ended" else "app.presentation.captureUnavailable"))
+            }
+        })
+    }
+
+    private fun showScreenControls(stream: ScreenStream) {
+        panel(s(if (stream.paused) "app.presentation.paused" else "app.presentation.projecting"), dismissed = { sheet = null }) {
+            choices(InkChoice(s(if (stream.paused) "app.presentation.resume" else "app.presentation.pause")) {
+                stream.paused = !stream.paused
+                host.pauseScreenCapture(stream.paused)
+                stream.pauseImage = null
+                if (stream.paused) {
+                    stream.latest?.let { last ->
+                        val label = s("app.presentation.paused")
+                        background(generation, "app.presentation.invalid", { InkCastVideoFrame.paused(last, label) }) { image ->
+                            if (stream.paused && stream.latest === last) stream.pauseImage = image ?: last
+                        }
+                    }
+                }
+                showScreenControls(stream)
+            }, InkChoice(s("app.presentation.stop"), "Cancel", selected = true, click = ::cancel), columns = 1)
         }
     }
 

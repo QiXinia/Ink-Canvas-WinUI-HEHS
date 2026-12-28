@@ -7,6 +7,8 @@
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <queries>
         <package android:name="hehs.inkcanvas.qiqi.livescan" />
     </queries>
@@ -79,5 +81,7 @@
             android:authorities="${applicationId}.exchange"
             android:exported="false"
             android:grantUriPermissions="true" />
+        <service android:name=".plugins.InkCastCaptureService" android:exported="false"
+            android:foregroundServiceType="mediaProjection" />
     </application>
 </manifest>

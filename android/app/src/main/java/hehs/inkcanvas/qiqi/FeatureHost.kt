@@ -25,6 +25,10 @@ internal interface FeatureHost {
     fun hasLivePresentation(): Boolean = false
     fun startLivePresentation(frame: (ByteArray) -> Unit, finished: () -> Unit) = finished()
     fun stopLivePresentation() {}
+    fun hasScreenCapture(): Boolean = false
+    fun startScreenCapture(ready: () -> Unit, frame: (ByteArray) -> Unit, finished: (Boolean) -> Unit) = finished(false)
+    fun pauseScreenCapture(paused: Boolean) {}
+    fun stopScreenCapture() {}
     /** Pairing uses the in-memory thumbnail only. Recycle it when decoding completes. */
     fun scanPairingPhoto(result: (Bitmap?) -> Unit)
     fun pick(mimes: List<String>, result: (Uri?) -> Unit)

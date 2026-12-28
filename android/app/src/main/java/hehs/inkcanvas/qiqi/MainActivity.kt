@@ -9,6 +9,7 @@ import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Rect
+import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -23,17 +24,18 @@ import android.window.OnBackInvokedDispatcher
 import hehs.inkcanvas.qiqi.board.InkBoard
 import hehs.inkcanvas.qiqi.features.FeatureSet
 import hehs.inkcanvas.qiqi.features.target
+import hehs.inkcanvas.qiqi.plugins.InkCastScreenCapture
 import hehs.inkcanvas.qiqi.plugins.livescan.LiveScanContract
 import java.io.File
 import java.util.concurrent.Executors
 
-internal class MainActivity : Activity(), FeatureHost {
+internal open class MainActivity : Activity(), FeatureHost {
     override val activity: Activity get() = this
-    override lateinit var board: InkBoard
+    final override lateinit var board: InkBoard
         private set
-    override lateinit var ui: InkUi
+    final override lateinit var ui: InkUi
         private set
-    override var layout = BoardLayout.forSize(360, 720)
+    final override var layout = BoardLayout.forSize(360, 720)
         private set
     internal val preferences by lazy { getSharedPreferences("workspace", MODE_PRIVATE) }
     internal lateinit var features: FeatureSet
@@ -69,6 +71,7 @@ internal class MainActivity : Activity(), FeatureHost {
     private var closed = false
     private var systemReady = false
     private val draft = DraftStore(this)
+    private val screenCapture = InkCastScreenCapture(this, ::askScreenConsent, { str(it) })
     internal val hasUnsavedBoard get() = board.dirty || draft.recovered
 
     override fun onCreate(state: Bundle?) {
@@ -458,6 +461,20 @@ internal class MainActivity : Activity(), FeatureHost {
         catch (_: Exception) { labPermissionResult = null; result() }
     }
 
+    override fun hasScreenCapture() = getSystemService(MediaProjectionManager::class.java) != null
+
+    override fun startScreenCapture(ready: () -> Unit, frame: (ByteArray) -> Unit, finished: (Boolean) -> Unit) {
+        if (closed || working || capturing) return finished(false)
+        screenCapture.request(ready, frame, finished)
+    }
+
+    override fun pauseScreenCapture(paused: Boolean) = screenCapture.setPaused(paused)
+
+    override fun stopScreenCapture() = screenCapture.stop()
+
+    @Suppress("DEPRECATION")
+    private fun askScreenConsent(request: Intent) { startActivityForResult(request, SCREEN_CAPTURE_REQUEST) }
+
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == LAB_PERMISSION_REQUEST) {
@@ -532,6 +549,10 @@ internal class MainActivity : Activity(), FeatureHost {
 
     @Suppress("DEPRECATION")
     private fun handleActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == SCREEN_CAPTURE_REQUEST) {
+            screenCapture.result(resultCode, data)
+            return
+        }
         if (requestCode == GALLERY_REQUEST) {
             if (galleryOpen) {
                 galleryOpen = false
@@ -639,6 +660,7 @@ internal class MainActivity : Activity(), FeatureHost {
     override fun onResume() {
         super.onResume()
         foreground = true
+        screenCapture.resume()
         viewport.post {
             if (foreground && !closed) {
                 features.resume()
@@ -649,6 +671,7 @@ internal class MainActivity : Activity(), FeatureHost {
 
     override fun onPause() {
         foreground = false
+        screenCapture.pause()
         if (systemReady && !isFinishing) draft.flush()
         files.pause()
         if (::features.isInitialized) features.pause()
@@ -673,6 +696,7 @@ internal class MainActivity : Activity(), FeatureHost {
         files.close()
         draft.close()
         features.close()
+        screenCapture.stop()
         pairingResult = null
         labPermissionResult = null
         worker.shutdownNow()
@@ -684,5 +708,6 @@ internal class MainActivity : Activity(), FeatureHost {
         private const val PAIRING_REQUEST = 1176
         private const val GALLERY_REQUEST = 1177
         private const val LAB_PERMISSION_REQUEST = 1178
+        private const val SCREEN_CAPTURE_REQUEST = 1179
     }
 }

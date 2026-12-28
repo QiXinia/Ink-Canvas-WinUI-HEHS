@@ -23,7 +23,10 @@ import hehs.inkcanvas.qiqi.lab.LabBridgeProtocol
 import hehs.inkcanvas.qiqi.lab.LabSeries
 
 internal enum class InkCastMode(val wire: String) {
-    PUSH("push"), PULL("pull"), PAGES("pages"), MEDIA("media"), LIVE("live"), LAB("lab")
+    PUSH("push"), PULL("pull"), PAGES("pages"), MEDIA("media"), LIVE("live"), LAB("lab"),
+    SCREEN("screen"), PROJECT("project");
+
+    val streamsVideo get() = this == SCREEN || this == PROJECT
 }
 
 /** Kept only by the current pairing screen. Never put a ticket in logs, settings or intent extras. */
@@ -108,6 +111,9 @@ internal interface InkCastLink : Closeable {
     fun present(item: InkCastMedia, live: Boolean): Unit =
         throw UnsupportedOperationException("Presentation transport unavailable")
     fun presentLab(frame: LabSeries): Unit = throw UnsupportedOperationException("Laboratory transport unavailable")
+    fun presentScreen(frame: ByteArray): Unit = throw UnsupportedOperationException("Screen transport unavailable")
+    fun readProject(): ByteArray = throw UnsupportedOperationException("Projection transport unavailable")
+    fun acknowledgeProject(): Unit = throw UnsupportedOperationException("Projection transport unavailable")
 }
 
 /** One TLS channel for one explicitly approved operation. No global trust/key store changes. */
@@ -123,6 +129,7 @@ internal class InkCastConnection(private val socket: Socket = Socket()) : InkCas
     @Volatile private var pages: Channel? = null
     @Volatile private var presentation: Channel? = null
     private var presentationMode: InkCastMode? = null
+    private var projectUnacknowledged = false
 
     override fun close() {
         timer.cancel()
@@ -135,7 +142,8 @@ internal class InkCastConnection(private val socket: Socket = Socket()) : InkCas
     }
 
     override fun openPresentation(peer: InkCastInvitation, onVerify: (String) -> Unit): Unit {
-        require(peer.mode == InkCastMode.MEDIA || peer.mode == InkCastMode.LIVE || peer.mode == InkCastMode.LAB)
+        require(peer.mode == InkCastMode.MEDIA || peer.mode == InkCastMode.LIVE || peer.mode == InkCastMode.LAB ||
+            peer.mode.streamsVideo)
         try {
             presentationMode = peer.mode
             presentation = authorize(peer, onVerify)
@@ -156,6 +164,41 @@ internal class InkCastConnection(private val socket: Socket = Socket()) : InkCas
         require(bytes.size in 1..LabBridgeProtocol.FRAME_BYTES)
         val header = ByteBuffer.allocate(7).put(6).putInt(bytes.size).putShort(0).array()
         presentBytes(header, bytes, streaming = true)
+    }
+
+    override fun presentScreen(frame: ByteArray) {
+        require(presentationMode == InkCastMode.SCREEN)
+        presentBytes(InkCastVideoFrame.header(frame), frame, streaming = true)
+    }
+
+    override fun readProject(): ByteArray {
+        require(presentationMode == InkCastMode.PROJECT && !projectUnacknowledged)
+        val link = checkNotNull(presentation)
+        check(inFlight.compareAndSet(false, true))
+        try {
+            val frame = InkCastVideoFrame.read(link.input)
+            projectUnacknowledged = true
+            return frame
+        } catch (error: Exception) {
+            close()
+            throw error
+        } finally { inFlight.set(false) }
+    }
+
+    override fun acknowledgeProject() {
+        require(presentationMode == InkCastMode.PROJECT && projectUnacknowledged)
+        val link = checkNotNull(presentation)
+        check(inFlight.compareAndSet(false, true))
+        try {
+            val deadline = expireAfter(8000)
+            link.output.write("{\"Version\":2,\"Type\":\"received\"}\n".toByteArray(Charsets.US_ASCII))
+            link.output.flush()
+            check(deadline.cancel() && !socket.isClosed)
+            projectUnacknowledged = false
+        } catch (error: Exception) {
+            close()
+            throw error
+        } finally { inFlight.set(false) }
     }
 
     private fun presentBytes(header: ByteArray, bytes: ByteArray, streaming: Boolean) {
@@ -270,11 +313,16 @@ internal class InkCastConnection(private val socket: Socket = Socket()) : InkCas
         require(readFrame(link.input, 128).toString(Charsets.US_ASCII) == "{\"Version\":2,\"Type\":\"ready\"}")
         val remaining = peer.expires - System.currentTimeMillis()
         require(remaining > 0 && !socket.isClosed)
-        if (peer.mode == InkCastMode.PAGES || peer.mode == InkCastMode.LIVE || peer.mode == InkCastMode.MEDIA || peer.mode == InkCastMode.LAB) {
+        if (peer.mode == InkCastMode.PAGES || peer.mode == InkCastMode.LIVE || peer.mode == InkCastMode.MEDIA ||
+            peer.mode == InkCastMode.LAB || peer.mode.streamsVideo) {
             // The ticket expires at approval. Its short timeout must not outlive the handshake.
             check(deadline.cancel())
             expireAfter(if (peer.mode == InkCastMode.MEDIA) 75000 else InkCastPageState.MAX_SESSION_MS)
-            secured.soTimeout = if (peer.mode == InkCastMode.MEDIA) 65000 else 8000
+            secured.soTimeout = when (peer.mode) {
+                InkCastMode.MEDIA -> 65000
+                InkCastMode.PROJECT -> InkCastVideoFrame.IDLE_MS
+                else -> 8000
+            }
         } else {
             secured.soTimeout = minOf(remaining, 20000L).toInt()
         }

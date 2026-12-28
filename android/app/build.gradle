@@ -6,6 +6,7 @@ plugins {
 def officeDeviceSuite = providers.gradleProperty('officeDeviceSuite').orNull
 def smartScriptDeviceProbe = providers.gradleProperty('smartScriptDeviceProbe').isPresent()
 def labProbeEnabled = providers.gradleProperty('labDeviceProbe').isPresent()
+def screenProbeEnabled = providers.gradleProperty('screenDeviceProbe').isPresent()
 if (officeDeviceSuite != null && !(officeDeviceSuite in ['smoke', 'full'])) {
     throw new GradleException("Expected officeDeviceSuite=smoke or full")
 }
@@ -52,6 +53,15 @@ android {
             }
         }
     }
+    if (screenProbeEnabled) {
+        buildTypes {
+            screenDeviceProbe {
+                initWith debug
+                applicationIdSuffix '.screenprobe'
+                matchingFallbacks = ['debug']
+            }
+        }
+    }
     sourceSets.main.java.srcDir '../shared/window'
     sourceSets.test.java.srcDir 'src/androidTest/metrics'
     sourceSets.androidTest.java.srcDir 'src/androidTest/metrics'
@@ -63,7 +73,8 @@ android {
     kotlinOptions { jvmTarget = '17' }
     testOptions { unitTests.includeAndroidResources = true }
     androidResources { noCompress += 'wav' }
-    if (!smartScriptDeviceProbe && !labProbeEnabled) sourceSets.main.assets.srcDir layout.buildDirectory.dir('generated/inkAssets')
+    if (!smartScriptDeviceProbe && !labProbeEnabled && !screenProbeEnabled)
+        sourceSets.main.assets.srcDir layout.buildDirectory.dir('generated/inkAssets')
 }
 
 def projectRoot = rootProject.file('..')
@@ -76,11 +87,11 @@ if (smartScriptDeviceProbe) {
     android.sourceSets.smartScriptProbe.assets.srcDir generated
     tasks.named('preBuild').configure { dependsOn probeSamples }
 }
-if (labProbeEnabled) {
-    def generated = layout.buildDirectory.dir('generated/labDeviceProbeAssets')
-    def assets = tasks.register('syncLabDeviceProbeAssets', Sync) {
+if (labProbeEnabled || screenProbeEnabled) {
+    def generated = layout.buildDirectory.dir('generated/deviceProbeAssets')
+    def assets = tasks.register('syncDeviceProbeAssets', Sync) {
         into generated
-        from(new File(projectRoot, 'harmony/entry/src/main/resources/rawfile/physics')) { into 'physics' }
+        if (labProbeEnabled) from(new File(projectRoot, 'harmony/entry/src/main/resources/rawfile/physics')) { into 'physics' }
         from(new File(projectRoot, 'parity/i18n/locales.json'))
         from(new File(projectRoot, 'parity/icon-map.json'))
         from(new File(projectRoot, 'parity/glyphs.json'))
@@ -91,7 +102,8 @@ if (labProbeEnabled) {
         from(new File(projectRoot, 'language-packs')) { include 'inkcanvas.lang.zh-hans/strings.json' }
         from(new File(projectRoot, 'harmony/entry/src/main/resources/rawfile/fonts')) { include 'FluentSystemIcons*.ttf' }
     }
-    android.sourceSets.labDeviceProbe.assets.srcDir generated
+    if (labProbeEnabled) android.sourceSets.labDeviceProbe.assets.srcDir generated
+    if (screenProbeEnabled) android.sourceSets.screenDeviceProbe.assets.srcDir generated
     tasks.named('preBuild').configure { dependsOn assets }
 }
 if (officeDeviceSuite != null) {
