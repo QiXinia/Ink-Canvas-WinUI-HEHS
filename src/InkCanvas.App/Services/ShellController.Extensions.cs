@@ -33,7 +33,7 @@ public sealed partial class ShellController
 
     private async Task StartPluginsAsync()
     {
-        try { await Services.Plugins.StartEnabledAsync(new HashSet<string>(Services.ExtensionPreferences.EnabledPlugins)); }
+        try { await Services.Plugins.StartEnabledAsync(new HashSet<string>(Services.ExtensionPreferences.EnabledPlugins), Services.Modules); }
         catch (Exception ex) { Core.Diagnostics.FileLog.WriteLogToFile("Plugin startup: " + ex.Message, Core.Diagnostics.LogType.Error); }
     }
     private void OnExtensionCommandsChanged()

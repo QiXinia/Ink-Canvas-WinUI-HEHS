@@ -31,6 +31,7 @@ try
         bool stop = request.Method == "shutdown";
         try
         {
+            if (!stop) context.SetDependencies(request.Dependencies);
             switch (request.Method)
             {
                 case "initialize" when plugin is null:
@@ -81,6 +82,15 @@ finally
 
 sealed class PluginContext(string id, string data) : IPluginContext
 {
+    public IReadOnlyList<ExtensionDependency> Dependencies { get; private set; } = Array.Empty<ExtensionDependency>();
+    internal void SetDependencies(ExtensionDependency[] dependencies)
+    {
+        if (dependencies is null || dependencies.Length > ExtensionDependencies.MaxCount ||
+            dependencies.Any(d => d is null || !d.Optional && !d.Available))
+            throw new InvalidDataException("A required dependency is unavailable.");
+        Dependencies = Array.AsReadOnly(dependencies);
+    }
+
     private readonly Dictionary<string, (PluginCommand Command, Func<PluginCommandContext, CancellationToken, ValueTask<PluginCommandResult>> Handler)> _commands = new(StringComparer.Ordinal);
     private bool _sealed;
     public string PluginId => id;

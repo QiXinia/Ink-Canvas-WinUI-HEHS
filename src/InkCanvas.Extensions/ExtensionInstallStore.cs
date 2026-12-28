@@ -89,8 +89,6 @@ public sealed class ExtensionInstallStore
                 throw new InvalidDataException("插件清单的开发专用标记与仓库目录不一致。");
             string assembly = ExtensionPackages.EntryPath(directory, manifest.EntryAssembly);
             if (!File.Exists(assembly)) throw new InvalidDataException("插件包缺少入口程序集。");
-            if (release.Kind == RepositoryExtensionKind.Plugin && manifest.Dependencies.Length > 0)
-                throw new InvalidDataException("外部插件不能依赖其他插件。");
             token.ThrowIfCancellationRequested();
             ValidateId(release.Id);
             await File.WriteAllTextAsync(Path.Combine(directory, ".repository-package.json"), JsonSerializer.Serialize(new { release.Id, release.Version }), token).ConfigureAwait(false);

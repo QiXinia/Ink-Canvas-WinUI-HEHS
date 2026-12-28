@@ -8,7 +8,7 @@ using Xunit;
 
 namespace InkCanvas.Core.Tests;
 
-public sealed class ExtensionRuntimeTests
+public sealed partial class ExtensionRuntimeTests
 {
     [Fact]
     public void PluginSdkAndInkCoreDoNotReferenceHostOrOptionalImplementations()
@@ -327,13 +327,19 @@ public sealed class ExtensionRuntimeTests
             return Path.Combine(Repository, projectDirectory, "bin", platform, configuration, "net11.0", "win-x64");
         }
 
-        public void Add(string id, string type, int api = 1, string folder = null)
+        public void Add(string id, string type, int api = 1, string folder = null,
+            string[] dependencies = null, ExtensionRequirement[] requirements = null, string[] provides = null)
         {
             string source = BuildOutput(Path.Combine("tests", "InkCanvas.PluginFixture"));
             string target = Path.Combine(Packages, folder ?? id); Directory.CreateDirectory(target);
             foreach (string file in Directory.GetFiles(source)) File.Copy(file, Path.Combine(target, Path.GetFileName(file)), true);
             File.WriteAllText(Path.Combine(target, "plugin.json"), JsonSerializer.Serialize(new ExtensionManifest
-            { Id = id, Name = id, Version = "1.0.0", ApiVersion = api, EntryAssembly = "InkCanvas.PluginFixture.dll", EntryType = "InkCanvas.PluginFixture." + type, Capabilities = new[] { PluginCapability.Notifications, PluginCapability.CanvasWrite } }));
+            {
+                Id = id, Name = id, Version = "1.0.0", ApiVersion = api,
+                EntryAssembly = "InkCanvas.PluginFixture.dll", EntryType = "InkCanvas.PluginFixture." + type,
+                Dependencies = dependencies ?? [], Requirements = requirements ?? [], Provides = provides ?? [],
+                Capabilities = new[] { PluginCapability.Notifications, PluginCapability.CanvasWrite }
+            }));
         }
         public PluginManager Manager()
         {

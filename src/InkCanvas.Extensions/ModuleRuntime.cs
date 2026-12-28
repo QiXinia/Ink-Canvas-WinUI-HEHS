@@ -39,6 +39,18 @@ public sealed class ModuleRuntime : IDisposable
     }
     public IReadOnlyList<ExtensionStatus> Status => _modules.Values.Select(m => new ExtensionStatus(m.Manifest.Id, DisplayName(m.Manifest), m.Manifest.Version, m.State, m.Error)).ToArray();
 
+    public IReadOnlyList<ExtensionDependency> Dependencies(string id) =>
+        _modules.TryGetValue(id, out var module)
+            ? Array.AsReadOnly(ExtensionDependencies.Rules(module.Manifest).Select(Resolve).ToArray())
+            : Array.Empty<ExtensionDependency>();
+
+    internal bool Owns(string id) => _modules.ContainsKey(id);
+
+    internal ExtensionDependency Resolve(ExtensionRequirement rule) =>
+        _modules.TryGetValue(rule.Id, out var provider)
+            ? ExtensionDependencies.Resolve(rule, provider.Manifest, _disposed ? ExtensionState.Stopped : provider.State)
+            : ExtensionDependencies.Resolve(rule, null, ExtensionState.NotInstalled);
+
     /// <summary>
     /// Resolves the localized display name when the manifest carries a <c>NameKey</c> that the
     /// active table knows; otherwise falls back to the plain <c>Name</c> field.
@@ -130,12 +142,22 @@ public sealed class ModuleRuntime : IDisposable
             module.Error = ExtensionFailureHistory.PauseMessage;
             return false;
         }
-        if (!visiting.Add(module.Manifest.Id)) { module.State = ExtensionState.Failed; module.Error = "Module dependency cycle."; return false; }
-        foreach (string id in module.Manifest.Dependencies)
+        if (!visiting.Add(module.Manifest.Id)) { module.State = ExtensionState.Blocked; module.Error = "Module dependency cycle."; return false; }
+        if (visiting.Count > ExtensionDependencies.MaxDepth)
         {
-            if (!_modules.TryGetValue(id, out var dependency) || !Start(dependency, visiting))
+            visiting.Remove(module.Manifest.Id);
+            module.State = ExtensionState.Blocked;
+            module.Error = "Module dependency limit exceeded.";
+            return false;
+        }
+        foreach (var rule in ExtensionDependencies.Rules(module.Manifest).Where(r => !r.Optional))
+        {
+            if (_modules.TryGetValue(rule.Id, out var dependency)) Start(dependency, visiting);
+            var result = Resolve(rule);
+            if (!result.Available)
             {
-                if (module.State != ExtensionState.Failed) { module.State = ExtensionState.Blocked; module.Error = $"Required module unavailable: {id}"; }
+                module.State = ExtensionState.Blocked;
+                module.Error ??= ExtensionDependencies.Reason(result);
                 visiting.Remove(module.Manifest.Id); return false;
             }
         }
@@ -196,18 +218,23 @@ public sealed class ModuleRuntime : IDisposable
     public void Dispose()
     {
         if (_disposed) return; _disposed = true;
-        foreach (var module in _started.AsEnumerable().Reverse()) Stop(module);
+        foreach (var module in _started.AsEnumerable().Reverse())
+            if (module.State == ExtensionState.Running) Stop(module);
         _exports.Clear(); _services.Clear(); _started.Clear();
         _commands.Clear(); Commands = Array.Empty<ExtensionCommand>();
+        Notify();
     }
     private sealed class Context(ModuleRuntime runtime, Module owner) : IModuleContext, IDisposable
     {
         private readonly Stack<Action> _cleanup = new();
         private bool _disposed;
+        public IReadOnlyList<ExtensionDependency> Dependencies => runtime.Dependencies(owner.Manifest.Id);
         public T GetService<T>() where T : class
         {
+            ObjectDisposedException.ThrowIf(_disposed, this);
             if (runtime._services.TryGetValue(typeof(T), out var service)) return (T)service;
-            if (runtime._exports.TryGetValue(typeof(T), out var export) && owner.Manifest.Dependencies.Contains(export.Owner))
+            if (runtime._exports.TryGetValue(typeof(T), out var export) &&
+                Dependencies.Any(item => item.Id == export.Owner && item.Available))
                 return (T)export.Service;
             throw new InvalidOperationException($"Service unavailable: {typeof(T).Name}");
         }

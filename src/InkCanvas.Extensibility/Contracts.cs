@@ -20,10 +20,34 @@ public sealed record ExtensionManifest
     public string EntryAssembly { get; init; }
     public string EntryType { get; init; }
     public string[] Dependencies { get; init; } = Array.Empty<string>();
+    public ExtensionRequirement[] Requirements { get; init; } = Array.Empty<ExtensionRequirement>();
+    public string[] Provides { get; init; } = Array.Empty<string>();
     public PluginCapability[] Capabilities { get; init; } = Array.Empty<PluginCapability>();
     public string[] ImportExtensions { get; init; } = Array.Empty<string>();
     public string[] PackageFiles { get; init; } = Array.Empty<string>();
     public bool DeveloperOnly { get; init; }
+}
+
+/// <summary>Constraints on a direct dependency. Required IDs must also be in Dependencies for v1 readers.</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record ExtensionRequirement
+{
+    public string Id { get; init; }
+    public string MinimumVersion { get; init; }
+    public string MaximumVersionExclusive { get; init; }
+    public string Capability { get; init; }
+    public bool Optional { get; init; }
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter<DependencyState>))]
+public enum DependencyState { Missing, Disabled, IncompatibleVersion, CapabilityMissing, Unavailable, Cycle, Ready }
+
+/// <summary>Metadata only. A dependency never transfers a package's granted privileges.</summary>
+public sealed record ExtensionDependency(string Id, string Version, string Capability, bool Optional, DependencyState State)
+{
+    public string MinimumVersion { get; init; }
+    public string MaximumVersionExclusive { get; init; }
+    [JsonIgnore] public bool Available => State == DependencyState.Ready;
 }
 
 public interface IApplicationModule
@@ -34,6 +58,7 @@ public interface IApplicationModule
 
 public interface IModuleContext
 {
+    IReadOnlyList<ExtensionDependency> Dependencies => Array.Empty<ExtensionDependency>();
     T GetService<T>() where T : class;
     void Export<T>(T service) where T : class;
     void RegisterCleanup(Action cleanup);
@@ -62,6 +87,7 @@ public interface IInkFileImporter
 
 public interface IPluginContext
 {
+    IReadOnlyList<ExtensionDependency> Dependencies => Array.Empty<ExtensionDependency>();
     string PluginId { get; }
     string DataDirectory { get; }
     void RegisterCommand(PluginCommand command, Func<PluginCommandContext, CancellationToken, ValueTask<PluginCommandResult>> handler);
@@ -90,6 +116,7 @@ public sealed record PluginCommandResult
 
 public sealed record PluginRequest(string Method, string CommandId = null, PluginCommandContext Context = null)
 {
+    public ExtensionDependency[] Dependencies { get; init; } = Array.Empty<ExtensionDependency>();
     public string SourcePath { get; init; }
     public string DestinationPath { get; init; }
 }

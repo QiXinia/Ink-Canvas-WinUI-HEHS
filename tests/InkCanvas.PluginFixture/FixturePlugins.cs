@@ -2,6 +2,19 @@ using InkCanvas.Extensibility;
 
 namespace InkCanvas.PluginFixture;
 
+public sealed class DescribeDependencies : IInkCanvasPlugin
+{
+    public ValueTask InitializeAsync(IPluginContext context, CancellationToken token)
+    {
+        string Describe() => string.Join(",", context.Dependencies.Select(x =>
+            x.Id + "/" + x.Version + "/" + x.State + "/" + x.Capability));
+        var initial = Describe();
+        context.RegisterCommand(new PluginCommand("status", "Describe dependencies"), (canvas, cancellation) =>
+            ValueTask.FromResult(new PluginCommandResult { Notification = initial + "|" + Describe() }));
+        return ValueTask.CompletedTask;
+    }
+}
+
 public sealed class GoodPlugin : IInkCanvasPlugin
 {
     public ValueTask InitializeAsync(IPluginContext context, CancellationToken token)

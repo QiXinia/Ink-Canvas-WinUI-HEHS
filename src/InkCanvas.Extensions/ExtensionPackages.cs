@@ -9,12 +9,12 @@ public sealed record ExtensionStatus(string Id, string Name, string Version, Ext
 
 public static partial class ExtensionPackages
 {
-    [GeneratedRegex("^[a-z0-9][a-z0-9.-]{2,63}$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"\A[a-z0-9][a-z0-9.-]{2,63}\z", RegexOptions.CultureInvariant)]
     private static partial Regex Identifier();
     public static ExtensionManifest Read(string manifestPath)
     {
         if (new FileInfo(manifestPath).Length > 64 * 1024) throw new InvalidDataException("Extension manifest is too large.");
-        var manifest = JsonSerializer.Deserialize<ExtensionManifest>(File.ReadAllText(manifestPath), new JsonSerializerOptions { PropertyNameCaseInsensitive = true })
+        var manifest = JsonSerializer.Deserialize<ExtensionManifest>(File.ReadAllText(manifestPath), new JsonSerializerOptions { PropertyNameCaseInsensitive = true, AllowDuplicateProperties = false, MaxDepth = 12 })
             ?? throw new InvalidDataException("Extension manifest is empty.");
         Validate(manifest); return manifest;
     }
@@ -25,6 +25,7 @@ public static partial class ExtensionPackages
         if (manifest.ApiVersion != ExtensionApi.Version) throw new InvalidDataException($"Extension requires API {manifest.ApiVersion}, host supports {ExtensionApi.Version}.");
         if (manifest.Dependencies is null || manifest.Dependencies.Any(id => id is null || !Identifier().IsMatch(id))
             || manifest.Capabilities is null || manifest.Capabilities.Any(capability => !Enum.IsDefined(capability))) throw new InvalidDataException("Invalid extension dependency or capability.");
+        ExtensionDependencies.Validate(manifest, Identifier());
         if (manifest.ImportExtensions is null || manifest.ImportExtensions.Length > 16
             || (manifest.ImportExtensions.Length > 0) != manifest.Capabilities.Contains(PluginCapability.FileImport)
             || manifest.ImportExtensions.Any(ext => ext is null || !Regex.IsMatch(ext, @"\A\.[a-z0-9]{1,12}\z")
