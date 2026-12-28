@@ -577,6 +577,9 @@ public static class LocKeys
     public const string App_Presentation_LabRunning = "app.presentation.labRunning";
     public const string App_Presentation_LabSourceUnavailable = "app.presentation.labSourceUnavailable";
     public const string App_Presentation_LabTitle = "app.presentation.labTitle";
+    public const string App_Presentation_MobileLabHint = "app.presentation.mobileLabHint";
+    public const string App_Presentation_MobileProjectHint = "app.presentation.mobileProjectHint";
+    public const string App_Presentation_MobileScreenHint = "app.presentation.mobileScreenHint";
     public const string App_Presentation_NoData = "app.presentation.noData";
     public const string App_Presentation_OpenBoardChart = "app.presentation.openBoardChart";
     public const string App_Presentation_Pause = "app.presentation.pause";
