@@ -31,9 +31,13 @@ export function smartScriptOptions(mode: SmartScriptMode, characterSpacing: numb
 
 enum Handwriting { Excluded, Micro, Body }
 
+export function isRawSmartScriptInk(stroke: InkStroke): boolean {
+  return stroke.Count > 0 && !stroke.IsRecognizedShape && stroke.ShapeSource === null && stroke.FileId === null &&
+    !stroke.Attributes.IsHighlighter;
+}
+
 function handwriting(stroke: InkStroke): Handwriting {
-  if (stroke.Count === 0 || stroke.IsRecognizedShape || stroke.ShapeSource !== null || stroke.FileId !== null ||
-    stroke.Attributes.IsHighlighter) return Handwriting.Excluded;
+  if (!isRawSmartScriptInk(stroke)) return Handwriting.Excluded;
   const bounds = stroke.bounds();
   if (bounds.isEmpty() || bounds.height() > 220) return Handwriting.Excluded;
   let arc = 0;

@@ -8,10 +8,11 @@ export type { InkWashOptions } from './src/main/ets/settings/AppSettings';
 export { predictInkTail, isUnconfirmedLiftHook } from './src/main/ets/ink/InkPrediction';
 export { InkColor, packArgb, unpackArgb, withAlphaArgb } from './src/main/ets/ink/InkColor';
 export { StrokeAttributes, TaperKind, PenNib, strokeAttributesEffective } from './src/main/ets/ink/StrokeAttributes';
-export { SmartScriptMode, smartScriptOptions, isHandwritingStroke, refineSmartScriptOnline,
+export { SmartScriptMode, smartScriptOptions, isHandwritingStroke, isRawSmartScriptInk, refineSmartScriptOnline,
   refineSmartScriptStrokes, adjustSmartScriptSpacing } from './src/main/ets/ink/SmartScriptEngine';
 export type { SmartScriptOptions } from './src/main/ets/ink/SmartScriptLayout';
-export { refineStableSmartScriptBatch, refineStableSmartScriptOnline } from './src/main/ets/ink/SmartScriptOnline';
+export { SMART_SCRIPT_ONLINE_STROKE_POINTS, refineStableSmartScriptBatch,
+  refineStableSmartScriptOnline } from './src/main/ets/ink/SmartScriptOnline';
 export type { RecentHandwriting } from './src/main/ets/ink/SmartScriptOnline';
 export { PressureCurve, PressureCalibration, evaluatePressureCurve } from './src/main/ets/ink/PressureCurve';
 export { StrokePathMode } from './src/main/ets/ink/StrokePathBuilder';

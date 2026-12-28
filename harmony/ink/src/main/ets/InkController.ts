@@ -48,6 +48,8 @@ import {
   SmartScriptMode,
   smartScriptOptions,
   isHandwritingStroke,
+  isRawSmartScriptInk,
+  SMART_SCRIPT_ONLINE_STROKE_POINTS,
   refineStableSmartScriptOnline,
   refineStableSmartScriptBatch,
   UndoStack,
@@ -1984,18 +1986,25 @@ export class InkController {
   }
 
   private trackSmartScript(stroke: InkStroke, original: InkStroke = stroke): void {
-    if (!isHandwritingStroke(stroke) || !this.Document.Strokes.includes(stroke)) return;
+    if (!isRawSmartScriptInk(stroke) || !this.Document.Strokes.includes(stroke)) return;
     this.smartScriptRecent.push({ current: stroke, original: original });
     if (this.smartScriptRecent.length > 40) this.smartScriptRecent.shift();
     this.smartScriptVersion = this.Document.Version;
   }
 
   private tryCommitSmartScript(stroke: InkStroke, name: string): boolean {
-    if (this.smartScriptMode === SmartScriptMode.Off || !isHandwritingStroke(stroke)) return false;
+    if (this.smartScriptMode === SmartScriptMode.Off || !isRawSmartScriptInk(stroke)) return false;
     const options = this.scriptOptions(this.smartScriptMode);
     const profile = `${this.smartScriptMode}|${options.characterSpacing}|${options.lineSpacing}|` +
       `${options.straightenStrokes}|${options.levelBaseline}|${options.optimizeCjk}`;
-    if (this.smartScriptVersion !== this.Document.Version || this.smartScriptProfile !== profile) this.clearSmartScriptRecent();
+    if (this.smartScriptVersion !== this.Document.Version || this.smartScriptProfile !== profile) {
+      // History or a manual document edit invalidates the old refinements. Current long ink still protects nearby writing.
+      this.smartScriptRecent = this.Document.Strokes.slice(-40)
+        .filter((candidate: InkStroke): boolean => candidate.InkLayerIndex === stroke.InkLayerIndex &&
+          candidate.Count > SMART_SCRIPT_ONLINE_STROKE_POINTS && isRawSmartScriptInk(candidate))
+        .map((candidate: InkStroke): RecentHandwriting => ({ current: candidate, original: candidate }));
+      this.smartScriptVersion = this.Document.Version;
+    }
     this.smartScriptProfile = profile;
     const updates = refineStableSmartScriptOnline(stroke, this.smartScriptRecent, options);
     if (updates.size === 0) return false;

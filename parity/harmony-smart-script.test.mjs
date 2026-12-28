@@ -10,7 +10,8 @@ import { Point2 } from '../harmony/core/src/main/ets/math/Matrix3x2.ts';
 import { refineScriptGeometry } from '../harmony/core/src/main/ets/ink/SmartScriptGeometry.ts';
 import { refineStableSmartScriptOnline } from '../harmony/core/src/main/ets/ink/SmartScriptOnline.ts';
 import {
-  SmartScriptMode, adjustSmartScriptSpacing, refineSmartScriptOnline, refineSmartScriptStrokes, smartScriptOptions
+  SmartScriptMode, adjustSmartScriptSpacing, isHandwritingStroke, refineSmartScriptOnline, refineSmartScriptStrokes,
+  smartScriptOptions
 } from '../harmony/core/src/main/ets/ink/SmartScriptEngine.ts';
 import { parseSettings, stringifySettings } from '../harmony/core/src/main/ets/persistence/SettingsCodec.ts';
 import { InkController } from '../harmony/ink/src/main/ets/InkController.ts';
@@ -241,6 +242,72 @@ test('Harmony Smart Script leaves dense online input in place without giving up 
     [...unblocked.values()].map(stroke => stroke.Points.map(point => [point.X, point.Y])));
   const crowded = Array.from({ length: 13 }, () => dense(1000, left)).map(stroke => ({ original: stroke, current: stroke }));
   assert.equal(refineStableSmartScriptOnline(ordinary, crowded, options).size, 0);
+});
+
+const anglePoints = vectors.smartScript.geometry.find(item => item.id === 'cjk-right-angle').input;
+const angleSamples = anglePoints.map(([x, y], i) => [x, y, .5, 3, i * 8, true, 0, 0]);
+const [angleLeft, angleTop] = anglePoints[0];
+
+function straightSamples(count, x = angleLeft - 4, y = angleTop) {
+  return Array.from({ length: count }, (_, i) => [x + i * .6, y, .5, 3, i * 8, true, 0, 0]);
+}
+
+test('Harmony protects a same-layer raw straight stroke at 1025 points without treating it as handwriting', () => {
+  const options = smartScriptOptions(SmartScriptMode.Strong);
+  const ordinary = restore({ color: 0xff000000, baseWidth: 3, layer: 0, points: angleSamples });
+  const spine = (count, layer = 0, flags = {}) => restore({ color: 0xff114477, baseWidth: 3, layer,
+    points: straightSamples(count), ...flags });
+  const probe = (candidate) => refineStableSmartScriptOnline(ordinary, [{ original: candidate, current: candidate }], options);
+  assert.equal(isHandwritingStroke(spine(1025)), false);
+  assert.ok(probe(spine(1024)).has(ordinary));
+  assert.equal(probe(spine(1025)).size, 0);
+  assert.ok(probe(spine(1025, 1)).has(ordinary));
+  assert.ok(probe(spine(1025, 0, { recognized: true })).has(ordinary));
+  assert.ok(probe(spine(1025, 0, { isHighlighter: true })).has(ordinary));
+});
+
+test('Harmony caps the same-layer online context at exactly 12000 raw points', () => {
+  const options = smartScriptOptions(SmartScriptMode.Strong);
+  const ordinary = restore({ color: 0xff000000, baseWidth: 3, layer: 0, points: angleSamples });
+  const neighbors = (cap, layer) => {
+    const recent = [];
+    for (let remaining = cap - ordinary.Count; remaining > 0; remaining -= 1000) {
+      const stroke = restore({ color: 0xff114477, baseWidth: 3, layer,
+        points: straightSamples(Math.min(1000, remaining), angleLeft + 70, angleTop) });
+      recent.push({ original: stroke, current: stroke });
+    }
+    return recent;
+  };
+  assert.ok(refineStableSmartScriptOnline(ordinary, neighbors(12000, 0), options).has(ordinary));
+  assert.equal(refineStableSmartScriptOnline(ordinary, neighbors(12001, 0), options).size, 0);
+  assert.ok(refineStableSmartScriptOnline(ordinary, neighbors(12001, 1), options).has(ordinary));
+});
+
+test('Harmony refreshes long-ink protection from the current document after undo and redo', () => {
+  const baseline = board();
+  write(baseline, angleSamples, 12000);
+  const raw = baseline.Document.Strokes[0].Points.map(({ X, Y }) => [X, Y]);
+  const controller = board();
+  controller.SmartScriptMode = SmartScriptMode.Strong;
+  write(controller, straightSamples(1110), 0);
+  const blocker = controller.Document.Strokes[0];
+  assert.ok(blocker.Count > 1024);
+  assert.equal(isHandwritingStroke(blocker), false);
+  for (const time of [12000, 14000]) {
+    write(controller, angleSamples, time);
+    assert.equal(controller.Document.Strokes[0], blocker);
+    assert.deepEqual(controller.Document.Strokes[1].Points.map(({ X, Y }) => [X, Y]), raw);
+    controller.Undo();
+  }
+  controller.Undo();
+  assert.equal(controller.Document.Count, 0);
+  controller.Redo();
+  write(controller, angleSamples, 16000);
+  assert.deepEqual(controller.Document.Strokes[1].Points.map(({ X, Y }) => [X, Y]), raw);
+  controller.Undo();
+  controller.Undo();
+  write(controller, angleSamples, 18000);
+  assert.notDeepEqual(controller.Document.Strokes[0].Points.map(({ X, Y }) => [X, Y]), raw);
 });
 
 const continuous = JSON.parse(readFileSync(new URL('../shared/mobile/ink-continuous.json', import.meta.url), 'utf8'));

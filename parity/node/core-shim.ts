@@ -64,8 +64,9 @@ export { PdfPageGeometry } from '../../harmony/core/src/main/ets/pdf/PdfLayout';
 export { PdfPagePlan } from '../../harmony/core/src/main/ets/pdf/PdfPagePlan';
 export { pdfHighlight, pdfSearchIndex } from '../../harmony/core/src/main/ets/pdf/PdfNavigation';
 export { decodePdfInkSummary, encodePdfInk } from '../../harmony/core/src/main/ets/pdf/PdfInkCodec';
-export { SmartScriptMode, smartScriptOptions, isHandwritingStroke, refineSmartScriptOnline,
+export { SmartScriptMode, smartScriptOptions, isHandwritingStroke, isRawSmartScriptInk, refineSmartScriptOnline,
   refineSmartScriptStrokes, adjustSmartScriptSpacing } from '../../harmony/core/src/main/ets/ink/SmartScriptEngine.ts';
-export { refineStableSmartScriptBatch, refineStableSmartScriptOnline } from '../../harmony/core/src/main/ets/ink/SmartScriptOnline.ts';
+export { SMART_SCRIPT_ONLINE_STROKE_POINTS, refineStableSmartScriptBatch,
+  refineStableSmartScriptOnline } from '../../harmony/core/src/main/ets/ink/SmartScriptOnline.ts';
 export { StrokePathMode } from '../../harmony/core/src/main/ets/ink/StrokePathBuilder.ts';
 export { PressureCurve, PressureCalibration, evaluatePressureCurve } from '../../harmony/core/src/main/ets/ink/PressureCurve.ts';

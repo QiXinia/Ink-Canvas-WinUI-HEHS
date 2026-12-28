@@ -2,7 +2,8 @@
 import { Point2 } from '../math/Matrix3x2';
 import { InkPoint } from './InkPoint';
 import { InkStroke, Rect } from './InkStroke';
-import { isHandwritingBody, isHandwritingStroke, refineSmartScriptOnline, refineSmartScriptStrokes } from './SmartScriptEngine';
+import { isHandwritingBody, isHandwritingStroke, isRawSmartScriptInk, refineSmartScriptOnline,
+  refineSmartScriptStrokes } from './SmartScriptEngine';
 import { ScriptStroke, groupScriptLines, prepareScriptLine } from './SmartScriptClusters';
 import { SCRIPT_CONTACT_RADIUS_LIMIT, SCRIPT_CONTACT_SEGMENT_LIMIT, ScriptContactPair, budgetScriptContacts,
   withinScriptBatchBudget } from './SmartScriptBatchBudget';
@@ -10,7 +11,7 @@ import { clampScript, refineScriptGeometry } from './SmartScriptGeometry';
 import { connectedScriptSpacing } from './SmartScriptSpacing';
 import type { SmartScriptOptions } from './SmartScriptLayout';
 
-const ONLINE_STROKE_POINTS: number = 1024;
+export const SMART_SCRIPT_ONLINE_STROKE_POINTS: number = 1024;
 const ONLINE_TOTAL_POINTS: number = 12000;
 
 export interface RecentHandwriting {
@@ -182,22 +183,21 @@ function displaced(current: InkStroke, points: InkPoint[], threshold: number): b
 export function refineStableSmartScriptOnline(latest: InkStroke, recent: RecentHandwriting[],
   options: SmartScriptOptions): Map<InkStroke, InkStroke> {
   const changes = new Map<InkStroke, InkStroke>();
-  if (options.strength <= 0 || latest.Count > ONLINE_STROKE_POINTS || !isHandwritingStroke(latest)) return changes;
+  if (options.strength <= 0 || latest.Count > SMART_SCRIPT_ONLINE_STROKE_POINTS || !isHandwritingStroke(latest)) return changes;
   const color = latest.Attributes.effectiveColor().packedArgb();
   const nearby = latest.bounds().inflate(SCRIPT_CONTACT_RADIUS_LIMIT);
   const entries: RecentHandwriting[] = [];
   let pointCount = latest.Count;
   for (const entry of recent) {
     const candidate = entry.original;
-    if (candidate.InkLayerIndex !== latest.InkLayerIndex || candidate.Attributes.effectiveColor().packedArgb() !== color) continue;
-    if (candidate.Count > ONLINE_STROKE_POINTS) {
-      if (nearby.intersects(candidate.bounds()) && isHandwritingStroke(candidate)) return changes;
+    if (candidate.InkLayerIndex !== latest.InkLayerIndex || !isRawSmartScriptInk(candidate)) continue;
+    if (candidate.Count > SMART_SCRIPT_ONLINE_STROKE_POINTS) {
+      if (nearby.intersects(candidate.bounds())) return changes;
       continue;
     }
-    if (!isHandwritingStroke(candidate)) continue;
     pointCount += candidate.Count;
     if (pointCount > ONLINE_TOTAL_POINTS) return changes;
-    entries.push(entry);
+    if (candidate.Attributes.effectiveColor().packedArgb() === color && isHandwritingStroke(candidate)) entries.push(entry);
   }
   const intended = refineSmartScriptOnline(latest, entries.map((entry: RecentHandwriting) => entry.original), options);
   entries.push({ current: latest, original: latest });
