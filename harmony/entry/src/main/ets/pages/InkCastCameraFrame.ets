@@ -5,7 +5,8 @@ function byte(value: number): number {
   return Math.min(255, Math.max(0, value));
 }
 
-export async function inkCastCameraJpeg(frame: image.Image, rotation: number, mirror: boolean): Promise<ArrayBuffer> {
+export async function inkCastCameraJpeg(frame: image.Image, rotation: number, mirror: boolean,
+  maxEdge: number = 640, quality: number = 67): Promise<ArrayBuffer> {
   const width = frame.size.width;
   const height = frame.size.height;
   if (width <= 0 || height <= 0 || width * height > 921600) throw new Error('Unsupported preview size');
@@ -15,7 +16,7 @@ export async function inkCastCameraJpeg(frame: image.Image, rotation: number, mi
   const luma = new Uint8Array(y.byteBuffer);
   const blue = new Uint8Array(u.byteBuffer);
   const red = new Uint8Array(v.byteBuffer);
-  const sx = Math.max(1, Math.ceil(Math.max(width, height) / 640));
+  const sx = Math.max(1, Math.ceil(Math.max(width, height) / maxEdge));
   const w = Math.ceil(width / sx);
   const h = Math.ceil(height / sx);
   const swap = rotation === 90 || rotation === 270;
@@ -47,7 +48,7 @@ export async function inkCastCameraJpeg(frame: image.Image, rotation: number, mi
   try {
     pixels = await image.createPixelMap(buffer, { size: { width: outWidth, height: outHeight },
       srcPixelFormat: image.PixelMapFormat.RGBA_8888, pixelFormat: image.PixelMapFormat.RGBA_8888 });
-    const data = await packer.packToData(pixels, { format: 'image/jpeg', quality: 67 });
+    const data = await packer.packToData(pixels, { format: 'image/jpeg', quality });
     if (data.byteLength === 0 || data.byteLength > INKCAST_FRAME_LIMIT) throw new Error('Invalid camera frame');
     return data;
   } finally {

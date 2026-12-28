@@ -225,9 +225,10 @@ import { encodePdfInk, MAX_BOARD_BYTES, StrokeAttributes } from '@inkcanvas/core
 import { pdfBoardPage, pdfBoardTransform } from './PdfBoardImport';
 import { DesktopMcpServer, DESKTOP_MCP_ENDPOINT } from '@inkcanvas/platform';
 import {
-  GeometryConstruction, GEOMETRY_PROVIDER, constructionPlacement, constructionStrokes, newConstruction, parseConstruction
+  GeometryConstruction, GEOMETRY_PROVIDER, constructionBoardStrokes, constructionPlacement, newConstruction, parseConstruction
 } from './GeometryConstruction';
 import { ConstructionPanel } from './ConstructionPanel';
+import { ConstructionLabels } from './ConstructionLabels';
 import { ClassroomPanel } from './ClassroomPanel';
 import { ClassroomScores } from './ClassroomMath';
 import { LotteryPanel } from './LotteryPanel';
@@ -628,6 +629,7 @@ struct Index {
   @State renderHudOpen: boolean = false;
   @State renderHudText: string = '';
   @State scanOpen: boolean = false;
+  private scanCameraFirst: boolean = false;
   @State scanBack: number = 0;
   @State scanBackground: boolean = false;
   @StorageLink('incomingCourseware') @Watch('incomingChanged') incomingCourseware: string = '';
@@ -1845,7 +1847,8 @@ struct Index {
         }.width('100%').hitTestBehavior(HitTestMode.Transparent)
         Row({ space: 10 }) {
           this.StartAction('boardLibrary', t('app.module.library'), WindowsGlyph.Library)
-          this.StartAction('paperScan', t('app.scan.title'), WindowsGlyph.Camera)
+          this.StartAction('visualizer', t('modules.other.visualizer.module.name'), WindowsGlyph.Camera)
+          this.StartAction('paperScan', t('app.scan.title'), WindowsGlyph.Document)
         }.width('100%').hitTestBehavior(HitTestMode.Transparent)
       }.width(Math.min(540, this.windowWidth - 40)).hitTestBehavior(HitTestMode.BLOCK_HIERARCHY)
     }.width('100%').height('100%')
@@ -2951,6 +2954,7 @@ struct Index {
         Stack({ alignContent: Alignment.Center }) {
           InkCastPanel({ dark: this.dark, controller: this.controller, viewWidth: this.windowWidth,
             viewHeight: this.windowHeight, foreground: this.inkCastForeground,
+            onInsertStill: (page: ScanPreview) => this.insertPaperScans([page], false),
             onClose: () => { this.inkCastPanelOpen = false; } })
         }.width('100%').height('100%').backgroundColor('#55000000').zIndex(24).onClick(() => {})
       }
@@ -2966,7 +2970,7 @@ struct Index {
             onClose: () => { this.constructionOpen = false; },
             onApply: (model: GeometryConstruction) => this.applyConstruction(model)
           })
-        }.width('100%').height('100%').backgroundColor('#55000000').zIndex(24).onClick(() => {})
+        }.width('100%').height('100%').zIndex(1000).onClick(() => {})
       }
 
       if (is2in1() && this.webAnnotationOpen) {
@@ -3186,9 +3190,11 @@ struct Index {
       if (this.scanOpen) {
         PaperScanPanel({
           dark: this.dark, viewportWidth: this.windowWidth, viewportHeight: this.windowHeight,
+          cameraFirst: this.scanCameraFirst,
           renderer: this.officeSource, gallery: $scanGallery, back: this.scanBack, inBackground: this.scanBackground,
           allowAutomatic: !this.desktopToolbarOpen && !this.desktopToolbarStarting && !this.countdownPiPActive,
           onClose: () => { this.scanOpen = false; },
+          onShare: () => { this.inkCastPanelOpen = true; },
           onInsert: (pages: ScanPreview[], asPages: boolean) => this.insertPaperScans(pages, asPages)
         }).zIndex(1000)
       }
@@ -3651,7 +3657,8 @@ struct Index {
           this.ToolEntry(t('app.menu.openInOffice'), 'pptWps')
           this.ToolEntry(t('app.module.library'), 'boardLibrary')
           this.ToolEntry(t('app.module.cloudSync'), 'boardCloud')
-          this.ToolEntry(t('app.menu.paperScan'), 'paperScan')
+          this.ToolEntry(t('modules.other.visualizer.module.name'), 'visualizer')
+          this.ToolEntry(t('app.scan.title'), 'paperScan')
           if (this.boardOpen) {
             this.ToolSection(t('app.menu.section.boardFiles'))
             this.ToolEntry(t('app.menu.openPage'), 'openBoardPage')
@@ -3892,6 +3899,7 @@ struct Index {
     if (this.aiCaptureOpen) { if (!this.aiScanning) this.aiCaptureOpen = false; return true; }
     if (this.webAnnotationOpen) { this.webAnnotationOpen = false; return true; }
     if (this.scanOpen) { this.scanBack++; return true; }
+    if (this.constructionOpen) { if (!this.coursewareBusy) this.constructionOpen = false; return true; }
     if (this.changelogOpen) { this.changelogOpen = false; return true; }
     if (this.updateOpen) { this.updateOpen = false; return true; }
     if (this.calibrationOpen) { this.calibrationOpen = false; this.calibrationSamples = []; return true; }
@@ -3923,7 +3931,6 @@ struct Index {
     }
     if (this.classroomPanel.length > 0) { this.classroomPanel = ''; return true; }
     if (this.lotteryOpen) { this.closeLottery(); return true; }
-    if (this.constructionOpen) { if (!this.coursewareBusy) this.constructionOpen = false; return true; }
     if (this.formulaOpen) { this.closeFormulaEditor(); return true; }
     if (this.plotOpen) { this.plotOpen = false; return true; }
     if (this.pptMediaListOpen) { this.pptMediaListOpen = false; return true; }
@@ -6521,12 +6528,14 @@ struct Index {
   private applyConstruction(model: GeometryConstruction): void {
     try {
       const frame = model.placement;
+      const view = this.controller.ViewTransform;
       const placement = frame?.length === 6 ? new Matrix3x2(frame[0], frame[1], frame[2], frame[3], frame[4], frame[5]) :
-        multiplyMatrix(constructionPlacement(model, this.windowWidth, this.windowHeight), invertMatrix(this.controller.ViewTransform));
-      const existing = this.controller.Document.Strokes.find((stroke: InkStroke): boolean =>
-        stroke.ShapeSource?.GroupId === this.constructionGroup);
+        multiplyMatrix(constructionPlacement(model, this.windowWidth, this.windowHeight), invertMatrix(view));
       const group = this.constructionGroup || util.generateRandomUUID();
-      const strokes = constructionStrokes(model, placement, existing?.Attributes ?? this.controller.CurrentAttributes, group);
+      const labels = new ConstructionLabels();
+      const strokes = constructionBoardStrokes(model, placement, group, this.boardBackgroundColor(),
+        1 / (Math.hypot(view.M11, view.M12) || 1), (label: string, left: number, top: number, scale: number) =>
+          labels.contours(label, left, top, scale));
       const applied = this.constructionGroup ? this.controller.ReplaceShapeGroup(group, strokes, t('app.construction.undoEdit')) :
         this.controller.InsertStrokes(strokes, t('app.construction.undoInsert'));
       if (!applied) throw new Error(t('app.construction.nothingToInsert'));
@@ -6947,7 +6956,8 @@ struct Index {
     this.boardFileBusy = true;
     try {
       const docPicker = new picker.DocumentViewPicker();
-      const uris = await docPicker.select({ maxSelectNumber: 1, fileSuffixFilters: ['.icink', '.icboard', '.uink'] });
+      const uris = await docPicker.select({ maxSelectNumber: 1,
+        fileSuffixFilters: [t('board.canvas.whiteboard').replace(/\|/g, ' ') + '|.icink,.icboard,.uink'] });
       if (uris.length === 0) {
         return;
       }
@@ -7416,7 +7426,8 @@ struct Index {
     let uris: string[] = [];
     try {
       const docPicker = new picker.DocumentViewPicker();
-      uris = await docPicker.select({ maxSelectNumber: 1, fileSuffixFilters: ['.csv', '.txt', '.tsv'] });
+      uris = await docPicker.select({ maxSelectNumber: 1,
+        fileSuffixFilters: [t('dialogs.common.import').replace(/\|/g, ' ') + '|.csv,.txt,.tsv'] });
     } catch (e) {
       return;
     }
@@ -11023,9 +11034,10 @@ struct Index {
       this.openConstruction();
       return;
     }
-    if (id === 'paperScan') {
+    if (id === 'paperScan' || id === 'visualizer') {
       this.toolsOpen = false;
       this.officeRendererMounted = true;
+      this.scanCameraFirst = id === 'visualizer';
       this.scanOpen = true;
       return;
     }

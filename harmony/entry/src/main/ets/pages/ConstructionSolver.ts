@@ -22,6 +22,7 @@ export interface GeometryConstruction {
   shapes: ConstructionShape[];
   skipped: number;
   placement?: number[];
+  labelScale?: number;
 }
 
 // Lines store their true defining points. Extension to the viewport is a drawing operation only.

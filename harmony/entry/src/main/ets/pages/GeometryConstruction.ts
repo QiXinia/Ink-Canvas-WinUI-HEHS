@@ -1,4 +1,6 @@
-import { InkPoint, InkStroke, Matrix3x2, StrokeAttributes, matrixFromArray, matrixToArray, multiplyMatrix, t, transformPointByMatrix } from '@inkcanvas/core';
+import { InkColor, InkPoint, InkStroke, Matrix3x2, StrokeAttributes, TaperKind, matrixFromArray, matrixToArray,
+  multiplyMatrix, t, transformPointByMatrix } from '@inkcanvas/core';
+import type { ShapeSourceData } from '@inkcanvas/core';
 import type { ConstructionPath, ConstructionSolution, GeometryConstruction } from './ConstructionSolver';
 import { solveConstruction } from './ConstructionSolver';
 
@@ -26,6 +28,8 @@ export function parseConstruction(text: string, objectFrame: number[] | null = n
   if (!model || !Array.isArray(model.points) || !Array.isArray(model.shapes) ||
     model.points.length < 1 || model.points.length + model.shapes.length > 1500 ||
     !Number.isInteger(model.skipped) || model.skipped < 0) throw invalid;
+  if (model.labelScale !== undefined && (!Number.isFinite(model.labelScale) ||
+    model.labelScale < 0.01 || model.labelScale > 100)) throw invalid;
   const names = new Set<string>();
   const check = (label: string, inputs: string[], visible: boolean): void => {
     if (!isLabel(label) || names.has(label) || typeof visible !== 'boolean' || !Array.isArray(inputs) ||
@@ -110,7 +114,7 @@ export function constructionPlacement(model: GeometryConstruction, width: number
     height / 2 + (box.top + box.bottom) / 2 * scale);
 }
 
-function pathsForShape(path: ConstructionPath, extent: number): InkPoint[][] {
+export function constructionShapePaths(path: ConstructionPath, extent: number): InkPoint[][] {
   const a = path.vertices[0];
   const b = path.vertices[1];
   if (path.kind === 'circle') {
@@ -146,7 +150,7 @@ export function constructionPaths(model: GeometryConstruction, state: Constructi
   for (const shape of model.shapes) {
     const path = state.paths.get(shape.label);
     if (!shape.visible || !path) continue;
-    for (const part of pathsForShape(path, extent)) paths.push(part);
+    for (const part of constructionShapePaths(path, extent)) paths.push(part);
   }
   for (const point of model.points) {
     const coordinate = state.points.get(point.label);
@@ -158,7 +162,7 @@ export function constructionPaths(model: GeometryConstruction, state: Constructi
 export function constructionStrokes(model: GeometryConstruction, placement: Matrix3x2,
   attributes: StrokeAttributes, group: string): InkStroke[] {
   const saved: GeometryConstruction = { points: model.points, shapes: model.shapes, skipped: model.skipped,
-    placement: matrixToArray(placement) };
+    placement: matrixToArray(placement), labelScale: model.labelScale };
   const definition = JSON.stringify(saved);
   if (definition.length > 16000) throw new Error(t('app.construction.importFailed'));
   const source = { GroupId: group, Provider: GEOMETRY_PROVIDER, Definition: definition };
@@ -175,4 +179,67 @@ export function constructionStrokes(model: GeometryConstruction, placement: Matr
     strokes.push(stroke);
   }
   return strokes;
+}
+
+type ConstructionLabel = (text: string, left: number, top: number, scale: number) => InkPoint[][];
+
+function fillConstructionContours(contours: InkPoint[][], color: InkColor, source: ShapeSourceData): InkStroke {
+  const attributes = new StrokeAttributes();
+  attributes.Color = color;
+  attributes.TaperKind = TaperKind.None;
+  attributes.BaseWidth = 1;
+  const stroke = new InkStroke(attributes);
+  stroke.IsRecognizedShape = true;
+  stroke.ShapeSource = { GroupId: source.GroupId, Provider: source.Provider, Definition: source.Definition,
+    FilledContourLengths: contours.map((contour: InkPoint[]) => contour.length) };
+  const points: InkPoint[] = [];
+  for (const contour of contours) for (const point of contour) points.push(point);
+  stroke.restorePoints(points);
+  stroke.complete();
+  return stroke;
+}
+
+export function constructionBoardStrokes(model: GeometryConstruction, placement: Matrix3x2, group: string,
+  paper: string, scale: number, labelContours: ConstructionLabel): InkStroke[] {
+  const rgb = Number.parseInt(paper.slice(-6), 16);
+  const dark = (((rgb >> 16) & 255) * 0.2126 + ((rgb >> 8) & 255) * 0.7152 + (rgb & 255) * 0.0722) < 135;
+  const labelScale = model.labelScale ?? Math.max(0.01, Math.min(100, scale));
+  const styled: GeometryConstruction = { points: model.points, shapes: model.shapes, skipped: model.skipped,
+    placement: model.placement, labelScale };
+  const line = new StrokeAttributes();
+  line.Color = InkColor.fromPackedArgb(dark ? 0xFFE1EEFF : 0xFF20354F);
+  line.TaperKind = TaperKind.None;
+  line.BaseWidth = Math.max(0.2, 2.2 * labelScale);
+  const outlines = constructionStrokes(styled, placement, line, group);
+  const source = outlines[0]?.ShapeSource;
+  if (!source) return outlines;
+  const solution = solveConstruction(styled);
+  const fills: InkStroke[] = [];
+  const labels: InkStroke[] = [];
+  const fillColor = InkColor.fromPackedArgb(dark ? 0x4456ACFF : 0x230067C0);
+  for (const shape of styled.shapes) {
+    const path = solution.paths.get(shape.label);
+    if (!shape.visible || path?.kind !== 'polygon') continue;
+    const contour = path.vertices.map((point: InkPoint) => {
+      const p = transformPointByMatrix(placement, point.X, point.Y);
+      return new InkPoint(p.X, p.Y, 0.5, 1);
+    });
+    fills.push(fillConstructionContours([contour], fillColor, source));
+  }
+  const points = styled.points.filter(point => point.visible && solution.points.has(point.label));
+  let index = outlines.length - points.length;
+  let labelVertices = 0;
+  for (const point of points) {
+    const marker = outlines[index++];
+    const accent = InkColor.fromPackedArgb(point.inputs.length === 0 ? (dark ? 0xFF86CAFF : 0xFF0067C0) :
+      (dark ? 0xFF70ECD7 : 0xFF08786F));
+    marker.Attributes.Color = accent;
+    marker.setBaseWidth(Math.max(0.4, 7 * labelScale));
+    const origin = marker.Points[0];
+    const contours = labelContours(point.label, origin.X + 7 * labelScale, origin.Y - 18 * labelScale, labelScale);
+    for (const contour of contours) labelVertices += contour.length;
+    if (labelVertices > 100000) throw new Error(t('modules.geometry.constructionShapes.tooManyVertices'));
+    if (contours.length) labels.push(fillConstructionContours(contours, accent, source));
+  }
+  return fills.concat(outlines, labels);
 }

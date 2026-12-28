@@ -366,7 +366,7 @@ export function symbolForTool(id: string): string {
   if (id === 'saveAnnotatedPdf' || id === 'saveBoardPage' || id === 'saveBoard' || id === 'saveUink') return 'save';
   if (id === 'openBoardPage' || id === 'openBoard') return 'folder';
   if (id === 'boardCloud') return 'arrow_sync';
-  if (id === 'paperScan') return 'camera';
+  if (id === 'paperScan' || id === 'visualizer') return 'camera';
   if (id === 'toolPresets') return 'wrench_and_screwdriver';
   if (id === 'renderHud') return 'wrench';
   if (id === 'detachDesktopToolbar') return 'window';
@@ -394,7 +394,7 @@ export function fluentCodepointForTool(id: string): number {
     case 'desktopMcp': return WindowsGlyph.Agent;
     case 'aiLibrary': return WindowsGlyph.Agent;
     case 'boardNavigator': return WindowsGlyph.SlideList;
-    case 'paperScan': case 'desktopScreenCapture': return WindowsGlyph.Camera;
+    case 'paperScan': case 'visualizer': case 'desktopScreenCapture': return WindowsGlyph.Camera;
     case 'pdfOrganizer': return WindowsGlyph.SlideList;
     case 'settings': return WindowsGlyph.Settings;
     case 'closeTools': return WindowsGlyph.Close;

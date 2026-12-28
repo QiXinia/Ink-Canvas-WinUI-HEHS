@@ -1,13 +1,13 @@
 // @parity src/InkCanvas.Modules.Visualizer/VisualizerWindow.cs
 import { LivePaperPreview } from './LivePaperPreview';
-import { common, abilityAccessCtrl } from '@kit.AbilityKit';
+import { common } from '@kit.AbilityKit';
 import { deviceInfo } from '@kit.BasicServicesKit';
 import { camera, cameraPicker } from '@kit.CameraKit';
 import { picker } from '@kit.CoreFileKit';
 import { util } from '@kit.ArkTS';
 import { DocumentScanner, DocType, FilterId, SaveOption, ShootingMode } from '@kit.VisionKit';
 import { t } from '@inkcanvas/core';
-import { panelBackground } from '@inkcanvas/controls';
+import { IconGlyph, WindowsGlyph, panelBackground } from '@inkcanvas/controls';
 import { readBoardPhoto, writeDocumentBytes } from '@inkcanvas/platform';
 import { SCAN_FILTERS } from './OfficeContract';
 import { OfficePageSource } from './OfficePageSource';
@@ -20,11 +20,13 @@ export struct PaperScanPanel {
   @Prop viewportWidth: number = 800;
   @Prop viewportHeight: number = 600;
   @Prop @Watch('goBack') back: number = 0;
-  @Prop @Watch('visibilityChanged') inBackground: boolean = false;
+  @Prop inBackground: boolean = false;
   @Prop allowAutomatic: boolean = true;
+  cameraFirst: boolean = false;
   @Link gallery: ScanPreview[];
   renderer: OfficePageSource = new OfficePageSource();
   onClose: () => void = () => {};
+  onShare: () => void = () => {};
   onInsert: (pages: ScanPreview[], asPages: boolean) => Promise<boolean> = async () => false;
   @State private busy: boolean = false;
   @State private live: boolean = false;
@@ -42,9 +44,15 @@ export struct PaperScanPanel {
   @State private comparison: number[] = [];
   @State private slot: number = 0;
   private attached: boolean = true;
+  private cameraEntry: boolean = false;
   private pointer: number = -1;
   private canAutoScan: boolean = (deviceInfo.deviceType === 'phone' || deviceInfo.deviceType === 'tablet') &&
     canIUse('SystemCapability.AI.Component.DocScan');
+
+  aboutToAppear(): void {
+    this.cameraEntry = this.cameraFirst;
+    this.live = this.cameraFirst;
+  }
 
   aboutToDisappear(): void {
     this.attached = false;
@@ -52,29 +60,15 @@ export struct PaperScanPanel {
     void this.renderer.closeScan().catch(() => {});
   }
 
-  private visibilityChanged(): void {
-    if (this.inBackground) this.live = false;
-  }
-
   private notify(message: string): void {
     try { this.getUIContext().getPromptAction().showToast({ message }); } catch {}
-  }
-
-  private async startPreview(): Promise<void> {
-    const access = abilityAccessCtrl.createAtManager();
-    const result = await access.requestPermissionsFromUser(this.getUIContext().getHostContext() as common.UIAbilityContext,
-      ['ohos.permission.CAMERA']);
-    if (result.authResults[0] !== 0) {
-      if (this.attached) this.notify(t('app.scan.cameraDenied'));
-      return;
-    }
-    if (this.attached && !this.inBackground) this.live = true;
   }
 
   private goBack(): void {
     if (this.busy) return;
     if (this.live) {
       this.live = false;
+      if (this.cameraEntry) this.onClose();
       return;
     }
     if (this.automatic) {
@@ -473,8 +467,18 @@ export struct PaperScanPanel {
       if (this.live) {
         LivePaperPreview({
           viewportWidth: this.viewportWidth, viewportHeight: this.viewportHeight,
-          onStop: () => { this.live = false; },
+          inBackground: this.inBackground, allowGallery: this.cameraEntry, allowInsert: true, allowShare: true,
+          onStop: () => this.goBack(),
+          onGallery: () => { this.cameraEntry = false; this.live = false; },
+          onShare: () => { this.onClose(); this.onShare(); },
+          onInsert: async (page: ScanPreview): Promise<boolean> => {
+            if (!scanPagesFit([page])) throw new Error(t('modules.other.visualizer.window.imageTooLarge'));
+            if (!await this.onInsert([page], false)) return false;
+            this.onClose();
+            return true;
+          },
           onCaptured: (bytes: Uint8Array) => {
+            this.cameraEntry = false;
             this.live = false;
             void this.perform(async () => { this.showSource(await this.renderer.openScanBytes(bytes)); });
           }
@@ -492,11 +496,16 @@ export struct PaperScanPanel {
       } else {
         Column({ space: 8 }) {
           Row({ space: 8 }) {
+            Row() {
+              IconGlyph({ symbol: 'chevron_left', fallback: '‹', size: 23,
+                color: this.dark ? Color.White : Color.Black, enabled: true,
+                fluentCodepoint: WindowsGlyph.Back, useIconFont: true })
+            }.width(44).height(44).justifyContent(FlexAlign.Center).enabled(!this.busy)
+              .accessibilityRole(AccessibilityRoleType.BUTTON).accessibilityText(t('dialogs.common.back'))
+              .onClick(() => this.goBack())
             Text(t('app.scan.title')).fontSize(19).fontWeight(FontWeight.Medium)
               .fontColor(this.dark ? Color.White : Color.Black).layoutWeight(1)
             if (this.busy) { LoadingProgress().width(24).height(24).color('#0067C0') }
-            this.Action(this.editing >= 0 || this.comparison.length > 0 ? t('dialogs.common.back') : t('dialogs.common.close'),
-              () => this.goBack())
           }.width('100%')
           Scroll() {
             Column({ space: 10 }) {
@@ -504,7 +513,7 @@ export struct PaperScanPanel {
                 Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.Center }) {
                   if (canIUse('SystemCapability.Multimedia.Camera.Core')) {
                     this.Action(t('modules.other.visualizer.layout.startPreview'),
-                      () => { void this.perform(() => this.startPreview()); }, true, true)
+                      () => { this.live = !this.inBackground; }, true, true)
                   }
                   this.Action(t('app.scan.capture'), () => { void this.perform(() => this.choose(true)); })
                   this.Action(t('app.scan.importPhoto'), () => { void this.perform(() => this.choose(false)); })

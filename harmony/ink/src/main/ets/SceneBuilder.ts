@@ -69,6 +69,18 @@ function commandFor(stroke: InkStroke, smooth: boolean = false): DrawCommand {
 }
 
 function strokeContours(stroke: InkStroke, points: InkPoint[]): number[][] {
+  const filled = stroke.ShapeSource?.FilledContourLengths;
+  if (filled !== undefined && filled.length > 0) {
+    const contours: number[][] = [];
+    let index = 0;
+    for (const count of filled) {
+      if (!Number.isInteger(count) || count < 3 || count > points.length - index) break;
+      const contour: number[] = [];
+      for (let end = index + count; index < end; index++) contour.push(points[index].X, points[index].Y);
+      contours.push(contour);
+    }
+    if (index === points.length && contours.length === filled.length) return contours;
+  }
   if (stroke.Attributes.Nib === PenNib.Round) return buildUnionContours(points);
   const nib = stroke.Attributes.nibTransform();
   const inverse = invertMatrix(nib);

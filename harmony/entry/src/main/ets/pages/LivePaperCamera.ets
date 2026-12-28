@@ -6,6 +6,8 @@ import type { BusinessError } from '@kit.BasicServicesKit';
 import { t } from '@inkcanvas/core';
 import { previewCorners, trackPaper } from './PaperTracker';
 import { inkCastCameraJpeg } from './InkCastCameraFrame';
+import { cameraRotation, cameraSourcePoint, cameraViewSize } from './PaperCameraGeometry';
+import type { CameraSize } from './PaperCameraGeometry';
 
 export interface PaperCameraInfo {
   width: number;
@@ -19,14 +21,29 @@ export interface PaperCameraInfo {
   tracking: boolean;
 }
 
-function chooseProfile(profiles: camera.Profile[], format: camera.CameraFormat, target: number,
+export interface PaperCameraControls {
+  front: boolean;
+  focus: boolean;
+  torch: boolean;
+  capture: boolean;
+}
+
+interface PaperCameraConfiguration {
+  mode: camera.SceneMode;
+  preview?: camera.Profile;
+  analysis?: camera.Profile;
+  jpeg?: camera.Profile;
+  photo: boolean;
+}
+
+function chooseProfile(profiles: camera.Profile[], target: number, format?: camera.CameraFormat,
   ratio: number = 0): camera.Profile | undefined {
   let best: camera.Profile | undefined = undefined;
   let distance = Infinity;
   for (const profile of profiles) {
     const w = profile.size.width;
     const h = profile.size.height;
-    if (profile.format !== format || w <= 0 || h <= 0) continue;
+    if ((format !== undefined && profile.format !== format) || w <= 0 || h <= 0) continue;
     const score = Math.abs(Math.log(Math.max(w, h) / target)) + (ratio ? Math.abs(w / h - ratio) * 4 : 0);
     if (score < distance) { best = profile; distance = score; }
   }
@@ -42,24 +59,57 @@ export class LivePaperCamera {
   private analysis: camera.PreviewOutput | null = null;
   private receiver: image.ImageReceiver | null = null;
   private session: camera.PhotoSession | null = null;
+  private profile: camera.Profile | null = null;
   private opening: Promise<void> | null = null;
   private closing: Promise<void> | null = null;
   private frame: Promise<void> | null = null;
   private shot: Promise<void> | null = null;
   private stopped: boolean = false;
   private running: boolean = false;
+  private inputOpened: boolean = false;
   private lastRead: number = 0;
   private lastShare: number = 0;
   private corners: number[] = [];
+  private baseRotation: number = 0;
   private rotation: number = 0;
+  private turns: number = 0;
   private mirrored: boolean = false;
+  private front: boolean = false;
   private cameraIndex: number = 0;
   private cameraCount: number = 0;
+  private snapshotReady: ((bytes: Uint8Array | null) => void) | null = null;
+  private snapshotTimeout: number = -1;
   onReady: (info: PaperCameraInfo) => void = () => {};
+  onControls: (controls: PaperCameraControls) => void = () => {};
+  onView: (size: CameraSize) => void = () => {};
   onPaper: (corners: number[]) => void = () => {};
   onPhoto: (bytes: Uint8Array) => void = () => {};
+  onPhotoError: () => void = () => {};
   onError: (message: string) => void = () => {};
+  onPreviewFrame: () => void = () => {};
+  onPreviewImage: () => void = () => {};
   onLiveFrame: ((bytes: ArrayBuffer) => void) | null = null;
+  onStage: (stage: string, format: number, width: number, height: number, code: number) => void = () => {};
+  private lastStage: string = '';
+  private lastFormat: number = 0;
+  private lastWidth: number = 0;
+  private lastHeight: number = 0;
+
+  private stage(name: string, profile?: camera.Profile): void {
+    this.lastStage = name;
+    if (profile !== undefined) {
+      this.lastFormat = profile.format;
+      this.lastWidth = profile.size.width;
+      this.lastHeight = profile.size.height;
+    }
+    this.onStage(name, this.lastFormat, this.lastWidth, this.lastHeight, 0);
+  }
+
+  private stageFailed(error: Error): void {
+    this.onStage(this.lastStage, this.lastFormat, this.lastWidth, this.lastHeight, (error as BusinessError).code ?? -1);
+  }
+
+  get sensorRotation(): number { return this.baseRotation; }
 
   async open(context: common.UIAbilityContext, surface: string, index: number): Promise<void> {
     if (this.opening !== null || this.stopped || !surface) throw new Error(t('modules.other.visualizer.camera.notDetected'));
@@ -73,86 +123,210 @@ export class LivePaperCamera {
   }
 
   private async connect(context: common.UIAbilityContext, surface: string, index: number): Promise<void> {
+    this.stage('getCameraManager');
     const manager = camera.getCameraManager(context);
+    this.stage('getSupportedCameras');
     const devices = manager.getSupportedCameras().filter((device: camera.CameraDevice) =>
       device.connectionType !== camera.ConnectionType.CAMERA_CONNECTION_REMOTE &&
-      manager.getSupportedSceneModes(device).includes(camera.SceneMode.NORMAL_PHOTO));
+      manager.getSupportedSceneModes(device).some((mode: camera.SceneMode) =>
+        mode === camera.SceneMode.NORMAL_PHOTO || mode === camera.SceneMode.NORMAL_VIDEO));
     if (devices.length === 0) throw new Error(t('modules.other.visualizer.camera.notDetected'));
     this.cameraCount = devices.length;
     this.cameraIndex = index < 0 ? Math.max(0, devices.findIndex((device: camera.CameraDevice) =>
       device.cameraPosition === camera.CameraPosition.CAMERA_POSITION_BACK)) : index % devices.length;
     const device = devices[this.cameraIndex];
-    this.mirrored = device.cameraPosition === camera.CameraPosition.CAMERA_POSITION_FRONT;
-    const capabilities = manager.getSupportedOutputCapability(device, camera.SceneMode.NORMAL_PHOTO);
-    const profile = chooseProfile(capabilities.previewProfiles, camera.CameraFormat.CAMERA_FORMAT_YUV_420_SP, 1280);
-    if (profile === undefined) throw new Error(t('modules.other.visualizer.camera.noColorStream'));
-    const ratio = profile.size.width / profile.size.height;
-    const jpeg = chooseProfile(capabilities.photoProfiles, camera.CameraFormat.CAMERA_FORMAT_JPEG, 1920, ratio);
-    if (jpeg === undefined) throw new Error(t('modules.other.visualizer.export.resolutionUnsupported'));
-    const analysis = chooseProfile(capabilities.previewProfiles, camera.CameraFormat.CAMERA_FORMAT_YUV_420_SP, 480, ratio);
-    for (const track of [true, false]) {
+    this.front = device.cameraPosition === camera.CameraPosition.CAMERA_POSITION_FRONT;
+    this.mirrored = this.front;
+    const modes = manager.getSupportedSceneModes(device);
+    const supported = [camera.SceneMode.NORMAL_PHOTO, camera.SceneMode.NORMAL_VIDEO]
+      .filter((mode: camera.SceneMode) => modes.includes(mode));
+    const configurations: PaperCameraConfiguration[] = [];
+    this.stage('getSupportedOutputCapability/basic');
+    let basic: camera.CameraOutputCapability | undefined;
+    try { basic = manager.getSupportedOutputCapability(device); }
+    catch (error) { this.stageFailed(error as Error); }
+    for (const mode of supported) {
+      this.stage(mode === camera.SceneMode.NORMAL_PHOTO ?
+        'getSupportedOutputCapability/photo' : 'getSupportedOutputCapability/video');
+      let capability: camera.CameraOutputCapability | undefined;
+      try { capability = manager.getSupportedOutputCapability(device, mode); }
+      catch (error) { this.stageFailed(error as Error); }
+      this.addConfigurations(configurations, mode, capability, basic);
+    }
+    let failure: Error = new Error(t('modules.other.visualizer.camera.noColorStream'));
+    for (const config of configurations) {
       if (this.stopped) return;
       try {
-        await this.configure(manager, device, surface, profile, jpeg, track ? analysis : undefined);
+        await this.configure(manager, device, surface, config);
         return;
       } catch (e) {
-        const retry = this.analysis !== null;
+        failure = e as Error;
+        this.stageFailed(failure);
+        const retry = this.inputOpened && !this.running;
         await this.release();
-        if (!retry || this.stopped) throw e as Error;
+        if (!retry || this.stopped) throw failure;
       }
     }
+    throw failure;
+  }
+
+  private addConfigurations(configurations: PaperCameraConfiguration[], mode: camera.SceneMode,
+    capability: camera.CameraOutputCapability | undefined, basic: camera.CameraOutputCapability | undefined): void {
+    const declared = capability?.previewProfiles ?? [];
+    const basicPreviews = basic?.previewProfiles ?? [];
+    const basicRgba = chooseProfile(basicPreviews, 1280, camera.CameraFormat.CAMERA_FORMAT_RGBA_8888);
+    const basicYuv = chooseProfile(basicPreviews, 1280, camera.CameraFormat.CAMERA_FORMAT_YUV_420_SP);
+    const declaredYuv = chooseProfile(declared, 1280, camera.CameraFormat.CAMERA_FORMAT_YUV_420_SP);
+    const declaredRgba = chooseProfile(declared, 1280, camera.CameraFormat.CAMERA_FORMAT_RGBA_8888);
+    const candidates = [basicYuv === undefined ? basicRgba : undefined, declaredYuv, declaredRgba, basicRgba,
+      basicYuv, chooseProfile(declared, 1280), chooseProfile(basicPreviews, 1280)];
+    const profiles: camera.Profile[] = [];
+    for (const candidate of candidates) {
+      if (candidate !== undefined && !profiles.some((profile: camera.Profile) => profile.format === candidate.format &&
+        profile.size.width === candidate.size.width && profile.size.height === candidate.size.height)) profiles.push(candidate);
+    }
+    const photos = (capability?.photoProfiles ?? []).concat(basic?.photoProfiles ?? []);
+    for (const preview of profiles) {
+      const ratio = preview.size.width / preview.size.height;
+      let jpeg = photos.find((profile: camera.Profile) => profile.format === camera.CameraFormat.CAMERA_FORMAT_JPEG &&
+        profile.size.width === preview.size.width && profile.size.height === preview.size.height) ??
+        chooseProfile(photos, 1920, camera.CameraFormat.CAMERA_FORMAT_JPEG, ratio);
+      if (jpeg === undefined && preview.format === camera.CameraFormat.CAMERA_FORMAT_RGBA_8888 &&
+        preview.size.width === 1280 && preview.size.height === 720) {
+        jpeg = { format: camera.CameraFormat.CAMERA_FORMAT_JPEG, size: preview.size };
+      }
+      const analysis = preview.format === camera.CameraFormat.CAMERA_FORMAT_YUV_420_SP ?
+        chooseProfile(declared.length ? declared : basicPreviews, 640, camera.CameraFormat.CAMERA_FORMAT_YUV_420_SP, ratio) : undefined;
+      if (analysis !== undefined) configurations.push({ mode, preview, analysis, jpeg, photo: true });
+      if (jpeg !== undefined) configurations.push({ mode, preview, jpeg, photo: true });
+    }
+    configurations.push({ mode, photo: true });
+    for (const preview of profiles) configurations.push({ mode, preview, photo: false });
+    configurations.push({ mode, photo: false });
   }
 
   private async configure(manager: camera.CameraManager, device: camera.CameraDevice, surface: string,
-    preview: camera.Profile, jpeg: camera.Profile, analysis: camera.Profile | undefined): Promise<void> {
+    config: PaperCameraConfiguration): Promise<void> {
+    this.stage('createCameraInput', config.preview);
     this.input = manager.createCameraInput(device);
     this.input.on('error', device, (error: BusinessError) => {
       if (!this.stopped && this.running) this.onError(t('modules.other.visualizer.camera.disconnected', error.code));
     });
+    this.stage('CameraInput.open');
     await this.input.open();
+    this.inputOpened = true;
     if (this.stopped) return;
-    this.preview = manager.createPreviewOutput(preview, surface);
-    this.photo = manager.createPhotoOutput(jpeg);
-    this.photo.on('photoAvailable', (error: BusinessError, photo: camera.Photo) => {
-      this.shot = this.readPhoto(error, photo);
-    });
-    const session = manager.createSession<camera.PhotoSession>(camera.SceneMode.NORMAL_PHOTO);
+    this.stage(config.mode === camera.SceneMode.NORMAL_PHOTO ? 'createSession/photo' : 'createSession/video');
+    const session = manager.createSession<camera.PhotoSession>(config.mode);
     this.session = session;
     session.on('error', (error: BusinessError) => {
       if (!this.stopped && this.running) this.onError(t('modules.other.visualizer.camera.previewFailed', error.code));
     });
+    if (config.preview === undefined) {
+      this.stage('Session.canPreconfig');
+      const type = camera.PreconfigType.PRECONFIG_720P;
+      const ratio = camera.PreconfigRatio.PRECONFIG_RATIO_16_9;
+      if (!session.canPreconfig(type, ratio)) throw new Error(t('modules.other.visualizer.camera.noColorStream'));
+      this.stage('Session.preconfig');
+      session.preconfig(type, ratio);
+    }
+    this.stage('createPreviewOutput', config.preview);
+    this.preview = config.preview === undefined ? manager.createPreviewOutput(surface) :
+      manager.createPreviewOutput(config.preview, surface);
+    this.profile = config.preview ?? null;
+    let initialFrame = false;
+    try {
+      this.preview.on('frameStart', (error: BusinessError) => {
+        if (this.stopped || initialFrame || error) return;
+        initialFrame = true;
+        this.onStage('PreviewOutput.frameStart', this.lastFormat, this.lastWidth, this.lastHeight, 0);
+        this.onPreviewFrame();
+      });
+    } catch { /* Frame events are optional on some camera implementations. */ }
+    if (config.photo) {
+      this.stage('createPhotoOutput', config.jpeg);
+      this.photo = manager.createPhotoOutput(config.jpeg);
+      this.stage('PhotoOutput.on/photoAvailable', config.jpeg);
+      this.photo.on('photoAvailable', (error: BusinessError, photo: camera.Photo) => {
+        this.shot = this.readPhoto(error, photo);
+      });
+    }
+    this.stage('Session.beginConfig');
     session.beginConfig();
+    this.stage('Session.addInput');
     session.addInput(this.input);
+    this.stage('Session.addOutput/preview', config.preview);
     session.addOutput(this.preview);
-    session.addOutput(this.photo);
-    if (analysis !== undefined && Math.abs(analysis.size.width / analysis.size.height -
-      preview.size.width / preview.size.height) < 0.015) {
-      await this.attachAnalysis(manager, session, analysis);
+    if (this.photo !== null) {
+      this.stage('Session.addOutput/photo', config.jpeg);
+      session.addOutput(this.photo);
+    }
+    if (config.analysis !== undefined && config.preview !== undefined &&
+      Math.abs(config.analysis.size.width / config.analysis.size.height -
+        config.preview.size.width / config.preview.size.height) < 0.015) {
+      await this.attachAnalysis(manager, session, config.analysis);
     }
     if (this.stopped) return;
-    if (this.onLiveFrame !== null && this.analysis === null) {
-      throw new Error(t('modules.other.visualizer.camera.noColorStream'));
-    }
+    this.stage('Session.commitConfig', config.preview);
     await session.commitConfig();
     if (this.stopped) return;
-    try {
-      const rotation = this.preview.getPreviewRotation();
-      this.preview.setPreviewRotation(rotation, true);
-      this.rotation = rotation;
-    } catch { this.rotation = 0; }
+    if (this.profile === null) {
+      try { this.profile = this.preview.getActiveProfile(); } catch {}
+    }
+    this.updateOrientation();
+    this.stage('Session.start');
     await session.start();
     this.running = true;
     if (this.stopped) return;
     this.autofocus();
     let zoom: number[] = [];
     let exposure: number[] = [];
-    try { zoom = session.getZoomRatioRange(); } catch {}
-    try { exposure = session.getExposureBiasRange(); } catch {}
-    const swap = this.rotation % 180 !== 0;
-    this.onReady({ width: swap ? preview.size.height : preview.size.width,
-      height: swap ? preview.size.width : preview.size.height, count: this.cameraCount, index: this.cameraIndex,
-      minZoom: zoom[0] ?? 1, maxZoom: zoom[1] ?? 1, minExposure: exposure[0] ?? 0, maxExposure: exposure[1] ?? 0,
-      tracking: this.analysis !== null });
+    this.stage('Session.getZoomRatioRange');
+    try { zoom = session.getZoomRatioRange() ?? []; } catch (error) { this.stageFailed(error as Error); }
+    this.stage('Session.getExposureBiasRange');
+    try { exposure = session.getExposureBiasRange() ?? []; } catch (error) { this.stageFailed(error as Error); }
+    const size = cameraViewSize(this.profile?.size.width || 1280, this.profile?.size.height || 720, this.rotation);
+    this.stage('onControls');
+    try {
+      this.onControls({ front: this.front, focus: this.supportsFocus(session), torch: this.supportsTorch(session),
+        capture: this.photo !== null });
+    } catch (error) { this.stageFailed(error as Error); }
+    this.stage('onReady');
+    try {
+      this.onReady({ width: size.width, height: size.height, count: this.cameraCount, index: this.cameraIndex,
+        minZoom: zoom[0] ?? 1, maxZoom: zoom[1] ?? 1, minExposure: exposure[0] ?? 0, maxExposure: exposure[1] ?? 0,
+        tracking: this.analysis !== null });
+    } catch (error) { this.stageFailed(error as Error); }
+  }
+
+  updateOrientation(): void {
+    if (this.stopped || this.preview === null) return;
+    try {
+      const base = this.preview.getPreviewRotation();
+      if (!Number.isFinite(base)) return;
+      const angle = cameraRotation(base + this.turns * 90) as camera.ImageRotation;
+      this.preview.setPreviewRotation(angle);
+      this.baseRotation = base;
+      this.rotation = angle;
+      this.clearCorners();
+      this.onView(cameraViewSize(this.profile?.size.width || 1280, this.profile?.size.height || 720, angle));
+    } catch { /* Some external cameras keep their native orientation. */ }
+  }
+
+  setView(turns: number, mirror: boolean): void {
+    if (turns !== this.turns) {
+      this.turns = turns;
+      this.updateOrientation();
+    }
+    if (mirror !== this.mirrored) {
+      this.mirrored = mirror;
+      this.clearCorners();
+    }
+  }
+
+  private clearCorners(): void {
+    this.corners = [];
+    this.onPaper(this.corners);
   }
 
   private async attachAnalysis(manager: camera.CameraManager, session: camera.PhotoSession,
@@ -185,12 +359,24 @@ export class LivePaperCamera {
       received = await receiver.readLatestImage();
       if (!received || !this.running || this.stopped || Date.now() - this.lastRead < 120) return;
       this.lastRead = Date.now();
-      const data = received.getBufferData();
-      if (data === null) return;
-      const points = trackPaper(new Uint8Array(data.byteBuffer), received.size.width, received.size.height,
-        data.rowStride[0], data.pixelStride[0] || 1);
-      this.corners = previewCorners(points, this.corners, this.rotation, this.mirrored);
-      this.onPaper(this.corners);
+      try {
+        const data = received.getBufferData();
+        const luma = data === null ? await received.getComponent(image.ComponentType.YUV_Y) : null;
+        if (this.stopped) return;
+        const bytes = data?.byteBuffer ?? luma?.byteBuffer;
+        if (bytes !== undefined && bytes.byteLength > 0) this.onPreviewImage();
+        const points = bytes === undefined ? [] : trackPaper(new Uint8Array(bytes),
+          received.size.width, received.size.height, data?.rowStride[0] ?? luma?.rowStride ?? 0,
+          data?.pixelStride[0] || luma?.pixelStride || 1);
+        this.corners = previewCorners(points, this.corners, this.rotation, this.mirrored);
+        this.onPaper(this.corners);
+      } catch { /* A luma plane is optional for the local preview. */ }
+      if (this.snapshotReady !== null && !this.stopped) {
+        try {
+          this.completeSnapshot(new Uint8Array(await inkCastCameraJpeg(received, this.baseRotation, false, 960, 91)));
+        } catch { this.completeSnapshot(null); }
+        return;
+      }
       if (this.onLiveFrame !== null && Date.now() - this.lastShare >= 220) {
         this.lastShare = Date.now();
         const bytes = await inkCastCameraJpeg(received, this.rotation, this.mirrored);
@@ -215,7 +401,7 @@ export class LivePaperCamera {
       // Camera buffers become invalid on release. Keep only the user-requested shot.
       if (!this.stopped) this.onPhoto(new Uint8Array(jpeg.byteBuffer.slice(0)));
     } catch (e) {
-      if (!this.stopped) this.onError(t('modules.other.visualizer.camera.captureFailed'));
+      if (!this.stopped) this.onPhotoError();
     } finally {
       if (photo) {
         try { await photo.release(); } catch {}
@@ -223,11 +409,56 @@ export class LivePaperCamera {
     }
   }
 
-  async capture(): Promise<void> {
+  async capture(forSharing: boolean = false): Promise<void> {
     if (this.stopped || !this.running || this.photo === null) throw new Error(t('modules.other.visualizer.camera.noFrame'));
     let rotation = camera.ImageRotation.ROTATION_0;
-    try { rotation = this.photo.getPhotoRotation(); } catch {}
-    await this.photo.capture({ quality: camera.QualityLevel.QUALITY_LEVEL_HIGH, rotation });
+    try { rotation = this.photo.getPhotoRotation() ?? camera.ImageRotation.ROTATION_0; } catch {}
+    await this.photo.capture({ quality: forSharing ? camera.QualityLevel.QUALITY_LEVEL_LOW :
+      camera.QualityLevel.QUALITY_LEVEL_HIGH, rotation });
+  }
+
+  snapshot(): Promise<Uint8Array | null> {
+    if (!this.running || this.stopped || this.analysis === null || this.snapshotReady !== null) {
+      return Promise.resolve(null);
+    }
+    return new Promise<Uint8Array | null>((resolve) => {
+      this.snapshotReady = resolve;
+      this.snapshotTimeout = setTimeout(() => this.completeSnapshot(null), 800);
+    });
+  }
+
+  private completeSnapshot(bytes: Uint8Array | null): void {
+    clearTimeout(this.snapshotTimeout);
+    const resolve = this.snapshotReady;
+    this.snapshotReady = null;
+    if (resolve !== null) resolve(bytes);
+  }
+
+  private supportsFocus(session: camera.PhotoSession): boolean {
+    try { return session.isFocusModeSupported(camera.FocusMode.FOCUS_MODE_AUTO); } catch { return false; }
+  }
+
+  private supportsTorch(session: camera.PhotoSession): boolean {
+    try { return session.isFlashModeSupported(camera.FlashMode.FLASH_MODE_ALWAYS_OPEN); } catch { return false; }
+  }
+
+  focus(x: number, y: number): boolean {
+    const session = this.session;
+    if (session === null || this.stopped || !this.running || !this.supportsFocus(session)) return false;
+    try {
+      session.setFocusMode(camera.FocusMode.FOCUS_MODE_AUTO);
+      session.setFocusPoint(cameraSourcePoint(x, y, this.rotation, this.mirrored));
+      return true;
+    } catch { return false; }
+  }
+
+  torch(enabled: boolean): boolean {
+    const session = this.session;
+    if (session === null || this.stopped || !this.running || !this.supportsTorch(session)) return false;
+    try {
+      session.setFlashMode(enabled ? camera.FlashMode.FLASH_MODE_ALWAYS_OPEN : camera.FlashMode.FLASH_MODE_CLOSE);
+      return true;
+    } catch { return false; }
   }
 
   autofocus(): boolean {
@@ -259,6 +490,7 @@ export class LivePaperCamera {
 
   stop(): Promise<void> {
     this.stopped = true;
+    this.completeSnapshot(null);
     if (this.closing === null) this.closing = this.close();
     return this.closing;
   }
@@ -283,6 +515,7 @@ export class LivePaperCamera {
     const started = this.running;
     this.running = false;
     try { this.photo?.off('photoAvailable'); } catch {}
+    try { this.preview?.off('frameStart'); } catch {}
     if (started) {
       try { await this.session?.stop(); } catch {}
     }
@@ -293,9 +526,11 @@ export class LivePaperCamera {
     try { await this.preview?.release(); } catch {}
     try { await this.session?.release(); } catch {}
     this.input = null;
+    this.inputOpened = false;
     this.preview = null;
     this.photo = null;
     this.session = null;
+    this.profile = null;
     this.shot = null;
   }
 }

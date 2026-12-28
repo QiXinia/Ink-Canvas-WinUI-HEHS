@@ -13,6 +13,15 @@ export function constructionInputs(tool: string): number {
   return 2;
 }
 
+export function constructionOperand(tool: string, index: number): string {
+  if (tool === 'moveSelect') return 'either';
+  if (tool === 'intersect') return 'shape';
+  if (tool === 'parallel' || tool === 'perpendicular') return index === 0 ? 'point' : 'shape';
+  if (tool === 'closestPoint') return index === 0 ? 'shape' : 'point';
+  if ((tool === 'midpoint' || tool === 'perpendicularBisector') && index === 0) return 'either';
+  return 'point';
+}
+
 export function copyConstruction(model: GeometryConstruction): GeometryConstruction {
   return JSON.parse(JSON.stringify(model)) as GeometryConstruction;
 }

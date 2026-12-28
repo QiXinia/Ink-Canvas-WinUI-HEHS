@@ -13,6 +13,7 @@ import type { InkCastPageState, InkCastMediaPacket } from './InkCastWire';
 import { INKCAST_STOP, InkCastForeground } from './InkCastPages';
 import { InkCastTransport } from './InkCastTransport';
 import { LivePaperPreview } from './LivePaperPreview';
+import { ScanPreview } from './PaperScanModel';
 
 @Component
 export struct InkCastPanel {
@@ -22,6 +23,7 @@ export struct InkCastPanel {
   controller: InkController = new InkController();
   foreground: InkCastForeground = new InkCastForeground();
   onClose: () => void = () => {};
+  onInsertStill: (page: ScanPreview) => Promise<boolean> = async () => false;
   @State private status: string = '';
   @State private busy: boolean = false;
   @State private summary: string = '';
@@ -437,8 +439,13 @@ export struct InkCastPanel {
   build() {
     Column({ space: 12 }) {
       if (this.streaming) {
-        LivePaperPreview({ viewportWidth: Math.min(this.viewWidth, 680), viewportHeight: this.viewHeight,
-          streamFrames: true, onStop: () => { this.stopPairing(); },
+        LivePaperPreview({ viewportWidth: this.viewWidth, viewportHeight: this.viewHeight,
+          streamFrames: true, allowInsert: true, onStop: () => { this.stopPairing(); },
+          onInsert: async (page: ScanPreview): Promise<boolean> => {
+            if (!await this.onInsertStill(page)) return false;
+            this.onClose();
+            return true;
+          },
           onLiveFrame: (bytes: ArrayBuffer) => {
             void this.transport?.present({ header: inkCastMediaHeader(4, new Uint8Array(0), bytes.byteLength), bytes });
           }
@@ -483,7 +490,9 @@ export struct InkCastPanel {
         }.width('100%')
       }.constraintSize({ maxHeight: Math.max(100, this.viewHeight * 0.84 - 80) })
       }
-    }.width('92%').constraintSize({ maxWidth: 500 }).padding(16).borderRadius(18)
+    }.width(this.streaming ? '100%' : '92%').height(this.streaming ? '100%' : undefined)
+      .constraintSize({ maxWidth: this.streaming ? this.viewWidth : 500 })
+      .padding(this.streaming ? 0 : 16).borderRadius(this.streaming ? 0 : 18)
       .backgroundColor(this.dark ? '#20242D' : '#FFFFFF')
   }
 }

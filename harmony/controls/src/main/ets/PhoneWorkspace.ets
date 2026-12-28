@@ -130,7 +130,7 @@ export struct PhoneWorkspace {
       if (key === 'shapes') out.push(new PhoneTool(key, t('board.toolbar.shape'), WindowsGlyph.ShapesWpf));
       if (key === 'highlighter') out.push(new PhoneTool(key, t('floatingBar.highlighter.label'), WindowsGlyph.HighlightWpf));
       if (key === 'more') out.push(new PhoneTool(key, t('board.toolbar.more'), WindowsGlyph.More));
-      if (key === 'paperScan') out.push(new PhoneTool(key, t('app.menu.paperScan'), WindowsGlyph.Camera));
+      if (key === 'paperScan') out.push(new PhoneTool('visualizer', t('modules.other.visualizer.module.name'), WindowsGlyph.Camera));
       if (key === 'search') out.push(new PhoneTool(key, t('modules.pdf.sidebar.tabSearch'), WindowsGlyph.Search));
       if (key === 'mouse') out.push(new PhoneTool(key, t('modules.infinite.command.pan'), WindowsGlyph.Hand));
       if (key === 'reading') out.push(this.readingItem());
@@ -258,7 +258,8 @@ export struct PhoneWorkspace {
       tools.push(new PhoneTool('pptExit', t('dialogs.common.close'), WindowsGlyph.Close));
     } else {
       tools.push(new PhoneTool('courseware', t('board.more.openTooltip'), WindowsGlyph.Pdf));
-      tools.push(new PhoneTool('paperScan', t('app.menu.paperScan'), WindowsGlyph.Camera));
+      tools.push(new PhoneTool('visualizer', t('modules.other.visualizer.module.name'), WindowsGlyph.Camera));
+      tools.push(new PhoneTool('paperScan', t('app.scan.title'), WindowsGlyph.Document));
       if (this.mode === 'board') {
         tools.push(new PhoneTool('boardFormula', t('board.aiCard.latexLabel'), 0));
         tools.push(new PhoneTool('insertImage', t('board.more.insertImage'), WindowsGlyph.InsertMedia));
