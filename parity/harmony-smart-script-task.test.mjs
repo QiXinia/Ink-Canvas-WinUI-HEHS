@@ -133,9 +133,56 @@ test('invalid sizes, invalid point values and dense contact budgets produce no c
   const oversized = Array.from({ length: 4097 }, () => small.original[0]);
   assert.equal(makeSmartScriptRequest(oversized, [], options), null);
   const request = makeSmartScriptRequest(small.original, [], options);
+  const unchanged = makeSmartScriptRequest(small.original, [], smartScriptOptions(SmartScriptMode.Off));
+  assert.equal(computeSmartScriptRequest(unchanged).byteLength, 0);
   assert.equal(computeSmartScriptRequest(request, () => true), null);
   assert.equal(computeSmartScriptRequest(request.slice(0, -8)), null);
   new Float64Array(request)[15] = NaN;
   assert.equal(computeSmartScriptRequest(request), null);
   assert.equal(readSmartScriptResult(new Float64Array([1, 0, 17, NaN, 1, 3]).buffer, small.original), null);
+});
+
+test('a refused, cancelled, or unchanged spacing request preserves the last applied preset and its undo history', () => {
+  for (const useWorker of [false, true]) {
+    const { controller, original } = page(useWorker ? 420 : 12);
+    controller.SelectAll();
+    assert.equal(controller.AdjustSelectionSpacing(1.2), true);
+    const priorSelection = controller.Selection.slice();
+    const history = controller.History.UndoCount;
+    if (useWorker) {
+      const noChange = controller.PrepareSmartScriptJob(true, 0.85);
+      assert.ok(noChange);
+      assert.equal(controller.FinishSmartScriptJob(noChange, new ArrayBuffer(0)), SmartScriptApplyResult.Unchanged);
+      const canceled = controller.PrepareSmartScriptJob(true, 0.85);
+      controller.CancelSmartScriptWork();
+      assert.equal(controller.FinishSmartScriptJob(canceled, null), SmartScriptApplyResult.Discarded);
+      assert.deepEqual(controller.Selection, priorSelection);
+      assert.equal(controller.History.UndoCount, history);
+    }
+
+    const fixed = new InkStroke(new StrokeAttributes());
+    fixed.restorePoints([new InkPoint(-100, 45, 0.5, 3), new InkPoint(14000, 45, 0.5, 3)]);
+    fixed.complete();
+    controller.Document.add(fixed);
+    const before = controller.Document.Strokes.slice();
+    if (useWorker) {
+      const refused = controller.PrepareSmartScriptJob(true, 0.85);
+      assert.ok(refused);
+      const result = computeSmartScriptRequest(refused.request);
+      assert.equal(result, null);
+      assert.equal(controller.FinishSmartScriptJob(refused, result), SmartScriptApplyResult.Unchanged);
+    } else {
+      assert.equal(controller.AdjustSelectionSpacing(0.85), false);
+    }
+    assert.deepEqual(controller.Document.Strokes, before);
+    assert.deepEqual(controller.Selection, priorSelection);
+    assert.equal(controller.SelectionCharacterSpacing, 1.2);
+    assert.equal(controller.History.UndoCount, history);
+
+    assert.equal(controller.AdjustSelectionSpacing(1, 1), true);
+    assert.deepEqual(controller.Document.Strokes, [...original, fixed]);
+    assert.equal(controller.History.UndoCount, history + 1);
+    controller.Undo();
+    assert.deepEqual(controller.Document.Strokes, before);
+  }
 });

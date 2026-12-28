@@ -2072,10 +2072,11 @@ export class InkController {
       return SmartScriptApplyResult.Discarded;
     }
     this.scriptJob = null;
-    const refined = result === null ? null : readSmartScriptResult(result, job.source);
-    if (result !== null && refined === null) return SmartScriptApplyResult.Unchanged;
+    if (result === null || result.byteLength === 0) return SmartScriptApplyResult.Unchanged;
+    const refined = readSmartScriptResult(result, job.source);
+    if (refined === null) return SmartScriptApplyResult.Unchanged;
     if (job.spacing) {
-      return this.commitScriptSpacing(job.source, job.current, refined ?? job.source, job.characters, job.lines) ?
+      return this.commitScriptSpacing(job.source, job.current, refined, job.characters, job.lines) ?
         SmartScriptApplyResult.Applied : SmartScriptApplyResult.Unchanged;
     }
     if (refined !== null) this.spacingSelection = null;
@@ -2164,7 +2165,8 @@ export class InkController {
     const current = this.Selection.slice();
     const next = characters === 1 && lines === 1 ? original : refineStableSmartScriptBatch(original,
       this.scriptOptions(SmartScriptMode.Off), characters === 1 ? undefined : characters, lines === 1 ? undefined : lines,
-      this.unselectedScriptStrokes()) ?? original;
+      this.unselectedScriptStrokes());
+    if (next === null) return false;
     return this.commitScriptSpacing(original, current, next, characters, lines);
   }
 

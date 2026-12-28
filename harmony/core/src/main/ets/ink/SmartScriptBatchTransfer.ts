@@ -5,7 +5,7 @@ import { InkStroke } from './InkStroke';
 import { PressureCurve } from './PressureCurve';
 import { StrokeAttributes, TaperKind } from './StrokeAttributes';
 import { SCRIPT_BATCH_PATH_LIMIT, SCRIPT_BATCH_POINT_LIMIT, SCRIPT_BATCH_STROKE_LIMIT, withinScriptBatchBudget } from './SmartScriptBatchBudget';
-import { nearbyFixedScriptStrokes, refineStableSmartScriptBatch } from './SmartScriptOnline';
+import { calculateSmartScriptBatch, nearbyFixedScriptStrokes } from './SmartScriptOnline';
 import type { SmartScriptOptions } from './SmartScriptLayout';
 import { isHandwritingStroke } from './SmartScriptEngine';
 
@@ -151,8 +151,10 @@ export function computeSmartScriptRequest(request: ArrayBuffer, canceled: () => 
   const decoded = decodeStrokes(input, input[1], canceled);
   if (decoded === null || canceled()) return null;
   const original = decoded.slice(0, input[0]);
-  const refined = refineStableSmartScriptBatch(original, options, input[6] || undefined, input[7] || undefined, decoded.slice(input[0]));
-  if (refined === null || canceled()) return null;
+  const outcome = calculateSmartScriptBatch(original, options, input[6] || undefined, input[7] || undefined, decoded.slice(input[0]));
+  if (outcome.refused || canceled()) return null;
+  const refined = outcome.strokes;
+  if (refined === null) return new ArrayBuffer(0);
   const indexes: number[] = [];
   let size = 1;
   for (let i = 0; i < original.length; i++) {
@@ -161,7 +163,8 @@ export function computeSmartScriptRequest(request: ArrayBuffer, canceled: () => 
     indexes.push(i);
     size += CHANGE_HEADER + CHANGE_POINT * refined[i].Count;
   }
-  if (indexes.length === 0 || size > RESULT_LIMIT) return null;
+  if (size > RESULT_LIMIT) return null;
+  if (indexes.length === 0) return new ArrayBuffer(0);
   const result = new ArrayBuffer(size * Float64Array.BYTES_PER_ELEMENT);
   const data = new Float64Array(result);
   data[0] = indexes.length;

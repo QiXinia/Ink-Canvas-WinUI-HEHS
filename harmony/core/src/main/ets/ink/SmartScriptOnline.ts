@@ -399,11 +399,16 @@ export function nearbyFixedScriptStrokes(eligible: InkStroke[], fixed: InkStroke
     (regions.get(stroke.InkLayerIndex)?.intersects(stroke.bounds()) ?? false));
 }
 
-export function refineStableSmartScriptBatch(original: InkStroke[], options: SmartScriptOptions,
-  characterSpacing?: number, lineSpacing?: number, fixed: InkStroke[] = [], proposed?: InkStroke[]): InkStroke[] | null {
+export interface SmartScriptBatchOutcome {
+  strokes: InkStroke[] | null;
+  refused: boolean;
+}
+
+export function calculateSmartScriptBatch(original: InkStroke[], options: SmartScriptOptions,
+  characterSpacing?: number, lineSpacing?: number, fixed: InkStroke[] = [], proposed?: InkStroke[]): SmartScriptBatchOutcome {
   if (!withinScriptBatchBudget(original) || (proposed !== undefined &&
     (proposed.length !== original.length || proposed.some((stroke: InkStroke, index: number) => stroke.Count !== original[index].Count)))) {
-    return null;
+    return { strokes: null, refused: true };
   }
   const entries: RecentHandwriting[] = [];
   const indexes: number[] = [];
@@ -415,7 +420,7 @@ export function refineStableSmartScriptBatch(original: InkStroke[], options: Sma
   const eligible = entries.map((entry: RecentHandwriting) => entry.original);
   const neighbors = nearbyFixedScriptStrokes(eligible, fixed);
   const candidates = budgetScriptContacts(eligible.concat(neighbors), eligible.length);
-  if (candidates === null) return null;
+  if (candidates === null) return { strokes: null, refused: true };
   const spacingOnly = characterSpacing !== undefined || lineSpacing !== undefined;
   const adjustment = (options.characterSpacing - 1) * Math.max(0.82, options.strength);
   // Use the same optical geometry at every character spacing. Apply changes to that gap as glyph translations.
@@ -425,7 +430,7 @@ export function refineStableSmartScriptBatch(original: InkStroke[], options: Sma
     lineSpacing: options.lineSpacing, straightenStrokes: options.straightenStrokes, optimizeCjk: options.optimizeCjk
   };
   const refined = spacingOnly ? null : proposed ?? refineSmartScriptStrokes(original, baseline);
-  if (!spacingOnly && refined === null && adjustment === 0) return null;
+  if (!spacingOnly && refined === null && adjustment === 0) return { strokes: null, refused: false };
   const topology = connectStrokes(entries.concat(neighbors.map((stroke: InkStroke): RecentHandwriting =>
     ({ original: stroke, current: stroke }))), candidates);
   // Group the original ink before normalizing motion. Disconnected radicals can belong to the same glyph.
@@ -435,10 +440,12 @@ export function refineStableSmartScriptBatch(original: InkStroke[], options: Sma
   const anchors = new Set<number>();
   for (let i = 0; i < eligible.length; i++) if (fixedGroups.has(editableGroups[i])) anchors.add(groups[i]);
   if (spacingOnly) {
-    return translateScriptSpacing(original, eligible, indexes, groups, characterSpacing, lineSpacing, false, anchors);
+    return { strokes: translateScriptSpacing(original, eligible, indexes, groups, characterSpacing, lineSpacing, false, anchors),
+      refused: false };
   }
   if (refined === null) {
-    return translateScriptSpacing(original, eligible, indexes, groups, 1 + adjustment, undefined, true, anchors);
+    return { strokes: translateScriptSpacing(original, eligible, indexes, groups, 1 + adjustment, undefined, true, anchors),
+      refused: false };
   }
   const bounded = Math.abs(options.lineSpacing - 1) <= 0.01;
   const groupSizes = new Map<number, number>();
@@ -488,7 +495,12 @@ export function refineStableSmartScriptBatch(original: InkStroke[], options: Sma
   if (adjustment !== 0) {
     const shaped = indexes.map((index: number) => result[index]);
     const spaced = translateScriptSpacing(result, shaped, indexes, groups, 1 + adjustment, undefined, true, anchors);
-    if (spaced !== null) return spaced;
+    if (spaced !== null) return { strokes: spaced, refused: false };
   }
-  return result.some((stroke: InkStroke, index: number) => stroke !== original[index]) ? result : null;
+  return { strokes: result.some((stroke: InkStroke, index: number) => stroke !== original[index]) ? result : null, refused: false };
+}
+
+export function refineStableSmartScriptBatch(original: InkStroke[], options: SmartScriptOptions,
+  characterSpacing?: number, lineSpacing?: number, fixed: InkStroke[] = [], proposed?: InkStroke[]): InkStroke[] | null {
+  return calculateSmartScriptBatch(original, options, characterSpacing, lineSpacing, fixed, proposed).strokes;
 }
