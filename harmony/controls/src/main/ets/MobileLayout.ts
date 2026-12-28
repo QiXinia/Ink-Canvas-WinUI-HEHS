@@ -57,6 +57,12 @@ export function mobileToolSection(id: string): string {
   return 'quick';
 }
 
+export function mobileBoardLaunchers(mode: string, unavailable: string[], physicsAvailable: boolean): string[] {
+  if (mode !== 'board') return [];
+  const candidates = physicsAvailable ? ['geometryConstruction', 'physicsLab'] : ['geometryConstruction'];
+  return candidates.filter((id: string): boolean => !unavailable.includes(id));
+}
+
 /** Reserve a common panel height so switching categories never moves the next touch target. */
 export function mobileMoreRows(ids: string[], columns: number): number {
   let quick = 0;

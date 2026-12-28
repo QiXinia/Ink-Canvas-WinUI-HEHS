@@ -3981,7 +3981,7 @@ struct Index {
           this.ToolEntry(t('app.presentation.cloudPublish'), 'publishCloudScreen')
           this.ToolEntry(t('modules.other.visualizer.module.name'), 'visualizer')
           this.ToolEntry(t('app.scan.title'), 'paperScan')
-          if (this.physicsLabAvailable) { this.ToolEntry(t('app.presentation.labTitle'), 'physicsLab') }
+          if (this.physicsLabAvailable && !this.boardOpen) { this.ToolEntry(t('app.presentation.labTitle'), 'physicsLab') }
           if (this.boardOpen) {
             this.ToolSection(t('app.menu.section.boardFiles'))
             this.ToolEntry(t('app.menu.openPage'), 'openBoardPage')
@@ -3999,6 +3999,10 @@ struct Index {
               this.pdfCanOrganize ? t('app.menu.pdfOrganizer') : t('app.courseware.page'), 'pdfOrganizer')
           }
         } else if (this.toolGroup === 'board') {
+          if (this.boardOpen) {
+            this.ToolEntry(t('app.construction.title'), 'geometryConstruction')
+            if (this.physicsLabAvailable) { this.ToolEntry(t('app.presentation.labTitle'), 'physicsLab') }
+          }
           this.ToolEntry(t('app.menu.laser'), 'laser')
           this.ToolEntry(t('app.smartScript.refinePage'), 'smartScriptPage')
           this.ToolEntry(t('settings.writing.smartScript.title'), 'smartScriptSettings')
@@ -4010,7 +4014,6 @@ struct Index {
             this.ToolEntry(t('app.menu.boardNavigator'), 'boardNavigator')
             this.ToolEntry(t('modules.infinite.command.fitContent'), 'fitContent')
             this.ToolEntry(t('board.aiCard.latexLabel'), 'boardFormula')
-            this.ToolEntry(t('app.construction.title'), 'geometryConstruction')
             this.ToolEntry(t('app.inkCast.title'), 'inkCast')
           }
         } else if (this.toolGroup === 'class') {
