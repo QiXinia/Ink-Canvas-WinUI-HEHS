@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { BoardPdfTileRetries, boardPdfRetryKey } from '../harmony/entry/src/main/ets/pages/BoardPdfViewport.ts';
+import { BoardPdfTileRetries, boardPdfRetryKey, validBoardPdfTile } from '../harmony/entry/src/main/ets/pages/BoardPdfViewport.ts';
 import { loadAdapter } from './node/arkts-adapter.mjs';
 
 const crop = { left: 0, top: 0, right: 1, bottom: 1, width: 1024, height: 1024 };
@@ -31,6 +31,15 @@ test('Harmony PDF retry budgets are specific to the page, its crop and raster sc
   assert.equal(state.delay(key, 16352), 0);
   state.clear();
   assert.equal(state.delay('page-63', 16352), 0);
+});
+
+test('Harmony PDF viewport demands reject scaled crops outside the edge and pixel budgets', () => {
+  assert.equal(validBoardPdfTile(crop), true);
+  assert.equal(validBoardPdfTile({ ...crop, width: 2048, height: 2048 }), true);
+  for (const invalid of [{ width: 2049, height: 2048 }, { width: 3073, height: 2 }, { left: -0.01 },
+    { right: 1.01 }, { top: NaN }, { width: 240.5 }, { height: Infinity }, { left: 0.99999 }]) {
+    assert.equal(validBoardPdfTile({ ...crop, ...invalid }), false);
+  }
 });
 
 const adapter = new URL('../harmony/entry/src/main/ets/pages/BoardPdfRuntime.ets', import.meta.url);
@@ -79,7 +88,7 @@ test('Harmony renders a healthy PDF while failed and timed-out tiles retain prev
     async function advance(ms) {
       state.now += ms;
       context.mock.timers.tick(ms);
-      for (let i = 0; i < 5; i++) await Promise.resolve();
+      for (let i = 0; i < 12; i++) await Promise.resolve();
     }
     function pixel(width = 1024, height = width) {
       return { released: 0, getImageInfoSync: () => ({ size: { width, height } }), async release() { this.released++; } };
@@ -173,5 +182,122 @@ test('Harmony renders a healthy PDF while failed and timed-out tiles retain prev
     cache.reset();
     await advance(1);
     assert.equal(nextVisible.released, 1);
+
+    let hasNative = false;
+    let supportedByWeb = true;
+    let webResets = 0;
+    const web = [];
+    const fallback = {
+      canRender: () => supportedByWeb,
+      render(pdf, tile) {
+        assert.equal(pdf, source);
+        return new Promise(resolve => web.push({ tile, resolve }));
+      },
+      reset() { webResets++; }
+    };
+    cache.initialize('/test-private', draw, () => true, () => hasNative, fallback);
+    state.renderPlan = [['without-kit', crop]];
+    draw();
+    await advance(140);
+    assert.equal(state.tasks.length, 10);
+    assert.equal(web.length, 1);
+    const webOnly = pixel();
+    web[0].resolve(webOnly);
+    await advance(0);
+    assert.equal(result[0]?.pixels, webOnly);
+
+    hasNative = true;
+    state.renderPlan = [['native-ok', crop]];
+    draw();
+    await advance(140);
+    const nativeOnly = pixel();
+    state.tasks[10].resolve(nativeOnly);
+    await advance(0);
+    assert.equal(web.length, 1);
+    assert.equal(result[0]?.pixels, nativeOnly);
+
+    state.renderPlan = [['bad-native-size', crop]];
+    draw();
+    await advance(140);
+    const badNative = pixel(64, 100);
+    state.tasks[11].resolve(badNative);
+    await advance(1);
+    assert.equal(web.length, 2);
+    const recovered = pixel();
+    web[1].resolve(recovered);
+    await advance(1);
+    assert.equal(result[0]?.pixels, recovered);
+    assert.equal(badNative.released, 1);
+
+    state.renderPlan = [['more-zoom', zoom]];
+    draw();
+    await advance(140);
+    assert.equal(state.tasks.length, 12, 'the same failing native source cools down while Web renders new zoom');
+    assert.equal(web.length, 3);
+    state.renderPlan = [['more-zoom', { ...zoom, left: .25 }]];
+    draw();
+    assert.equal(webResets, 1);
+    const staleZoom = pixel(1600);
+    web[2].resolve(staleZoom);
+    await advance(1);
+    await advance(140);
+    assert.equal(web[3].tile.left, .25);
+    assert.equal(result[0], null);
+    assert.equal(staleZoom.released, 1);
+    const currentZoom = pixel(1600);
+    web[3].resolve(currentZoom);
+    await advance(1);
+    assert.equal(result[0]?.pixels, currentZoom);
+
+    state.renderPlan = [];
+    cache.reset();
+    draw();
+    await advance(1);
+    assert.equal(currentZoom.released, 1);
+    await advance(15000);
+    state.renderPlan = [['native-timeout', crop]];
+    draw();
+    await advance(140);
+    await advance(4000);
+    assert.equal(web.length, 5, 'a hung native task does not block the Web tile');
+    const beforePageFlip = pixel();
+    web[4].resolve(beforePageFlip);
+    await advance(0);
+    assert.equal(result[0]?.pixels, beforePageFlip);
+    const hungNative = pixel();
+    state.tasks[12].resolve(hungNative);
+    await advance(1);
+    await advance(1);
+    assert.equal(hungNative.released, 1);
+    assert.equal(result[0]?.pixels, beforePageFlip, 'a late native tile cannot displace the accepted Web tile');
+    assert.ok(state.stages.includes('tile-web-requested') && state.stages.includes('tile-web-returned'));
+    cache.reset();
+    await advance(1);
+    assert.equal(beforePageFlip.released, 1);
+
+    hasNative = false;
+    state.renderPlan = [['strict-source-error', crop]];
+    draw();
+    await advance(140);
+    assert.equal(web.length, 6);
+    supportedByWeb = false;
+    web[5].resolve(null);
+    await advance(0);
+    await advance(20000);
+    state.renderPlan = [['strict-source-error', zoom]];
+    draw();
+    await advance(2000);
+    assert.equal(result[0], null);
+    assert.equal(web.length, 6, 'a deterministic Web failure leaves the preview without restarting the renderer');
+    hasNative = true;
+    draw();
+    await advance(140);
+    const validNative = pixel(1600);
+    state.tasks[13].resolve(validNative);
+    await advance(0);
+    assert.equal(result[0]?.pixels, validNative, 'a PDF.js resource limit does not disable a valid native tile');
+    cache.reset();
+    await advance(1);
+    assert.equal(validNative.released, 1);
   } finally { delete globalThis.harmonyPdfRetryFixture; }
 });

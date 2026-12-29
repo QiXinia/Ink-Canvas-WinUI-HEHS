@@ -1,8 +1,8 @@
 import { invertMatrix, multiplyMatrix, transformPointByMatrix } from '@inkcanvas/core';
 import type { Matrix3x2 } from '@inkcanvas/core';
 
-const MAX_EDGE = 3072;
-const MAX_PIXELS = 4 * 1024 * 1024;
+export const BOARD_PDF_TILE_MAX_EDGE = 3072;
+export const BOARD_PDF_TILE_MAX_PIXELS = 4 * 1024 * 1024;
 const TILE_GRID = 64;
 const RETRY_CACHE_LIMIT = 64;
 const RETRY_WINDOW_MS = 15000;
@@ -15,6 +15,15 @@ export interface BoardPdfTile {
   bottom: number;
   width: number;
   height: number;
+}
+
+export function validBoardPdfTile(tile: BoardPdfTile): boolean {
+  return [tile.left, tile.top, tile.right, tile.bottom].every((value: number): boolean => Number.isFinite(value)) &&
+    tile.left >= 0 && tile.top >= 0 && tile.right <= 1 && tile.bottom <= 1 &&
+    tile.right - tile.left >= 1 / 4096 && tile.bottom - tile.top >= 1 / 4096 &&
+    Number.isSafeInteger(tile.width) && Number.isSafeInteger(tile.height) && tile.width > 0 && tile.height > 0 &&
+    tile.width <= BOARD_PDF_TILE_MAX_EDGE && tile.height <= BOARD_PDF_TILE_MAX_EDGE &&
+    tile.width * tile.height <= BOARD_PDF_TILE_MAX_PIXELS;
 }
 
 /** Plan a crop in the original image's coordinates. The board's affine pose stays unchanged. */
@@ -46,8 +55,8 @@ export function boardPdfTile(left: number, top: number, width: number, height: n
     (targetWidth <= previewWidth * 1.15 && targetHeight <= previewHeight * 1.15)) return null;
   const requestedWidth = targetWidth * (cropRight - cropLeft);
   const requestedHeight = targetHeight * (cropBottom - cropTop);
-  const limit = Math.min(1, MAX_EDGE / Math.max(requestedWidth, requestedHeight),
-    Math.sqrt(MAX_PIXELS / (requestedWidth * requestedHeight)));
+  const limit = Math.min(1, BOARD_PDF_TILE_MAX_EDGE / Math.max(requestedWidth, requestedHeight),
+    Math.sqrt(BOARD_PDF_TILE_MAX_PIXELS / (requestedWidth * requestedHeight)));
   if (limit <= 0 || !Number.isFinite(limit)) return null;
   return { left: cropLeft, top: cropTop, right: cropRight, bottom: cropBottom,
     width: Math.max(1, Math.floor(requestedWidth * limit)), height: Math.max(1, Math.floor(requestedHeight * limit)) };

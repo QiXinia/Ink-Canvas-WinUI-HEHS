@@ -261,6 +261,7 @@ import { PdfInkWriteRecord, pdfInkTransform, restorePdfPages, transformPdfInk } 
 import { encodePdfInk, MAX_BOARD_BYTES, StrokeAttributes } from '@inkcanvas/core';
 import { pdfBoardPage, pdfBoardTransform } from './PdfBoardImport';
 import { BOARD_PDF_ISOLATION_BATCH, BoardPdfTileCache, IsolatedBoardPdfPages, isolateBoardPdfPages } from './BoardPdfRuntime';
+import { BOARD_PDF_TILE_URL, BoardPdfWebTiles } from './BoardPdfWebTiles';
 import { boardPdfTile } from './BoardPdfViewport';
 import { DesktopMcpServer, DESKTOP_MCP_ENDPOINT } from '@inkcanvas/platform';
 import {
@@ -778,13 +779,16 @@ struct Index {
   private boardArchive: BoardArchive | null = null;
   @State private boardPdfRendererMounted: boolean = false;
   @State private boardPdfRangeMounted: boolean = false;
+  @State private boardPdfTileMounted: boolean = false;
   @StorageProp('inkcanvasBoardPdfTiles') private boardPdfDiagnostics: boolean = false;
+  @StorageProp('inkcanvasBoardPdfWebTiles') @Watch('boardPdfBackendChanged') private forceBoardPdfWebTiles: boolean = false;
   private boardPdfReported = new WeakSet<image.PixelMap>();
   private boardPdfObservation: number = -1;
   private boardPdfWorkBusy: boolean = false;
   private boardPdfBridge: OfficePageSource = new OfficePageSource();
   private boardPdfRangeBridge: BoardPdfRangeBridge = new BoardPdfRangeBridge();
   private boardPdfTiles: BoardPdfTileCache = new BoardPdfTileCache();
+  private boardPdfWebTiles: BoardPdfWebTiles = new BoardPdfWebTiles();
   @State boardFileBusy: boolean = false;
   @State activeInkLayer: number = 0;
   @State private layerHasInk: boolean = false;
@@ -1122,9 +1126,10 @@ struct Index {
     this.refreshMobilePluginTools();
     this.pdfBridge.sandboxDirectory = getContext(this).filesDir;
     this.mediaCache = new StorageService(getContext(this).cacheDir);
+    this.boardPdfWebTiles.initialize((mounted: boolean): void => { this.boardPdfTileMounted = mounted; });
     this.boardPdfTiles.initialize(getContext(this).cacheDir, () => {
       if (this.boardOpen && !this.scanBackground) this.refreshScene();
-    }, () => DEBUG && this.boardPdfDiagnostics);
+    }, () => DEBUG && this.boardPdfDiagnostics, () => this.boardPdfNativeTilesAvailable(), this.boardPdfWebTiles);
     // 语言必须在其后任何 t() 之前装载：先读 Settings.json，再初始化助手库等文本。
     const settingsText = this.storage.readText('Settings.json');
     if (settingsText !== null) {
@@ -2420,6 +2425,15 @@ struct Index {
           .javaScriptAccess(true).fileAccess(false).domStorageAccess(false)
           .onLoadIntercept(event => event.data.isMainFrame() && event.data.getRequestUrl() !== BOARD_PDF_URL)
           .onInterceptRequest(event => this.boardPdfRangeBridge.resource(event.request.getRequestUrl(),
+            event.request.getRequestMethod(), event.request.isMainFrame()))
+          .hitTestBehavior(HitTestMode.None)
+      }
+      if (this.boardPdfTileMounted) {
+        Web({ src: BOARD_PDF_TILE_URL, controller: this.boardPdfWebTiles.controller })
+          .width(1).height(1).opacity(0).accessibilityLevel('no')
+          .javaScriptAccess(true).fileAccess(false).domStorageAccess(false)
+          .onLoadIntercept(event => event.data.isMainFrame() && event.data.getRequestUrl() !== BOARD_PDF_TILE_URL)
+          .onInterceptRequest(event => this.boardPdfWebTiles.resource(event.request.getRequestUrl(),
             event.request.getRequestMethod(), event.request.isMainFrame()))
           .hitTestBehavior(HitTestMode.None)
       }
@@ -8079,6 +8093,7 @@ struct Index {
     this.boardPdfTiles.begin();
     if (this.scanBackground || frame.pdfAssets.size === 0) {
       this.boardPdfTiles.end();
+      this.boardPdfWebTiles.reset();
       this.reportBoardPdfPlan(this.scanBackground ? 0 : 1, frame.pdfAssets.size);
       return frame.raster;
     }
@@ -8128,6 +8143,16 @@ struct Index {
     this.boardPdfObservation = status;
     hilog.info(0, 'InkCanvasBoardPdf', 'stage=plan status=%{public}d layers=%{public}d zoom=%{public}d',
       status, count, Math.round(this.viewScale() * 100));
+  }
+
+  private boardPdfNativeTilesAvailable(): boolean {
+    return (!DEBUG || !this.forceBoardPdfWebTiles) && canIUse('SystemCapability.OfficeService.PDFService.Core');
+  }
+
+  private boardPdfBackendChanged(): void {
+    if (!DEBUG) return;
+    this.boardPdfTiles.reset();
+    if (this.boardOpen && !this.scanBackground) this.refreshScene();
   }
 
   private boardMorphPoses(frame: BoardPaintFrame, raster: CanvasRasterLayer[], view: number[]): Map<number, DrawCommand> | null {

@@ -74,19 +74,23 @@ test('Harmony declares exactly the shared single-file courseware types for Share
 });
 
 test('Harmony debug-only diagnostics accepts explicit bool flags on cold and warm starts', () => {
-  const key = 'inkcanvasSmartScriptFrames';
-  const launch = value => ({ action: 'ohos.want.action.home', parameters: { [key]: value } });
-  const diagnostic = ability(noop, true, noop, true);
-  const release = ability(noop);
-  diagnostic.host.onCreate(launch('true'));
-  assert.equal(diagnostic.values.has(key), false);
-  diagnostic.host.onNewWant(launch(true));
-  assert.equal(diagnostic.values.get(key), true);
-  diagnostic.host.onNewWant(launch(false));
-  assert.equal(diagnostic.values.get(key), false);
-  release.host.onCreate(launch(true));
-  release.host.onNewWant(launch(true));
-  assert.equal(release.values.has(key), false);
+  for (const key of ['inkcanvasSmartScriptFrames', 'inkcanvasBoardPdfTiles', 'inkcanvasBoardPdfWebTiles']) {
+    const launch = value => ({ action: 'ohos.want.action.home', parameters: { [key]: value } });
+    const diagnostic = ability(noop, true, noop, true);
+    const cold = ability(noop, true, noop, true);
+    const release = ability(noop);
+    diagnostic.host.onCreate(launch('true'));
+    assert.equal(diagnostic.values.has(key), false);
+    cold.host.onCreate(launch(true));
+    assert.equal(cold.values.get(key), true);
+    diagnostic.host.onNewWant(launch(true));
+    assert.equal(diagnostic.values.get(key), true);
+    diagnostic.host.onNewWant(launch(false));
+    assert.equal(diagnostic.values.get(key), false);
+    release.host.onCreate(launch(true));
+    release.host.onNewWant(launch(true));
+    assert.equal(release.values.has(key), false);
+  }
 });
 
 test('cold and warm ShareKit, direct open and late callbacks preserve the latest valid single grant', async () => {

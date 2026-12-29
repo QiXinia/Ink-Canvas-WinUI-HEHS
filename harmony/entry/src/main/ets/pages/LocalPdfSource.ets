@@ -11,7 +11,12 @@ import { PDF_READER_ORIGIN, PdfLocalRanges } from './PdfLocalRanges';
 export const PDF_READER_URL = PDF_READER_ORIGIN + 'reader.html';
 
 export function pdfResourceType(name: string): string {
-  if (['reader.js', 'limits.js', 'secure-ink.js', 'range-source.js'].includes(name) ||
+  if (['reader.js', 'secure-ink.js'].includes(name)) return 'text/javascript';
+  return pdfEngineResourceType(name);
+}
+
+export function pdfEngineResourceType(name: string): string {
+  if (['limits.js', 'range-source.js'].includes(name) ||
     /^pdfjs\/(?:pdf(?:\.worker)?\.min\.mjs|wasm\/(?:jbig2|openjpeg)_nowasm_fallback\.js)$/.test(name)) {
     return 'text/javascript';
   }

@@ -1,16 +1,19 @@
-// Run after generating the capacity fixtures with tools/pdf-capacity-fixtures.py.
+// Run after generating capacity fixtures with tools/pdf-capacity-fixtures.py, or pass --tiles for synthetic tile fixtures.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { createReadStream, existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const assets = fileURLToPath(new URL('../harmony/entry/src/main/resources/rawfile/pdf-fallback/', import.meta.url));
 const fixtures = fileURLToPath(new URL('../artifacts/current-pdf-capacity/', import.meta.url));
-const browser = process.argv[2] ?? [
+const tileMode = process.argv[2] === '--tiles';
+const shell = tileMode ? '/pdf-tile.html' : '/';
+const browser = process.argv[tileMode ? 3 : 2] ?? [
   'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
   'C:/Program Files/Google/Chrome/Application/chrome.exe', '/usr/bin/chromium',
 ].find(existsSync);
@@ -20,17 +23,49 @@ const documents = new Map([
   ['873de985-ed11-4915-9d95-1af912cdb4ac', { file: 'size-200-mib.pdf', pages: 2, title: 'Ink Canvas 200 MiB' }],
   ['3de41693-6d66-44ce-944b-b3cd4b629988', { file: 'pages-2000.pdf', pages: 2000, title: 'Ink Canvas 2000 pages' }],
 ]);
-for (const doc of documents.values()) {
+for (const doc of tileMode ? [] : documents.values()) {
   doc.path = join(fixtures, doc.file);
   assert(existsSync(doc.path), 'Run python tools/pdf-capacity-fixtures.py generate first');
   doc.bytes = statSync(doc.path).size;
   doc.read = 0;
   doc.requests = 0;
 }
-const restricted = new Map([
+const restricted = new Map((tileMode ? [] : [
   ['31a253b4-15c5-4d33-9380-9205808c20b4', 'encrypted-annotate.pdf'],
   ['44a7248c-746d-44b5-8296-b196e170109a', 'encrypted-read-only.pdf'],
-].map(([id, name]) => [id, readFileSync(join(fixtures, name))]));
+]).map(([id, name]) => [id, readFileSync(join(fixtures, name))]));
+const tileDocuments = new Map();
+if (tileMode) {
+  const require = createRequire(import.meta.url);
+  const { PDFDocument, PDFName, StandardFonts, rgb, degrees, pushGraphicsState, popGraphicsState,
+    concatTransformationMatrix, drawObject } = require(join(assets, '../courseware/pdf-lib.min.js'));
+  for (let turns = 0; turns <= 6; turns++) {
+    const doc = await PDFDocument.create({ updateMetadata: false });
+    const page = doc.addPage([320, 240]);
+    page.setRotation(degrees((turns % 4) * 90));
+    if (turns !== 6) {
+      const font = await doc.embedFont(StandardFonts.Helvetica);
+      page.drawText('Crop this PDF text', { x: 63, y: 144, size: 15, font, color: rgb(.08, .1, .2) });
+      page.drawText('Thin vector lines', { x: 142, y: 88, size: 10, font, color: rgb(.1, .08, .08) });
+      page.drawRectangle({ x: 47, y: 61, width: 88, height: 72, color: rgb(.07, .28, .89), opacity: .42 });
+      page.drawRectangle({ x: 187, y: 92, width: 68, height: 65, color: rgb(.92, .16, .12), opacity: .63 });
+      page.drawLine({ start: { x: 64, y: 71 }, end: { x: 243, y: 164 }, thickness: .24, color: rgb(.06, .06, .06) });
+      page.drawRectangle({ x: 11, y: 207, width: 25, height: 24, color: rgb(.04, .67, .19) });
+    }
+    if (turns === 4) doc.addPage([200, 100]);
+    if (turns === 5) {
+      const size = 3000;
+      const resource = doc.context.register(doc.context.flateStream(new Uint8Array(size * size).fill(94), {
+        Type: 'XObject', Subtype: 'Image', Width: size, Height: size, ColorSpace: 'DeviceGray', BitsPerComponent: 8
+      }));
+      const key = PDFName.of('OversizedBitmap');
+      page.node.setXObject(key, resource);
+      page.pushOperators(pushGraphicsState(), concatTransformationMatrix(100, 0, 0, 100, 52, 70), drawObject(key), popGraphicsState());
+    }
+    const id = 'cc67890f-1ff5-4b01-915a-' + String(turns).padStart(12, '0');
+    tileDocuments.set(id, Buffer.from(await doc.save({ updateFieldAppearances: false })));
+  }
+}
 const unreadableId = '115b33bb-9acc-4b98-932c-861cf2c8a222';
 const test = `
 import { getDocument, GlobalWorkerOptions } from './pdfjs/pdf.min.mjs';
@@ -151,6 +186,10 @@ try {
 }
 `;
 
+const tileTest = tileMode ?
+  `const documents = ${JSON.stringify([...tileDocuments].map(([id, pdf], index) => ({ id, length: pdf.length, turns: index })))};\n` +
+    readFileSync(new URL('../parity/harmony-board-pdf-tile-browser.mjs', import.meta.url), 'utf8') : '';
+
 const result = Promise.withResolvers();
 const server = createServer(async (request, response) => {
   const path = request.url;
@@ -162,23 +201,26 @@ const server = createServer(async (request, response) => {
     result.resolve(report);
     return;
   }
-  if (path === '/') {
-    const entry = join(assets, 'board.html');
+  if (path === shell) {
+    const entry = join(assets, tileMode ? 'pdf-tile.html' : 'board.html');
     const html = readFileSync(entry, 'utf8').replace('</head>', '<script type="module" src="test.js"></script></head>');
     return response.writeHead(200, { 'Content-Type': 'text/html' }).end(html);
   }
-  if (path === '/pdf-lib.min.js' || path === '/pdf-editable-ink.js') {
+  if (!tileMode && (path === '/pdf-lib.min.js' || path === '/pdf-editable-ink.js')) {
     return response.writeHead(200, { 'Content-Type': 'text/javascript' })
       .end(readFileSync(join(assets, '../courseware', path.slice(1))));
   }
-  if (path === '/test.js') return response.writeHead(200, { 'Content-Type': 'text/javascript' }).end(test);
+  if (path === '/test.js') return response.writeHead(200, { 'Content-Type': 'text/javascript' }).end(tileMode ? tileTest : test);
+  if (tileMode && path.startsWith('/reference/') && tileDocuments.has(path.slice(11))) {
+    return response.writeHead(200, { 'Content-Type': 'application/pdf' }).end(tileDocuments.get(path.slice(11)));
+  }
   const range = /^\/source\/([0-9a-f-]+)\/(\d+)\/(\d+)$/.exec(path);
   if (range) {
-    if (range[1] === unreadableId) return response.writeHead(200).end('too short');
-    const doc = documents.get(range[1]);
+    if (!tileMode && range[1] === unreadableId) return response.writeHead(200).end('too short');
+    const doc = tileMode ? undefined : documents.get(range[1]);
     const begin = Number(range[2]);
     const length = Number(range[3]);
-    const locked = restricted.get(range[1]);
+    const locked = tileMode ? tileDocuments.get(range[1]) : restricted.get(range[1]);
     if (locked && length > 0 && length <= 512 * 1024 && begin + length <= locked.length) {
       return response.writeHead(200, { 'Content-Type': 'application/octet-stream' }).end(locked.subarray(begin, begin + length));
     }
@@ -191,12 +233,13 @@ const server = createServer(async (request, response) => {
     stream.pipe(response.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Cache-Control': 'no-store' }));
     return;
   }
-  if (!/^\/(?:reader\.js|secure-ink\.js|range-source\.js|limits\.js|pdfjs\/[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*\.[A-Za-z0-9_.-]+)$/.test(path)) {
+  const scriptPaths = tileMode ? ['/pdf-tile.js'] : ['/reader.js', '/secure-ink.js'];
+  if (!scriptPaths.includes(path) && !/^\/(?:range-source\.js|limits\.js|pdfjs\/[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*\.[A-Za-z0-9_.-]+)$/.test(path)) {
     return response.writeHead(404).end();
   }
   const file = join(assets, path.slice(1));
   if (!existsSync(file)) return response.writeHead(404).end();
-  const mime = /\.m?js$/.test(file) ? 'text/javascript' : 'application/octet-stream';
+  const mime = /\.m?js$/.test(file) ? 'text/javascript' : file.endsWith('.wasm') ? 'application/wasm' : 'application/octet-stream';
   response.writeHead(200, { 'Content-Type': mime }).end(readFileSync(file));
 });
 
@@ -210,16 +253,18 @@ try {
   child = spawn(browser, [
     '--headless=new', '--disable-background-networking', '--no-proxy-server',
     '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1', '--no-first-run', '--disable-sync',
-    '--user-data-dir=' + profile, 'http://127.0.0.1:' + server.address().port + '/'
+    '--user-data-dir=' + profile, 'http://127.0.0.1:' + server.address().port + shell
   ], { windowsHide: true, stdio: 'ignore' });
   child.on('error', result.reject);
   child.once('exit', code => result.reject(new Error('Browser exited before reporting: ' + code)));
   const report = await result.promise;
   assert(report.startsWith('PASS'), report);
-  const large = documents.values().next().value;
-  assert(large.read > 0 && large.read < 8 * 1024 * 1024, '200 MiB fixture was read eagerly');
   console.log(report);
-  for (const doc of documents.values()) console.log(`${doc.file}: rendered first and last pages, read ${doc.read}/${doc.bytes} bytes in ${doc.requests} requests`);
+  if (!tileMode) {
+    const large = documents.values().next().value;
+    assert(large.read > 0 && large.read < 8 * 1024 * 1024, '200 MiB fixture was read eagerly');
+    for (const doc of documents.values()) console.log(`${doc.file}: rendered first and last pages, read ${doc.read}/${doc.bytes} bytes in ${doc.requests} requests`);
+  }
 } finally {
   clearTimeout(timeout);
   if (child && child.exitCode === null && child.pid) {

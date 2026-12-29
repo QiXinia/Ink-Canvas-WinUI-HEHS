@@ -42,6 +42,8 @@ export default class EntryAbility extends UIAbility {
       AppStorage.setOrCreate('inkcanvasBoardPdfTiles', tiles);
       if (tiles) hilog.info(0, 'InkCanvasBoardPdf', 'stage=armed');
     }
+    const webTiles = want.parameters?.['inkcanvasBoardPdfWebTiles'];
+    if (typeof webTiles === 'boolean') AppStorage.setOrCreate('inkcanvasBoardPdfWebTiles', webTiles);
   }
 
   private receiveDocument(want: Want): boolean {
