@@ -594,6 +594,10 @@
       "csharp": "src/InkCanvas.Core/Ink/SmartScriptSession.cs"
     },
     {
+      "arkts": "harmony/core/src/main/ets/ink/SmartScriptCrossbars.ts",
+      "csharp": "src/InkCanvas.Core/Ink/SmartScriptSession.cs"
+    },
+    {
       "arkts": "harmony/core/src/main/ets/ink/SmartScriptReader.ts",
       "csharp": "src/InkCanvas.Core/Ink/SmartScriptSession.cs"
     },

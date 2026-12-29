@@ -9,6 +9,7 @@ import { SCRIPT_CONTACT_RADIUS_LIMIT, SCRIPT_CONTACT_SEGMENT_LIMIT, ScriptContac
   withinScriptBatchBudget } from './SmartScriptBatchBudget';
 import { clampScript, refineScriptGeometry, scriptInkSegmentsTouch } from './SmartScriptGeometry';
 import { connectedScriptSpacing } from './SmartScriptSpacing';
+import { inferCrossbars } from './SmartScriptCrossbars';
 import type { SmartScriptOptions } from './SmartScriptLayout';
 
 export const SMART_SCRIPT_ONLINE_STROKE_POINTS: number = 1024;
@@ -259,12 +260,13 @@ function nearestSideBodies(strokes: InkStroke[], groups: number[], candidates: S
   return results;
 }
 
-function cjkSpacingGroups(strokes: InkStroke[], groups: number[], candidates: ScriptContactPair[]): number[] {
+function cjkSpacingGroups(strokes: InkStroke[], groups: number[], candidates: ScriptContactPair[], editableCount: number): number[] {
   const parents = groups.slice();
-  const sides = nearestSideBodies(strokes, groups, candidates);
+  const sides = nearestSideBodies(strokes.slice(0, editableCount), groups, candidates);
+  const bars = inferCrossbars(strokes, groups, candidates);
   const indexes = new Map<InkStroke, number>();
   const layers = new Map<number, ScriptStroke[]>();
-  for (let i = 0; i < strokes.length; i++) {
+  for (let i = 0; i < editableCount; i++) {
     const stroke = strokes[i];
     indexes.set(stroke, i);
     let layer = layers.get(stroke.InkLayerIndex);
@@ -283,7 +285,7 @@ function cjkSpacingGroups(strokes: InkStroke[], groups: number[], candidates: Sc
         let first = -1;
         for (const stroke of glyph.strokes) {
           const next = indexes.get(stroke.source) as number;
-          if (sides.has(next)) continue;
+          if (sides.has(next) || bars.has(next)) continue;
           if (first < 0) first = next;
           else parents[groupOf(parents, next)] = groupOf(parents, first);
         }
@@ -291,8 +293,9 @@ function cjkSpacingGroups(strokes: InkStroke[], groups: number[], candidates: Sc
     }
   }
   sides.forEach((match: SideMatch, side: number): void => {
-    if (match.body >= 0) parents[groupOf(parents, side)] = groupOf(parents, match.body);
+    if (match.body >= 0 && !bars.has(side)) parents[groupOf(parents, side)] = groupOf(parents, match.body);
   });
+  bars.forEach((stem: number, bar: number): void => { parents[groupOf(parents, bar)] = groupOf(parents, stem); });
   return parents.map((_: number, index: number): number => groupOf(parents, index));
 }
 
@@ -396,7 +399,8 @@ export function calculateSmartScriptBatch(original: InkStroke[], options: SmartS
   }
   const eligible = entries.map((entry: RecentHandwriting) => entry.original);
   const neighbors = nearbyFixedScriptStrokes(eligible, fixed);
-  const candidates = budgetScriptContacts(eligible.concat(neighbors), eligible.length);
+  const contacts = eligible.concat(neighbors);
+  const candidates = budgetScriptContacts(contacts, eligible.length);
   if (candidates === null) return { strokes: null, refused: true };
   const spacingOnly = characterSpacing !== undefined || lineSpacing !== undefined;
   const adjustment = (options.characterSpacing - 1) * Math.max(0.82, options.strength);
@@ -411,11 +415,11 @@ export function calculateSmartScriptBatch(original: InkStroke[], options: SmartS
   const topology = connectStrokes(entries.concat(neighbors.map((stroke: InkStroke): RecentHandwriting =>
     ({ original: stroke, current: stroke }))), candidates);
   // Group the original ink before normalizing motion. Disconnected radicals can belong to the same glyph.
-  const editableGroups = topology.groups.slice(0, eligible.length);
-  const groups = options.optimizeCjk ? cjkSpacingGroups(eligible, editableGroups, candidates) : editableGroups;
-  const fixedGroups = new Set(topology.groups.slice(eligible.length));
+  const layoutGroups = options.optimizeCjk ? cjkSpacingGroups(contacts, topology.groups, candidates, eligible.length) : topology.groups;
+  const groups = layoutGroups.slice(0, eligible.length);
+  const fixedGroups = new Set(layoutGroups.slice(eligible.length));
   const anchors = new Set<number>();
-  for (let i = 0; i < eligible.length; i++) if (fixedGroups.has(editableGroups[i])) anchors.add(groups[i]);
+  for (const group of groups) if (fixedGroups.has(group)) anchors.add(group);
   if (spacingOnly) {
     return { strokes: translateScriptSpacing(original, eligible, indexes, groups, characterSpacing, lineSpacing, false, anchors),
       refused: false };

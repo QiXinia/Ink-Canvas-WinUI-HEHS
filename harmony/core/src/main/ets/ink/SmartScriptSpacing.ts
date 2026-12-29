@@ -91,9 +91,15 @@ function spaceCharacters(line: SpacedLine, multiplier: number, preserveClearance
     const previous = glyphs[i - 1].bounds;
     const glyph = glyphs[i];
     const raw = glyph.bounds.Left - previous.Right;
+    const gapY = Math.max(0, glyph.bounds.Top - previous.Bottom, previous.Top - glyph.bounds.Bottom);
+    const sameCellOverlap = raw < -Math.max(2, 0.22 * Math.min(previous.width(), glyph.bounds.width())) &&
+      gapY <= cell * 0.16 && Math.abs(glyph.bounds.centerY() - previous.centerY()) <= cell * 0.64;
     if (raw > cell * 3.2) {
       // Large separation can be a separate column. Its first glyph stays anchored.
       shift = Math.max(0, positionedRight + minGap - glyph.bounds.Left);
+    } else if (sameCellOverlap && !preserveClearance) {
+      // An ambiguous horizontal overlap within a glyph cell should not open a character-wide gap.
+      shift = Math.max(shift, positionedRight + Math.min(0, glyph.bounds.Left - originalRight) - glyph.bounds.Left);
     } else {
       const step = Math.max(raw, minGap);
       const gap = preserveClearance ? raw + (multiplier - 1) * step : step * multiplier;
