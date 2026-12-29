@@ -3,6 +3,7 @@ import { themeTokens } from './ThemeTokens';
 import { ToolbarGlyph, INK_ICON_REGULAR } from './IconGlyph';
 import { WindowsGlyph } from './WindowsGlyphs';
 import { ShapeSymbol } from './ShapePicker';
+import { SelectionRegionIcon, selectionToolLabel } from './SelectionRegionIcon';
 import { BoardDockLayout, boardDockLayout } from './MobileLayout';
 import { HIGHLIGHTER_COLORS, PEN_COLORS_DARK, PEN_COLORS_LIGHT, packedSwatch, swatchMatches, Swatch } from './PenPaletteCatalog';
 
@@ -20,6 +21,7 @@ export struct BoardDock {
   @Prop layer: number = 0;
   @Prop layerCount: number = 1;
   @Prop selectedId: string = 'pen';
+  @Prop lassoSelection: boolean = false;
   @Prop currentPacked: number = 0xFF000000;
   @Prop canUndo: boolean = false;
   @Prop canRedo: boolean = false;
@@ -92,7 +94,9 @@ export struct BoardDock {
     Button({ type: ButtonType.Normal }) {
       Column({ space: 2 }) {
         Stack({ alignContent: Alignment.TopEnd }) {
-          if (id === 'shapes' && this.shapeKind >= 0) {
+          if (id === 'select' && this.active(id) && this.lassoSelection) {
+            SelectionRegionIcon({ color: this.accent(), iconSize: this.layout().cell * 0.47 })
+          } else if (id === 'shapes' && this.shapeKind >= 0) {
             ShapeSymbol({ kind: this.shapeKind, sides: this.polygonCount, sticky: this.shapeSticky,
               ink: this.active(id) ? themeTokens(this.dark).accent : themeTokens(this.dark).textPrimary })
           } else {
@@ -118,8 +122,10 @@ export struct BoardDock {
     .height(this.layout().cell + (writing && this.showLabels ? 10 : 0))
     .borderRadius(7).backgroundColor(this.active(id) ? this.selectedFill() : Color.Transparent)
     .enabled(this.available(id)).opacity(this.available(id) ? 1 : 0.35)
-    .accessibilityText(id === 'layers' ? t('app.board.layerLabel', this.layer + 1, this.layerCount) : label)
-    .bindTips(id === 'layers' ? t('app.board.layerLabel', this.layer + 1, this.layerCount) : label)
+    .accessibilityText(id === 'layers' ? t('app.board.layerLabel', this.layer + 1, this.layerCount) :
+      selectionToolLabel(id === 'select' && this.active(id), this.lassoSelection, label))
+    .bindTips(id === 'layers' ? t('app.board.layerLabel', this.layer + 1, this.layerCount) :
+      selectionToolLabel(id === 'select' && this.active(id), this.lassoSelection, label))
     .id(id === 'shapes' ? 'ink-shapes' : 'BoardDock-' + id)
     .accessibilitySelected(this.active(id)).onClick(() => this.onCommand(id))
     .gesture(LongPressGesture({ repeat: false, duration: 420 }).onAction(() => this.onOptions(id)))

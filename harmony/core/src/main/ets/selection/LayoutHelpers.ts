@@ -32,7 +32,8 @@ export function placeToolbar(
   obstacle: number[],
   sizeWidth: number,
   sizeHeight: number,
-  gap: number
+  gap: number,
+  handleTargets: number[][] = []
 ): number[] {
   const workRect = new Rect(work[0], work[1], work[2], work[3]);
   const selectionRect = new Rect(selection[0], selection[1], selection[2], selection[3]);
@@ -54,18 +55,24 @@ export function placeToolbar(
   ];
   const inflatedObstacle = obstacleRect.isEmpty() ? Rect.empty() : obstacleRect.inflate(gap);
   const inflatedSelection = selectionRect.inflate(gap);
+  const handles = handleTargets.map((bounds: number[]): Rect => new Rect(bounds[0], bounds[1], bounds[2], bounds[3]));
   let best = Rect.empty();
+  let bestHandleOverlap = Number.MAX_VALUE;
   let bestScore = Number.MAX_VALUE;
   for (let i = 0; i < candidates.length; i++) {
     const left = clamp(candidates[i][0], workRect.Left, workRect.Right - width);
     const top = clamp(candidates[i][1], workRect.Top, workRect.Bottom - height);
     const rect = new Rect(left, top, left + width, top + height);
+    let handleOverlap = 0;
+    for (const handle of handles) handleOverlap += overlapArea(rect, handle);
     const dx = rect.centerX() - selectionRect.centerX();
     const dy = rect.centerY() - selectionRect.centerY();
     const score = overlapArea(rect, inflatedObstacle) * 10000
       + overlapArea(rect, inflatedSelection) * 100
       + (dx * dx + dy * dy) * 0.001 + i * 0.01;
-    if (score < bestScore) {
+    // On touch screens, an unobstructed handle matters more than how close the toolbar is to the selection.
+    if (handleOverlap < bestHandleOverlap || handleOverlap === bestHandleOverlap && score < bestScore) {
+      bestHandleOverlap = handleOverlap;
       bestScore = score;
       best = rect;
     }

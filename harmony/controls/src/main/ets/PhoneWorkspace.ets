@@ -1,6 +1,6 @@
 import { ERASER_DIAMETERS, t, documentPageIndex } from '@inkcanvas/core';
 import { ToolbarGlyph, INK_ICON_REGULAR } from './IconGlyph';
-import { SelectionRegionIcon } from './SelectionRegionIcon';
+import { SelectionRegionIcon, selectionToolLabel } from './SelectionRegionIcon';
 import { WindowsGlyph } from './WindowsGlyphs';
 import { ShapeSymbol } from './ShapePicker';
 import { themeTokens } from './ThemeTokens';
@@ -56,6 +56,7 @@ export struct PhoneWorkspace {
   @Prop wideGutter: boolean = false;
   @State pageInput: string = '';
   @Prop selected: string = 'pen';
+  @Prop lassoSelection: boolean = false;
   @Prop allowInkCommands: boolean = true;
   @Prop allowShare: boolean = true;
   @Prop physicsLabAvailable: boolean = false;
@@ -392,7 +393,9 @@ export struct PhoneWorkspace {
   @Builder
   private ButtonItem(id: string, label: string, icon: number, enabled: boolean = true, rail: boolean = false) {
     Column({ space: 2 }) {
-      if (id === 'shapes' && this.shapeKind >= 0) {
+      if (id === 'select' && this.active(id) && this.lassoSelection) {
+        SelectionRegionIcon({ color: themeTokens(this.dark).accent })
+      } else if (id === 'shapes' && this.shapeKind >= 0) {
         ShapeSymbol({ kind: this.shapeKind, sides: this.polygonCount, sticky: this.shapeSticky,
           ink: this.active(id) ? themeTokens(this.dark).accent : themeTokens(this.dark).textPrimary })
       } else {
@@ -413,7 +416,8 @@ export struct PhoneWorkspace {
     .width(this.layout().button).height(this.layout().button).justifyContent(FlexAlign.Center)
     .backgroundColor(this.active(id) ? (this.dark ? '#FF273E57' : '#FFE4F1FD') : Color.Transparent).borderRadius(7)
     .id(id === 'shapes' ? 'ink-shapes' : 'PhoneWorkspace-' + id)
-    .accessibilityText(label).accessibilitySelected(this.active(id)).bindTips(label)
+    .accessibilityText(selectionToolLabel(id === 'select' && this.active(id), this.lassoSelection, label))
+    .accessibilitySelected(this.active(id)).bindTips(selectionToolLabel(id === 'select' && this.active(id), this.lassoSelection, label))
     .enabled(this.commandEnabled(id, enabled)).opacity(this.commandEnabled(id, enabled) ? 1 : 0.38)
     .hitTestBehavior(HitTestMode.BLOCK_HIERARCHY)
     .onClick(() => this.onCommand(id))

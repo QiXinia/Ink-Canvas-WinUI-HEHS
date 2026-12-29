@@ -195,6 +195,14 @@ export interface SelectionActions {
   widths: boolean;
 }
 
+export function parentSelectionPage(page: string): string {
+  switch (page) {
+    case 'scriptCharacters': case 'scriptLines': case 'scriptStyles': return 'smartScript';
+    case 'smartScript': case 'transform': return 'more';
+    default: return '';
+  }
+}
+
 // Two fixed actions (overflow and deselect) and four vp of padding on each side.
 export function selectionActions(width: number): SelectionActions {
   const count = Math.floor((width - 8) / MobileSizing.TOOL);

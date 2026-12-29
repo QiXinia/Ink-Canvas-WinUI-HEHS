@@ -1,5 +1,5 @@
 import { t } from '@inkcanvas/core';
-import { ShapeSymbol, ToolbarGlyph, INK_ICON_REGULAR, WindowsGlyph, themeTokens, HIGHLIGHTER_COLORS,
+import { SelectionRegionIcon, selectionToolLabel, ShapeSymbol, ToolbarGlyph, INK_ICON_REGULAR, WindowsGlyph, themeTokens, HIGHLIGHTER_COLORS,
   PEN_COLORS_LIGHT, PEN_COLORS_DARK, packedSwatch } from '@inkcanvas/controls';
 
 // Tablet reading tools share the board's icon faces and ink settings. The drag
@@ -10,6 +10,7 @@ export struct DocumentTools {
   @Prop useIconFont: boolean = false;
   @Prop dark: boolean = false;
   @Prop selected: string = 'mouse';
+  @Prop lassoSelection: boolean = false;
   @Prop widthVp: number = 960;
   @Prop currentColor: number = 0xFF000000;
   @Prop lightPalette: boolean = true;
@@ -65,7 +66,9 @@ export struct DocumentTools {
     Button({ type: ButtonType.Normal }) {
       Column({ space: 3 }) {
         Stack({ alignContent: Alignment.TopEnd }) {
-          if (id === 'shapes' && this.shapeKind >= 0) {
+          if (id === 'select' && this.active(id) && this.lassoSelection) {
+            SelectionRegionIcon({ color: themeTokens(this.dark).accent })
+          } else if (id === 'shapes' && this.shapeKind >= 0) {
             ShapeSymbol({ kind: this.shapeKind, sides: this.polygonCount, sticky: this.shapeSticky,
               ink: this.active(id) ? themeTokens(this.dark).accent : themeTokens(this.dark).textPrimary })
           } else {
@@ -86,7 +89,8 @@ export struct DocumentTools {
       }.justifyContent(FlexAlign.Center)
     }.width(this.cell()).height(this.showLabels && this.widthVp >= 760 && !this.folded ? 54 : 48)
       .padding(1).borderRadius(7).backgroundColor(this.active(id) ? themeTokens(this.dark).accentSoft : Color.Transparent)
-      .accessibilityText(label).bindTips(label).hoverEffect(HoverEffect.Highlight)
+      .accessibilityText(selectionToolLabel(id === 'select' && this.active(id), this.lassoSelection, label))
+      .bindTips(selectionToolLabel(id === 'select' && this.active(id), this.lassoSelection, label)).hoverEffect(HoverEffect.Highlight)
       .enabled(this.available(id)).opacity(this.available(id) ? 1 : 0.36)
       .id(id === 'shapes' ? 'ink-shapes' : 'DocumentTools-' + id)
       .accessibilitySelected(this.active(id)).onClick(() => this.onCommand(id))

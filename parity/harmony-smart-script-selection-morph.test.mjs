@@ -95,10 +95,13 @@ test('Harmony responsive tools use the same displayed bounds and keep nonanimati
   controller.SelectAll();
   controller.SmartScriptMorphs.retarget(new Map([[before, after]]), 0, false);
   assert.deepEqual(controller.selectionFrameSummary(true).Bounds, [before.bounds().Left, before.bounds().Top, 190, 180]);
+  const corners = controller.selectionScreenHandles(true).slice(0, 4);
+  assert.equal(Math.min(...corners.map(point => point.X)), before.bounds().Left);
+  assert.equal(Math.max(...corners.map(point => point.X)), 190);
   controller.SmartScriptMorphs.advance(220);
   assert.deepEqual(controller.selectionFrameSummary(true).Bounds, [120, after.bounds().Top, after.bounds().Right, 180]);
   const index = readFileSync(new URL('../harmony/entry/src/main/ets/pages/Index.ets', import.meta.url), 'utf8');
-  assert.match(index, /updateSelectionToolbarPosition\(\): void \{\s*const bounds = this.boardOpen \? this.controller.DisplaySelectionBounds/);
+  assert.match(index, /updateSelectionToolbarPosition\(handles: HandlePoint\[\] = this\.controller\.selectionScreenHandles\(this\.boardOpen\)\)/);
   assert.match(index, /animatedSelection \|\| this.animatedSelectionToolbar\)\) this.updateSelectionToolbarPosition\(\)/);
 });
 

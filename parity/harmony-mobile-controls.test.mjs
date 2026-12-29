@@ -74,16 +74,19 @@ test('the frozen photo keeps its ink on cancellation and resuming restores the l
 
 test('selection launchers use the Windows icon and the lasso chooser uses the Windows mode contour', () => {
   const paths = control('SelectionRegionIcon');
-  assert.match(paths, /Canvas\(this\.canvas\)\.width\(24\)\.height\(24\)/);
+  assert.match(paths, /iconSize: number = 24/);
+  assert.match(paths, /Canvas\(this\.canvas\)\.width\(this\.iconSize\)\.height\(this\.iconSize\)/);
   assert.match(paths, /moveTo\(5, 22\)[\s\S]*bezierCurveTo\(24, 31, 34, 8, 19, 4\)[\s\S]*bezierCurveTo\(2, -1, -1, 16, 10, 22\)[\s\S]*bezierCurveTo\(15, 25, 20, 20, 15, 17\)/);
-  for (const host of ['PhoneWorkspace', 'BoardDock', 'TabletWritingBar']) {
-    const source = control(host);
+  for (const host of ['PhoneWorkspace', 'BoardDock', 'TabletWritingBar', 'DocumentTools']) {
+    const source = host === 'DocumentTools' ? page(host) : control(host);
     assert.match(source, /WindowsGlyph\.SelectWpf/);
-    assert.doesNotMatch(source, /SelectionRegionIcon\(\{ lasso: this\.lassoSelection/);
+    assert.match(source, /id === 'select' && this\.active\(id\) && this\.lassoSelection\) \{\s*SelectionRegionIcon/);
   }
+  assert.match(page('Index'), /id === 'select' && this\.selectedId === 'select' && this\.lassoSelection\) \{\s*SelectionRegionIcon/);
   assert.match(page('DocumentTools'), /'select', t\('board\.toolbar\.select'\), WindowsGlyph\.SelectWpf/);
   assert.match(control('SelectionModePanel'), /id === 'lasso'\) \{\s*SelectionRegionIcon/);
   assert.match(control('FloatingBar'), /button\.Id === 'select'[\s\S]{0,300}codepoint: WindowsGlyph\.SelectOverlay/);
+  assert.match(control('FloatingBar'), /button\.Id === 'select' && this\.selectedId === 'select' && this\.lassoSelection\) \{\s*SelectionRegionIcon/);
   const phone = control('PhoneWorkspace');
   assert.match(phone, /this\.primary\(\)\.map\(\(item: PhoneTool\): string => item\.id\)/);
   assert.match(phone, /this\.unavailableTools\.includes\('visualizer'\) \?[\s\S]{0,95}new PhoneTool\('paperScan'/);

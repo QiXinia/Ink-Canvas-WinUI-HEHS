@@ -7,6 +7,7 @@ import { IconGlyph, ToolbarGlyph, INK_ICON_REGULAR, symbolForButton } from './Ic
 import { barCollapseTransition } from './Motion';
 import { WindowsGlyph } from './WindowsGlyphs';
 import { ShapeSymbol } from './ShapePicker';
+import { SelectionRegionIcon, selectionToolLabel } from './SelectionRegionIcon';
 
 @Component
 export struct FloatingBar {
@@ -15,6 +16,7 @@ export struct FloatingBar {
   @Prop showLabels: boolean = false;
   @Prop uiScale: number = 1;
   @Prop selectedId: string = 'pen';
+  @Prop lassoSelection: boolean = false;
   @Prop allowInkCommands: boolean = true;
   @Prop canUndo: boolean = false;
   @Prop canRedo: boolean = false;
@@ -98,7 +100,9 @@ export struct FloatingBar {
   @Builder
   BarGlyph(button: FloatingBarButton) {
     Stack({ alignContent: Alignment.BottomEnd }) {
-      if (button.Id === 'shapes' && this.shapeKind >= 0) {
+      if (button.Id === 'select' && this.selectedId === 'select' && this.lassoSelection) {
+        SelectionRegionIcon({ color: this.winIcon(), iconSize: 24 * this.uiScale })
+      } else if (button.Id === 'shapes' && this.shapeKind >= 0) {
         ShapeSymbol({ kind: this.shapeKind, sides: this.polygonCount, sticky: this.shapeSticky,
           ink: this.winIcon() })
       } else {
@@ -113,7 +117,7 @@ export struct FloatingBar {
         }
         .offset({ x: 4 * this.uiScale, y: 2 * this.uiScale })
       }
-      if (button.Id === 'select') {
+      if (button.Id === 'select' && (this.selectedId !== 'select' || !this.lassoSelection)) {
         Stack() {
           ToolbarGlyph({ symbol: 'badge_dot', codepoint: WindowsGlyph.SelectOverlay, iconSize: 11 * this.uiScale,
             color: this.winIcon(), regular: this.regularIcons, useIconFont: this.useIconFont })
@@ -413,7 +417,9 @@ export struct FloatingBar {
     .backgroundColor(this.selectedId === button.Id ? this.winSelected() : this.buttonBase())
     .enabled(this.buttonEnabled(button))
     .opacity(this.buttonEnabled(button) ? 1 : 0.4)
-    .accessibilityText(t(button.LabelKey)).bindTips(t(button.TooltipKey))
+    .accessibilityText(selectionToolLabel(button.Id === 'select' && this.selectedId === 'select',
+      this.lassoSelection, t(button.LabelKey)))
+    .bindTips(selectionToolLabel(button.Id === 'select' && this.selectedId === 'select', this.lassoSelection, t(button.TooltipKey)))
     .id(button.Id === 'shapes' ? 'ink-shapes' : 'FloatingBar-' + button.Id)
     .accessibilitySelected(this.selectedId === button.Id)
     .gesture(LongPressGesture({ repeat: false, duration: 420 }).onAction(() => this.onOptions(button.Id)))

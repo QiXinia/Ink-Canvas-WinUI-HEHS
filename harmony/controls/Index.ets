@@ -9,7 +9,9 @@ export { BoardDock } from './src/main/ets/BoardDock';
 export { PhoneWorkspace } from './src/main/ets/PhoneWorkspace';
 export { SelectionBar } from './src/main/ets/SelectionBar';
 export { SelectionModePanel } from './src/main/ets/SelectionModePanel';
-export { mobileLayout, boardViewport, documentViewport, fitBoardViewport, selectionSpace } from './src/main/ets/MobileLayout';
+export { mobileLayout, boardViewport, documentViewport, fitBoardViewport, selectionSpace,
+  parentSelectionPage } from './src/main/ets/MobileLayout';
+export { SelectionRegionIcon, selectionToolLabel } from './src/main/ets/SelectionRegionIcon';
 export { supportsWritingBar, writingViewport, writingHeader, writingRailWidth } from './src/main/ets/TabletLayout';
 export { TabletWritingBar } from './src/main/ets/TabletWritingBar';
 export { WritingLayoutPicker } from './src/main/ets/WritingLayoutPicker';

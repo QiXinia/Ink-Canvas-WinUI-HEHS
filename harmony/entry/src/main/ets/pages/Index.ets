@@ -112,6 +112,9 @@ import {
   themeTokens,
   SelectionBar,
   SelectionModePanel,
+  SelectionRegionIcon,
+  selectionToolLabel,
+  parentSelectionPage,
   selectionSpace,
   mobileLayout,
   boardViewport,
@@ -589,6 +592,8 @@ struct Index {
   @State private selectionLineSpacing: number = 1;
   @State cloneMode: boolean = false;
   @State selectionMultiMode: boolean = false;
+  @State selectionBarPage: string = '';
+  @State selectionTransformActive: boolean = false;
   @State selectionOrderAvailable: boolean[] = [false, false, false, false];
   @State hasInkSelection: boolean = false;
   @State private hasHandwritingSelection: boolean = false;
@@ -1206,6 +1211,7 @@ struct Index {
       this.boardImagesVersion++;
       this.selectionToolbarOpen = this.controller.HasSelection;
       this.selectionMultiMode = this.controller.MultiSelect;
+      if (!this.selectionToolbarOpen) this.selectionBarPage = '';
       this.refreshSelectionSpacing();
       if (this.selectionToolbarOpen) {
         this.cloneMode = this.controller.CloneMode;
@@ -1633,14 +1639,21 @@ struct Index {
   @Builder
   private PresentationTool(id: string, label: string, glyph: number) {
     Button({ type: ButtonType.Normal }) {
-      ToolbarGlyph({ codepoint: glyph, iconSize: 21,
-        regular: this.settings.appearance.isIconRegularStyle, useIconFont: this.iconFontReady,
-        color: (id === 'eraser' ? this.selectedId.startsWith('eraser') : id === this.selectedId) ?
-          themeTokens(true).accent : themeTokens(true).textPrimary })
+      if (id === 'select' && this.selectedId === 'select' && this.lassoSelection) {
+        SelectionRegionIcon({ color: themeTokens(true).accent })
+      } else {
+        ToolbarGlyph({ codepoint: glyph, iconSize: 21,
+          regular: this.settings.appearance.isIconRegularStyle, useIconFont: this.iconFontReady,
+          color: (id === 'eraser' ? this.selectedId.startsWith('eraser') : id === this.selectedId) ?
+            themeTokens(true).accent : themeTokens(true).textPrimary })
+      }
     }.width(44).height(44).padding(0).borderRadius(7)
       .backgroundColor((id === 'eraser' ? this.selectedId.startsWith('eraser') : id === this.selectedId) ?
         themeTokens(true).accentSoft : Color.Transparent)
-      .enabled(!this.coursewareBusy).accessibilityText(label).bindTips(label).hoverEffect(HoverEffect.Highlight)
+      .enabled(!this.coursewareBusy)
+      .accessibilityText(selectionToolLabel(id === 'select' && this.selectedId === 'select', this.lassoSelection, label))
+      .bindTips(selectionToolLabel(id === 'select' && this.selectedId === 'select', this.lassoSelection, label))
+      .hoverEffect(HoverEffect.Highlight)
       .onClick(() => this.handleMobileCommand(id))
   }
 
@@ -1962,6 +1975,7 @@ struct Index {
   private WritingWorkspace() {
     TabletWritingBar({
       dark: this.dark, useIconFont: this.iconFontReady, widthVp: this.windowWidth,
+      lassoSelection: this.lassoSelection,
       board: this.boardOpen, paperDark: this.boardOpen &&
         (this.boardBackground === BoardBackground.Black || this.boardBackground === BoardBackground.Green),
       selected: this.shapeOpen ? 'shapes' : this.selectedId, currentColor: this.currentPacked,
@@ -2852,11 +2866,13 @@ struct Index {
         .hitTestBehavior(HitTestMode.None)
         .onReady(() => { this.drawLassoOverlay(); })
       if ((this.selectionToolbarOpen || this.selectionMultiMode) && !this.selectionModeOpen && !this.regionSelectionActive &&
+        !this.selectionTransformActive &&
         !this.mobileSheet && !this.presentationFullscreen && !this.assistantOpen) {
         SelectionBar({
           dark: this.dark, enableBlur: this.blurEnabled, useIconFont: this.iconFontReady,
           widthVp: this.selectionToolbarWidth, cloneMode: this.cloneMode, hasInk: this.hasInkSelection,
           multiSelect: this.selectionMultiMode, hasSelection: this.selectionToolbarOpen,
+          group: $selectionBarPage,
           hasHandwriting: this.hasHandwritingSelection,
           canExport: this.toolAvailable('shareCanvas') && !this.shareBusy && !this.pdfExportBusy && !this.boardFileBusy,
           historyRevision: this.selectionToolbarHistory,
@@ -3734,11 +3750,12 @@ struct Index {
         Stack({ alignContent: Alignment.Bottom }) {
           DocumentTools({
             dark: this.dark, useIconFont: this.iconFontReady, widthVp: this.windowWidth,
+            lassoSelection: this.lassoSelection,
+            showLabels: this.settings.appearance.isEnableDisPlayFloatBarText,
             selected: this.toolsOpen ? 'tools' : this.shapeOpen ? 'shapes' : this.selectedId,
             canUndo: this.canUndo, canRedo: this.canRedo, canClear: this.canClear, currentColor: this.currentPacked,
             lightPalette: this.paletteLight ?? !this.dark,
             busy: this.coursewareBusy || this.pdfExportBusy, folded: this.collapsed,
-            showLabels: this.settings.appearance.isEnableDisPlayFloatBarText,
             showFinger: this.settings.appearance.isShowModeFingerToggleSwitch,
             fingerPan: this.settings.gesture.singleFingerPan === true,
             shapeKind: this.selectedShape, shapeSticky: this.shapeSticky, polygonCount: this.polygonCount,
@@ -3770,6 +3787,7 @@ struct Index {
         Stack({ alignContent: Alignment.Bottom }) {
           FloatingBar({
           dark: this.dark,
+          lassoSelection: this.lassoSelection,
           showLabels: this.settings.appearance.isEnableDisPlayFloatBarText,
           uiScale: this.settings.appearance.enableViewboxFloatingBarScaleTransform / 100,
           selectedId: this.toolsOpen ? 'tools' : this.shapeOpen ? 'shapes' : this.selectedId,
@@ -4001,6 +4019,7 @@ struct Index {
         !this.assistantOpen && !this.assistantLibraryOpen && !this.assistantPicture.length) {
         PhoneWorkspace({
           physicsLabAvailable: this.physicsLabAvailable,
+          lassoSelection: this.lassoSelection,
           unavailableTools: this.blockedPluginTools,
           dark: this.dark, useIconFont: this.iconFontReady, widthVp: this.windowWidth, heightVp: this.windowHeight,
           showToolbarLabels: this.settings.appearance.isEnableDisPlayFloatBarText,
@@ -4049,6 +4068,7 @@ struct Index {
       if (this.boardOpen && !this.mobileWorkspace() && !this.desktopToolbarOpen && !(this.writingLayout() && this.writingFocus)) {
           BoardDock({
             dark: this.dark,
+            lassoSelection: this.lassoSelection,
             writingBar: this.writingLayout(),
             showLabels: this.settings.appearance.isEnableDisPlayFloatBarText,
             shapeKind: this.selectedShape, shapeSticky: this.shapeSticky, polygonCount: this.polygonCount,
@@ -4915,8 +4935,12 @@ struct Index {
     if (this.paletteOpen) { this.paletteOpen = false; return true; }
     if (this.selectionModeOpen) { this.selectionModeOpen = false; return true; }
     if (this.boardNavigatorOpen) { this.boardNavigatorOpen = false; return true; }
+    if (this.selectionBarPage !== '') {
+      this.selectionBarPage = parentSelectionPage(this.selectionBarPage);
+      return true;
+    }
     if (this.controller.SetMultiSelect(false)) return true;
-    if (this.controller.CancelRegionSelection()) return true;
+    if (this.controller.CancelSelectionInteraction()) return true;
     if (this.selectionToolbarOpen) { this.controller.ClearSelection(); return true; }
     if (this.controller.Tool === InkTool.Shape && this.selectedId === 'shapes') {
       if (!this.writingInProgress()) {
@@ -7943,12 +7967,10 @@ struct Index {
     return Math.max(8, this.controller.CurrentAttributes.BaseWidth * 2);
   }
 
-  // G3 选区工具条放置：选区 AABB → 视图矩形 → FloatingToolbarLayout 候选评分（G16）。
-  private updateSelectionToolbarPosition(): void {
-    const bounds = this.boardOpen ? this.controller.DisplaySelectionBounds : this.controller.SelectionBounds;
+  private updateSelectionToolbarPosition(handles: HandlePoint[] = this.controller.selectionScreenHandles(this.boardOpen)): void {
     const space = selectionSpace(this.windowWidth, this.windowHeight, this.presentationFullscreen,
       this.collapsed, this.coursewareKind === 'pdf' && this.pdfSearchOpen, this.boardOpen ? this.boardArea() : undefined);
-    if (bounds.isEmpty()) {
+    if (handles.length < 4) {
       this.selectionToolbarOpen = false;
       if (this.selectionMultiMode) {
         this.selectionToolbarWidth = Math.min(142, space.width);
@@ -7957,23 +7979,20 @@ struct Index {
       }
       return;
     }
-    const view = this.controller.ViewTransform;
-    const corners: number[][] = [
-      [bounds.Left, bounds.Top], [bounds.Right, bounds.Top],
-      [bounds.Right, bounds.Bottom], [bounds.Left, bounds.Bottom]
-    ];
     let left = Number.MAX_VALUE;
     let top = Number.MAX_VALUE;
     let right = -Number.MAX_VALUE;
     let bottom = -Number.MAX_VALUE;
-    for (let i = 0; i < corners.length; i++) {
-      const p = transformPointByMatrix(view, corners[i][0], corners[i][1]);
+    for (let i = 0; i < 4; i++) {
+      const p = handles[i];
       left = Math.min(left, p.X);
       top = Math.min(top, p.Y);
       right = Math.max(right, p.X);
       bottom = Math.max(bottom, p.Y);
     }
-    const placed = placeToolbar(space.work, [left, top, right, bottom], [0, 0, 0, 0], space.width, space.height, 10);
+    const handleTargets = handles.length === 4 ? [] : handles.map((p: HandlePoint): number[] =>
+      [p.X - 22, p.Y - 22, p.X + 22, p.Y + 22]);
+    const placed = placeToolbar(space.work, [left, top, right, bottom], [0, 0, 0, 0], space.width, space.height, 10, handleTargets);
     this.selectionToolbarWidth = space.width;
     this.selectionToolbarX = placed[0];
     this.selectionToolbarY = placed[1];
@@ -10470,6 +10489,8 @@ struct Index {
     this.syncHistoryButtons();
     const regionActive = this.controller.RegionSelectionActive;
     if (regionActive !== this.regionSelectionActive) this.regionSelectionActive = regionActive;
+    const transformActive = this.controller.SelectionTransformActive;
+    if (transformActive !== this.selectionTransformActive) this.selectionTransformActive = transformActive;
     if (this.writingPages && this.boardOpen && !this.writingFocus && this.controller.ActiveStroke === null &&
       this.railVersion !== this.controller.Document.Version) {
       this.railVersion = this.controller.Document.Version;

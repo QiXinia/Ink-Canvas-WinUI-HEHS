@@ -18,7 +18,7 @@ import { transformedBounds } from '../harmony/features/src/main/ets/board/BoardE
 import { boardPreview } from '../harmony/controls/src/main/ets/BoardPreview.ts';
 import { BoardSelectionElement } from '../harmony/features/src/main/ets/board/BoardSelectionElement.ts';
 import { CoursewareSession } from '../harmony/features/src/main/ets/courseware/CoursewareSession.ts';
-import { documentViewport } from '../harmony/controls/src/main/ets/MobileLayout.ts';
+import { documentViewport, parentSelectionPage } from '../harmony/controls/src/main/ets/MobileLayout.ts';
 import { supportsWritingBar, writingViewport } from '../harmony/controls/src/main/ets/TabletLayout.ts';
 import * as grants from '../harmony/entry/src/main/ets/pages/IncomingCourseware.ts';
 import { CoursewareReturn } from '../harmony/entry/src/main/ets/pages/CoursewareReturn.ts';
@@ -188,7 +188,7 @@ function page(kit = {}) {
   const toasts = [], deleted = [];
   const p = runInNewContext(pageSource + '\nnew TestPage()', {
     ...grants, matrixToArray, matrixFromArray, identityMatrix, CoursewareReturn, CoursewareSession, UndoStack, InkTool,
-    documentViewport, supportsWritingBar, writingViewport, SETTINGS_WIDE_MIN_WIDTH: 740,
+    documentViewport, parentSelectionPage, supportsWritingBar, writingViewport, SETTINGS_WIDE_MIN_WIDTH: 740,
     containPlacement, InkColor, BoardBackground, BoardDocument, InkEraserMode, PointerKind, isInkEditingCommand,
     InkBrush, INK_WASH_PEN_STYLE, isRegularInkStyle, regularInkStyle, inkBrushColor, toTaperKind,
     setTimeout: callback => queueMicrotask(callback),
@@ -208,7 +208,7 @@ function page(kit = {}) {
   controller.BindDocument(annotateDocument);
   Object.assign(p, {
     toasts, deleted, mode: 'annotate', boardOpen: false, sideBoardOpen: false, board: mainBoard, mainBoard,
-    sideBoard: null, controller, annotateDocument, courseware: new CoursewareSession(), selectedId: 'pen',
+    sideBoard: null, controller, annotateDocument, courseware: new CoursewareSession(), selectedId: 'pen', selectionBarPage: '',
     boardPdfTiles: { reset: noop },
     boardPdfRangeBridge: { close: noop },
     storage: { delete: file => deleted.push(file), fullPathPublic: file => '/sandbox/' + file },
@@ -386,6 +386,13 @@ test('system Back first disarms multi-select and leaves the selection and its hi
   p.selectionToolbarOpen = true;
   assert.ok(p.controller.SetMultiSelect(true));
   const count = p.controller.History.UndoCount;
+  p.selectionBarPage = 'scriptStyles';
+  for (const parent of ['smartScript', 'more', '']) {
+    assert.ok(p.onBackPress());
+    assert.equal(p.selectionBarPage, parent);
+    assert.equal(p.controller.MultiSelect, true);
+    assert.deepEqual(p.controller.Selection, [selected]);
+  }
   assert.ok(p.onBackPress());
   assert.equal(p.controller.MultiSelect, false);
   assert.deepEqual(p.controller.Selection, [selected]);
@@ -393,6 +400,26 @@ test('system Back first disarms multi-select and leaves the selection and its hi
   assert.ok(p.onBackPress());
   assert.deepEqual(p.controller.Selection, []);
   assert.equal(p.boardOpen, true);
+});
+
+test('Back rolls back a live selection drag and leaves the selection active', () => {
+  const p = page();
+  p.openBoard();
+  const line = new InkStroke(new StrokeAttributes());
+  line.restorePoints([new InkPoint(35, 90, 0.5, 2), new InkPoint(145, 90, 0.5, 2)]);
+  p.controller.Document.add(line);
+  p.controller.SelectAll();
+  p.selectionToolbarOpen = true;
+  const sample = x => new PointerSample(1, x, 90, 0.5, 0, 0, PointerKind.Touch, 25);
+  p.controller.onPointerDown(sample(80));
+  p.controller.onPointerMove(sample(120));
+  assert.ok(p.controller.SelectionTransformActive);
+  assert.ok(p.onBackPress());
+  p.controller.onPointerUp(sample(135));
+  assert.equal(p.controller.SelectionTransformActive, false);
+  assert.equal(p.controller.History.UndoCount, 0);
+  assert.deepEqual(p.controller.Selection, [line]);
+  assert.deepEqual(line.Points.map(point => [point.X, point.Y]), [[35, 90], [145, 90]]);
 });
 
 test('page organizer receives Escape and Back so the editor can protect drafts and cancel import safely', () => {

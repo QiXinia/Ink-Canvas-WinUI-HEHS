@@ -1,6 +1,7 @@
 import { t } from '@inkcanvas/core';
 import { ToolbarGlyph, INK_ICON_REGULAR } from './IconGlyph';
 import { WindowsGlyph } from './WindowsGlyphs';
+import { SelectionRegionIcon, selectionToolLabel } from './SelectionRegionIcon';
 import { ShapeSymbol } from './ShapePicker';
 import { themeTokens } from './ThemeTokens';
 import { PEN_COLORS_LIGHT, PEN_COLORS_DARK, HIGHLIGHTER_COLORS, packedSwatch } from './PenPaletteCatalog';
@@ -16,6 +17,7 @@ export struct TabletWritingBar {
   @Prop paperDark: boolean = false;
   @Prop lightPalette: boolean = true;
   @Prop selected: string = 'pen';
+  @Prop lassoSelection: boolean = false;
   @Prop showLabels: boolean = false;
   @Prop currentColor: number = 0xFF000000;
   @Prop penSize: number = 5;
@@ -64,7 +66,9 @@ export struct TabletWritingBar {
     Button({ type: ButtonType.Normal }) {
       Column({ space: 3 }) {
         Stack({ alignContent: Alignment.TopEnd }) {
-          if (id === 'shapes' && this.shapeKind >= 0) {
+          if (id === 'select' && this.active(id) && this.lassoSelection) {
+            SelectionRegionIcon({ color: themeTokens(this.dark).accent })
+          } else if (id === 'shapes' && this.shapeKind >= 0) {
             ShapeSymbol({ kind: this.shapeKind, sides: this.polygonCount, sticky: this.shapeSticky,
               ink: this.active(id) ? themeTokens(this.dark).accent : themeTokens(this.dark).textPrimary })
           } else {
@@ -88,7 +92,8 @@ export struct TabletWritingBar {
     }.width(this.showLabels ? 64 : this.widthVp >= 1100 ? 49 : 44).height(46).padding(0).borderRadius(8)
       .backgroundColor(this.active(id) ? themeTokens(this.dark).accentSoft : Color.Transparent)
       .id(id === 'shapes' ? 'ink-shapes' : 'TabletWritingBar-' + id)
-      .accessibilityText(label).accessibilitySelected(this.active(id)).bindTips(label)
+      .accessibilityText(selectionToolLabel(id === 'select' && this.active(id), this.lassoSelection, label))
+      .accessibilitySelected(this.active(id)).bindTips(selectionToolLabel(id === 'select' && this.active(id), this.lassoSelection, label))
       .enabled(this.commandEnabled(id)).opacity(this.commandEnabled(id) ? 1 : 0.36).hoverEffect(HoverEffect.Highlight)
       .onClick(() => this.onCommand(id))
       .gesture(LongPressGesture({ repeat: false, duration: 420 }).onAction(() => this.onOptions(id)))

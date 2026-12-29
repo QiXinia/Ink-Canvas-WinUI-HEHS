@@ -787,6 +787,8 @@ export class InkController {
   private _dragElementSnapshots: ElementSnapshot[] = [];
   // 拖拽期间已对元素应用的累计矩阵（步进 delta = 新绝对 * 逆(旧绝对)）。
   private _dragElementMatrix: Matrix3x2 | null = null;
+  private _dragLayerOrder: (number | null)[] = [];
+  private _dragLayerObjects: DrawingObject[] = [];
   GesturesTargetSelection: boolean = false;
 
   /** 宿主重绘回调；每次逻辑失效调用一次（宿主负责合并）。 */
@@ -1136,6 +1138,10 @@ export class InkController {
   private multiSelect = false;
 
   get MultiSelect(): boolean { return this.multiSelect; }
+
+  get SelectionTransformActive(): boolean {
+    return this._dragMoved && (this._selectionGesture || this._activeHandle !== SelectionHandle.None);
+  }
 
   SetMultiSelect(enabled: boolean): boolean {
     if (this._tool !== InkTool.Select || this.multiSelect === enabled) return false;
@@ -1684,6 +1690,11 @@ export class InkController {
       return;
     }
     if (this._selectionGesture) {
+      if (canceled) {
+        this.Palm.onUp(p.Id);
+        this.CancelSelectionInteraction();
+        return;
+      }
       this.onPointerMove(p);
       this.Palm.onUp(p.Id);
       this.removeTouchId(p.Id);
@@ -3284,11 +3295,18 @@ export class InkController {
     this.invalidate();
   }
 
-  private finishSelectionInput(): void {
+  CancelSelectionInteraction(): boolean {
+    if (!this._isMarqueeSelecting && !this._selectionGesture && this._activeHandle === SelectionHandle.None) return false;
+    this.finishSelectionInput(true);
+    this.invalidate();
+    return true;
+  }
+
+  private finishSelectionInput(canceled: boolean = false): void {
     if (this._selectionGesture) {
-      this.EndSelectionGesture();
+      this.EndSelectionGesture(canceled);
     } else if (this._activeHandle !== SelectionHandle.None) {
-      this.EndSelectionDrag();
+      this.EndSelectionDrag(false, canceled);
     }
     this.resetRegionSelection();
     this._selectionPointerId = -1;
@@ -3497,6 +3515,10 @@ export class InkController {
       if (cloneDrag) {
         this.Document.removeAll(targets);
         for (const element of elements) element.setPresent(false);
+        for (let i = 0; i < this._dragLayerObjects.length; i++) {
+          this._dragLayerObjects[i].LayerOrder = this._dragLayerOrder[i];
+        }
+        this.MarkLayerOrderDirty();
       } else {
         if (before !== null && !defer && !gesture) this.applySnapshotState(targets, before);
         for (let i = 0; i < elements.length; i++) elements[i].restore(beforeElements[i]);
@@ -3518,6 +3540,8 @@ export class InkController {
     this._dragElements = [];
     this._dragElementSnapshots = [];
     this._dragElementMatrix = null;
+    this._dragLayerOrder = [];
+    this._dragLayerObjects = [];
     this._cloneDrag = false;
     this._dragMoved = false;
     this._selectionPreview = identityMatrix();
@@ -3754,13 +3778,13 @@ export class InkController {
     this.invalidate();
   }
 
-  EndSelectionGesture(): void {
+  EndSelectionGesture(canceled: boolean = false): void {
     if (!this._selectionGesture) {
       return;
     }
     this._selectionGesture = false;
     this._selectionManipulator.reset();
-    this.EndSelectionDrag(true);
+    this.EndSelectionDrag(true, canceled);
   }
 
   /** 将手势矩阵应用到选区，并记录一个可撤销步骤（基线：每次 move 一单元）。 */
@@ -4098,6 +4122,10 @@ export class InkController {
   }
 
   NextLayerOrder(): number {
+    return this.allocateLayerOrder(false);
+  }
+
+  private allocateLayerOrder(drag: boolean): number {
     const objects = this.DrawingObjects;
     const orders: (number | null)[] = [];
     for (let i = 0; i < objects.length; i++) {
@@ -4106,6 +4134,10 @@ export class InkController {
     const next = nextLayerOrder(orders);
     // 全体重排（存在 null 或接近溢出）时把结果写回对象。
     if (objects.length > 0 && next === objects.length) {
+      if (drag) {
+        this._dragLayerObjects = objects;
+        this._dragLayerOrder = orders;
+      }
       for (let i = 0; i < objects.length; i++) {
         objects[i].LayerOrder = i;
       }
@@ -4182,7 +4214,7 @@ export class InkController {
     sourceElements: ISelectionElement[],
     elementCopies: ISelectionElement[]
   ): void {
-    const next = this.NextLayerOrder();
+    const next = this.allocateLayerOrder(true);
     const copyOf = new Map<string, DrawingObject>();
     for (let i = 0; i < sourceStrokes.length && i < strokeCopies.length; i++) {
       copyOf.set(sourceStrokes[i].Id, new DrawingObject(strokeCopies[i], null));

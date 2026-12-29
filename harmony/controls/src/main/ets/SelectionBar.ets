@@ -1,7 +1,7 @@
 import { t } from '@inkcanvas/core';
 import { ToolbarGlyph, INK_ICON_REGULAR } from './IconGlyph';
 import { WindowsGlyph } from './WindowsGlyphs';
-import { selectionActions } from './MobileLayout';
+import { parentSelectionPage, selectionActions } from './MobileLayout';
 import type { SelectionActions } from './MobileLayout';
 import { themeTokens } from './ThemeTokens';
 import { panelBackground, panelBlurStyle } from './PanelStyle';
@@ -24,7 +24,7 @@ export struct SelectionBar {
   @Prop @Watch('resetMenu') historyRevision: number = 0;
   @Link characterSpacing: number;
   @Link lineSpacing: number;
-  @State private group: string = '';
+  @Link group: string;
   onCommand: (key: string) => void = () => {};
   onArrange: (layer: number) => void = () => {};
   onColor: (packed: number) => void = () => {};
@@ -37,9 +37,7 @@ export struct SelectionBar {
 
   private activate(key: string): void {
     if (key === '') {
-      if (this.group === 'scriptCharacters' || this.group === 'scriptLines' || this.group === 'scriptStyles') this.group = 'smartScript';
-      else if (this.group === 'smartScript' || this.group === 'transform') this.group = 'more';
-      else this.group = '';
+      this.group = parentSelectionPage(this.group);
     } else if (key === 'colors' || key === 'more' || key === 'smartScript' || key === 'scriptCharacters' ||
       key === 'scriptLines' || key === 'scriptStyles' || key === 'transform') {
       this.group = key;
