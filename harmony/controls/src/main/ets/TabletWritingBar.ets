@@ -1,8 +1,7 @@
 import { t } from '@inkcanvas/core';
-import { IconGlyph, INK_ICON_REGULAR } from './IconGlyph';
+import { ToolbarGlyph, INK_ICON_REGULAR } from './IconGlyph';
 import { WindowsGlyph } from './WindowsGlyphs';
 import { ShapeSymbol } from './ShapePicker';
-import { SelectionRegionIcon } from './SelectionRegionIcon';
 import { themeTokens } from './ThemeTokens';
 import { PEN_COLORS_LIGHT, PEN_COLORS_DARK, HIGHLIGHTER_COLORS, packedSwatch } from './PenPaletteCatalog';
 import { writingColors, writingSizes } from './TabletLayout';
@@ -17,7 +16,7 @@ export struct TabletWritingBar {
   @Prop paperDark: boolean = false;
   @Prop lightPalette: boolean = true;
   @Prop selected: string = 'pen';
-  @Prop lassoSelection: boolean = false;
+  @Prop showLabels: boolean = false;
   @Prop currentColor: number = 0xFF000000;
   @Prop penSize: number = 5;
   @Prop wash: boolean = false;
@@ -63,25 +62,30 @@ export struct TabletWritingBar {
   @Builder
   private Command(id: string, label: string, glyph: number) {
     Button({ type: ButtonType.Normal }) {
-      Stack({ alignContent: Alignment.Bottom }) {
-        if (id === 'shapes' && this.shapeKind >= 0) {
-          ShapeSymbol({ kind: this.shapeKind, sides: this.polygonCount, sticky: this.shapeSticky,
-            ink: this.active(id) ? themeTokens(this.dark).accent : themeTokens(this.dark).textPrimary })
-        } else if (id === 'select') {
-          SelectionRegionIcon({ lasso: this.lassoSelection,
-            color: this.active(id) ? themeTokens(this.dark).accent : themeTokens(this.dark).textPrimary })
-        } else {
-          IconGlyph({ symbol: '', fallback: label.substring(0, 1), size: 22,
-            color: this.active(id) ? themeTokens(this.dark).accent : themeTokens(this.dark).textPrimary,
-            fluentCodepoint: glyph, regular: this.regular, useIconFont: this.useIconFont, enabled: false })
+      Column({ space: 3 }) {
+        Stack({ alignContent: Alignment.TopEnd }) {
+          if (id === 'shapes' && this.shapeKind >= 0) {
+            ShapeSymbol({ kind: this.shapeKind, sides: this.polygonCount, sticky: this.shapeSticky,
+              ink: this.active(id) ? themeTokens(this.dark).accent : themeTokens(this.dark).textPrimary })
+          } else {
+            ToolbarGlyph({ codepoint: glyph, iconSize: 22,
+              color: this.active(id) ? themeTokens(this.dark).accent : themeTokens(this.dark).textPrimary,
+              regular: this.regular, useIconFont: this.useIconFont })
+          }
+          if ((id === 'pen' || id === 'highlighter') && this.active(id)) {
+            Row().width(8).height(8).borderRadius(4).offset({ x: 5, y: -2 })
+              .border({ radius: 4, width: 0.6, color: themeTokens(this.dark).stroke })
+              .backgroundColor('#' + (this.currentColor >>> 0).toString(16).padStart(8, '0'))
+          }
         }
-        if ((id === 'pen' || id === 'highlighter') && this.active(id)) {
-          Row().width(21).height(4).borderRadius(2).offset({ y: 7 })
-            .border({ radius: 2, width: 0.6, color: themeTokens(this.dark).stroke })
-            .backgroundColor('#' + (this.currentColor >>> 0).toString(16).padStart(8, '0'))
+        if (this.showLabels) {
+          Text(label).fontSize(10).maxLines(1).maxFontScale(1.15).textOverflow({ overflow: TextOverflow.Ellipsis })
+            .constraintSize({ maxWidth: 62 }).padding({ left: 2, right: 2 }).textAlign(TextAlign.Center)
+            .fontColor(this.active(id) ? themeTokens(this.dark).accent : themeTokens(this.dark).textPrimary)
+            .accessibilityLevel('no')
         }
-      }
-    }.width(this.widthVp >= 1100 ? 49 : 44).height(46).padding(0).borderRadius(8)
+      }.justifyContent(FlexAlign.Center)
+    }.width(this.showLabels ? 64 : this.widthVp >= 1100 ? 49 : 44).height(46).padding(0).borderRadius(8)
       .backgroundColor(this.active(id) ? themeTokens(this.dark).accentSoft : Color.Transparent)
       .id(id === 'shapes' ? 'ink-shapes' : 'TabletWritingBar-' + id)
       .accessibilityText(label).accessibilitySelected(this.active(id)).bindTips(label)

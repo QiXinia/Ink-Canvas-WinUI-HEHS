@@ -65,6 +65,6 @@ test('board lasso cancellation and an extra pointer leave the current gesture an
 test('board lasso chooser is separate from rectangle selection and the adjustable radius', () => {
   const workspace = readFileSync(new URL('../harmony/controls/src/main/ets/PhoneWorkspace.ets', import.meta.url), 'utf8');
   assert.match(workspace, /this\.mode === 'board'\) modes\.push\(new PhoneTool\('eraserLasso'/);
-  assert.match(workspace, /item\.id === 'eraserLasso'[\s\S]*?SelectionRegionIcon\(\{ lasso: true/);
+  assert.match(workspace, /item\.id === 'eraserLasso'[\s\S]*?SelectionRegionIcon\(\{ color:/);
   assert.match(workspace, /if \(!this\.active\('eraserLasso'\)\) this\.EraserDiameterControls\(\)/);
 });

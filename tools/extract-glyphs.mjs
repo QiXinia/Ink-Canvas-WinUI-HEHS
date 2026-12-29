@@ -42,27 +42,32 @@ const ALIAS = new Map(Object.entries({
   TimerWpf: 'Ringer', Rand: 'Shuffle', SaveStrokes: 'Save', OpenStrokes: 'OpenFolderHorizontal',
   ReplayWpf: 'PlaybackRate1x', GuideWpf: 'Dictionary', ExitWpf: 'PowerButton',
   HideControl: 'RedEye', LRSwitch: 'Switch', GestureTranslate: 'Move',
-  GestureZoom: 'FullScreen', GestureRotate: 'Rotate',
+  GestureZoom: 'ZoomIn', GestureRotate: 'Rotate',
 }));
 
-// icon-map 按官方 Segoe 图标名建立索引。
-function targetsByName() {
-  const map = JSON.parse(readFileSync(MAP_PATH, 'utf8'));
+// Keep generation and the project parity check on the same alias and style rules.
+export function buildGlyphCatalog(source, map) {
   const byName = new Map();
+  const ids = new Set();
   for (const entry of map.segoe) {
+    if (byName.has(entry.name) || ids.has(entry.segoeCodepoint)) {
+      throw new Error(`Duplicate icon mapping ${entry.name} (${entry.segoeCodepoint})`);
+    }
+    if (entry.fluentRegularCodepoint !== entry.fluentCodepoint) {
+      throw new Error(`Regular and Filled IDs differ for ${entry.name}`);
+    }
     byName.set(entry.name, entry);
+    ids.add(entry.segoeCodepoint);
   }
-  return byName;
-}
-
-if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const glyphs = extractGlyphs(readFileSync(SRC_PATH, 'utf8'));
-  const byName = targetsByName();
-  let mapped = 0;
+  const glyphs = extractGlyphs(source);
   for (const g of glyphs) {
     const official = ALIAS.get(g.name) ?? g.name;
     const entry = byName.get(official);
+    if (!entry && ALIAS.has(g.name)) throw new Error(`Missing mobile alias ${official} for ${g.name}`);
     if (entry !== undefined) {
+      if (entry.fluentCodepoint && entry.fluentCodepoint !== g.codepoint) {
+        throw new Error(`Icon ${g.name} uses ${g.codepoint} in Glyphs.cs but ${official} maps to ${entry.fluentCodepoint}`);
+      }
       g.target = entry.symbol.startsWith('custom:') ? 'custom:text' : 'sys.symbol.' + entry.symbol;
       if (entry.fluentName !== undefined) {
         g.fluentName = entry.fluentName;
@@ -70,9 +75,14 @@ if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(
       if (entry.segoeCodepoint !== undefined) {
         g.segoeCodepoint = entry.segoeCodepoint;
       }
-      mapped += 1;
     }
   }
+  return glyphs;
+}
+
+if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const glyphs = buildGlyphCatalog(readFileSync(SRC_PATH, 'utf8'), JSON.parse(readFileSync(MAP_PATH, 'utf8')));
+  const mapped = glyphs.filter(g => g.target !== null).length;
   writeFileSync(OUT_PATH, JSON.stringify({
     note: 'codepoint=Fluent System Icons（MIT，两平台共用同字体同码点）；target=sys.symbol 回退映射；segoeCodepoint=原 Segoe 稳定 ID；权威映射 parity/icon-map.json',
     glyphs,

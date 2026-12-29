@@ -1,5 +1,5 @@
 import { t } from '@inkcanvas/core';
-import { ShapeSymbol, IconGlyph, INK_ICON_REGULAR, WindowsGlyph, themeTokens, HIGHLIGHTER_COLORS,
+import { ShapeSymbol, ToolbarGlyph, INK_ICON_REGULAR, WindowsGlyph, themeTokens, HIGHLIGHTER_COLORS,
   PEN_COLORS_LIGHT, PEN_COLORS_DARK, packedSwatch } from '@inkcanvas/controls';
 
 // Tablet reading tools share the board's icon faces and ink settings. The drag
@@ -18,7 +18,7 @@ export struct DocumentTools {
   @Prop canClear: boolean = false;
   @Prop folded: boolean = false;
   @Prop busy: boolean = false;
-  @Prop showLabels: boolean = true;
+  @Prop showLabels: boolean = false;
   @Prop showFinger: boolean = false;
   @Prop fingerPan: boolean = false;
   onCommand: (id: string) => void = () => {};
@@ -69,9 +69,9 @@ export struct DocumentTools {
             ShapeSymbol({ kind: this.shapeKind, sides: this.polygonCount, sticky: this.shapeSticky,
               ink: this.active(id) ? themeTokens(this.dark).accent : themeTokens(this.dark).textPrimary })
           } else {
-            IconGlyph({ symbol: '', fallback: label.substring(0, 1), size: 22, enabled: false,
+            ToolbarGlyph({ codepoint: glyph, iconSize: 22,
               color: this.active(id) ? themeTokens(this.dark).accent : themeTokens(this.dark).textPrimary,
-              fluentCodepoint: glyph, regular: this.regular, useIconFont: this.useIconFont })
+              regular: this.regular, useIconFont: this.useIconFont })
           }
           if ((id === 'pen' || id === 'highlighter') && this.active(id)) {
             Row().width(9).height(9).backgroundColor('#' + (this.currentColor >>> 0).toString(16).padStart(8, '0'))
@@ -101,7 +101,7 @@ export struct DocumentTools {
           Row().width(24).height(24).borderRadius(12).backgroundColor('#' + packed.toString(16))
             .border({ radius: 12, width: 1, color: this.dark ? '#58FFFFFF' : '#25000000' })
           if ((this.selected === 'pen' || this.selected === 'highlighter' || this.selected === 'shapes') && packed === (this.currentColor >>> 0)) {
-            IconGlyph({ symbol: '', fallback: '✓', size: 15, enabled: false, fluentCodepoint: WindowsGlyph.CheckMark,
+            ToolbarGlyph({ codepoint: WindowsGlyph.CheckMark, iconSize: 15,
               color: (packed & 0xff00) > 0xB000 ? Color.Black : Color.White, regular: this.regular,
               useIconFont: this.useIconFont })
           }

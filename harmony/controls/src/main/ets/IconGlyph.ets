@@ -64,7 +64,7 @@ export const GLYPH_SYMBOLS: GlyphSymbolEntry[] = [
   { codepoint: 'U+E7C2', symbol: 'move', fluentCp: 0xF169 },  // Move
   { codepoint: 'U+E7E6', symbol: 'highlighter_tip', fluentCp: 0xF481 },  // Highlight
   { codepoint: 'U+E7E8', symbol: 'arrow_right_to_line', fluentCp: 0xF619 },  // PowerButton（近似）
-  { codepoint: 'U+E7F4', symbol: 'square_and_pencil', fluentCp: 0xF1E3 },  // TVMonitor（近似）
+  { codepoint: 'U+E7F4', symbol: 'square_and_pencil', fluentCp: 0xF8C3 },  // TVMonitor（近似）
   { codepoint: 'U+E80A', symbol: 'arrow_down', fluentCp: 0xF149 },  // TiltDown（近似）
   { codepoint: 'U+E815', symbol: 'hand_tap', fluentCp: 0xE6E5 },  // Touch（近似）
   { codepoint: 'U+E81C', symbol: 'clock', fluentCp: 0xF486 },  // History
@@ -82,7 +82,7 @@ export const GLYPH_SYMBOLS: GlyphSymbolEntry[] = [
   { codepoint: 'U+E8B0', symbol: 'mouse', fluentCp: 0xE450 },  // Click（近似）
   { codepoint: 'U+E8B1', symbol: 'shuffle', fluentCp: 0xEF37 },  // Shuffle
   { codepoint: 'U+E8B2', symbol: 'video', fluentCp: 0xF868 },  // Movies（近似）
-  { codepoint: 'U+E8B3', symbol: 'square_dashed', fluentCp: 0xF7A4 },  // SelectAll
+  { codepoint: 'U+E8B3', symbol: 'square_dashed', fluentCp: 0xF6A1 },  // SelectAll
   { codepoint: 'U+E8B5', symbol: 'import', fluentCp: 0xF15A },  // Import
   { codepoint: 'U+E8B7', symbol: 'folder', fluentCp: 0xF41D },  // Folder
   { codepoint: 'U+E8BB', symbol: 'xmark', fluentCp: 0xF36A },  // ChromeClose
@@ -97,12 +97,12 @@ export const GLYPH_SYMBOLS: GlyphSymbolEntry[] = [
   { codepoint: 'U+E921', symbol: 'caption_minimize', fluentCp: 0xEBCB },  // ChromeMinimize（近似）
   { codepoint: 'U+E922', symbol: 'caption_maximize', fluentCp: 0xE7FA },  // ChromeMaximize
   { codepoint: 'U+E923', symbol: 'caption_restore', fluentCp: 0xF7A4 },  // ChromeRestore（近似）
-  { codepoint: 'U+E929', symbol: 'square_and_pencil', fluentCp: 0xF1E3 },  // Handwriting（近似）
+  { codepoint: 'U+E929', symbol: 'square_and_pencil', fluentCp: 0xF8C3 },  // Handwriting（近似）
   { codepoint: 'U+E944', symbol: 'window', fluentCp: 0xEE5E },  // ReturnToWindow（近似）
   { codepoint: 'U+E946', symbol: 'info_circle', fluentCp: 0xF4AB },  // Info
   { codepoint: 'U+E948', symbol: 'plus', fluentCp: 0xF10A },  // CalculatorAddition
   { codepoint: 'U+E949', symbol: 'minus', fluentCp: 0xEBCB },  // CalculatorSubtract
-  { codepoint: 'U+E958', symbol: 'square_dashed', fluentCp: 0xF7A4 },  // StorageOptical（近似）
+  { codepoint: 'U+E958', symbol: 'square_dashed', fluentCp: 0xF6A1 },  // StorageOptical（近似）
   { codepoint: 'U+E9D9', symbol: 'wrench', fluentCp: 0xF8D9 },  // Diagnostic（近似）
   { codepoint: 'U+EA8F', symbol: 'timer', fluentCp: 0xF2E2 },  // Ringer（近似）
   { codepoint: 'U+EA90', symbol: 'doc_text', fluentCp: 0xF3AD },  // PDF
@@ -194,8 +194,8 @@ export const SYMBOL_FLUENT: SymbolFluentEntry[] = [
   { symbol: 'redo', fluentCp: 0xF16F },
   { symbol: 'save', fluentCp: 0xF68A },
   { symbol: 'shuffle', fluentCp: 0xEF37 },
-  { symbol: 'square_and_pencil', fluentCp: 0xF1E3 },
-  { symbol: 'square_dashed', fluentCp: 0xF7A4 },
+  { symbol: 'square_and_pencil', fluentCp: 0xF8C3 },
+  { symbol: 'square_dashed', fluentCp: 0xF6A1 },
   { symbol: 'stack', fluentCp: 0xF7BE },
   { symbol: 'theme_dark', fluentCp: 0xF33C },
   { symbol: 'theme_light', fluentCp: 0xF8BA },
@@ -392,13 +392,14 @@ export function fluentCodepointForTool(id: string): number {
     case 'exportBoardPdf':
     case 'insertPdf': return WindowsGlyph.Pdf;
     case 'insertImage': return WindowsGlyph.InsertMedia;
-    case 'insertVideo': return WindowsGlyph.Video;
+    case 'insertVideo': return WindowsGlyph.Play;
+    case 'boardFormula': return WindowsGlyph.Formula;
     case 'exportBoardPng': return WindowsGlyph.InsertMedia;
     case 'boardLibrary': return WindowsGlyph.SlideList;
     case 'saveAnnotatedPdf': case 'saveBoardPage': case 'saveBoard': case 'saveUink': case 'saveEnb': return WindowsGlyph.SaveStrokes;
     case 'openBoardPage': case 'openBoard': return WindowsGlyph.OpenStrokes;
     case 'inkCast': return 0xF26D; // Cast 24
-    case 'watchCloudPresentation': return WindowsGlyph.Video;
+    case 'watchCloudPresentation': return WindowsGlyph.PlayCircle;
     case 'publishCloudScreen': return WindowsGlyph.Share;
     case 'shareCanvas': return WindowsGlyph.Share;
     case 'scoreboard': return 0xF84F; // Trophy 24
@@ -413,7 +414,8 @@ export function fluentCodepointForTool(id: string): number {
     case 'desktopMcp': return WindowsGlyph.Agent;
     case 'aiLibrary': return WindowsGlyph.Agent;
     case 'boardNavigator': return WindowsGlyph.SlideList;
-    case 'paperScan': case 'visualizer': case 'desktopScreenCapture': return WindowsGlyph.Camera;
+    case 'visualizer': return WindowsGlyph.Video;
+    case 'paperScan': case 'desktopScreenCapture': return WindowsGlyph.Camera;
     case 'pdfOrganizer': return WindowsGlyph.SlideList;
     case 'settings': return WindowsGlyph.Settings;
     case 'closeTools': return WindowsGlyph.Close;
@@ -433,6 +435,35 @@ export interface IconGlyphOptions {
   fluentCodepoint?: number;
   regular?: boolean;
   useIconFont?: boolean;
+}
+
+function toolbarNativeSymbol(codepoint: number): string {
+  if (codepoint === WindowsGlyph.SelectWpf) return 'square_dashed';
+  if (codepoint === WindowsGlyph.Formula) return 'calculator';
+  const named = SYMBOL_FLUENT.find((entry: SymbolFluentEntry): boolean => entry.fluentCp === codepoint);
+  if (named !== undefined) return named.symbol;
+  return GLYPH_SYMBOLS.find((entry: GlyphSymbolEntry): boolean => entry.fluentCp === codepoint)?.symbol ?? '';
+}
+
+@Component
+export struct ToolbarGlyph {
+  @Prop codepoint: number = 0;
+  @Prop iconSize: number = 22;
+  @Prop color: ResourceColor = Color.Black;
+  @Prop useIconFont: boolean = false;
+  @Prop regular: boolean = true;
+  @Prop symbol: string = '';
+
+  private glyph(): FluentGlyphResult { return fluentGlyph(this.symbol, '', this.codepoint, this.regular); }
+
+  build() {
+    if (this.useIconFont && this.glyph().char !== '') {
+      Text(this.glyph().char).fontFamily(this.glyph().family).fontSize(this.iconSize).fontColor(this.color)
+    } else {
+      IconGlyph({ symbol: this.symbol || toolbarNativeSymbol(this.codepoint), fallback: '', size: this.iconSize,
+        enabled: true, color: this.color })
+    }
+  }
 }
 
 function resolvedFluentGlyph(options: IconGlyphOptions): FluentGlyphResult {

@@ -17,6 +17,57 @@ HARMONY_FONTS = ROOT / "harmony/entry/src/main/resources/rawfile/fonts"
 
 CATALOG = ROOT / "parity/icon-map.json"
 ICON_GLYPH = ROOT / "harmony/controls/src/main/ets/IconGlyph.ets"
+EXTRACTED_GLYPHS = ROOT / "parity/glyphs.json"
+
+
+def check_mobile_glyphs(catalog, windows, filled, regular):
+    """Check the IDs actually used by the two apps, including desktop aliases."""
+    # Android reads both the original Segoe lookup and the Windows command names.
+    # A valid cmap entry alone is insufficient (square_multiple is not select_object).
+    extracted = json.loads(EXTRACTED_GLYPHS.read_text(encoding="utf-8"))["glyphs"]
+    commands = {icon["name"]: icon for icon in extracted}
+    by_id = {icon["segoeCodepoint"]: icon for icon in catalog["segoe"]}
+    if len(commands) != len(extracted) or len(by_id) != len(catalog["segoe"]):
+        raise ValueError("Duplicate mobile icon IDs")
+    for name, code in windows.items():
+        icon = commands.get(name)
+        expected = f"U+{code:04X}"
+        if not icon or icon["codepoint"] != expected or icon["char"] != chr(code):
+            raise ValueError(f"Android {name} differs from Glyphs.cs. Run node tools/extract-glyphs.mjs.")
+        source = by_id.get(icon.get("segoeCodepoint"))
+        if source and source.get("fluentCodepoint") != expected:
+            raise ValueError(f"{name} uses {expected} but {source['name']} maps to {source.get('fluentCodepoint')}")
+        if icon.get("fluentName") and filled[code] != f"ic_fluent_{icon['fluentName']}_24_filled":
+            raise ValueError(f"Incorrect Fluent icon name for {name}. Run node tools/extract-glyphs.mjs.")
+
+    # Some ArkUI commands use a named catalog icon that Glyphs.cs doesn't expose.
+    # Board-specific and Windows constants take precedence over legacy catalog names.
+    mapped = {icon["name"]: int(icon["fluentCodepoint"][2:], 16)
+              for icon in catalog["segoe"] if "fluentCodepoint" in icon}
+    mapped.update(windows)
+    board = (ROOT / "src/InkCanvas.App/Views/BoardWindow.cs").read_text(encoding="utf-8-sig")
+    for name, constant in (("PageLeft", "GlyphPrev"), ("PageRight", "GlyphNext")):
+        board_icon = re.search(rf'const string {constant} = (?:Glyphs\.(\w+)|"(.)");', board)
+        if board_icon is None:
+            raise ValueError(f"Windows board icon {constant} is missing")
+        mapped[name] = windows[board_icon[1]] if board_icon[1] else ord(board_icon[2])
+    aliases = {"Back": "arrow_left", "Formula": "math_formula"}
+    harmony = (ROOT / "harmony/controls/src/main/ets/WindowsGlyphs.ts").read_text(encoding="utf-8")
+    entries = re.findall(r'^\s*(\w+) = 0x([0-9A-Fa-f]+)', harmony, re.M)
+    if not entries or len(set(name for name, _ in entries)) != len(entries):
+        raise ValueError("Missing or duplicate ArkUI glyph names")
+    for name, value in entries:
+        code = int(value, 16)
+        if name in mapped:
+            if code != mapped[name]:
+                raise ValueError(f"HarmonyOS glyph {name} must use U+{mapped[name]:04X}")
+        else:
+            slug = aliases.get(name, re.sub(r"(?<!^)(?=[A-Z])", "_", name).lower())
+            if filled.get(code) != f"ic_fluent_{slug}_24_filled":
+                raise ValueError(f"HarmonyOS glyph {name} is not the expected Fluent {slug} outline")
+        if code not in regular or regular[code] != filled[code].removesuffix("_filled") + "_regular":
+            raise ValueError(f"Missing Regular variant of {name}")
+    print(f"Verified {len(windows)} desktop command IDs and {len(entries)} ArkUI icon IDs.")
 
 
 def sync_catalog(catalog, filled, mapping, check):
@@ -97,7 +148,8 @@ def main():
                 if table.isUnicode():
                     table.cmap = {code: name for code, name in mapping.items() if table.format not in (4, 6) or code <= 0xFFFF}
             regular.save(ASSETS / "FluentSystemIcons-Regular.ttf")
-        sync_catalog(catalog, filled.getBestCmap(), mapping, args.check)
+        filled_cmap = filled.getBestCmap()
+        sync_catalog(catalog, filled_cmap, mapping, args.check)
         print(f"Verified {len(mapping)} matching Filled/Regular icon IDs, including {len(required)} application icons.")
 
     for filename in ("FluentSystemIcons.ttf", "FluentSystemIcons-Regular.ttf"):
@@ -111,16 +163,8 @@ def main():
 
     windows_glyphs = {name: int(code, 16) for name, code in
                       re.findall(r'public const string (\w+) = "\\u([0-9A-Fa-f]{4})";', glyphs)}
-    board = (ROOT / "src/InkCanvas.App/Views/BoardWindow.cs").read_text(encoding="utf-8-sig")
-    for name, constant in (("PageLeft", "GlyphPrev"), ("PageRight", "GlyphNext")):
-        board_icon = re.search(rf'const string {constant} = (?:Glyphs\.(\w+)|"(.)");', board)
-        if board_icon is None:
-            raise ValueError(f"Windows board icon {constant} is missing")
-        windows_glyphs[name] = windows_glyphs[board_icon[1]] if board_icon[1] else ord(board_icon[2])
-    harmony_glyphs = (ROOT / "harmony/controls/src/main/ets/WindowsGlyphs.ts").read_text(encoding="utf-8")
-    for name, code in re.findall(r'^\s*(\w+) = 0x([0-9A-Fa-f]+)', harmony_glyphs, re.M):
-        if windows_glyphs.get(name) != int(code, 16):
-            raise ValueError(f"HarmonyOS glyph {name} does not match Windows")
+    if args.check:
+        check_mobile_glyphs(catalog, windows_glyphs, filled_cmap, mapping)
 
 
 if __name__ == "__main__":

@@ -86,6 +86,7 @@ import {
   SHAPE_MENU_ROWS,
   ShapePicker,
   IconGlyph,
+  ToolbarGlyph,
   WindowsGlyph,
   symbolForTool,
   fluentCodepointForTool,
@@ -1618,9 +1619,9 @@ struct Index {
   @Builder
   private DocumentIcon(label: () => string, glyph: number, enabled: () => boolean, action: () => void) {
     Button({ type: ButtonType.Normal }) {
-      IconGlyph({ symbol: '', fallback: label().substring(0, 1), size: 20,
-        color: themeTokens(this.dark || this.presentationFullscreen).textPrimary, enabled: false,
-        fluentCodepoint: glyph, regular: this.settings.appearance.isIconRegularStyle,
+      ToolbarGlyph({ codepoint: glyph, iconSize: 20,
+        color: themeTokens(this.dark || this.presentationFullscreen).textPrimary,
+        regular: this.settings.appearance.isIconRegularStyle,
         useIconFont: this.iconFontReady })
     }.padding(0).width(44).height(44).borderRadius(6).backgroundColor(Color.Transparent)
       .enabled(enabled()).opacity(enabled() ? 1 : 0.36).accessibilityText(label()).bindTips(label())
@@ -1630,7 +1631,7 @@ struct Index {
   @Builder
   private PresentationTool(id: string, label: string, glyph: number) {
     Button({ type: ButtonType.Normal }) {
-      IconGlyph({ symbol: '', fallback: label.substring(0, 1), size: 21, enabled: false, fluentCodepoint: glyph,
+      ToolbarGlyph({ codepoint: glyph, iconSize: 21,
         regular: this.settings.appearance.isIconRegularStyle, useIconFont: this.iconFontReady,
         color: (id === 'eraser' ? this.selectedId.startsWith('eraser') : id === this.selectedId) ?
           themeTokens(true).accent : themeTokens(true).textPrimary })
@@ -1648,7 +1649,7 @@ struct Index {
         Text((this.coursewareIndex + 1) + ' / ' + this.coursewareCount)
           .fontSize(14).fontWeight(FontWeight.Medium).maxLines(1).minFontSize(11).maxFontSize(14)
           .fontColor(themeTokens(this.dark || this.presentationFullscreen).textPrimary)
-        IconGlyph({ symbol: '', fallback: '⌄', size: 13, enabled: false, fluentCodepoint: WindowsGlyph.ChevronDown,
+        ToolbarGlyph({ codepoint: WindowsGlyph.ChevronDown, iconSize: 13,
           color: themeTokens(this.dark || this.presentationFullscreen).textSecondary,
           regular: this.settings.appearance.isIconRegularStyle, useIconFont: this.iconFontReady })
       }
@@ -1962,7 +1963,7 @@ struct Index {
       board: this.boardOpen, paperDark: this.boardOpen &&
         (this.boardBackground === BoardBackground.Black || this.boardBackground === BoardBackground.Green),
       selected: this.shapeOpen ? 'shapes' : this.selectedId, currentColor: this.currentPacked,
-      lassoSelection: this.lassoSelection,
+      showLabels: this.settings.appearance.isEnableDisPlayFloatBarText,
       lightPalette: this.paletteLight ?? !this.dark, wash: this.currentInkBrush() === InkBrush.InkWash,
       penSize: this.selectedId === 'highlighter' ? (this.settings.canvas.highlighterWidth ?? this.widthMenu / 2) * 2 :
         this.currentInkBrush() === InkBrush.InkWash ? this.settings.canvas.InkWashWidth : this.widthMenu,
@@ -2415,8 +2416,8 @@ struct Index {
           Text('Ink Canvas').fontSize(this.windowWidth >= 540 ? 26 : 22).fontWeight(FontWeight.Medium)
             .fontColor(themeTokens(this.dark).textPrimary).layoutWeight(1).hitTestBehavior(HitTestMode.None)
           Button({ type: ButtonType.Normal }) {
-            IconGlyph({ symbol: '', fallback: '×', enabled: false, size: 18,
-              color: themeTokens(this.dark).textSecondary, fluentCodepoint: WindowsGlyph.Close,
+            ToolbarGlyph({ codepoint: WindowsGlyph.Close, iconSize: 18,
+              color: themeTokens(this.dark).textSecondary,
               useIconFont: this.iconFontReady, regular: this.settings.appearance.isIconRegularStyle })
           }.width(46).height(46).borderRadius(7).backgroundColor(Color.Transparent)
             .accessibilityText(t('dialogs.common.close')).onClick(() => { this.startDismissed = true; })
@@ -2872,6 +2873,7 @@ struct Index {
             .hitTestBehavior(HitTestMode.BLOCK_HIERARCHY).onClick(() => { this.selectionModeOpen = false; })
           SelectionModePanel({
             dark: this.dark, enableBlur: this.blurEnabled,
+            useIconFont: this.iconFontReady,
             availableWidth: this.windowWidth,
             availableHeight: this.windowHeight - this.floatingBarMenuBottomInset() -
               (this.writingLayout() ? this.writingTop() + 68 : 0),
@@ -4003,7 +4005,6 @@ struct Index {
           colorfulToolbar: this.settings.appearance.isColorfulViewboxFloatingBar,
           uiScale: this.settings.appearance.enableViewboxBlackBoardScaleTransform / 100,
           folded: this.collapsed, selected: this.shapeOpen ? 'shapes' : this.selectedId, mode: this.mode, kind: this.coursewareKind,
-          lassoSelection: this.lassoSelection,
           startScreen: this.showStart(),
           canUndo: this.canUndo, canRedo: this.canRedo, canClear: this.canClear,
           allowShare: this.toolAvailable('shareCanvas'),
@@ -4046,6 +4047,7 @@ struct Index {
           BoardDock({
             dark: this.dark,
             writingBar: this.writingLayout(),
+            showLabels: this.settings.appearance.isEnableDisPlayFloatBarText,
             shapeKind: this.selectedShape, shapeSticky: this.shapeSticky, polygonCount: this.polygonCount,
             onOptions: (id: string) => this.toolOptions(id),
             useIconFont: this.iconFontReady,
@@ -4060,7 +4062,6 @@ struct Index {
             boardBackground: this.boardBackground,
             boardPaperColor: this.boardBackgroundColor(),
             selectedId: this.shapeOpen ? 'shapes' : this.selectedId,
-            lassoSelection: this.lassoSelection,
             currentPacked: this.currentPacked,
             materialBlur: this.blurEnabled && this.glassEnabled,
             glassIntensity: this.glassIntensity,
@@ -4302,9 +4303,8 @@ struct Index {
           .fontSize(11)
           .fontColor('#FF0067C0')
         Blank()
-        Text('✦')
-          .fontSize(12)
-          .fontColor('#FF0067C0')
+        ToolbarGlyph({ codepoint: WindowsGlyph.Assistant, iconSize: 14, color: '#FF0067C0',
+          regular: this.settings.appearance.isIconRegularStyle, useIconFont: this.iconFontReady })
       }
       .width('100%')
       if (payload.Latex) {
@@ -4503,13 +4503,11 @@ struct Index {
   @Builder
   ToolEntry(label: string, id: string) {
     Row({ space: 8 }) {
-      IconGlyph({
+      ToolbarGlyph({
         symbol: symbolForTool(id),
-        fallback: label.substring(0, 1),
-        size: 20,
+        iconSize: 20,
         color: themeTokens(this.dark).textSecondary,
-        enabled: this.symbolIcons,
-        fluentCodepoint: fluentCodepointForTool(id),
+        codepoint: fluentCodepointForTool(id),
         regular: this.settings.appearance.isIconRegularStyle,
         useIconFont: this.iconFontReady
       })

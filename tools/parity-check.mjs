@@ -3,8 +3,9 @@
 import { readFileSync, existsSync, readdirSync } from 'node:fs';
 import { resolve, dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
 import { extractTokens, XAML_PATH } from './extract-tokens.mjs';
-import { extractGlyphs, SRC_PATH } from './extract-glyphs.mjs';
+import { buildGlyphCatalog, SRC_PATH } from './extract-glyphs.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const STATUS = new Set(['planned', 'ported', 'adapted', 'not-ported']);
@@ -140,14 +141,15 @@ export function checkGeneratedSnapshots(root, errors) {
   if (!existsSync(glyphPath)) {
     errors.push('缺少 parity/glyphs.json（运行 node tools/extract-glyphs.mjs）');
   } else {
-    const fresh = extractGlyphs(readFileSync(SRC_PATH, 'utf8'));
-    const committed = JSON.parse(readFileSync(glyphPath, 'utf8')).glyphs;
-    if (fresh.length !== committed.length) {
-      errors.push('glyphs.json 条目数漂移（重新运行 extract-glyphs.mjs）');
-    }
-    const names = new Set(committed.map((g) => g.name));
-    for (const g of fresh) {
-      if (!names.has(g.name)) errors.push('glyphs.json 缺少 ' + g.name);
+    try {
+      const map = JSON.parse(readFileSync(resolve(root, 'parity/icon-map.json'), 'utf8'));
+      const fresh = buildGlyphCatalog(readFileSync(SRC_PATH, 'utf8'), map);
+      const committed = JSON.parse(readFileSync(glyphPath, 'utf8')).glyphs;
+      if (!isDeepStrictEqual(fresh, committed)) {
+        errors.push('glyphs.json 与桌面图标或移动端映射不一致（重新运行 node tools/extract-glyphs.mjs）');
+      }
+    } catch (e) {
+      errors.push('无法校验图标映射 ' + e.message);
     }
   }
   for (const name of SCHEMAS) {

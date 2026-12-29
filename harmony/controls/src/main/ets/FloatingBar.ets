@@ -3,7 +3,7 @@
 import { t } from '@inkcanvas/core';
 import { FLOATING_BAR_BUTTONS, FloatingBarButton, isInkEditingCommand } from './FloatingBarCatalog';
 import { ThemeTokens, themeTokens } from './ThemeTokens';
-import { IconGlyph, INK_ICON_REGULAR, symbolForButton } from './IconGlyph';
+import { IconGlyph, ToolbarGlyph, INK_ICON_REGULAR, symbolForButton } from './IconGlyph';
 import { barCollapseTransition } from './Motion';
 import { WindowsGlyph } from './WindowsGlyphs';
 import { ShapeSymbol } from './ShapePicker';
@@ -21,7 +21,6 @@ export struct FloatingBar {
   @Prop canClear: boolean = false;
   @Prop folded: boolean = false;
   @Prop pptActive: boolean = false;
-  @Prop textIconFallback: boolean = true;
   // 能力门控由 entry 探测后传入（controls 不直接依赖 platform）。
   @Prop materialBlur: boolean = false;
   @Prop symbolIcons: boolean = true;
@@ -84,10 +83,6 @@ export struct FloatingBar {
     return '#26FFFFFF';
   }
 
-  private iconText(button: FloatingBarButton): string {
-    return this.textIconFallback ? t(button.LabelKey).substring(0, 1) : button.Glyph;
-  }
-
   private selectedButton(): FloatingBarButton {
     return FLOATING_BAR_BUTTONS.find(button => button.Id === this.selectedId) ?? FLOATING_BAR_BUTTONS[1];
   }
@@ -107,9 +102,8 @@ export struct FloatingBar {
         ShapeSymbol({ kind: this.shapeKind, sides: this.polygonCount, sticky: this.shapeSticky,
           ink: this.winIcon() })
       } else {
-        IconGlyph({ symbol: symbolForButton(button.Id, button.Glyph), fallback: this.iconText(button),
-          size: 22 * this.uiScale, color: this.winIcon(), enabled: this.symbolIcons,
-          fluentCodepoint: button.FluentCodepoint, regular: this.regularIcons, useIconFont: this.useIconFont })
+        ToolbarGlyph({ symbol: symbolForButton(button.Id, button.Glyph), codepoint: button.FluentCodepoint,
+          iconSize: 22 * this.uiScale, color: this.winIcon(), regular: this.regularIcons, useIconFont: this.useIconFont })
       }
       if (this.useIconFont && (button.Id === 'eraserCircle' || button.Id === 'eraserStroke')) {
         Stack() {
@@ -118,6 +112,12 @@ export struct FloatingBar {
             regular: this.regularIcons, useIconFont: true })
         }
         .offset({ x: 4 * this.uiScale, y: 2 * this.uiScale })
+      }
+      if (button.Id === 'select') {
+        Stack() {
+          ToolbarGlyph({ symbol: 'badge_dot', codepoint: WindowsGlyph.SelectOverlay, iconSize: 11 * this.uiScale,
+            color: this.winIcon(), regular: this.regularIcons, useIconFont: this.useIconFont })
+        }.offset({ x: 4 * this.uiScale, y: 2 * this.uiScale })
       }
     }
   }
@@ -308,8 +308,7 @@ export struct FloatingBar {
 
 
         Column() {
-          IconGlyph({ symbol: 'chevron_down', fallback: '⌄', size: 15 * this.uiScale,
-            color: this.winIcon(), enabled: this.symbolIcons, fluentCodepoint: WindowsGlyph.ChevronDown,
+          ToolbarGlyph({ codepoint: WindowsGlyph.ChevronDown, iconSize: 15 * this.uiScale, color: this.winIcon(),
             regular: this.regularIcons, useIconFont: this.useIconFont })
         }
         .width(Math.max(44, 34 * this.uiScale))
@@ -370,7 +369,7 @@ export struct FloatingBar {
     Column() {
       IconGlyph({
         symbol: symbol,
-        fallback: this.textIconFallback ? label.substring(0, 1) : '',
+        fallback: '',
         size: 22 * this.uiScale,
         color: this.winIcon(),
         enabled: this.symbolIcons,
@@ -430,7 +429,7 @@ export struct FloatingBar {
     Column() {
       IconGlyph({
         symbol: 'hand_tap',
-        fallback: this.textIconFallback ? t('floatingBar.gesture.label').substring(0, 1) : '',
+        fallback: '',
         size: 22 * this.uiScale,
         color: this.winIcon(),
         enabled: this.symbolIcons,

@@ -36,7 +36,7 @@
       "codepoint": "U+F6A1",
       "char": "",
       "target": "sys.symbol.square_dashed",
-      "fluentName": "square_multiple",
+      "fluentName": "select_object",
       "segoeCodepoint": "U+E8B3"
     },
     {
@@ -167,7 +167,7 @@
       "codepoint": "U+F8C3",
       "char": "",
       "target": "sys.symbol.square_and_pencil",
-      "fluentName": "board",
+      "fluentName": "whiteboard",
       "segoeCodepoint": "U+E7F4"
     },
     {
@@ -332,7 +332,9 @@
       "name": "Search",
       "codepoint": "U+F69A",
       "char": "",
-      "target": null
+      "target": "sys.symbol.magnifyingglass",
+      "fluentName": "search",
+      "segoeCodepoint": "U+E721"
     },
     {
       "name": "SaveCopy",
@@ -352,7 +354,9 @@
       "name": "ZoomOut",
       "codepoint": "U+F8DF",
       "char": "",
-      "target": null
+      "target": "sys.symbol.magnifyingglass",
+      "fluentName": "zoom_out",
+      "segoeCodepoint": "U+E71F"
     },
     {
       "name": "FitPage",
@@ -417,7 +421,7 @@
       "codepoint": "U+F6A1",
       "char": "",
       "target": "sys.symbol.square_dashed",
-      "fluentName": "square_multiple",
+      "fluentName": "select_object",
       "segoeCodepoint": "U+E958"
     },
     {
@@ -449,7 +453,7 @@
       "codepoint": "U+F8C3",
       "char": "",
       "target": "sys.symbol.square_and_pencil",
-      "fluentName": "board",
+      "fluentName": "whiteboard",
       "segoeCodepoint": "U+E929"
     },
     {
@@ -578,7 +582,7 @@
       "char": "",
       "target": "sys.symbol.magnifyingglass",
       "fluentName": "zoom_in",
-      "segoeCodepoint": "U+E740"
+      "segoeCodepoint": "U+E8A3"
     },
     {
       "name": "GestureRotate",

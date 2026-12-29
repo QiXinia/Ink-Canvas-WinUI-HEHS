@@ -1,5 +1,5 @@
 import { ERASER_DIAMETERS, t, documentPageIndex } from '@inkcanvas/core';
-import { IconGlyph, INK_ICON_REGULAR } from './IconGlyph';
+import { ToolbarGlyph, INK_ICON_REGULAR } from './IconGlyph';
 import { SelectionRegionIcon } from './SelectionRegionIcon';
 import { WindowsGlyph } from './WindowsGlyphs';
 import { ShapeSymbol } from './ShapePicker';
@@ -56,7 +56,6 @@ export struct PhoneWorkspace {
   @Prop wideGutter: boolean = false;
   @State pageInput: string = '';
   @Prop selected: string = 'pen';
-  @Prop lassoSelection: boolean = false;
   @Prop allowInkCommands: boolean = true;
   @Prop allowShare: boolean = true;
   @Prop physicsLabAvailable: boolean = false;
@@ -158,7 +157,7 @@ export struct PhoneWorkspace {
       if (key === 'highlighter') out.push(new PhoneTool(key, t('floatingBar.highlighter.label'), WindowsGlyph.HighlightWpf));
       if (key === 'more') out.push(new PhoneTool(key, t('board.toolbar.more'), WindowsGlyph.More));
       if (key === 'paperScan') out.push(this.unavailableTools.includes('visualizer') ?
-        new PhoneTool('paperScan', t('app.scan.title'), WindowsGlyph.Document) :
+        new PhoneTool('paperScan', t('app.scan.title'), WindowsGlyph.Camera) :
         new PhoneTool('visualizer', t('modules.other.visualizer.module.name'), WindowsGlyph.Video));
       if (key === 'search') out.push(new PhoneTool(key, t('modules.pdf.sidebar.tabSearch'), WindowsGlyph.Search));
       if (key === 'mouse') out.push(new PhoneTool(key, t('modules.infinite.command.pan'), WindowsGlyph.Hand));
@@ -305,7 +304,7 @@ export struct PhoneWorkspace {
         tools.push(new PhoneTool('physicsLab', t('app.presentation.labTitle'), WindowsGlyph.TimerWpf));
       }
       if (this.mode === 'board') {
-        tools.push(new PhoneTool('boardFormula', t('board.aiCard.latexLabel'), 0));
+        tools.push(new PhoneTool('boardFormula', t('board.aiCard.latexLabel'), WindowsGlyph.Formula));
         tools.push(new PhoneTool('insertImage', t('board.more.insertImage'), WindowsGlyph.InsertMedia));
         tools.push(new PhoneTool('insertPdf', t('board.file.insertPdf'), WindowsGlyph.Pdf));
         tools.push(new PhoneTool('insertVideo', t('board.file.insertVideo'), WindowsGlyph.Play));
@@ -383,11 +382,10 @@ export struct PhoneWorkspace {
   }
 
   @Builder
-  private Glyph(code: number, text: string, active: boolean = false) {
-    IconGlyph({
-      symbol: '', fallback: text.substring(0, 1), size: this.useIconFont ? 22 : 14,
+  private Glyph(code: number, active: boolean = false) {
+    ToolbarGlyph({ codepoint: code, iconSize: 22,
       color: active ? (this.dark ? '#FF8BC8FF' : '#FF005CA9') : themeTokens(this.dark).textPrimary,
-      enabled: false, fluentCodepoint: code, regular: this.regular, useIconFont: this.useIconFont
+      regular: this.regular, useIconFont: this.useIconFont
     })
   }
 
@@ -397,11 +395,9 @@ export struct PhoneWorkspace {
       if (id === 'shapes' && this.shapeKind >= 0) {
         ShapeSymbol({ kind: this.shapeKind, sides: this.polygonCount, sticky: this.shapeSticky,
           ink: this.active(id) ? themeTokens(this.dark).accent : themeTokens(this.dark).textPrimary })
-      } else if (id === 'select') {
-        SelectionRegionIcon({ lasso: this.lassoSelection,
-          color: this.active(id) ? themeTokens(this.dark).accent : themeTokens(this.dark).textPrimary })
       } else {
-        this.Glyph(icon, label, this.active(id))
+        ToolbarGlyph({ codepoint: icon, iconSize: 22, regular: this.regular, useIconFont: this.useIconFont,
+          color: this.active(id) ? themeTokens(this.dark).accent : themeTokens(this.dark).textPrimary })
       }
       if (this.active(id) && (id === 'pen' || id === 'highlighter')) {
         Row().width(18).height(rail && this.showToolbarLabels ? 3 : 4).backgroundColor(this.selectedInk).borderRadius(2)
@@ -522,7 +518,7 @@ export struct PhoneWorkspace {
   @Builder
   private GroupArrow(forward: boolean, enabled: boolean) {
     Button({ type: ButtonType.Normal }) {
-      this.Glyph(forward ? WindowsGlyph.PageRight : WindowsGlyph.PageLeft, forward ? '›' : '‹')
+      this.Glyph(forward ? WindowsGlyph.PageRight : WindowsGlyph.PageLeft)
     }.width(48).height(44).enabled(enabled).opacity(enabled ? 1 : 0.35)
     .accessibilityText(forward ? t('board.toolbar.nextPage') : t('board.toolbar.previousPage'))
     .backgroundColor(Color.Transparent).borderRadius(7)
@@ -722,11 +718,7 @@ export struct PhoneWorkspace {
       ForEach(this.priorityTools(), (item: PhoneTool) => {
         Button({ type: ButtonType.Normal }) {
           Column({ space: 3 }) {
-            if (item.id === 'boardFormula') {
-              Text('∑').fontSize(22).fontColor(themeTokens(this.dark).textPrimary)
-            } else {
-              this.Glyph(item.glyph, item.text)
-            }
+            this.Glyph(item.glyph)
             Text(item.text).fontSize(13).minFontSize(this.widthVp <= 360 ? 10 : 13).maxFontSize(13).maxLines(2)
               .heightAdaptivePolicy(TextHeightAdaptivePolicy.MIN_FONT_SIZE_FIRST).textAlign(TextAlign.Center).width('100%')
               .fontColor(themeTokens(this.dark).textPrimary).textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -745,13 +737,11 @@ export struct PhoneWorkspace {
   @Builder
   private MenuCommand(item: PhoneTool) {
     Row({ space: 10 }) {
-      if (item.id === 'boardFormula') {
-        Text('∑').fontSize(22).fontColor(themeTokens(this.dark).textPrimary)
-      } else if (item.id === 'select' || item.id === 'eraserLasso') {
-        SelectionRegionIcon({ lasso: item.id === 'eraserLasso' || this.lassoSelection,
-          color: this.active(item.id) ? themeTokens(this.dark).accent : themeTokens(this.dark).textPrimary })
+      if (item.id === 'eraserLasso') {
+        SelectionRegionIcon({ color: this.active(item.id) ? themeTokens(this.dark).accent : themeTokens(this.dark).textPrimary })
       } else {
-        this.Glyph(item.glyph, item.text, this.active(item.id))
+        ToolbarGlyph({ codepoint: item.glyph, iconSize: 22, regular: this.regular, useIconFont: this.useIconFont,
+          color: this.active(item.id) ? themeTokens(this.dark).accent : themeTokens(this.dark).textPrimary })
       }
       Text(item.text).fontSize(14).maxLines(3).textOverflow({ overflow: TextOverflow.Ellipsis })
         .fontColor(item.id === 'pageRemove' || item.id === 'clearPage' ?
@@ -795,11 +785,11 @@ export struct PhoneWorkspace {
         Divider().color(themeTokens(this.dark).stroke).margin({ top: 5, bottom: 5 })
       }
       Row({ space: 12 }) {
-        this.Glyph(item.glyph, item.text)
+        this.Glyph(item.glyph)
         Text(item.text).fontSize(14).maxLines(2).fontColor(themeTokens(this.dark).textPrimary)
           .layoutWeight(1).textOverflow({ overflow: TextOverflow.Ellipsis })
         if (item.id === 'boardLibrary') {
-          this.Glyph(WindowsGlyph.PageRight, '›')
+          this.Glyph(WindowsGlyph.PageRight)
         }
       }.width('100%').constraintSize({ minHeight: 48 })
         .padding({ left: 10, right: 10, top: 5, bottom: 5 }).borderRadius(7)
@@ -836,12 +826,13 @@ export struct PhoneWorkspace {
     ForEach(mobilePages(this.layerCount).reverse(), (index: number) => {
       Button({ type: ButtonType.Normal }) {
         Row({ space: 12 }) {
-          this.Glyph(WindowsGlyph.MapLayers, t('app.module.inkLayers'), this.layer === index)
+          ToolbarGlyph({ codepoint: WindowsGlyph.MapLayers, iconSize: 22, regular: this.regular, useIconFont: this.useIconFont,
+            color: this.layer === index ? themeTokens(this.dark).accent : themeTokens(this.dark).textPrimary })
           Text(index === 0 ? t('modules.other.inkLayers.layer.base') : t('modules.other.inkLayers.layer.name', index + 1))
             .layoutWeight(1).fontSize(14)
             .fontColor(themeTokens(this.dark).textPrimary)
           if (this.layer === index) {
-            Text('✓').fontSize(18).fontColor(themeTokens(this.dark).accent)
+            this.Glyph(WindowsGlyph.CheckMark, true)
           }
         }.width('100%')
       }.width('100%').height(50).padding({ left: 12, right: 14 }).margin({ bottom: 4 }).borderRadius(7)
@@ -859,14 +850,15 @@ export struct PhoneWorkspace {
           Column({ space: 5 }) {
             if (item.id === 'eraserLasso') {
               Stack({ alignContent: Alignment.BottomEnd }) {
-                SelectionRegionIcon({ lasso: true, color: this.active(item.id) ? themeTokens(this.dark).accent :
+                SelectionRegionIcon({ color: this.active(item.id) ? themeTokens(this.dark).accent :
                   themeTokens(this.dark).textPrimary }).margin({ right: 5, bottom: 2 })
-                IconGlyph({ symbol: '', fallback: '', size: 11, enabled: false, fluentCodepoint: WindowsGlyph.Eraser,
+                ToolbarGlyph({ codepoint: WindowsGlyph.Eraser, iconSize: 11,
                   regular: this.regular, useIconFont: this.useIconFont,
                   color: this.active(item.id) ? themeTokens(this.dark).accent : themeTokens(this.dark).textPrimary })
               }.width(29).height(25)
             } else {
-              this.Glyph(item.glyph, item.text, this.active(item.id))
+              ToolbarGlyph({ codepoint: item.glyph, iconSize: 22, regular: this.regular, useIconFont: this.useIconFont,
+                color: this.active(item.id) ? themeTokens(this.dark).accent : themeTokens(this.dark).textPrimary })
             }
             Text(item.text).maxLines(2).fontSize(13).minFontSize(11).maxFontSize(13)
               .fontColor(this.active(item.id) ? themeTokens(this.dark).accent : themeTokens(this.dark).textPrimary)

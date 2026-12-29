@@ -1,9 +1,8 @@
 import { t } from '@inkcanvas/core';
 import { themeTokens } from './ThemeTokens';
-import { IconGlyph, INK_ICON_REGULAR } from './IconGlyph';
+import { ToolbarGlyph, INK_ICON_REGULAR } from './IconGlyph';
 import { WindowsGlyph } from './WindowsGlyphs';
 import { ShapeSymbol } from './ShapePicker';
-import { SelectionRegionIcon } from './SelectionRegionIcon';
 import { BoardDockLayout, boardDockLayout } from './MobileLayout';
 import { HIGHLIGHTER_COLORS, PEN_COLORS_DARK, PEN_COLORS_LIGHT, packedSwatch, swatchMatches, Swatch } from './PenPaletteCatalog';
 
@@ -21,14 +20,13 @@ export struct BoardDock {
   @Prop layer: number = 0;
   @Prop layerCount: number = 1;
   @Prop selectedId: string = 'pen';
-  @Prop lassoSelection: boolean = false;
   @Prop currentPacked: number = 0xFF000000;
   @Prop canUndo: boolean = false;
   @Prop canRedo: boolean = false;
   @Prop canClear: boolean = false;
   @Prop busy: boolean = false;
   @Prop sideBoard: boolean = false;
-  @Prop showLabels: boolean = true;
+  @Prop showLabels: boolean = false;
   @Prop materialBlur: boolean = false;
   @Prop glassIntensity: number = 55;
   @Prop boardBackground: number = 0;
@@ -98,19 +96,14 @@ export struct BoardDock {
           if (id === 'paper') {
             Row().width(23).height(18).borderRadius(3).backgroundColor(this.boardPaperColor)
               .border({ width: 1, color: themeTokens(this.dark).textSecondary })
-          } else if (id === 'boardFormula') {
-            Text('∑').fontSize(21).fontColor(themeTokens(this.dark).textPrimary)
-          } else if (id === 'select') {
-            SelectionRegionIcon({ lasso: this.lassoSelection,
-              color: this.active(id) ? this.accent() : themeTokens(this.dark).textPrimary })
           } else {
             if (id === 'shapes' && this.shapeKind >= 0) {
               ShapeSymbol({ kind: this.shapeKind, sides: this.polygonCount, sticky: this.shapeSticky,
                 ink: this.active(id) ? themeTokens(this.dark).accent : themeTokens(this.dark).textPrimary })
             } else {
-              IconGlyph({ symbol: '', fallback: label.substring(0, 1), size: this.useIconFont ? this.layout().cell * 0.44 : 15,
-                color: this.active(id) ? this.accent() : themeTokens(this.dark).textPrimary, enabled: false,
-                fluentCodepoint: glyph, regular: this.regularIcons, useIconFont: this.useIconFont })
+              ToolbarGlyph({ codepoint: glyph, iconSize: this.layout().cell * 0.44,
+                color: this.active(id) ? this.accent() : themeTokens(this.dark).textPrimary,
+                regular: this.regularIcons, useIconFont: this.useIconFont })
             }
           }
           if ((id === 'pen' || id === 'highlighter') && this.active(id)) {
@@ -150,7 +143,9 @@ export struct BoardDock {
             Row().width(24).height(24).backgroundColor('#' + packedSwatch(color).toString(16))
               .border({ radius: 12, width: 1, color: this.dark ? '#33FFFFFF' : '#20000000' })
             if (swatchMatches(packedSwatch(color), this.currentPacked)) {
-              Text('✓').fontColor(color.R + color.G + color.B > 470 ? Color.Black : Color.White).fontSize(15)
+              ToolbarGlyph({ codepoint: WindowsGlyph.CheckMark, iconSize: 15,
+                color: color.R + color.G + color.B > 470 ? Color.Black : Color.White,
+                regular: this.regularIcons, useIconFont: this.useIconFont })
             }
           }
         }
@@ -252,7 +247,7 @@ export struct BoardDock {
         this.Command('insertVideo', t('board.file.insertVideo'), WindowsGlyph.Play, true)
       }
       if (this.layout().capacity >= 13) {
-        this.Command('boardFormula', t('app.assistant.formulaLabel'), 0, true)
+        this.Command('boardFormula', t('app.assistant.formulaLabel'), WindowsGlyph.Formula, true)
       }
       this.Command('paper', t('board.toolbar.canvas'), WindowsGlyph.BoardWpf, true)
       if (this.layout().capacity >= 17) {

@@ -72,17 +72,33 @@ test('the frozen photo keeps its ink on cancellation and resuming restores the l
   assert.equal(preview.mirror, true);
 });
 
-test('both selection outlines stay available on mobile and the quick tray filters the commands actually rendered', () => {
+test('selection launchers use the Windows icon and the lasso chooser uses the Windows mode contour', () => {
   const paths = control('SelectionRegionIcon');
-  assert.match(paths, /C5 18 3 15/);
-  assert.match(paths, /L19 4 L19 19 L4 19 Z/);
+  assert.match(paths, /M5 22 C24 31 34 8 19 4 C2 -1 -1 16 10 22 C15 25 20 20 15 17/);
   for (const host of ['PhoneWorkspace', 'BoardDock', 'TabletWritingBar']) {
-    assert.match(control(host), /SelectionRegionIcon\(\{ lasso: this\.lassoSelection/);
+    const source = control(host);
+    assert.match(source, /WindowsGlyph\.SelectWpf/);
+    assert.doesNotMatch(source, /SelectionRegionIcon\(\{ lasso: this\.lassoSelection/);
   }
-  assert.match(control('SelectionModePanel'), /SelectionRegionIcon\(\{ lasso: id === 'lasso'/);
+  assert.match(page('DocumentTools'), /'select', t\('board\.toolbar\.select'\), WindowsGlyph\.SelectWpf/);
+  assert.match(control('SelectionModePanel'), /id === 'lasso'\) \{\s*SelectionRegionIcon/);
+  assert.match(control('FloatingBar'), /button\.Id === 'select'[\s\S]{0,300}codepoint: WindowsGlyph\.SelectOverlay/);
   const phone = control('PhoneWorkspace');
   assert.match(phone, /this\.primary\(\)\.map\(\(item: PhoneTool\): string => item\.id\)/);
   assert.match(phone, /this\.unavailableTools\.includes\('visualizer'\) \?[\s\S]{0,95}new PhoneTool\('paperScan'/);
+});
+
+test('default illustration-only bars preserve visible labels by explicit preference and retain named long-press targets', () => {
+  const source = page('Index');
+  for (const bar of ['BoardDock', 'TabletWritingBar', 'DocumentTools']) {
+    const direct = bar === 'DocumentTools' ? page(bar) : control(bar);
+    assert.match(direct, /showLabels: boolean = false/);
+    assert.match(direct, /LongPressGesture\(\{ repeat: false, duration: 420 \}\)/);
+    assert.match(direct, /\.bindTips\(/);
+    assert.match(direct, /\.accessibilityText\(/);
+    assert.match(source, new RegExp(`${bar}\\(\\{[\\s\\S]{0,500}?showLabels: this\\.settings\\.appearance\\.isEnableDisPlayFloatBarText`));
+  }
+  assert.match(control('PhoneWorkspace'), /rail && this\.showToolbarLabels/);
 });
 
 test('an installed visualizer can open a local image before any camera request', async () => {

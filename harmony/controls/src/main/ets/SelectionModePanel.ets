@@ -1,11 +1,15 @@
 import { t } from '@inkcanvas/core';
 import { SelectionRegionIcon } from './SelectionRegionIcon';
+import { INK_ICON_REGULAR, ToolbarGlyph } from './IconGlyph';
+import { WindowsGlyph } from './WindowsGlyphs';
 import { panelBackground, panelBlurStyle } from './PanelStyle';
 import { SettingsSwitch } from './SettingsRows';
 import { themeTokens } from './ThemeTokens';
 
 @Component
 export struct SelectionModePanel {
+  @StorageProp(INK_ICON_REGULAR) regular: boolean = true;
+  @Prop useIconFont: boolean = false;
   @Prop dark: boolean = false;
   @Prop enableBlur: boolean = false;
   @Prop availableWidth: number = 360;
@@ -23,9 +27,12 @@ export struct SelectionModePanel {
   private Action(id: string, label: string) {
     Button({ type: ButtonType.Normal }) {
       Row({ space: 6 }) {
-        if (id === 'rectangle' || id === 'lasso') {
-          SelectionRegionIcon({ lasso: id === 'lasso',
-            color: this.chosen(id) ? themeTokens(this.dark).accent : themeTokens(this.dark).textPrimary })
+        if (id === 'lasso') {
+          SelectionRegionIcon({ color: this.chosen(id) ? themeTokens(this.dark).accent : themeTokens(this.dark).textPrimary })
+        } else {
+          ToolbarGlyph({ codepoint: id === 'invert' ? WindowsGlyph.LRSwitch : WindowsGlyph.SelectWpf,
+            color: this.chosen(id) ? themeTokens(this.dark).accent : themeTokens(this.dark).textPrimary,
+            iconSize: 22, regular: this.regular, useIconFont: this.useIconFont })
         }
         Text(label).fontSize(14).textAlign(TextAlign.Center).fontColor(themeTokens(this.dark).textPrimary)
           .flexShrink(1)

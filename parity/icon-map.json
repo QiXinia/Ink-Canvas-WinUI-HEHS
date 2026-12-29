@@ -393,10 +393,10 @@
       "segoeCodepoint": "U+E7F4",
       "name": "TVMonitor",
       "symbol": "square_and_pencil",
-      "fluentName": "board",
-      "fluentCodepoint": "U+F1E3",
+      "fluentName": "whiteboard",
+      "fluentCodepoint": "U+F8C3",
       "approx": true,
-      "fluentRegularCodepoint": "U+F1E3"
+      "fluentRegularCodepoint": "U+F8C3"
     },
     {
       "segoeCodepoint": "U+E80A",
@@ -550,9 +550,9 @@
       "segoeCodepoint": "U+E8B3",
       "name": "SelectAll",
       "symbol": "square_dashed",
-      "fluentName": "square_multiple",
-      "fluentCodepoint": "U+F7A4",
-      "fluentRegularCodepoint": "U+F7A4"
+      "fluentName": "select_object",
+      "fluentCodepoint": "U+F6A1",
+      "fluentRegularCodepoint": "U+F6A1"
     },
     {
       "segoeCodepoint": "U+E8B5",
@@ -674,10 +674,10 @@
       "segoeCodepoint": "U+E929",
       "name": "Handwriting",
       "symbol": "square_and_pencil",
-      "fluentName": "board",
-      "fluentCodepoint": "U+F1E3",
+      "fluentName": "whiteboard",
+      "fluentCodepoint": "U+F8C3",
       "approx": true,
-      "fluentRegularCodepoint": "U+F1E3"
+      "fluentRegularCodepoint": "U+F8C3"
     },
     {
       "segoeCodepoint": "U+E944",
@@ -716,10 +716,10 @@
       "segoeCodepoint": "U+E958",
       "name": "StorageOptical",
       "symbol": "square_dashed",
-      "fluentName": "square_multiple",
-      "fluentCodepoint": "U+F7A4",
+      "fluentName": "select_object",
+      "fluentCodepoint": "U+F6A1",
       "approx": true,
-      "fluentRegularCodepoint": "U+F7A4"
+      "fluentRegularCodepoint": "U+F6A1"
     },
     {
       "segoeCodepoint": "U+E9D9",
@@ -1297,15 +1297,15 @@
     },
     {
       "symbol": "square_and_pencil",
-      "fluentName": "board",
-      "fluentCodepoint": "U+F1E3",
-      "fluentRegularCodepoint": "U+F1E3"
+      "fluentName": "whiteboard",
+      "fluentCodepoint": "U+F8C3",
+      "fluentRegularCodepoint": "U+F8C3"
     },
     {
       "symbol": "square_dashed",
-      "fluentName": "square_multiple",
-      "fluentCodepoint": "U+F7A4",
-      "fluentRegularCodepoint": "U+F7A4"
+      "fluentName": "select_object",
+      "fluentCodepoint": "U+F6A1",
+      "fluentRegularCodepoint": "U+F6A1"
     },
     {
       "symbol": "stack",

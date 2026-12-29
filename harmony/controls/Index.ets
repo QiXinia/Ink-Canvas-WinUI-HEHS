@@ -80,7 +80,7 @@ export {
   setIconStyleRegular,
   iconStyleIsRegular,
   INK_ICON_REGULAR,
-  IconGlyph
+  IconGlyph, ToolbarGlyph
 } from './src/main/ets/IconGlyph';
 export type { GlyphSymbolEntry, IconGlyphOptions, SymbolFluentEntry, FluentGlyphResult } from './src/main/ets/IconGlyph';
 export { MagicLassoEntry, LASSO_ENTRY_WIDTH, LASSO_ENTRY_HEIGHT } from './src/main/ets/MagicLassoEntry';
