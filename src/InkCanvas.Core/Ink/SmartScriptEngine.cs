@@ -1429,6 +1429,15 @@ public static class SmartScriptEngine
         }
     }
 
+    // Strong overlap in a single cell is not a negative word space.
+    // Preserve the previous translation if the mark has no unique owner.
+    private static bool SharesSpacingCell(Rect a, Rect b, float cell, float overlap)
+    {
+        return overlap > MathF.Max(2f, .22f * MathF.Min(a.Width, b.Width))
+            && MathF.Max(b.Top - a.Bottom, a.Top - b.Bottom) <= cell * .16f
+            && MathF.Abs(a.Center.Y - b.Center.Y) <= cell * .64f;
+    }
+
     private static void ApplySpacingAdjustmentToLine(LineLayout line, float multiplier)
     {
         var clusters = line.LayoutClusters;
@@ -1447,6 +1456,13 @@ public static class SmartScriptEngine
             if (rawGap > columnThreshold)
             {
                 cumulativeShift = 0f;
+                continue;
+            }
+
+            if (rawGap < 0f && SharesSpacingCell(clusters[i - 1].Bounds, clusters[i].Bounds, refSize, -rawGap))
+            {
+                if (MathF.Abs(cumulativeShift) > 0.0001f)
+                    ApplyClusterTransform(clusters[i], Matrix3x2.CreateTranslation(cumulativeShift, 0f));
                 continue;
             }
 
@@ -1577,6 +1593,107 @@ public static class SmartScriptEngine
         return paragraphs;
     }
 
+    // A short pen-up gap between the stem and one crossbar is common in 工.
+    // Resolve layout ownership before spacing. Never close the gap or lock
+    // extra pen samples. Both axes must be straight and the far end must
+    // already touch a bar of the same color, layer and similar width.
+    private readonly record struct WritingAxis(Vector2 Start, Vector2 End, float Span)
+    {
+        public static bool TryCreate(StrokeWork work, bool vertical, out WritingAxis axis)
+        {
+            axis = default;
+            if (work.IsMicro || work.Positions.Length < 3) return false;
+            var first = work.Positions[0];
+            var last = work.Positions[^1];
+            var d = last - first;
+            float length = vertical ? d.Y : d.X;
+            float span = MathF.Abs(length);
+            if (span < 8f || MathF.Abs(vertical ? d.X : d.Y) > span * .25f || d.Length() < .9f * work.ArcLength)
+                return false;
+            axis = length > 0f ? new(first, last, span) : new(last, first, span);
+            return true;
+        }
+
+        public float GapTo(WritingAxis bar, bool top)
+        {
+            if (bar.Span < .35f * Span || bar.Span > 1.5f * Span) return float.PositiveInfinity;
+            var tip = top ? Start : End;
+            float t = (tip.X - bar.Start.X) / bar.Span;
+            if (t is < .20f or > .80f) return float.PositiveInfinity;
+            float y = bar.Start.Y + t * (bar.End.Y - bar.Start.Y);
+            return top ? tip.Y - y : y - tip.Y;
+        }
+
+        public bool Aligned(WritingAxis other)
+        {
+            float shorter = MathF.Min(Span, other.Span);
+            float overlap = MathF.Min(End.X, other.End.X) - MathF.Max(Start.X, other.Start.X);
+            return shorter >= .55f * MathF.Max(Span, other.Span) && overlap >= shorter * .60f;
+        }
+    }
+
+    private static void AttachLooseBars(List<GlyphCluster> clusters)
+    {
+        if (clusters.Count < 2) return;
+        var bars = new List<(GlyphCluster Group, WritingAxis Bar)>();
+        foreach (var group in clusters)
+            if (group.Strokes.Count == 1 && WritingAxis.TryCreate(group.Strokes[0], false, out var bar))
+                bars.Add((group, bar));
+        if (bars.Count == 0) return;
+
+        // Require unique matches in both directions. A bar between two
+        // equally plausible stems must not bind according to stroke order.
+        const float tolerance = .75f;
+        var offers = new List<(GlyphCluster Bar, GlyphCluster Body, float Gap)>();
+        int checks = 200_000;
+        foreach (var body in clusters)
+        {
+            if (body.Strokes.Count < 2) continue;
+            foreach (var work in body.Strokes)
+            {
+                if (!WritingAxis.TryCreate(work, true, out var stem)) continue;
+                bool? top = null;
+                WritingAxis opposite = default;
+                foreach (var candidate in body.Strokes)
+                {
+                    if (--checks < 0) return;
+                    if (!JoinsBar(work, candidate) || !WritingAxis.TryCreate(candidate, false, out var cross)) continue;
+                    bool atTop = candidate.Bounds.Center.Y < work.Bounds.Center.Y;
+                    float gap = stem.GapTo(cross, atTop);
+                    if (gap < -.075f * stem.Span || gap > .22f * stem.Span) continue;
+                    if (top.HasValue) { top = null; break; }
+                    top = atTop;
+                    opposite = cross;
+                }
+                if (!top.HasValue) continue;
+                GlyphCluster choice = null;
+                float best = float.PositiveInfinity, runnerUp = float.PositiveInfinity;
+                foreach (var (loose, bar) in bars)
+                {
+                    if (--checks < 0) return;
+                    var stroke = loose.Strokes[0].Source;
+                    if (stroke.InkLayerIndex != work.Source.InkLayerIndex ||
+                        stroke.Attributes.EffectiveColor != work.Source.Attributes.EffectiveColor ||
+                        !opposite.Aligned(bar)) continue;
+                    float gap = stem.GapTo(bar, !top.Value);
+                    if (!(gap > 0f && gap <= Math.Clamp(.22f * stem.Span, 2.5f, 24f))) continue;
+                    if (gap < best) { runnerUp = best; best = gap; choice = loose; }
+                    else runnerUp = MathF.Min(runnerUp, gap);
+                }
+                if (choice != null && runnerUp - best > tolerance) offers.Add((choice, body, best));
+            }
+        }
+
+        foreach (var candidates in offers.GroupBy(o => o.Bar))
+        {
+            var winner = candidates.MinBy(o => o.Gap);
+            if (candidates.Count(o => o.Gap <= winner.Gap + tolerance) != 1) continue;
+            winner.Body.Strokes.Add(winner.Bar.Strokes[0]);
+            winner.Body.Bounds = winner.Body.Bounds.Union(winner.Bar.Bounds);
+            clusters.Remove(winner.Bar);
+        }
+    }
+
     private static List<GlyphCluster> ClusterGlyphs(List<StrokeWork> line, float cellSize, bool isCjkLine, bool optimizeCjk)
     {
         var ordered = line.OrderBy(w => w.Bounds.Left).ToList();
@@ -1639,6 +1756,8 @@ public static class SmartScriptEngine
                 clusters.Add(c);
             }
         }
+
+        if (optimizeCjk) AttachLooseBars(clusters);
 
         // Pass 2: Attach diacritics/dots (Panache MotionMap shared motion); keep trailing punctuation standalone.
         int bodyClusterCount = clusters.Count;
