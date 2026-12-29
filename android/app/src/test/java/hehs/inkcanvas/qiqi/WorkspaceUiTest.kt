@@ -532,6 +532,41 @@ class WorkspaceUiTest {
         } finally { controller.pause().stop().destroy() }
     }
 
+    @Test
+    @Config(sdk = [29, 35])
+    fun settingsSeparateCanvasRotationFromTheSelectionAndExposeAllPivots() {
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val host = controller.get()
+        try {
+            host.preferences.edit().putString("locale", "zh-Hans").commit()
+            host.reloadAppearance()
+            layout(host, 360, 725)
+            host.menus.settings()
+            settle()
+            measuredSheet().tap(host.str("settings.nav.touch"))
+            fun toggle(name: String) = measuredSheet().walk().filterIsInstance<android.widget.Switch>().single {
+                it.isShown && it.text == host.str("settings.touch.$name.title")
+            }
+            assertFalse(toggle("twoFingerRotate").isChecked)
+            assertTrue(toggle("twoFingerRotateSelection").isChecked)
+            assertTrue(toggle("twoFingerRotate").performClick())
+            assertTrue(toggle("twoFingerRotateSelection").isChecked)
+            val name = host.str("settings.touch.transformCenter.title")
+            fun pivot(key: String) = host.str("settings.touch.transformCenter.$key")
+            measuredSheet().tap(name + ", " + pivot("canvas"))
+            val list = measuredSheet()
+            for (key in listOf("canvas", "content", "gesture")) list.assertTarget(pivot(key), host)
+            screenshot(list, "phone-pinch-pivots")
+            list.tap(pivot("content"))
+            assertEquals(1, host.preferences.getInt("gesture.matrixTransformCenterPoint", -1))
+            assertTrue(host.preferences.getBoolean("gesture.twoFingerRotate", false))
+            assertTrue(toggle("twoFingerRotate").isChecked)
+            val pane = measuredSheet()
+            assertTrue(pane.walk().any { it.isShown && it.contentDescription == name + ", " + pivot("content") })
+            screenshot(pane, "phone-pinch-settings")
+        } finally { controller.pause().stop().destroy() }
+    }
+
     @Test fun settingsSearchNavigatesActualRowsAndRestoresTheQueryOnBack() {
         val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
         val host = controller.get()

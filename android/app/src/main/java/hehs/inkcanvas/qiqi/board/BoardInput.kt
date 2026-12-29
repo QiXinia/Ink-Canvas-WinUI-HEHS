@@ -120,6 +120,7 @@ internal class BoardInput(
     private var pinchZoom = true
     private var pinchTranslate = true
     private var pinchRotate = true
+    private var canvasPinch: BoardPinch? = null
     private var startView = Affine.IDENTITY
     private var delta = Affine.IDENTITY
     private var erasing: BoardPage? = null
@@ -151,6 +152,15 @@ internal class BoardInput(
         board.invalidate()
     }
 
+    /** Back dismisses an unfinished stroke or navigation gesture before leaving the board. */
+    fun cancelGestureForBack(): Boolean {
+        if (!active && shapeDraft == null) return false
+        val restore = mode == Mode.PAN || mode == Mode.PINCH
+        cancel()
+        if (restore) editor.setView(startView)
+        return true
+    }
+
     fun cancelSelectionGesture(): Boolean {
         if (!(mode == Mode.PEN && shapeHold.held) && mode !in setOf(Mode.LASSO, Mode.ERASE_LASSO, Mode.BOX, Mode.MOVE, Mode.SCALE, Mode.ROTATE, Mode.RESIZE)) return false
         cancel()
@@ -165,6 +175,7 @@ internal class BoardInput(
         resizeSpace = Affine.IDENTITY
         primary = -1
         secondary = -1
+        canvasPinch = null
         stylus = false
         pressureInput = StylusPressure.DISABLED
         brush = null
@@ -414,6 +425,16 @@ internal class BoardInput(
         pinchRotate = prefs.getBoolean("gesture.twoFingerRotateSelection", true)
         startView = editor.page.view
         mode = if (selectionArea?.contains(origin) == true) Mode.RESIZE else Mode.PINCH
+        if (mode == Mode.PINCH) {
+            val option = BoardTransformCenter.from(prefs.getInt("gesture.matrixTransformCenterPoint", 0))
+            val canvas = Vec(board.width * .5f, board.height * .5f)
+            val content = if (option == BoardTransformCenter.CONTENT)
+                editor.page.elements.asSequence().map { it.bounds }.reduceOrNull(Box::union)?.let { screen(it.center) }
+                else null
+            val pivot = option.resolve(canvas, origin, content, board.width > 0 && board.height > 0)
+            canvasPinch = BoardPinch(startView, board.fit, pivot, origin, pinchSpan, 2f * dp, pinchZoom,
+                pinchTranslate, prefs.getBoolean("gesture.twoFingerRotate", false))
+        }
     }
 
     private fun angle(span: Vec) = atan2(span.y, span.x)
@@ -424,18 +445,15 @@ internal class BoardInput(
         if (i < 0 || j < 0) return
         val a = event.position(i)
         val b = event.position(j)
-        val center = if (pinchTranslate) (a + b) * .5f else origin
-        val scale = if (pinchZoom) a.distance(b) / max(2f * dp, pinchSpan.length()) else 1f
         if (mode == Mode.RESIZE) {
+            val center = if (pinchTranslate) (a + b) * .5f else origin
+            val scale = if (pinchZoom) a.distance(b) / max(2f * dp, pinchSpan.length()) else 1f
             val rotation = if (pinchRotate) angle(b - a) - angle(pinchSpan) else 0f
             val movement = Affine.translate(origin * -1f).then(Affine.scale(scale.coerceIn(.05f, 20f)))
                 .then(Affine.rotate(rotation)).then(Affine.translate(center))
             delta = screen.then(movement).then(screen.inverse())
         } else {
-            val ratio = (scale * startView.scale).coerceIn(.05f, 32f) / startView.scale
-            val inverse = board.fit.inverse()
-            editor.setView(startView.then(Affine.translate(inverse(origin) * -1f))
-                .then(Affine.scale(ratio)).then(Affine.translate(inverse(center))))
+            canvasPinch?.let { editor.setView(it.transform(a, b)) }
         }
     }
 

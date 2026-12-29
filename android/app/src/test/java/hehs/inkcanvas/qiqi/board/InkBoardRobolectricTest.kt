@@ -282,6 +282,69 @@ class InkBoardRobolectricTest {
         assertEquals(2, board.exportStrokes().size)
     }
 
+    @Test
+    @Config(sdk = [29, 35], qualifiers = "mdpi")
+    fun rotatingTheCanvasRespectsContentAndGesturePivotsWithoutEditingInk() {
+        val board = board(800, 600)
+        val prefs = board.context.getSharedPreferences("workspace", 0)
+        val content = Vec(175f, 450f)
+        val canvas = Vec(400f, 300f)
+        val fingers = Vec(200f, 200f)
+        board.editor.append(Stroke(shapeSamples(listOf(Vec(150f, 450f), Vec(200f, 450f)), 4f), InkStyle()))
+        val original = board.editor.page.elements
+        val revision = board.revision
+        val start = listOf(Vec(150f, 200f), Vec(250f, 200f))
+        val end = listOf(Vec(200f, 100f), Vec(200f, 300f))
+        for ((index, pivot) in listOf(canvas, content, fingers).withIndex()) {
+            board.resetView()
+            prefs.edit().putBoolean("gesture.twoFingerRotate", true)
+                .putBoolean("gesture.twoFingerTranslate", false)
+                .putBoolean("gesture.twoFingerRotateSelection", false)
+                .putInt("gesture.matrixTransformCenterPoint", index).commit()
+            board.send(MotionEvent.ACTION_DOWN, 0, start.take(1))
+            board.send(MotionEvent.ACTION_POINTER_DOWN or (1 shl 8), 10, start)
+            board.send(MotionEvent.ACTION_MOVE, 25, end)
+            board.send(MotionEvent.ACTION_POINTER_UP or (1 shl 8), 30, end)
+            board.send(MotionEvent.ACTION_UP, 35, end.take(1))
+            assertEquals(2f, board.zoom, .001f)
+            assertTrue(pivot.distance(board.worldToScreen(pivot)) < .001f)
+            assertTrue((pivot + Vec(0f, 50f)).distance(board.worldToScreen(pivot + Vec(25f, 0f))) < .001f)
+            assertEquals(original, board.editor.page.elements)
+            assertEquals(revision, board.revision)
+        }
+        board.resetView()
+        board.undo()
+        assertTrue(board.editor.page.elements.isEmpty())
+    }
+
+    @Test
+    @Config(sdk = [29, 35], qualifiers = "mdpi")
+    fun backDuringPenPinchOrTwoStageShapeNeverNavigatesOrCommitsTheDraft() {
+        val board = board(800, 600)
+        val start = listOf(Vec(150f, 200f), Vec(250f, 200f))
+        val end = listOf(Vec(180f, 150f), Vec(410f, 240f))
+        board.send(MotionEvent.ACTION_DOWN, 0, start.take(1))
+        board.send(MotionEvent.ACTION_MOVE, 40, end.take(1))
+        assertTrue(board.cancelGestureForBack())
+        board.send(MotionEvent.ACTION_UP, 50, end.take(1))
+        assertFalse(board.cancelGestureForBack())
+        board.send(MotionEvent.ACTION_DOWN, 60, start.take(1))
+        board.send(MotionEvent.ACTION_POINTER_DOWN or (1 shl 8), 65, start)
+        board.send(MotionEvent.ACTION_MOVE, 80, end)
+        assertNotEquals(Affine.IDENTITY, board.editor.page.view)
+        assertTrue(board.cancelGestureForBack())
+        assertEquals(Affine.IDENTITY, board.editor.page.view)
+        board.send(MotionEvent.ACTION_UP, 90, end.take(1))
+        board.armShape(InkTool.CUBOID, false)
+        board.send(MotionEvent.ACTION_DOWN, 100, start.take(1))
+        board.send(MotionEvent.ACTION_MOVE, 130, end.takeLast(1))
+        board.send(MotionEvent.ACTION_UP, 160, end.takeLast(1))
+        assertTrue(board.cancelGestureForBack())
+        assertFalse(board.cancelGestureForBack())
+        assertFalse(board.canUndo)
+        assertTrue(board.editor.page.elements.isEmpty())
+    }
+
     @Test fun secondFingerTakesOverBeforeInkCommitAndKeepsPinchCenterFixed() {
         val board = board(800, 600)
         val a = Vec(300f, 300f)

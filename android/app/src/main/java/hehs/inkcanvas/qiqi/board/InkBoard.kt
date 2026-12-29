@@ -34,6 +34,7 @@ class InkBoard @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
         }
     internal var requireFullRegionSelection = true
     internal fun cancelSelectionGesture(): Boolean = input.cancelSelectionGesture()
+    internal fun cancelGestureForBack(): Boolean = input.cancelGestureForBack()
     internal val smartPreview = SmartScriptPreview(::postInvalidateOnAnimation)
     private var handwriting: BoardSmartScript? = null
     internal var smartScriptTiming: ((SmartScriptWorkTiming) -> Unit)? = null

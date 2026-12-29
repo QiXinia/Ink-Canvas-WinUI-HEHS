@@ -1,6 +1,7 @@
 package hehs.inkcanvas.qiqi
 
 import hehs.inkcanvas.qiqi.SettingsPage.*
+import hehs.inkcanvas.qiqi.board.BoardTransformCenter
 
 /** Every listed setting has an Android implementation or opens the relevant native editor. */
 internal fun BoardMenus.settingsRows(state: SettingsState, reopen: () -> Unit) = buildList {
@@ -89,9 +90,39 @@ internal fun BoardMenus.settingsRows(state: SettingsState, reopen: () -> Unit) =
             InkChoice(tr("controls.boardPenPalette.writingInk"), "PenPalette", board.fingerDraw) { finger(true) }
         )
     }
-    preference(TOUCH, "settings.touch.twoFingerZoom.title", "gesture.twoFingerZoom", true)
-    preference(TOUCH, "settings.touch.twoFingerTranslate.title", "gesture.twoFingerTranslate", true)
-    preference(TOUCH, "settings.touch.twoFingerRotateSelection.title", "gesture.twoFingerRotateSelection", true)
+    val pivotKey = "gesture.matrixTransformCenterPoint"
+    val pivotTitle = "settings.touch.transformCenter.title"
+    val twoFinger = "settings.touch.section.twoFinger"
+    fun gestureSwitch(key: String, default: Boolean) {
+        val name = "gesture.$key"
+        val title = "settings.touch.$key.title"
+        row(TOUCH, title, name, group = twoFinger) {
+            toggle(tr(title), prefs.getBoolean(name, default)) {
+                prefs.edit().putBoolean(name, it).apply()
+            }
+            if (key == "twoFingerRotateSelection") text(tr("settings.touch.twoFingerRotateSelection.note")).textSize = 12f
+        }
+    }
+    gestureSwitch("twoFingerZoom", true)
+    gestureSwitch("twoFingerTranslate", true)
+    gestureSwitch("twoFingerRotate", false)
+    row(TOUCH, pivotTitle, pivotKey, BoardTransformCenter.entries.joinToString(" ") { tr(it.title) }, group = twoFinger) {
+        val current = BoardTransformCenter.from(prefs.getInt(pivotKey, 0))
+        command(option(pivotTitle, "FitPage") {
+            host.sheet(tr(pivotTitle)) {
+                parent(reopen)
+                anchor = SheetAnchor.SETTINGS
+                for (center in BoardTransformCenter.entries) {
+                    command(InkChoice(tr(center.title), selected = center == current) {
+                        prefs.edit().putInt(pivotKey, center.code).apply()
+                        dismiss()
+                        reopen()
+                    })
+                }
+            }
+        }, subtitle = tr(current.title), opensMenu = true)
+    }
+    gestureSwitch("twoFingerRotateSelection", true)
 
     link(APPEARANCE, "settings.appearance.language.title", "KeyboardClassic", {
         val locale = prefs.getString("locale", null)
