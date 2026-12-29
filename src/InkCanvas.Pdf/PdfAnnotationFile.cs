@@ -223,7 +223,7 @@ public sealed class PdfAnnotationFile : IDisposable
             token.ThrowIfCancellationRequested();
             var page = document.Pages[index];
             if (!page.Elements.ContainsKey("/Annots")) continue;
-            var strokes = new List<InkStroke>();
+            var stamps = new List<IReadOnlyList<InkStroke>>();
             for (int a = page.Annotations.Count - 1; a >= 0; a--)
             {
                 token.ThrowIfCancellationRequested();
@@ -241,12 +241,16 @@ public sealed class PdfAnnotationFile : IDisposable
                             for (int i = 0; i < decoded.Count; i++) decoded[i].InkLayerIndex = indices[i];
                     }
                     PdfInkContours.Restore(annotation.Elements.GetDictionary("/InkCanvasContours"), decoded, token);
-                    strokes.AddRange(decoded);
+                    stamps.Add(decoded);
                     page.Annotations.Remove(annotation); any = true;
                 }
                 catch (Exception ex) when (ex is IOException or ArgumentException or OverflowException) { UnrecognizedInkPages++; }
             }
-            if (strokes.Count > 0) _stored[index] = InkStroke.InDrawingOrder(strokes.GroupBy(stroke => stroke.Id).Select(group => group.Last())).ToArray();
+            if (stamps.Count == 0) continue;
+            // Removal walks backward. Resolve edits in paint order without reversing samples inside a stamp.
+            stamps.Reverse();
+            var strokes = PdfInkIdentities.Restore(stamps, token);
+            if (strokes.Count > 0) _stored[index] = strokes;
         }
         return any;
     }
