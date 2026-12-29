@@ -1,7 +1,8 @@
 // Node 向量运行器专用：把 `@inkcanvas/core` 映射到 core HAR 的纯逻辑导出。
 // ArkTS 侧使用 harmony/core/Index.ets（oh-package main），本文件不参与 HAP 构建。
 export const MODULE: string = 'core';
-export { BoardArchive } from '../../harmony/core/src/main/ets/persistence/BoardArchive';
+export { BoardArchive, VerifiedBoardPdf } from '../../harmony/core/src/main/ets/persistence/BoardArchive';
+export type { BoardPdfVerifier } from '../../harmony/core/src/main/ets/persistence/BoardArchive';
 export { MAX_BOARD_BYTES, readBoardZip } from '../../harmony/core/src/main/ets/persistence/BoardZip';
 export { AI_CARD_CONTENT_TYPE } from '../../harmony/core/src/main/ets/assistant/PasteBackModel';
 export { FORMULA_MAX_EDITABLE, FORMULA_MAX_LENGTH } from '../../harmony/core/src/main/ets/assistant/FormulaSymbols';

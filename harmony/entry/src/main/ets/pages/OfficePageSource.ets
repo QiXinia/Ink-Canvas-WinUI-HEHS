@@ -63,6 +63,15 @@ export interface WordParagraphs {
   paragraphs: string[];
 }
 
+export const MAX_BOARD_PDF_TRANSFER: number = 24 * 1024 * 1024;
+
+interface BoardPdfReply {
+  ok?: boolean;
+  count?: number;
+  base64?: string;
+  length?: number;
+}
+
 // The static decoder is a last resort for an unavailable WebView/viewer only.
 class SlideViewerUnavailable extends Error {
   constructor(message: string) { super(message); }
@@ -229,6 +238,44 @@ export class OfficePageSource {
     await this.sendFile(records);
     const request = await this.invoke("courseware.pdfInk('stamp')");
     return this.base64.decodeSync(JSON.parse(await this.receive(request, 64 * 1024 * 1024 + 8)) as string);
+  }
+
+  async prepareBoardPdfPages(path: string, indices: number[]): Promise<boolean> {
+    const version = this.revision;
+    await this.sendFile(path, version);
+    this.requireCurrent(version);
+    const request = await this.invoke("courseware.pdfInk('prepareBoardPages'," + JSON.stringify(indices) + ')');
+    const reply = JSON.parse(await this.receive(request, 4096, 60000)) as BoardPdfReply;
+    this.requireCurrent(version);
+    return reply.ok === true && Number.isInteger(reply.count) && (reply.count ?? 0) > 0;
+  }
+
+  async takeBoardPdfPage(index: number, limit: number): Promise<Uint8Array | null> {
+    const version = this.revision;
+    const cap = Math.min(MAX_BOARD_PDF_TRANSFER, Math.floor(limit));
+    if (!Number.isInteger(index) || index < 0 || !Number.isFinite(cap) || cap <= 0) return null;
+    const request = await this.invoke('courseware.takeBoardPdfPage(' + index + ',' + cap + ')');
+    const output = JSON.parse(await this.receive(request, Math.ceil(cap / 3) * 4 + 4096, 60000)) as BoardPdfReply;
+    this.requireCurrent(version);
+    const length = output.length ?? 0;
+    const encoded = output.base64;
+    if (output.ok !== true || !Number.isInteger(length) || length <= 0 || length > cap ||
+      typeof encoded !== 'string' || encoded.length !== Math.ceil(length / 3) * 4) return null;
+    const bytes = this.base64.decodeSync(encoded);
+    return bytes.length === length ? bytes : null;
+  }
+
+  async validateBoardPdfPage(bytes: Uint8Array): Promise<boolean> {
+    if (bytes.length === 0 || bytes.length > MAX_BOARD_PDF_TRANSFER) return false;
+    const version = this.revision;
+    await this.waitUntilReady();
+    this.requireCurrent(version);
+    await this.sendBytes(bytes);
+    this.requireCurrent(version);
+    const request = await this.invoke("courseware.pdfInk('validateBoardPage',[])");
+    const reply = JSON.parse(await this.receive(request, 4096, 60000)) as BoardPdfReply;
+    this.requireCurrent(version);
+    return reply.ok === true;
   }
 
   async writePdfInk(path: string, metadata: string): Promise<Uint8Array> {

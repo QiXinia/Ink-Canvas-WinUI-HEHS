@@ -201,7 +201,9 @@ import { CoursewareRecovery } from '@inkcanvas/features';
 import { planBoardPaint } from '@inkcanvas/features';
 import type { BoardAsset, BoardPage, BoardPageInput, BoardPaintOrder, ElementGeometry } from '@inkcanvas/features';
 import { ReplayClock } from '@inkcanvas/core';
-import { BoardArchive, identityMatrix, matrixFromArray, Matrix3x2, multiplyMatrix, invertMatrix } from '@inkcanvas/core';
+import { BoardArchive, VerifiedBoardPdf, MAX_BOARD_PDF_BYTES, identityMatrix, matrixFromArray, Matrix3x2,
+  multiplyMatrix, invertMatrix } from '@inkcanvas/core';
+import type { BoardPdfVerifier } from '@inkcanvas/core';
 import { backgroundName, boardPaper, createDefaultPlotDefinition, plotInk, PLOT_WIDTH, PLOT_HEIGHT } from '@inkcanvas/features';
 import {
   boardNativeText, insertBoardFormula, editBoardFormula, moveBoardFormula, deleteBoardFormula, hitBoardFormula
@@ -226,7 +228,8 @@ import { picker, fileIo, fileUri } from '@kit.CoreFileKit';
 import { KeyCode } from '@kit.InputKit';
 import { promptAction, matrix4, componentSnapshot, window, screenshot } from '@kit.ArkUI';
 import { registerInkIconFonts } from './InkIconFonts';
-import { OfficeMedia, OfficePage, OfficePageSource, OFFICE_RENDERER_URL, officeRendererResource } from './OfficePageSource';
+import { OfficeMedia, OfficePage, OfficePageSource, OFFICE_RENDERER_URL, officeRendererResource,
+  MAX_BOARD_PDF_TRANSFER } from './OfficePageSource';
 import { encodeEnbFile, readEnbFile } from './EnbFiles';
 import { enbHasUnsupportedContent } from './EnbModel';
 import { CoursewarePdfSource, PDF_READER_URL, PdfWebBridge, pdfReaderResource } from './LocalPdfSource';
@@ -239,10 +242,12 @@ import { organizePdf, writeOfficePdf } from './OfficeOutput';
 import { renderBoardPagePng, writeBoardDocumentPdf } from './BoardVisualExport';
 import { savePickedDocument } from './DocumentSavePicker';
 import type { BoardVisualPage } from './BoardVisualExport';
-import { coursewareDataFingerprint } from '@inkcanvas/platform';
+import { coursewareDataFingerprint, documentDataSha256 } from '@inkcanvas/platform';
 import { PdfInkWriteRecord, pdfInkTransform, restorePdfPages, transformPdfInk } from './PdfEditableInk';
 import { encodePdfInk, MAX_BOARD_BYTES, StrokeAttributes } from '@inkcanvas/core';
 import { pdfBoardPage, pdfBoardTransform } from './PdfBoardImport';
+import { BoardPdfTileCache, renderBoardPdfPreview, withIsolatedBoardPdf } from './BoardPdfRuntime';
+import { boardPdfTile } from './BoardPdfViewport';
 import { DesktopMcpServer, DESKTOP_MCP_ENDPOINT } from '@inkcanvas/platform';
 import {
   GeometryConstruction, GEOMETRY_PROVIDER, constructionBoardStrokes, constructionPlacement, newConstruction, parseConstruction
@@ -344,6 +349,8 @@ interface BoardImageCacheEntry {
 interface BoardPaintFrame {
   ink: DrawCommand[];
   raster: CanvasRasterLayer[];
+  pdfAssets: Map<number, BoardAsset>;
+  lastRaster: CanvasRasterLayer[] | null;
 }
 
 interface BoardPaintCache {
@@ -735,6 +742,12 @@ struct Index {
   private boardNavigatorContentItems: number[][] = [];
   private boardNavigatorContentStrokes: number[][] = [];
   private boardArchive: BoardArchive | null = null;
+  @State private boardPdfRendererMounted: boolean = false;
+  @StorageProp('inkcanvasBoardPdfTiles') private boardPdfDiagnostics: boolean = false;
+  private boardPdfReported = new WeakSet<image.PixelMap>();
+  private boardPdfWorkBusy: boolean = false;
+  private boardPdfBridge: OfficePageSource = new OfficePageSource();
+  private boardPdfTiles: BoardPdfTileCache = new BoardPdfTileCache();
   @State boardFileBusy: boolean = false;
   @State activeInkLayer: number = 0;
   @State private layerHasInk: boolean = false;
@@ -1069,6 +1082,9 @@ struct Index {
     this.refreshMobilePluginTools();
     this.pdfBridge.sandboxDirectory = getContext(this).filesDir;
     this.mediaCache = new StorageService(getContext(this).cacheDir);
+    this.boardPdfTiles.initialize(getContext(this).cacheDir, () => {
+      if (this.boardOpen && !this.scanBackground) this.refreshScene();
+    });
     // 语言必须在其后任何 t() 之前装载：先读 Settings.json，再初始化助手库等文本。
     const settingsText = this.storage.readText('Settings.json');
     if (settingsText !== null) {
@@ -2202,6 +2218,14 @@ struct Index {
           .width('100%').height('100%').opacity(0)
           .javaScriptAccess(true)
           .fileAccess(false)
+          .onLoadIntercept(event => event.data.isMainFrame() && event.data.getRequestUrl() !== OFFICE_RENDERER_URL)
+          .onInterceptRequest(event => officeRendererResource(event.request.getRequestUrl()))
+          .hitTestBehavior(HitTestMode.None)
+      }
+      if (this.boardPdfRendererMounted) {
+        Web({ src: OFFICE_RENDERER_URL, controller: this.boardPdfBridge.controller })
+          .width('100%').height('100%').opacity(0)
+          .javaScriptAccess(true).fileAccess(false)
           .onLoadIntercept(event => event.data.isMainFrame() && event.data.getRequestUrl() !== OFFICE_RENDERER_URL)
           .onInterceptRequest(event => officeRendererResource(event.request.getRequestUrl()))
           .hitTestBehavior(HitTestMode.None)
@@ -4259,6 +4283,8 @@ struct Index {
     this.controller.CancelSmartScriptWork();
     this.controller.CancelRegionSelection();
     this.selectionModeOpen = false;
+    this.boardPdfTiles.reset();
+    if (this.boardPdfWorkBusy && this.mode === 'courseware' && this.pdfImportProgress) this.pdfImportCancelled = true;
     this.smartScriptRepaintOnShow = this.smartScriptFrameTimer >= 0 || this.controller.SmartScriptMorphs.active;
     this.stopSmartScriptPaint();
     this.stopDocumentScroll();
@@ -4286,6 +4312,7 @@ struct Index {
     this.inkCastForeground.setVisible(true);
     if (this.settingsOpen && this.settingsPage === SettingsPage.Extensions) void this.refreshEasyTierNetworks();
     this.scanBackground = false;
+    if (this.boardOpen) this.refreshScene();
     if (this.smartScriptRepaintOnShow) {
       this.smartScriptRepaintOnShow = false;
       this.refreshScene();
@@ -5758,6 +5785,47 @@ struct Index {
     } finally { await bitmap.release(); }
   }
 
+  private async prepareVectorBoardPages(input: string, pages: number[]): Promise<number> {
+    if (!input || this.openedPdfPassword.length > 0 || !this.pdfSource.canCopy || !this.pdfSource.allowsRecovery(input)) return 0;
+    const size = (await fileIo.stat(input)).size;
+    if (size <= 0 || size > MAX_PDF_DOCUMENT) return 0;
+    this.boardPdfRendererMounted = true;
+    if (size > MAX_DOCUMENT) return size;
+    return await this.boardPdfBridge.prepareBoardPdfPages(input, pages) ? size : 0;
+  }
+
+  private async vectorBoardPage(path: string, length: number, page: number, budget: number,
+    known: Map<string, VerifiedBoardPdf>): Promise<VerifiedBoardPdf | undefined> {
+    if (length <= 0 || budget <= 0 || this.pdfImportCancelled || this.scanBackground) return undefined;
+    const cache = getContext(this).cacheDir;
+    const limit = Math.min(budget, MAX_BOARD_PDF_TRANSFER);
+    try {
+      const bytes = length > MAX_DOCUMENT ? await withIsolatedBoardPdf(path, page, cache,
+        async (isolated: string): Promise<Uint8Array | null> => {
+          if (this.pdfImportCancelled || this.scanBackground) return null;
+          const ready = await this.boardPdfBridge.prepareBoardPdfPages(isolated, [0]);
+          return ready ? await this.boardPdfBridge.takeBoardPdfPage(0, limit) : null;
+        }) : await this.boardPdfBridge.takeBoardPdfPage(page, limit);
+      if (bytes === null || this.pdfImportCancelled || this.scanBackground) return undefined;
+      const sha256 = await documentDataSha256(bytes);
+      const saved = known.get(sha256);
+      if (saved !== undefined && saved.Bytes.length === bytes.length) return saved;
+      const source = await VerifiedBoardPdf.verify(bytes, sha256, async (data: Uint8Array): Promise<boolean> =>
+        this.boardPdfBridge.validateBoardPdfPage(data));
+      return source ?? undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  private async releaseBoardPdfBridge(): Promise<void> {
+    if (this.boardPdfRendererMounted) {
+      await this.boardPdfBridge.discard();
+      this.boardPdfRendererMounted = false;
+    }
+    this.boardPdfWorkBusy = false;
+  }
+
   private async importPdfPages(selected: number[], rotations: number[]): Promise<void> {
     if (this.mode !== 'courseware' || this.coursewareBusy || this.pdfExportBusy ||
       this.presentationWindowChanging || this.controller.ActiveStroke !== null) return;
@@ -5788,27 +5856,72 @@ struct Index {
     this.pdfImportCancelled = false;
     this.pdfImportProgress = t('modules.pdf.module.preparingPages');
     let inserted = false;
+    const extractVectors = !office && !this.boardPdfWorkBusy;
+    if (extractVectors) this.boardPdfWorkBusy = true;
     try {
       this.controller.FlushTouchLift();
       const area = this.boardArea();
       const prepared: BoardPageInput[] = [];
       let budget = this.remainingBoardBytes();
+      const vectors = this.collectBoardPdfSources();
+      let vectorBudget = MAX_BOARD_PDF_BYTES;
+      for (const source of vectors.values()) vectorBudget -= source.Bytes.length;
+      const importedVectors = new Set<string>();
+      let importedVectorBytes = 0;
+      const input = this.coursewareSourcePath;
+      let vectorInput = 0;
+      if (extractVectors && vectorBudget > 0) {
+        try { vectorInput = await this.prepareVectorBoardPages(input, selected); } catch {}
+      }
       const encoder = new util.Base64Helper();
       for (const page of selected) {
         if (this.pdfImportCancelled) return;
         const frame = office ? await this.officeSource.jpeg(page) : null;
         const size = frame === null ? this.pdfPageSizes[page] : [1000, 1000 * frame.height / frame.width];
         const transform = pdfBoardTransform(size[0], size[1], rotations[page] ?? 0, area.width, area.height, area.top);
-        const bytes = frame === null ? new Uint8Array(await this.renderBoardPdfImage(page)) : frame.data;
+        let vector = await this.vectorBoardPage(input, vectorInput, page,
+          Math.min(vectorBudget, budget - importedVectorBytes), vectors);
+        let preview: Uint8Array | null = null;
+        if (vector !== undefined && !this.pdfImportCancelled) {
+          preview = await renderBoardPdfPreview(vector, getContext(this).cacheDir);
+          const extra = vectors.has(vector.Sha256) ? 0 : vector.Bytes.length;
+          if (preview === null || preview.byteLength > budget) {
+            vector = undefined;
+            preview = null;
+          } else if (extra > 0) {
+            importedVectorBytes += extra;
+            vectorBudget -= extra;
+            vectors.set(vector.Sha256, vector);
+            importedVectors.add(vector.Sha256);
+          }
+        }
+        if (this.pdfImportCancelled) return;
+        const bytes = preview ?? (frame === null ? new Uint8Array(await this.renderBoardPdfImage(page)) : frame.data);
         if (this.pdfImportCancelled) return;
         budget -= bytes.byteLength;
         if (budget < 0) throw new Error(t('modules.pdf.module.importTooLarge'));
         if (bytes.byteLength === 0) throw new Error(t('app.pdf.renderPageFailed'));
         const title = t('modules.pdf.module.pageTitle', this.coursewareName, page + 1);
         prepared.push(pdfBoardPage(this.courseware.pageDocument(page), size, transform,
-          encoder.encodeToStringSync(bytes), title, () => util.generateRandomUUID()));
+          encoder.encodeToStringSync(bytes), title, () => util.generateRandomUUID(), vector));
         this.pdfImportProgress = t('modules.pdf.module.preparedProgress', prepared.length, selected.length);
         await new Promise<void>(resolve => setTimeout(resolve, 0));
+      }
+      // Required previews take precedence when the complete selection nearly fills the board.
+      if (importedVectorBytes > budget) {
+        const retained = new Set<string>();
+        for (const page of prepared) {
+          const asset = page.Images[0];
+          const source = asset.PdfSource;
+          if (source === undefined || !importedVectors.has(source.Sha256) || retained.has(source.Sha256)) continue;
+          if (source.Bytes.length > budget) {
+            asset.PdfSource = undefined;
+            asset.Metadata = undefined;
+          } else {
+            budget -= source.Bytes.length;
+            retained.add(source.Sha256);
+          }
+        }
       }
       if (this.pdfImportCancelled || (autoSave && !this.saveCoursewareBundle())) return;
       inserted = this.board.insertPagesAfterCurrent(prepared);
@@ -5816,6 +5929,7 @@ struct Index {
     } catch (error) {
       if (!this.pdfImportCancelled) promptAction.showToast({ message: (error as Error).message || t('modules.pdf.module.importFailed') });
     } finally {
+      if (extractVectors) await this.releaseBoardPdfBridge();
       this.pdfImportProgress = '';
       this.pdfExportBusy = false;
     }
@@ -6324,6 +6438,7 @@ struct Index {
 
   private releaseBoardPixelMaps(): void {
     this.boardPaintCache = null;
+    this.boardPdfTiles.reset();
     this.boardPixelMaps.forEach((entry: BoardImageCacheEntry) => {
       void entry.pixelMap.release().catch(() => {});
     });
@@ -6384,6 +6499,7 @@ struct Index {
 
   private remainingBoardBytes(): number {
     let budget = MAX_BOARD_BYTES;
+    for (const source of this.collectBoardPdfSources().values()) budget -= source.Bytes.length;
     const documents: BoardDocument[] = [this.mainBoard];
     if (this.sideBoard !== null) documents.push(this.sideBoard);
     for (const document of documents) {
@@ -6397,6 +6513,15 @@ struct Index {
       }
     }
     return budget;
+  }
+
+  private collectBoardPdfSources(): Map<string, VerifiedBoardPdf> {
+    const sources = new Map<string, VerifiedBoardPdf>();
+    this.mainBoard.collectPdfSources(this.mainBoard.Pages.map((_, i: number) => i), sources);
+    const side = this.sideBoard;
+    if (side !== null) side.collectPdfSources(side.Pages.map((_, i: number) => i), sources);
+    else this.boardArchive?.collectRetainedSidePdfSources(sources);
+    return sources;
   }
 
   // Respect the same Word save prompt when moving from a document to the board
@@ -7266,7 +7391,7 @@ struct Index {
     const animate = this.controller.DotAnimations.length > 0;
     const reusable = visible === null && !preview && !animate;
     if (reusable && cache.frame !== null && cache.smooth === this.inkSmoothEnabled) return cache.frame;
-    const frame: BoardPaintFrame = { ink: [], raster: [] };
+    const frame: BoardPaintFrame = { ink: [], raster: [], pdfAssets: new Map<number, BoardAsset>(), lastRaster: null };
     this.committedCommands.updateDocument(cache.document);
     const playback = new Map<string, InkStroke>();
     for (const stroke of visible ?? []) playback.set(stroke.Id, stroke);
@@ -7284,6 +7409,7 @@ struct Index {
       const asset = item.asset;
       const bitmap = this.decodeBoardAsset(asset);
       if (bitmap === null) continue;
+      if (asset.PdfSource !== undefined) frame.pdfAssets.set(frame.raster.length, asset);
       frame.raster.push({ Before: before[item.before], Pixels: bitmap, Left: asset.Left, Top: asset.Top,
         Width: asset.Width, Height: asset.Height, Alpha: Math.max(0, Math.min(1, asset.Opacity ?? 1)),
         Transform: asset.Transform?.slice() ?? null });
@@ -7295,7 +7421,51 @@ struct Index {
     return frame;
   }
 
-  private boardMorphPoses(frame: BoardPaintFrame, view: number[]): Map<number, DrawCommand> | null {
+  private boardPdfRaster(frame: BoardPaintFrame): CanvasRasterLayer[] {
+    this.boardPdfTiles.begin();
+    if (this.scanBackground || frame.pdfAssets.size === 0) {
+      this.boardPdfTiles.end();
+      return frame.raster;
+    }
+    const view = this.controller.ViewTransform;
+    const density = this.getUIContext().vp2px(1);
+    let layers: CanvasRasterLayer[] = frame.raster;
+    frame.pdfAssets.forEach((asset: BoardAsset, index: number): void => {
+      const source = asset.PdfSource;
+      if (source === undefined || source.Metadata !== asset.Metadata) return;
+      const layer = frame.raster[index];
+      const preview = layer.Pixels.getImageInfoSync().size;
+      const transform = layer.Transform === null ? identityMatrix() : matrixFromArray(layer.Transform);
+      const requested = boardPdfTile(layer.Left, layer.Top, layer.Width, layer.Height, transform,
+        view, this.windowWidth, this.windowHeight, density, preview.width, preview.height);
+      if (requested === null) return;
+      const refined = this.boardPdfTiles.tile(asset.Id, source, requested);
+      if (refined === null) return;
+      const crop = refined.tile;
+      if (DEBUG && this.boardPdfDiagnostics && !this.boardPdfReported.has(refined.pixels)) {
+        this.boardPdfReported.add(refined.pixels);
+        hilog.info(0, 'InkCanvasBoardPdf',
+          'stage=tile-selected previewWidth=%{public}d previewHeight=%{public}d tileWidth=%{public}d tileHeight=%{public}d',
+          preview.width, preview.height, crop.width, crop.height);
+      }
+      if (layers === frame.raster) layers = frame.raster.slice();
+      const previous = frame.lastRaster?.[index];
+      layers[index] = previous?.Pixels === refined.pixels ? previous :
+        { Before: layer.Before, Pixels: refined.pixels,
+          Left: layer.Left + crop.left * layer.Width, Top: layer.Top + crop.top * layer.Height,
+          Width: (crop.right - crop.left) * layer.Width, Height: (crop.bottom - crop.top) * layer.Height,
+          Alpha: layer.Alpha, Transform: layer.Transform };
+    });
+    this.boardPdfTiles.end();
+    const previous = frame.lastRaster;
+    if (previous !== null && layers.every((layer: CanvasRasterLayer, index: number) => layer === previous[index])) {
+      return previous;
+    }
+    frame.lastRaster = layers;
+    return layers;
+  }
+
+  private boardMorphPoses(frame: BoardPaintFrame, raster: CanvasRasterLayer[], view: number[]): Map<number, DrawCommand> | null {
     const morph = this.controller.SmartScriptMorphs;
     if (!morph.active || this.renderer === null) return null;
     const cache = this.boardPaintOrder();
@@ -7315,7 +7485,7 @@ struct Index {
       const index = indexes.get(target);
       if (index !== undefined) poses.set(index, sceneCommandForStroke(pose, this.inkSmoothEnabled));
     });
-    if (!this.renderer.prepareLocalMorph(frame.ink, frame.raster, view, poses)) {
+    if (!this.renderer.prepareLocalMorph(frame.ink, raster, view, poses)) {
       this.noteSmartScriptFrame(SmartScriptMorphEvent.Budget);
       this.stopSmartScriptPaint(false);
       return null;
@@ -8154,9 +8324,7 @@ struct Index {
     try {
       this.controller.FlushTouchLift();
       this.rememberBoardPage();
-      const bytes = entireBoard
-        ? this.captureBoardArchive()
-        : util.TextEncoder.create('utf-8').encodeInto(this.board.savePageJson(this.boardIndex));
+      const bytes = entireBoard ? this.captureBoardArchive() : this.captureCurrentBoardPage();
       const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
       if (!await savePickedDocument(context, { name: entireBoard ? 'board.icink' : 'page.icink', extension: '.icink',
         type: 'ICINK', output: bytes, original: null }, (destination: string) => this.confirmFileReplacement(destination),
@@ -8281,7 +8449,11 @@ struct Index {
       } else {
         const incoming = new BoardDocument();
         if (coursewareFileName(uris[0]).toLowerCase().endsWith('.enb')) incoming.loadPack(await readEnbFile(uris[0]));
-        else incoming.loadJson((await readBoardArchive(uris[0])).Json);
+        else {
+          const archive = await this.loadBoardWithPdfSources((verify: BoardPdfVerifier) => readBoardArchive(uris[0], verify));
+          incoming.loadJson(archive.Json);
+          incoming.attachPdfSources(archive);
+        }
         const current = this.board.Current;
         if (current.HasContent) {
           const confirm = await this.getUIContext().getPromptAction().showDialog({
@@ -8308,8 +8480,35 @@ struct Index {
     this.rememberBoardPage();
     const indices = this.mainBoard.Pages.map((_, index: number) => index);
     const side = this.sideBoard;
-    const sidePack = side?.toPack(side.Pages.map((_, index: number) => index));
-    return BoardArchive.save(this.mainBoard.toPack(indices), this.boardArchive, sidePack, side?.CurrentIndex ?? 0);
+    const sources = new Map<string, VerifiedBoardPdf>();
+    this.mainBoard.collectPdfSources(indices, sources);
+    const sideIndices = side?.Pages.map((_, index: number) => index) ?? [];
+    side?.collectPdfSources(sideIndices, sources);
+    const sidePack = side?.toPack(sideIndices);
+    return BoardArchive.save(this.mainBoard.toPack(indices), this.boardArchive, sidePack, side?.CurrentIndex ?? 0, sources);
+  }
+
+  private captureCurrentBoardPage(): Uint8Array {
+    const indices = [this.boardIndex];
+    const sources = new Map<string, VerifiedBoardPdf>();
+    this.board.collectPdfSources(indices, sources);
+    if (sources.size > 0) return BoardArchive.save(this.board.toPack(indices), null, undefined, 0, sources);
+    return util.TextEncoder.create('utf-8').encodeInto(this.board.savePageJson(this.boardIndex));
+  }
+
+  private async loadBoardWithPdfSources(load: (verify: BoardPdfVerifier) => Promise<BoardArchive>): Promise<BoardArchive> {
+    if (this.boardPdfWorkBusy) return await load(async (): Promise<boolean> => false);
+    this.boardPdfWorkBusy = true;
+    try {
+      return await load(async (bytes: Uint8Array, sha256: string): Promise<boolean> => {
+        if (bytes.length > MAX_BOARD_PDF_TRANSFER || this.scanBackground) return false;
+        if (await documentDataSha256(bytes) !== sha256 || this.scanBackground) return false;
+        this.boardPdfRendererMounted = true;
+        return await this.boardPdfBridge.validateBoardPdfPage(bytes) && !this.scanBackground;
+      });
+    } finally {
+      await this.releaseBoardPdfBridge();
+    }
   }
 
   private async openUink(path: string): Promise<void> {
@@ -8385,7 +8584,8 @@ struct Index {
     if (coursewareFileName(uri).toLowerCase().endsWith('.enb')) {
       return await this.applyBoardDocument(await this.readEnbBoard(uri), null);
     }
-    return await this.applyBoardArchive(await readBoardArchive(uri));
+    return await this.applyBoardArchive(await this.loadBoardWithPdfSources((verify: BoardPdfVerifier) =>
+      readBoardArchive(uri, verify)));
   }
 
   private async readEnbBoard(uri: string): Promise<BoardDocument> {
@@ -8432,6 +8632,7 @@ struct Index {
   private async applyBoardArchive(archive: BoardArchive): Promise<boolean> {
     const main = new BoardDocument();
     main.loadJson(archive.Json);
+    main.attachPdfSources(archive);
     return await this.applyBoardDocument(main, archive);
   }
 
@@ -8460,6 +8661,7 @@ struct Index {
       try {
         if (json) {
           side.loadJson(json);
+          if (this.boardArchive !== null) side.attachPdfSources(this.boardArchive);
           side.navigate(this.boardArchive?.SidePage ?? 0);
         }
       } catch (error) {
@@ -8532,7 +8734,8 @@ struct Index {
     if (this.libraryBusy || this.storage === null || this.librarySnapshots.indexOf(name) < 0) return;
     this.libraryBusy = true;
     try {
-      const archive = await readBoardArchive(this.storage.fullPathPublic('board-history/' + name));
+      const path = this.storage.fullPathPublic('board-history/' + name);
+      const archive = await this.loadBoardWithPdfSources((verify: BoardPdfVerifier) => readBoardArchive(path, verify));
       // Restore into the editor while keeping an independent copy of the state being replaced.
       const backupName = Date.now().toString() + '-' + util.generateRandomUUID().slice(0, 8) + '.icink';
       await saveLibraryBoard(this.storage.fullPathPublic('board-history'), backupName, this.captureBoardArchive());
@@ -8587,7 +8790,7 @@ struct Index {
     const directory = this.storage.fullPathPublic('board-library');
     await this.performBoardCloud(client, async (): Promise<void> => {
       const bytes = await client.download(file);
-      const archive = await decodeBoardArchive(bytes);
+      const archive = await this.loadBoardWithPdfSources((verify: BoardPdfVerifier) => decodeBoardArchive(bytes, verify));
       if (this.cloud !== client) return;
       const filename = file.name.slice(0, -6).replace(/[/\\\x00-\x1f]/g, '_').slice(0, 48);
       await saveLibraryBoard(directory, '云端-' + filename + '-' + util.generateRandomUUID().slice(0, 8) + '.icink', bytes);
@@ -8902,7 +9105,8 @@ struct Index {
   // 当前是否有会遮挡画布的模态弹窗/面板；为 true 时画布不接收任何触摸。
   // 画板模式（boardOpen）、PPT 模式、浮条折叠等非模态状态不在此列，画布照常可写。
   private overlayBlocksInk(): boolean {
-    return this.toolsOpen || this.libraryOpen || this.mobileSheet.length > 0 || this.inkCastPanelOpen || this.constructionOpen
+    return this.toolsOpen || this.selectionModeOpen || this.libraryOpen || this.mobileSheet.length > 0 ||
+      this.inkCastPanelOpen || this.constructionOpen
       || this.scanOpen || this.physicsLabOpen || this.plotOpen || this.formulaOpen || this.assistantLibraryOpen || this.assistantPicture.length > 0
       || this.assistantAttachBusy || this.cloudOpen || this.cloudWatchOpen || this.cloudScreenModal || this.toolPresetOpen
       || this.pdfOrganizerOpen || this.pdfExportBusy
@@ -9133,13 +9337,13 @@ struct Index {
 
   // 图片及旧版助教卡与原生公式共用屏幕到世界坐标的转换。取消拖动时恢复原几何。
   private routeBoardImageDrag(type: TouchType, id: number, x: number, y: number): boolean {
-    if (!this.boardOpen) {
+    if (!this.boardOpen || this.controller.Tool !== InkTool.Pan) {
+      this.finishImageDrag(false);
       return false;
     }
-    const tool = this.controller.Tool;
     if (type === TouchType.Down) {
       if (this.dragAsset !== null || this.formulaPointer >= 0 || this.boardFileBusy ||
-        tool !== InkTool.Pan || (this.assistantOpen && this.pointInAssistantCard(x, y))) {
+        (this.assistantOpen && this.pointInAssistantCard(x, y))) {
         return false;
       }
       const hit = this.hitBoardImage(x, y);
@@ -9310,8 +9514,8 @@ struct Index {
     if (this.boardOpen) {
       const frame = this.boardPaintFrame(playback?.VisibleStrokes ?? null, previewActive);
       committed = frame.ink;
-      raster = frame.raster;
-      poses = this.boardMorphPoses(frame, view);
+      raster = this.boardPdfRaster(frame);
+      poses = this.boardMorphPoses(frame, raster, view);
     } else if (!hiddenInk) {
       if (playback === null && !previewActive && this.controller.DotAnimations.length === 0) {
         committed = this.committedCommands.forDocument(document, this.inkSmoothEnabled, this.controller.LayerVersion);

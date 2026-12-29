@@ -132,7 +132,8 @@ export { parseIcink, stringifyIcink, icinkRoundtrip } from './src/main/ets/persi
 export type { IcinkStrokeSummary, IcinkPointRow } from './src/main/ets/persistence/IcinkCodec';
 export { parseBoardPack, stringifyBoardPack, boardRoundtrip, boardSlideId, boardSlideSize, boardImageFitsSlide }
   from './src/main/ets/persistence/BoardPackCodec';
-export { BoardArchive } from './src/main/ets/persistence/BoardArchive';
+export { BoardArchive, VerifiedBoardPdf, MAX_BOARD_PDF_BYTES, readBoardPdfReference } from './src/main/ets/persistence/BoardArchive';
+export type { BoardPdfVerifier } from './src/main/ets/persistence/BoardArchive';
 export { MAX_BOARD_BYTES, readBoardZip, writeBoardZip } from './src/main/ets/persistence/BoardZip';
 export type {
   BoardPackSummary,

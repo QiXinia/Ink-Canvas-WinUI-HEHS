@@ -34,7 +34,8 @@ export function isBoardZip(bytes: Uint8Array): boolean {
 }
 
 export async function readBoardZip(bytes: Uint8Array, inflate: InflateEntry, requiredPart: string = 'board.json',
-  maxBytes: number = MAX_BOARD_BYTES, maxEntries: number = 10000): Promise<Map<string, Uint8Array>> {
+  maxBytes: number = MAX_BOARD_BYTES, maxEntries: number = 10000,
+  optionalEntry: ((name: string) => boolean) | null = null): Promise<Map<string, Uint8Array>> {
   if (bytes.length > maxBytes || bytes.length < 22) {
     throw new Error('画板包大小无效');
   }
@@ -55,6 +56,7 @@ export async function readBoardZip(bytes: Uint8Array, inflate: InflateEntry, req
     throw new Error('画板包目录无效');
   }
   const entries = new Map<string, Uint8Array>();
+  const names = new Set<string>();
   let cursor = directory;
   let total = 0;
   for (let i = 0; i < count; i++) {
@@ -72,22 +74,26 @@ export async function readBoardZip(bytes: Uint8Array, inflate: InflateEntry, req
     const local = zip.getUint32(cursor + 42, true);
     cursor = nameEnd + zip.getUint16(cursor + 30, true) + zip.getUint16(cursor + 32, true);
     total += size;
-    if (cursor > end || local + 30 > directory || zip.getUint32(local, true) !== 0x04034b50 ||
-      (flags & 1) !== 0 || (method !== 0 && method !== 8) || total > maxBytes) {
+    if (cursor > end || local + 30 > directory || zip.getUint32(local, true) !== 0x04034b50 || total > maxBytes) {
       throw new Error('画板包含无效或不支持的 ZIP 条目');
     }
     const name = decoder.decodeToString(bytes.subarray(nameStart, nameEnd));
     const dataStart = local + 30 + zip.getUint16(local + 26, true) + zip.getUint16(local + 28, true);
-    if (name.length === 0 || entries.has(name) || dataStart + packed > directory ||
-      (method === 0 && packed !== size)) {
+    if (name.length === 0 || names.has(name) || dataStart + packed > directory) {
       throw new Error('画板包条目重复或长度无效');
     }
+    names.add(name);
     const data = bytes.subarray(dataStart, dataStart + packed);
-    const plain = method === 0 ? data : await inflate(data, size);
-    if (plain.length !== size || crc32(plain) !== crc) {
-      throw new Error('画板包校验失败');
+    try {
+      if ((flags & 1) !== 0 || (method !== 0 && method !== 8) || (method === 0 && packed !== size)) {
+        throw new Error('画板包含无效或不支持的 ZIP 条目');
+      }
+      const plain = method === 0 ? data : await inflate(data, size);
+      if (plain.length !== size || crc32(plain) !== crc) throw new Error('画板包校验失败');
+      entries.set(name, plain);
+    } catch (error) {
+      if (optionalEntry?.(name) !== true) throw error;
     }
-    entries.set(name, plain);
   }
   if (cursor !== end || (requiredPart.length > 0 && !entries.has(requiredPart))) {
     throw new Error('ZIP 包缺少有效的 ' + requiredPart);

@@ -3,6 +3,7 @@ import { readDocumentBuffer, writeDocumentBytes } from './DocumentIO';
 import { zlib } from '@kit.BasicServicesKit';
 import { util } from '@kit.ArkTS';
 import { BoardArchive, MAX_BOARD_BYTES, readBoardZip } from '@inkcanvas/core';
+import type { BoardPdfVerifier } from '@inkcanvas/core';
 
 async function inflateEntry(data: Uint8Array, size: number): Promise<Uint8Array> {
   const api = await zlib.createZip();
@@ -31,8 +32,8 @@ async function inflateEntry(data: Uint8Array, size: number): Promise<Uint8Array>
   }
 }
 
-export function decodeBoardArchive(bytes: Uint8Array): Promise<BoardArchive> {
-  return BoardArchive.load(bytes, inflateEntry);
+export function decodeBoardArchive(bytes: Uint8Array, verifyPdf: BoardPdfVerifier | null = null): Promise<BoardArchive> {
+  return BoardArchive.load(bytes, inflateEntry, verifyPdf);
 }
 
 export async function readOfficePackage(path: string, requiredPart: string): Promise<Map<string, Uint8Array>> {
@@ -60,13 +61,13 @@ export async function readBoardZipFile(path: string, maxFileBytes: number, maxEx
   }
 }
 
-export async function readBoardArchive(uri: string): Promise<BoardArchive> {
+export async function readBoardArchive(uri: string, verifyPdf: BoardPdfVerifier | null = null): Promise<BoardArchive> {
   const file = await fileIo.open(uri, fileIo.OpenMode.READ_ONLY);
   try {
     const size = (await fileIo.stat(file.fd)).size;
     if (size <= 0 || size > MAX_BOARD_BYTES) throw new Error('画板文件大小超出支持范围');
     const bytes = await readDocumentBuffer(file.fd, size, '未能读完整个画板');
-    return await decodeBoardArchive(new Uint8Array(bytes));
+    return await decodeBoardArchive(new Uint8Array(bytes), verifyPdf);
   } finally {
     await fileIo.close(file);
   }

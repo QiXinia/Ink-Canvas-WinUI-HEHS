@@ -17,7 +17,9 @@ import type {
   BoardPackSummary,
   BoardPageSummary,
   BoardAssetSummary,
-  BoardStrokeSummary
+  BoardStrokeSummary,
+  BoardArchive,
+  VerifiedBoardPdf
 } from '@inkcanvas/core';
 import { BoardElementHistory } from './BoardElementHistory';
 
@@ -34,6 +36,7 @@ export enum BoardBackground {
 
 export interface BoardAsset {
   Metadata?: string;
+  PdfSource?: VerifiedBoardPdf;
   IsPageBackground?: boolean;
   Id: string;
   Name: string;
@@ -482,6 +485,26 @@ export class BoardDocument {
     };
   }
 
+  attachPdfSources(archive: BoardArchive): void {
+    for (const page of this.Pages) {
+      for (const image of page.Images) {
+        const source = archive.getPdfSource(image.Metadata);
+        if (source === undefined) continue;
+        image.PdfSource = source;
+        image.Metadata = source.Metadata;
+      }
+    }
+  }
+
+  collectPdfSources(indices: number[], sources: Map<string, VerifiedBoardPdf>): void {
+    for (const index of indices) {
+      for (const image of this.Pages[index].Images) {
+        const source = image.PdfSource;
+        if (source !== undefined && source.Metadata === image.Metadata) sources.set(source.Sha256, source);
+      }
+    }
+  }
+
   saveBoardJson(): string {
     const indices: number[] = [];
     for (let i = 0; i < this.Pages.length; i++) {
@@ -591,6 +614,7 @@ export function cloneBoardAsset(asset: BoardAsset, newId: string): BoardAsset {
   return {
     Id: newId,
     Metadata: asset.Metadata,
+    PdfSource: asset.PdfSource,
     IsPageBackground: asset.IsPageBackground,
     Name: asset.Name,
     Data: asset.Data,

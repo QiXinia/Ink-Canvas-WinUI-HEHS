@@ -41,7 +41,8 @@ export type { CanvasRasterLayer } from './src/main/ets/rendering/CanvasInkRender
 export { InkCanvasSurface } from './src/main/ets/rendering/InkCanvasSurface';
 export { PdfPageSource } from './src/main/ets/pdf/PdfPageSource';
 export { PdfOpenResult } from './src/main/ets/pdf/PdfPageSource';
-export { coursewareFileName, coursewareFingerprint, coursewareDataFingerprint, importCoursewareFile } from './src/main/ets/storage/CoursewareFiles';
+export { coursewareFileName, coursewareFingerprint, coursewareDataFingerprint, documentDataSha256,
+  importCoursewareFile } from './src/main/ets/storage/CoursewareFiles';
 export {
   writeAnnotatedPdf,
   readPdfGeometries,

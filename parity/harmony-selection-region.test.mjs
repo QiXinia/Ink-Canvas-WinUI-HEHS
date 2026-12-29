@@ -148,6 +148,14 @@ test('neither rectangle nor lasso drags an unselected image on its first touch',
   }
 });
 
+test('the mode popover blocks the canvas and legacy image dragging requires Pan through release', () => {
+  const host = readFileSync(new URL('../harmony/entry/src/main/ets/pages/Index.ets', import.meta.url), 'utf8');
+  const guards = host.slice(host.indexOf('private overlayBlocksInk()'), host.indexOf('private handleTouch('));
+  assert.match(guards, /this\.selectionModeOpen/);
+  const drag = host.slice(host.indexOf('private routeBoardImageDrag('), host.indexOf('private finishImageDrag('));
+  assert.match(drag, /if \(!this\.boardOpen \|\| this\.controller\.Tool !== InkTool\.Pan\) \{\s*this\.finishImageDrag\(false\)/);
+});
+
 test('region preferences retain defaults and round-trip using Windows setting names', () => {
   const settings = parseSettings('{}');
   assert.equal(settings.canvas.selectionMode, 0);

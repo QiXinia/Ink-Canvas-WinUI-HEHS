@@ -35,6 +35,8 @@ export default class EntryAbility extends UIAbility {
     if (!DEBUG) return;
     const enabled = want.parameters?.['inkcanvasSmartScriptFrames'];
     if (typeof enabled === 'boolean') AppStorage.setOrCreate('inkcanvasSmartScriptFrames', enabled);
+    const tiles = want.parameters?.['inkcanvasBoardPdfTiles'];
+    if (typeof tiles === 'boolean') AppStorage.setOrCreate('inkcanvasBoardPdfTiles', tiles);
   }
 
   private receiveDocument(want: Want): boolean {

@@ -149,7 +149,7 @@ function handler(name) {
 }
 const handlers = ['canReceiveDocument', 'workspaceHasContent', 'writingInProgress', 'receiveDocument', 'onBackPress', 'showStart',
   'writingLayout', 'writingCommand', 'reflowWriting', 'switchWritingBar', 'setWritingSize', 'closeSettingsPage',
-  'chooseShape', 'chooseBoardColor', 'toolOptions', 'activeEraserDiameter', 'changeEraserDiameter',
+  'chooseShape', 'chooseBoardColor', 'toolOptions', 'tapSelectionTool', 'activeEraserDiameter', 'changeEraserDiameter',
   'changeFingerPan',
   'handleKey', 'openBoard', 'exitBoard', 'syncBoard', 'applyInkColor', 'toggleSideBoard', 'rememberBoardPage', 'canReplaceCourseware',
   'startCourseware', 'exitCourseware', 'openPdfCourseware', 'loadPdfCourseware', 'openCourseware', 'cancelCoursewarePassword',
@@ -160,7 +160,7 @@ const handlers = ['canReceiveDocument', 'workspaceHasContent', 'writingInProgres
   'toolAvailable', 'handleAction', 'handleMobileCommand', 'leaveMobileSheet', 'handleBoardCommand', 'clampBarToWindow', 'switchBoardLayer',
   'addBoardLayer', 'syncBoardLayers', 'confirmLayerRemoval', 'askDecision', 'finishDecision',
   'zoomCourseware', 'fitCourseware', 'routeDocumentTouch', 'moveDocument', 'stopDocumentScroll', 'openPageOrganizer',
-  'boardNavigate', 'remainingBoardBytes', 'boardBackgroundColor', 'previewBoardPage', 'setBoardPaper', 'hasBoardGrid'];
+  'boardNavigate', 'remainingBoardBytes', 'collectBoardPdfSources', 'boardBackgroundColor', 'previewBoardPage', 'setBoardPaper', 'hasBoardGrid'];
 const pageSource = compile('class TestPage {\n' + handlers.map(handler).join('\n') + '\n}');
 const pdfWriter = local('harmony/platform/src/main/ets/pdf/PdfAnnotationWriter.ets');
 const placement = pdfWriter.slice(pdfWriter.indexOf('function containPlacement('), pdfWriter.indexOf('\n}', pdfWriter.indexOf('function containPlacement(')) + 2);
@@ -191,6 +191,7 @@ function page(kit = {}) {
   Object.assign(p, {
     toasts, deleted, mode: 'annotate', boardOpen: false, sideBoardOpen: false, board: mainBoard, mainBoard,
     sideBoard: null, controller, annotateDocument, courseware: new CoursewareSession(), selectedId: 'pen',
+    boardPdfTiles: { reset: noop },
     storage: { delete: file => deleted.push(file), fullPathPublic: file => '/sandbox/' + file },
     incomingCourseware: '', barPointerId: -1, formulaPointer: -1, dragAsset: null, coursewareReturn: null,
     getUIContext: () => ({ getHostContext: () => context }), updatePdfHighlights: noop,

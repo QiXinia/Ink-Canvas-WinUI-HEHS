@@ -1,4 +1,5 @@
 import { InkDocument, InkStroke, Matrix3x2, matrixToArray } from '@inkcanvas/core';
+import type { VerifiedBoardPdf } from '@inkcanvas/core';
 import type { BoardAsset, BoardPageInput } from '@inkcanvas/features';
 import { transformPdfInk } from './PdfEditableInk';
 
@@ -21,9 +22,10 @@ export function pdfBoardTransform(width: number, height: number, rotation: numbe
 }
 
 export function pdfBoardPage(document: InkDocument, size: number[], transform: Matrix3x2, image: string,
-  title: string, id: () => string): BoardPageInput {
+  title: string, id: () => string, vector?: VerifiedBoardPdf): BoardPageInput {
   const backdrop: BoardAsset = {
     Id: id(), Name: title + '.jpg', Data: image, ContentType: 'image/jpeg',
+    Metadata: vector?.Metadata, PdfSource: vector,
     Left: 0, Top: 0, Width: size[0], Height: size[1], LayerOrder: 0, Opacity: 1, Transform: matrixToArray(transform)
   };
   const groups = new Map<string, string>();

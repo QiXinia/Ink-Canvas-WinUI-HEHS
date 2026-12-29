@@ -20,6 +20,80 @@ const encoder = util.TextEncoder.create('utf-8');
 const decoder = util.TextDecoder.create('utf-8');
 const base64 = new util.Base64Helper();
 
+export const MAX_BOARD_PDF_BYTES: number = 200 * 1024 * 1024;
+const PDF_SOURCE_PREFIX = 'inkcanvas.pdf-page.v1:';
+const PDF_SOURCE_ENTRY = /^pdf-source\/[0-9a-f]{64}\.pdf$/;
+const PDF_SOURCE_DIGEST = /^[0-9a-f]{64}$/;
+
+export interface BoardPdfReference {
+  sha256: string;
+  length: number;
+}
+export type BoardPdfVerifier = (bytes: Uint8Array, sha256: string) => Promise<boolean>;
+
+export function readBoardPdfReference(metadata: string | undefined): BoardPdfReference | null {
+  if (!metadata?.startsWith(PDF_SOURCE_PREFIX) || metadata.length > 160) return null;
+  try {
+    const value = JSON.parse(metadata.slice(PDF_SOURCE_PREFIX.length)) as BoardPdfReference;
+    if (value === null || typeof value.sha256 !== 'string' || !PDF_SOURCE_DIGEST.test(value.sha256) ||
+      !Number.isInteger(value.length) || value.length <= 0 || value.length > MAX_BOARD_PDF_BYTES ||
+      Object.keys(value).length !== 2) return null;
+    return value;
+  } catch {
+    return null;
+  }
+}
+
+export class VerifiedBoardPdf {
+  readonly Sha256: string;
+  readonly Bytes: Uint8Array;
+
+  private constructor(sha256: string, bytes: Uint8Array) {
+    this.Sha256 = sha256;
+    this.Bytes = bytes;
+  }
+
+  get Metadata(): string {
+    const reference: BoardPdfReference = { sha256: this.Sha256, length: this.Bytes.length };
+    return PDF_SOURCE_PREFIX + JSON.stringify(reference);
+  }
+
+  static async verify(bytes: Uint8Array, sha256: string, verifier: BoardPdfVerifier): Promise<VerifiedBoardPdf | null> {
+    if (bytes.length < 8 || bytes.length > MAX_BOARD_PDF_BYTES || !PDF_SOURCE_DIGEST.test(sha256) ||
+      bytes[0] !== 37 || bytes[1] !== 80 || bytes[2] !== 68 || bytes[3] !== 70 || bytes[4] !== 45) return null;
+    try {
+      return await verifier(bytes, sha256) ? new VerifiedBoardPdf(sha256, bytes) : null;
+    } catch {
+      return null;
+    }
+  }
+}
+
+function pdfEntry(sha256: string): string {
+  return 'pdf-source/' + sha256 + '.pdf';
+}
+
+function imageEntries(pages: Manifest[]): Manifest[] {
+  const result: Manifest[] = [];
+  for (const page of pages) {
+    const images = page['Images'] as Manifest[] | undefined;
+    if (!Array.isArray(images)) continue;
+    for (const image of images) {
+      if (image !== null && typeof image === 'object') result.push(image);
+    }
+  }
+  return result;
+}
+
+function pdfReference(asset: Manifest): BoardPdfReference | null {
+  const metadata = asset['Metadata'];
+  if (typeof metadata !== 'string' || !metadata.startsWith(PDF_SOURCE_PREFIX)) return null;
+  const mime = asset['ContentType'];
+  const reference = mime === 'image/png' || mime === 'image/jpeg' ? readBoardPdfReference(metadata) : null;
+  if (reference === null) delete asset['Metadata'];
+  return reference;
+}
+
 export class BoardArchive {
   readonly Json: string;
   readonly SideJson: string | null;
@@ -27,9 +101,12 @@ export class BoardArchive {
   private readonly sideBoard: Object | undefined;
   private readonly sideBlobs: BlobReference[] = [];
   private readonly retained: Map<string, Uint8Array> = new Map<string, Uint8Array>();
+  private readonly pdfSources: Map<string, VerifiedBoardPdf>;
 
-  private constructor(json: string, manifest: Manifest, entries: Map<string, Uint8Array>) {
+  private constructor(json: string, manifest: Manifest, entries: Map<string, Uint8Array>,
+    pdfSources: Map<string, VerifiedBoardPdf> = new Map<string, VerifiedBoardPdf>()) {
     this.Json = json;
+    this.pdfSources = pdfSources;
     this.sideBoard = manifest['SideBoard'] ?? undefined;
     const side = this.sideBoard as Manifest | undefined;
     const pages = side?.['Pages'];
@@ -56,9 +133,26 @@ export class BoardArchive {
     }
   }
 
-  static async load(bytes: Uint8Array, inflate: InflateEntry): Promise<BoardArchive> {
+  getPdfSource(metadata: string | undefined): VerifiedBoardPdf | undefined {
+    const reference = readBoardPdfReference(metadata);
+    if (reference === null) return undefined;
+    const source = this.pdfSources.get(reference.sha256);
+    return source?.Bytes.length === reference.length ? source : undefined;
+  }
+
+  collectRetainedSidePdfSources(sources: Map<string, VerifiedBoardPdf>): void {
+    const side = this.sideBoard as Manifest | undefined;
+    const pages = side?.['Pages'] as Manifest[] | undefined;
+    for (const asset of imageEntries(Array.isArray(pages) ? pages : [])) {
+      const source = this.getPdfSource(asset['Metadata'] as string | undefined);
+      if (source !== undefined) sources.set(source.Sha256, source);
+    }
+  }
+
+  static async load(bytes: Uint8Array, inflate: InflateEntry, verifyPdf: BoardPdfVerifier | null = null): Promise<BoardArchive> {
     const zipped = isBoardZip(bytes);
-    const entries = zipped ? await readBoardZip(bytes, inflate) : new Map<string, Uint8Array>();
+    const entries = zipped ? await readBoardZip(bytes, inflate, 'board.json', MAX_BOARD_BYTES, 10000,
+      (name: string) => PDF_SOURCE_ENTRY.test(name)) : new Map<string, Uint8Array>();
     const content = zipped ? entries.get('board.json') as Uint8Array : bytes;
     const text = decoder.decodeToString(content).replace(/^\uFEFF/, '');
     const manifest = JSON.parse(text) as Manifest;
@@ -112,11 +206,31 @@ export class BoardArchive {
         }
       }
     }
-    return new BoardArchive(JSON.stringify(manifest), manifest, entries);
+    const pdfSources = new Map<string, VerifiedBoardPdf>();
+    const checked = new Set<string>();
+    let pdfSize = 0;
+    const imageAssets = imageEntries(pages.concat(Array.isArray(sidePages) ? sidePages : []));
+    for (const asset of imageAssets) {
+      const reference = pdfReference(asset);
+      if (reference === null) continue;
+      const data = entries.get(pdfEntry(reference.sha256));
+      if (data?.length === reference.length && verifyPdf !== null && !checked.has(reference.sha256)) {
+        checked.add(reference.sha256);
+        if (pdfSize + data.length <= MAX_BOARD_PDF_BYTES) {
+          const source = await VerifiedBoardPdf.verify(data, reference.sha256, verifyPdf);
+          if (source !== null) {
+            pdfSources.set(reference.sha256, source);
+            pdfSize += data.length;
+          }
+        }
+      }
+      if (pdfSources.get(reference.sha256)?.Bytes.length !== reference.length) delete asset['Metadata'];
+    }
+    return new BoardArchive(JSON.stringify(manifest), manifest, entries, pdfSources);
   }
 
   static save(pack: BoardPackSummary, prior: BoardArchive | null = null,
-    sidePack?: BoardPackSummary, sidePage: number = 0): Uint8Array {
+    sidePack?: BoardPackSummary, sidePage: number = 0, currentPdfSources?: Map<string, VerifiedBoardPdf>): Uint8Array {
     const entries = new Map<string, Uint8Array>();
     prior?.retained.forEach((data: Uint8Array, name: string): void => {
       if (sidePack === undefined || !name.startsWith('media/')) entries.set(name, data);
@@ -173,9 +287,45 @@ export class BoardArchive {
       }
       manifest['SideBoard'] = retainedSide;
     }
-    if (manifest['SideBoard'] !== undefined || pack.Pages.some(page => page.SlideId !== undefined || page.SlideSize !== undefined ||
+    const savedSide = manifest['SideBoard'] as Manifest | undefined;
+    const savedSidePages = savedSide?.['Pages'] as Manifest[] | undefined;
+    if (savedSide !== undefined || pack.Pages.some(page => page.SlideId !== undefined || page.SlideSize !== undefined ||
       (page.TextObjects?.length ?? 0) > 0 || (page.FormulaObjects?.length ?? 0) > 0)) manifest['Version'] = 4;
     manifest['Blobs'] = blobs;
+    // The ZIP stores all entries uncompressed. Reserve its directory, metadata,
+    // and every required entry before spending any space on the optional PDFs.
+    let remaining: number | null = null;
+    const savedPdf = new Set<string>();
+    let pdfSize = 0;
+    for (const asset of imageEntries(mainPages.concat(Array.isArray(savedSidePages) ? savedSidePages : []))) {
+      const reference = pdfReference(asset);
+      if (reference === null) continue;
+      const source = currentPdfSources?.get(reference.sha256) ?? prior?.getPdfSource(asset['Metadata'] as string);
+      if (source === undefined || source.Sha256 !== reference.sha256 || source.Bytes.length !== reference.length) {
+        delete asset['Metadata'];
+        continue;
+      }
+      if (!savedPdf.has(reference.sha256)) {
+        if (remaining === null) {
+          let required = 22 + 76 + 2 * 'board.json'.length + encoder.encodeInto(JSON.stringify(manifest)).length;
+          entries.forEach((bytes: Uint8Array, path: string): void => {
+            required += bytes.length + 76 + 2 * encoder.encodeInto(path).length;
+          });
+          remaining = MAX_BOARD_BYTES - required;
+        }
+        const size = source.Bytes.length;
+        const path = pdfEntry(reference.sha256);
+        const zipSize = size + 76 + 2 * path.length;
+        if (pdfSize + size > MAX_BOARD_PDF_BYTES || zipSize > remaining || entries.size >= 9999) {
+          delete asset['Metadata'];
+          continue;
+        }
+        entries.set(path, source.Bytes);
+        remaining -= zipSize;
+        pdfSize += size;
+        savedPdf.add(reference.sha256);
+      }
+    }
     entries.set('board.json', encoder.encodeInto(JSON.stringify(manifest)));
     return writeBoardZip(entries);
   }

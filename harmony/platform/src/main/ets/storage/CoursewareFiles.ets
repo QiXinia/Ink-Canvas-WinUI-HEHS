@@ -27,11 +27,22 @@ export async function importCoursewareFile(uri: string, destination: string, fin
 
 // Match the fingerprint of an imported copy even when its provider only grants write access.
 export async function coursewareDataFingerprint(bytes: Uint8Array): Promise<string> {
+  return encodeKey(await digestDocumentData(bytes));
+}
+
+export async function documentDataSha256(bytes: Uint8Array): Promise<string> {
+  const digest = await digestDocumentData(bytes);
+  let hex = '';
+  for (const value of digest) hex += value.toString(16).padStart(2, '0');
+  return hex;
+}
+
+async function digestDocumentData(bytes: Uint8Array): Promise<Uint8Array> {
   const digest = cryptoFramework.createMd('SHA256');
   for (let offset = 0; offset < bytes.length; offset += 256 * 1024) {
     await digest.update({ data: bytes.subarray(offset, offset + 256 * 1024) });
   }
-  return encodeKey((await digest.digest()).data);
+  return (await digest.digest()).data;
 }
 
 function encodeKey(data: Uint8Array): string {
