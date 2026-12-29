@@ -9,7 +9,7 @@ using Rect = InkCanvas.Core.Ink.Rect;
 namespace InkCanvas.Ink.Rendering;
 
 /// <summary>Decodes each image once and shares its bitmap or SVG document between frames and clones.</summary>
-public sealed class ImageSceneRenderer : IDisposable
+public sealed partial class ImageSceneRenderer : IDisposable
 {
     private sealed class Entry : IDisposable
     {
@@ -83,10 +83,24 @@ public sealed class ImageSceneRenderer : IDisposable
                 return;
             }
             session.Transform = frame.Transform * view;
-            session.DrawImage(entry.Bitmap,
-                new Windows.Foundation.Rect(frame.Bounds.Left, frame.Bounds.Top, frame.Bounds.Width, frame.Bounds.Height),
-                new Windows.Foundation.Rect(0, 0, entry.Bitmap.Size.Width, entry.Bitmap.Size.Height),
-                Math.Clamp(image.Opacity, 0, 1), CanvasImageInterpolation.Linear);
+            float imageOpacity = Math.Clamp(image.Opacity, 0, 1);
+            var pdf = GetPdfSlice(session.Device, image, view, viewport, entry.Bitmap);
+            using (var layer = pdf is null ? null : session.CreateLayer(imageOpacity))
+            {
+                session.DrawImage(entry.Bitmap,
+                    new Windows.Foundation.Rect(frame.Bounds.Left, frame.Bounds.Top, frame.Bounds.Width, frame.Bounds.Height),
+                    new Windows.Foundation.Rect(0, 0, entry.Bitmap.Size.Width, entry.Bitmap.Size.Height),
+                    pdf is null ? imageOpacity : 1, CanvasImageInterpolation.Linear);
+                if (pdf is { } slice)
+                {
+                    var crop = slice.Area;
+                    session.DrawImage(slice.Bitmap, new Windows.Foundation.Rect(
+                            frame.Bounds.Left + crop.X * frame.Bounds.Width, frame.Bounds.Top + crop.Y * frame.Bounds.Height,
+                            crop.Width * frame.Bounds.Width, crop.Height * frame.Bounds.Height),
+                        new Windows.Foundation.Rect(0, 0, slice.Bitmap.Size.Width, slice.Bitmap.Size.Height),
+                        1, CanvasImageInterpolation.Linear);
+                }
+            }
             var annotations = image.ImageAnnotations;
             if (annotations.Count == 0) return;
             using var annotationOpacity = session.CreateLayer(Math.Clamp(image.Opacity, 0, 1));
@@ -106,6 +120,7 @@ public sealed class ImageSceneRenderer : IDisposable
 
     public void TrimOutsideViewport(InkController controller, Matrix3x2 view, Rect viewport)
     {
+        TrimPdfSlices(controller, view, viewport);
         long bytes = CachedBitmapBytes;
         if (_images.Count <= WarmImageCount && bytes <= WarmBitmapBytes) return;
         var visible = Images(controller).Where(image => IsNearViewport(image, view, viewport))
@@ -213,6 +228,7 @@ public sealed class ImageSceneRenderer : IDisposable
 
     public void Clear()
     {
+        ClearPdfSlices();
         foreach (var entry in _images.Values)
         {
             entry.Dispose();

@@ -44,6 +44,7 @@ public static class PdfDiagnostics
         {
             string source = Path.Combine(directory, "classroom.pdf"), saved = Path.Combine(directory, "annotations.pdf");
             CreateFixture(source, 6);
+            CreateVectorFixture(Path.Combine(directory, "portable-vector-source.pdf"));
             var inks = CreateInk();
             Dictionary<int, IReadOnlyList<InkStroke>> fixtureInk = null;
             using (var file = await PdfAnnotationFile.OpenAsync(source))
@@ -1241,6 +1242,41 @@ public static class PdfDiagnostics
             }
         }
         document.Save(path);
+    }
+
+    private static void CreateVectorFixture(string path)
+    {
+        using var document = new PdfSharp.Pdf.PdfDocument();
+        for (int index = 1; index <= 2; index++)
+        {
+            var page = document.AddPage();
+            page.Width = XUnit.FromPoint(540);
+            page.Height = XUnit.FromPoint(660);
+            var font = new PdfDictionary(document);
+            font.Elements.SetName("/Type", "/Font");
+            font.Elements.SetName("/Subtype", "/Type1");
+            font.Elements.SetName("/BaseFont", "/Helvetica");
+            document.Internals.AddObject(font);
+            var fonts = new PdfDictionary(document);
+            fonts.Elements["/F1"] = font.Reference;
+            var resources = new PdfDictionary(document);
+            resources.Elements["/Font"] = fonts;
+            page.Elements["/Resources"] = resources;
+            var content = new StringBuilder($"BT /F1 25 Tf 54 580 Td (Portable vector page {index}) Tj ET\n" +
+                "0.08 0.32 0.62 rg 54 330 432 170 re f\n0.05 0.51 0.42 RG 0.35 w\n");
+            for (int line = 0; line < 100; line++) content.Append($"{54 + line * 4} 120 m {54 + line * 4} 272 l S\n");
+            page.Contents.AppendContent().CreateStream(Encoding.ASCII.GetBytes(content.ToString()));
+        }
+        document.Save(path);
+    }
+
+    public static bool VerifyVectorFixtureExport(string path)
+    {
+        using var pdf = PdfSharp.Pdf.IO.PdfReader.Open(path, PdfSharp.Pdf.IO.PdfDocumentOpenMode.Import);
+        var objects = pdf.Internals.GetAllObjects().OfType<PdfDictionary>().ToArray();
+        return objects.Any(item => item.Elements.GetName("/Subtype") == "/Form" && item.Stream is not null &&
+                Encoding.ASCII.GetString(item.Stream.UnfilteredValue).Contains("Portable vector page 2", StringComparison.Ordinal)) &&
+            !objects.Any(item => item.Elements.GetName("/Subtype") == "/Image");
     }
     internal static async Task<CanvasBitmap> BitmapAsync(byte[] bytes, CanvasDevice device)
     {

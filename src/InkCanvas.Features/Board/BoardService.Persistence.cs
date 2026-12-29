@@ -151,6 +151,8 @@ public sealed partial class BoardService
                     var blobs = new Dictionary<byte[], string>(ReferenceEqualityComparer.Instance);
                     await WritePages(model.Pages, null);
                     if (model.SideBoard is { } side) await WritePages(side.Pages, "side");
+                    await WritePdfPageSourcesAsync(archive, model.SideBoard is { } withSide
+                        ? model.Pages.Concat(withSide.Pages) : model.Pages, cancellationToken).ConfigureAwait(false);
 
                     async Task WritePages(List<BoardPageFile> pages, string scope)
                     {
@@ -446,6 +448,8 @@ public sealed partial class BoardService
         }
         if (firstPageOnly) model.Pages = new() { model.Pages[0] };
         var validatedPages = firstPageOnly || model.SideBoard is null ? model.Pages : model.Pages.Concat(model.SideBoard.Pages);
+        if (!previewPage.HasValue && !visualMetadataOnly)
+            await ReadPdfPageSourcesAsync(entries, validatedPages, cancellationToken).ConfigureAwait(false);
         foreach (var page in previewPage.HasValue || visualMetadataOnly ? Enumerable.Empty<BoardPageFile>() : validatedPages)
             if (page.Images.Any(image => !IsValidImage(image)) || page.Media.Any(media => !IsValidMedia(media)))
                 throw new InvalidDataException("画板包中的媒体数据不完整。");

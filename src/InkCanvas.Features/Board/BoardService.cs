@@ -26,7 +26,19 @@ public sealed class BoardImageAsset : System.Text.Json.Serialization.IJsonOnDese
     public long? LayerOrder { get; set; }
     public string Name { get; set; } = "Image";
     public byte[] Data { get; set; } = Array.Empty<byte>();
-    public string Metadata { get; set; } = "";
+    private string _metadata = "";
+    public string Metadata
+    {
+        get => _metadata;
+        set
+        {
+            _metadata = value;
+            PdfPageReference = Core.Imaging.BoardPdfPageReference.Parse(value);
+        }
+    }
+    internal Core.Imaging.BoardPdfPageReference PdfPageReference { get; private set; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Core.Imaging.BoardPdfPage PdfPageSource { get; set; }
     public string ContentType { get; set; } = "image/png";
     private float? _left, _top;
     private bool? _isPageBackground;
@@ -66,6 +78,7 @@ public sealed class BoardImageAsset : System.Text.Json.Serialization.IJsonOnDese
         Data = copyData ? Data.ToArray() : Data,
         ContentType = ContentType,
         Metadata = Metadata,
+        PdfPageSource = PdfPageSource,
         Left = Left,
         Top = Top,
         Width = Width,

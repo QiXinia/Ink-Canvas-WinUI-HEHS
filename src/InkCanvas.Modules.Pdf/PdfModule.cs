@@ -2,10 +2,12 @@ using InkCanvas.Extensibility;
 using System.Numerics;
 using InkCanvas.Controls.Lifecycle;
 using InkCanvas.Core.Ink;
+using InkCanvas.Core.Imaging;
 using InkCanvas.Core.Localization;
 using InkCanvas.Features.Board;
 using InkCanvas.Host.Contracts;
 using InkCanvas.Ink;
+using InkCanvas.Ink.Rendering;
 using InkCanvas.Pdf;
 using InkCanvas.Controls.Theming;
 using Microsoft.Graphics.Canvas;
@@ -23,6 +25,8 @@ public sealed class PdfModule : IApplicationModule
         _service = new PdfWorkspaceService(context.GetService<IDocumentWorkspaceHost>());
         _service.ConfigureReadingProgress();
         context.RegisterCleanup(_service.Dispose);
+        context.RegisterCleanup(BoardPdfPage.RegisterValidator(PdfBoardPageExtractor.IsPassive).Dispose);
+        context.RegisterCleanup(ImageSceneRenderer.RegisterPdfPageRenderer(PdfBoardPageRendering.RenderAsync).Dispose);
         context.Export<IPdfWorkspaceService>(_service);
         context.Export<IPdfFileService>(_service);
         context.Export<IPdfResumeService>(_service);
@@ -256,6 +260,7 @@ internal sealed partial class PdfWorkspaceService(IDocumentWorkspaceHost host) :
             renderer = await PdfRasterizer.OpenAsync(file, token);
             Directory.CreateDirectory(staging);
             var prepared = new List<(int Index, string Path)>(indices.Count);
+            const int maximumImportBytes = 256 * 1024 * 1024;
             long totalBytes = 0;
             foreach (int index in indices)
             {
@@ -266,7 +271,7 @@ internal sealed partial class PdfWorkspaceService(IDocumentWorkspaceHost host) :
                 var display = expanded with { Rotation = expanded.Rotation + file.GetDisplayRotation(index) };
                 double scale = ImportScale(display.DipWidth, display.DipHeight, qualityScale);
                 byte[] png = await RenderImportPageAsync(renderer, index, page, expanded, display, spacing, scale, token);
-                if ((totalBytes += png.LongLength) > 256L * 1024 * 1024) throw new IOException(Loc.T("modules.pdf.module.importTooLarge"));
+                if ((totalBytes += png.LongLength) > maximumImportBytes) throw new IOException(Loc.T("modules.pdf.module.importTooLarge"));
                 string output = Path.Combine(staging, index + ".png");
                 await File.WriteAllBytesAsync(output, png, token);
                 prepared.Add((index, output));
@@ -276,17 +281,35 @@ internal sealed partial class PdfWorkspaceService(IDocumentWorkspaceHost host) :
             await renderer.DisposeAsync();
             renderer = null;
             window.SetOperationProgress(Loc.T("modules.pdf.module.insertingIntoBoard"), 0, prepared.Count);
+            int remainingSource = Math.Min(BoardPdfPageReference.MaximumBytes, maximumImportBytes - (int)totalBytes);
+            using var extractor = remainingSource > 0 ? await Task.Run(() => PdfBoardPageExtractor.Open(file), token) : null;
+            var uniqueSources = new Dictionary<string, BoardPdfPage>(StringComparer.Ordinal);
             var pages = new List<(BoardImageAsset Image, IReadOnlyList<InkStroke> Ink)>(prepared.Count);
             string name = Path.GetFileNameWithoutExtension(path);
             foreach (var (index, output) in prepared)
             {
                 token.ThrowIfCancellationRequested();
-                var expanded = file.GetSpacing(index).Expand(file.Pages[index]);
+                var spacing = file.GetSpacing(index);
+                var expanded = spacing.Expand(file.Pages[index]);
                 var display = expanded with { Rotation = expanded.Rotation + file.GetDisplayRotation(index) };
+                // A region or spaced page can hide source contents behind a crop.
+                // Keep a portable source only when it depicts the entire sheet.
+                var source = spacing.Bands.Length == 0 && extractor is not null && remainingSource > 0
+                    ? await Task.Run(() => extractor.Extract(index, display.NormalizedRotation, remainingSource, token), token) : null;
+                if (source is not null)
+                {
+                    if (uniqueSources.TryGetValue(source.Reference.Sha256, out var existing)) source = existing;
+                    else
+                    {
+                        uniqueSources.Add(source.Reference.Sha256, source);
+                        remainingSource -= source.Reference.Length;
+                    }
+                }
                 var image = new BoardImageAsset
                 {
                     Name = Loc.T("modules.pdf.module.pageTitle", name, index + 1), Data = await File.ReadAllBytesAsync(output, token),
                     Width = display.DipWidth, Height = display.DipHeight,
+                    Metadata = source?.Reference.ToMetadata() ?? "", PdfPageSource = source,
                 };
                 var ink = InkStroke.CloneObjects(InkStroke.InDrawingOrder(file.GetInk(index)));
                 if (display != expanded)

@@ -1,11 +1,13 @@
 using System.Reflection;
 using System.Diagnostics;
+using System.Numerics;
 using System.Text.Json;
 using InkCanvas.App.Services;
 using InkCanvas.App.Views;
 using InkCanvas.Controls.Controls;
 using InkCanvas.Host.Contracts;
 using InkCanvas.Ink;
+using InkCanvas.Ink.Rendering;
 using InkCanvas.Platform.Interop;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation.Peers;
@@ -88,12 +90,43 @@ internal static class PdfRegression
             services.Board.GoTo(1);
             Check("PDF import restores editable native ink above page image", services.Board.CurrentImages.Count == 1 && services.Board.Current.Document.Count == 1
                 && services.Board.Current.Document.Strokes[0].LayerOrder > services.Board.CurrentImages[0].LayerOrder);
+            Check("a cropped PDF sheet imports with its preview and no hidden original content",
+                services.Board.CurrentImages.Single().PdfPageSource is null);
             var canceled = module.ImportToBoardAsync(source);
             dialog = await FindDialogAsync(shell, "导入 PDF 到新画板页"); Invoke(dialog, "取消"); await canceled;
             Check("canceling PDF import preserves board pages and restores PDF workspace", services.Board.PageCount == 3
                 && ReferenceEquals(pdfControllerBeforeImport, workspace.Controller)
                 && !Descendants(workspace.Window.Content).OfType<ProgressBar>().Any(progress =>
                     Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(progress) == "PDF 操作进度"));
+
+            var vectorImport = module.ImportToBoardAsync(Path.Combine(directory, "portable-vector-source.pdf"));
+            dialog = await FindDialogAsync(shell, "导入 PDF 到新画板页");
+            Descendants(dialog.Content as DependencyObject).OfType<TextBox>()
+                .Single(box => box.PlaceholderText.Contains("1-5", StringComparison.Ordinal)).Text = "2";
+            Invoke(dialog, "导入");
+            await vectorImport.WaitAsync(TimeSpan.FromSeconds(30));
+            Check("selecting one full PDF sheet adds just that sheet", services.Board.PageCount == 4);
+            var pageImage = services.Board.CurrentImages.Single();
+            Check("full PDF import retains a portable single-page source and an independent preview",
+                pageImage.PdfPageSource is { } sourcePage && sourcePage.Reference.ToMetadata() == pageImage.Metadata &&
+                pageImage.Data.AsSpan().StartsWith(new byte[] { 137, 80, 78, 71 }));
+            await services.Board.SavePageAsync(Path.Combine(directory, "vector-win.icink"));
+            var controller = services.Board.Current;
+            var originalBoardView = controller.ViewTransform;
+            controller.ViewTransform = Matrix3x2.CreateScale(6);
+            try
+            {
+                var deadline = Stopwatch.StartNew();
+                while (!HasRenderedPdfCrop(shell.MainBoardWindow, pageImage.Id) && deadline.Elapsed < TimeSpan.FromSeconds(8))
+                    await Task.Delay(40);
+                Check("zooming the board draws a PDF source crop above the independent preview",
+                    HasRenderedPdfCrop(shell.MainBoardWindow, pageImage.Id));
+            }
+            finally { controller.ViewTransform = originalBoardView; }
+            string exported = Path.Combine(directory, "board-vector-export.pdf");
+            await ((IPdfFileService)module).ExportAsync(services.Board, exported, entireBoard: false);
+            Check("PDF export keeps the selected full sheet as a vector form",
+                Equals(method.DeclaringType!.GetMethod("VerifyVectorFixtureExport")!.Invoke(null, new object[] { exported }), true));
             bool boardClosed = await shell.OpenWindows.OfType<BoardWindow>().Single().CloseWithArchiveAsync();
             bool pdfClosed = await workspace.CloseAsync();
             Check("closing PDF restores desktop controller", boardClosed && pdfClosed && ReferenceEquals(bar.Bar.Controller, services.OverlayInk),
@@ -176,6 +209,19 @@ internal static class PdfRegression
                 if (!peer.HasExited) { peer.CloseMainWindow(); await Task.Delay(200); }
             }
         }
+    }
+
+    private static bool HasRenderedPdfCrop(BoardWindow board, Guid image)
+    {
+        const BindingFlags fields = BindingFlags.Instance | BindingFlags.NonPublic;
+        var layers = Descendants(board?.Content).OfType<BoardDrawingLayers>().SingleOrDefault();
+        if (layers is null || typeof(BoardDrawingLayers).GetField("_scene", fields)?.GetValue(layers) is not InkSceneRenderer scene ||
+            typeof(ImageSceneRenderer).GetField("_pdfSlices", fields)?.GetValue(scene.Images) is not System.Collections.IDictionary slices)
+            return false;
+        var view = slices[image];
+        var slice = view?.GetType().GetField("Slice")?.GetValue(view);
+        return slice?.GetType().GetProperty("Area")?.GetValue(slice) is Windows.Foundation.Rect area
+            && area.Width > 0 && area.Height > 0 && (area.Width < 1 || area.Height < 1);
     }
     private static async Task<ContentDialog> FindDialogAsync(ShellController shell, string title)
     {

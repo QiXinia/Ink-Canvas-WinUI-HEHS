@@ -31,6 +31,8 @@ public sealed class BoardSelectionElement : IImageSelectionElement
     }
     public byte[] ImageData => Image?.Data;
     public string ImageContentType => Image?.ContentType;
+    public Core.Imaging.BoardPdfPage PdfPageSource => Image?.PdfPageSource is { } source &&
+        Image.PdfPageReference == source.Reference ? source : null;
     private string _annotationMetadata;
     private IReadOnlyList<IReadOnlyList<ShapeAnnotationPoint>> _annotations = Array.Empty<IReadOnlyList<ShapeAnnotationPoint>>();
     public IReadOnlyList<IReadOnlyList<ShapeAnnotationPoint>> ImageAnnotations

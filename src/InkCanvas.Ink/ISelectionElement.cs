@@ -27,6 +27,7 @@ public interface ISelectionElement
 /// <summary>An embedded raster or vector image, with geometry supplied by its selection frame.</summary>
 public interface IImageSelectionElement : ISelectionElement
 {
+    Core.Imaging.BoardPdfPage PdfPageSource => null;
     byte[] ImageData { get; }
     string ImageContentType { get; }
     IReadOnlyList<IReadOnlyList<Core.AiAssistant.ShapeAnnotationPoint>> ImageAnnotations => Array.Empty<IReadOnlyList<Core.AiAssistant.ShapeAnnotationPoint>>();

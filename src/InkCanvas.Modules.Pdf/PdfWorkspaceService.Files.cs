@@ -145,6 +145,21 @@ internal sealed partial class PdfWorkspaceService
                 async Task DrawImageAsync(IImageSelectionElement element)
                 {
                     var frame = element.Frame;
+                    // A clipped image export cannot carry the unprinted part of the PDF.
+                    var bounds = element.Bounds;
+                    if (element.PdfPageSource is { } source && element.Opacity == 1 &&
+                        bounds.Left >= area.Left && bounds.Top >= area.Top &&
+                        bounds.Right <= area.Right && bounds.Bottom <= area.Bottom &&
+                        element.ImageAnnotations.Count == 0 && PdfBoardPageRendering.CanRender(source, token))
+                    {
+                        imageBytes += source.Reference.Length;
+                        if (imageBytes > 256L * 1024 * 1024) throw new IOException(Loc.T("modules.pdf.files.embeddedImagesTooLarge"));
+                        using var input = PdfBoardPageExtractor.OpenBytes(source);
+                        using var form = XPdfForm.FromStream(input);
+                        drawing.InTransform(frame.Transform, () => graphics.DrawImage(form, frame.Bounds.Left, frame.Bounds.Top,
+                            frame.Bounds.Width, frame.Bounds.Height));
+                        return;
+                    }
                     byte[] png = await RenderImageAsync(element, token).ConfigureAwait(false);
                     if (png.Length == 0) return;
                     imageBytes += png.Length;
