@@ -214,11 +214,12 @@ export struct PhoneWorkspace {
       ];
     }
     if (this.sheet === 'eraser') {
-      return [
+      const modes: PhoneTool[] = [
         new PhoneTool('eraserCircle', t('controls.eraserPalette.area'), WindowsGlyph.EraserOverlayCircle),
-        new PhoneTool('eraserStroke', t('controls.eraserPalette.wholeStroke'), WindowsGlyph.EraserOverlayStroke),
-        new PhoneTool('eraserLasso', t('controls.eraserPalette.lasso'), WindowsGlyph.SelectWpf)
+        new PhoneTool('eraserStroke', t('controls.eraserPalette.wholeStroke'), WindowsGlyph.EraserOverlayStroke)
       ];
+      if (this.mode === 'board') modes.push(new PhoneTool('eraserLasso', t('controls.eraserPalette.lasso'), WindowsGlyph.Eraser));
+      return modes;
     }
     if (this.sheet === 'pages') {
       const pages: PhoneTool[] = [
@@ -856,7 +857,17 @@ export struct PhoneWorkspace {
       ForEach(this.sections(), (item: PhoneTool) => {
         Button({ type: ButtonType.Normal }) {
           Column({ space: 5 }) {
-            this.Glyph(item.glyph, item.text, this.active(item.id))
+            if (item.id === 'eraserLasso') {
+              Stack({ alignContent: Alignment.BottomEnd }) {
+                SelectionRegionIcon({ lasso: true, color: this.active(item.id) ? themeTokens(this.dark).accent :
+                  themeTokens(this.dark).textPrimary }).margin({ right: 5, bottom: 2 })
+                IconGlyph({ symbol: '', fallback: '', size: 11, enabled: false, fluentCodepoint: WindowsGlyph.Eraser,
+                  regular: this.regular, useIconFont: this.useIconFont,
+                  color: this.active(item.id) ? themeTokens(this.dark).accent : themeTokens(this.dark).textPrimary })
+              }.width(29).height(25)
+            } else {
+              this.Glyph(item.glyph, item.text, this.active(item.id))
+            }
             Text(item.text).maxLines(2).fontSize(13).minFontSize(11).maxFontSize(13)
               .fontColor(this.active(item.id) ? themeTokens(this.dark).accent : themeTokens(this.dark).textPrimary)
               .textAlign(TextAlign.Center).textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -865,9 +876,23 @@ export struct PhoneWorkspace {
           .backgroundColor(this.active(item.id) ? themeTokens(this.dark).accentSoft : themeTokens(this.dark).surfaceAlt)
           .border({ radius: 8, width: this.active(item.id) ? 1 : 0, color: themeTokens(this.dark).accent })
           .accessibilityText(item.text).accessibilitySelected(this.active(item.id))
+          .enabled(this.commandEnabled(item.id, item.enabled))
           .onClick(() => this.onCommand(item.id))
       }, (item: PhoneTool) => item.id)
     }.width('100%')
+    if (!this.active('eraserLasso')) this.EraserDiameterControls()
+    if (this.active('eraserCircle')) {
+      Row() {
+        Text(t('settings.writing.speedEraser.title')).layoutWeight(1).fontSize(14).fontColor(themeTokens(this.dark).textPrimary)
+        Toggle({ type: ToggleType.Switch, isOn: this.speedEraser })
+          .accessibilityText(t('settings.writing.speedEraser.title'))
+          .onChange((value: boolean) => this.onSpeed(value))
+      }.width('100%').height(52).padding({ left: 6, right: 6 })
+    }
+  }
+
+  @Builder
+  private EraserDiameterControls() {
     Row() {
       Text(t('controls.eraserPalette.size')).fontSize(14).layoutWeight(1).fontColor(themeTokens(this.dark).textPrimary)
       Text((this.sliderDiameter || this.eraserDiameter).toString() + ' px').fontSize(14).fontColor(themeTokens(this.dark).accent)
@@ -899,12 +924,6 @@ export struct PhoneWorkspace {
           this.sliderDiameter = 0;
         }
       })
-    Row() {
-      Text(t('settings.writing.speedEraser.title')).layoutWeight(1).fontSize(14).fontColor(themeTokens(this.dark).textPrimary)
-      Toggle({ type: ToggleType.Switch, isOn: this.speedEraser })
-        .accessibilityText(t('settings.writing.speedEraser.title'))
-        .onChange((value: boolean) => this.onSpeed(value))
-    }.width('100%').height(52).padding({ left: 6, right: 6 })
   }
 
   @Builder

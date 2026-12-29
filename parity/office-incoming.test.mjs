@@ -7,7 +7,9 @@ import { runInNewContext } from 'node:vm';
 import { InkColor, InkDocument, InkPoint, InkStroke, StrokeAttributes, UndoStack, identityMatrix, matrixFromArray,
   matrixToArray, InkBrush, INK_WASH_PEN_STYLE, isRegularInkStyle, regularInkStyle, inkBrushColor,
   toTaperKind, TaperKind, encodePdfInk } from '@inkcanvas/core';
-import { InkController, InkTool } from '@inkcanvas/ink';
+import { InkController, InkEraserMode, InkTool } from '@inkcanvas/ink';
+import { parseSettings, stringifySettings } from '../harmony/core/src/main/ets/persistence/SettingsCodec.ts';
+import { resetToRecommendation } from '../harmony/core/src/main/ets/settings/AppSettings.ts';
 import { PointerKind, PointerSample } from '../harmony/ink/src/main/ets/ControllerTypes.ts';
 import { isInkEditingCommand } from '../harmony/controls/src/main/ets/FloatingBarCatalog.ts';
 import { BoardBackground, BoardDocument, backgroundName, boardPaper } from '../harmony/features/src/main/ets/board/BoardDocument.ts';
@@ -159,6 +161,7 @@ function handler(name) {
 const handlers = ['canReceiveDocument', 'workspaceHasContent', 'writingInProgress', 'receiveDocument', 'onBackPress', 'showStart',
   'writingLayout', 'writingCommand', 'reflowWriting', 'switchWritingBar', 'setWritingSize', 'closeSettingsPage',
   'chooseShape', 'chooseBoardColor', 'toolOptions', 'tapSelectionTool', 'activeEraserDiameter', 'changeEraserDiameter',
+  'boardEraserContext', 'eraserSetting', 'storeEraserSetting', 'applyEraserType', 'activateEraser', 'rotateToolByStylusGesture',
   'savedPenBrush', 'currentInkBrush', 'darkShapePaper', 'changeBrushColor', 'changeRegularInkStyle', 'activateInkBrush',
   'changeFingerPan',
   'handleKey', 'openBoard', 'exitBoard', 'syncBoard', 'applyInkColor', 'toggleSideBoard', 'rememberBoardPage', 'canReplaceCourseware',
@@ -186,7 +189,7 @@ function page(kit = {}) {
   const p = runInNewContext(pageSource + '\nnew TestPage()', {
     ...grants, matrixToArray, matrixFromArray, identityMatrix, CoursewareReturn, CoursewareSession, UndoStack, InkTool,
     documentViewport, supportsWritingBar, writingViewport, SETTINGS_WIDE_MIN_WIDTH: 740,
-    containPlacement, InkColor, BoardBackground, BoardDocument, PointerKind, isInkEditingCommand,
+    containPlacement, InkColor, BoardBackground, BoardDocument, InkEraserMode, PointerKind, isInkEditingCommand,
     InkBrush, INK_WASH_PEN_STYLE, isRegularInkStyle, regularInkStyle, inkBrushColor, toTaperKind,
     setTimeout: callback => queueMicrotask(callback),
     boardNativeText, transformedBounds, boardPreview, MAX_BOARD_BYTES: 1024 * 1024,
@@ -252,6 +255,73 @@ test('default pen follows the visible paper without overwriting an explicit shad
   p.controller.Tool = InkTool.Highlighter;
   p.applyInkColor();
   assert.equal(p.currentPacked, 0xffeab308);
+});
+
+test('board lasso persists through tool and page switches without changing the document eraser', () => {
+  const p = page();
+  p.settings = parseSettings('{"canvas":{"eraserType":2,"selectionMode":1}}');
+  p.mobileParents = [];
+  p.openBoard();
+  p.handleMobileCommand('eraser');
+  assert.equal(p.controller.EraserMode, InkEraserMode.WholeStroke);
+  assert.equal(p.settings.canvas.boardEraserType, undefined);
+  p.handleMobileCommand('pen');
+  p.mobileSheet = 'more';
+  p.handleMobileCommand('eraserOptions');
+  assert.equal(p.mobileSheet, 'eraser');
+  p.handleMobileCommand('back');
+  assert.equal(p.mobileSheet, 'more');
+  p.handleMobileCommand('eraserLasso');
+  assert.equal(p.settings.canvas.boardEraserType, 3);
+  assert.equal(p.settings.canvas.eraserType, 2);
+  assert.equal(p.settings.canvas.selectionMode, 1);
+  assert.equal(p.selectedId, 'eraserLasso');
+  p.toggleSideBoard();
+  assert.equal(p.controller.EraserMode, InkEraserMode.Lasso);
+  p.exitBoard();
+  assert.equal(p.controller.EraserMode, InkEraserMode.WholeStroke);
+  p.handleAction('eraserCircle');
+  assert.equal(p.settings.canvas.eraserType, 1);
+  assert.equal(p.settings.canvas.boardEraserType, 3);
+  const saved = stringifySettings(p.settings);
+
+  const reopened = page();
+  reopened.settings = parseSettings(saved);
+  reopened.openBoard();
+  reopened.renderer = null;
+  reopened.rotateToolByStylusGesture();
+  assert.equal(reopened.selectedId, 'eraserLasso');
+  assert.equal(reopened.controller.EraserMode, InkEraserMode.Lasso);
+  reopened.rotateToolByStylusGesture();
+  assert.equal(reopened.controller.Tool, InkTool.Select);
+  assert.equal(reopened.settings.canvas.boardEraserType, 3);
+  reopened.exitBoard();
+  Object.assign(reopened, { mode: 'courseware', coursewareKind: 'pdf', pdfCanAnnotate: true });
+  reopened.handleAction('eraser');
+  assert.equal(reopened.controller.EraserMode, InkEraserMode.Area);
+  assert.equal(reopened.toolAvailable('eraserLasso'), false);
+  reopened.handleMobileCommand('eraserLasso');
+  assert.equal(reopened.selectedId, 'eraserCircle');
+  reopened.pdfCanAnnotate = false;
+  reopened.handleAction('pen');
+  reopened.handleMobileCommand('eraserOptions');
+  assert.equal(reopened.mobileSheet || '', '');
+  assert.equal(reopened.settings.canvas.boardEraserType, 3);
+});
+
+test('Harmony migrates Windows lasso to the board on first non-board edit and resets malformed values', () => {
+  const p = page();
+  p.settings = parseSettings('{"canvas":{"eraserType":3,"boardEraserType":4.5}}');
+  assert.equal(p.settings.canvas.boardEraserType, null);
+  p.handleAction('eraserStroke');
+  assert.equal(p.settings.canvas.boardEraserType, 3);
+  assert.equal(p.settings.canvas.eraserType, 2);
+  p.openBoard();
+  assert.equal(p.controller.EraserMode, InkEraserMode.Lasso);
+  assert.equal(p.selectedId, 'eraserLasso');
+  resetToRecommendation(p.settings);
+  assert.equal(p.settings.canvas.boardEraserType, null);
+  assert.equal(p.settings.canvas.eraserType, 0);
 });
 
 test('start actions stay off documents, ink and transparent overlays, and Back unwinds the library first', () => {

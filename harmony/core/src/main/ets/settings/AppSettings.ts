@@ -78,6 +78,7 @@ export interface CanvasSettings {
   eraserSize: number;
   eraserDiameter?: number | null;
   eraserType: number;
+  boardEraserType?: number | null;
   hideStrokeWhenSelecting: boolean;
   usingWhiteboard: boolean;
   penNib: number;
@@ -538,6 +539,7 @@ export function resetToRecommendation(settings: AppSettings): void {
   settings.canvas.pressureMaximum = null;
   settings.canvas.eraserSize = 1;
   settings.canvas.eraserType = 0;
+  settings.canvas.boardEraserType = null;
   settings.canvas.eraserDiameter = null;
   settings.canvas.shapeKind = null;
   settings.canvas.hideStrokeWhenSelecting = false;

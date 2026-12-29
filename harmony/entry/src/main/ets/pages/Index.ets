@@ -1368,6 +1368,7 @@ struct Index {
 
   private toolAvailable(id: string): boolean {
     if (this.blockedPluginTools?.includes(id)) return false;
+    if (id === 'eraserLasso') return this.boardEraserContext();
     if (id === 'exportBoardPdf' || id === 'exportBoardPng' || id === 'insertPdf') return this.boardOpen && !this.boardFileBusy;
     if (this.mode !== 'courseware' || this.coursewareKind !== 'pdf') return true;
     if (isInkEditingCommand(id)) return this.pdfCanAnnotate;
@@ -2200,13 +2201,39 @@ struct Index {
     this.touchSettings();
   }
 
-  // eraserType：0=图标切换（保持当前模式），1=面积擦，2=线条擦。
-  private applyEraserType(): void {
-    if (this.settings.canvas.eraserType === 1) {
-      this.controller.EraserMode = InkEraserMode.Area;
-    } else if (this.settings.canvas.eraserType === 2) {
-      this.controller.EraserMode = InkEraserMode.WholeStroke;
+  private boardEraserContext(): boolean { return this.boardOpen && this.mode === 'board'; }
+
+  private eraserSetting(board: boolean = this.boardEraserContext()): number {
+    const canvas = this.settings.canvas;
+    const value = board ? canvas.boardEraserType ?? canvas.eraserType : canvas.eraserType;
+    return value === 1 || value === 2 || (value === 3 && board) ? value : 0;
+  }
+
+  private storeEraserSetting(value: number): void {
+    const canvas = this.settings.canvas;
+    if (this.boardEraserContext()) {
+      canvas.boardEraserType = value;
+    } else {
+      // Preserve the board's inherited choice when a legacy file first changes the other workspace.
+      if (canvas.boardEraserType === undefined || canvas.boardEraserType === null) canvas.boardEraserType = this.eraserSetting(true);
+      canvas.eraserType = value;
     }
+  }
+
+  private applyEraserType(resetIcon: boolean = false): void {
+    const value = this.eraserSetting();
+    if (value === 0 && !resetIcon &&
+      (this.boardEraserContext() || this.controller.EraserMode !== InkEraserMode.Lasso)) return;
+    const id = value === 3 ? 'eraserLasso' : value === 2 ? 'eraserStroke' : 'eraserCircle';
+    this.controller.EraserMode = value === 3 ? InkEraserMode.Lasso : value === 2 ? InkEraserMode.WholeStroke : InkEraserMode.Area;
+    if (this.controller.Tool === InkTool.Eraser) this.selectedId = id;
+  }
+
+  private activateEraser(): void {
+    this.controller.Tool = InkTool.Eraser;
+    this.applyEraserType(true);
+    this.paletteOpen = false;
+    this.shapeOpen = false;
   }
 
   // theme：0=跟随系统，1=浅色，2=深色（与 C# WindowChrome.ApplyTheme 一致）。
@@ -2824,7 +2851,8 @@ struct Index {
         }.width('100%').height('100%').hitTestBehavior(HitTestMode.Transparent).zIndex(20)
       }
 
-      if (this.cursorVisible && (this.settings.canvas.isShowCursor || this.controller.Tool === InkTool.Eraser)) {
+      if (this.cursorVisible && (this.settings.canvas.isShowCursor || this.controller.Tool === InkTool.Eraser) &&
+        (this.controller.Tool !== InkTool.Eraser || this.controller.EraserMode !== InkEraserMode.Lasso)) {
         Circle()
           .width(this.cursorDiameter())
           .height(this.cursorDiameter())
@@ -5584,9 +5612,12 @@ struct Index {
         this.controller.EraserRadius = this.eraserRadiusForSize(i);
         this.touchSettings();
       })
-    this.SettingOptions('settings.writing.eraserMode.title', [t('settings.inkOptions.eraserMode.icon'), t('settings.inkOptions.eraserMode.area'), t('settings.inkOptions.eraserMode.stroke')],
-      () => this.settings.canvas.eraserType, (i: number) => {
-        this.settings.canvas.eraserType = i;
+    this.SettingOptions('settings.writing.eraserMode.title', this.boardEraserContext() ?
+      [t('settings.inkOptions.eraserMode.icon'), t('settings.inkOptions.eraserMode.area'),
+        t('settings.inkOptions.eraserMode.stroke'), t('settings.inkOptions.eraserMode.lasso')] :
+      [t('settings.inkOptions.eraserMode.icon'), t('settings.inkOptions.eraserMode.area'), t('settings.inkOptions.eraserMode.stroke')],
+      () => this.eraserSetting(), (i: number) => {
+        this.storeEraserSetting(i);
         if (this.controller.Tool === InkTool.Eraser) {
           this.applyEraserType();
         }
@@ -7469,7 +7500,7 @@ struct Index {
     } else if (tool === InkTool.Eraser) {
       nextId = 'select';
     } else {
-      nextId = 'eraserCircle';
+      nextId = 'eraser';
     }
     this.handleAction(nextId);
   }
@@ -7718,8 +7749,7 @@ struct Index {
       case InkTool.Pan: this.selectedId = 'mouse'; break;
       case InkTool.Select: this.selectedId = 'select'; break;
       case InkTool.Eraser:
-        this.selectedId = this.controller.EraserMode === InkEraserMode.Area ? 'eraserCircle' :
-          this.controller.EraserMode === InkEraserMode.WholeStroke ? 'eraserStroke' : 'eraserLasso';
+        this.applyEraserType(true);
         break;
     }
     this.applyGestures();
@@ -7743,6 +7773,7 @@ struct Index {
     this.releaseBoardPixelMaps();
     this.boardOpen = false;
     this.mode = 'annotate';
+    if (this.controller.Tool === InkTool.Eraser) this.applyEraserType(true);
     this.applyInkColor();
     this.controller.BindDocument(this.annotateDocument);
     this.controller.ViewTransform = identityMatrix();
@@ -10664,6 +10695,7 @@ struct Index {
     this.coursewareKey = archive.key;
     this.coursewareName = name;
     this.mode = 'courseware';
+    if (this.controller.Tool === InkTool.Eraser) this.applyEraserType(true);
     this.applyInkColor();
     this.pptActive = true;
     if (activateRecovery && canAnnotate && (archive.unavailable || !archive.writable)) this.notifyRecoveryFailure();
@@ -11040,6 +11072,7 @@ struct Index {
     this.coursewareReturn = null;
     if (previous !== null && previous.restore(this.controller)) {
       this.selectedId = previous.selectedId;
+      if (this.controller.Tool === InkTool.Eraser) this.applyEraserType(true);
       if (previous.penBrush !== null && this.currentInkBrush() !== previous.penBrush) {
         this.activateInkBrush(previous.penBrush, false);
       }
@@ -13090,9 +13123,12 @@ struct Index {
     } else if (id === 'pen' || id === 'inkWash' || id === 'highlighter') {
       this.handleAction(id);
     } else if (id === 'eraser' || id === 'eraserOptions') {
-      const active = this.selectedId.startsWith('eraser');
-      if (!active) this.handleAction(this.settings.canvas.eraserType === 2 ? 'eraserStroke' : 'eraserCircle');
-      if (id === 'eraserOptions' || active) this.mobileSheet = 'eraser';
+      const active = this.controller.Tool === InkTool.Eraser;
+      if (!active) this.handleAction('eraser');
+      if (id === 'eraserOptions' || active) {
+        if (previous && previous !== 'eraser') this.mobileParents = [...parents, previous];
+        this.mobileSheet = 'eraser';
+      }
     } else if (id === 'more' || id === 'layers' || id === 'files' || (this.boardOpen && id === 'paper') ||
       (id === 'presentation' && this.presentationFullscreen)) {
       if (id === 'layers' && this.boardOpen) this.layerHasInk = this.board.Current.HasActiveInk;
@@ -13609,29 +13645,12 @@ struct Index {
       if (this.shapeOpen) this.shapeOpen = false;
       else if (this.selectedShape >= 0 && this.controller.Tool !== InkTool.Shape) this.chooseShape(this.selectedShape, false);
       else { this.shapeLibrary = false; this.shapePolygons = false; this.shapeOpen = true; }
-    } else if (id === 'eraserCircle') {
-      this.controller.Tool = InkTool.Eraser;
-      this.controller.EraserMode = InkEraserMode.Area;
-      this.settings.canvas.eraserType = 1;
-      this.persistSettings();
-      this.selectedId = id;
-      this.paletteOpen = false;
-      this.shapeOpen = false;
-    } else if (id === 'eraserStroke') {
-      this.controller.Tool = InkTool.Eraser;
-      this.controller.EraserMode = InkEraserMode.WholeStroke;
-      this.settings.canvas.eraserType = 2;
-      this.persistSettings();
-      this.selectedId = id;
-      this.paletteOpen = false;
-      this.shapeOpen = false;
-    } else if (id === 'eraserLasso') {
-      // G1 套索擦：会话级模式（不落 eraserType 设置；与 C# EraserPalette 套索入口一致）。
-      this.controller.Tool = InkTool.Eraser;
-      this.controller.EraserMode = InkEraserMode.Lasso;
-      this.selectedId = id;
-      this.paletteOpen = false;
-      this.shapeOpen = false;
+    } else if (id === 'eraser') {
+      this.activateEraser();
+    } else if (id === 'eraserCircle' || id === 'eraserStroke' || id === 'eraserLasso') {
+      this.storeEraserSetting(id === 'eraserLasso' ? 3 : id === 'eraserStroke' ? 2 : 1);
+      this.activateEraser();
+      this.touchSettings();
     } else if (id === 'select') {
       this.controller.Tool = InkTool.Select;
       this.selectedId = id;
@@ -13972,7 +13991,7 @@ struct Index {
         this.toolsOpen = !this.toolsOpen;
         break;
       case 'eraser':
-        this.handleAction('eraserCircle');
+        this.handleAction('eraser');
         AppStorage.setOrCreate(DESKTOP_TOOLBAR_TOOL, 'eraser');
         break;
       case 'laser':

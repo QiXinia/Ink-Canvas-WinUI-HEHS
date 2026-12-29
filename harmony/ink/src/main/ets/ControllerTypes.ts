@@ -23,7 +23,7 @@ export enum InkTool {
 
 export enum PalmTouchMode { ParallelErase, ExclusiveErase, Reject, Off }
 
-/** 与 C# InkEraserMode 同值。Lasso 为保留枚举值，Phase B2/B3 未移植（见 porting notes）。 */
+/** Shares Area, WholeStroke and Lasso indices with the Windows controller. */
 export enum InkEraserMode {
   Area = 0,
   WholeStroke = 1,

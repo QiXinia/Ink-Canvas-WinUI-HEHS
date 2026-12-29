@@ -194,6 +194,7 @@ const DEF_CANVAS = new SectionDef('canvas', [
   new FieldDef('eraserSize', INT),
   new FieldDef('eraserDiameter', NUM_NULL),
   new FieldDef('eraserType', INT),
+  new FieldDef('boardEraserType', NUM_NULL),
   new FieldDef('hideStrokeWhenSelecting', BOOL),
   new FieldDef('usingWhiteboard', BOOL),
   new FieldDef('penNib', INT)
@@ -431,6 +432,9 @@ export function parseSettings(json: string): AppSettings {
   result.automation = readSection(root, DEF_AUTOMATION, result.automation) as AutomationSettings;
   result.behavior = readSection(root, DEF_BEHAVIOR, result.behavior) as PowerPointSettings;
   result.canvas = readSection(root, DEF_CANVAS, result.canvas) as CanvasSettings;
+  const boardEraser = result.canvas.boardEraserType;
+  if (boardEraser !== undefined && boardEraser !== null &&
+    (!Number.isInteger(boardEraser) || boardEraser < 0 || boardEraser > 3)) result.canvas.boardEraserType = null;
   const savedStyle = result.canvas.smartScriptStyle ?? 0;
   result.canvas.smartScriptStyle = savedStyle >= 0 && savedStyle <= 4 ? savedStyle : 0;
   const rawCanvas = getField(root, DEF_CANVAS.key);

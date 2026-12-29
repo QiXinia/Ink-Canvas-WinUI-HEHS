@@ -1224,8 +1224,7 @@ export class InkController {
     const world = this.toWorld(p.X, p.Y);
 
     if (this._tool === InkTool.Eraser && this._eraserMode === InkEraserMode.Lasso) {
-      // G1 套索擦：起笔开始路径（视图 DIP），抬指自动闭合提交。
-      this.beginLassoErase(p);
+      if (!this._lassoErasing) this.beginLassoErase(p);
       return;
     }
 
@@ -1524,9 +1523,11 @@ export class InkController {
     }
     if (this._tool === InkTool.Eraser && this._eraserMode === InkEraserMode.Lasso) {
       if (this._lassoErasing && p.Id === this._lassoPointerId) {
-        // 抬指的最终样本可能携带新位置：先补点再闭合提交。
-        this.appendLassoPoint(p.X, p.Y, true);
-        this.commitLassoErase();
+        if (canceled) this.CancelLassoErase();
+        else {
+          this.appendLassoPoint(p.X, p.Y, true);
+          this.commitLassoErase();
+        }
       }
       this.Palm.onUp(p.Id);
       return;
@@ -3984,6 +3985,7 @@ export class InkController {
     const view = this._lassoViewAtStart;
     // 文档通知可渲染已提交帧之前，先清瞬态路径。
     this._lassoErasing = false;
+    this._lassoPointerId = -1;
     this._lassoPath = [];
     this._lassoBounds = Rect.empty();
     if (lasso.IsValid) {
@@ -4038,6 +4040,7 @@ export class InkController {
       return;
     }
     this._lassoErasing = false;
+    this._lassoPointerId = -1;
     this._lassoPath = [];
     this._lassoBounds = Rect.empty();
     this.invalidate();
