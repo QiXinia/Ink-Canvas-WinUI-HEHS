@@ -171,6 +171,8 @@ const DEF_CANVAS = new SectionDef('canvas', [
   new FieldDef('pressureMaximum', NUM_NULL),
   new FieldDef('smartScript', INT),
   new FieldDef('readerSmartScript', BOOL),
+  new FieldDef('selectionMode', INT),
+  new FieldDef('requireFullRegionSelection', BOOL),
   new FieldDef('smartScriptCharacterSpacing', NUM_NULL),
   new FieldDef('smartScriptLineSpacing', NUM_NULL),
   new FieldDef('smartScriptStraightenStrokes', BOOL),

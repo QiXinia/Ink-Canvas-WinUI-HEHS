@@ -73,7 +73,7 @@ export { visibleResizeHandles, visibleHandlesForFrame } from './src/main/ets/sel
 export type { BoundsInput } from './src/main/ets/selection/SelectionGeometry';
 export { placeToolbar, boardDockLayout } from './src/main/ets/selection/LayoutHelpers';
 export type { BoardDockLayoutResult } from './src/main/ets/selection/LayoutHelpers';
-export { LassoGeometry } from './src/main/ets/selection/LassoGeometry';
+export { LassoGeometry, SelectionRegion } from './src/main/ets/selection/LassoGeometry';
 export type { LassoPoint } from './src/main/ets/selection/LassoGeometry';
 export { TwoFingerManipulator, simulateTwoFinger } from './src/main/ets/ink/TwoFingerManipulator';
 export type { TwoFingerOptionsInput, TwoFingerSample, TwoFingerUpdate, TwoFingerSimResult } from './src/main/ets/ink/TwoFingerManipulator';

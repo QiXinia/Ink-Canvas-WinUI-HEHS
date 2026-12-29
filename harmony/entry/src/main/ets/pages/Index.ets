@@ -108,6 +108,7 @@ import {
   PhoneWorkspace,
   themeTokens,
   SelectionBar,
+  SelectionModePanel,
   selectionSpace,
   mobileLayout,
   boardViewport,
@@ -548,6 +549,10 @@ struct Index {
   @State countdownPiPActive: boolean = false;
   // G3 选区工具条：随选区放置（FloatingToolbarLayout 候选评分，差异化紧凑形态）。
   @State selectionToolbarOpen: boolean = false;
+  @State private selectionModeOpen: boolean = false;
+  @State private lassoSelection: boolean = false;
+  @State private selectFullyEnclosed: boolean = true;
+  @State private regionSelectionActive: boolean = false;
   @State selectionToolbarWidth: number = 344;
   @State private selectionToolbarHistory: number = 0;
   @State private selectionCharacterSpacing: number = 1;
@@ -1086,6 +1091,7 @@ struct Index {
     this.controller.ToolChanged = () => {
       this.stopDocumentScroll();
       this.pdfPanPoints.clear();
+      if (this.controller.Tool !== InkTool.Select) this.selectionModeOpen = false;
       this.shapeSticky = this.controller.Tool === InkTool.Shape && this.controller.StickyShape;
       if (this.controller.Tool === InkTool.Pen && this.selectedId === 'shapes') this.selectedId = 'pen';
       this.applyInkColor();
@@ -1107,6 +1113,11 @@ struct Index {
         result.push(new BoardSelectionElement(this.board, media[i], true));
       }
       return result;
+    };
+    this.controller.SelectionElementTapped = (id: string): void => {
+      if (!this.boardOpen) return;
+      const asset = this.board.Current.Images.find((item: BoardAsset) => item.Id === id);
+      this.handleBoardChartTap(asset ?? null);
     };
     // 选区变化：元素在场/离场需刷新画板 ForEach；选区工具条（G3）随动。
     this.controller.SelectionChanged = () => {
@@ -1862,6 +1873,10 @@ struct Index {
     // 笔/荧光笔独立宽度（highlighterWidth 缺省 = 跟随笔宽），切工具互换 BaseWidth。
     this.applyPenWidths();
     this.applyGestures();
+    this.lassoSelection = this.settings.canvas.selectionMode === 1;
+    this.selectFullyEnclosed = this.settings.canvas.requireFullRegionSelection !== false;
+    this.controller.UseLassoSelection = this.lassoSelection;
+    this.controller.RequireFullRegionSelection = this.selectFullyEnclosed;
     this.controller.GesturesTargetSelection = this.settings.gesture.isEnableTwoFingerRotationOnSelection;
     this.controller.TransformCenterOption = this.settings.gesture.matrixTransformCenterPoint;
     const advanced: AdvancedTouchInput = {
@@ -2536,7 +2551,8 @@ struct Index {
         .height('100%')
         .hitTestBehavior(HitTestMode.None)
         .onReady(() => { this.drawLassoOverlay(); })
-      if (this.selectionToolbarOpen && !this.mobileSheet && !this.presentationFullscreen && !this.assistantOpen) {
+      if (this.selectionToolbarOpen && !this.selectionModeOpen && !this.regionSelectionActive &&
+        !this.mobileSheet && !this.presentationFullscreen && !this.assistantOpen) {
         SelectionBar({
           dark: this.dark, enableBlur: this.blurEnabled, useIconFont: this.iconFontReady,
           widthVp: this.selectionToolbarWidth, cloneMode: this.cloneMode, hasInk: this.hasInkSelection,
@@ -2549,6 +2565,28 @@ struct Index {
           onArrange: (layer: number) => this.controller.ArrangeSelection(layer)
         }).position({ x: this.selectionToolbarX, y: this.selectionToolbarY })
           .transition(overlayTransition(this.isMotionReduced()))
+      }
+
+      if (this.selectionModeOpen) {
+        Stack({ alignContent: this.writingLayout() ? Alignment.Top : Alignment.Bottom }) {
+          Row().width('100%').height('100%').backgroundColor(Color.Transparent)
+            .hitTestBehavior(HitTestMode.BLOCK_HIERARCHY).onClick(() => { this.selectionModeOpen = false; })
+          SelectionModePanel({
+            dark: this.dark, useIconFont: this.iconFontReady, enableBlur: this.blurEnabled,
+            availableWidth: this.windowWidth,
+            availableHeight: this.windowHeight - this.floatingBarMenuBottomInset() -
+              (this.writingLayout() ? this.writingTop() + 68 : 0),
+            lasso: this.lassoSelection, full: this.selectFullyEnclosed,
+            onCommand: (id: string) => this.chooseSelectionMode(id),
+            onFull: (full: boolean) => {
+              this.selectFullyEnclosed = full;
+              this.controller.RequireFullRegionSelection = full;
+              this.settings.canvas.requireFullRegionSelection = full;
+              this.touchSettings();
+            }
+          }).margin({ top: this.writingLayout() ? this.writingTop() + 62 : 0,
+            bottom: this.floatingBarMenuBottomInset() })
+        }.width('100%').height('100%').hitTestBehavior(HitTestMode.Transparent).zIndex(20)
       }
 
       if (this.cursorVisible && (this.settings.canvas.isShowCursor || this.controller.Tool === InkTool.Eraser)) {
@@ -3409,6 +3447,7 @@ struct Index {
             onOptions: (id: string) => this.toolOptions(id),
             onCommand: (id: string) => {
               if (id === 'eraser') this.handleMobileCommand('eraser');
+              else if (id === 'select') this.toolOptions('select');
               else this.handleAction(id);
             },
             onColor: (packed: number) => this.chooseBoardColor(packed),
@@ -3455,7 +3494,7 @@ struct Index {
           shapeKind: this.selectedShape, shapeSticky: this.shapeSticky, polygonCount: this.polygonCount,
           onOptions: (id: string) => this.toolOptions(id),
           onAction: (id: string) => {
-            if (id.startsWith('eraser') && this.selectedId === id) this.toolOptions(id);
+            if (id === 'select' || id.startsWith('eraser') && this.selectedId === id) this.toolOptions(id);
             else this.handleAction(id);
           },
           onBarDragStart: () => {
@@ -4211,6 +4250,8 @@ struct Index {
   onPageHide(): void {
     if (this.boardFileBusy && this.openingDocumentName) this.openingDocumentCancelled = true;
     this.controller.CancelSmartScriptWork();
+    this.controller.CancelRegionSelection();
+    this.selectionModeOpen = false;
     this.smartScriptRepaintOnShow = this.smartScriptFrameTimer >= 0 || this.controller.SmartScriptMorphs.active;
     this.stopSmartScriptPaint();
     this.stopDocumentScroll();
@@ -4274,7 +4315,7 @@ struct Index {
 
   private writingInProgress(): boolean {
     return this.controller.ActiveStroke !== null || this.controller.IsViewManipulating || this.controller.IsLassoErasing ||
-      this.controller.PreviewStrokes !== null || this.controller.MarqueeBounds !== null ||
+      this.controller.PreviewStrokes !== null || this.controller.RegionSelectionActive ||
       this.lassoActive || this.dragAsset !== null || this.formulaPointer >= 0 || this.barPointerId >= 0;
   }
 
@@ -4416,7 +4457,9 @@ struct Index {
       return true;
     }
     if (this.paletteOpen) { this.paletteOpen = false; return true; }
+    if (this.selectionModeOpen) { this.selectionModeOpen = false; return true; }
     if (this.boardNavigatorOpen) { this.boardNavigatorOpen = false; return true; }
+    if (this.controller.CancelRegionSelection()) return true;
     if (this.selectionToolbarOpen) { this.controller.ClearSelection(); return true; }
     if (this.controller.Tool === InkTool.Shape && this.selectedId === 'shapes') {
       if (!this.writingInProgress()) {
@@ -6770,21 +6813,25 @@ struct Index {
   // G1 套索擦覆盖层：闭合路径 + 虚线描边 + 35α 填充（视图 DIP，与控制器 LassoPath 同坐标）。
   private drawLassoOverlay(): void {
     const lasso = this.controller.IsLassoErasing && this.controller.LassoPath.length >= 2;
-    const effectsVisible = lasso || this.controller.DotAnimations.length > 0;
+    const selection = this.controller.MarqueePath;
+    const effectsVisible = lasso || selection !== null || this.controller.DotAnimations.length > 0;
     if (!this.inkEffectsVisible && !effectsVisible) return;
     this.inkEffectsVisible = effectsVisible;
     const context = this.lassoContext;
     context.clearRect(0, 0, this.windowWidth, this.windowHeight);
-    if (!lasso) return;
-    const path = this.controller.LassoPath;
+    if (!lasso && selection === null) return;
     context.beginPath();
-    context.moveTo(path[0].X, path[0].Y);
-    for (let i = 1; i < path.length; i++) {
-      context.lineTo(path[i].X, path[i].Y);
+    if (selection !== null) {
+      context.moveTo(selection[0], selection[1]);
+      for (let i = 2; i < selection.length; i += 2) context.lineTo(selection[i], selection[i + 1]);
+    } else {
+      const path = this.controller.LassoPath;
+      context.moveTo(path[0].X, path[0].Y);
+      for (let i = 1; i < path.length; i++) context.lineTo(path[i].X, path[i].Y);
     }
     context.closePath();
     context.fillStyle = '#230067C0';
-    context.fill();
+    context.fill(selection !== null ? 'evenodd' : 'nonzero');
     context.strokeStyle = '#FF0067C0';
     context.setLineDash([8, 6]);
     context.lineWidth = 1.5;
@@ -7521,7 +7568,7 @@ struct Index {
 
   private routeFormulaDrag(type: TouchType, id: number, x: number, y: number): boolean {
     if (type === TouchType.Down) {
-      if (!this.boardOpen || this.controller.Tool !== InkTool.Select || this.boardFileBusy ||
+      if (!this.boardOpen || this.controller.Tool !== InkTool.Select || this.lassoSelection || this.boardFileBusy ||
         this.dragAsset !== null || this.formulaPointer >= 0 ||
         (this.assistantOpen && this.pointInAssistantCard(x, y))) return false;
       const hit = hitBoardFormula(this.boardNativeObjects, this.boardView, x, y);
@@ -9085,7 +9132,7 @@ struct Index {
     const tool = this.controller.Tool;
     if (type === TouchType.Down) {
       if (this.dragAsset !== null || this.formulaPointer >= 0 || this.boardFileBusy ||
-        (tool !== InkTool.Select && tool !== InkTool.Pan) || (this.assistantOpen && this.pointInAssistantCard(x, y))) {
+        tool !== InkTool.Pan || (this.assistantOpen && this.pointInAssistantCard(x, y))) {
         return false;
       }
       const hit = this.hitBoardImage(x, y);
@@ -9121,19 +9168,25 @@ struct Index {
         isLabChartMetadata(chart.Metadata ?? '');
       this.finishImageDrag(type === TouchType.Up);
       this.refreshScene();
-      if (tapped) {
-        const now = Date.now();
-        if (chart === this.physicsLastTap && now - this.physicsLastTapTime < 440) {
-          this.physicsLastTap = null;
-          this.openPhysicsLab(chart);
-        } else {
-          this.physicsLastTap = chart;
-          this.physicsLastTapTime = now;
-        }
-      } else this.physicsLastTap = null;
+      this.handleBoardChartTap(tapped ? chart : null);
       return true;
     }
     return false;
+  }
+
+  private handleBoardChartTap(chart: BoardAsset | null): void {
+    if (chart === null || !isLabChartMetadata(chart.Metadata ?? '')) {
+      this.physicsLastTap = null;
+      return;
+    }
+    const now = Date.now();
+    if (chart === this.physicsLastTap && now - this.physicsLastTapTime < 440) {
+      this.physicsLastTap = null;
+      this.openPhysicsLab(chart);
+    } else {
+      this.physicsLastTap = chart;
+      this.physicsLastTapTime = now;
+    }
   }
 
   private finishImageDrag(commit: boolean): void {
@@ -9202,6 +9255,8 @@ struct Index {
     }
     this.inkRefreshPending = false;
     this.syncHistoryButtons();
+    const regionActive = this.controller.RegionSelectionActive;
+    if (regionActive !== this.regionSelectionActive) this.regionSelectionActive = regionActive;
     if (this.writingPages && this.boardOpen && !this.writingFocus && this.controller.ActiveStroke === null &&
       this.railVersion !== this.controller.Document.Version) {
       this.railVersion = this.controller.Document.Version;
@@ -9279,7 +9334,7 @@ struct Index {
     if (this.selectionToolbarOpen && (animatedSelection || this.animatedSelectionToolbar)) this.updateSelectionToolbarPosition();
     this.animatedSelectionToolbar = animatedSelection;
     let selection: SceneSelectionInput | null = null;
-    if (this.controller.HasSelection) {
+    if (this.controller.HasSelection && !this.regionSelectionActive) {
       const frame = this.controller.selectionFrameSummary(animatedSelection);
       const b = frame.Bounds;
       const m = frame.Transform;
@@ -11990,8 +12045,26 @@ struct Index {
       this.shapeLibrary = false;
       this.shapePolygons = false;
       this.shapeOpen = true;
+    } else if (id === 'select') {
+      this.handleAction('select');
+      if (this.controller.Tool !== InkTool.Select) return;
+      this.toolsOpen = false;
+      this.selectionModeOpen = !this.selectionModeOpen;
     } else if (id.startsWith('eraser')) {
       this.handleMobileCommand('eraserOptions');
+    }
+  }
+
+  private chooseSelectionMode(id: string): void {
+    this.selectionModeOpen = false;
+    if (id === 'all') this.controller.SelectAll();
+    else if (id === 'invert') this.controller.InvertSelection();
+    else {
+      this.controller.CancelRegionSelection();
+      this.lassoSelection = id === 'lasso';
+      this.controller.UseLassoSelection = this.lassoSelection;
+      this.settings.canvas.selectionMode = this.lassoSelection ? 1 : 0;
+      this.touchSettings();
     }
   }
 
@@ -12069,7 +12142,9 @@ struct Index {
     }
     if (id !== 'pen' && id !== 'highlighter') this.paletteOpen = false;
     if (id !== 'shapes') this.shapeOpen = false;
-    if (id === 'pen' || id === 'highlighter') {
+    if (id === 'select') {
+      this.toolOptions(id);
+    } else if (id === 'pen' || id === 'highlighter') {
       this.handleAction(id);
     } else if (id === 'eraser' || id === 'eraserOptions') {
       const active = this.selectedId.startsWith('eraser');
@@ -12160,7 +12235,7 @@ struct Index {
     if (id !== 'pen' && id !== 'highlighter') this.paletteOpen = false;
     if (id !== 'shapes') this.shapeOpen = false;
     if (id === 'boardSelect') {
-      this.handleAction('select');
+      this.toolOptions('select');
       return;
     }
     if (id === 'pages' || id === 'more' || id === 'eraser' || id === 'layers' || id === 'files' || id === 'paper') {

@@ -38,6 +38,7 @@ import {
   Rect,
   InkPoint,
   LassoGeometry,
+  SelectionRegion,
   InkColor,
   StrokeAttributes,
   SelectionFrameState,
@@ -85,6 +86,7 @@ import {
   resolvePivot,
   identityMatrix,
   matrixFromArray,
+  matrixEquals,
   matrixToArray,
   multiplyMatrix,
   createTranslationMatrix,
@@ -694,8 +696,8 @@ export class InkController {
   Selection: InkStroke[] = [];
   // G2 元素选区桥：宿主注入可选元素（图片/视频），与墨迹共同参与选区语义。
   GetSelectableElements: (() => ISelectionElement[]) | null = null;
+  SelectionElementTapped: ((id: string) => void) | null = null;
   SelectedElements: ISelectionElement[] = [];
-  private _marqueeInitialElements: ISelectionElement[] = [];
   private _dragElements: ISelectionElement[] = [];
   private _dragElementSnapshots: ElementSnapshot[] = [];
   // 拖拽期间已对元素应用的累计矩阵（步进 delta = 新绝对 * 逆(旧绝对)）。
@@ -761,9 +763,16 @@ export class InkController {
   // 拖拽预览：Move/Rotate 与选区手势延迟写点，期间以绝对矩阵 _selectionPreview 表达位移。
   private _selectionPreview: Matrix3x2 = identityMatrix();
   private _previewSet: Set<InkStroke> = new Set<InkStroke>();
+  UseLassoSelection: boolean = false;
+  RequireFullRegionSelection: boolean = true;
   private _isMarqueeSelecting: boolean = false;
   private _marqueeBounds: Rect = Rect.empty();
-  private _marqueeInitialStrokes: InkStroke[] = [];
+  private _marqueePoints: LassoPoint[] = [];
+  private _marqueeView: Matrix3x2 = identityMatrix();
+  private _marqueeAdditive: boolean = false;
+  private _marqueeToggle: boolean = false;
+  private _marqueeTap: DrawingObject | null = null;
+  private _possibleElementTap: string | null = null;
 
   // C# SelectionFrame 是值类型：未记住过帧时默认 Transform 为全 0（不是 Identity）。
   private _cachedFrame: OrientedFrame = new OrientedFrame(Rect.empty(), new Matrix3x2(0, 0, 0, 0, 0, 0));
@@ -947,7 +956,7 @@ export class InkController {
   /** 框选橡皮筋（视图 DIP 矩形 [left, top, right, bottom]）；空矩形返回 null。
    *  仅供渲染层读取，命中与选择口径仍由 updateMarquee/hitTestRect 负责，本 getter 不参与判断。 */
   get MarqueeBounds(): number[] | null {
-    if (this._marqueeBounds.isEmpty()) {
+    if (this.UseLassoSelection || this._marqueeBounds.isEmpty()) {
       return null;
     }
     const left = this._marqueeBounds.Left;
@@ -960,6 +969,17 @@ export class InkController {
       return null;
     }
     return [left, top, right, bottom];
+  }
+
+  get MarqueePath(): number[] | null {
+    if (!this._isMarqueeSelecting || !this.UseLassoSelection || this._marqueePoints.length < 2) return null;
+    const path: number[] = [];
+    for (const point of this._marqueePoints) path.push(point.X, point.Y);
+    return path;
+  }
+
+  get RegionSelectionActive(): boolean {
+    return this._isMarqueeSelecting && Math.max(this._marqueeBounds.width(), this._marqueeBounds.height()) >= 4;
   }
 
   /** 切换目标文档（画板页/课件页/批注）：清空历史与活动状态，避免跨文档撤销污染。 */
@@ -1086,28 +1106,6 @@ export class InkController {
     return frame.Bounds.contains(local.X, local.Y);
   }
 
-  private frameIntersectsViewRect(frame: SelectionFrameState, viewRect: Rect): boolean {
-    const view = this.ViewTransform;
-    const b = frame.Bounds;
-    const corners: Point2[] = [
-      new Point2(b.Left, b.Top), new Point2(b.Right, b.Top),
-      new Point2(b.Right, b.Bottom), new Point2(b.Left, b.Bottom)
-    ];
-    let left = Number.MAX_VALUE;
-    let top = Number.MAX_VALUE;
-    let right = -Number.MAX_VALUE;
-    let bottom = -Number.MAX_VALUE;
-    for (let i = 0; i < corners.length; i++) {
-      const world = transformPointByMatrix(frame.Transform, corners[i].X, corners[i].Y);
-      const p = transformPointByMatrix(view, world.X, world.Y);
-      left = Math.min(left, p.X);
-      top = Math.min(top, p.Y);
-      right = Math.max(right, p.X);
-      bottom = Math.max(bottom, p.Y);
-    }
-    return viewRect.intersects(new Rect(left, top, right, bottom));
-  }
-
   /** C# DeferSelectionPoints：Move/Rotate 拖拽与选区双指手势把写点推迟到拖拽结束。 */
   private get DeferSelectionPoints(): boolean {
     return this._selectionGesture ||
@@ -1219,7 +1217,7 @@ export class InkController {
         if (this._selectionGesture) {
           return;
         }
-        if (this._touches.size === 2 && !this.MultiTouchEnabled && this.HasSelection) {
+        if (this._touches.size === 2 && !this.MultiTouchEnabled && this.HasSelection && !this._isMarqueeSelecting) {
           this.BeginSelectionGesture();
           this._selectionManipulator.AllowRotation = this.GesturesTargetSelection && !this._cloneMode;
           const pair = this.tryGetTouchPair();
@@ -1544,12 +1542,11 @@ export class InkController {
       if (p.Id !== this._selectionPointerId) {
         return;
       }
-      this.updateMarquee(p.X, p.Y);
-      this._isMarqueeSelecting = false;
-      this._marqueeBounds = Rect.empty();
-      this._marqueeInitialStrokes = [];
-      this._marqueeInitialElements = [];
-      this.notifySelectionChanged();
+      if (!canceled) {
+        this.updateMarquee(p.X, p.Y, true);
+        this.commitRegionSelection();
+      }
+      this.resetRegionSelection();
       this.invalidate();
       return;
     }
@@ -1570,8 +1567,11 @@ export class InkController {
       if (p.Id !== this._selectionPointerId) {
         return;
       }
-      this.updateSelectionDrag(p.X, p.Y, p.Shift);
-      this.EndSelectionDrag();
+      if (!canceled) this.updateSelectionDrag(p.X, p.Y, p.Shift);
+      const tapped = !canceled && !this._dragMoved ? this._possibleElementTap : null;
+      this._possibleElementTap = null;
+      this.EndSelectionDrag(false, canceled);
+      if (tapped !== null) this.SelectionElementTapped?.(tapped);
       return;
     }
 
@@ -2784,10 +2784,8 @@ export class InkController {
     this.Selection = [];
     this.spacingSelection = null;
     this.SelectedElements = [];
-    this._isMarqueeSelecting = false;
-    this._marqueeBounds = Rect.empty();
-    this._marqueeInitialStrokes = [];
-    this._marqueeInitialElements = [];
+    this.resetRegionSelection();
+    this._possibleElementTap = null;
     this._touches.clear();
     this._touchOrder = [];
     this.notifySelectionChanged();
@@ -2811,6 +2809,18 @@ export class InkController {
     this.invalidate();
   }
 
+  InvertSelection(): void {
+    this.Tool = InkTool.Select;
+    const strokes = new Set<InkStroke>(this.Selection);
+    const ids = new Set<string>(this.SelectedElements.map((element: ISelectionElement) => element.id()));
+    this.Selection = this.Document.Strokes.filter((stroke: InkStroke) =>
+      stroke.InkLayerIndex === this.ActiveInkLayer && !strokes.has(stroke));
+    this.SelectedElements = this.selectableElements().filter((element: ISelectionElement) =>
+      element.isPresent() && !ids.has(element.id()));
+    this.notifySelectionChanged();
+    this.invalidate();
+  }
+
   SelectElement(id: string): boolean {
     const element = this.selectableElements().find((option: ISelectionElement) => option.id() === id && option.isPresent());
     if (element === undefined) return false;
@@ -2827,11 +2837,12 @@ export class InkController {
     const viewPointY = p.Y;
     this._selectionPointerId = p.Id;
     const visualFrame = this.HasAnimatedSelection ? this.displaySelectionFrame() : null;
-    let handle = this.HasSelection && !p.Control
+    let handle = this.HasSelection && !p.Control && !p.Shift
       ? frameHitTest(visualFrame ?? this.selectionFrame(), viewPointX, viewPointY, this.ViewTransform)
       : SelectionHandle.None;
     const hit = handle === SelectionHandle.None ? this.hitTestDrawingObject(world.X, world.Y) : null;
     this.SmartScriptMorphs.clear();
+    this._possibleElementTap = null;
 
     let offset: Point2 | null = null;
     if (visualFrame !== null && handle !== SelectionHandle.None && handle !== SelectionHandle.Move) {
@@ -2842,58 +2853,29 @@ export class InkController {
 
     if (handle === SelectionHandle.None) {
       // D1：z 序统一命中（自顶向下，元素框与墨迹带宽混合；C# HitTestDrawingObject）。
-      const hitElement = hit !== null && hit.Element !== null ? hit.Element : null;
-      const hitStroke = hit !== null && hit.Stroke !== null ? hit.Stroke : null;
-      const additive = p.Control || p.Shift;
-      if (hitElement === null && hitStroke === null) {
-        this._marqueeInitialStrokes = additive ? this.Selection.slice() : [];
-        this._marqueeInitialElements = additive ? this.SelectedElements.slice() : [];
-        if (!additive) {
-          this.Selection = [];
-          this.SelectedElements = [];
-        }
+      if (this.UseLassoSelection || hit === null) {
         this._isMarqueeSelecting = true;
         this._dragFromViewX = viewPointX;
         this._dragFromViewY = viewPointY;
-        this._marqueeBounds = Rect.empty();
-        this.notifySelectionChanged();
+        this._marqueeView = cloneMatrix(this.ViewTransform);
+        this._marqueeAdditive = p.Control || p.Shift;
+        this._marqueeToggle = p.Control;
+        this._marqueeTap = hit;
+        this._marqueePoints = [{ X: viewPointX, Y: viewPointY }];
         this.invalidate();
         return;
       }
-      if (!additive) {
-        this.Selection = [];
-        this.SelectedElements = [];
-      }
-      if (hitElement !== null) {
-        if (p.Control && this.SelectedElements.indexOf(hitElement) >= 0) {
-          this.SelectedElements.splice(this.SelectedElements.indexOf(hitElement), 1);
-        } else if (this.SelectedElements.indexOf(hitElement) < 0) {
-          this.SelectedElements.push(hitElement);
-        }
-        this.notifySelectionChanged();
-        if (p.Control || !this.HasSelection) {
-          this.invalidate();
-          return;
-        }
-        // 元素命中进入 Move 拖拽（元素随步进 delta 变换）。
-        this.beginElementAwareDrag(handle, viewPointX, viewPointY);
-        this._activeHandle = SelectionHandle.Move;
-        return;
-      }
-      if (hitStroke === null) return;
-      const group = expandGroups(this.Document.Strokes, [hitStroke]);
-      if (p.Control && this.Selection.includes(hitStroke)) {
-        const removed = new Set<InkStroke>(group);
-        this.Selection = this.Selection.filter((stroke: InkStroke) => !removed.has(stroke));
-      } else {
-        this.extendSelection(group);
-      }
-      this.notifySelectionChanged();
+      this.selectHit(hit, p.Control || p.Shift, p.Control);
       if (p.Control || !this.HasSelection) {
         this.invalidate();
         return;
       }
       handle = SelectionHandle.Move;
+    }
+    if (handle === SelectionHandle.Move && !p.Control && !p.Shift && this.Selection.length === 0 &&
+      this.SelectedElements.length === 1 &&
+      this.frameContainsPoint(this.SelectedElements[0].getFrame(), world.X, world.Y)) {
+      this._possibleElementTap = this.SelectedElements[0].id();
     }
 
     this._activeHandle = handle;
@@ -2984,16 +2966,27 @@ export class InkController {
     this.invalidate();
   }
 
-  private EndSelectionDrag(gesture: boolean = false): void {
+  private EndSelectionDrag(gesture: boolean = false, canceled: boolean = false): void {
     const targets = this._dragTargets === null ? this.Selection.slice() : this._dragTargets;
     const elements = this._dragElements;
     const beforeElements = this._dragElementSnapshots;
     const before = this._dragSnapshot;
     const cloneDrag = this._cloneDrag;
-    const moved = this._dragMoved;
+    const moved = this._dragMoved && !canceled;
     const beforeFrame = this._dragFrame;
     const afterFrame = this.selectionFrame();
     const defer = this.DeferSelectionPoints;
+    if (canceled && this._dragMoved) {
+      if (cloneDrag) {
+        this.Document.removeAll(targets);
+        for (const element of elements) element.setPresent(false);
+      } else {
+        if (before !== null && !defer && !gesture) this.applySnapshotState(targets, before);
+        for (let i = 0; i < elements.length; i++) elements[i].restore(beforeElements[i]);
+        this.restoreSelectionFrame(targets, beforeFrame);
+      }
+      this.Document.touch();
+    }
     // 延迟写点的拖拽（Move/Rotate/手势）在结束时一次性应用预览矩阵；元素已在拖拽中实时变换。
     if (moved && (defer || gesture)) {
       for (let i = 0; i < targets.length; i++) {
@@ -3075,34 +3068,106 @@ export class InkController {
     this.invalidate();
   }
 
-  private updateMarquee(viewPointX: number, viewPointY: number): void {
-    this._marqueeBounds = new Rect(
-      Math.min(this._dragFromViewX, viewPointX),
-      Math.min(this._dragFromViewY, viewPointY),
-      Math.max(this._dragFromViewX, viewPointX),
-      Math.max(this._dragFromViewY, viewPointY)
-    );
-    if (distanceSquared(this._dragFromViewX, this._dragFromViewY, viewPointX, viewPointY) >= 9) {
-      this.Selection = this._marqueeInitialStrokes.slice();
-      this.SelectedElements = this._marqueeInitialElements.slice();
-      const hits = this.Document.hitTestRect(
-        this._marqueeBounds.Left, this._marqueeBounds.Top,
-        this._marqueeBounds.Right, this._marqueeBounds.Bottom,
-        this.ViewTransform, this.ActiveInkLayer
-      );
-      this.extendSelection(expandGroups(this.Document.Strokes, hits));
-      // G2：框选矩形（视图空间）与元素定向框相交则入选。
-      const elements = this.selectableElements();
-      for (let i = 0; i < elements.length; i++) {
-        const element = elements[i];
-        if (element.isPresent() && this.SelectedElements.indexOf(element) < 0
-          && this.frameIntersectsViewRect(element.getFrame(), this._marqueeBounds)) {
-          this.SelectedElements.push(element);
-        }
-      }
-      this.notifySelectionChanged();
+  private selectHit(hit: DrawingObject | null, additive: boolean, toggle: boolean): void {
+    if (!additive) {
+      this.Selection = [];
+      this.SelectedElements = [];
     }
+    const element = hit?.Element;
+    if (element !== null && element !== undefined) {
+      const existing = this.SelectedElements.findIndex((item: ISelectionElement) => item.id() === element.id());
+      if (existing < 0) this.SelectedElements.push(element);
+      else if (toggle) this.SelectedElements.splice(existing, 1);
+    }
+    const stroke = hit?.Stroke;
+    if (stroke !== null && stroke !== undefined) {
+      const group = expandGroups(this.Document.Strokes, [stroke]);
+      if (toggle && this.Selection.includes(stroke)) {
+        const removed = new Set<InkStroke>(group);
+        this.Selection = this.Selection.filter((candidate: InkStroke) => !removed.has(candidate));
+      } else this.extendSelection(group);
+    }
+    this.notifySelectionChanged();
+  }
+
+  private updateMarquee(x: number, y: number, final: boolean = false): void {
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+    if (this.UseLassoSelection) {
+      const points = this._marqueePoints;
+      const last = points[points.length - 1];
+      if (distanceSquared(x, y, last.X, last.Y) < (final ? 0.01 : 4)) return;
+      if (points.length >= 512) this._marqueePoints = points.filter((_point: LassoPoint, i: number) => i % 2 === 0);
+      this._marqueePoints.push({ X: x, Y: y });
+      this._marqueeBounds = points.length === 1 ? new Rect(Math.min(last.X, x), Math.min(last.Y, y),
+        Math.max(last.X, x), Math.max(last.Y, y)) :
+        new Rect(Math.min(this._marqueeBounds.Left, x), Math.min(this._marqueeBounds.Top, y),
+          Math.max(this._marqueeBounds.Right, x), Math.max(this._marqueeBounds.Bottom, y));
+    } else {
+      this._marqueeBounds = new Rect(Math.min(this._dragFromViewX, x), Math.min(this._dragFromViewY, y),
+        Math.max(this._dragFromViewX, x), Math.max(this._dragFromViewY, y));
+    }
+    if (!final) this.invalidate();
+  }
+
+  private commitRegionSelection(): void {
+    const box = this._marqueeBounds;
+    const rectangular = !this.UseLassoSelection;
+    const region = new SelectionRegion(rectangular ? [
+      { X: box.Left, Y: box.Top }, { X: box.Right, Y: box.Top },
+      { X: box.Right, Y: box.Bottom }, { X: box.Left, Y: box.Bottom }
+    ] : this._marqueePoints, rectangular);
+    const view = this._marqueeView;
+    if (!matrixEquals(view, this.ViewTransform)) return;
+    if (!region.IsValid) {
+      const tap = Math.max(box.width(), box.height()) < 4;
+      if (!tap) return;
+      const hit = this._marqueeTap;
+      this.selectHit(hit, this._marqueeAdditive, this._marqueeToggle);
+      if (!this._marqueeAdditive && hit?.Element) this.SelectionElementTapped?.(hit.Element.id());
+      return;
+    }
+    const full = this.RequireFullRegionSelection;
+    const strokes: InkStroke[] = [];
+    for (const stroke of this.Document.Strokes) {
+      if (stroke.InkLayerIndex === this.ActiveInkLayer && region.MatchesStroke(stroke, view, full)) strokes.push(stroke);
+      if (region.HasExceededBudget) return;
+    }
+    const elements: ISelectionElement[] = [];
+    for (const element of this.selectableElements()) {
+      if (element.isPresent() && region.MatchesFrame(element.getFrame(), view, full)) elements.push(element);
+      if (region.HasExceededBudget) return;
+    }
+    const grouped = expandGroups(this.Document.Strokes, strokes, false, full);
+    if (!this._marqueeAdditive) {
+      this.Selection = grouped;
+      this.SelectedElements = elements;
+    } else {
+      const strokeSet = new Set<InkStroke>(grouped);
+      const elementIds = new Set<string>(elements.map((element: ISelectionElement) => element.id()));
+      const previousStrokes = new Set<InkStroke>(this.Selection);
+      const previousElements = new Set<string>(this.SelectedElements.map((element: ISelectionElement) => element.id()));
+      if (this._marqueeToggle) {
+        this.Selection = this.Selection.filter((stroke: InkStroke) => !strokeSet.has(stroke));
+        this.SelectedElements = this.SelectedElements.filter((element: ISelectionElement) => !elementIds.has(element.id()));
+      }
+      for (const stroke of grouped) if (!previousStrokes.has(stroke)) this.Selection.push(stroke);
+      for (const element of elements) if (!previousElements.has(element.id())) this.SelectedElements.push(element);
+    }
+    this.notifySelectionChanged();
+  }
+
+  CancelRegionSelection(): boolean {
+    if (!this._isMarqueeSelecting) return false;
+    this.resetRegionSelection();
     this.invalidate();
+    return true;
+  }
+
+  private resetRegionSelection(): void {
+    this._isMarqueeSelecting = false;
+    this._marqueeBounds = Rect.empty();
+    this._marqueePoints = [];
+    this._marqueeTap = null;
   }
 
   BeginSelectionGesture(): void {
@@ -3113,10 +3178,7 @@ export class InkController {
     if (this._activeHandle !== SelectionHandle.None) {
       this.EndSelectionDrag();
     }
-    this._isMarqueeSelecting = false;
-    this._marqueeBounds = Rect.empty();
-    this._marqueeInitialStrokes = [];
-    this._marqueeInitialElements = [];
+    this.resetRegionSelection();
     this._dragTargets = this.Selection.slice();
     this._dragSnapshot = this.cloneStrokes(this.Selection);
     // G2：手势同时覆盖元素（快照 + 复位累计矩阵；元素随每帧 delta 实时变换）。
@@ -3946,10 +4008,7 @@ export class InkController {
     this._frameStrokes = [];
     this._frameVersions = [];
     this.resetShapeState(false);
-    this._isMarqueeSelecting = false;
-    this._marqueeBounds = Rect.empty();
-    this._marqueeInitialStrokes = [];
-    this._marqueeInitialElements = [];
+    this.resetRegionSelection();
   }
 
   // ---- 内部事件/集合辅助 -------------------------------------------------

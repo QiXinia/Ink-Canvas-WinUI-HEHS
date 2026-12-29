@@ -1,0 +1,65 @@
+import { t } from '@inkcanvas/core';
+import { IconGlyph, INK_ICON_REGULAR } from './IconGlyph';
+import { panelBackground, panelBlurStyle } from './PanelStyle';
+import { SettingsSwitch } from './SettingsRows';
+import { themeTokens } from './ThemeTokens';
+import { WindowsGlyph } from './WindowsGlyphs';
+
+@Component
+export struct SelectionModePanel {
+  @StorageProp(INK_ICON_REGULAR) regular: boolean = true;
+  @Prop dark: boolean = false;
+  @Prop useIconFont: boolean = false;
+  @Prop enableBlur: boolean = false;
+  @Prop availableWidth: number = 360;
+  @Prop availableHeight: number = 280;
+  @Prop lasso: boolean = false;
+  @Prop full: boolean = true;
+  onCommand: (id: string) => void = () => {};
+  onFull: (full: boolean) => void = () => {};
+
+  private chosen(id: string): boolean {
+    return id === 'lasso' && this.lasso || id === 'rectangle' && !this.lasso;
+  }
+
+  @Builder
+  private Action(id: string, label: string) {
+    Button({ type: ButtonType.Normal }) {
+      Row({ space: 6 }) {
+        if (id === 'rectangle' || id === 'lasso') {
+          IconGlyph({ symbol: '', fallback: id === 'rectangle' ? '□' : '⌁', size: 18,
+            color: this.chosen(id) ? themeTokens(this.dark).accent : themeTokens(this.dark).textPrimary,
+            fluentCodepoint: id === 'lasso' ? WindowsGlyph.SelectWpf : 0, enabled: false,
+            useIconFont: this.useIconFont, regular: this.regular })
+        }
+        Text(label).fontSize(14).textAlign(TextAlign.Center).fontColor(themeTokens(this.dark).textPrimary)
+          .flexShrink(1)
+      }.justifyContent(FlexAlign.Center)
+    }.layoutWeight(1).constraintSize({ minHeight: 48 })
+      .padding({ left: 8, right: 8, top: 5, bottom: 5 }).borderRadius(8)
+      .backgroundColor(this.chosen(id) ? themeTokens(this.dark).accentSoft : themeTokens(this.dark).surfaceAlt)
+      .accessibilityText(label).accessibilitySelected(this.chosen(id)).bindTips(label)
+      .hoverEffect(HoverEffect.Highlight).onClick(() => this.onCommand(id))
+  }
+
+  build() {
+    Scroll() {
+      Column({ space: 6 }) {
+        Row({ space: 6 }) {
+          this.Action('rectangle', t('controls.selectionPalette.rectangle'))
+          this.Action('lasso', t('controls.selectionPalette.lasso'))
+        }.width('100%')
+        SettingsSwitch({ dark: this.dark, label: t('settings.canvas.fullRegion.title'), checked: this.full,
+          onChanged: (value: boolean) => this.onFull(value) })
+        Row({ space: 6 }) {
+          this.Action('all', t('controls.selectionPalette.selectAll'))
+          this.Action('invert', t('controls.selectionPalette.invert'))
+        }.width('100%')
+      }.width('100%').padding(8)
+    }.width(Math.min(420, Math.max(1, this.availableWidth - 20)))
+      .constraintSize({ maxHeight: Math.max(52, this.availableHeight) })
+      .backgroundColor(panelBackground(this.dark, this.enableBlur)).backgroundBlurStyle(panelBlurStyle(this.enableBlur))
+      .border({ width: 1, color: themeTokens(this.dark).stroke, radius: 14 })
+      .borderRadius(14).clip(true).scrollBar(BarState.Auto)
+  }
+}

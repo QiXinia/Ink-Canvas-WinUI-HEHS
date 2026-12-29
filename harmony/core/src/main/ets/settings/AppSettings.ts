@@ -54,6 +54,8 @@ export interface CanvasSettings {
   pressureMaximum?: number | null;
   smartScript?: number;
   readerSmartScript?: boolean;
+  selectionMode?: number;
+  requireFullRegionSelection?: boolean;
   smartScriptCharacterSpacing?: number | null;
   smartScriptLineSpacing?: number | null;
   smartScriptStraightenStrokes?: boolean;
@@ -339,6 +341,8 @@ export function createDefaultSettings(): AppSettings {
       pressureCurve: 0,
       smartScript: 0,
       readerSmartScript: false,
+      selectionMode: 0,
+      requireFullRegionSelection: true,
       inkWidth: 2.5,
       highlighterWidth: null,
       inkAlpha: 140,

@@ -100,7 +100,8 @@ function shapeKey(stroke: InkStroke, geometryOnly: boolean = false): string {
 }
 
 // Keep document order, including fills and partially erased fragments. Never cross layers or providers.
-export function expandGroups(all: InkStroke[], hits: InkStroke[], geometryOnly: boolean = false): InkStroke[] {
+export function expandGroups(all: InkStroke[], hits: InkStroke[], geometryOnly: boolean = false,
+  requireAll: boolean = false): InkStroke[] {
   const groups = new Set<string>();
   for (const stroke of hits) {
     const key = shapeKey(stroke, geometryOnly);
@@ -108,6 +109,15 @@ export function expandGroups(all: InkStroke[], hits: InkStroke[], geometryOnly: 
   }
   if (!groups.size) return hits;
   const direct = new Set<InkStroke>(hits);
+  if (requireAll) {
+    for (const stroke of all) {
+      if (!direct.has(stroke)) groups.delete(shapeKey(stroke, geometryOnly));
+    }
+    return hits.filter((stroke: InkStroke) => {
+      const key = shapeKey(stroke, geometryOnly);
+      return !key || groups.has(key);
+    });
+  }
   return all.filter((stroke: InkStroke) => direct.has(stroke) || groups.has(shapeKey(stroke, geometryOnly)));
 }
 
