@@ -43,6 +43,7 @@
     <None Include="..\..\shared\mobile\ink-crossbars.json" Link="Shared\ink-crossbars.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\shared\mobile\enb-slides.json" Link="Shared\enb-slides.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\shared\mobile\board-pdf-layers.json" Link="Shared\board-pdf-layers.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\shared\mobile\selection-regions.json" Link="Shared\selection-regions.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\shared\mobile\handwriting-preview.json" Link="Shared\handwriting-preview.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
