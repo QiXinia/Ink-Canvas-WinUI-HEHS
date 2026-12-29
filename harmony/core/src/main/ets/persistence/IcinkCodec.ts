@@ -133,7 +133,17 @@ export function parseIcink(text: string): InkStroke[] {
   return strokes;
 }
 
-function summaryOf(stroke: InkStroke, includeFileMetadata: boolean): IcinkStrokeSummary {
+function storedInkId(id: string): string | undefined {
+  if (validFileId(id)) return id;
+  if (!/^g[0-9a-f]{32}$/i.test(id)) return undefined;
+  // The PDF codec exposes the original .NET GUID bytes. ICINK stores the canonical GUID text.
+  const hex = id.slice(1);
+  return hex.slice(6, 8) + hex.slice(4, 6) + hex.slice(2, 4) + hex.slice(0, 2) + '-' +
+    hex.slice(10, 12) + hex.slice(8, 10) + '-' + hex.slice(14, 16) + hex.slice(12, 14) + '-' +
+    hex.slice(16, 20) + '-' + hex.slice(20);
+}
+
+function summaryOf(stroke: InkStroke, includeFileMetadata: boolean, retainNewIdentity: boolean = false): IcinkStrokeSummary {
   const points: number[][] = [];
   for (let i = 0; i < stroke.Count; i++) {
     const p = stroke.Points[i];
@@ -159,7 +169,8 @@ function summaryOf(stroke: InkStroke, includeFileMetadata: boolean): IcinkStroke
     Points: points
   };
   if (includeFileMetadata) {
-    if (stroke.FileId !== null) summary.Id = stroke.FileId;
+    const id = stroke.FileId ?? (retainNewIdentity ? stroke.Id : '');
+    if (id) summary.Id = storedInkId(id) ?? stroke.FileId ?? undefined;
     if (stroke.InkLayerIndex > 0) summary.InkLayerIndex = stroke.InkLayerIndex;
     if (stroke.InkWash !== null) summary.InkWash = stroke.InkWash;
     if (stroke.InkWashSeed !== 0) summary.InkWashSeed = stroke.InkWashSeed;
@@ -167,8 +178,8 @@ function summaryOf(stroke: InkStroke, includeFileMetadata: boolean): IcinkStroke
   return summary;
 }
 
-export function stringifyIcink(strokes: InkStroke[]): string {
-  const list = strokes.map((stroke: InkStroke): IcinkStrokeSummary => summaryOf(stroke, true));
+export function stringifyIcink(strokes: InkStroke[], retainNewIdentity: boolean = false): string {
+  const list = strokes.map((stroke: InkStroke): IcinkStrokeSummary => summaryOf(stroke, true, retainNewIdentity));
   return JSON.stringify({ Version: 1, Strokes: list });
 }
 

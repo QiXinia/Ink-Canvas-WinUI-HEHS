@@ -16,6 +16,63 @@ export interface PdfInkRecord {
 export interface RestoredPdfPages {
   indices: number[];
   pages: Map<number, InkStroke[]>;
+  sourceIdentities: string[];
+}
+
+interface ImportedPdfStroke {
+  SourceId: string;
+  Ink: InkStroke;
+}
+
+function samePdfInk(a: InkStroke, b: InkStroke): boolean {
+  if (a.Count !== b.Count || a.InkLayerIndex !== b.InkLayerIndex ||
+    a.IsRecognizedShape !== b.IsRecognizedShape || a.InkWashSeed !== b.InkWashSeed) return false;
+  const left = a.Attributes;
+  const right = b.Attributes;
+  if (left.Color.packedArgb() !== right.Color.packedArgb() || left.BaseWidth !== right.BaseWidth ||
+    left.IsHighlighter !== right.IsHighlighter || left.HighlighterAlpha !== right.HighlighterAlpha ||
+    left.TaperKind !== right.TaperKind || left.Nib !== right.Nib || left.NibRotation !== right.NibRotation) return false;
+  for (let i = 0; i < a.Count; i++) {
+    const p = a.Points[i];
+    const q = b.Points[i];
+    if (p.X !== q.X || p.Y !== q.Y || p.Pressure !== q.Pressure || p.Width !== q.Width || p.TimeMs !== q.TimeMs ||
+      p.TiltX !== q.TiltX || p.TiltY !== q.TiltY || p.HasPressure !== q.HasPressure) return false;
+  }
+  return JSON.stringify(a.ShapeSource) === JSON.stringify(b.ShapeSource) &&
+    JSON.stringify(a.InkWash) === JSON.stringify(b.InkWash) &&
+    JSON.stringify(a.exportObjectFrame()) === JSON.stringify(b.exportObjectFrame());
+}
+
+function uniquePdfInk(groups: InkStroke[][]): ImportedPdfStroke[] {
+  const unique = new Map<string, ImportedPdfStroke>();
+  const legacy = new Map<string, string[]>();
+  let comparePoints = 1000000;
+  for (let i = groups.length - 1; i >= 0; i--) {
+    for (const stroke of groups[i]) {
+      const source = stroke.FileId ?? stroke.Id;
+      let identity = source;
+      // Older Harmony exports repeated a four-byte hash of the session-local stroke number.
+      // Only that representation can split into distinct identities on a content collision.
+      if (/^g([0-9a-f]{8})\1{3}$/.test(source) && unique.has(source)) {
+        const candidates = legacy.get(source) ?? [source];
+        const match = candidates.find((candidate: string): boolean => {
+          const previous = unique.get(candidate)?.Ink;
+          if (previous === undefined || previous.Count !== stroke.Count || comparePoints < stroke.Count) return false;
+          comparePoints -= stroke.Count;
+          return samePdfInk(previous, stroke);
+        });
+        identity = match ?? stroke.Id;
+        if (match === undefined && candidates.length < 16) candidates.push(identity);
+        legacy.set(source, candidates);
+        if (identity !== source) stroke.FileId = identity;
+      }
+      unique.set(identity, { SourceId: source, Ink: stroke });
+    }
+  }
+  const result = Array.from(unique.values());
+  result.sort((a: ImportedPdfStroke, b: ImportedPdfStroke): number =>
+    a.Ink.InkLayerIndex - b.Ink.InkLayerIndex || (a.Ink.LayerOrder ?? 0) - (b.Ink.LayerOrder ?? 0));
+  return result;
 }
 
 // The bridge visits annotations from the end so stripPdfInk can remove them in place.
@@ -25,6 +82,7 @@ export function restorePdfPages(records: PdfInkRecord[], count: number,
   const groups = new Map<number, InkStroke[][]>();
   const indices: number[] = [];
   const pages = new Map<number, InkStroke[]>();
+  const sourceIdentities: string[] = [];
   for (let i = 0; i < records.length; i++) {
     const row = records[i];
     if (!Number.isInteger(row.page) || row.page < 0 || row.page >= count ||
@@ -46,16 +104,15 @@ export function restorePdfPages(records: PdfInkRecord[], count: number,
     }
   }
   groups.forEach((list: InkStroke[][], page: number): void => {
-    const unique = new Map<string, InkStroke>();
-    for (let i = list.length - 1; i >= 0; i--) {
-      for (const stroke of list[i]) unique.set(stroke.FileId ?? stroke.Id, stroke);
+    const restored = uniquePdfInk(list);
+    const strokes: InkStroke[] = [];
+    for (const entry of restored) {
+      strokes.push(entry.Ink);
+      sourceIdentities.push(page + '/' + entry.SourceId);
     }
-    const strokes = Array.from(unique.values());
-    strokes.sort((a: InkStroke, b: InkStroke): number =>
-      a.InkLayerIndex - b.InkLayerIndex || (a.LayerOrder ?? 0) - (b.LayerOrder ?? 0));
     pages.set(page, strokes);
   });
-  return { indices, pages };
+  return { indices, pages, sourceIdentities };
 }
 
 export interface PdfInkWriteRecord {

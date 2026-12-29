@@ -9577,11 +9577,7 @@ struct Index {
       const restored = restorePdfPages(records, source.PageCount, (text: string): Uint8Array =>
         text.length ? base64.decodeSync(text) : new Uint8Array(0));
       const indices = restored.indices;
-      const identities: string[] = [];
-      restored.pages.forEach((strokes: InkStroke[], index: number) => {
-        for (const stroke of strokes) identities.push(index + '/' + (stroke.FileId ?? ''));
-      });
-      archive.requirePdfInk(indices.length === records.length ? identities : null);
+      archive.requirePdfInk(indices.length === records.length ? restored.sourceIdentities : null);
       if (indices.length === 0) return path;
       cleanPath = path + '.editable.pdf';
       this.writePdfBytes(cleanPath, await this.officeSource.stripPdfInk(indices));

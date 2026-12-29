@@ -280,7 +280,7 @@ export class CoursewareRecovery {
   }
 
   private snapshot(changed: number[], parent: string): string {
-    const bundle = this.active.saveBundle(changed.length > 0);
+    const bundle = this.active.saveBundle(changed.length > 0, this.kind === 'pdf');
     const layout: LayoutPage[] = [];
     if (this.isWord()) {
       const pages = new Set<number>(changed);

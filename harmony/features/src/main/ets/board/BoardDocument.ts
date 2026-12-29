@@ -1,4 +1,5 @@
 // @parity src/InkCanvas.Features/Board/BoardService.cs（分页/元素/保存语义）
+import { fallbackGroupId, rekeyClones } from '@inkcanvas/ink';
 import {
   InkDocument,
   InkStroke,
@@ -300,11 +301,8 @@ export class BoardDocument {
     // Native objects are JSON storage records. A copied transform or formula must not alias the source.
     if (source.TextObjects) page.TextObjects = JSON.parse(JSON.stringify(source.TextObjects)) as Object[];
     if (source.FormulaObjects) page.FormulaObjects = JSON.parse(JSON.stringify(source.FormulaObjects)) as Object[];
-    const strokes = source.Document.Strokes.map((stroke: InkStroke): InkStroke => {
-      const copy = stroke.clone();
-      copy.FileId = null;
-      return copy;
-    });
+    const strokes = source.Document.Strokes.map((stroke: InkStroke): InkStroke => stroke.cloneAsNew());
+    rekeyClones(strokes, fallbackGroupId);
     page.Document.addRange(strokes);
     page.Document.restoreInkLayers(source.Document.InkLayerCount);
     page.Images = source.Images.map((asset: BoardAsset, index: number) => cloneBoardAsset(asset, idPrefix + '-img-' + index));
@@ -393,12 +391,8 @@ export class BoardDocument {
     if (strokes.length + imageIds.length + mediaIds.length === 0) {
       return false;
     }
-    const clones: InkStroke[] = [];
-    for (let i = 0; i < strokes.length; i++) {
-      const clone = strokes[i].clone();
-      clone.FileId = null;
-      clones.push(clone);
-    }
+    const clones = strokes.map((stroke: InkStroke): InkStroke => stroke.cloneAsNew());
+    rekeyClones(clones, fallbackGroupId);
     const source = this.Current;
     const images: BoardAsset[] = [];
     for (let i = 0; i < imageIds.length; i++) {

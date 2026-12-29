@@ -25,6 +25,7 @@ export interface CoursewareBundle {
 interface CachedInkPage {
   version: number;
   content: string;
+  retainNewIdentity: boolean;
 }
 
 export class CoursewareSession {
@@ -191,7 +192,7 @@ export class CoursewareSession {
     };
   }
 
-  saveBundle(checkpoint: boolean = false): CoursewareBundle {
+  saveBundle(checkpoint: boolean = false, retainNewIdentity: boolean = false): CoursewareBundle {
     // Repeated checkpoints serialize only changed pages within a bounded cache.
     // Durable saves rebuild everything, including edits from older controllers.
     const cache = new Map<number, CachedInkPage>();
@@ -203,9 +204,10 @@ export class CoursewareSession {
       const doc = this.pages.get(slide.SlideIndex - 1);
       if (doc !== undefined) {
         const old = checkpoint ? this.checkpointPages.get(slide.SlideIndex) : undefined;
-        const content = old !== undefined && old.version === doc.Version ? old.content : stringifyIcink(doc.Strokes);
+        const content = old !== undefined && old.version === doc.Version && old.retainNewIdentity === retainNewIdentity ?
+          old.content : stringifyIcink(doc.Strokes, retainNewIdentity);
         if (checkpoint && content.length <= remaining) {
-          cache.set(slide.SlideIndex, { version: doc.Version, content });
+          cache.set(slide.SlideIndex, { version: doc.Version, content, retainNewIdentity });
           remaining -= content.length;
         }
         pages.push({ File: slide.File, Content: content });

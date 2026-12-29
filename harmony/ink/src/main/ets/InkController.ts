@@ -770,7 +770,6 @@ export class InkController {
   private _frameStrokes: InkStroke[] = [];
   private _frameVersions: number[] = [];
   private _geometryVersions: Map<InkStroke, number> = new Map<InkStroke, number>();
-  private _cloneSerial: number = 0;
 
   private _erasedThisGesture: InkStroke[] = [];
   private _eraseBeforeSnapshot: InkStroke[] | null = null;
@@ -3393,17 +3392,9 @@ export class InkController {
   }
 
   private cloneSelection(): InkStroke[] {
-    const clones = this.Selection.map((stroke: InkStroke) => this.cloneStrokeWithNewId(stroke));
+    const clones = this.Selection.map((stroke: InkStroke) => stroke.cloneAsNew());
     rekeyClones(clones, this.NewShapeGroupId);
     return clones;
-  }
-
-  private cloneStrokeWithNewId(stroke: InkStroke): InkStroke {
-    const copy = stroke.clone();
-    copy.FileId = null;
-    this._cloneSerial += 1;
-    copy.Id = 'clone-' + this._cloneSerial;
-    return copy;
   }
 
   // ---- 命令 --------------------------------------------------------------

@@ -1,5 +1,6 @@
 // @parity src/InkCanvas.Core/Shapes/ShapeDefinition.cs
 // @parity src/InkCanvas.Core/Ink/ShapeSource.cs
+import { util } from '@kit.ArkTS';
 import { InkStroke, ShapeKind, isGridShape, matrixFromArray, matrixToArray, multiplyMatrix } from '@inkcanvas/core';
 import type { ShapeSourceData, GridShapeOptions, Matrix3x2 } from '@inkcanvas/core';
 
@@ -26,15 +27,8 @@ interface Geometry {
   FillContourLengths?: number[];
 }
 
-// Host pages use util.generateRandomUUID. Headless controllers also need distinct,
-// file-compatible IDs for separate drawings and clone gestures.
-let sequence: number = 0;
 export function fallbackGroupId(): string {
-  sequence = (sequence + 1) % 0x100000000;
-  const time = Date.now().toString(16).padStart(12, '0').slice(-12);
-  const nonce = Math.floor(Math.random() * 0x100000000).toString(16).padStart(8, '0');
-  return nonce + '-' + time.slice(0, 4) + '-4' + time.slice(4, 7) + '-8' + time.slice(7, 10) +
-    '-' + time.slice(10) + sequence.toString(16).padStart(10, '0');
+  return util.generateRandomUUID();
 }
 
 function sourceWithData(source: ShapeSourceData, groupId: string, definition: string): ShapeSourceData {

@@ -1,4 +1,5 @@
 // @parity src/InkCanvas.Core/Ink/InkStroke.cs
+import { util } from '@kit.ArkTS';
 import { InkPoint } from './InkPoint';
 import { StrokeAttributes, TaperKind } from './StrokeAttributes';
 import { TaperProfile, createTaperProfile } from './TaperProfile';
@@ -83,8 +84,6 @@ export class SelectionFrameState {
   }
 }
 
-let nextStrokeId: number = 1;
-
 export class InkStroke {
   Id: string;
   Attributes: StrokeAttributes;
@@ -109,10 +108,9 @@ export class InkStroke {
   private readonly emitPathSample: (sample: InkPoint) => void = (sample: InkPoint) => this.appendSettledPoint(sample);
   private geometryVersion: number = 0;
 
-  constructor(attributes: StrokeAttributes) {
+  constructor(attributes: StrokeAttributes, identity: string = util.generateRandomUUID()) {
     this.Attributes = attributes;
-    this.Id = 'stroke-' + nextStrokeId;
-    nextStrokeId += 1;
+    this.Id = identity;
     this.taper = createTaperProfile(attributes.effectiveTaper());
     this.configureTaperPressure();
     if (attributes.PathMode !== StrokePathMode.Simple) this.pathBuilder = new StrokePathBuilder(attributes.PathMode);
@@ -369,13 +367,20 @@ export class InkStroke {
   }
 
   clone(preserveObjectFrame: boolean = true): InkStroke {
-    const copy = new InkStroke(this.Attributes.clone());
-    copy.Id = this.Id;
+    return this.copy(preserveObjectFrame, true);
+  }
+
+  cloneAsNew(): InkStroke {
+    return this.copy(true, false);
+  }
+
+  private copy(preserveObjectFrame: boolean, preserveIdentity: boolean): InkStroke {
+    const copy = new InkStroke(this.Attributes.clone(), preserveIdentity ? this.Id : util.generateRandomUUID());
     copy.IsRecognizedShape = this.IsRecognizedShape;
     copy.IsCompleted = this.IsCompleted;
     copy.LayerOrder = this.LayerOrder;
     copy.InkLayerIndex = this.InkLayerIndex;
-    copy.FileId = this.FileId;
+    copy.FileId = preserveIdentity ? this.FileId : null;
     copy.InkWash = this.InkWash;
     copy.InkWashSeed = this.InkWashSeed;
     copy.ShapeSource = this.ShapeSource === null ? null : {
