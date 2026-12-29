@@ -82,9 +82,72 @@ class SmartScriptProbeActivity : Activity() {
                 intent.getBooleanExtra("topology", false) -> proveConnections()
                 intent.getBooleanExtra("axis", false) -> proveAxisStraightening()
                 intent.getBooleanExtra("crossbars", false) -> proveCrossbarSpacing()
+                intent.getBooleanExtra("batch", false) -> proveLocalBatch()
                 else -> runProfile(0)
             }
         }, 750)
+    }
+
+    private fun proveLocalBatch() {
+        val style = InkStyle(width = 2.5f, taper = InkTaper.NONE)
+        fun turn(x: Float, id: String) = Stroke(List(17) { i ->
+            val position = if (i <= 8) Vec(x + i * 4f, 204f + if (i % 2 == 0) 1.3f else -1.3f)
+                else Vec(x + 32f, 204f + (i - 8) * 3f)
+            Sample(position, width = style.width, time = i * 10L)
+        }, style, id = id)
+        val left = turn(90f, "left")
+        val right = turn(72_000f, "right")
+        val middle = List(18_000) { i -> Stroke(List(4) { point ->
+            Sample(Vec(500f + i * 3f + point * 3f, 212f), width = style.width, time = point * 10L)
+        }, style, id = "middle-$i") }
+        val original = listOf(left, right) + middle
+        val lasso = listOf(Vec(45f, 120f), Vec(72_060f, 120f), Vec(72_060f, 260f), Vec(71_930f, 260f),
+            Vec(71_930f, 170f), Vec(170f, 170f), Vec(170f, 260f), Vec(45f, 260f))
+        val trials = JSONArray()
+        board.smartScriptSettings = SmartScriptSettings(SmartScriptMode.STRONG)
+
+        fun reportLimits() {
+            val dense = left.copy(samples = List(8_193) { i -> left.samples[i % left.samples.size].copy(time = i.toLong()) })
+            board.editor.load(BoardFile(main = Deck(listOf(BoardPage(elements = listOf(dense))))))
+            board.editor.selectAll()
+            val revision = board.revision
+            val selected = board.editor.selection
+            board.refineHandwriting(selectionOnly = true) { limited ->
+                check(limited == SmartScriptEditResult.WORK_LIMIT && board.revision == revision && !board.canUndo)
+                check(board.editor.selection == selected && board.editor.page.elements.single() === dense)
+                val marker = left.copy(style = style.copy(highlighter = true))
+                board.editor.load(BoardFile(main = Deck(listOf(BoardPage(elements = listOf(marker))))))
+                board.editor.selectAll()
+                board.refineHandwriting(selectionOnly = true) { noChange ->
+                    check(noChange == SmartScriptEditResult.NO_CHANGE && !board.canUndo)
+                    val result = JSONObject().put("trials", trials).put("fixedStrokes", middle.size).put("selectedStrokes", 2)
+                        .put("workLimit", limited.name).put("noChange", noChange.name)
+                        .put("viewport", "${board.width}x${board.height}").put("density", resources.displayMetrics.densityDpi)
+                    File(filesDir, "local-smartscript-batch.json").writeText(result.toString(2))
+                }
+            }
+        }
+
+        fun measure(index: Int) {
+            if (isFinishing || isDestroyed) return
+            if (index == 5) { reportLimits(); return }
+            board.editor.load(BoardFile(main = Deck(listOf(BoardPage(elements = original, viewport = Vec(360f, 300f))))))
+            board.editor.selectLasso(lasso)
+            check(board.editor.selection == setOf(left.id, right.id))
+            val started = System.nanoTime()
+            board.refineHandwriting(selectionOnly = true) { outcome ->
+                val elapsed = (System.nanoTime() - started) / 1_000_000.0
+                val timing = checkNotNull(finalWork)
+                check(outcome == SmartScriptEditResult.APPLIED)
+                check(board.editor.page.elements.drop(2).zip(middle).all { (a, b) -> a === b })
+                board.undo()
+                check(board.editor.page.elements == original && board.editor.selection == setOf(left.id, right.id))
+                if (index > 0) trials.put(JSONObject().put("wallMs", elapsed).put("workerMs", timing.work / 1_000_000.0)
+                    .put("writeBackMs", timing.writeBack / 1_000_000.0))
+                main.post { measure(index + 1) }
+            }
+        }
+        measure(0)
     }
 
     private fun proveCrossbarSpacing() {
@@ -120,9 +183,9 @@ class SmartScriptProbeActivity : Activity() {
                 val wide = board.editor.exportStrokes(false)
                 val revision = board.revision
                 board.adjustHandwritingSpacing(presets.getDouble(index - 1).toFloat(), null) { repeated ->
-                    check(!repeated && board.revision == revision)
+                    check(repeated == SmartScriptEditResult.NO_CHANGE && board.revision == revision)
                     board.adjustHandwritingSpacing(1f, null) { reset ->
-                        check(reset && board.editor.exportStrokes(false) == original)
+                        check(reset.changed && board.editor.exportStrokes(false) == original)
                         board.undo()
                         check(board.editor.exportStrokes(false) == wide && board.editor.selection == selection)
                         val result = JSONObject().put("cases", results).put("growth", JSONArray(growth)).put("standardReset", true)
@@ -135,7 +198,7 @@ class SmartScriptProbeActivity : Activity() {
             }
             val preset = presets.getDouble(index).toFloat()
             board.adjustHandwritingSpacing(preset, null) { applied ->
-                check(applied && board.editor.selection == selection)
+                check(applied.changed && board.editor.selection == selection)
                 val spaced = board.editor.exportStrokes(false)
                 val drift = maxOf(abs(distance(spaced, 2, 3) - distance(original, 2, 3)),
                     abs(distance(spaced, 3, 4) - distance(original, 3, 4)))
@@ -268,7 +331,7 @@ class SmartScriptProbeActivity : Activity() {
                 .put("pixelWidth", board.width).put("pixelHeight", board.height)
                 .put("densityDpi", resources.displayMetrics.densityDpi)
                 .put("refreshRate", windowManager.defaultDisplay.refreshRate.toDouble())
-                .put("trials", reports).put("manualLayer", JSONObject().put("applied", accepted)
+                .put("trials", reports).put("manualLayer", JSONObject().put("applied", accepted.changed)
                     .put("wallMs", SystemClock.elapsedRealtime() - start)
                     .put("workMs", measured.work / 1_000_000.0).put("publishMs", measured.writeBack / 1_000_000.0))
             File(filesDir, "smartscript-performance.json").writeText(result.toString(2))
