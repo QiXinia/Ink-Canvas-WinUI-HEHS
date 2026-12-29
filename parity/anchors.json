@@ -298,6 +298,10 @@
       "csharp": "src/InkCanvas.Ink/InkPlayback.cs"
     },
     {
+      "arkts": "harmony/ink/src/main/ets/StrokeMorphAnimation.ts",
+      "csharp": "src/InkCanvas.Ink/InkController.SmartScript.cs"
+    },
+    {
       "arkts": "harmony/ink/src/main/ets/Renderer.ts",
       "csharp": "src/InkCanvas.Ink/Rendering/InkSceneRenderer.cs"
     },

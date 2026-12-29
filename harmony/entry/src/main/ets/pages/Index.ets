@@ -275,7 +275,7 @@ import { captureSelection } from './AssistantSelection';
 import { OfficeTextBlock, readPresentationText, readWordText } from './OfficeTextReader';
 import { UndoStack } from '@inkcanvas/core';
 import { textRecognition } from '@kit.CoreVisionKit';
-import { pasteboard, BusinessError } from '@kit.BasicServicesKit';
+import { pasteboard, BusinessError, systemDateTime } from '@kit.BasicServicesKit';
 import { common, ConfigurationConstant } from '@kit.AbilityKit';
 import { VERSION_NAME } from 'BuildProfile';
 import { util } from '@kit.ArkTS';
@@ -675,6 +675,10 @@ struct Index {
   private replayClock: ReplayClock | null = null;
   // G6 落点成形动画驱动（16ms 帧步进；动画清空后自停）。
   private dotTimer: number = -1;
+  private smartScriptFrameTimer: number = -1;
+  private smartScriptPaintDocument: InkDocument | null = null;
+  private smartScriptPaintView: number[] = [];
+  private smartScriptRepaintOnShow: boolean = false;
   @State private settings: AppSettings = createDefaultSettings();
   private autoSave: AutoSaveService | null = null;
   // 手写笔手势订阅句柄（双击/轻捏轮转工具）；页面销毁时成对释放。
@@ -969,6 +973,8 @@ struct Index {
 
   aboutToDisappear(): void {
     this.controller.CancelSmartScriptWork();
+    this.controller.SmartScriptMorphTime = null;
+    this.stopSmartScriptPaint();
     this.stopCloudScreen();
     if (this.railRefreshTimer >= 0) clearTimeout(this.railRefreshTimer);
     this.railRefreshTimer = -1;
@@ -1058,6 +1064,7 @@ struct Index {
       this.refreshScene();
     };
     this.controller.SmartScriptWorkCanceled = () => this.clearSmartScriptTask();
+    this.controller.SmartScriptMorphTime = (): number | null => this.startSmartScriptPaint();
     this.controller.PointerStrokeCommitted = () => {
       this.castLastStroke();
       this.checkBoardEdge();
@@ -4180,6 +4187,8 @@ struct Index {
 
   onPageHide(): void {
     this.controller.CancelSmartScriptWork();
+    this.smartScriptRepaintOnShow = this.smartScriptFrameTimer >= 0 || this.controller.SmartScriptMorphs.active;
+    this.stopSmartScriptPaint();
     this.stopDocumentScroll();
     this.finishDecision(false);
     this.inkCastForeground.setVisible(false);
@@ -4204,6 +4213,10 @@ struct Index {
     this.inkCastForeground.setVisible(true);
     if (this.settingsOpen && this.settingsPage === SettingsPage.Extensions) void this.refreshEasyTierNetworks();
     this.scanBackground = false;
+    if (this.smartScriptRepaintOnShow) {
+      this.smartScriptRepaintOnShow = false;
+      this.refreshScene();
+    }
     if (this.checkpointNoticePending) {
       this.checkpointNoticePending = false;
       this.coursewareRecoveryWarning = false;
@@ -7148,7 +7161,8 @@ struct Index {
   private boardPaintFrame(visible: InkStroke[] | null, preview: boolean): BoardPaintFrame {
     const cache = this.boardPaintOrder();
     const animate = this.controller.DotAnimations.length > 0;
-    const reusable = visible === null && !preview && !animate;
+    const morph = this.controller.SmartScriptMorphs;
+    const reusable = visible === null && !preview && !animate && !morph.active;
     if (reusable && cache.frame !== null && cache.smooth === this.inkSmoothEnabled) return cache.frame;
     const frame: BoardPaintFrame = { ink: [], raster: [] };
     this.committedCommands.updateDocument(cache.document);
@@ -7160,8 +7174,9 @@ struct Index {
       const stroke = visible === null ? original : playback.get(original.Id);
       if (stroke === undefined || (animate && visible === null && this.controller.IsAnimatingDot(stroke))) continue;
       const transform = preview && this.controller.IsPreviewStroke(stroke) ? this.controller.SelectionPreviewTransform : null;
-      frame.ink.push(visible === null ? this.committedCommands.get(stroke, this.inkSmoothEnabled, transform) :
-        sceneCommandForStroke(stroke, this.inkSmoothEnabled, transform));
+      const pose = visible === null && !preview ? morph.get(stroke) : undefined;
+      frame.ink.push(visible === null && pose === undefined ? this.committedCommands.get(stroke, this.inkSmoothEnabled, transform) :
+        sceneCommandForStroke(pose ?? stroke, this.inkSmoothEnabled, transform));
     }
     before.push(frame.ink.length);
     for (const item of cache.order.raster) {
@@ -7177,6 +7192,68 @@ struct Index {
       cache.smooth = this.inkSmoothEnabled;
     }
     return frame;
+  }
+
+  private smartScriptPaintTime(): number {
+    return systemDateTime.getUptime(systemDateTime.TimeType.STARTUP, true) / 1e6;
+  }
+
+  private smartScriptPaintAllowed(): boolean {
+    return this.renderer !== null && this.boardOpen && !this.scanBackground && !this.isMotionReduced() && !this.replayOpen &&
+      !this.controller.IsViewManipulating && this.controller.Playback === null && this.controller.PreviewStrokes === null &&
+      this.controller.Document === this.board.Current.Document && this.controller.Document.Count <= 256 &&
+      this.board.Current.Images.length + this.board.Current.Media.length <= 2;
+  }
+
+  private smartScriptViewport(): number[] {
+    return matrixToArray(this.controller.ViewTransform).concat([this.windowWidth, this.windowHeight]);
+  }
+
+  private startSmartScriptPaint(): number | null {
+    if (!this.smartScriptPaintAllowed()) return null;
+    let points = 0;
+    for (const stroke of this.controller.Document.Strokes) {
+      points += stroke.Count;
+      if (points > 8000) return null;
+    }
+    const view = this.smartScriptViewport();
+    if (this.smartScriptPaintDocument !== this.controller.Document ||
+      view.some((value: number, i: number): boolean => value !== this.smartScriptPaintView[i])) {
+      this.controller.SmartScriptMorphs.clear();
+    }
+    this.smartScriptPaintDocument = this.controller.Document;
+    this.smartScriptPaintView = view;
+    return this.smartScriptPaintTime();
+  }
+
+  private stopSmartScriptPaint(): void {
+    if (this.smartScriptFrameTimer >= 0) clearTimeout(this.smartScriptFrameTimer);
+    this.smartScriptFrameTimer = -1;
+    this.smartScriptPaintDocument = null;
+    this.controller.SmartScriptMorphs.clear();
+  }
+
+  private advanceSmartScriptPaint(): void {
+    if (!this.controller.SmartScriptMorphs.active) return;
+    if (!this.smartScriptPaintAllowed() || this.smartScriptPaintDocument !== this.controller.Document ||
+      this.smartScriptViewport().some((value: number, i: number): boolean => value !== this.smartScriptPaintView[i])) {
+      this.stopSmartScriptPaint();
+      return;
+    }
+    this.controller.SmartScriptMorphs.advance(this.smartScriptPaintTime());
+  }
+
+  private scheduleSmartScriptPaint(): void {
+    if (this.smartScriptFrameTimer >= 0 || !this.controller.SmartScriptMorphs.active) return;
+    this.smartScriptFrameTimer = setTimeout(() => {
+      this.smartScriptFrameTimer = -1;
+      if (this.scanBackground) return;
+      if (this.deferInkRefresh) {
+        this.scheduleSmartScriptPaint();
+        return;
+      }
+      this.paintInkScene(true);
+    }, 16);
   }
 
   // 应用触摸校准：乘数 = 目标参考宽度 / 平均接触宽度，写入 advanced.touchMultiplier。
@@ -8765,9 +8842,7 @@ struct Index {
 
   // 手写笔预测段只用于活动层。系统预测缺失时使用近期真实采样计算短尾。
   private updateStrokePrediction(event: TouchEvent): void {
-    if (this.renderer === null) {
-      return;
-    }
+    if (this.renderer === null) return;
     const active = this.controller.ActiveStroke;
     if (active === null || active.Count === 0) {
       this.renderer.clearPrediction();
@@ -8936,9 +9011,13 @@ struct Index {
         if (this.hasBoardGrid()) this.drawBoardGrid();
       }
     }
-    if (this.renderer === null) {
-      return;
-    }
+    this.paintInkScene();
+    if (this.renderer !== null) this.updateAssistantCardPosition();
+  }
+
+  private paintInkScene(morphFrame: boolean = false): void {
+    if (this.renderer === null) return;
+    this.advanceSmartScriptPaint();
     const document = this.controller.Document;
     const hiddenInk = !this.boardOpen && this.controller.Tool === InkTool.Pan && !this.replayOpen &&
       (this.mode === 'courseware' ? this.coursewareKind !== 'pdf' && !this.settings.behavior.isShowStrokeOnSelectInPowerPoint :
@@ -9012,12 +9091,12 @@ struct Index {
     scene.LiveInk = this.liveCommands.get(this.controller.ActiveStroke, this.inkSmoothEnabled);
     scene.Laser = this.controller.LaserTrail;
     const renderStart = this.renderHudOpen ? Date.now() : 0;
-    this.renderer.render(scene, Invalidation.full(), raster);
+    this.renderer.render(scene, Invalidation.full(), raster, morphFrame);
     if (this.renderHudOpen) this.sampleRenderHud(renderStart, document.Count, committed.length);
     this.drawLassoOverlay();
     this.drawDotAnimations();
     this.ensureDotTimer();
-    this.updateAssistantCardPosition();
+    this.scheduleSmartScriptPaint();
   }
 
   private canReplaceCourseware(): boolean {
@@ -11937,6 +12016,10 @@ struct Index {
   private async ocrRegion(region: AiRegion): Promise<OcrOutcome> {
     let snapshot: image.PixelMap | null = null;
     try {
+      if (this.smartScriptFrameTimer >= 0 || this.controller.SmartScriptMorphs.active) {
+        this.stopSmartScriptPaint();
+        this.paintInkScene();
+      }
       snapshot = await componentSnapshot.get('inkCanvas');
       const info = await snapshot.getImageInfo();
       const ratio = this.windowWidth > 0 ? info.size.width / this.windowWidth : 1;

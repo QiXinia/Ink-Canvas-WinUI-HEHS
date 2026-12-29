@@ -108,6 +108,7 @@ import {
 } from './ControllerTypes';
 import type { ISelectionElement, ElementSnapshot } from './ControllerTypes';
 import { InkDotAnimation } from './InkDotAnimation';
+import { StrokeMorphs } from './StrokeMorphAnimation';
 import { InkPlayback } from './InkPlayback';
 import type { LaserPoint, HandlePoint } from './Renderer';
 import { DrawingObject, LayerAction, sortDrawingObjects, nextLayerOrder, arrangeObjects } from './DrawingObject';
@@ -586,6 +587,8 @@ export class InkController {
   private spacingSelection: ScriptSpacingSelection | null = null;
   private scriptJob: SmartScriptJob | null = null;
   SmartScriptWorkCanceled: VoidCallback | null = null;
+  readonly SmartScriptMorphs: StrokeMorphs = new StrokeMorphs();
+  SmartScriptMorphTime: (() => number | null) | null = null;
   SmartScriptCharacterSpacing: number = 1;
   SmartScriptLineSpacing: number = 1;
   SmartScriptStraightenStrokes: boolean = true;
@@ -597,6 +600,7 @@ export class InkController {
     if (this.smartScriptMode === mode) return;
     this.CancelSmartScriptWork();
     this.smartScriptMode = mode;
+    this.SmartScriptMorphs.clear();
     this.clearSmartScriptRecent();
   }
 
@@ -635,6 +639,7 @@ export class InkController {
     }
     if (this.ActiveInkLayer === layer) return true;
     this.ActiveInkLayer = layer;
+    this.SmartScriptMorphs.clear();
     this.clearSmartScriptRecent();
     this.ClearSelection();
     this._recentForRecognition = [];
@@ -806,6 +811,7 @@ export class InkController {
     this.FlushTouchLift();
     const previous = this._tool;
     this._tool = value;
+    this.SmartScriptMorphs.clear();
     this.clearSmartScriptRecent();
     if (previous === InkTool.Laser) this.ClearLaser();
     // 笔/荧光笔独立宽度：配置过 ConfigurePenWidths 后，切工具换 BaseWidth（C# Tool setter）。
@@ -952,6 +958,7 @@ export class InkController {
     if (this._erasing) this.endErase();
     this.EndPlayback();
     this.FinishDotAnimations();
+    this.SmartScriptMorphs.clear();
     this.Document = doc;
     this.ActiveInkLayer = 0;
     this.clearSmartScriptRecent();
@@ -1149,6 +1156,9 @@ export class InkController {
     if (p.Kind === PointerKind.Touch && this.Palm.PenHasPriority && this.Palm.IsPenActive &&
       !(palmMode === PalmTouchMode.ParallelErase && this.Palm.isPalmContact(p.ContactWidth, p.ContactHeight))) return;
     this.Palm.onDown(p.Id, p.Kind, p.ContactWidth, p.ContactHeight);
+    if (this._tool !== InkTool.Pen || this._touches.size > 0 || this.Palm.shouldErase(p.Id, p.Kind)) {
+      this.SmartScriptMorphs.clear();
+    }
 
     if (this._tool === InkTool.Laser) {
       if (this.laserPointer === null && !this.Palm.shouldErase(p.Id, p.Kind)) {
@@ -1830,6 +1840,7 @@ export class InkController {
   BeginPlayback(): boolean {
     this.EndPlayback();
     this.FinishDotAnimations();
+    this.SmartScriptMorphs.clear();
     if (this._liveIds.length > 0 || this._lassoErasing || this._erasing) {
       return false;
     }
@@ -2146,7 +2157,18 @@ export class InkController {
         this.Document.remove(latest);
         this.Document.replaceStrokes(reverse);
       }));
+    const visualUpdates = latest === stroke ? updates : new Map<InkStroke, InkStroke>(updates).set(stroke, latest);
+    this.morphSmartScript(visualUpdates, true);
     return true;
+  }
+
+  private morphSmartScript(updates: Map<InkStroke, InkStroke>, online: boolean): void {
+    const now = this.SmartScriptMorphTime?.() ?? null;
+    if (now === null) {
+      this.SmartScriptMorphs.clear();
+      return;
+    }
+    this.SmartScriptMorphs.retarget(updates, now, online);
   }
 
   private reverseStrokeUpdates(updates: Map<InkStroke, InkStroke>): Map<InkStroke, InkStroke> {
@@ -2228,17 +2250,20 @@ export class InkController {
     for (let i = 0; i < original.length; i++) if (original[i] !== refined[i]) updates.set(original[i], refined[i]);
     const reverse = this.reverseStrokeUpdates(updates);
     const document = this.Document;
-    const apply = (changes: Map<InkStroke, InkStroke>): void => {
+    const apply = (changes: Map<InkStroke, InkStroke>): boolean => {
       document.replaceStrokes(changes);
       this.MarkLayerOrderDirty();
-      if (this.Selection.some((stroke: InkStroke) => changes.has(stroke))) {
-        this.Selection = this.Selection.map((stroke: InkStroke) => changes.get(stroke) ?? stroke);
-        this.notifySelectionChanged();
-      }
+      if (!this.Selection.some((stroke: InkStroke) => changes.has(stroke))) return false;
+      this.Selection = this.Selection.map((stroke: InkStroke) => changes.get(stroke) ?? stroke);
+      return true;
     };
-    apply(updates);
-    this.recordAction(new ControllerAction(name, (): void => apply(updates), (): void => apply(reverse)));
+    const selectionChanged = apply(updates);
+    this.recordAction(new ControllerAction(name,
+      (): void => { if (apply(updates)) this.notifySelectionChanged(); },
+      (): void => { if (apply(reverse)) this.notifySelectionChanged(); }));
     this.clearSmartScriptRecent();
+    this.morphSmartScript(updates, false);
+    if (selectionChanged) this.notifySelectionChanged();
     this.invalidate();
     return true;
   }
@@ -3325,6 +3350,7 @@ export class InkController {
     this.CancelSmartScriptWork();
     if (this.HasPendingShape) { this.CancelShapePreview(); return; }
     this.FlushTouchLift();
+    this.SmartScriptMorphs.clear();
     if (this._erasing) this.endErase();
     this.CancelLassoErase();
     this.spacingSelection = null;
@@ -3340,6 +3366,7 @@ export class InkController {
     this.CancelSmartScriptWork();
     if (this.HasPendingShape) return;
     this.FlushTouchLift();
+    this.SmartScriptMorphs.clear();
     if (this._erasing) this.endErase();
     this.CancelLassoErase();
     this.spacingSelection = null;
