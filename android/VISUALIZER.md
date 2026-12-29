@@ -22,4 +22,6 @@
 
 在仓库根目录运行 `pwsh -NoProfile -File tools/android-build.ps1 -Evidence -CheckInterop`。取景、展台、物理实验相机及其测试都编入 `:app`。安装调试版只需 `android/app/build/outputs/apk/debug/app-debug.apk`。
 
+只验收安装和图片批注时，可用 Gradle 参数 `-PpresenterDeviceProbe :app:assemblePresenterDeviceProbe` 构建 `hehs.inkcanvas.qiqi.presenterprobe`。它有独立的数据目录，仅声明网络访问和网络状态权限。使用 `adb shell am start -n hehs.inkcanvas.qiqi.presenterprobe/hehs.inkcanvas.qiqi.MainActivity` 打开，测试后卸载该包。它不会注册桌面、文件打开或分享入口。
+
 纸边跟踪测试与鸿蒙共用[固定样例](../shared/mobile/paper-tracking.json)。自动截图使用合成素材。验收真实相机时需另行核对镜头切换、闪光灯、横竖屏、离开页面后停止取景、对焦与照片方向。跨端展示还需在已配对的 Windows 端检查画面与停止共享。

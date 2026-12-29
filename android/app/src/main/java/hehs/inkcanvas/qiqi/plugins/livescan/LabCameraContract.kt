@@ -17,7 +17,7 @@ internal object LabCameraContract {
     private const val PLUGIN = LiveScanContract.PLUGIN
     private const val ACTION = "$PLUGIN.LAB_CAMERA_V1"
     private val camera = ComponentName(HOST, "$PLUGIN.LabCameraActivity")
-    private val host = ComponentName(HOST, "$HOST.MainActivity")
+    private val host = ComponentName(HOST, "hehs.inkcanvas.qiqi.MainActivity")
     private const val GRANTS = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
         Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
     private const val RUN = "run"

@@ -8,12 +8,13 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.ResultReceiver
+import hehs.inkcanvas.qiqi.BuildConfig
 import hehs.inkcanvas.qiqi.ExchangeProvider
 
 /** An unexported host activity writes one pre-created JPEG. No ambient URI grant is required. */
 internal object LiveScanContract {
-    const val HOST = "hehs.inkcanvas.qiqi"
-    const val PLUGIN = "$HOST.livescan"
+    const val HOST = BuildConfig.APPLICATION_ID
+    const val PLUGIN = "hehs.inkcanvas.qiqi.livescan"
     private const val ACTION = "$PLUGIN.CAPTURE_V1"
     private const val LABELS = "$PLUGIN.LABELS"
     private const val PREVIEW = "$PLUGIN.PREVIEW"
@@ -23,8 +24,8 @@ internal object LiveScanContract {
     const val REQUEST_SHARE = Activity.RESULT_FIRST_USER + 1
     const val REQUEST_SHARE_STILL = Activity.RESULT_FIRST_USER + 3
     private val camera = ComponentName(HOST, "$PLUGIN.LiveScanActivity")
-    private val host = ComponentName(HOST, "$HOST.MainActivity")
-    private val jpeg = Regex("content://hehs[.]inkcanvas[.]qiqi[.]exchange/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}[.]jpg")
+    private val host = ComponentName(HOST, "hehs.inkcanvas.qiqi.MainActivity")
+    private val jpeg = Regex("content://${Regex.escape(HOST)}[.]exchange/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}[.]jpg")
     private const val GRANTS = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
         Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
 

@@ -8,6 +8,7 @@ def smartScriptDeviceProbe = providers.gradleProperty('smartScriptDeviceProbe').
 def labProbeEnabled = providers.gradleProperty('labDeviceProbe').isPresent()
 def screenProbeEnabled = providers.gradleProperty('screenDeviceProbe').isPresent()
 def inkWindowProbeEnabled = providers.gradleProperty('inkWindowProbe').isPresent()
+def presenterProbeEnabled = providers.gradleProperty('presenterDeviceProbe').isPresent()
 if (officeDeviceSuite != null && !(officeDeviceSuite in ['smoke', 'full'])) {
     throw new GradleException("Expected officeDeviceSuite=smoke or full")
 }
@@ -15,6 +16,7 @@ if (officeDeviceSuite != null && !(officeDeviceSuite in ['smoke', 'full'])) {
 android {
     namespace 'hehs.inkcanvas.qiqi'
     compileSdk 35
+    buildFeatures { buildConfig true }
 
     defaultConfig {
         applicationId 'hehs.inkcanvas.qiqi'
@@ -50,6 +52,15 @@ android {
             labDeviceProbe {
                 initWith debug
                 applicationIdSuffix '.labprobe'
+                matchingFallbacks = ['debug']
+            }
+        }
+    }
+    if (presenterProbeEnabled) {
+        buildTypes {
+            presenterDeviceProbe {
+                initWith debug
+                applicationIdSuffix '.presenterprobe'
                 matchingFallbacks = ['debug']
             }
         }
