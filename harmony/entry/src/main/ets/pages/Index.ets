@@ -253,7 +253,7 @@ import { coursewareDataFingerprint, documentDataSha256 } from '@inkcanvas/platfo
 import { PdfInkWriteRecord, pdfInkTransform, restorePdfPages, transformPdfInk } from './PdfEditableInk';
 import { encodePdfInk, MAX_BOARD_BYTES, StrokeAttributes } from '@inkcanvas/core';
 import { pdfBoardPage, pdfBoardTransform } from './PdfBoardImport';
-import { BoardPdfTileCache, withIsolatedBoardPdf } from './BoardPdfRuntime';
+import { BOARD_PDF_ISOLATION_BATCH, BoardPdfTileCache, IsolatedBoardPdfPages, isolateBoardPdfPages } from './BoardPdfRuntime';
 import { boardPdfTile } from './BoardPdfViewport';
 import { DesktopMcpServer, DESKTOP_MCP_ENDPOINT } from '@inkcanvas/platform';
 import {
@@ -6139,18 +6139,16 @@ struct Index {
     return 0;
   }
 
-  private async vectorBoardPage(path: string, length: number, page: number, budget: number,
-    known: Map<string, VerifiedBoardPdf>): Promise<VerifiedBoardPdf | undefined> {
+  private async vectorBoardPage(length: number, page: number, budget: number,
+    known: Map<string, VerifiedBoardPdf>, isolated?: string): Promise<VerifiedBoardPdf | undefined> {
     if (length <= 0 || budget <= 0 || this.pdfImportCancelled || this.scanBackground) return undefined;
-    const cache = getContext(this).cacheDir;
     const limit = Math.min(budget, MAX_BOARD_PDF_TRANSFER);
     try {
-      const bytes = length > MAX_DOCUMENT ? await withIsolatedBoardPdf(path, page, cache,
-        async (isolated: string): Promise<Uint8Array | null> => {
-          if (this.pdfImportCancelled || this.scanBackground) return null;
-          const ready = await this.boardPdfBridge.prepareBoardPdfPages(isolated, [0]);
-          return ready ? await this.boardPdfBridge.takeBoardPdfPage(0, limit) : null;
-        }) : await this.boardPdfBridge.takeBoardPdfPage(page, limit);
+      let bytes: Uint8Array | null;
+      if (length > MAX_DOCUMENT) {
+        const ready = isolated !== undefined && await this.boardPdfBridge.prepareBoardPdfPages(isolated, [0]);
+        bytes = ready ? await this.boardPdfBridge.takeBoardPdfPage(0, limit) : null;
+      } else bytes = await this.boardPdfBridge.takeBoardPdfPage(page, limit);
       if (this.pdfImportCancelled || this.scanBackground) return undefined;
       if (bytes === null) {
         this.traceBoardPdfImport('extract-rejected');
@@ -6214,6 +6212,10 @@ struct Index {
     this.pdfImportCancelled = false;
     this.pdfImportProgress = t('modules.pdf.module.preparingPages');
     let inserted = false;
+    let fallbackPages = 0;
+    let isolated: IsolatedBoardPdfPages | null = null;
+    const input = this.coursewareSourcePath;
+    const active = (): boolean => !this.pdfImportCancelled && !this.scanBackground && this.coursewareSourcePath === input;
     const extractVectors = !office && !this.boardPdfWorkBusy;
     if (extractVectors) this.boardPdfWorkBusy = true;
     try {
@@ -6226,7 +6228,6 @@ struct Index {
       for (const source of vectors.values()) vectorBudget -= source.Bytes.length;
       const importedVectors = new Set<string>();
       let importedVectorBytes = 0;
-      const input = this.coursewareSourcePath;
       let vectorInput = 0;
       if (extractVectors && vectorBudget > 0) {
         try { vectorInput = await this.prepareVectorBoardPages(input, selected); }
@@ -6235,24 +6236,32 @@ struct Index {
         this.traceBoardPdfImport('budget-limit');
       }
       const encoder = new util.Base64Helper();
-      for (const page of selected) {
-        if (this.pdfImportCancelled) return;
+      for (let index = 0; index < selected.length; index++) {
+        if (!active()) return;
+        const page = selected[index];
+        if (vectorInput > MAX_DOCUMENT && index % BOARD_PDF_ISOLATION_BATCH === 0) {
+          await isolated?.close();
+          const limit = Math.min(MAX_BOARD_PDF_TRANSFER, vectorBudget, budget - importedVectorBytes);
+          isolated = await isolateBoardPdfPages(input, selected.slice(index, index + BOARD_PDF_ISOLATION_BATCH),
+            getContext(this).cacheDir, limit, active);
+          if (!active()) return;
+        }
         const frame = office ? await this.officeSource.jpeg(page) : null;
         const size = frame === null ? this.pdfPageSizes[page] : [1000, 1000 * frame.height / frame.width];
         const transform = pdfBoardTransform(size[0], size[1], rotations[page] ?? 0, area.width, area.height, area.top);
-        const vector = await this.vectorBoardPage(input, vectorInput, page,
-          Math.min(vectorBudget, budget - importedVectorBytes), vectors);
+        const vector = await this.vectorBoardPage(vectorInput, page,
+          Math.min(vectorBudget, budget - importedVectorBytes), vectors, isolated?.file(page));
         if (vector !== undefined && !vectors.has(vector.Sha256)) {
           importedVectorBytes += vector.Bytes.length;
           vectorBudget -= vector.Bytes.length;
           vectors.set(vector.Sha256, vector);
           importedVectors.add(vector.Sha256);
         }
-        if (this.pdfImportCancelled || this.scanBackground) return;
+        if (!active()) return;
         // The reader already displays this authorized page with editable ink removed from its raster.
         // It supplies the compatibility preview even if the system cannot render the sanitized copy.
         const bytes = frame === null ? new Uint8Array(await this.renderBoardPdfImage(page)) : frame.data;
-        if (this.pdfImportCancelled || this.scanBackground) return;
+        if (!active()) return;
         budget -= bytes.byteLength;
         if (budget < 0) throw new Error(t('modules.pdf.module.importTooLarge'));
         if (bytes.byteLength === 0) throw new Error(t('app.pdf.renderPageFailed'));
@@ -6278,14 +6287,17 @@ struct Index {
           }
         }
       }
-      if (this.pdfImportCancelled || this.scanBackground || (autoSave && !this.saveCoursewareBundle())) return;
+      if (!active() || (autoSave && !this.saveCoursewareBundle())) return;
       inserted = destination.insertPagesAfterCurrent(prepared);
       if (!inserted) throw new Error(t('modules.pdf.module.importFailed'));
-      if (!office) this.traceBoardPdfImport('attached', prepared.filter((page: BoardPageInput): boolean =>
-        page.Images[0].PdfSource !== undefined).length);
+      if (!office) {
+        fallbackPages = prepared.filter((page: BoardPageInput): boolean => page.Images[0].PdfSource === undefined).length;
+        this.traceBoardPdfImport('attached', prepared.length - fallbackPages);
+      }
     } catch (error) {
-      if (!this.pdfImportCancelled) promptAction.showToast({ message: (error as Error).message || t('modules.pdf.module.importFailed') });
+      if (active()) promptAction.showToast({ message: (error as Error).message || t('modules.pdf.module.importFailed') });
     } finally {
+      await isolated?.close();
       if (extractVectors) await this.releaseBoardPdfBridge();
       this.pdfImportProgress = '';
       this.pdfExportBusy = false;
@@ -6293,6 +6305,7 @@ struct Index {
     if (inserted) {
       this.exitCourseware(false, true, insertOnly);
       if (!insertOnly) this.openBoard();
+      if (fallbackPages > 0) promptAction.showToast({ message: t('board.file.pdfImageFallback', fallbackPages), duration: 4000 });
     }
   }
 

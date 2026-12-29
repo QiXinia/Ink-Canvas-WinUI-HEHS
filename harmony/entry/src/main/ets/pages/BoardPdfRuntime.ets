@@ -94,31 +94,76 @@ async function paintPdfTile(path: string, bytes: ArrayBuffer, left: number, top:
   } finally { pdf?.releaseDocument(); }
 }
 
+export const BOARD_PDF_ISOLATION_BATCH = 2;
+
 @Concurrent
-function isolateBoardPdfPage(input: string, index: number, seed: string, output: string): boolean {
+function isolateBoardPdfBatch(input: string, indices: number[], seed: string, outputs: string[],
+  byteLimit: number): boolean[] {
+  const result: boolean[] = [];
   const source = new pdfService.PdfDocument();
   try {
     if (taskpool.Task.isCanceled() || source.loadDocument(input) !== pdfService.ParseResult.PARSE_SUCCESS ||
-      source.isEncrypted(input) || index < 0 || index >= source.getPageCount()) return false;
-    const page = source.getPage(index);
-    try {
-      if (page.getAnnotations().length > 0) return false;
-      const media = page.getBox(pdfService.BoxType.BOX_MEDIA);
-      for (const kind of [pdfService.BoxType.BOX_CROP, pdfService.BoxType.BOX_BLEED,
-        pdfService.BoxType.BOX_TRIM, pdfService.BoxType.BOX_ART]) {
-        const box = page.getBox(kind);
-        if (box.left !== media.left || box.right !== media.right || box.top !== media.top ||
-          box.bottom !== media.bottom) return false;
-      }
-    } finally { page.release(); }
-    const copy = new pdfService.PdfDocument();
-    try {
-      if (copy.loadDocument(seed) !== pdfService.ParseResult.PARSE_SUCCESS || copy.getPageCount() !== 1) return false;
-      copy.insertPageFromDocument(source, index, 1, 0).release();
-      copy.deletePage(1, 1);
-      return !taskpool.Task.isCanceled() && copy.getPageCount() === 1 && copy.saveDocument(output) === true;
-    } finally { copy.releaseDocument(); }
+      source.isEncrypted(input)) return result;
+    const count = source.getPageCount();
+    for (let i = 0; i < indices.length && !taskpool.Task.isCanceled(); i++) {
+      const index = indices[i];
+      let written = false;
+      try {
+        if (index >= 0 && index < count) {
+          const page = source.getPage(index);
+          let usable = true;
+          try {
+            const media = page.getBox(pdfService.BoxType.BOX_MEDIA);
+            usable = page.getAnnotations().length === 0;
+            if (usable) {
+              for (const kind of [pdfService.BoxType.BOX_CROP, pdfService.BoxType.BOX_BLEED,
+                pdfService.BoxType.BOX_TRIM, pdfService.BoxType.BOX_ART]) {
+                const box = page.getBox(kind);
+                if (box.left !== media.left || box.right !== media.right || box.top !== media.top ||
+                  box.bottom !== media.bottom) {
+                  usable = false;
+                  break;
+                }
+              }
+            }
+          } finally { page.release(); }
+          if (usable && !taskpool.Task.isCanceled()) {
+            const copy = new pdfService.PdfDocument();
+            try {
+              if (copy.loadDocument(seed) === pdfService.ParseResult.PARSE_SUCCESS && copy.getPageCount() === 1) {
+                copy.insertPageFromDocument(source, index, 1, 0).release();
+                copy.deletePage(1, 1);
+                if (!taskpool.Task.isCanceled() && copy.getPageCount() === 1 && copy.saveDocument(outputs[i]) === true) {
+                  const size = fileIo.statSync(outputs[i]).size;
+                  written = size >= 8 && size <= byteLimit;
+                }
+              }
+            } finally { copy.releaseDocument(); }
+          }
+        }
+      } catch { /* A page that cannot be copied independently keeps its preview. */ }
+      result.push(written);
+    }
+    return result;
   } finally { source.releaseDocument(); }
+}
+
+export class IsolatedBoardPdfPages {
+  private readonly paths = new Map<number, string>();
+
+  constructor(indices: number[], outputs: string[], ready: boolean[]) {
+    for (let i = 0; i < indices.length; i++) {
+      if (ready[i] === true) this.paths.set(indices[i], outputs[i]);
+    }
+  }
+
+  file(index: number): string | undefined { return this.paths.get(index); }
+
+  async close(): Promise<void> {
+    const paths = Array.from(this.paths.values());
+    this.paths.clear();
+    for (const path of paths) await fileIo.unlink(path).catch(() => {});
+  }
 }
 
 function pdfSeed(): Uint8Array {
@@ -138,21 +183,38 @@ function pdfSeed(): Uint8Array {
   return util.TextEncoder.create('utf-8').encodeInto(pdf);
 }
 
-/** Use the bounded native reader to isolate a large input page before strict WebView sanitation. */
-export async function withIsolatedBoardPdf(input: string, index: number, cache: string,
-  use: (path: string) => Promise<Uint8Array | null>): Promise<Uint8Array | null> {
+/** Open the source once for the selected pages in this batch. Only the private copies leave the worker. */
+export async function isolateBoardPdfPages(input: string, indices: number[], cache: string, byteLimit: number,
+  active: () => boolean): Promise<IsolatedBoardPdfPages | null> {
+  if (!active() || !cache || indices.length === 0 || indices.length > BOARD_PDF_ISOLATION_BATCH ||
+    new Set<number>(indices).size !== indices.length || indices.some((index: number): boolean => !Number.isInteger(index) || index < 0) ||
+    !Number.isInteger(byteLimit) || byteLimit < 8) return null;
   const prefix = cache + '/board-pdf-' + util.generateRandomUUID();
   const seed = prefix + '-seed.pdf';
-  const page = prefix + '-page.pdf';
+  const outputs = indices.map((_index: number, i: number): string => prefix + '-page-' + i + '.pdf');
+  let ready: boolean[] = [];
+  let timer = -1;
   try {
     await writeDocumentBytes(seed, pdfSeed());
-    const ok = await taskpool.execute(new taskpool.Task(isolateBoardPdfPage, input, index, seed, page)) as boolean;
-    return ok ? await use(page) : null;
+    if (!active()) return null;
+    const task = new taskpool.Task(isolateBoardPdfBatch, input, indices, seed, outputs, byteLimit);
+    timer = setInterval(() => {
+      if (active()) return;
+      clearInterval(timer);
+      try { taskpool.cancel(task); } catch {}
+    }, 80);
+    const copied = await taskpool.execute(task) as boolean[];
+    if (!active() || !Array.isArray(copied) || copied.length !== indices.length) return null;
+    ready = copied;
+    return new IsolatedBoardPdfPages(indices, outputs, ready);
   } catch {
     return null;
   } finally {
+    if (timer !== -1) clearInterval(timer);
     await fileIo.unlink(seed).catch(() => {});
-    await fileIo.unlink(page).catch(() => {});
+    for (let i = 0; i < outputs.length; i++) {
+      if (ready[i] !== true) await fileIo.unlink(outputs[i]).catch(() => {});
+    }
   }
 }
 
