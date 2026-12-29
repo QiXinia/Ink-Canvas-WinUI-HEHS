@@ -1,4 +1,4 @@
-import { xml } from '@kit.ArkTS';
+import { util, xml } from '@kit.ArkTS';
 import type { EnbElement } from './EnbModel';
 
 export class OfficeElement implements EnbElement {
@@ -48,6 +48,40 @@ function localName(name: string): string {
   return name.substring(name.lastIndexOf(':') + 1);
 }
 
+function officeXmlUtf8(bytes: Uint8Array, maxBytes: number): Uint8Array {
+  const littleEndian = bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xfe;
+  const bigEndian = bytes.length >= 2 && bytes[0] === 0xfe && bytes[1] === 0xff;
+  if (!littleEndian && !bigEndian) {
+    if (bytes.includes(0)) throw new Error('Office XML 无效');
+    return bytes;
+  }
+
+  if (bytes.length % 2 !== 0) throw new Error('Office XML 无效');
+  const encoding = littleEndian ? 'utf-16le' : 'utf-16be';
+  const input = new Uint8Array(bytes.subarray(2));
+  let decoded = util.TextDecoder.create(encoding, { fatal: true }).decodeToString(input);
+  if (decoded.includes('\u0000')) throw new Error('Office XML 无效');
+  const header = /^<\?xml[ \t\r\n]+[^?]*\?>/.exec(decoded);
+  if (header !== null) {
+    const declaration = /\bencoding\s*=\s*(['"])([\w.-]+)\1/.exec(header[0]);
+    if (declaration !== null) {
+      const declared = declaration[2].toLowerCase();
+      if (declared !== 'utf-16' && declared !== encoding) throw new Error('Office XML 无效');
+      decoded = header[0].replace(declaration[0], 'encoding="utf-8"') + decoded.substring(header[0].length);
+    }
+  }
+  let size = 0;
+  for (let i = 0; i < decoded.length; i++) {
+    const code = decoded.charCodeAt(i);
+    if (code >= 0xd800 && code <= 0xdbff) {
+      size += 4;
+      i++;
+    } else size += code < 0x80 ? 1 : code < 0x800 ? 2 : 3;
+    if (size > maxBytes) throw new Error('Office XML 超过读取上限');
+  }
+  return util.TextEncoder.create('utf-8').encodeInto(decoded);
+}
+
 export function readOfficeXml(bytes: Uint8Array, maxBytes: number = 8 * 1024 * 1024,
   maxNodes: number = 100000): OfficeElement {
   if (bytes.length > maxBytes) throw new Error('Office XML 超过读取上限');
@@ -56,9 +90,10 @@ export function readOfficeXml(bytes: Uint8Array, maxBytes: number = 8 * 1024 * 1
   let count = 0;
   let complete = false;
   // The native parser also needs a trailing NUL. Keep it outside the declared XML range.
-  const payload = new Uint8Array(bytes.byteLength + 1);
-  payload.set(bytes);
-  const parser = new xml.XmlPullParser(new DataView(payload.buffer, 0, bytes.byteLength));
+  const utf8 = officeXmlUtf8(bytes, maxBytes);
+  const payload = new Uint8Array(utf8.byteLength + 1);
+  payload.set(utf8);
+  const parser = new xml.XmlPullParser(new DataView(payload.buffer, 0, utf8.byteLength), 'utf-8');
   parser.parseXml({
     supportDoctype: false,
     // Keep qualified attributes. In presentation.xml, id and r:id are distinct.
