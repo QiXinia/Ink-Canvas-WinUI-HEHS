@@ -1,3 +1,5 @@
+import { LAB_SPECTRUM_RATE_LIMIT } from './LabSpectrumSample';
+
 export interface LabChannel {
   name: string;
   unit: string;
@@ -143,10 +145,11 @@ export function readLabRequest(raw: string): LabRequest | null {
     if (event.type === 'start') {
       const sources = event.sources;
       if (!validLabRun(event.run) || !Array.isArray(sources) || !sources.length || sources.length > 6 ||
-        (sources.includes('camera') && sources.length !== 1) ||
+        ((sources.includes('camera') || sources.includes('spectroscopy')) && sources.length !== 1) ||
         new Set<string>(sources).size !== sources.length || sources.some((source: string) =>
           typeof source !== 'string' || !/^[a-z]+$/.test(source)) ||
-        !Number.isInteger(event.rate) || (event.rate ?? 0) < 1 || (event.rate ?? 0) > 48000) return null;
+        !Number.isInteger(event.rate) || (event.rate ?? 0) < 1 || (event.rate ?? 0) > 48000 ||
+        (sources.includes('spectroscopy') && (event.rate ?? 0) > LAB_SPECTRUM_RATE_LIMIT)) return null;
     } else if (event.type === 'stop' || event.type === 'tone') {
       if (!validLabRun(event.run)) return null;
     }

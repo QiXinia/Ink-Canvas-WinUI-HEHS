@@ -10,6 +10,7 @@ import { cameraRotation, cameraSourcePoint, cameraViewSize } from './PaperCamera
 import type { CameraSize } from './PaperCameraGeometry';
 import { LAB_CAMERA_PIXEL_LIMIT } from './LabCameraSample';
 import type { LabCameraExposure } from './LabCameraSample';
+import { labSpectrumRegion } from './LabSpectrumSample';
 
 export interface PaperCameraInfo {
   width: number;
@@ -71,20 +72,23 @@ function labCameraProfiles(manager: camera.CameraManager, device: camera.CameraD
   }
 }
 
-function labCameraDevice(manager: camera.CameraManager, device: camera.CameraDevice): boolean {
+function labCameraDevice(manager: camera.CameraManager, device: camera.CameraDevice, spectroscopy: boolean = false): boolean {
   const modes = cameraModes(manager, device);
   if (!modes.length) return false;
-  if (modes.some((mode: camera.SceneMode): boolean => labCameraProfiles(manager, device, mode).length > 0)) return true;
-  try { return (manager.getSupportedOutputCapability(device).previewProfiles ?? []).some(labCameraProfile); }
+  const supports = (profile: camera.Profile): boolean => labCameraProfile(profile) &&
+    (!spectroscopy || labSpectrumRegion(profile.size.width, profile.size.height) !== null);
+  if (modes.some((mode: camera.SceneMode): boolean => labCameraProfiles(manager, device, mode).some(supports))) return true;
+  try { return (manager.getSupportedOutputCapability(device).previewProfiles ?? []).some(supports); }
   catch { return false; }
 }
 
-export function labCameraAvailable(context: common.UIAbilityContext): boolean {
+export function labCameraAvailable(context: common.UIAbilityContext, spectroscopy: boolean = false): boolean {
   try {
-    if (!canIUse('SystemCapability.Multimedia.Camera.Core')) return false;
+    if (!canIUse('SystemCapability.Multimedia.Camera.Core') ||
+      (spectroscopy && !canIUse('SystemCapability.Multimedia.Image.ImageReceiver'))) return false;
     const manager = camera.getCameraManager(context);
     return manager.getSupportedCameras().some((device: camera.CameraDevice): boolean =>
-      device.connectionType !== camera.ConnectionType.CAMERA_CONNECTION_REMOTE && labCameraDevice(manager, device));
+      device.connectionType !== camera.ConnectionType.CAMERA_CONNECTION_REMOTE && labCameraDevice(manager, device, spectroscopy));
   } catch { return false; }
 }
 
@@ -93,6 +97,7 @@ export function labCameraAvailable(context: common.UIAbilityContext): boolean {
 export class LivePaperCamera {
   private static owner: LivePaperCamera | null = null;
   private readonly measurementOnly: boolean;
+  private readonly spectroscopy: boolean;
   private manager: camera.CameraManager | null = null;
   private input: camera.CameraInput | null = null;
   private preview: camera.PreviewOutput | null = null;
@@ -147,9 +152,16 @@ export class LivePaperCamera {
   private lastWidth: number = 0;
   private lastHeight: number = 0;
 
-  constructor(measurementOnly: boolean = false) { this.measurementOnly = measurementOnly; }
+  constructor(measurementOnly: boolean = false, spectroscopy: boolean = false) {
+    this.measurementOnly = measurementOnly || spectroscopy;
+    this.spectroscopy = spectroscopy;
+  }
 
   get labExposure(): LabCameraExposure { return this.measuredExposure; }
+
+  get labColorSpace(): number {
+    try { return this.session?.getActiveColorSpace() ?? 0; } catch { return 0; }
+  }
 
   isMuted(): boolean {
     try { return this.manager?.isCameraMuted() ?? false; } catch { return false; }
@@ -200,7 +212,7 @@ export class LivePaperCamera {
     this.stage('getSupportedCameras');
     const devices = manager.getSupportedCameras().filter((device: camera.CameraDevice) =>
       device.connectionType !== camera.ConnectionType.CAMERA_CONNECTION_REMOTE &&
-      (this.measurementOnly ? labCameraDevice(manager, device) : cameraModes(manager, device).length > 0));
+      (this.measurementOnly ? labCameraDevice(manager, device, this.spectroscopy) : cameraModes(manager, device).length > 0));
     if (devices.length === 0) throw new Error(t('modules.other.visualizer.camera.notDetected'));
     this.cameraCount = devices.length;
     this.cameraIndex = index < 0 ? Math.max(0, devices.findIndex((device: camera.CameraDevice) =>
@@ -245,12 +257,22 @@ export class LivePaperCamera {
 
   private addLabConfigurations(configurations: PaperCameraConfiguration[], mode: camera.SceneMode, declared: camera.Profile[],
     basic: camera.Profile[]): void {
-    const profiles = declared.concat(basic.filter(labCameraProfile));
+    const profiles = declared.concat(basic.filter(labCameraProfile)).filter((profile: camera.Profile): boolean =>
+      !this.spectroscopy || labSpectrumRegion(profile.size.width, profile.size.height) !== null);
     const yuv = chooseProfile(profiles, 960, camera.CameraFormat.CAMERA_FORMAT_YUV_420_SP);
     const rgba = chooseProfile(profiles, 960, camera.CameraFormat.CAMERA_FORMAT_RGBA_8888);
     for (const preview of [yuv, rgba]) {
       if (preview === undefined) continue;
       const ratio = preview.size.width / preview.size.height;
+      if (this.spectroscopy) {
+        const matching = profiles.filter((profile: camera.Profile): boolean => Math.abs(profile.size.width / profile.size.height - ratio) < 0.015);
+        const analysisYuv = chooseProfile(matching, 720, camera.CameraFormat.CAMERA_FORMAT_YUV_420_SP, ratio);
+        const analysisRgb = chooseProfile(matching, 720, camera.CameraFormat.CAMERA_FORMAT_RGBA_8888, ratio);
+        for (const analysis of [analysisYuv, analysisRgb]) {
+          if (analysis !== undefined) configurations.push({ mode, preview, analysis, photo: false });
+        }
+        continue;
+      }
       const analysis = chooseProfile(profiles, 480, camera.CameraFormat.CAMERA_FORMAT_YUV_420_SP, ratio);
       if (analysis !== undefined) configurations.push({ mode, preview, analysis, photo: false });
       configurations.push({ mode, preview, photo: false });
@@ -354,6 +376,7 @@ export class LivePaperCamera {
       await this.attachAnalysis(manager, session, config.analysis);
     }
     if (this.stopped) return;
+    if (this.spectroscopy && this.analysis === null) throw new Error(t('app.presentation.labSourceUnavailable'));
     this.stage('Session.commitConfig', config.preview);
     await session.commitConfig();
     if (this.stopped) return;

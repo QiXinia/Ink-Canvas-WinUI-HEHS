@@ -2,6 +2,7 @@ import { abilityAccessCtrl, common, Permissions } from '@kit.AbilityKit';
 import { systemDateTime } from '@kit.BasicServicesKit';
 import { image } from '@kit.ImageKit';
 import { display } from '@kit.ArkUI';
+import { colorSpaceManager } from '@kit.ArkGraphics2D';
 import { t } from '@inkcanvas/core';
 import { panelBackground } from '@inkcanvas/controls';
 import { LivePaperCamera } from './LivePaperCamera';
@@ -10,6 +11,9 @@ import type { CameraSize } from './PaperCameraGeometry';
 import { LAB_CAMERA_PIXEL_LIMIT, LAB_CAMERA_RATE_LIMIT, labCameraRegion, measureLabCameraBgra, measureLabCameraYuv }
   from './LabCameraSample';
 import type { LabCameraExposure, LabCameraPlane, LabCameraStats } from './LabCameraSample';
+import { LAB_SPECTRUM_RATE_LIMIT, LabSpectrumEncoding, LabSpectrumFormat, labSpectrumRegion,
+  measureLabSpectrumInterleaved420, measureLabSpectrumRgb, measureLabSpectrumYuv } from './LabSpectrumSample';
+import type { LabSpectrumSample } from './LabSpectrumSample';
 
 const LAB_CAMERA_PERMISSIONS: Permissions[] = ['ohos.permission.CAMERA'];
 const FRAME_DEADLINE_MS = 5500;
@@ -26,15 +30,31 @@ function plane(component: image.Component): LabCameraPlane {
   return { bytes: new Uint8Array(component.byteBuffer), rowStride: component.rowStride, pixelStride: component.pixelStride || 1 };
 }
 
+function spectrumEncoding(color: number): LabSpectrumEncoding | null {
+  switch (color) {
+    case colorSpaceManager.ColorSpace.SRGB: return LabSpectrumEncoding.SrgbFull;
+    case colorSpaceManager.ColorSpace.SRGB_LIMIT: return LabSpectrumEncoding.SrgbLimited;
+    case colorSpaceManager.ColorSpace.BT601_EBU:
+    case colorSpaceManager.ColorSpace.BT601_SMPTE_C: return LabSpectrumEncoding.Bt601Full;
+    case colorSpaceManager.ColorSpace.BT601_EBU_LIMIT:
+    case colorSpaceManager.ColorSpace.BT601_SMPTE_C_LIMIT: return LabSpectrumEncoding.Bt601Limited;
+    case colorSpaceManager.ColorSpace.BT709: return LabSpectrumEncoding.Bt709Full;
+    case colorSpaceManager.ColorSpace.BT709_LIMIT: return LabSpectrumEncoding.Bt709Limited;
+    default: return null;
+  }
+}
+
 @Component
 export struct LabCameraPreview {
   @Prop dark: boolean = false;
   @Prop viewWidth: number = 360;
   @Prop viewHeight: number = 640;
   @Prop rate: number = LAB_CAMERA_RATE_LIMIT;
+  @Prop spectroscopy: boolean = false;
   @Prop @Watch('visibilityChanged') inBackground: boolean = false;
   onStarted: () => void = () => {};
   onSample: (value: LabCameraStats, exposure: LabCameraExposure, time: number) => void = () => {};
+  onSpectrum: (value: LabSpectrumSample, exposure: LabCameraExposure, time: number) => void = () => {};
   onStop: (message: string) => void = () => {};
 
   @State private authorized: boolean = false;
@@ -103,7 +123,7 @@ export struct LabCameraPreview {
 
   private async openCamera(): Promise<void> {
     if (!this.visible || this.closed || this.inBackground || !this.authorized || !this.surfaceId || this.current !== null) return;
-    const controller = new LivePaperCamera(true);
+    const controller = new LivePaperCamera(true, this.spectroscopy);
     this.current = controller;
     controller.onView = (size: CameraSize): void => { if (this.current === controller) this.view = size; };
     controller.onError = (): void => { if (this.current === controller) this.finish(t('app.presentation.labSourceUnavailable')); };
@@ -128,25 +148,70 @@ export struct LabCameraPreview {
     if (!this.accepts(controller) || this.reading || now < this.nextRead ||
       (this.path !== LabCameraPath.Unset && this.path !== path)) return false;
     this.reading = true;
-    this.nextRead = now + 1000 / Math.min(LAB_CAMERA_RATE_LIMIT, Math.max(1, this.rate));
+    const limit = this.spectroscopy ? LAB_SPECTRUM_RATE_LIMIT : LAB_CAMERA_RATE_LIMIT;
+    this.nextRead = now + 1000 / Math.min(limit, Math.max(1, this.rate));
     return true;
   }
 
-  private acceptSample(controller: LivePaperCamera, stats: LabCameraStats | null, path: LabCameraPath, now: number): void {
-    if (stats === null || !this.accepts(controller)) return;
+  private acceptReading(controller: LivePaperCamera, path: LabCameraPath, now: number): boolean {
+    if (!this.accepts(controller)) return false;
     clearTimeout(this.openingDeadline);
     this.path = path;
     this.lastSampleAt = now;
     if (!this.receiving) this.receiving = true;
-    this.onSample(stats, controller.labExposure, now);
+    return true;
+  }
+
+  private acceptSample(controller: LivePaperCamera, stats: LabCameraStats | null, path: LabCameraPath, now: number): void {
+    if (stats !== null && this.acceptReading(controller, path, now)) this.onSample(stats, controller.labExposure, now);
+  }
+
+  private async spectrumFromFrame(controller: LivePaperCamera, frame: image.Image): Promise<LabSpectrumSample | null> {
+    const size = frame.size;
+    if (labSpectrumRegion(size.width, size.height) === null) return null;
+    let color = 0;
+    try { color = frame.colorSpace || 0; } catch {}
+    const encoding = spectrumEncoding(color || controller.labColorSpace);
+    if (encoding === null) return null;
+    const format = frame.format as LabSpectrumFormat;
+    if (format === LabSpectrumFormat.Rgba8888 || format === LabSpectrumFormat.Bgra8888) {
+      const buffer = frame.getBufferData();
+      if (buffer === null) return null;
+      return measureLabSpectrumRgb(size.width, size.height, {
+        bytes: new Uint8Array(buffer.byteBuffer), rowStride: buffer.rowStride[0], pixelStride: buffer.pixelStride[0]
+      }, format, encoding);
+    }
+    if (format === LabSpectrumFormat.Nv12 || format === LabSpectrumFormat.Nv21) {
+      try {
+        const buffer = frame.getBufferData();
+        if (buffer !== null) {
+          const sample = measureLabSpectrumInterleaved420(size.width, size.height, new Uint8Array(buffer.byteBuffer),
+            buffer.rowStride[0], buffer.rowStride[1], format, encoding);
+          if (sample !== null) return sample;
+        }
+      } catch {}
+    } else if (format !== LabSpectrumFormat.Yuv420 && format !== LabSpectrumFormat.Yvu420) {
+      return null;
+    }
+    const y = plane(await frame.getComponent(image.ComponentType.YUV_Y));
+    const u = plane(await frame.getComponent(image.ComponentType.YUV_U));
+    const v = plane(await frame.getComponent(image.ComponentType.YUV_V));
+    return measureLabSpectrumYuv(size.width, size.height, y, u, v, encoding);
   }
 
   private async readAnalysis(controller: LivePaperCamera, frame: image.Image): Promise<void> {
     const now = monotonicMs();
-    if (this.path === LabCameraPath.Unset && this.startedAt > 0 && now - this.startedAt >= FALLBACK_DELAY_MS &&
+    if (!this.spectroscopy && this.path === LabCameraPath.Unset && this.startedAt > 0 && now - this.startedAt >= FALLBACK_DELAY_MS &&
       now >= this.nextSurfaceRead) return;
     if (!this.beginRead(controller, LabCameraPath.Analysis, now)) return;
     try {
+      if (this.spectroscopy) {
+        const sample = await this.spectrumFromFrame(controller, frame);
+        if (sample !== null && this.acceptReading(controller, LabCameraPath.Analysis, now)) {
+          this.onSpectrum(sample, controller.labExposure, now);
+        }
+        return;
+      }
       const y = plane(await frame.getComponent(image.ComponentType.YUV_Y));
       const u = plane(await frame.getComponent(image.ComponentType.YUV_U));
       const v = plane(await frame.getComponent(image.ComponentType.YUV_V));
@@ -164,7 +229,7 @@ export struct LabCameraPreview {
     const now = monotonicMs();
     if (now - Math.max(this.startedAt, this.lastSampleAt) >= FRAME_DEADLINE_MS) {
       this.finish(t('app.presentation.labSourceUnavailable'));
-    } else if (now - this.startedAt >= FALLBACK_DELAY_MS && now >= this.nextSurfaceRead &&
+    } else if (!this.spectroscopy && now - this.startedAt >= FALLBACK_DELAY_MS && now >= this.nextSurfaceRead &&
       this.beginRead(controller, LabCameraPath.Surface, now)) {
       this.nextSurfaceRead = now + SURFACE_PERIOD_MS;
       void this.readSurface(controller, now);
@@ -237,9 +302,10 @@ export struct LabCameraPreview {
     if (!this.authorized) {
       Stack({ alignContent: Alignment.Center }) {
         Column({ space: 10 }) {
-          Text(t('app.presentation.labCameraTitle')).fontSize(18).fontWeight(FontWeight.Medium).width('100%')
+          Text(t(this.spectroscopy ? 'app.presentation.labSpectrumTitle' : 'app.presentation.labCameraTitle'))
+            .fontSize(18).fontWeight(FontWeight.Medium).width('100%')
             .fontColor(this.dark ? Color.White : '#172A40')
-          Text(t('app.presentation.labCameraHint')).fontSize(14).width('100%')
+          Text(t(this.spectroscopy ? 'app.presentation.labSpectrumHint' : 'app.presentation.labCameraHint')).fontSize(14).width('100%')
             .fontColor(this.dark ? '#C4CCD9' : '#3F556F')
           Row({ space: 8 }) {
             Button(t('dialogs.common.cancel')).layoutWeight(1).height(44).onClick(() => this.finish(''))

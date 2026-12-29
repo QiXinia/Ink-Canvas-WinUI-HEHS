@@ -16,6 +16,8 @@ import { LabCameraPreview } from './LabCameraPreview';
 import { labCameraAvailable } from './LivePaperCamera';
 import { LAB_CAMERA_RATE_LIMIT } from './LabCameraSample';
 import type { LabCameraExposure, LabCameraStats } from './LabCameraSample';
+import { LAB_SPECTRUM_RATE_LIMIT, labSpectrumEvent } from './LabSpectrumSample';
+import type { LabSpectrumSample } from './LabSpectrumSample';
 import { LAB_PRESENTATION_APPROVAL_MS, LAB_PRESENTATION_IDLE_MS, LabPresentationGrant } from './LabPresentationGrant';
 
 const LAB_HOST = 'inkcanvas-lab.invalid';
@@ -103,6 +105,8 @@ export struct PhysicsLabPanel {
   @State private ready: boolean = false;
   @State private failed: boolean = false;
   @State private cameraOpen: boolean = false;
+  @State private cameraViewGeneration: number = 0;
+  private cameraSource: string = 'camera';
   private cameraRate: number = LAB_CAMERA_RATE_LIMIT;
   private cameraStarted: number = -1;
   private cameraLast: number = -1;
@@ -224,8 +228,10 @@ export struct PhysicsLabPanel {
     this.sources = this.motion.available();
     if (this.audio.microphoneAvailable()) this.sources.push('audio');
     if (this.location.available()) this.sources.push('location');
-    if (this.cameraAllowed && labCameraAvailable(this.getUIContext().getHostContext() as common.UIAbilityContext)) {
-      this.sources.push('camera');
+    if (this.cameraAllowed) {
+      const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
+      if (labCameraAvailable(context)) this.sources.push('camera');
+      if (labCameraAvailable(context, true)) this.sources.push('spectroscopy');
     }
     if (this.shareGrant !== null && !this.shareGrant.availableFrom(this.sources)) this.stopSharing(true);
     const features = ['insert', 'export', 'import'];
@@ -279,8 +285,10 @@ export struct PhysicsLabPanel {
     this.stopRun();
     const mic = sources.includes('audio');
     const gps = sources.includes('location');
-    const optical = sources.includes('camera');
+    const spectroscopy = sources.includes('spectroscopy');
+    const optical = spectroscopy || sources.includes('camera');
     if (!run || rate < (mic ? 8000 : 1) || rate > (mic ? 48000 : 200) ||
+      (spectroscopy && rate > LAB_SPECTRUM_RATE_LIMIT) ||
       (optical && (!this.cameraAllowed || sources.length !== 1)) ||
       sources.some((source: string) => !this.sources.includes(source))) {
       this.error(t('app.presentation.labSourceUnavailable'), run);
@@ -290,7 +298,9 @@ export struct PhysicsLabPanel {
     this.run = run;
     this.captureSources = sources.slice();
     if (optical) {
-      this.cameraRate = Math.min(rate, LAB_CAMERA_RATE_LIMIT);
+      this.cameraSource = spectroscopy ? 'spectroscopy' : 'camera';
+      this.cameraRate = Math.min(rate, spectroscopy ? LAB_SPECTRUM_RATE_LIMIT : LAB_CAMERA_RATE_LIMIT);
+      this.cameraViewGeneration = this.generation;
       this.cameraOpen = true;
       return;
     }
@@ -334,19 +344,21 @@ export struct PhysicsLabPanel {
 
   private stopRun(): void {
     const cameraRun = this.cameraOpen ? this.run : 0;
+    const cameraSource = this.cameraSource;
     this.generation++;
     this.toneVersion++;
     this.toneOnly = false;
     this.run = 0;
     this.captureSources = [];
     this.cameraOpen = false;
+    this.cameraSource = 'camera';
     this.cameraStarted = -1;
     this.cameraLast = -1;
     this.motion.stop();
     this.location.stop();
     void this.audio.stopCapture();
     void this.audio.stopTone();
-    if (cameraRun !== 0) this.send(JSON.stringify({ type: 'stopped', source: 'camera', run: cameraRun }));
+    if (cameraRun !== 0) this.send(JSON.stringify({ type: 'stopped', source: cameraSource, run: cameraRun }));
   }
 
   private endCamera(message: string): void {
@@ -356,11 +368,17 @@ export struct PhysicsLabPanel {
     this.stopRun();
   }
 
-  private sendCameraSample(stats: LabCameraStats, exposure: LabCameraExposure, time: number): void {
-    if (!this.cameraOpen || this.inBackground || !this.visible || this.cameraStarted < 0 || !this.run) return;
+  private opticalTime(source: string, time: number): number {
+    if (this.cameraSource !== source || !this.cameraOpen || this.inBackground || !this.visible || this.cameraStarted < 0 || !this.run) return -1;
     const seconds = (time - this.cameraStarted) / 1000;
-    if (seconds < 0 || seconds <= this.cameraLast) return;
+    if (!Number.isFinite(seconds) || seconds < 0 || seconds <= this.cameraLast) return -1;
     this.cameraLast = seconds;
+    return seconds;
+  }
+
+  private sendCameraSample(stats: LabCameraStats, exposure: LabCameraExposure, time: number): void {
+    const seconds = this.opticalTime('camera', time);
+    if (seconds < 0) return;
     const details: LabSampleDetails = {
       iso: exposure.iso, shutterSpeed: exposure.shutterSpeed, aperture: exposure.aperture,
       redLinearMean: stats.redLinearMean, greenLinearMean: stats.greenLinearMean, blueLinearMean: stats.blueLinearMean
@@ -370,10 +388,15 @@ export struct PhysicsLabPanel {
     this.send(JSON.stringify(batch));
   }
 
+  private sendSpectrum(sample: LabSpectrumSample, exposure: LabCameraExposure, time: number): void {
+    const seconds = this.opticalTime('spectroscopy', time);
+    if (seconds >= 0) this.send(JSON.stringify(labSpectrumEvent(this.run, seconds, sample, exposure)));
+  }
+
   private async playTone(event: LabRequest): Promise<void> {
     const run = event.run ?? 0;
     if (!this.audio.toneAvailable()) return;
-    if (this.run !== 0 && run !== this.run && !this.toneOnly) {
+    if (this.cameraOpen || (this.run !== 0 && run !== this.run && !this.toneOnly)) {
       this.error(t('app.presentation.labSourceUnavailable'), run);
       return;
     }
@@ -547,14 +570,20 @@ export struct PhysicsLabPanel {
           }
         }.width('100%').height('100%').padding(14).backgroundColor(panelBackground(this.dark, false))
       }
-      if (this.cameraOpen) {
+      ForEach(this.cameraOpen ? [this.cameraViewGeneration] : [], (generation: number) => {
         LabCameraPreview({ dark: this.dark, viewWidth: this.viewWidth, viewHeight: this.viewHeight,
-          inBackground: this.inBackground, rate: this.cameraRate,
-          onStarted: (): void => { this.cameraStarted = systemDateTime.getUptime(systemDateTime.TimeType.STARTUP, true) / 1e6; },
-          onSample: (stats: LabCameraStats, exposure: LabCameraExposure, time: number): void =>
-            this.sendCameraSample(stats, exposure, time),
-          onStop: (message: string): void => this.endCamera(message) })
-      }
+          inBackground: this.inBackground, rate: this.cameraRate, spectroscopy: this.cameraSource === 'spectroscopy',
+          onStarted: (): void => {
+            if (this.generation === generation) this.cameraStarted = systemDateTime.getUptime(systemDateTime.TimeType.STARTUP, true) / 1e6;
+          },
+          onSample: (stats: LabCameraStats, exposure: LabCameraExposure, time: number): void => {
+            if (this.generation === generation) this.sendCameraSample(stats, exposure, time);
+          },
+          onSpectrum: (sample: LabSpectrumSample, exposure: LabCameraExposure, time: number): void => {
+            if (this.generation === generation) this.sendSpectrum(sample, exposure, time);
+          },
+          onStop: (message: string): void => { if (this.generation === generation) this.endCamera(message); } })
+      }, (generation: number) => String(generation))
     }.width('100%').height('100%')
   }
 }

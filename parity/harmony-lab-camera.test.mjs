@@ -18,10 +18,10 @@ test('the camera experiment accepts only an exclusive camera run and publishes e
   const start = { type: 'start', run: 17, rate: 10 };
   assert.equal(readLabRequest(JSON.stringify({ ...start, sources: ['camera', 'audio'] })), null);
   assert.deepEqual(readLabRequest(JSON.stringify({ ...start, sources: ['camera'] }))?.sources, ['camera']);
-  const method = fixtureMethod('PhysicsLabPanel', 'sendCameraSample');
-  const Host = new Function(`return ${stripTypeScriptTypes(`class Host { ${method} }`)}`)();
+  const methods = ['opticalTime', 'sendCameraSample'].map(name => fixtureMethod('PhysicsLabPanel', name)).join('\n');
+  const Host = new Function(`return ${stripTypeScriptTypes(`class Host { ${methods} }`)}`)();
   const sent = [];
-  const host = Object.assign(new Host(), { visible: true, cameraOpen: true, cameraStarted: 1000, cameraLast: -1, run: 17,
+  const host = Object.assign(new Host(), { visible: true, cameraOpen: true, cameraSource: 'camera', cameraStarted: 1000, cameraLast: -1, run: 17,
     send: json => sent.push(JSON.parse(json)) });
   const measurement = measureLabCameraBgra(1, 1, new Uint8Array([0, 0, 255, 255]));
   const exposure = { iso: 125, shutterSpeed: 1 / 60 };
@@ -37,7 +37,7 @@ test('stopping or backgrounding a pending camera sends one run-scoped stop and c
   const methods = ['stopRun', 'visibilityChanged'].map(name => fixtureMethod('PhysicsLabPanel', name)).join('\n');
   const Host = new Function(`return ${stripTypeScriptTypes(`class Host { ${methods} }`)}`)();
   const sent = [];
-  const host = Object.assign(new Host(), { inBackground: true, cameraOpen: true, cameraStarted: -1, run: 17,
+  const host = Object.assign(new Host(), { inBackground: true, cameraOpen: true, cameraSource: 'camera', cameraStarted: -1, run: 17,
     stopSharing() {}, motion: { stop() {} }, location: { stop() {} }, audio: { stopCapture() {}, stopTone() {} },
     send: json => sent.push(JSON.parse(json)) });
   host.visibilityChanged();
@@ -156,4 +156,9 @@ test('a laboratory camera cannot contend with a visualizer lease and never confi
   assert.equal(capture, false);
   assert.equal(photoOutputs, before);
   await lab.stop();
+
+  // An ordinary preview without a readable sensor stream must not claim native spectrum coordinates.
+  const spectrometer = new LivePaperCamera(true, true);
+  await assert.rejects(spectrometer.open({}, 'spectrometer', -1));
+  assert.equal(photoOutputs, before);
 });
