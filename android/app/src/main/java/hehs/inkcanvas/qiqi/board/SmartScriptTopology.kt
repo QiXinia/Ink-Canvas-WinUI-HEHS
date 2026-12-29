@@ -7,7 +7,7 @@ internal object SmartScriptTopology {
     fun preserve(strokes: List<Stroke>, refined: Map<String, Stroke>, anchor: String? = null,
                  limitShift: Boolean = false, spacingTargets: Set<String>? = null,
                  glyphOwners: Map<String, String> = emptyMap(), movableIds: Set<String>? = null,
-                 joinDetached: Boolean = false): Map<String, Stroke> {
+                 joinDetached: Boolean = false, budget: SmartScriptBatch? = null): Map<String, Stroke> {
         if (refined.isEmpty()) return refined
         val ordered = strokes.filter { !it.shape && it.source == null && !it.style.highlighter && it.samples.isNotEmpty() }
             .sortedBy { it.bounds.left }
@@ -42,12 +42,20 @@ internal object SmartScriptTopology {
             if (samples.size <= 96) samples.map(Sample::pos)
             else List(96) { i -> samples[(samples.lastIndex * i.toLong() / 95).toInt()].pos }
         }
+        val editable = if (budget == null) null else spacingTargets ?: movableIds
+        val editableIndices = editable?.let { ids -> ordered.indices.filter { ordered[it].id in ids } }.orEmpty()
+        var nextEditable = 0
         for (i in ordered.indices) {
             val a = ordered[i]
-            for (j in i + 1 until ordered.size) {
+            while (nextEditable < editableIndices.size && editableIndices[nextEditable] <= i) nextEditable++
+            val later: Iterable<Int> = if (editable != null && a.id !in editable)
+                editableIndices.subList(nextEditable, editableIndices.size) else i + 1 until ordered.size
+            for (j in later) {
                 val b = ordered[j]
                 if (b.bounds.left > a.bounds.right + MAX_REACH) break
-                if (a.layer != b.layer) continue
+                if (a.layer != b.layer || b.bounds.top > a.bounds.bottom + MAX_REACH ||
+                    a.bounds.top > b.bounds.bottom + MAX_REACH) continue
+                budget?.compare()
                 if (editedStroke != null && a.id != editedStroke && b.id != editedStroke) continue
                 val shorter = minOf(maxOf(a.bounds.width, a.bounds.height), maxOf(b.bounds.width, b.bounds.height))
                 val combinedWidth = a.style.width + b.style.width
@@ -64,7 +72,7 @@ internal object SmartScriptTopology {
                 if (ra == rb && unsafe[ra]) continue
                 val originalA = points(a, false)
                 val originalB = points(b, false)
-                if (!near(originalA, originalB, distance)) continue
+                if (!near(originalA, originalB, distance, budget)) continue
                 groups[rb] = ra
                 if (spacingTargets != null) continue
                 val nextA = refined[a.id]
@@ -74,17 +82,18 @@ internal object SmartScriptTopology {
                     val directContact = minOf(distance, maxOf(1.2f, combinedWidth * .34f))
                     val tighter = maxOf(directContact, distance * .55f)
                     val tolerance = when {
-                        near(originalA, originalB, directContact) -> directContact + .65f
-                        near(originalA, originalB, tighter) -> tighter + .65f
+                        near(originalA, originalB, directContact, budget) -> directContact + .65f
+                        near(originalA, originalB, tighter, budget) -> tighter + .65f
                         else -> distance + .65f
                     }
-                    !near(nextA?.let { points(it, true) } ?: originalA, nextB?.let { points(it, true) } ?: originalB, tolerance)
+                    !near(nextA?.let { points(it, true) } ?: originalA,
+                        nextB?.let { points(it, true) } ?: originalB, tolerance, budget)
                 }
             }
         }
         val components = if (spacingTargets != null || limitShift || owners.isNotEmpty())
             ordered.indices.groupBy(::root) { ordered[it] } else emptyMap()
-        if (spacingTargets != null) return moveGroups(components.values, refined, spacingTargets)
+        if (spacingTargets != null) return moveGroups(components.values, refined, spacingTargets, budget)
         val protected = HashSet<String>()
         for (i in ordered.indices) if (unsafe[root(i)]) protected += ordered[i].id
         val accepted = refined.filterKeys { it !in protected }.toMutableMap()
@@ -98,7 +107,7 @@ internal object SmartScriptTopology {
             if (offset.lengthSquared() <= 1e-4f || members.any { member -> member.samples.any { !(it.pos + offset).valid() } }) continue
             for (member in members) accepted[member.id] = translated(member, offset)
         }
-        return if (limitShift) limitPlacement(components.values, accepted, movableIds, joinDetached) else accepted
+        return if (limitShift) limitPlacement(components.values, accepted, movableIds, joinDetached, budget) else accepted
     }
 
     private class Placement(val members: List<Stroke>, val includesDetached: Boolean = false) {
@@ -112,7 +121,7 @@ internal object SmartScriptTopology {
 
     /** Resolve isolated hooks before changing any placement. A tie never depends on input order. */
     private fun attachDetached(ordered: List<Placement>, changes: Map<String, Stroke>,
-                               movableIds: Set<String>?): List<Placement> {
+                               movableIds: Set<String>?, budget: SmartScriptBatch?): List<Placement> {
         val nearest = HashMap<Placement, Neighbor>()
         fun consider(side: Placement, body: Placement) {
             val stroke = side.members.singleOrNull() ?: return
@@ -142,7 +151,12 @@ internal object SmartScriptTopology {
         for ((index, left) in ordered.withIndex()) for (i in index + 1 until ordered.size) {
             val right = ordered[i]
             if (right.bounds.left - left.bounds.right > 20f) break
-            if (--comparisons < 0) return ordered
+            if (budget != null && maxOf(right.bounds.top - left.bounds.bottom, left.bounds.top - right.bounds.bottom) > 20f) continue
+            budget?.compare()
+            if (--comparisons < 0) {
+                if (budget != null) throw SmartScriptWorkLimit()
+                return ordered
+            }
             if (left.layer != right.layer) continue
             consider(left, right)
             consider(right, left)
@@ -157,17 +171,23 @@ internal object SmartScriptTopology {
     }
 
     private fun limitPlacement(groups: Collection<List<Stroke>>, changes: MutableMap<String, Stroke>,
-                               movableIds: Set<String>?, joinDetached: Boolean): Map<String, Stroke> {
+                               movableIds: Set<String>?, joinDetached: Boolean,
+                               budget: SmartScriptBatch?): Map<String, Stroke> {
         val sorted = groups.map { Placement(it) }.sortedBy { it.bounds.left }
-        val ordered = if (joinDetached) attachDetached(sorted, changes, movableIds) else sorted
+        val ordered = if (joinDetached) attachDetached(sorted, changes, movableIds, budget) else sorted
         var comparisons = 200_000
         comparisons@ for ((i, a) in ordered.withIndex()) for (j in i + 1 until ordered.size) {
             val b = ordered[j]
             val gapX = b.bounds.left - a.bounds.right
             if (gapX > 36f) break
-            if (--comparisons < 0) break@comparisons
-            if (a.layer != b.layer) continue
             val gapY = maxOf(b.bounds.top - a.bounds.bottom, a.bounds.top - b.bounds.bottom)
+            if (budget != null && gapY > 36f) continue
+            budget?.compare()
+            if (--comparisons < 0) {
+                if (budget != null) throw SmartScriptWorkLimit()
+                break@comparisons
+            }
+            if (a.layer != b.layer) continue
             if (gapX <= 0f && gapY <= 0f) {
                 a.minimum = Vec(0f, 0f)
                 a.maximum = a.minimum
@@ -210,7 +230,8 @@ internal object SmartScriptTopology {
 
     private data class GroupMove(val members: List<Stroke>, val bounds: Box, val after: Box, val offset: Vec)
 
-    private fun moveGroups(groups: Collection<List<Stroke>>, refined: Map<String, Stroke>, targets: Set<String>): Map<String, Stroke> {
+    private fun moveGroups(groups: Collection<List<Stroke>>, refined: Map<String, Stroke>, targets: Set<String>,
+                           budget: SmartScriptBatch?): Map<String, Stroke> {
         val movements = groups.map { members ->
             val before = members.map(Stroke::bounds).reduce(Box::union)
             val requested = if (members.all { it.id in targets }) members.mapNotNull { stroke ->
@@ -224,7 +245,9 @@ internal object SmartScriptTopology {
             for (j in i + 1 until movements.size) {
                 val second = movements[j]
                 if (second.after.left > first.after.right) break
-                if (first.members.first().layer == second.members.first().layer && first.after.intersects(second.after) &&
+                if (!first.after.intersects(second.after)) continue
+                budget?.compare()
+                if (first.members.first().layer == second.members.first().layer &&
                     !first.bounds.intersects(second.bounds)) return emptyMap()
             }
         }
@@ -243,10 +266,11 @@ internal object SmartScriptTopology {
         return stroke.copy(samples = samples, frame = frame)
     }
 
-    internal fun near(a: List<Vec>, b: List<Vec>, distance: Float): Boolean {
+    internal fun near(a: List<Vec>, b: List<Vec>, distance: Float, budget: SmartScriptBatch? = null): Boolean {
         if (a.isEmpty() || b.isEmpty()) return false
         val aSegments = maxOf(1, a.lastIndex)
         val bSegments = maxOf(1, b.lastIndex)
+        budget?.checkSegments(aSegments, bSegments)
         for (i in 0 until aSegments) {
             val from = a[i]
             val to = a.getOrElse(i + 1) { from }

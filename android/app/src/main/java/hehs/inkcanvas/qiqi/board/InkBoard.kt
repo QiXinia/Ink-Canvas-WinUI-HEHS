@@ -194,11 +194,11 @@ class InkBoard @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
 
     internal fun setHandwritingPreviewForeground(visible: Boolean) = smartPreview.setForeground(visible)
 
-    internal fun refineHandwriting(selectionOnly: Boolean, complete: (Boolean) -> Unit) {
+    internal fun refineHandwriting(selectionOnly: Boolean, complete: (SmartScriptEditResult) -> Unit) {
         handwriting().arrange(smartScriptSettings, selectionOnly, complete)
     }
 
-    internal fun adjustHandwritingSpacing(characters: Float?, lines: Float?, complete: (Boolean) -> Unit) {
+    internal fun adjustHandwritingSpacing(characters: Float?, lines: Float?, complete: (SmartScriptEditResult) -> Unit) {
         handwriting().spaceSelection(characters, lines, smartScriptSettings.optimizeCjk, complete)
     }
 

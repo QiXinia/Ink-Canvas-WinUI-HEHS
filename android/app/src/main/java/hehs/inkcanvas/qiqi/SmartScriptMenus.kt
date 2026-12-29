@@ -1,6 +1,7 @@
 package hehs.inkcanvas.qiqi
 
 import hehs.inkcanvas.qiqi.board.SmartScriptMode
+import hehs.inkcanvas.qiqi.board.SmartScriptEditResult
 import hehs.inkcanvas.qiqi.board.SmartScriptSettings
 import kotlin.math.roundToInt
 
@@ -10,8 +11,14 @@ internal fun BoardMenus.smartScript(selected: Boolean = false, back: (() -> Unit
         parent(back)
         anchor = if (selected) SheetAnchor.TOOLS else SheetAnchor.SETTINGS
         val value = board.smartScriptSettings
-        fun completed(changed: Boolean) {
-            if (!changed) host.message(tr("app.smartScript.noChange"))
+        fun completed(result: SmartScriptEditResult) {
+            val message = when (result) {
+                SmartScriptEditResult.NO_CHANGE -> "app.smartScript.noChange"
+                SmartScriptEditResult.WORK_LIMIT -> "app.smartScript.workLimit"
+                SmartScriptEditResult.FAILED -> "app.smartScript.workFailed"
+                SmartScriptEditResult.APPLIED, SmartScriptEditResult.CANCELLED -> return
+            }
+            host.message(tr(message))
         }
         val applyKey = if (selected) "controls.selectionToolbar.smartScriptApply" else "app.smartScript.refinePage"
         primary(option(applyKey, "Assistant") {

@@ -21,10 +21,12 @@ internal class BoardSmartScript(private val editor: BoardEngine, private val inp
     }
     private data class Request(
         val page: PageVersion, val revision: Long, val settings: Int, val automatic: Boolean,
-        val selection: Set<String>?, val calculate: () -> Map<String, Stroke>, val complete: ((Boolean) -> Unit)? = null,
+        val selection: Set<String>?, val calculate: () -> Map<String, Stroke>,
+        val complete: ((SmartScriptEditResult) -> Unit)? = null,
         val idleTicket: Int? = null, val retrySpacing: (() -> Unit)? = null,
     )
-    private data class Completed(val request: Request, val changes: Map<String, Stroke>, val work: Long)
+    private data class Completed(val request: Request, val changes: Map<String, Stroke>, val work: Long,
+                                 val failure: SmartScriptEditResult?)
     private data class SpacingState(
         val page: PageVersion, val selection: Set<String>, val baseline: List<Element>, val spacing: HandwritingSpacing,
     )
@@ -48,12 +50,16 @@ internal class BoardSmartScript(private val editor: BoardEngine, private val inp
     fun invalidate(clearHistory: Boolean = false) {
         generation++
         gestureStarted()
+        val queuedEdit = queued
+        val delayedEdit = delayed
         queued = null
         delayed = null
         if (clearHistory) {
             trackedPage = null
             clearContext()
         }
+        queuedEdit?.complete?.invoke(SmartScriptEditResult.CANCELLED)
+        delayedEdit?.request?.complete?.invoke(SmartScriptEditResult.CANCELLED)
     }
 
     fun gestureStarted() {
@@ -119,7 +125,7 @@ internal class BoardSmartScript(private val editor: BoardEngine, private val inp
             }))
     }
 
-    fun arrange(settings: SmartScriptSettings, onlySelection: Boolean, complete: (Boolean) -> Unit) {
+    fun arrange(settings: SmartScriptSettings, onlySelection: Boolean, complete: (SmartScriptEditResult) -> Unit) {
         gestureStarted()
         clearContext()
         val version = version()
@@ -127,27 +133,24 @@ internal class BoardSmartScript(private val editor: BoardEngine, private val inp
         val options = settings.options(manual = true)
         // A whole-layer operation enumerates even a very large document on the worker, off the UI thread.
         submit(Request(version, editor.revision, generation, automatic = false, selection = selected, calculate = {
-            val strokes = version.elements.filterIsInstance<Stroke>()
-            val targets = strokes.filter { stroke ->
+            val targets = version.elements.asSequence().filterIsInstance<Stroke>().filter { stroke ->
                 if (selected == null) stroke.layer == version.layer else stroke.id in selected
-            }
+            }.filter(SmartScriptEngine::inkCandidate).toList()
+            val budget = SmartScriptBatch(targets)
             val owners = if (options.tracksGlyphs) HashMap<String, String>() else null
             val changes = SmartScriptEngine.refine(targets, options, owners)
-            val contacts = if (selected == null || changes.isEmpty()) targets else {
-                val layers = changes.values.mapTo(HashSet(), Stroke::layer)
-                strokes.filter { it.layer in layers }
-            }
+            val contacts = if (selected == null) targets else budget.nearby(version.elements, changes)
             SmartScriptTopology.preserve(contacts, changes, limitShift = !options.adjustsSpacing, glyphOwners = owners.orEmpty(),
-                movableIds = selected, joinDetached = options.optimizeCjk)
+                movableIds = selected, joinDetached = options.optimizeCjk, budget = budget)
         }, complete = complete))
     }
 
     fun spacing() = matchingSpacing(version(), editor.selection)?.spacing ?: HandwritingSpacing.STANDARD
 
-    fun spaceSelection(characters: Float?, lines: Float?, optimizeCjk: Boolean, complete: (Boolean) -> Unit) {
+    fun spaceSelection(characters: Float?, lines: Float?, optimizeCjk: Boolean, complete: (SmartScriptEditResult) -> Unit) {
         val page = version()
         val selected = editor.selection
-        if (selected.isEmpty()) { complete(false); return }
+        if (selected.isEmpty()) { complete(SmartScriptEditResult.NO_CHANGE); return }
         gestureStarted()
         clearContext()
         val previous = matchingSpacing(page, selected)
@@ -157,11 +160,11 @@ internal class BoardSmartScript(private val editor: BoardEngine, private val inp
             characters?.takeUnless { it == 1f } ?: before.characters.takeIf { characters == null },
             lines?.takeUnless { it == 1f } ?: before.lines.takeIf { lines == null },
         )
-        if (next == before) { complete(false); return }
+        if (next == before) { complete(SmartScriptEditResult.NO_CHANGE); return }
         submit(Request(page, editor.revision, generation, automatic = false, selection = selected,
             calculate = { spaceFromBaseline(initial, page.elements, selected, next, optimizeCjk) },
             complete = { applied ->
-                if (applied) {
+                    if (applied.changed) {
                     if (previous == null) rememberSpacing(SpacingState(page, selected, initial, before))
                     rememberSpacing(SpacingState(version(), selected, initial, next))
                 }
@@ -171,9 +174,12 @@ internal class BoardSmartScript(private val editor: BoardEngine, private val inp
 
     private fun spaceFromBaseline(initial: List<Element>, current: List<Element>, selected: Set<String>,
                                   spacing: HandwritingSpacing, optimizeCjk: Boolean): Map<String, Stroke> {
-        val targets = initial.filterIsInstance<Stroke>().filter { it.id in selected }
-        val layers = targets.mapTo(HashSet(), Stroke::layer)
-        val contacts = initial.filterIsInstance<Stroke>().filter { it.layer in layers }
+        val targets = initial.asSequence().filterIsInstance<Stroke>()
+            .filter { it.id in selected && SmartScriptEngine.inkCandidate(it) }.toList()
+        val currentById = current.asSequence().filterIsInstance<Stroke>().filter { it.id in selected }.associateBy(Stroke::id)
+        if (spacing == HandwritingSpacing.STANDARD) return targets.associateBy(Stroke::id)
+            .filter { (id, original) -> currentById[id] != original }
+        val budget = SmartScriptBatch(targets)
         val owners = HashMap<String, String>()
         val horizontal = spacing.characters?.let { SmartScriptEngine.adjustSpacing(targets, it, null, optimizeCjk, owners) }.orEmpty()
         val vertical = spacing.lines?.let { SmartScriptEngine.adjustSpacing(targets, null, it, optimizeCjk, owners) }.orEmpty()
@@ -190,9 +196,9 @@ internal class BoardSmartScript(private val editor: BoardEngine, private val inp
                 }))
             }
         }
-        val adjusted = SmartScriptTopology.preserve(contacts, proposals, spacingTargets = selected, glyphOwners = owners)
+        val contacts = budget.nearby(initial, proposals)
+        val adjusted = SmartScriptTopology.preserve(contacts, proposals, spacingTargets = selected, glyphOwners = owners, budget = budget)
         if (proposals.isNotEmpty() && adjusted.isEmpty()) return emptyMap()
-        val currentById = current.filterIsInstance<Stroke>().associateBy(Stroke::id)
         return targets.associate { it.id to (adjusted[it.id] ?: it) }.filter { (id, result) -> currentById[id] != result }
     }
 
@@ -215,14 +221,22 @@ internal class BoardSmartScript(private val editor: BoardEngine, private val inp
         if (closed) return
         if (!request.automatic && delayed?.request?.automatic == true) delayed = null
         if (running) {
-            if (!request.automatic || queued?.automatic != false) queued = request
+            if (!request.automatic || queued?.automatic != false) {
+                val previous = queued
+                queued = request
+                previous?.complete?.invoke(SmartScriptEditResult.CANCELLED)
+            }
             return
         }
         running = true
         worker.execute {
             val started = if (timing == null) 0L else System.nanoTime()
-            val changes = runCatching(request.calculate).getOrDefault(emptyMap())
-            val finished = Completed(request, changes, if (timing == null) 0L else System.nanoTime() - started)
+            val calculation = runCatching(request.calculate)
+            val failure = calculation.exceptionOrNull()?.let {
+                if (it is SmartScriptWorkLimit) SmartScriptEditResult.WORK_LIMIT else SmartScriptEditResult.FAILED
+            }
+            val finished = Completed(request, calculation.getOrDefault(emptyMap()),
+                if (timing == null) 0L else System.nanoTime() - started, failure)
             main.post {
                 running = false
                 if (closed) return@post
@@ -236,7 +250,7 @@ internal class BoardSmartScript(private val editor: BoardEngine, private val inp
                 } else {
                     timing?.invoke(SmartScriptWorkTiming(request.automatic, request.idleTicket != null,
                         finished.work, 0L, applied = false))
-                    request.complete?.invoke(false)
+                    request.complete?.invoke(SmartScriptEditResult.CANCELLED)
                     false
                 }
                 if (next != null) {
@@ -244,7 +258,7 @@ internal class BoardSmartScript(private val editor: BoardEngine, private val inp
                     else if (applied && request.retrySpacing != null && next.retrySpacing != null &&
                         next.settings == generation && next.page.same(request.page) && next.selection == editor.selection) {
                         next.retrySpacing.invoke()
-                    } else next.complete?.invoke(false)
+                    } else next.complete?.invoke(SmartScriptEditResult.CANCELLED)
                 }
             }
         }
@@ -256,20 +270,26 @@ internal class BoardSmartScript(private val editor: BoardEngine, private val inp
         (request.selection == null || request.selection == editor.selection)
 
     private fun apply(result: Completed): Boolean {
-        val (request, changes, work) = result
+        val (request, changes, work, failure) = result
         val started = if (timing == null) 0L else System.nanoTime()
         // Keep transitions short and cheap even when the user organizes an entire large layer.
         val visuals: ((List<Stroke>) -> Unit)? = if (show != null && changes.size <= 12 && changes.values.sumOf { it.samples.size } <= 640)
             { previous -> show.invoke(previous, changes, request.automatic) } else null
         val valid = current(request)
-        val accepted = valid && editor.replaceHandwriting(changes, request.automatic, visuals)
+        val accepted = valid && failure == null && editor.replaceHandwriting(changes, request.automatic, visuals)
         if (accepted && visuals == null) show?.invoke(emptyList(), changes, request.automatic)
         if (accepted && request.automatic) displayed.putAll(changes)
         if (valid && request.idleTicket != null) settleRecent()
         if (accepted && trackedPage?.same(request.page) == true) trackedPage = version()
         timing?.invoke(SmartScriptWorkTiming(request.automatic, request.idleTicket != null,
             work, System.nanoTime() - started, accepted))
-        request.complete?.invoke(accepted)
+        val outcome = when {
+            !valid -> SmartScriptEditResult.CANCELLED
+            failure != null -> failure
+            accepted -> SmartScriptEditResult.APPLIED
+            else -> SmartScriptEditResult.NO_CHANGE
+        }
+        request.complete?.invoke(outcome)
         return accepted
     }
 

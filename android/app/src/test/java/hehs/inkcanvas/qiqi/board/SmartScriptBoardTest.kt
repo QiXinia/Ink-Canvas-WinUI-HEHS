@@ -87,7 +87,7 @@ class SmartScriptBoardTest {
         board.selectAll()
         val selection = board.editor.selection
         var changed: Boolean? = null
-        board.refineHandwriting(selectionOnly = true) { changed = it }
+        board.refineHandwriting(selectionOnly = true) { changed = it.changed }
         waitFor { changed != null }
         assertEquals(true, changed)
         val after = board.exportStrokes()
@@ -98,6 +98,48 @@ class SmartScriptBoardTest {
         assertEquals(restored, board.exportStrokes())
         board.redo()
         assertEquals(after, board.exportStrokes())
+    }
+
+    @Test fun oversizedRefinementReportsWorkLimitAndAnEmptyEditReportsNoChange() = withBoard { board ->
+        val original = turn(45f, 82f)
+        val dense = original.copy(samples = List(8_193) { i ->
+            original.samples[i % original.samples.size].copy(time = i.toLong())
+        })
+        board.editor.load(BoardFile(Deck(listOf(BoardPage(elements = listOf(dense))))))
+        board.selectAll()
+        val selection = board.editor.selection
+        val revision = board.revision
+        var result: SmartScriptEditResult? = null
+        board.refineHandwriting(selectionOnly = true) { result = it }
+        waitFor { result != null }
+        assertEquals(SmartScriptEditResult.WORK_LIMIT, result)
+        assertEquals(revision, board.revision)
+        assertEquals(selection, board.editor.selection)
+        assertSame(dense, board.editor.page.elements.single())
+        assertFalse(board.canUndo)
+
+        board.editor.load(BoardFile(Deck(listOf(BoardPage(elements = listOf(turn(45f, 82f, marker = true)))))))
+        board.selectAll()
+        result = null
+        board.refineHandwriting(selectionOnly = true) { result = it }
+        waitFor { result != null }
+        assertEquals(SmartScriptEditResult.NO_CHANGE, result)
+        assertFalse(board.canUndo)
+    }
+
+    @Test fun switchingPagesCancelsPendingRefinementWithoutChangingEitherPage() = withBoard { board ->
+        val first = turn(45f, 82f)
+        val second = turn(160f, 112f)
+        board.editor.load(BoardFile(Deck(listOf(BoardPage(elements = listOf(first)), BoardPage(elements = listOf(second))))))
+        var result: SmartScriptEditResult? = null
+        board.refineHandwriting(selectionOnly = false) { result = it }
+        board.goToPage(1)
+        waitFor { result != null }
+        assertEquals(SmartScriptEditResult.CANCELLED, result)
+        assertSame(second, board.editor.page.elements.single())
+        board.goToPage(0)
+        assertSame(first, board.editor.page.elements.single())
+        assertFalse(board.canUndo)
     }
 
     @Test fun pageToolAndEraserChangesRejectTheQueuedResultWhileZoomPreservesCoordinates() = withBoard { board ->
@@ -240,7 +282,7 @@ class SmartScriptBoardTest {
             println("SmartScript $mode, $before existing strokes: pointer-down p95 ${report(down)} ms, pointer-up p95 ${report(up)} ms (JVM)")
         }
         var complete: Boolean? = null
-        board.refineHandwriting(selectionOnly = false) { complete = it }
+        board.refineHandwriting(selectionOnly = false) { complete = it.changed }
         waitFor { complete != null }
         assertEquals(true, complete)
         assertEquals(3064, board.editor.page.elements.size)
@@ -294,7 +336,7 @@ class SmartScriptBoardTest {
                 assertTrue(board.editor.selectPoint(raw[3].samples[8].pos, 2f))
                 assertEquals(setOf(raw[3].id), board.editor.selection)
             }
-            val tests: List<((Boolean) -> Unit) -> Unit> = listOf(
+            val tests: List<((SmartScriptEditResult) -> Unit) -> Unit> = listOf(
                 { done -> board.refineHandwriting(selectionOnly = false, done) },
                 { done -> board.selectAll(); board.refineHandwriting(selectionOnly = true, done) },
                 { done -> board.selectAll(); board.adjustHandwritingSpacing(1.20f, null, done) },
@@ -305,7 +347,7 @@ class SmartScriptBoardTest {
             for (apply in tests) {
                 board.editor.load(BoardFile(Deck(listOf(BoardPage(elements = raw)))))
                 var applied: Boolean? = null
-                apply { applied = it }
+                apply { applied = it.changed }
                 waitFor { applied != null }
                 val after = board.editor.page.ordered.filterIsInstance<Stroke>()
                 assertEquals(raw.map(Stroke::id), after.map(Stroke::id))
@@ -346,7 +388,7 @@ class SmartScriptBoardTest {
         val selection = board.editor.selection
         fun adjust(characters: Float?, lines: Float?): Boolean {
             var applied: Boolean? = null
-            board.adjustHandwritingSpacing(characters, lines) { applied = it }
+            board.adjustHandwritingSpacing(characters, lines) { applied = it.changed }
             waitFor { applied != null }
             return applied == true
         }
@@ -396,7 +438,7 @@ class SmartScriptBoardTest {
         fun pageInk() = board.editor.page.ordered.filterIsInstance<Stroke>()
         fun adjust(multiplier: Float) {
             var applied: Boolean? = null
-            board.adjustHandwritingSpacing(multiplier, null) { applied = it }
+            board.adjustHandwritingSpacing(multiplier, null) { applied = it.changed }
             waitFor { applied != null }
             assertEquals(true, applied)
             assertEquals(intended, board.editor.selection)
@@ -413,7 +455,7 @@ class SmartScriptBoardTest {
         assertEquals(original, pageInk())
         assertEquals(intended, board.editor.selection)
         var refined: Boolean? = null
-        board.refineHandwriting(selectionOnly = true) { refined = it }
+        board.refineHandwriting(selectionOnly = true) { refined = it.changed }
         waitFor { refined != null }
         assertEquals(untouched, pageInk().drop(7))
         fixture.assertContacts(pageInk(), scale)
@@ -433,7 +475,7 @@ class SmartScriptBoardTest {
         val selection = board.editor.selection
         fun spacing(value: Float): Boolean? {
             var result: Boolean? = null
-            board.adjustHandwritingSpacing(value, null) { result = it }
+            board.adjustHandwritingSpacing(value, null) { result = it.changed }
             waitFor { result != null }
             return result
         }
