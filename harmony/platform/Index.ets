@@ -90,7 +90,8 @@ export { CAPTURE_MAX_EDGE, captureRegionBase64, encodeCaptureBase64 } from './sr
 export { InkCastClient } from './src/main/ets/net/InkCastClient';
 export type { InkCastEvent } from './src/main/ets/net/InkCastClient';
 export type { SourceDocument } from './src/main/ets/storage/DocumentIO';
-export { readDocumentBuffer, writeDocumentBytes, copyDocumentFile, commitPickedDocument } from './src/main/ets/storage/DocumentIO';
+export { readDocumentBuffer, writeDocumentBytes, copyDocumentFile, commitPickedDocument, PickedDocumentRecoveryError }
+  from './src/main/ets/storage/DocumentIO';
 export { decodeBoardArchive, readBoardArchive, writeBoardArchive, saveLibraryBoard, readOfficePackage,
   readBoardZipFile } from './src/main/ets/storage/BoardFiles';
 export { BoardCloud, BoardCloudHttpError } from './src/main/ets/net/BoardCloud';

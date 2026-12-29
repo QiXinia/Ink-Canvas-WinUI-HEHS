@@ -33,8 +33,10 @@ const fileIo = { OpenMode, WhenceType: { SEEK_SET: 0 },
   async copyFile(src, dst) {
     const to = fileAt(dst);
     const from = fileAt(src);
-    if (state.rollbackFails && typeof src === 'string' && src.endsWith('.bak')) throw new Error('rollback unavailable');
-    to.bytes = Buffer.from(from.bytes);
+    if (state.rollbackFails && to.path === 'file://docs/output.pdf' &&
+      typeof src === 'string' && src.endsWith('.bak')) throw new Error('rollback unavailable');
+    const tail = state.copyKeepsTail ? to.bytes.subarray(from.bytes.length) : Buffer.alloc(0);
+    to.bytes = Buffer.concat([from.bytes, tail]);
     to.touched++;
   },
   async read(fd, data, options) {
@@ -89,9 +91,11 @@ const kitSource = 'export const { fileIo, fileUri, picker } = globalThis.harmony
 const io = await loadAdapter(new URL('../harmony/platform/src/main/ets/storage/DocumentIO.ts', import.meta.url),
   { '@kit.CoreFileKit': kitSource });
 globalThis.harmonyCommitPickedDocument = io.commitPickedDocument;
+globalThis.harmonyPickedDocumentRecoveryError = io.PickedDocumentRecoveryError;
 const { savePickedDocument } = await loadAdapter(new URL('../harmony/entry/src/main/ets/pages/DocumentSavePicker.ets', import.meta.url),
   { '@kit.CoreFileKit': kitSource, '@kit.AbilityKit': 'export const common = {};',
-    '@inkcanvas/platform': 'export const commitPickedDocument = globalThis.harmonyCommitPickedDocument;' });
+    '@inkcanvas/platform': `export const commitPickedDocument = globalThis.harmonyCommitPickedDocument;
+      export const PickedDocumentRecoveryError = globalThis.harmonyPickedDocumentRecoveryError;` });
 
 const context = { cacheDir: '/private-cache' };
 const board = { name: 'board.icink', extension: '.icink', type: 'ICINK', output: Uint8Array.of(2, 7, 1), original: null };
@@ -186,17 +190,38 @@ test('Harmony restores the chosen destination after a failed PDF sync and retain
   const original = [3, 2, 1];
   put(uri, original);
   const request = { ...board, extension: '.pdf', type: 'PDF|文档', output: '/private-cache/prepared.pdf' };
-  state.fsyncFailure = fileAt(uri);
-  await assert.rejects(savePickedDocument(context, request, () => true), /sync failed/);
-  assert.deepEqual([...fileAt(uri).bytes], original);
-  assert.deepEqual(state.pickerCalls.at(-1).fileSuffixChoices, ['PDF 文档|.pdf']);
-  assert.deepEqual(backups(), []);
-  state.fsyncFailure = fileAt(uri);
-  state.rollbackFails = true;
-  await assert.rejects(savePickedDocument(context, request, () => true), /sync failed/);
-  assert.equal(backups().length, 1);
-  assert.deepEqual([...fileAt(backups()[0]).bytes], original);
-  entries.delete(backups()[0]);
-  state.rollbackFails = false;
+  state.copyKeepsTail = true;
+  try {
+    put(uri, [1, 2, 3, 4, 5, 6]);
+    assert.ok(await savePickedDocument(context, request, () => true, noConfirm));
+    assert.deepEqual([...fileAt(uri).bytes], [6, 7, 8, 9]);
+    put(uri, original);
+    state.fsyncFailure = fileAt(uri);
+    await assert.rejects(savePickedDocument(context, request, () => true, noConfirm), /sync failed/);
+    assert.deepEqual([...fileAt(uri).bytes], original);
+    assert.deepEqual(backups(), []);
+    state.fsyncFailure = fileAt(uri);
+    state.rollbackFails = true;
+    assert.equal(await savePickedDocument(context, request, () => true, name => {
+      assert.equal(name, 'output.pdf');
+      return false;
+    }), false);
+    assert.equal(backups().length, 1);
+    assert.deepEqual([...fileAt(backups()[0]).bytes], original);
+    entries.delete(backups()[0]);
+
+    const recovery = 'file://docs/user-recovery.pdf';
+    put(uri, original);
+    state.fsyncFailure = fileAt(uri);
+    assert.equal(await savePickedDocument(context, request, () => true, name => {
+      assert.equal(name, 'output.pdf');
+      state.choices = [recovery];
+      return true;
+    }), false);
+    assert.deepEqual([...fileAt(recovery).bytes], original);
+    assert.deepEqual(state.pickerCalls.at(-1).newFileNames, ['recovered-output.pdf']);
+    assert.deepEqual(state.pickerCalls.at(-1).fileSuffixChoices, ['PDF 文档|.pdf']);
+    assert.deepEqual(backups(), []);
+  } finally { state.rollbackFails = state.copyKeepsTail = false; }
   assert.equal(handles.size, 0);
 });

@@ -2,7 +2,7 @@ import { fileIo } from '@kit.CoreFileKit';
 import { t } from '@inkcanvas/core';
 
 const BUFFER_LIMIT = 1024 * 1024;
-const REPLACEMENT_BACKUP_LIMIT = 128 * 1024 * 1024;
+const REPLACEMENT_BACKUP_LIMIT = 256 * 1024 * 1024;
 
 // The provider may return an alias for an existing file. Compare the opened descriptor before
 // truncation, also checking the URI for providers that do not expose a unique file identifier.
@@ -48,6 +48,17 @@ export interface PickedDocumentTarget {
   backupPath: string;
   original: SourceDocument | null;
   confirmReplace: (name: string) => Promise<boolean>;
+}
+
+export class PickedDocumentRecoveryError extends Error {
+  readonly backupPath: string;
+  readonly originalName: string;
+
+  constructor(backupPath: string, originalName: string) {
+    super(t('dialogs.toast.saveFailed'));
+    this.backupPath = backupPath;
+    this.originalName = originalName;
+  }
 }
 
 function sameContents(a: fileIo.Stat, b: fileIo.Stat): boolean {
@@ -96,6 +107,12 @@ async function backupDocument(target: PickedDocumentTarget, fd: number, before: 
   }
 }
 
+async function syncPickedLength(fd: number, length: number): Promise<void> {
+  if ((await fileIo.stat(fd)).size > length) await fileIo.truncate(fd, length);
+  await fileIo.fsync(fd);
+  if ((await fileIo.stat(fd)).size !== length) throw new Error(t('dialogs.toast.saveFailed'));
+}
+
 // The picker grants a single target, so an atomic sibling-file rename is unavailable.
 // Reuse the validated descriptor and keep a private original for rollback of replacements.
 export async function commitPickedDocument(output: Uint8Array | string, target: PickedDocumentTarget): Promise<boolean> {
@@ -121,25 +138,19 @@ export async function commitPickedDocument(output: Uint8Array | string, target: 
     }
     try {
       if (typeof output === 'string') await fileIo.copyFile(output, file.fd);
-      else {
-        await writeExact(file.fd, output);
-        if (before.size > length) await fileIo.truncate(file.fd, length);
-      }
-      await fileIo.fsync(file.fd);
-      if ((await fileIo.stat(file.fd)).size !== length) throw new Error(t('dialogs.toast.saveFailed'));
+      else await writeExact(file.fd, output);
+      await syncPickedLength(file.fd, length);
     } catch (error) {
       try {
         if (before.size > 0) {
           fileIo.lseek(file.fd, 0, fileIo.WhenceType.SEEK_SET);
           await fileIo.copyFile(target.backupPath, file.fd);
-        } else {
-          await fileIo.truncate(file.fd, 0);
         }
-        await fileIo.fsync(file.fd);
-        if ((await fileIo.stat(file.fd)).size !== before.size) throw new Error(t('dialogs.toast.saveFailed'));
+        await syncPickedLength(file.fd, before.size);
       } catch {
         // A provider that has lost access may also reject rollback. Retain the sandbox copy.
         removeBackup = false;
+        if (before.size > 0) throw new PickedDocumentRecoveryError(target.backupPath, target.name);
       }
       throw error as Error;
     }

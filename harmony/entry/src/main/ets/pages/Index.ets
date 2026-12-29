@@ -5948,7 +5948,8 @@ struct Index {
       const base = this.coursewareName.replace(/\.pdf$/i, '').slice(0, 100);
       const name = base + (order === null ? t('modules.pdf.document.annotationSuffix') : '-InkCanvas') + '.pdf';
       if (!await savePickedDocument(context, { name, extension: '.pdf', type: t('modules.other.visualizer.export.pdfType'),
-        output: target, original: this.originalDocument }, (destination: string) => this.confirmFileReplacement(destination))) return false;
+        output: target, original: this.originalDocument }, (destination: string) => this.confirmFileReplacement(destination),
+        (destination: string) => this.offerFileRecovery(destination))) return false;
       this.pdfOrganizerOpen = false;
       this.finishPageExport(versions, order, !editable && !encrypted && result.Annotations > 0 ? t('dialogs.toast.pdfExportedEditable') :
         (result.MarginLimited ? t('dialogs.toast.pdfExportedMargin') :
@@ -8082,6 +8083,15 @@ struct Index {
     return result.index === 1;
   }
 
+  private async offerFileRecovery(name: string): Promise<boolean> {
+    const result = await this.getUIContext().getPromptAction().showDialog({
+      title: t('dialogs.toast.saveFailed'), message: t('app.files.recoveryCopyMessage') + '\n' + name,
+      buttons: [{ text: t('dialogs.common.cancel'), color: '#666666' },
+        { text: t('app.files.recoveryCopyAction'), color: '#0067C0' }]
+    });
+    return result.index === 1;
+  }
+
   private async saveBoard(entireBoard: boolean = true): Promise<void> {
     if (this.boardFileBusy) {
       return;
@@ -8095,7 +8105,8 @@ struct Index {
         : util.TextEncoder.create('utf-8').encodeInto(this.board.savePageJson(this.boardIndex));
       const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
       if (!await savePickedDocument(context, { name: entireBoard ? 'board.icink' : 'page.icink', extension: '.icink',
-        type: 'ICINK', output: bytes, original: null }, (destination: string) => this.confirmFileReplacement(destination))) return;
+        type: 'ICINK', output: bytes, original: null }, (destination: string) => this.confirmFileReplacement(destination),
+        (destination: string) => this.offerFileRecovery(destination))) return;
       promptAction.showToast({ message: entireBoard ? t('app.board.saved') : t('app.board.pageSaved'), duration: 2000 });
     } catch (e) {
       promptAction.showToast({ message: t('dialogs.toast.saveFailed'), duration: 2000 });
