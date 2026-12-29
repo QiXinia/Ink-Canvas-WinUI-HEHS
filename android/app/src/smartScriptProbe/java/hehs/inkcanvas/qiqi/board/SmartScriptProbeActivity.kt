@@ -12,6 +12,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.util.Collections
+import kotlin.math.abs
 import kotlin.math.ceil
 
 /** Device-only exercise of the production native board with an isolated synthetic document. */
@@ -78,9 +79,69 @@ class SmartScriptProbeActivity : Activity() {
                 intent.getBooleanExtra("budget", false) -> proveOnlineBudget()
                 intent.getBooleanExtra("writing", false) -> proveWritingPipeline(board, filesDir)
                 intent.getBooleanExtra("topology", false) -> proveConnections()
+                intent.getBooleanExtra("axis", false) -> proveAxisStraightening()
                 else -> runProfile(0)
             }
         }, 750)
+    }
+
+    private fun proveAxisStraightening() {
+        val results = JSONArray()
+        val cases = listOf("right", "left", "down", "up", "disabled")
+        var finishStroke: (() -> Unit)? = null
+        board.smartScriptTiming = { timing ->
+            if (timing.automatic && !timing.contextual) {
+                val complete = finishStroke
+                finishStroke = null
+                if (complete != null) main.post { complete() }
+            }
+        }
+        fun test(index: Int) {
+            if (isFinishing || isDestroyed) return
+            if (index == cases.size) {
+                val report = JSONObject().put("cases", results).put("size", "${board.width}x${board.height}")
+                    .put("density", resources.displayMetrics.densityDpi)
+                File(filesDir, "axis-straightening.json").writeText(report.toString(2))
+                return
+            }
+            val name = cases[index]
+            val alongX = name != "up" && name != "down"
+            val reversed = name == "up" || name == "left"
+            val enabled = name != "disabled"
+            val strength = SmartScriptMode.STRONG.strength
+            val points = List(11) { point ->
+                val offset = if (reversed) 10 - point else point
+                val x = 80f + offset * 15f
+                val y = 96f + offset * 2.4f
+                Sample(if (alongX) Vec(x, y) else Vec(y, x), pressure = .2f + .055f * point, width = 3f,
+                    time = point * 12L, tiltX = 4f, tiltY = -10f, hasPressure = true)
+            }
+            board.editor.load(BoardFile(main = Deck(listOf(BoardPage(viewport = Vec(360f, 300f))))))
+            board.smartScriptSettings = SmartScriptSettings(SmartScriptMode.STRONG, straighten = enabled)
+            val ink = Stroke(points, InkStyle(taper = InkTaper.NONE))
+            finishStroke = finish@{
+                if (isFinishing || isDestroyed) return@finish
+                val edited = board.editor.exportStrokes(false).single()
+                fun minor(stroke: Stroke): List<Float> = stroke.samples.map { if (alongX) it.pos.y else it.pos.x }
+                fun span(values: List<Float>): Float = abs(values.first() - values.last())
+                val values = minor(edited)
+                val ratio = span(values) / span(minor(ink))
+                val direction = if (reversed) -1f else 1f
+                val monotone = values.zipWithNext().all { (a, b) -> (b - a) * direction >= -.002f }
+                val expected = if (enabled) 1f - .65f * strength * strength else 1f
+                check(abs(ratio - expected) < .002f && monotone)
+                check(edited.id == ink.id && edited.samples.mapIndexed { i, sample -> sample.copy(pos = points[i].pos) } == points)
+                board.undo()
+                check(board.editor.page.elements.isEmpty())
+                board.redo()
+                check(board.editor.exportStrokes(false).single() === edited)
+                results.put(JSONObject().put("direction", name).put("ratio", ratio).put("monotone", monotone)
+                    .put("metadataPreserved", true).put("singleUndo", true))
+                test(index + 1)
+            }
+            board.commitInk(ink)
+        }
+        test(0)
     }
 
     @Suppress("DEPRECATION")
