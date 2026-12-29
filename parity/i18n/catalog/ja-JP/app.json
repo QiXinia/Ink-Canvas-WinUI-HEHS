@@ -374,6 +374,8 @@
   "app.presentation.labPermissionDenied": "Permission to use this experiment source was denied.",
   "app.smartScript.refinePage": "現在のレイヤーの手書きを整える",
   "app.smartScript.noChange": "整える手書きの線がありません",
+  "app.smartScript.workLimit": "選択範囲が広すぎるか、線が密集しています。範囲を狭めてもう一度お試しください。",
+  "app.smartScript.workFailed": "手書きの調整が完了しませんでした。もう一度お試しください。",
   "app.smartScript.original": "元の筆跡",
   "app.smartScript.preview": "プレビュー",
   "app.smartScript.readerTitle": "文書の手書きを整える",

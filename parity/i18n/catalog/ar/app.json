@@ -374,6 +374,8 @@
   "app.presentation.labPermissionDenied": "Permission to use this experiment source was denied.",
   "app.smartScript.refinePage": "تحسين الطبقة الحالية",
   "app.smartScript.noChange": "لا توجد كتابة يدوية تحتاج إلى تحسين",
+  "app.smartScript.workLimit": "التحديد كبير أو الخطوط كثيفة جدًا. حدّد جزءًا أصغر وحاول مجددًا.",
+  "app.smartScript.workFailed": "لم يكتمل تنسيق الكتابة اليدوية. حاول مجددًا.",
   "app.smartScript.original": "الكتابة الأصلية",
   "app.smartScript.preview": "معاينة",
   "app.smartScript.readerTitle": "تحسين الكتابة في المستندات",

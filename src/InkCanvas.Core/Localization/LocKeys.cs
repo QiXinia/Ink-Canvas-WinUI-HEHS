@@ -682,6 +682,8 @@ public static class LocKeys
     public const string App_SmartScript_ReaderHint = "app.smartScript.readerHint";
     public const string App_SmartScript_ReaderTitle = "app.smartScript.readerTitle";
     public const string App_SmartScript_RefinePage = "app.smartScript.refinePage";
+    public const string App_SmartScript_WorkFailed = "app.smartScript.workFailed";
+    public const string App_SmartScript_WorkLimit = "app.smartScript.workLimit";
     public const string App_Snap_Circle = "app.snap.circle";
     public const string App_Snap_Line = "app.snap.line";
     public const string App_Snap_Rectangle = "app.snap.rectangle";

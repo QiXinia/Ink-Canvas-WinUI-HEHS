@@ -374,6 +374,8 @@
   "app.presentation.labPermissionDenied": "尚未授權使用此實驗資料來源。",
   "app.smartScript.refinePage": "整理目前圖層",
   "app.smartScript.noChange": "沒有可整理的筆跡",
+  "app.smartScript.workLimit": "選取範圍過大或筆跡過密。請縮小選取範圍後再試。",
+  "app.smartScript.workFailed": "未完成筆跡整理。請再試一次。",
   "app.smartScript.original": "原筆跡",
   "app.smartScript.preview": "效果預覽",
   "app.smartScript.readerTitle": "文件註記美化",

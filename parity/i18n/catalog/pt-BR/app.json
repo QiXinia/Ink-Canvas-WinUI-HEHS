@@ -374,6 +374,8 @@
   "app.presentation.labPermissionDenied": "Permission to use this experiment source was denied.",
   "app.smartScript.refinePage": "Aprimorar a camada atual",
   "app.smartScript.noChange": "Nenhuma escrita à mão para aprimorar",
+  "app.smartScript.workLimit": "A seleção é muito grande ou os traços estão muito próximos. Selecione uma área menor e tente de novo.",
+  "app.smartScript.workFailed": "Não foi possível ajustar a escrita à mão. Tente de novo.",
   "app.smartScript.original": "Original",
   "app.smartScript.preview": "Prévia",
   "app.smartScript.readerTitle": "Aprimorar a escrita em documentos",

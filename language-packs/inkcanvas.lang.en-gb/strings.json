@@ -675,6 +675,8 @@
   "app.smartScript.readerHint": "Refines new strokes that stay on one page, keeping their endpoints and placement.",
   "app.smartScript.readerTitle": "Refine document ink",
   "app.smartScript.refinePage": "Refine current layer",
+  "app.smartScript.workFailed": "Couldn’t finish refining your handwriting. Try again.",
+  "app.smartScript.workLimit": "The selection is too large or the strokes are too dense. Select a smaller area and try again.",
   "app.snap.circle": "Circle",
   "app.snap.line": "Line",
   "app.snap.rectangle": "Rectangle",

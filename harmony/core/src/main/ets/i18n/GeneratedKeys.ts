@@ -678,6 +678,8 @@ export const K = {
   App_SmartScript_ReaderHint: 'app.smartScript.readerHint',
   App_SmartScript_ReaderTitle: 'app.smartScript.readerTitle',
   App_SmartScript_RefinePage: 'app.smartScript.refinePage',
+  App_SmartScript_WorkFailed: 'app.smartScript.workFailed',
+  App_SmartScript_WorkLimit: 'app.smartScript.workLimit',
   App_Snap_Circle: 'app.snap.circle',
   App_Snap_Line: 'app.snap.line',
   App_Snap_Rectangle: 'app.snap.rectangle',

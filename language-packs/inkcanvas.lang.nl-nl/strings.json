@@ -675,6 +675,8 @@
   "app.smartScript.readerHint": "Verfijnt alleen nieuwe pennenstreken op één pagina. De eindpunten en de plek van de notitie blijven behouden.",
   "app.smartScript.readerTitle": "Handschrift in documenten verfijnen",
   "app.smartScript.refinePage": "Huidige laag verfijnen",
+  "app.smartScript.workFailed": "Het handschrift kon niet worden aangepast. Probeer het opnieuw.",
+  "app.smartScript.workLimit": "De selectie is te groot of de lijnen staan te dicht op elkaar. Selecteer een kleiner gebied en probeer het opnieuw.",
   "app.snap.circle": "Cirkel",
   "app.snap.line": "Lijn",
   "app.snap.rectangle": "Rechthoek",

@@ -675,6 +675,8 @@
   "app.smartScript.readerHint": "Seuls les nouveaux traits tracés sur une même page sont affinés. Leur emplacement et leurs extrémités sont conservés.",
   "app.smartScript.readerTitle": "Affiner l’écriture sur les documents",
   "app.smartScript.refinePage": "Améliorer le calque actif",
+  "app.smartScript.workFailed": "Impossible de terminer l’ajustement de l’écriture. Réessayez.",
+  "app.smartScript.workLimit": "La sélection est trop grande ou les traits sont trop serrés. Sélectionnez une zone plus petite et réessayez.",
   "app.snap.circle": "Cercle",
   "app.snap.line": "Ligne",
   "app.snap.rectangle": "Rectangle",

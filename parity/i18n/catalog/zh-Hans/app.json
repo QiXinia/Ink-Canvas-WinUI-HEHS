@@ -374,6 +374,8 @@
   "app.presentation.labPermissionDenied": "未授权使用该实验数据源。",
   "app.smartScript.refinePage": "整理当前图层",
   "app.smartScript.noChange": "没有可整理的笔迹",
+  "app.smartScript.workLimit": "选区过大或笔迹过密。请缩小选区后再试。",
+  "app.smartScript.workFailed": "整理笔迹未完成。请重试。",
   "app.smartScript.original": "原笔迹",
   "app.smartScript.preview": "效果预览",
   "app.smartScript.readerTitle": "文稿标注美化",

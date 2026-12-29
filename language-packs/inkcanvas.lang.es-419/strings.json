@@ -675,6 +675,8 @@
   "app.smartScript.readerHint": "Solo ajusta los trazos nuevos dentro de una página. Conserva los extremos y la posición de cada anotación.",
   "app.smartScript.readerTitle": "Mejorar escritura en documentos",
   "app.smartScript.refinePage": "Mejorar la capa actual",
+  "app.smartScript.workFailed": "No se pudo ajustar la escritura. Inténtalo de nuevo.",
+  "app.smartScript.workLimit": "La selección es muy grande o hay demasiados trazos juntos. Selecciona un área más pequeña e inténtalo de nuevo.",
   "app.snap.circle": "Circunferencia",
   "app.snap.line": "Línea",
   "app.snap.rectangle": "Rectángulo",

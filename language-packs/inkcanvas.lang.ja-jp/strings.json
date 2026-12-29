@@ -675,6 +675,8 @@
   "app.smartScript.readerHint": "1 ページ内に収まる新しい線だけを整えます。線の両端と書き込みの位置は変わりません。",
   "app.smartScript.readerTitle": "文書の手書きを整える",
   "app.smartScript.refinePage": "現在のレイヤーの手書きを整える",
+  "app.smartScript.workFailed": "手書きの調整が完了しませんでした。もう一度お試しください。",
+  "app.smartScript.workLimit": "選択範囲が広すぎるか、線が密集しています。範囲を狭めてもう一度お試しください。",
   "app.snap.circle": "円",
   "app.snap.line": "直線",
   "app.snap.rectangle": "矩形",

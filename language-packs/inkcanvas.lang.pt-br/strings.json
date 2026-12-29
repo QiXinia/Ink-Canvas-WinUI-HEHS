@@ -675,6 +675,8 @@
   "app.smartScript.readerHint": "Ajusta apenas novos traços dentro de uma página, mantendo as extremidades e a posição das anotações.",
   "app.smartScript.readerTitle": "Aprimorar a escrita em documentos",
   "app.smartScript.refinePage": "Aprimorar a camada atual",
+  "app.smartScript.workFailed": "Não foi possível ajustar a escrita à mão. Tente de novo.",
+  "app.smartScript.workLimit": "A seleção é muito grande ou os traços estão muito próximos. Selecione uma área menor e tente de novo.",
   "app.snap.circle": "Círculo",
   "app.snap.line": "Linha",
   "app.snap.rectangle": "Retângulo",

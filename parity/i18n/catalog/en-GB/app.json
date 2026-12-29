@@ -374,6 +374,8 @@
   "app.presentation.labPermissionDenied": "Permission to use this experiment source was denied.",
   "app.smartScript.refinePage": "Refine current layer",
   "app.smartScript.noChange": "No handwriting changes",
+  "app.smartScript.workLimit": "The selection is too large or the strokes are too dense. Select a smaller area and try again.",
+  "app.smartScript.workFailed": "Couldn’t finish refining your handwriting. Try again.",
   "app.smartScript.original": "Original",
   "app.smartScript.preview": "Preview",
   "app.smartScript.readerTitle": "Refine document ink",

@@ -675,6 +675,8 @@
   "app.smartScript.readerHint": "只整理在同一頁內新寫的筆畫，保留端點和註記位置。",
   "app.smartScript.readerTitle": "文件註記美化",
   "app.smartScript.refinePage": "整理目前圖層",
+  "app.smartScript.workFailed": "未完成筆跡整理。請再試一次。",
+  "app.smartScript.workLimit": "選取範圍過大或筆跡過密。請縮小選取範圍後再試。",
   "app.snap.circle": "圓",
   "app.snap.line": "直線",
   "app.snap.rectangle": "矩形",

@@ -374,6 +374,8 @@
   "app.presentation.labPermissionDenied": "Permission to use this experiment source was denied.",
   "app.smartScript.refinePage": "Améliorer le calque actif",
   "app.smartScript.noChange": "Aucun tracé manuscrit à améliorer",
+  "app.smartScript.workLimit": "La sélection est trop grande ou les traits sont trop serrés. Sélectionnez une zone plus petite et réessayez.",
+  "app.smartScript.workFailed": "Impossible de terminer l’ajustement de l’écriture. Réessayez.",
   "app.smartScript.original": "Original",
   "app.smartScript.preview": "Aperçu",
   "app.smartScript.readerTitle": "Affiner l’écriture sur les documents",

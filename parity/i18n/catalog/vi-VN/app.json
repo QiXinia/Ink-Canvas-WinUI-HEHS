@@ -374,6 +374,8 @@
   "app.presentation.labPermissionDenied": "Permission to use this experiment source was denied.",
   "app.smartScript.refinePage": "Chỉnh chữ viết tay trên lớp hiện tại",
   "app.smartScript.noChange": "Không có nét viết tay cần chỉnh",
+  "app.smartScript.workLimit": "Vùng chọn quá lớn hoặc các nét quá dày. Hãy chọn vùng nhỏ hơn rồi thử lại.",
+  "app.smartScript.workFailed": "Không thể hoàn tất việc chỉnh nét viết tay. Hãy thử lại.",
   "app.smartScript.original": "Nét gốc",
   "app.smartScript.preview": "Xem trước",
   "app.smartScript.readerTitle": "Chỉnh nét viết trong tài liệu",

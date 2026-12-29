@@ -675,6 +675,8 @@
   "app.smartScript.readerHint": "Endast nya penndrag inom en sida förfinas. Ändpunkterna och anteckningens placering bevaras.",
   "app.smartScript.readerTitle": "Förfina handskrift i dokument",
   "app.smartScript.refinePage": "Förfina det aktuella lagret",
+  "app.smartScript.workFailed": "Det gick inte att justera handstilen. Försök igen.",
+  "app.smartScript.workLimit": "Markeringen är för stor eller strecken sitter för tätt. Markera ett mindre område och försök igen.",
   "app.snap.circle": "Cirkel",
   "app.snap.line": "Linje",
   "app.snap.rectangle": "Rektangel",

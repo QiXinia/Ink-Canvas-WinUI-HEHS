@@ -675,6 +675,8 @@
   "app.smartScript.readerHint": "Yalnızca tek bir sayfadaki yeni çizgileri düzeltir. Uç noktaları ve notların konumunu korur.",
   "app.smartScript.readerTitle": "Belge yazısını düzelt",
   "app.smartScript.refinePage": "Geçerli katmandaki yazıyı düzelt",
+  "app.smartScript.workFailed": "El yazısı düzenlenemedi. Tekrar deneyin.",
+  "app.smartScript.workLimit": "Seçim çok büyük veya çizgiler çok sık. Daha küçük bir alan seçip tekrar deneyin.",
   "app.snap.circle": "Daire",
   "app.snap.line": "Çizgi",
   "app.snap.rectangle": "Dikdörtgen",

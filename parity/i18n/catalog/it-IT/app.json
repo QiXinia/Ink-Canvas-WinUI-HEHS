@@ -374,6 +374,8 @@
   "app.presentation.labPermissionDenied": "Permission to use this experiment source was denied.",
   "app.smartScript.refinePage": "Perfeziona il livello attuale",
   "app.smartScript.noChange": "Nessuna modifica alla scrittura a mano",
+  "app.smartScript.workLimit": "La selezione è troppo ampia o i tratti sono troppo fitti. Seleziona un’area più piccola e riprova.",
+  "app.smartScript.workFailed": "Impossibile completare la correzione della scrittura. Riprova.",
   "app.smartScript.original": "Originale",
   "app.smartScript.preview": "Anteprima",
   "app.smartScript.readerTitle": "Migliora la scrittura nei documenti",

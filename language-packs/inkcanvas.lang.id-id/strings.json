@@ -675,6 +675,8 @@
   "app.smartScript.readerHint": "Hanya goresan baru dalam satu halaman yang diperhalus. Titik awal, titik akhir, dan posisinya tetap.",
   "app.smartScript.readerTitle": "Perhalus tulisan di dokumen",
   "app.smartScript.refinePage": "Rapikan lapisan saat ini",
+  "app.smartScript.workFailed": "Tulisan tangan tidak dapat dirapikan. Coba lagi.",
+  "app.smartScript.workLimit": "Pilihan terlalu luas atau goresan terlalu rapat. Pilih area yang lebih kecil dan coba lagi.",
   "app.snap.circle": "Lingkaran",
   "app.snap.line": "Garis",
   "app.snap.rectangle": "Persegi panjang",

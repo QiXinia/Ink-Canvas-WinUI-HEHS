@@ -374,6 +374,8 @@
   "app.presentation.labPermissionDenied": "Permission to use this experiment source was denied.",
   "app.smartScript.refinePage": "Geçerli katmandaki yazıyı düzelt",
   "app.smartScript.noChange": "Düzeltilecek el yazısı yok",
+  "app.smartScript.workLimit": "Seçim çok büyük veya çizgiler çok sık. Daha küçük bir alan seçip tekrar deneyin.",
+  "app.smartScript.workFailed": "El yazısı düzenlenemedi. Tekrar deneyin.",
   "app.smartScript.original": "Özgün yazı",
   "app.smartScript.preview": "Önizleme",
   "app.smartScript.readerTitle": "Belge yazısını düzelt",

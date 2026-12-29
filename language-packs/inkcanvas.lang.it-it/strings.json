@@ -675,6 +675,8 @@
   "app.smartScript.readerHint": "Modifica solo i nuovi tratti che restano su una pagina, mantenendo gli estremi e la posizione delle annotazioni.",
   "app.smartScript.readerTitle": "Migliora la scrittura nei documenti",
   "app.smartScript.refinePage": "Perfeziona il livello attuale",
+  "app.smartScript.workFailed": "Impossibile completare la correzione della scrittura. Riprova.",
+  "app.smartScript.workLimit": "La selezione è troppo ampia o i tratti sono troppo fitti. Seleziona un’area più piccola e riprova.",
   "app.snap.circle": "Cerchio",
   "app.snap.line": "Linea",
   "app.snap.rectangle": "Rettangolo",

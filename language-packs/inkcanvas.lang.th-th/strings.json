@@ -675,6 +675,8 @@
   "app.smartScript.readerHint": "ปรับเฉพาะเส้นที่เขียนใหม่ภายในหน้าเดียว โดยคงจุดเริ่มต้น จุดสิ้นสุด และตำแหน่งของบันทึกไว้",
   "app.smartScript.readerTitle": "ปรับลายมือในเอกสาร",
   "app.smartScript.refinePage": "ปรับลายมือในเลเยอร์ปัจจุบัน",
+  "app.smartScript.workFailed": "ปรับลายมือไม่สำเร็จ โปรดลองอีกครั้ง",
+  "app.smartScript.workLimit": "พื้นที่ที่เลือกกว้างเกินไปหรือเส้นอยู่ชิดกันเกินไป เลือกพื้นที่เล็กลงแล้วลองอีกครั้ง",
   "app.snap.circle": "วงกลม",
   "app.snap.line": "เส้นตรง",
   "app.snap.rectangle": "สี่เหลี่ยมผืนผ้า",

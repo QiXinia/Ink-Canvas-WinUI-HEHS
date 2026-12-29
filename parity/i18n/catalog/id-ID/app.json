@@ -374,6 +374,8 @@
   "app.presentation.labPermissionDenied": "Permission to use this experiment source was denied.",
   "app.smartScript.refinePage": "Rapikan lapisan saat ini",
   "app.smartScript.noChange": "Tidak ada tulisan tangan yang perlu dirapikan",
+  "app.smartScript.workLimit": "Pilihan terlalu luas atau goresan terlalu rapat. Pilih area yang lebih kecil dan coba lagi.",
+  "app.smartScript.workFailed": "Tulisan tangan tidak dapat dirapikan. Coba lagi.",
   "app.smartScript.original": "Tulisan asli",
   "app.smartScript.preview": "Pratinjau",
   "app.smartScript.readerTitle": "Perhalus tulisan di dokumen",

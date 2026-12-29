@@ -374,6 +374,8 @@
   "app.presentation.labPermissionDenied": "Permission to use this experiment source was denied.",
   "app.smartScript.refinePage": "Förfina det aktuella lagret",
   "app.smartScript.noChange": "Ingen handskrift att förfina",
+  "app.smartScript.workLimit": "Markeringen är för stor eller strecken sitter för tätt. Markera ett mindre område och försök igen.",
+  "app.smartScript.workFailed": "Det gick inte att justera handstilen. Försök igen.",
   "app.smartScript.original": "Original",
   "app.smartScript.preview": "Förhandsvisning",
   "app.smartScript.readerTitle": "Förfina handskrift i dokument",

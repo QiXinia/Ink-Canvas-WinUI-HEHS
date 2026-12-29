@@ -374,6 +374,8 @@
   "app.presentation.labPermissionDenied": "Permission to use this experiment source was denied.",
   "app.smartScript.refinePage": "मौजूदा लेयर की लिखावट सुधारें",
   "app.smartScript.noChange": "सुधारने के लिए कोई लिखावट नहीं है",
+  "app.smartScript.workLimit": "चुना गया हिस्सा बहुत बड़ा है या रेखाएँ बहुत पास हैं। छोटा हिस्सा चुनकर फिर कोशिश करें।",
+  "app.smartScript.workFailed": "लिखावट में सुधार पूरा नहीं हुआ। फिर से कोशिश करें।",
   "app.smartScript.original": "मूल लिखावट",
   "app.smartScript.preview": "पूर्वावलोकन",
   "app.smartScript.readerTitle": "दस्तावेज़ में लिखावट सुधारें",

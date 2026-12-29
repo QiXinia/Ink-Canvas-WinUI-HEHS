@@ -374,6 +374,8 @@
   "app.presentation.labPermissionDenied": "Permission to use this experiment source was denied.",
   "app.smartScript.refinePage": "Mejorar la capa actual",
   "app.smartScript.noChange": "No hay trazos que mejorar",
+  "app.smartScript.workLimit": "La selección es muy grande o hay demasiados trazos juntos. Selecciona un área más pequeña e inténtalo de nuevo.",
+  "app.smartScript.workFailed": "No se pudo ajustar la escritura. Inténtalo de nuevo.",
   "app.smartScript.original": "Original",
   "app.smartScript.preview": "Vista previa",
   "app.smartScript.readerTitle": "Mejorar escritura en documentos",

@@ -675,6 +675,8 @@
   "app.smartScript.readerHint": "Nur neue Striche innerhalb einer Seite werden geglättet. Endpunkte und Position bleiben erhalten.",
   "app.smartScript.readerTitle": "Handschrift in Dokumenten glätten",
   "app.smartScript.refinePage": "Aktuelle Ebene verfeinern",
+  "app.smartScript.workFailed": "Die Handschrift konnte nicht angepasst werden. Bitte erneut versuchen.",
+  "app.smartScript.workLimit": "Die Auswahl ist zu groß oder die Striche liegen zu dicht. Wähle einen kleineren Bereich und versuche es erneut.",
   "app.snap.circle": "Kreis",
   "app.snap.line": "Linie",
   "app.snap.rectangle": "Rechteck",

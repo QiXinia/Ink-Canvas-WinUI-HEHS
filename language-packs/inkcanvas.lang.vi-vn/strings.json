@@ -675,6 +675,8 @@
   "app.smartScript.readerHint": "Chỉ chỉnh nét mới nằm trong một trang, giữ nguyên hai đầu nét và vị trí chú thích.",
   "app.smartScript.readerTitle": "Chỉnh nét viết trong tài liệu",
   "app.smartScript.refinePage": "Chỉnh chữ viết tay trên lớp hiện tại",
+  "app.smartScript.workFailed": "Không thể hoàn tất việc chỉnh nét viết tay. Hãy thử lại.",
+  "app.smartScript.workLimit": "Vùng chọn quá lớn hoặc các nét quá dày. Hãy chọn vùng nhỏ hơn rồi thử lại.",
   "app.snap.circle": "Đường tròn",
   "app.snap.line": "Đường thẳng",
   "app.snap.rectangle": "Hình chữ nhật",

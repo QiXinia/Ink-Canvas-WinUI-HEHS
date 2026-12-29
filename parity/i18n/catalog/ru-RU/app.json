@@ -374,6 +374,8 @@
   "app.presentation.labPermissionDenied": "Permission to use this experiment source was denied.",
   "app.smartScript.refinePage": "Улучшить почерк на текущем слое",
   "app.smartScript.noChange": "Нет рукописных штрихов для улучшения",
+  "app.smartScript.workLimit": "Выделение слишком большое или штрихи слишком плотные. Выделите область поменьше и повторите попытку.",
+  "app.smartScript.workFailed": "Не удалось завершить обработку рукописного текста. Повторите попытку.",
   "app.smartScript.original": "Оригинал",
   "app.smartScript.preview": "Просмотр",
   "app.smartScript.readerTitle": "Сглаживание записей в документах",

@@ -374,6 +374,8 @@
   "app.presentation.labPermissionDenied": "Permission to use this experiment source was denied.",
   "app.smartScript.refinePage": "Huidige laag verfijnen",
   "app.smartScript.noChange": "Geen handschrift om te verfijnen",
+  "app.smartScript.workLimit": "De selectie is te groot of de lijnen staan te dicht op elkaar. Selecteer een kleiner gebied en probeer het opnieuw.",
+  "app.smartScript.workFailed": "Het handschrift kon niet worden aangepast. Probeer het opnieuw.",
   "app.smartScript.original": "Origineel",
   "app.smartScript.preview": "Voorbeeld",
   "app.smartScript.readerTitle": "Handschrift in documenten verfijnen",

@@ -374,6 +374,8 @@
   "app.presentation.labPermissionDenied": "Permission to use this experiment source was denied.",
   "app.smartScript.refinePage": "ปรับลายมือในเลเยอร์ปัจจุบัน",
   "app.smartScript.noChange": "ไม่มีลายมือที่ต้องปรับ",
+  "app.smartScript.workLimit": "พื้นที่ที่เลือกกว้างเกินไปหรือเส้นอยู่ชิดกันเกินไป เลือกพื้นที่เล็กลงแล้วลองอีกครั้ง",
+  "app.smartScript.workFailed": "ปรับลายมือไม่สำเร็จ โปรดลองอีกครั้ง",
   "app.smartScript.original": "ลายมือต้นฉบับ",
   "app.smartScript.preview": "ตัวอย่าง",
   "app.smartScript.readerTitle": "ปรับลายมือในเอกสาร",
