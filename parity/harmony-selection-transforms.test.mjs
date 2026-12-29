@@ -146,3 +146,76 @@ test('Touch reselects transformed contours and never activates the same group on
   assert.equal(controller.TransformSelectionAroundCenter(createScaleMatrix(-1, 1), 'stale mixed layer'), false);
   assert.deepEqual(points(otherLayer), frozen);
 });
+
+test('Inverting a partial shape excludes its whole active-layer group and remains reversible', () => {
+  const controller = new InkController();
+  controller.Tool = InkTool.Select;
+  controller.Document.restoreInkLayers(2);
+  const [a, b, plain, foreign] = [path(5, 20), path(5, 45), path(5, 70), path(5, 95, 1)];
+  for (const part of [a, b, foreign]) part.ShapeSource = { GroupId: 'figure', Provider: 'inkcanvas.shape' };
+  controller.Document.addRange([a, b, plain, foreign]);
+  controller.Selection = [a];
+  controller.InvertSelection();
+  assert.deepEqual(controller.Selection.map(s => s.Points[0].Y), [70]);
+  controller.InvertSelection();
+  assert.deepEqual(controller.Selection, [a, b]);
+  assert.equal(controller.History.UndoCount, 0);
+  assert.ok(controller.SetActiveInkLayer(1));
+  controller.InvertSelection();
+  assert.deepEqual(controller.Selection, [foreign]);
+});
+
+test('Image actions and region selection never cross from a writing layer to the base layer', () => {
+  const board = new BoardDocument();
+  const picture = { Id: 'picture', Data: 'cG5n', ContentType: 'image/png', Left: 40, Top: 40, Width: 50, Height: 40,
+    Transform: null, LayerOrder: 2, Opacity: 1 };
+  board.Current.Images.push(picture);
+  const controller = new InkController();
+  controller.Document = board.Current.Document;
+  controller.Document.restoreInkLayers(2);
+  const note = path(140, 120, 1);
+  controller.Document.addRange([note]);
+  controller.Tool = InkTool.Select;
+  // The real host creates a new wrapper on each access. Selection identity must use the asset ID.
+  controller.GetSelectableElements = () => [new BoardSelectionElement(board, picture, false)];
+  assert.ok(controller.SetActiveInkLayer(1));
+  controller.SelectAll();
+  assert.deepEqual(controller.Selection, [note]);
+  assert.equal(controller.SelectedElements.length, 0);
+  controller.InvertSelection();
+  assert.equal(controller.HasSelection, false);
+  assert.equal(controller.SelectElement('picture'), false);
+  controller.onPointerDown(new PointerSample(1, 10, 10, .5, 0, 0, PointerKind.Touch, 10));
+  controller.onPointerMove(new PointerSample(1, 110, 95, .5, 0, 0, PointerKind.Touch, 35));
+  controller.onPointerUp(new PointerSample(1, 110, 95, .5, 0, 0, PointerKind.Touch, 60));
+  assert.equal(controller.HasSelection, false);
+  assert.ok(controller.SetActiveInkLayer(0));
+  assert.ok(controller.SelectElement('picture'));
+  controller.InvertSelection();
+  assert.equal(controller.HasSelection, false);
+  controller.InvertSelection();
+  assert.deepEqual(controller.SelectedElements.map(item => item.id()), ['picture']);
+  assert.equal(controller.History.UndoCount, 0);
+});
+
+for (const lasso of [false, true]) {
+  test('Inverting selection clears a pending ' + (lasso ? 'lasso' : 'marquee') + ' and ignores the delayed lift', () => {
+    const controller = new InkController();
+    controller.Tool = InkTool.Select;
+    controller.UseLassoSelection = lasso;
+    const inside = path(35, 35), outside = path(190, 35);
+    controller.Document.addRange([inside, outside]);
+    const touch = (x, y, ms) => new PointerSample(7, x, y, .5, 0, 0, PointerKind.Touch, ms);
+    controller.onPointerDown(touch(10, 10, 10));
+    if (lasso) controller.onPointerMove(touch(90, 10, 20));
+    controller.onPointerMove(touch(90, 90, 30));
+    if (lasso) controller.onPointerMove(touch(10, 90, 40));
+    assert.ok(lasso ? controller.MarqueePath : controller.MarqueeBounds);
+    controller.InvertSelection();
+    assert.equal(controller.MarqueeBounds, null);
+    assert.equal(controller.MarqueePath, null);
+    controller.onPointerUp(lasso ? touch(10, 10, 60) : touch(90, 90, 60));
+    assert.deepEqual(controller.Selection, [inside, outside]);
+    assert.equal(controller.History.UndoCount, 0);
+  });
+}

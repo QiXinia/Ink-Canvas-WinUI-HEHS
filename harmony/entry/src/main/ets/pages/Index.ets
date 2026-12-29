@@ -10303,7 +10303,7 @@ struct Index {
 
   // 图片及旧版助教卡与原生公式共用屏幕到世界坐标的转换。取消拖动时恢复原几何。
   private routeBoardImageDrag(type: TouchType, id: number, x: number, y: number): boolean {
-    if (!this.boardOpen || this.controller.Tool !== InkTool.Pan) {
+    if (!this.boardOpen || this.controller.Tool !== InkTool.Pan || this.controller.ActiveInkLayer !== 0) {
       this.finishImageDrag(false);
       return false;
     }

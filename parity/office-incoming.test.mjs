@@ -1281,8 +1281,8 @@ test('Back after a failed PDF password retry deletes only the staged copy and cl
   assert.equal(p.controller.Document.Count, 1);
 });
 
-for (const origin of ['annotate', 'board', 'side']) {
-  test(origin + ' survives chained Office and PDF switches with active layer, tool, selection and undo/redo', async () => {
+for (const [origin, activeLayer] of [['annotate', 1], ['board', 0], ['board', 1], ['side', 0], ['side', 1]]) {
+  test(`${origin} layer ${activeLayer} survives chained Office and PDF switches with tool, selection and undo/redo`, async () => {
     const p = page(), c = p.controller;
     if (origin !== 'annotate') p.openBoard();
     if (origin === 'side') {
@@ -1291,7 +1291,7 @@ for (const origin of ['annotate', 'board', 'side']) {
     }
     const old = c.Document, oldBoard = p.board;
     old.restoreInkLayers(2);
-    c.SetActiveInkLayer(1);
+    c.SetActiveInkLayer(activeLayer);
     const transform = [0, 1.5, -1.5, 0, 124, -25];
     c.ViewTransform = matrixFromArray(transform);
     const kept = stroke(), undone = stroke();
@@ -1325,7 +1325,7 @@ for (const origin of ['annotate', 'board', 'side']) {
     assert.equal(p.sideBoardOpen, origin === 'side');
     assert.equal(p.board, oldBoard);
     assert.equal(c.Document, old);
-    assert.equal(c.ActiveInkLayer, 1);
+    assert.equal(c.ActiveInkLayer, activeLayer);
     assert.deepEqual(matrixToArray(c.ViewTransform), transform);
     assert.equal(c.History, history);
     assert.equal(c.History.UndoCount, 1);
@@ -1334,7 +1334,11 @@ for (const origin of ['annotate', 'board', 'side']) {
     assert.equal(c.Tool, InkTool.Select);
     assert.equal(c.CloneMode, true);
     assert.equal(c.Selection[0], kept);
-    assert.equal(c.SelectedElements.length, origin === 'annotate' ? 0 : 1);
+    assert.equal(c.SelectedElements.length, origin !== 'annotate' && activeLayer === 0 ? 1 : 0);
+    if (origin !== 'annotate') {
+      assert.equal(p.board.Current.Images[0].Id, 'visible');
+      assert.ok(c.DrawingObjects.some(item => item.Element?.id() === 'visible'));
+    }
     c.Redo();
     assert.deepEqual(old.Strokes, [kept, undone]);
     c.Undo();

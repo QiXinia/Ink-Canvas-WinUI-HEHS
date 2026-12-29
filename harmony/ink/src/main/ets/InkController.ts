@@ -1175,6 +1175,10 @@ export class InkController {
     return this.GetSelectableElements();
   }
 
+  private editableLayerElements(): ISelectionElement[] {
+    return this.ActiveInkLayer === 0 ? this.selectableElements() : [];
+  }
+
   private frameWorldBounds(frame: SelectionFrameState): Rect {
     const b = frame.Bounds;
     const corners: Point2[] = [
@@ -3258,20 +3262,25 @@ export class InkController {
   // ---- 选区 --------------------------------------------------------------
 
   ClearSelection(): void {
+    this.finishSelectionInput();
+    this.Selection = [];
+    this.spacingSelection = null;
+    this.SelectedElements = [];
+    this.notifySelectionChanged();
+    this.invalidate();
+  }
+
+  private finishSelectionInput(): void {
     if (this._selectionGesture) {
       this.EndSelectionGesture();
     } else if (this._activeHandle !== SelectionHandle.None) {
       this.EndSelectionDrag();
     }
-    this.Selection = [];
-    this.spacingSelection = null;
-    this.SelectedElements = [];
     this.resetRegionSelection();
+    this._selectionPointerId = -1;
     this._possibleElementTap = null;
     this._touches.clear();
     this._touchOrder = [];
-    this.notifySelectionChanged();
-    this.invalidate();
   }
 
   SelectAll(): void {
@@ -3281,7 +3290,7 @@ export class InkController {
       const stroke = this.Document.Strokes[i];
       if (stroke.InkLayerIndex === this.ActiveInkLayer) this.Selection.push(stroke);
     }
-    const elements = this.selectableElements();
+    const elements = this.editableLayerElements();
     for (let i = 0; i < elements.length; i++) {
       if (elements[i].isPresent()) {
         this.SelectedElements.push(elements[i]);
@@ -3293,18 +3302,20 @@ export class InkController {
 
   InvertSelection(): void {
     this.Tool = InkTool.Select;
-    const strokes = new Set<InkStroke>(this.Selection);
+    this.finishSelectionInput();
+    const strokes = new Set<InkStroke>(expandGroups(this.Document.Strokes, this.Selection));
     const ids = new Set<string>(this.SelectedElements.map((element: ISelectionElement) => element.id()));
+    this.spacingSelection = null;
     this.Selection = this.Document.Strokes.filter((stroke: InkStroke) =>
       stroke.InkLayerIndex === this.ActiveInkLayer && !strokes.has(stroke));
-    this.SelectedElements = this.selectableElements().filter((element: ISelectionElement) =>
+    this.SelectedElements = this.editableLayerElements().filter((element: ISelectionElement) =>
       element.isPresent() && !ids.has(element.id()));
     this.notifySelectionChanged();
     this.invalidate();
   }
 
   SelectElement(id: string): boolean {
-    const element = this.selectableElements().find((option: ISelectionElement) => option.id() === id && option.isPresent());
+    const element = this.editableLayerElements().find((option: ISelectionElement) => option.id() === id && option.isPresent());
     if (element === undefined) return false;
     this.Tool = InkTool.Select;
     this.ClearSelection();
@@ -3615,7 +3626,7 @@ export class InkController {
       if (region.HasExceededBudget) return;
     }
     const elements: ISelectionElement[] = [];
-    for (const element of this.selectableElements()) {
+    for (const element of this.editableLayerElements()) {
       if (element.isPresent() && region.MatchesFrame(element.getFrame(), view, full)) elements.push(element);
       if (region.HasExceededBudget) return;
     }
@@ -4078,6 +4089,10 @@ export class InkController {
     return item.Element !== null && this.SelectedElements.some((element: ISelectionElement) => element.id() === item.id());
   }
 
+  private isOnActiveInkLayer(item: DrawingObject): boolean {
+    return (item.Stroke?.InkLayerIndex ?? 0) === this.ActiveInkLayer;
+  }
+
   /** 自顶向下 z 序命中：元素框含点，或墨迹带宽内（半径 = 6/缩放 + 半笔宽）。 */
   private hitTestDrawingObject(worldX: number, worldY: number): DrawingObject | null {
     const scale = Math.sqrt(Math.abs(determinant(this.ViewTransform)));
@@ -4085,6 +4100,7 @@ export class InkController {
     const objects = this.DrawingObjects;
     for (let i = objects.length - 1; i >= 0; i--) {
       const item = objects[i];
+      if (!this.isOnActiveInkLayer(item)) continue;
       if (item.Element !== null) {
         const frame = item.Element.getFrame();
         const local = transformPointByMatrix(invertMatrix(frame.Transform), worldX, worldY);
@@ -4092,7 +4108,7 @@ export class InkController {
           return item;
         }
       }
-      if (item.Stroke !== null && item.Stroke.InkLayerIndex === this.ActiveInkLayer) {
+      if (item.Stroke !== null) {
         const stroke = this.SmartScriptMorphs.get(item.Stroke) ?? item.Stroke;
         const bounds = stroke.bounds().inflate(radius);
         if (bounds.contains(worldX, worldY)
@@ -4113,7 +4129,9 @@ export class InkController {
     let sawOther = false;
     const forward = action === LayerAction.BringToFront || action === LayerAction.MoveForward;
     for (let i = 0; i < objects.length; i++) {
-      const selected = this.isSelectedObject(objects[i]);
+      const item = objects[i];
+      if (!this.isOnActiveInkLayer(item)) continue;
+      const selected = this.isSelectedObject(item);
       if (forward && !selected && sawSelected) {
         return true;
       }
@@ -4161,7 +4179,8 @@ export class InkController {
     } else if (this._activeHandle !== SelectionHandle.None) {
       this.EndSelectionDrag();
     }
-    const objects = this.DrawingObjects;
+    if (!this.HasSelection || action < 0 || action > 3) return;
+    const objects = this.DrawingObjects.filter((item: DrawingObject) => this.isOnActiveInkLayer(item));
     const ids: string[] = [];
     const orders: (number | null)[] = [];
     const groupIds: (string | null)[] = [];
@@ -4429,7 +4448,7 @@ export class InkController {
       }
       // G2：套索同时擦命中的元素（定向框相交；整体在框内也算命中）。
       const elements: ISelectionElement[] = [];
-      const selectable = this.selectableElements();
+      const selectable = this.editableLayerElements();
       for (let i = 0; i < selectable.length; i++) {
         const element = selectable[i];
         if (element.isPresent() && lasso.IntersectsFrame(element.getFrame(), view)) {

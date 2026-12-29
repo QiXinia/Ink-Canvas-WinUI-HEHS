@@ -9,6 +9,7 @@ import { parseSettings, stringifySettings } from '../harmony/core/src/main/ets/p
 import { SelectionRegion } from '../harmony/core/src/main/ets/selection/LassoGeometry.ts';
 import { InkController } from '../harmony/ink/src/main/ets/InkController.ts';
 import { InkTool, PointerKind, PointerSample } from '../harmony/ink/src/main/ets/ControllerTypes.ts';
+import { LayerAction } from '../harmony/ink/src/main/ets/DrawingObject.ts';
 
 const fixture = JSON.parse(readFileSync(new URL('../shared/mobile/selection-regions.json', import.meta.url), 'utf8'));
 const square = [[0, 0], [100, 0], [100, 100], [0, 100]];
@@ -148,12 +149,83 @@ test('neither rectangle nor lasso drags an unselected image on its first touch',
   }
 });
 
-test('the mode popover blocks the canvas and legacy image dragging requires Pan through release', () => {
+test('the mode popover blocks the canvas and image dragging requires Pan on the base layer through release', () => {
   const host = readFileSync(new URL('../harmony/entry/src/main/ets/pages/Index.ets', import.meta.url), 'utf8');
   const guards = host.slice(host.indexOf('private overlayBlocksInk()'), host.indexOf('private handleTouch('));
   assert.match(guards, /this\.selectionModeOpen/);
   const drag = host.slice(host.indexOf('private routeBoardImageDrag('), host.indexOf('private finishImageDrag('));
-  assert.match(drag, /if \(!this\.boardOpen \|\| this\.controller\.Tool !== InkTool\.Pan\) \{\s*this\.finishImageDrag\(false\)/);
+  assert.match(drag, /if \(!this\.boardOpen \|\| this\.controller\.Tool !== InkTool\.Pan \|\| this\.controller\.ActiveInkLayer !== 0\) \{\s*this\.finishImageDrag\(false\)/);
+});
+
+test('inversion commits an in-flight move once and ignores that drag’s later pointer release', () => {
+  const controller = new InkController();
+  controller.Tool = InkTool.Select;
+  const moving = stroke([[20, 40], [100, 40]]);
+  const other = stroke([[20, 120], [100, 120]]);
+  controller.Document.addRange([moving, other]);
+  trace(controller, [[60, 40], [90, 60]], '');
+  controller.InvertSelection();
+  assert.deepEqual(controller.Selection, [other]);
+  assert.equal(controller.History.UndoCount, 1);
+  controller.onPointerUp(pointer([110, 70], 90));
+  assert.deepEqual(controller.Selection, [other]);
+  assert.equal(controller.Document.Strokes[0].Points[0].X, 50);
+  assert.equal(controller.History.UndoCount, 1);
+  controller.Undo();
+  assert.equal(controller.Document.Strokes[0].Points[0].X, 20);
+});
+
+test('paint ordering and undo only change the selected ink layer', () => {
+  const controller = new InkController();
+  controller.Document.restoreInkLayers(3);
+  const below = stroke([[20, 30], [60, 30]]);
+  const first = stroke([[20, 40], [60, 40]]);
+  const second = stroke([[20, 50], [60, 50]]);
+  const above = stroke([[20, 60], [60, 60]]);
+  below.LayerOrder = 17;
+  first.InkLayerIndex = second.InkLayerIndex = 1;
+  first.LayerOrder = 30;
+  second.LayerOrder = 35;
+  above.InkLayerIndex = 2;
+  above.LayerOrder = 41;
+  controller.Document.addRange([below, first, second, above]);
+  const picture = { id: () => 'picture', isPresent: () => true, isImageElement: () => true, layerOrder: () => 12,
+    setLayerOrder: () => assert.fail('cannot reorder the picture from another ink layer') };
+  controller.GetSelectableElements = () => [picture];
+  assert.ok(controller.SetActiveInkLayer(1));
+  controller.SelectAll();
+  controller.Selection = [first];
+  assert.equal(controller.CanArrangeSelection(LayerAction.SendToBack), false);
+  controller.ArrangeSelection(LayerAction.SendToBack);
+  assert.equal(controller.History.UndoCount, 0);
+  assert.equal(controller.CanArrangeSelection(LayerAction.BringToFront), true);
+  controller.ArrangeSelection(LayerAction.BringToFront);
+  const painted = () => controller.DrawingObjects.map(item => item.Stroke ?? item.Element);
+  assert.deepEqual(painted(), [picture, below, second, first, above]);
+  assert.deepEqual([below.LayerOrder, above.LayerOrder], [17, 41]);
+  controller.Undo();
+  assert.deepEqual(painted(), [picture, below, first, second, above]);
+  assert.deepEqual([below.LayerOrder, first.LayerOrder, second.LayerOrder, above.LayerOrder], [17, 30, 35, 41]);
+  controller.Redo();
+  assert.deepEqual(painted(), [picture, below, second, first, above]);
+});
+
+test('a sole selected object cannot be reordered across another ink layer', () => {
+  const controller = new InkController();
+  controller.Document.restoreInkLayers(2);
+  const base = stroke([[20, 30], [60, 30]]);
+  const upper = stroke([[20, 40], [60, 40]]);
+  upper.InkLayerIndex = 1;
+  controller.Document.addRange([base, upper]);
+  assert.ok(controller.SetActiveInkLayer(1));
+  controller.SelectAll();
+  assert.deepEqual(controller.Selection, [upper]);
+  for (const action of [LayerAction.BringToFront, LayerAction.MoveForward, LayerAction.MoveBackward, LayerAction.SendToBack]) {
+    assert.equal(controller.CanArrangeSelection(action), false);
+    controller.ArrangeSelection(action);
+  }
+  assert.equal(controller.History.UndoCount, 0);
+  assert.deepEqual([base.LayerOrder, upper.LayerOrder], [null, null]);
 });
 
 test('region preferences retain defaults and round-trip using Windows setting names', () => {
