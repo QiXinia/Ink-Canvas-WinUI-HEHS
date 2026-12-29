@@ -31,6 +31,27 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.sin
 
+internal val labSensorTypes = mapOf(
+    "acceleration" to Sensor.TYPE_ACCELEROMETER, "linear" to Sensor.TYPE_LINEAR_ACCELERATION,
+    "gravity" to Sensor.TYPE_GRAVITY, "gyro" to Sensor.TYPE_GYROSCOPE, "magnetic" to Sensor.TYPE_MAGNETIC_FIELD,
+    "rotation" to Sensor.TYPE_ROTATION_VECTOR, "orientation" to Sensor.TYPE_ROTATION_VECTOR,
+    "light" to Sensor.TYPE_LIGHT, "proximity" to Sensor.TYPE_PROXIMITY, "pressure" to Sensor.TYPE_PRESSURE,
+    "temperature" to Sensor.TYPE_AMBIENT_TEMPERATURE, "humidity" to Sensor.TYPE_RELATIVE_HUMIDITY,
+    "steps" to Sensor.TYPE_STEP_COUNTER,
+)
+
+/** Android uses the same rotation vector for both orientation outputs.
+ * Register each hardware sensor once, at the fastest requested rate for that sensor. */
+internal fun labSensorPeriods(names: Set<String>, rate: Int, sourceRates: Map<String, Int>): Map<Int, Int> {
+    val periods = mutableMapOf<Int, Int>()
+    for (name in names) {
+        val type = labSensorTypes[name] ?: continue
+        val period = 1_000_000 / (sourceRates[name] ?: rate).coerceIn(1, 200)
+        periods[type] = minOf(periods[type] ?: Int.MAX_VALUE, period)
+    }
+    return periods
+}
+
 /** One explicitly started laboratory run. Ownership of every hardware handle ends when the run stops. */
 internal class LabCapture(
     private val context: Context,
@@ -52,14 +73,6 @@ internal class LabCapture(
     private var satelliteStatus: GnssStatus.Callback? = null
     private var pendingLocation: Runnable? = null
     private val stopSpeaker = Runnable(::releaseSpeaker)
-    private val types = linkedMapOf(
-        "acceleration" to Sensor.TYPE_ACCELEROMETER, "linear" to Sensor.TYPE_LINEAR_ACCELERATION,
-        "gravity" to Sensor.TYPE_GRAVITY, "gyro" to Sensor.TYPE_GYROSCOPE, "magnetic" to Sensor.TYPE_MAGNETIC_FIELD,
-        "rotation" to Sensor.TYPE_ROTATION_VECTOR, "orientation" to Sensor.TYPE_ROTATION_VECTOR,
-        "light" to Sensor.TYPE_LIGHT, "proximity" to Sensor.TYPE_PROXIMITY, "pressure" to Sensor.TYPE_PRESSURE,
-        "temperature" to Sensor.TYPE_AMBIENT_TEMPERATURE, "humidity" to Sensor.TYPE_RELATIVE_HUMIDITY,
-        "steps" to Sensor.TYPE_STEP_COUNTER,
-    )
 
     private class Run(val id: Int, val names: Set<String>, val origin: Long) {
         val rows = LinkedHashMap<String, LabSampleBatch>()
@@ -78,7 +91,7 @@ internal class LabCapture(
     }
 
     fun sources(): List<String> = buildList {
-        for ((name, type) in types) if (sensors?.getDefaultSensor(type) != null) add(name)
+        for ((name, type) in labSensorTypes) if (sensors?.getDefaultSensor(type) != null) add(name)
         val pm = context.packageManager
         if (pm.hasSystemFeature(PackageManager.FEATURE_MICROPHONE)) add("audio")
         if (pm.hasSystemFeature(PackageManager.FEATURE_LOCATION)) add("location")
@@ -96,14 +109,13 @@ internal class LabCapture(
     }
 
     @SuppressLint("MissingPermission")
-    fun start(id: Int, names: Set<String>, rate: Int): Boolean {
+    fun start(id: Int, names: Set<String>, rate: Int, sourceRates: Map<String, Int> = emptyMap()): Boolean {
         if (closed || names.isEmpty() || !sources().containsAll(names) || missingPermissions(names).isNotEmpty()) return false
         stop()
         val run = Run(id, names, SystemClock.elapsedRealtimeNanos())
         active = run
         val installed = runCatching {
-            val period = 1_000_000 / rate.coerceIn(1, 200)
-            for (type in names.mapNotNull(types::get).distinct()) {
+            for ((type, period) in labSensorPeriods(names, rate, sourceRates)) {
                 val manager = sensors ?: return@runCatching false
                 val sensor = manager.getDefaultSensor(type) ?: return@runCatching false
                 if (!manager.registerListener(this, sensor, period, main)) return@runCatching false
@@ -122,7 +134,7 @@ internal class LabCapture(
     override fun onSensorChanged(event: SensorEvent) {
         val run = active ?: return
         for (name in run.names) {
-            if (types[name] != event.sensor.type) continue
+            if (labSensorTypes[name] != event.sensor.type) continue
             val values = when (name) {
                 "orientation" -> {
                     val matrix = FloatArray(9)

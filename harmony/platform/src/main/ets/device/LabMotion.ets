@@ -114,16 +114,17 @@ export class LabMotion {
   }
 
   start(run: number, sources: string[], rate: number, publish: (batch: LabSamples) => void,
-    started: number = systemDateTime.getUptime(systemDateTime.TimeType.STARTUP, true)): void {
+    started: number = systemDateTime.getUptime(systemDateTime.TimeType.STARTUP, true), sourceRates?: number[]): void {
     this.stop();
     const wanted = MOTION.filter((entry: LabSensor) => sources.includes(entry.name));
     if (!wanted.length) return;
-    const options: sensor.Options = { interval: Math.round(1e9 / Math.max(1, Math.min(200, rate))) };
     this.buffer.start(run, started, sources);
     const firstArrival: Map<string, number> = new Map<string, number>();
     const announced: Set<string> = new Set<string>();
     try {
       for (const source of wanted) {
+        const frequency = sourceRates?.[sources.indexOf(source.name)] ?? rate;
+        const options: sensor.Options = { interval: Math.round(1e9 / Math.max(1, Math.min(200, frequency))) };
         const clock = new LabSensorClock();
         const detach = source.subscribe(options, (timestamp: number, values: number[], detail?: LabSampleDetails) => {
           const boot = systemDateTime.getUptime(systemDateTime.TimeType.STARTUP, true);

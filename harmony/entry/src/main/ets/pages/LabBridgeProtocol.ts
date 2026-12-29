@@ -23,6 +23,7 @@ export interface LabRequest {
   run?: number;
   sources?: string[];
   rate?: number;
+  sourceRates?: number[];
   bleMetric?: string;
   frame?: LabFrame;
   dataset?: LabFrame;
@@ -57,6 +58,8 @@ const REQUESTS: string[] = ['ready', 'start', 'stop', 'tone', 'insert', 'export'
 const FRAME_FIELDS: string[] = ['v', 'seq', 'title', 'running', 'xName', 'xUnit', 'x', 'channels'];
 const CHANNEL_FIELDS: string[] = ['name', 'unit', 'values'];
 const BLUETOOTH_START_FIELDS: string[] = ['type', 'run', 'sources', 'rate', 'bleMetric'];
+const MOTION_SOURCES: string[] = ['acceleration', 'linear', 'gravity', 'gyro', 'magnetic', 'orientation',
+  'rotation', 'light', 'proximity', 'pressure', 'temperature', 'humidity', 'steps'];
 
 function textField(value: string, min: number, max: number): boolean {
   if (typeof value !== 'string' || /[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/.test(value)) return false;
@@ -153,6 +156,10 @@ export function readLabRequest(raw: string): LabRequest | null {
           typeof source !== 'string' || !/^[a-z]+$/.test(source)) ||
         !Number.isInteger(event.rate) || (event.rate ?? 0) < 1 || (event.rate ?? 0) > 48000 ||
         (sources.includes('spectroscopy') && (event.rate ?? 0) > LAB_SPECTRUM_RATE_LIMIT)) return null;
+      const rates = event.sourceRates;
+      if (rates !== undefined && (!Array.isArray(rates) || rates.length !== sources.length ||
+        rates.some((rate: number): boolean => !Number.isInteger(rate) || rate < 1 || rate > 200) ||
+        Math.max(...rates) !== event.rate || sources.some((source: string): boolean => !MOTION_SOURCES.includes(source)))) return null;
       if (sources.includes('bluetooth')) {
         const fields = Object.keys(event);
         if (sources.length !== 1 || event.rate !== 1 || labBluetoothMetric(event.bleMetric) === null ||
@@ -161,7 +168,7 @@ export function readLabRequest(raw: string): LabRequest | null {
     } else if (event.type === 'stop' || event.type === 'tone') {
       if (!validLabRun(event.run)) return null;
     }
-    if (event.type !== 'start' && event.bleMetric !== undefined) return null;
+    if (event.type !== 'start' && (event.bleMetric !== undefined || event.sourceRates !== undefined)) return null;
     if ((event.type === 'insert' || event.type === 'frame' || (event.type === 'share' && event.enabled === true)) &&
       (event.frame === undefined || !validLabFrame(event.frame))) return null;
     if (event.dataset !== undefined && (event.type !== 'insert' || !validLabDataset(event.dataset))) return null;

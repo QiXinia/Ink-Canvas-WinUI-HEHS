@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { stripTypeScriptTypes } from 'node:module';
 import test from 'node:test';
 import { LabSampleBuffer, LabSensorClock } from '../harmony/platform/src/main/ets/device/LabSamples.ts';
 import { labSatellitesUsed, matchLabGnssFix, readLabGnssFix } from '../harmony/platform/src/main/ets/device/LabGnss.ts';
@@ -154,19 +155,25 @@ test('Harmony GPS subscribes to native detail streams only with precise permissi
   assert.equal(events.size, 0);
 });
 
-test('Harmony maps calibrated and raw magnetic readings to the portable accuracy levels', async () => {
-  const ids = { MAGNETIC_FIELD: 5, MAGNETIC_FIELD_UNCALIBRATED: 261 };
+test('Harmony applies source-specific sensor intervals and preserves calibrated and raw magnetic accuracy', async () => {
+  const ids = { ACCELEROMETER: 1, GYROSCOPE: 2, MAGNETIC_FIELD: 5, MAGNETIC_FIELD_UNCALIBRATED: 261 };
   const timestamps = { STARTUP: 1, ACTIVE: 2 };
-  let available = ids.MAGNETIC_FIELD;
+  let available = [ids.MAGNETIC_FIELD];
   let time = 45e9;
-  let receive;
+  const subscriptions = new Map();
   globalThis.inkLabMotionFake = {
     dateTime: { TimeType: timestamps, getUptime: () => time },
     sensor: {
       SensorId: ids, SensorAccuracy: { ACCURACY_UNRELIABLE: 0, ACCURACY_LOW: 1, ACCURACY_MEDIUM: 2, ACCURACY_HIGH: 3 },
-      getSensorListSync: () => [{ sensorId: available }],
-      on(id, callback) { if (id !== available) throw new Error('Unavailable'); receive = callback; },
-      off(id, callback) { assert.equal(id, available); assert.equal(callback, receive); receive = null; }
+      getSensorListSync: () => available.map(sensorId => ({ sensorId })),
+      on(id, callback, options) {
+        if (!available.includes(id)) throw new Error('Unavailable');
+        subscriptions.set(id, { callback, options });
+      },
+      off(id, callback) {
+        assert.equal(callback, subscriptions.get(id).callback);
+        subscriptions.delete(id);
+      }
     }
   };
   const { LabMotion } = await loadAdapter(new URL('../harmony/platform/src/main/ets/device/LabMotion.ets', import.meta.url), {
@@ -176,14 +183,14 @@ test('Harmony maps calibrated and raw magnetic readings to the portable accuracy
   const sensor = new LabMotion();
   const sample = accuracy => {
     time += 1e7;
-    receive({ timestamp: time, x: 1, y: 2, z: 3, accuracy, biasX: 4 });
+    subscriptions.get(available[0]).callback({ timestamp: time, x: 1, y: 2, z: 3, accuracy, biasX: 4 });
   };
   try {
     for (const [run, id, accuracies, expected] of [
       [1, ids.MAGNETIC_FIELD, [0, 1, 2, 3, undefined], [{ accuracy: -1 }, { accuracy: 1 }, { accuracy: 2 }, { accuracy: 3 }, {}]],
       [2, ids.MAGNETIC_FIELD_UNCALIBRATED, [3], [{ accuracy: 0 }]]
     ]) {
-      available = id;
+      available = [id];
       assert.deepEqual(sensor.available(), ['magnetic']);
       const batch = new Promise(resolve => sensor.start(run, ['magnetic'], 50, resolve, time));
       for (const accuracy of accuracies) sample(accuracy);
@@ -193,7 +200,62 @@ test('Harmony maps calibrated and raw magnetic readings to the portable accuracy
       result.rows.forEach(row => assert.deepEqual(row.slice(1), [1, 2, 3]));
       sensor.stop();
     }
+    available = [ids.ACCELEROMETER, ids.GYROSCOPE];
+    const requested = ['gyro', 'acceleration'];
+    sensor.start(3, requested, 200, () => {}, time, [1, 200]);
+    assert.equal(subscriptions.get(ids.GYROSCOPE).options.interval, 1_000_000_000);
+    assert.equal(subscriptions.get(ids.ACCELEROMETER).options.interval, 5_000_000);
+    sensor.stop();
+    assert.equal(subscriptions.size, 0);
+    sensor.start(4, requested, 25, () => {}, time);
+    assert.equal(subscriptions.get(ids.GYROSCOPE).options.interval, 40_000_000);
+    assert.equal(subscriptions.get(ids.ACCELEROMETER).options.interval, 40_000_000);
   } finally { sensor.stop(); }
+  assert.equal(subscriptions.size, 0);
+});
+
+test('Harmony start requests validate positional rates and exclude specialized capture sources', () => {
+  const start = { type: 'start', run: 3, sources: ['gyro', 'acceleration'], rate: 200 };
+  const parse = value => readLabRequest(JSON.stringify(value));
+  assert.deepEqual(parse(start), start);
+  assert.deepEqual(parse({ ...start, sourceRates: [200, 1] })?.sourceRates, [200, 1]);
+  for (const rates of [null, false, '200', { 0: 200, 1: 1, length: 2 }, [], [200], [200, 1, 1],
+    [null, 200], [true, 200], ['1', 200], [1.5, 200], [0, 200], [-1, 200], [201, 200], [1, 199]]) {
+    assert.equal(parse({ ...start, sourceRates: rates }), null);
+  }
+  for (const source of ['audio', 'camera', 'depth', 'spectroscopy', 'bluetooth', 'location', 'unknown']) {
+    const event = { type: 'start', run: 3, sources: [source], rate: 1, sourceRates: [1] };
+    if (source === 'bluetooth') event.bleMetric = 'temperature';
+    assert.equal(parse(event), null, source);
+  }
+  assert.equal(parse({ type: 'stop', run: 3, sourceRates: [1] }), null);
+  assert.equal(parse({ ...start, sources: ['gyro', 'location'], sourceRates: [200, 25] }), null);
+  assert.deepEqual(parse({ type: 'start', run: 3, sources: ['steps'], rate: 1, sourceRates: [1] })?.sourceRates, [1]);
+});
+
+test('Harmony rejects invalid source rates before requesting a sensor permission', async () => {
+  const code = readFileSync(new URL('../harmony/entry/src/main/ets/pages/PhysicsLabPanel.ets', import.meta.url), 'utf8');
+  const methods = ['handle', 'startRun'].map(name => {
+    const start = code.indexOf('  private async ' + name + '(');
+    return code.slice(start, code.indexOf('\n  }', start) + 4);
+  });
+  const calls = [];
+  const deps = { readLabRequest, labBluetoothMetric: () => null, t: key => key,
+    abilityAccessCtrl: { createAtManager: () => ({ requestPermissionsFromUser: async (_context, permissions) => {
+      calls.push(['permission', ...permissions]); return { authResults: [0] };
+    } }) }, systemDateTime: { TimeType: { STARTUP: 1 }, getUptime: () => 51000 } };
+  const body = stripTypeScriptTypes('class Panel {\n' + methods.join('\n') + '\n}', { mode: 'transform' });
+  const Panel = new Function(...Object.keys(deps), body + '\nreturn Panel;')(...Object.values(deps));
+  const panel = Object.assign(new Panel(), { ready: true, visible: true, inBackground: false, generation: 1, run: 0,
+    shareGrant: null, sources: ['steps', 'gyro'], getUIContext: () => ({ getHostContext: () => ({}) }),
+    error: key => calls.push(['error', key]), stopRun() { this.run = 0; this.generation++; },
+    motion: { start(run, sources, rate, _publish, boot, rates) { calls.push(['capture', run, sources, rate, boot, rates]); } } });
+  const event = { type: 'start', run: 4, sources: ['steps', 'gyro'], rate: 20 };
+  await panel.handle(JSON.stringify({ ...event, sourceRates: [true, 20] }));
+  assert.deepEqual(calls.splice(0), [['error', 'app.presentation.invalid']]);
+  await panel.handle(JSON.stringify({ ...event, sourceRates: [1, 20] }));
+  assert.deepEqual(calls, [['permission', 'ohos.permission.ACTIVITY_MOTION'],
+    ['capture', 4, ['steps', 'gyro'], 20, 51000, [1, 20]]]);
 });
 
 test('lab contracts reject unexpected frame fields, malformed image payloads, and invalid destinations', () => {

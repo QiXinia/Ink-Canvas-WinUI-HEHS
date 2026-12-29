@@ -354,6 +354,8 @@ try {
   await checkLabViews(js,screenshot,resize,command)
   const {checkLabBluetooth}=await import('./check-lab-bluetooth.mjs')
   await checkLabBluetooth(js,screenshot,resize)
+  const {checkLabSampling}=await import('./check-lab-sampling.mjs')
+  await checkLabSampling(js)
   if(process.env.INKCANVAS_PHYPHOX_FIXTURES){
     const {checkLocalExperiments}=await import('./check-local-experiments.mjs')
     await checkLocalExperiments(js,process.env.INKCANVAS_PHYPHOX_FIXTURES)

@@ -1021,7 +1021,11 @@
         awaitingBluetooth=!!spec.bleMetric
         if(awaitingBluetooth)post({type:'start',run,sources:['bluetooth'],rate:1,bleMetric:spec.bleMetric})
         else{
-          if(spec.sources.length)post({type:'start',run,sources:spec.sources,rate:opts.rate})
+          if(spec.sources.length) {
+            const request={type:'start',run,sources:spec.sources,rate:opts.rate}
+            if(spec.plan?.sourceRates) request.sourceRates=spec.plan.sourceRates.slice()
+            post(request)
+          }
           if(opts.seconds>0)alarm=setTimeout(()=>stop(),opts.seconds*1000)
         }
       }

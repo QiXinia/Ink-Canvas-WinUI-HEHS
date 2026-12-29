@@ -233,7 +233,13 @@
     if(columns.filter(col=>col.index===1).length!==1||new Set(columns.map(col=>col.id)).size!==columns.length)unsupported()
     return {source:'bluetooth',bleMetric:reading.metric,columns,rate:1,stride:1,strategy:'request'}
   }
-  function parseSensor(node,ref) {
+  const physicalSensors = new Set(sensorIds.values())
+  function defaultStrategy(root) {
+    const version = attr(root,'version','1.0').trim().match(/^(\d+)\.(\d+)(?:\.\d+)?$/)
+    if (!version) unsupported()
+    return Number(version[1]) > 1 || (Number(version[1]) === 1 && Number(version[2]) >= 14) ? 'auto' : 'limit'
+  }
+  function parseSensor(node,ref,strategyDefault) {
     if(node.localName==='bluetooth')return parseBluetooth(node,ref)
     const audio = node.localName === 'audio', location = node.localName === 'location'
     const camera=node.localName==='camera',depth=node.localName==='depth'
@@ -250,7 +256,7 @@
     const rate = num(node,'rate',audio ? 48000 : 0,0,48000,audio)
     if (audio && ![8000,16000,44100,48000].includes(rate)) unsupported()
     if (!audio && rate > 200) unsupported()
-    const strategy = attr(node,'rateStrategy','auto')
+    const strategy = attr(node,'rateStrategy',strategyDefault)
     if (!['auto','request','generate','limit'].includes(strategy)) unsupported()
     const stride = num(node,'stride',1,1,65536,true)
     const available = spectrum ? ['pixelPosition','t'] : depth ? ['t','z'] : camera ? photometry : audio ? ['out','rate'] : location ? ['t','lat','lon','z','v','accuracy'] :
@@ -559,8 +565,9 @@
       if (!buffers.has(id)) fail()
       return id
     }
+    const strategyDefault = defaultStrategy(root)
     const sensors = children(input).map(node => parseSensor(node,id =>
-      !definition && !analysis && !buffers.has(id) ? addBuffer(id,60000,[],false) : ref(id)))
+      !definition && !analysis && !buffers.has(id) ? addBuffer(id,60000,[],false) : ref(id),strategyDefault))
     const preview=outputPreview(single(root,'output'),ref)
     if(preview&&!definition)unsupported()
     if (sensors.length > 12) budget()
@@ -644,7 +651,12 @@
         columns.some(c=>c.id===s.id&&['luminance',...linearKeys].includes(c.component)))
     }
     const first = plan.graphs[0], title = rawTitle || first.name
-    const rate = sources[0] === 'spectroscopy' ? 5 : sources[0] === 'depth' ? 30 : sources[0] === 'camera' ? 10 : sources[0] === 'audio' ? sensors[0].rate : Math.max(1,...sensors.map(s=>Math.ceil(s.rate || 200)))
+    const requested = sources.map(source => Math.max(...sensors.filter(s=>s.source===source).map(s=>
+      physicalSensors.has(source) && (s.strategy==='generate' || s.strategy==='limit') ? 200 :
+        Math.max(1,Math.ceil(s.rate || 200)))))
+    const rate = sources[0] === 'spectroscopy' ? 5 : sources[0] === 'depth' ? 30 : sources[0] === 'camera' ? 10 :
+      sources[0] === 'audio' ? sensors[0].rate : Math.max(1,...requested)
+    if (sources.every(source=>physicalSensors.has(source)) && requested.some(r=>r!==rate)) plan.sourceRates = requested
     const timed = bool(analysis,'timedRun')
     const bleMetric = sensors[0]?.bleMetric
     const hints = {rate,delay:timed && !bleMetric ? num(analysis,'timedRunStartDelay',0,0,120) : 0,
@@ -679,6 +691,86 @@
       for (let i = Math.max(0,values.length-this.size); i < values.length; i++) this.ring.push(values[i])
     }
   }
+  // A sampler owns one XML input, even when inputs share a physical sensor.
+  // Source timestamps are in seconds. Keep generated readings causal: a sample
+  // arriving after a grid point cannot change that point's value or accuracy.
+  const eventTolerance = 1e-7
+  const maxCatchup = 32
+  class Sampler {
+    constructor(def) {
+      this.def = def
+      this.step = physicalSensors.has(def.source) && def.rate > 0 && def.strategy !== 'request' ? 1/def.rate : 0
+      this.read = 0
+      this.reset = false
+      this.restart()
+    }
+    restart() {
+      this.next = null
+      this.last = null
+      this.detail = null
+      this.count = 0
+      this.sums = []
+      this.autoGrid = false
+    }
+    accept(row,detail) {
+      this.last = row
+      this.detail = detail
+      if (this.def.average) {
+        for (let i=1;i<row.length;i++) this.sums[i] = (this.sums[i] || 0) + row[i]
+        this.count++
+      }
+    }
+    emit(engine,time,row,detail) {
+      const write = this.read++ % this.def.stride === 0
+      if (write && this.count) {
+        row = row.map((v,i) => i ? this.sums[i]/this.count : v)
+      }
+      if (this.count) { this.sums.length = 0; this.count = 0 }
+      if (write) engine.writeReading(this.def,time,row,detail)
+    }
+    sample(engine,row,detail) {
+      const t = row[0], step = this.step
+      if (!step) return this.emit(engine,t,row,detail)
+      // Start a new epoch after a gap. A stalled callback must never allocate
+      // seconds or hours of synthetic observations on the WebView thread.
+      if (this.next === null || t-this.next >= step*maxCatchup) {
+        this.restart()
+        this.next = t + step
+        this.last = row
+        this.detail = detail
+        return this.emit(engine,t,row,detail)
+      }
+      if (this.def.strategy === 'limit') {
+        this.accept(row,detail)
+        if (t + eventTolerance >= this.next) {
+          this.next = t + step
+          this.emit(engine,t,row,detail)
+        }
+        return
+      }
+      if (this.def.strategy === 'auto') {
+        // Use the incoming timestamps while the hardware is near the request.
+        // A slow device must not produce duplicate events after a fast burst.
+        if (!this.autoGrid) this.autoGrid = (t - this.last[0])*1.1 < step - eventTolerance
+        if (!this.autoGrid || t >= this.next + step - eventTolerance) {
+          this.restart()
+          this.next = t + step
+          this.last = row
+          this.detail = detail
+          return this.emit(engine,t,row,detail)
+        }
+      }
+      for (let i=0;i<maxCatchup && this.next < t - eventTolerance;i++) {
+        this.emit(engine,this.next,this.last,this.detail)
+        this.next += step
+      }
+      this.accept(row,detail)
+      if (this.next <= t + eventTolerance) {
+        this.emit(engine,this.next,row,detail)
+        this.next += step
+      }
+    }
+  }
   class Engine extends S.Engine {
     constructor(spec,opts,zh) {
       super(spec,opts,zh)
@@ -695,7 +787,7 @@
       this.fault = null
       this.hadInput = false
       this.lastSpectrum = -1
-      this.states = this.plan.sensors.map(def => ({def,read:0,deadline:0,accum:[],n:0,reset:false}))
+      this.states = this.plan.sensors.map(def => new Sampler(def))
       for (const [id,def] of this.plan.buffers) this.columns.set(id,new Buffer(def))
       this.resetControls()
       this.analyze(true)
@@ -813,31 +905,18 @@
           for (const col of def.columns) this.columns.get(col.id).clear()
           s.reset = false
         }
-        const limit = def.rate && def.strategy !== 'request' && source !== 'audio'
-        if (limit && def.average) {
-          for (let i = 1; i < row.length; i++) s.accum[i] = (s.accum[i] || 0)+row[i]
-          s.n++
-        }
-        if (limit && row[0]+1e-7 < s.deadline) continue
-        let value = row
-        if (limit) {
-          const step = 1/def.rate
-          s.deadline = s.deadline && row[0]-s.deadline < step ? s.deadline+step : row[0]+step
-          if (def.average) {
-            value = row.map((v,i) => i ? s.accum[i]/s.n : v)
-            s.accum = []; s.n = 0
-          }
-        }
-        if (s.read++ % def.stride) continue
-        for (const col of def.columns) {
-          const v = col.detail ? measurementDetail(source,col.component,detail) :
-            col.absolute ? Math.hypot(value[1],value[2],value[3]) :
-            col.rawScale ? Math.round(value[col.index]*col.rawScale) :
-            col.index === -1 ? this.rate : value[col.index]
-          this.columns.get(col.id).ring.push(v)
-        }
-        this.needsAnalysis = true
+        s.sample(this,row,detail)
       }
+    }
+    writeReading(def,time,value,detail) {
+      for (const col of def.columns) {
+        const v = col.detail ? measurementDetail(def.source,col.component,detail) :
+          col.absolute ? Math.hypot(value[1],value[2],value[3]) :
+          col.rawScale ? Math.round(value[col.index]*col.rawScale) :
+          col.index === -1 ? this.rate : col.index === 0 ? time : value[col.index]
+        this.columns.get(col.id).ring.push(v)
+      }
+      this.needsAnalysis = true
     }
     analyze(user = false) {
       const p = this.plan
@@ -888,7 +967,10 @@
     }
     pause(seconds) {
       if (!Number.isFinite(seconds)) fail()
-      if (this.clock.origin !== null && this.stoppedAt === null) this.stoppedAt = seconds
+      if (this.clock.origin !== null && this.stoppedAt === null) {
+        this.stoppedAt = seconds
+        for (const state of this.states) state.restart()
+      }
     }
     tick(seconds) {
       if (this.plan.sensors.length || this.fault) return

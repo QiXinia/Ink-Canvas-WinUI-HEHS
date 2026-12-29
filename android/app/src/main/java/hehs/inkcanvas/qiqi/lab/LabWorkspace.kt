@@ -217,7 +217,7 @@ internal class LabWorkspace(
         pendingStart = null
         val sources = sources(request)
         if (capture.missingPermissions(sources).isNotEmpty()) error("app.presentation.labPermissionDenied", request.run)
-        else if (!capture.start(checkNotNull(request.run), sources, request.json.getInt("rate")))
+        else if (!capture.start(checkNotNull(request.run), sources, request.json.getInt("rate"), request.sourceRates))
             error("app.presentation.labSourceUnavailable", request.run)
     }
 

@@ -284,7 +284,10 @@ export struct PhysicsLabPanel {
     if (!this.ready || this.inBackground) return;
     try {
       switch (event.type) {
-        case 'start': await this.startRun(event.run ?? 0, event.sources ?? [], event.rate ?? 0, labBluetoothMetric(event.bleMetric)); break;
+        case 'start':
+          await this.startRun(event.run ?? 0, event.sources ?? [], event.rate ?? 0, labBluetoothMetric(event.bleMetric),
+            event.sourceRates);
+          break;
         case 'stop': if (event.run === this.run) this.stopRun(); break;
         case 'tone': await this.playTone(event); break;
         case 'insert': await this.insert(event); break;
@@ -301,7 +304,8 @@ export struct PhysicsLabPanel {
     }
   }
 
-  private async startRun(run: number, sources: string[], rate: number, metric: LabBluetoothMetric | null): Promise<void> {
+  private async startRun(run: number, sources: string[], rate: number, metric: LabBluetoothMetric | null,
+    sourceRates?: number[]): Promise<void> {
     this.stopRun();
     const mic = sources.includes('audio');
     const gps = sources.includes('location');
@@ -363,7 +367,7 @@ export struct PhysicsLabPanel {
         this.error(t('app.presentation.labSourceUnavailable'), run);
       };
       this.motion.onNoSamples = interrupted;
-      this.motion.start(run, sources, rate, publishSamples, started);
+      this.motion.start(run, sources, rate, publishSamples, started, sourceRates);
       if (gps) this.location.start(run, started, publishSamples, interrupted, precise);
       if (mic) await this.audio.startCapture(run, started, rate, (batch: LabAudioSamples) => {
         if (this.run === batch.run && !this.inBackground) this.send(JSON.stringify(batch));

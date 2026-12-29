@@ -21,6 +21,33 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class LabBridgeProtocolTest {
+    @Test fun perSensorRatesKeepSourceOrderAndRegisterSharedHardwareOnce() {
+        val raw = """{"type":"start","run":1,"rate":200,"sources":["gyro","rotation","acceleration","orientation"],"sourceRates":[20,5,200,40]}"""
+        val start = checkNotNull(LabBridgeProtocol.request(raw))
+        val rates = mapOf("gyro" to 20, "rotation" to 5, "acceleration" to 200, "orientation" to 40)
+        assertEquals(rates, start.sourceRates)
+        val periods = labSensorPeriods(rates.keys.reversed().toSet(), 200, start.sourceRates)
+        assertEquals(3, periods.size)
+        assertEquals(50_000, periods.getValue(labSensorTypes.getValue("gyro")))
+        assertEquals(5_000, periods.getValue(labSensorTypes.getValue("acceleration")))
+        assertEquals(25_000, periods.getValue(labSensorTypes.getValue("rotation")))
+        val legacy = checkNotNull(LabBridgeProtocol.request("""{"type":"start","run":2,"rate":20,"sources":["gyro","acceleration"]}"""))
+        assertEquals(emptyMap<String, Int>(), legacy.sourceRates)
+        assertEquals(listOf(50_000, 50_000), labSensorPeriods(setOf("gyro","acceleration"), 20, legacy.sourceRates).values.toList())
+    }
+
+    @Test fun rejectInvalidRateOverridesBeforeAnyCaptureOrConsent() {
+        for (values in listOf("null","10","{}","[]","[10]","[10,20,30]","[null,20]","[true,20]","[0,20]",
+            "[1.5,20]","[-1,20]","[1,19]","[1,21]","[1,201]","[\"10\",20]")) {
+            assertNull(values, LabBridgeProtocol.request("""{"type":"start","run":1,"rate":20,"sources":["gyro","light"],"sourceRates":$values}"""))
+        }
+        for (name in listOf("audio","camera","depth","spectroscopy","location","bluetooth","unknown")) {
+            assertNull(name, LabBridgeProtocol.request("""{"type":"start","run":1,"rate":1,"sources":["$name"],"sourceRates":[1]}"""))
+        }
+        assertNull(LabBridgeProtocol.request("""{"type":"start","run":1,"rate":201,"sources":["light"],"sourceRates":[201]}"""))
+        assertNull(LabBridgeProtocol.request("""{"type":"stop","run":1,"sourceRates":[1]}"""))
+    }
+
     private val cases = JSONObject(File(projectRoot(), "shared/physics/chart-fixtures.json").readText()).getJSONArray("cases")
 
     @Test fun sharedHarmonyChartFixturesValidateWithoutRoundingOrTruncation() {

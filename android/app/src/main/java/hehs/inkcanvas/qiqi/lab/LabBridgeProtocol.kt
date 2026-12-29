@@ -15,6 +15,7 @@ internal data class LabChart(val frame: LabSeries, val dataset: LabSeries? = nul
 internal data class LabRequest(
     val type: String, val json: JSONObject, val run: Int? = null, val chart: LabChart? = null,
     val bluetooth: LabBluetoothRequest? = null,
+    val sourceRates: Map<String, Int> = emptyMap(),
 )
 
 /** The local document metadata and WebView bridge use the same bounded chart schema. */
@@ -61,7 +62,7 @@ internal object LabBridgeProtocol {
         val json = parse(raw) ?: return null
         val type = json.opt("type") as? String ?: return null
         if (type !in requests || json.has("dataset") && type != "insert") return null
-        if (json.has("bleMetric") && type != "start") return null
+        if (type != "start" && (json.has("bleMetric") || json.has("sourceRates"))) return null
         val run = if (type in setOf("start", "stop", "tone")) json.positiveInt("run") ?: return null else null
         val chart = when (type) {
             "insert", "frame" -> chart(json, json.has("dataset")) ?: return null
@@ -75,6 +76,7 @@ internal object LabBridgeProtocol {
             else -> null
         }
         var bluetooth: LabBluetoothRequest? = null
+        var sourceRates = emptyMap<String, Int>()
         when (type) {
             "start" -> {
                 val sources = json.optJSONArray("sources") ?: return null
@@ -82,6 +84,17 @@ internal object LabBridgeProtocol {
                 if (rate > 48_000 || sources.length() !in 1..6) return null
                 val names = (0 until sources.length()).map { sources.opt(it) as? String ?: return null }
                 if (names.toSet().size != names.size || names.any { !sourceName.matches(it) }) return null
+                if (json.has("sourceRates")) {
+                    val values = json.optJSONArray("sourceRates") ?: return null
+                    if (names.size != values.length() || names.any { it !in labSensorTypes }) return null
+                    val rates = names.indices.map { index ->
+                        val hz = (values.opt(index) as? Number)?.toDouble() ?: return null
+                        if (hz !in 1.0..200.0 || hz != hz.toInt().toDouble()) return null
+                        hz.toInt()
+                    }
+                    if (rates.maxOrNull() != rate) return null
+                    sourceRates = names.zip(rates).toMap()
+                }
                 if (LAB_BLUETOOTH_SOURCE in names) {
                     if (names.size != 1 || rate != 1 ||
                         json.fields() != setOf("type", "run", "sources", "rate", "bleMetric")) return null
@@ -95,7 +108,7 @@ internal object LabBridgeProtocol {
             }
             "external" -> if (json.opt("action") != "connect") return null
         }
-        return LabRequest(type, json, run, chart, bluetooth)
+        return LabRequest(type, json, run, chart, bluetooth, sourceRates)
     }
 
     fun frame(json: JSONObject?): LabSeries? = series(json, 256, FRAME_BYTES)
