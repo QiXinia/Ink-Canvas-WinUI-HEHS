@@ -4811,6 +4811,9 @@ public static class LocKeys
     public const string Settings_Touch_NibThreshold_Title = "settings.touch.nibThreshold.title";
     public const string Settings_Touch_Palm_EraseWhileWriting = "settings.touch.palm.eraseWhileWriting";
     public const string Settings_Touch_Palm_GlobalLock = "settings.touch.palm.globalLock";
+    public const string Settings_Touch_Palm_MobileCalibratedErase = "settings.touch.palm.mobileCalibratedErase";
+    public const string Settings_Touch_Palm_MobileHint = "settings.touch.palm.mobileHint";
+    public const string Settings_Touch_Palm_MobileUnavailable = "settings.touch.palm.mobileUnavailable";
     public const string Settings_Touch_Palm_Off = "settings.touch.palm.off";
     public const string Settings_Touch_Palm_RejectOnly = "settings.touch.palm.rejectOnly";
     public const string Settings_Touch_Palm_Title = "settings.touch.palm.title";
