@@ -31,6 +31,11 @@ internal object LabBridgeProtocol {
     private val channelFields = setOf("name", "unit", "values")
     private val requests = setOf("ready", "start", "stop", "tone", "insert", "export", "import", "share", "frame", "close", "external")
     private val sourceName = Regex("[a-z]{1,32}")
+    // The document interoperability probe runs this decoder on a plain JVM without Android hardware classes.
+    val sensorSources = setOf(
+        "acceleration", "linear", "gravity", "gyro", "magnetic", "rotation", "orientation",
+        "light", "proximity", "pressure", "temperature", "humidity", "steps",
+    )
     private val chartId = Regex("lab-[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
 
     fun looksLikeChart(metadata: String?) = metadata != null &&
@@ -86,7 +91,7 @@ internal object LabBridgeProtocol {
                 if (names.toSet().size != names.size || names.any { !sourceName.matches(it) }) return null
                 if (json.has("sourceRates")) {
                     val values = json.optJSONArray("sourceRates") ?: return null
-                    if (names.size != values.length() || names.any { it !in labSensorTypes }) return null
+                    if (names.size != values.length() || names.any { it !in sensorSources }) return null
                     val rates = names.indices.map { index ->
                         val hz = (values.opt(index) as? Number)?.toDouble() ?: return null
                         if (hz !in 1.0..200.0 || hz != hz.toInt().toDouble()) return null

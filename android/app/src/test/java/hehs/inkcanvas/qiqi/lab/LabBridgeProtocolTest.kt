@@ -21,6 +21,10 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class LabBridgeProtocolTest {
+    @Test fun protocolAcceptsExactlyTheHardwareBackedSensorNames() {
+        assertEquals(labSensorTypes.keys, LabBridgeProtocol.sensorSources)
+    }
+
     @Test fun perSensorRatesKeepSourceOrderAndRegisterSharedHardwareOnce() {
         val raw = """{"type":"start","run":1,"rate":200,"sources":["gyro","rotation","acceleration","orientation"],"sourceRates":[20,5,200,40]}"""
         val start = checkNotNull(LabBridgeProtocol.request(raw))
