@@ -51,7 +51,33 @@ function evaluateExperiment(xml,id) {
       const value=.5+.35*Math.sin(2*Math.PI*.625*t)
       return [t,value,value,value,value,0,0,value]
     }
+    const impacts=new Set([.18,.54,.86,1.14,1.38,1.58].map(t=>Math.round(t*rate)))
     function synthetic(source,t,channel) {
+      // Use ideal input clocks. The expected measurements below are derived
+      // independently from the chosen motion, event times and echo delay.
+      const sample=Math.round(t*rate)
+      if(id==='centripetal_acceleration')return channel===0?(source==='linear'?8:4):0
+      if(id==='inclination')return [3,4,12][channel]
+      if(id==='roll')return channel===1?-3:0
+      if(id==='elevator')return source==='pressure'?1013.25*(1-.5*t/44330.769230769)**(1/.190294957):0
+      if(id==='magnetic_ruler')return channel===0 && sample%rate===Math.floor(rate/2)?30:0
+      if(id==='motion_stopwatch')return channel===0 && sample%(rate/2)===Math.round(rate*.25)?2:0
+      if(id==='optical_stopwatch'||id==='proximity_stopwatch'){
+        if(t%.5>=.125 && t%.5<.25)return 0
+        return source==='light'?400:9
+      }
+      if(id==='inelastic_collision')return impacts.has(sample) ? .5 : 0
+      if(id==='applause_multi')return sample%2 ? .125 : -.125
+      if(id==='sonar') {
+        // Synthetic 10 ms sweep followed by a weaker echo, entirely in memory.
+        function pulse(i){
+          if(i<0||i>=480)return 0
+          const t=i/rate
+          return Math.sin(Math.PI*i/479)**2 * Math.sin(2*Math.PI*t*(2000+400000*t))
+        }
+        const i=sample%2048
+        return .6*pulse(i)+.18*pulse(i-480)
+      }
       const motion=Math.sin(4*Math.PI*t)
       // The stopwatch uses zero as an unset timestamp. Wait 125 ms before
       // the first pulse. Doppler measures near its configured 1000 Hz carrier.
@@ -148,6 +174,79 @@ export async function checkLocalExperiments(js,path) {
     const v=g.readings.find(pair=>pair[1]===unit)?.[0]
     assert(Math.abs(v-target)<=error,'Expected '+target+' '+unit+', got '+v)
   }
+  function constant(g,unit,value,tolerance=1e-6) {
+    assert.equal(g.unit,unit)
+    assert(g.count>0 && Math.abs(g.min-value)<=tolerance && Math.abs(g.max-value)<=tolerance,
+      'Expected '+value+' '+unit+', got '+g.min+'…'+g.max)
+  }
+  check('centripetal_acceleration',(a,quadratic,history,omega)=>{
+    for(const graph of [a,quadratic,history])constant(graph,'m/s²',8)
+    constant(omega,'rad/s',4)
+    assert.equal(a.peak,4)
+    assert.equal(quadratic.peak,16)
+  })
+  check('roll',(speed,converted,angular)=>{
+    constant(angular,'rad/s',-3)
+    constant(speed,'m/s',-3*.05)
+    constant(converted,'km/h',-3*.05*3.6)
+  })
+  check('inclination',(...angles)=>{
+    const axes=[[4,12],[3,12],[12,4],[3,4],[4,3],[12,3],[5,12],[3,4]]
+    assert.equal(angles.length,axes.length)
+    axes.forEach(([y,x],i)=>constant(angles[i],'°',Math.atan2(y,x)*180/Math.PI))
+  })
+  check('elevator',(height,speed,acceleration,pressure)=>{
+    assert.equal(height.unit,'m')
+    assert.equal(speed.unit,'m/s')
+    assert.equal(pressure.unit,'hPa')
+    constant(acceleration,'m/s²',0)
+    // The first sample precedes averaging. Judge the slope over the
+    // constant-speed interval after the first completed barometer window.
+    assert(Math.abs(height.min)<1e-6 && Math.abs(pressure.max-1013.25)<1e-6)
+    assert(Math.abs(speed.mean-.5)<.005 && Math.abs(speed.max-.5)<.001)
+    assert(Math.abs(height.max-47.5)<.3)
+  })
+  check('magnetic_ruler',(distance,speed,field)=>{
+    assert.equal(distance.unit,'m')
+    assert.equal(distance.count,96)
+    assert.equal(distance.min,0)
+    assert.equal(distance.max,9.5)
+    assert.equal(field.unit,'µT')
+    assert.equal(field.max,30)
+    constant(speed,'m/s',.1)
+  })
+  check('motion_stopwatch',(period,_,total,times)=>{
+    constant(period,'s',.5)
+    reading(times,'Hz',2,1e-6)
+    reading(times,'1/min',120,1e-6)
+    assert.deepEqual(total.readings.map(([time])=>time),[.5,1,1.5,2,2.5])
+  })
+  for(const [name,unit,bright] of [['optical_stopwatch','lx',400],['proximity_stopwatch','cm',9]]) {
+    check(name,(signal,spacing,total,width)=>{
+      assert.equal(signal.unit,unit)
+      assert.equal(signal.max,bright)
+      assert.equal(signal.min,0)
+      constant(spacing,'s',.5)
+      constant(width,'s',.125)
+      assert.deepEqual(total.readings.map(([time])=>time),[.5,1,1.5,2,2.5])
+    })
+  }
+  check('applause_multi',score=>constant(score,'',Math.sqrt(9600)*.125/.5))
+  check('inelastic_collision',(height,energy)=>{
+    const intervals=[.36,.32,.28,.24,.2]
+    assert.deepEqual(height.readings.filter(([,unit])=>unit==='s').map(([t])=>t),intervals)
+    const heights=height.readings.filter(([,unit])=>unit==='cm').slice(1)
+    assert.equal(heights.length,intervals.length)
+    intervals.forEach((t,i)=>assert(Math.abs(heights[i][0]-100*9.81*t*t/8)<.0051))
+    assert(Math.abs(energy.readings[1][0]-100*(.32/.36)**2)<.051)
+  })
+  check('sonar',(history,distance,weighted,_,__,delay)=>{
+    assert.equal(distance.count,1440)
+    assert(Math.abs(delay.peak-.01)<1/48000)
+    assert(Math.abs(distance.peak-170)<.01 && history.peak===distance.peak)
+    assert(Math.abs(distance.max-.3)<1e-5)
+    assert(Math.abs(weighted.max-.3*1.7)<1e-5)
+  },'preview')
   for(const name of ['pendulum','spring']) check(name,g=>{
     reading(g,'s',.5,.005)
     reading(g,'Hz',2,.02)
