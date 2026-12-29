@@ -185,6 +185,7 @@ export struct PhoneWorkspace {
         new PhoneTool('saveBoardPage', t('app.menu.savePage'), WindowsGlyph.SaveStrokes),
         new PhoneTool('saveUink', t('app.menu.saveUink'), WindowsGlyph.SaveStrokes),
         new PhoneTool('insertImage', t('board.more.insertImage'), WindowsGlyph.InsertMedia),
+        new PhoneTool('insertPdf', t('board.file.insertPdf'), WindowsGlyph.Pdf),
         new PhoneTool('insertVideo', t('board.file.insertVideo'), WindowsGlyph.Video)
       ];
     }
@@ -277,6 +278,7 @@ export struct PhoneWorkspace {
       if (this.mode === 'board') {
         tools.push(new PhoneTool('boardFormula', t('board.aiCard.latexLabel'), 0));
         tools.push(new PhoneTool('insertImage', t('board.more.insertImage'), WindowsGlyph.InsertMedia));
+        tools.push(new PhoneTool('insertPdf', t('board.file.insertPdf'), WindowsGlyph.Pdf));
         tools.push(new PhoneTool('insertVideo', t('board.file.insertVideo'), WindowsGlyph.Video));
         tools.push(new PhoneTool('files', t('board.more.file'), WindowsGlyph.OpenStrokes));
         tools.push(new PhoneTool('boardLibrary', t('app.module.library'), WindowsGlyph.Library));

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { stripTypeScriptTypes } from 'node:module';
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
@@ -19,6 +20,8 @@ import { supportsWritingBar, writingViewport } from '../harmony/controls/src/mai
 import * as grants from '../harmony/entry/src/main/ets/pages/IncomingCourseware.ts';
 import { CoursewareReturn } from '../harmony/entry/src/main/ets/pages/CoursewareReturn.ts';
 import { DocumentScroll } from '../harmony/entry/src/main/ets/pages/DocumentScroll.ts';
+import { VerifiedBoardPdf } from '../harmony/core/src/main/ets/persistence/BoardArchive.ts';
+import { loadAdapter } from './node/arkts-adapter.mjs';
 
 const local = name => readFileSync(new URL('../' + name, import.meta.url), 'utf8').replaceAll('\r', '');
 const main = path => local('harmony/entry/src/main/' + path);
@@ -159,12 +162,15 @@ const handlers = ['canReceiveDocument', 'workspaceHasContent', 'writingInProgres
   'clearBoardPage', 'confirmPageRemoval', 'showCoursewarePage', 'setPdfReadingMode', 'resetCoursewareViewport',
   'toolAvailable', 'handleAction', 'handleMobileCommand', 'leaveMobileSheet', 'handleBoardCommand', 'clampBarToWindow', 'switchBoardLayer',
   'addBoardLayer', 'syncBoardLayers', 'confirmLayerRemoval', 'askDecision', 'finishDecision',
-  'zoomCourseware', 'fitCourseware', 'routeDocumentTouch', 'moveDocument', 'stopDocumentScroll', 'openPageOrganizer',
+  'zoomCourseware', 'fitCourseware', 'routeDocumentTouch', 'moveDocument', 'stopDocumentScroll', 'openPageOrganizer', 'closePageOrganizer',
+  'importPdfPages', 'prepareVectorBoardPages', 'vectorBoardPage', 'traceBoardPdfImport', 'releaseBoardPdfBridge', 'autoSaveCourseware',
   'boardNavigate', 'remainingBoardBytes', 'collectBoardPdfSources', 'boardBackgroundColor', 'previewBoardPage', 'setBoardPaper', 'hasBoardGrid'];
 const pageSource = compile('class TestPage {\n' + handlers.map(handler).join('\n') + '\n}');
 const pdfWriter = local('harmony/platform/src/main/ets/pdf/PdfAnnotationWriter.ets');
 const placement = pdfWriter.slice(pdfWriter.indexOf('function containPlacement('), pdfWriter.indexOf('\n}', pdfWriter.indexOf('function containPlacement(')) + 2);
 const containPlacement = runInNewContext(compile(placement) + '\ncontainPlacement');
+const { pdfBoardPage, pdfBoardTransform } = await loadAdapter(
+  new URL('../harmony/entry/src/main/ets/pages/PdfBoardImport.ets', import.meta.url), {});
 const archive = () => ({ session: new CoursewareSession(), key: 'key', writable: true, activate: noop, requireCount: noop });
 const PdfOpenResult = { Opened: 1, PasswordRequired: 2, Invalid: 3, Unavailable: 4 };
 function page(kit = {}) {
@@ -397,6 +403,103 @@ function stroke() {
 }
 function start(p, kind = 'docx') {
   p.startCourseware(archive(), 2, 1, 'fixture.' + kind, kind, false, {});
+}
+
+test('the whiteboard PDF picker preserves the original work on cancellation and cannot route Office files', async () => {
+  const choices = [[], [uri + 'wrong.docx']];
+  const picked = [];
+  const p = page({
+    picker: { DocumentViewPicker: class {
+      select(options) { picked.push(options.fileSuffixFilters[0]); return choices.shift(); }
+    } },
+    coursewareFileName: path => path.split('/').at(-1),
+    importCoursewareFile: () => assert.fail('unexpected document staging')
+  });
+  p.openBoard();
+  const previous = p.board.Current;
+  p.controller.InsertStrokes([stroke()], 'original ink');
+  await p.openCourseware(false, null, p.board);
+  await p.openCourseware(false, null, p.board);
+  assert.deepEqual(picked, ['.pdf', '.pdf']);
+  assert.deepEqual(p.toasts, ['app.pdf.openInvalid']);
+  assert.equal(p.mode, 'board');
+  assert.equal(p.board.Current, previous);
+  assert.equal(p.controller.Document.Count, 1);
+  assert.equal(p.controller.History.UndoCount, 1);
+});
+
+for (const action of ['back', 'insert']) {
+  test(`one-time PDF selection in a side board can ${action} without rewriting reader recovery`, async () => {
+    const bytes = Buffer.from('%PDF-1.4\nsynthetic plumbing fixture\n%%EOF\n');
+    const hash = createHash('sha256').update(bytes).digest('hex');
+    const detached = [];
+    let renders = 0;
+    let validations = 0;
+    const stored = archive();
+    stored.activate = () => assert.fail('an import must not activate the persistent recovery');
+    stored.session.open(2);
+    stored.session.pageDocument(1).add(stroke());
+    const CopyablePdf = class {
+      PageCount = 2;
+      canAnnotate = true;
+      canCopy = true;
+      open() { return PdfOpenResult.Opened; }
+      allowsRecovery() { return true; }
+      pageSize() { return [500, 600]; }
+      renderPage() { return {}; }
+      close() {}
+    };
+    const p = page({
+      DEBUG: false, CoursewarePdfSource: CopyablePdf, MAX_BOARD_PDF_BYTES: 12000, MAX_BOARD_PDF_TRANSFER: 4000,
+      fileIo: { statSync: () => ({ size: bytes.length }), stat: async () => ({ size: bytes.length }) },
+      picker: { DocumentViewPicker: class { select() { return [uri + 'chapter.pdf']; } } },
+      coursewareFileName: path => path.split('/').at(-1),
+      documentDataSha256: () => hash, VerifiedBoardPdf, pdfBoardPage, pdfBoardTransform,
+      util: { generateRandomUUID: () => 'test', Base64Helper: class {
+        encodeToStringSync(data) { return Buffer.from(data).toString('base64'); }
+      } }
+    });
+    Object.assign(p, {
+      restoreCoursewareBundle: async () => stored,
+      detachCoursewareRecovery: discard => detached.push(discard),
+      boardArea: () => ({ width: 600, height: 480, top: 40 }),
+      renderBoardPdfImage: async () => { renders++; return Uint8Array.from([0xff, 0xd8, 0xff, 0xd9]); },
+      isWord: () => false, isPresentation: () => false,
+      boardPdfBridge: {
+        prepareBoardPdfPages: async () => true,
+        takeBoardPdfPage: async () => new Uint8Array(bytes),
+        validateBoardPdfPage: async () => { validations++; return true; },
+        discard: async () => {}
+      }
+    });
+    p.settings.behavior.isAutoSaveStrokesInPowerPoint = true;
+    p.openBoard();
+    p.toggleSideBoard();
+    const side = p.sideBoard;
+    const original = side.Current;
+    await p.openCourseware(false, null, side);
+    assert.equal(p.pdfOrganizerImportOnly, true);
+    assert.equal(p.pdfOrganizerOpen, true);
+    assert.equal(p.autoSaveCourseware(), false);
+    if (action === 'back') p.closePageOrganizer();
+    else await p.importPdfPages([1], [0, 0]);
+    assert.deepEqual(detached, [false]);
+    assert.equal(p.mode, 'board');
+    assert.equal(p.board, side);
+    assert.equal(p.sideBoardOpen, true);
+    assert.equal(p.mainBoard.PageCount, 1);
+    assert.equal(side.Pages[0], original);
+    assert.equal(p.pdfOrganizerImportOnly, false);
+    if (action === 'insert') {
+      assert.equal(side.PageCount, 2);
+      assert.equal(side.CurrentIndex, 1);
+      assert.equal(side.Current.Document.Count, 1);
+      assert.equal(side.Current.Images[0].PdfSource.Sha256, hash);
+      assert.equal(side.Current.Images[0].Data, '/9j/2Q==');
+      assert.equal(renders, 1);
+      assert.equal(validations, 1);
+    } else assert.equal(side.PageCount, 1);
+  });
 }
 
 test('board page cards preserve negative coordinates, visible ink, large object fallbacks and bounded work', () => {

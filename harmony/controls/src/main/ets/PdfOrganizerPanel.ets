@@ -82,6 +82,7 @@ export struct PdfOrganizerPanel {
   private dragRemove: boolean = false;
   @Prop office: boolean = false;
   @Prop startEditing: boolean = false;
+  @Prop importOnly: boolean = false;
   @Prop shortWindow: boolean = false;
   @Prop count: number = 0;
   @Prop busy: boolean = false;
@@ -109,7 +110,7 @@ export struct PdfOrganizerPanel {
     this.keyboardMode = this.getUIContext().getKeyboardAvoidMode();
     this.getUIContext().setKeyboardAvoidMode(KeyboardAvoidMode.RESIZE_WITH_CARET);
     this.plan = new PdfPagePlan(this.count, this.current);
-    this.editing = this.office || this.startEditing;
+    this.editing = this.importOnly || this.office || this.startEditing;
     this.resizeGrid();
   }
 
@@ -176,7 +177,7 @@ export struct PdfOrganizerPanel {
       this.outputOpen = false;
     } else if (this.typing) this.stopInput();
     else if (this.showRange) this.showRange = false;
-    else if (this.showOutline || (this.editing && !this.startEditing && !this.office)) this.tabTo(0);
+    else if (this.showOutline || (this.editing && !this.startEditing && !this.office && !this.importOnly)) this.tabTo(0);
     else this.tabTo(-1);
   }
 
@@ -290,12 +291,13 @@ export struct PdfOrganizerPanel {
   private TitleRow() {
     Row({ space: 4 }) {
       this.ActionIcon(WindowsGlyph.Back, t('dialogs.common.back'), () => true, () => this.stepBack())
-      if (this.office || !this.small()) {
-        Text(this.office ? t('board.more.pageManagement') : t('modules.pdf.organizer.title'))
+      if (this.importOnly || this.office || !this.small()) {
+        Text(this.importOnly ? t('board.file.insertPdf') : this.office ? t('board.more.pageManagement') :
+          t('modules.pdf.organizer.title'))
           .fontSize(18).fontWeight(FontWeight.Medium).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
           .fontColor(themeTokens(this.dark).textPrimary).layoutWeight(1)
       }
-      if (!this.office) {
+      if (!this.office && !this.importOnly) {
         Row() {
           this.Segment(0, t('modules.pdf.sidebar.tabPages'), () => !this.editing && !this.showOutline)
           this.Segment(1, t('modules.pdf.sidebar.tabOutline'), () => this.showOutline)

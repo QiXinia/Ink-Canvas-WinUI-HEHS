@@ -252,7 +252,7 @@ import { coursewareDataFingerprint, documentDataSha256 } from '@inkcanvas/platfo
 import { PdfInkWriteRecord, pdfInkTransform, restorePdfPages, transformPdfInk } from './PdfEditableInk';
 import { encodePdfInk, MAX_BOARD_BYTES, StrokeAttributes } from '@inkcanvas/core';
 import { pdfBoardPage, pdfBoardTransform } from './PdfBoardImport';
-import { BoardPdfTileCache, renderBoardPdfPreview, withIsolatedBoardPdf } from './BoardPdfRuntime';
+import { BoardPdfTileCache, withIsolatedBoardPdf } from './BoardPdfRuntime';
 import { boardPdfTile } from './BoardPdfViewport';
 import { DesktopMcpServer, DESKTOP_MCP_ENDPOINT } from '@inkcanvas/platform';
 import {
@@ -687,6 +687,7 @@ struct Index {
   private pendingPdfKey: string = '';
   private pendingPdfName: string = '';
   private pendingPdfOriginal: SourceDocument | null = null;
+  private pendingPdfInsertTarget: BoardDocument | null = null;
   private openedPdfPassword: string = '';
   private annotateView: Matrix3x2 = identityMatrix();
   // D8：课件源 PDF 沙箱路径（保存批注 PDF 用）。
@@ -835,6 +836,7 @@ struct Index {
   @State pdfOrganizerOpen: boolean = false;
   @State pdfOrganizerBack: number = 0;
   @State pdfOrganizerEditing: boolean = false;
+  @State private pdfOrganizerImportOnly: boolean = false;
   @State writingFocus: boolean = false;
   @State writingPages: boolean = false;
   @State writingActions: boolean = false;
@@ -1331,7 +1333,7 @@ struct Index {
 
   private toolAvailable(id: string): boolean {
     if (this.blockedPluginTools?.includes(id)) return false;
-    if (id === 'exportBoardPdf' || id === 'exportBoardPng') return this.boardOpen && !this.boardFileBusy;
+    if (id === 'exportBoardPdf' || id === 'exportBoardPng' || id === 'insertPdf') return this.boardOpen && !this.boardFileBusy;
     if (this.mode !== 'courseware' || this.coursewareKind !== 'pdf') return true;
     if (isInkEditingCommand(id)) return this.pdfCanAnnotate;
     if (id === 'shareCanvas' || id === 'screenshot') return this.pdfCanCopy;
@@ -3263,9 +3265,10 @@ struct Index {
             dark: this.dark, useIconFont: this.iconFontReady, backSignal: this.pdfOrganizerBack,
             viewWidth: this.windowWidth, viewHeight: this.windowHeight,
             count: this.coursewareCount, busy: this.pdfExportBusy,
-            canOrganize: this.coursewareKind !== 'pdf' || this.pdfCanOrganize,
+            canOrganize: !this.pdfOrganizerImportOnly && (this.coursewareKind !== 'pdf' || this.pdfCanOrganize),
             canImport: this.coursewareKind !== 'pdf' || this.pdfCanCopy,
-            office: this.coursewareKind !== 'pdf', startEditing: this.pdfOrganizerEditing, shortWindow: this.windowHeight < 480,
+            office: this.coursewareKind !== 'pdf', startEditing: this.pdfOrganizerEditing,
+            importOnly: this.pdfOrganizerImportOnly, shortWindow: this.windowHeight < 480,
             current: this.coursewareIndex, progress: this.pdfImportProgress,
             onImport: (pages: number[], rotations: number[]) => { void this.importPdfPages(pages, rotations); },
             onCancelImport: () => { this.pdfImportCancelled = true; },
@@ -3273,7 +3276,7 @@ struct Index {
             loadOutline: () => this.pdfSource.outline(),
             onNavigate: (index: number) => { this.pdfOrganizerOpen = false; void this.showCoursewarePage(index); },
             onExport: (order: number[], rotations: number[]) => this.saveAnnotatedCoursewarePdf(order, rotations),
-            onClose: () => { this.pdfOrganizerOpen = false; }
+            onClose: () => this.closePageOrganizer()
           })
         }.width('100%').height('100%').backgroundColor('#33000000').zIndex(20).onClick(() => {})
       }
@@ -4147,6 +4150,9 @@ struct Index {
             this.ToolEntry(t('dialogs.common.export') + ' PDF…', 'exportBoardPdf')
             this.ToolEntry(t('modules.infinite.command.exportContentPng'), 'exportBoardPng')
             this.ToolEntry(t('app.menu.saveUink'), 'saveUink')
+            this.ToolEntry(t('board.more.insertImage'), 'insertImage')
+            this.ToolEntry(t('board.file.insertPdf'), 'insertPdf')
+            this.ToolEntry(t('board.file.insertVideo'), 'insertVideo')
           }
           if (this.mode === 'courseware') {
             if (this.coursewareKind !== 'pdf' || this.pdfCanAnnotate) {
@@ -5898,12 +5904,24 @@ struct Index {
   }
 
   private async prepareVectorBoardPages(input: string, pages: number[]): Promise<number> {
-    if (!input || this.openedPdfPassword.length > 0 || !this.pdfSource.canCopy || !this.pdfSource.allowsRecovery(input)) return 0;
+    if (!input || this.openedPdfPassword.length > 0 || !this.pdfSource.canCopy || !this.pdfSource.allowsRecovery(input)) {
+      this.traceBoardPdfImport('restricted');
+      return 0;
+    }
     const size = (await fileIo.stat(input)).size;
-    if (size <= 0 || size > MAX_PDF_DOCUMENT) return 0;
+    if (size <= 0 || size > MAX_PDF_DOCUMENT) {
+      this.traceBoardPdfImport('size-limit');
+      return 0;
+    }
     this.boardPdfRendererMounted = true;
-    if (size > MAX_DOCUMENT) return size;
-    return await this.boardPdfBridge.prepareBoardPdfPages(input, pages) ? size : 0;
+    if (size > MAX_DOCUMENT) {
+      this.traceBoardPdfImport('prepare-native', pages.length);
+      return size;
+    }
+    this.traceBoardPdfImport('prepare-web', pages.length);
+    if (await this.boardPdfBridge.prepareBoardPdfPages(input, pages)) return size;
+    this.traceBoardPdfImport('prepare-rejected');
+    return 0;
   }
 
   private async vectorBoardPage(path: string, length: number, page: number, budget: number,
@@ -5918,16 +5936,27 @@ struct Index {
           const ready = await this.boardPdfBridge.prepareBoardPdfPages(isolated, [0]);
           return ready ? await this.boardPdfBridge.takeBoardPdfPage(0, limit) : null;
         }) : await this.boardPdfBridge.takeBoardPdfPage(page, limit);
-      if (bytes === null || this.pdfImportCancelled || this.scanBackground) return undefined;
+      if (this.pdfImportCancelled || this.scanBackground) return undefined;
+      if (bytes === null) {
+        this.traceBoardPdfImport('extract-rejected');
+        return undefined;
+      }
       const sha256 = await documentDataSha256(bytes);
       const saved = known.get(sha256);
       if (saved !== undefined && saved.Bytes.length === bytes.length) return saved;
       const source = await VerifiedBoardPdf.verify(bytes, sha256, async (data: Uint8Array): Promise<boolean> =>
         this.boardPdfBridge.validateBoardPdfPage(data));
+      this.traceBoardPdfImport(source === null ? 'validate-rejected' : 'validated');
       return source ?? undefined;
     } catch {
+      this.traceBoardPdfImport('extract-failed');
       return undefined;
     }
+  }
+
+  private traceBoardPdfImport(stage: string, count: number = 0): void {
+    if (DEBUG && this.boardPdfDiagnostics) hilog.info(0, 'InkCanvasBoardPdf',
+      'stage=import-%{public}s count=%{public}d', stage, count);
   }
 
   private async releaseBoardPdfBridge(): Promise<void> {
@@ -5947,7 +5976,9 @@ struct Index {
       promptAction.showToast({ message: t('modules.pdf.status.readOnly') });
       return;
     }
-    const remaining = BoardDocument.MAX_PAGES - this.board.PageCount;
+    const insertOnly = this.pdfOrganizerImportOnly;
+    const destination = insertOnly && this.coursewareFromSideBoard && this.sideBoard !== null ? this.sideBoard : this.board;
+    const remaining = BoardDocument.MAX_PAGES - destination.PageCount;
     if (remaining <= 0 || selected.length > remaining) {
       promptAction.showToast({ message: t(remaining <= 0 ? 'modules.pdf.module.boardFull' : 'modules.pdf.pageRange.exceedsCapacity') });
       return;
@@ -5959,7 +5990,7 @@ struct Index {
     }
     this.controller.FlushTouchLift();
     const autoSave = this.autoSaveCourseware();
-    if (this.wordDirty || (!autoSave && this.courseware.changedOutside(selected))) {
+    if (!insertOnly && (this.wordDirty || (!autoSave && this.courseware.changedOutside(selected)))) {
       this.coursewareBusy = true;
       try { if (!await this.confirmLeavingCourseware()) return; }
       finally { this.coursewareBusy = false; }
@@ -5983,7 +6014,10 @@ struct Index {
       const input = this.coursewareSourcePath;
       let vectorInput = 0;
       if (extractVectors && vectorBudget > 0) {
-        try { vectorInput = await this.prepareVectorBoardPages(input, selected); } catch {}
+        try { vectorInput = await this.prepareVectorBoardPages(input, selected); }
+        catch { this.traceBoardPdfImport('prepare-failed'); }
+      } else if (extractVectors) {
+        this.traceBoardPdfImport('budget-limit');
       }
       const encoder = new util.Base64Helper();
       for (const page of selected) {
@@ -5991,25 +6025,19 @@ struct Index {
         const frame = office ? await this.officeSource.jpeg(page) : null;
         const size = frame === null ? this.pdfPageSizes[page] : [1000, 1000 * frame.height / frame.width];
         const transform = pdfBoardTransform(size[0], size[1], rotations[page] ?? 0, area.width, area.height, area.top);
-        let vector = await this.vectorBoardPage(input, vectorInput, page,
+        const vector = await this.vectorBoardPage(input, vectorInput, page,
           Math.min(vectorBudget, budget - importedVectorBytes), vectors);
-        let preview: Uint8Array | null = null;
-        if (vector !== undefined && !this.pdfImportCancelled) {
-          preview = await renderBoardPdfPreview(vector, getContext(this).cacheDir);
-          const extra = vectors.has(vector.Sha256) ? 0 : vector.Bytes.length;
-          if (preview === null || preview.byteLength > budget) {
-            vector = undefined;
-            preview = null;
-          } else if (extra > 0) {
-            importedVectorBytes += extra;
-            vectorBudget -= extra;
-            vectors.set(vector.Sha256, vector);
-            importedVectors.add(vector.Sha256);
-          }
+        if (vector !== undefined && !vectors.has(vector.Sha256)) {
+          importedVectorBytes += vector.Bytes.length;
+          vectorBudget -= vector.Bytes.length;
+          vectors.set(vector.Sha256, vector);
+          importedVectors.add(vector.Sha256);
         }
-        if (this.pdfImportCancelled) return;
-        const bytes = preview ?? (frame === null ? new Uint8Array(await this.renderBoardPdfImage(page)) : frame.data);
-        if (this.pdfImportCancelled) return;
+        if (this.pdfImportCancelled || this.scanBackground) return;
+        // The reader already displays this authorized page with editable ink removed from its raster.
+        // It supplies the compatibility preview even if the system cannot render the sanitized copy.
+        const bytes = frame === null ? new Uint8Array(await this.renderBoardPdfImage(page)) : frame.data;
+        if (this.pdfImportCancelled || this.scanBackground) return;
         budget -= bytes.byteLength;
         if (budget < 0) throw new Error(t('modules.pdf.module.importTooLarge'));
         if (bytes.byteLength === 0) throw new Error(t('app.pdf.renderPageFailed'));
@@ -6035,9 +6063,11 @@ struct Index {
           }
         }
       }
-      if (this.pdfImportCancelled || (autoSave && !this.saveCoursewareBundle())) return;
-      inserted = this.board.insertPagesAfterCurrent(prepared);
+      if (this.pdfImportCancelled || this.scanBackground || (autoSave && !this.saveCoursewareBundle())) return;
+      inserted = destination.insertPagesAfterCurrent(prepared);
       if (!inserted) throw new Error(t('modules.pdf.module.importFailed'));
+      if (!office) this.traceBoardPdfImport('attached', prepared.filter((page: BoardPageInput): boolean =>
+        page.Images[0].PdfSource !== undefined).length);
     } catch (error) {
       if (!this.pdfImportCancelled) promptAction.showToast({ message: (error as Error).message || t('modules.pdf.module.importFailed') });
     } finally {
@@ -6046,8 +6076,8 @@ struct Index {
       this.pdfExportBusy = false;
     }
     if (inserted) {
-      this.exitCourseware(false, true);
-      this.openBoard();
+      this.exitCourseware(false, true, insertOnly);
+      if (!insertOnly) this.openBoard();
     }
   }
 
@@ -6281,7 +6311,7 @@ struct Index {
   }
 
   private autoSaveCourseware(): boolean {
-    return this.mode === 'courseware' && this.settings.behavior.isAutoSaveStrokesInPowerPoint &&
+    return this.mode === 'courseware' && !this.pdfOrganizerImportOnly && this.settings.behavior.isAutoSaveStrokesInPowerPoint &&
       this.coursewareRecovery?.writable === true && !this.wordDirty && !this.coursewarePrivate;
   }
 
@@ -9735,11 +9765,19 @@ struct Index {
     return unchanged;
   }
 
-  private async openCourseware(external: boolean = false, incoming: IncomingCourseware | null = null): Promise<void> {
+  private async openCourseware(external: boolean = false, incoming: IncomingCourseware | null = null,
+    insertTarget: BoardDocument | null = null): Promise<void> {
     this.controller.FlushTouchLift();
     const storage = this.storage;
     if (storage === null || this.coursewareBusy || this.presentationWindowChanging ||
       this.coursewarePasswordOpen || this.pdfExportBusy) return;
+    if (insertTarget !== null) {
+      if (!this.boardOpen || this.board !== insertTarget || this.mode !== 'board') return;
+      if (insertTarget.PageCount >= BoardDocument.MAX_PAGES) {
+        promptAction.showToast({ message: t('modules.pdf.module.boardFull') });
+        return;
+      }
+    }
     if (!external && (this.writingInProgress() || this.boardFileBusy)) {
       promptAction.showToast({ message: t('modules.other.visualizer.export.boardBusy') });
       return;
@@ -9758,12 +9796,13 @@ struct Index {
       const context = getContext(this) as common.UIAbilityContext;
       const uris = incoming !== null ? [incoming.uri] : await new picker.DocumentViewPicker(context).select({
         maxSelectNumber: 1,
-        fileSuffixFilters: [t('dialogs.picker.coursewareFilter')]
+        fileSuffixFilters: insertTarget !== null ? ['.pdf'] : [t('dialogs.picker.coursewareFilter')]
       });
       if (uris.length === 0) return;
       let name = incoming === null ? coursewareFileName(uris[0]) : incomingFileLabel(JSON.stringify(incoming));
       const ext = incoming?.format ?? name.split('.').pop()?.toLowerCase() ?? '';
       if (incoming !== null && !name.toLowerCase().endsWith('.' + ext)) name += '.' + ext;
+      if (insertTarget !== null && !name.toLowerCase().endsWith('.pdf')) throw new Error(t('app.pdf.openInvalid'));
       if (ext !== 'pdf' && !OFFICE_TYPES.includes(ext)) {
         throw new Error(t('dialogs.toast.chooseCoursewareType'));
       }
@@ -9781,7 +9820,7 @@ struct Index {
       const fingerprint = await importCoursewareFile(uris[0], path, true, ext === 'pdf' ? MAX_PDF_DOCUMENT : MAX_DOCUMENT, original);
       if (this.openingDocumentCancelled || (this.mode === 'courseware' && fingerprint === this.coursewareKey)) return;
       if (ext === 'pdf') {
-        keepFile = await this.openPdfCourseware(path, fingerprint, name, '', original);
+        keepFile = await this.openPdfCourseware(path, fingerprint, name, '', original, insertTarget);
       } else {
         this.officeRendererMounted = true;
         const allow = await allowsOfficeRecovery(path, ext);
@@ -9857,7 +9896,7 @@ struct Index {
   }
 
   private async openPdfCourseware(path: string, fingerprint: string, name: string, password: string,
-    original: SourceDocument | null): Promise<boolean> {
+    original: SourceDocument | null, insertTarget: BoardDocument | null = null): Promise<boolean> {
     let local = password.length > 0 || fileIo.statSync(path).size > MAX_DOCUMENT ||
       !canIUse('SystemCapability.OfficeService.PDFService.Core');
     while (true) {
@@ -9869,7 +9908,7 @@ struct Index {
         const retryInLocal = !local && (status === PdfOpenResult.Unavailable || status === PdfOpenResult.Invalid ||
           (status === PdfOpenResult.Opened && !source.allowsRecovery(path)));
         if (!retryInLocal) {
-          const accepted = await this.loadPdfCourseware(source, status, path, fingerprint, name, password, original);
+          const accepted = await this.loadPdfCourseware(source, status, path, fingerprint, name, password, original, insertTarget);
           if (accepted !== null) return accepted;
         }
       } finally {
@@ -9880,12 +9919,13 @@ struct Index {
   }
 
   private async loadPdfCourseware(source: CoursewarePdfSource, status: PdfOpenResult, path: string, fingerprint: string, name: string,
-    password: string, original: SourceDocument | null): Promise<boolean | null> {
+    password: string, original: SourceDocument | null, insertTarget: BoardDocument | null = null): Promise<boolean | null> {
     if (status === PdfOpenResult.PasswordRequired) {
       this.pendingPdfPath = path;
       this.pendingPdfKey = fingerprint;
       this.pendingPdfName = name;
       this.pendingPdfOriginal = original;
+      this.pendingPdfInsertTarget = insertTarget;
       this.coursewarePasswordError = this.coursewarePasswordOpen;
       this.coursewarePasswordOpen = true;
       return true;
@@ -9894,6 +9934,7 @@ struct Index {
       throw new Error(status === PdfOpenResult.Unavailable ? t('app.pdf.renderServiceUnavailable') : t('app.pdf.openInvalid'));
     }
     this.coursewarePasswordError = false;
+    if (insertTarget !== null && !source.canCopy) throw new Error(t('modules.pdf.status.readOnly'));
     let sourcePath = path;
     let imageMap: image.PixelMap | null = null;
     let accepted = false;
@@ -9942,9 +9983,10 @@ struct Index {
         throw new Error(t('app.pdf.renderPageFailed'));
       }
       if (!this.canReplaceCourseware()) return false;
+      if (insertTarget !== null && (!this.boardOpen || this.mode !== 'board' || this.board !== insertTarget)) return false;
 
       this.openingDocumentName = '';
-      this.startCourseware(archive, count, index, name, 'pdf', !allow, imageMap, source.canAnnotate);
+      this.startCourseware(archive, count, index, name, 'pdf', !allow, imageMap, source.canAnnotate, insertTarget === null);
       accepted = true;
       this.pdfSource = source;
       this.pdfCanAnnotate = source.canAnnotate;
@@ -9961,6 +10003,10 @@ struct Index {
         this.selectedId = 'mouse';
       }
       this.pdfPageSizes = sizes;
+      if (insertTarget !== null) {
+        this.pdfOrganizerImportOnly = true;
+        this.pdfOrganizerOpen = true;
+      }
       if (this.officeRendererMounted) await this.officeSource.close();
       return true;
     } finally {
@@ -10019,7 +10065,7 @@ struct Index {
     this.coursewareBusy = true;
     try {
       const accepted = await this.openPdfCourseware(this.pendingPdfPath, this.pendingPdfKey, this.pendingPdfName,
-        this.coursewarePassword, this.pendingPdfOriginal);
+        this.coursewarePassword, this.pendingPdfOriginal, this.pendingPdfInsertTarget);
       if (!this.coursewarePasswordError) {
         if (accepted) this.pendingPdfPath = '';
         this.cancelCoursewarePassword();
@@ -10040,6 +10086,7 @@ struct Index {
     this.pendingPdfKey = '';
     this.pendingPdfName = '';
     this.pendingPdfOriginal = null;
+    this.pendingPdfInsertTarget = null;
     this.coursewarePassword = '';
     this.coursewarePasswordOpen = false;
     this.coursewarePasswordError = false;
@@ -10050,13 +10097,14 @@ struct Index {
   }
 
   private startCourseware(archive: CoursewareRecovery, count: number, index: number,
-    name: string, kind: string, protectedSource: boolean, bitmap: image.PixelMap, canAnnotate: boolean = true): void {
+    name: string, kind: string, protectedSource: boolean, bitmap: image.PixelMap, canAnnotate: boolean = true,
+    activateRecovery: boolean = true): void {
     this.resetOfficePage();
     this.closePdfSearch();
     this.pdfOrganizerOpen = false;
     this.clearPdfReading();
     if (this.mode === 'courseware') {
-      this.detachCoursewareRecovery(true);
+      this.detachCoursewareRecovery(!this.pdfOrganizerImportOnly);
       this.pdfSource.close();
       this.deleteImportedPdf(this.coursewareSourcePath);
       this.coursewareSourcePath = '';
@@ -10073,7 +10121,8 @@ struct Index {
     const session = archive.session;
     if (session.PageCount === 0) session.open(count);
     session.goto(index);
-    archive.activate();
+    this.pdfOrganizerImportOnly = false;
+    if (activateRecovery) archive.activate();
     this.coursewareRecovery = archive;
     this.coursewareRecoveryWarning = false;
     this.checkpointNoticePending = false;
@@ -10087,7 +10136,7 @@ struct Index {
     this.mode = 'courseware';
     this.applyInkColor();
     this.pptActive = true;
-    if (canAnnotate && (archive.unavailable || !archive.writable)) this.notifyRecoveryFailure();
+    if (activateRecovery && canAnnotate && (archive.unavailable || !archive.writable)) this.notifyRecoveryFailure();
     this.controller.BindDocument(session.Current, kind === 'pdf' ? null : session.CurrentOfficeHistory);
     this.controller.Palm.PptGestureEligible = this.settings.behavior.isEnableFingerGestureSlideShowControl;
     this.applyGestures();
@@ -10426,7 +10475,8 @@ struct Index {
     this.writingActions = false;
     this.paletteOpen = false;
     this.shapeOpen = false;
-    this.detachCoursewareRecovery(true);
+    this.detachCoursewareRecovery(!this.pdfOrganizerImportOnly);
+    this.pdfOrganizerImportOnly = false;
     this.replacingSession = null;
     this.coursewareKey = '';
     this.coursewarePrivate = false;
@@ -11181,6 +11231,11 @@ struct Index {
     this.stopDocumentScroll();
     this.pdfOrganizerEditing = edit && (this.coursewareKind !== 'pdf' || this.pdfCanCopy || this.pdfCanOrganize);
     this.pdfOrganizerOpen = true;
+  }
+
+  private closePageOrganizer(): void {
+    if (this.pdfOrganizerImportOnly) this.exitCourseware(false, true, true);
+    else this.pdfOrganizerOpen = false;
   }
 
   private async loadPdfThumbnail(index: number, maxSide: number = 204): Promise<image.PixelMap | null> {
@@ -12634,6 +12689,8 @@ struct Index {
       this.cycleBoardBackground();
     } else if (id === 'insertImage') {
       this.insertBoardImage();
+    } else if (id === 'insertPdf') {
+      void this.openCourseware(false, null, this.board);
     } else if (id === 'insertVideo') {
       this.insertBoardVideo();
     } else if (id === 'save') {
@@ -12814,6 +12871,10 @@ struct Index {
   }
 
   private handleAction(id: string, confirmed: boolean = false): void {
+    if (this.boardOpen && (id === 'insertImage' || id === 'insertPdf' || id === 'insertVideo')) {
+      this.handleBoardCommand(id);
+      return;
+    }
     if (this.mode === 'courseware' && (this.coursewareBusy || this.coursewarePasswordOpen || this.pdfExportBusy)) return;
     if (!this.toolAvailable(id)) return;
     if (id === 'inkCast') {

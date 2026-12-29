@@ -12,7 +12,13 @@ import type { BoardPdfTile } from './BoardPdfViewport';
 
 enum PdfTileStage {
   Requested = 'tile-requested',
-  Failed = 'tile-failed',
+  Copying = 'source-copy',
+  Queued = 'task-created',
+  Returned = 'task-returned',
+  CopyFailed = 'source-copy-failed',
+  TaskCreateFailed = 'task-create-failed',
+  TaskRunFailed = 'task-execute-failed',
+  TileFailed = 'tile-failed',
   Stale = 'tile-stale'
 }
 
@@ -22,16 +28,30 @@ function pdfTileTrace(enabled: boolean, stage: PdfTileStage, width: number = 0, 
 }
 
 @Concurrent
-async function paintPdfTile(path: string, left: number, top: number, right: number, bottom: number,
+async function paintPdfTile(path: string, bytes: ArrayBuffer, left: number, top: number, right: number, bottom: number,
   width: number, height: number, diagnostics: boolean): Promise<image.PixelMap | null> {
   const trace = (stage: string, width: number, height: number, code: number = 0): void => {
     if (DEBUG && diagnostics) hilog.info(0, 'InkCanvasBoardPdf',
       'stage=%{public}s width=%{public}d height=%{public}d code=%{public}d', stage, width, height, code);
   };
-  const pdf = new pdfService.PdfDocument();
+  trace('worker-entered', width, height);
+  let pdf: pdfService.PdfDocument | null = null;
+  let failure = 'scratch-failed';
   try {
     if (taskpool.Task.isCanceled()) return null;
+    trace('scratch-write', width, height);
+    const file = fileIo.openSync(path, fileIo.OpenMode.CREATE | fileIo.OpenMode.WRITE_ONLY | fileIo.OpenMode.TRUNC);
+    try {
+      if (fileIo.writeSync(file.fd, bytes) !== bytes.byteLength) {
+        trace('scratch-incomplete', width, height);
+        return null;
+      }
+    } finally { fileIo.closeSync(file); }
+    trace('scratch-ready', width, height);
+    if (taskpool.Task.isCanceled()) return null;
+    failure = 'native-failed';
     trace('native-opening', width, height);
+    pdf = new pdfService.PdfDocument();
     const status = pdf.loadDocument(path);
     if (status !== pdfService.ParseResult.PARSE_SUCCESS || pdf.getPageCount() !== 1 || pdf.isEncrypted(path)) {
       trace('native-rejected', width, height, status);
@@ -50,7 +70,7 @@ async function paintPdfTile(path: string, left: number, top: number, right: numb
       matrix.rotate = 0;
       const pixels = page.getAreaPixelMap(matrix, width, height, false, false);
       try {
-        const size = (await pixels.getImageInfo()).size;
+        const size = pixels.getImageInfoSync().size;
         trace('native-size', size.width, size.height);
         // Native versions may round the bitmap dimensions. The PDF region is
         // still the same, provided the aspect ratio and pixel budget agree.
@@ -67,41 +87,9 @@ async function paintPdfTile(path: string, left: number, top: number, right: numb
     } finally { page.release(); }
   } catch (error) {
     const code = (error as BusinessError).code;
-    trace('tile-failed', width, height, Number.isInteger(code) ? code : 0);
+    trace(failure, width, height, Number.isInteger(code) ? code : 0);
     return null;
-  } finally { pdf.releaseDocument(); }
-}
-
-@Concurrent
-async function paintPdfPreview(path: string): Promise<image.PixelMap | null> {
-  const pdf = new pdfService.PdfDocument();
-  try {
-    if (taskpool.Task.isCanceled() || pdf.loadDocument(path) !== pdfService.ParseResult.PARSE_SUCCESS ||
-      pdf.getPageCount() !== 1 || pdf.isEncrypted(path)) return null;
-    const page = pdf.getPage(0);
-    try {
-      const matrix = new pdfService.PdfMatrix();
-      const width = page.getWidth();
-      const height = page.getHeight();
-      if (![width, height].every((value: number) => Number.isFinite(value) && value > 0 && value <= 100000)) return null;
-      const scale = Math.min(2, 1800 / Math.max(width, height));
-      matrix.x = 0;
-      matrix.y = 0;
-      matrix.width = width;
-      matrix.height = height;
-      matrix.rotate = 0;
-      const pixels = page.getAreaPixelMap(matrix, Math.max(1, Math.round(width * scale)),
-        Math.max(1, Math.round(height * scale)), false, false);
-      try {
-        if (!taskpool.Task.isCanceled()) {
-          pixels.setTransferDetached(true);
-          return pixels;
-        }
-      } catch {}
-      await pixels.release();
-      return null;
-    } finally { page.release(); }
-  } finally { pdf.releaseDocument(); }
+  } finally { pdf?.releaseDocument(); }
 }
 
 @Concurrent
@@ -156,7 +144,7 @@ export async function withIsolatedBoardPdf(input: string, index: number, cache: 
   const page = prefix + '-page.pdf';
   try {
     await writeDocumentBytes(seed, pdfSeed());
-    const ok = await taskpool.execute(isolateBoardPdfPage, input, index, seed, page) as boolean;
+    const ok = await taskpool.execute(new taskpool.Task(isolateBoardPdfPage, input, index, seed, page)) as boolean;
     return ok ? await use(page) : null;
   } catch {
     return null;
@@ -164,22 +152,6 @@ export async function withIsolatedBoardPdf(input: string, index: number, cache: 
     await fileIo.unlink(seed).catch(() => {});
     await fileIo.unlink(page).catch(() => {});
   }
-}
-
-export async function renderBoardPdfPreview(source: VerifiedBoardPdf, cache: string): Promise<Uint8Array | null> {
-  const path = cache + '/board-pdf-' + util.generateRandomUUID() + '-preview.pdf';
-  try {
-    await writeDocumentBytes(path, source.Bytes);
-    const pixels = await taskpool.execute(paintPdfPreview, path) as image.PixelMap | null;
-    if (pixels === null) return null;
-    try {
-      const packer = image.createImagePacker();
-      try { return new Uint8Array(await packer.packToData(pixels, { format: 'image/jpeg', quality: 96 })); }
-      finally { await packer.release(); }
-    } finally { await pixels.release(); }
-  } catch {
-    return null;
-  } finally { await fileIo.unlink(path).catch(() => {}); }
 }
 
 export interface BoardPdfRenderedTile {
@@ -299,13 +271,24 @@ export class BoardPdfTileCache {
     const diagnostics = this.diagnostics?.() === true;
     const crop = demand.tile;
     pdfTileTrace(diagnostics, PdfTileStage.Requested, crop.width, crop.height);
-    const path = this.directory + '/board-pdf-' + util.generateRandomUUID() + '-render.pdf';
+    let path = '';
+    let failure = PdfTileStage.CopyFailed;
     try {
-      await writeDocumentBytes(path, demand.source.Bytes);
-      if (this.epoch !== epoch) return;
-      const task = new taskpool.Task(paintPdfTile, path, crop.left, crop.top, crop.right, crop.bottom,
+      path = this.directory + '/board-pdf-' + util.generateRandomUUID() + '-render.pdf';
+      pdfTileTrace(diagnostics, PdfTileStage.Copying);
+      // The archive can hold a view into the ZIP. Transfer an exact, independently owned copy.
+      const bytes = new Uint8Array(demand.source.Bytes.length);
+      bytes.set(demand.source.Bytes);
+      const buffer = bytes.buffer as ArrayBuffer;
+      failure = PdfTileStage.TaskCreateFailed;
+      const task = new taskpool.Task(paintPdfTile, path, buffer, crop.left, crop.top, crop.right, crop.bottom,
         crop.width, crop.height, diagnostics);
+      task.setTransferList([buffer]);
+      pdfTileTrace(diagnostics, PdfTileStage.Queued);
+      failure = PdfTileStage.TaskRunFailed;
       const pixels = await taskpool.execute(task) as image.PixelMap | null;
+      pdfTileTrace(diagnostics, PdfTileStage.Returned);
+      failure = PdfTileStage.TileFailed;
       if (this.epoch !== epoch) {
         pdfTileTrace(diagnostics, PdfTileStage.Stale);
         if (pixels !== null) this.release(pixels);
@@ -322,10 +305,10 @@ export class BoardPdfTileCache {
       } else this.release(pixels);
     } catch (error) {
       const code = (error as BusinessError).code;
-      pdfTileTrace(diagnostics, PdfTileStage.Failed, crop.width, crop.height, Number.isInteger(code) ? code : 0);
+      pdfTileTrace(diagnostics, failure, crop.width, crop.height, Number.isInteger(code) ? code : 0);
       if (this.epoch === epoch) this.failed.add(demand.source.Sha256);
     } finally {
-      await fileIo.unlink(path).catch(() => {});
+      if (path) await fileIo.unlink(path).catch(() => {});
       this.running = null;
       this.runningEpoch = -1;
       if (this.pending !== null && this.timer < 0) this.schedule();

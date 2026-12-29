@@ -309,6 +309,7 @@ export function symbolForButton(id: string, glyph: string): string {
   if (id === 'insertImage') {
     return 'picture';
   }
+  if (id === 'insertPdf') return 'doc_text';
   // 与「鼠标」按钮的 mouse 图标区分，避免主栏出现两个相同图案。
   if (id === 'clearAndMouse') {
     return 'arrow_clockwise';
@@ -388,7 +389,10 @@ export function fluentCodepointForTool(id: string): number {
   switch (id) {
     case 'laser': return WindowsGlyph.Laser;
     case 'courseware': return WindowsGlyph.Pdf;
-    case 'exportBoardPdf': return WindowsGlyph.Pdf;
+    case 'exportBoardPdf':
+    case 'insertPdf': return WindowsGlyph.Pdf;
+    case 'insertImage': return WindowsGlyph.InsertMedia;
+    case 'insertVideo': return WindowsGlyph.Video;
     case 'exportBoardPng': return WindowsGlyph.InsertMedia;
     case 'boardLibrary': return WindowsGlyph.SlideList;
     case 'saveAnnotatedPdf': case 'saveBoardPage': case 'saveBoard': case 'saveUink': case 'saveEnb': return WindowsGlyph.SaveStrokes;
