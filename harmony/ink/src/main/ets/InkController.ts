@@ -750,6 +750,7 @@ export class InkController {
   private _activeHandle: SelectionHandle = SelectionHandle.None;
   private _dragFromViewX: number = 0;
   private _dragFromViewY: number = 0;
+  private _dragPointerOffset: Point2 | null = null;
   private _viewAtDragStart: Matrix3x2 = identityMatrix();
   private _dragSnapshot: InkStroke[] | null = null;
   private _dragTargets: InkStroke[] | null = null;
@@ -1018,12 +1019,26 @@ export class InkController {
 
   /** 世界坐标选区 AABB；空选区返回 Rect.empty()。预览笔画按预览矩阵变换后再并集；元素按其定向框角点并集。 */
   get SelectionBounds(): Rect {
+    return this.selectionBounds(false);
+  }
+
+  get DisplaySelectionBounds(): Rect {
+    return this.selectionBounds(this.HasAnimatedSelection);
+  }
+
+  get HasAnimatedSelection(): boolean {
+    return this.SmartScriptMorphs.active && this.Selection.some((stroke: InkStroke): boolean =>
+      this.SmartScriptMorphs.get(stroke) !== undefined);
+  }
+
+  private selectionBounds(display: boolean): Rect {
     let result = Rect.empty();
     for (let i = 0; i < this.Selection.length; i++) {
       const stroke = this.Selection[i];
+      const displayed = display ? this.SmartScriptMorphs.get(stroke) ?? stroke : stroke;
       const bounds = this.IsPreviewStroke(stroke)
-        ? transformBounds(stroke.bounds(), this._selectionPreview)
-        : stroke.bounds();
+        ? transformBounds(displayed.bounds(), this._selectionPreview)
+        : displayed.bounds();
       result = result.union(bounds);
     }
     for (let i = 0; i < this.SelectedElements.length; i++) {
@@ -1167,7 +1182,8 @@ export class InkController {
     if (p.Kind === PointerKind.Touch && this.Palm.PenHasPriority && this.Palm.IsPenActive &&
       !(palmMode === PalmTouchMode.ParallelErase && this.Palm.isPalmContact(p.ContactWidth, p.ContactHeight))) return;
     this.Palm.onDown(p.Id, p.Kind, p.ContactWidth, p.ContactHeight);
-    if (this._tool !== InkTool.Pen || this._touches.size > 0 || this.Palm.shouldErase(p.Id, p.Kind)) {
+    if (this._tool !== InkTool.Select &&
+      (this._tool !== InkTool.Pen || this._touches.size > 0 || this.Palm.shouldErase(p.Id, p.Kind))) {
       this.SmartScriptMorphs.clear();
     }
 
@@ -1200,6 +1216,7 @@ export class InkController {
     if (this._tool === InkTool.Select) {
       if (p.Kind === PointerKind.Touch) {
         this.touchDown(p);
+        if (this._touches.size > 1) this.SmartScriptMorphs.clear();
         if (this._selectionGesture) {
           return;
         }
@@ -2793,15 +2810,22 @@ export class InkController {
     const viewPointX = p.X;
     const viewPointY = p.Y;
     this._selectionPointerId = p.Id;
+    const visualFrame = this.HasAnimatedSelection ? this.displaySelectionFrame() : null;
     let handle = this.HasSelection && !p.Control
-      ? frameHitTest(this.selectionFrame(), viewPointX, viewPointY, this.ViewTransform)
+      ? frameHitTest(visualFrame ?? this.selectionFrame(), viewPointX, viewPointY, this.ViewTransform)
       : SelectionHandle.None;
+    const hit = handle === SelectionHandle.None ? this.hitTestDrawingObject(world.X, world.Y) : null;
+    this.SmartScriptMorphs.clear();
+
+    let offset: Point2 | null = null;
+    if (visualFrame !== null && handle !== SelectionHandle.None && handle !== SelectionHandle.Move) {
+      const drawn = frameHandlePosition(visualFrame, handle, this.ViewTransform);
+      const canonical = frameHandlePosition(this.selectionFrame(), handle, this.ViewTransform);
+      offset = new Point2(canonical.X - drawn.X, canonical.Y - drawn.Y);
+    }
 
     if (handle === SelectionHandle.None) {
-      const scale = Math.sqrt(Math.abs(determinant(this.ViewTransform)));
-      const hitRadius = 6 / Math.max(0.1, scale);
       // D1：z 序统一命中（自顶向下，元素框与墨迹带宽混合；C# HitTestDrawingObject）。
-      const hit = this.hitTestDrawingObject(world.X, world.Y);
       const hitElement = hit !== null && hit.Element !== null ? hit.Element : null;
       const hitStroke = hit !== null && hit.Stroke !== null ? hit.Stroke : null;
       const additive = p.Control || p.Shift;
@@ -2857,14 +2881,15 @@ export class InkController {
     }
 
     this._activeHandle = handle;
-    this.beginElementAwareDrag(handle, viewPointX, viewPointY);
+    this.beginElementAwareDrag(handle, viewPointX, viewPointY, offset);
     this.invalidate();
   }
 
   // 选区拖拽起点公共初始化（含 G2 元素快照与累计矩阵复位）。
-  private beginElementAwareDrag(handle: SelectionHandle, viewPointX: number, viewPointY: number): void {
+  private beginElementAwareDrag(handle: SelectionHandle, viewPointX: number, viewPointY: number, offset: Point2 | null = null): void {
     this._dragFromViewX = viewPointX;
     this._dragFromViewY = viewPointY;
+    this._dragPointerOffset = offset;
     this._viewAtDragStart = cloneMatrix(this.ViewTransform);
     this._dragFrame = this.selectionFrame();
     this._dragTargets = this.Selection.slice();
@@ -2912,7 +2937,8 @@ export class InkController {
 
     const drag = frameDrag(
       this._dragFrame, this._activeHandle,
-      this._dragFromViewX, this._dragFromViewY, viewPointX, viewPointY,
+      this._dragFromViewX + (this._dragPointerOffset?.X ?? 0), this._dragFromViewY + (this._dragPointerOffset?.Y ?? 0),
+      viewPointX + (this._dragPointerOffset?.X ?? 0), viewPointY + (this._dragPointerOffset?.Y ?? 0),
       this._viewAtDragStart, constrain
     );
     // 绝对矩阵（相对拖拽起点快照），长拖拽不累计舍入误差。
@@ -2960,6 +2986,7 @@ export class InkController {
       }
     }
     this._activeHandle = SelectionHandle.None;
+    this._dragPointerOffset = null;
     this._dragSnapshot = null;
     this._dragTargets = null;
     this._dragElements = [];
@@ -3066,6 +3093,7 @@ export class InkController {
     if (this._selectionGesture || !this.HasSelection) {
       return;
     }
+    this.SmartScriptMorphs.clear();
     if (this._activeHandle !== SelectionHandle.None) {
       this.EndSelectionDrag();
     }
@@ -3169,6 +3197,7 @@ export class InkController {
     if (!this.HasSelection) {
       return;
     }
+    this.SmartScriptMorphs.clear();
     const removed = this.Selection.slice();
     const elements = this.SelectedElements.slice();
     this.Document.removeAll(removed);
@@ -3223,8 +3252,8 @@ export class InkController {
   }
 
   /** 供向量/宿主读取的选区框快照。 */
-  selectionFrameSummary(): ControllerFrameSummary {
-    const frame = this.selectionFrame();
+  selectionFrameSummary(display: boolean = false): ControllerFrameSummary {
+    const frame = display ? this.displaySelectionFrame() : this.selectionFrame();
     return {
       Bounds: [frame.Bounds.Left, frame.Bounds.Top, frame.Bounds.Right, frame.Bounds.Bottom],
       Transform: matrixToArray(frame.Transform)
@@ -3232,9 +3261,9 @@ export class InkController {
   }
 
   // Use the same frame and fixed view-space rotate offset as hit testing, including live drag previews.
-  selectionScreenHandles(): HandlePoint[] {
+  selectionScreenHandles(display: boolean = false): HandlePoint[] {
     if (!this.HasSelection) return [];
-    const frame = this.selectionFrame();
+    const frame = display ? this.displaySelectionFrame() : this.selectionFrame();
     if (frame.Bounds.isEmpty()) return [];
     const transform = multiplyMatrix(frame.Transform, this.ViewTransform);
     const width = frame.Bounds.width() * Math.hypot(transform.M11, transform.M12);
@@ -3248,6 +3277,10 @@ export class InkController {
       handles.push({ X: point.X, Y: point.Y });
     }
     return handles;
+  }
+
+  private displaySelectionFrame(): OrientedFrame {
+    return this.HasAnimatedSelection ? new OrientedFrame(this.selectionBounds(true), identityMatrix()) : this.selectionFrame();
   }
 
   private selectionFrame(): OrientedFrame {
@@ -3508,7 +3541,7 @@ export class InkController {
         }
       }
       if (item.Stroke !== null && item.Stroke.InkLayerIndex === this.ActiveInkLayer) {
-        const stroke = item.Stroke;
+        const stroke = this.SmartScriptMorphs.get(item.Stroke) ?? item.Stroke;
         const bounds = stroke.bounds().inflate(radius);
         if (bounds.contains(worldX, worldY)
           && stroke.distanceTo(worldX, worldY) <= radius + stroke.Attributes.BaseWidth / 2) {
@@ -3663,6 +3696,7 @@ export class InkController {
       if (resize || !updated.Color.equals(current.Color)) changed = true;
     }
     if (!changed) return;
+    this.SmartScriptMorphs.clear();
     const apply = (attributes: StrokeAttributes[], undo: boolean): void => {
       for (let i = 0; i < targets.length; i++) {
         targets[i].Attributes.Color = attributes[i].Color;
@@ -3684,6 +3718,7 @@ export class InkController {
     if (!this.HasSelection) {
       return;
     }
+    this.SmartScriptMorphs.clear();
     const strokes = this.Selection.slice();
     const elements = this.SelectedElements.slice();
     const beforeFrame = this.selectionFrame();

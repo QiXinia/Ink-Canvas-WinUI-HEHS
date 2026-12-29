@@ -682,6 +682,7 @@ struct Index {
   @StorageProp('inkcanvasSmartScriptFrames') @Watch('smartScriptFramesChanged') smartScriptFrames: boolean = false;
   private smartScriptFrameDiagnostics: SmartScriptFrameDiagnostics | null = null;
   private smartScriptPosePainted: boolean = false;
+  private animatedSelectionToolbar: boolean = false;
   private smartScriptPaintDocument: InkDocument | null = null;
   private smartScriptPaintView: number[] = [];
   private smartScriptRepaintOnShow: boolean = false;
@@ -7023,7 +7024,7 @@ struct Index {
 
   // G3 选区工具条放置：选区 AABB → 视图矩形 → FloatingToolbarLayout 候选评分（G16）。
   private updateSelectionToolbarPosition(): void {
-    const bounds = this.controller.SelectionBounds;
+    const bounds = this.boardOpen ? this.controller.DisplaySelectionBounds : this.controller.SelectionBounds;
     if (bounds.isEmpty()) {
       this.selectionToolbarOpen = false;
       return;
@@ -9108,14 +9109,17 @@ struct Index {
     const previewCommands = previews.map((stroke: InkStroke) => sceneCommandForStroke(stroke));
     // F3：框选橡皮筋（视图 DIP 矩形；命中与选择结果仍由控制器负责）。
     const marquee = this.controller.MarqueeBounds;
+    const animatedSelection = this.boardOpen && this.controller.HasAnimatedSelection;
+    if (this.selectionToolbarOpen && (animatedSelection || this.animatedSelectionToolbar)) this.updateSelectionToolbarPosition();
+    this.animatedSelectionToolbar = animatedSelection;
     let selection: SceneSelectionInput | null = null;
     if (this.controller.HasSelection) {
-      const frame = this.controller.selectionFrameSummary();
+      const frame = this.controller.selectionFrameSummary(animatedSelection);
       const b = frame.Bounds;
       const m = frame.Transform;
       selection = {
         Left: b[0], Top: b[1], Right: b[2], Bottom: b[3],
-        RotationRadians: Math.atan2(m[1], m[0]), ScreenHandles: this.controller.selectionScreenHandles()
+        RotationRadians: Math.atan2(m[1], m[0]), ScreenHandles: this.controller.selectionScreenHandles(animatedSelection)
       };
     }
     if (!hiddenInk && this.pdfReading !== null) {
