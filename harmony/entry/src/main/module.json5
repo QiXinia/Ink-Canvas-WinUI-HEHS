@@ -92,7 +92,10 @@
               { "scheme": "file", "type": "org.openxmlformats.presentationml.presentation", "linkFeature": "FileOpen" },
               { "scheme": "file", "type": "com.microsoft.powerpoint.pps", "linkFeature": "FileOpen" },
               { "scheme": "file", "type": "org.openxmlformats.presentationml.slideshow", "linkFeature": "FileOpen" },
-              { "scheme": "file", "type": "com.adobe.pdf", "linkFeature": "FileOpen" }
+              { "scheme": "file", "type": "com.adobe.pdf", "linkFeature": "FileOpen" },
+              { "scheme": "file", "type": "hehs.inkcanvas.qiqi.enb", "linkFeature": "FileOpen" },
+              { "scheme": "file", "type": "application/vnd.inkcanvas.enb", "linkFeature": "FileOpen" },
+              { "scheme": "file", "type": "application/x-enb", "linkFeature": "FileOpen" }
             ]
           },
           {
@@ -105,6 +108,12 @@
               { "scheme": "file", "utd": "com.microsoft.powerpoint.pps", "maxFileSupported": 1 },
               { "scheme": "file", "utd": "org.openxmlformats.presentationml.slideshow", "maxFileSupported": 1 },
               { "scheme": "file", "utd": "com.adobe.pdf", "maxFileSupported": 1 }
+            ]
+          },
+          {
+            "actions": ["ohos.want.action.sendData"],
+            "uris": [
+              { "scheme": "file", "utd": "hehs.inkcanvas.qiqi.enb", "maxFileSupported": 1 }
             ]
           }
         ]

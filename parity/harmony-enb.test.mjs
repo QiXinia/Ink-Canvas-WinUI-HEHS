@@ -191,6 +191,11 @@ test('Harmony rejects duplicate or unsafe ENB entries and validates slide, point
   repeatedIndex.set('Slides/Slide_00.xml', slide(''));
   assert.throws(() => readEnb(repeatedIndex, testIo()), /Duplicate/);
   assert.throws(() => readEnb(new Map([['Other.xml', slide('')]]), testIo()), /slide count/);
+  for (const xml of ['<Package Type="Picture"><Data/></Package>', '<Package Type="Slide"/>',
+    '<Package Type="Slide"><Data/><Data/></Package>']) {
+    assert.throws(() => readEnb(new Map([['Slides/Slide_0.xml', Buffer.from(xml)]]), testIo()), /Invalid ENB package/);
+  }
+  assert.equal(readEnb(new Map([['Slides/Slide_0.xml', Buffer.from('<Package><Data/></Package>')]]), testIo()).Pages.length, 1);
   const many = new Map(Array.from({ length: 100 }, (_, i) => [`Slides/Slide_${i}.xml`, slide('')]));
   assert.throws(() => readEnb(many, testIo()), /slide count/);
   const tooManyPoints = entry('Ink', { Points: '1,2;'.repeat(250001) });

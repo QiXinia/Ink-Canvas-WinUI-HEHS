@@ -54,12 +54,13 @@ function ability(getSharedData, phone = true, onChange = noop, debug = false) {
   return { host, values, pending: () => values.get('incomingCourseware') };
 }
 
-test('Harmony declares exactly the shared single-file document types for ShareKit', () => {
+test('Harmony declares exactly the shared single-file courseware types for ShareKit', () => {
   const entry = JSON.parse(main('module.json5').replace(/^\s*\/\/.*$/gm, '')).module.abilities[0];
-  const routes = entry.skills.filter(item => item.actions.includes(grants.SHARE_DOCUMENT));
+  const office = Object.values(contract.fileOpenTypes);
+  const routes = entry.skills.filter(item => item.actions.includes(grants.SHARE_DOCUMENT) &&
+    item.uris.some(uri => office.includes(uri.utd)));
   assert.equal(routes.length, 1);
-  assert.deepEqual(routes[0].uris, Object.values(contract.fileOpenTypes)
-    .map(utd => ({ scheme: 'file', utd, maxFileSupported: 1 })));
+  assert.deepEqual(routes[0].uris, office.map(utd => ({ scheme: 'file', utd, maxFileSupported: 1 })));
   for (const [format, utd] of Object.entries(contract.fileOpenTypes)) {
     const opaque = uri + '42';
     assert.deepEqual(grants.parseSharedFile(opaque, utd, 1, own), { uri: opaque, format });

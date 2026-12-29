@@ -78,10 +78,14 @@ function dataMap(root: EnbElement): Map<string, string> {
   return result;
 }
 
-function parsePackage(bytes: Uint8Array, io: EnbIo): EnbElement {
+function parsePackage(bytes: Uint8Array, type: string, io: EnbIo): EnbElement {
   if (bytes.length > ENB_XML_BYTES) throw new Error('ENB XML limit exceeded');
   const root = io.parse(bytes);
-  if (root.name !== 'Package') throw new Error('Invalid ENB package');
+  const declared = root.attribute('Type');
+  if (root.name !== 'Package' || (declared && declared !== type) ||
+    root.children.filter((child: EnbElement): boolean => child.name === 'Data').length !== 1) {
+    throw new Error('Invalid ENB package');
+  }
   return root;
 }
 
@@ -239,14 +243,14 @@ export function readEnb(entries: Map<string, Uint8Array>, io: EnbIo): BoardPackS
   });
   if (slides.size === 0 || slides.size > MAX_PAGES) throw new Error('Invalid ENB slide count');
   const board = normalized.get('board.xml');
-  const fallback = board === undefined ? [] : (dataMap(parsePackage(board, io)).get('Slides') ?? '').split(';');
+  const fallback = board === undefined ? [] : (dataMap(parsePackage(board, 'Board', io)).get('Slides') ?? '').split(';');
   const pages: BoardPageSummary[] = [];
   const budget = new EnbBudget();
   const pictures = new EnbPictures(normalized, io, budget);
   const usedIds = new Set<string>();
   const indices = Array.from(slides.keys()).sort((a: number, b: number): number => a - b);
   for (const index of indices) {
-    const root = parsePackage(slides.get(index) as Uint8Array, io);
+    const root = parsePackage(slides.get(index) as Uint8Array, 'Slide', io);
     const data = dataMap(root);
     const id = guid(data.get('Id') ?? '') || guid(fallback[pages.length] ?? '');
     const page: BoardPageSummary = { Id: id && !usedIds.has(id) ? id : io.uuid(), FitContentOnOpen: true, Background: 'White',

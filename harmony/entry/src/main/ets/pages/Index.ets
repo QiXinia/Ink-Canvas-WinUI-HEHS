@@ -2200,7 +2200,8 @@ struct Index {
         Stack({ alignContent: Alignment.Center }) {
           Row() {}.width('100%').height('100%').backgroundColor('#55000000').hitTestBehavior(HitTestMode.Block)
           Column({ space: 8 }) {
-            Text(t('app.menu.openCourseware')).fontSize(16).fontWeight(FontWeight.Medium)
+            Text(t(incomingFileLabel(this.incomingCourseware).toLowerCase().endsWith('.enb') ?
+              'app.board.openBoard.title' : 'app.menu.openCourseware')).fontSize(16).fontWeight(FontWeight.Medium)
               .fontColor(Color.White).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
             Scroll() {
               Text(incomingFileLabel(this.incomingCourseware)).fontSize(14).fontColor('#FFB7DEFF')
@@ -4281,7 +4282,13 @@ struct Index {
       promptAction.showToast({ message: t('dialogs.toast.chooseCoursewareType') });
       return;
     }
-    if (!this.canReceiveDocument() || this.writingInProgress() || (!explicit && this.workspaceHasContent())) return;
+    if (!this.canReceiveDocument() || this.writingInProgress()) return;
+    if (incoming.format === 'enb') {
+      this.incomingCourseware = '';
+      void this.openIncomingEnb(incoming);
+      return;
+    }
+    if (!explicit && this.workspaceHasContent()) return;
     this.incomingCourseware = '';
     if (this.desktopToolbarOpen) desktopToolbar.close();
     this.mobileSheet = '';
@@ -8114,18 +8121,7 @@ struct Index {
       if (coursewareFileName(uris[0]).toLowerCase().endsWith('.uink')) {
         await this.openUink(uris[0]);
       } else if (entireBoard) {
-        const hasContent = this.mainBoard.Pages.some((page) => page.HasContent) ||
-          (this.sideBoard?.Pages.some((page) => page.HasContent) ?? false) ||
-          (this.sideBoard === null && this.boardArchive?.SideJson != null);
-        if (hasContent) {
-          const result = await this.getUIContext().getPromptAction().showDialog({
-            title: t('app.board.openBoard.title'),
-            message: t('app.board.openBoard.message'),
-            buttons: [{ text: t('dialogs.common.cancel'), color: '#666666' }, { text: t('dialogs.common.replace'), color: '#0067C0' }]
-          });
-          if (result.index !== 1) return;
-        }
-        await this.applyBoardFile(uris[0]);
+        if (await this.confirmBoardReplacement()) await this.applyBoardFile(uris[0]);
       } else {
         const incoming = new BoardDocument();
         if (coursewareFileName(uris[0]).toLowerCase().endsWith('.enb')) incoming.loadPack(await readEnbFile(uris[0]));
@@ -8231,11 +8227,50 @@ struct Index {
 
   private async applyBoardFile(uri: string): Promise<boolean> {
     if (coursewareFileName(uri).toLowerCase().endsWith('.enb')) {
-      const board = new BoardDocument();
-      board.loadPack(await readEnbFile(uri));
-      return await this.applyBoardDocument(board, null);
+      return await this.applyBoardDocument(await this.readEnbBoard(uri), null);
     }
     return await this.applyBoardArchive(await readBoardArchive(uri));
+  }
+
+  private async readEnbBoard(uri: string): Promise<BoardDocument> {
+    const board = new BoardDocument();
+    board.loadPack(await readEnbFile(uri));
+    return board;
+  }
+
+  private async confirmBoardReplacement(): Promise<boolean> {
+    const hasContent = this.mainBoard.PageCount > 1 || this.mainBoard.Pages.some((page) => page.HasContent) ||
+      (this.sideBoard !== null && (this.sideBoard.PageCount > 1 || this.sideBoard.Pages.some((page) => page.HasContent))) ||
+      (this.sideBoard === null && this.boardArchive?.SideJson != null);
+    if (!hasContent) return true;
+    const result = await this.getUIContext().getPromptAction().showDialog({
+      title: t('app.board.openBoard.title'),
+      message: t('app.board.openBoard.message'),
+      buttons: [{ text: t('dialogs.common.cancel'), color: '#666666' }, { text: t('dialogs.common.replace'), color: '#0067C0' }]
+    });
+    return result.index === 1;
+  }
+
+  private async openIncomingEnb(incoming: IncomingCourseware): Promise<void> {
+    this.boardFileBusy = true;
+    this.openingDocumentCancelled = false;
+    this.openingDocumentName = incomingFileLabel(JSON.stringify(incoming)) || 'ENB';
+    const current = (): boolean => !this.openingDocumentCancelled && !this.scanBackground &&
+      (!this.incomingCourseware || this.incomingCourseware === 'null');
+    try {
+      const board = await this.readEnbBoard(incoming.uri);
+      if (!current()) return;
+      this.openingDocumentName = '';
+      if (!await this.confirmBoardReplacement() || !current()) return;
+      if (await this.applyBoardDocument(board, null) && this.desktopToolbarOpen) desktopToolbar.close();
+    } catch {
+      if (current()) promptAction.showToast({ message: t('dialogs.toast.boardOpenFailed'), duration: 2000 });
+    } finally {
+      this.openingDocumentName = '';
+      this.openingDocumentCancelled = false;
+      this.boardFileBusy = false;
+      this.incomingChanged();
+    }
   }
 
   private async applyBoardArchive(archive: BoardArchive): Promise<boolean> {
