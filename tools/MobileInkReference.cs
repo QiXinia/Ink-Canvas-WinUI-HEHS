@@ -176,7 +176,29 @@ static object SmartScript()
         expected = nearby.Select((before, index) => (before, index)).Where(item => online?.ContainsKey(item.before) == true)
             .Select(item => Replacement(item.before, online[item.before], item.index)).ToArray(),
     });
-    return new { geometry = new[] { foldCase }, cases };
+    object Straight(string id, float x, float y, float strength = 1f, bool enabled = true)
+    {
+        var input = Enumerable.Range(0, 11).Select(i => new Vector2(200 + x * i / 10, 160 + y * i / 10)).ToArray();
+        var result = SmartScriptEngine.RefineStrokeGeometry(input, 3f, strength, enabled, optimizeCjk: true);
+        return new
+        {
+            id, input = input.Select(Position).ToArray(), baseWidth = 3, strength,
+            straightenStrokes = enabled, optimizeCjk = true, expected = result.Select(Position).ToArray(),
+        };
+    }
+
+    object[] geometry =
+    [
+        foldCase,
+        Straight("axis-right", 150, -26),
+        Straight("axis-left", -136, 21, .9f),
+        Straight("axis-up", 18, -119),
+        Straight("axis-down", -18, 119, .55f),
+        Straight("axis-disabled", 150, -26, enabled: false),
+        Straight("axis-diagonal", 110, -29),
+        Straight("axis-short", 8, 1),
+    ];
+    return new { geometry, cases };
 
     object Selection(string id, InkStroke[] strokes, SmartScriptMode mode, float characterSpacing = 1, float lineSpacing = 1)
     {

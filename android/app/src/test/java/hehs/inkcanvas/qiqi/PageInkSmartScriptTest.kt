@@ -40,6 +40,25 @@ internal class ReaderInkFixture {
 }
 
 class PageInkSmartScriptTest {
+    @Test fun nearAxisRefinementInReaderStillProtectsEndsPressureAndNeighboringInk() {
+        val points = List(11) { i -> Sample(Vec(230f + 7f * i, 280f + 1.05f * i), pressure = .4f + .04f * i,
+            width = 2f + .1f * i, time = 9L * i, hasPressure = true) }
+        val style = InkStyle(width = 3f)
+        val source = listOf(PdfInkPart(1, points))
+        val settings = SmartScriptSettings(SmartScriptMode.STRONG)
+        val refined = PageInkSmartScript.refine(source, 1, 1000f, style, emptyList(), settings)
+        val disabled = PageInkSmartScript.refine(source, 1, 1000f, style, emptyList(), settings.copy(straighten = false))
+        assertNotEquals(disabled, refined)
+        val result = refined.single()
+        assertEquals(1, result.page)
+        assertEquals(points.first(), result.samples.first())
+        assertEquals(points.last(), result.samples.last())
+        assertEquals(points, result.samples.mapIndexed { i, sample -> sample.copy(pos = points[i].pos) })
+        assertTrue(points.zip(result.samples).all { (a, b) -> a.pos.distance(b.pos) <= .801f })
+        val adjacentStroke = Stroke(points.map { it.copy(pos = it.pos + Vec(0f, 1f)) }, style)
+        assertSame(source, PageInkSmartScript.refine(source, 1, 1000f, style, listOf(adjacentStroke), settings))
+    }
+
     @Test fun sharedDocumentGesturesRetainPageAssignmentAnchorsAndMetadata() {
         val fixture = ReaderInkFixture()
         for (test in fixture.cases) {

@@ -22,7 +22,12 @@ internal object SmartScriptGeometry {
         val bounds = smartBounds(denoised, width)
         val tolerance = (maxOf(bounds.width, bounds.height) * .045f).coerceIn(.8f, 3.2f)
         val corners = reduceCorners(unique, tolerance)
-        if (corners.size < 3) return blendByArc(raw, denoised, strength)
+        if (corners.size < 3) {
+            val line = if (corners.size == 2 && straighten) straighten(denoised, width, strength, keepEnds = false) else null
+            // Test the full trace for backtracking, then blend to one line so its tips follow the interior angle.
+            if (line != null) return blendByArc(raw, listOf(line.first(), line.last()), strength, keepEnds = false)
+            return blendByArc(raw, denoised, strength)
+        }
 
         val minFold = maxOf(6f, width * 2.2f)
         val cuts = mutableListOf(0)
@@ -199,13 +204,13 @@ internal object SmartScriptGeometry {
         return if (span < 1e-6f) a else a * ((t1 - t) / span) + b * ((t - t0) / span)
     }
 
-    private fun blendByArc(raw: List<Vec>, refined: List<Vec>, strength: Float): List<Vec> {
+    private fun blendByArc(raw: List<Vec>, refined: List<Vec>, strength: Float, keepEnds: Boolean = true): List<Vec> {
         val rawArc = arcLengths(raw)
         val refinedArc = arcLengths(refined)
         if (rawArc.last() < 1e-4f || refinedArc.last() < 1e-4f) return raw
         val sampler = ArcSampler(refined, refinedArc)
         return raw.mapIndexed { i, point ->
-            if (i == 0 || i == raw.lastIndex) point
+            if (keepEnds && (i == 0 || i == raw.lastIndex)) point
             else mix(point, sampler.at(rawArc[i] / rawArc.last() * refinedArc.last()), strength)
         }
     }

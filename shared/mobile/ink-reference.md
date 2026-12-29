@@ -25,7 +25,11 @@ node tools/check-mobile-ink.mjs --update
 
 ## 回放 SmartScript
 
-`smartScript.geometry` 直接回放带抖动的 CJK 直角笔迹。`smartScript.cases` 使用提交后的矢量点恢复笔迹，再按 `operation` 执行选区精修、间距调整或邻近笔迹在线精修。`expected` 只列出替换项，`index` 指原始 `strokes` 序号，`idPreserved` 比较修改前后的对象标识。同一用例还应比较图层、颜色、宽度、压力、时间和倾角。荧光笔、识别图形、异色、异层与远处笔迹由对应筛选用例覆盖。
+`smartScript.geometry` 回放带抖动的汉字折角和七组独立笔画。`axis-right`、`axis-left`、`axis-up`、`axis-down` 逐点检查不同强度下两种书写方向的横竖笔，端点附近不得反向折回。`axis-disabled`、`axis-diagonal`、`axis-short` 检查关闭拉直、偏离水平或竖直超过 12°、笔画过短三种情况。
+
+当简化只剩两个端点时，用完整去噪轨迹计算弦长与弧长之比。比值低于 0.93 的笔画可能有折返，应保留其形状。独立直笔通过检查后，才将首尾与中间采样一起向目标线移动。对强度为 1 的 150 × 26 测试横笔，横向跨度仍为 150，纵向跨度应缩至 9.1。连接处锁定及阅读器批注的保护规则另行验收。
+
+`smartScript.cases` 使用提交后的矢量点恢复笔迹，再按 `operation` 执行选区精修、间距调整或邻近笔迹在线精修。`expected` 只列出替换项，`index` 指原始 `strokes` 序号，`idPreserved` 比较修改前后的对象标识。同一用例还应比较图层、颜色、宽度、压力、时间和倾角。荧光笔、识别图形、异色、异层与远处笔迹由对应筛选用例覆盖。
 
 在 Android `board/BoardEngine.kt` 和 Harmony `ink/InkController.ts` 的提交入口将新笔与邻笔替换放进同一笔历史操作，完整撤销或重做。选区精修和间距调整分别记录一笔操作。共享向量检查核心算法，界面测试另外确认取消输入、空闲时不改旧笔、撤销后新写一笔、换页和切换模式。
 

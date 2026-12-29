@@ -55,6 +55,30 @@ for (const fixture of vectors.smartScript.geometry) {
   });
 }
 
+test('Harmony near-axis straightening moves endpoints continuously and preserves the guarded cases', () => {
+  const samples = (x, y) => Array.from({ length: 11 }, (_, i) => new Point2(200 + x * i / 10, 160 + y * i / 10));
+  for (const [x, y, minor] of [[150, -25.5, 'Y'], [-136, 20.94, 'Y'], [18, -119, 'X'], [-17, 119, 'X'], [75, -12.75, 'Y']]) {
+    const raw = samples(x, y);
+    const result = refineScriptGeometry(raw, 2.5, 1, true);
+    const originalDelta = raw.at(-1)[minor] - raw[0][minor];
+    near(result.at(-1)[minor] - result[0][minor], originalDelta * 0.35, `ending delta ${x}, ${y}`);
+    const sign = Math.sign(originalDelta);
+    assert.ok(result.slice(1).every((point, i) => (point[minor] - result[i][minor]) * sign > 0));
+    const disabled = refineScriptGeometry(raw, 2.5, 1, false);
+    near(disabled.at(-1)[minor] - disabled[0][minor], originalDelta, 'disabled');
+  }
+  for (const [x, y] of [[110, 29], [8, 1]]) {
+    const raw = samples(x, y);
+    assert.deepEqual(refineScriptGeometry(raw, 2.5, 1), refineScriptGeometry(raw, 2.5, 1, false));
+  }
+  const hook = [[0, 0], [8, -1], [16, -2], [24, -3], [32, -4], [40, -5], [35, 0], [30, 3]]
+    .map(([x, y]) => new Point2(x, y));
+  const guarded = refineScriptGeometry(hook, 2.5, 1);
+  assert.deepEqual(guarded[0], hook[0]);
+  assert.deepEqual(guarded.at(-1), hook.at(-1));
+  assert.ok(Math.max(...guarded.map(p => p.X)) > guarded.at(-1).X + 4);
+});
+
 for (const fixture of vectors.smartScript.cases) {
   test(`Harmony SmartScript matches Windows for ${fixture.id}`, () => {
     const strokes = fixture.strokes.map(restore);

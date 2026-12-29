@@ -401,7 +401,20 @@ public static class SmartScriptEngine
         float tolerance = Math.Clamp(scale * 0.045f, 0.8f, 3.2f);
         var corners = ReduceCorners(unique, tolerance);
         if (corners.Count < 3)
+        {
+            // A clean pen stroke often reduces to just its endpoints. Test the
+            // full trace so a backtrack cannot masquerade as a straight line.
+            if (corners.Count == 2 && straightenStrokes &&
+                TryStraightenPiece(sg, baseWidth, strength, pinEndpoints: false, out var line, endpointsOnly: true))
+            {
+                var aligned = BlendByArcLength(raw, line, strength);
+                // Blend the free ends as well to avoid kinks at the pen tips.
+                aligned[0] = Vector2.Lerp(raw[0], line[0], strength);
+                aligned[^1] = Vector2.Lerp(raw[^1], line[^1], strength);
+                return aligned;
+            }
             return BlendByArcLength(raw, sg, strength);
+        }
 
         // 4. Two-tier corner detection: sharp turns + CJK ~90° fold corners (横折/竖折/口/日/国).
         float minFoldLeg = MathF.Max(6f, baseWidth * 2.2f);
@@ -469,7 +482,8 @@ public static class SmartScriptEngine
         return BlendByArcLength(raw, smooth, strength);
     }
 
-    private static bool TryStraightenPiece(Vector2[] piece, float baseWidth, float strength, bool pinEndpoints, out Vector2[] result)
+    private static bool TryStraightenPiece(Vector2[] piece, float baseWidth, float strength,
+        bool pinEndpoints, out Vector2[] result, bool endpointsOnly = false)
     {
         result = null;
         if (piece.Length < 2) return false;
@@ -508,6 +522,14 @@ public static class SmartScriptEngine
                 startOut = new Vector2(p0.X + (targetX - p0.X) * alignWeight, p0.Y);
                 endOut = new Vector2(p1.X + (targetX - p1.X) * alignWeight, p1.Y);
             }
+        }
+
+        // The single-segment path blends its whole chord by arc length.
+        // Keeping partly unaligned interior points here would bend its tips.
+        if (endpointsOnly)
+        {
+            result = [startOut, endOut];
+            return true;
         }
 
         // Preserve interior parameterization projected onto the crisp chord.

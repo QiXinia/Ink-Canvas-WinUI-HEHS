@@ -291,7 +291,15 @@ export function refineScriptGeometry(raw: Point2[], baseWidth: number, strength:
   const bounds = scriptBounds(filtered, baseWidth);
   const tolerance = clampScript(Math.max(bounds.width(), bounds.height()) * 0.045, 0.8, 3.2);
   const corners = reduceCorners(unique, tolerance);
-  if (corners.length < 3) return blendByArcLength(raw, filtered, strength);
+  if (corners.length < 3) {
+    const line = corners.length === 2 && straightenStrokes ? straighten(filtered, baseWidth, strength, false) : null;
+    if (line === null) return blendByArcLength(raw, filtered, strength);
+    // The original samples determine straightness. A single target segment keeps the aligned ends continuous.
+    const blended = blendByArcLength(raw, [line[0], line[line.length - 1]], strength);
+    blended[0] = interpolate(raw[0], line[0], strength);
+    blended[blended.length - 1] = interpolate(raw[raw.length - 1], line[line.length - 1], strength);
+    return blended;
+  }
   const minLeg = Math.max(6, baseWidth * 2.2);
   const cuts: number[] = [0];
   const last = corners.length - 1;
