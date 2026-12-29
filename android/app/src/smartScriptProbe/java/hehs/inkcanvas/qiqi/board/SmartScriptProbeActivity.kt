@@ -1,6 +1,7 @@
 package hehs.inkcanvas.qiqi.board
 
 import android.app.Activity
+import android.graphics.Bitmap
 import android.os.Bundle
 import android.os.Handler
 import android.os.HandlerThread
@@ -80,9 +81,72 @@ class SmartScriptProbeActivity : Activity() {
                 intent.getBooleanExtra("writing", false) -> proveWritingPipeline(board, filesDir)
                 intent.getBooleanExtra("topology", false) -> proveConnections()
                 intent.getBooleanExtra("axis", false) -> proveAxisStraightening()
+                intent.getBooleanExtra("crossbars", false) -> proveCrossbarSpacing()
                 else -> runProfile(0)
             }
         }, 750)
+    }
+
+    private fun proveCrossbarSpacing() {
+        val fixture = JSONObject(assets.open("ink-crossbars.json").bufferedReader().use { it.readText() })
+        val source = fixture.getJSONArray("deviceStrokes")
+        val style = InkStyle(0xff152b49.toInt(), width = fixture.getDouble("baseWidth").toFloat(), taper = InkTaper.NONE)
+        val original = List(source.length()) { index ->
+            val data = source.getJSONArray(index)
+            val samples = List(data.length() / 2) { point ->
+                Sample(Vec(36f + data.getDouble(2 * point).toFloat(), 85f + data.getDouble(2 * point + 1).toFloat()),
+                    width = style.width, pressure = .3f + point % 5 * .08f, hasPressure = true, time = 9L * point)
+            }
+            Stroke(samples, style, order = index.toLong(), id = "crossbar-$index")
+        }
+        board.editor.load(BoardFile(main = Deck(listOf(BoardPage(elements = original, viewport = Vec(360f, 250f))))))
+        board.tool = InkTool.SELECT
+        board.editor.selectAll()
+        val selection = board.editor.selection
+        val presets = fixture.getJSONArray("characterSpacing")
+        val results = JSONArray()
+        fun picture(name: String) {
+            val image = board.snapshot().exportPageBitmap(0, 480, 330)
+            try { File(filesDir, name).outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) } }
+            finally { image.recycle() }
+        }
+        picture("crossbars-before.png")
+        fun distance(strokes: List<Stroke>, a: Int, b: Int) = abs(strokes[a].bounds.center.x - strokes[b].bounds.center.x)
+        fun apply(index: Int) {
+            if (index == presets.length()) {
+                val growth = List(2) { pair -> results.getJSONObject(results.length() - 1).getJSONArray("between").getDouble(pair) -
+                    results.getJSONObject(0).getJSONArray("between").getDouble(pair) }
+                check(growth.all { it >= fixture.getDouble("minSpacingResponse") })
+                val wide = board.editor.exportStrokes(false)
+                val revision = board.revision
+                board.adjustHandwritingSpacing(presets.getDouble(index - 1).toFloat(), null) { repeated ->
+                    check(!repeated && board.revision == revision)
+                    board.adjustHandwritingSpacing(1f, null) { reset ->
+                        check(reset && board.editor.exportStrokes(false) == original)
+                        board.undo()
+                        check(board.editor.exportStrokes(false) == wide && board.editor.selection == selection)
+                        val result = JSONObject().put("cases", results).put("growth", JSONArray(growth)).put("standardReset", true)
+                            .put("singleUndo", true).put("samePresetDoesNotChangeHistory", true)
+                            .put("size", "${board.width}x${board.height}").put("density", resources.displayMetrics.densityDpi)
+                        File(filesDir, "crossbar-spacing.json").writeText(result.toString(2))
+                    }
+                }
+                return
+            }
+            val preset = presets.getDouble(index).toFloat()
+            board.adjustHandwritingSpacing(preset, null) { applied ->
+                check(applied && board.editor.selection == selection)
+                val spaced = board.editor.exportStrokes(false)
+                val drift = maxOf(abs(distance(spaced, 2, 3) - distance(original, 2, 3)),
+                    abs(distance(spaced, 3, 4) - distance(original, 3, 4)))
+                check(drift <= fixture.getDouble("maxInternalDrift"))
+                results.put(JSONObject().put("spacing", preset.toDouble()).put("drift", drift.toDouble())
+                    .put("between", JSONArray().put(distance(spaced, 1, 3).toDouble()).put(distance(spaced, 3, 5).toDouble())))
+                if (preset == 1.2f) picture("crossbars-120.png")
+                main.post { apply(index + 1) }
+            }
+        }
+        apply(0)
     }
 
     private fun proveAxisStraightening() {

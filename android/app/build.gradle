@@ -82,6 +82,7 @@ if (smartScriptDeviceProbe) {
     def generated = layout.buildDirectory.dir('generated/smartScriptProbeAssets')
     def probeSamples = tasks.register('syncSmartScriptProbeAssets', Sync) {
         from(new File(projectRoot, 'shared/mobile/ink-continuous.json'))
+        from(new File(projectRoot, 'shared/mobile/ink-crossbars.json'))
         into generated
     }
     android.sourceSets.smartScriptProbe.assets.srcDir generated
