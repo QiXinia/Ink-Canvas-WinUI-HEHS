@@ -4,6 +4,8 @@ import android.app.Activity
 import android.os.SystemClock
 import android.util.Base64
 import android.webkit.WebResourceResponse
+import hehs.inkcanvas.qiqi.board.MAX_BRIDGED_BOARD_PDF_BYTES
+import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
 import java.io.ByteArrayInputStream
@@ -17,6 +19,7 @@ import java.util.concurrent.TimeoutException
 internal object PdfWebRoute {
     const val ORIGIN = "https://pdf.inkcanvas.invalid/"
     const val ENTRY = ORIGIN + "reader.html"
+    const val BOARD_ENTRY = ORIGIN + "board.html"
     private val staticScripts = setOf("reader.js", "limits.js", "secure-ink.js", "range-source.js",
         "pdfjs/pdf.min.mjs", "pdfjs/pdf.worker.min.mjs")
     private val decoders = Regex("""pdfjs/wasm/(?:jbig2|openjpeg)_nowasm_fallback\.js""")
@@ -36,6 +39,17 @@ internal object PdfWebRoute {
         return LocalRendererAsset("pdf-fallback/$name", type)
     }
 
+    /** The ordinary reader never loads the page-copy code or the PDF writer library. */
+    fun boardAsset(url: String, method: String, main: Boolean): LocalRendererAsset? {
+        if (method != "GET") return null
+        if (main) return if (url == BOARD_ENTRY) LocalRendererAsset("pdf-fallback/board.html", "text/html") else null
+        if (url == ENTRY) return null
+        if (url == ORIGIN + "pdf-lib.min.js" || url == ORIGIN + "pdf-editable-ink.js") {
+            return LocalRendererAsset(url.removePrefix(ORIGIN), "text/javascript")
+        }
+        return asset(url, method, false)
+    }
+
     fun range(url: String, method: String, main: Boolean, sourceId: String, fileSize: Long): Pair<Long, Int>? {
         val prefix = ORIGIN + "source/$sourceId/"
         if (main || method != "GET" || !url.startsWith(prefix)) return null
@@ -50,16 +64,19 @@ internal object PdfWebRoute {
 
 /** The isolated viewer and PDF.js worker handle authenticated documents. Bytes cross the
  * bridge in bounded chunks and no decrypted document is written to the application cache. */
-internal class PdfWebBridge(activity: Activity) : AutoCloseable {
+internal class PdfWebBridge(activity: Activity, private val boardOnly: Boolean = false) : AutoCloseable {
     private val id = UUID.randomUUID().toString()
     private val rangeId = UUID.randomUUID().toString()
     @Volatile private var source: File? = null
     private val renderer = LocalDocumentWebView(
-        activity, PdfWebRoute.ENTRY, "!!window.pdfReader && typeof window.pdfReader.start === 'function'",
-        ::readRange, PdfWebRoute::asset
+        activity, if (boardOnly) PdfWebRoute.BOARD_ENTRY else PdfWebRoute.ENTRY,
+        "!!window.pdfReader && typeof window.pdfReader.start === 'function'" +
+            if (boardOnly) " && typeof window.pdfEditableInk?.buildBoardPage === 'function'" else "",
+        ::readRange, if (boardOnly) PdfWebRoute::boardAsset else PdfWebRoute::asset
     )
 
     fun open(file: File, password: String): JSONObject {
+        check(!boardOnly)
         val length = file.length()
         require(length in 1..OfficeContract.MAX_PDF_DOCUMENT.toLong())
         source = file
@@ -67,8 +84,43 @@ internal class PdfWebBridge(activity: Activity) : AutoCloseable {
         return request("openRange", params.toString()) as JSONObject
     }
 
-    fun request(command: String, argument: String = "null"): Any =
-        withResult(command, argument) { value, _ -> value }
+    fun request(command: String, argument: String = "null"): Any {
+        check(!boardOnly)
+        return withResult(command, argument) { value, _ -> value }
+    }
+
+    fun openBoard(file: File, pages: IntArray, count: Int): Boolean {
+        check(boardOnly && source == null)
+        val length = file.length()
+        require(length in 1..OfficeContract.MAX_PDF_DOCUMENT.toLong() && count in 1..OfficeContract.MAX_PDF_PAGES)
+        require(pages.size in 1..count && pages.all { it in 0 until count })
+        val indices = JSONArray().also { list -> pages.forEach { list.put(it) } }
+        val params = JSONObject().put("id", rangeId).put("length", length).put("indices", indices)
+        source = file
+        return withResult("openBoardRange", params.toString()) { result, _ ->
+            result is JSONObject && result.optString("status") == "opened" && result.optInt("count") == count
+        }
+    }
+
+    fun <T> boardPage(index: Int, turns: Int, limit: Int, accept: (InputStream, Int) -> T): T? {
+        check(boardOnly && source != null)
+        require(limit in 1..MAX_BRIDGED_BOARD_PDF_BYTES && index in 0 until OfficeContract.MAX_PDF_PAGES && turns in 0..3)
+        val args = JSONObject().put("index", index).put("turns", turns).put("limit", limit)
+        return withResult("boardPage", args.toString()) { result, token ->
+            val size = (result as? JSONObject)?.opt("size") as? Int ?: return@withResult null
+            if (size !in 1..limit) return@withResult null
+            PdfResultStream(size) { offset, length -> readChunk(token, offset, length) }.use { accept(it, size) }
+        }
+    }
+
+    private fun readChunk(token: Long, offset: Int, length: Int): ByteArray {
+        if (Thread.currentThread().isInterrupted) throw InterruptedException()
+        val base64 = evaluate("takeBytes($token,$offset,$length)") as? String ?: throw IOException("Missing PDF data")
+        if (base64.length != (length + 2) / 3 * 4) throw IOException("Invalid PDF chunk size")
+        return Base64.decode(base64, Base64.NO_WRAP).also {
+            if (it.size != length) throw IOException("Incomplete PDF copy")
+        }
+    }
 
     private fun readRange(url: String, method: String, main: Boolean): WebResourceResponse? {
         val file = source ?: return null
@@ -88,6 +140,7 @@ internal class PdfWebBridge(activity: Activity) : AutoCloseable {
     }
 
     fun writeInk(records: String, output: File): Int {
+        check(!boardOnly)
         val bytes = records.toByteArray()
         bytes.inputStream().use { transfer(it, bytes.size.toLong(), MAX_INK_BYTES) }
         return withResult("saveInk", "null") { value, token ->
@@ -112,11 +165,7 @@ internal class PdfWebBridge(activity: Activity) : AutoCloseable {
                 var offset = 0
                 while (offset < size) {
                     val length = minOf(OfficeContract.CHUNK, size - offset)
-                    val base64 = evaluate("takeBytes($token,$offset,$length)") as? String
-                        ?: throw IOException("Incomplete PDF copy")
-                    val chunk = Base64.decode(base64, Base64.NO_WRAP)
-                    if (chunk.size != length) throw IOException("Incomplete PDF copy")
-                    stream.write(chunk)
+                    stream.write(readChunk(token, offset, length))
                     offset += length
                 }
             }
@@ -179,5 +228,40 @@ internal class PdfWebBridge(activity: Activity) : AutoCloseable {
 
     companion object {
         const val MAX_INK_BYTES = 8 * 1024 * 1024
+    }
+}
+
+/** Read the validated page in bridge-sized blocks while the current operation still owns its token. */
+internal class PdfResultStream(private val size: Int, private val load: (Int, Int) -> ByteArray) : InputStream() {
+    private var cursor = 0
+    private var chunk = ByteArray(0)
+    private var offset = 0
+
+    private fun ensure(): Boolean {
+        if (cursor == size) return false
+        if (offset == chunk.size) {
+            val length = minOf(OfficeContract.CHUNK, size - cursor)
+            chunk = load(cursor, length)
+            if (chunk.size != length) throw IOException("Incomplete board PDF")
+            offset = 0
+        }
+        return true
+    }
+
+    override fun read(): Int {
+        if (!ensure()) return -1
+        cursor++
+        return chunk[offset++].toInt() and 255
+    }
+
+    override fun read(buffer: ByteArray, start: Int, count: Int): Int {
+        if (start < 0 || count < 0 || count > buffer.size - start) throw IndexOutOfBoundsException()
+        if (count == 0) return 0
+        if (!ensure()) return -1
+        val length = minOf(count, chunk.size - offset)
+        chunk.copyInto(buffer, start, offset, offset + length)
+        cursor += length
+        offset += length
+        return length
     }
 }

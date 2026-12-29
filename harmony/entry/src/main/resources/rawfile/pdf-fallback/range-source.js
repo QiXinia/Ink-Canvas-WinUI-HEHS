@@ -6,10 +6,11 @@ const TIMEOUT_MS = 15000;
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 class LocalRanges extends PDFDataRangeTransport {
-  constructor(id, sourceLength, revision) {
+  constructor(id, sourceLength, revision, maxRequest) {
     // The file has no progressive stream. PDF.js asks for explicit ranges.
     super(sourceLength + (revision?.length ?? 0), null, true);
     this.sourceLength = sourceLength;
+    this.maxRequest = maxRequest;
     this.revision = revision;
     this.endpoint = new URL('/source/' + id + '/', location.origin);
     this.controller = new AbortController();
@@ -18,7 +19,8 @@ class LocalRanges extends PDFDataRangeTransport {
 
   requestDataRange(begin, end) {
     if (this.controller.signal.aborted) return;
-    if (!Number.isSafeInteger(begin) || !Number.isSafeInteger(end) || begin < 0 || end <= begin || end > this.length) {
+    if (!Number.isSafeInteger(begin) || !Number.isSafeInteger(end) || begin < 0 || end <= begin || end > this.length ||
+        end - begin > this.maxRequest) {
       this.fail();
       return;
     }
@@ -65,12 +67,12 @@ class LocalRanges extends PDFDataRangeTransport {
   }
 }
 
-export function loadPdfRanges(options, id, length, revision = null) {
+export function loadPdfRanges(options, id, length, revision = null, maxRequest = MAX_PDF_DOCUMENT) {
   if (typeof id !== 'string' || !UUID.test(id) ||
     !Number.isSafeInteger(length) || length <= 0 || length + (revision?.length ?? 0) > MAX_PDF_DOCUMENT) {
     throw new Error('Invalid local PDF range source');
   }
-  const range = new LocalRanges(id, length, revision);
+  const range = new LocalRanges(id, length, revision, maxRequest);
   const task = getDocument({
     ...options, range, rangeChunkSize: RANGE_SIZE, disableRange: false,
     disableStream: true, disableAutoFetch: true

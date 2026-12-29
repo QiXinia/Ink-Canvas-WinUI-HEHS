@@ -118,6 +118,9 @@ if (labProbeEnabled || screenProbeEnabled || inkWindowProbeEnabled) {
             from(new File(projectRoot, 'harmony/entry/src/main/resources/rawfile/courseware')) {
                 rename { name -> name == 'x2t.wasm.gz' ? 'x2t.wasm.gzip' : name }
             }
+            from(new File(projectRoot, 'harmony/entry/src/main/resources/rawfile/pdf-fallback')) {
+                into 'pdf-fallback'
+            }
         }
         from(new File(projectRoot, 'parity/i18n/locales.json'))
         from(new File(projectRoot, 'parity/icon-map.json'))

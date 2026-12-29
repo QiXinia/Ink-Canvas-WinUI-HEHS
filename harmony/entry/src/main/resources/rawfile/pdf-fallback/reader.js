@@ -5,6 +5,7 @@ import { loadPdfRanges } from './range-source.js';
 
 const assets = new URL('pdfjs/', location.href);
 GlobalWorkerOptions.workerSrc = new URL('pdf.worker.min.mjs', assets).href;
+const BOARD_PAGE_BYTES = 24 * 1024 * 1024;
 const documents = new Map();
 const canceledSearches = new Map();
 let input = null;
@@ -29,7 +30,7 @@ function load(bytes, password) {
   return getDocument({ ...options(password), data: bytes });
 }
 
-async function open(serial, id, password, openTask, source = null) {
+async function open(serial, id, password, openTask, source = null, boardPages = null) {
   if (!documents.has(id) && documents.size >= 2) throw new Error('Invalid PDF session');
   const task = openTask();
   opening = { serial, task };
@@ -39,7 +40,11 @@ async function open(serial, id, password, openTask, source = null) {
       throw new Error('Unsupported PDF page count');
     }
     const sizes = [];
-    for (let start = 1; start <= pdf.numPages; start += 16) {
+    if (boardPages && (boardPages.size > pdf.numPages || [...boardPages].some(i => i >= pdf.numPages))) {
+      throw new Error('Invalid board page index');
+    }
+    // Board import already has page dimensions from the native reader. Avoid visiting unrelated pages.
+    for (let start = 1; !boardPages && start <= pdf.numPages; start += 16) {
       const count = Math.min(16, pdf.numPages - start + 1);
       const batch = await Promise.all(Array.from({ length: count }, (_, i) => pdf.getPage(start + i)));
       for (const page of batch) {
@@ -55,12 +60,16 @@ async function open(serial, id, password, openTask, source = null) {
     const signatureState = await pdf.getSignatures().catch(() => undefined);
     const canAnnotate = permitsInk(protection) === true &&
       (signatureState === null || Array.isArray(signatureState) && signatureState.length === 0);
+    if (boardPages && (protection?.filter !== null || !permitsCopy(protection) || !canAnnotate)) {
+      throw new Error('Unsupported board document');
+    }
     if (serial !== request) throw new Error('PDF open canceled');
     const previous = documents.get(id);
-    documents.set(id, { pdf, password, protection, canAnnotate, owned: new Map(), source,
+    documents.set(id, { pdf, password, protection, canAnnotate, boardPages, owned: new Map(), source,
       lastByte: task.lastByte });
     opening = null;
     if (previous) await previous.pdf.loadingTask.destroy().catch(() => {});
+    if (boardPages) return { status: 'opened', count: pdf.numPages };
     return { status: 'opened', sizes, editable: protection?.filter === null, encrypted, canAnnotate,
       canCopy: permitsCopy(protection) === true };
   } catch (error) {
@@ -71,6 +80,28 @@ async function open(serial, id, password, openTask, source = null) {
     return { status: 'invalid' };
   } finally {
     if (opening?.serial === serial) opening = null;
+  }
+}
+
+async function boardPage(session, arg, serial) {
+  const { index, turns, limit } = arg;
+  if (!session.boardPages.has(index) || !Number.isSafeInteger(turns) || turns < 0 || turns > 3 ||
+      !Number.isSafeInteger(limit) || limit < 1 || limit > BOARD_PAGE_BYTES) {
+    throw new Error('Invalid board page request');
+  }
+  const tools = globalThis.pdfEditableInk;
+  // The intermediate PDF never leaves the renderer. Only the validated, passive page may cross the bridge.
+  const page = await session.pdf.extractPages({ document: null, includePages: [index], inkCanvasBoardPage: true });
+  if (serial !== request || !page?.length || page.length > BOARD_PAGE_BYTES) return { size: 0 };
+  try {
+    const prepared = await tools.prepareBoardPages(page, [0]);
+    if (serial !== request || !prepared.ok || prepared.count !== 1) return { size: 0 };
+    const checked = await tools.buildBoardPage(0, limit, turns);
+    if (serial !== request || !checked.ok) return { size: 0 };
+    binary = checked.bytes;
+    return { size: binary.length };
+  } finally {
+    if (serial === request) tools.reset();
   }
 }
 
@@ -168,6 +199,14 @@ window.pdfReader = {
       if (command === 'openRange') {
         return await open(serial, id, arg.password, () => loadPdfRanges(options(arg.password), arg.id, arg.length), arg);
       }
+      if (command === 'openBoardRange') {
+        if (!globalThis.pdfEditableInk || !Array.isArray(arg.indices) || !arg.indices.length ||
+            arg.indices.length > MAX_PDF_PAGES || arg.indices.some(i => !Number.isSafeInteger(i) || i < 0)) {
+          throw new Error('Invalid board selection');
+        }
+        return await open(serial, id, '', () => loadPdfRanges(options(''), arg.id, arg.length, null, BOARD_PAGE_BYTES),
+          null, new Set(arg.indices));
+      }
       const session = documents.get(id);
       if (command === 'close') {
         documents.delete(id);
@@ -176,6 +215,10 @@ window.pdfReader = {
         return true;
       }
       if (!session) throw new Error('PDF session is closed');
+      if (session.boardPages) {
+        if (command !== 'boardPage') throw new Error('Unsupported board operation');
+        return await boardPage(session, arg, serial);
+      }
       if (command === 'page') return await render(session, arg);
       if (command === 'outline') return await outline(session.pdf);
       if (command === 'search') return await search(session.pdf, id, arg);

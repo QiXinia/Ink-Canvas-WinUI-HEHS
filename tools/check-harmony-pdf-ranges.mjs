@@ -29,7 +29,7 @@ for (const doc of documents.values()) {
 }
 const unreadableId = '115b33bb-9acc-4b98-932c-861cf2c8a222';
 const test = `
-import { GlobalWorkerOptions } from './pdfjs/pdf.min.mjs';
+import { getDocument, GlobalWorkerOptions } from './pdfjs/pdf.min.mjs';
 import { loadPdfRanges } from './range-source.js';
 const documents = ${JSON.stringify([...documents].map(([id, d]) => [id, d.bytes, d.pages, d.title]))};
 const options = {
@@ -37,8 +37,64 @@ const options = {
   useWorkerFetch: false,
 };
 GlobalWorkerOptions.workerSrc = new URL('pdfjs/pdf.worker.min.mjs', location.href).href;
+async function requestBoard(command, payload, expectFailure = false) {
+  const reader = globalThis.pdfReader;
+  const serial = reader.start(command, 'test-board', payload);
+  try {
+    while (reader.status(serial) === 'pending') await new Promise(resolve => setTimeout(resolve, 15));
+    const ok = reader.status(serial) === 'ok';
+    if (expectFailure) {
+      if (ok) throw new Error('Invalid board operation was accepted');
+      return;
+    }
+    if (!ok) throw new Error('Board operation failed: ' + command);
+    const result = JSON.parse(reader.take(serial, 0, 1024));
+    if (command !== 'boardPage' || !result.size) return result;
+    const bytes = new Uint8Array(result.size);
+    for (let start = 0; start < bytes.length; start += 4096) {
+      const encoded = reader.takeBytes(serial, start, 4096);
+      const block = Uint8Array.from(atob(encoded), char => char.charCodeAt(0));
+      if (block.length !== Math.min(4096, bytes.length - start)) throw new Error('Short vector page');
+      bytes.set(block, start);
+    }
+    return bytes;
+  } finally {
+    reader.clear(serial);
+    if (reader.takeBytes(serial, 0, 1)) throw new Error('Released board result is still readable');
+  }
+}
+
+async function testBoardImport(id, length, pages, title) {
+  const index = pages - 1;
+  const opened = await requestBoard('openBoardRange', { id, length, indices: [index] });
+  if (opened.status !== 'opened' || opened.count !== pages || opened.sizes) throw new Error('Invalid board page count');
+  const limit = 24 * 1024 * 1024;
+  try {
+    await requestBoard('boardPage', { index: 0, turns: 0, limit }, true);
+    await requestBoard('boardPage', { index, turns: 4, limit }, true);
+    await requestBoard('boardPage', { index, turns: 0, limit: limit + 1 }, true);
+    const tiny = await requestBoard('boardPage', { index, turns: 0, limit: 10 });
+    if (tiny.size !== 0) throw new Error('Board byte budget was not observed');
+    for (const turns of [0, 1]) {
+      const part = await requestBoard('boardPage', { index, turns, limit });
+      if (!part.length || part.length > 65536 || !(await globalThis.pdfEditableInk.validateBoardPage(part)).ok) {
+        throw new Error('Invalid passive page for ' + title);
+      }
+      const single = getDocument({ ...options, data: part });
+      try {
+        const pdf = await single.promise;
+        const page = await pdf.getPage(1);
+        const content = (await page.getTextContent()).items.map(item => item.str).join(' ');
+        if (pdf.numPages !== 1 || page.rotate !== 90 * turns || !content.includes(title + ' - page ' + pages) ||
+            (await pdf.getAttachments()) != null) throw new Error('Wrong vector contents for ' + title);
+      } finally { await single.destroy(); }
+    }
+  } finally { await requestBoard('close'); }
+  await requestBoard('boardPage', { index, turns: 0, limit }, true);
+}
 try {
   for (const [id, bytes, pages, title] of documents) {
+    await testBoardImport(id, bytes, pages, title);
     const task = loadPdfRanges(options, id, bytes);
     try {
       const pdf = await task.promise;
@@ -74,9 +130,9 @@ try {
   } finally {
     await broken.destroy();
   }
-  await fetch('/result', { method: 'POST', body: 'PASS PDF ranges, rendering and truncated reads' });
+  await fetch('/result', { method: 'POST', body: 'PASS PDF ranges, rendering, selected vector pages, rotation and truncated reads' });
 } catch (error) {
-  await fetch('/result', { method: 'POST', body: 'FAIL ' + error.stack });
+  await fetch('/result', { method: 'POST', body: 'FAIL ' + (error.stack || String(error)) });
 }
 `;
 
@@ -91,7 +147,15 @@ const server = createServer(async (request, response) => {
     result.resolve(report);
     return;
   }
-  if (path === '/') return response.writeHead(200, { 'Content-Type': 'text/html' }).end('<script type="module" src="test.js"></script>');
+  if (path === '/') {
+    const entry = new URL('../android/app/src/main/assets/pdf-fallback/board.html', import.meta.url);
+    const html = readFileSync(entry, 'utf8').replace('</head>', '<script type="module" src="test.js"></script></head>');
+    return response.writeHead(200, { 'Content-Type': 'text/html' }).end(html);
+  }
+  if (path === '/pdf-lib.min.js' || path === '/pdf-editable-ink.js') {
+    return response.writeHead(200, { 'Content-Type': 'text/javascript' })
+      .end(readFileSync(join(assets, '../courseware', path.slice(1))));
+  }
   if (path === '/test.js') return response.writeHead(200, { 'Content-Type': 'text/javascript' }).end(test);
   const range = /^\/source\/([0-9a-f-]+)\/(\d+)\/(\d+)$/.exec(path);
   if (range) {
@@ -108,7 +172,7 @@ const server = createServer(async (request, response) => {
     stream.pipe(response.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Cache-Control': 'no-store' }));
     return;
   }
-  if (!/^\/(?:range-source\.js|limits\.js|pdfjs\/[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*\.[A-Za-z0-9_.-]+)$/.test(path)) {
+  if (!/^\/(?:reader\.js|secure-ink\.js|range-source\.js|limits\.js|pdfjs\/[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*\.[A-Za-z0-9_.-]+)$/.test(path)) {
     return response.writeHead(404).end();
   }
   const file = join(assets, path.slice(1));

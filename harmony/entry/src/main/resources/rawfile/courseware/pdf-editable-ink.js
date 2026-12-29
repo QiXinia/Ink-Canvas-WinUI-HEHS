@@ -622,7 +622,7 @@
     } catch (_) { return boardFailure('non-passive'); }
   }
 
-  async function takeBoardPage(index, maxLength, turns = 0) {
+  async function buildBoardPage(index, maxLength, turns = 0) {
     const session = boardSession;
     if (!session?.indices.has(index) || !Number.isSafeInteger(maxLength) || maxLength < 1 ||
         !Number.isInteger(turns) || turns < 0 || turns > 3) return boardFailure('invalid-request');
@@ -642,12 +642,20 @@
       if (!bytes.length || bytes.length > limit) return boardFailure('too-large');
       if (!(await validateBoardPage(bytes)).ok) return boardFailure('non-passive');
       if (session !== boardSession) return boardFailure('cancelled');
-      return { ok: true, base64: toBase64(bytes), length: bytes.length };
+      return { ok: true, bytes };
     } catch (_) { return boardFailure('unsupported'); }
+  }
+
+  async function takeBoardPage(index, maxLength, turns = 0) {
+    const current = boardRevision;
+    const result = await buildBoardPage(index, maxLength, turns);
+    if (current !== boardRevision) return boardFailure('cancelled');
+    if (!result.ok) return result;
+    return { ok: true, base64: toBase64(result.bytes), length: result.bytes.length };
   }
 
   function reset() { pending = metadata = stampSource = null; resetBoardPages(); }
 
   globalThis.pdfEditableInk = { read, strip, stage, write, prepareStamps, preparePlan, stamp,
-    prepareBoardPages, validateBoardPage, takeBoardPage, reset };
+    prepareBoardPages, validateBoardPage, buildBoardPage, takeBoardPage, reset };
 })();

@@ -187,8 +187,10 @@ internal class DevicePdfBook(
 
     override fun boardImport(): PdfBoardImport? {
         val file = background ?: source.file
-        if (hasLegacy || file.length() !in 1L..OfficeContract.MAX_DOCUMENT.toLong()) return null
-        val sanitizer = BoardPdfBridge(activity)
+        val size = file.length()
+        if (hasLegacy || source.requiresSecurityCheck || size !in 1L..OfficeContract.MAX_PDF_DOCUMENT.toLong()) return null
+        // The full-document bridge remains capped at 48 MiB. Larger inputs expose only bounded ranges.
+        val sanitizer = BoardPdfBridge(activity, rangeInput = size > OfficeContract.MAX_DOCUMENT)
         return object : PdfBoardImport {
             override fun prepare(pages: List<PdfSlot>, ink: PageInkSnapshot, bytesLeft: Long,
                                  progress: (Int) -> Unit): BackgroundPages {
